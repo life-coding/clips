@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "PowerShell(& \"C:\\\\Develop\\\\Workspace\\\\clips\\\\gradlew.bat\" -p \"C:\\\\Develop\\\\Workspace\\\\clips\" build -x test --console=plain)"
+    ]
+  }
+}
