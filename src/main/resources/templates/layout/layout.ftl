@@ -83,7 +83,7 @@
     ]}
 ]>
 
-<#macro page title="" section="" group="" item="" crumb=[]>
+<#macro page title="" section="" group="" item="" crumb=[] noSidebar=false>
 <#-- 활성 섹션 찾기 -->
 <#assign activeSec = {}>
 <#list sections as s><#if s.key == section><#assign activeSec = s></#if></#list>
@@ -116,6 +116,12 @@
 
         <div class="gnb__right">
             <span class="gnb__timer">로그인 연장 <strong>59:59</strong></span>
+            <a href="/aiplus" class="gnb__aiplus<#if section == 'aiplus'> gnb__aiplus--active</#if>" aria-label="AI PLUS">
+                <span class="gnb__aiplus-icon">
+                    <img src="/images/ai-icon.svg" alt="" aria-hidden="true">
+                </span>
+                <span class="gnb__aiplus-text">AI PLUS</span>
+            </a>
             <button type="button" class="gnb__ico" aria-label="사용자">
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="8" r="4"/><path d="M4 20c0-4 4-6 8-6s8 2 8 6"/></svg>
             </button>
@@ -169,6 +175,7 @@
 
     <div class="app">
         <#-- ===== 좌측 사이드 (그룹 아코디언) ===== -->
+        <#if !noSidebar>
         <aside class="sidebar" id="sidebar">
             <#if activeSec?has_content>
                 <nav class="tree">
@@ -203,9 +210,10 @@
                 </nav>
             </#if>
         </aside>
+        </#if>
 
         <#-- ===== 본문 ===== -->
-        <main class="content">
+        <main class="content<#if noSidebar> content--full content--no-pad</#if>">
             <#nested>
         </main>
     </div>

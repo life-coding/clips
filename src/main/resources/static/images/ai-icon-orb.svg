@@ -1,0 +1,21 @@
+<svg preserveAspectRatio="none" width="100%" height="100%" overflow="visible" style="display: block;" viewBox="0 0 72 70.7102" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="extrude-group">
+<path id="cap-face" d="M72 35.3539L48.0075 47.1386L36.0127 70.7102V38.6429C36.013 36.8331 37.5051 35.3542 39.3597 35.3539H72ZM35.9873 32.065C35.9873 33.8748 34.4954 35.3539 32.6403 35.3539H0L23.9899 23.5667L35.9873 0V32.065Z" fill="url(#paint0_linear_0_80)"/>
+</g>
+<defs>
+<linearGradient id="paint0_linear_0_80" x1="15.3474" y1="15.0769" x2="72.7434" y2="73.4981" gradientUnits="userSpaceOnUse">
+<stop stop-color="#55D8C5"/>
+<stop offset="0.07" stop-color="#43D2D2"/>
+<stop offset="0.18" stop-color="#32CCE0"/>
+<stop offset="0.25" stop-color="#2CCBE5"/>
+<stop offset="0.33" stop-color="#2CBEEC"/>
+<stop offset="0.5" stop-color="#2CA8FC"/>
+<stop offset="0.6" stop-color="#228FFC"/>
+<stop offset="0.75" stop-color="#1671FD"/>
+<stop offset="0.79" stop-color="#1F76FD"/>
+<stop offset="0.85" stop-color="#3884FD"/>
+<stop offset="0.93" stop-color="#619AFE"/>
+<stop offset="1" stop-color="#8AB1FF"/>
+</linearGradient>
+</defs>
+</svg>
