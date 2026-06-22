@@ -1,0 +1,52 @@
+[project]
+name = "clips"
+version = "0.1.0"
+description = "AI 비서형 자동 보고서 서비스"
+requires-python = ">=3.12"
+dependencies = [
+    "clips-core",
+    "clips-collectors",
+    "clips-ai",
+    "clips-report",
+    "clips-persistence",
+    "clips-scheduler",
+    "clips-api",
+    "clips-worker",
+]
+
+[tool.uv.workspace]
+members = ["backend/packages/*", "backend/apps/*"]
+
+[tool.uv.sources]
+clips-core = { workspace = true }
+clips-collectors = { workspace = true }
+clips-ai = { workspace = true }
+clips-report = { workspace = true }
+clips-persistence = { workspace = true }
+clips-scheduler = { workspace = true }
+clips-api = { workspace = true }
+clips-worker = { workspace = true }
+
+[dependency-groups]
+dev = [
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "pytest>=8",
+    "pytest-asyncio>=0.24",
+]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+src = ["backend"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
