@@ -1,3 +1,42 @@
-/gradlew text eol=lf
-*.bat text eol=crlf
-*.jar binary
+# 저장소에는 LF로 정규화, 체크아웃 시 OS에 맞게 처리
+* text=auto eol=lf
+
+# 명시적 텍스트 타입 (LF)
+*.py    text eol=lf
+*.pyi   text eol=lf
+*.toml  text eol=lf
+*.cfg   text eol=lf
+*.ini   text eol=lf
+*.ts    text eol=lf
+*.tsx   text eol=lf
+*.js    text eol=lf
+*.jsx   text eol=lf
+*.json  text eol=lf
+*.css   text eol=lf
+*.html  text eol=lf
+*.md    text eol=lf
+*.yml   text eol=lf
+*.yaml  text eol=lf
+*.sh    text eol=lf
+Makefile text eol=lf
+*.env   text eol=lf
+
+# Windows 전용 스크립트는 CRLF
+*.bat   text eol=crlf
+*.cmd   text eol=crlf
+*.ps1   text eol=crlf
+
+# 바이너리 (정규화/diff 제외)
+*.png   binary
+*.jpg   binary
+*.jpeg  binary
+*.gif   binary
+*.ico   binary
+*.svg   binary
+*.woff  binary
+*.woff2 binary
+*.pdf   binary
+
+# 락 파일은 diff 축소
+uv.lock              linguist-generated=true
+package-lock.json    linguist-generated=true

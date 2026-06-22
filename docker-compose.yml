@@ -1,0 +1,26 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: clips-postgres
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clips}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-clips}
+      POSTGRES_DB: ${POSTGRES_DB:-clips}
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-clips}"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  # P4(스케일) 단계에서 Celery 브로커로 활성화
+  # redis:
+  #   image: redis:7-alpine
+  #   ports:
+  #     - "6379:6379"
+
+volumes:
+  pgdata:
