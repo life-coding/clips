@@ -1,0 +1,87 @@
+# 비밀정보 스캔 설정 (작업 F8).
+#
+# 왜: 비밀정보 커밋은 한 번 일어나면 되돌리기 어렵다. 히스토리에 남고 키를 폐기해야 한다.
+#     그래서 코딩 규칙 §3.4를 사람의 주의가 아니라 CI가 막는다.
+#
+# 허용 목록에는 **패턴이 아니라 구체적인 값**을 적는다. 패턴을 적으면 그 패턴에 맞는
+# 진짜 비밀정보도 조용히 통과한다. 새 가짜 값이 필요하면 값을 하나 더 적는다.
+#
+# 오탐 처리 순서 (.github/README.md "오탐을 만났을 때" 참고):
+#   1. 진짜 비밀정보인지 먼저 확인한다. 맞으면 키를 폐기하고 커밋을 다시 만든다.
+#   2. 테스트용 가짜 값이면 `dev-not-a-real-password`처럼 명백한 가짜 값으로 바꾼다.
+#   3. 그래도 필요하면 아래 [[allowlists]]에 **그 값 그대로** 추가한다.
+
+title = "clips 비밀정보 스캔 규칙"
+
+[extend]
+# gitleaks 기본 규칙(AWS·GitHub·GCP·Slack 등 제공자별 토큰)을 모두 쓴다.
+# 기본 규칙이 치명적인 부류를 덮고, 아래 [[rules]]가 이 저장소의 빈틈을 메운다.
+useDefault = true
+
+# ---------------------------------------------------------------------------
+# 이 저장소에 필요한 추가 규칙
+# ---------------------------------------------------------------------------
+
+# 기본 규칙은 제공자 토큰의 '모양'을 본다. 그래서 compose `.env`, Spring 설정,
+# JDBC URL에 평문으로 박힌 DB 비밀번호 같은 "모양이 없는" 비밀정보를 놓친다.
+# 이 저장소가 실제로 다루는 비밀정보는 대부분 그쪽이다(deploy/compose, server/data-*).
+[[rules]]
+id = "clips-plaintext-credential"
+description = "설정·코드·문서에 평문으로 적힌 비밀번호·토큰·키"
+# 값 쪽에서 제외하는 문자들의 이유:
+#   $ { }  -> ${POSTGRES_PASSWORD} 같은 환경변수 참조는 비밀정보가 아니다
+#   < >    -> <여기에-값> 같은 자리표시자
+#   & ; ,  -> URL 질의 문자열과 설정 줄의 구분자. 값은 거기서 끝난다
+#   ` ' "  -> 인용부호 밖까지 삼키지 않게
+# 키 이름 앞에 \b를 두지 않는다: CLICKHOUSE_PASSWORD처럼 `_` 뒤에 오면 단어 경계가 없다.
+# 공백은 \s가 아니라 [ \t]로 둔다: \s는 줄바꿈을 먹어서 `clientCredentials:` 다음 줄의
+# `tokenUrl:`을 비밀값으로 읽는다(spec/openapi/common.yaml에서 실제로 걸렸다).
+regex = '''(?i)(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|credentials?)["']?[ \t]*[:=][ \t]*["']?([^\s"'`$<>{};,&]{8,100})'''
+secretGroup = 1
+# keywords는 1차 필터다(없으면 regex를 아예 돌리지 않는다). 소문자로 적는다.
+keywords = [
+  "password",
+  "passwd",
+  "pwd",
+  "secret",
+  "token",
+  "apikey",
+  "api_key",
+  "api-key",
+  "accesskey",
+  "access_key",
+  "privatekey",
+  "private_key",
+  "credential",
+]
+
+# ---------------------------------------------------------------------------
+# 허용 목록 (전역). 값 하나하나를 적는다.
+# ---------------------------------------------------------------------------
+
+[[allowlists]]
+description = """
+개발용으로 저장소에 일부러 넣어 둔 가짜 비밀번호. deploy/compose/.env.example과
+deploy/compose/README.md, docs/coding-rules.md §3.4에 나온다.
+코딩 규칙 §3.4가 정한 "명백한 가짜 값"이며 운영에서 쓰지 않는다.
+"""
+# 매치된 비밀값 자체와 정확히 같을 때만 통과시킨다. 접두·접미가 붙으면 통과하지 않는다.
+regexTarget = "secret"
+regexes = ['''^dev-not-a-real-password$''']
+
+[[allowlists]]
+description = """
+gitleaks가 --redact로 찍는 자리표시자 그 자체. 스캔 결과를 문서나 PR 본문에 붙이면
+`AWS_SECRET_ACCESS_KEY=REDACTED` 같은 줄이 생기고, 그것이 다시 탐지된다
+(docs/plan/tasks/F8.md의 결과 절에서 실제로 걸렸다).
+이 값은 정의상 비밀정보가 아니다.
+"""
+regexTarget = "secret"
+regexes = ['''^REDACTED$''']
+
+[[allowlists]]
+description = """
+비밀정보 스캔 설정 파일 자신. 규칙의 정규식과 허용 값이 그대로 적혀 있어
+스캐너가 자기 설정을 비밀정보로 읽는다.
+"""
+paths = ['''^\.gitleaks\.toml$''']
