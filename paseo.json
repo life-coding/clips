@@ -1,0 +1,46 @@
+{
+  "$comment": [
+    "Paseo 워크스페이스 스크립트 (작업 문서 F5, F7).",
+    "`paseo script ls` / `paseo script start <name>` / `paseo script stop <name>` 로 실행한다.",
+    "",
+    "중요: infra는 lead 워크스페이스에서만 실행한다.",
+    "개발용 ClickHouse·PostgreSQL은 머신 전체에서 하나만 띄운다 (docs/plan.md §7.3).",
+    "흐름별 워크스페이스에서 각자 띄우면 포트(18123/19000/15432)와 메모리가 충돌한다.",
+    "흐름별 에이전트는 이미 떠 있는 인프라에 접속해 자기 DB(clips_<흐름>)만 쓴다.",
+    "자세한 내용은 deploy/compose/README.md.",
+    "",
+    "PATH: Docker Desktop이 docker를 ~/.docker/bin에만 설치하고 /usr/local/bin에",
+    "심볼릭 링크를 두지 않는 머신이 있다. 각 명령 앞에 그 경로를 PATH에 덧붙인다.",
+    "이미 PATH에 있는 머신에서는 없는 디렉터리를 뒤에 붙이는 것이라 아무 영향이 없다.",
+    "",
+    "infra의 port 18123: Paseo는 service 스크립트의 포트를 주기적으로 점검해",
+    "healthy/unhealthy를 보여준다. 포트를 적지 않으면 Paseo가 임의 포트를 잡고",
+    "그 포트를 점검하는데 아무도 듣지 않아 항상 unhealthy로 보인다.",
+    "ClickHouse HTTP 포트를 적어 두면 그 점검이 실제 상태를 가리킨다.",
+    "이 포트는 .env의 CLICKHOUSE_HTTP_PORT와 같아야 한다."
+  ],
+
+  "scripts": {
+    "infra": {
+      "description": "공유 개발 인프라(ClickHouse, PostgreSQL)를 올린다. lead 워크스페이스에서만 실행한다.",
+      "type": "service",
+      "port": 18123,
+      "command": "export PATH=\"$PATH:$HOME/.docker/bin\"; cd deploy/compose && if [ ! -f .env ]; then cp .env.example .env; echo 'deploy/compose/.env 를 .env.example 에서 만들었다.'; fi && docker compose up -d --wait --wait-timeout 180 && echo '--- 두 서비스가 healthy. 아래는 컨테이너 로그다. 이 스크립트를 멈춰도 컨테이너는 계속 뜬 상태다. 내리려면 infra-down 을 실행한다. ---' && docker compose logs --follow --tail 20"
+    },
+
+    "infra-down": {
+      "description": "공유 개발 인프라를 내린다. 데이터는 named volume에 남는다(지우려면 down -v).",
+      "command": "export PATH=\"$PATH:$HOME/.docker/bin\"; cd deploy/compose && docker compose down"
+    },
+
+    "test-java": {
+      "description": "Java 전체 빌드와 테스트 (AGENTS.md §3).",
+      "command": "./gradlew build"
+    },
+
+    "test-go": {
+      "description": "go.work의 모든 모듈 빌드·테스트·vet (AGENTS.md §3).",
+      "command": "go build ./journal/go/... ./ingest/go/... ./tools/... && go test ./journal/go/... ./ingest/go/... ./tools/... && go vet ./journal/go/... ./ingest/go/... ./tools/..."
+    }
+  }
+}

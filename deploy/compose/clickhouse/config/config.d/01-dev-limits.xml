@@ -1,0 +1,52 @@
+<?xml version="1.0"?>
+<!--
+  개발용 ClickHouse 서버 상한.
+  /etc/clickhouse-server/config.d/01-dev-limits.xml 로 마운트되어 기본 config.xml을 덮어쓴다.
+
+  에이전트 여러 개가 같은 서버를 동시에 쓴다. 한 흐름의 무거운 쿼리가
+  서버를 OOM으로 떨어뜨려 다른 흐름을 막지 않게 상한을 낮게 둔다.
+  컨테이너 메모리 상한(CLICKHOUSE_MEM_LIMIT)보다 낮게 잡아, 컨테이너가
+  OOM kill 당하는 대신 ClickHouse가 쿼리를 거절하게 한다.
+-->
+<clickhouse>
+    <!-- 바이트. docker-compose.yml이 CLICKHOUSE_MAX_SERVER_MEMORY로 넘긴다.
+         from_env을 쓰는 요소에는 인라인 값을 둘 수 없다(둘 다 있으면 기동이 실패한다).
+         기본값은 docker-compose.yml의 `${CLICKHOUSE_MAX_SERVER_MEMORY:-...}`가 보장한다. -->
+    <max_server_memory_usage from_env="CLICKHOUSE_MAX_SERVER_MEMORY"/>
+
+    <!-- 캐시도 함께 줄인다. 기본값(mark 5G, uncompressed 8G)은 이 환경에 맞지 않는다. -->
+    <mark_cache_size>268435456</mark_cache_size>
+    <uncompressed_cache_size>268435456</uncompressed_cache_size>
+    <index_mark_cache_size>67108864</index_mark_cache_size>
+    <index_uncompressed_cache_size>67108864</index_uncompressed_cache_size>
+
+    <!-- 동시성. 컨테이너 CPU 상한(CLICKHOUSE_CPU_LIMIT=4) 기준.
+         백그라운드 풀 크기는 건드리지 않는다. background_pool_size를 낮추면
+         merge_tree의 number_of_free_entries_in_pool_to_execute_mutation(기본 20)과
+         어긋나 서버가 BAD_ARGUMENTS로 기동을 거부한다. 풀 스레드는 필요할 때
+         만들어지므로 기본값으로 두어도 유휴 비용이 거의 없다. -->
+    <max_concurrent_queries>24</max_concurrent_queries>
+    <max_concurrent_insert_queries>8</max_concurrent_insert_queries>
+    <max_concurrent_select_queries>16</max_concurrent_select_queries>
+
+    <!-- 로그. 개발 중에는 warning이면 충분하다. trace는 디스크를 빠르게 먹는다. -->
+    <logger>
+        <level>warning</level>
+        <size>100M</size>
+        <count>3</count>
+        <console>1</console>
+        <console_log_level>warning</console_log_level>
+    </logger>
+
+    <!-- 시스템 로그 테이블의 TTL. 개발 서버에 쌓아둘 이유가 없다. -->
+    <query_log>
+        <database>system</database>
+        <table>query_log</table>
+        <flush_interval_milliseconds>7500</flush_interval_milliseconds>
+        <ttl>event_date + INTERVAL 7 DAY DELETE</ttl>
+    </query_log>
+    <trace_log remove="1"/>
+    <text_log remove="1"/>
+    <metric_log remove="1"/>
+    <asynchronous_metric_log remove="1"/>
+</clickhouse>
