@@ -16,5 +16,8 @@ include(
     "server:bootstrap",
 )
 
+// 계층 의존·패키지 이름 규칙 검사 전용 모듈 (ADR-0001, ADR-0008). 제품 코드는 없다.
+include("server:architecture-test")
+
 // PoC: Lucene 저장·조회
 include("store-lucene")
