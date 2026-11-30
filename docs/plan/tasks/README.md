@@ -18,12 +18,22 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [B1](B1.md) | loggen과 bench 골격 | B. tools | `feat/tools-loggen` | 대기 (F4 선행) |
 | [C1](C1.md) | Journal v0 | C. journal | `feat/journal-core` | 대기 (F4 선행) |
 | [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | `feat/server-query-dsl` | 대기 (F4 선행) |
+| [J1](J1.md) | PoC 콘솔 (모니터링·검색·통계 화면) | J. poc-console | `feat/web-poc-console` | 대기 (F4 선행) |
 
 ## 진행 순서
 
 1. **F4를 먼저 병합한다.** A·B·C·H가 모두 `spec/`을 기준으로 움직인다. F4 계약은 사람이 검토·승인한다.
 2. F5, F6은 F4와 **병행**해도 된다 (담당 디렉터리가 겹치지 않는다).
 3. F4 병합 후 **A·B·C·H 4개만** 동시에 시작한다. A·C의 v0가 나오면 D·E·F·G를 추가한다 (docs/plan.md §4).
+4. J(콘솔)는 명세 기반 목 서버로 개발하므로 F4 직후 아무 때나 끼워 넣는다. 다른 흐름을 기다리지 않는다.
+
+## 아직 쓰지 않은 작업 문서
+
+D·E·F·G·I는 A·C의 v0가 나온 뒤에 쓴다. 쓸 때 다음을 빠뜨리지 않는다.
+
+- **D·E(ingest), C(journal), F·G(store)는 `GET /internal/metrics`로 지표를 노출한다.** 형식은 `spec/openapi/ops-metrics.yaml`. 이게 없으면 콘솔(J)의 모니터링 화면이 빈 화면이 된다
+- **F·G는 `QueryEngine` 구현을 이름(`clickhouse`, `lucene`)으로 등록한다.** H가 요청의 `engine`으로 고르고, `took_ms`·`scanned_rows`를 채워 돌려준다
+- I(bench)와 J(콘솔)는 **같은 API**를 쓴다. 측정 경로를 두 벌 만들지 않는다
 
 ## 담당 디렉터리가 겹치는 지점
 
@@ -33,6 +43,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | `settings.gradle.kts` | F6(architecture-test), H(등록된 모듈 사용) | F6만 모듈을 추가한다 |
 | `schema/ddl` | A(스키마), F(ClickHouse DDL) | F가 추가한다. A는 만들지 않는다 |
 | `spec/` | 전부 | **F4만** 수정한다. 다른 흐름은 변경이 필요하면 멈추고 별도 PR을 제안한다 |
+| `web/` | J만 | 단계 2의 web 흐름이 이어받는다 |
 
 ## 템플릿
 

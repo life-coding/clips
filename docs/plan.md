@@ -11,7 +11,7 @@
 | 단계 | 목표 | 완료 기준 |
 |---|---|---|
 | **0. 기반** | 저장소 골격, 공통 계약(spec), 개발 환경, 에이전트 작업 규칙 | 모든 흐름이 서로 기다리지 않고 시작할 수 있음 |
-| **1. PoC** | 저장·검색·통계 검증, ingest 언어 결정, 저장소 결정 | 비교 리포트 + ADR(저장소, ingest 언어) 승인 |
+| **1. PoC** | 저장·검색·통계 검증, ingest 언어 결정, 저장소 결정 | 비교 리포트 + 콘솔에서 직접 검증 + ADR(저장소, ingest 언어) 승인 |
 | **2. MVP** | 어플라이언스용 clips 1차: 수집, 저장, 검색, 통계, 장비 기본 모니터링, 알람, 보고서, 패키징 | S/M/L 프로파일 성능 기준 통과, RPM·컨테이너 배포 |
 | **3. clips 완성** | 장비별 분석, 서비스 모니터링, 로그 전송, 연동 API, AI | 기능 요구사항 S1~S9 충족 |
 | **4~6** | 정책 관리, SaaS/Edge, SASE 콘솔 | 단계 시작 시 상세 계획 |
@@ -70,17 +70,30 @@ F2~F4는 사람이 검토하고 승인한 뒤 단계 1을 시작한다.
 | **G. store-lucene** | `StoreWriter`(Journal → Lucene), `LuceneEngine`, 조회 API | `store-lucene/` | C(v0), F4 | 기존 Lucene 제품 코드 |
 | **H. server-query** | 검색 DSL 파서(일부), 검색·통계 API, `QueryEngine` 선택 | `server/data-query`, `server/app-visibility-search` | F4 | – |
 | **I. bench** | 쿼리 세트 Q1~Q12, 측정 자동화, 비교 리포트 | `tools/bench`, `docs/poc/` | B, D/E, F, G, H | – |
+| **J. poc-console** | PoC 콘솔: 모니터링(수신·속도·메모리·IO·처리 흐름), 로그 검색, 통계, 수신 설정·부하 제어 화면 | `web/` | F4 (명세 기반 목 서버로 선행 개발) | – |
 
 ```
 F1~F7 ──▶ A ─┬─▶ D ─┐
          C ─┼─▶ E ─┤
          B ─┤      ├─▶ I ──▶ ADR: 저장소 · ingest 언어
-            ├─▶ F ─┤
-            ├─▶ G ─┤
-            └─▶ H ─┘
+            ├─▶ F ─┤          ▲
+            ├─▶ G ─┤          │
+            ├─▶ H ─┘          │
+            └─▶ J ────────────┘   (콘솔: 사람이 직접 돌려보는 검증)
 ```
 
 **동시 진행 권장 수:** 처음에는 A, B, C, H 4개로 시작한다. A·C의 v0가 나오면 D, E, F, G를 추가한다. 사람이 검토할 수 있는 양을 넘기지 않는 것이 중요하다(동시에 4~5개 정도).
+
+J(콘솔)는 `spec/openapi/`의 명세만 있으면 목 서버로 개발할 수 있으므로 **F4 직후 아무 때나 끼워 넣는다.** 다른 흐름을 기다리지 않는다.
+
+### 4.1 판정 근거가 둘인 이유
+
+| 근거 | 흐름 | 역할 |
+|---|---|---|
+| **측정 리포트** | I (bench) | D1·D3 결정의 **주 근거**. 재현 가능한 숫자 |
+| **콘솔에서 직접 사용** | J (poc-console) | 체감 응답성, 부하 중 안정성, 어느 단계에서 막히는지 관찰. **보조 근거** |
+
+콘솔에서 잰 시간은 브라우저 렌더링이 섞이므로 판정 숫자로 쓰지 않는다. 대신 콘솔은 bench가 못 보여주는 것을 보여준다 — 부하를 걸어 둔 채 검색을 눌러 보고, 처리 흐름 도식에서 적체가 어디서 생기는지 보는 일이다.
 
 ---
 
@@ -140,7 +153,8 @@ Paseo 프로젝트: clips
  ├ 워크스페이스 "A schema"  (worktree, feat/schema-registry)    ← 에이전트 1
  ├ 워크스페이스 "B tools"   (worktree, feat/tools-loggen)       ← 에이전트 1
  ├ 워크스페이스 "C journal" (worktree, feat/journal-core)       ← 에이전트 1
- └ 워크스페이스 "H query"   (worktree, feat/server-query-dsl)   ← 에이전트 1
+ ├ 워크스페이스 "H query"   (worktree, feat/server-query-dsl)   ← 에이전트 1
+ └ 워크스페이스 "J console" (worktree, feat/web-poc-console)    ← 에이전트 1
 ```
 
 - 워크스페이스는 **git worktree 격리**로 만든다. 흐름마다 작업 디렉터리와 브랜치가 분리되어 서로의 파일을 건드리지 않는다.
