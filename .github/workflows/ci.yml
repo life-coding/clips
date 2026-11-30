@@ -1,5 +1,6 @@
-# develop으로 올라오는 변경을 사람 리뷰 전에 기계가 걸러낸다(F6).
+# develop으로 올라오는 변경을 사람 리뷰 전에 기계가 걸러낸다(F6, F8).
 # 도구 버전은 mise.toml이 단일 출처다. 이 파일에 버전을 직접 적지 않는다.
+# 잡 목록과 각 도구를 고른 이유는 .github/README.md에 있다.
 name: CI
 
 on:
@@ -17,6 +18,39 @@ permissions:
   contents: read
 
 jobs:
+  # 비밀정보가 가장 먼저다. 한 번 커밋되면 히스토리에 남고 키를 폐기해야 한다(F8).
+  secrets:
+    name: 비밀정보 스캔
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR 커밋 범위(base..HEAD)를 보려면 base까지의 히스토리가 있어야 한다.
+          fetch-depth: 0
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: gitleaks 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: gitleaks
+
+      - name: 버전 출력
+        run: gitleaks version
+
+      # 규칙과 허용 목록은 .gitleaks.toml. 탐지되면 종료 코드 1로 잡이 실패한다.
+      # --redact: 탐지된 값을 로그에 그대로 남기지 않는다(공개 로그에 비밀정보를 두 번 노출하지 않는다).
+      - name: 현재 트리 스캔
+        run: gitleaks dir . --no-banner --redact
+
+      # 넣었다가 지운 비밀정보도 브랜치 히스토리에는 남는다. 현재 트리 스캔으로는 못 잡는다.
+      - name: PR 커밋 범위 스캔
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: gitleaks git . --no-banner --redact --log-opts "--no-merges $BASE_SHA..HEAD"
+
   java:
     name: Java 빌드·단위 테스트
     runs-on: ubuntu-latest
@@ -93,11 +127,60 @@ jobs:
       - name: 빌드
         run: go build ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
 
-      - name: 테스트
-        run: go test ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+      # -race: 공유 상태의 데이터 경쟁을 잡는다(docs/coding-rules.md §4 Go). 지금은 테스트가
+      # 적어 비용이 낮다. 느려지면 별도 잡으로 분리한다(F8).
+      - name: 테스트 (-race)
+        run: go test -race ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
 
       - name: vet
         run: go vet ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+
+  go-lint:
+    name: Go 정적 분석
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Go·golangci-lint 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go golangci-lint
+
+      - name: Go 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: golangci-lint 캐시
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-${{ runner.os }}-${{ hashFiles('.golangci.yml', 'go.work', '**/go.sum') }}
+          restore-keys: |
+            golangci-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: |
+          go version
+          golangci-lint --version
+
+      # 설정 파일이 현재 도구 버전의 스키마와 맞는지 먼저 본다. 어긋나면 run이
+      # 애매한 오류를 내므로 여기서 분리해서 실패시킨다.
+      - name: 설정 검증
+        run: golangci-lint config verify
+
+      # 켠 linter와 끈 규칙(그리고 끈 이유)은 .golangci.yml에 있다.
+      # 경로는 위 go 잡과 같은 값을 쓴다. 모듈을 추가하면 두 곳을 함께 고친다.
+      - name: golangci-lint
+        run: golangci-lint run ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
 
   arch:
     name: 아키텍처 의존 규칙
@@ -139,10 +222,109 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # 자리: web 잡 (흐름 J, 단계 1에서 web/이 들어올 때 추가한다)
+  workflows:
+    name: 워크플로·셸 스크립트 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # shellcheck를 함께 고정한다. actionlint가 run: 블록을 shellcheck로 검사하므로
+      # 러너에 미리 깔린 버전을 쓰면 로컬과 CI의 결과가 달라진다.
+      - name: actionlint·shellcheck 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: actionlint shellcheck
+
+      - name: 버전 출력
+        run: |
+          actionlint -version
+          shellcheck --version
+
+      - name: actionlint
+        run: actionlint -color
+
+      - name: shellcheck
+        run: shellcheck .github/scripts/*.sh
+
+  # web/은 흐름 J가 만들고 있다. 아직 없으면 건너뛰고, 들어오면 자동으로 돌기 시작한다(F8 §4).
+  # ESLint·tsconfig 설정 파일은 web/의 것이므로 이 작업에서 만들지 않는다.
+  web-lint:
+    name: Web 정적 분석 (조건부)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # 두 가지가 모두 준비되어야 돈다.
+      #   1. web/package.json  — 흐름 J가 만든다
+      #   2. mise.toml의 node·pnpm — 버전의 단일 출처는 mise.toml이다
+      # 하나라도 없으면 잡을 실패시키지 않고 건너뛴다. 아직 없는 것을 이유로
+      # 다섯 흐름의 PR을 빨갛게 만들지 않는다.
+      - name: web/ 준비 상태 확인
+        id: probe
+        run: |
+          if [ ! -f web/package.json ]; then
+            echo "web/package.json이 없다. 흐름 J가 web/을 만들고 있다. 건너뛴다."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=''
+          for tool in node pnpm; do
+            if ! grep -qE "^${tool}[[:space:]]*=" mise.toml; then
+              missing="${missing} ${tool}"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=web 정적 분석을 건너뛴다::web/package.json은 있는데 mise.toml에${missing} 버전이 없다. .github/README.md의 \"J1 병합 후 할 일\"을 보라."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Node·pnpm 설치 (mise.toml)
+        if: steps.probe.outputs.ready == 'true'
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node pnpm
+
+      - name: pnpm store 캐시
+        if: steps.probe.outputs.ready == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: 의존성 설치
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+        working-directory: web
+
+      # --if-present: J가 아직 스크립트를 안 넣었어도 잡이 실패하지 않는다.
+      # 스크립트를 넣는 것은 흐름 J의 몫이다(.github/README.md "J1 병합 후 할 일").
+      - name: 린트
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present lint
+        working-directory: web
+
+      - name: 타입 검사
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present typecheck
+        working-directory: web
+
+  # 자리: web 빌드·단위 테스트 잡 (흐름 J, 단계 1)
+  #
+  # 위 web-lint는 **정적 분석만** 한다(F8). 빌드와 단위 테스트는 흐름 J가 넣는다.
+  # 둘 다 pnpm install이 필요하므로, J1이 들어올 때 하나의 web 잡으로 합치는 것을 권한다.
   #
   #   web:
-  #     name: Web 빌드·린트·단위 테스트
+  #     name: Web 빌드·단위 테스트
   #     runs-on: ubuntu-latest
   #     steps:
   #       - uses: actions/checkout@v7
@@ -154,11 +336,11 @@ jobs:
   #           install_args: node pnpm
   #       - run: pnpm install --frozen-lockfile
   #         working-directory: web
-  #       - run: pnpm -r lint && pnpm -r typecheck && pnpm -r test --run && pnpm -r build
+  #       - run: pnpm -r test --run && pnpm -r build
   #         working-directory: web
   #
   # 함께 할 일:
   #   1. mise.toml [tools]에 node·pnpm 버전을 넣는다(버전의 단일 출처는 mise.toml이다).
+  #      넣으면 위 web-lint 잡이 자동으로 돌기 시작한다.
   #   2. check-tool-versions.sh에 web 쪽 버전 검사(package.json packageManager 등)를 추가한다.
-  #   3. pnpm store 캐시를 추가한다.
-  #   4. .github/README.md의 잡 표를 갱신한다.
+  #   3. .github/README.md의 잡 표를 갱신한다.
