@@ -10,10 +10,29 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | F1 | 문서·스키마 커밋 | 기반 | develop | 완료 |
 | F2 | 에이전트 작업 규칙 | 기반 | develop | 완료 |
 | F3 | 저장소 골격 | 기반 | develop | 완료 |
-| F4 | 공통 계약 v0 | 기반 | – | 대기 |
-| F5 | 개발 인프라 (compose) | 기반 | – | 대기 |
-| F6 | CI 기본 | 기반 | – | 대기 |
-| F7 | Paseo 설정 | 기반 | – | 진행 중 (프로젝트 등록 완료, paseo.json 대기) |
+| [F4](F4.md) | 공통 계약 v0 | 기반 | `feat/spec-contracts-v0` | 대기 |
+| [F5](F5.md) | 개발 인프라 (compose + paseo.json) | 기반 | `feat/deploy-dev-infra` | 대기 |
+| [F6](F6.md) | CI 기본 | 기반 | `feat/ci-basic` | 대기 |
+| F7 | Paseo 설정 | 기반 | – | 프로젝트·lead 워크스페이스 등록 완료. `paseo.json`은 F5에 포함 |
+| [A1](A1.md) | 스키마 레지스트리 v0 | A. schema | `feat/schema-registry` | 대기 (F4 선행) |
+| [B1](B1.md) | loggen과 bench 골격 | B. tools | `feat/tools-loggen` | 대기 (F4 선행) |
+| [C1](C1.md) | Journal v0 | C. journal | `feat/journal-core` | 대기 (F4 선행) |
+| [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | `feat/server-query-dsl` | 대기 (F4 선행) |
+
+## 진행 순서
+
+1. **F4를 먼저 병합한다.** A·B·C·H가 모두 `spec/`을 기준으로 움직인다. F4 계약은 사람이 검토·승인한다.
+2. F5, F6은 F4와 **병행**해도 된다 (담당 디렉터리가 겹치지 않는다).
+3. F4 병합 후 **A·B·C·H 4개만** 동시에 시작한다. A·C의 v0가 나오면 D·E·F·G를 추가한다 (docs/plan.md §4).
+
+## 담당 디렉터리가 겹치는 지점
+
+| 지점 | 흐름 | 처리 |
+|---|---|---|
+| `tools/go.mod` | B(loggen·logsink·bench), C(journal-cli) | 서로 다른 하위 디렉터리만 만든다. `origin/develop`에 자주 rebase |
+| `settings.gradle.kts` | F6(architecture-test), H(등록된 모듈 사용) | F6만 모듈을 추가한다 |
+| `schema/ddl` | A(스키마), F(ClickHouse DDL) | F가 추가한다. A는 만들지 않는다 |
+| `spec/` | 전부 | **F4만** 수정한다. 다른 흐름은 변경이 필요하면 멈추고 별도 PR을 제안한다 |
 
 ## 템플릿
 
