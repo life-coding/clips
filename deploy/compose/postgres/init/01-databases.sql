@@ -1,0 +1,46 @@
+-- 흐름별 PostgreSQL 데이터베이스와 ADR-0005의 스키마.
+--
+-- 이름 규칙: clips_<흐름 기호 소문자>  (ClickHouse와 같다)
+-- 자기 흐름의 DB만 쓴다. 다른 흐름의 DB를 지우거나 고치지 않는다 (AGENTS.md §6).
+--
+-- 멱등: CREATE DATABASE에는 IF NOT EXISTS가 없으므로 \gexec로 없을 때만 만든다.
+--       스키마는 CREATE SCHEMA IF NOT EXISTS를 쓴다.
+--       psql 메타명령(\gexec, \connect)을 쓰므로 반드시 psql -f로 실행해야 한다.
+--       docker-entrypoint-initdb.d는 psql로 실행하므로 그대로 동작한다.
+
+\set ON_ERROR_STOP on
+
+-- 1) 흐름별 DB
+SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
+  FROM (VALUES
+    ('clips_a'),  -- A. schema
+    ('clips_c'),  -- C. journal
+    ('clips_d'),  -- D. ingest-go
+    ('clips_e'),  -- E. ingest-java
+    ('clips_f'),  -- F. store-ch
+    ('clips_g'),  -- G. store-lucene
+    ('clips_h'),  -- H. server-query
+    ('clips_i')   -- I. bench
+  ) AS t(d)
+ WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = t.d)
+\gexec
+
+-- 2) 각 DB 안에 ADR-0005의 계층·도메인 스키마
+--    platform / device / data / visibility / policy
+--    모듈은 자기 스키마에만 쓴다. 스키마 간 외래키는 아래 계층 방향으로만 허용한다.
+\connect clips_a
+\i /opt/clips/sql/schemas.sql
+\connect clips_c
+\i /opt/clips/sql/schemas.sql
+\connect clips_d
+\i /opt/clips/sql/schemas.sql
+\connect clips_e
+\i /opt/clips/sql/schemas.sql
+\connect clips_f
+\i /opt/clips/sql/schemas.sql
+\connect clips_g
+\i /opt/clips/sql/schemas.sql
+\connect clips_h
+\i /opt/clips/sql/schemas.sql
+\connect clips_i
+\i /opt/clips/sql/schemas.sql
