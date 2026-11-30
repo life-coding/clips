@@ -1,0 +1,194 @@
+# 목표 아키텍처 (Target Architecture)
+
+> 상태: 초안
+> 목적: clips가 앞으로 확장될 범위(정책 관리, SaaS, SASE 관리 콘솔)를 고려해 **계층, 경계, 의존 방향**만 정한다.
+> 상세 설계는 각 단계를 시작할 때 한다. 현재 단계의 상세 설계는 [architecture.md](architecture.md)에 있다.
+> 되돌리기 어려운 결정은 [ADR](adr/README.md)로 기록한다.
+
+---
+
+## 1. 범위
+
+| 구분 | 내용 | 시기 |
+|---|---|---|
+| 가시성 (Visibility) | 로그 수집·저장, 검색, 통계, 장비별 분석, 실시간 모니터링, 알람, 보고서, 로그 전송, 연동 API, AI Assistant | 현재 |
+| 관리 (Management) | 장비 정책 설정·관리: 정책 객체, 버전, 승인, 배포, 동기화, 로그 기반 정책 최적화 | 추후 |
+| 배포 확장 | SaaS, Edge, Fleet | 추후 |
+| SASE 관리 콘솔 | SASE 정책, PoP, 에이전트 관리. 이 문서의 공통 계층을 재사용 | 추후 |
+
+이 문서에서 정하지 **않는** 것: 정책 객체 모델 상세, 승인 절차 상세, SASE 기능과 화면, AI 상세.
+
+---
+
+## 2. 계층 구조
+
+```
+┌──────────────── ① 제품 앱 (Apps) ─────────────────────────────────────┐
+│ visibility : 검색 · 통계 · 장비별 분석 · 모니터링 · 알람 · 보고서 · 전송 설정 │  ← clips (현재)
+│ policy     : 정책 설정 · 버전 · 승인 · 배포 · 정책 최적화                  │  ← clips (추후)
+│ sase       : SASE 정책 · PoP · 에이전트                                  │  ← 별도 제품 (추후)
+├──────────────── ② 보안 데이터 플랫폼 (Data Platform) ────────────────────┤
+│ ingest · Journal · realtime(탐지·상태) · forwarder · 저장 · Query/DSL     │
+│ 공통 모델(OCSF 기반) · 스키마 레지스트리 · 콘텐츠(파서·매핑·룰·상태 정의)     │
+├──────────────── ③ 장비 계층 (Device) ─────────────────────────────────┤
+│ 장비 등록·식별 · 장비 커넥터(상태 조회 / 로그 설정 / 정책 배포) · Fleet · PKI │
+├──────────────── ④ 플랫폼 공통 (Platform) ──────────────────────────────┤
+│ IAM · 조직(테넌트) 계층 · 권한 · 라이선스 · 감사 · 알림 · 작업 실행 · 스케줄러 │
+│ 보고서 엔진 · 설정·capability · 외부 API 체계 · UI 기반 · AI 기반            │
+└───────────────────────────────────────────────────────────────────────┘
+```
+
+### 2.1 계층별 책임
+
+| 계층 | 책임 | 알면 안 되는 것 |
+|---|---|---|
+| ① 제품 앱 | 사용자 시나리오, 화면, 도메인 규칙. 하위 계층을 조합해 기능을 만든다 | 다른 제품 앱의 내부 |
+| ② 데이터 플랫폼 | 어떤 보안 로그든 수집, 정규화, 저장, 실시간 처리, 조회, 전송 | 특정 장비 종류(콘텐츠로만 표현, [ADR-0009](adr/0009-data-engine-device-neutrality.md)), 제품 앱 |
+| ③ 장비 계층 | 장비를 등록·식별하고, 장비와 통신하는 방법을 추상화 | 정책의 의미, 화면 |
+| ④ 플랫폼 공통 | 모든 제품이 공유하는 기반 기능 | 로그, 장비, 정책 등 도메인 |
+
+### 2.2 의존 규칙
+
+1. **위에서 아래로만 의존한다.** ① → ② → ③ → ④ 방향, 그리고 ① → ③, ① → ④, ② → ④처럼 건너뛰는 것은 허용한다.
+2. **같은 계층의 제품 앱끼리는 직접 의존하지 않는다.** policy가 visibility의 데이터를 쓸 때는 ② 데이터 플랫폼의 API를 통한다.
+3. **아래 계층이 위 계층에 알려야 할 때는 이벤트를 쓴다.** 예: 장비 상태 변화를 자체 분석 로그(event 스트림)로 발행한다.
+4. **모듈 간 데이터 접근은 모듈 API로만 한다.** 다른 모듈의 DB 테이블을 직접 조회하지 않는다([ADR-0005](adr/0005-postgresql-schema-separation.md)).
+
+규칙 위반은 빌드 단계에서 검사한다(모듈 의존성 선언, ArchUnit 같은 아키텍처 테스트).
+
+---
+
+## 3. 프로세스와 모듈 배치
+
+계층은 **코드 경계**다. 프로세스는 배포 단위이며 계층과 1:1이 아니다.
+
+| 프로세스 | 포함하는 계층·모듈 |
+|---|---|
+| clips-ingest, clips-realtime, clips-forwarder | ② 데이터 플랫폼 (+ ④의 설정·capability 클라이언트) |
+| clips-server | ④ 플랫폼 공통 모듈 + ③ 장비 계층 + ②의 Query 모듈 + ① 제품 앱 모듈 |
+| clips-web | ④ UI 기반(콘솔 틀, 디자인 시스템) + ① 제품 앱 화면 모듈 |
+| clips-worker | ④ AI 기반 + 제품별 AI 도구 |
+| clips-sysagent | ④ 플랫폼 어댑터(권한 작업) |
+
+### 3.1 clips-server 내부 모듈 (멀티모듈)
+
+```
+server/
+  platform-iam          platform-org         platform-authz      platform-license
+  platform-audit        platform-notify      platform-job        platform-scheduler
+  platform-report       platform-settings    platform-api        (platform-ai-api)
+  device-registry       device-connector     device-fleet        device-pki
+  data-query            data-schema          data-rules          data-forward-config
+  app-visibility-*      (search, stats, analysis, monitoring, alarm, report-content, dashboard)
+  app-policy-*          (추후)
+  bootstrap             ← 모듈 조립, 실행 파일
+```
+
+- 처음에는 **하나의 프로세스(clips-server)에 모두 넣는다.** 서비스 분리는 하지 않는다.
+- SASE 콘솔이 필요해지면 `platform-*`, `device-*`, `data-*`를 **라이브러리로 재사용**하거나, **별도 공통 서비스로 분리**한다. 어느 쪽인지는 그때 결정한다.
+
+### 3.2 clips-web 구조
+
+```
+web/
+  shell/          콘솔 틀: 레이아웃, 내비게이션, 로그인, capability·권한 기반 메뉴
+  design-system/  공통 컴포넌트, 차트, 검색·필터 컴포넌트, 위젯 프레임워크
+  apps/visibility/
+  apps/policy/    (추후)
+```
+
+---
+
+## 4. 주요 흐름
+
+### 4.1 가시성 (읽기 중심)
+
+```
+장비 ─▶ ② ingest ─▶ Journal ─▶ 저장(ClickHouse) ◀─ ② data-query ◀─ ① app-visibility ◀─ web
+                       └─▶ ② realtime(탐지·상태) ─▶ event 스트림 ─▶ ④ 알림 / ② forwarder
+```
+
+### 4.2 관리 (쓰기 중심, 추후)
+
+```
+web ─▶ ① app-policy ── 변경 요청 ─▶ 승인 ─▶ ④ platform-job ─▶ ③ device-connector ─▶ 장비
+          │                                    │
+          ├─▶ ④ platform-audit (변경 전후 기록)   └─▶ 장비별 결과·재시도
+          └─▶ ② data-query (정책 사용 로그 → 정책 최적화 제안)
+```
+
+- 정책 데이터는 `policy` 스키마에 둔다([ADR-0005](adr/0005-postgresql-schema-separation.md)).
+- 배포는 작업 실행 프레임워크로 실행한다([ADR-0007](adr/0007-job-execution-framework.md)).
+- 장비 통신은 장비 커넥터를 통한다([ADR-0004](adr/0004-device-model-and-connector.md)).
+
+### 4.3 SASE 관리 콘솔 (추후)
+
+```
+SASE 장비·PoP·에이전트 로그 ─▶ ② 데이터 플랫폼 (콘텐츠만 추가)
+SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platform-*
+```
+
+- 로그 수집·분석은 SASE 로그용 콘텐츠(스키마, 파서, 매핑, 상태 정의, 분석 팩)만 추가한다.
+- 사용자, 조직, 권한, 감사, 알림, 작업 실행, 장비 등록은 공통 계층을 쓴다.
+
+---
+
+## 5. 데이터 소유
+
+| 데이터 | 소유 계층·모듈 | 저장소 |
+|---|---|---|
+| 조직, 사용자, 그룹, 역할, 권한 바인딩, API 클라이언트, 라이선스, 설정 | ④ platform | PostgreSQL `platform` |
+| 작업, 작업 대상, 스케줄 | ④ platform-job | PostgreSQL `platform` (job 테이블) |
+| 장비, 장비 그룹, 연결 정보(비밀정보 참조), 커넥터 상태 | ③ device | PostgreSQL `device` |
+| 스키마 버전, 룰 IR, 전송 설정, 콘텐츠 버전 | ② data | PostgreSQL `data` |
+| 로그, 롤업, 상태 이력, 자체 분석 로그, **감사로그** | ② data | ClickHouse |
+| 대시보드, 저장 검색, 알람 설정, 보고서 정의 | ① visibility | PostgreSQL `visibility` |
+| 정책 객체, 버전, 변경 요청 | ① policy (추후) | PostgreSQL `policy` |
+
+---
+
+## 6. 단계별 진화
+
+| 단계 | 범위 | 이 문서와의 관계 |
+|---|---|---|
+| 0. 기반 정리 | 이 문서, ADR 0001~0009 | – |
+| 1. PoC | 저장·검색·통계 검증, ingest 언어 결정 | ② 데이터 플랫폼 일부 |
+| 2. clips MVP | 수집, 저장, 검색, 통계, 장비 기본 모니터링, 알람, 보고서 | ④는 **필요한 모듈만** 구현(iam, org, authz, audit, notify, job, scheduler, settings) |
+| 3. clips 완성 | 장비별 분석, 서비스 모니터링, 로그 전송, 연동 API, AI | ① visibility 완성 |
+| 4. 정책 관리 | 정책 모델, 버전, 승인, 배포, 동기화, 정책 최적화 | ① policy 추가, ③ 커넥터에 정책 배포 기능 추가 |
+| 5. SaaS / Edge | 멀티테넌트, Edge, Fleet | ④ org 계층과 ③ fleet 확장 |
+| 6. SASE 콘솔 | SASE 제품 앱 | ①에 sase 추가, ②~④ 재사용 |
+
+4~6단계의 순서는 사업 우선순위에 따라 바꿀 수 있다.
+
+**각 단계를 시작할 때:**
+1. 해당 단계의 상세 설계를 작성한다.
+2. 이 문서와 ADR에 어긋나는지 확인한다.
+3. 결정을 바꿔야 하면 새 ADR을 작성한다. 기존 ADR은 "대체됨"으로 표시한다.
+
+---
+
+## 7. ADR 목록
+
+| ADR | 제목 | 상태 |
+|---|---|---|
+| [0001](adr/0001-layered-architecture-and-module-boundaries.md) | 계층 구조와 모듈 경계 | 제안 |
+| [0002](adr/0002-organization-tenant-hierarchy.md) | 조직(테넌트) 계층 모델 | 제안 |
+| [0003](adr/0003-permission-model.md) | 권한 모델 | 제안 |
+| [0004](adr/0004-device-model-and-connector.md) | 장비 모델과 장비 커넥터 | 제안 |
+| [0005](adr/0005-postgresql-schema-separation.md) | PostgreSQL 스키마 분리 | 제안 |
+| [0006](adr/0006-audit-log-model.md) | 감사로그 모델 | 제안 |
+| [0007](adr/0007-job-execution-framework.md) | 작업 실행 프레임워크 | 제안 |
+| [0008](adr/0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 |
+| [0009](adr/0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 |
+
+---
+
+## 8. 미결정 사항
+
+| 항목 | 결정 시점 |
+|---|---|
+| 플랫폼 공통 모듈을 SASE와 공유하는 방식 (라이브러리 / 공통 서비스) | SASE 콘솔 착수 시 |
+| 정책 관리 상세(객체 모델, 승인 절차, 장비별 정책 차이 처리) | 4단계 착수 시 |
+| web 분리 배포(마이크로 프론트엔드 등) 필요 여부 | SASE 콘솔 착수 시 |
+| AI 상세 | 별도 설계 |
