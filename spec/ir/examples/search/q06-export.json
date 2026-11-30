@@ -1,0 +1,19 @@
+{
+  "$comment": "Q6 대량 내보내기 — 1일 조건 결과 10만 건. fields로 투영해 전송량을 줄인다. 내보내기 포맷은 범위 밖",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "category",
+    "value": { "type": "string", "value": "traffic" }
+  },
+  "sort": [{ "field": "event_time", "order": "asc" }],
+  "fields": [
+    "event_time", "device_id", "action", "src_ip", "src_port",
+    "dst_ip", "dst_port", "proto", "bytes", "pkts"
+  ],
+  "limit": 100000
+}

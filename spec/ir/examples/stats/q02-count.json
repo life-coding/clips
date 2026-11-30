@@ -1,0 +1,16 @@
+{
+  "$comment": "Q2 보조 — 같은 조건의 총 건수. 검색 결과 위에 '총 N건'을 띄우는 데 쓴다",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+      { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": 445 } }
+    ]
+  },
+  "aggregation": { "kind": "count" }
+}

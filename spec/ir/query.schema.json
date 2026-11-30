@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/ir/v0/query.schema.json",
+  "title": "검색 질의 IR v0",
+  "description": "로그 검색(S1) 질의 전체. `POST /api/v1/logs/search`의 본문에 담기는 IR이다\n(spec/openapi/data-query.yaml).\n\n**테넌트는 질의에 담지 않는다.** tenant_id·site_id는 실행 계층이 강제로 주입한다\n(docs/architecture.md §5.2, ADR-0002). 그래서 이 스키마는 additionalProperties를 막아\n`tenant_id` 같은 키가 들어오면 검증 단계에서 거절한다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "time_range"],
+  "properties": {
+    "$comment": {
+      "description": "사람이 읽는 설명. 엔진은 무시한다. 예제와 저장된 질의에 쓴다.",
+      "type": "string",
+      "maxLength": 1024
+    },
+
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+
+    "time_range": {
+      "description": "**필수.** 시간 범위 없는 검색은 허용하지 않는다.",
+      "$ref": "common.schema.json#/$defs/TimeRange"
+    },
+
+    "filter": {
+      "description": "생략하면 time_range 안의 모든 레코드가 대상이다.",
+      "$ref": "filter.schema.json"
+    },
+
+    "sort": {
+      "description": "생략하면 [{ \"field\": \"event_time\", \"order\": \"desc\" }]와 같다 (Q1 최신순).\n커서 페이징이 결정적이려면 마지막 정렬 키가 유일해야 한다. 엔진은 필요하면 내부 tiebreaker를 뒤에 붙인다.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/SortKey" }
+    },
+
+    "page": {
+      "description": "첫 페이지에서는 생략한다. 이어서 읽을 때 앞 응답의 next_cursor를 넣는다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["cursor"],
+      "properties": {
+        "cursor": { "$ref": "common.schema.json#/$defs/Cursor" }
+      }
+    },
+
+    "limit": {
+      "description": "한 페이지의 행 수. 생략하면 100.",
+      "$ref": "common.schema.json#/$defs/Limit",
+      "default": 100
+    },
+
+    "fields": {
+      "description": "돌려받을 필드 목록(투영). 생략하면 엔진의 기본 필드 집합을 돌려준다.\n컬럼 선택과 대량 내보내기(Q6)에서 전송량을 줄이는 데 쓴다.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": { "$ref": "common.schema.json#/$defs/FieldName" }
+    }
+  },
+
+  "$defs": {
+    "SortKey": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field"],
+      "properties": {
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "order": {
+          "$ref": "common.schema.json#/$defs/SortOrder",
+          "default": "desc"
+        }
+      }
+    }
+  }
+}

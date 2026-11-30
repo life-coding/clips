@@ -1,0 +1,15 @@
+{
+  "$comment": "Q12 세션 추적 — session_id로 여러 장비 로그를 모아 시간순으로 본다. session_id는 A1 확정 전 필드다 (README.md §6)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T12:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "session_id",
+    "value": { "type": "string", "value": "0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44" }
+  },
+  "sort": [{ "field": "event_time", "order": "asc" }],
+  "limit": 500
+}

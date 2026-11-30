@@ -1,0 +1,319 @@
+package verify
+
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/pb33f/libopenapi"
+	"github.com/pb33f/libopenapi/datamodel"
+	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
+)
+
+// spec/openapi의 명세 파일. common.yaml은 path가 없는 공통 조각 모음이다.
+var openapiFiles = []string{
+	"common.yaml",
+	"data-query.yaml",
+	"ops-metrics.yaml",
+}
+
+// F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
+var requiredPaths = map[string][]string{
+	"data-query.yaml": {
+		"/api/v1/logs/search",
+		"/api/v1/stats/query",
+		"/api/v1/query/compare",
+		"/api/v1/logs/fields",
+	},
+	"ops-metrics.yaml": {
+		"/internal/metrics",
+		"/api/v1/ops/pipeline",
+		"/api/v1/ops/pipeline/stream",
+		"/api/v1/ops/listeners",
+		"/api/v1/ops/loadgen",
+	},
+}
+
+func openapiDir() string { return filepath.Join(specRoot(), "openapi") }
+
+// buildDoc은 명세 하나를 읽어 OpenAPI 3 모델로 만든다.
+//
+// 파일 사이의 $ref(common.yaml#/...)를 풀기 위해 BasePath를 명세 디렉터리로 둔다.
+// 원격 참조는 막는다: 단위 테스트는 네트워크에 의존하지 않는다 (AGENTS.md §6).
+func buildDoc(t *testing.T, name string) *libopenapi.DocumentModel[v3.Document] {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(openapiDir(), name))
+	if err != nil {
+		t.Fatalf("%s: 읽을 수 없다: %v", name, err)
+	}
+
+	doc, err := libopenapi.NewDocumentWithConfiguration(raw, &datamodel.DocumentConfiguration{
+		BasePath:              openapiDir(),
+		AllowFileReferences:   true,
+		AllowRemoteReferences: false,
+	})
+	if err != nil {
+		t.Fatalf("%s: 파싱 실패: %v", name, err)
+	}
+
+	model, err := doc.BuildV3Model()
+	if err != nil {
+		// 해석되지 않은 $ref도 여기로 온다.
+		t.Errorf("%s: 모델 생성 실패:\n%v", name, err)
+		return nil
+	}
+	return model
+}
+
+// TestOpenAPIParses는 명세 세 개가 파싱되고 $ref가 모두 해석되는지 본다.
+// BuildV3Model은 해석되지 않은 $ref를 오류로 돌려준다.
+func TestOpenAPIParses(t *testing.T) {
+	for _, name := range openapiFiles {
+		t.Run(name, func(t *testing.T) {
+			model := buildDoc(t, name)
+			if model == nil {
+				return
+			}
+			if got := model.Model.Version; !strings.HasPrefix(got, "3.1") {
+				t.Errorf("openapi 버전이 %q다. 3.1을 쓴다", got)
+			}
+			if model.Model.Info == nil || model.Model.Info.Title == "" {
+				t.Error("info.title이 없다")
+			}
+		})
+	}
+}
+
+// TestOpenAPIRefsResolve는 해석되지 않은 참조가 남아 있지 않은지 직접 확인한다.
+// Rolodex는 파일 사이의 참조를 모아 두고, 풀지 못한 것을 따로 보고한다.
+func TestOpenAPIRefsResolve(t *testing.T) {
+	for _, name := range openapiFiles {
+		t.Run(name, func(t *testing.T) {
+			raw, err := os.ReadFile(filepath.Join(openapiDir(), name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			doc, err := libopenapi.NewDocumentWithConfiguration(raw, &datamodel.DocumentConfiguration{
+				BasePath:              openapiDir(),
+				AllowFileReferences:   true,
+				AllowRemoteReferences: false,
+			})
+			if err != nil {
+				t.Fatalf("파싱 실패: %v", err)
+			}
+			if _, err := doc.BuildV3Model(); err != nil {
+				t.Errorf("모델 생성 오류:\n%v", err)
+				return
+			}
+			if r := doc.GetRolodex(); r != nil {
+				if errs := r.GetCaughtErrors(); len(errs) > 0 {
+					for _, e := range errs {
+						t.Errorf("참조 해석 오류: %v", e)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestOpenAPIHasRequiredPaths는 작업 문서가 요구한 엔드포인트가 모두 있는지 본다.
+// 측정값 비교(J, I)가 이 경로들에 매여 있으므로 빠지면 안 된다.
+func TestOpenAPIHasRequiredPaths(t *testing.T) {
+	for name, want := range requiredPaths {
+		t.Run(name, func(t *testing.T) {
+			model := buildDoc(t, name)
+			if model == nil {
+				return
+			}
+			if model.Model.Paths == nil {
+				t.Fatal("paths가 없다")
+			}
+			for _, p := range want {
+				if model.Model.Paths.PathItems.GetOrZero(p) == nil {
+					t.Errorf("경로 %s가 없다", p)
+				}
+			}
+		})
+	}
+}
+
+// TestSearchMetaHasMeasurements는 저장소 비교에 필요한 측정값이 응답 스키마에 있는지 본다.
+// F4 작업 문서가 명시적으로 요구한 항목이다.
+func TestSearchMetaHasMeasurements(t *testing.T) {
+	model := buildDoc(t, "data-query.yaml")
+	if model == nil {
+		return
+	}
+	schemas := model.Model.Components.Schemas
+
+	searchMeta := schemas.GetOrZero("SearchMeta")
+	if searchMeta == nil {
+		t.Fatal("SearchMeta 스키마가 없다")
+	}
+	props := searchMeta.Schema().Properties
+	for _, field := range []string{"engine", "took_ms", "scanned_rows", "returned_rows"} {
+		if props.GetOrZero(field) == nil {
+			t.Errorf("SearchMeta에 %s가 없다", field)
+		}
+	}
+
+	// 통계는 롤업 사용 여부가 더 필요하다. StatsMeta는 allOf로 SearchMeta를 품는다.
+	statsMeta := schemas.GetOrZero("StatsMeta")
+	if statsMeta == nil {
+		t.Fatal("StatsMeta 스키마가 없다")
+	}
+	found := false
+	for _, sub := range statsMeta.Schema().AllOf {
+		if p := sub.Schema().Properties; p != nil && p.GetOrZero("from_rollup") != nil {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("StatsMeta에 from_rollup이 없다")
+	}
+}
+
+// TestPipelineSnapshotDistinguishesMissingData는 "값 0"과 "수집 실패"가 구분되는지 본다.
+// F4 작업 문서 §3-1의 요구다: 프로세스가 지표를 안 내려줄 때를 구분할 수 있어야 한다.
+func TestPipelineSnapshotDistinguishesMissingData(t *testing.T) {
+	model := buildDoc(t, "ops-metrics.yaml")
+	if model == nil {
+		return
+	}
+	schemas := model.Model.Components.Schemas
+
+	// 1. 프로세스별 수집 상태가 스냅샷에 있고 필수다.
+	snap := schemas.GetOrZero("PipelineSnapshot")
+	if snap == nil {
+		t.Fatal("PipelineSnapshot 스키마가 없다")
+	}
+	if snap.Schema().Properties.GetOrZero("processes") == nil {
+		t.Error("PipelineSnapshot에 processes가 없다")
+	}
+	if !contains(snap.Schema().Required, "processes") {
+		t.Error("PipelineSnapshot.processes가 required가 아니다")
+	}
+
+	// 2. 수집 상태에 '성공'이 아닌 값이 있다.
+	status := schemas.GetOrZero("CollectStatus")
+	if status == nil {
+		t.Fatal("CollectStatus 스키마가 없다")
+	}
+	var values []string
+	for _, v := range status.Schema().Enum {
+		values = append(values, v.Value)
+	}
+	for _, want := range []string{"ok", "stale", "unreachable", "error"} {
+		if !contains(values, want) {
+			t.Errorf("CollectStatus에 %q가 없다", want)
+		}
+	}
+
+	// 3. 숫자 지표 타입이 null을 허용한다 (0과 구분하기 위해).
+	for _, name := range []string{"Count", "Bytes", "Rate", "Millis", "Ratio", "Flag"} {
+		s := schemas.GetOrZero(name)
+		if s == nil {
+			t.Errorf("%s 스키마가 없다", name)
+			continue
+		}
+		if !contains(s.Schema().Type, "null") {
+			t.Errorf("%s가 null을 허용하지 않는다. 수집 실패를 0과 구분할 수 없다", name)
+		}
+	}
+
+	// 4. 런타임상 해당 없음(Go의 JVM heap)을 수집 실패와 구분하는 수단이 있다.
+	res := schemas.GetOrZero("ProcessResources")
+	if res == nil {
+		t.Fatal("ProcessResources 스키마가 없다")
+	}
+	if res.Schema().Properties.GetOrZero("runtime") == nil {
+		t.Error("ProcessResources에 runtime이 없다. JVM 전용 지표의 '해당 없음'을 구분할 수 없다")
+	}
+}
+
+// TestOpsMetricsCoversStageAndLag는 처리율·적체 지표가 단계와 소비자를 덮는지 본다.
+func TestOpsMetricsCoversStageAndLag(t *testing.T) {
+	model := buildDoc(t, "ops-metrics.yaml")
+	if model == nil {
+		return
+	}
+	schemas := model.Model.Components.Schemas
+
+	stage := schemas.GetOrZero("StageMetrics")
+	if stage == nil {
+		t.Fatal("StageMetrics 스키마가 없다")
+	}
+	stageEnum := stage.Schema().Properties.GetOrZero("stage")
+	if stageEnum == nil {
+		t.Fatal("StageMetrics.stage가 없다")
+	}
+	var stages []string
+	for _, v := range stageEnum.Schema().Enum {
+		stages = append(stages, v.Value)
+	}
+	for _, want := range []string{"recv", "parse", "journal_append", "store_insert"} {
+		if !contains(stages, want) {
+			t.Errorf("StageMetrics.stage에 %q가 없다", want)
+		}
+	}
+
+	lag := schemas.GetOrZero("ConsumerLag")
+	if lag == nil {
+		t.Fatal("ConsumerLag 스키마가 없다")
+	}
+	for _, field := range []string{"lag_records", "lag_seconds"} {
+		if lag.Schema().Properties.GetOrZero(field) == nil {
+			t.Errorf("ConsumerLag에 %s가 없다. 적체를 레코드 수와 시간 둘 다로 봐야 한다", field)
+		}
+	}
+
+	io := schemas.GetOrZero("IoMetrics")
+	if io == nil {
+		t.Fatal("IoMetrics 스키마가 없다")
+	}
+	for _, field := range []string{
+		"journal_write_bytes_per_sec", "journal_write_iops",
+		"tmpfs_used_ratio", "spill_active", "bytes_per_event",
+	} {
+		if io.Schema().Properties.GetOrZero(field) == nil {
+			t.Errorf("IoMetrics에 %s가 없다", field)
+		}
+	}
+
+	lat := schemas.GetOrZero("LatencyMetrics")
+	if lat == nil {
+		t.Fatal("LatencyMetrics 스키마가 없다")
+	}
+	for _, field := range []string{
+		"recv_to_searchable_p50_ms", "recv_to_searchable_p95_ms", "event_loss_ratio",
+	} {
+		if lat.Schema().Properties.GetOrZero(field) == nil {
+			t.Errorf("LatencyMetrics에 %s가 없다", field)
+		}
+	}
+}
+
+// TestNoProductNameInPaths는 API 경로에 제품명이 없는지 본다 (ADR-0008).
+func TestNoProductNameInPaths(t *testing.T) {
+	for _, name := range openapiFiles {
+		model := buildDoc(t, name)
+		if model == nil || model.Model.Paths == nil {
+			continue
+		}
+		for p := range model.Model.Paths.PathItems.KeysFromOldest() {
+			if strings.Contains(strings.ToLower(p), "clips") {
+				t.Errorf("%s: 경로 %s에 제품명이 들어 있다 (ADR-0008)", name, p)
+			}
+		}
+	}
+}
+
+func contains(haystack []string, needle string) bool {
+	for _, h := range haystack {
+		if h == needle {
+			return true
+		}
+	}
+	return false
+}

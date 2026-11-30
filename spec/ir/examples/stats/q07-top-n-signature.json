@@ -1,0 +1,18 @@
+{
+  "$comment": "Q7 Top-N — 1일 공격명 Top 10 (threat 카테고리)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "category",
+    "value": { "type": "string", "value": "threat" }
+  },
+  "aggregation": {
+    "kind": "top_n",
+    "field": "signature",
+    "limit": 10
+  }
+}

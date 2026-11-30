@@ -1,0 +1,153 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json",
+  "title": "필터 IR v0",
+  "description": "불리언 조합과 비교로 이루어진 트리. **검색 DSL, 실시간 탐지 룰, 전송 필터가 같은 것을 쓴다**\n(docs/architecture.md §5.2, §4.5 룰 실행, §4.6 ① Route).\n저장소 개념(SQL, Lucene 문법, 인덱스)을 담지 않는다.\n\n의미 규칙은 README.md §3에 있다. 특히 **필드가 없는 레코드에 대한 비교는 모두 거짓**이다.",
+  "$ref": "#/$defs/FilterNode",
+
+  "$defs": {
+    "FilterNode": {
+      "title": "필터 노드",
+      "description": "op가 노드 종류를 정한다. 중첩 깊이 상한은 엔진이 정한다(README.md §4).",
+      "type": "object",
+      "required": ["op"],
+      "properties": {
+        "op": {
+          "enum": [
+            "and", "or", "not",
+            "eq", "ne", "lt", "lte", "gt", "gte",
+            "in", "range",
+            "contains", "starts_with",
+            "exists"
+          ]
+        }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/And" },
+        { "$ref": "#/$defs/Or" },
+        { "$ref": "#/$defs/Not" },
+        { "$ref": "#/$defs/Compare" },
+        { "$ref": "#/$defs/In" },
+        { "$ref": "#/$defs/Range" },
+        { "$ref": "#/$defs/Match" },
+        { "$ref": "#/$defs/Exists" }
+      ]
+    },
+
+    "And": {
+      "title": "모두 참",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "nodes"],
+      "properties": {
+        "op": { "const": "and" },
+        "nodes": { "$ref": "#/$defs/NodeList" }
+      }
+    },
+
+    "Or": {
+      "title": "하나라도 참",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "nodes"],
+      "properties": {
+        "op": { "const": "or" },
+        "nodes": { "$ref": "#/$defs/NodeList" }
+      }
+    },
+
+    "Not": {
+      "title": "부정",
+      "description": "비교는 값이 있는 레코드만 참이므로, \"없거나 다르다\"는 not + eq로 표현한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "node"],
+      "properties": {
+        "op": { "const": "not" },
+        "node": { "$ref": "#/$defs/FilterNode" }
+      }
+    },
+
+    "NodeList": {
+      "description": "요소 1개도 허용한다(질의 생성기가 조건을 하나만 붙일 수 있다).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 256,
+      "items": { "$ref": "#/$defs/FilterNode" }
+    },
+
+    "Compare": {
+      "title": "스칼라 비교",
+      "description": "lt·lte·gt·gte는 순서가 있는 타입(int64, double, timestamp, ip, string)에만 쓴다.\nbool에 대한 순서 비교는 엔진이 거절한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field", "value"],
+      "properties": {
+        "op": { "enum": ["eq", "ne", "lt", "lte", "gt", "gte"] },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "value": { "$ref": "common.schema.json#/$defs/Literal" }
+      }
+    },
+
+    "In": {
+      "title": "값 목록 중 하나",
+      "description": "values의 모든 리터럴은 **같은 type**이어야 한다. JSON Schema로 강제하지 않으므로 엔진이 검사한다(README.md §4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field", "values"],
+      "properties": {
+        "op": { "const": "in" },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "values": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4096,
+          "items": { "$ref": "common.schema.json#/$defs/Literal" }
+        }
+      }
+    },
+
+    "Range": {
+      "title": "범위",
+      "description": "from과 to 중 적어도 하나가 있어야 한다. 둘 다 있으면 같은 type이어야 한다(엔진이 검사).\n기본 경계는 시간 범위와 같은 반열린 구간이다: from 포함, to 제외.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field"],
+      "anyOf": [{ "required": ["from"] }, { "required": ["to"] }],
+      "properties": {
+        "op": { "const": "range" },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "from": { "$ref": "common.schema.json#/$defs/Literal" },
+        "to": { "$ref": "common.schema.json#/$defs/Literal" },
+        "include_from": { "type": "boolean", "default": true },
+        "include_to": { "type": "boolean", "default": false }
+      }
+    },
+
+    "Match": {
+      "title": "부분 일치",
+      "description": "문자열 타입 필드에만 쓴다. 와일드카드 문자를 해석하지 않는다(값 그대로 찾는다).\n사용자가 입력한 `*`를 contains·starts_with로 바꾸는 일은 DSL 파서(H)가 한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field", "value"],
+      "properties": {
+        "op": { "enum": ["contains", "starts_with"] },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "value": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "case_sensitive": { "type": "boolean", "default": false }
+      }
+    },
+
+    "Exists": {
+      "title": "필드 존재",
+      "description": "레코드에 그 필드의 값이 있으면 참이다. Journal 레코드에 Field가 담겼는지와 같은 뜻이다\n(spec/journal/README.md §2: 값이 없는 필드는 담지 않는다).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field"],
+      "properties": {
+        "op": { "const": "exists" },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" }
+      }
+    }
+  }
+}

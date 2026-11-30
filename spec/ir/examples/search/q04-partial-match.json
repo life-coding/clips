@@ -1,0 +1,16 @@
+{
+  "$comment": "Q4 부분 일치 — URL에 login 포함, 7일. url은 A1 확정 전 필드다 (README.md §6)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-24T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "contains",
+    "field": "url",
+    "value": "login",
+    "case_sensitive": false
+  },
+  "sort": [{ "field": "event_time", "order": "desc" }],
+  "limit": 100
+}

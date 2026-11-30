@@ -1,0 +1,381 @@
+# `QueryEngine` v0 — 조회 인터페이스
+
+> 상태: **v0** (작업 F4). 여기서는 **시그니처와 규약만** 정한다.
+> 인터페이스 선언: H 흐름(`server/data-query`). 구현: F 흐름(`ClickHouseEngine`), G 흐름(`LuceneEngine`).
+> 기준 문서: docs/architecture.md §5.2(Query Service 강제 사항), §5.3(저장소 교체 구조), §13.1(Q1~Q12) · spec/ir/ · spec/openapi/data-query.yaml
+
+```
+POST /api/v1/logs/search ─▶ app-visibility-search ─▶ data-query
+                                                       │  DSL 파서 → IR
+                                                       ▼
+                                                  QueryEngine
+                                                       ├─ ClickHouseEngine (F)
+                                                       ├─ LuceneEngine (G)
+                                                       └─ InMemoryQueryEngine (H, 기준 구현·테스트용)
+```
+
+`QueryEngine`은 **IR을 실행하는 것만** 한다. DSL 파싱, 권한, 응답 직렬화는 위 계층의 일이다.
+SQL·Lucene 문법은 **구현 안에만** 있다. 인터페이스에 새면 두 저장소를 같은 조건으로 비교할 수 없다.
+
+---
+
+## 1. 누가 무엇을 하는가
+
+| 일 | 누가 |
+|---|---|
+| DSL 문자열 → IR | `data-query`의 파서 (H) |
+| IR 스키마 검증 (`spec/ir/*.schema.json`) | `data-query` (H). 엔진은 유효한 IR만 받는다 |
+| `tenant_id`·`site_id` 결정 | `app-visibility-search` (H). 인증 주체에서 끌어온다 |
+| 행 수·메모리·시간 상한 결정 | `data-query` (H). 설정값 |
+| 테넌트 필터를 **실제로 거는 것** | **엔진 구현**. `ExecutionContext`를 무시하면 안 된다 (§3) |
+| 롤업·원본 테이블 선택 | **엔진 구현**. 선택 결과를 `from_rollup`으로 알린다 |
+| 커서 만들기·해석하기 | **엔진 구현**. 커서는 엔진마다 다르다 |
+| 응답 JSON 만들기 | `app-visibility-search` (H) |
+
+---
+
+## 2. Java 시그니처
+
+패키지 루트 `dev.clipsplatform`는 **임시값**이다(AGENTS.md §2).
+
+Go 쪽 시그니처를 두지 않는 이유: v0의 두 엔진이 모두 Java 프로세스 안에 있다
+(`server/data-query`와 `store-lucene`은 Java, ClickHouse는 Java 클라이언트로 붙는다).
+Go 구현이 필요해지면 그때 `StoreWriter`처럼 함께 적는다.
+
+```java
+package dev.clipsplatform.data.query;
+
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * IR을 실행한다.
+ *
+ * <p>구현은 **스레드 안전해야 한다.** 여러 요청이 동시에 들어온다.
+ */
+public interface QueryEngine {
+
+    /**
+     * 엔진 이름. {@code "clickhouse"}, {@code "lucene"}.
+     *
+     * <p>요청의 {@code engine} 값과 이 이름으로 구현을 고른다
+     * (spec/openapi/data-query.yaml의 {@code EngineName}).
+     * {@code StoreWriterInfo.name}과 같은 값을 쓴다.
+     */
+    String name();
+
+    /** 지원 여부를 미리 알려준다. 미지원 질의를 실행 전에 거절하는 근거다 (§5). */
+    Capabilities capabilities();
+
+    /** 지금 질의를 받을 수 있는가. 저장소가 죽어 있으면 false. */
+    boolean available();
+
+    /**
+     * 검색을 실행한다.
+     *
+     * <p>결과를 힙에 모두 올리지 않는다. 행이 준비되는 대로 {@code sink}에 넘긴다 (§4).
+     *
+     * @param query spec/ir/query.schema.json을 통과한 IR
+     * @param ctx   테넌트와 상한. 엔진이 반드시 적용한다 (§3)
+     * @param sink  행을 받는 쪽. false를 돌려주면 엔진이 읽기를 멈춘다
+     * @return 실행 정보와 다음 커서
+     */
+    SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink)
+            throws QueryException;
+
+    /**
+     * 집계를 실행한다.
+     *
+     * <p>집계 결과는 상한 안에 들어오므로(차원 × limit) 표 하나로 돌려준다.
+     * 상한을 넘으면 {@link QueryException}으로 거절한다.
+     *
+     * @param query spec/ir/aggregation.schema.json을 통과한 IR
+     */
+    AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx)
+            throws QueryException;
+
+    /**
+     * 조건에 맞는 건수만 센다.
+     *
+     * <p>{@code aggregate}에 {@code kind: count}를 주는 것과 같은 결과지만, 엔진이
+     * 더 빠른 경로를 쓸 수 있도록 따로 둔다.
+     */
+    CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException;
+}
+
+/**
+ * 질의에 담을 수 없고 실행 계층이 주입하는 값.
+ *
+ * <p>**테넌트를 IR에 넣지 않는 이유가 이것이다.** 질의를 만드는 쪽이 테넌트를 고를 수 없게 하고,
+ * 엔진이 이 객체에서만 읽게 한다 (ADR-0002, docs/architecture.md §5.2).
+ */
+public record ExecutionContext(
+        /** 데이터 격리 단위. 온프레미스 기본값은 0 (ADR-0002). */
+        int tenantId,
+        /**
+         * 이 요청이 볼 수 있는 사이트. 비어 있으면 테넌트 전체다.
+         * 권한 모델(ADR-0003)이 채운다. v0에서는 비어 있어도 된다.
+         */
+        Set<Integer> siteIds,
+        /** 돌려줄 수 있는 최대 행 수. 질의의 limit보다 작으면 이 값이 이긴다. */
+        long maxRows,
+        /** 훑을 수 있는 최대 행 수. 넘으면 거절한다. 0이면 제한 없음. */
+        long maxScannedRows,
+        /** 쓸 수 있는 메모리 상한(바이트). 0이면 엔진 기본값. */
+        long maxBytes,
+        /** 실행 시간 상한. 넘으면 거절한다. */
+        Duration timeout,
+        /** 요청 추적 ID (ADR-0008). 엔진은 저장소에 전달해 느린 질의를 잇는다. */
+        String requestId) {
+}
+
+/** 행 하나씩 받는 쪽. */
+public interface RowSink {
+    /**
+     * 행 하나를 받는다.
+     *
+     * @return 계속 받겠으면 true. false면 엔진이 읽기를 멈추고
+     *         {@code SearchOutcome.truncated = true}로 돌려준다
+     */
+    boolean accept(ResultRow row);
+}
+
+/**
+ * 결과 행 하나.
+ *
+ * <p>**호출이 돌아간 뒤 이 객체를 들고 있지 않는다.** 엔진이 재사용할 수 있다.
+ * 보관해야 하면 복사한다.
+ */
+public interface ResultRow {
+    /** 질의의 {@code time_range.field}에 해당하는 시각. 항상 있다. */
+    long timeMicros();
+
+    /** 이 행이 가진 필드를 훑는다. 값이 없는 필드는 들어 있지 않다. */
+    ResultFieldCursor fields();
+
+    /** 원본 바이트. 저장소가 원본을 보관하지 않으면 {@code Optional.empty()}. */
+    Optional<byte[]> raw();
+}
+
+public interface ResultFieldCursor {
+    boolean next();
+    String name();
+    FieldValueType type();
+    CharSequence stringValue();
+    long longValue();
+    double doubleValue();
+    boolean boolValue();
+    byte[] ipValue();
+    long timestampMicrosValue();
+    List<? extends CharSequence> stringListValue();
+    long[] longListValue();
+}
+
+public enum FieldValueType {
+    STRING, INT32, INT64, DOUBLE, BOOL, IP, COUNTRY, TIMESTAMP, STRING_LIST, INT64_LIST
+}
+
+/** 검색 실행 결과. 행은 sink로 이미 넘어갔다. */
+public record SearchOutcome(
+        long tookMillis,
+        /** 훑은 행 수. 엔진이 알 수 없으면 {@code OptionalLong.empty()}. 0과 다르다 */
+        java.util.OptionalLong scannedRows,
+        long returnedRows,
+        /** 상한에 걸려 잘렸으면 true. */
+        boolean truncated,
+        /** 다음 페이지 커서. 더 없으면 {@code Optional.empty()}. */
+        Optional<String> nextCursor,
+        /** 거절은 아니지만 알려야 하는 사항 (예: 근사 집계를 썼다). */
+        List<String> warnings) {
+}
+
+/**
+ * 집계 실행 결과.
+ *
+ * <p>표 형태와 컬럼 이름 규칙은 spec/ir/README.md §5가 정한다.
+ * 비어 있는 시계열 버킷은 넣지 않는다.
+ */
+public record AggregationOutcome(
+        long tookMillis,
+        java.util.OptionalLong scannedRows,
+        List<ResultColumn> columns,
+        /** 행마다 {@code columns}와 같은 길이. 값은 스칼라 또는 null. */
+        List<List<Object>> rows,
+        /** 롤업에서 답했으면 {@code Optional.of(true)}. 롤업 개념이 없는 엔진은 empty. */
+        Optional<Boolean> fromRollup,
+        /** 쓴 롤업 단위 ({@code "1m"}, {@code "1h"}, {@code "1d"}). 안 썼으면 empty. */
+        Optional<String> rollupInterval,
+        boolean truncated,
+        List<String> warnings) {
+}
+
+public record ResultColumn(String name, ColumnRole role, FieldValueType type, boolean approximate) {}
+
+public enum ColumnRole { BUCKET, DIMENSION, METRIC }
+
+public record CountOutcome(
+        long tookMillis,
+        java.util.OptionalLong scannedRows,
+        long count,
+        boolean approximate) {
+}
+
+/** 엔진이 질의를 거절하거나 실행에 실패했다. */
+public class QueryException extends Exception {
+
+    /** RFC 9457의 {@code type}으로 바로 쓸 수 있는 값 (spec/openapi/common.yaml §1). */
+    public String problemType() { return problemType; }
+
+    private final String problemType;
+
+    public QueryException(String problemType, String message) {
+        super(message);
+        this.problemType = problemType;
+    }
+
+    public QueryException(String problemType, String message, Throwable cause) {
+        super(message, cause);
+        this.problemType = problemType;
+    }
+}
+```
+
+`SearchQuery`, `AggregationQuery`, `CountQuery`는 `spec/ir`의 IR을 그대로 옮긴 모델이다.
+**모델 클래스는 H1이 만든다.** F4는 IR(JSON)과 이 인터페이스의 경계만 정한다.
+`CountQuery`는 `SearchQuery`에서 `sort`·`page`·`limit`·`fields`를 뺀 것이다.
+
+---
+
+## 3. 강제 사항 (엔진이 반드시 지킨다)
+
+docs/architecture.md §5.2의 강제 사항을 인터페이스 수준으로 옮긴 것이다.
+**이 중 하나라도 빠지면 엔진 구현이 잘못된 것이다.** 테스트로 증명한다(H1 완료 기준).
+
+| # | 규칙 |
+|---|---|
+| 3.1 | **테넌트 필터를 반드시 건다.** `ctx.tenantId()`를 모든 질의에 적용한다. IR에는 테넌트가 없으므로 이 값이 유일한 출처다 |
+| 3.2 | `ctx.siteIds()`가 비어 있지 않으면 그 사이트로도 좁힌다 |
+| 3.3 | **시간 범위 없는 질의를 실행하지 않는다.** IR 스키마가 이미 막지만, 엔진도 확인하고 `urn:problem:data.query.time-range-required`로 거절한다 |
+| 3.4 | `ctx.maxRows()`를 넘겨 돌려주지 않는다. 걸리면 `truncated: true`로 알린다. 조용히 자르지 않는다 |
+| 3.5 | `ctx.maxScannedRows()`가 0이 아니고 그보다 많이 훑게 되면 `urn:problem:data.query.limit-exceeded`로 **거절한다.** 부분 결과를 성공으로 돌려주지 않는다 |
+| 3.6 | `ctx.timeout()`을 넘기면 저장소 쪽 실행을 **취소하고** 거절한다. 커넥션을 붙잡아 두지 않는다 |
+| 3.7 | 결과를 힙에 모두 올리지 않는다 (§4) |
+| 3.8 | 지원하지 않는 기능은 **명확한 오류로 거절한다.** 비슷한 것으로 바꿔 실행하지 않는다 (§5) |
+| 3.9 | 측정값(`tookMillis`, `scannedRows`, `returnedRows`)을 채운다. 모르는 값은 **`empty`로 두고 0으로 채우지 않는다** |
+| 3.10 | 개인정보 마스킹이 필요한 필드는 **엔진이 아니라 위 계층**이 처리한다. 엔진은 저장된 값을 그대로 돌려준다 |
+
+---
+
+## 4. 결과 스트리밍 규약
+
+대량 내보내기(Q6: 1일 결과 10만 건)와 동시 부하(Q11)에서 힙이 터지지 않게 하는 규약이다.
+
+| 규칙 | 내용 |
+|---|---|
+| 4.1 | `search`는 행을 모아서 돌려주지 않는다. 준비되는 대로 `RowSink.accept`에 넘긴다 |
+| 4.2 | `accept`가 `false`를 돌려주면 엔진은 **즉시 읽기를 멈추고** 자원을 닫고 `truncated: true`로 돌아간다 |
+| 4.3 | `ResultRow`와 그 커서는 **호출 중에만 유효하다.** 엔진이 재사용한다. 보관하려면 복사한다 |
+| 4.4 | `search`가 돌아오면 엔진 쪽 자원(커서, 커넥션, 임시 파일)은 모두 닫혀 있다 |
+| 4.5 | `accept`에서 예외가 나면 엔진은 자원을 닫고 그 예외를 그대로 올린다 |
+| 4.6 | 커서 페이징은 **정렬 키 기준 이어 읽기**다. offset 건너뛰기를 쓰지 않는다. 마지막 정렬 키가 유일하지 않으면 엔진이 내부 tiebreaker를 뒤에 붙인다 |
+| 4.7 | 커서를 만든 질의와 `time_range`·`filter`·`sort`가 다르면 `urn:problem:data.query.invalid-cursor`로 거절한다. 커서에 그 지문을 넣어 둔다 |
+| 4.8 | `aggregate`는 표 하나를 돌려준다. 차원 × `limit`이 `ctx.maxRows()`를 넘으면 실행 전에 거절한다 |
+
+---
+
+## 5. 미지원 기능 신고 (capability)
+
+같은 IR을 두 저장소에 보내므로, **엔진마다 못 하는 것이 생긴다.** 그때 비슷한 것으로
+바꿔 실행하면 비교가 무의미해진다. 그래서 두 단계로 막는다.
+
+1. `capabilities()`로 **미리** 알린다. 위 계층이 실행 전에 거절할 수 있다.
+2. 그래도 실행 중에 걸리면 `urn:problem:data.query.unsupported-capability`로 거절한다.
+
+```java
+/**
+ * 엔진이 할 수 있는 것.
+ *
+ * <p>값 집합은 spec/ir의 열거를 그대로 쓴다. 새 IR 연산이 생기면 엔진은 그것을
+ * 집합에 넣지 않는 것으로 "못 한다"를 표현한다.
+ */
+public record Capabilities(
+        /** 지원하는 필터 op 이름 ({@code "eq"}, {@code "contains"} ...). */
+        Set<String> filterOps,
+        /** 지원하는 집계 kind ({@code "top_n"}, {@code "time_series"} ...). */
+        Set<String> aggregationKinds,
+        /** 지원하는 지표 op ({@code "count"}, {@code "sum"}, {@code "distinct_count"}). */
+        Set<String> metricOps,
+        /** 지원하는 시계열 간격 ({@code "1m"}, {@code "5m"}, {@code "1h"}, {@code "1d"} ...). */
+        Set<String> intervals,
+        /** 차원 개수 상한 (group_by.fields). */
+        int maxGroupByFields,
+        /** 정렬 키 개수 상한. */
+        int maxSortKeys,
+        /** {@code approximate: false}인 distinct_count를 할 수 있는가. */
+        boolean exactDistinctCount,
+        /** {@code case_sensitive: true}인 부분 일치를 할 수 있는가. */
+        boolean caseSensitiveMatch,
+        /** {@code scannedRows}를 실제 값으로 채울 수 있는가. */
+        boolean reportsScannedRows,
+        /** 롤업을 쓰는 엔진인가. false면 {@code fromRollup}은 항상 empty다. */
+        boolean hasRollups,
+        /** 원본 바이트({@code raw})를 보관하는가. */
+        boolean storesRaw,
+        /** 커서 페이징을 할 수 있는가. false면 첫 페이지만 된다. */
+        boolean cursorPaging) {
+}
+```
+
+| 규칙 | 내용 |
+|---|---|
+| 5.1 | `capabilities()`는 **호출마다 같은 값**을 돌려준다(설정이 바뀌면 다를 수 있지만 요청 처리 중에는 고정이다) |
+| 5.2 | 엔진은 **부분 일치를 전체 스캔으로 바꿔 실행해도 된다.** 느린 것은 미지원이 아니다. 다만 `warnings`에 적는다 |
+| 5.3 | 엔진은 **정확 집계를 근사 집계로 바꿔 실행하면 안 된다.** 그것은 미지원이다 |
+| 5.4 | v0에는 capability를 조회하는 HTTP 엔드포인트가 없다. 미지원은 요청 시점의 오류로만 드러난다 (미결정 Q1) |
+| 5.5 | PoC 비교 리포트(I)는 **엔진별 capability 차이를 함께 적는다.** 응답 시간만으로 비교하면 "못 해서 빨랐던" 경우를 놓친다 |
+
+### Q1~Q12 지원 여부
+
+각 엔진이 Q1~Q12를 지원하는지의 표는 **모듈 README에 둔다**(H1 완료 기준).
+여기서 미리 단정하지 않는다. F4는 "표를 어디에 두고 무엇을 적을지"만 정한다.
+
+| 칸 | 적을 내용 |
+|---|---|
+| 질의 ID | Q1~Q12 |
+| v0 DSL로 표현 가능한가 | H가 적는다 |
+| 엔진별 지원 | F·G가 각자 적는다. 미지원이면 `capabilities()`의 어느 항목 때문인지 |
+
+---
+
+## 6. 기준 구현 (`InMemoryQueryEngine`)
+
+H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그대로 적용한다.
+
+| 역할 | 내용 |
+|---|---|
+| 6.1 | `spec/ir/README.md` §3의 **의미 규칙의 기준**이다. ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 |
+| 6.2 | `spec/ir/examples/`의 모든 예제를 실행할 수 있어야 한다 (H1 완료 기준) |
+| 6.3 | 성능은 목표가 아니다. **정답을 내는 것**이 목표다 |
+| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다. 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다 |
+
+---
+
+## 7. 버전과 변경 규칙
+
+- 버전: **v0**.
+- 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), `Capabilities`에 항목 추가, `Outcome` 레코드에 필드 추가, `FieldValueType` 값 추가.
+- 같은 메이저 버전에서 **금지**: 메서드 시그니처 변경, §3 강제 사항 삭제·완화, §4 스트리밍 규약 변경, `ExecutionContext`에 필수 항목 추가.
+- 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).
+
+## 8. 미결정
+
+| # | 항목 | 결정 시점 |
+|---|---|---|
+| Q1 | capability를 조회하는 엔드포인트(`GET /api/v1/query/engines`)를 둘지 | H1·J1 착수 후. v0는 J가 `clickhouse`·`lucene` 두 이름을 안다고 가정한다 |
+| Q2 | 개인정보 마스킹을 어느 계층에서 할지의 구체안 (엔진이 아니라는 것만 정했다) | 단계 2 권한·감사 흐름 |
+| Q3 | 롤업·원본 선택을 엔진에 맡길지, 위 계층이 지시할 수 있게 할지 | F 흐름이 ClickHouse 롤업을 만든 뒤 |
+| Q4 | 대량 내보내기(Q6)의 전송 형식 (청크 JSON, NDJSON, CSV 스트림) | H1·J1에서 내보내기 화면을 만들 때 |
+| Q5 | Live Tail(실시간 흐름)을 이 인터페이스로 둘지 별도로 둘지 | 단계 2 realtime |
+| Q6 | 느린 질의 로그와 질의 취소 API | 단계 2 |

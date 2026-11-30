@@ -1,0 +1,18 @@
+{
+  "$comment": "Q8 시계열 — 1일 5분 단위 추이. 장비별로 계열을 나누고 상위 5개만 남긴다",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "time_series",
+    "interval": "5m",
+    "metrics": [
+      { "op": "count", "alias": "events" },
+      { "op": "sum", "field": "bytes", "alias": "bytes_total" }
+    ],
+    "group_by": ["device_id"],
+    "limit": 5
+  }
+}

@@ -1,0 +1,1280 @@
+# 운영 지표와 제어 API v0 (작업 F4)
+#
+# 쓰는 쪽: J(PoC 콘솔 모니터링·수신 설정 화면), I(bench)
+# 지표를 **실제로 수집·노출하는 구현**은 각 흐름(C, D, E, F, G)이 한다. F4는 형식만 정한다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 데이터 플랫폼 — 운영 지표와 제어
+  version: 0.0.0
+  summary: 파이프라인 지표, 수신 리스너, 부하 생성 제어
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다.
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다. 지표 필드 추가는 추가이므로
+      허용하고, 이름·단위·의미 변경은 금지한다 (ADR-0008).
+    - 리스너 추가·중지와 부하 생성 제어는 **PoC 범위의 운영 보조**다. 단계 2에서 수신 설정
+      화면과 합쳐지면 경로가 바뀔 수 있다. `tags`의 `poc`로 구분한다.
+
+    # 수집 구조
+
+    ```
+    clips-ingest ─┐
+    journal      ─┤  각 프로세스가 GET /internal/metrics (JSON)로 노출  ← pull, 1초 주기
+    store-*      ─┘                     │
+                                  clips-server (최근 N분 링버퍼에 보관)
+                                        │
+                        GET /api/v1/ops/pipeline          현재 스냅샷
+                        GET /api/v1/ops/pipeline/stream   SSE, 1초 주기
+                        GET /api/v1/ops/listeners         수신 리스너 목록·상태
+                        POST/DELETE /api/v1/ops/listeners 추가·중지
+                        GET /api/v1/ops/loadgen           부하 생성 상태
+                        PUT /api/v1/ops/loadgen           시작·정지·EPS 변경
+                                        │
+                                  clips-web (PoC 콘솔)
+    ```
+
+    - **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다.
+    - `/internal/...`은 **외부 노출 금지**다. mTLS 또는 Unix socket으로만 접근한다 (ADR-0008).
+    - 최근 추이(화면의 "최근 5분")는 **클라이언트가 SSE 스트림을 누적해서** 그린다.
+      v0에는 서버 측 이력 조회 엔드포인트가 없다 (미결정 O2).
+
+    # 지표 수집 상태: 0과 "수집 실패"를 구분한다
+
+    이 명세의 가장 중요한 규칙이다. 화면이 끊긴 지표를 0으로 그리면 운영자가 오판한다.
+
+    | 규칙 | 내용 |
+    |---|---|
+    | 1 | `PipelineSnapshot.processes[]`에 프로세스별 수집 상태가 있다. `status`가 `ok`가 아니면 그 프로세스가 원천인 모든 지표 값은 `null`이다 |
+    | 2 | 숫자 지표가 `null`이면 **값을 모른다**는 뜻이다. 0이 아니다. 화면은 "데이터 없음"으로 표시한다 |
+    | 3 | 마지막으로 받은 값을 계속 내려보내지 않는다. 오래된 값은 `status: stale`과 `age_ms`로 알린다 |
+    | 4 | 런타임상 존재하지 않는 지표(Go 프로세스의 JVM heap)는 `ProcessResources.runtime`으로 구분한다. 이것은 "수집 실패"가 아니다 |
+
+    # 지표 이름
+
+    지표 이름은 계층·도메인 네임스페이스를 따른다 (ADR-0008). **장비 종류별 지표 이름을
+    만들지 않는다** (ADR-0009). 장비별 분포는 이름이 아니라 `by_device_type[]` 같은
+    **라벨 차원**으로 나타낸다.
+
+    | 접두어 | 원천 |
+    |---|---|
+    | `data.ingest.*` | 수신·파싱 (clips-ingest) |
+    | `data.journal.*` | Journal writer·소비자 offset |
+    | `data.store.*` | store-clickhouse / store-lucene |
+    | `data.query.*` | 검색·통계 실행 (clips-server) |
+    | `platform.process.*` | 프로세스 자원 (RSS, CPU, heap, GC) |
+    | `platform.host.*` | 호스트 자원 (코어 수, 디스크, tmpfs) |
+
+    JSON 필드 이름과 지표 이름의 대응은 [README.md](README.md) §3의 등록부에 있다.
+
+    # docs/architecture.md §13.2 측정 지표 덮개
+
+    | §13.2 분류 | 지표 | 이 명세의 자리 |
+    |---|---|---|
+    | 수신·저장 | 최대 지속 eps | `stages[].eps` (bench가 부하를 올려가며 최대값을 찾는다) |
+    | 수신·저장 | CPU·메모리 | `resources[].cpu_percent`, `resources[].rss_bytes` |
+    | 수신·저장 | 수신 후 검색 가능해질 때까지 지연 | `latency.recv_to_searchable_p50_ms`, `latency.recv_to_searchable_p95_ms` |
+    | 디스크 | 이벤트당 바이트 | `io.bytes_per_event` |
+    | 디스크 | 일 사용량 | `io.daily_bytes_estimate`, `io.store_disk_used_bytes` |
+    | 디스크 | 쓰기 MB/s·IOPS | `io.journal_write_bytes_per_sec`, `io.journal_write_iops`, `io.store_write_bytes_per_sec` |
+    | 검색·통계 | Q1~Q12의 p50/p95 | **이 API가 아니다.** `data-query.yaml`의 `meta.took_ms`를 bench(I)가 모아 분위수를 낸다. 부하 상태는 이 API의 `stages[].eps`로 확인한다 |
+    | 안정성 | 병합 중 응답 변동 | `io.store_merges_running`, `io.store_merge_bytes` (검색 응답 시간과 함께 본다) |
+    | 안정성 | 재시작 복구 시간 | `processes[].started_at`, `processes[].last_recovery_ms` |
+    | 안정성 | 보관 삭제 영향 | `io.retention_delete_active`, `io.retention_deleted_bytes_total`, `journal.segments_deleted_total` |
+    | 안정성 | RAID Rebuild 중 성능 | **이 API 범위 밖이다.** 호스트(어플라이언스) 수준 상태이므로 bench 리포트에 환경으로 적는다 |
+    | 언어 스파이크 | 코어당 eps | `stages[].eps` ÷ `host.cpu_cores` |
+    | 언어 스파이크 | RSS | `resources[].rss_bytes` |
+    | 언어 스파이크 | GC 멈춤 p99 | `resources[].jvm_gc_pause_p99_ms` (`runtime: jvm`일 때만) |
+    | 언어 스파이크 | 처리 지연 p99 | `latency.parse_p99_ms`, `latency.journal_append_p99_ms`, `latency.store_insert_p99_ms` |
+    | 언어 스파이크 | 유실률 | `latency.event_loss_ratio`, `ingest.listeners[].udp_dropped`, `stages[].dropped_total` |
+    | 언어 스파이크 | 구현 시간·코드량 | **런타임 지표가 아니다.** bench 리포트(I)에 사람이 적는다 |
+
+    F4 작업 문서 §3-1의 묶음과의 대응:
+
+    | 묶음 | 이 명세의 자리 |
+    |---|---|
+    | 수신 | `ingest` (리스너별 건수·바이트, 장비·모듈별 분포, 미등록 격리, UDP drop) |
+    | 처리율 | `stages[]` (`recv`, `parse`, `journal_append`, `store_insert`의 EPS·MB/s) |
+    | 적체 | `consumers[]` (소비자별 lag: 레코드 수와 시간) |
+    | 자원 | `resources[]` (RSS, Java heap, GC 멈춤 p99, off-heap) |
+    | IO | `io` (Journal 쓰기 MB/s·IOPS, tmpfs 사용률, spill 발생 여부, 디스크 사용량) |
+    | 지연 | `latency` (수신 → 검색 가능 p50/p95) |
+
+servers:
+  - url: /
+    description: clips-server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: ops
+    description: 파이프라인 지표 조회
+  - name: internal
+    description: 프로세스가 직접 노출하는 지표. 외부 노출 금지 (ADR-0008)
+  - name: poc
+    description: PoC 범위의 운영 보조. 단계 2에서 경로가 바뀔 수 있다
+
+paths:
+
+  /internal/metrics:
+    get:
+      tags: [internal]
+      operationId: getProcessMetrics
+      summary: 프로세스 자신의 지표 (프로세스가 직접 노출)
+      description: |
+        **clips-server가 아니라 데이터 경로의 각 프로세스**(clips-ingest, journal,
+        store-clickhouse, store-lucene, realtime, forwarder)가 자기 포트에서 노출한다.
+        clips-server가 1초 주기로 pull 해서 링버퍼에 쌓는다.
+
+        | 항목 | 규칙 |
+        |---|---|
+        | 노출 범위 | **외부 노출 금지.** mTLS 또는 Unix socket (ADR-0008) |
+        | 인증 | 전송 계층에서 한다. 이 엔드포인트에는 인증 스킴을 걸지 않는다 |
+        | 형식 | JSON. Prometheus 텍스트 형식은 v0에서 쓰지 않는다 (미결정 O3) |
+        | 비용 | pull 한 번이 1초 주기로 들어온다. 값은 미리 계산해 두고 응답에서 계산하지 않는다 |
+        | 모르는 값 | 0으로 채우지 않고 `null`로 둔다 |
+
+        구현은 각 흐름(C, D, E, F, G)이 자기 프로세스에서 한다.
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          description: 데이터 경로 프로세스. 포트는 프로세스 설정값이다.
+          variables:
+            port:
+              default: '9101'
+      security: []
+      responses:
+        '200':
+          description: 이 프로세스가 아는 지표
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProcessMetrics'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ops/pipeline:
+    get:
+      tags: [ops]
+      operationId: getPipelineSnapshot
+      summary: 파이프라인 현재 스냅샷
+      description: |
+        clips-server가 링버퍼에 가진 **가장 최근 스냅샷**을 돌려준다.
+        화면을 처음 열 때 쓰고, 이후는 `/stream`으로 받는다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 스냅샷
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PipelineSnapshot'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ops/pipeline/stream:
+    get:
+      tags: [ops]
+      operationId: streamPipelineSnapshots
+      summary: 파이프라인 스냅샷 스트림 (SSE, 1초 주기)
+      description: |
+        `text/event-stream`으로 스냅샷을 1초마다 내려보낸다.
+
+        이벤트 형식:
+
+        ```
+        event: snapshot
+        id: 1764547200000
+        data: {"collected_at":"2026-12-01T00:00:00Z", ...}
+
+        : keep-alive
+        ```
+
+        | 항목 | 규칙 |
+        |---|---|
+        | `event` | `snapshot` 하나다. 종류가 늘어나면 이름을 추가한다(추가만) |
+        | `data` | `PipelineSnapshot` JSON 한 줄 |
+        | `id` | `collected_at`의 epoch 밀리초. 재연결 시 `Last-Event-ID`로 쓴다 |
+        | keep-alive | 데이터가 없어도 15초마다 주석 줄(`:`)을 보낸다 |
+        | 재연결 | 클라이언트가 자동 재연결한다. 서버는 밀린 스냅샷을 몰아서 보내지 않는다(최신 것만) |
+        | 끊김 | 스트림이 끊기면 화면은 **"데이터 없음"을 표시**한다. 마지막 값을 계속 그리지 않는다 |
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: 재연결 위치. 서버는 참고만 하고 최신 스냅샷부터 보낸다.
+          schema:
+            type: string
+      responses:
+        '200':
+          description: 스냅샷 스트림
+          content:
+            text/event-stream:
+              schema:
+                description: SSE 프레임의 연속. `data:` 줄의 내용은 `PipelineSnapshot`이다.
+                type: string
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ops/listeners:
+    get:
+      tags: [ops]
+      operationId: listListeners
+      summary: 수신 리스너 목록과 상태
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 리스너 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ListenerListResponse'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    post:
+      tags: [ops, poc]
+      operationId: createListener
+      summary: 수신 리스너 추가
+      description: |
+        clips-ingest에 리스너를 추가한다. server가 ingest 내부 API로 전달한다.
+
+        PoC 범위의 운영 보조다. 단계 2에서 수신 설정 화면과 합쳐지면 경로가 바뀔 수 있다.
+        같은 `protocol`·`port` 조합이 이미 있으면 `urn:problem:data.ops.listener-port-in-use`로 거절한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListenerSpec'
+      responses:
+        '201':
+          description: 추가했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Location:
+              description: 만들어진 리스너의 경로
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listener'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ops/listeners/{listenerId}:
+    parameters:
+      - name: listenerId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+    get:
+      tags: [ops]
+      operationId: getListener
+      summary: 리스너 하나의 상태
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 리스너
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listener'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+    delete:
+      tags: [ops, poc]
+      operationId: deleteListener
+      summary: 수신 리스너 중지
+      description: |
+        리스너를 중지하고 목록에서 뺀다. 이미 수신해 Journal에 들어간 레코드는 그대로 남는다.
+        **멱등이다.** 없는 리스너를 지우면 204를 돌려준다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 중지했다 (또는 이미 없었다)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ops/loadgen:
+    get:
+      tags: [ops, poc]
+      operationId: getLoadgenState
+      summary: 부하 생성 상태
+      description: |
+        loggen(흐름 B)의 현재 상태를 돌려준다. **PoC 전용**이다. 단계 2에서 제거한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 상태
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoadgenState'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    put:
+      tags: [ops, poc]
+      operationId: setLoadgenState
+      summary: 부하 생성 시작·정지·EPS 변경
+      description: |
+        **PoC 전용.** 부하를 걸고 바로 옆 화면에서 결과를 보는 것이 PoC 콘솔의 핵심
+        사용 방식이다 (J1).
+
+        | `action` | 뜻 |
+        |---|---|
+        | `start` | 시작한다. 이미 돌고 있으면 설정을 바꾼다(= `update`) |
+        | `update` | 돌고 있는 생성기의 `target_eps`·`modules`를 바꾼다. 멈춰 있으면 400 |
+        | `stop` | 정지한다. 멈춰 있으면 그대로 200 (멱등) |
+
+        응답은 명령 적용 **후의** 상태다. `start`는 즉시 돌아오고, 실제 EPS는
+        `actual_eps`로 확인한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoadgenCommand'
+      responses:
+        '200':
+          description: 적용 후 상태
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoadgenState'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  schemas:
+
+    # --- 공통 조각 -----------------------------------------------------------
+
+    ProcessName:
+      title: 프로세스 이름
+      description: |
+        지표의 원천 프로세스. 배포물 이름이 아니라 **역할 이름**을 쓴다
+        (`clips-` 접두어를 붙이지 않는다, ADR-0008).
+        이름 추가는 같은 메이저 버전에서 허용한다.
+      type: string
+      pattern: '^[a-z][a-z0-9-]{0,31}$'
+      examples: ['ingest', 'journal', 'store-clickhouse', 'store-lucene', 'server', 'realtime', 'forwarder']
+
+    CollectStatus:
+      title: 지표 수집 상태
+      description: |
+        | 값 | 뜻 | 그 프로세스의 지표 값 |
+        |---|---|---|
+        | `ok` | 방금 받았다 | 유효하다 |
+        | `stale` | 받았지만 오래되었다 (`age_ms` 참고) | `null`이다 |
+        | `unreachable` | 연결하지 못했다 | `null`이다 |
+        | `error` | 응답이 왔지만 해석할 수 없었다 | `null`이다 |
+        | `not_configured` | 그 프로세스를 쓰지 않는 구성이다 (예: lucene을 안 띄웠다) | `null`이다 |
+
+        **`null`과 0을 섞지 않는다.** 0은 "값이 0이다", `null`은 "값을 모른다"다.
+      type: string
+      enum: [ok, stale, unreachable, error, not_configured]
+
+    Runtime:
+      title: 프로세스 런타임
+      description: JVM 전용 지표(heap, GC)가 의미 있는지 구분한다. 수집 실패와 다른 개념이다.
+      type: string
+      enum: [go, jvm, other]
+
+    Count:
+      description: 누적 또는 현재 개수. 모르면 `null` (0이 아니다).
+      type: ['integer', 'null']
+      minimum: 0
+
+    Bytes:
+      description: 바이트. 모르면 `null`.
+      type: ['integer', 'null']
+      minimum: 0
+
+    Rate:
+      description: 초당 값. 모르면 `null`.
+      type: ['number', 'null']
+      minimum: 0
+
+    Millis:
+      description: 밀리초. 모르면 `null`.
+      type: ['number', 'null']
+      minimum: 0
+
+    Ratio:
+      description: 0~1 비율. 모르면 `null`.
+      type: ['number', 'null']
+      minimum: 0
+      maximum: 1
+
+    Flag:
+      description: 참·거짓. 모르면 `null`.
+      type: ['boolean', 'null']
+
+    # --- 프로세스가 직접 노출하는 지표 ----------------------------------------
+
+    ProcessMetrics:
+      title: 프로세스 하나가 내려주는 지표
+      description: |
+        `GET /internal/metrics`의 응답. 프로세스는 **자기가 아는 묶음만** 담는다.
+        예를 들어 journal은 `journal`과 `resources`를, ingest는 `ingest`·`stages`·`resources`를 담는다.
+        모르는 묶음은 **생략**한다(빈 객체로 두지 않는다).
+      type: object
+      additionalProperties: false
+      required: [process, collected_at, window_seconds]
+      properties:
+        process:
+          $ref: '#/components/schemas/ProcessName'
+        instance:
+          description: 같은 역할의 프로세스가 여럿일 때 구분하는 이름. 하나면 생략한다.
+          type: string
+          maxLength: 64
+        collected_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        started_at:
+          description: 프로세스 시작 시각. 재시작 복구 시간 측정에 쓴다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_recovery_ms:
+          description: 마지막 시작에서 정상 처리 시작까지 걸린 시간(ms). Journal 복구·스냅샷 복원 포함.
+          $ref: '#/components/schemas/Millis'
+        window_seconds:
+          description: EPS·MB/s 같은 비율 값을 계산한 창 길이(초).
+          type: number
+          minimum: 0.1
+        schema_version:
+          description: 이 프로세스가 쓰고 있는 콘텐츠(스키마) 버전.
+          $ref: '#/components/schemas/Count'
+        ingest:
+          $ref: '#/components/schemas/IngestMetrics'
+        stages:
+          type: array
+          items:
+            $ref: '#/components/schemas/StageMetrics'
+        journal:
+          $ref: '#/components/schemas/JournalMetrics'
+        consumers:
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsumerLag'
+        resources:
+          $ref: '#/components/schemas/ProcessResources'
+        io:
+          $ref: '#/components/schemas/IoMetrics'
+        latency:
+          $ref: '#/components/schemas/LatencyMetrics'
+
+    # --- server가 합쳐서 내려주는 스냅샷 --------------------------------------
+
+    PipelineSnapshot:
+      title: 파이프라인 스냅샷
+      description: |
+        clips-server가 모든 프로세스의 `/internal/metrics`를 합친 결과.
+        화면의 `수신 → 파싱 → Journal → 저장` 단계도가 이 하나로 그려진다.
+      type: object
+      additionalProperties: false
+      required: [collected_at, window_seconds, processes, stages, consumers, resources]
+      properties:
+        collected_at:
+          description: 이 스냅샷을 만든 시각.
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        window_seconds:
+          description: 비율 값을 계산한 창 길이(초). 기본 1.
+          type: number
+          minimum: 0.1
+        processes:
+          description: |
+            **프로세스별 수집 상태.** 화면은 여기를 먼저 보고 "데이터 없음"을 판단한다.
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ProcessStatus'
+        host:
+          $ref: '#/components/schemas/HostMetrics'
+        ingest:
+          $ref: '#/components/schemas/IngestMetrics'
+        stages:
+          description: 단계별 처리율. `recv` → `parse` → `journal_append` → `store_insert` 순서로 담는다.
+          type: array
+          items:
+            $ref: '#/components/schemas/StageMetrics'
+        journal:
+          $ref: '#/components/schemas/JournalMetrics'
+        consumers:
+          description: Journal 소비자별 적체.
+          type: array
+          items:
+            $ref: '#/components/schemas/ConsumerLag'
+        resources:
+          description: 프로세스별 자원.
+          type: array
+          items:
+            $ref: '#/components/schemas/ProcessResources'
+        io:
+          $ref: '#/components/schemas/IoMetrics'
+        latency:
+          $ref: '#/components/schemas/LatencyMetrics'
+        query:
+          $ref: '#/components/schemas/QueryMetrics'
+
+    ProcessStatus:
+      title: 프로세스 수집 상태
+      type: object
+      additionalProperties: false
+      required: [process, status]
+      properties:
+        process:
+          $ref: '#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        status:
+          $ref: '#/components/schemas/CollectStatus'
+        collected_at:
+          description: 그 프로세스에서 지표를 받은 시각. 못 받았으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        age_ms:
+          description: 받은 지 지난 시간(ms). `stale` 판단 근거다.
+          $ref: '#/components/schemas/Millis'
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_recovery_ms:
+          description: 마지막 시작에서 정상 처리 시작까지 걸린 시간(ms).
+          $ref: '#/components/schemas/Millis'
+        runtime:
+          $ref: '#/components/schemas/Runtime'
+        version:
+          description: 프로세스 빌드 버전.
+          type: ['string', 'null']
+        scrape_error:
+          description: '`status`가 `ok`가 아닐 때의 이유. 사람이 읽는 한 줄.'
+          type: ['string', 'null']
+          maxLength: 512
+
+    HostMetrics:
+      title: 호스트 자원
+      description: 코어당 eps를 계산할 때 `cpu_cores`가 필요하다 (docs/architecture.md §13.2 언어 스파이크).
+      type: object
+      additionalProperties: false
+      properties:
+        cpu_cores:
+          $ref: '#/components/schemas/Count'
+        cpu_percent:
+          description: 호스트 전체 CPU 사용률(0~100 × 코어 수가 아니라 0~100 정규화).
+          type: ['number', 'null']
+          minimum: 0
+          maximum: 100
+        load_avg_1m:
+          type: ['number', 'null']
+          minimum: 0
+        mem_total_bytes:
+          $ref: '#/components/schemas/Bytes'
+        mem_available_bytes:
+          $ref: '#/components/schemas/Bytes'
+
+    # --- 수신 ---------------------------------------------------------------
+
+    IngestMetrics:
+      title: 수신
+      description: F4 §3-1의 "수신" 묶음.
+      type: object
+      additionalProperties: false
+      properties:
+        listeners:
+          description: 리스너별 수신 건수·바이트. 리스너 설정은 `Listener`와 같은 `id`를 쓴다.
+          type: array
+          items:
+            $ref: '#/components/schemas/ListenerCounters'
+        by_device_type:
+          description: |
+            장비 종류별 분포 (상위 N개). **지표 이름을 장비별로 만들지 않고 라벨 차원으로 둔다** (ADR-0009).
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceTypeCounter'
+        by_module:
+          description: 로그 종류(모듈)별 분포 (상위 N개).
+          type: array
+          items:
+            $ref: '#/components/schemas/ModuleCounter'
+        top_n_limit:
+          description: '`by_device_type`·`by_module`에 담은 상위 개수. 분포가 잘렸는지 알기 위해 함께 준다.'
+          $ref: '#/components/schemas/Count'
+        unregistered_devices:
+          description: 미등록 장비 수 (출발지 IP 기준 서로 다른 개수).
+          $ref: '#/components/schemas/Count'
+        quarantined_events_total:
+          description: 미등록 장비라서 격리 큐에 넣은 누적 건수 (docs/architecture.md §4.1).
+          $ref: '#/components/schemas/Count'
+        parse_failed_total:
+          description: 파싱 실패 누적 건수 (`FLAG_PARSE_FAILED`).
+          $ref: '#/components/schemas/Count'
+        parse_partial_total:
+          description: 일부만 매핑한 누적 건수 (`FLAG_PARSE_PARTIAL`).
+          $ref: '#/components/schemas/Count'
+
+    ListenerCounters:
+      title: 리스너별 수신 수치
+      type: object
+      additionalProperties: false
+      required: [id]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        protocol:
+          $ref: '#/components/schemas/ListenerProtocol'
+        port:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 65535
+        received_events_total:
+          $ref: '#/components/schemas/Count'
+        received_bytes_total:
+          $ref: '#/components/schemas/Bytes'
+        eps:
+          $ref: '#/components/schemas/Rate'
+        bytes_per_sec:
+          $ref: '#/components/schemas/Rate'
+        udp_dropped_total:
+          description: |
+            커널 또는 소켓 버퍼에서 버려진 UDP 패킷 누적 수. UDP가 아닌 리스너는 `null`이다
+            (해당 없음. 수집 실패와 구분은 `processes[].status`로 한다).
+          $ref: '#/components/schemas/Count'
+        connections:
+          description: TCP·TLS의 현재 연결 수. UDP는 `null`.
+          $ref: '#/components/schemas/Count'
+
+    DeviceTypeCounter:
+      title: 장비 종류별 수신
+      type: object
+      additionalProperties: false
+      required: [device_type]
+      properties:
+        device_type:
+          description: 장비 종류 코드. 값 사전은 A 흐름(schema/)이 소유한다.
+          type: integer
+          minimum: 0
+        label:
+          description: 사람이 읽는 이름. 코드값 사전에서 온다. 없으면 `null`.
+          type: ['string', 'null']
+        events_total:
+          $ref: '#/components/schemas/Count'
+        eps:
+          $ref: '#/components/schemas/Rate'
+
+    ModuleCounter:
+      title: 모듈별 수신
+      type: object
+      additionalProperties: false
+      required: [module_id]
+      properties:
+        module_id:
+          description: 로그 종류 코드. `schema/log-schema.json`의 moduleId에 대응한다.
+          type: integer
+          minimum: 0
+        label:
+          type: ['string', 'null']
+        events_total:
+          $ref: '#/components/schemas/Count'
+        eps:
+          $ref: '#/components/schemas/Rate'
+
+    # --- 처리율 --------------------------------------------------------------
+
+    StageMetrics:
+      title: 단계별 처리율
+      description: |
+        F4 §3-1의 "처리율" 묶음. 화면의 `수신 → 파싱 → Journal → 저장` 단계도가 이 배열을 그린다.
+        **어느 단계에서 막히는지**가 `queue_depth`와 `backpressure`로 드러나야 한다.
+      type: object
+      additionalProperties: false
+      required: [stage]
+      properties:
+        stage:
+          description: |
+            | 값 | 단계 |
+            |---|---|
+            | `recv` | 소켓에서 읽기 |
+            | `parse` | 파싱·정규화 |
+            | `journal_append` | Journal 블록 append |
+            | `store_insert` | 저장소 배치 insert |
+          type: string
+          enum: [recv, parse, journal_append, store_insert]
+        process:
+          $ref: '#/components/schemas/ProcessName'
+        eps:
+          $ref: '#/components/schemas/Rate'
+        bytes_per_sec:
+          $ref: '#/components/schemas/Rate'
+        events_total:
+          $ref: '#/components/schemas/Count'
+        bytes_total:
+          $ref: '#/components/schemas/Bytes'
+        errors_total:
+          $ref: '#/components/schemas/Count'
+        dropped_total:
+          description: 이 단계에서 버린 누적 건수. 유실률 계산에 쓴다.
+          $ref: '#/components/schemas/Count'
+        queue_depth:
+          description: 이 단계 앞에 쌓인 항목 수. 큐가 없는 단계는 `null`.
+          $ref: '#/components/schemas/Count'
+        queue_capacity:
+          $ref: '#/components/schemas/Count'
+        backpressure:
+          description: 역압이 걸려 있으면 `true` (docs/architecture.md §4.1).
+          $ref: '#/components/schemas/Flag'
+        batch_size_avg:
+          description: 배치 단위로 처리하는 단계의 평균 배치 크기. 해당 없으면 `null`.
+          type: ['number', 'null']
+          minimum: 0
+        p99_ms:
+          description: 이 단계 하나의 처리 지연 p99.
+          $ref: '#/components/schemas/Millis'
+
+    # --- Journal과 적체 ------------------------------------------------------
+
+    JournalMetrics:
+      title: Journal 상태
+      type: object
+      additionalProperties: false
+      properties:
+        streams:
+          type: array
+          items:
+            $ref: '#/components/schemas/JournalStream'
+
+    JournalStream:
+      title: 스트림 하나의 상태
+      type: object
+      additionalProperties: false
+      required: [stream]
+      properties:
+        stream:
+          description: 스트림 이름 (spec/journal/streams.md).
+          type: string
+          enum: [received, event]
+        head_next_offset:
+          description: writer가 공개한 다음 레코드 offset (`head` 파일).
+          $ref: '#/components/schemas/Count'
+        earliest_offset:
+          description: 현존하는 가장 오래된 레코드 offset.
+          $ref: '#/components/schemas/Count'
+        segments:
+          description: 현존하는 세그먼트 수.
+          $ref: '#/components/schemas/Count'
+        segments_deleted_total:
+          description: 누적 삭제 세그먼트 수. 보관 삭제 영향을 볼 때 쓴다.
+          $ref: '#/components/schemas/Count'
+        segments_force_deleted_total:
+          description: |
+            강제 삭제(소비자를 기다리지 않고 지운) 누적 수. **0이 아니면 유실이 있었다는 뜻이다**
+            (spec/journal/streams.md §3.2).
+          $ref: '#/components/schemas/Count'
+        bytes_used:
+          $ref: '#/components/schemas/Bytes'
+
+    ConsumerLag:
+      title: 소비자 적체
+      description: F4 §3-1의 "적체" 묶음. **레코드 수와 시간 둘 다** 준다.
+      type: object
+      additionalProperties: false
+      required: [stream, consumer]
+      properties:
+        stream:
+          type: string
+          enum: [received, event]
+        consumer:
+          description: 소비자 이름 (`store`, `archive`, `realtime`, `forward-<대상>`). 규칙은 spec/journal/streams.md §2.
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        required:
+          description: 필수 소비자인가 (세그먼트 삭제 조건에 들어가는가).
+          $ref: '#/components/schemas/Flag'
+        committed_next_offset:
+          $ref: '#/components/schemas/Count'
+        head_next_offset:
+          $ref: '#/components/schemas/Count'
+        lag_records:
+          description: '`head_next_offset - committed_next_offset`.'
+          $ref: '#/components/schemas/Count'
+        lag_seconds:
+          description: 마지막으로 커밋한 레코드의 `event_time`과 지금의 차이(초).
+          type: ['number', 'null']
+          minimum: 0
+        status:
+          $ref: '#/components/schemas/CollectStatus'
+
+    # --- 자원 ---------------------------------------------------------------
+
+    ProcessResources:
+      title: 프로세스 자원
+      description: |
+        F4 §3-1의 "자원" 묶음.
+        JVM 전용 값(`jvm_*`)은 `runtime`이 `jvm`일 때만 의미가 있다. 그 밖에는 `null`이며
+        이는 **해당 없음**이고 수집 실패가 아니다.
+      type: object
+      additionalProperties: false
+      required: [process]
+      properties:
+        process:
+          $ref: '#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        runtime:
+          $ref: '#/components/schemas/Runtime'
+        cpu_percent:
+          description: 이 프로세스의 CPU 사용률. 코어 하나를 다 쓰면 100.
+          type: ['number', 'null']
+          minimum: 0
+        rss_bytes:
+          $ref: '#/components/schemas/Bytes'
+        virtual_bytes:
+          $ref: '#/components/schemas/Bytes'
+        off_heap_bytes:
+          description: JVM 밖에서 잡은 메모리 (direct buffer, mmap). Go에서는 `null`.
+          $ref: '#/components/schemas/Bytes'
+        jvm_heap_used_bytes:
+          $ref: '#/components/schemas/Bytes'
+        jvm_heap_max_bytes:
+          $ref: '#/components/schemas/Bytes'
+        jvm_gc_pause_p99_ms:
+          description: GC 멈춤 p99 (docs/architecture.md §13.2 언어 스파이크).
+          $ref: '#/components/schemas/Millis'
+        jvm_gc_pause_total_ms:
+          $ref: '#/components/schemas/Millis'
+        go_heap_bytes:
+          description: Go 런타임 heap. JVM에서는 `null`.
+          $ref: '#/components/schemas/Bytes'
+        go_gc_pause_p99_ms:
+          $ref: '#/components/schemas/Millis'
+        threads:
+          $ref: '#/components/schemas/Count'
+        open_fds:
+          $ref: '#/components/schemas/Count'
+
+    # --- IO -----------------------------------------------------------------
+
+    IoMetrics:
+      title: IO와 디스크
+      description: F4 §3-1의 "IO" 묶음 + §13.2 디스크 분류.
+      type: object
+      additionalProperties: false
+      properties:
+        journal_write_bytes_per_sec:
+          $ref: '#/components/schemas/Rate'
+        journal_write_iops:
+          $ref: '#/components/schemas/Rate'
+        journal_fsync_p99_ms:
+          $ref: '#/components/schemas/Millis'
+        bytes_per_event:
+          description: 이벤트 하나가 디스크에 차지하는 바이트 (압축 후, 저장소 기준). §13.2 "이벤트당 바이트".
+          type: ['number', 'null']
+          minimum: 0
+        daily_bytes_estimate:
+          description: 현재 속도로 하루를 돌릴 때의 예상 사용량. §13.2 "일 사용량".
+          $ref: '#/components/schemas/Bytes'
+        tmpfs_used_bytes:
+          $ref: '#/components/schemas/Bytes'
+        tmpfs_total_bytes:
+          $ref: '#/components/schemas/Bytes'
+        tmpfs_used_ratio:
+          $ref: '#/components/schemas/Ratio'
+        spill_active:
+          description: |
+            **spill 발생 여부.** tmpfs 상한(70%)을 넘어 디스크로 옮기는 중이면 `true`
+            (spec/journal/segment-format.md §2.1). 화면에 눈에 띄게 표시한다.
+          $ref: '#/components/schemas/Flag'
+        spill_events_total:
+          description: 누적 spill 발생 횟수.
+          $ref: '#/components/schemas/Count'
+        spill_bytes_total:
+          $ref: '#/components/schemas/Bytes'
+        disk_used_bytes:
+          description: Journal이 쓰는 디스크(spill 위치) 사용량.
+          $ref: '#/components/schemas/Bytes'
+        disk_total_bytes:
+          $ref: '#/components/schemas/Bytes'
+        store_write_bytes_per_sec:
+          $ref: '#/components/schemas/Rate'
+        store_disk_used_bytes:
+          description: 저장소(ClickHouse 또는 Lucene 인덱스)가 쓰는 디스크 사용량.
+          $ref: '#/components/schemas/Bytes'
+        store_merges_running:
+          description: 진행 중인 병합 수. §13.2 "병합 중 응답 변동"을 볼 때 쓴다.
+          $ref: '#/components/schemas/Count'
+        store_merge_bytes:
+          description: 진행 중인 병합이 다루는 바이트.
+          $ref: '#/components/schemas/Bytes'
+        retention_delete_active:
+          description: 보관 기간 삭제가 돌고 있으면 `true`. §13.2 "보관 삭제 영향".
+          $ref: '#/components/schemas/Flag'
+        retention_deleted_bytes_total:
+          $ref: '#/components/schemas/Bytes'
+
+    # --- 지연 ---------------------------------------------------------------
+
+    LatencyMetrics:
+      title: 지연과 유실
+      description: F4 §3-1의 "지연" 묶음 + §13.2의 처리 지연·유실률.
+      type: object
+      additionalProperties: false
+      properties:
+        recv_to_searchable_p50_ms:
+          description: 수신 → 검색 가능까지 p50. §13.2 "수신 후 검색 가능해질 때까지 지연".
+          $ref: '#/components/schemas/Millis'
+        recv_to_searchable_p95_ms:
+          $ref: '#/components/schemas/Millis'
+        parse_p99_ms:
+          $ref: '#/components/schemas/Millis'
+        journal_append_p99_ms:
+          $ref: '#/components/schemas/Millis'
+        store_insert_p99_ms:
+          $ref: '#/components/schemas/Millis'
+        event_loss_ratio:
+          description: |
+            유실률. `생성(또는 수신 시도) - 저장` ÷ `생성`. 원천을 알 수 없으면 `null`이다.
+            부하 생성(loggen) 중에는 `LoadgenState.generated_events`가 분모의 기준이 된다.
+          $ref: '#/components/schemas/Ratio'
+
+    # --- 검색·통계 실행 (server) ----------------------------------------------
+
+    QueryMetrics:
+      title: 검색·통계 실행
+      description: |
+        부하 상태에서 검색이 어떻게 되는지 보기 위한 서버 쪽 지표다.
+        Q1~Q12의 분위수는 **이 API가 아니라** bench(I)가 `data-query.yaml`의
+        `meta.took_ms`를 모아 낸다.
+      type: object
+      additionalProperties: false
+      properties:
+        in_flight:
+          description: 지금 실행 중인 질의 수.
+          $ref: '#/components/schemas/Count'
+        qps:
+          $ref: '#/components/schemas/Rate'
+        took_p50_ms:
+          $ref: '#/components/schemas/Millis'
+        took_p95_ms:
+          $ref: '#/components/schemas/Millis'
+        rejected_total:
+          description: 상한·미지원으로 거절한 누적 수.
+          $ref: '#/components/schemas/Count'
+        by_engine:
+          type: array
+          items:
+            $ref: '#/components/schemas/QueryEngineMetrics'
+
+    QueryEngineMetrics:
+      title: 엔진별 검색 실행
+      type: object
+      additionalProperties: false
+      required: [engine]
+      properties:
+        engine:
+          description: 엔진 이름 (`clickhouse`, `lucene`). data-query.yaml의 `EngineName`과 같은 값 공간이다.
+          type: string
+          pattern: '^[a-z][a-z0-9-]{0,31}$'
+        available:
+          $ref: '#/components/schemas/Flag'
+        qps:
+          $ref: '#/components/schemas/Rate'
+        took_p50_ms:
+          $ref: '#/components/schemas/Millis'
+        took_p95_ms:
+          $ref: '#/components/schemas/Millis'
+
+    # --- 리스너 --------------------------------------------------------------
+
+    ListenerProtocol:
+      title: 수신 프로토콜
+      description: |
+        docs/architecture.md §4.1의 수신 방식.
+        `udp`·`tcp`·`tls`는 Syslog, `http`는 OCSF JSON/NDJSON 수집 API다.
+      type: string
+      enum: [udp, tcp, tls, http]
+
+    ListenerSpec:
+      title: 리스너 설정
+      type: object
+      additionalProperties: false
+      required: [protocol, port]
+      properties:
+        name:
+          description: 사람이 붙이는 이름. 생략하면 서버가 만든다.
+          type: string
+          maxLength: 64
+        protocol:
+          $ref: '#/components/schemas/ListenerProtocol'
+        bind:
+          description: 바인드 주소. 생략하면 모든 인터페이스.
+          type: string
+          maxLength: 64
+          default: '0.0.0.0'
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls_profile:
+          description: '`protocol`이 `tls`일 때 쓰는 인증서 프로파일 이름. 인증서 자체는 설정에 둔다(비밀정보를 API로 보내지 않는다).'
+          type: ['string', 'null']
+          maxLength: 64
+        recv_buffer_bytes:
+          description: 'UDP의 `SO_RCVBUF`. 생략하면 프로세스 기본값 (docs/architecture.md §4.1).'
+          type: ['integer', 'null']
+          minimum: 0
+        enabled:
+          type: boolean
+          default: true
+
+    Listener:
+      title: 리스너
+      allOf:
+        - $ref: '#/components/schemas/ListenerSpec'
+        - type: object
+          required: [id, status]
+          properties:
+            id:
+              type: string
+              pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+            status:
+              description: |
+                | 값 | 뜻 |
+                |---|---|
+                | `listening` | 받고 있다 |
+                | `starting` | 여는 중이다 |
+                | `stopped` | 멈췄다 |
+                | `error` | 열지 못했다. `error`에 이유가 있다 |
+              type: string
+              enum: [listening, starting, stopped, error]
+            error:
+              type: ['string', 'null']
+              maxLength: 512
+            since:
+              oneOf:
+                - $ref: 'common.yaml#/components/schemas/Timestamp'
+                - type: 'null'
+            counters:
+              $ref: '#/components/schemas/ListenerCounters'
+
+    ListenerListResponse:
+      title: 리스너 목록 응답
+      type: object
+      additionalProperties: false
+      required: [listeners]
+      properties:
+        collected_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        status:
+          description: ingest에서 목록을 받아왔는지. `ok`가 아니면 `listeners`가 비어 있거나 오래된 값이다.
+          $ref: '#/components/schemas/CollectStatus'
+        listeners:
+          type: array
+          items:
+            $ref: '#/components/schemas/Listener'
+
+    # --- 부하 생성 (PoC 전용) -------------------------------------------------
+
+    LoadgenModule:
+      title: 생성할 모듈과 비율
+      type: object
+      additionalProperties: false
+      required: [module_id, weight]
+      properties:
+        module_id:
+          description: 로그 종류 코드 (A 흐름의 PoC 대상 10개 모듈 중 하나).
+          type: integer
+          minimum: 0
+        device_type:
+          description: 장비 종류 코드. 같은 모듈을 여러 장비 종류로 만들 때 쓴다.
+          type: ['integer', 'null']
+          minimum: 0
+        weight:
+          description: 상대 비율. 전체 합으로 나눠서 쓴다(합이 1이 아니어도 된다).
+          type: number
+          exclusiveMinimum: 0
+
+    LoadgenTarget:
+      title: 부하를 보낼 대상
+      type: object
+      additionalProperties: false
+      required: [protocol, host, port]
+      properties:
+        protocol:
+          $ref: '#/components/schemas/ListenerProtocol'
+        host:
+          type: string
+          maxLength: 255
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+
+    LoadgenCommand:
+      title: 부하 생성 명령
+      type: object
+      additionalProperties: false
+      required: [action]
+      properties:
+        action:
+          type: string
+          enum: [start, update, stop]
+        target_eps:
+          description: 목표 EPS. `start`·`update`에 필요하다. 0이면 생성만 준비하고 보내지 않는다.
+          type: integer
+          minimum: 0
+        modules:
+          description: 생성할 모듈 구성. `start`에서 생략하면 직전 구성을 쓴다.
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/LoadgenModule'
+        target:
+          $ref: '#/components/schemas/LoadgenTarget'
+        duration_seconds:
+          description: 이 시간이 지나면 스스로 멈춘다. 생략하면 `stop`까지 계속한다.
+          type: ['integer', 'null']
+          minimum: 1
+
+    LoadgenState:
+      title: 부하 생성 상태
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          description: |
+            | 값 | 뜻 |
+            |---|---|
+            | `stopped` | 멈춰 있다 |
+            | `running` | 생성 중이다 |
+            | `finishing` | `duration_seconds`가 끝나 마무리 중이다 |
+            | `error` | 실패했다. `error`에 이유가 있다 |
+            | `unavailable` | 생성기에 닿을 수 없다 |
+          type: string
+          enum: [stopped, running, finishing, error, unavailable]
+        target_eps:
+          $ref: '#/components/schemas/Count'
+        actual_eps:
+          description: 실제로 보내고 있는 EPS. 목표에 못 미치면 생성기가 한계다.
+          $ref: '#/components/schemas/Rate'
+        modules:
+          type: array
+          items:
+            $ref: '#/components/schemas/LoadgenModule'
+        target:
+          oneOf:
+            - $ref: '#/components/schemas/LoadgenTarget'
+            - type: 'null'
+        generated_events_total:
+          description: 이번 실행에서 보낸 누적 건수. 유실률 계산의 분모다.
+          $ref: '#/components/schemas/Count'
+        generated_bytes_total:
+          $ref: '#/components/schemas/Bytes'
+        send_errors_total:
+          $ref: '#/components/schemas/Count'
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        elapsed_seconds:
+          type: ['number', 'null']
+          minimum: 0
+        duration_seconds:
+          type: ['integer', 'null']
+          minimum: 1
+        error:
+          type: ['string', 'null']
+          maxLength: 512
