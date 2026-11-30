@@ -1,0 +1,522 @@
+/*
+ * 디자인 토큰.
+ *
+ * 값은 검증된 기본 팔레트에서 가져왔고, 쓰는 조합(계열 4개 + 상태 4개)을 라이트·다크 두 모드로
+ * 검증기에 돌려 통과시켰다. 라이트 모드에서 계열 3·4(aqua, yellow)는 표면 대비가 3:1 미만이라
+ * **보조 표기(직접 라벨 또는 표)가 반드시 함께 있어야 한다** — 그래서 통계 화면은 차트와 표를
+ * 같이 보여주고, 모니터링 타일은 숫자를 차트 옆에 적는다.
+ *
+ * 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른 단계다.
+ * 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다.
+ */
+
+:root {
+  color-scheme: light;
+
+  /* 표면과 잉크 */
+  --surface-1: #fcfcfb;
+  --surface-page: #f9f9f7;
+  --surface-sunken: #f2f2ef;
+  --text-primary: #0b0b0b;
+  --text-secondary: #52514e;
+  --text-muted: #898781;
+  --grid-line: #e1e0d9;
+  --axis-line: #c3c2b7;
+  --border-hairline: rgba(11, 11, 11, 0.1);
+
+  /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다) */
+  --series-1: #2a78d6;
+  --series-2: #eb6834;
+  --series-3: #1baf7a;
+  --series-4: #eda100;
+
+  /* 상태 (계열과 섞어 쓰지 않는다. 항상 기호+라벨과 함께 쓴다) */
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-serious: #ec835a;
+  --status-critical: #d03b3b;
+
+  /* 간격·모양 */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --radius-sm: 4px;
+  --radius-md: 8px;
+  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme='light'])) {
+    color-scheme: dark;
+    --surface-1: #1a1a19;
+    --surface-page: #0d0d0d;
+    --surface-sunken: #121211;
+    --text-primary: #ffffff;
+    --text-secondary: #c3c2b7;
+    --text-muted: #898781;
+    --grid-line: #2c2c2a;
+    --axis-line: #383835;
+    --border-hairline: rgba(255, 255, 255, 0.1);
+    --series-1: #3987e5;
+    --series-2: #d95926;
+    --series-3: #199e70;
+    --series-4: #c98500;
+  }
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --surface-1: #1a1a19;
+  --surface-page: #0d0d0d;
+  --surface-sunken: #121211;
+  --text-primary: #ffffff;
+  --text-secondary: #c3c2b7;
+  --text-muted: #898781;
+  --grid-line: #2c2c2a;
+  --axis-line: #383835;
+  --border-hairline: rgba(255, 255, 255, 0.1);
+  --series-1: #3987e5;
+  --series-2: #d95926;
+  --series-3: #199e70;
+  --series-4: #c98500;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  background: var(--surface-page);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+/* --- 기본 조각 ---------------------------------------------------------- */
+
+.ds-card {
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  padding: var(--space-4);
+}
+
+.ds-card__title {
+  margin: 0 0 var(--space-1);
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ds-card__hint {
+  margin: 0 0 var(--space-3);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ds-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-3);
+  align-items: flex-end;
+}
+
+.ds-grid {
+  display: grid;
+  gap: var(--space-3);
+}
+
+.ds-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ds-field > span {
+  font-weight: 600;
+}
+
+.ds-input,
+.ds-select,
+.ds-textarea {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border: 1px solid var(--axis-line);
+  border-radius: var(--radius-sm);
+  padding: 6px 8px;
+  font-family: inherit;
+  font-size: 13px;
+}
+
+.ds-textarea {
+  font-family: var(--font-mono);
+  min-height: 72px;
+  resize: vertical;
+}
+
+.ds-input:focus-visible,
+.ds-select:focus-visible,
+.ds-textarea:focus-visible,
+.ds-button:focus-visible,
+.ds-segmented__item:focus-visible {
+  outline: 2px solid var(--series-1);
+  outline-offset: 1px;
+}
+
+.ds-button {
+  background: var(--series-1);
+  color: #ffffff;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: 6px 12px;
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ds-button--secondary {
+  background: var(--surface-1);
+  color: var(--text-primary);
+  border-color: var(--axis-line);
+}
+
+.ds-button--danger {
+  background: var(--status-critical);
+  color: #ffffff;
+}
+
+.ds-button[disabled] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.ds-segmented {
+  display: inline-flex;
+  border: 1px solid var(--axis-line);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+
+.ds-segmented__item {
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  border: 0;
+  border-right: 1px solid var(--axis-line);
+  padding: 6px 12px;
+  font: inherit;
+  cursor: pointer;
+}
+
+.ds-segmented__item:last-child {
+  border-right: 0;
+}
+
+.ds-segmented__item[aria-pressed='true'] {
+  background: var(--series-1);
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* --- 상태 표시 ---------------------------------------------------------- */
+
+.ds-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-hairline);
+  background: var(--surface-sunken);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+/* 상태 색은 늘 기호와 라벨을 함께 쓴다. 색만으로 뜻을 전하지 않는다. */
+.ds-badge__dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--text-muted);
+  flex: none;
+}
+
+.ds-badge--good .ds-badge__dot {
+  background: var(--status-good);
+}
+.ds-badge--warning .ds-badge__dot {
+  background: var(--status-warning);
+}
+.ds-badge--serious .ds-badge__dot {
+  background: var(--status-serious);
+}
+.ds-badge--critical .ds-badge__dot {
+  background: var(--status-critical);
+}
+
+.ds-nodata {
+  color: var(--text-muted);
+  font-style: italic;
+}
+
+.ds-empty {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  padding: var(--space-5);
+  text-align: center;
+  color: var(--text-secondary);
+  border: 1px dashed var(--axis-line);
+  border-radius: var(--radius-md);
+}
+
+.ds-empty__title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+/* --- 통계 타일 ---------------------------------------------------------- */
+
+.ds-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-3);
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+
+.ds-tile__label {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.ds-tile__value {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ds-tile__value--nodata {
+  color: var(--text-muted);
+  font-size: 18px;
+  font-weight: 500;
+}
+
+.ds-tile__hint {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* --- 표 ----------------------------------------------------------------- */
+
+.ds-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.ds-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ds-table th,
+.ds-table td {
+  text-align: left;
+  padding: 6px 10px;
+  border-bottom: 1px solid var(--grid-line);
+  white-space: nowrap;
+  max-width: 420px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-table th {
+  position: sticky;
+  top: 0;
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-weight: 600;
+  z-index: 1;
+}
+
+.ds-table td--numeric {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-table tbody tr:hover {
+  background: var(--surface-sunken);
+}
+
+.ds-table__expand {
+  background: none;
+  border: 0;
+  color: var(--series-1);
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
+
+.ds-table__detail {
+  background: var(--surface-sunken);
+}
+
+.ds-table__detail dl {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 2px var(--space-3);
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  white-space: normal;
+}
+
+.ds-table__detail dt {
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+}
+
+.ds-table__detail dd {
+  margin: 0;
+  font-family: var(--font-mono);
+  overflow-wrap: anywhere;
+}
+
+/* --- 오류 ---------------------------------------------------------------- */
+
+.ds-problem {
+  border: 1px solid var(--status-critical);
+  border-left-width: 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  padding: var(--space-3);
+}
+
+.ds-problem__title {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.ds-problem__detail {
+  color: var(--text-secondary);
+  margin-top: var(--space-1);
+}
+
+.ds-problem__items {
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: var(--space-1);
+}
+
+.ds-problem__item {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-primary);
+}
+
+.ds-problem__caret {
+  display: block;
+  white-space: pre;
+  color: var(--status-critical);
+}
+
+.ds-problem__meta {
+  margin-top: var(--space-2);
+  font-size: 11px;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+/* --- 차트 ---------------------------------------------------------------- */
+
+.ds-chart {
+  position: relative;
+}
+
+.ds-chart .u-legend {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ds-chart .u-legend .u-marker {
+  border-radius: 2px;
+}
+
+/* --- 단계도 ------------------------------------------------------------- */
+
+.ds-flow {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.ds-flow__stage {
+  flex: 1 1 150px;
+  min-width: 150px;
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+/* 막힌 단계는 테두리 두께와 기호로 함께 알린다. 색만으로 알리지 않는다. */
+.ds-flow__stage--blocked {
+  border-color: var(--status-critical);
+  border-width: 2px;
+}
+
+.ds-flow__stage--warn {
+  border-color: var(--status-warning);
+  border-width: 2px;
+}
+
+.ds-flow__stage--nodata {
+  border-style: dashed;
+}
+
+.ds-flow__name {
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ds-flow__eps {
+  font-size: 18px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-flow__line {
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.ds-flow__arrow {
+  align-self: center;
+  color: var(--text-muted);
+  font-size: 18px;
+  flex: none;
+}
