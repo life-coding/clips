@@ -1,0 +1,20 @@
+{
+  "name": "tcp-max",
+  "description": "TCP octet-counting, 속도 제한 없이 단일 프로세스 상한을 본다. 다른 흐름과 같은 시간에 돌리지 않는다 (AGENTS.md §6).",
+  "warmup_seconds": 2,
+  "duration_seconds": 20,
+  "load": {
+    "modules": "traffic_allow=1",
+    "target_eps": 0,
+    "unlimited": true,
+    "burst_events": 0,
+    "workers": 4,
+    "batch_size": 512,
+    "seed": 1,
+    "probe_trailer": true,
+    "distribution": { "ip_cardinality": 1000, "zipf_s": 1.1 }
+  },
+  "target": { "protocol": "tcp", "host": "127.0.0.1", "port": 5515, "tcp_framing": "octet-counting" },
+  "sink": { "enabled": true, "protocol": "tcp", "bind": "127.0.0.1:5515", "tcp_framing": "auto" },
+  "queries": { "enabled": false }
+}

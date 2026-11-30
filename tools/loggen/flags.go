@@ -1,0 +1,143 @@
+// loggen의 명령줄 설정.
+package main
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/life-coding/clips/tools/internal/gen"
+	"github.com/life-coding/clips/tools/internal/logschema"
+	"github.com/life-coding/clips/tools/internal/send"
+)
+
+// options는 해석 전의 명령줄 값이다. 검증은 execute에서 한다.
+type options struct {
+	schemaPath string
+	modules    string
+	mix        string
+
+	eps      int64
+	burst    int64
+	duration time.Duration
+	count    int64
+	start    string
+	end      string
+
+	proto      string
+	addr       string
+	outPath    string
+	tcpFraming string
+	tlsCAFile  string
+	tlsName    string
+	httpScheme string
+	httpPath   string
+	httpBody   string
+
+	seed      uint64
+	workers   int
+	batchSize int
+
+	ipCardinality      int
+	zipfS              float64
+	userCardinality    int
+	domainCardinality  int
+	deviceCardinality  int
+	sessionCardinality int
+	ports              string
+	countries          string
+	actions            string
+	portRandomRatio    float64
+
+	syslogHeader  string
+	syslogAppName string
+	probeTrailer  bool
+
+	controlAddr string
+	progress    time.Duration
+	jsonOutput  bool
+	printOne    bool
+}
+
+// defaultControlAddr는 --control-addr를 포트 없이 쓸 때의 기본값이 아니라
+// 도움말에 보여 줄 예시다. 제어 API는 기본으로 꺼져 있다 (B1 §제어 API).
+const defaultControlAddr = "127.0.0.1:9900"
+
+func parseFlags(args []string, stderr io.Writer) (*options, error) {
+	o := &options{}
+	fs := flag.NewFlagSet("loggen", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+
+	fs.StringVar(&o.schemaPath, "schema", "", "log-schema.json 경로 (기본: 상위 디렉터리에서 schema/log-schema.json을 찾는다)")
+	fs.StringVar(&o.modules, "module", "", "생성할 모듈 키를 쉼표로 (기본: PoC 대상 10개)\n예: traffic_allow,tgIps")
+	fs.StringVar(&o.mix, "mix", "", "모듈별 비율\n예: traffic_allow=60,security_ips=30,dpxIps=10")
+
+	fs.Int64Var(&o.eps, "eps", 0, "목표 EPS. 0이면 제한 없이 최대로 보낸다")
+	fs.Int64Var(&o.burst, "burst", 0, "밀린 전송을 몰아서 보낼 수 있는 최대 이벤트 수")
+	fs.DurationVar(&o.duration, "duration", 0, "이 시간이 지나면 멈춘다 (예: 30s)")
+	fs.Int64Var(&o.count, "count", 0, "보낼 총 건수. 0이면 제한 없음")
+	fs.StringVar(&o.start, "start", "", "과거 구간 시작 (RFC 3339, 예: 2026-11-01T00:00:00Z). --end, --count와 함께 쓴다")
+	fs.StringVar(&o.end, "end", "", "과거 구간 끝 (RFC 3339)")
+
+	fs.StringVar(&o.proto, "proto", string(send.KindUDP), fmt.Sprintf("전송 방식 %v", send.Kinds))
+	fs.StringVar(&o.addr, "addr", "127.0.0.1:5514", "대상 host:port")
+	fs.StringVar(&o.outPath, "out", "", "파일 출력 경로 (-는 표준출력). 주면 --proto file과 같다")
+	fs.StringVar(&o.tcpFraming, "tcp-framing", string(send.FramingOctetCounting), fmt.Sprintf("TCP·TLS 프레이밍 %v (RFC 6587)", send.Framings))
+	fs.StringVar(&o.tlsCAFile, "tls-ca", "", "TLS 대상 인증서를 검증할 CA PEM 파일. 비우면 시스템 신뢰 저장소")
+	fs.StringVar(&o.tlsName, "tls-server-name", "", "TLS 인증서에서 확인할 이름. 비우면 --addr의 호스트")
+	fs.StringVar(&o.httpScheme, "http-scheme", "http", "HTTP 전송 스킴 (http 또는 https)")
+	fs.StringVar(&o.httpPath, "http-path", "/api/v1/logs", "HTTP 전송 경로")
+	fs.StringVar(&o.httpBody, "http-body", string(send.BodyRawNDJSON), fmt.Sprintf("HTTP 본문 형식 %v", send.BodyKinds))
+
+	fs.Uint64Var(&o.seed, "seed", 1, "난수 시드. 같은 시드·같은 --workers면 같은 데이터가 나온다")
+	fs.IntVar(&o.workers, "workers", 1, "생성·전송 워커 수. --out은 1만 쓴다")
+	fs.IntVar(&o.batchSize, "batch", 256, "배치 하나의 이벤트 수")
+
+	fs.IntVar(&o.ipCardinality, "ip-cardinality", 1000, "고유 IP 수 (출발지·목적지 각각)")
+	fs.Float64Var(&o.zipfS, "zipf-s", 1.1, "IP·사용자 분포의 Zipf 지수. 클수록 상위 소수에 몰린다")
+	fs.IntVar(&o.userCardinality, "user-cardinality", 200, "고유 사용자 수")
+	fs.IntVar(&o.domainCardinality, "domain-cardinality", 200, "고유 도메인 수")
+	fs.IntVar(&o.deviceCardinality, "device-cardinality", 4, "모듈별 장비 수")
+	fs.IntVar(&o.sessionCardinality, "session-cardinality", 1<<20, "세션 ID 공간 크기")
+	fs.StringVar(&o.ports, "ports", "", "포트 분포 (예: 443=30,80=20). 비우면 기본 분포")
+	fs.StringVar(&o.countries, "countries", "", "국가 분포 (예: KR=40,US=20). 비우면 기본 분포")
+	fs.StringVar(&o.actions, "actions", "", "action 코드 분포 (예: 3=70,2=30). 비우면 스키마 example 고정")
+	fs.Float64Var(&o.portRandomRatio, "port-random-ratio", 0.3, "임의 고위 포트를 쓸 비율 (0~1)")
+
+	fs.StringVar(&o.syslogHeader, "syslog-header", string(gen.HeaderAuto), fmt.Sprintf("RFC 5424 헤더 %v", gen.HeaderModes))
+	fs.StringVar(&o.syslogAppName, "syslog-appname", "", "RFC 5424 APP-NAME. 비우면 장비 종류")
+	fs.BoolVar(&o.probeTrailer, "probe-trailer", false, "줄 끝에 logsink가 읽을 순번·시각 표시를 붙인다")
+
+	fs.StringVar(&o.controlAddr, "control-addr", "", "제어 API를 열 주소. 루프백만 허용한다 (예: "+defaultControlAddr+")")
+	fs.DurationVar(&o.progress, "progress", 0, "진행 상황을 이 주기로 표준오류에 쓴다 (예: 1s)")
+	fs.BoolVar(&o.jsonOutput, "json", false, "종료 요약을 JSON으로 표준출력에 쓴다")
+	fs.BoolVar(&o.printOne, "print-one", false, "모듈마다 한 줄만 만들어 표준출력에 쓰고 끝낸다 (포맷 확인용)")
+
+	fs.Usage = func() {
+		fmt.Fprintf(stderr, "loggen — 스키마 기반 로그 생성기 (작업 B1)\n\n사용법:\n  loggen [옵션]\n\nPoC 대상 모듈:\n  %s\n\n옵션:\n",
+			strings.Join(logschema.PoCModules, ", "))
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		return nil, err
+	}
+	if fs.NArg() > 0 {
+		return nil, fmt.Errorf("남는 인자가 있다: %v", fs.Args())
+	}
+	return o, nil
+}
+
+// resolveSchemaPath는 --schema를 정하거나 상위 디렉터리에서 찾는다.
+func (o *options) resolveSchemaPath() (string, error) {
+	if o.schemaPath != "" {
+		return o.schemaPath, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", fmt.Errorf("작업 디렉터리를 알 수 없다: %w", err)
+	}
+	return logschema.FindPath(cwd)
+}

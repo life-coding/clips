@@ -1,0 +1,297 @@
+// 설정을 실제 실행으로 옮기는 부분.
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net"
+	"os"
+	"strconv"
+	"time"
+
+	"github.com/life-coding/clips/tools/internal/cli"
+	"github.com/life-coding/clips/tools/internal/gen"
+	"github.com/life-coding/clips/tools/internal/loadgen"
+	"github.com/life-coding/clips/tools/internal/logschema"
+	"github.com/life-coding/clips/tools/internal/send"
+)
+
+// execute는 설정을 검증하고 부하를 돌린다.
+func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
+	schemaPath, err := o.resolveSchemaPath()
+	if err != nil {
+		return err
+	}
+	reg, err := logschema.Load(schemaPath)
+	if err != nil {
+		return err
+	}
+	mix, err := cli.ParseModuleMix(reg, o.modules, o.mix)
+	if err != nil {
+		return err
+	}
+	genOpts, err := o.genOptions()
+	if err != nil {
+		return err
+	}
+
+	if o.printOne {
+		return printSamples(mix, genOpts, stdout)
+	}
+
+	target, err := o.sendConfig()
+	if err != nil {
+		return err
+	}
+	cfg := loadgen.Config{
+		Mix:         mix.Mix,
+		GenOptions:  genOpts,
+		Target:      target,
+		TargetEPS:   o.eps,
+		Unlimited:   o.eps == 0,
+		BurstEvents: o.burst,
+		BatchSize:   o.batchSize,
+		Workers:     o.workers,
+		Count:       o.count,
+		Duration:    o.duration,
+		APIModules:  mix.APIModules,
+	}
+	if cfg.TimeStart, cfg.TimeEnd, err = o.timeRange(); err != nil {
+		return err
+	}
+
+	runner := loadgen.New()
+
+	var control *loadgen.ControlServer
+	if o.controlAddr != "" {
+		control, err = loadgen.NewControlServer(runner, reg, cfg, o.controlAddr)
+		if err != nil {
+			return err
+		}
+		if err := control.Listen(o.controlAddr); err != nil {
+			return err
+		}
+		control.Serve()
+		fmt.Fprintf(stderr, "제어 API: http://%s%s\n", control.Addr(), loadgen.ControlPath)
+		defer func() {
+			if cerr := control.Close(); cerr != nil {
+				fmt.Fprintf(stderr, "제어 API 종료: %v\n", cerr)
+			}
+		}()
+	}
+
+	// 제어 API만 열고 기다리는 모드: --eps를 주지 않고 --control-addr만 주면
+	// 콘솔이 start를 보낼 때까지 생성을 시작하지 않는다.
+	if control == nil || o.eps != 0 || o.duration != 0 || o.count != 0 {
+		if err := runner.Start(ctx, cfg); err != nil {
+			return err
+		}
+	}
+
+	if o.progress > 0 {
+		// ctx가 끝나면 끝나는 goroutine이다.
+		go reportProgress(ctx, runner, stderr, o.progress)
+	}
+
+	if control != nil {
+		<-ctx.Done() // Ctrl+C나 SIGTERM까지 제어 API를 열어 둔다
+	} else if err := runner.Wait(ctx); err != nil && ctx.Err() == nil {
+		return err
+	}
+	// 신호로 끊긴 경우를 포함해 항상 정리한다. 요약은 그 뒤에 출력한다.
+	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
+	defer cancel()
+	if err := runner.Stop(stopCtx); err != nil {
+		fmt.Fprintf(stderr, "정지 대기 중 끊겼다: %v\n", err)
+	}
+
+	return writeSummary(runner.Snapshot(), o, stdout, stderr)
+}
+
+// stopTimeout은 정지 후 워커가 끝나길 기다리는 시간이다. 배치 하나를 보내고
+// 버퍼를 비우는 데 충분하다.
+const stopTimeout = 10 * time.Second
+
+// printSamples는 모듈마다 한 줄씩 만들어 보여 준다.
+//
+// 포맷을 눈으로 확인하거나 수신 측 파서에 붙여 보는 데 쓴다.
+func printSamples(mix cli.ModuleMix, opts gen.Options, stdout *os.File) error {
+	for _, mw := range mix.Mix {
+		g, err := gen.New([]gen.ModuleWeight{{Module: mw.Module, Weight: 1}}, opts)
+		if err != nil {
+			return err
+		}
+		line := g.Append(nil, 1, time.Now())
+		if _, err := fmt.Fprintf(stdout, "%s\t%s\n", mw.Module.Key, line); err != nil {
+			return fmt.Errorf("표준출력 쓰기: %w", err)
+		}
+	}
+	return nil
+}
+
+// reportProgress는 진행 상황을 주기적으로 알린다. ctx가 끝나면 돌아온다.
+func reportProgress(ctx context.Context, runner *loadgen.Runner, stderr *os.File, every time.Duration) {
+	ticker := time.NewTicker(every)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			s := runner.Snapshot()
+			eps := "모름"
+			if s.ActualEPSValid {
+				eps = strconv.FormatFloat(s.ActualEPS, 'f', 0, 64)
+			}
+			fmt.Fprintf(stderr, "[%s] 건수=%d 바이트=%d 실제EPS=%s 전송실패=%d\n",
+				s.State, s.Events, s.Bytes, eps, s.SendErrors)
+		}
+	}
+}
+
+// summary는 --json이 출력하는 요약이다. bench 리포트와 같은 이름을 쓴다.
+type summary struct {
+	State                string   `json:"state"`
+	TargetEPS            *int64   `json:"target_eps"`
+	ActualEPS            *float64 `json:"actual_eps"`
+	GeneratedEventsTotal int64    `json:"generated_events_total"`
+	GeneratedBytesTotal  int64    `json:"generated_bytes_total"`
+	SendErrorsTotal      int64    `json:"send_errors_total"`
+	ElapsedSeconds       float64  `json:"elapsed_seconds"`
+	BytesPerEvent        *float64 `json:"bytes_per_event"`
+}
+
+func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
+	out := summary{
+		State:                string(s.State),
+		GeneratedEventsTotal: s.Events,
+		GeneratedBytesTotal:  s.Bytes,
+		SendErrorsTotal:      s.SendErrors,
+		ElapsedSeconds:       s.Elapsed.Seconds(),
+	}
+	if !s.Unlimited {
+		out.TargetEPS = &s.TargetEPS
+	}
+	if s.ActualEPSValid {
+		out.ActualEPS = &s.ActualEPS
+	}
+	if s.Events > 0 {
+		perEvent := float64(s.Bytes) / float64(s.Events)
+		out.BytesPerEvent = &perEvent
+	}
+
+	if o.jsonOutput {
+		enc := json.NewEncoder(stdout)
+		enc.SetIndent("", "  ")
+		if err := enc.Encode(out); err != nil {
+			return fmt.Errorf("요약 출력: %w", err)
+		}
+		return nil
+	}
+
+	eps := "모름"
+	if out.ActualEPS != nil {
+		eps = strconv.FormatFloat(*out.ActualEPS, 'f', 0, 64)
+	}
+	perEvent := "모름"
+	if out.BytesPerEvent != nil {
+		perEvent = strconv.FormatFloat(*out.BytesPerEvent, 'f', 1, 64)
+	}
+	fmt.Fprintf(stderr, "끝: 상태=%s 건수=%d 바이트=%d 평균EPS=%s 이벤트당바이트=%s 전송실패=%d 소요=%.1fs\n",
+		out.State, out.GeneratedEventsTotal, out.GeneratedBytesTotal, eps, perEvent,
+		out.SendErrorsTotal, out.ElapsedSeconds)
+	if s.Error != "" {
+		fmt.Fprintf(stderr, "오류: %s\n", s.Error)
+	}
+	return nil
+}
+
+// genOptions는 분포 설정을 만든다.
+func (o *options) genOptions() (gen.Options, error) {
+	opts := gen.DefaultOptions()
+	opts.Seed = o.seed
+	opts.IPCardinality = o.ipCardinality
+	opts.ZipfS = o.zipfS
+	opts.UserCardinality = o.userCardinality
+	opts.DomainCardinality = o.domainCardinality
+	opts.DeviceCardinality = o.deviceCardinality
+	opts.SessionCardinality = o.sessionCardinality
+	opts.PortRandomRatio = o.portRandomRatio
+	opts.SyslogHeader = gen.HeaderMode(o.syslogHeader)
+	opts.SyslogAppName = o.syslogAppName
+	opts.ProbeTrailer = o.probeTrailer
+
+	var err error
+	if opts.Ports, err = cli.ParseWeighted(o.ports); err != nil {
+		return opts, fmt.Errorf("--ports: %w", err)
+	}
+	if opts.Countries, err = cli.ParseWeighted(o.countries); err != nil {
+		return opts, fmt.Errorf("--countries: %w", err)
+	}
+	if opts.Actions, err = cli.ParseWeighted(o.actions); err != nil {
+		return opts, fmt.Errorf("--actions: %w", err)
+	}
+	return opts, nil
+}
+
+// sendConfig는 전송 설정을 만든다.
+func (o *options) sendConfig() (send.Config, error) {
+	kind := send.Kind(o.proto)
+	if o.outPath != "" {
+		kind = send.KindFile
+	}
+	cfg := send.Config{
+		Kind:          kind,
+		FilePath:      o.outPath,
+		Framing:       send.Framing(o.tcpFraming),
+		TLSCAFile:     o.tlsCAFile,
+		TLSServerName: o.tlsName,
+		HTTPScheme:    o.httpScheme,
+		HTTPPath:      o.httpPath,
+		HTTPBody:      send.BodyKind(o.httpBody),
+	}
+	if kind == send.KindFile {
+		return cfg, nil
+	}
+
+	host, portText, err := net.SplitHostPort(o.addr)
+	if err != nil {
+		return cfg, fmt.Errorf("--addr %q를 host:port로 읽을 수 없다: %w", o.addr, err)
+	}
+	port, err := strconv.Atoi(portText)
+	if err != nil || port < 1 || port > 65535 {
+		return cfg, fmt.Errorf("--addr의 포트 %q가 1~65535가 아니다", portText)
+	}
+	cfg.Host, cfg.Port = host, port
+	return cfg, nil
+}
+
+// timeRange는 --start/--end를 읽는다. 둘 다 비어 있으면 영 값을 돌려준다.
+func (o *options) timeRange() (time.Time, time.Time, error) {
+	var zero time.Time
+	if o.start == "" && o.end == "" {
+		return zero, zero, nil
+	}
+	start, err := parseTime(o.start, "--start")
+	if err != nil {
+		return zero, zero, err
+	}
+	end, err := parseTime(o.end, "--end")
+	if err != nil {
+		return zero, zero, err
+	}
+	return start, end, nil
+}
+
+func parseTime(s, flagName string) (time.Time, error) {
+	if s == "" {
+		return time.Time{}, fmt.Errorf("%s가 필요하다 (RFC 3339)", flagName)
+	}
+	// 시각 표기는 RFC 3339 UTC다 (spec/openapi/common.yaml §3).
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("%s %q를 RFC 3339로 읽을 수 없다: %w", flagName, s, err)
+	}
+	return t.UTC(), nil
+}
