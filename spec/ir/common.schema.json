@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/ir/v0/common.schema.json",
+  "title": "IR 공통 정의 v0",
+  "description": "filter / aggregation / query 스키마가 공유하는 정의. 이 파일 자체는 질의가 아니다.\n네임스페이스(clipsplatform.dev)는 임시값이다. Java 패키지 루트와 함께 확정 후 일괄 변경한다 (AGENTS.md §2).",
+  "$defs": {
+    "Version": {
+      "title": "IR 버전",
+      "description": "질의 문서의 IR 메이저 버전. v0는 PoC 범위이며 아직 안정되지 않았다.",
+      "const": "v0"
+    },
+
+    "FieldName": {
+      "title": "필드 이름",
+      "description": "공통 모델 필드 이름(A 흐름, schema/model). 장비 고유 필드와 별칭도 같은 이름 공간에서 쓴다.\n여기서는 **문자 규칙만** 정한다. 어떤 이름이 유효한지는 스키마 레지스트리(A1)가 소유하고, 엔진이 해석 시점에 검사한다.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+    },
+
+    "LiteralType": {
+      "title": "리터럴 타입",
+      "description": "A1 표준 타입 중 스칼라만. 배열 타입(string[], int64[])은 리터럴로 쓰지 않는다.\nint32는 int64로 표현한다 (spec/journal/README.md §2의 타입 표와 같은 대응).",
+      "enum": ["string", "int64", "double", "bool", "ip", "country", "timestamp"]
+    },
+
+    "Literal": {
+      "title": "타입 있는 리터럴",
+      "description": "비교의 우변. 타입을 생략할 수 없다. JSON 스칼라만으로는 ip·timestamp·country를 구분할 수 없기 때문이다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["type", "value"],
+      "properties": {
+        "type": { "$ref": "#/$defs/LiteralType" },
+        "value": true
+      },
+      "oneOf": [
+        {
+          "properties": {
+            "type": { "const": "string" },
+            "value": { "type": "string", "maxLength": 4096 }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "int64" },
+            "value": {
+              "type": "integer",
+              "minimum": -9223372036854775808,
+              "maximum": 9223372036854775807
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "double" },
+            "value": { "type": "number" }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "bool" },
+            "value": { "type": "boolean" }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "ip" },
+            "value": {
+              "type": "string",
+              "anyOf": [{ "format": "ipv4" }, { "format": "ipv6" }],
+              "$comment": "CIDR 대역은 v0에 없다 (spec/ir/README.md 미결정 I1)."
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "country" },
+            "value": {
+              "type": "string",
+              "pattern": "^[A-Z]{2}$",
+              "$comment": "ISO 3166-1 alpha-2 대문자."
+            }
+          }
+        },
+        {
+          "properties": {
+            "type": { "const": "timestamp" },
+            "value": {
+              "type": "string",
+              "format": "date-time",
+              "$comment": "RFC 3339, UTC (ADR-0008). Journal의 마이크로초 정수로 변환하는 쪽은 엔진이다."
+            }
+          }
+        }
+      ]
+    },
+
+    "TimeRange": {
+      "title": "시간 범위",
+      "description": "반열린 구간 [from, to). 빼놓을 수 없다 (docs/architecture.md §5.2 강제 사항).\nv0는 절대 시각만 받는다. 상대 시각(now-1h)은 호출자가 풀어서 보낸다 (미결정 I2).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "to"],
+      "properties": {
+        "field": {
+          "description": "시간 축. 기본은 장비가 기록한 event_time. 늦게 도착한 로그를 다시 찾을 때 recv_time을 쓴다.",
+          "enum": ["event_time", "recv_time"],
+          "default": "event_time"
+        },
+        "from": { "type": "string", "format": "date-time" },
+        "to": { "type": "string", "format": "date-time" }
+      }
+    },
+
+    "Interval": {
+      "title": "시계열 간격",
+      "description": "`<양수><단위>` 형식. 단위는 s(초) m(분) h(시) d(일).\n엔진은 최소한 1m, 5m, 1h, 1d를 지원해야 한다 (ClickHouse 롤업 단위: 1분·1시간·1일, docs/architecture.md §5.1).\n그 밖의 값은 지원하지 않을 수 있고, 이때 capability 오류로 거절한다.",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,4}[smhd]$"
+    },
+
+    "SortOrder": { "enum": ["asc", "desc"] },
+
+    "Limit": {
+      "title": "결과 행 수 상한",
+      "description": "질의가 요청하는 상한. 실행 계층은 더 낮은 자기 상한을 적용할 수 있고, 그때 응답 meta에 truncated를 세운다.",
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 1000000
+    },
+
+    "Cursor": {
+      "title": "페이징 커서",
+      "description": "불투명 문자열(ADR-0008 커서 기반 페이징). 내용은 엔진이 정하고 호출자가 해석하지 않는다.\n커서를 만든 질의와 time_range·filter·sort가 다르면 엔진은 거절한다.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 4096
+    },
+
+    "MetricOp": {
+      "title": "지표 연산",
+      "description": "v0 범위. 연산 추가는 같은 메이저 버전에서 허용한다(추가만, ADR-0008).",
+      "enum": ["count", "distinct_count", "sum"]
+    },
+
+    "MetricAlias": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+
+    "Metric": {
+      "title": "지표",
+      "description": "집계 결과의 값 칸 하나. alias를 생략하면 기본 이름을 쓴다 (spec/ir/README.md §5).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op"],
+      "properties": {
+        "op": { "$ref": "#/$defs/MetricOp" },
+        "field": { "$ref": "#/$defs/FieldName" },
+        "alias": { "$ref": "#/$defs/MetricAlias" },
+        "approximate": {
+          "description": "distinct_count에만 쓴다. true(기본)면 근사값을 허용한다. false는 엔진이 지원하지 않을 수 있고, 그때 capability 오류로 거절한다.",
+          "type": "boolean",
+          "default": true
+        }
+      },
+      "allOf": [
+        {
+          "$comment": "count는 대상 필드가 없다.",
+          "if": { "required": ["op"], "properties": { "op": { "const": "count" } } },
+          "then": { "not": { "required": ["field"] } }
+        },
+        {
+          "$comment": "distinct_count와 sum은 대상 필드가 필요하다.",
+          "if": {
+            "required": ["op"],
+            "properties": { "op": { "enum": ["distinct_count", "sum"] } }
+          },
+          "then": { "required": ["field"] }
+        },
+        {
+          "$comment": "approximate는 distinct_count에만 의미가 있다.",
+          "if": {
+            "required": ["op"],
+            "properties": { "op": { "enum": ["count", "sum"] } }
+          },
+          "then": { "not": { "required": ["approximate"] } }
+        }
+      ]
+    }
+  }
+}

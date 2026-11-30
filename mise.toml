@@ -4,3 +4,4 @@ java = "corretto-25"
 gradle = "9.7.1"
 go = "1.27.4"
 clickhouse = "26.10.2.103-stable"
+buf = "1.75.0"               # spec/journal proto lint·build (작업 F4)

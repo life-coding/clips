@@ -1,0 +1,384 @@
+# 공통 규약 v0 (작업 F4) — ADR-0008
+#
+# 이 파일에는 path가 없다. 다른 명세가 $ref로 가져다 쓰는 **공통 조각**만 둔다.
+#   spec/openapi/data-query.yaml
+#   spec/openapi/ops-metrics.yaml
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 공통 규약
+  version: 0.0.0
+  summary: 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), X-Request-Id, 인증 스킴 선언
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. `info.version`은 `0.0.0`으로 두고, 안정화 후 `1.0.0`으로 올린다.
+    - URL의 메이저 버전은 `/api/v1`이다. 같은 메이저 버전 안에서는 **추가만** 허용한다
+      (필드·엔드포인트·열거값 추가). 호환되지 않는 변경은 `/api/v2`로 한다 (ADR-0008).
+    - 경로·스키마 이름·설정 키에 제품명 `clips`를 쓰지 않는다 (ADR-0008).
+
+    # 1. 오류: RFC 9457
+
+    모든 오류는 `application/problem+json`으로 `Problem`을 돌려준다.
+
+    `type`은 `urn:problem:<계층>.<도메인>.<코드>` 형식의 URN이다. ADR-0008의 설정 키
+    네임스페이스 규칙(`data.journal.*`)과 같은 모양을 쓰고, 도메인 이름을 URL로 두지 않아
+    네임스페이스가 바뀌어도 오류 식별자가 흔들리지 않게 한다.
+
+    v0 문제 유형 등록부:
+
+    | type | HTTP | 뜻 |
+    |---|---|---|
+    | `urn:problem:common.bad-request` | 400 | 요청 모양이 명세와 다르다 |
+    | `urn:problem:common.unauthorized` | 401 | 인증이 없거나 유효하지 않다 |
+    | `urn:problem:common.forbidden` | 403 | 권한이 없다 |
+    | `urn:problem:common.not-found` | 404 | 리소스가 없다 |
+    | `urn:problem:common.conflict` | 409 | 현재 상태와 충돌한다 |
+    | `urn:problem:common.rate-limited` | 429 | 클라이언트별 상한 초과 |
+    | `urn:problem:common.internal-error` | 500 | 서버 오류 |
+    | `urn:problem:common.service-unavailable` | 503 | 하위 구성요소를 쓸 수 없다 |
+    | `urn:problem:data.query.dsl-parse-error` | 400 | DSL 파싱 실패. `errors[].column`에 열 번호를 담는다 |
+    | `urn:problem:data.query.time-range-required` | 400 | 시간 범위가 없다 |
+    | `urn:problem:data.query.invalid-time-range` | 400 | `from >= to` |
+    | `urn:problem:data.query.unknown-field` | 400 | 모르는 필드 이름 |
+    | `urn:problem:data.query.field-type-mismatch` | 400 | 연산·리터럴이 필드 타입과 맞지 않는다 |
+    | `urn:problem:data.query.literal-type-mismatch` | 400 | `in`·`range`의 리터럴 타입이 섞였다 |
+    | `urn:problem:data.query.unknown-sort-key` | 400 | 정렬 키가 차원·지표 어느 쪽도 아니다 |
+    | `urn:problem:data.query.query-too-complex` | 400 | 필터 깊이·노드 수 상한 초과 |
+    | `urn:problem:data.query.invalid-cursor` | 400 | 커서가 손상되었거나 질의가 바뀌었다 |
+    | `urn:problem:data.query.limit-exceeded` | 422 | 실행 계층의 행 수·메모리 상한 초과 |
+    | `urn:problem:data.query.unsupported-capability` | 422 | 엔진이 지원하지 않는 기능 (spec/interfaces/query-engine.md §5) |
+    | `urn:problem:data.query.engine-unavailable` | 503 | 요청한 엔진이 등록되지 않았거나 응답하지 않는다 |
+    | `urn:problem:data.ops.listener-port-in-use` | 409 | 그 포트에 이미 리스너가 있다 |
+    | `urn:problem:data.ops.loadgen-unavailable` | 503 | 부하 생성기(loggen)에 닿을 수 없다 |
+
+    유형 추가는 같은 메이저 버전에서 허용한다. 클라이언트는 **모르는 `type`을 만나면
+    `status`로만 판단**해야 한다.
+
+    # 2. 페이징: 커서 기반
+
+    - 요청은 `cursor`와 `limit`을 보낸다. 첫 페이지에서는 `cursor`를 생략한다.
+    - 응답은 `page.next_cursor`와 `page.has_more`를 돌려준다.
+    - 커서는 **불투명**하다. 클라이언트가 만들거나 해석하지 않는다.
+    - 커서를 만든 질의와 조건이 다르면 서버는 `data.query.invalid-cursor`로 거절한다.
+    - offset·page 번호 페이징은 쓰지 않는다 (ADR-0008).
+
+    # 3. 시간
+
+    - 모든 시각은 **RFC 3339, UTC**다. 오프셋은 `Z`로 쓴다 (`2026-12-01T00:00:00Z`).
+    - 타임존 변환은 화면이 한다.
+    - 시간 범위는 **반열린 구간 `[from, to)`** 다 (spec/ir/README.md §3.4).
+    - 데이터 경로 내부(Journal, 파일 헤더)는 epoch 마이크로초 정수를 쓴다
+      (spec/journal/README.md §2.1). 변환은 server가 한다.
+
+    # 4. 요청 추적
+
+    - 클라이언트가 `X-Request-Id`를 보내면 서버가 그대로 쓴다. 없으면 서버가 만든다.
+    - 응답(성공·오류 모두)은 `X-Request-Id`를 돌려준다. `Problem.request_id`에도 같은 값을 담는다.
+    - 감사로그(ADR-0006)가 이 값으로 요청을 잇는다.
+
+    # 5. 인증
+
+    인증 스킴은 **선언만** 한다. 실제 구현은 단계 2 platform 흐름이다 (F4 범위 밖).
+    `/internal/...` 경로는 외부에 노출하지 않으며 mTLS 또는 Unix socket으로 보호한다 (ADR-0008).
+
+    # 6. 수집 실패와 0의 구분
+
+    숫자 필드가 `null`이면 **값이 없다**는 뜻이고 0이 아니다. 이 규칙은 특히 운영 지표에서
+    중요하다 (spec/openapi/ops-metrics.yaml §지표 수집 상태).
+
+components:
+  schemas:
+    Problem:
+      title: 오류 (RFC 9457)
+      description: |
+        `application/problem+json` 본문. RFC 9457은 확장 멤버를 허용하므로
+        `additionalProperties`를 막지 않는다. 다만 `request_id`와 `errors`는 여기서 이름을 고정한다.
+      type: object
+      required: [type, title, status]
+      properties:
+        type:
+          description: 문제 유형 URN. 등록부는 info.description §1에 있다.
+          type: string
+          format: uri
+          default: about:blank
+          examples: ['urn:problem:data.query.time-range-required']
+        title:
+          description: 사람이 읽는 짧은 요약. 같은 `type`이면 같은 문장을 쓴다.
+          type: string
+        status:
+          type: integer
+          minimum: 100
+          maximum: 599
+        detail:
+          description: 이 요청에 한정된 설명. 내부 구조나 스택트레이스를 담지 않는다.
+          type: string
+        instance:
+          type: string
+          format: uri-reference
+        request_id:
+          description: 응답 헤더 `X-Request-Id`와 같은 값.
+          type: string
+        errors:
+          description: 위치가 있는 세부 오류. DSL 파싱 오류가 여기에 열 번호를 담는다.
+          type: array
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ProblemItem'
+      examples:
+        - type: 'urn:problem:data.query.dsl-parse-error'
+          title: 검색 DSL을 해석할 수 없다
+          status: 400
+          detail: 'AND 뒤에 조건이 없다'
+          request_id: 01JD8X2Q3V4W5Y6Z7A8B9C0D1E
+          errors:
+            - column: 23
+              reason: '조건이 와야 한다'
+              snippet: 'action = deny AND'
+
+    ProblemItem:
+      title: 세부 오류 한 건
+      type: object
+      required: [reason]
+      properties:
+        reason:
+          description: 사람이 읽는 이유.
+          type: string
+        pointer:
+          description: 요청 본문 안의 위치 (RFC 6901 JSON Pointer).
+          type: string
+          examples: ['/ir/filter/nodes/1/value']
+        field:
+          description: 문제가 된 필드 이름.
+          type: string
+        line:
+          description: DSL 문자열의 줄 번호. 1부터 센다.
+          type: integer
+          minimum: 1
+        column:
+          description: DSL 문자열의 열 번호. 1부터 센다. H1의 파싱 오류가 이 값을 채운다.
+          type: integer
+          minimum: 1
+        snippet:
+          description: 문제가 된 부분의 짧은 발췌.
+          type: string
+          maxLength: 256
+
+    Timestamp:
+      title: 시각 (RFC 3339 UTC)
+      type: string
+      format: date-time
+      examples: ['2026-12-01T00:00:00Z']
+
+    TimeRange:
+      title: 시간 범위
+      description: |
+        반열린 구간 `[from, to)`. **생략할 수 없다** (docs/architecture.md §5.2).
+        spec/ir/common.schema.json의 `TimeRange`와 같은 모양이다.
+        v0는 절대 시각만 받는다. 상대 시각은 클라이언트가 풀어서 보낸다.
+      type: object
+      additionalProperties: false
+      required: [from, to]
+      properties:
+        field:
+          type: string
+          enum: [event_time, recv_time]
+          default: event_time
+        from:
+          $ref: '#/components/schemas/Timestamp'
+        to:
+          $ref: '#/components/schemas/Timestamp'
+
+    Cursor:
+      title: 페이징 커서
+      description: 불투명 문자열. 클라이언트가 만들거나 해석하지 않는다.
+      type: string
+      minLength: 1
+      maxLength: 4096
+
+    PageInfo:
+      title: 페이지 정보
+      type: object
+      additionalProperties: false
+      required: [has_more]
+      properties:
+        next_cursor:
+          description: 다음 페이지 커서. 더 없으면 `null`이다.
+          oneOf:
+            - $ref: '#/components/schemas/Cursor'
+            - type: 'null'
+        has_more:
+          type: boolean
+
+    FieldName:
+      title: 필드 이름
+      description: |
+        공통 모델 필드 이름 (A 흐름, schema/model). 유효한 이름 집합은 스키마 레지스트리가
+        소유한다. 여기서는 문자 규칙만 정한다 (spec/ir/common.schema.json과 같은 규칙).
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[A-Za-z_][A-Za-z0-9_.-]*$'
+
+    FieldType:
+      title: 표준 필드 타입
+      description: |
+        A1이 확정하는 표준 타입 집합. 열거값 추가는 같은 메이저 버전에서 허용한다.
+        Journal의 값 타입과의 대응은 spec/journal/README.md §2에 있다.
+      type: string
+      enum:
+        - string
+        - int32
+        - int64
+        - double
+        - bool
+        - ip
+        - country
+        - timestamp
+        - 'string[]'
+        - 'int64[]'
+
+  headers:
+    XRequestId:
+      description: 요청 추적 ID. 요청에 있으면 그대로, 없으면 서버가 만들어 돌려준다.
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+
+  parameters:
+    RequestId:
+      name: X-Request-Id
+      in: header
+      required: false
+      description: 요청 추적 ID (ADR-0008). 감사로그와 연결된다.
+      schema:
+        type: string
+        maxLength: 128
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Cursor'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 1000
+        default: 100
+
+  responses:
+    BadRequest:
+      description: 요청이 명세와 맞지 않다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Unauthorized:
+      description: 인증이 없거나 유효하지 않다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Forbidden:
+      description: 권한이 없다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    NotFound:
+      description: 리소스가 없다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Conflict:
+      description: 현재 상태와 충돌한다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    UnprocessableEntity:
+      description: 모양은 맞지만 실행할 수 없다 (상한 초과, 미지원 기능)
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    TooManyRequests:
+      description: 클라이언트별 상한 초과
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    InternalError:
+      description: 서버 오류
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ServiceUnavailable:
+      description: 하위 구성요소를 쓸 수 없다
+      headers:
+        X-Request-Id:
+          $ref: '#/components/headers/XRequestId'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+
+  securitySchemes:
+    sessionCookie:
+      description: 콘솔 사용자 세션. 구현은 단계 2 platform 흐름 (선언만, ADR-0008).
+      type: apiKey
+      in: cookie
+      name: session
+    bearerAuth:
+      description: 사용자 또는 위임 토큰 (JWT). 구현은 단계 2.
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    apiKeyAuth:
+      description: 외부 연동용 API 키. 구현은 단계 2.
+      type: apiKey
+      in: header
+      name: X-Api-Key
+    oauth2ClientCredentials:
+      description: 외부 연동(EDR/XDR/SOAR)용 client credentials. 구현은 단계 2.
+      type: oauth2
+      flows:
+        clientCredentials:
+          tokenUrl: /api/v1/oauth2/token
+          scopes:
+            'logs:read': 로그 검색·통계 조회
+            'ops:read': 운영 지표 조회
+            'ops:write': 리스너·부하 생성 제어

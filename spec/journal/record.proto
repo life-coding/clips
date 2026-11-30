@@ -1,0 +1,146 @@
+// Journal 레코드 v0 — 흐름 사이의 공통 계약 (작업 F4)
+//
+// 이 파일은 ingest(Go 또는 Java)가 쓰고 journal reader(Go, Java), store-*,
+// realtime, forwarder가 읽는 **언어 중립 레코드 형식**이다.
+// 세그먼트 파일에 어떻게 담기는지는 segment-format.md, 스트림과 소비자는
+// streams.md를 본다.
+//
+// 버전과 변경 규칙: README.md "버전과 변경 규칙" 절을 따른다.
+// 같은 메이저 버전(v0)에서는 **새 필드 번호 추가만** 허용한다. 번호·타입·의미
+// 변경은 금지하고 새 메이저 버전(data.journal.v1)으로 올린다 (ADR-0008).
+
+syntax = "proto3";
+
+// 계층.도메인.버전 (ADR-0008). 제품명(clips)을 쓰지 않는다.
+//
+// 접미어가 v0가 아니라 v1alpha1인 이유: buf의 PACKAGE_VERSION_SUFFIX 규칙은
+// `v0`를 올바른 버전 접미어로 보지 않는다. 계약 버전 v0(= 아직 안정되지 않음)를
+// proto 패키지에서는 `v1alpha1`로 표기한다. 계약이 안정되면 `data.journal.v1`로
+// 올린다. 대응 표는 README.md "버전과 변경 규칙" 절에 있다.
+package data.journal.v1alpha1;
+
+// 생성 코드 배치에 관한 옵션이다. 와이어 포맷에 영향이 없으므로 같은 메이저
+// 버전 안에서 바꿀 수 있다(생성 코드의 위치는 C·E 흐름이 정한다).
+// dev.clipsplatform은 임시 패키지 루트다 (AGENTS.md §2).
+option go_package = "github.com/life-coding/clips/journal/go/gen/journalv1alpha1;journalv1alpha1";
+option java_package = "dev.clipsplatform.data.journal.v1alpha1";
+option java_multiple_files = true;
+option java_outer_classname = "RecordProto";
+
+// 수신 로그 한 건, 또는 자체 분석 로그 한 건.
+//
+// 구조는 docs/architecture.md §4.3의 레코드 정의와 같다.
+//   header : 고정 위치. 장비 종류와 무관하게 모든 레코드가 가진다
+//   raw    : 원본 바이트. 원본 전송과 법적 보관에 쓴다
+//   fields : field_id -> 타입 있는 값. 공통 모델 필드와 장비 고유 필드 전부
+//
+// 장비 종류별 분기를 전제하지 않는다. 해석은 (module_id, schema_version)
+// 두 값으로만 한다 (ADR-0009 §4).
+message JournalRecord {
+  // --- 고정 헤더 ---------------------------------------------------------
+
+  // 이벤트 발생 시각. epoch 기준 마이크로초(UTC).
+  // 장비가 기록한 시각이므로 장비 시계 오차를 포함할 수 있다.
+  // 검색의 기본 시간 축이다 (spec/ir: time_range.field 기본값 event_time).
+  int64 event_time_us = 1;
+
+  // 수신 시각. epoch 기준 마이크로초(UTC). ingest가 채운다.
+  // 수신 지연 측정과 늦게 도착한 로그의 재검색에 쓴다.
+  int64 recv_time_us = 2;
+
+  // 데이터 격리 단위. ADR-0002의 customer 조직 노드 ID. 온프레미스는 0.
+  uint32 tenant_id = 3;
+
+  // 기록 시점의 장비 소속 사이트. ADR-0002 §4. 알 수 없으면 0.
+  uint32 site_id = 4;
+
+  // 장비 계층(device-registry)이 부여한 장비 ID. 미등록 장비는 0.
+  uint64 device_id = 5;
+
+  // 장비 종류 코드. 값 사전은 schema/(A 흐름)가 소유한다.
+  // 엔진은 이 값으로 분기하지 않는다 (ADR-0009 §1).
+  uint32 device_type = 6;
+
+  // 로그 종류(모듈) 코드. schema/log-schema.json의 moduleId에 대응한다.
+  // 예: 2101(traffic_allow), 3170(Attack_Start). 값 사전은 schema/가 소유한다.
+  uint32 module_id = 7;
+
+  // 이 레코드를 만들 때 쓴 콘텐츠(파서 정의·매핑·field_id 대장) 버전.
+  // 재처리할 때 당시 해석 규칙을 알기 위해 기록한다 (ADR-0009 §4).
+  uint32 schema_version = 8;
+
+  // 처리 지시와 상태 비트. 비트 의미는 Flag 열거를 본다.
+  // 정의되지 않은 비트는 0으로 쓰고, 읽을 때는 무시한다(추가 호환).
+  uint32 flags = 9;
+
+  // --- 본문 -------------------------------------------------------------
+
+  // 원본 바이트. 파싱 전 상태 그대로 둔다(문자열로 변환하지 않는다).
+  // 상한을 넘으면 잘라서 담고 FLAG_RAW_TRUNCATED를 세운다.
+  bytes raw = 10;
+
+  // 파싱·정규화된 필드. field_id 오름차순으로 담는 것을 권고한다(이진 탐색).
+  // 같은 field_id를 두 번 담지 않는다. 다중 값은 StringList·Int64List를 쓴다.
+  repeated Field fields = 11;
+}
+
+// field_id 하나와 그 값.
+//
+// field_id는 schema/(A 흐름)의 할당 대장이 부여한다. 한 번 부여한 번호는
+// 재사용·변경하지 않는다(추가만). 0은 "미지정"이므로 쓰지 않는다.
+message Field {
+  uint32 field_id = 1;
+
+  // 표준 타입(A1)과 아래 값의 대응은 README.md의 타입 표 참조.
+  //   string      -> str        int32, int64 -> i64
+  //   double      -> f64        bool         -> b
+  //   ip          -> ip         country      -> str (ISO 3166-1 alpha-2 대문자)
+  //   timestamp   -> ts_us      string[]     -> str_list
+  //   int64[]     -> i64_list
+  // 값이 없는 필드는 Field 자체를 담지 않는다(spec/ir의 exists가 false).
+  oneof value {
+    string str = 2;
+    int64 i64 = 3;
+    double f64 = 4;
+    bool b = 5;
+
+    // IPv4는 4바이트, IPv6는 16바이트 네트워크 바이트 순서.
+    // 다른 길이는 형식 위반이다.
+    bytes ip = 6;
+
+    // epoch 기준 마이크로초(UTC).
+    int64 ts_us = 7;
+
+    StringList str_list = 8;
+    Int64List i64_list = 9;
+  }
+}
+
+message StringList {
+  repeated string values = 1;
+}
+
+message Int64List {
+  repeated int64 values = 1;
+}
+
+// JournalRecord.flags의 비트 값.
+//
+// 비트 0~7은 처리 지시(소비자가 반드시 지킨다), 8~15는 처리 상태(정보),
+// 16~31은 예약이다. 예약 비트는 쓰지 않는다. 구현별 사용도 금지한다
+// (뒤에 spec이 같은 비트를 쓸 수 있다).
+enum Flag {
+  FLAG_UNSPECIFIED = 0;
+
+  // 처리 지시 (비트 0~7)
+  FLAG_SKIP_STORE = 1;     // 0x0001 저장 소비자(store)는 건너뛴다
+  FLAG_SKIP_ARCHIVE = 2;   // 0x0002 아카이브 소비자(archive)는 건너뛴다
+  FLAG_SKIP_FORWARD = 4;   // 0x0004 전송 소비자(forward-*)는 건너뛴다
+
+  // 처리 상태 (비트 8~15)
+  FLAG_PARSE_PARTIAL = 256;   // 0x0100 일부 필드만 매핑했다
+  FLAG_PARSE_FAILED = 512;    // 0x0200 파싱 실패. raw만 유효하다
+  FLAG_RAW_TRUNCATED = 1024;  // 0x0400 raw가 상한에서 잘렸다
+  FLAG_DEVICE_UNKNOWN = 2048; // 0x0800 미등록 장비(device_id = 0)
+  FLAG_SYNTHETIC = 4096;      // 0x1000 자체 분석 로그(event 스트림, §4.7)
+}

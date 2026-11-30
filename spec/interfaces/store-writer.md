@@ -1,0 +1,421 @@
+# `StoreWriter` v0 — 저장 인터페이스
+
+> 상태: **v0** (작업 F4). 여기서는 **시그니처와 규약만** 정한다.
+> 구현: F 흐름(`store-clickhouse`), G 흐름(`store-lucene`). 호출: C 흐름의 Journal 소비자 런너.
+> 기준 문서: docs/architecture.md §4.3, §5.3 · spec/journal/streams.md · spec/journal/segment-format.md §9
+
+`StoreWriter`는 **Journal의 `store` 소비자**다. 세그먼트에서 읽은 배치를 받아 저장소에 넣고,
+어디까지 지속되었는지 알려주고, 보관 기간이 지난 데이터를 지운다.
+
+```
+Journal(received) ──배치──▶ 소비자 런너(C) ──RecordBatch──▶ StoreWriter 구현
+                                  │                            ├─ store-clickhouse (F)
+                                  │                            └─ store-lucene (G)
+                                  └─ WriteResult를 보고 consumers/store.offset을 커밋
+```
+
+이 인터페이스가 ClickHouse와 Lucene을 **같은 조건으로** 비교할 수 있게 하는 경계다
+(docs/architecture.md §5.3). 저장소 고유 개념(SQL, 세그먼트 병합, 인덱스)이 이 경계를 넘어오면 안 된다.
+
+---
+
+## 1. 누가 무엇을 하는가
+
+가장 자주 어긋나는 지점이므로 먼저 못박는다.
+
+| 일 | 누가 |
+|---|---|
+| 세그먼트 읽기, 블록 CRC 검사, 레코드 디코딩 | **소비자 런너**(C) |
+| `FLAG_SKIP_STORE`가 세워진 레코드 걸러내기 | **소비자 런너**(C) |
+| 배치 크기·주기 결정 (1~2초 또는 N행) | **소비자 런너**(C), 설정값 |
+| 저장소에 넣기, 재시도, 스키마 대응 | **`StoreWriter` 구현** |
+| `consumers/store.offset` 파일 쓰기 | **소비자 런너**(C). 형식은 spec/journal/segment-format.md §9 |
+| 커밋해도 되는 offset을 알려주기 | **`StoreWriter` 구현** (`WriteResult.durableNextOffset`) |
+| 보관 기간 삭제 | **`StoreWriter` 구현** (`applyRetention`) |
+| 세그먼트 삭제 | **Journal**(C). 저장소와 무관하다 (spec/journal/streams.md §3) |
+
+offset 파일을 `StoreWriter`가 직접 쓰지 않는 이유: 그 파일 형식은 Journal의 것이고
+(`segment-format.md` §9), 저장소가 둘이면 같은 쓰기 코드를 두 번 만들게 된다.
+
+---
+
+## 2. Java 시그니처
+
+패키지 루트 `dev.clipsplatform`는 **임시값**이다(AGENTS.md §2).
+
+```java
+package dev.clipsplatform.data.store;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Set;
+
+/**
+ * Journal 배치를 저장소에 넣는다.
+ *
+ * <p>구현은 **스레드 안전이 아니다**. 소비자 이름 하나에 인스턴스 하나, 스레드 하나다
+ * (spec/journal/streams.md §2: 같은 이름의 소비자가 둘 이상 동시에 돌 수 없다).
+ * 구현 내부에서 병렬로 넣는 것은 자유다.
+ */
+public interface StoreWriter extends AutoCloseable {
+
+    /** 구현의 이름과 성질. 런너가 커밋 주기와 중복 처리 방식을 정할 때 쓴다. */
+    StoreWriterInfo info();
+
+    /**
+     * 배치 하나를 저장한다.
+     *
+     * <p>이 메서드가 {@link WriteStatus#OK}로 돌아오면, {@code durableNextOffset}까지는
+     * **프로세스가 죽어도 조회된다**는 뜻이다. 그보다 앞을 돌려주면 런너는 거기까지만 커밋한다
+     * (버퍼에 들고 있는 구현은 {@code batch.firstOffset()}을 돌려주고, 나중에
+     * {@link #flush()}에서 올린다).
+     */
+    WriteResult write(RecordBatch batch) throws StoreWriteException;
+
+    /**
+     * 버퍼에 들고 있는 것을 모두 지속시킨다.
+     *
+     * <p>런너는 배치 주기마다, 그리고 종료할 때 부른다. 돌아온 offset까지 커밋할 수 있다.
+     */
+    WriteResult flush() throws StoreWriteException;
+
+    /**
+     * 보관 기간이 지난 데이터를 지운다.
+     *
+     * <p>런너가 주기적으로(기본 1분) 부른다. 오래 걸리는 작업은 구현이 쪼개서 하고,
+     * 한 번 호출에서 끝내지 않아도 된다({@code more}로 알린다).
+     */
+    RetentionResult applyRetention(Instant now) throws StoreWriteException;
+
+    /** 남은 것을 지속시키고 자원을 닫는다. */
+    @Override
+    void close() throws StoreWriteException;
+}
+
+/** 저장할 레코드 묶음. 런너가 만들고 구현은 읽기만 한다. */
+public interface RecordBatch {
+
+    /** 스트림 이름. {@code "received"} 또는 {@code "event"}. */
+    String stream();
+
+    /** 이 배치 첫 레코드의 Journal offset. */
+    long firstOffset();
+
+    /** 이 배치 마지막 레코드의 offset + 1 (배타적). */
+    long nextOffset();
+
+    /**
+     * 레코드. {@code FLAG_SKIP_STORE}가 걸러진 뒤의 목록이므로
+     * {@code records().size()}는 {@code nextOffset() - firstOffset()}보다 작을 수 있다.
+     */
+    List<StoredRecord> records();
+
+    /** 콘텐츠 버전. 섞여 있으면 레코드마다 보고, 같으면 이 값으로 빠르게 분기한다. */
+    int schemaVersionHint();
+}
+
+/**
+ * 저장할 레코드 하나.
+ *
+ * <p>Journal 레코드(spec/journal/record.proto)에 **그 레코드의 offset을 붙인 것**이다.
+ * offset은 멱등 키이므로 저장소가 함께 보관한다(§4).
+ */
+public interface StoredRecord {
+
+    /** 멱등 키의 뒷부분. 스트림 안에서 유일하다. */
+    long offset();
+
+    long eventTimeMicros();
+    long recvTimeMicros();
+    int tenantId();
+    int siteId();
+    long deviceId();
+    int deviceType();
+    int moduleId();
+    int schemaVersion();
+    int flags();
+
+    /** 원본 바이트. 저장소가 원본을 보관하지 않으면 읽지 않는다. */
+    byte[] raw();
+
+    /** field_id 오름차순 접근. 값이 없는 필드는 들어 있지 않다. */
+    FieldCursor fields();
+}
+
+/**
+ * 필드를 객체를 만들지 않고 훑는다.
+ *
+ * <p>이벤트마다 객체·문자열을 만들지 않는다는 규칙(AGENTS.md §5.6) 때문에
+ * {@code Map<String, Object>}를 쓰지 않는다.
+ */
+public interface FieldCursor {
+    boolean next();
+    int fieldId();
+    FieldType type();
+    CharSequence stringValue();
+    long longValue();
+    double doubleValue();
+    boolean boolValue();
+    /** IPv4는 4바이트, IPv6는 16바이트. 네트워크 바이트 순서. */
+    byte[] ipValue();
+    long timestampMicrosValue();
+}
+
+public enum FieldType { STRING, INT64, DOUBLE, BOOL, IP, TIMESTAMP, STRING_LIST, INT64_LIST }
+
+public enum WriteStatus {
+    /** 모두 받았다. */
+    OK,
+    /** 지금은 안 된다. 같은 배치를 그대로 다시 주면 된다 (§5). */
+    RETRY,
+    /** 일부 레코드는 영구히 저장할 수 없다. {@code rejected}에 담긴다 (§5). */
+    PARTIAL
+}
+
+public record WriteResult(
+        WriteStatus status,
+        /** 이 값까지는 지속되어 조회된다. 런너는 여기까지만 커밋한다. */
+        long durableNextOffset,
+        /** 실제로 저장한 레코드 수. */
+        int written,
+        /** 영구히 저장할 수 없는 레코드. 비어 있지 않으면 런너가 격리 로그와 메트릭에 남긴다. */
+        List<RejectedRecord> rejected,
+        /** 다음 재시도까지 기다릴 시간(ms). {@code RETRY}일 때만 의미가 있다. */
+        long retryAfterMillis) {
+}
+
+public record RejectedRecord(long offset, String reason) {}
+
+public record RetentionResult(
+        long deletedRecords,
+        long deletedBytes,
+        /** 아직 지울 것이 남았으면 true. 런너가 곧 다시 부른다. */
+        boolean more) {
+}
+
+public record StoreWriterInfo(
+        /** 엔진 이름. {@code "clickhouse"}, {@code "lucene"}. QueryEngine의 이름과 같다. */
+        String name,
+        /**
+         * 같은 배치를 두 번 넣어도 결과가 같은가.
+         * false면 런너가 커밋 주기를 짧게 해서 중복 구간을 줄인다(§4).
+         */
+        boolean idempotent,
+        /** write()가 돌아오는 즉시 조회되는가. false면 flush() 후에 조회된다. */
+        boolean readAfterWrite,
+        /** 한 배치에 넣을 수 있는 최대 레코드 수. 런너가 이보다 크게 만들지 않는다. */
+        int maxBatchRecords,
+        /** 다룰 수 있는 스트림. v0는 {@code "received"}만 필수다. */
+        Set<String> supportedStreams) {
+}
+
+public class StoreWriteException extends Exception {
+    public StoreWriteException(String message, Throwable cause) { super(message, cause); }
+}
+```
+
+---
+
+## 3. Go 시그니처
+
+같은 규약이다. Go 쪽은 `ingest/go`에 붙는 저장 경로(언어 스파이크, 흐름 D)가 쓴다.
+
+```go
+// Package store는 Journal 배치를 저장소에 넣는 경계를 정의한다.
+package store
+
+import (
+	"context"
+	"time"
+)
+
+// StoreWriter는 Journal의 store 소비자다.
+//
+// 구현은 **동시 호출을 가정하지 않는다.** 소비자 하나에 인스턴스 하나, goroutine 하나다.
+type StoreWriter interface {
+	// Info는 구현의 이름과 성질을 돌려준다.
+	Info() Info
+
+	// Write는 배치 하나를 저장한다. ctx가 끊기면 RETRY로 돌려준다.
+	Write(ctx context.Context, batch *RecordBatch) (WriteResult, error)
+
+	// Flush는 버퍼에 들고 있는 것을 모두 지속시킨다.
+	Flush(ctx context.Context) (WriteResult, error)
+
+	// ApplyRetention은 보관 기간이 지난 데이터를 지운다.
+	ApplyRetention(ctx context.Context, now time.Time) (RetentionResult, error)
+
+	// Close는 남은 것을 지속시키고 자원을 닫는다.
+	Close() error
+}
+
+// RecordBatch는 저장할 레코드 묶음이다. 런너가 재사용하므로 구현은 **Write가 돌아간 뒤
+// 이 구조체와 그 안의 슬라이스를 들고 있지 않는다**(복사해서 보관한다).
+type RecordBatch struct {
+	Stream            string
+	FirstOffset       uint64
+	NextOffset        uint64
+	Records           []StoredRecord
+	SchemaVersionHint uint32
+}
+
+// StoredRecord는 Journal 레코드에 그 레코드의 offset을 붙인 것이다.
+//
+// Fields는 field_id 오름차순이다. 값이 없는 필드는 들어 있지 않다.
+// Raw와 Fields의 바이트·문자열은 batch가 재사용하는 버퍼를 가리킬 수 있다.
+type StoredRecord struct {
+	Offset          uint64
+	EventTimeMicros int64
+	RecvTimeMicros  int64
+	TenantID        uint32
+	SiteID          uint32
+	DeviceID        uint64
+	DeviceType      uint32
+	ModuleID        uint32
+	SchemaVersion   uint32
+	Flags           uint32
+	Raw             []byte
+	Fields          []Field
+}
+
+// Field는 field_id 하나와 그 값이다. Type이 어느 칸이 유효한지 정한다.
+type Field struct {
+	ID        uint32
+	Type      FieldType
+	Str       []byte // STRING: UTF-8. 문자열로 변환하지 않는다
+	Int       int64  // INT64, TIMESTAMP(마이크로초)
+	Float     float64
+	Bool      bool
+	IP        []byte // 4바이트 또는 16바이트
+	StrList   [][]byte
+	IntList   []int64
+}
+
+type FieldType uint8
+
+const (
+	FieldString FieldType = iota + 1
+	FieldInt64
+	FieldDouble
+	FieldBool
+	FieldIP
+	FieldTimestamp
+	FieldStringList
+	FieldInt64List
+)
+
+type WriteStatus uint8
+
+const (
+	WriteOK      WriteStatus = iota + 1 // 모두 받았다
+	WriteRetry                          // 같은 배치를 그대로 다시 준다
+	WritePartial                        // 일부는 영구히 저장할 수 없다
+)
+
+type WriteResult struct {
+	Status            WriteStatus
+	DurableNextOffset uint64 // 이 값까지는 지속되어 조회된다
+	Written           int
+	Rejected          []RejectedRecord
+	RetryAfter        time.Duration
+}
+
+type RejectedRecord struct {
+	Offset uint64
+	Reason string
+}
+
+type RetentionResult struct {
+	DeletedRecords uint64
+	DeletedBytes   uint64
+	More           bool
+}
+
+type Info struct {
+	Name              string
+	Idempotent        bool
+	ReadAfterWrite    bool
+	MaxBatchRecords   int
+	SupportedStreams  []string
+}
+```
+
+---
+
+## 4. 멱등성과 재처리
+
+Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §9).
+처리 뒤 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다. 중복을 거를 책임은 소비자에게 있다.
+
+| 규칙 | 내용 |
+|---|---|
+| 4.1 | 멱등 키는 **`(stream, record offset)`** 이다. 레코드 내용으로 해시를 만들지 않는다(같은 내용의 다른 로그가 있다) |
+| 4.2 | **저장소는 `(stream, offset)`을 레코드와 함께 보관한다.** 중복 제거와 재처리의 유일한 근거다 |
+| 4.3 | 중복을 어떻게 거를지는 저장소가 정하고 `StoreWriterInfo.idempotent`로 신고한다. `true`면 런너가 커밋 주기를 길게 잡아도 되고, `false`면 짧게 잡아 중복 구간을 줄인다 |
+| 4.4 | `idempotent: false`인 저장소는 **중복이 생길 수 있다는 사실을 문서에 적고 중복 건수를 메트릭으로 낸다.** 조용히 두지 않는다 |
+| 4.5 | 재처리는 `consumers/store.offset`을 되돌려서 한다(`journal-cli`). `StoreWriter`에 "지우고 다시 넣기" API를 두지 않는다 |
+| 4.6 | 재처리 구간을 먼저 지우고 싶으면 `applyRetention`이 아니라 저장소의 운영 명령으로 한다. v0 인터페이스 범위 밖이다 |
+
+---
+
+## 5. 실패와 offset 처리
+
+**조용히 건너뛰지 않는다.** 이것이 이 절의 유일한 목적이다.
+
+| 상황 | `WriteResult` | 런너가 할 일 |
+|---|---|---|
+| 모두 저장했다 | `OK`, `durableNextOffset = batch.nextOffset` | 그 값으로 커밋 |
+| 버퍼에만 넣었다 | `OK`, `durableNextOffset = batch.firstOffset` | 커밋하지 않는다. 다음 `flush()` 결과로 커밋 |
+| 저장소가 일시적으로 안 된다 (연결 끊김, 과부하, 디스크 일시 부족) | `RETRY` + `retryAfterMillis` | **커밋하지 않는다.** 기다렸다 같은 배치를 다시 준다. 지수 백오프, 상한은 설정값 |
+| 일부 레코드가 영구히 안 된다 (필드 타입 불일치, 크기 초과) | `PARTIAL` + `rejected[]` | 거절된 레코드를 **격리 로그와 메트릭**에 남기고 `durableNextOffset`까지 커밋 |
+| 예외를 던졌다 (`StoreWriteException`) | – | `RETRY`와 같이 다룬다. 커밋하지 않는다 |
+| 재시도 상한을 넘겼다 | – | **처리를 멈추고 경고·메트릭을 올린다.** offset을 억지로 진행시키지 않는다. 운영자가 개입한다 |
+
+- 재시도 중에도 Journal은 계속 쓰인다. `store`는 **필수 소비자**이므로 세그먼트가 삭제되지 않고 쌓인다. 한도를 넘으면 Journal이 강제 삭제로 넘어가고 유실이 생긴다(spec/journal/streams.md §3.2). 그래서 재시도 상한과 경고가 필요하다.
+- `rejected`가 비어 있지 않은 상태가 계속되면 **콘텐츠(스키마) 문제**다. `schema_version`과 함께 기록한다.
+
+---
+
+## 6. 보관 기간
+
+| 규칙 | 내용 |
+|---|---|
+| 6.1 | 보관 기간의 기준 시각은 레코드의 `event_time`이다. `recv_time`이 아니다 |
+| 6.2 | 기간 설정은 카테고리별로 다를 수 있다. status·메트릭성 로그는 7~30일(docs/architecture.md §5.1) |
+| 6.3 | 구체적인 기간 값과 설정 키는 F 흐름이 정한다. 이 인터페이스는 **`applyRetention`을 언제 부르는지**만 정한다 |
+| 6.4 | `applyRetention`은 **중단 가능**해야 한다. 오래 걸리면 `more: true`로 돌아가고 런너가 다시 부른다. 그 사이에 `write`가 끼어들 수 있다 |
+| 6.5 | 삭제가 진행 중인지 메트릭으로 낸다(`io.retention_delete_active`, spec/openapi/ops-metrics.yaml). PoC §13.2의 "보관 삭제 영향" 측정에 필요하다 |
+
+---
+
+## 7. 지표
+
+구현은 `GET /internal/metrics`로 다음을 노출한다(spec/openapi/ops-metrics.yaml의 `ProcessMetrics`).
+
+| 지표 | 자리 |
+|---|---|
+| insert EPS·MB/s, 배치 크기 | `stages[]` 중 `stage: store_insert` |
+| store 소비자 lag | `consumers[]` 중 `consumer: store` |
+| 저장소 디스크 사용량, 병합 상태 | `io.store_disk_used_bytes`, `io.store_merges_running` |
+| 이벤트당 바이트 | `io.bytes_per_event` |
+| 수신 → 검색 가능 지연 | `latency.recv_to_searchable_p50_ms` / `_p95_ms` |
+| 거절·중복 건수 | `stages[].errors_total`, `stages[].dropped_total` |
+
+---
+
+## 8. 버전과 변경 규칙
+
+- 버전: **v0**.
+- 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), 레코드·결과 타입에 필드 추가, `WriteStatus`·`FieldType` 값 추가, `StoreWriterInfo`에 성질 추가.
+- 같은 메이저 버전에서 **금지**: 메서드 시그니처·반환 의미 변경, §1의 책임 분담 변경, §4·§5의 규칙을 느슨하게 하는 변경.
+- 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).
+
+## 9. 미결정
+
+| # | 항목 | 결정 시점 |
+|---|---|---|
+| W1 | 거절 레코드(`rejected`)를 어디에 격리할지. 파일인지 `event` 스트림인지 | F·G 착수 후. v0는 "경고 로그 + 메트릭"까지만 요구한다 |
+| W2 | `(stream, offset)`을 저장소에 **어떤 컬럼·필드로** 둘지 | F(ClickHouse DDL), G(Lucene 필드) 각자 |
+| W3 | 재시도 상한과 백오프의 구체값, 설정 키 | F 흐름 (`data.store.*`) |
+| W4 | `event` 스트림의 저장 경로(clips_event 테이블) | 단계 2 |
+| W5 | 재처리 시 기존 구간을 지우는 운영 명령 | 단계 2 |

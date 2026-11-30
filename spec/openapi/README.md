@@ -1,3 +1,192 @@
-# spec/openapi
+# spec/openapi — 외부·화면 API v0
 
-상태: 비어 있음 (F4에서 작성)
+> 상태: **v0** (작업 F4).
+
+화면(J)·bench(I)·외부 연동이 쓰는 HTTP 계약이다. 구현은 H 흐름(`server/data-query`,
+`server/app-visibility-search`)과 각 프로세스가 한다. 이 디렉터리는 **형식만** 정한다.
+
+## 1. 파일
+
+| 파일 | 내용 | 쓰는 쪽 |
+|---|---|---|
+| [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분 | 아래 두 파일이 `$ref`로 참조 |
+| [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields` | H(구현), J, I |
+| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), J, I |
+
+질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
+그 자리를 `object` + `x-json-schema`로만 둔다. 두 곳에 적으면 반드시 어긋난다.
+
+## 2. 버전과 변경 규칙
+
+- 계약 버전 **v0**. `info.version`은 `0.0.0`으로 고정한다. 계약 버전은 경로(`/api/v1`)가 나타낸다.
+- 같은 메이저 버전에서는 **추가만** 허용한다 (ADR-0008).
+  - 허용: 새 엔드포인트, 선택 필드, 응답 필드, `enum`이 아닌 문자열의 새 값(`EngineName`, `ProcessName`).
+  - 금지: 필드 이름·단위·의미 변경, 필수 필드 추가, 응답 필드 제거, `enum` 값 제거.
+- 경로·스키마 이름에 제품명 `clips`를 쓰지 않는다 (ADR-0008). `spec/verify`의
+  `TestNoProductNameInPaths`가 이것을 검사한다.
+- 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+
+**PoC 전용 표시:** `tags`에 `poc`가 달린 것(`POST /api/v1/query/compare`, 리스너 추가·중지,
+부하 생성 제어)은 단계 2에서 **경로가 바뀌거나 제거된다.** 외부 연동 문서에 넣지 않는다.
+
+## 3. 지표 이름 등록부
+
+`ops-metrics.yaml`의 JSON 필드와 지표 이름(ADR-0008의 계층·도메인 네임스페이스)의 대응이다.
+프로세스가 내부적으로 지표를 어떤 이름으로 들고 있든, **이 표의 이름으로 바꿔서** 노출한다.
+
+규칙:
+
+- 접두어는 **그 값을 측정하는 프로세스의 계층·도메인**을 따른다. 단계(`stages[]`)는 단계 이름이
+  속한 도메인을 따른다: `recv`·`parse` → `data.ingest.*`, `journal_append` → `data.journal.*`,
+  `store_insert` → `data.store.*`.
+- **장비 종류별 지표 이름을 만들지 않는다** (ADR-0009). 장비·모듈별 분포는 이름이 아니라
+  `device_type`·`module_id` **라벨 차원**으로 나타낸다.
+- 누적값은 `_total`, 비율값은 `_per_sec`·`eps`, 바이트는 `_bytes`, 시간은 `_ms`로 끝낸다.
+- 모든 숫자 지표는 `null`을 가질 수 있다. `null`은 **값을 모른다**는 뜻이고 0이 아니다 (common.yaml §6).
+
+### 3.1 수신 — `data.ingest.*`
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.ingest.received.events_total` | `ingest.listeners[].received_events_total` | `listener`, `protocol`, `port` |
+| `data.ingest.received.bytes_total` | `ingest.listeners[].received_bytes_total` | 위와 같다 |
+| `data.ingest.received.eps` | `ingest.listeners[].eps` | 위와 같다 |
+| `data.ingest.received.bytes_per_sec` | `ingest.listeners[].bytes_per_sec` | 위와 같다 |
+| `data.ingest.udp.dropped_total` | `ingest.listeners[].udp_dropped_total` | 위와 같다. UDP 리스너만 |
+| `data.ingest.connections` | `ingest.listeners[].connections` | 위와 같다. TCP 리스너만 |
+| `data.ingest.events_total` | `ingest.by_device_type[].events_total` | `device_type` |
+| `data.ingest.events_total` | `ingest.by_module[].events_total` | `module_id` |
+| `data.ingest.unregistered.devices` | `ingest.unregistered_devices` | – |
+| `data.ingest.quarantined.events_total` | `ingest.quarantined_events_total` | – |
+| `data.ingest.parse.failed_total` | `ingest.parse_failed_total` | – |
+| `data.ingest.parse.partial_total` | `ingest.parse_partial_total` | – |
+| `data.ingest.stage.eps` | `stages[]` 중 `stage`가 `recv`·`parse` | `stage`, `process` |
+
+`by_device_type[]`·`by_module[]`은 상위 N개만 담는다. N은 `ingest.top_n_limit`에 있다.
+그 값이 있으면 **분포가 잘렸을 수 있다**는 뜻이다.
+
+### 3.2 Journal — `data.journal.*`
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.journal.stage.eps` | `stages[]` 중 `stage`가 `journal_append` | `stage`, `process` |
+| `data.journal.head.next_offset` | `journal.streams[].head_next_offset` | `stream` |
+| `data.journal.earliest.offset` | `journal.streams[].earliest_offset` | `stream` |
+| `data.journal.segments` | `journal.streams[].segments` | `stream` |
+| `data.journal.segments.deleted_total` | `journal.streams[].segments_deleted_total` | `stream` |
+| `data.journal.segments.force_deleted_total` | `journal.streams[].segments_force_deleted_total` | `stream` |
+| `data.journal.bytes_used` | `journal.streams[].bytes_used` | `stream` |
+| `data.journal.consumer.lag_records` | `consumers[].lag_records` | `stream`, `consumer` |
+| `data.journal.consumer.lag_seconds` | `consumers[].lag_seconds` | `stream`, `consumer` |
+| `data.journal.write.bytes_per_sec` | `io.journal_write_bytes_per_sec` | – |
+| `data.journal.write.iops` | `io.journal_write_iops` | – |
+| `data.journal.fsync.p99_ms` | `io.journal_fsync_p99_ms` | – |
+| `data.journal.bytes_per_event` | `io.bytes_per_event` | – |
+| `data.journal.daily_bytes_estimate` | `io.daily_bytes_estimate` | – |
+| `data.journal.tmpfs.used_bytes` | `io.tmpfs_used_bytes` | – |
+| `data.journal.tmpfs.used_ratio` | `io.tmpfs_used_ratio` | – |
+| `data.journal.spill.active` | `io.spill_active` | – |
+| `data.journal.spill.events_total` | `io.spill_events_total` | – |
+| `data.journal.spill.bytes_total` | `io.spill_bytes_total` | – |
+| `data.journal.disk.used_bytes` | `io.disk_used_bytes` | – |
+| `data.journal.append.p99_ms` | `latency.journal_append_p99_ms` | – |
+
+소비자 이름(`consumers[].consumer`)의 값 공간은 `spec/journal/streams.md`가 정한다
+(`store`, `archive`가 필수. `realtime`, `forward-*`는 선택).
+
+> **`data.journal.consumer.lag_*`의 이름은 아직 확정이 아니다.** `spec/journal/streams.md`
+> §5 미결정 **S4**(소비자 lag 메트릭 이름)가 C1 + F6에서 정해진다. 위 두 이름은 이 표의
+> **제안**이고, JSON 필드(`consumers[].lag_records`·`lag_seconds`)는 확정이다. C1이 다른
+> 이름을 고르면 이 표만 고치면 된다(JSON 필드는 그대로).
+
+### 3.3 저장 — `data.store.*`
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.store.stage.eps` | `stages[]` 중 `stage`가 `store_insert` | `stage`, `process` |
+| `data.store.write.bytes_per_sec` | `io.store_write_bytes_per_sec` | – |
+| `data.store.disk.used_bytes` | `io.store_disk_used_bytes` | – |
+| `data.store.merges_running` | `io.store_merges_running` | – |
+| `data.store.merge.bytes` | `io.store_merge_bytes` | – |
+| `data.store.retention.delete_active` | `io.retention_delete_active` | – |
+| `data.store.retention.deleted_bytes_total` | `io.retention_deleted_bytes_total` | – |
+| `data.store.insert.p99_ms` | `latency.store_insert_p99_ms` | – |
+
+`io`의 `store_*`는 **엔진별로 다른 프로세스가 올린다.** 어느 엔진인지는
+`processes[].process`(`store-clickhouse` / `store-lucene`)로 구분한다. 지표 이름에 엔진을
+넣지 않는다.
+
+### 3.4 검색·통계 — `data.query.*`
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.query.in_flight` | `query.in_flight` | – |
+| `data.query.qps` | `query.qps` | – |
+| `data.query.rejected_total` | `query.rejected_total` | – |
+| `data.query.engine.*` | `query.by_engine[]` | `engine` |
+| `data.query.recv_to_searchable.p50_ms` | `latency.recv_to_searchable_p50_ms` | – |
+| `data.query.recv_to_searchable.p95_ms` | `latency.recv_to_searchable_p95_ms` | – |
+| `data.query.event_loss_ratio` | `latency.event_loss_ratio` | – |
+
+`recv_to_searchable`은 수신부터 검색 가능까지 **파이프라인 전체**를 가로지르지만, 값을 재는
+쪽이 server(검색 가능 시점을 아는 쪽)이므로 `data.query.*`에 둔다.
+
+**개별 질의의 응답 시간(Q1~Q12 p50/p95)은 이 API가 아니다.** `data-query.yaml`의
+`meta.took_ms`를 bench(I)가 모아 분위수를 낸다.
+
+### 3.5 프로세스·호스트 자원 — `platform.*`
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `platform.process.cpu_percent` | `resources[].cpu_percent` | `process`, `instance` |
+| `platform.process.rss_bytes` | `resources[].rss_bytes` | 위와 같다 |
+| `platform.process.virtual_bytes` | `resources[].virtual_bytes` | 위와 같다 |
+| `platform.process.off_heap_bytes` | `resources[].off_heap_bytes` | 위와 같다 |
+| `platform.process.jvm.heap_used_bytes` | `resources[].jvm_heap_used_bytes` | 위와 같다. `runtime: jvm`만 |
+| `platform.process.jvm.heap_max_bytes` | `resources[].jvm_heap_max_bytes` | 위와 같다 |
+| `platform.process.jvm.gc_pause_p99_ms` | `resources[].jvm_gc_pause_p99_ms` | 위와 같다 |
+| `platform.process.jvm.gc_pause_total_ms` | `resources[].jvm_gc_pause_total_ms` | 위와 같다 |
+| `platform.process.go.heap_bytes` | `resources[].go_heap_bytes` | `runtime: go`만 |
+| `platform.process.go.gc_pause_p99_ms` | `resources[].go_gc_pause_p99_ms` | 위와 같다 |
+| `platform.process.threads` | `resources[].threads` | `process`, `instance` |
+| `platform.process.open_fds` | `resources[].open_fds` | 위와 같다 |
+| `platform.process.last_recovery_ms` | `processes[].last_recovery_ms` | `process` |
+| `platform.host.cpu_cores` | `host.cpu_cores` | – |
+| `platform.host.cpu_percent` | `host.cpu_percent` | – |
+| `platform.host.load_avg_1m` | `host.load_avg_1m` | – |
+| `platform.host.mem_total_bytes` | `host.mem_total_bytes` | – |
+| `platform.host.mem_available_bytes` | `host.mem_available_bytes` | – |
+
+런타임에 없는 지표(Go 프로세스의 JVM heap)는 `resources[].runtime`으로 구분한다.
+이것은 **"수집 실패"가 아니다.** 수집 실패는 `processes[].status`가 나타낸다.
+
+## 4. 누가 무엇을 쓰나
+
+| 흐름 | 쓰는 것 |
+|---|---|
+| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다 |
+| F, G | `/internal/metrics`의 `io.store_*`, `stages[]`의 `store_insert`를 노출 |
+| C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
+| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출 |
+| I (bench) | `meta.took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen` |
+| J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
+
+**web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다. `/internal/`은
+외부 노출 금지다 (ADR-0008).
+
+## 5. 미결정
+
+v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 걸리면 추측하지 말고 보고한다.
+
+| ID | 내용 | 임시 처리 | 결정 시점·주체 |
+|---|---|---|---|
+| O1 | 엔진 목록 조회 엔드포인트(`GET /api/v1/query/engines`)가 없다. `EngineName`은 열거로 닫지 않았다 | 콘솔(J)은 `clickhouse`·`lucene` 두 이름을 안다고 가정한다 | J1이 엔진 선택 UI를 붙일 때. `spec/interfaces/query-engine.md` 미결정 Q1(capability 조회)과 **같은 결정이다.** 함께 정한다 |
+| O2 | 서버 측 **지표 이력 조회** 엔드포인트가 없다 | 화면의 "최근 5분"은 클라이언트가 SSE 스트림을 누적해서 그린다. 새로고침하면 이력이 사라진다 | J1 모니터링 화면 구현 중, 새로고침 후에도 이력이 필요하다고 판명되면. J가 제안한다 |
+| O3 | `/internal/metrics`를 Prometheus 텍스트 형식으로도 낼지 | v0는 JSON만 쓴다 | 단계 2 운영 배포(deploy) 설계 시 |
+
+대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
+v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.
+
+다른 디렉터리의 미결정: `spec/ir/README.md` §10 (I1~I9),
+`spec/journal/segment-format.md` §11 (J1~J4), `spec/journal/streams.md` §5 (S1~S4),
+`spec/interfaces/query-engine.md` §8 (Q1~Q6), `spec/interfaces/store-writer.md` §9 (W1~W5).

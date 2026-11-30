@@ -1,0 +1,164 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/ir/v0/aggregation.schema.json",
+  "title": "집계 질의 IR v0",
+  "description": "통계 검색(S2) 질의 전체. `POST /api/v1/stats/query`의 본문에 담기는 IR이다\n(spec/openapi/data-query.yaml).\n\n필터는 검색과 **같은** filter.schema.json을 쓴다. 테넌트는 질의에 담지 않는다(query.schema.json과 같은 이유).\n결과의 표 형태와 컬럼 이름 규칙은 README.md §5에 있다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "time_range", "aggregation"],
+  "properties": {
+    "$comment": {
+      "description": "사람이 읽는 설명. 엔진은 무시한다. 예제와 저장된 질의에 쓴다.",
+      "type": "string",
+      "maxLength": 1024
+    },
+
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+
+    "time_range": {
+      "description": "**필수.** 시간 범위 없는 집계는 허용하지 않는다.",
+      "$ref": "common.schema.json#/$defs/TimeRange"
+    },
+
+    "filter": { "$ref": "filter.schema.json" },
+
+    "aggregation": { "$ref": "#/$defs/Aggregation" }
+  },
+
+  "$defs": {
+    "Aggregation": {
+      "title": "집계",
+      "description": "kind가 종류를 정한다.",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["count", "distinct_count", "top_n", "time_series", "group_by"]
+        }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/Count" },
+        { "$ref": "#/$defs/DistinctCount" },
+        { "$ref": "#/$defs/TopN" },
+        { "$ref": "#/$defs/TimeSeries" },
+        { "$ref": "#/$defs/GroupBy" }
+      ]
+    },
+
+    "Count": {
+      "title": "건수",
+      "description": "조건에 맞는 레코드 수 하나. 결과는 1행 1열이다 (Q2·Q5의 총 건수).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": { "kind": { "const": "count" } }
+    },
+
+    "DistinctCount": {
+      "title": "고유값 개수",
+      "description": "Q10(1일 고유 출발지 IP 수). 결과는 1행 1열이다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field"],
+      "properties": {
+        "kind": { "const": "distinct_count" },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "approximate": { "type": "boolean", "default": true }
+      }
+    },
+
+    "TopN": {
+      "title": "Top-N",
+      "description": "Q7(출발지 IP Top 10, 공격명 Top 10). 차원 하나 기준이다.\n차원이 둘 이상이면 group_by를 쓴다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "field", "limit"],
+      "properties": {
+        "kind": { "const": "top_n" },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "metric": {
+          "description": "순위를 정하는 지표. 생략하면 { \"op\": \"count\" }.",
+          "$ref": "common.schema.json#/$defs/Metric"
+        },
+        "order": {
+          "$ref": "common.schema.json#/$defs/SortOrder",
+          "default": "desc"
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 10000 }
+      }
+    },
+
+    "TimeSeries": {
+      "title": "시계열",
+      "description": "Q8(30일 일별 차단 건수, 1일 5분 단위 추이).\n버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다. **비어 있는 버킷은 돌려주지 않는다**(채우기는 호출자 몫).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "interval", "metrics"],
+      "properties": {
+        "kind": { "const": "time_series" },
+        "interval": { "$ref": "common.schema.json#/$defs/Interval" },
+        "metrics": { "$ref": "#/$defs/MetricList" },
+        "group_by": {
+          "description": "계열을 나누는 차원. 생략하면 계열이 하나다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "common.schema.json#/$defs/FieldName" }
+        },
+        "limit": {
+          "description": "group_by가 있을 때 계열 수 상한. 첫 metric 기준 상위만 남긴다.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      }
+    },
+
+    "GroupBy": {
+      "title": "다차원 집계",
+      "description": "Q9(국가 × 공격 유형 × 장비). 차원 1~4개, 지표 1~8개의 표를 돌려준다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "fields", "metrics", "limit"],
+      "properties": {
+        "kind": { "const": "group_by" },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "common.schema.json#/$defs/FieldName" }
+        },
+        "metrics": { "$ref": "#/$defs/MetricList" },
+        "sort": {
+          "description": "생략하면 첫 metric 내림차순이다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/AggSortKey" }
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100000 }
+      }
+    },
+
+    "MetricList": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "$ref": "common.schema.json#/$defs/Metric" }
+    },
+
+    "AggSortKey": {
+      "description": "key는 차원 필드 이름 또는 지표 컬럼 이름이다(README.md §5의 기본 이름 규칙 또는 metric.alias).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "order": {
+          "$ref": "common.schema.json#/$defs/SortOrder",
+          "default": "desc"
+        }
+      }
+    }
+  }
+}

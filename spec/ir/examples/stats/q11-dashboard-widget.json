@@ -1,0 +1,19 @@
+{
+  "$comment": "Q11 대시보드 동시 부하 — 위젯 하나가 쓰는 질의. Q11은 이 질의와 Q7·Q8을 동시에 반복 실행하는 부하 시나리오다(bench, 흐름 I)",
+  "version": "v0",
+  "time_range": {
+    "field": "recv_time",
+    "from": "2026-11-30T22:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["category", "action"],
+    "metrics": [{ "op": "count", "alias": "events" }],
+    "sort": [
+      { "key": "events", "order": "desc" },
+      { "key": "category", "order": "asc" }
+    ],
+    "limit": 50
+  }
+}

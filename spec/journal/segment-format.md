@@ -1,0 +1,403 @@
+# Journal 세그먼트 형식 v0
+
+> 상태: v0 (작업 F4). 구현은 C 흐름(`journal/go`, `journal/java`).
+> 기준 문서: docs/architecture.md §4.3, ADR-0009 §4
+> 이 형식을 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (docs/plan.md §6.2).
+
+Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 로컬 버스다.
+이 문서는 **디스크에 있는 바이트**를 정의한다. Go writer가 쓴 파일을 Java reader가
+읽어야 하므로 모든 값의 크기·순서·부호를 여기서 고정한다.
+
+레코드 내용은 [record.proto](record.proto), 스트림과 소비자는 [streams.md](streams.md)를 본다.
+
+---
+
+## 1. 공통 규칙
+
+| 항목 | 규칙 |
+|---|---|
+| 바이트 순서 | **리틀 엔디언(LE)** 고정. x86-64와 arm64 모두 네이티브다 |
+| 정수 | `u8`, `u16`, `u32`, `u64`는 부호 없음. `i64`는 2의 보수 부호 있음 |
+| 시간 | epoch 기준 **마이크로초(UTC)**, `i64`. 레코드 헤더와 같은 단위다 |
+| 문자열 | 파일 헤더에는 문자열을 두지 않는다(magic은 ASCII 바이트 배열) |
+| 체크섬 | **CRC-32C**(Castagnoli, poly `0x1EDC6F41` reflected, init `0xFFFFFFFF`, xorout `0xFFFFFFFF`) |
+| 정렬 | 블록은 파일 안에서 8바이트 경계에서 시작한다 |
+| 예약 필드 | 쓸 때 0으로 채운다. 읽을 때 값을 검사하지 않는다(추가 호환) |
+
+**CRC-32C 검증 벡터** (양쪽 언어 구현이 같은지 먼저 확인한다)
+
+| 입력 (ASCII) | 기대값 |
+|---|---|
+| `""` | `0x00000000` |
+| `"123456789"` | `0xE3069283` |
+| `"a"` | `0xC1D04330` |
+
+- Go: `hash/crc32`의 `crc32.MakeTable(crc32.Castagnoli)`
+- Java: `java.util.zip.CRC32C` (Java 9+)
+
+---
+
+## 2. 디렉터리 구조
+
+```
+<root>/<stream>/
+  segments/
+    00000000000000000000.seg      ← 세그먼트 데이터 (기본 256MiB 사전 할당)
+    00000000000000000000.idx      ← 블록 색인 (파생 파일, 재생성 가능)
+    00000000000000131072.seg
+    00000000000000131072.idx
+  head                            ← writer가 공개하는 기록 완료 위치
+  consumers/
+    store.offset
+    archive.offset
+    realtime.offset
+    forward-syslog-a.offset
+```
+
+- `<stream>`은 `received` 또는 `event` (streams.md).
+- 파일 이름은 **그 세그먼트의 `base_offset`을 10진수 20자리로 0 채움**한 값이다.
+  `.seg`와 `.idx`는 같은 이름을 쓴다.
+- 디렉터리 하나에 writer는 **하나만** 있다.
+
+### 2.1 performance 모드의 두 위치
+
+`performance` 모드(기본)는 tmpfs에 쓰고 밀리면 디스크로 넘긴다(spill, §4.3 상한 70%·하한 50%).
+형식은 두 위치에서 완전히 같다.
+
+```
+<primary>/<stream>/segments/...     ← tmpfs (/dev/shm/...)
+<spill>/<stream>/segments/...       ← 디스크
+```
+
+| 항목 | 규칙 |
+|---|---|
+| 세그먼트 찾기 | reader는 `base_offset`으로 `<primary>` → `<spill>` 순서로 찾는다. 소비자는 위치를 신경 쓰지 않는다 |
+| 이동 절차 | `<spill>`에 임시 이름으로 **복사** → `fdatasync` → 최종 이름으로 **rename** → `<primary>`의 원본 삭제. 어느 시점에도 최소 한 곳에 온전한 파일이 있다 |
+| 이동 대상 | **sealed 세그먼트만** 옮긴다. 쓰고 있는 세그먼트는 옮기지 않는다 |
+| 열어 둔 파일 | reader는 읽던 세그먼트가 사라지면(`ENOENT`) 같은 `base_offset`을 다른 위치에서 다시 찾는다 |
+| `head`, `consumers/` | 항상 `<primary>`에만 둔다 |
+
+---
+
+## 3. offset
+
+| 용어 | 정의 |
+|---|---|
+| **record offset** | 스트림 안에서 레코드에 붙는 0부터 시작하는 단조 증가 번호(`u64`). 스트림 전역이다 |
+| `base_offset` | 세그먼트의 첫 레코드 offset. 세그먼트 파일 이름 |
+| `next_offset` | 다음에 쓸(또는 읽을) 레코드 offset. "여기까지 끝났다"는 **배타적** 경계다 |
+
+- offset은 바이트 위치가 아니다. 바이트 위치는 `.idx`와 블록 헤더로 찾는다.
+- offset은 **재사용하지 않는다.** 세그먼트를 삭제해도 번호는 앞으로만 간다.
+- 레코드 하나가 두 블록에 걸쳐 나뉘는 일은 없다.
+
+---
+
+## 4. 세그먼트 파일 (`.seg`)
+
+```
++-------------------------------------------+ 0
+| 세그먼트 헤더 (64 B, 고정)                  |
++-------------------------------------------+ 64
+| 블록 0  (헤더 56 B + payload + 패딩)        |
+| 블록 1                                     |
+|  ...                                      |
++-------------------------------------------+ data_end
+| 세그먼트 꼬리 (56 B) — seal 할 때만 기록     |
++-------------------------------------------+
+| (사전 할당된 0 영역)                        |
++-------------------------------------------+ file_size_target
+```
+
+파일은 생성 시 `file_size_target`(기본 256MiB)만큼 **사전 할당**한다(`fallocate`,
+없으면 `ftruncate` + 0 채움). 따라서 "파일 끝"으로 데이터 끝을 알 수 없고,
+데이터 끝은 `head`(쓰는 중)와 세그먼트 꼬리(sealed)로 판단한다.
+
+### 4.1 세그먼트 헤더 (64 B)
+
+| off | 크기 | 타입 | 이름 | 값·의미 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLSEG1` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | `header_len` | `64` |
+| 12 | 4 | `u32` | `block_bytes_target` | writer가 쓴 목표 블록 크기(바이트) |
+| 16 | 8 | `u64` | `base_offset` | 첫 레코드 offset |
+| 24 | 8 | `i64` | `created_time_us` | 세그먼트 생성 시각 |
+| 32 | 1 | `u8` | `compression_default` | `0` none, `1` LZ4, `2` zstd (§4.4) |
+| 33 | 1 | `u8` | `segment_flags` | 비트 0 `SEALED`. 다른 비트 예약 |
+| 34 | 2 | `u16` | – | 예약(0) |
+| 36 | 4 | `u32` | `write_align_bytes` | 블록 시작 위치 정렬 단위. 8의 배수. 기본 8 |
+| 40 | 8 | `u64` | `file_size_target` | 사전 할당 크기 |
+| 48 | 12 | `u8[12]` | – | 예약(0) |
+| 60 | 4 | `u32` | `header_crc32c` | off 0~59에 대한 CRC |
+
+- `format_version`이 모르는 값이면 **읽기를 거부**한다(조용히 추측하지 않는다).
+- `segment_flags`의 `SEALED` 비트는 꼬리를 쓴 뒤 마지막에 갱신한다. 이 비트가
+  0이어도 꼬리가 있을 수 있다(갱신 전에 죽은 경우). 판단 기준은 **꼬리 magic**이다.
+- `write_align_bytes`는 RAID stripe에 맞추기 위한 설정이다(현재 어플라이언스는
+  SATA HDD RAID 5, docs/architecture.md §4.3 디스크 고려사항). 값이 8보다 크면
+  블록 사이에 0 패딩이 더 들어간다.
+
+### 4.2 블록
+
+블록은 `블록 헤더(56B)` + `payload(compressed_len B)` + `0 패딩`이다.
+다음 블록은 `align(블록 시작 + 56 + compressed_len, write_align_bytes)`에서 시작한다.
+
+| off | 크기 | 타입 | 이름 | 값·의미 |
+|---|---|---|---|---|
+| 0 | 4 | `u8[4]` | `magic` | ASCII `BLK1` |
+| 4 | 1 | `u8` | `compression` | `0` none, `1` LZ4, `2` zstd |
+| 5 | 1 | `u8` | `block_flags` | 예약(0) |
+| 6 | 2 | `u16` | – | 예약(0) |
+| 8 | 4 | `u32` | `compressed_len` | payload 바이트 수(패딩 제외) |
+| 12 | 4 | `u32` | `uncompressed_len` | 압축 해제 후 바이트 수 |
+| 16 | 4 | `u32` | `record_count` | 이 블록의 레코드 수. 1 이상 |
+| 20 | 4 | `u32` | – | 예약(0) |
+| 24 | 8 | `u64` | `first_offset` | 첫 레코드 offset |
+| 32 | 8 | `i64` | `min_event_time_us` | 블록 안 `event_time_us`의 최솟값 |
+| 40 | 8 | `i64` | `max_event_time_us` | 블록 안 `event_time_us`의 최댓값 |
+| 48 | 4 | `u32` | `payload_crc32c` | **압축된 payload** 바이트에 대한 CRC |
+| 52 | 4 | `u32` | `header_crc32c` | off 0~51에 대한 CRC |
+
+- `compression = 0`이면 `compressed_len == uncompressed_len`이다.
+- 블록의 레코드 offset은 `first_offset` ~ `first_offset + record_count - 1`이다.
+- `min/max_event_time_us`는 시간 기준 탐색(`.idx`)에 쓴다. 레코드가 시간순으로
+  정렬되어 있다고 **가정하지 않는다**(장비 시계 오차와 늦게 도착한 로그).
+
+### 4.3 payload (압축 해제 후): 레코드 프레이밍
+
+```
+레코드 := u32 record_len | u32 record_crc32c | u8[record_len] protobuf
+```
+
+| 항목 | 규칙 |
+|---|---|
+| `record_len` | `JournalRecord`를 직렬화한 바이트 수. 1 이상, `max_record_bytes` 이하 |
+| `record_crc32c` | protobuf 바이트(`record_len` 바이트)에 대한 CRC |
+| protobuf | `data.journal.v1alpha1.JournalRecord` (record.proto) |
+| 개수 | 블록 헤더의 `record_count`와 정확히 같아야 한다 |
+| 패딩 | payload 안에는 패딩이 없다. 마지막 레코드가 payload의 끝이다 |
+
+- `record_len`이 `max_record_bytes`(§7)를 넘으면 형식 위반으로 보고 블록을 손상으로
+  처리한다. (악의적·손상된 길이로 큰 메모리를 잡지 않기 위한 상한이다.)
+- 레코드 하나가 목표 블록 크기보다 크면 **그 레코드만 담은 블록**을 만든다.
+  레코드를 쪼개지 않는다.
+
+### 4.4 압축
+
+| 값 | 알고리즘 | 바이트 형식 | Go | Java |
+|---|---|---|---|---|
+| 0 | 없음 | – | – | – |
+| 1 | LZ4 | **raw block 형식**(프레임 헤더 없음). 길이는 블록 헤더가 가진다 | `pierrec/lz4` `CompressBlock` / `UncompressBlock` | `lz4-java` `LZ4Compressor.compress` / `LZ4FastDecompressor.decompress` |
+| 2 | zstd | **frame 형식**(표준 zstd 프레임). 권고 레벨 1 | `klauspost/compress/zstd` | `zstd-jni` |
+
+- 압축 단위는 블록이다(docs/architecture.md §4.3: 64KiB~1MiB, 예상 압축률 4~6배).
+- LZ4는 프레임이 아니라 **raw block**이다. 프레임 magic(`0x184D2204`)이 보이면 형식 위반이다.
+- 압축 해제 결과 길이가 `uncompressed_len`과 다르면 손상으로 처리한다.
+- 세그먼트 하나 안에서 블록마다 `compression`이 다를 수 있다(reader는 블록 헤더를 따른다).
+
+### 4.5 세그먼트 꼬리 (56 B)
+
+세그먼트를 닫을 때(seal) 마지막 블록 뒤(`data_end`)에 기록한다.
+
+| off | 크기 | 타입 | 이름 | 값·의미 |
+|---|---|---|---|---|
+| 0 | 4 | `u8[4]` | `magic` | ASCII `SGE1` |
+| 4 | 4 | `u32` | `block_count` | 블록 수 |
+| 8 | 8 | `u64` | `next_offset` | 마지막 레코드 offset + 1 |
+| 16 | 8 | `i64` | `min_event_time_us` | 세그먼트 전체 최솟값 |
+| 24 | 8 | `i64` | `max_event_time_us` | 세그먼트 전체 최댓값 |
+| 32 | 8 | `u64` | `data_end` | 이 꼬리가 시작하는 파일 위치(= 블록 영역의 끝) |
+| 40 | 8 | `i64` | `sealed_time_us` | seal 한 시각 |
+| 48 | 4 | `u32` | – | 예약(0) |
+| 52 | 4 | `u32` | `footer_crc32c` | off 0~51에 대한 CRC |
+
+**다음 4바이트로 상태를 판단한다.** 블록 영역을 따라가다 만난 위치에서
+
+| 보이는 값 | 뜻 |
+|---|---|
+| `BLK1` | 블록이 더 있다 |
+| `SGE1` | sealed. 여기가 끝이다 |
+| `00 00 00 00` | 아직 쓰지 않은 영역(사전 할당된 0). 쓰는 중인 세그먼트의 끝 |
+| 그 밖 | 손상. §6 복구 규칙 적용 |
+
+seal 하는 순서: 마지막 블록 `fdatasync` → 꼬리 기록 → `fdatasync` → 헤더의
+`SEALED` 비트 갱신 → `fdatasync`.
+
+---
+
+## 5. 색인 파일 (`.idx`)
+
+블록 하나당 항목 하나. **append-only**이고, `.seg`를 스캔하면 언제든 다시 만들 수
+있는 **파생 파일**이다. 손상되거나 없으면 재생성한다(오류로 처리하지 않는다).
+
+헤더 (32 B)
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLIDX1` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | `entry_len` | `40` |
+| 12 | 4 | `u32` | – | 예약(0) |
+| 16 | 8 | `u64` | `base_offset` | 짝이 되는 `.seg`의 `base_offset` |
+| 24 | 4 | `u32` | – | 예약(0) |
+| 28 | 4 | `u32` | `header_crc32c` | off 0~27에 대한 CRC |
+
+항목 (40 B, 블록 순서대로)
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u64` | `first_offset` | 블록의 첫 레코드 offset |
+| 8 | 8 | `u64` | `file_pos` | 블록 헤더가 시작하는 `.seg` 안의 위치 |
+| 16 | 8 | `i64` | `min_event_time_us` | 블록 최솟값 |
+| 24 | 8 | `i64` | `max_event_time_us` | 블록 최댓값 |
+| 32 | 4 | `u32` | `record_count` | 블록 레코드 수 |
+| 36 | 4 | `u32` | `compressed_len` | 블록 payload 크기 |
+
+### 5.1 탐색
+
+| 요구 | 방법 |
+|---|---|
+| offset으로 찾기 | 세그먼트 파일 이름으로 세그먼트를 고르고, `first_offset`에 대해 이진 탐색해 블록을 고른 뒤 블록 안을 순차 탐색 |
+| 시간으로 찾기(재처리) | `max_event_time_us >= t`인 **첫** 항목부터 읽는다. `min/max`가 겹칠 수 있으므로 그 뒤 블록을 모두 보되, 읽은 레코드의 `event_time_us`로 최종 판정한다 |
+
+- `.idx` 항목은 블록이 **지속된 뒤**(fsync 후) 추가한다. `.idx`가 `.seg`보다
+  앞서가면 안 된다. 뒤처지는 것은 허용한다(재생성으로 메운다).
+
+---
+
+## 6. 복구 규칙
+
+시작할 때, 그리고 손상을 만났을 때 적용한다.
+목표: **마지막으로 온전히 기록된 지점까지 복구하고 잘린 꼬리를 버린다.**
+
+1. 세그먼트 파일 목록을 이름(`base_offset`) 순으로 정렬한다.
+2. 마지막 세그먼트를 제외한 세그먼트는 꼬리(`SGE1`)와 `footer_crc32c`만 확인한다.
+   꼬리가 없으면 그 세그먼트도 3번 절차로 전체 스캔한다.
+3. 마지막 세그먼트는 헤더(`header_crc32c`)를 확인한 뒤 블록을 앞에서부터 따라간다.
+   각 블록에서
+   - `magic != BLK1` → 블록 영역이 끝났다고 본다(4번).
+   - `header_crc32c` 불일치 → 손상(4번).
+   - `compressed_len`이 파일 범위를 넘음 → 잘림(4번).
+   - `payload_crc32c` 불일치 → 손상(4번).
+   - 통과하면 `valid_end = align(블록 시작 + 56 + compressed_len)`,
+     `next_offset = first_offset + record_count`로 갱신하고 다음 블록으로 간다.
+4. 마지막으로 통과한 블록 뒤(`valid_end`)를 **논리적 끝**으로 정한다.
+   - writer: `valid_end`부터 이어 쓴다. 파일은 사전 할당 상태이므로 **줄이지 않는다.**
+     이어 쓰기 전에 `valid_end`부터 `write_align_bytes`로 정렬된 다음
+     블록 자리까지의 바이트를 0으로 덮어쓴다(쓰레기 바이트가 `BLK1`처럼 보이는 것을 막는다).
+   - reader: `valid_end` 뒤는 없는 것으로 본다.
+5. 손상된 블록이 **중간**에 있으면(뒤에 온전한 블록이 더 있어도) 손상 지점에서 끊는다.
+   그 뒤의 데이터는 버린다. 끊어 버린 레코드 수와 offset 범위를 경고로 남긴다.
+6. `.idx`는 `valid_end` 기준으로 다시 만든다.
+7. `head`의 `next_offset`이 복구된 `next_offset`보다 크면 `head`를 복구값으로 되돌린다.
+   소비자 offset이 복구된 `next_offset`보다 크면 복구값으로 되돌리고 경고한다
+   (유실이 있었다는 뜻이다. performance 모드의 전원·OS 장애에서 일어날 수 있다).
+
+레코드 단위 CRC(`record_crc32c`)는 블록이 통과한 뒤 **읽을 때** 확인한다.
+불일치하면 그 레코드만 건너뛰고(경고) 블록의 나머지는 계속 읽는다.
+
+---
+
+## 7. 한계값
+
+| 항목 | 기본값 | 비고 |
+|---|---|---|
+| 세그먼트 크기 | 256MiB | 사전 할당. 헤더의 `file_size_target` |
+| 목표 블록 크기 | 256KiB (범위 64KiB~1MiB) | docs/architecture.md §4.3 |
+| `max_record_bytes` | 1MiB | 이 값을 넘는 `record_len`은 형식 위반 |
+| `raw` 상한 | `max_record_bytes` 안에서 구현이 정한다 | 넘으면 자르고 `FLAG_RAW_TRUNCATED` |
+| 블록당 최대 레코드 수 | 제한 없음(`record_count`는 `u32`) | |
+| 소비자 이름 | `[a-z0-9][a-z0-9_-]{0,63}` | 파일 이름이 되므로 경로 문자 금지 |
+
+### 7.1 설정 키 (비규범, 권고)
+
+ADR-0008의 네임스페이스 규칙에 따라 `data.journal.*`을 쓴다. 최종 키 목록은
+C 흐름(C1)이 확정한다. 이 문서는 **형식에 영향을 주는 것만** 적는다.
+
+| 키 | 대응 |
+|---|---|
+| `data.journal.segment_bytes` | 세그먼트 헤더 `file_size_target` |
+| `data.journal.block_bytes` | 세그먼트 헤더 `block_bytes_target` |
+| `data.journal.write_align_bytes` | 세그먼트 헤더 `write_align_bytes` |
+| `data.journal.compression` | 블록 헤더 `compression` |
+| `data.journal.max_record_bytes` | §4.3의 상한 |
+
+---
+
+## 8. `head` 파일
+
+writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는 **`head`까지만** 읽는다.
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLHEAD` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | – | 예약(0) |
+| 12 | 4 | `u32` | – | 예약(0) |
+| 16 | 8 | `u64` | `next_offset` | 지속된 다음 레코드 offset(배타적) |
+| 24 | 8 | `u64` | `segment_base_offset` | 현재 쓰고 있는 세그먼트 |
+| 32 | 8 | `u64` | `data_end` | 현재 세그먼트에서 지속된 블록 영역의 끝 |
+| 40 | 8 | `i64` | `updated_time_us` | 갱신 시각 |
+| 48 | 4 | `u32` | – | 예약(0) |
+| 52 | 4 | `u32` | `crc32c` | off 0~51에 대한 CRC |
+
+크기 56B 고정.
+
+| 항목 | 규칙 |
+|---|---|
+| 갱신 시점 | 블록을 `fdatasync`로 지속시킨 **뒤** |
+| 갱신 방법 | `head.tmp`에 쓰고 `fdatasync` → `rename("head.tmp", "head")`. 부분 갱신을 보이지 않는다 |
+| 읽기 | reader는 짧은 polling(권고 20~100ms) 또는 inotify로 변화를 본다 |
+| 읽기 한도 | `offset < head.next_offset`인 레코드만 소비자에게 전달한다. `data_end` 뒤는 읽지 않는다 |
+| CRC 불일치 | 직전에 읽은 값을 유지하고 다음 polling에서 다시 읽는다(rename 중 경쟁은 없지만 방어적으로 둔다) |
+
+---
+
+## 9. 소비자 offset 파일 (`consumers/<name>.offset`)
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLOFFS` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | – | 예약(0) |
+| 12 | 4 | `u32` | – | 예약(0) |
+| 16 | 8 | `u64` | `committed_next_offset` | **다음에 읽을** offset(배타적 경계) |
+| 24 | 8 | `i64` | `commit_time_us` | 커밋 시각 |
+| 32 | 8 | `i64` | `last_event_time_us` | 마지막으로 처리한 레코드의 `event_time_us`. 모르면 0 |
+| 40 | 8 | `u64` | – | 예약(0) |
+| 48 | 4 | `u32` | – | 예약(0) |
+| 52 | 4 | `u32` | `crc32c` | off 0~51에 대한 CRC |
+
+크기 56B 고정.
+
+| 항목 | 규칙 |
+|---|---|
+| 커밋 방법 | `<name>.offset.tmp`에 쓰고 `fdatasync` → `rename`. 디렉터리 `fsync`까지 하면 더 안전하다 |
+| 전달 보장 | **최소 1회.** 처리 후 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다 |
+| 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 `(stream, record offset)`이다 (spec/interfaces/store-writer.md) |
+| 파일이 없을 때 | 새 소비자다. 시작 위치는 소비자 설정으로 정한다(`earliest` 또는 `latest`). 기본값은 streams.md의 소비자 표를 따른다 |
+| 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제로 건너뛴 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다 |
+| `last_event_time_us` | 소비자 지연(lag)을 시간으로 보여주기 위한 정보값이다. 판단 기준은 offset이다 |
+
+---
+
+## 10. 버전과 변경 규칙
+
+- 이 문서의 버전은 **v0**이다. 파일 형식 버전(`format_version`)은 `1`로 시작한다
+  (문서 버전과 형식 버전은 별개다. 문서 v0 안에서 형식이 바뀌면 `format_version`을 올린다).
+- 같은 메이저 버전에서 **허용**: 예약 바이트에 새 값 넣기, 새 `compression` 값 추가,
+  새 `segment_flags`·`block_flags` 비트 추가, 새 `flags` 비트 추가(record.proto).
+- 같은 메이저 버전에서 **금지**: 필드 위치·크기·의미 변경, 헤더 길이 변경,
+  CRC 알고리즘 변경, 기존 magic 변경.
+- `format_version`이 모르는 값이면 reader는 **읽기를 거부**한다. 하위 호환을 추측하지 않는다.
+- 변경이 필요하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+
+## 11. 미결정
+
+| # | 항목 | 결정 시점 |
+|---|---|---|
+| J1 | 아카이브 파일 형식(압축 세그먼트 + 해시체인)과 해시 알고리즘 | 아카이브 구현 착수 시(단계 2). C1은 인터페이스 자리만 둔다 |
+| J2 | `.idx`에 레코드 단위 색인을 추가할지(현재는 블록 단위) | C1 측정 후. Q3·Q12 같은 좁은 조회에서 블록 색인만으로 느리면 추가한다 |
+| J3 | 세그먼트 암호화·서명 | 단계 2 보안 요건 확정 시 |
+| J4 | `device_type`·`module_id` 코드값 사전 | A1 (schema/) |

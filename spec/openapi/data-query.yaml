@@ -1,0 +1,766 @@
+# 검색·통계 API v0 (작업 F4)
+#
+# 구현: H 흐름 (server/data-query, server/app-visibility-search)
+# 쓰는 쪽: J(PoC 콘솔), I(bench), S8 외부 연동(단계 2)
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 데이터 플랫폼 — 로그 검색과 통계
+  version: 0.0.0
+  summary: 로그 검색, 통계 집계, 저장소 비교, 필드 목록
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다.
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다 (ADR-0008).
+    - 경로·스키마 이름에 제품명 `clips`를 쓰지 않는다 (ADR-0008).
+    - 질의의 **IR은 이 파일이 정하지 않는다.** `spec/ir/*.schema.json`이 정하고, 여기서는
+      그 자리만 `object`로 둔다. IR을 두 곳에 적으면 반드시 어긋나기 때문이다.
+      서버는 본문의 `ir`를 **`spec/ir`의 JSON Schema로 검증**해야 한다.
+
+    # 측정값을 응답에 담는다
+
+    PoC는 ClickHouse와 Lucene을 같은 조건으로 비교한다(docs/architecture.md §5.3, §13.4).
+    비교가 되려면 **응답 자체에 실행 정보**가 있어야 한다. J(콘솔)와 I(bench)가 이 값을 쓴다.
+
+    | 자리 | 값 |
+    |---|---|
+    | 요청 | `engine` (선택). 없으면 서버가 기본 엔진을 고르고 `meta.engine_default_used`를 세운다 |
+    | 검색 응답 `meta` | `engine`, `took_ms`, `scanned_rows`, `returned_rows`, `truncated` |
+    | 통계 응답 `meta` | 위 + `from_rollup`, `rollup_interval` |
+
+    `scanned_rows`가 `null`이면 **엔진이 그 값을 알 수 없다**는 뜻이고 0이 아니다
+    (common.yaml §6).
+
+    # 테넌트
+
+    `tenant_id`·`site_id`를 요청에 담지 않는다. 실행 계층이 인증 주체에서 끌어와 강제로
+    주입한다 (ADR-0002, docs/architecture.md §5.2). `spec/ir`의 루트 스키마도
+    `additionalProperties: false`로 이를 막는다.
+
+    # PoC 전용 엔드포인트
+
+    `POST /api/v1/query/compare`는 **저장소 비교 PoC 전용**이다. 단계 2에서 저장소가
+    하나로 결정되면 **제거한다.** `tags`에 `poc`를 달아 구분한다. 외부 연동(S8) 문서에
+    넣지 않는다.
+
+servers:
+  - url: /
+    description: clips-server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: logs
+    description: 로그 검색과 필드 목록 (S1)
+  - name: stats
+    description: 통계 집계 (S2)
+  - name: poc
+    description: 저장소 비교 PoC 전용. 단계 2에서 제거한다
+
+paths:
+  /api/v1/logs/search:
+    post:
+      tags: [logs]
+      operationId: searchLogs
+      summary: 로그 검색
+      description: |
+        DSL 문자열 또는 IR을 받아 로그를 검색한다. 시간 범위는 **필수**다.
+        결과는 커서로 이어 읽는다.
+
+        스트리밍: 대량 결과(Q6)는 힙에 모두 올리지 않고 흘려보내는 구조여야 한다.
+        v0의 본문 형식은 JSON 하나이고, 내보내기 포맷(CSV·Excel)은 범위 밖이다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SearchRequest'
+      responses:
+        '200':
+          description: 검색 결과
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: 'common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/stats/query:
+    post:
+      tags: [stats]
+      operationId: queryStats
+      summary: 통계 집계
+      description: |
+        Top-N, 시계열, 다차원 집계, 건수, 고유값 개수를 실행한다. 시간 범위는 **필수**다.
+
+        결과는 집계 종류와 무관하게 `{ columns, rows }` 표 하나다. 컬럼 이름 규칙은
+        `spec/ir/README.md` §5가 정한다.
+
+        롤업을 썼는지는 `meta.from_rollup`으로 알려준다. 롤업·원본 선택은 엔진이 한다
+        (docs/architecture.md §5.1: 통계와 대시보드는 롤업만 사용).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatsRequest'
+      responses:
+        '200':
+          description: 집계 결과
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StatsResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: 'common.yaml#/components/responses/TooManyRequests'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/query/compare:
+    post:
+      tags: [poc, logs, stats]
+      operationId: compareEngines
+      summary: 같은 질의를 두 엔진에 실행해 비교한다 (PoC 전용)
+      description: |
+        **저장소 비교 PoC 전용이다. 단계 2에서 제거한다.**
+
+        같은 질의를 지정한 엔진들에 각각 실행하고, 엔진별 응답 시간·스캔 행 수와
+        **결과 일치 여부**를 돌려준다. J(콘솔)의 "양쪽 비교" 토글과 I(bench)가 쓴다.
+
+        규칙:
+
+        - 한쪽 엔진이 없거나 실패해도 **200을 돌려준다.** 그 엔진의 `status`와 `problem`에
+          사실을 담는다. 비교 자체가 실패한 것이 아니다.
+        - 실행된 엔진이 2개 미만이면 `results_match`는 `null`이다 (비교할 수 없다).
+        - 결과 비교는 `compare_mode`가 정한다. 기본은 `rows`(행 집합 비교)다.
+        - 콘솔에서 잰 숫자는 판정 근거로 쓰지 않는다. 판정의 주 근거는 bench(I)다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CompareRequest'
+      responses:
+        '200':
+          description: 엔진별 실행 결과와 일치 여부
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CompareResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/logs/fields:
+    get:
+      tags: [logs]
+      operationId: listLogFields
+      summary: 검색에 쓸 수 있는 필드 목록
+      description: |
+        IR의 좌변에 쓸 수 있는 필드와 그 타입을 돌려준다. 화면의 컬럼 선택, 조건 입력,
+        결과 렌더링이 이 목록을 쓴다.
+
+        내용의 원천은 **스키마 레지스트리(A 흐름)** 다. server는 그대로 노출한다.
+        자동완성과 필드 설명 툴팁은 A 연결 후 후속 작업이다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: category
+          in: query
+          required: false
+          description: 카테고리로 좁힌다 (traffic, threat, ddos, auth_vpn, file_malware, system, metrics, event).
+          schema:
+            type: string
+        - name: device_type
+          in: query
+          required: false
+          description: 장비 종류 코드로 좁힌다. 값 사전은 A 흐름이 소유한다.
+          schema:
+            type: integer
+            minimum: 0
+        - name: module_id
+          in: query
+          required: false
+          description: 로그 종류(모듈) 코드로 좁힌다.
+          schema:
+            type: integer
+            minimum: 0
+        - name: tier
+          in: query
+          required: false
+          description: 공통 모델 3계층 중 하나로 좁힌다 (docs/architecture.md §4.2).
+          schema:
+            type: string
+            enum: [common, category, device]
+        - name: q
+          in: query
+          required: false
+          description: 이름·별칭 접두어로 좁힌다.
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 필드 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FieldListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+components:
+  schemas:
+
+    # --- 엔진 ---------------------------------------------------------------
+
+    EngineName:
+      title: 저장·조회 엔진 이름
+      description: |
+        등록된 `QueryEngine` 구현의 이름 (spec/interfaces/query-engine.md).
+        PoC의 두 엔진은 `clickhouse`와 `lucene`이다. 열거로 닫지 않은 이유: 엔진 추가가
+        같은 메이저 버전의 **추가**여야 하기 때문이다 (ADR-0008).
+
+        v0에는 엔진 목록 조회 엔드포인트가 없다. 콘솔(J)은 두 이름을 안다고 가정한다.
+        (미결정 — spec/openapi/README.md §미결정 O1)
+      type: string
+      pattern: '^[a-z][a-z0-9-]{0,31}$'
+      examples: ['clickhouse', 'lucene']
+
+    # --- IR 자리 ------------------------------------------------------------
+    #
+    # 모양을 여기서 다시 적지 않는다. 원본은 spec/ir/*.schema.json이다.
+
+    QueryIr:
+      title: 검색 질의 IR
+      description: |
+        `spec/ir/query.schema.json` (JSON Schema 2020-12)으로 검증한다.
+        **이 OpenAPI 스키마는 모양을 정하지 않는다.** 서버가 그 JSON Schema로 검증하고,
+        어기면 `urn:problem:common.bad-request`로 거절한다.
+      type: object
+      x-json-schema: ../ir/query.schema.json
+      externalDocs:
+        description: 검색 질의 IR v0
+        url: ../ir/query.schema.json
+
+    AggregationIr:
+      title: 집계 질의 IR
+      description: |
+        `spec/ir/aggregation.schema.json`으로 검증한다. `QueryIr`과 같은 규칙이다.
+      type: object
+      x-json-schema: ../ir/aggregation.schema.json
+      externalDocs:
+        description: 집계 질의 IR v0
+        url: ../ir/aggregation.schema.json
+
+    AggregationSpec:
+      title: 집계 정의 (IR의 aggregation 노드)
+      description: |
+        `spec/ir/aggregation.schema.json#/$defs/Aggregation`으로 검증한다.
+        DSL 형식 요청에서 집계만 따로 보낼 때 쓴다.
+      type: object
+      x-json-schema: ../ir/aggregation.schema.json#/$defs/Aggregation
+      externalDocs:
+        description: 집계 정의
+        url: ../ir/aggregation.schema.json
+
+    SortKey:
+      title: 정렬 키
+      type: object
+      additionalProperties: false
+      required: [field]
+      properties:
+        field:
+          $ref: 'common.yaml#/components/schemas/FieldName'
+        order:
+          type: string
+          enum: [asc, desc]
+          default: desc
+
+    # --- 검색 ---------------------------------------------------------------
+
+    SearchRequest:
+      title: 검색 요청
+      description: |
+        두 형식 중 **하나**다. 둘을 섞어 보내면 거절한다.
+
+        | 형식 | 언제 |
+        |---|---|
+        | `SearchRequestIr` | 콘솔의 예제 질의, bench, 저장된 질의처럼 IR이 이미 있을 때 |
+        | `SearchRequestDsl` | 사용자가 검색창에 입력했을 때. 서버가 DSL을 IR로 바꾼다 |
+      oneOf:
+        - $ref: '#/components/schemas/SearchRequestIr'
+        - $ref: '#/components/schemas/SearchRequestDsl'
+
+    SearchRequestIr:
+      title: 검색 요청 — IR 직접 전달
+      description: 시간 범위·정렬·페이징·투영은 모두 IR 안에 있다.
+      type: object
+      additionalProperties: false
+      required: [ir]
+      properties:
+        ir:
+          $ref: '#/components/schemas/QueryIr'
+        engine:
+          description: 생략하면 서버가 기본 엔진을 고른다.
+          $ref: '#/components/schemas/EngineName'
+
+    SearchRequestDsl:
+      title: 검색 요청 — DSL 문자열
+      description: |
+        `dsl`은 **필터 조건만** 담는다. 시간 범위·정렬·페이징은 바깥 필드로 보낸다.
+        DSL 문법은 H1이 정한다 (F4 범위 밖). 파싱 오류는
+        `urn:problem:data.query.dsl-parse-error`로 돌려주고 `errors[].column`에 열 번호를 담는다.
+      type: object
+      additionalProperties: false
+      required: [dsl, time_range]
+      properties:
+        dsl:
+          description: 필터 DSL. 빈 문자열은 "조건 없음"이다.
+          type: string
+          maxLength: 8192
+        time_range:
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        sort:
+          description: 생략하면 `event_time` 내림차순 (최신순).
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: '#/components/schemas/SortKey'
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          default: 100
+        cursor:
+          $ref: 'common.yaml#/components/schemas/Cursor'
+        fields:
+          description: 돌려받을 필드 (투영). 생략하면 엔진의 기본 집합.
+          type: array
+          minItems: 1
+          maxItems: 256
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+        engine:
+          $ref: '#/components/schemas/EngineName'
+
+    SearchResponse:
+      title: 검색 응답
+      type: object
+      additionalProperties: false
+      required: [meta, rows, page]
+      properties:
+        meta:
+          $ref: '#/components/schemas/SearchMeta'
+        rows:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogRow'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    LogRow:
+      title: 로그 한 건
+      description: |
+        필드는 이름 → 값 맵이다. 카테고리마다 필드가 다르므로 고정 속성으로 두지 않는다
+        (docs/architecture.md §4.2 3계층). 값은 스칼라, 배열, 또는 `null`이다.
+
+        `fields`에는 질의의 `time_range.field`가 **항상** 포함된다(투영에서 빠뜨려도
+        엔진이 넣는다). 화면의 시간순 표시와 커서 페이징이 이 값을 쓴다.
+      type: object
+      additionalProperties: false
+      required: [fields]
+      properties:
+        fields:
+          type: object
+          additionalProperties: true
+        raw:
+          description: |
+            원본 바이트를 문자열로 옮긴 값. 저장소가 원본을 보관하지 않으면 `null`이다.
+            원본의 보관 위치는 Journal과 아카이브다 (docs/architecture.md §4.2).
+          type: ['string', 'null']
+
+    SearchMeta:
+      title: 검색 실행 정보
+      description: |
+        저장소 비교의 근거가 되는 값이다. 숫자가 `null`이면 **엔진이 그 값을 모른다**는
+        뜻이고 0이 아니다.
+      type: object
+      additionalProperties: false
+      required: [engine, took_ms, returned_rows, truncated]
+      properties:
+        engine:
+          description: 실제로 실행한 엔진.
+          $ref: '#/components/schemas/EngineName'
+        engine_default_used:
+          description: 요청에 `engine`이 없어서 서버가 골랐으면 `true`.
+          type: boolean
+          default: false
+        took_ms:
+          description: 서버가 측정한 실행 시간(ms). 네트워크·렌더링 시간은 들어가지 않는다.
+          type: integer
+          minimum: 0
+        scanned_rows:
+          description: 엔진이 훑은 행 수. 알 수 없으면 `null`.
+          type: ['integer', 'null']
+          minimum: 0
+        returned_rows:
+          description: 이 응답에 담긴 행 수.
+          type: integer
+          minimum: 0
+        truncated:
+          description: 실행 계층의 상한에 걸려 결과가 잘렸으면 `true`.
+          type: boolean
+        limit_applied:
+          description: 실제로 적용된 행 수 상한. 요청값보다 작을 수 있다.
+          type: ['integer', 'null']
+          minimum: 1
+        warnings:
+          description: '거절은 아니지만 알려야 하는 사항 (예: 근사 집계를 썼다).'
+          type: array
+          items:
+            type: string
+        request_id:
+          type: string
+
+    # --- 통계 ---------------------------------------------------------------
+
+    StatsRequest:
+      title: 통계 요청
+      description: 두 형식 중 **하나**다. 검색 요청과 같은 규칙이다.
+      oneOf:
+        - $ref: '#/components/schemas/StatsRequestIr'
+        - $ref: '#/components/schemas/StatsRequestDsl'
+
+    StatsRequestIr:
+      title: 통계 요청 — IR 직접 전달
+      type: object
+      additionalProperties: false
+      required: [ir]
+      properties:
+        ir:
+          $ref: '#/components/schemas/AggregationIr'
+        engine:
+          $ref: '#/components/schemas/EngineName'
+
+    StatsRequestDsl:
+      title: 통계 요청 — 필터는 DSL, 집계는 IR
+      description: |
+        화면의 통계 설정(기간·조건·기준 필드·집계 종류)이 그대로 들어간다.
+        조건은 검색과 같은 DSL이고, 집계는 선택 위젯이므로 IR 노드로 보낸다.
+      type: object
+      additionalProperties: false
+      required: [time_range, aggregation]
+      properties:
+        dsl:
+          description: 필터 DSL. 생략하면 조건 없음.
+          type: string
+          maxLength: 8192
+        time_range:
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        aggregation:
+          $ref: '#/components/schemas/AggregationSpec'
+        engine:
+          $ref: '#/components/schemas/EngineName'
+
+    StatsResponse:
+      title: 통계 응답
+      type: object
+      additionalProperties: false
+      required: [meta, result]
+      properties:
+        meta:
+          $ref: '#/components/schemas/StatsMeta'
+        result:
+          $ref: '#/components/schemas/StatsResult'
+
+    StatsMeta:
+      title: 통계 실행 정보
+      description: 검색의 `SearchMeta`에 롤업 사용 여부를 더한 것이다.
+      allOf:
+        - $ref: '#/components/schemas/SearchMeta'
+        - type: object
+          properties:
+            from_rollup:
+              description: |
+                롤업(Materialized View)에서 답했으면 `true`, 원본 테이블을 훑었으면 `false`.
+                알 수 없으면 `null` (Lucene처럼 롤업 개념이 없는 엔진).
+              type: ['boolean', 'null']
+            rollup_interval:
+              description: 쓴 롤업의 단위 (`1m`, `1h`, `1d`). 롤업을 안 썼으면 `null`.
+              type: ['string', 'null']
+              examples: ['1h']
+
+    StatsResult:
+      title: 집계 결과 표
+      description: |
+        집계 종류와 무관하게 표 하나다. 컬럼 이름 규칙은 `spec/ir/README.md` §5가 정한다.
+
+        - 차원 컬럼 이름 = 필드 이름
+        - 시계열 버킷 컬럼 이름 = `bucket_start` (RFC 3339 UTC)
+        - 지표 컬럼 이름 = `metric.alias` 또는 기본 이름(`count`, `sum_bytes`, `distinct_src_ip`)
+
+        **비어 있는 시계열 버킷은 행으로 오지 않는다.** 0으로 채우는 일은 화면이 한다.
+      type: object
+      additionalProperties: false
+      required: [columns, rows]
+      properties:
+        columns:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/StatsColumn'
+        rows:
+          description: 행마다 `columns`와 같은 길이의 값 배열. 값은 스칼라 또는 `null`.
+          type: array
+          items:
+            type: array
+            items: {}
+
+    StatsColumn:
+      title: 집계 결과 컬럼
+      type: object
+      additionalProperties: false
+      required: [name, role]
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        role:
+          type: string
+          enum: [bucket, dimension, metric]
+        type:
+          description: 값의 타입. 알 수 없으면 생략한다.
+          $ref: 'common.yaml#/components/schemas/FieldType'
+        approximate:
+          description: '이 지표가 근사값이면 `true` (예: `distinct_count`).'
+          type: boolean
+          default: false
+
+    # --- 비교 (PoC 전용) -----------------------------------------------------
+
+    CompareRequest:
+      title: 비교 요청 (PoC 전용)
+      type: object
+      additionalProperties: false
+      required: [kind, engines, request]
+      properties:
+        kind:
+          description: 비교할 질의의 종류.
+          type: string
+          enum: [search, stats]
+        engines:
+          description: 실행할 엔진 이름. 2개 이상이어야 비교가 된다.
+          type: array
+          minItems: 1
+          maxItems: 4
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/EngineName'
+        request:
+          description: |
+            `kind`가 `search`면 `SearchRequest`, `stats`면 `StatsRequest`의 본문이다.
+            **본문의 `engine`은 무시한다.** 엔진은 `engines`가 정한다.
+          type: object
+        compare_mode:
+          description: |
+            결과 일치를 어떻게 볼지.
+
+            | 값 | 뜻 |
+            |---|---|
+            | `rows` | 행 집합을 비교한다 (기본). 정렬 순서는 보지 않는다 |
+            | `row_count` | 행 수만 비교한다 |
+            | `none` | 비교하지 않는다. 응답 시간만 잰다 |
+          type: string
+          enum: [rows, row_count, none]
+          default: rows
+        timeout_ms:
+          description: 엔진 하나당 상한. 넘으면 그 엔진의 `status`가 `timeout`이다.
+          type: integer
+          minimum: 1
+          maximum: 600000
+          default: 60000
+
+    CompareResponse:
+      title: 비교 응답 (PoC 전용)
+      type: object
+      additionalProperties: false
+      required: [results_match, engines]
+      properties:
+        results_match:
+          description: |
+            `compare_mode` 기준으로 결과가 같으면 `true`.
+            **실행에 성공한 엔진이 2개 미만이거나 `compare_mode`가 `none`이면 `null`이다**
+            (비교할 수 없다는 뜻. `false`와 다르다).
+          type: ['boolean', 'null']
+        mismatch_reason:
+          description: 다를 때 사람이 읽는 이유. 같거나 비교 불가면 `null`.
+          type: ['string', 'null']
+          examples: ['행 수가 다르다: clickhouse 1024, lucene 1019']
+        compare_mode:
+          type: string
+          enum: [rows, row_count, none]
+        engines:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/CompareEngineResult'
+        request_id:
+          type: string
+
+    CompareEngineResult:
+      title: 엔진 하나의 실행 결과
+      type: object
+      additionalProperties: false
+      required: [engine, status]
+      properties:
+        engine:
+          $ref: '#/components/schemas/EngineName'
+        status:
+          description: |
+            | 값 | 뜻 |
+            |---|---|
+            | `ok` | 실행했다 |
+            | `unavailable` | 그 이름의 엔진이 등록되지 않았다 |
+            | `error` | 실행 중 실패했다. `problem`에 이유가 있다 |
+            | `timeout` | `timeout_ms`를 넘겼다 |
+          type: string
+          enum: [ok, unavailable, error, timeout]
+        took_ms:
+          type: ['integer', 'null']
+          minimum: 0
+        scanned_rows:
+          type: ['integer', 'null']
+          minimum: 0
+        returned_rows:
+          type: ['integer', 'null']
+          minimum: 0
+        truncated:
+          type: ['boolean', 'null']
+        from_rollup:
+          type: ['boolean', 'null']
+        problem:
+          description: '`status`가 `ok`가 아닐 때의 이유.'
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Problem'
+            - type: 'null'
+
+    # --- 필드 목록 -----------------------------------------------------------
+
+    FieldListResponse:
+      title: 필드 목록 응답
+      type: object
+      additionalProperties: false
+      required: [fields, page]
+      properties:
+        schema_version:
+          description: 이 목록을 만든 콘텐츠(스키마 레지스트리) 버전. Journal 레코드의 `schema_version`과 같은 값 공간이다.
+          type: ['integer', 'null']
+          minimum: 0
+        fields:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldDescriptor'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    FieldDescriptor:
+      title: 필드 하나의 설명
+      type: object
+      additionalProperties: false
+      required: [name, type, tier]
+      properties:
+        name:
+          $ref: 'common.yaml#/components/schemas/FieldName'
+        type:
+          $ref: 'common.yaml#/components/schemas/FieldType'
+        tier:
+          description: 공통 모델 3계층 (docs/architecture.md §4.2).
+          type: string
+          enum: [common, category, device]
+        category:
+          description: '`tier`가 `category`일 때의 카테고리 이름.'
+          type: ['string', 'null']
+        field_id:
+          description: Journal 레코드의 `field_id`. 장비 고유 필드에는 없을 수 있다.
+          type: ['integer', 'null']
+          minimum: 1
+        aliases:
+          description: 같은 필드를 가리키는 장비 고유 이름들 (A1 별칭 표). 검색 조건에 그대로 쓸 수 있다.
+          type: array
+          items:
+            type: string
+        searchable:
+          description: 조건으로 쓸 수 있는가. `false`면 결과 표시 전용이다.
+          type: boolean
+          default: true
+        aggregatable:
+          description: 집계의 차원·지표로 쓸 수 있는가.
+          type: boolean
+          default: true
+        description:
+          type: ['string', 'null']
+        label_dictionary:
+          description: 코드값 → 라벨 사전의 이름. 없으면 `null` (docs/architecture.md §5.1 Dictionary).
+          type: ['string', 'null']
