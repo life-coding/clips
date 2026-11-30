@@ -1,0 +1,164 @@
+# develop으로 올라오는 변경을 사람 리뷰 전에 기계가 걸러낸다(F6).
+# 도구 버전은 mise.toml이 단일 출처다. 이 파일에 버전을 직접 적지 않는다.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+# 같은 PR(또는 브랜치)의 이전 실행은 취소한다.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  java:
+    name: Java 빌드·단위 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Java 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java
+
+      - name: JAVA_HOME 설정
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      - name: Gradle 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: |
+          java -version
+          ./gradlew --version
+
+      # 단위 테스트까지 돈다. 네트워크·외부 서비스가 필요한 테스트는 두지 않는다(AGENTS.md §6).
+      - name: 빌드와 단위 테스트
+        run: ./gradlew build
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-test-reports
+          path: '**/build/reports/tests/**'
+          if-no-files-found: ignore
+          retention-days: 7
+
+  go:
+    name: Go 빌드·테스트·vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Go 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go
+
+      - name: Go 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: go version
+
+      # go.work의 모듈 전체. 모듈을 추가하면 go.work와 아래 세 줄에 함께 넣는다(AGENTS.md §3).
+      - name: 빌드
+        run: go build ./journal/go/... ./ingest/go/... ./tools/...
+
+      - name: 테스트
+        run: go test ./journal/go/... ./ingest/go/... ./tools/...
+
+      - name: vet
+        run: go vet ./journal/go/... ./ingest/go/... ./tools/...
+
+  arch:
+    name: 아키텍처 의존 규칙
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Java 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java
+
+      - name: JAVA_HOME 설정
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      - name: Gradle 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      # 계층 의존(ADR-0001)과 패키지 이름(ADR-0008) 규칙. server/architecture-test/README.md 참고.
+      - name: 아키텍처 테스트
+        run: ./gradlew :server:architecture-test:test
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: architecture-test-report
+          path: server/architecture-test/build/reports/tests/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # 자리: web 잡 (흐름 J, 단계 1에서 web/이 들어올 때 추가한다)
+  #
+  #   web:
+  #     name: Web 빌드·린트·단위 테스트
+  #     runs-on: ubuntu-latest
+  #     steps:
+  #       - uses: actions/checkout@v7
+  #       - name: 도구 버전 일치 확인
+  #         run: .github/scripts/check-tool-versions.sh
+  #       - name: Node·pnpm 설치 (mise.toml)
+  #         uses: jdx/mise-action@v5
+  #         with:
+  #           install_args: node pnpm
+  #       - run: pnpm install --frozen-lockfile
+  #         working-directory: web
+  #       - run: pnpm -r lint && pnpm -r typecheck && pnpm -r test --run && pnpm -r build
+  #         working-directory: web
+  #
+  # 함께 할 일:
+  #   1. mise.toml [tools]에 node·pnpm 버전을 넣는다(버전의 단일 출처는 mise.toml이다).
+  #   2. check-tool-versions.sh에 web 쪽 버전 검사(package.json packageManager 등)를 추가한다.
+  #   3. pnpm store 캐시를 추가한다.
+  #   4. .github/README.md의 잡 표를 갱신한다.
