@@ -10,15 +10,16 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | F1 | 문서·스키마 커밋 | 기반 | develop | 완료 |
 | F2 | 에이전트 작업 규칙 | 기반 | develop | 완료 |
 | F3 | 저장소 골격 | 기반 | develop | 완료 |
-| [F4](F4.md) | 공통 계약 v0 | 기반 | `feat/spec-contracts-v0` | 대기 |
-| [F5](F5.md) | 개발 인프라 (compose + paseo.json) | 기반 | `feat/deploy-dev-infra` | 대기 |
-| [F6](F6.md) | CI 기본 | 기반 | `feat/ci-basic` | 대기 |
+| [F4](F4.md) | 공통 계약 v0 | 기반 | `feat/spec-contracts-v0` | 완료 |
+| [F5](F5.md) | 개발 인프라 (compose + paseo.json) | 기반 | `feat/deploy-dev-infra` | 완료 |
+| [F6](F6.md) | CI 기본 | 기반 | `feat/ci-basic` | 완료 |
 | F7 | Paseo 설정 | 기반 | – | 프로젝트·lead 워크스페이스 등록 완료. `paseo.json`은 F5에 포함 |
-| [A1](A1.md) | 스키마 레지스트리 v0 | A. schema | `feat/schema-registry` | 대기 (F4 선행) |
-| [B1](B1.md) | loggen과 bench 골격 | B. tools | `feat/tools-loggen` | 대기 (F4 선행) |
-| [C1](C1.md) | Journal v0 | C. journal | `feat/journal-core` | 대기 (F4 선행) |
-| [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | `feat/server-query-dsl` | 대기 (F4 선행) |
-| [J1](J1.md) | PoC 콘솔 (모니터링·검색·통계 화면) | J. poc-console | `feat/web-poc-console` | 대기 (F4 선행) |
+| [F8](F8.md) | 정적 분석과 비밀정보 스캔 (CI) | 기반 | `feat/ci-static-analysis` | 대기 |
+| [A1](A1.md) | 스키마 레지스트리 v0 | A. schema | `feat/schema-registry` | 진행 중 |
+| [B1](B1.md) | loggen과 bench 골격 | B. tools | `feat/tools-loggen` | 진행 중 |
+| [C1](C1.md) | Journal v0 | C. journal | `feat/journal-core` | 진행 중 |
+| [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | `feat/server-query-dsl` | 진행 중 |
+| [J1](J1.md) | PoC 콘솔 (모니터링·검색·통계 화면) | J. poc-console | `feat/web-poc-console` | 진행 중 |
 
 ## 진행 순서
 
