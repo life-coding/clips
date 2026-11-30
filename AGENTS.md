@@ -60,7 +60,8 @@ go vet   ./journal/go/... ./ingest/go/... ./tools/...
 | `server/` | Java 멀티모듈 (`platform-*`, `device-*`, `data-*`, `app-*`, `bootstrap`) | F(`data-*` 저장 관련), H(`data-query`, `app-visibility-search`) |
 | `store-lucene/` | PoC용 Lucene 저장·조회 | G |
 | `realtime/`, `forwarder/` | 단계 2 이후 | – |
-| `web/`, `worker/` | 기존 프로젝트 이관 예정 | – |
+| `web/` | PoC 콘솔(모니터링·검색·통계·수신 설정). 단계 2에서 shell·design-system으로 이어진다 | J |
+| `worker/` | 기존 프로젝트 이관 예정 | – |
 | `deploy/` | compose, 패키징, 프로파일 | 기반(F5), 단계 2 deploy |
 | `docs/` | 설계 문서 | 사람 또는 lead. 작업 흐름은 자기 작업 문서의 상태만 갱신 |
 
