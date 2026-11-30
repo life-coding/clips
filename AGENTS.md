@@ -11,6 +11,7 @@
 | [docs/target-architecture.md](docs/target-architecture.md) | 계층과 의존 규칙 |
 | [docs/adr/](docs/adr/README.md) | 작업 문서가 참조하는 ADR |
 | [docs/architecture.md](docs/architecture.md) | 해당 구성요소의 상세 설계 |
+| [docs/coding-rules.md](docs/coding-rules.md) | **코드를 쓰기 전에.** 주석, 공통 규칙, 시큐어 코딩, 언어별 규칙 |
 
 문서와 작업 문서가 충돌하거나, 작업 문서에 없는 결정이 필요하면 **추측해서 진행하지 말고 멈춘 뒤 보고한다.**
 
@@ -73,6 +74,7 @@ go vet   ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
 4. **계약 우선:** 다른 흐름과 주고받는 형식(Journal 레코드, IR, API, 인터페이스)은 `spec/`에 있는 것만 쓴다. 바꿔야 하면 구현을 멈추고 `spec/` 변경을 먼저 제안한다.
 5. **테넌트:** 로그·이벤트에는 `tenant_id`, `site_id`, `device_id`를 둔다. 온프레미스 기본값은 `tenant_id = 0`. (ADR-0002)
 6. **데이터 경로 성능(ingest, journal, forwarder):** 이벤트마다 객체·문자열을 만들지 않는다. CSV·LEEF 파싱에 정규식을 쓰지 않는다(byte 단위 분할). 배치 단위로 처리한다.
+7. **코드 규칙:** 주석은 **왜**를 적는다. 입력(장비에서 오는 로그)은 전부 적대적이라고 가정한다 — 길이 검사, 크기 상한, 경로 조작 방지. 비밀정보를 로그에 찍지 않는다. 자세한 것은 [docs/coding-rules.md](docs/coding-rules.md).
 
 ## 6. 테스트 규칙
 
@@ -103,6 +105,7 @@ go vet   ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
 
 1. 작업 문서의 완료 기준을 모두 충족한다.
 2. 수정한 모듈의 빌드·테스트·vet가 통과한다.
-3. 작업 문서의 상태와 결과(측정치, 남은 문제)를 갱신한다.
-4. 커밋하고 PR을 올린다.
-5. 결과를 짧게 보고한다: 한 일, 검증 결과, 남은 문제·결정 필요 사항.
+3. [docs/coding-rules.md](docs/coding-rules.md)를 지켰다. 특히 공개 함수의 계약 주석, 입력 검증, 비밀정보 미노출.
+4. 작업 문서의 상태와 결과(측정치, 남은 문제)를 갱신한다.
+5. 커밋하고 PR을 올린다.
+6. 결과를 짧게 보고한다: 한 일, 검증 결과, 남은 문제·결정 필요 사항.
