@@ -1,0 +1,6 @@
+# 개발 도구 버전 고정. `mise install`로 설치한다.
+[tools]
+java = "corretto-25"
+gradle = "9.7.1"
+go = "1.27.4"
+clickhouse = "26.10.2.103-stable"

@@ -1,0 +1,31 @@
+# OS / IDE
+.DS_Store
+.idea/
+.vscode/
+*.iml
+
+# Gradle / Java
+.gradle/
+build/
+out/
+*.class
+
+# Go
+/bin/
+*.test
+*.out
+coverage.*
+
+# Node (web)
+node_modules/
+dist/
+
+# 실행 데이터·로그
+/data/
+*.log
+
+# 비밀정보
+.env
+.env.*
+*.pem
+*.key
