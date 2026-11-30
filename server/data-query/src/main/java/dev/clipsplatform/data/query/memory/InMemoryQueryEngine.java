@@ -1,0 +1,633 @@
+package dev.clipsplatform.data.query.memory;
+
+// IR의 기준 구현. 작은 레코드 목록에 IR을 그대로 적용한다.
+// 역할: spec/interfaces/query-engine.md §6 — 의미 규칙(spec/ir/README.md §3)의 기준이고,
+// spec/ir/examples/의 예제를 전부 실행할 수 있어야 한다. 성능은 목표가 아니다.
+
+import dev.clipsplatform.data.query.AggregationOutcome;
+import dev.clipsplatform.data.query.Capabilities;
+import dev.clipsplatform.data.query.ColumnRole;
+import dev.clipsplatform.data.query.CountOutcome;
+import dev.clipsplatform.data.query.ExecutionContext;
+import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.ProblemTypes;
+import dev.clipsplatform.data.query.QueryEngine;
+import dev.clipsplatform.data.query.QueryException;
+import dev.clipsplatform.data.query.QueryTimeoutException;
+import dev.clipsplatform.data.query.ResultColumn;
+import dev.clipsplatform.data.query.RowSink;
+import dev.clipsplatform.data.query.SearchOutcome;
+import dev.clipsplatform.data.query.ir.AggSortKey;
+import dev.clipsplatform.data.query.ir.Aggregation;
+import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.CountQuery;
+import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.Interval;
+import dev.clipsplatform.data.query.ir.IrSchema;
+import dev.clipsplatform.data.query.ir.Metric;
+import dev.clipsplatform.data.query.ir.MetricOp;
+import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.ir.SortKey;
+import dev.clipsplatform.data.query.ir.SortOrder;
+import dev.clipsplatform.data.query.ir.TimeRange;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/**
+ * 메모리 안의 레코드 목록에 IR을 실행하는 기준 구현.
+ *
+ * <p>쓰는 쪽: H의 테스트, 그리고 F(ClickHouseEngine)·G(LuceneEngine)·I(bench)가 결과를 맞춰 보는
+ * 기준이다. <b>다른 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다</b> (§6.1).
+ *
+ * <p>구현이 지키는 강제 사항(§3):
+ * <ul>
+ *   <li>3.1~3.2 — {@code ctx.tenantId()}와 {@code ctx.siteIds()}로 반드시 걸러낸다</li>
+ *   <li>3.3 — 시간 범위는 질의에 이미 필수지만, 범위 바깥 레코드를 절대 내보내지 않는다</li>
+ *   <li>3.4 — {@code ctx.maxRows()}를 넘겨 돌려주지 않고, 걸리면 {@code truncated}로 알린다</li>
+ *   <li>3.5 — {@code ctx.maxScannedRows()}를 넘으면 거절한다. 부분 결과를 성공으로 돌려주지 않는다</li>
+ *   <li>3.6 — {@code ctx.timeout()}을 넘기면 거절한다</li>
+ *   <li>3.9 — 측정값을 채우고, 모르는 값은 비워 둔다(0으로 채우지 않는다)</li>
+ * </ul>
+ *
+ * <p>정렬 때문에 일치한 행의 <b>위치 목록</b>을 모은다(행 내용을 복사하지는 않는다). 저장소 엔진처럼
+ * 인덱스 순서로 흘려보낼 수 없기 때문이고, 기준 구현의 목표는 정답이지 성능이 아니다(§6.3).
+ * 호출자에게는 §4.1대로 한 건씩 넘긴다.
+ *
+ * <p>불변이므로 스레드 안전하다.
+ */
+public final class InMemoryQueryEngine implements QueryEngine {
+
+    /** 기본 엔진 이름. {@code EngineName} 문자 규칙을 지킨다 (spec/openapi/data-query.yaml). */
+    public static final String DEFAULT_NAME = "memory";
+
+    private static final Pattern ENGINE_NAME = Pattern.compile("^[a-z][a-z0-9-]{0,31}$");
+
+    /** 시간·스캔 상한을 몇 건마다 확인할지. 건마다 시계를 읽으면 측정이 흔들린다. */
+    private static final int LIMIT_CHECK_INTERVAL = 1024;
+
+    /** v0의 모든 연산을 지원한다 (§6.4). 못 하는 것이 생기면 그것은 IR 설계 문제다. */
+    private static final Capabilities CAPABILITIES = new Capabilities(
+            Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
+                    "contains", "starts_with", "exists"),
+            Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
+            Set.of("count", "distinct_count", "sum"),
+            // 엔진이 최소한 지원해야 하는 간격 (spec/ir/common.schema.json의 Interval 설명).
+            Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
+            IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
+            IrSchema.SORT_MAX_ITEMS,
+            true,
+            true,
+            true,
+            false,
+            true,
+            true);
+
+    private final String name;
+    private final List<MemoryRecord> records;
+
+    /**
+     * @param records 질의 대상. 목록은 복사해 보관하므로 뒤에 바뀌지 않는다
+     */
+    public InMemoryQueryEngine(List<MemoryRecord> records) {
+        this(DEFAULT_NAME, records);
+    }
+
+    /**
+     * @param name 엔진 이름. 요청의 {@code engine}과 맞춰 고르는 값이다. 같은 구현을 다른 이름으로 두 번
+     *     등록해 엔진 선택과 비교 엔드포인트를 검증할 수 있다
+     * @param records 질의 대상
+     */
+    public InMemoryQueryEngine(String name, List<MemoryRecord> records) {
+        if (!ENGINE_NAME.matcher(name).matches()) {
+            throw new IllegalArgumentException("엔진 이름 규칙에 맞지 않는다: " + name);
+        }
+        this.name = name;
+        this.records = List.copyOf(records);
+    }
+
+    @Override
+    public String name() {
+        return name;
+    }
+
+    @Override
+    public Capabilities capabilities() {
+        return CAPABILITIES;
+    }
+
+    @Override
+    public boolean available() {
+        // 메모리 목록은 항상 읽을 수 있다.
+        return true;
+    }
+
+    @Override
+    public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        Watch watch = new Watch(ctx);
+        String fingerprint = MemoryCursor.fingerprint(query);
+        Optional<MemoryCursor> cursor = query.cursor().isPresent()
+                ? Optional.of(MemoryCursor.decode(query.cursor().get(), fingerprint))
+                : Optional.empty();
+
+        List<Integer> matched = new ArrayList<>();
+        for (int ordinal = 0; ordinal < records.size(); ordinal++) {
+            watch.scanned(ordinal);
+            if (visible(records.get(ordinal), ctx, query.timeRange(), query.filter())) {
+                matched.add(ordinal);
+            }
+        }
+
+        Comparator<Integer> order = comparator(query.effectiveSort());
+        matched.sort(order);
+
+        int start = 0;
+        if (cursor.isPresent()) {
+            // 정렬 키 + tiebreaker로 "그 레코드보다 뒤"를 찾는다. offset을 세어 건너뛰는 것이 아니다 (§4.6).
+            Integer last = cursor.get().lastOrdinal();
+            while (start < matched.size() && order.compare(matched.get(start), last) <= 0) {
+                start++;
+            }
+        }
+
+        long requested = query.effectiveLimit();
+        long limit = Math.min(requested, ctx.maxRows());
+        MemoryResultRow row = new MemoryResultRow(query.fields(), query.timeRange().field().wireName());
+        long returned = 0;
+        boolean stopped = false;
+        int emittedOrdinal = -1;
+        for (int i = start; i < matched.size() && returned < limit; i++) {
+            int ordinal = matched.get(i);
+            MemoryRecord record = records.get(ordinal);
+            row.bind(record, record.timeMicros(query.timeRange().field()).orElseThrow());
+            returned++;
+            emittedOrdinal = ordinal;
+            if (!sink.accept(row)) {
+                stopped = true;
+                break;
+            }
+        }
+
+        boolean more = !stopped && start + returned < matched.size();
+        Optional<String> nextCursor = more && emittedOrdinal >= 0
+                ? Optional.of(new MemoryCursor(fingerprint, emittedOrdinal).encode())
+                : Optional.empty();
+        // 질의가 요청한 limit보다 실행 계층의 상한이 낮아서 잘렸으면 truncated다 (§3.4, spec/ir/README.md §3.11).
+        // 질의 자신의 limit에 맞게 한 페이지를 돌려준 것은 잘린 것이 아니다. 그때는 커서로 이어 읽는다.
+        boolean truncated = stopped || (more && limit < requested);
+        return new SearchOutcome(watch.tookMillis(), OptionalLong.of(watch.scanned()), returned,
+                truncated, nextCursor, warnings(query.filter()));
+    }
+
+    @Override
+    public CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException {
+        Watch watch = new Watch(ctx);
+        long count = 0;
+        for (int ordinal = 0; ordinal < records.size(); ordinal++) {
+            watch.scanned(ordinal);
+            if (visible(records.get(ordinal), ctx, query.timeRange(), query.filter())) {
+                count++;
+            }
+        }
+        // 세는 것이므로 근사가 아니다.
+        return new CountOutcome(watch.tookMillis(), OptionalLong.of(watch.scanned()), count, false);
+    }
+
+    @Override
+    public AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx)
+            throws QueryException {
+        Watch watch = new Watch(ctx);
+        Aggregation aggregation = query.aggregation();
+        List<MemoryRecord> matched = new ArrayList<>();
+        for (int ordinal = 0; ordinal < records.size(); ordinal++) {
+            watch.scanned(ordinal);
+            MemoryRecord record = records.get(ordinal);
+            if (visible(record, ctx, query.timeRange(), query.filter())) {
+                matched.add(record);
+            }
+        }
+        Table table = switch (aggregation) {
+            case Aggregation.Count ignored -> countTable(matched);
+            case Aggregation.DistinctCount distinctCount -> distinctTable(matched, distinctCount);
+            case Aggregation.TopN topN -> topNTable(matched, topN);
+            case Aggregation.TimeSeries timeSeries -> timeSeriesTable(matched, timeSeries, query.timeRange());
+            case Aggregation.GroupBy groupBy -> groupByTable(matched, groupBy);
+        };
+        if (table.rows().size() > ctx.maxRows()) {
+            // 부분 결과를 성공으로 돌려주지 않는다 (§4.8).
+            throw new QueryException(ProblemTypes.LIMIT_EXCEEDED,
+                    "집계 결과 행 수가 상한을 넘는다: " + table.rows().size() + " > " + ctx.maxRows());
+        }
+        return new AggregationOutcome(watch.tookMillis(), OptionalLong.of(watch.scanned()),
+                table.columns(), table.rows(),
+                // 롤업 개념이 없는 엔진이므로 비워 둔다. false가 아니다 (§3.9).
+                Optional.empty(), Optional.empty(), false, warnings(query.filter()));
+    }
+
+    /** 테넌트·사이트·시간 범위·필터를 모두 통과하는가. 순서가 중요하다: 테넌트가 가장 먼저다. */
+    private static boolean visible(MemoryRecord record, ExecutionContext ctx, TimeRange timeRange,
+            Optional<FilterNode> filter) {
+        if (record.tenantId() != ctx.tenantId()) {
+            return false;
+        }
+        if (!ctx.siteIds().isEmpty() && !ctx.siteIds().contains(record.siteId())) {
+            return false;
+        }
+        OptionalLong time = record.timeMicros(timeRange.field());
+        if (time.isEmpty()) {
+            // 그 시간 축의 값이 없는 레코드는 그 축의 범위에 들어가지 않는다 (§3.1).
+            return false;
+        }
+        long micros = time.getAsLong();
+        if (micros < MemoryValue.toMicros(timeRange.from()) || micros >= MemoryValue.toMicros(timeRange.to())) {
+            return false;
+        }
+        return filter.isEmpty() || MemoryFilter.matches(filter.get(), record);
+    }
+
+    /**
+     * 정렬 비교자. 마지막에 서수를 붙여 순서를 유일하게 만든다 (§4.6: 마지막 정렬 키가 유일하지 않으면
+     * 엔진이 내부 tiebreaker를 붙인다).
+     *
+     * <p>값이 없는 필드는 <b>작은 쪽</b>으로 둔다. 그래서 {@code asc}에서는 앞, {@code desc}에서는
+     * 뒤에 온다.
+     */
+    private Comparator<Integer> comparator(List<SortKey> sortKeys) {
+        Comparator<Integer> comparator = null;
+        for (SortKey key : sortKeys) {
+            Comparator<Integer> byKey = (left, right) -> {
+                Optional<MemoryValue> leftValue = records.get(left).value(key.field());
+                Optional<MemoryValue> rightValue = records.get(right).value(key.field());
+                if (leftValue.isEmpty() || rightValue.isEmpty()) {
+                    return Boolean.compare(leftValue.isPresent(), rightValue.isPresent());
+                }
+                return MemoryValue.compare(leftValue.get(), rightValue.get());
+            };
+            if (key.order() == SortOrder.DESC) {
+                byKey = byKey.reversed();
+            }
+            comparator = comparator == null ? byKey : comparator.thenComparing(byKey);
+        }
+        Comparator<Integer> tiebreaker = Comparator.naturalOrder();
+        return comparator == null ? tiebreaker : comparator.thenComparing(tiebreaker);
+    }
+
+    /** 부분 일치를 전체 스캔으로 풀었음을 알린다 (§5.2: 느린 것은 미지원이 아니다. 다만 알린다). */
+    private static List<String> warnings(Optional<FilterNode> filter) {
+        return filter.isPresent() && containsMatch(filter.get())
+                ? List.of("부분 일치를 전체 스캔으로 풀었다")
+                : List.of();
+    }
+
+    private static boolean containsMatch(FilterNode node) {
+        return switch (node) {
+            case FilterNode.Match ignored -> true;
+            case FilterNode.And and -> and.nodes().stream().anyMatch(InMemoryQueryEngine::containsMatch);
+            case FilterNode.Or or -> or.nodes().stream().anyMatch(InMemoryQueryEngine::containsMatch);
+            case FilterNode.Not not -> containsMatch(not.node());
+            case FilterNode.Compare ignored -> false;
+            case FilterNode.In ignored -> false;
+            case FilterNode.Range ignored -> false;
+            case FilterNode.Exists ignored -> false;
+        };
+    }
+
+    private static Table countTable(List<MemoryRecord> matched) {
+        return new Table(
+                List.of(new ResultColumn("count", ColumnRole.METRIC, FieldValueType.INT64, false)),
+                List.of(List.of((Object) (long) matched.size())));
+    }
+
+    private static Table distinctTable(List<MemoryRecord> matched, Aggregation.DistinctCount aggregation) {
+        Set<Object> distinct = new LinkedHashSet<>();
+        for (MemoryRecord record : matched) {
+            record.value(aggregation.field()).ifPresent(value -> distinct.add(value.scalar()));
+        }
+        // 기준 구현은 정확한 값을 센다. approximate가 허용되더라도 정확한 값이 더 강한 보장이다.
+        return new Table(
+                List.of(new ResultColumn("distinct_" + aggregation.field(), ColumnRole.METRIC,
+                        FieldValueType.INT64, false)),
+                List.of(List.of((Object) (long) distinct.size())));
+    }
+
+    private static Table topNTable(List<MemoryRecord> matched, Aggregation.TopN aggregation) {
+        Metric metric = aggregation.effectiveMetric();
+        Map<Object, MetricAccumulator> groups = new LinkedHashMap<>();
+        for (MemoryRecord record : matched) {
+            Object key = record.value(aggregation.field()).map(MemoryValue::scalar).orElse(null);
+            groups.computeIfAbsent(key, ignored -> new MetricAccumulator()).add(record, metric);
+        }
+        List<List<Object>> rows = new ArrayList<>(groups.size());
+        for (Map.Entry<Object, MetricAccumulator> group : groups.entrySet()) {
+            rows.add(List.of(group.getKey(), group.getValue().value(metric)));
+        }
+        sortRows(rows, List.of(new AggSortKey(metric.columnName(), aggregation.effectiveOrder())),
+                List.of(aggregation.field()), List.of(metric));
+        if (rows.size() > aggregation.limit()) {
+            rows = new ArrayList<>(rows.subList(0, aggregation.limit()));
+        }
+        List<ResultColumn> columns = List.of(
+                dimensionColumn(aggregation.field(), matched),
+                metricColumn(metric, matched));
+        return new Table(columns, rows);
+    }
+
+    private static Table timeSeriesTable(List<MemoryRecord> matched, Aggregation.TimeSeries aggregation,
+            TimeRange timeRange) {
+        Interval interval = aggregation.interval();
+        List<Metric> metrics = aggregation.metrics();
+        Map<List<Object>, MetricAccumulator> buckets = new LinkedHashMap<>();
+        Map<List<Object>, MetricAccumulator> seriesTotals = new LinkedHashMap<>();
+        for (MemoryRecord record : matched) {
+            long micros = record.timeMicros(timeRange.field()).orElseThrow();
+            // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
+            long bucket = Math.floorDiv(micros, interval.micros()) * interval.micros();
+            List<Object> dimensions = dimensionKey(record, aggregation.groupBy());
+            List<Object> key = new ArrayList<>(dimensions.size() + 1);
+            key.add(bucket);
+            key.addAll(dimensions);
+            buckets.computeIfAbsent(List.copyOf(key), ignored -> new MetricAccumulator())
+                    .addAll(record, metrics);
+            seriesTotals.computeIfAbsent(dimensions, ignored -> new MetricAccumulator())
+                    .add(record, metrics.get(0));
+        }
+        Optional<Set<List<Object>>> keptSeries = keepTopSeries(aggregation, metrics, seriesTotals);
+        List<List<Object>> rows = new ArrayList<>();
+        for (Map.Entry<List<Object>, MetricAccumulator> bucket : buckets.entrySet()) {
+            List<Object> key = bucket.getKey();
+            List<Object> dimensions = key.subList(1, key.size());
+            if (keptSeries.isPresent() && !keptSeries.get().contains(dimensions)) {
+                continue;
+            }
+            List<Object> row = new ArrayList<>(key.size() + metrics.size());
+            row.add(bucketStart((Long) key.get(0)));
+            row.addAll(dimensions);
+            for (Metric metric : metrics) {
+                row.add(bucket.getValue().value(metric));
+            }
+            rows.add(List.copyOf(row));
+        }
+        // 버킷 순서대로, 같은 버킷 안에서는 차원 순서대로. 비어 있는 버킷은 넣지 않는다 (§3.8).
+        rows.sort(bucketComparator(aggregation.groupBy().size()));
+        List<ResultColumn> columns = new ArrayList<>();
+        columns.add(new ResultColumn(IrSchema.BUCKET_COLUMN, ColumnRole.BUCKET, FieldValueType.TIMESTAMP, false));
+        for (String dimension : aggregation.groupBy()) {
+            columns.add(dimensionColumn(dimension, matched));
+        }
+        for (Metric metric : metrics) {
+            columns.add(metricColumn(metric, matched));
+        }
+        return new Table(columns, rows);
+    }
+
+    private static Table groupByTable(List<MemoryRecord> matched, Aggregation.GroupBy aggregation) {
+        List<Metric> metrics = aggregation.metrics();
+        Map<List<Object>, MetricAccumulator> groups = new LinkedHashMap<>();
+        for (MemoryRecord record : matched) {
+            groups.computeIfAbsent(dimensionKey(record, aggregation.fields()),
+                    ignored -> new MetricAccumulator()).addAll(record, metrics);
+        }
+        List<List<Object>> rows = new ArrayList<>(groups.size());
+        for (Map.Entry<List<Object>, MetricAccumulator> group : groups.entrySet()) {
+            List<Object> row = new ArrayList<>(group.getKey());
+            for (Metric metric : metrics) {
+                row.add(group.getValue().value(metric));
+            }
+            rows.add(List.copyOf(row));
+        }
+        sortRows(rows, aggregation.effectiveSort(), aggregation.fields(), metrics);
+        if (rows.size() > aggregation.limit()) {
+            rows = new ArrayList<>(rows.subList(0, aggregation.limit()));
+        }
+        List<ResultColumn> columns = new ArrayList<>();
+        for (String dimension : aggregation.fields()) {
+            columns.add(dimensionColumn(dimension, matched));
+        }
+        for (Metric metric : metrics) {
+            columns.add(metricColumn(metric, matched));
+        }
+        return new Table(columns, rows);
+    }
+
+    /** {@code limit}이 있으면 첫 지표 기준 상위 계열만 남긴다 (aggregation.schema.json TimeSeries.limit). */
+    private static Optional<Set<List<Object>>> keepTopSeries(Aggregation.TimeSeries aggregation,
+            List<Metric> metrics, Map<List<Object>, MetricAccumulator> seriesTotals) {
+        if (aggregation.groupBy().isEmpty() || aggregation.limit().isEmpty()) {
+            return Optional.empty();
+        }
+        int limit = aggregation.limit().get();
+        List<Map.Entry<List<Object>, MetricAccumulator>> series = new ArrayList<>(seriesTotals.entrySet());
+        Metric first = metrics.get(0);
+        series.sort((left, right) -> compareScalars(right.getValue().value(first),
+                left.getValue().value(first)));
+        Set<List<Object>> kept = new LinkedHashSet<>();
+        for (int i = 0; i < series.size() && i < limit; i++) {
+            kept.add(series.get(i).getKey());
+        }
+        return Optional.of(kept);
+    }
+
+    private static Comparator<List<Object>> bucketComparator(int dimensionCount) {
+        return (left, right) -> {
+            int result = compareScalars(left.get(0), right.get(0));
+            for (int i = 1; i <= dimensionCount && result == 0; i++) {
+                result = compareScalars(left.get(i), right.get(i));
+            }
+            return result;
+        };
+    }
+
+    /** 집계 정렬. 키는 차원 이름이거나 지표 컬럼 이름이다 (§4.9는 검증기가 이미 확인했다). */
+    private static void sortRows(List<List<Object>> rows, List<AggSortKey> sort, List<String> dimensions,
+            List<Metric> metrics) {
+        List<String> columnNames = new ArrayList<>(dimensions);
+        for (Metric metric : metrics) {
+            columnNames.add(metric.columnName());
+        }
+        rows.sort((left, right) -> {
+            for (AggSortKey key : sort) {
+                int index = columnNames.indexOf(key.key());
+                int result = compareScalars(left.get(index), right.get(index));
+                if (key.order() == SortOrder.DESC) {
+                    result = -result;
+                }
+                if (result != 0) {
+                    return result;
+                }
+            }
+            // 순서를 결정적으로 만든다. 같은 값이면 차원 순이다.
+            for (int i = 0; i < dimensions.size(); i++) {
+                int result = compareScalars(left.get(i), right.get(i));
+                if (result != 0) {
+                    return result;
+                }
+            }
+            return 0;
+        });
+    }
+
+    /** 집계 표의 값 비교. {@code null}(값 없는 차원)은 가장 작다. */
+    private static int compareScalars(Object left, Object right) {
+        if (left == null || right == null) {
+            return Boolean.compare(left != null, right != null);
+        }
+        if (left instanceof Number leftNumber && right instanceof Number rightNumber) {
+            return Double.compare(leftNumber.doubleValue(), rightNumber.doubleValue());
+        }
+        if (left instanceof Boolean leftFlag && right instanceof Boolean rightFlag) {
+            return Boolean.compare(leftFlag, rightFlag);
+        }
+        return left.toString().compareTo(right.toString());
+    }
+
+    private static List<Object> dimensionKey(MemoryRecord record, List<String> dimensions) {
+        List<Object> key = new ArrayList<>(dimensions.size());
+        for (String dimension : dimensions) {
+            // 값이 없는 차원은 null 칸으로 남는다. 응답 스키마가 null을 허용한다.
+            key.add(record.value(dimension).map(MemoryValue::scalar).orElse(null));
+        }
+        return Collections.unmodifiableList(key);
+    }
+
+    private static String bucketStart(long micros) {
+        return Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L),
+                Math.floorMod(micros, 1_000_000L) * 1_000L).toString();
+    }
+
+    /** 차원 컬럼의 타입. 레코드에서 실제로 본 타입을 쓰고, 한 건도 없으면 문자열로 둔다. */
+    private static ResultColumn dimensionColumn(String field, List<MemoryRecord> matched) {
+        FieldValueType type = observedType(field, matched).orElse(FieldValueType.STRING);
+        return new ResultColumn(field, ColumnRole.DIMENSION, type, false);
+    }
+
+    private static ResultColumn metricColumn(Metric metric, List<MemoryRecord> matched) {
+        FieldValueType type = metric.op() == MetricOp.SUM
+                ? observedType(metric.field().orElseThrow(), matched)
+                        .filter(observed -> observed == FieldValueType.DOUBLE)
+                        .orElse(FieldValueType.INT64)
+                : FieldValueType.INT64;
+        // 기준 구현은 distinct_count도 정확히 센다.
+        return new ResultColumn(metric.columnName(), ColumnRole.METRIC, type, false);
+    }
+
+    private static Optional<FieldValueType> observedType(String field, List<MemoryRecord> matched) {
+        for (MemoryRecord record : matched) {
+            Optional<MemoryValue> value = record.value(field);
+            if (value.isPresent()) {
+                return Optional.of(value.get().type());
+            }
+        }
+        return Optional.empty();
+    }
+
+    /** 집계 표 하나. */
+    private record Table(List<ResultColumn> columns, List<List<Object>> rows) {
+    }
+
+    /**
+     * 지표 누적기.
+     *
+     * <p>{@code distinct_count}는 값을 모아서 센다. 근사 알고리즘을 쓰지 않는다 — 기준 구현은 정답이
+     * 목표다(§6.3). 그래서 {@code exactDistinctCount} capability가 true다.
+     */
+    private static final class MetricAccumulator {
+
+        private long count;
+        private long integerSum;
+        private double decimalSum;
+        private boolean decimal;
+        private final Map<String, Set<Object>> distinct = new LinkedHashMap<>();
+
+        void addAll(MemoryRecord record, List<Metric> metrics) {
+            count++;
+            for (Metric metric : metrics) {
+                accumulate(record, metric);
+            }
+        }
+
+        void add(MemoryRecord record, Metric metric) {
+            count++;
+            accumulate(record, metric);
+        }
+
+        private void accumulate(MemoryRecord record, Metric metric) {
+            switch (metric.op()) {
+                case COUNT -> {
+                    // count는 레코드 수다. 위에서 이미 셌다.
+                }
+                case SUM -> record.value(metric.field().orElseThrow())
+                        .filter(MemoryValue::numeric)
+                        .ifPresent(this::addToSum);
+                case DISTINCT_COUNT -> record.value(metric.field().orElseThrow()).ifPresent(value ->
+                        distinct.computeIfAbsent(metric.columnName(), ignored -> new LinkedHashSet<>())
+                                .add(value.scalar()));
+            }
+        }
+
+        private void addToSum(MemoryValue value) {
+            if (value.type() == FieldValueType.DOUBLE) {
+                decimal = true;
+            }
+            integerSum += value.type() == FieldValueType.DOUBLE ? 0L : value.longValue();
+            decimalSum += value.doubleValue();
+        }
+
+        Object value(Metric metric) {
+            return switch (metric.op()) {
+                case COUNT -> count;
+                case SUM -> decimal ? (Object) decimalSum : (Object) integerSum;
+                case DISTINCT_COUNT -> (long) distinct
+                        .getOrDefault(metric.columnName(), Set.of()).size();
+            };
+        }
+    }
+
+    /**
+     * 스캔·시간 상한을 지키는 시계.
+     *
+     * <p>{@code maxScannedRows}가 0이면 제한이 없다는 뜻이다(spec/interfaces/query-engine.md §2).
+     * 실행 계층({@link dev.clipsplatform.data.query.QueryLimits})은 0을 만들지 않지만, 인터페이스
+     * 규약이 그러므로 여기서도 지킨다.
+     */
+    private static final class Watch {
+
+        private final ExecutionContext ctx;
+        private final long startNanos = System.nanoTime();
+        private final long deadlineNanos;
+        private long scanned;
+
+        Watch(ExecutionContext ctx) {
+            this.ctx = ctx;
+            this.deadlineNanos = startNanos + ctx.timeout().toNanos();
+        }
+
+        void scanned(int ordinal) throws QueryException {
+            scanned++;
+            if (ctx.maxScannedRows() > 0 && scanned > ctx.maxScannedRows()) {
+                throw new QueryException(ProblemTypes.LIMIT_EXCEEDED,
+                        "훑을 수 있는 행 수를 넘었다: " + ctx.maxScannedRows()
+                                + ". 시간 범위나 조건을 좁혀야 한다");
+            }
+            if (ordinal % LIMIT_CHECK_INTERVAL == 0 && System.nanoTime() > deadlineNanos) {
+                throw new QueryTimeoutException("실행 시간 상한을 넘었다: " + ctx.timeout().toMillis() + "ms");
+            }
+        }
+
+        long scanned() {
+            return scanned;
+        }
+
+        long tookMillis() {
+            return (System.nanoTime() - startNanos) / 1_000_000L;
+        }
+    }
+}

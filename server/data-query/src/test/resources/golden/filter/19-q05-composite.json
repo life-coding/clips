@@ -1,0 +1,19 @@
+{
+  "op": "and",
+  "nodes": [
+    {
+      "op": "in",
+      "field": "device_id",
+      "values": [
+        { "type": "int64", "value": 11 },
+        { "type": "int64", "value": 12 },
+        { "type": "int64", "value": 13 }
+      ]
+    },
+    { "op": "eq", "field": "policy", "value": { "type": "string", "value": "wan-to-dmz" } },
+    { "op": "eq", "field": "src_country", "value": { "type": "country", "value": "CN" } },
+    { "op": "gte", "field": "severity", "value": { "type": "int64", "value": 4 } },
+    { "op": "exists", "field": "user" },
+    { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+  ]
+}

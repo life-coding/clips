@@ -1,0 +1,1 @@
+NOT (action = deny OR action = drop)

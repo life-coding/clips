@@ -1,0 +1,7 @@
+{
+  "op": "and",
+  "nodes": [
+    { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+    { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": 445 } }
+  ]
+}

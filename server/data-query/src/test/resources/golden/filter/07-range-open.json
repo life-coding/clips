@@ -1,0 +1,7 @@
+{
+  "op": "range",
+  "field": "severity",
+  "from": { "type": "int64", "value": 4 },
+  "to": { "type": "int64", "value": 7 },
+  "include_from": false
+}

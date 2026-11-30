@@ -1,0 +1,1 @@
+device_id IN (11, 12, 13) AND policy = wan-to-dmz AND src_country = CN AND severity >= 4 AND _exists_ : user AND NOT action = allow

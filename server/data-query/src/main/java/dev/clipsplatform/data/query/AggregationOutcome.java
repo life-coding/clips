@@ -1,0 +1,43 @@
+package dev.clipsplatform.data.query;
+
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/**
+ * 집계 실행 결과.
+ *
+ * <p>표 형태와 컬럼 이름 규칙은 spec/ir/README.md §5가 정한다. 비어 있는 시계열 버킷은 넣지 않는다.
+ *
+ * @param tookMillis 실행 시간(ms)
+ * @param scannedRows 훑은 행 수. 모르면 비어 있다
+ * @param columns 컬럼 정의
+ * @param rows 행마다 {@code columns}와 같은 길이. 값은 스칼라 또는 null
+ * @param fromRollup 롤업에서 답했으면 {@code Optional.of(true)}. 롤업 개념이 없는 엔진은 비어 있다
+ * @param rollupInterval 쓴 롤업 단위 ({@code "1m"}, {@code "1h"}, {@code "1d"}). 안 썼으면 비어 있다
+ * @param truncated 상한에 걸려 잘렸으면 true
+ * @param warnings 알려야 하는 사항
+ */
+public record AggregationOutcome(
+        long tookMillis,
+        OptionalLong scannedRows,
+        List<ResultColumn> columns,
+        List<List<Object>> rows,
+        Optional<Boolean> fromRollup,
+        Optional<String> rollupInterval,
+        boolean truncated,
+        List<String> warnings) {
+
+    public AggregationOutcome {
+        columns = List.copyOf(columns);
+        rows = rows.stream().map(AggregationOutcome::copyRow).toList();
+        warnings = List.copyOf(warnings);
+    }
+
+    /** {@code List.copyOf}는 null 요소를 거절한다. 집계 값에는 null이 올 수 있다(빈 칸). */
+    private static List<Object> copyRow(List<Object> row) {
+        return Collections.unmodifiableList(new ArrayList<>(row));
+    }
+}

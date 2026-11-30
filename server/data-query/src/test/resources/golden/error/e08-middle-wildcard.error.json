@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 7,
+  "reason_contains": "값의 앞이나 뒤에만"
+}

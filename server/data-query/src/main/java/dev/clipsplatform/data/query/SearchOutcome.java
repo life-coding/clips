@@ -1,0 +1,28 @@
+package dev.clipsplatform.data.query;
+
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/**
+ * 검색 실행 결과. 행은 sink로 이미 넘어갔다.
+ *
+ * @param tookMillis 엔진이 측정한 실행 시간(ms)
+ * @param scannedRows 훑은 행 수. 엔진이 알 수 없으면 비어 있다. 0과 다르다
+ * @param returnedRows sink에 넘긴 행 수
+ * @param truncated 상한에 걸려 잘렸으면 true
+ * @param nextCursor 다음 페이지 커서. 더 없으면 비어 있다
+ * @param warnings 거절은 아니지만 알려야 하는 사항 (예: 전체 스캔으로 풀었다)
+ */
+public record SearchOutcome(
+        long tookMillis,
+        OptionalLong scannedRows,
+        long returnedRows,
+        boolean truncated,
+        Optional<String> nextCursor,
+        List<String> warnings) {
+
+    public SearchOutcome {
+        warnings = List.copyOf(warnings);
+    }
+}
