@@ -117,7 +117,7 @@ web ─▶ ① app-policy ── 변경 요청 ─▶ 승인 ─▶ ④ platform
           └─▶ ② data-query (정책 사용 로그 → 정책 최적화 제안)
 ```
 
-- 정책 데이터는 `policy` 스키마에 둔다([ADR-0005](adr/0005-postgresql-schema-separation.md)).
+- 정책 데이터는 `policy` 스키마에 둔다([ADR-0005](adr/0005-postgresql-schema-separation.md)). 유형마다 테이블을 만들지 않고 **공통 축 컬럼 + JSONB 본문 + 참조 역색인**으로 담는다([ADR-0010](adr/0010-metadata-store.md) §3).
 - 배포는 작업 실행 프레임워크로 실행한다([ADR-0007](adr/0007-job-execution-framework.md)).
 - 장비 통신은 장비 커넥터를 통한다([ADR-0004](adr/0004-device-model-and-connector.md)).
 
@@ -143,7 +143,8 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 | 스키마 버전, 룰 IR, 전송 설정, 콘텐츠 버전 | ② data | PostgreSQL `data` |
 | 로그, 롤업, 상태 이력, 자체 분석 로그, **감사로그** | ② data | ClickHouse |
 | 대시보드, 저장 검색, 알람 설정, 보고서 정의 | ① visibility | PostgreSQL `visibility` |
-| 정책 객체, 버전, 변경 요청 | ① policy (추후) | PostgreSQL `policy` |
+| 정책 객체(**현재 버전**), 변경 요청 | ① policy (추후) | PostgreSQL `policy` ([ADR-0010](adr/0010-metadata-store.md)) |
+| 정책 **버전 이력·승인본 스냅샷** | ① policy (추후) | 감사 이벤트는 ClickHouse, 스냅샷은 파일·오브젝트 스토리지 ([ADR-0010](adr/0010-metadata-store.md) §4) |
 
 ---
 
@@ -151,7 +152,7 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 
 | 단계 | 범위 | 이 문서와의 관계 |
 |---|---|---|
-| 0. 기반 정리 | 이 문서, ADR 0001~0009 | – |
+| 0. 기반 정리 | 이 문서, ADR 0001~0010 | – |
 | 1. PoC | 저장·검색·통계 검증, ingest 언어 결정 | ② 데이터 플랫폼 일부 |
 | 2. clips MVP | 수집, 저장, 검색, 통계, 장비 기본 모니터링, 알람, 보고서 | ④는 **필요한 모듈만** 구현(iam, org, authz, audit, notify, job, scheduler, settings) |
 | 3. clips 완성 | 장비별 분석, 서비스 모니터링, 로그 전송, 연동 API, AI | ① visibility 완성 |
@@ -181,6 +182,7 @@ SASE 콘솔 ─▶ ① app-sase ─▶ ② data-query / ③ device-* / ④ platf
 | [0007](adr/0007-job-execution-framework.md) | 작업 실행 프레임워크 | 제안 |
 | [0008](adr/0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 |
 | [0009](adr/0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 |
+| [0010](adr/0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 |
 
 ---
 

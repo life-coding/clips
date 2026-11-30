@@ -15,6 +15,7 @@
 | [0007](0007-job-execution-framework.md) | 작업 실행 프레임워크 | 제안 | 2026-12-01 |
 | [0008](0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 | 2026-12-01 |
 | [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 | 2026-12-01 |
+| [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 | 2026-12-01 |
 
 ### 추가 작성 후보
 
@@ -26,6 +27,7 @@
 - capability 기반 환경 차이 처리(환경 분기 금지)
 - 저장소 결정(ClickHouse / Lucene): PoC 결과 후
 - ingest 언어 결정(Go / Java): 스파이크 결과 후
+- 정책 객체 모델(공통 정책 모델 필드, 승인 절차, 배포 상태와 drift, 동시 편집): 단계 4 착수 시 (ADR-0010 후속)
 
 ## 상태 값
 
