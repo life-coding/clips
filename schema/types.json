@@ -1,0 +1,85 @@
+{
+  "$comment": "표준 타입 집합과 원천(log-schema.json) 표기 → 표준 타입 매핑표. Journal의 Field oneof 대응은 spec/journal/README.md §2가 기준이다. 여기 없는 표기를 만나면 정규화 단계는 실패한다(조용히 string으로 떨어뜨리지 않는다). 개별 (모듈, 필드) 예외는 type-overrides.json에만 둔다.",
+  "version": 1,
+  "standard_types": {
+    "string": {
+      "journal_oneof": "str",
+      "ordered": true,
+      "default_collation": "ci"
+    },
+    "int32": {
+      "journal_oneof": "i64",
+      "ordered": true,
+      "default_collation": "n/a",
+      "ir_literal_type": "int64"
+    },
+    "int64": {
+      "journal_oneof": "i64",
+      "ordered": true,
+      "default_collation": "n/a"
+    },
+    "double": {
+      "journal_oneof": "f64",
+      "ordered": true,
+      "default_collation": "n/a"
+    },
+    "bool": {
+      "journal_oneof": "b",
+      "ordered": false,
+      "default_collation": "n/a"
+    },
+    "ip": {
+      "journal_oneof": "ip",
+      "ordered": true,
+      "default_collation": "n/a"
+    },
+    "country": {
+      "journal_oneof": "str",
+      "ordered": true,
+      "default_collation": "cs",
+      "normalize": "upper_ascii"
+    },
+    "timestamp": {
+      "journal_oneof": "ts_us",
+      "ordered": true,
+      "default_collation": "n/a"
+    },
+    "string[]": {
+      "journal_oneof": "str_list",
+      "ordered": false,
+      "default_collation": "ci"
+    },
+    "int64[]": {
+      "journal_oneof": "i64_list",
+      "ordered": false,
+      "default_collation": "n/a"
+    }
+  },
+  "notation_map": {
+    "string": "string",
+    "문자열": "string",
+    "숫자": "int64",
+    "long": "int64",
+    "int": "int32",
+    "double": "double",
+    "ip": "ip",
+    "ip 타입": "ip",
+    "country": "country",
+    "datetime": "timestamp",
+    "number[]": "int64[]",
+    "object[]": "string[]"
+  },
+  "notation_formats": {
+    "$comment": "표준 타입이 timestamp인 표기를 어떤 형식으로 읽는지. 매핑되지 않고 장비 고유 필드로 남는 칸도 타입대로 읽히게 하려고 둔다. 형식 이름은 model/transforms.json의 time.formats와 같은 집합이다.",
+    "datetime": "basic_iso_ms"
+  },
+  "notation_notes": {
+    "숫자": "원천에서 포트·바이트·코드값이 모두 '숫자'다. 폭을 좁히면 값이 잘리므로 장비 고유 필드는 전부 int64로 둔다. 공통 모델 필드(포트 등)의 폭은 model/common-fields.json이 따로 선언한다.",
+    "object[]": "Aips_Event.mitre_attack 1건뿐이다. 값이 'id:count' 쌍의 쉼표 목록이므로 구조를 해석하지 않고 string[]으로 둔다. 구조화는 후속 작업이다.",
+    "number[]": "쉼표로 이어진 정수 목록(cwe, capec)이다.",
+    "datetime": "'20190528T111400.671' 꼴이다. 파서 정의의 time 변환이 epoch 마이크로초로 바꾼다."
+  },
+  "unmappable_notations": {
+    "유형": "표준 타입으로 매핑할 수 없다. 표기 자체가 뜻을 담고 있지 않다. 해당 필드는 type-overrides.json에 개별 결정을 적어야 하고, 적지 않으면 정규화가 실패한다."
+  }
+}

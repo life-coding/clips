@@ -1,0 +1,36 @@
+{
+  "$comment": "DPX 3171 공격 종료 로그 → 공통 모델. duration 칸은 단위가 원천에 적혀 있지 않아(example '1800000') 공통 duration_s로 올리지 않고 장비 고유 필드로 남긴다 — A1 결과 절의 남은 문제.",
+  "module": "Attack_End",
+  "module_label": "공격 종료(Attack_End)",
+  "parser": "dpx-csv-v3",
+  "category": "ddos",
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "date",
+        "time"
+      ],
+      "format": "yyyymmdd_hhmmss"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "attack_id",
+      "transform": "copy",
+      "from": "attack_id"
+    },
+    {
+      "target": "attack_phase",
+      "transform": "const",
+      "value": "end",
+      "reason": "모듈 자체가 공격 종료 로그다(logName '공격 종료')"
+    },
+    {
+      "target": "zone",
+      "transform": "copy",
+      "from": "zone_name"
+    }
+  ]
+}

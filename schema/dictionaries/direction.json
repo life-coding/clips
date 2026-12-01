@@ -1,0 +1,16 @@
+{
+  "$comment": "장비 방향 코드 → threat.direction 라벨.",
+  "version": 1,
+  "target_field": "direction",
+  "tables": {
+    "dpx_direction": {
+      "source": "log-schema.json dpxIps.direction.description: '( 0: Unknown, 1: Inbound, 2 : Outbound)'",
+      "key_type": "int64",
+      "values": { "0": "unknown", "1": "inbound", "2": "outbound" }
+    }
+  },
+  "known_gaps": [
+    "XTG 트래픽 로그의 direction은 '국가 기반 정책 매칭 방향(1 정방향/2 역방향/3 양방향)'이라 트래픽 방향이 아니다. 매핑하지 않고 장비 고유 필드로 남긴다.",
+    "tgIps.network_direction('ECES')와 Aips_Event.pkt_dir('EI')은 원천에 코드표가 없다. 매핑하지 않고 장비 고유 필드로 남긴다 (A1 결과 절의 남은 문제)."
+  ]
+}

@@ -1,0 +1,331 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "dpxIps",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1717752852000000,
+    "event_time_iso": "2024-06-07T09:34:12Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 4,
+    "module_id": 3020,
+    "schema_version": 1,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "version": "3",
+    "encrypt": "0",
+    "type": "2",
+    "count": "1",
+    "id": "4806bc",
+    "module_id": "3020",
+    "date": "20240607",
+    "time": "09:34:12",
+    "severity": "3",
+    "proto": "6",
+    "sip": "3.3.4.3",
+    "sport": "1334",
+    "dip": "1.1.6.1",
+    "dport": "50",
+    "pkt_len": "64",
+    "action": "3003",
+    "module_name": "DPX",
+    "reason": "2010",
+    "nif": "2",
+    "eth_proto": "800",
+    "smac": "00:00:03:00:02:00",
+    "ruleid": "1733650061",
+    "vlanid": "-1",
+    "msg": "sig_ddos_allow_tcp",
+    "slice_seconds": "0",
+    "threshold_packets": "0",
+    "threshold_bytes": "0",
+    "attack_rate": "0",
+    "zone_name": "Signature-based_Protection_Allow_ddos",
+    "direction": "1",
+    "zone_type": "1",
+    "summary_type": "0",
+    "real_sip": "0.0.0.0",
+    "threshold_requests": "0",
+    "rx_traffic_info": "0",
+    "method": "GET",
+    "host": "01.cafe.ahnlab.com",
+    "path": "BlogHome.nhn?directoryNo=0&currentPage=1&groupId=0",
+    "user_agent": "Mozilla/5.0 (Windows NT 6.3; WOW64; Trident/7.0; rv:11.0) like Gecko",
+    "hostname": "dpx-01"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "allow"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 3
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "3.3.4.3",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 1334
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "1.1.6.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 50
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 6
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "1733650061"
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "sig_ddos_allow_tcp"
+    },
+    {
+      "field_id": 2003,
+      "name": "direction",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "inbound"
+    },
+    {
+      "field_id": 2007,
+      "name": "url",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "BlogHome.nhn?directoryNo=0&currentPage=1&groupId=0"
+    },
+    {
+      "field_id": 103000,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 103001,
+      "name": "encrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 103002,
+      "name": "type",
+      "layer": "device",
+      "type": "string",
+      "value": "2"
+    },
+    {
+      "field_id": 103003,
+      "name": "count",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 103004,
+      "name": "id",
+      "layer": "device",
+      "type": "string",
+      "value": "4806bc"
+    },
+    {
+      "field_id": 103014,
+      "name": "pkt_len",
+      "layer": "device",
+      "type": "string",
+      "value": "64"
+    },
+    {
+      "field_id": 103017,
+      "name": "module_name",
+      "layer": "device",
+      "type": "string",
+      "value": "DPX"
+    },
+    {
+      "field_id": 103018,
+      "name": "reason",
+      "layer": "device",
+      "type": "string",
+      "value": "2010"
+    },
+    {
+      "field_id": 103019,
+      "name": "nif",
+      "layer": "device",
+      "type": "string",
+      "value": "2"
+    },
+    {
+      "field_id": 103020,
+      "name": "eth_proto",
+      "layer": "device",
+      "type": "string",
+      "value": "800"
+    },
+    {
+      "field_id": 103021,
+      "name": "smac",
+      "layer": "device",
+      "type": "string",
+      "value": "00:00:03:00:02:00"
+    },
+    {
+      "field_id": 103023,
+      "name": "vlanid",
+      "layer": "device",
+      "type": "string",
+      "value": "-1"
+    },
+    {
+      "field_id": 103027,
+      "name": "slice_seconds",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 103028,
+      "name": "threshold_packets",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 103029,
+      "name": "threshold_bytes",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 103030,
+      "name": "attack_rate",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 103031,
+      "name": "zone_name",
+      "layer": "device",
+      "type": "string",
+      "value": "Signature-based_Protection_Allow_ddos"
+    },
+    {
+      "field_id": 103034,
+      "name": "zone_type",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 103035,
+      "name": "summary_type",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 103036,
+      "name": "real_sip",
+      "layer": "device",
+      "type": "ip",
+      "value": "0.0.0.0",
+      "byte_length": 4
+    },
+    {
+      "field_id": 103037,
+      "name": "threshold_requests",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 103038,
+      "name": "rx_traffic_info",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 103043,
+      "name": "method",
+      "layer": "device",
+      "type": "string",
+      "value": "GET"
+    },
+    {
+      "field_id": 103044,
+      "name": "host",
+      "layer": "device",
+      "type": "string",
+      "value": "01.cafe.ahnlab.com"
+    },
+    {
+      "field_id": 103046,
+      "name": "user_agent",
+      "layer": "device",
+      "type": "string",
+      "value": "Mozilla/5.0 (Windows NT 6.3; WOW64; Trident/7.0; rv:11.0) like Gecko"
+    },
+    {
+      "field_id": 103048,
+      "name": "hostname",
+      "layer": "device",
+      "type": "string",
+      "value": "dpx-01"
+    }
+  ]
+}

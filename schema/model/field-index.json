@@ -1,0 +1,3601 @@
+{
+  "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다.",
+  "version": 1,
+  "schema_version": 1,
+  "names": [
+    {
+      "name": "action",
+      "kind": "common",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "app",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "app_name",
+      "kind": "alias",
+      "alias_of": "app",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "application_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_name",
+      "kind": "alias",
+      "alias_of": "app",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "application_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "application_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "applog_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "appname",
+      "kind": "alias",
+      "alias_of": "app",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "association_session_id",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "attack_id",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "ddos"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "attack_phase",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "ddos"
+      ]
+    },
+    {
+      "name": "attack_rate",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "attack_try_cnt",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "attackid",
+      "kind": "alias",
+      "alias_of": "attack_id",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "attackname",
+      "kind": "alias",
+      "alias_of": "signature",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "attackrate",
+      "kind": "alias",
+      "alias_of": "rate",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "avg_latency",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "block_action",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "block_reason",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "block_time",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "bytes",
+      "kind": "common",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "capec",
+      "kind": "device",
+      "types": [
+        "int64[]"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "category",
+      "kind": "common",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "category_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "category_name",
+      "kind": "alias",
+      "alias_of": "threat_category",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "cateid",
+      "kind": "alias",
+      "alias_of": "threat_category",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "count",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "csc_equipment_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "csc_equipment_ip",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "csc_institution_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "csc_institution_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "cve",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "cwe",
+      "kind": "device",
+      "types": [
+        "int64[]"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "data.count",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "ddos_filter_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "ddos_filter_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "ddos_policy_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "ddos_policy_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "delimiter",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "description",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "destination_cloud_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_cloud_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_country_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_domain_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_domain_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_external_feed",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_external_feed_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_floating_ip_address",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_geo_ip_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_interface",
+      "kind": "alias",
+      "alias_of": "dst_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "destination_ip_address",
+      "kind": "alias",
+      "alias_of": "dst_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "destination_ip_country_code",
+      "kind": "alias",
+      "alias_of": "dst_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "destination_mac",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_nat_country_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "destination_nat_ip_address",
+      "kind": "alias",
+      "alias_of": "nat_dst_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "destination_nat_port",
+      "kind": "alias",
+      "alias_of": "nat_dst_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "destination_port",
+      "kind": "alias",
+      "alias_of": "dst_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "destination_zone",
+      "kind": "alias",
+      "alias_of": "dst_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "detect_bytes",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "detect_count",
+      "kind": "alias",
+      "alias_of": "detect_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "detect_desc",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "detect_info",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "detect_information",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "detect_pkts",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "detour",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "device_id",
+      "kind": "common",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "device_type",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "dip",
+      "kind": "alias",
+      "alias_of": "dst_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "dip_cc",
+      "kind": "alias",
+      "alias_of": "dst_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "dip_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "dipcc",
+      "kind": "alias",
+      "alias_of": "dst_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "direction",
+      "kind": "category",
+      "types": [
+        "string",
+        "int64"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "dnat_cc",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "dnat_ip",
+      "kind": "alias",
+      "alias_of": "nat_dst_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "dnat_port",
+      "kind": "alias",
+      "alias_of": "nat_dst_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "dnat_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "dnatip",
+      "kind": "alias",
+      "alias_of": "nat_dst_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "dnatport",
+      "kind": "alias",
+      "alias_of": "nat_dst_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "dport",
+      "kind": "alias",
+      "alias_of": "dst_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "dst_asset_app",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "dst_asset_os",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "dst_country",
+      "kind": "common",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "dst_iface",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "dst_ip",
+      "kind": "common",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "dst_port",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "dst_service",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "dst_tep",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "dst_zone",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "duration",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End"
+      ]
+    },
+    {
+      "name": "duration_s",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "duser_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "duser_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "duser_team",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "encrypt",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End",
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "end_time",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "equip_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "equip_iP",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "eth_proto",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "eth_protocol",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "ether_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "ethernet_protocol",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "etime",
+      "kind": "device",
+      "types": [
+        "timestamp"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "event_time",
+      "kind": "common",
+      "types": [
+        "timestamp"
+      ]
+    },
+    {
+      "name": "file_content",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "file_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "file_reference",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "file_size",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "filter_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "fqdn_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "goup_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "group_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "header.count",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "header.type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "header_size",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "host",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "host_alias",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "host_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "host_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "hostname",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End"
+      ]
+    },
+    {
+      "name": "http_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "http_ver",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "httppath",
+      "kind": "alias",
+      "alias_of": "url",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "icmp_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "icmp_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End",
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "in_nic",
+      "kind": "alias",
+      "alias_of": "src_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "in_zone",
+      "kind": "alias",
+      "alias_of": "src_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "inbound_spi",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "inner_dport",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "inner_proto",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "inner_sport",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "innic",
+      "kind": "alias",
+      "alias_of": "src_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "inst_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "inst_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "institution_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "inzone",
+      "kind": "alias",
+      "alias_of": "src_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "ip_address_version",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "ip_ver",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "ips_action",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "ips_pid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "ips_sid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "ips_threat_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "kill_chain",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "leefversion",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "localetime",
+      "kind": "device",
+      "types": [
+        "timestamp"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "localstime",
+      "kind": "device",
+      "types": [
+        "timestamp"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "log_id",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "log_seq",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "logcompress",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "max_latency",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "method",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "mitre_attack",
+      "kind": "device",
+      "types": [
+        "string[]"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "module",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "module_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "module_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "nat_dst_ip",
+      "kind": "category",
+      "types": [
+        "ip"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "nat_dst_port",
+      "kind": "category",
+      "types": [
+        "int32"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "nat_id",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "nat_src_ip",
+      "kind": "category",
+      "types": [
+        "ip"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "nat_src_port",
+      "kind": "category",
+      "types": [
+        "int32"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "nat_type",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "network_direction",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "network_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "nif",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "offset",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "dpxIps",
+        "tgIps",
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "offset_payload",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "origin_filename",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "out_nic",
+      "kind": "alias",
+      "alias_of": "dst_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "out_zone",
+      "kind": "alias",
+      "alias_of": "dst_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "outbound_spi",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "outnic",
+      "kind": "alias",
+      "alias_of": "dst_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "outzone",
+      "kind": "alias",
+      "alias_of": "dst_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "oversig_detects",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "oversig_hits",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "oversig_rate",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "packet_frame_size",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_ips",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "packet_ownership",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "parent_ruleid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "pattern_size",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "dpxIps",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "patternsize",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "payload",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_ips",
+        "dpxIps",
+        "tgIps",
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "peer_rcvd_data",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "peer_rcvd_pkt",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "peer_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "peer_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "peer_sent_data",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "peer_sent_pkt",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "peer_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "peer_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "pkt_dir",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "pkt_len",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "pktid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "pkts",
+      "kind": "common",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "pol_reverse",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "policy",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "policy_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "policy_name",
+      "kind": "alias",
+      "alias_of": "policy",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "priority",
+      "kind": "alias",
+      "alias_of": "severity",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "product",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "profile",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "profile_id",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "profile_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "proto",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "protocol",
+      "kind": "alias",
+      "alias_of": "proto",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "proxy_session_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "public_dip",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "public_sip",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "rate",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "ddos"
+      ]
+    },
+    {
+      "name": "rcvd_data",
+      "kind": "alias",
+      "alias_of": "rx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "rcvd_pkt",
+      "kind": "alias",
+      "alias_of": "rx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "reaction",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "real_sip",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "reason",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "dpxIps",
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "reassembled",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "reassembled_offset",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "reassembled_patternsize",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "recv_time",
+      "kind": "common",
+      "types": [
+        "timestamp"
+      ]
+    },
+    {
+      "name": "referer",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "rule",
+      "kind": "common",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "ruleId",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "rule_id",
+      "kind": "alias",
+      "alias_of": "rule",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "ruleid",
+      "kind": "alias",
+      "alias_of": "rule",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "rx_bytes",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "traffic"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "rx_interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "rx_nif",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "rx_pkts",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "traffic"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "rx_traffic_info",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "rxbyte",
+      "kind": "alias",
+      "alias_of": "rx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "rxpacket",
+      "kind": "alias",
+      "alias_of": "rx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "s_mac",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "scateid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "sdwan_policy_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "sdwan_policy_interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "segment",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "sent_data",
+      "kind": "alias",
+      "alias_of": "tx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "sent_pk",
+      "kind": "alias",
+      "alias_of": "tx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "service",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ],
+      "modules": [
+        "security_ips",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "session_action",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "session_date",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "session_dir",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "session_id",
+      "kind": "common",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "session_state",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "session_time",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "sessionid",
+      "kind": "alias",
+      "alias_of": "session_id",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "severity",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "signature",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "signature_id",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "signature_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "signatureid",
+      "kind": "alias",
+      "alias_of": "signature_id",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "sip",
+      "kind": "alias",
+      "alias_of": "src_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "sip_cc",
+      "kind": "alias",
+      "alias_of": "src_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "sipcc",
+      "kind": "alias",
+      "alias_of": "src_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "site_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "slice_seconds",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "smac",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "snat_cc",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "snat_ip",
+      "kind": "alias",
+      "alias_of": "nat_src_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "snat_port",
+      "kind": "alias",
+      "alias_of": "nat_src_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "snatip",
+      "kind": "alias",
+      "alias_of": "nat_src_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "snatport",
+      "kind": "alias",
+      "alias_of": "nat_src_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "source_cloud_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_cloud_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_country_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_domain_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_domain_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_external_feed",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_external_feed_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_floating_ip_address",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_geo_ip_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_interface",
+      "kind": "alias",
+      "alias_of": "src_iface",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "source_ip_address",
+      "kind": "alias",
+      "alias_of": "src_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "source_ip_country_code",
+      "kind": "alias",
+      "alias_of": "src_country",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "source_mac",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "source_nat_country_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "source_nat_ip_address",
+      "kind": "alias",
+      "alias_of": "nat_src_ip",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "source_nat_port",
+      "kind": "alias",
+      "alias_of": "nat_src_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "source_port",
+      "kind": "alias",
+      "alias_of": "src_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "source_zone",
+      "kind": "alias",
+      "alias_of": "src_zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "sport",
+      "kind": "alias",
+      "alias_of": "src_port",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "src_asset_app",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "src_asset_os",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "src_country",
+      "kind": "common",
+      "types": [
+        "country"
+      ]
+    },
+    {
+      "name": "src_iface",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "src_ip",
+      "kind": "common",
+      "types": [
+        "ip"
+      ]
+    },
+    {
+      "name": "src_mac",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "src_port",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "src_service",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "src_tep",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "src_zone",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "traffic"
+      ]
+    },
+    {
+      "name": "ssl_decrypt",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "ssl_pol_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "ssl_vpn_status",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "start_time",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "state",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "state_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "sub_reason",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "summary_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End"
+      ]
+    },
+    {
+      "name": "suser_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "suser_team",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "szone",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "szone_group",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "szone_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "tcp_flag",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "tcp_flag_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "tenant_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ]
+    },
+    {
+      "name": "threat_category",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "threshold_bytes",
+      "kind": "category",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "categories": [
+        "ddos"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "threshold_packets",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "threshold_pkts",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "ddos"
+      ]
+    },
+    {
+      "name": "threshold_requests",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "thresholdpackets",
+      "kind": "alias",
+      "alias_of": "threshold_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "total_rx_bytes",
+      "kind": "alias",
+      "alias_of": "rx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "total_rx_pkts",
+      "kind": "alias",
+      "alias_of": "rx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "total_tx_bytes",
+      "kind": "alias",
+      "alias_of": "tx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "total_tx_pkts",
+      "kind": "alias",
+      "alias_of": "tx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "tx_bytes",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "traffic"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "tx_interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_ips"
+      ]
+    },
+    {
+      "name": "tx_nif",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "tgIps"
+      ]
+    },
+    {
+      "name": "tx_pkts",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "traffic"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "txbyte",
+      "kind": "alias",
+      "alias_of": "tx_bytes",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "txpacket",
+      "kind": "alias",
+      "alias_of": "tx_pkts",
+      "types": [
+        "int64"
+      ]
+    },
+    {
+      "name": "type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "url",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ]
+    },
+    {
+      "name": "user",
+      "kind": "common",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "user_agent",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "user_id",
+      "kind": "alias",
+      "alias_of": "user",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "user_obj_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny"
+      ]
+    },
+    {
+      "name": "user_sid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "v_data",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "vendor",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "version",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End",
+        "tgFirewallAllow",
+        "tgFirewallBlock",
+        "tgIps",
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "virtual_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "vlan_id",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "vlanid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "tgIps"
+      ]
+    },
+    {
+      "name": "vs_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips",
+        "tgFirewallAllow",
+        "tgFirewallBlock"
+      ]
+    },
+    {
+      "name": "vs_uid",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow",
+        "traffic_deny",
+        "security_ips"
+      ]
+    },
+    {
+      "name": "vulnerability_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_Event"
+      ]
+    },
+    {
+      "name": "zone",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "ddos"
+      ]
+    },
+    {
+      "name": "zone_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps"
+      ]
+    },
+    {
+      "name": "zone_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxIps",
+        "Attack_Start",
+        "Attack_End"
+      ]
+    },
+    {
+      "name": "zonename",
+      "kind": "alias",
+      "alias_of": "zone",
+      "types": [
+        "string"
+      ]
+    },
+    {
+      "name": "ztna_device_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_device_serial_number",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_manager_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_obj",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_obj_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_os_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_server_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    },
+    {
+      "name": "ztna_server_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "traffic_allow"
+      ]
+    }
+  ]
+}

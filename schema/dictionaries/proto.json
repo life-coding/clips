@@ -1,0 +1,43 @@
+{
+  "$comment": "프로토콜 → IANA 프로토콜 번호. 공통 모델 proto는 코드값(번호)이다. 번호를 주는 장비는 그대로 쓰고, 라벨을 주는 장비(AIPS)만 표로 바꾼다. 라벨→번호 표에 없는 값은 proto를 담지 않고 원래 값을 보존한다.",
+  "version": 1,
+  "target_field": "proto",
+  "tables": {
+    "proto_labels": {
+      "source": "log-schema.json security_ips.protocol.description: '0-IP, 1-ICMP, 6-TCP, 17-UDP, 41-IPv6'. 그 밖의 번호는 IANA Assigned Internet Protocol Numbers를 따른다.",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "IP": 0,
+        "ICMP": 1,
+        "IGMP": 2,
+        "TCP": 6,
+        "UDP": 17,
+        "IPV6": 41,
+        "GRE": 47,
+        "ESP": 50,
+        "AH": 51,
+        "ICMPV6": 58,
+        "SCTP": 132
+      },
+      "$comment": "라벨로 프로토콜을 주는 장비(AIPS)를 위한 표. 번호로 주는 장비는 copy 변환으로 그대로 담는다."
+    }
+  },
+  "names": {
+    "$comment": "번호 → 표시 라벨. web과 ClickHouse Dictionary가 이 방향을 쓴다 (ADR-0009 콘텐츠 표: 코드값 사전).",
+    "0": "IP",
+    "1": "ICMP",
+    "2": "IGMP",
+    "6": "TCP",
+    "17": "UDP",
+    "41": "IPv6",
+    "47": "GRE",
+    "50": "ESP",
+    "51": "AH",
+    "58": "ICMPv6",
+    "132": "SCTP"
+  },
+  "known_gaps": [
+    "AIPS proto 설명은 'TCP/UDP 등'까지만 적혀 있다. 표에 없는 라벨(예: 'ETC')은 proto를 비우고 원래 값을 'raw.proto'로 보존한다."
+  ]
+}

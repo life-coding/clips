@@ -1,0 +1,799 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "Aips_Event",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1559042040671000,
+    "event_time_iso": "2019-05-28T11:14:00.671Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 5,
+    "module_id": 1000004,
+    "schema_version": 1,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "leefversion": "LEEF:2.0",
+    "vendor": "AhnLab",
+    "product": "AIPS",
+    "version": "1.0",
+    "eventid": "event",
+    "device_id": "70b1de",
+    "stime": "20190528T111400.671",
+    "etime": "20190528T111401.571",
+    "sid": "10000073002",
+    "user_sid": "9999",
+    "attackname": "Daum.Access",
+    "cateid": "Anomaly Protocol",
+    "scateid": "UDP Anomaly",
+    "module": "IPS",
+    "priority": "Very_HIGH",
+    "ether_type": "IPv4",
+    "src_ip": "192.168.81.104",
+    "src_country": "AU",
+    "src_mac": "00:29:29:99:49:79",
+    "dst_ip": "203.133.167.81",
+    "dst_country": "KR",
+    "src_service": "210.1.2.3",
+    "dst_service": "52822",
+    "src_port": "80",
+    "dst_port": "443",
+    "proto": "TCP",
+    "attack_try_cnt": "1",
+    "detect_pkts": "1",
+    "detect_bytes": "571",
+    "block": "ALLOW",
+    "block_action": "PACKET",
+    "block_time": "1",
+    "reaction": "NONE",
+    "szone": "default",
+    "szone_group": "1",
+    "szone_id": "defaultGroup",
+    "interface": "eth1",
+    "segment": "SEG/0",
+    "sessionid": "2711979514769965316",
+    "pktid": "2711979514769967714",
+    "detour": "NONE",
+    "ssl_decrypt": "NONE",
+    "pkt_dir": "EI",
+    "session_dir": "NONE",
+    "logcompress": "Lvl1",
+    "payload": "33 33 ff 00 00 01 08 62 66 4d 54 df 86 dd 60 00 00 00 00 20 3a ff 20 01 00 00 .......",
+    "v_data": "v_data=124, src_service=NONE dst_service=NONE offset=428|421 patternsize=14|21 reassembled_offset=374|367 reassembled_patternsize=14|21",
+    "max_latency": "2",
+    "avg_latency": "24",
+    "oversig_hits": "1",
+    "oversig_detects": "1",
+    "oversig_rate": "5.1",
+    "offset": "50",
+    "patternsize": "8",
+    "host_name": "AIPS01",
+    "host_alias": "SANJABU",
+    "file_name": "168296.exe",
+    "file_size": "1024",
+    "vulnerability_id": "1241",
+    "suser_id": "Ahnlab.Jang",
+    "suser_name": "김안랩",
+    "suser_team": "AIPS",
+    "duser_id": "Chulsoo.Kim",
+    "duser_name": "김철수",
+    "duser_team": "TMS",
+    "src_asset_os": "Windows 10",
+    "src_asset_app": "Chrome",
+    "dst_asset_os": "Linux",
+    "dst_asset_app": "Firefox",
+    "icmp_type": "100",
+    "icmp_code": "30",
+    "origin_filename": "168296.exe",
+    "file_reference": "http: / 20.20.20.1/168296.exe",
+    "src_tep": "10.10.10.10",
+    "dst_tep": "10.10.10.20",
+    "cve": "CVE-2017-12490",
+    "http_code": "404",
+    "virtual_id": "100",
+    "localstime": "20190528T111400.671",
+    "localetime": "20190528T111400.671",
+    "http_ver": "0",
+    "inner_sport": "8080",
+    "inner_dport": "80",
+    "inner_proto": "TCP",
+    "reassembled": "1MOyoQIABAAAAA ..",
+    "reassembled_offset": "5|1465|2925",
+    "reassembled_patternsize": "6|5|6",
+    "cwe": "74",
+    "capec": "3,6,7,8,9,10,13,14,24,28,34,42,43,45,46,47,51,52,53,64,67,71,72,76,78,79,80,83,84,101,105,108,120,135,250,267,273",
+    "mitre_attack": "1562003:5,1574006:4,1574007:4",
+    "kill_chain": "Exploitation"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "detect"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.168.81.104",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 80
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "AU"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "203.133.167.81",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 443
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "KR"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 6
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "Ahnlab.Jang"
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "Daum.Access"
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "2711979514769965316"
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Daum.Access"
+    },
+    {
+      "field_id": 2001,
+      "name": "signature_id",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 10000073002
+    },
+    {
+      "field_id": 2002,
+      "name": "threat_category",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Anomaly Protocol"
+    },
+    {
+      "field_id": 2005,
+      "name": "detect_pkts",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 2006,
+      "name": "detect_bytes",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 571
+    },
+    {
+      "field_id": 109000,
+      "name": "leefversion",
+      "layer": "device",
+      "type": "string",
+      "value": "LEEF:2.0"
+    },
+    {
+      "field_id": 109001,
+      "name": "vendor",
+      "layer": "device",
+      "type": "string",
+      "value": "AhnLab"
+    },
+    {
+      "field_id": 109002,
+      "name": "product",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 109003,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0"
+    },
+    {
+      "field_id": 109006,
+      "name": "device_id",
+      "layer": "device",
+      "type": "string",
+      "value": "70b1de"
+    },
+    {
+      "field_id": 109008,
+      "name": "etime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042041571000,
+      "value_iso": "2019-05-28T11:14:01.571Z"
+    },
+    {
+      "field_id": 109010,
+      "name": "user_sid",
+      "layer": "device",
+      "type": "string",
+      "value": "9999"
+    },
+    {
+      "field_id": 109013,
+      "name": "scateid",
+      "layer": "device",
+      "type": "string",
+      "value": "UDP Anomaly"
+    },
+    {
+      "field_id": 109014,
+      "name": "module",
+      "layer": "device",
+      "type": "string",
+      "value": "IPS"
+    },
+    {
+      "field_id": 109016,
+      "name": "ether_type",
+      "layer": "device",
+      "type": "string",
+      "value": "IPv4"
+    },
+    {
+      "field_id": 109019,
+      "name": "src_mac",
+      "layer": "device",
+      "type": "string",
+      "value": "00:29:29:99:49:79"
+    },
+    {
+      "field_id": 109022,
+      "name": "src_service",
+      "layer": "device",
+      "type": "string",
+      "value": "210.1.2.3"
+    },
+    {
+      "field_id": 109023,
+      "name": "dst_service",
+      "layer": "device",
+      "type": "string",
+      "value": "52822"
+    },
+    {
+      "field_id": 109027,
+      "name": "attack_try_cnt",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 109031,
+      "name": "block_action",
+      "layer": "device",
+      "type": "string",
+      "value": "PACKET"
+    },
+    {
+      "field_id": 109032,
+      "name": "block_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 109033,
+      "name": "reaction",
+      "layer": "device",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 109034,
+      "name": "szone",
+      "layer": "device",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 109035,
+      "name": "szone_group",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 109036,
+      "name": "szone_id",
+      "layer": "device",
+      "type": "string",
+      "value": "defaultGroup"
+    },
+    {
+      "field_id": 109037,
+      "name": "interface",
+      "layer": "device",
+      "type": "string",
+      "value": "eth1"
+    },
+    {
+      "field_id": 109038,
+      "name": "segment",
+      "layer": "device",
+      "type": "string",
+      "value": "SEG/0"
+    },
+    {
+      "field_id": 109040,
+      "name": "pktid",
+      "layer": "device",
+      "type": "string",
+      "value": "2711979514769967714"
+    },
+    {
+      "field_id": 109041,
+      "name": "detour",
+      "layer": "device",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 109042,
+      "name": "ssl_decrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 109043,
+      "name": "pkt_dir",
+      "layer": "device",
+      "type": "string",
+      "value": "EI"
+    },
+    {
+      "field_id": 109044,
+      "name": "session_dir",
+      "layer": "device",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 109045,
+      "name": "logcompress",
+      "layer": "device",
+      "type": "string",
+      "value": "Lvl1"
+    },
+    {
+      "field_id": 109046,
+      "name": "payload",
+      "layer": "device",
+      "type": "string",
+      "value": "33 33 ff 00 00 01 08 62 66 4d 54 df 86 dd 60 00 00 00 00 20 3a ff 20 01 00 00 ......."
+    },
+    {
+      "field_id": 109047,
+      "name": "v_data",
+      "layer": "device",
+      "type": "string",
+      "value": "v_data=124, src_service=NONE dst_service=NONE offset=428|421 patternsize=14|21 reassembled_offset=374|367 reassembled_patternsize=14|21"
+    },
+    {
+      "field_id": 109048,
+      "name": "max_latency",
+      "layer": "device",
+      "type": "double",
+      "value": 2.0
+    },
+    {
+      "field_id": 109049,
+      "name": "avg_latency",
+      "layer": "device",
+      "type": "double",
+      "value": 24.0
+    },
+    {
+      "field_id": 109050,
+      "name": "oversig_hits",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 109051,
+      "name": "oversig_detects",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 109052,
+      "name": "oversig_rate",
+      "layer": "device",
+      "type": "double",
+      "value": 5.1
+    },
+    {
+      "field_id": 109053,
+      "name": "offset",
+      "layer": "device",
+      "type": "string",
+      "value": "50"
+    },
+    {
+      "field_id": 109054,
+      "name": "patternsize",
+      "layer": "device",
+      "type": "string",
+      "value": "8"
+    },
+    {
+      "field_id": 109055,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS01"
+    },
+    {
+      "field_id": 109056,
+      "name": "host_alias",
+      "layer": "device",
+      "type": "string",
+      "value": "SANJABU"
+    },
+    {
+      "field_id": 109057,
+      "name": "file_name",
+      "layer": "device",
+      "type": "string",
+      "value": "168296.exe"
+    },
+    {
+      "field_id": 109058,
+      "name": "file_size",
+      "layer": "device",
+      "type": "string",
+      "value": "1024"
+    },
+    {
+      "field_id": 109060,
+      "name": "vulnerability_id",
+      "layer": "device",
+      "type": "string",
+      "value": "1241"
+    },
+    {
+      "field_id": 109062,
+      "name": "suser_name",
+      "layer": "device",
+      "type": "string",
+      "value": "김안랩"
+    },
+    {
+      "field_id": 109063,
+      "name": "suser_team",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 109064,
+      "name": "duser_id",
+      "layer": "device",
+      "type": "string",
+      "value": "Chulsoo.Kim"
+    },
+    {
+      "field_id": 109065,
+      "name": "duser_name",
+      "layer": "device",
+      "type": "string",
+      "value": "김철수"
+    },
+    {
+      "field_id": 109066,
+      "name": "duser_team",
+      "layer": "device",
+      "type": "string",
+      "value": "TMS"
+    },
+    {
+      "field_id": 109067,
+      "name": "src_asset_os",
+      "layer": "device",
+      "type": "string",
+      "value": "Windows 10"
+    },
+    {
+      "field_id": 109068,
+      "name": "src_asset_app",
+      "layer": "device",
+      "type": "string",
+      "value": "Chrome"
+    },
+    {
+      "field_id": 109069,
+      "name": "dst_asset_os",
+      "layer": "device",
+      "type": "string",
+      "value": "Linux"
+    },
+    {
+      "field_id": 109070,
+      "name": "dst_asset_app",
+      "layer": "device",
+      "type": "string",
+      "value": "Firefox"
+    },
+    {
+      "field_id": 109071,
+      "name": "icmp_type",
+      "layer": "device",
+      "type": "string",
+      "value": "100"
+    },
+    {
+      "field_id": 109072,
+      "name": "icmp_code",
+      "layer": "device",
+      "type": "string",
+      "value": "30"
+    },
+    {
+      "field_id": 109073,
+      "name": "origin_filename",
+      "layer": "device",
+      "type": "string",
+      "value": "168296.exe"
+    },
+    {
+      "field_id": 109074,
+      "name": "file_reference",
+      "layer": "device",
+      "type": "string",
+      "value": "http: / 20.20.20.1/168296.exe"
+    },
+    {
+      "field_id": 109075,
+      "name": "src_tep",
+      "layer": "device",
+      "type": "string",
+      "value": "10.10.10.10"
+    },
+    {
+      "field_id": 109076,
+      "name": "dst_tep",
+      "layer": "device",
+      "type": "string",
+      "value": "10.10.10.20"
+    },
+    {
+      "field_id": 109077,
+      "name": "cve",
+      "layer": "device",
+      "type": "string",
+      "value": "CVE-2017-12490"
+    },
+    {
+      "field_id": 109078,
+      "name": "http_code",
+      "layer": "device",
+      "type": "string",
+      "value": "404"
+    },
+    {
+      "field_id": 109079,
+      "name": "virtual_id",
+      "layer": "device",
+      "type": "string",
+      "value": "100"
+    },
+    {
+      "field_id": 109080,
+      "name": "localstime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042040671000,
+      "value_iso": "2019-05-28T11:14:00.671Z"
+    },
+    {
+      "field_id": 109081,
+      "name": "localetime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042040671000,
+      "value_iso": "2019-05-28T11:14:00.671Z"
+    },
+    {
+      "field_id": 109082,
+      "name": "http_ver",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 109083,
+      "name": "inner_sport",
+      "layer": "device",
+      "type": "string",
+      "value": "8080"
+    },
+    {
+      "field_id": 109084,
+      "name": "inner_dport",
+      "layer": "device",
+      "type": "string",
+      "value": "80"
+    },
+    {
+      "field_id": 109085,
+      "name": "inner_proto",
+      "layer": "device",
+      "type": "string",
+      "value": "TCP"
+    },
+    {
+      "field_id": 109086,
+      "name": "reassembled",
+      "layer": "device",
+      "type": "string",
+      "value": "1MOyoQIABAAAAA .."
+    },
+    {
+      "field_id": 109087,
+      "name": "reassembled_offset",
+      "layer": "device",
+      "type": "string",
+      "value": "5|1465|2925"
+    },
+    {
+      "field_id": 109088,
+      "name": "reassembled_patternsize",
+      "layer": "device",
+      "type": "string",
+      "value": "6|5|6"
+    },
+    {
+      "field_id": 109089,
+      "name": "cwe",
+      "layer": "device",
+      "type": "int64[]",
+      "value": [
+        "74"
+      ]
+    },
+    {
+      "field_id": 109090,
+      "name": "capec",
+      "layer": "device",
+      "type": "int64[]",
+      "value": [
+        "3",
+        "6",
+        "7",
+        "8",
+        "9",
+        "10",
+        "13",
+        "14",
+        "24",
+        "28",
+        "34",
+        "42",
+        "43",
+        "45",
+        "46",
+        "47",
+        "51",
+        "52",
+        "53",
+        "64",
+        "67",
+        "71",
+        "72",
+        "76",
+        "78",
+        "79",
+        "80",
+        "83",
+        "84",
+        "101",
+        "105",
+        "108",
+        "120",
+        "135",
+        "250",
+        "267",
+        "273"
+      ]
+    },
+    {
+      "field_id": 109091,
+      "name": "mitre_attack",
+      "layer": "device",
+      "type": "string[]",
+      "value": [
+        "1562003:5",
+        "1574006:4",
+        "1574007:4"
+      ]
+    },
+    {
+      "field_id": 109092,
+      "name": "kill_chain",
+      "layer": "device",
+      "type": "string",
+      "value": "Exploitation"
+    }
+  ]
+}

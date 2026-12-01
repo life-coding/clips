@@ -2450,7 +2450,7 @@
 
       {"section":"data","fieldName":"summary_type","displayName":"Zone 요약 유형","searchIndex":"summarytype","type":"string","mapper":"SummarytypeMapper","example":"0","description":"개별 Zone (0), Total Zone (1), IPv4 Total(1), IPv6 Total(1)"}, 
 
-      {"section":"data","fieldName":"real_sip","displayName":"Real IP 주소","searchIndex":"realsip","type":"ip","example":"0.0.0.ㅣ0","description":"XFF 헤더 출발IP"}, 
+      {"section":"data","fieldName":"real_sip","displayName":"Real IP 주소","searchIndex":"realsip","type":"ip","example":"0.0.0.0","description":"XFF 헤더 출발IP"}, 
 
       {"section":"data","fieldName":"threshold_requests","searchIndex":"thresholdrequests","type":"string","example":"0","description":"탐지 기준 requests"}, 
 

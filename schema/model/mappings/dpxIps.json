@@ -1,0 +1,26 @@
+{
+  "$comment": "DPX 3020 IPS·DDoS 탐지 로그 → 공통 모델. 카테고리는 threat다(A1 작업 문서의 카테고리 표). 그래서 이 모듈의 attack_id·attack_rate·threshold_* 는 ddos 카테고리 필드가 아니라 장비 고유 필드로 남는다 — 카테고리 필드는 그 카테고리 안에서만 쓴다.",
+  "module": "dpxIps",
+  "module_label": "IPS 로그(dpxIps)",
+  "parser": "dpx-csv-v3",
+  "category": "threat",
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time", "millisec"], "format": "yyyymmdd_hhmmss" },
+    { "target": "action", "transform": "dict", "from": "action", "table": "dpx_action", "on_unknown": "keep_raw" },
+    { "target": "severity", "transform": "dict", "from": "severity", "table": "sev_desc5", "on_unknown": "keep_raw" },
+    { "target": "src_ip", "transform": "copy", "from": "sip" },
+    { "target": "src_port", "transform": "copy", "from": "sport" },
+    { "target": "src_country", "transform": "copy", "from": "src_country" },
+    { "target": "dst_ip", "transform": "copy", "from": "dip" },
+    { "target": "dst_port", "transform": "copy", "from": "dport" },
+    { "target": "dst_country", "transform": "copy", "from": "dst_country" },
+    { "target": "proto", "transform": "copy", "from": "proto" },
+    { "target": "user", "transform": "copy", "from": "user" },
+    { "target": "rule", "transform": "copy", "from": "ruleid" }
+  ],
+  "category_fields": [
+    { "target": "signature", "transform": "copy", "from": "msg" },
+    { "target": "direction", "transform": "dict", "from": "direction", "table": "dpx_direction", "on_unknown": "keep_raw" },
+    { "target": "url", "transform": "copy", "from": "path" }
+  ]
+}
