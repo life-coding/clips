@@ -30,6 +30,8 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 대기 | – |
 | [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
 | [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 대기 (C3·S2 후) | – |
+| [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 대기 (C4 후) | – |
+| [S3](S3.md) | spec 문구: event_time 대체 규칙, HTTP 수집 200의 의미 | 기반(spec) | 대기 | – |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 대기 | – |
 | [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
@@ -82,6 +84,7 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 - 1절 1번(severity 코드표)은 확인되어 A2에 반영 중이다.
 - **C3(소비자 런너)가 D·E·F·G 저장 경로의 선행이다.** `store-writer.md`가 런너를 C의 일로 정했는데 C1에 없었다. 저장소마다 런너를 따로 만들면 offset·재시도 규칙이 달라져 비교가 공정하지 않다.
 - 공유 인프라(ClickHouse·PostgreSQL)는 lead가 `docker compose`로 띄워 둔다. `paseo.json`의 `infra` 스크립트는 bash라 Windows에서 돌지 않는다(남은 문제).
+- **D1 중 결정(2026-12-02)**: ① HTTP 수집 200은 요청의 줄이 `Commit()`까지 성공한 범위만 accepted(그 밖은 `unprocessed_from_line`/503). ② event_time을 알 수 없으면 ingest가 recv_time으로 채우고 기존 플래그로 구분(새 플래그 없음). E1도 같은 규칙. 문구는 S3.
 - F9는 **DDL PR을 먼저** 올린다. D1·E1의 ClickHouse 저장 부분이 그것을 기다린다.
 - `.gitattributes`로 줄바꿈을 LF로 고정했다(#34). Windows에서 생성물 최신성 테스트가 CRLF로 깨지던 문제.
 - `go.work`에 `./schema/gen/go`는 이미 들어가 있다(A1 남은 문제 1 해결됨).
