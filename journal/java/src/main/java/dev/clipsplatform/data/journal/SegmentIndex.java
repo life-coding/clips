@@ -105,6 +105,16 @@ final class SegmentIndex {
         return entries.size();
     }
 
+    /** 항목들(블록 순서). 수정할 수 없는 목록이다. writer 복구가 재사용한다. */
+    List<IndexEntry> entries() {
+        return java.util.Collections.unmodifiableList(entries);
+    }
+
+    /** 색인이 아는 마지막 블록 다음 offset. 항목이 없으면 {@code base_offset}이다. */
+    long nextOffset() {
+        return entries.isEmpty() ? baseOffset : entries.get(entries.size() - 1).nextOffset();
+    }
+
     /**
      * 색인이 아는 블록 영역의 끝.
      *

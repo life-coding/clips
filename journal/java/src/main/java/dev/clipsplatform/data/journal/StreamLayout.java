@@ -118,6 +118,46 @@ public final class StreamLayout {
         return null;
     }
 
+    /** {@code performance} 모드라 spill 위치가 있는지. */
+    boolean hasSpill() {
+        return spillRoot != null;
+    }
+
+    /**
+     * 위치의 스트림 디렉터리({@code <root>/<stream>}). spill이 없는데 {@link Location#SPILL}을
+     * 물으면 {@code null}이다.
+     */
+    Path streamDir(Location location) {
+        return location == Location.SPILL ? spillRoot : primaryRoot;
+    }
+
+    /** 위치의 {@code segments/} 디렉터리. spill이 없으면 {@code SPILL}에 대해 {@code null}. */
+    Path segmentsDir(Location location) {
+        Path root = streamDir(location);
+        return root == null ? null : segmentsDir(root);
+    }
+
+    /** 위치의 {@code .seg} 경로. 이름은 숫자({@code base_offset})에서만 만든다 (§2). */
+    Path segmentPath(Location location, long baseOffset) {
+        return segmentsDir(streamDir(location)).resolve(JournalNames.segmentFileName(baseOffset));
+    }
+
+    /** 위치의 {@code .idx} 경로. */
+    Path indexPath(Location location, long baseOffset) {
+        return indexPath(streamDir(location), baseOffset);
+    }
+
+    /**
+     * writer 잠금 파일({@code <primary>/<stream>/writer.lock}).
+     *
+     * <p>스트림 디렉터리 하나에 writer는 하나뿐이어야 한다 ({@code streams.md} §1). Java writer는
+     * 이 파일에 OS 잠금을 걸어 두 번째 writer를 막는다({@link JournalWriter} 참고). {@code head}처럼
+     * primary에만 둔다.
+     */
+    Path writerLockPath() {
+        return primaryRoot.resolve("writer.lock");
+    }
+
     private void collectSegments(Path dir, Location location, List<SegmentRef> into)
             throws IOException {
         if (!Files.isDirectory(dir)) {

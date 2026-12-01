@@ -35,6 +35,22 @@ tasks.withType<Test>().configureEach {
         rootProject.file("journal/testdata").absolutePath,
     )
 
+    // Java writer가 쓴 언어 호환 픽스처(C4). Go reader가 읽는 쪽이라 journal/go/testdata에 둔다.
+    // JavaWrittenFixtureTest가 지금 writer 출력과 바이트 비교해 낡지 않았는지 지키고, 다시 만들 때는
+    // `./gradlew :journal:java:test --tests '*JavaWrittenFixtureTest*' -PupdateJavaFixture=true`.
+    systemProperty(
+        "clips.journal.javaFixtureDir",
+        rootProject.file("journal/go/testdata").absolutePath,
+    )
+    if (providers.gradleProperty("updateJavaFixture").orNull == "true") {
+        systemProperty("clips.journal.updateJavaFixture", "true")
+        outputs.upToDateWhen { false }
+    }
+    // fileTree는 디렉터리가 아직 없어도(처음 만들 때) 입력으로 받는다.
+    inputs.files(rootProject.fileTree("journal/go/testdata/java-written-v1"))
+        .withPropertyName("javaFixture")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
     // RecordProtoFieldNumberTest가 디코더 상수를 대조할 기준(spec/journal/record.proto)을 찾는다.
     // schema:generator의 clips.specDir과 같은 이름·방식이다. spec/은 읽기만 한다.
     systemProperty(

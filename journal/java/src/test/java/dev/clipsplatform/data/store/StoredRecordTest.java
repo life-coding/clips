@@ -60,6 +60,20 @@ class StoredRecordTest {
                         problems.add("IP 배열을 재사용하지 않는다");
                     }
                 }
+                if (cursor.type() == FieldType.STRING_LIST) {
+                    try {
+                        cursor.stringListValue(cursor.stringListSize());
+                        problems.add("str_list 범위 밖 인덱스에 예외가 없다");
+                    } catch (IndexOutOfBoundsException expected) {
+                        // 범위 밖은 예외여야 한다.
+                    }
+                    try {
+                        cursor.int64ListSize();
+                        problems.add("STRING_LIST를 int64ListSize로 읽었는데 예외가 없다");
+                    } catch (IllegalStateException expected) {
+                        // 종류가 다른 접근자는 예외여야 한다.
+                    }
+                }
                 if (cursor.type() == FieldType.STRING) {
                     try {
                         cursor.longValue();
@@ -138,8 +152,9 @@ class StoredRecordTest {
                                 500 + i,
                                 i == 10 ? 2 : 1,
                                 i)
-                + " | 10:INT64=%d 20:STRING=세션-%d 30:IP=10.0.0.%d 31:IP=%s 40:BOOL=%b 50:DOUBLE=%s 60:TIMESTAMP=%d 80:STRING_LIST 90:INT64_LIST"
-                        .formatted(i - 5, i, i, ipv6, i % 2 == 0, Double.toString(i * 0.5), StoreFixture.CLOCK_US + i);
+                + " | 10:INT64=%d 20:STRING=세션-%d 30:IP=10.0.0.%d 31:IP=%s 40:BOOL=%b 50:DOUBLE=%s 60:TIMESTAMP=%d 80:STRING_LIST=[a%d,] 90:INT64_LIST=[%d,-1]"
+                        .formatted(i - 5, i, i, ipv6, i % 2 == 0, Double.toString(i * 0.5), StoreFixture.CLOCK_US + i,
+                                i, i);
     }
 
     private static String describe(StoredRecord record) {
@@ -168,8 +183,21 @@ class StoredRecordTest {
                 case BOOL -> out.append('=').append(cursor.boolValue());
                 case IP -> out.append('=').append(formatIp(cursor.ipValue()));
                 case TIMESTAMP -> out.append('=').append(cursor.timestampMicrosValue());
-                case STRING_LIST, INT64_LIST -> {
-                    // v0 FieldCursor에는 리스트 값 접근자가 없다(C3 결과 절). 종류만 본다.
+                case STRING_LIST -> {
+                    // 원소를 다 받은 뒤에 문자열로 바꾼다. 앞 원소가 뒤 원소 호출에 덮어쓰이지 않아야 한다
+                    // (다음 next()까지 유효, store-writer.md §2).
+                    List<CharSequence> values = new ArrayList<>();
+                    for (int k = 0; k < cursor.stringListSize(); k++) {
+                        values.add(cursor.stringListValue(k));
+                    }
+                    out.append("=[").append(String.join(",", values)).append(']');
+                }
+                case INT64_LIST -> {
+                    out.append("=[");
+                    for (int k = 0; k < cursor.int64ListSize(); k++) {
+                        out.append(k == 0 ? "" : ",").append(cursor.int64ListValue(k));
+                    }
+                    out.append(']');
                 }
             }
         }

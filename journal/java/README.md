@@ -1,7 +1,8 @@
 # journal/java
 
-Journal **reader** (Java). Go writer가 쓴 세그먼트를 읽는다. realtime과 store-lucene이 쓴다.
-형식은 [`spec/journal`](../../spec/journal)을 따른다. 구현 작업: [C1](../../docs/plan/tasks/C1.md).
+Journal **reader**와 **writer** (Java). reader는 realtime·store-lucene이, writer는 ingest-java(E1)가 쓴다.
+형식은 [`spec/journal`](../../spec/journal)을 따른다. 구현 작업: [C1](../../docs/plan/tasks/C1.md)(reader),
+[C4](../../docs/plan/tasks/C4.md)(writer, `FieldCursor` 목록 접근자).
 
 디렉터리 구조·설정 키·측정값은 [`journal/README.md`](../README.md)에 있다.
 여기에는 **Java 쪽 설계 결정**만 적는다.
@@ -110,6 +111,86 @@ Java 소비자가 같은 스트림에서 번갈아 돌 수 있다.
 rename이 원자적이므로 부분 갱신이 보이지 않는다. **쓰기 경로이므로 close 오류를 삼키지
 않는다** — 삼키면 디스크에 안 내려간 것을 성공으로 보고하게 된다.
 
+## writer (C4)
+
+Go writer(`journal/go`)와 **같은 바이트를 쓰고 같은 규칙으로 동작한다.** ingest 언어 비교(D1)를 "수신 → Journal
+→ 저장" 전 구간에서 같은 조건으로 하기 위해서다. 동작의 기준은 Go `writer.go`·`recovery.go`·`retention.go`이고,
+설정 키(`data.journal.*`)·기본값·검증 메시지도 Go `config.go`·`settings.go`와 같다.
+
+```java
+WriterConfig cfg = WriterConfig.fromSettings("received", settings);   // data.journal.* 맵 (Go LoadConfig와 같은 문법)
+// 또는 WriterConfig.builder(Path.of("/dev/shm/clips/journal"), "received").spillRoot(...).build()
+
+JournalRecordBuilder rec = new JournalRecordBuilder();                 // 생산자 스레드마다 하나, 재사용
+try (JournalWriter writer = JournalWriter.open(cfg)) {                 // 열면서 복구한다
+    rec.reset()
+       .eventTimeUs(eventUs).recvTimeUs(nowUs).moduleId(2101).schemaVersion(1)
+       .raw(recvBuf, lineStart, lineLen)                                // 복사하지 않고 가리킨다
+       .addString(20, recvBuf, valStart, valLen)                        // UTF-8 구간. 검사한다
+       .addIp(30, ipBuf, 0, 4)
+       .beginStringList(80).addStringListValue("a").addStringListValue("b");
+    long offset = writer.append(rec);         // 아직 지속되지 않았다. group commit이 공개한다
+    // 배치: writer.appendBatch(recs, 0, n)  — 잠금을 배치당 한 번만 잡는다
+} // close가 마지막 commit을 한다. 예외를 반드시 확인한다
+```
+
+| 클래스 | 역할 |
+|---|---|
+| `JournalWriter` | 스트림 하나의 유일한 writer: append, group commit, seal, 복구, spill·삭제 |
+| `WriterConfig` | 설정. `fromSettings`가 `data.journal.*` 키를 읽는다 |
+| `JournalRecordBuilder` | 재사용하는 `JournalRecord` 빌더 겸 protobuf 인코더 |
+| `JournalWriteException` | 분기할 오류: `NO_SPACE`, `RECORD_TOO_LARGE`, `EMPTY_RECORD`, `CLOSED`, `LOCKED` |
+| `SegmentScanner` | 시작 시 복구(§6): 꼬리 CRC 검사·잘라내기, 색인 재생성 |
+| `Lz4BlockCompressor` | LZ4 raw block 압축(해시 테이블 재사용) |
+
+### 계약 (Go `journal.Writer`와 같은 의미)
+
+- **`append` 성공 ≠ 지속됨.** offset은 commit(간격 `commit_interval` 200ms 또는 `commit_bytes` 8MiB)
+  뒤에 `head`로 공개된다. append에서 fsync하지 않는다.
+- **`close` 오류를 확인한다.** close가 마지막 commit을 한다. 열린 세그먼트는 seal하지 않는다(다음 writer가 이어 쓴다).
+- **공간 부족은 `NO_SPACE`로 바로 실패한다.** 보관(spill·강제 삭제)을 한 번 돌려 보고 그래도 없으면 실패다.
+  재시도로 감싸지 말고 역압으로 대응한다(streams.md §3.2).
+- 배치가 중간에 실패하면 앞부분은 들어간 상태다. 몇 건 들어갔는지는 `nextOffset()`으로 본다.
+- `JournalRecordBuilder`의 `byte[]` 인자는 **가리키기만 한다.** `append`가 돌아올 때까지 바꾸지 않는다.
+  문자열은 올바른 UTF-8이어야 한다(아니면 `IllegalArgumentException`) — Go reader가 proto3 `string`의 UTF-8을
+  검사하므로 그대로 쓰면 Go 소비자가 읽지 못한다.
+
+### 설계 결정
+
+1. **writer 잠금 파일.** `<primary>/<stream>/writer.lock`에 OS 파일 잠금(`FileChannel.tryLock`)을 건다. 두 번째
+   writer는 `LOCKED`로 실패한다(같은 JVM 안에서도). **Go writer는 이 잠금을 걸지 않는다** — Go·Java writer의 동시
+   실행은 아직 운영이 막아야 한다(C4 결과 절 남은 문제).
+2. **LZ4 압축기를 직접 썼다.** lz4-java의 compressor는 호출마다 해시 테이블(16KiB)을 할당하고, `fastestInstance`는
+   기계마다 다른 구현(JNI·Unsafe·safe)을 골라 출력이 달라질 수 있다. `Lz4BlockCompressor`는 테이블을 재사용하고
+   출력이 결정적이다. 압축 해제는 그대로 lz4-java다. 형식이 같다는 근거는 `Lz4BlockCompressorTest`(lz4-java로 해제)와
+   Go `TestJavaWrittenFixture`(pierrec/lz4로 해제)다. 새 외부 의존성은 없다.
+3. **protobuf-java를 쓰지 않는다**(reader 설계 결정 2와 같은 이유). `JournalRecordBuilder`는 `JournalRecordDecoder`의
+   필드 번호 상수를 그대로 쓰고, 그 상수는 `RecordProtoFieldNumberTest`가 `record.proto`와 대조한다(C2).
+   인코딩 결과는 **Go `proto.Marshal`과 바이트까지 같다**(Go `TestJavaWrittenFixture`가 확인).
+4. **사전 할당은 희소 파일이다.** 바이트코드 release 21에서는 `fallocate`를 부를 수 없다(FFM이 preview). 마지막 바이트를
+   써서 크기만 늘린다 — Go writer가 Linux가 아닌 OS에서 쓰는 길(`ftruncate`)과 같다. 쓰지 않은 영역은 0으로 읽히므로
+   형식은 같다. 차이: 쓰는 중 ENOSPC를 만날 수 있고(그때 쓰기가 실패한다), 파일시스템 사용량(`primary_max_bytes`가 0일
+   때)이 실제 쓴 만큼만 잡힌다.
+5. **쓰기 경로 할당.** 레코드는 블록 버퍼에 바로 직렬화한다(중간 버퍼 없음). 블록·프레임 버퍼, LZ4 테이블, CRC 객체,
+   색인 항목 버퍼를 재사용한다. 레코드당 할당은 0이고 블록마다 수백 바이트가 남는다(측정은 `WriterAllocationTest`, C4 결과 절).
+
+### 검증
+
+| 무엇 | 테스트 |
+|---|---|
+| 정상 경로(왕복, 전환·seal, 배치, 상한, 큰 레코드, 비압축 블록, 재시작, 잠금, 설정 키) | `JournalWriterTest` |
+| 장애 4종: 강제 종료(자식 JVM을 실제로 kill), 꼬리 절단·CRC, 공간 부족, 느린 소비자·강제 삭제 | `WriterFailureTest` |
+| Java writer → Go reader | `journal/go/testdata/java-written-v1/` 픽스처. Java `JavaWrittenFixtureTest`가 바이트 비교로 최신성을 지키고, Go `TestJavaWrittenFixture`가 값·바이트·`Verify`를 본다 |
+| Go writer → Java writer 이어쓰기 | `JavaWrittenFixtureTest.javaWriterContinuesGoWrittenStream` |
+| 레코드당 할당·간이 처리량 | `WriterAllocationTest` |
+
+Java 픽스처를 다시 만들 때(writer나 형식을 의도적으로 바꿨을 때):
+
+```bash
+./gradlew :journal:java:test --tests '*JavaWrittenFixtureTest*' -PupdateJavaFixture=true
+go test ./journal/go/ -run TestJavaWrittenFixture     # Linux/WSL
+```
+
 ## 소비자 런너 (`dev.clipsplatform.data.store`)
 
 작업 [C3](../../docs/plan/tasks/C3.md). [`spec/interfaces/store-writer.md`](../../spec/interfaces/store-writer.md)의
@@ -189,22 +270,30 @@ ConsumerRunnerMetrics m = runner.metrics();   // 어느 스레드에서나. /int
 레코드를 다시 풀려고 `JournalRecordView` 생성자와 `JournalRecordDecoder`를 공개했다(필드 번호 상수는 그대로
 패키지 전용).
 
+### 목록 값 (C4)
+
+`FieldCursor`의 목록 접근자(`stringListSize`·`stringListValue`, `int64ListSize`·`int64ListValue`, store-writer.md §2)를
+런너 커서가 구현한다. 값은 Go `Field.StrList`·`Field.IntList`와 같고 순서는 레코드에 적힌 순서다. `stringListValue(i)`는
+원소 자리별 재사용 버퍼에 풀어 주므로 같은 필드의 여러 원소를 **다음 `next()`까지 함께** 들고 있어도 된다. 인터페이스의
+기본 구현은 여전히 예외다 — 목록을 못 읽는 다른 구현이 값을 조용히 잃지 않게 하는 장치다.
+
 ### 검증
 
 시나리오 표 [`journal/go/store/testdata/scenarios.json`](../go/store/testdata/scenarios.json)과 그 저널
 픽스처(`journal-v1/`, Go writer가 만든 12건)를 Go `TestScenarios`와 Java `ScenarioTest`가 **같이** 읽는다.
 정상, 버퍼형, RETRY 후 성공, 상한 초과 시 멈춤, PARTIAL, `FLAG_SKIP_STORE`, 재시작(최소 1회)의 7개다.
+목록 필드 값의 왕복(Go writer → 런너 → `FieldCursor` 목록 접근자)은 `StoredRecordTest`가 같은 픽스처로 본다.
 기대값은 Write 호출 목록(재시도 포함, 배치의 first/next/offset/hint), 커밋 위치(파일과 지표), 재시도·거절·
 건너뜀·저장 건수, 종료 상태다. 픽스처가 낡지 않았는지는 Go `TestScenarioFixtureIsCurrent`가 지킨다.
 다시 만들 때는 `go test ./journal/go/store/ -run TestScenarioFixtureIsCurrent -update-fixture`.
 
 ## 범위 밖
 
-- **writer**: Go만 구현한다. ingest 언어 결정(D1)이 나면 달라질 수 있다
-- **복구**: 잘린 꼬리 잘라내기와 `.idx` 재생성은 writer(Go)가 한다. reader는 `head`와
+- **reader의 복구**: 잘린 꼬리 잘라내기와 `.idx` 재생성은 writer(Go·Java)가 한다. reader는 `head`와
   marker로 읽을 범위만 정한다
-- **zstd**: 형식은 예약하지만 v0는 안 읽는다. Go writer도 안 쓴다(설정이 거절한다)
+- **zstd**: 형식은 예약하지만 v0는 안 읽는다. Go·Java writer 모두 안 쓴다(설정이 거절한다)
 - **보관·spill**: writer의 일이다. reader는 세그먼트가 사라지면 다른 위치에서 다시 찾는다
+- **아카이브**(J1 미결정), **Kafka·NATS 구현**
 
 ## 명령
 
