@@ -1,0 +1,378 @@
+/**
+ * 목 서버의 상태 (리스너, 부하 생성, 파이프라인 시뮬레이터, 로그 저장소).
+ *
+ * 전역 가변 상태를 만들지 않는다 (docs/coding-rules.md §2-7). 상태는 이 클래스 안에 있고
+ * 서버 생성 시 주입한다.
+ */
+import type { OpsMetricsComponents } from '@web/api-client';
+import {
+  DEFAULT_STORE_OPTIONS,
+  buildEvents,
+  type MockEvent,
+} from './log-store.ts';
+import { PipelineSimulator, SNAPSHOT_WINDOW_SECONDS, type PipelineInput } from './pipeline.ts';
+import { badRequest, conflict, loadgenUnavailable, notFound } from './problems.ts';
+
+type Listener = OpsMetricsComponents['schemas']['Listener'];
+type ListenerSpec = OpsMetricsComponents['schemas']['ListenerSpec'];
+type ListenerProtocol = OpsMetricsComponents['schemas']['ListenerProtocol'];
+type ListenerCounters = OpsMetricsComponents['schemas']['ListenerCounters'];
+type LoadgenState = OpsMetricsComponents['schemas']['LoadgenState'];
+type LoadgenCommand = OpsMetricsComponents['schemas']['LoadgenCommand'];
+type LoadgenModule = OpsMetricsComponents['schemas']['LoadgenModule'];
+type LoadgenTarget = OpsMetricsComponents['schemas']['LoadgenTarget'];
+type CollectStatus = OpsMetricsComponents['schemas']['CollectStatus'];
+type PipelineSnapshot = OpsMetricsComponents['schemas']['PipelineSnapshot'];
+
+/** 생성기가 실제로 낼 수 있는 상한(EPS). 목표가 이보다 크면 actual_eps가 못 따라간다. */
+const LOADGEN_MAX_EPS = 120_000;
+
+/** 생성기 가동률. 목표에 100% 도달하지 않는 것이 실제에 가깝다. */
+const LOADGEN_EFFICIENCY = 0.96;
+
+/** 리스너 ID 패턴. ops-metrics.yaml의 `Listener.id`와 같다. */
+const LISTENER_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+
+const PROTOCOLS: readonly ListenerProtocol[] = ['udp', 'tcp', 'tls', 'http'];
+
+export interface MockScenario {
+  /** 특정 프로세스의 수집 상태를 강제한다. 화면의 "데이터 없음"을 확인할 때 쓴다. */
+  readonly processStatusOverrides: Readonly<Record<string, CollectStatus>>;
+}
+
+export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };
+
+interface ListenerRecord {
+  readonly listener: Listener;
+  /** 이 리스너가 받은 누적 건수. 전체 수신량을 리스너 수로 나눠 배분한다. */
+  readonly share: number;
+}
+
+export class MockState {
+  readonly events: readonly MockEvent[];
+  private readonly scenario: MockScenario;
+  private readonly simulator: PipelineSimulator;
+  private readonly listeners = new Map<string, ListenerRecord>();
+  private loadgen: LoadgenState;
+  private loadgenStartedAtMs: number | null = null;
+  private lastModules: readonly LoadgenModule[] = [];
+  private lastTarget: LoadgenTarget | null = null;
+  private generatedEvents = 0;
+  private generatedBytes = 0;
+  private nextListenerSeq = 1;
+
+  constructor(scenario: MockScenario = DEFAULT_SCENARIO, nowMs: number = Date.now()) {
+    this.scenario = scenario;
+    this.events = buildEvents({ ...DEFAULT_STORE_OPTIONS, nowMs });
+    this.simulator = new PipelineSimulator(nowMs);
+    this.loadgen = { state: 'stopped' };
+
+    // 기본 리스너. deploy/compose의 PoC 구성을 흉내 낸다.
+    this.addListenerInternal({ name: 'syslog-udp', protocol: 'udp', port: 514, bind: '0.0.0.0', enabled: true }, nowMs, 0.7);
+    this.addListenerInternal({ name: 'syslog-tcp', protocol: 'tcp', port: 601, bind: '0.0.0.0', enabled: true }, nowMs, 0.2);
+    this.addListenerInternal({ name: 'ocsf-http', protocol: 'http', port: 8081, bind: '0.0.0.0', enabled: true }, nowMs, 0.1);
+  }
+
+  // --- 리스너 ---------------------------------------------------------------
+
+  listListeners(nowMs: number): readonly Listener[] {
+    return [...this.listeners.values()].map((record) =>
+      this.withCounters(record, nowMs),
+    );
+  }
+
+  getListener(id: string, nowMs: number): Listener {
+    const record = this.listeners.get(id);
+    if (!record) throw notFound(`리스너 ${id}가 없다.`);
+    return this.withCounters(record, nowMs);
+  }
+
+  /** @throws HttpProblem 같은 protocol·port 조합이 이미 있으면 `listener-port-in-use`. */
+  createListener(spec: unknown, nowMs: number): Listener {
+    const parsed = readListenerSpec(spec);
+    for (const record of this.listeners.values()) {
+      if (
+        record.listener.protocol === parsed.protocol &&
+        record.listener.port === parsed.port
+      ) {
+        throw conflict(
+          'urn:problem:data.ops.listener-port-in-use',
+          '그 포트에 이미 리스너가 있다',
+          `${parsed.protocol}/${parsed.port}는 ${record.listener.id}가 쓰고 있다.`,
+        );
+      }
+    }
+    const id = this.addListenerInternal(parsed, nowMs, 0.05);
+    return this.getListener(id, nowMs);
+  }
+
+  /** 멱등이다. 없는 리스너를 지워도 오류가 아니다 (ops-metrics.yaml deleteListener). */
+  deleteListener(id: string): void {
+    this.listeners.delete(id);
+  }
+
+  private addListenerInternal(spec: ListenerSpec, nowMs: number, share: number): string {
+    const id = `l-${spec.protocol}-${spec.port}-${this.nextListenerSeq}`;
+    this.nextListenerSeq += 1;
+    if (!LISTENER_ID_PATTERN.test(id)) {
+      // 명세의 id 패턴을 깨는 값을 만들면 목이 명세를 어기는 것이다. 즉시 드러나게 둔다.
+      throw badRequest(`만들어진 리스너 id가 명세 패턴을 벗어났다: ${id}`);
+    }
+    this.listeners.set(id, {
+      share,
+      listener: {
+        ...spec,
+        id,
+        status: spec.enabled === false ? 'stopped' : 'listening',
+        error: null,
+        since: new Date(nowMs).toISOString(),
+      },
+    });
+    return id;
+  }
+
+  private withCounters(record: ListenerRecord, nowMs: number): Listener {
+    const counters = this.listenerCounters(record, nowMs);
+    return { ...record.listener, counters };
+  }
+
+  private listenerCounters(record: ListenerRecord, _nowMs: number): ListenerCounters {
+    const { listener, share } = record;
+    const running = listener.status === 'listening';
+    const eps = running ? this.currentEps() * share : 0;
+    const total = Math.round(this.generatedEvents * share);
+    return {
+      id: listener.id,
+      protocol: listener.protocol,
+      port: listener.port,
+      received_events_total: total,
+      received_bytes_total: Math.round(this.generatedBytes * share),
+      eps: Number(eps.toFixed(1)),
+      bytes_per_sec: Number((eps * 420).toFixed(1)),
+      // UDP가 아닌 리스너는 해당 없음이므로 null이다. 수집 실패와 다르다.
+      udp_dropped_total: listener.protocol === 'udp' ? Math.round(total * 0.00008) : null,
+      connections: listener.protocol === 'udp' ? null : running ? 24 : 0,
+    };
+  }
+
+  // --- 부하 생성 ------------------------------------------------------------
+
+  loadgenState(nowMs: number): LoadgenState {
+    if (this.loadgen.state !== 'running' && this.loadgen.state !== 'finishing') {
+      return this.loadgen;
+    }
+    const elapsed = this.loadgenStartedAtMs === null ? 0 : (nowMs - this.loadgenStartedAtMs) / 1000;
+    const duration = this.loadgen.duration_seconds ?? null;
+    const finished = duration !== null && elapsed >= duration;
+    if (finished) {
+      this.loadgen = { ...this.loadgen, state: 'stopped', actual_eps: 0, elapsed_seconds: duration };
+      this.loadgenStartedAtMs = null;
+      return this.loadgen;
+    }
+    return {
+      ...this.loadgen,
+      actual_eps: this.currentEps(),
+      elapsed_seconds: Number(elapsed.toFixed(1)),
+      generated_events_total: Math.round(this.generatedEvents),
+      generated_bytes_total: Math.round(this.generatedBytes),
+    };
+  }
+
+  /**
+   * 부하 생성 명령을 적용한다. 응답은 적용 **후**의 상태다.
+   *
+   * @throws HttpProblem `update`인데 멈춰 있으면 400, 목표 EPS가 상한을 넘으면 503.
+   */
+  applyLoadgenCommand(raw: unknown, nowMs: number): LoadgenState {
+    const command = readLoadgenCommand(raw);
+    switch (command.action) {
+      case 'stop':
+        // 멈춰 있어도 그대로 200이다 (멱등).
+        this.loadgen = { ...this.loadgen, state: 'stopped', actual_eps: 0 };
+        this.loadgenStartedAtMs = null;
+        return this.loadgen;
+
+      case 'update':
+        if (this.loadgen.state !== 'running' && this.loadgen.state !== 'finishing') {
+          throw badRequest('update는 돌고 있는 생성기에만 쓸 수 있다 (ops-metrics.yaml).');
+        }
+        return this.startOrUpdate(command, nowMs, false);
+
+      case 'start':
+        return this.startOrUpdate(command, nowMs, true);
+
+      default: {
+        const exhaustive: never = command.action;
+        throw badRequest(`모르는 action이다: ${String(exhaustive)}`);
+      }
+    }
+  }
+
+  private startOrUpdate(command: LoadgenCommand, nowMs: number, restart: boolean): LoadgenState {
+    const targetEps = command.target_eps ?? this.loadgen.target_eps ?? 0;
+    if (targetEps > LOADGEN_MAX_EPS) {
+      throw loadgenUnavailable(
+        `목표 ${targetEps} EPS는 목 생성기의 상한 ${LOADGEN_MAX_EPS} EPS를 넘는다.`,
+      );
+    }
+    // modules를 생략하면 직전 구성을 쓴다 (ops-metrics.yaml LoadgenCommand.modules).
+    const modules = command.modules ?? this.lastModules;
+    if (modules.length === 0) {
+      throw badRequest('첫 start에는 modules가 필요하다. 직전 구성이 없다.');
+    }
+    this.lastModules = modules;
+    this.lastTarget = command.target ?? this.lastTarget;
+
+    if (restart) {
+      this.loadgenStartedAtMs = nowMs;
+      this.generatedEvents = 0;
+      this.generatedBytes = 0;
+    }
+
+    this.loadgen = {
+      state: 'running',
+      target_eps: targetEps,
+      actual_eps: 0,
+      modules: [...modules],
+      target: this.lastTarget,
+      generated_events_total: 0,
+      generated_bytes_total: 0,
+      send_errors_total: 0,
+      started_at: new Date(this.loadgenStartedAtMs ?? nowMs).toISOString(),
+      elapsed_seconds: 0,
+      duration_seconds: command.duration_seconds ?? null,
+      error: null,
+    };
+    return this.loadgenState(nowMs);
+  }
+
+  /** 지금 생성기가 실제로 보내는 EPS. 멈춰 있으면 0이다. */
+  private currentEps(): number {
+    if (this.loadgen.state !== 'running' && this.loadgen.state !== 'finishing') return 0;
+    const target = this.loadgen.target_eps ?? 0;
+    return Math.round(Math.min(target, LOADGEN_MAX_EPS) * LOADGEN_EFFICIENCY);
+  }
+
+  // --- 파이프라인 -----------------------------------------------------------
+
+  /** 1초 분량을 흘리고 새 스냅샷을 만든다. SSE가 주기마다 부른다. */
+  tickAndSnapshot(nowMs: number): PipelineSnapshot {
+    const eps = this.currentEps();
+    this.generatedEvents += eps * SNAPSHOT_WINDOW_SECONDS;
+    this.generatedBytes += eps * SNAPSHOT_WINDOW_SECONDS * 420;
+    const input = this.pipelineInput(nowMs, eps);
+    this.simulator.tick(input);
+    return this.simulator.snapshot(nowMs, input);
+  }
+
+  /** 지금 스냅샷만. 시뮬레이션을 진행시키지 않는다 (`GET /api/v1/ops/pipeline`). */
+  snapshot(nowMs: number): PipelineSnapshot {
+    return this.simulator.snapshot(nowMs, this.pipelineInput(nowMs, this.currentEps()));
+  }
+
+  private pipelineInput(nowMs: number, eps: number): PipelineInput {
+    return {
+      incomingEps: eps,
+      listeners: [...this.listeners.values()].map((record) =>
+        this.listenerCounters(record, nowMs),
+      ),
+      processStatusOverrides: this.scenario.processStatusOverrides,
+    };
+  }
+}
+
+// --- 요청 본문 읽기 --------------------------------------------------------
+
+function readListenerSpec(raw: unknown): ListenerSpec {
+  if (typeof raw !== 'object' || raw === null) throw badRequest('리스너 설정이 객체가 아니다.');
+  const record = raw as Record<string, unknown>;
+  const protocol = PROTOCOLS.find((candidate) => candidate === record['protocol']);
+  if (protocol === undefined) {
+    throw badRequest(`protocol은 ${PROTOCOLS.join('·')} 중 하나다.`);
+  }
+  const port = record['port'];
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw badRequest('port는 1~65535의 정수다.');
+  }
+  const name = record['name'];
+  const bind = record['bind'];
+  const recvBuffer = record['recv_buffer_bytes'];
+  const tlsProfile = record['tls_profile'];
+  if (protocol !== 'tls' && typeof tlsProfile === 'string') {
+    throw badRequest('tls_profile은 protocol이 tls일 때만 쓴다.');
+  }
+  return {
+    protocol,
+    port,
+    ...(typeof name === 'string' ? { name } : {}),
+    bind: typeof bind === 'string' ? bind : '0.0.0.0',
+    ...(typeof tlsProfile === 'string' ? { tls_profile: tlsProfile } : {}),
+    ...(typeof recvBuffer === 'number' ? { recv_buffer_bytes: recvBuffer } : {}),
+    enabled: record['enabled'] !== false,
+  };
+}
+
+function readLoadgenCommand(raw: unknown): LoadgenCommand {
+  if (typeof raw !== 'object' || raw === null) throw badRequest('명령이 객체가 아니다.');
+  const record = raw as Record<string, unknown>;
+  const action = record['action'];
+  if (action !== 'start' && action !== 'update' && action !== 'stop') {
+    throw badRequest('action은 start·update·stop 중 하나다.');
+  }
+  const targetEps = record['target_eps'];
+  if (targetEps !== undefined && (typeof targetEps !== 'number' || targetEps < 0)) {
+    throw badRequest('target_eps는 0 이상의 정수다.');
+  }
+  const duration = record['duration_seconds'];
+  if (duration !== undefined && duration !== null && (typeof duration !== 'number' || duration < 1)) {
+    throw badRequest('duration_seconds는 1 이상이다.');
+  }
+  const modules = record['modules'] === undefined ? undefined : readModules(record['modules']);
+  const target = record['target'] === undefined ? undefined : readTarget(record['target']);
+
+  return {
+    action,
+    ...(typeof targetEps === 'number' ? { target_eps: targetEps } : {}),
+    ...(modules === undefined ? {} : { modules: [...modules] }),
+    ...(target === undefined ? {} : { target }),
+    ...(typeof duration === 'number' ? { duration_seconds: duration } : {}),
+  };
+}
+
+function readModules(raw: unknown): readonly LoadgenModule[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    throw badRequest('modules는 하나 이상이어야 한다.');
+  }
+  return raw.map((entry) => {
+    if (typeof entry !== 'object' || entry === null) throw badRequest('모듈 구성이 객체가 아니다.');
+    const record = entry as Record<string, unknown>;
+    const moduleId = record['module_id'];
+    const weight = record['weight'];
+    if (typeof moduleId !== 'number' || !Number.isInteger(moduleId) || moduleId < 0) {
+      throw badRequest('module_id는 0 이상의 정수다.');
+    }
+    if (typeof weight !== 'number' || weight <= 0) {
+      throw badRequest('weight는 0보다 커야 한다.');
+    }
+    const deviceType = record['device_type'];
+    return {
+      module_id: moduleId,
+      weight,
+      ...(typeof deviceType === 'number' ? { device_type: deviceType } : {}),
+    };
+  });
+}
+
+function readTarget(raw: unknown): LoadgenTarget {
+  if (typeof raw !== 'object' || raw === null) throw badRequest('target이 객체가 아니다.');
+  const record = raw as Record<string, unknown>;
+  const protocol = PROTOCOLS.find((candidate) => candidate === record['protocol']);
+  const host = record['host'];
+  const port = record['port'];
+  if (protocol === undefined) throw badRequest(`target.protocol은 ${PROTOCOLS.join('·')} 중 하나다.`);
+  if (typeof host !== 'string' || host.length === 0) throw badRequest('target.host가 없다.');
+  if (typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > 65535) {
+    throw badRequest('target.port는 1~65535의 정수다.');
+  }
+  return { protocol, host, port };
+}
