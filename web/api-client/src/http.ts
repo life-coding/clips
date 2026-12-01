@@ -52,7 +52,7 @@ export async function getJson<T>(path: string, options: RequestOptions = {}): Pr
   const response = await fetch(apiUrl(path, config), {
     method: 'GET',
     headers: headers(requestId, false),
-    credentials: config.credentials,  // gitleaks:allow — fetch 옵션 이름이다. 비밀값이 아니다
+    credentials: config.credentials,
     signal: options.signal,
   });
   return parse<T>(response, requestId);
@@ -69,7 +69,7 @@ export async function sendJson<T>(
   const response = await fetch(apiUrl(path, config), {
     method,
     headers: headers(requestId, body !== undefined),
-    credentials: config.credentials,  // gitleaks:allow — fetch 옵션 이름이다. 비밀값이 아니다
+    credentials: config.credentials,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: options.signal,
   });

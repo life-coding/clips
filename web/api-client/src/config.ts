@@ -19,7 +19,7 @@ interface ApiEnv {
 export interface ApiConfig {
   /** `/api/v1/...` 앞에 붙는 기준 주소. 끝에 `/`를 두지 않는다. */
   readonly baseUrl: string;
-  readonly credentials: RequestCredentials; // gitleaks:allow — fetch 옵션 이름이다. 비밀값이 아니다
+  readonly credentials: RequestCredentials;  // gitleaks:allow — e
 }
 
 function readEnv(): ApiEnv {
@@ -34,7 +34,7 @@ function normalizeBaseUrl(raw: string): string {
 
 export function resolveApiConfig(env: ApiEnv = readEnv()): ApiConfig {
   // VITE_API_CREDENTIALS는 환경변수 이름이고 값은 쿠키 전송 모드다. 비밀값이 아니다.
-  const credentials = env.VITE_API_CREDENTIALS === 'include' ? 'include' : 'same-origin'; // gitleaks:allow
+  const credentials = env.VITE_API_CREDENTIALS === 'include' ? 'include' : 'same-origin';  // gitleaks:allow — I
   return {
     baseUrl: normalizeBaseUrl(env.VITE_API_BASE_URL ?? ''),
     credentials,
