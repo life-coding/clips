@@ -22,7 +22,6 @@ import (
 
 	journal "github.com/life-coding/clips/journal/go"
 	journalv1alpha1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
-	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 	"google.golang.org/protobuf/proto"
@@ -53,14 +52,6 @@ func goldenLine(t testing.TB, module string) []byte {
 		t.Fatal(err)
 	}
 	return bytes.TrimRight(b, "\r\n")
-}
-
-// testContent는 A4 전까지 생성물에 없는 LEEF 칸을 더한 표다(parse 패키지 테스트와 같다).
-func testContent() *catalog.Content {
-	c := catalog.Generated()
-	c.SourceLogIDs["Aips_Event"] = "event"
-	c.LEEFBodies["aips-leef2-v1"] = catalog.LEEFBody{ModuleIDSource: "header:eventid", PairDelimiterSource: "header:delimiter"}
-	return c
 }
 
 type testApp struct {
@@ -103,7 +94,7 @@ func startAppFull(t *testing.T, listeners string, extra map[string]string, devic
 	if err != nil {
 		t.Fatal(err)
 	}
-	a, err := Start(cfg, testContent(), slog.New(slog.NewTextHandler(io.Discard, nil)))
+	a, err := Start(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

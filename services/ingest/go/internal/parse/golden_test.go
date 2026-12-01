@@ -61,20 +61,9 @@ func repoRoot(t testing.TB) string {
 	}
 }
 
-// testContent는 생성물에서 얻는 표에, A4 전까지 생성물에 없는 LEEF 칸 두 가지를 더한다.
-// 값은 schema/parsers/aips-leef2-v1.json과 dictionaries/module-id.json에 적힌 그대로다.
-//
-// TODO(A4): 생성물이 SourceLogID와 LEEF 헤더 칸을 내보내면 catalog.Generated()만 쓴다.
-func testContent() *catalog.Content {
-	c := catalog.Generated()
-	c.SourceLogIDs["Aips_Event"] = "event"
-	c.LEEFBodies["aips-leef2-v1"] = catalog.LEEFBody{ModuleIDSource: "header:eventid", PairDelimiterSource: "header:delimiter"}
-	return c
-}
-
 func testCatalog(t testing.TB) *catalog.Catalog {
 	t.Helper()
-	cat, err := catalog.Build(testContent())
+	cat, err := catalog.Build()
 	if err != nil {
 		t.Fatalf("catalog.Build: %v", err)
 	}
@@ -101,7 +90,6 @@ func moduleByKey(t testing.TB, cat *catalog.Catalog, key string) *catalog.Module
 func TestGolden(t *testing.T) {
 	root := repoRoot(t)
 	cat := testCatalog(t)
-	content := testContent()
 	dirs, err := os.ReadDir(filepath.Join(root, "schema", "golden"))
 	if err != nil {
 		t.Fatal(err)
@@ -128,7 +116,6 @@ func TestGolden(t *testing.T) {
 			}
 			line := bytes.TrimRight(input, "\r\n")
 			mod := moduleByKey(t, cat, want.Module)
-			_, mapped := content.Mappings[want.Module]
 
 			p := New(cat, 1<<20)
 			buf, out := p.AppendRecord(nil, line, sourceFor(t, cat, mod))
@@ -141,8 +128,8 @@ func TestGolden(t *testing.T) {
 			if err := proto.Unmarshal(buf, &rec); err != nil {
 				t.Fatalf("생성 코드가 레코드를 읽지 못한다: %v", err)
 			}
-			checkHeader(t, &rec, &want, mapped)
-			checkFields(t, &rec, want.Fields, mapped)
+			checkHeader(t, &rec, &want)
+			checkFields(t, &rec, want.Fields)
 			if !bytes.Equal(rec.GetRaw(), line) {
 				t.Error("raw가 원문과 다르다")
 			}
@@ -169,7 +156,7 @@ func checkParsedColumns(t *testing.T, p *Parser, mod *catalog.Module, want map[s
 	}
 }
 
-func checkHeader(t *testing.T, rec *journalv1alpha1.JournalRecord, want *goldenExpected, mapped bool) {
+func checkHeader(t *testing.T, rec *journalv1alpha1.JournalRecord, want *goldenExpected) {
 	t.Helper()
 	h := want.JournalHeader
 	if rec.GetModuleId() != h.ModuleID || rec.GetDeviceType() != h.DeviceType || rec.GetSchemaVersion() != h.SchemaVersion {
@@ -186,23 +173,14 @@ func checkHeader(t *testing.T, rec *journalv1alpha1.JournalRecord, want *goldenE
 	if rec.GetFlags() != wantFlags {
 		t.Errorf("flags=%#x, 기대 %#x", rec.GetFlags(), wantFlags)
 	}
-	if mapped {
-		if w, _ := h.EventTimeUS.Int64(); rec.GetEventTimeUs() != w {
-			t.Errorf("event_time_us=%d, 기대 %d", rec.GetEventTimeUs(), w)
-		}
+	if w, _ := h.EventTimeUS.Int64(); rec.GetEventTimeUs() != w {
+		t.Errorf("event_time_us=%d, 기대 %d", rec.GetEventTimeUs(), w)
 	}
 }
 
-// checkFields는 필드 목록을 순서까지 대조한다. 매핑 표가 없는 모듈(A4 전)은 매핑 없이도
-// 정해지는 필드 — category와 장비 고유 필드 — 만 본다.
-func checkFields(t *testing.T, rec *journalv1alpha1.JournalRecord, want []goldenField, mapped bool) {
+// checkFields는 필드 목록(공통·카테고리·장비 고유·raw)을 값·타입·순서까지 대조한다.
+func checkFields(t *testing.T, rec *journalv1alpha1.JournalRecord, expect []goldenField) {
 	t.Helper()
-	var expect []goldenField
-	for _, f := range want {
-		if mapped || f.Layer == "device" || f.Name == "category" {
-			expect = append(expect, f)
-		}
-	}
 	got := rec.GetFields()
 	if !sort.SliceIsSorted(got, func(i, j int) bool { return got[i].GetFieldId() < got[j].GetFieldId() }) {
 		t.Error("fields가 field_id 오름차순이 아니다")

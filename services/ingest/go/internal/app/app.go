@@ -55,9 +55,8 @@ type App struct {
 }
 
 // Start는 프로세스를 띄운다. 실패하면 연 것을 닫고 오류를 돌려준다.
-// content는 생성물 밖의 표다(catalog.Content 주석, A4 대기). 보통 catalog.Generated().
-func Start(cfg *config.Config, content *catalog.Content, log *slog.Logger) (a *App, err error) {
-	cat, err := catalog.Build(content)
+func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
+	cat, err := catalog.Build()
 	if err != nil {
 		return nil, fmt.Errorf("스키마 표: %w", err)
 	}

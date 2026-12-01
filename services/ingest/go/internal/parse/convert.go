@@ -10,7 +10,7 @@ import (
 	"net/netip"
 	"strconv"
 
-	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 )
 
 // maxIPTextBytes는 IP 문자열의 상한이다. IPv6 최대 표기(IPv4 꼬리 포함)가 45바이트다.
@@ -193,14 +193,14 @@ func parseIPv4(b []byte) ([4]byte, bool) {
 }
 
 // convertTime은 형식에 따라 시각을 epoch 마이크로초(UTC)로 바꾼다.
-// TimeYMDHMS는 칸이 둘 필요해서 여기서 다루지 않는다(매핑의 time 변환만 쓴다).
-func convertTime(b []byte, f catalog.TimeFormat) (int64, bool) {
+// yyyymmdd_hhmmss는 칸이 둘 필요해서 여기서 다루지 않는다(매핑의 time 변환만 쓴다).
+func convertTime(b []byte, f schemagen.TimeFormat) (int64, bool) {
 	switch f {
-	case catalog.TimeEpochS:
+	case schemagen.TimeFormatEpochS:
 		return epochMul(b, 1_000_000)
-	case catalog.TimeEpochMS:
+	case schemagen.TimeFormatEpochMs:
 		return epochMul(b, 1_000)
-	case catalog.TimeBasicISOMs:
+	case schemagen.TimeFormatBasicISOMs:
 		return parseBasicISOMs(b)
 	}
 	return 0, false

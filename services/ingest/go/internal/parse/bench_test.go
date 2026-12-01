@@ -10,7 +10,7 @@ import (
 // 할당을 본다. 완료 기준: -benchmem의 allocs/op가 0이다 (AGENTS.md §5.6).
 // 성능 판정은 I1이 정해진 환경에서 한다. 여기 수치는 기능 확인용이다.
 func BenchmarkParse(b *testing.B) {
-	cat, err := catalog.Build(mappingContent())
+	cat, err := catalog.Build()
 	if err != nil {
 		b.Fatal(err)
 	}
@@ -34,7 +34,7 @@ func BenchmarkParse(b *testing.B) {
 // TestParseDoesNotAllocate는 벤치마크와 같은 것을 일반 테스트로 지킨다.
 // 워밍업(작업 버퍼가 자라는 첫 호출) 뒤에는 이벤트당 할당이 0이어야 한다.
 func TestParseDoesNotAllocate(t *testing.T) {
-	cat, err := catalog.Build(mappingContent())
+	cat, err := catalog.Build()
 	if err != nil {
 		t.Fatal(err)
 	}

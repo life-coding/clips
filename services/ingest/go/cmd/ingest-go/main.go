@@ -16,7 +16,6 @@ import (
 	"syscall"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/app"
-	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
 )
 
@@ -45,9 +44,7 @@ func run() int {
 		return 2
 	}
 
-	// TODO(A4): 생성물이 매핑 표를 내보내면 catalog.Generated()가 그것을 쓴다. 그 전에는 공통·
-	// 카테고리 필드 없이 category와 장비 고유 필드만 담는다(catalog.Content 주석).
-	a, err := app.Start(cfg, catalog.Generated(), log)
+	a, err := app.Start(cfg, log)
 	if err != nil {
 		log.Error("기동 실패", "err", err)
 		return 1

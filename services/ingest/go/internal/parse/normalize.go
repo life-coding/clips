@@ -1,7 +1,7 @@
 // 정규화: 가른 칸 → 공통·카테고리·장비 고유 필드.
 //
-// 규칙의 원천은 schema/model/mappings(catalog가 컴파일한 Rule)와 기준 구현
-// ReferenceMapper다. 변환에 실패하거나 사전에 없는 코드를 만나면 값을 버리지 않는다 —
+// 규칙의 원천은 생성물의 매핑 표(schemagen.ModuleMappings, catalog가 컴파일한 Rule)와
+// schema/README.md §11의 실행 순서다. 변환에 실패하거나 사전에 없는 코드를 만나면 값을 버리지 않는다 —
 // 원래 문자열을 raw.<칸>(RawFieldID)으로 보존하고 FLAG_PARSE_PARTIAL을 세운다
 // (schema/model/transforms.json).
 package parse
@@ -27,13 +27,13 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 	p.outs = append(p.outs, outField{id: uint32(schemagen.FieldCategory), kind: kindStr, b: mod.Category})
 
 	for i := range mod.Rules {
-		p.applyRule(mod, &mod.Rules[i], h)
+		p.applyRule(&mod.Rules[i], h)
 	}
 
 	// 매핑이 쓰지 않은 칸은 원래 이름을 유지한 장비 고유 필드가 된다 (3계층).
 	for i := range mod.Columns {
 		col := &mod.Columns[i]
-		if col.Consumed {
+		if col.Mapped {
 			continue
 		}
 		v := p.vals[i]
@@ -49,7 +49,7 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 			ok = p.convert(&f, col.Type, p.at(v))
 		}
 		if !ok {
-			p.addRaw(mod, i)
+			p.addRaw(i, col.RawFieldID)
 			continue
 		}
 		f.id = uint32(col.FieldID)
@@ -78,14 +78,14 @@ func sortOuts(outs []outField) {
 
 // addRaw는 칸 col의 원래 값을 raw.<칸>으로 담는다. 같은 칸을 두 규칙이 쓰다 둘 다 실패해도
 // 한 번만 담는다(같은 field_id를 두 번 담지 않는다, spec/journal/README.md §2).
-func (p *Parser) addRaw(mod *catalog.Module, col int) {
+func (p *Parser) addRaw(col int, rawID schemagen.FieldID) {
 	p.partial = true
 	if p.rawSet[col] {
 		return
 	}
 	p.rawSet[col] = true
 	p.outs = append(p.outs, outField{
-		id:   uint32(mod.Columns[col].RawFieldID),
+		id:   uint32(rawID),
 		kind: kindStr,
 		b:    p.at(p.vals[col]),
 	})
@@ -99,10 +99,10 @@ func (p *Parser) value(col int) ([]byte, bool) {
 	return p.at(v), true
 }
 
-func (p *Parser) applyRule(mod *catalog.Module, r *catalog.Rule, h *header) {
+func (p *Parser) applyRule(r *catalog.Rule, h *header) {
 	f := outField{id: uint32(r.Target)}
 	switch r.Transform {
-	case catalog.TransformConst:
+	case schemagen.TransformConst:
 		if r.ConstStr != nil {
 			f.kind, f.b = kindStr, r.ConstStr
 		} else {
@@ -112,33 +112,33 @@ func (p *Parser) applyRule(mod *catalog.Module, r *catalog.Rule, h *header) {
 			}
 		}
 
-	case catalog.TransformCopy:
+	case schemagen.TransformCopy:
 		v, ok := p.value(r.From[0])
 		if !ok {
 			return
 		}
 		if !p.convert(&f, r.Type, v) {
-			p.addRaw(mod, r.From[0])
+			p.addRaw(r.From[0], r.RawFieldIDs[0])
 			return
 		}
 
-	case catalog.TransformDict:
+	case schemagen.TransformDict:
 		v, ok := p.value(r.From[0])
 		if !ok {
 			return
 		}
 		if !p.lookup(&f, r, v) {
-			p.addRaw(mod, r.From[0])
+			p.addRaw(r.From[0], r.RawFieldIDs[0])
 			return
 		}
 
-	case catalog.TransformTime:
+	case schemagen.TransformTime:
 		us, ok, present := p.timeRule(r)
 		if !present {
 			return
 		}
 		if !ok {
-			p.addRaw(mod, r.From[0])
+			p.addRaw(r.From[0], r.RawFieldIDs[0])
 			return
 		}
 		if r.EventTime {
@@ -147,10 +147,10 @@ func (p *Parser) applyRule(mod *catalog.Module, r *catalog.Rule, h *header) {
 		}
 		f.kind, f.n = kindTs, us
 
-	case catalog.TransformSum:
+	case schemagen.TransformSum:
 		var total int64
 		any := false
-		for _, col := range r.From {
+		for k, col := range r.From {
 			v, ok := p.value(col)
 			if !ok {
 				continue
@@ -158,7 +158,7 @@ func (p *Parser) applyRule(mod *catalog.Module, r *catalog.Rule, h *header) {
 			n, ok := parseInt64(v)
 			// 적대적 입력이 합계를 넘치게 할 수 있다. 그 필드만 비우고 원값을 남긴다.
 			if !ok || (n > 0 && total > math.MaxInt64-n) || (n < 0 && total < math.MinInt64-n) {
-				p.addRaw(mod, col)
+				p.addRaw(col, r.RawFieldIDs[k])
 				return
 			}
 			total += n
@@ -184,7 +184,7 @@ func (p *Parser) timeRule(r *catalog.Rule) (us int64, ok, present bool) {
 	if !present {
 		return 0, false, false
 	}
-	if r.Time != catalog.TimeYMDHMS {
+	if r.Time != schemagen.TimeFormatYYYYMMDDHHMMSS {
 		us, ok = convertTime(first, r.Time)
 		return us, ok, true
 	}

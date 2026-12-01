@@ -349,9 +349,6 @@ func (p *Parser) parseLEEF(line []byte, body int, pd *catalog.Parser, dirty bool
 	if !bytes.HasPrefix(p.at(p.toks[0]), leefMagic) {
 		return nil, schemagen.RejectFramingInvalid, false
 	}
-	if pd.LEEFModuleHeader < 0 {
-		return nil, schemagen.RejectUnknownModule, false // 모듈 칸을 모른다(catalog.Content 주석)
-	}
 	if pd.LEEFModuleHeader >= len(p.toks) {
 		return nil, schemagen.RejectTooFewFields, false
 	}
