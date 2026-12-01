@@ -517,12 +517,14 @@ func recoverStream(lay layout, opts scanOptions, logger logWarner) (*streamRecov
 // 세그먼트마다 다 읽으면 시작 시간이 보관량에 비례해 길어진다.
 // 꼬리가 없거나 깨졌으면 그 세그먼트도 전체 스캔한다.
 func scanSegmentFile(info segmentInfo, opts scanOptions, isLast bool) (*segmentScan, error) {
-	file, err := os.Open(info.path)
+	// 세그먼트 경로는 layout이 base_offset(숫자)으로 만든다.
+	file, err := os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 열기 실패: %w", info.path, err)
 	}
-	// 읽기 전용이므로 Close 오류는 의미가 없다.
-	defer file.Close()
+	// 복구 스캔은 읽기만 한다. 쓴 것이 없으므로 Close가 알려줄 오류가 없고,
+	// 이어 쓰기는 writer가 따로 연 핸들로 한다.
+	defer file.Close() //nolint:errcheck // 읽기 전용 핸들. 내보낼 버퍼가 없어 Close가 알려줄 오류가 없다
 
 	if !isLast {
 		if scan, ok := quickFooterScan(file, info, opts); ok {

@@ -48,7 +48,8 @@ type segmentFile struct {
 // 절차: 생성 → 사전 할당 → 헤더 쓰기 → datasync → 디렉터리 fsync.
 // 디렉터리 fsync까지 해야 전원 장애 후에도 파일이 보인다.
 func createSegment(path string, header format.SegmentHeader) (*segmentFile, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o640)
+	// 경로는 layout이 base_offset(숫자)으로 만든다. 외부 입력이 경로가 되지 않는다.
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 생성 실패: %w", path, err)
 	}
@@ -64,9 +65,12 @@ func createSegment(path string, header format.SegmentHeader) (*segmentFile, erro
 
 	// 실패하면 반쯤 만들어진 세그먼트를 남기지 않는다. 남으면 다음 복구가
 	// 유령 세그먼트로 읽는다.
+	//
+	// 이미 cause로 실패를 보고하는 중이므로 치우다 난 오류로 **원인 오류를
+	// 덮지 않는다.** 지우지 못해 남더라도 헤더가 없으므로 복구가 거절한다(§4.1).
 	cleanup := func(cause error) (*segmentFile, error) {
-		_ = file.Close()
-		_ = os.Remove(path)
+		_ = file.Close()    //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
+		_ = os.Remove(path) //nolint:errcheck,gosec // 같음. 남아도 복구가 헤더 CRC로 거절한다
 		return nil, cause
 	}
 
@@ -96,7 +100,7 @@ func createSegment(path string, header format.SegmentHeader) (*segmentFile, erro
 // 이어 쓰기 전에 ValidEnd부터 정렬된 다음 블록 자리까지를 0으로 덮어쓴다.
 // 거기 남은 쓰레기 바이트가 나중에 BLK1처럼 보이면 복구가 없는 블록을 읽는다.
 func openSegmentForAppend(path string, scan *segmentScan) (*segmentFile, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0o640)
+	file, err := os.OpenFile(path, os.O_RDWR, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 열기 실패: %w", path, err)
 	}
@@ -110,13 +114,18 @@ func openSegmentForAppend(path string, scan *segmentScan) (*segmentFile, error) 
 		minEventTimeUS: scan.minEventTimeUS,
 		maxEventTimeUS: scan.maxEventTimeUS,
 	}
+	// 실패해서 돌아가면 방금 연 핸들을 닫는다. 기존 파일이므로 **지우지 않는다** —
+	// 이미 지속된 블록이 들어 있다. 이미 cause로 실패를 보고하는 중이라
+	// Close 오류로 원인을 덮지 않는다.
+	closeOnError := func(cause error) (*segmentFile, error) {
+		_ = file.Close() //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
+		return nil, cause
+	}
 	if err := seg.header.Marshal(seg.headerBuf[:]); err != nil {
-		_ = file.Close()
-		return nil, fmt.Errorf("세그먼트 %s 헤더 인코딩 실패: %w", path, err)
+		return closeOnError(fmt.Errorf("세그먼트 %s 헤더 인코딩 실패: %w", path, err))
 	}
 	if err := seg.zeroResumeGap(); err != nil {
-		_ = file.Close()
-		return nil, err
+		return closeOnError(err)
 	}
 	return seg, nil
 }

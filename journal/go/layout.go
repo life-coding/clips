@@ -102,7 +102,8 @@ func (l layout) ensureDirs() error {
 		dirs = append(dirs, l.segmentsDir(locationSpill))
 	}
 	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0o750); err != nil {
+		// dir는 설정 루트 + 고정된 하위 이름(segments, consumers)이다.
+		if err := os.MkdirAll(dir, 0o750); err != nil { //nolint:gosec // 설정 루트 + 고정 이름. 외부 입력이 경로가 되지 않는다
 			return fmt.Errorf("디렉터리 %s 생성 실패: %w", dir, err)
 		}
 	}

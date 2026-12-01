@@ -65,7 +65,9 @@ func (s offsetStore) readConsumer(consumer string) (format.ConsumerOffset, bool,
 		return format.ConsumerOffset{}, false, err
 	}
 	path := s.lay.offsetPath(consumer)
-	raw, err := os.ReadFile(path)
+	// consumer는 위에서 ValidateConsumerName을 통과했다(경로 문자 금지,
+	// segment-format.md §7). 그래서 외부 입력이 경로를 벗어나지 못한다.
+	raw, err := os.ReadFile(path) //nolint:gosec // 소비자 이름은 ValidateConsumerName으로 검증됨
 	if err != nil {
 		if errIsNotExist(err) {
 			return format.ConsumerOffset{}, false, nil

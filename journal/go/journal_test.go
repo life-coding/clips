@@ -442,7 +442,7 @@ func TestWriterRestartContinuesSegment(t *testing.T) {
 		t.Fatalf("OpenWriter: %v", err)
 	}
 	writeRecords(t, w1, 50)
-	if err := w1.Close(); err != nil {
+	if err = w1.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 

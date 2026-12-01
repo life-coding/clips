@@ -33,32 +33,37 @@ type indexWriter struct {
 //
 // 기존 내용을 버린다(O_TRUNC). 세그먼트를 새로 만들 때와 색인을 재생성할 때
 // 둘 다 이 경로를 쓰고, 둘 다 "지금 아는 것이 전부"가 맞다.
-func createIndexWriter(path string, baseOffset uint64, entries []format.IndexEntry) (*indexWriter, error) {
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o640)
+func createIndexWriter(path string, baseOffset uint64, entries []format.IndexEntry) (_ *indexWriter, err error) {
+	// 경로는 layout이 base_offset(숫자)으로 만든다. 외부 입력이 경로가 되지 않는다.
+	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("색인 %s 생성 실패: %w", path, err)
 	}
+	// 실패해서 돌아가면 방금 연 핸들을 닫는다. 이미 err로 실패를 보고하는
+	// 중이므로 Close 오류로 **원인 오류를 덮지 않는다.** .idx는 파생 파일이라
+	// 반쯤 쓰다 남아도 다음에 재생성된다 (segment-format.md §5).
+	defer func() {
+		if err != nil {
+			_ = file.Close() //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
+		}
+	}()
 	writer := &indexWriter{file: file, path: path}
 
 	var header [format.IndexHeaderLen]byte
-	if err := (format.IndexHeader{BaseOffset: baseOffset}).Marshal(header[:]); err != nil {
-		_ = file.Close()
+	if err = (format.IndexHeader{BaseOffset: baseOffset}).Marshal(header[:]); err != nil {
 		return nil, fmt.Errorf("색인 %s 헤더 인코딩 실패: %w", path, err)
 	}
-	if _, err := file.WriteAt(header[:], 0); err != nil {
-		_ = file.Close()
+	if _, err = file.WriteAt(header[:], 0); err != nil {
 		return nil, fmt.Errorf("색인 %s 헤더 쓰기 실패: %w", path, err)
 	}
 	writer.writePos = format.IndexHeaderLen
 
 	if len(entries) > 0 {
-		if err := writer.append(entries); err != nil {
-			_ = file.Close()
+		if err = writer.append(entries); err != nil {
 			return nil, err
 		}
 	}
-	if err := syncDir(filepathDir(path)); err != nil {
-		_ = file.Close()
+	if err = syncDir(filepathDir(path)); err != nil {
 		return nil, err
 	}
 	return writer, nil
@@ -113,7 +118,7 @@ type segmentIndex struct {
 // baseOffsetWant와 헤더의 base_offset이 다르면 다른 세그먼트의 색인이 흘러든
 // 것이므로 거절한다.
 func readIndex(path string, baseOffsetWant uint64) (*segmentIndex, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("색인 %s 읽기 실패: %w", path, err)
 	}

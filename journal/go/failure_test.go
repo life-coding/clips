@@ -65,7 +65,7 @@ func TestRecoverAfterKill9(t *testing.T) {
 		t.Fatalf("StdoutPipe: %v", err)
 	}
 	cmd.Stderr = os.Stderr
-	if err := cmd.Start(); err != nil {
+	if err = cmd.Start(); err != nil {
 		t.Fatalf("자식 프로세스 시작 실패: %v", err)
 	}
 
@@ -77,7 +77,7 @@ func TestRecoverAfterKill9(t *testing.T) {
 		t.Fatalf("자식의 commit 보고를 읽지 못했다: %v", err)
 	}
 
-	if err := cmd.Process.Kill(); err != nil {
+	if err = cmd.Process.Kill(); err != nil {
 		t.Fatalf("SIGKILL 실패: %v", err)
 	}
 	// 자식은 SIGKILL로 죽으므로 Wait는 오류를 돌려준다. 그것이 정상이다.
@@ -101,13 +101,13 @@ func TestRecoverAfterKill9(t *testing.T) {
 	}
 
 	// 복구 후에도 계속 쓸 수 있어야 한다.
-	if _, err := w.Append(makeRecord(0)); err != nil {
+	if _, err = w.Append(makeRecord(0)); err != nil {
 		t.Fatalf("복구 후 Append: %v", err)
 	}
-	if err := w.Commit(); err != nil {
+	if err = w.Commit(); err != nil {
 		t.Fatalf("복구 후 Commit: %v", err)
 	}
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -261,7 +261,7 @@ func TestTruncatedTailIsDiscardedAndWriteContinues(t *testing.T) {
 	}
 	writeRecords(t, w, 400)
 	durableNext := w.NextOffset()
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -285,7 +285,7 @@ func TestTruncatedTailIsDiscardedAndWriteContinues(t *testing.T) {
 
 	// 복구 지점부터 계속 쓸 수 있어야 한다.
 	writeRecords(t, w2, 100)
-	if err := w2.Close(); err != nil {
+	if err = w2.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -317,7 +317,7 @@ func TestGarbledTailIsDetectedByCRC(t *testing.T) {
 		t.Fatalf("OpenWriter: %v", err)
 	}
 	writeRecords(t, w, 600)
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -379,7 +379,7 @@ func TestRecordCRCSkipsOnlyThatRecord(t *testing.T) {
 	}
 	const count = 200
 	writeRecords(t, w, count)
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
 
@@ -472,6 +472,9 @@ func TestWriteFailsWhenBothLocationsFull(t *testing.T) {
 	// 두 번째를 만들 자리가 없다.
 	env.cfg.PrimaryMaxBytes = testSegmentBytes + 4096
 	env.cfg.SpillMaxBytes = 4096
+	// 공간이 고갈된 뒤에는 Close의 마지막 commit도 실패한다. 그것이 요구되는
+	// 동작이다 — 디스크에 못 내려간 블록을 성공으로 보고하면 안 된다.
+	env.expectCloseError = true
 	w := env.openWriter(t)
 
 	// 세그먼트 하나를 채우고 두 번째를 요구할 때까지 쓴다.
@@ -531,7 +534,7 @@ func TestSlowConsumerHoldsSegments(t *testing.T) {
 	// store만 끝까지 읽고 커밋한다. archive는 그대로 둔다.
 	store := env.openReader(t, format.ConsumerStore, StartEarliest)
 	readRecords(t, store, 6000)
-	if err := store.Commit(); err != nil {
+	if err = store.Commit(); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
 	report, err = w.RunRetention()
@@ -546,7 +549,7 @@ func TestSlowConsumerHoldsSegments(t *testing.T) {
 	// archive까지 커밋하면 삭제된다.
 	archive := env.openReader(t, format.ConsumerArchive, StartEarliest)
 	readRecords(t, archive, 6000)
-	if err := archive.Commit(); err != nil {
+	if err = archive.Commit(); err != nil {
 		t.Fatalf("Commit: %v", err)
 	}
 	report, err = w.RunRetention()
@@ -864,17 +867,17 @@ func corruptOneRecordCRC(t *testing.T, path string, entry format.IndexEntry) uin
 		t.Fatalf("세그먼트 열기: %v", err)
 	}
 	defer func() {
-		if err := file.Close(); err != nil {
+		if err = file.Close(); err != nil {
 			t.Errorf("Close: %v", err)
 		}
 	}()
 
 	headerBuf := make([]byte, format.BlockHeaderLen)
-	if _, err := readFullAt(file, headerBuf, int64(entry.FilePos)); err != nil {
+	if _, err = readFullAt(file, headerBuf, int64(entry.FilePos)); err != nil {
 		t.Fatalf("블록 헤더 읽기: %v", err)
 	}
 	var header format.BlockHeader
-	if err := header.Unmarshal(headerBuf); err != nil {
+	if err = header.Unmarshal(headerBuf); err != nil {
 		t.Fatalf("블록 헤더 해석: %v", err)
 	}
 	if header.Compression != format.CompressionNone {
@@ -883,7 +886,7 @@ func corruptOneRecordCRC(t *testing.T, path string, entry format.IndexEntry) uin
 
 	payload := make([]byte, header.CompressedLen)
 	payloadPos := int64(entry.FilePos) + format.BlockHeaderLen
-	if _, err := readFullAt(file, payload, payloadPos); err != nil {
+	if _, err = readFullAt(file, payload, payloadPos); err != nil {
 		t.Fatalf("payload 읽기: %v", err)
 	}
 

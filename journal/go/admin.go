@@ -68,8 +68,8 @@ func ResolveOffsetForTime(cfg Config, timeUS int64) (uint64, error) {
 		return 0, err
 	}
 	for _, info := range segments {
-		index, err := readIndex(info.indexPath, info.baseOffset)
-		if err != nil {
+		index, idxErr := readIndex(info.indexPath, info.baseOffset)
+		if idxErr != nil {
 			// 색인이 없다. 이 세그먼트는 시간으로 좁힐 수 없으므로 처음부터 읽게 한다.
 			// 넉넉한 쪽으로 틀리는 편이 안전하다(놓치는 것보다 더 읽는 것이 낫다).
 			return info.baseOffset, nil
@@ -110,7 +110,7 @@ func SetConsumerOffset(cfg Config, consumer string, offset uint64) error {
 	if err != nil {
 		return err
 	}
-	if err := format.ValidateConsumerName(consumer); err != nil {
+	if err = format.ValidateConsumerName(consumer); err != nil {
 		return err
 	}
 	earliest, err := EarliestOffset(cfg)
@@ -234,8 +234,9 @@ func readSegmentHeader(path string) (format.SegmentHeader, error) {
 	if err != nil {
 		return format.SegmentHeader{}, err
 	}
-	// 읽기 전용이므로 Close 오류는 의미가 없다.
-	defer file.Close()
+	// 검사용으로 읽기 전용으로 열었다. 쓴 것이 없으므로 Close가 늦게 알려줄
+	// 오류가 없다. 읽기 오류는 아래에서 그대로 올린다.
+	defer file.Close() //nolint:errcheck // 읽기 전용 핸들. 내보낼 버퍼가 없어 Close가 알려줄 오류가 없다
 
 	var buf [format.SegmentHeaderLen]byte
 	if _, err := readFullAt(file, buf[:], 0); err != nil {
@@ -302,8 +303,9 @@ func Verify(cfg Config) (VerifyReport, error) {
 			return report, err
 		}
 		// 세그먼트마다 닫는다. 전부 열어 두면 fd가 모자랄 수 있다.
+		// 읽기 전용이므로 Close 오류는 검사 결과를 바꾸지 않는다.
 		scan, serr := scanSegment(file, info.path, opts)
-		_ = file.Close()
+		_ = file.Close() //nolint:errcheck // 읽기 전용 핸들. 내보낼 버퍼가 없어 Close가 알려줄 오류가 없다
 		if serr != nil {
 			return report, serr
 		}

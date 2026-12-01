@@ -97,7 +97,6 @@ type writerStats struct {
 	segmentsForceDeleted uint64
 	spillEvents          uint64
 	spillBytes           uint64
-	skippedRecords       uint64
 }
 
 // OpenWriter는 스트림의 writer를 연다.
@@ -177,7 +176,10 @@ func (w *StreamWriter) recoverAndOpen() error {
 		index := recovery.rebuiltIndexes[recovery.activeInfo.baseOffset]
 		w.index, err = createIndexWriter(recovery.activeInfo.indexPath, recovery.activeInfo.baseOffset, index.entries)
 		if err != nil {
-			_ = w.seg.close()
+			// 색인을 못 만들었으니 writer를 열 수 없다. 방금 연 세그먼트를
+			// 닫는다. 아직 아무것도 쓰지 않았으므로 close가 내보낼 것이 없고,
+			// 이미 err로 실패를 보고하는 중이라 원인 오류를 덮지 않는다.
+			_ = w.seg.close() //nolint:errcheck // 실패 정리. 쓴 것이 없고 원인 오류를 덮지 않는다
 			return err
 		}
 	} else if err := w.createSegmentLocked(w.nextOffset); err != nil {
@@ -223,7 +225,7 @@ func (w *StreamWriter) reconcileDurablePositions() error {
 		DataEnd:           uint64(w.seg.dataEnd),
 		UpdatedTimeUS:     w.nowUS(),
 	}
-	if err := w.offsets.writeHead(w.head); err != nil {
+	if err = w.offsets.writeHead(w.head); err != nil {
 		return err
 	}
 
@@ -277,7 +279,9 @@ func (w *StreamWriter) createSegmentLocked(baseOffset uint64) error {
 	}
 	index, err := createIndexWriter(w.lay.indexPath(locationPrimary, baseOffset), baseOffset, nil)
 	if err != nil {
-		_ = seg.close()
+		// 색인 없이는 쓸 수 없다. 방금 만든 세그먼트를 닫는다. 헤더만 쓰고
+		// datasync까지 끝낸 상태라 close가 내보낼 블록이 없다.
+		_ = seg.close() //nolint:errcheck // 실패 정리. 쓴 블록이 없고 원인 오류를 덮지 않는다
 		return err
 	}
 	w.seg = seg

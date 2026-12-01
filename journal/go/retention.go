@@ -50,8 +50,8 @@ func summaryFromIndex(info segmentInfo, index *segmentIndex, writeAlignBytes uin
 	if err != nil {
 		return segmentSummary{}, false
 	}
-	// 읽기 전용이므로 Close 오류는 의미가 없다.
-	defer file.Close()
+	// 꼬리만 읽는다. 쓴 것이 없으므로 Close가 알려줄 오류가 없다.
+	defer file.Close() //nolint:errcheck // 읽기 전용 핸들. 내보낼 버퍼가 없어 Close가 알려줄 오류가 없다
 
 	dataEnd := index.dataEnd(writeAlignBytes)
 	var footerBuf [format.SegmentFooterLen]byte
@@ -131,7 +131,7 @@ func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, 
 	remaining := candidates[:0:0]
 	for _, candidate := range candidates {
 		if w.normalDeletable(candidate, committed, now) {
-			if err := w.deleteSegmentLocked(candidate); err != nil {
+			if err = w.deleteSegmentLocked(candidate); err != nil {
 				return report, err
 			}
 			report.Deleted = append(report.Deleted, candidate.summary.baseOffset)
@@ -151,7 +151,7 @@ func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, 
 	}
 
 	// 3. 강제 삭제 (streams.md §3.2 ②)
-	if err := w.forceDeleteLocked(candidates, committed, reserveBytes, &report); err != nil {
+	if err = w.forceDeleteLocked(candidates, committed, reserveBytes, &report); err != nil {
 		return report, err
 	}
 
@@ -343,10 +343,10 @@ func (w *StreamWriter) spillSegmentLocked(c retentionCandidate) (int64, error) {
 	}
 
 	// 양쪽에 온전한 파일이 있는 지금 원본을 지운다.
-	if err := os.Remove(segSrc); err != nil && !errIsNotExist(err) {
+	if err := os.Remove(segSrc); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
 		return moved, fmt.Errorf("spill 후 원본 %s 삭제 실패: %w", segSrc, err)
 	}
-	if err := os.Remove(idxSrc); err != nil && !errIsNotExist(err) {
+	if err := os.Remove(idxSrc); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
 		return moved, fmt.Errorf("spill 후 원본 색인 %s 삭제 실패: %w", idxSrc, err)
 	}
 	if err := syncDir(w.lay.segmentsDir(locationPrimary)); err != nil {
@@ -364,14 +364,30 @@ func (w *StreamWriter) spillSegmentLocked(c retentionCandidate) (int64, error) {
 // **일반 삭제의 조건 2(소비자 통과)를 무시한다.** 그래서 뒤처진 소비자는 구간을
 // 잃고, 다음 읽기에서 ErrOffsetOutOfRange를 받는다(자동으로 건너뛰지 않는다).
 // 유실이므로 삭제한 offset 범위와 뒤처진 소비자를 경고로 남긴다 (streams.md §3.2).
+//
+// candidates는 **스트림 전체에서 오래된 순서**이고(위치를 섞어서 정렬했다),
+// 삭제는 반드시 그 순서를 지킨다. 어느 한 위치만 한도를 넘었다고 그 위치의
+// 세그먼트만 골라 지우면 스트림 **중간**에 구멍이 생긴다. 예를 들어 오래된
+// 세그먼트가 spill에 있고 primary만 한도를 넘었을 때 primary 것만 지우면,
+// 소비자는 spill의 과거 구간을 읽은 뒤 사라진 구간을 조용히 건너뛰게 된다.
+// journal은 append-only 로그이므로 삭제는 **항상 앞쪽 접두사**여야 하고,
+// 그래야 추월당한 소비자가 ErrOffsetOutOfRange로 유실을 알아챌 수 있다
+// (segment-format.md §9 범위를 벗어난 offset).
+//
+// 그래서 판단은 "이 세그먼트가 있는 위치"가 아니라 "**어느 위치든** 한도를
+// 넘었는가"로 한다. 오래된 쪽이 spill에 있으면 primary 압박을 바로 풀지는
+// 못하지만, spill 자리가 비므로 다음 보관에서 primary의 오래된 세그먼트를
+// 지우는 대신 spill로 옮길 수 있다(유실이 줄어든다). 활성 세그먼트는 후보에
+// 없으므로 루프는 끝난다.
 func (w *StreamWriter) forceDeleteLocked(candidates []retentionCandidate, committedFloor uint64, reserveBytes int64, report *RetentionReport) error {
 	for _, candidate := range candidates {
-		over, err := w.overLimitLocked(candidate.info.loc, reserveBytes)
+		over, err := w.anyOverLimitLocked(reserveBytes)
 		if err != nil {
 			return err
 		}
 		if !over {
-			continue
+			// 더 지울 이유가 없다. 뒤의 후보는 더 최신이므로 멈춘다.
+			break
 		}
 		lagging := committedFloor <= candidate.summary.lastOffset()
 		if err := w.deleteSegmentLocked(candidate); err != nil {
@@ -398,6 +414,21 @@ func (w *StreamWriter) forceDeleteLocked(candidates []retentionCandidate, commit
 		}
 	}
 	return nil
+}
+
+// anyOverLimitLocked는 primary와 spill 중 **하나라도** 한도를 넘었는지 본다.
+// 강제 삭제가 접두사 순서를 지키기 위한 판단이다(forceDeleteLocked 주석).
+func (w *StreamWriter) anyOverLimitLocked(reserveBytes int64) (bool, error) {
+	for _, loc := range [...]location{locationPrimary, locationSpill} {
+		over, err := w.overLimitLocked(loc, reserveBytes)
+		if err != nil {
+			return false, err
+		}
+		if over {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // overLimitLocked는 한 위치가 한도를 넘었는지 본다.
@@ -472,7 +503,7 @@ func (w *StreamWriter) deleteSegmentLocked(c retentionCandidate) error {
 			continue
 		}
 		for _, path := range []string{w.lay.segmentPath(loc, base), w.lay.indexPath(loc, base)} {
-			if err := os.Remove(path); err != nil && !errIsNotExist(err) {
+			if err := os.Remove(path); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
 				return fmt.Errorf("세그먼트 파일 %s 삭제 실패: %w", path, err)
 			}
 		}
@@ -490,7 +521,7 @@ func (w *StreamWriter) deleteSegmentLocked(c retentionCandidate) error {
 // writer는 **조용히 버리지 않고 실패한다.** ingest가 역압으로 대응한다
 // (streams.md §3.2 쓰기 실패, docs/architecture.md §4.1).
 func (w *StreamWriter) ensureSpaceLocked(need int64) error {
-	ok, used, capacity, err := w.hasSpaceLocked(need)
+	ok, _, _, err := w.hasSpaceLocked(need)
 	if err != nil {
 		return err
 	}
@@ -500,10 +531,12 @@ func (w *StreamWriter) ensureSpaceLocked(need int64) error {
 
 	// 공간을 만들어 본다. 여기가 강제 삭제가 실제로 돌아야 하는 지점이다.
 	// need를 예약량으로 넘겨야 "곧 쓸 양까지 포함해" 임계값을 넘는지 보고 움직인다.
-	if _, err := w.runRetentionLocked(need); err != nil {
-		return err
+	if _, rerr := w.runRetentionLocked(need); rerr != nil {
+		return rerr
 	}
-	ok, used, capacity, err = w.hasSpaceLocked(need)
+	// 보관을 돌린 **뒤**의 사용량을 오류 메시지에 담는다. 운영자가 보는 값은
+	// "치우고도 이만큼 차 있다"여야 무엇을 늘릴지 판단할 수 있다.
+	ok, used, capacity, err := w.hasSpaceLocked(need)
 	if err != nil {
 		return err
 	}
@@ -533,21 +566,25 @@ func (w *StreamWriter) hasSpaceLocked(need int64) (ok bool, used, capacity int64
 // dst가 보이는 순간 그 파일은 **완전하다.** 그래서 reader가 spill 중의 반쪽
 // 파일을 읽을 수 없다 (segment-format.md §2.1).
 func copyFileAtomic(src, dst string) (int64, error) {
-	in, err := os.Open(src)
+	// src·dst는 layout이 base_offset(숫자)으로 만든 경로다.
+	in, err := os.Open(src) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return 0, fmt.Errorf("%s 열기 실패: %w", src, err)
 	}
-	// 읽기 전용이므로 Close 오류는 의미가 없다.
-	defer in.Close()
+	// 원본은 읽기만 한다. 쓴 것이 없으므로 Close가 알려줄 오류가 없다.
+	// 복사본의 지속성은 아래 datasync + Close 확인이 책임진다.
+	defer in.Close() //nolint:errcheck // 읽기 전용 핸들. 복사본의 지속성과 무관하다
 
 	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640)
+	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 같음
 	if err != nil {
 		return 0, fmt.Errorf("임시 파일 %s 열기 실패: %w", tmp, err)
 	}
+	// 실패 정리. 이미 cause로 실패를 보고하는 중이므로 치우다 난 오류로
+	// **원인 오류를 덮지 않는다.** 임시 파일이 남아도 다음 복사가 O_TRUNC로 덮는다.
 	cleanup := func(cause error) (int64, error) {
-		_ = out.Close()
-		_ = os.Remove(tmp)
+		_ = out.Close()    //nolint:errcheck // 실패 정리. 원인 오류를 덮지 않는다
+		_ = os.Remove(tmp) //nolint:errcheck,gosec // 같음
 		return 0, cause
 	}
 
@@ -559,13 +596,14 @@ func copyFileAtomic(src, dst string) (int64, error) {
 	if err := datasync(out); err != nil {
 		return cleanup(fmt.Errorf("%s sync 실패: %w", tmp, err))
 	}
-	// 쓰기 경로이므로 Close 오류도 확인한다.
+	// 쓰기 경로이므로 Close 오류도 확인한다. 여기서 실패하면 복사본이 온전하지
+	// 않으므로 rename하지 않는다 — 원본은 아직 primary에 있다.
 	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
+		_ = os.Remove(tmp) //nolint:errcheck,gosec // 실패 정리. 원인 오류를 덮지 않는다
 		return 0, fmt.Errorf("%s 닫기 실패: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
+	if err := os.Rename(tmp, dst); err != nil { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
+		_ = os.Remove(tmp) //nolint:errcheck,gosec // 같음
 		return 0, fmt.Errorf("%s -> %s rename 실패: %w", tmp, dst, err)
 	}
 	if err := syncDir(filepathDir(dst)); err != nil {

@@ -54,7 +54,6 @@ func (c *testClock) advance(d time.Duration) {
 type warnCollector struct {
 	mu       sync.Mutex
 	messages []string
-	handler  slog.Handler
 }
 
 func newWarnCollector() *warnCollector {
@@ -104,15 +103,6 @@ func contains(s, substr string) bool {
 	return false
 }
 
-// quietLogger는 출력을 버린다. 경고를 보지 않는 테스트의 로그 소음을 없앤다.
-func quietLogger() *slog.Logger {
-	return slog.New(slog.NewTextHandler(discardWriter{}, &slog.HandlerOptions{Level: slog.LevelError + 1}))
-}
-
-type discardWriter struct{}
-
-func (discardWriter) Write(p []byte) (int, error) { return len(p), nil }
-
 // testEnv는 테스트 하나의 저널 환경이다.
 type testEnv struct {
 	cfg   Config
@@ -120,6 +110,11 @@ type testEnv struct {
 	warns *warnCollector
 	root  string
 	spill string
+	// expectCloseError는 writer Close가 **실패해야 정상인** 테스트에서 켠다.
+	// 공간을 일부러 고갈시키면 Close의 마지막 commit도 실패하는데, 그것이 바로
+	// 요구되는 동작이다(쓰지 못한 블록을 성공으로 보고하면 안 된다,
+	// docs/coding-rules.md §4 Go). 켜면 Cleanup이 오류를 요구한다.
+	expectCloseError bool
 }
 
 // newTestEnv는 performance 모드의 작은 저널을 만든다.
@@ -166,7 +161,14 @@ func (e *testEnv) openWriter(t *testing.T) *StreamWriter {
 	}
 	t.Cleanup(func() {
 		// 이미 닫혔으면 nil이다(Close는 두 번 불러도 안전하다).
-		if err := w.Close(); err != nil {
+		err := w.Close()
+		switch {
+		case e.expectCloseError && err == nil:
+			t.Error("writer Close가 성공했다. 공간이 없으면 마지막 commit이 " +
+				"실패하므로 Close도 실패를 보고해야 한다")
+		case e.expectCloseError:
+			t.Logf("writer Close 실패(의도된 것): %v", err)
+		case err != nil:
 			t.Errorf("writer Close: %v", err)
 		}
 	})

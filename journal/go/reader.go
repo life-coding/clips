@@ -129,7 +129,7 @@ func OpenReader(cfg Config, rc ReaderConfig) (*StreamReader, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := format.ValidateConsumerName(rc.Consumer); err != nil {
+	if err = format.ValidateConsumerName(rc.Consumer); err != nil {
 		return nil, err
 	}
 	lay := newLayout(cfg)
@@ -141,7 +141,7 @@ func OpenReader(cfg Config, rc ReaderConfig) (*StreamReader, error) {
 		consumer: rc.Consumer,
 		record:   &Record{},
 	}
-	if err := r.refreshHead(); err != nil {
+	if err = r.refreshHead(); err != nil {
 		return nil, err
 	}
 
@@ -486,7 +486,9 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 	}
 	info := segments[chosen]
 
-	file, err := os.Open(info.path)
+	// 세그먼트 경로는 layout이 base_offset(숫자)으로 만들고 listSegments가
+	// 파일명을 검증한다. 외부 입력이 경로가 되지 않는다 (코딩 규칙 §3.1 경로 조작).
+	file, err := os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		if errIsNotExist(err) {
 			// 방금 spill되었거나 지워졌다. 다시 찾아본다.
@@ -495,7 +497,7 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 				return false, nil // 정말 사라졌다. 다음 polling에서 다시 본다.
 			}
 			info = found
-			file, err = os.Open(info.path)
+			file, err = os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 			if err != nil {
 				return false, nil
 			}
@@ -505,20 +507,23 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 	}
 
 	seg := &openSegment{file: file, info: info}
+	// 헤더 검증에 실패하면 방금 연 핸들을 닫는다. 읽기 전용이므로 Close 오류는
+	// 알려줄 것이 없고(내보낼 버퍼가 없다), 헤더 오류가 돌려줄 원인이다.
+	closeOnError := func(cause error) (bool, error) {
+		_ = file.Close() //nolint:errcheck // 읽기 전용 핸들. 원인 오류를 덮지 않는다
+		return false, cause
+	}
 	var headerBuf [format.SegmentHeaderLen]byte
 	if _, err := readFullAt(file, headerBuf[:], 0); err != nil {
-		_ = file.Close()
-		return false, fmt.Errorf("세그먼트 %s 헤더 읽기 실패: %w", info.path, err)
+		return closeOnError(fmt.Errorf("세그먼트 %s 헤더 읽기 실패: %w", info.path, err))
 	}
 	if err := seg.header.Unmarshal(headerBuf[:]); err != nil {
-		_ = file.Close()
 		// 모르는 format_version이나 깨진 헤더다. 추측하지 않고 올린다.
-		return false, fmt.Errorf("세그먼트 %s 헤더 해석 실패: %w", info.path, err)
+		return closeOnError(fmt.Errorf("세그먼트 %s 헤더 해석 실패: %w", info.path, err))
 	}
 	if !format.ValidWriteAlign(seg.header.WriteAlignBytes) {
-		_ = file.Close()
-		return false, fmt.Errorf("세그먼트 %s: write_align_bytes=%d가 유효하지 않다",
-			info.path, seg.header.WriteAlignBytes)
+		return closeOnError(fmt.Errorf("세그먼트 %s: write_align_bytes=%d가 유효하지 않다",
+			info.path, seg.header.WriteAlignBytes))
 	}
 	seg.payloadLimit = payloadLimitFor(seg.header, r.cfg.MaxRecordBytes)
 
@@ -570,8 +575,10 @@ func (r *StreamReader) closeSegment() error {
 	if r.seg == nil {
 		return nil
 	}
-	// 읽기 전용이므로 Close 오류는 의미가 없지만, 삼키는 이유를 남긴다.
-	_ = r.seg.file.Close()
+	// reader는 세그먼트를 읽기 전용으로만 연다. 내보낼 버퍼가 없으므로 Close가
+	// 늦게 알려줄 쓰기 오류가 없다. 파일이 사라져도(spill·삭제) 다음 Next가
+	// 같은 base_offset을 다시 찾는다 (segment-format.md §2.1).
+	_ = r.seg.file.Close() //nolint:errcheck // 읽기 전용 핸들. 지속성에 영향이 없다
 	r.seg = nil
 	return nil
 }
