@@ -1,0 +1,259 @@
+package dev.clipsplatform.data.store.clickhouse.ddl;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.InputStreamReader;
+import java.io.Reader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Properties;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.regex.Pattern;
+
+/**
+ * {@code schema/ddl/clickhouse/storage.properties}의 내용. 스키마가 모르는 저장소 쪽 선택만 담는다.
+ *
+ * <p>여기서는 <b>모양</b>만 검사한다(키가 있는가, 값이 이름 꼴인가). 이름이 스키마에 있는지, 타입이 맞는지는
+ * {@link TableLayout}이 스키마와 맞춰 보며 검사한다.
+ *
+ * <p>불변이고 스레드 안전하다.
+ */
+public final class StorageHints {
+
+    /** 클래스패스 경로. 원본은 {@code schema/ddl/clickhouse/storage.properties}이고 빌드가 넣는다. */
+    public static final String RESOURCE = "schema/ddl/clickhouse/storage.properties";
+
+    private static final Pattern NAME = Pattern.compile("[a-z][a-z0-9_]{0,62}");
+    private static final Pattern INTERVAL = Pattern.compile("([1-9][0-9]?)([mhd])");
+    private static final int MAX_RETENTION_DAYS = 36_600;
+
+    private final String categoryField;
+    private final List<String> categories;
+    private final Map<String, Integer> retentionDays;
+    private final Set<String> lowCardinality;
+    private final List<String> bloomFilter;
+    private final List<String> ngram;
+    private final List<String> token;
+    private final List<String> intervals;
+    private final Map<String, Integer> rollupRetentionDays;
+    private final List<Rollup> rollups;
+
+    /**
+     * 롤업 하나의 선언.
+     *
+     * @param name       롤업 이름. 테이블은 {@code rollup_<name>_<간격>}이다
+     * @param sources    원천 카테고리
+     * @param dimensions 차원. tenant_id·site_id·시간 버킷은 언제나 붙으므로 적지 않는다
+     * @param sums       합계를 둘 숫자 필드
+     * @param distinct   근사 고유값 개수(uniq)를 둘 필드
+     */
+    public record Rollup(String name, List<String> sources, List<String> dimensions, List<String> sums,
+            List<String> distinct) {
+        public Rollup {
+            sources = List.copyOf(sources);
+            dimensions = List.copyOf(dimensions);
+            sums = List.copyOf(sums);
+            distinct = List.copyOf(distinct);
+        }
+    }
+
+    private StorageHints(Properties p) {
+        categoryField = name(p, "table.category_field");
+        categories = List.copyOf(names(p, "table.categories", false));
+        Map<String, Integer> retention = new LinkedHashMap<>();
+        for (String category : categories) {
+            retention.put(category, days(p, "retention_days." + category));
+        }
+        retentionDays = java.util.Collections.unmodifiableMap(retention);
+        lowCardinality = java.util.Collections.unmodifiableSet(new TreeSet<>(names(p, "low_cardinality", true)));
+        bloomFilter = List.copyOf(names(p, "index.bloom_filter", true));
+        ngram = List.copyOf(names(p, "index.ngram", true));
+        token = List.copyOf(names(p, "index.token", true));
+
+        List<String> parsedIntervals = list(p, "rollup.intervals", false);
+        Map<String, Integer> rollupRetention = new LinkedHashMap<>();
+        for (String interval : parsedIntervals) {
+            if (!INTERVAL.matcher(interval).matches()) {
+                throw new IllegalArgumentException("rollup.intervals: 간격은 <숫자><m|h|d> 꼴이어야 한다: " + interval);
+            }
+            rollupRetention.put(interval, days(p, "rollup.retention_days." + interval));
+        }
+        intervals = List.copyOf(parsedIntervals);
+        rollupRetentionDays = java.util.Collections.unmodifiableMap(rollupRetention);
+
+        List<Rollup> parsedRollups = new ArrayList<>();
+        for (String rollup : names(p, "rollup.names", false)) {
+            String prefix = "rollup." + rollup + ".";
+            parsedRollups.add(new Rollup(rollup,
+                    names(p, prefix + "sources", false),
+                    names(p, prefix + "dimensions", false),
+                    names(p, prefix + "sums", true),
+                    names(p, prefix + "distinct", true)));
+        }
+        rollups = List.copyOf(parsedRollups);
+        rejectUnknownKeys(p);
+    }
+
+    /**
+     * 읽는다. 스트림은 호출자가 닫는다.
+     *
+     * @throws IllegalArgumentException 키가 없거나, 모르는 키가 있거나, 값이 이름 꼴이 아니다
+     */
+    public static StorageHints read(InputStream in) throws IOException {
+        Properties p = new Properties();
+        // Properties.load(InputStream)은 ISO-8859-1로 읽는다. 주석이 한국어라 UTF-8 Reader로 읽는다.
+        try (Reader reader = new InputStreamReader(in, StandardCharsets.UTF_8)) {
+            p.load(reader);
+        }
+        return new StorageHints(p);
+    }
+
+    /** 클래스패스의 {@link #RESOURCE}를 읽는다. */
+    public static StorageHints load() {
+        try (InputStream in = StorageHints.class.getClassLoader().getResourceAsStream(RESOURCE)) {
+            if (in == null) {
+                throw new IllegalStateException("클래스패스에 없다: " + RESOURCE);
+            }
+            return read(in);
+        } catch (IOException e) {
+            throw new IllegalStateException("읽을 수 없다: " + RESOURCE, e);
+        }
+    }
+
+    public String categoryField() {
+        return categoryField;
+    }
+
+    public List<String> categories() {
+        return categories;
+    }
+
+    /** 카테고리의 원본 보관 기간(일). */
+    public int retentionDays(String category) {
+        Integer days = retentionDays.get(category);
+        if (days == null) {
+            throw new IllegalArgumentException("모르는 카테고리: " + category);
+        }
+        return days;
+    }
+
+    public Set<String> lowCardinality() {
+        return lowCardinality;
+    }
+
+    public List<String> bloomFilter() {
+        return bloomFilter;
+    }
+
+    public List<String> ngram() {
+        return ngram;
+    }
+
+    public List<String> token() {
+        return token;
+    }
+
+    /** 롤업 간격. {@code 1m}, {@code 1h}, {@code 1d} 꼴. */
+    public List<String> intervals() {
+        return intervals;
+    }
+
+    public int rollupRetentionDays(String interval) {
+        Integer days = rollupRetentionDays.get(interval);
+        if (days == null) {
+            throw new IllegalArgumentException("모르는 롤업 간격: " + interval);
+        }
+        return days;
+    }
+
+    public List<Rollup> rollups() {
+        return rollups;
+    }
+
+    // 오타 난 키가 조용히 무시되면 인덱스·롤업이 빠진 DDL이 "성공"한다. 모르는 키는 거절한다.
+    private static void rejectUnknownKeys(Properties p) {
+        Set<String> known = new TreeSet<>(List.of("table.category_field", "table.categories", "low_cardinality",
+                "index.bloom_filter", "index.ngram", "index.token", "rollup.intervals", "rollup.names"));
+        for (String category : list(p, "table.categories", true)) {
+            known.add("retention_days." + category);
+        }
+        for (String interval : list(p, "rollup.intervals", true)) {
+            known.add("rollup.retention_days." + interval);
+        }
+        for (String rollup : list(p, "rollup.names", true)) {
+            for (String part : List.of("sources", "dimensions", "sums", "distinct")) {
+                known.add("rollup." + rollup + "." + part);
+            }
+        }
+        for (String key : p.stringPropertyNames()) {
+            if (!known.contains(key)) {
+                throw new IllegalArgumentException("모르는 키: " + key);
+            }
+        }
+    }
+
+    private static String name(Properties p, String key) {
+        String value = required(p, key).strip();
+        checkName(key, value);
+        return value;
+    }
+
+    private static List<String> names(Properties p, String key, boolean mayBeEmpty) {
+        List<String> values = list(p, key, mayBeEmpty);
+        for (String value : values) {
+            checkName(key, value);
+        }
+        if (new TreeSet<>(values).size() != values.size()) {
+            throw new IllegalArgumentException(key + ": 같은 이름이 두 번 있다: " + values);
+        }
+        return values;
+    }
+
+    private static List<String> list(Properties p, String key, boolean mayBeEmpty) {
+        String raw = mayBeEmpty ? p.getProperty(key, "") : required(p, key);
+        List<String> values = new ArrayList<>();
+        for (String part : raw.split(",", -1)) {
+            String value = part.strip();
+            if (!value.isEmpty()) {
+                values.add(value);
+            }
+        }
+        if (values.isEmpty() && !mayBeEmpty) {
+            throw new IllegalArgumentException(key + ": 비어 있다");
+        }
+        return List.copyOf(values);
+    }
+
+    private static int days(Properties p, String key) {
+        String raw = required(p, key).strip();
+        int days;
+        try {
+            days = Integer.parseInt(raw);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + ": 정수가 아니다: " + raw, e);
+        }
+        if (days < 1 || days > MAX_RETENTION_DAYS) {
+            throw new IllegalArgumentException(key + ": 1~" + MAX_RETENTION_DAYS + " 밖이다: " + days);
+        }
+        return days;
+    }
+
+    private static String required(Properties p, String key) {
+        String value = p.getProperty(key);
+        if (value == null) {
+            throw new IllegalArgumentException("키가 없다: " + key);
+        }
+        return value;
+    }
+
+    // 이 값들은 DDL의 식별자로 들어간다. 이름 꼴만 받아 식별자 자리에 다른 SQL이 끼어들 여지를 없앤다.
+    private static void checkName(String key, String value) {
+        if (!NAME.matcher(value).matches()) {
+            throw new IllegalArgumentException(key + ": 이름 꼴([a-z][a-z0-9_]*)이 아니다: " + value);
+        }
+    }
+}

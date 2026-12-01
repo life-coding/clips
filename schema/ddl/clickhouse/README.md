@@ -1,0 +1,132 @@
+# schema/ddl/clickhouse — ClickHouse 테이블 정의
+
+작업 문서: [docs/plan/tasks/F9.md](../../../docs/plan/tasks/F9.md). 담당: F 흐름.
+D1(Go)·E1(Java)·F9(Java)의 writer가 **같은 테이블**에 넣는다.
+
+| 파일 | 내용 | 손으로 고치는가 |
+|---|---|---|
+| `storage.properties` | 저장소 쪽 선택: LowCardinality, 보조 인덱스, 롤업 차원·지표, 보관 기간 | 예 |
+| `create.sql` | 만들기. 원본 테이블 → 롤업 테이블 → MV 순서 | **아니다 — 생성물** |
+| `drop.sql` | 지우기. MV → 롤업 → 원본 순서 | **아니다 — 생성물** |
+| `columns.json` | 컬럼 대장: 컬럼마다 Journal 레코드의 어디에서 오는지 | **아니다 — 생성물** |
+
+## 1. 만드는 방법
+
+컬럼 목록은 손으로 적지 않는다. `:schema:model`(스키마 생성물의 `FieldIds`·`Modules`·`Parsers`)에서 만든다.
+
+```bash
+./gradlew :services:server:data-store-clickhouse:generateDdl   # 생성물 3개를 다시 쓴다
+./gradlew :services:server:data-store-clickhouse:test          # 최신성·컬럼 대조·힌트 검사
+```
+
+- 스키마나 `storage.properties`가 바뀌었는데 다시 만들지 않으면 `DdlUpToDateTest`가 실패한다(바이트 비교).
+- 공통·카테고리 필드가 더해지면 컬럼이 따라 생긴다. 새 표준 타입이 생기면 타입 대응 `switch`가 컴파일되지 않는다.
+- 힌트에 스키마에 없는 이름, 맞지 않는 타입, 모르는 키를 적으면 생성이 실패한다(`StorageHintsTest`).
+
+## 2. 적용하는 방법 — DB 이름은 매개변수
+
+**문에 DB 이름이 없다.** 접속의 기본 DB를 자기 흐름의 DB(`clips_d`·`clips_e`·`clips_f`)로 정하고 돌린다.
+MV 안의 테이블 이름은 만들 때의 기본 DB로 고정된다. 모든 문이 `IF NOT EXISTS`라 시작할 때마다 돌려도 된다.
+
+```bash
+# clickhouse-client (여러 문을 한 번에)
+clickhouse-client --host 127.0.0.1 --port 19000 --user clips_dev --password ... \
+  --database clips_d --multiquery < schema/ddl/clickhouse/create.sql
+```
+
+HTTP 인터페이스는 **요청 하나에 문 하나**만 받는다. 생성물은 "문 안에 세미콜론이 없고, 문은 `;` + 줄바꿈으로
+끝난다"를 지키므로 SQL을 해석하지 않고 가를 수 있다: `--`로 시작하는 줄을 버리고 `";\n"`으로 가른 뒤 빈 것을
+버린다. Java는 `DdlStatements.split`, Go는 같은 규칙으로 `strings.Split` 하면 된다.
+`POST http://127.0.0.1:18123/?database=clips_d` 본문에 문 하나씩 보낸다. 자격 증명은 URL이 아니라
+`X-ClickHouse-User`·`X-ClickHouse-Key` 헤더로 보낸다.
+
+**다른 흐름의 DB에 `drop.sql`을 돌리지 않는다**(AGENTS.md §6).
+
+## 3. 테이블
+
+| 테이블 | 엔진 | 내용 |
+|---|---|---|
+| `log_traffic`, `log_threat`, `log_ddos` | MergeTree | 카테고리별 원본. 모듈의 카테고리(`Modules.Module.category`)가 테이블을 정한다 |
+| `rollup_stats_{1m,1h,1d}` | AggregatingMergeTree | 세 카테고리를 가로지르는 공통 통계 |
+| `rollup_threat_{1m,1h,1d}` | AggregatingMergeTree | 공격명 통계 (Q7·Q9) |
+| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (12개) |
+
+원본 테이블 공통:
+
+- `PARTITION BY toYYYYMMDD(event_time)`, `ORDER BY (tenant_id, toStartOfHour(event_time), device_id, event_time)`
+  (docs/architecture.md §5.1: tenant 선두, 시간, 장비. 카테고리는 테이블이 가른다)
+- `TTL toDateTime(event_time) + INTERVAL <보관일> DAY`, `ttl_only_drop_parts = 1` (보관 기준은 `event_time`, store-writer §6.1)
+- 보조 인덱스: `journal_offset` minmax, IP·식별자 bloom filter, `url`·`user` ngram, `signature`·`rule` token.
+  ngram·token은 `lower(assumeNotNull(<칸>))`에 건다 — 엔진은 WHERE에 **같은 식**과 `<칸> IS NOT NULL`을 함께 쓴다
+  (ClickHouse의 ngram·token 인덱스는 Nullable 식을 받지 않는다)
+- `non_replicated_deduplication_window = 1000` (아래 §5)
+
+## 4. 컬럼 — writer가 넣을 것
+
+`columns.json`의 `source`가 출처다. **넣는 컬럼 = `alias`를 뺀 전부.**
+
+| `source` | 컬럼 | 값 |
+|---|---|---|
+| `journal_stream` | `journal_stream` | `RecordBatch.stream()` (`received`) — 멱등 키 앞부분 (W2) |
+| `journal_offset` | `journal_offset` | `StoredRecord.offset()` — 멱등 키 뒷부분 (W2) |
+| `header` | `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` | 레코드 헤더 그대로. 정수는 `record.proto`의 폭(UInt32·UInt64), 시각은 `DateTime64(6, 'UTC')`(epoch 마이크로초) |
+| `schema_version`, `flags` | 같은 이름 | 레코드 헤더 |
+| `field` | 공통·카테고리 필드 | `field_id`가 같은 `Field`의 값. **없으면 NULL** (빈 값과 가른다 — IR §3.1·§3.3) |
+| `alias` | `category` | 넣지 않는다. 테이블마다 상수 |
+| `device_map` | `dev_str` … `dev_i64_list` | 장비 고유 필드. 아래 |
+| `device_raw_map` | `dev_raw` | 변환에 실패해 원래 문자열로 남은 값(`Parsers.Column.rawFieldId`). 키는 칸 이름 |
+| `raw` | `raw` | `JournalRecord.raw` |
+
+**장비 고유 필드 (`field_id` ≥ 100000).** `Parsers.columnsOf(module_id)`에서 `fieldId`가 같은 칸을 찾아,
+그 칸의 **이름을 키로**, 값의 타입에 맞는 Map에 넣는다(`columns.json`의 `device_maps`).
+
+| Map | 표준 타입 | Journal oneof |
+|---|---|---|
+| `dev_str` | string, country | `str` |
+| `dev_i64` | int32, int64 | `i64` |
+| `dev_f64` | double | `f64` |
+| `dev_bool` | bool | `b` |
+| `dev_ip` | ip | `ip` |
+| `dev_ts` | timestamp | `ts_us` |
+| `dev_str_list` | string[] | `str_list` |
+| `dev_i64_list` | int64[] | `i64_list` |
+
+**왜 타입별 Map인가 (H2 남은 문제 3의 결정).** 같은 이름의 장비 칸이 모듈마다 타입이 다르다(지금 15개 — 예:
+`reason`은 모듈에 따라 숫자이거나 문자열이다). 레코드에 실제로 담긴 타입의 Map에 넣으므로 `reason = 5`는 `dev_i64`,
+`reason = "abc"`는 `dev_str`에서 찾고, `InMemoryQueryEngine`이 "레코드 값의 실제 타입으로 비교"하는 것과 같아진다.
+문자열 Map 하나에 몰면 숫자의 순서 비교가 문자열 비교가 된다.
+
+**IP**는 IPv4도 `IPv6` 컬럼에 IPv4-mapped(`::ffff:a.b.c.d`)로 넣는다. 그래서 장비가 IPv4-mapped IPv6 주소를
+16바이트로 보낸 경우 IPv4와 구분되지 않는다(IR §3.7과 다른 유일한 경우, 실제 장비 로그에서는 드물다).
+
+**가려지는 이름(`shadowed_device_names`).** 장비 칸 이름이 그 테이블의 공통·카테고리 필드와 같은 경우다
+(지금 traffic의 `tx_bytes` 등 4개, threat의 `device_id`). 값은 Map에 저장되지만 같은 이름의 질의는
+컬럼으로 풀린다(이름 해석 순서: 공통·카테고리 > 별칭 > 장비 고유, schema/README.md §7).
+
+**카테고리가 없는 레코드**(PoC 10개 모듈 밖)는 들어갈 테이블이 없다. writer는 그 레코드를
+`PARTIAL` + `rejected`로 돌려준다(조용히 버리지 않는다, store-writer §5).
+
+## 5. 멱등성 — `(stream, offset)` (W2)
+
+- 멱등 키 컬럼은 `journal_stream` + `journal_offset`이다.
+- **같은 배치의 재전송**(RETRY, 예외): insert마다 `insert_deduplication_token`을 `(stream, 테이블, 첫 offset,
+  마지막 offset, 건수)`로 결정적으로 주고 `deduplicate_blocks_in_dependent_materialized_views = 1`을 켠다. 테이블의
+  `non_replicated_deduplication_window`가 같은 토큰의 블록을 걸러 내므로 원본과 롤업에 두 번 들어가지 않는다
+  (`DdlIntegrationTest`가 확인한다).
+- **재시작 뒤**(배치 경계가 달라 토큰이 달라진다): writer가 커밋된 offset 뒤로 이미 들어간 offset을
+  `journal_offset` minmax 인덱스로 찾아 건너뛴다. 구체 동작은 store-clickhouse(F9 본 PR)에 둔다.
+
+## 6. 롤업
+
+| 롤업 | 원천 | 차원 (+ `tenant_id`, `bucket`, `site_id`) | 지표 |
+|---|---|---|---|
+| `stats` | traffic, threat, ddos | category, device_type, device_id, module_id, action, severity, proto, src_country, dst_country | `event_count`, `sum_bytes`, `sum_pkts`, `distinct_src_ip`, `distinct_dst_ip` |
+| `threat` | threat | device_type, device_id, module_id, action, severity, src_country, dst_country, signature, threat_category, direction | 같음 |
+
+- `bucket`은 `event_time`을 UTC 기준으로 간격에 맞춰 내림한 값이다(IR §3.8). `recv_time` 축의 질의(Q11)는 원본에서 답한다.
+- `sum_*`은 없는 값을 0으로 더한다(`InMemoryQueryEngine`의 sum과 같다). `distinct_*`는 `uniq`(근사)라
+  IR `approximate: true`에만 쓴다. 정확한 값은 원본에서 답한다.
+- 보관: 1m 30일, 1h 400일, 1d 1830일. 원본: traffic 90일, threat·ddos 180일. **PoC 기본값이다** — 바꾸려면
+  `storage.properties`를 고치고 다시 생성한다.
+- IP Top-N(Q7 `src_ip`)은 IP를 차원으로 두면 롤업이 원본만큼 커지므로 v0 롤업에 넣지 않았다. 원본에서 답한다.
+- 코드값 Dictionary(`device_type`·`module_id`·`proto` 라벨)는 v0에서 만들지 않았다 — 라벨은 API가 준다(S1).

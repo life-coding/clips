@@ -1,0 +1,157 @@
+package dev.clipsplatform.data.store.clickhouse.ddl;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.data.schema.FieldIds;
+import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
+import dev.clipsplatform.data.schema.Modules;
+import dev.clipsplatform.data.schema.Parsers;
+import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout.Table;
+import dev.clipsplatform.data.store.clickhouse.ddl.StoredColumn.Source;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import java.util.TreeSet;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
+
+/**
+ * 컬럼 대조: 테이블 컬럼이 스키마 생성물({@code :schema:model})과 맞는가.
+ *
+ * <p>기대값을 손으로 적지 않는다. 스키마 생성물을 다른 길로 읽어 같은 결론이 나오는지 본다 — 이름 목록을 테스트에
+ * 복사하면 스키마가 바뀌어도 테스트가 같이 낡는다.
+ */
+class StorageLayoutTest {
+
+    private final StorageLayout layout = StorageLayout.load();
+
+    @Test
+    void everyMappedModuleCategoryHasATable() {
+        for (Modules.Module module : Modules.MODULES) {
+            assertTrue(layout.tableForCategory(module.category()).isPresent(),
+                    module.key() + "의 카테고리 " + module.category() + "에 테이블이 없다");
+        }
+    }
+
+    @Test
+    void modelColumnsAreExactlyCommonPlusCategoryFields() {
+        for (Table table : layout.tables()) {
+            Map<String, Integer> expected = new TreeMap<>();
+            for (FieldMeta field : FieldIds.MODEL_FIELDS) {
+                if (field.layer().equals("common") || field.category().equals(table.category())) {
+                    expected.put(field.name(), field.id());
+                }
+            }
+            Map<String, Integer> actual = new TreeMap<>();
+            for (StoredColumn column : table.columns()) {
+                switch (column.source()) {
+                    case HEADER, FIELD -> actual.put(column.name(), column.fieldId());
+                    case ALIAS -> actual.put(column.name(), FieldIds.idByName(column.name()).orElseThrow());
+                    default -> {
+                        // 모델 필드가 아닌 컬럼(멱등 키, Map, 원본)은 대조 대상이 아니다.
+                    }
+                }
+            }
+            assertEquals(expected, actual, table.name());
+        }
+    }
+
+    @Test
+    void columnTypesFollowTheSchemaType() {
+        for (Table table : layout.tables()) {
+            for (StoredColumn column : table.columns()) {
+                if (column.source() != Source.HEADER && column.source() != Source.FIELD) {
+                    continue;
+                }
+                FieldMeta field = FieldIds.metaById(column.fieldId()).orElseThrow();
+                assertEquals(field.name(), column.name());
+                String expected = switch (field.type()) {
+                    case TIMESTAMP -> field.inHeader() ? "DateTime64(6, 'UTC')" : "Nullable(DateTime64(6, 'UTC'))";
+                    case INT32 -> field.inHeader() ? "UInt32" : "Nullable(Int32)";
+                    case INT64 -> field.inHeader() ? "UInt64" : "Nullable(Int64)";
+                    case DOUBLE -> "Nullable(Float64)";
+                    case BOOL -> "Nullable(Bool)";
+                    case IP -> "Nullable(IPv6)";
+                    case COUNTRY -> "LowCardinality(Nullable(String))";
+                    case STRING -> layout.hints().lowCardinality().contains(field.name())
+                            ? "LowCardinality(Nullable(String))" : "Nullable(String)";
+                    case STRING_LIST, INT64_LIST -> "(목록 필드는 만들지 않는다)";
+                };
+                assertEquals(expected, column.type(), table.name() + "." + column.name());
+                assertEquals(field.inHeader(), column.source() == Source.HEADER, column.name());
+            }
+        }
+    }
+
+    @Test
+    void everyDeviceColumnHasAMapForItsType() {
+        for (Modules.Module module : Modules.MODULES) {
+            Table table = layout.tableForCategory(module.category()).orElseThrow();
+            Set<String> columns = table.columns().stream().map(StoredColumn::name).collect(Collectors.toSet());
+            assertTrue(columns.contains(DeviceMap.RAW_COLUMN), table.name());
+            for (Parsers.Column column : Parsers.columnsOf(module.id())) {
+                assertTrue(columns.contains(DeviceMap.forType(column.type()).column()),
+                        module.key() + "." + column.name() + " " + column.type());
+            }
+        }
+    }
+
+    @Test
+    void idempotencyKeyAndRawAreStored() {
+        for (Table table : layout.tables()) {
+            assertEquals(Source.JOURNAL_STREAM, table.column(StorageLayout.STREAM_COLUMN).orElseThrow().source());
+            assertEquals(Source.JOURNAL_OFFSET, table.column(StorageLayout.OFFSET_COLUMN).orElseThrow().source());
+            assertEquals(Source.RAW, table.column(StorageLayout.RAW_COLUMN).orElseThrow().source());
+            assertTrue(table.indexes().stream()
+                    .anyMatch(i -> i.name().equals("idx_" + StorageLayout.OFFSET_COLUMN)));
+        }
+    }
+
+    @Test
+    void onlyTheCategoryColumnIsNotInsertable() {
+        for (Table table : layout.tables()) {
+            Set<String> notInsertable = table.columns().stream().filter(c -> !c.insertable())
+                    .map(StoredColumn::name).collect(Collectors.toCollection(TreeSet::new));
+            assertEquals(Set.of(layout.hints().categoryField()), notInsertable, table.name());
+            assertEquals(table.category(), table.column(layout.hints().categoryField()).orElseThrow().alias());
+        }
+    }
+
+    @Test
+    void shadowedNamesAreDeviceColumnsThatCollideWithModelColumns() {
+        for (Table table : layout.tables()) {
+            Set<String> expected = new TreeSet<>();
+            for (Modules.Module module : Modules.MODULES) {
+                if (!module.category().equals(table.category())) {
+                    continue;
+                }
+                for (Parsers.Column column : Parsers.columnsOf(module.id())) {
+                    boolean modelColumn = table.column(column.name())
+                            .filter(c -> c.source() == Source.HEADER || c.source() == Source.FIELD
+                                    || c.source() == Source.ALIAS)
+                            .isPresent();
+                    if (!column.mapped() && modelColumn) {
+                        expected.add(column.name());
+                    }
+                }
+            }
+            assertEquals(expected, table.shadowedDeviceNames(), table.name());
+        }
+    }
+
+    @Test
+    void rollupsCoverTenantSiteAndBucket() {
+        assertFalse(layout.rollups().isEmpty());
+        String tenant = FieldIds.metaById(FieldIds.TENANT_ID).orElseThrow().name();
+        String site = FieldIds.metaById(FieldIds.SITE_ID).orElseThrow().name();
+        for (StorageLayout.Rollup rollup : layout.rollups()) {
+            assertEquals(tenant, rollup.keyColumns().get(0).name(), rollup.name());
+            assertEquals(StorageLayout.BUCKET_COLUMN, rollup.keyColumns().get(1).name(), rollup.name());
+            assertEquals(site, rollup.keyColumns().get(2).name(), rollup.name());
+            assertEquals(StorageLayout.COUNT_COLUMN, rollup.metricColumns().get(0).name(), rollup.name());
+        }
+        assertEquals(layout.hints().rollups().size() * layout.hints().intervals().size(), layout.rollups().size());
+    }
+}

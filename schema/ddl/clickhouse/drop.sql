@@ -1,0 +1,45 @@
+-- ClickHouse DDL 되돌리기 (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
+-- 접속의 기본 DB 안에서만 지운다. 다른 흐름의 DB에 돌리지 않는다.
+
+DROP VIEW IF EXISTS `mv_stats_1m_traffic`;
+
+DROP VIEW IF EXISTS `mv_stats_1m_threat`;
+
+DROP VIEW IF EXISTS `mv_stats_1m_ddos`;
+
+DROP VIEW IF EXISTS `mv_stats_1h_traffic`;
+
+DROP VIEW IF EXISTS `mv_stats_1h_threat`;
+
+DROP VIEW IF EXISTS `mv_stats_1h_ddos`;
+
+DROP VIEW IF EXISTS `mv_stats_1d_traffic`;
+
+DROP VIEW IF EXISTS `mv_stats_1d_threat`;
+
+DROP VIEW IF EXISTS `mv_stats_1d_ddos`;
+
+DROP VIEW IF EXISTS `mv_threat_1m_threat`;
+
+DROP VIEW IF EXISTS `mv_threat_1h_threat`;
+
+DROP VIEW IF EXISTS `mv_threat_1d_threat`;
+
+DROP TABLE IF EXISTS `rollup_stats_1m`;
+
+DROP TABLE IF EXISTS `rollup_stats_1h`;
+
+DROP TABLE IF EXISTS `rollup_stats_1d`;
+
+DROP TABLE IF EXISTS `rollup_threat_1m`;
+
+DROP TABLE IF EXISTS `rollup_threat_1h`;
+
+DROP TABLE IF EXISTS `rollup_threat_1d`;
+
+DROP TABLE IF EXISTS `log_traffic`;
+
+DROP TABLE IF EXISTS `log_threat`;
+
+DROP TABLE IF EXISTS `log_ddos`;
+
