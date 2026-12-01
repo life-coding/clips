@@ -362,7 +362,7 @@
 
       {"section":"data","fieldName":"src_service","displayName":"출발지 서비스","searchIndex":"sipservice","type":"string","example":"192.0.2.3","description":"서비스 출발지"}, 
 
-      {"section":"data","fieldName":"dst_service","displayName":"목적지 서비스","searchIndex":"dipservice","type":"string","example":"gildong.hong@example.com","description":"서비스 목적지"}, 
+      {"section":"data","fieldName":"dst_service","displayName":"목적지 서비스","searchIndex":"dipservice","type":"string","example":"user1@example.com","description":"서비스 목적지"}, 
 
       {"section":"data","fieldName":"src_port","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"30213","description":"출발지 포트"}, 
 
@@ -1634,7 +1634,7 @@
 
       {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":"HA 상태 (OFF / MASTER / -MASTER / SLAVE / -SLAVE / SINGLE / -SINGLE / DOWN) (최대 10 Bytes)"}, 
 
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.1.1;192.168.1.2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,20.20.20.2:0"}, 
+      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.1.1;192.168.1.2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,192.0.2.45:0"}, 
 
       {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"long","example":"100","description":""}, 
 
@@ -1890,7 +1890,7 @@
 
     "description": "관리자가 GUI/CLI를 통해 로그인/로그아웃하거나 Zone별 QoS/DDoS 사용량 제한 정책 변경과 같은 설정을 변경할 때마다 남는 감사(audit) 로그로, 트래픽 검사 결과가 아니라 '관리자가 장비에 어떤 조작을 가했는지'만을 기록 대상으로 합니다. 무엇을 조작했는지는 description 필드에 사람이 읽을 수 있는 문장 형태로 기록되고, 누가(admin ip)·언제 조작했는지가 함께 남아 설정 변경 이력 추적과 계정 오남용 탐지에 쓰이는 핵심 감사 로그입니다.", 
 
-    "detail": "- description 컬럼에 관리자 로그인/로그아웃(예: \"관리자가 로그인했습니다 : apcadmin\"), Zone별 QoS/DDoS 사용량 제한 정책 변경(예: \"목적지 IP별 사용량 제한을 업데이트했습니다(Zone: Rate_Limit_by_QoS_DDOS, 목적지 IP: 1.1.13.4, 제한 사용량: 10Mbps, 제한 사용량 자동 해제: 사용, 제한 사용량 자동 해제 시간: 600초)\") 등 실제 수행된 조작 내용이 문장으로 기록된다.<br>- severity(로그 레벨: 0-unuse~5-critical)와 alert_id(1000~9999, 이벤트 경보 ID)로 조작의 심각도와 경보 발생 여부를 함께 확인한다.<br>- zone_name/zone_type/summary_type 컬럼은 QoS/DDoS Zone 정책이 변경된 경우에만 채워지며, 어떤 Zone에 대한 변경인지 식별하는 데 쓰인다.<br>- admin ip address/hostname 컬럼으로 조작을 수행한 관리자의 IP와 대상 장비를 식별할 수 있어, \"누가 언제 무엇을 바꿨는지\" 확인하는 보안 감사 용도로 활용한다.<br>- Zone별 QoS/DDoS Rate Limit 정책 변경 기록은 zone_name을 키로 필터 통계 로그·공격 탐지 로그와 함께 조회하면, 정책 변경 전후로 실제 차단/허용 트래픽량이 어떻게 달라졌는지 확인할 수 있다.<br>- 짧은 시간 안에 반복되는 관리자 로그인/로그아웃 기록은 비정상 계정 접근 여부를 점검하는 감사 추적 단서로 활용할 수 있다.", 
+    "detail": "- description 컬럼에 관리자 로그인/로그아웃(예: \"관리자가 로그인했습니다 : apcadmin\"), Zone별 QoS/DDoS 사용량 제한 정책 변경(예: \"목적지 IP별 사용량 제한을 업데이트했습니다(Zone: Rate_Limit_by_QoS_DDOS, 목적지 IP: 192.0.2.53, 제한 사용량: 10Mbps, 제한 사용량 자동 해제: 사용, 제한 사용량 자동 해제 시간: 600초)\") 등 실제 수행된 조작 내용이 문장으로 기록된다.<br>- severity(로그 레벨: 0-unuse~5-critical)와 alert_id(1000~9999, 이벤트 경보 ID)로 조작의 심각도와 경보 발생 여부를 함께 확인한다.<br>- zone_name/zone_type/summary_type 컬럼은 QoS/DDoS Zone 정책이 변경된 경우에만 채워지며, 어떤 Zone에 대한 변경인지 식별하는 데 쓰인다.<br>- admin ip address/hostname 컬럼으로 조작을 수행한 관리자의 IP와 대상 장비를 식별할 수 있어, \"누가 언제 무엇을 바꿨는지\" 확인하는 보안 감사 용도로 활용한다.<br>- Zone별 QoS/DDoS Rate Limit 정책 변경 기록은 zone_name을 키로 필터 통계 로그·공격 탐지 로그와 함께 조회하면, 정책 변경 전후로 실제 차단/허용 트래픽량이 어떻게 달라졌는지 확인할 수 있다.<br>- 짧은 시간 안에 반복되는 관리자 로그인/로그아웃 기록은 비정상 계정 접근 여부를 점검하는 감사 추적 단서로 활용할 수 있다.", 
 
     "logFormat": { 
 
@@ -3396,7 +3396,7 @@
 
       {"section":"data","fieldName":"duration","displayName":"세션 유지 시간","searchIndex":"duration","type":"string","example":"10540","description":""}, 
 
-      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"912.168.10.0","description":""}, 
+      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.10.0","description":""}, 
 
       {"section":"data","fieldName":"mask","searchIndex":"","type":"string","example":"24","description":""}, 
 
@@ -6598,7 +6598,7 @@
 
     "description": "관리자가 IP/객체(DB) 등록·삭제, 정책 적용 등 설정을 변경했을 때와 CPU·메모리 사용량 임계치 초과 같은 장비 내부 경보가 발생했을 때 남는 System 카테고리의 이벤트 로그로, description 필드에 어떤 이벤트가 발생했는지 문장으로 기록됩니다. db_id/db_name·policy_id/policy_name으로 어떤 객체·정책이 변경되었는지, alert_id/event_log_level로 어떤 경보가 어느 심각도로 발생했는지 확인할 수 있어, 설정 변경 이력 추적과 장비 리소스 임계치 경보 모니터링에 함께 활용됩니다.", 
 
-    "detail": "- action(이벤트 로그 타입)과 description(예: \"IPv4 주소 객체를 추가했습니다(이름: test, 종류: HOST, IPv4 주소: 1.1.1.1, CIDR: 32, Zone: ANY, 인터페이스: all, 설명: -).\", \"정책을 적용했습니다.\", \"CPU 경보기준을 초과했습니다(사용량: 2%, 지속시간: 10초).\")으로 실제 발생한 이벤트 내용을 문장 형태로 확인한다.<br>- db_id/db_name 컬럼은 IP/객체 등 DB(주소록 등)가 추가·수정·삭제될 때 채워지고(예: db_name=\"addr\"), policy_id/policy_name은 정책 적용·변경 이벤트에서 채워진다.<br>- alert_id 컬럼은 CPU/메모리 등 임계치 초과 같은 장비 내부 경보 이벤트에서만 값이 채워지며, 이때 admin_id/admin_ip_address는 비어 있어 관리자 조작이 아닌 시스템 자체 이벤트임을 구분할 수 있다.<br>- event_log_level(1-DEBUG~5-CRITICAL)로 이벤트의 심각도를 확인하며, 임계치 초과 같은 경보성 이벤트는 3-WARNING 이상으로 기록된다.<br>- admin_id/admin_ip_address가 채워진 이벤트는 관리자가 직접 수행한 설정 변경을, 비어 있는 이벤트는 시스템이 자동으로 감지한 상태 변화(임계치 초과 등)임을 구분하는 기준으로 쓴다.<br>- module_flag(기능 구분)로 어떤 기능 모듈에서 발생한 이벤트인지, host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생했는지 식별한다.<br>- 관리자 로그(2301)와 함께 조회하면 관리자가 로그인한 이후 어떤 설정 변경(2302)을 수행했는지 시간순으로 재구성할 수 있고, CPU 경보 같은 시스템 이벤트가 반복되면 시스템 사용량 로그(2501)와 함께 확인해 실제 자원 사용률 추이와 임계치 초과 시점이 일치하는지 교차 검증한다.", 
+    "detail": "- action(이벤트 로그 타입)과 description(예: \"IPv4 주소 객체를 추가했습니다(이름: test, 종류: HOST, IPv4 주소: 192.0.2.2, CIDR: 32, Zone: ANY, 인터페이스: all, 설명: -).\", \"정책을 적용했습니다.\", \"CPU 경보기준을 초과했습니다(사용량: 2%, 지속시간: 10초).\")으로 실제 발생한 이벤트 내용을 문장 형태로 확인한다.<br>- db_id/db_name 컬럼은 IP/객체 등 DB(주소록 등)가 추가·수정·삭제될 때 채워지고(예: db_name=\"addr\"), policy_id/policy_name은 정책 적용·변경 이벤트에서 채워진다.<br>- alert_id 컬럼은 CPU/메모리 등 임계치 초과 같은 장비 내부 경보 이벤트에서만 값이 채워지며, 이때 admin_id/admin_ip_address는 비어 있어 관리자 조작이 아닌 시스템 자체 이벤트임을 구분할 수 있다.<br>- event_log_level(1-DEBUG~5-CRITICAL)로 이벤트의 심각도를 확인하며, 임계치 초과 같은 경보성 이벤트는 3-WARNING 이상으로 기록된다.<br>- admin_id/admin_ip_address가 채워진 이벤트는 관리자가 직접 수행한 설정 변경을, 비어 있는 이벤트는 시스템이 자동으로 감지한 상태 변화(임계치 초과 등)임을 구분하는 기준으로 쓴다.<br>- module_flag(기능 구분)로 어떤 기능 모듈에서 발생한 이벤트인지, host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생했는지 식별한다.<br>- 관리자 로그(2301)와 함께 조회하면 관리자가 로그인한 이후 어떤 설정 변경(2302)을 수행했는지 시간순으로 재구성할 수 있고, CPU 경보 같은 시스템 이벤트가 반복되면 시스템 사용량 로그(2501)와 함께 확인해 실제 자원 사용률 추이와 임계치 초과 시점이 일치하는지 교차 검증한다.", 
 
     "logFormat": { 
 
@@ -6666,7 +6666,7 @@
 
     "description": "사이트 간 IPSec VPN 터널에서 IKE/IPSec SA 협상, 원격 게이트웨이 응답 등 VPN 연결 상태가 변경될 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 협상 성공·실패 원인이 문장으로 기록됩니다. remote_id/remote_ip_address로 어떤 원격 게이트웨이와의 터널인지, type/result로 어떤 상태 이벤트가 성공·실패했는지 확인할 수 있어, VPN 터널 장애 원인 분석과 연결 안정성 모니터링에 활용됩니다.", 
 
-    "detail": "- type(로그 타입, 예: IKE SA 협상/IPSec SA 협상/게이트웨이 응답 없음)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"IKE SA 협상에 실패했습니다(원격 게이트웨이: 20.0.0.37, 설명: Timed out, 오류 번호: 0x10004).\", \"IPSec VPN 게이트웨이(20.0.0.37)로부터 응답이 없습니다.\")로 협상 실패 원인(타임아웃, 오류 번호 등)을 문장으로 확인한다.<br>- remote_id/remote_ip_address로 어떤 원격 게이트웨이(터널 상대방)와의 연결인지 식별한다.<br>- module_flag(로그 타입 구분)로 VPN 상태 로그(2401)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 IKE/IPSec SA 협상 실패나 응답 없음이 반복되면 원격 게이트웨이 장애 또는 회선 단절로 의심하고, IPSec VPN 터널별 트래픽 로그(2508)·터널 수 로그(2509)와 함께 조회해 실제 터널이 끊어져 트래픽이 0으로 떨어졌는지 교차 확인한다.", 
+    "detail": "- type(로그 타입, 예: IKE SA 협상/IPSec SA 협상/게이트웨이 응답 없음)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"IKE SA 협상에 실패했습니다(원격 게이트웨이: 192.0.2.54, 설명: Timed out, 오류 번호: 0x10004).\", \"IPSec VPN 게이트웨이(192.0.2.54)로부터 응답이 없습니다.\")로 협상 실패 원인(타임아웃, 오류 번호 등)을 문장으로 확인한다.<br>- remote_id/remote_ip_address로 어떤 원격 게이트웨이(터널 상대방)와의 연결인지 식별한다.<br>- module_flag(로그 타입 구분)로 VPN 상태 로그(2401)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 IKE/IPSec SA 협상 실패나 응답 없음이 반복되면 원격 게이트웨이 장애 또는 회선 단절로 의심하고, IPSec VPN 터널별 트래픽 로그(2508)·터널 수 로그(2509)와 함께 조회해 실제 터널이 끊어져 트래픽이 0으로 떨어졌는지 교차 확인한다.", 
 
     "logFormat": { 
 
@@ -6872,7 +6872,7 @@
 
     "description": "AhnLab 경량 VPN(LW VPN, Light Weight VPN) 터널의 연결 요청·게이트웨이 무응답·터널 삭제 등 상태 변화가 발생할 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 원격 게이트웨이·공개키·DPD 설정 등 터널 연결 상세 정보가 문장으로 기록됩니다. initiator_id/responder_id/remote_ip_address로 어떤 피어 간 터널인지, type/result로 어떤 상태 이벤트가 어떻게 처리됐는지 확인할 수 있어, LW VPN 터널 연결 장애 원인 분석에 활용됩니다.", 
 
-    "detail": "- type(로그 타입, 예: 터널 삭제/게이트웨이 무응답/IP 요청)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"Light Weight VPN 게이트웨이로부터 응답이 없습니다. (이름: lwvpn_init, 인터페이스: lwvpn_initiator, 원격 게이트웨이(IP: 20.0.0.37, 포트: 51820), 원격 공개키: ..., 원격 LW VPN 장비 아이디: d0be72d7)\", \"Light Weight VPN 터널을 삭제했습니다. (...DPD(DPD 검사 주기: 10, DPD 검사 횟수: 5), 키 협상 주기(분): 30, 원격 서브네트워크(30.0.0.0/24))\")로 터널 이름·원격 게이트웨이 IP/포트·공개키·DPD(Dead Peer Detection) 설정·키 협상 주기·원격 서브넷 등 연결 상세 정보를 확인한다.<br>- initiator_id/responder_id로 터널 연결을 개시(initiator)한 쪽과 응답(responder)한 쪽의 식별자를 구분하고, remote_ip_address로 원격 게이트웨이 IP를 확인한다.<br>- module_flag(로그 타입 구분)로 LW VPN 상태 로그(2404)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 게이트웨이 무응답이나 터널 삭제가 반복되면 원격 피어 장애 또는 DPD 검사 주기·횟수 설정에 따른 세션 정리로 의심하고, IPSec VPN 상태 로그(2401)·LW VPN 트래픽(2513)·LW VPN 터널 수 로그(2514)와 함께 조회해 실제 터널 단절이 트래픽 감소로 이어졌는지 교차 확인한다.", 
+    "detail": "- type(로그 타입, 예: 터널 삭제/게이트웨이 무응답/IP 요청)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"Light Weight VPN 게이트웨이로부터 응답이 없습니다. (이름: lwvpn_init, 인터페이스: lwvpn_initiator, 원격 게이트웨이(IP: 192.0.2.54, 포트: 51820), 원격 공개키: ..., 원격 LW VPN 장비 아이디: d0be72d7)\", \"Light Weight VPN 터널을 삭제했습니다. (...DPD(DPD 검사 주기: 10, DPD 검사 횟수: 5), 키 협상 주기(분): 30, 원격 서브네트워크(192.0.2.55/24))\")로 터널 이름·원격 게이트웨이 IP/포트·공개키·DPD(Dead Peer Detection) 설정·키 협상 주기·원격 서브넷 등 연결 상세 정보를 확인한다.<br>- initiator_id/responder_id로 터널 연결을 개시(initiator)한 쪽과 응답(responder)한 쪽의 식별자를 구분하고, remote_ip_address로 원격 게이트웨이 IP를 확인한다.<br>- module_flag(로그 타입 구분)로 LW VPN 상태 로그(2404)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 게이트웨이 무응답이나 터널 삭제가 반복되면 원격 피어 장애 또는 DPD 검사 주기·횟수 설정에 따른 세션 정리로 의심하고, IPSec VPN 상태 로그(2401)·LW VPN 트래픽(2513)·LW VPN 터널 수 로그(2514)와 함께 조회해 실제 터널 단절이 트래픽 감소로 이어졌는지 교차 확인한다.", 
 
     "logFormat": { 
 
@@ -7594,9 +7594,9 @@
 
       {"section":"data","fieldName":"email_subject","displayName":"메일 제목","searchIndex":"email_subject","type":"문자열","example":"mail_subject","description":"메일 제목"}, 
 
-      {"section":"data","fieldName":"email_from_address","displayName":"메일 송신자 / 보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"messi@example.com","description":"메일 송신자 / 보내는 사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_from_address","displayName":"메일 송신자 / 보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"user2@example.com","description":"메일 송신자 / 보내는 사람 메일 주소"}, 
 
-      {"section":"data","fieldName":"email_to_address","displayName":"메일 수신자 / 받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"messi@example.com","description":"메일 수신자 / 받는 사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_to_address","displayName":"메일 수신자 / 받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"user2@example.com","description":"메일 수신자 / 받는 사람 메일 주소"}, 
 
       {"section":"data","fieldName":"email_size","displayName":"메일 크기","searchIndex":"email_size","type":"숫자","example":"4195","description":"메일 크기"}, 
 
@@ -11632,9 +11632,9 @@
 
       {"section":"data","fieldName":"sendspamlog","displayName":"탐지 필터","searchIndex":"sendspamlog","type":"string","example":"0","description":""}, 
 
-      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"circleo@example.com","description":""}, 
+      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.com","description":""}, 
 
-      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"circleo@example.net","description":""}, 
+      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":""}, 
 
       {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"FW: 광고 ..테스트 메일","description":""}, 
 
@@ -12260,7 +12260,7 @@
 
       {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"Private IP Query","description":"필드 항목 추가 ( Private IP | DNS Reply )"}, 
 
-      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"desc","type":"string","example":"(ahnlab.co.kr->172.31.11.0)","description":""}, 
+      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"desc","type":"string","example":"(example.com->172.31.11.0)","description":""}, 
 
       {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
 
@@ -12918,9 +12918,9 @@
 
       {"section":"data","fieldName":"match_str","displayName":"탐지 문자열","searchIndex":"matchstr","type":"string","example":"match","description":"매칭 문자열"}, 
 
-      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"circleo@example.net","description":"송신자 이메일"}, 
+      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.net","description":"송신자 이메일"}, 
 
-      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"circleo@example.net","description":"수신자 이메일"}, 
+      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":"수신자 이메일"}, 
 
       {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"메일 제목","description":"제목"}, 
 
@@ -13152,7 +13152,7 @@
 
       {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":"HA 상태 (OFF/MASTER/-MASTER/SLAVE/-SLAVE/SINGLE/-SINGLE/DOWN) (최대 10 Bytes)"}, 
 
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.29.134|0;10.10.1.1|1;192.0.2.45|2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,20.20.20.2:0"}, 
+      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.29.134|0;10.10.1.1|1;192.0.2.45|2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,192.0.2.45:0"}, 
 
       {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"long","example":"1010","description":"전체 RX 트래픽"}, 
 
@@ -13532,11 +13532,11 @@
 
       {"section":"data","fieldName":"msg","displayName":"메시지","searchIndex":"msg","type":"string","example":"에이 전트가 시작되었습니다.","description":"관리 로그 내용 string 에이전트가 시작되었습니다."}, 
 
-      {"section":"data","fieldName":"agent_ip","displayName":"에이전트 IP 주소","searchIndex":"agentip","type":"string","example":"192.0.2.2","description":"agent IP ip 1.1.1.1"}, 
+      {"section":"data","fieldName":"agent_ip","displayName":"에이전트 IP 주소","searchIndex":"agentip","type":"string","example":"192.0.2.2","description":"agent IP ip 192.0.2.2"}, 
 
-      {"section":"data","fieldName":"agent_hostname","displayName":"에이전트 호스트 이름","searchIndex":"agenthostname","type":"string","example":"youngho-pc","description":"agent 호스트의 이름 string youngho-PC"}, 
+      {"section":"data","fieldName":"agent_hostname","displayName":"에이전트 호스트 이름","searchIndex":"agenthostname","type":"string","example":"user6-pc","description":"agent 호스트의 이름 string user6-PC"}, 
 
-      {"section":"data","fieldName":"hd_ip","displayName":"HCIP","searchIndex":"hcip","type":"string","example":"192.0.2.47","description":"host conroller ip ip 1.1.1.1"} 
+      {"section":"data","fieldName":"hd_ip","displayName":"HCIP","searchIndex":"hcip","type":"string","example":"192.0.2.47","description":"host conroller ip ip 192.0.2.2"} 
 
     ] 
 
@@ -13766,7 +13766,7 @@
 
       {"section":"data","fieldName":"device_id","displayName":"장비 아이디","searchIndex":"deviceid","type":"string","example":"cc883a","description":"장비 ID string (6) 376ecf"}, 
 
-      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"192.0.2.50","description":"공격지 IP string 40 1.1.1.1"}, 
+      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"192.0.2.50","description":"공격지 IP string 40 192.0.2.2"}, 
 
       {"section":"data","fieldName":"event_id","displayName":"이벤트 아이디","searchIndex":"eventid","type":"string","example":"190214-95147","description":"이벤트 ID string 24 170530-11000"}, 
 
@@ -13800,13 +13800,13 @@
 
       {"section":"data","fieldName":"vt","displayName":"진단 내역","searchIndex":"vt","type":"string","example":"FAIL;0/0/0 / 0;;;","description":"백신 진단 내역 string 128 FAIL;0/0/0/;Trojan/Win32.Tepfer"}, 
 
-      {"section":"data","fieldName":"target","displayName":"공격 대상","searchIndex":"target","type":"string","example":"woojung.kim@example.com","description":"공격 대상 string 1024 \"10.10.2.10 / yhpark@ahnlab.com;youngho@ahnlab.com\""}, 
+      {"section":"data","fieldName":"target","displayName":"공격 대상","searchIndex":"target","type":"string","example":"user4@example.com","description":"공격 대상 string 1024 \"10.10.2.10 / user5@example.com;user6@example.com\""}, 
 
       {"section":"data","fieldName":"proto","displayName":"프로토콜","searchIndex":"protocol","type":"string","example":"SMTP","description":"수집 경로 string 10 \"\", HTTP, HTTPS, FTP, SMB, SMTP, POP3, IMAP, NNTP\""}, 
 
       {"section":"data","fieldName":"collect_method","displayName":"수집 방법","searchIndex":"collectmethod","type":"string","example":"mirroring","description":"수집 방식 string 32 \"\", MTA, BCC, ICAP, mirroring, SFolder_classification, SFolder_scan, agent, agent_scan, API,PinPoint\""}, 
 
-      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"kwangsik.chae@example.com","description":"상세 경로 string 1024 / http: / www.mal.com/1.htm"}, 
+      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"user7@example.com","description":"상세 경로 string 1024 / http: / www.example.com/1.htm"}, 
 
       {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"direction","type":"string","description":"방향 string 10 \"inbound, outbound, inside, outside, unknown\""}, 
 
@@ -13864,9 +13864,9 @@
 
       {"section":"data","fieldName":"mail_msg_id","searchIndex":"mailmsgid","type":"string","description":"메일 메시지 ID, string(128)"}, 
 
-      {"section":"data","fieldName":"mail_hdr_from","searchIndex":"mailhdrfrom","type":"string","example":"yhpark@example.com","description":"메일 헤더 송신자 주소, string(1024)예시) yhpark@ahnlab.com"}, 
+      {"section":"data","fieldName":"mail_hdr_from","searchIndex":"mailhdrfrom","type":"string","example":"user5@example.com","description":"메일 헤더 송신자 주소, string(1024)예시) user5@example.com"}, 
 
-      {"section":"data","fieldName":"mail_hdr_to","searchIndex":"mailhdrto","type":"string","example":"yhpark@example.com;a@example.com","description":"메일 헤더 수신자 주소, string(1024)예시) yhpark@ahnlab.com;a@b.com"}, 
+      {"section":"data","fieldName":"mail_hdr_to","searchIndex":"mailhdrto","type":"string","example":"user5@example.com;user8@example.com","description":"메일 헤더 수신자 주소, string(1024)예시) user5@example.com;user8@example.com"}, 
 
       {"section":"data","fieldName":"api_type","searchIndex":"apitype","type":"string","example":"1","description":"3rd Party 구분, keyword(1) 예시) 0: 3rd Party 아님, 1: remote_api, 2: TrusGuard"}, 
 
