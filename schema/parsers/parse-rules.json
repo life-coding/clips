@@ -1,0 +1,55 @@
+{
+  "$comment": "파서 정의 전체에 공통으로 적용되는 규칙과 기본 상한. 로그는 적대적 입력이다(docs/coding-rules.md §3.1): 한 건이 깨져도 파서는 죽지 않고 그 건만 거절하고 센다. 상한을 코드가 아니라 여기에 두어서, 현장에서 콘텐츠만 바꿔 조정할 수 있게 한다 (ADR-0009).",
+  "version": 1,
+  "default_limits": {
+    "max_line_bytes": 65536,
+    "max_fields": 512,
+    "max_field_bytes": 8192,
+    "$comment": "max_line_bytes: 장비 로그 한 줄의 상한. payload·reassembled 필드가 커서 RFC 5425 권고(2048 이상)보다 크게 잡았다. max_fields: 159개 모듈 중 최대 필드 수가 117이므로 넉넉히 512. max_field_bytes: payload 같은 긴 필드를 수용하되 한 필드가 줄 전체를 먹지 않게 막는다."
+  },
+  "control_char_policy": {
+    "value": "strip",
+    "$comment": "필드 값에 남은 C0 제어문자(0x00~0x08, 0x0B, 0x0C, 0x0E~0x1F)는 제거한다. 로그 위조(줄바꿈 주입)와 저장소·UI 깨짐을 막는다(docs/coding-rules.md §3.2). 제거한 건수는 세고, 값 자체는 raw에 그대로 남아 있다."
+  },
+  "field_count_rules": {
+    "below_min": "reject",
+    "between_min_and_declared": "map_available_and_flag_partial",
+    "above_declared": "flag_partial_raw_only",
+    "above_max_fields": "reject",
+    "$comment": "선언된 칸 수보다 적어도 min_fields만 있으면 거절하지 않는다 — 펌웨어가 낮은 장비가 뒤쪽 칸을 보내지 않는 일이 흔하다. 이때 FLAG_PARSE_PARTIAL을 세운다. 반대로 칸이 더 오면 그 칸에는 field_id가 없으므로 Field로 담지 못한다. 초과분은 raw 바이트에 그대로 남고(JournalRecord.raw) FLAG_PARSE_PARTIAL을 세운다. 이름을 붙이려면 콘텐츠를 갱신해 schema_version을 올린다. 어느 쪽도 조용히 버리지 않는다."
+  },
+  "reject_reasons": [
+    {
+      "name": "empty_line",
+      "description": "빈 줄 또는 공백뿐인 줄"
+    },
+    {
+      "name": "line_too_long",
+      "description": "max_line_bytes 초과"
+    },
+    {
+      "name": "too_few_fields",
+      "description": "min_fields 미달"
+    },
+    {
+      "name": "too_many_fields",
+      "description": "max_fields 초과"
+    },
+    {
+      "name": "field_too_long",
+      "description": "max_field_bytes 초과한 칸이 있다"
+    },
+    {
+      "name": "framing_invalid",
+      "description": "syslog·LEEF 헤더 모양이 아니다"
+    },
+    {
+      "name": "unknown_module",
+      "description": "module 칸 값이 module-id 사전에 없다"
+    }
+  ],
+  "notes": [
+    "거절한 건은 raw 그대로 격리 큐로 보내고 reject_reasons별 카운터를 올린다. 집계 방법은 D·E 흐름이 정한다.",
+    "모든 분할은 byte 단위다. 정규식을 쓰지 않는다 (AGENTS.md §5.6)."
+  ]
+}

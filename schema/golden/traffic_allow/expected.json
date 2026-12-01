@@ -1,0 +1,811 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "traffic_allow",
+  "category": "traffic",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1740734285000000,
+    "event_time_iso": "2025-02-28T09:18:05Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2101,
+    "schema_version": 1,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1740734285",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2101",
+    "start_time": "1740734284",
+    "end_time": "1740734285",
+    "duration": "1",
+    "action": "3",
+    "ip_address_version": "4",
+    "policy_id": "53207",
+    "policy_name": "250227190928686",
+    "session_id": "1192759",
+    "association_session_id": "958548",
+    "nat_id": "2",
+    "nat_type": "PBNAT",
+    "source_zone": "NONE",
+    "source_interface": "eth1",
+    "source_mac": "00:0C:29:BA:B1:ED",
+    "source_ip_country_code": "CA",
+    "source_ip_address": "70.70.70.10",
+    "source_floating_ip_address": "1.1.1.1",
+    "source_cloud_name": "src_cloud",
+    "user_id": "user",
+    "source_domain_name": "src.com",
+    "source_port": "55118",
+    "source_nat_country_code": "US",
+    "source_nat_ip_address": "1.2.3.4",
+    "source_nat_port": "5432",
+    "destination_zone": "DMZ",
+    "destination_interface": "eth0",
+    "destination_mac": "00:0C:29:33:6E:CD",
+    "destination_ip_country_code": "US",
+    "destination_ip_address": "8.8.8.8",
+    "destination_floating_ip_address": "1.1.1.1",
+    "destination_cloud_name": "dest_cloud",
+    "destination_domain_name": "naver",
+    "destination_port": "0",
+    "destination_nat_country_code": "US",
+    "destination_nat_ip_address": "2.2.2.2",
+    "destination_nat_port": "5432",
+    "protocol": "17",
+    "service": "domain",
+    "application_name": "PING",
+    "vlan_id": "1",
+    "pkts": "2",
+    "bytes": "152",
+    "tx_pkts": "2",
+    "rx_pkts": "0",
+    "peer_tx_pkts": "0",
+    "peer_rx_pkts": "0",
+    "tx_bytes": "152",
+    "rx_bytes": "0",
+    "peer_tx_bytes": "0",
+    "peer_rx_bytes": "0",
+    "total_tx_pkts": "2",
+    "total_rx_pkts": "0",
+    "total_tx_bytes": "152",
+    "total_rx_bytes": "0",
+    "direction": "0",
+    "tcp_flag_id": "101",
+    "tcp_flag": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)",
+    "state_id": "31",
+    "state": "Closing FIN Close",
+    "proxy_session_type": "0",
+    "ssl_vpn_status": "0",
+    "csc_institution_code": "csc_code",
+    "sdwan_policy_interface": "none",
+    "ztna_device_name": "DESKTOP-L8HCLFR",
+    "ztna_device_serial_number": "e45ee33e8bd8ac46b35ce0de781",
+    "ztna_manager_name": "XTG",
+    "ztna_obj": "test",
+    "ztna_os_type": "1",
+    "detect_information": "0",
+    "ddos_policy_id": "0",
+    "ddos_policy_name": "ddos_pol",
+    "profile_name": "default",
+    "reason": "0",
+    "sub_reason": "0",
+    "user_obj_id": "10",
+    "source_domain_id": "5",
+    "destination_domain_id": "8",
+    "source_geo_ip_id": "0",
+    "destination_geo_ip_id": "0",
+    "ztna_obj_id": "1",
+    "ztna_server_id": "0",
+    "ddos_filter_id": "0",
+    "source_cloud_id": "0",
+    "destination_cloud_id": "0",
+    "pol_reverse": "0",
+    "institution_code": "inst_code",
+    "source_country_type": "1",
+    "destination_country_type": "3",
+    "source_external_feed": "src_ext",
+    "destination_external_feed": "dst_ext",
+    "source_external_feed_id": "5",
+    "destination_external_feed_id": "2"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "traffic"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "allow"
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "70.70.70.10",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 55118
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "CA"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "8.8.8.8",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 0
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "US"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 17
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "user"
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "250227190928686"
+    },
+    {
+      "field_id": 20,
+      "name": "bytes",
+      "layer": "common",
+      "type": "int64",
+      "value": 152
+    },
+    {
+      "field_id": 21,
+      "name": "pkts",
+      "layer": "common",
+      "type": "int64",
+      "value": 2
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "1192759"
+    },
+    {
+      "field_id": 1000,
+      "name": "policy",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "250227190928686"
+    },
+    {
+      "field_id": 1001,
+      "name": "src_zone",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 1002,
+      "name": "dst_zone",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "DMZ"
+    },
+    {
+      "field_id": 1003,
+      "name": "src_iface",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "eth1"
+    },
+    {
+      "field_id": 1004,
+      "name": "dst_iface",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "eth0"
+    },
+    {
+      "field_id": 1005,
+      "name": "nat_type",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "PBNAT"
+    },
+    {
+      "field_id": 1006,
+      "name": "nat_src_ip",
+      "layer": "category:traffic",
+      "type": "ip",
+      "value": "1.2.3.4",
+      "byte_length": 4
+    },
+    {
+      "field_id": 1007,
+      "name": "nat_src_port",
+      "layer": "category:traffic",
+      "type": "int32",
+      "value": 5432
+    },
+    {
+      "field_id": 1008,
+      "name": "nat_dst_ip",
+      "layer": "category:traffic",
+      "type": "ip",
+      "value": "2.2.2.2",
+      "byte_length": 4
+    },
+    {
+      "field_id": 1009,
+      "name": "nat_dst_port",
+      "layer": "category:traffic",
+      "type": "int32",
+      "value": 5432
+    },
+    {
+      "field_id": 1010,
+      "name": "app",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "PING"
+    },
+    {
+      "field_id": 1011,
+      "name": "service",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "domain"
+    },
+    {
+      "field_id": 1012,
+      "name": "session_state",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "closed"
+    },
+    {
+      "field_id": 1013,
+      "name": "duration_s",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 1014,
+      "name": "tx_bytes",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 152
+    },
+    {
+      "field_id": 1015,
+      "name": "rx_bytes",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 1016,
+      "name": "tx_pkts",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 2
+    },
+    {
+      "field_id": 1017,
+      "name": "rx_pkts",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 100002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 100003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100006,
+      "name": "start_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1740734284
+    },
+    {
+      "field_id": 100007,
+      "name": "end_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1740734285
+    },
+    {
+      "field_id": 100011,
+      "name": "ip_address_version",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 100012,
+      "name": "policy_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 53207
+    },
+    {
+      "field_id": 100015,
+      "name": "association_session_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 958548
+    },
+    {
+      "field_id": 100016,
+      "name": "nat_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 2
+    },
+    {
+      "field_id": 100020,
+      "name": "source_mac",
+      "layer": "device",
+      "type": "string",
+      "value": "00:0C:29:BA:B1:ED"
+    },
+    {
+      "field_id": 100023,
+      "name": "source_floating_ip_address",
+      "layer": "device",
+      "type": "ip",
+      "value": "1.1.1.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 100024,
+      "name": "source_cloud_name",
+      "layer": "device",
+      "type": "string",
+      "value": "src_cloud"
+    },
+    {
+      "field_id": 100026,
+      "name": "source_domain_name",
+      "layer": "device",
+      "type": "string",
+      "value": "src.com"
+    },
+    {
+      "field_id": 100028,
+      "name": "source_nat_country_code",
+      "layer": "device",
+      "type": "string",
+      "value": "US"
+    },
+    {
+      "field_id": 100033,
+      "name": "destination_mac",
+      "layer": "device",
+      "type": "string",
+      "value": "00:0C:29:33:6E:CD"
+    },
+    {
+      "field_id": 100036,
+      "name": "destination_floating_ip_address",
+      "layer": "device",
+      "type": "ip",
+      "value": "1.1.1.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 100037,
+      "name": "destination_cloud_name",
+      "layer": "device",
+      "type": "string",
+      "value": "dest_cloud"
+    },
+    {
+      "field_id": 100038,
+      "name": "destination_domain_name",
+      "layer": "device",
+      "type": "string",
+      "value": "naver"
+    },
+    {
+      "field_id": 100040,
+      "name": "destination_nat_country_code",
+      "layer": "device",
+      "type": "string",
+      "value": "US"
+    },
+    {
+      "field_id": 100046,
+      "name": "vlan_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 100049,
+      "name": "tx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 2
+    },
+    {
+      "field_id": 100050,
+      "name": "rx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100051,
+      "name": "peer_tx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100052,
+      "name": "peer_rx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100053,
+      "name": "tx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 152
+    },
+    {
+      "field_id": 100054,
+      "name": "rx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100055,
+      "name": "peer_tx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100056,
+      "name": "peer_rx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100067,
+      "name": "direction",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100068,
+      "name": "tcp_flag_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 101
+    },
+    {
+      "field_id": 100069,
+      "name": "tcp_flag",
+      "layer": "device",
+      "type": "string",
+      "value": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)"
+    },
+    {
+      "field_id": 100070,
+      "name": "state_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 31
+    },
+    {
+      "field_id": 100071,
+      "name": "state",
+      "layer": "device",
+      "type": "string",
+      "value": "Closing FIN Close"
+    },
+    {
+      "field_id": 100074,
+      "name": "proxy_session_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100075,
+      "name": "ssl_vpn_status",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100076,
+      "name": "csc_institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "csc_code"
+    },
+    {
+      "field_id": 100078,
+      "name": "sdwan_policy_interface",
+      "layer": "device",
+      "type": "string",
+      "value": "none"
+    },
+    {
+      "field_id": 100079,
+      "name": "ztna_device_name",
+      "layer": "device",
+      "type": "string",
+      "value": "DESKTOP-L8HCLFR"
+    },
+    {
+      "field_id": 100080,
+      "name": "ztna_device_serial_number",
+      "layer": "device",
+      "type": "string",
+      "value": "e45ee33e8bd8ac46b35ce0de781"
+    },
+    {
+      "field_id": 100081,
+      "name": "ztna_manager_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 100083,
+      "name": "ztna_obj",
+      "layer": "device",
+      "type": "string",
+      "value": "test"
+    },
+    {
+      "field_id": 100084,
+      "name": "ztna_os_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 100085,
+      "name": "detect_information",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100086,
+      "name": "ddos_policy_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100087,
+      "name": "ddos_policy_name",
+      "layer": "device",
+      "type": "string",
+      "value": "ddos_pol"
+    },
+    {
+      "field_id": 100089,
+      "name": "profile_name",
+      "layer": "device",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 100093,
+      "name": "reason",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100094,
+      "name": "sub_reason",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100097,
+      "name": "user_obj_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 10
+    },
+    {
+      "field_id": 100098,
+      "name": "source_domain_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 5
+    },
+    {
+      "field_id": 100099,
+      "name": "destination_domain_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 8
+    },
+    {
+      "field_id": 100100,
+      "name": "source_geo_ip_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100101,
+      "name": "destination_geo_ip_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100102,
+      "name": "ztna_obj_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 100103,
+      "name": "ztna_server_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100104,
+      "name": "ddos_filter_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100105,
+      "name": "source_cloud_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100106,
+      "name": "destination_cloud_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100107,
+      "name": "pol_reverse",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 100110,
+      "name": "institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "inst_code"
+    },
+    {
+      "field_id": 100111,
+      "name": "source_country_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 100112,
+      "name": "destination_country_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 3
+    },
+    {
+      "field_id": 100113,
+      "name": "source_external_feed",
+      "layer": "device",
+      "type": "string",
+      "value": "src_ext"
+    },
+    {
+      "field_id": 100114,
+      "name": "destination_external_feed",
+      "layer": "device",
+      "type": "string",
+      "value": "dst_ext"
+    },
+    {
+      "field_id": 100115,
+      "name": "source_external_feed_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 5
+    },
+    {
+      "field_id": 100116,
+      "name": "destination_external_feed_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 2
+    }
+  ]
+}

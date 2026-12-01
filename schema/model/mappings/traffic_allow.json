@@ -1,0 +1,43 @@
+{
+  "$comment": "XTG 2101 허용 로그 → 공통 모델. 매핑에 쓰이지 않은 칸은 원래 이름 그대로 장비 고유 필드가 된다(3계층, docs/architecture.md §4.2).",
+  "module": "traffic_allow",
+  "module_label": "허용 로그(Traffic_Allow)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "traffic",
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" },
+    { "target": "action", "transform": "const", "value": "allow", "reason": "모듈 자체가 '허용 로그'다(logName). 칸 action은 조치가 아니라 세션 상태라서 traffic.session_state로 간다" },
+    { "target": "src_ip", "transform": "copy", "from": "source_ip_address" },
+    { "target": "src_port", "transform": "copy", "from": "source_port" },
+    { "target": "src_country", "transform": "copy", "from": "source_ip_country_code" },
+    { "target": "dst_ip", "transform": "copy", "from": "destination_ip_address" },
+    { "target": "dst_port", "transform": "copy", "from": "destination_port" },
+    { "target": "dst_country", "transform": "copy", "from": "destination_ip_country_code" },
+    { "target": "proto", "transform": "copy", "from": "protocol" },
+    { "target": "user", "transform": "copy", "from": "user_id" },
+    { "target": "rule", "transform": "copy", "from": "policy_name" },
+    { "target": "bytes", "transform": "copy", "from": "bytes" },
+    { "target": "pkts", "transform": "copy", "from": "pkts" },
+    { "target": "session_id", "transform": "copy", "from": "session_id" }
+  ],
+  "category_fields": [
+    { "target": "policy", "transform": "copy", "from": "policy_name" },
+    { "target": "src_zone", "transform": "copy", "from": "source_zone" },
+    { "target": "dst_zone", "transform": "copy", "from": "destination_zone" },
+    { "target": "src_iface", "transform": "copy", "from": "source_interface" },
+    { "target": "dst_iface", "transform": "copy", "from": "destination_interface" },
+    { "target": "nat_type", "transform": "copy", "from": "nat_type" },
+    { "target": "nat_src_ip", "transform": "copy", "from": "source_nat_ip_address" },
+    { "target": "nat_src_port", "transform": "copy", "from": "source_nat_port" },
+    { "target": "nat_dst_ip", "transform": "copy", "from": "destination_nat_ip_address" },
+    { "target": "nat_dst_port", "transform": "copy", "from": "destination_nat_port" },
+    { "target": "app", "transform": "copy", "from": "application_name" },
+    { "target": "service", "transform": "copy", "from": "service" },
+    { "target": "session_state", "transform": "dict", "from": "action", "table": "xtg_fw_session", "on_unknown": "keep_raw" },
+    { "target": "duration_s", "transform": "copy", "from": "duration" },
+    { "target": "tx_bytes", "transform": "copy", "from": "total_tx_bytes" },
+    { "target": "rx_bytes", "transform": "copy", "from": "total_rx_bytes" },
+    { "target": "tx_pkts", "transform": "copy", "from": "total_tx_pkts" },
+    { "target": "rx_pkts", "transform": "copy", "from": "total_rx_pkts" }
+  ]
+}

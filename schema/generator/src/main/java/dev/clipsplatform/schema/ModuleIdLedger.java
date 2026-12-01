@@ -1,0 +1,183 @@
+package dev.clipsplatform.schema;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Collections;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * 로그 종류(모듈) 코드 사전 겸 할당 대장 (미결정 J4).
+ * {@code schema/dictionaries/module-id.json}을 읽고, 빠진 모듈에 코드를 붙여 다시 쓴다.
+ *
+ * <p>규칙:
+ * <ul>
+ *   <li>원천 logId가 숫자면 **그 숫자를 그대로** module_id로 쓴다. 장비·사람·기존 시스템이 쓰는 번호다.</li>
+ *   <li>원천 logId가 숫자가 아니거나 비어 있으면({@code event}, {@code AGENT_STATUS} 등 29개)
+ *       {@value #ASSIGNED_BLOCK_FROM} 이상의 블록에서 코드를 **부여**한다.</li>
+ *   <li>한 번 부여한 코드는 재사용·변경하지 않는다. 추가만 한다. 그래서 대장을 파일로 커밋한다.</li>
+ *   <li>0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).</li>
+ * </ul>
+ *
+ * <p>부여 순서는 모듈 키의 사전순이다. 대장이 비어 있는 상태에서 두 번 돌려도 같은 값이 나온다.
+ */
+public final class ModuleIdLedger {
+
+    /** 장비 원본 logId와 겹치지 않게 띄워 둔 블록의 시작. 원천의 숫자 logId 최대값은 9010이다. */
+    static final int ASSIGNED_BLOCK_FROM = 1_000_000;
+
+    private final Map<String, Integer> moduleIds;
+    private final boolean changed;
+
+    private ModuleIdLedger(Map<String, Integer> moduleIds, boolean changed) {
+        // 순서를 지키는 불변 Map이다. Map.copyOf는 반복 순서를 보장하지 않고
+        // JVM 실행마다 섞어서 생성물 순서가 흔들린다(결정성이 깨진다).
+        this.moduleIds = Collections.unmodifiableMap(new LinkedHashMap<>(moduleIds));
+        this.changed = changed;
+    }
+
+    /**
+     * 대장을 읽고 원천의 모든 모듈에 코드가 있게 채운다. 파일에 쓰지는 않는다.
+     *
+     * @throws IllegalStateException 이미 부여한 코드가 원천과 어긋나거나 코드가 겹칠 때
+     */
+    public static ModuleIdLedger loadAndFill(Path ledgerFile, SourceSchema source) {
+        Map<String, Integer> existing = new LinkedHashMap<>();
+        if (Files.exists(ledgerFile)) {
+            JsonNode root = Content.read(ledgerFile);
+            for (JsonNode entry : Content.requireNode(root, "modules", ledgerFile.toString())) {
+                existing.put(Content.requireText(entry, "module", ledgerFile.toString()),
+                        Content.requireNode(entry, "module_id", ledgerFile.toString()).asInt());
+            }
+        }
+
+        Map<String, Integer> result = new LinkedHashMap<>();
+        Map<Integer, String> usedCodes = new LinkedHashMap<>();
+        boolean changed = false;
+
+        // 숫자 logId는 그대로 쓴다. 대장에 다른 값이 적혀 있으면 원천과 어긋난 것이므로 실패시킨다.
+        for (SourceSchema.SourceModule module : new TreeMap<>(source.modules()).values()) {
+            Integer numeric = numericLogId(module);
+            if (numeric == null) {
+                continue;
+            }
+            Integer recorded = existing.get(module.key());
+            if (recorded != null && !recorded.equals(numeric)) {
+                throw new IllegalStateException("module-id 대장이 원천과 어긋난다: 모듈 '" + module.key()
+                        + "'의 logId는 " + numeric + "인데 대장에는 " + recorded + "로 적혀 있다");
+            }
+            changed |= recorded == null;
+            put(result, usedCodes, module.key(), numeric);
+        }
+
+        // 숫자가 아닌 logId는 부여한 코드를 쓴다. 이미 있던 코드를 먼저 되살린 뒤 빈 자리를 채운다.
+        List<String> needAssignment = new ArrayList<>();
+        for (SourceSchema.SourceModule module : new TreeMap<>(source.modules()).values()) {
+            if (numericLogId(module) != null) {
+                continue;
+            }
+            Integer recorded = existing.get(module.key());
+            if (recorded == null) {
+                needAssignment.add(module.key());
+            } else {
+                if (recorded < ASSIGNED_BLOCK_FROM) {
+                    throw new IllegalStateException("부여 블록 밖의 코드가 대장에 있다: 모듈 '" + module.key()
+                            + "' → " + recorded + " (블록은 " + ASSIGNED_BLOCK_FROM + " 이상)");
+                }
+                put(result, usedCodes, module.key(), recorded);
+            }
+        }
+
+        int next = usedCodes.keySet().stream()
+                .filter(code -> code >= ASSIGNED_BLOCK_FROM)
+                .mapToInt(Integer::intValue)
+                .max()
+                .orElse(ASSIGNED_BLOCK_FROM - 1) + 1;
+        for (String moduleKey : needAssignment) {
+            put(result, usedCodes, moduleKey, next++);
+            changed = true;
+        }
+
+        // 결정적인 출력을 위해 코드 순으로 정렬해 둔다.
+        Map<String, Integer> sorted = new LinkedHashMap<>();
+        result.entrySet().stream()
+                .sorted(Map.Entry.comparingByValue())
+                .forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        return new ModuleIdLedger(Content.ordered(sorted), changed || sorted.size() != existing.size());
+    }
+
+    private static void put(Map<String, Integer> result, Map<Integer, String> usedCodes, String moduleKey, int code) {
+        String owner = usedCodes.put(code, moduleKey);
+        if (owner != null) {
+            throw new IllegalStateException("module_id가 겹친다: " + code + " (모듈 '" + owner + "'와 '" + moduleKey + "')");
+        }
+        result.put(moduleKey, code);
+    }
+
+    private static Integer numericLogId(SourceSchema.SourceModule module) {
+        String logId = module.logId();
+        if (logId.isEmpty()) {
+            return null;
+        }
+        for (int i = 0; i < logId.length(); i++) {
+            if (logId.charAt(i) < '0' || logId.charAt(i) > '9') {
+                return null;
+            }
+        }
+        try {
+            int value = Integer.parseInt(logId);
+            return value > 0 ? value : null;
+        } catch (NumberFormatException e) {
+            // 32비트를 넘는 숫자 문자열은 module_id(uint32)로 쓸 수 없으므로 코드를 부여한다.
+            return null;
+        }
+    }
+
+    /** 모듈 키 → module_id. 코드 오름차순이다. */
+    public Map<String, Integer> moduleIds() {
+        return moduleIds;
+    }
+
+    public int moduleId(String moduleKey) {
+        Integer code = moduleIds.get(moduleKey);
+        if (code == null) {
+            throw new IllegalStateException("module-id 대장에 모듈 '" + moduleKey + "'가 없다");
+        }
+        return code;
+    }
+
+    /** 읽은 대장에 없던 모듈이 있었는가. 최신성 검사가 이 값을 쓴다. */
+    public boolean changed() {
+        return changed;
+    }
+
+    /** 커밋하는 대장 파일의 내용. */
+    public ObjectNode toJson(SourceSchema source) {
+        ObjectNode root = Content.newObject();
+        root.put("$comment", "로그 종류(모듈) 코드 사전 겸 할당 대장 (미결정 J4). 생성물이다 — 손으로 고치지 않고 "
+                + "'./gradlew :schema:generator:generate'로 다시 만든다. 원천 logId가 숫자면 그 숫자를 쓰고, "
+                + "숫자가 아니면 " + ASSIGNED_BLOCK_FROM + " 이상의 블록에서 코드를 부여한다. 한 번 부여한 코드는 "
+                + "재사용·변경하지 않는다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).");
+        root.put("version", 1);
+        root.put("assigned_block_from", ASSIGNED_BLOCK_FROM);
+        ArrayNode modules = root.putArray("modules");
+        moduleIds.forEach((moduleKey, code) -> {
+            SourceSchema.SourceModule module = source.module(moduleKey);
+            ObjectNode entry = modules.addObject();
+            entry.put("module_id", code);
+            entry.put("module", moduleKey);
+            entry.put("source_log_id", module.logId());
+            entry.put("assigned", code >= ASSIGNED_BLOCK_FROM);
+            entry.put("device", module.device());
+            entry.put("log_name", module.logName());
+        });
+        return root;
+    }
+}
