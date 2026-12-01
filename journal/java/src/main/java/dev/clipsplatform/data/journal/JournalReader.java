@@ -277,6 +277,76 @@ public final class JournalReader implements AutoCloseable {
     }
 
     /**
+     * "{@code committedNextOffset} 앞까지 처리했다"를 지속시킨다. 재시작 후에는
+     * {@code committedNextOffset}부터 읽는다.
+     *
+     * <p>{@link #commit()}과 다른 점: {@code commit()}은 <b>읽은 위치</b>를 커밋하지만, 소비자
+     * 런너({@code dev.clipsplatform.data.store.ConsumerRunner})는 읽은 것보다 <b>뒤처진 위치</b>를
+     * 커밋해야 한다. 저장소가 버퍼에 들고 있는 구간은 아직 지속되지 않았기 때문이다
+     * ({@code spec/interfaces/store-writer.md} §5).
+     *
+     * @param committedNextOffset 다음에 읽을 offset. 지금 읽은 위치({@link #nextReadOffset()})를
+     *     넘을 수 없다 — 읽지도 않은 레코드를 처리했다고 적으면 재시작 때 그 구간을 조용히 잃는다
+     * @param lastEventTimeUs {@code committedNextOffset - 1} 레코드의 {@code event_time_us}. lag을
+     *     시간으로 보여주기 위한 정보값이고 모르면 0이다 (§9)
+     * @throws IllegalArgumentException {@code committedNextOffset}이 음수이거나 읽은 위치보다 클 때
+     * @throws IOException 쓸 수 없을 때
+     */
+    public void commit(long committedNextOffset, long lastEventTimeUs) throws IOException {
+        requireOpen();
+        if (committedNextOffset < 0 || Long.compareUnsigned(committedNextOffset, nextReadOffset) > 0) {
+            throw new IllegalArgumentException(
+                    "소비자 %s: 커밋할 offset %d이 읽은 위치 %d보다 크다"
+                            .formatted(config.consumer(), committedNextOffset, nextReadOffset));
+        }
+        offsets.writeConsumer(
+                config.consumer(),
+                new ConsumerOffset(
+                        committedNextOffset, Instant.now().toEpochMilli() * 1000L, lastEventTimeUs));
+    }
+
+    /**
+     * {@code head}를 다시 읽고 writer가 공개한 {@code next_offset}을 돌려준다.
+     *
+     * <p>소비자 lag({@code spec/openapi/ops-metrics.yaml}의 {@code ConsumerLag.head_next_offset})에
+     * 쓴다. {@code head}를 못 읽으면 직전 값을 돌려준다.
+     *
+     * @return {@code head}의 {@code next_offset}
+     * @throws IOException {@code head} 파일을 열 수 없을 때
+     */
+    public long headNextOffset() throws IOException {
+        requireOpen();
+        refreshHead();
+        return head.nextOffset();
+    }
+
+    /**
+     * 현재 레코드의 protobuf 바이트 수.
+     *
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     */
+    public int recordLength() {
+        requireCurrent();
+        return currentRecordLength;
+    }
+
+    /**
+     * 현재 레코드의 protobuf 바이트를 {@code dst[dstOffset..]}로 복사한다.
+     *
+     * <p>{@link #recordBytes()}와 달리 <b>할당하지 않는다.</b> 소비자 런너가 배치 버퍼에 레코드를
+     * 모을 때 쓴다 — 레코드마다 배열이나 {@link ByteBuffer}를 만들지 않기 위한 것이다.
+     *
+     * @param dst 받을 배열. {@code dstOffset + recordLength()}만큼 자리가 있어야 한다
+     * @param dstOffset 받을 위치
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     * @throws IndexOutOfBoundsException 자리가 모자랄 때
+     */
+    public void copyRecordTo(byte[] dst, int dstOffset) {
+        requireCurrent();
+        System.arraycopy(plainBuf, currentRecordOffset, dst, dstOffset, currentRecordLength);
+    }
+
+    /**
      * 지금 적체: 아직 읽지 않은 레코드 수.
      *
      * <p>{@code head}를 다시 읽는다. 지표 이름은 {@code data.journal.consumer.lag_records}다.

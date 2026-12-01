@@ -42,6 +42,17 @@ tasks.withType<Test>().configureEach {
         rootProject.file("spec").absolutePath,
     )
 
+    // 소비자 런너의 공유 시나리오 표와 그 저널 픽스처(C3). Go 런너 테스트와 **같은 파일**을 읽어
+    // 두 런너의 동작이 갈라지지 않게 한다. Go writer가 만들고 Go 쪽 TestScenarioFixtureIsCurrent가
+    // 낡지 않았는지 지킨다(journal/go/store/fixture_test.go). 위 fixtureDir과 같은 이유로 커밋한다.
+    systemProperty(
+        "clips.storeScenarioDir",
+        rootProject.file("journal/go/store/testdata").absolutePath,
+    )
+    inputs.dir(rootProject.file("journal/go/store/testdata"))
+        .withPropertyName("storeScenarios")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
     // 테스트가 읽는 저장소 파일을 입력으로 알린다. 시스템 속성으로 넘긴 경로는 Gradle이
     // 입력으로 보지 않으므로, 없으면 record.proto나 픽스처만 바뀌었을 때 테스트가
     // UP-TO-DATE로 건너뛰어진다 — C2가 막으려는 "통과한 채로 어긋남"이 빌드 캐시에서 다시 생긴다.

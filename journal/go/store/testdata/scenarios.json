@@ -1,0 +1,222 @@
+{
+  "_doc": [
+    "소비자 런너 공유 시나리오 표 (docs/plan/tasks/C3.md §3). Go(store/scenario_test.go)와 Java(ScenarioTest)가 같은 표를 돌린다.",
+    "저널은 journal-v1/ 픽스처다: offset 0~11, FLAG_SKIP_STORE는 skipStoreOffsets, offset 10만 schema_version=2.",
+    "writer.script는 Write 호출 순서대로 쓰는 행동이고, 다 쓰면 defaultAction을 쓴다. flushAction은 Flush 행동이다.",
+    "행동: ok(모두 지속, 앞서 버퍼에 든 것까지), buffer(버퍼에만 넣음, 지속 위치=아직 지속 안 된 가장 앞 offset), retry(RETRY), error(오류/예외), partial(reject의 offset을 영구 거절하고 나머지 지속).",
+    "until: committed면 커밋 위치가 expect.committed에 닿을 때 종료를 요청하고, stopped면 런너가 스스로 멈출 때까지 기다린다.",
+    "runs가 둘 이상이면 같은 저널 디렉터리에서 런너를 새로 띄운다(재시작). 앞 run이 남긴 offset 파일에서 시작한다.",
+    "expect.writes는 재시도를 포함한 Write 호출 전부다. retries는 같은 호출을 다시 준 횟수, written은 Write·Flush 결과 Written의 합이다."
+  ],
+  "fixture": "journal-v1",
+  "stream": "received",
+  "recordCount": 12,
+  "skipStoreOffsets": [2, 3, 11],
+  "defaults": {
+    "maxBatchWaitMillis": 50,
+    "flushIntervalMillis": 10,
+    "retryBackoffInitialMillis": 1,
+    "retryBackoffMaxMillis": 5,
+    "maxRetries": 3
+  },
+  "scenarios": [
+    {
+      "name": "normal",
+      "description": "모두 OK. 배치는 maxBatchRecords(건너뛴 것은 세지 않음)를 넘지 않고 지속 위치까지 커밋한다",
+      "config": { "maxBatchRecords": 4 },
+      "runs": [
+        {
+          "writer": { "script": [], "defaultAction": "ok", "flushAction": "ok" },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 6, "next": 10, "offsets": [6, 7, 8, 9], "hint": 1 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 }
+            ],
+            "retries": 0,
+            "rejected": 0,
+            "skipped": 3,
+            "written": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "buffered",
+      "description": "버퍼형 구현: Write는 지속 위치를 올리지 않고 Flush 결과로 커밋한다",
+      "config": { "maxBatchRecords": 4 },
+      "runs": [
+        {
+          "writer": { "script": [], "defaultAction": "buffer", "flushAction": "ok" },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 6, "next": 10, "offsets": [6, 7, 8, 9], "hint": 1 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 }
+            ],
+            "retries": 0,
+            "rejected": 0,
+            "skipped": 3,
+            "written": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "retry_then_ok",
+      "description": "RETRY와 오류는 커밋 없이 같은 배치를 다시 준다. 상한 안에서 성공하면 계속한다",
+      "config": { "maxBatchRecords": 4, "maxRetries": 3 },
+      "runs": [
+        {
+          "writer": { "script": ["retry", "error", "ok"], "defaultAction": "ok", "flushAction": "ok" },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 6, "next": 10, "offsets": [6, 7, 8, 9], "hint": 1 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 }
+            ],
+            "retries": 2,
+            "rejected": 0,
+            "skipped": 3,
+            "written": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "retry_exhausted",
+      "description": "재시도 상한을 넘으면 멈춘다. offset을 억지로 진행하지 않는다",
+      "config": { "maxBatchRecords": 4, "maxRetries": 2 },
+      "runs": [
+        {
+          "writer": { "script": [], "defaultAction": "retry", "flushAction": "ok" },
+          "until": "stopped",
+          "expect": {
+            "result": "retryExhausted",
+            "state": "stopped",
+            "committed": 0,
+            "writes": [
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 }
+            ],
+            "retries": 2,
+            "rejected": 0,
+            "skipped": 2,
+            "written": 0
+          }
+        }
+      ]
+    },
+    {
+      "name": "partial",
+      "description": "PARTIAL: 거절 레코드는 경고 로그와 지표에 남기고 지속 위치까지 커밋한다",
+      "config": { "maxBatchRecords": 16 },
+      "runs": [
+        {
+          "writer": {
+            "script": [{ "action": "partial", "reject": [4, 8] }],
+            "defaultAction": "ok",
+            "flushAction": "ok"
+          },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 0, "next": 12, "offsets": [0, 1, 4, 5, 6, 7, 8, 9, 10], "hint": 0 }
+            ],
+            "retries": 0,
+            "rejected": 2,
+            "skipped": 3,
+            "written": 7
+          }
+        }
+      ]
+    },
+    {
+      "name": "skip_store",
+      "description": "FLAG_SKIP_STORE는 배치에 넣지 않되 offset은 지나간다. 건너뛴 것만 남은 구간도 빈 배치로 넘긴다",
+      "config": { "maxBatchRecords": 3 },
+      "runs": [
+        {
+          "writer": { "script": [], "defaultAction": "ok", "flushAction": "ok" },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 0, "next": 5, "offsets": [0, 1, 4], "hint": 1 },
+              { "first": 5, "next": 8, "offsets": [5, 6, 7], "hint": 1 },
+              { "first": 8, "next": 11, "offsets": [8, 9, 10], "hint": 0 },
+              { "first": 11, "next": 12, "offsets": [], "hint": 0 }
+            ],
+            "retries": 0,
+            "rejected": 0,
+            "skipped": 3,
+            "written": 9
+          }
+        }
+      ]
+    },
+    {
+      "name": "restart",
+      "description": "재시작하면 커밋 지점부터 다시 받는다(최소 1회). 버퍼에만 있던 6~9는 두 번째 run이 다시 받는다",
+      "config": { "maxBatchRecords": 4, "maxRetries": 1, "flushIntervalMillis": 3600000 },
+      "runs": [
+        {
+          "writer": { "script": ["ok", "buffer", "retry"], "defaultAction": "retry", "flushAction": "retry" },
+          "until": "stopped",
+          "expect": {
+            "result": "retryExhausted",
+            "state": "stopped",
+            "committed": 6,
+            "writes": [
+              { "first": 0, "next": 6, "offsets": [0, 1, 4, 5], "hint": 1 },
+              { "first": 6, "next": 10, "offsets": [6, 7, 8, 9], "hint": 1 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 }
+            ],
+            "retries": 1,
+            "rejected": 0,
+            "skipped": 3,
+            "written": 4
+          }
+        },
+        {
+          "writer": { "script": [], "defaultAction": "ok", "flushAction": "ok" },
+          "until": "committed",
+          "expect": {
+            "result": "ok",
+            "state": "closed",
+            "committed": 12,
+            "writes": [
+              { "first": 6, "next": 10, "offsets": [6, 7, 8, 9], "hint": 1 },
+              { "first": 10, "next": 12, "offsets": [10], "hint": 2 }
+            ],
+            "retries": 0,
+            "rejected": 0,
+            "skipped": 1,
+            "written": 5
+          }
+        }
+      ]
+    }
+  ]
+}

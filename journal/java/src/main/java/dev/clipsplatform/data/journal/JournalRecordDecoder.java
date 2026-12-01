@@ -12,8 +12,16 @@ package dev.clipsplatform.data.journal;
  * 추가하는 순간 옛 소비자가 전부 멈춘다.
  *
  * <p>스레드 안전하지 않다. reader 하나가 하나를 재사용한다.
+ *
+ * <p>공개하는 이유: 소비자 런너({@code dev.clipsplatform.data.store})가 배치 버퍼로 옮긴 레코드
+ * 바이트를 다시 풀 때 쓴다. 필드 번호 상수는 공개하지 않는다(대조 테스트만 본다).
  */
-final class JournalRecordDecoder {
+public final class JournalRecordDecoder {
+
+    /** 디코더를 만든다. 커서 버퍼를 들고 있으므로 스레드마다 하나를 재사용한다. */
+    public JournalRecordDecoder() {
+        // 상태는 필드 초기화가 만든다. 명시적 생성자는 공개 API의 계약 주석 자리다.
+    }
 
     // JournalRecord 필드 번호 (record.proto).
     //
@@ -69,7 +77,7 @@ final class JournalRecordDecoder {
      * @param into 결과를 받을 재사용 뷰
      * @throws JournalFormatException 와이어 포맷이 깨졌을 때
      */
-    void decode(byte[] buf, int offset, int length, JournalRecordView into)
+    public void decode(byte[] buf, int offset, int length, JournalRecordView into)
             throws JournalFormatException {
         into.resetHeader();
         wire.reset(buf, offset, length);
