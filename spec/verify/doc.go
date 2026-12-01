@@ -4,6 +4,7 @@
 //
 //	ir_test.go       spec/ir/examples/**가 해당 JSON Schema를 통과하는지, 금지 질의가 거절되는지
 //	openapi_test.go  spec/openapi/*.yaml이 파싱되고 $ref가 모두 해석되는지
+//	s1_contract_test.go  사전·검색 프리셋·HTTP 수집 API가 화면·송신자가 기대는 최소 모양을 지키는지
 //
 // 실행:
 //
