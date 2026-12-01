@@ -28,7 +28,7 @@
 | `golden/<모듈>/` | 골든 테스트 입력·기대값 (10개 모듈) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
-| `generator/src/generated/java/` | **생성된 Java 코드** | **아니다 — 생성물** |
+| `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`만 손으로 고친다) |
 
 `schema/ddl`(ClickHouse DDL)은 **F 흐름**이 추가한다. A1 범위 밖이다.
 
@@ -38,7 +38,8 @@
 
 ```bash
 ./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 15개를 다시 쓴다
-./gradlew :schema:generator:test       # 17개 테스트. 생성물이 콘텐츠와 맞는지도 본다
+./gradlew :schema:generator:test       # 19개 테스트. 생성물이 콘텐츠와 맞는지도 본다
+./gradlew :schema:model:build          # 생성 Java를 컴파일한다. 생성물이 깨지면 여기서 실패한다
 ```
 
 생성기는 **파일에 바로 쓰지 않고** '경로 → 내용' 지도를 먼저 만든다. 그래서
@@ -97,6 +98,20 @@
 
 원천을 직접 고치는 대신 **정규화 단계**를 거친다. 원천 수정은 범위를 좁혀 별도 커밋으로 한다
 (v0에서 한 번: `dpxIps.real_sip`의 example `0.0.0.ㅣ0` → `0.0.0.0`, 점 대신 한글 낱자 ㅣ가 든 오타).
+
+### example에는 문서용 주소만 둔다 (A2)
+
+example은 장비 문서에서 온 값이라 공인 IP와 실제 도메인이 섞여 있었다. 골든 샘플과 loggen이
+이 값으로 로그를 만들므로 원천에서 걷어냈다(example 153개: IPv4 120곳, 도메인 39곳).
+
+| 종류 | 허용 | 바꾸는 규칙 |
+|---|---|---|
+| IPv4 | RFC 5737(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), 사설(`10/8`, `172.16/12`, `192.168/16`), `0.0.0.0` | 같은 원래 값은 파일 전체에서 같은 새 값으로 — 칸끼리의 관계를 지킨다 |
+| IPv6 | RFC 3849(`2001:db8::/32`), 루프백·링크 로컬·ULA | (원천에 없음) |
+| 도메인 | RFC 2606(`example.com`·`.net`·`.org`와 하위 이름) | 등록 도메인만 바꾸고 하위 라벨은 둔다. 메일 주소·URL 안의 호스트도 같다 |
+
+`version`이 이름에 든 칸(`1.0.0.15(Build 15)` 등)은 주소가 아니라서 검사하지 않는다.
+`SourceExampleAddressTest`가 원천 전체를 검사한다. example을 더하거나 고칠 때 이 규칙을 따른다.
 
 ### `searchIndex`가 빈 칸 585개
 
@@ -229,7 +244,14 @@ schemagen.CommonModel              // 공통 모델 구조체 (가변 — 재사
 > Go 경로 세 줄(build·test·vet)과 golangci-lint 줄에 `./schema/gen/go/...`를 넣어야 한다.**
 > 한 줄짜리 변경이지만 공유 파일이라 lead 또는 F 흐름이 해야 한다.
 
-### Java (F data-\*, H data-query·app-visibility-search)
+### Java (F data-\*, H data-query·app-visibility-search, E ingest/java)
+
+```kotlin
+// build.gradle.kts
+dependencies {
+    implementation(project(":schema:model"))
+}
+```
 
 ```java
 import dev.clipsplatform.schema.gen.FieldIds;
@@ -239,10 +261,9 @@ import dev.clipsplatform.schema.gen.Dicts;
 import dev.clipsplatform.schema.gen.CommonModel;
 ```
 
-지금은 `schema:generator` 모듈 안에 있다. 생성 코드가 깨지면 빌드가 실패해야 하기 때문이다.
-**별도 모듈(`schema:model`)로 빼는 것이 맞지만 `settings.gradle.kts`가 흐름 A의 담당 디렉터리가
-아니다.** F·H가 의존하려면 그 분리가 먼저다 — 생성기 의존성(Jackson)을 함께 끌고 오지 않으려면
-특히 그렇다.
+`:schema:model`(디렉터리 `schema/gen/java`)은 **생성 Java만 담고 외부 의존성이 0**이다. 데이터 경로에
+들어가는 코드라 생성기 의존성(Jackson)을 끌고 가지 않도록 `schema:generator`에서 분리했다(A2).
+`schema:generator`에 의존하지 않는다. 생성 코드가 깨지면 `:schema:model` 컴파일이 실패한다.
 
 ### F (ClickHouse DDL)
 
