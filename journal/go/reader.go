@@ -755,6 +755,13 @@ func (r *StreamReader) Close() error {
 	return r.closeSegment()
 }
 
+// eventTimeFieldNumber는 record.proto의 `int64 event_time_us = 1`이다.
+//
+// 생성 코드를 거치지 않고 와이어 바이트를 직접 읽는 자리라 번호를 손으로 적는다. proto가
+// 바뀌어도 컴파일이 알려 주지 않으므로 TestHandWrittenFieldNumbersMatchDescriptor가 생성
+// 기술자와 대조한다(C2). 패키지 수준에 두는 것은 그 테스트가 보게 하기 위해서다.
+const eventTimeFieldNumber = protowire.Number(1)
+
 // peekEventTimeUS는 직렬화된 JournalRecord에서 event_time_us(필드 1)만 읽는다.
 //
 // 전체 디코딩을 피하기 위한 것이다. lag을 시간으로 보여주고 블록의 min/max를
@@ -765,7 +772,6 @@ func (r *StreamReader) Close() error {
 // 상한: 필드를 건너뛰는 루프가 입력 길이에 의해 끝난다. 외부 입력이 루프 횟수를
 // 무한히 늘릴 수 없다(ConsumeField가 음수를 돌려주면 즉시 멈춘다).
 func peekEventTimeUS(rec []byte) int64 {
-	const eventTimeFieldNumber = protowire.Number(1) // record.proto: int64 event_time_us = 1
 	buf := rec
 	for len(buf) > 0 {
 		number, typ, tagLen := protowire.ConsumeTag(buf)

@@ -34,4 +34,11 @@ tasks.withType<Test>().configureEach {
         "clips.journal.fixtureDir",
         rootProject.file("journal/testdata").absolutePath,
     )
+
+    // RecordProtoFieldNumberTest가 디코더 상수를 대조할 기준(spec/journal/record.proto)을 찾는다.
+    // schema:generator의 clips.specDir과 같은 이름·방식이다. spec/은 읽기만 한다.
+    systemProperty(
+        "clips.specDir",
+        rootProject.file("spec").absolutePath,
+    )
 }
