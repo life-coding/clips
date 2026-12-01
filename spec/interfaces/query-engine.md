@@ -10,7 +10,7 @@ POST /api/v1/logs/search ─▶ app-visibility-search ─▶ data-query
                                                        ▼
                                                   QueryEngine
                                                        ├─ ClickHouseEngine (F)
-                                                       ├─ LuceneEngine (G)
+                                                       ├─ LuceneEngine (G, 원격 어댑터 — §9)
                                                        └─ InMemoryQueryEngine (H, 기준 구현·테스트용)
 ```
 
@@ -379,3 +379,86 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 | Q4 | 대량 내보내기(Q6)의 전송 형식 (청크 JSON, NDJSON, CSV 스트림) | H1·J1에서 내보내기 화면을 만들 때 |
 | Q5 | Live Tail(실시간 흐름)을 이 인터페이스로 둘지 별도로 둘지 | 단계 2 realtime |
 | Q6 | 느린 질의 로그와 질의 취소 API | 단계 2 |
+
+---
+
+## 9. 원격 구현 (저장소 프로세스가 조회 API를 여는 엔진)
+
+> 작업 S2. 형식 원본: [spec/openapi/remote-query.yaml](../openapi/remote-query.yaml).
+
+**결정(2026-12-02, 사람):** server는 Lucene 색인을 직접 열지 않는다. store-lucene 프로세스가 조회 API를 열고,
+server의 `LuceneEngine`은 IR을 그 API로 보내는 **얇은 원격 어댑터**다. ClickHouse도 "server → 네트워크 →
+저장소 프로세스"이므로 두 저장소가 같은 경로로 조회되어 비교가 공정하다.
+
+```
+data-query ─ QueryEngine ─┬─ ClickHouseEngine ─── ClickHouse 자체 프로토콜 (F9)
+                          └─ 원격 어댑터 ─── HTTP /internal/query/* ───▶ 저장소 프로세스
+                             (name = "lucene")                          (store-lucene, 자기 색인을 직접 읽는다)
+```
+
+이 프로토콜은 저장소 이름에 묶지 않는다("원격 QueryEngine 프로토콜"). 같은 꼴의 저장소 프로세스가 또 생기면
+같은 어댑터를 이름만 바꿔 등록한다.
+
+### 9.1 대응
+
+| `QueryEngine` | 원격 |
+|---|---|
+| `search` | `POST /internal/query/search` → `200` + NDJSON 스트림(`types`·`row` 줄, 마지막에 `end` 또는 `error`) |
+| `aggregate` | `POST /internal/query/aggregate` → JSON 하나 |
+| `count` | `POST /internal/query/count` → JSON 하나 |
+| `name`·`capabilities`·`available` | `GET /internal/query/engine` |
+| `ExecutionContext` | 요청 본문 `context`(`tenant_id`, `site_ids`, `max_rows`, `max_scanned_rows`, `max_bytes`, `timeout_ms`) + 헤더 `X-Request-Id`(`requestId`). **모두 필수** |
+| `QueryException.problemType` | 오류 응답(`application/problem+json`)·`error` 줄의 `type`을 **그대로** |
+
+### 9.2 누가 무엇을 하는가 (§1에 더해)
+
+| 일 | 누가 |
+|---|---|
+| §3 강제 사항 전부(테넌트 필터, 상한, 시간 상한·취소, 측정값) | **원격 쪽(저장소 프로세스).** 받은 `context`를 그대로 적용한다. 어댑터가 대신 걸러 주지 않는다 |
+| IR 검증 | 어댑터 앞(data-query)이 이미 했고, **원격 쪽도 다시 한다**(내부 입력도 믿지 않는다) |
+| 커서 만들기·해석하기, §4.7 지문 검사 | 원격 쪽. 어댑터는 문자열을 그대로 왕복한다 |
+| §4.2 중간 중단 | 어댑터는 응답 스트림을 닫는다. 원격 쪽은 끊김을 알아챈 즉시 읽기를 멈춘다(remote-query.yaml S.5) |
+| §4.3 행 재사용 | 어댑터. 줄을 읽어 같은 `ResultRow` 객체에 채워 sink에 넘긴다 |
+| `available()` | 어댑터. `GET /internal/query/engine`의 결과와 연결 상태로 정한다 |
+| 왕복 시간 측정 | 어댑터 (`tookMillis`) |
+| 원격 실행 시간 측정 | 원격 쪽 (`took_ms` → `storeTookMillis`) |
+
+### 9.3 측정값: `storeTookMillis` 추가
+
+비교 리포트(I1)가 **네트워크 포함/제외**를 고를 수 있도록 결과 레코드에 선택 값을 더한다(§7 "`Outcome` 레코드에 필드 추가"):
+
+```java
+/** 저장소 프로세스 안에서 잰 실행 시간. 네트워크 제외. 모르면 empty. 0과 다르다. */
+java.util.OptionalLong storeTookMillis
+```
+
+- 대상: `SearchOutcome`, `AggregationOutcome`, `CountOutcome`. 레코드의 **마지막 구성요소**로 더하고,
+  **기존 구성요소만 받는 생성자를 남겨** `storeTookMillis = empty`로 채운다. 기존 엔진(`InMemoryQueryEngine` 등) 코드는 바뀌지 않는다.
+- `tookMillis`의 뜻은 바뀌지 않는다: "server(엔진 구현)에서 잰 실행 시간". 원격 어댑터에서는 **왕복 시간**이다.
+- 원격 어댑터: `storeTookMillis` = 응답의 `took_ms`. 중간 중단(§4.2)으로 `end` 줄을 받지 못하면 empty.
+- `ClickHouseEngine`: ClickHouse 쿼리 통계의 elapsed를 채울 수 있으면 채운다. 못 채우면 empty.
+- 위 계층은 이 값을 응답 `meta.store_took_ms`(spec/openapi/data-query.yaml)로 내보낸다.
+
+### 9.4 오류 매핑 (어댑터)
+
+| 원격에서 받은 것 | 어댑터가 던지는 것 |
+|---|---|
+| `application/problem+json` 또는 `error` 줄 | 같은 `type`의 `QueryException`. `limit-exceeded` + `limit: "timeout"`이면 시간 초과로 구분한다(H1 `QueryTimeoutException`) |
+| 연결 거부·연결 끊김·응답이 명세와 다름(`end` 없이 끝난 스트림 포함) | `urn:problem:data.query.engine-unavailable` |
+| 어댑터 쪽 마감(`timeout` + 여유) 초과 | 연결을 끊고 시간 초과 |
+| 줄 크기 상한(1 MiB) 초과, 선언되지 않은 필드 | 연결을 끊고 `urn:problem:common.internal-error` |
+
+### 9.5 보안
+
+원격 쪽은 테넌트를 **요청 본문으로 받아 믿는다.** 이 API에 server 말고 다른 누가 닿으면 **테넌트 위조**가 된다
+(아무 `tenant_id`, 빈 `site_ids` = 테넌트 전체). 그래서:
+
+- v0: 저장소 프로세스는 **루프백에만 바인딩**한다(기본값). 루프백이 아닌 주소면 시작 로그에 경고.
+- 단계 2: 같은 호스트가 아니면 mTLS(server 인증서만) 또는 Unix socket (ADR-0008 `/internal/...`).
+- 원격 쪽은 `context`가 빠진 요청을 기본값으로 채워 실행하지 않는다(`400`).
+
+### 9.6 범위 밖
+
+- ClickHouse는 이 프로토콜을 쓰지 않는다. 자체 프로토콜로 붙는다(F9).
+- 엔진 목록 조회 API(외부, §8 Q1 / openapi O1)는 이 결정과 별개다. `GET /internal/query/engine`은
+  **어댑터 한 개가 자기 저장소 하나**를 묻는 내부 API이고 §5.4의 "capability 조회 HTTP 엔드포인트"(화면용)가 아니다.

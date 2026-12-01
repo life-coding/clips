@@ -28,7 +28,7 @@ info:
     | 자리 | 값 |
     |---|---|
     | 요청 | `engine` (선택). 없으면 서버가 기본 엔진을 고르고 `meta.engine_default_used`를 세운다 |
-    | 검색 응답 `meta` | `engine`, `took_ms`, `scanned_rows`, `returned_rows`, `truncated` |
+    | 검색 응답 `meta` | `engine`, `took_ms`, `scanned_rows`, `returned_rows`, `truncated`, (선택) `store_took_ms` |
     | 통계 응답 `meta` | 위 + `from_rollup`, `rollup_interval` |
 
     `scanned_rows`가 `null`이면 **엔진이 그 값을 알 수 없다**는 뜻이고 0이 아니다
@@ -772,6 +772,14 @@ components:
           description: 서버가 측정한 실행 시간(ms). 네트워크·렌더링 시간은 들어가지 않는다.
           type: integer
           minimum: 0
+        store_took_ms:
+          description: |
+            저장소 프로세스 **안에서** 잰 실행 시간(ms). server ↔ 저장소 사이의 네트워크·직렬화를 뺀 값이다.
+            `took_ms`는 server에서 본 엔진 호출 시간이라 그 왕복이 들어 있다. 비교 리포트(I1)가
+            "네트워크 포함"(`took_ms`)과 "네트워크 제외"(이 값)를 고를 수 있게 둘을 나눈다
+            (remote-query.yaml "측정값"). 엔진이 알 수 없으면 `null`이거나 생략한다. 0이 아니다.
+          type: ['integer', 'null']
+          minimum: 0
         scanned_rows:
           description: 엔진이 훑은 행 수. 알 수 없으면 `null`.
           type: ['integer', 'null']
@@ -1015,6 +1023,10 @@ components:
           type: string
           enum: [ok, unavailable, error, timeout]
         took_ms:
+          type: ['integer', 'null']
+          minimum: 0
+        store_took_ms:
+          description: '`ExecutionMetaBase.store_took_ms`와 같다. 모르면 `null`이거나 생략한다.'
           type: ['integer', 'null']
           minimum: 0
         scanned_rows:

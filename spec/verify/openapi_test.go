@@ -18,6 +18,8 @@ var openapiFiles = []string{
 	"data-query.yaml",
 	"ops-metrics.yaml",
 	"ingest.yaml",
+	// S2: 저장소 프로세스의 내부 조회 API (원격 QueryEngine)
+	"remote-query.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -34,6 +36,12 @@ var requiredPaths = map[string][]string{
 	},
 	"ingest.yaml": {
 		"/api/v1/ingest/raw",
+	},
+	"remote-query.yaml": {
+		"/internal/query/search",
+		"/internal/query/aggregate",
+		"/internal/query/count",
+		"/internal/query/engine",
 	},
 	"ops-metrics.yaml": {
 		"/internal/metrics",
