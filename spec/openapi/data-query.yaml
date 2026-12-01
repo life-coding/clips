@@ -9,7 +9,7 @@ openapi: 3.1.0
 info:
   title: 데이터 플랫폼 — 로그 검색과 통계
   version: 0.0.0
-  summary: 로그 검색, 통계 집계, 저장소 비교, 필드 목록
+  summary: 로그 검색, 통계 집계, 저장소 비교, 필드 목록, 검색 프리셋, 코드값 사전
   description: |
     # 버전과 변경 규칙
 
@@ -59,6 +59,8 @@ tags:
     description: 로그 검색과 필드 목록 (S1)
   - name: stats
     description: 통계 집계 (S2)
+  - name: dictionaries
+    description: 코드값 → 라벨 사전 (화면의 배지·칩·범위 트리)
   - name: poc
     description: 저장소 비교 PoC 전용. 단계 2에서 제거한다
 
@@ -265,6 +267,312 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/logs/presets:
+    get:
+      tags: [logs]
+      operationId: getSearchPreset
+      summary: 범위별 검색 프리셋 (기본 컬럼, 자주 쓰는 필드, 히스토그램 기본 분할)
+      description: |
+        검색 화면이 범위(카테고리·장비 유형·모듈)를 고를 때 한 번 받아 두는 **작은 객체**다
+        (docs/ui/search.md §3.3·§3.6·§3.7). 필드 목록(`/api/v1/logs/fields`)과 따로 둔다 —
+        필드 목록은 페이징되고 `tier`·`q`로 좁히는 목록인데, 프리셋은 그 조건과 무관하게 범위
+        하나에 하나만 있다.
+
+        내용의 원천은 **스키마 콘텐츠(A 흐름)** 다. 이 명세는 모양과 고르는 규칙만 정한다.
+        엔진은 장비 종류로 분기하지 않는다 — 범위별 차이는 콘텐츠가 표현한다 (ADR-0009).
+
+        # 고르는 규칙 (가장 좁은 범위 → 넓은 범위 → 공통)
+
+        범위 축 세 개는 모두 선택이다. 서버는 아래 순서로 후보 프리셋을 찾고, **항목마다**
+        (`default_columns`, `popular_fields`, `histogram_split`) 처음으로 값을 정의한 후보를 쓴다.
+
+        1. `module_id` — 모듈 하나의 프리셋
+        2. `category` — 카테고리의 프리셋. `module_id`만 주고 `category`를 생략하면 서버가
+           모듈의 카테고리(`module_id` 사전의 `category`)로 채운다
+        3. `device_type` — 장비 유형의 프리셋
+        4. 공통 프리셋 — 항상 있다
+
+        카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(XTG)이 트래픽·위협·시스템 로그를
+        모두 내므로, 결과 표의 컬럼은 장비 유형보다 카테고리에 더 크게 좌우된다.
+
+        콘텐츠에서 항목을 **생략**하면 "넓은 범위를 따른다"는 뜻이고, `histogram_split`을
+        **`null`로 적으면** "분할하지 않는다"는 뜻이다. 응답의 `sources`가 항목마다 어느
+        단계에서 왔는지 알려준다.
+
+        화면이 한 축에서 **여러 값**(장비 유형 칩 두 개)을 골랐으면 그 축을 생략해서 보낸다.
+        프리셋은 한 범위에 하나라서 여러 값을 합치는 규칙을 두지 않는다.
+
+        # 값 검증
+
+        - 사전(`/api/v1/dictionaries/{name}`)에 없는 `category`·`device_type`·`module_id`는
+          `400`(`common.bad-request`)이다. 오타가 조용히 공통 프리셋으로 바뀌지 않게 한다.
+        - 사전에 있지만 프리셋이 없는 값은 오류가 아니다. 다음 단계로 넘어간다.
+        - 프리셋이 가리키는 필드가 현재 스키마 레지스트리에 없으면(콘텐츠 불일치) 서버는 그 필드를
+          **빼고** 돌려준다. 화면이 모르는 컬럼을 그리지 않게 한다.
+
+        # 캐시
+
+        `ETag`는 프리셋을 만든 콘텐츠 버전과 범위에서 나온다. 클라이언트는 값을 해석하지 않고
+        `If-None-Match`로 돌려보낸다. 같으면 `304`다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: category
+          in: query
+          required: false
+          description: 카테고리 이름 (`/api/v1/logs/fields`의 `category`와 같은 값 공간).
+          schema:
+            type: string
+            maxLength: 64
+            pattern: '^[a-z][a-z0-9_]*$'
+        - name: device_type
+          in: query
+          required: false
+          description: 장비 유형 코드 (`device_type` 사전).
+          schema:
+            type: integer
+            minimum: 1
+        - name: module_id
+          in: query
+          required: false
+          description: 로그 종류(모듈) 코드 (`module_id` 사전).
+          schema:
+            type: integer
+            minimum: 1
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 고른 프리셋
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SearchPreset'
+              examples:
+                threat-ips:
+                  summary: 모듈 하나(2201 IPS)를 고른 경우 — 컬럼은 카테고리, 분할은 카테고리, 자주 쓰는 필드는 모듈에서 왔다
+                  value:
+                    schema_version: 1
+                    scope:
+                      category: threat
+                      device_type: null
+                      module_id: 2201
+                    default_columns: [event_time, device_id, src_ip, dst_ip, dst_port, signature, severity, action]
+                    popular_fields: [src_ip, dst_ip, signature, severity, action]
+                    histogram_split: severity
+                    sources:
+                      default_columns: category
+                      popular_fields: module_id
+                      histogram_split: category
+                common:
+                  summary: 범위를 고르지 않은 경우 — 공통 프리셋
+                  value:
+                    schema_version: 1
+                    scope:
+                      category: null
+                      device_type: null
+                      module_id: null
+                    default_columns: [event_time, device_type, device_id, src_ip, dst_ip, action]
+                    popular_fields: [src_ip, dst_ip, action, device_type]
+                    histogram_split: null
+                    sources:
+                      default_columns: common
+                      popular_fields: common
+                      histogram_split: common
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/dictionaries:
+    get:
+      tags: [dictionaries]
+      operationId: listDictionaries
+      summary: 코드값 사전 목록
+      description: |
+        화면이 코드값을 라벨로 바꿀 때 쓰는 사전의 목록이다. `FieldDescriptor.label_dictionary`가
+        여기의 `name`을 가리킨다.
+
+        사전 수는 콘텐츠가 정하는 작은 수라서 **페이징하지 않는다.**
+
+        # 이 API가 내주는 사전
+
+        **저장된 코드값 → 라벨** 방향의 표시용 사전이다 (`device_type`, `module_id`,
+        `severity`, `proto` 등). 파서가 장비 원래 값을 공통 모델 값으로 바꿀 때 쓰는 변환표
+        (`schema/dictionaries/*.json`의 `tables`)는 수집 쪽 콘텐츠이고 **여기에 나오지 않는다.**
+        화면은 저장된 값만 보기 때문이다.
+
+        `ETag`는 목록에 든 사전 버전 전체에서 나온다. 어느 사전 하나가 바뀌어도 달라진다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 사전 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DictionaryListResponse'
+              examples:
+                v0:
+                  summary: schema/dictionaries의 v0 콘텐츠
+                  value:
+                    dictionaries:
+                      - name: device_type
+                        version: 1
+                        key_type: int64
+                        entry_count: 9
+                        description: 장비 종류 코드
+                      - name: module_id
+                        version: 1
+                        key_type: int64
+                        entry_count: 159
+                        description: 로그 종류(모듈) 코드
+                      - name: severity
+                        version: 1
+                        key_type: int64
+                        entry_count: 7
+                        description: 공통 모델 위험도 (OCSF severity_id 눈금)
+                      - name: proto
+                        version: 1
+                        key_type: int64
+                        entry_count: 11
+                        description: IANA 프로토콜 번호
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/dictionaries/{name}:
+    get:
+      tags: [dictionaries]
+      operationId: getDictionary
+      summary: 코드값 사전 하나 (항목 전체)
+      description: |
+        사전 하나의 항목 **전체**를 돌려준다. 페이징하지 않는다 — 가장 큰 사전(`module_id`)도
+        수백 항목이고, 화면은 한 번 받아 두고 라벨을 바꾼다.
+
+        # 캐시
+
+        사전은 드물게 바뀐다. 서버는 `ETag`(사전 버전에서 만든 불투명 값)를 주고,
+        클라이언트가 `If-None-Match`로 돌려보내면 같을 때 `304`를 준다. 클라이언트는 ETag를
+        해석하지 않는다 — 버전 비교는 본문의 `version`으로 한다.
+
+        # 사전에 없는 코드
+
+        저장된 값이 사전에 없을 수 있다(콘텐츠보다 새 장비, 미지정 0). 화면은 **원래 코드를
+        그대로** 보여준다. 라벨을 지어내지 않는다.
+
+        # 다국어
+
+        `display_name`은 v0에서 언어 하나(콘텐츠에 적힌 그대로)다. 언어별 표시 문자열은 정하지
+        않았다 (spec/openapi/README.md §5 O5). 나중에 선택 필드로 더한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: name
+          in: path
+          required: true
+          description: 사전 이름. `FieldDescriptor.label_dictionary`의 값이다.
+          schema:
+            $ref: '#/components/schemas/DictionaryName'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 사전 항목 전체
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Dictionary'
+              examples:
+                device_type:
+                  summary: schema/dictionaries/device-type.json (일부)
+                  value:
+                    name: device_type
+                    version: 1
+                    key_type: int64
+                    description: 장비 종류 코드
+                    entries:
+                      - { code: 1, label: XTG, display_name: XTG / NGFW }
+                      - { code: 2, label: NGFW_C, display_name: NGFW C }
+                      - { code: 3, label: TG, display_name: TrusGuard }
+                      - { code: 4, label: DPX, display_name: DPX }
+                module_id:
+                  summary: schema/dictionaries/module-id.json + schema/model/categories.json (일부)
+                  value:
+                    name: module_id
+                    version: 1
+                    key_type: int64
+                    description: 로그 종류(모듈) 코드
+                    entries:
+                      - code: 2101
+                        label: traffic_allow
+                        display_name: 허용 로그(Traffic_Allow)
+                        category: traffic
+                        device_types: [1, 2]
+                        source_key: '2101'
+                      - code: 2201
+                        label: security_ips
+                        display_name: IPS 로그 (IPS)
+                        category: threat
+                        device_types: [1, 2]
+                        source_key: '2201'
+                      - code: 1000028
+                        label: vmCallback
+                        display_name: VM_Callback 로그
+                        category: null
+                        device_types: [8]
+                        source_key: vm_callback
+                severity:
+                  summary: schema/dictionaries/severity.json의 scale
+                  value:
+                    name: severity
+                    version: 1
+                    key_type: int64
+                    description: 공통 모델 위험도 (OCSF severity_id 눈금)
+                    entries:
+                      - { code: 0, label: unknown }
+                      - { code: 1, label: informational }
+                      - { code: 2, label: low }
+                      - { code: 3, label: medium }
+                      - { code: 4, label: high }
+                      - { code: 5, label: critical }
+                      - { code: 6, label: fatal }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
@@ -783,3 +1091,223 @@ components:
         label_dictionary:
           description: 코드값 → 라벨 사전의 이름. 없으면 `null` (docs/architecture.md §5.1 Dictionary).
           type: ['string', 'null']
+
+    # --- 검색 프리셋 (S1) -----------------------------------------------------
+
+    PresetLevel:
+      title: 프리셋을 고른 단계
+      description: |
+        `/api/v1/logs/presets`의 고르는 규칙에서 항목이 어느 단계의 프리셋에서 왔는지.
+        좁은 순서로 `module_id` → `category` → `device_type` → `common`이다.
+      type: string
+      enum: [module_id, category, device_type, common]
+
+    SearchPreset:
+      title: 범위별 검색 프리셋
+      description: |
+        범위 하나에 대해 **이미 골라진** 프리셋이다. 화면은 단계를 다시 합치지 않고 그대로 쓴다.
+        필드 이름은 모두 `/api/v1/logs/fields`의 `name`이다.
+      type: object
+      additionalProperties: false
+      required: [scope, default_columns, popular_fields, histogram_split, sources]
+      properties:
+        schema_version:
+          description: 프리셋을 만든 콘텐츠(스키마 레지스트리) 버전. `FieldListResponse.schema_version`과 같은 값 공간이다.
+          type: ['integer', 'null']
+          minimum: 0
+        scope:
+          $ref: '#/components/schemas/PresetScope'
+        default_columns:
+          description: 결과 표의 기본 컬럼. **순서가 곧 표시 순서**다.
+          type: array
+          maxItems: 64
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+        popular_fields:
+          description: |
+            필드 패널 "자주 쓰는" 그룹의 **스키마 기본값**. 사용자 사용 이력은 여기에 섞지 않는다
+            (단계 2, docs/ui/search.md §4.2 G5). 순서가 곧 표시 순서다.
+          type: array
+          maxItems: 64
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+        histogram_split:
+          description: 히스토그램 쌓기 분할의 기본 필드. `null`이면 분할하지 않는다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/FieldName'
+            - type: 'null'
+        sources:
+          description: 항목마다 어느 단계의 프리셋에서 왔는지. 화면 표시와 콘텐츠 디버깅용이다.
+          type: object
+          additionalProperties: false
+          required: [default_columns, popular_fields, histogram_split]
+          properties:
+            default_columns:
+              $ref: '#/components/schemas/PresetLevel'
+            popular_fields:
+              $ref: '#/components/schemas/PresetLevel'
+            histogram_split:
+              $ref: '#/components/schemas/PresetLevel'
+
+    PresetScope:
+      title: 프리셋을 고를 때 쓴 범위
+      description: |
+        서버가 **실제로 쓴** 범위다. 요청에 `module_id`만 있었으면 `category`는 서버가 채운 값이다.
+        쓰지 않은 축은 `null`이다.
+      type: object
+      additionalProperties: false
+      required: [category, device_type, module_id]
+      properties:
+        category:
+          type: ['string', 'null']
+        device_type:
+          type: ['integer', 'null']
+          minimum: 1
+        module_id:
+          type: ['integer', 'null']
+          minimum: 1
+
+    # --- 코드값 사전 (S1) -----------------------------------------------------
+
+    DictionaryName:
+      title: 사전 이름
+      description: |
+        사전 이름. 대개 그 사전을 쓰는 공통 모델 필드 이름과 같다(`device_type`, `module_id`,
+        `severity`, `proto`). 유효한 이름 집합은 스키마 콘텐츠(A 흐름)가 소유한다.
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z][a-z0-9_]*$'
+
+    DictionaryKeyType:
+      title: 사전 코드의 타입
+      description: |
+        `int64`면 `code`가 정수, `string`이면 문자열이다. 한 사전 안에서 섞지 않는다.
+        `schema/dictionaries/*.json`의 `key_type`과 같은 값 공간이다.
+      type: string
+      enum: [int64, string]
+
+    DictionaryListResponse:
+      title: 사전 목록 응답
+      type: object
+      additionalProperties: false
+      required: [dictionaries]
+      properties:
+        dictionaries:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/DictionarySummary'
+
+    DictionarySummary:
+      title: 사전 요약
+      type: object
+      additionalProperties: false
+      required: [name, version, key_type, entry_count]
+      properties:
+        name:
+          $ref: '#/components/schemas/DictionaryName'
+        version:
+          description: 사전 버전. 콘텐츠가 바뀔 때마다 커진다. `schema/dictionaries/*.json`의 `version`이다.
+          type: integer
+          minimum: 0
+        key_type:
+          $ref: '#/components/schemas/DictionaryKeyType'
+        entry_count:
+          type: integer
+          minimum: 0
+        description:
+          type: ['string', 'null']
+
+    Dictionary:
+      title: 코드값 사전
+      type: object
+      additionalProperties: false
+      required: [name, version, key_type, entries]
+      properties:
+        name:
+          $ref: '#/components/schemas/DictionaryName'
+        version:
+          description: 사전 버전. `ETag`와 같은 원천이다.
+          type: integer
+          minimum: 0
+        key_type:
+          $ref: '#/components/schemas/DictionaryKeyType'
+        description:
+          type: ['string', 'null']
+        entries:
+          description: |
+            항목 전체. 순서는 `sort_order`가 있으면 그것, 없으면 `code` 오름차순이다.
+            `code`는 사전 안에서 유일하다.
+          type: array
+          maxItems: 100000
+          items:
+            $ref: '#/components/schemas/DictionaryEntry'
+
+    DictionaryEntry:
+      title: 사전 항목 하나
+      description: |
+        `code`·`label`만 필수다. 나머지는 사전 종류에 따라 있을 수 있는 **선택 필드**다.
+        `category`·`device_types`·`source_key`는 `module_id` 사전이 범위 트리
+        (docs/ui/search.md §3.2)를 그리라고 채운다. 다른 사전에서는 생략한다.
+      type: object
+      additionalProperties: false
+      required: [code, label]
+      properties:
+        code:
+          description: 저장된 코드값. 사전의 `key_type`에 따라 정수 또는 문자열이다.
+          type: [integer, string]
+        label:
+          description: 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`XTG`, `traffic_allow`, `high`).
+          type: string
+          minLength: 1
+          maxLength: 256
+        display_name:
+          description: 화면용 이름. 없으면 화면은 `label`을 쓴다. v0는 언어 하나다 (README §5 O5).
+          type: ['string', 'null']
+          maxLength: 256
+        sort_order:
+          description: 화면 정렬 순서(작을수록 앞). 없으면 `code` 순서다 (docs/ui/search.md §4.2 G6).
+          type: ['integer', 'null']
+        category:
+          description: '`module_id` 사전: 이 모듈의 카테고리. 카테고리가 정해지지 않은 모듈은 `null`이다.'
+          type: ['string', 'null']
+        device_types:
+          description: '`module_id` 사전: 이 모듈을 내는 장비 유형 코드들 (`device_type` 사전).'
+          type: array
+          items:
+            type: integer
+            minimum: 1
+        source_key:
+          description: '`module_id` 사전: 원천(log-schema.json)의 원래 모듈 키(logId). 숫자가 아닌 키도 있다.'
+          type: ['string', 'null']
+          maxLength: 256
+
+  parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2).
+      schema:
+        type: string
+        maxLength: 256
+
+  headers:
+    ETag:
+      description: |
+        응답 본문의 버전을 나타내는 불투명 값 (RFC 9110 §8.8.3). 클라이언트는 해석하지 않고
+        `If-None-Match`로 돌려보낸다.
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+
+  responses:
+    NotModified:
+      description: '`If-None-Match`가 현재 `ETag`와 같다. 본문이 없다'
+      headers:
+        X-Request-Id:
+          $ref: 'common.yaml#/components/headers/XRequestId'
+        ETag:
+          $ref: '#/components/headers/ETag'

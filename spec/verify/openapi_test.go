@@ -17,6 +17,7 @@ var openapiFiles = []string{
 	"common.yaml",
 	"data-query.yaml",
 	"ops-metrics.yaml",
+	"ingest.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -26,6 +27,13 @@ var requiredPaths = map[string][]string{
 		"/api/v1/stats/query",
 		"/api/v1/query/compare",
 		"/api/v1/logs/fields",
+		// S1: 검색 화면의 사전·프리셋 (docs/ui/search.md §4.2 G2·G3)
+		"/api/v1/logs/presets",
+		"/api/v1/dictionaries",
+		"/api/v1/dictionaries/{name}",
+	},
+	"ingest.yaml": {
+		"/api/v1/ingest/raw",
 	},
 	"ops-metrics.yaml": {
 		"/internal/metrics",
