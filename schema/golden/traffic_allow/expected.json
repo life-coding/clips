@@ -36,26 +36,26 @@
     "source_interface": "eth1",
     "source_mac": "00:0C:29:BA:B1:ED",
     "source_ip_country_code": "CA",
-    "source_ip_address": "70.70.70.10",
-    "source_floating_ip_address": "1.1.1.1",
+    "source_ip_address": "192.0.2.25",
+    "source_floating_ip_address": "192.0.2.2",
     "source_cloud_name": "src_cloud",
     "user_id": "user",
-    "source_domain_name": "src.com",
+    "source_domain_name": "example.com",
     "source_port": "55118",
     "source_nat_country_code": "US",
-    "source_nat_ip_address": "1.2.3.4",
+    "source_nat_ip_address": "192.0.2.26",
     "source_nat_port": "5432",
     "destination_zone": "DMZ",
     "destination_interface": "eth0",
     "destination_mac": "00:0C:29:33:6E:CD",
     "destination_ip_country_code": "US",
-    "destination_ip_address": "8.8.8.8",
-    "destination_floating_ip_address": "1.1.1.1",
+    "destination_ip_address": "192.0.2.15",
+    "destination_floating_ip_address": "192.0.2.2",
     "destination_cloud_name": "dest_cloud",
     "destination_domain_name": "naver",
     "destination_port": "0",
     "destination_nat_country_code": "US",
-    "destination_nat_ip_address": "2.2.2.2",
+    "destination_nat_ip_address": "192.0.2.27",
     "destination_nat_port": "5432",
     "protocol": "17",
     "service": "domain",
@@ -134,7 +134,7 @@
       "name": "src_ip",
       "layer": "common",
       "type": "ip",
-      "value": "70.70.70.10",
+      "value": "192.0.2.25",
       "byte_length": 4
     },
     {
@@ -156,7 +156,7 @@
       "name": "dst_ip",
       "layer": "common",
       "type": "ip",
-      "value": "8.8.8.8",
+      "value": "192.0.2.15",
       "byte_length": 4
     },
     {
@@ -262,7 +262,7 @@
       "name": "nat_src_ip",
       "layer": "category:traffic",
       "type": "ip",
-      "value": "1.2.3.4",
+      "value": "192.0.2.26",
       "byte_length": 4
     },
     {
@@ -277,7 +277,7 @@
       "name": "nat_dst_ip",
       "layer": "category:traffic",
       "type": "ip",
-      "value": "2.2.2.2",
+      "value": "192.0.2.27",
       "byte_length": 4
     },
     {
@@ -418,7 +418,7 @@
       "name": "source_floating_ip_address",
       "layer": "device",
       "type": "ip",
-      "value": "1.1.1.1",
+      "value": "192.0.2.2",
       "byte_length": 4
     },
     {
@@ -433,7 +433,7 @@
       "name": "source_domain_name",
       "layer": "device",
       "type": "string",
-      "value": "src.com"
+      "value": "example.com"
     },
     {
       "field_id": 100028,
@@ -454,7 +454,7 @@
       "name": "destination_floating_ip_address",
       "layer": "device",
       "type": "ip",
-      "value": "1.1.1.1",
+      "value": "192.0.2.2",
       "byte_length": 4
     },
     {

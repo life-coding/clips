@@ -28,10 +28,10 @@
     "session_id": "4650192",
     "source_mac": "00:0C:29:5C:2F:48",
     "source_ip_country_code": "US",
-    "source_ip_address": "30.30.30.1",
+    "source_ip_address": "192.0.2.13",
     "source_port": "0",
     "destination_ip_country_code": "US",
-    "destination_ip_address": "71.71.71.1",
+    "destination_ip_address": "192.0.2.14",
     "destination_port": "0",
     "protocol": "1",
     "service": "FTP",
@@ -59,7 +59,7 @@
     "reason": "2012",
     "institution_code": "inst_code",
     "csc_institution_name": "csc_name",
-    "csc_equipment_ip": "1.1.1.1"
+    "csc_equipment_ip": "192.0.2.2"
   },
   "fields": [
     {
@@ -88,7 +88,7 @@
       "name": "src_ip",
       "layer": "common",
       "type": "ip",
-      "value": "30.30.30.1",
+      "value": "192.0.2.13",
       "byte_length": 4
     },
     {
@@ -110,7 +110,7 @@
       "name": "dst_ip",
       "layer": "common",
       "type": "ip",
-      "value": "71.71.71.1",
+      "value": "192.0.2.14",
       "byte_length": 4
     },
     {
@@ -370,7 +370,7 @@
       "name": "csc_equipment_ip",
       "layer": "device",
       "type": "ip",
-      "value": "1.1.1.1",
+      "value": "192.0.2.2",
       "byte_length": 4
     }
   ]

@@ -35,9 +35,9 @@
     "src_ip": "192.168.81.104",
     "src_country": "AU",
     "src_mac": "00:29:29:99:49:79",
-    "dst_ip": "203.133.167.81",
+    "dst_ip": "192.0.2.4",
     "dst_country": "KR",
-    "src_service": "210.1.2.3",
+    "src_service": "192.0.2.3",
     "dst_service": "52822",
     "src_port": "80",
     "dst_port": "443",
@@ -88,7 +88,7 @@
     "icmp_type": "100",
     "icmp_code": "30",
     "origin_filename": "168296.exe",
-    "file_reference": "http: / 20.20.20.1/168296.exe",
+    "file_reference": "http: / 192.0.2.5/168296.exe",
     "src_tep": "10.10.10.10",
     "dst_tep": "10.10.10.20",
     "cve": "CVE-2017-12490",
@@ -157,7 +157,7 @@
       "name": "dst_ip",
       "layer": "common",
       "type": "ip",
-      "value": "203.133.167.81",
+      "value": "192.0.2.4",
       "byte_length": 4
     },
     {
@@ -320,7 +320,7 @@
       "name": "src_service",
       "layer": "device",
       "type": "string",
-      "value": "210.1.2.3"
+      "value": "192.0.2.3"
     },
     {
       "field_id": 109023,
@@ -621,7 +621,7 @@
       "name": "file_reference",
       "layer": "device",
       "type": "string",
-      "value": "http: / 20.20.20.1/168296.exe"
+      "value": "http: / 192.0.2.5/168296.exe"
     },
     {
       "field_id": 109075,

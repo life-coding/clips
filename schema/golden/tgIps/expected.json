@@ -26,9 +26,9 @@
     "time": "09:34:12",
     "severity": "1",
     "protocol": "17",
-    "sip": "5.5.5.1",
+    "sip": "192.0.2.37",
     "sport": "14508",
-    "dip": "4.4.4.5",
+    "dip": "192.0.2.38",
     "dport": "635",
     "action": "3001",
     "module_name": "IPS",
@@ -79,7 +79,7 @@
       "name": "src_ip",
       "layer": "common",
       "type": "ip",
-      "value": "5.5.5.1",
+      "value": "192.0.2.37",
       "byte_length": 4
     },
     {
@@ -94,7 +94,7 @@
       "name": "dst_ip",
       "layer": "common",
       "type": "ip",
-      "value": "4.4.4.5",
+      "value": "192.0.2.38",
       "byte_length": 4
     },
     {
