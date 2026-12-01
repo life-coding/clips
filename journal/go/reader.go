@@ -668,6 +668,50 @@ func (r *StreamReader) Commit() error {
 	})
 }
 
+// CommitOffset은 "next 앞까지 처리했다"를 지속시킨다. 재시작 후에는 next부터 읽는다.
+//
+// Commit과 다른 점: Commit은 **읽은 위치**를 커밋하지만, 소비자 런너(store 패키지)는
+// 읽은 것보다 **뒤처진 위치**를 커밋해야 한다. 저장소가 버퍼에 들고 있는 구간은 아직
+// 지속되지 않았기 때문이다 (spec/interfaces/store-writer.md §5).
+//
+// lastEventTimeUS는 next-1 레코드의 event_time_us다. lag을 시간으로 보여주기 위한
+// 정보값이고 모르면 0이다 (segment-format.md §9).
+//
+// 오류: next가 지금 읽은 위치(NextReadOffset)보다 크면 거절한다 — 읽지도 않은 레코드를
+// 처리했다고 적으면 재시작 때 그 구간을 **조용히 잃는다.** 닫혔으면 ErrClosed.
+func (r *StreamReader) CommitOffset(next uint64, lastEventTimeUS int64) error {
+	if r.closed {
+		return ErrClosed
+	}
+	if next > r.nextReadOffset {
+		return fmt.Errorf("journal: 소비자 %s: 커밋할 offset %d이 읽은 위치 %d보다 크다",
+			r.consumer, next, r.nextReadOffset)
+	}
+	return r.offsets.writeConsumer(r.consumer, format.ConsumerOffset{
+		CommittedNextOffset: next,
+		CommitTimeUS:        r.cfg.Now().UnixMicro(),
+		LastEventTimeUS:     lastEventTimeUS,
+	})
+}
+
+// NextReadOffset은 다음에 읽을 레코드 offset이다. 커밋된 위치가 아니라 reader의 현재
+// 위치다. 건너뛴(손상·플래그) 레코드도 지나간 것으로 센다.
+func (r *StreamReader) NextReadOffset() uint64 { return r.nextReadOffset }
+
+// HeadNextOffset은 head를 다시 읽고 writer가 공개한 next_offset을 돌려준다.
+// 소비자 lag(spec/openapi/ops-metrics.yaml ConsumerLag.head_next_offset)에 쓴다.
+//
+// head를 못 읽으면 직전 값을 돌려준다(refreshHead의 규칙). 닫혔으면 ErrClosed.
+func (r *StreamReader) HeadNextOffset() (uint64, error) {
+	if r.closed {
+		return 0, ErrClosed
+	}
+	if err := r.refreshHead(); err != nil {
+		return 0, err
+	}
+	return r.head.NextOffset, nil
+}
+
 // SeekToOffset은 다음에 읽을 위치를 바꾼다. commit하지 않는다.
 //
 // 범위를 벗어나면 ErrOffsetOutOfRange이고 위치는 바뀌지 않는다.

@@ -110,6 +110,94 @@ Java 소비자가 같은 스트림에서 번갈아 돌 수 있다.
 rename이 원자적이므로 부분 갱신이 보이지 않는다. **쓰기 경로이므로 close 오류를 삼키지
 않는다** — 삼키면 디스크에 안 내려간 것을 성공으로 보고하게 된다.
 
+## 소비자 런너 (`dev.clipsplatform.data.store`)
+
+작업 [C3](../../docs/plan/tasks/C3.md). [`spec/interfaces/store-writer.md`](../../spec/interfaces/store-writer.md)의
+경계 타입(`StoreWriter`, `RecordBatch`, `StoredRecord`, `FieldCursor`, `WriteResult` …)을 **문서 그대로**
+옮기고, 그 문서 §1이 "소비자 런너(C)의 일"로 정한 것 — 세그먼트 읽기, `FLAG_SKIP_STORE` 거르기,
+배치, offset 커밋, 재시도, 보관 호출 — 을 `ConsumerRunner` 하나로 구현했다. ClickHouse(F)·Lucene(G)이
+같은 런너를 쓰므로 offset·재시도 규칙이 저장소마다 달라지지 않는다. Go 쪽은 `journal/go/store`
+(사용법은 그 패키지의 `doc.go`)이고 두 런너는 **같은 시나리오 표**로 검증한다(아래 "검증").
+
+```java
+StoreWriter writer = new LuceneStoreWriter(...);                // 구현 (F·G 흐름)
+ReaderConfig readerConfig = ReaderConfig.of(
+        Path.of("/dev/shm/clips/journal"), Path.of("/var/lib/clips/journal"),
+        JournalNames.STREAM_RECEIVED, JournalNames.CONSUMER_STORE);
+ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ConsumerRunnerConfig.defaults());
+// 생성자가 예외를 던지면 writer는 호출자가 닫는다.
+
+Thread thread = new Thread(() -> {
+    try {
+        runner.run();             // requestStop()까지 돈다. 끝나면 flush → 커밋 → close
+    } catch (ConsumerRunnerException e) {
+        // e.reason() == RETRY_EXHAUSTED: 저장소가 계속 실패해 멈췄다. offset은 진행하지 않았다
+    }
+});
+thread.start();
+...
+runner.requestStop();
+ConsumerRunnerMetrics m = runner.metrics();   // 어느 스레드에서나. /internal/metrics로 옮기는 것은 호출자
+```
+
+### 런너가 하는 일
+
+| 단계 | 규칙 |
+|---|---|
+| 읽기 | 커밋된 offset부터. 파일이 없으면 earliest(store). 범위를 벗어나면 `OffsetOutOfRangeException` — 건너뛰지 않는다 |
+| 거르기 | `FLAG_SKIP_STORE`는 배치에 넣지 않는다. offset은 지나간다. 건너뛴 것만 있는 구간도 **레코드가 빈 배치**로 넘긴다 |
+| 배치 | `maxBatchRecords`(구현의 `maxBatchRecords`를 넘지 않음)·`maxBatchBytes`(32MiB)를 채우거나 `maxBatchWait`(1초)가 지나면 |
+| 결과 | OK·PARTIAL → `durableNextOffset`까지만 커밋. RETRY·`StoreWriteException` → 커밋 없이 **같은 배치를** 지수 백오프(100ms→30s) 뒤 다시. `maxRetries`(20)를 넘으면 **멈춘다** |
+| PARTIAL | 거절 레코드를 offset·`schema_version`·이유와 함께 경고 로그 + `recordsRejected` 지표(W1: v0는 여기까지) |
+| flush | write 뒤 `flushInterval`(1초)마다. 버퍼형 구현의 지속 위치가 여기서 올라간다 |
+| 커밋 | 비멱등 구현은 지속 위치가 나아갈 때마다, 멱등 구현은 `commitInterval`(5초)마다 (§4.3) |
+| 보관 | `retentionInterval`(1분)마다 `applyRetention`. `more`면 곧 다시. 실패해도 멈추지 않는다(경고 + 지표) |
+| 종료 | flush 한 번 → 커밋 → `StoreWriter.close` → reader close. 예외는 삼키지 않고 `getSuppressed()`에 붙인다 |
+| 계약 위반 | 넘겨받지 않은 offset까지 지속됐다는 결과, 비어 있는 결과·상태, 구현의 `RuntimeException` → `CONTRACT_VIOLATION`으로 바로 멈춘다 |
+
+기본값의 출처와 이유는 `ConsumerRunnerConfig`의 상수 주석에 있다. 설정 키(`data.store.*`)는 F 흐름이 정한다(W3).
+
+### `StoreWriter` 구현자가 할 일
+
+- `durableNextOffset`을 **정직하게** 돌려준다. 그 값 앞은 프로세스가 죽어도 조회돼야 한다. 런너는 그 값까지만
+  커밋하고, 그 뒤는 재시작 때 다시 준다(최소 1회).
+- 버퍼에 들고 있으면 **아직 지속되지 않은 가장 앞 offset**을 돌려준다(앞 배치가 지속된 상태라면
+  `batch.firstOffset()`). `flush()`에서 지속시킨 끝(받은 마지막 `nextOffset`)을 돌려준다.
+- 지속 위치를 되돌리지 않는다. 아무것도 받지 않은 상태의 `flush()`는 0을 줘도 된다.
+- 일시 장애는 RETRY나 `StoreWriteException`으로 알린다. **영구히** 못 넣는 레코드만 PARTIAL로 알린다 —
+  PARTIAL로 알린 레코드는 되돌릴 수 없이 지나간다.
+- `(stream, offset)`을 레코드와 함께 저장한다(§4.2). 같은 배치를 두 번 받을 수 있다. 거를 수 없으면
+  `idempotent=false`로 신고하고 중복 건수를 지표로 낸다(§4.4).
+- 레코드가 빈 배치도 받아 OK를 돌려준다.
+- 예외 메시지·거절 이유에 비밀정보를 넣지 않는다. 런너가 로그와 `lastError`에 싣는다.
+
+### 구현자가 하지 말 일
+
+- **`write()`가 돌아간 뒤 `RecordBatch`, `StoredRecord`, `FieldCursor`, `stringValue()`가 준 `CharSequence`,
+  `ipValue()`가 준 배열을 들고 있지 않는다.** 런너가 다음 배치에서 재사용한다(레코드마다 객체를 만들지
+  않기 위한 것). 보관하려면 복사한다. `raw()`만 복사본이다(시그니처가 `byte[]`라서).
+- 한 레코드를 커서 둘로 동시에 훑지 않는다. `fields()`는 같은 커서를 처음으로 되돌려 준다.
+- offset 파일을 직접 쓰지 않는다. `FLAG_SKIP_STORE`를 다시 거르거나 배치를 나누거나 재시도 루프를 따로
+  돌리지 않는다 — 런너의 일이다.
+- 여러 스레드에서 동시에 불린다고 가정하지 않는다. 내부 병렬은 자유다.
+- 장비 종류(`deviceType`)로 분기하지 않는다(ADR-0009).
+
+### reader에 더한 것
+
+런너가 쓰려고 `JournalReader`에 `commit(long, long)`(읽은 것보다 **뒤처진 위치**를 커밋),
+`headNextOffset()`, `recordLength()`, `copyRecordTo(byte[], int)`(할당 없는 복사)를 더했다. 배치 슬롯마다
+레코드를 다시 풀려고 `JournalRecordView` 생성자와 `JournalRecordDecoder`를 공개했다(필드 번호 상수는 그대로
+패키지 전용).
+
+### 검증
+
+시나리오 표 [`journal/go/store/testdata/scenarios.json`](../go/store/testdata/scenarios.json)과 그 저널
+픽스처(`journal-v1/`, Go writer가 만든 12건)를 Go `TestScenarios`와 Java `ScenarioTest`가 **같이** 읽는다.
+정상, 버퍼형, RETRY 후 성공, 상한 초과 시 멈춤, PARTIAL, `FLAG_SKIP_STORE`, 재시작(최소 1회)의 7개다.
+기대값은 Write 호출 목록(재시도 포함, 배치의 first/next/offset/hint), 커밋 위치(파일과 지표), 재시도·거절·
+건너뜀·저장 건수, 종료 상태다. 픽스처가 낡지 않았는지는 Go `TestScenarioFixtureIsCurrent`가 지킨다.
+다시 만들 때는 `go test ./journal/go/store/ -run TestScenarioFixtureIsCurrent -update-fixture`.
+
 ## 범위 밖
 
 - **writer**: Go만 구현한다. ingest 언어 결정(D1)이 나면 달라질 수 있다

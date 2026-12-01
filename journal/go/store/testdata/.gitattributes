@@ -1,0 +1,3 @@
+# 런너 시나리오 픽스처는 Go writer가 쓴 바이트다. 줄바꿈 변환이 끼면 CRC가 깨진다.
+# 루트 .gitattributes의 journal/testdata/** binary와 같은 이유다(그 줄은 이 디렉터리를 덮지 않는다).
+journal-v1/** binary
