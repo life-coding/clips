@@ -181,7 +181,8 @@ class RecordProtoFieldNumberTest {
             }
         }
         if (!problems.isEmpty()) {
-            fail("와이어 타입이 어긋난다:\n  " + String.join("\n  ", problems));
+            fail("proto 선언대로 인코딩한 값을 디코더가 읽지 못했다(번호 또는 와이어 타입이 다르다):\n  "
+                    + String.join("\n  ", problems));
         }
     }
 
