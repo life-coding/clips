@@ -428,7 +428,7 @@ public final class StorageLayout {
             requireStringField(byName, "index.ngram", name);
         }
         for (String name : hints.token()) {
-            requireStringField(byName, "index.token", name);
+            requireStringField(byName, "index.tokenbf", name);
         }
     }
 

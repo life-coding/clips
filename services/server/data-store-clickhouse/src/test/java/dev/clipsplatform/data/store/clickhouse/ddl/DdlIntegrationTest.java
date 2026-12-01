@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Tag;
@@ -86,14 +87,16 @@ class DdlIntegrationTest {
     void sameTokenInsertIsStoredOnceInTableAndRollups() throws Exception {
         String insert = "INSERT INTO log_threat (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
                 + "site_id, device_id, device_type, module_id, schema_version, flags, action, src_ip, bytes, signature, "
-                + "dev_i64, dev_str, raw) SETTINGS insert_deduplication_token = 'it-received-1-3', "
-                + "deduplicate_blocks_in_dependent_materialized_views = 1 VALUES "
+                + "dev_i64, dev_str, raw) VALUES "
                 + "('received', 1, '2026-12-01 00:00:01', '2026-12-01 00:00:02', 7, 0, 11, 1, 2201, 1, 0, 'deny', "
                 + "'192.0.2.1', 100, 'SQL Injection', {'reason': 5}, {}, 'raw-1'), "
                 + "('received', 2, '2026-12-01 00:00:03', '2026-12-01 00:00:04', 7, 0, 11, 1, 2201, 1, 0, NULL, NULL, "
                 + "NULL, NULL, {}, {'reason': 'abc'}, 'raw-2')";
-        execute(insert);
-        execute(insert);
+        // writer와 같은 방식: 중복 제거 설정은 URL 매개변수로 보낸다.
+        Map<String, String> dedup = Map.of("insert_deduplication_token", "it-received-1-3",
+                "deduplicate_blocks_in_dependent_materialized_views", "1");
+        query(insert, dedup);
+        query(insert, dedup);
         assertEquals("2\n", query("SELECT count() FROM log_threat"));
         assertEquals("threat\t2\t100\t1\n", query("SELECT category, sum(event_count), sum(sum_bytes), "
                 + "uniqMerge(distinct_src_ip) FROM rollup_stats_1m GROUP BY category"));
@@ -122,13 +125,23 @@ class DdlIntegrationTest {
     }
 
     private String query(String sql) throws IOException, InterruptedException {
+        return query(sql, Map.of());
+    }
+
+    private String query(String sql, Map<String, String> settings) throws IOException, InterruptedException {
         String base = System.getenv().getOrDefault("CLICKHOUSE_URL", "http://127.0.0.1:18123");
         String user = System.getenv("CLICKHOUSE_USER");
         String password = System.getenv("CLICKHOUSE_PASSWORD");
         if (user == null || password == null) {
             throw new IllegalStateException("CLICKHOUSE_USER·CLICKHOUSE_PASSWORD 환경 변수가 없다 (README.md)");
         }
-        URI uri = URI.create(base + "/?database=" + URLEncoder.encode(DATABASE, StandardCharsets.UTF_8));
+        StringBuilder url = new StringBuilder(base).append("/?database=")
+                .append(URLEncoder.encode(DATABASE, StandardCharsets.UTF_8));
+        for (Map.Entry<String, String> setting : settings.entrySet()) {
+            url.append('&').append(URLEncoder.encode(setting.getKey(), StandardCharsets.UTF_8)).append('=')
+                    .append(URLEncoder.encode(setting.getValue(), StandardCharsets.UTF_8));
+        }
+        URI uri = URI.create(url.toString());
         // 자격 증명은 URL이 아니라 헤더로 보낸다. URL은 서버·프록시 로그에 남는다.
         HttpRequest request = HttpRequest.newBuilder(uri)
                 .timeout(Duration.ofSeconds(60))
