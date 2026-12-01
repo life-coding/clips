@@ -5,36 +5,83 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 
 ## 상태
 
-| ID | 제목 | 흐름 | 브랜치 | 상태 |
+| ID | 제목 | 흐름 | 상태 | 병합 |
 |---|---|---|---|---|
-| F1 | 문서·스키마 커밋 | 기반 | develop | 완료 |
-| F2 | 에이전트 작업 규칙 | 기반 | develop | 완료 |
-| F3 | 저장소 골격 | 기반 | develop | 완료 |
-| [F4](F4.md) | 공통 계약 v0 | 기반 | `feat/spec-contracts-v0` | 완료 |
-| [F5](F5.md) | 개발 인프라 (compose + paseo.json) | 기반 | `feat/deploy-dev-infra` | 완료 |
-| [F6](F6.md) | CI 기본 | 기반 | `feat/ci-basic` | 완료 |
-| F7 | Paseo 설정 | 기반 | – | 프로젝트·lead 워크스페이스 등록 완료. `paseo.json`은 F5에 포함 |
-| [F8](F8.md) | 정적 분석과 비밀정보 스캔 (CI) | 기반 | `feat/ci-static-analysis` | 대기 |
-| [A1](A1.md) | 스키마 레지스트리 v0 | A. schema | `feat/schema-registry` | 진행 중 |
-| [B1](B1.md) | loggen과 bench 골격 | B. tools | `feat/tools-loggen` | 진행 중 |
-| [C1](C1.md) | Journal v0 | C. journal | `feat/journal-core` | 진행 중 |
-| [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | `feat/server-query-dsl` | 진행 중 |
-| [J1](J1.md) | PoC 콘솔 (모니터링·검색·통계 화면) | J. poc-console | `feat/web-poc-console` | 진행 중 |
+| F1 | 문서·스키마 커밋 | 기반 | 완료 | – |
+| F2 | 에이전트 작업 규칙 | 기반 | 완료 | – |
+| F3 | 저장소 골격 | 기반 | 완료 | – |
+| [F4](F4.md) | 공통 계약 v0 | 기반 | 완료 | #8 |
+| [F5](F5.md) | 개발 인프라 (compose + paseo.json) | 기반 | 완료 | #6 |
+| [F6](F6.md) | CI 기본 | 기반 | 완료 | #7 |
+| F7 | Paseo 설정 | 기반 | 완료 | `paseo.json`은 F5에 포함 |
+| [F8](F8.md) | 정적 분석과 비밀정보 스캔 (CI) | 기반 | 완료 | #17 |
+| [A1](A1.md) | 스키마 레지스트리 v0 | A. schema | 완료 | #19 |
+| [B1](B1.md) | loggen과 bench 골격 | B. tools | 완료 | #20 |
+| [C1](C1.md) | Journal v0 | C. journal | 완료 | #25 |
+| [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | 완료 | #22 |
+| [J1](J1.md) | PoC 콘솔 | J. poc-console | 완료 | #18 |
+| A2 | `schema:model` 분리, 원천 정리, 필드번호 대조 | A. schema | **문서 미작성** | – |
+| D1 | ingest-go 스파이크 | D. ingest-go | **문서 미작성** | – |
+| E1 | ingest-java 스파이크 | E. ingest-java | **문서 미작성** | – |
+| F9 | ClickHouse DDL + `ClickHouseEngine` | F. store-ch | **문서 미작성** | – |
+| G1 | store-lucene + `LuceneEngine` | G. store-lucene | **문서 미작성** | – |
+| I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
 
-## 진행 순서
+기반(F1~F8)과 단계 1의 1차(A·B·C·H·J)가 끝났다. `origin/develop`에 전부 들어가 있다.
 
-1. **F4를 먼저 병합한다.** A·B·C·H가 모두 `spec/`을 기준으로 움직인다. F4 계약은 사람이 검토·승인한다.
-2. F5, F6은 F4와 **병행**해도 된다 (담당 디렉터리가 겹치지 않는다).
-3. F4 병합 후 **A·B·C·H 4개만** 동시에 시작한다. A·C의 v0가 나오면 D·E·F·G를 추가한다 (docs/plan.md §4).
-4. J(콘솔)는 명세 기반 목 서버로 개발하므로 F4 직후 아무 때나 끼워 넣는다. 다른 흐름을 기다리지 않는다.
+## 지금 검증된 것과 아직 아닌 것
 
-## 아직 쓰지 않은 작업 문서
+| 경로 | 상태 |
+|---|---|
+| 로그 생성(B) → 정규화(A) → Journal 쓰기·읽기(C) | **실측까지 끝남** |
+| DSL → IR → `QueryEngine` 인터페이스(H) | 인터페이스와 `InMemoryQueryEngine`만 |
+| 화면(J) | 목 서버로만 동작 |
+| **ClickHouse 저장·조회** | **없음.** 컨테이너 기동과 DB 생성만 확인(F5). 테이블·적재·쿼리 전부 미착수 |
+| **Lucene 저장·조회** | **없음** |
 
-D·E·F·G·I는 A·C의 v0가 나온 뒤에 쓴다. 쓸 때 다음을 빠뜨리지 않는다.
+PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 아직 근거가 없다.** F·G·D·E를 만들고 I로 측정해야 답이 나온다.
 
-- **D·E(ingest), C(journal), F·G(store)는 `GET /internal/metrics`로 지표를 노출한다.** 형식은 `spec/openapi/ops-metrics.yaml`. 이게 없으면 콘솔(J)의 모니터링 화면이 빈 화면이 된다
-- **F·G는 `QueryEngine` 구현을 이름(`clickhouse`, `lucene`)으로 등록한다.** H가 요청의 `engine`으로 고르고, `took_ms`·`scanned_rows`를 채워 돌려준다
+## 이어서 할 일
+
+### 1. 사람 확인이 필요한 것 (먼저)
+
+| # | 내용 | 왜 급한가 |
+|---|---|---|
+| 1 | **`dpxIps`·`tgIps`의 `severity` 코드표** — A1이 `security_ips`와 같다(1=최고)고 **가정**해 매핑했다. 원천에 코드표가 없다 | **틀리면 위험도가 뒤집힌다.** 심각한 공격이 낮은 등급으로 보인다. 장비 문서로 확인해야 한다 |
+| 2 | `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
+| 3 | `device_type` 코드 사전, `Aips_Event`의 숫자 `module_id` | B1·H1이 둘 다 막혔다. A2에서 정한다 |
+| 4 | HTTP 수집 API 본문 계약이 `spec/openapi`에 없다. loggen이 `{"raw":...}` NDJSON을 임시로 쓴다 | D·E가 수신을 구현할 때 필요하다 |
+
+### 2. 작업 순서
+
+```
+A2 ─┬─▶ D1(ingest-go) ─┐
+    ├─▶ E1(ingest-java)─┤
+    └─▶ F9(store-ch) ───┼─▶ I1(측정·비교) ─▶ ADR: 저장소 · ingest 언어
+        G1(store-lucene)─┘
+```
+
+**A2가 먼저다.** 생성된 Java가 `schema:generator` 안에 있어서 F·H가 의존하면 생성기 의존성(Jackson)까지 끌고 온다. `schema:model` 모듈로 분리해야 한다(`settings.gradle.kts` 변경 + 생성기 출력 경로 변경).
+
+A2에 함께 넣을 것:
+- 위 1절의 확인 결과 반영
+- **proto 필드 번호 대조 테스트** — Java reader가 protobuf 생성 코드 대신 손으로 쓴 디코더를 쓴다(C1의 결정). 언어 호환 테스트가 **커밋된 픽스처**를 읽으므로, `record.proto`의 필드 번호를 바꾸면 Go writer는 따라가지만 픽스처는 그대로라 **테스트가 통과하면서 어긋날 수 있다.** 디코더의 필드 번호 상수를 `record.proto`와 직접 대조하면 막힌다
+
+### 3. D·E·F·G·I 작업 문서를 쓸 때 빠뜨리지 말 것
+
+- **D·E(ingest), F·G(store)는 `GET /internal/metrics`로 지표를 노출한다.** 형식은 `spec/openapi/ops-metrics.yaml`. 없으면 콘솔(J)의 모니터링 화면이 빈 화면이다
+- **F·G는 `QueryEngine` 구현을 이름(`clickhouse`, `lucene`)으로 등록한다.** H가 요청의 `engine`으로 고르고 `took_ms`·`scanned_rows`를 채운다
 - I(bench)와 J(콘솔)는 **같은 API**를 쓴다. 측정 경로를 두 벌 만들지 않는다
+- **C1이 D·E·G에 남긴 주의사항**은 `docs/plan/tasks/C1.md`의 결과 절에 있다 (`Append` 성공 ≠ 저장됨, `Close` 오류 확인 필수, `Record()` 포인터는 다음 `Next`에서 덮어쓰임, `ErrNoSpace`를 재시도로 감싸면 메모리가 터진다 등)
+- **H1이 F·G에 남긴 주의사항**은 `docs/plan/tasks/H1.md`의 결과 절에 있다 (`ExecutionContext`의 테넌트 필터를 실제로 걸어야 한다, 스캔 상한 초과는 거절, 모르는 측정값은 `empty`)
+
+### 4. 측정 환경
+
+현재 측정값은 전부 **macOS / Apple M5 / APFS SSD** 기준이다. 운영 대상은 **SATA HDD RAID 5 어플라이언스**다.
+
+- C1의 처리량(디스크 682k건/s)과 MB/s는 **다시 재야 한다.** 압축률 4.99배와 건/s는 저장 장치와 무관하다
+- macOS에 `/dev/shm`이 없어 tmpfs가 아니라 RAM 디스크로 쟀다. **리눅스에서 다시 잰다**
+- **D1·D3 판정용 숫자는 어플라이언스 또는 S 프로파일 VM(4c/16G)에서만 뽑는다** (docs/architecture.md §13.3)
 
 ## 담당 디렉터리가 겹치는 지점
 
