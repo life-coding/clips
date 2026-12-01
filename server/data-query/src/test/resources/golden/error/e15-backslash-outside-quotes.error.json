@@ -1,0 +1,7 @@
+{
+  "$comment": "따옴표 없는 낱말에서는 역슬래시를 쓰지 않는다",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 12,
+  "reason_contains": "역슬래시"
+}

@@ -1,0 +1,1 @@
+{ "op": "eq", "field": "src_ip", "value": { "type": "ip", "value": "2001:db8::1" } }

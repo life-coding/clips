@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 8,
+  "reason_contains": "부정은 NOT을 쓴다"
+}

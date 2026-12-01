@@ -1,0 +1,1 @@
+{ "op": "eq", "field": "url", "value": { "type": "string", "value": "*login*" } }

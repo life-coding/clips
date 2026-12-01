@@ -1,0 +1,381 @@
+package dev.clipsplatform.data.query;
+
+// IR의 뜻을 검사한다. 모양은 IrReader가 이미 봤다.
+// 규칙의 출처: spec/ir/README.md §4(스키마가 강제하지 못하는 규칙)와
+// spec/interfaces/query-engine.md §3(강제 사항)·§5(capability).
+
+import dev.clipsplatform.data.query.fields.FieldDefinition;
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.ir.AggSortKey;
+import dev.clipsplatform.data.query.ir.Aggregation;
+import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.CountQuery;
+import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.IrException;
+import dev.clipsplatform.data.query.ir.Literal;
+import dev.clipsplatform.data.query.ir.LiteralType;
+import dev.clipsplatform.data.query.ir.Metric;
+import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.ir.SortKey;
+import dev.clipsplatform.data.query.ir.TimeRange;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+
+/**
+ * 유효한 IR인지 검사한다. 통과하면 엔진이 실행해도 되는 질의다.
+ *
+ * <p>엔진은 유효한 IR만 받는다(spec/interfaces/query-engine.md §1). 그래서 실행 전에 이 검사를
+ * 반드시 거친다. {@link QueryExecutor}가 호출하므로 호출자가 건너뛸 수 없다.
+ *
+ * <p>거절은 {@link IrException}이고, 문제 유형은 spec/openapi/common.yaml §1의 등록부를 쓴다.
+ * 오류 메시지에는 사용자 입력에서 온 이름·값만 담고 내부 구조는 담지 않는다.
+ *
+ * <p>불변이므로 스레드 안전하다.
+ */
+public final class QueryValidator {
+
+    private final FieldRegistry fields;
+    private final QueryLimits limits;
+
+    /**
+     * @param fields 유효한 필드 이름의 출처
+     * @param limits 필터 트리 상한 (미결정 I6)
+     */
+    public QueryValidator(FieldRegistry fields, QueryLimits limits) {
+        this.fields = fields;
+        this.limits = limits;
+    }
+
+    /**
+     * 검색 질의를 검사한다.
+     *
+     * @param query 스키마를 통과한 IR
+     * @param capabilities 실행할 엔진이 할 수 있는 것
+     * @throws IrException 거절한다. {@code problemType}이 이유를 가리킨다
+     */
+    public void validate(SearchQuery query, Capabilities capabilities) throws IrException {
+        validateTimeRange(query.timeRange());
+        validateFilter(query.filter(), capabilities);
+        if (query.effectiveSort().size() > capabilities.maxSortKeys()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/sort",
+                    "이 엔진의 정렬 키 상한은 " + capabilities.maxSortKeys() + "개다");
+        }
+        for (SortKey key : query.effectiveSort()) {
+            requireField(key.field(), "/sort");
+        }
+        for (String field : query.fields()) {
+            requireField(field, "/fields");
+        }
+        if (query.cursor().isPresent() && !capabilities.cursorPaging()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/page/cursor",
+                    "이 엔진은 커서 페이징을 지원하지 않는다");
+        }
+    }
+
+    /**
+     * 건수 질의를 검사한다.
+     *
+     * @param query 스키마를 통과한 IR
+     * @param capabilities 실행할 엔진이 할 수 있는 것
+     * @throws IrException 거절한다
+     */
+    public void validate(CountQuery query, Capabilities capabilities) throws IrException {
+        validateTimeRange(query.timeRange());
+        validateFilter(query.filter(), capabilities);
+    }
+
+    /**
+     * 집계 질의를 검사한다.
+     *
+     * @param query 스키마를 통과한 IR
+     * @param capabilities 실행할 엔진이 할 수 있는 것
+     * @param maxRows 결과 행 수 상한. 차원 × limit이 이를 넘으면 실행 전에 거절한다
+     *     (spec/interfaces/query-engine.md §4.8)
+     * @throws IrException 거절한다
+     */
+    public void validate(AggregationQuery query, Capabilities capabilities, long maxRows) throws IrException {
+        validateTimeRange(query.timeRange());
+        validateFilter(query.filter(), capabilities);
+        Aggregation aggregation = query.aggregation();
+        if (!capabilities.aggregationKinds().contains(aggregation.kind().wireName())) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",
+                    "이 엔진은 집계 " + aggregation.kind().wireName() + "를 지원하지 않는다");
+        }
+        switch (aggregation) {
+            case Aggregation.Count ignored -> {
+                // 검사할 것이 없다. 1행 1열이다.
+            }
+            case Aggregation.DistinctCount distinctCount -> {
+                requireAggregatable(distinctCount.field(), "/aggregation/field");
+                requireDistinctCountSupported(distinctCount.approximateAllowed(), capabilities,
+                        "/aggregation/approximate");
+            }
+            case Aggregation.TopN topN -> {
+                requireAggregatable(topN.field(), "/aggregation/field");
+                validateMetrics(List.of(topN.effectiveMetric()), capabilities, "/aggregation/metric");
+                requireRowBudget(topN.limit(), maxRows, "/aggregation/limit");
+            }
+            case Aggregation.TimeSeries timeSeries -> {
+                if (!capabilities.intervals().contains(timeSeries.interval().wireName())) {
+                    throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/interval",
+                            "이 엔진은 간격 " + timeSeries.interval().wireName() + "를 지원하지 않는다");
+                }
+                validateMetrics(timeSeries.metrics(), capabilities, "/aggregation/metrics");
+                for (String field : timeSeries.groupBy()) {
+                    requireAggregatable(field, "/aggregation/group_by");
+                }
+                requireNoAliasClash(timeSeries.groupBy(), timeSeries.metrics());
+                // 버킷 수 × 계열 수가 행 수다. 버킷 수는 기간 ÷ 간격으로 미리 안다.
+                long buckets = bucketCount(query.timeRange(), timeSeries.interval().micros());
+                long series = timeSeries.limit().map(Integer::longValue).orElse(1L);
+                requireRowBudget(buckets * series, maxRows, "/aggregation/interval");
+            }
+            case Aggregation.GroupBy groupBy -> {
+                if (groupBy.fields().size() > capabilities.maxGroupByFields()) {
+                    throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/fields",
+                            "이 엔진의 차원 상한은 " + capabilities.maxGroupByFields() + "개다");
+                }
+                for (String field : groupBy.fields()) {
+                    requireAggregatable(field, "/aggregation/fields");
+                }
+                validateMetrics(groupBy.metrics(), capabilities, "/aggregation/metrics");
+                requireNoAliasClash(groupBy.fields(), groupBy.metrics());
+                validateAggSort(groupBy, capabilities);
+                requireRowBudget(groupBy.limit(), maxRows, "/aggregation/limit");
+            }
+        }
+    }
+
+    /** 시간 범위는 반열린 구간이므로 {@code from < to}여야 한다 (spec/ir/README.md §4.7). */
+    private void validateTimeRange(TimeRange timeRange) throws IrException {
+        if (!timeRange.from().isBefore(timeRange.to())) {
+            throw new IrException(ProblemTypes.INVALID_TIME_RANGE, "/time_range",
+                    "시간 범위는 from < to여야 한다");
+        }
+    }
+
+    private void validateFilter(Optional<FilterNode> filter, Capabilities capabilities) throws IrException {
+        if (filter.isEmpty()) {
+            return;
+        }
+        // 노드 수는 한 번 세고 깊이는 내려가며 센다. 둘 다 상한이 있어야 한다: 깊이만 막으면
+        // 폭이 넓은 트리로, 노드 수만 막으면 좁고 깊은 트리로 자원을 소모할 수 있다.
+        int[] nodeCount = {0};
+        walk(filter.get(), 1, nodeCount, capabilities, "/filter");
+    }
+
+    private void walk(FilterNode node, int depth, int[] nodeCount, Capabilities capabilities, String pointer)
+            throws IrException {
+        if (depth > limits.maxFilterDepth()) {
+            throw new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer,
+                    "필터 트리의 깊이 상한은 " + limits.maxFilterDepth() + "단이다");
+        }
+        if (++nodeCount[0] > limits.maxFilterNodes()) {
+            throw new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer,
+                    "필터 트리의 노드 수 상한은 " + limits.maxFilterNodes() + "개다");
+        }
+        if (!capabilities.filterOps().contains(node.op())) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/op",
+                    "이 엔진은 필터 " + node.op() + "를 지원하지 않는다");
+        }
+        switch (node) {
+            case FilterNode.And and -> walkChildren(and.nodes(), depth, nodeCount, capabilities, pointer);
+            case FilterNode.Or or -> walkChildren(or.nodes(), depth, nodeCount, capabilities, pointer);
+            case FilterNode.Not not -> walk(not.node(), depth + 1, nodeCount, capabilities, pointer + "/node");
+            case FilterNode.Compare compare -> validateCompare(compare, pointer);
+            case FilterNode.In in -> validateIn(in, pointer);
+            case FilterNode.Range range -> validateRange(range, pointer);
+            case FilterNode.Match match -> validateMatch(match, capabilities, pointer);
+            case FilterNode.Exists exists -> requireField(exists.field(), pointer + "/field");
+        }
+    }
+
+    private void walkChildren(List<FilterNode> children, int depth, int[] nodeCount,
+            Capabilities capabilities, String pointer) throws IrException {
+        for (int i = 0; i < children.size(); i++) {
+            walk(children.get(i), depth + 1, nodeCount, capabilities, pointer + "/nodes/" + i);
+        }
+    }
+
+    private void validateCompare(FilterNode.Compare compare, String pointer) throws IrException {
+        FieldDefinition field = requireSearchable(compare.field(), pointer + "/field");
+        requireLiteralCompatible(field, compare.value(), pointer + "/value");
+        if (compare.compareOp().requiresOrdering() && !field.type().ordered()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "순서 비교(" + compare.op() + ")를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+        }
+    }
+
+    private void validateIn(FilterNode.In in, String pointer) throws IrException {
+        FieldDefinition field = requireSearchable(in.field(), pointer + "/field");
+        LiteralType first = in.values().get(0).type();
+        for (int i = 0; i < in.values().size(); i++) {
+            Literal value = in.values().get(i);
+            if (value.type() != first) {
+                throw new IrException(ProblemTypes.LITERAL_TYPE_MISMATCH, pointer + "/values/" + i,
+                        "in의 값은 모두 같은 타입이어야 한다: " + first.wireName() + ", " + value.type().wireName());
+            }
+            requireLiteralCompatible(field, value, pointer + "/values/" + i);
+        }
+    }
+
+    private void validateRange(FilterNode.Range range, String pointer) throws IrException {
+        FieldDefinition field = requireSearchable(range.field(), pointer + "/field");
+        if (!field.type().ordered()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "범위 비교를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+        }
+        if (range.from().isPresent() && range.to().isPresent()
+                && range.from().get().type() != range.to().get().type()) {
+            throw new IrException(ProblemTypes.LITERAL_TYPE_MISMATCH, pointer,
+                    "range의 from과 to는 같은 타입이어야 한다");
+        }
+        if (range.from().isPresent()) {
+            requireLiteralCompatible(field, range.from().get(), pointer + "/from");
+        }
+        if (range.to().isPresent()) {
+            requireLiteralCompatible(field, range.to().get(), pointer + "/to");
+        }
+    }
+
+    private void validateMatch(FilterNode.Match match, Capabilities capabilities, String pointer)
+            throws IrException {
+        FieldDefinition field = requireSearchable(match.field(), pointer + "/field");
+        if (!field.type().textual()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "부분 일치를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+        }
+        if (match.caseSensitive() && !capabilities.caseSensitiveMatch()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/case_sensitive",
+                    "이 엔진은 대소문자를 구분하는 부분 일치를 지원하지 않는다");
+        }
+    }
+
+    private void validateMetrics(List<Metric> metrics, Capabilities capabilities, String pointer)
+            throws IrException {
+        Set<String> columns = new HashSet<>();
+        for (int i = 0; i < metrics.size(); i++) {
+            Metric metric = metrics.get(i);
+            String metricPointer = metrics.size() == 1 ? pointer : pointer + "/" + i;
+            if (!capabilities.metricOps().contains(metric.op().wireName())) {
+                throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, metricPointer + "/op",
+                        "이 엔진은 지표 " + metric.op().wireName() + "를 지원하지 않는다");
+            }
+            if (metric.field().isPresent()) {
+                FieldDefinition field = requireAggregatable(metric.field().get(), metricPointer + "/field");
+                switch (metric.op()) {
+                    case SUM -> {
+                        if (!field.type().numeric()) {
+                            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, metricPointer + "/field",
+                                    "sum은 수 타입 필드에만 쓴다: " + field.type().wireName());
+                        }
+                    }
+                    case DISTINCT_COUNT -> {
+                        requireDistinctCountSupported(metric.approximateAllowed(), capabilities,
+                                metricPointer + "/approximate");
+                    }
+                    case COUNT -> throw new IrException(ProblemTypes.BAD_REQUEST, metricPointer,
+                            "count에는 field를 쓰지 않는다");
+                }
+            }
+            if (!columns.add(metric.columnName())) {
+                throw new IrException(ProblemTypes.BAD_REQUEST, metricPointer,
+                        "지표 컬럼 이름이 겹친다: " + metric.columnName());
+            }
+        }
+    }
+
+    /**
+     * 집계 정렬 키가 차원 이름이거나 지표 컬럼 이름인지 본다 (spec/ir/README.md §4.9).
+     */
+    private void validateAggSort(Aggregation.GroupBy groupBy, Capabilities capabilities) throws IrException {
+        if (groupBy.sort().size() > capabilities.maxSortKeys()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/sort",
+                    "이 엔진의 정렬 키 상한은 " + capabilities.maxSortKeys() + "개다");
+        }
+        List<String> known = new ArrayList<>(groupBy.fields());
+        for (Metric metric : groupBy.metrics()) {
+            known.add(metric.columnName());
+        }
+        for (int i = 0; i < groupBy.sort().size(); i++) {
+            AggSortKey key = groupBy.sort().get(i);
+            if (!known.contains(key.key())) {
+                throw new IrException(ProblemTypes.UNKNOWN_SORT_KEY, "/aggregation/sort/" + i,
+                        "정렬 키가 차원도 지표도 아니다: " + key.key());
+            }
+        }
+    }
+
+    /** {@code alias}가 차원 이름과 겹치면 거절한다 (spec/ir/README.md §5 마지막 줄). */
+    private void requireNoAliasClash(List<String> dimensions, List<Metric> metrics) throws IrException {
+        for (Metric metric : metrics) {
+            if (dimensions.contains(metric.columnName())) {
+                throw new IrException(ProblemTypes.BAD_REQUEST, "/aggregation/metrics",
+                        "지표 컬럼 이름이 차원 이름과 겹친다: " + metric.columnName());
+            }
+        }
+    }
+
+    private void requireDistinctCountSupported(boolean approximateAllowed, Capabilities capabilities,
+            String pointer) throws IrException {
+        // 정확 집계를 근사로 바꿔 실행하면 안 된다. 그것은 미지원이다 (§5.3).
+        if (!approximateAllowed && !capabilities.exactDistinctCount()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer,
+                    "이 엔진은 정확한 distinct_count를 지원하지 않는다");
+        }
+    }
+
+    /** 결과 행 수가 상한 안인지 미리 본다 (§4.8). 부분 결과를 성공으로 돌려주지 않기 위해서다. */
+    private void requireRowBudget(long rows, long maxRows, String pointer) throws IrException {
+        if (rows > maxRows) {
+            throw new IrException(ProblemTypes.LIMIT_EXCEEDED, pointer,
+                    "집계 결과 행 수가 상한을 넘는다: " + rows + " > " + maxRows);
+        }
+    }
+
+    private void requireLiteralCompatible(FieldDefinition field, Literal value, String pointer)
+            throws IrException {
+        if (!field.type().accepts(value.type())) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    field.name() + "은(는) " + field.type().wireName() + " 필드다. "
+                            + value.type().wireName() + " 리터럴을 쓸 수 없다");
+        }
+    }
+
+    private FieldDefinition requireSearchable(String name, String pointer) throws IrException {
+        FieldDefinition field = requireField(name, pointer);
+        if (!field.searchable()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "조건으로 쓸 수 없는 필드다: " + name);
+        }
+        return field;
+    }
+
+    private FieldDefinition requireAggregatable(String name, String pointer) throws IrException {
+        FieldDefinition field = requireField(name, pointer);
+        if (!field.aggregatable()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "집계에 쓸 수 없는 필드다: " + name);
+        }
+        return field;
+    }
+
+    /**
+     * 필드가 실제로 있는지 본다 (spec/ir/README.md §4.6).
+     *
+     * <p>이 검사가 테넌트 격리의 보조 장치이기도 하다. 레지스트리에 {@code tenant_id}가 없으므로
+     * 질의가 그 이름을 조건으로 쓰면 여기서 거절된다 (ADR-0002).
+     */
+    private FieldDefinition requireField(String name, String pointer) throws IrException {
+        return fields.find(name).orElseThrow(() -> new IrException(ProblemTypes.UNKNOWN_FIELD, pointer,
+                "모르는 필드 이름이다: " + name));
+    }
+
+    private static long bucketCount(TimeRange timeRange, long intervalMicros) {
+        long micros = (timeRange.to().getEpochSecond() - timeRange.from().getEpochSecond()) * 1_000_000L;
+        return Math.max(1L, micros / intervalMicros + 1);
+    }
+}
