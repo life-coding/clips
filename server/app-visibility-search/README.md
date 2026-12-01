@@ -1,3 +1,112 @@
 # server/app-visibility-search
 
-검색·통계 API (흐름 H).
+로그 검색·통계 API (S1, S2). 흐름 H, 작업 [H1](../../docs/plan/tasks/H1.md).
+
+계층 의존은 **한 방향뿐이다**: `app-visibility-search` → `data-query` (ADR-0001).
+반대 방향 의존은 없고 `server/architecture-test`가 검사한다.
+
+**HTTP 프레임워크를 쓰지 않는다.** 이 모듈은 프레임워크에 묶이지 않은 요청·응답 값
+(`ApiRequest`·`ApiResponse`)만 다루고, 실제 서버 바인딩은 조립 모듈(`server/bootstrap`)이 한다.
+그래서 테스트가 네트워크 없이 전 경로를 돌린다 (AGENTS.md §6).
+
+---
+
+## 1. 엔드포인트
+
+경로와 요청·응답 모양은 `spec/openapi/data-query.yaml` **그대로**다.
+`OpenApiContractTest`가 실제 응답을 그 YAML 원본과 대조한다.
+
+| 메서드 | 경로 | 내용 |
+|---|---|---|
+| POST | `/api/v1/logs/search` | 로그 검색 (S1) |
+| POST | `/api/v1/stats/query` | 통계 집계 (S2) |
+| POST | `/api/v1/query/compare` | 저장소 비교 — **PoC 전용, 단계 2에서 제거** |
+| GET | `/api/v1/logs/fields` | 검색에 쓸 수 있는 필드 목록 |
+
+요청은 **DSL 문자열 또는 IR 직접 전달 중 하나**다. 섞어 보내면 거절한다.
+검색은 `ir`/`dsl`로, 통계는 `ir`/`aggregation`으로 가린다 — 통계의 `dsl`은 선택이기 때문이다.
+
+### 1.1 응답의 측정값
+
+PoC는 ClickHouse와 Lucene을 같은 조건으로 비교한다. 비교가 되려면 **응답 자체에 실행 정보**가
+있어야 하고, J(콘솔)와 I(bench)가 그 값을 쓴다.
+
+`meta`에 `engine`, `engine_default_used`, `took_ms`, `scanned_rows`, `returned_rows`,
+`truncated`, `limit_applied`, `warnings`, `request_id`가 있고, 통계는 `from_rollup`과
+`rollup_interval`을 더한다.
+
+**숫자가 `null`이면 엔진이 그 값을 모른다는 뜻이고 0이 아니다** (`spec/openapi/common.yaml` §6).
+
+### 1.2 스트리밍
+
+검색 응답은 행을 힙에 모으지 않는다. 엔진이 행을 넘기는 대로 출력에 밀어 넣는다
+(`SearchResponseWriter`, `spec/interfaces/query-engine.md` §4.1, Q6 대비).
+
+그래서 **응답의 멤버 순서가 명세의 선언 순서와 다르다**: `rows`가 먼저 오고 `meta`·`page`가
+뒤에 온다. `took_ms`·`returned_rows`·`next_cursor`는 마지막 행이 지나간 뒤에야 정해지는
+값이기 때문이다. JSON 객체의 멤버는 순서가 없으므로 스키마를 어기는 것은 아니다.
+
+v0의 출력은 문자열 버퍼지만 `Appendable`로만 다루므로 HTTP 출력 스트림으로 바꿀 수 있다.
+CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
+
+비교 엔드포인트만 예외로 행을 쌓는다. 결과 일치를 보려면 쌓을 수밖에 없고, 행 내용 대신
+**필드 이름 순으로 정규화한 지문만** 들고 있는다(엔진별 필드 순서 차이가 오탐이 되지 않게).
+
+---
+
+## 2. 테넌트와 권한
+
+**테넌트를 요청에 담을 길이 없다** (ADR-0002).
+
+- `spec/ir`의 루트가 `additionalProperties: false`이므로 IR에 `tenant_id`를 넣을 수 없다.
+- 요청 본문의 허용 멤버 목록에도 자리가 없다.
+- 유일한 출처는 `RequestIdentity`이고, 그 값으로 `QueryExecutor`가 `ExecutionContext`를 만든다.
+  엔진은 그 객체에서만 테넌트를 읽는다.
+
+`SearchApiTest`의 `tenantIsolation`·`tenantCannotBeRequested`가 이를 증명한다.
+
+인증은 **자리만** 있다. v0에는 세션·토큰 구현이 없고(`spec/openapi/common.yaml` §5는 스킴만
+선언한다) `RequestIdentity.development()`가 온프레미스 기본값 `tenant_id = 0`을 쓴다.
+**하드코딩된 개발용 값은 그 한 곳에만 있다.** 단계 2 platform 흐름이 교체한다.
+
+---
+
+## 3. 오류
+
+모든 오류는 `application/problem+json`으로 RFC 9457 `Problem`을 돌려준다.
+유형 → 상태코드·제목 대응은 `Problems`에 한 곳으로 모여 있고 출처는
+`spec/openapi/common.yaml` §1의 등록부다.
+
+- DSL 파싱 오류는 `errors[].line`·`column`에 위치를 담는다 (화면이 입력창의 그 자리를 가리킨다).
+- IR 검증 오류는 `errors[].pointer`에 JSON Pointer를 담는다.
+- **스택 트레이스·내부 경로·예외 이름을 담지 않는다.** 입력 발췌는 제어문자를 지우고 256자로
+  자른다 (docs/coding-rules.md §3.4).
+- 클라이언트가 보낸 `X-Request-Id`는 응답 헤더로 되돌아가므로 안전한 문자만 남긴다
+  (헤더 주입·감사로그 위조 방지). 없으면 서버가 만든다.
+
+---
+
+## 4. 알려진 제한
+
+| 항목 | 지금 | 왜 |
+|---|---|---|
+| `GET /api/v1/logs/fields`의 `device_type`·`module_id` 필터 | **422로 거절** | 필드와 장비·모듈의 대응은 스키마 레지스트리(A 흐름)가 소유하고 `FieldDefinition`에 아직 그 정보가 없다. 걸러지지 않은 목록을 돌려주면 클라이언트가 걸러졌다고 믿는다 — 조용히 무시하지 않는다 |
+| `schema_version` | 항상 `null` | A 흐름과 이어지지 않았다. 모르는 값을 0으로 채우지 않는다 |
+| 필드 목록의 내용 | 잠정 22개 (`StaticFieldRegistry`) | A1이 확정하면 그 구현으로 갈아낀다 |
+| 메서드 불일치 | 404 | 405는 문제 유형 등록부에 없다 |
+
+---
+
+## 5. Q1~Q12 v0 지원 여부
+
+표는 [`server/data-query/README.md` §4](../data-query/README.md#4-q1q12-v0-지원-여부)에 있다.
+DSL과 IR의 표현력이 정하는 것이라 그 모듈에 둔다. 엔진별 지원 여부는 F·G 흐름이 적는다.
+
+---
+
+## 6. 명령
+
+```bash
+./gradlew :server:app-visibility-search:test
+./gradlew :server:app-visibility-search:build   # SpotBugs + -Werror 포함
+```
