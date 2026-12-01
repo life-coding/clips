@@ -25,12 +25,13 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 대기 | – |
 | [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 대기 (Journal 부분은 C4 후) | – |
-| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 대기 | – |
+| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 진행 중 (DDL 완료 #50) | – |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 대기 | – |
-| [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 대기 — D1·E1 정규화의 선행 | – |
+| [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
 | [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 대기 (C3·S2 후) | – |
-| I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
+| [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 대기 | – |
+| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
@@ -100,6 +101,9 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 - **H1이 F·G에 남긴 주의사항**은 `docs/plan/tasks/H1.md`의 결과 절에 있다 (`ExecutionContext`의 테넌트 필터를 실제로 걸어야 한다, 스캔 상한 초과는 거절, 모르는 측정값은 `empty`)
 
 ### 4. 측정 환경
+
+**결정(2026-12-02, 사람):** 1차 측정은 lead PC의 **Hyper-V VM 4c/16G + SATA HDD 단일 디스크**(S 프로파일 VM으로 인정), 판정용은 **어플라이언스**에서 사람이 같은 측정 패키지로 돌린다. 자세한 것은 [I1](I1.md).
+
 
 현재 측정값은 전부 **macOS / Apple M5 / APFS SSD** 기준이다. 운영 대상은 **SATA HDD RAID 5 어플라이언스**다.
 
