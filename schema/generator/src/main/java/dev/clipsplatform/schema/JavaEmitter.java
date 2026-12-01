@@ -6,10 +6,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Java 생성 코드를 만든다. 출력 위치는 {@code schema/generator/src/generated/java}이고 커밋한다.
+ * Java 생성 코드를 만든다. 출력 위치는 {@code schema/gen/java/src/main/java}(Gradle 모듈
+ * {@code :schema:model})이고 커밋한다.
  *
  * <p>Go 쪽과 **같은 내용**을 담는다. 두 언어 중 하나만 고치는 일을 막기 위해 같은 레지스트리에서
- * 같은 순서로 뽑는다. 쓰는 쪽은 {@code ingest/java}(흐름 E)와 {@code server/data-*}(흐름 F·H)다.
+ * 같은 순서로 뽑는다. 쓰는 쪽은 {@code services/ingest/java}(흐름 E)와 {@code services/server/data-*}(흐름 F·H)다.
  */
 final class JavaEmitter {
 

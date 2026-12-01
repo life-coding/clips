@@ -14,26 +14,12 @@
 <FindBugsFilter>
 
   <!--
-    1) 생성물인 공통 모델 구조체.
-
-    CommonModel은 **데이터 경로의 가변 버퍼**다. ingest가 이벤트마다 새로 만들지 않고
-    한 개를 재사용하면서 필드를 덮어쓴다(AGENTS.md §5.6: 이벤트마다 객체를 만들지 않는다,
-    docs/coding-rules.md §4 Java의 핫 패스 예외). 그래서 public 가변 필드가 의도한 모양이고,
-    접근자를 만들면 그 목적이 사라진다.
-
-    URF_UNREAD...는 "생성기가 만들었지만 아직 읽는 코드가 없다"는 뜻이다. 읽는 쪽(D·E 흐름의
-    ingest)이 A1 범위 밖이라 지금은 당연히 비어 있다.
+    생성물(CommonModel)의 제외는 생성물과 함께 :schema:model로 옮겼다(작업 A2).
+    schema/gen/java/spotbugs-exclude.xml 참고.
   -->
-  <Match>
-    <Class name="dev.clipsplatform.schema.gen.CommonModel"/>
-    <Or>
-      <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
-      <Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD"/>
-    </Or>
-  </Match>
 
   <!--
-    2) 생성 코드의 줄바꿈은 반드시 \n이어야 한다.
+    1) 생성 코드의 줄바꿈은 반드시 \n이어야 한다.
 
     SpotBugs는 서식 문자열에 %n을 쓰라고 한다. 여기서는 틀린 조언이다. %n은 플랫폼 줄바꿈을
     넣으므로 Windows에서 \r\n이 섞이고, 그러면 생성물이 플랫폼마다 달라진다.
@@ -46,7 +32,7 @@
   </Match>
 
   <!--
-    3) Registry.resolvedModules()의 EI_EXPOSE_REP.
+    2) Registry.resolvedModules()의 EI_EXPOSE_REP.
 
     resolve()가 List.copyOf(...)를 돌려주므로 반환값은 이미 불변이다. SpotBugs는 메서드 호출을
     건너 그 사실을 증명하지 못한다. 같은 부류의 다른 건들은 생성자에 방어적 복사를 넣어

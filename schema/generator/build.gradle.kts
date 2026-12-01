@@ -1,19 +1,12 @@
 // 스키마 코드 생성기 (흐름 A). 입력은 schema/의 선언형 콘텐츠와 log-schema.json,
-// 출력은 schema/gen/go의 Go 코드와 src/generated/java의 Java 코드다.
+// 출력은 schema/gen/go의 Go 코드와 schema/gen/java의 Java 코드다.
+// 생성 Java는 이 모듈이 아니라 :schema:model(schema/gen/java)이 컴파일한다(작업 A2).
 // 생성 방법과 다른 흐름의 사용법은 schema/README.md에 있다.
 
 dependencies {
     // Jackson Databind (Apache License 2.0): 콘텐츠 JSON과 1.1MB짜리 원천 스키마를 읽는다.
     // 생성기만 쓰는 의존성이고 생성 결과물(Go·Java)에는 들어가지 않는다.
     "implementation"("com.fasterxml.jackson.core:jackson-databind:2.18.2")
-}
-
-// 생성한 Java를 같은 모듈에서 컴파일한다. 생성 코드가 깨지면 빌드가 실패해야 하기 때문이다.
-// 별도 모듈(schema:model)로 빼는 것이 낫지만 settings.gradle.kts는 흐름 A의 담당 디렉터리가 아니다.
-sourceSets {
-    named("main") {
-        java.srcDir("src/generated/java")
-    }
 }
 
 // SpotBugs는 루트 build.gradle.kts가 켠다(F8). 제외 목록만 이 모듈에서 지정한다.
