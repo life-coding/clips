@@ -1,0 +1,1811 @@
+{
+  "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
+  "version": 1,
+  "schema_version": 1,
+  "dictionaries": [
+    {
+      "name": "device_type",
+      "version": 2,
+      "key_type": "int64",
+      "description": "장비 종류 코드",
+      "entries": [
+        {
+          "code": 1,
+          "label": "XTG",
+          "display_name": "XTG / NGFW",
+          "sort_order": 10
+        },
+        {
+          "code": 2,
+          "label": "NGFW_C",
+          "display_name": "NGFW C",
+          "sort_order": 20
+        },
+        {
+          "code": 3,
+          "label": "TG",
+          "display_name": "TrusGuard",
+          "sort_order": 30
+        },
+        {
+          "code": 4,
+          "label": "DPX",
+          "display_name": "DPX",
+          "sort_order": 40
+        },
+        {
+          "code": 5,
+          "label": "AIPS",
+          "display_name": "AIPS",
+          "sort_order": 50
+        },
+        {
+          "code": 6,
+          "label": "IPS",
+          "display_name": "IPS",
+          "sort_order": 60
+        },
+        {
+          "code": 7,
+          "label": "TMS",
+          "display_name": "TMS",
+          "sort_order": 70
+        },
+        {
+          "code": 8,
+          "label": "MDS",
+          "display_name": "MDS",
+          "sort_order": 80
+        },
+        {
+          "code": 9,
+          "label": "EPP",
+          "display_name": "EPP",
+          "sort_order": 90
+        }
+      ]
+    },
+    {
+      "name": "module_id",
+      "version": 1,
+      "key_type": "int64",
+      "description": "로그 종류(모듈) 코드",
+      "entries": [
+        {
+          "code": 1001,
+          "label": "1001",
+          "display_name": "탐지 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "1001"
+        },
+        {
+          "code": 1010,
+          "label": "tgEvent",
+          "display_name": "1010 - 시스템 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1010"
+        },
+        {
+          "code": 1011,
+          "label": "tgStatus",
+          "display_name": "1011 - 시스템 상태 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1011"
+        },
+        {
+          "code": 1013,
+          "label": "lineStatus",
+          "display_name": "1013 - 회선 상태 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1013"
+        },
+        {
+          "code": 1016,
+          "label": "haStatus",
+          "display_name": "1016 - HA 상태 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1016"
+        },
+        {
+          "code": 1018,
+          "label": "nifTraffic",
+          "display_name": "1018 - 인터페이스 트래픽 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1018"
+        },
+        {
+          "code": 1020,
+          "label": "tgFirewallAllow",
+          "display_name": "1020 - 방화벽 로그 (허용)",
+          "category": "traffic",
+          "device_types": [
+            3
+          ],
+          "source_key": "1020"
+        },
+        {
+          "code": 1021,
+          "label": "tgFirewallBlock",
+          "display_name": "1021 - 방화벽 로그 (차단)",
+          "category": "traffic",
+          "device_types": [
+            3
+          ],
+          "source_key": "1021"
+        },
+        {
+          "code": 1030,
+          "label": "malwareBlock",
+          "display_name": "1030 - 악성 코드 탐지 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1030"
+        },
+        {
+          "code": 1040,
+          "label": "spam",
+          "display_name": "1040 - 스팸 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1040"
+        },
+        {
+          "code": 1050,
+          "label": "tgWebfilter",
+          "display_name": "1050 - 웹필터 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1050"
+        },
+        {
+          "code": 1070,
+          "label": "contentsFilter",
+          "display_name": "1070 - 어플리케이션 필터 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1070"
+        },
+        {
+          "code": 1080,
+          "label": "ipsecVpn",
+          "display_name": "1080 - IPSec VPN 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1080"
+        },
+        {
+          "code": 1090,
+          "label": "sslVpn",
+          "display_name": "1090 - SSL VPN 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1090"
+        },
+        {
+          "code": 1100,
+          "label": "tgIps",
+          "display_name": "1100 - IPS 로그",
+          "category": "threat",
+          "device_types": [
+            3
+          ],
+          "source_key": "1100"
+        },
+        {
+          "code": 1102,
+          "label": "tgAppAwareness",
+          "display_name": "1102 - 어플리케이션 인지 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1102"
+        },
+        {
+          "code": 1110,
+          "label": "dns",
+          "display_name": "1110 - DNS 필터 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1110"
+        },
+        {
+          "code": 1121,
+          "label": "iac",
+          "display_name": "1121 - IAC APP 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1121"
+        },
+        {
+          "code": 1130,
+          "label": "antimalsite",
+          "display_name": "1130 - Anti-Malsite Filter 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1130"
+        },
+        {
+          "code": 1140,
+          "label": "tgQos",
+          "display_name": "1140 - QoS 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1140"
+        },
+        {
+          "code": 1141,
+          "label": "tgLbqos",
+          "display_name": "1141 - LBQoS 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1141"
+        },
+        {
+          "code": 1170,
+          "label": "tgCnc",
+          "display_name": "1170 - CNC 탐지 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1170"
+        },
+        {
+          "code": 1180,
+          "label": "threatDetect",
+          "display_name": "1180 - 유입 파일 검사 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1180"
+        },
+        {
+          "code": 1181,
+          "label": "requestDetect",
+          "display_name": "1181 - 유입 파일 검사 요청 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1181"
+        },
+        {
+          "code": 1230,
+          "label": "dlp",
+          "display_name": "1230 - DLP 차단 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1230"
+        },
+        {
+          "code": 1260,
+          "label": "device",
+          "display_name": "1260 - 디바이스 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1260"
+        },
+        {
+          "code": 1270,
+          "label": "siteInspect",
+          "display_name": "1270 - SITE Inspect 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1270"
+        },
+        {
+          "code": 1900,
+          "label": "tgEMEvent",
+          "display_name": "1900 - 모니터링 이벤트 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1900"
+        },
+        {
+          "code": 1901,
+          "label": "tgEMStatus",
+          "display_name": "1901 - 모니터링 상태 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1901"
+        },
+        {
+          "code": 1902,
+          "label": "policyCount",
+          "display_name": "1902 - 정책별 카운터 로그",
+          "category": null,
+          "device_types": [
+            3
+          ],
+          "source_key": "1902"
+        },
+        {
+          "code": 2101,
+          "label": "traffic_allow",
+          "display_name": "허용 로그(Traffic_Allow)",
+          "category": "traffic",
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2101"
+        },
+        {
+          "code": 2102,
+          "label": "traffic_deny",
+          "display_name": "차단 로그(Traffic_Deny)",
+          "category": "traffic",
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2102"
+        },
+        {
+          "code": 2103,
+          "label": "traffic_blacklist",
+          "display_name": "블랙리스트 차단 로그(Blocklist)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2103"
+        },
+        {
+          "code": 2104,
+          "label": "traffic_geoip",
+          "display_name": "지역 기반 차단 로그(Regional_Block)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2104"
+        },
+        {
+          "code": 2105,
+          "label": "traffic_ipmac",
+          "display_name": "IP/MAC 제어 로그(IP/MAC_Control)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2105"
+        },
+        {
+          "code": 2106,
+          "label": "traffic_proto_anomaly",
+          "display_name": "프로토콜이상 로그(Protocol_Anomaly)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2106"
+        },
+        {
+          "code": 2107,
+          "label": "traffic_ztna",
+          "display_name": "ZTNA SWG 로그(ZTNA_SWG)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2107"
+        },
+        {
+          "code": 2108,
+          "label": "traffic_ztna_event",
+          "display_name": "ZTNA 로그(ZTNA_EVENT)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2108"
+        },
+        {
+          "code": 2201,
+          "label": "security_ips",
+          "display_name": "IPS 로그 (IPS)",
+          "category": "threat",
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2201"
+        },
+        {
+          "code": 2202,
+          "label": "security_app_ctl",
+          "display_name": "애플리케이션 제어 로그 (APP_Control)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2202"
+        },
+        {
+          "code": 2203,
+          "label": "security_proxy_filter",
+          "display_name": "프록시 필터 로그 (Proxy_Filter)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2203"
+        },
+        {
+          "code": 2204,
+          "label": "security_dns",
+          "display_name": "DNS 필터 로그 (DNS_Filter)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2204"
+        },
+        {
+          "code": 2205,
+          "label": "security_virus",
+          "display_name": "안티 바이러스 로그 (Anti_Virus)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2205"
+        },
+        {
+          "code": 2206,
+          "label": "security_spam",
+          "display_name": "안티 스팸 로그 (Anti_Spam)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2206"
+        },
+        {
+          "code": 2207,
+          "label": "security_webfilter",
+          "display_name": "웹 필터 로그 (Website_Filter)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2207"
+        },
+        {
+          "code": 2208,
+          "label": "security_siteguard",
+          "display_name": "유해 사이트 차단 로그 (Anti_MalSite_Filter)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2208"
+        },
+        {
+          "code": 2209,
+          "label": "security_cnc",
+          "display_name": "C&C 연결 차단 로그 (C&C_Filter)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2209"
+        },
+        {
+          "code": 2210,
+          "label": "security_df_sl",
+          "display_name": "위협파일 분석 요청 로그 (MDS)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2210"
+        },
+        {
+          "code": 2211,
+          "label": "security_dlp",
+          "display_name": "DLP 로그 (Data_Leak_Prevention)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2211"
+        },
+        {
+          "code": 2212,
+          "label": "security_ddos",
+          "display_name": "DDoS 로그 (Anti_DDoS)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2212"
+        },
+        {
+          "code": 2213,
+          "label": "security_inspect",
+          "display_name": "SITE inspect 로그 (SITE Inspect Integration Log)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2213"
+        },
+        {
+          "code": 2214,
+          "label": "security_yara",
+          "display_name": "YARA 탐지 로그(yara)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2214"
+        },
+        {
+          "code": 2301,
+          "label": "system_admin",
+          "display_name": "관리자 로그 (Admin)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2301"
+        },
+        {
+          "code": 2302,
+          "label": "system_info",
+          "display_name": "이벤트 로그 (Event)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2302"
+        },
+        {
+          "code": 2401,
+          "label": "ipsec_vpn_state",
+          "display_name": "IPSec VPN 상태 로그 (IPSec_VPN_State)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2401"
+        },
+        {
+          "code": 2402,
+          "label": "ssl_vpn_authentication",
+          "display_name": "사용자 인증 로그 (SSL_VPN_Authentication)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2402"
+        },
+        {
+          "code": 2403,
+          "label": "ssl_vpn_connection",
+          "display_name": "사용자 접속 로그 (SSL_VPN_Connection)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2403"
+        },
+        {
+          "code": 2404,
+          "label": "lw_vpn_state",
+          "display_name": "LW VPN 상태 로그 (LW_VPN_STATE)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2404"
+        },
+        {
+          "code": 2405,
+          "label": "ssl_vpn_event",
+          "display_name": "사용자 이벤트 로그 (ssl_vpn_event)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2405"
+        },
+        {
+          "code": 2500,
+          "label": "stat_monitor",
+          "display_name": "모니터링 상태 로그 (MONITORING STATE)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2500"
+        },
+        {
+          "code": 2501,
+          "label": "stat_system",
+          "display_name": "시스템 사용량 로그 (System_Usage)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2501"
+        },
+        {
+          "code": 2502,
+          "label": "stat_process",
+          "display_name": "프로세스 사용량 로그 (Process_Usage)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2502"
+        },
+        {
+          "code": 2503,
+          "label": "stat_interface",
+          "display_name": "인터페이스 사용량 로그 (Interface_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2503"
+        },
+        {
+          "code": 2504,
+          "label": "stat_policy_traffic",
+          "display_name": "정책별 트래픽 사용량 로그 (Policy_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2504"
+        },
+        {
+          "code": 2505,
+          "label": "stat_ha_traffic",
+          "display_name": "HA 트래픽 현황 (HA_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2505"
+        },
+        {
+          "code": 2506,
+          "label": "stat_allow_deny_traffic",
+          "display_name": "허용/차단별 트래픽 (Allow_Deny_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2506"
+        },
+        {
+          "code": 2507,
+          "label": "stat_vlan_id_traffic",
+          "display_name": "VLAN ID 별 트래픽 (Vlan_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2507"
+        },
+        {
+          "code": 2508,
+          "label": "stat_ipsec_traffic",
+          "display_name": "IPSec VPN 터널별 트래픽 (IPSec_VPN_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2508"
+        },
+        {
+          "code": 2509,
+          "label": "stat_ipsec_tunnel",
+          "display_name": "IPSec VPN 터널 수 로그 (IPSec_VPN_Tunnel)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2509"
+        },
+        {
+          "code": 2510,
+          "label": "stat_ssl_tunnel",
+          "display_name": "SSL VPN 터널 수 (미전송 로그)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2510"
+        },
+        {
+          "code": 2511,
+          "label": "stat_sdwan_traffic",
+          "display_name": "SD-WAN 트래픽 (SDWAN)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2511"
+        },
+        {
+          "code": 2512,
+          "label": "stat_hitcount",
+          "display_name": "Hit Count (미전송 로그)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2512"
+        },
+        {
+          "code": 2513,
+          "label": "stat_lw_traffic",
+          "display_name": "LW VPN 트래픽 (LW_VPN_Traffic)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2513"
+        },
+        {
+          "code": 2514,
+          "label": "stat_lw_tunnel",
+          "display_name": "LW VPN 터널 수 (LW_VPN_Tunnel)",
+          "category": null,
+          "device_types": [
+            1,
+            2
+          ],
+          "source_key": "2514"
+        },
+        {
+          "code": 3010,
+          "label": "dpxEvent",
+          "display_name": "운영 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3010"
+        },
+        {
+          "code": 3011,
+          "label": "dpxStatus",
+          "display_name": "시스템 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3011"
+        },
+        {
+          "code": 3013,
+          "label": "physicalPort",
+          "display_name": "인터페이스(이더넷 포트) 통계 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3013"
+        },
+        {
+          "code": 3014,
+          "label": "bridgePort",
+          "display_name": "인터페이스(브리지) 통계 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3014"
+        },
+        {
+          "code": 3020,
+          "label": "dpxIps",
+          "display_name": "IPS 로그",
+          "category": "threat",
+          "device_types": [
+            4
+          ],
+          "source_key": "3020"
+        },
+        {
+          "code": 3031,
+          "label": "Untrusted_Traffic_Block",
+          "display_name": "Untrusted Traffic Block Filter 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3031"
+        },
+        {
+          "code": 3041,
+          "label": "Network_Protection_Block",
+          "display_name": "Network Protection by Segment 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3041"
+        },
+        {
+          "code": 3051,
+          "label": "Anti-Spoofing_Protection_TCP_Block",
+          "display_name": "Anti-Spoofing Protection (TCP) 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3051"
+        },
+        {
+          "code": 3052,
+          "label": "Anti-Spoofing_Protection_TCP_Auth",
+          "display_name": "Anti-Spoofing Protection (TCP) 인증 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3052"
+        },
+        {
+          "code": 3061,
+          "label": "HTTP_Access_Authentication_Block",
+          "display_name": "HTTP Access Authentication 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3061"
+        },
+        {
+          "code": 3062,
+          "label": "HTTP_Access_Authentication_Auth",
+          "display_name": "HTTP Access Authentication 인증 IP 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3062"
+        },
+        {
+          "code": 3071,
+          "label": "Stateful_Packet_Inspection_Block",
+          "display_name": "Stateful Packet Inspection 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3071"
+        },
+        {
+          "code": 3121,
+          "label": "System_Quarantine_Block",
+          "display_name": "System Quarantine 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3121"
+        },
+        {
+          "code": 3131,
+          "label": "Rate_Limit_by_QoS_Block",
+          "display_name": "Rate Limit by QoS 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3131"
+        },
+        {
+          "code": 3141,
+          "label": "Unauthorized_IP_Block",
+          "display_name": "Unauthorized IP Block 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3141"
+        },
+        {
+          "code": 3151,
+          "label": "Threshold-based_Protection_DDOS_Block",
+          "display_name": "Threshold-based Protection 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3151"
+        },
+        {
+          "code": 3160,
+          "label": "Segment_Protection_Status",
+          "display_name": "Segment Protection 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3160"
+        },
+        {
+          "code": 3170,
+          "label": "Attack_Start",
+          "display_name": "공격 시작 로그",
+          "category": "ddos",
+          "device_types": [
+            4
+          ],
+          "source_key": "3170"
+        },
+        {
+          "code": 3171,
+          "label": "Attack_End",
+          "display_name": "공격 종료 로그",
+          "category": "ddos",
+          "device_types": [
+            4
+          ],
+          "source_key": "3171"
+        },
+        {
+          "code": 3181,
+          "label": "Filtering_Exceptions_Accept",
+          "display_name": "Filtering Exceptions Filter 허용 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3181"
+        },
+        {
+          "code": 3191,
+          "label": "Global_Untrusted_Traffic_Block",
+          "display_name": "Global Untrusted Traffic Block 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3191"
+        },
+        {
+          "code": 3201,
+          "label": "Global_Filtering_Exceptions_Accept",
+          "display_name": "Global Filtering Exceptions Filter 허용 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3201"
+        },
+        {
+          "code": 3211,
+          "label": "Anti-Spoofing_Protection_DNS_Block",
+          "display_name": "Anti-Spoofing Protection (DNS) 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3211"
+        },
+        {
+          "code": 3212,
+          "label": "Anti-Spoofing_Protection_DNS_Auth",
+          "display_name": "Anti-Spoofing Protection (DNS) 인증 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3212"
+        },
+        {
+          "code": 3221,
+          "label": "Global System Quarantine_Block",
+          "display_name": "Global System Quarantine 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3221"
+        },
+        {
+          "code": 3231,
+          "label": "Global_GeoIP_Filter_Block",
+          "display_name": "Global GeoIP Filter 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3231"
+        },
+        {
+          "code": 3241,
+          "label": "Global_Protocol_Anomaly_Block",
+          "display_name": "Global Protocol Anomaly 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3241"
+        },
+        {
+          "code": 3251,
+          "label": "GeoIP_Filter_Block",
+          "display_name": "GeoIP Filter 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3251"
+        },
+        {
+          "code": 3300,
+          "label": "GeoIP_Filter_Status",
+          "display_name": "국가기반 차단 통계 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3300"
+        },
+        {
+          "code": 3310,
+          "label": "Untrusted_Traffic_Status",
+          "display_name": "접근 차단 필터 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3310"
+        },
+        {
+          "code": 3320,
+          "label": "System_Quarantine_Status",
+          "display_name": "시스템 격리 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3320"
+        },
+        {
+          "code": 3330,
+          "label": "Global_Protocol_Anomaly_Status",
+          "display_name": "프로토콜 이상 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3330"
+        },
+        {
+          "code": 3340,
+          "label": "Anti-Spoofing_Protection_TCP_Status",
+          "display_name": "Anti-Spoofing(TCP) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3340"
+        },
+        {
+          "code": 3350,
+          "label": "Anti-Spoofing_Protection_DNS_Status",
+          "display_name": "Anti-Spoofing(DNS) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3350"
+        },
+        {
+          "code": 3360,
+          "label": "HTTP_Access_Authentication_Status",
+          "display_name": "HTTP 접속 인증 필터 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3360"
+        },
+        {
+          "code": 3370,
+          "label": "Network_Protection_Status",
+          "display_name": "Segment Protection 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3370"
+        },
+        {
+          "code": 3380,
+          "label": "Unauthorized_IP_Status",
+          "display_name": "비인증 IP 차단 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3380"
+        },
+        {
+          "code": 3390,
+          "label": "Stateful_Packet_Inspection_Status",
+          "display_name": "Stateful 검사 필터 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3390"
+        },
+        {
+          "code": 3391,
+          "label": "Stateful_Packet_Inspection",
+          "display_name": "Stateful Inspection 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3391"
+        },
+        {
+          "code": 3392,
+          "label": "TCP_Session_Limit",
+          "display_name": "TCP Connection Limit 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3392"
+        },
+        {
+          "code": 3400,
+          "label": "Threshold-based_Protection_DDoS_Status",
+          "display_name": "행위규칙(DDoS) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3400"
+        },
+        {
+          "code": 3410,
+          "label": "Threshold-based_Protection_DoS_Status",
+          "display_name": "행위규칙(DoS) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3410"
+        },
+        {
+          "code": 3420,
+          "label": "Threshold-based_Protection_Anomaly_Status",
+          "display_name": "행위규칙(Anomaly) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3420"
+        },
+        {
+          "code": 3430,
+          "label": "Threshold-based_Protection_Scan_Status",
+          "display_name": "행위규칙(Scan) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3430"
+        },
+        {
+          "code": 3440,
+          "label": "Signature-based_Protection_Status",
+          "display_name": "시그니처 규칙 탐지 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3440"
+        },
+        {
+          "code": 3450,
+          "label": "Rate_Limit_by_QoS_Status",
+          "display_name": "사용량 제한 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3450"
+        },
+        {
+          "code": 3460,
+          "label": "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+          "display_name": "Anti-Spoofing (DNS NXDomain) 통계 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3460"
+        },
+        {
+          "code": 3461,
+          "label": "Anti-Spoofing_Protection_DNS_NXDomain_Block",
+          "display_name": "Anti-Spoofing Protection (DNS NXDomain) 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3461"
+        },
+        {
+          "code": 3462,
+          "label": "Anti-Spoofing_Protection_DNS_NXDomain_Accept",
+          "display_name": "Anti-Spoofing Protection (DNS NXDomain) 허용 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3462"
+        },
+        {
+          "code": 3470,
+          "label": "Anti-Spoofing_Protection_UDP_Status",
+          "display_name": "Anti-Spoofing(UDP) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3470"
+        },
+        {
+          "code": 3471,
+          "label": "Anti-Spoofing_Protection_UDP_Block",
+          "display_name": "Anti-Spoofing Protection (UDP) 차단 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3471"
+        },
+        {
+          "code": 3472,
+          "label": "Anti-Spoofing_Protection_UDP_Accept",
+          "display_name": "Anti-Spoofing Protection (UDP) 허용 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3472"
+        },
+        {
+          "code": 3480,
+          "label": "Threshold-based_Protection_DrDoS_Status",
+          "display_name": "행위규칙(DrDoS) 상태 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3480"
+        },
+        {
+          "code": 3500,
+          "label": "NMS_Alarm",
+          "display_name": "NMS Alarm 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3500"
+        },
+        {
+          "code": 3501,
+          "label": "NMS_Performance_Data",
+          "display_name": "NMS Performance 로그",
+          "category": null,
+          "device_types": [
+            4
+          ],
+          "source_key": "3501"
+        },
+        {
+          "code": 9010,
+          "label": "9010",
+          "display_name": "이벤트 로그",
+          "category": null,
+          "device_types": [
+            7
+          ],
+          "source_key": "9010"
+        },
+        {
+          "code": 1000000,
+          "label": "856097482",
+          "display_name": "시스템 상태 로그",
+          "category": null,
+          "device_types": [
+            7
+          ],
+          "source_key": null
+        },
+        {
+          "code": 1000001,
+          "label": "856097488",
+          "display_name": "탐지 전송 로그",
+          "category": null,
+          "device_types": [
+            7
+          ],
+          "source_key": null
+        },
+        {
+          "code": 1000002,
+          "label": "Aips_Awareness_Asset",
+          "display_name": "자산 인지 로그",
+          "category": null,
+          "device_types": [
+            5
+          ],
+          "source_key": "awareness_asset"
+        },
+        {
+          "code": 1000003,
+          "label": "Aips_Blacklist",
+          "display_name": "차단(블랙리스트) 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "blacklist"
+        },
+        {
+          "code": 1000004,
+          "label": "Aips_Event",
+          "display_name": "탐지 로그",
+          "category": "threat",
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "event"
+        },
+        {
+          "code": 1000005,
+          "label": "Aips_Framesize",
+          "display_name": "FrameSize 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "framesize"
+        },
+        {
+          "code": 1000006,
+          "label": "Aips_Interface",
+          "display_name": "Interface 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "interface"
+        },
+        {
+          "code": 1000007,
+          "label": "Aips_Qos",
+          "display_name": "Qos 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "qos"
+        },
+        {
+          "code": 1000008,
+          "label": "Aips_Securityzone",
+          "display_name": "Szone(SecurityZone) 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "securityzone"
+        },
+        {
+          "code": 1000009,
+          "label": "Aips_Service",
+          "display_name": "Service 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "service"
+        },
+        {
+          "code": 1000010,
+          "label": "Aips_Signature_Load",
+          "display_name": "과부하 규칙 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "signature_load"
+        },
+        {
+          "code": 1000011,
+          "label": "Aips_System_Event",
+          "display_name": "시스템 로그 (이벤트)",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "system_event"
+        },
+        {
+          "code": 1000012,
+          "label": "Aips_System_Monitor",
+          "display_name": "모니터링 상태 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "system_monitor"
+        },
+        {
+          "code": 1000013,
+          "label": "Aips_System_Resource",
+          "display_name": "시스템 로그 (리소스)",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "system_resource"
+        },
+        {
+          "code": 1000014,
+          "label": "agentQuarantine",
+          "display_name": "격리 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "agent_quarantine"
+        },
+        {
+          "code": 1000015,
+          "label": "agentResult",
+          "display_name": "결과 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "agent_result"
+        },
+        {
+          "code": 1000016,
+          "label": "agentStatus",
+          "display_name": "상태 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "agent_status"
+        },
+        {
+          "code": 1000017,
+          "label": "detection",
+          "display_name": "TMS 탐지 로그",
+          "category": null,
+          "device_types": [
+            7
+          ],
+          "source_key": "detection"
+        },
+        {
+          "code": 1000018,
+          "label": "eppAgentStatus",
+          "display_name": "Agent 상태 로그",
+          "category": null,
+          "device_types": [
+            9
+          ],
+          "source_key": "AGENT_STATUS"
+        },
+        {
+          "code": 1000019,
+          "label": "eppServerInfo",
+          "display_name": "서버 엔진 정보",
+          "category": null,
+          "device_types": [
+            9
+          ],
+          "source_key": "SERVER_INFO"
+        },
+        {
+          "code": 1000020,
+          "label": "eppStatisticsInfo",
+          "display_name": "엔진 통계 정보",
+          "category": null,
+          "device_types": [
+            9
+          ],
+          "source_key": "STATISTICS_INFO"
+        },
+        {
+          "code": 1000021,
+          "label": "eppV3Malware",
+          "display_name": "악성코드 정보",
+          "category": null,
+          "device_types": [
+            9
+          ],
+          "source_key": "V3_MALWARE"
+        },
+        {
+          "code": 1000022,
+          "label": "mdsEvent",
+          "display_name": "시스템 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "sys_event"
+        },
+        {
+          "code": 1000023,
+          "label": "redirect",
+          "display_name": "요청 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "redirect"
+        },
+        {
+          "code": 1000024,
+          "label": "response",
+          "display_name": "응답 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "response"
+        },
+        {
+          "code": 1000025,
+          "label": "rt_interface",
+          "display_name": "전체 트래픽 로그",
+          "category": null,
+          "device_types": [
+            5,
+            6
+          ],
+          "source_key": "rt_interface"
+        },
+        {
+          "code": 1000026,
+          "label": "sys_status",
+          "display_name": "시스템 상태 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "sys_status"
+        },
+        {
+          "code": 1000027,
+          "label": "tmdetect",
+          "display_name": "TMS 통계 탐지 로그",
+          "category": null,
+          "device_types": [
+            7
+          ],
+          "source_key": "tmdetect"
+        },
+        {
+          "code": 1000028,
+          "label": "vmCallback",
+          "display_name": "VM_Callback 로그",
+          "category": null,
+          "device_types": [
+            8
+          ],
+          "source_key": "vm_callback"
+        }
+      ]
+    },
+    {
+      "name": "severity",
+      "version": 1,
+      "key_type": "int64",
+      "description": "공통 모델 위험도 (OCSF severity_id 눈금)",
+      "entries": [
+        {
+          "code": 0,
+          "label": "unknown"
+        },
+        {
+          "code": 1,
+          "label": "informational"
+        },
+        {
+          "code": 2,
+          "label": "low"
+        },
+        {
+          "code": 3,
+          "label": "medium"
+        },
+        {
+          "code": 4,
+          "label": "high"
+        },
+        {
+          "code": 5,
+          "label": "critical"
+        },
+        {
+          "code": 6,
+          "label": "fatal"
+        }
+      ]
+    },
+    {
+      "name": "proto",
+      "version": 1,
+      "key_type": "int64",
+      "description": "IANA 프로토콜 번호",
+      "entries": [
+        {
+          "code": 0,
+          "label": "IP"
+        },
+        {
+          "code": 1,
+          "label": "ICMP"
+        },
+        {
+          "code": 2,
+          "label": "IGMP"
+        },
+        {
+          "code": 6,
+          "label": "TCP"
+        },
+        {
+          "code": 17,
+          "label": "UDP"
+        },
+        {
+          "code": 41,
+          "label": "IPv6"
+        },
+        {
+          "code": 47,
+          "label": "GRE"
+        },
+        {
+          "code": 50,
+          "label": "ESP"
+        },
+        {
+          "code": 51,
+          "label": "AH"
+        },
+        {
+          "code": 58,
+          "label": "ICMPv6"
+        },
+        {
+          "code": 132,
+          "label": "SCTP"
+        }
+      ]
+    }
+  ]
+}

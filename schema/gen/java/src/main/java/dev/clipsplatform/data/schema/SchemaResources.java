@@ -26,8 +26,14 @@ public final class SchemaResources {
     /** device_type 코드값 사전 (schema/dictionaries/device-type.json). */
     public static final String DEVICE_TYPE = "schema/dictionaries/device-type.json";
 
+    /** 표시용 코드값 사전. dictionaries[]의 항목 하나가 spec Dictionary 하나 (schema/gen/json/dictionaries.json). */
+    public static final String DISPLAY_DICTIONARIES = "schema/gen/json/dictionaries.json";
+
+    /** 범위별 검색 프리셋. 범위 키는 코드값 (schema/gen/json/search-presets.json). */
+    public static final String SEARCH_PRESETS = "schema/gen/json/search-presets.json";
+
     /** 위 경로 전체. 선언 순서다. */
-    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE);
+    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE, DISPLAY_DICTIONARIES, SEARCH_PRESETS);
 
     private SchemaResources() {
     }

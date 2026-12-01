@@ -130,7 +130,8 @@ class SourceAddressTest {
         }
     }
 
-    private static void checkValue(String path, String fieldName, String value, List<String> violations) {
+    /** 다른 테스트(생성물의 설명 검사, 작업 A3)도 같은 규칙을 쓴다. */
+    static void checkValue(String path, String fieldName, String value, List<String> violations) {
         String where = path + " (" + fieldName + "): ";
         // 버전 칸의 1.0.0.15·3.6.0.1은 점 네 개짜리 숫자일 뿐 주소가 아니다. IP 검사만 건너뛴다.
         boolean versionField = fieldName.toLowerCase(Locale.ROOT).contains("version");

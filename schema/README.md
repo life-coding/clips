@@ -25,6 +25,10 @@
 | `parsers/<파서>.json` | 파서 정의 4개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
 | `dictionaries/*.json` | 코드값 사전 7개 | 예 (`module-id.json`은 생성물) |
+| `dictionaries/display.json` | 표시용 사전 목록 — API로 내줄 사전과 원천 모양 (A3, §10) | 예 |
+| `presets/search-presets.json` | 검색 프리셋 — 범위별 기본 컬럼·자주 쓰는 필드·히스토그램 분할 (A3, §10) | 예 |
+| `gen/json/dictionaries.json` | 표시용 사전을 spec `Dictionary` 모양으로 편 것 | **아니다 — 생성물** |
+| `gen/json/search-presets.json` | 검색 프리셋의 범위 키를 코드값으로 바꾼 것 | **아니다 — 생성물** |
 | `golden/<모듈>/` | 골든 테스트 입력·기대값 (10개 모듈) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
@@ -37,8 +41,8 @@
 ## 2. 생성 방법
 
 ```bash
-./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 16개를 다시 쓴다
-./gradlew :schema:generator:test       # 19개 테스트. 생성물이 콘텐츠와 맞는지도 본다
+./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 18개를 다시 쓴다
+./gradlew :schema:generator:test       # 36개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지도 본다
 ./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
@@ -270,7 +274,7 @@ import dev.clipsplatform.data.schema.CommonModel;
 
 #### 클래스패스 리소스 (`field-index.json` 등)
 
-`:schema:model` jar에는 콘텐츠 JSON 3개가 **클래스패스 리소스**로 들어 있다. 경로 상수는
+`:schema:model` jar에는 콘텐츠 JSON 5개가 **클래스패스 리소스**로 들어 있다. 경로 상수는
 `SchemaResources` 한 곳에 있다(생성물. 목록의 출처는 생성기의 `JavaEmitter.CLASSPATH_RESOURCES`).
 
 | 상수 | 클래스패스 경로 | 원본 |
@@ -278,6 +282,8 @@ import dev.clipsplatform.data.schema.CommonModel;
 | `SchemaResources.FIELD_INDEX` | `schema/model/field-index.json` | `schema/model/field-index.json` |
 | `SchemaResources.MODULE_ID` | `schema/dictionaries/module-id.json` | `schema/dictionaries/module-id.json` |
 | `SchemaResources.DEVICE_TYPE` | `schema/dictionaries/device-type.json` | `schema/dictionaries/device-type.json` |
+| `SchemaResources.DISPLAY_DICTIONARIES` | `schema/gen/json/dictionaries.json` | 같은 경로 (생성물, A3) |
+| `SchemaResources.SEARCH_PRESETS` | `schema/gen/json/search-presets.json` | 같은 경로 (생성물, A3) |
 
 ```java
 try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
@@ -310,6 +316,11 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 - `types`가 둘 이상이면 모듈마다 타입이 달라서, 질의 검증은 **그중 하나와 맞으면 통과**시켜야 한다.
 - 별칭이 장비 고유 필드 이름과 겹치면 생성기가 **빌드를 실패시킨다** — 그 이름으로 검색한
   사용자가 엉뚱한 결과를 받기 때문이다.
+- A3에서 키 두 개를 **더했다**(기존 키는 그대로). `description`: 화면 툴팁용 설명 — 공통·카테고리 필드는
+  모델의 `description`, 장비 고유 필드는 원천의 `displayName — description`(모듈마다 다르면 `registry.json`의
+  모듈 순서로 처음 비지 않은 값). `label_dictionary`: 코드값 → 라벨 사전 이름(`device_type`, `module_id`,
+  `severity`, `proto`). 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다.
+- 사전 API(H3)는 `gen/json/dictionaries.json`을, 프리셋 API(H3)는 `gen/json/search-presets.json`을 그대로 내보낸다 (§10).
 
 ---
 
@@ -384,3 +395,76 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 `field_id`를 중간에 끼워 넣거나, 공통·카테고리 필드의 선언 순서를 바꾸거나,
 별칭을 장비 고유 필드 이름과 겹치게 두면 테스트가 실패한다. 전부 **일부러** 실패시키는 것이다.
+
+---
+
+## 10. 검색 프리셋과 표시용 사전 (A3)
+
+`GET /api/v1/logs/presets`와 `GET /api/v1/dictionaries{,/{name}}`(spec/openapi/data-query.yaml, S1)의
+**내용**이다. server(H3)는 생성물을 그대로 내보내기만 한다. 범위·장비별 차이는 전부 여기 콘텐츠로 표현한다 (ADR-0009).
+
+### 검색 프리셋 추가 방법
+
+원천은 `presets/search-presets.json` 하나다. 범위 축마다 객체가 있고, 키는 사람이 읽는 이름이다.
+
+| 축 | 키 | 예 |
+|---|---|---|
+| `common` | (하나뿐) — **세 항목을 모두 적는다.** 마지막 단계라서 따를 넓은 범위가 없다 | |
+| `categories` | 카테고리 이름 (`model/categories.json`) | `"traffic": {...}` |
+| `device_types` | 장비 유형 `name` (`dictionaries/device-type.json`) — 코드가 아니다 | `"XTG": {...}` |
+| `modules` | 모듈 키 (`log-schema.json`의 moduleId) — 코드가 아니다 | `"security_ips": {...}` |
+
+프리셋 하나의 항목은 셋이고 모두 선택이다.
+
+| 항목 | 뜻 | 생략하면 | `null`이면 |
+|---|---|---|---|
+| `default_columns` | 결과 표 기본 컬럼. 순서 = 표시 순서. 1~64개 | 넓은 범위를 따른다 | (쓰지 않는다) |
+| `popular_fields` | 필드 패널 "자주 쓰는" 기본 세트. 1~64개 | 넓은 범위를 따른다 | (쓰지 않는다) |
+| `histogram_split` | 히스토그램 쌓기 분할 기본 필드 | 넓은 범위를 따른다 | 분할하지 않는다 |
+
+서버는 **항목마다** `modules` → `categories` → `device_types` → `common` 순서로 처음 정의한 것을 쓴다.
+
+**필드 이름은 그 범위에서 쓸 수 있는 `model/field-index.json` 이름만 된다.** 생성기가 아니면 실패한다.
+
+| 범위 | 쓸 수 있는 이름 |
+|---|---|
+| common | 공통 필드 |
+| 카테고리 C | 공통 필드 + C의 카테고리 필드 |
+| 장비 유형 D | 공통 필드 + D가 내는 모듈에 남은 장비 고유 필드. 한 장비 유형이 여러 카테고리를 내므로 카테고리 필드는 안 된다 |
+| 모듈 M | 공통 필드 + M 카테고리의 필드 + M에 남은 장비 고유 필드 |
+
+별칭(`sip` 등)은 어느 범위에서도 안 된다 — 화면이 받는 필드 목록의 `name`은 원 필드 이름이다.
+모르는 범위 키, 모르는 항목 이름, 한 목록 안의 중복 이름도 실패한다. 오류 메시지가 거절한 이름이 무엇인지
+(별칭이면 원 필드, 다른 카테고리 필드면 그 카테고리) 알려 준다.
+
+순서:
+
+1. `presets/search-presets.json`을 고친다. 고친 뒤 파일의 `version`을 1 올린다 — H3의 `ETag`가 이 값을 쓴다.
+2. `./gradlew :schema:generator:generate` — `gen/json/search-presets.json`이 바뀐다(범위 키가 코드값으로 바뀐 사본).
+3. `./gradlew :schema:generator:test` — `SearchPresetsTest`가 범위 검증과 spec `SearchPreset` 모양을 본다.
+
+### 표시용 사전
+
+`dictionaries/display.json`이 API로 내줄 사전을 고른다. 원천 파일 모양은 바꾸지 않고 `shape`로 읽는 법을 정한다.
+
+| `shape` | 원천 | 항목 |
+|---|---|---|
+| `device_types` | `device-type.json`의 `device_types[]` | `code`, `label`=`name`, `display_name`, `sort_order`(G6 칩 순서, 필수) |
+| `modules` | module-id 대장 + `model/categories.json`의 `module_categories` + 원천 `device` | `code`, `label`=모듈 키, `display_name`=`log_name`, `category`(v0 범위 밖은 `null`), `device_types`, `source_key`=원천 logId |
+| `code_map` | `entries`가 가리키는 `"코드": "라벨"` 객체 (`severity.json`의 `scale`, `proto.json`의 `names`) | `code`, `label` |
+
+- 파서용 변환표(`tables`)는 내보내지 않는다. 화면은 저장된 값만 본다(S1 결정). 그래서 값이 라벨인
+  `action`·`direction`·`session_state`에는 표시용 사전이 없다.
+- 공통 모델 필드의 `dictionary`(severity는 `scale`)가 사전 이름이고, 그 값이 `field-index.json`의
+  `label_dictionary`가 된다. 목록에 없는 사전을 가리키면 생성이 실패한다.
+- 원천 `device`의 `XTG, NGFW C`는 쉼표로 가르고 공백을 `_`로 바꿔 장비 유형 `name`과 맞춘다. 사전에 없는 제품이면 실패한다.
+- 사전 `version`은 원천 파일의 `version`이다(module_id는 대장의 `version`). 내용을 바꾸면 사람이 올린다.
+  `code_map` 사전을 하나 더하는 일은 콘텐츠만으로 된다 — `display.json`에 한 줄 더하고 `generate`.
+- `DisplayDictionariesTest`가 생성물을 spec `Dictionary`·`DictionarySummary`로 검사한다. spec YAML을 직접 읽으므로
+  spec이 바뀌면 이 테스트가 따라 바뀐다. 설명·표시 이름도 §3의 주소·실명 규칙으로 검사한다.
+
+### `schema_version`을 올리지 않은 이유
+
+`schema_version`은 Journal 레코드를 **해석하는 규칙**(파서·매핑·`field_id` 대장)의 버전이다(spec/journal/record.proto).
+프리셋과 표시용 사전은 레코드 해석을 바꾸지 않으므로 각자의 `version`(`presets/search-presets.json`,
+`dictionaries/display.json`, 원천 사전 파일)으로 바뀜을 알린다. §9의 "콘텐츠를 고치면 올린다"는 해석 규칙 콘텐츠에 대한 것이다.

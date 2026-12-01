@@ -7,6 +7,9 @@ dependencies {
     // Jackson Databind (Apache License 2.0): 콘텐츠 JSON과 1.1MB짜리 원천 스키마를 읽는다.
     // 생성기만 쓰는 의존성이고 생성 결과물(Go·Java)에는 들어가지 않는다.
     "implementation"("com.fasterxml.jackson.core:jackson-databind:2.18.2")
+    // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/*.yaml을 읽어 생성한 사전·프리셋이
+    // spec의 Dictionary·SearchPreset 모양을 통과하는지 본다(작업 A3). 같은 버전을 server 테스트가 이미 쓴다.
+    "testImplementation"("org.yaml:snakeyaml:2.3")
 }
 
 // SpotBugs는 루트 build.gradle.kts가 켠다(F8). 제외 목록만 이 모듈에서 지정한다.

@@ -1,0 +1,31 @@
+{
+  "$comment": "검색 프리셋 (작업 A3). GET /api/v1/logs/presets의 내용이다. 범위마다 default_columns(결과 표 기본 컬럼, 순서 = 표시 순서), popular_fields(필드 패널 '자주 쓰는' 기본 세트), histogram_split(히스토그램 쌓기 분할 기본 필드)을 둔다. 고르는 순서는 modules → categories → device_types → common이고 항목마다 따로 고른다(spec/openapi/data-query.yaml getSearchPreset). 항목을 생략하면 '넓은 범위를 따른다', histogram_split을 null로 적으면 '분할하지 않는다'. common은 마지막 단계라서 세 항목을 모두 적는다. 키: categories는 카테고리 이름(categories.json), device_types는 장비 유형 name(dictionaries/device-type.json), modules는 모듈 키(log-schema.json의 moduleId). 필드 이름은 그 범위에서 쓸 수 있는 field-index.json의 이름(common·category·device)만 쓴다 — 별칭과 다른 카테고리의 필드는 생성기가 거절한다. 생성물은 gen/json/search-presets.json(범위 키를 코드값으로 바꾼 것)이다.",
+  "version": 1,
+  "common": {
+    "default_columns": ["event_time", "device_type", "device_id", "src_ip", "dst_ip", "action"],
+    "popular_fields": ["src_ip", "dst_ip", "action", "device_type"],
+    "histogram_split": null
+  },
+  "categories": {
+    "traffic": {
+      "$comment": "docs/ui/search.md §3.7 예: 시간·장비·출발지·목적지·포트·action·정책 / §3.6 분할 action",
+      "default_columns": ["event_time", "device_id", "src_ip", "dst_ip", "dst_port", "action", "policy"],
+      "popular_fields": ["src_ip", "dst_ip", "dst_port", "action", "policy", "app", "proto"],
+      "histogram_split": "action"
+    },
+    "threat": {
+      "$comment": "docs/ui/search.md §3.7 예: 시간·장비·출발지·목적지·시그니처·severity·action(+ 목적지 포트, spec 예시와 같게) / §3.6 분할 severity",
+      "default_columns": ["event_time", "device_id", "src_ip", "dst_ip", "dst_port", "signature", "severity", "action"],
+      "popular_fields": ["src_ip", "dst_ip", "signature", "severity", "action", "threat_category"],
+      "histogram_split": "severity"
+    },
+    "ddos": {
+      "$comment": "docs/ui/search.md §3.6 분할 severity. v0의 ddos 모듈(Attack_Start·Attack_End)은 severity를 채우지 않는다 — A3 결과 절 남은 문제",
+      "default_columns": ["event_time", "device_id", "attack_phase", "attack_id", "zone", "severity"],
+      "popular_fields": ["attack_id", "attack_phase", "zone", "severity"],
+      "histogram_split": "severity"
+    }
+  },
+  "device_types": {},
+  "modules": {}
+}

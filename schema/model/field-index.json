@@ -1,5 +1,5 @@
 {
-  "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다.",
+  "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다.",
   "version": 1,
   "schema_version": 1,
   "names": [
@@ -8,7 +8,8 @@
       "kind": "common",
       "types": [
         "string"
-      ]
+      ],
+      "description": "장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨)"
     },
     {
       "name": "app",
@@ -18,7 +19,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "애플리케이션 이름"
     },
     {
       "name": "app_name",
@@ -37,7 +39,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "전체 애플리케이션 데이터 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "application_id",
@@ -48,7 +51,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 ID — 인지된 애플리케이션 아이디"
     },
     {
       "name": "application_name",
@@ -67,7 +71,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "전체 애플리케이션 패킷 갯수 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "application_rx_bytes",
@@ -78,7 +83,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 수신 데이터 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "application_rx_pkts",
@@ -89,7 +95,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 수신 패킷 갯수 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "application_tx_bytes",
@@ -100,7 +107,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 송신 데이터 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "application_tx_pkts",
@@ -111,7 +119,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 송신 패킷 갯수 — 앱방화벽 모드일 경우 작동"
     },
     {
       "name": "applog_id",
@@ -122,7 +131,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "애플리케이션 로그 아이디"
     },
     {
       "name": "appname",
@@ -144,7 +154,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "연관 세션 아이디 — ftp 같이 데이터 통신을 위한 세션을 열어 통신하는 프로토콜의 경우 연관 세션 아이디가 기록 됨"
     },
     {
       "name": "attack_id",
@@ -157,7 +168,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "공격 식별자(DPX는 UUID). 시작·종료 로그를 잇는 키다"
     },
     {
       "name": "attack_phase",
@@ -167,7 +179,8 @@
       ],
       "categories": [
         "ddos"
-      ]
+      ],
+      "description": "공격 진행 단계"
     },
     {
       "name": "attack_rate",
@@ -177,7 +190,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "공격 트래픽 — 탐지 시점 공격 트래픽"
     },
     {
       "name": "attack_try_cnt",
@@ -187,7 +201,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "시도 횟수"
     },
     {
       "name": "attackid",
@@ -221,7 +236,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "평균 지연 시간 — trueYellow1.1.11평균 매칭 시간"
     },
     {
       "name": "block_action",
@@ -231,7 +247,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "차단 방법 — 차단 방법 (PACKET / SIP / SIP_DIP /SIP_DIP_DPORT_PROTO / SIP_DPORT_PROTO / DIP_DPORT_PROTO / DIP / SINKHOLE_DNS)"
     },
     {
       "name": "block_reason",
@@ -241,7 +258,8 @@
       ],
       "modules": [
         "traffic_deny"
-      ]
+      ],
+      "description": "차단 방법 — 3003-탐지/3001-패킷 차단/3002-시스템 격리/3006-세션 끊기/ 3007-사용량 제한/3009-네트워크 차단/3010-서비스 차단"
     },
     {
       "name": "block_time",
@@ -251,14 +269,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "차단 시간 — 차단 시간 (초) (0"
     },
     {
       "name": "bytes",
       "kind": "common",
       "types": [
         "int64"
-      ]
+      ],
+      "description": "전체 바이트(송신+수신)"
     },
     {
       "name": "capec",
@@ -268,14 +288,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "CAPEC 정보 — trueYellow1.1.11"
     },
     {
       "name": "category",
       "kind": "common",
       "types": [
         "string"
-      ]
+      ],
+      "description": "카테고리. module_id로 정해지며 ingest가 채운다"
     },
     {
       "name": "category_id",
@@ -285,7 +307,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "카테고리 ID — group_id 에서 category_id 로 변경"
     },
     {
       "name": "category_name",
@@ -315,7 +338,8 @@
         "Attack_End",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "Data field에 모인 log의 개수 (미사용)"
     },
     {
       "name": "csc_equipment_code",
@@ -325,7 +349,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "기관 장비 식별코드 — trueBlue1.1.2.H3 안전 센터 연동 기관 장비 식별 코드"
     },
     {
       "name": "csc_equipment_ip",
@@ -335,7 +360,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "기관 장비 관리 IP — trueBlue1.1.2.H3 안전 센터 연동 기관 장비 IP"
     },
     {
       "name": "csc_institution_code",
@@ -347,7 +373,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "기관 코드 — 안전 센터 연동된 기관 코드"
     },
     {
       "name": "csc_institution_name",
@@ -357,7 +384,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "기관 이름 — trueBlue1.1.2.H3 안전 센터 연동 기관 명"
     },
     {
       "name": "cve",
@@ -367,7 +395,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "취약점 코드 — CVE (취약점 코드)"
     },
     {
       "name": "cwe",
@@ -377,7 +406,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "CWE 정보 — trueYellow1.1.11"
     },
     {
       "name": "data.count",
@@ -387,7 +417,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "개수 — 설정된 시간내의 축약된 갯수"
     },
     {
       "name": "ddos_filter_id",
@@ -398,7 +429,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "DDoS 필터 아이디 — DDoS 정책 필터 아이디(Anti-spoofing: 1001, HTTP 접속인증: 1002, 세그먼트 프로텍션: 1003, DDoS 규칙기반: 1004)"
     },
     {
       "name": "ddos_filter_name",
@@ -409,7 +441,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "DDoS 필터 이름 — ddos 필터 이름"
     },
     {
       "name": "ddos_policy_id",
@@ -420,7 +453,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "DDoS 정책 아이디 — ddos 정책 ID"
     },
     {
       "name": "ddos_policy_name",
@@ -431,7 +465,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "DDoS 정책 이름 — ddos 정책 이름"
     },
     {
       "name": "delimiter",
@@ -441,7 +476,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "구분 문자 — 구분자"
     },
     {
       "name": "description",
@@ -453,7 +489,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "설명 — reason - sub_reason 을 조합하여 문자열로 저장"
     },
     {
       "name": "destination_cloud_id",
@@ -464,7 +501,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 클라우드 아이디 — 목적지 클라우드 객체 ID"
     },
     {
       "name": "destination_cloud_name",
@@ -475,7 +513,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 클라우드 이름 — 목적지 클라우드 객체 이름"
     },
     {
       "name": "destination_country_type",
@@ -486,7 +525,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 국가 타입 — trueBlue1.1.2.H3 사용자 정의 국가, 사전 정의 국가를 구분하기 위한 타입 (0: NONE /1: PREDEFINED + GEODB /2:NONE /3: CUSTOM)"
     },
     {
       "name": "destination_domain_id",
@@ -497,7 +537,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 FQDN 아이디"
     },
     {
       "name": "destination_domain_name",
@@ -508,7 +549,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 FQDN — 목적지 FQDN (객체명)"
     },
     {
       "name": "destination_external_feed",
@@ -519,7 +561,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 외부 피드 — trueBlue1.1.2.H3 목적지 외부 피드 객체 이름"
     },
     {
       "name": "destination_external_feed_id",
@@ -530,7 +573,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 외부 피드 아이디 — trueBlue1.1.2.H3 목적지 외부 피드 객체 아이디"
     },
     {
       "name": "destination_floating_ip_address",
@@ -541,7 +585,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 공인 IP"
     },
     {
       "name": "destination_geo_ip_id",
@@ -552,7 +597,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 국가 객체 아이디"
     },
     {
       "name": "destination_interface",
@@ -587,7 +633,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "목적지 MAC 주소 — 목적지 MAC 주소 정보"
     },
     {
       "name": "destination_nat_country_code",
@@ -598,7 +645,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "DNAT 국가 — 변환후 목적지 국가"
     },
     {
       "name": "destination_nat_ip_address",
@@ -640,7 +688,8 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "탐지된 바이트"
     },
     {
       "name": "detect_count",
@@ -659,7 +708,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "탐지 내용 — 프로토콜 이상 탐지 원인 문자열, (최대 영문 25자)"
     },
     {
       "name": "detect_info",
@@ -670,7 +720,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "탐지 정보 — 세션의 탐지 정보 확인을 위한 정보"
     },
     {
       "name": "detect_information",
@@ -681,7 +732,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "보안 기능 — 세션에 수행된 보안 기능 순서를 표현, security"
     },
     {
       "name": "detect_pkts",
@@ -691,7 +743,8 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "탐지된 패킷 수"
     },
     {
       "name": "detour",
@@ -701,7 +754,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "우회 방법 — 우회 기법 (NONE / SSL_ENCRYPTION / HTTP_ENCODING / TCP_REASSEMBLE / IP_FRAGMENT / TUNNEL_IP6IP6 / TUNNEL_IP6IP4 / TUNNEL_IP4IP6 / TUNNEL_IP4IP4 / TUNNEL_GRE)"
     },
     {
       "name": "device_id",
@@ -712,14 +766,17 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "device-registry가 부여한 장비 ID. 미등록은 0"
     },
     {
       "name": "device_type",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "장비 종류 코드. 사전은 dictionaries/device-type.json",
+      "label_dictionary": "device_type"
     },
     {
       "name": "dip",
@@ -746,7 +803,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "디바이스 객체 이름"
     },
     {
       "name": "dipcc",
@@ -771,7 +829,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "트래픽 방향. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/direction.json)"
     },
     {
       "name": "dnat_cc",
@@ -782,7 +841,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "목적지 NAT 국가 — DNAT 국가"
     },
     {
       "name": "dnat_ip",
@@ -809,7 +869,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "목적지 NAT 종류 — \"DNAT\" 고정"
     },
     {
       "name": "dnatip",
@@ -843,7 +904,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 브라우저"
     },
     {
       "name": "dst_asset_os",
@@ -853,14 +915,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 운영체제"
     },
     {
       "name": "dst_country",
       "kind": "common",
       "types": [
         "country"
-      ]
+      ],
+      "description": "목적지 국가"
     },
     {
       "name": "dst_iface",
@@ -870,21 +934,24 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "송신 인터페이스"
     },
     {
       "name": "dst_ip",
       "kind": "common",
       "types": [
         "ip"
-      ]
+      ],
+      "description": "목적지 주소"
     },
     {
       "name": "dst_port",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "목적지 포트"
     },
     {
       "name": "dst_service",
@@ -894,7 +961,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 서비스 — 서비스 목적지"
     },
     {
       "name": "dst_tep",
@@ -904,7 +972,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "TEP 목적지 IP — vxlan, GTP 등 Inner packet 의 destination IP"
     },
     {
       "name": "dst_zone",
@@ -914,7 +983,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "목적지 Zone"
     },
     {
       "name": "duration",
@@ -928,7 +998,8 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End"
-      ]
+      ],
+      "description": "세션 유지 시간 — 보안 로그에서는 사용하지 않음"
     },
     {
       "name": "duration_s",
@@ -938,7 +1009,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "세션 유지 시간(초). 단위가 다른 장비는 매핑에서 변환한다"
     },
     {
       "name": "duser_id",
@@ -948,7 +1020,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 사용자 아이디 — 목적지 사용자 ID"
     },
     {
       "name": "duser_name",
@@ -958,7 +1031,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 사용자 이름"
     },
     {
       "name": "duser_team",
@@ -968,7 +1042,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "목적지 사용자 부서"
     },
     {
       "name": "encrypt",
@@ -983,7 +1058,8 @@
         "tgFirewallAllow",
         "tgFirewallBlock",
         "tgIps"
-      ]
+      ],
+      "description": "0 : 암호화 안함, 0 이상 : 암호화 종류"
     },
     {
       "name": "end_time",
@@ -995,7 +1071,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "세션 종료 시간"
     },
     {
       "name": "equip_code",
@@ -1005,7 +1082,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "장비 식별 코드 — 대상교육기관 NTM 식별코드"
     },
     {
       "name": "equip_iP",
@@ -1015,7 +1093,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "관리 장비 IP 주소 — 대상교육기관 NTM 관리 IP 주소"
     },
     {
       "name": "eth_proto",
@@ -1025,7 +1104,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "Ethernet 유형 — Ethernet protocol"
     },
     {
       "name": "eth_protocol",
@@ -1035,7 +1115,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "Ethernet 유형"
     },
     {
       "name": "ether_type",
@@ -1045,7 +1126,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "이더타입 — 이더타입 (IPv4/IPv6/VLAN/NetBIOS/X.25 (0x8000 / 0x86DD) 등)"
     },
     {
       "name": "ethernet_protocol",
@@ -1055,7 +1137,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "이더넷 프로토콜 — 이더넷 프로토콜 번호"
     },
     {
       "name": "etime",
@@ -1065,14 +1148,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "탐지 완료 시간 — 탐지 종료 시간 (yyyyMMdd'T'HHmmss.SSS (UTC+0))"
     },
     {
       "name": "event_time",
       "kind": "common",
       "types": [
         "timestamp"
-      ]
+      ],
+      "description": "장비가 기록한 이벤트 시각. 검색의 기본 시간 축"
     },
     {
       "name": "file_content",
@@ -1082,7 +1167,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "파일 내용 — 파일"
     },
     {
       "name": "file_name",
@@ -1092,7 +1178,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "악성 파일 이름 — 탐지된 파일 이름"
     },
     {
       "name": "file_reference",
@@ -1102,7 +1189,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "파일 출처"
     },
     {
       "name": "file_size",
@@ -1112,7 +1200,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "파일 크기 — 파일 사이즈"
     },
     {
       "name": "filter_type",
@@ -1122,7 +1211,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "필터 유형 — 필터 종류 (0 : Unknown, 1 : 행위 필터 - 기본/상세 규칙, 2 : 행위 필터 - 사용자 정의 규칙, 3 : 시그니처 필터 - 프로토콜 이상 규칙, 4 : 시그니처 필터 - 기본 규칙, 5 : 시그니처 필터 - 사용자 정의)"
     },
     {
       "name": "fqdn_id",
@@ -1133,7 +1223,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "FQDN 아이디 — 도메인 주소 객체를 이용한 도메인 인지 정보"
     },
     {
       "name": "goup_id",
@@ -1143,7 +1234,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "시그니처 그룹 아이디 — IPS 그룹 ID ( ECSC : 10000007 )"
     },
     {
       "name": "group_name",
@@ -1153,7 +1245,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "규칙 그룹 — IPS 시그니처 그룹 이름 (24바이트의 영문 문자열)"
     },
     {
       "name": "header.count",
@@ -1163,7 +1256,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "Data field에 모인 log의 개수 (미사용)"
     },
     {
       "name": "header.type",
@@ -1174,7 +1268,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "우선 순위 — Priority : 6, 14, 30, 31"
     },
     {
       "name": "header_size",
@@ -1184,7 +1279,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "헤더 길이 — 프로토콜 헤더의 길이. 페이로드 시작점까지의 오프셋"
     },
     {
       "name": "host",
@@ -1194,7 +1290,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "Host — 패킷의 HTTP 헤더 중 \"Host: \" 필드 값"
     },
     {
       "name": "host_alias",
@@ -1204,7 +1301,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "호스트 별칭"
     },
     {
       "name": "host_id",
@@ -1216,7 +1314,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "장비 아이디 — 장비 uniqkey"
     },
     {
       "name": "host_name",
@@ -1229,7 +1328,8 @@
         "traffic_deny",
         "security_ips",
         "Aips_Event"
-      ]
+      ],
+      "description": "장비이름 — 장비 호스트명"
     },
     {
       "name": "hostname",
@@ -1241,7 +1341,8 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End"
-      ]
+      ],
+      "description": "호스트 이름"
     },
     {
       "name": "http_code",
@@ -1251,7 +1352,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "HTTP 상태 코드 — HTTP 응답 코드"
     },
     {
       "name": "http_ver",
@@ -1261,7 +1363,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "HTTP 버전 정보 — 해당 필드는 AIPS 통합검색에서 원본로그에만 제공되고 있어, TM에서 별도의 INDEX 처리를 하지 않기로 함."
     },
     {
       "name": "httppath",
@@ -1279,7 +1382,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "ICMP 코드 — icmp 패킷 코드"
     },
     {
       "name": "icmp_type",
@@ -1289,7 +1393,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "ICMP 유형 — icmp 패킷 타입"
     },
     {
       "name": "id",
@@ -1304,7 +1409,8 @@
         "tgFirewallAllow",
         "tgFirewallBlock",
         "tgIps"
-      ]
+      ],
+      "description": "장비 아이디 — 장비 ID"
     },
     {
       "name": "in_nic",
@@ -1333,7 +1439,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "인바운드 SPI(VPN) — IPSec VPN 정책 이름"
     },
     {
       "name": "inner_dport",
@@ -1343,7 +1450,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "내부 목적지 포트 — inner packet의 destination port"
     },
     {
       "name": "inner_proto",
@@ -1353,7 +1461,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "내부 프로토콜 — inner packet의 protocol"
     },
     {
       "name": "inner_sport",
@@ -1363,7 +1472,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "내부 출발지 포트 — inner packet의 source port"
     },
     {
       "name": "innic",
@@ -1383,7 +1493,8 @@
         "tgFirewallAllow",
         "tgFirewallBlock",
         "tgIps"
-      ]
+      ],
+      "description": "코드"
     },
     {
       "name": "inst_name",
@@ -1393,7 +1504,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "기관 이름 — 대상교육기관 명"
     },
     {
       "name": "institution_code",
@@ -1405,7 +1517,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "기관 코드 — trueBlue1.1.2.H3 1.1.2에서 사용하던 기관 코드를 마이그레이션 하기 위해 사용(TG의 호스트 별칭과 동일한 데이터)"
     },
     {
       "name": "interface",
@@ -1415,7 +1528,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "인터페이스 — eth0 등 인터페이스 명"
     },
     {
       "name": "inzone",
@@ -1434,7 +1548,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "IP 버전 — IPv4 / IPv6IPv4:4, IPv6 : 6"
     },
     {
       "name": "ip_ver",
@@ -1445,7 +1560,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "IP 주소 버전 — IP 버전(4 또는 6)"
     },
     {
       "name": "ips_action",
@@ -1456,7 +1572,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "IPS 처리방법(3001:차단, 3002:시스템격리, 3003:허용, 3006:세션끊기, 3007:사용량 제한, 3008:DDoS차단, 3009:네트워크차단, 3010:서비스차단)"
     },
     {
       "name": "ips_pid",
@@ -1467,7 +1584,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "IPS 프로파일 ID"
     },
     {
       "name": "ips_sid",
@@ -1478,7 +1596,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "IPS 시그니처 ID"
     },
     {
       "name": "ips_threat_id",
@@ -1488,7 +1607,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "위협 아이디 — 탐지된 시그니처 상세 정보를 확인하기 위한 ID 오프라인 도움말에서 해당 ID 사용하여 검색 수행됨"
     },
     {
       "name": "kill_chain",
@@ -1498,7 +1618,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "Kill Chain — trueYellow1.1.11"
     },
     {
       "name": "leefversion",
@@ -1508,7 +1629,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "LEEF 버전"
     },
     {
       "name": "localetime",
@@ -1518,7 +1640,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "장비 타임존 기준탐지 종료 시간 — 로컬 타임 존 기준 탐지 종료 시간 / 형식 : yyyyMMdd'T'HHmmss.SSS / syslog를 통한 외부 전송시에만 존재하는 필드"
     },
     {
       "name": "localstime",
@@ -1528,7 +1651,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "장비 타임존 기준 탐지 시작 시간 — 로컬 타임 존 기준 탐지 시작 시간 형식 : yyyyMMdd'T'HHmmss.SSS / syslog를 통한 외부 전송시에만 존재하는 필드"
     },
     {
       "name": "log_id",
@@ -1542,7 +1666,8 @@
         "tgFirewallAllow",
         "tgFirewallBlock",
         "tgIps"
-      ]
+      ],
+      "description": "로그 ID — IPS 로그 ID (공유메모리에 저장된 PCAP 파일을 불러오기 위한 ID)"
     },
     {
       "name": "log_seq",
@@ -1552,7 +1677,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "로그 순서 (정수로 출력되지만, WEB UI에서만 사용하는 필드 값이라 빈값 처리)로그 식별 및 순서 추적용 값으로, 동일 공격 흐름에서 이벤트 순서를 분석할 때 활용할 수 있다."
     },
     {
       "name": "logcompress",
@@ -1562,7 +1688,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "축약 — 로그 압축 수준 Lvl1~Lvl7"
     },
     {
       "name": "max_latency",
@@ -1572,7 +1699,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "최대 지연 시간 — trueYellow1.1.11최대 매칭 시간"
     },
     {
       "name": "method",
@@ -1582,7 +1710,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "요청 방식 — 패킷의 HTTP 요청라인의 Method (GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE 중 하나)"
     },
     {
       "name": "mitre_attack",
@@ -1592,7 +1721,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "MITRE ATTACK — trueYellow1.1.11"
     },
     {
       "name": "module",
@@ -1602,14 +1732,17 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "방어 모듈 구분 — 모듈 구분 : IPS / Firewall / QoS / L2 Defence"
     },
     {
       "name": "module_id",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "로그 종류 코드. 사전은 dictionaries/module-id.json",
+      "label_dictionary": "module_id"
     },
     {
       "name": "module_name",
@@ -1620,7 +1753,8 @@
       "modules": [
         "dpxIps",
         "tgIps"
-      ]
+      ],
+      "description": "필터 이름 — 'DPX' 고정값 (Rakeen 인경우 'DDoS' 고정값)"
     },
     {
       "name": "nat_dst_ip",
@@ -1630,7 +1764,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "DNAT 주소"
     },
     {
       "name": "nat_dst_port",
@@ -1640,7 +1775,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "DNAT 포트"
     },
     {
       "name": "nat_id",
@@ -1654,7 +1790,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "NAT 아이디 — NAT 정책 아이디"
     },
     {
       "name": "nat_src_ip",
@@ -1664,7 +1801,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "SNAT 주소"
     },
     {
       "name": "nat_src_port",
@@ -1674,7 +1812,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "SNAT 포트"
     },
     {
       "name": "nat_type",
@@ -1684,7 +1823,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "NAT 종류 (장비가 주는 문자열 그대로)"
     },
     {
       "name": "network_direction",
@@ -1694,7 +1834,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "방향 — 네트워크 방향, ICIS, ICES, ECIS, ECES 중 하나의 문자열"
     },
     {
       "name": "network_id",
@@ -1704,7 +1845,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "Zone 아이디 — ZONE ID, 최대 16바이트의 영문/숫자 문자열"
     },
     {
       "name": "nif",
@@ -1714,7 +1856,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "인터페이스 — network interface 번호 (0, 1, 2, …)"
     },
     {
       "name": "offset",
@@ -1728,7 +1871,8 @@
         "dpxIps",
         "tgIps",
         "Aips_Event"
-      ]
+      ],
+      "description": "탐지 문자열 오프셋 — pcap_file_header로부터 탐지 문자열 위치 / 0-1518, 없을시 “”"
     },
     {
       "name": "offset_payload",
@@ -1738,7 +1882,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "오프셋 페이로드 — pcap header를 제외한 payload offset. payload만 전송하지 위한 용도임 (ECSC)"
     },
     {
       "name": "origin_filename",
@@ -1748,7 +1893,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "파일 이름"
     },
     {
       "name": "out_nic",
@@ -1777,7 +1923,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "아웃바운드 SPI(VPN) — IPSec VPN 정책 이름"
     },
     {
       "name": "outnic",
@@ -1803,7 +1950,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "규칙 탐지 횟수 — trueYellow1.1.11탐지 횟수"
     },
     {
       "name": "oversig_hits",
@@ -1813,7 +1961,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "규칙 시도 횟수 — trueYellow1.1.11매칭 횟수"
     },
     {
       "name": "oversig_rate",
@@ -1823,7 +1972,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "규칙 탐지 비율 — trueYellow1.1.11탐지 비율"
     },
     {
       "name": "packet_frame_size",
@@ -1834,7 +1984,8 @@
       "modules": [
         "security_ips",
         "tgIps"
-      ]
+      ],
+      "description": "프레임 크기 — 탐지 패킷 프레임 크기"
     },
     {
       "name": "packet_ownership",
@@ -1846,7 +1997,8 @@
       "modules": [
         "security_ips",
         "tgIps"
-      ]
+      ],
+      "description": "탐지 주체 — 패킷 탐지 플로우 기준값 / KERNEL 의 패킷 플로우에서 처리되어 탐지된 패킷(기본) : 0, SSL Proxy 에서 처리되어 탐지된 패킷 : 1"
     },
     {
       "name": "parent_ruleid",
@@ -1856,7 +2008,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "BASE 룰 ID ( ruleid가 상세 룰인 경우 해당 )"
     },
     {
       "name": "pattern_size",
@@ -1869,7 +2022,8 @@
         "security_ips",
         "dpxIps",
         "tgIps"
-      ]
+      ],
+      "description": "탐지패턴 길이 — 탐지 패턴의 길이. 시작점으로부터의 하이라이트 표기 종료점 / 0-1518, 없을시 “”"
     },
     {
       "name": "patternsize",
@@ -1879,7 +2033,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "패턴 길이 — 탐지 패턴의 길이. 시작점으로부터의 하이라이트 표기 종료점(0-1518) / 탐지 패턴의 길이가 여러개인 경우 |(파이프)로 구분 / 없을시 “”"
     },
     {
       "name": "payload",
@@ -1892,7 +2047,8 @@
         "dpxIps",
         "tgIps",
         "Aips_Event"
-      ]
+      ],
+      "description": "패킷 데이터 — rawdata pcap 파일 base64 인코딩"
     },
     {
       "name": "peer_rcvd_data",
@@ -1903,7 +2059,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "피어 장비에서 받은 데이터 양(byte)"
     },
     {
       "name": "peer_rcvd_pkt",
@@ -1914,7 +2071,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "피어 장비에서 받은 데이터 패킷 수(packet)"
     },
     {
       "name": "peer_rx_bytes",
@@ -1925,7 +2083,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "Peer 수신 데이터(byte)"
     },
     {
       "name": "peer_rx_pkts",
@@ -1936,7 +2095,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "Peer 수신 패킷 갯수"
     },
     {
       "name": "peer_sent_data",
@@ -1947,7 +2107,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "피어 장비에서 보낸 데이터 양(byte)"
     },
     {
       "name": "peer_sent_pkt",
@@ -1958,7 +2119,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "피어 장비에서 보낸 데이터 패킷 수(packet)"
     },
     {
       "name": "peer_tx_bytes",
@@ -1969,7 +2131,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "Peer 송신 데이터(byte)"
     },
     {
       "name": "peer_tx_pkts",
@@ -1980,7 +2143,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "Peer 송신 패킷 갯수"
     },
     {
       "name": "pkt_dir",
@@ -1990,7 +2154,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "패킷 방향 — 패킷 방향 (None"
     },
     {
       "name": "pkt_len",
@@ -2000,7 +2165,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "패킷 길이 — Layer 2의 size. frame size 64, 128, 256, 512 통계에 활용."
     },
     {
       "name": "pktid",
@@ -2010,14 +2176,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "패킷 아이디 — 패킷 ID"
     },
     {
       "name": "pkts",
       "kind": "common",
       "types": [
         "int64"
-      ]
+      ],
+      "description": "전체 패킷 수"
     },
     {
       "name": "pol_reverse",
@@ -2031,7 +2199,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "역방향 정책"
     },
     {
       "name": "policy",
@@ -2041,7 +2210,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "허용·차단을 결정한 정책의 이름 또는 아이디"
     },
     {
       "name": "policy_id",
@@ -2053,7 +2223,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "정책 아이디 — 정책 ID"
     },
     {
       "name": "policy_name",
@@ -2079,7 +2250,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "제품 — 제품 - AIPS 고정"
     },
     {
       "name": "profile",
@@ -2089,7 +2261,8 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "적용된 보안 프로파일 이름"
     },
     {
       "name": "profile_id",
@@ -2103,7 +2276,8 @@
         "traffic_deny",
         "security_ips",
         "tgIps"
-      ]
+      ],
+      "description": "프로파일 아이디 — 프로파일 아이디 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)"
     },
     {
       "name": "profile_name",
@@ -2116,14 +2290,17 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "프로파일 이름 — 프로파일 이름 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)"
     },
     {
       "name": "proto",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "IP 프로토콜 번호(IANA). 6=TCP, 17=UDP, 1=ICMP (미결정 I5의 결정: 코드값)",
+      "label_dictionary": "proto"
     },
     {
       "name": "protocol",
@@ -2141,7 +2318,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "프록시 세션 타입 — 0: 프록시 세션 아님1: 클라이언트 세션2: 서버 세션"
     },
     {
       "name": "public_dip",
@@ -2152,7 +2330,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "목적지 공인 IP"
     },
     {
       "name": "public_sip",
@@ -2163,7 +2342,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "출발지 공인 IP"
     },
     {
       "name": "rate",
@@ -2173,7 +2353,8 @@
       ],
       "categories": [
         "ddos"
-      ]
+      ],
+      "description": "공격 트래픽 양. 단위는 장비 정의를 따른다"
     },
     {
       "name": "rcvd_data",
@@ -2199,7 +2380,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "웹 차단 방법 — 응답 방법 (NONE/ALERTPAGE/REDIRECT)"
     },
     {
       "name": "real_sip",
@@ -2209,7 +2391,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "Real IP 주소 — XFF 헤더 출발IP"
     },
     {
       "name": "reason",
@@ -2226,7 +2409,8 @@
         "tgFirewallAllow",
         "tgFirewallBlock",
         "tgIps"
-      ]
+      ],
+      "description": "차단 기능 — 탐지 category"
     },
     {
       "name": "reassembled",
@@ -2236,7 +2420,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "재조합 페이로드의 패턴 매칭 정보 — 재조합된 페이로드의 패턴 매칭 정보 [AIPS 1.1.5 SRS] 로우패킷 저장 기능 개선"
     },
     {
       "name": "reassembled_offset",
@@ -2246,7 +2431,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "재조합 페이로드의 패턴 매칭 offset — 재조합된 페이로드의 패턴 매칭 offset [AIPS 1.1.5 SRS] 로우패킷 저장 기능 개선"
     },
     {
       "name": "reassembled_patternsize",
@@ -2256,14 +2442,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "재조합 페이로드의 사이즈 — 재조합된 페이로드의 사이즈 [AIPS 1.1.5 SRS] 로우패킷 저장 기능 개선"
     },
     {
       "name": "recv_time",
       "kind": "common",
       "types": [
         "timestamp"
-      ]
+      ],
+      "description": "ingest 수신 시각"
     },
     {
       "name": "referer",
@@ -2273,14 +2461,16 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "Referer — 패킷의 HTTP 헤더의 Referer(미사용)"
     },
     {
       "name": "rule",
       "kind": "common",
       "types": [
         "string"
-      ]
+      ],
+      "description": "이벤트를 만든 규칙(정책 또는 시그니처)의 이름. 카테고리 필드 policy·signature와 값이 겹칠 수 있다. 장비를 가로지르는 검색용이다"
     },
     {
       "name": "ruleId",
@@ -2290,7 +2480,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "정책/규칙 아이디 — Rule ID"
     },
     {
       "name": "rule_id",
@@ -2320,7 +2511,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "수신 바이트"
     },
     {
       "name": "rx_interface",
@@ -2330,7 +2522,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "NIF — RX 인터페이스 정보"
     },
     {
       "name": "rx_nif",
@@ -2340,7 +2533,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "RX 인터페이스 — 기존 nif 필드 이름 변경. RX 인터페이스 이름, ethXX, brXX의 문자열"
     },
     {
       "name": "rx_pkts",
@@ -2354,7 +2548,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "수신 패킷 수"
     },
     {
       "name": "rx_traffic_info",
@@ -2364,7 +2559,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "HTTP 행위규칙 탐지 — 탐지 이후 수신된 공격 트래픽 정보"
     },
     {
       "name": "rxbyte",
@@ -2391,7 +2587,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "출발지 Mac — 출발지 mac address"
     },
     {
       "name": "scateid",
@@ -2401,7 +2598,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "하위 카테고리 — 시그니처 카테고리 등 하위 카테고리"
     },
     {
       "name": "sdwan_policy_id",
@@ -2412,7 +2610,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "SDWAN 정책 아이디 — SDWAN 정책 uniq ID"
     },
     {
       "name": "sdwan_policy_interface",
@@ -2423,7 +2622,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "SDWAN 정책 인터페이스 — SDWAN 정책 outgoing 인터페이스"
     },
     {
       "name": "segment",
@@ -2433,7 +2633,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "세그먼트 — 세그먼트명"
     },
     {
       "name": "sent_data",
@@ -2463,7 +2664,8 @@
       "modules": [
         "security_ips",
         "tgIps"
-      ]
+      ],
+      "description": "서비스 이름"
     },
     {
       "name": "session_action",
@@ -2473,7 +2675,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "세션 처리 방법 — 0 : 허용1 : 차단"
     },
     {
       "name": "session_date",
@@ -2484,7 +2687,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "세션 날짜 — 세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"
     },
     {
       "name": "session_dir",
@@ -2494,14 +2698,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "세션 방향 — 세션 방향 (None"
     },
     {
       "name": "session_id",
       "kind": "common",
       "types": [
         "string"
-      ]
+      ],
+      "description": "세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다)"
     },
     {
       "name": "session_state",
@@ -2511,7 +2717,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "로그를 남긴 시점의 세션 상태. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/session-state.json)"
     },
     {
       "name": "session_time",
@@ -2522,7 +2729,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "세션 시간 — 세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"
     },
     {
       "name": "sessionid",
@@ -2537,7 +2745,9 @@
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json",
+      "label_dictionary": "severity"
     },
     {
       "name": "signature",
@@ -2547,7 +2757,8 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "탐지명·공격명"
     },
     {
       "name": "signature_id",
@@ -2561,7 +2772,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "탐지 규칙 아이디"
     },
     {
       "name": "signature_name",
@@ -2574,7 +2786,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "규칙 이름 — 규칙 이름 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)"
     },
     {
       "name": "signatureid",
@@ -2613,7 +2826,8 @@
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "장비 소속 사이트. 모르면 0"
     },
     {
       "name": "slice_seconds",
@@ -2623,7 +2837,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "탐지 시간 — 탐지 기준 시간"
     },
     {
       "name": "smac",
@@ -2634,7 +2849,8 @@
       "modules": [
         "dpxIps",
         "tgIps"
-      ]
+      ],
+      "description": "MAC 주소 — 출발지 MAC 주소"
     },
     {
       "name": "snat_cc",
@@ -2645,7 +2861,8 @@
       "modules": [
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "출발지 NAT 국가 — SNAT 국가"
     },
     {
       "name": "snat_ip",
@@ -2688,7 +2905,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 클라우드 아이디 — 출발지 클라우드 객체 ID"
     },
     {
       "name": "source_cloud_name",
@@ -2699,7 +2917,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 클라우드 이름 — 출발지 클라우드 객체 이름"
     },
     {
       "name": "source_country_type",
@@ -2710,7 +2929,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 국가 타입 — trueBlue1.1.2.H3 사용자 정의 국가, 사전 정의 국가를 구분하기 위한 타입 (0: NONE /1: PREDEFINED + GEODB /2:NONE /3: CUSTOM)"
     },
     {
       "name": "source_domain_id",
@@ -2721,7 +2941,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 FQDN 아이디"
     },
     {
       "name": "source_domain_name",
@@ -2732,7 +2953,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 FQDN — 출발지 FQDN (객체명)"
     },
     {
       "name": "source_external_feed",
@@ -2743,7 +2965,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 외부 피드 — trueBlue1.1.2.H3 출발지 외부 피드 객체 이름"
     },
     {
       "name": "source_external_feed_id",
@@ -2754,7 +2977,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 외부 피드 아이디 — trueBlue1.1.2.H3 출발지 외부 피드 객체 아이디"
     },
     {
       "name": "source_floating_ip_address",
@@ -2765,7 +2989,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 공인 IP — 출발지 공인 IP 정보"
     },
     {
       "name": "source_geo_ip_id",
@@ -2776,7 +3001,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "출발지 국가 객체 아이디"
     },
     {
       "name": "source_interface",
@@ -2812,7 +3038,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "출발지 MAC 주소 — 출발지 MAC 주소 정보"
     },
     {
       "name": "source_nat_country_code",
@@ -2823,7 +3050,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "SNAT 국가 — 변환후 출발지 국가"
     },
     {
       "name": "source_nat_ip_address",
@@ -2873,7 +3101,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 브라우저"
     },
     {
       "name": "src_asset_os",
@@ -2883,14 +3112,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 운영체제 — 출발지 운영 체제"
     },
     {
       "name": "src_country",
       "kind": "common",
       "types": [
         "country"
-      ]
+      ],
+      "description": "출발지 국가 (ISO 3166-1 alpha-2 대문자)"
     },
     {
       "name": "src_iface",
@@ -2900,14 +3131,16 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "수신 인터페이스"
     },
     {
       "name": "src_ip",
       "kind": "common",
       "types": [
         "ip"
-      ]
+      ],
+      "description": "출발지 주소"
     },
     {
       "name": "src_mac",
@@ -2917,14 +3150,16 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 MAC 주소 — 출발지 MAC"
     },
     {
       "name": "src_port",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "출발지 포트"
     },
     {
       "name": "src_service",
@@ -2934,7 +3169,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 서비스 — real-ip에 대한 정보"
     },
     {
       "name": "src_tep",
@@ -2944,7 +3180,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "TEP 출발지 IP — vxlan, GTP 등 Inner packet 의 source IP"
     },
     {
       "name": "src_zone",
@@ -2954,7 +3191,8 @@
       ],
       "categories": [
         "traffic"
-      ]
+      ],
+      "description": "출발지 Zone"
     },
     {
       "name": "ssl_decrypt",
@@ -2964,7 +3202,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "SSL 트래픽 검사 — SSL 복호화 패킷 탐지 여부"
     },
     {
       "name": "ssl_pol_id",
@@ -2975,7 +3214,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "SSL 정책 아이디"
     },
     {
       "name": "ssl_vpn_status",
@@ -2986,7 +3226,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "SSL VPN 상태 — 0 or 1 0 : SSLVPN 세션 아님 / 1 : SSLVPN 세션"
     },
     {
       "name": "start_time",
@@ -2998,7 +3239,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "세션 생성 시간 — 세션 시작 시간 / 종료 시간이 없는 로그 타입에서는 \"시간\" 으로 표현"
     },
     {
       "name": "state",
@@ -3011,7 +3253,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "종료 원인 — TCP 종료 원인"
     },
     {
       "name": "state_id",
@@ -3022,7 +3265,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "종료 상태 숫자 — TCP 종료 ID"
     },
     {
       "name": "status",
@@ -3032,7 +3276,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "상태 — 공격 상태 (S-최초 공격탐지/C-탐지 후 주기적인 이벤트 전송/F-공격 종료)"
     },
     {
       "name": "sub_reason",
@@ -3047,7 +3292,8 @@
         "security_ips",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "차단 이유 — 로그 발생 주체 (보안 모듈)"
     },
     {
       "name": "summary_type",
@@ -3059,7 +3305,8 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End"
-      ]
+      ],
+      "description": "Zone 요약 유형 — 개별 Zone (0), Total Zone (1), IPv4 Total(1), IPv6 Total(1)"
     },
     {
       "name": "suser_name",
@@ -3069,7 +3316,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 사용자 이름"
     },
     {
       "name": "suser_team",
@@ -3079,7 +3327,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "출발지 사용자 부서"
     },
     {
       "name": "szone",
@@ -3089,7 +3338,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "SecurityZone — 시큐리티존 이름"
     },
     {
       "name": "szone_group",
@@ -3099,7 +3349,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "SecurityZone 그룹 — 시큐리티존 ID"
     },
     {
       "name": "szone_id",
@@ -3109,7 +3360,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "SecurityZone 아이디 — 상위 시큐리티 그룹명"
     },
     {
       "name": "tcp_flag",
@@ -3122,7 +3374,8 @@
         "traffic_deny",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "TCP 상태 — TCP 연결, 종료 상태 정보"
     },
     {
       "name": "tcp_flag_id",
@@ -3133,14 +3386,16 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "TCP 상태 숫자 — 101: EXPIRE / 102: ALIVE / 103: DENY or ALLOW_STAT / 104: else"
     },
     {
       "name": "tenant_id",
       "kind": "common",
       "types": [
         "int32"
-      ]
+      ],
+      "description": "데이터 격리 단위. 온프레미스는 0 (ADR-0002)"
     },
     {
       "name": "threat_category",
@@ -3150,7 +3405,8 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "장비가 분류한 위협 카테고리 이름"
     },
     {
       "name": "threshold_bytes",
@@ -3164,7 +3420,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "임계값(바이트)"
     },
     {
       "name": "threshold_packets",
@@ -3174,7 +3431,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "기준값(pkts) — 탐지 기준 packet"
     },
     {
       "name": "threshold_pkts",
@@ -3184,7 +3442,8 @@
       ],
       "categories": [
         "ddos"
-      ]
+      ],
+      "description": "임계값(패킷)"
     },
     {
       "name": "threshold_requests",
@@ -3194,7 +3453,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "탐지 기준 requests"
     },
     {
       "name": "thresholdpackets",
@@ -3248,7 +3508,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "송신 바이트"
     },
     {
       "name": "tx_interface",
@@ -3258,7 +3519,8 @@
       ],
       "modules": [
         "security_ips"
-      ]
+      ],
+      "description": "TX 인터페이스 — TX 인터페이스 정보"
     },
     {
       "name": "tx_nif",
@@ -3268,7 +3530,8 @@
       ],
       "modules": [
         "tgIps"
-      ]
+      ],
+      "description": "TX 인터페이스 — TX 인터페이스 이름, ethXX, brXX의 문자열"
     },
     {
       "name": "tx_pkts",
@@ -3282,7 +3545,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "송신 패킷 수"
     },
     {
       "name": "txbyte",
@@ -3311,7 +3575,8 @@
         "Attack_Start",
         "Attack_End",
         "tgIps"
-      ]
+      ],
+      "description": "우선 순위 — 로그 Type"
     },
     {
       "name": "url",
@@ -3321,14 +3586,16 @@
       ],
       "categories": [
         "threat"
-      ]
+      ],
+      "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)"
     },
     {
       "name": "user",
       "kind": "common",
       "types": [
         "string"
-      ]
+      ],
+      "description": "사용자 식별자"
     },
     {
       "name": "user_agent",
@@ -3338,7 +3605,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "User-Agent — 패킷의 HTTP 헤더의 User Agent"
     },
     {
       "name": "user_id",
@@ -3357,7 +3625,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny"
-      ]
+      ],
+      "description": "사용자 객체 아이디"
     },
     {
       "name": "user_sid",
@@ -3367,7 +3636,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "사용자 규칙 아이디 — trueYellow1.1.8 / 사용자 규칙 아이디 유효값 범위 : 1 ~ 1000000000000000"
     },
     {
       "name": "v_data",
@@ -3377,7 +3647,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "가변 로그 — 가변로그 v_data=length,value"
     },
     {
       "name": "vendor",
@@ -3387,7 +3658,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "회사 — 벤더 - AhnLab 고정"
     },
     {
       "name": "version",
@@ -3403,7 +3675,8 @@
         "tgFirewallBlock",
         "tgIps",
         "Aips_Event"
-      ]
+      ],
+      "description": "제품 버전 — Log Format version (현재 3 고정)"
     },
     {
       "name": "virtual_id",
@@ -3413,7 +3686,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "가상 아이디 — 가상 아이디 (VLAN 및 VXLAN 에 대한 아이디 정보)"
     },
     {
       "name": "vlan_id",
@@ -3428,7 +3702,8 @@
         "security_ips",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "VLAN 아이디"
     },
     {
       "name": "vlanid",
@@ -3439,7 +3714,8 @@
       "modules": [
         "dpxIps",
         "tgIps"
-      ]
+      ],
+      "description": "VLAN 아이디 — VLAN tag"
     },
     {
       "name": "vs_name",
@@ -3453,7 +3729,8 @@
         "security_ips",
         "tgFirewallAllow",
         "tgFirewallBlock"
-      ]
+      ],
+      "description": "가상 시스템 — 가상 시스템 이름"
     },
     {
       "name": "vs_uid",
@@ -3465,7 +3742,8 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips"
-      ]
+      ],
+      "description": "가상 시스템 UID"
     },
     {
       "name": "vulnerability_id",
@@ -3475,7 +3753,8 @@
       ],
       "modules": [
         "Aips_Event"
-      ]
+      ],
+      "description": "취약점 정보 — 탐지된 취약점 ID"
     },
     {
       "name": "zone",
@@ -3485,7 +3764,8 @@
       ],
       "categories": [
         "ddos"
-      ]
+      ],
+      "description": "방어 Zone 이름"
     },
     {
       "name": "zone_name",
@@ -3495,7 +3775,8 @@
       ],
       "modules": [
         "dpxIps"
-      ]
+      ],
+      "description": "Zone 이름"
     },
     {
       "name": "zone_type",
@@ -3507,7 +3788,8 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End"
-      ]
+      ],
+      "description": "Zone 유형 — Total Zone (0), IPv4 Total/개별 Zone (1), IPv6 Total/개별 Zone (2)"
     },
     {
       "name": "zonename",
@@ -3525,7 +3807,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 디바이스 이름 — 공유 메모리에서 데이터 확인하여 저장"
     },
     {
       "name": "ztna_device_serial_number",
@@ -3535,7 +3818,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 디바이스 시리얼번호"
     },
     {
       "name": "ztna_manager_name",
@@ -3545,7 +3829,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 매니저 이름"
     },
     {
       "name": "ztna_obj",
@@ -3555,7 +3840,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 객체 이름"
     },
     {
       "name": "ztna_obj_id",
@@ -3565,7 +3851,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 객체 아이디"
     },
     {
       "name": "ztna_os_type",
@@ -3575,7 +3862,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA OS 타입 — 0: UNKNOWN / 1: WINDOWS / 2: LINUX / 3: MAC"
     },
     {
       "name": "ztna_server_id",
@@ -3585,7 +3873,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 서버 아이디"
     },
     {
       "name": "ztna_server_name",
@@ -3595,7 +3884,8 @@
       ],
       "modules": [
         "traffic_allow"
-      ]
+      ],
+      "description": "ZTNA 서버 이름"
     }
   ]
 }

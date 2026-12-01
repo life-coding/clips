@@ -99,7 +99,8 @@ public final class Model {
                 node.path("ocsf_path").asText(""),
                 node.path("required").asBoolean(false),
                 enumValues,
-                node.path("dictionary").asText(""),
+                // severity는 사전을 scale로 가리킨다(눈금이라서). 둘 다 표시용 사전 이름이다 (작업 A3).
+                node.path("dictionary").asText(node.path("scale").asText("")),
                 node.path("description").asText(""));
     }
 
