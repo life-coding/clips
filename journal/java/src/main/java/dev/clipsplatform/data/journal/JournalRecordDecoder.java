@@ -15,32 +15,36 @@ package dev.clipsplatform.data.journal;
  */
 final class JournalRecordDecoder {
 
-    // JournalRecord 필드 번호 (record.proto)
-    private static final int RECORD_EVENT_TIME_US = 1;
-    private static final int RECORD_RECV_TIME_US = 2;
-    private static final int RECORD_TENANT_ID = 3;
-    private static final int RECORD_SITE_ID = 4;
-    private static final int RECORD_DEVICE_ID = 5;
-    private static final int RECORD_DEVICE_TYPE = 6;
-    private static final int RECORD_MODULE_ID = 7;
-    private static final int RECORD_SCHEMA_VERSION = 8;
-    private static final int RECORD_FLAGS = 9;
-    private static final int RECORD_RAW = 10;
-    private static final int RECORD_FIELDS = 11;
+    // JournalRecord 필드 번호 (record.proto).
+    //
+    // 패키지 전용인 이유: RecordProtoFieldNumberTest가 같은 패키지에서 이 이름과 값을 읽어
+    // record.proto와 대조한다(C2). 손으로 쓴 디코더라 proto가 바뀌어도 컴파일이 알려 주지 않는다.
+    // 이름 규칙(RECORD_/FIELD_/LIST_ + proto 필드 이름 대문자)을 그 테스트가 쓴다.
+    static final int RECORD_EVENT_TIME_US = 1;
+    static final int RECORD_RECV_TIME_US = 2;
+    static final int RECORD_TENANT_ID = 3;
+    static final int RECORD_SITE_ID = 4;
+    static final int RECORD_DEVICE_ID = 5;
+    static final int RECORD_DEVICE_TYPE = 6;
+    static final int RECORD_MODULE_ID = 7;
+    static final int RECORD_SCHEMA_VERSION = 8;
+    static final int RECORD_FLAGS = 9;
+    static final int RECORD_RAW = 10;
+    static final int RECORD_FIELDS = 11;
 
     // Field 필드 번호 (record.proto)
-    private static final int FIELD_FIELD_ID = 1;
-    private static final int FIELD_STR = 2;
-    private static final int FIELD_I64 = 3;
-    private static final int FIELD_F64 = 4;
-    private static final int FIELD_B = 5;
-    private static final int FIELD_IP = 6;
-    private static final int FIELD_TS_US = 7;
-    private static final int FIELD_STR_LIST = 8;
-    private static final int FIELD_I64_LIST = 9;
+    static final int FIELD_FIELD_ID = 1;
+    static final int FIELD_STR = 2;
+    static final int FIELD_I64 = 3;
+    static final int FIELD_F64 = 4;
+    static final int FIELD_B = 5;
+    static final int FIELD_IP = 6;
+    static final int FIELD_TS_US = 7;
+    static final int FIELD_STR_LIST = 8;
+    static final int FIELD_I64_LIST = 9;
 
     /** {@code StringList.values}와 {@code Int64List.values}는 둘 다 필드 번호 1이다. */
-    private static final int LIST_VALUES = 1;
+    static final int LIST_VALUES = 1;
 
     private final ProtoWire wire = new ProtoWire();
     private final ProtoWire nested = new ProtoWire();
