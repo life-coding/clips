@@ -9,9 +9,10 @@
 
 | 파일 | 내용 | 쓰는 쪽 |
 |---|---|---|
-| [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분 | 아래 두 파일이 `$ref`로 참조 |
-| [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields` | H(구현), J, I |
+| [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
+| [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/dictionaries{,/{name}}` | H(구현), J, I |
 | [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), J, I |
+| [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
 그 자리를 `object` + `x-json-schema`로만 둔다. 두 곳에 적으면 반드시 어긋난다.
@@ -164,10 +165,11 @@
 
 | 흐름 | 쓰는 것 |
 |---|---|
-| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다 |
+| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3 |
+| B (loggen) | `ingest.yaml`의 본문으로 보낸다. 기본 경로를 `/api/v1/ingest/raw`로 바꾼다 |
 | F, G | `/internal/metrics`의 `io.store_*`, `stages[]`의 `store_insert`를 노출 |
 | C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
-| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출 |
+| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현 |
 | I (bench) | `meta.took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
 
@@ -183,6 +185,10 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 | O1 | 엔진 목록 조회 엔드포인트(`GET /api/v1/query/engines`)가 없다. `EngineName`은 열거로 닫지 않았다 | 콘솔(J)은 `clickhouse`·`lucene` 두 이름을 안다고 가정한다 | J1이 엔진 선택 UI를 붙일 때. `spec/interfaces/query-engine.md` 미결정 Q1(capability 조회)과 **같은 결정이다.** 함께 정한다 |
 | O2 | 서버 측 **지표 이력 조회** 엔드포인트가 없다 | 화면의 "최근 5분"은 클라이언트가 SSE 스트림을 누적해서 그린다. 새로고침하면 이력이 사라진다 | J1 모니터링 화면 구현 중, 새로고침 후에도 이력이 필요하다고 판명되면. J가 제안한다 |
 | O3 | `/internal/metrics`를 Prometheus 텍스트 형식으로도 낼지 | v0는 JSON만 쓴다 | 단계 2 운영 배포(deploy) 설계 시 |
+| O4 | 검색 프리셋에서 한 범위 축에 **여러 값**(장비 유형 칩 두 개)을 골랐을 때 프리셋을 합치는 규칙 | 화면이 그 축을 생략해 보낸다(넓은 범위 프리셋을 받는다) | J2가 범위 선택을 구현하면서 불편이 확인되면. J가 제안한다 |
+| O5 | 사전 `display_name`·프리셋의 **다국어(ko/en)** | `display_name`은 언어 하나(콘텐츠에 적힌 그대로). 언어별 자리를 미리 두지 않았다 — 나중에 선택 필드(예: `display_names: {ko, en}`)를 더해도 추가 변경이다 | 단계 2 web i18n 설계 시. A(콘텐츠)와 함께 |
+| O6 | HTTP 수집의 **중복 제거 키**(요청·줄 단위 멱등성) | 전달 보장은 최소 한 번. 응답 전에 연결이 끊겨 다시 보내면 중복이 생길 수 있다 | 단계 2 Edge·외부 송신기 연동 설계 시 |
+| O7 | HTTP 수집에서 **UTF-8이 아닌 원본**(CP949 등)을 싣는 방법 | `raw`는 JSON 문자열(UTF-8)만 받는다. 송신자가 변환한다 | D1·E1이 실제 장비 인코딩을 확인할 때. 필요하면 선택 멤버(예: `raw_base64`)를 더한다 |
 
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.

@@ -21,16 +21,18 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | 완료 | #22 |
 | [J1](J1.md) | PoC 콘솔 | J. poc-console | 완료 | #18 |
 | [A2](A2.md) | `schema:model` 분리, 원천 example 정리 | A. schema | 대기 | – |
-| [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 대기 | – |
+| [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 완료 | #33 |
+| [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 대기 | – |
 | D1 | ingest-go 스파이크 | D. ingest-go | **문서 미작성** | – |
 | E1 | ingest-java 스파이크 | E. ingest-java | **문서 미작성** | – |
 | F9 | ClickHouse DDL + `ClickHouseEngine` | F. store-ch | **문서 미작성** | – |
-| G1 | store-lucene + `LuceneEngine` | G. store-lucene | **문서 미작성** | – |
+| G1 | store-lucene + `LuceneEngine` | G. store-lucene | **문서 미작성** — 조회 경로 결정 필요(1절 5번), C3 후 | – |
 | I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
-| [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 대기 | – |
+| [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 대기 (A2 후) | – |
-| A3 | 검색 프리셋 콘텐츠, 필드 설명·`label_dictionary`를 생성물에 | A. schema | **문서 미작성** (S1 후) | – |
-| H3 | 사전 조회·검색 프리셋 API 구현 | H. server-query | **문서 미작성** (S1·A3 후) | – |
+| [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 대기 (A2 후) | – |
+| [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 대기 (A3·H2 후) | – |
+| [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 대기 | – |
 | J2 | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | **문서 미작성** | – |
 
 기반(F1~F8)과 단계 1의 1차(A·B·C·H·J)가 끝났다. `origin/develop`에 전부 들어가 있다.
@@ -56,11 +58,13 @@ PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 아직 �
 | 1 | ~~`dpxIps`·`tgIps`의 `severity` 코드표~~ **확인됨(2026-12-02): 둘 다 숫자, 1=very_high … 5=very_low. A1 가정(`sev_desc5`)과 같다.** 사전 주석 정리는 A2에 넣었다. 원래 내용: — A1이 `security_ips`와 같다(1=최고)고 **가정**해 매핑했다. 원천에 코드표가 없다 | **틀리면 위험도가 뒤집힌다.** 심각한 공격이 낮은 등급으로 보인다. 장비 문서로 확인해야 한다 |
 | 2 | `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
 | 3 | ~~`device_type` 코드 사전, `Aips_Event`의 숫자 `module_id`~~ | **A1이 이미 정했다**(`schema/dictionaries/device-type.json` 9개, `Aips_Event` = 1000004). 남은 일은 연결뿐이다: H1 `logs/fields` 필터(H2), loggen 제어 API(B 후속) |
-| 4 | HTTP 수집 API 본문 계약이 `spec/openapi`에 없다. loggen이 `{"raw":...}` NDJSON을 임시로 쓴다 | D·E가 수신을 구현할 때 필요하다 |
+| 5 | **G1: server가 Lucene을 어떻게 조회하나.** `query-engine.md`는 두 엔진이 Java 프로세스 안에 있다고만 적었다. store-lucene은 별도 프로세스라 (a) store-lucene이 IR을 받는 내부 조회 API를 열고 server에 원격 어댑터를 두거나 (b) server가 같은 장비의 Lucene 색인을 읽기 전용으로 직접 연다. (a)는 spec 추가가 필요하다 | G1 작업 문서를 쓸 수 없다 |
+| 4 | ~~HTTP 수집 API 본문 계약~~ **S1(#36)에서 정했다**: `POST /api/v1/ingest/raw`. loggen 맞추기는 B2. 원래 내용: HTTP 수집 API 본문 계약이 `spec/openapi`에 없다. loggen이 `{"raw":...}` NDJSON을 임시로 쓴다 | D·E가 수신을 구현할 때 필요하다 |
 
 ### 2. 작업 순서
 
 ```
+C3(런너) ─┐
 A2 ─┬─▶ D1(ingest-go) ─┐
     ├─▶ E1(ingest-java)─┤
     └─▶ F9(store-ch) ───┼─▶ I1(측정·비교) ─▶ ADR: 저장소 · ingest 언어
@@ -70,7 +74,9 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 **A2가 먼저다.** 생성된 Java가 `schema:generator` 안에 있어서 F·H가 의존하면 생성기 의존성(Jackson)까지 끌고 온다. `schema:model` 모듈로 분리해야 한다(`settings.gradle.kts` 변경 + 생성기 출력 경로 변경). 원천 example 정리(1절 2번)도 A2에 넣었다.
 
 - **proto 필드 번호 대조 테스트는 C2로 분리했다.** 대상 코드가 `journal/`(C 담당)에 있기 때문이다. A2와 디렉터리가 겹치지 않아 **동시에 돌릴 수 있다.**
-- 1절 1번(severity 코드표)은 사람 확인 전까지 어느 작업에도 넣지 않는다. 확인되면 A 후속 작업으로 반영한다.
+- 1절 1번(severity 코드표)은 확인되어 A2에 반영 중이다.
+- **C3(소비자 런너)가 D·E·F·G 저장 경로의 선행이다.** `store-writer.md`가 런너를 C의 일로 정했는데 C1에 없었다. 저장소마다 런너를 따로 만들면 offset·재시도 규칙이 달라져 비교가 공정하지 않다.
+- `.gitattributes`로 줄바꿈을 LF로 고정했다(#34). Windows에서 생성물 최신성 테스트가 CRLF로 깨지던 문제.
 - `go.work`에 `./schema/gen/go`는 이미 들어가 있다(A1 남은 문제 1 해결됨).
 
 ### 2.1 화면 (2026-12-01 결정)
