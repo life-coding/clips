@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  schema:model(생성 Java)의 SpotBugs 제외 목록 (작업 A2, A1에서 schema:generator로부터 옮김).
+
+  왜 이 파일이 있는가: 루트 build.gradle.kts가 SpotBugs를 `ignoreFailures = false`로 켠다(F8).
+  F8이 .golangci.yml에 쓴 원칙을 따른다 — **규칙 단위로 끄고, 끈 이유를 함께 적는다.**
+  생성물을 고쳐서 없앨 수 있는 경고는 생성기(JavaEmitter)를 고쳐 없앤다. 여기에는 의도한 모양만 둔다.
+-->
+<FindBugsFilter>
+
+  <!--
+    1) 생성물인 공통 모델 구조체.
+
+    CommonModel은 **데이터 경로의 가변 버퍼**다. ingest가 이벤트마다 새로 만들지 않고
+    한 개를 재사용하면서 필드를 덮어쓴다(AGENTS.md §5.6: 이벤트마다 객체를 만들지 않는다,
+    docs/coding-rules.md §4 Java의 핫 패스 예외). 그래서 public 가변 필드가 의도한 모양이고,
+    접근자를 만들면 그 목적이 사라진다.
+
+    URF_UNREAD...는 "생성기가 만들었지만 아직 읽는 코드가 없다"는 뜻이다. 읽는 쪽(D·E 흐름의
+    ingest)이 아직 이 모듈을 쓰지 않아 지금은 당연히 비어 있다.
+  -->
+  <Match>
+    <Class name="dev.clipsplatform.schema.gen.CommonModel"/>
+    <Or>
+      <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
+      <Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD"/>
+    </Or>
+  </Match>
+
+</FindBugsFilter>

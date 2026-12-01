@@ -26,9 +26,9 @@
     "time": "09:34:12",
     "severity": "3",
     "proto": "6",
-    "sip": "3.3.4.3",
+    "sip": "192.0.2.7",
     "sport": "1334",
-    "dip": "1.1.6.1",
+    "dip": "192.0.2.8",
     "dport": "50",
     "pkt_len": "64",
     "action": "3003",
@@ -52,7 +52,7 @@
     "threshold_requests": "0",
     "rx_traffic_info": "0",
     "method": "GET",
-    "host": "01.cafe.ahnlab.com",
+    "host": "01.cafe.example.com",
     "path": "BlogHome.nhn?directoryNo=0&currentPage=1&groupId=0",
     "user_agent": "Mozilla/5.0 (Windows NT 6.3; WOW64; Trident/7.0; rv:11.0) like Gecko",
     "hostname": "dpx-01"
@@ -84,7 +84,7 @@
       "name": "src_ip",
       "layer": "common",
       "type": "ip",
-      "value": "3.3.4.3",
+      "value": "192.0.2.7",
       "byte_length": 4
     },
     {
@@ -99,7 +99,7 @@
       "name": "dst_ip",
       "layer": "common",
       "type": "ip",
-      "value": "1.1.6.1",
+      "value": "192.0.2.8",
       "byte_length": 4
     },
     {
@@ -311,7 +311,7 @@
       "name": "host",
       "layer": "device",
       "type": "string",
-      "value": "01.cafe.ahnlab.com"
+      "value": "01.cafe.example.com"
     },
     {
       "field_id": 103046,

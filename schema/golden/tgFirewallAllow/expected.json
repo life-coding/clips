@@ -41,11 +41,11 @@
     "nat_id": "222",
     "ip_ver": "4",
     "dnat_type": "DNAT",
-    "dnat_ip": "210.16.108.194",
+    "dnat_ip": "192.0.2.32",
     "dnat_port": "11005",
     "detect_desc": "ICMP Ping of Death",
     "session_id": "262148",
-    "fqdn_id": "google.co.jp",
+    "fqdn_id": "example.com",
     "app_name": "IDS_Social",
     "pol_reverse": "0"
   },
@@ -155,7 +155,7 @@
       "name": "nat_dst_ip",
       "layer": "category:traffic",
       "type": "ip",
-      "value": "210.16.108.194",
+      "value": "192.0.2.32",
       "byte_length": 4
     },
     {
@@ -268,7 +268,7 @@
       "name": "fqdn_id",
       "layer": "device",
       "type": "string",
-      "value": "google.co.jp"
+      "value": "example.com"
     },
     {
       "field_id": 106070,

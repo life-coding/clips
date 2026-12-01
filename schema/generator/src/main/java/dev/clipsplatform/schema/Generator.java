@@ -45,7 +45,9 @@ public final class Generator {
         Path goDir = schemaDir.resolve("gen/go");
         new GoEmitter(registry).emit().forEach((name, body) -> files.put(goDir.resolve(name), body));
 
-        Path javaDir = schemaDir.resolve("generator/src/generated/java");
+        // 생성 Java는 별도 모듈(:schema:model)의 소스다. 생성기 의존성(Jackson)을 쓰는 쪽에
+        // 끌고 가지 않기 위해서다 (schema/gen/java/build.gradle.kts).
+        Path javaDir = schemaDir.resolve("gen/java/src/main/java");
         new JavaEmitter(registry).emit().forEach((name, body) -> files.put(javaDir.resolve(name), body));
 
         return files;

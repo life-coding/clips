@@ -23,6 +23,12 @@ class GeneratedArtifactsUpToDateTest {
     void committedArtifactsMatchContent() {
         Map<Path, String> generated = new Generator(Registry.load(TestSchema.schemaDir())).files();
         assertTrue(generated.size() >= 10, "생성물 수가 줄었다: " + generated.size());
+        // 생성 Java는 :schema:model 모듈의 소스 경로에 있어야 한다. 다른 곳에 쓰면 그 모듈이
+        // 낡은 코드를 컴파일하면서도 이 검사는 통과해 버린다 (작업 A2).
+        Path modelSources = TestSchema.schemaDir().resolve("gen/java/src/main/java");
+        assertTrue(generated.keySet().stream().anyMatch(f -> f.startsWith(modelSources)
+                        && f.toString().endsWith(".java")),
+                "생성 Java가 :schema:model 경로에 없다: " + modelSources);
         generated.forEach((file, expected) -> {
             assertTrue(Files.exists(file), "생성물이 커밋되지 않았다: " + file);
             assertEquals(expected, read(file),

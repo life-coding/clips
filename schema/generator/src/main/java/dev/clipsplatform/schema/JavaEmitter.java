@@ -6,10 +6,11 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Java 생성 코드를 만든다. 출력 위치는 {@code schema/generator/src/generated/java}이고 커밋한다.
+ * Java 생성 코드를 만든다. 출력 위치는 {@code schema/gen/java/src/main/java}(Gradle 모듈
+ * {@code :schema:model})이고 커밋한다.
  *
  * <p>Go 쪽과 **같은 내용**을 담는다. 두 언어 중 하나만 고치는 일을 막기 위해 같은 레지스트리에서
- * 같은 순서로 뽑는다. 쓰는 쪽은 {@code ingest/java}(흐름 E)와 {@code server/data-*}(흐름 F·H)다.
+ * 같은 순서로 뽑는다. 쓰는 쪽은 {@code services/ingest/java}(흐름 E)와 {@code services/server/data-*}(흐름 F·H)다.
  */
 final class JavaEmitter {
 
@@ -22,6 +23,28 @@ final class JavaEmitter {
             // 관련 문서: schema/README.md, ADR-0009(장비 중립성), spec/journal/record.proto
             package %s;
             """.formatted(PACKAGE);
+
+    /**
+     * :schema:model jar에 클래스패스 리소스로 넣는 콘텐츠 (작업 A2). 경로는 schema/ 기준이고,
+     * 클래스패스에서는 앞에 {@link #RESOURCE_ROOT}가 붙는다. 이 목록이 리소스 경로의 **단일 출처**다 —
+     * 생성되는 {@code SchemaResources}의 상수가 여기서 나온다.
+     *
+     * <p>파일을 jar에 넣는 일은 schema/gen/java/build.gradle.kts의 processResources가 원본 경로에서
+     * 한다(복사본을 두지 않는다). 두 목록이 어긋나면 :schema:model의 SchemaResourcesTest가 실패한다.
+     */
+    static final List<Resource> CLASSPATH_RESOURCES = List.of(
+            new Resource("FIELD_INDEX", "model/field-index.json",
+                    "질의에서 쓸 수 있는 이름 색인. kind: common | category | alias | device"),
+            new Resource("MODULE_ID", "dictionaries/module-id.json",
+                    "module_id 코드값 사전 (원천 159개 모듈 전체)"),
+            new Resource("DEVICE_TYPE", "dictionaries/device-type.json",
+                    "device_type 코드값 사전"));
+
+    /** 클래스패스 리소스의 최상위 디렉터리. 저장소의 schema/ 아래 상대 경로를 그대로 둔다. */
+    static final String RESOURCE_ROOT = "schema/";
+
+    record Resource(String constant, String schemaRelativePath, String description) {
+    }
 
     private final Registry registry;
 
@@ -36,6 +59,7 @@ final class JavaEmitter {
         files.put(DIR + "/Parsers.java", parsers());
         files.put(DIR + "/Dicts.java", dicts());
         files.put(DIR + "/CommonModel.java", commonModel());
+        files.put(DIR + "/SchemaResources.java", schemaResources());
         return files;
     }
 
@@ -515,6 +539,64 @@ final class JavaEmitter {
                     /** @return 빈 값이면 그런 이름의 사전이 없다 */
                     public static Optional<Dict> byName(String name) {
                         return Optional.ofNullable(DICTS.get(name));
+                    }
+                }
+                """);
+        return out.toString();
+    }
+
+    private String schemaResources() {
+        StringBuilder out = new StringBuilder(HEADER);
+        out.append("""
+
+                import java.io.InputStream;
+                import java.util.List;
+
+                /**
+                 * :schema:model jar에 클래스패스 리소스로 들어 있는 schema/ 콘텐츠의 경로.
+                 *
+                 * <p>경로는 클래스패스 루트 기준이고 앞에 '/'가 없다. 원본은 저장소의 같은 상대 경로
+                 * (앞의 "schema/"를 뗀 schema/ 아래)이고, 빌드가 원본에서 가져와 넣는다.
+                 * JSON 파싱은 쓰는 쪽 몫이다 — 이 모듈은 외부 의존성이 0이다.
+                 *
+                 * <p>스레드 안전: 상수뿐이고 {@link #open(String)}은 상태가 없다.
+                 */
+                public final class SchemaResources {
+
+                """);
+        StringBuilder all = new StringBuilder();
+        for (Resource resource : CLASSPATH_RESOURCES) {
+            out.append("    /** ").append(resource.description()).append(" (schema/")
+                    .append(resource.schemaRelativePath()).append("). */\n");
+            out.append("    public static final String ").append(resource.constant()).append(" = \"")
+                    .append(RESOURCE_ROOT).append(resource.schemaRelativePath()).append("\";\n\n");
+            all.append(all.isEmpty() ? "" : ", ").append(resource.constant());
+        }
+        out.append("    /** 위 경로 전체. 선언 순서다. */\n");
+        out.append("    public static final List<String> ALL = List.of(").append(all).append(");\n");
+        out.append("""
+
+                    private SchemaResources() {
+                    }
+
+                    /**
+                     * 리소스를 연다. 호출자가 닫는다.
+                     *
+                     * @param path 이 클래스의 상수 중 하나
+                     * @throws IllegalArgumentException path가 이 클래스의 상수가 아닐 때. 임의 경로를
+                     *         클래스패스에서 읽는 통로가 되지 않게 막는다
+                     * @throws IllegalStateException 리소스가 클래스패스에 없을 때 (빌드 구성 오류)
+                     */
+                    public static InputStream open(String path) {
+                        if (!ALL.contains(path)) {
+                            throw new IllegalArgumentException("SchemaResources의 경로가 아니다: " + path);
+                        }
+                        InputStream in = SchemaResources.class.getResourceAsStream("/" + path);
+                        if (in == null) {
+                            throw new IllegalStateException("클래스패스 리소스가 없다: " + path
+                                    + " — :schema:model에 의존하는지 본다");
+                        }
+                        return in;
                     }
                 }
                 """);

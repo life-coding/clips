@@ -50,7 +50,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"51482","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"도착지 IP","searchIndex":"dip","type":"ip","example":"185.135.88.81","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"도착지 IP","searchIndex":"dip","type":"ip","example":"192.0.2.1","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"도착지 포트","searchIndex":"dport","type":"string","example":"443","description":""}, 
 
@@ -86,7 +86,7 @@
 
       {"section":"data","fieldName":"dip_cc","displayName":"도착지 국가","searchIndex":"dipcc","type":"country","description":""}, 
 
-      {"section":"data","fieldName":"url","displayName":"url","searchIndex":"url","type":"string","example":"file-examples.com/storage/fe7502810367c61059aaa19/2017/02/file-sample_1MB.docx","description":"HTTP 프로토콜에서 탐지 시에만 존재"}, 
+      {"section":"data","fieldName":"url","displayName":"url","searchIndex":"url","type":"string","example":"example.com/storage/fe7502810367c61059aaa19/2017/02/file-sample_1MB.docx","description":"HTTP 프로토콜에서 탐지 시에만 존재"}, 
 
       {"section":"data","fieldName":"file_type","displayName":"파일 타입","searchIndex":"filetype","type":"string","example":"application/vnd.openxmlformats-officedocument.wordprocessingml","description":""}, 
 
@@ -270,7 +270,7 @@
 
       {"section":"data","fieldName":"module","displayName":"방어 모듈","searchIndex":"defensemodule","type":"string","example":"IPS","description":"모듈 구분 : IPS / Firewall / QoS / L2 Defence"}, 
 
-      {"section":"data","fieldName":"src_ip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"1.1.1.1","description":"IP"}, 
+      {"section":"data","fieldName":"src_ip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":"IP"}, 
 
       {"section":"data","fieldName":"src_country","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","example":"AU","description":"국가"}, 
 
@@ -360,9 +360,9 @@
 
       {"section":"data","fieldName":"dst_country","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","example":"KO","description":"목적지 국가"}, 
 
-      {"section":"data","fieldName":"src_service","displayName":"출발지 서비스","searchIndex":"sipservice","type":"string","example":"210.1.2.3","description":"서비스 출발지"}, 
+      {"section":"data","fieldName":"src_service","displayName":"출발지 서비스","searchIndex":"sipservice","type":"string","example":"192.0.2.3","description":"서비스 출발지"}, 
 
-      {"section":"data","fieldName":"dst_service","displayName":"목적지 서비스","searchIndex":"dipservice","type":"string","example":"gildong.hong@ahnlab.com","description":"서비스 목적지"}, 
+      {"section":"data","fieldName":"dst_service","displayName":"목적지 서비스","searchIndex":"dipservice","type":"string","example":"user1@example.com","description":"서비스 목적지"}, 
 
       {"section":"data","fieldName":"src_port","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"30213","description":"출발지 포트"}, 
 
@@ -414,13 +414,13 @@
 
       {"section":"data","fieldName":"vulnerability_id","displayName":"취약점 정보","searchIndex":"vulnerabilityid","type":"string","example":"1241","description":"탐지된 취약점 ID / vulnerability_id=1241 / policyipsdefaultsignature.json / { / ... / \"vulnerabilityId\": \"1241\", / ... }"}, 
 
-      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"Ahnlab.Jang","description":"출발지 사용자 ID"}, 
+      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"user9","description":"출발지 사용자 ID"}, 
 
       {"section":"data","fieldName":"suser_name","displayName":"출발지 사용자 이름","searchIndex":"susername","type":"string","example":"장안랩","description":"출발지 사용자 이름"}, 
 
       {"section":"data","fieldName":"suser_team","displayName":"출발지 사용자 부서","searchIndex":"suserteam","type":"string","example":"AIPS","description":"출발지 사용자 부서"}, 
 
-      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"Chulsoo.Kim","description":"목적지 사용자 ID"}, 
+      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"user10","description":"목적지 사용자 ID"}, 
 
       {"section":"data","fieldName":"duser_name","displayName":"목적지 사용자 이름","searchIndex":"dusername","type":"string","example":"김철수","description":"목적지 사용자 이름"}, 
 
@@ -516,11 +516,11 @@
 
       {"section":"data","fieldName":"src_mac","displayName":"출발지 MAC 주소","searchIndex":"sipmac","type":"string","example":"00:29:29:99:49:79","description":"출발지 MAC"}, 
 
-      {"section":"data","fieldName":"dst_ip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"203.133.167.81","description":"목적지 주소"}, 
+      {"section":"data","fieldName":"dst_ip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.4","description":"목적지 주소"}, 
 
       {"section":"data","fieldName":"dst_country","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","example":"KR","description":"목적지 국가"}, 
 
-      {"section":"data","fieldName":"src_service","displayName":"출발지 서비스","searchIndex":"sipservice","type":"string","example":"210.1.2.3","description":"real-ip에 대한 정보"}, 
+      {"section":"data","fieldName":"src_service","displayName":"출발지 서비스","searchIndex":"sipservice","type":"string","example":"192.0.2.3","description":"real-ip에 대한 정보"}, 
 
       {"section":"data","fieldName":"dst_service","displayName":"목적지 서비스","searchIndex":"dipservice","type":"string","example":"52822","description":"서비스 목적지"}, 
 
@@ -598,13 +598,13 @@
 
       {"section":"data","fieldName":"vulnerability_id","displayName":"취약점 정보","searchIndex":"vulnerabilityid","type":"string","example":"1241","description":"탐지된 취약점 ID"}, 
 
-      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"Ahnlab.Jang","description":"출발지 사용자 ID"}, 
+      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"user9","description":"출발지 사용자 ID"}, 
 
       {"section":"data","fieldName":"suser_name","displayName":"출발지 사용자 이름","searchIndex":"susername","type":"string","example":"김안랩","description":"출발지 사용자 이름"}, 
 
       {"section":"data","fieldName":"suser_team","displayName":"출발지 사용자 부서","searchIndex":"suserteam","type":"string","example":"AIPS","description":"출발지 사용자 부서"}, 
 
-      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"Chulsoo.Kim","description":"목적지 사용자 ID"}, 
+      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"user10","description":"목적지 사용자 ID"}, 
 
       {"section":"data","fieldName":"duser_name","displayName":"목적지 사용자 이름","searchIndex":"dusername","type":"string","example":"김철수","description":"목적지 사용자 이름"}, 
 
@@ -624,7 +624,7 @@
 
       {"section":"data","fieldName":"origin_filename","displayName":"파일 이름","searchIndex":"originfilename","type":"string","example":"168296.exe","description":"파일 이름"}, 
 
-      {"section":"data","fieldName":"file_reference","displayName":"파일 출처","searchIndex":"filereference","type":"string","example":"http: / 20.20.20.1/168296.exe","description":"파일 출처"}, 
+      {"section":"data","fieldName":"file_reference","displayName":"파일 출처","searchIndex":"filereference","type":"string","example":"http: / 192.0.2.5/168296.exe","description":"파일 출처"}, 
 
       {"section":"data","fieldName":"src_tep","displayName":"TEP 출발지 IP","searchIndex":"srctep","type":"string","example":"10.10.10.10","description":"vxlan, GTP 등 Inner packet 의 source IP"}, 
 
@@ -1538,11 +1538,11 @@
 
       {"section":"data","fieldName":"admin_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","example":"Manager","description":"관리자 ID"}, 
 
-      {"section":"data","fieldName":"admin_ip","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"1.1.1.1","description":"접속 IP"}, 
+      {"section":"data","fieldName":"admin_ip","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"192.0.2.2","description":"접속 IP"}, 
 
       {"section":"data","fieldName":"admin_level","displayName":"관리자 권한","searchIndex":"userlevel","type":"string","example":"SystemLevel","description":"시스템 관리자 등급, 기본시스템관리자/시스템관리자/Zone관리자/읽기 관리자/SystemLevel"}, 
 
-      {"section":"data","fieldName":"system_ip","displayName":"시스템 IP","searchIndex":"systemip","type":"ip","example":"1.1.1.1","description":"접속 장비 IP"}, 
+      {"section":"data","fieldName":"system_ip","displayName":"시스템 IP","searchIndex":"systemip","type":"ip","example":"192.0.2.2","description":"접속 장비 IP"}, 
 
       {"section":"data","fieldName":"category","displayName":"이벤트 종류","searchIndex":"eventtype","type":"string","example":"SYSTEM_RESOUCE","description":""}, 
 
@@ -1634,7 +1634,7 @@
 
       {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":"HA 상태 (OFF / MASTER / -MASTER / SLAVE / -SLAVE / SINGLE / -SINGLE / DOWN) (최대 10 Bytes)"}, 
 
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.1.1;192.168.1.2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,20.20.20.2:0"}, 
+      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.1.1;192.168.1.2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,192.0.2.45:0"}, 
 
       {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"long","example":"100","description":""}, 
 
@@ -1890,7 +1890,7 @@
 
     "description": "관리자가 GUI/CLI를 통해 로그인/로그아웃하거나 Zone별 QoS/DDoS 사용량 제한 정책 변경과 같은 설정을 변경할 때마다 남는 감사(audit) 로그로, 트래픽 검사 결과가 아니라 '관리자가 장비에 어떤 조작을 가했는지'만을 기록 대상으로 합니다. 무엇을 조작했는지는 description 필드에 사람이 읽을 수 있는 문장 형태로 기록되고, 누가(admin ip)·언제 조작했는지가 함께 남아 설정 변경 이력 추적과 계정 오남용 탐지에 쓰이는 핵심 감사 로그입니다.", 
 
-    "detail": "- description 컬럼에 관리자 로그인/로그아웃(예: \"관리자가 로그인했습니다 : apcadmin\"), Zone별 QoS/DDoS 사용량 제한 정책 변경(예: \"목적지 IP별 사용량 제한을 업데이트했습니다(Zone: Rate_Limit_by_QoS_DDOS, 목적지 IP: 1.1.13.4, 제한 사용량: 10Mbps, 제한 사용량 자동 해제: 사용, 제한 사용량 자동 해제 시간: 600초)\") 등 실제 수행된 조작 내용이 문장으로 기록된다.<br>- severity(로그 레벨: 0-unuse~5-critical)와 alert_id(1000~9999, 이벤트 경보 ID)로 조작의 심각도와 경보 발생 여부를 함께 확인한다.<br>- zone_name/zone_type/summary_type 컬럼은 QoS/DDoS Zone 정책이 변경된 경우에만 채워지며, 어떤 Zone에 대한 변경인지 식별하는 데 쓰인다.<br>- admin ip address/hostname 컬럼으로 조작을 수행한 관리자의 IP와 대상 장비를 식별할 수 있어, \"누가 언제 무엇을 바꿨는지\" 확인하는 보안 감사 용도로 활용한다.<br>- Zone별 QoS/DDoS Rate Limit 정책 변경 기록은 zone_name을 키로 필터 통계 로그·공격 탐지 로그와 함께 조회하면, 정책 변경 전후로 실제 차단/허용 트래픽량이 어떻게 달라졌는지 확인할 수 있다.<br>- 짧은 시간 안에 반복되는 관리자 로그인/로그아웃 기록은 비정상 계정 접근 여부를 점검하는 감사 추적 단서로 활용할 수 있다.", 
+    "detail": "- description 컬럼에 관리자 로그인/로그아웃(예: \"관리자가 로그인했습니다 : apcadmin\"), Zone별 QoS/DDoS 사용량 제한 정책 변경(예: \"목적지 IP별 사용량 제한을 업데이트했습니다(Zone: Rate_Limit_by_QoS_DDOS, 목적지 IP: 192.0.2.53, 제한 사용량: 10Mbps, 제한 사용량 자동 해제: 사용, 제한 사용량 자동 해제 시간: 600초)\") 등 실제 수행된 조작 내용이 문장으로 기록된다.<br>- severity(로그 레벨: 0-unuse~5-critical)와 alert_id(1000~9999, 이벤트 경보 ID)로 조작의 심각도와 경보 발생 여부를 함께 확인한다.<br>- zone_name/zone_type/summary_type 컬럼은 QoS/DDoS Zone 정책이 변경된 경우에만 채워지며, 어떤 Zone에 대한 변경인지 식별하는 데 쓰인다.<br>- admin ip address/hostname 컬럼으로 조작을 수행한 관리자의 IP와 대상 장비를 식별할 수 있어, \"누가 언제 무엇을 바꿨는지\" 확인하는 보안 감사 용도로 활용한다.<br>- Zone별 QoS/DDoS Rate Limit 정책 변경 기록은 zone_name을 키로 필터 통계 로그·공격 탐지 로그와 함께 조회하면, 정책 변경 전후로 실제 차단/허용 트래픽량이 어떻게 달라졌는지 확인할 수 있다.<br>- 짧은 시간 안에 반복되는 관리자 로그인/로그아웃 기록은 비정상 계정 접근 여부를 점검하는 감사 추적 단서로 활용할 수 있다.", 
 
     "logFormat": { 
 
@@ -1946,7 +1946,7 @@
 
       {"section":"data","fieldName":"summary_type","displayName":"Zone 요약 유형","searchIndex":"summarytype","type":"string","mapper":"SummarytypeMapper","example":"1","description":"개별 Zone (0), Total Zone (1), IPv4 Total(1), IPv6 Total(1)"}, 
 
-      {"section":"data","fieldName":"user_addr","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"172.122.10.10","description":"사용자 IP 주소 (IPv6 가능)"}, 
+      {"section":"data","fieldName":"user_addr","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"192.0.2.6","description":"사용자 IP 주소 (IPv6 가능)"}, 
 
       {"section":"data","fieldName":"hostname","displayName":"호스트 이름","searchIndex":"hostname","type":"string","example":"dpx-01","description":"호스트 이름"} 
 
@@ -2398,11 +2398,11 @@
 
       {"section":"data","fieldName":"proto","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"3.3.4.3","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.7","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"1334","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"1.1.6.1","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.8","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"50","description":""}, 
 
@@ -2466,7 +2466,7 @@
 
       {"section":"data","fieldName":"method","displayName":"요청 방식","searchIndex":"httpmethod","type":"string","example":"GET","description":"패킷의 HTTP 요청라인의 Method (GET, HEAD, POST, PUT, DELETE, CONNECT, OPTIONS, TRACE 중 하나)"}, 
 
-      {"section":"data","fieldName":"host","displayName":"Host","searchIndex":"httphost","type":"string","example":"01.cafe.ahnlab.com","description":"패킷의 HTTP 헤더 중 \"Host: \" 필드 값"}, 
+      {"section":"data","fieldName":"host","displayName":"Host","searchIndex":"httphost","type":"string","example":"01.cafe.example.com","description":"패킷의 HTTP 헤더 중 \"Host: \" 필드 값"}, 
 
       {"section":"data","fieldName":"path","displayName":"Path","searchIndex":"httppath","type":"string","example":"BlogHome.nhn?directoryNo=0&currentPage=1&groupId=0","description":"패킷의 요청라인 문자열 중 URL에 기록된 마지막 Entry"}, 
 
@@ -3396,7 +3396,7 @@
 
       {"section":"data","fieldName":"duration","displayName":"세션 유지 시간","searchIndex":"duration","type":"string","example":"10540","description":""}, 
 
-      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"912.168.10.0","description":""}, 
+      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.10.0","description":""}, 
 
       {"section":"data","fieldName":"mask","searchIndex":"","type":"string","example":"24","description":""}, 
 
@@ -6030,9 +6030,9 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"17","description":"IP Protocol"}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"1.1.1.1","description":"Src IP"}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":"Src IP"}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"2.1.1.1","description":"Dst IP"}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.9","description":"Dst IP"}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"456","description":"Dst Port"}, 
 
@@ -6250,9 +6250,9 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"17","description":"IP Protocol"}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"1.1.1.1","description":"Src IP"}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":"Src IP"}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"2.1.1.1","description":"Dst IP"}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.9","description":"Dst IP"}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"456","description":"Dst Port"}, 
 
@@ -6598,7 +6598,7 @@
 
     "description": "관리자가 IP/객체(DB) 등록·삭제, 정책 적용 등 설정을 변경했을 때와 CPU·메모리 사용량 임계치 초과 같은 장비 내부 경보가 발생했을 때 남는 System 카테고리의 이벤트 로그로, description 필드에 어떤 이벤트가 발생했는지 문장으로 기록됩니다. db_id/db_name·policy_id/policy_name으로 어떤 객체·정책이 변경되었는지, alert_id/event_log_level로 어떤 경보가 어느 심각도로 발생했는지 확인할 수 있어, 설정 변경 이력 추적과 장비 리소스 임계치 경보 모니터링에 함께 활용됩니다.", 
 
-    "detail": "- action(이벤트 로그 타입)과 description(예: \"IPv4 주소 객체를 추가했습니다(이름: test, 종류: HOST, IPv4 주소: 1.1.1.1, CIDR: 32, Zone: ANY, 인터페이스: all, 설명: -).\", \"정책을 적용했습니다.\", \"CPU 경보기준을 초과했습니다(사용량: 2%, 지속시간: 10초).\")으로 실제 발생한 이벤트 내용을 문장 형태로 확인한다.<br>- db_id/db_name 컬럼은 IP/객체 등 DB(주소록 등)가 추가·수정·삭제될 때 채워지고(예: db_name=\"addr\"), policy_id/policy_name은 정책 적용·변경 이벤트에서 채워진다.<br>- alert_id 컬럼은 CPU/메모리 등 임계치 초과 같은 장비 내부 경보 이벤트에서만 값이 채워지며, 이때 admin_id/admin_ip_address는 비어 있어 관리자 조작이 아닌 시스템 자체 이벤트임을 구분할 수 있다.<br>- event_log_level(1-DEBUG~5-CRITICAL)로 이벤트의 심각도를 확인하며, 임계치 초과 같은 경보성 이벤트는 3-WARNING 이상으로 기록된다.<br>- admin_id/admin_ip_address가 채워진 이벤트는 관리자가 직접 수행한 설정 변경을, 비어 있는 이벤트는 시스템이 자동으로 감지한 상태 변화(임계치 초과 등)임을 구분하는 기준으로 쓴다.<br>- module_flag(기능 구분)로 어떤 기능 모듈에서 발생한 이벤트인지, host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생했는지 식별한다.<br>- 관리자 로그(2301)와 함께 조회하면 관리자가 로그인한 이후 어떤 설정 변경(2302)을 수행했는지 시간순으로 재구성할 수 있고, CPU 경보 같은 시스템 이벤트가 반복되면 시스템 사용량 로그(2501)와 함께 확인해 실제 자원 사용률 추이와 임계치 초과 시점이 일치하는지 교차 검증한다.", 
+    "detail": "- action(이벤트 로그 타입)과 description(예: \"IPv4 주소 객체를 추가했습니다(이름: test, 종류: HOST, IPv4 주소: 192.0.2.2, CIDR: 32, Zone: ANY, 인터페이스: all, 설명: -).\", \"정책을 적용했습니다.\", \"CPU 경보기준을 초과했습니다(사용량: 2%, 지속시간: 10초).\")으로 실제 발생한 이벤트 내용을 문장 형태로 확인한다.<br>- db_id/db_name 컬럼은 IP/객체 등 DB(주소록 등)가 추가·수정·삭제될 때 채워지고(예: db_name=\"addr\"), policy_id/policy_name은 정책 적용·변경 이벤트에서 채워진다.<br>- alert_id 컬럼은 CPU/메모리 등 임계치 초과 같은 장비 내부 경보 이벤트에서만 값이 채워지며, 이때 admin_id/admin_ip_address는 비어 있어 관리자 조작이 아닌 시스템 자체 이벤트임을 구분할 수 있다.<br>- event_log_level(1-DEBUG~5-CRITICAL)로 이벤트의 심각도를 확인하며, 임계치 초과 같은 경보성 이벤트는 3-WARNING 이상으로 기록된다.<br>- admin_id/admin_ip_address가 채워진 이벤트는 관리자가 직접 수행한 설정 변경을, 비어 있는 이벤트는 시스템이 자동으로 감지한 상태 변화(임계치 초과 등)임을 구분하는 기준으로 쓴다.<br>- module_flag(기능 구분)로 어떤 기능 모듈에서 발생한 이벤트인지, host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생했는지 식별한다.<br>- 관리자 로그(2301)와 함께 조회하면 관리자가 로그인한 이후 어떤 설정 변경(2302)을 수행했는지 시간순으로 재구성할 수 있고, CPU 경보 같은 시스템 이벤트가 반복되면 시스템 사용량 로그(2501)와 함께 확인해 실제 자원 사용률 추이와 임계치 초과 시점이 일치하는지 교차 검증한다.", 
 
     "logFormat": { 
 
@@ -6640,7 +6640,7 @@
 
       {"section":"data","fieldName":"interface","displayName":"인터페이스","searchIndex":"interface","type":"문자열","description":"사용하지 않음"}, 
 
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IPv4 주소 객체를 삭제했습니다(이름: 5.5.5.5).","description":"이벤트 로그 내용"}, 
+      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IPv4 주소 객체를 삭제했습니다(이름: 192.0.2.10).","description":"이벤트 로그 내용"}, 
 
       {"section":"data","fieldName":"csc_institution_code","displayName":"CSC 기관 코드","searchIndex":"csc_institution_code","type":"문자열","example":"csc_code","description":"안전 센터 연동 기관 코드"}, 
 
@@ -6666,7 +6666,7 @@
 
     "description": "사이트 간 IPSec VPN 터널에서 IKE/IPSec SA 협상, 원격 게이트웨이 응답 등 VPN 연결 상태가 변경될 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 협상 성공·실패 원인이 문장으로 기록됩니다. remote_id/remote_ip_address로 어떤 원격 게이트웨이와의 터널인지, type/result로 어떤 상태 이벤트가 성공·실패했는지 확인할 수 있어, VPN 터널 장애 원인 분석과 연결 안정성 모니터링에 활용됩니다.", 
 
-    "detail": "- type(로그 타입, 예: IKE SA 협상/IPSec SA 협상/게이트웨이 응답 없음)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"IKE SA 협상에 실패했습니다(원격 게이트웨이: 20.0.0.37, 설명: Timed out, 오류 번호: 0x10004).\", \"IPSec VPN 게이트웨이(20.0.0.37)로부터 응답이 없습니다.\")로 협상 실패 원인(타임아웃, 오류 번호 등)을 문장으로 확인한다.<br>- remote_id/remote_ip_address로 어떤 원격 게이트웨이(터널 상대방)와의 연결인지 식별한다.<br>- module_flag(로그 타입 구분)로 VPN 상태 로그(2401)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 IKE/IPSec SA 협상 실패나 응답 없음이 반복되면 원격 게이트웨이 장애 또는 회선 단절로 의심하고, IPSec VPN 터널별 트래픽 로그(2508)·터널 수 로그(2509)와 함께 조회해 실제 터널이 끊어져 트래픽이 0으로 떨어졌는지 교차 확인한다.", 
+    "detail": "- type(로그 타입, 예: IKE SA 협상/IPSec SA 협상/게이트웨이 응답 없음)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"IKE SA 협상에 실패했습니다(원격 게이트웨이: 192.0.2.54, 설명: Timed out, 오류 번호: 0x10004).\", \"IPSec VPN 게이트웨이(192.0.2.54)로부터 응답이 없습니다.\")로 협상 실패 원인(타임아웃, 오류 번호 등)을 문장으로 확인한다.<br>- remote_id/remote_ip_address로 어떤 원격 게이트웨이(터널 상대방)와의 연결인지 식별한다.<br>- module_flag(로그 타입 구분)로 VPN 상태 로그(2401)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 IKE/IPSec SA 협상 실패나 응답 없음이 반복되면 원격 게이트웨이 장애 또는 회선 단절로 의심하고, IPSec VPN 터널별 트래픽 로그(2508)·터널 수 로그(2509)와 함께 조회해 실제 터널이 끊어져 트래픽이 0으로 떨어졌는지 교차 확인한다.", 
 
     "logFormat": { 
 
@@ -6694,9 +6694,9 @@
 
       {"section":"data","fieldName":"remote_id","displayName":"원격 게이트웨이 아이디","searchIndex":"remote_id","type":"문자열","description":"원격 게이트웨이 ID"}, 
 
-      {"section":"data","fieldName":"remote_ip_address","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_ip_address","type":"ip 타입","example":"30.0.0.22","description":"원격 게이트웨이 IP"}, 
+      {"section":"data","fieldName":"remote_ip_address","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_ip_address","type":"ip 타입","example":"192.0.2.11","description":"원격 게이트웨이 IP"}, 
 
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IPSec SA 협상에 실패했습니다(원격 게이트웨이: 30.0.0.22, 설명: Timed out, 오류 번호: 0x10004).","description":"설명"} 
+      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IPSec SA 협상에 실패했습니다(원격 게이트웨이: 192.0.2.11, 설명: Timed out, 오류 번호: 0x10004).","description":"설명"} 
 
     ] 
 
@@ -6872,7 +6872,7 @@
 
     "description": "AhnLab 경량 VPN(LW VPN, Light Weight VPN) 터널의 연결 요청·게이트웨이 무응답·터널 삭제 등 상태 변화가 발생할 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 원격 게이트웨이·공개키·DPD 설정 등 터널 연결 상세 정보가 문장으로 기록됩니다. initiator_id/responder_id/remote_ip_address로 어떤 피어 간 터널인지, type/result로 어떤 상태 이벤트가 어떻게 처리됐는지 확인할 수 있어, LW VPN 터널 연결 장애 원인 분석에 활용됩니다.", 
 
-    "detail": "- type(로그 타입, 예: 터널 삭제/게이트웨이 무응답/IP 요청)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"Light Weight VPN 게이트웨이로부터 응답이 없습니다. (이름: lwvpn_init, 인터페이스: lwvpn_initiator, 원격 게이트웨이(IP: 20.0.0.37, 포트: 51820), 원격 공개키: ..., 원격 LW VPN 장비 아이디: d0be72d7)\", \"Light Weight VPN 터널을 삭제했습니다. (...DPD(DPD 검사 주기: 10, DPD 검사 횟수: 5), 키 협상 주기(분): 30, 원격 서브네트워크(30.0.0.0/24))\")로 터널 이름·원격 게이트웨이 IP/포트·공개키·DPD(Dead Peer Detection) 설정·키 협상 주기·원격 서브넷 등 연결 상세 정보를 확인한다.<br>- initiator_id/responder_id로 터널 연결을 개시(initiator)한 쪽과 응답(responder)한 쪽의 식별자를 구분하고, remote_ip_address로 원격 게이트웨이 IP를 확인한다.<br>- module_flag(로그 타입 구분)로 LW VPN 상태 로그(2404)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 게이트웨이 무응답이나 터널 삭제가 반복되면 원격 피어 장애 또는 DPD 검사 주기·횟수 설정에 따른 세션 정리로 의심하고, IPSec VPN 상태 로그(2401)·LW VPN 트래픽(2513)·LW VPN 터널 수 로그(2514)와 함께 조회해 실제 터널 단절이 트래픽 감소로 이어졌는지 교차 확인한다.", 
+    "detail": "- type(로그 타입, 예: 터널 삭제/게이트웨이 무응답/IP 요청)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"Light Weight VPN 게이트웨이로부터 응답이 없습니다. (이름: lwvpn_init, 인터페이스: lwvpn_initiator, 원격 게이트웨이(IP: 192.0.2.54, 포트: 51820), 원격 공개키: ..., 원격 LW VPN 장비 아이디: d0be72d7)\", \"Light Weight VPN 터널을 삭제했습니다. (...DPD(DPD 검사 주기: 10, DPD 검사 횟수: 5), 키 협상 주기(분): 30, 원격 서브네트워크(192.0.2.55/24))\")로 터널 이름·원격 게이트웨이 IP/포트·공개키·DPD(Dead Peer Detection) 설정·키 협상 주기·원격 서브넷 등 연결 상세 정보를 확인한다.<br>- initiator_id/responder_id로 터널 연결을 개시(initiator)한 쪽과 응답(responder)한 쪽의 식별자를 구분하고, remote_ip_address로 원격 게이트웨이 IP를 확인한다.<br>- module_flag(로그 타입 구분)로 LW VPN 상태 로그(2404)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 게이트웨이 무응답이나 터널 삭제가 반복되면 원격 피어 장애 또는 DPD 검사 주기·횟수 설정에 따른 세션 정리로 의심하고, IPSec VPN 상태 로그(2401)·LW VPN 트래픽(2513)·LW VPN 터널 수 로그(2514)와 함께 조회해 실제 터널 단절이 트래픽 감소로 이어졌는지 교차 확인한다.", 
 
     "logFormat": { 
 
@@ -6898,13 +6898,13 @@
 
       {"section":"data","fieldName":"result","displayName":"결과","searchIndex":"result","type":"숫자","example":"1","description":"결과"}, 
 
-      {"section":"data","fieldName":"initiator_id","displayName":"initiator 아이디","searchIndex":"initiator_id","type":"문자열","example":"20.0.0.12","description":"initiator ID"}, 
+      {"section":"data","fieldName":"initiator_id","displayName":"initiator 아이디","searchIndex":"initiator_id","type":"문자열","example":"192.0.2.12","description":"initiator ID"}, 
 
-      {"section":"data","fieldName":"responder_id","displayName":"responder 아이디","searchIndex":"responder_id","type":"문자열","example":"30.0.0.22","description":"responder ID"}, 
+      {"section":"data","fieldName":"responder_id","displayName":"responder 아이디","searchIndex":"responder_id","type":"문자열","example":"192.0.2.11","description":"responder ID"}, 
 
-      {"section":"data","fieldName":"remote_ip_address","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_ip_address","type":"ip 타입","example":"30.0.0.22","description":"원격 게이트웨이 IP"}, 
+      {"section":"data","fieldName":"remote_ip_address","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_ip_address","type":"ip 타입","example":"192.0.2.11","description":"원격 게이트웨이 IP"}, 
 
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IP를 요청했습니다. (이름: test-lwvpn, 원격 게이트웨이: (30.0.0.22:51822), 정책 교환 게이트웨이: (30.0.0.22:51822))","description":"설명"} 
+      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"문자열","example":"IP를 요청했습니다. (이름: test-lwvpn, 원격 게이트웨이: (192.0.2.11:51822), 정책 교환 게이트웨이: (192.0.2.11:51822))","description":"설명"} 
 
     ] 
 
@@ -7022,13 +7022,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"US","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"30.30.30.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.13","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"0","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"71.71.71.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.14","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"0","description":"목적지 포트 정보"}, 
 
@@ -7092,7 +7092,7 @@
 
       {"section":"data","fieldName":"csc_equipment_code","displayName":"기관 장비 식별코드","searchIndex":"csc_equipment_code","type":"문자열","description":"trueBlue1.1.2.H3 안전 센터 연동 기관 장비 식별 코드"}, 
 
-      {"section":"data","fieldName":"csc_equipment_ip","displayName":"기관 장비 관리 IP","searchIndex":"csc_equipment_Ip","type":"ip 타입","example":"1.1.1.1","description":"trueBlue1.1.2.H3 안전 센터 연동 기관 장비 IP"} 
+      {"section":"data","fieldName":"csc_equipment_ip","displayName":"기관 장비 관리 IP","searchIndex":"csc_equipment_Ip","type":"ip 타입","example":"192.0.2.2","description":"trueBlue1.1.2.H3 안전 센터 연동 기관 장비 IP"} 
 
     ] 
 
@@ -7150,7 +7150,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"US","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"8.8.8.8","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.15","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"53","description":"출발지 포트 정보"}, 
 
@@ -7274,7 +7274,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"55675","description":"출발지 포트 정보"}, 
 
@@ -7364,13 +7364,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"59881","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"8.8.8.8","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.15","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"53","description":"목적지 포트 정보"}, 
 
@@ -7378,13 +7378,13 @@
 
       {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"문자열","example":"domain","description":"서비스 이름 출력"}, 
 
-      {"section":"data","fieldName":"detect_information","displayName":"탐지 정보","searchIndex":"detect_information","type":"문자열","example":"naver.com -> 2.2.3.3","description":"DNS필터 사설 IP 검사 로그에 탐지한 IP 출력 / DNS필터 인터넷탐지로그 탐지 시 정보 출력 / DNS필터 대리응답, 세이프 서치에 표기 IP 형식 변경"}, 
+      {"section":"data","fieldName":"detect_information","displayName":"탐지 정보","searchIndex":"detect_information","type":"문자열","example":"example.com -> 192.0.2.17","description":"DNS필터 사설 IP 검사 로그에 탐지한 IP 출력 / DNS필터 인터넷탐지로그 탐지 시 정보 출력 / DNS필터 대리응답, 세이프 서치에 표기 IP 형식 변경"}, 
 
       {"section":"data","fieldName":"detect_type","displayName":"탐지 방법","searchIndex":"detect_type","type":"숫자","mapper":"DetectTypeMapper","example":"300","description":"탐지 방법 정의"}, 
 
       {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"숫자","mapper":"SeverityMapper","example":"4","description":"Content Filter는 위험도 고정 / SEVERITY_LEVEL_LOW / in log_ahnsendlog.h"}, 
 
-      {"section":"data","fieldName":"proxy","displayName":"프록시","searchIndex":"proxy","type":"문자열","example":"naver.com","description":"프록시 프로파일 명"}, 
+      {"section":"data","fieldName":"proxy","displayName":"프록시","searchIndex":"proxy","type":"문자열","example":"example.com","description":"프록시 프로파일 명"}, 
 
       {"section":"data","fieldName":"csc_institution_code","displayName":"기관 코드","searchIndex":"csc_institution_code","type":"문자열","example":"csc_code","description":"안전 센터 연동된 기관 코드"}, 
 
@@ -7394,7 +7394,7 @@
 
       {"section":"data","fieldName":"sub_reason","displayName":"차단 이유","searchIndex":"sub_reason","type":"숫자","mapper":"FwSubReasonMapper","description":""}, 
 
-      {"section":"data","fieldName":"domain","displayName":"도메인","searchIndex":"domain","type":"문자열","example":"naver.com","description":"접속한 도메인 명"} 
+      {"section":"data","fieldName":"domain","displayName":"도메인","searchIndex":"domain","type":"문자열","example":"example.com","description":"접속한 도메인 명"} 
 
     ] 
 
@@ -7458,7 +7458,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"US","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"50670","description":"출발지 포트 정보"}, 
 
@@ -7490,9 +7490,9 @@
 
       {"section":"data","fieldName":"email_subject","displayName":"메일 제목","searchIndex":"email_subject","type":"문자열","example":"subject","description":"탐지한 메일의 제목"}, 
 
-      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@test.com","description":"탐지한 메일의 보내는 사람"}, 
+      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@example.com","description":"탐지한 메일의 보내는 사람"}, 
 
-      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@test.com","description":"탐지한 메일의 받는 사람"}, 
+      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@example.com","description":"탐지한 메일의 받는 사람"}, 
 
       {"section":"data","fieldName":"protocol_type","displayName":"프로토콜 타입","searchIndex":"protocol_type","type":"숫자","mapper":"ProtocolTypeMapper","example":"2","description":"프로토콜 타입 정의"}, 
 
@@ -7570,7 +7570,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"62664","description":"출발지 포트 정보"}, 
 
@@ -7594,9 +7594,9 @@
 
       {"section":"data","fieldName":"email_subject","displayName":"메일 제목","searchIndex":"email_subject","type":"문자열","example":"mail_subject","description":"메일 제목"}, 
 
-      {"section":"data","fieldName":"email_from_address","displayName":"메일 송신자 / 보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"messi@ahnlab.local","description":"메일 송신자 / 보내는 사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_from_address","displayName":"메일 송신자 / 보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"user2@example.com","description":"메일 송신자 / 보내는 사람 메일 주소"}, 
 
-      {"section":"data","fieldName":"email_to_address","displayName":"메일 수신자 / 받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"messi@ahnlab.local","description":"메일 수신자 / 받는 사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_to_address","displayName":"메일 수신자 / 받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"user2@example.com","description":"메일 수신자 / 받는 사람 메일 주소"}, 
 
       {"section":"data","fieldName":"email_size","displayName":"메일 크기","searchIndex":"email_size","type":"숫자","example":"4195","description":"메일 크기"}, 
 
@@ -7674,13 +7674,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"50926","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"IE","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"31.13.82.36","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.18","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"443","description":"목적지 포트 정보"}, 
 
@@ -7688,7 +7688,7 @@
 
       {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"문자열","example":"https","description":"서비스 이름 출력"}, 
 
-      {"section":"data","fieldName":"hcip","displayName":"X-Forwarded-For","searchIndex":"hcip","type":"문자열","example":"1.1.1.1","description":"프록시나 로드밸런서를 거치기 전 원래 클라이언트의 IP 주소"}, 
+      {"section":"data","fieldName":"hcip","displayName":"X-Forwarded-For","searchIndex":"hcip","type":"문자열","example":"192.0.2.2","description":"프록시나 로드밸런서를 거치기 전 원래 클라이언트의 IP 주소"}, 
 
       {"section":"data","fieldName":"detect_information","displayName":"탐지 정보","searchIndex":"detect_information","type":"문자열","example":"카테고리 기반 URL (검색엔진/포털)","description":"탐지 정보"}, 
 
@@ -7700,7 +7700,7 @@
 
       {"section":"data","fieldName":"protocol_type","displayName":"프로토콜 타입","searchIndex":"protocol_type","type":"숫자","mapper":"ProtocolTypeMapper","description":"프로토콜 타입 정의"}, 
 
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"facebook.com","description":"탐지한 사이트 URL"}, 
+      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"example.com","description":"탐지한 사이트 URL"}, 
 
       {"section":"data","fieldName":"csc_institution_code","displayName":"기관 코드","searchIndex":"csc_institution_code","type":"문자열","example":"csc_code","description":"안전 센터 연동한 기관 코드"}, 
 
@@ -7772,13 +7772,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"51156","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"BG","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"91.215.152.126","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.19","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"443","description":"목적지 포트 정보"}, 
 
@@ -7796,7 +7796,7 @@
 
       {"section":"data","fieldName":"protocol_type","displayName":"프로토콜 타입","searchIndex":"protocol_type","type":"숫자","mapper":"ProtocolTypeMapper","description":"프로토콜 타입 정의"}, 
 
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"smallsrv.com/30634/shttps_mg.exe","description":"탐지된 사이트 url"}, 
+      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"example.com/30634/shttps_mg.exe","description":"탐지된 사이트 url"}, 
 
       {"section":"data","fieldName":"csc_institution_code","displayName":"기관 코드","searchIndex":"csc_institution_code","type":"문자열","example":"csc_code","description":"안전 센터 연동한 기관 코드"}, 
 
@@ -7868,13 +7868,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"51222","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"BG","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"78.90.35.2","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.20","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"80","description":"목적지 포트 정보"}, 
 
@@ -7986,7 +7986,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"55519","description":"출발지 포트 정보"}, 
 
@@ -8082,7 +8082,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"55506","description":"출발지 포트 정보"}, 
 
@@ -8114,9 +8114,9 @@
 
       {"section":"data","fieldName":"email_subject","displayName":"메일 제목","searchIndex":"email_subject","type":"문자열","example":"subject","description":"탐지한 메일 제목 (이메일 탐지 시)"}, 
 
-      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@test.com","description":"탐지한 메일 보내는 사람 주소 (이메일 탐지 시)"}, 
+      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@example.com","description":"탐지한 메일 보내는 사람 주소 (이메일 탐지 시)"}, 
 
-      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@test.com","description":"탐지한 메일 받는 사람 주소 (이메일 탐지 시)"}, 
+      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@example.com","description":"탐지한 메일 받는 사람 주소 (이메일 탐지 시)"}, 
 
       {"section":"data","fieldName":"protocol_type","displayName":"프로토콜 타입","searchIndex":"protocol_type","type":"숫자","mapper":"ProtocolTypeMapper","example":"2","description":"프로토콜 타입 정의"}, 
 
@@ -8192,13 +8192,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"1557","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"71.71.71.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.14","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"0","description":"목적지 포트 정보"}, 
 
@@ -8314,7 +8314,7 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"AU","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"1.0.0.3","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.16","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"55675","description":"출발지 포트 정보"}, 
 
@@ -8410,13 +8410,13 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"52321","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"8.8.8.8","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.15","description":"목적지 주소 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"433","description":"목적지 포트 정보"}, 
 
@@ -8446,15 +8446,15 @@
 
       {"section":"data","fieldName":"email_subject","displayName":"메일 제목","searchIndex":"email_subject","type":"문자열","example":"subject","description":"탐지된 메일 명"}, 
 
-      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@test.com","description":"탐지된 보내는 사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_from_address","displayName":"보내는 사람 메일 주소","searchIndex":"email_from_address","type":"문자열","example":"sender@example.com","description":"탐지된 보내는 사람 메일 주소"}, 
 
-      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@test.com","description":"탐지된 받는사람 메일 주소"}, 
+      {"section":"data","fieldName":"email_to_address","displayName":"받는 사람 메일 주소","searchIndex":"email_to_address","type":"문자열","example":"receiver@example.com","description":"탐지된 받는사람 메일 주소"}, 
 
       {"section":"data","fieldName":"email_size","displayName":"메일 크기","searchIndex":"email_size","type":"숫자","example":"128","description":"탐지된 메일 크기"}, 
 
       {"section":"data","fieldName":"protocol_type","displayName":"프로토콜 타입","searchIndex":"protocol_type","type":"숫자","mapper":"ProtocolTypeMapper","example":"2","description":"탐지된 프로토콜 타입"}, 
 
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"detectportal.firefox.com/success.txt","description":"탐지된 URL"}, 
+      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"문자열","example":"detectportal.example.com/success.txt","description":"탐지된 URL"}, 
 
       {"section":"data","fieldName":"md5","displayName":"MD5 HASH","searchIndex":"md5","type":"문자열","example":"ae780585f49b94ce1444eb7d28906123","description":"탐지된 파일의 MD5 HASH"}, 
 
@@ -8522,7 +8522,7 @@
 
       {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"문자열","description":"HA 상태"}, 
 
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"문자열","example":"192.168.82.173|0;70.70.70.254|0;71.71.71.254|0;1.1.1.2|0","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0)"}, 
+      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"문자열","example":"192.168.82.173|0;192.0.2.22|0;192.0.2.23|0;192.0.2.24|0","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0)"}, 
 
       {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"숫자","example":"72958","description":"전체 RX 트래픽"}, 
 
@@ -9166,9 +9166,9 @@
 
       {"section":"data","fieldName":"outbound_spi","displayName":"Outbount spi","searchIndex":"outbound_spi","type":"문자열","example":"0x459d3f9d","description":"원격 SPI"}, 
 
-      {"section":"data","fieldName":"local_gateway","displayName":"로컬 게이트웨이","searchIndex":"local_gateway","type":"ip 타입","example":"20.0.0.12","description":"로컬 게이트웨이"}, 
+      {"section":"data","fieldName":"local_gateway","displayName":"로컬 게이트웨이","searchIndex":"local_gateway","type":"ip 타입","example":"192.0.2.12","description":"로컬 게이트웨이"}, 
 
-      {"section":"data","fieldName":"remote_gateway","displayName":"원격 게이트웨이","searchIndex":"remote_gateway","type":"ip 타입","example":"30.0.0.22","description":"원격 게이트웨이"}, 
+      {"section":"data","fieldName":"remote_gateway","displayName":"원격 게이트웨이","searchIndex":"remote_gateway","type":"ip 타입","example":"192.0.2.11","description":"원격 게이트웨이"}, 
 
       {"section":"data","fieldName":"rx_bytes","displayName":"수신 데이터","searchIndex":"rx_bytes","type":"숫자","example":"16176","description":"수신 데이터"}, 
 
@@ -9440,7 +9440,7 @@
 
       {"section":"data","fieldName":"remote_gateway_public_key","displayName":"원격 게이트웨이 공개키","searchIndex":"remote_gateway_public_key","type":"문자열","example":"MSM9/EivtQHG8kF0Bdp2riRET0A4QVmVQ5lxM04wRj4=","description":"원격 게이트웨이 공개키"}, 
 
-      {"section":"data","fieldName":"remote_gateway_ip","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_gateway_ip","type":"문자열","example":"30.0.0.22","description":"원격 게이트웨이 ip"}, 
+      {"section":"data","fieldName":"remote_gateway_ip","displayName":"원격 게이트웨이 아이피","searchIndex":"remote_gateway_ip","type":"문자열","example":"192.0.2.11","description":"원격 게이트웨이 ip"}, 
 
       {"section":"data","fieldName":"policy_name","displayName":"LW VPN 정책명","searchIndex":"policy_name","type":"문자열","example":"test-lwvpn","description":"LW VPN 정책명"}, 
 
@@ -9568,21 +9568,21 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.10","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.25","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"출발지 공인 IP 정보"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"출발지 공인 IP 정보"}, 
 
       {"section":"data","fieldName":"source_cloud_name","displayName":"출발지 클라우드 이름","searchIndex":"source_cloud_name","type":"문자열","example":"src_cloud","description":"출발지 클라우드 객체 이름"}, 
 
       {"section":"data","fieldName":"user_id","displayName":"사용자 ID","searchIndex":"user_id","type":"문자열","example":"user","description":"인지된 사용자 아이디"}, 
 
-      {"section":"data","fieldName":"source_domain_name","displayName":"출발지 FQDN","searchIndex":"source_domain_name","type":"문자열","example":"src.com","description":"출발지 FQDN (객체명)"}, 
+      {"section":"data","fieldName":"source_domain_name","displayName":"출발지 FQDN","searchIndex":"source_domain_name","type":"문자열","example":"example.com","description":"출발지 FQDN (객체명)"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"55118","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"source_nat_country_code","displayName":"SNAT 국가","searchIndex":"source_nat_country_code","type":"문자열","example":"US","description":"변환후 출발지 국가"}, 
 
-      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"1.2.3.4","description":"변환후 출발지IP"}, 
+      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"192.0.2.26","description":"변환후 출발지IP"}, 
 
       {"section":"data","fieldName":"source_nat_port","displayName":"SNAT 포트","searchIndex":"source_nat_port","type":"숫자","example":"5432","description":"변환후 출발지 포트"}, 
 
@@ -9594,9 +9594,9 @@
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"8.8.8.8","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.15","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_cloud_name","displayName":"목적지 클라우드 이름","searchIndex":"destination_cloud_name","type":"문자열","example":"dest_cloud","description":"목적지 클라우드 객체 이름"}, 
 
@@ -9606,7 +9606,7 @@
 
       {"section":"data","fieldName":"destination_nat_country_code","displayName":"DNAT 국가","searchIndex":"destination_nat_country_code","type":"문자열","example":"US","description":"변환후 목적지 국가"}, 
 
-      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"2.2.2.2","description":"변환후 목적지IP"}, 
+      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"192.0.2.27","description":"변환후 목적지IP"}, 
 
       {"section":"data","fieldName":"destination_nat_port","displayName":"DNAT 포트","searchIndex":"destination_nat_port","type":"숫자","example":"5432","description":"변환후 목적지 포트"}, 
 
@@ -9830,15 +9830,15 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.2.3.4","description":"출발지 공인 IP 정보"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.26","description":"출발지 공인 IP 정보"}, 
 
       {"section":"data","fieldName":"source_cloud_name","displayName":"출발지 클라우드 이름","searchIndex":"source_cloud_name","type":"문자열","example":"src_cloud","description":"출발지 클라우드 객체 이름"}, 
 
       {"section":"data","fieldName":"user_id","displayName":"사용자 ID","searchIndex":"user_id","type":"문자열","example":"user","description":"인지된 사용자 아이디"}, 
 
-      {"section":"data","fieldName":"source_domain_name","displayName":"출발지 FQDN","searchIndex":"source_domain_name","type":"문자열","example":"src.com","description":"출발지 FQDN(객체명)"}, 
+      {"section":"data","fieldName":"source_domain_name","displayName":"출발지 FQDN","searchIndex":"source_domain_name","type":"문자열","example":"example.com","description":"출발지 FQDN(객체명)"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"0","description":"출발지 포트 정보"}, 
 
@@ -9856,19 +9856,19 @@
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"CA","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"70.70.70.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.21","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"2.2.2.2","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.27","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_cloud_name","displayName":"목적지 클라우드 이름","searchIndex":"destination_cloud_name","type":"문자열","example":"dst_cloud","description":"목적지 클라우드 객체 이름"}, 
 
-      {"section":"data","fieldName":"destination_domain_name","displayName":"목적지 FQDN","searchIndex":"destination_domain_name","type":"문자열","example":"dst.com","description":"목적지 FQDN(객체명)"}, 
+      {"section":"data","fieldName":"destination_domain_name","displayName":"목적지 FQDN","searchIndex":"destination_domain_name","type":"문자열","example":"example.com","description":"목적지 FQDN(객체명)"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"0","description":"목적지 포트 정보"}, 
 
       {"section":"data","fieldName":"destination_nat_country_code","displayName":"DNAT 국가","searchIndex":"destination_nat_country_code","type":"문자열","example":"CA","description":"변환후 목적지 국가"}, 
 
-      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"3.3.3.3","description":"변환후 목적지IP"}, 
+      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"192.0.2.28","description":"변환후 목적지IP"}, 
 
       {"section":"data","fieldName":"destination_nat_port","displayName":"DNAT 포트","searchIndex":"destination_nat_port","type":"숫자","example":"6543","description":"변환후 목적지 포트"}, 
 
@@ -10068,9 +10068,9 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"출발지 공인 IP"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"출발지 공인 IP"}, 
 
       {"section":"data","fieldName":"source_cloud_name","displayName":"출발지 클라우드 이름","searchIndex":"source_cloud_name","type":"문자열","example":"src_cloud","description":"출발지 클라우드 객체 이름"}, 
 
@@ -10086,9 +10086,9 @@
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"71.71.71.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.14","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"2.2.2.2","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.27","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_cloud_name","displayName":"목적지 클라우드 이름","searchIndex":"destination_cloud_name","type":"문자열","example":"dst_cloud","description":"목적지 클라우드 객체 이름"}, 
 
@@ -10166,13 +10166,13 @@
 
       {"section":"data","fieldName":"source_nat_country_code","displayName":"SNAT 국가","searchIndex":"source_nat_country_code","type":"문자열","example":"CA","description":"trueYellow1.1.2 출발지 NAT 아이피 주소의 국가"}, 
 
-      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"5.5.5.5","description":"trueYellow1.1.2 출발지 NAT 아이피 주소"}, 
+      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"192.0.2.10","description":"trueYellow1.1.2 출발지 NAT 아이피 주소"}, 
 
       {"section":"data","fieldName":"source_nat_port","displayName":"SNAT 포트","searchIndex":"source_nat_port","type":"숫자","example":"3234","description":"trueYellow1.1.2 출발지 NAT 포트 번호"}, 
 
       {"section":"data","fieldName":"destination_nat_country_code","displayName":"DNAT 국가","searchIndex":"destination_nat_country_code","type":"문자열","example":"US","description":"trueYellow1.1.2 목적지 NAT 아이피 주소의 국가"}, 
 
-      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"2.2.2.2","description":"trueYellow1.1.2 목적지 NAT 아이피 주소"}, 
+      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"192.0.2.27","description":"trueYellow1.1.2 목적지 NAT 아이피 주소"}, 
 
       {"section":"data","fieldName":"destination_nat_port","displayName":"DNAT 포트","searchIndex":"destination_nat_port","type":"숫자","example":"5432","description":"trueYellow1.1.2 목적지 NAT 포트 번호"}, 
 
@@ -10260,9 +10260,9 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"출발지 공인 IP"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"출발지 공인 IP"}, 
 
       {"section":"data","fieldName":"source_cloud_name","displayName":"출발지 클라우드 이름","searchIndex":"source_cloud_name","type":"문자열","example":"src_cloud","description":"출발지 클라우드 객체 이름"}, 
 
@@ -10272,7 +10272,7 @@
 
       {"section":"data","fieldName":"source_nat_country_code","displayName":"SNAT 국가","searchIndex":"source_nat_country_code","type":"문자열","example":"CA","description":"변환후 출발지 국가"}, 
 
-      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"2.2.2.2","description":"변환후 출발지IP"}, 
+      {"section":"data","fieldName":"source_nat_ip_address","displayName":"SNAT 주소","searchIndex":"source_nat_ip_address","type":"ip 타입","example":"192.0.2.27","description":"변환후 출발지IP"}, 
 
       {"section":"data","fieldName":"source_nat_port","displayName":"SNAT 포트","searchIndex":"source_nat_port","type":"숫자","example":"4321","description":"변환후 출발지 포트"}, 
 
@@ -10284,9 +10284,9 @@
 
       {"section":"data","fieldName":"destination_ip_country_code","displayName":"목적지 국가","searchIndex":"destination_ip_country_code","type":"문자열","example":"US","description":"목적지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"71.71.71.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.14","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"2.2.2.2","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.27","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_cloud_name","displayName":"목적지 클라우드 이름","searchIndex":"destination_cloud_name","type":"문자열","example":"dest_cloud","description":"목적지 클라우드 객체 이름"}, 
 
@@ -10294,7 +10294,7 @@
 
       {"section":"data","fieldName":"destination_nat_country_code","displayName":"DNAT 국가","searchIndex":"destination_nat_country_code","type":"문자열","example":"US","description":"변환후 목적지 국가"}, 
 
-      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"3.3.3.3","description":"변환후 목적지IP"}, 
+      {"section":"data","fieldName":"destination_nat_ip_address","displayName":"DNAT 주소","searchIndex":"destination_nat_ip_address","type":"ip 타입","example":"192.0.2.28","description":"변환후 목적지IP"}, 
 
       {"section":"data","fieldName":"destination_nat_port","displayName":"DNAT 포트","searchIndex":"destination_nat_port","type":"숫자","example":"2345","description":"변환후 목적지 포트"}, 
 
@@ -10402,9 +10402,9 @@
 
       {"section":"data","fieldName":"source_mac","displayName":"출발지 MAC 주소","searchIndex":"source_mac","type":"문자열","example":"00:0C:29:70:A0:1F","description":"출발지 MAC 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"출발지 공인 IP"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"출발지 공인 IP"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"8","description":"출발지 포트 정보"}, 
 
@@ -10414,9 +10414,9 @@
 
       {"section":"data","fieldName":"destination_mac","displayName":"목적지 MAC 주소","searchIndex":"destination_mac","type":"문자열","example":"00:0C:29:33:6E:CD","description":"목적지 MAC 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"71.71.71.1","description":"목적지 주소 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.14","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"2.2.2.2","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.27","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"0","description":"목적지 포트 정보"}, 
 
@@ -10522,9 +10522,9 @@
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"CA","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"70.70.70.1","description":"출발지 주소 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.21","description":"출발지 주소 정보"}, 
 
-      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"1.1.1.1","description":"출발지 공인 IP"}, 
+      {"section":"data","fieldName":"source_floating_ip_address","displayName":"출발지 공인 IP","searchIndex":"source_floating_ip_address","type":"ip 타입","example":"192.0.2.2","description":"출발지 공인 IP"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"8","description":"출발지 포트 정보"}, 
 
@@ -10538,7 +10538,7 @@
 
       {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.168.82.162","description":"목적지 주소 정보"}, 
 
-      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"2.2.2.2","description":"목적지 공인 IP"}, 
+      {"section":"data","fieldName":"destination_floating_ip_address","displayName":"목적지 공인 IP","searchIndex":"destination_floating_ip_address","type":"ip 타입","example":"192.0.2.27","description":"목적지 공인 IP"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"0","description":"목적지 포트 정보"}, 
 
@@ -10642,13 +10642,13 @@
 
       {"section":"data","fieldName":"user_name / user_id","displayName":"사용자 이름 / 사용자 ID","searchIndex":"user_id","type":"문자열","example":"jueon","description":"인지된 사용자 아이디"}, 
 
-      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"2.0.0.70","description":"출발지 주소 IP 정보"}, 
+      {"section":"data","fieldName":"source_ip_address","displayName":"출발지 주소","searchIndex":"source_ip_address","type":"ip 타입","example":"192.0.2.29","description":"출발지 주소 IP 정보"}, 
 
       {"section":"data","fieldName":"source_port","displayName":"출발지 포트","searchIndex":"source_port","type":"숫자","example":"49926","description":"출발지 포트 정보"}, 
 
       {"section":"data","fieldName":"source_ip_country_code","displayName":"출발지 국가","searchIndex":"source_ip_country_code","type":"문자열","example":"US","description":"출발지 IP 국가 정보"}, 
 
-      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"9.9.9.9","description":"목적지 주소 IP 정보"}, 
+      {"section":"data","fieldName":"destination_ip_address","displayName":"목적지 주소","searchIndex":"destination_ip_address","type":"ip 타입","example":"192.0.2.30","description":"목적지 주소 IP 정보"}, 
 
       {"section":"data","fieldName":"destination_port","displayName":"목적지 포트","searchIndex":"destination_port","type":"숫자","example":"443","description":"목적지 포트 정보"}, 
 
@@ -10658,7 +10658,7 @@
 
       {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"문자열","example":"https","description":"서비스 이름 출력"}, 
 
-      {"section":"data","fieldName":"ztna_server_host_name","displayName":"호스트 명","searchIndex":"ztna_server_host_name","type":"문자열","example":"9.9.9.9","description":"서버 호스트 명"}, 
+      {"section":"data","fieldName":"ztna_server_host_name","displayName":"호스트 명","searchIndex":"ztna_server_host_name","type":"문자열","example":"192.0.2.30","description":"서버 호스트 명"}, 
 
       {"section":"data","fieldName":"ztna_server_url","displayName":"URL 경로","searchIndex":"ztna_server_url","type":"문자열","description":"서버 URL 경로"}, 
 
@@ -10668,7 +10668,7 @@
 
       {"section":"data","fieldName":"ztna_device_serial_number","displayName":"ZTNA 디바이스 시리얼번호","searchIndex":"ztna_device_serial_number","type":"문자열","example":"e45ee33e8bd8ac46b35ce0de781","description":"ZTNA 디바이스 시리얼번호"}, 
 
-      {"section":"data","fieldName":"ztna_server_ip_address","displayName":"ZTNA 서버 IP","searchIndex":"ztna_server_ip_address","type":"ip 타입","example":"2.0.0.3","description":"ZTNA 서버 IP"}, 
+      {"section":"data","fieldName":"ztna_server_ip_address","displayName":"ZTNA 서버 IP","searchIndex":"ztna_server_ip_address","type":"ip 타입","example":"192.0.2.31","description":"ZTNA 서버 IP"}, 
 
       {"section":"data","fieldName":"ztna_server_name","displayName":"ZTNA 서버 이름","searchIndex":"ztna_server_name","type":"문자열","example":"ztna_server","description":"ZTNA 서버 이름"}, 
 
@@ -10816,7 +10816,7 @@
 
       {"section":"data","fieldName":"log_sub_type","displayName":"시스템 로그 종류","searchIndex":"logtype","type":"string","example":"10","description":"로그 서브 타입"}, 
 
-      {"section":"data","fieldName":"user_addr","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"1.1.1.2","description":"사용자 IP 주소 (IPv6 가능), 자산 연동"}, 
+      {"section":"data","fieldName":"user_addr","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"192.0.2.24","description":"사용자 IP 주소 (IPv6 가능), 자산 연동"}, 
 
       {"section":"data","fieldName":"rule_id","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"방화벽 정책 ID, 공란 가능, 숫자값으로 처리"}, 
 
@@ -10964,7 +10964,7 @@
 
       {"section":"data","fieldName":"line_name","displayName":"회선","searchIndex":"line","type":"string","example":"KT","description":"회선명 (최대 16 Bytes)"}, 
 
-      {"section":"data","fieldName":"rtt_ip","displayName":"RTT IP 주소","searchIndex":"rttip","type":"string","example":"1.1.1.1","description":"RTT IP"}, 
+      {"section":"data","fieldName":"rtt_ip","displayName":"RTT IP 주소","searchIndex":"rttip","type":"string","example":"192.0.2.2","description":"RTT IP"}, 
 
       {"section":"data","fieldName":"min","displayName":"최솟값","searchIndex":"min","type":"string","example":"0.5","description":"최소값 (소수점 3자리 이하). 사용안함일 경우 null(``) 가능"}, 
 
@@ -11090,7 +11090,7 @@
 
       {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","example":"1234","description":"[0~4096]"}, 
 
-      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"1.1.1.1","description":""}, 
+      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.0.2.2","description":""}, 
 
       {"section":"data","fieldName":"rx_bps","displayName":"RX 트래픽(bps)","searchIndex":"rxbps","type":"long","example":"10","description":""}, 
 
@@ -11216,7 +11216,7 @@
 
       {"section":"data","fieldName":"dnat_type","displayName":"목적지 NAT 종류","searchIndex":"dnattype","type":"string","example":"DNAT","description":"\"DNAT\" 고정"}, 
 
-      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"210.16.108.194","description":"목적지 NAT IP"}, 
+      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"192.0.2.32","description":"목적지 NAT IP"}, 
 
       {"section":"data","fieldName":"dnat_port","displayName":"목적지 NAT 포트","searchIndex":"dnatport","type":"string","example":"11005","description":"목적지 NAT Port"}, 
 
@@ -11230,7 +11230,7 @@
 
       {"section":"data","fieldName":"user_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","description":"사용자 주소 객체를 이용한 사용자 인지 정보"}, 
 
-      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"google.co.jp","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
+      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"example.com","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
 
       {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","description":"VLAN tag 100"}, 
 
@@ -11388,7 +11388,7 @@
 
       {"section":"data","fieldName":"dnat_type","displayName":"목적지 NAT 종류","searchIndex":"dnattype","type":"string","example":"DNAT","description":"\"DNAT\" 고정"}, 
 
-      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"210.16.108.194","description":"목적지 NAT IP"}, 
+      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"192.0.2.32","description":"목적지 NAT IP"}, 
 
       {"section":"data","fieldName":"dnat_port","displayName":"목적지 NAT 포트","searchIndex":"dnatport","type":"string","example":"11005","description":"목적지 NAT Port"}, 
 
@@ -11402,7 +11402,7 @@
 
       {"section":"data","fieldName":"user_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","description":"사용자 주소 객체를 이용한 사용자 인지 정보"}, 
 
-      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"google.co.jp","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
+      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"example.com","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
 
       {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","description":"VLAN tag 100"}, 
 
@@ -11514,7 +11514,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"2118","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"88.198.38.136","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.33","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"80","description":""}, 
 
@@ -11530,7 +11530,7 @@
 
       {"section":"data","fieldName":"virus_name","displayName":"탐지 이름","searchIndex":"virusname","type":"string","example":"EICAR_Test_File","description":""}, 
 
-      {"section":"data","fieldName":"virus_fname","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"http: / www.eicar.org/download/eicarcom2.zip","description":"바이러스 파일 이름 (HTTP인 경우 URL 주소) / 반드시 [url] 형태이어야 하는 이유 --> HTTP url 정보에서 [ ] 정보 제거"}, 
+      {"section":"data","fieldName":"virus_fname","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"http: / www.example.org/download/eicarcom2.zip","description":"바이러스 파일 이름 (HTTP인 경우 URL 주소) / 반드시 [url] 형태이어야 하는 이유 --> HTTP url 정보에서 [ ] 정보 제거"}, 
 
       {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","description":""}, 
 
@@ -11618,7 +11618,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3748","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"211.48.62.132","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.34","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"110","description":""}, 
 
@@ -11632,9 +11632,9 @@
 
       {"section":"data","fieldName":"sendspamlog","displayName":"탐지 필터","searchIndex":"sendspamlog","type":"string","example":"0","description":""}, 
 
-      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"circleo@gmail.com","description":""}, 
+      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.com","description":""}, 
 
-      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"circleo@kornet.net","description":""}, 
+      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":""}, 
 
       {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"FW: 광고 ..테스트 메일","description":""}, 
 
@@ -11712,7 +11712,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3561","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"61.97.65.4","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.35","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"80","description":""}, 
 
@@ -11726,7 +11726,7 @@
 
       {"section":"data","fieldName":"block_reason","displayName":"원인","searchIndex":"reason","type":"string","example":"UserURL","description":"탐지정보. 차단인 경우에만 있음. wf_type이 MDS)URL인 경우에는 위험도도 같이 표시 / 1~ 10 단위임."}, 
 
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"string","example":"http: / www.empas.com/empaspcid.js","description":"HTTP url 정보에서 [ ] 정보 제거"}, 
+      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"string","example":"http: / www.example.com/empaspcid.js","description":"HTTP url 정보에서 [ ] 정보 제거"}, 
 
       {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
 
@@ -11808,7 +11808,7 @@
 
       {"section":"data","fieldName":"app_protocol","displayName":"앱 프로토콜","searchIndex":"appprotocol","type":"string","example":"FTP","description":"'SMTP', 'POP3', 'FTP', 'ORACLE', 'GENERAL', 'HTTP', 'UDP', 'DNS', 'V3'"}, 
 
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"출발지(172.16.104.2:46235)에서 목적지(202.79.178.98:21)로 연결이 종료되었습니다.","description":""}, 
+      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"출발지(172.16.104.2:46235)에서 목적지(192.0.2.36:21)로 연결이 종료되었습니다.","description":""}, 
 
       {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
 
@@ -12004,11 +12004,11 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"17","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"5.5.5.1","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.37","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"14508","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"4.4.4.5","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.38","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"635","description":""}, 
 
@@ -12134,7 +12134,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3204","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"121.140.211.81","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.39","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"9101","description":""}, 
 
@@ -12248,7 +12248,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"1048","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"210.181.4.25","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.40","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"53","description":""}, 
 
@@ -12260,7 +12260,7 @@
 
       {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"Private IP Query","description":"필드 항목 추가 ( Private IP | DNS Reply )"}, 
 
-      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"desc","type":"string","example":"(ahnlab.co.kr->172.31.11.0)","description":""}, 
+      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"desc","type":"string","example":"(example.com->172.31.11.0)","description":""}, 
 
       {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
 
@@ -12274,11 +12274,11 @@
 
       {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","example":"US","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
 
-      {"section":"data","fieldName":"resp_ip","displayName":"응답 IP","searchIndex":"responseip","type":"ip","example":"211.254.72.200","description":"trueYellow3.1.4 화면에 미표시"}, 
+      {"section":"data","fieldName":"resp_ip","displayName":"응답 IP","searchIndex":"responseip","type":"ip","example":"192.0.2.41","description":"trueYellow3.1.4 화면에 미표시"}, 
 
       {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"trueYellow3.1.4 화면에 미표시"}, 
 
-      {"section":"data","fieldName":"domain","displayName":"도메인","searchIndex":"domain","type":"string","example":"naver.com","description":"trueYellow3.1.4 FQDN 형식으로 입력"} 
+      {"section":"data","fieldName":"domain","displayName":"도메인","searchIndex":"domain","type":"string","example":"example.com","description":"trueYellow3.1.4 FQDN 형식으로 입력"} 
 
     ] 
 
@@ -12412,7 +12412,7 @@
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"1048","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"210.181.4.25","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.40","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"53","description":""}, 
 
@@ -12426,7 +12426,7 @@
 
       {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"SiteGuardFiltermalrun","description":""}, 
 
-      {"section":"data","fieldName":"description(url)","displayName":"URL","searchIndex":"url","type":"string","example":"http: / melongmelong.co.kr","description":""}, 
+      {"section":"data","fieldName":"description(url)","displayName":"URL","searchIndex":"url","type":"string","example":"http: / example.com","description":""}, 
 
       {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
 
@@ -12570,7 +12570,7 @@
 
       {"section":"data","fieldName":"sport","searchIndex":"","type":"string","example":"4993","description":"사용안함"}, 
 
-      {"section":"data","fieldName":"dip","searchIndex":"","type":"string","example":"211.41.4.33","description":"사용안함"}, 
+      {"section":"data","fieldName":"dip","searchIndex":"","type":"string","example":"192.0.2.42","description":"사용안함"}, 
 
       {"section":"data","fieldName":"dport","searchIndex":"","type":"string","example":"13568","description":"사용안함"}, 
 
@@ -12634,11 +12634,11 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"1.1.1.1","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"123","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"2.2.2.2","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.27","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"321","description":""}, 
 
@@ -12732,11 +12732,11 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"1.1.1.1","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3879","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"2.2.2.2","description":""}, 
+      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.27","description":""}, 
 
       {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"47138","description":""}, 
 
@@ -12752,7 +12752,7 @@
 
       {"section":"data","fieldName":"file_type","displayName":"파일 종류","searchIndex":"filetype","type":"string","example":"exe","description":"파일 타입 (최대 16 Bytes)"}, 
 
-      {"section":"data","fieldName":"origination","displayName":"감염 경로","searchIndex":"origination","type":"string","example":"http: / naver.com/arasdasdsad","description":"감염경로 (최대 256 Bytes)"}, 
+      {"section":"data","fieldName":"origination","displayName":"감염 경로","searchIndex":"origination","type":"string","example":"http: / example.com/arasdasdsad","description":"감염경로 (최대 256 Bytes)"}, 
 
       {"section":"data","fieldName":"md5","displayName":"MD5","searchIndex":"md5","type":"string","example":"286bca3ab294ef37ba76282514ce79a4","description":"최대 33 Bytes"}, 
 
@@ -12816,7 +12816,7 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"40.40.40.1","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.43","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"34378","description":""}, 
 
@@ -12892,7 +12892,7 @@
 
       {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"60.1.100.6","description":""}, 
+      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.44","description":""}, 
 
       {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"49566","description":""}, 
 
@@ -12918,9 +12918,9 @@
 
       {"section":"data","fieldName":"match_str","displayName":"탐지 문자열","searchIndex":"matchstr","type":"string","example":"match","description":"매칭 문자열"}, 
 
-      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"circleo@kornet.net","description":"송신자 이메일"}, 
+      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.net","description":"송신자 이메일"}, 
 
-      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"circleo@daum.net","description":"수신자 이메일"}, 
+      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":"수신자 이메일"}, 
 
       {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"메일 제목","description":"제목"}, 
 
@@ -13000,7 +13000,7 @@
 
       {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"default","description":""}, 
 
-      {"section":"data","fieldName":"user_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"20.20.20.1","description":""}, 
+      {"section":"data","fieldName":"user_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.0.2.5","description":""}, 
 
       {"section":"data","fieldName":"user_mac","displayName":"MAC 주소","searchIndex":"mac","type":"string","example":"8C:04:BA:0C:15:15","description":""}, 
 
@@ -13152,7 +13152,7 @@
 
       {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":"HA 상태 (OFF/MASTER/-MASTER/SLAVE/-SLAVE/SINGLE/-SINGLE/DOWN) (최대 10 Bytes)"}, 
 
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.29.134|0;10.10.1.1|1;20.20.20.2|2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,20.20.20.2:0"}, 
+      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.29.134|0;10.10.1.1|1;192.0.2.45|2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,192.0.2.45:0"}, 
 
       {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"long","example":"1010","description":"전체 RX 트래픽"}, 
 
@@ -13396,11 +13396,11 @@
 
       {"section":"data","fieldName":"obj_id","searchIndex":"objid","type":"string","example":"12","description":"scan table 에서 정의"}, 
 
-      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"http: / a.com/1.htm","description":"공격지 (IP 또는 URL 또는 메일주소)"}, 
+      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"http: / example.com/1.htm","description":"공격지 (IP 또는 URL 또는 메일주소)"}, 
 
-      {"section":"data","fieldName":"attacker_domain","displayName":"공격자 도메인","searchIndex":"attackerdomain","type":"string","example":"a.com","description":"공격지 도메인"}, 
+      {"section":"data","fieldName":"attacker_domain","displayName":"공격자 도메인","searchIndex":"attackerdomain","type":"string","example":"example.com","description":"공격지 도메인"}, 
 
-      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"61.250.192.231","description":"sandbox cnc phase"}, 
+      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"192.0.2.46","description":"sandbox cnc phase"}, 
 
       {"section":"data","fieldName":"service_port","displayName":"서비스","searchIndex":"serviceport","type":"string","example":"80","description":"서비스 포트"}, 
 
@@ -13532,11 +13532,11 @@
 
       {"section":"data","fieldName":"msg","displayName":"메시지","searchIndex":"msg","type":"string","example":"에이 전트가 시작되었습니다.","description":"관리 로그 내용 string 에이전트가 시작되었습니다."}, 
 
-      {"section":"data","fieldName":"agent_ip","displayName":"에이전트 IP 주소","searchIndex":"agentip","type":"string","example":"1.1.1.1","description":"agent IP ip 1.1.1.1"}, 
+      {"section":"data","fieldName":"agent_ip","displayName":"에이전트 IP 주소","searchIndex":"agentip","type":"string","example":"192.0.2.2","description":"agent IP ip 192.0.2.2"}, 
 
-      {"section":"data","fieldName":"agent_hostname","displayName":"에이전트 호스트 이름","searchIndex":"agenthostname","type":"string","example":"youngho-pc","description":"agent 호스트의 이름 string youngho-PC"}, 
+      {"section":"data","fieldName":"agent_hostname","displayName":"에이전트 호스트 이름","searchIndex":"agenthostname","type":"string","example":"user6-pc","description":"agent 호스트의 이름 string user6-PC"}, 
 
-      {"section":"data","fieldName":"hd_ip","displayName":"HCIP","searchIndex":"hcip","type":"string","example":"1.2.2.2","description":"host conroller ip ip 1.1.1.1"} 
+      {"section":"data","fieldName":"hd_ip","displayName":"HCIP","searchIndex":"hcip","type":"string","example":"192.0.2.47","description":"host conroller ip ip 192.0.2.2"} 
 
     ] 
 
@@ -13590,7 +13590,7 @@
 
       {"section":"data","fieldName":"result","displayName":"결과","searchIndex":"result","type":"string","example":"success","description":"성공 | 실패 | 시간만료 keyword ex) success, failure, timeout"}, 
 
-      {"section":"data","fieldName":"client_ip","displayName":"에이전트 IP 주소","searchIndex":"clientip","type":"string","example":"22.12.12.11","description":""}, 
+      {"section":"data","fieldName":"client_ip","displayName":"에이전트 IP 주소","searchIndex":"clientip","type":"string","example":"192.0.2.48","description":""}, 
 
       {"section":"data","fieldName":"result_code","searchIndex":"resultcode","type":"string","example":"1000","description":"명령 상세 결과"} 
 
@@ -13638,9 +13638,9 @@
 
       {"section":"data","fieldName":"device_id","displayName":"장비 아 이디","searchIndex":"deviceid","type":"string","example":"376ecf","description":"센서 장비 ID string(6자)"}, 
 
-      {"section":"data","fieldName":"client_ip","displayName":"에이전 트 IP 주소","searchIndex":"clientip","type":"string","example":"123.23.12.3","description":"client IP"}, 
+      {"section":"data","fieldName":"client_ip","displayName":"에이전 트 IP 주소","searchIndex":"clientip","type":"string","example":"192.0.2.49","description":"client IP"}, 
 
-      {"section":"data","fieldName":"orig_url","displayName":"URL","searchIndex":"origurl","type":"string","example":"http: / www.naver.com","description":"server URL"}, 
+      {"section":"data","fieldName":"orig_url","displayName":"URL","searchIndex":"origurl","type":"string","example":"http: / www.example.com","description":"server URL"}, 
 
       {"section":"data","fieldName":"redirect_url","displayName":"리디렉션","searchIndex":"redirecturl","type":"string","example":"http:/10.10.10.123","description":"redirect URL"} 
 
@@ -13766,7 +13766,7 @@
 
       {"section":"data","fieldName":"device_id","displayName":"장비 아이디","searchIndex":"deviceid","type":"string","example":"cc883a","description":"장비 ID string (6) 376ecf"}, 
 
-      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"222.108.25.77","description":"공격지 IP string 40 1.1.1.1"}, 
+      {"section":"data","fieldName":"attacker_ip","displayName":"공격자 IP","searchIndex":"attackerip","type":"ip","example":"192.0.2.50","description":"공격지 IP string 40 192.0.2.2"}, 
 
       {"section":"data","fieldName":"event_id","displayName":"이벤트 아이디","searchIndex":"eventid","type":"string","example":"190214-95147","description":"이벤트 ID string 24 170530-11000"}, 
 
@@ -13800,13 +13800,13 @@
 
       {"section":"data","fieldName":"vt","displayName":"진단 내역","searchIndex":"vt","type":"string","example":"FAIL;0/0/0 / 0;;;","description":"백신 진단 내역 string 128 FAIL;0/0/0/;Trojan/Win32.Tepfer"}, 
 
-      {"section":"data","fieldName":"target","displayName":"공격 대상","searchIndex":"target","type":"string","example":"woojung.kim@ahnlab.com","description":"공격 대상 string 1024 \"10.10.2.10 / yhpark@ahnlab.com;youngho@ahnlab.com\""}, 
+      {"section":"data","fieldName":"target","displayName":"공격 대상","searchIndex":"target","type":"string","example":"user4@example.com","description":"공격 대상 string 1024 \"10.10.2.10 / user5@example.com;user6@example.com\""}, 
 
       {"section":"data","fieldName":"proto","displayName":"프로토콜","searchIndex":"protocol","type":"string","example":"SMTP","description":"수집 경로 string 10 \"\", HTTP, HTTPS, FTP, SMB, SMTP, POP3, IMAP, NNTP\""}, 
 
       {"section":"data","fieldName":"collect_method","displayName":"수집 방법","searchIndex":"collectmethod","type":"string","example":"mirroring","description":"수집 방식 string 32 \"\", MTA, BCC, ICAP, mirroring, SFolder_classification, SFolder_scan, agent, agent_scan, API,PinPoint\""}, 
 
-      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"kwangsik.chae@sbs.co.kr","description":"상세 경로 string 1024 / http: / www.mal.com/1.htm"}, 
+      {"section":"data","fieldName":"attacker","displayName":"공격자","searchIndex":"attacker","type":"string","example":"user7@example.com","description":"상세 경로 string 1024 / http: / www.example.com/1.htm"}, 
 
       {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"direction","type":"string","description":"방향 string 10 \"inbound, outbound, inside, outside, unknown\""}, 
 
@@ -13818,7 +13818,7 @@
 
       {"section":"data","fieldName":"total_anal_time","displayName":"전체 분석 시간","searchIndex":"totalanaltime","type":"string","example":"0","description":"총 분석 시간(초)"}, 
 
-      {"section":"data","fieldName":"session","displayName":"세션 정보","searchIndex":"sessioninfo","type":"string","example":"TCP/222.108.25.77:19914->210.112.192.51:25","description":"세션 정보"}, 
+      {"section":"data","fieldName":"session","displayName":"세션 정보","searchIndex":"sessioninfo","type":"string","example":"TCP/192.0.2.50:19914->192.0.2.51:25","description":"세션 정보"}, 
 
       {"section":"data","fieldName":"service_port","displayName":"서비스","searchIndex":"serviceport","type":"string","example":"25","description":"서비스 포트"}, 
 
@@ -13864,9 +13864,9 @@
 
       {"section":"data","fieldName":"mail_msg_id","searchIndex":"mailmsgid","type":"string","description":"메일 메시지 ID, string(128)"}, 
 
-      {"section":"data","fieldName":"mail_hdr_from","searchIndex":"mailhdrfrom","type":"string","example":"yhpark@ahnlab.com","description":"메일 헤더 송신자 주소, string(1024)예시) yhpark@ahnlab.com"}, 
+      {"section":"data","fieldName":"mail_hdr_from","searchIndex":"mailhdrfrom","type":"string","example":"user5@example.com","description":"메일 헤더 송신자 주소, string(1024)예시) user5@example.com"}, 
 
-      {"section":"data","fieldName":"mail_hdr_to","searchIndex":"mailhdrto","type":"string","example":"yhpark@ahnlab.com;a@b.com","description":"메일 헤더 수신자 주소, string(1024)예시) yhpark@ahnlab.com;a@b.com"}, 
+      {"section":"data","fieldName":"mail_hdr_to","searchIndex":"mailhdrto","type":"string","example":"user5@example.com;user8@example.com","description":"메일 헤더 수신자 주소, string(1024)예시) user5@example.com;user8@example.com"}, 
 
       {"section":"data","fieldName":"api_type","searchIndex":"apitype","type":"string","example":"1","description":"3rd Party 구분, keyword(1) 예시) 0: 3rd Party 아님, 1: remote_api, 2: TrusGuard"}, 
 
@@ -13956,7 +13956,7 @@
 
       {"section":"data","fieldName":"recvBackLogDateTime","searchIndex":"","type":"string","example":"2018-08-13T15:24:36.9607376+09:00","description":"원본 로그 생성 시간 : ISO_OFFSET_DATE_TIME"}, 
 
-      {"section":"data","fieldName":"Sender IP","searchIndex":"","type":"string","example":"12.55.22.34","description":"원본 로그 발생 장비 IP"}, 
+      {"section":"data","fieldName":"Sender IP","searchIndex":"","type":"string","example":"192.0.2.52","description":"원본 로그 발생 장비 IP"}, 
 
       {"section":"data","fieldName":"Version","searchIndex":"","type":"string","example":"3.0","description":"버전 (고정값 : 3.0)"}, 
 

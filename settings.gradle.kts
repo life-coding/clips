@@ -2,6 +2,8 @@ rootProject.name = "clips"
 
 // 스키마 코드 생성기
 include("schema:generator")
+// 생성된 Java(외부 의존성 0). 디렉터리는 schema/gen/java — schema/model은 콘텐츠 JSON 자리다 (작업 A2)
+include("schema:model"); project(":schema:model").projectDir = file("schema/gen/java")
 
 // Journal Java reader
 include("journal:java")
