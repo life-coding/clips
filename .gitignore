@@ -15,6 +15,16 @@ out/
 *.test
 *.out
 coverage.*
+# `go build ./tools/...`를 루트에서 돌리면 main 패키지마다 바이너리가 **저장소 루트에**
+# 떨어진다. 이름이 패키지 디렉터리 이름이라 확장자가 없어 다른 규칙에 걸리지 않는다.
+# 실제로 커밋될 뻔했다(C1). 출력 경로를 주는 습관(`go build -o bin/ ./tools/...`)이
+# 더 낫지만, 실수를 막기 위해 루트에 한정해 이름을 적어 둔다.
+# 새 main 패키지를 만들면 여기에 추가한다. 빠뜨려도 CI가 잡는다
+# (.github/scripts/check-no-committed-binaries.sh).
+/bench
+/journal-cli
+/loggen
+/logsink
 
 # Node (web)
 node_modules/

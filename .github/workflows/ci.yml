@@ -249,6 +249,13 @@ jobs:
       - name: shellcheck
         run: shellcheck .github/scripts/*.sh
 
+      # 빌드 산출물이 커밋되는 것을 막는다. `go build ./tools/...`를 루트에서 돌리면
+      # main 패키지마다 확장자 없는 바이너리가 루트에 떨어진다(C1에서 실제로 스테이징에
+      # 잡혔다). 한 번 커밋되면 히스토리에 영원히 남는다.
+      # 잡 이름은 바꾸지 않는다 — 브랜치 보호의 필수 상태 검사 이름이다.
+      - name: 커밋된 실행 파일 검사
+        run: .github/scripts/check-no-committed-binaries.sh
+
   # web/은 흐름 J가 만들고 있다. 아직 없으면 건너뛰고, 들어오면 자동으로 돌기 시작한다(F8 §4).
   # ESLint·tsconfig 설정 파일은 web/의 것이므로 이 작업에서 만들지 않는다.
   web-lint:
