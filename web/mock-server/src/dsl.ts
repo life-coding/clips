@@ -83,8 +83,8 @@ function readClause(
     ({ field, op, value } = joined);
     next = at + 1;
   } else {
-    const opToken = tokens[at + 1];  // gitleaks:allow — 토큰 배열 접근이다. 비밀값이 아니다
-    const valueToken = tokens[at + 2];  // gitleaks:allow — 토큰 배열 접근이다. 비밀값이 아니다
+    const opToken = tokens[at + 1];
+    const valueToken = tokens[at + 2];
     const candidate = OPERATORS.find((o) => o === opToken?.text);
     if (!opToken || candidate === undefined) {
       throw dslParseError('연산자가 없다', [
@@ -176,7 +176,7 @@ export function parseMockDsl(dsl: string): Record<string, unknown> | null {
     const clause = readClause(tokens, at);
     nodes.push(clause.node);
     at = clause.next;
-    const joinToken = tokens[at];  // gitleaks:allow — 토큰 배열 접근이다. 비밀값이 아니다
+    const joinToken = tokens[at];
     if (!joinToken) break;
     const joiner = joinToken.text.toUpperCase();
     if (joiner !== 'AND' && joiner !== 'OR') {
