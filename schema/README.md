@@ -41,8 +41,8 @@
 ## 2. 생성 방법
 
 ```bash
-./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 18개를 다시 쓴다
-./gradlew :schema:generator:test       # 36개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지도 본다
+./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 20개를 다시 쓴다
+./gradlew :schema:generator:test       # 39개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
 ./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
@@ -468,3 +468,47 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 `schema_version`은 Journal 레코드를 **해석하는 규칙**(파서·매핑·`field_id` 대장)의 버전이다(spec/journal/record.proto).
 프리셋과 표시용 사전은 레코드 해석을 바꾸지 않으므로 각자의 `version`(`presets/search-presets.json`,
 `dictionaries/display.json`, 원천 사전 파일)으로 바뀜을 알린다. §9의 "콘텐츠를 고치면 올린다"는 해석 규칙 콘텐츠에 대한 것이다.
+
+---
+
+## 11. 정규화 매핑 표 (A4) — 엔진 구현자가 할 일
+
+ingest(Go·Java)는 `model/mappings/*.json`을 기동 시 해석하지 **않는다.** 생성물의 표만 쓴다 — 두 언어가 같은 계약을 본다 (ADR-0009).
+
+| 무엇 | Go (`schemagen`) | Java (`dev.clipsplatform.data.schema`) |
+|---|---|---|
+| 모듈별 매핑 표 | `ModuleMappings[moduleID] []Mapping` | `Mappings.of(moduleId)` |
+| 칸 표 (칸 번호 = 인덱스) | `ModuleColumns[moduleID]` | `Parsers.columnsOf(moduleId)` |
+| 원천 logId → module_id | `ModuleIDBySourceLogID`, `Module.SourceLogID` | `Modules.moduleIdBySourceLogId`, `Module.sourceLogId()` |
+| 장비 종류 이름 → 코드 | `DeviceTypeByName` | `Modules.deviceTypeCode` |
+| LEEF 헤더 칸 번호 | `Parser.LEEFModuleHeader`·`LEEFPairDelimHeader` (해당 없으면 -1) | `Parser.leefModuleHeader()`·`leefPairDelimiterHeader()` |
+
+`Mapping` 한 줄: `Target`(field_id), `TargetType`, `InHeader`(true면 `event_time` → `JournalRecord.event_time_us`),
+`Transform`, `From`(칸 번호), `RawFieldIDs`(`From`과 같은 자리의 `raw.<칸>` field_id), `ConstInt`/`ConstString`
+(대상 타입으로 미리 바꾼 상수), `Dict`(사전 이름), `TimeFormat`, `TZ`(파서 기본값까지 채운 값).
+
+### 레코드 하나를 정규화하는 순서
+
+1. **모듈을 고른다.** 구분자 형식은 `Parser.ModuleIDColumn` 칸, LEEF는 헤더의 `LEEFModuleHeader` 칸 토막을
+   `ModuleIDBySourceLogID`로 바꾼다. 없으면 `unknown_module`로 거절한다. LEEF 속성 구분자는 헤더의
+   `LEEFPairDelimHeader` 칸이 있으면 그 값, 없으면 `LEEFPairSep`.
+2. **매핑 표를 위에서부터 실행한다.** 변환은 다섯 가지뿐이다.
+
+| 변환 | 할 일 | 실패 |
+|---|---|---|
+| `copy` | `From[0]` 값을 `TargetType`으로 바꾼다(규칙은 `types.json`, country는 대문자) | 바뀌지 않으면 실패 |
+| `const` | `ConstInt`(정수·시각 대상) 또는 `ConstString`을 담는다 | 없음 |
+| `dict` | `From[0]`을 사전 `Dict`로 찾고(`CaseInsensitive`면 대문자로) 결과를 `TargetType`으로 바꾼다. 정수 대상은 `IntDicts`, 나머지는 `StringDicts` | 사전에 없으면 실패 |
+| `time` | `From`을 `TimeFormat`으로 읽어 epoch 마이크로초(UTC). `yyyymmdd_hhmmss`는 `From[1]`이 시각, `From[2]`(있으면)가 밀리초 | 읽지 못하면(날짜 범위 밖 포함) `From[0]` 자리 실패 |
+| `sum` | `From`의 정수 칸을 더한다. 빈 칸은 건너뛰고, 전부 비면 대상도 비운다 | 정수가 아니거나 int64를 넘으면 그 칸 자리 실패 |
+
+3. **보존 규칙(keep_raw).** 실패하면 대상 필드를 비우고, 실패한 자리 `i`의 원래 문자열을 `RawFieldIDs[i]`에
+   string으로 담고 `FLAG_PARSE_PARTIAL`을 세운다. 칸이 **비어 있으면** 실패가 아니다 — 대상을 비울 뿐이다
+   (`time`의 `From[1]`이 비면 예외로 실패).
+4. **`category`** 공통 필드는 표가 아니라 `Module.Category`로 채운다.
+5. **장비 고유 필드.** `Column.Mapped`가 false이고 값이 있는 칸은 `Column.FieldID`로 담는다(timestamp는
+   `Column.TimeFormat`). 바뀌지 않으면 `Column.RawFieldID`로 보존하고 `FLAG_PARSE_PARTIAL`.
+
+표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 10개를 그대로
+재현하고, 매핑 칸을 깨거나 비운 변형 수백 건에서도 기준 구현(`ReferenceMapper`)과 같은 결과를 낸다.
+매핑 표는 기존 콘텐츠를 다른 모양으로 옮긴 것이라 레코드 해석 규칙이 바뀌지 않았다 — `schema_version`을 올리지 않았다.

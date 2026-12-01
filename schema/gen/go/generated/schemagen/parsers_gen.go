@@ -65,14 +65,18 @@ type Parser struct {
 	LEEFHeaderSep   byte
 	LEEFPairSep     byte // 헤더가 구분자를 지정하면 그 값이 이긴다
 	LEEFKVSep       byte
+
+	// LEEF 헤더 칸 번호(LEEFHeader의 인덱스). BodyLEEF2가 아니거나 정의에 없으면 -1이다.
+	LEEFModuleHeader    int // module_id_source: 모듈을 고르는 칸(eventid)
+	LEEFPairDelimHeader int // pair_delimiter_source: 속성 구분자를 지정하는 칸(delimiter)
 }
 
 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
 var Parsers = []Parser{
-	{ID: "aips-leef2-v1", DeviceTypes: []string{"AIPS", "IPS"}, FormatVersion: "2.0", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF2, Delimiter: 0x00, ModuleIDColumn: -1, MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFHeader: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, LEEFHeaderSep: 0x7c, LEEFPairSep: 0x09, LEEFKVSep: 0x3d},
-	{ID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC"},
-	{ID: "tg-csv-v3", DeviceTypes: []string{"TG"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC"},
-	{ID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, FormatVersion: "1", Framing: FramingSyslogRFC5424, FramingRequired: true, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 6, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC"},
+	{ID: "aips-leef2-v1", DeviceTypes: []string{"AIPS", "IPS"}, FormatVersion: "2.0", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF2, Delimiter: 0x00, ModuleIDColumn: -1, MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFHeader: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, LEEFHeaderSep: 0x7c, LEEFPairSep: 0x09, LEEFKVSep: 0x3d, LEEFModuleHeader: 4, LEEFPairDelimHeader: 5},
+	{ID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},
+	{ID: "tg-csv-v3", DeviceTypes: []string{"TG"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},
+	{ID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, FormatVersion: "1", Framing: FramingSyslogRFC5424, FramingRequired: true, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 6, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},
 }
 
 // Column은 원천이 선언한 칸 하나다. 칸 번호(CSV 자리)가 슬라이스 인덱스다.

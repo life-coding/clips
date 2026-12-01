@@ -53,6 +53,8 @@ public final class Parsers {
      * @param moduleIdColumn {@link BodyKind#DELIMITED}에서 로그 종류 칸 번호
      * @param minFields      이 수보다 칸이 적으면 거절한다
      * @param leefHeader     {@link BodyKind#LEEF2}의 헤더 칸 이름
+     * @param leefModuleHeader        모듈을 고르는 헤더 칸 번호(leefHeader 인덱스, eventid). 해당 없으면 -1
+     * @param leefPairDelimiterHeader 속성 구분자를 지정하는 헤더 칸 번호(delimiter). 해당 없으면 -1
      */
     public record Parser(
             String id,
@@ -69,7 +71,9 @@ public final class Parsers {
             List<String> leefHeader,
             byte leefHeaderSeparator,
             byte leefPairSeparator,
-            byte leefKeyValueSeparator) {
+            byte leefKeyValueSeparator,
+            int leefModuleHeader,
+            int leefPairDelimiterHeader) {
 
         // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을
         // 구조로 보장한다 (docs/coding-rules.md §4 Java).
@@ -77,13 +81,23 @@ public final class Parsers {
             deviceTypes = List.copyOf(deviceTypes);
             leefHeader = List.copyOf(leefHeader);
         }
+
+        /** 헤더 칸 번호가 생기기 전(A4 이전)의 모양. 기존 호출자를 깨지 않으려고 둔다. */
+        public Parser(String id, List<String> deviceTypes, String formatVersion, Framing framing,
+                      boolean framingRequired, BodyKind body, byte delimiter, int moduleIdColumn,
+                      int minFields, Limits limits, String defaultTimezone, List<String> leefHeader,
+                      byte leefHeaderSeparator, byte leefPairSeparator, byte leefKeyValueSeparator) {
+            this(id, deviceTypes, formatVersion, framing, framingRequired, body, delimiter, moduleIdColumn,
+                    minFields, limits, defaultTimezone, leefHeader, leefHeaderSeparator, leefPairSeparator,
+                    leefKeyValueSeparator, -1, -1);
+        }
     }
 
     public static final List<Parser> PARSERS = List.of(
-            new Parser("aips-leef2-v1", List.of("AIPS", "IPS"), "2.0", Framing.SYSLOG_RFC5424, false, BodyKind.LEEF2, (byte) 0x00, -1, 5, new Limits(65536, 512, 8192), "UTC", List.of("leefversion", "vendor", "product", "version", "eventid", "delimiter"), (byte) 0x7c, (byte) 0x09, (byte) 0x3d),
-            new Parser("dpx-csv-v3", List.of("DPX"), "3", Framing.NONE, false, BodyKind.DELIMITED, (byte) 0x60, 5, 8, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00),
-            new Parser("tg-csv-v3", List.of("TG"), "3", Framing.NONE, false, BodyKind.DELIMITED, (byte) 0x60, 5, 8, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00),
-            new Parser("xtg-syslog-csv-v1", List.of("XTG", "NGFW_C"), "1", Framing.SYSLOG_RFC5424, true, BodyKind.DELIMITED, (byte) 0x60, 5, 6, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00));
+            new Parser("aips-leef2-v1", List.of("AIPS", "IPS"), "2.0", Framing.SYSLOG_RFC5424, false, BodyKind.LEEF2, (byte) 0x00, -1, 5, new Limits(65536, 512, 8192), "UTC", List.of("leefversion", "vendor", "product", "version", "eventid", "delimiter"), (byte) 0x7c, (byte) 0x09, (byte) 0x3d, 4, 5),
+            new Parser("dpx-csv-v3", List.of("DPX"), "3", Framing.NONE, false, BodyKind.DELIMITED, (byte) 0x60, 5, 8, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00, -1, -1),
+            new Parser("tg-csv-v3", List.of("TG"), "3", Framing.NONE, false, BodyKind.DELIMITED, (byte) 0x60, 5, 8, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00, -1, -1),
+            new Parser("xtg-syslog-csv-v1", List.of("XTG", "NGFW_C"), "1", Framing.SYSLOG_RFC5424, true, BodyKind.DELIMITED, (byte) 0x60, 5, 6, new Limits(65536, 512, 8192), "UTC", List.of(), (byte) 0x00, (byte) 0x00, (byte) 0x00, -1, -1));
 
     /**
      * 원천이 선언한 칸 하나.

@@ -44,6 +44,7 @@ final class GoEmitter {
         files.put(GO_PKG_DIR + "parsers_gen.go", parsers());
         files.put(GO_PKG_DIR + "dicts_gen.go", dicts());
         files.put(GO_PKG_DIR + "model_gen.go", commonModel());
+        files.put(GO_PKG_DIR + "mappings_gen.go", mappings());
         return files;
     }
 
@@ -253,6 +254,7 @@ final class GoEmitter {
                 	ParserID    string   // schema/parsers/<id>.json
                 	DeviceTypes []string // 이 파서를 쓰는 장비 종류 이름
                 	ColumnCount int      // 원천이 선언한 칸 수
+                	SourceLogID string   // 원천 logId (예: "2101", "event"). LEEF 헤더 eventid 토막과 같다
                 }
 
                 // Modules는 PoC 범위 모듈 전체다. 순서는 registry.json의 poc_modules 순서다.
@@ -267,7 +269,8 @@ final class GoEmitter {
             for (int i = 0; i < module.parser().deviceTypes().size(); i++) {
                 out.append(i == 0 ? "" : ", ").append(Names.quote(module.parser().deviceTypes().get(i)));
             }
-            out.append("}, ColumnCount: ").append(module.columns().size()).append("},\n");
+            out.append("}, ColumnCount: ").append(module.columns().size())
+                    .append(", SourceLogID: ").append(Names.quote(module.sourceModule().logId())).append("},\n");
         }
         out.append("}\n");
 
@@ -278,6 +281,29 @@ final class GoEmitter {
                     "DeviceType" + Names.camel(deviceType.name()), "uint32", "= " + deviceType.code());
         }
         out.append(deviceRows.render("\t")).append(")\n");
+
+        out.append("""
+
+                // DeviceTypeByName은 장비 종류 이름(Parser.DeviceTypes·Module.DeviceTypes의 값) → 코드다
+                // (schema/dictionaries/device-type.json).
+                var DeviceTypeByName = map[string]uint32{
+                """);
+        GoRows deviceNameRows = new GoRows();
+        for (DeviceTypes.DeviceType deviceType : registry.deviceTypes().all()) {
+            deviceNameRows.add("", Names.quote(deviceType.name()) + ":", deviceType.code() + ",");
+        }
+        out.append(deviceNameRows.render("\t")).append("}\n");
+
+        out.append("""
+
+                // ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
+                // (Parser.LEEFModuleHeader 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
+                var ModuleIDBySourceLogID = map[string]ModuleID{
+                """);
+        GoRows logIdRows = new GoRows();
+        MappingTable.moduleIdBySourceLogId(registry).forEach((logId, id) ->
+                logIdRows.add("", Names.quote(logId) + ":", id + ","));
+        out.append(logIdRows.render("\t")).append("}\n");
 
         out.append("""
 
@@ -359,6 +385,10 @@ final class GoEmitter {
                 	LEEFHeaderSep   byte
                 	LEEFPairSep     byte // 헤더가 구분자를 지정하면 그 값이 이긴다
                 	LEEFKVSep       byte
+
+                	// LEEF 헤더 칸 번호(LEEFHeader의 인덱스). BodyLEEF2가 아니거나 정의에 없으면 -1이다.
+                	LEEFModuleHeader    int // module_id_source: 모듈을 고르는 칸(eventid)
+                	LEEFPairDelimHeader int // pair_delimiter_source: 속성 구분자를 지정하는 칸(delimiter)
                 }
 
                 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
@@ -382,7 +412,7 @@ final class GoEmitter {
                     .append(", MaxFieldBytes: ").append(parser.limits().maxFieldBytes()).append("}")
                     .append(", DefaultTimezone: ").append(Names.quote(parser.defaultTimezone()));
             if (parser.leef() == null) {
-                out.append("},\n");
+                out.append(", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},\n");
             } else {
                 out.append(", LEEFHeader: []string{");
                 for (int i = 0; i < parser.leef().headerColumns().size(); i++) {
@@ -391,6 +421,8 @@ final class GoEmitter {
                 out.append("}, LEEFHeaderSep: ").append(Names.byteLiteral(parser.leef().headerDelimiter()))
                         .append(", LEEFPairSep: ").append(Names.byteLiteral(parser.leef().pairDelimiter()))
                         .append(", LEEFKVSep: ").append(Names.byteLiteral(parser.leef().kvSeparator()))
+                        .append(", LEEFModuleHeader: ").append(parser.leef().moduleIdHeaderIndex())
+                        .append(", LEEFPairDelimHeader: ").append(parser.leef().pairDelimiterHeaderIndex())
                         .append("},\n");
             }
         }
@@ -488,6 +520,93 @@ final class GoEmitter {
         stringDicts.append("}\n");
         intDicts.append("}\n");
         out.append(stringDicts).append("\n").append(intDicts);
+        return out.toString();
+    }
+
+    private String mappings() {
+        StringBuilder out = new StringBuilder(HEADER);
+        out.append("""
+
+                // 정규화 매핑 표 (작업 A4). 원천은 schema/model/mappings/<모듈>.json이고, 변환 종류와
+                // 실패 규칙은 schema/model/transforms.json이 소유한다. 엔진은 이 표만 보고 공통·카테고리
+                // 필드를 채운다 — 칸은 이름이 아니라 칸 번호로, 대상은 field_id로 미리 풀어 두었다.
+                //
+                // 실패 규칙(on_invalid·on_unknown = keep_raw): 변환이 안 되거나 사전에 없는 코드면 대상 필드를
+                // 비우고, 실패한 칸의 원래 문자열을 같은 자리의 RawFieldIDs로 담고 FLAG_PARSE_PARTIAL을 세운다.
+                // 칸이 비어 있으면(파서가 값을 주지 않으면) 실패가 아니라 대상을 비울 뿐이다.
+                // 자세한 실행 규칙은 schema/README.md §11.
+
+                // Transform은 변환 종류다. 닫힌 목록이다 — 장비가 늘어도 늘지 않는다 (ADR-0009 §1).
+                type Transform uint8
+
+                const (
+                	TransformCopy  Transform = 0 // From[0]을 대상 타입으로 바꿔 담는다
+                	TransformConst Transform = 1 // ConstInt 또는 ConstString을 담는다
+                	TransformDict  Transform = 2 // From[0]을 사전 Dict로 바꿔 담는다(StringDicts 또는 IntDicts)
+                	TransformTime  Transform = 3 // From을 TimeFormat으로 읽어 epoch 마이크로초(UTC)로 담는다
+                	TransformSum   Transform = 4 // From의 정수 칸을 더한다. 빈 칸은 건너뛴다
+                )
+
+                // TimeFormat은 time 변환의 입력 형식이다.
+                type TimeFormat uint8
+
+                const (
+                	TimeFormatNone           TimeFormat = 0 // time 변환이 아니다
+                	TimeFormatEpochS         TimeFormat = 1 // 10자리 epoch 초
+                	TimeFormatEpochMs        TimeFormat = 2 // 13자리 epoch 밀리초
+                	TimeFormatYYYYMMDDHHMMSS TimeFormat = 3 // From[0] 'YYYYMMDD' + From[1] 'HH:MM:SS' (+ From[2] 밀리초)
+                	TimeFormatBasicISOMs     TimeFormat = 4 // 'YYYYMMDDThhmmss.SSS'
+                )
+
+                // Mapping은 매핑 한 줄이다.
+                type Mapping struct {
+                	Target      FieldID   // 대상 공통·카테고리 필드
+                	TargetName  string    // 진단용. 데이터 경로에서 쓰지 않는다
+                	TargetType  FieldType // 대상의 표준 타입. copy·dict 결과를 이 타입으로 바꾼다
+                	InHeader    bool      // true면 JournalRecord 헤더 칸이다(event_time → event_time_us)
+                	Transform   Transform
+                	From        []int     // 원천 칸 번호 = ModuleColumns[모듈]의 인덱스
+                	RawFieldIDs []FieldID // From과 같은 자리. 그 칸에서 변환이 실패하면 원래 값을 담을 raw.<칸>
+                	ConstInt    int64     // TransformConst이고 대상이 정수·시각일 때
+                	ConstString string    // TransformConst이고 대상이 문자열일 때
+                	Dict        string    // TransformDict의 사전 이름
+                	TimeFormat  TimeFormat
+                	TZ          string // TransformTime의 타임존. 비어 있지 않다(파서 기본값으로 채웠다)
+                }
+
+                // ModuleMappings는 모듈별 매핑 표다. 순서는 매핑 파일의 common → category_fields 순서다.
+                // 표에 없는 칸(Column.Mapped == false)은 장비 고유 필드가 된다.
+                var ModuleMappings = map[ModuleID][]Mapping{
+                """);
+        MappingTable.build(registry).forEach((moduleKey, rows) -> {
+            out.append("\tModule").append(Names.camel(moduleKey)).append(": {\n");
+            for (MappingTable.Row row : rows) {
+                out.append("\t\t{Target: ").append(row.targetFieldId())
+                        .append(", TargetName: ").append(Names.quote(row.targetName()))
+                        .append(", TargetType: Type").append(goTypeName(row.targetType()))
+                        .append(", InHeader: ").append(row.inHeader())
+                        .append(", Transform: Transform")
+                        .append(Names.camel(row.transform().name().toLowerCase(java.util.Locale.ROOT)))
+                        .append(", From: []int{").append(joined(row.from()))
+                        .append("}, RawFieldIDs: []FieldID{").append(joined(row.rawFieldIds()))
+                        .append("}, ConstInt: ").append(row.constInt())
+                        .append(", ConstString: ").append(Names.quote(row.constString()))
+                        .append(", Dict: ").append(Names.quote(row.dict()))
+                        .append(", TimeFormat: TimeFormat").append(row.timeFormat().goSuffix)
+                        .append(", TZ: ").append(Names.quote(row.timezone()))
+                        .append("},\n");
+            }
+            out.append("\t},\n");
+        });
+        out.append("}\n");
+        return out.toString();
+    }
+
+    private static String joined(java.util.List<Integer> values) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(values.get(i));
+        }
         return out.toString();
     }
 
