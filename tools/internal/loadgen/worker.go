@@ -4,6 +4,7 @@ package loadgen
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -154,11 +155,22 @@ func (w *worker) sendBatch(ctx context.Context, baseSeq int64, n int) {
 
 	events, bytes, err := w.sink.SendBatch(ctx, w.frames)
 	w.runner.counters.Add(events, bytes)
-	if err != nil {
+	if err != nil && !isStopping(err) {
 		// 전송 실패는 치명적이지 않다. 실패 수가 곧 측정 결과다
 		// (B1 §산출물: 전송 실패·drop 수를 종료 시 보고한다).
 		w.runner.counters.AddSendError()
 	}
+}
+
+// isStopping은 오류가 정상 종료 경로인지 본다.
+//
+// --duration 만료와 Stop은 ctx를 취소하고, Sink는 배치 중간에 멈추면서
+// ctx 오류를 돌려준다. 그것을 전송 실패로 세면 **시간을 정해 돌린 모든
+// 측정에 send_errors_total=1이 찍힌다.** 부하를 받는 쪽(흐름 D·E)이 그 값을
+// 보고 전송이 실패했다고 읽게 된다. 보내지 못한 프레임은 순번을 받았을 뿐
+// 나가지 않았으므로 수신 측 유실 집계도 어긋나지 않는다.
+func isStopping(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
 // eventTime은 이벤트 하나의 event_time을 정한다.

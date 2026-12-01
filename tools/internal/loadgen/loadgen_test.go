@@ -224,6 +224,53 @@ func TestRoundTripRespectsTargetEPS(t *testing.T) {
 	}
 }
 
+// TestDurationStopIsNotASendError는 정상 종료를 전송 실패로 세지 않는지 본다.
+//
+// --duration이 만료되면 ctx가 취소되고 Sink가 배치 중간에 멈춘다. 그것을
+// 전송 실패로 세면 시간을 정해 돌린 **모든** 측정에 send_errors_total=1이
+// 찍히고, 부하를 받는 쪽(흐름 D·E)이 전송이 실패했다고 읽게 된다.
+func TestDurationStopIsNotASendError(t *testing.T) {
+	counter, host, port := startSink(t, recv.Config{Protocol: opsapi.ProtocolUDP})
+
+	mix := testMix(t)
+	runner := New()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := runner.Start(ctx, Config{
+		Mix:        mix.Mix,
+		GenOptions: probeOptions(),
+		Target:     send.Config{Kind: send.KindUDP, Host: host, Port: port},
+		TargetEPS:  2000,
+		Duration:   time.Second,
+		BatchSize:  256, // 배치가 커야 종료가 배치 중간에 걸린다
+		Workers:    1,
+		APIModules: mix.APIModules,
+	}); err != nil {
+		t.Fatalf("생성을 시작하지 못했다: %v", err)
+	}
+	if err := runner.Wait(ctx); err != nil {
+		t.Fatalf("생성이 끝나지 않았다: %v", err)
+	}
+	time.Sleep(drainWait)
+
+	load := runner.Snapshot()
+	if load.SendErrors != 0 {
+		t.Errorf("전송 실패가 %d건이다. 시간 만료는 실패가 아니다", load.SendErrors)
+	}
+	if load.Events == 0 {
+		t.Fatalf("한 건도 보내지 않았다 (오류: %s)", load.Error)
+	}
+	// 보내지 않은 프레임은 순번만 받았고 나가지 않았다. 그래서 수신 측
+	// 유실 집계도 어긋나지 않아야 한다.
+	sink := counter.Snapshot()
+	if !sink.LossValid {
+		t.Fatalf("유실을 셀 수 없다")
+	}
+	if sink.Lost != 0 {
+		t.Errorf("유실이 %d건이다. 보낸 %d건이 모두 도착해야 한다", sink.Lost, load.Events)
+	}
+}
+
 // TestFileSinkIsSeedReproducible은 --seed를 고정하면 같은 파일이 나오는지 본다.
 //
 // 완료 기준: "--seed 고정 시 같은 출력이 나온다". gen 패키지에도 같은
