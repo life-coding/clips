@@ -24,14 +24,15 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 완료 | #33 |
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 대기 | – |
-| [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 대기 — **Java Journal writer 결정 필요**(1절 6번) | – |
+| [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 대기 (Journal 부분은 C4 후) | – |
 | [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 대기 | – |
-| [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 대기 | – |
+| [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
+| [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 대기 | – |
 | [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 대기 (C3·S2 후) | – |
 | I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
-| [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 대기 (A2 후) | – |
+| [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
 | [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 대기 (A3·H2 후) | – |
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
 | J2 | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | **문서 미작성** | – |
@@ -60,7 +61,7 @@ PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 아직 �
 | 2 | `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
 | 3 | ~~`device_type` 코드 사전, `Aips_Event`의 숫자 `module_id`~~ | **A1이 이미 정했다**(`schema/dictionaries/device-type.json` 9개, `Aips_Event` = 1000004). 남은 일은 연결뿐이다: H1 `logs/fields` 필터(H2), loggen 제어 API(B 후속) |
 | 5 | **[결정됨 2026-12-02: 원격 조회 (a)] → S2·G1.** G1: server가 Lucene을 어떻게 조회하나. `query-engine.md`는 두 엔진이 Java 프로세스 안에 있다고만 적었다. store-lucene은 별도 프로세스라 (a) store-lucene이 IR을 받는 내부 조회 API를 열고 server에 원격 어댑터를 두거나 (b) server가 같은 장비의 Lucene 색인을 읽기 전용으로 직접 연다. (a)는 spec 추가가 필요하다 | G1 작업 문서를 쓸 수 없다 |
-| 6 | **E1: Java에 Journal writer가 없다.** C1은 Go writer + Java reader다. ingest 언어 비교(D1)를 "수신 → Journal"까지 같은 조건으로 하려면 (a) `journal/java`에 writer를 더하거나(C4), (b) 비교 범위를 "수신 → 파싱 → 정규화 → 배치"로 줄인다 | E1의 Journal·저장 부분. 수신·파싱은 먼저 진행 가능 |
+| 6 | **[결정됨 2026-12-02: (a) Java writer 추가] → C4.** E1: Java에 Journal writer가 없다. C1은 Go writer + Java reader다. ingest 언어 비교(D1)를 "수신 → Journal"까지 같은 조건으로 하려면 (a) `journal/java`에 writer를 더하거나(C4), (b) 비교 범위를 "수신 → 파싱 → 정규화 → 배치"로 줄인다 | E1의 Journal·저장 부분. 수신·파싱은 먼저 진행 가능 |
 | 4 | ~~HTTP 수집 API 본문 계약~~ **S1(#36)에서 정했다**: `POST /api/v1/ingest/raw`. loggen 맞추기는 B2. 원래 내용: HTTP 수집 API 본문 계약이 `spec/openapi`에 없다. loggen이 `{"raw":...}` NDJSON을 임시로 쓴다 | D·E가 수신을 구현할 때 필요하다 |
 
 ### 2. 작업 순서
