@@ -1,3 +1,177 @@
 # web — clips-web
 
-웹 UI. 기존 프로젝트를 이관할 예정이다. 구조: `shell/`, `design-system/`, `apps/*` (target-architecture.md §3.2).
+웹 UI. 지금 들어 있는 것은 **PoC 콘솔**(작업 J1)이다.
+저장소 비교(ClickHouse vs Lucene)와 수집 성능을 사람이 화면에서 직접 돌려보고 눈으로 확인하는 것이 목적이다.
+
+구조는 [docs/target-architecture.md](../docs/target-architecture.md) §3.2를 따른다. 단계 2에서 `shell/`과
+`design-system/`이 그대로 출발점이 된다 — **이 콘솔은 버리지 않는다.**
+
+> 성능 **판정**의 주 근거는 bench(흐름 I)다. 콘솔에서 잰 숫자는 브라우저 렌더링 시간이 섞이므로
+> 판정 근거로 쓰지 않는다 (J1 메모).
+
+## 1. 디렉터리
+
+| 디렉터리 | 내용 | 의존 |
+|---|---|---|
+| `api-client/` | API 타입·클라이언트. 타입은 `spec/`에서 **생성**한다 | – |
+| `design-system/` | 토큰(라이트·다크), 표, 오류 표시, 단계도, 차트 | `api-client` |
+| `shell/` | 레이아웃·내비게이션·테마 토글·해시 라우팅 | `api-client`, `design-system` |
+| `apps/poc-console/` | PoC 콘솔 앱. 화면 4개 | 위 셋 |
+| `mock-server/` | 명세 기반 목 서버. H·D·E·F·G 없이 개발·시연한다 | `api-client` |
+
+화면은 네 개이고 해시 라우팅이다: `#/monitor`(기본), `#/search`, `#/stats`, `#/ingest`.
+
+## 2. 준비
+
+도구 버전의 단일 출처는 저장소 루트의 [`mise.toml`](../mise.toml)이다 (`node`, `pnpm`).
+
+```bash
+mise install            # 저장소 루트에서
+corepack enable pnpm    # pnpm이 없을 때만
+cd web && pnpm install
+```
+
+## 3. 명령
+
+루트(`web/`)에서 돈다.
+
+| 명령 | 하는 일 |
+|---|---|
+| `pnpm mock` | **목 서버**를 띄운다 (기본 `http://127.0.0.1:8787`) |
+| `pnpm dev` | 개발 서버를 띄운다 (`http://localhost:5173`). `/api`는 목 서버로 프록시한다 |
+| `pnpm build` | 전체 빌드 (`tsc -b` + `vite build`) |
+| `pnpm test` | 단위 테스트. **네트워크에 의존하지 않는다** |
+| `pnpm lint` | `web/` 전체를 한 번에 ESLint |
+| `pnpm typecheck` | 패키지별 `tsc -b` |
+| `pnpm generate` | **API 타입을 `spec/`에서 다시 만든다** (§5) |
+
+CI(`web-lint` 잡)는 `pnpm -r run --if-present lint`와 `... typecheck`를 돌린다. `pnpm -r`은
+워크스페이스 루트를 **제외**하므로 패키지 5개에 각각 `lint`가 있다. 루트의 `pnpm lint`는
+사람이 한 번에 보는 용도다.
+
+### 화면을 띄우는 가장 짧은 길
+
+터미널 두 개가 필요하다.
+
+```bash
+# 터미널 1 — 목 서버
+cd web && pnpm mock
+
+# 터미널 2 — 개발 서버
+cd web && pnpm dev
+# http://localhost:5173 를 연다
+```
+
+**부하를 걸고 바로 옆 화면에서 결과를 보는 것**이 이 콘솔의 핵심 사용 방식이다 (J1 화면 4):
+`#/ingest`에서 부하 생성을 시작하고 `#/monitor`로 옮겨 단계별 처리율과 적체를 본다.
+
+## 4. 목 서버
+
+`spec/openapi/`의 **제약을 지키는** 상태 있는 목이다. "그럴듯한 값"이 아니라 명세대로 거절하고 응답한다.
+
+- 시간 범위(`time_range`)가 없으면 `urn:problem:data.query.time-range-required`로 거절한다
+- 커서 페이징이 실제로 이어진다
+- DSL 파싱 오류는 **열 위치와 이유**를 돌려준다 (`urn:problem:data.query.dsl-parse-error`)
+- 지표 SSE(`/api/v1/ops/pipeline/stream`)를 **1초 주기**로 내려보낸다
+- 리스너 추가·중지, 부하 생성 `start`/`update`/`stop` 상태 전이가 남는다
+- 응답을 `spec/openapi`의 스키마로 검증하는 **적합성 테스트**가 `mock-server/src/__tests__/spec-conformance.test.ts`에 있다
+
+목 데이터는 예약 문서용 대역(`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`)과 `example.com`만 쓴다.
+실제 고객 로그를 넣지 않는다 (AGENTS.md §8).
+
+### 환경변수
+
+| 변수 | 기본값 | 뜻 |
+|---|---|---|
+| `MOCK_PORT` | `8787` | 포트 |
+| `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
+| `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[:<상태>]`를 쉼표로 이은 것 |
+
+```bash
+# Journal이 안 보이고 ClickHouse 저장이 늦는 상황
+MOCK_DOWN=journal,store-clickhouse:stale pnpm mock
+```
+
+상태 값은 명세의 `CollectStatus`다: `ok`, `stale`, `unreachable`, `error`, `not_configured`.
+**지표가 끊기면 화면은 "데이터 없음"을 보여주고 마지막 값을 계속 그리지 않는다** (J1 화면 1).
+
+## 5. API 타입은 생성물이다
+
+손으로 쓰지 않는다 (ADR-0008 명세 우선, docs/coding-rules.md §4 TypeScript).
+
+```bash
+cd web && pnpm generate
+```
+
+| 생성물 | 원본 |
+|---|---|
+| `api-client/src/generated/data-query.ts` | `spec/openapi/data-query.yaml` |
+| `api-client/src/generated/ops-metrics.ts` | `spec/openapi/ops-metrics.yaml` |
+| `api-client/src/generated/ir-examples.ts` | `spec/ir/examples/*` (예제 질의 Q1~Q12) |
+
+- 생성물은 **커밋한다.** 그래야 `spec/` 변경이 web 쪽 diff로 드러난다.
+- 생성은 `additionalProperties: false`로 한다. **명세에 없는 필드는 타입이 받지 않는다.**
+- `spec/`이 바뀌면 `pnpm generate`를 돌리고 diff를 확인한다. 화면이 명세에 없는 필드를
+  필요로 하면 **구현을 멈추고 `spec/` 변경(F4)을 먼저 제안한다** (AGENTS.md §5.4).
+
+## 6. 실제 서버에 붙이기
+
+**목 ↔ 실제 전환에 코드 수정이 없다.** 바꾸는 곳은 환경변수 한 곳뿐이다.
+
+`apps/poc-console/.env.example`을 `.env.local`로 복사해서 쓴다 (`.env*`는 커밋하지 않는다).
+
+| 변수 | 뜻 |
+|---|---|
+| `VITE_PROXY_TARGET` | 개발 서버가 `/api`를 넘길 곳. 목이면 `http://127.0.0.1:8787`, 실제면 clips-server 주소 |
+| `VITE_API_BASE_URL` | 브라우저가 직접 부를 기준 주소. 비우면 같은 오리진으로 보내고 위 프록시를 탄다 |
+| `VITE_API_CREDENTIALS` | 교차 오리진에 세션 쿠키를 보내야 할 때만 `include` |
+
+```bash
+# 개발 중 실제 서버 보기
+VITE_PROXY_TARGET=http://<clips-server>:8080 pnpm dev
+
+# 배포본을 서버와 다른 오리진에 올릴 때
+VITE_API_BASE_URL=https://<clips-server> pnpm build
+```
+
+해석은 `api-client/src/config.ts` 한 곳에서 한다. 비밀정보를 이 파일들에 넣지 않는다 —
+프런트 번들에 그대로 들어간다 (docs/coding-rules.md §3.4).
+
+### 아직 명세에 없어서 콘솔이 메꾼 것
+
+| 미결정 | 무엇이 없나 | 콘솔이 지금 하는 일 | 정해지면 고칠 곳 |
+|---|---|---|---|
+| **O1** | 엔진 목록 조회(`GET /query/engines`)가 없고 `EngineName`이 닫힌 열거가 아니다 | PoC의 두 이름(`clickhouse`, `lucene`)을 안다고 가정한다 | `api-client/src/engines.ts` **한 곳** |
+| **O2** | 지표 **이력** 조회가 없다 | SSE 스냅샷을 메모리에 누적해 "최근 5분"을 그린다. **새로고침하면 사라지고, 화면이 그 사실을 알린다** | `api-client/src/history.ts` |
+
+## 7. 로그 값은 적대적 입력이다
+
+보안 장비 로그의 URL·사용자명·공격명·파일명은 공격자가 넣은 문자열일 수 있다
+(docs/coding-rules.md §3.2 "웹 출력"). 그래서:
+
+- **`dangerouslySetInnerHTML`을 쓰지 않는다.** React의 기본 이스케이프만 쓴다
+- **로그 값으로 링크를 만들지 않는다.** `design-system/src/sanitize.ts`의 `safeHttpUrl`을
+  통과한 `http`·`https`만 링크가 된다 (`javascript:`, `data:`는 글자로만 보여준다)
+- 제어문자·ANSI 이스케이프는 보이는 기호로 바꾸고, 한 칸 길이에 상한을 둔다(`sanitizeCell`)
+- 권한 검사를 화면에 의존하지 않는다. **서버에서 한다** (docs/coding-rules.md §3.3)
+
+## 8. 의존성
+
+PoC에 필요한 최소만 둔다. 새로 더하면 PR에 이유와 라이선스를 적는다 (AGENTS.md §8).
+
+| 패키지 | 왜 | 라이선스 |
+|---|---|---|
+| `react`, `react-dom` 19 | J1 기술 스택 | MIT |
+| `vite` 7 | 같음 | MIT |
+| `uplot` 1.6 | 차트. 지표 화면이 1초마다 갱신되므로 가벼운 것이 필요하다. 의존성 0개, 최소화 51KB(gzip 22KB) | MIT |
+| `openapi-typescript` | `spec/openapi/` → 타입 생성 (개발 전용) | MIT |
+| `ajv`, `ajv-formats`, `yaml` | 목 서버의 명세 적합성 테스트 (개발 전용) | MIT |
+| `vitest`, `@testing-library/*`, `jsdom` | 단위 테스트 (개발 전용) | MIT |
+
+차트는 **uPlot 하나만** 쓴다. Chart.js·Recharts는 번들이 크고(수백 KB) 1초 주기 갱신에
+불리하다. uPlot은 캔버스에 직접 그려 갱신이 싸다.
+
+## 9. 범위 밖 (PoC에서 하지 않는 것)
+
+인증·로그인 화면, 대시보드 위젯, 저장 검색, 보고서, 알람, 장비별 분석 팩, Live Tail,
+자동완성·필드 설명 툴팁, 기존 web 프로젝트 이관. 디자인 완성도는 **읽기 쉬운 수준**까지다 (J1 범위 밖).
