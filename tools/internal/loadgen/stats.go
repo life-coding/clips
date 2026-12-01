@@ -13,9 +13,16 @@ import (
 // ActualEPSValid가 false면 ActualEPS는 **값을 모른다**는 뜻이다. 0으로 읽으면
 // 안 된다 (spec/openapi/common.yaml §6).
 type Stats struct {
-	State     opsapi.State
+	State opsapi.State
+
+	// TargetEPS는 목표 EPS다. Configured가 false면 **아직 설정이 없다**는
+	// 뜻이고 값을 읽으면 안 된다. Unlimited가 true면 속도 제한이 없다.
 	TargetEPS int64
 	Unlimited bool
+	// Configured는 한 번이라도 Start를 지났는지다. 그 전에는 목표 EPS가
+	// 0인 것(= 보내지 않는다)과 모르는 것을 구분해야 한다
+	// (spec/openapi/common.yaml §6).
+	Configured bool
 
 	ActualEPS      float64
 	ActualEPSValid bool
@@ -43,6 +50,7 @@ func (r *Runner) Snapshot() Stats {
 		State:      state,
 		TargetEPS:  cfg.TargetEPS,
 		Unlimited:  cfg.Unlimited,
+		Configured: !started.IsZero(),
 		Events:     r.counters.Events(),
 		Bytes:      r.counters.Bytes(),
 		SendErrors: r.counters.SendErrors(),
@@ -106,9 +114,10 @@ func (s Stats) LoadgenState() opsapi.LoadgenState {
 		// 명세의 modules는 배열이다. null보다 빈 배열이 읽기 쉽다.
 		out.Modules = []opsapi.Module{}
 	}
-	if s.Unlimited {
+	if s.Unlimited || !s.Configured {
 		// 제한 없음은 명세에 없는 상태다. 목표를 "모른다"로 둔다
-		// (0으로 두면 "보내지 않는다"로 읽힌다).
+		// (0으로 두면 "보내지 않는다"로 읽힌다). 한 번도 시작하지 않았을
+		// 때도 같다 — 아직 설정이 없다.
 		out.TargetEPS = nil
 	}
 	if s.ActualEPSValid {

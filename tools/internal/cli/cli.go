@@ -106,6 +106,39 @@ func ParseModuleMix(reg *logschema.Registry, modules, mix string) (ModuleMix, er
 	return out, nil
 }
 
+// ControlRepresentableMix는 제어 API로 표현할 수 있는 PoC 모듈만 남긴 기본
+// 구성을 돌려준다. 두 번째 값은 빠진 모듈 키다.
+//
+// 왜 필요한가: PoC 기본 구성 10개에는 Aips_Event가 들어 있고, 그 logId는
+// 숫자가 아니라 "event"다. 명세의 LoadgenModule.module_id는 integer이므로
+// 그 모듈이 섞인 구성은 제어 API로 표현할 수 없다. 그래서 --control-addr를
+// 모듈 지정 없이 쓰면 **기본 구성만으로도 시작할 수 없었다** — 콘솔(흐름 J)이
+// 가장 먼저 걸리는 지점이다.
+//
+// 조용히 빠뜨리지 않는다. 호출자가 빠진 모듈을 사람에게 알려야 한다.
+func ControlRepresentableMix(reg *logschema.Registry) (ModuleMix, []string, error) {
+	out := ModuleMix{}
+	api := make([]opsapi.Module, 0, len(logschema.PoCModules))
+	var dropped []string
+	for _, key := range logschema.PoCModules {
+		mod, err := reg.Module(key)
+		if err != nil {
+			return ModuleMix{}, nil, fmt.Errorf("기본 모듈 구성: %w", err)
+		}
+		if !mod.HasNumericID {
+			dropped = append(dropped, key)
+			continue
+		}
+		out.Mix = append(out.Mix, gen.ModuleWeight{Module: mod, Weight: 1})
+		api = append(api, opsapi.Module{ModuleID: mod.NumericID, Weight: 1})
+	}
+	if len(out.Mix) == 0 {
+		return ModuleMix{}, dropped, fmt.Errorf("제어 API로 표현할 수 있는 PoC 모듈이 없다")
+	}
+	out.APIModules = api
+	return out, dropped, nil
+}
+
 // Logf는 사람에게 보여 줄 진행·요약 메시지를 쓴다.
 //
 // 표준오류 쓰기 실패(터미널이나 파이프가 닫혔다)에 할 수 있는 일이 없고,

@@ -65,6 +65,21 @@ func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
 
 	var control *loadgen.ControlServer
 	if o.controlAddr != "" {
+		// 모듈을 직접 지정하지 않았는데 기본 구성이 제어 API로 표현할 수
+		// 없으면(Aips_Event의 logId가 숫자가 아니다) 표현할 수 있는 모듈만
+		// 남긴다. 그러지 않으면 --control-addr를 기본값으로 쓰는 것 자체가
+		// 실패한다. 직접 지정한 구성은 손대지 않고 그대로 거절한다 —
+		// 요청한 것과 다른 것을 생성하면 안 된다.
+		if cfg.APIModules == nil && o.modules == "" && o.mix == "" {
+			fallback, dropped, ferr := cli.ControlRepresentableMix(reg)
+			if ferr != nil {
+				return ferr
+			}
+			cli.Logf(stderr, "제어 API: 기본 구성에서 %v를 뺐다. "+
+				"module_id가 숫자가 아니어서 명세(LoadgenModule.module_id: integer)로 표현할 수 없다. "+
+				"이 모듈을 생성하려면 --control-addr 없이 --mix로 지정한다\n", dropped)
+			cfg.Mix, cfg.APIModules = fallback.Mix, fallback.APIModules
+		}
 		control, err = loadgen.NewControlServer(runner, reg, cfg, o.controlAddr)
 		if err != nil {
 			return err
@@ -170,7 +185,7 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 		SendErrorsTotal:      s.SendErrors,
 		ElapsedSeconds:       s.Elapsed.Seconds(),
 	}
-	if !s.Unlimited {
+	if !s.Unlimited && s.Configured {
 		out.TargetEPS = &s.TargetEPS
 	}
 	if s.ActualEPSValid {

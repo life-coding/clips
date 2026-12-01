@@ -151,6 +151,12 @@ func TestControlStartUpdateStop(t *testing.T) {
 	if state.ActualEPS != nil {
 		t.Errorf("멈춰 있는데 actual_eps가 %v다. null이어야 한다", *state.ActualEPS)
 	}
+	// 한 번도 시작하지 않았으면 목표 EPS는 **모르는** 값이다. 0은
+	// "생성만 준비하고 보내지 않는다"는 뜻이라 섞이면 안 된다
+	// (spec/openapi/common.yaml §6).
+	if state.TargetEPS != nil {
+		t.Errorf("시작하지 않았는데 target_eps가 %d다. null이어야 한다", *state.TargetEPS)
+	}
 
 	// start: 목표 EPS와 모듈 구성을 함께 준다.
 	const startEPS = 300
