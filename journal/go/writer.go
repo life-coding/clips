@@ -1,0 +1,697 @@
+// StreamWriter: 스트림 하나의 유일한 writer.
+// 기준: docs/architecture.md §4.3 (동작 규칙) · spec/journal/segment-format.md §4, §8
+//
+// 쓰기 경로는 레코드마다 할당하지 않는다. 버퍼 네 개를 재사용한다 (AGENTS.md §5.6):
+//
+//	recordBuf  protobuf 직렬화 결과
+//	blockBuf   프레이밍된 레코드가 쌓이는 압축 전 payload
+//	frameBuf   블록 헤더 자리(56B)를 미리 비워 둔 압축 결과 + 패딩
+//	zeroPad    패딩용 0 바이트
+//
+// frameBuf에 헤더 자리를 미리 두는 이유: 블록 하나를 **WriteAt 한 번**으로 쓰려면
+// 헤더·payload·패딩이 한 버퍼에 연속으로 있어야 한다. 정렬된 크기의 한 번 쓰기여야
+// RAID 5의 read-modify-write 패널티를 피한다 (docs/architecture.md §4.3).
+package journal
+
+import (
+	"fmt"
+	"log/slog"
+	"math"
+	"sync"
+	"time"
+
+	"github.com/life-coding/clips/journal/go/format"
+	"google.golang.org/protobuf/proto"
+)
+
+// StreamWriter는 스트림 디렉터리 하나에 레코드를 append한다.
+//
+// # 동시성
+//
+// 프로세스 안에서는 여러 고루틴이 동시에 불러도 안전하다(내부 잠금). 다만
+// **같은 디렉터리에 writer 프로세스를 둘 이상 띄우면 안 된다** (streams.md §1).
+// 이 패키지는 프로세스 간 잠금을 걸지 않으므로 운영에서 보장해야 한다.
+//
+// # 자원
+//
+// 반드시 Close를 부르고 **그 오류를 확인해야 한다.** Close가 마지막 commit을 하므로
+// 오류를 버리면 append가 성공했다고 믿은 레코드를 잃을 수 있다.
+type StreamWriter struct {
+	cfg     Config
+	lay     layout
+	offsets offsetStore
+	log     *slog.Logger
+	warner  logWarner
+
+	// primarySpace·spillSpace는 spill과 강제 삭제의 판단 근거다.
+	primarySpace spaceSource
+	spillSpace   spaceSource
+
+	// mu가 아래 전부를 보호한다. 보관 고루틴과 호출자 고루틴이 같이 들어온다.
+	mu     sync.Mutex
+	closed bool
+
+	seg   *segmentFile
+	index *indexWriter
+
+	// nextOffset은 다음 append가 받을 offset이다. 아직 지속되지 않은 위치다.
+	nextOffset uint64
+
+	// --- 쓰다 만 블록 ---
+	blockBuf         []byte
+	blockRecords     uint32
+	blockFirstOffset uint64
+	blockMinEventUS  int64
+	blockMaxEventUS  int64
+
+	// --- 재사용 버퍼 ---
+	recordBuf    []byte
+	frameBuf     []byte
+	zeroPad      []byte
+	compressor   blockCompressor
+	pendingIndex []format.IndexEntry
+
+	// --- group commit 집계 ---
+	unsyncedBytes int64
+
+	// head는 마지막으로 공개한 위치다.
+	head format.Head
+
+	// summaries는 sealed 세그먼트 요약 캐시다. sealed 세그먼트는 변하지 않으므로
+	// 캐시가 안전하고, 보관 판단이 매번 꼬리를 읽지 않아도 된다.
+	summaries map[uint64]segmentSummary
+
+	stats writerStats
+
+	// stopCh·doneCh로 백그라운드 고루틴을 끝낸다. 닫는 쪽은 Close뿐이다.
+	stopCh chan struct{}
+	doneCh chan struct{}
+}
+
+// writerStats는 운영 지표의 원천이다. 이름 대응은 metrics.go에 있다.
+type writerStats struct {
+	appendedRecords      uint64
+	appendedBytes        uint64
+	compressedBytes      uint64
+	segmentsDeleted      uint64
+	segmentsForceDeleted uint64
+	spillEvents          uint64
+	spillBytes           uint64
+}
+
+// OpenWriter는 스트림의 writer를 연다.
+//
+// 열면서 복구를 끝낸다 (segment-format.md §6): 마지막 세그먼트의 잘린 꼬리를
+// 잘라내고, 색인을 맞추고, head와 소비자 offset이 복구된 next_offset보다 앞서
+// 있으면 되돌린다. 되돌림은 유실이 있었다는 뜻이므로 경고를 남긴다.
+//
+// 백그라운드 고루틴 하나를 띄운다(group commit 타이머 + 보관). Close가 끝낸다.
+func OpenWriter(cfg Config) (*StreamWriter, error) {
+	cfg, err := cfg.prepared()
+	if err != nil {
+		return nil, err
+	}
+	lay := newLayout(cfg)
+	if err := lay.ensureDirs(); err != nil {
+		return nil, err
+	}
+
+	logger := cfg.Logger.With("stream", cfg.Stream)
+	w := &StreamWriter{
+		cfg:       cfg,
+		lay:       lay,
+		offsets:   offsetStore{lay: lay},
+		log:       logger,
+		warner:    slogWarner{log: logger},
+		summaries: make(map[uint64]segmentSummary),
+		stopCh:    make(chan struct{}),
+		doneCh:    make(chan struct{}),
+	}
+	w.primarySpace = newSpaceSource(cfg.PrimaryMaxBytes, lay.primaryDir)
+	if lay.spillDir != "" {
+		w.spillSpace = newSpaceSource(cfg.SpillMaxBytes, lay.spillDir)
+	}
+
+	// 버퍼를 미리 잡아 둔다. 첫 블록부터 할당 없이 돌게 하려는 것이다.
+	maxPayload := cfg.maxBlockPayload()
+	w.blockBuf = make([]byte, 0, maxPayload)
+	w.recordBuf = make([]byte, 0, cfg.MaxRecordBytes)
+	// 압축 결과는 최악의 경우 입력보다 커진다. 헤더 자리와 패딩까지 더해 잡는다.
+	w.frameBuf = make([]byte, 0, format.BlockHeaderLen+compressWorstCase(maxPayload)+int(cfg.WriteAlignBytes))
+	w.zeroPad = make([]byte, cfg.WriteAlignBytes)
+	w.resetBlock()
+
+	if err := w.recoverAndOpen(); err != nil {
+		return nil, err
+	}
+
+	go w.loop()
+	return w, nil
+}
+
+// compressWorstCase는 LZ4 raw block이 커질 수 있는 최악 크기의 여유를 둔다.
+// LZ4의 상한은 입력 + 입력/255 + 16이다. 넉넉하게 입력의 1/64 + 64바이트를 더한다.
+func compressWorstCase(n int) int { return n + n/64 + 64 }
+
+// recoverAndOpen은 복구하고 이어 쓸 세그먼트를 연다.
+func (w *StreamWriter) recoverAndOpen() error {
+	opts := scanOptions{
+		maxRecordBytes: w.cfg.MaxRecordBytes,
+		// 프레이밍까지 검사한다. 블록 CRC는 맞는데 프레이밍이 깨진 세그먼트에
+		// 이어 쓰면 그 블록을 읽는 소비자가 전부 막힌다.
+		verifyFraming: true,
+	}
+	recovery, err := recoverStream(w.lay, opts, w.warner)
+	if err != nil {
+		return err
+	}
+	w.nextOffset = recovery.nextOffset
+
+	if recovery.active != nil {
+		// 쓰다 말고 죽은 세그먼트가 있다. 논리적 끝부터 이어 쓴다.
+		w.seg, err = openSegmentForAppend(recovery.activeInfo.path, recovery.active)
+		if err != nil {
+			return err
+		}
+		index := recovery.rebuiltIndexes[recovery.activeInfo.baseOffset]
+		w.index, err = createIndexWriter(recovery.activeInfo.indexPath, recovery.activeInfo.baseOffset, index.entries)
+		if err != nil {
+			// 색인을 못 만들었으니 writer를 열 수 없다. 방금 연 세그먼트를
+			// 닫는다. 아직 아무것도 쓰지 않았으므로 close가 내보낼 것이 없고,
+			// 이미 err로 실패를 보고하는 중이라 원인 오류를 덮지 않는다.
+			_ = w.seg.close() //nolint:errcheck // 실패 정리. 쓴 것이 없고 원인 오류를 덮지 않는다
+			return err
+		}
+	} else if err := w.createSegmentLocked(w.nextOffset); err != nil {
+		// 세그먼트가 없거나 마지막이 sealed다. 새로 만든다.
+		return err
+	}
+
+	// sealed 세그먼트 요약을 캐시에 채운다. 보관 판단이 바로 돌 수 있게 한다.
+	for _, info := range recovery.segments {
+		if w.seg != nil && info.baseOffset == w.seg.header.BaseOffset {
+			continue
+		}
+		if index, ok := recovery.rebuiltIndexes[info.baseOffset]; ok {
+			if summary, ok := summaryFromIndex(info, index, w.cfg.WriteAlignBytes); ok {
+				w.summaries[info.baseOffset] = summary
+			}
+		}
+	}
+
+	return w.reconcileDurablePositions()
+}
+
+// reconcileDurablePositions는 head와 소비자 offset을 복구된 next_offset에 맞춘다
+// (segment-format.md §6 7번).
+//
+// 둘 중 하나라도 복구값보다 크면 **유실이 있었다**는 뜻이다. performance 모드의
+// 전원·OS 장애에서 일어날 수 있다. 조용히 되돌리면 아무도 모르므로 경고를 남긴다.
+func (w *StreamWriter) reconcileDurablePositions() error {
+	head, found, err := w.offsets.readHead()
+	if err != nil {
+		// head를 못 읽는다고 스트림을 못 열면 복구할 방법이 없다. 복구값으로 새로 쓴다.
+		w.log.Warn("head를 읽을 수 없어 복구값으로 다시 쓴다", "error", err)
+		found = false
+	}
+	if found && head.NextOffset > w.nextOffset {
+		w.log.Warn("head가 복구된 next_offset보다 앞서 있다. 되돌린다(유실 발생)",
+			"head_next_offset", head.NextOffset, "recovered_next_offset", w.nextOffset)
+	}
+
+	w.head = format.Head{
+		NextOffset:        w.nextOffset,
+		SegmentBaseOffset: w.seg.header.BaseOffset,
+		DataEnd:           uint64(w.seg.dataEnd),
+		UpdatedTimeUS:     w.nowUS(),
+	}
+	if err = w.offsets.writeHead(w.head); err != nil {
+		return err
+	}
+
+	consumers, err := w.offsets.listConsumers()
+	if err != nil {
+		return err
+	}
+	for _, consumer := range consumers {
+		offset, found, err := w.offsets.readConsumer(consumer)
+		if err != nil {
+			// 깨진 offset 파일을 조용히 0으로 되돌리면 소비자가 전부 재처리한다.
+			// 경고만 남기고 그대로 둔다. 운영자가 journal-cli offset으로 고친다.
+			w.log.Warn("소비자 offset을 읽을 수 없다. 그대로 둔다",
+				"consumer", consumer, "error", err)
+			continue
+		}
+		if !found || offset.CommittedNextOffset <= w.nextOffset {
+			continue
+		}
+		w.log.Warn("소비자 offset이 복구된 next_offset보다 앞서 있다. 되돌린다(유실 발생)",
+			"consumer", consumer,
+			"committed_next_offset", offset.CommittedNextOffset,
+			"recovered_next_offset", w.nextOffset)
+		offset.CommittedNextOffset = w.nextOffset
+		offset.CommitTimeUS = w.nowUS()
+		if err := w.offsets.writeConsumer(consumer, offset); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// createSegmentLocked은 baseOffset으로 시작하는 세그먼트와 색인을 만든다.
+func (w *StreamWriter) createSegmentLocked(baseOffset uint64) error {
+	// 세그먼트는 사전 할당되므로 생성 시점에 공간을 전부 쓴다. 여기서 막지 않으면
+	// 사전 할당 자체가 ENOSPC로 실패한다.
+	if err := w.ensureSpaceLocked(w.cfg.SegmentBytes); err != nil {
+		return fmt.Errorf("세그먼트 base_offset=%d 생성 공간 확보 실패: %w", baseOffset, err)
+	}
+	header := format.SegmentHeader{
+		BlockBytesTarget:   uint32(w.cfg.BlockBytes),
+		BaseOffset:         baseOffset,
+		CreatedTimeUS:      w.nowUS(),
+		CompressionDefault: w.cfg.Compression,
+		WriteAlignBytes:    w.cfg.WriteAlignBytes,
+		FileSizeTarget:     uint64(w.cfg.SegmentBytes),
+	}
+	seg, err := createSegment(w.lay.segmentPath(locationPrimary, baseOffset), header)
+	if err != nil {
+		return err
+	}
+	index, err := createIndexWriter(w.lay.indexPath(locationPrimary, baseOffset), baseOffset, nil)
+	if err != nil {
+		// 색인 없이는 쓸 수 없다. 방금 만든 세그먼트를 닫는다. 헤더만 쓰고
+		// datasync까지 끝낸 상태라 close가 내보낼 블록이 없다.
+		_ = seg.close() //nolint:errcheck // 실패 정리. 쓴 블록이 없고 원인 오류를 덮지 않는다
+		return err
+	}
+	w.seg = seg
+	w.index = index
+	return nil
+}
+
+func (w *StreamWriter) nowUS() int64 { return w.cfg.Now().UnixMicro() }
+
+// resetBlock은 쓰다 만 블록 상태를 비운다. 센티넬을 쓰는 이유는 레코드가
+// 시간순이라고 가정하지 않기 때문이다.
+func (w *StreamWriter) resetBlock() {
+	w.blockBuf = w.blockBuf[:0]
+	w.blockRecords = 0
+	w.blockFirstOffset = 0
+	w.blockMinEventUS = math.MaxInt64
+	w.blockMaxEventUS = math.MinInt64
+}
+
+// Append는 Writer 인터페이스를 만족한다. 계약은 Writer.Append를 본다.
+func (w *StreamWriter) Append(rec *Record) (uint64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.appendLocked(rec)
+}
+
+// AppendBatch는 Writer 인터페이스를 만족한다. 계약은 Writer.AppendBatch를 본다.
+//
+// 잠금을 한 번만 잡는다. 배치 하나가 잠금 경쟁 없이 들어가는 것이 이 API의 목적이다.
+func (w *StreamWriter) AppendBatch(recs []*Record) (uint64, error) {
+	if len(recs) == 0 {
+		return w.NextOffset(), nil
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	firstOffset := w.nextOffset
+	for i, rec := range recs {
+		if _, err := w.appendLocked(rec); err != nil {
+			// 부분 성공이다. 몇 건이 들어갔는지 오류에 적어 호출자가 역압을
+			// 어디서부터 다시 보낼지 알 수 있게 한다.
+			return firstOffset, fmt.Errorf("배치 %d건 중 %d번째 레코드 append 실패: %w", len(recs), i, err)
+		}
+	}
+	return firstOffset, nil
+}
+
+// AppendRaw는 Writer 인터페이스를 만족한다. 계약은 Writer.AppendRaw를 본다.
+func (w *StreamWriter) AppendRaw(rec []byte, eventTimeUS int64) (uint64, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return 0, ErrClosed
+	}
+	return w.appendBytesLocked(rec, eventTimeUS)
+}
+
+func (w *StreamWriter) appendLocked(rec *Record) (uint64, error) {
+	if w.closed {
+		return 0, ErrClosed
+	}
+	if rec == nil {
+		return 0, fmt.Errorf("journal: nil 레코드는 append할 수 없다")
+	}
+	// MarshalAppend로 재사용 버퍼에 직렬화한다. proto.Marshal은 호출마다 새
+	// 슬라이스를 만들므로 레코드마다 할당이 생긴다.
+	buf, err := proto.MarshalOptions{}.MarshalAppend(w.recordBuf[:0], rec)
+	if err != nil {
+		return 0, fmt.Errorf("레코드 직렬화 실패: %w", err)
+	}
+	w.recordBuf = buf
+	return w.appendBytesLocked(buf, rec.GetEventTimeUs())
+}
+
+// appendBytesLocked는 직렬화된 레코드 하나를 쓰다 만 블록에 넣는다.
+//
+// 블록이 목표 크기를 넘으면 먼저 내보낸다. 목표보다 큰 레코드는 혼자 블록을
+// 차지한다 — 레코드를 쪼개지 않는다 (segment-format.md §4.3).
+func (w *StreamWriter) appendBytesLocked(rec []byte, eventTimeUS int64) (uint64, error) {
+	if len(rec) == 0 {
+		return 0, fmt.Errorf("journal: 빈 레코드는 append할 수 없다(record_len 최소 1)")
+	}
+	if len(rec) > w.cfg.MaxRecordBytes {
+		return 0, fmt.Errorf("%w: %d바이트 > %s=%d",
+			ErrRecordTooLarge, len(rec), KeyMaxRecordBytes, w.cfg.MaxRecordBytes)
+	}
+
+	need := format.RecordFrameLen + len(rec)
+	if w.blockRecords > 0 && len(w.blockBuf)+need > w.cfg.BlockBytes {
+		if err := w.flushBlockLocked(); err != nil {
+			return 0, err
+		}
+	}
+
+	if w.blockRecords == 0 {
+		w.blockFirstOffset = w.nextOffset
+	}
+	w.blockBuf = format.AppendRecordFrame(w.blockBuf, rec)
+	w.blockRecords++
+	if eventTimeUS < w.blockMinEventUS {
+		w.blockMinEventUS = eventTimeUS
+	}
+	if eventTimeUS > w.blockMaxEventUS {
+		w.blockMaxEventUS = eventTimeUS
+	}
+
+	offset := w.nextOffset
+	w.nextOffset++
+	w.stats.appendedRecords++
+	w.stats.appendedBytes += uint64(need)
+
+	// 목표 크기를 채웠으면 바로 내보낸다. 블록이 목표보다 커지지 않게 한다.
+	if len(w.blockBuf) >= w.cfg.BlockBytes {
+		if err := w.flushBlockLocked(); err != nil {
+			return offset, err
+		}
+	}
+	// 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면
+	// commit 하나가 너무 커져 fsync 지연이 튄다.
+	if w.unsyncedBytes >= w.cfg.CommitBytes {
+		if err := w.commitLocked(); err != nil {
+			return offset, err
+		}
+	}
+	return offset, nil
+}
+
+// flushBlockLocked는 쓰다 만 블록을 압축해 세그먼트에 쓴다.
+//
+// 여기서 sync하지 않는다. group commit이 묶어서 처리한다 — 블록마다 fsync하면
+// SATA HDD RAID 5에서 처리량이 무너진다 (docs/architecture.md §4.3).
+//
+// 색인 항목도 여기서 파일에 쓰지 않고 pendingIndex에 모은다. .idx는 블록이
+// **지속된 뒤** 추가해야 하므로(segment-format.md §5) commit이 쓴다.
+func (w *StreamWriter) flushBlockLocked() error {
+	if w.blockRecords == 0 {
+		return nil
+	}
+	// 직전 세그먼트 생성이 ErrNoSpace로 실패했으면 w.seg가 비어 있다. 다시
+	// 시도한다 — 그 사이 소비자가 따라잡아 보관 삭제로 공간이 생겼을 수 있다.
+	// 여기서 복구하지 않으면 writer가 영구히 멈추고, 쓰다 만 블록도 잃는다.
+	if w.seg == nil {
+		if err := w.createSegmentLocked(w.blockFirstOffset); err != nil {
+			return err
+		}
+	}
+
+	// 1. 헤더 자리를 비워 두고 그 뒤에 압축한다. 한 버퍼 = 한 번의 WriteAt.
+	w.frameBuf = growTo(w.frameBuf, format.BlockHeaderLen)
+	frame, codec, err := w.compressor.compress(w.frameBuf, w.blockBuf, w.cfg.Compression)
+	if err != nil {
+		return err
+	}
+	w.frameBuf = frame
+	compressedLen := len(frame) - format.BlockHeaderLen
+
+	// 2. 이 블록과 그 뒤의 꼬리까지 들어가지 않으면 세그먼트를 바꾼다.
+	//    꼬리 자리를 남겨 두지 않으면 seal을 못 해 세그먼트가 영원히 열려 있다.
+	if !w.seg.hasRoomFor(compressedLen) {
+		if err := w.rollSegmentLocked(); err != nil {
+			return err
+		}
+	}
+
+	// 3. 패딩으로 정렬 크기까지 채운다. 패딩까지 한 번에 써야 정렬된 쓰기가 된다.
+	frameEnd := w.seg.frameEnd(compressedLen)
+	padding := frameEnd - w.seg.dataEnd - int64(format.BlockHeaderLen) - int64(compressedLen)
+	if padding > 0 {
+		w.frameBuf = append(w.frameBuf, w.zeroPad[:padding]...)
+	}
+
+	// 4. 공간을 확인한다. 희소 파일이면 블록을 쓸 때 실제 공간이 줄어든다.
+	if err := w.ensureSpaceLocked(int64(len(w.frameBuf))); err != nil {
+		return err
+	}
+
+	header := format.BlockHeader{
+		Compression:     codec,
+		CompressedLen:   uint32(compressedLen),
+		UncompressedLen: uint32(len(w.blockBuf)),
+		RecordCount:     w.blockRecords,
+		FirstOffset:     w.blockFirstOffset,
+		MinEventTimeUS:  w.blockMinEventUS,
+		MaxEventTimeUS:  w.blockMaxEventUS,
+		PayloadCRC32C:   format.CRC32C(w.frameBuf[format.BlockHeaderLen : format.BlockHeaderLen+compressedLen]),
+	}
+	if err := header.Marshal(w.frameBuf[:format.BlockHeaderLen]); err != nil {
+		return fmt.Errorf("블록 헤더 인코딩 실패: %w", err)
+	}
+
+	filePos := w.seg.dataEnd
+	if err := w.seg.writeFrame(w.frameBuf, header); err != nil {
+		return err
+	}
+	w.pendingIndex = append(w.pendingIndex, format.IndexEntry{
+		FirstOffset:    header.FirstOffset,
+		FilePos:        uint64(filePos),
+		MinEventTimeUS: header.MinEventTimeUS,
+		MaxEventTimeUS: header.MaxEventTimeUS,
+		RecordCount:    header.RecordCount,
+		CompressedLen:  header.CompressedLen,
+	})
+	w.unsyncedBytes += int64(len(w.frameBuf))
+	w.stats.compressedBytes += uint64(compressedLen)
+	w.resetBlock()
+	return nil
+}
+
+// rollSegmentLocked는 지금 세그먼트를 seal하고 새 세그먼트를 연다.
+//
+// 쓰다 만 블록은 아직 블록 버퍼에 있으므로, 새 세그먼트의 base_offset은 그 블록의
+// 첫 offset이다. 즉 이전 세그먼트에 들어간 레코드는 전부 그보다 앞이다.
+func (w *StreamWriter) rollSegmentLocked() error {
+	// 1. 지금까지 쓴 블록을 지속시키고 색인을 맞춘다. seal 전에 해야 꼬리가
+	//    가리키는 블록이 전부 디스크에 있다.
+	if err := w.seg.sync(); err != nil {
+		return err
+	}
+	if err := w.index.append(w.pendingIndex); err != nil {
+		return err
+	}
+	w.pendingIndex = w.pendingIndex[:0]
+
+	sealedTimeUS := w.nowUS()
+	if err := w.seg.seal(sealedTimeUS); err != nil {
+		return err
+	}
+
+	// 2. head를 갱신한다. 이 세그먼트의 모든 레코드가 지속됐다.
+	w.head = format.Head{
+		NextOffset:        w.seg.nextOffset,
+		SegmentBaseOffset: w.seg.header.BaseOffset,
+		DataEnd:           uint64(w.seg.dataEnd),
+		UpdatedTimeUS:     sealedTimeUS,
+	}
+	if err := w.offsets.writeHead(w.head); err != nil {
+		return err
+	}
+
+	// 3. 보관 판단용 요약을 캐시에 넣는다. sealed 세그먼트는 변하지 않는다.
+	w.summaries[w.seg.header.BaseOffset] = segmentSummary{
+		baseOffset:     w.seg.header.BaseOffset,
+		sealed:         true,
+		nextOffset:     w.seg.nextOffset,
+		dataEnd:        w.seg.dataEnd,
+		minEventTimeUS: w.seg.minEventTimeUS,
+		maxEventTimeUS: w.seg.maxEventTimeUS,
+		sealedTimeUS:   sealedTimeUS,
+	}
+
+	// 4. 닫는다. 쓰기 경로이므로 Close 오류도 확인한다.
+	if err := w.index.close(); err != nil {
+		return err
+	}
+	if err := w.seg.close(); err != nil {
+		return err
+	}
+	w.index = nil
+	w.seg = nil
+
+	// 5. 새 세그먼트. 쓰다 만 블록의 첫 offset이 base_offset이다.
+	base := w.blockFirstOffset
+	if w.blockRecords == 0 {
+		base = w.nextOffset
+	}
+	w.unsyncedBytes = 0
+	return w.createSegmentLocked(base)
+}
+
+// Commit은 Writer 인터페이스를 만족한다. 계약은 Writer.Commit을 본다.
+func (w *StreamWriter) Commit() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.commitLocked()
+}
+
+// commitLocked는 group commit 한 번이다.
+//
+// 순서가 명세로 정해져 있다: 블록 쓰기 → fdatasync → .idx 추가 → head 교체
+// (segment-format.md §5, §8). .idx가 .seg보다 앞서가면 안 되고, head는 데이터가
+// 지속된 뒤에 움직여야 한다.
+func (w *StreamWriter) commitLocked() error {
+	if err := w.flushBlockLocked(); err != nil {
+		return err
+	}
+	if w.seg == nil {
+		// 쓰다 만 블록이 없고 세그먼트도 아직(또는 더 이상) 없다. 공개할 것이 없다.
+		// flushBlockLocked가 필요하면 세그먼트를 만들므로 여기서는 만들지 않는다.
+		return nil
+	}
+	if w.unsyncedBytes == 0 && len(w.pendingIndex) == 0 && w.head.NextOffset == w.nextOffset {
+		return nil // 바뀐 것이 없다
+	}
+	if err := w.seg.sync(); err != nil {
+		return err
+	}
+	if err := w.index.append(w.pendingIndex); err != nil {
+		return err
+	}
+	w.pendingIndex = w.pendingIndex[:0]
+
+	w.head = format.Head{
+		NextOffset:        w.seg.nextOffset,
+		SegmentBaseOffset: w.seg.header.BaseOffset,
+		DataEnd:           uint64(w.seg.dataEnd),
+		UpdatedTimeUS:     w.nowUS(),
+	}
+	if err := w.offsets.writeHead(w.head); err != nil {
+		return err
+	}
+	w.unsyncedBytes = 0
+	return nil
+}
+
+// NextOffset은 Writer 인터페이스를 만족한다. 계약은 Writer.NextOffset을 본다.
+func (w *StreamWriter) NextOffset() uint64 {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.nextOffset
+}
+
+// Rotate는 지금 세그먼트를 seal하고 새 세그먼트를 연다.
+//
+// 보통은 세그먼트가 차면 자동으로 일어난다. 운영·테스트에서 "지금 닫아라"가
+// 필요할 때 쓴다(아카이브가 닫힌 세그먼트만 옮기기 때문이다, streams.md §3.1).
+// 블록이 하나도 없으면 아무것도 하지 않는다 — 빈 세그먼트를 닫을 수는 없다.
+func (w *StreamWriter) Rotate() error {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.closed {
+		return ErrClosed
+	}
+	if err := w.flushBlockLocked(); err != nil {
+		return err
+	}
+	if w.seg == nil || w.seg.blockCount == 0 {
+		// 빈 세그먼트는 seal할 수 없다(꼬리의 min/max event_time이 정의되지 않는다).
+		return nil
+	}
+	return w.rollSegmentLocked()
+}
+
+// Close는 Writer 인터페이스를 만족한다. 계약은 Writer.Close를 본다.
+//
+// 두 번 불러도 안전하다(두 번째는 nil).
+func (w *StreamWriter) Close() error {
+	w.mu.Lock()
+	if w.closed {
+		w.mu.Unlock()
+		return nil
+	}
+	w.closed = true
+	w.mu.Unlock()
+
+	// 백그라운드 고루틴을 먼저 끝낸다. 그러지 않으면 닫은 파일에 commit한다.
+	close(w.stopCh)
+	<-w.doneCh
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	// commitLocked는 closed를 보지 않는다. 마지막 commit이 반드시 돌아야 한다.
+	err := w.commitLocked()
+	if w.index != nil {
+		if cerr := w.index.close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	if w.seg != nil {
+		if cerr := w.seg.close(); cerr != nil && err == nil {
+			err = cerr
+		}
+	}
+	w.index = nil
+	w.seg = nil
+	if err != nil {
+		return fmt.Errorf("writer 닫기 실패: %w", err)
+	}
+	return nil
+}
+
+// loop는 group commit 타이머와 보관을 돌리는 백그라운드 고루틴이다.
+// **Close만 이 고루틴을 끝낸다**(stopCh를 닫는다).
+func (w *StreamWriter) loop() {
+	defer close(w.doneCh)
+
+	commitTicker := time.NewTicker(w.cfg.CommitInterval)
+	defer commitTicker.Stop()
+	retentionTicker := time.NewTicker(w.cfg.RetentionInterval)
+	defer retentionTicker.Stop()
+
+	for {
+		select {
+		case <-w.stopCh:
+			return
+		case <-commitTicker.C:
+			// commit 실패를 삼키지 않는다. 다음 틱에서 다시 시도하되, 운영자가
+			// 볼 수 있게 남긴다(디스크 가득 등은 여기서 먼저 보인다).
+			if err := w.Commit(); err != nil {
+				w.log.Error("group commit 실패", "error", err)
+			}
+		case <-retentionTicker.C:
+			if _, err := w.RunRetention(); err != nil {
+				w.log.Error("보관(spill·삭제) 실패", "error", err)
+			}
+		}
+	}
+}
+
+// slogWarner는 logWarner를 slog로 잇는다.
+type slogWarner struct{ log *slog.Logger }
+
+func (s slogWarner) warn(msg string, args ...any) { s.log.Warn(msg, args...) }

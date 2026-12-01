@@ -1,0 +1,868 @@
+package dev.clipsplatform.data.journal;
+
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.io.IOException;
+import java.lang.System.Logger;
+import java.lang.System.Logger.Level;
+import java.nio.ByteBuffer;
+import java.nio.channels.FileChannel;
+import java.nio.file.Files;
+import java.nio.file.NoSuchFileException;
+import java.nio.file.StandardOpenOption;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.zip.CRC32C;
+
+/**
+ * 스트림 하나를 소비자 하나의 이름으로, 자기 속도로 읽는다.
+ *
+ * <p>Go writer가 쓴 세그먼트를 읽는다 ({@code spec/journal/segment-format.md}). 형식은
+ * 양쪽이 공유하고, 그것이 깨지지 않았는지는 언어 호환 테스트가 지킨다
+ * ({@code GoWrittenSegmentCompatibilityTest}).
+ *
+ * <h2>전달 보장</h2>
+ *
+ * <b>최소 1회.</b> 소비자는 처리한 뒤 {@link #commit()}하므로 커밋 전에 죽으면 같은 레코드를
+ * 다시 받는다. 중복을 거를 책임은 소비자에게 있고 멱등 키는 {@code (stream, offset)}이다.
+ *
+ * <h2>할당</h2>
+ *
+ * 레코드를 읽는 데 드는 할당이 없다. 블록 버퍼 두 개(압축된 것, 푼 것)를 재사용하고,
+ * {@link #record()}가 돌려주는 뷰도 재사용한다. 그래서 <b>돌려받은 뷰는 다음
+ * {@link #next()}에서 덮어쓰인다</b> — 값을 보관하려면 복사한다 (C1 §2).
+ *
+ * <h2>손상 처리</h2>
+ *
+ * <b>깨진 입력은 예외가 아니라 일상이다.</b> 블록 CRC가 틀리면 그 블록부터 끊고, 레코드
+ * CRC가 틀리면 그 레코드만 건너뛴다 (§6). 둘 다 경고로 남기고 {@link #skippedRecords()}로
+ * 센다. 세그먼트 헤더처럼 해석 자체가 불가능한 경우만 예외로 올라온다.
+ *
+ * <h2>동시성</h2>
+ *
+ * <b>하나의 reader를 여러 스레드에서 동시에 쓰면 안 된다.</b> 소비자마다 reader 하나,
+ * offset 파일 하나다. 서로 다른 소비자의 reader는 동시에 돌아도 서로의 속도에 영향을 주지
+ * 않는다. 같은 소비자 이름으로 둘 이상 돌릴 수 없다 — offset 파일이 하나이므로 서로의
+ * 위치를 덮어쓴다 ({@code streams.md} §2).
+ *
+ * <h2>자원</h2>
+ *
+ * {@link AutoCloseable}이다. {@link #close()}는 <b>커밋하지 않는다</b> — 위치를 남기려면
+ * 먼저 {@link #commit()}한다.
+ */
+public final class JournalReader implements AutoCloseable {
+
+    private static final Logger LOG = System.getLogger(JournalReader.class.getName());
+
+    private final ReaderConfig config;
+    private final StreamLayout layout;
+    private final OffsetStore offsets;
+    private final JournalRecordDecoder decoder = new JournalRecordDecoder();
+    private final JournalRecordView view = new JournalRecordView();
+    private final CRC32C crc = new CRC32C();
+
+    /** 압축된 블록 payload 버퍼. 가장 큰 블록만큼만 커진다. */
+    private byte[] compressedBuf = new byte[SegmentFormat.MIN_BLOCK_BYTES];
+
+    /** 압축 해제된 블록 payload 버퍼. 같음. */
+    private byte[] plainBuf = new byte[SegmentFormat.MIN_BLOCK_BYTES];
+
+    private Head head = Head.EMPTY;
+
+    /** 다음에 읽을 레코드 offset. {@code head.nextOffset}까지만 읽는다. */
+    private long nextReadOffset;
+
+    private OpenSegment segment;
+
+    /** 지금 들고 있는 블록의 상태. */
+    private long blockFirstOffset;
+
+    private int blockRecordCount;
+    private int blockRecordsRead;
+    private int plainLength;
+    private int framePos;
+
+    /** 현재 세그먼트에서 다음에 읽을 블록의 파일 위치. */
+    private long blockPos;
+
+    private boolean sealedSegment;
+    private long segmentDataEnd = -1;
+
+    /** 현재 레코드. */
+    private boolean hasCurrent;
+
+    private long currentOffset;
+    private int currentRecordOffset;
+    private int currentRecordLength;
+    private boolean currentDecoded;
+    private long currentEventTimeUs;
+
+    private long skippedRecords;
+    private boolean closed;
+
+    /**
+     * 소비자의 reader를 연다.
+     *
+     * <p>offset 파일이 있으면 그 위치에서, 없으면 {@link ReaderConfig#start()}에서 시작한다.
+     *
+     * @param config 설정
+     * @throws OffsetOutOfRangeException 커밋된 offset이 현존하는 가장 오래된 세그먼트보다
+     *     과거일 때. 강제 삭제가 이 소비자를 추월했고 <b>유실이 있었다</b>는 뜻이다.
+     *     자동으로 건너뛰지 않는다 ({@code streams.md} §3.2)
+     * @throws IOException 디렉터리나 제어 파일을 읽을 수 없을 때
+     */
+    public JournalReader(ReaderConfig config) throws IOException {
+        this.config = config;
+        this.layout = new StreamLayout(config.primaryRoot(), config.spillRoot(), config.stream());
+        this.offsets = new OffsetStore(layout);
+
+        refreshHead();
+
+        Optional<ConsumerOffset> committed = offsets.readConsumer(config.consumer());
+        if (committed.isPresent()) {
+            this.nextReadOffset = committed.get().committedNextOffset();
+        } else {
+            this.nextReadOffset =
+                    switch (config.start()) {
+                        case EARLIEST -> earliestOffset();
+                        case LATEST -> head.nextOffset();
+                    };
+        }
+        checkOffsetInRange(nextReadOffset);
+    }
+
+    /**
+     * 다음 레코드로 넘어간다.
+     *
+     * <p>writer가 아직 공개하지 않았으면 <b>기다리지 않고</b> {@code false}를 돌려준다.
+     * 기다리는 쪽이 필요하면 {@link #next(java.time.Duration)}를 쓴다.
+     *
+     * @return 읽을 레코드가 있으면 {@code true}
+     * @throws IOException 세그먼트를 읽을 수 없을 때
+     */
+    public boolean next() throws IOException {
+        requireOpen();
+        hasCurrent = false;
+        while (true) {
+            if (advanceWithinBlock()) {
+                return true;
+            }
+            if (!loadNextBlock()) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * 다음 레코드가 공개될 때까지 최대 {@code timeout}만큼 기다린다.
+     *
+     * <p>{@code head}를 {@link ReaderConfig#pollInterval()} 간격으로 다시 읽는다
+     * (§8의 짧은 polling).
+     *
+     * @param timeout 최대 대기 시간
+     * @return 읽을 레코드가 있으면 {@code true}. 시간이 다 되면 {@code false}
+     * @throws IOException 세그먼트를 읽을 수 없을 때
+     * @throws InterruptedException 기다리는 동안 인터럽트되었을 때
+     */
+    public boolean next(java.time.Duration timeout) throws IOException, InterruptedException {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        while (true) {
+            if (next()) {
+                return true;
+            }
+            long remaining = deadline - System.nanoTime();
+            if (remaining <= 0) {
+                return false;
+            }
+            long sleepNanos = Math.min(remaining, config.pollInterval().toNanos());
+            Thread.sleep(java.time.Duration.ofNanos(sleepNanos));
+            refreshHead();
+        }
+    }
+
+    /**
+     * 현재 레코드를 디코딩해서 돌려준다.
+     *
+     * <p>디코딩을 <b>필요할 때만</b> 한다. {@link #recordBytes()}만 쓰는 소비자는 디코딩
+     * 비용을 내지 않는다. 같은 레코드에 두 번 불러도 한 번만 디코딩한다.
+     *
+     * <p><b>돌려주는 뷰는 다음 {@link #next()}에서 덮어쓰인다.</b>
+     *
+     * @return 현재 레코드의 뷰
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     * @throws JournalFormatException protobuf 바이트가 깨졌을 때
+     */
+    @SuppressFBWarnings(
+            value = "EI_EXPOSE_REP",
+            justification =
+                    "재사용하는 뷰를 돌려주는 것이 이 reader의 계약이다. 레코드마다 객체를 "
+                            + "만들지 않기 위한 설계이고(C1 §2), 유효 기간은 메서드 주석이 "
+                            + "명시한다. 복사본이 필요한 호출자는 recordBytes()를 쓴다")
+    public JournalRecordView record() throws JournalFormatException {
+        requireCurrent();
+        if (!currentDecoded) {
+            decoder.decode(plainBuf, currentRecordOffset, currentRecordLength, view);
+            currentDecoded = true;
+        }
+        return view;
+    }
+
+    /**
+     * 현재 레코드의 디코딩하지 않은 protobuf 바이트를 새 배열로 복사해 돌려준다.
+     *
+     * <p>핫 패스에서는 {@link #recordBuffer()}로 구간을 직접 본다.
+     *
+     * @return 레코드 바이트 복사본
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     */
+    public byte[] recordBytes() {
+        requireCurrent();
+        return java.util.Arrays.copyOfRange(
+                plainBuf, currentRecordOffset, currentRecordOffset + currentRecordLength);
+    }
+
+    /**
+     * 현재 레코드의 protobuf 바이트를 가리키는 읽기 전용 버퍼.
+     *
+     * <p>reader의 블록 버퍼를 <b>가리키므로 다음 {@link #next()}까지만 유효하다.</b>
+     * 소비자가 자기 쪽 재사용 구조체로 바로 디코딩해서 복사를 없앨 수 있게 열어 둔다.
+     *
+     * @return 레코드 바이트를 가리키는 버퍼
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     */
+    public ByteBuffer recordBuffer() {
+        requireCurrent();
+        return ByteBuffer.wrap(plainBuf, currentRecordOffset, currentRecordLength)
+                .asReadOnlyBuffer();
+    }
+
+    /**
+     * 현재 레코드의 offset.
+     *
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     */
+    public long offset() {
+        requireCurrent();
+        return currentOffset;
+    }
+
+    /**
+     * 현재 레코드의 {@code event_time_us}.
+     *
+     * <p>전체 디코딩 없이 필드 1만 훑어 얻는다. 못 찾으면 0이다 (§9 "모르면 0").
+     *
+     * @throws IllegalStateException 현재 레코드가 없을 때
+     */
+    public long eventTimeUs() {
+        requireCurrent();
+        return currentEventTimeUs;
+    }
+
+    /**
+     * "현재 레코드까지 처리했다"를 지속시킨다.
+     *
+     * <p>임시 파일 + rename이므로 부분 갱신이 보이지 않는다 (§9). 재시작 후에는
+     * {@code offset() + 1}부터 읽는다.
+     *
+     * @throws IOException 쓸 수 없을 때
+     */
+    public void commit() throws IOException {
+        requireOpen();
+        offsets.writeConsumer(
+                config.consumer(),
+                new ConsumerOffset(
+                        nextReadOffset,
+                        Instant.now().toEpochMilli() * 1000L,
+                        hasCurrent ? currentEventTimeUs : 0));
+    }
+
+    /**
+     * 지금 적체: 아직 읽지 않은 레코드 수.
+     *
+     * <p>{@code head}를 다시 읽는다. 지표 이름은 {@code data.journal.consumer.lag_records}다.
+     *
+     * @return 적체 레코드 수
+     * @throws IOException {@code head}를 읽을 수 없을 때
+     */
+    public long lagRecords() throws IOException {
+        refreshHead();
+        return Math.max(0, head.nextOffset() - nextReadOffset);
+    }
+
+    /**
+     * {@code record_crc32c} 불일치나 프레이밍 손상으로 건너뛴 레코드 수.
+     *
+     * <p>0이 아니면 <b>유실이 있었다.</b> 운영자가 알아야 하는 값이다.
+     */
+    public long skippedRecords() {
+        return skippedRecords;
+    }
+
+    /** 다음에 읽을 레코드 offset. 커밋된 위치가 아니라 reader의 현재 위치다. */
+    public long nextReadOffset() {
+        return nextReadOffset;
+    }
+
+    /**
+     * 위치를 {@code offset}으로 옮긴다.
+     *
+     * @param offset 다음에 읽을 offset
+     * @throws OffsetOutOfRangeException 현존하는 세그먼트보다 과거일 때
+     * @throws IOException 디렉터리를 읽을 수 없을 때
+     */
+    public void seek(long offset) throws IOException {
+        requireOpen();
+        checkOffsetInRange(offset);
+        nextReadOffset = offset;
+        closeSegment();
+        hasCurrent = false;
+    }
+
+    /**
+     * {@code timeUs} 이후 첫 레코드가 들어 있을 수 있는 위치로 옮긴다.
+     *
+     * <p>{@code .idx}의 {@code max_event_time_us >= t}인 <b>첫</b> 항목으로 간다.
+     * {@code min/max}가 겹칠 수 있으므로 요청한 시각보다 <b>이른</b> 레코드가 섞여 들어올 수
+     * 있다. 최종 판정은 읽은 레코드의 {@code event_time_us}로 한다 (§5.1).
+     *
+     * @param timeUS epoch 마이크로초(UTC)
+     * @throws IOException 디렉터리나 색인을 읽을 수 없을 때
+     */
+    public void seekToTime(long timeUS) throws IOException {
+        requireOpen();
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        for (StreamLayout.SegmentRef ref : segments) {
+            SegmentIndex index = SegmentIndex.readOrNull(ref);
+            if (index == null) {
+                // 색인이 없다. 이 세그먼트는 시간으로 좁힐 수 없으므로 처음부터 읽게 한다.
+                // 넉넉한 쪽으로 틀리는 편이 안전하다(놓치는 것보다 더 읽는 것이 낫다).
+                seek(ref.baseOffset());
+                return;
+            }
+            long found = index.findFirstOffsetAtOrAfter(timeUS);
+            if (found >= 0) {
+                seek(found);
+                return;
+            }
+        }
+        // timeUS보다 새로운 레코드가 없다. head로 간다.
+        refreshHead();
+        seek(head.nextOffset());
+    }
+
+    /** 현존하는 가장 오래된 레코드로 옮긴다. */
+    public void seekToEarliest() throws IOException {
+        seek(earliestOffset());
+    }
+
+    /** 지금 head로 옮긴다. 그 뒤에 들어오는 레코드만 읽는다. */
+    public void seekToLatest() throws IOException {
+        refreshHead();
+        seek(head.nextOffset());
+    }
+
+    /**
+     * reader의 파일을 닫는다. <b>커밋하지 않는다.</b>
+     *
+     * <p>두 번 불러도 안전하다.
+     */
+    @Override
+    public void close() throws IOException {
+        if (closed) {
+            return;
+        }
+        closed = true;
+        closeSegment();
+    }
+
+    // --- 내부 ------------------------------------------------------------------
+
+    /**
+     * 지금 들고 있는 블록에서 다음 레코드를 꺼낸다.
+     *
+     * <p>레코드 CRC가 틀리면 <b>그 레코드만 건너뛰고 블록의 나머지는 계속 읽는다</b>
+     * (§6 마지막 단락). 한 건이 깨져도 블록 전체를 버리지 않는다.
+     */
+    private boolean advanceWithinBlock() {
+        while (blockRecordsRead < blockRecordCount && framePos < plainLength) {
+            RecordFrame frame;
+            try {
+                frame = readRecordFrame(framePos);
+            } catch (JournalFormatException e) {
+                // payload CRC는 통과했는데 프레이밍이 깨졌다. 블록의 남은 부분을
+                // 신뢰할 수 없으므로 버리고 다음 블록으로 간다. 죽지는 않는다.
+                LOG.log(
+                        Level.WARNING,
+                        () ->
+                                "블록 프레이밍이 깨졌다. 블록의 나머지를 건너뛴다: 세그먼트 %s, 블록 첫 offset %d: %s"
+                                        .formatted(
+                                                segment == null ? "-" : segment.ref.segmentPath(),
+                                                blockFirstOffset,
+                                                e.getMessage()));
+                skippedRecords += blockRecordCount - blockRecordsRead;
+                blockRecordsRead = blockRecordCount;
+                return false;
+            }
+            long offset = blockFirstOffset + blockRecordsRead;
+            blockRecordsRead++;
+            framePos = frame.next();
+
+            // 탐색 중이면 목표 offset 전의 레코드를 버린다.
+            if (Long.compareUnsigned(offset, nextReadOffset) < 0) {
+                continue;
+            }
+            // head를 넘어서는 레코드는 전달하지 않는다 (§8 읽기 한도).
+            if (Long.compareUnsigned(offset, head.nextOffset()) >= 0) {
+                return false;
+            }
+            if (!frame.crcOk()) {
+                skippedRecords++;
+                long reportedOffset = offset;
+                LOG.log(
+                        Level.WARNING,
+                        () -> "레코드 CRC 불일치. 이 레코드만 건너뛴다: offset %d".formatted(reportedOffset));
+                nextReadOffset = offset + 1;
+                continue;
+            }
+            currentOffset = offset;
+            currentRecordOffset = frame.bodyOffset();
+            currentRecordLength = frame.bodyLength();
+            currentEventTimeUs = peekEventTimeUs(plainBuf, frame.bodyOffset(), frame.bodyLength());
+            currentDecoded = false;
+            hasCurrent = true;
+            nextReadOffset = offset + 1;
+            return true;
+        }
+        return false;
+    }
+
+    /**
+     * 다음 블록을 읽어 {@link #plainBuf}에 푼다.
+     *
+     * @return 읽을 블록이 있었으면 {@code true}
+     */
+    private boolean loadNextBlock() throws IOException {
+        refreshHead();
+        if (Long.compareUnsigned(nextReadOffset, head.nextOffset()) >= 0) {
+            return false;
+        }
+        if (segment == null && !openSegmentFor(nextReadOffset)) {
+            return false;
+        }
+        while (true) {
+            if (segment == null) {
+                return false;
+            }
+            long limit = readLimitForSegment();
+            if (blockPos + SegmentFormat.BLOCK_HEADER_LEN > limit) {
+                // 이 세그먼트에서 더 읽을 것이 없다. 다음 세그먼트로 넘어간다.
+                if (!advanceToNextSegment()) {
+                    return false;
+                }
+                continue;
+            }
+            SegmentFormat.Marker marker = SegmentFormat.classifyMarker(segment.map, blockPos);
+            if (marker != SegmentFormat.Marker.BLOCK) {
+                if (marker == SegmentFormat.Marker.CORRUPT) {
+                    // 손상 지점에서 끊는다. 뒤에 온전한 블록이 더 있어도 버린다 (§6 5번).
+                    long at = blockPos;
+                    LOG.log(
+                            Level.WARNING,
+                            () ->
+                                    "블록 영역에서 손상된 바이트를 만났다. 이 세그먼트를 여기서 끊는다: %s 위치 %d"
+                                            .formatted(segment.ref.segmentPath(), at));
+                }
+                if (!advanceToNextSegment()) {
+                    return false;
+                }
+                continue;
+            }
+            if (readBlockAt(blockPos, limit)) {
+                return true;
+            }
+            // 블록이 손상됐다. 이 세그먼트를 끊는다.
+            if (!advanceToNextSegment()) {
+                return false;
+            }
+        }
+    }
+
+    /**
+     * {@code pos}의 블록을 읽어 푼다.
+     *
+     * <p><b>여기가 압축 폭탄·역직렬화 폭탄 방어선이다.</b> 블록 헤더의 길이 필드를 믿고
+     * 할당하지 않는다: 상한과 파일 범위를 먼저 검사한 뒤에만 버퍼를 키운다
+     * ({@code docs/coding-rules.md} §3.1).
+     *
+     * @return 블록을 읽었으면 {@code true}. 손상이면 {@code false}
+     */
+    private boolean readBlockAt(long pos, long limit) throws IOException {
+        BlockHeader header;
+        try {
+            header = BlockHeader.read(segment.map, pos, crc);
+        } catch (JournalFormatException e) {
+            LOG.log(Level.WARNING, () -> "블록 헤더가 손상됐다: %s 위치 %d: %s"
+                    .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
+            return false;
+        }
+
+        long payloadLimit = payloadLimit();
+        if (header.compressedLen() > payloadLimit || header.uncompressedLen() > payloadLimit) {
+            // 길이가 형식이 허용하는 절대 상한을 넘는다. 이 값으로 버퍼를 잡으면
+            // 조작된 헤더 하나로 임의 크기 메모리를 요구할 수 있다.
+            LOG.log(Level.WARNING, () ->
+                    "블록 길이가 상한을 넘는다. 손상으로 본다: %s 위치 %d compressed=%d uncompressed=%d 상한=%d"
+                            .formatted(segment.ref.segmentPath(), pos, header.compressedLen(),
+                                    header.uncompressedLen(), payloadLimit));
+            return false;
+        }
+        if (header.recordCount() <= 0) {
+            LOG.log(Level.WARNING, () -> "블록 record_count가 0이다. 손상으로 본다: %s 위치 %d"
+                    .formatted(segment.ref.segmentPath(), pos));
+            return false;
+        }
+        long payloadStart = pos + SegmentFormat.BLOCK_HEADER_LEN;
+        if (payloadStart + header.compressedLen() > limit) {
+            // 잘린 꼬리다. 손상과 구분해서 조용히 끊는다 (§6 3번).
+            return false;
+        }
+
+        int compressedLen = (int) header.compressedLen();
+        int uncompressedLen = (int) header.uncompressedLen();
+        compressedBuf = ensureCapacity(compressedBuf, compressedLen);
+        plainBuf = ensureCapacity(plainBuf, uncompressedLen);
+
+        ByteBuffer src = segment.map.duplicate();
+        src.limit((int) payloadStart + compressedLen).position((int) payloadStart);
+        src.get(compressedBuf, 0, compressedLen);
+
+        int gotCrc = SegmentFormat.crc32c(compressedBuf, 0, compressedLen);
+        if (gotCrc != header.payloadCrc32c()) {
+            LOG.log(Level.WARNING, () ->
+                    "블록 payload_crc32c 불일치. 손상으로 본다: %s 위치 %d"
+                            .formatted(segment.ref.segmentPath(), pos));
+            return false;
+        }
+        try {
+            BlockCodec.decompress(
+                    header.compression(), compressedBuf, 0, compressedLen, plainBuf, uncompressedLen);
+        } catch (JournalFormatException e) {
+            LOG.log(Level.WARNING, () -> "블록 압축 해제 실패. 손상으로 본다: %s 위치 %d: %s"
+                    .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
+            return false;
+        }
+
+        blockFirstOffset = header.firstOffset();
+        blockRecordCount = (int) header.recordCount();
+        blockRecordsRead = 0;
+        plainLength = uncompressedLen;
+        framePos = 0;
+        blockPos = SegmentFormat.align(payloadStart + compressedLen, segment.header.writeAlignBytes());
+        return true;
+    }
+
+    /**
+     * 블록 payload 길이 필드의 절대 상한.
+     *
+     * <p>블록은 목표 크기만큼 담거나, 목표보다 큰 레코드 하나를 혼자 담는다 (§4.3).
+     * 세그먼트 헤더는 CRC로 보호되지만 그래도 형식이 허용하는 상한으로 한 번 더 자른다.
+     */
+    private long payloadLimit() {
+        long fromHeader =
+                SegmentFormat.u32(segment.header.blockBytesTarget())
+                        + config.maxRecordBytes()
+                        + SegmentFormat.RECORD_FRAME_LEN;
+        long absolute =
+                (long) SegmentFormat.MAX_BLOCK_BYTES
+                        + SegmentFormat.DEFAULT_MAX_RECORD_BYTES
+                        + SegmentFormat.RECORD_FRAME_LEN;
+        return Math.min(fromHeader, absolute);
+    }
+
+    /** 이 세그먼트에서 읽어도 되는 끝 위치. sealed면 꼬리까지, 쓰는 중이면 head까지다. */
+    private long readLimitForSegment() {
+        if (sealedSegment && segmentDataEnd >= 0) {
+            return segmentDataEnd;
+        }
+        if (head.segmentBaseOffset() == segment.ref.baseOffset()) {
+            // 쓰는 중인 세그먼트다. head가 지속을 보장한 지점까지만 읽는다 (§8).
+            return head.dataEnd();
+        }
+        // sealed인데 꼬리를 못 읽었다. 파일 전체를 한도로 두고 marker로 끊는다.
+        return segment.map.limit();
+    }
+
+    /** 다음 세그먼트로 넘어간다. 없으면 {@code false}. */
+    private boolean advanceToNextSegment() throws IOException {
+        long currentBase = segment.ref.baseOffset();
+        closeSegment();
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        for (StreamLayout.SegmentRef ref : segments) {
+            if (Long.compareUnsigned(ref.baseOffset(), currentBase) > 0) {
+                return openSegment(ref);
+            }
+        }
+        return false;
+    }
+
+    /** {@code offset}을 담은 세그먼트를 연다. */
+    private boolean openSegmentFor(long offset) throws IOException {
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        if (segments.isEmpty()) {
+            return false;
+        }
+        if (Long.compareUnsigned(offset, segments.get(0).baseOffset()) < 0) {
+            // 강제 삭제가 이 소비자를 추월했다 ({@code streams.md} §3.2).
+            throw new OffsetOutOfRangeException(
+                    config.consumer(), offset, segments.get(0).baseOffset());
+        }
+        StreamLayout.SegmentRef chosen = null;
+        for (StreamLayout.SegmentRef ref : segments) {
+            if (Long.compareUnsigned(ref.baseOffset(), offset) <= 0) {
+                chosen = ref;
+            } else {
+                break;
+            }
+        }
+        if (chosen == null) {
+            return false;
+        }
+        if (!openSegment(chosen)) {
+            return false;
+        }
+        // 색인이 있으면 시작 블록을 바로 찾는다 (§5.1).
+        SegmentIndex index = SegmentIndex.readOrNull(chosen);
+        if (index != null) {
+            long filePos = index.findBlockFilePosFor(offset);
+            if (filePos >= 0) {
+                blockPos = filePos;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * 세그먼트 하나를 열어 메모리 맵한다.
+     *
+     * <p>{@link FileChannel#map}을 쓰는 이유: 세그먼트는 256MiB 사전 할당 파일이고 소비자는
+     * 그 안을 순차로 훑는다. 힙에 올리지 않고 OS 페이지 캐시를 그대로 쓰는 것이 C1 §2의
+     * "힙에 레코드를 쌓지 않는다"에 맞는다. tmpfs에 있으면 복사가 아예 없다.
+     *
+     * @return 열었으면 {@code true}. 방금 사라졌으면 {@code false}
+     */
+    private boolean openSegment(StreamLayout.SegmentRef ref) throws IOException {
+        StreamLayout.SegmentRef target = ref;
+        FileChannel channel;
+        try {
+            channel = FileChannel.open(target.segmentPath(), StandardOpenOption.READ);
+        } catch (NoSuchFileException e) {
+            // 방금 spill되었거나 지워졌다. 같은 base_offset을 다른 위치에서 다시 찾는다 (§2.1).
+            StreamLayout.SegmentRef moved = layout.findSegment(target.baseOffset());
+            if (moved == null) {
+                return false;
+            }
+            target = moved;
+            channel = FileChannel.open(target.segmentPath(), StandardOpenOption.READ);
+        }
+
+        // 맵을 만든 뒤에는 채널을 닫아도 맵이 유효하다(FileChannel.map의 계약).
+        // 그래서 열어 둔 fd를 세그먼트마다 쌓지 않는다.
+        ByteBuffer map;
+        SegmentHeader header;
+        try (FileChannel open = channel) {
+            long size = open.size();
+            if (size < SegmentFormat.SEGMENT_HEADER_LEN) {
+                throw new JournalFormatException(
+                        "세그먼트 %s가 헤더보다 짧다(%d바이트)".formatted(target.segmentPath(), size));
+            }
+            if (size > Integer.MAX_VALUE) {
+                // ByteBuffer는 int 인덱스다. 형식의 기본 세그먼트는 256MiB이므로
+                // 정상 범위에서는 일어나지 않는다. 조용히 잘라 읽지 않고 거절한다.
+                throw new JournalFormatException(
+                        "세그먼트 %s가 %d바이트다. 이 reader는 2GiB 미만만 맵한다"
+                                .formatted(target.segmentPath(), size));
+            }
+            map = SegmentFormat.littleEndian(open.map(FileChannel.MapMode.READ_ONLY, 0, size));
+            header = SegmentHeader.read(map, 0);
+        }
+        if (!SegmentFormat.validWriteAlign(header.writeAlignBytes())) {
+            throw new JournalFormatException(
+                    "세그먼트 %s: write_align_bytes=%d가 유효하지 않다"
+                            .formatted(target.segmentPath(), header.writeAlignBytes()));
+        }
+
+        segment = new OpenSegment(target, map, header);
+        blockPos = SegmentFormat.SEGMENT_HEADER_LEN;
+        blockRecordCount = 0;
+        blockRecordsRead = 0;
+        plainLength = 0;
+        framePos = 0;
+        resolveSealed();
+        return true;
+    }
+
+    /**
+     * 꼬리를 찾아 sealed인지 판단한다.
+     *
+     * <p><b>헤더의 SEALED 비트가 아니라 꼬리 magic으로 판단한다</b> (§4.1). 비트는 꼬리를
+     * 쓴 뒤 세우므로 그 사이에 죽으면 0으로 남는다.
+     */
+    private void resolveSealed() {
+        sealedSegment = false;
+        segmentDataEnd = -1;
+        SegmentIndex index = SegmentIndex.readOrNull(segment.ref);
+        if (index == null) {
+            return;
+        }
+        long dataEnd = index.dataEnd(segment.header.writeAlignBytes());
+        if (dataEnd < 0 || dataEnd + SegmentFormat.SEGMENT_FOOTER_LEN > segment.map.limit()) {
+            return;
+        }
+        if (SegmentFormat.classifyMarker(segment.map, dataEnd) != SegmentFormat.Marker.SEALED) {
+            return;
+        }
+        try {
+            SegmentFooter footer = SegmentFooter.read(segment.map, dataEnd, crc);
+            if (footer.dataEnd() == dataEnd) {
+                sealedSegment = true;
+                segmentDataEnd = dataEnd;
+            }
+        } catch (JournalFormatException e) {
+            // 꼬리를 못 읽으면 sealed가 아닌 것으로 다룬다. marker가 끊어 준다.
+            LOG.log(Level.DEBUG, () -> "꼬리를 읽을 수 없다: %s: %s"
+                    .formatted(segment.ref.segmentPath(), e.getMessage()));
+        }
+    }
+
+    private void closeSegment() {
+        // 매핑은 GC가 해제한다. 명시적으로 unmap하는 공개 API가 없고(Unsafe를 쓰지 않는다),
+        // 채널은 map 직후 이미 닫았으므로 fd가 새지 않는다.
+        segment = null;
+        sealedSegment = false;
+        segmentDataEnd = -1;
+    }
+
+    private void refreshHead() throws IOException {
+        try {
+            Optional<Head> read = offsets.readHead();
+            if (read.isPresent()) {
+                head = read.get();
+            }
+        } catch (JournalFormatException e) {
+            // CRC 불일치나 해석 실패는 오류로 올리지 않는다. **직전에 읽은 값을 유지하고
+            // 다음 polling에서 다시 읽는다** (§8). head 하나 때문에 소비를 멈추면 안 된다.
+            LOG.log(Level.WARNING, () -> "head를 읽을 수 없다. 직전 값을 유지한다: " + e.getMessage());
+        }
+    }
+
+    private long earliestOffset() throws IOException {
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        if (segments.isEmpty()) {
+            return head.nextOffset();
+        }
+        return segments.get(0).baseOffset();
+    }
+
+    private void checkOffsetInRange(long offset) throws IOException {
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        if (segments.isEmpty()) {
+            return;
+        }
+        long earliest = segments.get(0).baseOffset();
+        if (Long.compareUnsigned(offset, earliest) < 0) {
+            throw new OffsetOutOfRangeException(config.consumer(), offset, earliest);
+        }
+    }
+
+    /**
+     * payload의 {@code pos}에서 프레임 하나를 읽는다 (§4.3).
+     *
+     * <p>검사 순서가 안전의 핵심이다: 프레임 머리 8바이트가 들어오는지 → {@code record_len}이
+     * 양수인지 → <b>상한 이내인지</b> → 그 길이가 payload 안에 들어오는지.
+     */
+    private RecordFrame readRecordFrame(int pos) throws JournalFormatException {
+        if (pos < 0 || (long) pos + SegmentFormat.RECORD_FRAME_LEN > plainLength) {
+            throw new JournalFormatException(
+                    "%d 위치의 프레임 머리가 payload(%d바이트)를 넘는다".formatted(pos, plainLength));
+        }
+        ByteBuffer buf = ByteBuffer.wrap(plainBuf);
+        SegmentFormat.littleEndian(buf);
+        long recordLen = SegmentFormat.u32(buf.getInt(pos));
+        int wantCrc = buf.getInt(pos + 4);
+        if (recordLen == 0) {
+            throw new JournalFormatException("%d 위치의 record_len이 0이다(최소 1)".formatted(pos));
+        }
+        if (recordLen > config.maxRecordBytes()) {
+            throw new JournalFormatException(
+                    "%d 위치 record_len=%d 상한=%d".formatted(pos, recordLen, config.maxRecordBytes()));
+        }
+        long end = (long) pos + SegmentFormat.RECORD_FRAME_LEN + recordLen;
+        if (end > plainLength) {
+            throw new JournalFormatException(
+                    "%d 위치의 %d바이트 레코드가 payload(%d바이트)를 넘는다"
+                            .formatted(pos, recordLen, plainLength));
+        }
+        int bodyOffset = pos + SegmentFormat.RECORD_FRAME_LEN;
+        int bodyLength = (int) recordLen;
+        int gotCrc = SegmentFormat.crc32c(plainBuf, bodyOffset, bodyLength);
+        return new RecordFrame(bodyOffset, bodyLength, gotCrc == wantCrc, (int) end);
+    }
+
+    /**
+     * 직렬화된 {@code JournalRecord}에서 {@code event_time_us}(필드 1)만 읽는다.
+     *
+     * <p>전체 디코딩을 피하기 위한 것이다. lag을 시간으로 보여주고 시간 필터를 거는
+     * <b>정보값</b>이므로 못 찾으면 0을 돌려준다 (§9 "모르면 0"). 손상된 바이트를 만나도
+     * 예외를 내지 않는다 — 레코드 자체의 유효성은 {@code record_crc32c}가 판정한다.
+     */
+    private static long peekEventTimeUs(byte[] buf, int offset, int length) {
+        ProtoWire wire = new ProtoWire();
+        wire.reset(buf, offset, length);
+        try {
+            int tag;
+            while ((tag = wire.readTag()) != 0) {
+                if ((tag >>> 3) == 1 && (tag & 7) == ProtoWire.WIRETYPE_VARINT) {
+                    return wire.readVarint();
+                }
+                wire.skipField(tag);
+            }
+        } catch (JournalFormatException e) {
+            return 0;
+        }
+        return 0;
+    }
+
+    private static byte[] ensureCapacity(byte[] buf, int need) {
+        if (buf.length >= need) {
+            return buf;
+        }
+        // 필요한 만큼만 키운다. need는 이미 상한 검사를 통과한 값이다.
+        return new byte[need];
+    }
+
+    private void requireOpen() {
+        if (closed) {
+            throw new IllegalStateException("reader가 이미 닫혔다");
+        }
+    }
+
+    private void requireCurrent() {
+        if (!hasCurrent) {
+            throw new IllegalStateException("현재 레코드가 없다. next()가 true를 돌려준 뒤에 부른다");
+        }
+    }
+
+    /** 열어 둔 세그먼트 하나. */
+    private record OpenSegment(StreamLayout.SegmentRef ref, ByteBuffer map, SegmentHeader header) {}
+
+    /**
+     * 압축 해제된 payload 안 레코드 하나의 위치.
+     *
+     * @param bodyOffset protobuf 바이트의 시작
+     * @param bodyLength protobuf 바이트 수
+     * @param crcOk {@code record_crc32c}가 맞았는지. {@code false}는 오류가 아니라 그 레코드만
+     *     건너뛰라는 뜻이다 (§6)
+     * @param next 이 레코드 다음 payload 인덱스
+     */
+    private record RecordFrame(int bodyOffset, int bodyLength, boolean crcOk, int next) {}
+}
