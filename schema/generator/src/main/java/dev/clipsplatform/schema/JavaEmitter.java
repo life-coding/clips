@@ -14,8 +14,14 @@ import java.util.Map;
  */
 final class JavaEmitter {
 
-    private static final String PACKAGE = "dev.clipsplatform.schema.gen";
-    private static final String DIR = "dev/clipsplatform/schema/gen";
+    /**
+     * 생성 코드의 패키지. ADR-0008의 <회사>.<계층>.<도메인> 꼴을 따른다 — 스키마 콘텐츠는 데이터 플랫폼
+     * 계층(data)의 것이고, server(data-*)가 이 모듈에 의존하므로 아키텍처 테스트(PackageNamingTest)의
+     * 규칙을 함께 받는다. 생성기 자신의 패키지(dev.clipsplatform.schema)는 server 클래스패스에 오르지
+     * 않아서 그대로 둔다.
+     */
+    private static final String PACKAGE = "dev.clipsplatform.data.schema";
+    private static final String DIR = "dev/clipsplatform/data/schema";
 
     private static final String HEADER = """
             // 이 파일은 생성물이다. 손으로 고치지 않는다.

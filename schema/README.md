@@ -257,11 +257,11 @@ dependencies {
 ```
 
 ```java
-import dev.clipsplatform.schema.gen.FieldIds;
-import dev.clipsplatform.schema.gen.Modules;
-import dev.clipsplatform.schema.gen.Parsers;
-import dev.clipsplatform.schema.gen.Dicts;
-import dev.clipsplatform.schema.gen.CommonModel;
+import dev.clipsplatform.data.schema.FieldIds;
+import dev.clipsplatform.data.schema.Modules;
+import dev.clipsplatform.data.schema.Parsers;
+import dev.clipsplatform.data.schema.Dicts;
+import dev.clipsplatform.data.schema.CommonModel;
 ```
 
 `:schema:model`(디렉터리 `schema/gen/java`)은 **생성 Java만 담고 외부 의존성이 0**이다. 데이터 경로에

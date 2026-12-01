@@ -1,4 +1,4 @@
-package dev.clipsplatform.schema.gen;
+package dev.clipsplatform.data.schema;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;

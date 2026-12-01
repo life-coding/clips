@@ -20,7 +20,7 @@
     ingest)이 아직 이 모듈을 쓰지 않아 지금은 당연히 비어 있다.
   -->
   <Match>
-    <Class name="dev.clipsplatform.schema.gen.CommonModel"/>
+    <Class name="dev.clipsplatform.data.schema.CommonModel"/>
     <Or>
       <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
       <Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD"/>
