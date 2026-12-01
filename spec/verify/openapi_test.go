@@ -8,6 +8,7 @@ import (
 
 	"github.com/pb33f/libopenapi"
 	"github.com/pb33f/libopenapi/datamodel"
+	"github.com/pb33f/libopenapi/datamodel/high/base"
 	v3 "github.com/pb33f/libopenapi/datamodel/high/v3"
 )
 
@@ -151,27 +152,45 @@ func TestSearchMetaHasMeasurements(t *testing.T) {
 	if searchMeta == nil {
 		t.Fatal("SearchMeta 스키마가 없다")
 	}
-	props := searchMeta.Schema().Properties
 	for _, field := range []string{"engine", "took_ms", "scanned_rows", "returned_rows"} {
-		if props.GetOrZero(field) == nil {
+		if !hasProperty(searchMeta, field) {
 			t.Errorf("SearchMeta에 %s가 없다", field)
 		}
 	}
 
-	// 통계는 롤업 사용 여부가 더 필요하다. StatsMeta는 allOf로 SearchMeta를 품는다.
+	// 통계는 롤업 사용 여부가 더 필요하다.
 	statsMeta := schemas.GetOrZero("StatsMeta")
 	if statsMeta == nil {
 		t.Fatal("StatsMeta 스키마가 없다")
 	}
-	found := false
-	for _, sub := range statsMeta.Schema().AllOf {
-		if p := sub.Schema().Properties; p != nil && p.GetOrZero("from_rollup") != nil {
-			found = true
+	for _, field := range []string{"engine", "took_ms", "from_rollup"} {
+		if !hasProperty(statsMeta, field) {
+			t.Errorf("StatsMeta에 %s가 없다", field)
 		}
 	}
-	if !found {
-		t.Error("StatsMeta에 from_rollup이 없다")
+}
+
+// hasProperty는 스키마와 그 allOf 가지를 훑어 속성이 있는지 본다.
+//
+// 스키마를 `allOf`로 조합하면 속성이 가지에 흩어진다. 최상위 Properties만 보면
+// 조합 방식을 바꿨을 때 "속성이 사라졌다"고 잘못 보고한다.
+func hasProperty(proxy *base.SchemaProxy, name string) bool {
+	if proxy == nil {
+		return false
 	}
+	schema := proxy.Schema()
+	if schema == nil {
+		return false
+	}
+	if p := schema.Properties; p != nil && p.GetOrZero(name) != nil {
+		return true
+	}
+	for _, sub := range schema.AllOf {
+		if hasProperty(sub, name) {
+			return true
+		}
+	}
+	return false
 }
 
 // TestPipelineSnapshotDistinguishesMissingData는 "값 0"과 "수집 실패"가 구분되는지 본다.
