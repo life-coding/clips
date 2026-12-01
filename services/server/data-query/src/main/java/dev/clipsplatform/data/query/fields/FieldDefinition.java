@@ -1,17 +1,28 @@
 package dev.clipsplatform.data.query.fields;
 
+import dev.clipsplatform.data.query.ir.LiteralType;
 import java.util.List;
 import java.util.Optional;
+import java.util.StringJoiner;
 
 /**
- * 필드 하나의 설명. spec/openapi/data-query.yaml의 {@code FieldDescriptor}와 1:1이다.
+ * 필드 하나의 설명. spec/openapi/data-query.yaml의 {@code FieldDescriptor}에 범위 정보({@code modules})를 더한 것이다.
+ *
+ * <p><b>타입이 둘 이상일 수 있다.</b> 같은 이름의 장비 고유 칸이 모듈마다 다른 타입으로 선언된 경우다
+ * (schema/model/field-index.json의 {@code types}). 규칙(H2에서 정함):
+ * <ul>
+ *   <li>응답의 {@code type}은 {@link #type()} — {@code types}의 첫 값이다. 공통·카테고리 필드면 모델이 선언한 타입이다</li>
+ *   <li>질의 검증은 그중 <b>하나라도</b> 맞으면 통과한다({@link #accepts}, {@link #ordered()} 등)</li>
+ *   <li>DSL은 적힌 값을 {@code types} 순서로 해석해 처음 맞는 타입의 리터럴을 만든다</li>
+ * </ul>
  *
  * @param name 필드 이름
- * @param type 값 타입
+ * @param types 값 타입. 비어 있지 않고 순서가 뜻을 가진다(첫 값이 대표 타입)
  * @param tier 공통 모델 3계층
- * @param category {@code tier}가 {@code category}일 때의 카테고리 이름
- * @param fieldId Journal 레코드의 {@code field_id}. 장비 고유 필드에는 없을 수 있다
+ * @param categories {@code tier}가 {@code category}일 때 속한 카테고리. 그 밖에는 비어 있다
+ * @param fieldId Journal 레코드의 {@code field_id}. 장비 고유 필드에는 없다(모듈마다 번호가 다르다)
  * @param aliases 같은 필드를 가리키는 장비 고유 이름들. 검색 조건에 그대로 쓸 수 있다
+ * @param modules 이 이름의 장비 고유 칸이 실제로 있는 모듈 키. 범위 필터({@code module_id}·{@code device_type})가 쓴다
  * @param searchable 조건으로 쓸 수 있는가. false면 결과 표시 전용이다
  * @param aggregatable 집계의 차원·지표로 쓸 수 있는가
  * @param description 사람이 읽는 설명
@@ -19,35 +30,68 @@ import java.util.Optional;
  */
 public record FieldDefinition(
         String name,
-        FieldType type,
+        List<FieldType> types,
         FieldTier tier,
-        Optional<String> category,
+        List<String> categories,
         Optional<Integer> fieldId,
         List<String> aliases,
+        List<String> modules,
         boolean searchable,
         boolean aggregatable,
         Optional<String> description,
         Optional<String> labelDictionary) {
 
     public FieldDefinition {
+        types = List.copyOf(types);
+        if (types.isEmpty()) {
+            throw new IllegalArgumentException("필드 타입이 없다: " + name);
+        }
+        categories = List.copyOf(categories);
         aliases = List.copyOf(aliases);
+        modules = List.copyOf(modules);
     }
 
-    /** 조건·집계에 모두 쓸 수 있는 공통 필드. */
-    public static FieldDefinition common(String name, FieldType type) {
-        return new FieldDefinition(name, type, FieldTier.COMMON, Optional.empty(), Optional.empty(),
-                List.of(), true, true, Optional.empty(), Optional.empty());
+    /** 대표 타입. {@code types}의 첫 값이고 응답의 {@code type}이다. */
+    public FieldType type() {
+        return types.get(0);
     }
 
-    /** 카테고리 필드. */
-    public static FieldDefinition category(String name, FieldType type, String category) {
-        return new FieldDefinition(name, type, FieldTier.CATEGORY, Optional.of(category), Optional.empty(),
-                List.of(), true, true, Optional.empty(), Optional.empty());
+    /** 응답의 {@code category}. 카테고리 필드가 아니면 빈 값이다. */
+    public Optional<String> category() {
+        return categories.isEmpty() ? Optional.empty() : Optional.of(categories.get(0));
     }
 
-    /** 장비 고유 필드. */
-    public static FieldDefinition device(String name, FieldType type) {
-        return new FieldDefinition(name, type, FieldTier.DEVICE, Optional.empty(), Optional.empty(),
-                List.of(), true, true, Optional.empty(), Optional.empty());
+    /** 오류 메시지용 타입 표기. 하나면 그 이름, 여럿이면 {@code int64|string}. */
+    public String typeLabel() {
+        StringJoiner joiner = new StringJoiner("|");
+        for (FieldType candidate : types) {
+            joiner.add(candidate.wireName());
+        }
+        return joiner.toString();
+    }
+
+    /** 이 리터럴을 받는 타입이 하나라도 있는가. */
+    public boolean accepts(LiteralType literal) {
+        return types.stream().anyMatch(candidate -> candidate.accepts(literal));
+    }
+
+    /** 이 리터럴을 받으면서 순서 비교도 되는 타입이 하나라도 있는가. */
+    public boolean acceptsOrdered(LiteralType literal) {
+        return types.stream().anyMatch(candidate -> candidate.ordered() && candidate.accepts(literal));
+    }
+
+    /** 순서 비교를 쓸 수 있는 타입이 하나라도 있는가. */
+    public boolean ordered() {
+        return types.stream().anyMatch(FieldType::ordered);
+    }
+
+    /** 부분 일치를 쓸 수 있는 타입이 하나라도 있는가. */
+    public boolean textual() {
+        return types.stream().anyMatch(FieldType::textual);
+    }
+
+    /** {@code sum}을 쓸 수 있는 타입이 하나라도 있는가. */
+    public boolean numeric() {
+        return types.stream().anyMatch(FieldType::numeric);
     }
 }

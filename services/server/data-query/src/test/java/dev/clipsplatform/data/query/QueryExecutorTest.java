@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.SearchQuery;
@@ -167,7 +167,7 @@ class QueryExecutorTest {
     }
 
     private static QueryExecutor executor(List<? extends QueryEngine> engines, QueryLimits limits) {
-        return new QueryExecutor(new QueryEngineRegistry(engines), StaticFieldRegistry.provisional(),
+        return new QueryExecutor(new QueryEngineRegistry(engines), SchemaFieldRegistry.load(),
                 limits);
     }
 

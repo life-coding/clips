@@ -32,4 +32,18 @@ public interface FieldRegistry {
      * (spec/openapi/common.yaml §6).
      */
     Optional<Integer> schemaVersion();
+
+    /**
+     * 범위 필터 값을 푼다. 해석은 <b>사전 데이터로만</b> 한다(장비 이름·모듈 키를 코드에 쓰지 않는다, ADR-0009).
+     *
+     * <p>여러 값을 주면 교집합이다({@link FieldScope}).
+     *
+     * @param category 카테고리 이름
+     * @param deviceType 장비 유형 코드. 그 유형이 내는 모듈들의 합집합으로 푼다
+     * @param moduleId 모듈 코드
+     * @return 아무 값도 없으면 {@link FieldScope#everything()}
+     * @throws FieldScopeException 사전에 없는 값이거나, 사전에는 있지만 필드 매핑이 없는 값이다
+     */
+    FieldScope scope(Optional<String> category, Optional<Long> deviceType, Optional<Long> moduleId)
+            throws FieldScopeException;
 }

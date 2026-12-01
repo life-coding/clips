@@ -9,6 +9,7 @@ import dev.clipsplatform.data.query.SafeText;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.FieldType;
 import dev.clipsplatform.data.query.ir.CompareOp;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrSchema;
@@ -290,7 +291,7 @@ public final class DslParser {
         if (from.isEmpty() && to.isEmpty()) {
             throw error(open, "범위의 두 경계가 모두 비어 있다. 한쪽은 값이어야 한다");
         }
-        if (!field.type().ordered()) {
+        if (!field.ordered()) {
             throw typeError(open, field, "범위 비교를 쓸 수 없는 타입이다");
         }
         // 경계가 없는 쪽의 포함 여부는 뜻이 없다. 기본값으로 두어 IR에 쓰이지 않게 한다.
@@ -304,18 +305,18 @@ public final class DslParser {
         if (token.type() == DslTokenType.TERM && token.text().equals(UNBOUNDED)) {
             return Optional.empty();
         }
-        return Optional.of(literal(field, token));
+        return Optional.of(literal(field, token, true));
     }
 
     private FilterNode compare(FieldDefinition field, CompareOp op,
             DslToken value, DslToken operator) throws DslParseException {
-        if (op.requiresOrdering() && !field.type().ordered()) {
+        if (op.requiresOrdering() && !field.ordered()) {
             throw typeError(operator, field, "순서 비교를 쓸 수 없는 타입이다");
         }
         if (value.type() == DslTokenType.TERM && value.text().indexOf('*') >= 0) {
             throw error(value, "와일드카드는 ':' 또는 contains·starts_with에서만 쓴다");
         }
-        return new FilterNode.Compare(op, field.name(), literal(field, value));
+        return new FilterNode.Compare(op, field.name(), literal(field, value, op.requiresOrdering()));
     }
 
     private FilterNode match(FieldDefinition field, MatchOp op, DslToken value, DslToken operator)
@@ -331,18 +332,53 @@ public final class DslParser {
         return new FilterNode.Match(op, field.name(), text, false);
     }
 
+    private Literal literal(FieldDefinition field, DslToken token) throws DslParseException {
+        return literal(field, token, false);
+    }
+
     /**
      * 토큰을 좌변 필드의 타입에 맞는 리터럴로 바꾼다.
      *
      * <p>타입이 맞지 않으면 {@code field-type-mismatch}로 거절한다. 비슷한 타입으로 바꿔 넘기지 않는다
      * (잘못된 결과를 조용히 내놓는 것보다 거절이 낫다).
+     *
+     * <p>타입이 여럿인 필드(모듈마다 타입이 다른 장비 고유 칸)는 {@code types} 순서로 시도해 처음 맞는 타입을 쓴다.
+     * 모두 맞지 않으면 첫 타입의 이유로 거절한다. 타입 불일치가 아닌 오류(문자열 길이 초과 등)는 바로 던진다.
+     *
+     * @param orderedOnly 순서 비교·범위의 값이면 true. 순서 비교가 되는 타입만 시도한다
      */
-    private Literal literal(FieldDefinition field, DslToken token) throws DslParseException {
+    private Literal literal(FieldDefinition field, DslToken token, boolean orderedOnly)
+            throws DslParseException {
         if (token.type() != DslTokenType.TERM && token.type() != DslTokenType.QUOTED) {
             throw error(token, "값이 와야 한다");
         }
+        DslParseException firstMismatch = null;
+        for (FieldType candidate : field.types()) {
+            if (orderedOnly && !candidate.ordered()) {
+                continue;
+            }
+            try {
+                return literalOf(candidate, field, token);
+            } catch (DslParseException e) {
+                if (!ProblemTypes.FIELD_TYPE_MISMATCH.equals(e.problemType())) {
+                    throw e;
+                }
+                if (firstMismatch == null) {
+                    firstMismatch = e;
+                }
+            }
+        }
+        if (firstMismatch != null) {
+            throw firstMismatch;
+        }
+        // orderedOnly인데 순서 비교가 되는 타입이 없다. 호출자가 먼저 field.ordered()를 보므로 오지 않지만
+        // 조용히 다른 타입으로 넘기지 않는다.
+        throw typeError(token, field, "순서 비교를 쓸 수 없는 타입이다");
+    }
+
+    private Literal literalOf(FieldType type, FieldDefinition field, DslToken token) throws DslParseException {
         String text = token.text();
-        return switch (field.type()) {
+        return switch (type) {
             case STRING, STRING_LIST -> {
                 if (text.length() > IrSchema.STRING_LITERAL_MAX_LENGTH) {
                     throw error(token, "문자열 값은 " + IrSchema.STRING_LITERAL_MAX_LENGTH + "자 이하다");
@@ -398,7 +434,7 @@ public final class DslParser {
     }
 
     private void requireTextual(FieldDefinition field, DslToken at) throws DslParseException {
-        if (!field.type().textual()) {
+        if (!field.textual()) {
             throw typeError(at, field, "부분 일치는 문자열 필드에만 쓴다");
         }
     }
@@ -431,7 +467,7 @@ public final class DslParser {
     }
 
     private DslParseException typeError(DslToken at, FieldDefinition field, String reason) {
-        String detail = field.name() + "은(는) " + field.type().wireName() + " 필드다. " + reason;
+        String detail = field.name() + "은(는) " + field.typeLabel() + " 필드다. " + reason;
         return new DslParseException(ProblemTypes.FIELD_TYPE_MISMATCH, detail,
                 List.of(new DslError(at.line(), at.column(), detail, SafeText.safe(at.text()))));
     }

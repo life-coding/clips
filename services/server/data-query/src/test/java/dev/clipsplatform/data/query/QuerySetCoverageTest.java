@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.dsl.DslParseException;
 import dev.clipsplatform.data.query.dsl.DslParser;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.FilterNode;
@@ -36,10 +36,10 @@ class QuerySetCoverageTest {
     private static final QueryCaller CALLER = new QueryCaller(SampleRecords.TENANT, Set.of(), "q-set");
 
     private final DslParser parser =
-            new DslParser(StaticFieldRegistry.provisional(), QueryLimits.defaults());
+            new DslParser(SchemaFieldRegistry.load(), QueryLimits.defaults());
     private final QueryExecutor executor = new QueryExecutor(
             new QueryEngineRegistry(List.of(new InMemoryQueryEngine(SampleRecords.all()))),
-            StaticFieldRegistry.provisional(), QueryLimits.defaults());
+            SchemaFieldRegistry.load(), QueryLimits.defaults());
 
     @Test
     @DisplayName("Q1 최근 로그 목록 — 최근 1시간, 최신순, 페이지 이동")

@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryLimits;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import java.time.Duration;
 import java.util.Collections;
@@ -24,7 +24,7 @@ class DslParserLimitsTest {
     private static final char BELL = 7;
 
     private final DslParser parser =
-            new DslParser(StaticFieldRegistry.provisional(), QueryLimits.defaults());
+            new DslParser(SchemaFieldRegistry.load(), QueryLimits.defaults());
 
     @Test
     @DisplayName("입력 길이 상한을 넘으면 거절한다")
@@ -62,7 +62,7 @@ class DslParserLimitsTest {
                 QueryLimits.DEFAULT_MAX_SCANNED_ROWS, QueryLimits.DEFAULT_MAX_BYTES,
                 QueryLimits.DEFAULT_TIMEOUT, QueryLimits.DEFAULT_MAX_FILTER_DEPTH, 8,
                 QueryLimits.DEFAULT_MAX_DSL_LENGTH);
-        DslParser tight = new DslParser(StaticFieldRegistry.provisional(), tightNodes);
+        DslParser tight = new DslParser(SchemaFieldRegistry.load(), tightNodes);
         String many = String.join(" OR ", Collections.nCopies(20, "action = deny"));
         DslParseException e = assertThrows(DslParseException.class, () -> tight.parse(many));
         assertEquals(ProblemTypes.QUERY_TOO_COMPLEX, e.problemType());
