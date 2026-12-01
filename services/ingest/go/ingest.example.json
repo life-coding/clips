@@ -1,0 +1,22 @@
+{
+  "settings": {
+    "data.journal.root": "/var/lib/ingest/journal",
+    "data.journal.mode": "durable",
+    "data.ingest.metrics_addr": "127.0.0.1:9101",
+    "data.ingest.http.max_request_bytes": "8MiB",
+    "data.ingest.http.max_lines": "10000",
+    "data.ingest.http.max_line_bytes": "256KiB",
+    "data.ingest.syslog.max_message_bytes": "65536",
+    "data.ingest.tcp.max_connections": "1024",
+    "data.ingest.tcp.idle_timeout": "5m",
+    "data.ingest.udp.recv_buffer_bytes": "8MiB"
+  },
+  "listeners": [
+    { "id": "xtg-udp", "protocol": "udp", "port": 5514, "device_type": "XTG" },
+    { "id": "dpx-tcp", "protocol": "tcp", "port": 5515, "device_type": "DPX" },
+    { "id": "aips-http", "protocol": "http", "port": 8080, "device_type": "AIPS" }
+  ],
+  "devices": [
+    { "addr": "192.0.2.10", "device_id": 1, "site_id": 1, "tenant_id": 0 }
+  ]
+}

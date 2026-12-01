@@ -1,0 +1,56 @@
+package config
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestParseDefaultsAndOverrides(t *testing.T) {
+	cfg, err := Parse([]byte(`{
+		"settings": {"data.journal.root": "/x", "data.ingest.http.max_lines": "100",
+			"data.ingest.http.max_request_bytes": "1MiB", "data.ingest.tcp.idle_timeout": "30s"},
+		"listeners": [{"id": "fw-udp", "protocol": "udp", "port": 5514, "device_type": "XTG"}],
+		"devices": [{"addr": "10.0.0.1", "device_id": 3}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := cfg.Ingest
+	if s.HTTPMaxLines != 100 || s.HTTPMaxRequestBytes != 1<<20 || s.TCPIdleTimeout != 30*time.Second {
+		t.Errorf("덮어쓴 값: %+v", s)
+	}
+	if s.HTTPMaxLineBytes != 256<<10 || s.SyslogMaxMessageBytes != 65536 {
+		t.Errorf("기본값(ingest.yaml 상한 표): %+v", s)
+	}
+	if cfg.Raw["data.journal.root"] != "/x" || !cfg.Listeners[0].IsEnabled() {
+		t.Error("journal 키는 그대로 넘기고, enabled 생략은 true")
+	}
+}
+
+func TestParseRejects(t *testing.T) {
+	cases := map[string]string{
+		"모르는 ingest 키":          `{"settings": {"data.ingest.max_lines": "1"}}`,
+		"모르는 최상위 칸":             `{"setting": {}}`,
+		"범위 밖":                  `{"settings": {"data.ingest.syslog.max_message_bytes": "10"}}`,
+		"tls(단계 2)":             `{"listeners": [{"id": "a", "protocol": "tls", "port": 1, "device_type": "XTG"}]}`,
+		"장비 종류 없음":              `{"listeners": [{"id": "a", "protocol": "udp", "port": 1}]}`,
+		"잘못된 id":                `{"listeners": [{"id": "A/../b", "protocol": "udp", "port": 1, "device_type": "XTG"}]}`,
+		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DPX"}]}`,
+		"device_id 0":           `{"devices": [{"addr": "10.0.0.1", "device_id": 0}]}`,
+		"같은 장비 주소(IPv4-mapped)": `{"devices": [{"addr": "10.0.0.1", "device_id": 1}, {"addr": "::ffff:10.0.0.1", "device_id": 2}]}`,
+	}
+	for name, js := range cases {
+		if _, err := Parse([]byte(js)); err == nil {
+			t.Errorf("%s: 오류여야 한다", name)
+		}
+	}
+	if _, err := Parse([]byte(strings.Repeat(" ", 10) + `{}`)); err != nil {
+		t.Errorf("빈 설정은 기본값으로 통과: %v", err)
+	}
+}
+
+func TestExampleConfigLoads(t *testing.T) {
+	if _, err := Load("../../ingest.example.json"); err != nil {
+		t.Fatalf("ingest.example.json: %v", err)
+	}
+}

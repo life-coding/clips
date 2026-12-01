@@ -1,0 +1,290 @@
+// 정규화: 가른 칸 → 공통·카테고리·장비 고유 필드.
+//
+// 규칙의 원천은 schema/model/mappings(catalog가 컴파일한 Rule)와 기준 구현
+// ReferenceMapper다. 변환에 실패하거나 사전에 없는 코드를 만나면 값을 버리지 않는다 —
+// 원래 문자열을 raw.<칸>(RawFieldID)으로 보존하고 FLAG_PARSE_PARTIAL을 세운다
+// (schema/model/transforms.json).
+package parse
+
+import (
+	"math"
+
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+)
+
+// kindCountry는 국가 코드다. 값이 outField.ip 앞 두 바이트에 있고 str로 쓴다.
+const kindCountry valueKind = 100
+
+func (p *Parser) normalize(mod *catalog.Module, h *header) {
+	p.outs = p.outs[:0]
+	p.rawSet = p.rawSet[:0]
+	for range mod.Columns {
+		p.rawSet = append(p.rawSet, false)
+	}
+
+	// category는 module_id로 정해지는 공통 필드다. ingest가 채운다.
+	p.outs = append(p.outs, outField{id: uint32(schemagen.FieldCategory), kind: kindStr, b: mod.Category})
+
+	for i := range mod.Rules {
+		p.applyRule(mod, &mod.Rules[i], h)
+	}
+
+	// 매핑이 쓰지 않은 칸은 원래 이름을 유지한 장비 고유 필드가 된다 (3계층).
+	for i := range mod.Columns {
+		col := &mod.Columns[i]
+		if col.Consumed {
+			continue
+		}
+		v := p.vals[i]
+		if v.start < 0 {
+			continue
+		}
+		var f outField
+		var ok bool
+		if col.Type == schemagen.TypeTimestamp {
+			f.n, ok = convertTime(p.at(v), col.Time)
+			f.kind = kindTs
+		} else {
+			ok = p.convert(&f, col.Type, p.at(v))
+		}
+		if !ok {
+			p.addRaw(mod, i)
+			continue
+		}
+		f.id = uint32(col.FieldID)
+		p.outs = append(p.outs, f)
+	}
+
+	sortOuts(p.outs)
+	for i := range p.outs {
+		f := &p.outs[i]
+		if f.kind == kindCountry {
+			f.kind, f.b = kindStr, f.ip[:2]
+		}
+		p.fields = appendField(p.fields, f)
+	}
+}
+
+// sortOuts는 field_id 오름차순으로 정렬한다(spec/journal/README.md §2 권고).
+// 대부분 이미 정렬되어 있어(규칙·칸이 번호 순) 삽입 정렬이 거의 선형이고 할당이 없다.
+func sortOuts(outs []outField) {
+	for i := 1; i < len(outs); i++ {
+		for j := i; j > 0 && outs[j-1].id > outs[j].id; j-- {
+			outs[j-1], outs[j] = outs[j], outs[j-1]
+		}
+	}
+}
+
+// addRaw는 칸 col의 원래 값을 raw.<칸>으로 담는다. 같은 칸을 두 규칙이 쓰다 둘 다 실패해도
+// 한 번만 담는다(같은 field_id를 두 번 담지 않는다, spec/journal/README.md §2).
+func (p *Parser) addRaw(mod *catalog.Module, col int) {
+	p.partial = true
+	if p.rawSet[col] {
+		return
+	}
+	p.rawSet[col] = true
+	p.outs = append(p.outs, outField{
+		id:   uint32(mod.Columns[col].RawFieldID),
+		kind: kindStr,
+		b:    p.at(p.vals[col]),
+	})
+}
+
+func (p *Parser) value(col int) ([]byte, bool) {
+	v := p.vals[col]
+	if v.start < 0 {
+		return nil, false
+	}
+	return p.at(v), true
+}
+
+func (p *Parser) applyRule(mod *catalog.Module, r *catalog.Rule, h *header) {
+	f := outField{id: uint32(r.Target)}
+	switch r.Transform {
+	case catalog.TransformConst:
+		if r.ConstStr != nil {
+			f.kind, f.b = kindStr, r.ConstStr
+		} else {
+			f.kind, f.n = kindI64, r.ConstInt
+			if r.Type == schemagen.TypeTimestamp {
+				f.kind = kindTs
+			}
+		}
+
+	case catalog.TransformCopy:
+		v, ok := p.value(r.From[0])
+		if !ok {
+			return
+		}
+		if !p.convert(&f, r.Type, v) {
+			p.addRaw(mod, r.From[0])
+			return
+		}
+
+	case catalog.TransformDict:
+		v, ok := p.value(r.From[0])
+		if !ok {
+			return
+		}
+		if !p.lookup(&f, r, v) {
+			p.addRaw(mod, r.From[0])
+			return
+		}
+
+	case catalog.TransformTime:
+		us, ok, present := p.timeRule(r)
+		if !present {
+			return
+		}
+		if !ok {
+			p.addRaw(mod, r.From[0])
+			return
+		}
+		if r.EventTime {
+			h.eventTimeUS = us // 헤더 칸이다. Field로 중복해 담지 않는다
+			return
+		}
+		f.kind, f.n = kindTs, us
+
+	case catalog.TransformSum:
+		var total int64
+		any := false
+		for _, col := range r.From {
+			v, ok := p.value(col)
+			if !ok {
+				continue
+			}
+			n, ok := parseInt64(v)
+			// 적대적 입력이 합계를 넘치게 할 수 있다. 그 필드만 비우고 원값을 남긴다.
+			if !ok || (n > 0 && total > math.MaxInt64-n) || (n < 0 && total < math.MinInt64-n) {
+				p.addRaw(mod, col)
+				return
+			}
+			total += n
+			any = true
+		}
+		if !any {
+			return
+		}
+		f.kind, f.n = kindI64, total
+	}
+	if r.EventTime {
+		// time이 아닌 변환으로 event_time을 채우는 매핑은 catalog가 만들지 않지만,
+		// 혹시 오면 헤더에 담는다(Field로 담지 않는다).
+		h.eventTimeUS = f.n
+		return
+	}
+	p.outs = append(p.outs, f)
+}
+
+// timeRule은 time 변환을 적용한다. present가 false면 첫 칸이 비어 아무것도 담지 않는다.
+func (p *Parser) timeRule(r *catalog.Rule) (us int64, ok, present bool) {
+	first, present := p.value(r.From[0])
+	if !present {
+		return 0, false, false
+	}
+	if r.Time != catalog.TimeYMDHMS {
+		us, ok = convertTime(first, r.Time)
+		return us, ok, true
+	}
+	clock, okClock := p.value(r.From[1])
+	if !okClock {
+		return 0, false, true
+	}
+	var millis []byte
+	if len(r.From) > 2 {
+		millis, _ = p.value(r.From[2]) // 밀리초 칸은 선택이다. 비어 있으면 nil
+	}
+	us, ok = parseYMDHMS(first, clock, millis)
+	return us, ok, true
+}
+
+// lookup은 코드값 사전으로 바꾼다. 사전에 없으면 false.
+func (p *Parser) lookup(f *outField, r *catalog.Rule, v []byte) bool {
+	key := v
+	if r.Dict.CaseInsensitive {
+		p.upper = p.upper[:0]
+		for _, c := range v {
+			if c >= 'a' && c <= 'z' {
+				c -= 'a' - 'A'
+			}
+			p.upper = append(p.upper, c)
+		}
+		key = p.upper
+	}
+	if r.Dict.Strings != nil {
+		mapped, ok := r.Dict.Strings[string(key)]
+		if !ok {
+			return false
+		}
+		return p.convert(f, r.Type, mapped)
+	}
+	n, ok := r.Dict.Ints[string(key)]
+	if !ok {
+		return false
+	}
+	switch r.Type {
+	case schemagen.TypeInt32:
+		if n < math.MinInt32 || n > math.MaxInt32 {
+			return false
+		}
+		f.kind, f.n = kindI64, n
+	case schemagen.TypeInt64:
+		f.kind, f.n = kindI64, n
+	case schemagen.TypeTimestamp:
+		f.kind, f.n = kindTs, n
+	default:
+		return false
+	}
+	return true
+}
+
+// convert는 원문을 표준 타입으로 바꿔 f에 담는다. 실패하면 false.
+func (p *Parser) convert(f *outField, t schemagen.FieldType, v []byte) bool {
+	var ok bool
+	switch t {
+	case schemagen.TypeString:
+		f.kind, f.b, ok = kindStr, v, true
+	case schemagen.TypeCountry:
+		var c [2]byte
+		c, ok = parseCountry(v)
+		f.kind = kindCountry
+		f.ip[0], f.ip[1] = c[0], c[1]
+	case schemagen.TypeInt32:
+		f.kind = kindI64
+		f.n, ok = parseInt32(v)
+	case schemagen.TypeInt64:
+		f.kind = kindI64
+		f.n, ok = parseInt64(v)
+	case schemagen.TypeTimestamp:
+		// 매핑의 copy로 timestamp를 채우면 값을 이미 마이크로초로 본다(기준 구현과 같다).
+		f.kind = kindTs
+		f.n, ok = parseInt64(v)
+	case schemagen.TypeDouble:
+		f.kind = kindF64
+		f.f, ok = parseDouble(v)
+	case schemagen.TypeBool:
+		var b bool
+		b, ok = parseBool(v)
+		f.kind = kindBool
+		if b {
+			f.n = 1
+		}
+	case schemagen.TypeIP:
+		var n int
+		n, ok = parseIP(v, &f.ip)
+		f.kind, f.ipN = kindIP, uint8(n)
+	case schemagen.TypeStringList:
+		f.kind, f.b, ok = kindStrList, v, true
+	case schemagen.TypeInt64List:
+		ok = true
+		forEachListItem(v, func(item []byte) {
+			if _, okItem := parseInt64(item); !okItem {
+				ok = false
+			}
+		})
+		f.kind, f.b = kindI64List, v
+	}
+	return ok
+}
