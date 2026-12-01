@@ -12,7 +12,7 @@ workflow="$repo_root/.github/workflows/ci.yml"
 wrapper_properties="$repo_root/gradle/wrapper/gradle-wrapper.properties"
 golangci_config="$repo_root/.golangci.yml"
 # Go 명령의 대상 경로. AGENTS.md §3과 같아야 하고, ci.yml의 모든 go 잡이 같은 값을 써야 한다.
-go_paths='./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...'
+go_paths='./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...'
 failed=0
 
 fail() {

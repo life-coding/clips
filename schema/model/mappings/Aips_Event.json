@@ -1,0 +1,29 @@
+{
+  "$comment": "AIPS/IPS event 로그(LEEF 2.0) → 공통 모델. stime은 UTC로 본다 — 장비 타임존 기준 값이 localstime으로 따로 오기 때문이다. 탐지 트래픽은 threat.detect_* 로 간다.",
+  "module": "Aips_Event",
+  "module_label": "탐지 로그(Aips_Event)",
+  "parser": "aips-leef2-v1",
+  "category": "threat",
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" },
+    { "target": "action", "transform": "dict", "from": "block", "table": "aips_block", "on_unknown": "keep_raw" },
+    { "target": "severity", "transform": "dict", "from": "priority", "table": "aips_priority", "on_unknown": "keep_raw" },
+    { "target": "src_ip", "transform": "copy", "from": "src_ip" },
+    { "target": "src_port", "transform": "copy", "from": "src_port" },
+    { "target": "src_country", "transform": "copy", "from": "src_country" },
+    { "target": "dst_ip", "transform": "copy", "from": "dst_ip" },
+    { "target": "dst_port", "transform": "copy", "from": "dst_port" },
+    { "target": "dst_country", "transform": "copy", "from": "dst_country" },
+    { "target": "proto", "transform": "dict", "from": "proto", "table": "proto_labels", "on_unknown": "keep_raw" },
+    { "target": "user", "transform": "copy", "from": "suser_id" },
+    { "target": "rule", "transform": "copy", "from": "attackname" },
+    { "target": "session_id", "transform": "copy", "from": "sessionid" }
+  ],
+  "category_fields": [
+    { "target": "signature", "transform": "copy", "from": "attackname" },
+    { "target": "signature_id", "transform": "copy", "from": "sid" },
+    { "target": "threat_category", "transform": "copy", "from": "cateid" },
+    { "target": "detect_pkts", "transform": "copy", "from": "detect_pkts" },
+    { "target": "detect_bytes", "transform": "copy", "from": "detect_bytes" }
+  ]
+}

@@ -1,0 +1,77 @@
+{
+  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. 나머지 카테고리(auth_vpn, file_malware, system, metrics, clips_event)는 이름과 field_id 블록만 예약하고 필드는 후속 작업에서 넣는다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다.",
+  "version": 1,
+  "categories": [
+    {
+      "name": "traffic",
+      "ocsf_class": "Network Activity (4001)",
+      "field_id_block": [1000, 1999],
+      "fields": [
+        { "name": "policy", "type": "string", "ocsf_path": "firewall_rule.uid", "description": "허용·차단을 결정한 정책의 이름 또는 아이디" },
+        { "name": "src_zone", "type": "string", "ocsf_path": "src_endpoint.zone", "description": "출발지 Zone" },
+        { "name": "dst_zone", "type": "string", "ocsf_path": "dst_endpoint.zone", "description": "목적지 Zone" },
+        { "name": "src_iface", "type": "string", "ocsf_path": "src_endpoint.interface_name", "description": "수신 인터페이스" },
+        { "name": "dst_iface", "type": "string", "ocsf_path": "dst_endpoint.interface_name", "description": "송신 인터페이스" },
+        { "name": "nat_type", "type": "string", "ocsf_path": "unmapped.nat_type", "description": "NAT 종류 (장비가 주는 문자열 그대로)" },
+        { "name": "nat_src_ip", "type": "ip", "ocsf_path": "src_endpoint.intermediate_ips", "description": "SNAT 주소" },
+        { "name": "nat_src_port", "type": "int32", "ocsf_path": "unmapped.nat_src_port", "description": "SNAT 포트" },
+        { "name": "nat_dst_ip", "type": "ip", "ocsf_path": "dst_endpoint.intermediate_ips", "description": "DNAT 주소" },
+        { "name": "nat_dst_port", "type": "int32", "ocsf_path": "unmapped.nat_dst_port", "description": "DNAT 포트" },
+        { "name": "app", "type": "string", "ocsf_path": "app_name", "description": "애플리케이션 이름" },
+        { "name": "service", "type": "string", "ocsf_path": "dst_endpoint.svc_name", "description": "서비스 이름" },
+        { "name": "session_state", "type": "string", "enum": ["created", "alive", "closed", "packet_allowed", "packet_denied", "app_closed", "expired", "allowed_by_policy", "unknown"], "ocsf_path": "connection_info.session.state", "description": "로그를 남긴 시점의 세션 상태. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/session-state.json)" },
+        { "name": "duration_s", "type": "int64", "ocsf_path": "duration", "description": "세션 유지 시간(초). 단위가 다른 장비는 매핑에서 변환한다" },
+        { "name": "tx_bytes", "type": "int64", "ocsf_path": "traffic.bytes_out", "description": "송신 바이트" },
+        { "name": "rx_bytes", "type": "int64", "ocsf_path": "traffic.bytes_in", "description": "수신 바이트" },
+        { "name": "tx_pkts", "type": "int64", "ocsf_path": "traffic.packets_out", "description": "송신 패킷 수" },
+        { "name": "rx_pkts", "type": "int64", "ocsf_path": "traffic.packets_in", "description": "수신 패킷 수" }
+      ]
+    },
+    {
+      "name": "threat",
+      "ocsf_class": "Detection Finding (2004)",
+      "field_id_block": [2000, 2999],
+      "fields": [
+        { "name": "signature", "type": "string", "ocsf_path": "finding_info.title", "description": "탐지명·공격명" },
+        { "name": "signature_id", "type": "int64", "ocsf_path": "finding_info.uid", "description": "탐지 규칙 아이디" },
+        { "name": "threat_category", "type": "string", "ocsf_path": "finding_info.types", "description": "장비가 분류한 위협 카테고리 이름" },
+        { "name": "direction", "type": "string", "enum": ["inbound", "outbound", "unknown"], "ocsf_path": "connection_info.direction", "description": "트래픽 방향. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/direction.json)" },
+        { "name": "profile", "type": "string", "ocsf_path": "unmapped.profile_name", "description": "적용된 보안 프로파일 이름" },
+        { "name": "detect_pkts", "type": "int64", "ocsf_path": "traffic.packets", "description": "탐지된 패킷 수" },
+        { "name": "detect_bytes", "type": "int64", "ocsf_path": "traffic.bytes", "description": "탐지된 바이트" },
+        { "name": "url", "type": "string", "ocsf_path": "http_request.url.path", "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)" }
+      ]
+    },
+    {
+      "name": "ddos",
+      "ocsf_class": "Detection Finding (2004) + 확장",
+      "field_id_block": [3000, 3999],
+      "fields": [
+        { "name": "attack_id", "type": "string", "collation": "cs", "ocsf_path": "finding_info.uid", "description": "공격 식별자(DPX는 UUID). 시작·종료 로그를 잇는 키다" },
+        { "name": "attack_phase", "type": "string", "enum": ["start", "continue", "end", "unknown"], "ocsf_path": "finding_info.activity_name", "description": "공격 진행 단계" },
+        { "name": "zone", "type": "string", "ocsf_path": "unmapped.zone_name", "description": "방어 Zone 이름" },
+        { "name": "rate", "type": "int64", "ocsf_path": "unmapped.attack_rate", "description": "공격 트래픽 양. 단위는 장비 정의를 따른다" },
+        { "name": "threshold_pkts", "type": "int64", "ocsf_path": "unmapped.threshold_packets", "description": "임계값(패킷)" },
+        { "name": "threshold_bytes", "type": "int64", "ocsf_path": "unmapped.threshold_bytes", "description": "임계값(바이트)" }
+      ]
+    },
+    { "name": "auth_vpn", "ocsf_class": "Authentication (3002)", "field_id_block": [4000, 4999], "fields": [] },
+    { "name": "file_malware", "ocsf_class": "File Activity / Detection Finding", "field_id_block": [5000, 5999], "fields": [] },
+    { "name": "system", "ocsf_class": "Device Config State / Admin Activity", "field_id_block": [6000, 6999], "fields": [] },
+    { "name": "metrics", "ocsf_class": "자체 확장", "field_id_block": [7000, 7999], "fields": [] },
+    { "name": "clips_event", "ocsf_class": "Detection Finding / Incident Finding / API Activity", "field_id_block": [8000, 8999], "fields": [] }
+  ],
+  "module_categories": {
+    "$comment": "module_id(원천 moduleId 키) → 카테고리. 여기 없는 모듈은 v0 범위 밖이고, ingest는 카테고리 없이 공통 헤더만 채운다(FLAG_PARSE_PARTIAL).",
+    "traffic_allow": "traffic",
+    "traffic_deny": "traffic",
+    "tgFirewallAllow": "traffic",
+    "tgFirewallBlock": "traffic",
+    "security_ips": "threat",
+    "dpxIps": "threat",
+    "tgIps": "threat",
+    "Aips_Event": "threat",
+    "Attack_Start": "ddos",
+    "Attack_End": "ddos"
+  }
+}

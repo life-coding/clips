@@ -1,0 +1,8027 @@
+{
+  "$comment": "field_id 할당 대장. 생성물이다 — 손으로 고치지 않고 './gradlew :schema:generator:generate'로 다시 만든다. 한 번 부여한 번호는 재사용·변경하지 않는다(추가만). 콘텐츠에서 사라진 키는 retired로 남겨 번호를 묶어 둔다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).",
+  "version": 1,
+  "blocks": {
+    "$comment": "계층별 번호 블록. 블록 경계는 바꾸지 않는다.",
+    "device_from": 100000,
+    "device_block_size": 1000
+  },
+  "module_device_blocks": {
+    "Aips_Event": 109000,
+    "Attack_End": 105000,
+    "Attack_Start": 104000,
+    "dpxIps": 103000,
+    "security_ips": 102000,
+    "tgFirewallAllow": 106000,
+    "tgFirewallBlock": 107000,
+    "tgIps": 108000,
+    "traffic_allow": 100000,
+    "traffic_deny": 101000
+  },
+  "entries": [
+    {
+      "field_id": 1,
+      "key": "event_time",
+      "layer": "common",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 2,
+      "key": "recv_time",
+      "layer": "common",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 3,
+      "key": "tenant_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 4,
+      "key": "site_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 5,
+      "key": "device_id",
+      "layer": "common",
+      "type": "int64"
+    },
+    {
+      "field_id": 6,
+      "key": "device_type",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 7,
+      "key": "module_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 8,
+      "key": "category",
+      "layer": "common",
+      "type": "string"
+    },
+    {
+      "field_id": 9,
+      "key": "action",
+      "layer": "common",
+      "type": "string"
+    },
+    {
+      "field_id": 10,
+      "key": "severity",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 11,
+      "key": "src_ip",
+      "layer": "common",
+      "type": "ip"
+    },
+    {
+      "field_id": 12,
+      "key": "src_port",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 13,
+      "key": "src_country",
+      "layer": "common",
+      "type": "country"
+    },
+    {
+      "field_id": 14,
+      "key": "dst_ip",
+      "layer": "common",
+      "type": "ip"
+    },
+    {
+      "field_id": 15,
+      "key": "dst_port",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 16,
+      "key": "dst_country",
+      "layer": "common",
+      "type": "country"
+    },
+    {
+      "field_id": 17,
+      "key": "proto",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 18,
+      "key": "user",
+      "layer": "common",
+      "type": "string"
+    },
+    {
+      "field_id": 19,
+      "key": "rule",
+      "layer": "common",
+      "type": "string"
+    },
+    {
+      "field_id": 20,
+      "key": "bytes",
+      "layer": "common",
+      "type": "int64"
+    },
+    {
+      "field_id": 21,
+      "key": "pkts",
+      "layer": "common",
+      "type": "int64"
+    },
+    {
+      "field_id": 22,
+      "key": "session_id",
+      "layer": "common",
+      "type": "string"
+    },
+    {
+      "field_id": 1000,
+      "key": "traffic.policy",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1001,
+      "key": "traffic.src_zone",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1002,
+      "key": "traffic.dst_zone",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1003,
+      "key": "traffic.src_iface",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1004,
+      "key": "traffic.dst_iface",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1005,
+      "key": "traffic.nat_type",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1006,
+      "key": "traffic.nat_src_ip",
+      "layer": "category:traffic",
+      "type": "ip"
+    },
+    {
+      "field_id": 1007,
+      "key": "traffic.nat_src_port",
+      "layer": "category:traffic",
+      "type": "int32"
+    },
+    {
+      "field_id": 1008,
+      "key": "traffic.nat_dst_ip",
+      "layer": "category:traffic",
+      "type": "ip"
+    },
+    {
+      "field_id": 1009,
+      "key": "traffic.nat_dst_port",
+      "layer": "category:traffic",
+      "type": "int32"
+    },
+    {
+      "field_id": 1010,
+      "key": "traffic.app",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1011,
+      "key": "traffic.service",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1012,
+      "key": "traffic.session_state",
+      "layer": "category:traffic",
+      "type": "string"
+    },
+    {
+      "field_id": 1013,
+      "key": "traffic.duration_s",
+      "layer": "category:traffic",
+      "type": "int64"
+    },
+    {
+      "field_id": 1014,
+      "key": "traffic.tx_bytes",
+      "layer": "category:traffic",
+      "type": "int64"
+    },
+    {
+      "field_id": 1015,
+      "key": "traffic.rx_bytes",
+      "layer": "category:traffic",
+      "type": "int64"
+    },
+    {
+      "field_id": 1016,
+      "key": "traffic.tx_pkts",
+      "layer": "category:traffic",
+      "type": "int64"
+    },
+    {
+      "field_id": 1017,
+      "key": "traffic.rx_pkts",
+      "layer": "category:traffic",
+      "type": "int64"
+    },
+    {
+      "field_id": 2000,
+      "key": "threat.signature",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 2001,
+      "key": "threat.signature_id",
+      "layer": "category:threat",
+      "type": "int64"
+    },
+    {
+      "field_id": 2002,
+      "key": "threat.threat_category",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 2003,
+      "key": "threat.direction",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 2004,
+      "key": "threat.profile",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 2005,
+      "key": "threat.detect_pkts",
+      "layer": "category:threat",
+      "type": "int64"
+    },
+    {
+      "field_id": 2006,
+      "key": "threat.detect_bytes",
+      "layer": "category:threat",
+      "type": "int64"
+    },
+    {
+      "field_id": 2007,
+      "key": "threat.url",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 3000,
+      "key": "ddos.attack_id",
+      "layer": "category:ddos",
+      "type": "string"
+    },
+    {
+      "field_id": 3001,
+      "key": "ddos.attack_phase",
+      "layer": "category:ddos",
+      "type": "string"
+    },
+    {
+      "field_id": 3002,
+      "key": "ddos.zone",
+      "layer": "category:ddos",
+      "type": "string"
+    },
+    {
+      "field_id": 3003,
+      "key": "ddos.rate",
+      "layer": "category:ddos",
+      "type": "int64"
+    },
+    {
+      "field_id": 3004,
+      "key": "ddos.threshold_pkts",
+      "layer": "category:ddos",
+      "type": "int64"
+    },
+    {
+      "field_id": 3005,
+      "key": "ddos.threshold_bytes",
+      "layer": "category:ddos",
+      "type": "int64"
+    },
+    {
+      "field_id": 100000,
+      "key": "traffic_allow.timestamp",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100001,
+      "key": "traffic_allow.host_id",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100002,
+      "key": "traffic_allow.host_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100003,
+      "key": "traffic_allow.vs_uid",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100004,
+      "key": "traffic_allow.vs_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100005,
+      "key": "traffic_allow.module_flag",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100006,
+      "key": "traffic_allow.start_time",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100007,
+      "key": "traffic_allow.end_time",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100008,
+      "key": "traffic_allow.duration",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100009,
+      "key": "traffic_allow.session_action",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100010,
+      "key": "traffic_allow.action",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100011,
+      "key": "traffic_allow.ip_address_version",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100012,
+      "key": "traffic_allow.policy_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100013,
+      "key": "traffic_allow.policy_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100014,
+      "key": "traffic_allow.session_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100015,
+      "key": "traffic_allow.association_session_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100016,
+      "key": "traffic_allow.nat_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100017,
+      "key": "traffic_allow.nat_type",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100018,
+      "key": "traffic_allow.source_zone",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100019,
+      "key": "traffic_allow.source_interface",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100020,
+      "key": "traffic_allow.source_mac",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100021,
+      "key": "traffic_allow.source_ip_country_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100022,
+      "key": "traffic_allow.source_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100023,
+      "key": "traffic_allow.source_floating_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100024,
+      "key": "traffic_allow.source_cloud_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100025,
+      "key": "traffic_allow.user_id",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100026,
+      "key": "traffic_allow.source_domain_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100027,
+      "key": "traffic_allow.source_port",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100028,
+      "key": "traffic_allow.source_nat_country_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100029,
+      "key": "traffic_allow.source_nat_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100030,
+      "key": "traffic_allow.source_nat_port",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100031,
+      "key": "traffic_allow.destination_zone",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100032,
+      "key": "traffic_allow.destination_interface",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100033,
+      "key": "traffic_allow.destination_mac",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100034,
+      "key": "traffic_allow.destination_ip_country_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100035,
+      "key": "traffic_allow.destination_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100036,
+      "key": "traffic_allow.destination_floating_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100037,
+      "key": "traffic_allow.destination_cloud_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100038,
+      "key": "traffic_allow.destination_domain_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100039,
+      "key": "traffic_allow.destination_port",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100040,
+      "key": "traffic_allow.destination_nat_country_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100041,
+      "key": "traffic_allow.destination_nat_ip_address",
+      "layer": "device:traffic_allow",
+      "type": "ip"
+    },
+    {
+      "field_id": 100042,
+      "key": "traffic_allow.destination_nat_port",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100043,
+      "key": "traffic_allow.protocol",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100044,
+      "key": "traffic_allow.service",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100045,
+      "key": "traffic_allow.application_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100046,
+      "key": "traffic_allow.vlan_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100047,
+      "key": "traffic_allow.pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100048,
+      "key": "traffic_allow.bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100049,
+      "key": "traffic_allow.tx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100050,
+      "key": "traffic_allow.rx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100051,
+      "key": "traffic_allow.peer_tx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100052,
+      "key": "traffic_allow.peer_rx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100053,
+      "key": "traffic_allow.tx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100054,
+      "key": "traffic_allow.rx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100055,
+      "key": "traffic_allow.peer_tx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100056,
+      "key": "traffic_allow.peer_rx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100057,
+      "key": "traffic_allow.total_tx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100058,
+      "key": "traffic_allow.total_rx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100059,
+      "key": "traffic_allow.total_tx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100060,
+      "key": "traffic_allow.total_rx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100061,
+      "key": "traffic_allow.application_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100062,
+      "key": "traffic_allow.application_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100063,
+      "key": "traffic_allow.application_tx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100064,
+      "key": "traffic_allow.application_rx_pkts",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100065,
+      "key": "traffic_allow.application_tx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100066,
+      "key": "traffic_allow.application_rx_bytes",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100067,
+      "key": "traffic_allow.direction",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100068,
+      "key": "traffic_allow.tcp_flag_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100069,
+      "key": "traffic_allow.tcp_flag",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100070,
+      "key": "traffic_allow.state_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100071,
+      "key": "traffic_allow.state",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100072,
+      "key": "traffic_allow.inbound_spi",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100073,
+      "key": "traffic_allow.outbound_spi",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100074,
+      "key": "traffic_allow.proxy_session_type",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100075,
+      "key": "traffic_allow.ssl_vpn_status",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100076,
+      "key": "traffic_allow.csc_institution_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100077,
+      "key": "traffic_allow.sdwan_policy_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100078,
+      "key": "traffic_allow.sdwan_policy_interface",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100079,
+      "key": "traffic_allow.ztna_device_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100080,
+      "key": "traffic_allow.ztna_device_serial_number",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100081,
+      "key": "traffic_allow.ztna_manager_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100082,
+      "key": "traffic_allow.ztna_server_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100083,
+      "key": "traffic_allow.ztna_obj",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100084,
+      "key": "traffic_allow.ztna_os_type",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100085,
+      "key": "traffic_allow.detect_information",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100086,
+      "key": "traffic_allow.ddos_policy_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100087,
+      "key": "traffic_allow.ddos_policy_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100088,
+      "key": "traffic_allow.ddos_filter_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100089,
+      "key": "traffic_allow.profile_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100090,
+      "key": "traffic_allow.signature_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100091,
+      "key": "traffic_allow.signature_name",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100092,
+      "key": "traffic_allow.description",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100093,
+      "key": "traffic_allow.reason",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100094,
+      "key": "traffic_allow.sub_reason",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100095,
+      "key": "traffic_allow.profile_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100096,
+      "key": "traffic_allow.application_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100097,
+      "key": "traffic_allow.user_obj_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100098,
+      "key": "traffic_allow.source_domain_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100099,
+      "key": "traffic_allow.destination_domain_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100100,
+      "key": "traffic_allow.source_geo_ip_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100101,
+      "key": "traffic_allow.destination_geo_ip_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100102,
+      "key": "traffic_allow.ztna_obj_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100103,
+      "key": "traffic_allow.ztna_server_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100104,
+      "key": "traffic_allow.ddos_filter_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100105,
+      "key": "traffic_allow.source_cloud_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100106,
+      "key": "traffic_allow.destination_cloud_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100107,
+      "key": "traffic_allow.pol_reverse",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100108,
+      "key": "traffic_allow.applog_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100109,
+      "key": "traffic_allow.ssl_pol_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100110,
+      "key": "traffic_allow.institution_code",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100111,
+      "key": "traffic_allow.source_country_type",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100112,
+      "key": "traffic_allow.destination_country_type",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100113,
+      "key": "traffic_allow.source_external_feed",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100114,
+      "key": "traffic_allow.destination_external_feed",
+      "layer": "device:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100115,
+      "key": "traffic_allow.source_external_feed_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100116,
+      "key": "traffic_allow.destination_external_feed_id",
+      "layer": "device:traffic_allow",
+      "type": "int64"
+    },
+    {
+      "field_id": 100117,
+      "key": "traffic_allow.raw.timestamp",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100118,
+      "key": "traffic_allow.raw.host_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100119,
+      "key": "traffic_allow.raw.host_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100120,
+      "key": "traffic_allow.raw.vs_uid",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100121,
+      "key": "traffic_allow.raw.vs_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100122,
+      "key": "traffic_allow.raw.module_flag",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100123,
+      "key": "traffic_allow.raw.start_time",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100124,
+      "key": "traffic_allow.raw.end_time",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100125,
+      "key": "traffic_allow.raw.duration",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100126,
+      "key": "traffic_allow.raw.session_action",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100127,
+      "key": "traffic_allow.raw.action",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100128,
+      "key": "traffic_allow.raw.ip_address_version",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100129,
+      "key": "traffic_allow.raw.policy_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100130,
+      "key": "traffic_allow.raw.policy_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100131,
+      "key": "traffic_allow.raw.session_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100132,
+      "key": "traffic_allow.raw.association_session_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100133,
+      "key": "traffic_allow.raw.nat_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100134,
+      "key": "traffic_allow.raw.nat_type",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100135,
+      "key": "traffic_allow.raw.source_zone",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100136,
+      "key": "traffic_allow.raw.source_interface",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100137,
+      "key": "traffic_allow.raw.source_mac",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100138,
+      "key": "traffic_allow.raw.source_ip_country_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100139,
+      "key": "traffic_allow.raw.source_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100140,
+      "key": "traffic_allow.raw.source_floating_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100141,
+      "key": "traffic_allow.raw.source_cloud_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100142,
+      "key": "traffic_allow.raw.user_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100143,
+      "key": "traffic_allow.raw.source_domain_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100144,
+      "key": "traffic_allow.raw.source_port",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100145,
+      "key": "traffic_allow.raw.source_nat_country_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100146,
+      "key": "traffic_allow.raw.source_nat_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100147,
+      "key": "traffic_allow.raw.source_nat_port",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100148,
+      "key": "traffic_allow.raw.destination_zone",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100149,
+      "key": "traffic_allow.raw.destination_interface",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100150,
+      "key": "traffic_allow.raw.destination_mac",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100151,
+      "key": "traffic_allow.raw.destination_ip_country_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100152,
+      "key": "traffic_allow.raw.destination_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100153,
+      "key": "traffic_allow.raw.destination_floating_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100154,
+      "key": "traffic_allow.raw.destination_cloud_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100155,
+      "key": "traffic_allow.raw.destination_domain_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100156,
+      "key": "traffic_allow.raw.destination_port",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100157,
+      "key": "traffic_allow.raw.destination_nat_country_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100158,
+      "key": "traffic_allow.raw.destination_nat_ip_address",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100159,
+      "key": "traffic_allow.raw.destination_nat_port",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100160,
+      "key": "traffic_allow.raw.protocol",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100161,
+      "key": "traffic_allow.raw.service",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100162,
+      "key": "traffic_allow.raw.application_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100163,
+      "key": "traffic_allow.raw.vlan_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100164,
+      "key": "traffic_allow.raw.pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100165,
+      "key": "traffic_allow.raw.bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100166,
+      "key": "traffic_allow.raw.tx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100167,
+      "key": "traffic_allow.raw.rx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100168,
+      "key": "traffic_allow.raw.peer_tx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100169,
+      "key": "traffic_allow.raw.peer_rx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100170,
+      "key": "traffic_allow.raw.tx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100171,
+      "key": "traffic_allow.raw.rx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100172,
+      "key": "traffic_allow.raw.peer_tx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100173,
+      "key": "traffic_allow.raw.peer_rx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100174,
+      "key": "traffic_allow.raw.total_tx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100175,
+      "key": "traffic_allow.raw.total_rx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100176,
+      "key": "traffic_allow.raw.total_tx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100177,
+      "key": "traffic_allow.raw.total_rx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100178,
+      "key": "traffic_allow.raw.application_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100179,
+      "key": "traffic_allow.raw.application_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100180,
+      "key": "traffic_allow.raw.application_tx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100181,
+      "key": "traffic_allow.raw.application_rx_pkts",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100182,
+      "key": "traffic_allow.raw.application_tx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100183,
+      "key": "traffic_allow.raw.application_rx_bytes",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100184,
+      "key": "traffic_allow.raw.direction",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100185,
+      "key": "traffic_allow.raw.tcp_flag_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100186,
+      "key": "traffic_allow.raw.tcp_flag",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100187,
+      "key": "traffic_allow.raw.state_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100188,
+      "key": "traffic_allow.raw.state",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100189,
+      "key": "traffic_allow.raw.inbound_spi",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100190,
+      "key": "traffic_allow.raw.outbound_spi",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100191,
+      "key": "traffic_allow.raw.proxy_session_type",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100192,
+      "key": "traffic_allow.raw.ssl_vpn_status",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100193,
+      "key": "traffic_allow.raw.csc_institution_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100194,
+      "key": "traffic_allow.raw.sdwan_policy_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100195,
+      "key": "traffic_allow.raw.sdwan_policy_interface",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100196,
+      "key": "traffic_allow.raw.ztna_device_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100197,
+      "key": "traffic_allow.raw.ztna_device_serial_number",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100198,
+      "key": "traffic_allow.raw.ztna_manager_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100199,
+      "key": "traffic_allow.raw.ztna_server_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100200,
+      "key": "traffic_allow.raw.ztna_obj",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100201,
+      "key": "traffic_allow.raw.ztna_os_type",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100202,
+      "key": "traffic_allow.raw.detect_information",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100203,
+      "key": "traffic_allow.raw.ddos_policy_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100204,
+      "key": "traffic_allow.raw.ddos_policy_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100205,
+      "key": "traffic_allow.raw.ddos_filter_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100206,
+      "key": "traffic_allow.raw.profile_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100207,
+      "key": "traffic_allow.raw.signature_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100208,
+      "key": "traffic_allow.raw.signature_name",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100209,
+      "key": "traffic_allow.raw.description",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100210,
+      "key": "traffic_allow.raw.reason",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100211,
+      "key": "traffic_allow.raw.sub_reason",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100212,
+      "key": "traffic_allow.raw.profile_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100213,
+      "key": "traffic_allow.raw.application_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100214,
+      "key": "traffic_allow.raw.user_obj_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100215,
+      "key": "traffic_allow.raw.source_domain_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100216,
+      "key": "traffic_allow.raw.destination_domain_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100217,
+      "key": "traffic_allow.raw.source_geo_ip_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100218,
+      "key": "traffic_allow.raw.destination_geo_ip_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100219,
+      "key": "traffic_allow.raw.ztna_obj_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100220,
+      "key": "traffic_allow.raw.ztna_server_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100221,
+      "key": "traffic_allow.raw.ddos_filter_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100222,
+      "key": "traffic_allow.raw.source_cloud_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100223,
+      "key": "traffic_allow.raw.destination_cloud_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100224,
+      "key": "traffic_allow.raw.pol_reverse",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100225,
+      "key": "traffic_allow.raw.applog_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100226,
+      "key": "traffic_allow.raw.ssl_pol_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100227,
+      "key": "traffic_allow.raw.institution_code",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100228,
+      "key": "traffic_allow.raw.source_country_type",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100229,
+      "key": "traffic_allow.raw.destination_country_type",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100230,
+      "key": "traffic_allow.raw.source_external_feed",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100231,
+      "key": "traffic_allow.raw.destination_external_feed",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100232,
+      "key": "traffic_allow.raw.source_external_feed_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 100233,
+      "key": "traffic_allow.raw.destination_external_feed_id",
+      "layer": "device_raw:traffic_allow",
+      "type": "string"
+    },
+    {
+      "field_id": 101000,
+      "key": "traffic_deny.timestamp",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101001,
+      "key": "traffic_deny.host_id",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101002,
+      "key": "traffic_deny.host_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101003,
+      "key": "traffic_deny.vs_uid",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101004,
+      "key": "traffic_deny.vs_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101005,
+      "key": "traffic_deny.module_flag",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101006,
+      "key": "traffic_deny.start_time",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101007,
+      "key": "traffic_deny.end_time",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101008,
+      "key": "traffic_deny.duration",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101009,
+      "key": "traffic_deny.action",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101010,
+      "key": "traffic_deny.ip_address_version",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101011,
+      "key": "traffic_deny.policy_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101012,
+      "key": "traffic_deny.policy_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101013,
+      "key": "traffic_deny.session_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101014,
+      "key": "traffic_deny.association_session_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101015,
+      "key": "traffic_deny.nat_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101016,
+      "key": "traffic_deny.nat_type",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101017,
+      "key": "traffic_deny.source_zone",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101018,
+      "key": "traffic_deny.source_interface",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101019,
+      "key": "traffic_deny.source_mac",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101020,
+      "key": "traffic_deny.source_ip_country_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101021,
+      "key": "traffic_deny.source_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101022,
+      "key": "traffic_deny.source_floating_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101023,
+      "key": "traffic_deny.source_cloud_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101024,
+      "key": "traffic_deny.user_id",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101025,
+      "key": "traffic_deny.source_domain_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101026,
+      "key": "traffic_deny.source_port",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101027,
+      "key": "traffic_deny.source_nat_country_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101028,
+      "key": "traffic_deny.source_nat_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101029,
+      "key": "traffic_deny.source_nat_port",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101030,
+      "key": "traffic_deny.destination_zone",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101031,
+      "key": "traffic_deny.destination_interface",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101032,
+      "key": "traffic_deny.destination_mac",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101033,
+      "key": "traffic_deny.destination_ip_country_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101034,
+      "key": "traffic_deny.destination_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101035,
+      "key": "traffic_deny.destination_floating_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101036,
+      "key": "traffic_deny.destination_cloud_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101037,
+      "key": "traffic_deny.destination_domain_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101038,
+      "key": "traffic_deny.destination_port",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101039,
+      "key": "traffic_deny.destination_nat_country_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101040,
+      "key": "traffic_deny.destination_nat_ip_address",
+      "layer": "device:traffic_deny",
+      "type": "ip"
+    },
+    {
+      "field_id": 101041,
+      "key": "traffic_deny.destination_nat_port",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101042,
+      "key": "traffic_deny.protocol",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101043,
+      "key": "traffic_deny.service",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101044,
+      "key": "traffic_deny.application_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101045,
+      "key": "traffic_deny.vlan_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101046,
+      "key": "traffic_deny.pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101047,
+      "key": "traffic_deny.bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101048,
+      "key": "traffic_deny.tx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101049,
+      "key": "traffic_deny.rx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101050,
+      "key": "traffic_deny.peer_tx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101051,
+      "key": "traffic_deny.peer_rx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101052,
+      "key": "traffic_deny.tx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101053,
+      "key": "traffic_deny.rx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101054,
+      "key": "traffic_deny.peer_tx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101055,
+      "key": "traffic_deny.peer_rx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101056,
+      "key": "traffic_deny.total_tx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101057,
+      "key": "traffic_deny.total_rx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101058,
+      "key": "traffic_deny.total_tx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101059,
+      "key": "traffic_deny.total_rx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101060,
+      "key": "traffic_deny.application_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101061,
+      "key": "traffic_deny.application_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101062,
+      "key": "traffic_deny.application_tx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101063,
+      "key": "traffic_deny.application_rx_pkts",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101064,
+      "key": "traffic_deny.application_tx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101065,
+      "key": "traffic_deny.application_rx_bytes",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101066,
+      "key": "traffic_deny.direction",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101067,
+      "key": "traffic_deny.tcp_flag_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101068,
+      "key": "traffic_deny.tcp_flag",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101069,
+      "key": "traffic_deny.state_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101070,
+      "key": "traffic_deny.state",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101071,
+      "key": "traffic_deny.inbound_spi",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101072,
+      "key": "traffic_deny.outbound_spi",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101073,
+      "key": "traffic_deny.ssl_vpn_status",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101074,
+      "key": "traffic_deny.csc_institution_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101075,
+      "key": "traffic_deny.sdwan_policy_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101076,
+      "key": "traffic_deny.sdwan_policy_interface",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101077,
+      "key": "traffic_deny.detect_information",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101078,
+      "key": "traffic_deny.ddos_policy_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101079,
+      "key": "traffic_deny.ddos_policy_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101080,
+      "key": "traffic_deny.ddos_filter_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101081,
+      "key": "traffic_deny.profile_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101082,
+      "key": "traffic_deny.signature_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101083,
+      "key": "traffic_deny.signature_name",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101084,
+      "key": "traffic_deny.description",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101085,
+      "key": "traffic_deny.reason",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101086,
+      "key": "traffic_deny.sub_reason",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101087,
+      "key": "traffic_deny.block_reason",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101088,
+      "key": "traffic_deny.profile_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101089,
+      "key": "traffic_deny.application_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101090,
+      "key": "traffic_deny.user_obj_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101091,
+      "key": "traffic_deny.source_domain_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101092,
+      "key": "traffic_deny.destination_domain_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101093,
+      "key": "traffic_deny.source_geo_ip_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101094,
+      "key": "traffic_deny.destination_geo_ip_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101095,
+      "key": "traffic_deny.ddos_filter_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101096,
+      "key": "traffic_deny.source_cloud_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101097,
+      "key": "traffic_deny.destination_cloud_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101098,
+      "key": "traffic_deny.pol_reverse",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101099,
+      "key": "traffic_deny.applog_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101100,
+      "key": "traffic_deny.ssl_pol_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101101,
+      "key": "traffic_deny.institution_code",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101102,
+      "key": "traffic_deny.source_country_type",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101103,
+      "key": "traffic_deny.destination_country_type",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101104,
+      "key": "traffic_deny.source_external_feed",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101105,
+      "key": "traffic_deny.destination_external_feed",
+      "layer": "device:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101106,
+      "key": "traffic_deny.source_external_feed_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101107,
+      "key": "traffic_deny.destination_external_feed_id",
+      "layer": "device:traffic_deny",
+      "type": "int64"
+    },
+    {
+      "field_id": 101108,
+      "key": "traffic_deny.raw.timestamp",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101109,
+      "key": "traffic_deny.raw.host_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101110,
+      "key": "traffic_deny.raw.host_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101111,
+      "key": "traffic_deny.raw.vs_uid",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101112,
+      "key": "traffic_deny.raw.vs_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101113,
+      "key": "traffic_deny.raw.module_flag",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101114,
+      "key": "traffic_deny.raw.start_time",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101115,
+      "key": "traffic_deny.raw.end_time",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101116,
+      "key": "traffic_deny.raw.duration",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101117,
+      "key": "traffic_deny.raw.action",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101118,
+      "key": "traffic_deny.raw.ip_address_version",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101119,
+      "key": "traffic_deny.raw.policy_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101120,
+      "key": "traffic_deny.raw.policy_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101121,
+      "key": "traffic_deny.raw.session_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101122,
+      "key": "traffic_deny.raw.association_session_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101123,
+      "key": "traffic_deny.raw.nat_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101124,
+      "key": "traffic_deny.raw.nat_type",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101125,
+      "key": "traffic_deny.raw.source_zone",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101126,
+      "key": "traffic_deny.raw.source_interface",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101127,
+      "key": "traffic_deny.raw.source_mac",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101128,
+      "key": "traffic_deny.raw.source_ip_country_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101129,
+      "key": "traffic_deny.raw.source_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101130,
+      "key": "traffic_deny.raw.source_floating_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101131,
+      "key": "traffic_deny.raw.source_cloud_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101132,
+      "key": "traffic_deny.raw.user_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101133,
+      "key": "traffic_deny.raw.source_domain_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101134,
+      "key": "traffic_deny.raw.source_port",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101135,
+      "key": "traffic_deny.raw.source_nat_country_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101136,
+      "key": "traffic_deny.raw.source_nat_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101137,
+      "key": "traffic_deny.raw.source_nat_port",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101138,
+      "key": "traffic_deny.raw.destination_zone",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101139,
+      "key": "traffic_deny.raw.destination_interface",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101140,
+      "key": "traffic_deny.raw.destination_mac",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101141,
+      "key": "traffic_deny.raw.destination_ip_country_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101142,
+      "key": "traffic_deny.raw.destination_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101143,
+      "key": "traffic_deny.raw.destination_floating_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101144,
+      "key": "traffic_deny.raw.destination_cloud_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101145,
+      "key": "traffic_deny.raw.destination_domain_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101146,
+      "key": "traffic_deny.raw.destination_port",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101147,
+      "key": "traffic_deny.raw.destination_nat_country_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101148,
+      "key": "traffic_deny.raw.destination_nat_ip_address",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101149,
+      "key": "traffic_deny.raw.destination_nat_port",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101150,
+      "key": "traffic_deny.raw.protocol",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101151,
+      "key": "traffic_deny.raw.service",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101152,
+      "key": "traffic_deny.raw.application_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101153,
+      "key": "traffic_deny.raw.vlan_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101154,
+      "key": "traffic_deny.raw.pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101155,
+      "key": "traffic_deny.raw.bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101156,
+      "key": "traffic_deny.raw.tx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101157,
+      "key": "traffic_deny.raw.rx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101158,
+      "key": "traffic_deny.raw.peer_tx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101159,
+      "key": "traffic_deny.raw.peer_rx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101160,
+      "key": "traffic_deny.raw.tx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101161,
+      "key": "traffic_deny.raw.rx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101162,
+      "key": "traffic_deny.raw.peer_tx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101163,
+      "key": "traffic_deny.raw.peer_rx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101164,
+      "key": "traffic_deny.raw.total_tx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101165,
+      "key": "traffic_deny.raw.total_rx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101166,
+      "key": "traffic_deny.raw.total_tx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101167,
+      "key": "traffic_deny.raw.total_rx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101168,
+      "key": "traffic_deny.raw.application_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101169,
+      "key": "traffic_deny.raw.application_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101170,
+      "key": "traffic_deny.raw.application_tx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101171,
+      "key": "traffic_deny.raw.application_rx_pkts",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101172,
+      "key": "traffic_deny.raw.application_tx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101173,
+      "key": "traffic_deny.raw.application_rx_bytes",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101174,
+      "key": "traffic_deny.raw.direction",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101175,
+      "key": "traffic_deny.raw.tcp_flag_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101176,
+      "key": "traffic_deny.raw.tcp_flag",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101177,
+      "key": "traffic_deny.raw.state_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101178,
+      "key": "traffic_deny.raw.state",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101179,
+      "key": "traffic_deny.raw.inbound_spi",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101180,
+      "key": "traffic_deny.raw.outbound_spi",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101181,
+      "key": "traffic_deny.raw.ssl_vpn_status",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101182,
+      "key": "traffic_deny.raw.csc_institution_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101183,
+      "key": "traffic_deny.raw.sdwan_policy_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101184,
+      "key": "traffic_deny.raw.sdwan_policy_interface",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101185,
+      "key": "traffic_deny.raw.detect_information",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101186,
+      "key": "traffic_deny.raw.ddos_policy_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101187,
+      "key": "traffic_deny.raw.ddos_policy_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101188,
+      "key": "traffic_deny.raw.ddos_filter_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101189,
+      "key": "traffic_deny.raw.profile_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101190,
+      "key": "traffic_deny.raw.signature_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101191,
+      "key": "traffic_deny.raw.signature_name",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101192,
+      "key": "traffic_deny.raw.description",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101193,
+      "key": "traffic_deny.raw.reason",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101194,
+      "key": "traffic_deny.raw.sub_reason",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101195,
+      "key": "traffic_deny.raw.block_reason",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101196,
+      "key": "traffic_deny.raw.profile_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101197,
+      "key": "traffic_deny.raw.application_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101198,
+      "key": "traffic_deny.raw.user_obj_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101199,
+      "key": "traffic_deny.raw.source_domain_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101200,
+      "key": "traffic_deny.raw.destination_domain_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101201,
+      "key": "traffic_deny.raw.source_geo_ip_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101202,
+      "key": "traffic_deny.raw.destination_geo_ip_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101203,
+      "key": "traffic_deny.raw.ddos_filter_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101204,
+      "key": "traffic_deny.raw.source_cloud_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101205,
+      "key": "traffic_deny.raw.destination_cloud_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101206,
+      "key": "traffic_deny.raw.pol_reverse",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101207,
+      "key": "traffic_deny.raw.applog_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101208,
+      "key": "traffic_deny.raw.ssl_pol_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101209,
+      "key": "traffic_deny.raw.institution_code",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101210,
+      "key": "traffic_deny.raw.source_country_type",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101211,
+      "key": "traffic_deny.raw.destination_country_type",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101212,
+      "key": "traffic_deny.raw.source_external_feed",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101213,
+      "key": "traffic_deny.raw.destination_external_feed",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101214,
+      "key": "traffic_deny.raw.source_external_feed_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 101215,
+      "key": "traffic_deny.raw.destination_external_feed_id",
+      "layer": "device_raw:traffic_deny",
+      "type": "string"
+    },
+    {
+      "field_id": 102000,
+      "key": "security_ips.timestamp",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102001,
+      "key": "security_ips.host_id",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102002,
+      "key": "security_ips.host_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102003,
+      "key": "security_ips.vs_uid",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102004,
+      "key": "security_ips.vs_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102005,
+      "key": "security_ips.module_flag",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102006,
+      "key": "security_ips.start_time",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102007,
+      "key": "security_ips.end_time",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102008,
+      "key": "security_ips.duration",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102009,
+      "key": "security_ips.action",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102010,
+      "key": "security_ips.policy_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102011,
+      "key": "security_ips.session_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102012,
+      "key": "security_ips.source_mac",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102013,
+      "key": "security_ips.source_ip_country_code",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102014,
+      "key": "security_ips.source_ip_address",
+      "layer": "device:security_ips",
+      "type": "ip"
+    },
+    {
+      "field_id": 102015,
+      "key": "security_ips.source_port",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102016,
+      "key": "security_ips.destination_ip_country_code",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102017,
+      "key": "security_ips.destination_ip_address",
+      "layer": "device:security_ips",
+      "type": "ip"
+    },
+    {
+      "field_id": 102018,
+      "key": "security_ips.destination_port",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102019,
+      "key": "security_ips.protocol",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102020,
+      "key": "security_ips.service",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102021,
+      "key": "security_ips.vlan_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102022,
+      "key": "security_ips.tx_interface",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102023,
+      "key": "security_ips.rx_interface",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102024,
+      "key": "security_ips.detect_count",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102025,
+      "key": "security_ips.detect_bytes",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102026,
+      "key": "security_ips.ethernet_protocol",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102027,
+      "key": "security_ips.packet_ownership",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102028,
+      "key": "security_ips.offset",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102029,
+      "key": "security_ips.pattern_size",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102030,
+      "key": "security_ips.payload",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102031,
+      "key": "security_ips.packet_frame_size",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102032,
+      "key": "security_ips.header_size",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102033,
+      "key": "security_ips.severity",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102034,
+      "key": "security_ips.profile_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102035,
+      "key": "security_ips.profile_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102036,
+      "key": "security_ips.signature_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102037,
+      "key": "security_ips.signature_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102038,
+      "key": "security_ips.category_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102039,
+      "key": "security_ips.category_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102040,
+      "key": "security_ips.csc_institution_code",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102041,
+      "key": "security_ips.log_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102042,
+      "key": "security_ips.ips_threat_id",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102043,
+      "key": "security_ips.description",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102044,
+      "key": "security_ips.reason",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102045,
+      "key": "security_ips.sub_reason",
+      "layer": "device:security_ips",
+      "type": "int64"
+    },
+    {
+      "field_id": 102046,
+      "key": "security_ips.institution_code",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102047,
+      "key": "security_ips.csc_institution_name",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102048,
+      "key": "security_ips.csc_equipment_code",
+      "layer": "device:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102049,
+      "key": "security_ips.csc_equipment_ip",
+      "layer": "device:security_ips",
+      "type": "ip"
+    },
+    {
+      "field_id": 102050,
+      "key": "security_ips.raw.timestamp",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102051,
+      "key": "security_ips.raw.host_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102052,
+      "key": "security_ips.raw.host_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102053,
+      "key": "security_ips.raw.vs_uid",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102054,
+      "key": "security_ips.raw.vs_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102055,
+      "key": "security_ips.raw.module_flag",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102056,
+      "key": "security_ips.raw.start_time",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102057,
+      "key": "security_ips.raw.end_time",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102058,
+      "key": "security_ips.raw.duration",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102059,
+      "key": "security_ips.raw.action",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102060,
+      "key": "security_ips.raw.policy_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102061,
+      "key": "security_ips.raw.session_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102062,
+      "key": "security_ips.raw.source_mac",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102063,
+      "key": "security_ips.raw.source_ip_country_code",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102064,
+      "key": "security_ips.raw.source_ip_address",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102065,
+      "key": "security_ips.raw.source_port",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102066,
+      "key": "security_ips.raw.destination_ip_country_code",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102067,
+      "key": "security_ips.raw.destination_ip_address",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102068,
+      "key": "security_ips.raw.destination_port",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102069,
+      "key": "security_ips.raw.protocol",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102070,
+      "key": "security_ips.raw.service",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102071,
+      "key": "security_ips.raw.vlan_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102072,
+      "key": "security_ips.raw.tx_interface",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102073,
+      "key": "security_ips.raw.rx_interface",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102074,
+      "key": "security_ips.raw.detect_count",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102075,
+      "key": "security_ips.raw.detect_bytes",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102076,
+      "key": "security_ips.raw.ethernet_protocol",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102077,
+      "key": "security_ips.raw.packet_ownership",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102078,
+      "key": "security_ips.raw.offset",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102079,
+      "key": "security_ips.raw.pattern_size",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102080,
+      "key": "security_ips.raw.payload",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102081,
+      "key": "security_ips.raw.packet_frame_size",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102082,
+      "key": "security_ips.raw.header_size",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102083,
+      "key": "security_ips.raw.severity",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102084,
+      "key": "security_ips.raw.profile_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102085,
+      "key": "security_ips.raw.profile_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102086,
+      "key": "security_ips.raw.signature_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102087,
+      "key": "security_ips.raw.signature_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102088,
+      "key": "security_ips.raw.category_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102089,
+      "key": "security_ips.raw.category_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102090,
+      "key": "security_ips.raw.csc_institution_code",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102091,
+      "key": "security_ips.raw.log_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102092,
+      "key": "security_ips.raw.ips_threat_id",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102093,
+      "key": "security_ips.raw.description",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102094,
+      "key": "security_ips.raw.reason",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102095,
+      "key": "security_ips.raw.sub_reason",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102096,
+      "key": "security_ips.raw.institution_code",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102097,
+      "key": "security_ips.raw.csc_institution_name",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102098,
+      "key": "security_ips.raw.csc_equipment_code",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 102099,
+      "key": "security_ips.raw.csc_equipment_ip",
+      "layer": "device_raw:security_ips",
+      "type": "string"
+    },
+    {
+      "field_id": 103000,
+      "key": "dpxIps.version",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103001,
+      "key": "dpxIps.encrypt",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103002,
+      "key": "dpxIps.type",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103003,
+      "key": "dpxIps.count",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103004,
+      "key": "dpxIps.id",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103005,
+      "key": "dpxIps.module_id",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103006,
+      "key": "dpxIps.date",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103007,
+      "key": "dpxIps.time",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103008,
+      "key": "dpxIps.severity",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103009,
+      "key": "dpxIps.proto",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103010,
+      "key": "dpxIps.sip",
+      "layer": "device:dpxIps",
+      "type": "ip"
+    },
+    {
+      "field_id": 103011,
+      "key": "dpxIps.sport",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103012,
+      "key": "dpxIps.dip",
+      "layer": "device:dpxIps",
+      "type": "ip"
+    },
+    {
+      "field_id": 103013,
+      "key": "dpxIps.dport",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103014,
+      "key": "dpxIps.pkt_len",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103015,
+      "key": "dpxIps.action",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103016,
+      "key": "dpxIps.user",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103017,
+      "key": "dpxIps.module_name",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103018,
+      "key": "dpxIps.reason",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103019,
+      "key": "dpxIps.nif",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103020,
+      "key": "dpxIps.eth_proto",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103021,
+      "key": "dpxIps.smac",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103022,
+      "key": "dpxIps.ruleid",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103023,
+      "key": "dpxIps.vlanid",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103024,
+      "key": "dpxIps.status",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103025,
+      "key": "dpxIps.duration",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103026,
+      "key": "dpxIps.msg",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103027,
+      "key": "dpxIps.slice_seconds",
+      "layer": "device:dpxIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 103028,
+      "key": "dpxIps.threshold_packets",
+      "layer": "device:dpxIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 103029,
+      "key": "dpxIps.threshold_bytes",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103030,
+      "key": "dpxIps.attack_rate",
+      "layer": "device:dpxIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 103031,
+      "key": "dpxIps.zone_name",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103032,
+      "key": "dpxIps.attack_id",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103033,
+      "key": "dpxIps.direction",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103034,
+      "key": "dpxIps.zone_type",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103035,
+      "key": "dpxIps.summary_type",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103036,
+      "key": "dpxIps.real_sip",
+      "layer": "device:dpxIps",
+      "type": "ip"
+    },
+    {
+      "field_id": 103037,
+      "key": "dpxIps.threshold_requests",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103038,
+      "key": "dpxIps.rx_traffic_info",
+      "layer": "device:dpxIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 103039,
+      "key": "dpxIps.parent_ruleid",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103040,
+      "key": "dpxIps.offset",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103041,
+      "key": "dpxIps.pattern_size",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103042,
+      "key": "dpxIps.payload",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103043,
+      "key": "dpxIps.method",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103044,
+      "key": "dpxIps.host",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103045,
+      "key": "dpxIps.path",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103046,
+      "key": "dpxIps.user_agent",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103047,
+      "key": "dpxIps.referer",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103048,
+      "key": "dpxIps.hostname",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103049,
+      "key": "dpxIps.log_seq",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103050,
+      "key": "dpxIps.millisec",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103051,
+      "key": "dpxIps.src_country",
+      "layer": "device:dpxIps",
+      "type": "country"
+    },
+    {
+      "field_id": 103052,
+      "key": "dpxIps.dst_country",
+      "layer": "device:dpxIps",
+      "type": "country"
+    },
+    {
+      "field_id": 103053,
+      "key": "dpxIps.filter_type",
+      "layer": "device:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103054,
+      "key": "dpxIps.raw.version",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103055,
+      "key": "dpxIps.raw.encrypt",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103056,
+      "key": "dpxIps.raw.type",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103057,
+      "key": "dpxIps.raw.count",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103058,
+      "key": "dpxIps.raw.id",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103059,
+      "key": "dpxIps.raw.module_id",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103060,
+      "key": "dpxIps.raw.date",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103061,
+      "key": "dpxIps.raw.time",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103062,
+      "key": "dpxIps.raw.severity",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103063,
+      "key": "dpxIps.raw.proto",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103064,
+      "key": "dpxIps.raw.sip",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103065,
+      "key": "dpxIps.raw.sport",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103066,
+      "key": "dpxIps.raw.dip",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103067,
+      "key": "dpxIps.raw.dport",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103068,
+      "key": "dpxIps.raw.pkt_len",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103069,
+      "key": "dpxIps.raw.action",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103070,
+      "key": "dpxIps.raw.user",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103071,
+      "key": "dpxIps.raw.module_name",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103072,
+      "key": "dpxIps.raw.reason",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103073,
+      "key": "dpxIps.raw.nif",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103074,
+      "key": "dpxIps.raw.eth_proto",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103075,
+      "key": "dpxIps.raw.smac",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103076,
+      "key": "dpxIps.raw.ruleid",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103077,
+      "key": "dpxIps.raw.vlanid",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103078,
+      "key": "dpxIps.raw.status",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103079,
+      "key": "dpxIps.raw.duration",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103080,
+      "key": "dpxIps.raw.msg",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103081,
+      "key": "dpxIps.raw.slice_seconds",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103082,
+      "key": "dpxIps.raw.threshold_packets",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103083,
+      "key": "dpxIps.raw.threshold_bytes",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103084,
+      "key": "dpxIps.raw.attack_rate",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103085,
+      "key": "dpxIps.raw.zone_name",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103086,
+      "key": "dpxIps.raw.attack_id",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103087,
+      "key": "dpxIps.raw.direction",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103088,
+      "key": "dpxIps.raw.zone_type",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103089,
+      "key": "dpxIps.raw.summary_type",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103090,
+      "key": "dpxIps.raw.real_sip",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103091,
+      "key": "dpxIps.raw.threshold_requests",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103092,
+      "key": "dpxIps.raw.rx_traffic_info",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103093,
+      "key": "dpxIps.raw.parent_ruleid",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103094,
+      "key": "dpxIps.raw.offset",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103095,
+      "key": "dpxIps.raw.pattern_size",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103096,
+      "key": "dpxIps.raw.payload",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103097,
+      "key": "dpxIps.raw.method",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103098,
+      "key": "dpxIps.raw.host",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103099,
+      "key": "dpxIps.raw.path",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103100,
+      "key": "dpxIps.raw.user_agent",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103101,
+      "key": "dpxIps.raw.referer",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103102,
+      "key": "dpxIps.raw.hostname",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103103,
+      "key": "dpxIps.raw.log_seq",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103104,
+      "key": "dpxIps.raw.millisec",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103105,
+      "key": "dpxIps.raw.src_country",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103106,
+      "key": "dpxIps.raw.dst_country",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 103107,
+      "key": "dpxIps.raw.filter_type",
+      "layer": "device_raw:dpxIps",
+      "type": "string"
+    },
+    {
+      "field_id": 104000,
+      "key": "Attack_Start.version",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104001,
+      "key": "Attack_Start.encrypt",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104002,
+      "key": "Attack_Start.type",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104003,
+      "key": "Attack_Start.count",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104004,
+      "key": "Attack_Start.id",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104005,
+      "key": "Attack_Start.module_id",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104006,
+      "key": "Attack_Start.date",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104007,
+      "key": "Attack_Start.time",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104008,
+      "key": "Attack_Start.duration",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104009,
+      "key": "Attack_Start.zone_name",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104010,
+      "key": "Attack_Start.attack_id",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104011,
+      "key": "Attack_Start.zone_type",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104012,
+      "key": "Attack_Start.summary_type",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104013,
+      "key": "Attack_Start.hostname",
+      "layer": "device:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104014,
+      "key": "Attack_Start.raw.version",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104015,
+      "key": "Attack_Start.raw.encrypt",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104016,
+      "key": "Attack_Start.raw.type",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104017,
+      "key": "Attack_Start.raw.count",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104018,
+      "key": "Attack_Start.raw.id",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104019,
+      "key": "Attack_Start.raw.module_id",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104020,
+      "key": "Attack_Start.raw.date",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104021,
+      "key": "Attack_Start.raw.time",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104022,
+      "key": "Attack_Start.raw.duration",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104023,
+      "key": "Attack_Start.raw.zone_name",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104024,
+      "key": "Attack_Start.raw.attack_id",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104025,
+      "key": "Attack_Start.raw.zone_type",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104026,
+      "key": "Attack_Start.raw.summary_type",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 104027,
+      "key": "Attack_Start.raw.hostname",
+      "layer": "device_raw:Attack_Start",
+      "type": "string"
+    },
+    {
+      "field_id": 105000,
+      "key": "Attack_End.version",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105001,
+      "key": "Attack_End.encrypt",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105002,
+      "key": "Attack_End.type",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105003,
+      "key": "Attack_End.count",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105004,
+      "key": "Attack_End.id",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105005,
+      "key": "Attack_End.module_id",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105006,
+      "key": "Attack_End.date",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105007,
+      "key": "Attack_End.time",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105008,
+      "key": "Attack_End.duration",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105009,
+      "key": "Attack_End.zone_name",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105010,
+      "key": "Attack_End.attack_id",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105011,
+      "key": "Attack_End.zone_type",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105012,
+      "key": "Attack_End.summary_type",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105013,
+      "key": "Attack_End.hostname",
+      "layer": "device:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105014,
+      "key": "Attack_End.raw.version",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105015,
+      "key": "Attack_End.raw.encrypt",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105016,
+      "key": "Attack_End.raw.type",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105017,
+      "key": "Attack_End.raw.count",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105018,
+      "key": "Attack_End.raw.id",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105019,
+      "key": "Attack_End.raw.module_id",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105020,
+      "key": "Attack_End.raw.date",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105021,
+      "key": "Attack_End.raw.time",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105022,
+      "key": "Attack_End.raw.duration",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105023,
+      "key": "Attack_End.raw.zone_name",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105024,
+      "key": "Attack_End.raw.attack_id",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105025,
+      "key": "Attack_End.raw.zone_type",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105026,
+      "key": "Attack_End.raw.summary_type",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 105027,
+      "key": "Attack_End.raw.hostname",
+      "layer": "device_raw:Attack_End",
+      "type": "string"
+    },
+    {
+      "field_id": 106000,
+      "key": "tgFirewallAllow.version",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106001,
+      "key": "tgFirewallAllow.encrypt",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106002,
+      "key": "tgFirewallAllow.header.type",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106003,
+      "key": "tgFirewallAllow.count",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106004,
+      "key": "tgFirewallAllow.id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106005,
+      "key": "tgFirewallAllow.module_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106006,
+      "key": "tgFirewallAllow.date",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106007,
+      "key": "tgFirewallAllow.time",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106008,
+      "key": "tgFirewallAllow.data.type",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106009,
+      "key": "tgFirewallAllow.protocol",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106010,
+      "key": "tgFirewallAllow.log_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106011,
+      "key": "tgFirewallAllow.sip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106012,
+      "key": "tgFirewallAllow.sport",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106013,
+      "key": "tgFirewallAllow.dip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106014,
+      "key": "tgFirewallAllow.dport",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106015,
+      "key": "tgFirewallAllow.in_nic",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106016,
+      "key": "tgFirewallAllow.out_nic",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106017,
+      "key": "tgFirewallAllow.snat_type",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106018,
+      "key": "tgFirewallAllow.snat_ip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106019,
+      "key": "tgFirewallAllow.snat_port",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106020,
+      "key": "tgFirewallAllow.sent_data",
+      "layer": "device:tgFirewallAllow",
+      "type": "int64"
+    },
+    {
+      "field_id": 106021,
+      "key": "tgFirewallAllow.sent_pk",
+      "layer": "device:tgFirewallAllow",
+      "type": "int64"
+    },
+    {
+      "field_id": 106022,
+      "key": "tgFirewallAllow.rcvd_data",
+      "layer": "device:tgFirewallAllow",
+      "type": "int64"
+    },
+    {
+      "field_id": 106023,
+      "key": "tgFirewallAllow.rcvd_pkt",
+      "layer": "device:tgFirewallAllow",
+      "type": "int64"
+    },
+    {
+      "field_id": 106024,
+      "key": "tgFirewallAllow.duration",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106025,
+      "key": "tgFirewallAllow.state",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106026,
+      "key": "tgFirewallAllow.reason",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106027,
+      "key": "tgFirewallAllow.inst_code",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106028,
+      "key": "tgFirewallAllow.tcp_flag",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106029,
+      "key": "tgFirewallAllow.in_zone",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106030,
+      "key": "tgFirewallAllow.out_zone",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106031,
+      "key": "tgFirewallAllow.rule_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106032,
+      "key": "tgFirewallAllow.nat_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106033,
+      "key": "tgFirewallAllow.ip_ver",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106034,
+      "key": "tgFirewallAllow.dnat_type",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106035,
+      "key": "tgFirewallAllow.dnat_ip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106036,
+      "key": "tgFirewallAllow.dnat_port",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106037,
+      "key": "tgFirewallAllow.detect_desc",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106038,
+      "key": "tgFirewallAllow.sub_reason",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106039,
+      "key": "tgFirewallAllow.session_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106040,
+      "key": "tgFirewallAllow.detect_info",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106041,
+      "key": "tgFirewallAllow.user_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106042,
+      "key": "tgFirewallAllow.fqdn_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106043,
+      "key": "tgFirewallAllow.vlan_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106044,
+      "key": "tgFirewallAllow.inbound_spi",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106045,
+      "key": "tgFirewallAllow.outbound_spi",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106046,
+      "key": "tgFirewallAllow.direction",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106047,
+      "key": "tgFirewallAllow.s_mac",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106048,
+      "key": "tgFirewallAllow.service",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106049,
+      "key": "tgFirewallAllow.sip_cc",
+      "layer": "device:tgFirewallAllow",
+      "type": "country"
+    },
+    {
+      "field_id": 106050,
+      "key": "tgFirewallAllow.dip_cc",
+      "layer": "device:tgFirewallAllow",
+      "type": "country"
+    },
+    {
+      "field_id": 106051,
+      "key": "tgFirewallAllow.snat_cc",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106052,
+      "key": "tgFirewallAllow.dnat_cc",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106053,
+      "key": "tgFirewallAllow.session_date",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106054,
+      "key": "tgFirewallAllow.session_time",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106055,
+      "key": "tgFirewallAllow.vs_name",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106056,
+      "key": "tgFirewallAllow.app_name",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106057,
+      "key": "tgFirewallAllow.peer_sent_data",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106058,
+      "key": "tgFirewallAllow.peer_sent_pkt",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106059,
+      "key": "tgFirewallAllow.peer_rcvd_data",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106060,
+      "key": "tgFirewallAllow.peer_rcvd_pkt",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106061,
+      "key": "tgFirewallAllow.dip_name",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106062,
+      "key": "tgFirewallAllow.profile_name",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106063,
+      "key": "tgFirewallAllow.ips_pid",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106064,
+      "key": "tgFirewallAllow.signature_name",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106065,
+      "key": "tgFirewallAllow.ips_sid",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106066,
+      "key": "tgFirewallAllow.ips_action",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106067,
+      "key": "tgFirewallAllow.public_sip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106068,
+      "key": "tgFirewallAllow.public_dip",
+      "layer": "device:tgFirewallAllow",
+      "type": "ip"
+    },
+    {
+      "field_id": 106069,
+      "key": "tgFirewallAllow.association_session_id",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106070,
+      "key": "tgFirewallAllow.pol_reverse",
+      "layer": "device:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106071,
+      "key": "tgFirewallAllow.raw.version",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106072,
+      "key": "tgFirewallAllow.raw.encrypt",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106073,
+      "key": "tgFirewallAllow.raw.header.type",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106074,
+      "key": "tgFirewallAllow.raw.count",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106075,
+      "key": "tgFirewallAllow.raw.id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106076,
+      "key": "tgFirewallAllow.raw.module_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106077,
+      "key": "tgFirewallAllow.raw.date",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106078,
+      "key": "tgFirewallAllow.raw.time",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106079,
+      "key": "tgFirewallAllow.raw.data.type",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106080,
+      "key": "tgFirewallAllow.raw.protocol",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106081,
+      "key": "tgFirewallAllow.raw.log_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106082,
+      "key": "tgFirewallAllow.raw.sip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106083,
+      "key": "tgFirewallAllow.raw.sport",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106084,
+      "key": "tgFirewallAllow.raw.dip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106085,
+      "key": "tgFirewallAllow.raw.dport",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106086,
+      "key": "tgFirewallAllow.raw.in_nic",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106087,
+      "key": "tgFirewallAllow.raw.out_nic",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106088,
+      "key": "tgFirewallAllow.raw.snat_type",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106089,
+      "key": "tgFirewallAllow.raw.snat_ip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106090,
+      "key": "tgFirewallAllow.raw.snat_port",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106091,
+      "key": "tgFirewallAllow.raw.sent_data",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106092,
+      "key": "tgFirewallAllow.raw.sent_pk",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106093,
+      "key": "tgFirewallAllow.raw.rcvd_data",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106094,
+      "key": "tgFirewallAllow.raw.rcvd_pkt",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106095,
+      "key": "tgFirewallAllow.raw.duration",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106096,
+      "key": "tgFirewallAllow.raw.state",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106097,
+      "key": "tgFirewallAllow.raw.reason",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106098,
+      "key": "tgFirewallAllow.raw.inst_code",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106099,
+      "key": "tgFirewallAllow.raw.tcp_flag",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106100,
+      "key": "tgFirewallAllow.raw.in_zone",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106101,
+      "key": "tgFirewallAllow.raw.out_zone",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106102,
+      "key": "tgFirewallAllow.raw.rule_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106103,
+      "key": "tgFirewallAllow.raw.nat_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106104,
+      "key": "tgFirewallAllow.raw.ip_ver",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106105,
+      "key": "tgFirewallAllow.raw.dnat_type",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106106,
+      "key": "tgFirewallAllow.raw.dnat_ip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106107,
+      "key": "tgFirewallAllow.raw.dnat_port",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106108,
+      "key": "tgFirewallAllow.raw.detect_desc",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106109,
+      "key": "tgFirewallAllow.raw.sub_reason",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106110,
+      "key": "tgFirewallAllow.raw.session_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106111,
+      "key": "tgFirewallAllow.raw.detect_info",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106112,
+      "key": "tgFirewallAllow.raw.user_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106113,
+      "key": "tgFirewallAllow.raw.fqdn_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106114,
+      "key": "tgFirewallAllow.raw.vlan_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106115,
+      "key": "tgFirewallAllow.raw.inbound_spi",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106116,
+      "key": "tgFirewallAllow.raw.outbound_spi",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106117,
+      "key": "tgFirewallAllow.raw.direction",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106118,
+      "key": "tgFirewallAllow.raw.s_mac",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106119,
+      "key": "tgFirewallAllow.raw.service",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106120,
+      "key": "tgFirewallAllow.raw.sip_cc",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106121,
+      "key": "tgFirewallAllow.raw.dip_cc",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106122,
+      "key": "tgFirewallAllow.raw.snat_cc",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106123,
+      "key": "tgFirewallAllow.raw.dnat_cc",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106124,
+      "key": "tgFirewallAllow.raw.session_date",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106125,
+      "key": "tgFirewallAllow.raw.session_time",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106126,
+      "key": "tgFirewallAllow.raw.vs_name",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106127,
+      "key": "tgFirewallAllow.raw.app_name",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106128,
+      "key": "tgFirewallAllow.raw.peer_sent_data",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106129,
+      "key": "tgFirewallAllow.raw.peer_sent_pkt",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106130,
+      "key": "tgFirewallAllow.raw.peer_rcvd_data",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106131,
+      "key": "tgFirewallAllow.raw.peer_rcvd_pkt",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106132,
+      "key": "tgFirewallAllow.raw.dip_name",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106133,
+      "key": "tgFirewallAllow.raw.profile_name",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106134,
+      "key": "tgFirewallAllow.raw.ips_pid",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106135,
+      "key": "tgFirewallAllow.raw.signature_name",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106136,
+      "key": "tgFirewallAllow.raw.ips_sid",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106137,
+      "key": "tgFirewallAllow.raw.ips_action",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106138,
+      "key": "tgFirewallAllow.raw.public_sip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106139,
+      "key": "tgFirewallAllow.raw.public_dip",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106140,
+      "key": "tgFirewallAllow.raw.association_session_id",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 106141,
+      "key": "tgFirewallAllow.raw.pol_reverse",
+      "layer": "device_raw:tgFirewallAllow",
+      "type": "string"
+    },
+    {
+      "field_id": 107000,
+      "key": "tgFirewallBlock.version",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107001,
+      "key": "tgFirewallBlock.encrypt",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107002,
+      "key": "tgFirewallBlock.header.type",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107003,
+      "key": "tgFirewallBlock.count",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107004,
+      "key": "tgFirewallBlock.id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107005,
+      "key": "tgFirewallBlock.module_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107006,
+      "key": "tgFirewallBlock.date",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107007,
+      "key": "tgFirewallBlock.time",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107008,
+      "key": "tgFirewallBlock.data.type",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107009,
+      "key": "tgFirewallBlock.protocol",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107010,
+      "key": "tgFirewallBlock.log_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107011,
+      "key": "tgFirewallBlock.sip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107012,
+      "key": "tgFirewallBlock.sport",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107013,
+      "key": "tgFirewallBlock.dip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107014,
+      "key": "tgFirewallBlock.dport",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107015,
+      "key": "tgFirewallBlock.in_nic",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107016,
+      "key": "tgFirewallBlock.out_nic",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107017,
+      "key": "tgFirewallBlock.snat_type",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107018,
+      "key": "tgFirewallBlock.snat_ip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107019,
+      "key": "tgFirewallBlock.snat_port",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107020,
+      "key": "tgFirewallBlock.sent_data",
+      "layer": "device:tgFirewallBlock",
+      "type": "int64"
+    },
+    {
+      "field_id": 107021,
+      "key": "tgFirewallBlock.sent_pk",
+      "layer": "device:tgFirewallBlock",
+      "type": "int64"
+    },
+    {
+      "field_id": 107022,
+      "key": "tgFirewallBlock.rcvd_data",
+      "layer": "device:tgFirewallBlock",
+      "type": "int64"
+    },
+    {
+      "field_id": 107023,
+      "key": "tgFirewallBlock.rcvd_pkt",
+      "layer": "device:tgFirewallBlock",
+      "type": "int64"
+    },
+    {
+      "field_id": 107024,
+      "key": "tgFirewallBlock.duration",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107025,
+      "key": "tgFirewallBlock.state",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107026,
+      "key": "tgFirewallBlock.reason",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107027,
+      "key": "tgFirewallBlock.inst_code",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107028,
+      "key": "tgFirewallBlock.tcp_flag",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107029,
+      "key": "tgFirewallBlock.in_zone",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107030,
+      "key": "tgFirewallBlock.out_zone",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107031,
+      "key": "tgFirewallBlock.rule_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107032,
+      "key": "tgFirewallBlock.nat_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107033,
+      "key": "tgFirewallBlock.ip_ver",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107034,
+      "key": "tgFirewallBlock.dnat_type",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107035,
+      "key": "tgFirewallBlock.dnat_ip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107036,
+      "key": "tgFirewallBlock.dnat_port",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107037,
+      "key": "tgFirewallBlock.detect_desc",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107038,
+      "key": "tgFirewallBlock.sub_reason",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107039,
+      "key": "tgFirewallBlock.session_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107040,
+      "key": "tgFirewallBlock.detect_info",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107041,
+      "key": "tgFirewallBlock.user_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107042,
+      "key": "tgFirewallBlock.fqdn_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107043,
+      "key": "tgFirewallBlock.vlan_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107044,
+      "key": "tgFirewallBlock.inbound_spi",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107045,
+      "key": "tgFirewallBlock.outbound_spi",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107046,
+      "key": "tgFirewallBlock.direction",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107047,
+      "key": "tgFirewallBlock.s_mac",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107048,
+      "key": "tgFirewallBlock.service",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107049,
+      "key": "tgFirewallBlock.sip_cc",
+      "layer": "device:tgFirewallBlock",
+      "type": "country"
+    },
+    {
+      "field_id": 107050,
+      "key": "tgFirewallBlock.dip_cc",
+      "layer": "device:tgFirewallBlock",
+      "type": "country"
+    },
+    {
+      "field_id": 107051,
+      "key": "tgFirewallBlock.snat_cc",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107052,
+      "key": "tgFirewallBlock.dnat_cc",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107053,
+      "key": "tgFirewallBlock.session_date",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107054,
+      "key": "tgFirewallBlock.session_time",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107055,
+      "key": "tgFirewallBlock.vs_name",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107056,
+      "key": "tgFirewallBlock.app_name",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107057,
+      "key": "tgFirewallBlock.peer_sent_data",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107058,
+      "key": "tgFirewallBlock.peer_sent_pkt",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107059,
+      "key": "tgFirewallBlock.peer_rcvd_data",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107060,
+      "key": "tgFirewallBlock.peer_rcvd_pkt",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107061,
+      "key": "tgFirewallBlock.dip_name",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107062,
+      "key": "tgFirewallBlock.profile_name",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107063,
+      "key": "tgFirewallBlock.ips_pid",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107064,
+      "key": "tgFirewallBlock.signature_name",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107065,
+      "key": "tgFirewallBlock.ips_sid",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107066,
+      "key": "tgFirewallBlock.ips_action",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107067,
+      "key": "tgFirewallBlock.public_sip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107068,
+      "key": "tgFirewallBlock.public_dip",
+      "layer": "device:tgFirewallBlock",
+      "type": "ip"
+    },
+    {
+      "field_id": 107069,
+      "key": "tgFirewallBlock.association_session_id",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107070,
+      "key": "tgFirewallBlock.pol_reverse",
+      "layer": "device:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107071,
+      "key": "tgFirewallBlock.raw.version",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107072,
+      "key": "tgFirewallBlock.raw.encrypt",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107073,
+      "key": "tgFirewallBlock.raw.header.type",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107074,
+      "key": "tgFirewallBlock.raw.count",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107075,
+      "key": "tgFirewallBlock.raw.id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107076,
+      "key": "tgFirewallBlock.raw.module_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107077,
+      "key": "tgFirewallBlock.raw.date",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107078,
+      "key": "tgFirewallBlock.raw.time",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107079,
+      "key": "tgFirewallBlock.raw.data.type",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107080,
+      "key": "tgFirewallBlock.raw.protocol",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107081,
+      "key": "tgFirewallBlock.raw.log_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107082,
+      "key": "tgFirewallBlock.raw.sip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107083,
+      "key": "tgFirewallBlock.raw.sport",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107084,
+      "key": "tgFirewallBlock.raw.dip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107085,
+      "key": "tgFirewallBlock.raw.dport",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107086,
+      "key": "tgFirewallBlock.raw.in_nic",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107087,
+      "key": "tgFirewallBlock.raw.out_nic",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107088,
+      "key": "tgFirewallBlock.raw.snat_type",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107089,
+      "key": "tgFirewallBlock.raw.snat_ip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107090,
+      "key": "tgFirewallBlock.raw.snat_port",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107091,
+      "key": "tgFirewallBlock.raw.sent_data",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107092,
+      "key": "tgFirewallBlock.raw.sent_pk",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107093,
+      "key": "tgFirewallBlock.raw.rcvd_data",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107094,
+      "key": "tgFirewallBlock.raw.rcvd_pkt",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107095,
+      "key": "tgFirewallBlock.raw.duration",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107096,
+      "key": "tgFirewallBlock.raw.state",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107097,
+      "key": "tgFirewallBlock.raw.reason",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107098,
+      "key": "tgFirewallBlock.raw.inst_code",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107099,
+      "key": "tgFirewallBlock.raw.tcp_flag",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107100,
+      "key": "tgFirewallBlock.raw.in_zone",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107101,
+      "key": "tgFirewallBlock.raw.out_zone",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107102,
+      "key": "tgFirewallBlock.raw.rule_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107103,
+      "key": "tgFirewallBlock.raw.nat_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107104,
+      "key": "tgFirewallBlock.raw.ip_ver",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107105,
+      "key": "tgFirewallBlock.raw.dnat_type",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107106,
+      "key": "tgFirewallBlock.raw.dnat_ip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107107,
+      "key": "tgFirewallBlock.raw.dnat_port",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107108,
+      "key": "tgFirewallBlock.raw.detect_desc",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107109,
+      "key": "tgFirewallBlock.raw.sub_reason",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107110,
+      "key": "tgFirewallBlock.raw.session_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107111,
+      "key": "tgFirewallBlock.raw.detect_info",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107112,
+      "key": "tgFirewallBlock.raw.user_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107113,
+      "key": "tgFirewallBlock.raw.fqdn_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107114,
+      "key": "tgFirewallBlock.raw.vlan_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107115,
+      "key": "tgFirewallBlock.raw.inbound_spi",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107116,
+      "key": "tgFirewallBlock.raw.outbound_spi",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107117,
+      "key": "tgFirewallBlock.raw.direction",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107118,
+      "key": "tgFirewallBlock.raw.s_mac",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107119,
+      "key": "tgFirewallBlock.raw.service",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107120,
+      "key": "tgFirewallBlock.raw.sip_cc",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107121,
+      "key": "tgFirewallBlock.raw.dip_cc",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107122,
+      "key": "tgFirewallBlock.raw.snat_cc",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107123,
+      "key": "tgFirewallBlock.raw.dnat_cc",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107124,
+      "key": "tgFirewallBlock.raw.session_date",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107125,
+      "key": "tgFirewallBlock.raw.session_time",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107126,
+      "key": "tgFirewallBlock.raw.vs_name",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107127,
+      "key": "tgFirewallBlock.raw.app_name",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107128,
+      "key": "tgFirewallBlock.raw.peer_sent_data",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107129,
+      "key": "tgFirewallBlock.raw.peer_sent_pkt",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107130,
+      "key": "tgFirewallBlock.raw.peer_rcvd_data",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107131,
+      "key": "tgFirewallBlock.raw.peer_rcvd_pkt",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107132,
+      "key": "tgFirewallBlock.raw.dip_name",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107133,
+      "key": "tgFirewallBlock.raw.profile_name",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107134,
+      "key": "tgFirewallBlock.raw.ips_pid",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107135,
+      "key": "tgFirewallBlock.raw.signature_name",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107136,
+      "key": "tgFirewallBlock.raw.ips_sid",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107137,
+      "key": "tgFirewallBlock.raw.ips_action",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107138,
+      "key": "tgFirewallBlock.raw.public_sip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107139,
+      "key": "tgFirewallBlock.raw.public_dip",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107140,
+      "key": "tgFirewallBlock.raw.association_session_id",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 107141,
+      "key": "tgFirewallBlock.raw.pol_reverse",
+      "layer": "device_raw:tgFirewallBlock",
+      "type": "string"
+    },
+    {
+      "field_id": 108000,
+      "key": "tgIps.version",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108001,
+      "key": "tgIps.encrypt",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108002,
+      "key": "tgIps.type",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108003,
+      "key": "tgIps.header.count",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108004,
+      "key": "tgIps.id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108005,
+      "key": "tgIps.module_id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108006,
+      "key": "tgIps.date",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108007,
+      "key": "tgIps.time",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108008,
+      "key": "tgIps.severity",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108009,
+      "key": "tgIps.protocol",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108010,
+      "key": "tgIps.sip",
+      "layer": "device:tgIps",
+      "type": "ip"
+    },
+    {
+      "field_id": 108011,
+      "key": "tgIps.sport",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108012,
+      "key": "tgIps.dip",
+      "layer": "device:tgIps",
+      "type": "ip"
+    },
+    {
+      "field_id": 108013,
+      "key": "tgIps.dport",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108014,
+      "key": "tgIps.action",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108015,
+      "key": "tgIps.user",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108016,
+      "key": "tgIps.module_name",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108017,
+      "key": "tgIps.reason",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108018,
+      "key": "tgIps.rx_nif",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108019,
+      "key": "tgIps.eth_protocol",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108020,
+      "key": "tgIps.smac",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108021,
+      "key": "tgIps.signatureid",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108022,
+      "key": "tgIps.vlanid",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108023,
+      "key": "tgIps.message",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108024,
+      "key": "tgIps.inst_code",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108025,
+      "key": "tgIps.tx_nif",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108026,
+      "key": "tgIps.network_direction",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108027,
+      "key": "tgIps.network_id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108028,
+      "key": "tgIps.log_id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108029,
+      "key": "tgIps.profile_name",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108030,
+      "key": "tgIps.group_name",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108031,
+      "key": "tgIps.data.count",
+      "layer": "device:tgIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 108032,
+      "key": "tgIps.packet_ownership",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108033,
+      "key": "tgIps.offset",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108034,
+      "key": "tgIps.pattern_size",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108035,
+      "key": "tgIps.payload",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108036,
+      "key": "tgIps.profile_id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108037,
+      "key": "tgIps.sessionId",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108038,
+      "key": "tgIps.ruleId",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108039,
+      "key": "tgIps.service",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108040,
+      "key": "tgIps.sip_cc",
+      "layer": "device:tgIps",
+      "type": "country"
+    },
+    {
+      "field_id": 108041,
+      "key": "tgIps.dip_cc",
+      "layer": "device:tgIps",
+      "type": "country"
+    },
+    {
+      "field_id": 108042,
+      "key": "tgIps.goup_id",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108043,
+      "key": "tgIps.inst_name",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108044,
+      "key": "tgIps.equip_code",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108045,
+      "key": "tgIps.equip_iP",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108046,
+      "key": "tgIps.packet_frame_size",
+      "layer": "device:tgIps",
+      "type": "int64"
+    },
+    {
+      "field_id": 108047,
+      "key": "tgIps.offset_payload",
+      "layer": "device:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108048,
+      "key": "tgIps.raw.version",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108049,
+      "key": "tgIps.raw.encrypt",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108050,
+      "key": "tgIps.raw.type",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108051,
+      "key": "tgIps.raw.header.count",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108052,
+      "key": "tgIps.raw.id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108053,
+      "key": "tgIps.raw.module_id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108054,
+      "key": "tgIps.raw.date",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108055,
+      "key": "tgIps.raw.time",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108056,
+      "key": "tgIps.raw.severity",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108057,
+      "key": "tgIps.raw.protocol",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108058,
+      "key": "tgIps.raw.sip",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108059,
+      "key": "tgIps.raw.sport",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108060,
+      "key": "tgIps.raw.dip",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108061,
+      "key": "tgIps.raw.dport",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108062,
+      "key": "tgIps.raw.action",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108063,
+      "key": "tgIps.raw.user",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108064,
+      "key": "tgIps.raw.module_name",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108065,
+      "key": "tgIps.raw.reason",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108066,
+      "key": "tgIps.raw.rx_nif",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108067,
+      "key": "tgIps.raw.eth_protocol",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108068,
+      "key": "tgIps.raw.smac",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108069,
+      "key": "tgIps.raw.signatureid",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108070,
+      "key": "tgIps.raw.vlanid",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108071,
+      "key": "tgIps.raw.message",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108072,
+      "key": "tgIps.raw.inst_code",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108073,
+      "key": "tgIps.raw.tx_nif",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108074,
+      "key": "tgIps.raw.network_direction",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108075,
+      "key": "tgIps.raw.network_id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108076,
+      "key": "tgIps.raw.log_id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108077,
+      "key": "tgIps.raw.profile_name",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108078,
+      "key": "tgIps.raw.group_name",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108079,
+      "key": "tgIps.raw.data.count",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108080,
+      "key": "tgIps.raw.packet_ownership",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108081,
+      "key": "tgIps.raw.offset",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108082,
+      "key": "tgIps.raw.pattern_size",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108083,
+      "key": "tgIps.raw.payload",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108084,
+      "key": "tgIps.raw.profile_id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108085,
+      "key": "tgIps.raw.sessionId",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108086,
+      "key": "tgIps.raw.ruleId",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108087,
+      "key": "tgIps.raw.service",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108088,
+      "key": "tgIps.raw.sip_cc",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108089,
+      "key": "tgIps.raw.dip_cc",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108090,
+      "key": "tgIps.raw.goup_id",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108091,
+      "key": "tgIps.raw.inst_name",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108092,
+      "key": "tgIps.raw.equip_code",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108093,
+      "key": "tgIps.raw.equip_iP",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108094,
+      "key": "tgIps.raw.packet_frame_size",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 108095,
+      "key": "tgIps.raw.offset_payload",
+      "layer": "device_raw:tgIps",
+      "type": "string"
+    },
+    {
+      "field_id": 109000,
+      "key": "Aips_Event.leefversion",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109001,
+      "key": "Aips_Event.vendor",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109002,
+      "key": "Aips_Event.product",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109003,
+      "key": "Aips_Event.version",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109004,
+      "key": "Aips_Event.eventid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109005,
+      "key": "Aips_Event.delimiter",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109006,
+      "key": "Aips_Event.device_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109007,
+      "key": "Aips_Event.stime",
+      "layer": "device:Aips_Event",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 109008,
+      "key": "Aips_Event.etime",
+      "layer": "device:Aips_Event",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 109009,
+      "key": "Aips_Event.sid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109010,
+      "key": "Aips_Event.user_sid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109011,
+      "key": "Aips_Event.attackname",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109012,
+      "key": "Aips_Event.cateid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109013,
+      "key": "Aips_Event.scateid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109014,
+      "key": "Aips_Event.module",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109015,
+      "key": "Aips_Event.priority",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109016,
+      "key": "Aips_Event.ether_type",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109017,
+      "key": "Aips_Event.src_ip",
+      "layer": "device:Aips_Event",
+      "type": "ip"
+    },
+    {
+      "field_id": 109018,
+      "key": "Aips_Event.src_country",
+      "layer": "device:Aips_Event",
+      "type": "country"
+    },
+    {
+      "field_id": 109019,
+      "key": "Aips_Event.src_mac",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109020,
+      "key": "Aips_Event.dst_ip",
+      "layer": "device:Aips_Event",
+      "type": "ip"
+    },
+    {
+      "field_id": 109021,
+      "key": "Aips_Event.dst_country",
+      "layer": "device:Aips_Event",
+      "type": "country"
+    },
+    {
+      "field_id": 109022,
+      "key": "Aips_Event.src_service",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109023,
+      "key": "Aips_Event.dst_service",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109024,
+      "key": "Aips_Event.src_port",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109025,
+      "key": "Aips_Event.dst_port",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109026,
+      "key": "Aips_Event.proto",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109027,
+      "key": "Aips_Event.attack_try_cnt",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109028,
+      "key": "Aips_Event.detect_pkts",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109029,
+      "key": "Aips_Event.detect_bytes",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109030,
+      "key": "Aips_Event.block",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109031,
+      "key": "Aips_Event.block_action",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109032,
+      "key": "Aips_Event.block_time",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109033,
+      "key": "Aips_Event.reaction",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109034,
+      "key": "Aips_Event.szone",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109035,
+      "key": "Aips_Event.szone_group",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109036,
+      "key": "Aips_Event.szone_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109037,
+      "key": "Aips_Event.interface",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109038,
+      "key": "Aips_Event.segment",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109039,
+      "key": "Aips_Event.sessionid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109040,
+      "key": "Aips_Event.pktid",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109041,
+      "key": "Aips_Event.detour",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109042,
+      "key": "Aips_Event.ssl_decrypt",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109043,
+      "key": "Aips_Event.pkt_dir",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109044,
+      "key": "Aips_Event.session_dir",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109045,
+      "key": "Aips_Event.logcompress",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109046,
+      "key": "Aips_Event.payload",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109047,
+      "key": "Aips_Event.v_data",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109048,
+      "key": "Aips_Event.max_latency",
+      "layer": "device:Aips_Event",
+      "type": "double"
+    },
+    {
+      "field_id": 109049,
+      "key": "Aips_Event.avg_latency",
+      "layer": "device:Aips_Event",
+      "type": "double"
+    },
+    {
+      "field_id": 109050,
+      "key": "Aips_Event.oversig_hits",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109051,
+      "key": "Aips_Event.oversig_detects",
+      "layer": "device:Aips_Event",
+      "type": "int64"
+    },
+    {
+      "field_id": 109052,
+      "key": "Aips_Event.oversig_rate",
+      "layer": "device:Aips_Event",
+      "type": "double"
+    },
+    {
+      "field_id": 109053,
+      "key": "Aips_Event.offset",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109054,
+      "key": "Aips_Event.patternsize",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109055,
+      "key": "Aips_Event.host_name",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109056,
+      "key": "Aips_Event.host_alias",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109057,
+      "key": "Aips_Event.file_name",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109058,
+      "key": "Aips_Event.file_size",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109059,
+      "key": "Aips_Event.file_content",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109060,
+      "key": "Aips_Event.vulnerability_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109061,
+      "key": "Aips_Event.suser_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109062,
+      "key": "Aips_Event.suser_name",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109063,
+      "key": "Aips_Event.suser_team",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109064,
+      "key": "Aips_Event.duser_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109065,
+      "key": "Aips_Event.duser_name",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109066,
+      "key": "Aips_Event.duser_team",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109067,
+      "key": "Aips_Event.src_asset_os",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109068,
+      "key": "Aips_Event.src_asset_app",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109069,
+      "key": "Aips_Event.dst_asset_os",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109070,
+      "key": "Aips_Event.dst_asset_app",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109071,
+      "key": "Aips_Event.icmp_type",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109072,
+      "key": "Aips_Event.icmp_code",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109073,
+      "key": "Aips_Event.origin_filename",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109074,
+      "key": "Aips_Event.file_reference",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109075,
+      "key": "Aips_Event.src_tep",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109076,
+      "key": "Aips_Event.dst_tep",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109077,
+      "key": "Aips_Event.cve",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109078,
+      "key": "Aips_Event.http_code",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109079,
+      "key": "Aips_Event.virtual_id",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109080,
+      "key": "Aips_Event.localstime",
+      "layer": "device:Aips_Event",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 109081,
+      "key": "Aips_Event.localetime",
+      "layer": "device:Aips_Event",
+      "type": "timestamp"
+    },
+    {
+      "field_id": 109082,
+      "key": "Aips_Event.http_ver",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109083,
+      "key": "Aips_Event.inner_sport",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109084,
+      "key": "Aips_Event.inner_dport",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109085,
+      "key": "Aips_Event.inner_proto",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109086,
+      "key": "Aips_Event.reassembled",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109087,
+      "key": "Aips_Event.reassembled_offset",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109088,
+      "key": "Aips_Event.reassembled_patternsize",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109089,
+      "key": "Aips_Event.cwe",
+      "layer": "device:Aips_Event",
+      "type": "int64[]"
+    },
+    {
+      "field_id": 109090,
+      "key": "Aips_Event.capec",
+      "layer": "device:Aips_Event",
+      "type": "int64[]"
+    },
+    {
+      "field_id": 109091,
+      "key": "Aips_Event.mitre_attack",
+      "layer": "device:Aips_Event",
+      "type": "string[]"
+    },
+    {
+      "field_id": 109092,
+      "key": "Aips_Event.kill_chain",
+      "layer": "device:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109093,
+      "key": "Aips_Event.raw.leefversion",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109094,
+      "key": "Aips_Event.raw.vendor",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109095,
+      "key": "Aips_Event.raw.product",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109096,
+      "key": "Aips_Event.raw.version",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109097,
+      "key": "Aips_Event.raw.eventid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109098,
+      "key": "Aips_Event.raw.delimiter",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109099,
+      "key": "Aips_Event.raw.device_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109100,
+      "key": "Aips_Event.raw.stime",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109101,
+      "key": "Aips_Event.raw.etime",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109102,
+      "key": "Aips_Event.raw.sid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109103,
+      "key": "Aips_Event.raw.user_sid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109104,
+      "key": "Aips_Event.raw.attackname",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109105,
+      "key": "Aips_Event.raw.cateid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109106,
+      "key": "Aips_Event.raw.scateid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109107,
+      "key": "Aips_Event.raw.module",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109108,
+      "key": "Aips_Event.raw.priority",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109109,
+      "key": "Aips_Event.raw.ether_type",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109110,
+      "key": "Aips_Event.raw.src_ip",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109111,
+      "key": "Aips_Event.raw.src_country",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109112,
+      "key": "Aips_Event.raw.src_mac",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109113,
+      "key": "Aips_Event.raw.dst_ip",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109114,
+      "key": "Aips_Event.raw.dst_country",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109115,
+      "key": "Aips_Event.raw.src_service",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109116,
+      "key": "Aips_Event.raw.dst_service",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109117,
+      "key": "Aips_Event.raw.src_port",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109118,
+      "key": "Aips_Event.raw.dst_port",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109119,
+      "key": "Aips_Event.raw.proto",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109120,
+      "key": "Aips_Event.raw.attack_try_cnt",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109121,
+      "key": "Aips_Event.raw.detect_pkts",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109122,
+      "key": "Aips_Event.raw.detect_bytes",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109123,
+      "key": "Aips_Event.raw.block",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109124,
+      "key": "Aips_Event.raw.block_action",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109125,
+      "key": "Aips_Event.raw.block_time",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109126,
+      "key": "Aips_Event.raw.reaction",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109127,
+      "key": "Aips_Event.raw.szone",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109128,
+      "key": "Aips_Event.raw.szone_group",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109129,
+      "key": "Aips_Event.raw.szone_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109130,
+      "key": "Aips_Event.raw.interface",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109131,
+      "key": "Aips_Event.raw.segment",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109132,
+      "key": "Aips_Event.raw.sessionid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109133,
+      "key": "Aips_Event.raw.pktid",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109134,
+      "key": "Aips_Event.raw.detour",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109135,
+      "key": "Aips_Event.raw.ssl_decrypt",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109136,
+      "key": "Aips_Event.raw.pkt_dir",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109137,
+      "key": "Aips_Event.raw.session_dir",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109138,
+      "key": "Aips_Event.raw.logcompress",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109139,
+      "key": "Aips_Event.raw.payload",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109140,
+      "key": "Aips_Event.raw.v_data",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109141,
+      "key": "Aips_Event.raw.max_latency",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109142,
+      "key": "Aips_Event.raw.avg_latency",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109143,
+      "key": "Aips_Event.raw.oversig_hits",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109144,
+      "key": "Aips_Event.raw.oversig_detects",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109145,
+      "key": "Aips_Event.raw.oversig_rate",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109146,
+      "key": "Aips_Event.raw.offset",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109147,
+      "key": "Aips_Event.raw.patternsize",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109148,
+      "key": "Aips_Event.raw.host_name",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109149,
+      "key": "Aips_Event.raw.host_alias",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109150,
+      "key": "Aips_Event.raw.file_name",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109151,
+      "key": "Aips_Event.raw.file_size",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109152,
+      "key": "Aips_Event.raw.file_content",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109153,
+      "key": "Aips_Event.raw.vulnerability_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109154,
+      "key": "Aips_Event.raw.suser_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109155,
+      "key": "Aips_Event.raw.suser_name",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109156,
+      "key": "Aips_Event.raw.suser_team",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109157,
+      "key": "Aips_Event.raw.duser_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109158,
+      "key": "Aips_Event.raw.duser_name",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109159,
+      "key": "Aips_Event.raw.duser_team",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109160,
+      "key": "Aips_Event.raw.src_asset_os",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109161,
+      "key": "Aips_Event.raw.src_asset_app",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109162,
+      "key": "Aips_Event.raw.dst_asset_os",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109163,
+      "key": "Aips_Event.raw.dst_asset_app",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109164,
+      "key": "Aips_Event.raw.icmp_type",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109165,
+      "key": "Aips_Event.raw.icmp_code",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109166,
+      "key": "Aips_Event.raw.origin_filename",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109167,
+      "key": "Aips_Event.raw.file_reference",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109168,
+      "key": "Aips_Event.raw.src_tep",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109169,
+      "key": "Aips_Event.raw.dst_tep",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109170,
+      "key": "Aips_Event.raw.cve",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109171,
+      "key": "Aips_Event.raw.http_code",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109172,
+      "key": "Aips_Event.raw.virtual_id",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109173,
+      "key": "Aips_Event.raw.localstime",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109174,
+      "key": "Aips_Event.raw.localetime",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109175,
+      "key": "Aips_Event.raw.http_ver",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109176,
+      "key": "Aips_Event.raw.inner_sport",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109177,
+      "key": "Aips_Event.raw.inner_dport",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109178,
+      "key": "Aips_Event.raw.inner_proto",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109179,
+      "key": "Aips_Event.raw.reassembled",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109180,
+      "key": "Aips_Event.raw.reassembled_offset",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109181,
+      "key": "Aips_Event.raw.reassembled_patternsize",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109182,
+      "key": "Aips_Event.raw.cwe",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109183,
+      "key": "Aips_Event.raw.capec",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109184,
+      "key": "Aips_Event.raw.mitre_attack",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    },
+    {
+      "field_id": 109185,
+      "key": "Aips_Event.raw.kill_chain",
+      "layer": "device_raw:Aips_Event",
+      "type": "string"
+    }
+  ]
+}

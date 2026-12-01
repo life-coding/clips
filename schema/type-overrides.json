@@ -1,0 +1,24 @@
+{
+  "$comment": "표기만으로 표준 타입을 정할 수 없는 (모듈, 필드)의 개별 결정. 원천 log-schema.json을 고치지 않고 정규화 단계에서 결정을 덮어쓰는 유일한 자리다. 근거(reason)를 반드시 적는다.",
+  "version": 1,
+  "overrides": [
+    {
+      "module": "ipsec_vpn_state",
+      "field": "type",
+      "type": "int32",
+      "reason": "원천 표기가 '유형'이라 매핑표에 없다. example '21', displayName '유형'으로 보아 코드값(정수)이다. 장비 문서로 확인 전까지의 결정이다."
+    },
+    {
+      "module": "lw_vpn_state",
+      "field": "type",
+      "type": "int32",
+      "reason": "같음. example '25'."
+    },
+    {
+      "module": "Aips_Event",
+      "field": "szone_id",
+      "type": "string",
+      "reason": "원천 표기는 long인데 example이 'defaultGroup'이다(바로 앞 szone_group의 example은 '1'이라 두 칸의 example이 뒤바뀐 것으로 보인다). 표기와 값이 어긋나므로 값 모양을 믿고 string으로 둔다. 장비 문서로 확인해야 한다 — A1 결과 절의 남은 문제"
+    }
+  ]
+}

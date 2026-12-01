@@ -1,0 +1,30 @@
+{
+  "$comment": "장비 세션 상태 코드 → traffic.session_state 라벨. 트래픽 로그의 action 칸은 '조치'가 아니라 '로그를 남긴 시점의 세션 상태'다(원천 description). 공통 action과 뜻이 달라서 별도 카테고리 필드로 옮긴다.",
+  "version": 1,
+  "target_field": "session_state",
+  "tables": {
+    "xtg_fw_session": {
+      "source": "log-schema.json traffic_allow.action.description: '1 : 세션 생성 / 2 : 패킷 차단 / 3 : 세션종료 / 4 : 세션 유지 / 5 : 패킷 허용 / 6 : 애플리케이션 종료'",
+      "key_type": "int64",
+      "values": {
+        "1": "created",
+        "2": "packet_denied",
+        "3": "closed",
+        "4": "alive",
+        "5": "packet_allowed",
+        "6": "app_closed"
+      }
+    },
+    "tg_fw_session": {
+      "source": "log-schema.json tgFirewallAllow.type(data).description: '1-Allow/2-Deny(not used)/3-Expire/4-Alive/5-AllowbyFW Policy'",
+      "key_type": "int64",
+      "values": {
+        "1": "packet_allowed",
+        "2": "packet_denied",
+        "3": "expired",
+        "4": "alive",
+        "5": "allowed_by_policy"
+      }
+    }
+  }
+}

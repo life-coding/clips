@@ -1,0 +1,137 @@
+// Package send는 생성한 로그 프레임을 대상으로 보낸다.
+//
+// 지원 방식은 docs/architecture.md §4.1의 수신 방식과 같다: Syslog UDP(RFC 5426),
+// TCP(RFC 6587 octet-counting / 줄바꿈), TLS(RFC 5425), HTTP(S) NDJSON. 파일
+// 출력도 같은 인터페이스로 둔다(과거 구간 데이터셋 만들기).
+//
+// 배치 단위로 보낸다. 이벤트마다 버퍼를 만들지 않는다 (AGENTS.md §5.6).
+package send
+
+import (
+	"context"
+	"fmt"
+	"time"
+)
+
+// Kind는 전송 방식이다. opsapi.Protocol에 파일 출력을 더한 집합이다.
+type Kind string
+
+const (
+	KindUDP  Kind = "udp"
+	KindTCP  Kind = "tcp"
+	KindTLS  Kind = "tls"
+	KindHTTP Kind = "http"
+	// KindFile은 파일(또는 표준출력)에 줄 단위로 쓴다. 전송이 아니라 데이터셋
+	// 생성용이다.
+	KindFile Kind = "file"
+)
+
+// Kinds는 Kind의 값 전부다. CLI 검증과 도움말에 쓴다.
+var Kinds = []Kind{KindUDP, KindTCP, KindTLS, KindHTTP, KindFile}
+
+// Framing은 TCP·TLS의 프레이밍 방식이다 (RFC 6587).
+type Framing string
+
+const (
+	// FramingOctetCounting은 "<길이> <메시지>"다 (RFC 6587 §3.4.1).
+	// 메시지에 개행이 들어가도 경계가 흔들리지 않아 권장 방식이다.
+	FramingOctetCounting Framing = "octet-counting"
+	// FramingNewline은 메시지 뒤에 LF를 붙인다 (RFC 6587 §3.4.2).
+	FramingNewline Framing = "newline"
+)
+
+// Framings는 Framing의 값 전부다.
+var Framings = []Framing{FramingOctetCounting, FramingNewline}
+
+// BodyKind는 HTTP 본문 형식이다.
+//
+// OCSF HTTP 수집 API의 본문 계약은 아직 spec/openapi에 없다. 그래서 형식을
+// 고르게 열어 두고 기본값만 정한다.
+// TODO(B1): spec/openapi에 수집 API가 생기면 BodyRawNDJSON을 그 스키마로 바꾼다.
+type BodyKind string
+
+const (
+	// BodyRawNDJSON은 한 줄에 {"raw":"<로그 한 줄>"}을 담는다.
+	BodyRawNDJSON BodyKind = "ndjson-raw"
+	// BodyLines는 로그 줄을 개행으로 이어 text/plain으로 보낸다.
+	BodyLines BodyKind = "lines"
+)
+
+// BodyKinds는 BodyKind의 값 전부다.
+var BodyKinds = []BodyKind{BodyRawNDJSON, BodyLines}
+
+// Config는 대상 하나의 전송 설정이다.
+type Config struct {
+	Kind Kind
+	Host string
+	Port int
+
+	// FilePath는 Kind가 KindFile일 때 쓴다. "-"는 표준출력이다.
+	FilePath string
+
+	Framing Framing
+
+	// TLSCAFile은 대상 인증서를 검증할 CA 묶음이다. 비우면 시스템 신뢰
+	// 저장소를 쓴다. **검증을 끄는 설정은 두지 않는다** (docs/coding-rules.md §3.6).
+	TLSCAFile     string
+	TLSServerName string
+
+	HTTPScheme string // "http" 또는 "https"
+	HTTPPath   string
+	HTTPBody   BodyKind
+
+	// Timeout은 연결과 쓰기 각각에 적용한다. 0이면 DefaultTimeout이다.
+	Timeout time.Duration
+}
+
+// DefaultTimeout은 연결·쓰기 제한 시간이다. 로컬 측정이 주 용도라 짧게 둔다.
+const DefaultTimeout = 5 * time.Second
+
+// Sink는 프레임 묶음을 대상으로 보낸다.
+//
+// 구현은 **스레드 안전하지 않다.** 워커마다 Sink 하나를 연다. 호출자는 끝나면
+// Close를 불러야 한다(파일·HTTP 버퍼가 비워진다).
+type Sink interface {
+	// SendBatch는 frames를 순서대로 보낸다.
+	//
+	// 돌려주는 값은 (보낸 이벤트 수, 보낸 바이트 수, 오류)다. 오류가 나도
+	// 그때까지 보낸 수는 유효하다. frames와 그 안의 바이트는 호출이 끝나면
+	// 호출자가 다시 쓴다 — 구현이 보관해서는 안 된다.
+	SendBatch(ctx context.Context, frames [][]byte) (int, int64, error)
+
+	// Close는 남은 버퍼를 비우고 자원을 닫는다. 두 번 불러도 안전하다.
+	Close() error
+}
+
+// Open은 설정에 맞는 Sink를 연다.
+//
+// 연결형(TCP·TLS)은 여기서 한 번 연결한다. 연결이 끊기면 SendBatch가 다음
+// 호출에서 다시 연결한다. ctx는 연결에만 쓰인다.
+func Open(ctx context.Context, cfg Config) (Sink, error) {
+	if cfg.Timeout <= 0 {
+		cfg.Timeout = DefaultTimeout
+	}
+	if cfg.Framing == "" {
+		cfg.Framing = FramingOctetCounting
+	}
+	if cfg.HTTPBody == "" {
+		cfg.HTTPBody = BodyRawNDJSON
+	}
+	switch cfg.Kind {
+	case KindFile:
+		return openFile(cfg)
+	case KindUDP:
+		return openDatagram(ctx, cfg)
+	case KindTCP, KindTLS:
+		return openStream(ctx, cfg)
+	case KindHTTP:
+		return openHTTP(cfg)
+	default:
+		return nil, fmt.Errorf("전송 방식 %q를 모른다 (쓸 수 있는 값: %v)", cfg.Kind, Kinds)
+	}
+}
+
+// address는 "host:port"를 만든다.
+func (c Config) address() string {
+	return fmt.Sprintf("%s:%d", c.Host, c.Port)
+}

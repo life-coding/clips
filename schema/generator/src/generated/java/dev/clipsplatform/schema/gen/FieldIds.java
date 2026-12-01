@@ -1,0 +1,314 @@
+// 이 파일은 생성물이다. 손으로 고치지 않는다.
+// 생성: ./gradlew :schema:generator:generate  (입력: schema/의 선언형 콘텐츠)
+// 관련 문서: schema/README.md, ADR-0009(장비 중립성), spec/journal/record.proto
+package dev.clipsplatform.schema.gen;
+
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * 공통·카테고리 필드의 field_id와 뜻. 장비 고유 필드는 {@link Parsers}의 칸 표에 있다.
+ *
+ * <p>스레드 안전: 전부 불변이다.
+ */
+public final class FieldIds {
+
+    /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
+    public static final int SCHEMA_VERSION = 1;
+
+    /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
+    public enum FieldType {
+        STRING, // string → Field.str
+        INT32, // int32 → Field.i64
+        INT64, // int64 → Field.i64
+        DOUBLE, // double → Field.f64
+        BOOL, // bool → Field.b
+        IP, // ip → Field.ip
+        COUNTRY, // country → Field.str
+        TIMESTAMP, // timestamp → Field.ts_us
+        STRING_LIST, // string[] → Field.str_list
+        INT64_LIST; // int64[] → Field.i64_list
+    }
+
+    // 공통 필드 (1계층)
+    public static final int EVENT_TIME = 1; // timestamp, header:event_time_us
+    public static final int RECV_TIME = 2; // timestamp, header:recv_time_us
+    public static final int TENANT_ID = 3; // int32, header:tenant_id
+    public static final int SITE_ID = 4; // int32, header:site_id
+    public static final int DEVICE_ID = 5; // int64, header:device_id
+    public static final int DEVICE_TYPE = 6; // int32, header:device_type
+    public static final int MODULE_ID = 7; // int32, header:module_id
+    public static final int CATEGORY = 8; // string
+    public static final int ACTION = 9; // string
+    public static final int SEVERITY = 10; // int32
+    public static final int SRC_IP = 11; // ip
+    public static final int SRC_PORT = 12; // int32
+    public static final int SRC_COUNTRY = 13; // country
+    public static final int DST_IP = 14; // ip
+    public static final int DST_PORT = 15; // int32
+    public static final int DST_COUNTRY = 16; // country
+    public static final int PROTO = 17; // int32
+    public static final int USER = 18; // string
+    public static final int RULE = 19; // string
+    public static final int BYTES = 20; // int64
+    public static final int PKTS = 21; // int64
+    public static final int SESSION_ID = 22; // string
+
+    // 카테고리 필드 (2계층): traffic
+    public static final int TRAFFIC_POLICY = 1000; // string
+    public static final int TRAFFIC_SRC_ZONE = 1001; // string
+    public static final int TRAFFIC_DST_ZONE = 1002; // string
+    public static final int TRAFFIC_SRC_IFACE = 1003; // string
+    public static final int TRAFFIC_DST_IFACE = 1004; // string
+    public static final int TRAFFIC_NAT_TYPE = 1005; // string
+    public static final int TRAFFIC_NAT_SRC_IP = 1006; // ip
+    public static final int TRAFFIC_NAT_SRC_PORT = 1007; // int32
+    public static final int TRAFFIC_NAT_DST_IP = 1008; // ip
+    public static final int TRAFFIC_NAT_DST_PORT = 1009; // int32
+    public static final int TRAFFIC_APP = 1010; // string
+    public static final int TRAFFIC_SERVICE = 1011; // string
+    public static final int TRAFFIC_SESSION_STATE = 1012; // string
+    public static final int TRAFFIC_DURATION_S = 1013; // int64
+    public static final int TRAFFIC_TX_BYTES = 1014; // int64
+    public static final int TRAFFIC_RX_BYTES = 1015; // int64
+    public static final int TRAFFIC_TX_PKTS = 1016; // int64
+    public static final int TRAFFIC_RX_PKTS = 1017; // int64
+
+    // 카테고리 필드 (2계층): threat
+    public static final int THREAT_SIGNATURE = 2000; // string
+    public static final int THREAT_SIGNATURE_ID = 2001; // int64
+    public static final int THREAT_THREAT_CATEGORY = 2002; // string
+    public static final int THREAT_DIRECTION = 2003; // string
+    public static final int THREAT_PROFILE = 2004; // string
+    public static final int THREAT_DETECT_PKTS = 2005; // int64
+    public static final int THREAT_DETECT_BYTES = 2006; // int64
+    public static final int THREAT_URL = 2007; // string
+
+    // 카테고리 필드 (2계층): ddos
+    public static final int DDOS_ATTACK_ID = 3000; // string
+    public static final int DDOS_ATTACK_PHASE = 3001; // string
+    public static final int DDOS_ZONE = 3002; // string
+    public static final int DDOS_RATE = 3003; // int64
+    public static final int DDOS_THRESHOLD_PKTS = 3004; // int64
+    public static final int DDOS_THRESHOLD_BYTES = 3005; // int64
+
+    /**
+     * 필드 하나의 뜻.
+     *
+     * @param collation "ci" | "cs" | "n/a" (미결정 I3의 결정)
+     * @param inHeader  true면 값이 JournalRecord 헤더에 있고 Field로 담지 않는다
+     */
+    public record FieldMeta(
+            int id,
+            String name,
+            FieldType type,
+            String collation,
+            String layer,
+            String category,
+            String ocsfPath,
+            boolean inHeader) {
+    }
+
+    /** 공통·카테고리 필드 전체. field_id 오름차순이다. */
+    public static final List<FieldMeta> MODEL_FIELDS = List.of(
+            new FieldMeta(1, "event_time", FieldType.TIMESTAMP, "n/a", "common", "", "time", true),
+            new FieldMeta(2, "recv_time", FieldType.TIMESTAMP, "n/a", "common", "", "metadata.processed_time", true),
+            new FieldMeta(3, "tenant_id", FieldType.INT32, "n/a", "common", "", "metadata.tenant_uid", true),
+            new FieldMeta(4, "site_id", FieldType.INT32, "n/a", "common", "", "metadata.extensions.site_uid", true),
+            new FieldMeta(5, "device_id", FieldType.INT64, "n/a", "common", "", "device.uid", true),
+            new FieldMeta(6, "device_type", FieldType.INT32, "n/a", "common", "", "device.type_id", true),
+            new FieldMeta(7, "module_id", FieldType.INT32, "n/a", "common", "", "metadata.event_code", true),
+            new FieldMeta(8, "category", FieldType.STRING, "ci", "common", "", "class_name", false),
+            new FieldMeta(9, "action", FieldType.STRING, "ci", "common", "", "disposition", false),
+            new FieldMeta(10, "severity", FieldType.INT32, "n/a", "common", "", "severity_id", false),
+            new FieldMeta(11, "src_ip", FieldType.IP, "n/a", "common", "", "src_endpoint.ip", false),
+            new FieldMeta(12, "src_port", FieldType.INT32, "n/a", "common", "", "src_endpoint.port", false),
+            new FieldMeta(13, "src_country", FieldType.COUNTRY, "cs", "common", "", "src_endpoint.location.country", false),
+            new FieldMeta(14, "dst_ip", FieldType.IP, "n/a", "common", "", "dst_endpoint.ip", false),
+            new FieldMeta(15, "dst_port", FieldType.INT32, "n/a", "common", "", "dst_endpoint.port", false),
+            new FieldMeta(16, "dst_country", FieldType.COUNTRY, "cs", "common", "", "dst_endpoint.location.country", false),
+            new FieldMeta(17, "proto", FieldType.INT32, "n/a", "common", "", "connection_info.protocol_num", false),
+            new FieldMeta(18, "user", FieldType.STRING, "ci", "common", "", "actor.user.name", false),
+            new FieldMeta(19, "rule", FieldType.STRING, "ci", "common", "", "firewall_rule.name", false),
+            new FieldMeta(20, "bytes", FieldType.INT64, "n/a", "common", "", "traffic.bytes", false),
+            new FieldMeta(21, "pkts", FieldType.INT64, "n/a", "common", "", "traffic.packets", false),
+            new FieldMeta(22, "session_id", FieldType.STRING, "cs", "common", "", "connection_info.session.uid", false),
+            new FieldMeta(1000, "policy", FieldType.STRING, "ci", "category", "traffic", "firewall_rule.uid", false),
+            new FieldMeta(1001, "src_zone", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.zone", false),
+            new FieldMeta(1002, "dst_zone", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.zone", false),
+            new FieldMeta(1003, "src_iface", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.interface_name", false),
+            new FieldMeta(1004, "dst_iface", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.interface_name", false),
+            new FieldMeta(1005, "nat_type", FieldType.STRING, "ci", "category", "traffic", "unmapped.nat_type", false),
+            new FieldMeta(1006, "nat_src_ip", FieldType.IP, "n/a", "category", "traffic", "src_endpoint.intermediate_ips", false),
+            new FieldMeta(1007, "nat_src_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_src_port", false),
+            new FieldMeta(1008, "nat_dst_ip", FieldType.IP, "n/a", "category", "traffic", "dst_endpoint.intermediate_ips", false),
+            new FieldMeta(1009, "nat_dst_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_dst_port", false),
+            new FieldMeta(1010, "app", FieldType.STRING, "ci", "category", "traffic", "app_name", false),
+            new FieldMeta(1011, "service", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.svc_name", false),
+            new FieldMeta(1012, "session_state", FieldType.STRING, "ci", "category", "traffic", "connection_info.session.state", false),
+            new FieldMeta(1013, "duration_s", FieldType.INT64, "n/a", "category", "traffic", "duration", false),
+            new FieldMeta(1014, "tx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_out", false),
+            new FieldMeta(1015, "rx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_in", false),
+            new FieldMeta(1016, "tx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_out", false),
+            new FieldMeta(1017, "rx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_in", false),
+            new FieldMeta(2000, "signature", FieldType.STRING, "ci", "category", "threat", "finding_info.title", false),
+            new FieldMeta(2001, "signature_id", FieldType.INT64, "n/a", "category", "threat", "finding_info.uid", false),
+            new FieldMeta(2002, "threat_category", FieldType.STRING, "ci", "category", "threat", "finding_info.types", false),
+            new FieldMeta(2003, "direction", FieldType.STRING, "ci", "category", "threat", "connection_info.direction", false),
+            new FieldMeta(2004, "profile", FieldType.STRING, "ci", "category", "threat", "unmapped.profile_name", false),
+            new FieldMeta(2005, "detect_pkts", FieldType.INT64, "n/a", "category", "threat", "traffic.packets", false),
+            new FieldMeta(2006, "detect_bytes", FieldType.INT64, "n/a", "category", "threat", "traffic.bytes", false),
+            new FieldMeta(2007, "url", FieldType.STRING, "ci", "category", "threat", "http_request.url.path", false),
+            new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false),
+            new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "finding_info.activity_name", false),
+            new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false),
+            new FieldMeta(3003, "rate", FieldType.INT64, "n/a", "category", "ddos", "unmapped.attack_rate", false),
+            new FieldMeta(3004, "threshold_pkts", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_packets", false),
+            new FieldMeta(3005, "threshold_bytes", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_bytes", false));
+
+    /** 이름·별칭 → field_id. */
+    private static final Map<String, Integer> BY_NAME = Map.ofEntries(
+            Map.entry("event_time", 1),
+            Map.entry("recv_time", 2),
+            Map.entry("tenant_id", 3),
+            Map.entry("site_id", 4),
+            Map.entry("device_id", 5),
+            Map.entry("device_type", 6),
+            Map.entry("module_id", 7),
+            Map.entry("category", 8),
+            Map.entry("action", 9),
+            Map.entry("severity", 10),
+            Map.entry("src_ip", 11),
+            Map.entry("src_port", 12),
+            Map.entry("src_country", 13),
+            Map.entry("dst_ip", 14),
+            Map.entry("dst_port", 15),
+            Map.entry("dst_country", 16),
+            Map.entry("proto", 17),
+            Map.entry("user", 18),
+            Map.entry("rule", 19),
+            Map.entry("bytes", 20),
+            Map.entry("pkts", 21),
+            Map.entry("session_id", 22),
+            Map.entry("policy", 1000),
+            Map.entry("src_zone", 1001),
+            Map.entry("dst_zone", 1002),
+            Map.entry("src_iface", 1003),
+            Map.entry("dst_iface", 1004),
+            Map.entry("nat_type", 1005),
+            Map.entry("nat_src_ip", 1006),
+            Map.entry("nat_src_port", 1007),
+            Map.entry("nat_dst_ip", 1008),
+            Map.entry("nat_dst_port", 1009),
+            Map.entry("app", 1010),
+            Map.entry("service", 1011),
+            Map.entry("session_state", 1012),
+            Map.entry("duration_s", 1013),
+            Map.entry("tx_bytes", 1014),
+            Map.entry("rx_bytes", 1015),
+            Map.entry("tx_pkts", 1016),
+            Map.entry("rx_pkts", 1017),
+            Map.entry("signature", 2000),
+            Map.entry("signature_id", 2001),
+            Map.entry("threat_category", 2002),
+            Map.entry("direction", 2003),
+            Map.entry("profile", 2004),
+            Map.entry("detect_pkts", 2005),
+            Map.entry("detect_bytes", 2006),
+            Map.entry("url", 2007),
+            Map.entry("attack_id", 3000),
+            Map.entry("attack_phase", 3001),
+            Map.entry("zone", 3002),
+            Map.entry("rate", 3003),
+            Map.entry("threshold_pkts", 3004),
+            Map.entry("threshold_bytes", 3005),
+            Map.entry("source_ip_address", 11),
+            Map.entry("sip", 11),
+            Map.entry("source_port", 12),
+            Map.entry("sport", 12),
+            Map.entry("source_ip_country_code", 13),
+            Map.entry("sip_cc", 13),
+            Map.entry("sipcc", 13),
+            Map.entry("destination_ip_address", 14),
+            Map.entry("dip", 14),
+            Map.entry("destination_port", 15),
+            Map.entry("dport", 15),
+            Map.entry("destination_ip_country_code", 16),
+            Map.entry("dip_cc", 16),
+            Map.entry("dipcc", 16),
+            Map.entry("protocol", 17),
+            Map.entry("user_id", 18),
+            Map.entry("rule_id", 19),
+            Map.entry("ruleid", 19),
+            Map.entry("sessionid", 22),
+            Map.entry("attackname", 2000),
+            Map.entry("signatureid", 2001),
+            Map.entry("policy_name", 1000),
+            Map.entry("application_name", 1010),
+            Map.entry("app_name", 1010),
+            Map.entry("appname", 1010),
+            Map.entry("source_zone", 1001),
+            Map.entry("in_zone", 1001),
+            Map.entry("inzone", 1001),
+            Map.entry("destination_zone", 1002),
+            Map.entry("out_zone", 1002),
+            Map.entry("outzone", 1002),
+            Map.entry("source_interface", 1003),
+            Map.entry("in_nic", 1003),
+            Map.entry("innic", 1003),
+            Map.entry("destination_interface", 1004),
+            Map.entry("out_nic", 1004),
+            Map.entry("outnic", 1004),
+            Map.entry("source_nat_ip_address", 1006),
+            Map.entry("snat_ip", 1006),
+            Map.entry("snatip", 1006),
+            Map.entry("source_nat_port", 1007),
+            Map.entry("snat_port", 1007),
+            Map.entry("snatport", 1007),
+            Map.entry("destination_nat_ip_address", 1008),
+            Map.entry("dnat_ip", 1008),
+            Map.entry("dnatip", 1008),
+            Map.entry("destination_nat_port", 1009),
+            Map.entry("dnat_port", 1009),
+            Map.entry("dnatport", 1009),
+            Map.entry("total_tx_bytes", 1014),
+            Map.entry("sent_data", 1014),
+            Map.entry("txbyte", 1014),
+            Map.entry("total_rx_bytes", 1015),
+            Map.entry("rcvd_data", 1015),
+            Map.entry("rxbyte", 1015),
+            Map.entry("total_tx_pkts", 1016),
+            Map.entry("sent_pk", 1016),
+            Map.entry("txpacket", 1016),
+            Map.entry("total_rx_pkts", 1017),
+            Map.entry("rcvd_pkt", 1017),
+            Map.entry("rxpacket", 1017),
+            Map.entry("priority", 10),
+            Map.entry("category_name", 2002),
+            Map.entry("cateid", 2002),
+            Map.entry("detect_count", 2005),
+            Map.entry("attackid", 3000),
+            Map.entry("zonename", 3002),
+            Map.entry("attackrate", 3003),
+            Map.entry("thresholdpackets", 3004),
+            Map.entry("httppath", 2007));
+
+    private FieldIds() {
+    }
+
+    /**
+     * 공통·카테고리 필드 이름 또는 별칭으로 field_id를 찾는다.
+     *
+     * @return 빈 값이면 공통 모델에 없는 이름이다. 장비 고유 필드일 수 있으므로
+     *         호출자는 {@link Parsers#columnsOf(int)}도 봐야 한다
+     */
+    public static Optional<Integer> idByName(String name) {
+        return Optional.ofNullable(BY_NAME.get(name));
+    }
+
+    /** @return 빈 값이면 공통 모델 필드가 아니다(장비 고유 필드). */
+    public static Optional<FieldMeta> metaById(int fieldId) {
+        return MODEL_FIELDS.stream().filter(f -> f.id() == fieldId).findFirst();
+    }
+}

@@ -1,10 +1,340 @@
 # schema — clips-schema
 
-로그 스키마의 단일 원천이다 (ADR-0009).
+로그 스키마의 **단일 원천**이다. 장비별 지식은 전부 여기의 **선언형 콘텐츠**로 표현한다.
+엔진 코드(ingest, journal, realtime, forwarder, data-\*)에는 장비별 분기를 두지 않는다 (ADR-0009).
 
-| 경로 | 내용 |
-|---|---|
-| `log-schema.json` | 장비별 로그 정의 원본 (159개 모듈) |
-| `generator/` | 코드 생성기 (Java): 파서 정의, 공통 모델 매핑, ClickHouse DDL, Go·Java 코드, 필드 사전 |
+작업 문서: [docs/plan/tasks/A1.md](../docs/plan/tasks/A1.md) · 계약: `registry.json`의 `contract: v0`
 
-생성 결과물의 위치와 형식은 흐름 A의 작업 문서에서 정한다.
+---
+
+## 1. 디렉터리
+
+| 경로 | 내용 | 손으로 고치는가 |
+|---|---|---|
+| `log-schema.json` | 장비별 로그 정의 **원본** (159개 모듈, 4,803개 칸) | 원칙적으로 아니다 (§3) |
+| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 10개 목록 | 예 |
+| `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
+| `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
+| `model/common-fields.json` | 1계층: 공통 필드 22개 | 예 |
+| `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
+| `model/aliases.json` | 별칭 70개 (`sip` → `src_ip` 등) | 예 |
+| `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
+| `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
+| `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 356개 | **아니다 — 생성물** |
+| `parsers/<파서>.json` | 파서 정의 4개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
+| `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
+| `dictionaries/*.json` | 코드값 사전 7개 | 예 (`module-id.json`은 생성물) |
+| `golden/<모듈>/` | 골든 테스트 입력·기대값 (10개 모듈) | **아니다 — 생성물** (§6) |
+| `generator/` | 코드 생성기 (Java) | 예 |
+| `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
+| `generator/src/generated/java/` | **생성된 Java 코드** | **아니다 — 생성물** |
+
+`schema/ddl`(ClickHouse DDL)은 **F 흐름**이 추가한다. A1 범위 밖이다.
+
+---
+
+## 2. 생성 방법
+
+```bash
+./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 15개를 다시 쓴다
+./gradlew :schema:generator:test       # 17개 테스트. 생성물이 콘텐츠와 맞는지도 본다
+```
+
+생성기는 **파일에 바로 쓰지 않고** '경로 → 내용' 지도를 먼저 만든다. 그래서
+`GeneratedArtifactsUpToDateTest`가 같은 지도를 커밋된 파일과 **바이트 단위로** 비교할 수 있다.
+콘텐츠를 고치고 `generate`를 돌리지 않으면 CI가 그 자리에서 깨진다.
+
+### 생성물을 커밋하는 이유
+
+커밋한다. 빌드 시 생성하지 않는다.
+
+1. **다른 흐름이 Java 없이 쓴다.** `ingest/go`, `journal/go`, `tools`는 Go 모듈이다. 생성물을
+   커밋하지 않으면 Go 개발자가 JDK와 Gradle을 깔고 생성기를 돌려야 import가 된다.
+2. **리뷰할 수 있다.** `field_id`가 밀렸는지, 사전 값이 바뀌었는지는 diff로 봐야 보인다.
+   콘텐츠 한 줄이 생성물 수백 줄을 바꾸는 일이 실제로 있다.
+3. **결정성을 검사할 수 있다.** 커밋된 파일이 있어야 "다시 만든 것과 같은가"를 물을 수 있다.
+
+값은 최신성 검사로 치른다 — 생성물과 콘텐츠가 어긋나면 테스트가 실패한다.
+
+### 결정성
+
+같은 콘텐츠로 두 번 돌리면 **바이트 단위로 같은 결과**가 나온다. 지키는 방법:
+
+- 반복 순서가 생성물 순서를 정하는 `Map`에는 `Map.copyOf`를 **쓰지 않는다.** java의 불변 Map은
+  반복 순서를 보장하지 않고 JVM 실행마다 섞는다. 순서를 지키는 불변 Map으로 감싼다.
+- 줄바꿈은 `\n`으로 고정한다(`%n` 금지 — 플랫폼마다 달라진다).
+- `field_id`는 **콘텐츠 선언 순서**로 부여하고 대장에 적어 둔다.
+
+---
+
+## 3. 타입 표준화
+
+원천의 타입 표기는 13가지로 섞여 있다. 표준 타입은 10가지다.
+
+| 원천 표기 | 건수 | 표준 타입 |
+|---|---|---|
+| `string` | 2,323 | `string` |
+| `숫자` | 841 | `int64` |
+| `long` | 753 | `int64` |
+| `문자열` | 535 | `string` |
+| `ip` | 107 | `ip` |
+| `country` | 89 | `country` |
+| `ip 타입` | 77 | `ip` |
+| `double` | 45 | `double` |
+| `datetime` | 22 | `timestamp` |
+| `int` | 6 | `int32` |
+| `number[]` | 2 | `int64[]` |
+| `object[]` | 1 | `string[]` |
+| `유형` | 2 | **매핑 불가 — 개별 결정 필수** |
+
+표준 타입 10가지: `string`, `int32`, `int64`, `double`, `bool`, `ip`, `country`, `timestamp`,
+`string[]`, `int64[]`. 각 타입의 Journal `Field` oneof 대응은 `types.json`의 `journal_oneof`에 있다.
+
+**매핑할 수 없는 표기는 빌드를 실패시킨다.** 조용히 `string`으로 떨어뜨리지 않는다.
+`유형` 표기 2건은 `type-overrides.json`에 근거와 함께 개별 결정을 적었고, 적지 않은 모듈에서
+같은 표기를 만나면 정규화가 예외를 던진다.
+
+원천을 직접 고치는 대신 **정규화 단계**를 거친다. 원천 수정은 범위를 좁혀 별도 커밋으로 한다
+(v0에서 한 번: `dpxIps.real_sip`의 example `0.0.0.ㅣ0` → `0.0.0.0`, 점 대신 한글 낱자 ㅣ가 든 오타).
+
+### `searchIndex`가 빈 칸 585개
+
+원천의 `searchIndex`는 옛 검색 화면의 질의 키다. 전체 4,803개 칸 중 **585개가 비어 있다.**
+
+**빈 `searchIndex`를 "검색 대상이 아니다"로 읽지 않는다.** 이름은 `fieldName`에서 가져온다.
+
+- 이름 우선순위: `searchIndex`가 있으면 그것을, 비어 있으면 `fieldName`을 쓴다.
+- 빈 칸도 **`field_id`를 받고** 장비 고유 필드로 저장·질의할 수 있다.
+- 한 모듈에 같은 이름이 둘 이상이면 `section`을 붙여 가른다(`header`/`data`).
+- 이 수가 바뀌면 `TypeNormalizationTest`가 실패한다 — 이 문서도 함께 고쳐야 한다는 뜻이다.
+
+---
+
+## 4. 공통 모델 3계층
+
+`docs/architecture.md` §4.2를 따른다.
+
+| 계층 | 수 | `field_id` 블록 | 이름 |
+|---|---|---|---|
+| 1. 공통 필드 | 22 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
+| 2. 카테고리 필드 | traffic 18, threat 8, ddos 6 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
+| 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** |
+
+- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개.
+- `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
+  `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` 7개다.
+- OCSF 경로와 평탄화 컬럼명의 대응은 각 필드의 `ocsf_path`에 적혀 있다
+  (`src_ip` ↔ `src_endpoint.ip`). OCSF에 대응이 없으면 `unmapped.<이름>`으로 둔다.
+- 변환에 실패하거나 사전에 없는 코드를 만나면 **값을 버리지 않는다.** 원래 값을
+  `raw.<칸 이름>`(`device_raw` 계층)으로 보존하고 `FLAG_PARSE_PARTIAL`을 세운다.
+
+### `field_id` 규칙
+
+**한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
+
+- 대장은 `model/field-ids.json`(생성물, 1,334개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+  번호를 묶어 둔다.
+- 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
+  `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
+- 같은 번호로 타입을 바꾸려 하면 실패한다.
+- `0`은 '미지정'이라 쓰지 않는다 (`spec/journal/record.proto`).
+
+---
+
+## 5. 파서 정의
+
+선언형 정의만 쓴다. 코드로 장비를 분기하지 않는다.
+
+| 파서 | 장비 | 포맷 |
+|---|---|---|
+| `xtg-syslog-csv-v1` | XTG, NGFW_C | Syslog(RFC 5424) 헤더 + 백틱 CSV |
+| `dpx-csv-v3` | DPX | 백틱 CSV |
+| `tg-csv-v3` | TG | 백틱 CSV |
+| `aips-leef2-v1` | AIPS, IPS | LEEF 2.0, Tab 구분 `key=value` |
+
+선택 키는 **(장비 종류, 포맷 버전, module_id)**다. `module_id`는 줄 안에 있으므로
+`module_id_column`(CSV) 또는 `module_id_source: header:eventid`(LEEF)로 읽는다.
+
+### 정규식을 쓰지 않는다
+
+정의 형식 자체가 **byte 단위 분할로만** 구현되게 설계했다 (AGENTS.md §5.6). 쓰는 연산은 셋뿐이다.
+
+1. **구분자 바이트로 가르기** — `delimiter`는 바이트 하나다(`` ` ``, `\t`, `|`).
+2. **첫 `=`를 한 번만 찾기** — LEEF의 `key=value`. 값에 `=`가 더 있어도 쪼개지 않는다.
+3. **고정 위치 읽기** — RFC 5424 헤더는 SP 6개를 세고 그 뒤를 본문으로 본다.
+
+따옴표·이스케이프는 `quote: none`, `escape: none`이다. 원천의 어느 포맷도 쓰지 않는다.
+칸 순서는 정의에 다시 적지 않고 `column_source: log_schema_field_order`로 **원천에서 가져온다** —
+같은 목록을 두 곳에 적으면 반드시 어긋난다.
+
+### 입력은 적대적이다
+
+파서가 신뢰 경계다 (docs/coding-rules.md §3.1). 정의마다 상한을 둔다:
+`max_line_bytes` 65536, `max_fields` 512, `max_field_bytes` 8192.
+상한을 넘거나 칸이 모자라면 **그 한 건만 거절하고 센다.** 거절 이유는
+`parsers/parse-rules.json`의 `reject_reasons`에 있다(`too_few_fields`, `unknown_module`, …).
+
+---
+
+## 6. 골든 테스트
+
+PoC 10개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
+`expected.json`(파싱 결과 + 공통 모델 매핑 결과)을 비교한다.
+
+샘플은 **원천 `log-schema.json`의 `example` 값에서 만든다.** 실제 고객 로그를 넣지 않는다
+(AGENTS.md §6, docs/coding-rules.md §3.5). 그래서 `input.txt`도 생성물이다 —
+example이 바뀌면 다시 만들어야 한다.
+
+```bash
+# 기대값을 다시 만든다. 사람이 diff를 읽고 커밋한다.
+./gradlew :schema:generator:test -Dclips.writeGolden=true
+./gradlew :schema:generator:test        # 다시 돌려서 통과를 확인한다
+```
+
+`-Dclips.writeGolden=true`는 파일을 쓴 뒤 **일부러 실패한다.** 자동으로 덮어쓰게 두면
+골든 테스트의 뜻이 없어진다.
+
+---
+
+## 7. 다른 흐름이 쓰는 방법
+
+### Go (D·E ingest, C journal, B·I tools)
+
+```go
+import "github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+
+schemagen.SchemaVersion            // JournalRecord.schema_version에 담는다
+schemagen.Parsers                  // []Parser — 구분자, 프레이밍, 상한
+schemagen.ModuleColumns[moduleID]  // []Column — 그 모듈의 칸 순서와 field_id
+schemagen.Modules                  // []Module, 찾기는 ModuleByID(id)
+schemagen.ModelFields              // []FieldMeta, 찾기는 FieldMetaByID(id)
+schemagen.FieldIDByName(name)      // 질의 이름 → field_id
+schemagen.StringDicts["aips_block"] // 라벨 키 사전 (IntDicts는 숫자 키)
+schemagen.CommonModel              // 공통 모델 구조체 (가변 — 재사용한다)
+```
+
+생성 코드에는 **데이터 표와 조회 함수만** 있다. 파싱 실행 코드는 없다 — D·E가 이 표를 보고
+구현한다. 외부 의존성이 없고 panic하지 않는다.
+
+`CommonModel`은 **일부러 public 가변 필드**다. 데이터 경로에서 이벤트마다 객체를 만들지 않도록
+한 개를 재사용하면서 덮어쓴다 (AGENTS.md §5.6). 포인터·맵을 쓰지 않고 "값이 담겼는가"는
+`Present` 비트마스크로 나타낸다 — `m.Has(schemagen.BitSrcIP)`로 묻고, 레코드마다 `m.Reset()`을
+부른 뒤 재사용한다. 시각은 epoch 마이크로초(UTC)다.
+
+> **열려 있는 문제:** `schema/gen/go`는 아직 루트 `go.work`에 없다. `go.work`와 CI의 Go 경로
+> 목록은 흐름 A의 담당 디렉터리 밖이라 손대지 않았다. 그래서 지금은
+> `GOWORK=off go build -C schema/gen/go ./...`로만 빌드된다.
+> **D·E가 import하려면 `go.work`의 `use`에 `./schema/gen/go`를, `.github/workflows/ci.yml`의
+> Go 경로 세 줄(build·test·vet)과 golangci-lint 줄에 `./schema/gen/go/...`를 넣어야 한다.**
+> 한 줄짜리 변경이지만 공유 파일이라 lead 또는 F 흐름이 해야 한다.
+
+### Java (F data-\*, H data-query·app-visibility-search)
+
+```java
+import dev.clipsplatform.schema.gen.FieldIds;
+import dev.clipsplatform.schema.gen.Modules;
+import dev.clipsplatform.schema.gen.Parsers;
+import dev.clipsplatform.schema.gen.Dicts;
+import dev.clipsplatform.schema.gen.CommonModel;
+```
+
+지금은 `schema:generator` 모듈 안에 있다. 생성 코드가 깨지면 빌드가 실패해야 하기 때문이다.
+**별도 모듈(`schema:model`)로 빼는 것이 맞지만 `settings.gradle.kts`가 흐름 A의 담당 디렉터리가
+아니다.** F·H가 의존하려면 그 분리가 먼저다 — 생성기 의존성(Jackson)을 함께 끌고 오지 않으려면
+특히 그렇다.
+
+### F (ClickHouse DDL)
+
+`schema/ddl`을 F가 추가한다. 입력으로 쓸 것:
+
+- `model/common-fields.json`, `model/categories.json` — 평탄화 컬럼 이름과 타입
+- `model/field-ids.json` — 컬럼 ↔ `field_id` 대응
+- `types.json`의 `journal_oneof` — 저장 타입 결정의 근거
+- `dictionaries/*.json` — ClickHouse Dictionary로 올릴 코드값 표 (`proto.json`의 `names`가
+  번호 → 라벨 방향이다)
+
+### H (질의) · J (web)
+
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(356개)다. `kind`로 가른다:
+  `common` 22, `category` 32, `alias` 70, `device` 232.
+  (`device` 232는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
+  IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
+- 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
+- `types`가 둘 이상이면 모듈마다 타입이 달라서, 질의 검증은 **그중 하나와 맞으면 통과**시켜야 한다.
+- 별칭이 장비 고유 필드 이름과 겹치면 생성기가 **빌드를 실패시킨다** — 그 이름으로 검색한
+  사용자가 엉뚱한 결과를 받기 때문이다.
+
+---
+
+## 8. F4가 남긴 미결정의 결정 (I3·I4·I5·J4)
+
+`spec/ir/examples/`의 필드 이름이 이 모델에 있는지는 `IrExampleFieldNamesTest`가 검사한다.
+`spec/`은 F4 담당이라 **읽기만 한다.**
+
+### I3 — `eq`·`in`의 대소문자 구분. 타입에 `collation`을 둘지
+
+**둔다.** `types.json`의 표준 타입마다 `default_collation`이 있고, 필드가 필요하면 덮어쓴다.
+
+| collation | 뜻 | 기본으로 쓰는 곳 |
+|---|---|---|
+| `ci` | 대소문자 구분 **안 함** | `string`, `string[]` |
+| `cs` | 대소문자 구분 **함** | `country`, 그리고 `session_id`·`attack_id` |
+| `n/a` | 해당 없음 | 숫자·`ip`·`timestamp`·`bool` |
+
+**왜 `string`의 기본이 `ci`인가:** 장비가 같은 값을 `TCP`/`tcp`, `Allow`/`ALLOW`로 섞어 보낸다.
+사용자가 `action eq "allow"`로 못 찾으면 그것이 버그로 보인다.
+**왜 `session_id`·`attack_id`는 `cs`인가:** 식별자다. 대소문자가 다르면 다른 세션이고,
+`ci`로 두면 서로 다른 식별자가 같은 것으로 묶인다.
+`country`는 `cs`이면서 `normalize: upper_ascii`다 — 저장 전에 대문자로 올리므로 구분이 무해하다.
+
+### I4 — `url`, `session_id`를 공통·카테고리 필드로 올릴지
+
+**둘 다 올린다. 계층은 다르다.**
+
+- `session_id` → **공통 필드** (22번째). traffic·threat·ddos 모두 세션을 가진다.
+  카테고리마다 같은 필드를 따로 두는 것이 더 나쁘다.
+- `url` → **`threat` 카테고리 필드.** traffic 로그(2101·2102·1020·1021)에는 URL 칸이 없다.
+  공통으로 올리면 트래픽 로그 전부에서 빈 컬럼이 된다.
+
+### I5 — `action`·`proto`·`category`·`severity`의 값이 코드값인지 라벨인지
+
+**필드마다 다르다. 섞지 않고 하나씩 정했다.**
+
+| 필드 | 타입 | 값 | 이유 |
+|---|---|---|---|
+| `action` | `string` | **라벨** (`allow`, `deny`, `detect`, `reset`, `rate_limit`, `quarantine`) | 장비마다 코드 번호가 달라서(같은 `3003`이 XTG는 '탐지', DPX·TG는 '허용') 번호를 그대로 두면 장비 중립이 깨진다 |
+| `category` | `string` | **라벨** (`traffic`, `threat`, `ddos`) | 스키마가 소유하는 닫힌 목록이다. 번호를 둘 이유가 없다 |
+| `proto` | `int32` | **코드값** (IANA 번호) | 표준 번호가 이미 있다. 번호를 주는 장비가 대부분이고 라벨을 주는 장비(AIPS)만 표로 바꾼다 |
+| `severity` | `int32` | **코드값** (0~6, OCSF `severity_id`) | 순서가 있어야 `gte`로 범위 질의를 한다. 원천은 1이 가장 높은 **역방향**이라 그대로 쓸 수 없어 변환한다 |
+
+라벨 → 표시 문자열은 web(J)이 한다. 스키마는 라벨까지만 소유한다.
+`proto`의 번호 → 라벨 방향은 `dictionaries/proto.json`의 `names`에 있다.
+
+**사전에 없는 코드는 조용히 버리지 않는다.** 그 필드를 담지 않고 원래 값을 `raw.<칸 이름>`으로
+보존하며 `FLAG_PARSE_PARTIAL`을 세운다.
+
+### J4 — `device_type`·`module_id` 코드값 사전
+
+**둘 다 만들었다.** 코드는 재사용·변경하지 않고 끝에만 추가한다. `0`은 '미지정'이라 쓰지 않는다.
+
+- `dictionaries/device-type.json` — 9개. 원천의 `device` 값에서 뽑았다.
+  `XTG, NGFW C`처럼 한 칸에 두 제품이 적힌 경우 **제품마다 코드를 따로** 준다
+  (1 XTG, 2 NGFW_C, 3 TG, 4 DPX, 5 AIPS, 6 IPS, 7 TMS, 8 MDS, 9 EPP).
+  장비 한 대의 `device_type`은 device-registry(장비 계층)가 정한다. 스키마는 코드값만 소유한다.
+- `dictionaries/module-id.json` — **생성물** 겸 할당 대장. 원천 `logId`가 숫자면 그 숫자를 그대로
+  쓴다(`traffic_allow` → 2101). 숫자가 아니면 `assigned_block_from`(1,000,000)부터 코드를 부여한다
+  (`Aips_Event`의 `logId`는 `event`라 1000004를 받았다). `assigned: true`가 부여받은 쪽이다.
+
+---
+
+## 9. 바꿀 때
+
+1. 콘텐츠(`types.json`, `model/`, `parsers/`, `dictionaries/`)를 고친다.
+2. `registry.json`의 `schema_version`을 1 올린다 (ADR-0009 §4). 이 값이 Journal 레코드에 들어간다.
+3. `./gradlew :schema:generator:generate`
+4. `./gradlew :schema:generator:test` — 생성물 최신성, `field_id` 대장, 골든, IR 예제 대조를 함께 본다
+5. 생성물 diff를 **읽고** 커밋한다. 특히 `field-ids.json`에서 번호가 밀리지 않았는지 본다.
+
+`field_id`를 중간에 끼워 넣거나, 공통·카테고리 필드의 선언 순서를 바꾸거나,
+별칭을 장비 고유 필드 이름과 겹치게 두면 테스트가 실패한다. 전부 **일부러** 실패시키는 것이다.

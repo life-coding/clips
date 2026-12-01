@@ -1,0 +1,29 @@
+{
+  "$comment": "XTG / NGFW C: Syslog(RFC 5424) 헤더 + 백틱 구분 CSV. 원천 log-schema.json의 logFormat: 'Syslog (RFC 5424) / CSV / 구분자: `(backtick)'.",
+  "id": "xtg-syslog-csv-v1",
+  "version": 1,
+  "select": {
+    "device_types": ["XTG", "NGFW_C"],
+    "format_version": "1",
+    "$comment": "선택 키는 (장비 종류, 포맷 버전, module_id)다 (docs/architecture.md §4.1). module_id는 줄 안에 있으므로 아래 module_id_column으로 읽는다."
+  },
+  "framing": {
+    "kind": "syslog_rfc5424",
+    "required": true,
+    "$comment": "'<PRI>VERSION SP TIMESTAMP SP HOSTNAME SP APP-NAME SP PROCID SP MSGID SP [STRUCTURED-DATA] SP MSG'의 MSG만 본문으로 쓴다. 헤더의 TIMESTAMP는 쓰지 않는다 — event_time은 본문의 timestamp 칸에서 가져온다(장비 시계 기준)."
+  },
+  "body": {
+    "kind": "delimited",
+    "delimiter": "`",
+    "quote": "none",
+    "escape": "none",
+    "empty_value": "absent",
+    "trailing_delimiter": "allow",
+    "column_source": "log_schema_field_order",
+    "module_id_column": 5,
+    "min_fields": 6,
+    "$comment": "column_source: 칸 순서는 log-schema.json의 fields 배열 순서다. 같은 목록을 여기에 또 적으면 반드시 어긋나므로 생성기가 원천에서 가져온다. module_id_column 5는 세 모듈(2101·2102·2201) 모두 module_flag가 6번째 칸이라 성립한다 — 생성기가 검사한다. empty_value absent: 빈 칸은 값 없음으로 보고 Field를 담지 않는다 (spec/journal/README.md §2)."
+  },
+  "limits": { "max_line_bytes": 65536, "max_fields": 512, "max_field_bytes": 8192 },
+  "default_timezone": "UTC"
+}

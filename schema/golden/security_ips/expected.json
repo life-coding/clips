@@ -1,0 +1,377 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "security_ips",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741134615000000,
+    "event_time_iso": "2025-03-05T00:30:15Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2201,
+    "schema_version": 1,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741134615",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "1",
+    "vs_name": "test",
+    "module_flag": "2201",
+    "end_time": "1741134615",
+    "action": "3001",
+    "policy_id": "53214",
+    "session_id": "4650192",
+    "source_mac": "00:0C:29:5C:2F:48",
+    "source_ip_country_code": "US",
+    "source_ip_address": "30.30.30.1",
+    "source_port": "0",
+    "destination_ip_country_code": "US",
+    "destination_ip_address": "71.71.71.1",
+    "destination_port": "0",
+    "protocol": "1",
+    "service": "FTP",
+    "vlan_id": "1",
+    "tx_interface": "mac1",
+    "rx_interface": "mac2",
+    "detect_count": "1",
+    "detect_bytes": "84",
+    "ethernet_protocol": "2048",
+    "packet_ownership": "0",
+    "offset": "0",
+    "pattern_size": "0",
+    "packet_frame_size": "98",
+    "header_size": "42",
+    "severity": "1",
+    "profile_id": "1",
+    "profile_name": "default",
+    "signature_id": "1061045702",
+    "signature_name": "test",
+    "category_id": "10000000",
+    "category_name": "Custom",
+    "csc_institution_code": "csc_code",
+    "log_id": "7478116229358551159",
+    "ips_threat_id": "0",
+    "reason": "2012",
+    "institution_code": "inst_code",
+    "csc_institution_name": "csc_name",
+    "csc_equipment_ip": "1.1.1.1"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "deny"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "30.30.30.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 0
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "US"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "71.71.71.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 0
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "US"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "test"
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "4650192"
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "test"
+    },
+    {
+      "field_id": 2001,
+      "name": "signature_id",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1061045702
+    },
+    {
+      "field_id": 2002,
+      "name": "threat_category",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Custom"
+    },
+    {
+      "field_id": 2004,
+      "name": "profile",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 2005,
+      "name": "detect_pkts",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 2006,
+      "name": "detect_bytes",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 84
+    },
+    {
+      "field_id": 102001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 102002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 102003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 102004,
+      "name": "vs_name",
+      "layer": "device",
+      "type": "string",
+      "value": "test"
+    },
+    {
+      "field_id": 102007,
+      "name": "end_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1741134615
+    },
+    {
+      "field_id": 102010,
+      "name": "policy_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 53214
+    },
+    {
+      "field_id": 102012,
+      "name": "source_mac",
+      "layer": "device",
+      "type": "string",
+      "value": "00:0C:29:5C:2F:48"
+    },
+    {
+      "field_id": 102020,
+      "name": "service",
+      "layer": "device",
+      "type": "string",
+      "value": "FTP"
+    },
+    {
+      "field_id": 102021,
+      "name": "vlan_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 102022,
+      "name": "tx_interface",
+      "layer": "device",
+      "type": "string",
+      "value": "mac1"
+    },
+    {
+      "field_id": 102023,
+      "name": "rx_interface",
+      "layer": "device",
+      "type": "string",
+      "value": "mac2"
+    },
+    {
+      "field_id": 102026,
+      "name": "ethernet_protocol",
+      "layer": "device",
+      "type": "int64",
+      "value": 2048
+    },
+    {
+      "field_id": 102027,
+      "name": "packet_ownership",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 102028,
+      "name": "offset",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 102029,
+      "name": "pattern_size",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 102031,
+      "name": "packet_frame_size",
+      "layer": "device",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 102032,
+      "name": "header_size",
+      "layer": "device",
+      "type": "int64",
+      "value": 42
+    },
+    {
+      "field_id": 102034,
+      "name": "profile_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 102038,
+      "name": "category_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 10000000
+    },
+    {
+      "field_id": 102040,
+      "name": "csc_institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "csc_code"
+    },
+    {
+      "field_id": 102041,
+      "name": "log_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 7478116229358551159
+    },
+    {
+      "field_id": 102042,
+      "name": "ips_threat_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 102044,
+      "name": "reason",
+      "layer": "device",
+      "type": "int64",
+      "value": 2012
+    },
+    {
+      "field_id": 102046,
+      "name": "institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "inst_code"
+    },
+    {
+      "field_id": 102047,
+      "name": "csc_institution_name",
+      "layer": "device",
+      "type": "string",
+      "value": "csc_name"
+    },
+    {
+      "field_id": 102049,
+      "name": "csc_equipment_ip",
+      "layer": "device",
+      "type": "ip",
+      "value": "1.1.1.1",
+      "byte_length": 4
+    }
+  ]
+}
