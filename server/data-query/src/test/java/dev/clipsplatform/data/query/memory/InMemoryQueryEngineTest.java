@@ -360,6 +360,28 @@ class InMemoryQueryEngineTest {
     }
 
     @Test
+    @DisplayName("값이 없는 차원은 null 칸으로 남는다 (집계 세 종류 모두)")
+    void missingDimensionStaysNull() throws QueryException {
+        // SampleRecords에는 user 필드가 없는 레코드가 있다. 그 레코드도 한 그룹이 되어야 하고,
+        // 차원 값은 null 칸이 된다. 응답 스키마가 null을 허용한다
+        // (spec/openapi/data-query.yaml StatsResult.rows).
+        AggregationOutcome topN =
+                aggregate(new Aggregation.TopN("user", Optional.empty(), Optional.empty(), 10));
+        assertTrue(topN.rows().stream().anyMatch(row -> row.get(0) == null),
+                "top_n에 null 차원이 없다: " + topN.rows());
+
+        AggregationOutcome grouped = aggregate(new Aggregation.GroupBy(List.of("user"),
+                List.of(Metric.count()), List.of(), 10));
+        assertTrue(grouped.rows().stream().anyMatch(row -> row.get(0) == null),
+                "group_by에 null 차원이 없다: " + grouped.rows());
+
+        AggregationOutcome series = aggregate(new Aggregation.TimeSeries(Interval.parse("1h"),
+                List.of(Metric.count()), List.of("user"), Optional.empty()));
+        assertTrue(series.rows().stream().anyMatch(row -> row.get(1) == null),
+                "time_series에 null 차원이 없다: " + series.rows());
+    }
+
+    @Test
     @DisplayName("롤업 개념이 없으므로 from_rollup은 비어 있다 (§3.9: 모르는 값을 채우지 않는다)")
     void rollupUnknown() throws QueryException {
         AggregationOutcome outcome = aggregate(new Aggregation.Count());

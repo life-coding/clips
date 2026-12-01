@@ -10,6 +10,8 @@ public final class ProblemTypes {
 
     /** 요청 모양이 명세와 다르다. */
     public static final String BAD_REQUEST = "urn:problem:common.bad-request";
+    /** 리소스가 없다. */
+    public static final String NOT_FOUND = "urn:problem:common.not-found";
     /** 서버 오류. */
     public static final String INTERNAL_ERROR = "urn:problem:common.internal-error";
     /** DSL 파싱 실패. {@code errors[].column}에 열 번호를 담는다. */

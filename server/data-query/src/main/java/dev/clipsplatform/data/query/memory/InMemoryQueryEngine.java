@@ -328,7 +328,10 @@ public final class InMemoryQueryEngine implements QueryEngine {
         }
         List<List<Object>> rows = new ArrayList<>(groups.size());
         for (Map.Entry<Object, MetricAccumulator> group : groups.entrySet()) {
-            rows.add(List.of(group.getKey(), group.getValue().value(metric)));
+            List<Object> row = new ArrayList<>(2);
+            row.add(group.getKey());
+            row.add(group.getValue().value(metric));
+            rows.add(row(row));
         }
         sortRows(rows, List.of(new AggSortKey(metric.columnName(), aggregation.effectiveOrder())),
                 List.of(aggregation.field()), List.of(metric));
@@ -355,7 +358,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
             List<Object> key = new ArrayList<>(dimensions.size() + 1);
             key.add(bucket);
             key.addAll(dimensions);
-            buckets.computeIfAbsent(List.copyOf(key), ignored -> new MetricAccumulator())
+            buckets.computeIfAbsent(row(key), ignored -> new MetricAccumulator())
                     .addAll(record, metrics);
             seriesTotals.computeIfAbsent(dimensions, ignored -> new MetricAccumulator())
                     .add(record, metrics.get(0));
@@ -374,7 +377,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
             for (Metric metric : metrics) {
                 row.add(bucket.getValue().value(metric));
             }
-            rows.add(List.copyOf(row));
+            rows.add(row(row));
         }
         // 버킷 순서대로, 같은 버킷 안에서는 차원 순서대로. 비어 있는 버킷은 넣지 않는다 (§3.8).
         rows.sort(bucketComparator(aggregation.groupBy().size()));
@@ -402,7 +405,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
             for (Metric metric : metrics) {
                 row.add(group.getValue().value(metric));
             }
-            rows.add(List.copyOf(row));
+            rows.add(row(row));
         }
         sortRows(rows, aggregation.effectiveSort(), aggregation.fields(), metrics);
         if (rows.size() > aggregation.limit()) {
@@ -487,6 +490,17 @@ public final class InMemoryQueryEngine implements QueryEngine {
             return Boolean.compare(leftFlag, rightFlag);
         }
         return left.toString().compareTo(right.toString());
+    }
+
+    /**
+     * 집계 결과 행 하나를 불변으로 감싼다.
+     *
+     * <p>{@code List.of}·{@code List.copyOf}를 쓰지 않는 이유: 값이 없는 차원은 null 칸으로 남고
+     * (아래 {@code dimensionKey}) 그 둘은 null 요소를 거절한다. 응답 스키마는 null을 허용한다
+     * (spec/openapi/data-query.yaml {@code StatsResult.rows}).
+     */
+    private static List<Object> row(List<Object> values) {
+        return Collections.unmodifiableList(new ArrayList<>(values));
     }
 
     private static List<Object> dimensionKey(MemoryRecord record, List<String> dimensions) {
