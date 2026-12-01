@@ -15,29 +15,35 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 원천 {@code log-schema.json}의 {@code example}에 실제 주소가 다시 들어오지 않게 막는다 (작업 A2).
+ * 원천 {@code log-schema.json}에 실제 주소·실명 메일이 다시 들어오지 않게 막는다 (작업 A2).
  *
- * <p>example은 장비 문서에서 온 값이라 공인 IP와 실제 도메인이 섞여 있었다. 골든 샘플·loggen이
- * 이 값으로 로그를 만들므로, 그대로 두면 저장소와 생성 데이터가 실제 조직을 가리킨다
- * (AGENTS.md §8, docs/coding-rules.md §3.5). 허용하는 값:
+ * <p>원천은 장비 문서에서 온 것이라 공인 IP, 실제 도메인, 실명 메일 주소가 섞여 있었다. 골든 샘플·loggen이
+ * example로 로그를 만들고, description·detail도 저장소에 그대로 남으므로 {@code example}뿐 아니라
+ * **모든 문자열 값**을 본다 (AGENTS.md §8, docs/coding-rules.md §3.5). 허용하는 값:
  * <ul>
  *   <li>IPv4: 문서용 RFC 5737, 사설 RFC 1918, 미지정 {@code 0.0.0.0/8}</li>
  *   <li>IPv6: 문서용 RFC 3849({@code 2001:db8::/32}), 그리고 사설 대역에 해당하는
  *       루프백·미지정·링크 로컬·ULA</li>
  *   <li>도메인: RFC 2606 {@code example.com/net/org}와 그 하위 이름</li>
+ *   <li>메일 주소: 도메인은 위와 같고, 로컬 부분은 {@link #ALLOWED_LOCAL_PARTS} 또는 {@code user<숫자>}</li>
  * </ul>
+ *
+ * <p>실명인지는 자동으로 판별하지 않는다. 대신 메일 로컬 부분을 허용 목록으로 묶는다 — 실명처럼 보이는
+ * 로컬 부분은 목록에 넣지 말고 {@code user<숫자>}로 바꾼다. 메일이 아닌 곳의 이름(사용자 ID, 호스트 이름)은
+ * 이 검사가 잡지 못한다. 사람이 리뷰에서 본다.
  *
  * <p>검사는 휴리스틱이다. 특히 도메인은 실제 TLD 전체가 아니라 {@link #REAL_TLDS}에 적은 것만 본다.
  * 원천에 파일 이름({@code credit.zip})과 시그니처 이름({@code Chulsoo.Kim})이 많고 그 꼬리가
  * 실제 TLD({@code .zip}, {@code .kim})와 겹치기 때문이다. 새 꼬리의 도메인이 들어오면 목록에 더한다.
+ * 메일 주소의 도메인은 TLD와 관계없이 예약 이름이어야 한다.
  *
  * <p>이 검사는 DNS를 조회하지 않는다. {@code InetAddress.getByName}은 리터럴이 아니면 이름
  * 해석을 시도하므로 쓰지 않고 직접 판정한다 (단위 테스트는 네트워크에 의존하지 않는다, AGENTS.md §6).
  */
-class SourceExampleAddressTest {
+class SourceAddressTest {
 
     /**
-     * 도메인으로 볼 꼬리. 원천 example에 실제로 나타났던 것(.com .net .org .kr .jp .local)과
+     * 도메인으로 볼 꼬리. 원천에 실제로 나타났던 것(.com .net .org .kr .jp .local)과
      * 흔한 gTLD·ccTLD다. {@code .local}은 RFC 6762의 특수 용도 이름이지만 RFC 2606 예약 이름이
      * 아니고, 원천에서는 실제 회사의 내부 도메인 모양으로 쓰였다.
      */
@@ -51,26 +57,35 @@ class SourceExampleAddressTest {
     /** {@code co.kr}·{@code co.jp}처럼 국가 코드 아래 두 번째 수준이 등록 단위인 경우. */
     private static final Set<String> COUNTRY_SECOND_LEVELS = Set.of("co", "ac", "go", "or", "ne", "re", "pe");
 
-    @Test
-    @DisplayName("원천 example에 문서용·사설 대역 밖의 IP와 예약 이름 밖의 도메인이 없다")
-    void sourceExamplesUseDocumentationAddresses() {
-        JsonNode root = Content.read(TestSchema.schemaDir().resolve("log-schema.json"));
-        List<String> violations = new ArrayList<>();
-        int examples = collect(root, "", violations);
+    /**
+     * 메일 로컬 부분으로 허용하는 일반 이름. 이 밖에는 {@code user<숫자>}만 허용한다.
+     * 실명처럼 보이는 이름을 여기에 더하지 않는다 (AGENTS.md §8).
+     */
+    private static final Set<String> ALLOWED_LOCAL_PARTS = Set.of("admin", "sender", "receiver");
 
-        // 걷기가 example을 하나도 못 찾으면 이 테스트는 아무것도 지키지 않고 통과한다.
-        assertTrue(examples > 1000, "example을 거의 찾지 못했다: " + examples + "개 — 원천 구조가 바뀌었나?");
-        assertTrue(violations.isEmpty(), "원천 example에 실제 주소가 있다. 문서용 값으로 바꾼다 "
-                + "(IPv4 RFC 5737, IPv6 RFC 3849, 도메인 RFC 2606): " + violations);
+    @Test
+    @DisplayName("원천의 모든 문자열에 허용 밖의 IP·도메인·메일 주소가 없다")
+    void sourceUsesDocumentationAddressesOnly() {
+        JsonNode root = Content.read(TestSchema.schemaDir().resolve("log-schema.json"));
+        Walk walk = new Walk();
+        walk.visit(root, "", "");
+
+        // 걷기가 문자열을 거의 못 찾으면 이 테스트는 아무것도 지키지 않고 통과한다.
+        assertTrue(walk.examples > 1000, "example을 거의 찾지 못했다: " + walk.examples + "개 — 원천 구조가 바뀌었나?");
+        assertTrue(walk.strings > walk.examples, "example 밖의 문자열을 보지 않았다: " + walk.strings);
+        assertTrue(walk.violations.isEmpty(), "원천에 실제 주소가 있다. 문서용 값으로 바꾼다 "
+                + "(IPv4 RFC 5737, IPv6 RFC 3849, 도메인 RFC 2606, 메일 로컬 부분 user<숫자>): " + walk.violations);
     }
 
     @Test
-    @DisplayName("검사기가 실제 주소를 잡고 문서용 주소는 통과시킨다")
+    @DisplayName("검사기가 실제 주소·허용 밖 메일을 잡고 문서용 값은 통과시킨다")
     void checkerCatchesRealAddresses() {
-        // 위반이어야 하는 값
+        // 위반이어야 하는 값. 값마다 위반이 정확히 하나다.
         for (String value : List.of("8.8.8.8", "TCP/222.108.25.77:19914->10.0.0.1:25",
-                "naver.com", "http: / www.naver.com", "a@b.co.kr", "01.cafe.ahnlab.com/x",
-                "2400:cb00:2048::1", "(30.0.0.22:51822)", "messi@ahnlab.local")) {
+                "naver.com", "http: / www.naver.com", "01.cafe.ahnlab.com/x",
+                "2400:cb00:2048::1", "(30.0.0.22:51822)", "messi@ahnlab.local",
+                "(ahnlab.co.kr->172.31.11.0)", "a@b.co.kr", "yhpark@example.com",
+                "sender@corp.internal", "예시) gildong.hong@example.net;")) {
             List<String> violations = new ArrayList<>();
             checkValue("t", "f", value, violations);
             assertEquals(1, violations.size(), "잡지 못했다: " + value + " → " + violations);
@@ -78,56 +93,92 @@ class SourceExampleAddressTest {
         // 통과해야 하는 값
         for (String value : List.of("192.0.2.1", "198.51.100.7", "203.0.113.254", "10.10.10.10",
                 "172.16.32.34", "192.168.0.1", "0.0.0.0", "912.168.10.0", "1.0.2.6a090c(Build 34)",
-                "01.cafe.example.com", "sender@example.net", "http: / www.example.org/a.zip",
+                "01.cafe.example.com", "sender@example.net", "user12@example.com;receiver@example.org",
+                "admin@mail.example.com", "http: / www.example.org/a.zip", "(example.com->172.31.11.0)",
                 "2001:db8::1", "fe80::1", "09:34:12", "00:0C:29:5C:2F:48", "credit.zip",
-                "file_db/data/11/ee/1.info", "Chulsoo.Kim", "Malware/Win32.Test")) {
+                "file_db/data/11/ee/1.info", "Chulsoo.Kim", "Malware/Win32.Test", "@ 기호만", "x@y")) {
             List<String> violations = new ArrayList<>();
             checkValue("t", "f", value, violations);
             assertTrue(violations.isEmpty(), "잘못 잡았다: " + value + " → " + violations);
         }
     }
 
-    /** 트리 전체에서 {@code example} 키를 찾아 검사하고, 찾은 수를 돌려준다. 위치는 가리지 않는다. */
-    private static int collect(JsonNode node, String path, List<String> violations) {
-        int found = 0;
-        if (node.isObject()) {
-            JsonNode example = node.get("example");
-            if (example != null && example.isTextual()) {
-                found++;
-                String fieldName = node.path("fieldName").asText("");
-                // 버전 칸의 1.0.0.15·3.6.0.1은 점 네 개짜리 숫자일 뿐 주소가 아니다.
-                if (!fieldName.toLowerCase(Locale.ROOT).contains("version")) {
-                    checkValue(path, fieldName, example.asText(), violations);
+    /** 트리를 걸으며 문자열마다 검사한다. 테스트 한 번 동안만 쓰는 가변 상태다. */
+    private static final class Walk {
+        private final List<String> violations = new ArrayList<>();
+        private int strings;
+        private int examples;
+
+        /** @param fieldName 이 노드를 감싼 가장 가까운 칸의 fieldName. 칸 밖이면 빈 문자열 */
+        void visit(JsonNode node, String path, String fieldName) {
+            if (node.isObject()) {
+                String enclosing = node.path("fieldName").asText(fieldName);
+                for (Map.Entry<String, JsonNode> entry : node.properties()) {
+                    if (entry.getKey().equals("example") && entry.getValue().isTextual()) {
+                        examples++;
+                    }
+                    visit(entry.getValue(), path + "/" + entry.getKey(), enclosing);
                 }
-            }
-            for (Map.Entry<String, JsonNode> entry : node.properties()) {
-                found += collect(entry.getValue(), path + "/" + entry.getKey(), violations);
-            }
-        } else if (node.isArray()) {
-            for (int i = 0; i < node.size(); i++) {
-                found += collect(node.get(i), path + "/" + i, violations);
+            } else if (node.isArray()) {
+                for (int i = 0; i < node.size(); i++) {
+                    visit(node.get(i), path + "/" + i, fieldName);
+                }
+            } else if (node.isTextual()) {
+                strings++;
+                checkValue(path, fieldName, node.asText(), violations);
             }
         }
-        return found;
     }
 
     private static void checkValue(String path, String fieldName, String value, List<String> violations) {
-        for (Token token : tokens(value, SourceExampleAddressTest::isHostChar)) {
-            String text = trimDots(token.text());
-            if (isPublicIpv4(text)) {
-                violations.add(path + " (" + fieldName + "): IPv4 " + text);
-            } else if (isRealDomain(text) && !isPathSegment(value, token.start())) {
-                violations.add(path + " (" + fieldName + "): 도메인 " + text);
+        String where = path + " (" + fieldName + "): ";
+        // 버전 칸의 1.0.0.15·3.6.0.1은 점 네 개짜리 숫자일 뿐 주소가 아니다. IP 검사만 건너뛴다.
+        boolean versionField = fieldName.toLowerCase(Locale.ROOT).contains("version");
+        for (Email email : emails(value)) {
+            if (!isAllowedLocalPart(email.localPart()) || !isReservedDomain(email.domain())) {
+                violations.add(where + "메일 " + email.localPart() + "@" + email.domain());
             }
         }
-        for (Token token : tokens(value, SourceExampleAddressTest::isIpv6Char)) {
+        for (Token token : tokens(value, SourceAddressTest::isHostChar)) {
+            Token host = token.trimmed();
+            if (host.text().isEmpty()) {
+                continue;
+            }
+            if (!versionField && isPublicIpv4(host.text())) {
+                violations.add(where + "IPv4 " + host.text());
+            } else if (isRealDomain(host.text()) && !isPathSegment(value, host.start())
+                    && !isMailDomain(value, host.start())) {
+                violations.add(where + "도메인 " + host.text());
+            }
+        }
+        for (Token token : tokens(value, SourceAddressTest::isIpv6Char)) {
             if (isPublicIpv6(token.text())) {
-                violations.add(path + " (" + fieldName + "): IPv6 " + token.text());
+                violations.add(where + "IPv6 " + token.text());
             }
         }
     }
 
     private record Token(String text, int start) {
+
+        /** 앞뒤의 '.'·'-'를 뗀다. 문장 끝 마침표, {@code host->ip}의 화살표가 토큰에 붙기 때문이다. */
+        Token trimmed() {
+            int from = 0;
+            int to = text.length();
+            while (from < to && isEdge(text.charAt(from))) {
+                from++;
+            }
+            while (to > from && isEdge(text.charAt(to - 1))) {
+                to--;
+            }
+            return new Token(text.substring(from, to), start + from);
+        }
+
+        private static boolean isEdge(char c) {
+            return c == '.' || c == '-';
+        }
+    }
+
+    private record Email(String localPart, String domain) {
     }
 
     private interface CharClass {
@@ -152,6 +203,42 @@ class SourceExampleAddressTest {
         return tokens;
     }
 
+    /**
+     * {@code 로컬@도메인}을 찾는다. 양쪽이 비었거나 도메인에 점이 없으면 메일 주소로 보지 않는다
+     * ({@code "@ 기호만"}, {@code x@y}).
+     */
+    private static List<Email> emails(String value) {
+        List<Email> emails = new ArrayList<>();
+        for (int at = value.indexOf('@'); at >= 0; at = value.indexOf('@', at + 1)) {
+            int from = at;
+            while (from > 0 && isLocalChar(value.charAt(from - 1))) {
+                from--;
+            }
+            int to = at + 1;
+            while (to < value.length() && isHostChar(value.charAt(to))) {
+                to++;
+            }
+            String local = value.substring(from, at);
+            String domain = new Token(value.substring(at + 1, to), at + 1).trimmed().text();
+            if (!local.isEmpty() && domain.contains(".")) {
+                emails.add(new Email(local, domain));
+            }
+        }
+        return emails;
+    }
+
+    private static boolean isAllowedLocalPart(String local) {
+        if (ALLOWED_LOCAL_PARTS.contains(local)) {
+            return true;
+        }
+        return local.length() > "user".length() && local.startsWith("user")
+                && local.substring("user".length()).chars().allMatch(c -> c >= '0' && c <= '9');
+    }
+
+    private static boolean isLocalChar(char c) {
+        return isHostChar(c) || c == '_' || c == '%' || c == '+';
+    }
+
     private static boolean isHostChar(char c) {
         return c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '.' || c == '-';
     }
@@ -160,25 +247,17 @@ class SourceExampleAddressTest {
         return c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F' || c == ':';
     }
 
-    /** 문장 끝 마침표 같은 앞뒤 점을 뗀다. */
-    private static String trimDots(String text) {
-        int from = 0;
-        int to = text.length();
-        while (from < to && text.charAt(from) == '.') {
-            from++;
-        }
-        while (to > from && text.charAt(to - 1) == '.') {
-            to--;
-        }
-        return text.substring(from, to);
-    }
-
     /**
      * 토큰이 경로 조각인가. {@code a/b/1.info}의 {@code 1.info}는 파일 이름이지 호스트가 아니다.
      * {@code //} 뒤({@code http://host})와 {@code "http: / host"}처럼 공백 뒤는 호스트로 본다.
      */
     private static boolean isPathSegment(String value, int start) {
         return start > 0 && value.charAt(start - 1) == '/' && !(start > 1 && value.charAt(start - 2) == '/');
+    }
+
+    /** 메일 주소의 도메인 자리인가. 그 도메인은 메일 검사가 한 번만 보고한다. */
+    private static boolean isMailDomain(String value, int start) {
+        return start > 0 && value.charAt(start - 1) == '@';
     }
 
     /** 점 네 개짜리 IPv4이고 허용 대역 밖이면 참. {@code 912.168.10.0}처럼 범위 밖 숫자는 IP가 아니다. */
@@ -210,13 +289,22 @@ class SourceExampleAddressTest {
         return !allowed;
     }
 
-    /**
-     * 실제 TLD로 끝나는 이름이고 RFC 2606 예약 이름이 아니면 참.
-     * 등록 단위(예: {@code ahnlab.com}, {@code sbs.co.kr})를 떼어 예약 이름과 비교한다.
-     */
+    /** 실제 TLD로 끝나는 이름이고 RFC 2606 예약 이름이 아니면 참. */
     static boolean isRealDomain(String text) {
         String[] labels = text.toLowerCase(Locale.ROOT).split("\\.", -1);
         if (labels.length < 2 || !REAL_TLDS.contains(labels[labels.length - 1])) {
+            return false;
+        }
+        return !isReservedDomain(text);
+    }
+
+    /**
+     * 등록 단위(예: {@code ahnlab.com}, {@code sbs.co.kr})를 떼어 RFC 2606 예약 이름인지 본다.
+     * 빈 라벨이 있으면 올바른 이름이 아니므로 거짓이다.
+     */
+    static boolean isReservedDomain(String text) {
+        String[] labels = text.toLowerCase(Locale.ROOT).split("\\.", -1);
+        if (labels.length < 2) {
             return false;
         }
         for (String label : labels) {
@@ -230,7 +318,7 @@ class SourceExampleAddressTest {
         String registrable = countrySecondLevel
                 ? labels[n - 3] + "." + labels[n - 2] + "." + labels[n - 1]
                 : labels[n - 2] + "." + labels[n - 1];
-        return !RESERVED_DOMAINS.contains(registrable);
+        return RESERVED_DOMAINS.contains(registrable);
     }
 
     /**
