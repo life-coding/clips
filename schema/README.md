@@ -28,7 +28,7 @@
 | `golden/<모듈>/` | 골든 테스트 입력·기대값 (10개 모듈) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
-| `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`만 손으로 고친다) |
+| `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`·`src/test`만 손으로 고친다) |
 
 `schema/ddl`(ClickHouse DDL)은 **F 흐름**이 추가한다. A1 범위 밖이다.
 
@@ -37,9 +37,9 @@
 ## 2. 생성 방법
 
 ```bash
-./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 15개를 다시 쓴다
+./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 16개를 다시 쓴다
 ./gradlew :schema:generator:test       # 19개 테스트. 생성물이 콘텐츠와 맞는지도 본다
-./gradlew :schema:model:build          # 생성 Java를 컴파일한다. 생성물이 깨지면 여기서 실패한다
+./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
 생성기는 **파일에 바로 쓰지 않고** '경로 → 내용' 지도를 먼저 만든다. 그래서
@@ -264,6 +264,28 @@ import dev.clipsplatform.schema.gen.CommonModel;
 `:schema:model`(디렉터리 `schema/gen/java`)은 **생성 Java만 담고 외부 의존성이 0**이다. 데이터 경로에
 들어가는 코드라 생성기 의존성(Jackson)을 끌고 가지 않도록 `schema:generator`에서 분리했다(A2).
 `schema:generator`에 의존하지 않는다. 생성 코드가 깨지면 `:schema:model` 컴파일이 실패한다.
+
+#### 클래스패스 리소스 (`field-index.json` 등)
+
+`:schema:model` jar에는 콘텐츠 JSON 3개가 **클래스패스 리소스**로 들어 있다. 경로 상수는
+`SchemaResources` 한 곳에 있다(생성물. 목록의 출처는 생성기의 `JavaEmitter.CLASSPATH_RESOURCES`).
+
+| 상수 | 클래스패스 경로 | 원본 |
+|---|---|---|
+| `SchemaResources.FIELD_INDEX` | `schema/model/field-index.json` | `schema/model/field-index.json` |
+| `SchemaResources.MODULE_ID` | `schema/dictionaries/module-id.json` | `schema/dictionaries/module-id.json` |
+| `SchemaResources.DEVICE_TYPE` | `schema/dictionaries/device-type.json` | `schema/dictionaries/device-type.json` |
+
+```java
+try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
+    // JSON 파싱은 쓰는 쪽 몫이다 — :schema:model은 외부 의존성이 0이다.
+}
+```
+
+- 빌드(`processResources`)가 **원본 경로에서** 가져와 넣는다. 모듈 안에 복사본을 두지 않는다.
+- `open`은 상수가 아닌 경로를 거절한다. 임의 경로를 읽는 통로로 쓰지 않는다.
+- `SchemaResourcesTest`가 상수 전부가 클래스패스에 있고 원본과 바이트 단위로 같은지 본다.
+  리소스를 더하려면 `JavaEmitter.CLASSPATH_RESOURCES`와 `schema/gen/java/build.gradle.kts`를 함께 고친다.
 
 ### F (ClickHouse DDL)
 
