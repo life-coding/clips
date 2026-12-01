@@ -1,0 +1,137 @@
+package dev.clipsplatform.app.visibility.search;
+
+// 실제 응답을 spec/openapi/의 원본 스키마와 대조한다 (H1 완료 기준).
+//
+// 이 테스트가 막는 것: 응답에 명세에 없는 멤버를 넣거나, 필수 멤버를 빠뜨리거나, 타입을 바꾸는 것.
+// spec/을 고치지 않고 구현만 바꾸면 여기서 걸린다.
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonObject;
+import java.util.List;
+import java.util.Map;
+import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Test;
+
+class OpenApiContractTest {
+
+    private final OpenApiSchema spec = new OpenApiSchema();
+    private final QueryApi api = ApiFixture.api();
+
+    @Test
+    @DisplayName("검색 응답이 SearchResponse와 맞는다")
+    void searchResponse() {
+        JsonObject response = ApiFixture.post(api, "/api/v1/logs/search",
+                "{\"dsl\":\"action = deny\",\"time_range\":" + ApiFixture.dayRange() + "}");
+        assertConforms("SearchResponse", response);
+    }
+
+    @Test
+    @DisplayName("투영과 정렬을 준 검색 응답도 맞는다")
+    void searchResponseWithProjection() {
+        JsonObject response = ApiFixture.post(api, "/api/v1/logs/search",
+                "{\"dsl\":\"\",\"time_range\":" + ApiFixture.dayRange()
+                        + ",\"sort\":[{\"field\":\"event_time\",\"order\":\"asc\"}]"
+                        + ",\"fields\":[\"action\",\"src_ip\"],\"limit\":2}");
+        assertConforms("SearchResponse", response);
+    }
+
+    @Test
+    @DisplayName("통계 응답이 집계 종류마다 StatsResponse와 맞는다")
+    void statsResponses() {
+        List<String> aggregations = List.of(
+                "{\"kind\":\"count\"}",
+                "{\"kind\":\"distinct_count\",\"field\":\"src_ip\"}",
+                "{\"kind\":\"top_n\",\"field\":\"action\",\"limit\":5}",
+                "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"}]}",
+                "{\"kind\":\"group_by\",\"fields\":[\"action\",\"proto\"],"
+                        + "\"metrics\":[{\"op\":\"sum\",\"field\":\"bytes\"}],\"limit\":10}");
+        for (String aggregation : aggregations) {
+            JsonObject response = ApiFixture.post(api, "/api/v1/stats/query",
+                    "{\"time_range\":" + ApiFixture.dayRange() + ",\"aggregation\":" + aggregation + "}");
+            assertConforms("StatsResponse", response);
+        }
+    }
+
+    @Test
+    @DisplayName("비교 응답이 CompareResponse와 맞는다 (성공·미등록 둘 다)")
+    void compareResponses() {
+        String body = "{\"kind\":\"search\",\"engines\":[\"" + ApiFixture.PRIMARY_ENGINE + "\",\""
+                + ApiFixture.SECONDARY_ENGINE + "\"],\"request\":{\"dsl\":\"\",\"time_range\":"
+                + ApiFixture.dayRange() + "}}";
+        assertConforms("CompareResponse", ApiFixture.post(api, "/api/v1/query/compare", body));
+        // 한쪽 엔진이 없을 때의 응답도 같은 스키마를 지켜야 한다.
+        assertConforms("CompareResponse",
+                ApiFixture.post(ApiFixture.apiWithOneEngine(), "/api/v1/query/compare", body));
+    }
+
+    @Test
+    @DisplayName("필드 목록 응답이 FieldListResponse와 맞는다")
+    void fieldListResponse() {
+        ApiResponse response = api.handle(ApiRequest.get("/api/v1/logs/fields",
+                Map.of("limit", List.of("3"))));
+        assertConforms("FieldListResponse", ApiFixture.parse(response.body()));
+    }
+
+    @Test
+    @DisplayName("오류 응답이 common.yaml의 Problem과 맞는다")
+    void problemResponses() {
+        // 유형별로 모양이 달라지지 않는지 본다. errors[]가 있는 것과 없는 것을 함께 본다.
+        List<String> badBodies = List.of(
+                "{}",
+                "{\"dsl\":\"action = deny\"}",
+                "{\"dsl\":\"action = deny AND\",\"time_range\":" + ApiFixture.dayRange() + "}",
+                "{\"dsl\":\"no_such_field = 1\",\"time_range\":" + ApiFixture.dayRange() + "}",
+                "{\"ir\":{},\"dsl\":\"\",\"time_range\":" + ApiFixture.dayRange() + "}");
+        for (String body : badBodies) {
+            ApiResponse response = api.handle(ApiRequest.post("/api/v1/logs/search", body));
+            assertTrue(response.status() >= 400, "오류가 아니다: " + body);
+            assertEquals(ApiResponse.PROBLEM_JSON, response.contentType());
+            assertProblemConforms(ApiFixture.parse(response.body()));
+        }
+    }
+
+    @Test
+    @DisplayName("응답의 status와 Problem.status가 같다")
+    void problemStatusMatchesResponse() {
+        ApiResponse response = api.handle(ApiRequest.post("/api/v1/logs/search", "{}"));
+        assertEquals(response.status(), JsonAt.number(ApiFixture.parse(response.body()), "/status"));
+    }
+
+    @Test
+    @DisplayName("대조기 자체가 어긋남을 실제로 잡는다 (통과만 하는 테스트가 아니다)")
+    void checkerDetectsViolations() {
+        // 명세에 없는 멤버
+        assertFalse(spec.violations("SearchResponse",
+                ApiFixture.parse("{\"meta\":{},\"rows\":[],\"page\":{},\"extra\":1}")).isEmpty());
+        // 필수 멤버 누락
+        assertFalse(spec.violations("SearchResponse", ApiFixture.parse("{\"rows\":[]}")).isEmpty());
+        // 타입 불일치
+        assertFalse(spec.violations("SearchResponse",
+                ApiFixture.parse("{\"meta\":{},\"rows\":{},\"page\":{}}")).isEmpty());
+        // 열거에 없는 값
+        assertFalse(spec.violationsInCommon("TimeRange",
+                ApiFixture.parse("{\"field\":\"made_up\",\"from\":\"x\",\"to\":\"y\"}")).isEmpty());
+        // null은 허용되지 않는 자리에 null
+        assertFalse(spec.violations("StatsColumn",
+                ApiFixture.parse("{\"name\":null,\"role\":\"metric\"}")).isEmpty());
+        // 맞는 것은 통과한다
+        assertTrue(spec.violations("StatsColumn",
+                ApiFixture.parse("{\"name\":\"count\",\"role\":\"metric\"}")).isEmpty());
+    }
+
+    private void assertConforms(String schemaName, Json value) {
+        List<String> violations = spec.violations(schemaName, value);
+        assertTrue(violations.isEmpty(),
+                schemaName + "이(가) 명세와 다르다: " + violations + "\n응답: " + value.toJson());
+    }
+
+    /** {@code Problem}은 common.yaml에 있다. data-query.yaml의 이름 공간에는 없다. */
+    private void assertProblemConforms(Json value) {
+        List<String> violations = spec.violationsInCommon("Problem", value);
+        assertTrue(violations.isEmpty(), "Problem이 명세와 다르다: " + violations + "\n응답: " + value.toJson());
+    }
+}
