@@ -67,8 +67,9 @@ public interface StoreWriter extends AutoCloseable {
      *
      * <p>이 메서드가 {@link WriteStatus#OK}로 돌아오면, {@code durableNextOffset}까지는
      * **프로세스가 죽어도 조회된다**는 뜻이다. 그보다 앞을 돌려주면 런너는 거기까지만 커밋한다
-     * (버퍼에 들고 있는 구현은 {@code batch.firstOffset()}을 돌려주고, 나중에
-     * {@link #flush()}에서 올린다).
+     * (버퍼에 들고 있는 구현은 **아직 지속되지 않은 가장 앞 레코드의 offset**을 돌려주고,
+     * 나중에 {@link #flush()}에서 올린다. 버퍼가 이 배치만 들고 있으면 그 값은
+     * {@code batch.firstOffset()}이지만, 앞 배치가 아직 버퍼에 있으면 그 배치의 시작이다 — §5).
      */
     WriteResult write(RecordBatch batch) throws StoreWriteException;
 
@@ -159,6 +160,58 @@ public interface FieldCursor {
     /** IPv4는 4바이트, IPv6는 16바이트. 네트워크 바이트 순서. */
     byte[] ipValue();
     long timestampMicrosValue();
+
+    // --- 목록 값 (§8 추가 변경. Go `Field.StrList`·`Field.IntList`와 같은 값) ---
+    //
+    // 목록을 List로 만들어 돌려주지 않고 크기와 인덱스로 읽는다. 이벤트마다 객체를
+    // 만들지 않는다는 규칙(AGENTS.md §5.6) 때문이다. 원소 순서는 레코드에 적힌 순서다.
+    //
+    // 기본 구현은 예외를 던진다. 0이나 빈 목록을 돌려주면 목록을 읽지 못하는 옛 구현이
+    // 값을 **조용히 잃는다** — 이 경계가 막으려는 바로 그것이다.
+
+    /**
+     * {@link FieldType#STRING_LIST} 값의 원소 수 (Go {@code len(Field.StrList)}).
+     *
+     * @throws IllegalStateException 현재 필드가 {@code STRING_LIST}가 아니다
+     * @throws UnsupportedOperationException 구현이 목록 값을 지원하지 않는다(기본 구현)
+     */
+    default int stringListSize() {
+        throw new UnsupportedOperationException("stringListSize");
+    }
+
+    /**
+     * {@link FieldType#STRING_LIST} 값의 {@code index}번째 원소 (Go {@code Field.StrList[index]}, UTF-8).
+     *
+     * <p>돌려준 값은 다음 {@link #next()}까지만 유효하다. 보관하려면 복사한다.
+     *
+     * @throws IndexOutOfBoundsException {@code index < 0 || index >= stringListSize()}
+     * @throws IllegalStateException 현재 필드가 {@code STRING_LIST}가 아니다
+     * @throws UnsupportedOperationException 구현이 목록 값을 지원하지 않는다(기본 구현)
+     */
+    default CharSequence stringListValue(int index) {
+        throw new UnsupportedOperationException("stringListValue");
+    }
+
+    /**
+     * {@link FieldType#INT64_LIST} 값의 원소 수 (Go {@code len(Field.IntList)}).
+     *
+     * @throws IllegalStateException 현재 필드가 {@code INT64_LIST}가 아니다
+     * @throws UnsupportedOperationException 구현이 목록 값을 지원하지 않는다(기본 구현)
+     */
+    default int int64ListSize() {
+        throw new UnsupportedOperationException("int64ListSize");
+    }
+
+    /**
+     * {@link FieldType#INT64_LIST} 값의 {@code index}번째 원소 (Go {@code Field.IntList[index]}).
+     *
+     * @throws IndexOutOfBoundsException {@code index < 0 || index >= int64ListSize()}
+     * @throws IllegalStateException 현재 필드가 {@code INT64_LIST}가 아니다
+     * @throws UnsupportedOperationException 구현이 목록 값을 지원하지 않는다(기본 구현)
+     */
+    default long int64ListValue(int index) {
+        throw new UnsupportedOperationException("int64ListValue");
+    }
 }
 
 public enum FieldType { STRING, INT64, DOUBLE, BOOL, IP, TIMESTAMP, STRING_LIST, INT64_LIST }
@@ -365,7 +418,7 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
 | 상황 | `WriteResult` | 런너가 할 일 |
 |---|---|---|
 | 모두 저장했다 | `OK`, `durableNextOffset = batch.nextOffset` | 그 값으로 커밋 |
-| 버퍼에만 넣었다 | `OK`, `durableNextOffset = batch.firstOffset` | 커밋하지 않는다. 다음 `flush()` 결과로 커밋 |
+| 버퍼에만 넣었다 | `OK`, `durableNextOffset` = **아직 지속되지 않은 가장 앞 레코드의 offset** (버퍼가 이 배치만 들고 있으면 `batch.firstOffset`, 앞 배치도 버퍼에 남아 있으면 그 배치의 시작) | 그 값까지만 커밋할 수 있다(그 앞은 이미 지속됨). 버퍼에 든 구간은 커밋하지 않고 다음 `flush()` 결과로 커밋 |
 | 저장소가 일시적으로 안 된다 (연결 끊김, 과부하, 디스크 일시 부족) | `RETRY` + `retryAfterMillis` | **커밋하지 않는다.** 기다렸다 같은 배치를 다시 준다. 지수 백오프, 상한은 설정값 |
 | 일부 레코드가 영구히 안 된다 (필드 타입 불일치, 크기 초과) | `PARTIAL` + `rejected[]` | 거절된 레코드를 **격리 로그와 메트릭**에 남기고 `durableNextOffset`까지 커밋 |
 | 예외를 던졌다 (`StoreWriteException`) | – | `RETRY`와 같이 다룬다. 커밋하지 않는다 |

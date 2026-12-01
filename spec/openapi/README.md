@@ -13,6 +13,7 @@
 | [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/dictionaries{,/{name}}` | H(구현), J, I |
 | [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
+| [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
 그 자리를 `object` + `x-json-schema`로만 둔다. 두 곳에 적으면 반드시 어긋난다.
@@ -168,9 +169,10 @@
 | H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3 |
 | B (loggen) | `ingest.yaml`의 본문으로 보낸다. 기본 경로를 `/api/v1/ingest/raw`로 바꾼다 |
 | F, G | `/internal/metrics`의 `io.store_*`, `stages[]`의 `store_insert`를 노출 |
+| G | `remote-query.yaml` 양쪽 구현(store-lucene의 조회 API, server의 원격 어댑터) |
 | C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
 | D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현 |
-| I (bench) | `meta.took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen` |
+| I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen`. 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
 
 **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다. `/internal/`은
@@ -189,6 +191,8 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 | O5 | 사전 `display_name`·프리셋의 **다국어(ko/en)** | `display_name`은 언어 하나(콘텐츠에 적힌 그대로). 언어별 자리를 미리 두지 않았다 — 나중에 선택 필드(예: `display_names: {ko, en}`)를 더해도 추가 변경이다 | 단계 2 web i18n 설계 시. A(콘텐츠)와 함께 |
 | O6 | HTTP 수집의 **중복 제거 키**(요청·줄 단위 멱등성) | 전달 보장은 최소 한 번. 응답 전에 연결이 끊겨 다시 보내면 중복이 생길 수 있다 | 단계 2 Edge·외부 송신기 연동 설계 시 |
 | O7 | HTTP 수집에서 **UTF-8이 아닌 원본**(CP949 등)을 싣는 방법 | `raw`는 JSON 문자열(UTF-8)만 받는다. 송신자가 변환한다 | D1·E1이 실제 장비 인코딩을 확인할 때. 필요하면 선택 멤버(예: `raw_base64`)를 더한다 |
+| O8 | 원격 조회 스트림(remote-query.yaml)의 **전송 최적화** — 압축(gzip), HTTP/2, 바이너리 행 형식 | v0는 압축 없는 NDJSON. 줄 형식은 키 하나짜리 객체라 새 줄 종류·새 형식을 추가로 더할 수 있다 | G1·I1이 측정해 직렬화·전송 비용이 `took_ms`와 `store_took_ms`의 차이를 지배하면. G가 제안한다 |
+| O9 | 원격 조회 API에 `poc` 태그를 달지 | **달지 않았다.** 저장소 이름에 묶지 않은 내부 계약이고, `/internal/`은 이미 외부 문서에서 빠진다. 단계 2에서 Lucene이 빠져도 계약은 다음 저장소 프로세스의 자리로 남는다 | 단계 2 저장소 결정 후. 저장소 프로세스가 하나도 남지 않으면 그때 제거한다(구현이 없는 내부 경로라 외부 호환 문제가 없다) |
 
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.
