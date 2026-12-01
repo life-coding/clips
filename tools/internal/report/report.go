@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"io"
 	"time"
+
+	"github.com/life-coding/clips/tools/internal/send"
 )
 
 // SchemaVersion은 리포트 형식의 버전이다. 필드 추가는 올리지 않고, 이름·단위·
@@ -50,6 +52,10 @@ type Load struct {
 	GeneratedBytesTotal  int64    `json:"generated_bytes_total"`
 	SendErrorsTotal      int64    `json:"send_errors_total"`
 	BytesPerEvent        *float64 `json:"bytes_per_event"`
+
+	// HTTP는 HTTP 수집 응답에서 읽은 전달 결과다 (spec/openapi/ingest.yaml IngestResult).
+	// 대상이 HTTP가 아니면 null이다. 필드 추가라 SchemaVersion을 올리지 않는다.
+	HTTP *send.DeliveryStats `json:"http"`
 }
 
 // Sink는 수신 측 측정값이다. bench가 logsink를 띄우지 않으면 null이다.

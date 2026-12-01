@@ -11,6 +11,7 @@ import (
 
 	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/gen"
+	"github.com/life-coding/clips/tools/internal/ingestapi"
 	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
 )
@@ -37,6 +38,12 @@ type options struct {
 	httpScheme string
 	httpPath   string
 	httpBody   string
+	httpGzip   bool
+
+	httpMaxRequestBytes int
+	httpMaxLines        int
+	httpMaxLineBytes    int
+	httpRetryBuffer     int
 
 	seed      uint64
 	workers   int
@@ -90,8 +97,19 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.tlsCAFile, "tls-ca", "", "TLS 대상 인증서를 검증할 CA PEM 파일. 비우면 시스템 신뢰 저장소")
 	fs.StringVar(&o.tlsName, "tls-server-name", "", "TLS 인증서에서 확인할 이름. 비우면 --addr의 호스트")
 	fs.StringVar(&o.httpScheme, "http-scheme", "http", "HTTP 전송 스킴 (http 또는 https)")
-	fs.StringVar(&o.httpPath, "http-path", "/api/v1/logs", "HTTP 전송 경로")
-	fs.StringVar(&o.httpBody, "http-body", string(send.BodyRawNDJSON), fmt.Sprintf("HTTP 본문 형식 %v", send.BodyKinds))
+	fs.StringVar(&o.httpPath, "http-path", ingestapi.Path, "HTTP 수집 경로 (spec/openapi/ingest.yaml)")
+	fs.StringVar(&o.httpBody, "http-body", string(send.BodyRawNDJSON), fmt.Sprintf("HTTP 본문 형식 %v.\n"+
+		"%s가 계약(NDJSON {\"raw\":...})이다. %s(text/plain 줄)는 계약 밖이라 계약을 따르는 대상은 415로 거절한다",
+		send.BodyKinds, send.BodyRawNDJSON, send.BodyLines))
+	fs.BoolVar(&o.httpGzip, "http-gzip", false, "HTTP 본문을 gzip으로 압축한다 (Content-Encoding: gzip)")
+	fs.IntVar(&o.httpMaxRequestBytes, "http-max-request-bytes", ingestapi.DefaultMaxRequestBytes,
+		"요청 하나의 본문 상한(압축 전). 대상의 data.ingest.http.max_request_bytes에 맞춘다")
+	fs.IntVar(&o.httpMaxLines, "http-max-lines", ingestapi.DefaultMaxLines,
+		"요청 하나의 줄 수 상한. 대상의 data.ingest.http.max_lines에 맞춘다")
+	fs.IntVar(&o.httpMaxLineBytes, "http-max-line-bytes", ingestapi.DefaultMaxLineBytes,
+		"줄 하나(JSON 줄 전체)의 상한. 넘는 줄은 보내지 않고 센다 (data.ingest.http.max_line_bytes)")
+	fs.IntVar(&o.httpRetryBuffer, "http-retry-buffer", send.DefaultRetryBufferBytes,
+		"워커 하나의 재시도 대기 버퍼 상한(바이트). 429·503 동안 넘친 줄은 버리고 센다")
 
 	fs.Uint64Var(&o.seed, "seed", 1, "난수 시드. 같은 시드·같은 --workers면 같은 데이터가 나온다")
 	fs.IntVar(&o.workers, "workers", 1, "생성·전송 워커 수. --out은 1만 쓴다")

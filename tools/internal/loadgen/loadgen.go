@@ -109,6 +109,8 @@ type Runner struct {
 	targetEPS epsHolder
 
 	counters metrics.Counters
+	// delivery는 HTTP 전송의 응답 결과다. 워커들의 Sink가 함께 쓴다.
+	delivery send.Delivery
 	rate     metrics.Rate
 	seq      seqCounter
 }
@@ -142,6 +144,10 @@ func (r *Runner) Start(ctx context.Context, cfg Config) error {
 	}
 	r.mu.Unlock()
 
+	// HTTP Sink들이 응답 결과를 한곳에 모으게 한다. 열기 전에 비워야 이전 실행의
+	// 값이 섞이지 않는다.
+	r.delivery.Reset()
+	cfg.Target.Delivery = &r.delivery
 	sinks, err := openSinks(ctx, cfg)
 	if err != nil {
 		r.mu.Lock()
@@ -264,6 +270,7 @@ func (r *Runner) monitor(ctx context.Context, wg *sync.WaitGroup, sinks []send.S
 }
 
 func (r *Runner) finish(sinks []send.Sink) {
+	r.flushSinks(sinks)
 	var closeErr error
 	for _, s := range sinks {
 		if s == nil {
@@ -289,6 +296,33 @@ func (r *Runner) finish(sinks []send.Sink) {
 	if r.state != opsapi.StateError {
 		r.state = opsapi.StateStopped
 	}
+}
+
+// flushSinks는 재시도 버퍼를 든 Sink(HTTP)에 남은 줄을 보내고 그 수를 센다.
+//
+// 워커가 모두 끝난 뒤에만 부른다 — Sink는 스레드 안전하지 않다. Sink마다 goroutine
+// 하나가 맡으므로 한 Sink를 두 곳에서 만지지 않는다. Retry-After를 기다려야 할 수
+// 있어 Sink들을 동시에 비운다(워커 수 × 대기 시간이 되지 않게).
+func (r *Runner) flushSinks(sinks []send.Sink) {
+	var wg sync.WaitGroup
+	for _, s := range sinks {
+		f, ok := s.(send.Flusher)
+		if !ok {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			ctx, cancel := context.WithTimeout(context.Background(), f.DrainTimeout())
+			defer cancel()
+			events, bytes, err := f.Flush(ctx)
+			r.counters.Add(events, bytes)
+			if err != nil {
+				r.counters.AddSendError()
+			}
+		}()
+	}
+	wg.Wait()
 }
 
 func (r *Runner) setState(s opsapi.State) {

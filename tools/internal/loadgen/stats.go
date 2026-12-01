@@ -31,6 +31,9 @@ type Stats struct {
 	Bytes      int64
 	SendErrors int64
 
+	// HTTP는 HTTP 수집 응답에서 읽은 결과다. 대상이 HTTP가 아니면 nil이다.
+	HTTP *send.DeliveryStats
+
 	StartedAt time.Time
 	Elapsed   time.Duration
 	Duration  time.Duration
@@ -59,6 +62,10 @@ func (r *Runner) Snapshot() Stats {
 		Error:      runErr,
 		Modules:    cfg.APIModules,
 		Target:     apiTarget(cfg.Target),
+	}
+	if cfg.Target.Kind == send.KindHTTP {
+		d := r.delivery.Snapshot()
+		s.HTTP = &d
 	}
 	s.ActualEPS, s.ActualEPSValid = r.rate.PerSecond()
 	if !started.IsZero() {
