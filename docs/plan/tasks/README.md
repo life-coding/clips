@@ -20,12 +20,16 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C1](C1.md) | Journal v0 | C. journal | 완료 | #25 |
 | [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | 완료 | #22 |
 | [J1](J1.md) | PoC 콘솔 | J. poc-console | 완료 | #18 |
-| A2 | `schema:model` 분리, 원천 정리, 필드번호 대조 | A. schema | **문서 미작성** | – |
+| [A2](A2.md) | `schema:model` 분리, 원천 example 정리 | A. schema | 대기 | – |
+| [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 대기 | – |
 | D1 | ingest-go 스파이크 | D. ingest-go | **문서 미작성** | – |
 | E1 | ingest-java 스파이크 | E. ingest-java | **문서 미작성** | – |
 | F9 | ClickHouse DDL + `ClickHouseEngine` | F. store-ch | **문서 미작성** | – |
 | G1 | store-lucene + `LuceneEngine` | G. store-lucene | **문서 미작성** | – |
 | I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
+| S1 | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | **문서 미작성** | – |
+| H2 | `logs/fields`의 `device_type`·`module_id` 필터 연결 (A1 사전) | H. server-query | **문서 미작성** | – |
+| J2 | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | **문서 미작성** | – |
 
 기반(F1~F8)과 단계 1의 1차(A·B·C·H·J)가 끝났다. `origin/develop`에 전부 들어가 있다.
 
@@ -49,7 +53,7 @@ PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 아직 �
 |---|---|---|
 | 1 | **`dpxIps`·`tgIps`의 `severity` 코드표** — A1이 `security_ips`와 같다(1=최고)고 **가정**해 매핑했다. 원천에 코드표가 없다 | **틀리면 위험도가 뒤집힌다.** 심각한 공격이 낮은 등급으로 보인다. 장비 문서로 확인해야 한다 |
 | 2 | `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
-| 3 | `device_type` 코드 사전, `Aips_Event`의 숫자 `module_id` | B1·H1이 둘 다 막혔다. A2에서 정한다 |
+| 3 | ~~`device_type` 코드 사전, `Aips_Event`의 숫자 `module_id`~~ | **A1이 이미 정했다**(`schema/dictionaries/device-type.json` 9개, `Aips_Event` = 1000004). 남은 일은 연결뿐이다: H1 `logs/fields` 필터(H2), loggen 제어 API(B 후속) |
 | 4 | HTTP 수집 API 본문 계약이 `spec/openapi`에 없다. loggen이 `{"raw":...}` NDJSON을 임시로 쓴다 | D·E가 수신을 구현할 때 필요하다 |
 
 ### 2. 작업 순서
@@ -61,11 +65,17 @@ A2 ─┬─▶ D1(ingest-go) ─┐
         G1(store-lucene)─┘
 ```
 
-**A2가 먼저다.** 생성된 Java가 `schema:generator` 안에 있어서 F·H가 의존하면 생성기 의존성(Jackson)까지 끌고 온다. `schema:model` 모듈로 분리해야 한다(`settings.gradle.kts` 변경 + 생성기 출력 경로 변경).
+**A2가 먼저다.** 생성된 Java가 `schema:generator` 안에 있어서 F·H가 의존하면 생성기 의존성(Jackson)까지 끌고 온다. `schema:model` 모듈로 분리해야 한다(`settings.gradle.kts` 변경 + 생성기 출력 경로 변경). 원천 example 정리(1절 2번)도 A2에 넣었다.
 
-A2에 함께 넣을 것:
-- 위 1절의 확인 결과 반영
-- **proto 필드 번호 대조 테스트** — Java reader가 protobuf 생성 코드 대신 손으로 쓴 디코더를 쓴다(C1의 결정). 언어 호환 테스트가 **커밋된 픽스처**를 읽으므로, `record.proto`의 필드 번호를 바꾸면 Go writer는 따라가지만 픽스처는 그대로라 **테스트가 통과하면서 어긋날 수 있다.** 디코더의 필드 번호 상수를 `record.proto`와 직접 대조하면 막힌다
+- **proto 필드 번호 대조 테스트는 C2로 분리했다.** 대상 코드가 `journal/`(C 담당)에 있기 때문이다. A2와 디렉터리가 겹치지 않아 **동시에 돌릴 수 있다.**
+- 1절 1번(severity 코드표)은 사람 확인 전까지 어느 작업에도 넣지 않는다. 확인되면 A 후속 작업으로 반영한다.
+- `go.work`에 `./schema/gen/go`는 이미 들어가 있다(A1 남은 문제 1 해결됨).
+
+### 2.1 화면 (2026-12-01 결정)
+
+- 검색 화면은 [docs/ui/search.md](../../ui/search.md)의 설계로 진행한다. Elastic Discover 배치를 clips의 3계층 스키마에 맞게 바꾼 것이다.
+- 모니터링·분석은 **내용만 합의했고 화면 배치는 추후 결정한다** ([docs/ui/monitoring-analysis.md](../../ui/monitoring-analysis.md)). 모니터링은 "한 화면에서 구성 관계와 상세를 함께 보고, 장애가 나면 그 자리에서 분석"이 요구사항이다.
+- 검색 화면 개편(J2)의 선행: S1(spec: 사전 API·검색 프리셋), H2(필드 필터 연결). PoC에 넣을 범위는 설계 문서 §5
 
 ### 3. D·E·F·G·I 작업 문서를 쓸 때 빠뜨리지 말 것
 
