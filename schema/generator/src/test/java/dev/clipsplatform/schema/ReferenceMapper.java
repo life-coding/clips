@@ -5,12 +5,12 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.time.ZoneOffset;
-import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -208,7 +208,7 @@ final class ReferenceMapper {
         fields.put(fieldId, node);
     }
 
-    private void putValue(ObjectNode node, StandardType type, Object value) {
+    static void putValue(ObjectNode node, StandardType type, Object value) {
         switch (type) {
             case TIMESTAMP -> {
                 long us = (long) value;
@@ -385,7 +385,7 @@ final class ReferenceMapper {
                 }
                 default -> throw new IllegalStateException("처리하지 않은 time 형식: " + entry.format());
             }
-        } catch (NumberFormatException | DateTimeParseException | ArithmeticException
+        } catch (NumberFormatException | DateTimeException | ArithmeticException
                  | IndexOutOfBoundsException e) {
             // 깨진 시각 문자열은 흔하다. 그 필드만 비우고 원값을 보존한다.
             return Result.failed(primaryColumn, first);
@@ -397,7 +397,7 @@ final class ReferenceMapper {
      *
      * @return 빈 값이면 형식이 없거나 읽지 못했다. 호출자가 원래 값을 보존해야 한다
      */
-    private Optional<Object> convertTime(String raw, String format) {
+    static Optional<Object> convertTime(String raw, String format) {
         if (format.isEmpty()) {
             return Optional.empty();
         }
@@ -424,7 +424,7 @@ final class ReferenceMapper {
             }
             // yyyymmdd_hhmmss는 칸이 둘 필요해서 매핑(time 변환)에서만 쓴다.
             return Optional.empty();
-        } catch (NumberFormatException | DateTimeParseException | ArithmeticException
+        } catch (NumberFormatException | DateTimeException | ArithmeticException
                  | IndexOutOfBoundsException e) {
             return Optional.empty();
         }
@@ -435,7 +435,7 @@ final class ReferenceMapper {
      *
      * @return 빈 값이면 변환 실패다. 호출자가 원래 값을 보존해야 한다
      */
-    private Optional<Object> convert(String raw, StandardType type) {
+    static Optional<Object> convert(String raw, StandardType type) {
         try {
             switch (type) {
                 case STRING -> {

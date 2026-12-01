@@ -74,19 +74,40 @@ public record ParserDef(
      * @param pairDelimiter       속성 구분자 기본값(헤더가 지정하면 그 값이 이긴다)
      * @param kvSeparator         키와 값을 가르는 바이트
      * @param moduleIdHeaderColumn module_id를 담은 헤더 칸 이름
+     * @param pairDelimiterHeaderColumn 속성 구분자를 지정하는 헤더 칸 이름. 없으면 빈 문자열
      */
     public record Leef(
             List<String> headerColumns,
             byte headerDelimiter,
             byte pairDelimiter,
             byte kvSeparator,
-            String moduleIdHeaderColumn) {
+            String moduleIdHeaderColumn,
+            String pairDelimiterHeaderColumn) {
 
     public Leef {
         // 콘텐츠는 읽은 뒤 바뀌지 않는다. 방어적 복사를 생성자에 두어 불변을
         // 구조로 보장한다 (docs/coding-rules.md §4 Java: 불변을 기본으로 한다).
         headerColumns = List.copyOf(headerColumns);
+        // 엔진은 이름이 아니라 헤더 칸 번호로 찾는다(작업 A4). 번호를 낼 수 없는 정의는 생성 시점에 막는다.
+        if (!headerColumns.contains(moduleIdHeaderColumn)) {
+            throw new IllegalStateException("module_id_source 헤더 칸 '" + moduleIdHeaderColumn
+                    + "'이 header_columns에 없다");
+        }
+        if (!pairDelimiterHeaderColumn.isEmpty() && !headerColumns.contains(pairDelimiterHeaderColumn)) {
+            throw new IllegalStateException("pair_delimiter_source 헤더 칸 '" + pairDelimiterHeaderColumn
+                    + "'이 header_columns에 없다");
+        }
     }
+
+        /** module_id를 담은 헤더 칸 번호(0부터). */
+        public int moduleIdHeaderIndex() {
+            return headerColumns.indexOf(moduleIdHeaderColumn);
+        }
+
+        /** 속성 구분자를 지정하는 헤더 칸 번호(0부터). 정의에 없으면 -1. */
+        public int pairDelimiterHeaderIndex() {
+            return pairDelimiterHeaderColumn.isEmpty() ? -1 : headerColumns.indexOf(pairDelimiterHeaderColumn);
+        }
     }
 
     public static Map<String, ParserDef> loadAll(Path parsersDir) {
@@ -140,7 +161,10 @@ public record ParserDef(
                     singleByte(Content.requireText(body, "header_delimiter", where), where + " / header_delimiter"),
                     singleByte(Content.requireText(body, "pair_delimiter", where), where + " / pair_delimiter"),
                     singleByte(Content.requireText(body, "kv_separator", where), where + " / kv_separator"),
-                    headerColumnOf(Content.requireText(body, "module_id_source", where), where));
+                    headerColumnOf(Content.requireText(body, "module_id_source", where), where),
+                    Content.textOrEmpty(body, "pair_delimiter_source").isEmpty()
+                            ? ""
+                            : headerColumnOf(Content.textOrEmpty(body, "pair_delimiter_source"), where));
         }
 
         return new ParserDef(
@@ -170,7 +194,7 @@ public record ParserDef(
     private static String headerColumnOf(String source, String where) {
         String prefix = "header:";
         if (!source.startsWith(prefix)) {
-            throw new IllegalStateException(where + ": module_id_source는 'header:<칸 이름>' 꼴이어야 한다. 값='" + source + "'");
+            throw new IllegalStateException(where + ": *_source는 'header:<칸 이름>' 꼴이어야 한다. 값='" + source + "'");
         }
         return source.substring(prefix.length());
     }

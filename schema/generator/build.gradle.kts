@@ -10,6 +10,9 @@ dependencies {
     // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/*.yaml을 읽어 생성한 사전·프리셋이
     // spec의 Dictionary·SearchPreset 모양을 통과하는지 본다(작업 A3). 같은 버전을 server 테스트가 이미 쓴다.
     "testImplementation"("org.yaml:snakeyaml:2.3")
+    // 생성된 표(:schema:model)만으로 골든을 재현하는 테스트가 쓴다(작업 A4, MappingTableTest).
+    // 커밋된 생성물을 컴파일하므로 생성물이 낡으면 GeneratedArtifactsUpToDateTest가 먼저 알린다.
+    "testImplementation"(project(":schema:model"))
 }
 
 // SpotBugs는 루트 build.gradle.kts가 켠다(F8). 제외 목록만 이 모듈에서 지정한다.

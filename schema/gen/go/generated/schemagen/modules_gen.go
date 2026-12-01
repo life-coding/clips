@@ -31,20 +31,21 @@ type Module struct {
 	ParserID    string   // schema/parsers/<id>.json
 	DeviceTypes []string // 이 파서를 쓰는 장비 종류 이름
 	ColumnCount int      // 원천이 선언한 칸 수
+	SourceLogID string   // 원천 logId (예: "2101", "event"). LEEF 헤더 eventid 토막과 같다
 }
 
 // Modules는 PoC 범위 모듈 전체다. 순서는 registry.json의 poc_modules 순서다.
 var Modules = []Module{
-	{ID: 2101, Key: "traffic_allow", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 117},
-	{ID: 2102, Key: "traffic_deny", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 108},
-	{ID: 2201, Key: "security_ips", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 50},
-	{ID: 3020, Key: "dpxIps", Category: "threat", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 54},
-	{ID: 3170, Key: "Attack_Start", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14},
-	{ID: 3171, Key: "Attack_End", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14},
-	{ID: 1020, Key: "tgFirewallAllow", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71},
-	{ID: 1021, Key: "tgFirewallBlock", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71},
-	{ID: 1100, Key: "tgIps", Category: "threat", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 48},
-	{ID: 1000004, Key: "Aips_Event", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"AIPS", "IPS"}, ColumnCount: 93},
+	{ID: 2101, Key: "traffic_allow", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 117, SourceLogID: "2101"},
+	{ID: 2102, Key: "traffic_deny", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 108, SourceLogID: "2102"},
+	{ID: 2201, Key: "security_ips", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 50, SourceLogID: "2201"},
+	{ID: 3020, Key: "dpxIps", Category: "threat", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 54, SourceLogID: "3020"},
+	{ID: 3170, Key: "Attack_Start", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14, SourceLogID: "3170"},
+	{ID: 3171, Key: "Attack_End", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14, SourceLogID: "3171"},
+	{ID: 1020, Key: "tgFirewallAllow", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71, SourceLogID: "1020"},
+	{ID: 1021, Key: "tgFirewallBlock", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71, SourceLogID: "1021"},
+	{ID: 1100, Key: "tgIps", Category: "threat", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 48, SourceLogID: "1100"},
+	{ID: 1000004, Key: "Aips_Event", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"AIPS", "IPS"}, ColumnCount: 93, SourceLogID: "event"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
@@ -59,6 +60,35 @@ const (
 	DeviceTypeMDS   uint32 = 8 // MDS
 	DeviceTypeEPP   uint32 = 9 // EPP
 )
+
+// DeviceTypeByName은 장비 종류 이름(Parser.DeviceTypes·Module.DeviceTypes의 값) → 코드다
+// (schema/dictionaries/device-type.json).
+var DeviceTypeByName = map[string]uint32{
+	"XTG":    1,
+	"NGFW_C": 2,
+	"TG":     3,
+	"DPX":    4,
+	"AIPS":   5,
+	"IPS":    6,
+	"TMS":    7,
+	"MDS":    8,
+	"EPP":    9,
+}
+
+// ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
+// (Parser.LEEFModuleHeader 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
+var ModuleIDBySourceLogID = map[string]ModuleID{
+	"2101":  2101,
+	"2102":  2102,
+	"2201":  2201,
+	"3020":  3020,
+	"3170":  3170,
+	"3171":  3171,
+	"1020":  1020,
+	"1021":  1021,
+	"1100":  1100,
+	"event": 1000004,
+}
 
 // ModuleByID는 로그 종류를 찾는다. 두 번째 반환값이 false면 PoC 범위 밖이다.
 func ModuleByID(id ModuleID) (Module, bool) {

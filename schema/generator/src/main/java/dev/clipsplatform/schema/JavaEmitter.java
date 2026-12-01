@@ -72,6 +72,7 @@ final class JavaEmitter {
         files.put(DIR + "/Dicts.java", dicts());
         files.put(DIR + "/CommonModel.java", commonModel());
         files.put(DIR + "/SchemaResources.java", schemaResources());
+        files.put(DIR + "/Mappings.java", mappings());
         return files;
     }
 
@@ -229,7 +230,9 @@ final class JavaEmitter {
         out.append("""
 
                 import java.util.List;
+                import java.util.Map;
                 import java.util.Optional;
+                import java.util.OptionalInt;
 
                 /**
                  * 로그 종류(module_id)와 장비 종류(device_type) 코드 (미결정 J4).
@@ -257,6 +260,7 @@ final class JavaEmitter {
                      *
                      * @param key         원천 moduleId (예: traffic_allow)
                      * @param columnCount 원천이 선언한 칸 수
+                     * @param sourceLogId 원천 logId (예: "2101", "event"). LEEF 헤더 eventid 토막과 같다 (작업 A4)
                      */
                     public record Module(
                             int id,
@@ -264,12 +268,19 @@ final class JavaEmitter {
                             String category,
                             String parserId,
                             List<String> deviceTypes,
-                            int columnCount) {
+                            int columnCount,
+                            String sourceLogId) {
 
                         // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을
                         // 구조로 보장한다 (docs/coding-rules.md §4 Java).
                         public Module {
                             deviceTypes = List.copyOf(deviceTypes);
+                        }
+
+                        /** sourceLogId가 생기기 전(A4 이전)의 모양. 기존 호출자를 깨지 않으려고 둔다. */
+                        public Module(int id, String key, String category, String parserId,
+                                      List<String> deviceTypes, int columnCount) {
+                            this(id, key, category, parserId, deviceTypes, columnCount, "");
                         }
                     }
 
@@ -287,8 +298,27 @@ final class JavaEmitter {
             for (int j = 0; j < deviceTypes.size(); j++) {
                 out.append(j == 0 ? "" : ", ").append(Names.quote(deviceTypes.get(j)));
             }
-            out.append("), ").append(module.columns().size()).append(")")
+            out.append("), ").append(module.columns().size())
+                    .append(", ").append(Names.quote(module.sourceModule().logId())).append(")")
                     .append(i == modules.size() - 1 ? ");\n" : ",\n");
+        }
+
+        out.append("\n    /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */\n")
+                .append("    private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(\n");
+        List<DeviceTypes.DeviceType> deviceTypeList = registry.deviceTypes().all();
+        for (int i = 0; i < deviceTypeList.size(); i++) {
+            out.append("            Map.entry(").append(Names.quote(deviceTypeList.get(i).name())).append(", ")
+                    .append(deviceTypeList.get(i).code()).append(")")
+                    .append(i == deviceTypeList.size() - 1 ? ");\n" : ",\n");
+        }
+
+        out.append("\n    /** 원천 logId → module_id. LEEF는 헤더 eventid 토막으로 모듈을 고른다. */\n")
+                .append("    private static final Map<String, Integer> MODULE_ID_BY_SOURCE_LOG_ID = Map.ofEntries(\n");
+        List<Map.Entry<String, Integer>> logIds = List.copyOf(MappingTable.moduleIdBySourceLogId(registry).entrySet());
+        for (int i = 0; i < logIds.size(); i++) {
+            out.append("            Map.entry(").append(Names.quote(logIds.get(i).getKey())).append(", ")
+                    .append(logIds.get(i).getValue()).append(")")
+                    .append(i == logIds.size() - 1 ? ");\n" : ",\n");
         }
 
         out.append("""
@@ -299,6 +329,26 @@ final class JavaEmitter {
                     /** @return 빈 값이면 PoC 범위 밖의 로그 종류다. */
                     public static Optional<Module> byId(int moduleId) {
                         return MODULES.stream().filter(m -> m.id() == moduleId).findFirst();
+                    }
+
+                    /**
+                     * 원천 logId 문자열(LEEF 헤더 eventid 토막 등)로 로그 종류를 찾는다.
+                     *
+                     * @return 빈 값이면 PoC 범위 밖이다. 호출자는 unknown_module로 거절한다
+                     */
+                    public static OptionalInt moduleIdBySourceLogId(String sourceLogId) {
+                        Integer id = MODULE_ID_BY_SOURCE_LOG_ID.get(sourceLogId);
+                        return id == null ? OptionalInt.empty() : OptionalInt.of(id);
+                    }
+
+                    /**
+                     * 장비 종류 이름(예: "XTG")의 코드. JournalRecord.device_type에 들어간다.
+                     *
+                     * @return 빈 값이면 사전에 없는 이름이다
+                     */
+                    public static OptionalInt deviceTypeCode(String name) {
+                        Integer code = DEVICE_TYPE_BY_NAME.get(name);
+                        return code == null ? OptionalInt.empty() : OptionalInt.of(code);
                     }
                 }
                 """);
@@ -360,6 +410,8 @@ final class JavaEmitter {
                      * @param moduleIdColumn {@link BodyKind#DELIMITED}에서 로그 종류 칸 번호
                      * @param minFields      이 수보다 칸이 적으면 거절한다
                      * @param leefHeader     {@link BodyKind#LEEF2}의 헤더 칸 이름
+                     * @param leefModuleHeader        모듈을 고르는 헤더 칸 번호(leefHeader 인덱스, eventid). 해당 없으면 -1
+                     * @param leefPairDelimiterHeader 속성 구분자를 지정하는 헤더 칸 번호(delimiter). 해당 없으면 -1
                      */
                     public record Parser(
                             String id,
@@ -376,13 +428,25 @@ final class JavaEmitter {
                             List<String> leefHeader,
                             byte leefHeaderSeparator,
                             byte leefPairSeparator,
-                            byte leefKeyValueSeparator) {
+                            byte leefKeyValueSeparator,
+                            int leefModuleHeader,
+                            int leefPairDelimiterHeader) {
 
                         // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을
                         // 구조로 보장한다 (docs/coding-rules.md §4 Java).
                         public Parser {
                             deviceTypes = List.copyOf(deviceTypes);
                             leefHeader = List.copyOf(leefHeader);
+                        }
+
+                        /** 헤더 칸 번호가 생기기 전(A4 이전)의 모양. 기존 호출자를 깨지 않으려고 둔다. */
+                        public Parser(String id, List<String> deviceTypes, String formatVersion, Framing framing,
+                                      boolean framingRequired, BodyKind body, byte delimiter, int moduleIdColumn,
+                                      int minFields, Limits limits, String defaultTimezone, List<String> leefHeader,
+                                      byte leefHeaderSeparator, byte leefPairSeparator, byte leefKeyValueSeparator) {
+                            this(id, deviceTypes, formatVersion, framing, framingRequired, body, delimiter, moduleIdColumn,
+                                    minFields, limits, defaultTimezone, leefHeader, leefHeaderSeparator, leefPairSeparator,
+                                    leefKeyValueSeparator, -1, -1);
                         }
                     }
 
@@ -415,6 +479,8 @@ final class JavaEmitter {
             out.append("), (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().headerDelimiter()))
                     .append(", (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().pairDelimiter()))
                     .append(", (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().kvSeparator()))
+                    .append(", ").append(parser.leef() == null ? -1 : parser.leef().moduleIdHeaderIndex())
+                    .append(", ").append(parser.leef() == null ? -1 : parser.leef().pairDelimiterHeaderIndex())
                     .append(")").append(i == parserDefs.size() - 1 ? ");\n" : ",\n");
         }
 
@@ -554,6 +620,144 @@ final class JavaEmitter {
                     }
                 }
                 """);
+        return out.toString();
+    }
+
+    private String mappings() {
+        StringBuilder out = new StringBuilder(HEADER);
+        out.append("""
+
+                import java.util.List;
+                import java.util.Map;
+
+                /**
+                 * 정규화 매핑 표 (작업 A4). 원천은 schema/model/mappings/&lt;모듈&gt;.json이고, 변환 종류와 실패 규칙은
+                 * schema/model/transforms.json이 소유한다. 엔진은 이 표만 보고 공통·카테고리 필드를 채운다 — 칸은 이름이
+                 * 아니라 칸 번호({@link Parsers#columnsOf(int)}의 인덱스)로, 대상은 field_id로 미리 풀어 두었다.
+                 *
+                 * <p>실패 규칙(on_invalid·on_unknown = keep_raw): 변환이 안 되거나 사전에 없는 코드면 대상 필드를 비우고,
+                 * 실패한 칸의 원래 문자열을 같은 자리의 {@link Mapping#rawFieldIds()}로 담고 FLAG_PARSE_PARTIAL을 세운다.
+                 * 칸이 비어 있으면 실패가 아니라 대상을 비울 뿐이다. 자세한 실행 규칙은 schema/README.md §11.
+                 *
+                 * <p>Go 생성물(schemagen.ModuleMappings)과 같은 내용이다.
+                 *
+                 * <p>스레드 안전: 전부 불변이다.
+                 */
+                public final class Mappings {
+
+                    /** 변환 종류. 닫힌 목록이다 — 장비가 늘어도 늘지 않는다 (ADR-0009 §1). */
+                    public enum Transform {
+                        /** from[0]을 대상 타입으로 바꿔 담는다. */
+                        COPY,
+                        /** constInt 또는 constString을 담는다. */
+                        CONST,
+                        /** from[0]을 사전 dict로 바꿔 담는다({@link Dicts#byName(String)}). */
+                        DICT,
+                        /** from을 timeFormat으로 읽어 epoch 마이크로초(UTC)로 담는다. */
+                        TIME,
+                        /** from의 정수 칸을 더한다. 빈 칸은 건너뛴다. */
+                        SUM
+                    }
+
+                    /** time 변환의 입력 형식. */
+                    public enum TimeFormat {
+                        /** time 변환이 아니다. */
+                        NONE,
+                        /** 10자리 epoch 초. */
+                        EPOCH_S,
+                        /** 13자리 epoch 밀리초. */
+                        EPOCH_MS,
+                        /** from[0] 'YYYYMMDD' + from[1] 'HH:MM:SS' (+ from[2] 밀리초). */
+                        YYYYMMDD_HHMMSS,
+                        /** 'YYYYMMDDThhmmss.SSS'. */
+                        BASIC_ISO_MS
+                    }
+
+                    /**
+                     * 매핑 한 줄.
+                     *
+                     * @param target      대상 공통·카테고리 필드의 field_id
+                     * @param targetName  진단용. 데이터 경로에서 쓰지 않는다
+                     * @param targetType  대상의 표준 타입. copy·dict 결과를 이 타입으로 바꾼다
+                     * @param inHeader    true면 JournalRecord 헤더 칸이다(event_time → event_time_us). Field로 담지 않는다
+                     * @param from        원천 칸 번호. {@link Parsers#columnsOf(int)}의 인덱스다
+                     * @param rawFieldIds from과 같은 자리. 그 칸에서 변환이 실패하면 원래 값을 담을 raw.&lt;칸&gt; field_id
+                     * @param constInt    CONST이고 대상이 정수·시각일 때의 값
+                     * @param constString CONST이고 대상이 문자열일 때의 값
+                     * @param dict        DICT의 사전 이름
+                     * @param timezone    TIME의 타임존. 비어 있지 않다(파서 기본값으로 채웠다)
+                     */
+                    public record Mapping(
+                            int target,
+                            String targetName,
+                            FieldIds.FieldType targetType,
+                            boolean inHeader,
+                            Transform transform,
+                            List<Integer> from,
+                            List<Integer> rawFieldIds,
+                            long constInt,
+                            String constString,
+                            String dict,
+                            TimeFormat timeFormat,
+                            String timezone) {
+
+                        // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을
+                        // 구조로 보장한다 (docs/coding-rules.md §4 Java).
+                        public Mapping {
+                            from = List.copyOf(from);
+                            rawFieldIds = List.copyOf(rawFieldIds);
+                        }
+                    }
+
+                    private static final Map<Integer, List<Mapping>> MAPPINGS_BY_MODULE = Map.ofEntries(
+                """);
+        List<Map.Entry<String, List<MappingTable.Row>>> modules = List.copyOf(MappingTable.build(registry).entrySet());
+        for (int i = 0; i < modules.size(); i++) {
+            out.append("            Map.entry(Modules.MODULE_").append(constant(modules.get(i).getKey()))
+                    .append(", List.of(\n");
+            List<MappingTable.Row> rows = modules.get(i).getValue();
+            for (int j = 0; j < rows.size(); j++) {
+                MappingTable.Row row = rows.get(j);
+                out.append("                    new Mapping(").append(row.targetFieldId())
+                        .append(", ").append(Names.quote(row.targetName()))
+                        .append(", FieldIds.FieldType.").append(row.targetType().constantName())
+                        .append(", ").append(row.inHeader())
+                        .append(", Transform.").append(row.transform().name())
+                        .append(", List.of(").append(joined(row.from()))
+                        .append("), List.of(").append(joined(row.rawFieldIds()))
+                        .append("), ").append(row.constInt()).append("L")
+                        .append(", ").append(Names.quote(row.constString()))
+                        .append(", ").append(Names.quote(row.dict()))
+                        .append(", TimeFormat.").append(row.timeFormat().name())
+                        .append(", ").append(Names.quote(row.timezone())).append(")")
+                        .append(j == rows.size() - 1 ? "\n" : ",\n");
+            }
+            out.append("            ))").append(i == modules.size() - 1 ? "\n    );\n" : ",\n");
+        }
+        out.append("""
+
+                    private Mappings() {
+                    }
+
+                    /**
+                     * 모듈의 매핑 표. 순서는 매핑 파일의 common → category_fields 순서다.
+                     * 표에 없는 칸({@link Parsers.Column#mapped()}이 false)은 장비 고유 필드가 된다.
+                     *
+                     * @return PoC 범위 밖의 module_id면 빈 목록
+                     */
+                    public static List<Mapping> of(int moduleId) {
+                        return MAPPINGS_BY_MODULE.getOrDefault(moduleId, List.of());
+                    }
+                }
+                """);
+        return out.toString();
+    }
+
+    private static String joined(List<Integer> values) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(values.get(i));
+        }
         return out.toString();
     }
 
