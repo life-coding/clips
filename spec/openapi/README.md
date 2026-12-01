@@ -2,8 +2,8 @@
 
 > 상태: **v0** (작업 F4).
 
-화면(J)·bench(I)·외부 연동이 쓰는 HTTP 계약이다. 구현은 H 흐름(`server/data-query`,
-`server/app-visibility-search`)과 각 프로세스가 한다. 이 디렉터리는 **형식만** 정한다.
+화면(J)·bench(I)·외부 연동이 쓰는 HTTP 계약이다. 구현은 H 흐름(`services/server/data-query`,
+`services/server/app-visibility-search`)과 각 프로세스가 한다. 이 디렉터리는 **형식만** 정한다.
 
 ## 1. 파일
 

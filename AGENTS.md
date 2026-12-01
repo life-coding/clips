@@ -37,12 +37,12 @@ mise install            # java(corretto-25), gradle, go, clickhouse 버전 고�
 ```bash
 # Java
 ./gradlew build                          # 전체 빌드 + 테스트
-./gradlew :server:data-query:test        # 모듈 하나
+./gradlew :services:server:data-query:test        # 모듈 하나
 
 # Go (루트에서)
-go build ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
-go test  ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
-go vet   ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
+go build ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+go test  ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+go vet   ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
 ```
 
 작업을 끝내기 전에 **내가 수정한 모듈의 빌드·테스트·vet가 모두 통과**해야 한다.
@@ -57,12 +57,12 @@ go vet   ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... 
 | `schema/` | clips-schema: `log-schema.json`, 매핑, 파서 정의, `generator/`(코드 생성기) | A |
 | `tools/` | clips-tools: loggen, bench, journal-cli 등 (Go) | B, C(journal-cli), I(bench) |
 | `journal/` | Journal 구현: `go/`(writer·reader), `java/`(reader) | C |
-| `ingest/` | 수신·파싱·저장: `go/`, `java/` (언어 비교 스파이크) | D, E |
-| `server/` | Java 멀티모듈 (`platform-*`, `device-*`, `data-*`, `app-*`, `bootstrap`) | F(`data-*` 저장 관련), H(`data-query`, `app-visibility-search`) |
-| `store-lucene/` | PoC용 Lucene 저장·조회 | G |
-| `realtime/`, `forwarder/` | 단계 2 이후 | – |
+| `services/ingest/` | 수신·파싱·저장: `go/`, `java/` (언어 비교 스파이크) | D, E |
+| `services/server/` | Java 멀티모듈 (`platform-*`, `device-*`, `data-*`, `app-*`, `bootstrap`) | F(`data-*` 저장 관련), H(`data-query`, `app-visibility-search`) |
+| `services/store-lucene/` | PoC용 Lucene 저장·조회 | G |
+| `services/realtime/`, `services/forwarder/` | 단계 2 이후 | – |
 | `web/` | PoC 콘솔(모니터링·검색·통계·수신 설정). 단계 2에서 shell·design-system으로 이어진다 | J |
-| `worker/` | 기존 프로젝트 이관 예정 | – |
+| `services/worker/` | 기존 프로젝트 이관 예정 | – |
 | `deploy/` | compose, 패키징, 프로파일 | 기반(F5), 단계 2 deploy |
 | `docs/` | 설계 문서 | 사람 또는 lead. 작업 흐름은 자기 작업 문서의 상태만 갱신 |
 

@@ -8,7 +8,7 @@
 | 파일 | 경계 | 선언 | 구현 |
 |---|---|---|---|
 | [store-writer.md](store-writer.md) | Journal 배치 → 저장소 | C 흐름의 소비자 런너가 호출 | F(`store-clickhouse`), G(`store-lucene`) |
-| [query-engine.md](query-engine.md) | IR → 검색·집계·건수 | H(`server/data-query`) | F(`ClickHouseEngine`), G(`LuceneEngine`), H(`InMemoryQueryEngine`) |
+| [query-engine.md](query-engine.md) | IR → 검색·집계·건수 | H(`services/server/data-query`) | F(`ClickHouseEngine`), G(`LuceneEngine`), H(`InMemoryQueryEngine`) |
 
 규칙:
 

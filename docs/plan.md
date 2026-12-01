@@ -27,13 +27,14 @@ clips/
   CLAUDE.md / AGENTS.md   에이전트 공통 작업 규칙
   spec/                   공통 계약: journal(proto), ir(JSON Schema), openapi
   schema/                 clips-schema: log-schema.json, 매핑, generator/(코드 생성기)
-  ingest/                 데이터 경로 (언어 스파이크: ingest/go, ingest/java)
-  journal/                Journal 구현 (go, java reader)
-  realtime/  forwarder/
-  server/                 Java 멀티모듈 (platform-*, device-*, data-*, app-*)
-  store-lucene/           PoC용
-  web/                    shell, design-system, apps/*
-  worker/                 AI (기존)
+  journal/                Journal 구현 — 라이브러리 (go, java reader)
+  services/               배포되는 프로세스
+    ingest/               데이터 경로 (언어 스파이크: ingest/go, ingest/java)
+    realtime/  forwarder/
+    server/               Java 멀티모듈 (platform-*, device-*, data-*, app-*)
+    worker/               AI (기존)
+    store-lucene/         PoC용
+  web/                    정적 파일: shell, design-system, apps/*
   tools/                  clips-tools: loggen, bench, journal-cli ...
   deploy/                 compose, packaging, helm, profiles
   docs/
@@ -47,7 +48,7 @@ clips/
 |---|---|---|---|
 | F1 | 문서·스키마 커밋 | docs, `schema/log-schema.json`을 develop에 커밋 | 완료 |
 | F2 | 에이전트 작업 규칙 | `AGENTS.md`(본문) + `CLAUDE.md`(AGENTS.md 참조): 디렉터리 소유, 빌드·테스트 명령, 커밋·PR 규칙, ADR 준수 | 완료 |
-| F3 | 저장소 골격 | 위 디렉터리, Gradle 멀티모듈(server, store-lucene, ingest/java, journal/java, schema/generator), Go 모듈(tools, ingest/go, journal/go), `mise.toml` | 완료 |
+| F3 | 저장소 골격 | 위 디렉터리, Gradle 멀티모듈(server, store-lucene, ingest/java, journal/java, schema/generator), Go 모듈(tools, services/ingest/go, journal/go), `mise.toml` | 완료 |
 | F4 | 공통 계약 v0 | `spec/journal`(레코드 proto, 세그먼트 형식), `spec/ir`(필터·집계 AST), `spec/openapi`(검색·통계 API 초안), `QueryEngine`·`StoreWriter` 인터페이스 | **이게 있어야 PoC 흐름이 병렬로 돈다** |
 | F5 | 개발 인프라 | `deploy/compose`: ClickHouse, PostgreSQL. 흐름별 DB 이름 분리 규칙 | |
 | F6 | CI 기본 | 빌드, 단위 테스트, 아키텍처 테스트 자리 | |
@@ -64,11 +65,11 @@ F2~F4는 사람이 검토하고 승인한 뒤 단계 1을 시작한다.
 | **A. schema** | 스키마 정제(타입 표준화), PoC 대상 모듈의 공통 모델·카테고리 매핑, 파서 정의, Go·Java 코드 생성, 골든 샘플 | `schema/` | F4 | danbi-schema(Registry, DdlGenerator) |
 | **B. tools** | loggen(포맷별 생성, EPS, 분포, 과거 시간 대량 채우기, UDP/TCP/TLS), bench 골격 | `tools/` | F4 (A의 출력은 나중에 연결) | danbi-tools/loadgen |
 | **C. journal** | Journal 구현(tmpfs + spill, offset, 복구), Java reader, journal-cli, 장애 테스트 | `journal/`, `tools/journal-cli` | F4 | – |
-| **D. ingest-go** | 수신 → CSV·LEEF 파싱 → Journal → ClickHouse insert | `ingest/go/` | A(v0), C(v0) | – |
-| **E. ingest-java** | 같은 범위를 Java로 | `ingest/java/` | A(v0), C(v0) | danbi-ingest(XtgFormat, RowEncoder, ClickHouseWriter) |
-| **F. store-ch** | ClickHouse DDL(카테고리 테이블, 롤업 MV), `ClickHouseEngine`(DSL → SQL) | `server/data-*`, `schema/ddl` | A(v0), F4 | danbi-api |
-| **G. store-lucene** | `StoreWriter`(Journal → Lucene), `LuceneEngine`, 조회 API | `store-lucene/` | C(v0), F4 | 기존 Lucene 제품 코드 |
-| **H. server-query** | 검색 DSL 파서(일부), 검색·통계 API, `QueryEngine` 선택 | `server/data-query`, `server/app-visibility-search` | F4 | – |
+| **D. ingest-go** | 수신 → CSV·LEEF 파싱 → Journal → ClickHouse insert | `services/ingest/go/` | A(v0), C(v0) | – |
+| **E. ingest-java** | 같은 범위를 Java로 | `services/ingest/java/` | A(v0), C(v0) | danbi-ingest(XtgFormat, RowEncoder, ClickHouseWriter) |
+| **F. store-ch** | ClickHouse DDL(카테고리 테이블, 롤업 MV), `ClickHouseEngine`(DSL → SQL) | `services/server/data-*`, `schema/ddl` | A(v0), F4 | danbi-api |
+| **G. store-lucene** | `StoreWriter`(Journal → Lucene), `LuceneEngine`, 조회 API | `services/store-lucene/` | C(v0), F4 | 기존 Lucene 제품 코드 |
+| **H. server-query** | 검색 DSL 파서(일부), 검색·통계 API, `QueryEngine` 선택 | `services/server/data-query`, `services/server/app-visibility-search` | F4 | – |
 | **I. bench** | 쿼리 세트 Q1~Q12, 측정 자동화, 비교 리포트 | `tools/bench`, `docs/poc/` | B, D/E, F, G, H | – |
 | **J. poc-console** | PoC 콘솔: 모니터링(수신·속도·메모리·IO·처리 흐름), 로그 검색, 통계, 수신 설정·부하 제어 화면 | `web/` | F4 (명세 기반 목 서버로 선행 개발) | – |
 
@@ -101,11 +102,11 @@ J(콘솔)는 `spec/openapi/`의 명세만 있으면 목 서버로 개발할 수 
 
 | 흐름 | 작업 | 담당 디렉터리 |
 |---|---|---|
-| platform | iam, org, authz, audit(+아웃박스), job, scheduler, settings·capability | `server/platform-*` |
-| device | registry, connector(상태 조회, 로그 설정) + XTG·DPX 드라이버 | `server/device-*` |
-| ingest | PoC에서 결정한 언어로 본 구현: TLS, 역압, 장비 식별, 아카이브 | `ingest/` |
-| realtime | 상태 모델(장비 상태부터), 실시간 룰 IR 실행, 실시간 통계, Live Tail | `realtime/` |
-| visibility | 검색, 통계, 장비 기본 모니터링, 알람, 보고서 API | `server/app-visibility-*` |
+| platform | iam, org, authz, audit(+아웃박스), job, scheduler, settings·capability | `services/server/platform-*` |
+| device | registry, connector(상태 조회, 로그 설정) + XTG·DPX 드라이버 | `services/server/device-*` |
+| ingest | PoC에서 결정한 언어로 본 구현: TLS, 역압, 장비 식별, 아카이브 | `services/ingest/` |
+| realtime | 상태 모델(장비 상태부터), 실시간 룰 IR 실행, 실시간 통계, Live Tail | `services/realtime/` |
+| visibility | 검색, 통계, 장비 기본 모니터링, 알람, 보고서 API | `services/server/app-visibility-*` |
 | web | shell, design-system, 검색·통계·모니터링 화면 | `web/` |
 | deploy | systemd, RPM/DEB, 컨테이너 이미지, compose, 프로파일 | `deploy/` |
 | qa | 프로파일별 E2E, 장애 테스트, 성능 회귀 | `tools/`, `tests/` |

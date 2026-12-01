@@ -9,7 +9,7 @@
 | [`journal/`](journal/README.md) | Journal 레코드(protobuf), 세그먼트·블록·offset 파일 형식, 스트림·소비자 | ingest, journal, realtime, forwarder, store-* |
 | [`ir/`](ir/README.md) | 필터·집계 IR(JSON Schema). 검색 DSL, 탐지 룰, 전송 필터가 공유 | server, realtime, forwarder |
 | [`openapi/`](openapi/README.md) | 외부·화면 API 명세 (ADR-0008) | server, web, worker, bench, 외부 연동 |
-| [`interfaces/`](interfaces/README.md) | `StoreWriter`·`QueryEngine` 시그니처와 규약 | server/data-query, store-clickhouse, store-lucene |
+| [`interfaces/`](interfaces/README.md) | `StoreWriter`·`QueryEngine` 시그니처와 규약 | services/server/data-query, store-clickhouse, store-lucene |
 | [`verify/`](verify/doc.go) | 계약 파일이 스스로 일관된지 확인하는 Go 테스트 | CI, 사람 |
 
 ## 버전과 변경 규칙

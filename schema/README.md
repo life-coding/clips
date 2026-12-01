@@ -49,7 +49,7 @@
 
 커밋한다. 빌드 시 생성하지 않는다.
 
-1. **다른 흐름이 Java 없이 쓴다.** `ingest/go`, `journal/go`, `tools`는 Go 모듈이다. 생성물을
+1. **다른 흐름이 Java 없이 쓴다.** `services/ingest/go`, `journal/go`, `tools`는 Go 모듈이다. 생성물을
    커밋하지 않으면 Go 개발자가 JDK와 Gradle을 깔고 생성기를 돌려야 import가 된다.
 2. **리뷰할 수 있다.** `field_id`가 밀렸는지, 사전 값이 바뀌었는지는 diff로 봐야 보인다.
    콘텐츠 한 줄이 생성물 수백 줄을 바꾸는 일이 실제로 있다.

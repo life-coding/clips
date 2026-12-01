@@ -73,7 +73,7 @@
 ### 3.1 clips-server 내부 모듈 (멀티모듈)
 
 ```
-server/
+services/server/
   platform-iam          platform-org         platform-authz      platform-license
   platform-audit        platform-notify      platform-job        platform-scheduler
   platform-report       platform-settings    platform-api        (platform-ai-api)

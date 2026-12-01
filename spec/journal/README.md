@@ -1,6 +1,6 @@
 # spec/journal — Journal 계약 v0
 
-> 상태: **v0** (작업 F4). 구현은 C 흐름(`journal/go`, `journal/java`), 생산자는 D·E 흐름(`ingest/`).
+> 상태: **v0** (작업 F4). 구현은 C 흐름(`journal/go`, `journal/java`), 생산자는 D·E 흐름(`services/ingest/`).
 > 기준 문서: docs/architecture.md §3.4, §4.3, §4.7 · ADR-0008(이름) · ADR-0009(장비 중립성)
 
 Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 **로컬 버스**다.
@@ -101,10 +101,10 @@ A1이 표준 타입을 확정하면 이 표가 양쪽을 잇는 유일한 기준
 
 | 흐름 | 쓰는 쪽 |
 |---|---|
-| D, E (`ingest/`) | `JournalRecord`를 만들어 `received` 스트림에 append |
+| D, E (`services/ingest/`) | `JournalRecord`를 만들어 `received` 스트림에 append |
 | C (`journal/go`, `journal/java`) | 세그먼트 writer·reader, `.idx`, `head`, 소비자 offset, 복구, `journal-cli` |
 | F (`store-clickhouse`), G (`store-lucene`) | `store` 소비자. `spec/interfaces/store-writer.md` |
-| 단계 2 (`realtime/`, `forwarder/`) | `realtime`, `forward-*` 소비자, `event` 스트림 |
+| 단계 2 (`services/realtime/`, `services/forwarder/`) | `realtime`, `forward-*` 소비자, `event` 스트림 |
 | A (`schema/`) | `field_id` 할당 대장, `device_type`·`module_id` 코드값 사전, `schema_version` |
 
 ---

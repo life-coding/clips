@@ -1,7 +1,7 @@
 # `QueryEngine` v0 — 조회 인터페이스
 
 > 상태: **v0** (작업 F4). 여기서는 **시그니처와 규약만** 정한다.
-> 인터페이스 선언: H 흐름(`server/data-query`). 구현: F 흐름(`ClickHouseEngine`), G 흐름(`LuceneEngine`).
+> 인터페이스 선언: H 흐름(`services/server/data-query`). 구현: F 흐름(`ClickHouseEngine`), G 흐름(`LuceneEngine`).
 > 기준 문서: docs/architecture.md §5.2(Query Service 강제 사항), §5.3(저장소 교체 구조), §13.1(Q1~Q12) · spec/ir/ · spec/openapi/data-query.yaml
 
 ```
@@ -39,7 +39,7 @@ SQL·Lucene 문법은 **구현 안에만** 있다. 인터페이스에 새면 두
 패키지 루트 `dev.clipsplatform`는 **임시값**이다(AGENTS.md §2).
 
 Go 쪽 시그니처를 두지 않는 이유: v0의 두 엔진이 모두 Java 프로세스 안에 있다
-(`server/data-query`와 `store-lucene`은 Java, ClickHouse는 Java 클라이언트로 붙는다).
+(`services/server/data-query`와 `services/store-lucene/`은 Java, ClickHouse는 Java 클라이언트로 붙는다).
 Go 구현이 필요해지면 그때 `StoreWriter`처럼 함께 적는다.
 
 ```java

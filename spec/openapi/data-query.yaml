@@ -1,6 +1,6 @@
 # 검색·통계 API v0 (작업 F4)
 #
-# 구현: H 흐름 (server/data-query, server/app-visibility-search)
+# 구현: H 흐름 (services/server/data-query, services/server/app-visibility-search)
 # 쓰는 쪽: J(PoC 콘솔), I(bench), S8 외부 연동(단계 2)
 #
 # 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
