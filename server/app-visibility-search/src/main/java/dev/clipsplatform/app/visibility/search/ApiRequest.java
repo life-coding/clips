@@ -3,6 +3,7 @@ package dev.clipsplatform.app.visibility.search;
 // 프레임워크에 묶이지 않은 HTTP 요청 값.
 // HTTP 서버 선택은 조립 모듈(server/bootstrap)의 일이고, 이 모듈은 요청 값만 받는다.
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -31,8 +32,11 @@ public record ApiRequest(
 
     public ApiRequest {
         method = method.toUpperCase(Locale.ROOT);
-        queryParameters = Map.copyOf(queryParameters);
-        headers = lowerCaseKeys(headers);
+        // Map.copyOf를 생성자 안에서 직접 부른다. 도우미 메서드 안으로 넣으면 정적 분석이
+        // 불변임을 못 보고 EI_EXPOSE_REP로 잡는다. 도우미는 복사 전 단계까지만 한다.
+        // 질의 파라미터는 값 리스트까지 복사한다. 바깥 맵만 복사하면 호출자가 리스트를 들고 고칠 수 있다.
+        queryParameters = Map.copyOf(copyValueLists(queryParameters));
+        headers = Map.copyOf(lowerCaseKeys(headers));
     }
 
     /** 본문이 있는 POST 요청. */
@@ -47,7 +51,7 @@ public record ApiRequest(
 
     /** 헤더를 더한 요청. 요청 ID를 넣을 때 쓴다. */
     public ApiRequest withHeader(String name, String value) {
-        Map<String, String> merged = new java.util.LinkedHashMap<>(headers);
+        Map<String, String> merged = new LinkedHashMap<>(headers);
         merged.put(name.toLowerCase(Locale.ROOT), value);
         return new ApiRequest(method, path, queryParameters, merged, body);
     }
@@ -63,8 +67,14 @@ public record ApiRequest(
     }
 
     private static Map<String, String> lowerCaseKeys(Map<String, String> headers) {
-        Map<String, String> copy = new java.util.LinkedHashMap<>();
+        Map<String, String> copy = new LinkedHashMap<>();
         headers.forEach((name, value) -> copy.put(name.toLowerCase(Locale.ROOT), value));
-        return Map.copyOf(copy);
+        return copy;
+    }
+
+    private static Map<String, List<String>> copyValueLists(Map<String, List<String>> parameters) {
+        Map<String, List<String>> copy = new LinkedHashMap<>();
+        parameters.forEach((name, values) -> copy.put(name, List.copyOf(values)));
+        return copy;
     }
 }
