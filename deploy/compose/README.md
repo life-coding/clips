@@ -105,9 +105,9 @@ docker exec -it clips-dev-postgres psql -U clips_dev -d clips_h
 | C. journal | `feat/journal-*` | `clips_c` | `journal/` |
 | D. ingest-go | `feat/ingest-go-*` | `clips_d` | `ingest/go/` |
 | E. ingest-java | `feat/ingest-java-*` | `clips_e` | `ingest/java/` |
-| F. store-ch | `feat/store-ch-*` | `clips_f` | `server/data-*`, `schema/ddl` |
-| G. store-lucene | `feat/store-lucene-*` | `clips_g` | `store-lucene/` |
-| H. server-query | `feat/server-query-*` | `clips_h` | `server/data-query`, `server/app-visibility-search` |
+| F. store-ch | `feat/store-ch-*` | `clips_f` | `services/server/data-*`, `schema/ddl` |
+| G. store-lucene | `feat/store-lucene-*` | `clips_g` | `services/store-lucene/` |
+| H. server-query | `feat/server-query-*` | `clips_h` | `services/server/data-query`, `services/server/app-visibility-search` |
 | I. bench | `feat/bench-*` | `clips_i` | `tools/bench`, `docs/poc/` |
 
 > B(tools)와 J(poc-console)는 DB를 직접 쓰지 않으므로 DB가 없다.

@@ -218,7 +218,7 @@ public class StoreWriteException extends Exception {
 
 ## 3. Go 시그니처
 
-같은 규약이다. Go 쪽은 `ingest/go`에 붙는 저장 경로(언어 스파이크, 흐름 D)가 쓴다.
+같은 규약이다. Go 쪽은 `services/ingest/go`에 붙는 저장 경로(언어 스파이크, 흐름 D)가 쓴다.
 
 ```go
 // Package store는 Journal 배치를 저장소에 넣는 경계를 정의한다.

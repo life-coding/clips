@@ -25,14 +25,14 @@
 | `java` | `./gradlew build` | Gradle 전체 모듈 빌드 + 단위 테스트 + SpotBugs |
 | `go` | `go build` / `go test -race` / `go vet` | `go.work`의 모듈 |
 | `go-lint` | `golangci-lint run` | 같음 |
-| `arch` | `./gradlew :server:architecture-test:test` | 계층 의존·패키지 이름 규칙 ([server/architecture-test](../server/architecture-test/README.md)) |
+| `arch` | `./gradlew :services:server:architecture-test:test` | 계층 의존·패키지 이름 규칙 ([services/server/architecture-test](../services/server/architecture-test/README.md)) |
 | `workflows` | `actionlint` / `shellcheck` | `.github/workflows/*.yml`, `.github/scripts/*.sh` |
 | `web-lint` | `pnpm -r run --if-present lint`/`typecheck` | `web/` (**조건부** — 아래 참고) |
 
 - 트리거: `pull_request`(대상 `develop`, `main`), `push`(`develop`)
 - 같은 PR의 이전 실행은 취소한다(`concurrency`, `cancel-in-progress`)
 - **단위 테스트만** 돈다. 네트워크·외부 서비스(ClickHouse, PostgreSQL)가 필요한 테스트는 돌리지 않는다(AGENTS.md §6)
-- Go 경로 목록(`./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...`)은 `go`·`go-lint`
+- Go 경로 목록(`./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...`)은 `go`·`go-lint`
   두 잡이 **같은 값**을 쓴다. 모듈을 추가하면 `go.work`와 두 잡을 함께 고친다.
   어긋나면 `scripts/check-tool-versions.sh`가 실패한다
 
@@ -44,8 +44,8 @@ mise install                                   # 도구 설치(버전은 mise.to
 
 gitleaks dir . --no-banner                     # 현재 트리의 비밀정보
 golangci-lint config verify
-golangci-lint run ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
-go test -race ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+golangci-lint run ./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+go test -race ./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
 ./gradlew build                                # SpotBugs 포함
 actionlint
 shellcheck .github/scripts/*.sh
@@ -97,7 +97,7 @@ gitleaks git . --no-banner
 
 지금은 **엄격함보다 "깨지지 않고 돌아가는 것"**이 우선이다(F8). 아래는 의도적으로 끈 것들이다.
 `@Disabled` 테스트를 두지 않는 것과 같은 이유로, 끈 규칙은 주석과 이 목록에만 남긴다
-([server/architecture-test](../server/architecture-test/README.md)와 같은 방식).
+([services/server/architecture-test](../services/server/architecture-test/README.md)와 같은 방식).
 
 **다섯 흐름(A·B·C·H·J)이 병합된 뒤 조이는 것은 별도 작업으로 제안한다.**
 
@@ -108,7 +108,7 @@ gitleaks git . --no-banner
 | 3 | `govet` `fieldalignment` | 구조체 필드 순서를 메모리 정렬 기준으로 강제한다. 지금은 도메인 가독성 손실이 더 크다 | 핫 패스 구조체에만 켜는 방법을 검토한 뒤 |
 | 4 | `errcheck`를 `_test.go`에서 끔 | 기존 `spec/verify/ir_test.go`가 `defer f.Close()`와 체크 없는 타입 단정을 쓴다. 남의 소스를 고치지 않는다 | 다섯 흐름 병합 후 |
 | 5 | `errcheck`의 `check-type-assertions`·`check-blank`는 **제품 코드에서는 켜져 있다** | – | – (참고용. 4번과 함께 테스트까지 넓힌다) |
-| 6 | SpotBugs를 테스트 소스셋(`spotbugsTest`)에서 끔 | `server/architecture-test`의 `fixture/`는 **일부러** 규칙을 어기는 클래스다 | fixture를 SpotBugs 제외 경로로 분리한 뒤 |
+| 6 | SpotBugs를 테스트 소스셋(`spotbugsTest`)에서 끔 | `services/server/architecture-test`의 `fixture/`는 **일부러** 규칙을 어기는 클래스다 | fixture를 SpotBugs 제외 경로로 분리한 뒤 |
 | 7 | SpotBugs 보안 플러그인(find-sec-bugs) 미적용 | 새 외부 의존성이고, SQL 조립 검사는 `data-*` 코드가 들어온 뒤에 의미가 있다 | 흐름 F·H의 저장·조회 코드가 들어올 때. PR에 라이선스와 이유를 적는다 |
 | 8 | TypeScript 린트가 사실상 비어 있음 | `web/`이 아직 없다. ESLint 설정은 흐름 J 담당이다 | 아래 "J1 병합 후 할 일" |
 | 9 | 전체 git 히스토리 비밀정보 스캔을 CI에서 돌리지 않음 | 커밋이 늘면 매 PR마다 비싸진다. 현재 트리 + PR 범위로 새로 들어오는 것은 다 막는다 | 필요해지면 주간 스케줄 잡으로 분리한다 |

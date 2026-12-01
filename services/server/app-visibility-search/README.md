@@ -1,12 +1,12 @@
-# server/app-visibility-search
+# services/server/app-visibility-search
 
 로그 검색·통계 API (S1, S2). 흐름 H, 작업 [H1](../../docs/plan/tasks/H1.md).
 
 계층 의존은 **한 방향뿐이다**: `app-visibility-search` → `data-query` (ADR-0001).
-반대 방향 의존은 없고 `server/architecture-test`가 검사한다.
+반대 방향 의존은 없고 `services/server/architecture-test`가 검사한다.
 
 **HTTP 프레임워크를 쓰지 않는다.** 이 모듈은 프레임워크에 묶이지 않은 요청·응답 값
-(`ApiRequest`·`ApiResponse`)만 다루고, 실제 서버 바인딩은 조립 모듈(`server/bootstrap`)이 한다.
+(`ApiRequest`·`ApiResponse`)만 다루고, 실제 서버 바인딩은 조립 모듈(`services/server/bootstrap`)이 한다.
 그래서 테스트가 네트워크 없이 전 경로를 돌린다 (AGENTS.md §6).
 
 ---
@@ -99,7 +99,7 @@ CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
 
 ## 5. Q1~Q12 v0 지원 여부
 
-표는 [`server/data-query/README.md` §4](../data-query/README.md#4-q1q12-v0-지원-여부)에 있다.
+표는 [`services/server/data-query/README.md` §4](../data-query/README.md#4-q1q12-v0-지원-여부)에 있다.
 DSL과 IR의 표현력이 정하는 것이라 그 모듈에 둔다. 엔진별 지원 여부는 F·G 흐름이 적는다.
 
 ---
@@ -107,6 +107,6 @@ DSL과 IR의 표현력이 정하는 것이라 그 모듈에 둔다. 엔진별 �
 ## 6. 명령
 
 ```bash
-./gradlew :server:app-visibility-search:test
-./gradlew :server:app-visibility-search:build   # SpotBugs + -Werror 포함
+./gradlew :services:server:app-visibility-search:test
+./gradlew :services:server:app-visibility-search:build   # SpotBugs + -Werror 포함
 ```

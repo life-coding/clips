@@ -1,4 +1,4 @@
-# server/architecture-test — 아키텍처 의존 규칙 검사
+# services/server/architecture-test — 아키텍처 의존 규칙 검사
 
 계층 의존 규칙([ADR-0001](../../docs/adr/0001-layered-architecture-and-module-boundaries.md),
 [docs/target-architecture.md §2.2](../../docs/target-architecture.md))과 패키지 이름 규칙
@@ -10,7 +10,7 @@
 모듈이 추가되면 `build.gradle.kts`가 `server`의 말단 모듈을 자동으로 모으므로 목록을 고칠 필요가 없다.
 
 ```bash
-./gradlew :server:architecture-test:test
+./gradlew :services:server:architecture-test:test
 ```
 
 CI에서는 `.github/workflows/ci.yml`의 `arch` 잡이 같은 명령을 돌린다.

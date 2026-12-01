@@ -51,8 +51,8 @@ configure(subprojects.filter { it.childProjects.isEmpty() }) {
     }
     tasks.withType<SpotBugsTask>().configureEach {
         // 테스트 소스셋은 검사하지 않는다.
-        // 왜: server/architecture-test의 fixture/는 **일부러** 규칙을 어기는 클래스고
-        // (server/architecture-test/README.md), 테스트는 가짜 값·깨진 입력을 쓴다.
+        // 왜: services/server/architecture-test의 fixture/는 **일부러** 규칙을 어기는 클래스고
+        // (services/server/architecture-test/README.md), 테스트는 가짜 값·깨진 입력을 쓴다.
         // TODO(F8-후속): 다섯 흐름 병합 후 테스트 소스셋도 켤지 판단한다.
         enabled = name == "spotbugsMain"
         reports.create("html") { required.set(true) }

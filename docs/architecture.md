@@ -894,9 +894,10 @@ Java로 구현할 때의 규칙: Netty와 pooled ByteBuf, 링버퍼(Disruptor), 
 
 ```
 clips/
-  ingest/      realtime/   forwarder/      ← 데이터 경로
-  server/      web/        worker/         ← 서비스
-  sysagent/                                ← 어플라이언스·VM 전용
+  services/    배포되는 프로세스
+    ingest/  realtime/  forwarder/  server/  worker/  sysagent/  store-lucene/
+  journal/     라이브러리 (ingest·realtime·forwarder·store-*가 링크)
+  web/         정적 파일 (clips-web)
   spec/        Journal 포맷, IR, 내부 API 명세
   schema/      (clips-schema) log-schema.json, 매핑, 코드 생성기
   tools/       (clips-tools)

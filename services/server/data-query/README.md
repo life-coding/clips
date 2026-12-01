@@ -1,4 +1,4 @@
-# server/data-query
+# services/server/data-query
 
 검색 DSL → IR → `QueryEngine`. 흐름 H, 작업 [H1](../../docs/plan/tasks/H1.md).
 
@@ -205,6 +205,6 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 ## 6. 명령
 
 ```bash
-./gradlew :server:data-query:test
-./gradlew :server:data-query:build   # SpotBugs + -Werror 포함
+./gradlew :services:server:data-query:test
+./gradlew :services:server:data-query:build   # SpotBugs + -Werror 포함
 ```
