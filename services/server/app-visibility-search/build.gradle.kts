@@ -1,4 +1,4 @@
-// app-visibility-search: 검색·통계 API (흐름 H, 작업 H1).
+// app-visibility-search: 검색·통계 API (흐름 H, 작업 H1·H2).
 //
 // 계층 의존은 한 방향뿐이다: app-visibility-search → data-query (ADR-0001).
 // HTTP 서버(프레임워크) 선택은 이 모듈이 하지 않는다. 엔드포인트는 프레임워크에 묶이지 않은
@@ -10,6 +10,9 @@ dependencies {
     // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/*.yaml을 읽어 응답·오류 모양을 대조한다.
     // 제품 코드는 YAML을 읽지 않는다.
     "testImplementation"("org.yaml:snakeyaml:2.3")
+
+    // 필드 목록 테스트가 범위 필터의 코드값(모듈·장비 유형)을 스키마 생성물에서 고른다. 코드값을 테스트에 적지 않는다.
+    "testImplementation"(project(":schema:model"))
 }
 
 tasks.withType<Test>().configureEach {

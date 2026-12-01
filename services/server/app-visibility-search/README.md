@@ -90,9 +90,9 @@ CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
 
 | 항목 | 지금 | 왜 |
 |---|---|---|
-| `GET /api/v1/logs/fields`의 `device_type`·`module_id` 필터 | **422로 거절** | 필드와 장비·모듈의 대응은 스키마 레지스트리(A 흐름)가 소유하고 `FieldDefinition`에 아직 그 정보가 없다. 걸러지지 않은 목록을 돌려주면 클라이언트가 걸러졌다고 믿는다 — 조용히 무시하지 않는다 |
-| `schema_version` | 항상 `null` | A 흐름과 이어지지 않았다. 모르는 값을 0으로 채우지 않는다 |
-| 필드 목록의 내용 | 잠정 22개 (`StaticFieldRegistry`) | A1이 확정하면 그 구현으로 갈아낀다 |
+| `GET /api/v1/logs/fields`의 `category`·`device_type`·`module_id` | 사전에 **없는** 코드는 **400**(`bad-request`). 사전에는 **있지만** 필드 매핑이 없는 코드(PoC 밖 모듈, 그런 모듈만 내는 장비 유형)는 **422**(`unsupported-capability`, 상세에 "매핑되지 않은 모듈") | 공통 필드만 돌려주면 클라이언트가 걸러졌다고 믿는다 — 조용히 좁히지 않는다. 매핑이 늘면 422가 200으로 바뀐다 |
+| `description`·`label_dictionary` | 항상 `null` | 스키마 생성물에 아직 없다(A 후속, 검색 프리셋과 함께) |
+| 필드 목록의 내용 | 스키마 레지스트리 생성물(`SchemaFieldRegistry`) | `tenant_id`는 내놓지 않는다(실행 계층이 주입, ADR-0002) |
 | 메서드 불일치 | 404 | 405는 문제 유형 등록부에 없다 |
 
 ---

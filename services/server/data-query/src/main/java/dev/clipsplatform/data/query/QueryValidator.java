@@ -203,9 +203,11 @@ public final class QueryValidator {
     private void validateCompare(FilterNode.Compare compare, String pointer) throws IrException {
         FieldDefinition field = requireSearchable(compare.field(), pointer + "/field");
         requireLiteralCompatible(field, compare.value(), pointer + "/value");
-        if (compare.compareOp().requiresOrdering() && !field.type().ordered()) {
+        // 타입이 여럿인 필드는 "리터럴을 받으면서 순서 비교도 되는" 타입이 하나라도 있어야 한다.
+        // 두 조건을 따로 보면 int64 리터럴과 string의 순서 비교처럼 서로 다른 타입이 각각 통과시킨다.
+        if (compare.compareOp().requiresOrdering() && !field.acceptsOrdered(compare.value().type())) {
             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
-                    "순서 비교(" + compare.op() + ")를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+                    "순서 비교(" + compare.op() + ")를 " + field.typeLabel() + " 필드에 쓸 수 없다");
         }
     }
 
@@ -224,9 +226,9 @@ public final class QueryValidator {
 
     private void validateRange(FilterNode.Range range, String pointer) throws IrException {
         FieldDefinition field = requireSearchable(range.field(), pointer + "/field");
-        if (!field.type().ordered()) {
+        if (!field.ordered()) {
             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
-                    "범위 비교를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+                    "범위 비교를 " + field.typeLabel() + " 필드에 쓸 수 없다");
         }
         if (range.from().isPresent() && range.to().isPresent()
                 && range.from().get().type() != range.to().get().type()) {
@@ -235,18 +237,20 @@ public final class QueryValidator {
         }
         if (range.from().isPresent()) {
             requireLiteralCompatible(field, range.from().get(), pointer + "/from");
+            requireOrderedLiteral(field, range.from().get(), pointer + "/from");
         }
         if (range.to().isPresent()) {
             requireLiteralCompatible(field, range.to().get(), pointer + "/to");
+            requireOrderedLiteral(field, range.to().get(), pointer + "/to");
         }
     }
 
     private void validateMatch(FilterNode.Match match, Capabilities capabilities, String pointer)
             throws IrException {
         FieldDefinition field = requireSearchable(match.field(), pointer + "/field");
-        if (!field.type().textual()) {
+        if (!field.textual()) {
             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
-                    "부분 일치를 " + field.type().wireName() + " 필드에 쓸 수 없다");
+                    "부분 일치를 " + field.typeLabel() + " 필드에 쓸 수 없다");
         }
         if (match.caseSensitive() && !capabilities.caseSensitiveMatch()) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/case_sensitive",
@@ -268,9 +272,9 @@ public final class QueryValidator {
                 FieldDefinition field = requireAggregatable(metric.field().get(), metricPointer + "/field");
                 switch (metric.op()) {
                     case SUM -> {
-                        if (!field.type().numeric()) {
+                        if (!field.numeric()) {
                             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, metricPointer + "/field",
-                                    "sum은 수 타입 필드에만 쓴다: " + field.type().wireName());
+                                    "sum은 수 타입 필드에만 쓴다: " + field.typeLabel());
                         }
                     }
                     case DISTINCT_COUNT -> {
@@ -338,10 +342,18 @@ public final class QueryValidator {
 
     private void requireLiteralCompatible(FieldDefinition field, Literal value, String pointer)
             throws IrException {
-        if (!field.type().accepts(value.type())) {
+        if (!field.accepts(value.type())) {
             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
-                    field.name() + "은(는) " + field.type().wireName() + " 필드다. "
+                    field.name() + "은(는) " + field.typeLabel() + " 필드다. "
                             + value.type().wireName() + " 리터럴을 쓸 수 없다");
+        }
+    }
+
+    private static void requireOrderedLiteral(FieldDefinition field, Literal value, String pointer)
+            throws IrException {
+        if (!field.acceptsOrdered(value.type())) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "범위 비교를 " + field.name() + "의 " + value.type().wireName() + " 값에 쓸 수 없다");
         }
     }
 
@@ -366,7 +378,7 @@ public final class QueryValidator {
     /**
      * 필드가 실제로 있는지 본다 (spec/ir/README.md §4.6).
      *
-     * <p>이 검사가 테넌트 격리의 보조 장치이기도 하다. 레지스트리에 {@code tenant_id}가 없으므로
+     * <p>이 검사가 테넌트 격리의 보조 장치이기도 하다. 레지스트리가 {@code tenant_id}를 내놓지 않으므로({@code SchemaFieldRegistry})
      * 질의가 그 이름을 조건으로 쓰면 여기서 거절된다 (ADR-0002).
      */
     private FieldDefinition requireField(String name, String pointer) throws IrException {

@@ -12,7 +12,7 @@ import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.QueryValidator;
 import dev.clipsplatform.data.query.SampleRecords;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonParseException;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
@@ -27,7 +27,7 @@ class IrReaderRejectionTest {
             new InMemoryQueryEngine(SampleRecords.all()).capabilities();
 
     private final QueryValidator validator =
-            new QueryValidator(StaticFieldRegistry.provisional(), QueryLimits.defaults());
+            new QueryValidator(SchemaFieldRegistry.load(), QueryLimits.defaults());
 
     @Test
     @DisplayName("질의에 tenant_id를 넣으면 거절한다 (ADR-0002)")

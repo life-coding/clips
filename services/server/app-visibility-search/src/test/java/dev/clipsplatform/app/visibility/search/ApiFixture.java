@@ -9,7 +9,7 @@ import dev.clipsplatform.data.query.QueryEngineRegistry;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonParseException;
@@ -55,7 +55,7 @@ final class ApiFixture {
         QueryEngineRegistry registry = new QueryEngineRegistry(List.of(
                 new InMemoryQueryEngine(PRIMARY_ENGINE, records),
                 new InMemoryQueryEngine(SECONDARY_ENGINE, records)));
-        FieldRegistry fields = StaticFieldRegistry.provisional();
+        FieldRegistry fields = SchemaFieldRegistry.load();
         return new QueryApi(new QueryExecutor(registry, fields, limits), fields,
                 RequestIdentity.development());
     }
@@ -65,7 +65,7 @@ final class ApiFixture {
         List<MemoryRecord> records = records();
         QueryEngineRegistry registry =
                 new QueryEngineRegistry(List.of(new InMemoryQueryEngine(PRIMARY_ENGINE, records)));
-        FieldRegistry fields = StaticFieldRegistry.provisional();
+        FieldRegistry fields = SchemaFieldRegistry.load();
         return new QueryApi(new QueryExecutor(registry, fields, QueryLimits.defaults()), fields,
                 RequestIdentity.development());
     }

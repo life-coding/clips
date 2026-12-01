@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.QueryLimits;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrWriter;
 import dev.clipsplatform.data.query.json.Json;
@@ -32,7 +32,7 @@ import org.junit.jupiter.params.provider.MethodSource;
 class DslGoldenTest {
 
     private final DslParser parser =
-            new DslParser(StaticFieldRegistry.provisional(), QueryLimits.defaults());
+            new DslParser(SchemaFieldRegistry.load(), QueryLimits.defaults());
 
     static Stream<String> successCases() {
         return caseNames("golden/filter", ".dsl");

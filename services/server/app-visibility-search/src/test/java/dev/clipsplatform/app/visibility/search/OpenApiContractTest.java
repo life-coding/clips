@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.schema.Modules;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -74,6 +75,21 @@ class OpenApiContractTest {
         ApiResponse response = api.handle(ApiRequest.get("/api/v1/logs/fields",
                 Map.of("limit", List.of("3"))));
         assertConforms("FieldListResponse", ApiFixture.parse(response.body()));
+        // 스키마 레지스트리 전체(별칭·다중 타입·장비 고유 필드 포함)도 같은 모양이어야 한다.
+        ApiResponse all = api.handle(ApiRequest.get("/api/v1/logs/fields", Map.of("limit", List.of("1000"))));
+        assertConforms("FieldListResponse", ApiFixture.parse(all.body()));
+        // 범위 필터를 건 응답과 그 거절(400·422)도 명세를 지킨다.
+        long moduleId = Modules.MODULES.get(0).id();
+        ApiResponse scoped = api.handle(ApiRequest.get("/api/v1/logs/fields",
+                Map.of("module_id", List.of(Long.toString(moduleId)), "limit", List.of("1000"))));
+        assertConforms("FieldListResponse", ApiFixture.parse(scoped.body()));
+        for (Map<String, List<String>> bad : List.of(
+                Map.of("module_id", List.of("0")),
+                Map.of("device_type", List.of(Long.toString(FieldScopes.unmappedDeviceType()))))) {
+            ApiResponse rejected = api.handle(ApiRequest.get("/api/v1/logs/fields", bad));
+            assertTrue(rejected.status() >= 400, "오류가 아니다: " + bad);
+            assertProblemConforms(ApiFixture.parse(rejected.body()));
+        }
     }
 
     @Test

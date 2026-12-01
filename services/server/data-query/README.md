@@ -66,8 +66,19 @@ DSL에는 타입 표기가 없지만 IR의 리터럴은 타입을 생략할 수 
 | `country` | ISO 3166-1 alpha-2 **대문자 2자** | `src_country = CN` |
 | `timestamp` | RFC 3339 UTC 문자열 | `event_time >= "2026-11-30T23:00:00Z"` |
 
-`double`·`bool` 칸에 예시 필드를 적지 않은 이유: 잠정 필드 목록(`StaticFieldRegistry`)에 아직
-그 타입의 필드가 없다. 타입 집합은 A1이 확정한다.
+`double`·`bool` 칸에 예시 필드를 적지 않은 이유: 스키마 레지스트리(v1)의 공통·카테고리 필드에
+그 타입이 없다.
+
+**필드 목록의 출처 (H2).** `SchemaFieldRegistry`가 `:schema:model`의 생성물(`field-index.json`,
+`device-type.json`, `module-id.json`, `Modules`, `FieldIds`)을 읽는다. 이 모듈에는 필드 이름·모듈 키·장비
+이름 목록이 없으므로, 스키마가 바뀌면 **다시 빌드만 하면** 따라간다. `tenant_id`는 색인에 있지만 실행 계층이
+주입하는 값이라 내놓지 않는다(조건에 쓰면 `unknown-field`, ADR-0002).
+
+**타입이 둘 이상인 이름** (모듈마다 장비 고유 칸의 타입이 다른 경우, `field-index.json`의 `types`):
+
+- 응답의 `type`은 `types`의 첫 값이다. 공통·카테고리 필드면 모델이 선언한 타입이다.
+- IR 검증은 그중 **하나라도** 맞으면 통과한다. 순서 비교는 "리터럴을 받으면서 순서 비교가 되는" 타입이 있어야 한다.
+- DSL은 값을 `types` 순서로 해석해 **처음 맞는** 타입의 리터럴을 만든다(`reason = 5` → `int64`, `reason = abc` → `string`).
 
 - 따옴표 안에서만 `\` 이스케이프를 쓴다. 따옴표 밖의 `\`는 오류다.
 - 이름 해석(DNS)을 하지 않는다. IP는 표기 그대로 파싱한다.

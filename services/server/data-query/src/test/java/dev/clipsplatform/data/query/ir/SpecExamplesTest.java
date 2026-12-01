@@ -19,7 +19,7 @@ import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.SampleRecords;
 import dev.clipsplatform.data.query.SearchExecution;
 import dev.clipsplatform.data.query.SpecFiles;
-import dev.clipsplatform.data.query.fields.StaticFieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonParseException;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
@@ -43,7 +43,7 @@ class SpecExamplesTest {
 
     private final QueryExecutor executor = new QueryExecutor(
             new QueryEngineRegistry(List.of(new InMemoryQueryEngine(SampleRecords.all()))),
-            StaticFieldRegistry.provisional(),
+            SchemaFieldRegistry.load(),
             QueryLimits.defaults());
 
     static Stream<Path> searchExamples() {
@@ -82,7 +82,7 @@ class SpecExamplesTest {
                 example.sort(), java.util.Optional.empty(), java.util.Optional.of(1), example.fields());
         QueryExecutor narrow = new QueryExecutor(
                 new QueryEngineRegistry(List.of(new InMemoryQueryEngine(SampleRecords.all()))),
-                StaticFieldRegistry.provisional(),
+                SchemaFieldRegistry.load(),
                 QueryLimits.defaults().withMaxRows(1));
         SearchExecution execution =
                 narrow.search(firstPage, CALLER, ExecutionOptions.defaults(), row -> true);

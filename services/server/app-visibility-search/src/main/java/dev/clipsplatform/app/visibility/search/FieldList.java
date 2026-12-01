@@ -9,6 +9,8 @@ import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.SafeText;
 import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.FieldScope;
+import dev.clipsplatform.data.query.fields.FieldScopeException;
 import dev.clipsplatform.data.query.fields.FieldTier;
 import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.json.JsonWriter;
@@ -49,8 +51,7 @@ final class FieldList {
      * @throws QueryException 파라미터가 명세와 다르거나 v0가 지원하지 않는 필터다
      */
     void write(Appendable out, ApiRequest request) throws QueryException {
-        rejectUnsupportedFilters(request);
-        Optional<String> category = request.queryParameter("category");
+        FieldScope scope = readScope(request);
         Optional<FieldTier> tier = readTier(request);
         Optional<String> prefix = readPrefix(request);
         int limit = readLimit(request);
@@ -58,7 +59,7 @@ final class FieldList {
 
         List<FieldDefinition> matched = new ArrayList<>();
         for (FieldDefinition field : fields.all()) {
-            if (!matches(field, category, tier, prefix)) {
+            if (!scope.contains(field) || !matches(field, tier, prefix)) {
                 continue;
             }
             // 목록은 이름 오름차순이다(FieldRegistry.all). 커서는 "이 이름 뒤부터"를 뜻한다.
@@ -75,7 +76,7 @@ final class FieldList {
         if (fields.schemaVersion().isPresent()) {
             writer.name("schema_version").writeNumber(fields.schemaVersion().get());
         } else {
-            // 아직 스키마 레지스트리(A 흐름)에 붙지 않았다. 모르는 값을 0으로 채우지 않는다.
+            // 버전을 모르는 레지스트리다. 모르는 값을 0으로 채우지 않는다.
             writer.name("schema_version").writeNull();
         }
         writer.name("fields").beginArray();
@@ -95,26 +96,46 @@ final class FieldList {
     }
 
     /**
-     * {@code device_type}·{@code module_id}는 v0에서 거절한다.
+     * {@code category}·{@code device_type}·{@code module_id}를 범위로 푼다. 해석은 레지스트리(사전 데이터)가 한다.
      *
-     * <p>왜 조용히 무시하지 않는가: 거르지 않은 목록을 돌려주면 클라이언트는 걸러졌다고 믿는다.
-     * 어느 필드가 어느 장비·모듈에 속하는지는 <b>스키마 레지스트리(A 흐름)가 소유</b>하고
-     * {@link FieldDefinition}에는 아직 그 정보가 없다. A와 이어진 뒤에 지원한다.
+     * <p>두 거절을 가른다. 사전에 <b>없는</b> 값은 요청이 틀린 것이라 400({@code bad-request})이다.
+     * 사전에는 <b>있지만</b> 필드 매핑이 아직 없는 값(PoC 밖 모듈, 그런 모듈만 내는 장비 유형)은
+     * 422({@code unsupported-capability})다 — 알아는 듣지만 아직 답할 수 없다. 공통 필드만 돌려주면
+     * 클라이언트가 걸러졌다고 믿으므로 조용히 좁히지 않는다.
      */
-    private static void rejectUnsupportedFilters(ApiRequest request) throws QueryException {
-        for (String name : List.of("device_type", "module_id")) {
-            if (request.queryParameter(name).isPresent()) {
-                throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, name,
-                        name + " 필터는 v0에 없다. 필드와 장비·모듈의 대응은 스키마 레지스트리가 소유한다");
-            }
+    private FieldScope readScope(ApiRequest request) throws QueryException {
+        Optional<String> category = request.queryParameter("category");
+        Optional<Long> deviceType = readCode(request, "device_type");
+        Optional<Long> moduleId = readCode(request, "module_id");
+        try {
+            return fields.scope(category, deviceType, moduleId);
+        } catch (FieldScopeException e) {
+            String type = e.reason() == FieldScopeException.Reason.UNMAPPED
+                    ? ProblemTypes.UNSUPPORTED_CAPABILITY
+                    : ProblemTypes.BAD_REQUEST;
+            throw new IrException(type, e.parameter(), e.getMessage());
         }
     }
 
-    private static boolean matches(FieldDefinition field, Optional<String> category,
-            Optional<FieldTier> tier, Optional<String> prefix) {
-        if (category.isPresent() && !category.get().equals(field.category().orElse(null))) {
-            return false;
+    /** 출처: spec/openapi/data-query.yaml의 {@code device_type}·{@code module_id} — {@code integer}, {@code minimum: 0}. */
+    private static Optional<Long> readCode(ApiRequest request, String name) throws QueryException {
+        Optional<String> value = request.queryParameter(name);
+        if (value.isEmpty()) {
+            return Optional.empty();
         }
+        long code;
+        try {
+            code = Long.parseLong(value.get());
+        } catch (NumberFormatException e) {
+            throw JsonRequests.badRequest(name, name + "은(는) 정수다");
+        }
+        if (code < 0) {
+            throw JsonRequests.badRequest(name, name + "은(는) 0 이상이다: " + code);
+        }
+        return Optional.of(code);
+    }
+
+    private static boolean matches(FieldDefinition field, Optional<FieldTier> tier, Optional<String> prefix) {
         if (tier.isPresent() && tier.get() != field.tier()) {
             return false;
         }
