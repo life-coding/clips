@@ -414,13 +414,13 @@
 
       {"section":"data","fieldName":"vulnerability_id","displayName":"취약점 정보","searchIndex":"vulnerabilityid","type":"string","example":"1241","description":"탐지된 취약점 ID / vulnerability_id=1241 / policyipsdefaultsignature.json / { / ... / \"vulnerabilityId\": \"1241\", / ... }"}, 
 
-      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"Ahnlab.Jang","description":"출발지 사용자 ID"}, 
+      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"user9","description":"출발지 사용자 ID"}, 
 
       {"section":"data","fieldName":"suser_name","displayName":"출발지 사용자 이름","searchIndex":"susername","type":"string","example":"장안랩","description":"출발지 사용자 이름"}, 
 
       {"section":"data","fieldName":"suser_team","displayName":"출발지 사용자 부서","searchIndex":"suserteam","type":"string","example":"AIPS","description":"출발지 사용자 부서"}, 
 
-      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"Chulsoo.Kim","description":"목적지 사용자 ID"}, 
+      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"user10","description":"목적지 사용자 ID"}, 
 
       {"section":"data","fieldName":"duser_name","displayName":"목적지 사용자 이름","searchIndex":"dusername","type":"string","example":"김철수","description":"목적지 사용자 이름"}, 
 
@@ -598,13 +598,13 @@
 
       {"section":"data","fieldName":"vulnerability_id","displayName":"취약점 정보","searchIndex":"vulnerabilityid","type":"string","example":"1241","description":"탐지된 취약점 ID"}, 
 
-      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"Ahnlab.Jang","description":"출발지 사용자 ID"}, 
+      {"section":"data","fieldName":"suser_id","displayName":"출발지 사용자 아이디","searchIndex":"suserid","type":"string","example":"user9","description":"출발지 사용자 ID"}, 
 
       {"section":"data","fieldName":"suser_name","displayName":"출발지 사용자 이름","searchIndex":"susername","type":"string","example":"김안랩","description":"출발지 사용자 이름"}, 
 
       {"section":"data","fieldName":"suser_team","displayName":"출발지 사용자 부서","searchIndex":"suserteam","type":"string","example":"AIPS","description":"출발지 사용자 부서"}, 
 
-      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"Chulsoo.Kim","description":"목적지 사용자 ID"}, 
+      {"section":"data","fieldName":"duser_id","displayName":"목적지 사용자 아이디","searchIndex":"duserid","type":"string","example":"user10","description":"목적지 사용자 ID"}, 
 
       {"section":"data","fieldName":"duser_name","displayName":"목적지 사용자 이름","searchIndex":"dusername","type":"string","example":"김철수","description":"목적지 사용자 이름"}, 
 
