@@ -8,6 +8,7 @@
     "./tokens.css": "./src/tokens.css"
   },
   "scripts": {
+    "lint": "eslint .",
     "build": "tsc -b",
     "typecheck": "tsc -b",
     "test": "vitest run"
