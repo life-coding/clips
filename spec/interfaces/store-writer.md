@@ -67,8 +67,9 @@ public interface StoreWriter extends AutoCloseable {
      *
      * <p>이 메서드가 {@link WriteStatus#OK}로 돌아오면, {@code durableNextOffset}까지는
      * **프로세스가 죽어도 조회된다**는 뜻이다. 그보다 앞을 돌려주면 런너는 거기까지만 커밋한다
-     * (버퍼에 들고 있는 구현은 {@code batch.firstOffset()}을 돌려주고, 나중에
-     * {@link #flush()}에서 올린다).
+     * (버퍼에 들고 있는 구현은 **아직 지속되지 않은 가장 앞 레코드의 offset**을 돌려주고,
+     * 나중에 {@link #flush()}에서 올린다. 버퍼가 이 배치만 들고 있으면 그 값은
+     * {@code batch.firstOffset()}이지만, 앞 배치가 아직 버퍼에 있으면 그 배치의 시작이다 — §5).
      */
     WriteResult write(RecordBatch batch) throws StoreWriteException;
 
@@ -417,7 +418,7 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
 | 상황 | `WriteResult` | 런너가 할 일 |
 |---|---|---|
 | 모두 저장했다 | `OK`, `durableNextOffset = batch.nextOffset` | 그 값으로 커밋 |
-| 버퍼에만 넣었다 | `OK`, `durableNextOffset = batch.firstOffset` | 커밋하지 않는다. 다음 `flush()` 결과로 커밋 |
+| 버퍼에만 넣었다 | `OK`, `durableNextOffset` = **아직 지속되지 않은 가장 앞 레코드의 offset** (버퍼가 이 배치만 들고 있으면 `batch.firstOffset`, 앞 배치도 버퍼에 남아 있으면 그 배치의 시작) | 그 값까지만 커밋할 수 있다(그 앞은 이미 지속됨). 버퍼에 든 구간은 커밋하지 않고 다음 `flush()` 결과로 커밋 |
 | 저장소가 일시적으로 안 된다 (연결 끊김, 과부하, 디스크 일시 부족) | `RETRY` + `retryAfterMillis` | **커밋하지 않는다.** 기다렸다 같은 배치를 다시 준다. 지수 백오프, 상한은 설정값 |
 | 일부 레코드가 영구히 안 된다 (필드 타입 불일치, 크기 초과) | `PARTIAL` + `rejected[]` | 거절된 레코드를 **격리 로그와 메트릭**에 남기고 `durableNextOffset`까지 커밋 |
 | 예외를 던졌다 (`StoreWriteException`) | – | `RETRY`와 같이 다룬다. 커밋하지 않는다 |
