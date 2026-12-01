@@ -1,0 +1,85 @@
+{
+  "$comment": "검색 프리셋 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: presets/search-presets.json. 범위 키를 코드값으로 바꿨다: categories는 카테고리 이름, device_types는 device_type 코드, modules는 module_id 코드(모두 문자열 키). 고르는 순서는 modules → categories → device_types → common이고 항목마다 따로 고른다. 항목이 없으면 넓은 범위를 따르고, histogram_split이 null이면 분할하지 않는다. 필드 이름은 생성 시점에 그 범위의 field-index.json 이름인지 검사했다.",
+  "version": 1,
+  "schema_version": 1,
+  "common": {
+    "default_columns": [
+      "event_time",
+      "device_type",
+      "device_id",
+      "src_ip",
+      "dst_ip",
+      "action"
+    ],
+    "popular_fields": [
+      "src_ip",
+      "dst_ip",
+      "action",
+      "device_type"
+    ],
+    "histogram_split": null
+  },
+  "categories": {
+    "traffic": {
+      "default_columns": [
+        "event_time",
+        "device_id",
+        "src_ip",
+        "dst_ip",
+        "dst_port",
+        "action",
+        "policy"
+      ],
+      "popular_fields": [
+        "src_ip",
+        "dst_ip",
+        "dst_port",
+        "action",
+        "policy",
+        "app",
+        "proto"
+      ],
+      "histogram_split": "action"
+    },
+    "threat": {
+      "default_columns": [
+        "event_time",
+        "device_id",
+        "src_ip",
+        "dst_ip",
+        "dst_port",
+        "signature",
+        "severity",
+        "action"
+      ],
+      "popular_fields": [
+        "src_ip",
+        "dst_ip",
+        "signature",
+        "severity",
+        "action",
+        "threat_category"
+      ],
+      "histogram_split": "severity"
+    },
+    "ddos": {
+      "default_columns": [
+        "event_time",
+        "device_id",
+        "attack_phase",
+        "attack_id",
+        "zone",
+        "severity"
+      ],
+      "popular_fields": [
+        "attack_id",
+        "attack_phase",
+        "zone",
+        "severity"
+      ],
+      "histogram_split": "attack_phase"
+    }
+  },
+  "device_types": { },
+  "modules": { }
+}

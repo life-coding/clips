@@ -19,10 +19,11 @@ import java.util.stream.Stream;
  *
  * <p>{@code device-type.json}과 {@code module-id.json}은 코드 → 장비·모듈 사전이라 모양이 달라서
  * {@link DeviceTypes}, {@link ModuleIdLedger}가 따로 읽는다.
+ * {@code display.json}은 표시용 사전 목록이라 {@link DisplayDictionaries}가 읽는다.
  */
 public final class Dictionaries {
 
-    private static final List<String> OTHER_SHAPED_FILES = List.of("device-type.json", "module-id.json");
+    private static final List<String> OTHER_SHAPED_FILES = List.of("device-type.json", "module-id.json", "display.json");
 
     private final Map<String, Table> tables;
 

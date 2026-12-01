@@ -39,12 +39,18 @@ final class JavaEmitter {
      * 한다(복사본을 두지 않는다). 두 목록이 어긋나면 :schema:model의 SchemaResourcesTest가 실패한다.
      */
     static final List<Resource> CLASSPATH_RESOURCES = List.of(
-            new Resource("FIELD_INDEX", "model/field-index.json",
+            new Resource("FIELD_INDEX", Generator.FIELD_INDEX,
                     "질의에서 쓸 수 있는 이름 색인. kind: common | category | alias | device"),
             new Resource("MODULE_ID", "dictionaries/module-id.json",
                     "module_id 코드값 사전 (원천 159개 모듈 전체)"),
             new Resource("DEVICE_TYPE", "dictionaries/device-type.json",
-                    "device_type 코드값 사전"));
+                    "device_type 코드값 사전"),
+            // 작업 A3: H3가 그대로 내보내는 생성물. 위 둘(module-id·device-type)은 원천 모양이고,
+            // 화면용 API 모양(spec Dictionary)은 DISPLAY_DICTIONARIES다.
+            new Resource("DISPLAY_DICTIONARIES", Generator.DISPLAY_DICTIONARIES,
+                    "표시용 코드값 사전. dictionaries[]의 항목 하나가 spec Dictionary 하나"),
+            new Resource("SEARCH_PRESETS", Generator.SEARCH_PRESETS,
+                    "범위별 검색 프리셋. 범위 키는 코드값"));
 
     /** 클래스패스 리소스의 최상위 디렉터리. 저장소의 schema/ 아래 상대 경로를 그대로 둔다. */
     static final String RESOURCE_ROOT = "schema/";

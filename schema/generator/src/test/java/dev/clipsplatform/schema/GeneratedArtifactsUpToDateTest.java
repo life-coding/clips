@@ -37,6 +37,19 @@ class GeneratedArtifactsUpToDateTest {
         });
     }
 
+    @Test
+    @DisplayName("생성기를 두 번 돌려도 생성물이 바이트 단위로 같다 (레지스트리도 새로 읽는다)")
+    void generationIsDeterministic() {
+        Map<Path, String> first = new Generator(Registry.load(TestSchema.schemaDir())).files();
+        Map<Path, String> second = new Generator(Registry.load(TestSchema.schemaDir())).files();
+        assertEquals(first.keySet().stream().toList(), second.keySet().stream().toList(), "생성물 목록·순서");
+        first.forEach((file, body) -> assertEquals(body, second.get(file), "두 번째 실행에서 달라졌다: " + file));
+        // 작업 A3의 생성물도 목록에 있다.
+        for (String path : java.util.List.of(Generator.DISPLAY_DICTIONARIES, Generator.SEARCH_PRESETS)) {
+            assertTrue(first.containsKey(TestSchema.schemaDir().resolve(path)), "생성물에 없다: " + path);
+        }
+    }
+
     private static String read(Path file) {
         try {
             return Files.readString(file);

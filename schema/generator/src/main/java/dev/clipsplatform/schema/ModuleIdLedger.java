@@ -33,6 +33,12 @@ public final class ModuleIdLedger {
     /** 장비 원본 logId와 겹치지 않게 띄워 둔 블록의 시작. 원천의 숫자 logId 최대값은 9010이다. */
     static final int ASSIGNED_BLOCK_FROM = 1_000_000;
 
+    /**
+     * 대장 파일의 {@code version}. 표시용 사전 {@code module_id}의 버전이기도 하다 (작업 A3).
+     * 모듈이 늘어도 자동으로 오르지 않는다 — 화면 캐시는 schema_version과 함께 본다(A3 결과 절).
+     */
+    static final int VERSION = 1;
+
     private final Map<String, Integer> moduleIds;
     private final boolean changed;
 
@@ -165,7 +171,7 @@ public final class ModuleIdLedger {
                 + "'./gradlew :schema:generator:generate'로 다시 만든다. 원천 logId가 숫자면 그 숫자를 쓰고, "
                 + "숫자가 아니면 " + ASSIGNED_BLOCK_FROM + " 이상의 블록에서 코드를 부여한다. 한 번 부여한 코드는 "
                 + "재사용·변경하지 않는다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).");
-        root.put("version", 1);
+        root.put("version", VERSION);
         root.put("assigned_block_from", ASSIGNED_BLOCK_FROM);
         ArrayNode modules = root.putArray("modules");
         moduleIds.forEach((moduleKey, code) -> {

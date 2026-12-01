@@ -1,0 +1,252 @@
+package dev.clipsplatform.schema;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+/**
+ * 표시용 사전 (작업 A3). {@code schema/dictionaries/display.json}이 고른 사전을
+ * spec/openapi/data-query.yaml의 {@code Dictionary} 모양으로 편다.
+ *
+ * <p>원천 사전은 모양이 제각각이다(S1 남은 문제 2): {@code device_types[]}, {@code modules[]} +
+ * {@code categories.json}, {@code scale}, {@code names}. 원천을 고치지 않고 여기서 한 모양으로
+ * 맞춘다. server(H3)는 생성물을 그대로 내보내기만 한다 — 장비별 분기 없이 콘텐츠만 바꿔
+ * 사전을 더할 수 있게 하려는 것이다 (ADR-0009).
+ *
+ * <p>파서용 변환표({@code tables})는 내보내지 않는다. 화면은 저장된 값만 보기 때문이다(S1 결정).
+ */
+public final class DisplayDictionaries {
+
+    /** spec DictionaryName의 길이 상한. */
+    private static final int MAX_NAME_LENGTH = 64;
+    /** spec DictionaryEntry.label·display_name의 길이 상한. */
+    private static final int MAX_LABEL_LENGTH = 256;
+
+    private final int version;
+    private final List<ObjectNode> dictionaries;
+
+    private DisplayDictionaries(int version, List<ObjectNode> dictionaries) {
+        this.version = version;
+        this.dictionaries = List.copyOf(dictionaries);
+    }
+
+    /**
+     * 목록 파일을 읽고 사전마다 원천을 펴서 검사한다.
+     *
+     * @throws IllegalStateException 목록이나 원천이 spec 모양을 만들 수 없을 때. 생성이 실패한다
+     */
+    public static DisplayDictionaries build(Registry registry) {
+        Path dictionariesDir = registry.schemaDir().resolve("dictionaries");
+        Path manifestFile = dictionariesDir.resolve("display.json");
+        String where = manifestFile.toString();
+        JsonNode manifest = Content.read(manifestFile);
+
+        Set<String> names = new LinkedHashSet<>();
+        List<ObjectNode> built = new ArrayList<>();
+        for (JsonNode item : Content.requireNode(manifest, "dictionaries", where)) {
+            String name = Content.requireText(item, "name", where);
+            String itemWhere = where + " / 사전 '" + name + "'";
+            checkName(name, itemWhere);
+            if (!names.add(name)) {
+                throw new IllegalStateException(itemWhere + ": 사전 이름이 겹친다");
+            }
+            String source = Content.requireText(item, "source", itemWhere);
+            // 목록은 사람이 고치는 파일이다. source가 dictionaries/ 밖을 가리키지 못하게 파일 이름만 받는다
+            // (docs/coding-rules.md: 경로 조작 방지).
+            if (source.contains("/") || source.contains("\\") || source.startsWith(".") || !source.endsWith(".json")) {
+                throw new IllegalStateException(itemWhere + ": source는 dictionaries/ 안의 파일 이름 하나다: '" + source + "'");
+            }
+            String shape = Content.requireText(item, "shape", itemWhere);
+
+            ObjectNode dictionary = Content.newObject();
+            dictionary.put("name", name);
+            ArrayNode entries;
+            switch (shape) {
+                case "device_types" -> {
+                    dictionary.put("version", registry.deviceTypes().version());
+                    dictionary.put("key_type", "int64");
+                    entries = deviceTypeEntries(registry);
+                }
+                case "modules" -> {
+                    dictionary.put("version", ModuleIdLedger.VERSION);
+                    dictionary.put("key_type", "int64");
+                    entries = moduleEntries(registry, itemWhere);
+                }
+                case "code_map" -> {
+                    JsonNode root = Content.read(dictionariesDir.resolve(source));
+                    JsonNode version = Content.requireNode(root, "version", itemWhere);
+                    if (!version.canConvertToInt() || version.asInt() < 0) {
+                        throw new IllegalStateException(itemWhere + ": 원천 version은 0 이상의 정수다: " + version);
+                    }
+                    dictionary.put("version", version.asInt());
+                    dictionary.put("key_type", "int64");
+                    String entriesKey = Content.requireText(item, "entries", itemWhere);
+                    entries = codeMapEntries(Content.requireNode(root, entriesKey, itemWhere + " / " + entriesKey),
+                            itemWhere + " / " + source + " " + entriesKey);
+                }
+                default -> throw new IllegalStateException(itemWhere + ": 모르는 shape '" + shape
+                        + "' — device_types | modules | code_map");
+            }
+            String description = Content.textOrEmpty(item, "description");
+            if (description.isEmpty()) {
+                dictionary.putNull("description");
+            } else {
+                dictionary.put("description", description);
+            }
+            checkEntries(entries, itemWhere);
+            dictionary.set("entries", entries);
+            built.add(dictionary);
+        }
+        if (built.isEmpty()) {
+            throw new IllegalStateException(where + ": 사전이 하나도 없다");
+        }
+        JsonNode version = Content.requireNode(manifest, "version", where);
+        return new DisplayDictionaries(version.asInt(), built);
+    }
+
+    private static ArrayNode deviceTypeEntries(Registry registry) {
+        ArrayNode entries = Content.newObject().arrayNode();
+        registry.deviceTypes().all().stream()
+                .sorted(Comparator.comparingInt(DeviceTypes.DeviceType::sortOrder)
+                        .thenComparingInt(DeviceTypes.DeviceType::code))
+                .forEach(type -> {
+                    ObjectNode entry = entries.addObject();
+                    entry.put("code", type.code());
+                    entry.put("label", type.name());
+                    entry.put("display_name", type.displayName());
+                    entry.put("sort_order", type.sortOrder());
+                });
+        return entries;
+    }
+
+    /**
+     * module_id 사전. 범위 트리(docs/ui/search.md §3.2)를 그릴 수 있게 카테고리·장비 유형·원래 키를 붙인다.
+     * {@code label}은 모듈 키, {@code source_key}는 원천 logId다(spec 예시와 같다).
+     */
+    private static ArrayNode moduleEntries(Registry registry, String where) {
+        Map<String, String> moduleCategories = registry.model().moduleCategories();
+        Set<String> categoryNames = new LinkedHashSet<>();
+        registry.model().categories().forEach(c -> categoryNames.add(c.name()));
+
+        ArrayNode entries = Content.newObject().arrayNode();
+        // ModuleIdLedger.moduleIds()는 코드 오름차순이다.
+        registry.moduleIds().moduleIds().forEach((moduleKey, code) -> {
+            SourceSchema.SourceModule module = registry.source().module(moduleKey);
+            String moduleWhere = where + " / 모듈 '" + moduleKey + "'";
+            ObjectNode entry = entries.addObject();
+            entry.put("code", code);
+            entry.put("label", moduleKey);
+            putTextOrNull(entry, "display_name", module.logName().strip());
+            String category = moduleCategories.get(moduleKey);
+            if (category == null) {
+                // v0 범위 밖 모듈. 카테고리가 정해지지 않았음을 null로 알린다(spec DictionaryEntry.category).
+                entry.putNull("category");
+            } else {
+                if (!categoryNames.contains(category)) {
+                    throw new IllegalStateException(moduleWhere + ": 카테고리 '" + category + "'가 categories.json에 없다");
+                }
+                entry.put("category", category);
+            }
+            ArrayNode deviceTypes = entry.putArray("device_types");
+            registry.deviceTypes().codesForSourceDevice(module.device(), moduleWhere).forEach(deviceTypes::add);
+            putTextOrNull(entry, "source_key", module.logId());
+        });
+        return entries;
+    }
+
+    /** {@code "코드": "라벨"} 객체. {@code $}로 시작하는 키는 설명이라 건너뛴다. 코드 오름차순으로 낸다. */
+    private static ArrayNode codeMapEntries(JsonNode map, String where) {
+        if (!map.isObject()) {
+            throw new IllegalStateException(where + ": '코드 → 라벨' 객체가 아니다");
+        }
+        List<long[]> order = new ArrayList<>();
+        List<String> labels = new ArrayList<>();
+        for (Map.Entry<String, JsonNode> e : map.properties()) {
+            if (Content.isComment(e.getKey())) {
+                continue;
+            }
+            long code;
+            try {
+                code = Long.parseLong(e.getKey());
+            } catch (NumberFormatException ex) {
+                throw new IllegalStateException(where + ": 코드 '" + e.getKey() + "'가 정수가 아니다 (key_type int64)", ex);
+            }
+            if (!e.getValue().isTextual()) {
+                throw new IllegalStateException(where + ": 코드 " + code + "의 라벨이 문자열이 아니다");
+            }
+            order.add(new long[] {code, labels.size()});
+            labels.add(e.getValue().asText());
+        }
+        order.sort(Comparator.comparingLong(pair -> pair[0]));
+        ArrayNode entries = Content.newObject().arrayNode();
+        for (long[] pair : order) {
+            ObjectNode entry = entries.addObject();
+            entry.put("code", pair[0]);
+            entry.put("label", labels.get((int) pair[1]));
+        }
+        return entries;
+    }
+
+    private static void putTextOrNull(ObjectNode node, String field, String value) {
+        if (value.isEmpty()) {
+            node.putNull(field);
+        } else {
+            node.put(field, value);
+        }
+    }
+
+    private static void checkName(String name, String where) {
+        boolean ok = !name.isEmpty() && name.length() <= MAX_NAME_LENGTH
+                && name.charAt(0) >= 'a' && name.charAt(0) <= 'z'
+                && name.chars().allMatch(c -> c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '_');
+        if (!ok) {
+            throw new IllegalStateException(where + ": 사전 이름은 ^[a-z][a-z0-9_]*$, 64자 이하다");
+        }
+    }
+
+    /** spec이 요구하는 항목 규칙: code 유일, label 1~256자, display_name 256자 이하. */
+    private static void checkEntries(ArrayNode entries, String where) {
+        Set<Long> codes = new LinkedHashSet<>();
+        for (JsonNode entry : entries) {
+            long code = entry.get("code").asLong();
+            if (!codes.add(code)) {
+                throw new IllegalStateException(where + ": 코드 " + code + "가 겹친다");
+            }
+            String label = entry.get("label").asText();
+            if (label.isEmpty() || label.length() > MAX_LABEL_LENGTH) {
+                throw new IllegalStateException(where + ": 코드 " + code + "의 label은 1~256자다: '" + label + "'");
+            }
+            JsonNode displayName = entry.get("display_name");
+            if (displayName != null && displayName.asText().length() > MAX_LABEL_LENGTH) {
+                throw new IllegalStateException(where + ": 코드 " + code + "의 display_name이 256자를 넘는다");
+            }
+        }
+    }
+
+    /** 사전 이름들. 목록 파일 순서다. */
+    public List<String> names() {
+        return dictionaries.stream().map(d -> d.get("name").asText()).toList();
+    }
+
+    /** {@code gen/json/dictionaries.json}의 내용. {@code dictionaries[]}의 항목 하나가 spec {@code Dictionary} 하나다. */
+    public ObjectNode toJson(int schemaVersion) {
+        ObjectNode root = Content.newObject();
+        root.put("$comment", "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: "
+                + "dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 "
+                + "spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 "
+                + "여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.");
+        root.put("version", version);
+        root.put("schema_version", schemaVersion);
+        ArrayNode list = root.putArray("dictionaries");
+        dictionaries.forEach(d -> list.add(d.deepCopy()));
+        return root;
+    }
+}

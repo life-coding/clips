@@ -23,6 +23,8 @@ tasks.named<ProcessResources>("processResources") {
                 "model/field-index.json",
                 "dictionaries/module-id.json",
                 "dictionaries/device-type.json",
+                "gen/json/dictionaries.json",
+                "gen/json/search-presets.json",
             )
         }
     }
