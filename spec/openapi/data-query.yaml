@@ -440,13 +440,17 @@ components:
             원본의 보관 위치는 Journal과 아카이브다 (docs/architecture.md §4.2).
           type: ['string', 'null']
 
-    SearchMeta:
-      title: 검색 실행 정보
+    ExecutionMetaBase:
+      title: 실행 정보 공통 축
       description: |
         저장소 비교의 근거가 되는 값이다. 숫자가 `null`이면 **엔진이 그 값을 모른다**는
         뜻이고 0이 아니다.
+
+        **이 스키마는 일부러 열려 있다(`additionalProperties`를 막지 않는다).**
+        `allOf`로 조합하는 쪽(`StatsMeta`)에서 닫으면, 이 가지가 자기 `properties`만
+        알기 때문에 바깥에서 더한 속성을 "모르는 속성"으로 거절한다. 닫는 일은
+        조합이 끝난 잎 스키마(`SearchMeta`, `StatsMeta`)가 맡는다.
       type: object
-      additionalProperties: false
       required: [engine, took_ms, returned_rows, truncated]
       properties:
         engine:
@@ -534,11 +538,25 @@ components:
         result:
           $ref: '#/components/schemas/StatsResult'
 
+    SearchMeta:
+      title: 검색 실행 정보
+      description: |
+        `ExecutionMetaBase`를 그대로 쓴다. 더하는 속성은 없고, 여기서 닫는다.
+      allOf:
+        - $ref: '#/components/schemas/ExecutionMetaBase'
+      unevaluatedProperties: false
+
     StatsMeta:
       title: 통계 실행 정보
-      description: 검색의 `SearchMeta`에 롤업 사용 여부를 더한 것이다.
+      description: |
+        `ExecutionMetaBase`에 롤업 사용 여부를 더한 것이다.
+
+        `SearchMeta`가 아니라 `ExecutionMetaBase`를 참조한다. `SearchMeta`는 닫힌
+        스키마라 `allOf`로 참조하면 `from_rollup`을 거절한다 — JSON Schema에서
+        `allOf`의 각 가지는 독립적으로 평가되고, 하위 스키마 안의 닫힘은 부모의
+        형제 가지가 더한 속성을 보지 못한다.
       allOf:
-        - $ref: '#/components/schemas/SearchMeta'
+        - $ref: '#/components/schemas/ExecutionMetaBase'
         - type: object
           properties:
             from_rollup:
@@ -550,6 +568,7 @@ components:
               description: 쓴 롤업의 단위 (`1m`, `1h`, `1d`). 롤업을 안 썼으면 `null`.
               type: ['string', 'null']
               examples: ['1h']
+      unevaluatedProperties: false
 
     StatsResult:
       title: 집계 결과 표
