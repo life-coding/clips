@@ -4,6 +4,7 @@ package dev.clipsplatform.data.query.ir;
 // 뜻에 관한 규칙(필드 존재, 타입 호환, 상한)은 QueryValidator가 본다. 여기는 모양만 본다.
 
 import dev.clipsplatform.data.query.ProblemTypes;
+import dev.clipsplatform.data.query.SafeText;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonBool;
@@ -36,7 +37,6 @@ import java.util.regex.Pattern;
 public final class IrReader {
 
     /** 오류 메시지에 담는 입력 발췌의 길이. spec/openapi/common.yaml {@code ProblemItem.snippet}의 상한. */
-    private static final int ERROR_SNIPPET_MAX_LENGTH = 256;
 
     private static final Pattern FIELD_NAME = Pattern.compile(IrSchema.FIELD_NAME_PATTERN);
     private static final Pattern METRIC_ALIAS = Pattern.compile(IrSchema.METRIC_ALIAS_PATTERN);
@@ -129,7 +129,7 @@ public final class IrReader {
             case "time_series" -> readTimeSeries(node, pointer);
             case "group_by" -> readGroupBy(node, pointer);
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/kind",
-                    "모르는 집계 kind: " + safe(kind));
+                    "모르는 집계 kind: " + SafeText.safe(kind));
         };
     }
 
@@ -183,7 +183,7 @@ public final class IrReader {
                 yield new FilterNode.Exists(requiredFieldName(node, "field", pointer));
             }
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/op",
-                    "모르는 필터 op: " + safe(op));
+                    "모르는 필터 op: " + SafeText.safe(op));
         };
     }
 
@@ -238,20 +238,20 @@ public final class IrReader {
                 } catch (IllegalArgumentException e) {
                     // 입력 그대로를 되돌려주되 길이를 자른다. 내부 정보는 담지 않는다.
                     throw new IrException(ProblemTypes.BAD_REQUEST, valuePointer,
-                            "IP 주소 표기가 아니다: " + safe(text));
+                            "IP 주소 표기가 아니다: " + SafeText.safe(text));
                 }
             }
             case "country" -> {
                 String text = string(value, valuePointer);
                 if (!COUNTRY.matcher(text).matches()) {
                     throw new IrException(ProblemTypes.BAD_REQUEST, valuePointer,
-                            "국가 코드는 ISO 3166-1 alpha-2 대문자 2자다: " + safe(text));
+                            "국가 코드는 ISO 3166-1 alpha-2 대문자 2자다: " + SafeText.safe(text));
                 }
                 yield Literal.ofCountry(text);
             }
             case "timestamp" -> Literal.ofTimestamp(instant(value, valuePointer));
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/type",
-                    "모르는 리터럴 타입: " + safe(type));
+                    "모르는 리터럴 타입: " + SafeText.safe(type));
         };
     }
 
@@ -276,7 +276,7 @@ public final class IrReader {
                 case "event_time" -> TimeField.EVENT_TIME;
                 case "recv_time" -> TimeField.RECV_TIME;
                 default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/field",
-                        "시간 축은 event_time 또는 recv_time이다: " + safe(name));
+                        "시간 축은 event_time 또는 recv_time이다: " + SafeText.safe(name));
             };
         }
         Json from = node.find("from")
@@ -306,7 +306,7 @@ public final class IrReader {
         String interval = requiredString(node, "interval", pointer);
         if (!INTERVAL.matcher(interval).matches()) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/interval",
-                    "간격 표기가 아니다(<양수><s|m|h|d>): " + safe(interval));
+                    "간격 표기가 아니다(<양수><s|m|h|d>): " + SafeText.safe(interval));
         }
         List<Metric> metrics = readMetrics(node, pointer);
         List<String> groupBy = new ArrayList<>();
@@ -367,7 +367,7 @@ public final class IrReader {
             case "distinct_count" -> MetricOp.DISTINCT_COUNT;
             case "sum" -> MetricOp.SUM;
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/op",
-                    "모르는 지표 op: " + safe(op));
+                    "모르는 지표 op: " + SafeText.safe(op));
         };
         Optional<String> field = node.has("field")
                 ? Optional.of(requiredFieldName(node, "field", pointer))
@@ -383,7 +383,7 @@ public final class IrReader {
             String text = requiredString(node, "alias", pointer);
             if (!METRIC_ALIAS.matcher(text).matches()) {
                 throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/alias",
-                        "별칭은 소문자·숫자·밑줄 64자 이내다: " + safe(text));
+                        "별칭은 소문자·숫자·밑줄 64자 이내다: " + SafeText.safe(text));
             }
             alias = Optional.of(text);
         }
@@ -507,7 +507,7 @@ public final class IrReader {
         String version = requiredString(root, "version", pointer);
         if (!IrSchema.VERSION.equals(version)) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/version",
-                    "IR 버전은 " + IrSchema.VERSION + "이다: " + safe(version));
+                    "IR 버전은 " + IrSchema.VERSION + "이다: " + SafeText.safe(version));
         }
     }
 
@@ -539,7 +539,7 @@ public final class IrReader {
             case "asc" -> SortOrder.ASC;
             case "desc" -> SortOrder.DESC;
             default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer,
-                    "정렬 방향은 asc 또는 desc다: " + safe(value));
+                    "정렬 방향은 asc 또는 desc다: " + SafeText.safe(value));
         };
     }
 
@@ -553,7 +553,7 @@ public final class IrReader {
         for (String name : node.names()) {
             if (!allowed.contains(name)) {
                 throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/" + name,
-                        "스키마에 없는 속성이다: " + safe(name));
+                        "스키마에 없는 속성이다: " + SafeText.safe(name));
             }
         }
     }
@@ -623,7 +623,7 @@ public final class IrReader {
         if (name.isEmpty() || name.length() > IrSchema.FIELD_NAME_MAX_LENGTH
                 || !FIELD_NAME.matcher(name).matches()) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer,
-                    "필드 이름 문자 규칙에 맞지 않는다: " + safe(name));
+                    "필드 이름 문자 규칙에 맞지 않는다: " + SafeText.safe(name));
         }
         return name;
     }
@@ -635,26 +635,8 @@ public final class IrReader {
             return OffsetDateTime.parse(text, DateTimeFormatter.ISO_OFFSET_DATE_TIME).toInstant();
         } catch (DateTimeParseException e) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer,
-                    "RFC 3339 시각이 아니다(예: 2026-12-01T00:00:00Z): " + safe(text));
+                    "RFC 3339 시각이 아니다(예: 2026-12-01T00:00:00Z): " + SafeText.safe(text));
         }
     }
 
-    /**
-     * 오류 메시지에 담을 수 있게 입력을 다듬는다.
-     *
-     * <p>사용자 입력을 그대로 돌려주면 (1) 응답이 커지고 (2) 제어문자가 섞여 로그가 위조될 수 있다
-     * (docs/coding-rules.md §3.2). 길이를 자르고 제어문자를 지운다. 내부 경로·스키마는 애초에 담지 않는다.
-     */
-    private static String safe(String input) {
-        int max = Math.min(input.length(), ERROR_SNIPPET_MAX_LENGTH);
-        StringBuilder out = new StringBuilder(max);
-        for (int i = 0; i < max; i++) {
-            char c = input.charAt(i);
-            out.append(c < 0x20 || c == 0x7f ? '.' : c);
-        }
-        if (input.length() > max) {
-            out.append('…');
-        }
-        return out.toString();
-    }
 }

@@ -4,6 +4,7 @@ package dev.clipsplatform.data.query.dsl;
 // 문법은 server/data-query/README.md에 적는다.
 
 import dev.clipsplatform.data.query.ProblemTypes;
+import dev.clipsplatform.data.query.SafeText;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -172,6 +173,6 @@ final class DslLexer {
 
     private DslParseException errorAt(DslToken at, String reason, String snippet) {
         return new DslParseException(ProblemTypes.DSL_PARSE_ERROR, reason,
-                List.of(new DslError(at.line(), at.column(), reason, DslText.safe(snippet))));
+                List.of(new DslError(at.line(), at.column(), reason, SafeText.safe(snippet))));
     }
 }

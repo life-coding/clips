@@ -5,6 +5,7 @@ package dev.clipsplatform.data.query.dsl;
 // 출력 형식은 spec/ir/filter.schema.json이다.
 
 import dev.clipsplatform.data.query.ProblemTypes;
+import dev.clipsplatform.data.query.SafeText;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
@@ -407,7 +408,7 @@ public final class DslParser {
         if (field.isEmpty()) {
             throw new DslParseException(ProblemTypes.UNKNOWN_FIELD, "모르는 필드 이름이다",
                     List.of(new DslError(name.line(), name.column(), "모르는 필드 이름이다",
-                            DslText.safe(name.text()))));
+                            SafeText.safe(name.text()))));
         }
         return field.get();
     }
@@ -421,12 +422,12 @@ public final class DslParser {
     private DslParseException typeError(DslToken at, FieldDefinition field, String reason) {
         String detail = field.name() + "은(는) " + field.type().wireName() + " 필드다. " + reason;
         return new DslParseException(ProblemTypes.FIELD_TYPE_MISMATCH, detail,
-                List.of(new DslError(at.line(), at.column(), detail, DslText.safe(at.text()))));
+                List.of(new DslError(at.line(), at.column(), detail, SafeText.safe(at.text()))));
     }
 
     private static DslParseException error(DslToken at, String reason) {
         return new DslParseException(ProblemTypes.DSL_PARSE_ERROR, reason,
-                List.of(new DslError(at.line(), at.column(), reason, DslText.safe(at.text()))));
+                List.of(new DslError(at.line(), at.column(), reason, SafeText.safe(at.text()))));
     }
 
     /**
