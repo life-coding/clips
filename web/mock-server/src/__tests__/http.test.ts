@@ -1,0 +1,186 @@
+/**
+ * 목 서버의 HTTP 계층: 라우팅, SSE 프레임, 오류 본문, 헤더.
+ *
+ * 서버를 **같은 프로세스 안에서** 임의 포트로 띄운다. 외부 서비스에 의존하지 않는다
+ * (AGENTS.md §6). 여기서 보는 것은 스키마가 아니라 **전송 규약**이다 — 스키마는
+ * spec-conformance.test.ts가 본다.
+ */
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { startMockServer, type RunningMockServer } from '../server.ts';
+
+let server: RunningMockServer;
+let base: string;
+
+beforeAll(async () => {
+  // 포트 0은 "비어 있는 포트를 골라라"다. 테스트가 서로 부딪히지 않는다.
+  server = await startMockServer({ port: 0, host: '127.0.0.1' });
+  base = `http://127.0.0.1:${server.port}`;
+});
+
+afterAll(async () => {
+  await server.close();
+});
+
+describe('요청 추적 (common.yaml §4)', () => {
+  it('보낸 X-Request-Id를 그대로 돌려준다', async () => {
+    const response = await fetch(`${base}/api/v1/ops/pipeline`, {
+      headers: { 'X-Request-Id': 'test-request-id' },
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('X-Request-Id')).toBe('test-request-id');
+  });
+
+  it('없으면 서버가 만들어 돌려준다', async () => {
+    const response = await fetch(`${base}/api/v1/ops/pipeline`);
+    expect(response.headers.get('X-Request-Id')).toMatch(/[0-9a-f-]{36}/);
+  });
+});
+
+describe('오류 본문 (RFC 9457)', () => {
+  it('모르는 경로는 404 problem+json이다 (200으로 덮지 않는다)', async () => {
+    const response = await fetch(`${base}/api/v1/nope`);
+    expect(response.status).toBe(404);
+    expect(response.headers.get('Content-Type')).toContain('application/problem+json');
+    const body = (await response.json()) as { type: string; request_id?: string };
+    expect(body.type).toBe('urn:problem:common.not-found');
+    expect(body.request_id).toBe(response.headers.get('X-Request-Id'));
+  });
+
+  it('깨진 JSON 본문은 400으로 거절한다', async () => {
+    const response = await fetch(`${base}/api/v1/logs/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: '{not json',
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { type: string };
+    expect(body.type).toBe('urn:problem:common.bad-request');
+  });
+
+  it('시간 범위가 없으면 전용 problem 유형으로 거절한다', async () => {
+    const response = await fetch(`${base}/api/v1/logs/search`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ dsl: '' }),
+    });
+    expect(response.status).toBe(400);
+    const body = (await response.json()) as { type: string };
+    expect(body.type).toBe('urn:problem:data.query.time-range-required');
+  });
+});
+
+describe('SSE 프레임 (ops-metrics.yaml streamPipelineSnapshots)', () => {
+  it('event: snapshot · id · data 한 줄로 내려보낸다', async () => {
+    const controller = new AbortController();
+    const response = await fetch(`${base}/api/v1/ops/pipeline/stream`, {
+      signal: controller.signal,
+    });
+    expect(response.status).toBe(200);
+    expect(response.headers.get('Content-Type')).toContain('text/event-stream');
+
+    const reader = response.body?.getReader();
+    expect(reader).toBeDefined();
+    const chunk = await reader!.read();
+    controller.abort();
+
+    const text = new TextDecoder().decode(chunk.value);
+    const lines = text.split('\n');
+    expect(lines[0]).toBe('event: snapshot');
+    // id는 collected_at의 epoch 밀리초다. 재연결 시 Last-Event-ID로 쓴다.
+    expect(lines[1]).toMatch(/^id: \d+$/);
+    expect(lines[2]?.startsWith('data: ')).toBe(true);
+
+    const snapshot = JSON.parse(lines[2]!.slice('data: '.length)) as {
+      collected_at: string;
+      window_seconds: number;
+    };
+    expect(Date.parse(snapshot.collected_at)).toBe(Number(lines[1]!.slice('id: '.length)));
+    expect(snapshot.window_seconds).toBe(1);
+  });
+});
+
+describe('리스너 (ops-metrics.yaml)', () => {
+  it('추가는 201 + Location, 중지는 204이고 멱등이다', async () => {
+    const created = await fetch(`${base}/api/v1/ops/listeners`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 'tcp', port: 15140, name: 'http-test' }),
+    });
+    expect(created.status).toBe(201);
+    const listener = (await created.json()) as { id: string };
+    expect(created.headers.get('Location')).toBe(`/api/v1/ops/listeners/${listener.id}`);
+
+    // 같은 protocol·port는 409다.
+    const conflict = await fetch(`${base}/api/v1/ops/listeners`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ protocol: 'tcp', port: 15140 }),
+    });
+    expect(conflict.status).toBe(409);
+    const problem = (await conflict.json()) as { type: string };
+    expect(problem.type).toBe('urn:problem:data.ops.listener-port-in-use');
+
+    const first = await fetch(`${base}/api/v1/ops/listeners/${listener.id}`, {
+      method: 'DELETE',
+    });
+    expect(first.status).toBe(204);
+    // 없는 리스너를 지워도 204다 (멱등).
+    const second = await fetch(`${base}/api/v1/ops/listeners/${listener.id}`, {
+      method: 'DELETE',
+    });
+    expect(second.status).toBe(204);
+
+    const missing = await fetch(`${base}/api/v1/ops/listeners/${listener.id}`);
+    expect(missing.status).toBe(404);
+  });
+});
+
+describe('부하 생성 (ops-metrics.yaml)', () => {
+  it('목표 EPS가 생성기 상한을 넘으면 503으로 알린다', async () => {
+    const response = await fetch(`${base}/api/v1/ops/loadgen`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'start',
+        target_eps: 10_000_000,
+        modules: [{ module_id: 101, weight: 1 }],
+      }),
+    });
+    expect(response.status).toBe(503);
+    const problem = (await response.json()) as { type: string };
+    expect(problem.type).toBe('urn:problem:data.ops.loadgen-unavailable');
+  });
+
+  it('start 후 상태를 조회하면 running이다', async () => {
+    const started = await fetch(`${base}/api/v1/ops/loadgen`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'start',
+        target_eps: 1000,
+        modules: [{ module_id: 101, weight: 1 }],
+      }),
+    });
+    expect(started.status).toBe(200);
+    const state = (await (await fetch(`${base}/api/v1/ops/loadgen`)).json()) as {
+      state: string;
+      actual_eps: number | null;
+    };
+    expect(state.state).toBe('running');
+    expect(state.actual_eps).toBeGreaterThan(0);
+
+    const stopped = await fetch(`${base}/api/v1/ops/loadgen`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'stop' }),
+    });
+    expect(((await stopped.json()) as { state: string }).state).toBe('stopped');
+  });
+});
+
+describe('/internal/metrics는 목에 없다', () => {
+  it('web이 부르지 않는 경로이므로 구현하지 않았다 (ADR-0008)', async () => {
+    const response = await fetch(`${base}/internal/metrics`);
+    expect(response.status).toBe(404);
+  });
+});

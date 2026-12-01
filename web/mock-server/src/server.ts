@@ -1,0 +1,493 @@
+/**
+ * 명세 기반 목 서버 (`spec/openapi/data-query.yaml`, `ops-metrics.yaml`).
+ *
+ * 왜 Prism 같은 범용 목 도구를 쓰지 않았는지는 web/README.md에 적었다. 요약하면
+ * 이 콘솔이 필요한 것은 **상태를 가진 목**이다: SSE 1초 주기, 커서 페이징의 연속성,
+ * 리스너·부하 생성의 상태 전이. 정적 예제 응답으로는 화면 4개가 돌지 않는다.
+ *
+ * `/internal/metrics`는 **구현하지 않는다.** web이 부르지 않는 경로다 (ADR-0008).
+ */
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
+import { randomUUID } from 'node:crypto';
+import type { DataQueryComponents } from '@web/api-client';
+import { FIELD_CATALOG } from './log-store.ts';
+import { HttpProblem, badRequest, notFound } from './problems.ts';
+import {
+  DEFAULT_ENGINE,
+  REGISTERED_ENGINES,
+  compareFingerprints,
+  runSearch,
+  runStats,
+  type RegisteredEngine,
+} from './query.ts';
+import { MockState, type MockScenario } from './state.ts';
+import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
+
+type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
+type FieldDescriptor = DataQueryComponents['schemas']['FieldDescriptor'];
+type CompareResponse = DataQueryComponents['schemas']['CompareResponse'];
+type CompareEngineResult = DataQueryComponents['schemas']['CompareEngineResult'];
+
+/** 요청 본문 상한. 역직렬화 폭탄을 막는다 (docs/coding-rules.md §3.1). */
+const MAX_BODY_BYTES = 2 * 1024 * 1024;
+
+/** SSE keep-alive 주기(ms). ops-metrics.yaml이 15초로 정했다. */
+const KEEP_ALIVE_MS = 15_000;
+
+/** 필드 목록의 기본 페이지 크기. common.yaml `Limit.default`와 같다. */
+const DEFAULT_FIELD_LIMIT = 100;
+
+export interface MockServerOptions {
+  readonly port: number;
+  readonly host: string;
+  readonly scenario?: MockScenario;
+  /**
+   * 개발 편의를 위한 CORS 허용. **목 서버 전용**이다.
+   * 콘솔을 개발 서버 프록시로 붙이면 필요 없지만, `VITE_API_BASE_URL`로 목을 직접
+   * 가리키는 경우를 위해 켜 둔다. 실제 서버에는 이런 설정이 없다.
+   */
+  readonly allowCors?: boolean;
+}
+
+export interface RunningMockServer {
+  readonly server: Server;
+  readonly port: number;
+  readonly close: () => Promise<void>;
+}
+
+function readBody(request: IncomingMessage): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    request.on('data', (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > MAX_BODY_BYTES) {
+        reject(badRequest(`본문이 상한(${MAX_BODY_BYTES} 바이트)을 넘었다.`));
+        request.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    request.on('end', () => {
+      const text = Buffer.concat(chunks).toString('utf8');
+      if (text.trim().length === 0) {
+        resolve(undefined);
+        return;
+      }
+      try {
+        resolve(JSON.parse(text));
+      } catch (cause) {
+        reject(badRequest(`본문이 JSON이 아니다: ${(cause as Error).message}`));
+      }
+    });
+    request.on('error', reject);
+  });
+}
+
+function sendJson(
+  response: ServerResponse,
+  status: number,
+  body: unknown,
+  requestId: string,
+): void {
+  const payload = JSON.stringify(body);
+  response.writeHead(status, {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'X-Request-Id': requestId,
+  });
+  response.end(payload);
+}
+
+function sendProblem(response: ServerResponse, problem: HttpProblem, requestId: string): void {
+  const payload = JSON.stringify(problem.toBody(requestId));
+  response.writeHead(problem.status, {
+    'Content-Type': 'application/problem+json; charset=utf-8',
+    'Content-Length': Buffer.byteLength(payload),
+    'X-Request-Id': requestId,
+  });
+  response.end(payload);
+}
+
+function fieldDescriptor(entry: (typeof FIELD_CATALOG)[number]): FieldDescriptor {
+  return {
+    name: entry.name,
+    type: entry.type,
+    tier: entry.tier,
+    category: entry.category ?? null,
+    field_id: null,
+    aliases: [],
+    searchable: true,
+    aggregatable: entry.aggregatable ?? true,
+    description: null,
+    label_dictionary: entry.labelDictionary ?? null,
+  };
+}
+
+function listFields(url: URL): FieldListResponse {
+  const tier = url.searchParams.get('tier');
+  const category = url.searchParams.get('category');
+  const q = url.searchParams.get('q');
+  const limitRaw = url.searchParams.get('limit');
+  const limit = limitRaw === null ? DEFAULT_FIELD_LIMIT : Number(limitRaw);
+  if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
+    throw badRequest('limit은 1~1000의 정수다 (common.yaml parameters.Limit).');
+  }
+  const cursorRaw = url.searchParams.get('cursor');
+  const offset = cursorRaw === null ? 0 : readFieldCursor(cursorRaw);
+
+  let filtered = FIELD_CATALOG.filter((entry) => {
+    if (tier !== null && entry.tier !== tier) return false;
+    if (category !== null && entry.category !== category) return false;
+    if (q !== null && !entry.name.startsWith(q)) return false;
+    return true;
+  });
+  // device_type·module_id로 좁히는 것은 A 흐름의 코드값 사전이 필요하다.
+  // 목에는 사전이 없으므로 **거르지 않고** 전체를 돌려준다. 화면이 이 파라미터를 쓰지 않는다.
+  filtered = [...filtered];
+
+  const page = filtered.slice(offset, offset + limit);
+  const hasMore = offset + page.length < filtered.length;
+  return {
+    schema_version: 1,
+    fields: page.map(fieldDescriptor),
+    page: {
+      has_more: hasMore,
+      next_cursor: hasMore
+        ? Buffer.from(String(offset + page.length), 'utf8').toString('base64url')
+        : null,
+    },
+  };
+}
+
+function readFieldCursor(raw: string): number {
+  const text = Buffer.from(raw, 'base64url').toString('utf8');
+  const offset = Number(text);
+  if (!Number.isInteger(offset) || offset < 0) {
+    throw badRequest('필드 목록 커서가 손상되었다.');
+  }
+  return offset;
+}
+
+function runCompare(body: unknown, state: MockState, requestId: string): CompareResponse {
+  if (typeof body !== 'object' || body === null) throw badRequest('본문이 객체가 아니다.');
+  const record = body as Record<string, unknown>;
+  const kind = record['kind'];
+  if (kind !== 'search' && kind !== 'stats') throw badRequest('kind는 search 또는 stats다.');
+
+  const engines = record['engines'];
+  if (!Array.isArray(engines) || engines.length === 0 || engines.length > 4) {
+    throw badRequest('engines는 1~4개여야 한다.');
+  }
+  const unique = new Set(engines.map(String));
+  if (unique.size !== engines.length) throw badRequest('engines에 중복이 있다.');
+
+  const request = record['request'];
+  if (typeof request !== 'object' || request === null) {
+    throw badRequest('request가 객체가 아니다.');
+  }
+  const rawMode = record['compare_mode'] ?? 'rows';
+  if (rawMode !== 'rows' && rawMode !== 'row_count' && rawMode !== 'none') {
+    throw badRequest('compare_mode는 rows·row_count·none 중 하나다.');
+  }
+  const mode = rawMode;
+
+  const results: CompareEngineResult[] = [];
+  const fingerprintsByEngine = new Map<string, readonly string[]>();
+
+  for (const raw of engines) {
+    const name = String(raw);
+    const registered = REGISTERED_ENGINES.find((candidate) => candidate === name);
+    if (registered === undefined) {
+      // 한쪽 엔진이 없어도 200이다. 비교 자체가 실패한 것이 아니다 (data-query.yaml).
+      results.push({
+        engine: name,
+        status: 'unavailable',
+        took_ms: null,
+        scanned_rows: null,
+        returned_rows: null,
+        truncated: null,
+        from_rollup: null,
+        problem: {
+          type: 'urn:problem:data.query.engine-unavailable',
+          title: '요청한 엔진을 쓸 수 없다',
+          status: 503,
+          detail: `엔진 "${name}"이 등록되지 않았다.`,
+          request_id: requestId,
+        },
+      });
+      continue;
+    }
+    results.push(runOneEngine(kind, request, registered, state, requestId, fingerprintsByEngine));
+  }
+
+  const succeeded = [...fingerprintsByEngine.keys()];
+  // 실행된 엔진이 2개 미만이거나 compare_mode가 none이면 results_match는 null이다.
+  if (succeeded.length < 2 || mode === 'none') {
+    return {
+      results_match: null,
+      mismatch_reason: null,
+      compare_mode: mode,
+      engines: results,
+      request_id: requestId,
+    };
+  }
+
+  const [firstName, ...restNames] = succeeded;
+  const first = fingerprintsByEngine.get(firstName as string) ?? [];
+  let match = true;
+  let reason: string | null = null;
+  for (const name of restNames) {
+    const other = fingerprintsByEngine.get(name) ?? [];
+    const verdict = compareFingerprints(mode, first, other);
+    if (!verdict.match) {
+      match = false;
+      reason = `${firstName} vs ${name}: ${verdict.reason ?? '다르다'}`;
+      break;
+    }
+  }
+
+  return {
+    results_match: match,
+    mismatch_reason: reason,
+    compare_mode: mode,
+    engines: results,
+    request_id: requestId,
+  };
+}
+
+function runOneEngine(
+  kind: 'search' | 'stats',
+  request: object,
+  engine: RegisteredEngine,
+  state: MockState,
+  requestId: string,
+  fingerprints: Map<string, readonly string[]>,
+): CompareEngineResult {
+  try {
+    if (kind === 'search') {
+      const outcome = runSearch(request, state.events, requestId, engine);
+      fingerprints.set(engine, outcome.rowFingerprints);
+      const meta = outcome.response.meta;
+      return {
+        engine,
+        status: 'ok',
+        took_ms: meta.took_ms,
+        scanned_rows: meta.scanned_rows ?? null,
+        returned_rows: meta.returned_rows,
+        truncated: meta.truncated,
+        from_rollup: null,
+        problem: null,
+      };
+    }
+    const outcome = runStats(request, state.events, requestId, engine);
+    fingerprints.set(engine, outcome.rowFingerprints);
+    const meta = outcome.response.meta;
+    return {
+      engine,
+      status: 'ok',
+      took_ms: meta.took_ms,
+      scanned_rows: meta.scanned_rows ?? null,
+      returned_rows: meta.returned_rows,
+      truncated: meta.truncated,
+      from_rollup: meta.from_rollup ?? null,
+      problem: null,
+    };
+  } catch (cause) {
+    // 한쪽 엔진이 실패해도 200을 돌려준다. 오류를 삼키지 않고 problem에 담는다.
+    if (cause instanceof HttpProblem) {
+      return {
+        engine,
+        status: 'error',
+        took_ms: null,
+        scanned_rows: null,
+        returned_rows: null,
+        truncated: null,
+        from_rollup: null,
+        problem: cause.toBody(requestId),
+      };
+    }
+    throw cause;
+  }
+}
+
+function startSse(
+  response: ServerResponse,
+  state: MockState,
+  requestId: string,
+): void {
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'X-Request-Id': requestId,
+  });
+
+  const sendSnapshot = (): void => {
+    const nowMs = Date.now();
+    const snapshot = state.tickAndSnapshot(nowMs);
+    // id는 collected_at의 epoch 밀리초다. 재연결 시 Last-Event-ID로 쓴다.
+    response.write(`event: snapshot\nid: ${Date.parse(snapshot.collected_at)}\n`);
+    response.write(`data: ${JSON.stringify(snapshot)}\n\n`);
+  };
+
+  sendSnapshot();
+  const snapshotTimer = setInterval(sendSnapshot, SNAPSHOT_WINDOW_SECONDS * 1000);
+  const keepAliveTimer = setInterval(() => response.write(': keep-alive\n\n'), KEEP_ALIVE_MS);
+
+  // 연결이 끊기면 타이머를 반드시 정리한다. 안 하면 핸들이 쌓여 프로세스가 안 죽는다.
+  const stop = (): void => {
+    clearInterval(snapshotTimer);
+    clearInterval(keepAliveTimer);
+  };
+  response.on('close', stop);
+  response.on('error', stop);
+}
+
+export function createMockServer(options: MockServerOptions): Server {
+  const state = new MockState(options.scenario);
+
+  return createServer((request, response) => {
+    const requestId = request.headers['x-request-id'];
+    const id = typeof requestId === 'string' && requestId.length > 0 ? requestId : randomUUID();
+
+    if (options.allowCors !== false) {
+      const origin = request.headers.origin;
+      response.setHeader('Access-Control-Allow-Origin', origin ?? '*');
+      response.setHeader('Access-Control-Allow-Credentials', 'true');
+      response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id');
+      response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
+      response.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
+    }
+    if (request.method === 'OPTIONS') {
+      response.writeHead(204);
+      response.end();
+      return;
+    }
+
+    void handle(request, response, state, id).catch((cause: unknown) => {
+      if (cause instanceof HttpProblem) {
+        sendProblem(response, cause, id);
+        return;
+      }
+      // 예상 못한 오류도 삼키지 않는다. 목이니 그대로 찍고 500을 돌려준다.
+      console.error('[mock] 처리 중 오류:', cause);
+      sendProblem(
+        response,
+        new HttpProblem(500, 'urn:problem:common.internal-error', '서버 오류', '목 서버 내부 오류'),
+        id,
+      );
+    });
+  });
+}
+
+async function handle(
+  request: IncomingMessage,
+  response: ServerResponse,
+  state: MockState,
+  requestId: string,
+): Promise<void> {
+  const url = new URL(request.url ?? '/', 'http://localhost');
+  const path = url.pathname;
+  const method = request.method ?? 'GET';
+  const nowMs = Date.now();
+
+  // --- 검색·통계 (data-query.yaml) ---
+  if (path === '/api/v1/logs/search' && method === 'POST') {
+    const outcome = runSearch(await readBody(request), state.events, requestId);
+    sendJson(response, 200, outcome.response, requestId);
+    return;
+  }
+  if (path === '/api/v1/stats/query' && method === 'POST') {
+    const outcome = runStats(await readBody(request), state.events, requestId);
+    sendJson(response, 200, outcome.response, requestId);
+    return;
+  }
+  if (path === '/api/v1/query/compare' && method === 'POST') {
+    sendJson(response, 200, runCompare(await readBody(request), state, requestId), requestId);
+    return;
+  }
+  if (path === '/api/v1/logs/fields' && method === 'GET') {
+    sendJson(response, 200, listFields(url), requestId);
+    return;
+  }
+
+  // --- 운영 지표·제어 (ops-metrics.yaml) ---
+  if (path === '/api/v1/ops/pipeline' && method === 'GET') {
+    sendJson(response, 200, state.snapshot(nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/ops/pipeline/stream' && method === 'GET') {
+    startSse(response, state, requestId);
+    return;
+  }
+  if (path === '/api/v1/ops/listeners' && method === 'GET') {
+    sendJson(
+      response,
+      200,
+      {
+        collected_at: new Date(nowMs).toISOString(),
+        status: 'ok',
+        listeners: state.listListeners(nowMs),
+      },
+      requestId,
+    );
+    return;
+  }
+  if (path === '/api/v1/ops/listeners' && method === 'POST') {
+    const created = state.createListener(await readBody(request), nowMs);
+    response.setHeader('Location', `/api/v1/ops/listeners/${created.id}`);
+    sendJson(response, 201, created, requestId);
+    return;
+  }
+  const listenerMatch = /^\/api\/v1\/ops\/listeners\/([^/]+)$/.exec(path);
+  if (listenerMatch) {
+    const listenerId = decodeURIComponent(listenerMatch[1] ?? '');
+    if (method === 'GET') {
+      sendJson(response, 200, state.getListener(listenerId, nowMs), requestId);
+      return;
+    }
+    if (method === 'DELETE') {
+      state.deleteListener(listenerId);
+      response.writeHead(204, { 'X-Request-Id': requestId });
+      response.end();
+      return;
+    }
+  }
+  if (path === '/api/v1/ops/loadgen' && method === 'GET') {
+    sendJson(response, 200, state.loadgenState(nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/ops/loadgen' && method === 'PUT') {
+    const next = state.applyLoadgenCommand(await readBody(request), nowMs);
+    sendJson(response, 200, next, requestId);
+    return;
+  }
+
+  // 목이 아는 것만 응답한다. 모르는 경로를 200으로 덮지 않는다.
+  throw notFound(
+    `목 서버에 ${method} ${path}는 없다. 구현한 경로는 spec/openapi의 data-query.yaml·ops-metrics.yaml 중 콘솔이 쓰는 것뿐이다.`,
+  );
+}
+
+export function startMockServer(options: MockServerOptions): Promise<RunningMockServer> {
+  const server = createMockServer(options);
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(options.port, options.host, () => {
+      const address = server.address();
+      const port = typeof address === 'object' && address !== null ? address.port : options.port;
+      resolve({
+        server,
+        port,
+        close: () =>
+          new Promise<void>((done, fail) => {
+            server.close((error) => (error ? fail(error) : done()));
+          }),
+      });
+    });
+  });
+}
+
+export { DEFAULT_ENGINE, REGISTERED_ENGINES };

@@ -1,0 +1,622 @@
+/**
+ * 화면 4. 수신 설정과 부하 (`/ingest`) — J1 산출물 §화면 4.
+ *
+ * **부하를 걸고 바로 옆 화면에서 결과를 보는 것**이 이 콘솔의 핵심 사용 방식이다. 그래서
+ * 부하를 걸면 모니터링 화면으로 바로 넘어갈 수 있게 해 두었고, 이 화면에도 현재 EPS와
+ * 단계별 처리율을 함께 띄운다.
+ *
+ * 장비 매핑에 관한 한계: **v0 명세에는 "출발지 IP → 장비·모듈 인식 결과" 목록이 없다.**
+ * `/api/v1/ops/pipeline`의 `ingest`에는 장비 종류·모듈별 **집계**와 미등록 장비 **개수**만
+ * 있다. 그래서 이 화면은 명세에 있는 것만 보여주고, 필요한 엔드포인트는 결과 절에서
+ * F4에 제안했다. 명세에 없는 필드를 화면이 요구하게 만들지 않는다 (J1 완료 기준).
+ */
+import { useCallback, useEffect, useState } from 'react';
+import {
+  COLLECT_STATUS_LABELS,
+  NO_DATA,
+  createListener,
+  deleteListener,
+  formatBytes,
+  formatBytesPerSec,
+  formatNumber,
+  formatTimestamp,
+  getLoadgenState,
+  isCollecting,
+  listListeners,
+  setLoadgenState,
+  type Listener,
+  type ListenerProtocol,
+  type ListenerSpec,
+  type LoadgenCommand,
+  type LoadgenState,
+  type PipelineSnapshot,
+} from '@web/api-client';
+import {
+  Button,
+  Card,
+  DataTable,
+  EmptyState,
+  Field,
+  PipelineFlow,
+  ProblemView,
+  StatTile,
+  StatusBadge,
+  type StatusTone,
+  type TableRow,
+} from '@web/design-system';
+import { useRequest } from '../hooks/useRequest.ts';
+import { usePipelineStream } from '../hooks/usePipelineStream.ts';
+
+/** 리스너 추가 기본값. 목·실제 모두 syslog TCP가 흔하다. */
+const NEW_LISTENER_DEFAULTS = { protocol: 'tcp' as ListenerProtocol, port: 1514, name: '' };
+
+const PROTOCOLS: readonly ListenerProtocol[] = ['udp', 'tcp', 'tls', 'http'];
+
+/** 부하 생성 기본 구성. 모듈 코드는 A 흐름의 PoC 대상 모듈이다. */
+const DEFAULT_LOADGEN = {
+  targetEps: 20_000,
+  durationSeconds: 60,
+  modules: '101:3, 102:1',
+  targetHost: '127.0.0.1',
+  targetPort: 514,
+  targetProtocol: 'udp' as ListenerProtocol,
+};
+
+const LOADGEN_TONES: Record<LoadgenState['state'], StatusTone> = {
+  stopped: 'neutral',
+  running: 'good',
+  finishing: 'warning',
+  error: 'critical',
+  unavailable: 'critical',
+};
+
+const LOADGEN_LABELS: Record<LoadgenState['state'], string> = {
+  stopped: '멈춤',
+  running: '생성 중',
+  finishing: '마무리 중',
+  error: '실패',
+  unavailable: '생성기에 닿을 수 없음',
+};
+
+const LISTENER_TONES: Record<Listener['status'], StatusTone> = {
+  listening: 'good',
+  starting: 'warning',
+  stopped: 'neutral',
+  error: 'critical',
+};
+
+/** `101:3, 102:1` 형식을 `LoadgenModule[]`로 바꾼다. */
+function parseModules(text: string): LoadgenCommand['modules'] {
+  const modules = text
+    .split(',')
+    .map((part) => part.trim())
+    .filter((part) => part.length > 0)
+    .map((part) => {
+      const [idText, weightText] = part.split(':');
+      const moduleId = Number(idText);
+      const weight = weightText === undefined ? 1 : Number(weightText);
+      if (!Number.isInteger(moduleId) || moduleId < 0) {
+        throw new Error(`모듈 코드가 정수가 아니다: ${part}`);
+      }
+      if (!Number.isFinite(weight) || weight <= 0) {
+        throw new Error(`비율은 0보다 커야 한다: ${part}`);
+      }
+      return { module_id: moduleId, weight };
+    });
+  if (modules.length === 0) throw new Error('모듈 구성이 비었다. `101:3, 102:1` 처럼 적는다.');
+  return modules;
+}
+
+export function IngestPage() {
+  const { snapshot, state: streamState } = usePipelineStream();
+
+  const listeners = useRequest(
+    useCallback((signal: AbortSignal) => listListeners({ signal }), []),
+  );
+  const loadgen = useRequest(
+    useCallback((signal: AbortSignal) => getLoadgenState({ signal }), []),
+  );
+  const command = useRequest(
+    useCallback(
+      (signal: AbortSignal, body: LoadgenCommand) => setLoadgenState(body, { signal }),
+      [],
+    ),
+  );
+  const addListener = useRequest(
+    useCallback(
+      (signal: AbortSignal, spec: ListenerSpec) => createListener(spec, { signal }),
+      [],
+    ),
+  );
+  const removeListener = useRequest(
+    useCallback((signal: AbortSignal, id: string) => deleteListener(id, { signal }), []),
+  );
+
+  useEffect(() => {
+    void listeners.run();
+    void loadgen.run();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 생성기 상태는 1초 주기 지표와 별개 엔드포인트다. 화면이 열려 있는 동안 주기적으로 받는다.
+  useEffect(() => {
+    const timer = setInterval(() => void loadgen.run(), 2000);
+    // 타이머를 반드시 해제한다. 화면을 떠난 뒤에도 돌면 요청이 쌓인다.
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const refreshAll = useCallback(() => {
+    void listeners.run();
+    void loadgen.run();
+  }, [listeners, loadgen]);
+
+  // 명령을 보낸 뒤에는 목록과 상태를 다시 읽는다.
+  const sendCommand = useCallback(
+    async (body: LoadgenCommand) => {
+      await command.run(body);
+      refreshAll();
+    },
+    [command, refreshAll],
+  );
+
+  const current = command.data ?? loadgen.data;
+
+  return (
+    <>
+      <LoadgenPanel
+        state={current}
+        pending={command.pending}
+        onSend={sendCommand}
+        snapshot={snapshot}
+      />
+      {loadgen.error !== null && <ProblemView error={loadgen.error} />}
+      {command.error !== null && <ProblemView error={command.error} />}
+
+      <Card
+        title="부하가 파이프라인에 어떻게 들어가는지"
+        hint={`같은 단계도를 모니터링 화면과 함께 본다. 스트림 상태: ${streamState}`}
+      >
+        <PipelineFlow snapshot={snapshot} />
+      </Card>
+
+      <ListenerPanel
+        listeners={listeners.data?.listeners ?? []}
+        collectStatus={listeners.data?.status}
+        collectedAt={listeners.data?.collected_at}
+        onAdd={async (spec) => {
+          await addListener.run(spec);
+          void listeners.run();
+        }}
+        onRemove={async (id) => {
+          await removeListener.run(id);
+          void listeners.run();
+        }}
+        pending={addListener.pending || removeListener.pending}
+      />
+      {listeners.error !== null && <ProblemView error={listeners.error} />}
+      {addListener.error !== null && <ProblemView error={addListener.error} />}
+      {removeListener.error !== null && <ProblemView error={removeListener.error} />}
+
+      <DeviceMappingPanel snapshot={snapshot} />
+    </>
+  );
+}
+
+function LoadgenPanel({
+  state,
+  pending,
+  onSend,
+  snapshot,
+}: {
+  readonly state: LoadgenState | null;
+  readonly pending: boolean;
+  readonly onSend: (body: LoadgenCommand) => Promise<void>;
+  readonly snapshot: PipelineSnapshot | null;
+}) {
+  const [targetEps, setTargetEps] = useState(DEFAULT_LOADGEN.targetEps);
+  const [duration, setDuration] = useState<number | ''>(DEFAULT_LOADGEN.durationSeconds);
+  const [modules, setModules] = useState(DEFAULT_LOADGEN.modules);
+  const [host, setHost] = useState(DEFAULT_LOADGEN.targetHost);
+  const [port, setPort] = useState(DEFAULT_LOADGEN.targetPort);
+  const [protocol, setProtocol] = useState<ListenerProtocol>(DEFAULT_LOADGEN.targetProtocol);
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const running = state?.state === 'running' || state?.state === 'finishing';
+  const recvEps = snapshot?.stages?.find((entry) => entry.stage === 'recv')?.eps ?? null;
+
+  const send = (action: LoadgenCommand['action']): void => {
+    if (action === 'stop') {
+      setFormError(null);
+      void onSend({ action: 'stop' });
+      return;
+    }
+    try {
+      const parsed = parseModules(modules);
+      setFormError(null);
+      void onSend({
+        action,
+        target_eps: targetEps,
+        modules: parsed,
+        target: { protocol, host, port },
+        ...(duration === '' ? {} : { duration_seconds: duration }),
+      });
+    } catch (cause) {
+      setFormError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+
+  return (
+    <Card
+      title="부하 생성 (loggen 제어)"
+      hint="PoC 전용 엔드포인트다. start는 돌고 있으면 설정 변경과 같고, stop은 멱등이다."
+      actions={
+        <StatusBadge
+          tone={state === null ? 'neutral' : LOADGEN_TONES[state.state]}
+          label={state === null ? '상태 모름' : LOADGEN_LABELS[state.state]}
+          title={state?.error ?? undefined}
+        />
+      }
+    >
+      <div
+        className="ds-grid"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}
+      >
+        <StatTile
+          label="목표 EPS"
+          value={state?.target_eps == null ? null : formatNumber(state.target_eps)}
+        />
+        <StatTile
+          label="실제 생성 EPS"
+          value={state?.actual_eps == null ? null : formatNumber(state.actual_eps)}
+          hint="목표에 못 미치면 생성기가 한계다"
+        />
+        <StatTile
+          label="수신 단계 EPS"
+          value={recvEps == null ? null : formatNumber(recvEps)}
+          hint="서버가 본 수신량. 생성량과 비교한다"
+        />
+        <StatTile
+          label="생성 누적"
+          value={state?.generated_events_total == null ? null : formatNumber(state.generated_events_total)}
+          hint={`${formatBytes(state?.generated_bytes_total)} · 전송 오류 ${formatNumber(state?.send_errors_total)}`}
+        />
+        <StatTile
+          label="경과"
+          value={state?.elapsed_seconds == null ? null : `${formatNumber(state.elapsed_seconds)}초`}
+          hint={
+            state?.duration_seconds == null
+              ? 'stop까지 계속'
+              : `${formatNumber(state.duration_seconds)}초까지`
+          }
+        />
+        <StatTile
+          label="시작 시각"
+          value={state?.started_at == null ? null : formatTimestamp(state.started_at)}
+        />
+      </div>
+
+      <div className="ds-row" style={{ marginTop: 'var(--space-4)' }}>
+        <Field label="목표 EPS">
+          <input
+            className="ds-input"
+            type="number"
+            min={0}
+            value={targetEps}
+            onChange={(event) => setTargetEps(Math.max(0, Number(event.target.value) || 0))}
+          />
+        </Field>
+        <Field label="지속 시간(초)" hint="비우면 stop까지 계속한다">
+          <input
+            className="ds-input"
+            type="number"
+            min={1}
+            value={duration}
+            onChange={(event) =>
+              setDuration(event.target.value === '' ? '' : Math.max(1, Number(event.target.value)))
+            }
+          />
+        </Field>
+        <Field label="모듈 구성" hint="`모듈코드:비율`을 쉼표로 이은 것">
+          <input
+            className="ds-input"
+            value={modules}
+            onChange={(event) => setModules(event.target.value)}
+            style={{ minWidth: 180 }}
+          />
+        </Field>
+        <Field label="대상 프로토콜">
+          <select
+            className="ds-select"
+            value={protocol}
+            onChange={(event) => setProtocol(event.target.value as ListenerProtocol)}
+          >
+            {PROTOCOLS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="대상 호스트">
+          <input
+            className="ds-input"
+            value={host}
+            onChange={(event) => setHost(event.target.value)}
+          />
+        </Field>
+        <Field label="대상 포트">
+          <input
+            className="ds-input"
+            type="number"
+            min={1}
+            max={65535}
+            value={port}
+            onChange={(event) => setPort(Number(event.target.value) || 1)}
+          />
+        </Field>
+      </div>
+
+      <div className="ds-row" style={{ marginTop: 'var(--space-3)' }}>
+        <Button onClick={() => send('start')} disabled={pending}>
+          {running ? '설정으로 다시 시작' : '시작'}
+        </Button>
+        <Button variant="secondary" onClick={() => send('update')} disabled={pending || !running}>
+          돌면서 바꾸기
+        </Button>
+        <Button variant="danger" onClick={() => send('stop')} disabled={pending}>
+          정지
+        </Button>
+        <a className="ds-button ds-button--secondary" href="#/monitor">
+          모니터링 화면으로
+        </a>
+      </div>
+
+      {formError !== null && (
+        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+          {formError}
+        </p>
+      )}
+      {state?.error != null && (
+        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+          {state.error}
+        </p>
+      )}
+    </Card>
+  );
+}
+
+function ListenerPanel({
+  listeners,
+  collectStatus,
+  collectedAt,
+  onAdd,
+  onRemove,
+  pending,
+}: {
+  readonly listeners: readonly Listener[];
+  readonly collectStatus: Parameters<typeof isCollecting>[0];
+  readonly collectedAt: string | undefined;
+  readonly onAdd: (spec: ListenerSpec) => Promise<void>;
+  readonly onRemove: (id: string) => Promise<void>;
+  readonly pending: boolean;
+}) {
+  const [protocol, setProtocol] = useState<ListenerProtocol>(NEW_LISTENER_DEFAULTS.protocol);
+  const [port, setPort] = useState(NEW_LISTENER_DEFAULTS.port);
+  const [name, setName] = useState(NEW_LISTENER_DEFAULTS.name);
+
+  const rows: readonly TableRow[] = listeners.map((listener) => ({
+    key: listener.id,
+    values: {
+      id: listener.id,
+      name: listener.name ?? null,
+      protocol: listener.protocol,
+      port: listener.port,
+      bind: listener.bind ?? null,
+      status: listener.status,
+      since: listener.since == null ? null : formatTimestamp(listener.since),
+      received: formatNumber(listener.counters?.received_events_total),
+      eps: formatNumber(listener.counters?.eps),
+      error: listener.error ?? null,
+    },
+    detail: {
+      id: listener.id,
+      tls_profile: listener.tls_profile ?? NO_DATA,
+      recv_buffer_bytes: listener.recv_buffer_bytes ?? NO_DATA,
+      enabled: String(listener.enabled ?? true),
+      received_bytes_total: formatBytes(listener.counters?.received_bytes_total),
+      bytes_per_sec: formatBytesPerSec(listener.counters?.bytes_per_sec),
+      udp_dropped_total:
+        listener.counters?.udp_dropped_total == null
+          ? '해당 없음 (UDP 아님)'
+          : formatNumber(listener.counters.udp_dropped_total),
+      connections:
+        listener.counters?.connections == null
+          ? '해당 없음 (UDP)'
+          : formatNumber(listener.counters.connections),
+    },
+  }));
+
+  return (
+    <Card
+      title="수신 리스너"
+      hint="목록은 server가 ingest에서 받아온 것이다. 추가·중지는 PoC 전용 엔드포인트다."
+      actions={
+        <StatusBadge
+          tone={
+            collectStatus === undefined
+              ? 'neutral'
+              : isCollecting(collectStatus)
+                ? 'good'
+                : 'critical'
+          }
+          label={
+            collectStatus === undefined
+              ? '수집 상태 모름'
+              : `목록 수집: ${COLLECT_STATUS_LABELS[collectStatus]}`
+          }
+          title={
+            collectStatus !== undefined && !isCollecting(collectStatus)
+              ? '목록이 비어 있거나 오래된 값이다'
+              : undefined
+          }
+        />
+      }
+    >
+      <DataTable
+        columns={[
+          { key: 'id', label: 'ID' },
+          { key: 'name', label: '이름' },
+          { key: 'protocol', label: '프로토콜' },
+          { key: 'port', label: '포트', numeric: true },
+          { key: 'bind', label: '바인드' },
+          { key: 'status', label: '상태' },
+          { key: 'eps', label: 'EPS', numeric: true },
+          { key: 'received', label: '수신 건수', numeric: true },
+          { key: 'since', label: '시작' },
+          { key: 'error', label: '오류' },
+        ]}
+        rows={rows}
+        empty={<EmptyState title="리스너가 없다" detail="아래에서 추가한다." />}
+      />
+
+      <div className="ds-row" style={{ marginTop: 'var(--space-2)', gap: 'var(--space-2)' }}>
+        {listeners.map((listener) => (
+          <span key={`ctl-${listener.id}`} className="ds-row" style={{ gap: 'var(--space-1)' }}>
+            <StatusBadge
+              tone={LISTENER_TONES[listener.status]}
+              label={`${listener.protocol}/${listener.port}`}
+              title={listener.error ?? listener.status}
+            />
+            <Button
+              variant="danger"
+              disabled={pending}
+              onClick={() => void onRemove(listener.id)}
+              title="중지하고 목록에서 뺀다. 이미 받은 레코드는 남는다."
+            >
+              중지
+            </Button>
+          </span>
+        ))}
+      </div>
+
+      <div className="ds-row" style={{ marginTop: 'var(--space-4)' }}>
+        <Field label="프로토콜">
+          <select
+            className="ds-select"
+            value={protocol}
+            onChange={(event) => setProtocol(event.target.value as ListenerProtocol)}
+          >
+            {PROTOCOLS.map((value) => (
+              <option key={value} value={value}>
+                {value}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="포트">
+          <input
+            className="ds-input"
+            type="number"
+            min={1}
+            max={65535}
+            value={port}
+            onChange={(event) => setPort(Number(event.target.value) || 1)}
+          />
+        </Field>
+        <Field label="이름 (비우면 서버가 만든다)">
+          <input
+            className="ds-input"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+          />
+        </Field>
+        <Button
+          disabled={pending}
+          onClick={() =>
+            void onAdd({
+              protocol,
+              port,
+              ...(name.length > 0 ? { name } : {}),
+            })
+          }
+        >
+          리스너 추가
+        </Button>
+      </div>
+      <p className="ds-card__hint" style={{ marginBottom: 0 }}>
+        목록 시각 {formatTimestamp(collectedAt)}. TLS 인증서는 설정에 두고 API로 보내지 않는다 —
+        `tls_profile`은 이름만 받는다.
+      </p>
+    </Card>
+  );
+}
+
+function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
+  const ingest = snapshot?.ingest;
+
+  return (
+    <Card
+      title="장비 매핑"
+      hint="v0 명세에는 '출발지 IP → 장비·모듈 인식 결과' 목록과 격리 목록 조회가 없다. 아래는 명세가 주는 집계와 개수뿐이다."
+    >
+      <div
+        className="ds-grid"
+        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}
+      >
+        <StatTile
+          label="미등록 장비 수"
+          value={formatNumber(ingest?.unregistered_devices)}
+          hint="출발지 IP 기준 서로 다른 개수"
+        />
+        <StatTile
+          label="격리 건수(누적)"
+          value={formatNumber(ingest?.quarantined_events_total)}
+        />
+        <StatTile label="파싱 실패(누적)" value={formatNumber(ingest?.parse_failed_total)} />
+        <StatTile label="일부만 매핑(누적)" value={formatNumber(ingest?.parse_partial_total)} />
+      </div>
+
+      <h3 style={{ fontSize: 12, marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+        인식된 장비 종류 × 모듈 (상위 {ingest?.top_n_limit ?? NO_DATA}개)
+      </h3>
+      <DataTable
+        columns={[
+          { key: 'kind', label: '분류' },
+          { key: 'code', label: '코드', numeric: true },
+          { key: 'label', label: '라벨' },
+          { key: 'eps', label: 'EPS', numeric: true },
+          { key: 'events_total', label: '누적', numeric: true },
+        ]}
+        rows={[
+          ...(ingest?.by_device_type ?? []).map((entry) => ({
+            key: `device-${entry.device_type}`,
+            values: {
+              kind: '장비 종류',
+              code: entry.device_type,
+              // 라벨은 코드값 사전에서 온다. 없으면 null이고, 코드로만 식별한다.
+              label: entry.label,
+              eps: formatNumber(entry.eps),
+              events_total: formatNumber(entry.events_total),
+            },
+          })),
+          ...(ingest?.by_module ?? []).map((entry) => ({
+            key: `module-${entry.module_id}`,
+            values: {
+              kind: '모듈',
+              code: entry.module_id,
+              label: entry.label,
+              eps: formatNumber(entry.eps),
+              events_total: formatNumber(entry.events_total),
+            },
+          })),
+        ]}
+        empty={<EmptyState title="분포 지표 없음" detail="ingest 프로세스의 수집 상태를 확인한다." />}
+      />
+      <p className="ds-card__hint" style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}>
+        필요한 것: 출발지 IP별 인식 결과와 미등록 격리 목록 조회. 명세에 없어서 넣지 않았다 —
+        docs/plan/tasks/J1.md의 결과 절에 F4 변경 제안으로 적었다.
+      </p>
+    </Card>
+  );
+}

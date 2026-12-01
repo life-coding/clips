@@ -9,3 +9,5 @@ gitleaks = "8.30.1"          # 비밀정보 스캔 (작업 F8)
 golangci-lint = "2.15.0"     # Go 정적 분석 (작업 F8)
 actionlint = "1.7.12"        # GitHub Actions 워크플로 문법 검사 (작업 F8)
 shellcheck = "0.11.0"        # .github/scripts의 셸 스크립트. actionlint가 run: 블록에도 쓴다 (작업 F8)
+node = "22.23.4"             # web/ PoC 콘솔 (작업 J1). package.json engines와 같아야 한다
+pnpm = "12.23.0"             # web/의 패키지 매니저 (작업 J1). web/package.json packageManager와 같아야 한다
