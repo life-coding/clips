@@ -59,6 +59,8 @@ class SearchPresetsTest {
         JsonNode out = generated();
         assertEquals("action", out.at("/categories/traffic/histogram_split").asText(), "docs/ui/search.md §3.6");
         assertEquals("severity", out.at("/categories/threat/histogram_split").asText(), "docs/ui/search.md §3.6");
+        // ddos는 attack_phase다. v0 ddos 모듈은 severity를 채우지 않아 severity로 가르면 분할이 빈다(A3 검토 결정).
+        assertEquals("attack_phase", out.at("/categories/ddos/histogram_split").asText());
         assertTrue(out.at("/common/histogram_split").isNull(), "공통은 분할하지 않는다");
         for (String category : List.of("traffic", "threat", "ddos")) {
             assertTrue(out.at("/categories/" + category).isObject(), "PoC 카테고리 프리셋: " + category);

@@ -77,7 +77,7 @@
         "zone",
         "severity"
       ],
-      "histogram_split": "severity"
+      "histogram_split": "attack_phase"
     }
   },
   "device_types": { },

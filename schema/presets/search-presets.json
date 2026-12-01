@@ -20,10 +20,10 @@
       "histogram_split": "severity"
     },
     "ddos": {
-      "$comment": "docs/ui/search.md §3.6 분할 severity. v0의 ddos 모듈(Attack_Start·Attack_End)은 severity를 채우지 않는다 — A3 결과 절 남은 문제",
+      "$comment": "분할은 attack_phase(start/end). docs/ui/search.md §3.6의 severity는 예시였고, v0의 ddos 모듈(Attack_Start·Attack_End)은 severity를 채우지 않아 분할이 비기 때문이다 (A3 검토 결정)",
       "default_columns": ["event_time", "device_id", "attack_phase", "attack_id", "zone", "severity"],
       "popular_fields": ["attack_id", "attack_phase", "zone", "severity"],
-      "histogram_split": "severity"
+      "histogram_split": "attack_phase"
     }
   },
   "device_types": {},
