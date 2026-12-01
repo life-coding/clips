@@ -218,7 +218,7 @@ func New(mix []ModuleWeight, opt Options) (*Generator, error) {
 // useStream은 난수원을 교체한다. PCG는 (seed, stream) 두 값을 받으므로 시드를
 // 유지한 채 워커별로 겹치지 않는 수열을 뽑을 수 있다.
 func (g *Generator) useStream(stream uint64) {
-	g.rng = rand.New(rand.NewPCG(g.opt.Seed, stream))
+	g.rng = rand.New(rand.NewPCG(g.opt.Seed, stream)) //nolint:gosec // 부하 생성용 분포. 암호학적 난수가 필요하지 않다 (docs/coding-rules.md §3.6)
 	g.ctx.rng = g.rng
 }
 

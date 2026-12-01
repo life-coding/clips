@@ -359,14 +359,16 @@ func targetConfig(t opsapi.Target, base send.Config) (send.Config, error) {
 func writeJSON(w http.ResponseWriter, status int, body any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	// 여기서 쓰기 실패는 클라이언트가 끊은 경우다. 할 수 있는 일이 없다.
-	_ = json.NewEncoder(w).Encode(body)
+	// 여기서 쓰기 실패는 클라이언트가 끊은 경우다. 헤더를 이미 보냈으므로
+	// 상태 코드를 바꿀 수도 없다.
+	_ = json.NewEncoder(w).Encode(body) //nolint:errcheck // 위 주석 참고
 }
 
 func writeProblem(w http.ResponseWriter, requestID string, status int, kind, title, detail string) {
 	w.Header().Set("Content-Type", "application/problem+json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(opsapi.Problem{
+	// writeJSON과 같은 이유로 쓰기 오류에 할 수 있는 일이 없다.
+	_ = json.NewEncoder(w).Encode(opsapi.Problem{ //nolint:errcheck // 위 주석 참고
 		Type:      kind,
 		Title:     title,
 		Status:    status,

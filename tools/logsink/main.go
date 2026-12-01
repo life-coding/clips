@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/opsapi"
 	"github.com/life-coding/clips/tools/internal/recv"
 )
@@ -26,7 +27,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintf(os.Stderr, "logsink: %v\n", err)
+		cli.Logf(os.Stderr, "logsink: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -64,7 +65,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	fs.DurationVar(&o.statsInterval, "stats-interval", time.Second, "측정값을 표준오류에 쓰는 주기. 0이면 쓰지 않는다")
 	fs.BoolVar(&o.jsonOutput, "json", false, "종료 요약을 JSON으로 표준출력에 쓴다")
 	fs.Usage = func() {
-		fmt.Fprint(stderr, "logsink — 로그 수신·측정 (작업 B1)\n\n사용법:\n  logsink [옵션]\n\n옵션:\n")
+		cli.Logf(stderr, "logsink — 로그 수신·측정 (작업 B1)\n\n사용법:\n  logsink [옵션]\n\n옵션:\n")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -100,7 +101,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	if err := server.Start(ctx); err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "수신 중: %s %s\n", o.proto, server.Addr())
+	cli.Logf(stderr, "수신 중: %s %s\n", o.proto, server.Addr())
 
 	started := time.Now()
 	if o.statsInterval > 0 {
@@ -110,7 +111,7 @@ func run(args []string, stdout, stderr *os.File) error {
 	<-ctx.Done()
 
 	if err := server.Close(); err != nil {
-		fmt.Fprintf(stderr, "수신 종료: %v\n", err)
+		cli.Logf(stderr, "수신 종료: %v\n", err)
 	}
 	return writeSummary(counter.Snapshot(), time.Since(started), o, stdout, stderr)
 }
@@ -125,7 +126,7 @@ func reportStats(ctx context.Context, counter *recv.Counter, stderr *os.File, ev
 		case now := <-ticker.C:
 			counter.SampleRate(now)
 			s := counter.Snapshot()
-			fmt.Fprintf(stderr, "건수=%d 바이트=%d EPS=%s 유실=%s p99=%s 깨짐=%d 거절=%d\n",
+			cli.Logf(stderr, "건수=%d 바이트=%d EPS=%s 유실=%s p99=%s 깨짐=%d 거절=%d\n",
 				s.Frames, s.Bytes, formatRate(s.EPS, s.EPSValid), formatLoss(s), s.Latency.P99,
 				s.Malformed, s.Rejected)
 		}
@@ -180,7 +181,7 @@ func writeSummary(s recv.Stats, elapsed time.Duration, o *options, stdout, stder
 		}
 		return nil
 	}
-	fmt.Fprintf(stderr, "끝: 건수=%d 바이트=%d 평균EPS=%s 유실=%s 지연p50/p95/p99=%s/%s/%s 깨짐=%d 거절=%d\n",
+	cli.Logf(stderr, "끝: 건수=%d 바이트=%d 평균EPS=%s 유실=%s 지연p50/p95/p99=%s/%s/%s 깨짐=%d 거절=%d\n",
 		s.Frames, s.Bytes, formatRate(derefFloat(out.AverageEPS), out.AverageEPS != nil),
 		formatLoss(s), s.Latency.P50, s.Latency.P95, s.Latency.P99, s.Malformed, s.Rejected)
 	return nil

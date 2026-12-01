@@ -8,10 +8,11 @@ import (
 	"context"
 	"errors"
 	"flag"
-	"fmt"
 	"os"
 	"os/signal"
 	"syscall"
+
+	"github.com/life-coding/clips/tools/internal/cli"
 )
 
 func main() {
@@ -19,7 +20,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintf(os.Stderr, "loggen: %v\n", err)
+		cli.Logf(os.Stderr, "loggen: %v\n", err)
 		os.Exit(1)
 	}
 }

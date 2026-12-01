@@ -77,6 +77,7 @@ func NewServer(cfg Config, counter *Counter) (*Server, error) {
 		return nil, fmt.Errorf("fail-rate는 0~1이어야 한다: %v", cfg.FailRate)
 	}
 	// 실패 흉내는 통계용이라 암호학적 난수가 필요 없다 (docs/coding-rules.md §3.6).
+	//nolint:gosec // 실패 흉내용 분포. 암호학적 난수가 필요하지 않다 (docs/coding-rules.md §3.6)
 	return &Server{cfg: cfg, counter: counter, rng: rand.New(rand.NewPCG(1, 1))}, nil
 }
 

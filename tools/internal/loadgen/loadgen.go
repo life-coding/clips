@@ -210,7 +210,9 @@ func openSinks(ctx context.Context, cfg Config) ([]send.Sink, error) {
 		s, err := send.Open(ctx, target)
 		if err != nil {
 			for _, opened := range sinks {
-				_ = opened.Close()
+				// 열기 실패로 되돌리는 중이다. 아직 아무것도 보내지 않았으므로
+				// 닫기 실패로 사라질 이벤트가 없다.
+				_ = opened.Close() //nolint:errcheck // 위 주석 참고
 			}
 			return nil, err
 		}

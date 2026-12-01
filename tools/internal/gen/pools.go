@@ -84,7 +84,7 @@ func buildPools(opt Options) *pools {
 	// 통계용 분포이므로 암호학적 난수가 필요 없다 (docs/coding-rules.md §3.6).
 	// 상수는 풀 전용 스트림을 시드와 분리하기 위한 값이다.
 	const poolStream = 0x5eedc10c
-	r := rand.New(rand.NewPCG(opt.Seed, poolStream))
+	r := rand.New(rand.NewPCG(opt.Seed, poolStream)) //nolint:gosec // 부하 생성용 분포. 암호학적 난수가 필요하지 않다 (docs/coding-rules.md §3.6)
 
 	cc := buildWeighted(opt.Countries)
 	p := &pools{

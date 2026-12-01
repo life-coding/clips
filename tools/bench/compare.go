@@ -11,6 +11,7 @@ import (
 	"strconv"
 
 	"github.com/life-coding/clips/tools/internal/report"
+	"github.com/life-coding/clips/tools/internal/safepath"
 )
 
 // compareReports는 리포트 파일들을 읽어 Markdown 표로 쓴다.
@@ -23,14 +24,9 @@ func compareReports(paths []string, w io.Writer) error {
 	}
 	reports := make([]*report.Report, 0, len(paths))
 	for _, p := range paths {
-		f, err := os.Open(p)
+		rep, err := readReport(p)
 		if err != nil {
-			return fmt.Errorf("리포트 %s 열기: %w", p, err)
-		}
-		rep, err := report.ReadJSON(f)
-		_ = f.Close()
-		if err != nil {
-			return fmt.Errorf("리포트 %s: %w", p, err)
+			return err
 		}
 		reports = append(reports, rep)
 	}
@@ -71,28 +67,48 @@ func compareReports(paths []string, w io.Writer) error {
 		}},
 	}
 
-	if _, err := fmt.Fprintf(w, "# bench 비교\n\n| 항목 |"); err != nil {
-		return fmt.Errorf("비교 표 쓰기: %w", err)
-	}
+	// 표를 줄마다 오류 검사하면 읽을 수 없다. 첫 오류만 들고 간다.
+	b := report.NewErrWriter(w)
+	b.Printf("# bench 비교\n\n| 항목 |")
 	for _, r := range reports {
-		fmt.Fprintf(w, " %s |", r.Scenario)
+		b.Printf(" %s |", r.Scenario)
 	}
-	fmt.Fprintf(w, "\n|---|")
+	b.Printf("\n|---|")
 	for range reports {
-		fmt.Fprintf(w, "---|")
+		b.Printf("---|")
 	}
-	fmt.Fprintln(w)
+	b.Printf("\n")
 	for _, row := range rows {
-		fmt.Fprintf(w, "| %s |", row.name)
+		b.Printf("| %s |", row.name)
 		for _, r := range reports {
-			fmt.Fprintf(w, " %s |", row.value(r))
+			b.Printf(" %s |", row.value(r))
 		}
-		fmt.Fprintln(w)
+		b.Printf("\n")
 	}
-	if _, err := fmt.Fprintln(w); err != nil {
-		return fmt.Errorf("비교 표 쓰기: %w", err)
+	b.Printf("\n")
+	return b.Err()
+}
+
+// readReport는 리포트 파일 하나를 읽는다.
+//
+// 경로는 운영자가 명령줄로 준 값이다. 그래도 safepath.ValidateExistingFile로
+// 보통 파일인지 확인한다 — 디렉터리나 장치 파일을 열면 읽기가 끝나지 않는다.
+func readReport(path string) (*report.Report, error) {
+	abs, err := safepath.ValidateExistingFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("리포트 %s: %w", path, err)
 	}
-	return nil
+	f, err := os.Open(abs) //nolint:gosec // G304: safepath.ValidateExistingFile이 검증한 명령줄 경로다
+	if err != nil {
+		return nil, fmt.Errorf("리포트 %s 열기: %w", abs, err)
+	}
+	// 읽기 전용이라 Close 실패에 할 수 있는 일이 없다. 읽은 내용은 이미 손에 있다.
+	defer func() { _ = f.Close() }() //nolint:errcheck // 읽기 경로의 Close. 위 주석 참고
+	rep, err := report.ReadJSON(f)
+	if err != nil {
+		return nil, fmt.Errorf("리포트 %s: %w", abs, err)
+	}
+	return rep, nil
 }
 
 // unknownValue는 측정하지 못한 값의 표기다 (spec/openapi/common.yaml §6).

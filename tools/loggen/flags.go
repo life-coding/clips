@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
@@ -117,7 +118,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.BoolVar(&o.printOne, "print-one", false, "모듈마다 한 줄만 만들어 표준출력에 쓰고 끝낸다 (포맷 확인용)")
 
 	fs.Usage = func() {
-		fmt.Fprintf(stderr, "loggen — 스키마 기반 로그 생성기 (작업 B1)\n\n사용법:\n  loggen [옵션]\n\nPoC 대상 모듈:\n  %s\n\n옵션:\n",
+		cli.Logf(stderr, "loggen — 스키마 기반 로그 생성기 (작업 B1)\n\n사용법:\n  loggen [옵션]\n\nPoC 대상 모듈:\n  %s\n\n옵션:\n",
 			strings.Join(logschema.PoCModules, ", "))
 		fs.PrintDefaults()
 	}

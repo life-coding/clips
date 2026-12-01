@@ -14,6 +14,7 @@ import (
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/opsapi"
 	"github.com/life-coding/clips/tools/internal/recv"
+	"github.com/life-coding/clips/tools/internal/safepath"
 	"github.com/life-coding/clips/tools/internal/send"
 )
 
@@ -102,20 +103,27 @@ type QueriesSpec struct {
 // 모르는 필드는 오류다 — 오타가 조용히 무시되면 측정 조건이 달라진 것을
 // 모르고 비교하게 된다.
 func LoadScenario(path string) (*Scenario, error) {
-	f, err := os.Open(path)
+	// 경로는 명령줄로 받은 값이다. 보통 파일인지만 확인한다 — 디렉터리나
+	// 장치 파일을 열면 읽기가 끝나지 않는다.
+	abs, err := safepath.ValidateExistingFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("시나리오 %s 열기: %w", path, err)
+		return nil, fmt.Errorf("시나리오 %s: %w", path, err)
 	}
-	defer func() { _ = f.Close() }()
+	f, err := os.Open(abs) //nolint:gosec // G304: safepath.ValidateExistingFile이 검증한 명령줄 경로다
+	if err != nil {
+		return nil, fmt.Errorf("시나리오 %s 열기: %w", abs, err)
+	}
+	// 읽기 전용이라 Close 실패에 할 수 있는 일이 없다.
+	defer func() { _ = f.Close() }() //nolint:errcheck // 위 주석 참고
 
 	dec := json.NewDecoder(f)
 	dec.DisallowUnknownFields()
 	var s Scenario
 	if err := dec.Decode(&s); err != nil {
-		return nil, fmt.Errorf("시나리오 %s 읽기: %w", path, err)
+		return nil, fmt.Errorf("시나리오 %s 읽기: %w", abs, err)
 	}
 	if err := s.validate(); err != nil {
-		return nil, fmt.Errorf("시나리오 %s: %w", path, err)
+		return nil, fmt.Errorf("시나리오 %s: %w", abs, err)
 	}
 	return &s, nil
 }

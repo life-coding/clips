@@ -31,7 +31,9 @@ func openDatagram(ctx context.Context, cfg Config) (Sink, error) {
 	}
 	conn, ok := c.(*net.UDPConn)
 	if !ok {
-		_ = c.Close()
+		// 쓸 수 없는 소켓을 되돌리는 중이다. 보낸 것이 없으니 닫기 실패로
+		// 사라질 이벤트도 없다.
+		_ = c.Close() //nolint:errcheck // 위 주석 참고
 		return nil, fmt.Errorf("UDP %s: 소켓 종류가 예상과 다르다", cfg.address())
 	}
 	if err := conn.SetWriteBuffer(udpWriteBufferBytes); err != nil {

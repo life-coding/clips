@@ -42,6 +42,7 @@ func (s *Server) startHTTP(ctx context.Context) error {
 
 	// ctx가 끝나면 열린 연결까지 닫는다. Close는 리스너를 닫아 Serve를
 	// 돌려보낸다. 둘 중 무엇이 먼저 와도 goroutine이 끝난다.
+	//nolint:errcheck // 취소 경로의 Close. 아래 Serve가 ErrServerClosed로 끝나는 것으로 확인한다
 	stopOnCancel := context.AfterFunc(ctx, func() { _ = srv.Close() })
 
 	s.wg.Add(1)

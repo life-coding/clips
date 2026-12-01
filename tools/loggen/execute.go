@@ -73,10 +73,10 @@ func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
 			return err
 		}
 		control.Serve()
-		fmt.Fprintf(stderr, "제어 API: http://%s%s\n", control.Addr(), loadgen.ControlPath)
+		cli.Logf(stderr, "제어 API: http://%s%s\n", control.Addr(), loadgen.ControlPath)
 		defer func() {
 			if cerr := control.Close(); cerr != nil {
-				fmt.Fprintf(stderr, "제어 API 종료: %v\n", cerr)
+				cli.Logf(stderr, "제어 API 종료: %v\n", cerr)
 			}
 		}()
 	}
@@ -103,7 +103,7 @@ func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
 	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	if err := runner.Stop(stopCtx); err != nil {
-		fmt.Fprintf(stderr, "정지 대기 중 끊겼다: %v\n", err)
+		cli.Logf(stderr, "정지 대기 중 끊겼다: %v\n", err)
 	}
 
 	return writeSummary(runner.Snapshot(), o, stdout, stderr)
@@ -144,7 +144,7 @@ func reportProgress(ctx context.Context, runner *loadgen.Runner, stderr *os.File
 			if s.ActualEPSValid {
 				eps = strconv.FormatFloat(s.ActualEPS, 'f', 0, 64)
 			}
-			fmt.Fprintf(stderr, "[%s] 건수=%d 바이트=%d 실제EPS=%s 전송실패=%d\n",
+			cli.Logf(stderr, "[%s] 건수=%d 바이트=%d 실제EPS=%s 전송실패=%d\n",
 				s.State, s.Events, s.Bytes, eps, s.SendErrors)
 		}
 	}
@@ -198,11 +198,11 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 	if out.BytesPerEvent != nil {
 		perEvent = strconv.FormatFloat(*out.BytesPerEvent, 'f', 1, 64)
 	}
-	fmt.Fprintf(stderr, "끝: 상태=%s 건수=%d 바이트=%d 평균EPS=%s 이벤트당바이트=%s 전송실패=%d 소요=%.1fs\n",
+	cli.Logf(stderr, "끝: 상태=%s 건수=%d 바이트=%d 평균EPS=%s 이벤트당바이트=%s 전송실패=%d 소요=%.1fs\n",
 		out.State, out.GeneratedEventsTotal, out.GeneratedBytesTotal, eps, perEvent,
 		out.SendErrorsTotal, out.ElapsedSeconds)
 	if s.Error != "" {
-		fmt.Fprintf(stderr, "오류: %s\n", s.Error)
+		cli.Logf(stderr, "오류: %s\n", s.Error)
 	}
 	return nil
 }

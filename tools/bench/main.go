@@ -16,6 +16,7 @@ import (
 	"os/signal"
 	"syscall"
 
+	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/logschema"
 )
 
@@ -24,7 +25,7 @@ func main() {
 		if errors.Is(err, flag.ErrHelp) {
 			return
 		}
-		fmt.Fprintf(os.Stderr, "bench: %v\n", err)
+		cli.Logf(os.Stderr, "bench: %v\n", err)
 		os.Exit(1)
 	}
 }
@@ -49,7 +50,7 @@ func run(args []string, stdout, stderr *os.File) error {
 }
 
 func usage(stderr *os.File) {
-	fmt.Fprint(stderr, `bench — 부하·측정 리포트 (작업 B1)
+	cli.Logf(stderr, `bench — 부하·측정 리포트 (작업 B1)
 
 사용법:
   bench run -scenario <파일.json> [-out <디렉터리>] [-schema <경로>]
@@ -78,9 +79,9 @@ func runCommand(args []string, stderr *os.File) error {
 	}
 	resolved := *schemaPath
 	if resolved == "" {
-		cwd, err := os.Getwd()
-		if err != nil {
-			return fmt.Errorf("작업 디렉터리를 알 수 없다: %w", err)
+		cwd, cwdErr := os.Getwd()
+		if cwdErr != nil {
+			return fmt.Errorf("작업 디렉터리를 알 수 없다: %w", cwdErr)
 		}
 		if resolved, err = logschema.FindPath(cwd); err != nil {
 			return err
@@ -102,7 +103,7 @@ func runCommand(args []string, stderr *os.File) error {
 	if err != nil {
 		return err
 	}
-	fmt.Fprintf(stderr, "리포트: %s\n리포트: %s\n", jsonPath, mdPath)
+	cli.Logf(stderr, "리포트: %s\n리포트: %s\n", jsonPath, mdPath)
 	return nil
 }
 

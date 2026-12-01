@@ -92,9 +92,11 @@ func (s *httpSink) SendBatch(ctx context.Context, frames [][]byte) (int, int64, 
 	if err != nil {
 		return 0, 0, fmt.Errorf("HTTP %s: %w", s.url, err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	// 응답 본문은 쓰기 결과가 아니다. 닫기·비우기가 실패하면 그 연결만
+	// 버려지고 다음 배치가 새로 연결한다.
+	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // 위 주석 참고
 	// 연결을 재사용하려면 본문을 읽어 비워야 한다.
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, httpResponseDrainLimit))
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, httpResponseDrainLimit)) //nolint:errcheck // 위 주석 참고
 
 	if resp.StatusCode/100 != 2 {
 		return 0, 0, fmt.Errorf("HTTP %s: 상태 %d", s.url, resp.StatusCode)

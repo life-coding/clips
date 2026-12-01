@@ -48,19 +48,21 @@ func (s *Server) acceptLoop(ctx context.Context, ln net.Listener) {
 		if err != nil {
 			return // 리스너가 닫혔다
 		}
+		// 아래 세 Close는 모두 **읽기** 쪽 연결을 버리는 경로다. 닫기가 실패해도
+		// 받지 못한 프레임은 유실로 이미 집계되므로 더 할 일이 없다.
 		if ctx.Err() != nil {
-			_ = conn.Close()
+			_ = conn.Close() //nolint:errcheck // 위 주석 참고
 			return
 		}
 		if s.shouldFail() {
 			// 실패 흉내: 받자마자 끊는다. 보내는 쪽의 재연결 경로를 시험한다.
-			_ = conn.Close()
+			_ = conn.Close() //nolint:errcheck // 위 주석 참고
 			continue
 		}
 		s.wg.Add(1)
 		go func() {
 			defer s.wg.Done()
-			defer func() { _ = conn.Close() }()
+			defer func() { _ = conn.Close() }() //nolint:errcheck // 위 주석 참고
 			s.readStream(ctx, conn)
 		}()
 	}

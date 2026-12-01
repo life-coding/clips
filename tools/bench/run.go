@@ -52,10 +52,10 @@ func runScenario(ctx context.Context, sc *Scenario, reg *logschema.Registry, std
 		}
 		defer func() {
 			if cerr := server.Close(); cerr != nil {
-				fmt.Fprintf(stderr, "수신기 종료: %v\n", cerr)
+				cli.Logf(stderr, "수신기 종료: %v\n", cerr)
 			}
 		}()
-		fmt.Fprintf(stderr, "수신기: %s %s\n", sc.Sink.Protocol, server.Addr())
+		cli.Logf(stderr, "수신기: %s %s\n", sc.Sink.Protocol, server.Addr())
 	}
 
 	runner := loadgen.New()
@@ -82,13 +82,13 @@ func runScenario(ctx context.Context, sc *Scenario, reg *logschema.Registry, std
 	var warmupSink recv.Stats
 	if w := sc.warmup(); w > 0 {
 		if !sleepCtx(ctx, w) {
-			fmt.Fprintf(stderr, "준비 구간에서 끊겼다\n")
+			cli.Logf(stderr, "준비 구간에서 끊겼다\n")
 		}
 		warmupLoad = runner.Snapshot()
 		if counter != nil {
 			warmupSink = counter.Snapshot()
 		}
-		fmt.Fprintf(stderr, "준비 구간 끝: 건수=%d\n", warmupLoad.Events)
+		cli.Logf(stderr, "준비 구간 끝: 건수=%d\n", warmupLoad.Events)
 	}
 
 	measureStart := time.Now()
@@ -103,7 +103,7 @@ func runScenario(ctx context.Context, sc *Scenario, reg *logschema.Registry, std
 	stopCtx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
 	if err := runner.Stop(stopCtx); err != nil {
-		fmt.Fprintf(stderr, "정지 대기 중 끊겼다: %v\n", err)
+		cli.Logf(stderr, "정지 대기 중 끊겼다: %v\n", err)
 	}
 	// 남은 데이터그램이 수신기에 닿을 시간을 준다. 이 시간을 주지 않으면
 	// 마지막 배치가 유실로 잡힌다.
@@ -292,7 +292,7 @@ func runQueries(ctx context.Context, sc *Scenario) []report.Query {
 // 파일 이름은 시나리오 이름에서 만든다. 경로 조작을 막기 위해 디렉터리
 // 구분자를 걷어낸다 (docs/coding-rules.md §3.1).
 func writeReport(rep *report.Report, outDir string) (string, string, error) {
-	if err := os.MkdirAll(outDir, 0o755); err != nil {
+	if err := os.MkdirAll(outDir, reportDirPerm); err != nil {
 		return "", "", fmt.Errorf("출력 디렉터리 %s 만들기: %w", outDir, err)
 	}
 	base := safeFileName(rep.Scenario)
@@ -308,13 +308,22 @@ func writeReport(rep *report.Report, outDir string) (string, string, error) {
 	return jsonPath, mdPath, nil
 }
 
+// reportDirPerm은 리포트 디렉터리 권한이다. 측정 결과를 다른 사용자가 읽을
+// 이유가 없다(gosec G301은 0750 이하를 요구한다).
+const reportDirPerm = 0o750
+
+// writeFile은 리포트 파일 하나를 쓴다.
+//
+// path는 writeReport가 outDir와 safeFileName으로 조립한 값이다. 시나리오
+// 이름에서 디렉터리 구분자를 걷어냈으므로 outDir 밖으로 나갈 수 없다.
 func writeFile(path string, write func(io.Writer) error) error {
-	f, err := os.Create(path)
+	f, err := os.Create(path) //nolint:gosec // G304: safeFileName으로 걸러 outDir 안에서 조립한 경로다
 	if err != nil {
 		return fmt.Errorf("%s 만들기: %w", path, err)
 	}
 	if err := write(f); err != nil {
-		_ = f.Close()
+		// 쓰기가 이미 실패했다. Close 오류는 그 원인을 덮을 뿐이다.
+		_ = f.Close() //nolint:errcheck // 위 주석 참고
 		return err
 	}
 	if err := f.Close(); err != nil {

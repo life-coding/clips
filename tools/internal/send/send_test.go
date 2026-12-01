@@ -78,12 +78,12 @@ func TestFileSink(t *testing.T) {
 	if bytesWritten != int64(len("one\ntwo\n")) {
 		t.Errorf("바이트 수가 %d다. %d를 기대했다", bytesWritten, len("one\ntwo\n"))
 	}
-	if err := sink.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := sink.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	// Close를 두 번 불러도 안전해야 한다.
-	if err := sink.Close(); err != nil {
-		t.Errorf("두 번째 Close: %v", err)
+	if closeErr := sink.Close(); closeErr != nil {
+		t.Errorf("두 번째 Close: %v", closeErr)
 	}
 
 	content, err := os.ReadFile(path)
@@ -160,15 +160,15 @@ func TestSendBatchDoesNotRetainFrames(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := []byte("first")
-	if _, _, err := sink.SendBatch(context.Background(), [][]byte{shared}); err != nil {
-		t.Fatal(err)
+	if _, _, sendErr := sink.SendBatch(context.Background(), [][]byte{shared}); sendErr != nil {
+		t.Fatal(sendErr)
 	}
 	copy(shared, "XXXXX")
-	if _, _, err := sink.SendBatch(context.Background(), [][]byte{shared}); err != nil {
-		t.Fatal(err)
+	if _, _, sendErr := sink.SendBatch(context.Background(), [][]byte{shared}); sendErr != nil {
+		t.Fatal(sendErr)
 	}
-	if err := sink.Close(); err != nil {
-		t.Fatal(err)
+	if closeErr := sink.Close(); closeErr != nil {
+		t.Fatal(closeErr)
 	}
 	content, err := os.ReadFile(path)
 	if err != nil {

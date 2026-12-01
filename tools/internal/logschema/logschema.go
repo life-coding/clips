@@ -13,6 +13,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/life-coding/clips/tools/internal/safepath"
 )
 
 // Type은 생성에 필요한 최소 타입 집합이다.
@@ -154,16 +156,23 @@ type rawModule struct {
 }
 
 // Load는 log-schema.json을 읽는다. 모듈 해석은 Module에서 게으르게 한다.
+//
+// path는 CLI 플래그나 FindPath가 준 값이다. 로그 내용으로 경로를 만드는 곳은
+// 없다. 그래도 보통 파일인지 확인한다 (docs/coding-rules.md §3.1).
 func Load(path string) (*Registry, error) {
-	b, err := os.ReadFile(path)
+	abs, err := safepath.ValidateExistingFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("log-schema 읽기: %w", err)
+		return nil, fmt.Errorf("log-schema: %w", err)
+	}
+	b, err := os.ReadFile(abs) //nolint:gosec // G304: safepath.ValidateExistingFile이 검증한 설정 경로다
+	if err != nil {
+		return nil, fmt.Errorf("log-schema %s 읽기: %w", abs, err)
 	}
 	var raw map[string]rawModule
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, fmt.Errorf("log-schema 파싱: %w", err)
 	}
-	r := &Registry{Path: path, modules: make(map[string]*Module, len(raw))}
+	r := &Registry{Path: abs, modules: make(map[string]*Module, len(raw))}
 	for key, rm := range raw {
 		m, err := convert(key, rm)
 		if err != nil {

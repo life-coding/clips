@@ -106,8 +106,9 @@ func (s *streamSink) SendBatch(ctx context.Context, frames [][]byte) (int, int64
 	n, err := s.conn.Write(s.scratch)
 	if err != nil {
 		// 끊긴 연결은 다음 배치에서 다시 연결한다. 여기서 재시도하면
-		// 보낸 건수를 두 번 세게 된다.
-		_ = s.conn.Close()
+		// 보낸 건수를 두 번 세게 된다. 쓰기가 이미 실패했으므로 닫기 오류는
+		// 그 원인을 덮을 뿐이다.
+		_ = s.conn.Close() //nolint:errcheck // 위 주석 참고
 		s.conn = nil
 		return 0, int64(n), fmt.Errorf("%s 쓰기: %w", s.cfg.Kind, err)
 	}
