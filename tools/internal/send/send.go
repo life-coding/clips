@@ -1,7 +1,8 @@
 // Package send는 생성한 로그 프레임을 대상으로 보낸다.
 //
 // 지원 방식은 docs/architecture.md §4.1의 수신 방식과 같다: Syslog UDP(RFC 5426),
-// TCP(RFC 6587 octet-counting / 줄바꿈), TLS(RFC 5425), HTTP(S) NDJSON. 파일
+// TCP(RFC 6587 octet-counting / 줄바꿈), TLS(RFC 5425), HTTP(S) NDJSON
+// (spec/openapi/ingest.yaml). 파일
 // 출력도 같은 인터페이스로 둔다(과거 구간 데이터셋 만들기).
 //
 // 배치 단위로 보낸다. 이벤트마다 버퍼를 만들지 않는다 (AGENTS.md §5.6).
@@ -11,6 +12,8 @@ import (
 	"context"
 	"fmt"
 	"time"
+
+	"github.com/life-coding/clips/tools/internal/ingestapi"
 )
 
 // Kind는 전송 방식이다. opsapi.Protocol에 파일 출력을 더한 집합이다.
@@ -45,15 +48,15 @@ var Framings = []Framing{FramingOctetCounting, FramingNewline}
 
 // BodyKind는 HTTP 본문 형식이다.
 //
-// OCSF HTTP 수집 API의 본문 계약은 아직 spec/openapi에 없다. 그래서 형식을
-// 고르게 열어 두고 기본값만 정한다.
-// TODO(B1): spec/openapi에 수집 API가 생기면 BodyRawNDJSON을 그 스키마로 바꾼다.
+// 계약은 spec/openapi/ingest.yaml의 NDJSON(BodyRawNDJSON) 하나다. BodyLines는
+// **계약 밖**이다 — 계약을 따르는 대상은 415로 거절한다. 계약 없는 수신기(예:
+// 다른 제품의 원본 줄 수집기)를 시험할 때만 쓴다.
 type BodyKind string
 
 const (
-	// BodyRawNDJSON은 한 줄에 {"raw":"<로그 한 줄>"}을 담는다.
+	// BodyRawNDJSON은 한 줄에 {"raw":"<로그 한 줄>"}을 담는다 (ingest.yaml IngestLine).
 	BodyRawNDJSON BodyKind = "ndjson-raw"
-	// BodyLines는 로그 줄을 개행으로 이어 text/plain으로 보낸다.
+	// BodyLines는 로그 줄을 개행으로 이어 text/plain으로 보낸다. 계약 밖이다.
 	BodyLines BodyKind = "lines"
 )
 
@@ -77,8 +80,23 @@ type Config struct {
 	TLSServerName string
 
 	HTTPScheme string // "http" 또는 "https"
-	HTTPPath   string
-	HTTPBody   BodyKind
+	// HTTPPath가 비어 있으면 ingestapi.Path(/api/v1/ingest/raw)다.
+	HTTPPath string
+	HTTPBody BodyKind
+	// HTTPGzip이면 본문을 gzip으로 압축해 Content-Encoding: gzip으로 보낸다.
+	HTTPGzip bool
+	// HTTPLimits는 대상의 수집 상한이다. 0인 필드는 명세 기본값이다. 대상 설정이
+	// 기본값보다 작으면 맞춰 줘야 413을 받지 않는다.
+	HTTPLimits ingestapi.Limits
+	// HTTPRetryBufferBytes는 Sink 하나의 재시도 대기 버퍼 상한이다. 0이면
+	// DefaultRetryBufferBytes다.
+	HTTPRetryBufferBytes int
+	// HTTPDrainTimeout은 Close가 남은 줄을 보내려고 기다리는 최대 시간이다.
+	// 0이면 DefaultDrainTimeout이다.
+	HTTPDrainTimeout time.Duration
+	// Delivery는 HTTP 응답에서 읽은 결과를 모을 곳이다. 여러 Sink가 함께 쓸 수
+	// 있다. nil이면 Sink가 따로 만들어 쓰고 밖에서는 볼 수 없다.
+	Delivery *Delivery
 
 	// Timeout은 연결과 쓰기 각각에 적용한다. 0이면 DefaultTimeout이다.
 	Timeout time.Duration
@@ -101,6 +119,18 @@ type Sink interface {
 
 	// Close는 남은 버퍼를 비우고 자원을 닫는다. 두 번 불러도 안전하다.
 	Close() error
+}
+
+// Flusher는 보내지 못한 줄을 버퍼에 들고 있는 Sink다(HTTP 재시도 버퍼).
+//
+// 호출자는 Close 전에 Flush를 불러 남은 줄을 보내고, 돌려받은 수를 SendBatch의
+// 결과처럼 센다. Close만 부르면 줄은 나가더라도 그 수를 호출자가 알 수 없다.
+// Sink와 마찬가지로 스레드 안전하지 않다.
+type Flusher interface {
+	// Flush는 ctx가 끝날 때까지 남은 줄을 보낸다. 반환값은 SendBatch와 같다.
+	Flush(ctx context.Context) (int, int64, error)
+	// DrainTimeout은 Flush에 줄 시간의 권장값이다(설정값).
+	DrainTimeout() time.Duration
 }
 
 // Open은 설정에 맞는 Sink를 연다.

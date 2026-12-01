@@ -11,6 +11,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"net/http"
 	"os"
 	"os/signal"
 	"strconv"
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"github.com/life-coding/clips/tools/internal/cli"
+	"github.com/life-coding/clips/tools/internal/ingestapi"
 	"github.com/life-coding/clips/tools/internal/opsapi"
 	"github.com/life-coding/clips/tools/internal/recv"
 )
@@ -42,6 +44,13 @@ type options struct {
 	delay      time.Duration
 	failRate   float64
 	httpPath   string
+	failStatus int
+	failFirst  int
+	partial    int
+	retryAfter time.Duration
+	maxReqB    int
+	maxLines   int
+	maxLineB   int
 
 	duration      time.Duration
 	statsInterval time.Duration
@@ -60,7 +69,14 @@ func run(args []string, stdout, stderr *os.File) error {
 	fs.StringVar(&o.tlsCertOut, "tls-cert-out", "", "만든 자체 서명 인증서를 저장할 경로. 보내는 쪽이 --tls-ca로 쓴다")
 	fs.DurationVar(&o.delay, "delay", 0, "응답·처리를 이만큼 늦춘다 (느린 대상 흉내)")
 	fs.Float64Var(&o.failRate, "fail-rate", 0, "이 비율로 실패를 흉내낸다 (0~1)")
-	fs.StringVar(&o.httpPath, "http-path", "/api/v1/logs", "HTTP 수신 경로")
+	fs.StringVar(&o.httpPath, "http-path", ingestapi.Path, "HTTP 수신 경로 (spec/openapi/ingest.yaml)")
+	fs.IntVar(&o.failFirst, "fail-first", 0, "처음 이만큼의 요청(HTTP)·연결(TCP·TLS)을 실패로 흉내낸다")
+	fs.IntVar(&o.failStatus, "fail-status", http.StatusServiceUnavailable, "HTTP 실패 흉내의 상태 (429 또는 503)")
+	fs.IntVar(&o.partial, "partial-first", 0, "처음 이만큼의 HTTP 200 응답에서 줄의 앞 절반만 처리하고 unprocessed_from_line을 준다")
+	fs.DurationVar(&o.retryAfter, "retry-after", recv.DefaultRetryAfter, "HTTP 실패·부분 처리 응답의 Retry-After (초 단위로 내림, 최소 1s)")
+	fs.IntVar(&o.maxReqB, "max-request-bytes", ingestapi.DefaultMaxRequestBytes, "HTTP 요청 본문 상한 (압축 전·후 모두). 넘으면 413")
+	fs.IntVar(&o.maxLines, "max-lines", ingestapi.DefaultMaxLines, "HTTP 요청당 줄 수 상한. 넘으면 413")
+	fs.IntVar(&o.maxLineB, "max-line-bytes", ingestapi.DefaultMaxLineBytes, "HTTP 줄 하나의 상한. 넘은 줄만 line_too_long으로 거절")
 	fs.DurationVar(&o.duration, "duration", 0, "이 시간이 지나면 멈춘다. 0이면 신호까지 기다린다")
 	fs.DurationVar(&o.statsInterval, "stats-interval", time.Second, "측정값을 표준오류에 쓰는 주기. 0이면 쓰지 않는다")
 	fs.BoolVar(&o.jsonOutput, "json", false, "종료 요약을 JSON으로 표준출력에 쓴다")
@@ -94,6 +110,15 @@ func run(args []string, stdout, stderr *os.File) error {
 		Delay:             o.delay,
 		FailRate:          o.failRate,
 		HTTPPath:          o.httpPath,
+		FailFirst:         o.failFirst,
+		FailStatus:        o.failStatus,
+		PartialFirst:      o.partial,
+		RetryAfter:        o.retryAfter,
+		HTTPLimits: ingestapi.Limits{
+			MaxRequestBytes: o.maxReqB,
+			MaxLines:        o.maxLines,
+			MaxLineBytes:    o.maxLineB,
+		},
 	}, counter)
 	if err != nil {
 		return err

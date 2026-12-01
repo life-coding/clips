@@ -4,12 +4,16 @@ package recv
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"fmt"
 	"math/rand/v2"
 	"net"
+	"net/http"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/life-coding/clips/tools/internal/ingestapi"
 	"github.com/life-coding/clips/tools/internal/opsapi"
 )
 
@@ -43,11 +47,23 @@ type Config struct {
 
 	// Delay는 응답·읽기를 늦춘다. 느린 대상 흉내(forwarder 테스트)다.
 	Delay time.Duration
-	// FailRate는 이 비율로 실패를 흉내낸다. HTTP는 503, 스트림은 연결 끊기다.
+	// FailRate는 이 비율로 실패를 흉내낸다. HTTP는 FailStatus(기본 503), 스트림은 연결 끊기다.
 	FailRate float64
+	// FailFirst는 처음 이만큼의 요청·연결을 실패로 흉내낸다. 재시도 경로를 정해진
+	// 순서로 시험하려는 것이다(FailRate는 무작위다).
+	FailFirst int
 
 	// HTTPPath가 비어 있으면 모든 경로를 받는다.
 	HTTPPath string
+	// HTTPLimits는 수집 상한이다. 0인 필드는 명세 기본값이다 (ingestapi.Limits).
+	HTTPLimits ingestapi.Limits
+	// FailStatus는 HTTP 실패 흉내의 상태다. 429 또는 503(기본)이다.
+	FailStatus int
+	// PartialFirst는 처음 이만큼의 HTTP 200 응답에서 줄의 앞 절반만 처리하고
+	// unprocessed_from_line을 돌려준다(처리 도중 역압 흉내).
+	PartialFirst int
+	// RetryAfter는 실패·부분 처리 응답의 Retry-After다. 초 단위로 내림하고 최소 1초다.
+	RetryAfter time.Duration
 }
 
 // Server는 수신 서버 하나다.
@@ -66,6 +82,10 @@ type Server struct {
 	wg   sync.WaitGroup
 	rng  *rand.Rand
 	rngM sync.Mutex
+
+	// failDone·partialDone은 FailFirst·PartialFirst를 얼마나 썼는지다.
+	failDone    atomic.Int64
+	partialDone atomic.Int64
 }
 
 // NewServer는 수신 서버를 만든다.
@@ -75,6 +95,16 @@ func NewServer(cfg Config, counter *Counter) (*Server, error) {
 	}
 	if cfg.FailRate < 0 || cfg.FailRate > 1 {
 		return nil, fmt.Errorf("fail-rate는 0~1이어야 한다: %v", cfg.FailRate)
+	}
+	switch cfg.FailStatus {
+	case 0:
+		cfg.FailStatus = http.StatusServiceUnavailable
+	case http.StatusTooManyRequests, http.StatusServiceUnavailable:
+	default:
+		return nil, fmt.Errorf("fail-status는 429 또는 503이어야 한다: %d", cfg.FailStatus)
+	}
+	if cfg.FailFirst < 0 || cfg.PartialFirst < 0 {
+		return nil, fmt.Errorf("fail-first·partial-first는 0 이상이어야 한다")
 	}
 	// 실패 흉내는 통계용이라 암호학적 난수가 필요 없다 (docs/coding-rules.md §3.6).
 	//nolint:gosec // 실패 흉내용 분포. 암호학적 난수가 필요하지 않다 (docs/coding-rules.md §3.6)
@@ -119,7 +149,11 @@ func (s *Server) Close() error {
 
 	var err error
 	if ln != nil {
-		err = ln.Close()
+		// HTTP는 ctx 취소 때 http.Server.Close가 리스너를 먼저 닫는다. 이미 닫힌 것은
+		// 정상 종료 경로다.
+		if cerr := ln.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			err = cerr
+		}
 	}
 	if udp != nil {
 		if cerr := udp.Close(); err == nil {
@@ -135,6 +169,9 @@ func (s *Server) Close() error {
 
 // shouldFail은 이번 요청을 실패 처리할지 정한다.
 func (s *Server) shouldFail() bool {
+	if s.cfg.FailFirst > 0 && s.failDone.Add(1) <= int64(s.cfg.FailFirst) {
+		return true
+	}
 	if s.cfg.FailRate <= 0 {
 		return false
 	}

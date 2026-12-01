@@ -8,10 +8,12 @@ import (
 	"net"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/gen"
+	"github.com/life-coding/clips/tools/internal/ingestapi"
 	"github.com/life-coding/clips/tools/internal/loadgen"
 	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
@@ -175,6 +177,8 @@ type summary struct {
 	SendErrorsTotal      int64    `json:"send_errors_total"`
 	ElapsedSeconds       float64  `json:"elapsed_seconds"`
 	BytesPerEvent        *float64 `json:"bytes_per_event"`
+	// HTTP는 HTTP 수집 응답에서 읽은 결과다. HTTP가 아니면 null이다.
+	HTTP *send.DeliveryStats `json:"http"`
 }
 
 func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
@@ -184,6 +188,7 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 		GeneratedBytesTotal:  s.Bytes,
 		SendErrorsTotal:      s.SendErrors,
 		ElapsedSeconds:       s.Elapsed.Seconds(),
+		HTTP:                 s.HTTP,
 	}
 	if !s.Unlimited && s.Configured {
 		out.TargetEPS = &s.TargetEPS
@@ -216,10 +221,30 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 	cli.Logf(stderr, "끝: 상태=%s 건수=%d 바이트=%d 평균EPS=%s 이벤트당바이트=%s 전송실패=%d 소요=%.1fs\n",
 		out.State, out.GeneratedEventsTotal, out.GeneratedBytesTotal, eps, perEvent,
 		out.SendErrorsTotal, out.ElapsedSeconds)
+	if h := out.HTTP; h != nil {
+		cli.Logf(stderr, "HTTP: 받음=%d 거절=%d%s 길이초과미전송=%d 버퍼넘침버림=%d 재전송안함=%d "+
+			"재전송=%d 역압=%d 종료시미전송=%d 응답해석실패=%d\n",
+			h.Accepted, h.Rejected, formatReasons(*h), h.OversizeDropped, h.RetryBufferDropped,
+			h.NotRetried, h.Retries, h.Backpressure, h.UnsentAtClose, h.BadResponses)
+	}
 	if s.Error != "" {
 		cli.Logf(stderr, "오류: %s\n", s.Error)
 	}
 	return nil
+}
+
+// formatReasons는 사유별 거절 수를 " (사유=수, ...)"로 만든다. 없으면 빈 문자열이다.
+// 사유 이름은 send.Delivery가 [a-z0-9_]로 다듬은 값이라 그대로 찍어도 된다.
+func formatReasons(h send.DeliveryStats) string {
+	keys := h.SortedReasons()
+	if len(keys) == 0 {
+		return ""
+	}
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+"="+strconv.FormatInt(h.RejectedByReason[k], 10))
+	}
+	return " (" + strings.Join(parts, ", ") + ")"
 }
 
 // genOptions는 분포 설정을 만든다.
@@ -265,6 +290,16 @@ func (o *options) sendConfig() (send.Config, error) {
 		HTTPScheme:    o.httpScheme,
 		HTTPPath:      o.httpPath,
 		HTTPBody:      send.BodyKind(o.httpBody),
+		HTTPGzip:      o.httpGzip,
+		HTTPLimits: ingestapi.Limits{
+			MaxRequestBytes: o.httpMaxRequestBytes,
+			MaxLines:        o.httpMaxLines,
+			MaxLineBytes:    o.httpMaxLineBytes,
+		},
+		HTTPRetryBufferBytes: o.httpRetryBuffer,
+	}
+	if o.httpMaxRequestBytes < 1 || o.httpMaxLines < 1 || o.httpMaxLineBytes < 1 || o.httpRetryBuffer < 1 {
+		return cfg, fmt.Errorf("--http-max-*와 --http-retry-buffer는 1 이상이어야 한다")
 	}
 	if kind == send.KindFile {
 		return cfg, nil

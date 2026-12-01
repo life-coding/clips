@@ -180,6 +180,14 @@ func buildLoadReport(sc *Scenario, target send.Config,
 		GeneratedBytesTotal:  bytes,
 		SendErrorsTotal:      stats.SendErrors - warmup.SendErrors,
 	}
+	if stats.HTTP != nil {
+		var base send.DeliveryStats
+		if warmup.HTTP != nil {
+			base = *warmup.HTTP
+		}
+		d := stats.HTTP.Sub(base)
+		out.HTTP = &d
+	}
 	if !sc.Load.Unlimited {
 		eps := sc.Load.TargetEPS
 		out.TargetEPS = &eps

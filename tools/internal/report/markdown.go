@@ -39,6 +39,23 @@ func (r *Report) WriteMarkdown(w io.Writer) error {
 	b.Printf("| 이벤트당 바이트 | %s |\n", floatOr(r.Load.BytesPerEvent, 1))
 	b.Printf("| 전송 실패 | %d |\n\n", r.Load.SendErrorsTotal)
 
+	if h := r.Load.HTTP; h != nil {
+		// 사유 이름은 send.Delivery가 [a-z0-9_]로 다듬은 값이라 표에 그대로 넣어도 된다.
+		b.Printf("### HTTP 수집 응답 (spec/openapi/ingest.yaml)\n\n| 항목 | 값 |\n|---|---|\n")
+		b.Printf("| 받음 (accepted) | %d |\n", h.Accepted)
+		b.Printf("| 거절 (rejected) | %d |\n", h.Rejected)
+		for _, k := range h.SortedReasons() {
+			b.Printf("| 거절: `%s` | %d |\n", k, h.RejectedByReason[k])
+		}
+		b.Printf("| 줄 길이 초과로 보내지 않음 | %d |\n", h.OversizeDropped)
+		b.Printf("| 재시도 버퍼가 넘쳐 버림 | %d |\n", h.RetryBufferDropped)
+		b.Printf("| 다시 보내지 않는 응답으로 버림 | %d |\n", h.NotRetried)
+		b.Printf("| 종료 시 보내지 못함 | %d |\n", h.UnsentAtClose)
+		b.Printf("| 재전송 요청 | %d |\n", h.Retries)
+		b.Printf("| 역압 응답 (429·503·부분 처리) | %d |\n", h.Backpressure)
+		b.Printf("| 해석하지 못한 200 응답 | %d |\n\n", h.BadResponses)
+	}
+
 	b.Printf("## 수신\n\n")
 	if r.Sink == nil {
 		b.Printf("수신 측정을 하지 않았다(시나리오의 `sink.enabled`가 false다).\n\n")

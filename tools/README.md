@@ -51,12 +51,56 @@ loggen --proto tcp --tcp-framing newline --addr 127.0.0.1:5515 --eps 50000
 # TLS (RFC 5425). 대상 인증서를 검증한다 — 끄는 옵션은 없다
 loggen --proto tls --addr 127.0.0.1:6514 --tls-ca sink.pem --eps 10000
 
-# HTTP NDJSON
-loggen --proto http --addr 127.0.0.1:8080 --http-path /api/v1/logs --eps 10000
+# HTTP 수집 API (POST /api/v1/ingest/raw, NDJSON). 아래 "HTTP 전송" 절을 본다
+loggen --proto http --addr 127.0.0.1:8080 --eps 10000
 
 # 속도 제한 없이 상한까지 (--eps를 주지 않으면 제한 없음)
 loggen --proto tcp --addr 127.0.0.1:5515 --duration 10s --workers 4 --json
 ```
+
+### HTTP 전송 — 계약은 [`spec/openapi/ingest.yaml`](../spec/openapi/ingest.yaml)
+
+`--proto http`는 `POST /api/v1/ingest/raw`로 보낸다(`--http-path` 기본값). 본문은
+`application/x-ndjson`이고 한 줄이 `{"raw":"<장비 로그 한 줄>"}`이다. `--http-gzip`이면
+`Content-Encoding: gzip`으로 압축한다.
+
+```bash
+loggen --proto http --addr 127.0.0.1:8080 --eps 10000 --duration 30s --json
+loggen --proto http --addr 127.0.0.1:8080 --http-gzip --eps 10000
+
+# 대상의 상한이 기본값과 다르면 맞춰 준다 (안 맞추면 413을 받고 그 줄들은 버린다)
+loggen --proto http --addr 127.0.0.1:8080 --http-max-lines 1000 --http-max-request-bytes 1048576
+```
+
+| 계약 | loggen이 하는 일 |
+|---|---|
+| 상한: 본문 8 MiB, 10,000줄, 줄 하나 256 KiB | 요청 하나가 넘지 않게 자른다(`--http-max-request-bytes`·`--http-max-lines`). 줄 길이 상한(`--http-max-line-bytes`)을 넘는 줄은 **보내지 않고** `oversize_dropped_total`로 센다 |
+| `200` | `accepted`·`rejected`·사유별 수를 모아 종료 요약에 낸다. 거절된 줄은 다시 보내지 않는다 |
+| `200` + `unprocessed_from_line` | **그 줄부터만** `Retry-After` 뒤에 다시 보낸다. 앞 줄을 다시 보내면 중복이다 |
+| `429`·`503` | `Retry-After`(초) 뒤에 같은 줄을 다시 보낸다. 없으면 1초부터 최대 60초 지수 백오프 + 흔들림 |
+| `400`·`413`·`415` | 다시 보내지 않는다. `not_retried_total`로 세고 전송 실패로 센다. 계약 표에 없는 상태(401·403·500 등)도 같다 |
+| 연결 실패·시간 초과 | 백오프 뒤 다시 보낸다. 처리 여부를 모르므로 **중복이 생길 수 있다**(at-least-once) |
+
+**재시도 버퍼에는 상한이 있다**(`--http-retry-buffer`, 워커당 기본 32 MiB). `Retry-After`를
+기다리는 동안에도 생성은 멈추지 않고(장비처럼) 버퍼에 쌓는다. 넘치면 버리고
+`retry_buffer_dropped_total`로 센다 — 무한히 쌓으면 메모리가 터진다. `--eps` 없이(제한 없음)
+돌리면 대기 동안 생성기가 최대 속도로 돌아 버리는 수가 크게 나온다. 종료할 때 남은 줄은
+최대 5초 동안 보내 보고, 그래도 남으면 `unsent_at_close_total`로 세고 오류로 끝낸다.
+
+`--json` 요약의 `http` 객체:
+
+| 필드 | 뜻 |
+|---|---|
+| `accepted_total`, `rejected_total`, `rejected_by_reason` | 대상의 응답 그대로. 받음은 Journal append이지 저장이 아니다 |
+| `oversize_dropped_total` | 줄 길이 상한을 넘어 보내지 않은 줄 |
+| `retry_buffer_dropped_total` | 재시도 버퍼가 넘쳐 버린 줄 |
+| `not_retried_total` | 다시 보내지 않는 응답으로 버린 줄 |
+| `unsent_at_close_total` | 종료 때까지 보내지 못한 줄 |
+| `retries_total`, `backpressure_total` | 재전송 요청 수, 역압 응답(429·503·부분 처리) 수 |
+| `bad_responses_total` | 200인데 본문을 읽지 못한 응답. 줄은 처리된 것으로 본다(다시 보내면 중복) |
+
+`--http-body lines`(text/plain 줄)는 **계약 밖**이다. 계약을 따르는 대상(ingest, logsink)은
+415로 거절한다. 계약 없는 수신기를 시험할 때만 쓴다.
 
 ### 모듈 구성과 분포
 
@@ -150,7 +194,7 @@ loggen --proto udp --addr 127.0.0.1:5514 --duration 30s --progress 1s --json
 ```bash
 logsink --proto udp  --addr 127.0.0.1:5514
 logsink --proto tcp  --addr 127.0.0.1:5515 --tcp-framing auto   # 첫 바이트로 판별
-logsink --proto http --addr 127.0.0.1:8080 --http-path /api/v1/logs
+logsink --proto http --addr 127.0.0.1:8080          # POST /api/v1/ingest/raw
 
 # TLS: 인증서를 주지 않으면 자체 서명 인증서를 만든다. 보내는 쪽이 --tls-ca로 쓴다
 logsink --proto tls --addr 127.0.0.1:6514 --tls-cert-out sink.pem
@@ -164,6 +208,27 @@ logsink --proto udp --addr 127.0.0.1:5514 --duration 30s --json
 `--json` 요약에는 `frames_total`, `average_eps`, `lost_frames_total`,
 `loss_ratio`, `latency_p50/p95/p99_ms`, `malformed_total`, `rejected_total`가
 들어간다. 유실과 지연은 보내는 쪽이 `--probe-trailer`를 켰을 때만 나온다.
+
+### HTTP 수신 — ingest(D·E)가 없을 때 loggen의 상대
+
+[`spec/openapi/ingest.yaml`](../spec/openapi/ingest.yaml)과 같은 계약으로 받고 같은 모양으로
+답한다: `Content-Type`·`Content-Encoding` 검사(415), 본문·줄 수 상한(413, 아무 줄도 세지
+않는다), 깨진 gzip(400), 줄 단위 검사(`invalid_json`, `not_an_object`, `raw_missing`,
+`raw_not_string`, `raw_empty`, `line_too_long`) 뒤 `200` + `IngestResult`. 받은 줄은
+Journal 대신 카운터에 센다. 장비·테넌트 멤버는 계약대로 읽지 않는다.
+
+역압은 흉내로 만든다:
+
+```bash
+# 처음 요청 3개에 429 + Retry-After: 2
+logsink --proto http --addr 127.0.0.1:8080 --fail-first 3 --fail-status 429 --retry-after 2s
+# 요청의 10%에 503 + Retry-After
+logsink --proto http --addr 127.0.0.1:8080 --fail-rate 0.1
+# 처음 200 응답 하나는 줄 절반만 처리하고 unprocessed_from_line을 준다
+logsink --proto http --addr 127.0.0.1:8080 --partial-first 1
+# 상한을 줄여 413·line_too_long을 만든다
+logsink --proto http --addr 127.0.0.1:8080 --max-lines 100 --max-line-bytes 512
+```
 
 **들어오는 입력은 신뢰하지 않는다.** 프레임 상한 1MB, 길이를 확인한 뒤에만
 슬라이싱, 깨진 프레임은 그 건만 거절하고 센다. 받은 내용을 로그에 그대로
@@ -230,6 +295,7 @@ go test -run '^$' -bench . -benchmem ./tools/internal/gen/
 | `internal/send`, `internal/recv` | 전송·수신 (UDP/TCP/TLS/HTTP, 파일) |
 | `internal/loadgen` | 생성+전송을 묶어 목표 EPS로 돌린다. 제어 API도 여기 있다 |
 | `internal/opsapi` | `spec/openapi/ops-metrics.yaml`의 Loadgen* 스키마. **명세를 따라간다** |
+| `internal/ingestapi` | `spec/openapi/ingest.yaml`(HTTP 수집)의 경로·상한·응답 형식. **명세를 따라간다** |
 | `internal/metrics`, `internal/report` | 카운터·분위수, 리포트 형식 |
 | `internal/cli`, `internal/safepath` | 두 도구가 함께 쓰는 설정 해석, 경로 검증 |
 | `internal/queryset` | Q1~Q12의 자리 (흐름 I) |
@@ -241,4 +307,3 @@ go test -run '^$' -bench . -benchmem ./tools/internal/gen/
 | 공격 시나리오 생성기, `replay`, `diag` | B 후속 작업 |
 | Q1~Q12 실행과 저장소 비교 리포트 | 흐름 I |
 | 흐름 A의 파서 정의·생성 코드와 연결 (`internal/logschema` 교체) | A1 병합 후 후속 작업 |
-| HTTP 수집 API 본문 계약 | `spec/openapi`에 생기면 `send.BodyRawNDJSON`을 그 스키마로 바꾼다 |
