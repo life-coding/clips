@@ -42,6 +42,7 @@ class DslParserLimitsTest {
         int depth = 2000;
         String deep = "(".repeat(depth) + "action = deny" + ")".repeat(depth);
         DslParseException e = assertThrows(DslParseException.class, () -> parser.parse(deep));
+        assertEquals(ProblemTypes.QUERY_TOO_COMPLEX, e.problemType());
         assertTrue(e.errors().get(0).reason().contains("중첩 깊이"), e.getMessage());
     }
 
@@ -64,6 +65,7 @@ class DslParserLimitsTest {
         DslParser tight = new DslParser(StaticFieldRegistry.provisional(), tightNodes);
         String many = String.join(" OR ", Collections.nCopies(20, "action = deny"));
         DslParseException e = assertThrows(DslParseException.class, () -> tight.parse(many));
+        assertEquals(ProblemTypes.QUERY_TOO_COMPLEX, e.problemType());
         assertTrue(e.errors().get(0).reason().contains("노드 수"), e.getMessage());
     }
 

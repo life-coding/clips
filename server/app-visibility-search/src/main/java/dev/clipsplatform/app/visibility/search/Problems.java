@@ -62,6 +62,7 @@ final class Problems {
     private static Map<String, Entry> registry() {
         Map<String, Entry> registry = new LinkedHashMap<>();
         registry.put(ProblemTypes.BAD_REQUEST, new Entry(400, "요청 모양이 명세와 다르다"));
+        registry.put(ProblemTypes.NOT_FOUND, new Entry(404, "리소스가 없다"));
         registry.put(ProblemTypes.INTERNAL_ERROR, new Entry(500, "서버 오류"));
         registry.put(ProblemTypes.DSL_PARSE_ERROR, new Entry(400, "검색 DSL을 해석할 수 없다"));
         registry.put(ProblemTypes.TIME_RANGE_REQUIRED, new Entry(400, "시간 범위가 없다"));

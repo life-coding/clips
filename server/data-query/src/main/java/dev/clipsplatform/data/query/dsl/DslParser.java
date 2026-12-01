@@ -415,8 +415,19 @@ public final class DslParser {
 
     private void requireDepth(Cursor cursor, int depth) throws DslParseException {
         if (depth > limits.maxFilterDepth()) {
-            throw error(cursor.peek(), "조건의 중첩 깊이 상한은 " + limits.maxFilterDepth() + "단이다");
+            throw tooComplex(cursor.peek(), "조건의 중첩 깊이 상한은 " + limits.maxFilterDepth() + "단이다");
         }
+    }
+
+    /**
+     * 깊이·노드 수 상한 초과.
+     *
+     * <p>일반 파싱 오류와 유형을 나누는 이유: 문법은 맞고 <b>크기만 과한</b> 질의다. 등록부가
+     * 그 둘에 다른 유형을 준다 (spec/openapi/common.yaml §1의 {@code query-too-complex}).
+     */
+    static DslParseException tooComplex(DslToken at, String reason) {
+        return new DslParseException(ProblemTypes.QUERY_TOO_COMPLEX, reason,
+                List.of(new DslError(at.line(), at.column(), reason, SafeText.safe(at.text()))));
     }
 
     private DslParseException typeError(DslToken at, FieldDefinition field, String reason) {
@@ -465,7 +476,7 @@ public final class DslParser {
 
         void countNode(QueryLimits limits, DslToken at) throws DslParseException {
             if (++nodes > limits.maxFilterNodes()) {
-                throw DslParser.error(at, "조건의 노드 수 상한은 " + limits.maxFilterNodes() + "개다");
+                throw DslParser.tooComplex(at, "조건의 노드 수 상한은 " + limits.maxFilterNodes() + "개다");
             }
         }
     }
