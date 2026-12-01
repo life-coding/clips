@@ -28,6 +28,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 대기 | – |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 대기 | – |
+| [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 대기 — D1·E1 정규화의 선행 | – |
 | [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 대기 (C3·S2 후) | – |
 | I1 | Q1~Q12 측정, 비교 리포트 | I. bench | **문서 미작성** | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
