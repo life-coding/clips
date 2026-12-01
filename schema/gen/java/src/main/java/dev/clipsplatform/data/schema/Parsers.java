@@ -1,7 +1,7 @@
 // 이 파일은 생성물이다. 손으로 고치지 않는다.
 // 생성: ./gradlew :schema:generator:generate  (입력: schema/의 선언형 콘텐츠)
 // 관련 문서: schema/README.md, ADR-0009(장비 중립성), spec/journal/record.proto
-package dev.clipsplatform.schema.gen;
+package dev.clipsplatform.data.schema;
 
 import java.util.List;
 import java.util.Map;
