@@ -75,7 +75,7 @@ export function subscribePipeline(
   };
 
   const source = factory(apiUrl(PIPELINE_STREAM_PATH, config), {
-    withCredentials: config.credentials === 'include',  // gitleaks:allow — fetch 옵션 이름이다. 비밀값이 아니다
+    withCredentials: config.credentials === 'include',
   });
 
   source.addEventListener('snapshot', (event: MessageEvent) => {
