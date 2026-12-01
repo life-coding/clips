@@ -1,0 +1,27 @@
+{
+  "$comment": "TG 1100 IPS 로그 → 공통 모델. 데이터 칸 count(개수)는 헤더 count와 이름이 겹쳐 'data.count'로 가리킨다. 무엇의 개수인지 원천에 적혀 있지 않아 threat.detect_pkts로 올리지 않고 장비 고유 필드로 남긴다.",
+  "module": "tgIps",
+  "module_label": "IPS 로그(tgIps)",
+  "parser": "tg-csv-v3",
+  "category": "threat",
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" },
+    { "target": "action", "transform": "dict", "from": "action", "table": "tg_ips_action", "on_unknown": "keep_raw" },
+    { "target": "severity", "transform": "dict", "from": "severity", "table": "sev_desc5", "on_unknown": "keep_raw" },
+    { "target": "src_ip", "transform": "copy", "from": "sip" },
+    { "target": "src_port", "transform": "copy", "from": "sport" },
+    { "target": "src_country", "transform": "copy", "from": "sip_cc" },
+    { "target": "dst_ip", "transform": "copy", "from": "dip" },
+    { "target": "dst_port", "transform": "copy", "from": "dport" },
+    { "target": "dst_country", "transform": "copy", "from": "dip_cc" },
+    { "target": "proto", "transform": "copy", "from": "protocol" },
+    { "target": "user", "transform": "copy", "from": "user" },
+    { "target": "rule", "transform": "copy", "from": "message" },
+    { "target": "session_id", "transform": "copy", "from": "sessionId" }
+  ],
+  "category_fields": [
+    { "target": "signature", "transform": "copy", "from": "message" },
+    { "target": "signature_id", "transform": "copy", "from": "signatureid" },
+    { "target": "profile", "transform": "copy", "from": "profile_name" }
+  ]
+}

@@ -1,0 +1,61 @@
+{
+  "$comment": "장비 action 코드값 → 공통 모델 action 라벨. 표의 근거는 log-schema.json의 각 필드 description이다(해당 모듈·필드를 source에 적었다). 사전에 없는 코드는 action을 담지 않고 원래 값을 장비 고유 필드 'raw.<칸 이름>'으로 보존하며 FLAG_PARSE_PARTIAL을 세운다 — 조용히 버리지 않는다.",
+  "version": 1,
+  "target_field": "action",
+  "tables": {
+    "xtg_ips_action": {
+      "source": "log-schema.json security_ips.action.description: '3003-탐지/3001-패킷 차단/3002-시스템 격리/3006-세션 끊기/3007-사용량 제한/3009-호스트 차단/3010-서비스 차단'",
+      "key_type": "int64",
+      "values": {
+        "3001": "deny",
+        "3002": "quarantine",
+        "3003": "detect",
+        "3006": "reset",
+        "3007": "rate_limit",
+        "3009": "deny",
+        "3010": "deny"
+      }
+    },
+    "dpx_action": {
+      "source": "log-schema.json dpxIps.action.description: '3001-차단/3002-시스템 격리/3003-허용/3006-세션 끊기/3007-출발지 IP기준 사용량 제한/3008-목적지 IP기준 사용량 제한/3009-DDoS 공격 차단/3010-일괄차단'",
+      "key_type": "int64",
+      "values": {
+        "3001": "deny",
+        "3002": "quarantine",
+        "3003": "allow",
+        "3006": "reset",
+        "3007": "rate_limit",
+        "3008": "rate_limit",
+        "3009": "deny",
+        "3010": "deny"
+      }
+    },
+    "tg_ips_action": {
+      "source": "log-schema.json tgIps.action.description: '3003-허용/3001-차단/3002-시스템 격리/3006-세션 끊기/3007-사용량 제한/3008-DDoS차단/3009-네트워크 차단/3010-서비스 차단'",
+      "key_type": "int64",
+      "values": {
+        "3001": "deny",
+        "3002": "quarantine",
+        "3003": "allow",
+        "3006": "reset",
+        "3007": "rate_limit",
+        "3008": "deny",
+        "3009": "deny",
+        "3010": "deny"
+      }
+    },
+    "aips_block": {
+      "source": "log-schema.json Aips_Event.block.description: '대응 (ALLOW - 탐지/ BLOCK - 차단)'. ALLOW는 '통과시켰다'가 아니라 '탐지만 했다'는 뜻이라 detect로 옮긴다.",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "ALLOW": "detect",
+        "BLOCK": "deny"
+      }
+    }
+  },
+  "known_gaps": [
+    "같은 FwActionMapper 이름이 트래픽 로그(2101·2102)에서는 세션 상태 표(1 세션 생성 … 6 애플리케이션 종료)를, IPS 로그(2201)에서는 처리 방법 표(3001 …)를 쓴다. 그래서 action 사전을 mapper 이름이 아니라 모듈별 매핑에서 고른다.",
+    "3009·3010처럼 '무엇을 차단했는지'가 다른 코드를 모두 deny로 합쳤다. 차단 범위(호스트·서비스·네트워크)는 장비 고유 필드로 남는다."
+  ]
+}

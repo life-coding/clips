@@ -1,0 +1,25 @@
+{
+  "$comment": "DPX: 백틱 구분 CSV. 앞 8칸이 공통 헤더(version, encrypt, type, count, id, module_id, date, time)다. 원천 logFormat: 'CSV / 구분자: `(backtick)'.",
+  "id": "dpx-csv-v3",
+  "version": 1,
+  "select": { "device_types": ["DPX"], "format_version": "3" },
+  "framing": {
+    "kind": "none",
+    "line_delimiter": "\n",
+    "$comment": "원천 logFormat에 syslog 표기가 없어 줄 단위 본문으로 둔다. 현장에서 syslog로 감싸 오면 framing만 syslog_rfc5424로 바꾼 정의를 추가한다(콘텐츠 변경으로 끝난다, ADR-0009)."
+  },
+  "body": {
+    "kind": "delimited",
+    "delimiter": "`",
+    "quote": "none",
+    "escape": "none",
+    "empty_value": "absent",
+    "trailing_delimiter": "allow",
+    "column_source": "log_schema_field_order",
+    "module_id_column": 5,
+    "min_fields": 8,
+    "$comment": "min_fields 8: 공통 헤더 8칸이 없으면 로그 종류와 시각을 알 수 없어 거절한다."
+  },
+  "limits": { "max_line_bytes": 65536, "max_fields": 512, "max_field_bytes": 8192 },
+  "default_timezone": "UTC"
+}

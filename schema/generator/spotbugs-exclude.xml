@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  schema:generator의 SpotBugs 제외 목록 (작업 A1).
+
+  왜 이 파일이 있는가: 루트 build.gradle.kts가 SpotBugs를 `ignoreFailures = false`로 켠다(F8).
+  여기 적힌 것 말고는 전부 고쳤다(96건 → 3가지 부류). F8이 .golangci.yml에 쓴 원칙을 따른다 —
+  **규칙 단위로 끄고, 끈 이유를 함께 적는다.** linter를 통째로 끄거나 클래스를 싸잡아 빼지 않는다.
+
+  고친 것(참고): Path.getFileName()/getParent()의 null 역참조 10건은 Content.fileNameOf·parentOf로
+  맥락 있는 오류를 내게 바꿨고, 레코드·보유 클래스의 EI_EXPOSE_REP/REP2 43건은 생성자에서
+  방어적 복사를 하도록 고쳤다. 반복 순서가 생성물 순서를 정하는 Map은 Map.copyOf 대신
+  순서를 지키는 불변 Map을 쓴다(결정성).
+-->
+<FindBugsFilter>
+
+  <!--
+    1) 생성물인 공통 모델 구조체.
+
+    CommonModel은 **데이터 경로의 가변 버퍼**다. ingest가 이벤트마다 새로 만들지 않고
+    한 개를 재사용하면서 필드를 덮어쓴다(AGENTS.md §5.6: 이벤트마다 객체를 만들지 않는다,
+    docs/coding-rules.md §4 Java의 핫 패스 예외). 그래서 public 가변 필드가 의도한 모양이고,
+    접근자를 만들면 그 목적이 사라진다.
+
+    URF_UNREAD...는 "생성기가 만들었지만 아직 읽는 코드가 없다"는 뜻이다. 읽는 쪽(D·E 흐름의
+    ingest)이 A1 범위 밖이라 지금은 당연히 비어 있다.
+  -->
+  <Match>
+    <Class name="dev.clipsplatform.schema.gen.CommonModel"/>
+    <Or>
+      <Bug pattern="PA_PUBLIC_PRIMITIVE_ATTRIBUTE"/>
+      <Bug pattern="URF_UNREAD_PUBLIC_OR_PROTECTED_FIELD"/>
+    </Or>
+  </Match>
+
+  <!--
+    2) 생성 코드의 줄바꿈은 반드시 \n이어야 한다.
+
+    SpotBugs는 서식 문자열에 %n을 쓰라고 한다. 여기서는 틀린 조언이다. %n은 플랫폼 줄바꿈을
+    넣으므로 Windows에서 \r\n이 섞이고, 그러면 생성물이 플랫폼마다 달라진다.
+    GeneratedArtifactsUpToDateTest가 커밋된 파일과 **바이트 단위로** 비교하므로 CI가 깨진다
+    (A1 완료 기준: 재실행해도 같은 값이 나온다).
+  -->
+  <Match>
+    <Class name="dev.clipsplatform.schema.JavaEmitter"/>
+    <Bug pattern="VA_FORMAT_STRING_USES_NEWLINE"/>
+  </Match>
+
+  <!--
+    3) Registry.resolvedModules()의 EI_EXPOSE_REP.
+
+    resolve()가 List.copyOf(...)를 돌려주므로 반환값은 이미 불변이다. SpotBugs는 메서드 호출을
+    건너 그 사실을 증명하지 못한다. 같은 부류의 다른 건들은 생성자에 방어적 복사를 넣어
+    없앴지만, 이 필드는 생성자에서 resolve()의 결과를 그대로 받으므로 복사를 한 번 더 하는 것은
+    1.1MB짜리 원천을 훑어 만든 목록을 공짜로 두 번 만드는 일이다.
+  -->
+  <Match>
+    <Class name="dev.clipsplatform.schema.Registry"/>
+    <Method name="resolvedModules"/>
+    <Bug pattern="EI_EXPOSE_REP"/>
+  </Match>
+
+</FindBugsFilter>
