@@ -1,0 +1,54 @@
+package dev.clipsplatform.data.store.clickhouse.ddl;
+
+import java.util.Objects;
+
+/**
+ * 원본 테이블의 컬럼 하나와 그 값의 출처.
+ *
+ * <p>writer(F9 store-clickhouse, D1 Go, E1 Java)가 Journal 레코드의 어디를 이 컬럼에 넣는지를 이것으로 안다.
+ * {@code schema/ddl/clickhouse/columns.json}이 같은 내용을 언어 중립으로 적는다.
+ *
+ * @param name    컬럼 이름
+ * @param type    ClickHouse 타입
+ * @param source  값의 출처
+ * @param fieldId {@link Source#HEADER}·{@link Source#FIELD}면 공통·카테고리 field_id. 아니면 0
+ * @param alias   {@link Source#ALIAS}면 상수 값. 아니면 빈 문자열
+ */
+public record StoredColumn(String name, String type, Source source, int fieldId, String alias) {
+
+    /** 값의 출처. */
+    public enum Source {
+        /** 멱등 키 앞부분: {@code RecordBatch.stream()}. */
+        JOURNAL_STREAM,
+        /** 멱등 키 뒷부분: {@code StoredRecord.offset()}. */
+        JOURNAL_OFFSET,
+        /** {@code JournalRecord} 헤더 칸. {@code fieldId}가 그 공통 필드다. */
+        HEADER,
+        /** {@code JournalRecord.schema_version}. */
+        SCHEMA_VERSION,
+        /** {@code JournalRecord.flags}. */
+        FLAGS,
+        /** 공통·카테고리 필드({@code Field}). 값이 없으면 NULL. */
+        FIELD,
+        /** 넣지 않는다. 테이블마다 상수인 ALIAS 컬럼이다. */
+        ALIAS,
+        /** 장비 고유 필드. 값 타입에 맞는 {@link DeviceMap}에 칸 이름을 키로 넣는다. */
+        DEVICE_MAP,
+        /** 변환에 실패해 원래 문자열로 남긴 값(device_raw 계층). 칸 이름을 키로 넣는다. */
+        DEVICE_RAW_MAP,
+        /** {@code JournalRecord.raw}. 원본 바이트. */
+        RAW
+    }
+
+    public StoredColumn {
+        Objects.requireNonNull(name, "name");
+        Objects.requireNonNull(type, "type");
+        Objects.requireNonNull(source, "source");
+        Objects.requireNonNull(alias, "alias");
+    }
+
+    /** writer가 INSERT에 넣어야 하는 컬럼인가. ALIAS는 넣을 수 없다. */
+    public boolean insertable() {
+        return source != Source.ALIAS;
+    }
+}

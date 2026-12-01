@@ -1,0 +1,103 @@
+package dev.clipsplatform.data.store.clickhouse.ddl;
+
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.List;
+import org.junit.jupiter.api.Test;
+
+/** 힌트 파일이 스키마와 어긋나면 DDL을 만들지 않고 실패하는가. */
+class StorageHintsTest {
+
+    private static String committed() throws IOException {
+        return Files.readString(DdlUpToDateTest.ddlDir().resolve("storage.properties"), StandardCharsets.UTF_8);
+    }
+
+    private static StorageLayout layoutOf(String properties) throws IOException {
+        try (InputStream in = new ByteArrayInputStream(properties.getBytes(StandardCharsets.UTF_8))) {
+            return StorageLayout.of(StorageHints.read(in));
+        }
+    }
+
+    private static void assertRejected(String properties, String expectedInMessage) {
+        IllegalArgumentException e = assertThrows(IllegalArgumentException.class, () -> layoutOf(properties));
+        assertTrue(e.getMessage().contains(expectedInMessage), e.getMessage());
+    }
+
+    @Test
+    void committedHintsAreValid() throws IOException {
+        String properties = committed();
+        assertDoesNotThrow(() -> layoutOf(properties));
+    }
+
+    @Test
+    void unknownKeyIsRejected() throws IOException {
+        assertRejected(committed() + "\nindex.blom_filter = src_ip\n", "모르는 키");
+    }
+
+    @Test
+    void unknownFieldIsRejected() throws IOException {
+        assertRejected(committed().replace("index.bloom_filter = src_ip,", "index.bloom_filter = no_such_field,"),
+                "no_such_field");
+    }
+
+    @Test
+    void nonIdentifierIsRejected() throws IOException {
+        assertRejected(committed().replace("index.ngram = url,", "index.ngram = url) TYPE x,"), "이름 꼴");
+    }
+
+    @Test
+    void ngramOnNonStringIsRejected() throws IOException {
+        assertRejected(committed().replace("index.ngram = url,", "index.ngram = src_port, url,"), "string");
+    }
+
+    @Test
+    void lowCardinalityOnHeaderIsRejected() throws IOException {
+        assertRejected(committed().replace("low_cardinality = action,", "low_cardinality = device_id, action,"),
+                "string");
+    }
+
+    @Test
+    void rollupDimensionMissingInASourceIsRejected() throws IOException {
+        // signature는 threat에만 있다. 카테고리를 가로지르는 stats 롤업의 차원이 될 수 없다.
+        assertRejected(committed().replace("rollup.stats.dimensions = category,",
+                "rollup.stats.dimensions = signature, category,"), "에 없는 필드: signature");
+    }
+
+    @Test
+    void sumOfNonNumberIsRejected() throws IOException {
+        assertRejected(committed().replace("rollup.stats.sums = bytes, pkts", "rollup.stats.sums = action"),
+                "숫자 필드가 아니다");
+    }
+
+    @Test
+    void missingCategoryOfAMappedModuleIsRejected() throws IOException {
+        assertRejected(committed().replace("table.categories = traffic, threat, ddos",
+                "table.categories = traffic, threat").replace("retention_days.ddos = 180", "")
+                .replace("rollup.stats.sources = traffic, threat, ddos", "rollup.stats.sources = traffic, threat"),
+                "모두 덮지 않는다");
+    }
+
+    @Test
+    void badIntervalIsRejected() throws IOException {
+        assertRejected(committed().replace("rollup.intervals = 1m, 1h, 1d", "rollup.intervals = 1m, 1w"), "간격");
+    }
+
+    @Test
+    void statementsSplitOnePerStatementWithoutSemicolons() {
+        ClickHouseDdl ddl = new ClickHouseDdl(StorageLayout.load());
+        List<String> create = DdlStatements.split(ddl.files().get(ClickHouseDdl.CREATE_FILE));
+        org.junit.jupiter.api.Assertions.assertEquals(ddl.createStatements(), create);
+        List<String> drop = DdlStatements.split(ddl.files().get(ClickHouseDdl.DROP_FILE));
+        org.junit.jupiter.api.Assertions.assertEquals(ddl.dropStatements(), drop);
+        for (String statement : create) {
+            assertTrue(statement.indexOf(';') < 0, statement);
+        }
+    }
+}

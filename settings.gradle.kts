@@ -14,6 +14,7 @@ include("services:ingest:java")
 // server 멀티모듈: platform-* / device-* / data-* / app-* / bootstrap (ADR-0001)
 include(
     "services:server:data-query",
+    "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",
     "services:server:bootstrap",
 )

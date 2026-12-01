@@ -1,0 +1,620 @@
+-- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
+-- 입력: :schema:model (schema_version 1) + schema/ddl/clickhouse/storage.properties
+-- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
+
+CREATE TABLE IF NOT EXISTS `log_traffic`
+(
+    `journal_stream` LowCardinality(String),
+    `journal_offset` UInt64,
+    `event_time` DateTime64(6, 'UTC'),
+    `recv_time` DateTime64(6, 'UTC'),
+    `tenant_id` UInt32,
+    `site_id` UInt32,
+    `device_id` UInt64,
+    `device_type` UInt32,
+    `module_id` UInt32,
+    `schema_version` UInt32,
+    `flags` UInt32,
+    `category` LowCardinality(String) ALIAS 'traffic',
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_ip` Nullable(IPv6),
+    `src_port` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_ip` Nullable(IPv6),
+    `dst_port` Nullable(Int32),
+    `dst_country` LowCardinality(Nullable(String)),
+    `proto` Nullable(Int32),
+    `user` Nullable(String),
+    `rule` Nullable(String),
+    `bytes` Nullable(Int64),
+    `pkts` Nullable(Int64),
+    `session_id` Nullable(String),
+    `policy` LowCardinality(Nullable(String)),
+    `src_zone` LowCardinality(Nullable(String)),
+    `dst_zone` LowCardinality(Nullable(String)),
+    `src_iface` LowCardinality(Nullable(String)),
+    `dst_iface` LowCardinality(Nullable(String)),
+    `nat_type` LowCardinality(Nullable(String)),
+    `nat_src_ip` Nullable(IPv6),
+    `nat_src_port` Nullable(Int32),
+    `nat_dst_ip` Nullable(IPv6),
+    `nat_dst_port` Nullable(Int32),
+    `app` LowCardinality(Nullable(String)),
+    `service` LowCardinality(Nullable(String)),
+    `session_state` LowCardinality(Nullable(String)),
+    `duration_s` Nullable(Int64),
+    `tx_bytes` Nullable(Int64),
+    `rx_bytes` Nullable(Int64),
+    `tx_pkts` Nullable(Int64),
+    `rx_pkts` Nullable(Int64),
+    `dev_str` Map(LowCardinality(String), String),
+    `dev_i64` Map(LowCardinality(String), Int64),
+    `dev_f64` Map(LowCardinality(String), Float64),
+    `dev_bool` Map(LowCardinality(String), Bool),
+    `dev_ip` Map(LowCardinality(String), IPv6),
+    `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
+    `dev_str_list` Map(LowCardinality(String), Array(String)),
+    `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_raw` Map(LowCardinality(String), String),
+    `raw` String CODEC(ZSTD(3)),
+    INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_nat_src_ip_bloom` `nat_src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_nat_dst_ip_bloom` `nat_dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(`event_time`)
+ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
+TTL toDateTime(`event_time`) + INTERVAL 90 DAY
+SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `log_threat`
+(
+    `journal_stream` LowCardinality(String),
+    `journal_offset` UInt64,
+    `event_time` DateTime64(6, 'UTC'),
+    `recv_time` DateTime64(6, 'UTC'),
+    `tenant_id` UInt32,
+    `site_id` UInt32,
+    `device_id` UInt64,
+    `device_type` UInt32,
+    `module_id` UInt32,
+    `schema_version` UInt32,
+    `flags` UInt32,
+    `category` LowCardinality(String) ALIAS 'threat',
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_ip` Nullable(IPv6),
+    `src_port` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_ip` Nullable(IPv6),
+    `dst_port` Nullable(Int32),
+    `dst_country` LowCardinality(Nullable(String)),
+    `proto` Nullable(Int32),
+    `user` Nullable(String),
+    `rule` Nullable(String),
+    `bytes` Nullable(Int64),
+    `pkts` Nullable(Int64),
+    `session_id` Nullable(String),
+    `signature` Nullable(String),
+    `signature_id` Nullable(Int64),
+    `threat_category` LowCardinality(Nullable(String)),
+    `direction` LowCardinality(Nullable(String)),
+    `profile` LowCardinality(Nullable(String)),
+    `detect_pkts` Nullable(Int64),
+    `detect_bytes` Nullable(Int64),
+    `url` Nullable(String),
+    `dev_str` Map(LowCardinality(String), String),
+    `dev_i64` Map(LowCardinality(String), Int64),
+    `dev_f64` Map(LowCardinality(String), Float64),
+    `dev_bool` Map(LowCardinality(String), Bool),
+    `dev_ip` Map(LowCardinality(String), IPv6),
+    `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
+    `dev_str_list` Map(LowCardinality(String), Array(String)),
+    `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_raw` Map(LowCardinality(String), String),
+    `raw` String CODEC(ZSTD(3)),
+    INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_url_ngram` lower(assumeNotNull(`url`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
+    INDEX `idx_signature_token` lower(assumeNotNull(`signature`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(`event_time`)
+ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
+TTL toDateTime(`event_time`) + INTERVAL 180 DAY
+SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `log_ddos`
+(
+    `journal_stream` LowCardinality(String),
+    `journal_offset` UInt64,
+    `event_time` DateTime64(6, 'UTC'),
+    `recv_time` DateTime64(6, 'UTC'),
+    `tenant_id` UInt32,
+    `site_id` UInt32,
+    `device_id` UInt64,
+    `device_type` UInt32,
+    `module_id` UInt32,
+    `schema_version` UInt32,
+    `flags` UInt32,
+    `category` LowCardinality(String) ALIAS 'ddos',
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_ip` Nullable(IPv6),
+    `src_port` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_ip` Nullable(IPv6),
+    `dst_port` Nullable(Int32),
+    `dst_country` LowCardinality(Nullable(String)),
+    `proto` Nullable(Int32),
+    `user` Nullable(String),
+    `rule` Nullable(String),
+    `bytes` Nullable(Int64),
+    `pkts` Nullable(Int64),
+    `session_id` Nullable(String),
+    `attack_id` Nullable(String),
+    `attack_phase` LowCardinality(Nullable(String)),
+    `zone` LowCardinality(Nullable(String)),
+    `rate` Nullable(Int64),
+    `threshold_pkts` Nullable(Int64),
+    `threshold_bytes` Nullable(Int64),
+    `dev_str` Map(LowCardinality(String), String),
+    `dev_i64` Map(LowCardinality(String), Int64),
+    `dev_f64` Map(LowCardinality(String), Float64),
+    `dev_bool` Map(LowCardinality(String), Bool),
+    `dev_ip` Map(LowCardinality(String), IPv6),
+    `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
+    `dev_str_list` Map(LowCardinality(String), Array(String)),
+    `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_raw` Map(LowCardinality(String), String),
+    `raw` String CODEC(ZSTD(3)),
+    INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_attack_id_bloom` `attack_id` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(`event_time`)
+ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
+TTL toDateTime(`event_time`) + INTERVAL 180 DAY
+SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_stats_1m`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `category` LowCardinality(String),
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `proto` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+TTL `bucket` + INTERVAL 30 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_stats_1h`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `category` LowCardinality(String),
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `proto` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMM(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+TTL `bucket` + INTERVAL 400 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_stats_1d`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `category` LowCardinality(String),
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `proto` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYear(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+TTL `bucket` + INTERVAL 1830 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_threat_1m`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `signature` Nullable(String),
+    `threat_category` LowCardinality(Nullable(String)),
+    `direction` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+TTL `bucket` + INTERVAL 30 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_threat_1h`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `signature` Nullable(String),
+    `threat_category` LowCardinality(Nullable(String)),
+    `direction` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMM(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+TTL `bucket` + INTERVAL 400 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_threat_1d`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_country` LowCardinality(Nullable(String)),
+    `signature` Nullable(String),
+    `threat_category` LowCardinality(Nullable(String)),
+    `direction` LowCardinality(Nullable(String)),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `distinct_src_ip` AggregateFunction(uniq, Nullable(IPv6)),
+    `distinct_dst_ip` AggregateFunction(uniq, Nullable(IPv6))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYear(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+TTL `bucket` + INTERVAL 1830 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_traffic` TO `rollup_stats_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_traffic`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_threat` TO `rollup_stats_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_ddos` TO `rollup_stats_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_ddos`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_traffic` TO `rollup_stats_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_traffic`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_threat` TO `rollup_stats_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_ddos` TO `rollup_stats_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_ddos`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_traffic` TO `rollup_stats_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_traffic`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_threat` TO `rollup_stats_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_ddos` TO `rollup_stats_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_ddos`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1m_threat` TO `rollup_threat_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `src_country`,
+    `dst_country`,
+    `signature`,
+    `threat_category`,
+    `direction`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1h_threat` TO `rollup_threat_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `src_country`,
+    `dst_country`,
+    `signature`,
+    `threat_category`,
+    `direction`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1d_threat` TO `rollup_threat_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `src_country`,
+    `dst_country`,
+    `signature`,
+    `threat_category`,
+    `direction`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+
