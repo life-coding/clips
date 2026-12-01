@@ -64,6 +64,25 @@ keywords = [
 
 [[allowlists]]
 description = """
+빌드 산출물. git이 무시하는 경로이고 커밋되지 않는다(.gitignore의 dist/, build/).
+
+왜 필요한가: `.d.ts`나 번들은 원본의 주석을 지우고 나온다. 그래서 원본에 붙인
+`gitleaks:allow` 억제가 산출물에서는 사라져 같은 줄이 다시 걸린다.
+CI는 깨끗한 체크아웃이라 영향이 없지만, 로컬에서 web을 빌드한 뒤
+`gitleaks dir .`을 돌리면 매번 가짜 경고가 뜬다(gitleaks는 .gitignore를 보지 않는다).
+
+커밋된 파일은 이 경로에 없으므로 탐지 범위가 줄지 않는다.
+"""
+paths = [
+  '''(^|/)dist/''',
+  '''(^|/)build/''',
+  '''(^|/)node_modules/''',
+]
+
+
+
+[[allowlists]]
+description = """
 코드의 속성·메서드 접근 표현. `tokens.get`, `cursor.next`, `os.Getenv`,
 `request.credentials`, `process.env.PG_PASSWORD` 같은 것이다.
 값이 리터럴이 아니라 식별자를 점으로 이은 것이므로 비밀정보가 아니다.

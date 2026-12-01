@@ -125,15 +125,15 @@ jobs:
 
       # go.work의 모듈 전체. 모듈을 추가하면 go.work와 아래 세 줄에 함께 넣는다(AGENTS.md §3).
       - name: 빌드
-        run: go build ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+        run: go build ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
 
       # -race: 공유 상태의 데이터 경쟁을 잡는다(docs/coding-rules.md §4 Go). 지금은 테스트가
       # 적어 비용이 낮다. 느려지면 별도 잡으로 분리한다(F8).
       - name: 테스트 (-race)
-        run: go test -race ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+        run: go test -race ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
 
       - name: vet
-        run: go vet ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+        run: go vet ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
 
   go-lint:
     name: Go 정적 분석
@@ -180,7 +180,7 @@ jobs:
       # 켠 linter와 끈 규칙(그리고 끈 이유)은 .golangci.yml에 있다.
       # 경로는 위 go 잡과 같은 값을 쓴다. 모듈을 추가하면 두 곳을 함께 고친다.
       - name: golangci-lint
-        run: golangci-lint run ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/...
+        run: golangci-lint run ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/...
 
   arch:
     name: 아키텍처 의존 규칙

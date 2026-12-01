@@ -40,7 +40,7 @@
 
     "test-go": {
       "description": "go.work의 모든 모듈 빌드·테스트·vet (AGENTS.md §3).",
-      "command": "go build ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/... && go test ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/... && go vet ./journal/go/... ./ingest/go/... ./spec/verify/... ./tools/..."
+      "command": "go build ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/... && go test ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/... && go vet ./journal/go/... ./ingest/go/... ./schema/gen/go/... ./spec/verify/... ./tools/..."
     }
   }
 }
