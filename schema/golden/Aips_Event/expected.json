@@ -75,10 +75,10 @@
     "file_name": "168296.exe",
     "file_size": "1024",
     "vulnerability_id": "1241",
-    "suser_id": "Ahnlab.Jang",
+    "suser_id": "user9",
     "suser_name": "김안랩",
     "suser_team": "AIPS",
-    "duser_id": "Chulsoo.Kim",
+    "duser_id": "user10",
     "duser_name": "김철수",
     "duser_team": "TMS",
     "src_asset_os": "Windows 10",
@@ -186,7 +186,7 @@
       "name": "user",
       "layer": "common",
       "type": "string",
-      "value": "Ahnlab.Jang"
+      "value": "user9"
     },
     {
       "field_id": 19,
@@ -551,7 +551,7 @@
       "name": "duser_id",
       "layer": "device",
       "type": "string",
-      "value": "Chulsoo.Kim"
+      "value": "user10"
     },
     {
       "field_id": 109065,

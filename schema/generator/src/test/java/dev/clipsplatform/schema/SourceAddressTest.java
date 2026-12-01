@@ -33,7 +33,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 이 검사가 잡지 못한다. 사람이 리뷰에서 본다.
  *
  * <p>검사는 휴리스틱이다. 특히 도메인은 실제 TLD 전체가 아니라 {@link #REAL_TLDS}에 적은 것만 본다.
- * 원천에 파일 이름({@code credit.zip})과 시그니처 이름({@code Chulsoo.Kim})이 많고 그 꼬리가
+ * 원천에 파일 이름({@code credit.zip})과 시그니처 이름({@code Agent.Kim})이 많고 그 꼬리가
  * 실제 TLD({@code .zip}, {@code .kim})와 겹치기 때문이다. 새 꼬리의 도메인이 들어오면 목록에 더한다.
  * 메일 주소의 도메인은 TLD와 관계없이 예약 이름이어야 한다.
  *
@@ -96,7 +96,7 @@ class SourceAddressTest {
                 "01.cafe.example.com", "sender@example.net", "user12@example.com;receiver@example.org",
                 "admin@mail.example.com", "http: / www.example.org/a.zip", "(example.com->172.31.11.0)",
                 "2001:db8::1", "fe80::1", "09:34:12", "00:0C:29:5C:2F:48", "credit.zip",
-                "file_db/data/11/ee/1.info", "Chulsoo.Kim", "Malware/Win32.Test", "@ 기호만", "x@y")) {
+                "file_db/data/11/ee/1.info", "Agent.Kim", "Malware/Win32.Test", "@ 기호만", "x@y")) {
             List<String> violations = new ArrayList<>();
             checkValue("t", "f", value, violations);
             assertTrue(violations.isEmpty(), "잘못 잡았다: " + value + " → " + violations);
