@@ -32,7 +32,7 @@ public record AggregationOutcome(
 
     public AggregationOutcome {
         columns = List.copyOf(columns);
-        rows = rows.stream().map(AggregationOutcome::copyRow).toList();
+        rows = Collections.unmodifiableList(rows.stream().map(AggregationOutcome::copyRow).toList());
         warnings = List.copyOf(warnings);
     }
 
