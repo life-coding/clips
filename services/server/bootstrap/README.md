@@ -5,7 +5,8 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 조립은 이 모듈 한 곳에서 한다 (ADR-0001: 맨 위에서 모두를 조립만 한다).
 
 ```
-설정(파일 + 환경 변수) → 엔진 생성·등록(엔진별 결과 로그) → QueryExecutor·QueryApi → HTTP 바인딩 → 기동
+설정(파일 + 환경 변수) → 엔진 생성·등록(엔진별 결과 로그) → QueryExecutor·QueryApi
+                      → 운영 API(OpsApi: 지표 수집 시작) → HTTP 바인딩 → 기동
 ```
 
 | 클래스 | 하는 일 |
@@ -15,8 +16,11 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 | `EngineAssembly` | 엔진 이름 → `QueryEngine`. 붙일 수 없는 엔진은 이유를 남기고 뺀다 |
 | `ServerApplication` | 조립 순서 한 곳. 운영 진입점과 통합 테스트가 같은 길을 쓴다 |
 | `QueryServer` | JDK `HttpServer` + 가상 스레드. 기동·정상 종료 |
-| `ApiHandler`, `ExchangeSink` | HTTP ↔ `QueryApi`(`ApiRequest`·`ResponseSink`). 프레임워크 타입은 이 패키지 밖으로 나가지 않는다 |
-| `MetricsHandler` | `GET /internal/metrics` (루프백만) |
+| `ApiHandler`, `ExchangeSink` | HTTP ↔ `QueryApi`·`OpsApi`(`ApiRequest`·`ResponseSink`·`StreamSink`). 프레임워크 타입은 이 패키지 밖으로 나가지 않는다 |
+| `ServerMetrics`, `MetricsHandler` | server 자신의 지표 JSON과 `GET /internal/metrics` (루프백만). 운영 API 수집기도 같은 JSON을 HTTP 없이 쓴다 |
+
+운영 API(`/api/v1/ops/*`)의 수집·SSE·위임 로직은 [app-visibility-ops](../app-visibility-ops/README.md)에 있다. 이 모듈은 대상 주소
+설정과 HTTP 바인딩만 한다(H6).
 
 ---
 
@@ -76,8 +80,17 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | `data.query.limits.max-filter-depth` / `max-filter-nodes` / `max-dsl-length` | 32 / 1024 / 8192 | 질의 복잡도 상한 |
 | `data.store.clickhouse.*` | | [data-store-clickhouse README §1 설정 키](../data-store-clickhouse/README.md). 그 모듈이 검증한다 |
 | `data.store.clickhouse.password` | | **환경 변수 `DATA_STORE_CLICKHOUSE_PASSWORD`로만.** 파일에 있으면 기동을 거절한다 |
+| `app.visibility.ops.targets` | `ingest=http://127.0.0.1:9101,store-lucene=http://127.0.0.1:9201` | 지표 수집 대상. 쉼표로 가른 `process[/instance]=http://host:port`. 주소를 비우면 `not_configured`(그 구성에서 쓰지 않는다). 빈 값이면 server 자신만. `server`는 적지 않는다(언제나 들어간다). http, 경로·사용자 정보 없는 주소만 받는다 |
+| `app.visibility.ops.interval` | `1s` | 수집 주기(100ms~60s). 스냅샷의 `window_seconds` |
+| `app.visibility.ops.scrape-timeout` | `800ms` | 한 번의 수집에서 대상을 기다리는 시간. 주기 이하 |
+| `app.visibility.ops.stale-after` | `5s` | 대상이 낸 `collected_at`이 이보다 오래되면 `stale` |
+| `app.visibility.ops.history` | `300` | 링버퍼에 남기는 스냅샷 수(1초 주기로 5분) |
+| `app.visibility.ops.stream.max-clients` | `16` | SSE 동시 연결 상한(1~1024). 넘으면 `503` |
+| `app.visibility.ops.stream.write-timeout` | `10s` | SSE 쓰기 하나가 이보다 막히면(읽지 않는 클라이언트) 연결을 끊는다 |
+| `app.visibility.ops.loadgen.url` | `http://127.0.0.1:9900` | loggen 제어 API(`--control-addr`). 비우면 부하 생성 제어를 쓰지 않는다 |
+| `app.visibility.ops.loadgen.timeout` | `5s` | loggen 요청 하나의 시간 상한 |
 
-기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`data.query.*` 밑의 모르는 키와 모르는 접두어는
+기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`data.query.*`·`app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
 거절한다(오타가 조용히 기본값이 되지 않게). 설정 요약 로그에는 비밀값과 저장소 접속 정보가 나오지 않는다.
 
 ## 3. HTTP
@@ -85,6 +98,7 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | 경로 | 처리 |
 |---|---|
 | `/api/...` 전부 | `QueryApi`에 넘긴다. 엔드포인트·오류 형식은 [app-visibility-search README §1·§3](../app-visibility-search/README.md) |
+| `/api/v1/ops/...` 전부 | `OpsApi`에 넘긴다(H6). 엔드포인트·결정은 [app-visibility-ops README](../app-visibility-ops/README.md) |
 | `GET /internal/metrics` | 프로세스 지표 (`ops-metrics.yaml` `ProcessMetrics`). **루프백에서 온 요청만**. 그 밖은 404 |
 
 - **경로로 엔드포인트를 가르지 않는다.** 모든 경로를 `QueryApi`에 넘기고 모르는 경로는 거기서 404다. 그래서 H3(사전·프리셋)처럼
@@ -93,6 +107,10 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
   넘으면 `400 common.bad-request`다 — 질의 API 쪽 문제 유형 등록부에 413이 없다(남은 문제 §5).
   깨진 UTF-8, 퍼센트 인코딩이 깨졌거나 4096자·64개를 넘는 질의 문자열도 400이다.
 - 응답에는 `X-Content-Type-Options: nosniff`를 붙인다(로그 내용이 본문에 그대로 들어 있다).
+- `204`·`304`(그리고 1xx)는 본문 길이 `-1`(본문 없음)로 보낸다. 다른 응답은 chunked다. chunked(0)로 304를 보내면 JDK `HttpServer`가
+  요청마다 `sendResponseHeaders: rCode = 304: forcing contentLen = -1` 경고를 남긴다(H3 남은 문제, H6에서 고침).
+- SSE(`/api/v1/ops/pipeline/stream`)는 이벤트마다 쓰기 버퍼를 비운다(`StreamSink.flush`). 정상 종료 때는 SSE를 먼저 닫는다 —
+  SSE는 스스로 끝나지 않으므로, 먼저 닫지 않으면 종료가 언제나 유예(10초)를 꽉 채운다.
 - 요청 처리는 요청마다 가상 스레드 하나다. 엔진 응답을 기다리며 블록해도 플랫폼 스레드를 잡지 않는다.
 
 ### 3.1 스트리밍과 스트리밍 중 실패 (H4 결정 2)
@@ -134,14 +152,33 @@ cd web && VITE_PROXY_TARGET=http://127.0.0.1:8080 pnpm dev
 
 브라우저는 같은 오리진(5173)으로 부르고 Vite 프록시가 넘기므로 CORS 설정이 필요 없다. server는 CORS 헤더를 내지 않는다.
 
-**지금 이 server에 없는 것:** 콘솔의 모니터링·수신 설정 화면이 부르는 `/api/v1/ops/*`(pipeline, stream, listeners, loadgen)는
-이 server에 아직 없다. 그 화면은 404를 받는다. 검색·통계 화면은 붙는다. 섞어 쓰려면 지금은 목 서버를 따로 띄워야 한다.
+**목 서버 없이 모든 화면을 쓴다(H6).** 모니터링·수신 설정 화면이 부르는 `/api/v1/ops/*`도 이 server가 낸다. 실제 값을 보려면
+수집 대상과 loggen을 함께 띄운다. 안 띄운 프로세스는 화면에 `unreachable`(설정에서 주소를 비우면 `not_configured`)로 나오고
+그 값은 "데이터 없음"이다 — 0이 아니다.
+
+```bash
+# 터미널 1 — ingest(Go). 지표 127.0.0.1:9101 (services/ingest/go/README.md)
+# 터미널 2 — store-lucene. 조회·지표 127.0.0.1:9201 (services/store-lucene/README.md)
+# 터미널 3 — loggen 제어 API만 열고 기다린다(콘솔에서 시작). ingest의 UDP 리스너로 보낸다
+loggen --control-addr 127.0.0.1:9900 --proto udp --addr 127.0.0.1:5514
+# 터미널 4 — server, 터미널 5 — 콘솔(위와 같다)
+```
+
+| 화면 | 부르는 것 | server가 하는 일 |
+|---|---|---|
+| 모니터링 | `GET /api/v1/ops/pipeline`, `/stream`(SSE) | 대상들의 `/internal/metrics`를 1초마다 모아 합친다 |
+| 수신 설정 — 목록 | `GET /api/v1/ops/listeners` | ingest 지표의 리스너(읽기 전용) |
+| 수신 설정 — 추가·중지 | `POST`·`DELETE /api/v1/ops/listeners` | **503**: ingest에 리스너 관리 API가 없다. ingest 설정 파일로 바꾼다 |
+| 부하 생성 | `GET`·`PUT /api/v1/ops/loadgen` | loggen 제어 API로 넘긴다. loggen이 없으면 상태 `unavailable` |
+
+Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `Cache-Control: no-cache`를 붙인다).
 
 ## 5. 테스트
 
 | 명령 | 무엇 | 외부 의존 |
 |---|---|---|
 | `./gradlew :services:server:bootstrap:test` | 설정, 엔진 조립·등록 결과, **루프백 HTTP 왕복**(검색·통계·fields·compare, problem 응답, 본문 상한, 큰 결과 스트리밍, 스트리밍 중 실패의 연결 끊기, 정상 종료), `/internal/metrics`를 명세와 대조 | 없음 (루프백만) |
+| (위와 같은 명령) `OpsHttpTest` | 운영 API 조립과 루프백 HTTP: `/api/v1/ops/pipeline`, SSE 프레임(`event`·`id`·`data`, `id` = `collected_at` epoch ms), 종료가 열린 SSE에 붙잡히지 않음, 304에 JDK 경고 없음 | 없음 |
 | `./gradlew :services:server:bootstrap:integrationTest` | 설정 → 조립 → HTTP → `engine=clickhouse` 검색·통계 왕복 | 공유 ClickHouse, DB `clips_h`만 |
 
 ```bash
