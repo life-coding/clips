@@ -338,11 +338,14 @@ stream_of() { # 접두어 → "failed_events": .., "reconnects": .., ...
   echo "$out"
 }
 
+# 열 번째 인자는 반드시 ${10}으로 쓴다. $10은 "$1 다음에 0"이라 파일 경로가 JSON에 들어가
+# 결과 파일 전체가 깨진다(I1 WSL 재측정 2026-12-03: 적재 표·D1 지속 eps가 비었다).
+# tools/bench/i1_test.go가 이 함수를 그대로 돌려 JSON으로 읽히는지 본다.
 write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes [target send_errors stream조각]
   cat >"$1" <<EOF
 {"seconds": $2, "drain_seconds": $DRAIN_SECONDS, "drained": $DRAINED, "sent": $3, "stored": $STORED,
  "stored_before": $4, "target_eps": $5, "store_bytes": ${6:-0}, "journal_bytes": ${7:-0},
- "target": ${8:-0}, "send_errors": ${9:-0}${10:+, $10}}
+ "target": ${8:-0}, "send_errors": ${9:-0}${10:+, ${10}}}
 EOF
 }
 
