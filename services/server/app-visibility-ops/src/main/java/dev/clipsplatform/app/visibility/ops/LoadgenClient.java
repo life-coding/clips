@@ -88,6 +88,10 @@ final class LoadgenClient {
                 OpsProblems.problem(OpsProblems.LOADGEN_UNAVAILABLE, reply.reason(), requestId));
     }
 
+    private Reply timedOut() {
+        return Reply.failed("부하 생성기가 시간 상한(" + timeout.toMillis() + "ms) 안에 응답하지 않았다");
+    }
+
     private Reply call(HttpRequest request) {
         CompletableFuture<HttpResponse<byte[]>> future = http.send(request);
         HttpResponse<byte[]> response;
@@ -96,12 +100,16 @@ final class LoadgenClient {
             response = future.get(timeout.toNanos(), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             future.cancel(true);
-            return Reply.failed("부하 생성기가 시간 상한(" + timeout.toMillis() + "ms) 안에 응답하지 않았다");
+            return timedOut();
         } catch (InterruptedException e) {
             future.cancel(true);
             Thread.currentThread().interrupt();
             return Reply.failed("요청이 중단되었다");
         } catch (ExecutionException e) {
+            // 요청 timeout이 위의 기다림 상한보다 먼저 끝난 경우(같은 길이)도 시간 상한으로 알린다.
+            if (BoundedHttp.timedOut(e.getCause())) {
+                return timedOut();
+            }
             // 원인 메시지는 담지 않는다(주소·내부 정보가 섞일 수 있다).
             return Reply.failed("부하 생성기에 연결하지 못했다");
         }
