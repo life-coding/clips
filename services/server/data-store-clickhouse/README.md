@@ -57,7 +57,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 | 남는 틈 | insert 도중 프로세스가 죽어 원본 파트만 들어가고 MV(롤업)는 못 들어간 경우, 재시작 뒤 원본은 건너뛰므로 그 행은 롤업에서 빠진다(ClickHouse가 원본·MV를 한 트랜잭션으로 묶지 않는다) |
 | 거절(PARTIAL) | 카테고리 없는 모듈(`no_category_table`), 타입 불일치·모르는 필드·같은 필드 두 번, Int32 넘침, IP 길이, event_time이 recv_time 기준 미래 상한 초과 또는 보관 기간보다 오래됨(`event_time_out_of_range`) |
 | RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다 |
-| 목록 필드 | Java `FieldCursor` v0에 목록 값 접근자가 없다(C3 R3). 그 **필드만** 빼고 `listFieldsDropped` 지표로 센다 |
+| 목록 필드 | `dev_str_list`·`dev_i64_list`에 넣는다. 값은 `FieldCursor`의 크기·인덱스 접근자(C4)로 읽어 목록 객체를 만들지 않는다 |
 | 보관 | `applyRetention`: 마지막 날이 보관 기간보다 오래된 일 파티션을 **한 번에 하나** `DROP PARTITION`하고 남았으면 `more`. TTL은 그 뒤의 안전망 |
 | 할당 | 레코드마다 객체를 만들지 않는다: 재사용 RowBinary 버퍼, field_id 배열 색인, `CharSequence`를 바로 UTF-8로 |
 
@@ -123,7 +123,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 | 명령 | 무엇 | ClickHouse |
 |---|---|---|
 | `./gradlew :services:server:data-store-clickhouse:test` | 단위: DDL 최신성·컬럼 대조·힌트, **SQL 생성 골든**(`FilterCompilerTest`), RowBinary, 설정 | 필요 없다 |
-| `./gradlew :services:server:data-store-clickhouse:integrationTest` | 통합: DDL, writer → insert → 조회 왕복, 중복·재시작, 거절, `spec/ir/examples` 전부를 `InMemoryQueryEngine`과 대조, 커서, 테넌트·사이트 격리, 스캔 상한, 시간 상한 취소, C3 런너, 보관 삭제 | 공유 ClickHouse (deploy/compose) |
+| `./gradlew :services:server:data-store-clickhouse:integrationTest` | 통합: DDL, writer → insert → 조회 왕복, 중복·재시작, 거절, `spec/ir/examples` 전부를 `InMemoryQueryEngine`과 대조, 커서, 테넌트·사이트 격리, 스캔 상한, 시간 상한 취소, C3 런너, 보관 삭제, **Java Journal writer(C4) → 런너 → insert → 조회 전 구간 왕복**(목록 필드 포함) | 공유 ClickHouse (deploy/compose) |
 
 통합 테스트는 JUnit 태그 `clickhouse`로 가른다. `test`(그리고 `./gradlew build`, CI)는 이 태그를 **빼므로**
 ClickHouse 없이 돈다. `integrationTest`만 이 태그를 넣는다.

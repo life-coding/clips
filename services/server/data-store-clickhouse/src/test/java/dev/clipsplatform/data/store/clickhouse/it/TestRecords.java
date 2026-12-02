@@ -127,6 +127,8 @@ public final class TestRecords {
                 case Boolean ignored -> FieldType.BOOL;
                 case byte[] ignored -> FieldType.IP;
                 case Instant ignored -> FieldType.TIMESTAMP;
+                case List<?> ignored -> FieldType.STRING_LIST;
+                case long[] ignored -> FieldType.INT64_LIST;
                 default -> throw new IllegalStateException("모르는 값: " + v());
             };
         }
@@ -160,6 +162,26 @@ public final class TestRecords {
         public long timestampMicrosValue() {
             Instant t = (Instant) v();
             return t.getEpochSecond() * 1_000_000L + t.getNano() / 1_000L;
+        }
+
+        @Override
+        public int stringListSize() {
+            return ((List<?>) v()).size();
+        }
+
+        @Override
+        public CharSequence stringListValue(int index) {
+            return (String) ((List<?>) v()).get(index);
+        }
+
+        @Override
+        public int int64ListSize() {
+            return ((long[]) v()).length;
+        }
+
+        @Override
+        public long int64ListValue(int index) {
+            return ((long[]) v())[index];
         }
     }
 
@@ -244,8 +266,11 @@ public final class TestRecords {
         }
         int added = 0;
         for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-            // 가려지는 이름(공통 필드와 같은 이름)은 대조가 모호하므로 넣지 않는다. 목록 필드는 Java 커서로 못 읽는다(C3 R3).
-            if (column.mapped() || modelNames.contains(column.name()) || added >= 4 && !column.name().equals("reason")) {
+            // 가려지는 이름(공통 필드와 같은 이름)은 대조가 모호하므로 넣지 않는다. 목록 필드는 언제나 넣는다.
+            boolean list = column.type() == FieldIds.FieldType.STRING_LIST
+                    || column.type() == FieldIds.FieldType.INT64_LIST;
+            if (column.mapped() || modelNames.contains(column.name())
+                    || added >= 4 && !column.name().equals("reason") && !list) {
                 continue;
             }
             Object value = switch (column.type()) {
@@ -256,7 +281,8 @@ public final class TestRecords {
                 case BOOL -> random.nextBoolean();
                 case IP -> ip("192.0.2." + random.nextInt(3));
                 case TIMESTAMP -> Instant.ofEpochSecond(1_790_000_000L + random.nextInt(1000));
-                case STRING_LIST, INT64_LIST -> null;
+                case STRING_LIST -> List.of("T1059:" + random.nextInt(3), "T1190:1");
+                case INT64_LIST -> new long[] {79, 80 + random.nextInt(3)};
             };
             if (value != null) {
                 fields.put(column.fieldId(), value);
@@ -314,7 +340,20 @@ public final class TestRecords {
             case BOOL -> MemoryValue.ofBool((Boolean) v);
             case IP -> new MemoryValue(FieldValueType.IP, IpAddress.parse(ipText((byte[]) v)));
             case TIMESTAMP -> MemoryValue.ofTimestamp((Instant) v);
-            case STRING_LIST, INT64_LIST -> throw new IllegalStateException("목록 필드는 만들지 않는다");
+            case STRING_LIST -> {
+                List<String> values = new ArrayList<>();
+                for (Object o : (List<?>) v) {
+                    values.add((String) o);
+                }
+                yield MemoryValue.ofStringList(values);
+            }
+            case INT64_LIST -> {
+                List<Long> values = new ArrayList<>();
+                for (long l : (long[]) v) {
+                    values.add(l);
+                }
+                yield MemoryValue.ofInt64List(values);
+            }
         };
     }
 
