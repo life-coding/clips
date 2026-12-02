@@ -59,15 +59,32 @@ var (
 
 // listenerSpec은 요청 본문(ListenerSpec)이다. 포인터는 "생략·null"과 값을 가른다.
 type listenerSpec struct {
-	Name            *string `json:"name"`
-	Protocol        *string `json:"protocol"`
-	Bind            *string `json:"bind"`
-	Port            *int    `json:"port"`
-	TLSProfile      *string `json:"tls_profile"`
-	RecvBufferBytes *int64  `json:"recv_buffer_bytes"`
-	DeviceType      *string `json:"device_type"`
-	FormatVersion   *string `json:"format_version"`
-	Enabled         *bool   `json:"enabled"`
+	Name            *string   `json:"name"`
+	Protocol        *string   `json:"protocol"`
+	Bind            *string   `json:"bind"`
+	Port            *int      `json:"port"`
+	TLSProfile      *string   `json:"tls_profile"`
+	RecvBufferBytes *int64    `json:"recv_buffer_bytes"`
+	DeviceType      optString `json:"device_type"`
+	FormatVersion   *string   `json:"format_version"` // null은 생략과 같다(파서가 하나면 그것)
+	Enabled         *bool     `json:"enabled"`
+}
+
+// optString은 "칸 없음"과 "null"을 가른다. device_type은 없으면 422(열 수 없다)지만 null은 스키마
+// 위반(type: string)이라 400이다 — ingest-java(E2)와 같은 규칙.
+type optString struct {
+	set, null bool
+	v         string
+}
+
+// UnmarshalJSON은 칸이 있을 때만 불린다(null이면 b가 "null"이다).
+func (o *optString) UnmarshalJSON(b []byte) error {
+	o.set = true
+	if string(b) == "null" {
+		o.null = true
+		return nil
+	}
+	return json.Unmarshal(b, &o.v)
 }
 
 // listenerView는 응답 Listener다. 명세가 unevaluatedProperties: false라 여기 없는 칸을 더하지 않는다.
@@ -198,20 +215,27 @@ func (a *App) createListener(req *http.Request) (*liveListener, *apiError) {
 		return nil, aerr
 	}
 
+	// 검사 순서는 값(400·422, 위의 toListener) → 중복(409) → 상한(422)이다. ingest-java(E2)와 같게 해서
+	// 같은 요청에 두 구현이 같은 코드를 낸다.
 	a.listeners.ops.Lock()
 	defer a.listeners.ops.Unlock()
 	if a.listeners.stopping {
 		return nil, &apiError{http.StatusInternalServerError, problemInternal, "프로세스가 종료 중이다"}
 	}
+	l.ID = protocolPortID(l.Protocol, l.Port)
 	for _, ll := range a.listeners.list() {
 		if ll.cfg.Protocol == l.Protocol && listenPort(ll) == l.Port {
 			return nil, portInUse("이 프로세스에 %s/%d 리스너 %s가 이미 있다", l.Protocol, l.Port, ll.cfg.ID)
+		}
+		if ll.cfg.ID == l.ID {
+			// 설정 파일 리스너가 다른 포트에 이 id를 쓴다. 다른 id를 지어내면 server·화면이 id로
+			// 포트를 짐작하는 규칙(<protocol>-<port>)이 깨지므로 충돌로 답한다.
+			return nil, portInUse("id %s를 다른 리스너(%s/%d)가 쓴다", l.ID, ll.cfg.Protocol, listenPort(ll))
 		}
 	}
 	if n, maxN := a.listeners.count(), a.cfg.Ingest.ListenersMax; n >= maxN {
 		return nil, rejected("리스너 수가 상한 %d에 닿았다 (%s)", maxN, config.KeyListenersMax)
 	}
-	l.ID = a.newListenerID(l.Protocol, l.Port)
 	if l.Name == "" {
 		l.Name = l.ID
 	}
@@ -328,11 +352,19 @@ func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
 	if s.RecvBufferBytes != nil && *s.RecvBufferBytes < 0 {
 		return l, badRequest("recv_buffer_bytes는 0 이상이다")
 	}
-	if s.DeviceType != nil && !deviceTypePattern.MatchString(*s.DeviceType) {
+	if s.DeviceType.null {
+		return l, badRequest("device_type은 문자열이다(null 불가)")
+	}
+	if s.DeviceType.set && !deviceTypePattern.MatchString(s.DeviceType.v) {
 		return l, badRequest("device_type은 %s이어야 한다", deviceTypePattern)
 	}
 	if s.FormatVersion != nil && len(*s.FormatVersion) > maxFormatVersion {
 		return l, badRequest("format_version은 %d바이트 이하다", maxFormatVersion)
+	}
+	if s.Enabled != nil && !*s.Enabled {
+		// 리스너 API는 열린 리스너만 만든다. 꺼진 리스너를 목록에 두면 "실패한 요청은 흔적을 남기지
+		// 않는다"와 포트 중복 판정이 흐려진다(ingest-java E2와 같은 400).
+		return l, badRequest("enabled=false로는 추가하지 않는다. 리스너 API는 열린 리스너만 만든다")
 	}
 
 	// --- 422: 모양은 맞지만 이 프로세스가 열 수 없다 ---
@@ -341,9 +373,6 @@ func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
 	}
 	if s.TLSProfile != nil {
 		return l, rejected("tls_profile은 v0에서 지원하지 않는다(아는 프로파일이 없다)")
-	}
-	if s.Enabled != nil && !*s.Enabled {
-		return l, rejected("enabled=false는 v0에서 받지 않는다. 리스너 API는 열린 리스너만 만든다")
 	}
 	if *s.Port < minUnprivilegedPort {
 		return l, rejected("특권 포트(%d 미만)는 리스너 API로 열지 않는다", minUnprivilegedPort)
@@ -360,10 +389,10 @@ func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
 	if s.RecvBufferBytes != nil && *s.RecvBufferBytes > maxRecvBufferBytes {
 		return l, rejected("recv_buffer_bytes는 %d 이하다", maxRecvBufferBytes)
 	}
-	if s.DeviceType == nil {
+	if !s.DeviceType.set {
 		return l, rejected("device_type이 필요하다(파서를 고르는 값이다)")
 	}
-	code, ok := a.catalog.DeviceTypeCode(*s.DeviceType)
+	code, ok := a.catalog.DeviceTypeCode(s.DeviceType.v)
 	if !ok {
 		return l, rejected("장비 종류 사전에 없는 device_type이다")
 	}
@@ -377,7 +406,7 @@ func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
 
 	l = config.Listener{
 		Protocol: *s.Protocol, Bind: bind, Port: *s.Port,
-		DeviceType: *s.DeviceType, FormatVersion: formatVersion,
+		DeviceType: s.DeviceType.v, FormatVersion: formatVersion,
 	}
 	if s.Name != nil {
 		l.Name = *s.Name
@@ -388,16 +417,8 @@ func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
 	return l, nil
 }
 
-// newListenerID는 권고 형식 <protocol>-<port>로 id를 만든다. 설정 파일의 리스너가 그 id를 이미 쓰면
-// 뒤에 -2, -3…을 붙인다. 호출자는 listeners.ops를 잡고 있다.
-func (a *App) newListenerID(protocol string, port int) string {
-	base := protocol + "-" + strconv.Itoa(port)
-	id := base
-	for n := 2; a.listeners.get(id) != nil; n++ {
-		id = base + "-" + strconv.Itoa(n)
-	}
-	return id
-}
+// protocolPortID는 API 리스너의 id다(권고 형식 <protocol>-<port>, 예: udp-5514).
+func protocolPortID(protocol string, port int) string { return protocol + "-" + strconv.Itoa(port) }
 
 // listenPort는 실제로 묶인 포트다(설정 포트 0으로 연 리스너도 맞게 비교한다).
 func listenPort(ll *liveListener) int {

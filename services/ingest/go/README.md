@@ -29,18 +29,19 @@ API는 장비 트래픽을 받는 소켓을 열고 닫는다. 지표를 바깥�
 | 항목 | 동작 |
 |---|---|
 | 추가 | 소켓 바인드가 끝난 뒤 `201`(`status: listening`). 실패하면 아무것도 남기지 않는다 |
-| id | `<protocol>-<port>`(예: `udp-5514`). 설정 파일 리스너가 그 id를 이미 쓰면 `-2`, `-3`…을 붙인다 |
+| id | `<protocol>-<port>`(예: `udp-5514`). 설정 파일 리스너가 그 id를 이미 쓰면 `409`다(다른 id를 지어내지 않는다) |
 | 중지 | 멱등(`204`). 소켓을 닫고, 이미 읽은 줄을 파이프라인에 넘긴 뒤 답한다. 설정 파일 리스너도 닫을 수 있다 |
 | 지속성 | 없다. 다시 띄우면 설정 파일의 리스너만 돌아온다 |
 | 동시성 | 추가·중지·종료를 잠금 하나로 줄 세운다. 목록 조회는 기다리지 않는다 |
+| 검사 순서 | 본문 모양(400) → 값(422) → 중복(409) → 리스너 수 상한(422) → 바인드(OS 오류: 409 또는 422). ingest-java(E2)와 같다 |
 | 상한 | 리스너 수 `data.ingest.listeners.max`(기본 32, 설정 파일 + API 합산, 꺼진 리스너는 세지 않는다). 본문 64 KiB |
 
 | 경우 | 응답 |
 |---|---|
-| 본문이 `ListenerSpec`과 다르다(JSON 아님, 모르는 칸, 필수 칸 없음, 타입·범위·길이·패턴 위반, `Content-Type`이 JSON이 아님) | `400 common.bad-request` |
-| 이 프로세스에 같은 `protocol`·`port`가 있다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
+| 본문이 `ListenerSpec`과 다르다(JSON 아님, 모르는 칸, 필수 칸 없음, 타입·범위·길이·패턴 위반, `device_type: null`, `format_version` 32자 초과, `enabled: false`, `Content-Type`이 JSON이 아님) | `400 common.bad-request` |
+| 이 프로세스에 같은 `protocol`·`port`가 있다, id `<protocol>-<port>`가 설정 파일 리스너의 id와 겹친다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
 | 본문이 64 KiB를 넘는다(`Content-Length`면 읽기 전, chunked면 상한 + 1바이트에서) | `413 common.payload-too-large` |
-| `tls`, `tls_profile`(v0에 프로파일 없음), `enabled: false`, 포트 1024 미만, IP 리터럴이 아닌 `bind`, 이 호스트에 없는 주소·권한 오류, `device_type` 없음·모름, 파서를 하나로 못 고름, `recv_buffer_bytes` > 1 GiB, 리스너 수 상한 | `422 data.ingest.listener-rejected` |
+| `tls`, `tls_profile`(v0에 프로파일 없음), 포트 1024 미만, IP 리터럴이 아닌 `bind`, 이 호스트에 없는 주소·권한 오류, `device_type` 칸 없음·사전에 없음, 파서를 하나로 못 고름, `recv_buffer_bytes` > 1 GiB, 리스너 수 상한 | `422 data.ingest.listener-rejected` |
 
 특권 포트(1024 미만)는 **API로만** 막는다. 설정 파일은 운영자가 쓰는 것이라 syslog 514처럼 권한을 준
 배포를 막지 않는다.
