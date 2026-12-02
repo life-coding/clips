@@ -51,7 +51,7 @@ class SchemaFieldRegistryTest {
             {"version":1,"schema_version":7,"names":[
               {"name":"action","kind":"common","types":["string"],"collation":"ci"},
               {"name":"event_time","kind":"common","types":["timestamp"],"collation":"n/a"},
-              {"name":"src_ip","kind":"common","types":["ip"],"collation":"n/a"},
+              {"name":"src_ip","kind":"common","types":["ip"],"collation":"n/a","description":"출발지 주소"},
               {"name":"src_country","kind":"common","types":["country"],"collation":"cs","normalize":"upper_ascii"},
               {"name":"session_id","kind":"common","types":["string"],"collation":"cs"},
               {"name":"tenant_id","kind":"common","types":["int32"],"collation":"n/a"},
@@ -63,7 +63,8 @@ class SchemaFieldRegistryTest {
                "collation":"ci","source_name":"direction"},
               {"name":"reason","kind":"device","types":["int64","string"],"modules":["mod_a","mod_b"],"collation":"ci"},
               {"name":"only_b","kind":"device","types":["string"],"modules":["mod_b"],"collation":"ci"},
-              {"name":"only_c","kind":"device","types":["int64"],"modules":["mod_c"],"collation":"n/a"},
+              {"name":"only_c","kind":"device","types":["int64"],"modules":["mod_c"],"collation":"n/a",
+               "description":"C 코드","label_dictionary":"dict_c"},
               {"name":"sip","kind":"alias","alias_of":"src_ip","types":["ip"],"collation":"n/a"},
               {"name":"scc","kind":"alias","alias_of":"src_country","types":["country"],"collation":"cs",
                "normalize":"upper_ascii"},
@@ -223,7 +224,7 @@ class SchemaFieldRegistryTest {
         }
 
         @Test
-        @DisplayName("field_id는 공통·카테고리 필드에만, 설명·라벨 사전은 비어 있다")
+        @DisplayName("field_id는 공통·카테고리 필드에만, 설명·라벨 사전은 생성물에 없으면 비어 있다")
         void descriptorDefaults() {
             FieldDefinition action = registry.find("action").orElseThrow();
             assertEquals(Optional.of(9), action.fieldId());
@@ -232,6 +233,24 @@ class SchemaFieldRegistryTest {
             assertTrue(registry.find("reason").orElseThrow().fieldId().isEmpty());
             assertEquals(Optional.of("threat"), registry.find("direction").orElseThrow().category());
             assertTrue(registry.find("reason").orElseThrow().category().isEmpty());
+        }
+
+        @Test
+        @DisplayName("description·label_dictionary는 생성물 값 그대로이고, 별칭은 원 필드의 것을 쓴다")
+        void descriptionAndLabelDictionary() {
+            assertEquals(Optional.of("출발지 주소"), registry.find("sip").orElseThrow().description());
+            assertTrue(registry.find("src_ip").orElseThrow().labelDictionary().isEmpty());
+            FieldDefinition coded = registry.find("only_c").orElseThrow();
+            assertEquals(Optional.of("C 코드"), coded.description());
+            assertEquals(Optional.of("dict_c"), coded.labelDictionary());
+        }
+
+        @Test
+        @DisplayName("description이 문자열이 아니면 만들 때 실패한다 (null을 빈 값으로 받아 주지 않는다)")
+        void rejectsNonStringDescription() {
+            String broken = INDEX.replace("\"description\":\"출발지 주소\"", "\"description\":null");
+            assertThrows(IllegalStateException.class, () -> SchemaFieldRegistry.of(broken, DEVICE_TYPES, MODULE_IDS, MODULES,
+                    name -> Optional.empty()));
         }
 
         @Test
@@ -387,6 +406,31 @@ class SchemaFieldRegistryTest {
         @DisplayName("schema_version은 생성 상수와 같다")
         void schemaVersion() {
             assertEquals(Optional.of(FieldIds.SCHEMA_VERSION), registry.schemaVersion());
+        }
+
+        @Test
+        @DisplayName("description·label_dictionary가 색인 값 그대로 담긴다 (H3)")
+        void descriptionAndLabelDictionaryFromIndex() throws Exception {
+            int described = 0;
+            int labelled = 0;
+            for (Json item : indexNames()) {
+                JsonObject entry = (JsonObject) item;
+                Optional<FieldDefinition> field = registry.find(text(entry, "name"));
+                if (entry.has("alias_of") || field.isEmpty()) {
+                    continue;
+                }
+                Optional<String> description = entry.has("description")
+                        ? Optional.of(text(entry, "description")) : Optional.empty();
+                Optional<String> dictionary = entry.has("label_dictionary")
+                        ? Optional.of(text(entry, "label_dictionary")) : Optional.empty();
+                assertEquals(description, field.get().description(), field.get().name());
+                assertEquals(dictionary, field.get().labelDictionary(), field.get().name());
+                described += description.isPresent() ? 1 : 0;
+                labelled += dictionary.isPresent() ? 1 : 0;
+            }
+            // 0이면 생성물이 비었거나 읽는 쪽이 키를 놓친 것이다. 정확한 수는 콘텐츠가 정하므로 적지 않는다.
+            assertTrue(described > 0, "설명이 있는 필드가 없다");
+            assertTrue(labelled > 0, "라벨 사전이 있는 필드가 없다");
         }
 
         @Test

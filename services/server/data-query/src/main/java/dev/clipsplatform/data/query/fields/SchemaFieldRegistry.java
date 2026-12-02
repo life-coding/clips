@@ -7,7 +7,7 @@ package dev.clipsplatform.data.query.fields;
 //
 // 입력:
 //   field-index.json  — 질의에 쓸 수 있는 이름 전체. kind(common·category·alias·device), types, categories, modules,
-//                       collation·normalize(A5). 공통·카테고리와 겹치던 장비 칸은 A5부터 dev.<원래 이름>(device)이다
+//                       collation·normalize(A5), description·label_dictionary(A3). 공통·카테고리와 겹치던 장비 칸은 A5부터 dev.<원래 이름>(device)이다
 //   device-type.json  — 장비 유형 코드 ↔ 이름 (사전)
 //   module-id.json    — 모듈 코드 사전 (원천 159개 전체)
 //   Modules.MODULES   — 필드 매핑이 있는 모듈(PoC 범위)의 코드·키·카테고리·장비 유형 이름
@@ -256,8 +256,10 @@ public final class SchemaFieldRegistry implements FieldRegistry {
             }
             Collation collation = collationOf(entry, name);
             Optional<Normalization> normalize = normalizeOf(entry, name);
+            Optional<String> description = optionalText(entry, "description");
+            Optional<String> labelDictionary = optionalText(entry, "label_dictionary");
             if (builders.put(name, new Builder(name, types, tier, categories, fieldId, modules,
-                    collation, normalize)) != null) {
+                    collation, normalize, description, labelDictionary)) != null) {
                 throw new IllegalStateException("필드 이름이 겹친다: " + name);
             }
         }
@@ -356,6 +358,16 @@ public final class SchemaFieldRegistry implements FieldRegistry {
         throw new IllegalStateException(name + "은(는) 문자열이어야 한다");
     }
 
+    /**
+     * 없으면 빈 값. 있으면 문자열이어야 한다.
+     *
+     * <p>생성기는 값이 없을 때 키를 두지 않는다(field-index.json {@code $comment}). {@code null}을 빈 값으로 받아 주지
+     * 않는 이유: 생성물 모양이 바뀐 것이므로 조용히 넘기지 않는다.
+     */
+    private static Optional<String> optionalText(JsonObject object, String name) {
+        return object.has(name) ? Optional.of(text(object, name)) : Optional.empty();
+    }
+
     /** 없으면 빈 목록. 있으면 문자열 배열이어야 한다. */
     private static List<String> texts(JsonObject object, String name) {
         if (!object.has(name)) {
@@ -405,11 +417,14 @@ public final class SchemaFieldRegistry implements FieldRegistry {
         private final List<String> modules;
         private final Collation collation;
         private final Optional<Normalization> normalize;
+        private final Optional<String> description;
+        private final Optional<String> labelDictionary;
         private final List<String> aliases = new ArrayList<>();
 
         Builder(String name, List<FieldType> types, FieldTier tier, List<String> categories,
                 Optional<Integer> fieldId, List<String> modules, Collation collation,
-                Optional<Normalization> normalize) {
+                Optional<Normalization> normalize, Optional<String> description,
+                Optional<String> labelDictionary) {
             this.name = name;
             this.types = types;
             this.tier = tier;
@@ -418,13 +433,16 @@ public final class SchemaFieldRegistry implements FieldRegistry {
             this.modules = modules;
             this.collation = collation;
             this.normalize = normalize;
+            this.description = description;
+            this.labelDictionary = labelDictionary;
         }
 
         FieldDefinition build() {
             // searchable·aggregatable은 생성물에 정보가 없다. 모든 이름이 질의용 색인에 있으므로 true로 둔다.
-            // description·label_dictionary도 생성물에 없어 비워 둔다(A 후속 작업이 채운다).
+            // description·label_dictionary는 생성물(A3)의 값 그대로다. 별칭 항목에는 없다 — 원 필드의 것을 쓴다.
+            // label_dictionary가 가리키는 사전이 실제로 있는지는 생성기가 본다(schema/README.md §10).
             return new FieldDefinition(name, types, tier, categories, fieldId, aliases, modules,
-                    collation, normalize, true, true, Optional.empty(), Optional.empty());
+                    collation, normalize, true, true, description, labelDictionary);
         }
     }
 
