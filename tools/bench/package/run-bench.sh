@@ -1,0 +1,509 @@
+#!/usr/bin/env bash
+# I1 측정 패키지 실행기. 패키지 폴더에서 이 파일 하나를 돌리면 D1(ingest 언어)·D3(저장소)
+# 측정을 하고 리포트(report.md)를 만든다. 인터넷이 필요 없다.
+#
+#   ./run-bench.sh                 # bench.conf 그대로
+#   BENCH_CONF=my.conf ./run-bench.sh
+#
+# 결과 폴더 ($DATA_DIR/results/<시각>/):
+#   report.md                      bench report가 만든 리포트
+#   r<N>/env.json                  측정 환경
+#   r<N>/bench.conf.used           실제로 쓴 설정
+#   r<N>/d1/<go|java>/{max,steady}.{result,watch}.json, *.gen-<장비>.json
+#   r<N>/d3/<clickhouse|lucene>/<기간>.{load,watch,fresh,query}.json, restart.json
+#   r<N>/logs/                     프로세스 로그
+#
+# 왜 셸인가: 어플라이언스에 Go·jq가 없을 수 있다. 값 읽기·계산은 패키지의 bench가 한다.
+set -euo pipefail
+
+PKG=$(cd "$(dirname "$0")" && pwd)
+CONF=${BENCH_CONF:-$PKG/bench.conf}
+[ -f "$CONF" ] || { echo "설정 파일이 없다: $CONF" >&2; exit 2; }
+# shellcheck source=/dev/null
+. "$CONF"
+
+: "${DATA_DIR:?DATA_DIR가 필요하다}" "${REPEAT:=2}" "${PHASES:=d1 d3}" "${DISK:=auto}"
+: "${CH_MODE:=binary}" "${CH_HTTP_PORT:=28123}" "${CH_NATIVE_PORT:=29000}" "${CH_URL:=}" "${CH_USER:=bench}"
+: "${STORE_MEM_MB:=4096}" "${INGEST_JAVA_HEAP_MB:=1024}" "${SERVER_HEAP_MB:=1024}"
+: "${D1_LANGS:=go java}" "${D1_MAX_SECONDS:=60}" "${D1_MAX_EPS:=0}" "${D1_STEADY_EPS:=20000}" "${D1_STEADY_SECONDS:=60}"
+: "${D3_ENGINES:=clickhouse lucene}" "${D3_SPANS:=1 30 90}" "${EVENTS_PER_DAY:=1000000}" "${D3_LOAD_EPS:=2000}"
+: "${QUERY_ITERATIONS:=20}" "${QUERY_WARMUP:=2}" "${Q11_USERS:=5}" "${Q11_WIDGETS:=10}" "${Q11_ROUNDS:=5}"
+: "${FRESH_SECONDS:=30}" "${RESTART_TEST:=1}" "${LOGGEN_WORKERS:=2}" "${DRAIN_TIMEOUT:=900}"
+
+BIN=$PKG/bin
+BENCH=$BIN/bench
+[ -d "$PKG/jdk" ] && export JAVA_HOME=$PKG/jdk PATH=$PKG/jdk/bin:$PATH
+
+# 장비 종류별 리스너. 리스너 하나가 장비 종류 하나의 파서를 쓴다(ListenerSpec.device_type).
+DEVICES=(XTG DPX TG AIPS)
+declare -A DEV_PORT=([XTG]=15601 [DPX]=15602 [TG]=15603 [AIPS]=15604)
+declare -A DEV_MODULES=([XTG]=traffic_allow,traffic_deny,security_ips [DPX]=dpxIps,Attack_Start,Attack_End
+  [TG]=tgFirewallAllow,tgFirewallBlock,tgIps [AIPS]=Aips_Event)
+SERVER_PORT=18080
+LUCENE_PORT=19201
+declare -A METRICS_PORT=([go]=9101 [java]=9102)
+
+declare -A PIDS=()
+log() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" | tee -a "$RUN/run.log" >&2; }
+die() { log "오류: $*"; exit 1; }
+
+# ---- 프로세스 ----
+
+start_proc() { # 이름 로그파일 명령...
+  local name=$1 logf=$2; shift 2
+  "$@" >"$logf" 2>&1 &
+  PIDS[$name]=$!
+  log "시작 $name (pid ${PIDS[$name]})"
+}
+
+stop_proc() { # 이름 [신호]
+  local name=$1 sig=${2:-TERM} pid=${PIDS[$1]:-}
+  [ -n "$pid" ] || return 0
+  kill "-$sig" "$pid" 2>/dev/null || true
+  for _ in $(seq 1 60); do kill -0 "$pid" 2>/dev/null || break; sleep 0.5; done
+  kill -KILL "$pid" 2>/dev/null || true
+  wait "$pid" 2>/dev/null || true
+  unset "PIDS[$name]"
+}
+
+cleanup() {
+  local n
+  for n in "${!PIDS[@]}"; do stop_proc "$n"; done
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
+wait_http() { # URL 제한초
+  local url=$1 limit=${2:-120} i
+  for i in $(seq 1 "$((limit * 2))"); do
+    curl -fsS -o /dev/null --max-time 2 "$url" 2>/dev/null && return 0
+    sleep 0.5
+  done
+  return 1
+}
+
+# ---- ClickHouse ----
+# 비밀번호는 실행마다 새로 만들고 파일(600)로만 넘긴다. 명령줄·로그에 쓰지 않는다.
+
+CH_HDR=
+ch_setup_secret() {
+  CH_HDR=$DATA_DIR/.ch-headers
+  umask 077
+  if [ "$CH_MODE" = binary ]; then
+    CH_PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
+    CH_URL=http://127.0.0.1:$CH_HTTP_PORT
+  else
+    [ -n "${BENCH_CH_PASSWORD:-}" ] || die "external 모드는 환경 변수 BENCH_CH_PASSWORD가 필요하다"
+    [ -n "$CH_URL" ] || die "external 모드는 CH_URL이 필요하다"
+    CH_PASS=$BENCH_CH_PASSWORD
+  fi
+  printf 'X-ClickHouse-User: %s\nX-ClickHouse-Key: %s\n' "$CH_USER" "$CH_PASS" >"$CH_HDR"
+  umask 022
+  export BENCH_CH_SECRET=$CH_PASS            # ingest가 password_env로 읽는다
+  export DATA_STORE_CLICKHOUSE_PASSWORD=$CH_PASS  # server가 읽는다
+}
+
+ch_start() {
+  [ "$CH_MODE" = binary ] || { wait_http "$CH_URL/ping" 30 || die "ClickHouse($CH_URL)에 닿지 않는다"; return; }
+  [ -x "$BIN/clickhouse" ] || die "bin/clickhouse가 없다. 패키지를 --clickhouse로 만들거나 CH_MODE=external"
+  local d=$DATA_DIR/clickhouse
+  rm -rf "$d"; mkdir -p "$d/data" "$d/tmp" "$d/user_files" "$d/log"
+  local sha
+  sha=$(printf '%s' "$CH_PASS" | sha256sum | cut -d' ' -f1)
+  cat >"$d/config.xml" <<EOF
+<clickhouse>
+  <logger><level>warning</level><log>$d/log/server.log</log><errorlog>$d/log/error.log</errorlog><size>100M</size><count>2</count></logger>
+  <http_port>$CH_HTTP_PORT</http_port>
+  <tcp_port>$CH_NATIVE_PORT</tcp_port>
+  <listen_host>127.0.0.1</listen_host>
+  <path>$d/data/</path>
+  <tmp_path>$d/tmp/</tmp_path>
+  <user_files_path>$d/user_files/</user_files_path>
+  <max_server_memory_usage>$((STORE_MEM_MB * 1024 * 1024))</max_server_memory_usage>
+  <mark_cache_size>268435456</mark_cache_size>
+  <uncompressed_cache_size>268435456</uncompressed_cache_size>
+  <user_directories><users_xml><path>$d/users.xml</path></users_xml></user_directories>
+  <trace_log remove="1"/><text_log remove="1"/><metric_log remove="1"/><asynchronous_metric_log remove="1"/>
+</clickhouse>
+EOF
+  cat >"$d/users.xml" <<EOF
+<clickhouse>
+  <profiles><default/></profiles>
+  <quotas><default/></quotas>
+  <users>
+    <$CH_USER>
+      <password_sha256_hex>$sha</password_sha256_hex>
+      <networks><ip>127.0.0.1</ip><ip>::1</ip></networks>
+      <profile>default</profile><quota>default</quota>
+    </$CH_USER>
+  </users>
+</clickhouse>
+EOF
+  chmod 600 "$d/users.xml"
+  start_proc clickhouse "$RUN/logs/clickhouse.log" "$BIN/clickhouse" server --config-file="$d/config.xml"
+  wait_http "$CH_URL/ping" 60 || die "ClickHouse가 뜨지 않았다(logs/clickhouse.log)"
+}
+
+ch_stop() { [ "$CH_MODE" = binary ] && stop_proc clickhouse; return 0; }
+
+chq() { # SQL [DB]
+  local db=${2:-default}
+  curl -fsS --max-time 600 -H "@$CH_HDR" --data-binary "$1" "$CH_URL/?database=$db"
+}
+
+ch_fresh_db() { # DB — 측정용 DB만 지우고 만든다(이름이 bench_로 시작해야 한다)
+  case $1 in bench_*) ;; *) die "측정 DB 이름은 bench_로 시작해야 한다: $1" ;; esac
+  chq "DROP DATABASE IF EXISTS $1 SYNC" >/dev/null
+  chq "CREATE DATABASE $1" >/dev/null
+  local t; t=$(mktemp -d)
+  # schema/ddl/clickhouse/README.md §2: '--' 줄을 버리고 ";\n"으로 가르면 문 하나씩이다.
+  grep -v '^--' "$PKG/schema/ddl/clickhouse/create.sql" | awk -v dir="$t" 'BEGIN{RS=";\n"} NF{f=sprintf("%s/%04d.sql",dir,NR); printf "%s", $0 > f; close(f)}'
+  local s
+  for s in "$t"/*.sql; do chq "$(cat "$s")" "$1" >/dev/null; done
+  rm -rf "$t"
+}
+
+ch_count() { chq "SELECT count() FROM merge(currentDatabase(), '^log_')" "$1"; }
+ch_bytes() { chq "SELECT sum(bytes_on_disk) FROM system.parts WHERE database = currentDatabase() AND active" "$1"; }
+
+# ---- ingest·store-lucene·server ----
+
+write_ingest_conf() { # 파일 언어 journal CH_DB(비면 저장 소비자 없음)
+  local f=$1 lang=$2 journal=$3 db=$4 store="" l="" dev
+  if [ -n "$db" ]; then
+    store=",
+    \"data.store.clickhouse.url\": \"$CH_URL\",
+    \"data.store.clickhouse.database\": \"$db\",
+    \"data.store.clickhouse.user\": \"$CH_USER\",
+    \"data.store.clickhouse.password_env\": \"BENCH_CH_SECRET\""
+  fi
+  for dev in "${DEVICES[@]}"; do
+    [ -n "$l" ] && l="$l,"
+    l="$l
+    {\"id\": \"$(echo "$dev" | tr 'A-Z' 'a-z')-tcp\", \"protocol\": \"tcp\", \"bind\": \"127.0.0.1\", \"port\": ${DEV_PORT[$dev]}, \"device_type\": \"$dev\"}"
+  done
+  cat >"$f" <<EOF
+{
+  "settings": {
+    "data.journal.root": "$journal",
+    "data.journal.mode": "durable",
+    "data.ingest.metrics_addr": "127.0.0.1:${METRICS_PORT[$lang]}"$store
+  },
+  "listeners": [$l
+  ]
+}
+EOF
+}
+
+start_ingest() { # 언어 conf
+  local lang=$1 conf=$2
+  if [ "$lang" = go ]; then
+    start_proc ingest "$RUN/logs/ingest-go-$TAG.log" "$BIN/ingest-go" -config "$conf"
+  else
+    JAVA_OPTS="-Xms${INGEST_JAVA_HEAP_MB}m -Xmx${INGEST_JAVA_HEAP_MB}m" \
+      start_proc ingest "$RUN/logs/ingest-java-$TAG.log" "$PKG/java/ingest-java/bin/ingest-java" -config "$conf"
+  fi
+  INGEST_METRICS=http://127.0.0.1:${METRICS_PORT[$lang]}/internal/metrics
+  wait_http "$INGEST_METRICS" 120 || die "ingest-$lang가 뜨지 않았다(logs/)"
+}
+
+start_lucene() { # journal index
+  JAVA_OPTS="-Xms${STORE_MEM_MB}m -Xmx${STORE_MEM_MB}m" \
+    start_proc lucene "$RUN/logs/store-lucene-$TAG.log" "$PKG/java/store-lucene/bin/store-lucene" \
+    "--data.journal.primary_root=$1" "--data.store.lucene.index_dir=$2" \
+    "--data.store.lucene.port=$LUCENE_PORT" "--data.store.lucene.retention=P120D"
+  LUCENE_METRICS=http://127.0.0.1:$LUCENE_PORT/internal/metrics
+  wait_http "$LUCENE_METRICS" 120 || die "store-lucene이 뜨지 않았다(logs/)"
+}
+
+start_server() { # 엔진 [CH_DB]
+  local conf=$DATA_DIR/server.properties
+  cat >"$conf" <<EOF
+platform.http.host=127.0.0.1
+platform.http.port=$SERVER_PORT
+data.query.engines=$1
+data.query.engines.lucene.url=http://127.0.0.1:$LUCENE_PORT
+data.store.clickhouse.url=$CH_URL
+data.store.clickhouse.database=${2:-bench_unused}
+data.store.clickhouse.user=$CH_USER
+EOF
+  JAVA_OPTS="-Xms${SERVER_HEAP_MB}m -Xmx${SERVER_HEAP_MB}m" \
+    start_proc server "$RUN/logs/server-$TAG.log" "$PKG/java/clips-server/bin/clips-server" --config "$conf"
+  SERVER=http://127.0.0.1:$SERVER_PORT
+  # 질의 경로가 POST뿐이라 TCP 연결로 기동을 본다.
+  local i
+  for i in $(seq 1 240); do
+    curl -s -o /dev/null --max-time 2 "$SERVER/" && return 0
+    kill -0 "${PIDS[server]}" 2>/dev/null || die "server가 죽었다(logs/server-$TAG.log)"
+    sleep 0.5
+  done
+  die "server가 뜨지 않았다"
+}
+
+# ---- 부하 ----
+
+# loggen을 장비 종류마다 하나씩 동시에 돌린다. eps는 4로 나눈다.
+#   run_loggen 접두어 live <초> <총eps|0>
+#   run_loggen 접두어 backfill <시작> <끝> <총건수>
+run_loggen() {
+  local prefix=$1 mode=$2 dev pids=() args
+  for dev in "${DEVICES[@]}"; do
+    args=(--proto tcp --addr "127.0.0.1:${DEV_PORT[$dev]}" --module "${DEV_MODULES[$dev]}"
+      --workers "$LOGGEN_WORKERS" --json --schema "$PKG/schema/log-schema.json")
+    if [ "$mode" = live ]; then
+      args+=(--duration "${3}s")
+      [ "$4" -gt 0 ] && args+=(--eps "$(($4 / ${#DEVICES[@]}))")
+    else
+      args+=(--start "$3" --end "$4" --count "$(($5 / ${#DEVICES[@]}))")
+    fi
+    "$BIN/loggen" "${args[@]}" >"$prefix.gen-$dev.json" 2>>"$RUN/logs/loggen.log" &
+    pids+=($!)
+  done
+  local p rc=0
+  for p in "${pids[@]}"; do wait "$p" || rc=1; done
+  [ $rc -eq 0 ] || { log "loggen 실패(logs/loggen.log)"; return 1; }
+}
+
+# 배경 부하: 질의·회복 측정 동안 정속으로 건다. 서브셸이라 EXIT 트랩(정리)을 풀어 둔다 —
+# 안 풀면 서브셸이 끝날 때 부모의 측정 대상 프로세스를 죽인다.
+BG=
+bg_loggen() { # 접두어 최대초
+  ( trap - EXIT INT TERM; run_loggen "$1" live "$2" "$D3_LOAD_EPS" || true ) &
+  BG=$!
+}
+
+# loggen은 SIGTERM에도 그때까지의 요약을 쓴다.
+bg_stop() {
+  [ -n "$BG" ] || return 0
+  pkill -TERM -P "$BG" 2>/dev/null || true
+  wait "$BG" 2>/dev/null || true
+  BG=
+}
+
+sent_of() { # 접두어 → 보낸 건수(생성 - 전송 오류)
+  local files gen err
+  files=$(ls "$1".gen-*.json | paste -sd,)
+  gen=$("$BENCH" metric -file "$files" -suffix generated_events_total)
+  err=$("$BENCH" metric -file "$files" -suffix send_errors_total)
+  echo $((${gen%.*} - ${err%.*}))
+}
+
+# 저장 완료를 기다린다. 기대 건수에 닿거나, 소비자 지연이 0이고 건수가 15초 동안 그대로면 끝.
+# 결과: DRAINED(true|false), DRAIN_SECONDS, STORED
+wait_drain() { # 기대건수 건수함수 [지연URL]
+  local want=$1 countf=$2 lagurl=${3:-} start last="" same=0 lag
+  start=$(date +%s)
+  DRAINED=false
+  while :; do
+    STORED=$($countf)
+    if [ "$STORED" -ge "$want" ]; then DRAINED=true; break; fi
+    lag=0
+    if [ -n "$lagurl" ]; then
+      lag=$("$BENCH" metric -url "$lagurl" -suffix lag_records -agg max 2>/dev/null || echo null)
+      [ "$lag" = null ] && lag=0
+    fi
+    if [ "$STORED" = "$last" ] && [ "${lag%.*}" -eq 0 ]; then
+      same=$((same + 1))
+      [ $same -ge 15 ] && { DRAINED=true; break; }
+    else
+      same=0
+    fi
+    last=$STORED
+    [ $(($(date +%s) - start)) -ge "$DRAIN_TIMEOUT" ] && break
+    sleep 1
+  done
+  DRAIN_SECONDS=$(($(date +%s) - start))
+}
+
+write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes
+  cat >"$1" <<EOF
+{"seconds": $2, "drain_seconds": $DRAIN_SECONDS, "drained": $DRAINED, "sent": $3, "stored": $STORED,
+ "stored_before": $4, "target_eps": $5, "store_bytes": ${6:-0}, "journal_bytes": ${7:-0}}
+EOF
+}
+
+start_watch() { # 출력 추가인자...
+  local out=$1; shift
+  local dargs=()
+  [ -n "$WATCH_DISK" ] && dargs=(-disk "$WATCH_DISK")
+  start_proc watch "$RUN/logs/watch.log" "$BENCH" watch -out "$out" "${dargs[@]}" "$@"
+}
+
+du_bytes() { du -sb "$1" 2>/dev/null | cut -f1 || echo 0; }
+
+# ---- D1: ingest 언어 ----
+
+phase_d1() {
+  local lang dir db journal t0 before sent
+  for lang in $D1_LANGS; do
+    TAG=d1-$lang
+    dir=$RUN/d1/$lang; mkdir -p "$dir"
+    db=bench_d1_$lang; journal=$DATA_DIR/journal-d1-$lang
+    log "D1 $lang: 준비"
+    rm -rf "$journal"; mkdir -p "$journal"
+    ch_fresh_db "$db"
+    write_ingest_conf "$DATA_DIR/ingest-$lang.json" "$lang" "$journal" "$db"
+    start_ingest "$lang" "$DATA_DIR/ingest-$lang.json"
+    cnt() { ch_count "$db"; }
+
+    log "D1 $lang: 최대 부하 ${D1_MAX_SECONDS}s"
+    before=$(cnt)
+    start_watch "$dir/max.watch.json" -target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}"
+    run_loggen "$dir/max" live "$D1_MAX_SECONDS" "$D1_MAX_EPS" || die "loggen"
+    sent=$(sent_of "$dir/max")
+    wait_drain $((before + sent)) cnt "$INGEST_METRICS"
+    stop_proc watch
+    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS"
+    log "D1 $lang: 최대 부하 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
+
+    log "D1 $lang: 정속 ${D1_STEADY_EPS} eps ${D1_STEADY_SECONDS}s"
+    before=$STORED
+    start_watch "$dir/steady.watch.json" -target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}"
+    run_loggen "$dir/steady" live "$D1_STEADY_SECONDS" "$D1_STEADY_EPS" || die "loggen"
+    sent=$(sent_of "$dir/steady")
+    wait_drain $((before + sent)) cnt "$INGEST_METRICS"
+    stop_proc watch
+    write_step "$dir/steady.result.json" "$D1_STEADY_SECONDS" "$sent" "$before" "$D1_STEADY_EPS"
+
+    stop_proc ingest
+    rm -rf "$journal"
+    chq "DROP DATABASE IF EXISTS $db SYNC" >/dev/null
+  done
+}
+
+# ---- D3: 저장소 ----
+
+phase_d3() {
+  local eng dir db journal index span prev now from to count before t0 sent sbytes
+  for eng in $D3_ENGINES; do
+    TAG=d3-$eng
+    dir=$RUN/d3/$eng; mkdir -p "$dir"
+    db=bench_d3; journal=$DATA_DIR/journal-d3; index=$DATA_DIR/lucene-index
+    rm -rf "$journal" "$index"; mkdir -p "$journal" "$index"
+    log "D3 $eng: 준비"
+    if [ "$eng" = clickhouse ]; then
+      ch_start
+      ch_fresh_db "$db"
+      write_ingest_conf "$DATA_DIR/ingest-d3.json" go "$journal" "$db"
+      cnt() { ch_count bench_d3; }
+      bytesf() { ch_bytes bench_d3; }
+      LAGURL=
+    else
+      # Lucene 측정 중에는 ClickHouse를 내린다(메모리를 같은 조건으로).
+      ch_stop
+      write_ingest_conf "$DATA_DIR/ingest-d3.json" go "$journal" ""
+      start_lucene "$journal" "$index"
+      cnt() { local v; v=$("$BENCH" metric -url "$LUCENE_METRICS" -suffix "[store_insert].events_total"); [ "$v" = null ] && v=0; echo "${v%.*}"; }
+      bytesf() { du_bytes "$index"; }
+      LAGURL=$LUCENE_METRICS
+    fi
+    start_ingest go "$DATA_DIR/ingest-d3.json"
+    [ -n "$LAGURL" ] || LAGURL=$INGEST_METRICS
+    start_server "$eng" "$db"
+
+    prev=0
+    for span in $D3_SPANS; do
+      now=$(date -u +%s)
+      # 보관 기간(트래픽 90일) 끝에 걸리지 않게 가장 오래된 끝을 1시간 안쪽으로 둔다(F9 event_time_out_of_range).
+      from=$(date -u -d "@$((now - span * 86400 + 3600))" +%Y-%m-%dT%H:%M:%SZ)
+      to=$(date -u -d "@$((now - prev * 86400))" +%Y-%m-%dT%H:%M:%SZ)
+      count=$(((span - prev) * EVENTS_PER_DAY))
+      log "D3 $eng ${span}d: $from ~ $to 에 $count 건 채움"
+      before=$(cnt)
+      start_watch "$dir/${span}d.loadwatch.json" -target "ingest=$INGEST_METRICS"
+      t0=$(date +%s.%N)
+      run_loggen "$dir/${span}d.load" backfill "$from" "$to" "$count" || die "loggen"
+      sent=$(sent_of "$dir/${span}d.load")
+      local secs; secs=$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN{printf "%.3f", b-a}')
+      wait_drain $((before + sent)) cnt "$LAGURL"
+      stop_proc watch
+      sbytes=$(bytesf)
+      write_step "$dir/${span}d.load.json" "$secs" "$sent" "$before" 0 "${sbytes:-0}" "$(du_bytes "$journal")"
+      log "D3 $eng ${span}d: 저장 $STORED, 디스크 ${sbytes}B, 밀림 해소 ${DRAIN_SECONDS}s"
+      [ $((STORED - before)) -lt "$sent" ] && log "경고: D3 $eng ${span}d 보낸 $sent건 중 $((sent - STORED + before))건이 저장되지 않았다(logs/ 확인)"
+
+      log "D3 $eng ${span}d: 수신 부하 ${D3_LOAD_EPS} eps 아래에서 질의"
+      local qsecs=$((FRESH_SECONDS + 7200))
+      local storepid=${PIDS[clickhouse]:-${PIDS[lucene]:-}}
+      local wargs=(-target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}" -pid "server=${PIDS[server]}")
+      [ -n "$storepid" ] && wargs+=(-pid "store=$storepid")
+      [ "$eng" = lucene ] && wargs+=(-target "lucene=$LUCENE_METRICS")
+      start_watch "$dir/${span}d.watch.json" "${wargs[@]}"
+      bg_loggen "$dir/${span}d.bg" "$qsecs"
+      sleep 5
+      "$BENCH" freshness -server "$SERVER" -engine "$eng" -duration "${FRESH_SECONDS}s" \
+        -label "$eng-${span}d" -out "$dir/${span}d.fresh.json" 2>>"$RUN/logs/bench.log"
+      "$BENCH" query -server "$SERVER" -engine "$eng" -examples "$PKG/spec/ir/examples" \
+        -event-anchor now -iterations "$QUERY_ITERATIONS" -warmup "$QUERY_WARMUP" \
+        -q11-users "$Q11_USERS" -q11-widgets "$Q11_WIDGETS" -q11-rounds "$Q11_ROUNDS" \
+        -label "$eng-${span}d" -out "$dir/${span}d.query.json" 2>>"$RUN/logs/bench.log"
+      bg_stop
+      stop_proc watch
+      prev=$span
+    done
+
+    if [ "$RESTART_TEST" = 1 ]; then restart_test "$eng" "$dir" "$journal" "$index"; fi
+    stop_proc server; stop_proc ingest; stop_proc lucene
+    [ "$eng" = clickhouse ] && { chq "DROP DATABASE IF EXISTS $db SYNC" >/dev/null; ch_stop; }
+    rm -rf "$journal" "$index"
+  done
+}
+
+# 저장 프로세스를 kill -9 하고 다시 띄워, 지표 응답까지와 검색 지연 회복까지를 잰다.
+# ClickHouse 쪽 저장 소비자는 ingest 안에 있으므로 ingest를, Lucene은 store-lucene을 죽인다.
+restart_test() { # 엔진 dir journal index
+  local eng=$1 dir=$2 t0 up name
+  log "D3 $eng: 재시작 회복"
+  bg_loggen "$dir/restart.bg" 600
+  sleep 20
+  t0=$(date +%s.%N)
+  local killed; killed=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
+  if [ "$eng" = clickhouse ]; then
+    name=ingest-go; stop_proc ingest KILL; start_ingest go "$DATA_DIR/ingest-d3.json"
+    # 수신도 같이 죽었으므로 송신기를 다시 붙인다(TCP 연결이 끊긴 loggen은 다시 잇지 않는다).
+    bg_stop; bg_loggen "$dir/restart.bg2" 600
+  else
+    name=store-lucene; stop_proc lucene KILL; start_lucene "$3" "$4"
+  fi
+  up=$(awk -v a="$t0" -v b="$(date +%s.%N)" 'BEGIN{printf "%.1f", b-a}')
+  "$BENCH" freshness -server "$SERVER" -engine "$eng" -duration 180s -until-lag 5s -newer-than "$killed" \
+    -label "$eng-restart" -out "$dir/restart.fresh.json" 2>>"$RUN/logs/bench.log" || true
+  local caught reached
+  caught=$("$BENCH" metric -file "$dir/restart.fresh.json" -suffix elapsed_seconds)
+  reached=$(grep -q '"reached": true' "$dir/restart.fresh.json" && echo true || echo false)
+  printf '{"process": "%s", "up_seconds": %s, "caught_up_seconds": %s, "caught_up": %s}\n' \
+    "$name" "${up:-0}" "$caught" "$reached" >"$dir/restart.json"
+  bg_stop
+}
+
+# ---- 시작 ----
+
+for tool in curl awk sha256sum du od; do command -v $tool >/dev/null || { echo "$tool이 필요하다" >&2; exit 2; }; done
+mkdir -p "$DATA_DIR/results"
+STAMP=$(date -u +%Y%m%dT%H%M%SZ)
+TOP=$DATA_DIR/results/$STAMP
+mkdir -p "$TOP"
+RESULT_DIRS=()
+for r in $(seq 1 "$REPEAT"); do
+  RUN=$TOP/r$r
+  mkdir -p "$RUN/logs"
+  cp "$CONF" "$RUN/bench.conf.used"
+  "$BENCH" env -data-dir "$DATA_DIR" -out "$RUN/env.json"
+  WATCH_DISK=$DISK
+  [ "$WATCH_DISK" = auto ] && WATCH_DISK=$("$BENCH" env -data-dir "$DATA_DIR" -print-disk)
+  log "실행 $r/$REPEAT 시작 (디스크 ${WATCH_DISK:-모름}) → $RUN"
+  ch_setup_secret
+  for ph in $PHASES; do
+    case $ph in
+      d1) ch_start; phase_d1; ch_stop ;;
+      d3) phase_d3 ;;
+      *) die "모르는 단계: $ph" ;;
+    esac
+  done
+  rm -f "$CH_HDR"
+  RESULT_DIRS+=(-results "$RUN")
+  log "실행 $r 끝"
+done
+# 재현성은 처음 두 번만 비교한다.
+"$BENCH" report "${RESULT_DIRS[@]:0:4}" -out "$TOP/report.md"
+log "리포트: $TOP/report.md"
