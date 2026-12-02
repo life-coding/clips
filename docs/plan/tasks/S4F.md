@@ -1,6 +1,6 @@
 # S4F: S4(#78) 계약의 구현 반영 — 흐름별 후속
 
-- 상태: 대기
+- 상태: 완료(F10 PR 검토 대기)
 - 선행: S4(#78)
 - 기준: `spec/ir/README.md` §3.1(순서 비교·집계 collation, 묶음 표기 = 그룹 안 원래 철자 중 문자 코드 최소), `common.yaml`(413 `common.payload-too-large`), `ops-metrics.yaml`(`query.stream_aborted_total`, `process`·`instance` 칸, `/internal/listeners`, 리스너 단건 503)
 
@@ -68,6 +68,30 @@
   (U+E000 대 U+FF21·U+1F600의 range·정렬).
 - **남은 문제**: 집계 차원 값을 문서마다 키로 접는다(문자열 하나 더 만든다). PoC 규모에서는 문제없고, 필요하면 ordinal 단위로 먼저 모은 뒤
   ordinal마다 한 번만 접는 방식으로 바꾼다(spec §3.1이 제안한 방식).
+
+### F10 (store-clickhouse)
+
+- **한 일** (`services/server/data-store-clickhouse`만)
+  - 순서 비교·`range`(§3.15): 문자열·country는 저장된 비교 키(`ifNull(<필드>__key, <필드>)`, 장비 칸은 `dev_str_key`)와 같은 함수로
+    접은 리터럴을 ClickHouse String 비교(바이트 = 코드 포인트 순서)로 비교한다. `cs` 식별자는 값 그대로.
+  - 집계(§3.16~3.18): 원천이 차원마다 묶음 키 `g_i`와 표기 값 `d_i`를 내고 `GROUP BY g_i`, 행 값은 `min(d_i)`(정규화 필드는
+    정규화된 값 중 최소). `distinct_count`의 입력은 비교 키. 롤업도 `<차원>__key`로 다시 묶어 합친다. 결과 행의 Java 쪽 정렬은 코드 포인트 순서.
+  - 검색 정렬(§3.19)은 바꾸지 않았다(원래 값, 커서도).
+  - spec 영향 표의 `lowerUTF8(col)` 대신 F9 후속 2의 저장된 키(Java `StringEquality`)를 써서 ASCII 밖 글자도 기준 구현과 같다(I10이 생기지 않음).
+- **계열 대표값(S4 명확화)**: `group_by`·`top_n`은 행 단위 `min`, `time_series`의 `group_by` 계열은 계열 단위로 하나 —
+  1단계 `GROUP BY 버킷, 계열 키`로 `r_i = min(d_i)`, 2단계 `min(r_i) OVER (PARTITION BY 계열 키)`. 윈도는 이미 묶인 결과 행(버킷 × 계열,
+  상한 `maxRows`) 위에서만 돌아 원천을 다시 훑지 않는다(2단계 질의 + JOIN은 원본 경로에서 스캔이 두 배라 고르지 않았다).
+  추가 비용은 결과 행 수에 비례하는 정렬 한 번. 테스트: 계열 allow가 날마다 `allow`·`ALLOW`로 와도 두 버킷 모두 `ALLOW`(롤업 경로·
+  원본 경로 모두, 기준 구현과 같다).
+- **인덱스·롤업 영향** — 모듈 README "순서 비교·집계의 collation". 요약: `ci` 문자열·country에는 원래 순서·같음용 skip 인덱스가 없어 잃는 것이 없다.
+  롤업은 원래 값으로 묶여 있어 질의 때 키로 다시 묶는다(정확, 행 수 영향 없음). 롤업의 `distinct_*` 상태는 원래 값 기준이라
+  비교 키가 있는 문자열 필드의 고유값 개수는 롤업에서 답하지 않는다(지금은 IP뿐이라 해당 없음).
+- **검증**: `./gradlew :services:server:data-store-clickhouse:build` 통과(SQL 골든 추가: 순서 비교가 키를 쓴다, `cs`는 값). `clips_f` 통합 테스트에
+  S4 경우를 더했다(`CollationParityTest`: 순서 비교·range 6가지 — Kelvin 기호·대문자·country 정규화 포함, 집계 4가지 — 묶음·대표값 `ALLOW`/`Allow`·
+  `distinct_count`, 롤업 경로 3가지, 시계열 계열 대표값 1가지 — 롤업 경로·원본 경로). H7(#87) 병합 뒤 develop 위에서 **`clips_f` 통합 테스트
+  44개 전부 통과**(spec 예제 16개 대조 포함 — q11은 H7 전에는 `Deny`·`deny`가 갈려 달랐다). CI 7개 통과.
+  2026-12-02 재확인(develop `4193b67` = #87·#88 포함): 모듈 build 통과, `clips_f` integrationTest 44/44(Ddl 3·RoundTrip 31·Collation 6·Journal 1·Runner 3),
+  `./gradlew build` 전체 통과. 앞선 4건 실패는 기준 InMemory가 H7 전이라 생긴 차이였고 F10 코드 변경 없이 해소됐다.
 
 ### E2 (ingest-java)
 

@@ -147,7 +147,7 @@ final class FilterCompiler {
      * 문자열 같음의 왼쪽: 저장된 비교 키, 없으면 값(키가 값과 같아 저장하지 않았다). {@code EqualityKeys}·H5.
      * 키가 없는 필드(cs, 정규화 없음)는 값 그대로라 bloom 인덱스가 그대로 쓰인다.
      */
-    private String keyed(Location loc) {
+    String keyed(Location loc) {
         if (loc.keyColumn() == null) {
             return value(loc);
         }
@@ -204,11 +204,13 @@ final class FilterCompiler {
         FieldValueType type = loc.type();
         String v = value(loc);
         return switch (literal.type()) {
+            // spec/ir §3.15: 문자열 순서 비교도 비교 키(k)로 한다. 순서는 코드 포인트 순서 = UTF-8 바이트 순서이고
+            // ClickHouse의 String 비교(memcmp)가 바로 그것이다. 키는 writer가 저장한 것(값과 같으면 값)이다.
             case STRING -> type == FieldValueType.STRING
-                    ? Optional.of(v + " " + sign + " " + params.add("String", literal.stringValue()))
+                    ? Optional.of(keyed(loc) + " " + sign + " " + literalKey(loc, literal))
                     : Optional.empty();
             case COUNTRY -> type == FieldValueType.COUNTRY
-                    ? Optional.of(v + " " + sign + " " + params.add("String", literal.stringValue()))
+                    ? Optional.of(keyed(loc) + " " + sign + " " + literalKey(loc, literal))
                     : Optional.empty();
             case INT64 -> switch (type) {
                 case INT32, INT64 -> Optional.of(v + " " + sign + " "

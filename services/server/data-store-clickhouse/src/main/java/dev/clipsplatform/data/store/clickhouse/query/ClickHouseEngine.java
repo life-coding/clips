@@ -328,10 +328,13 @@ public final class ClickHouseEngine implements QueryEngine {
                 ? rollupSource(rollup.get(), query, dimensions, metrics, ctx, params)
                 : rawSource(query, dimensions, metrics, ctx, params);
 
+        // spec/ir §3.16·3.17: 차원은 비교 키(g_i)로 묶고, 행의 값은 그룹 안 (정규화된) 원래 값(d_i) 중 코드 포인트
+        // 최소 = min(d_i)이다(ClickHouse String min은 바이트 순서 = 코드 포인트 순서). 키가 없는 차원은 g_i = d_i라
+        // min(d_i) = d_i다.
         List<String> dimOut = new ArrayList<>();
         for (int i = 0; i < dimensions.size(); i++) {
-            dimOut.add("isNull(d" + i + ")");
-            dimOut.add(textOf("d" + i, source.dimTypes().get(i)));
+            dimOut.add("isNull(" + rep(i) + ")");
+            dimOut.add(textOf(rep(i), source.dimTypes().get(i)));
         }
         List<String> metricOut = new ArrayList<>();
         List<ResultColumn> metricColumns = new ArrayList<>();
@@ -344,7 +347,7 @@ public final class ClickHouseEngine implements QueryEngine {
                     metric.op() == MetricOp.DISTINCT_COUNT && (source.rollup() || metric.approximateAllowed())));
         }
         String from = "(" + source.sql() + ")";
-        String groupBy = dimensions.isEmpty() ? "" : " GROUP BY " + dimList(dimensions.size());
+        String groupBy = dimensions.isEmpty() ? "" : " GROUP BY " + groupList(dimensions.size());
         String sql;
         boolean timeSeries = aggregation instanceof Aggregation.TimeSeries;
         switch (aggregation) {
@@ -354,29 +357,56 @@ public final class ClickHouseEngine implements QueryEngine {
                 String seriesFilter = "";
                 if (!dimensions.isEmpty() && ts.limit().isPresent()) {
                     // 첫 지표 합계로 상위 계열만 남긴다(aggregation.schema.json TimeSeries.limit). NULL 차원도 계열이다.
-                    seriesFilter = " WHERE (" + dimList(dimensions.size()) + ") IN (SELECT " + dimList(dimensions.size())
-                            + " FROM " + from + " GROUP BY " + dimList(dimensions.size()) + " ORDER BY "
+                    seriesFilter = " WHERE (" + groupList(dimensions.size()) + ") IN (SELECT "
+                            + groupList(dimensions.size()) + " FROM " + from + " GROUP BY " + groupList(dimensions.size())
+                            + " ORDER BY "
                             + metricExpr(metrics.get(0), 0, source) + " DESC LIMIT " + ts.limit().get() + ")";
                 }
-                sql = "SELECT toString(" + bucket + ") AS __b" + (dimOut.isEmpty() ? "" : ", " + String.join(", ", dimOut))
-                        + ", " + String.join(", ", metricOut) + " FROM " + from + seriesFilter
-                        + " GROUP BY __b" + (dimensions.isEmpty() ? "" : ", " + dimList(dimensions.size()))
-                        + " LIMIT " + (ctx.maxRows() + 1);
+                // 계열의 대표값은 계열 단위로 하나다(S4 명확화): 버킷마다 min(d_i)를 쓰면 버킷마다 철자가 바뀔 수 있다.
+                // 1단계로 (버킷, 계열 키)마다 묶어 r_i = min(d_i)를 내고, 2단계로 같은 계열(g_0..g_n) 안에서
+                // min(r_i) OVER (PARTITION BY g…)를 구한다. 윈도는 이미 묶인 결과 행(버킷 × 계열, 상한 maxRows) 위에서만
+                // 돌아 원천을 다시 훑지 않는다.
+                int n = dimensions.size();
+                List<String> inner = new ArrayList<>();
+                inner.add("toString(" + bucket + ") AS __b");
+                for (int i = 0; i < n; i++) {
+                    inner.add("g" + i);
+                    inner.add(rep(i) + " AS r" + i);
+                }
+                for (int i = 0; i < metricOut.size(); i++) {
+                    inner.add(metricOut.get(i) + " AS __m" + i);
+                }
+                String grouped = "SELECT " + String.join(", ", inner) + " FROM " + from + seriesFilter
+                        + " GROUP BY __b" + (n == 0 ? "" : ", " + groupList(n));
+                List<String> windowed = new ArrayList<>(List.of("*"));
+                for (int i = 0; i < n; i++) {
+                    windowed.add("min(r" + i + ") OVER (PARTITION BY " + groupList(n) + ") AS s" + i);
+                }
+                List<String> outer = new ArrayList<>(List.of("__b"));
+                for (int i = 0; i < n; i++) {
+                    outer.add("isNull(s" + i + ")");
+                    outer.add(textOf("s" + i, source.dimTypes().get(i)));
+                }
+                for (int i = 0; i < metricOut.size(); i++) {
+                    outer.add("__m" + i);
+                }
+                sql = "SELECT " + String.join(", ", outer) + " FROM (SELECT " + String.join(", ", windowed)
+                        + " FROM (" + grouped + ")) LIMIT " + (ctx.maxRows() + 1);
             }
             case Aggregation.TopN topN -> sql = "SELECT " + String.join(", ", dimOut) + ", "
                     + String.join(", ", metricOut) + " FROM " + from + groupBy + " ORDER BY "
                     + metricExpr(metrics.get(0), 0, source) + (topN.effectiveOrder() == SortOrder.DESC ? " DESC" : " ASC")
-                    + ", d0 ASC NULLS FIRST LIMIT " + topN.limit();
+                    + ", " + rep(0) + " ASC NULLS FIRST LIMIT " + topN.limit();
             case Aggregation.GroupBy gb -> {
                 List<String> order = new ArrayList<>();
                 for (AggSortKey key : gb.effectiveSort()) {
                     int dim = dimensions.indexOf(key.key());
-                    String expr = dim >= 0 ? "d" + dim : metricExpr(metrics.get(metricIndex(metrics, key.key())),
+                    String expr = dim >= 0 ? rep(dim) : metricExpr(metrics.get(metricIndex(metrics, key.key())),
                             metricIndex(metrics, key.key()), source);
                     order.add(expr + (key.order() == SortOrder.DESC ? " DESC NULLS LAST" : " ASC NULLS FIRST"));
                 }
                 for (int i = 0; i < dimensions.size(); i++) {
-                    order.add("d" + i + " ASC NULLS FIRST");
+                    order.add(rep(i) + " ASC NULLS FIRST");
                 }
                 sql = "SELECT " + String.join(", ", dimOut) + ", " + String.join(", ", metricOut) + " FROM " + from
                         + groupBy + " ORDER BY " + String.join(", ", order) + " LIMIT " + gb.limit();
@@ -429,7 +459,9 @@ public final class ClickHouseEngine implements QueryEngine {
     // ------------------------------------------------------------------ 집계 원천
 
     /**
-     * 집계가 읽을 행 집합. 컬럼: {@code __t}(시간 축 마이크로초), {@code d0..}(차원 값), {@code m0..}(지표 입력).
+     * 집계가 읽을 행 집합. 컬럼: {@code __t}(시간 축 마이크로초), {@code d0..}(차원의 표기 값 — 정규화된 원래 값),
+     * {@code g0..}(차원의 묶음 키 — 비교 키, 키가 없는 차원은 d와 같다), {@code m0..}(지표 입력. 문자열
+     * distinct_count는 비교 키).
      */
     private record Source(String sql, List<FieldValueType> dimTypes, List<FieldValueType> metricTypes,
             boolean rollup, boolean scannedMatch) {
@@ -457,11 +489,16 @@ public final class ClickHouseEngine implements QueryEngine {
             List<String> select = new ArrayList<>();
             select.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
             for (int i = 0; i < dimensions.size(); i++) {
-                select.add(valueExpr(table, dimensions.get(i), dimTypes.get(i), filter) + " AS d" + i);
+                select.add(displayExpr(table, dimensions.get(i), dimTypes.get(i), filter) + " AS d" + i);
+                select.add(keyExpr(table, dimensions.get(i), dimTypes.get(i), filter) + " AS g" + i);
             }
             for (int i = 0; i < metrics.size(); i++) {
                 if (metrics.get(i).field().isPresent()) {
-                    select.add(valueExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter) + " AS m" + i);
+                    // §3.18: 문자열 distinct_count는 서로 다른 비교 키를 센다. 합계(sum)는 숫자라 키와 무관하다.
+                    String m = metrics.get(i).op() == MetricOp.DISTINCT_COUNT
+                            ? keyExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter)
+                            : valueExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter);
+                    select.add(m + " AS m" + i);
                 }
             }
             parts.add("SELECT " + String.join(", ", select) + " FROM `" + table.name() + "` WHERE "
@@ -482,7 +519,13 @@ public final class ClickHouseEngine implements QueryEngine {
         for (int i = 0; i < dimensions.size(); i++) {
             Location loc = columns.get(locator.canonical(dimensions.get(i))).get(0);
             dimTypes.add(widen(loc.type()));
-            select.add(cast("`" + loc.column() + "`", widen(loc.type())) + " AS d" + i);
+            // 롤업은 원래 값으로 묶여 있다(Allow·allow가 다른 행). 질의 때 비교 키로 다시 묶어 합친다(§3.16).
+            // 키는 원래 값의 함수라 다시 묶어도 정확하다. 롤업의 <차원>__key 열이 그 키다(값과 같으면 NULL).
+            String raw = cast("`" + loc.column() + "`", widen(loc.type()));
+            String key = loc.keyColumn() == null ? raw
+                    : cast("ifNull(`" + loc.keyColumn() + "`, `" + loc.column() + "`)", widen(loc.type()));
+            select.add((foldOf(loc) == EqualityKeys.Fold.UPPER_ASCII ? key : raw) + " AS d" + i);
+            select.add(key + " AS g" + i);
         }
         List<FieldValueType> metricTypes = new ArrayList<>();
         for (Metric metric : metrics) {
@@ -615,8 +658,12 @@ public final class ClickHouseEngine implements QueryEngine {
                 ok &= switch (metric.op()) {
                     case COUNT -> true;
                     case SUM -> metricColumns.contains("sum_" + locator.canonical(metric.field().orElseThrow()));
+                    // 롤업의 고유값 상태(uniqState)는 원래 값으로 만들어졌다. 비교 키가 있는 문자열 필드는 키로 세야 하므로
+                    // (§3.18) 롤업으로 답하지 않는다 — 지금 롤업 고유값은 IP뿐이라 해당하지 않지만 차원을 더하면 걸린다.
                     case DISTINCT_COUNT -> metric.approximateAllowed()
-                            && metricColumns.contains("distinct_" + locator.canonical(metric.field().orElseThrow()));
+                            && metricColumns.contains("distinct_" + locator.canonical(metric.field().orElseThrow()))
+                            && locator.locate(rollup.sources().get(0), metric.field().orElseThrow()).stream()
+                                    .allMatch(loc -> loc.keyColumn() == null);
                 };
             }
             if (ok) {
@@ -742,6 +789,37 @@ public final class ClickHouseEngine implements QueryEngine {
         return type == FieldValueType.INT32 ? FieldValueType.INT64 : type;
     }
 
+    /** 차원의 표기 값(§3.17): 정규화가 있는 필드(country, upper_ascii)는 정규화된 값 = 키, 그 밖은 원래 값. */
+    private String displayExpr(StorageLayout.Table table, String field, FieldValueType type, FilterCompiler filter) {
+        List<Location> locations = locator.locate(table.name(), field);
+        if (!locations.isEmpty() && foldOf(locations.get(0)) == EqualityKeys.Fold.UPPER_ASCII) {
+            return keyExpr(table, field, type, filter);
+        }
+        return valueExpr(table, field, type, filter);
+    }
+
+    /** 차원의 묶음 키·문자열 distinct_count의 입력(§3.16·3.18): 저장된 비교 키(값과 같으면 값). 키가 없으면 값. */
+    private String keyExpr(StorageLayout.Table table, String field, FieldValueType type, FilterCompiler filter) {
+        List<Location> locations = locator.locate(table.name(), field);
+        if (locations.isEmpty() || locations.get(0).keyColumn() == null) {
+            return valueExpr(table, field, type, filter);
+        }
+        Location loc = locations.get(0);
+        String keyed = filter.keyed(loc);
+        String value = loc.isMap() ? "if(" + filter.present(loc).orElseThrow() + ", " + keyed + ", NULL)" : keyed;
+        return cast(value, type);
+    }
+
+    private static EqualityKeys.Fold foldOf(Location loc) {
+        boolean text = loc.type() == FieldValueType.STRING || loc.type() == FieldValueType.COUNTRY;
+        return text && loc.keyColumn() != null ? EqualityKeys.fold(loc.rule(), loc.type()) : EqualityKeys.Fold.NONE;
+    }
+
+    /** i번째 차원의 결과 값 식: 그룹 안 표기 값의 최솟값(§3.17). */
+    private static String rep(int i) {
+        return "min(d" + i + ")";
+    }
+
     /** 테이블에서 필드 값을 고른 타입의 Nullable 식으로. 자리가 없으면 NULL. */
     private String valueExpr(StorageLayout.Table table, String field, FieldValueType type, FilterCompiler filter) {
         List<Location> locations = locator.locate(table.name(), field);
@@ -847,7 +925,23 @@ public final class ClickHouseEngine implements QueryEngine {
         if (left instanceof Boolean l && right instanceof Boolean r) {
             return Boolean.compare(l, r);
         }
-        return left.toString().compareTo(right.toString());
+        return compareCodePoints(left.toString(), right.toString());
+    }
+
+    /** 코드 포인트 순서(= UTF-8 바이트 순서). {@link String#compareTo}의 UTF-16 순서와 보조 평면 글자에서 다르다. */
+    static int compareCodePoints(String left, String right) {
+        int i = 0;
+        int j = 0;
+        while (i < left.length() && j < right.length()) {
+            int a = left.codePointAt(i);
+            int b = right.codePointAt(j);
+            if (a != b) {
+                return Integer.compare(a, b);
+            }
+            i += Character.charCount(a);
+            j += Character.charCount(b);
+        }
+        return Integer.compare(left.length() - i, right.length() - j);
     }
 
     private static int metricIndex(List<Metric> metrics, String name) {
@@ -859,10 +953,11 @@ public final class ClickHouseEngine implements QueryEngine {
         throw new IllegalArgumentException("모르는 정렬 키: " + name);
     }
 
-    private static String dimList(int n) {
+    /** 묶음 키 목록 {@code g0, g1, …}. */
+    private static String groupList(int n) {
         List<String> names = new ArrayList<>();
         for (int i = 0; i < n; i++) {
-            names.add("d" + i);
+            names.add("g" + i);
         }
         return String.join(", ", names);
     }
