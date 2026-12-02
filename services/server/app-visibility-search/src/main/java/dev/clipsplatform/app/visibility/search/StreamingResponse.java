@@ -31,10 +31,41 @@ final class StreamingResponse {
     private Appendable out;
     /** {@code sink.start}를 이미 불렀는가. 실패했더라도 다시 부르지 않는다(헤더를 두 번 보낼 수 없다). */
     private boolean startAttempted;
+    /**
+     * 출력이 한 번이라도 실패했는가(클라이언트가 끊었다). 엔진이 그 실패를 감싸 {@code QueryException}으로 올려도
+     * 서버 쪽 실패로 세지 않게 여기서 기억한다.
+     */
+    private boolean outputBroken;
+    /** 검색을 실행하는 엔진. 끊긴 스트림의 엔진별 지표에 쓴다. 검색이 아니면 null. */
+    private String engine;
 
     StreamingResponse(ResponseSink sink, String requestId) {
         this.sink = sink;
         this.requestId = requestId;
+    }
+
+    /** 이 응답을 만드는 엔진을 기록한다(검색이 엔진을 고른 뒤). */
+    void engine(String name) {
+        this.engine = name;
+    }
+
+    /** 출력에 쓴다. 실패하면 {@link #outputBroken}을 세운다. */
+    private void write(CharSequence text) throws IOException {
+        try {
+            out.append(text);
+        } catch (IOException e) {
+            outputBroken = true;
+            throw e;
+        }
+    }
+
+    private void write(char c) throws IOException {
+        try {
+            out.append(c);
+        } catch (IOException e) {
+            outputBroken = true;
+            throw e;
+        }
     }
 
     /**
@@ -44,9 +75,13 @@ final class StreamingResponse {
      */
     void complete(ApiResponse response) throws IOException {
         startAttempted = true;
-        Appendable body = sink.start(response.status(), response.contentType(), response.headers());
-        out = body;
-        body.append(response.body());
+        try {
+            out = sink.start(response.status(), response.contentType(), response.headers());
+        } catch (IOException e) {
+            outputBroken = true;
+            throw e;
+        }
+        write(response.body());
     }
 
     /**
@@ -61,7 +96,7 @@ final class StreamingResponse {
                 if (out == null) {
                     pending.append(text);
                 } else {
-                    out.append(text);
+                    write(text);
                 }
                 return this;
             }
@@ -76,7 +111,7 @@ final class StreamingResponse {
                 if (out == null) {
                     pending.append(c);
                 } else {
-                    out.append(c);
+                    write(c);
                 }
                 return this;
             }
@@ -96,9 +131,13 @@ final class StreamingResponse {
         try {
             ApiResponse headersOnly = ApiResponse.json("", requestId);
             startAttempted = true;
-            Appendable body = sink.start(headersOnly.status(), headersOnly.contentType(), headersOnly.headers());
-            out = body;
-            body.append(pending);
+            try {
+                out = sink.start(headersOnly.status(), headersOnly.contentType(), headersOnly.headers());
+            } catch (IOException e) {
+                outputBroken = true;
+                throw e;
+            }
+            write(pending);
             pending.setLength(0);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
@@ -114,14 +153,15 @@ final class StreamingResponse {
      */
     void fail(Problem problem, Throwable cause) throws ResponseAbortedException {
         if (startAttempted) {
-            throw new ResponseAbortedException(requestId, problem.type(), cause);
+            // 출력이 먼저 실패했다면 엔진이 그것을 감싸 올렸을 수 있다 — 클라이언트 쪽 끊김이지 서버 실패가 아니다.
+            throw new ResponseAbortedException(requestId, problem.type(), cause, engine, !outputBroken);
         }
         pending.setLength(0);
         try {
             complete(ApiResponse.problem(problem));
         } catch (IOException e) {
             e.addSuppressed(cause);
-            throw new ResponseAbortedException(requestId, problem.type(), e);
+            throw new ResponseAbortedException(requestId, problem.type(), e, engine, false);
         }
     }
 
@@ -131,6 +171,6 @@ final class StreamingResponse {
      * @return 호출자가 던질 예외
      */
     ResponseAbortedException outputFailed(Exception cause) {
-        return new ResponseAbortedException(requestId, ProblemTypes.INTERNAL_ERROR, cause);
+        return new ResponseAbortedException(requestId, ProblemTypes.INTERNAL_ERROR, cause, engine, false);
     }
 }

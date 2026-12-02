@@ -1,6 +1,6 @@
 package dev.clipsplatform.data.query.fields;
 
-// eq·ne·in에서 문자열 두 개가 같은지 정하는 규칙 (spec/ir/README.md §3.6, schema/README.md §8 — 미결정 I3의 결정).
+// 문자열 두 개가 같은지·어느 쪽이 앞인지 정하는 규칙 (spec/ir/README.md §3.13~3.18, schema/README.md §8 — I3의 결정).
 // 기준 엔진(MemoryFilter)과 저장소 엔진(store-lucene 색인·질의)이 이 클래스 하나를 같이 쓴다. 규칙을 엔진마다
 // 따로 옮겨 적으면 반드시 어긋난다. 요약은 data-query/README.md §5.1.
 
@@ -73,6 +73,48 @@ public final class StringEquality {
     /** 저장된 값과 리터럴이 같은가. */
     public boolean same(FieldValueType valueType, String stored, String literal) {
         return key(valueType, stored).equals(key(valueType, literal));
+    }
+
+    /**
+     * 저장된 값과 리터럴의 순서(spec/ir/README.md §3.15). 두 비교 키를 코드 포인트 순서로 비교한다.
+     *
+     * @return 음수·0·양수. 0이면 {@link #same}과 같다
+     */
+    public int compare(FieldValueType valueType, String stored, String literal) {
+        return codePointCompare(key(valueType, stored), key(valueType, literal));
+    }
+
+    /**
+     * 정규화만 적용한 값(접지 않는다). 집계 그룹의 대표값 후보다(§3.17: 정규화 필드는 정규화된 철자).
+     */
+    public String normalized(FieldValueType valueType, String value) {
+        Optional<Normalization> normalization = effectiveNormalize(valueType);
+        return normalization.isPresent() ? normalization.get().apply(value) : value;
+    }
+
+    /**
+     * 유니코드 코드 포인트 순서(= UTF-8 바이트 순서). ClickHouse 문자열 비교와 Lucene {@code BytesRef} 순서가 이것이다.
+     *
+     * <p>왜 {@link String#compareTo}가 아닌가: 그것은 UTF-16 코드 단위 순서라 보조 평면 글자(대리 쌍, U+D800~)와
+     * U+E000~U+FFFF 사이에서 저장소 엔진과 순서가 뒤집힌다(spec/ir/README.md §3.1).
+     */
+    public static int codePointCompare(String left, String right) {
+        int length = Math.min(left.length(), right.length());
+        for (int i = 0; i < length; i++) {
+            char a = left.charAt(i);
+            char b = right.charAt(i);
+            if (a != b) {
+                // 첫 차이가 대리 쌍 쪽이면 그 글자는 U+10000 이상이므로 대리가 아닌 어떤 BMP 글자보다 크다.
+                // 둘 다 대리면 코드 단위 순서가 곧 코드 포인트 순서다.
+                boolean surrogateA = Character.isSurrogate(a);
+                boolean surrogateB = Character.isSurrogate(b);
+                if (surrogateA != surrogateB) {
+                    return surrogateA ? 1 : -1;
+                }
+                return Character.compare(a, b);
+            }
+        }
+        return Integer.compare(left.length(), right.length());
     }
 
     private Collation effectiveCollation(FieldValueType valueType) {

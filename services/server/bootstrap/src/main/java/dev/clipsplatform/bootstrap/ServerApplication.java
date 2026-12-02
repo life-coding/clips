@@ -5,6 +5,7 @@ package dev.clipsplatform.bootstrap;
 
 import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
+import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.query.QueryEngine;
 import dev.clipsplatform.data.query.QueryEngineRegistry;
@@ -80,10 +81,12 @@ final class ServerApplication implements AutoCloseable {
                 RequestIdentity.development());
         warnIfExposed(config.http());
         Clock clock = Clock.systemUTC();
-        ServerMetrics metrics = new ServerMetrics(clock, Duration.ofNanos(System.nanoTime() - startedNanos));
+        // 첫 바이트 뒤에 끊은 응답 수. 바인딩(ApiHandler)이 세고 server 지표의 query 묶음이 읽는다.
+        StreamAbortCounter aborts = new StreamAbortCounter(registry.names());
+        ServerMetrics metrics = new ServerMetrics(clock, Duration.ofNanos(System.nanoTime() - startedNanos), aborts);
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops = OpsApi.start(config.ops(), metrics::json, clock);
-        QueryServer server = QueryServer.start(config.http(), api, ops, metrics);
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

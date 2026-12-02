@@ -122,6 +122,65 @@ class StreamingApiTest {
         assertEquals(ProblemTypes.LIMIT_EXCEEDED, aborted.problemType());
         // 잘린 본문이다. 닫는 괄호와 meta가 없다.
         assertFalse(sink.body.toString().contains("\"meta\""));
+        // 서버 쪽 실패이고, 어느 엔진의 몫인지 안다 (query.stream_aborted_total, S4).
+        assertTrue(aborted.serverFailure());
+        assertEquals(java.util.Optional.of("memory"), aborted.engine());
+        StreamAbortCounter counter = new StreamAbortCounter(List.of("memory", "other"));
+        counter.record(aborted);
+        assertEquals(1, counter.total());
+        assertEquals(Map.of("memory", 1L, "other", 0L), counter.byEngine());
+    }
+
+    @Test
+    @DisplayName("클라이언트가 먼저 끊은 것은 서버 실패가 아니다 — 엔진이 출력 실패를 감싸 올려도 세지 않는다")
+    void clientDisconnectIsNotServerFailure() {
+        // 첫 조각(앞부분)은 받고, 그다음 쓰기부터 실패하는 출력: 읽다가 끊은 클라이언트다.
+        ResponseSink hangsUp = (status, contentType, headers) -> new Appendable() {
+            private int calls;
+
+            @Override
+            public Appendable append(CharSequence text) throws IOException {
+                if (++calls > 1) {
+                    throw new IOException("클라이언트가 끊었다");
+                }
+                return this;
+            }
+
+            @Override
+            public Appendable append(CharSequence text, int start, int end) throws IOException {
+                return append(text.subSequence(start, end));
+            }
+
+            @Override
+            public Appendable append(char c) throws IOException {
+                return append(String.valueOf(c));
+            }
+        };
+        StreamAbortCounter counter = new StreamAbortCounter(List.of("memory"));
+
+        ResponseAbortedException direct = assertThrows(ResponseAbortedException.class,
+                () -> apiWith(new WrappedEngine("memory", -1, null)).handle(ApiRequest.post(PATH, DENY), hangsUp));
+        assertFalse(direct.serverFailure());
+        counter.record(direct);
+
+        // 엔진이 출력 실패(UncheckedIOException)를 QueryException으로 감싸 올리는 경우.
+        WrappedEngine wrapping = new WrappedEngine("memory", -1, null) {
+            @Override
+            public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+                try {
+                    return super.search(query, ctx, sink);
+                } catch (java.io.UncheckedIOException e) {
+                    throw new QueryException(ProblemTypes.INTERNAL_ERROR, "저장소 읽기 실패로 보였다");
+                }
+            }
+        };
+        ResponseAbortedException wrapped = assertThrows(ResponseAbortedException.class,
+                () -> apiWith(wrapping).handle(ApiRequest.post(PATH, DENY), hangsUp));
+        assertFalse(wrapped.serverFailure());
+        counter.record(wrapped);
+
+        assertEquals(0, counter.total());
+        assertEquals(Map.of("memory", 0L), counter.byEngine());
     }
 
     @Test
@@ -153,6 +212,17 @@ class StreamingApiTest {
         assertEquals(400, response.status());
         assertEquals("big-1", response.headers().get("X-Request-Id"));
         assertTrue(response.body().contains(ProblemTypes.BAD_REQUEST));
+    }
+
+    @Test
+    @DisplayName("본문 상한 초과 응답은 413 common.payload-too-large이고 detail에 상한을 적는다 (common.yaml §7)")
+    void payloadTooLargeResponse() {
+        ApiResponse response = ApiFixture.api().payloadTooLarge(
+                ApiRequest.post(PATH, "").withHeader("X-Request-Id", "big-2"), 1_048_576);
+        assertEquals(413, response.status());
+        assertEquals("big-2", response.headers().get("X-Request-Id"));
+        assertTrue(response.body().contains(ProblemTypes.PAYLOAD_TOO_LARGE), response.body());
+        assertTrue(response.body().contains("본문이 상한 1048576바이트를 넘었다"), response.body());
     }
 
     private static QueryApi apiWith(QueryEngine engine) {

@@ -209,6 +209,26 @@ class PipelineCollectorTest {
     }
 
     @Test
+    @DisplayName("server의 query 묶음(끊긴 스트림 수)이 스냅샷의 query로 옮겨지고, 다른 프로세스의 query는 섞지 않는다 (S4)")
+    void queryMetricsFromServer() throws Exception {
+        String selfWithQuery = "{\"process\":\"server\",\"collected_at\":\"" + Instant.now()
+                + "\",\"window_seconds\":1,\"query\":{\"stream_aborted_total\":3,\"bogus\":1,"
+                + "\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}}";
+        String luceneWithQuery = OpsFixture.storeLucene(Instant.now())
+                .replaceFirst("\\{", "{\"query\":{\"stream_aborted_total\":99},");
+        try (FakeProcess lucene = FakeProcess.metrics(luceneWithQuery);
+                OpsApi api = OpsApi.manual(OpsFixture.settings(List.of(target("store-lucene", null, lucene.baseUrl())),
+                        Duration.ofMillis(800), Optional.empty()), () -> selfWithQuery, Clock.systemUTC())) {
+            JsonObject snapshot = api.collectNow().body();
+
+            assertConforms(spec, "PipelineSnapshot", snapshot);
+            assertEquals("{\"stream_aborted_total\":3,\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                    + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}", json(snapshot, "/query"));
+        }
+    }
+
+    @Test
     @DisplayName("링버퍼는 설정한 수만 남기고 순번이 늘어난다")
     void ringBuffer() throws Exception {
         try (OpsApi api = OpsFixture.api(List.of(), Optional.empty())) {

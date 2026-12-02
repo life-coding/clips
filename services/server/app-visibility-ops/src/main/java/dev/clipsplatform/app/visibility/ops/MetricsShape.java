@@ -149,6 +149,17 @@ final class MetricsShape {
             .optional("parse_p99_ms", NUMBER).optional("journal_append_p99_ms", NUMBER)
             .optional("store_insert_p99_ms", NUMBER).optional("event_loss_ratio", RATIO);
 
+    /** 엔진 이름은 프로세스 이름과 같은 문자 규칙이다(data-query.yaml EngineName). */
+    static final Shape QUERY_ENGINE = new Shape()
+            .required("engine", PROCESS).optional("available", FLAG).optional("qps", NUMBER)
+            .optional("took_p50_ms", NUMBER).optional("took_p95_ms", NUMBER)
+            .optional("stream_aborted_total", COUNT);
+
+    static final Shape QUERY = new Shape()
+            .optional("in_flight", COUNT).optional("qps", NUMBER).optional("took_p50_ms", NUMBER)
+            .optional("took_p95_ms", NUMBER).optional("rejected_total", COUNT)
+            .optional("stream_aborted_total", COUNT).array("by_engine", QUERY_ENGINE);
+
     static final Shape PROCESS_METRICS = new Shape()
             .required("process", PROCESS).optional("instance", INSTANCE)
             .required("collected_at", TIMESTAMP).optional("started_at", TIMESTAMP_OR_NULL)
@@ -156,7 +167,7 @@ final class MetricsShape {
             .optional("schema_version", COUNT)
             .object("ingest", INGEST).array("stages", STAGE_METRICS).object("journal", JOURNAL)
             .array("consumers", CONSUMER_LAG).object("resources", RESOURCES).object("io", IO)
-            .object("latency", LATENCY);
+            .object("latency", LATENCY).object("query", QUERY);
 
     private MetricsShape() {
     }

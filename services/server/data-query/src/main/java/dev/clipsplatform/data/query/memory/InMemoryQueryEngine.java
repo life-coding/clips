@@ -19,6 +19,7 @@ import dev.clipsplatform.data.query.RowSink;
 import dev.clipsplatform.data.query.SearchOutcome;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
@@ -34,6 +35,7 @@ import dev.clipsplatform.data.query.ir.SortOrder;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -97,6 +99,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     private final String name;
     private final List<MemoryRecord> records;
     private final MemoryFilter filter;
+    private final FieldRegistry fields;
 
     /**
      * 스키마 레지스트리의 필드 규칙(collation)으로 만든다.
@@ -121,7 +124,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     /**
      * @param name 엔진 이름
      * @param records 질의 대상
-     * @param fields 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 곳. 여기에 없는 이름은 값 타입의
+     * @param fields 문자열 비교와 집계 차원의 collation·정규화를 찾는 곳(spec/ir/README.md §3.13~3.18). 여기에 없는 이름은 값 타입의
      *     기본 규칙을 쓴다({@code string}은 대소문자 구분 없음, {@code country}는 대문자 정규화 후 구분).
      *     스레드 안전해야 한다({@link FieldRegistry}의 계약)
      */
@@ -132,6 +135,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
         this.name = name;
         this.records = List.copyOf(records);
         this.filter = new MemoryFilter(fields);
+        this.fields = fields;
     }
 
     @Override
@@ -326,10 +330,11 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 List.of(List.of((Object) (long) matched.size())));
     }
 
-    private static Table distinctTable(List<MemoryRecord> matched, Aggregation.DistinctCount aggregation) {
+    /** 서로 다른 비교 키의 수 (§3.18). {@code ci} 필드의 {@code Allow}·{@code allow}는 하나다. */
+    private Table distinctTable(List<MemoryRecord> matched, Aggregation.DistinctCount aggregation) {
         Set<Object> distinct = new LinkedHashSet<>();
         for (MemoryRecord record : matched) {
-            record.value(aggregation.field()).ifPresent(value -> distinct.add(value.scalar()));
+            record.value(aggregation.field()).ifPresent(value -> distinct.add(groupKey(aggregation.field(), value)));
         }
         // 기준 구현은 정확한 값을 센다. approximate가 허용되더라도 정확한 값이 더 강한 보장이다.
         return new Table(
@@ -338,22 +343,23 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 List.of(List.of((Object) (long) distinct.size())));
     }
 
-    private static Table topNTable(List<MemoryRecord> matched, Aggregation.TopN aggregation) {
+    private Table topNTable(List<MemoryRecord> matched, Aggregation.TopN aggregation) {
         Metric metric = aggregation.effectiveMetric();
-        Map<Object, MetricAccumulator> groups = new LinkedHashMap<>();
+        List<String> dimensions = List.of(aggregation.field());
+        Map<List<Object>, Group> groups = new LinkedHashMap<>();
         for (MemoryRecord record : matched) {
-            Object key = record.value(aggregation.field()).map(MemoryValue::scalar).orElse(null);
-            groups.computeIfAbsent(key, ignored -> new MetricAccumulator()).add(record, metric);
+            group(groups, List.of(), record, dimensions).accumulator.add(record, metric);
         }
+        // 묶기가 끝난 뒤에 정렬·limit을 적용한다 (§3.16).
         List<List<Object>> rows = new ArrayList<>(groups.size());
-        for (Map.Entry<Object, MetricAccumulator> group : groups.entrySet()) {
+        for (Group group : groups.values()) {
             List<Object> row = new ArrayList<>(2);
-            row.add(group.getKey());
-            row.add(group.getValue().value(metric));
+            row.add(group.representative[0]);
+            row.add(group.accumulator.value(metric));
             rows.add(row(row));
         }
         sortRows(rows, List.of(new AggSortKey(metric.columnName(), aggregation.effectiveOrder())),
-                List.of(aggregation.field()), List.of(metric));
+                dimensions, List.of(metric));
         if (rows.size() > aggregation.limit()) {
             rows = new ArrayList<>(rows.subList(0, aggregation.limit()));
         }
@@ -363,38 +369,34 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return new Table(columns, rows);
     }
 
-    private static Table timeSeriesTable(List<MemoryRecord> matched, Aggregation.TimeSeries aggregation,
+    private Table timeSeriesTable(List<MemoryRecord> matched, Aggregation.TimeSeries aggregation,
             TimeRange timeRange) {
         Interval interval = aggregation.interval();
         List<Metric> metrics = aggregation.metrics();
-        Map<List<Object>, MetricAccumulator> buckets = new LinkedHashMap<>();
-        Map<List<Object>, MetricAccumulator> seriesTotals = new LinkedHashMap<>();
+        Map<List<Object>, Group> buckets = new LinkedHashMap<>();
+        Map<List<Object>, Group> seriesTotals = new LinkedHashMap<>();
         for (MemoryRecord record : matched) {
             long micros = record.timeMicros(timeRange.field()).orElseThrow();
             // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
             long bucket = Math.floorDiv(micros, interval.micros()) * interval.micros();
-            List<Object> dimensions = dimensionKey(record, aggregation.groupBy());
-            List<Object> key = new ArrayList<>(dimensions.size() + 1);
-            key.add(bucket);
-            key.addAll(dimensions);
-            buckets.computeIfAbsent(row(key), ignored -> new MetricAccumulator())
-                    .addAll(record, metrics);
-            seriesTotals.computeIfAbsent(dimensions, ignored -> new MetricAccumulator())
-                    .add(record, metrics.get(0));
+            group(buckets, List.of(bucket), record, aggregation.groupBy()).accumulator.addAll(record, metrics);
+            group(seriesTotals, List.of(), record, aggregation.groupBy()).accumulator.add(record, metrics.get(0));
         }
         Optional<Set<List<Object>>> keptSeries = keepTopSeries(aggregation, metrics, seriesTotals);
         List<List<Object>> rows = new ArrayList<>();
-        for (Map.Entry<List<Object>, MetricAccumulator> bucket : buckets.entrySet()) {
+        for (Map.Entry<List<Object>, Group> bucket : buckets.entrySet()) {
             List<Object> key = bucket.getKey();
-            List<Object> dimensions = key.subList(1, key.size());
-            if (keptSeries.isPresent() && !keptSeries.get().contains(dimensions)) {
+            if (keptSeries.isPresent() && !keptSeries.get().contains(key.subList(1, key.size()))) {
                 continue;
             }
-            List<Object> row = new ArrayList<>(key.size() + metrics.size());
-            row.add(bucketStart((Long) key.get(0)));
-            row.addAll(dimensions);
+            Object[] representative = bucket.getValue().representative;
+            List<Object> row = new ArrayList<>(representative.length + metrics.size());
+            row.add(bucketStart((Long) representative[0]));
+            for (int i = 1; i < representative.length; i++) {
+                row.add(representative[i]);
+            }
             for (Metric metric : metrics) {
-                row.add(bucket.getValue().value(metric));
+                row.add(bucket.getValue().accumulator.value(metric));
             }
             rows.add(row(row));
         }
@@ -411,18 +413,17 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return new Table(columns, rows);
     }
 
-    private static Table groupByTable(List<MemoryRecord> matched, Aggregation.GroupBy aggregation) {
+    private Table groupByTable(List<MemoryRecord> matched, Aggregation.GroupBy aggregation) {
         List<Metric> metrics = aggregation.metrics();
-        Map<List<Object>, MetricAccumulator> groups = new LinkedHashMap<>();
+        Map<List<Object>, Group> groups = new LinkedHashMap<>();
         for (MemoryRecord record : matched) {
-            groups.computeIfAbsent(dimensionKey(record, aggregation.fields()),
-                    ignored -> new MetricAccumulator()).addAll(record, metrics);
+            group(groups, List.of(), record, aggregation.fields()).accumulator.addAll(record, metrics);
         }
         List<List<Object>> rows = new ArrayList<>(groups.size());
-        for (Map.Entry<List<Object>, MetricAccumulator> group : groups.entrySet()) {
-            List<Object> row = new ArrayList<>(group.getKey());
+        for (Group group : groups.values()) {
+            List<Object> row = new ArrayList<>(Arrays.asList(group.representative));
             for (Metric metric : metrics) {
-                row.add(group.getValue().value(metric));
+                row.add(group.accumulator.value(metric));
             }
             rows.add(row(row));
         }
@@ -440,17 +441,66 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return new Table(columns, rows);
     }
 
+    /**
+     * 레코드가 속한 그룹을 찾거나 만들고, 대표값을 갱신한다.
+     *
+     * <p>그룹 키는 {@code prefix} + 차원마다의 {@link #groupKey 묶음 키}이고, 대표값은 같은 자리의 정규화된 원래 값 중
+     * 코드 포인트 순서로 가장 작은 것이다 (§3.16~3.17). 대표값을 "처음 만난 값"으로 두지 않는 이유: 훑는 순서가
+     * 엔진·실행마다 달라 비교 엔드포인트가 거짓 불일치를 낸다.
+     *
+     * @param prefix 차원 앞에 붙는 키(시계열의 버킷). 그대로 대표값 앞자리가 된다
+     */
+    private Group group(Map<List<Object>, Group> groups, List<Object> prefix, MemoryRecord record,
+            List<String> dimensions) {
+        List<Object> key = new ArrayList<>(prefix.size() + dimensions.size());
+        Object[] candidate = new Object[prefix.size() + dimensions.size()];
+        for (int i = 0; i < prefix.size(); i++) {
+            key.add(prefix.get(i));
+            candidate[i] = prefix.get(i);
+        }
+        for (int i = 0; i < dimensions.size(); i++) {
+            String dimension = dimensions.get(i);
+            // 값이 없는 차원은 null 칸으로 남는다. 응답 스키마가 null을 허용한다.
+            Optional<MemoryValue> value = record.value(dimension);
+            key.add(value.map(v -> groupKey(dimension, v)).orElse(null));
+            candidate[prefix.size() + i] = value.map(v -> representative(dimension, v)).orElse(null);
+        }
+        Group group = groups.computeIfAbsent(Collections.unmodifiableList(key), ignored -> new Group(candidate));
+        group.offer(candidate);
+        return group;
+    }
+
+    /**
+     * 집계 차원·고유값에서 값을 묶는 키. 문자열 계열은 비교 키(§3.13), 그 밖은 값 그대로다.
+     *
+     * <p>문자열 키를 {@link TextKey}로 감싸는 이유: IP처럼 텍스트로 담기는 다른 타입의 값과 섞여도 같은 키가 되지 않게.
+     */
+    private Object groupKey(String field, MemoryValue value) {
+        return switch (value.type()) {
+            case STRING, COUNTRY -> new TextKey(StringEquality.of(fields, field).key(value.type(), value.stringValue()));
+            default -> value.scalar();
+        };
+    }
+
+    /** 대표값 후보. 문자열 계열은 정규화만 적용한 원래 철자다 (§3.17). */
+    private Object representative(String field, MemoryValue value) {
+        return switch (value.type()) {
+            case STRING, COUNTRY -> StringEquality.of(fields, field).normalized(value.type(), value.stringValue());
+            default -> value.scalar();
+        };
+    }
+
     /** {@code limit}이 있으면 첫 지표 기준 상위 계열만 남긴다 (aggregation.schema.json TimeSeries.limit). */
     private static Optional<Set<List<Object>>> keepTopSeries(Aggregation.TimeSeries aggregation,
-            List<Metric> metrics, Map<List<Object>, MetricAccumulator> seriesTotals) {
+            List<Metric> metrics, Map<List<Object>, Group> seriesTotals) {
         if (aggregation.groupBy().isEmpty() || aggregation.limit().isEmpty()) {
             return Optional.empty();
         }
         int limit = aggregation.limit().get();
-        List<Map.Entry<List<Object>, MetricAccumulator>> series = new ArrayList<>(seriesTotals.entrySet());
+        List<Map.Entry<List<Object>, Group>> series = new ArrayList<>(seriesTotals.entrySet());
         Metric first = metrics.get(0);
-        series.sort((left, right) -> compareScalars(right.getValue().value(first),
-                left.getValue().value(first)));
+        series.sort((left, right) -> compareScalars(right.getValue().accumulator.value(first),
+                left.getValue().accumulator.value(first)));
         Set<List<Object>> kept = new LinkedHashSet<>();
         for (int i = 0; i < series.size() && i < limit; i++) {
             kept.add(series.get(i).getKey());
@@ -497,7 +547,10 @@ public final class InMemoryQueryEngine implements QueryEngine {
         });
     }
 
-    /** 집계 표의 값 비교. {@code null}(값 없는 차원)은 가장 작다. */
+    /**
+     * 집계 표의 값 비교. {@code null}(값 없는 차원)은 가장 작다. 문자열은 대표값의 코드 포인트 순서다 (§3.17) —
+     * 저장소 엔진의 바이트 순서와 같게 {@link String#compareTo}(UTF-16 순서)를 쓰지 않는다.
+     */
     private static int compareScalars(Object left, Object right) {
         if (left == null || right == null) {
             return Boolean.compare(left != null, right != null);
@@ -508,27 +561,18 @@ public final class InMemoryQueryEngine implements QueryEngine {
         if (left instanceof Boolean leftFlag && right instanceof Boolean rightFlag) {
             return Boolean.compare(leftFlag, rightFlag);
         }
-        return left.toString().compareTo(right.toString());
+        return StringEquality.codePointCompare(left.toString(), right.toString());
     }
 
     /**
      * 집계 결과 행 하나를 불변으로 감싼다.
      *
      * <p>{@code List.of}·{@code List.copyOf}를 쓰지 않는 이유: 값이 없는 차원은 null 칸으로 남고
-     * (아래 {@code dimensionKey}) 그 둘은 null 요소를 거절한다. 응답 스키마는 null을 허용한다
+     * (위 {@code group}) 그 둘은 null 요소를 거절한다. 응답 스키마는 null을 허용한다
      * (spec/openapi/data-query.yaml {@code StatsResult.rows}).
      */
     private static List<Object> row(List<Object> values) {
         return Collections.unmodifiableList(new ArrayList<>(values));
-    }
-
-    private static List<Object> dimensionKey(MemoryRecord record, List<String> dimensions) {
-        List<Object> key = new ArrayList<>(dimensions.size());
-        for (String dimension : dimensions) {
-            // 값이 없는 차원은 null 칸으로 남는다. 응답 스키마가 null을 허용한다.
-            key.add(record.value(dimension).map(MemoryValue::scalar).orElse(null));
-        }
-        return Collections.unmodifiableList(key);
     }
 
     private static String bucketStart(long micros) {
@@ -566,13 +610,38 @@ public final class InMemoryQueryEngine implements QueryEngine {
     private record Table(List<ResultColumn> columns, List<List<Object>> rows) {
     }
 
+    /** 문자열 계열의 묶음 키(비교 키). */
+    private record TextKey(String key) {
+    }
+
+    /** 집계 그룹 하나: 대표값과 지표. */
+    private final class Group {
+
+        private final Object[] representative;
+        private final MetricAccumulator accumulator = new MetricAccumulator();
+
+        Group(Object[] first) {
+            this.representative = first.clone();
+        }
+
+        /** 같은 그룹의 다른 철자를 보면 코드 포인트 순서로 더 작은 쪽을 대표로 둔다 (§3.17). */
+        void offer(Object[] candidate) {
+            for (int i = 0; i < candidate.length; i++) {
+                if (candidate[i] instanceof String text && representative[i] instanceof String current
+                        && StringEquality.codePointCompare(text, current) < 0) {
+                    representative[i] = text;
+                }
+            }
+        }
+    }
+
     /**
      * 지표 누적기.
      *
-     * <p>{@code distinct_count}는 값을 모아서 센다. 근사 알고리즘을 쓰지 않는다 — 기준 구현은 정답이
+     * <p>{@code distinct_count}는 묶음 키를 모아서 센다(§3.18). 근사 알고리즘을 쓰지 않는다 — 기준 구현은 정답이
      * 목표다(§6.3). 그래서 {@code exactDistinctCount} capability가 true다.
      */
-    private static final class MetricAccumulator {
+    private final class MetricAccumulator {
 
         private long count;
         private long integerSum;
@@ -600,9 +669,12 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 case SUM -> record.value(metric.field().orElseThrow())
                         .filter(MemoryValue::numeric)
                         .ifPresent(this::addToSum);
-                case DISTINCT_COUNT -> record.value(metric.field().orElseThrow()).ifPresent(value ->
-                        distinct.computeIfAbsent(metric.columnName(), ignored -> new LinkedHashSet<>())
-                                .add(value.scalar()));
+                case DISTINCT_COUNT -> {
+                    String field = metric.field().orElseThrow();
+                    record.value(field).ifPresent(value ->
+                            distinct.computeIfAbsent(metric.columnName(), ignored -> new LinkedHashSet<>())
+                                    .add(groupKey(field, value)));
+                }
             }
         }
 

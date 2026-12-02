@@ -9,6 +9,7 @@ import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
+import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import java.io.IOException;
 import java.io.InputStream;
 import java.net.URLDecoder;
@@ -47,11 +48,13 @@ final class ApiHandler implements HttpHandler {
     private final QueryApi api;
     private final OpsApi ops;
     private final int maxRequestBytes;
+    private final StreamAbortCounter aborts;
 
-    ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes) {
+    ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts) {
         this.api = api;
         this.ops = ops;
         this.maxRequestBytes = maxRequestBytes;
+        this.aborts = aborts;
     }
 
     @Override
@@ -68,7 +71,8 @@ final class ApiHandler implements HttpHandler {
         try {
             body = readBody(exchange);
         } catch (BodyTooLargeException e) {
-            sink.send(api.badRequest(headersOnly, "요청 본문이 상한(" + maxRequestBytes + "바이트)을 넘었다"));
+            // 413(common.yaml §7). 남은 본문은 읽지 않는다 — HttpServer가 응답 뒤 남은 입력을 조금만 비우고 연결을 닫는다.
+            sink.send(api.payloadTooLarge(headersOnly, maxRequestBytes));
             return;
         } catch (CharacterCodingException e) {
             sink.send(api.badRequest(headersOnly, "요청 본문이 UTF-8이 아니다"));
@@ -89,8 +93,12 @@ final class ApiHandler implements HttpHandler {
             // 응답을 이미 내보내기 시작한 뒤의 실패다(H4 결정 2). 응답을 정상 종료하면 클라이언트가 잘린 JSON을
             // 완결된 응답으로 받는다. 그래서 마지막 조각을 보내지 않고 예외를 HttpServer로 올린다 — HttpServer는
             // 핸들러 예외를 받으면 연결을 닫는다. 원인 메시지는 로그에 쓰지 않는다(입력·내부 정보가 섞일 수 있다).
-            LOG.log(System.Logger.Level.WARNING, "응답 중단, 연결을 끊는다: request_id={0}, type={1}, 원인={2}",
-                    e.requestId(), e.problemType(), e.getCause() == null ? "-" : e.getCause().getClass().getName());
+            // 서버 쪽 실패만 query.stream_aborted_total에 센다(클라이언트가 먼저 끊은 것은 세지 않는다, ops-metrics.yaml).
+            aborts.record(e);
+            LOG.log(System.Logger.Level.WARNING,
+                    "응답 중단, 연결을 끊는다: request_id={0}, type={1}, engine={2}, server_failure={3}, 원인={4}",
+                    e.requestId(), e.problemType(), e.engine().orElse("-"), e.serverFailure(),
+                    e.getCause() == null ? "-" : e.getCause().getClass().getName());
             throw new IOException("응답 중단: request_id=" + e.requestId(), e);
         }
         sink.finish();
@@ -153,14 +161,17 @@ final class ApiHandler implements HttpHandler {
                 LOG.log(System.Logger.Level.DEBUG, "Content-Length를 숫자로 읽지 못했다. 읽은 양으로 판단한다");
             }
         }
-        byte[] bytes;
-        try (InputStream in = exchange.getRequestBody()) {
-            // 상한 + 1바이트까지만 읽는다. 선언 없이(chunked) 큰 본문을 보내도 힙에 상한 이상 올리지 않는다.
-            bytes = in.readNBytes(maxRequestBytes + 1);
-        }
+        InputStream in = exchange.getRequestBody();
+        // 상한 + 1바이트까지만 읽는다. 선언 없이(chunked) 큰 본문을 보내도 힙에 상한 이상 올리지 않는다.
+        byte[] bytes = in.readNBytes(maxRequestBytes + 1);
         if (bytes.length > maxRequestBytes) {
+            // 여기서 스트림을 닫지 않는다. JDK HttpServer는 요청 스트림을 닫을 때 남은 본문을 비우느라(최대 64 KiB)
+            // 클라이언트를 기다리므로, 413을 보내기도 전에 막힌다. 응답을 보낸 뒤 exchange를 닫을 때 비우고, 다 비우지
+            // 못하면 연결을 닫는다 — 본문을 끝까지 읽지 않는다(common.yaml §7).
             throw new BodyTooLargeException();
         }
+        // 상한보다 적게 읽혔으면 이미 끝에 닿았다. 닫아도 기다리지 않는다.
+        in.close();
         // 깨진 UTF-8을 대체 문자로 바꾸지 않고 거절한다. 바꾸면 사용자가 보낸 것과 다른 질의가 실행된다.
         return StandardCharsets.UTF_8.newDecoder()
                 .onMalformedInput(CodingErrorAction.REPORT)
@@ -169,7 +180,7 @@ final class ApiHandler implements HttpHandler {
                 .toString();
     }
 
-    /** 본문이 상한을 넘었다. 응답은 400 {@code common.bad-request}다(README §3). */
+    /** 본문이 상한을 넘었다. 응답은 413 {@code common.payload-too-large}다(common.yaml §7, S4). */
     private static final class BodyTooLargeException extends Exception {
         private static final long serialVersionUID = 1L;
 

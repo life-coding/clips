@@ -62,7 +62,7 @@ final class SnapshotAssembler {
         out.put("resources", new JsonArray(resources(usable)));
         mergeScalars(sections(usable, "io")).ifPresent(value -> out.put("io", value));
         mergeScalars(sections(usable, "latency")).ifPresent(value -> out.put("latency", value));
-        // query(QueryMetrics)는 내지 않는다: server의 질의 지표를 재는 곳이 아직 없다(H6 결과 절 남은 문제).
+        query(usable).ifPresent(value -> out.put("query", value));
         return out.build();
     }
 
@@ -160,6 +160,19 @@ final class SnapshotAssembler {
             items.addAll(array(scrape.metrics().orElseThrow(), name));
         }
         return items;
+    }
+
+    /**
+     * 질의 지표(S4). v0에서 질의를 실행하는 프로세스는 server 하나이므로 server의 묶음을 그대로 옮긴다. 다른 프로세스가
+     * 같은 묶음을 내도 섞지 않는다 — 합치는 규칙(엔진별 몫을 어떻게 더할지)이 명세에 없다.
+     */
+    private static Optional<JsonObject> query(List<Scrape> usable) {
+        for (Scrape scrape : usable) {
+            if (ScrapeTarget.SERVER_PROCESS.equals(scrape.target().process())) {
+                return scrape.metrics().orElseThrow().find("query").map(JsonObject.class::cast);
+            }
+        }
+        return Optional.empty();
     }
 
     private static List<JsonObject> sections(List<Scrape> usable, String name) {
