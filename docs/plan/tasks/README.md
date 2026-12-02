@@ -39,7 +39,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | 완료 | #81 #83 #85 #86 #87 |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
 | [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
-| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 패키지 완료(#91), VM 측정 대기 | #91 |
+| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 패키지 완료(#91), WSL 1차 측정(하루치) 대기 | #91 |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
@@ -121,7 +121,7 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 
 ### 4. 측정 환경
 
-**결정(2026-12-02, 사람):** 1차 측정은 lead PC의 **Hyper-V VM 4c/16G + SATA HDD 단일 디스크**(S 프로파일 VM으로 인정), 판정용은 **어플라이언스**에서 사람이 같은 측정 패키지로 돌린다. 자세한 것은 [I1](I1.md).
+**결정(2026-12-02, 사람):** 1차 측정은 lead PC의 **Hyper-V VM 4c/16G + SATA HDD 단일 디스크**(S 프로파일 VM으로 인정), 판정용은 **어플라이언스**에서 사람이 같은 측정 패키지로 돌린다. **변경(2026-12-03, 사람):** Hyper-V VM이 없어 1차 측정은 **WSL(Ubuntu-24.04, 12c/31G, 기본 디스크)**에서 하루치(`D3_SPANS="1"`)만 재고 최종 결과로 쓴다. 절대값은 경향용, 판정용은 어플라이언스. 자세한 것은 [I1](I1.md).
 
 
 현재 측정값은 전부 **macOS / Apple M5 / APFS SSD** 기준이다. 운영 대상은 **SATA HDD RAID 5 어플라이언스**다.
