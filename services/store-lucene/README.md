@@ -1,4 +1,147 @@
 # store-lucene (PoC)
 
-Journal을 읽어 Lucene에 저장하고 조회 API를 제공한다. ClickHouse와의 비교용이다 (docs/architecture.md §5.3, 흐름 G).
-PoC 결과에 따라 유지하거나 제거한다.
+Journal을 읽어 Lucene에 저장하고, **원격 QueryEngine 프로토콜**로 조회를 연다. ClickHouse와의 비교용이다
+(docs/architecture.md §5.3, 흐름 G, 작업 [G1](../../docs/plan/tasks/G1.md)). PoC 결과에 따라 유지하거나 제거한다.
+
+```
+Journal(received) ─▶ ConsumerRunner(C3) ─▶ LuceneStoreWriter ─▶ Lucene 색인 ◀─ LuceneEngine ◀─ QueryServer
+                                                                                  ▲ HTTP /internal/query/*
+server(data-query) ─ RemoteQueryEngine(name=lucene) ──────────────────────────────┘  (spec/openapi/remote-query.yaml)
+```
+
+server는 Lucene 색인을 직접 열지 않는다(query-engine.md §9). server 쪽 어댑터는
+`services/server/data-query`의 `dev.clipsplatform.data.query.engine.remote.RemoteQueryEngine`이다.
+
+## 실행
+
+```bash
+./gradlew :services:store-lucene:installDist
+services/store-lucene/build/install/store-lucene/bin/store-lucene \
+  --data.journal.primary_root=/dev/shm/journal \
+  --data.journal.spill_root=/var/lib/journal \
+  --data.store.lucene.index_dir=/var/lib/store-lucene/index
+```
+
+| 키 | 기본값 | 뜻 |
+|---|---|---|
+| `data.journal.primary_root` | (필수) | Journal primary 루트 |
+| `data.journal.spill_root` | 없음 | Journal spill 루트 |
+| `data.store.lucene.index_dir` | (필수) | 색인 디렉터리 |
+| `data.store.lucene.bind` | `127.0.0.1` | 조회 API 바인딩 주소. **루프백이 아니면 시작 로그에 경고**한다 — 이 API는 테넌트를 요청 본문으로 받아 믿으므로 외부에 열리면 테넌트 위조가 된다(remote-query.yaml "보안") |
+| `data.store.lucene.port` | `9201` | 조회 API와 `GET /internal/metrics` 포트 |
+| `data.store.lucene.retention` | `P30D` | 보관 기간(`event_time` 기준) |
+| `data.store.lucene.refresh_interval` | `PT1S` | 근실시간 새로 고침 주기(검색 가능 지연의 하한) |
+| `data.store.lucene.query_threads` | `16` | 조회 요청 처리 스레드 |
+
+### server 쪽 조립 (H4가 쓰는 공개 API)
+
+```java
+// 패키지 dev.clipsplatform.data.query.engine.remote (services/server/data-query)
+RemoteQueryEngine lucene = new RemoteQueryEngine(
+        RemoteEngineConfig.of("lucene", URI.create("http://127.0.0.1:9201")));   // 기본값으로 채운 설정
+new QueryEngineRegistry(List.of(clickHouseEngine, lucene));
+// 종료 때 lucene.close() — HTTP 클라이언트와 마감 감시 스레드를 닫는다
+```
+
+| `RemoteEngineConfig` 항목 | 기본값 | 뜻 |
+|---|---|---|
+| `name` | (필수) | 엔진 이름. 원격이 알리는 이름과 다르면 `available()=false` |
+| `baseUri` | (필수) | 저장소 프로세스 주소. v0는 루프백 |
+| `connectTimeout` | 2초 | 연결 상한 |
+| `timeoutGrace` | 1초 | 어댑터 마감 = `ctx.timeout()` + 이 값 (T.2) |
+| `probeTimeout` / `probeInterval` | 2초 / 2초 | `GET /internal/query/engine` 상한·재조회 주기. `available()`은 요청마다 불리므로 결과를 이 주기만큼 캐시한다 |
+
+설정 키 이름(예: `data.query.engines.lucene.url`)은 조립(H4)이 정한다. 원격이 응답하지 않아도 엔진은 등록해 두면
+요청 시 `engine-unavailable`(503)로 거절된다 — 시작 순서에 묶이지 않는다.
+
+## 저장 (`LuceneStoreWriter`, 이름 `lucene`)
+
+| 항목 | 정한 것 |
+|---|---|
+| 필드 매핑 | `FieldCatalog` — field_id → (이름, 타입)을 **스키마 생성물만**으로 만든다(`FieldIds.MODEL_FIELDS`, `Parsers.columnsOf`의 칸과 `raw.<칸>`). 장비·모듈 이름 분기 없음(ADR-0009) |
+| Lucene 필드 이름 | `<타입 접두어>.<이름>` (`s.` string, `c.` country, `p.` ip, `i.` int32·int64, `t.` timestamp, `b.` bool, `d.` double, `sl.`·`il.` 목록) + `lc.<이름>`(부분 일치용 소문자). 이름 하나가 모듈마다 다른 타입이어도 값이 섞이지 않는다 |
+| 행 값 | `_src`(저장 필드, 이름·원래 타입·값 묶음)와 `_raw`(원본 바이트) |
+| **(stream, offset) — W2** | 문서마다 **`_offset`**(LongPoint + NumericDocValues, 스트림은 `received` 하나), 커밋 사용자 데이터 **`received.next_offset`**(이 커밋까지 지속된 다음 offset) |
+| 멱등 | `idempotent=true`. 이미 넣은 offset보다 앞의 레코드는 넣지 않는다(문서마다 삭제-후-추가를 하지 않는다). 강제 종료되면 커밋되지 않은 문서는 사라지고 런너가 커밋 지점부터 다시 준다 |
+| `durableNextOffset` | 버퍼형. `write`는 커밋된 위치를, `flush`(Lucene commit)가 올린 위치를 돌려준다. 런너가 이번 실행에서 넘겨준 위치보다 크게 알리지 않는다 |
+| `readAfterWrite` | false. 새로 고침(주기 또는 커밋) 뒤에 조회된다 |
+| 테넌트 | 문서마다 `_tenant`·`_site`(IntPoint). `tenant_id`는 질의 이름 공간에 두지 않는다 |
+| 거절(PARTIAL) | 스키마가 모르는 field_id, 스키마와 다른 값 타입, 한 레코드에 같은 이름 두 번, Lucene 용어 상한(32766바이트) 초과, **목록 필드(아래)** |
+| 보관 | `event_time < now - retention`을 질의로 지운다. 한 번에 끝나므로 `more=false`. `deletedBytes`는 **추정값**(색인 크기 × 지운 비율) |
+
+**목록 필드(`str_list`, `i64_list`) — 미지원(C4 대기):** Journal Java reader의 `FieldCursor`에 목록 접근자가 아직 없다.
+값을 버리고 넣으면 조용한 유실이므로 **레코드째 PARTIAL로 거절**한다(이유: `DocumentBuilder.LIST_UNSUPPORTED`).
+질의 쪽(필터·행 출력)은 목록 타입을 이미 다룬다. C4가 병합되면 `DocumentBuilder`의 `TODO(C4)`만 채운다.
+
+## 조회 (`LuceneEngine` + `QueryServer`)
+
+| §3 | 구현 |
+|---|---|
+| 3.1·3.2 | 모든 질의에 `_tenant` 정확 일치, `site_ids`가 있으면 `_site` 집합 — `ctx`에서만 온다 |
+| 3.3 | `t.<time_range.field>`의 `[from, to)` 범위. 서버는 IR을 다시 읽고 검증한다(`IrReader` + `QueryValidator`) |
+| 3.4 | `min(limit, max_rows)`. 실행 상한에 걸리면 `truncated` |
+| 3.5 | `scannedRows` = **질의가 방문한 문서 수**(테넌트·시간·필터에 모두 맞은 문서). 넘으면 행을 내보내기 전에 거절(`limit: max_scanned_rows`) |
+| 3.6 | 요청마다 검색기에 `QueryTimeout`, 수집 중에도 1024건마다 확인. 서버는 요청 수신 시각부터 잰다(T.1) |
+| 3.7 | 정렬 키·문서 번호만 모으고(limit+1개) 행은 한 건씩 읽어 스트림에 쓴다 |
+| 3.8 | 목록 필드·타입이 정해지지 않은 이름의 정렬·집계는 `unsupported-capability` |
+| 3.9 | `fromRollup`은 언제나 비어 있다(롤업 없음) |
+
+- 커서: 마지막 행의 정렬 값 + 질의 지문(`time_range`·`filter`·`sort`). 마지막 정렬 키는 언제나 `_offset` 오름차순이라 유일하다(§4.6). 테넌트는 커서에 넣지 않는다.
+- 스트림: 첫 행이 준비될 때 200을 연다 — 그 전의 거절은 problem 응답(S.2). 1024행마다 버퍼를 비워 연결 끊김을 알아채고 읽기를 멈춘다(S.5).
+- 지표(`GET /internal/metrics`, 1초마다 미리 계산): `stages[store_insert]`, `consumers[store]`, `io.store_disk_used_bytes`, `io.store_merges_running`, `io.bytes_per_event`, `io.retention_*`, `latency.recv_to_searchable_p50_ms/_p95_ms`(새로 고침 때 표본), `resources`(JVM). 모르는 값은 `null`.
+
+### capability
+
+| 항목 | 값 |
+|---|---|
+| filter_ops | 14개 전부 |
+| aggregation_kinds | 5개 전부 |
+| metric_ops | count, sum, distinct_count |
+| intervals | 기준 구현과 같은 14개 |
+| exact_distinct_count | **true** (HashSet. 메모리 상한을 넘으면 근사로 바꾸지 않고 `limit-exceeded`/`max_bytes`) |
+| case_sensitive_match | true |
+| reports_scanned_rows | true (뜻은 위 3.5) |
+| has_rollups | false |
+| stores_raw / cursor_paging | true / true |
+
+### Q1~Q12 (Lucene)
+
+`InMemoryParityTest`가 `spec/ir/examples/` 16개를 기준 구현과 **직접·원격 두 경로로** 대조한다.
+
+| ID | Lucene | 비고 |
+|---|---|---|
+| Q1 | ✅ | 커서 이어 읽기 포함 |
+| Q2 | ✅ | |
+| Q3 | ✅ | IP는 17바이트 키(주소군 + 주소). IPv4와 IPv4-mapped IPv6는 다르다 |
+| Q4 | ✅ | `contains`는 용어 사전 전체를 훑는다(와일드카드 `*x*`) — `warnings`에 적는다(§5.2) |
+| Q5 | ✅ | |
+| Q6 | ✅ | 정렬 키만 limit+1개 모으고 행은 스트리밍. 10만 건이면 정렬 키 10만 개가 힙에 있다 |
+| Q7·Q9·Q10 | ✅ | |
+| Q8 | ✅ | |
+| Q11 | ✅ | 부하 측정은 I1 |
+| Q12 | ✅ | JOIN 없음(IR 한계) |
+
+## 기준 구현과 일부러 다른 점 · 알려진 한계
+
+| # | 내용 |
+|---|---|
+| 1 | 문자열 순서: Lucene은 UTF-8 바이트 순서, 기준 구현은 Java UTF-16 순서. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다 |
+| 2 | 정렬에서 "값 없음"은 `Long.MIN_VALUE`·`-Infinity`로 둔다. 실제로 그 값을 가진 문서와는 offset 순서로 섞인다 |
+| 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json에 15개, 예: `direction`, `duration`, AIPS의 장비 칸 `device_id`): 필터는 모든 타입을 본다. 정렬·집계는 공통·카테고리 필드면 그 타입만 쓰고(이름 해석 순서, schema/README.md §7), 다른 이름은 미지원. **원격 스트림은 한 스트림에서 타입을 다시 선언할 수 없어(remote-query.yaml v0) 앞 행과 다른 타입의 값을 빼고 `warnings`에 적는다** — spec 결정 필요 |
+| 4 | AIPS `Aips_Event`의 장비 칸 `device_id`(string)는 헤더 `device_id`(int64)와 이름이 같아 한 레코드에 두 번 나온다 → 레코드 거절. 어차피 같은 모듈에 목록 칸이 있어 C4 전에는 거절된다 — 스키마(A) 결정 필요 |
+
+## 명령
+
+```bash
+./gradlew :services:store-lucene:test
+./gradlew :services:store-lucene:build      # SpotBugs 포함
+```
+
+## 의존성
+
+| 라이브러리 | 라이선스 | 이유 |
+|---|---|---|
+| `org.apache.lucene:lucene-core:10.6.0` | Apache-2.0 | 비교 대상 저장소 자체. core만 쓴다(Java 21 바이트코드라 release 21과 맞다) |
+| `com.github.spotbugs:spotbugs-annotations:4.10.5` (compileOnly) | LGPL-2.1 | journal:java가 단 애너테이션을 javac가 읽게(-Werror), 의도적 공유에 이유를 적는 데. 런타임에 들어가지 않는다 |
+
+HTTP 서버·클라이언트는 JDK 내장(`com.sun.net.httpserver`, `java.net.http`)이다.

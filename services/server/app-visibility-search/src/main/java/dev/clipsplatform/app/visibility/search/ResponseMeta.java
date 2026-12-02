@@ -29,6 +29,8 @@ import java.util.OptionalLong;
  * @param limitApplied 실제로 적용된 행 수 상한. 집계에는 뜻이 없어 비어 있다
  * @param warnings 거절은 아니지만 알려야 하는 사항
  * @param requestId 응답 헤더 {@code X-Request-Id}와 같은 값
+ * @param storeTookMillis 저장소 프로세스 안에서 잰 실행 시간. 원격 엔진만 안다. 모르면 비어 있고 응답에서
+ *     생략한다 (spec/openapi/data-query.yaml {@code store_took_ms}: "null이거나 생략")
  */
 record ResponseMeta(
         String engine,
@@ -39,7 +41,8 @@ record ResponseMeta(
         boolean truncated,
         OptionalLong limitApplied,
         List<String> warnings,
-        String requestId) {
+        String requestId,
+        OptionalLong storeTookMillis) {
 
     ResponseMeta {
         warnings = List.copyOf(warnings);
@@ -54,7 +57,8 @@ record ResponseMeta(
         SearchOutcome outcome = execution.outcome();
         return new ResponseMeta(execution.engine(), execution.engineDefaultUsed(), outcome.tookMillis(),
                 outcome.scannedRows(), returnedRows, outcome.truncated(),
-                OptionalLong.of(execution.limitApplied()), outcome.warnings(), requestId);
+                OptionalLong.of(execution.limitApplied()), outcome.warnings(), requestId,
+                outcome.storeTookMillis());
     }
 
     /** 집계 실행의 meta. 집계는 표 하나를 돌려주므로 행 수 상한이 뜻이 없다. */
@@ -62,7 +66,7 @@ record ResponseMeta(
         AggregationOutcome outcome = execution.outcome();
         return new ResponseMeta(execution.engine(), execution.engineDefaultUsed(), outcome.tookMillis(),
                 outcome.scannedRows(), outcome.rows().size(), outcome.truncated(), OptionalLong.empty(),
-                outcome.warnings(), requestId);
+                outcome.warnings(), requestId, outcome.storeTookMillis());
     }
 
     /** {@code SearchMeta}로 쓴다. */
@@ -99,6 +103,10 @@ record ResponseMeta(
         writer.name("engine").writeString(engine);
         writer.name("engine_default_used").writeBool(engineDefaultUsed);
         writer.name("took_ms").writeNumber(tookMillis);
+        // 모르면 생략한다. 프로세스 안 엔진(memory·clickhouse 등)의 응답 모양을 바꾸지 않기 위해서다.
+        if (storeTookMillis.isPresent()) {
+            writer.name("store_took_ms").writeNumber(storeTookMillis.getAsLong());
+        }
         writeOptional(writer, "scanned_rows", scannedRows);
         writer.name("returned_rows").writeNumber(returnedRows);
         writer.name("truncated").writeBool(truncated);

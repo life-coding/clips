@@ -1,0 +1,256 @@
+package dev.clipsplatform.data.lucene;
+
+// 색인 디렉터리 하나: IndexWriter(쓰기), SearcherManager(근실시간 읽기), 커밋 지점의 Journal offset.
+// 저장(LuceneStoreWriter)과 조회(LuceneEngine)가 같은 인스턴스를 나눠 쓴다 — 조회가 커밋을 기다리지 않고
+// 자기 색인을 바로 읽는 것이 원격 조회 결정의 근거 중 하나다(docs/plan/tasks/S2.md).
+
+import java.io.Closeable;
+import java.io.IOException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.Map;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import org.apache.lucene.document.Document;
+import org.apache.lucene.index.ConcurrentMergeScheduler;
+import org.apache.lucene.index.IndexWriter;
+import org.apache.lucene.index.IndexWriterConfig;
+import org.apache.lucene.search.IndexSearcher;
+import org.apache.lucene.search.Query;
+import org.apache.lucene.search.SearcherFactory;
+import org.apache.lucene.search.SearcherManager;
+import org.apache.lucene.store.Directory;
+import org.apache.lucene.store.FSDirectory;
+
+/**
+ * Lucene 색인 하나. 스레드 안전하다: 쓰기는 소비자 스레드 하나가, 읽기는 여러 요청 스레드가, 새로 고침은 전용
+ * 스레드가 한다(IndexWriter·SearcherManager가 동시 사용을 허용한다).
+ *
+ * <p>{@link #close()}는 커밋하지 않는다. 지속은 {@link #commit(long)}만 한다 — 커밋되지 않은 것은 프로세스가
+ * 죽은 것과 같이 다루어 Journal에서 다시 받는다(store-writer.md §4).
+ */
+final class LuceneIndex implements Closeable {
+
+    /** 커밋 사용자 데이터의 키: 이 커밋까지 지속된 received 스트림의 다음 offset (W2). */
+    static final String COMMIT_NEXT_OFFSET = "received.next_offset";
+
+    private static final System.Logger LOG = System.getLogger(LuceneIndex.class.getName());
+
+    private final Directory directory;
+    private final IndexWriter writer;
+    private final ConcurrentMergeScheduler merges;
+    private final SearcherManager searchers;
+    private final ScheduledExecutorService refresher;
+    private final SearchableLatency latency = new SearchableLatency();
+    private final long committedAtOpen;
+
+    private LuceneIndex(Directory directory, IndexWriter writer, ConcurrentMergeScheduler merges,
+            Duration refreshInterval) throws IOException {
+        this.directory = directory;
+        this.writer = writer;
+        this.merges = merges;
+        this.committedAtOpen = readCommittedNextOffset(writer);
+        this.searchers = new SearcherManager(writer, new SearcherFactory());
+        this.refresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "lucene-refresh");
+            thread.setDaemon(true);
+            return thread;
+        });
+        long periodMillis = Math.max(1L, refreshInterval.toMillis());
+        refresher.scheduleWithFixedDelay(this::refreshQuietly, periodMillis, periodMillis, TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * 디렉터리를 연다. 없으면 만든다. 마지막 커밋 상태로 시작한다(커밋되지 않은 것은 없다).
+     *
+     * @param path 색인 디렉터리
+     * @param refreshInterval 근실시간 새로 고침 주기. 검색 가능 지연의 하한이다
+     * @throws IOException 열 수 없다(잠금이 이미 잡혀 있으면 다른 프로세스가 쓰는 중이다)
+     */
+    static LuceneIndex open(Path path, Duration refreshInterval) throws IOException {
+        Directory directory = FSDirectory.open(path);
+        try {
+            ConcurrentMergeScheduler merges = new ConcurrentMergeScheduler();
+            IndexWriterConfig config = new IndexWriterConfig()
+                    .setOpenMode(IndexWriterConfig.OpenMode.CREATE_OR_APPEND)
+                    .setMergeScheduler(merges)
+                    // 커밋은 store-writer의 flush가 정한다. 닫을 때 몰래 커밋하면 지속 위치가 어긋난다.
+                    .setCommitOnClose(false);
+            IndexWriter writer = new IndexWriter(directory, config);
+            return new LuceneIndex(directory, writer, merges, refreshInterval);
+        } catch (IOException | RuntimeException e) {
+            directory.close();
+            throw e;
+        }
+    }
+
+    private static long readCommittedNextOffset(IndexWriter writer) {
+        Iterable<Map.Entry<String, String>> data = writer.getLiveCommitData();
+        if (data == null) {
+            return 0L;
+        }
+        for (Map.Entry<String, String> entry : data) {
+            if (COMMIT_NEXT_OFFSET.equals(entry.getKey())) {
+                return Long.parseLong(entry.getValue());
+            }
+        }
+        return 0L;
+    }
+
+    /** 연 시점의 마지막 커밋이 지속한 다음 offset. 처음이면 0. */
+    long committedNextOffsetAtOpen() {
+        return committedAtOpen;
+    }
+
+    void add(Document doc, long recvTimeMicros) throws IOException {
+        writer.addDocument(doc);
+        latency.added(recvTimeMicros);
+    }
+
+    /** 아직 지속되지 않은 변경이 있는가. */
+    boolean hasUncommittedChanges() {
+        return writer.hasUncommittedChanges();
+    }
+
+    /**
+     * 지금까지 넣은 것을 지속시키고 지속 위치를 기록한다. 끝나면 새로 고쳐 바로 조회되게 한다.
+     *
+     * @param nextOffset 이 커밋까지 넣은 레코드의 다음 offset
+     */
+    void commit(long nextOffset) throws IOException {
+        writer.setLiveCommitData(Map.of(COMMIT_NEXT_OFFSET, Long.toString(nextOffset)).entrySet());
+        writer.commit();
+        refresh();
+    }
+
+    /** 조건에 맞는 문서를 지운다(다음 커밋에 지속). */
+    void delete(Query query) throws IOException {
+        writer.deleteDocuments(query);
+    }
+
+    /** 근실시간 검색기. 반드시 {@link #release}로 돌려준다. */
+    IndexSearcher acquire() throws IOException {
+        return searchers.acquire();
+    }
+
+    void release(IndexSearcher searcher) throws IOException {
+        searchers.release(searcher);
+    }
+
+    /** 새로 고친다. 새로 보이게 된 문서의 수신 → 검색 가능 지연을 기록한다. */
+    void refresh() throws IOException {
+        long pending = latency.beginRefresh();
+        searchers.maybeRefreshBlocking();
+        latency.endRefresh(pending);
+    }
+
+    private void refreshQuietly() {
+        try {
+            refresh();
+        } catch (IOException | RuntimeException e) {
+            // 주기 작업이 예외로 끝나면 스케줄러가 다시 부르지 않는다. 남기고 다음 주기에 다시 한다.
+            LOG.log(System.Logger.Level.WARNING, "색인 새로 고침 실패", e);
+        }
+    }
+
+    /** 수신 → 검색 가능 지연 표본. */
+    SearchableLatency latency() {
+        return latency;
+    }
+
+    /** 색인 파일 크기의 합. 지표 주기 작업이 부른다(요청마다 부르지 않는다). */
+    long diskUsedBytes() throws IOException {
+        long total = 0;
+        for (String file : directory.listAll()) {
+            try {
+                total += directory.fileLength(file);
+            } catch (java.nio.file.NoSuchFileException e) {
+                // 병합이 끝나 방금 지운 파일이다. 지금 쓰는 디스크가 아니므로 세지 않는다.
+                continue;
+            }
+        }
+        return total;
+    }
+
+    /** 진행 중인 병합 수. */
+    int mergesRunning() {
+        return merges.mergeThreadCount();
+    }
+
+    /** 색인의 문서 수(지운 것 제외, 새로 고침 전 것 포함). */
+    long docCount() {
+        return writer.getDocStats().numDocs;
+    }
+
+    /** 데이터 디렉터리를 커밋하지 않고 닫는다. 커밋되지 않은 변경은 버린다(강제 종료와 같다). */
+    void rollback() throws IOException {
+        refresher.shutdownNow();
+        try {
+            searchers.close();
+            writer.rollback();
+        } finally {
+            directory.close();
+        }
+    }
+
+    @Override
+    public void close() throws IOException {
+        rollback();
+    }
+
+    /** 수신 → 검색 가능 지연(ms) 표본을 모으고 분위수를 낸다. 스레드 안전하다. */
+    static final class SearchableLatency {
+
+        /** 새로 고침 한 번에 재는 표본 상한. 표본만 있으면 분위수에 충분하고 메모리가 고정된다. */
+        private static final int MAX_PENDING = 1024;
+        /** 분위수를 내는 최근 표본 수. */
+        private static final int WINDOW = 4096;
+
+        private final long[] pending = new long[MAX_PENDING];
+        private int pendingCount;
+        private final long[] window = new long[WINDOW];
+        private int windowCount;
+        private int windowNext;
+
+        synchronized void added(long recvTimeMicros) {
+            if (pendingCount < MAX_PENDING) {
+                pending[pendingCount++] = recvTimeMicros;
+            }
+        }
+
+        /** 새로 고침 전에 지금까지 쌓인 표본 수를 잡는다. 그 뒤에 들어온 문서는 이번 새로 고침에 안 보일 수 있다. */
+        synchronized long beginRefresh() {
+            return pendingCount;
+        }
+
+        synchronized void endRefresh(long count) {
+            long nowMicros = Math.multiplyExact(System.currentTimeMillis(), 1000L);
+            int n = (int) count;
+            for (int i = 0; i < n; i++) {
+                long millis = Math.max(0L, (nowMicros - pending[i]) / 1000L);
+                window[windowNext] = millis;
+                windowNext = (windowNext + 1) % WINDOW;
+                windowCount = Math.min(WINDOW, windowCount + 1);
+            }
+            System.arraycopy(pending, n, pending, 0, pendingCount - n);
+            pendingCount -= n;
+        }
+
+        /**
+         * 최근 표본의 분위수(ms).
+         *
+         * @param quantile 0~1
+         * @return 표본이 없으면 -1 (모른다)
+         */
+        synchronized long percentile(double quantile) {
+            if (windowCount == 0) {
+                return -1;
+            }
+            long[] sorted = java.util.Arrays.copyOf(window, windowCount);
+            java.util.Arrays.sort(sorted);
+            int index = (int) Math.min(windowCount - 1, Math.floor(quantile * windowCount));
+            return sorted[index];
+        }
+    }
+}
