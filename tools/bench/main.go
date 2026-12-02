@@ -40,6 +40,18 @@ func run(args []string, stdout, stderr *os.File) error {
 		return runCommand(args[1:], stderr)
 	case "compare":
 		return compareCommand(args[1:], stdout, stderr)
+	case "query":
+		return queryCommand(args[1:], stderr)
+	case "freshness":
+		return freshnessCommand(args[1:], stderr)
+	case "watch":
+		return watchCommand(args[1:], stderr)
+	case "env":
+		return envCommand(args[1:], stderr)
+	case "metric":
+		return metricCommand(args[1:], stdout, stderr)
+	case "report":
+		return reportCommand(args[1:], stderr)
 	case "-h", "--help", "help":
 		usage(stderr)
 		return nil
@@ -55,6 +67,12 @@ func usage(stderr *os.File) {
 사용법:
   bench run -scenario <파일.json> [-out <디렉터리>] [-schema <경로>]
   bench compare <리포트.json> <리포트.json> [...]
+  bench query     -server <URL> -engine <이름> -event-anchor <시각> -out <파일>   Q1~Q12 (I1)
+  bench freshness -server <URL> -engine <이름> -duration <시간> -out <파일>      수신→검색 가능 지연
+  bench watch     -target 이름=URL -pid 이름=PID -disk <장치> -out <파일>     측정 대상 자원
+  bench env       -data-dir <경로> -out <파일>                                   측정 환경
+  bench metric    -url <URL>|-file <파일> -suffix <경로 끝> [-agg sum|max]          스크립트용 값 읽기
+  bench report    -results <결과 폴더> [-results <폴더2>] -out <파일.md>       I1 리포트
 
 `)
 }

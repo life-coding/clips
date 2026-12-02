@@ -266,10 +266,25 @@ bench compare bench-out/udp-10k.json bench-out/tcp-max.json   # 비교 표를 �
 | EPS, 유실률, 지연 p50/p95/p99 | 된다 (수신기를 띄운 시나리오에서) |
 | CPU 시간, 최대 RSS, 힙, GC 멈춤 | 된다. **측정 대상은 bench 자신**이다(생성기 비용) |
 | 디스크 쓰기량 | 리눅스의 `/proc/self/io`에만 있다. macOS에서는 `null`이다 |
-| 쿼리 세트 Q1~Q12 | **인터페이스만 있다.** 실행은 흐름 I가 채운다 (`internal/queryset`) |
+| 쿼리 세트 Q1~Q12 | `bench query`가 clips-server 질의 API로 잰다(I1). 아래 "I1 측정 패키지" |
 
 `sink.enabled`를 false로 두면 수신기를 띄우지 않는다. ingest가 이미 그 포트를
 받고 있을 때 쓴다.
+
+### I1 측정 패키지 — D1·D3 판정 근거
+
+[`bench/package/`](bench/package) 의 `package.sh`가 실행 파일·Java 배포본·ClickHouse·쿼리 세트를 묶고,
+측정 기계에서 `run-bench.sh` 하나로 D1(ingest Go vs Java)·D3(ClickHouse vs Lucene)을 재서 리포트를 만든다.
+실행 안내는 [docs/poc/appliance-guide.md](../docs/poc/appliance-guide.md).
+
+| 하위 명령 | 하는 일 |
+|---|---|
+| `bench query` | Q1~Q12 변형(Q7.dev = 모듈 하나 범위의 장비 고유 필드 Top-10 포함)을 수신 부하 중에 재고, Q11은 사용자×위젯 동시 부하로 잰다. `client`(왕복)와 `took_ms`·`store_took_ms`를 따로 남긴다 |
+| `bench freshness` | 수신 → 검색 가능 지연("지금 − 검색되는 최신 event_time") |
+| `bench watch` | 측정 대상의 `/internal/metrics`, `/proc/<pid>` RSS·CPU, `/proc/diskstats` 쓰기 MB/s·IOPS |
+| `bench env` | CPU·RAM·디스크·RAID·커널·파일 시스템 |
+| `bench metric` | JSON에서 숫자 하나(스크립트용, jq 대신) |
+| `bench report` | 결과 폴더(한두 개) → I1 리포트 Markdown. 두 개면 재현성 절 |
 
 ---
 
@@ -298,12 +313,11 @@ go test -run '^$' -bench . -benchmem ./tools/internal/gen/
 | `internal/ingestapi` | `spec/openapi/ingest.yaml`(HTTP 수집)의 경로·상한·응답 형식. **명세를 따라간다** |
 | `internal/metrics`, `internal/report` | 카운터·분위수, 리포트 형식 |
 | `internal/cli`, `internal/safepath` | 두 도구가 함께 쓰는 설정 해석, 경로 검증 |
-| `internal/queryset` | Q1~Q12의 자리 (흐름 I) |
+| `internal/queryset` | Q1~Q12 목록, IR 예제 시간 옮기기, 질의 API 클라이언트 (I1) |
 
 ## 아직 없는 것
 
 | 항목 | 누가 |
 |---|---|
 | 공격 시나리오 생성기, `replay`, `diag` | B 후속 작업 |
-| Q1~Q12 실행과 저장소 비교 리포트 | 흐름 I |
 | 흐름 A의 파서 정의·생성 코드와 연결 (`internal/logschema` 교체) | A1 병합 후 후속 작업 |
