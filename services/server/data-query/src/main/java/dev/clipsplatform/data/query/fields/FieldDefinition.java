@@ -2,6 +2,7 @@ package dev.clipsplatform.data.query.fields;
 
 import dev.clipsplatform.data.query.ir.LiteralType;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.StringJoiner;
 
@@ -22,7 +23,12 @@ import java.util.StringJoiner;
  * @param categories {@code tier}가 {@code category}일 때 속한 카테고리. 그 밖에는 비어 있다
  * @param fieldId Journal 레코드의 {@code field_id}. 장비 고유 필드에는 없다(모듈마다 번호가 다르다)
  * @param aliases 같은 필드를 가리키는 장비 고유 이름들. 검색 조건에 그대로 쓸 수 있다
- * @param modules 이 이름의 장비 고유 칸이 실제로 있는 모듈 키. 범위 필터({@code module_id}·{@code device_type})가 쓴다
+ * @param modules 이 이름의 장비 고유 칸이 실제로 있는 모듈 키. 범위 필터({@code module_id}·{@code device_type})가 쓴다.
+ *     장비 고유 필드에만 있다 — 공통·카테고리 이름과 겹치던 장비 칸은 A5부터 {@code dev.<원래 이름>}이라는
+ *     별도 장비 고유 필드다(schema/README.md §4)
+ * @param collation {@code eq}·{@code ne}·{@code in}의 문자열 비교 규칙 (schema/README.md §8, spec/ir/README.md §3.6).
+ *     응답({@code FieldDescriptor})에는 자리가 없어 내놓지 않는다
+ * @param normalize 비교 전에 양쪽 값에 적용할 정규화. 없으면 빈 값
  * @param searchable 조건으로 쓸 수 있는가. false면 결과 표시 전용이다
  * @param aggregatable 집계의 차원·지표로 쓸 수 있는가
  * @param description 사람이 읽는 설명
@@ -36,6 +42,8 @@ public record FieldDefinition(
         Optional<Integer> fieldId,
         List<String> aliases,
         List<String> modules,
+        Collation collation,
+        Optional<Normalization> normalize,
         boolean searchable,
         boolean aggregatable,
         Optional<String> description,
@@ -49,6 +57,13 @@ public record FieldDefinition(
         categories = List.copyOf(categories);
         aliases = List.copyOf(aliases);
         modules = List.copyOf(modules);
+        if (tier != FieldTier.DEVICE && !modules.isEmpty()) {
+            // A5 이전에는 같은 이름의 장비 칸 모듈이 공통·카테고리 항목에 합쳐져, 범위 필터가 카테고리 필드에
+            // 장비 모듈을 섞었다. 지금은 dev.<이름>으로 갈라져 있으므로 이 조합은 생성물이 낡았다는 뜻이다.
+            throw new IllegalArgumentException("장비 고유 필드가 아닌데 모듈이 있다: " + name);
+        }
+        Objects.requireNonNull(collation, "collation");
+        Objects.requireNonNull(normalize, "normalize");
     }
 
     /** 대표 타입. {@code types}의 첫 값이고 응답의 {@code type}이다. */

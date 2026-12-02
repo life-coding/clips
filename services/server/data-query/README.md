@@ -211,6 +211,39 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 
 `spec/ir/examples/`의 예제 16개가 모두 이 엔진에서 실행된다 (`SpecExamplesTest`).
 
+### 5.1 같은 결과를 내려면 — 문자열 비교와 `dev.*` 이름 (H5)
+
+엔진 구현자(F9 ClickHouse, G1 Lucene)를 위한 요약이다. 기준은 `TextEquality`·`MemoryFilter`·`MemoryValue`이고
+테스트는 `CollationTest`다. 규칙의 출처는 `field-index.json`의 `collation`·`normalize`(A5, schema/README.md §8)다.
+
+| 연산 | 규칙 |
+|---|---|
+| `eq`·`in` | 필드의 `collation`을 따른다. `ci`면 양쪽을 `String.toLowerCase(Locale.ROOT)`로 접어 비교, `cs`면 그대로 비교 |
+| `ne` | "값이 있고 `eq`가 아니다"(spec/ir §3.2). 그래서 **같은 collation**을 쓴다 |
+| `normalize: upper_ascii` | 비교 전에 **저장된 값과 리터럴 양쪽**을 ASCII `a`~`z`만 대문자로 올린다. 저장 경로가 정규화를 빠뜨린 값(`cn`)도 `CN`으로 찾힌다 |
+| 목록 필드(`string[]`) | 원소 하나라도 필드 collation으로 같으면 참. `ne`는 어느 원소도 같지 않을 때 참 |
+| `contains`·`starts_with` | collation이 아니라 **노드의 `case_sensitive`**(기본 false)를 따른다. `cs` 필드(`session_id`)도 기본은 구분 없음이다 |
+| `lt`~`gte`·`range`(문자열) | collation을 따르지 않는다. UTF-16 코드 단위 순서(`String.compareTo`) — spec이 정하지 않았다(H5 남은 문제) |
+| `n/a` 필드의 문자열 값, 레지스트리에 없는 이름 | 값 타입의 기본값: `string`·`string[]` → `ci`, `country` → `cs` + `upper_ascii` (schema/types.json) |
+
+현재 쓰이는 값: `string` 기본 `ci`, 식별자 `session_id`·`attack_id`(카테고리) `cs`, `country` `cs` + `upper_ascii`.
+**질의 이름마다 따로다** — 카테고리 `attack_id`는 `cs`지만 장비 칸 `dev.attack_id`는 `ci`다.
+
+엔진별로 주의할 점:
+
+- **ClickHouse:** `ci`를 `lowerUTF8(col) = lowerUTF8(?)`로 옮기면 Java의 `toLowerCase(Locale.ROOT)`와 ASCII 밖
+  일부 글자(특수 대소문자 규칙)에서 갈릴 수 있다. ASCII 범위는 같다.
+- **Lucene:** `ci` 필드의 `eq`는 색인 시 소문자 키워드를 따로 두거나(정규화된 사본) 질의 쪽을 접어야 한다.
+  `cs` 필드는 지금처럼 원래 값 그대로다.
+- **기준 엔진의 생성자:** `new InMemoryQueryEngine(records)`·`(name, records)`는 `SchemaFieldRegistry.load()`의
+  규칙을 쓴다. 다른 레지스트리는 `(name, records, fields)`로 준다.
+
+**`dev.*` 이름.** 공통·카테고리·Journal 최상위 이름과 겹치던 장비 칸은 `dev.<원래 이름>`이라는 **별도 장비 고유
+필드**다(schema/README.md §4). 레지스트리는 `modules`를 장비 고유 필드에서만 받고, 공통·카테고리 항목에
+`modules`가 있으면(A5 이전 생성물) 시작 시 실패한다. 그래서 `module_id`·`device_type` 범위 필터가 카테고리
+필드에 다른 카테고리의 장비 모듈을 섞지 않는다(예: traffic 모듈 범위에 threat 필드 `direction`이 들지 않고
+`dev.direction`이 든다). 레코드에도 장비 값은 `dev.<이름>` 키로 담는다.
+
 ---
 
 ## 6. 명령

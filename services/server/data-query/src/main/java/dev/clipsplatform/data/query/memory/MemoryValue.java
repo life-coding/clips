@@ -83,15 +83,16 @@ public record MemoryValue(FieldValueType type, Object value) {
     /**
      * 리터럴과 같은가. 타입이 맞지 않으면 거짓이다.
      *
-     * <p>문자열 {@code eq}는 <b>대소문자를 구분한다.</b> 미결정 I3(대소문자 기본값)이 A1에서 정해지기
-     * 전까지의 기준 구현 선택이다. 부분 일치({@code contains}·{@code starts_with})의 기본값이
-     * "구분 없음"인 것과 다르다 — 그쪽은 spec/ir/README.md §3.6이 정해 두었다.
+     * <p>문자열·국가는 필드의 collation을 따른다({@link TextEquality}, spec/ir/README.md §3.6). 목록 필드는
+     * 원소 중 하나라도 같으면 참이고, 원소 비교에도 같은 규칙을 쓴다.
+     *
+     * @param text 이 값이 속한 필드의 문자열 같음 규칙
      */
-    public boolean equalsLiteral(Literal literal) {
+    boolean equalsLiteral(Literal literal, TextEquality text) {
         return switch (literal.type()) {
             case STRING -> switch (type) {
-                case STRING -> stringValue().equals(literal.stringValue());
-                case STRING_LIST -> stringList().contains(literal.stringValue());
+                case STRING -> text.same(type, stringValue(), literal.stringValue());
+                case STRING_LIST -> anySame(text, literal.stringValue());
                 default -> false;
             };
             case INT64 -> switch (type) {
@@ -107,7 +108,7 @@ public record MemoryValue(FieldValueType type, Object value) {
             };
             case BOOL -> type == FieldValueType.BOOL && (Boolean) value == literal.boolValue();
             case IP -> type == FieldValueType.IP && value.equals(literal.ipValue());
-            case COUNTRY -> type == FieldValueType.COUNTRY && stringValue().equals(literal.stringValue());
+            case COUNTRY -> type == FieldValueType.COUNTRY && text.same(type, stringValue(), literal.stringValue());
             case TIMESTAMP -> type == FieldValueType.TIMESTAMP
                     && longValue() == toMicros(literal.timestampValue());
         };
@@ -207,6 +208,15 @@ public record MemoryValue(FieldValueType type, Object value) {
             case INT32, INT64, TIMESTAMP -> longValue();
             default -> throw new IllegalStateException("수가 아니다: " + type);
         };
+    }
+
+    private boolean anySame(TextEquality text, String literal) {
+        for (String element : stringList()) {
+            if (text.same(type, element, literal)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     @SuppressWarnings("unchecked")

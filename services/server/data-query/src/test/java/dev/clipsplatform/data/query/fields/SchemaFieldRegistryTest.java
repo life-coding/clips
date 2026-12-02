@@ -43,21 +43,31 @@ import org.junit.jupiter.api.Test;
 
 class SchemaFieldRegistryTest {
 
+    /**
+     * A5 이후의 모양. {@code direction}은 threat 카테고리 필드이고, mod_a(traffic)의 같은 이름 장비 칸은
+     * {@code dev.direction}이라는 별도 장비 고유 필드다. {@code modules}는 장비 고유 필드에만 있다.
+     */
     private static final String INDEX = """
             {"version":1,"schema_version":7,"names":[
-              {"name":"action","kind":"common","types":["string"]},
-              {"name":"event_time","kind":"common","types":["timestamp"]},
-              {"name":"src_ip","kind":"common","types":["ip"]},
-              {"name":"tenant_id","kind":"common","types":["int32"]},
-              {"name":"policy","kind":"category","types":["string"],"categories":["traffic"]},
-              {"name":"signature","kind":"category","types":["string"],"categories":["threat"]},
+              {"name":"action","kind":"common","types":["string"],"collation":"ci"},
+              {"name":"event_time","kind":"common","types":["timestamp"],"collation":"n/a"},
+              {"name":"src_ip","kind":"common","types":["ip"],"collation":"n/a"},
+              {"name":"src_country","kind":"common","types":["country"],"collation":"cs","normalize":"upper_ascii"},
+              {"name":"session_id","kind":"common","types":["string"],"collation":"cs"},
+              {"name":"tenant_id","kind":"common","types":["int32"],"collation":"n/a"},
+              {"name":"policy","kind":"category","types":["string"],"categories":["traffic"],"collation":"ci"},
+              {"name":"signature","kind":"category","types":["string"],"categories":["threat"],"collation":"ci"},
               {"name":"direction","kind":"category","types":["string","int64"],"categories":["threat"],
-               "modules":["mod_a"]},
-              {"name":"reason","kind":"device","types":["int64","string"],"modules":["mod_a","mod_b"]},
-              {"name":"only_b","kind":"device","types":["string"],"modules":["mod_b"]},
-              {"name":"only_c","kind":"device","types":["int64"],"modules":["mod_c"]},
-              {"name":"sip","kind":"alias","alias_of":"src_ip","types":["ip"]},
-              {"name":"tid","kind":"alias","alias_of":"tenant_id","types":["int32"]}
+               "collation":"ci"},
+              {"name":"dev.direction","kind":"device","types":["int64","string"],"modules":["mod_a"],
+               "collation":"ci","source_name":"direction"},
+              {"name":"reason","kind":"device","types":["int64","string"],"modules":["mod_a","mod_b"],"collation":"ci"},
+              {"name":"only_b","kind":"device","types":["string"],"modules":["mod_b"],"collation":"ci"},
+              {"name":"only_c","kind":"device","types":["int64"],"modules":["mod_c"],"collation":"n/a"},
+              {"name":"sip","kind":"alias","alias_of":"src_ip","types":["ip"],"collation":"n/a"},
+              {"name":"scc","kind":"alias","alias_of":"src_country","types":["country"],"collation":"cs",
+               "normalize":"upper_ascii"},
+              {"name":"tid","kind":"alias","alias_of":"tenant_id","types":["int32"],"collation":"n/a"}
             ]}""";
 
     private static final String DEVICE_TYPES = """
@@ -81,6 +91,13 @@ class SchemaFieldRegistryTest {
                 name -> name.equals("action") ? Optional.of(9) : Optional.empty());
     }
 
+    /** 공통 필드(tenant_id 제외)에 더 적은 이름들. 범위 필터 결과에는 공통 필드가 늘 든다. */
+    private static Set<String> common(String... more) {
+        Set<String> names = new TreeSet<>(Set.of("action", "event_time", "src_ip", "src_country", "session_id"));
+        names.addAll(List.of(more));
+        return names;
+    }
+
     private static Set<String> names(FieldRegistry registry, Optional<String> category, Optional<Long> deviceType,
             Optional<Long> moduleId) throws FieldScopeException {
         FieldScope scope = registry.scope(category, deviceType, moduleId);
@@ -102,42 +119,43 @@ class SchemaFieldRegistryTest {
         @Test
         @DisplayName("category → 그 카테고리의 카테고리 필드 + 공통 필드")
         void category() throws FieldScopeException {
-            assertEquals(Set.of("action", "event_time", "src_ip", "policy"),
+            assertEquals(common("policy"),
                     names(registry, Optional.of("traffic"), Optional.empty(), Optional.empty()));
-            assertEquals(Set.of("action", "event_time", "src_ip", "signature", "direction"),
+            assertEquals(common("signature", "direction"),
                     names(registry, Optional.of("threat"), Optional.empty(), Optional.empty()));
         }
 
         @Test
         @DisplayName("module_id → 그 모듈의 장비 고유 칸 + 그 모듈 카테고리의 필드 + 공통 필드")
         void module() throws FieldScopeException {
-            // direction은 threat 카테고리 필드지만 mod_a(traffic)에 같은 이름의 장비 고유 칸이 있다.
-            assertEquals(Set.of("action", "event_time", "src_ip", "policy", "direction", "reason"),
+            // mod_a(traffic)의 direction 장비 칸은 dev.direction이다. threat 카테고리 필드 direction은 섞이지 않는다.
+            assertEquals(common("policy", "dev.direction", "reason"),
                     names(registry, Optional.empty(), Optional.empty(), Optional.of(10L)));
-            assertEquals(Set.of("action", "event_time", "src_ip", "signature", "direction", "reason", "only_b"),
+            assertEquals(common("signature", "direction", "reason", "only_b"),
                     names(registry, Optional.empty(), Optional.empty(), Optional.of(20L)));
         }
 
         @Test
         @DisplayName("device_type → 그 장비 유형이 내는 모듈들의 합집합")
         void deviceType() throws FieldScopeException {
-            assertEquals(Set.of("action", "event_time", "src_ip", "policy", "direction", "reason", "signature", "only_b"),
+            assertEquals(common("policy", "dev.direction", "direction", "reason", "signature", "only_b"),
                     names(registry, Optional.empty(), Optional.of(1L), Optional.empty()));
-            assertEquals(Set.of("action", "event_time", "src_ip", "signature", "direction", "reason", "only_b", "only_c"),
+            assertEquals(common("signature", "direction", "reason", "only_b", "only_c"),
                     names(registry, Optional.empty(), Optional.of(2L), Optional.empty()));
         }
 
         @Test
         @DisplayName("둘 이상 주면 교집합")
         void combination() throws FieldScopeException {
-            assertEquals(Set.of("action", "event_time", "src_ip", "policy"),
+            assertEquals(common("policy"),
                     names(registry, Optional.of("traffic"), Optional.of(1L), Optional.empty()));
-            assertEquals(Set.of("action", "event_time", "src_ip", "direction"),
+            // threat 카테고리 ∩ mod_a(traffic): 카테고리 필드 direction도, 장비 칸 dev.direction도 남지 않는다.
+            assertEquals(common(),
                     names(registry, Optional.of("threat"), Optional.empty(), Optional.of(10L)));
-            assertEquals(Set.of("action", "event_time", "src_ip", "signature", "direction", "reason", "only_b"),
+            assertEquals(common("signature", "direction", "reason", "only_b"),
                     names(registry, Optional.empty(), Optional.of(2L), Optional.of(20L)));
             // 겹치는 것이 공통 필드뿐인 조합. 빈 목록이 아니라 공통 필드가 남는다.
-            assertEquals(Set.of("action", "event_time", "src_ip"),
+            assertEquals(common(),
                     names(registry, Optional.of("traffic"), Optional.of(2L), Optional.of(30L)));
         }
 
@@ -217,6 +235,32 @@ class SchemaFieldRegistryTest {
         }
 
         @Test
+        @DisplayName("collation·normalize를 읽고, 별칭은 원 필드의 규칙을 쓴다")
+        void collation() {
+            assertEquals(Collation.CASE_INSENSITIVE, registry.find("action").orElseThrow().collation());
+            assertEquals(Collation.CASE_SENSITIVE, registry.find("session_id").orElseThrow().collation());
+            assertEquals(Collation.NOT_APPLICABLE, registry.find("src_ip").orElseThrow().collation());
+            FieldDefinition country = registry.find("scc").orElseThrow();
+            assertEquals("src_country", country.name());
+            assertEquals(Collation.CASE_SENSITIVE, country.collation());
+            assertEquals(Optional.of(Normalization.UPPER_ASCII), country.normalize());
+            assertTrue(registry.find("action").orElseThrow().normalize().isEmpty());
+        }
+
+        @Test
+        @DisplayName("dev.<이름>은 카테고리 필드와 따로 있는 장비 고유 필드다")
+        void shadowedDeviceName() {
+            FieldDefinition category = registry.find("direction").orElseThrow();
+            FieldDefinition device = registry.find("dev.direction").orElseThrow();
+            assertEquals(FieldTier.CATEGORY, category.tier());
+            assertTrue(category.modules().isEmpty(), "카테고리 필드에 장비 모듈이 섞였다");
+            assertEquals(FieldTier.DEVICE, device.tier());
+            assertEquals(List.of("mod_a"), device.modules());
+            assertTrue(device.category().isEmpty());
+            assertTrue(device.fieldId().isEmpty());
+        }
+
+        @Test
         @DisplayName("schema_version은 색인의 값이다")
         void schemaVersion() {
             assertEquals(Optional.of(7), registry.schemaVersion());
@@ -293,8 +337,26 @@ class SchemaFieldRegistryTest {
         @DisplayName("모르는 kind·타입, 대상 없는 별칭")
         void rejectsUnknownShapes() {
             assertMalformed(INDEX.replace("\"kind\":\"common\",\"types\":[\"ip\"]", "\"kind\":\"weird\",\"types\":[\"ip\"]"));
-            assertMalformed(INDEX.replace("\"types\":[\"ip\"]}", "\"types\":[\"uuid\"]}"));
+            assertMalformed(INDEX.replace("\"types\":[\"ip\"]", "\"types\":[\"uuid\"]"));
             assertMalformed(INDEX.replace("\"alias_of\":\"src_ip\"", "\"alias_of\":\"no_such\""));
+        }
+
+        @Test
+        @DisplayName("collation이 없거나 모르는 값, 모르는 normalize")
+        void rejectsMissingCollation() {
+            assertMalformed(INDEX.replace("\"types\":[\"string\"],\"collation\":\"ci\"},", "\"types\":[\"string\"]},"));
+            assertMalformed(INDEX.replace("\"collation\":\"cs\"}", "\"collation\":\"binary\"}"));
+            assertMalformed(INDEX.replace("\"normalize\":\"upper_ascii\"}", "\"normalize\":\"nfkc\"}"));
+        }
+
+        @Test
+        @DisplayName("공통·카테고리 필드에 modules가 있으면(A5 이전 모양) 실패한다")
+        void rejectsModulesOutsideDeviceTier() {
+            // direction(카테고리)에 장비 칸의 모듈을 합쳐 두던 모양.
+            assertMalformed(INDEX.replace("\"categories\":[\"threat\"],\n",
+                    "\"categories\":[\"threat\"],\"modules\":[\"mod_a\"],\n"));
+            assertMalformed(INDEX.replace("{\"name\":\"action\",\"kind\":\"common\",",
+                    "{\"name\":\"action\",\"kind\":\"common\",\"modules\":[\"mod_a\"],"));
         }
 
         @Test
@@ -309,6 +371,7 @@ class SchemaFieldRegistryTest {
         }
 
         private void assertMalformed(String index) {
+            assertFalse(index.equals(INDEX), "치환이 일어나지 않아 원래 색인 그대로다");
             assertThrows(IllegalStateException.class, () -> SchemaFieldRegistry.of(index, DEVICE_TYPES, MODULE_IDS,
                     MODULES, name -> Optional.empty()));
         }
@@ -362,6 +425,62 @@ class SchemaFieldRegistryTest {
                 FieldScope category = registry.scope(Optional.of(module.category()), Optional.empty(), Optional.empty());
                 assertFalse(registry.all().stream().noneMatch(category::contains), module.category());
             }
+        }
+
+        @Test
+        @DisplayName("modules는 장비 고유 필드에만 있고, dev.* 이름은 모두 장비 고유 필드다")
+        void devNamesAreDeviceFields() {
+            long devNames = 0;
+            for (FieldDefinition field : registry.all()) {
+                if (field.tier() != FieldTier.DEVICE) {
+                    assertTrue(field.modules().isEmpty(), field.name() + "에 장비 모듈이 섞였다");
+                }
+                if (field.name().startsWith("dev.")) {
+                    devNames++;
+                    assertEquals(FieldTier.DEVICE, field.tier(), field.name());
+                    assertFalse(field.modules().isEmpty(), field.name());
+                    // 원래 이름의 공통·카테고리 필드가 따로 있다(겹쳐서 dev.가 붙었다).
+                    String source = field.name().substring("dev.".length());
+                    assertTrue(registry.find(source).isPresent(), source);
+                    assertFalse(registry.find(source).orElseThrow().tier() == FieldTier.DEVICE, source);
+                }
+            }
+            assertTrue(devNames > 0, "dev.* 이름이 없다 — A5 이전 생성물인가");
+        }
+
+        @Test
+        @DisplayName("module_id 범위: 카테고리 필드는 그 모듈의 카테고리 것만, 겹치던 장비 칸은 dev.* 이름으로 든다")
+        void moduleScopeKeepsCategoriesApart() throws FieldScopeException {
+            for (Modules.Module module : Modules.MODULES) {
+                FieldScope scope = registry.scope(Optional.empty(), Optional.empty(), Optional.of((long) module.id()));
+                for (FieldDefinition field : registry.all()) {
+                    if (field.tier() == FieldTier.CATEGORY && scope.contains(field)) {
+                        assertTrue(field.categories().contains(module.category()),
+                                module.key() + "(" + module.category() + ") 범위에 " + field.name() + "가 섞였다");
+                    }
+                }
+            }
+            // traffic 모듈의 direction 장비 칸: 카테고리 필드 direction(threat)이 아니라 dev.direction으로 든다.
+            FieldDefinition deviceDirection = registry.find("dev.direction").orElseThrow();
+            FieldDefinition direction = registry.find("direction").orElseThrow();
+            Modules.Module traffic = Modules.MODULES.stream()
+                    .filter(module -> deviceDirection.modules().contains(module.key()))
+                    .filter(module -> !direction.categories().contains(module.category()))
+                    .findFirst().orElseThrow();
+            FieldScope scope = registry.scope(Optional.empty(), Optional.empty(), Optional.of((long) traffic.id()));
+            assertTrue(scope.contains(deviceDirection));
+            assertFalse(scope.contains(direction), "카테고리 필드 direction이 " + traffic.key() + " 범위에 섞였다");
+            // 같은 카테고리 안에서 겹친 경우(tx_bytes): 카테고리 필드와 장비 칸이 둘 다 들지만 서로 다른 항목이다.
+            FieldDefinition txBytes = registry.find("tx_bytes").orElseThrow();
+            FieldDefinition deviceTxBytes = registry.find("dev.tx_bytes").orElseThrow();
+            Modules.Module txModule = Modules.MODULES.stream()
+                    .filter(module -> deviceTxBytes.modules().contains(module.key()))
+                    .findFirst().orElseThrow();
+            FieldScope txScope = registry.scope(Optional.empty(), Optional.empty(), Optional.of((long) txModule.id()));
+            assertTrue(txScope.contains(txBytes));
+            assertTrue(txScope.contains(deviceTxBytes));
+            assertTrue(txBytes.fieldId().isPresent());
+            assertTrue(deviceTxBytes.fieldId().isEmpty());
         }
 
         private List<Json> indexNames() throws Exception {

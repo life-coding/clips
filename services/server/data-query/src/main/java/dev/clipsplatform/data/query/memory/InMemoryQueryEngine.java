@@ -17,6 +17,8 @@ import dev.clipsplatform.data.query.QueryTimeoutException;
 import dev.clipsplatform.data.query.ResultColumn;
 import dev.clipsplatform.data.query.RowSink;
 import dev.clipsplatform.data.query.SearchOutcome;
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
@@ -94,8 +96,11 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     private final String name;
     private final List<MemoryRecord> records;
+    private final MemoryFilter filter;
 
     /**
+     * 스키마 레지스트리의 필드 규칙(collation)으로 만든다.
+     *
      * @param records 질의 대상. 목록은 복사해 보관하므로 뒤에 바뀌지 않는다
      */
     public InMemoryQueryEngine(List<MemoryRecord> records) {
@@ -103,16 +108,30 @@ public final class InMemoryQueryEngine implements QueryEngine {
     }
 
     /**
+     * 스키마 레지스트리({@link SchemaFieldRegistry#load()})의 필드 규칙으로 만든다.
+     *
      * @param name 엔진 이름. 요청의 {@code engine}과 맞춰 고르는 값이다. 같은 구현을 다른 이름으로 두 번
      *     등록해 엔진 선택과 비교 엔드포인트를 검증할 수 있다
      * @param records 질의 대상
      */
     public InMemoryQueryEngine(String name, List<MemoryRecord> records) {
+        this(name, records, SchemaFieldRegistry.load());
+    }
+
+    /**
+     * @param name 엔진 이름
+     * @param records 질의 대상
+     * @param fields 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 곳. 여기에 없는 이름은 값 타입의
+     *     기본 규칙을 쓴다({@code string}은 대소문자 구분 없음, {@code country}는 대문자 정규화 후 구분).
+     *     스레드 안전해야 한다({@link FieldRegistry}의 계약)
+     */
+    public InMemoryQueryEngine(String name, List<MemoryRecord> records, FieldRegistry fields) {
         if (!ENGINE_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("엔진 이름 규칙에 맞지 않는다: " + name);
         }
         this.name = name;
         this.records = List.copyOf(records);
+        this.filter = new MemoryFilter(fields);
     }
 
     @Override
@@ -234,7 +253,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     }
 
     /** 테넌트·사이트·시간 범위·필터를 모두 통과하는가. 순서가 중요하다: 테넌트가 가장 먼저다. */
-    private static boolean visible(MemoryRecord record, ExecutionContext ctx, TimeRange timeRange,
+    private boolean visible(MemoryRecord record, ExecutionContext ctx, TimeRange timeRange,
             Optional<FilterNode> filter) {
         if (record.tenantId() != ctx.tenantId()) {
             return false;
@@ -251,7 +270,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
         if (micros < MemoryValue.toMicros(timeRange.from()) || micros >= MemoryValue.toMicros(timeRange.to())) {
             return false;
         }
-        return filter.isEmpty() || MemoryFilter.matches(filter.get(), record);
+        return filter.isEmpty() || this.filter.matches(filter.get(), record);
     }
 
     /**

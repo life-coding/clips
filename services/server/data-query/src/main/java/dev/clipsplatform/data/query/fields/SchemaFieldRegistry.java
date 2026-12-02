@@ -6,7 +6,8 @@ package dev.clipsplatform.data.query.fields;
 // 그래서 스키마가 바뀌면 이 모듈은 다시 빌드만 하면 따라간다(field-index.json은 클래스패스 리소스다).
 //
 // 입력:
-//   field-index.json  — 질의에 쓸 수 있는 이름 전체. kind(common·category·alias·device), types, categories, modules
+//   field-index.json  — 질의에 쓸 수 있는 이름 전체. kind(common·category·alias·device), types, categories, modules,
+//                       collation·normalize(A5). 공통·카테고리와 겹치던 장비 칸은 A5부터 dev.<원래 이름>(device)이다
 //   device-type.json  — 장비 유형 코드 ↔ 이름 (사전)
 //   module-id.json    — 모듈 코드 사전 (원천 159개 전체)
 //   Modules.MODULES   — 필드 매핑이 있는 모듈(PoC 범위)의 코드·키·카테고리·장비 유형 이름
@@ -247,8 +248,16 @@ public final class SchemaFieldRegistry implements FieldRegistry {
             if (tier == FieldTier.CATEGORY && categories.isEmpty()) {
                 throw new IllegalStateException("카테고리 필드에 카테고리가 없다: " + name);
             }
-            if (builders.put(name, new Builder(name, types, tier, categories, fieldId,
-                    texts(entry, "modules"))) != null) {
+            List<String> modules = texts(entry, "modules");
+            if (tier != FieldTier.DEVICE && !modules.isEmpty()) {
+                // A5 이전 생성물의 모양이다: 같은 이름의 장비 칸 모듈을 공통·카테고리 항목에 합쳐 두어 범위 필터가
+                // 카테고리 필드에 장비 모듈을 섞었다. 받아 주면 그 동작이 조용히 되살아난다.
+                throw new IllegalStateException("장비 고유 필드가 아닌 " + name + "에 modules가 있다 (A5 이전 생성물)");
+            }
+            Collation collation = collationOf(entry, name);
+            Optional<Normalization> normalize = normalizeOf(entry, name);
+            if (builders.put(name, new Builder(name, types, tier, categories, fieldId, modules,
+                    collation, normalize)) != null) {
                 throw new IllegalStateException("필드 이름이 겹친다: " + name);
             }
         }
@@ -277,6 +286,25 @@ public final class SchemaFieldRegistry implements FieldRegistry {
             }
         }
         throw new IllegalStateException("필드 " + name + "의 kind를 모른다: " + kind);
+    }
+
+    /** 필수다. 없으면 A5 이전 생성물이라 대소문자 규칙을 알 수 없다 — 기본값으로 메우지 않는다. */
+    private static Collation collationOf(JsonObject entry, String name) {
+        if (!entry.has("collation")) {
+            throw new IllegalStateException("필드 " + name + "에 collation이 없다 (A5 이전 생성물)");
+        }
+        String value = text(entry, "collation");
+        return Collation.fromWireName(value).orElseThrow(() -> new IllegalStateException(
+                "필드 " + name + "의 collation을 모른다: " + value));
+    }
+
+    private static Optional<Normalization> normalizeOf(JsonObject entry, String name) {
+        if (!entry.has("normalize")) {
+            return Optional.empty();
+        }
+        String value = text(entry, "normalize");
+        return Optional.of(Normalization.fromWireName(value).orElseThrow(() -> new IllegalStateException(
+                "필드 " + name + "의 normalize를 모른다: " + value)));
     }
 
     private static Map<Long, String> readDeviceTypes(JsonObject dictionary) {
@@ -375,23 +403,28 @@ public final class SchemaFieldRegistry implements FieldRegistry {
         private final List<String> categories;
         private final Optional<Integer> fieldId;
         private final List<String> modules;
+        private final Collation collation;
+        private final Optional<Normalization> normalize;
         private final List<String> aliases = new ArrayList<>();
 
         Builder(String name, List<FieldType> types, FieldTier tier, List<String> categories,
-                Optional<Integer> fieldId, List<String> modules) {
+                Optional<Integer> fieldId, List<String> modules, Collation collation,
+                Optional<Normalization> normalize) {
             this.name = name;
             this.types = types;
             this.tier = tier;
             this.categories = categories;
             this.fieldId = fieldId;
             this.modules = modules;
+            this.collation = collation;
+            this.normalize = normalize;
         }
 
         FieldDefinition build() {
             // searchable·aggregatable은 생성물에 정보가 없다. 모든 이름이 질의용 색인에 있으므로 true로 둔다.
             // description·label_dictionary도 생성물에 없어 비워 둔다(A 후속 작업이 채운다).
             return new FieldDefinition(name, types, tier, categories, fieldId, aliases, modules,
-                    true, true, Optional.empty(), Optional.empty());
+                    collation, normalize, true, true, Optional.empty(), Optional.empty());
         }
     }
 
