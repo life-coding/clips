@@ -1,0 +1,12 @@
+# PoC 측정 결과 (I1)
+
+D1(ingest 언어)·D3(저장소) 판정의 근거 숫자를 모은다. 판정 자체는 ADR에서 사람이 한다.
+
+| 문서 | 내용 |
+|---|---|
+| [appliance-guide.md](appliance-guide.md) | 측정 패키지 실행 안내(VM·어플라이언스 공통): 준비물, 디스크 여유 계산, 소요 시간, 운영 영향 |
+| `vm-<날짜>.md` | Hyper-V VM 1차 측정 리포트 (lead가 돌린 뒤 추가) |
+| `appliance-<날짜>.md` | 어플라이언스(RAID 5) 판정용 측정 리포트 (사람이 돌린 결과 폴더로 추가) |
+
+리포트는 결과 폴더에서 `bench report -results <r1> -results <r2> -out <파일.md>`로 만든다
+(`run-bench.sh`가 끝에 자동으로 만든다). 서로 다른 환경의 숫자를 한 표에 섞지 않는다.

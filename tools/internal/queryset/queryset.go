@@ -1,7 +1,7 @@
-// Package queryset은 저장소 비교 쿼리 세트 Q1~Q12의 **자리**다.
+// Package queryset은 저장소 비교 쿼리 세트 Q1~Q12다.
 //
-// 쿼리 목록과 인터페이스만 둔다. 실제 실행은 흐름 I가 채운다
-// (docs/plan/tasks/B1.md §범위 밖: "Q1~Q12 쿼리 실행과 비교 리포트 -> I 흐름").
+// 목록(Set)과 실행(http.go: IR 예제를 읽어 시간 범위를 옮기고 clips-server 질의 API로
+// 보낸다, 작업 I1)이 있다.
 // 목록의 출처는 docs/architecture.md §13.1이다.
 package queryset
 
