@@ -23,6 +23,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.OptionalInt;
 
 /**
  * 프로세스가 연 수신 리스너 전부(설정 파일로 연 것 + {@code /internal/listeners}로 연 것). 여닫기를 맡는다.
@@ -130,6 +131,9 @@ final class Listeners {
     /**
      * API 요청으로 리스너를 연다. 소켓 바인드가 끝난 뒤에 돌아온다. 열지 못하면 아무것도 남기지 않는다.
      *
+     * <p>검사 순서는 종료 중(503) → 값(422, 장비 종류·파서 선택 포함) → 중복(409) → 상한(422) → 소켓 열기다
+     * (모양 400은 {@code ListenerApi}가 먼저 봤다). ingest-go(D2)와 같은 순서라 같은 요청에 두 구현이 같은 코드를 낸다.
+     *
      * @throws Rejected 409(같은 protocol·port, OS 주소 사용 중), 422(특권 포트, 바인드 주소, 프로토콜, tls_profile,
      *                  장비 종류, 상한), 503(종료 중), 500(그 밖의 소켓 오류)
      */
@@ -153,6 +157,7 @@ final class Listeners {
         if (s.deviceType().isEmpty()) {
             throw Rejected.unprocessable("device_type이 필요하다(파서 선택 키)");
         }
+        checkParser(s.deviceType(), s.formatVersion());
         for (Running r : byId.values()) {
             if (r.config().protocol().equals(s.protocol()) && r.address().getPort() == s.port()) {
                 throw Rejected.conflict("%s/%d 리스너가 이미 있다 (id %s)".formatted(s.protocol(), s.port(),
@@ -174,14 +179,32 @@ final class Listeners {
         try {
             r = open(l, s.name().isEmpty() ? id : s.name());
         } catch (IllegalArgumentException e) {
-            // Endpoint가 장비 종류·포맷 버전에 맞는 파서를 생성물에서 찾지 못했다. 받은 값은 되돌려 쓰지 않는다.
-            throw Rejected.unprocessable("device_type·format_version에 맞는 파서가 없다(모르는 장비 종류)");
+            // 리스너의 파서는 checkParser가 봤다. 여기 오는 것은 등록 장비(devices)의 장비 종류가 이 포맷 버전으로
+            // 파서를 고르지 못한 경우다. 받은 값은 되돌려 쓰지 않는다.
+            throw Rejected.unprocessable("등록 장비의 장비 종류에 맞는 파서가 이 format_version에 없다");
         } catch (IOException e) {
             throw fromSocketError(e, s);
         }
         LOG.log(Level.INFO, "API로 리스너를 열었다: %s %s (장비 종류 %s, 요청 %s)".formatted(id, r.address(),
                 s.deviceType(), requestId));
         return r;
+    }
+
+    /**
+     * 장비 종류가 사전에 있고 그 장비 종류·포맷 버전으로 파서를 하나로 고를 수 있어야 한다. 소켓을 열 때({@link Endpoint})도
+     * 보지만, 그때는 중복·상한 검사 뒤라 값 오류(422)가 409에 가려진다. 그래서 값 검사 단계에서 먼저 본다.
+     * {@code detail}에 받은 값(format_version)을 넣지 않는다.
+     */
+    private void checkParser(String deviceType, String formatVersion) throws Rejected {
+        OptionalInt code = catalog.deviceTypeCode(deviceType);
+        if (code.isEmpty()) {
+            throw Rejected.unprocessable("장비 종류 사전에 없는 device_type이다");
+        }
+        try {
+            catalog.parserFor(code.getAsInt(), formatVersion);
+        } catch (IllegalArgumentException e) {
+            throw Rejected.unprocessable("파서를 하나로 고를 수 없다(맞는 파서가 없거나 둘 이상이다. format_version을 확인한다)");
+        }
     }
 
     /** 바인드 주소: IP 리터럴이고 이 호스트의 주소여야 한다. 호스트 이름은 이름 조회를 부르므로 받지 않는다. */

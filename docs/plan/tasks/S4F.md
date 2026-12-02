@@ -42,6 +42,7 @@
   - `device_type`·`format_version`은 spec #80(병합됨)대로 요청에서 읽고 응답 `Listener`에 담는다(`device_type`은 항상).
   - `integrationTest`(heap 1g 제거 후)는 리눅스 + ClickHouse가 필요해 이 PR에서 돌리지 않았다(README "테스트").
   - D2와 맞춰 볼 세부: 검사 순서(422 값 검사 → 409 중복 → 422 상한), `enabled: false`는 400, id가 설정 파일 리스너 id와 겹치면 409.
+- **후속(남은 문제 6 해결)**: `Listeners.add`가 장비 종류 사전·파서 선택(`device_type`·`format_version`)을 값 검사 단계에서 보도록 앞당겨 순서를 D2와 같게 했다(모양 400 → 종료 중 503 → 값 422 → 중복 409 → 상한 422 → 소켓). `ListenerApiTest`에 이미 있는 포트 + `NO_SUCH`·없는 `format_version` → 422, 상한에서 중복 409·모르는 장비 종류 422 확인 추가. `./gradlew build` 통과.
 
 ### D2 (ingest-go) — PR 검토 대기
 

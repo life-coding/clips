@@ -210,6 +210,13 @@ class ListenerApiTest {
             // 다른 bind여도 같은 protocol·port면 409다.
             assertEquals(409, post(a, "{\"protocol\": \"tcp\", \"port\": %d, \"device_type\": \"DPX\"}"
                     .formatted(port)).status());
+            // 값(422)이 중복(409)보다 먼저다: 이미 있는 포트라도 장비 종류·파서 선택이 틀리면 422다(D2와 같다).
+            for (String bad : List.of("\"device_type\": \"NO_SUCH\"",
+                    "\"device_type\": \"DPX\", \"format_version\": \"9.9-nope\"")) {
+                Resp r = post(a, spec("tcp", port, bad));
+                assertEquals(422, r.status(), bad + " → " + r.raw().body());
+                assertEquals("urn:problem:data.ingest.listener-rejected", r.type());
+            }
             // 같은 포트라도 protocol이 다르면 다른 리스너다.
             assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
 
@@ -252,6 +259,12 @@ class ListenerApiTest {
             Resp full = post(a, spec("tcp", port, "\"device_type\": \"DPX\""));
             assertEquals(422, full.status());
             assertEquals("urn:problem:data.ingest.listener-rejected", full.type());
+            // 중복(409)이 상한(422)보다 먼저다: 상한에 닿아 있어도 이미 있는 포트는 409다.
+            assertEquals(409, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
+            // 값(422)이 중복(409)보다 먼저다.
+            Resp unknown = post(a, spec("udp", port, "\"device_type\": \"NO_SUCH_DEVICE\""));
+            assertEquals(422, unknown.status(), unknown.raw().body());
+            assertEquals("urn:problem:data.ingest.listener-rejected", unknown.type());
             assertEquals(4, listeners(get(a, "/internal/listeners")).size());
         }
     }
