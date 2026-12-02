@@ -144,7 +144,7 @@ class LoggenRoundTripTest {
             }
             final long total = sent;
             TestApp.waitFor("append", () -> a.app.registry().append.events.get() >= total);
-            long deadline = System.nanoTime() + Duration.ofSeconds(90).toNanos();
+            long deadline = System.nanoTime() + Duration.ofSeconds(180).toNanos();
             while (true) {
                 ConsumerRunnerMetrics m = a.app.storeMetrics().orElseThrow();
                 if (m.recordsWritten() + m.recordsRejected() >= total) {

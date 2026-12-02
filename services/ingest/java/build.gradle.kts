@@ -27,6 +27,11 @@ dependencies {
     "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
 }
 
+// 같은 이유로(프로젝트 이름 java가 :journal:java와 같다) 배포 묶음의 lib/에서 jar 이름이 겹친다. 이 모듈의 jar 이름을 가른다.
+tasks.named<Jar>("jar") {
+    archiveBaseName.set("ingest-java")
+}
+
 application {
     mainClass.set("dev.clipsplatform.data.ingest.app.IngestMain")
     applicationName = "ingest-java"
