@@ -137,6 +137,72 @@ class CollationParityTest {
         assertEquals(memory.aggregate(query, CTX).rows(), actual.rows());
     }
 
+    /** S4 §3.15: 문자열 순서 비교·range도 비교 키로, 코드 포인트 순서로 한다. */
+    @Test
+    void orderedComparisonFollowsCollation() throws Exception {
+        Map<String, Integer> cases = new TreeMap<>();
+        // ci: lte·gte가 같은 값이면 eq와 같다. Kelvin 기호(U+212A)는 Java 키로 "kelvin"이다.
+        cases.put("{\"op\":\"and\",\"nodes\":[" + cmp("gte", "user", "string", "KELVIN") + ","
+                + cmp("lte", "user", "string", "kelvin") + "]}", 2);
+        cases.put("{\"op\":\"range\",\"field\":\"user\",\"from\":" + literal("string", "K") + ",\"to\":"
+                + literal("string", "L") + "}", 2);
+        cases.put(cmp("gte", "action", "string", "Allow"), 6);
+        cases.put(cmp("lt", "action", "string", "B"), 3);
+        // cs 식별자: 대문자가 소문자보다 앞이다(코드 포인트).
+        cases.put(cmp("lt", "session_id", "string", "a"), 2);
+        // country: 정규화(upper_ascii) 뒤 비교. 저장 값 "us"도 US다.
+        cases.put(cmp("gt", "src_country", "country", "KR"), 3);
+        for (Map.Entry<String, Integer> c : cases.entrySet()) {
+            SearchQuery query = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\"," + RANGE
+                    + ",\"filter\":" + c.getKey() + ",\"limit\":100}")), "/ir");
+            List<String> expected = rows(memory, query);
+            assertEquals(c.getValue(), expected.size(), "기준 구현: " + c.getKey());
+            assertEquals(expected, rows(engine, query), c.getKey());
+        }
+    }
+
+    /**
+     * S4 §3.16~3.18: 집계 차원은 비교 키로 묶고, 행의 값은 그룹 안 (정규화된) 원래 값 중 코드 포인트 최소다.
+     * distinct_count는 서로 다른 키를 센다.
+     */
+    @Test
+    void aggregationGroupsByComparisonKey() throws Exception {
+        Map<String, String> cases = new TreeMap<>();
+        cases.put("{\"kind\":\"top_n\",\"field\":\"action\",\"limit\":10}",
+                "[[ALLOW, 3], [deny, 1], [iptal, 1], [İptal, 1]]");
+        cases.put("{\"kind\":\"group_by\",\"fields\":[\"src_country\"],\"metrics\":[{\"op\":\"count\"}],"
+                + "\"sort\":[{\"key\":\"src_country\",\"order\":\"asc\"}],\"limit\":10}", "[[CN, 2], [KR, 1], [US, 3]]");
+        cases.put("{\"kind\":\"distinct_count\",\"field\":\"action\",\"approximate\":false}", "[[4]]");
+        cases.put("{\"kind\":\"distinct_count\",\"field\":\"user\",\"approximate\":false}", "[[5]]");
+        for (Map.Entry<String, String> c : cases.entrySet()) {
+            AggregationQuery query = IrReader.readAggregationQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\","
+                    + RANGE + ",\"aggregation\":" + c.getKey() + "}")), "/ir");
+            AggregationOutcome expected = memory.aggregate(query, CTX);
+            assertEquals(c.getValue(), expected.rows().toString(), "기준 구현: " + c.getKey());
+            assertEquals(expected.rows(), engine.aggregate(query, CTX).rows(), c.getKey());
+        }
+    }
+
+    /** 롤업은 원래 값으로 묶여 있다(Allow·allow가 다른 행). 질의 때 비교 키로 다시 묶어 기준 구현과 같아야 한다. */
+    @Test
+    void rollupRegroupsByComparisonKey() throws Exception {
+        for (String aggregation : List.of(
+                "{\"kind\":\"group_by\",\"fields\":[\"action\",\"src_country\"],\"metrics\":[{\"op\":\"count\"}],"
+                        + "\"limit\":50}",
+                "{\"kind\":\"time_series\",\"interval\":\"1d\",\"metrics\":[{\"op\":\"count\"}],\"group_by\":[\"action\"]}",
+                "{\"kind\":\"top_n\",\"field\":\"src_country\",\"limit\":10}")) {
+            AggregationQuery query = IrReader.readAggregationQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\","
+                    + RANGE + ",\"aggregation\":" + aggregation + "}")), "/ir");
+            AggregationOutcome actual = engine.aggregate(query, CTX);
+            assertEquals(java.util.Optional.of(true), actual.fromRollup(), aggregation);
+            assertEquals(memory.aggregate(query, CTX).rows(), actual.rows(), aggregation);
+        }
+    }
+
+    private static String cmp(String op, String field, String type, String value) {
+        return "{\"op\":\"" + op + "\",\"field\":\"" + field + "\",\"value\":" + literal(type, value) + "}";
+    }
+
     private static List<String> rows(QueryEngine engine, SearchQuery query) throws Exception {
         List<String> out = new ArrayList<>();
         engine.search(query, CTX, row -> {

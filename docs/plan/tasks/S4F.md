@@ -18,6 +18,23 @@
 
 ## 결과 (작업자가 작성)
 
+### F10 (store-clickhouse)
+
+- **한 일** (`services/server/data-store-clickhouse`만)
+  - 순서 비교·`range`(§3.15): 문자열·country는 저장된 비교 키(`ifNull(<필드>__key, <필드>)`, 장비 칸은 `dev_str_key`)와 같은 함수로
+    접은 리터럴을 ClickHouse String 비교(바이트 = 코드 포인트 순서)로 비교한다. `cs` 식별자는 값 그대로.
+  - 집계(§3.16~3.18): 원천이 차원마다 묶음 키 `g_i`와 표기 값 `d_i`를 내고 `GROUP BY g_i`, 행 값은 `min(d_i)`(정규화 필드는
+    정규화된 값 중 최소). `distinct_count`의 입력은 비교 키. 롤업도 `<차원>__key`로 다시 묶어 합친다. 결과 행의 Java 쪽 정렬은 코드 포인트 순서.
+  - 검색 정렬(§3.19)은 바꾸지 않았다(원래 값, 커서도).
+  - spec 영향 표의 `lowerUTF8(col)` 대신 F9 후속 2의 저장된 키(Java `StringEquality`)를 써서 ASCII 밖 글자도 기준 구현과 같다(I10이 생기지 않음).
+- **인덱스·롤업 영향** — 모듈 README "순서 비교·집계의 collation". 요약: `ci` 문자열·country에는 원래 순서·같음용 skip 인덱스가 없어 잃는 것이 없다.
+  롤업은 원래 값으로 묶여 있어 질의 때 키로 다시 묶는다(정확, 행 수 영향 없음). 롤업의 `distinct_*` 상태는 원래 값 기준이라
+  비교 키가 있는 문자열 필드의 고유값 개수는 롤업에서 답하지 않는다(지금은 IP뿐이라 해당 없음).
+- **검증**: `./gradlew :services:server:data-store-clickhouse:build` 통과(SQL 골든 추가: 순서 비교가 키를 쓴다, `cs`는 값). `clips_f` 통합 테스트에
+  S4 경우를 더했다(`CollationParityTest`: 순서 비교·range 6가지 — Kelvin 기호·대문자·country 정규화 포함, 집계 4가지 — 묶음·대표값 `ALLOW`/`Allow`·
+  `distinct_count`, 롤업 경로 3가지). **기준 구현(H7) 병합 전에는 기준 쪽이 S4를 따르지 않아 4건이 다르다**(q11 예제, 위 세 테스트) —
+  ClickHouse 쪽 결과는 S4 규칙대로다(예: 롤업 `[[Allow, CN, 2], [ALLOW, KR, 1], …]`). H7 브랜치 위에서 다시 확인한다.
+
 ### E2 (ingest-java)
 
 - **한 일**
