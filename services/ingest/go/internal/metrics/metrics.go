@@ -113,6 +113,9 @@ type Registry struct {
 	LastRecoveryMS atomic.Pointer[float64]
 	Journal        JournalSource
 
+	// refreshMu는 스냅샷 계산을 하나로 줄 세운다. 창(직전 값·분위수 칸·CPU 표본) 상태를 바꾸므로
+	// Run의 주기 계산과 Refresh(테스트·종료 직전)가 동시에 돌면 안 된다.
+	refreshMu  sync.Mutex
 	prevModule []uint64
 	prevDevice [256]uint64
 	snapshot   atomic.Pointer[[]byte]
@@ -215,6 +218,8 @@ func (r *Registry) Snapshot() []byte {
 func (r *Registry) Refresh() { r.refresh() }
 
 func (r *Registry) refresh() {
+	r.refreshMu.Lock()
+	defer r.refreshMu.Unlock()
 	window := r.interval.Seconds()
 	now := time.Now().UTC()
 	pm := processMetrics{
