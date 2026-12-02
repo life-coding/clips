@@ -133,6 +133,16 @@ public final class Registry {
         this.journal = source;
     }
 
+    /** 기동 뒤 GC 멈춤 분포(STW만). 측정 요약용 — 응답의 jvm_gc_pause_p99_ms는 창 단위다. */
+    public Histogram gcPauses() {
+        return resources.gcPauses;
+    }
+
+    /** 기동 뒤 GC 멈춤 누적(ms). */
+    public double gcPauseTotalMillis() {
+        return resources.gcPauseTotalMicros.get() / 1000.0;
+    }
+
     /** 마지막 스냅샷. 아직 없으면 빈 값. */
     public Optional<String> snapshot() {
         return Optional.ofNullable(snapshot);

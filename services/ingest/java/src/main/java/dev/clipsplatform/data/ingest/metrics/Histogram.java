@@ -34,12 +34,36 @@ public final class Histogram {
     /** 직전 호출 이후 기록된 값의 p99(칸 상한, ms). 기록이 없으면 -1. */
     double windowP99Millis() {
         long[] delta = new long[BUCKETS];
-        long total = 0;
         for (int i = 0; i < BUCKETS; i++) {
             long c = counts.get(i);
             delta[i] = c - prev[i];
             prev[i] = c;
-            total += delta[i];
+        }
+        return p99(delta);
+    }
+
+    /** 처음부터 기록된 값 전체의 p99(칸 상한, ms). 기록이 없으면 -1. 측정 요약(결과 절)용이다. */
+    public double totalP99Millis() {
+        long[] all = new long[BUCKETS];
+        for (int i = 0; i < BUCKETS; i++) {
+            all[i] = counts.get(i);
+        }
+        return p99(all);
+    }
+
+    /** 처음부터 기록된 값의 수. */
+    public long totalCount() {
+        long n = 0;
+        for (int i = 0; i < BUCKETS; i++) {
+            n += counts.get(i);
+        }
+        return n;
+    }
+
+    private static double p99(long[] delta) {
+        long total = 0;
+        for (long d : delta) {
+            total += d;
         }
         if (total == 0) {
             return -1;

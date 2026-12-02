@@ -51,6 +51,9 @@ tasks.register<Test>("integrationTest") {
     testClassesDirs = sourceSets["test"].output.classesDirs
     classpath = sourceSets["test"].runtimeClasspath
     useJUnitPlatform { includeTags("integration") }
+    // store 소비자 런너(C3)가 배치를 디코딩한 뷰로 들고 있어(max-batch-records 10000 → 뷰 16384개, 필드 뷰 약 130만 개)
+    // 그것만 힙 400MB 가까이 쓴다. 기본 512MB에서는 여유가 없어 ClickHouse HttpClient가 OOM으로 죽는다. E1 결과 절 참조.
+    maxHeapSize = "1g"
     outputs.upToDateWhen { false }
     shouldRunAfter(tasks.named("test"))
 }

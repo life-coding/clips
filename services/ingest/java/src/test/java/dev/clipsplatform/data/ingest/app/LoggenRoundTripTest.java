@@ -156,6 +156,10 @@ class LoggenRoundTripTest {
                 Thread.sleep(50);
             }
             ConsumerRunnerMetrics sm = a.app.storeMetrics().orElseThrow();
+            var gc = a.app.registry().gcPauses();
+            System.out.printf("GC 멈춤(STW) %d회, p99 %.3f ms(칸 상한), 누적 %.1f ms, 힙 사용 %d MiB%n", gc.totalCount(),
+                    gc.totalP99Millis(), a.app.registry().gcPauseTotalMillis(),
+                    (Runtime.getRuntime().totalMemory() - Runtime.getRuntime().freeMemory()) >> 20);
             List<ListenerCounters> counters = a.app.registry().listeners();
             List<TestApp.Rec> recs = a.stopAndRead();
 
