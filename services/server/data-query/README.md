@@ -176,6 +176,7 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 | 4 | 행 수 상한. 넘으면 읽기를 멈추고 `truncated`로 알린다. 조용히 자르지 않는다 | `QueryExecutor.LimitedRowSink` |
 | 5 | 스캔 상한 초과는 **거절한다.** 부분 결과를 성공으로 돌려주지 않는다 | 엔진 |
 | 6 | 질의가 상한을 **올릴 수 없다.** 시간 상한은 설정값과 요청값 중 짧은 쪽이다 | `QueryLimits`, `ExecutionOptions` |
+| 7 | **필드별 미지원은 실행 전에 거절한다** (S3, query-engine.md §5.6). 정렬 키(생략 시 기본 `event_time`)·차원·지표 필드를 `Capabilities.unsupportedFieldUses`와 대조해 `unsupported-capability`(422). 별칭을 쓰면 원 필드 이름으로도 본다. 빈 맵은 아무것도 막지 않는다(§5.9) | `QueryValidator.requireFieldUse` |
 
 ---
 
