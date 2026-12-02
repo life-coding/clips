@@ -31,6 +31,9 @@ public final class ListenerCounters {
     // 스냅샷 스레드만 쓴다.
     long prevEvents;
     long prevBytes;
+    /** 마지막 스냅샷 창의 비율. 스냅샷 스레드가 쓰고 운영 API가 읽는다. 아직 없으면 -1(null). */
+    volatile double lastEps = -1;
+    volatile double lastBytesPerSec = -1;
 
     public ListenerCounters(String id, String protocol, int port) {
         this.id = id;
@@ -63,5 +66,23 @@ public final class ListenerCounters {
 
     public void connectionsKnown(boolean known) {
         this.connectionsKnown = known;
+    }
+
+    /** 실제로 묶인 포트. */
+    public int port() {
+        return port;
+    }
+
+    /**
+     * ops-metrics.yaml ListenerCounters 객체 하나를 쓴다. 누적 값은 지금 값, 비율은 마지막 스냅샷 창의 값이다 —
+     * {@code /internal/metrics}와 {@code /internal/listeners}가 같은 모양을 내게 한 곳에 둔다.
+     */
+    public void render(JsonOut o) {
+        o.open().str("id", id).str("protocol", protocol).count("port", port)
+                .count("received_events_total", events.sum()).count("received_bytes_total", bytes.sum())
+                .num("eps", lastEps).num("bytes_per_sec", lastBytesPerSec)
+                .count("udp_dropped_total", "udp".equals(protocol) ? kernelDropsNow() : -1)
+                .count("connections", connectionsKnown ? Math.max(0, connections.get()) : -1)
+                .close();
     }
 }

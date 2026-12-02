@@ -155,7 +155,8 @@ public final class HttpReceiver implements AutoCloseable {
         }
     }
 
-    private static boolean validRequestId(String id) {
+    /** 받은 {@code X-Request-Id}를 그대로 돌려줘도 되는가: 128자 이하, 영숫자와 {@code . _ -}만(헤더·로그 주입 방지). */
+    public static boolean validRequestId(String id) {
         if (id == null || id.isEmpty() || id.length() > 128) {
             return false;
         }

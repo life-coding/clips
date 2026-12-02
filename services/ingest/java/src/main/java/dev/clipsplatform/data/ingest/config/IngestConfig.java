@@ -21,7 +21,7 @@ import java.util.regex.Pattern;
  *
  * <pre>{@code
  * {
- *   "settings": {"data.journal.root": "/var/lib/ingest/journal", "data.ingest.metrics_addr": "127.0.0.1:9101"},
+ *   "settings": {"data.journal.root": "/var/lib/ingest/journal", "data.ingest.metrics_addr": "127.0.0.1:9102"},
  *   "listeners": [{"id": "xtg-udp", "protocol": "udp", "port": 5514, "device_type": "XTG"}],
  *   "devices": [{"addr": "10.0.0.1", "device_id": 12, "site_id": 1}]
  * }
@@ -46,7 +46,7 @@ public record IngestConfig(Map<String, String> settings, IngestSettings ingest, 
     static final int MAX_CONFIG_BYTES = 16 << 20;
 
     /** ops-metrics.yaml Listener.id의 패턴. */
-    private static final Pattern LISTENER_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
+    public static final Pattern LISTENER_ID = Pattern.compile("[a-z0-9][a-z0-9_-]{0,63}");
 
     public IngestConfig {
         settings = Map.copyOf(settings);
@@ -160,6 +160,11 @@ public record IngestConfig(Map<String, String> settings, IngestSettings ingest, 
                 throw new IllegalArgumentException("%s: %s/%d가 겹친다".formatted(at, l.protocol(), l.port()));
             }
             listeners.add(l);
+        }
+        long enabled = listeners.stream().filter(Listener::enabled).count();
+        if (enabled > ingest.listenersMax()) {
+            throw new IllegalArgumentException("켜진 리스너 %d개가 %s=%d를 넘는다".formatted(enabled,
+                    IngestSettings.KEY_LISTENERS_MAX, ingest.listenersMax()));
         }
 
         List<Device> devices = new ArrayList<>();
