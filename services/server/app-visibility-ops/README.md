@@ -89,14 +89,16 @@ MetricsShape: 명세 필드만, 틀린 값은 null, 필수(process·collected_at
 | `204` (DELETE) | `204` |
 | `400`·`409`·`413`·`422` problem | 상태·본문 그대로. 본문이 problem 모양이 아니면 `503` |
 | `404`·`405` (그 ingest가 관리 API를 열지 않았다) | `503 common.service-unavailable` |
-| 연결 실패·시간 상한(10초) | `503 common.service-unavailable` |
+| 연결 실패·시간 상한(`listeners.timeout`, 기본 10초) | `503 common.service-unavailable` |
 | `201`인데 `id`를 읽을 수 없다, 그 밖(5xx 등) | `500 common.internal-error` (원인을 옮기지 않는다) |
 
 - **대상 ingest 고르기:** 수집 대상 중 `ingest`가 하나면 그것. 둘 이상이면 `instance` 질의 인자(설정의 `ingest/<instance>`, 없으면 ingest가
   지표에 적은 값)로 고른다. 생략했거나 수집하지 않는 이름이면 `400`, ingest가 없거나 주소가 비었으면 `503`.
 - DELETE의 `{id}`가 `Listener.id` 규칙에 맞지 않으면 ingest로 넘기지 않고 `400`이다(내부 경로에 그대로 붙이지 않는다).
-- 시간 상한 10초(`ListenerControl.TIMEOUT`)는 설정 키로 두지 않았다. 추가는 바인드(수 ms), 중지는 이미 읽은 메시지를 Journal로 넘기는
-  시간이라 초 단위를 넘지 않는다.
+- 시간 상한은 설정 `app.visibility.ops.listeners.timeout`(기본 10초)이다. 추가는 바인드(수 ms), 중지는 이미 읽은 메시지를 Journal로
+  넘기는 시간이라 초 단위를 넘지 않는다.
+- **목록은 최대 1초 늦다.** 목록은 1초마다 모으는 지표에서 만들므로, 추가·중지가 `201`·`204`로 끝난 직후의 `GET`에는 아직 반영되지
+  않았을 수 있다. 화면은 `201` 응답의 `Listener`를 바로 쓰거나 다음 스냅샷을 기다린다.
 
 ## 4. SSE
 

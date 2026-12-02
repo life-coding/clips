@@ -72,7 +72,7 @@ final class OpsFixture {
 
     static OpsSettings settings(List<ScrapeTarget> targets, Duration scrapeTimeout, Optional<URI> loadgen) {
         return new OpsSettings(targets, Duration.ofSeconds(1), scrapeTimeout, Duration.ofSeconds(5), 3, 2,
-                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgen, Duration.ofSeconds(2));
+                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgen, Duration.ofSeconds(2), Duration.ofSeconds(2));
     }
 
     static OpsApi api(List<ScrapeTarget> targets, Optional<URI> loadgen) {

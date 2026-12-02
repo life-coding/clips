@@ -60,7 +60,8 @@ public final class OpsApi implements AutoCloseable {
                 settings.streamWriteTimeout());
         this.collector = new PipelineCollector(settings, selfMetrics, clock, http, streams::publish);
         this.loadgen = new LoadgenClient(settings.loadgenUrl(), settings.loadgenTimeout(), http);
-        this.listeners = new ListenerControl(settings.targets(), http, this::reportedInstance);
+        this.listeners = new ListenerControl(settings.targets(), settings.listenersTimeout(), http,
+                this::reportedInstance);
     }
 
     /** 대상이 최근 지표에 적은 instance. 설정에 instance가 없을 때 위임 대상을 고르는 데 쓴다. */

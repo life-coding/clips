@@ -132,7 +132,7 @@ class HttpRoundTripTest {
     @Test
     @DisplayName("요청 본문 상한을 넘으면 413(detail에 상한), UTF-8이 아니면 400이다")
     void requestBodyLimits() throws Exception {
-        server = ServerApplication.serve(Fixture.config(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1024")),
+        server = ServerApplication.serve(Fixture.config(Map.of()).withMaxRequestBytesForTesting(1024),
                 memoryEngines(1), System.nanoTime());
         HttpResponse<String> large = post(SEARCH, "{\"dsl\":\"" + "a".repeat(2000) + "\"}", Map.of());
         HttpResponse<String> notUtf8 = client.send(HttpRequest.newBuilder(uri(SEARCH))
@@ -147,7 +147,7 @@ class HttpRoundTripTest {
     @Test
     @DisplayName("413은 본문을 끝까지 읽지 않는다: 큰 Content-Length는 읽기 전에, chunked는 상한 + 1바이트에서 거절한다")
     void oversizedBodyIsNotRead() throws Exception {
-        server = ServerApplication.serve(Fixture.config(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1024")),
+        server = ServerApplication.serve(Fixture.config(Map.of()).withMaxRequestBytesForTesting(1024),
                 memoryEngines(1), System.nanoTime());
         // 1 GB를 보낸다고 선언하고 본문은 한 바이트도 보내지 않는다. 서버가 본문을 기다리면 응답이 오지 않는다.
         String declared = rawExchange("POST " + SEARCH + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"

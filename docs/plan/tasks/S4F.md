@@ -48,9 +48,10 @@
 - **남은 문제·결정 필요**
   - (해결) store-lucene 대조 실패 3건은 G2를 함께 넣어 해소. 대표값 범위는 lead 결정(표=행, 시계열=계열)으로 정했고 spec PR #88에 적었다.
     group_by 다차원에서 같은 키가 행마다 다른 철자일 수 있는 것은 그 결정대로다(행마다 그룹이 다르다).
-  - `platform.http.max-request-bytes`의 하한은 1 KiB 그대로다(data-query.yaml "1 MiB 미만으로 내리지 않는다"를 설정 검증으로 막지는 않았다 —
-    테스트가 작은 상한으로 413을 본다).
-  - 리스너 목록(GET)은 지금도 지표에서 만든다. 추가·중지 결과는 다음 수집(≤1초)부터 보인다. 지표에 없는 `device_type`·`format_version`은 목록에 없다.
+  - (해결, lead 결정) `platform.http.max-request-bytes`는 1 MiB 미만이면 기동 때 거절한다. 테스트만 패키지 전용
+    `ServerConfig.withMaxRequestBytesForTesting`으로 낮춘다. 위임 시간 상한은 설정 `app.visibility.ops.listeners.timeout`(기본 10초).
+  - 리스너 목록(GET)은 지금도 지표에서 만든다. 추가·중지 결과는 다음 수집(≤1초)부터 보인다(ops README에 적음). 지표에 없는
+    `device_type`·`format_version`은 목록에 없다.
   - ops 쪽 `/api/v1/ops/listeners` POST의 64 KiB 상한은 ingest가 판단한다(server는 1 MiB까지 받아 넘기고 ingest의 413을 그대로 준다).
 
 ### G2 (store-lucene) — H7 PR(#87)에 함께 (lead 결정)

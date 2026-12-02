@@ -42,13 +42,6 @@ final class ListenerControl {
     /** ingest 내부 API 경로 (ops-metrics.yaml {@code /internal/listeners}). */
     static final String INTERNAL_PATH = "/internal/listeners";
 
-    /**
-     * ingest 요청 하나의 시간 상한. 추가는 바인드까지(수 ms), 중지는 이미 읽은 메시지를 Journal로 넘길 때까지 기다린다
-     * (ops-metrics.yaml {@code deleteIngestListener}). 그 넘김은 배치 하나의 쓰기라 초 단위를 넘지 않는다. 화면 버튼 하나가
-     * 기다리는 시간이므로 이보다 길게 두지 않는다.
-     */
-    static final Duration TIMEOUT = Duration.ofSeconds(10);
-
     /** ingest의 판단이라 그대로 돌려주는 상태 (ops-metrics.yaml "ingest의 400·409·413·422 그대로 전달한다"). */
     private static final Set<Integer> PASS_THROUGH = Set.of(400, 409, 413, 422);
 
@@ -57,12 +50,15 @@ final class ListenerControl {
 
     private final List<ScrapeTarget> targets;
     private final BoundedHttp http;
+    /** ingest 요청 하나의 시간 상한(설정 {@code app.visibility.ops.listeners.timeout}). */
+    private final Duration timeout;
     /** 대상이 지표에 적은 instance(설정에 없을 때 쓴다). 수집기의 최신 스냅샷에서 읽는다. */
     private final Function<ScrapeTarget, Optional<String>> reportedInstance;
 
-    ListenerControl(List<ScrapeTarget> targets, BoundedHttp http,
+    ListenerControl(List<ScrapeTarget> targets, Duration timeout, BoundedHttp http,
             Function<ScrapeTarget, Optional<String>> reportedInstance) {
         this.targets = targets.stream().filter(target -> ListenerView.INGEST.equals(target.process())).toList();
+        this.timeout = timeout;
         this.http = http;
         this.reportedInstance = reportedInstance;
     }
@@ -74,7 +70,7 @@ final class ListenerControl {
             return choice.rejected().get();
         }
         ScrapeTarget target = choice.target().orElseThrow();
-        HttpRequest forward = HttpRequest.newBuilder(internalUri(target, INTERNAL_PATH)).timeout(TIMEOUT)
+        HttpRequest forward = HttpRequest.newBuilder(internalUri(target, INTERNAL_PATH)).timeout(timeout)
                 .header("X-Request-Id", requestId)
                 .header("Content-Type", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofString(request.body(), StandardCharsets.UTF_8))
@@ -101,7 +97,7 @@ final class ListenerControl {
             return choice.rejected().get();
         }
         HttpRequest forward = HttpRequest.newBuilder(internalUri(choice.target().orElseThrow(),
-                        INTERNAL_PATH + "/" + id)).timeout(TIMEOUT)
+                        INTERNAL_PATH + "/" + id)).timeout(timeout)
                 .header("X-Request-Id", requestId)
                 .DELETE()
                 .build();
@@ -175,7 +171,7 @@ final class ListenerControl {
         CompletableFuture<HttpResponse<byte[]>> future = http.send(request);
         try {
             // 요청 timeout은 응답 머리까지만 덮는다. 본문까지 합쳐 같은 상한을 한 번 더 건다.
-            return Optional.of(future.get(TIMEOUT.toNanos(), TimeUnit.NANOSECONDS));
+            return Optional.of(future.get(timeout.toNanos(), TimeUnit.NANOSECONDS));
         } catch (TimeoutException e) {
             future.cancel(true);
             return Optional.empty();
