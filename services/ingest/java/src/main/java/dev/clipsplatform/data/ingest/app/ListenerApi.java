@@ -39,13 +39,20 @@ final class ListenerApi {
     /** 문자열 칸 길이 상한 (ListenerSpec maxLength). */
     static final int MAX_STRING = 64;
 
+    /** ListenerSpec.format_version maxLength. */
+    static final int MAX_FORMAT_VERSION = 32;
+
+    /** ListenerSpec.device_type pattern. 장비 종류 사전의 name 모양이다. */
+    private static final java.util.regex.Pattern DEVICE_TYPE =
+            java.util.regex.Pattern.compile("[A-Za-z0-9][A-Za-z0-9_-]{0,63}");
+
     private static final String PROBLEM_BAD_REQUEST = "urn:problem:common.bad-request";
     private static final String PROBLEM_TOO_LARGE = "urn:problem:common.payload-too-large";
     private static final String PROBLEM_NOT_FOUND = "urn:problem:common.not-found";
 
     /**
-     * ListenerSpec 칸 + 파서 선택 칸({@code device_type}·{@code format_version}). 뒤 둘은 D2의 spec PR이 ListenerSpec에
-     * 선택 칸으로 더한다(lead 결정, S4F E2) — ingest는 장비 종류를 알아야 파서를 고를 수 있다.
+     * ListenerSpec 칸. {@code device_type}·{@code format_version}은 S4 보완(#80)에서 더한 파서 선택 칸이다 — 스키마에서는
+     * 선택이지만 ingest는 장비 종류를 알아야 파서를 고를 수 있어 {@code device_type}이 없으면 422다.
      */
     private static final Set<String> SPEC_KEYS = Set.of("name", "protocol", "bind", "port", "tls_profile",
             "recv_buffer_bytes", "enabled", "device_type", "format_version");
@@ -217,9 +224,21 @@ final class ListenerApi {
         if (o.containsKey("enabled") && !(o.get("enabled") instanceof Boolean)) {
             throw new BadRequest("enabled는 true/false여야 한다");
         }
+        // device_type은 null을 받지 않는 문자열이다(ListenerSpec). 칸이 없는 것만 422(Listeners.add)로 넘긴다.
+        String deviceType = "";
+        if (o.containsKey("device_type")) {
+            if (!(o.get("device_type") instanceof String dt) || !DEVICE_TYPE.matcher(dt).matches()) {
+                throw new BadRequest("device_type은 [A-Za-z0-9][A-Za-z0-9_-]{0,63} 모양의 문자열이어야 한다");
+            }
+            deviceType = dt;
+        }
+        String formatVersion = string(o, "format_version");
+        if (formatVersion.length() > MAX_FORMAT_VERSION) {
+            throw new BadRequest("format_version은 %d자 이하여야 한다".formatted(MAX_FORMAT_VERSION));
+        }
         Listeners.Spec spec = new Listeners.Spec(string(o, "name"), protocol, string(o, "bind"), port,
                 string(o, "tls_profile"), integer(o, "recv_buffer_bytes", 0, Integer.MAX_VALUE, true),
-                string(o, "device_type"), string(o, "format_version"));
+                deviceType, formatVersion);
         if (Boolean.FALSE.equals(o.get("enabled"))) {
             // 꺼진 채 만들어 두는 리스너는 v0에 없다(설정 파일의 enabled=false도 열지 않고 목록에 없다).
             throw new BadRequest("enabled=false로는 만들 수 없다");

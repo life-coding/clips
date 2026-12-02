@@ -29,10 +29,10 @@ ingest의 Java 구현. Go 구현(`services/ingest/go`)과 같은 범위·같은 
 
 | 경우 | 응답 |
 |---|---|
-| 본문이 ListenerSpec(+ `device_type`·`format_version`)과 다르다, 모르는 칸, `enabled: false` | `400 common.bad-request` |
+| 본문이 ListenerSpec과 다르다(모르는 칸, `device_type`이 null·pattern 밖, `format_version` 32자 초과), `enabled: false` | `400 common.bad-request` |
 | 본문 64 KiB 초과(끝까지 읽지 않는다) | `413 common.payload-too-large` |
 | 같은 protocol·port가 이미 있다(bind가 달라도), OS가 주소 사용 중 | `409 data.ops.listener-port-in-use` |
-| 1024 미만 포트, bind가 IP 리터럴이 아니거나 이 호스트 주소가 아니다, `tls`, `tls_profile`, `device_type` 없음·모름, 상한 `data.ingest.listeners.max`(기본 32, 설정 + API 합산) | `422 data.ingest.listener-rejected` |
+| 1024 미만 포트, bind가 IP 리터럴이 아니거나 이 호스트 주소가 아니다, `tls`, `tls_profile`, `device_type` 없음·모름, 파서를 하나로 고를 수 없음, 상한 `data.ingest.listeners.max`(기본 32, 설정 + API 합산) | `422 data.ingest.listener-rejected` |
 
 ## 실행
 

@@ -161,7 +161,10 @@ class ListenerApiTest {
             assertFalse(metricsListeners(a).stream().anyMatch(l -> id.equals(l.get("id"))), "지표에서 빠진다");
 
             // 닫은 포트를 다시 열 수 있다(소켓을 붙잡고 있지 않다).
-            assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
+            // format_version은 null이어도 된다(파서가 하나면 그것). 응답에는 device_type을 항상 담는다.
+            Resp again = post(a, spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": null"));
+            assertEquals(201, again.status(), again.raw().body());
+            assertEquals("XTG", again.obj().get("device_type"));
 
             // 설정 파일로 연 리스너도 닫을 수 있다.
             assertEquals(204, delete(a, "dpx-tcp").status());
@@ -236,7 +239,6 @@ class ListenerApiTest {
                     spec("tls", port, "\"device_type\": \"XTG\""),                                  // TLS 미구현
                     spec("udp", port, "\"device_type\": \"XTG\", \"tls_profile\": \"default\""),     // 모르는 tls_profile
                     spec("udp", port, ""),                                                          // device_type 없음
-                    spec("udp", port, "\"device_type\": null"),
                     spec("udp", port, "\"device_type\": \"NO_SUCH_DEVICE\""),                       // 모르는 장비 종류
                     spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": \"9.9-nope\""),
                     spec("udp", port, "\"device_type\": \"XTG\", \"recv_buffer_bytes\": 2147483647"))) {
@@ -275,7 +277,12 @@ class ListenerApiTest {
                     spec("udp", port, "\"device_type\": \"XTG\", \"name\": \"" + "n".repeat(65) + "\""),
                     spec("udp", port, "\"device_type\": \"XTG\", \"recv_buffer_bytes\": -1"),
                     spec("udp", port, "\"device_type\": \"XTG\", \"enabled\": \"yes\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"enabled\": false"))) {
+                    spec("udp", port, "\"device_type\": \"XTG\", \"enabled\": false"),
+                    spec("udp", port, "\"device_type\": null"),                                   // null 아닌 문자열
+                    spec("udp", port, "\"device_type\": 7"),
+                    spec("udp", port, "\"device_type\": \"XTG;rm\""),                             // pattern 밖
+                    spec("udp", port, "\"device_type\": \"" + "X".repeat(65) + "\""),
+                    spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": \"" + "1".repeat(33) + "\""))) {
                 Resp r = post(a, body);
                 assertEquals(400, r.status(), body + " → " + r.raw().body());
                 assertEquals("urn:problem:common.bad-request", r.type());
