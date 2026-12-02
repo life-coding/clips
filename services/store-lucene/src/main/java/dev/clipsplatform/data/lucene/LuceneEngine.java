@@ -84,7 +84,8 @@ public final class LuceneEngine implements QueryEngine {
      */
     static final long BYTES_PER_AGG_ENTRY = 256;
 
-    private static final Capabilities CAPABILITIES = new Capabilities(
+    /** 필드와 무관한 capability. 필드별 제약은 필드 표에서 만들어 {@link #capabilities}가 더한다. */
+    private static final Capabilities BASE_CAPABILITIES = new Capabilities(
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                     "contains", "starts_with", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
@@ -107,6 +108,8 @@ public final class LuceneEngine implements QueryEngine {
     private final FieldCatalog catalog;
     private final FilterTranslator filters;
     private final BooleanSupplier ready;
+    /** 만들 때 한 번 정한다 — 요청 처리 중에는 고정이다(§5.1). */
+    private final Capabilities capabilities;
 
     /**
      * @param index 읽을 색인
@@ -118,6 +121,11 @@ public final class LuceneEngine implements QueryEngine {
         this.catalog = catalog;
         this.filters = new FilterTranslator(catalog);
         this.ready = ready;
+        Capabilities base = BASE_CAPABILITIES;
+        this.capabilities = new Capabilities(base.filterOps(), base.aggregationKinds(), base.metricOps(),
+                base.intervals(), base.maxGroupByFields(), base.maxSortKeys(), base.exactDistinctCount(),
+                base.caseSensitiveMatch(), base.reportsScannedRows(), base.hasRollups(), base.storesRaw(),
+                base.cursorPaging(), catalog.unsupportedFieldUses());
     }
 
     @Override
@@ -127,7 +135,7 @@ public final class LuceneEngine implements QueryEngine {
 
     @Override
     public Capabilities capabilities() {
-        return CAPABILITIES;
+        return capabilities;
     }
 
     @Override

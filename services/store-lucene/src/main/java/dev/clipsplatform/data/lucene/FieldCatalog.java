@@ -3,6 +3,7 @@ package dev.clipsplatform.data.lucene;
 // field_id → (이름, 타입)과 이름 → 타입 집합. 전부 스키마 생성물(:schema:model)에서 만든다.
 // 이 파일에는 필드 이름·장비 이름이 하나도 없다(ADR-0009). 스키마가 바뀌면 다시 빌드만 하면 따라간다.
 
+import dev.clipsplatform.data.query.FieldUse;
 import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
@@ -84,7 +85,12 @@ final class FieldCatalog {
                 // 저장·질의 이름은 queryName이다. 공통·카테고리·헤더와 겹치는 칸은 dev.<원래 이름>이 된다
                 // (schema/README.md §4, A5). 원래 이름을 쓰면 같은 이름이 한 문서에 두 번 나와 레코드가 거절되고,
                 // collation도 겹친 공통·카테고리 필드의 것을 잘못 쓰게 된다.
-                put(byId, types, column.fieldId(), new FieldSpec(column.queryName(), valueType(column.type())));
+                // mapped 칸은 정규화 매핑이 공통·카테고리 필드로 옮기고 장비 칸으로는 저장하지 않는다(Parsers.Column
+                // 계약). 표에 넣으면 오지 않는 값의 타입이 이름의 타입 집합에 섞여 다중 타입 칸으로 잘못 보인다
+                // (field-index.json에도 없다). 그 번호로 값이 오면 모르는 field_id로 거절해 드러나게 한다.
+                if (!column.mapped()) {
+                    put(byId, types, column.fieldId(), new FieldSpec(column.queryName(), valueType(column.type())));
+                }
                 // 원래 문자열을 보존하는 칸이다. 타입은 언제나 문자열이다(schema/README.md §4).
                 // raw.<원래 이름>은 접두어가 이미 갈라 주므로 바꾸지 않는다(같은 절).
                 put(byId, types, column.rawFieldId(),
@@ -174,6 +180,31 @@ final class FieldCatalog {
      */
     StringEquality equality(String name) {
         return StringEquality.of(rules, name);
+    }
+
+    /**
+     * 정렬·차원·지표로 쓸 수 없는 이름 (query-engine.md §5.6, {@code Capabilities.unsupportedFieldUses}).
+     *
+     * <p>{@link #primaryType}이 정해지지 않는 이름(모듈마다 타입이 다른 칸)과 목록 칸이다. 이 엔진은 그 이름을 정렬·집계할
+     * 때 실행 시점에도 거절한다(LuceneEngine·Aggregator). 미리 알려 위 계층이 실행 전에 거절하게 한다. 다른 타입으로
+     * 바꿔 실행하지 않는다(§5.7).
+     *
+     * @return 이름 → 못 하는 쓰임({@code FieldUse.irName()}). 매번 새로 만든다 — 호출자가 한 번 만들어 들고 있는다
+     */
+    Map<String, Set<String>> unsupportedFieldUses() {
+        Set<String> all = new java.util.LinkedHashSet<>();
+        for (FieldUse use : FieldUse.values()) {
+            all.add(use.irName());
+        }
+        Map<String, Set<String>> out = new HashMap<>();
+        for (String name : typesByName.keySet()) {
+            Optional<FieldValueType> type = primaryType(name);
+            if (type.isEmpty() || type.get() == FieldValueType.STRING_LIST
+                    || type.get() == FieldValueType.INT64_LIST) {
+                out.put(name, all);
+            }
+        }
+        return out;
     }
 
     /** 표의 모든 field_id. 테스트가 이름으로 번호를 찾을 때 쓴다. */
