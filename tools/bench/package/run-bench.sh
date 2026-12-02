@@ -280,12 +280,21 @@ bg_stop() {
   BG=
 }
 
-sent_of() { # 접두어 → 보낸 건수(생성 - 전송 오류)
-  local files gen err
+# generated_events_total은 쓰기가 성공한 배치만 센다. 실패한 배치(send_errors_total, 배치 단위)는
+# 앞부분이 이미 나갔을 수 있어 저장 건수가 이 값보다 많을 수 있다. 오류 수(배치)를 건수(이벤트)에서
+# 빼면 단위가 어긋나므로 빼지 않는다 — 다 들어갔는지는 목표 건수(target)로 따로 본다.
+sent_of() { # 접두어 → 쓰기가 성공한 건수
+  local files gen
   files=$(ls "$1".gen-*.json | paste -sd,)
   gen=$("$BENCH" metric -file "$files" -suffix generated_events_total)
+  echo "${gen%.*}"
+}
+
+errs_of() { # 접두어 → 전송 실패 배치 수
+  local files err
+  files=$(ls "$1".gen-*.json | paste -sd,)
   err=$("$BENCH" metric -file "$files" -suffix send_errors_total)
-  echo $((${gen%.*} - ${err%.*}))
+  echo "${err%.*}"
 }
 
 # 저장 완료를 기다린다. 기대 건수에 닿거나, 소비자 지연이 0이고 건수가 15초 동안 그대로면 끝.
@@ -315,10 +324,11 @@ wait_drain() { # 기대건수 건수함수 [지연URL]
   DRAIN_SECONDS=$(($(date +%s) - start))
 }
 
-write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes
+write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes [target send_errors]
   cat >"$1" <<EOF
 {"seconds": $2, "drain_seconds": $DRAIN_SECONDS, "drained": $DRAINED, "sent": $3, "stored": $STORED,
- "stored_before": $4, "target_eps": $5, "store_bytes": ${6:-0}, "journal_bytes": ${7:-0}}
+ "stored_before": $4, "target_eps": $5, "store_bytes": ${6:-0}, "journal_bytes": ${7:-0},
+ "target": ${8:-0}, "send_errors": ${9:-0}}
 EOF
 }
 
@@ -353,7 +363,7 @@ phase_d1() {
     sent=$(sent_of "$dir/max")
     wait_drain $((before + sent)) cnt "$INGEST_METRICS"
     stop_proc watch
-    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS"
+    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS" 0 0 0 "$(errs_of "$dir/max")"
     log "D1 $lang: 최대 부하 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
 
     log "D1 $lang: 정속 ${D1_STEADY_EPS} eps ${D1_STEADY_SECONDS}s"
@@ -363,7 +373,7 @@ phase_d1() {
     sent=$(sent_of "$dir/steady")
     wait_drain $((before + sent)) cnt "$INGEST_METRICS"
     stop_proc watch
-    write_step "$dir/steady.result.json" "$D1_STEADY_SECONDS" "$sent" "$before" "$D1_STEADY_EPS"
+    write_step "$dir/steady.result.json" "$D1_STEADY_SECONDS" "$sent" "$before" "$D1_STEADY_EPS" 0 0 0 "$(errs_of "$dir/steady")"
 
     stop_proc ingest
     rm -rf "$journal"
@@ -418,9 +428,11 @@ phase_d3() {
       wait_drain $((before + sent)) cnt "$LAGURL"
       stop_proc watch
       sbytes=$(bytesf)
-      write_step "$dir/${span}d.load.json" "$secs" "$sent" "$before" 0 "${sbytes:-0}" "$(du_bytes "$journal")"
+      local errs; errs=$(errs_of "$dir/${span}d.load")
+      write_step "$dir/${span}d.load.json" "$secs" "$sent" "$before" 0 "${sbytes:-0}" "$(du_bytes "$journal")" "$count" "$errs"
       log "D3 $eng ${span}d: 저장 $STORED, 디스크 ${sbytes}B, 밀림 해소 ${DRAIN_SECONDS}s"
-      [ $((STORED - before)) -lt "$sent" ] && log "경고: D3 $eng ${span}d 보낸 $sent건 중 $((sent - STORED + before))건이 저장되지 않았다(logs/ 확인)"
+      # 목표와 맞춘다. loggen 쓰기 제한 시간에 걸린 배치는 뒷부분이 나가지 않아 목표보다 적게 들어간다.
+      [ $((STORED - before)) -lt "$count" ] && log "경고: D3 $eng ${span}d 목표 $count건 중 $((count - STORED + before))건이 저장되지 않았다(loggen 전송 실패 배치 $errs, logs/ 확인)"
 
       log "D3 $eng ${span}d: 수신 부하 ${D3_LOAD_EPS} eps 아래에서 질의"
       local qsecs=$((FRESH_SECONDS + 7200))

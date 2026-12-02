@@ -32,6 +32,8 @@ type stepResult struct {
 	TargetEPS    int64   `json:"target_eps"`
 	StoreBytes   int64   `json:"store_bytes"`   // 단계 끝의 저장소 디스크 사용량
 	JournalBytes int64   `json:"journal_bytes"` // 단계 끝의 Journal 디스크 사용량
+	Target       int64   `json:"target"`        // 적재 단계의 목표 건수. 0이면 목표가 없다(시간을 정해 돈 단계)
+	SendErrors   int64   `json:"send_errors"`   // loggen 전송 실패 배치 수
 }
 
 type loggenSummary struct {
@@ -872,18 +874,30 @@ var limits = []string{
 	"Q3 IP·Q12 session_id는 적재 데이터에서 가장 흔한 값을 골라 쓴다(0건 결과로 잰 시간은 비교할 수 없어서). Q5의 장비·정책·국가 값은 예제 그대로라 0건일 수 있다 — `rows` 칸을 본다.",
 }
 
-// loadDone은 적재 단계가 보낸 만큼 다 저장됐는지 적는다. 모자라면 건수를 적는다 — 저장
-// 소비자가 멈추거나 거절해도 건수가 멈춰 "밀림 해소"로 보일 수 있어서 보낸 수와 맞춰 본다.
+// loadDone은 적재 단계가 목표만큼 다 저장됐는지 적는다. 모자라면 건수를 적는다 — 저장
+// 소비자가 멈추거나 거절해도 건수가 멈춰 "밀림 해소"로 보일 수 있어서 기대 건수와 맞춰 본다.
+//
+// 기대 건수는 목표(Target)다. 보낸 수(Sent)는 쓰기가 성공한 배치만 세므로, loggen 쓰기가
+// 제한 시간에 걸려 배치 뒷부분이 나가지 않으면 Sent도 같이 줄어 모자람이 보이지 않는다.
+// 모자란 원인이 전송 실패인지 저장 쪽인지 가를 수 있게 전송 실패 배치 수를 함께 적는다.
 func loadDone(s *stepResult) string {
 	if s == nil {
 		return "—"
 	}
 	got := s.Stored - s.StoredBefore
+	want := s.Sent
+	if s.Target > 0 {
+		want = s.Target
+	}
+	cause := ""
+	if s.SendErrors > 0 {
+		cause = fmt.Sprintf(" (loggen 전송 실패 %d배치)", s.SendErrors)
+	}
 	switch {
 	case !s.Drained:
-		return fmt.Sprintf("**아니오: 제한 시간 안에 %d / %d건**", got, s.Sent)
-	case got < s.Sent:
-		return fmt.Sprintf("**아니오: %d건 모자람**", s.Sent-got)
+		return fmt.Sprintf("**아니오: 제한 시간 안에 %d / %d건**%s", got, want, cause)
+	case got < want:
+		return fmt.Sprintf("**아니오: %d건 모자람**%s", want-got, cause)
 	default:
 		return "예"
 	}
