@@ -114,7 +114,7 @@ func TestIngestListenerManagementContract(t *testing.T) {
 		}
 	}
 	if list.Post != nil {
-		for _, code := range []string{"201", "400", "409", "422"} {
+		for _, code := range []string{"201", "400", "409", "413", "422"} {
 			if list.Post.Responses.Codes.GetOrZero(code) == nil {
 				t.Errorf("POST /internal/listeners에 %s 응답이 없다", code)
 			}
