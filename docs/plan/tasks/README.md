@@ -29,9 +29,10 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 대기 | – |
 | [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
-| [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 대기 (C3·S2 후) | – |
+| [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 완료 (목록 필드는 C4 후 보완) | #54 |
+| [A5](A5.md) | 장비 고유 칸 이름이 공통·카테고리·헤더와 겹치는 문제 정리 | A. schema | 대기 | – |
 | [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 대기 (C4 후) | – |
-| [S3](S3.md) | spec 문구: event_time 대체 규칙, HTTP 수집 200의 의미 | 기반(spec) | 대기 | – |
+| [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언 | 기반(spec) | 대기 | – |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 대기 | – |
 | [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
