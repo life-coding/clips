@@ -233,6 +233,19 @@ class ClickHouseRoundTripTest {
     }
 
     @Test
+    void storeTookMillisComesFromClickHouseSummary() throws Exception {
+        // S2: ClickHouse가 잰 서버 안 시간(elapsed_ns)을 storeTookMillis로 낸다. 왕복(tookMillis)보다 클 수 없다.
+        SearchOutcome search = engine.search(read("search/q01-recent-logs.json", 5), ctx(TENANT), row -> true);
+        assertTrue(search.storeTookMillis().isPresent(), "search");
+        assertTrue(search.storeTookMillis().getAsLong() <= search.tookMillis(), "search");
+        AggregationOutcome stats = engine.aggregate(read("stats/q07-top-n-src-ip.json"), ctx(TENANT));
+        assertTrue(stats.storeTookMillis().isPresent(), "aggregate");
+        assertTrue(stats.storeTookMillis().getAsLong() <= stats.tookMillis(), "aggregate");
+        SearchQuery all = read("search/q01-recent-logs.json", 5);
+        assertTrue(engine.count(all.toCountQuery(), ctx(TENANT)).storeTookMillis().isPresent(), "count");
+    }
+
+    @Test
     void cursorFromAnotherQueryIsRejected() throws Exception {
         SearchQuery first = read("search/q01-recent-logs.json", 5);
         List<String> collected = new ArrayList<>();

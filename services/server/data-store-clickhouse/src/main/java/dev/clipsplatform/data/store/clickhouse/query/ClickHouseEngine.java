@@ -63,8 +63,6 @@ import java.util.OptionalLong;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.UUID;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 
 /**
  * IR → ClickHouse SQL을 실행하는 {@link QueryEngine} (이름 {@value #NAME}).
@@ -97,7 +95,6 @@ public final class ClickHouseEngine implements QueryEngine {
 
     private static final String CURSOR_FORMAT = "c1";
     private static final Duration PING_CACHE = Duration.ofSeconds(1);
-    private static final Pattern READ_ROWS = Pattern.compile("\"read_rows\":\"(\\d+)\"");
     private static final DateTimeFormatter DT64 = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS")
             .withZone(ZoneOffset.UTC);
 
@@ -241,10 +238,12 @@ public final class ClickHouseEngine implements QueryEngine {
         boolean more = false;
         CursorState last = null;
         OptionalLong scannedRows;
+        OptionalLong storeTook;
         try {
             ClickHouseConnection.Response response = connection.stream(sql.toString(), params.values(),
                     settings(ctx), queryId, clientTimeout(ctx));
-            scannedRows = readRows(response.summary());
+            scannedRows = QuerySummary.readRows(response.summary());
+            storeTook = QuerySummary.elapsedMillis(response.summary());
             try (InputStream body = response.body()) {
                 RowBinaryReader in = new RowBinaryReader(body);
                 while (in.hasMore()) {
@@ -279,7 +278,7 @@ public final class ClickHouseEngine implements QueryEngine {
                 ? Optional.of(last.encode(sortTypes)) : Optional.empty();
         boolean truncated = stopped || (more && limit < requested);
         List<String> warnings = scanned[0] ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
-        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings);
+        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings, storeTook);
     }
 
     // ------------------------------------------------------------------ 건수
@@ -297,7 +296,7 @@ public final class ClickHouseEngine implements QueryEngine {
         }
         Tsv result = tsv("SELECT sum(c) FROM (" + String.join(" UNION ALL ", parts) + ")", params, ctx);
         return new CountOutcome(millis(started), result.scannedRows(), Long.parseLong(result.rows().get(0)[0]),
-                false);
+                false, result.storeTookMillis());
     }
 
     // ------------------------------------------------------------------ 집계
@@ -453,7 +452,8 @@ public final class ClickHouseEngine implements QueryEngine {
         }
         List<String> warnings = source.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
         return new AggregationOutcome(millis(started), result.scannedRows(), columns, rows,
-                Optional.of(rollup.isPresent()), rollup.map(StorageLayout.Rollup::interval), false, warnings);
+                Optional.of(rollup.isPresent()), rollup.map(StorageLayout.Rollup::interval), false, warnings,
+                result.storeTookMillis());
     }
 
     // ------------------------------------------------------------------ 집계 원천
@@ -1279,7 +1279,8 @@ public final class ClickHouseEngine implements QueryEngine {
 
     // ------------------------------------------------------------------ 실행
 
-    private record Tsv(List<String[]> rows, OptionalLong scannedRows) {
+    /** {@code storeTookMillis}: ClickHouse 서버 안 실행 시간({@link QuerySummary#elapsedMillis}). */
+    private record Tsv(List<String[]> rows, OptionalLong scannedRows, OptionalLong storeTookMillis) {
     }
 
     private Tsv tsv(String sql, SqlParams params, ExecutionContext ctx) throws QueryException {
@@ -1302,7 +1303,8 @@ public final class ClickHouseEngine implements QueryEngine {
                 }
                 rows.add(cells);
             }
-            return new Tsv(rows, readRows(response.summary()));
+            return new Tsv(rows, QuerySummary.readRows(response.summary()),
+                    QuerySummary.elapsedMillis(response.summary()));
         } catch (ClickHouseException e) {
             throw translate(e, queryId);
         } catch (IOException e) {
@@ -1389,11 +1391,6 @@ public final class ClickHouseEngine implements QueryEngine {
                     "ClickHouse에 연결할 수 없다", e);
             default -> new QueryException(ProblemTypes.INTERNAL_ERROR, "ClickHouse가 질의를 실행하지 못했다", e);
         };
-    }
-
-    private static OptionalLong readRows(String summary) {
-        Matcher m = READ_ROWS.matcher(summary);
-        return m.find() ? OptionalLong.of(Long.parseLong(m.group(1))) : OptionalLong.empty();
     }
 
     private static void checkTimeRange(TimeRange range) throws QueryException {
