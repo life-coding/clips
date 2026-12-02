@@ -1,0 +1,760 @@
+{
+  "$comment": "검색·통계 질의 목록(단일 출처). bench(`bench catalog`)와 사람이 쓰는 run-catalog.sh가 같은 목록을 쓴다. 사람용 설명: docs/poc/query-catalog.md. 이 파일을 고치면 `bench catalog export -out tools/bench/catalog/queries.tsv`로 셸용 목록을 다시 만든다(테스트가 둘이 같은지 검사한다). 요청 본문은 기존 API(spec/openapi/data-query.yaml의 /api/v1/logs/search, /api/v1/stats/query)의 IR이고, \"{{이름}}\" 자리는 실행할 때 채운다: from·to(event_time 기간), recv_from·recv_to(recv_time 기간), interval(화면 히스토그램 간격), page_size(페이지 크기), pick:<값 고르기>.<필드>(적재 데이터에서 고른 값).",
+  "version": 1,
+  "periods": [
+    { "id": "15m", "seconds": 900, "name": "최근 15분" },
+    { "id": "1h", "seconds": 3600, "name": "최근 1시간" },
+    { "id": "24h", "seconds": 86400, "name": "최근 24시간" },
+    { "id": "all", "seconds": 0, "name": "적재한 전체 구간(가장 오래된 이벤트 ~ 가장 최근 이벤트)" }
+  ],
+  "volumes": [
+    { "id": "common", "order": "desc", "name": "흔한 값 — 그 기간에 가장 많이 나온 값(결과가 많다)" },
+    { "id": "rare", "order": "asc", "name": "드문 값 — 그 기간에 가장 적게(1건 이상) 나온 값(결과가 적다)" }
+  ],
+  "picks": [
+    {
+      "id": "ip",
+      "purpose": "Q3 IP 이력에 넣을 출발지 IP",
+      "fields": [{ "name": "src_ip", "type": "ip", "default": "203.0.113.45" }]
+    },
+    {
+      "id": "q2",
+      "purpose": "Q2 필드 일치에 넣을 (action, dst_port) 짝. 짝으로 골라야 두 조건을 AND로 묶어도 결과가 있다",
+      "fields": [
+        { "name": "action", "type": "string", "default": "deny" },
+        { "name": "dst_port", "type": "int64", "default": 445 }
+      ]
+    },
+    {
+      "id": "url",
+      "purpose": "Q4 부분 일치에 넣을 URL 조각. 고른 URL의 가운데 일부(앞 1글자를 빼고 최대 8글자)를 쓴다",
+      "fields": [{ "name": "url", "type": "string", "default": "login", "transform": "middle" }]
+    },
+    {
+      "id": "q5",
+      "purpose": "Q5 복합 조건에 넣을 (장비, 정책, 국가) 묶음. 나머지 조건(심각도 4 이상, user 있음, 허용 아님)을 건 채로 고른다",
+      "fields": [
+        { "name": "device_id", "type": "int64", "default": 11 },
+        { "name": "policy", "type": "string", "default": "wan-to-dmz" },
+        { "name": "src_country", "type": "country", "default": "CN" }
+      ],
+      "filter": {
+        "op": "and",
+        "nodes": [
+          { "op": "range", "field": "severity", "from": { "type": "int64", "value": 4 } },
+          { "op": "exists", "field": "user" },
+          { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+        ]
+      }
+    },
+    {
+      "id": "session",
+      "purpose": "Q12 세션 추적에 넣을 session_id",
+      "fields": [{ "name": "session_id", "type": "string", "default": "0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44" }]
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "Q1.entry",
+      "query_ref": "Q1",
+      "name": "검색 화면 첫 진입 — 목록 + 전체 건수",
+      "purpose": "검색 화면을 처음 열었을 때(조건 없음, 최신순) 화면이 다 뜨기까지의 시간. 콘솔은 목록·건수·히스토그램·범위 트리 건수를 동시에 보낸다(web/apps/poc-console SearchPage.tsx).",
+      "reads": "screen 줄의 client_ms가 화면이 다 뜬 시간이다. list 줄은 목록, count 줄의 count가 '총 N건'이다.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "page_size": [100, 1000] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": "{{page_size}}"
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        },
+        {
+          "part": "scope",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": {
+              "kind": "group_by",
+              "fields": ["device_type", "category", "module_id"],
+              "metrics": [{ "op": "count" }],
+              "limit": 2000
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q1.count",
+      "query_ref": "Q1",
+      "name": "건수만",
+      "purpose": "조건 없이 그 기간의 전체 건수 하나만 센다. 목록 없이 '총 N건'만 얼마나 빨리 나오는지 본다.",
+      "reads": "client_ms와 count.",
+      "screen": "single",
+      "axes": { "period": ["15m", "1h", "24h", "all"] },
+      "calls": [
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "count" }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q1.next",
+      "query_ref": "Q1",
+      "name": "다음 페이지(2번째 페이지)",
+      "purpose": "목록에서 '다음'을 한 번 눌렀을 때. 콘솔은 목록 요청 하나만 다시 보낸다(건수·히스토그램은 다시 보내지 않는다). 첫 페이지는 커서를 얻으려고 미리 읽고 시간에 넣지 않는다.",
+      "reads": "client_ms가 2번째 페이지 하나를 받는 시간이다.",
+      "screen": "single",
+      "axes": { "period": ["1h", "24h", "all"], "page_size": [100, 1000] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "page": 2,
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": "{{page_size}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q1.deep",
+      "query_ref": "Q1",
+      "name": "깊은 페이지(10번째 페이지)",
+      "purpose": "'다음'을 9번 눌러 10번째 페이지를 볼 때. 앞 9페이지는 커서를 얻으려고 미리 읽고 시간에 넣지 않는다. 커서 방식이 깊이에 따라 느려지는지 본다.",
+      "reads": "client_ms가 10번째 페이지 하나를 받는 시간이다. 페이지가 10개보다 적으면 오류 칸에 적는다.",
+      "screen": "single",
+      "axes": { "period": ["24h", "all"], "page_size": [100, 1000] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "page": 10,
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": "{{page_size}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q2",
+      "query_ref": "Q2",
+      "name": "조건 검색 — 필드 일치 + 건수",
+      "purpose": "action과 dst_port가 둘 다 같은 로그를 찾는다. 조건을 넣고 실행하면 콘솔은 목록·건수·히스토그램을 동시에 보낸다(범위 트리는 기간이 같으면 다시 보내지 않는다).",
+      "reads": "screen 줄의 client_ms, count 줄의 count.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "volume": ["common", "rare"] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "eq", "field": "action", "value": { "type": "string", "value": "{{pick:q2.action}}" } },
+                { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": "{{pick:q2.dst_port}}" } }
+              ]
+            },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": 100
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "eq", "field": "action", "value": { "type": "string", "value": "{{pick:q2.action}}" } },
+                { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": "{{pick:q2.dst_port}}" } }
+              ]
+            },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "eq", "field": "action", "value": { "type": "string", "value": "{{pick:q2.action}}" } },
+                { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": "{{pick:q2.dst_port}}" } }
+              ]
+            },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q3",
+      "query_ref": "Q3",
+      "name": "조건 검색 — IP 이력 + 건수",
+      "purpose": "출발지나 목적지가 그 IP인 로그를 찾는다(사고 조사에서 IP 하나를 길게 훑는다).",
+      "reads": "screen 줄의 client_ms, count 줄의 count.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "volume": ["common", "rare"] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "or",
+              "nodes": [
+                { "op": "eq", "field": "src_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } },
+                { "op": "eq", "field": "dst_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } }
+              ]
+            },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": 100
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "or",
+              "nodes": [
+                { "op": "eq", "field": "src_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } },
+                { "op": "eq", "field": "dst_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } }
+              ]
+            },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "or",
+              "nodes": [
+                { "op": "eq", "field": "src_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } },
+                { "op": "eq", "field": "dst_ip", "value": { "type": "ip", "value": "{{pick:ip.src_ip}}" } }
+              ]
+            },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q4",
+      "query_ref": "Q4",
+      "name": "조건 검색 — 부분 일치 + 건수",
+      "purpose": "URL에 글자 일부가 들어간 로그를 찾는다(대소문자 무시). 색인을 쓰기 어려워 무거운 편이다.",
+      "reads": "screen 줄의 client_ms, count 줄의 count.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "volume": ["common", "rare"] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "contains", "field": "url", "value": "{{pick:url.url}}", "case_sensitive": false },
+            "sort": [{ "field": "event_time", "order": "desc" }],
+            "limit": 100
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "contains", "field": "url", "value": "{{pick:url.url}}", "case_sensitive": false },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "contains", "field": "url", "value": "{{pick:url.url}}", "case_sensitive": false },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q5",
+      "query_ref": "Q5",
+      "name": "조건 검색 — 복합 조건 + 건수",
+      "purpose": "장비·정책·국가·심각도·필드 있음·부정(허용 아님)을 섞은 검색. 심각도 높은 순으로 본다.",
+      "reads": "screen 줄의 client_ms, count 줄의 count.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "volume": ["common", "rare"] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "in", "field": "device_id", "values": [{ "type": "int64", "value": "{{pick:q5.device_id}}" }] },
+                { "op": "eq", "field": "policy", "value": { "type": "string", "value": "{{pick:q5.policy}}" } },
+                { "op": "eq", "field": "src_country", "value": { "type": "country", "value": "{{pick:q5.src_country}}" } },
+                { "op": "range", "field": "severity", "from": { "type": "int64", "value": 4 } },
+                { "op": "exists", "field": "user" },
+                { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+              ]
+            },
+            "sort": [{ "field": "severity", "order": "desc" }, { "field": "event_time", "order": "desc" }],
+            "limit": 100
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "in", "field": "device_id", "values": [{ "type": "int64", "value": "{{pick:q5.device_id}}" }] },
+                { "op": "eq", "field": "policy", "value": { "type": "string", "value": "{{pick:q5.policy}}" } },
+                { "op": "eq", "field": "src_country", "value": { "type": "country", "value": "{{pick:q5.src_country}}" } },
+                { "op": "range", "field": "severity", "from": { "type": "int64", "value": 4 } },
+                { "op": "exists", "field": "user" },
+                { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+              ]
+            },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": {
+              "op": "and",
+              "nodes": [
+                { "op": "in", "field": "device_id", "values": [{ "type": "int64", "value": "{{pick:q5.device_id}}" }] },
+                { "op": "eq", "field": "policy", "value": { "type": "string", "value": "{{pick:q5.policy}}" } },
+                { "op": "eq", "field": "src_country", "value": { "type": "country", "value": "{{pick:q5.src_country}}" } },
+                { "op": "range", "field": "severity", "from": { "type": "int64", "value": 4 } },
+                { "op": "exists", "field": "user" },
+                { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+              ]
+            },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q12",
+      "query_ref": "Q12",
+      "name": "조건 검색 — 세션 추적 + 건수",
+      "purpose": "session_id 하나로 여러 장비의 로그를 모아 시간순으로 본다.",
+      "reads": "screen 줄의 client_ms, count 줄의 count.",
+      "screen": "concurrent",
+      "axes": { "period": ["15m", "1h", "24h", "all"], "volume": ["common", "rare"] },
+      "calls": [
+        {
+          "part": "list",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "session_id", "value": { "type": "string", "value": "{{pick:session.session_id}}" } },
+            "sort": [{ "field": "event_time", "order": "asc" }],
+            "limit": 100
+          }
+        },
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "session_id", "value": { "type": "string", "value": "{{pick:session.session_id}}" } },
+            "aggregation": { "kind": "count" }
+          }
+        },
+        {
+          "part": "histogram",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "session_id", "value": { "type": "string", "value": "{{pick:session.session_id}}" } },
+            "aggregation": { "kind": "time_series", "interval": "{{interval}}", "metrics": [{ "op": "count" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q6",
+      "query_ref": "Q6",
+      "name": "대량 내보내기(최대 10만 건)",
+      "purpose": "category=traffic 결과를 필요한 열 10개만 골라 한 번에 최대 10만 건 받는다. 화면 목록이 아니라 내보내기 경로다.",
+      "reads": "client_ms(본문 끝까지 받은 시간)와 rows. rows가 100000보다 작으면 그 기간에 그만큼만 있었다.",
+      "screen": "single",
+      "axes": { "period": ["24h", "all"] },
+      "calls": [
+        {
+          "part": "export",
+          "api": "search",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "traffic" } },
+            "sort": [{ "field": "event_time", "order": "asc" }],
+            "fields": ["event_time", "device_id", "action", "src_ip", "src_port", "dst_ip", "dst_port", "proto", "bytes", "pkts"],
+            "limit": 100000
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q7.src",
+      "query_ref": "Q7",
+      "name": "통계 — 출발지 IP Top 10",
+      "purpose": "그 기간에 가장 많이 나온 출발지 IP 10개.",
+      "reads": "client_ms, rows(10 이하).",
+      "screen": "single",
+      "axes": { "period": ["1h", "24h", "all"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "top_n", "field": "src_ip", "metric": { "op": "count", "alias": "events" }, "order": "desc", "limit": 10 }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q7.sig",
+      "query_ref": "Q7",
+      "name": "통계 — 공격명 Top 10",
+      "purpose": "위협(threat) 로그에서 가장 많이 나온 공격명 10개.",
+      "reads": "client_ms, rows(10 이하).",
+      "screen": "single",
+      "axes": { "period": ["1h", "24h", "all"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+            "aggregation": { "kind": "top_n", "field": "signature", "limit": 10 }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q7.dev",
+      "query_ref": "Q7",
+      "name": "통계 — 모듈 하나의 장비 고유 필드 Top 10",
+      "purpose": "module_id=2101 범위에서 장비 고유 필드(host_name) Top 10(docs/ui/search.md §4.3). 장비 고유 필드 저장 방식(Map 열 등)의 비용을 본다.",
+      "reads": "client_ms, rows.",
+      "screen": "single",
+      "axes": { "period": ["24h"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "module_id", "value": { "type": "int64", "value": 2101 } },
+            "aggregation": { "kind": "top_n", "field": "host_name", "limit": 10 }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q8.5m",
+      "query_ref": "Q8",
+      "name": "통계 — 시계열 5분 단위(장비별 상위 5)",
+      "purpose": "5분마다 건수와 바이트 합을 장비별로 나눠 상위 5개 장비만 그린다.",
+      "reads": "client_ms, rows(버킷 × 계열 수).",
+      "screen": "single",
+      "axes": { "period": ["1h", "24h"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": {
+              "kind": "time_series",
+              "interval": "5m",
+              "metrics": [{ "op": "count", "alias": "events" }, { "op": "sum", "field": "bytes", "alias": "bytes_total" }],
+              "group_by": ["device_id"],
+              "limit": 5
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q8.1d",
+      "query_ref": "Q8",
+      "name": "통계 — 시계열 일별 차단 건수",
+      "purpose": "날마다 차단(deny) 건수. 적재한 전체 구간에 건다.",
+      "reads": "client_ms, rows(날 수).",
+      "screen": "single",
+      "axes": { "period": ["all"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+            "aggregation": { "kind": "time_series", "interval": "1d", "metrics": [{ "op": "count", "alias": "denied" }] }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q9",
+      "query_ref": "Q9",
+      "name": "통계 — 다차원(국가 × 공격명 × 장비)",
+      "purpose": "위협 로그를 국가·공격명·장비로 묶어 건수와 고유 출발지 수(근사)를 센다. 상위 100줄.",
+      "reads": "client_ms, rows.",
+      "screen": "single",
+      "axes": { "period": ["24h", "all"] },
+      "calls": [
+        {
+          "part": "stats",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+            "aggregation": {
+              "kind": "group_by",
+              "fields": ["src_country", "signature", "device_id"],
+              "metrics": [{ "op": "count", "alias": "events" }, { "op": "distinct_count", "field": "src_ip", "alias": "unique_src", "approximate": true }],
+              "sort": [{ "key": "events", "order": "desc" }],
+              "limit": 100
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q10",
+      "query_ref": "Q10",
+      "name": "통계 — 고유 출발지 IP 수",
+      "purpose": "그 기간에 나온 서로 다른 출발지 IP의 수(근사).",
+      "reads": "client_ms. 값 자체는 count 칸에 적는다.",
+      "screen": "single",
+      "axes": { "period": ["1h", "24h", "all"] },
+      "calls": [
+        {
+          "part": "count",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "distinct_count", "field": "src_ip", "approximate": true }
+          }
+        }
+      ]
+    },
+    {
+      "id": "Q11",
+      "query_ref": "Q11",
+      "name": "대시보드 동시 — 위젯 10개 × 사용자 5명",
+      "purpose": "사용자 5명이 같은 때에 대시보드(위젯 10개)를 연다. 위젯 = (Q11 위젯, Q7 둘, Q8 둘) × 2(I1 결정 7). 대시보드 기간 하나를 모든 위젯이 같이 쓴다.",
+      "reads": "user마다 screen 줄의 client_ms가 그 사람 대시보드가 다 뜬 시간이다. w1~w10 줄은 위젯 하나씩이다.",
+      "screen": "concurrent",
+      "users": 5,
+      "axes": { "period": ["1h", "24h"] },
+      "calls": [
+        {
+          "part": "w1",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "recv_time", "from": "{{recv_from}}", "to": "{{recv_to}}" },
+            "aggregation": {
+              "kind": "group_by",
+              "fields": ["category", "action"],
+              "metrics": [{ "op": "count", "alias": "events" }],
+              "sort": [{ "key": "events", "order": "desc" }, { "key": "category", "order": "asc" }],
+              "limit": 50
+            }
+          }
+        },
+        {
+          "part": "w2",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "top_n", "field": "src_ip", "metric": { "op": "count", "alias": "events" }, "order": "desc", "limit": 10 }
+          }
+        },
+        {
+          "part": "w3",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+            "aggregation": { "kind": "top_n", "field": "signature", "limit": 10 }
+          }
+        },
+        {
+          "part": "w4",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": {
+              "kind": "time_series",
+              "interval": "5m",
+              "metrics": [{ "op": "count", "alias": "events" }, { "op": "sum", "field": "bytes", "alias": "bytes_total" }],
+              "group_by": ["device_id"],
+              "limit": 5
+            }
+          }
+        },
+        {
+          "part": "w5",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+            "aggregation": { "kind": "time_series", "interval": "1d", "metrics": [{ "op": "count", "alias": "denied" }] }
+          }
+        },
+        {
+          "part": "w6",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "recv_time", "from": "{{recv_from}}", "to": "{{recv_to}}" },
+            "aggregation": {
+              "kind": "group_by",
+              "fields": ["category", "action"],
+              "metrics": [{ "op": "count", "alias": "events" }],
+              "sort": [{ "key": "events", "order": "desc" }, { "key": "category", "order": "asc" }],
+              "limit": 50
+            }
+          }
+        },
+        {
+          "part": "w7",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": { "kind": "top_n", "field": "src_ip", "metric": { "op": "count", "alias": "events" }, "order": "desc", "limit": 10 }
+          }
+        },
+        {
+          "part": "w8",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } },
+            "aggregation": { "kind": "top_n", "field": "signature", "limit": 10 }
+          }
+        },
+        {
+          "part": "w9",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "aggregation": {
+              "kind": "time_series",
+              "interval": "5m",
+              "metrics": [{ "op": "count", "alias": "events" }, { "op": "sum", "field": "bytes", "alias": "bytes_total" }],
+              "group_by": ["device_id"],
+              "limit": 5
+            }
+          }
+        },
+        {
+          "part": "w10",
+          "api": "stats",
+          "body": {
+            "version": "v0",
+            "time_range": { "field": "event_time", "from": "{{from}}", "to": "{{to}}" },
+            "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+            "aggregation": { "kind": "time_series", "interval": "1d", "metrics": [{ "op": "count", "alias": "denied" }] }
+          }
+        }
+      ]
+    }
+  ]
+}
