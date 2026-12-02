@@ -244,7 +244,7 @@
     },
     {
       "field_id": 103029,
-      "name": "threshold_bytes",
+      "name": "dev.threshold_bytes",
       "layer": "device",
       "type": "string",
       "value": "0"

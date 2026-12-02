@@ -174,13 +174,21 @@ public final class Registry {
         Set<String> consumed = new LinkedHashSet<>(mapping.consumedColumns());
         consumed.add(moduleIdColumnName(parser, sourceModule));
 
+        Set<String> reserved = reservedNames();
         List<ResolvedColumn> columns = new ArrayList<>();
+        Set<String> queryNames = new LinkedHashSet<>();
         for (SourceSchema.SourceField field : sourceModule.fields()) {
             StandardType type = types.resolve(moduleKey, field);
             String key = moduleKey + "." + field.uniqueName();
+            // 대장 키는 원래 이름(uniqueName) 그대로다. 질의 이름이 바뀌어도 field_id는 바뀌지 않는다.
             int fieldId = fieldIds.allocate(key, "device:" + moduleKey, type, deviceBlockFrom, deviceBlockTo);
+            String queryName = deviceQueryName(field.uniqueName(), reserved);
+            if (!queryNames.add(queryName)) {
+                // dev.<이름>이 같은 모듈의 다른 칸 이름과 같으면 두 칸이 한 이름을 쓴다. 조용히 넘기지 않는다.
+                throw new IllegalStateException("모듈 '" + moduleKey + "'에서 질의 이름 '" + queryName + "'이 겹친다");
+            }
             columns.add(new ResolvedColumn(field, type, fieldId, consumed.contains(field.uniqueName()),
-                    types.timeFormat(field.notation())));
+                    types.timeFormat(field.notation()), queryName));
         }
         for (SourceSchema.SourceField field : sourceModule.fields()) {
             // 보존 이름은 늘 문자열이다. 변환에 실패한 원값을 그대로 담기 때문이다.
@@ -337,6 +345,41 @@ public final class Registry {
         }
     }
 
+    /** 겹치는 장비 칸의 질의 이름에 붙이는 접두어. 규칙은 {@link #deviceQueryName}. */
+    public static final String DEVICE_QUERY_PREFIX = "dev.";
+
+    /**
+     * JournalRecord 최상위 필드 이름 중 공통 필드 이름과 다른 것(spec/journal/record.proto).
+     * 나머지 헤더(tenant_id, device_id …)는 공통 필드 이름과 같아서 따로 적지 않는다.
+     */
+    private static final List<String> HEADER_ONLY_NAMES = List.of(
+            "event_time_us", "recv_time_us", "schema_version", "flags", "raw", "fields");
+
+    /**
+     * 장비 고유 칸이 질의 이름으로 그대로 쓰면 안 되는 이름: 공통 필드, 모든 카테고리 필드, Journal 헤더 필드.
+     * 별칭은 넣지 않는다 — 별칭과 겹치는 장비 칸은 {@link #checkAliases}가 빌드를 실패시킨다(별칭 쪽을 고친다).
+     *
+     * <p>카테고리를 가리지 않고 모두 넣는다. field-index는 이름 공간이 하나라 다른 카테고리의 필드와
+     * 겹쳐도 한 항목으로 섞이기 때문이다.
+     */
+    public Set<String> reservedNames() {
+        Set<String> reserved = new LinkedHashSet<>();
+        model.commonFields().forEach(f -> reserved.add(f.name()));
+        model.categories().forEach(c -> c.fields().forEach(f -> reserved.add(f.name())));
+        reserved.addAll(HEADER_ONLY_NAMES);
+        return Collections.unmodifiableSet(reserved);
+    }
+
+    /**
+     * 장비 고유 칸의 질의 이름. 원래 이름이 {@code reserved}에 있으면 {@code dev.<원래 이름>}, 아니면 원래 이름.
+     *
+     * <p>겹칠 때만 바꾼다 — 이미 쓰이는 200여 개 이름을 흔들지 않으려고 그렇게 한다.
+     * 원래 이름은 파싱 키(LEEF)·표시에 쓰이므로 {@link ResolvedColumn#source()}에 그대로 남는다.
+     */
+    static String deviceQueryName(String uniqueName, Set<String> reserved) {
+        return reserved.contains(uniqueName) ? DEVICE_QUERY_PREFIX + uniqueName : uniqueName;
+    }
+
     private void checkAliases(List<ResolvedModule> resolved) {
         Set<String> modelNames = new LinkedHashSet<>();
         model.commonFields().forEach(f -> modelNames.add(f.name()));
@@ -346,7 +389,7 @@ public final class Registry {
         for (ResolvedModule module : resolved) {
             for (ResolvedColumn column : module.columns()) {
                 if (!column.mapped()) {
-                    remainingDeviceNames.put(column.source().uniqueName(), module.moduleKey());
+                    remainingDeviceNames.put(column.queryName(), module.moduleKey());
                 }
             }
         }
@@ -486,12 +529,15 @@ public final class Registry {
      * @param fieldId 장비 고유 필드로 담을 때 쓰는 번호
      * @param mapped     매핑이 이 칸을 소비했는가. 소비한 칸은 장비 고유 필드로 중복 저장하지 않는다
      * @param timeFormat 타입이 timestamp인 칸을 읽을 형식(types.json의 notation_formats). 없으면 빈 문자열
+     * @param queryName  장비 고유 필드로 저장·질의할 때의 이름. 원래 이름이 공통·카테고리 필드·헤더와
+     *                   겹치면 {@code dev.<원래 이름>}, 아니면 원래 이름({@link Registry#deviceQueryName})
      */
     public record ResolvedColumn(
             SourceSchema.SourceField source,
             StandardType type,
             int fieldId,
             boolean mapped,
-            String timeFormat) {
+            String timeFormat,
+            String queryName) {
     }
 }

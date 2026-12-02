@@ -457,14 +457,14 @@
     },
     {
       "field_id": 101048,
-      "name": "tx_pkts",
+      "name": "dev.tx_pkts",
       "layer": "device",
       "type": "int64",
       "value": 1
     },
     {
       "field_id": 101049,
-      "name": "rx_pkts",
+      "name": "dev.rx_pkts",
       "layer": "device",
       "type": "int64",
       "value": 0
@@ -485,14 +485,14 @@
     },
     {
       "field_id": 101052,
-      "name": "tx_bytes",
+      "name": "dev.tx_bytes",
       "layer": "device",
       "type": "int64",
       "value": 98
     },
     {
       "field_id": 101053,
-      "name": "rx_bytes",
+      "name": "dev.rx_bytes",
       "layer": "device",
       "type": "int64",
       "value": 0
@@ -513,7 +513,7 @@
     },
     {
       "field_id": 101066,
-      "name": "direction",
+      "name": "dev.direction",
       "layer": "device",
       "type": "int64",
       "value": 0
@@ -597,7 +597,7 @@
     },
     {
       "field_id": 101082,
-      "name": "signature_id",
+      "name": "dev.signature_id",
       "layer": "device",
       "type": "int64",
       "value": 1081801182

@@ -100,11 +100,33 @@ final class JavaEmitter {
         StandardType[] values = StandardType.values();
         for (int i = 0; i < values.length; i++) {
             out.append("        ").append(values[i].constantName())
+                    .append("(").append(Names.quote(registry.types().defaultCollation(values[i])))
+                    .append(", ").append(Names.quote(registry.types().normalize(values[i]))).append(")")
                     .append(i == values.length - 1 ? ";" : ",")
                     .append(" // ").append(values[i].wireName()).append(" → Field.").append(values[i].journalOneof())
                     .append("\n");
         }
-        out.append("    }\n");
+        out.append("""
+
+                        private final String defaultCollation;
+                        private final String normalize;
+
+                        FieldType(String defaultCollation, String normalize) {
+                            this.defaultCollation = defaultCollation;
+                            this.normalize = normalize;
+                        }
+
+                        /** 이 타입의 기본 비교 규칙. "ci" | "cs" | "n/a" (types.json의 default_collation). */
+                        public String defaultCollation() {
+                            return defaultCollation;
+                        }
+
+                        /** 이 타입의 저장 전 정규화 이름. 없으면 빈 문자열 (types.json의 normalize). */
+                        public String normalize() {
+                            return normalize;
+                        }
+                    }
+                """);
 
         out.append("\n    // 공통 필드 (1계층)\n");
         for (ModelField field : registry.model().commonFields()) {
@@ -133,6 +155,8 @@ final class JavaEmitter {
                      *
                      * @param collation "ci" | "cs" | "n/a" (미결정 I3의 결정)
                      * @param inHeader  true면 값이 JournalRecord 헤더에 있고 Field로 담지 않는다
+                     * @param normalize 저장 전 정규화 이름(예: "upper_ascii"). 없으면 빈 문자열. eq·in은 collation과
+                     *                  함께 이 규칙을 따른다(spec/ir §3.6)
                      */
                     public record FieldMeta(
                             int id,
@@ -142,7 +166,14 @@ final class JavaEmitter {
                             String layer,
                             String category,
                             String ocsfPath,
-                            boolean inHeader) {
+                            boolean inHeader,
+                            String normalize) {
+
+                        /** A5 이전 모양. 정규화가 없는 것으로 둔다 — 기존 호출을 깨지 않으려고 남긴다. */
+                        public FieldMeta(int id, String name, FieldType type, String collation, String layer,
+                                         String category, String ocsfPath, boolean inHeader) {
+                            this(id, name, type, collation, layer, category, ocsfPath, inHeader, "");
+                        }
                     }
 
                     /** 공통·카테고리 필드 전체. field_id 오름차순이다. */
@@ -208,7 +239,8 @@ final class JavaEmitter {
                 + ", " + Names.quote(field.layer().name().toLowerCase(Locale.ROOT))
                 + ", " + Names.quote(field.category())
                 + ", " + Names.quote(field.ocsfPath())
-                + ", " + !field.storedAsField() + ")";
+                + ", " + !field.storedAsField()
+                + ", " + Names.quote(registry.types().normalize(field.type())) + ")";
     }
 
     private Map<String, Integer> nameIndex() {
@@ -492,6 +524,11 @@ final class JavaEmitter {
                      * @param mapped     true면 정규화 매핑이 공통·카테고리 필드로 옮기므로 장비 고유 필드로 중복 저장하지 않는다
                      * @param rawFieldId 변환에 실패했을 때 원래 문자열을 담을 필드. FLAG_PARSE_PARTIAL과 함께 쓴다
                      * @param timeFormat type이 TIMESTAMP일 때 읽을 형식. 아니면 빈 문자열
+                     * @param queryName  장비 고유 필드로 저장·질의할 때의 이름. name이 공통·카테고리 필드나 Journal
+                     *                   헤더 이름과 겹치면 {@code dev.<name>}, 아니면 name과 같다. name은 파싱 키(LEEF)라서
+                     *                   바꾸지 않는다
+                     * @param collation  eq·in의 문자열 비교 규칙. "ci" | "cs" | "n/a". 타입의 기본값이다 (README §8 I3)
+                     * @param normalize  저장 전 정규화 이름(예: "upper_ascii"). 없으면 빈 문자열
                      */
                     public record Column(
                             String name,
@@ -499,7 +536,20 @@ final class JavaEmitter {
                             int rawFieldId,
                             FieldIds.FieldType type,
                             boolean mapped,
-                            String timeFormat) {
+                            String timeFormat,
+                            String queryName,
+                            String collation,
+                            String normalize) {
+
+                        /**
+                         * A5 이전 모양. 질의 이름을 원래 이름과 같게, 비교 규칙은 타입의 기본값으로 둔다 —
+                         * 기존 호출을 깨지 않으려고 남긴다.
+                         */
+                        public Column(String name, int fieldId, int rawFieldId, FieldIds.FieldType type,
+                                      boolean mapped, String timeFormat) {
+                            this(name, fieldId, rawFieldId, type, mapped, timeFormat, name,
+                                    type.defaultCollation(), type.normalize());
+                        }
                     }
 
                     private static final Map<Integer, List<Column>> COLUMNS_BY_MODULE = Map.ofEntries(
@@ -516,7 +566,10 @@ final class JavaEmitter {
                         .append(", ").append(registry.deviceRawFieldId(module.moduleKey(), column.source().uniqueName()))
                         .append(", FieldIds.FieldType.").append(column.type().constantName())
                         .append(", ").append(column.mapped())
-                        .append(", ").append(Names.quote(column.timeFormat())).append(")")
+                        .append(", ").append(Names.quote(column.timeFormat()))
+                        .append(", ").append(Names.quote(column.queryName()))
+                        .append(", ").append(Names.quote(registry.types().defaultCollation(column.type())))
+                        .append(", ").append(Names.quote(registry.types().normalize(column.type()))).append(")")
                         .append(j == columns.size() - 1 ? "\n" : ",\n");
             }
             out.append("            ))").append(i == modules.size() - 1 ? "\n    );\n" : ",\n");

@@ -22,27 +22,32 @@ public final class TypeTable {
     private final Map<String, String> unmappableNotations;
     private final Map<String, StandardType> overrides;
     private final Map<StandardType, String> defaultCollations;
+    private final Map<StandardType, String> normalizers;
 
     private TypeTable(Map<String, StandardType> notationMap,
                       Map<String, String> notationFormats,
                       Map<String, String> unmappableNotations,
                       Map<String, StandardType> overrides,
-                      Map<StandardType, String> defaultCollations) {
+                      Map<StandardType, String> defaultCollations,
+                      Map<StandardType, String> normalizers) {
         this.notationMap = notationMap;
         this.notationFormats = notationFormats;
         this.unmappableNotations = unmappableNotations;
         this.overrides = overrides;
         this.defaultCollations = defaultCollations;
+        this.normalizers = normalizers;
     }
 
     public static TypeTable load(Path typesJson, Path overridesJson) {
         JsonNode types = Content.read(typesJson);
 
         Map<StandardType, String> collations = new LinkedHashMap<>();
+        Map<StandardType, String> normalize = new LinkedHashMap<>();
         JsonNode standardTypes = Content.requireNode(types, "standard_types", typesJson.toString());
         standardTypes.fieldNames().forEachRemaining(wireName -> {
             StandardType type = StandardType.ofWireName(wireName);
             collations.put(type, standardTypes.get(wireName).path("default_collation").asText("n/a"));
+            normalize.put(type, standardTypes.get(wireName).path("normalize").asText(""));
         });
         if (collations.size() != StandardType.values().length) {
             throw new IllegalStateException(
@@ -91,7 +96,7 @@ public final class TypeTable {
         }
 
         return new TypeTable(Content.ordered(notations), Content.ordered(formats), Content.ordered(unmappable),
-                Content.ordered(overrideMap), Content.ordered(collations));
+                Content.ordered(overrideMap), Content.ordered(collations), Content.ordered(normalize));
     }
 
     private static String overrideKey(String moduleKey, String fieldName) {
@@ -133,6 +138,14 @@ public final class TypeTable {
     /** 표준 타입의 기본 collation (미결정 I3의 결정: 타입이 기본값을 주고 필드 정의가 덮어쓴다). */
     public String defaultCollation(StandardType type) {
         return defaultCollations.get(type);
+    }
+
+    /**
+     * 표준 타입의 저장 전 정규화 이름(예: {@code upper_ascii}). 없으면 빈 문자열.
+     * 필드별로 덮어쓰는 콘텐츠는 아직 없어서 타입에서만 정한다.
+     */
+    public String normalize(StandardType type) {
+        return normalizers.get(type);
     }
 
     /** 매핑표에 적힌 표기 목록. 테스트가 13가지 표기를 모두 덮는지 확인하는 데 쓴다. */

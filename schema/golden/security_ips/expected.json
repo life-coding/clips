@@ -241,7 +241,7 @@
     },
     {
       "field_id": 102020,
-      "name": "service",
+      "name": "dev.service",
       "layer": "device",
       "type": "string",
       "value": "FTP"
