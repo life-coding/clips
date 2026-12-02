@@ -93,7 +93,7 @@ ch_setup_secret() {
     CH_PASS=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
     CH_URL=http://127.0.0.1:$CH_HTTP_PORT
   else
-    : "${BENCH_CH_PASSWORD:?external 모드는 BENCH_CH_PASSWORD 환경 변수가 필요하다}"
+    [ -n "${BENCH_CH_PASSWORD:-}" ] || die "external 모드는 환경 변수 BENCH_CH_PASSWORD가 필요하다"
     [ -n "$CH_URL" ] || die "external 모드는 CH_URL이 필요하다"
     CH_PASS=$BENCH_CH_PASSWORD
   fi
