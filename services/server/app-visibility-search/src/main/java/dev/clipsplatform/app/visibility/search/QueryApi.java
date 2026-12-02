@@ -161,13 +161,28 @@ public final class QueryApi {
 
     /**
      * 요청 본문을 읽기도 전에 거절할 때 쓰는 오류 응답. 바인딩이 본문 크기 상한·문자 인코딩을 검사하고
-     * 이 API에 넘기지 못하는 요청에 쓴다. 상태·제목은 문제 유형 등록부를 따른다({@code common.bad-request}).
+     * 이 API에 넘기지 못하는 요청(문자 인코딩, 질의 문자열)에 쓴다. 상태·제목은 문제 유형 등록부를 따른다
+     * ({@code common.bad-request}). 본문 크기 초과는 {@link #payloadTooLarge}다.
      *
      * @param request 헤더만 채운 요청. 요청 추적 ID를 여기서 정한다
      * @param detail 고정 문장. 외부 입력을 넣지 않는다
      */
     public ApiResponse badRequest(ApiRequest request, String detail) {
         return ApiResponse.problem(Problems.of(ProblemTypes.BAD_REQUEST, detail, RequestIds.of(request)));
+    }
+
+    /**
+     * 본문이 크기 상한을 넘었을 때의 오류 응답: {@code 413 common.payload-too-large} (common.yaml §7).
+     *
+     * <p>{@code 400}과 나누는 이유: 클라이언트가 할 일이 다르다("고쳐라"와 "줄여라"). 본문을 끝까지 읽지 않고 거절하는
+     * 일은 바인딩이 한다(Content-Length로 미리, 아니면 상한 + 1바이트에서).
+     *
+     * @param request 헤더만 채운 요청
+     * @param limitBytes 넘은 상한(바이트). {@code detail}에 적는다
+     */
+    public ApiResponse payloadTooLarge(ApiRequest request, int limitBytes) {
+        return ApiResponse.problem(Problems.of(ProblemTypes.PAYLOAD_TOO_LARGE,
+                "본문이 상한 " + limitBytes + "바이트를 넘었다", RequestIds.of(request)));
     }
 
     private static Problem unexpected(String requestId) {
@@ -227,6 +242,8 @@ public final class QueryApi {
         SearchRequests.ParsedSearch parsed = searchRequests.read(JsonRequests.body(request.body()));
         // 행은 엔진에서 나오는 대로 출력으로 흘러간다. 중간에 리스트로 모으지 않는다.
         // 첫 행 직전에 응답을 확정한다 — 그 전의 실패는 아직 오류 본문으로 바꿀 수 있다.
+        // 끊긴 스트림을 엔진별로 세기 위해 기록한다. 등록되지 않은 이름이면 아래 실행이 첫 바이트 전에 거절한다.
+        response.engine(parsed.engine().orElseGet(executor.registry()::defaultEngineName));
         SearchResponseWriter writer = new SearchResponseWriter(response.streamJson(), response::commit);
         SearchExecution execution =
                 executor.search(parsed.query(), caller, ExecutionOptions.ofEngine(parsed.engine()), writer);

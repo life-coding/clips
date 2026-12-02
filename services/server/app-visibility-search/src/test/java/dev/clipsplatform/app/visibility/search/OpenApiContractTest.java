@@ -175,6 +175,19 @@ class OpenApiContractTest {
     }
 
     @Test
+    @DisplayName("본문 상한 초과(413)가 Problem과 맞고, 명세의 PayloadTooLarge 예와 같은 type·status다 (S4)")
+    void payloadTooLarge() {
+        // 바인딩을 거치지 않는 호출자에게도 같은 413이다(JsonRequests의 두 번째 선).
+        ApiResponse response = api.handle(ApiRequest.post("/api/v1/logs/search",
+                "{\"dsl\":\"" + "a".repeat(JsonRequests.MAX_BODY_LENGTH) + "\"}"));
+        assertEquals(413, response.status());
+        JsonObject body = ApiFixture.parse(response.body());
+        assertProblemConforms(body);
+        assertEquals("urn:problem:common.payload-too-large", JsonAt.text(body, "/type"));
+        assertEquals(413, JsonAt.number(body, "/status"));
+    }
+
+    @Test
     @DisplayName("응답의 status와 Problem.status가 같다")
     void problemStatusMatchesResponse() {
         ApiResponse response = api.handle(ApiRequest.post("/api/v1/logs/search", "{}"));

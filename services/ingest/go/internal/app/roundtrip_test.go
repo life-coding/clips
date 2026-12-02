@@ -136,7 +136,7 @@ func TestLoggenRoundTrip(t *testing.T) {
 			partial++
 		}
 	}
-	for _, l := range reg.Listeners {
+	for _, l := range reg.Listeners() {
 		if l.Oversize.Load()+l.Truncated.Load() != 0 {
 			t.Errorf("%s: 상한 초과 %d, 잘림 %d", l.ID, l.Oversize.Load(), l.Truncated.Load())
 		}

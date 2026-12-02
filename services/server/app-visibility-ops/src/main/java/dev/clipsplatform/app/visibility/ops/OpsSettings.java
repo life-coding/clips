@@ -20,10 +20,12 @@ import java.util.Optional;
  * @param streamWriteTimeout SSE 쓰기 하나가 이보다 오래 막히면 그 연결을 끊는다(느린 클라이언트)
  * @param loadgenUrl loggen 제어 API {@code http://host:port}. 비면 부하 생성 제어를 쓰지 않는다
  * @param loadgenTimeout loggen 요청 하나의 시간 상한
+ * @param listenersTimeout 리스너 추가·중지를 ingest에 위임하는 요청 하나의 시간 상한(S4)
  */
 public record OpsSettings(List<ScrapeTarget> targets, Duration interval, Duration scrapeTimeout,
         Duration staleAfter, int history, int streamMaxClients, Duration streamKeepAlive,
-        Duration streamWriteTimeout, Optional<URI> loadgenUrl, Duration loadgenTimeout) {
+        Duration streamWriteTimeout, Optional<URI> loadgenUrl, Duration loadgenTimeout,
+        Duration listenersTimeout) {
 
     /** 명세(ops-metrics.yaml 수집 구조)의 pull 주기. */
     public static final Duration DEFAULT_INTERVAL = Duration.ofSeconds(1);
@@ -52,6 +54,12 @@ public record OpsSettings(List<ScrapeTarget> targets, Duration interval, Duratio
     /** 제어 명령은 즉시 돌아온다(명세: start는 즉시 돌아온다). 정지는 전송 마무리를 기다릴 수 있어 넉넉히 둔다. */
     public static final Duration DEFAULT_LOADGEN_TIMEOUT = Duration.ofSeconds(5);
 
+    /**
+     * 추가는 바인드까지(수 ms), 중지는 이미 읽은 메시지를 Journal로 넘길 때까지 기다린다(ops-metrics.yaml
+     * {@code deleteIngestListener}). 그 넘김은 배치 하나의 쓰기라 초 단위를 넘지 않는다. 화면 버튼 하나가 기다리는 시간이다.
+     */
+    public static final Duration DEFAULT_LISTENERS_TIMEOUT = Duration.ofSeconds(10);
+
     /** 기본 대상: ingest(D1·E1 기본 지표 포트)와 store-lucene(G1 기본 포트). */
     public static final String DEFAULT_TARGETS = "ingest=http://127.0.0.1:9101,store-lucene=http://127.0.0.1:9201";
 
@@ -76,13 +84,15 @@ public record OpsSettings(List<ScrapeTarget> targets, Duration interval, Duratio
         within("stream.write-timeout", streamWriteTimeout, Duration.ofMillis(10), Duration.ofMinutes(5));
         loadgenUrl.ifPresent(ScrapeTarget::checkBaseUrl);
         within("loadgen.timeout", loadgenTimeout, Duration.ofMillis(10), Duration.ofMinutes(5));
+        within("listeners.timeout", listenersTimeout, Duration.ofMillis(10), Duration.ofMinutes(5));
     }
 
     /** 기본값. 대상과 loggen 주소도 기본값이다. */
     public static OpsSettings defaults() {
         return new OpsSettings(ScrapeTarget.parseList(DEFAULT_TARGETS), DEFAULT_INTERVAL, DEFAULT_SCRAPE_TIMEOUT,
                 DEFAULT_STALE_AFTER, DEFAULT_HISTORY, DEFAULT_STREAM_MAX_CLIENTS, DEFAULT_STREAM_KEEP_ALIVE,
-                DEFAULT_STREAM_WRITE_TIMEOUT, Optional.of(DEFAULT_LOADGEN_URL), DEFAULT_LOADGEN_TIMEOUT);
+                DEFAULT_STREAM_WRITE_TIMEOUT, Optional.of(DEFAULT_LOADGEN_URL), DEFAULT_LOADGEN_TIMEOUT,
+                DEFAULT_LISTENERS_TIMEOUT);
     }
 
     private static void within(String name, Duration value, Duration min, Duration max) {

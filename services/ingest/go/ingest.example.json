@@ -3,6 +3,7 @@
     "data.journal.root": "/var/lib/ingest/journal",
     "data.journal.mode": "durable",
     "data.ingest.metrics_addr": "127.0.0.1:9101",
+    "data.ingest.listeners.max": "32",
     "data.ingest.http.max_request_bytes": "8MiB",
     "data.ingest.http.max_lines": "10000",
     "data.ingest.http.max_line_bytes": "256KiB",

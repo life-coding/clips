@@ -38,11 +38,18 @@ func TestParseRejects(t *testing.T) {
 		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DPX"}]}`,
 		"device_id 0":           `{"devices": [{"addr": "10.0.0.1", "device_id": 0}]}`,
 		"같은 장비 주소(IPv4-mapped)": `{"devices": [{"addr": "10.0.0.1", "device_id": 1}, {"addr": "::ffff:10.0.0.1", "device_id": 2}]}`,
+		"리스너 수 상한":              `{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "XTG"}]}`,
+		"리스너 수 상한 범위":           `{"settings": {"data.ingest.listeners.max": "0"}}`,
+		"긴 name":                `{"listeners": [{"id": "a", "name": "` + strings.Repeat("n", 65) + `", "protocol": "udp", "port": 1, "device_type": "XTG"}]}`,
 	}
 	for name, js := range cases {
 		if _, err := Parse([]byte(js)); err == nil {
 			t.Errorf("%s: 오류여야 한다", name)
 		}
+	}
+	// 꺼진 리스너는 상한에 세지 않는다(소켓을 열지 않는다).
+	if _, err := Parse([]byte(`{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "XTG", "enabled": false}]}`)); err != nil {
+		t.Errorf("꺼진 리스너는 상한에 세지 않는다: %v", err)
 	}
 	if _, err := Parse([]byte(strings.Repeat(" ", 10) + `{}`)); err != nil {
 		t.Errorf("빈 설정은 기본값으로 통과: %v", err)

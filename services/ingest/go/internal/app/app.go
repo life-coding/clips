@@ -25,7 +25,6 @@ import (
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
-	"github.com/life-coding/clips/services/ingest/go/internal/recv"
 )
 
 // Stream은 ingest가 쓰는 Journal 스트림이다 (spec/journal/streams.md §1).
@@ -44,10 +43,9 @@ type App struct {
 	pipe     *pipeline.Pipeline
 	registry *metrics.Registry
 
-	udp   []*recv.UDP
-	tcp   []*recv.TCP
-	http  []*recv.HTTP
-	addrs map[string]net.Addr
+	// 리스너. 설정 파일로 연 것과 리스너 API(/internal/listeners)로 연 것을 함께 둔다(listeners.go).
+	listeners listenerSet
+	serveCtx  context.Context // 리스너 Serve 고루틴의 ctx. Stop이 끝낸다
 
 	metricsLn  net.Listener
 	metricsSrv *http.Server
@@ -90,7 +88,8 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	reg.LastRecoveryMS.Store(&recoveryMS)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	a = &App{cfg: cfg, log: log, catalog: cat, jcfg: jcfg, writer: w, registry: reg, cancel: cancel, addrs: map[string]net.Addr{}}
+	a = &App{cfg: cfg, log: log, catalog: cat, jcfg: jcfg, writer: w, registry: reg, cancel: cancel, serveCtx: ctx}
+	a.listeners.init()
 	reg.Journal = a.journalMetrics
 	defer func() {
 		if err != nil {
@@ -115,7 +114,7 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		if !l.IsEnabled() {
 			continue
 		}
-		if lerr := a.startListener(ctx, l); lerr != nil {
+		if _, lerr := a.openListener(l); lerr != nil {
 			return a, lerr
 		}
 	}
@@ -126,7 +125,16 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	}
 	mux := http.NewServeMux()
 	mux.Handle("/internal/metrics", reg)
-	a.metricsSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	if isLoopback(a.metricsLn.Addr()) {
+		// 리스너 관리 API는 루프백에서만 연다. 인증 스킴이 없고(전송 계층에서 한다, ADR-0008) 장비 쪽
+		// 소켓을 열고 닫는 API라, 지표 주소를 바깥 인터페이스로 바꾼 설정에서 함께 노출되면 안 된다.
+		// 열지 않으면 404이고 server는 이를 "관리 API 없음"(503)으로 바꾼다(ops-metrics.yaml).
+		a.mountListenerAPI(mux)
+	} else {
+		log.Warn("지표 주소가 루프백이 아니라 리스너 관리 API(/internal/listeners)를 열지 않는다", "addr", a.metricsLn.Addr().String())
+	}
+	// ReadTimeout은 리스너 API 본문(최대 64 KiB)까지 받는 상한이다. 느리게 보내 연결을 붙잡지 못하게 한다.
+	a.metricsSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
 	a.goServe(func() error {
 		if err := a.metricsSrv.Serve(a.metricsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			return err
@@ -202,42 +210,6 @@ func (a *App) StoreMetrics() (store.RunnerMetrics, bool) {
 	return a.runner.Metrics(), true
 }
 
-func (a *App) startListener(ctx context.Context, l config.Listener) error {
-	ep, err := recv.NewEndpoint(a.catalog, l, a.cfg.Ingest, a.cfg.Devices, a.registry, a.pipe)
-	if err != nil {
-		return err
-	}
-	switch l.Protocol {
-	case "udp":
-		u, err := recv.ListenUDP(ep)
-		if err != nil {
-			return err
-		}
-		a.udp = append(a.udp, u)
-		a.addrs[l.ID] = u.Addr()
-		a.goServe(func() error { return u.Serve(ctx) })
-	case "tcp":
-		t, err := recv.ListenTCP(ep, a.log)
-		if err != nil {
-			return err
-		}
-		a.tcp = append(a.tcp, t)
-		a.addrs[l.ID] = t.Addr()
-		a.goServe(func() error { return t.Serve(ctx) })
-	case "http":
-		h, err := recv.ListenHTTP(ep, a.log)
-		if err != nil {
-			return err
-		}
-		a.http = append(a.http, h)
-		a.addrs[l.ID] = h.Addr()
-		a.goServe(h.Serve)
-	}
-	a.registry.AddListener(ep.Metrics)
-	a.log.Info("리스너를 열었다", "id", l.ID, "protocol", l.Protocol, "addr", a.addrs[l.ID].String(), "device_type", l.DeviceType)
-	return nil
-}
-
 // goServe는 고루틴을 띄우고 오류를 모은다. Stop이 기다린다.
 func (a *App) goServe(fn func() error) {
 	a.serveWG.Add(1)
@@ -252,8 +224,13 @@ func (a *App) goServe(fn func() error) {
 	}()
 }
 
-// Addr는 리스너 id의 실제 주소다(포트 0으로 열었을 때 테스트가 쓴다).
-func (a *App) Addr(id string) net.Addr { return a.addrs[id] }
+// Addr는 리스너 id의 실제 주소다(포트 0으로 열었을 때 테스트가 쓴다). 없으면 nil.
+func (a *App) Addr(id string) net.Addr {
+	if l := a.listeners.get(id); l != nil {
+		return l.addr
+	}
+	return nil
+}
 
 // MetricsAddr는 지표 서버 주소다.
 func (a *App) MetricsAddr() net.Addr { return a.metricsLn.Addr() }
@@ -270,15 +247,8 @@ func (a *App) JournalConfig() journal.Config { return a.jcfg }
 func (a *App) Stop(ctx context.Context) error {
 	var errs []error
 	// 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
-	for _, h := range a.http {
-		errs = append(errs, h.Close(ctx))
-	}
-	for _, t := range a.tcp {
-		errs = append(errs, t.Close())
-	}
-	for _, u := range a.udp {
-		errs = append(errs, u.Close())
-	}
+	// 리스너 API가 이 뒤로 새 리스너를 열지 못하게 같은 잠금 아래에서 닫는다.
+	errs = append(errs, a.closeAllListeners(ctx))
 	a.cancel()
 	// 2. 받은 배치를 끝까지 append한다.
 	if a.pipe != nil {

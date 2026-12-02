@@ -48,7 +48,9 @@ final class JsonRequests {
             throw badRequest("", "본문이 없다");
         }
         if (body.length() > MAX_BODY_LENGTH) {
-            throw badRequest("", "본문이 너무 크다. 상한은 " + MAX_BODY_LENGTH + "바이트다");
+            // 바인딩(HTTP)이 바이트로 먼저 막는다. 이 검사는 바인딩을 거치지 않고 부르는 호출자를 위한 두 번째 선이다.
+            throw new QueryException(ProblemTypes.PAYLOAD_TOO_LARGE,
+                    "본문이 상한 " + MAX_BODY_LENGTH + "바이트를 넘었다");
         }
         Json value;
         try {

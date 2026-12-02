@@ -72,7 +72,7 @@ final class OpsFixture {
 
     static OpsSettings settings(List<ScrapeTarget> targets, Duration scrapeTimeout, Optional<URI> loadgen) {
         return new OpsSettings(targets, Duration.ofSeconds(1), scrapeTimeout, Duration.ofSeconds(5), 3, 2,
-                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgen, Duration.ofSeconds(2));
+                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgen, Duration.ofSeconds(2), Duration.ofSeconds(2));
     }
 
     static OpsApi api(List<ScrapeTarget> targets, Optional<URI> loadgen) {
@@ -122,6 +122,15 @@ final class OpsFixture {
         RecordingSink sink = new RecordingSink();
         Map<String, String> headers = requestId == null ? Map.of() : Map.of("X-Request-Id", requestId);
         api.handle(new ApiRequest(method, path, Map.of(), headers, body), sink);
+        return sink;
+    }
+
+    /** {@code instance} 질의 인자를 단 요청. */
+    static RecordingSink call(OpsApi api, String method, String path, String instance, String body,
+            String requestId) throws IOException {
+        RecordingSink sink = new RecordingSink();
+        Map<String, String> headers = requestId == null ? Map.of() : Map.of("X-Request-Id", requestId);
+        api.handle(new ApiRequest(method, path, Map.of("instance", List.of(instance)), headers, body), sink);
         return sink;
     }
 

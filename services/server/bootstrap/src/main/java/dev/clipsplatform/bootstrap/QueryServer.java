@@ -6,6 +6,7 @@ package dev.clipsplatform.bootstrap;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
+import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
@@ -51,11 +52,12 @@ final class QueryServer implements AutoCloseable {
      * @param api 검색·통계 API
      * @param ops 운영 API. 이 서버가 닫을 때 함께 닫는다(바인딩에 실패해도 닫는다)
      * @param metrics server 자신의 지표({@code /internal/metrics})
+     * @param aborts 첫 바이트 뒤에 끊은 응답 수. 바인딩이 센다
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등)
      */
-    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics)
-            throws IOException {
+    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
+            StreamAbortCounter aborts) throws IOException {
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
@@ -63,7 +65,7 @@ final class QueryServer implements AutoCloseable {
             ops.close();
             throw e;
         }
-        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes());
+        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts);
         server.createContext("/", apiHandler);
         server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();

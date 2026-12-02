@@ -10,8 +10,9 @@
 //	internal/recv        Syslog UDP(RFC 5426)·TCP(RFC 6587), HTTP 수집 API(spec/openapi/ingest.yaml)
 //	internal/pipeline    배치 → 파싱 일꾼 N개 → Journal append 하나 (길이 있는 큐 = 역압)
 //	internal/clickhouse  store 소비자의 StoreWriter "clickhouse" (F9 DDL, HTTP + RowBinary, 멱등 (stream, offset))
-//	internal/metrics     GET /internal/metrics (spec/openapi/ops-metrics.yaml ProcessMetrics)
-//	internal/app         조립과 정상 종료(리스너 → 파이프라인 → Journal Close → store 소비자 순서)
+//	internal/metrics     GET /internal/metrics (spec/openapi/ops-metrics.yaml ProcessMetrics, instance "go")
+//	internal/app         조립과 정상 종료(리스너 → 파이프라인 → Journal Close → store 소비자 순서),
+//	                     리스너 관리 API /internal/listeners (루프백에서만, README.md)
 //
 // 설정 예는 ingest.example.json이다.
 package ingest

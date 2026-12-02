@@ -44,6 +44,14 @@ class MetricsTest {
             assertEquals("jvm", Fixture.text(body, "/resources/runtime"));
             // 모르는 값은 0이 아니라 null이다.
             assertEquals("null", Fixture.at(body, "/resources/rss_bytes").toJson());
+            // query(S4): 끊긴 스트림 수는 아는 값이므로 0이고, 등록된 엔진마다 몫이 있다. 재지 않는 값은 생략한다.
+            JsonObject query = (JsonObject) Fixture.at(body, "/query");
+            assertShape(query, schema(schemas, "QueryMetrics"));
+            assertShape((JsonObject) Fixture.at(body, "/query/by_engine/0"), schema(schemas, "QueryEngineMetrics"));
+            assertEquals(0L, Fixture.number(body, "/query/stream_aborted_total"));
+            assertEquals("memory", Fixture.text(body, "/query/by_engine/0/engine"));
+            assertEquals(0L, Fixture.number(body, "/query/by_engine/0/stream_aborted_total"));
+            assertEquals(false, query.has("qps"));
         }
     }
 

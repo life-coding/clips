@@ -31,6 +31,9 @@ const (
 	KeyPrefix = "data.ingest."
 
 	KeyMetricsAddr = KeyPrefix + "metrics_addr"
+	// KeyListenersMax는 프로세스당 리스너 수 상한이다(설정 파일 + 리스너 API 합산, ops-metrics.yaml
+	// POST /internal/listeners). 장비 트래픽을 받는 소켓이므로 상한 없이 열지 않는다.
+	KeyListenersMax = KeyPrefix + "listeners.max"
 
 	KeyHTTPMaxRequestBytes = KeyPrefix + "http.max_request_bytes"
 	KeyHTTPMaxLines        = KeyPrefix + "http.max_lines"
@@ -50,7 +53,8 @@ const (
 
 // Settings는 data.ingest.* 키를 읽은 결과다.
 type Settings struct {
-	MetricsAddr string
+	MetricsAddr  string
+	ListenersMax int // 켜진 리스너 수 상한. 설정 파일과 API로 연 것을 합친다
 
 	HTTPMaxRequestBytes int64 // 압축 푼 뒤 본문 상한. 넘으면 413
 	HTTPMaxLines        int   // 요청당 줄 수 상한. 넘으면 413
@@ -74,6 +78,7 @@ type Settings struct {
 func Defaults() Settings {
 	return Settings{
 		MetricsAddr:           "127.0.0.1:9101", // ops-metrics.yaml /internal/metrics 기본 포트, 루프백만
+		ListenersMax:          32,
 		HTTPMaxRequestBytes:   8 << 20,
 		HTTPMaxLines:          10_000,
 		HTTPMaxLineBytes:      256 << 10,
@@ -90,7 +95,9 @@ func Defaults() Settings {
 
 // Listener는 수신 리스너 하나다. 모양은 ops-metrics.yaml의 ListenerSpec + 장비 식별 칸.
 type Listener struct {
-	ID       string `json:"id"`
+	ID string `json:"id"`
+	// Name은 사람이 붙이는 이름이다. 비면 ID와 같게 보인다.
+	Name     string `json:"name"`
 	Protocol string `json:"protocol"` // udp | tcp | http (tls는 단계 2)
 	Bind     string `json:"bind"`
 	Port     int    `json:"port"`
@@ -137,6 +144,12 @@ const maxConfigBytes = 16 << 20
 // listenerID는 ops-metrics.yaml Listener.id의 패턴이다.
 var listenerID = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 
+// MaxListenerNameBytes는 ListenerSpec.name의 상한(maxLength 64)이다.
+const MaxListenerNameBytes = 64
+
+// ValidListenerID는 id가 ops-metrics.yaml Listener.id 패턴을 따르는지 본다.
+func ValidListenerID(id string) bool { return listenerID.MatchString(id) }
+
 // Load는 설정 파일을 읽고 검증한다.
 func Load(path string) (*Config, error) {
 	f, err := os.Open(path) // #nosec G304 -- 운영자가 플래그로 준 설정 파일이다
@@ -171,7 +184,14 @@ func Parse(data []byte) (*Config, error) {
 	}
 	seen := map[string]bool{}
 	ports := map[string]bool{}
+	enabled := 0
 	for i, l := range cfg.Listeners {
+		if l.IsEnabled() {
+			enabled++
+		}
+		if len(l.Name) > MaxListenerNameBytes {
+			return nil, fmt.Errorf("listeners[%d]: name이 %d바이트를 넘는다", i, MaxListenerNameBytes)
+		}
 		if !listenerID.MatchString(l.ID) {
 			return nil, fmt.Errorf("listeners[%d]: id %q는 [a-z0-9][a-z0-9_-]{0,63}이어야 한다", i, l.ID)
 		}
@@ -197,6 +217,9 @@ func Parse(data []byte) (*Config, error) {
 			return nil, fmt.Errorf("listeners[%d]: %s가 겹친다", i, key)
 		}
 		ports[key] = true
+	}
+	if enabled > cfg.Ingest.ListenersMax {
+		return nil, fmt.Errorf("켜진 리스너 %d개가 상한 %s=%d를 넘는다", enabled, KeyListenersMax, cfg.Ingest.ListenersMax)
 	}
 	addrs := map[netip.Addr]bool{}
 	for i, d := range cfg.Devices {
@@ -253,6 +276,7 @@ func parseSettings(raw map[string]string) (Settings, error) {
 		*into = d
 	}
 	str(KeyMetricsAddr, &s.MetricsAddr)
+	num(KeyListenersMax, &s.ListenersMax, 1, 1024)
 	var maxReq int
 	num(KeyHTTPMaxRequestBytes, &maxReq, 1, 1<<30)
 	if maxReq > 0 {
@@ -274,7 +298,7 @@ func parseSettings(raw map[string]string) (Settings, error) {
 
 func knownKey(k string) bool {
 	switch k {
-	case KeyMetricsAddr, KeyHTTPMaxRequestBytes, KeyHTTPMaxLines, KeyHTTPMaxLineBytes,
+	case KeyMetricsAddr, KeyListenersMax, KeyHTTPMaxRequestBytes, KeyHTTPMaxLines, KeyHTTPMaxLineBytes,
 		KeySyslogMaxMessageBytes, KeyTCPMaxConnections, KeyTCPIdleTimeout, KeyUDPRecvBufferBytes,
 		KeyMaxRawBytes, KeyParseWorkers, KeyQueueBatches, KeyBatchMaxLines, KeyShutdownTimout:
 		return true

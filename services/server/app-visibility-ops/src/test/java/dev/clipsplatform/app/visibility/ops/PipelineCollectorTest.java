@@ -7,16 +7,23 @@ import static dev.clipsplatform.app.visibility.ops.OpsFixture.json;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.target;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpConnectTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -54,6 +61,9 @@ class PipelineCollectorTest {
             assertEquals("false", json(snapshot, "/io/spill_active"));
             assertEquals("800", json(snapshot, "/latency/recv_to_searchable_p50_ms"));
             assertEquals("\"store\"", json(snapshot, "/consumers/0/consumer"));
+            // 소비자 행의 process는 그 행을 낸 프로세스다. 이름이 하나뿐인 역할은 instance를 생략한다.
+            assertEquals("\"store-lucene\"", json(snapshot, "/consumers/0/process"));
+            assertFalse(((JsonObject) OpsFixture.at(snapshot, "/consumers/0")).has("instance"));
             assertEquals("1.0", json(snapshot, "/window_seconds"));
             assertEquals("\"2026-12-01T00:00:00Z\"", json(snapshot, "/processes/1/started_at"));
             assertTrue(json(snapshot, "/host/cpu_cores").matches("\\d+"));
@@ -145,10 +155,33 @@ class PipelineCollectorTest {
             JsonObject snapshot = api.collectNow().body();
             long tookMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
+            // 요청 timeout과 기다림 상한(둘 다 200ms) 중 어느 쪽이 먼저 끝나도 같은 결과여야 한다. 예전에는 요청
+            // timeout이 먼저 끝나면 "연결하지 못했다"가 되어 CI에서 가끔 실패했다(BoundedHttp.timedOut).
             assertEquals("\"unreachable\"", json(snapshot, "/processes/1/status"));
-            assertTrue(json(snapshot, "/processes/1/scrape_error").contains("시간 상한"));
+            assertEquals("\"시간 상한(200ms) 안에 응답하지 않았다\"", json(snapshot, "/processes/1/scrape_error"));
+            // 2초의 근거: 상한에서 끊으면 ≈200ms, 대상에 묶이면 ≥5초(대상의 지연)다. 둘 사이 가운데쯤에 두어 CI의
+            // 스레드 일정 지연(수백 ms)에는 흔들리지 않고, 대상을 기다리는 회귀는 반드시 잡는다.
             assertTrue(tookMillis < 2_000, "수집이 늦은 대상에 묶였다: " + tookMillis + "ms");
         }
+    }
+
+    @Test
+    @DisplayName("요청 자체의 timeout으로 끝난 실패도 시간 상한으로 분류된다 — 두 타이머의 순서에 결과가 달려 있지 않다")
+    void requestTimeoutIsClassifiedAsTimeLimit() throws Exception {
+        // 기다림 상한 없이 future를 끝까지 기다려, 요청 timeout이 먼저 끝나는 경로를 항상 탄다(순서 경쟁 없음).
+        FakeProcess.Reply slow = new FakeProcess.Reply(200, "application/json",
+                OpsFixture.storeLucene(Instant.now()), Duration.ofSeconds(5));
+        try (FakeProcess lucene = new FakeProcess(PipelineCollector.METRICS_PATH, slow);
+                BoundedHttp http = new BoundedHttp(Duration.ofSeconds(5))) {
+            CompletableFuture<?> call = http.send(BoundedHttp.get(
+                    URI.create(lucene.baseUrl() + PipelineCollector.METRICS_PATH), Duration.ofMillis(100), "t"));
+            ExecutionException failure = assertThrows(ExecutionException.class, call::get);
+            assertTrue(BoundedHttp.timedOut(failure.getCause()), String.valueOf(failure.getCause()));
+        }
+        assertTrue(BoundedHttp.timedOut(new CompletionException(new HttpConnectTimeoutException("connect"))));
+        assertFalse(BoundedHttp.timedOut(new ConnectException("refused")));
+        assertFalse(BoundedHttp.timedOut(new BoundedHttp.TooLargeException(1)));
+        assertFalse(BoundedHttp.timedOut(null));
     }
 
     @Test
@@ -175,6 +208,37 @@ class PipelineCollectorTest {
             assertEquals("20", json(snapshot, "/ingest/top_n_limit"));
             assertEquals("[\"server\",\"ingest\",\"ingest\"]", resourceProcesses(snapshot));
             assertEquals("\"java\"", json(snapshot, "/resources/2/instance"));
+            // 행마다 원천의 process·instance를 채운다(S4 규칙 4). 같은 이름의 행을 합산하지 않는다.
+            assertEquals("\"ingest\"", json(snapshot, "/ingest/listeners/0/process"));
+            assertEquals("\"go\"", json(snapshot, "/ingest/listeners/0/instance"));
+            assertEquals("\"java\"", json(snapshot, "/ingest/listeners/1/instance"));
+            assertEquals("\"go\"", json(snapshot, "/journal/streams/0/instance"));
+            assertEquals("\"java\"", json(snapshot, "/journal/streams/1/instance"));
+            assertEquals("\"ingest\"", json(snapshot, "/journal/streams/1/process"));
+            assertEquals("[\"recv:ingest/go\",\"recv:ingest/java\",\"parse:ingest/go\",\"parse:ingest/java\"]",
+                    items(snapshot, "stages").stream().map(stage -> "\"" + text(stage, "stage") + ":"
+                            + text(stage, "process") + "/" + text(stage, "instance") + "\"")
+                            .collect(Collectors.joining(",", "[", "]")));
+        }
+    }
+
+    @Test
+    @DisplayName("server의 query 묶음(끊긴 스트림 수)이 스냅샷의 query로 옮겨지고, 다른 프로세스의 query는 섞지 않는다 (S4)")
+    void queryMetricsFromServer() throws Exception {
+        String selfWithQuery = "{\"process\":\"server\",\"collected_at\":\"" + Instant.now()
+                + "\",\"window_seconds\":1,\"query\":{\"stream_aborted_total\":3,\"bogus\":1,"
+                + "\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}}";
+        String luceneWithQuery = OpsFixture.storeLucene(Instant.now())
+                .replaceFirst("\\{", "{\"query\":{\"stream_aborted_total\":99},");
+        try (FakeProcess lucene = FakeProcess.metrics(luceneWithQuery);
+                OpsApi api = OpsApi.manual(OpsFixture.settings(List.of(target("store-lucene", null, lucene.baseUrl())),
+                        Duration.ofMillis(800), Optional.empty()), () -> selfWithQuery, Clock.systemUTC())) {
+            JsonObject snapshot = api.collectNow().body();
+
+            assertConforms(spec, "PipelineSnapshot", snapshot);
+            assertEquals("{\"stream_aborted_total\":3,\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                    + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}", json(snapshot, "/query"));
         }
     }
 

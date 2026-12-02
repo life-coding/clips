@@ -90,6 +90,15 @@ class ServerConfigTest {
                 () -> ServerConfig.from(Map.of(ServerConfig.HTTP_PORT, "70000"), Map.of()));
         assertThrows(IllegalArgumentException.class,
                 () -> ServerConfig.from(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "999999999"), Map.of()));
+        // 1 MiB 미만은 기동 때 거절한다(data-query.yaml "1 MiB 미만으로 내리지 않는다"). 1 MiB는 받는다.
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1048575"), Map.of()));
+        assertEquals(1_048_576, ServerConfig.from(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1048576"), Map.of())
+                .http().maxRequestBytes());
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(ServerConfig.OPS_LISTENERS_TIMEOUT, "0ms"), Map.of()));
+        assertEquals(java.time.Duration.ofSeconds(3), ServerConfig.from(Map.of(ServerConfig.OPS_LISTENERS_TIMEOUT,
+                "3s"), Map.of()).ops().listenersTimeout());
         assertThrows(IllegalArgumentException.class,
                 () -> ServerConfig.from(Map.of(ServerConfig.LIMIT_TIMEOUT, "10 seconds"), Map.of()));
         assertThrows(IllegalArgumentException.class,
