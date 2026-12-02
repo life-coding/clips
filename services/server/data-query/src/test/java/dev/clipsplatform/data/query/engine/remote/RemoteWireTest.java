@@ -5,6 +5,7 @@ package dev.clipsplatform.data.query.engine.remote;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.Capabilities;
 import dev.clipsplatform.data.query.ExecutionContext;
@@ -59,6 +60,31 @@ class RemoteWireTest {
         assertEquals(RemoteWire.noCapabilities(), RemoteWire.readCapabilities(Json.parse("[]")));
         Capabilities round = RemoteWire.readCapabilities(RemoteWire.writeCapabilities(caps));
         assertEquals(caps, round);
+    }
+
+    @Test
+    @DisplayName("unsupported_field_uses: 왕복하고, 없으면 빈 맵(제약 없음), 모르는 쓰임·모양이 다른 항목은 버린다")
+    void fieldUses() throws Exception {
+        Capabilities caps = new Capabilities(Set.of(), Set.of(), Set.of(), Set.of(), 0, 0, false, false, false,
+                false, false, false, java.util.Map.of("cwe", Set.of("sort", "dimension", "metric")));
+        assertEquals(caps, RemoteWire.readCapabilities(RemoteWire.writeCapabilities(caps)));
+        assertEquals(java.util.Map.of(), RemoteWire.readCapabilities(Json.parse("{}")).unsupportedFieldUses());
+        Capabilities messy = RemoteWire.readCapabilities(Json.parse("{\"unsupported_field_uses\":"
+                + "{\"a\":[\"sort\",\"later\"],\"b\":\"sort\",\"c\":[\"later\"],\"d\":[1]}}"));
+        assertEquals(java.util.Map.of("a", Set.of("sort")), messy.unsupportedFieldUses());
+        assertEquals(java.util.Map.of(), RemoteWire.readCapabilities(Json.parse(
+                "{\"unsupported_field_uses\":[]}")).unsupportedFieldUses());
+    }
+
+    @Test
+    @DisplayName("X-Query-Stream-Features: 쉼표·공백·대소문자 규칙, 상한 넘는 값은 없는 것")
+    void streamFeatures() {
+        assertTrue(RemoteWire.hasStreamFeature("retype", "retype"));
+        assertTrue(RemoteWire.hasStreamFeature("later , retype", "retype"));
+        assertFalse(RemoteWire.hasStreamFeature("Retype", "retype"));
+        assertFalse(RemoteWire.hasStreamFeature(null, "retype"));
+        assertFalse(RemoteWire.hasStreamFeature("retypes", "retype"));
+        assertFalse(RemoteWire.hasStreamFeature("retype," + "x".repeat(300), "retype"));
     }
 
     @Test

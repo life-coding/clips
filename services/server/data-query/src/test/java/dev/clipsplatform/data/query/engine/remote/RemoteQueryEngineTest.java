@@ -53,7 +53,8 @@ import org.junit.jupiter.api.Test;
 
 class RemoteQueryEngineTest {
 
-    private static final String CAPS = "{\"filter_ops\":[\"eq\"],\"aggregation_kinds\":[\"count\"],"
+    private static final String CAPS = "{\"unsupported_field_uses\":{\"duration\":[\"sort\",\"future-use\"]},"
+            + "\"filter_ops\":[\"eq\"],\"aggregation_kinds\":[\"count\"],"
             + "\"metric_ops\":[\"count\"],\"intervals\":[\"1m\"],\"max_group_by_fields\":2,\"max_sort_keys\":1,"
             + "\"exact_distinct_count\":true,\"case_sensitive_match\":false,\"reports_scanned_rows\":true,"
             + "\"has_rollups\":false,\"stores_raw\":true,\"cursor_paging\":true}";
@@ -79,6 +80,8 @@ class RemoteQueryEngineTest {
                 lastRequest.put("body", new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
                 String requestId = exchange.getRequestHeaders().getFirst("X-Request-Id");
                 lastRequest.put("requestId", requestId == null ? "" : requestId);
+                String features = exchange.getRequestHeaders().getFirst(RemoteWire.HEADER_STREAM_FEATURES);
+                lastRequest.put("features", features == null ? "" : features);
                 Script script = scripts.get(path);
                 if (script == null) {
                     send(exchange, 404, "application/problem+json", "{\"type\":\"urn:problem:common.not-found\"}");
@@ -152,6 +155,9 @@ class RemoteQueryEngineTest {
         assertTrue(engine.available());
         assertEquals(Set.of("eq"), engine.capabilities().filterOps());
         assertEquals(2, engine.capabilities().maxGroupByFields());
+        assertEquals(java.util.Map.of("duration", Set.of("sort")), engine.capabilities().unsupportedFieldUses(),
+                "모르는 쓰임 값은 버린다");
+        assertFalse(engine.capabilities().supportsFieldUse("duration", dev.clipsplatform.data.query.FieldUse.SORT));
     }
 
     @Test
@@ -249,14 +255,50 @@ class RemoteQueryEngineTest {
     }
 
     @Test
-    @DisplayName("선언되지 않은 필드, 다른 타입으로 재선언은 internal-error")
-    void undeclaredAndRedeclared() {
+    @DisplayName("선언되지 않은 필드는 internal-error")
+    void undeclared() {
         stream("{\"row\":{\"time_micros\":1,\"fields\":{\"s\":\"a\"}}}", END);
         assertEquals(ProblemTypes.INTERNAL_ERROR, assertThrows(QueryException.class,
                 () -> engine.search(query(), ctx(Duration.ofSeconds(1)), row -> true)).problemType());
-        stream("{\"types\":{\"s\":\"string\"}}", "{\"types\":{\"s\":\"int64\"}}", END);
-        assertEquals(ProblemTypes.INTERNAL_ERROR, assertThrows(QueryException.class,
+    }
+
+    @Test
+    @DisplayName("S3 R.1·R.3·R.4: 검색에 retype을 협상하고, 재선언 뒤의 행은 새 타입으로 읽는다 (A→B→A)")
+    void retype() throws Exception {
+        stream("{\"types\":{\"d\":\"int64\"}}",
+                "{\"row\":{\"time_micros\":1,\"fields\":{\"d\":30}}}",
+                "{\"types\":{\"d\":\"string\"}}",
+                "{\"row\":{\"time_micros\":2,\"fields\":{\"d\":\"00:00:30\"}}}",
+                "{\"types\":{\"d\":\"int64\"}}",
+                "{\"row\":{\"time_micros\":3,\"fields\":{\"d\":7}}}",
+                END);
+        List<String> seen = new ArrayList<>();
+        engine.search(query(), ctx(Duration.ofSeconds(1)), row -> {
+            ResultFieldCursor fields = row.fields();
+            fields.next();
+            seen.add(fields.type() + ":" + (fields.type() == FieldValueType.STRING
+                    ? fields.stringValue().toString() : Long.toString(fields.longValue())));
+            return true;
+        });
+        assertEquals(List.of("INT64:30", "STRING:00:00:30", "INT64:7"), seen);
+        assertEquals(RemoteWire.FEATURE_RETYPE, lastRequest.get("features"));
+
+        // 선언과 다른 값은 재선언이 없으면 여전히 명세 위반이다.
+        stream("{\"types\":{\"d\":\"int64\"}}", "{\"row\":{\"time_micros\":1,\"fields\":{\"d\":\"x\"}}}", END);
+        assertEquals(ProblemTypes.ENGINE_UNAVAILABLE, assertThrows(QueryException.class,
                 () -> engine.search(query(), ctx(Duration.ofSeconds(1)), row -> true)).problemType());
+    }
+
+    @Test
+    @DisplayName("옛 원격 쪽(재선언 없음)의 스트림도 그대로 읽는다 (R.6)")
+    void oldRemoteStream() throws Exception {
+        stream("{\"types\":{\"d\":\"int64\"}}", "{\"row\":{\"time_micros\":1,\"fields\":{\"d\":30}}}",
+                "{\"row\":{\"time_micros\":2,\"fields\":{}}}",
+                "{\"end\":{\"took_ms\":1,\"scanned_rows\":2,\"returned_rows\":2,\"truncated\":false,"
+                        + "\"next_cursor\":null,\"warnings\":[\"필드 d 값을 뺐다\"]}}");
+        SearchOutcome outcome = engine.search(query(), ctx(Duration.ofSeconds(1)), row -> true);
+        assertEquals(2, outcome.returnedRows());
+        assertEquals(List.of("필드 d 값을 뺐다"), outcome.warnings());
     }
 
     @Test
@@ -348,6 +390,7 @@ class RemoteQueryEngineTest {
         assertEquals(42, outcome.count());
         assertTrue(outcome.scannedRows().isEmpty());
         assertEquals(2, outcome.storeTookMillis().getAsLong());
+        assertEquals("", lastRequest.get("features"), "스트림이 아닌 요청에는 협상 헤더를 보내지 않는다");
         JsonObject body = (JsonObject) Json.parse(lastRequest.get("body"));
         JsonObject ir = (JsonObject) body.find("ir").orElseThrow();
         assertFalse(ir.has("sort") || ir.has("limit") || ir.has("page") || ir.has("fields"),

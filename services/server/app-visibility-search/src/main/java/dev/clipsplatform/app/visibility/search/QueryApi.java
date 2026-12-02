@@ -11,22 +11,27 @@ import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.SearchExecution;
+import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
+import dev.clipsplatform.data.query.catalog.SearchPresets;
 import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 검색·통계 API.
  *
- * <p>엔드포인트 네 개를 처리한다 (spec/openapi/data-query.yaml):
+ * <p>엔드포인트 일곱 개를 처리한다 (spec/openapi/data-query.yaml):
  * <ul>
  *   <li>{@code POST /api/v1/logs/search} — 로그 검색 (S1)</li>
  *   <li>{@code POST /api/v1/stats/query} — 통계 집계 (S2)</li>
  *   <li>{@code POST /api/v1/query/compare} — 저장소 비교 (PoC 전용)</li>
  *   <li>{@code GET /api/v1/logs/fields} — 검색에 쓸 수 있는 필드 목록</li>
+ *   <li>{@code GET /api/v1/logs/presets} — 범위별 검색 프리셋 (H3)</li>
+ *   <li>{@code GET /api/v1/dictionaries}, {@code GET /api/v1/dictionaries/{name}} — 코드값 사전 (H3)</li>
  * </ul>
  *
  * <p><b>테넌트는 {@link RequestIdentity}에서만 온다.</b> 질의(IR)에는 테넌트를 담을 수 없고
@@ -41,6 +46,9 @@ public final class QueryApi {
     private static final String STATS_PATH = "/api/v1/stats/query";
     private static final String COMPARE_PATH = "/api/v1/query/compare";
     private static final String FIELDS_PATH = "/api/v1/logs/fields";
+    private static final String PRESETS_PATH = "/api/v1/logs/presets";
+    private static final String DICTIONARIES_PATH = "/api/v1/dictionaries";
+    private static final String DICTIONARY_PREFIX = DICTIONARIES_PATH + "/";
 
     /**
      * 응답 본문 버퍼의 처음 크기. 측정값이 아니라 재할당을 줄이는 어림값이다. 검색 한 페이지
@@ -54,13 +62,30 @@ public final class QueryApi {
     private final StatsRequests statsRequests;
     private final Compare compare;
     private final FieldList fieldList;
+    private final CatalogEndpoints catalog;
+
+    /**
+     * 사전·프리셋을 {@code :schema:model}의 생성물에서 읽어 조립한다. 생성물은 프로세스에서 한 번만 읽는다.
+     *
+     * @param executor 질의를 실행하는 유일한 경로. 테넌트·상한이 여기서 주입된다
+     * @param fields 필드 이름과 타입의 출처 (A 흐름이 소유). DSL 파서와 필드 목록이 함께 쓴다
+     * @param identity 인증 주체 → 테넌트·사이트. v0는 {@link RequestIdentity#development()}
+     * @throws IllegalStateException 사전·프리셋 생성물이 없거나 모양이 다르거나, {@code fields}와 스키마 버전이 다르다
+     */
+    public QueryApi(QueryExecutor executor, FieldRegistry fields, RequestIdentity identity) {
+        this(executor, fields, identity, DisplayDictionaries.load(),
+                SearchPresets.load(DisplayDictionaries.load(), fields));
+    }
 
     /**
      * @param executor 질의를 실행하는 유일한 경로. 테넌트·상한이 여기서 주입된다
      * @param fields 필드 이름과 타입의 출처 (A 흐름이 소유). DSL 파서와 필드 목록이 함께 쓴다
      * @param identity 인증 주체 → 테넌트·사이트. v0는 {@link RequestIdentity#development()}
+     * @param dictionaries 표시용 코드값 사전 (A3 생성물)
+     * @param presets 검색 프리셋 (A3 생성물). {@code fields}로 거른 것이어야 한다
      */
-    public QueryApi(QueryExecutor executor, FieldRegistry fields, RequestIdentity identity) {
+    public QueryApi(QueryExecutor executor, FieldRegistry fields, RequestIdentity identity,
+            DisplayDictionaries dictionaries, SearchPresets presets) {
         this.executor = executor;
         this.identity = identity;
         DslParser parser = new DslParser(fields, executor.limits());
@@ -68,6 +93,7 @@ public final class QueryApi {
         this.statsRequests = new StatsRequests(parser);
         this.compare = new Compare(executor, searchRequests, statsRequests);
         this.fieldList = new FieldList(fields);
+        this.catalog = new CatalogEndpoints(dictionaries, presets);
     }
 
     /**
@@ -105,7 +131,7 @@ public final class QueryApi {
      * <ul>
      *   <li>검색은 <b>첫 행을 쓰기 직전</b>에 상태 200과 헤더를 확정하고, 그 뒤 행은 엔진이 넘기는 대로
      *       {@code sink}의 출력에 쓴다. 행을 모으지 않는다. 행이 하나도 없으면 실행이 끝난 뒤 확정한다.</li>
-     *   <li>통계·비교·필드 목록은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다.</li>
+     *   <li>통계·비교·필드 목록·사전·프리셋은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다.</li>
      * </ul>
      *
      * <p>확정 <b>전</b>의 실패는 RFC 9457 오류 본문으로 {@code sink}에 나간다(예외가 아니다). 확정 <b>뒤</b>의
@@ -165,13 +191,36 @@ public final class QueryApi {
                 default:
                     break;
             }
-        } else if ("GET".equals(request.method()) && FIELDS_PATH.equals(request.path())) {
-            response.complete(fields(request, requestId));
-            return;
+        } else if ("GET".equals(request.method())) {
+            Optional<ApiResponse> found = get(request, requestId);
+            if (found.isPresent()) {
+                response.complete(found.get());
+                return;
+            }
         }
         // 405를 쓰지 않는 이유: 문제 유형 등록부(spec/openapi/common.yaml §1)에 그 유형이 없다.
         response.complete(ApiResponse.problem(
                 Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다", requestId)));
+    }
+
+    /** GET 엔드포인트. 경로가 GET 엔드포인트가 아니면 빈 값. */
+    private Optional<ApiResponse> get(ApiRequest request, String requestId) throws QueryException {
+        String path = request.path();
+        switch (path) {
+            case FIELDS_PATH:
+                return Optional.of(fields(request, requestId));
+            case PRESETS_PATH:
+                return Optional.of(catalog.preset(request, requestId));
+            case DICTIONARIES_PATH:
+                return Optional.of(catalog.list(request, requestId));
+            default:
+                break;
+        }
+        if (path.startsWith(DICTIONARY_PREFIX)) {
+            // 이름 검증(DictionaryName 규칙)은 CatalogEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.
+            return Optional.of(catalog.dictionary(request, path.substring(DICTIONARY_PREFIX.length()), requestId));
+        }
+        return Optional.empty();
     }
 
     private void search(ApiRequest request, QueryCaller caller, StreamingResponse response) throws QueryException {

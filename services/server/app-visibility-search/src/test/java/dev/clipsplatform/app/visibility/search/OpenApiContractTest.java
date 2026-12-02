@@ -9,11 +9,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
+import dev.clipsplatform.data.query.catalog.DisplayDictionary;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.data.schema.Modules;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
@@ -90,6 +94,66 @@ class OpenApiContractTest {
             assertTrue(rejected.status() >= 400, "오류가 아니다: " + bad);
             assertProblemConforms(ApiFixture.parse(rejected.body()));
         }
+    }
+
+    @Test
+    @DisplayName("사전 목록·사전 하나의 200·304·400·404가 명세와 맞는다 (H3)")
+    void dictionaryResponses() {
+        DisplayDictionaries content = DisplayDictionaries.load();
+        ApiResponse list = CatalogApiTest.get(api, CatalogApiTest.DICTIONARIES, Map.of(), Optional.empty());
+        assertEquals(200, list.status());
+        assertConforms("DictionaryListResponse", ApiFixture.parse(list.body()));
+        assertNotModifiedConforms(CatalogApiTest.get(api, CatalogApiTest.DICTIONARIES, Map.of(),
+                Optional.of(list.headers().get("ETag"))));
+        // 모든 사전(정수 키, module_id의 선택 필드 포함)이 Dictionary 모양이어야 한다.
+        for (DisplayDictionary dictionary : content.all()) {
+            String path = CatalogApiTest.DICTIONARIES + "/" + dictionary.name();
+            ApiResponse one = CatalogApiTest.get(api, path, Map.of(), Optional.empty());
+            assertEquals(200, one.status());
+            assertConforms("Dictionary", ApiFixture.parse(one.body()));
+            assertNotModifiedConforms(CatalogApiTest.get(api, path, Map.of(), Optional.of(one.headers().get("ETag"))));
+        }
+        for (String path : List.of("/no_such_dictionary", "/Bad-Name")) {
+            ApiResponse rejected = CatalogApiTest.get(api, CatalogApiTest.DICTIONARIES + path, Map.of(), Optional.empty());
+            assertTrue(rejected.status() == 400 || rejected.status() == 404, path);
+            assertProblemConforms(ApiFixture.parse(rejected.body()));
+        }
+    }
+
+    @Test
+    @DisplayName("검색 프리셋의 200·304·400이 SearchPreset·Problem과 맞는다 (H3)")
+    void presetResponses() {
+        DisplayDictionaries content = DisplayDictionaries.load();
+        JsonObject module = CatalogApiTest.categorizedModule(content);
+        String moduleId = module.find("code").orElseThrow().toJson();
+        String category = ((JsonString) module.find("category").orElseThrow()).value();
+        String deviceType = Long.toString(CatalogApiTest.codes(content.find("device_type").orElseThrow()).get(0));
+        List<Map<String, List<String>>> scopes = List.of(
+                Map.of(),
+                Map.of("module_id", List.of(moduleId)),
+                Map.of("category", List.of(category)),
+                Map.of("device_type", List.of(deviceType)),
+                Map.of("category", List.of(category), "device_type", List.of(deviceType),
+                        "module_id", List.of(moduleId)));
+        for (Map<String, List<String>> scope : scopes) {
+            ApiResponse response = CatalogApiTest.get(api, CatalogApiTest.PRESETS, scope, Optional.empty());
+            assertEquals(200, response.status(), scope.toString());
+            assertConforms("SearchPreset", ApiFixture.parse(response.body()));
+            assertNotModifiedConforms(CatalogApiTest.get(api, CatalogApiTest.PRESETS, scope,
+                    Optional.of(response.headers().get("ETag"))));
+        }
+        ApiResponse rejected = CatalogApiTest.get(api, CatalogApiTest.PRESETS,
+                Map.of("category", List.of("no_such_category")), Optional.empty());
+        assertEquals(400, rejected.status());
+        assertProblemConforms(ApiFixture.parse(rejected.body()));
+    }
+
+    /** 명세 {@code NotModified}: 본문 없음, {@code ETag}·{@code X-Request-Id} 헤더. */
+    private static void assertNotModifiedConforms(ApiResponse response) {
+        assertEquals(304, response.status());
+        assertEquals("", response.body());
+        assertTrue(response.headers().containsKey("ETag"));
+        assertTrue(response.headers().containsKey("X-Request-Id"));
     }
 
     @Test

@@ -12,6 +12,7 @@ DSL과 IR이 저장소를 모른 채 서 있어야 한다 (ADR-0001, `spec/inter
 | `.dsl` | 검색 DSL 파서 (손으로 쓴 재귀 하강) |
 | `.ir` | `spec/ir/`의 IR을 옮긴 모델과 읽기·쓰기 |
 | `.fields` | 필드 이름·타입의 출처 (A 흐름이 소유할 자리) |
+| `.catalog` | 표시용 코드값 사전·검색 프리셋 (H3, §6) |
 | `.memory` | `InMemoryQueryEngine` — 의미 규칙의 기준 구현 |
 | `.json` | 최소 JSON 트리 |
 
@@ -247,7 +248,38 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 
 ---
 
-## 6. 명령
+## 6. 사전·검색 프리셋 (H3)
+
+`DisplayDictionaries`·`SearchPresets`가 A3 생성물(`gen/json/dictionaries.json`·`gen/json/search-presets.json`)을
+**기동 때 한 번** 읽어 불변으로 들고 있다. 요청마다 JSON을 파싱하지 않는다. 사전 항목은 생성물 그대로 들고 있고
+(server는 내용을 만들거나 고치지 않는다), 모양이 spec `Dictionary`와 다르면 기동 때 실패한다.
+이 패키지에 카테고리·장비·모듈 이름은 하나도 없다 (ADR-0009). 축 이름 `category`·`device_type`·`module_id`는 spec의 파라미터·사전 이름이다.
+
+고르는 규칙 (`SearchPresets.select`, spec `GET /api/v1/logs/presets`):
+
+1. 후보를 `module_id` → `category` → `device_type` → 공통 순으로 세운다. 범위 값이 없거나 그 값의 프리셋이 없으면 그 단계는 건너뛴다.
+2. `module_id`만 있고 `category`가 없으면 `module_id` 사전 항목의 `category`로 채운다(`null`이면 채우지 않는다). 둘 다 있으면 준 `category`를 쓴다.
+3. **항목마다** 처음으로 정의한 후보를 쓴다. 생략은 "넓은 범위를 따른다", `histogram_split: null`은 "분할하지 않는다"를 정의한 것이다.
+4. 공통 프리셋은 세 항목을 다 정의해야 한다 — 아니면 기동 때 실패한다.
+
+| 경우 | 동작 |
+|---|---|
+| 사전에 없는 `device_type`·`module_id` | `FieldScopeException(UNKNOWN_CODE)` → API가 400 |
+| 모르는 `category` | 같음. 카테고리에는 표시용 사전이 없어서 "사전에 있는 카테고리"를 `module_id` 사전 항목의 `category` 값 ∪ 프리셋의 카테고리 키로 본다 |
+| 사전에 있지만 프리셋이 없는 값 | 오류가 아니다. 다음 단계로 넘어간다 |
+| 프리셋이 가리키는 필드가 레지스트리에 없거나 별칭 | 만들 때 빼고 경고 로그를 한 번 남긴다. `histogram_split`이면 "분할하지 않음"이 되고 출처 단계는 그대로다 |
+| 프리셋 범위 키가 사전에 없다 | 기동 때 실패한다(고를 수 없는 프리셋) |
+| 사전·프리셋·필드 레지스트리의 `schema_version`이 다르다 | `load()`가 실패한다(클래스패스가 섞였다) |
+
+버전 태그(`listTag`, `tagOf`, `SelectedPreset.tag`)는 HTTP `ETag`의 원천이다. 내용 해시가 아니라 버전에서 만들고
+`schema_version`을 섞는다. 규칙은 [app-visibility-search README §1.3](../app-visibility-search/README.md#13-사전프리셋-h3).
+
+경우별 테스트는 `SearchPresetsTest`(작은 가짜 콘텐츠: 모듈만, 카테고리만, 장비 유형만, 셋 다, 항목별로 출처가 갈리는 경우)와
+`DisplayDictionariesTest`에 있다. 두 테스트 모두 실제 생성물로도 한 번씩 돈다.
+
+---
+
+## 7. 명령
 
 ```bash
 ./gradlew :services:server:data-query:test

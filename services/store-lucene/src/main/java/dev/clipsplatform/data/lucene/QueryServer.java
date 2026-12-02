@@ -40,7 +40,6 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Base64;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -292,7 +291,10 @@ final class QueryServer implements AutoCloseable {
             throws QueryException, IOException {
         SearchQuery query = IrReader.readSearchQuery(requireIr(request), "/ir");
         validator.validate(query, engine.capabilities());
-        Stream stream = new Stream(exchange, request.context().requestId());
+        // R.1: 어댑터가 retype을 알면 다중 타입 칸을 재선언으로 보내고, 모르면(옛 어댑터) 0.0처럼 값을 뺀다(R.5).
+        boolean retype = RemoteWire.hasStreamFeature(
+                exchange.getRequestHeaders().getFirst(RemoteWire.HEADER_STREAM_FEATURES), RemoteWire.FEATURE_RETYPE);
+        Stream stream = new Stream(exchange, request.context().requestId(), retype);
         SearchOutcome outcome;
         try {
             outcome = engine.search(query, request.context(), stream::row);
@@ -318,7 +320,7 @@ final class QueryServer implements AutoCloseable {
             return;
         }
         List<String> warnings = new ArrayList<>(outcome.warnings());
-        warnings.addAll(stream.warnings);
+        warnings.addAll(stream.warnings());
         StringBuilder end = new StringBuilder();
         JsonWriter writer = new JsonWriter(end);
         writer.beginObject().name("end").beginObject();
@@ -346,9 +348,12 @@ final class QueryServer implements AutoCloseable {
 
         private final HttpExchange exchange;
         private final String requestId;
+        /** 재선언을 협상했는가(R.1). */
+        private final boolean retype;
+        /** 필드마다 지금 유효한 선언. retype이면 재선언 때 바뀌고, 아니면 처음 선언에 고정된다. */
         private final java.util.Map<String, FieldValueType> declared = new java.util.HashMap<>();
-        /** 앞에서 다른 타입으로 선언되어 이 스트림에서 실을 수 없게 된 이름. 경고는 이름마다 한 번이다. */
-        private final Set<String> conflicted = new HashSet<>();
+        /** R.5: 협상하지 않은 스트림에서 타입이 달라 뺀 값의 행 수(필드별). 끝 줄 warnings에 적는다. */
+        private final java.util.Map<String, Long> dropped = new java.util.LinkedHashMap<>();
         private final List<String> warnings = new ArrayList<>();
         private OutputStream out;
         private boolean started;
@@ -356,9 +361,18 @@ final class QueryServer implements AutoCloseable {
         private boolean rawDropped;
         private long rows;
 
-        Stream(HttpExchange exchange, String requestId) {
+        Stream(HttpExchange exchange, String requestId, boolean retype) {
             this.exchange = exchange;
             this.requestId = requestId;
+            this.retype = retype;
+        }
+
+        /** 끝 줄에 더할 경고: 줄 크기 때문에 뺀 raw, 그리고 R.5로 뺀 값(필드 이름과 행 수). */
+        List<String> warnings() {
+            List<String> out = new ArrayList<>(warnings);
+            dropped.forEach((field, rowCount) -> out.add("필드 " + field + "가 처음 선언과 다른 타입이라 " + rowCount
+                    + "개 행에서 값을 뺐다(재선언을 협상하지 않은 스트림, remote-query.yaml R.5)"));
+            return out;
         }
 
         /** RowSink. 쓰기가 실패하면(연결 끊김) false를 돌려 엔진이 읽기를 멈추게 한다(S.5). */
@@ -406,24 +420,28 @@ final class QueryServer implements AutoCloseable {
         }
 
         /**
-         * 이 행에 처음 나온 필드의 타입 선언 줄. 없으면 null.
+         * 이 행을 쓰기 전에 보낼 타입 선언 줄. 없으면 null.
          *
-         * <p>같은 이름이 앞 행과 다른 타입이면(모듈마다 타입이 다른 이름, schema/README.md §7) 프로토콜 v0는 한
-         * 스트림에서 타입을 다시 선언할 수 없다(remote-query.yaml "값의 인코딩"). 값을 다른 타입으로 바꿔 싣지 않고
-         * 그 값을 빼고 끝 줄의 {@code warnings}에 적는다. TODO(G1-후속): spec에서 재선언 방법을 정하면 고친다.
+         * <p>처음 나온 필드는 선언한다. 같은 이름이 앞 선언과 다른 타입이면(다중 타입 칸, schema field-index):
+         * 재선언을 협상했으면 바뀐 필드만 다시 선언하고(R.2·R.3), 아니면 선언을 그대로 두고 그 값을 행에서 빼고
+         * 센다(R.5). 값을 다른 타입으로 바꿔 싣지 않는다.
          */
         private String typesLine(ResultRow row) {
             JsonObject.Builder types = null;
             ResultFieldCursor fields = row.fields();
             while (fields.next()) {
-                FieldValueType previous = declared.putIfAbsent(fields.name(), fields.type());
-                if (previous == null) {
+                FieldValueType previous = declared.get(fields.name());
+                if (previous == fields.type()) {
+                    continue;
+                }
+                if (previous == null || retype) {
+                    declared.put(fields.name(), fields.type());
                     if (types == null) {
                         types = JsonObject.builder();
                     }
                     types.put(fields.name(), RemoteWire.typeName(fields.type()));
-                } else if (previous != fields.type() && conflicted.add(fields.name())) {
-                    warnings.add("필드 " + fields.name() + "가 앞 행과 다른 타입이라 그 값을 뺐다(프로토콜 v0 한계)");
+                } else {
+                    dropped.merge(fields.name(), 1L, Long::sum);
                 }
             }
             return types == null ? null : JsonObject.builder().put("types", types.build()).build().toJson();

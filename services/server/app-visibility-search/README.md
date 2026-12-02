@@ -22,6 +22,8 @@
 | POST | `/api/v1/stats/query` | 통계 집계 (S2) |
 | POST | `/api/v1/query/compare` | 저장소 비교 — **PoC 전용, 단계 2에서 제거** |
 | GET | `/api/v1/logs/fields` | 검색에 쓸 수 있는 필드 목록 |
+| GET | `/api/v1/logs/presets` | 범위별 검색 프리셋 (H3, §1.3) |
+| GET | `/api/v1/dictionaries`, `/api/v1/dictionaries/{name}` | 코드값 사전 (H3, §1.3) |
 
 요청은 **DSL 문자열 또는 IR 직접 전달 중 하나**다. 섞어 보내면 거절한다.
 검색은 `ir`/`dsl`로, 통계는 `ir`/`aggregation`으로 가린다 — 통계의 `dsl`은 선택이기 때문이다.
@@ -57,9 +59,26 @@ PoC는 ClickHouse와 Lucene을 같은 조건으로 비교한다. 비교가 되�
 RFC 9457 오류 본문으로 `sink`에 나간다. 그 뒤의 실패는 오류 본문으로 바꿀 수 없으므로 `ResponseAbortedException`이고,
 바인딩은 응답을 정상 종료하지 않고 연결을 끊는다 — 클라이언트가 잘린 JSON을 완결된 응답으로 받지 않게
 (H4 결정 2, [bootstrap README §3.1](../bootstrap/README.md)). 버퍼 입구는 같은 실패를 원래의 오류 본문으로 돌려준다.
-통계·비교·필드 목록은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다. `StreamingApiTest`가 확정 시점과 실패 처리를 검사한다.
+통계·비교·필드 목록·사전·프리셋은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다. `StreamingApiTest`가 확정 시점과 실패 처리를 검사한다.
 
 CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
+
+### 1.3 사전·프리셋 (H3)
+
+내용은 A3 생성물(`:schema:model`의 `gen/json/dictionaries.json`·`gen/json/search-presets.json`)을 **그대로** 낸다.
+읽기·고르기는 `data-query`의 `catalog` 패키지(`DisplayDictionaries`, `SearchPresets`)가 기동 때 한 번 하고,
+이 모듈의 `CatalogEndpoints`는 파라미터 검증·ETag·JSON만 맡는다 (ADR-0001). 고르는 규칙은
+[data-query README §6](../data-query/README.md#6-사전검색-프리셋-h3)에 있다.
+
+| 항목 | 규칙 |
+|---|---|
+| `ETag` | 버전에서 만든 강한 태그. 사전: 사전 `version` + 생성물 `version` + `schema_version`. 목록: 사전 이름·버전 전체의 SHA-256 앞 16자 + `schema_version`. 프리셋: 프리셋 파일 `version` + `schema_version` + 실제로 쓴 범위 |
+| `If-None-Match` | RFC 9110 약한 비교(`W/` 무시), 목록, `*`. 같으면 `304`(본문 없음, `ETag`·`X-Request-Id`는 있음). 256자를 넘는 값은 무시한다(조건부 헤더는 최적화라 무시해도 틀리지 않고, 목록 엔드포인트에는 400이 없다) |
+| `/dictionaries/{name}` | `DictionaryName` 규칙(`^[a-z][a-z0-9_]*$`, 64자)과 다르면 400, 없는 사전이면 404 |
+| `/logs/presets` 파라미터 | 형식이 틀리면(패턴·정수·`minimum: 1`) 400, 사전에 없는 값도 400(`bad-request`) |
+
+`schema_version`을 섞는 이유: module_id 사전의 `version`은 대장의 값이라 사람이 올리지 않는다(A3 남은 문제).
+스키마가 바뀌면 태그가 달라져야 화면이 낡은 사전을 들고 있지 않는다.
 
 비교 엔드포인트만 예외로 행을 쌓는다. 결과 일치를 보려면 쌓을 수밖에 없고, 행 내용 대신
 **필드 이름 순으로 정규화한 지문만** 들고 있는다(엔진별 필드 순서 차이가 오탐이 되지 않게).
@@ -103,7 +122,7 @@ CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
 | 항목 | 지금 | 왜 |
 |---|---|---|
 | `GET /api/v1/logs/fields`의 `category`·`device_type`·`module_id` | 사전에 **없는** 코드는 **400**(`bad-request`). 사전에는 **있지만** 필드 매핑이 없는 코드(PoC 밖 모듈, 그런 모듈만 내는 장비 유형)는 **422**(`unsupported-capability`, 상세에 "매핑되지 않은 모듈") | 공통 필드만 돌려주면 클라이언트가 걸러졌다고 믿는다 — 조용히 좁히지 않는다. 매핑이 늘면 422가 200으로 바뀐다 |
-| `description`·`label_dictionary` | 항상 `null` | 스키마 생성물에 아직 없다(A 후속, 검색 프리셋과 함께) |
+| `description`·`label_dictionary` | 스키마 생성물(field-index.json) 값 그대로. 없으면 `null` | 별칭에는 원 필드의 값이 쓰인다(H3) |
 | 필드 목록의 내용 | 스키마 레지스트리 생성물(`SchemaFieldRegistry`) | `tenant_id`는 내놓지 않는다(실행 계층이 주입, ADR-0002) |
 | 메서드 불일치 | 404 | 405는 문제 유형 등록부에 없다 |
 
