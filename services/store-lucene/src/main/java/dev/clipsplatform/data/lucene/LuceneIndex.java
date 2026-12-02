@@ -12,6 +12,8 @@ import java.util.Map;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.locks.ReentrantLock;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.ConcurrentMergeScheduler;
 import org.apache.lucene.index.IndexWriter;
@@ -43,6 +45,14 @@ final class LuceneIndex implements Closeable {
     private final SearcherManager searchers;
     private final ScheduledExecutorService refresher;
     private final SearchableLatency latency = new SearchableLatency();
+    /**
+     * 새로 고침 하나의 "표본 수 잡기 → 새로 고침 → 표본 소비"를 한 덩어리로 묶는다. 주기 스레드와 소비자 스레드(커밋
+     * 뒤·보관 삭제 전)가 동시에 새로 고치면 두 쪽이 같은 표본 수를 잡고 두 번 소비해 집계가 깨졌다(I1 스모크).
+     * SearcherManager도 새로 고침을 한 번에 하나만 하므로 이 잠금으로 늘어나는 대기는 없다.
+     */
+    private final ReentrantLock refreshLock = new ReentrantLock();
+    private final AtomicLong refreshFailures = new AtomicLong();
+    private final AtomicLong latencyFailures = new AtomicLong();
     private final long committedAtOpen;
 
     private LuceneIndex(Directory directory, IndexWriter writer, ConcurrentMergeScheduler merges,
@@ -138,11 +148,37 @@ final class LuceneIndex implements Closeable {
         searchers.release(searcher);
     }
 
-    /** 새로 고친다. 새로 보이게 된 문서의 수신 → 검색 가능 지연을 기록한다. */
+    /**
+     * 새로 고친다. 새로 보이게 된 문서의 수신 → 검색 가능 지연을 기록한다. 여러 스레드가 동시에 불러도 된다.
+     *
+     * <p>지연 기록은 지표일 뿐이다: 거기서 난 예외는 남기고 삼킨다 — 지표 계산 실패가 커밋·색인 경로를 멈추면
+     * 안 된다. 새로 고침 자체의 실패만 던진다.
+     *
+     * @throws IOException 새 검색기를 열지 못했다
+     */
     void refresh() throws IOException {
-        long pending = latency.beginRefresh();
-        searchers.maybeRefreshBlocking();
-        latency.endRefresh(pending);
+        refreshLock.lock();
+        try {
+            long pending = recordLatency(-1L);
+            searchers.maybeRefreshBlocking();
+            recordLatency(pending);
+        } finally {
+            refreshLock.unlock();
+        }
+    }
+
+    /** {@code pending < 0}이면 표본 수를 잡아 돌려주고, 아니면 그만큼 소비한다. 실패하면 0을 돌려준다. */
+    private long recordLatency(long pending) {
+        try {
+            if (pending < 0) {
+                return latency.beginRefresh();
+            }
+            latency.endRefresh(pending);
+        } catch (RuntimeException e) {
+            latencyFailures.incrementAndGet();
+            LOG.log(System.Logger.Level.WARNING, "검색 가능 지연 집계 실패(색인은 계속한다)", e);
+        }
+        return 0L;
     }
 
     private void refreshQuietly() {
@@ -150,8 +186,19 @@ final class LuceneIndex implements Closeable {
             refresh();
         } catch (IOException | RuntimeException e) {
             // 주기 작업이 예외로 끝나면 스케줄러가 다시 부르지 않는다. 남기고 다음 주기에 다시 한다.
+            refreshFailures.incrementAndGet();
             LOG.log(System.Logger.Level.WARNING, "색인 새로 고침 실패", e);
         }
+    }
+
+    /** 주기 새로 고침이 실패한 횟수. 0이 아니면 검색 가능 지연이 늘고 있을 수 있다. */
+    long refreshFailures() {
+        return refreshFailures.get();
+    }
+
+    /** 검색 가능 지연 집계가 실패한 횟수. 색인은 계속했지만 지연 지표가 빠졌다. */
+    long latencyFailures() {
+        return latencyFailures.get();
     }
 
     /** 수신 → 검색 가능 지연 표본. */
@@ -212,6 +259,7 @@ final class LuceneIndex implements Closeable {
         private final long[] window = new long[WINDOW];
         private int windowCount;
         private int windowNext;
+        private long recorded;
 
         synchronized void added(long recvTimeMicros) {
             if (pendingCount < MAX_PENDING) {
@@ -224,17 +272,27 @@ final class LuceneIndex implements Closeable {
             return pendingCount;
         }
 
+        /**
+         * {@link #beginRefresh}가 잡은 표본을 소비한다. 그 사이 다른 쪽이 이미 소비했으면 남은 것만 소비한다
+         * (호출자가 잠금으로 겹치지 않게 하지만, 지표가 배열 경계를 넘어 예외를 던지는 일은 여기서도 막는다).
+         */
         synchronized void endRefresh(long count) {
             long nowMicros = Math.multiplyExact(System.currentTimeMillis(), 1000L);
-            int n = (int) count;
+            int n = (int) Math.max(0L, Math.min(count, pendingCount));
             for (int i = 0; i < n; i++) {
                 long millis = Math.max(0L, (nowMicros - pending[i]) / 1000L);
                 window[windowNext] = millis;
                 windowNext = (windowNext + 1) % WINDOW;
                 windowCount = Math.min(WINDOW, windowCount + 1);
+                recorded++;
             }
             System.arraycopy(pending, n, pending, 0, pendingCount - n);
             pendingCount -= n;
+        }
+
+        /** 지금까지 기록한 표본 수(창 밖으로 밀려난 것 포함). */
+        synchronized long samples() {
+            return recorded;
         }
 
         /**
