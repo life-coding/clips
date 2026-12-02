@@ -103,7 +103,8 @@ $ gofmt -l services/ingest/go                      # 출력 없음
 | # | 내용 |
 |---|---|
 | 1 | `enabled: false`는 E2와 맞춰 400으로 정했다(lead 승인). 계약 문서에는 아직 적혀 있지 않다. 다음 spec 보완 때 함께 적으면 좋다 |
-| 2 | 종료 중에 POST가 오면 `500`(`detail`: 종료 중)으로 답한다. 내부 POST 응답 목록에 503이 없어서다 |
+| 2 | 종료 중 POST는 E2와 맞춰 `503 common.service-unavailable`이다. 순서는 모양(400) 다음, 값 검사(422) 앞이다. 분류하지 못한 소켓 오류도 E2처럼 `500`으로 바꿨다(처음에는 422). **계약의 내부 POST 응답 목록에는 503이 없다** — 다음 spec 보완 때 더할 것 |
+| 6 | **E2와 아직 다른 점:** 사전에 없는 `device_type`·파서를 못 고르는 `format_version`을 Java는 소켓을 열 때(`Endpoint` 생성) 알아챈다. 그래서 중복(409)·상한(422) 검사 **뒤**에 422를 낸다. 예: 이미 있는 포트에 `device_type: "NO_SUCH"`를 보내면 Java는 409, Go는 합의된 순서(값 → 중복 → 상한)대로 422다. Java 쪽 수정이 필요하다(E 후속) |
 | 3 | 요청 본문의 모르는 칸은 400으로 거절한다. `ListenerSpec`은 조합 때문에 열린 스키마지만, 위임된 본문의 오타를 조용히 버리지 않으려는 것이다. H7이 본문에 `process`·`instance`를 넣지 않아야 한다 |
 | 4 | 경쟁 탐지기(`-race`)는 돌리지 못했다. Windows와 WSL 모두 gcc가 없다. 동시성 테스트는 일반 모드로만 통과했다 |
 | 5 | `services/ingest/README.md`(공용)는 담당 밖이라 고치지 않았다. 내용은 `services/ingest/go/README.md`에 있다 |

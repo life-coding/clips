@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
@@ -30,8 +31,9 @@ type liveListener struct {
 // 기다리므로 역압 중에는 오래 걸릴 수 있다. 그동안에도 목록 조회는 mu만 잡고 바로 답한다.
 type listenerSet struct {
 	ops sync.Mutex // 추가·중지·종료를 줄 세운다. mu보다 먼저 잡는다
-	// stopping은 ops 아래에서만 읽고 쓴다. Stop이 세우면 그 뒤로 리스너를 열지 않는다.
-	stopping bool
+	// stopping은 Stop이 ops를 잡은 채 세운다. 그 뒤로 리스너를 열지 않는다. 값 검사 전에 잠금 없이도
+	// 읽으므로(503을 먼저 내려고) 원자 값이다.
+	stopping atomic.Bool
 
 	mu    sync.RWMutex
 	byID  map[string]*liveListener
@@ -147,7 +149,7 @@ func (a *App) closeListener(ctx context.Context, ll *liveListener) error {
 func (a *App) closeAllListeners(ctx context.Context) error {
 	a.listeners.ops.Lock()
 	defer a.listeners.ops.Unlock()
-	a.listeners.stopping = true
+	a.listeners.stopping.Store(true)
 	var errs []error
 	for _, ll := range a.listeners.list() {
 		errs = append(errs, a.closeListener(ctx, ll))

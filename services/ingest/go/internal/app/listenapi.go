@@ -46,6 +46,7 @@ const (
 	problemNotFound    = "urn:problem:common.not-found"
 	problemTooLarge    = "urn:problem:common.payload-too-large"
 	problemInternal    = "urn:problem:common.internal-error"
+	problemUnavailable = "urn:problem:common.service-unavailable"
 	problemPortInUse   = "urn:problem:data.ops.listener-port-in-use"
 	problemRejected    = "urn:problem:data.ingest.listener-rejected"
 	contentTypeProblem = "application/problem+json"
@@ -210,17 +211,23 @@ func (a *App) createListener(req *http.Request) (*liveListener, *apiError) {
 	if aerr != nil {
 		return nil, aerr
 	}
+	// 검사 순서는 모양(400) → 종료 중(503) → 값(422) → 중복(409) → 상한(422) → 소켓 열기다.
+	// ingest-java(E2)와 같게 해서 같은 요청에 두 구현이 같은 코드를 낸다.
+	if aerr := checkShape(spec); aerr != nil {
+		return nil, aerr
+	}
+	if a.listeners.stopping.Load() {
+		return nil, shuttingDown()
+	}
 	l, aerr := a.toListener(spec)
 	if aerr != nil {
 		return nil, aerr
 	}
 
-	// 검사 순서는 값(400·422, 위의 toListener) → 중복(409) → 상한(422)이다. ingest-java(E2)와 같게 해서
-	// 같은 요청에 두 구현이 같은 코드를 낸다.
 	a.listeners.ops.Lock()
 	defer a.listeners.ops.Unlock()
-	if a.listeners.stopping {
-		return nil, &apiError{http.StatusInternalServerError, problemInternal, "프로세스가 종료 중이다"}
+	if a.listeners.stopping.Load() { // 값 검사 사이에 Stop이 시작했다
+		return nil, shuttingDown()
 	}
 	l.ID = protocolPortID(l.Protocol, l.Port)
 	for _, ll := range a.listeners.list() {
@@ -245,11 +252,11 @@ func (a *App) createListener(req *http.Request) (*liveListener, *apiError) {
 			return nil, portInUse("%s/%d를 OS가 이미 쓰고 있다", l.Protocol, l.Port)
 		}
 		a.log.Warn("리스너를 열지 못했다", "protocol", l.Protocol, "bind", l.Bind, "port", l.Port, "err", err)
-		reason := bindReason(err)
-		if reason == "" {
-			reason = "소켓을 열 수 없다"
+		if reason := bindReason(err); reason != "" {
+			return nil, rejected("%s %s: %s", l.Protocol, net.JoinHostPort(l.Bind, strconv.Itoa(l.Port)), reason)
 		}
-		return nil, rejected("%s %s: %s", l.Protocol, net.JoinHostPort(l.Bind, strconv.Itoa(l.Port)), reason)
+		// 권한·주소 문제로 분류하지 못한 소켓 오류는 요청이 아니라 프로세스 쪽 문제로 본다(E2와 같은 500).
+		return nil, &apiError{http.StatusInternalServerError, problemInternal, "소켓을 열지 못했다"}
 	}
 	return ll, nil
 }
@@ -322,51 +329,60 @@ func jsonReason(err error) string {
 	return "JSON이 아니다"
 }
 
-// toListener는 ListenerSpec을 검증해 설정 모양으로 바꾼다. 모양이 틀리면 400, 모양은 맞지만 열 수 없으면 422.
-func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
-	var l config.Listener
-	// --- 400: 스키마(ListenerSpec)와 다르다 ---
+// shuttingDown은 종료 중 추가 요청의 응답이다. 열 수 없는 리스너(422)가 아니라 잠시 뒤에도 안 되는 상태라
+// ingest-java(E2)와 같은 503이다.
+func shuttingDown() *apiError {
+	return &apiError{http.StatusServiceUnavailable, problemUnavailable, "프로세스가 종료 중이다"}
+}
+
+// checkShape는 본문이 ListenerSpec 스키마와 맞는지 본다(400).
+func checkShape(s *listenerSpec) *apiError {
 	if s.Protocol == nil {
-		return l, badRequest("protocol이 필요하다")
+		return badRequest("protocol이 필요하다")
 	}
 	switch *s.Protocol {
 	case "udp", "tcp", "http", "tls":
 	default:
-		return l, badRequest("protocol은 udp·tcp·tls·http 중 하나다")
+		return badRequest("protocol은 udp·tcp·tls·http 중 하나다")
 	}
 	if s.Port == nil {
-		return l, badRequest("port가 필요하다")
+		return badRequest("port가 필요하다")
 	}
 	if *s.Port < 1 || *s.Port > 65535 {
-		return l, badRequest("port는 1~65535다")
+		return badRequest("port는 1~65535다")
 	}
 	if s.Name != nil && len(*s.Name) > config.MaxListenerNameBytes {
-		return l, badRequest("name은 %d바이트 이하다", config.MaxListenerNameBytes)
+		return badRequest("name은 %d바이트 이하다", config.MaxListenerNameBytes)
 	}
 	if s.Bind != nil && len(*s.Bind) > maxBindBytes {
-		return l, badRequest("bind는 %d바이트 이하다", maxBindBytes)
+		return badRequest("bind는 %d바이트 이하다", maxBindBytes)
 	}
 	if s.TLSProfile != nil && len(*s.TLSProfile) > maxTLSProfileBytes {
-		return l, badRequest("tls_profile은 %d바이트 이하다", maxTLSProfileBytes)
+		return badRequest("tls_profile은 %d바이트 이하다", maxTLSProfileBytes)
 	}
 	if s.RecvBufferBytes != nil && *s.RecvBufferBytes < 0 {
-		return l, badRequest("recv_buffer_bytes는 0 이상이다")
+		return badRequest("recv_buffer_bytes는 0 이상이다")
 	}
 	if s.DeviceType.null {
-		return l, badRequest("device_type은 문자열이다(null 불가)")
+		return badRequest("device_type은 문자열이다(null 불가)")
 	}
 	if s.DeviceType.set && !deviceTypePattern.MatchString(s.DeviceType.v) {
-		return l, badRequest("device_type은 %s이어야 한다", deviceTypePattern)
+		return badRequest("device_type은 %s이어야 한다", deviceTypePattern)
 	}
 	if s.FormatVersion != nil && len(*s.FormatVersion) > maxFormatVersion {
-		return l, badRequest("format_version은 %d바이트 이하다", maxFormatVersion)
+		return badRequest("format_version은 %d바이트 이하다", maxFormatVersion)
 	}
 	if s.Enabled != nil && !*s.Enabled {
 		// 리스너 API는 열린 리스너만 만든다. 꺼진 리스너를 목록에 두면 "실패한 요청은 흔적을 남기지
 		// 않는다"와 포트 중복 판정이 흐려진다(ingest-java E2와 같은 400).
-		return l, badRequest("enabled=false로는 추가하지 않는다. 리스너 API는 열린 리스너만 만든다")
+		return badRequest("enabled=false로는 추가하지 않는다. 리스너 API는 열린 리스너만 만든다")
 	}
+	return nil
+}
 
+// toListener는 모양 검사(checkShape)를 지난 ListenerSpec을 설정 모양으로 바꾼다. 열 수 없는 값이면 422.
+func (a *App) toListener(s *listenerSpec) (config.Listener, *apiError) {
+	var l config.Listener
 	// --- 422: 모양은 맞지만 이 프로세스가 열 수 없다 ---
 	if *s.Protocol == "tls" {
 		return l, rejected("tls는 v0에서 지원하지 않는다")

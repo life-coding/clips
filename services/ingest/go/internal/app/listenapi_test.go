@@ -3,6 +3,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -564,5 +565,21 @@ func TestListenerAPIOnlyOnLoopback(t *testing.T) {
 		if got := isLoopback(addr); got != want {
 			t.Errorf("%s: %v, 기대 %v", s, got, want)
 		}
+	}
+}
+
+// TestListenerAPIWhileStopping: 종료가 시작된 뒤의 추가는 503 common.service-unavailable이다(E2와 같다).
+// 순서는 모양(400) → 종료 중(503) → 값(422)이다.
+func TestListenerAPIWhileStopping(t *testing.T) {
+	a := startApp(t, nil, "")
+	if err := a.closeAllListeners(context.Background()); err != nil { // Stop의 첫 단계와 같다
+		t.Fatal(err)
+	}
+	port := freePort(t, "udp")
+	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "XTG"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
+	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
+	a.expectProblem(t, xtgSpec("udp", 0, `"device_type": "XTG"`), http.StatusBadRequest, wantBad)
+	if got := a.listIDs(); len(got) != 0 {
+		t.Errorf("종료 중 목록 %v", got)
 	}
 }
