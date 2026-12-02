@@ -1,6 +1,6 @@
 # S4F: S4(#78) 계약의 구현 반영 — 흐름별 후속
 
-- 상태: 대기
+- 상태: 완료(F10 PR 검토 대기)
 - 선행: S4(#78)
 - 기준: `spec/ir/README.md` §3.1(순서 비교·집계 collation, 묶음 표기 = 그룹 안 원래 철자 중 문자 코드 최소), `common.yaml`(413 `common.payload-too-large`), `ops-metrics.yaml`(`query.stream_aborted_total`, `process`·`instance` 칸, `/internal/listeners`, 리스너 단건 503)
 
@@ -90,6 +90,8 @@
   S4 경우를 더했다(`CollationParityTest`: 순서 비교·range 6가지 — Kelvin 기호·대문자·country 정규화 포함, 집계 4가지 — 묶음·대표값 `ALLOW`/`Allow`·
   `distinct_count`, 롤업 경로 3가지, 시계열 계열 대표값 1가지 — 롤업 경로·원본 경로). H7(#87) 병합 뒤 develop 위에서 **`clips_f` 통합 테스트
   44개 전부 통과**(spec 예제 16개 대조 포함 — q11은 H7 전에는 `Deny`·`deny`가 갈려 달랐다). CI 7개 통과.
+  2026-12-02 재확인(develop `4193b67` = #87·#88 포함): 모듈 build 통과, `clips_f` integrationTest 44/44(Ddl 3·RoundTrip 31·Collation 6·Journal 1·Runner 3),
+  `./gradlew build` 전체 통과. 앞선 4건 실패는 기준 InMemory가 H7 전이라 생긴 차이였고 F10 코드 변경 없이 해소됐다.
 
 ### E2 (ingest-java)
 
