@@ -25,7 +25,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 완료 | #57 |
 | [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 완료 | #66 |
-| [C6](C6.md) | Java 런너 배치 메모리(I1 전 필수), Windows `head` 교체 | C. journal | 대기 | – |
+| [C6](C6.md) | 런너 배치 메모리(Java 완료, Go는 spec #74 후 진행), Windows `head` 교체 | C. journal | 진행 중 (Java #73) | – |
 | [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*` 반영은 H5 후) | #50 #56 #59 |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 완료 | #52 |
@@ -35,16 +35,16 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [H5](H5.md) | collation·`dev.*` 이름을 server(기준 엔진)·Lucene에 반영 | H. server-query | 완료 | #63 |
 | [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 완료 | #65 |
 | [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 완료 | #62 |
-| [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation | 기반(spec) | 대기 | – |
+| [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation, ingest 리스너 API, 지표 프로세스 구분 | 기반(spec) | 대기 | – |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
-| [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 대기 (E1 후) | – |
+| [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
 | [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
-| [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 진행 중 | – |
+| [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 완료 | #69 |
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
-| J2 | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | **문서 미작성** | – |
+| [J2](J2.md) | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | 대기 | – |
 
 기반(F1~F8)과 단계 1의 1차(A·B·C·H·J)가 끝났다. `origin/develop`에 전부 들어가 있다.
 
