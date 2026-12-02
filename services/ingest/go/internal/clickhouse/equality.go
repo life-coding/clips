@@ -174,3 +174,15 @@ func wordRune(r rune) bool {
 func cased(r rune) bool {
 	return unicode.IsLower(r) || unicode.IsUpper(r) || unicode.IsTitle(r)
 }
+
+// ComparisonKey는 값 v의 비교 키를 돌려준다. 키가 v와 같으면(저장하지 않는 경우) differs가 false다.
+// collation·normalize는 생성물(schemagen)의 값이고 country는 값이 국가 타입인지다. 이 writer가 저장하는 규칙과
+// 같은 함수이므로, 저장된 키를 검사하는 테스트(app 왕복)의 기대값으로 쓴다.
+func ComparisonKey(collation, normalize string, country bool, v []byte) (key []byte, differs bool, err error) {
+	f, err := foldFor(collation, normalize, country)
+	if err != nil {
+		return nil, false, err
+	}
+	key, differs = appendKey(nil, f, v)
+	return key, differs, nil
+}
