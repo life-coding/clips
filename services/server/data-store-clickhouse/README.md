@@ -56,7 +56,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 | 멱등성 | `idempotent = true`. ① 같은 배치 재전송: 결정적 `insert_deduplication_token`(`스트림:테이블:첫 offset:끝 offset:행 수`) + MV까지 중복 제거. ② 재시작: 첫 write에서 그 배치 첫 offset 이후 이미 들어간 offset을 찾아 건너뛴다(`duplicatesSkipped` 지표) |
 | 남는 틈 | insert 도중 프로세스가 죽어 원본 파트만 들어가고 MV(롤업)는 못 들어간 경우, 재시작 뒤 원본은 건너뛰므로 그 행은 롤업에서 빠진다(ClickHouse가 원본·MV를 한 트랜잭션으로 묶지 않는다) |
 | 거절(PARTIAL) | 카테고리 없는 모듈(`no_category_table`), 타입 불일치·모르는 필드·같은 필드 두 번, Int32 넘침, IP 길이, event_time이 recv_time 기준 미래 상한 초과 또는 보관 기간보다 오래됨(`event_time_out_of_range`) |
-| RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다 |
+| RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다. 실패마다 **경고 로그** 한 줄(원인 이름, HTTP 상태, ClickHouse 오류 코드·이름, 테이블, 행 수, 테이블·배치 첫 offset)과 **원인별 카운터**(`insertErrorsByCause`: `ch_<오류 이름>`·`http_<상태>`·`timeout`·`connect`, 종류 상한 64 + `other`). 서버 메시지 본문은 찍지 않는다 — 넣은 행의 일부가 섞일 수 있다. 자격 증명은 요청 헤더에만 있다 |
 | 목록 필드 | `dev_str_list`·`dev_i64_list`에 넣는다. 값은 `FieldCursor`의 크기·인덱스 접근자(C4)로 읽어 목록 객체를 만들지 않는다 |
 | 보관 | `applyRetention`: 마지막 날이 보관 기간보다 오래된 일 파티션을 **한 번에 하나** `DROP PARTITION`하고 남았으면 `more`. TTL은 그 뒤의 안전망 |
 | 할당 | 레코드마다 객체를 만들지 않는다: 재사용 RowBinary 버퍼, field_id 배열 색인, `CharSequence`를 바로 UTF-8로 |
@@ -125,7 +125,8 @@ schema/ddl/clickhouse/README.md "비교 키")와 같은 함수로 접은 리터�
 
 | ops-metrics.yaml | 출처 |
 |---|---|
-| `stages[store_insert]` | `writer.metrics()`: `insertsTotal`, `insertErrors`, `rowsWritten`, `bytesSent`, `rejected`, `duplicatesSkipped` |
+| `stages[store_insert]` | `writer.metrics()`: `insertsTotal`, `insertErrors`, `insertErrorsByCause`, `rowsWritten`, `bytesSent`, `rejected`, `duplicatesSkipped` |
+| `stages[store_insert]` 지연 p50·p95·p99 | `writer.metrics()`: `insertLatencyP50Millis`·`P95`·`P99` — 테이블 하나의 insert 요청 왕복(성공만), 최근 표본 4096개. 표본이 없으면 -1 |
 | `consumers[store]` lag | `runner.metrics()`: `lagRecords`, `lagSeconds` |
 | `io.store_disk_used_bytes`, `io.store_merges_running`, `io.bytes_per_event` | `writer.storageStats()` (system.parts·system.merges) |
 | `io.retention_delete_active` | `writer.metrics().retentionDeleteActive()` |

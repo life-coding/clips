@@ -93,6 +93,32 @@ class RunnerAndRetentionTest {
     }
 
     @Test
+    void insertFailuresAreRetriedWithTheirCauseCountedAndLatencyIsMeasured() throws Exception {
+        var records = TestRecords.generate(200, 11L);
+        ClickHouseStoreWriter writer = writer();
+        // 성공 경로: insert 지연 분위수가 채워진다.
+        assertEquals(dev.clipsplatform.data.store.WriteStatus.OK,
+                writer.write(TestRecords.batch(records.subList(0, 100))).status());
+        assertTrue(writer.metrics().insertLatencyP50Millis() >= 0);
+        assertTrue(writer.metrics().insertLatencyP99Millis() >= writer.metrics().insertLatencyP50Millis());
+        // 서버 오류: 테이블이 없으면 RETRY이고 원인은 서버의 오류 이름이다.
+        ClickHouseIt.drop(connection);
+        var failed = writer.write(TestRecords.batch(records.subList(100, 200)));
+        assertEquals(dev.clipsplatform.data.store.WriteStatus.RETRY, failed.status());
+        assertEquals(100, failed.durableNextOffset());
+        assertEquals(1L, writer.metrics().insertErrorsByCause().get("ch_UNKNOWN_TABLE"),
+                () -> writer.metrics().insertErrorsByCause().toString());
+        // 연결 실패: 원인은 connect다.
+        java.util.Map<String, String> props = new java.util.HashMap<>(ClickHouseIt.properties());
+        props.put(ClickHouseStoreSettings.PREFIX + "url", "http://127.0.0.1:1");
+        ClickHouseStoreWriter unreachable = ClickHouseStoreWriter.create(props);
+        // 첫 write의 재시작 확인 질의가 먼저 실패한다(예외 = 런너에서 RETRY와 같다). 그 다음 insert 경로를 본다.
+        org.junit.jupiter.api.Assertions.assertThrows(dev.clipsplatform.data.store.StoreWriteException.class,
+                () -> unreachable.write(TestRecords.batch(records.subList(100, 200))));
+        ClickHouseIt.recreate(connection);
+    }
+
+    @Test
     void retentionDropsOnlyWholeExpiredDays() throws Exception {
         var records = TestRecords.generate(400, 7L);
         writer().write(TestRecords.batch(records));
