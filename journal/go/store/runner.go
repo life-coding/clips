@@ -95,6 +95,8 @@ type Runner struct {
 	lastRetention    time.Time
 	epsWindowStart   time.Time
 	epsWindowRecords uint64
+	// lastReadAt은 reader에서 레코드를 마지막으로 받은 때(없으면 Run 시작)다. 멈춤 감지에 쓴다.
+	lastReadAt time.Time
 
 	ran atomic.Bool
 
@@ -193,7 +195,7 @@ func (r *Runner) Run(ctx context.Context) error {
 		return ErrAlreadyRun
 	}
 	now := r.cfg.Now()
-	r.lastFlush, r.lastCommit, r.lastRetention, r.epsWindowStart = now, now, now, now
+	r.lastFlush, r.lastCommit, r.lastRetention, r.epsWindowStart, r.lastReadAt = now, now, now, now, now
 	r.setState(StateRunning, nil)
 
 	runErr := r.loop(ctx)
@@ -275,7 +277,12 @@ func (r *Runner) fillBatch(ctx context.Context) error {
 	defer cancel()
 
 	var read, skipped, decodeErrors uint64
-	defer func() { r.addReadCounters(read, skipped, decodeErrors) }()
+	defer func() {
+		if read > 0 {
+			r.lastReadAt = r.cfg.Now()
+		}
+		r.addReadCounters(read, skipped, decodeErrors)
+	}()
 	for r.batch.recordCount() < r.maxBatchRecords && r.batch.bytes() < r.cfg.MaxBatchBytes {
 		if _, err := r.src.Next(batchCtx); err != nil {
 			if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
@@ -502,6 +509,28 @@ func (r *Runner) refreshLag() {
 		}
 	}
 	r.updateEPSLocked(now)
+	r.checkReadStallLocked(now)
+}
+
+// readStallAfter는 head가 앞서 있는데 이만큼 한 건도 못 읽으면 멈춤으로 보는 시간이다.
+// 배치 대기(MaxBatchWait)·재시도 백오프보다 충분히 길게 잡아 정상 대기를 멈춤으로 오인하지 않는다.
+const readStallAfter = time.Minute
+
+// checkReadStallLocked는 읽을 것이 있는데 읽지 못하는 상태를 경고·지표로 드러낸다. r.mu를 잡고 부른다.
+//
+// reader가 오류 없이 "읽을 것이 없다"만 되풀이하면 런너는 멈추지도 로그를 남기지도 않는다
+// (I1 D1 측정: 저장이 2만 건에서 15분 동안 조용히 멈췄다). 원인과 무관하게 증상을 잡는다.
+func (r *Runner) checkReadStallLocked(now time.Time) {
+	next := r.src.NextReadOffset()
+	stalled := r.metrics.HeadNextOffset > next && now.Sub(r.lastReadAt) >= readStallAfter
+	if stalled && !r.metrics.ReadStalled {
+		r.log.Warn("head가 앞서 있는데 Journal에서 레코드를 읽지 못하고 있다",
+			"next_read_offset", next, "head_next_offset", r.metrics.HeadNextOffset,
+			"since_last_read", now.Sub(r.lastReadAt).Round(time.Second))
+	} else if !stalled && r.metrics.ReadStalled {
+		r.log.Info("Journal 읽기가 다시 진행한다", "next_read_offset", next)
+	}
+	r.metrics.ReadStalled = stalled
 }
 
 // shutdown은 Flush 한 번 → 커밋 → StoreWriter.Close → reader.Close다. 오류를 모두 모은다.

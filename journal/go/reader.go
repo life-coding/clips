@@ -10,6 +10,7 @@ package journal
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -60,7 +61,12 @@ type openSegment struct {
 	footer format.SegmentFooter
 	// payloadLimit은 uncompressed_len·compressed_len의 상한이다(압축 폭탄 방어).
 	payloadLimit int64
+	// footerMissWarned는 writer가 넘어갔는데 꼬리를 못 찾았다는 경고를 이미 남겼다는 뜻이다.
+	footerMissWarned bool
 }
+
+// findFooterAfterRoll은 footerBuf로 블록 헤더도 읽는다. 두 길이가 다르면 컴파일이 깨진다.
+var _ = [1]struct{}{}[format.SegmentFooterLen-format.BlockHeaderLen]
 
 // StreamReader는 Reader를 구현한다.
 //
@@ -340,6 +346,18 @@ func (r *StreamReader) loadNextBlock() (bool, error) {
 			return false, err
 		}
 	}
+	if !r.seg.sealed && r.head.SegmentBaseOffset > r.seg.info.baseOffset {
+		// writer가 이 세그먼트를 닫고 다음으로 넘어갔다. 그런데 blockPos는 꼬리 자리가 아니다:
+		// 우리가 마지막으로 본 head(data_end)와 seal 사이에 블록이 더 쓰였고, seal 직후 head
+		// (이 세그먼트의 최종 data_end)는 다음 세그먼트의 head가 덮어써 보지 못했다. 여기서
+		// 기다리면 head가 다시는 이 세그먼트를 가리키지 않으므로 **영원히 멈춘다**(I1 D1 측정에서
+		// 고부하 roll 뒤 저장이 2만 건에서 멈춘 원인). 닫힌 세그먼트는 더 바뀌지 않으므로
+		// 블록 헤더를 따라가 꼬리를 직접 찾는다.
+		r.findFooterAfterRoll()
+		if r.blockPos < r.readLimit() {
+			return r.readBlockAt(r.blockPos)
+		}
+	}
 	if r.seg.sealed && r.nextReadOffset >= r.seg.footer.NextOffset {
 		if err := r.closeSegment(); err != nil {
 			return false, err
@@ -370,6 +388,61 @@ func (r *StreamReader) refreshSealed() error {
 	r.seg.sealed = true
 	r.seg.footer = footer
 	return nil
+}
+
+// findFooterAfterRoll은 writer가 떠난(head가 뒤 세그먼트를 가리키는) 세그먼트에서
+// blockPos부터 블록 헤더를 따라가 꼬리를 찾는다. 찾으면 sealed로 표시한다.
+//
+// 블록 헤더 CRC만 확인하고 payload는 읽지 않는다(읽기는 readBlockAt이 다시 한다).
+// 길이 필드는 payloadLimit로 자르므로 깨진 헤더가 위치를 파일 밖으로 보내지 못한다.
+// 꼬리를 못 찾으면(손상) 경고를 한 번 남기고 그대로 둔다 — 조용히 멈추지 않게 한다.
+func (r *StreamReader) findFooterAfterRoll() {
+	pos := r.blockPos
+	for {
+		if _, err := readFullAt(r.seg.file, r.footerBuf[:], pos); err != nil {
+			break
+		}
+		switch format.ClassifyMarker(r.footerBuf[:4]) {
+		case format.MarkerSealed:
+			var footer format.SegmentFooter
+			if err := footer.Unmarshal(r.footerBuf[:]); err != nil {
+				r.warnNoFooter(pos, err)
+				return
+			}
+			r.seg.sealed = true
+			r.seg.footer = footer
+			r.log.Info("writer가 넘어간 세그먼트의 꼬리를 블록을 따라가 찾았다",
+				"segment", r.segmentPathForLog(), "from", r.blockPos, "data_end", footer.DataEnd)
+			return
+		case format.MarkerBlock:
+			var header format.BlockHeader
+			// footerBuf와 블록 헤더는 길이가 같다(둘 다 56바이트, segment-format.md §4.2·§4.5).
+			if err := header.Unmarshal(r.footerBuf[:format.BlockHeaderLen]); err != nil {
+				r.warnNoFooter(pos, err)
+				return
+			}
+			n := int64(header.CompressedLen)
+			if n <= 0 || n > r.seg.payloadLimit {
+				r.warnNoFooter(pos, fmt.Errorf("compressed_len %d가 상한 %d를 벗어났다", n, r.seg.payloadLimit))
+				return
+			}
+			pos = format.Align(pos+int64(format.BlockHeaderLen)+n, r.seg.header.WriteAlignBytes)
+		default:
+			r.warnNoFooter(pos, errors.New("블록도 꼬리도 아닌 자리"))
+			return
+		}
+	}
+	r.warnNoFooter(pos, errors.New("꼬리 전에 파일 끝"))
+}
+
+// warnNoFooter는 넘어간 세그먼트의 꼬리를 못 찾았음을 세그먼트마다 한 번 경고한다.
+func (r *StreamReader) warnNoFooter(pos int64, cause error) {
+	if r.seg.footerMissWarned {
+		return
+	}
+	r.seg.footerMissWarned = true
+	r.log.Warn("writer가 넘어간 세그먼트의 꼬리를 찾을 수 없다. 이 세그먼트 뒤를 읽지 못한다",
+		"segment", r.segmentPathForLog(), "pos", pos, "next_read_offset", r.nextReadOffset, "error", cause)
 }
 
 // readBlockAt은 pos의 블록을 읽어 압축을 풀고 블록 상태를 세운다.
