@@ -16,7 +16,6 @@ import dev.clipsplatform.data.ingest.config.Json;
 import dev.clipsplatform.data.ingest.metrics.ListenerCounters;
 import dev.clipsplatform.data.ingest.parse.RecordFlags;
 import dev.clipsplatform.data.journal.JournalWriteException;
-import dev.clipsplatform.data.journal.JournalRecordView;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -56,9 +55,9 @@ class AppTest {
         return s.repeat(n);
     }
 
-    private static Map<Integer, Integer> countBy(List<JournalRecordView> recs) {
+    private static Map<Integer, Integer> countBy(List<TestApp.Rec> recs) {
         Map<Integer, Integer> m = new TreeMap<>();
-        for (JournalRecordView r : recs) {
+        for (TestApp.Rec r : recs) {
             m.merge(r.moduleId(), 1, Integer::sum);
         }
         return m;
@@ -101,10 +100,10 @@ class AppTest {
             assertTrue(resp.body().contains("\"accepted\":50"), resp.body());
 
             waitFor("UDP·TCP 수신", () -> a.app.registry().append.events.get() >= 3L * n);
-            List<JournalRecordView> recs = a.stopAndRead();
+            List<TestApp.Rec> recs = a.stopAndRead();
             Map<Integer, Integer> got = countBy(recs);
             assertEquals(Map.of(1000004, n, 2101, n, 3020, n), got, "모듈별 건수");
-            for (JournalRecordView r : recs) {
+            for (TestApp.Rec r : recs) {
                 assertTrue(r.hasFlag(RecordFlags.DEVICE_UNKNOWN) && r.deviceId() == 0,
                         "등록되지 않은 송신 주소는 device_id 0 + FLAG_DEVICE_UNKNOWN");
                 assertTrue(r.recvTimeUs() != 0 && r.schemaVersion() != 0, "recv_time·schema_version");
@@ -131,9 +130,9 @@ class AppTest {
             assertEquals(200, resp.statusCode(), resp.body());
             // 200은 Commit까지 끝났다는 뜻이다. writer가 열려 있는 지금 reader가 바로 읽을 수 있어야 한다.
             assertEquals(1, a.readAll().size(), "200 뒤 바로 읽은 레코드 — Commit하지 않고 답했다");
-            List<JournalRecordView> recs = a.stopAndRead();
+            List<TestApp.Rec> recs = a.stopAndRead();
             assertEquals(1, recs.size());
-            JournalRecordView r = recs.get(0);
+            TestApp.Rec r = recs.get(0);
             assertEquals(77, r.deviceId());
             assertEquals(5, r.siteId());
             assertEquals(0, r.tenantId());

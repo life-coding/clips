@@ -75,21 +75,32 @@ final class TestApp implements AutoCloseable {
     }
 
     /** 정상 종료한 뒤 Journal의 레코드를 처음부터 모두 읽는다. */
-    List<JournalRecordView> stopAndRead() throws IOException {
+    List<Rec> stopAndRead() throws IOException {
         stopped = true;
         app.stop();
         return readAll();
     }
 
-    /** Journal의 레코드를 처음부터 모두 읽는다(헤더 값만 쓰는 뷰 사본). */
-    List<JournalRecordView> readAll() throws IOException {
+    /**
+     * 레코드의 헤더 값. 디코딩한 뷰를 통째로 들고 있으면 3만 건에서 필드 객체로 힙이 찬다 — 테스트가 보는 헤더만 남긴다.
+     */
+    record Rec(int moduleId, int flags, long deviceId, int siteId, int tenantId, long recvTimeUs, int schemaVersion) {
+        boolean hasFlag(int bit) {
+            return (flags & bit) != 0;
+        }
+    }
+
+    /** Journal의 레코드를 처음부터 모두 읽는다. */
+    List<Rec> readAll() throws IOException {
         WriterConfig jc = app.journalConfig();
         ReaderConfig rc = new ReaderConfig(jc.root(), jc.spillRoot(), IngestApp.STREAM, "test",
                 ReaderConfig.StartPosition.EARLIEST, ReaderConfig.DEFAULT_POLL_INTERVAL, 1 << 20);
-        List<JournalRecordView> out = new ArrayList<>();
+        List<Rec> out = new ArrayList<>();
         try (JournalReader r = new JournalReader(rc)) {
             while (r.next()) {
-                out.add(ParseTestSupport.decode(r.recordBytes()));
+                JournalRecordView v = ParseTestSupport.decode(r.recordBytes());
+                out.add(new Rec(v.moduleId(), v.flags(), v.deviceId(), v.siteId(), v.tenantId(), v.recvTimeUs(),
+                        v.schemaVersion()));
             }
         }
         return out;

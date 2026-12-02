@@ -8,7 +8,6 @@ import dev.clipsplatform.data.ingest.config.Json;
 import dev.clipsplatform.data.ingest.metrics.ListenerCounters;
 import dev.clipsplatform.data.ingest.parse.ParseTestSupport;
 import dev.clipsplatform.data.ingest.parse.RecordFlags;
-import dev.clipsplatform.data.journal.JournalRecordView;
 import dev.clipsplatform.data.store.ConsumerRunnerMetrics;
 import dev.clipsplatform.data.store.clickhouse.ddl.ClickHouseDdl;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
@@ -158,12 +157,12 @@ class LoggenRoundTripTest {
             }
             ConsumerRunnerMetrics sm = a.app.storeMetrics().orElseThrow();
             List<ListenerCounters> counters = a.app.registry().listeners();
-            List<JournalRecordView> recs = a.stopAndRead();
+            List<TestApp.Rec> recs = a.stopAndRead();
 
             Map<Integer, Integer> byModule = new TreeMap<>();
             int failed = 0;
             int partial = 0;
-            for (JournalRecordView r : recs) {
+            for (TestApp.Rec r : recs) {
                 byModule.merge(r.moduleId(), 1, Integer::sum);
                 failed += r.hasFlag(RecordFlags.PARSE_FAILED) ? 1 : 0;
                 partial += r.hasFlag(RecordFlags.PARSE_PARTIAL) ? 1 : 0;
