@@ -3,6 +3,7 @@ package dev.clipsplatform.data.journal;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
+import java.io.IOException;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -14,8 +15,8 @@ import org.junit.jupiter.api.io.TempDir;
  *
  * <p>{@code com.sun.management.ThreadMXBean#getCurrentThreadAllocatedBytes}로 append 구간에서 이 스레드가 할당한
  * 바이트를 잰다. 측정 구간은 블록 flush(압축·위치 쓰기)와 세그먼트 전환까지 포함한다 — 레코드마다가 아니라 블록·
- * 세그먼트마다 생기는 할당까지 레코드 수로 나눈 값이다. group commit(헤더 파일 교체, 수백 바이트)은 배경 스레드
- * 대신 이 스레드에서 돌지 않게 간격을 길게 두고, commit_bytes 한도도 측정 구간 밖으로 둔다.
+ * 세그먼트마다 생기는 할당까지 레코드 수로 나눈 값이다. group commit은 운영에서 배경 스레드가 하므로 측정
+ * 구간 밖(라운드 사이)에서 직접 부른다. 예열 뒤 여러 라운드를 재고 중앙값으로 판정한다.
  *
  * <p>간이 처리량도 함께 출력한다. <b>판정용 측정이 아니다</b>(I1이 한다).
  */
@@ -45,29 +46,60 @@ class WriterAllocationTest {
         }
 
         try (JournalWriter w = JournalWriter.open(cfg)) {
-            // 예열: JIT, 버퍼 확장, JDK의 스레드별 임시 direct 버퍼 캐시.
-            for (int i = 0; i < 50_000; i++) {
-                w.append(records[i % distinct]);
-            }
-            int n = 200_000;
             long tid = Thread.currentThread().threadId();
-            long bytesBefore = w.metrics().appendedBytesTotal();
-            long before = threads.getThreadAllocatedBytes(tid);
-            for (int i = 0; i < n; i++) {
-                w.append(records[i % distinct]);
+            // 예열: JIT(C2까지), 버퍼 확장, JDK의 스레드별 임시 direct 버퍼 캐시, 처음 부르는 경로의 클래스 로딩.
+            // 라운드와 같은 모양(append 뒤 commit)으로 돌려야 측정 라운드에서 처음 밟는 경로가 없다.
+            for (int round = 0; round < WARMUP_ROUNDS; round++) {
+                appendRound(w, records);
+                w.commit();
             }
-            long after = threads.getThreadAllocatedBytes(tid);
-            long blocks = (w.metrics().appendedBytesTotal() - bytesBefore) / cfg.blockBytes();
-            double perRecord = (double) (after - before) / n;
-            double perBlock = (double) (after - before) / Math.max(1, blocks);
-            System.out.printf("C4 할당: append %d건(블록 약 %d개), 이 스레드 할당 %d바이트, 레코드당 %.3f바이트, "
-                    + "블록당 %.0f바이트%n", n, blocks, after - before, perRecord, perBlock);
+            double[] perRecord = new double[MEASURE_ROUNDS];
+            double[] perBlock = new double[MEASURE_ROUNDS];
+            for (int round = 0; round < MEASURE_ROUNDS; round++) {
+                long bytesBefore = w.metrics().appendedBytesTotal();
+                long before = threads.getThreadAllocatedBytes(tid);
+                appendRound(w, records);
+                long after = threads.getThreadAllocatedBytes(tid);
+                // commit은 측정 구간 밖에서 한다. group commit(head 파일 교체)은 운영에서 배경 스레드가 하고,
+                // 쌓인 색인 항목 버퍼가 라운드마다 커지는 것(측정 설정만의 인공물)도 막는다.
+                w.commit();
+                long blocks = Math.max(1, (w.metrics().appendedBytesTotal() - bytesBefore) / cfg.blockBytes());
+                perRecord[round] = (double) (after - before) / ROUND_RECORDS;
+                perBlock[round] = (double) (after - before) / blocks;
+                System.out.printf("C4 할당 라운드 %d: append %d건(블록 약 %d개), 할당 %d바이트, 레코드당 %.3f바이트, "
+                        + "블록당 %.0f바이트%n", round, ROUND_RECORDS, blocks, after - before,
+                        perRecord[round], perBlock[round]);
+            }
+            // 중앙값으로 본다. 한 라운드에 낀 일회성 할당(지연된 JIT 재컴파일의 deopt 경로, 다른 스레드와 겹친
+            // TLAB 교체 시점)이 판정을 흔들지 않게 한다. 기준 자체는 그대로다.
+            double medianRecord = median(perRecord);
+            double medianBlock = median(perBlock);
+            System.out.printf("C4 할당(중앙값): 레코드당 %.3f바이트, 블록당 %.0f바이트%n", medianRecord, medianBlock);
             // 객체 하나는 헤더만 12~16바이트다. 레코드당 4바이트 미만이면 레코드마다 객체를 만들지 않는다는 뜻이다
-            // (Go TestAppendDoesNotAllocate의 "1건당 1회 미만"과 같은 기준). 남는 것은 블록·세그먼트마다 생기는
-            // 상수 할당이다(JDK 파일 채널의 위치 쓰기 등, C4 결과 절).
-            assertTrue(perRecord < 4.0, () -> "레코드당 %.3f바이트 할당. 쓰기 경로가 레코드마다 할당한다"
-                    .formatted(perRecord));
+            // (Go TestAppendDoesNotAllocate의 "1건당 1회 미만"과 같은 기준).
+            assertTrue(medianRecord < 4.0, () -> "레코드당 %.3f바이트 할당. 쓰기 경로가 레코드마다 할당한다"
+                    .formatted(medianRecord));
+            // 블록마다 생기는 상수 할당도 묶어 둔다. /proc/mounts를 블록마다 읽던 회귀(블록당 약 8.5KB)를 이 기준이
+            // 잡는다. 남는 것은 JDK 파일 채널의 위치 쓰기·statvfs 결과 객체 같은 수백 바이트다(C4 결과 절).
+            assertTrue(medianBlock < 2048, () -> "블록당 %.0f바이트 할당. 블록 쓰기 경로에 할당이 늘었다"
+                    .formatted(medianBlock));
         }
+    }
+
+    private static final int WARMUP_ROUNDS = 5;
+    private static final int MEASURE_ROUNDS = 5;
+    private static final int ROUND_RECORDS = 100_000;
+
+    private static void appendRound(JournalWriter w, JournalRecordBuilder[] records) throws IOException {
+        for (int i = 0; i < ROUND_RECORDS; i++) {
+            w.append(records[i % records.length]);
+        }
+    }
+
+    private static double median(double[] values) {
+        double[] sorted = values.clone();
+        java.util.Arrays.sort(sorted);
+        return sorted[sorted.length / 2];
     }
 
     /** 간이 처리량. 판정용이 아니다(I1). 결과 절에 옮겨 적는다. */

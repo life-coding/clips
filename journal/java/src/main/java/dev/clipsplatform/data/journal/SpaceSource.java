@@ -32,11 +32,28 @@ interface SpaceSource {
         return limit > 0 ? new Budget(dir, limit) : new Filesystem(dir);
     }
 
-    /** 경로가 속한 파일시스템의 사용률. tmpfs 사용률이 바로 이 값이다. */
-    record Filesystem(Path dir) implements SpaceSource {
+    /**
+     * 경로가 속한 파일시스템의 사용률. tmpfs 사용률이 바로 이 값이다.
+     *
+     * <p><b>{@link FileStore}를 한 번만 찾는다.</b> writer는 블록을 쓸 때마다 공간을 본다. Linux에서
+     * {@code Files.getFileStore}는 부를 때마다 {@code /proc/mounts}를 읽고 마운트 항목을 전부 객체로 만든다
+     * (블록당 약 8.5KB 할당, CI에서 {@code WriterAllocationTest}가 잡았다). 마운트는 writer가 사는 동안 바뀌지
+     * 않으므로 찾은 것을 재사용하고, 호출마다는 {@code statvfs}에 해당하는 용량 조회만 한다(Go {@code syscall.Statfs}와
+     * 같은 일).
+     */
+    final class Filesystem implements SpaceSource {
+        private final Path dir;
+        private FileStore store;
+
+        Filesystem(Path dir) {
+            this.dir = dir;
+        }
+
         @Override
-        public Usage usage() throws IOException {
-            FileStore store = Files.getFileStore(dir);
+        public synchronized Usage usage() throws IOException {
+            if (store == null) {
+                store = Files.getFileStore(dir);
+            }
             long capacity = store.getTotalSpace();
             // 전체 - 비특권 사용자가 쓸 수 있는 여유(Go의 Bavail과 같다). 예약 블록까지 쓸 수 있다고 믿으면
             // 한도를 넘겨 쓰게 된다.

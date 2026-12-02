@@ -65,11 +65,11 @@ func TestJavaWrittenFixture(t *testing.T) {
 	if got := report.Segments[0].Records; got != fixtureRecordCount+1 {
 		t.Errorf("verify가 센 레코드 = %d, want %d", got, fixtureRecordCount+1)
 	}
-	if latest, err := LatestOffset(cfg); err != nil || latest != fixtureRecordCount+1 {
-		t.Errorf("head next_offset = %d (%v), want %d", latest, err, fixtureRecordCount+1)
+	if latest, latestErr := LatestOffset(cfg); latestErr != nil || latest != fixtureRecordCount+1 {
+		t.Errorf("head next_offset = %d (%v), want %d", latest, latestErr, fixtureRecordCount+1)
 	}
-	if off, found, err := ReadConsumerOffset(cfg, format.ConsumerStore); err != nil || !found || off.CommittedNextOffset != 10 {
-		t.Errorf("Java가 쓴 store.offset = %+v found=%v err=%v, want 10", off, found, err)
+	if off, found, offErr := ReadConsumerOffset(cfg, format.ConsumerStore); offErr != nil || !found || off.CommittedNextOffset != 10 {
+		t.Errorf("Java가 쓴 store.offset = %+v found=%v err=%v, want 10", off, found, offErr)
 	}
 
 	r, err := OpenReader(cfg, ReaderConfig{Consumer: "compat-java", Start: StartEarliest})
@@ -79,7 +79,8 @@ func TestJavaWrittenFixture(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for i := 0; i <= fixtureRecordCount; i++ {
-		ok, err := r.Next(ctx)
+		var ok bool
+		ok, err = r.Next(ctx)
 		if err != nil || !ok {
 			t.Fatalf("offset %d 읽기: ok=%v err=%v", i, ok, err)
 		}
@@ -90,14 +91,16 @@ func TestJavaWrittenFixture(t *testing.T) {
 		if i < fixtureRecordCount {
 			want = fixtureRecord(i)
 		}
-		got, err := r.Record()
+		var got *Record
+		got, err = r.Record()
 		if err != nil {
 			t.Fatalf("offset %d 디코딩: %v", i, err)
 		}
 		if !proto.Equal(got, want) {
 			t.Fatalf("offset %d 값이 다르다:\n got  %v\n want %v", i, got, want)
 		}
-		wantBytes, err := proto.Marshal(want)
+		var wantBytes []byte
+		wantBytes, err = proto.Marshal(want)
 		if err != nil {
 			t.Fatalf("Marshal: %v", err)
 		}
@@ -109,7 +112,7 @@ func TestJavaWrittenFixture(t *testing.T) {
 	if r.SkippedRecords() != 0 {
 		t.Errorf("건너뛴 레코드 %d건. 온전한 픽스처에서는 0이어야 한다", r.SkippedRecords())
 	}
-	if err := r.Close(); err != nil {
+	if err = r.Close(); err != nil {
 		t.Fatalf("reader Close: %v", err)
 	}
 
@@ -121,13 +124,13 @@ func TestJavaWrittenFixture(t *testing.T) {
 	if got := w.NextOffset(); got != fixtureRecordCount+1 {
 		t.Errorf("Go writer의 복구 next_offset = %d, want %d", got, fixtureRecordCount+1)
 	}
-	if _, err := w.Append(fixtureRecord(500)); err != nil {
+	if _, err = w.Append(fixtureRecord(500)); err != nil {
 		t.Fatalf("Append: %v", err)
 	}
-	if err := w.Close(); err != nil {
+	if err = w.Close(); err != nil {
 		t.Fatalf("Close: %v", err)
 	}
-	if report, err := Verify(cfg); err != nil || !report.OK {
+	if report, err = Verify(cfg); err != nil || !report.OK {
 		t.Errorf("Go가 이어 쓴 뒤 verify 실패: %+v %v", report.Segments, err)
 	}
 }

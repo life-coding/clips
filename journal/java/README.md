@@ -172,7 +172,8 @@ try (JournalWriter writer = JournalWriter.open(cfg)) {                 // 열면
    형식은 같다. 차이: 쓰는 중 ENOSPC를 만날 수 있고(그때 쓰기가 실패한다), 파일시스템 사용량(`primary_max_bytes`가 0일
    때)이 실제 쓴 만큼만 잡힌다.
 5. **쓰기 경로 할당.** 레코드는 블록 버퍼에 바로 직렬화한다(중간 버퍼 없음). 블록·프레임 버퍼, LZ4 테이블, CRC 객체,
-   색인 항목 버퍼를 재사용한다. 레코드당 할당은 0이고 블록마다 수백 바이트가 남는다(측정은 `WriterAllocationTest`, C4 결과 절).
+   색인 항목 버퍼를 재사용하고, 공간 확인에 쓰는 `FileStore`도 한 번만 찾는다(Linux에서는 찾을 때마다 `/proc/mounts`를
+   읽는다). 레코드당 할당은 0이고 블록마다 128B가 남는다(측정은 `WriterAllocationTest`, C4 결과 절).
 
 ### 검증
 
