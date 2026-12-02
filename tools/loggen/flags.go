@@ -45,6 +45,10 @@ type options struct {
 	httpMaxLineBytes    int
 	httpRetryBuffer     int
 
+	stallTimeout  time.Duration
+	batchTimeout  time.Duration
+	maxReconnects int
+
 	seed      uint64
 	workers   int
 	batchSize int
@@ -110,6 +114,14 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		"줄 하나(JSON 줄 전체)의 상한. 넘는 줄은 보내지 않고 센다 (data.ingest.http.max_line_bytes)")
 	fs.IntVar(&o.httpRetryBuffer, "http-retry-buffer", send.DefaultRetryBufferBytes,
 		"워커 하나의 재시도 대기 버퍼 상한(바이트). 429·503 동안 넘친 줄은 버리고 센다")
+
+	fs.DurationVar(&o.stallTimeout, "stall-timeout", send.DefaultStallTimeout,
+		"TCP·TLS: 쓰기가 이 시간 동안 나아가지 않으면 연결이 죽었다고 보고 다시 연결한다.\n"+
+			"수신이 느린 것(backpressure)은 나아가는 동안 기다리므로 건수를 잃지 않는다")
+	fs.DurationVar(&o.batchTimeout, "batch-timeout", send.DefaultBatchTimeout,
+		"TCP·TLS: 배치 하나에 쓰는 시간의 총 상한(기다림·재연결 포함). 넘으면 남은 건수를 실패로 센다")
+	fs.IntVar(&o.maxReconnects, "max-reconnects", send.DefaultMaxReconnects,
+		"TCP·TLS: 배치 하나에서 다시 연결을 시도하는 최대 횟수. 다시 연결하면 남은 프레임만 이어 보낸다")
 
 	fs.Uint64Var(&o.seed, "seed", 1, "난수 시드. 같은 시드·같은 --workers면 같은 데이터가 나온다")
 	fs.IntVar(&o.workers, "workers", 1, "생성·전송 워커 수. --out은 1만 쓴다")

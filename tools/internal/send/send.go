@@ -98,12 +98,43 @@ type Config struct {
 	// 있다. nil이면 Sink가 따로 만들어 쓰고 밖에서는 볼 수 없다.
 	Delivery *Delivery
 
-	// Timeout은 연결과 쓰기 각각에 적용한다. 0이면 DefaultTimeout이다.
+	// Timeout은 연결 시도 하나의 제한 시간이다. TCP·TLS 쓰기에서는 "느린 쓰기"를
+	// 세는 기준이자, 정지(ctx 취소) 뒤 보내던 배치를 마저 보내도록 주는 유예 시간이다.
+	// 쓰기를 **포기하는** 기준은 아니다(StallTimeout·BatchTimeout). 0이면 DefaultTimeout이다.
 	Timeout time.Duration
+
+	// StallTimeout은 TCP·TLS에서 쓰기가 **나아가지 않고** 기다리는 최대 시간이다.
+	// 쓰기 조각 하나(64 KiB)가 이 시간 안에 다 나가지 않으면 연결이 죽었다고 보고 다시
+	// 연결한다. 수신 쪽이 느려지는 것(정상적인 backpressure)은 조금씩이라도 나아가므로
+	// 여기에 걸리지 않는다. 0이면 DefaultStallTimeout이다.
+	StallTimeout time.Duration
+	// BatchTimeout은 TCP·TLS 배치 하나에 쓰는 시간의 총 상한이다(기다림·재연결 포함).
+	// 넘으면 남은 이벤트를 실패로 세고 다음 배치로 간다. 0이면 DefaultBatchTimeout이다.
+	BatchTimeout time.Duration
+	// MaxReconnects는 TCP·TLS 배치 하나에서 다시 연결을 시도하는 최대 횟수다.
+	// 0이면 DefaultMaxReconnects다. 음수면 다시 연결하지 않는다.
+	MaxReconnects int
+	// Stream은 TCP·TLS 전송의 기다림·재연결·실패 수를 모을 곳이다. 여러 Sink가
+	// 함께 쓸 수 있다. nil이면 Sink가 따로 만들어 쓰고 밖에서는 볼 수 없다.
+	Stream *StreamCounters
 }
 
-// DefaultTimeout은 연결·쓰기 제한 시간이다. 로컬 측정이 주 용도라 짧게 둔다.
+// DefaultTimeout은 연결 시도 하나의 제한 시간이다. 로컬 측정이 주 용도라 짧게 둔다.
 const DefaultTimeout = 5 * time.Second
+
+// DefaultStallTimeout은 진척 없는 쓰기를 기다리는 기본 상한이다.
+//
+// I1 WSL D3에서 ingest가 ClickHouse writer와 디스크를 나눠 쓰는 동안 쓰기 한 번이
+// 5초를 넘긴 일이 있었다(그때 20배치를 버렸다). 그보다 넉넉하게 두되, 정말 멈춘
+// 대상을 1분 넘게 붙잡지는 않는다.
+const DefaultStallTimeout = 60 * time.Second
+
+// DefaultBatchTimeout은 배치 하나의 총 상한 기본값이다. 진척이 있는 한 기다리는 것이
+// 원칙이지만 무한히 기다리지는 않는다.
+const DefaultBatchTimeout = 10 * time.Minute
+
+// DefaultMaxReconnects는 배치 하나의 재연결 시도 기본 상한이다.
+const DefaultMaxReconnects = 10
 
 // Sink는 프레임 묶음을 대상으로 보낸다.
 //
@@ -135,11 +166,23 @@ type Flusher interface {
 
 // Open은 설정에 맞는 Sink를 연다.
 //
-// 연결형(TCP·TLS)은 여기서 한 번 연결한다. 연결이 끊기면 SendBatch가 다음
-// 호출에서 다시 연결한다. ctx는 연결에만 쓰인다.
+// 연결형(TCP·TLS)은 여기서 한 번 연결한다. 연결이 끊기면 SendBatch가 다시 연결해
+// 남은 프레임만 이어 보낸다(stream.go). ctx는 연결에만 쓰인다.
 func Open(ctx context.Context, cfg Config) (Sink, error) {
 	if cfg.Timeout <= 0 {
 		cfg.Timeout = DefaultTimeout
+	}
+	if cfg.StallTimeout <= 0 {
+		cfg.StallTimeout = DefaultStallTimeout
+	}
+	if cfg.BatchTimeout <= 0 {
+		cfg.BatchTimeout = DefaultBatchTimeout
+	}
+	if cfg.MaxReconnects == 0 {
+		cfg.MaxReconnects = DefaultMaxReconnects
+	}
+	if cfg.Stream == nil {
+		cfg.Stream = &StreamCounters{}
 	}
 	if cfg.Framing == "" {
 		cfg.Framing = FramingOctetCounting

@@ -33,6 +33,8 @@ type Stats struct {
 
 	// HTTP는 HTTP 수집 응답에서 읽은 결과다. 대상이 HTTP가 아니면 nil이다.
 	HTTP *send.DeliveryStats
+	// Stream은 TCP·TLS 전송의 기다림·재연결·실패 수다. 대상이 TCP·TLS가 아니면 nil이다.
+	Stream *send.StreamStats
 
 	StartedAt time.Time
 	Elapsed   time.Duration
@@ -66,6 +68,10 @@ func (r *Runner) Snapshot() Stats {
 	if cfg.Target.Kind == send.KindHTTP {
 		d := r.delivery.Snapshot()
 		s.HTTP = &d
+	}
+	if cfg.Target.Kind == send.KindTCP || cfg.Target.Kind == send.KindTLS {
+		st := r.stream.Snapshot()
+		s.Stream = &st
 	}
 	s.ActualEPS, s.ActualEPSValid = r.rate.PerSecond()
 	if !started.IsZero() {
