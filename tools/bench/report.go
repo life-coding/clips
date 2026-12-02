@@ -16,7 +16,8 @@ import (
 
 // `bench report`는 run-bench.sh가 남긴 결과 폴더를 I1 리포트(Markdown)로 묶는다.
 // 폴더 구조는 tools/bench/package/run-bench.sh 머리말이 정한다. 같은 환경에서 두 번 돈
-// 폴더를 함께 주면 재현성(변동폭) 절을 쓴다.
+// 폴더를 함께 주면 재현성(변동폭) 절을 쓴다. 결과 표마다 붙는 쉬운 설명(한눈에 보기·지표
+// 설명)은 explain.go가 만든다.
 //
 // 판정 점수는 계산하지 않는다. 가중치(docs/architecture.md §13.4)를 점수로 바꾸는 식이
 // 정해져 있지 않아서, 항목별 근거 숫자만 나란히 놓고 점수 칸은 사람이 채운다.
@@ -445,6 +446,7 @@ func writeMarkdown(w io.Writer, title string, runs []*runData) error {
 	}
 	p("\n\n")
 	p("> 이 리포트는 **근거 숫자**다. 판정(점수·ADR)은 사람이 한다. 같은 환경에서 잰 값끼리만 비교한다.\n\n")
+	writeGuide(p)
 
 	p("## 1. 환경\n\n")
 	if e := r.Env; e != nil {
@@ -457,6 +459,7 @@ func writeMarkdown(w io.Writer, title string, runs []*runData) error {
 			e.OS, e.Kernel, e.CPUModel, e.CPUs, fmtBytes(e.MemTotalBytes), dash(e.Virtualized))
 		p("| 데이터 디렉터리 | `%s` (%s, %s) |\n| 장치 | %s → %s %s, %s |\n| RAID(mdstat) | %s |\n\n",
 			e.DataDir, e.FSType, e.Mount, e.Device, e.Disk, e.DiskModel, rot, mdSummary(e.MDStat))
+		explainBlock(p, envSummary(e), envKeys...)
 		if e.Lsblk != "" {
 			p("<details><summary>lsblk</summary>\n\n```\n%s\n```\n</details>\n\n", e.Lsblk)
 		}
@@ -474,19 +477,23 @@ func writeMarkdown(w io.Writer, title string, runs []*runData) error {
 		p("같은 loggen 입력(TCP, 장비 종류별 리스너 4개)으로 잰다. 저장은 둘 다 내장 ClickHouse 소비자다.\n\n")
 		p("| 지표 | Go | Java |\n|---|---|---|\n")
 		mg, mj := d1For(r, "go"), d1For(r, "java")
-		row := func(name string, f func(d1Metrics) string) { p("| %s | %s | %s |\n", name, f(mg), f(mj)) }
-		row("수신 eps (최대 부하, loggen 기준)", func(m d1Metrics) string { return fmtF(m.RecvEPS, 0) })
-		row("**지속 최대 eps** (저장 완료 기준)", func(m d1Metrics) string { return fmtF(m.E2EEPS, 0) })
-		row("CPU % (최대 부하 중앙값, 코어 1개=100)", func(m d1Metrics) string { return fmtF(m.CPU, 0) })
-		row("**코어당 eps**", func(m d1Metrics) string { return fmtF(m.EPSPerCore, 0) })
-		row("RSS 최대 (MiB)", func(m d1Metrics) string { return fmtF(m.RSSMaxMB, 0) })
-		row("GC 멈춤 p99 최대 (ms)", func(m d1Metrics) string { return fmtF(m.GCp99, 1) })
-		row("정속 eps", func(m d1Metrics) string { return fmtF(m.SteadyEPS, 0) })
-		row("처리 지연 p99: parse (ms)", func(m d1Metrics) string { return fmtF(m.ParseP99, 2) })
-		row("처리 지연 p99: journal_append (ms)", func(m d1Metrics) string { return fmtF(m.AppendP99, 2) })
-		row("처리 지연 p99: store_insert (ms)", func(m d1Metrics) string { return fmtF(m.InsertP99, 2) })
-		row("**유실률** (보낸 건수 대비 저장 건수)", func(m d1Metrics) string { return fmtPct(m.Loss) })
+		// 행 이름은 metricDocs에서 가져온다 — 표의 이름과 지표 설명이 어긋나지 않게.
+		row := func(key string, f func(d1Metrics) string) {
+			p("| %s | %s | %s |\n", metricDocs[key].Label, f(mg), f(mj))
+		}
+		row("d1.recv_eps", func(m d1Metrics) string { return fmtF(m.RecvEPS, 0) })
+		row("d1.e2e_eps", func(m d1Metrics) string { return fmtF(m.E2EEPS, 0) })
+		row("d1.cpu", func(m d1Metrics) string { return fmtF(m.CPU, 0) })
+		row("d1.eps_per_core", func(m d1Metrics) string { return fmtF(m.EPSPerCore, 0) })
+		row("d1.rss", func(m d1Metrics) string { return fmtF(m.RSSMaxMB, 0) })
+		row("d1.gc_p99", func(m d1Metrics) string { return fmtF(m.GCp99, 1) })
+		row("d1.steady_eps", func(m d1Metrics) string { return fmtF(m.SteadyEPS, 0) })
+		row("d1.parse_p99", func(m d1Metrics) string { return fmtF(m.ParseP99, 2) })
+		row("d1.append_p99", func(m d1Metrics) string { return fmtF(m.AppendP99, 2) })
+		row("d1.insert_p99", func(m d1Metrics) string { return fmtF(m.InsertP99, 2) })
+		row("d1.loss", func(m d1Metrics) string { return fmtPct(m.Loss) })
 		p("\n")
+		explainBlock(p, d1Summary(mg, mj), d1Keys...)
 		for _, lang := range []string{"go", "java"} {
 			if d := r.D1[lang]; d != nil && d.Max != nil && !d.Max.Drained {
 				p("- %s: 최대 부하 뒤 제한 시간 안에 저장이 끝나지 않았다(밀림). 지속 최대 eps는 하한이다.\n", lang)
@@ -573,7 +580,9 @@ func writeD3(p func(string, ...any), r *runData) {
 				fmtBytes(s.Load.StoreBytes), bpe, fmtBytes(s.Load.JournalBytes), loadDone(s.Load))
 		}
 	}
-	p("\n일 사용량 추정 = 이벤트당 바이트 × 하루 이벤트 수. 마지막 기간의 이벤트당 바이트를 쓴다(병합·압축이 가장 진행된 값).\n\n")
+	p("\n")
+	explainBlock(p, d3LoadSummary(r), d3LoadKeys...)
+	p("일 사용량 추정 = 이벤트당 바이트 × 하루 이벤트 수. 마지막 기간의 이벤트당 바이트를 쓴다(병합·압축이 가장 진행된 값).\n\n")
 
 	p("### 3.2 수신 부하 중 자원·수신 → 검색 가능 지연\n\n")
 	legacy := false
@@ -604,6 +613,7 @@ func writeD3(p func(string, ...any), r *runData) {
 		}
 	}
 	p("\n")
+	explainBlock(p, d3ResSummary(r), d3ResKeys...)
 	p("저장 비용을 같은 형식으로 나눠 적는다. (a) 저장소: ClickHouse는 clickhouse 서버 프로세스, Lucene은 store-lucene(Journal 소비 포함). (b) ingest-go: 수신·파싱·Journal 쓰기 — ClickHouse 쪽은 저장 소비자(ClickHouse INSERT)도 이 안에 있어 그 몫만 떼어 낼 수 없다. (c) 합계 = (a)+(b)를 표본마다 더한 값의 최대·중앙값(각자 최대의 합이 아니다). `≈`는 표본별 합이 없는 이전 결과라 각자 값을 더한 근사다. server(질의 API)는 두 엔진 공통이라 넣지 않는다. 프로세스는 자손까지 합친다.\n\n")
 	if legacy {
 		p("**주의:** ClickHouse (a)가 `—`인 행은 자손을 세기 전 형식의 결과다. 그때는 ClickHouse watchdog 부모(서버의 부모 프로세스)를 쟀으므로 값을 버렸다 — 재측정이 필요하다.\n\n")
@@ -635,6 +645,11 @@ func writeD3(p func(string, ...any), r *runData) {
 		}
 		da, db := dash11(ch), dash11(lu)
 		p("| Q11 (대시보드) | %s | — | — | %s | — | — | 사용자×위젯 동시. 대시보드 하나가 다 뜨는 시간 |\n\n", da, db)
+		keys := append([]string(nil), queryColKeys...)
+		for _, name := range append(queryNames(ch, lu), "Q11") {
+			keys = append(keys, queryDocKey(name))
+		}
+		explainBlock(p, querySummary(ch, lu), keys...)
 	}
 
 	p("### 3.4 안정성\n\n")
@@ -653,17 +668,11 @@ func writeD3(p func(string, ...any), r *runData) {
 			}
 			cu += " (" + d.Restart.Process + ")"
 		}
-		var ratios []float64
-		if n := len(d.Spans); n > 0 && d.Spans[n-1].Query != nil {
-			for _, q := range d.Spans[n-1].Query.Queries {
-				if q.ClientP50 != nil && q.ClientP95 != nil && *q.ClientP50 > 0 {
-					ratios = append(ratios, *q.ClientP95 / *q.ClientP50)
-				}
-			}
-		}
-		p("| %s | %s | %s | %s |\n", eng, up, cu, fmtF(quantile(ratios, 0.5), 2))
+		p("| %s | %s | %s | %s |\n", eng, up, cu, fmtF(variationOf(d), 2))
 	}
-	p("\n병합 중 응답 변동은 수신 부하(병합이 계속 도는 상태)에서 잰 p95/p50 비로 대신한다. 보관 삭제 영향·RAID rebuild는 §7을 본다.\n\n")
+	p("\n")
+	explainBlock(p, stabilitySummary(r), stabilityKeys...)
+	p("병합 중 응답 변동은 수신 부하(병합이 계속 도는 상태)에서 잰 p95/p50 비로 대신한다. 보관 삭제 영향·RAID rebuild는 §7을 본다.\n\n")
 }
 
 func querySpan(r *runData, eng, span string) *QueryReport {
@@ -847,14 +856,9 @@ func writeWeights(p func(string, ...any), r *runData) {
 		return c.totalCell()
 	}
 	p("| (참고) 저장 비용 | — | 수신 부하 중 (c) 합계 RSS 최대 MiB / CPU %% 중앙값 (§3.2) | %s | %s | |\n", cost(ch, "clickhouse"), cost(lu, "lucene"))
-	bpe := func(s *d3Span) string {
-		if s == nil || s.Load == nil || s.Load.Stored == 0 || s.Load.StoreBytes == 0 {
-			return "—"
-		}
-		return fmt.Sprintf("%.1f", float64(s.Load.StoreBytes)/float64(s.Load.Stored))
-	}
-	p("| 디스크 효율 | 15%% | 이벤트당 바이트 | %s | %s | |\n", bpe(ch), bpe(lu))
+	p("| 디스크 효율 | 15%% | 이벤트당 바이트 | %s | %s | |\n", fmtF(bytesPerEvent(ch), 1), fmtF(bytesPerEvent(lu), 1))
 	p("| 확장성, 멀티테넌시, 개발 비용 | 15%% | 측정 밖(설계 검토) | — | — | |\n\n")
+	explainBlock(p, weightSummary(r), weightKeys...)
 }
 
 var staticCapability = []string{
@@ -897,10 +901,13 @@ func writeCapability(p func(string, ...any), r *runData) {
 func writeRepro(p func(string, ...any), a, b *runData) {
 	p("같은 패키지를 두 번 돈 결과다. 변동폭 = |1회 - 2회| / 평균.\n\n")
 	p("| 지표 | 1회 | 2회 | 변동폭 |\n|---|---|---|---|\n")
+	var rows []reproRow
 	row := func(name string, x, y *float64) {
+		rr := reproRow{name, x, y}
+		rows = append(rows, rr)
 		v := "—"
-		if x != nil && y != nil && (*x+*y) != 0 {
-			v = fmt.Sprintf("%.1f%%", math.Abs(*x-*y)/((*x+*y)/2)*100)
+		if d := rr.variation(); d != nil {
+			v = fmt.Sprintf("%.1f%%", *d*100)
 		}
 		p("| %s | %s | %s | %s |\n", name, fmtF(x, 1), fmtF(y, 1), v)
 	}
@@ -932,6 +939,7 @@ func writeRepro(p func(string, ...any), a, b *runData) {
 		}
 	}
 	p("\n")
+	explainBlock(p, reproSummary(rows), reproKeys...)
 }
 
 var limits = []string{
