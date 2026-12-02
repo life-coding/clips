@@ -84,6 +84,9 @@ func (s *frameServer) serve(c *net.TCPConn, p readPolicy) {
 	if p.readSize <= 0 {
 		p.readSize = 64 << 10
 	}
+	// 버퍼를 작게 고정해 루프백 소켓 버퍼 크기(OS·커널 설정마다 다르다)와 상관없이 수신이
+	// 읽지 않으면 보내는 쪽이 곧 막히게 한다.
+	_ = c.SetReadBuffer(testSocketBuffer) //nolint:errcheck // 실패하면 기본 버퍼로 돈다(배치가 훨씬 크다)
 	time.Sleep(p.initialPause)
 	var pending []byte
 	buf := make([]byte, p.readSize)
@@ -225,6 +228,10 @@ func openTestStream(t *testing.T, port int, framing Framing, cfg Config) (Sink, 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = sink.Close() }) //nolint:errcheck // 테스트 정리
+	if tc, ok := sink.(*streamSink).conn.(*net.TCPConn); ok {
+		// 수신 쪽과 같은 이유로 송신 버퍼도 작게 고정한다(Linux에서는 자동 조정도 꺼진다).
+		_ = tc.SetWriteBuffer(testSocketBuffer) //nolint:errcheck // 실패하면 기본 버퍼로 돈다
+	}
 	return sink, cfg.Stream
 }
 
@@ -240,7 +247,9 @@ func waitFrames(s *frameServer, want int) {
 }
 
 const (
-	frameSize = 2000
+	// testSocketBuffer는 시험 연결의 송·수신 소켓 버퍼 크기다. 배치(16 MB)보다 훨씬 작다.
+	testSocketBuffer = 32 << 10
+	frameSize        = 2000
 	// bigBatch는 루프백 송·수신 버퍼를 넘치게 해 쓰기가 실제로 막히도록 잡은 배치 크기다
 	// (2,000 B × 8,000 = 16 MB).
 	bigBatch = 8000
@@ -253,14 +262,16 @@ func TestStreamSlowReceiver(t *testing.T) {
 	for _, framing := range Framings {
 		t.Run(string(framing), func(t *testing.T) {
 			srv := newFrameServer(t, framing, func(int) readPolicy {
-				return readPolicy{initialPause: 400 * time.Millisecond, readSize: 256 << 10, pause: 5 * time.Millisecond}
+				// 첫 바이트를 받은 **뒤에** 400ms 멈춘다. 연결 직후부터 재면 보내는 쪽의 준비
+				// 시간(-race에서 길다)이 멈춤을 다 먹어 쓰기가 막히지 않을 수 있다.
+				return readPolicy{holdAfter: 1, hold: 400 * time.Millisecond, readSize: 256 << 10, pause: 5 * time.Millisecond}
 			})
+			batches := [][][]byte{testFrames(0, bigBatch, frameSize), testFrames(bigBatch, bigBatch, frameSize)}
 			sink, stats := openTestStream(t, srv.port(), framing, Config{
 				Timeout: 50 * time.Millisecond, StallTimeout: 3 * time.Second,
 			})
 			total := 0
-			for b := 0; b < 2; b++ {
-				frames := testFrames(b*bigBatch, bigBatch, frameSize)
+			for b, frames := range batches {
 				n, _, err := sink.SendBatch(context.Background(), frames)
 				if err != nil {
 					t.Fatalf("배치 %d: %v", b, err)
@@ -433,22 +444,22 @@ func TestStreamGivesUpWhenRefused(t *testing.T) {
 		t.Errorf("%+v. 재시도 3, 재연결 0, 실패 10을 기대했다", st)
 	}
 	// 한 번 포기한 뒤에는 배치마다 한 번만 시도한다(대상이 아주 죽었을 때 끝없이 늘어지지 않게).
-	if _, _, err := sink.SendBatch(context.Background(), frames); err == nil {
+	if _, _, err = sink.SendBatch(context.Background(), frames); err == nil {
 		t.Fatal("대상이 없는데 성공했다")
 	}
 	if st := stats.Snapshot(); st.Retries != 4 || st.FailedEvents != 20 {
 		t.Errorf("%+v. 두 번째 배치는 재시도 1번(누적 4), 실패 누적 20을 기대했다", st)
 	}
 	// 대상이 돌아오면 다시 보낸다.
-	ln, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", srv.port()))
-	if err != nil {
-		t.Skipf("같은 포트를 다시 열지 못했다: %v", err)
+	ln, lerr := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", srv.port()))
+	if lerr != nil {
+		t.Skipf("같은 포트를 다시 열지 못했다: %v", lerr)
 	}
 	back := &frameServer{t: t, ln: ln, framing: FramingOctetCounting, policy: func(int) readPolicy { return readPolicy{} }}
 	back.wg.Add(1)
 	go back.accept()
 	t.Cleanup(func() { _ = ln.Close(); back.wg.Wait() }) //nolint:errcheck // 테스트 정리
-	if n, _, err := sink.SendBatch(context.Background(), frames); err != nil || n != len(frames) {
+	if n, _, err = sink.SendBatch(context.Background(), frames); err != nil || n != len(frames) {
 		t.Fatalf("대상이 돌아온 뒤 SendBatch = %d, %v", n, err)
 	}
 	_ = sink.Close() //nolint:errcheck // 아래에서 받은 건수를 본다
