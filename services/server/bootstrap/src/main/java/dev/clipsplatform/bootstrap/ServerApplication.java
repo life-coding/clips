@@ -3,6 +3,7 @@ package dev.clipsplatform.bootstrap;
 // 조립 순서 한 곳: 설정 → 엔진 생성·등록(결과 로그) → QueryExecutor·QueryApi → HTTP 기동.
 // ServerMain(운영)과 통합 테스트가 같은 길을 쓴다.
 
+import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
 import dev.clipsplatform.data.query.QueryEngine;
@@ -78,8 +79,11 @@ final class ServerApplication implements AutoCloseable {
         QueryApi api = new QueryApi(new QueryExecutor(registry, fields, config.limits()), fields,
                 RequestIdentity.development());
         warnIfExposed(config.http());
-        QueryServer server = QueryServer.start(config.http(), api, Clock.systemUTC(),
-                Duration.ofNanos(System.nanoTime() - startedNanos));
+        Clock clock = Clock.systemUTC();
+        ServerMetrics metrics = new ServerMetrics(clock, Duration.ofNanos(System.nanoTime() - startedNanos));
+        // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
+        OpsApi ops = OpsApi.start(config.ops(), metrics::json, clock);
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;
