@@ -88,6 +88,15 @@ vi bench.conf            # DATA_DIR, (필요하면) EVENTS_PER_DAY, STORE_MEM_MB
 | D3 | 저장 비용 RSS 최대·CPU % 중앙값 | 수신 부하 중 `/proc/<pid>`(자손 포함). (a) 저장소 — ClickHouse는 clickhouse 서버(watchdog 끔), Lucene은 store-lucene(Journal 소비 포함), (b) ingest-go — ClickHouse 쪽은 저장 소비자가 이 안에 있다, (c) (a)+(b)를 표본마다 더한 합계 |
 | D3 | 재시작 회복 | 저장 프로세스 `kill -9` → 재기동 → 검색 지연이 5초 이하로 돌아올 때까지 |
 
+### 결과 리포트 읽는 법
+
+`bench report`가 만드는 리포트(`report.md`)는 벤치마크 용어를 몰라도 읽을 수 있게 쓴다.
+
+- **0절**에 데이터가 지나는 길(loggen → 수신·파싱 → Journal → 저장 → 검색) 그림과 자주 나오는 말(eps, p50/p95 등)이 있다.
+- **결과 표마다 바로 아래**에 **한눈에 보기**(측정값에서 계산한 2~4줄 요약)와 **지표 설명**(지표 | 구간 | 뜻 | 읽는 법)이 있다. 먼저 한눈에 보기를 읽는다.
+- 한눈에 보기는 차이가 10% 안이면 "비슷하다"로 적고, 숫자로 단정할 수 없는 해석은 "~일 수 있다"로 적는다. 값이 없으면 그 문장을 내지 않는다.
+- 설명 문구는 `tools/bench/explain.go`의 `metricDocs` 한 곳에 있다. 지표를 더하면 여기에도 설명을 넣는다(테스트가 빠진 설명을 잡는다).
+
 ## 6. RAID rebuild 중 측정 (어플라이언스만, 선택)
 
 패키지는 rebuild를 자동으로 걸지 않는다. 사람이 디스크 하나를 빼고 rebuild를 시작한 상태에서
