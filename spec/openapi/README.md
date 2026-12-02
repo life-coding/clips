@@ -11,7 +11,7 @@
 |---|---|---|
 | [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
 | [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/dictionaries{,/{name}}` | H(구현), J, I |
-| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), J, I |
+| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/internal/listeners{,/{id}}`(ingest 리스너 관리, S4), `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), D·E(리스너 관리), H(위임), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
 
@@ -45,6 +45,10 @@
   `device_type`·`module_id` **라벨 차원**으로 나타낸다.
 - 누적값은 `_total`, 비율값은 `_per_sec`·`eps`, 바이트는 `_bytes`, 시간은 `_ms`로 끝낸다.
 - 모든 숫자 지표는 `null`을 가질 수 있다. `null`은 **값을 모른다**는 뜻이고 0이 아니다 (common.yaml §6).
+- **프로세스 구분 라벨(S4).** 아래 표의 라벨에 더해, 모든 지표는 원천 프로세스의 `process`와 (있으면)
+  `instance` 라벨을 가진다. JSON에서는 `ProcessMetrics`의 최상위 값이고, `PipelineSnapshot`으로 합친 뒤에는
+  행(`stages[]`, `consumers[]`, `journal.streams[]`, `ingest.listeners[]`)의 `process`·`instance`다
+  (ops-metrics.yaml "프로세스 구분과 지표 포트"). 표에 `process`가 따로 적힌 행은 그 라벨이 원래부터 있던 것이다.
 
 ### 3.1 수신 — `data.ingest.*`
 
@@ -125,6 +129,7 @@
 | `data.query.in_flight` | `query.in_flight` | – |
 | `data.query.qps` | `query.qps` | – |
 | `data.query.rejected_total` | `query.rejected_total` | – |
+| `data.query.stream.aborted_total` | `query.stream_aborted_total`, `query.by_engine[].stream_aborted_total` | 엔진별 행은 `engine` |
 | `data.query.engine.*` | `query.by_engine[]` | `engine` |
 | `data.query.recv_to_searchable.p50_ms` | `latency.recv_to_searchable_p50_ms` | – |
 | `data.query.recv_to_searchable.p95_ms` | `latency.recv_to_searchable_p95_ms` | – |
@@ -132,6 +137,11 @@
 
 `recv_to_searchable`은 수신부터 검색 가능까지 **파이프라인 전체**를 가로지르지만, 값을 재는
 쪽이 server(검색 가능 시점을 아는 쪽)이므로 `data.query.*`에 둔다.
+
+`stream.aborted_total`(S4)은 `200`과 첫 바이트를 보낸 **뒤** 서버 쪽 실패로 연결을 끊은 응답 수다
+(data-query.yaml `searchLogs` "스트리밍 중 오류"). 그 전에 problem으로 거절한 요청은 `rejected_total`이다 —
+둘은 겹치지 않는다. 클라이언트가 이 실패를 problem으로 받지 못하므로, 운영자가 볼 수 있는 곳은 이 지표와
+서버 로그(`request_id`)뿐이다. 질의 지표는 `ProcessMetrics.query`에도 자리가 있다(질의 실행이 별도 프로세스가 될 때).
 
 **개별 질의의 응답 시간(Q1~Q12 p50/p95)은 이 API가 아니다.** `data-query.yaml`의
 `meta.took_ms`를 bench(I)가 모아 분위수를 낸다.
@@ -166,12 +176,12 @@
 
 | 흐름 | 쓰는 것 |
 |---|---|
-| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3 |
+| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3. 본문 상한 초과는 `413`(S4). `query.stream_aborted_total`을 센다(S4). `/api/v1/ops/listeners`의 추가·중지를 ingest `/internal/listeners`로 위임한다(S4) |
 | B (loggen) | `ingest.yaml`의 본문으로 보낸다. 기본 경로를 `/api/v1/ingest/raw`로 바꾼다 |
 | F, G | `/internal/metrics`의 `io.store_*`, `stages[]`의 `store_insert`를 노출 |
 | G | `remote-query.yaml` 양쪽 구현(store-lucene의 조회 API, server의 원격 어댑터) |
 | C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
-| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현 |
+| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현. `/internal/listeners`(리스너 관리, S4) 구현. 함께 띄울 때 `instance`(`go`·`java`)와 지표 포트(9101·9102) 권고를 따른다(S4) |
 | I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen`. 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
 
@@ -197,6 +207,6 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.
 
-다른 디렉터리의 미결정: `spec/ir/README.md` §10 (I1~I9),
+다른 디렉터리의 미결정: `spec/ir/README.md` §10 (I1~I10),
 `spec/journal/segment-format.md` §11 (J1~J4), `spec/journal/streams.md` §5 (S1~S4),
 `spec/interfaces/query-engine.md` §8 (Q1~Q6), `spec/interfaces/store-writer.md` §9 (W1~W5).
