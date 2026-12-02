@@ -1,16 +1,129 @@
 # data-store-clickhouse
 
-ClickHouse 저장(`StoreWriter`, 이름 `clickhouse`)과 조회(`ClickHouseEngine`). 작업 문서: [F9](../../../docs/plan/tasks/F9.md).
+ClickHouse 저장(`StoreWriter`, 이름 `clickhouse`)과 조회(`QueryEngine`, 이름 `clickhouse`). 작업 문서: [F9](../../../docs/plan/tasks/F9.md).
+테이블 정의는 [schema/ddl/clickhouse/README.md](../../../schema/ddl/clickhouse/README.md).
 
-지금 들어 있는 것: **DDL 생성기**(`dev.clipsplatform.data.store.clickhouse.ddl`). 생성물과 테이블 설명은
-[schema/ddl/clickhouse/README.md](../../../schema/ddl/clickhouse/README.md).
+| 패키지 | 내용 |
+|---|---|
+| `…clickhouse.ddl` | DDL 생성기. 컬럼은 스키마 생성물, 저장 선택은 `storage.properties` |
+| `…clickhouse.http` | JDK `HttpClient`로 ClickHouse HTTP 인터페이스에 붙는 얇은 클라이언트, RowBinary 쓰기·읽기 |
+| `…clickhouse.writer` | `ClickHouseStoreWriter`, 설정(`ClickHouseStoreSettings`), 지표(`StoreMetrics`) |
+| `…clickhouse.query` | `ClickHouseEngine` (IR → 매개변수 SQL) |
 
-## 테스트
+## 1. bootstrap이 만드는 방법 (H4)
+
+조립은 bootstrap이 한다. 이 모듈은 생성 지점만 둔다. **data-query는 이 모듈을 모른다**(이 모듈이 data-query의
+`QueryEngine`을 구현하므로 거꾸로 의존하면 순환한다).
+
+```java
+Map<String, String> props = ...;   // data.store.* 키 (아래 표). 비밀번호는 환경 변수·비밀 저장소에서 넣는다
+
+// 조회: server 프로세스
+QueryEngine clickhouse = ClickHouseEngine.create(props);           // name() == "clickhouse"
+QueryEngineRegistry registry = new QueryEngineRegistry(List.of(clickhouse, lucene, memory));
+
+// 저장: store 소비자를 돌리는 프로세스(server 또는 ingest-java)
+ClickHouseStoreWriter writer = ClickHouseStoreWriter.create(props);
+ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStoreSettings.runnerConfig(props));
+// /internal/metrics: writer.metrics(), writer.storageStats(), runner.metrics()를 옮긴다 (§4)
+```
+
+테이블은 이 모듈이 만들지 않는다. 배포·시작 스크립트가 `schema/ddl/clickhouse/create.sql`을 대상 DB에 적용한다
+(전부 `IF NOT EXISTS`라 시작할 때마다 돌려도 된다). Java에서 하려면 `DdlStatements.split` + `ClickHouseConnection.execute`.
+
+### 설정 키 (W3)
+
+| 키 | 기본값 | 뜻 |
+|---|---|---|
+| `data.store.clickhouse.url` | `http://127.0.0.1:8123` | HTTP 인터페이스 |
+| `data.store.clickhouse.database` | (필수) | DB 이름 |
+| `data.store.clickhouse.user` / `.password` | `default` / 빈 값 | 계정. 비밀번호는 로그·`toString`에 나오지 않는다 |
+| `data.store.clickhouse.connect-timeout` / `.request-timeout` | 5s / 60s | 연결·요청 상한 |
+| `data.store.clickhouse.max-batch-records` | 10000 | 배치 하나의 최대 레코드 |
+| `data.store.clickhouse.max-future-skew` | 1d | event_time이 recv_time보다 이만큼 넘게 앞서면 거절 |
+| `data.store.clickhouse.retry-after` | 1s | RETRY 때 런너에 알릴 대기 |
+| `data.store.runner.max-retries` | 20 | 같은 배치 재시도 상한. 넘으면 런너가 멈춘다 |
+| `data.store.runner.retry-backoff-initial` / `-max` | 100ms / 30s | 지수 백오프 (합쳐 약 8분) |
+| `data.store.runner.max-batch-wait` / `flush-interval` / `commit-interval` / `retention-interval` | 1s / 1s / 5s / 1m | C3 런너 기본값 |
+
+`data.store.` 밑의 모르는 키는 거절한다(오타가 조용히 기본값이 되지 않게).
+
+## 2. 저장 (`ClickHouseStoreWriter`)
+
+| 항목 | 동작 |
+|---|---|
+| 넣기 | 배치를 카테고리(모듈의 카테고리)별로 나눠 테이블마다 **sync insert 한 번**, RowBinary. 돌아오면 바로 조회된다(`readAfterWrite = true`), `durableNextOffset = batch.nextOffset` |
+| 멱등성 | `idempotent = true`. ① 같은 배치 재전송: 결정적 `insert_deduplication_token`(`스트림:테이블:첫 offset:끝 offset:행 수`) + MV까지 중복 제거. ② 재시작: 첫 write에서 그 배치 첫 offset 이후 이미 들어간 offset을 찾아 건너뛴다(`duplicatesSkipped` 지표) |
+| 남는 틈 | insert 도중 프로세스가 죽어 원본 파트만 들어가고 MV(롤업)는 못 들어간 경우, 재시작 뒤 원본은 건너뛰므로 그 행은 롤업에서 빠진다(ClickHouse가 원본·MV를 한 트랜잭션으로 묶지 않는다) |
+| 거절(PARTIAL) | 카테고리 없는 모듈(`no_category_table`), 타입 불일치·모르는 필드·같은 필드 두 번, Int32 넘침, IP 길이, event_time이 recv_time 기준 미래 상한 초과 또는 보관 기간보다 오래됨(`event_time_out_of_range`) |
+| RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다 |
+| 목록 필드 | Java `FieldCursor` v0에 목록 값 접근자가 없다(C3 R3). 그 **필드만** 빼고 `listFieldsDropped` 지표로 센다 |
+| 보관 | `applyRetention`: 마지막 날이 보관 기간보다 오래된 일 파티션을 **한 번에 하나** `DROP PARTITION`하고 남았으면 `more`. TTL은 그 뒤의 안전망 |
+| 할당 | 레코드마다 객체를 만들지 않는다: 재사용 RowBinary 버퍼, field_id 배열 색인, `CharSequence`를 바로 UTF-8로 |
+
+## 3. 조회 (`ClickHouseEngine`)
+
+- 강제 사항(query-engine.md §3): 모든 UNION 가지에 `tenant_id`·`site_id` 조건, 시간 범위 필수, `min(limit, maxRows)`+1행으로 잘림 판단,
+  `max_rows_to_read`로 스캔 상한 거절, `max_execution_time` + 클라이언트 상한 + `KILL QUERY`로 시간 상한 취소, RowBinary 스트림 한 행씩.
+- **SQL은 매개변수 바인딩만**: IR 값은 전부 `{pN:Type}` + `param_pN`. 식별자는 스키마 이름만.
+- 커서: (정렬 키…, 카테고리, offset) 이어 읽기 + 지문(time_range·filter·sort, MemoryCursor와 같은 재료) 검사.
+- 롤업 선택(Q3): event_time 축, 시간 범위가 간격에 맞음, 시계열 간격이 롤업 간격의 배수, 필터·차원이 롤업 차원, 합계는 `sum_*`, 고유값 개수는 근사 허용일 때만 `distinct_*`.
+  한 카테고리 롤업(`threat`)은 필터가 그 카테고리로 좁힐 때만. 큰 간격부터. 결과에 `from_rollup`·`rollup_interval`.
+- 결과는 `wait_end_of_query=1`로 서버가 끝까지 계산한 뒤 보낸다: 오류가 결과 중간에 섞이지 않고, 요약 헤더의 `read_rows`로 `scannedRows`를 채운다.
+
+### capability
+
+기준 구현과 같다(모든 필터 op·집계 kind·지표 op, 간격 14종, 정확한 distinct, 대소문자 구분 부분 일치, `hasRollups = true`, `storesRaw = true`, 커서 페이징).
+대신 다음은 실행 시점에 `unsupported-capability`로 거절한다:
+
+- 모듈마다 타입이 다른 장비 칸(H2의 15개 — `reason` 등)으로 **정렬·차원·지표**. 필터(`eq`·`exists`·…)에는 쓸 수 있다(타입별 Map을 모두 본다)
+- 목록 필드를 차원으로
+
+### Q1~Q12
+
+| 질의 | 예제 | ClickHouseEngine | 경로 |
+|---|---|---|---|
+| Q1 최근 목록·페이지 | q01 | 지원 (커서) | 원본 |
+| Q2 필드 일치 / 건수 | q02 | 지원 | 원본 (`dst_port`가 롤업 차원이 아니다) |
+| Q3 IP 장기 이력 | q03 | 지원 | 원본, IP bloom |
+| Q4 부분 일치 | q04 | 지원 | 원본, `url` ngram (ASCII 바늘) |
+| Q5 복합 조건 | q05 | 지원 | 원본 |
+| Q6 대량 내보내기 | q06 | 지원 (스트림) | 원본 |
+| Q7 Top-N | q07 | 지원 | 출발지 IP: 원본 / 공격명: `rollup_threat` |
+| Q8 시계열 | q08 | 지원 | `rollup_stats` (1d·1m) |
+| Q9 다차원 | q09 | 지원 | `rollup_threat`, 고유값은 근사(uniq) |
+| Q10 고유값 개수 | q10 | 지원 | 근사면 `rollup_stats`, 정확이면 원본 `uniqExact` |
+| Q11 대시보드 위젯 | q11 | 지원 | 원본 (recv_time 축) |
+| Q12 세션 추적 | q12 | 지원 | 원본, `session_id` bloom |
+
+### 기준 구현과 다른 점 (알고 있는 것)
+
+- **IPv4-mapped IPv6**: IPv4를 `::ffff:a.b.c.d`로 저장하므로, 장비가 그 꼴의 IPv6를 16바이트로 보내면 IPv4와 구분되지 않는다(IR §3.7).
+- **정렬 동률**: 정렬 키가 같은 행의 순서는 (카테고리, offset)이다. 기준 구현은 목록 순서다. 동률이 없으면 같다.
+- **문자열 순서**: ClickHouse는 UTF-8 바이트 순, Java는 UTF-16 코드 단위 순. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다.
+- **IP 정렬(검색 정렬 키)**: IPv6 값끼리·IPv4끼리는 같지만, `::1` 같은 작은 IPv6와 IPv4의 순서는 기준 구현(IPv4 먼저)과 다를 수 있다. 필터의 순서 비교는 같다.
+- **근사 고유값**: `approximate: true`면 uniq(롤업 포함)를 쓰고 컬럼에 `approximate = true`를 적는다. 기준 구현은 정확한 값을 센다.
+- **별칭**: 이름을 원 필드로 풀어 찾는다. 기준 구현은 레코드에 그 이름이 있어야 한다.
+- 결과 행에 `tenant_id`와 `dev_raw`(변환 실패 원문)는 내지 않는다.
+
+## 4. 지표 (`/internal/metrics`로 옮길 값)
+
+`/internal/metrics` HTTP 노출은 이 writer를 돌리는 프로세스(server 또는 ingest-java)의 몫이다.
+
+| ops-metrics.yaml | 출처 |
+|---|---|
+| `stages[store_insert]` | `writer.metrics()`: `insertsTotal`, `insertErrors`, `rowsWritten`, `bytesSent`, `rejected`, `duplicatesSkipped` |
+| `consumers[store]` lag | `runner.metrics()`: `lagRecords`, `lagSeconds` |
+| `io.store_disk_used_bytes`, `io.store_merges_running`, `io.bytes_per_event` | `writer.storageStats()` (system.parts·system.merges) |
+| `io.retention_delete_active` | `writer.metrics().retentionDeleteActive()` |
+| `latency.recv_to_searchable_p50_ms` / `_p95_ms` | `writer.metrics()` — insert 확인 시각 − recv_time, 최근 표본 4096개. 표본이 없으면 -1 |
+
+## 5. 테스트
 
 | 명령 | 무엇 | ClickHouse |
 |---|---|---|
-| `./gradlew :services:server:data-store-clickhouse:test` | 단위 테스트. 생성물 최신성, 스키마와 컬럼 대조, 힌트 검사 | 필요 없다 |
-| `./gradlew :services:server:data-store-clickhouse:integrationTest` | 통합 테스트. `clips_f`에 DDL을 만들고 넣고 지운다 | 공유 ClickHouse (deploy/compose) |
+| `./gradlew :services:server:data-store-clickhouse:test` | 단위: DDL 최신성·컬럼 대조·힌트, **SQL 생성 골든**(`FilterCompilerTest`), RowBinary, 설정 | 필요 없다 |
+| `./gradlew :services:server:data-store-clickhouse:integrationTest` | 통합: DDL, writer → insert → 조회 왕복, 중복·재시작, 거절, `spec/ir/examples` 전부를 `InMemoryQueryEngine`과 대조, 커서, 테넌트·사이트 격리, 스캔 상한, 시간 상한 취소, C3 런너, 보관 삭제 | 공유 ClickHouse (deploy/compose) |
 
 통합 테스트는 JUnit 태그 `clickhouse`로 가른다. `test`(그리고 `./gradlew build`, CI)는 이 태그를 **빼므로**
 ClickHouse 없이 돈다. `integrationTest`만 이 태그를 넣는다.
@@ -26,3 +139,4 @@ export CLICKHOUSE_PASSWORD=...                   # deploy/compose/.env 의 값
 
 DB는 `clips_f`로 고정이다(deploy/compose/README.md §3). 테스트는 시작할 때 `drop.sql`, 끝날 때 다시
 `drop.sql`을 돌리므로 `clips_f`의 이 테이블들을 지운다 — 다른 흐름의 DB는 건드리지 않는다.
+시간 상한 테스트는 `clips_f.log_traffic`에 100만 행(테넌트 99)을 잠시 넣었다가 지운다.

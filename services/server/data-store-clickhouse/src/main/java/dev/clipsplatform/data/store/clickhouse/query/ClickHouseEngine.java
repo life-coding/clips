@@ -1,0 +1,1322 @@
+package dev.clipsplatform.data.store.clickhouse.query;
+
+import dev.clipsplatform.data.query.AggregationOutcome;
+import dev.clipsplatform.data.query.Capabilities;
+import dev.clipsplatform.data.query.ColumnRole;
+import dev.clipsplatform.data.query.CountOutcome;
+import dev.clipsplatform.data.query.ExecutionContext;
+import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.ProblemTypes;
+import dev.clipsplatform.data.query.QueryEngine;
+import dev.clipsplatform.data.query.QueryException;
+import dev.clipsplatform.data.query.QueryTimeoutException;
+import dev.clipsplatform.data.query.ResultColumn;
+import dev.clipsplatform.data.query.RowSink;
+import dev.clipsplatform.data.query.SearchOutcome;
+import dev.clipsplatform.data.query.ir.AggSortKey;
+import dev.clipsplatform.data.query.ir.Aggregation;
+import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.CountQuery;
+import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.IrSchema;
+import dev.clipsplatform.data.query.ir.IrWriter;
+import dev.clipsplatform.data.query.ir.LiteralType;
+import dev.clipsplatform.data.query.ir.Metric;
+import dev.clipsplatform.data.query.ir.MetricOp;
+import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.ir.SortKey;
+import dev.clipsplatform.data.query.ir.SortOrder;
+import dev.clipsplatform.data.query.ir.TimeField;
+import dev.clipsplatform.data.query.ir.TimeRange;
+import dev.clipsplatform.data.schema.FieldIds;
+import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
+import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
+import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
+import dev.clipsplatform.data.store.clickhouse.ddl.StoredColumn;
+import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
+import dev.clipsplatform.data.store.clickhouse.http.ClickHouseException;
+import dev.clipsplatform.data.store.clickhouse.http.RowBinaryReader;
+import dev.clipsplatform.data.store.clickhouse.query.FieldLocator.Location;
+import dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import java.io.IOException;
+import java.io.InputStream;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.Base64;
+import java.util.Comparator;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Set;
+import java.util.TreeSet;
+import java.util.UUID;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * IR → ClickHouse SQL을 실행하는 {@link QueryEngine} (이름 {@value #NAME}).
+ *
+ * <p><b>강제 사항(query-engine.md §3).</b>
+ * <ul>
+ *   <li>3.1·3.2 — 모든 질의의 <b>모든 테이블 가지</b>에 {@code tenant_id = ctx.tenantId}와(있으면) {@code site_id IN ctx.siteIds}를
+ *       건다. 테넌트는 IR이 아니라 {@link ExecutionContext}에서만 읽는다.</li>
+ *   <li>3.3 — 시간 범위는 언제나 WHERE에 들어간다. 없거나 거꾸로면 거절한다.</li>
+ *   <li>3.4 — {@code min(limit, maxRows)}+1행을 읽어 더 있는지 알고, 잘렸으면 {@code truncated}로 알린다.</li>
+ *   <li>3.5 — {@code max_rows_to_read}·{@code read_overflow_mode=throw}로 ClickHouse가 훑기 전에 거절하게 한다.
+ *       부분 결과를 돌려주지 않는다.</li>
+ *   <li>3.6 — {@code max_execution_time}과 클라이언트 요청 상한을 함께 걸고, 넘으면 {@code KILL QUERY}로 서버 쪽 실행을
+ *       취소한다.</li>
+ *   <li>3.7 — 결과를 RowBinary 스트림에서 한 행씩 읽어 넘긴다.</li>
+ * </ul>
+ *
+ * <p><b>SQL 주입.</b> IR의 값은 전부 매개변수({@link SqlParams})로 보낸다. 식별자는 스키마 생성물이 준 이름만 쓴다.
+ * 모르는 이름은 자리가 없으므로 "값이 없다"가 된다(이름 검증은 위 계층의 일이다).
+ *
+ * <p><b>의미.</b> 기준 구현({@code InMemoryQueryEngine})과 같은 결과를 내는 것이 목표다. 다른 점과 미지원은
+ * 모듈 README에 적었다.
+ *
+ * <p>스레드 안전하다(상태가 불변이고 질의마다 새 객체를 쓴다).
+ */
+public final class ClickHouseEngine implements QueryEngine {
+
+    /** 엔진 이름. {@code StoreWriterInfo.name}과 같다. */
+    public static final String NAME = "clickhouse";
+
+    private static final Capabilities CAPABILITIES = new Capabilities(
+            Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
+                    "contains", "starts_with", "exists"),
+            Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
+            Set.of("count", "distinct_count", "sum"),
+            Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
+            IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
+            IrSchema.SORT_MAX_ITEMS,
+            true,
+            true,
+            true,
+            true,
+            true,
+            true);
+
+    private static final String CURSOR_FORMAT = "c1";
+    private static final Duration PING_CACHE = Duration.ofSeconds(1);
+    private static final Pattern READ_ROWS = Pattern.compile("\"read_rows\":\"(\\d+)\"");
+    private static final DateTimeFormatter DT64 = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS")
+            .withZone(ZoneOffset.UTC);
+
+    private final ClickHouseConnection connection;
+    private final StorageLayout layout;
+    private final FieldLocator locator;
+    private final Map<String, StorageLayout.Table> tablesByCategory = new LinkedHashMap<>();
+    private volatile long pingCheckedNanos;
+    private volatile boolean pingOk;
+
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+            justification = "연결은 스레드 안전한 공유 자원이다(HTTP 연결 풀). 엔진과 writer가 같은 연결을 나눠 쓴다")
+    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout) {
+        this.connection = connection;
+        this.layout = layout;
+        this.locator = new FieldLocator(layout);
+        for (StorageLayout.Table table : layout.tables()) {
+            tablesByCategory.put(table.category(), table);
+        }
+    }
+
+    /**
+     * 설정으로 연결까지 만든다. bootstrap이 쓰는 생성 지점이다.
+     *
+     * @param properties {@code data.store.clickhouse.*} 키 ({@link ClickHouseStoreSettings}). 저장과 같은 DB를 본다
+     */
+    public static ClickHouseEngine create(Map<String, String> properties) {
+        ClickHouseStoreSettings s = ClickHouseStoreSettings.from(properties);
+        return new ClickHouseEngine(new ClickHouseConnection(s.url(), s.database(), s.user(), s.password(),
+                s.connectTimeout(), s.requestTimeout()), StorageLayout.load());
+    }
+
+    @Override
+    public String name() {
+        return NAME;
+    }
+
+    @Override
+    public Capabilities capabilities() {
+        return CAPABILITIES;
+    }
+
+    @Override
+    public boolean available() {
+        long now = System.nanoTime();
+        if (now - pingCheckedNanos > PING_CACHE.toNanos()) {
+            pingOk = connection.ping(Duration.ofSeconds(2));
+            pingCheckedNanos = now;
+        }
+        return pingOk;
+    }
+
+    // ------------------------------------------------------------------ 검색
+
+    @Override
+    public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        long started = System.nanoTime();
+        checkTimeRange(query.timeRange());
+        String fingerprint = fingerprint(query);
+        Optional<CursorState> cursor = query.cursor().isPresent()
+                ? Optional.of(CursorState.decode(query.cursor().get(), fingerprint))
+                : Optional.empty();
+        List<SortKey> sort = query.effectiveSort();
+        List<StorageLayout.Table> tables = tablesFor(query.filter());
+        SqlParams params = new SqlParams();
+        boolean[] scanned = new boolean[1];
+
+        // 정렬 키 타입은 테이블을 가로질러 하나여야 UNION이 된다.
+        List<FieldValueType> sortTypes = new ArrayList<>();
+        for (SortKey key : sort) {
+            sortTypes.add(unifiedType(tables, key.field(), "정렬"));
+        }
+        if (cursor.isPresent() && cursor.get().values().size() != sort.size()) {
+            throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+        }
+        // 투영(fields)이 있어도 원본은 돌려준다. 기준 구현이 그렇다(ResultRow.raw()는 투영과 무관하다).
+        boolean withRaw = true;
+        List<UnionColumn> columns = searchColumns(tables, withRaw);
+        StringBuilder union = new StringBuilder();
+        for (StorageLayout.Table table : tables) {
+            if (!union.isEmpty()) {
+                union.append(" UNION ALL ");
+            }
+            FilterCompiler filter = new FilterCompiler(name -> locator.locate(table.name(), name), params);
+            List<String> select = new ArrayList<>();
+            select.add("toString(`category`) AS __cat");
+            select.add("`journal_offset` AS __off");
+            select.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
+            for (int i = 0; i < sort.size(); i++) {
+                select.add(valueExpr(table, sort.get(i).field(), sortTypes.get(i), filter) + " AS __s" + i);
+            }
+            for (UnionColumn column : columns) {
+                // 출력 이름에 접두어를 붙인다. 원래 컬럼 이름을 별칭으로 쓰면 같은 SELECT 안의 다른 식(__t 등)이
+                // 원래 컬럼 대신 별칭을 보게 된다(ClickHouse의 별칭 치환).
+                select.add(column.expression(table) + " AS `c_" + column.alias() + "`");
+            }
+            union.append("SELECT ").append(String.join(", ", select)).append(" FROM `").append(table.name())
+                    .append("` WHERE ").append(where(table.name(), query.timeRange(), query.filter(), ctx, filter));
+            scanned[0] |= filter.scannedMatch();
+        }
+        long requested = query.effectiveLimit();
+        long limit = Math.min(requested, ctx.maxRows());
+        StringBuilder sql = new StringBuilder("SELECT * FROM (").append(union).append(")");
+        cursor.ifPresent(c -> sql.append(" WHERE ").append(after(c, sort, sortTypes, params)));
+        List<String> order = new ArrayList<>();
+        for (int i = 0; i < sort.size(); i++) {
+            order.add(sort.get(i).order() == SortOrder.DESC ? "__s" + i + " DESC NULLS LAST"
+                    : "__s" + i + " ASC NULLS FIRST");
+        }
+        order.add("__cat ASC");
+        order.add("__off ASC");
+        sql.append(" ORDER BY ").append(String.join(", ", order)).append(" LIMIT ").append(limit + 1)
+                .append(" FORMAT RowBinary");
+
+        String queryId = queryId(ctx);
+        ClickHouseResultRow row = new ClickHouseResultRow();
+        Set<String> projection = query.fields().isEmpty() ? Set.of()
+                : canonicalSet(query.fields(), query.timeRange().field().wireName());
+        long returned = 0;
+        boolean stopped = false;
+        boolean more = false;
+        CursorState last = null;
+        OptionalLong scannedRows;
+        try {
+            ClickHouseConnection.Response response = connection.stream(sql.toString(), params.values(),
+                    settings(ctx), queryId, clientTimeout(ctx));
+            scannedRows = readRows(response.summary());
+            try (InputStream body = response.body()) {
+                RowBinaryReader in = new RowBinaryReader(body);
+                while (in.hasMore()) {
+                    if (returned >= limit) {
+                        more = true;
+                        break;
+                    }
+                    String category = in.readString();
+                    long offset = in.readUInt64();
+                    long time = in.readInt64();
+                    List<Object> sortValues = new ArrayList<>(sort.size());
+                    for (FieldValueType type : sortTypes) {
+                        sortValues.add(readNullable(in, type));
+                    }
+                    row.reset(time);
+                    emit(row, projection, "category", FieldValueType.STRING, category);
+                    readRow(in, columns, row, projection, tablesByCategory.get(category));
+                    returned++;
+                    last = new CursorState(fingerprint, sortValues, category, offset);
+                    if (!sink.accept(row)) {
+                        stopped = true;
+                        break;
+                    }
+                }
+            }
+        } catch (ClickHouseException e) {
+            throw translate(e, queryId);
+        } catch (IOException e) {
+            throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+        }
+        Optional<String> next = more && last != null
+                ? Optional.of(last.encode(sortTypes)) : Optional.empty();
+        boolean truncated = stopped || (more && limit < requested);
+        List<String> warnings = scanned[0] ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
+        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings);
+    }
+
+    // ------------------------------------------------------------------ 건수
+
+    @Override
+    public CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException {
+        long started = System.nanoTime();
+        checkTimeRange(query.timeRange());
+        SqlParams params = new SqlParams();
+        List<String> parts = new ArrayList<>();
+        for (StorageLayout.Table table : tablesFor(query.filter())) {
+            FilterCompiler filter = new FilterCompiler(name -> locator.locate(table.name(), name), params);
+            parts.add("SELECT count() AS c FROM `" + table.name() + "` WHERE "
+                    + where(table.name(), query.timeRange(), query.filter(), ctx, filter));
+        }
+        Tsv result = tsv("SELECT sum(c) FROM (" + String.join(" UNION ALL ", parts) + ")", params, ctx);
+        return new CountOutcome(millis(started), result.scannedRows(), Long.parseLong(result.rows().get(0)[0]),
+                false);
+    }
+
+    // ------------------------------------------------------------------ 집계
+
+    @Override
+    public AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx) throws QueryException {
+        long started = System.nanoTime();
+        checkTimeRange(query.timeRange());
+        Aggregation aggregation = query.aggregation();
+        List<String> dimensions = switch (aggregation) {
+            case Aggregation.Count ignored -> List.of();
+            case Aggregation.DistinctCount ignored -> List.of();
+            case Aggregation.TopN topN -> List.of(topN.field());
+            case Aggregation.TimeSeries ts -> ts.groupBy();
+            case Aggregation.GroupBy gb -> gb.fields();
+        };
+        List<Metric> metrics = switch (aggregation) {
+            case Aggregation.Count ignored -> List.of(Metric.count());
+            case Aggregation.DistinctCount dc -> List.of(new Metric(MetricOp.DISTINCT_COUNT, Optional.of(dc.field()),
+                    Optional.empty(), dc.approximate()));
+            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
+            case Aggregation.TimeSeries ts -> ts.metrics();
+            case Aggregation.GroupBy gb -> gb.metrics();
+        };
+        Optional<StorageLayout.Rollup> rollup = chooseRollup(query, dimensions, metrics);
+        SqlParams params = new SqlParams();
+        Source source = rollup.isPresent()
+                ? rollupSource(rollup.get(), query, dimensions, metrics, ctx, params)
+                : rawSource(query, dimensions, metrics, ctx, params);
+
+        List<String> dimOut = new ArrayList<>();
+        for (int i = 0; i < dimensions.size(); i++) {
+            dimOut.add("isNull(d" + i + ")");
+            dimOut.add(textOf("d" + i, source.dimTypes().get(i)));
+        }
+        List<String> metricOut = new ArrayList<>();
+        List<ResultColumn> metricColumns = new ArrayList<>();
+        for (int i = 0; i < metrics.size(); i++) {
+            Metric metric = metrics.get(i);
+            metricOut.add("toString(" + metricExpr(metric, i, source) + ")");
+            metricColumns.add(new ResultColumn(metric.columnName(), ColumnRole.METRIC,
+                    metric.op() == MetricOp.SUM && source.metricTypes().get(i) == FieldValueType.DOUBLE
+                            ? FieldValueType.DOUBLE : FieldValueType.INT64,
+                    metric.op() == MetricOp.DISTINCT_COUNT && (source.rollup() || metric.approximateAllowed())));
+        }
+        String from = "(" + source.sql() + ")";
+        String groupBy = dimensions.isEmpty() ? "" : " GROUP BY " + dimList(dimensions.size());
+        String sql;
+        boolean timeSeries = aggregation instanceof Aggregation.TimeSeries;
+        switch (aggregation) {
+            case Aggregation.TimeSeries ts -> {
+                long iv = ts.interval().micros();
+                String bucket = "intDiv(__t, " + iv + ") * " + iv;
+                String seriesFilter = "";
+                if (!dimensions.isEmpty() && ts.limit().isPresent()) {
+                    // 첫 지표 합계로 상위 계열만 남긴다(aggregation.schema.json TimeSeries.limit). NULL 차원도 계열이다.
+                    seriesFilter = " WHERE (" + dimList(dimensions.size()) + ") IN (SELECT " + dimList(dimensions.size())
+                            + " FROM " + from + " GROUP BY " + dimList(dimensions.size()) + " ORDER BY "
+                            + metricExpr(metrics.get(0), 0, source) + " DESC LIMIT " + ts.limit().get() + ")";
+                }
+                sql = "SELECT toString(" + bucket + ") AS __b" + (dimOut.isEmpty() ? "" : ", " + String.join(", ", dimOut))
+                        + ", " + String.join(", ", metricOut) + " FROM " + from + seriesFilter
+                        + " GROUP BY __b" + (dimensions.isEmpty() ? "" : ", " + dimList(dimensions.size()))
+                        + " LIMIT " + (ctx.maxRows() + 1);
+            }
+            case Aggregation.TopN topN -> sql = "SELECT " + String.join(", ", dimOut) + ", "
+                    + String.join(", ", metricOut) + " FROM " + from + groupBy + " ORDER BY "
+                    + metricExpr(metrics.get(0), 0, source) + (topN.effectiveOrder() == SortOrder.DESC ? " DESC" : " ASC")
+                    + ", d0 ASC NULLS FIRST LIMIT " + topN.limit();
+            case Aggregation.GroupBy gb -> {
+                List<String> order = new ArrayList<>();
+                for (AggSortKey key : gb.effectiveSort()) {
+                    int dim = dimensions.indexOf(key.key());
+                    String expr = dim >= 0 ? "d" + dim : metricExpr(metrics.get(metricIndex(metrics, key.key())),
+                            metricIndex(metrics, key.key()), source);
+                    order.add(expr + (key.order() == SortOrder.DESC ? " DESC NULLS LAST" : " ASC NULLS FIRST"));
+                }
+                for (int i = 0; i < dimensions.size(); i++) {
+                    order.add("d" + i + " ASC NULLS FIRST");
+                }
+                sql = "SELECT " + String.join(", ", dimOut) + ", " + String.join(", ", metricOut) + " FROM " + from
+                        + groupBy + " ORDER BY " + String.join(", ", order) + " LIMIT " + gb.limit();
+            }
+            default -> sql = "SELECT " + String.join(", ", metricOut) + " FROM " + from;
+        }
+        Tsv result = tsv(sql, params, ctx);
+        if (result.rows().size() > ctx.maxRows()) {
+            throw new QueryException(ProblemTypes.LIMIT_EXCEEDED,
+                    "집계 결과 행 수가 상한을 넘는다: " + result.rows().size() + " > " + ctx.maxRows());
+        }
+        List<List<Object>> rows = new ArrayList<>();
+        for (String[] line : result.rows()) {
+            List<Object> row = new ArrayList<>();
+            int col = 0;
+            if (timeSeries) {
+                row.add(instantText(Long.parseLong(line[col++])));
+            }
+            for (int i = 0; i < dimensions.size(); i++) {
+                boolean isNull = line[col++].equals("1");
+                String text = line[col++];
+                row.add(isNull ? null : scalar(text, source.dimTypes().get(i)));
+            }
+            for (int i = 0; i < metrics.size(); i++) {
+                row.add(metricColumns.get(i).type() == FieldValueType.DOUBLE ? (Object) Double.parseDouble(line[col++])
+                        : (Object) Long.parseLong(line[col++]));
+            }
+            rows.add(java.util.Collections.unmodifiableList(row));
+        }
+        sortRows(aggregation, rows, dimensions, metrics);
+        List<ResultColumn> columns = new ArrayList<>();
+        if (timeSeries) {
+            columns.add(new ResultColumn(IrSchema.BUCKET_COLUMN, ColumnRole.BUCKET, FieldValueType.TIMESTAMP, false));
+        }
+        for (int i = 0; i < dimensions.size(); i++) {
+            // 기준 구현처럼, 결과가 없으면 차원 타입을 문자열로 둔다.
+            columns.add(new ResultColumn(dimensions.get(i), ColumnRole.DIMENSION,
+                    rows.isEmpty() ? FieldValueType.STRING : source.dimTypes().get(i), false));
+        }
+        for (ResultColumn metric : metricColumns) {
+            columns.add(rows.isEmpty() && metric.type() == FieldValueType.DOUBLE
+                    ? new ResultColumn(metric.name(), metric.role(), FieldValueType.INT64, metric.approximate())
+                    : metric);
+        }
+        List<String> warnings = source.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
+        return new AggregationOutcome(millis(started), result.scannedRows(), columns, rows,
+                Optional.of(rollup.isPresent()), rollup.map(StorageLayout.Rollup::interval), false, warnings);
+    }
+
+    // ------------------------------------------------------------------ 집계 원천
+
+    /**
+     * 집계가 읽을 행 집합. 컬럼: {@code __t}(시간 축 마이크로초), {@code d0..}(차원 값), {@code m0..}(지표 입력).
+     */
+    private record Source(String sql, List<FieldValueType> dimTypes, List<FieldValueType> metricTypes,
+            boolean rollup, boolean scannedMatch) {
+    }
+
+    private Source rawSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
+            ExecutionContext ctx, SqlParams params) throws QueryException {
+        List<StorageLayout.Table> tables = tablesFor(query.filter());
+        List<FieldValueType> dimTypes = new ArrayList<>();
+        for (String dimension : dimensions) {
+            FieldValueType type = unifiedType(tables, dimension, "차원");
+            if (type == FieldValueType.STRING_LIST || type == FieldValueType.INT64_LIST) {
+                throw unsupported("목록 필드는 차원이 될 수 없다: " + dimension);
+            }
+            dimTypes.add(type);
+        }
+        List<FieldValueType> metricTypes = new ArrayList<>();
+        for (Metric metric : metrics) {
+            metricTypes.add(metric.field().isPresent() ? unifiedType(tables, metric.field().get(), "지표") : null);
+        }
+        boolean scanned = false;
+        List<String> parts = new ArrayList<>();
+        for (StorageLayout.Table table : tables) {
+            FilterCompiler filter = new FilterCompiler(name -> locator.locate(table.name(), name), params);
+            List<String> select = new ArrayList<>();
+            select.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
+            for (int i = 0; i < dimensions.size(); i++) {
+                select.add(valueExpr(table, dimensions.get(i), dimTypes.get(i), filter) + " AS d" + i);
+            }
+            for (int i = 0; i < metrics.size(); i++) {
+                if (metrics.get(i).field().isPresent()) {
+                    select.add(valueExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter) + " AS m" + i);
+                }
+            }
+            parts.add("SELECT " + String.join(", ", select) + " FROM `" + table.name() + "` WHERE "
+                    + where(table.name(), query.timeRange(), query.filter(), ctx, filter));
+            scanned |= filter.scannedMatch();
+        }
+        return new Source(String.join(" UNION ALL ", parts), dimTypes, metricTypes, false, scanned);
+    }
+
+    private Source rollupSource(StorageLayout.Rollup rollup, AggregationQuery query, List<String> dimensions,
+            List<Metric> metrics, ExecutionContext ctx, SqlParams params) {
+        Map<String, List<Location>> columns = rollupLocations(rollup);
+        FilterCompiler filter = new FilterCompiler(name -> columns.getOrDefault(locator.canonical(name), List.of()),
+                params);
+        List<FieldValueType> dimTypes = new ArrayList<>();
+        List<String> select = new ArrayList<>();
+        select.add("toInt64(toUnixTimestamp(`bucket`)) * 1000000 AS __t");
+        for (int i = 0; i < dimensions.size(); i++) {
+            Location loc = columns.get(locator.canonical(dimensions.get(i))).get(0);
+            dimTypes.add(widen(loc.type()));
+            select.add(cast("`" + loc.column() + "`", widen(loc.type())) + " AS d" + i);
+        }
+        List<FieldValueType> metricTypes = new ArrayList<>();
+        for (Metric metric : metrics) {
+            metricTypes.add(metric.field().map(f -> columns.get(locator.canonical(f)) == null ? FieldValueType.INT64
+                    : widen(sourceType(rollup, locator.canonical(f)))).orElse(null));
+        }
+        select.add("*");
+        String table = rollupTableExpr(rollup);
+        StringBuilder where = new StringBuilder();
+        where.append("`tenant_id` = ").append(params.add("UInt32", Integer.toUnsignedString(ctx.tenantId())));
+        if (!ctx.siteIds().isEmpty()) {
+            where.append(" AND `site_id` IN ").append(params.add("Array(UInt32)", sites(ctx)));
+        }
+        where.append(" AND `bucket` >= toDateTime(").append(params.add("Int64",
+                Long.toString(query.timeRange().from().getEpochSecond()))).append(", 'UTC')");
+        where.append(" AND `bucket` < toDateTime(").append(params.add("Int64",
+                Long.toString(query.timeRange().to().getEpochSecond()))).append(", 'UTC')");
+        query.filter().ifPresent(f -> where.append(" AND ").append(filter.compile(f)));
+        String sql = "SELECT " + String.join(", ", select) + " FROM " + table + " WHERE " + where;
+        return new Source(sql, dimTypes, metricTypes, true, filter.scannedMatch());
+    }
+
+    /** 롤업에 category 컬럼이 없으면(원천이 한 카테고리) 상수로 붙인다. */
+    private String rollupTableExpr(StorageLayout.Rollup rollup) {
+        boolean hasCategory = rollup.keyColumns().stream().anyMatch(c -> c.name().equals("category"));
+        if (hasCategory) {
+            return "`" + rollup.name() + "`";
+        }
+        String category = rollup.sources().get(0).substring(StorageLayout.TABLE_PREFIX.length());
+        return "(SELECT *, '" + category + "' AS `category` FROM `" + rollup.name() + "`)";
+    }
+
+    private Map<String, List<Location>> rollupLocations(StorageLayout.Rollup rollup) {
+        Map<String, List<Location>> columns = new LinkedHashMap<>();
+        for (StorageLayout.RollupColumn column : rollup.keyColumns()) {
+            if (column.field().isEmpty()) {
+                continue;
+            }
+            Location source = locator.locate(rollup.sources().get(0), column.field()).get(0);
+            columns.put(column.field(), List.of(new Location(column.name(), null, source.type(),
+                    column.type().contains("Nullable"), false, List.of())));
+        }
+        if (!columns.containsKey("category")) {
+            columns.put("category", List.of(new Location("category", null, FieldValueType.STRING, false, true,
+                    List.of())));
+        }
+        return columns;
+    }
+
+    private FieldValueType sourceType(StorageLayout.Rollup rollup, String field) {
+        return locator.locate(rollup.sources().get(0), field).get(0).type();
+    }
+
+    private static String metricExpr(Metric metric, int index, Source source) {
+        if (source.rollup()) {
+            return switch (metric.op()) {
+                case COUNT -> "toInt64(sum(`" + StorageLayout.COUNT_COLUMN + "`))";
+                case SUM -> (source.metricTypes().get(index) == FieldValueType.DOUBLE ? "toFloat64" : "toInt64")
+                        + "(sum(`sum_" + metric.field().orElseThrow() + "`))";
+                case DISTINCT_COUNT -> "toInt64(uniqMerge(`distinct_" + metric.field().orElseThrow() + "`))";
+            };
+        }
+        return switch (metric.op()) {
+            case COUNT -> "toInt64(count())";
+            case SUM -> source.metricTypes().get(index) == FieldValueType.DOUBLE
+                    ? "toFloat64(ifNull(sum(m" + index + "), 0))"
+                    : "toInt64(ifNull(sum(m" + index + "), 0))";
+            case DISTINCT_COUNT -> (metric.approximateAllowed() ? "toInt64(uniq(m" : "toInt64(uniqExact(m")
+                    + index + "))";
+        };
+    }
+
+    /**
+     * 롤업을 쓸 수 있으면 고른다(Q3: 엔진이 고르고 {@code from_rollup}으로 알린다). 큰 간격부터 본다.
+     *
+     * <p>조건: 시간 축이 event_time, 시간 범위가 간격에 맞춰져 있음, 시계열 간격이 롤업 간격의 배수, 필터·차원이 모두 롤업
+     * 차원, 합계는 그 필드의 {@code sum_} 컬럼, 고유값 개수는 근사 허용 + {@code distinct_} 컬럼, 원천이 한정된 롤업은
+     * 필터가 category를 그 원천으로 좁힘.
+     */
+    private Optional<StorageLayout.Rollup> chooseRollup(AggregationQuery query, List<String> dimensions,
+            List<Metric> metrics) {
+        TimeRange range = query.timeRange();
+        if (range.field() != TimeField.EVENT_TIME) {
+            return Optional.empty();
+        }
+        Set<String> filterFields = new TreeSet<>();
+        query.filter().ifPresent(f -> collectFields(f, filterFields));
+        Set<String> categories = categoryConstraint(query.filter());
+        List<StorageLayout.Rollup> candidates = new ArrayList<>(layout.rollups());
+        candidates.sort(Comparator.comparingLong((StorageLayout.Rollup r) -> intervalMicros(r.interval())).reversed()
+                .thenComparingInt(r -> r.sources().size()));
+        for (StorageLayout.Rollup rollup : candidates) {
+            long iv = intervalMicros(rollup.interval());
+            long from = micros(range.from());
+            long to = micros(range.to());
+            if (from % iv != 0 || to % iv != 0) {
+                continue;
+            }
+            if (query.aggregation() instanceof Aggregation.TimeSeries ts && ts.interval().micros() % iv != 0) {
+                continue;
+            }
+            Set<String> keys = new TreeSet<>();
+            for (StorageLayout.RollupColumn column : rollup.keyColumns()) {
+                if (!column.field().isEmpty()) {
+                    keys.add(column.field());
+                }
+            }
+            Set<String> metricColumns = new TreeSet<>();
+            rollup.metricColumns().forEach(c -> metricColumns.add(c.name()));
+            boolean allSources = rollup.sources().size() == layout.tables().size();
+            if (!allSources) {
+                Set<String> sources = new TreeSet<>();
+                rollup.sources().forEach(s -> sources.add(s.substring(StorageLayout.TABLE_PREFIX.length())));
+                if (categories.isEmpty() || !sources.containsAll(categories)) {
+                    continue;
+                }
+                keys.add("category");
+            }
+            boolean ok = true;
+            for (String field : filterFields) {
+                ok &= keys.contains(locator.canonical(field));
+            }
+            for (String dimension : dimensions) {
+                ok &= keys.contains(locator.canonical(dimension));
+            }
+            for (Metric metric : metrics) {
+                ok &= switch (metric.op()) {
+                    case COUNT -> true;
+                    case SUM -> metricColumns.contains("sum_" + locator.canonical(metric.field().orElseThrow()));
+                    case DISTINCT_COUNT -> metric.approximateAllowed()
+                            && metricColumns.contains("distinct_" + locator.canonical(metric.field().orElseThrow()));
+                };
+            }
+            if (ok) {
+                return Optional.of(rollup);
+            }
+        }
+        return Optional.empty();
+    }
+
+    // ------------------------------------------------------------------ 공통
+
+    private static String where(String table, TimeRange range, Optional<FilterNode> filter, ExecutionContext ctx,
+            FilterCompiler compiler) {
+        SqlParams params = compilerParams(compiler);
+        StringBuilder where = new StringBuilder();
+        // 테넌트가 가장 먼저다. IR이 아니라 실행 맥락에서만 온다 (§3.1).
+        where.append("`tenant_id` = ").append(params.add("UInt32", Integer.toUnsignedString(ctx.tenantId())));
+        if (!ctx.siteIds().isEmpty()) {
+            where.append(" AND `site_id` IN ").append(params.add("Array(UInt32)", sites(ctx)));
+        }
+        String time = "`" + range.field().wireName() + "`";
+        where.append(" AND ").append(time).append(" >= fromUnixTimestamp64Micro(")
+                .append(params.add("Int64", Long.toString(micros(range.from())))).append(", 'UTC')");
+        where.append(" AND ").append(time).append(" < fromUnixTimestamp64Micro(")
+                .append(params.add("Int64", Long.toString(micros(range.to())))).append(", 'UTC')");
+        filter.ifPresent(f -> where.append(" AND ").append(compiler.compile(f)));
+        return where.toString();
+    }
+
+    // FilterCompiler와 같은 매개변수 묶음을 써야 자리표 번호가 겹치지 않는다.
+    private static SqlParams compilerParams(FilterCompiler compiler) {
+        return compiler.params();
+    }
+
+    private static String sites(ExecutionContext ctx) {
+        List<String> values = new ArrayList<>();
+        for (Integer site : new TreeSet<>(ctx.siteIds())) {
+            values.add(Integer.toUnsignedString(site));
+        }
+        return "[" + String.join(",", values) + "]";
+    }
+
+    /** 필터가 category를 좁히면 그 카테고리의 테이블만, 아니면 전부. */
+    private List<StorageLayout.Table> tablesFor(Optional<FilterNode> filter) {
+        Set<String> categories = categoryConstraint(filter);
+        if (categories.isEmpty()) {
+            return layout.tables();
+        }
+        List<StorageLayout.Table> tables = new ArrayList<>();
+        for (StorageLayout.Table table : layout.tables()) {
+            if (categories.contains(table.category())) {
+                tables.add(table);
+            }
+        }
+        // 맞는 테이블이 없어도 빈 결과를 내야 한다. 가장 앞 테이블을 두면 category 조건이 상수 거짓이 되어 0행이다.
+        return tables.isEmpty() ? List.of(layout.tables().get(0)) : tables;
+    }
+
+    /** 최상위 AND의 {@code category eq/in} 조건이 허용하는 카테고리. 조건이 없으면 빈 집합(= 전부). */
+    private Set<String> categoryConstraint(Optional<FilterNode> filter) {
+        if (filter.isEmpty()) {
+            return Set.of();
+        }
+        List<FilterNode> conjuncts = filter.get() instanceof FilterNode.And and ? and.nodes() : List.of(filter.get());
+        for (FilterNode node : conjuncts) {
+            if (node instanceof FilterNode.Compare c && c.compareOp() == dev.clipsplatform.data.query.ir.CompareOp.EQ
+                    && locator.canonical(c.field()).equals("category") && c.value().type() == LiteralType.STRING) {
+                return Set.of(c.value().stringValue());
+            }
+            if (node instanceof FilterNode.In in && locator.canonical(in.field()).equals("category")
+                    && in.values().stream().allMatch(v -> v.type() == LiteralType.STRING)) {
+                Set<String> values = new LinkedHashSet<>();
+                in.values().forEach(v -> values.add(v.stringValue()));
+                return values;
+            }
+        }
+        return Set.of();
+    }
+
+    private static void collectFields(FilterNode node, Set<String> out) {
+        switch (node) {
+            case FilterNode.And and -> and.nodes().forEach(n -> collectFields(n, out));
+            case FilterNode.Or or -> or.nodes().forEach(n -> collectFields(n, out));
+            case FilterNode.Not not -> collectFields(not.node(), out);
+            case FilterNode.Compare c -> out.add(c.field());
+            case FilterNode.In in -> out.add(in.field());
+            case FilterNode.Range r -> out.add(r.field());
+            case FilterNode.Match m -> out.add(m.field());
+            case FilterNode.Exists e -> out.add(e.field());
+        }
+    }
+
+    /**
+     * 테이블들을 가로지른 필드의 값 타입. 정수는 Int64로 넓힌다. 한 테이블에 자리가 둘 이상(모듈마다 타입이 다른
+     * 장비 칸)이거나 테이블마다 타입이 다르면 하나의 컬럼으로 정렬·집계할 수 없어 미지원으로 거절한다(§3.8).
+     */
+    private FieldValueType unifiedType(List<StorageLayout.Table> tables, String field, String use)
+            throws QueryException {
+        FieldValueType type = null;
+        for (StorageLayout.Table table : tables) {
+            List<Location> locations = locator.locate(table.name(), field);
+            if (locations.size() > 1) {
+                throw unsupported("모듈마다 타입이 다른 필드로는 " + use + "할 수 없다: " + field);
+            }
+            if (locations.isEmpty()) {
+                continue;
+            }
+            FieldValueType t = widen(locations.get(0).type());
+            if (type != null && type != t) {
+                throw unsupported("테이블마다 타입이 다른 필드로는 " + use + "할 수 없다: " + field);
+            }
+            type = t;
+        }
+        return type == null ? FieldValueType.STRING : type;
+    }
+
+    private static FieldValueType widen(FieldValueType type) {
+        return type == FieldValueType.INT32 ? FieldValueType.INT64 : type;
+    }
+
+    /** 테이블에서 필드 값을 고른 타입의 Nullable 식으로. 자리가 없으면 NULL. */
+    private String valueExpr(StorageLayout.Table table, String field, FieldValueType type, FilterCompiler filter) {
+        List<Location> locations = locator.locate(table.name(), field);
+        if (locations.isEmpty()) {
+            return "CAST(NULL AS Nullable(" + chType(type) + "))";
+        }
+        Location loc = locations.get(0);
+        String value = loc.isMap()
+                ? "if(" + filter.present(loc).orElseThrow() + ", " + filter.value(loc) + ", NULL)"
+                : "`" + loc.column() + "`";
+        return cast(value, type);
+    }
+
+    private static String cast(String expr, FieldValueType type) {
+        return "CAST(" + expr + " AS Nullable(" + chType(type) + "))";
+    }
+
+    static String chType(FieldValueType type) {
+        return switch (type) {
+            case STRING, COUNTRY -> "String";
+            case INT32 -> "Int32";
+            case INT64 -> "Int64";
+            case DOUBLE -> "Float64";
+            case BOOL -> "Bool";
+            case IP -> "IPv6";
+            case TIMESTAMP -> "DateTime64(6, 'UTC')";
+            case STRING_LIST -> "Array(String)";
+            case INT64_LIST -> "Array(Int64)";
+        };
+    }
+
+    /** 집계 표에 담을 글자 표현. 기준 구현의 scalar()와 같게: IP는 IPv4면 점 표기, 시각은 마이크로초. */
+    private static String textOf(String column, FieldValueType type) {
+        return switch (type) {
+            case IP -> "replaceRegexpOne(toString(" + column + "), '^::ffff:(\\\\d+\\\\.\\\\d+\\\\.\\\\d+\\\\.\\\\d+)$', '\\\\1')";
+            case TIMESTAMP -> "toString(toUnixTimestamp64Micro(" + column + "))";
+            default -> "toString(" + column + ")";
+        };
+    }
+
+    private static Object scalar(String text, FieldValueType type) {
+        return switch (type) {
+            case INT32, INT64 -> Long.parseLong(text);
+            case DOUBLE -> Double.parseDouble(text);
+            case BOOL -> text.equals("true") || text.equals("1");
+            case TIMESTAMP -> instantText(Long.parseLong(text));
+            default -> text;
+        };
+    }
+
+    /** 기준 구현의 집계 정렬을 따른다(결정적 순서). */
+    private static void sortRows(Aggregation aggregation, List<List<Object>> rows, List<String> dimensions,
+            List<Metric> metrics) {
+        Comparator<List<Object>> byDims = (l, r) -> {
+            int offset = aggregation instanceof Aggregation.TimeSeries ? 1 : 0;
+            for (int i = 0; i < dimensions.size(); i++) {
+                int c = compareScalars(l.get(offset + i), r.get(offset + i));
+                if (c != 0) {
+                    return c;
+                }
+            }
+            return 0;
+        };
+        switch (aggregation) {
+            case Aggregation.TimeSeries ignored -> rows.sort(Comparator.<List<Object>, Object>comparing(
+                    row -> row.get(0), ClickHouseEngine::compareScalars).thenComparing(byDims));
+            case Aggregation.TopN topN -> {
+                Comparator<List<Object>> byMetric = (l, r) -> compareScalars(l.get(1), r.get(1));
+                rows.sort((topN.effectiveOrder() == SortOrder.DESC ? byMetric.reversed() : byMetric)
+                        .thenComparing(byDims));
+            }
+            case Aggregation.GroupBy gb -> {
+                List<String> names = new ArrayList<>(dimensions);
+                metrics.forEach(m -> names.add(m.columnName()));
+                rows.sort((l, r) -> {
+                    for (AggSortKey key : gb.effectiveSort()) {
+                        int i = names.indexOf(key.key());
+                        int c = compareScalars(l.get(i), r.get(i));
+                        if (key.order() == SortOrder.DESC) {
+                            c = -c;
+                        }
+                        if (c != 0) {
+                            return c;
+                        }
+                    }
+                    return byDims.compare(l, r);
+                });
+            }
+            default -> {
+                // 한 행이다.
+            }
+        }
+    }
+
+    /** {@code InMemoryQueryEngine.compareScalars}와 같다: null이 가장 작고, 수는 수로, 나머지는 글자로. */
+    private static int compareScalars(Object left, Object right) {
+        if (left == null || right == null) {
+            return Boolean.compare(left != null, right != null);
+        }
+        if (left instanceof Number l && right instanceof Number r) {
+            return Double.compare(l.doubleValue(), r.doubleValue());
+        }
+        if (left instanceof Boolean l && right instanceof Boolean r) {
+            return Boolean.compare(l, r);
+        }
+        return left.toString().compareTo(right.toString());
+    }
+
+    private static int metricIndex(List<Metric> metrics, String name) {
+        for (int i = 0; i < metrics.size(); i++) {
+            if (metrics.get(i).columnName().equals(name)) {
+                return i;
+            }
+        }
+        throw new IllegalArgumentException("모르는 정렬 키: " + name);
+    }
+
+    private static String dimList(int n) {
+        List<String> names = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            names.add("d" + i);
+        }
+        return String.join(", ", names);
+    }
+
+    // ------------------------------------------------------------------ 검색 행
+
+    /** 검색 결과 컬럼 하나(UNION의 모든 가지가 같은 이름·타입으로 낸다). */
+    private record UnionColumn(String alias, String chType, Kind kind, String field, FieldValueType type,
+            Map<String, String> expressions) {
+        String expression(StorageLayout.Table table) {
+            String expr = expressions.get(table.name());
+            return expr != null ? expr : "CAST(NULL AS " + chType + ")";
+        }
+    }
+
+    private enum Kind { HEADER, FIELD, MAP, RAW }
+
+    private List<UnionColumn> searchColumns(List<StorageLayout.Table> tables, boolean withRaw) {
+        Map<String, UnionColumn> columns = new LinkedHashMap<>();
+        for (StorageLayout.Table table : tables) {
+            for (StoredColumn column : table.columns()) {
+                String name = column.name();
+                switch (column.source()) {
+                    case HEADER -> {
+                        if (column.fieldId() == FieldIds.TENANT_ID) {
+                            continue; // 레지스트리가 숨기는 이름이다(H2). 행에도 내지 않는다.
+                        }
+                        FieldMeta meta = FieldIds.metaById(column.fieldId()).orElseThrow();
+                        String expr = meta.type() == FieldIds.FieldType.TIMESTAMP
+                                ? "toUnixTimestamp64Micro(`" + name + "`)" : "`" + name + "`";
+                        String type = meta.type() == FieldIds.FieldType.TIMESTAMP ? "Int64" : column.type();
+                        columns.computeIfAbsent(name, k -> new UnionColumn(name, type, Kind.HEADER, name,
+                                FieldLocator.valueType(meta.type()), new LinkedHashMap<>())).expressions()
+                                .put(table.name(), expr);
+                    }
+                    case FIELD -> {
+                        FieldMeta meta = FieldIds.metaById(column.fieldId()).orElseThrow();
+                        String type = column.type().startsWith("LowCardinality(")
+                                ? column.type().substring("LowCardinality(".length(), column.type().length() - 1)
+                                : column.type();
+                        columns.computeIfAbsent(name, k -> new UnionColumn(name, type, Kind.FIELD, name,
+                                FieldLocator.valueType(meta.type()), new LinkedHashMap<>())).expressions()
+                                .put(table.name(), "CAST(`" + name + "` AS " + type + ")");
+                    }
+                    case DEVICE_MAP -> columns.computeIfAbsent(name, k -> new UnionColumn(name,
+                            column.type(), Kind.MAP, name, FieldValueType.STRING, new LinkedHashMap<>()))
+                            .expressions().put(table.name(), "`" + name + "`");
+                    case RAW -> {
+                        if (withRaw) {
+                            columns.computeIfAbsent(name, k -> new UnionColumn(name, "String", Kind.RAW, name,
+                                    FieldValueType.STRING, new LinkedHashMap<>())).expressions()
+                                    .put(table.name(), "`" + name + "`");
+                        }
+                    }
+                    default -> {
+                        // 멱등 키·flags·schema_version·dev_raw·category(ALIAS)는 따로 다루거나 내지 않는다.
+                    }
+                }
+            }
+        }
+        return List.copyOf(columns.values());
+    }
+
+    private void readRow(RowBinaryReader in, List<UnionColumn> columns, ClickHouseResultRow row,
+            Set<String> projection, StorageLayout.Table table) throws IOException {
+        int moduleId = 0;
+        for (UnionColumn column : columns) {
+            switch (column.kind()) {
+                case HEADER -> {
+                    long value = switch (column.chType()) {
+                        case "UInt32" -> in.readUInt32();
+                        default -> in.readInt64();
+                    };
+                    if (column.field().equals("module_id")) {
+                        moduleId = (int) value;
+                    }
+                    emit(row, projection, column.field(), column.type(), value);
+                }
+                case FIELD -> {
+                    if (in.readIsNull()) {
+                        continue;
+                    }
+                    emit(row, projection, column.field(), column.type(), readValue(in, column.type()));
+                }
+                case MAP -> {
+                    DeviceMap map = mapOf(column.alias());
+                    int count = in.readCount();
+                    for (int i = 0; i < count; i++) {
+                        String key = in.readString();
+                        Object value = readMapValue(in, map);
+                        if (table != null && table.shadowedDeviceNames().contains(key)) {
+                            continue; // 같은 이름의 컬럼이 이긴다.
+                        }
+                        FieldValueType type = locator.deviceType(moduleId, key).orElse(mapType(map));
+                        emit(row, projection, key, type, value);
+                    }
+                }
+                case RAW -> row.raw(in.readStringBytes());
+            }
+        }
+    }
+
+    private static void emit(ClickHouseResultRow row, Set<String> projection, String name, FieldValueType type,
+            Object value) {
+        if (projection.isEmpty() || projection.contains(name)) {
+            row.add(name, type, value);
+        }
+    }
+
+    private static Object readValue(RowBinaryReader in, FieldValueType type) throws IOException {
+        return switch (type) {
+            case STRING, COUNTRY -> in.readString();
+            case INT32 -> (long) in.readInt32();
+            case INT64, TIMESTAMP -> in.readInt64();
+            case DOUBLE -> in.readFloat64();
+            case BOOL -> in.readBool();
+            case IP -> unmapIp(in.readIpv6());
+            case STRING_LIST, INT64_LIST -> throw new IllegalStateException("목록 컬럼이 없다");
+        };
+    }
+
+    private static Object readNullable(RowBinaryReader in, FieldValueType type) throws IOException {
+        if (in.readIsNull()) {
+            return null;
+        }
+        return switch (type) {
+            case INT32 -> (long) in.readInt32();
+            default -> readValue(in, type);
+        };
+    }
+
+    private static Object readMapValue(RowBinaryReader in, DeviceMap map) throws IOException {
+        return switch (map) {
+            case STR -> in.readString();
+            case I64, TS -> in.readInt64();
+            case F64 -> in.readFloat64();
+            case BOOL -> in.readBool();
+            case IP -> unmapIp(in.readIpv6());
+            case STR_LIST -> {
+                int n = in.readCount();
+                List<String> values = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    values.add(in.readString());
+                }
+                yield List.copyOf(values);
+            }
+            case I64_LIST -> {
+                int n = in.readCount();
+                long[] values = new long[n];
+                for (int i = 0; i < n; i++) {
+                    values[i] = in.readInt64();
+                }
+                yield values;
+            }
+        };
+    }
+
+    private static FieldValueType mapType(DeviceMap map) {
+        return switch (map) {
+            case STR -> FieldValueType.STRING;
+            case I64 -> FieldValueType.INT64;
+            case F64 -> FieldValueType.DOUBLE;
+            case BOOL -> FieldValueType.BOOL;
+            case IP -> FieldValueType.IP;
+            case TS -> FieldValueType.TIMESTAMP;
+            case STR_LIST -> FieldValueType.STRING_LIST;
+            case I64_LIST -> FieldValueType.INT64_LIST;
+        };
+    }
+
+    private static DeviceMap mapOf(String column) {
+        for (DeviceMap map : DeviceMap.values()) {
+            if (map.column().equals(column)) {
+                return map;
+            }
+        }
+        throw new IllegalStateException("모르는 Map 컬럼: " + column);
+    }
+
+    /** IPv4-mapped면 4바이트로 되돌린다(저장 때 IPv4였다). */
+    private static byte[] unmapIp(byte[] v6) {
+        for (int i = 0; i < 10; i++) {
+            if (v6[i] != 0) {
+                return v6;
+            }
+        }
+        if ((v6[10] & 0xFF) == 0xFF && (v6[11] & 0xFF) == 0xFF) {
+            return new byte[] {v6[12], v6[13], v6[14], v6[15]};
+        }
+        return v6;
+    }
+
+    private Set<String> canonicalSet(List<String> fields, String timeField) {
+        Set<String> out = new TreeSet<>();
+        for (String field : fields) {
+            out.add(locator.canonical(field));
+            out.add(field);
+        }
+        out.add(timeField);
+        return out;
+    }
+
+    // ------------------------------------------------------------------ 커서
+
+    /** 커서 이어 읽기 조건: (정렬 키…, 카테고리, offset)가 마지막 행보다 뒤. 값이 없는 키는 가장 작다. */
+    private static String after(CursorState c, List<SortKey> sort, List<FieldValueType> types, SqlParams params) {
+        List<String> disjuncts = new ArrayList<>();
+        List<String> equalPrefix = new ArrayList<>();
+        for (int i = 0; i < sort.size(); i++) {
+            String s = "__s" + i;
+            Object value = c.values().get(i);
+            boolean desc = sort.get(i).order() == SortOrder.DESC;
+            String eq;
+            String later;
+            if (value == null) {
+                eq = s + " IS NULL";
+                later = desc ? "0" : s + " IS NOT NULL";
+            } else {
+                // 디코드한 커서 값은 이미 매개변수 글자다. 이번 질의에서 읽은 값이면 글자로 바꾼다.
+                String text = value instanceof String decoded && types.get(i) != FieldValueType.STRING
+                        && types.get(i) != FieldValueType.COUNTRY ? decoded : paramText(value, types.get(i));
+                String p = params.add(chType(types.get(i)), text);
+                eq = "ifNull(" + s + " = " + p + ", 0)";
+                later = desc ? "(" + s + " IS NULL OR ifNull(" + s + " < " + p + ", 0))"
+                        : "ifNull(" + s + " > " + p + ", 0)";
+            }
+            List<String> clause = new ArrayList<>(equalPrefix);
+            clause.add(later);
+            disjuncts.add("(" + String.join(" AND ", clause) + ")");
+            equalPrefix.add(eq);
+        }
+        String cat = params.add("String", c.category());
+        String off = params.add("UInt64", Long.toUnsignedString(c.offset()));
+        List<String> tail = new ArrayList<>(equalPrefix);
+        tail.add("(__cat > " + cat + " OR (__cat = " + cat + " AND __off > " + off + "))");
+        disjuncts.add("(" + String.join(" AND ", tail) + ")");
+        return "(" + String.join(" OR ", disjuncts) + ")";
+    }
+
+    private static String paramText(Object value, FieldValueType type) {
+        return switch (type) {
+            case IP -> FilterCompiler.ipv6Text(dev.clipsplatform.data.query.ir.IpAddress.parse(ipText((byte[]) value)));
+            case TIMESTAMP -> DT64.format(Instant.ofEpochSecond(Math.floorDiv((Long) value, 1_000_000L),
+                    Math.floorMod((Long) value, 1_000_000L) * 1_000L));
+            case DOUBLE -> new BigDecimal((Double) value).toPlainString();
+            default -> value.toString();
+        };
+    }
+
+    private static String ipText(byte[] bytes) {
+        try {
+            return java.net.InetAddress.getByAddress(bytes).getHostAddress();
+        } catch (java.net.UnknownHostException e) {
+            throw new IllegalStateException("IP 길이가 틀렸다", e);
+        }
+    }
+
+    /** 커서 내용: 지문, 마지막 행의 정렬 값, 카테고리, offset. */
+    private record CursorState(String fingerprint, List<Object> values, String category, long offset) {
+
+        String encode(List<FieldValueType> types) {
+            StringBuilder payload = new StringBuilder(CURSOR_FORMAT).append('\n').append(fingerprint).append('\n')
+                    .append(category).append('\n').append(Long.toUnsignedString(offset));
+            for (int i = 0; i < values.size(); i++) {
+                Object v = values.get(i);
+                payload.append('\n').append(v == null ? "-" : "+" + b64(paramText(v, types.get(i))));
+            }
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        static CursorState decode(String encoded, String expectedFingerprint) throws QueryException {
+            String[] parts;
+            try {
+                parts = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8).split("\n", -1);
+            } catch (IllegalArgumentException e) {
+                throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+            }
+            if (parts.length < 4 || !CURSOR_FORMAT.equals(parts[0])) {
+                throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+            }
+            if (!expectedFingerprint.equals(parts[1])) {
+                throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 만든 질의와 time_range·filter·sort가 다르다");
+            }
+            List<Object> values = new ArrayList<>();
+            try {
+                for (int i = 4; i < parts.length; i++) {
+                    // 값은 글자 그대로 매개변수로 보낸다(SQL에 이어 붙이지 않는다). 타입이 틀리면 ClickHouse가 거절한다.
+                    values.add(parts[i].equals("-") ? null : new String(Base64.getUrlDecoder()
+                            .decode(parts[i].substring(1)), StandardCharsets.UTF_8));
+                }
+                if (!parts[2].matches("[a-z_]{1,32}")) {
+                    throw new IllegalArgumentException("카테고리");
+                }
+                return new CursorState(parts[1], values, parts[2], Long.parseUnsignedLong(parts[3]));
+            } catch (IllegalArgumentException e) {
+                throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+            }
+        }
+
+        private static String b64(String text) {
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    /** 지문: 시간 범위·필터·정렬. MemoryCursor와 같은 재료다. */
+    private static String fingerprint(SearchQuery query) {
+        StringBuilder material = new StringBuilder();
+        material.append(IrWriter.write(query.timeRange()).toJson());
+        query.filter().ifPresent(filter -> material.append(IrWriter.write(filter).toJson()));
+        for (SortKey key : query.effectiveSort()) {
+            material.append(key.field()).append(key.order().wireName());
+        }
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256").digest(material.toString()
+                    .getBytes(StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest).substring(0, 16);
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256을 쓸 수 없다", e);
+        }
+    }
+
+    // ------------------------------------------------------------------ 실행
+
+    private record Tsv(List<String[]> rows, OptionalLong scannedRows) {
+    }
+
+    private Tsv tsv(String sql, SqlParams params, ExecutionContext ctx) throws QueryException {
+        String queryId = queryId(ctx);
+        try {
+            ClickHouseConnection.Response response = connection.stream(sql + " FORMAT TabSeparated", params.values(),
+                    settings(ctx), queryId, clientTimeout(ctx));
+            String body;
+            try (InputStream in = response.body()) {
+                body = new String(in.readAllBytes(), StandardCharsets.UTF_8);
+            }
+            List<String[]> rows = new ArrayList<>();
+            for (String line : body.split("\n")) {
+                if (line.isEmpty()) {
+                    continue;
+                }
+                String[] cells = line.split("\t", -1);
+                for (int i = 0; i < cells.length; i++) {
+                    cells[i] = unescapeTsv(cells[i]);
+                }
+                rows.add(cells);
+            }
+            return new Tsv(rows, readRows(response.summary()));
+        } catch (ClickHouseException e) {
+            throw translate(e, queryId);
+        } catch (IOException e) {
+            throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+        }
+    }
+
+    private static String unescapeTsv(String cell) {
+        if (cell.indexOf('\\') < 0) {
+            return cell;
+        }
+        StringBuilder out = new StringBuilder(cell.length());
+        for (int i = 0; i < cell.length(); i++) {
+            char c = cell.charAt(i);
+            if (c == '\\' && i + 1 < cell.length()) {
+                char n = cell.charAt(++i);
+                out.append(switch (n) {
+                    case 't' -> '\t';
+                    case 'n' -> '\n';
+                    case 'r' -> '\r';
+                    case '0' -> '\0';
+                    case 'b' -> '\b';
+                    case 'f' -> '\f';
+                    default -> n;
+                });
+            } else {
+                out.append(c);
+            }
+        }
+        return out.toString();
+    }
+
+    /**
+     * 질의마다 거는 ClickHouse 상한. 서버가 끝까지 계산한 뒤 보내게 해서({@code wait_end_of_query}) 오류가 결과 중간에
+     * 섞이지 않고, 응답 헤더의 요약에 실제로 훑은 행 수가 담긴다. 결과는 서버 쪽 버퍼(넘치면 임시 파일)에 있고
+     * 이쪽은 여전히 한 행씩 읽는다.
+     */
+    private static Map<String, String> settings(ExecutionContext ctx) {
+        Map<String, String> s = new LinkedHashMap<>();
+        s.put("readonly", "2");
+        s.put("wait_end_of_query", "1");
+        s.put("send_progress_in_http_headers", "0");
+        s.put("cancel_http_readonly_queries_on_client_close", "1");
+        s.put("transform_null_in", "1");
+        // 초 단위지만 소수를 받는다. 밀리초까지 넘긴다.
+        s.put("max_execution_time", String.format(java.util.Locale.ROOT, "%.3f",
+                Math.max(1, ctx.timeout().toMillis()) / 1000.0));
+        s.put("timeout_overflow_mode", "throw");
+        if (ctx.maxScannedRows() > 0) {
+            s.put("max_rows_to_read", Long.toString(ctx.maxScannedRows()));
+            s.put("read_overflow_mode", "throw");
+        }
+        if (ctx.maxBytes() > 0) {
+            s.put("max_memory_usage", Long.toString(ctx.maxBytes()));
+        }
+        return s;
+    }
+
+    private static Duration clientTimeout(ExecutionContext ctx) {
+        // 서버 상한보다 조금 길게: 서버가 먼저 TIMEOUT_EXCEEDED로 끊는 것이 정상 경로다.
+        return ctx.timeout().plusSeconds(2);
+    }
+
+    private String queryId(ExecutionContext ctx) {
+        String prefix = ctx.requestId() == null ? "" : ctx.requestId().replaceAll("[^A-Za-z0-9_-]", "");
+        if (prefix.length() > 64) {
+            prefix = prefix.substring(0, 64);
+        }
+        return (prefix.isEmpty() ? "q" : prefix) + "-" + UUID.randomUUID();
+    }
+
+    private QueryException translate(ClickHouseException e, String queryId) {
+        return switch (e.code()) {
+            case ClickHouseException.TOO_MANY_ROWS -> new QueryException(ProblemTypes.LIMIT_EXCEEDED,
+                    "훑을 수 있는 행 수를 넘었다. 시간 범위나 조건을 좁혀야 한다");
+            case ClickHouseException.MEMORY_LIMIT_EXCEEDED -> new QueryException(ProblemTypes.LIMIT_EXCEEDED,
+                    "쓸 수 있는 메모리 상한을 넘었다");
+            case ClickHouseException.TIMEOUT_EXCEEDED, ClickHouseException.QUERY_WAS_CANCELLED -> {
+                // 서버가 이미 끊었어도 클라이언트 쪽 상한이 먼저 왔을 수 있다. 서버 쪽 실행을 확실히 멈춘다(§3.6).
+                connection.kill(queryId);
+                yield new QueryTimeoutException("실행 시간 상한을 넘었다");
+            }
+            case ClickHouseException.UNKNOWN -> new QueryException(ProblemTypes.ENGINE_UNAVAILABLE,
+                    "ClickHouse에 연결할 수 없다", e);
+            default -> new QueryException(ProblemTypes.INTERNAL_ERROR, "ClickHouse가 질의를 실행하지 못했다", e);
+        };
+    }
+
+    private static OptionalLong readRows(String summary) {
+        Matcher m = READ_ROWS.matcher(summary);
+        return m.find() ? OptionalLong.of(Long.parseLong(m.group(1))) : OptionalLong.empty();
+    }
+
+    private static void checkTimeRange(TimeRange range) throws QueryException {
+        if (range == null) {
+            throw new QueryException(ProblemTypes.TIME_RANGE_REQUIRED, "시간 범위가 없다");
+        }
+        if (!range.from().isBefore(range.to())) {
+            throw new QueryException(ProblemTypes.INVALID_TIME_RANGE, "시간 범위의 시작이 끝보다 앞이어야 한다");
+        }
+    }
+
+    private static QueryException unsupported(String message) {
+        return new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY, message);
+    }
+
+    private static long micros(Instant instant) {
+        return instant.getEpochSecond() * 1_000_000L + instant.getNano() / 1_000L;
+    }
+
+    private static long intervalMicros(String interval) {
+        return dev.clipsplatform.data.query.ir.Interval.parse(interval).micros();
+    }
+
+    private static String instantText(long micros) {
+        return Instant.ofEpochSecond(Math.floorDiv(micros, 1_000_000L), Math.floorMod(micros, 1_000_000L) * 1_000L)
+                .toString();
+    }
+
+    private static long millis(long startedNanos) {
+        return (System.nanoTime() - startedNanos) / 1_000_000L;
+    }
+}
