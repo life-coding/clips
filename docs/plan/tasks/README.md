@@ -25,7 +25,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 완료 | #57 |
 | [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 완료 | #66 |
-| [C6](C6.md) | 런너 배치 메모리(Java 완료, Go는 spec #74 후 진행), Windows `head` 교체 | C. journal | 진행 중 (Java #73) | – |
+| [C6](C6.md) | 런너 배치 메모리(Java·Go), Windows `head` 교체 | C. journal | 완료 | #73 #74 #77 |
 | [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*` 반영은 H5 후) | #50 #56 #59 |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 완료 | #52 |
@@ -35,7 +35,8 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [H5](H5.md) | collation·`dev.*` 이름을 server(기준 엔진)·Lucene에 반영 | H. server-query | 완료 | #63 |
 | [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 완료 | #65 |
 | [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 완료 | #62 |
-| [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation, ingest 리스너 API, 지표 프로세스 구분 | 기반(spec) | 대기 | – |
+| [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation, ingest 리스너 API, 지표 프로세스 구분 | 기반(spec) | 완료 | #78 |
+| [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | 대기 | – |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
 | [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
 | [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
