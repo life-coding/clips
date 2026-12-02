@@ -213,7 +213,7 @@ func (a *App) createListener(req *http.Request) (*liveListener, *apiError) {
 	}
 	// 검사 순서는 모양(400) → 종료 중(503) → 값(422) → 중복(409) → 상한(422) → 소켓 열기다.
 	// ingest-java(E2)와 같게 해서 같은 요청에 두 구현이 같은 코드를 낸다.
-	if aerr := checkShape(spec); aerr != nil {
+	if aerr = checkShape(spec); aerr != nil {
 		return nil, aerr
 	}
 	if a.listeners.stopping.Load() {

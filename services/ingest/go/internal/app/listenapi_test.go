@@ -496,7 +496,7 @@ func TestListenerAPIPayloadTooLarge(t *testing.T) {
 	go func() {
 		chunk := bytes.Repeat([]byte("x"), 4096)
 		for {
-			if _, err := pw.Write(chunk); err != nil {
+			if _, werr := pw.Write(chunk); werr != nil {
 				return
 			}
 		}
