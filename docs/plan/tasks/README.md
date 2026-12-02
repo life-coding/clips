@@ -26,7 +26,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 완료 | #57 |
 | [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 완료 | #66 |
 | [C6](C6.md) | 런너 배치 메모리(Java·Go), Windows `head` 교체 | C. journal | 완료 | #73 #74 #77 |
-| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*`는 #71, 문자열 순서·집계는 F10 #85 검토 중) | #50 #56 #59 #71 |
+| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*`는 #71, 문자열 순서·집계는 F10) | #50 #56 #59 #71 #85 |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 완료 | #52 |
 | [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
@@ -39,15 +39,16 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | 완료 | #81 #83 #85 #86 #87 |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
 | [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
-| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 패키지 완료(#91), WSL 1차 측정(하루치) 대기 | #91 |
+| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | WSL 1차 측정 완료([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)), 어플라이언스 측정 대기 | #91 |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
 | [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 완료 | #69 |
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
 | [J2](J2.md) | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | 완료 | #82 |
+| [J3](J3.md) | PoC 콘솔을 실제 server에 연결, 목 모니터링 데이터 갱신 | J. poc-console | 완료 | #96 |
 
-기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·G2·D2·E2)이 `origin/develop`에 들어갔다. 남은 것은 **F10(#85, 검토 중)** 과 **I1(측정·비교)** 이다.
+기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 
 ## 지금 검증된 것과 아직 아닌 것
 
@@ -56,8 +57,8 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | 로그 생성(B) → 정규화(A) → Journal 쓰기·읽기(C) | **실측까지 끝남** |
 | 수신(D1 Go·E1 Java) → Journal → 저장(F9 ClickHouse·G1 Lucene) → 조회(H, server 조립 H4) | **구현·왕복 테스트 완료.** 성능 비교는 아직 |
 | 운영 API·리스너 관리(H6·D2·E2), 화면(J2 검색 개편) | 구현됨 |
-| 문자열 collation | InMemory·Lucene 반영(H7·G2). ClickHouse는 F10 검토 중 |
-| **저장소 선택(D3)·ingest 언어(D1) 근거** | **아직 없음.** I1 측정이 필요하다 |
+| 문자열 collation | InMemory·Lucene(H7·G2), ClickHouse(F10) 반영 |
+| **저장소 선택(D3)·ingest 언어(D1) 근거** | **WSL 1차(경향용) 있음** ([wsl-2026-12-03](../../poc/wsl-2026-12-03.md) 8절). 판정용 어플라이언스 측정 대기 |
 
 PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 I1로 측정해야 답이 나온다.**
 
@@ -65,8 +66,8 @@ PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 I1로 측
 
 ### 0. 다음 할 일
 
-1. F10(#85) 검토·병합
-2. I1 착수(측정·비교 리포트, 환경은 4절)
+1. I1 리포트 확인 필요 처리 ([wsl-2026-12-03](../../poc/wsl-2026-12-03.md) 8절): ① ClickHouse Q6(10만 행 내보내기) 메모리 상한(422) 실패 — F ② ClickHouse 적재 2,263건 모자람인데 "다 들어갔나: 예" 표시 — D/F·I ③ ClickHouse "저장 프로세스" RSS·CPU가 다른 프로세스를 잰 것으로 보임 — I(bench watch 대상)
+2. I1 어플라이언스 측정(사람, 판정용) → ADR: 저장소(D3)·ingest 언어(D1)
 3. 사람 확인 #2(example의 실제 IP·도메인 정리)
 
 ### 1. 사람 확인이 필요한 것
