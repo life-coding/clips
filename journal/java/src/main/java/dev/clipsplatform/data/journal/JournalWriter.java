@@ -57,9 +57,9 @@ import java.util.zip.CRC32C;
  * <h2>writer는 하나</h2>
  *
  * <p>{@code <primary>/<stream>/writer.lock}에 OS 파일 잠금을 건다. 같은 스트림을 두 번째로 열면
- * {@link JournalWriteException.Reason#LOCKED}다(같은 JVM 안이어도). <b>Go writer는 이 잠금을 걸지 않는다</b>
- * (journal/go는 C4 범위 밖). Go와 Java writer를 같은 스트림에 동시에 띄우지 않는 것은 아직 운영이 보장한다 —
- * C4 결과 절 "남은 문제".
+ * {@link JournalWriteException.Reason#LOCKED}다(같은 JVM 안이어도). Go writer도 <b>같은 파일에 같은 OS
+ * 잠금</b>(Linux fcntl F_SETLK 전체 범위, Windows LockFileEx 0~Long.MAX_VALUE)을 잡으므로 Go와 Java writer도
+ * 서로를 막는다 (C5, {@code journal/go/writerlock.go}, {@code CrossLanguageWriterLockTest}).
  *
  * <h2>동시성</h2>
  *

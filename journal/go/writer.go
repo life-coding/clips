@@ -28,9 +28,12 @@ import (
 //
 // # 동시성
 //
-// 프로세스 안에서는 여러 고루틴이 동시에 불러도 안전하다(내부 잠금). 다만
-// **같은 디렉터리에 writer 프로세스를 둘 이상 띄우면 안 된다** (streams.md §1).
-// 이 패키지는 프로세스 간 잠금을 걸지 않으므로 운영에서 보장해야 한다.
+// 프로세스 안에서는 여러 고루틴이 동시에 불러도 안전하다(내부 잠금).
+//
+// 스트림 하나에 writer는 하나다 (streams.md §1). OpenWriter가 <root>/<stream>/writer.lock에
+// OS 파일 잠금을 잡고 Close가 푼다. Java JournalWriter와 같은 파일·같은 잠금이라 같은
+// 프로세스의 두 번째 writer, 다른 Go 프로세스, Java writer 어느 쪽이든 늦게 연 쪽이
+// ErrLocked로 실패한다 (writerlock.go).
 //
 // # 자원
 //
@@ -42,6 +45,10 @@ type StreamWriter struct {
 	offsets offsetStore
 	log     *slog.Logger
 	warner  logWarner
+
+	// lock은 writer 잠금이다. Close가 세그먼트를 닫은 **뒤에** 푼다. 먼저 풀면 다음
+	// writer가 아직 쓰는 중인 세그먼트를 복구(잘라내기)할 수 있다.
+	lock *writerLock
 
 	// primarySpace·spillSpace는 spill과 강제 삭제의 판단 근거다.
 	primarySpace spaceSource
@@ -106,18 +113,32 @@ type writerStats struct {
 // 있으면 되돌린다. 되돌림은 유실이 있었다는 뜻이므로 경고를 남긴다.
 //
 // 백그라운드 고루틴 하나를 띄운다(group commit 타이머 + 보관). Close가 끝낸다.
-func OpenWriter(cfg Config) (*StreamWriter, error) {
-	cfg, err := cfg.prepared()
+//
+// 다른 writer가 이 스트림을 잡고 있으면 ErrLocked로 감싼 오류다. 잠금은 복구 **전에**
+// 잡는다. 복구가 세그먼트 꼬리를 잘라내므로 다른 writer가 쓰는 중에 돌면 데이터를 지운다.
+func OpenWriter(cfg Config) (w *StreamWriter, err error) {
+	cfg, err = cfg.prepared()
 	if err != nil {
 		return nil, err
 	}
 	lay := newLayout(cfg)
-	if err := lay.ensureDirs(); err != nil {
+	if err = lay.ensureDirs(); err != nil {
 		return nil, err
 	}
+	lock, err := acquireWriterLock(lay.primaryDir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() {
+		if err != nil {
+			// 열기 실패: 잠금을 돌려준다. 원인 오류를 덮지 않게 해제 오류는 버린다.
+			_ = lock.release() //nolint:errcheck // 실패 정리. 원인 오류를 이미 돌려준다
+		}
+	}()
 
 	logger := cfg.Logger.With("stream", cfg.Stream)
-	w := &StreamWriter{
+	w = &StreamWriter{
+		lock:      lock,
 		cfg:       cfg,
 		lay:       lay,
 		offsets:   offsetStore{lay: lay},
@@ -141,7 +162,7 @@ func OpenWriter(cfg Config) (*StreamWriter, error) {
 	w.zeroPad = make([]byte, cfg.WriteAlignBytes)
 	w.resetBlock()
 
-	if err := w.recoverAndOpen(); err != nil {
+	if err = w.recoverAndOpen(); err != nil {
 		return nil, err
 	}
 
@@ -657,6 +678,11 @@ func (w *StreamWriter) Close() error {
 	}
 	w.index = nil
 	w.seg = nil
+	// 세그먼트·색인을 닫은 뒤에 푼다(lock 필드 주석). commit이 실패했어도 푼다 — 붙잡아 두면
+	// 이 프로세스가 살아 있는 동안 아무도 복구를 돌릴 수 없다.
+	if cerr := w.lock.release(); cerr != nil && err == nil {
+		err = cerr
+	}
 	if err != nil {
 		return fmt.Errorf("writer 닫기 실패: %w", err)
 	}

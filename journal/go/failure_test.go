@@ -19,6 +19,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -509,6 +510,11 @@ func TestWriteFailsWhenBothLocationsFull(t *testing.T) {
 // TestSlowConsumerHoldsSegments는 필수 소비자가 뒤처져 있으면 세그먼트가
 // 일반 삭제되지 않는지 본다 (streams.md §3.1 2번).
 func TestSlowConsumerHoldsSegments(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		// Windows는 reader가 열어 둔 세그먼트를 지울 수 없다(공유 위반). 운영 대상은 Linux이고,
+		// Windows 빌드는 개발 PC용이다(C5). 이 시나리오는 Linux CI가 본다.
+		t.Skip("Windows는 열린 파일을 지울 수 없다. Linux에서 본다")
+	}
 	env := newTestEnv(t)
 	// 한도를 넉넉히 둬 강제 삭제가 끼어들지 않게 한다. 여기서 보는 것은 일반 삭제다.
 	env.cfg.PrimaryMaxBytes = testSegmentBytes * 100

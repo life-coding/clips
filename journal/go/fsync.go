@@ -27,6 +27,9 @@ func syncDir(dir string) error {
 	// 알려줄 오류가 없다. 지속성은 아래 Sync가 책임지고 그 오류만 돌려준다.
 	defer f.Close() //nolint:errcheck // 읽기 전용 핸들. 지속성은 Sync가 보장한다
 	if err := f.Sync(); err != nil {
+		if skipDirSyncError(err) {
+			return nil
+		}
 		return fmt.Errorf("디렉터리 %s fsync 실패: %w", dir, err)
 	}
 	return nil

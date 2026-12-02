@@ -153,6 +153,11 @@ var (
 	// ErrRecordTooLarge는 직렬화 결과가 max_record_bytes를 넘는 레코드다.
 	ErrRecordTooLarge = errors.New("journal: 레코드가 max_record_bytes를 넘는다")
 
+	// ErrLocked는 스트림의 writer 잠금(<root>/<stream>/writer.lock)을 다른 writer가 잡고
+	// 있다는 뜻이다. 같은 프로세스의 다른 StreamWriter, 다른 Go 프로세스, Java JournalWriter
+	// 모두 해당한다 (streams.md §1: 스트림 하나에 writer는 하나). 기다리지 않고 바로 실패한다.
+	ErrLocked = errors.New("journal: 스트림을 다른 writer가 쓰고 있다")
+
 	// ErrClosed는 닫힌 writer·reader를 쓴 것이다.
 	ErrClosed = errors.New("journal: 이미 닫혔다")
 

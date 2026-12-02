@@ -69,6 +69,16 @@ tasks.withType<Test>().configureEach {
         .withPropertyName("storeScenarios")
         .withPathSensitivity(PathSensitivity.RELATIVE)
 
+    // Go↔Java writer 잠금 교차 테스트(C5). CrossLanguageWriterLockTest가 저장소 루트에서
+    // journal/go/internal/writerlockprobe를 go build한다. Go가 없으면 그 테스트는 건너뛴다.
+    // Go 잠금 코드가 바뀌면 다시 돌도록 입력으로 알린다.
+    systemProperty("clips.repoRoot", rootProject.projectDir.absolutePath)
+    inputs.files(
+        rootProject.fileTree("journal/go") {
+            include("writerlock*.go", "writer.go", "internal/writerlockprobe/**")
+        },
+    ).withPropertyName("goWriterLock").withPathSensitivity(PathSensitivity.RELATIVE)
+
     // 테스트가 읽는 저장소 파일을 입력으로 알린다. 시스템 속성으로 넘긴 경로는 Gradle이
     // 입력으로 보지 않으므로, 없으면 record.proto나 픽스처만 바뀌었을 때 테스트가
     // UP-TO-DATE로 건너뛰어진다 — C2가 막으려는 "통과한 채로 어긋남"이 빌드 캐시에서 다시 생긴다.
