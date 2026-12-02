@@ -17,10 +17,20 @@ export interface paths {
         put?: never;
         /**
          * 수신 리스너 추가
-         * @description clips-ingest에 리스너를 추가한다. server가 ingest 내부 API로 전달한다.
+         * @description clips-ingest에 리스너를 추가한다. server가 ingest 내부 API `POST /internal/listeners`로 전달한다(S4).
+         *     본문은 그대로 넘기고, ingest의 응답(`201`과 본문, 또는 problem의 `status`·`type`)을 그대로 돌려준다.
+         *     server는 응답의 `Listener`에 `process`·`instance`를 채운다.
          *
          *     PoC 범위의 운영 보조다. 단계 2에서 수신 설정 화면과 합쳐지면 경로가 바뀔 수 있다.
          *     같은 `protocol`·`port` 조합이 이미 있으면 `urn:problem:data.ops.listener-port-in-use`로 거절한다.
+         *
+         *     **대상 ingest 고르기:** server가 수집하는 ingest가 하나면 그것이다. 둘 이상이면(언어 스파이크)
+         *     `instance` 질의 인자로 고른다. 생략했는데 대상이 하나가 아니면 `400`이다.
+         *
+         *     | server 응답 | 경우 |
+         *     |---|---|
+         *     | `503 common.service-unavailable` | ingest에 닿을 수 없다, 또는 그 ingest가 관리 API를 열지 않았다(내부 경로가 `404`·`405`) |
+         *     | ingest의 `400`·`409`·`413`·`422` | 그대로 전달한다 |
          *
          */
         post: operations["createListener"];
@@ -39,7 +49,15 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 리스너 하나의 상태 */
+        /**
+         * 리스너 하나의 상태
+         * @description ingest가 둘 이상이고 같은 `listenerId`가 여러 ingest에 있으면 `instance`로 고른다. 생략했는데
+         *     여럿이 걸리면 `400`이다.
+         *
+         *     `503`(S4): server가 아직 ingest에서 목록을 한 번도 받지 못했다(기동 직후 첫 수집 전), 또는 지금 받을 수 없다.
+         *     이때 "없다"(`404`)로 답하지 않는다 — 있는 리스너를 없다고 말하게 된다. 목록 조회의 `503`과 같은 뜻이다.
+         *
+         */
         get: operations["getListener"];
         put?: never;
         post?: never;
@@ -47,6 +65,9 @@ export interface paths {
          * 수신 리스너 중지
          * @description 리스너를 중지하고 목록에서 뺀다. 이미 수신해 Journal에 들어간 레코드는 그대로 남는다.
          *     **멱등이다.** 없는 리스너를 지우면 204를 돌려준다.
+         *
+         *     server가 ingest 내부 API `DELETE /internal/listeners/{listenerId}`로 전달한다(S4). 대상 ingest를
+         *     고르는 규칙과 `503`의 뜻은 `POST /api/v1/ops/listeners`와 같다.
          *
          */
         delete: operations["deleteListener"];
@@ -153,6 +174,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/internal/listeners": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * ingest 프로세스가 연 리스너 목록 (ingest가 직접 노출, S4)
+         * @description **ingest 프로세스**(D1·E1)가 `/internal/metrics`와 **같은 내부 포트**에서 연다. clips-server의
+         *     `/api/v1/ops/listeners*`가 이 경로로 **그대로 위임**한다 — server는 본문을 바꾸지 않고 `process`·`instance`만
+         *     채운다. 그래서 요청·응답 모양이 공개 API와 같다(`ListenerSpec`, `Listener`, `ListenerListResponse`).
+         *
+         *     | 항목 | 규칙 |
+         *     |---|---|
+         *     | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백(v0) 또는 mTLS·Unix socket (ADR-0008) |
+         *     | 인증 | 전송 계층에서 한다. 이 경로에는 인증 스킴을 걸지 않는다 |
+         *     | 대상 | 설정 파일로 연 리스너와 이 API로 연 리스너 **모두** |
+         *     | 지속성 | **v0는 API로 연 리스너를 저장하지 않는다.** 프로세스를 다시 띄우면 설정 파일의 리스너만 돌아온다. 설정 파일을 고치지 않는다 |
+         *     | 동시성 | 추가·중지는 프로세스 안에서 한 번에 하나씩 처리한다(같은 포트를 두 요청이 동시에 열지 않게) |
+         *     | `X-Request-Id` | server가 받은 값을 그대로 전달한다. ingest 로그가 server 요청과 이어지게 한다 |
+         *
+         *     목록의 `status`는 생략하거나 `ok`다(ingest 자신의 목록이므로 수집 실패가 없다).
+         *     `collected_at`은 응답을 만든 시각이다.
+         *
+         */
+        get: operations["listIngestListeners"];
+        put?: never;
+        /**
+         * ingest에 리스너를 열어 추가한다 (S4)
+         * @description **동기적으로 연다.** 소켓 바인드가 끝난 뒤에 `201`을 돌려주고, 그때 `status`는 `listening`이다.
+         *     열지 못하면 추가하지 않는다(목록에 `error` 상태로 남기지 않는다) — 실패한 요청이 프로세스에 흔적을
+         *     남기면 같은 요청을 다시 보낼 때 `409`가 된다.
+         *
+         *     | 경우 | 응답 |
+         *     |---|---|
+         *     | 본문이 `ListenerSpec`과 다르다 | `400 common.bad-request` |
+         *     | 이 프로세스에 같은 `protocol`·`port` 리스너가 이미 있다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
+         *     | 권한(특권 포트), 없는 바인드 주소, 이 구현이 지원하지 않는 프로토콜(예: TLS 미구현), 모르는 `tls_profile`, 리스너 수 상한 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
+         *     | `device_type`이 없다, 장비 종류 사전에 없는 이름이다, `device_type`·`format_version`에 맞는 파서를 하나로 고를 수 없다 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
+         *     | 본문 상한(64 KiB) 초과 | `413 common.payload-too-large` |
+         *
+         *     `id`는 ingest가 정한다. 이 프로세스 안에서 유일하며 권고 형식은 `<protocol>-<port>`(예: `udp-5514`)다.
+         *     `name`을 생략하면 `id`와 같게 둔다. 프로세스당 리스너 수 상한은 설정값이고 기본 32다
+         *     (`data.ingest.listeners.max`). 장비에서 오는 트래픽을 받는 소켓이므로 상한 없이 열지 않는다.
+         *
+         */
+        post: operations["createIngestListener"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/internal/listeners/{listenerId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                listenerId: string;
+            };
+            cookie?: never;
+        };
+        /** ingest 리스너 하나 (S4) */
+        get: operations["getIngestListener"];
+        put?: never;
+        post?: never;
+        /**
+         * ingest 리스너를 닫고 목록에서 뺀다 (S4)
+         * @description **멱등이다.** 없는 리스너를 지우면 `204`다. 설정 파일로 연 리스너도 닫을 수 있다(다시 띄우면 돌아온다).
+         *     새 연결·데이터그램을 받지 않게 소켓을 닫고, 이미 읽은 줄을 Journal로 넘긴 뒤 `204`를 돌려준다.
+         *     Journal에 들어간 레코드는 그대로 남는다.
+         *
+         */
+        delete: operations["deleteIngestListener"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/internal/metrics": {
         parameters: {
             query?: never;
@@ -216,10 +317,14 @@ export interface components {
             /** @description 소비자 이름 (`store`, `archive`, `realtime`, `forward-<대상>`). 규칙은 spec/journal/streams.md §2. */
             consumer: string;
             head_next_offset?: components["schemas"]["Count"];
+            /** @description 원천 프로세스의 `instance`(S4). 같은 역할이 하나면 생략한다. */
+            instance?: string;
             /** @description `head_next_offset - committed_next_offset`. */
             lag_records?: components["schemas"]["Count"];
             /** @description 마지막으로 커밋한 레코드의 `event_time`과 지금의 차이(초). */
             lag_seconds?: number | null;
+            /** @description 이 행을 낸 프로세스(S4). 그 Journal을 가진 프로세스이지 소비자 자신이 아니다. `/internal/metrics`에서는 생략해도 된다. `PipelineSnapshot`에서는 server가 채운다. */
+            process?: components["schemas"]["ProcessName"];
             /** @description 필수 소비자인가 (세그먼트 삭제 조건에 들어가는가). */
             required?: components["schemas"]["Flag"];
             status?: components["schemas"]["CollectStatus"];
@@ -321,6 +426,10 @@ export interface components {
             earliest_offset?: components["schemas"]["Count"];
             /** @description writer가 공개한 다음 레코드 offset (`head` 파일). */
             head_next_offset?: components["schemas"]["Count"];
+            /** @description 원천 프로세스의 `instance`(S4). 같은 역할이 하나면 생략한다. */
+            instance?: string;
+            /** @description 이 행의 원천 프로세스(S4). `/internal/metrics`에서는 생략해도 된다. `PipelineSnapshot`에서는 server가 채운다. */
+            process?: components["schemas"]["ProcessName"];
             /** @description 현존하는 세그먼트 수. */
             segments?: components["schemas"]["Count"];
             /** @description 누적 삭제 세그먼트 수. 보관 삭제 영향을 볼 때 쓴다. */
@@ -353,12 +462,18 @@ export interface components {
         };
         /**
          * 리스너
-         * @description 요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다.
+         * @description 요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다. `ListenerSpec`의 칸(`device_type`·`format_version`
+         *     포함)은 `allOf`로 평가되므로 닫힌 잎(`unevaluatedProperties: false`)에서도 응답에 담을 수 있다.
+         *
          */
         Listener: components["schemas"]["ListenerSpec"] & {
             counters?: components["schemas"]["ListenerCounters"];
             error?: string | null;
             id: string;
+            /** @description 리스너를 가진 프로세스의 `instance`(S4). ingest가 하나면 생략한다. 요청 본문에 넣지 않는다. */
+            instance?: string;
+            /** @description 리스너를 가진 프로세스(S4). server가 채운다. ingest 내부 API는 생략한다. 요청 본문에 넣지 않는다. */
+            process?: components["schemas"]["ProcessName"];
             since?: components["schemas"]["Timestamp"] | null;
             /**
              * @description | 값 | 뜻 |
@@ -379,7 +494,11 @@ export interface components {
             connections?: components["schemas"]["Count"];
             eps?: components["schemas"]["Rate"];
             id: string;
+            /** @description 원천 프로세스의 `instance`(S4). 같은 역할이 하나면 생략한다. */
+            instance?: string;
             port?: number | null;
+            /** @description 이 행의 원천 프로세스(S4). `/internal/metrics`에서는 생략해도 된다. `PipelineSnapshot`에서는 server가 채운다. */
+            process?: components["schemas"]["ProcessName"];
             protocol?: components["schemas"]["ListenerProtocol"];
             received_bytes_total?: components["schemas"]["Bytes"];
             received_events_total?: components["schemas"]["Count"];
@@ -417,8 +536,28 @@ export interface components {
              * @default 0.0.0.0
              */
             bind?: string;
+            /**
+             * @description 이 리스너로 들어오는 장비의 종류. 장비 종류 사전(`schema/dictionaries/device-type.json`)의
+             *     `name`이다(예: `XTG`). ingest는 이 값으로 파서를 고르고, 등록되지 않은 송신 주소의 레코드에
+             *     이 종류를 적는다(docs/architecture.md §4.1 장비 식별 v0). 장비별 지식은 사전·파서 정의에만 두고
+             *     엔진은 이 이름을 그대로 넘긴다(ADR-0009).
+             *
+             *     스키마에서는 선택이지만(S4 이전 본문과의 호환) **ingest가 리스너를 열려면 필요하다.**
+             *     `POST /internal/listeners`에 이 칸이 없거나 사전에 없는 이름이면 `422 data.ingest.listener-rejected`다.
+             *     ingest 응답의 `Listener`에는 항상 담는다.
+             *
+             * @example XTG
+             * @example DPX
+             * @example AIPS
+             */
+            device_type?: string;
             /** @default true */
             enabled?: boolean;
+            /** @description 로그 포맷 버전. 파서 정의의 `select.format_version`과 맞춘다(예: `3`). `null`이거나 생략하면
+             *     `device_type`을 다루는 파서가 하나일 때 그것을 쓴다. 맞는 파서가 없거나 둘 이상이라 고를 수 없으면
+             *     `422 data.ingest.listener-rejected`다.
+             *      */
+            format_version?: string | null;
             /** @description 사람이 붙이는 이름. 생략하면 서버가 만든다. */
             name?: string;
             port: number;
@@ -597,6 +736,11 @@ export interface components {
             last_recovery_ms?: components["schemas"]["Millis"];
             latency?: components["schemas"]["LatencyMetrics"];
             process: components["schemas"]["ProcessName"];
+            /** @description 검색·통계 실행 지표(S4). 질의를 실행하는 프로세스(v0는 server)만 담는다. server는 자기 지표를
+             *     HTTP로 다시 긁지 않고 같은 모양으로 `PipelineSnapshot.query`에 넣어도 된다. 그래도 자리를 여기에 두는
+             *     이유: 질의 실행이 별도 프로세스로 나뉘어도 같은 모양으로 노출하게 한다.
+             *      */
+            query?: components["schemas"]["QueryMetrics"];
             resources?: components["schemas"]["ProcessResources"];
             /** @description 이 프로세스가 쓰고 있는 콘텐츠(스키마) 버전. */
             schema_version?: components["schemas"]["Count"];
@@ -673,6 +817,8 @@ export interface components {
             /** @description 엔진 이름 (`clickhouse`, `lucene`). data-query.yaml의 `EngineName`과 같은 값 공간이다. */
             engine: string;
             qps?: components["schemas"]["Rate"];
+            /** @description 이 엔진으로 실행하다 첫 바이트 뒤에 끊은 응답의 누적 수(S4). `QueryMetrics.stream_aborted_total`의 엔진별 몫이다. */
+            stream_aborted_total?: components["schemas"]["Count"];
             took_p50_ms?: components["schemas"]["Millis"];
             took_p95_ms?: components["schemas"]["Millis"];
         };
@@ -690,6 +836,11 @@ export interface components {
             qps?: components["schemas"]["Rate"];
             /** @description 상한·미지원으로 거절한 누적 수. */
             rejected_total?: components["schemas"]["Count"];
+            /** @description **`200`과 첫 바이트를 보낸 뒤** 실패해 연결을 끊은 응답의 누적 수(S4, data-query.yaml `searchLogs`
+             *     "스트리밍 중 오류"). 클라이언트가 먼저 끊은 경우(읽기 중단, 시간 초과)는 세지 않는다 — 서버 쪽
+             *     실패만 센다. 첫 바이트 전 거절은 `rejected_total`에 센다. 두 값은 겹치지 않는다.
+             *      */
+            stream_aborted_total?: components["schemas"]["Count"];
             took_p50_ms?: components["schemas"]["Millis"];
             took_p95_ms?: components["schemas"]["Millis"];
         };
@@ -721,6 +872,8 @@ export interface components {
             eps?: components["schemas"]["Rate"];
             errors_total?: components["schemas"]["Count"];
             events_total?: components["schemas"]["Count"];
+            /** @description 원천 프로세스의 `instance`(S4). 같은 역할이 하나면 생략한다. */
+            instance?: string;
             /** @description 이 단계 하나의 처리 지연 p99. */
             p99_ms?: components["schemas"]["Millis"];
             process?: components["schemas"]["ProcessName"];
@@ -797,6 +950,16 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description 요청 본문이 크기 상한을 넘었다 (§7). 같은 요청을 다시 보내지 않는다 */
+        PayloadTooLarge: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description 하위 구성요소를 쓸 수 없다 */
         ServiceUnavailable: {
             headers: {
@@ -829,6 +992,10 @@ export interface components {
         };
     };
     parameters: {
+        /** @description 리스너를 가진 ingest의 `instance`(S4, info.description "프로세스 구분과 지표 포트"). ingest가 하나면 생략한다.
+         *     server가 수집하지 않는 이름이면 `400`이다.
+         *      */
+        ListenerInstance: string;
         /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
         RequestId: string;
     };
@@ -871,7 +1038,12 @@ export interface operations {
     };
     createListener: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 리스너를 가진 ingest의 `instance`(S4, info.description "프로세스 구분과 지표 포트"). ingest가 하나면 생략한다.
+                 *     server가 수집하지 않는 이름이면 `400`이다.
+                 *      */
+                instance?: components["parameters"]["ListenerInstance"];
+            };
             header?: {
                 /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
@@ -901,13 +1073,20 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };
     };
     getListener: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 리스너를 가진 ingest의 `instance`(S4, info.description "프로세스 구분과 지표 포트"). ingest가 하나면 생략한다.
+                 *     server가 수집하지 않는 이름이면 `400`이다.
+                 *      */
+                instance?: components["parameters"]["ListenerInstance"];
+            };
             header?: {
                 /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
@@ -928,15 +1107,22 @@ export interface operations {
                     "application/json": components["schemas"]["Listener"];
                 };
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     deleteListener: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 리스너를 가진 ingest의 `instance`(S4, info.description "프로세스 구분과 지표 포트"). ingest가 하나면 생략한다.
+                 *     server가 수집하지 않는 이름이면 `400`이다.
+                 *      */
+                instance?: components["parameters"]["ListenerInstance"];
+            };
             header?: {
                 /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
                 "X-Request-Id"?: components["parameters"]["RequestId"];
@@ -956,6 +1142,7 @@ export interface operations {
                 };
                 content?: never;
             };
+            400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
@@ -1078,6 +1265,115 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    listIngestListeners: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 리스너 목록 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListenerListResponse"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+        };
+    };
+    createIngestListener: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ListenerSpec"];
+            };
+        };
+        responses: {
+            /** @description 열었다 */
+            201: {
+                headers: {
+                    /** @description `/internal/listeners/{listenerId}` */
+                    Location?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listener"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["PayloadTooLarge"];
+            422: components["responses"]["UnprocessableEntity"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getIngestListener: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                listenerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 리스너 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Listener"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    deleteIngestListener: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                listenerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 닫았다 (또는 이미 없었다) */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            500: components["responses"]["InternalError"];
         };
     };
     getProcessMetrics: {

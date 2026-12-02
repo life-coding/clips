@@ -68,26 +68,6 @@ export const HOSTILE_VALUES = {
   user: 'svc-\u0007\u001b[31mred\u001b[0m\u0000',
 } as const;
 
-/**
- * 모니터링 화면(ops 스냅샷)의 수신 분포가 쓰는 표. 검색 쪽 목 데이터는 스키마 사전(`catalog.ts`)을 쓴다.
- * TODO(J2 후속): ops 스냅샷도 스키마 사전으로 바꾼다. 모니터링 화면은 J2 범위 밖이라 두었다.
- */
-const DEVICE_TYPES = [
-  { code: 1, label: 'XTG' },
-  { code: 2, label: 'NGFW_C' },
-  { code: 4, label: 'DPX' },
-] as const;
-const MODULES = [
-  { code: 2101, label: 'traffic_allow' },
-  { code: 2102, label: 'traffic_deny' },
-  { code: 2201, label: 'security_ips' },
-  { code: 3020, label: 'dpxIps' },
-  { code: 3170, label: 'Attack_Start' },
-] as const;
-
-export const DEVICE_TYPE_DICTIONARY = DEVICE_TYPES;
-export const MODULE_DICTIONARY = MODULES;
-
 function pick<T>(items: readonly T[], r: number): T {
   return items[Math.min(items.length - 1, Math.floor(r * items.length))] as T;
 }

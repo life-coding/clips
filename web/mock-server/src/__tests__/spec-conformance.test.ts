@@ -9,6 +9,7 @@ import { buildSpecValidators, type SpecFile } from '../spec-schemas.ts';
 import { MockState } from '../state.ts';
 import { runSearch, runStats } from '../query.ts';
 import { IR_EXAMPLES } from '@web/api-client';
+import { dictionary } from '../catalog.ts';
 
 const spec = buildSpecValidators();
 const REQUEST_ID = '01JD8X2Q3V4W5Y6Z7A8B9C0D1E';
@@ -344,5 +345,78 @@ describe('리스너와 부하 생성 (ops-metrics.yaml)', () => {
     expect(() => state.applyLoadgenCommand({ action: 'update', target_eps: 10 }, NOW_MS)).toThrowError(
       /돌고 있는 생성기에만/,
     );
+  });
+});
+
+describe('운영 스냅샷이 스키마 사전·S4 형식을 따른다 (J3)', () => {
+  it('장비 종류·모듈 분포의 코드와 이름이 스키마 사전(dictionaries.json)과 같다', () => {
+    const snapshot = new MockState(undefined, NOW_MS).tickAndSnapshot(NOW_MS);
+    const deviceTypes = new Map(
+      (dictionary('device_type')?.entries ?? []).map((e) => [Number(e.code), e.display_name ?? e.label]),
+    );
+    const modules = new Map(
+      (dictionary('module_id')?.entries ?? []).map((e) => [Number(e.code), e.display_name ?? e.label]),
+    );
+    const byDeviceType = snapshot.ingest?.by_device_type ?? [];
+    const byModule = snapshot.ingest?.by_module ?? [];
+    expect(byDeviceType.length).toBeGreaterThan(0);
+    expect(byModule.length).toBeGreaterThan(0);
+    for (const entry of byDeviceType) expect(entry.label).toBe(deviceTypes.get(entry.device_type));
+    for (const entry of byModule) expect(entry.label).toBe(modules.get(entry.module_id));
+  });
+
+  it('query에 stream_aborted_total이 있고, 안 띄운 엔진은 null이다', () => {
+    const snapshot = new MockState(undefined, NOW_MS).tickAndSnapshot(NOW_MS);
+    expect(snapshot.query?.stream_aborted_total).toBe(0);
+    const engines = new Map((snapshot.query?.by_engine ?? []).map((e) => [e.engine, e]));
+    expect(engines.get('clickhouse')?.stream_aborted_total).toBe(0);
+    expect(engines.get('lucene')?.stream_aborted_total).toBeNull();
+  });
+
+  it('ingest가 하나면 instance를 생략하고, 리스너 행에 process를 채운다', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const snapshot = state.tickAndSnapshot(NOW_MS);
+    expect(snapshot.processes.every((p) => p.instance === undefined)).toBe(true);
+    for (const row of snapshot.ingest?.listeners ?? []) {
+      expect(row.process).toBe('ingest');
+      expect(row.instance).toBeUndefined();
+    }
+    for (const listener of state.listListeners(NOW_MS)) expect(listener.process).toBe('ingest');
+  });
+
+  it('ingest가 둘이면 행을 instance마다 따로 내고 합산하지 않는다 (S4 규칙 1·4)', () => {
+    const state = new MockState({ processStatusOverrides: { 'ingest/java': 'unreachable' }, ingestInstances: ['go', 'java'] }, NOW_MS);
+    const snapshot = state.tickAndSnapshot(NOW_MS);
+    check('ops-metrics.yaml', 'PipelineSnapshot', snapshot);
+    const ingest = snapshot.processes.filter((p) => p.process === 'ingest');
+    expect(ingest.map((p) => [p.instance, p.status])).toEqual([
+      ['go', 'ok'],
+      ['java', 'unreachable'],
+    ]);
+    const recv = (snapshot.stages ?? []).filter((s) => s.stage === 'recv');
+    expect(recv.map((s) => s.instance)).toEqual(['go', 'java']);
+    const resources = (snapshot.resources ?? []).filter((r) => r.process === 'ingest');
+    expect(resources.map((r) => r.instance)).toEqual(['go', 'java']);
+    // 하나뿐인 역할은 instance가 없다.
+    expect(snapshot.processes.find((p) => p.process === 'server')?.instance).toBeUndefined();
+    const owners = new Set((snapshot.ingest?.listeners ?? []).map((l) => l.instance));
+    expect(owners).toEqual(new Set(['go', 'java']));
+  });
+
+  it('ingest가 둘이면 리스너 추가에 instance가 필요하고, 모르는 이름은 400이다', () => {
+    const state = new MockState({ processStatusOverrides: {}, ingestInstances: ['go', 'java'] }, NOW_MS);
+    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS)).toThrowError(/instance/);
+    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS, 'rust')).toThrowError(
+      /수집하지 않는 instance/,
+    );
+    const created = state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS, 'java');
+    check('ops-metrics.yaml', 'Listener', created);
+    expect(created.instance).toBe('java');
+
+    // 다른 instance로는 지워지지 않는다. 같은 id가 다른 ingest에 있을 수 있으므로 섞지 않는다.
+    state.deleteListener(created.id, 'go');
+    expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(true);
+    state.deleteListener(created.id, 'java');
+    expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(false);
   });
 });

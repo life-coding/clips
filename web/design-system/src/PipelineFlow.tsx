@@ -16,6 +16,7 @@ import {
   formatBytesPerSec,
   formatNumber,
   isCollecting,
+  sameProcess,
   type ConsumerLag,
   type PipelineSnapshot,
   type StageName,
@@ -78,7 +79,9 @@ function toneFor(
 function buildStageViews(snapshot: PipelineSnapshot): readonly StageView[] {
   return STAGE_ORDER.map((stage) => {
     const metrics = snapshot.stages?.find((entry) => entry.stage === stage);
-    const owner = snapshot.processes.find((entry) => entry.process === metrics?.process);
+    // (process, instance)로 찾는다(S4 규칙 1). 이름만 보면 ingest-go의 단계에 ingest-java의 상태가 붙는다.
+    const owner =
+      metrics === undefined ? undefined : snapshot.processes.find((entry) => sameProcess(entry, metrics));
     // 지표를 올리는 프로세스의 수집이 깨졌으면 그 단계의 값은 믿을 수 없다 (규칙 1).
     const collecting = metrics !== undefined && isCollecting(owner?.status);
     const lag = consumersForStage(stage, snapshot);

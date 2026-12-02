@@ -21,6 +21,7 @@ import {
   formatNumber,
   formatTimestamp,
   getLoadgenState,
+  instancesOf,
   isCollecting,
   listListeners,
   setLoadgenState,
@@ -124,12 +125,17 @@ export function IngestPage() {
   );
   const addListener = useRequest(
     useCallback(
-      (signal: AbortSignal, spec: ListenerSpec) => createListener(spec, { signal }),
+      (signal: AbortSignal, target: { spec: ListenerSpec; instance: string | undefined }) =>
+        createListener(target.spec, { signal }, target.instance),
       [],
     ),
   );
   const removeListener = useRequest(
-    useCallback((signal: AbortSignal, id: string) => deleteListener(id, { signal }), []),
+    useCallback(
+      (signal: AbortSignal, target: { id: string; instance: string | undefined }) =>
+        deleteListener(target.id, { signal }, target.instance),
+      [],
+    ),
   );
 
   useEffect(() => {
@@ -184,12 +190,13 @@ export function IngestPage() {
         listeners={listeners.data?.listeners ?? []}
         collectStatus={listeners.data?.status}
         collectedAt={listeners.data?.collected_at}
-        onAdd={async (spec) => {
-          await addListener.run(spec);
+        ingestInstances={instancesOf(snapshot, 'ingest')}
+        onAdd={async (spec, instance) => {
+          await addListener.run({ spec, instance });
           void listeners.run();
         }}
-        onRemove={async (id) => {
-          await removeListener.run(id);
+        onRemove={async (id, instance) => {
+          await removeListener.run({ id, instance });
           void listeners.run();
         }}
         pending={addListener.pending || removeListener.pending}
@@ -390,6 +397,7 @@ function ListenerPanel({
   listeners,
   collectStatus,
   collectedAt,
+  ingestInstances: instances,
   onAdd,
   onRemove,
   pending,
@@ -397,18 +405,24 @@ function ListenerPanel({
   readonly listeners: readonly Listener[];
   readonly collectStatus: Parameters<typeof isCollecting>[0];
   readonly collectedAt: string | undefined;
-  readonly onAdd: (spec: ListenerSpec) => Promise<void>;
-  readonly onRemove: (id: string) => Promise<void>;
+  /** ingest가 둘 이상일 때만 값이 있다. 비어 있으면 `instance`를 보내지 않는다. */
+  readonly ingestInstances: readonly string[];
+  readonly onAdd: (spec: ListenerSpec, instance: string | undefined) => Promise<void>;
+  readonly onRemove: (id: string, instance: string | undefined) => Promise<void>;
   readonly pending: boolean;
 }) {
+  const [picked, setPicked] = useState<string | null>(null);
+  const target = picked !== null && instances.includes(picked) ? picked : instances[0];
   const [protocol, setProtocol] = useState<ListenerProtocol>(NEW_LISTENER_DEFAULTS.protocol);
   const [port, setPort] = useState(NEW_LISTENER_DEFAULTS.port);
   const [name, setName] = useState(NEW_LISTENER_DEFAULTS.name);
 
+  // 같은 id가 ingest-go와 ingest-java에 함께 있을 수 있다(S4). 행은 (instance, id)로 구분한다.
   const rows: readonly TableRow[] = listeners.map((listener) => ({
-    key: listener.id,
+    key: `${listener.instance ?? ''}/${listener.id}`,
     values: {
       id: listener.id,
+      instance: listener.instance ?? null,
       name: listener.name ?? null,
       protocol: listener.protocol,
       port: listener.port,
@@ -466,6 +480,7 @@ function ListenerPanel({
       <DataTable
         columns={[
           { key: 'id', label: 'ID' },
+          { key: 'instance', label: 'instance' },
           { key: 'name', label: '이름' },
           { key: 'protocol', label: '프로토콜' },
           { key: 'port', label: '포트', numeric: true },
@@ -482,16 +497,20 @@ function ListenerPanel({
 
       <div className="ds-row" style={{ marginTop: 'var(--space-2)', gap: 'var(--space-2)' }}>
         {listeners.map((listener) => (
-          <span key={`ctl-${listener.id}`} className="ds-row" style={{ gap: 'var(--space-1)' }}>
+          <span
+            key={`ctl-${listener.instance ?? ''}/${listener.id}`}
+            className="ds-row"
+            style={{ gap: 'var(--space-1)' }}
+          >
             <StatusBadge
               tone={LISTENER_TONES[listener.status]}
-              label={`${listener.protocol}/${listener.port}`}
+              label={`${listener.instance == null ? '' : `${listener.instance} `}${listener.protocol}/${listener.port}`}
               title={listener.error ?? listener.status}
             />
             <Button
               variant="danger"
               disabled={pending}
-              onClick={() => void onRemove(listener.id)}
+              onClick={() => void onRemove(listener.id, listener.instance)}
               title="중지하고 목록에서 뺀다. 이미 받은 레코드는 남는다."
             >
               중지
@@ -524,6 +543,21 @@ function ListenerPanel({
             onChange={(event) => setPort(Number(event.target.value) || 1)}
           />
         </Field>
+        {instances.length > 0 && (
+          <Field label="ingest instance">
+            <select
+              className="ds-select"
+              value={target}
+              onChange={(event) => setPicked(event.target.value)}
+            >
+              {instances.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </Field>
+        )}
         <Field label="이름 (비우면 서버가 만든다)">
           <input
             className="ds-input"
@@ -534,11 +568,14 @@ function ListenerPanel({
         <Button
           disabled={pending}
           onClick={() =>
-            void onAdd({
-              protocol,
-              port,
-              ...(name.length > 0 ? { name } : {}),
-            })
+            void onAdd(
+              {
+                protocol,
+                port,
+                ...(name.length > 0 ? { name } : {}),
+              },
+              target,
+            )
           }
         >
           리스너 추가

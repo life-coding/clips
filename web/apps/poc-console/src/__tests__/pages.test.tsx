@@ -8,6 +8,7 @@
  */
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
 import {
   BLOCKED_SNAPSHOT,
@@ -80,6 +81,37 @@ describe('모니터링 화면', () => {
       source?.emit('snapshot', BLOCKED_SNAPSHOT);
     });
     await waitFor(() => expect(screen.getByText('역압 — 막혔다')).toBeTruthy());
+  });
+
+  it('ingest가 둘이면(S4) instance를 고르게 하고 고른 쪽의 값만 그린다', async () => {
+    // 실제 server가 ingest-go·ingest-java를 함께 모은 모양. 두 값을 합산하면 안 된다(S4 규칙 4).
+    const two: PipelineSnapshot = {
+      ...SNAPSHOT,
+      processes: [
+        { process: 'ingest', instance: 'go', status: 'ok', runtime: 'go' },
+        { process: 'ingest', instance: 'java', status: 'ok', runtime: 'jvm' },
+        ...SNAPSHOT.processes.filter((p) => p.process !== 'ingest'),
+      ],
+      stages: [
+        { stage: 'recv', process: 'ingest', instance: 'go', eps: 11111 },
+        { stage: 'recv', process: 'ingest', instance: 'java', eps: 22222 },
+        ...(SNAPSHOT.stages ?? []).filter((s) => s.stage !== 'recv'),
+      ],
+    };
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => two)]);
+    render(<MonitorPage />);
+    await act(async () => {
+      FakeEventSource.latest()?.emit('snapshot', two);
+    });
+    await waitFor(() => expect(screen.getByText('ingest/go: 정상')).toBeTruthy());
+    expect(screen.getByText('ingest/java: 정상')).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText(/11,111/).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(/22,222/)).toHaveLength(0);
+    expect(screen.queryAllByText(/33,333/)).toHaveLength(0);
+
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'java' } });
+    await waitFor(() => expect(screen.getAllByText(/22,222/).length).toBeGreaterThan(0));
+    expect(screen.queryAllByText(/11,111/)).toHaveLength(0);
   });
 
   it('안 띄운 엔진은 "구성에 없음"으로 알리고 0으로 그리지 않는다', async () => {

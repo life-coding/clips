@@ -38,12 +38,22 @@ const PROTOCOLS: readonly ListenerProtocol[] = ['udp', 'tcp', 'tls', 'http'];
 export interface MockScenario {
   /** 특정 프로세스의 수집 상태를 강제한다. 화면의 "데이터 없음"을 확인할 때 쓴다. */
   readonly processStatusOverrides: Readonly<Record<string, CollectStatus>>;
+  /**
+   * ingest를 여러 개 띄운 구성(S4, 예: `['go', 'java']`). 비우면 ingest 하나이고 행에 `instance`가 없다.
+   * 둘 이상이면 리스너 API가 `instance` 질의 인자를 요구한다(ops-metrics.yaml `ListenerInstance`).
+   */
+  readonly ingestInstances?: readonly string[];
 }
 
 export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };
 
+/** 리스너를 가진 프로세스. 리스너 API의 행에 server가 채우는 값이다(S4). */
+const LISTENER_PROCESS = 'ingest';
+
 interface ListenerRecord {
   readonly listener: Listener;
+  /** 리스너를 가진 ingest의 instance. ingest가 하나면 없다. */
+  readonly instance: string | undefined;
   /** 이 리스너가 받은 누적 건수. 전체 수신량을 리스너 수로 나눠 배분한다. */
   readonly share: number;
 }
@@ -60,17 +70,23 @@ export class MockState {
   private generatedEvents = 0;
   private generatedBytes = 0;
   private nextListenerSeq = 1;
+  private readonly ingestInstances: readonly string[];
 
   constructor(scenario: MockScenario = DEFAULT_SCENARIO, nowMs: number = Date.now()) {
     this.scenario = scenario;
+    // instance가 하나뿐이면 생략하는 것이 규칙 1이다. 둘 이상일 때만 구분한다.
+    const instances = scenario.ingestInstances ?? [];
+    this.ingestInstances = instances.length > 1 ? [...instances] : [];
     this.events = buildEvents({ ...DEFAULT_STORE_OPTIONS, nowMs });
     this.simulator = new PipelineSimulator(nowMs);
     this.loadgen = { state: 'stopped' };
 
     // 기본 리스너. deploy/compose의 PoC 구성을 흉내 낸다.
-    this.addListenerInternal({ name: 'syslog-udp', protocol: 'udp', port: 514, bind: '0.0.0.0', enabled: true }, nowMs, 0.7);
-    this.addListenerInternal({ name: 'syslog-tcp', protocol: 'tcp', port: 601, bind: '0.0.0.0', enabled: true }, nowMs, 0.2);
-    this.addListenerInternal({ name: 'ocsf-http', protocol: 'http', port: 8081, bind: '0.0.0.0', enabled: true }, nowMs, 0.1);
+    // ingest가 여럿이면 차례로 나눠 맡긴다.
+    const owner = (at: number): string | undefined => this.ingestInstances[at % this.ingestInstances.length];
+    this.addListenerInternal({ name: 'syslog-udp', protocol: 'udp', port: 514, bind: '0.0.0.0', enabled: true }, nowMs, 0.7, owner(0));
+    this.addListenerInternal({ name: 'syslog-tcp', protocol: 'tcp', port: 601, bind: '0.0.0.0', enabled: true }, nowMs, 0.2, owner(1));
+    this.addListenerInternal({ name: 'ocsf-http', protocol: 'http', port: 8081, bind: '0.0.0.0', enabled: true }, nowMs, 0.1, owner(2));
   }
 
   // --- 리스너 ---------------------------------------------------------------
@@ -81,15 +97,40 @@ export class MockState {
     );
   }
 
-  getListener(id: string, nowMs: number): Listener {
+  getListener(id: string, nowMs: number, instance?: string): Listener {
+    const owner = this.resolveIngest(instance, false);
     const record = this.listeners.get(id);
-    if (!record) throw notFound(`리스너 ${id}가 없다.`);
+    if (!record || (owner !== undefined && record.instance !== owner)) throw notFound(`리스너 ${id}가 없다.`);
     return this.withCounters(record, nowMs);
   }
 
+  /**
+   * 리스너를 다룰 ingest를 고른다 (ops-metrics.yaml `createListener` "대상 ingest 고르기").
+   *
+   * @param required 둘 이상인데 생략하면 거절할지. 추가는 대상을 정해야 하므로 `true`다.
+   * @throws HttpProblem 수집하지 않는 이름이거나, 필요한데 생략했으면 `400`.
+   */
+  private resolveIngest(instance: string | undefined, required: boolean): string | undefined {
+    if (instance === undefined) {
+      if (required && this.ingestInstances.length > 1) {
+        throw badRequest(
+          `ingest가 둘 이상이다(${this.ingestInstances.join(', ')}). instance 질의 인자로 고른다.`,
+        );
+      }
+      return undefined;
+    }
+    if (instance.length === 0 || instance.length > 64) throw badRequest('instance는 1~64자다.');
+    if (!this.ingestInstances.includes(instance)) {
+      // 입력을 그대로 되돌리지 않는다. 길이는 위에서 막았다.
+      throw badRequest(`수집하지 않는 instance다: ${instance}`);
+    }
+    return instance;
+  }
+
   /** @throws HttpProblem 같은 protocol·port 조합이 이미 있으면 `listener-port-in-use`. */
-  createListener(spec: unknown, nowMs: number): Listener {
+  createListener(spec: unknown, nowMs: number, instance?: string): Listener {
     const parsed = readListenerSpec(spec);
+    const owner = this.resolveIngest(instance, true) ?? this.ingestInstances[0];
     for (const record of this.listeners.values()) {
       if (
         record.listener.protocol === parsed.protocol &&
@@ -102,16 +143,23 @@ export class MockState {
         );
       }
     }
-    const id = this.addListenerInternal(parsed, nowMs, 0.05);
+    const id = this.addListenerInternal(parsed, nowMs, 0.05, owner);
     return this.getListener(id, nowMs);
   }
 
   /** 멱등이다. 없는 리스너를 지워도 오류가 아니다 (ops-metrics.yaml deleteListener). */
-  deleteListener(id: string): void {
-    this.listeners.delete(id);
+  deleteListener(id: string, instance?: string): void {
+    const owner = this.resolveIngest(instance, false);
+    const record = this.listeners.get(id);
+    if (record && (owner === undefined || record.instance === owner)) this.listeners.delete(id);
   }
 
-  private addListenerInternal(spec: ListenerSpec, nowMs: number, share: number): string {
+  private addListenerInternal(
+    spec: ListenerSpec,
+    nowMs: number,
+    share: number,
+    instance: string | undefined,
+  ): string {
     const id = `l-${spec.protocol}-${spec.port}-${this.nextListenerSeq}`;
     this.nextListenerSeq += 1;
     if (!LISTENER_ID_PATTERN.test(id)) {
@@ -120,9 +168,13 @@ export class MockState {
     }
     this.listeners.set(id, {
       share,
+      instance,
       listener: {
         ...spec,
         id,
+        // server가 채우는 칸(S4). ingest가 하나면 instance를 생략한다.
+        process: LISTENER_PROCESS,
+        ...(instance === undefined ? {} : { instance }),
         status: spec.enabled === false ? 'stopped' : 'listening',
         error: null,
         since: new Date(nowMs).toISOString(),
@@ -143,6 +195,8 @@ export class MockState {
     const total = Math.round(this.generatedEvents * share);
     return {
       id: listener.id,
+      process: LISTENER_PROCESS,
+      ...(record.instance === undefined ? {} : { instance: record.instance }),
       protocol: listener.protocol,
       port: listener.port,
       received_events_total: total,
@@ -277,6 +331,7 @@ export class MockState {
         this.listenerCounters(record, nowMs),
       ),
       processStatusOverrides: this.scenario.processStatusOverrides,
+      ingestInstances: this.ingestInstances,
     };
   }
 }

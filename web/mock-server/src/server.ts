@@ -495,7 +495,7 @@ async function handle(
     return;
   }
   if (path === '/api/v1/ops/listeners' && method === 'POST') {
-    const created = state.createListener(await readBody(request), nowMs);
+    const created = state.createListener(await readBody(request), nowMs, instanceParam(url));
     response.setHeader('Location', `/api/v1/ops/listeners/${created.id}`);
     sendJson(response, 201, created, requestId);
     return;
@@ -504,11 +504,11 @@ async function handle(
   if (listenerMatch) {
     const listenerId = decodeURIComponent(listenerMatch[1] ?? '');
     if (method === 'GET') {
-      sendJson(response, 200, state.getListener(listenerId, nowMs), requestId);
+      sendJson(response, 200, state.getListener(listenerId, nowMs, instanceParam(url)), requestId);
       return;
     }
     if (method === 'DELETE') {
-      state.deleteListener(listenerId);
+      state.deleteListener(listenerId, instanceParam(url));
       response.writeHead(204, { 'X-Request-Id': requestId });
       response.end();
       return;
@@ -550,3 +550,8 @@ export function startMockServer(options: MockServerOptions): Promise<RunningMock
 }
 
 export { DEFAULT_ENGINE, REGISTERED_ENGINES };
+
+/** `?instance=` (ops-metrics.yaml `ListenerInstance`). 없으면 `undefined`. 검증은 MockState가 한다. */
+function instanceParam(url: URL): string | undefined {
+  return url.searchParams.get('instance') ?? undefined;
+}

@@ -192,6 +192,9 @@ export interface paths {
          *     - 본문 뒤에 오류를 덧붙이지 않는 이유: v0 본문은 JSON 하나라 중간에 problem을 넣으면 JSON이 깨지고,
          *       정상으로 닫힌 JSON에 오류를 숨기면 잘린 결과를 성공으로 오인한다. 끊으면 HTTP 계층이 실패를 확실히 드러낸다.
          *     - 서버는 끊은 요청을 로그와 지표에 `request_id`와 함께 남긴다(클라이언트는 problem을 받지 못했으므로).
+         *       지표 자리는 ops-metrics.yaml `QueryMetrics.stream_aborted_total`(`data.query.stream.aborted_total`)이고
+         *       엔진별로는 `by_engine[].stream_aborted_total`이다(S4). 첫 바이트 전에 거절한 요청은 여기에 세지 않는다
+         *       (`rejected_total`의 몫이다).
          *     - `200` 뒤의 실패에서도 상태 코드를 바꿀 수 없다는 점은 remote-query.yaml S.3과 같은 이유다. 다만 원격 프로토콜은
          *       NDJSON이라 `error` 줄로 알리고, 이 API는 JSON 하나라 연결을 끊는다.
          *
@@ -869,6 +872,16 @@ export interface components {
             };
             content?: never;
         };
+        /** @description 요청 본문이 크기 상한을 넘었다 (§7). 같은 요청을 다시 보내지 않는다 */
+        PayloadTooLarge: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
         /** @description 하위 구성요소를 쓸 수 없다 */
         ServiceUnavailable: {
             headers: {
@@ -1107,6 +1120,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];
@@ -1142,6 +1156,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             500: components["responses"]["InternalError"];
         };
@@ -1175,6 +1190,7 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            413: components["responses"]["PayloadTooLarge"];
             422: components["responses"]["UnprocessableEntity"];
             429: components["responses"]["TooManyRequests"];
             500: components["responses"]["InternalError"];

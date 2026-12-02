@@ -85,12 +85,20 @@ cd web && pnpm dev
 |---|---|---|
 | `MOCK_PORT` | `8787` | 포트 |
 | `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
-| `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[:<상태>]`를 쉼표로 이은 것 |
+| `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[/<instance>][:<상태>]`를 쉼표로 이은 것 |
+| `MOCK_INGEST_INSTANCES` | – | ingest를 여럿 띄운 구성 재현(S4 언어 스파이크). 예: `go,java`. 비우면 ingest 하나(`instance` 생략) |
 
 ```bash
 # Journal이 안 보이고 ClickHouse 저장이 늦는 상황
 MOCK_DOWN=journal,store-clickhouse:stale pnpm mock
+
+# ingest-go·ingest-java를 함께 띄웠고 java 쪽 지표가 끊긴 상황 (S4)
+MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm mock
 ```
+
+운영 스냅샷의 장비 종류·모듈 분포는 검색 쪽과 같은 **스키마 사전**(`schema/gen/json/dictionaries.json`)에서
+고른다. ingest가 둘 이상이면 ingest의 행(프로세스 상태, 단계, 자원, 리스너)을 `instance`마다 따로 내고,
+리스너 추가·조회·중지는 `?instance=`를 요구한다(없으면 `400`) — 실제 server와 같다.
 
 상태 값은 명세의 `CollectStatus`다: `ok`, `stale`, `unreachable`, `error`, `not_configured`.
 **지표가 끊기면 화면은 "데이터 없음"을 보여주고 마지막 값을 계속 그리지 않는다** (J1 화면 1).
@@ -136,6 +144,34 @@ VITE_API_BASE_URL=https://<clips-server> pnpm build
 
 해석은 `api-client/src/config.ts` 한 곳에서 한다. 비밀정보를 이 파일들에 넣지 않는다 —
 프런트 번들에 그대로 들어간다 (docs/coding-rules.md §3.4).
+
+### 실제 server에 붙이는 순서 (J3에서 확인)
+
+필요한 프로세스는 **ClickHouse(공유 compose) + server** 둘이다. ingest·store-lucene·loggen은 없어도 화면이
+뜬다 — 없는 프로세스는 `unreachable`, 그 값은 "데이터 없음"으로 보인다.
+
+```bash
+# 1. 공유 ClickHouse (deploy/compose). 흐름별 DB를 쓴다 — 콘솔 확인은 clips_j
+#    빈 DB에 schema/ddl/clickhouse/create.sql 을 적용하고 표본 몇백 행을 넣는다(부하 금지, AGENTS.md §6)
+
+# 2. server — 기본 127.0.0.1:8080. 설정 키는 환경 변수로 덮어쓴다 (services/server/bootstrap/README.md)
+DATA_STORE_CLICKHOUSE_DATABASE=clips_j services/server/bootstrap/run-dev.sh
+
+# 3. 콘솔 — /api를 server로 넘긴다. 목 서버는 띄우지 않는다
+cd web && VITE_PROXY_TARGET=http://127.0.0.1:8080 pnpm dev
+```
+
+**대조 테스트.** 콘솔이 보내는 요청(검색·건수·히스토그램·범위 트리·Top-N, 예제 Q1~Q12, 비교, 사전·필드·프리셋,
+운영 API, SSE 첫 프레임)을 실제 server에 보내고 응답을 `spec/openapi`로 검증한다. `REAL_SERVER_URL`이
+없으면 건너뛰므로 `pnpm test`는 네트워크에 의존하지 않는다.
+
+```bash
+cd web/mock-server && REAL_SERVER_URL=http://127.0.0.1:8080 npx vitest run real-server
+```
+
+**ingest가 둘일 때(S4).** server가 `ingest/go`·`ingest/java`를 함께 모으면 모니터링 화면에 instance 선택이
+나온다. 단계도·표·추이는 고른 instance의 값이고 합산하지 않는다(ops-metrics.yaml 규칙 4). 수신 설정의
+리스너 추가·중지는 `?instance=`를 붙여 보낸다.
 
 ### 아직 명세에 없어서 콘솔이 메꾼 것
 
