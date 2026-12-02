@@ -189,7 +189,7 @@ class EnforcementTest {
     @Test
     @DisplayName("3.8 목록 필드·타입이 여럿인 이름의 정렬·집계는 비슷한 것으로 바꾸지 않고 거절한다")
     void unsupportedRejects() throws Exception {
-        for (String field : List.of("tags", "dual")) {
+        for (String field : List.of("tags", "codes", "dual")) {
             QueryException sort = assertThrows(QueryException.class, () -> fixture.engine.search(
                     search(",\"sort\":[{\"field\":\"" + field + "\",\"order\":\"asc\"}]"),
                     Results.context(Dataset.TENANT), row -> true));
