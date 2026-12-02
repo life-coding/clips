@@ -45,8 +45,9 @@ public final class JournalRecordView {
      * 빈 뷰를 만든다. 보통은 {@link JournalReader#record()}가 돌려주는 것을 쓴다.
      *
      * <p>공개하는 이유: 소비자 런너({@code dev.clipsplatform.data.store})가 레코드 바이트를 배치
-     * 버퍼로 옮긴 뒤 슬롯마다 뷰 하나를 두고 {@link JournalRecordDecoder}로 다시 풀어 쓴다.
-     * 배치가 레코드 여럿을 동시에 들고 있어야 해서 reader의 뷰 하나로는 모자란다.
+     * 버퍼로 옮긴 뒤 배치의 뷰 하나에 {@link JournalRecordDecoder}로 필요한 레코드를 다시 풀어 쓴다.
+     * reader의 뷰는 다음 {@code next()}에서 덮어쓰이므로 쓸 수 없다. 레코드마다 뷰를 두면 필드마다
+     * {@link FieldView}가 생겨 배치 메모리가 커진다(C6).
      */
     public JournalRecordView() {
         for (int i = 0; i < fields.length; i++) {

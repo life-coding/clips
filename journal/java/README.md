@@ -31,7 +31,7 @@ try (JournalReader reader = new JournalReader(cfg)) {
 | `JournalRecordView` / `FieldView` | **재사용되는** 레코드·필드 뷰 |
 | `SegmentFormat` 외 record 타입들 | segment-format.md의 Java 번역 |
 | `StreamLayout` | primary → spill 순서로 세그먼트 찾기 |
-| `OffsetStore` | `head`·소비자 offset 읽기·쓰기 (임시 파일 → sync → rename) |
+| `OffsetStore` | `head`·소비자 offset 읽기·쓰기 (임시 파일 → sync → rename. **Windows**는 reader가 잠깐 연 파일을 rename으로 덮지 못하므로 `AccessDeniedException`이면 1ms부터 두 배씩 최대 2초 다시 한다 — C6. Linux는 그대로) |
 | `ProtoWire` / `JournalRecordDecoder` | `JournalRecord` protobuf 디코더 |
 | `BlockCodec` | 블록 압축 해제 (none, LZ4 raw block) |
 
@@ -264,10 +264,25 @@ ConsumerRunnerMetrics m = runner.metrics();   // 어느 스레드에서나. /int
 - 여러 스레드에서 동시에 불린다고 가정하지 않는다. 내부 병렬은 자유다.
 - 장비 종류(`deviceType`)로 분기하지 않는다(ADR-0009).
 
+### 배치 메모리 (C6)
+
+배치는 레코드 바이트를 배치 소유 버퍼(arena)에 그대로 복사하고, 레코드마다 헤더 값(offset·시각·tenant 등)만
+원시 배열에 적는다(`BatchBuffer.RECORD_INDEX_BYTES` = 68바이트/건). **필드는 미리 풀어 두지 않는다.**
+`fields()`를 부르면 그 레코드를 arena에서 배치가 하나 가진 뷰로 다시 푼다. 추가할 때 한 번 다 풀어 검증하므로
+(깨진 레코드는 그때 경고 + 건너뜀) 두 번째 디코딩은 실패하지 않는다.
+
+- `maxBatchBytes`는 **arena 바이트 + 레코드당 색인**과 견준다 — 배치가 실제로 잡는 힙을 묶는다(레코드 하나만큼
+  넘을 수 있고, arena가 두 배씩 자라므로 붙잡는 용량은 최대 그 두 배다).
+- 측정(`BatchMemoryTest`, 골든 traffic_allow: 필드 98개, 1,783바이트/건, 기본 1만 건): 붙잡은 힙 **379.2MiB → 37.0MiB**
+  (39,767 → 3,877바이트/건). 예열 뒤 레코드마다 할당 0, 추가 + 모든 필드 읽기 약 8.9µs/건(바꾸기 전과 같다).
+- 이전 구현은 슬롯마다 `JournalRecordView`를 두어 필드마다 `FieldView`(배열 셋)가 생겼다(E1 #66 남은 문제 2).
+- 두 레코드의 커서를 번갈아 써도 맞게 동작한다(바꿀 때마다 다시 푼다). 레코드를 차례로 훑는 것이 빠르다.
+- 커서의 문자 버퍼는 1,024자를 넘게 자라면 다음 배치 시작에서 놓는다 — 슬롯 수 × 가장 긴 값만큼 붙잡지 않는다.
+
 ### reader에 더한 것
 
 런너가 쓰려고 `JournalReader`에 `commit(long, long)`(읽은 것보다 **뒤처진 위치**를 커밋),
-`headNextOffset()`, `recordLength()`, `copyRecordTo(byte[], int)`(할당 없는 복사)를 더했다. 배치 슬롯마다
+`headNextOffset()`, `recordLength()`, `copyRecordTo(byte[], int)`(할당 없는 복사)를 더했다. 배치의 arena에서
 레코드를 다시 풀려고 `JournalRecordView` 생성자와 `JournalRecordDecoder`를 공개했다(필드 번호 상수는 그대로
 패키지 전용).
 
