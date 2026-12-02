@@ -148,6 +148,8 @@ func newRunner(stream string, src source, writer StoreWriter, info Info, cfg Run
 		durable:         start,
 		handedOut:       start,
 	}
+	// 커서 모드는 구현이 신고했을 때만 켠다. 신고하지 않은 옛 구현은 Fields를 받는다(store-writer.md §3.1.1).
+	r.batch.cursorMode = info.UsesFieldCursor
 	r.metrics = RunnerMetrics{
 		Stream:              stream,
 		Consumer:            cfg.Consumer,

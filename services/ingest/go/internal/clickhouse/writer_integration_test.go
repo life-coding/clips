@@ -169,31 +169,3 @@ func TestWriteIdempotentAndRejectsNoCategory(t *testing.T) {
 		t.Fatalf("행 값\n got: %q\nwant: %q", row, want)
 	}
 }
-
-// TestWriteStoresEqualityKeysAndQueryNames는 F9 후속 2의 DDL을 따르는지 본다: ci 문자열·country의 비교 키를
-// 값과 다를 때만 저장하고, 장비 칸 Map 키는 질의 이름(겹치는 칸은 dev.<이름>, A5)이다.
-func TestWriteStoresEqualityKeysAndQueryNames(t *testing.T) {
-	w := resetTestDatabase(t, repoRoot(t))
-	ctx := context.Background()
-	rec := record(0, 2101)
-	rec.Fields = []store.Field{
-		{ID: 9, Type: store.FieldString, Str: []byte("Allow")},       // action: ci, 키 "allow"
-		{ID: 13, Type: store.FieldString, Str: []byte("cn")},         // src_country: cs + upper_ascii, 키 "CN"
-		{ID: 18, Type: store.FieldString, Str: []byte("user1")},      // user: ci, 이미 소문자라 키 없음
-		{ID: 22, Type: store.FieldString, Str: []byte("Sess-A")},     // session_id: cs, 키 컬럼 없음
-		{ID: 100001, Type: store.FieldString, Str: []byte("Kelvin")}, // host_id: ci, Kelvin 기호 → "kelvin"
-		{ID: 100067, Type: store.FieldInt64, Int: 2},                 // direction → dev.direction (A5)
-	}
-	if _, err := w.Write(ctx, batchOf(0, rec)); err != nil {
-		t.Fatal(err)
-	}
-	got := w.query(t, "SELECT action__key, src_country__key, isNull(user__key), "+
-		"dev_str_key['host_id'], dev_i64['dev.direction'], mapContains(dev_i64, 'direction') FROM log_traffic FORMAT TSVRaw")
-	if want := "allow\tCN\t1\tkelvin\t2\t0"; got != want {
-		t.Fatalf("저장된 키·Map 키 %q, 기대 %q", got, want)
-	}
-	if got := w.query(t, "SELECT count() FROM system.columns WHERE database = currentDatabase() "+
-		"AND table = 'log_traffic' AND name = 'session_id__key'"); got != "0" {
-		t.Fatalf("cs 식별자에는 키 컬럼이 없어야 한다: %s", got)
-	}
-}

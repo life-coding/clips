@@ -66,19 +66,32 @@ var errMalformed = errors.New("store: JournalRecord 와이어 형식이 깨졌�
 // 모르는 필드 번호와 맞지 않는 와이어 타입은 **건너뛴다**(추가 호환, segment-format.md §10).
 // 값이 없는 Field는 담지 않는다(store-writer.md §3 "값이 없는 필드는 들어 있지 않다").
 func decodeRecord(buf []byte, rec *StoredRecord) error {
-	offset := rec.Offset
-	fields := rec.Fields[:0]
-	*rec = StoredRecord{Offset: offset}
+	fields, err := decodeWire(buf, rec, rec.Fields[:0], true)
+	if err != nil {
+		return err
+	}
+	sortFieldsByID(fields)
+	rec.Fields = fields
+	return nil
+}
+
+// decodeWire는 buf를 rec의 머리(Offset·Fields·구현 전용 필드는 건드리지 않는다)와 fields에 푼다.
+//
+// keepFields가 false면 필드를 **검증만** 하고 담지 않는다 — 커서 모드가 배치에 넣기 전에 깨진 레코드를
+// 거르는 데 쓴다(store-writer.md §3.1.4). 그때는 fields의 첫 슬롯 하나만 되풀이해 쓰고 fields[:0]을
+// 돌려준다(용량 유지). keepFields가 true면 정렬하지 않은 채 돌려준다.
+func decodeWire(buf []byte, rec *StoredRecord, fields []Field, keepFields bool) ([]Field, error) {
+	resetHeader(rec)
 	for len(buf) > 0 {
 		num, typ, n := protowire.ConsumeTag(buf)
 		if n < 0 {
-			return fmt.Errorf("%w: 태그: %w", errMalformed, protowire.ParseError(n))
+			return fields, fmt.Errorf("%w: 태그: %w", errMalformed, protowire.ParseError(n))
 		}
 		buf = buf[n:]
 		if typ == protowire.VarintType && num >= recordEventTimeUS && num <= recordFlags {
 			v, m := protowire.ConsumeVarint(buf)
 			if m < 0 {
-				return fmt.Errorf("%w: 필드 %d: %w", errMalformed, num, protowire.ParseError(m))
+				return fields, fmt.Errorf("%w: 필드 %d: %w", errMalformed, num, protowire.ParseError(m))
 			}
 			buf = buf[m:]
 			setHeaderVarint(rec, num, v)
@@ -87,7 +100,7 @@ func decodeRecord(buf []byte, rec *StoredRecord) error {
 		if typ == protowire.BytesType && (num == recordRaw || num == recordFields) {
 			v, m := protowire.ConsumeBytes(buf)
 			if m < 0 {
-				return fmt.Errorf("%w: 필드 %d: %w", errMalformed, num, protowire.ParseError(m))
+				return fields, fmt.Errorf("%w: 필드 %d: %w", errMalformed, num, protowire.ParseError(m))
 			}
 			buf = buf[m:]
 			if num == recordRaw {
@@ -95,20 +108,26 @@ func decodeRecord(buf []byte, rec *StoredRecord) error {
 				continue
 			}
 			var err error
-			if fields, err = appendField(fields, v); err != nil {
-				return err
+			if keepFields {
+				if fields, err = appendField(fields, v); err != nil {
+					return fields, err
+				}
+				continue
+			}
+			checked, err := appendField(fields[:0], v)
+			fields = checked[:0]
+			if err != nil {
+				return fields, err
 			}
 			continue
 		}
 		m := protowire.ConsumeFieldValue(num, typ, buf)
 		if m < 0 {
-			return fmt.Errorf("%w: 필드 %d 건너뛰기: %w", errMalformed, num, protowire.ParseError(m))
+			return fields, fmt.Errorf("%w: 필드 %d 건너뛰기: %w", errMalformed, num, protowire.ParseError(m))
 		}
 		buf = buf[m:]
 	}
-	sortFieldsByID(fields)
-	rec.Fields = fields
-	return nil
+	return fields, nil
 }
 
 // sortFieldsByID는 Fields를 field_id 오름차순으로 맞춘다.
@@ -347,4 +366,19 @@ func decodeInt64List(buf []byte, f *Field) error {
 		}
 	}
 	return nil
+}
+
+// resetHeader는 레코드 머리 값과 Raw를 0으로 돌린다. Offset·Fields와 구현 전용 필드(커서)는 두어
+// 재사용한다.
+func resetHeader(rec *StoredRecord) {
+	rec.EventTimeMicros = 0
+	rec.RecvTimeMicros = 0
+	rec.TenantID = 0
+	rec.SiteID = 0
+	rec.DeviceID = 0
+	rec.DeviceType = 0
+	rec.ModuleID = 0
+	rec.SchemaVersion = 0
+	rec.Flags = 0
+	rec.Raw = nil
 }

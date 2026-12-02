@@ -104,9 +104,13 @@ type Writer struct {
 	counts     map[*table]int
 	firstOff   map[*table]uint64
 	lastOff    map[*table]uint64
-	mapIdx     [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw
+	mapIdx     [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw. 값은 fields의 인덱스다
 	keyBuf     []byte   // 비교 키 Map 본문·키 컬럼 값(재사용)
 	keyScratch []byte   // 키 하나(재사용)
+	// fields는 지금 쓰는 레코드의 필드 사본이다(재사용). 런너가 커서 모드라 StoredRecord.Fields가 비어 있으므로
+	// Cursor()로 한 번 훑어 담는다(store-writer.md §3.1). 레코드 하나 크기만큼만 잡는다(C6 후속).
+	// appendRow·appendKeyMaps는 레코드의 Fields 슬라이스를 읽지 않고 이것만 읽는다.
+	fields []store.Field
 
 	durable uint64 // 지금까지 지속시킨 끝(받은 마지막 NextOffset)
 	// resumeMax는 기동 시 테이블에 이미 들어 있던 가장 큰 journal_offset이다. 커밋된 offset 뒤로
@@ -144,7 +148,7 @@ func New(cfg Config) (*Writer, error) {
 // 재시작 뒤 겹침은 resumeMax로 거르므로 멱등이다.
 func (w *Writer) Info() store.Info {
 	return store.Info{Name: Name, Idempotent: true, ReadAfterWrite: true, MaxBatchRecords: maxBatchRecords,
-		SupportedStreams: []string{"received"}}
+		SupportedStreams: []string{"received"}, UsesFieldCursor: true}
 }
 
 // EnsureSchema는 create.sql을 문 하나씩 적용한다(모두 IF NOT EXISTS라 매번 돌려도 된다).
@@ -257,15 +261,22 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	b = putU32(b, rec.SchemaVersion)
 	b = putU32(b, rec.Flags)
 
+	// 필드는 Cursor()로 읽는다(Info.UsesFieldCursor). 아래는 field_id 오름차순 사본(w.fields)을 쓴다.
+	w.fields = w.fields[:0]
+	for c := rec.Cursor(); c.Next(); {
+		w.fields = append(w.fields, *c.Field())
+	}
+	fields := w.fields
+
 	// 공통·카테고리 컬럼: 레코드 필드와 컬럼 둘 다 field_id 오름차순이라 한 번 훑으며 맞춘다.
 	fi := 0
 	for _, col := range l.table.fields {
-		for fi < len(rec.Fields) && rec.Fields[fi].ID < col.fieldID {
+		for fi < len(fields) && fields[fi].ID < col.fieldID {
 			fi++
 		}
 		var f *store.Field
-		if fi < len(rec.Fields) && rec.Fields[fi].ID == col.fieldID {
-			f = &rec.Fields[fi]
+		if fi < len(fields) && fields[fi].ID == col.fieldID {
+			f = &fields[fi]
 		}
 		b = putNullableField(b, col, f)
 	}
@@ -275,13 +286,13 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 		if col.key == foldNone {
 			continue
 		}
-		for fi < len(rec.Fields) && rec.Fields[fi].ID < col.fieldID {
+		for fi < len(fields) && fields[fi].ID < col.fieldID {
 			fi++
 		}
 		var key []byte
 		differs := false
-		if fi < len(rec.Fields) && rec.Fields[fi].ID == col.fieldID && rec.Fields[fi].Type == store.FieldString {
-			w.keyBuf, differs = appendKey(w.keyBuf[:0], col.key, rec.Fields[fi].Str)
+		if fi < len(fields) && fields[fi].ID == col.fieldID && fields[fi].Type == store.FieldString {
+			w.keyBuf, differs = appendKey(w.keyBuf[:0], col.key, fields[fi].Str)
 			key = w.keyBuf
 		}
 		if differs {
@@ -295,8 +306,8 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	for i := range w.mapIdx {
 		w.mapIdx[i] = w.mapIdx[i][:0]
 	}
-	for i := range rec.Fields {
-		f := &rec.Fields[i]
+	for i := range fields {
+		f := &fields[i]
 		dc, ok := l.device(f.ID)
 		if !ok {
 			continue
@@ -316,11 +327,11 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	for m := range w.mapIdx {
 		if m == 8 {
 			// 타입별 Map 8개 뒤, dev_raw 앞에 비교 키 Map 둘(columns.json 컬럼 순서).
-			b = w.appendKeyMaps(b, rec, l)
+			b = w.appendKeyMaps(b, l)
 		}
 		b = appendUvarint(b, uint64(len(w.mapIdx[m])))
 		for _, i := range w.mapIdx[m] {
-			f := &rec.Fields[i]
+			f := &fields[i]
 			dc, _ := l.device(f.ID)
 			b = putString(b, dc.name)
 			b = putDeviceValue(b, f)
@@ -331,12 +342,14 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 
 // appendKeyMaps는 dev_str_key·dev_str_list_key를 쓴다. 키가 값과 다른 칸만 담는다. 목록은 원소 하나라도 키가
 // 다르면 그 칸의 원소 전체 키 목록을 담는다(F9 TableEncoder와 같다).
-func (w *Writer) appendKeyMaps(b []byte, rec *store.StoredRecord, l *moduleLayout) []byte {
+func (w *Writer) appendKeyMaps(b []byte, l *moduleLayout) []byte {
+	// mapIdx는 w.fields(커서로 읽은 사본)의 인덱스다.
+	fields := w.fields
 	// dev_str_key
 	w.keyBuf = w.keyBuf[:0]
 	n := 0
 	for _, i := range w.mapIdx[0] {
-		f := &rec.Fields[i]
+		f := &fields[i]
 		dc, _ := l.device(f.ID)
 		var differs bool
 		if w.keyScratch, differs = appendKey(w.keyScratch[:0], dc.key, f.Str); differs {
@@ -351,7 +364,7 @@ func (w *Writer) appendKeyMaps(b []byte, rec *store.StoredRecord, l *moduleLayou
 	w.keyBuf = w.keyBuf[:0]
 	n = 0
 	for _, i := range w.mapIdx[6] {
-		f := &rec.Fields[i]
+		f := &fields[i]
 		dc, _ := l.device(f.ID)
 		changed := false
 		for _, s := range f.StrList {
