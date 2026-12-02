@@ -58,9 +58,26 @@ class FieldListApiTest {
         assertEquals("common", JsonAt.text(response, "/fields/0/tier"));
         assertEquals((long) FieldIds.idByName("src_ip").orElseThrow(), JsonAt.number(response, "/fields/0/field_id"));
         assertTrue(JsonAt.bool(response, "/fields/0/searchable"));
-        // 생성물에 아직 없는 값은 null이다 (A 후속).
-        assertTrue(JsonAt.isNull(response, "/fields/0/description"));
+        // description·label_dictionary는 스키마 생성물(A3) 값 그대로다. 없으면 null이다.
+        FieldDefinition srcIp = registry.find("src_ip").orElseThrow();
+        assertEquals(srcIp.description().orElseThrow(), JsonAt.text(response, "/fields/0/description"));
         assertTrue(JsonAt.isNull(response, "/fields/0/label_dictionary"));
+    }
+
+    @Test
+    @DisplayName("코드값 필드는 label_dictionary로 사전 이름을 알려 준다 (H3)")
+    void labelDictionary() {
+        FieldDefinition coded = registry.all().stream()
+                .filter(candidate -> candidate.labelDictionary().isPresent())
+                .findFirst().orElseThrow();
+        JsonObject response = get(Map.of("q", List.of(coded.name()), "limit", List.of("1000")));
+        for (Json item : JsonAt.array(response, "/fields").items()) {
+            if (JsonAt.text(item, "/name").equals(coded.name())) {
+                assertEquals(coded.labelDictionary().get(), JsonAt.text(item, "/label_dictionary"));
+                return;
+            }
+        }
+        throw new AssertionError(coded.name() + "이(가) 목록에 없다");
     }
 
     @Test

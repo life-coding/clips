@@ -27,6 +27,23 @@ public record ApiResponse(int status, String contentType, Map<String, String> he
         return new ApiResponse(200, JSON, requestIdHeader(requestId), body);
     }
 
+    /** 버전 태그가 있는 성공 응답. {@code etag}는 따옴표까지 붙인 값이다({@link EntityTags#quote}). */
+    static ApiResponse json(String body, String requestId, String etag) {
+        Map<String, String> headers = requestIdHeader(requestId);
+        headers.put(EntityTags.ETAG_HEADER, etag);
+        return new ApiResponse(200, JSON, headers, body);
+    }
+
+    /**
+     * {@code 304 Not Modified}. 본문이 없다 (spec/openapi/data-query.yaml {@code NotModified}).
+     * 그래도 {@code ETag}·{@code X-Request-Id}는 돌려준다(RFC 9110 §15.4.5).
+     */
+    static ApiResponse notModified(String requestId, String etag) {
+        Map<String, String> headers = requestIdHeader(requestId);
+        headers.put(EntityTags.ETAG_HEADER, etag);
+        return new ApiResponse(304, JSON, headers, "");
+    }
+
     static ApiResponse problem(Problem problem) {
         return new ApiResponse(problem.status(), PROBLEM_JSON, requestIdHeader(problem.requestId()),
                 problem.toJson().toJson());
