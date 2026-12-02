@@ -12,6 +12,7 @@ import dev.clipsplatform.data.store.WriteResult;
 import dev.clipsplatform.data.store.WriteStatus;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
+import dev.clipsplatform.data.store.clickhouse.http.ClickHouseException;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.io.IOException;
 import java.time.Clock;
@@ -65,6 +66,7 @@ public final class ClickHouseStoreWriter implements StoreWriter {
     /** 한 insert가 만들 수 있는 파티션 수. 보관 기간(최대 180일)보다 넉넉히. */
     private static final String MAX_PARTITIONS_PER_INSERT = "400";
     private static final DateTimeFormatter PARTITION_DAY = DateTimeFormatter.BASIC_ISO_DATE;
+    private static final System.Logger LOG = System.getLogger(ClickHouseStoreWriter.class.getName());
 
     private final ClickHouseConnection connection;
     private final ClickHouseStoreSettings settings;
@@ -173,15 +175,24 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                     "deduplicate_blocks_in_dependent_materialized_views", "1",
                     "max_partitions_per_insert_block", MAX_PARTITIONS_PER_INSERT,
                     "async_insert", "0");
+            long started = System.nanoTime();
             try {
                 connection.insert(encoder.insertSql(), insertSettings, encoder.rows.array(), encoder.rows.length());
             } catch (IOException e) {
-                metrics.insertFailed();
+                String cause = cause(e);
+                metrics.insertFailed(cause);
+                // 원인을 남긴다(E1 #66: 남기지 않아 query_log를 뒤져야 했다). 서버 메시지 본문은 찍지 않는다 —
+                // 넣은 행의 일부가 섞일 수 있다(파싱 오류 등). 오류 코드·이름·HTTP 상태만 남긴다. 자격 증명은 헤더에만 있다.
+                LOG.log(System.Logger.Level.WARNING, () -> "ClickHouse insert 실패, 배치를 다시 받는다(RETRY): cause="
+                        + cause + " " + detail(e) + " table=" + encoder.tableName() + " rows=" + encoder.rowCount
+                        + " table_first_offset=" + encoder.firstOffset + " batch_first_offset=" + batch.firstOffset()
+                        + " stream=" + stream);
                 // 들어간 테이블이 있어도 같은 배치가 다시 오면 토큰으로 걸러진다. 그래서 RETRY로 통째로 다시 받는다.
                 return new WriteResult(WriteStatus.RETRY, batch.firstOffset(), 0, List.of(),
                         settings.retryAfter().toMillis());
             }
-            metrics.insertSucceeded(encoder.rowCount, encoder.rows.length());
+            metrics.insertSucceeded(encoder.rowCount, encoder.rows.length(),
+                    (System.nanoTime() - started) / 1_000_000L);
             written += encoder.rowCount;
         }
         long acked = clock.millis();
@@ -198,6 +209,40 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         }
         return new WriteResult(rejected.isEmpty() ? WriteStatus.OK : WriteStatus.PARTIAL, batch.nextOffset(), written,
                 rejected, 0);
+    }
+
+    /**
+     * insert 실패의 원인 이름(지표 키). ClickHouse가 오류로 답했으면 {@code ch_<오류 이름>}(이름이 없으면
+     * {@code ch_<코드>}), HTTP 오류인데 ClickHouse 본문이 아니면 {@code http_<상태>}, 시간 상한이면 {@code timeout},
+     * 연결 자체가 안 되면 {@code connect}.
+     */
+    static String cause(IOException e) {
+        if (e instanceof ClickHouseException ch) {
+            if (!ch.errorName().isEmpty()) {
+                return "ch_" + ch.errorName();
+            }
+            if (ch.code() != ClickHouseException.UNKNOWN && ch.httpStatus() != 0) {
+                return "ch_" + ch.code();
+            }
+            if (ch.httpStatus() != 0) {
+                return "http_" + ch.httpStatus();
+            }
+            if (ch.code() == ClickHouseException.TIMEOUT_EXCEEDED) {
+                return "timeout";
+            }
+        }
+        return "connect";
+    }
+
+    /** 로그에 붙일 세부. 메시지 본문(서버가 준 행 조각이 있을 수 있다) 대신 코드·상태·원인 예외 종류만. */
+    private static String detail(IOException e) {
+        if (e instanceof ClickHouseException ch) {
+            Throwable root = ch.getCause();
+            return "http_status=" + ch.httpStatus() + " ch_code=" + ch.code()
+                    + (ch.errorName().isEmpty() ? "" : " ch_error=" + ch.errorName())
+                    + (root == null ? "" : " io=" + root.getClass().getSimpleName());
+        }
+        return "io=" + e.getClass().getSimpleName();
     }
 
     @Override

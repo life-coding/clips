@@ -10,7 +10,8 @@ import dev.clipsplatform.data.schema.FieldIds.FieldType;
  * 비교가 되어 {@code InMemoryQueryEngine}과 결과가 달라진다. 타입별로 나누면 레코드에 실제로 담긴 타입의
  * Map에만 값이 들어가므로 "레코드 값의 실제 타입으로 비교한다"는 기준 구현의 규칙과 같아진다.
  *
- * <p>키는 장비 칸 이름({@code Parsers.Column.name})이다. field_id가 아니라 이름인 이유: 질의는 이름으로 오고,
+ * <p>키는 장비 칸의 질의 이름({@code Parsers.Column.queryName}, A5)이다 — 공통·카테고리 필드나 헤더와 이름이 겹치는
+ * 칸은 {@code dev.<원래 이름>}이다. field_id가 아니라 이름인 이유: 질의는 이름으로 오고,
  * 같은 이름이 모듈마다 다른 field_id를 받는다(모듈마다 번호 블록이 따로다).
  *
  * <p>Journal {@code Field}의 oneof 칸과 1:1이다(spec/journal/record.proto). 표준 타입 → 이 값의 대응은
@@ -25,6 +26,11 @@ public enum DeviceMap {
     TS("dev_ts", "DateTime64(6, 'UTC')"),
     STR_LIST("dev_str_list", "Array(String)"),
     I64_LIST("dev_i64_list", "Array(Int64)");
+
+    /** 장비 고유 문자열 값의 비교 키 Map({@link EqualityKeys}). 키가 값과 다른 칸만 담는다. */
+    public static final String STR_KEY_COLUMN = "dev_str_key";
+    /** 장비 고유 문자열 목록의 비교 키 Map. 원소 하나라도 키가 다르면 그 칸의 키 목록 전체를 담는다. */
+    public static final String STR_LIST_KEY_COLUMN = "dev_str_list_key";
 
     /** 변환에 실패한 원래 문자열(device_raw 계층, {@code Parsers.Column.rawFieldId})을 담는 Map. */
     public static final String RAW_COLUMN = "dev_raw";

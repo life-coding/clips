@@ -70,15 +70,18 @@ public final class StorageLayout {
      * @param columns       컬럼. DDL 순서다
      * @param indexes       보조 인덱스
      * @param retentionDays 보관 기간(일)
-     * @param shadowedDeviceNames 이 테이블의 모듈에 있는 장비 칸 중 공통·카테고리 필드와 이름이 같은 것.
-     *                      값은 Map에 저장되지만 같은 이름의 질의는 컬럼으로 풀린다(이름 해석 순서, schema/README.md §7)
      */
     public record Table(String name, String category, List<StoredColumn> columns, List<Index> indexes,
-            int retentionDays, Set<String> shadowedDeviceNames) {
+            int retentionDays) {
         public Table {
             columns = List.copyOf(columns);
             indexes = List.copyOf(indexes);
-            shadowedDeviceNames = Collections.unmodifiableSet(new TreeSet<>(shadowedDeviceNames));
+        }
+
+        /** 필드 컬럼의 비교 키 컬럼. 키가 필요 없는 필드(cs, 숫자 등)면 빈 값. */
+        public Optional<StoredColumn> keyColumn(String columnName) {
+            return column(columnName + EqualityKeys.KEY_SUFFIX)
+                    .filter(c -> c.source() == StoredColumn.Source.FIELD_KEY);
         }
 
         /** 이름으로 컬럼을 찾는다. */
@@ -218,9 +221,24 @@ public final class StorageLayout {
             }
             columns.add(new StoredColumn(identifier(field.name()), fieldType(field), Source.FIELD, field.id(), ""));
         }
+        // 비교 키 컬럼은 필드 컬럼 뒤에 모아 둔다(EqualityKeys). 키가 필요 없는 필드에는 만들지 않는다.
+        for (FieldMeta field : FieldIds.MODEL_FIELDS) {
+            if (field.inHeader() || !inTable(field, category) || field.name().equals(hints.categoryField())) {
+                continue;
+            }
+            boolean text = field.type() == FieldType.STRING || field.type() == FieldType.COUNTRY;
+            if (text && EqualityKeys.needsKey(field.name(), EqualityKeys.valueType(field.type()))) {
+                columns.add(new StoredColumn(identifier(field.name()) + EqualityKeys.KEY_SUFFIX, fieldType(field),
+                        Source.FIELD_KEY, field.id(), ""));
+            }
+        }
         for (DeviceMap map : DeviceMap.values()) {
             columns.add(new StoredColumn(map.column(), map.columnType(), Source.DEVICE_MAP, 0, ""));
         }
+        columns.add(new StoredColumn(DeviceMap.STR_KEY_COLUMN, DeviceMap.STR.columnType(), Source.DEVICE_KEY_MAP, 0,
+                ""));
+        columns.add(new StoredColumn(DeviceMap.STR_LIST_KEY_COLUMN, DeviceMap.STR_LIST.columnType(),
+                Source.DEVICE_KEY_MAP, 0, ""));
         columns.add(new StoredColumn(DeviceMap.RAW_COLUMN, "Map(LowCardinality(String), String)",
                 Source.DEVICE_RAW_MAP, 0, ""));
         columns.add(new StoredColumn(RAW_COLUMN, "String", Source.RAW, 0, ""));
@@ -252,25 +270,25 @@ public final class StorageLayout {
             }
         }
 
-        Set<String> shadowed = new TreeSet<>();
         for (Modules.Module module : Modules.MODULES) {
             if (!module.category().equals(category)) {
                 continue;
             }
             Set<String> keys = new TreeSet<>();
             for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-                if (!keys.add(column.name())) {
+                if (!keys.add(column.queryName())) {
                     // 같은 모듈에 같은 키가 둘이면 Map에서 한 값이 다른 값을 덮는다. 생성기가 section으로 갈랐어야 한다.
-                    throw new IllegalStateException(module.key() + ": 장비 칸 이름이 겹친다: " + column.name());
+                    throw new IllegalStateException(module.key() + ": 장비 칸 질의 이름이 겹친다: " + column.queryName());
                 }
                 DeviceMap.forType(column.type());
-                if (!column.mapped() && byName.containsKey(column.name()) && columnNames.contains(column.name())) {
-                    shadowed.add(column.name());
+                // A5: 공통·카테고리·헤더 이름과 겹치는 칸은 dev.<이름>이다. 겹치면 이름 하나가 두 자리를 가리킨다.
+                if (byName.containsKey(column.queryName())) {
+                    throw new IllegalStateException(module.key() + ": 장비 칸 질의 이름이 공통·카테고리 필드와 겹친다: "
+                            + column.queryName());
                 }
             }
         }
-        return new Table(TABLE_PREFIX + category, category, columns, indexes, hints.retentionDays(category),
-                shadowed);
+        return new Table(TABLE_PREFIX + category, category, columns, indexes, hints.retentionDays(category));
     }
 
     /**
@@ -344,6 +362,14 @@ public final class StorageLayout {
             }
             keys.add(new RollupColumn(dimension, columnType(sources, dimension, decl), dimension, Optional.empty()));
         }
+        // 문자열 차원의 비교 키(EqualityKeys)도 롤업에 담는다. 키는 값의 함수라 행 수를 늘리지 않는다.
+        // 롤업에서 eq·in으로 거를 때 원본과 같은 규칙으로 비교하려고 둔다. field가 빈 열은 원천의 같은 이름 열을 옮긴다.
+        for (String dimension : decl.dimensions()) {
+            String keyName = dimension + EqualityKeys.KEY_SUFFIX;
+            if (sources.stream().allMatch(t -> t.keyColumn(dimension).isPresent())) {
+                keys.add(new RollupColumn(keyName, columnType(sources, keyName, decl), "", Optional.empty()));
+            }
+        }
 
         List<RollupColumn> metrics = new ArrayList<>();
         metrics.add(new RollupColumn(COUNT_COLUMN, "SimpleAggregateFunction(sum, UInt64)", "",
@@ -375,6 +401,7 @@ public final class StorageLayout {
             StoredColumn column = source.column(field).orElseThrow(() -> new IllegalArgumentException(
                     "rollup." + decl.name() + ": " + source.name() + "에 없는 필드: " + field));
             if (column.source() == Source.DEVICE_MAP || column.source() == Source.DEVICE_RAW_MAP
+                    || column.source() == Source.DEVICE_KEY_MAP
                     || column.source() == Source.RAW) {
                 throw new IllegalArgumentException("rollup." + decl.name() + ": 공통·카테고리 필드가 아니다: " + field);
             }
@@ -402,6 +429,12 @@ public final class StorageLayout {
             }
         }
         for (String category : hints.categories()) {
+            // 카테고리는 테이블마다 상수(ALIAS)다. 엔진은 리터럴만 접어 비교하므로 상수가 이미 비교 키 꼴이어야 한다.
+            String key = EqualityKeys.rule(hints.categoryField()).key(
+                    dev.clipsplatform.data.query.FieldValueType.STRING, category);
+            if (!key.equals(category)) {
+                throw new IllegalArgumentException("table.categories: 비교 키 꼴(" + key + ")이 아니다: " + category);
+            }
             if (!schemaCategories.contains(category)) {
                 throw new IllegalArgumentException("table.categories: 스키마에 필드가 있는 카테고리가 아니다: " + category);
             }
@@ -465,7 +498,8 @@ public final class StorageLayout {
 
     // 필드 이름은 DDL 식별자가 된다. 생성물이라도 꼴을 확인해 식별자 자리에 다른 SQL이 들어갈 여지를 없앤다.
     private static String identifier(String name) {
-        if (!IDENTIFIER.matcher(name).matches()) {
+        // "__"는 비교 키 컬럼 접미어(EqualityKeys.KEY_SUFFIX) 자리다. 필드 이름에 있으면 키 컬럼과 헷갈린다.
+        if (!IDENTIFIER.matcher(name).matches() || name.contains("__")) {
             throw new IllegalStateException("식별자로 쓸 수 없는 필드 이름: " + name);
         }
         return name;

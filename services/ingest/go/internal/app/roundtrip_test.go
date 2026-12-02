@@ -189,6 +189,14 @@ func TestLoggenRoundTrip(t *testing.T) {
 	if got := ch.query(t, "SELECT sum(event_count) FROM rollup_stats_1m"); got != fmt.Sprint(sent) {
 		t.Errorf("롤업 event_count %s ≠ %d", got, sent)
 	}
+
+	// 값 대조(F9 후속 2): 비교 키 컬럼, 장비 Map(dev.* 질의 이름), 비교 키 Map, 목록 값이 Journal 레코드와 같다.
+	// 행 수만 보면 커서 모드 writer가 필드를 놓쳐도(값이 NULL·빈 Map) 통과한다.
+	c := verifyStoredValues(t, ch, recs)
+	if c.modelKeys == 0 || c.modelKeyNulls == 0 || c.deviceStrings == 0 || c.deviceStrKeys == 0 ||
+		c.devDotNames == 0 || c.deviceLists == 0 {
+		t.Errorf("대조한 칸 종류 중 0인 것이 있다(증명하지 못함): %+v", c)
+	}
 }
 
 func waitForLong(t *testing.T, what string, d time.Duration, cond func() bool) {

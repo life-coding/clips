@@ -31,6 +31,7 @@ import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
+import dev.clipsplatform.data.store.clickhouse.ddl.EqualityKeys;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
 import dev.clipsplatform.data.store.clickhouse.ddl.StoredColumn;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
@@ -94,21 +95,6 @@ public final class ClickHouseEngine implements QueryEngine {
     /** 엔진 이름. {@code StoreWriterInfo.name}과 같다. */
     public static final String NAME = "clickhouse";
 
-    private static final Capabilities CAPABILITIES = new Capabilities(
-            Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
-                    "contains", "starts_with", "exists"),
-            Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-            Set.of("count", "distinct_count", "sum"),
-            Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
-            IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
-            IrSchema.SORT_MAX_ITEMS,
-            true,
-            true,
-            true,
-            true,
-            true,
-            true);
-
     private static final String CURSOR_FORMAT = "c1";
     private static final Duration PING_CACHE = Duration.ofSeconds(1);
     private static final Pattern READ_ROWS = Pattern.compile("\"read_rows\":\"(\\d+)\"");
@@ -119,6 +105,11 @@ public final class ClickHouseEngine implements QueryEngine {
     private final StorageLayout layout;
     private final FieldLocator locator;
     private final Map<String, StorageLayout.Table> tablesByCategory = new LinkedHashMap<>();
+    /**
+     * 할 수 있는 것. 필드별 제약(S3 {@code unsupportedFieldUses})은 스키마에서 만든다: 모듈마다 타입이 다른 장비 칸과
+     * 목록 칸은 한 컬럼으로 정렬·묶기·집계할 수 없다. 그 밖은 기준 구현과 같다.
+     */
+    private final Capabilities capabilities;
     private volatile long pingCheckedNanos;
     private volatile boolean pingOk;
 
@@ -131,6 +122,21 @@ public final class ClickHouseEngine implements QueryEngine {
         for (StorageLayout.Table table : layout.tables()) {
             tablesByCategory.put(table.category(), table);
         }
+        this.capabilities = new Capabilities(
+                Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
+                        "contains", "starts_with", "exists"),
+                Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
+                Set.of("count", "distinct_count", "sum"),
+                Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
+                IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
+                IrSchema.SORT_MAX_ITEMS,
+                true,
+                true,
+                true,
+                true,
+                true,
+                true,
+                locator.unsupportedFieldUses());
     }
 
     /**
@@ -151,7 +157,7 @@ public final class ClickHouseEngine implements QueryEngine {
 
     @Override
     public Capabilities capabilities() {
-        return CAPABILITIES;
+        return capabilities;
     }
 
     @Override
@@ -516,12 +522,15 @@ public final class ClickHouseEngine implements QueryEngine {
                 continue;
             }
             Location source = locator.locate(rollup.sources().get(0), column.field()).get(0);
+            // 롤업에 같은 차원의 비교 키 열이 있으면 원본과 같은 규칙으로 비교한다(StorageLayout.buildRollup).
+            String keyColumn = column.name() + EqualityKeys.KEY_SUFFIX;
+            boolean hasKey = rollup.keyColumns().stream().anyMatch(c -> c.name().equals(keyColumn));
             columns.put(column.field(), List.of(new Location(column.name(), null, source.type(),
-                    column.type().contains("Nullable"), false, List.of())));
+                    column.type().contains("Nullable"), false, List.of(), source.rule(), hasKey ? keyColumn : null)));
         }
         if (!columns.containsKey("category")) {
             columns.put("category", List.of(new Location("category", null, FieldValueType.STRING, false, true,
-                    List.of())));
+                    List.of(), EqualityKeys.rule("category"), null)));
         }
         return columns;
     }
@@ -675,16 +684,21 @@ public final class ClickHouseEngine implements QueryEngine {
         for (FilterNode node : conjuncts) {
             if (node instanceof FilterNode.Compare c && c.compareOp() == dev.clipsplatform.data.query.ir.CompareOp.EQ
                     && locator.canonical(c.field()).equals("category") && c.value().type() == LiteralType.STRING) {
-                return Set.of(c.value().stringValue());
+                return Set.of(categoryKey(c.value().stringValue()));
             }
             if (node instanceof FilterNode.In in && locator.canonical(in.field()).equals("category")
                     && in.values().stream().allMatch(v -> v.type() == LiteralType.STRING)) {
                 Set<String> values = new LinkedHashSet<>();
-                in.values().forEach(v -> values.add(v.stringValue()));
+                in.values().forEach(v -> values.add(categoryKey(v.stringValue())));
                 return values;
             }
         }
         return Set.of();
+    }
+
+    /** category 리터럴을 필드 collation으로 접는다. 테이블의 카테고리 이름은 이미 키 꼴이다(StorageLayout이 검사). */
+    private static String categoryKey(String literal) {
+        return EqualityKeys.rule("category").key(FieldValueType.STRING, literal);
     }
 
     private static void collectFields(FilterNode node, Set<String> out) {
@@ -939,9 +953,6 @@ public final class ClickHouseEngine implements QueryEngine {
                     for (int i = 0; i < count; i++) {
                         String key = in.readString();
                         Object value = readMapValue(in, map);
-                        if (table != null && table.shadowedDeviceNames().contains(key)) {
-                            continue; // 같은 이름의 컬럼이 이긴다.
-                        }
                         FieldValueType type = locator.deviceType(moduleId, key).orElse(mapType(map));
                         emit(row, projection, key, type, value);
                     }

@@ -3,7 +3,10 @@ package dev.clipsplatform.data.store.clickhouse.writer;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.Modules;
 import dev.clipsplatform.data.schema.Parsers;
+import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
+import dev.clipsplatform.data.store.clickhouse.ddl.EqualityKeys;
 
 /**
  * 장비 고유 field_id → (모듈, 칸 이름, Map). 스키마 생성물({@code Parsers})에서 만든다.
@@ -21,10 +24,18 @@ final class DeviceFields {
     private static final int MAX_SPAN = 1 << 20;
 
     /**
-     * @param raw  true면 변환 실패 원문(device_raw)이고 {@code map}은 쓰지 않는다
-     * @param type 칸의 표준 타입. raw면 STRING
+     * @param name  Map 키. 칸의 질의 이름({@code Parsers.Column.queryName}, A5 — 겹치는 칸은 {@code dev.<이름>})
+     * @param raw   true면 변환 실패 원문(device_raw)이고 {@code map}은 쓰지 않는다
+     * @param type  칸의 표준 타입. raw면 STRING
+     * @param rule  문자열 비교 규칙(EqualityKeys). 문자열이 아니면 쓰지 않는다
+     * @param fold  비교 키 방식. {@code NONE}이면 키를 저장하지 않는다
      */
-    record Slot(int moduleId, String name, DeviceMap map, FieldIds.FieldType type, boolean raw) {
+    record Slot(int moduleId, String name, DeviceMap map, FieldIds.FieldType type, boolean raw,
+            StringEquality rule, EqualityKeys.Fold fold) {
+
+        FieldValueType valueType() {
+            return EqualityKeys.valueType(type);
+        }
     }
 
     private final Slot[] slots;
@@ -48,11 +59,18 @@ final class DeviceFields {
             for (Parsers.Column column : Parsers.columnsOf(module.id())) {
                 // 매핑된 칸(mapped)은 공통·카테고리 필드로 옮겨지므로 장비 고유 번호로 오지 않는다. 그래도 오면
                 // 그 이름으로 저장한다 — 값을 버리지 않는다.
-                put(slots, column.fieldId(), new Slot(module.id(), column.name(),
-                        DeviceMap.forType(column.type()), column.type(), false));
+                StringEquality rule = EqualityKeys.rule(column.queryName());
+                FieldValueType valueType = EqualityKeys.valueType(column.type());
+                // 매핑된 칸(mapped)은 공통·카테고리 필드로 옮겨져 장비 고유 이름으로 질의되지 않는다(이름이 별칭이면
+                // 별칭이 이긴다). 비교 키를 두지 않는다 — Go writer(D1)와 같은 규칙이다(columns.json device_fields[].key).
+                boolean text = !column.mapped() && (valueType == FieldValueType.STRING || valueType == FieldValueType.COUNTRY
+                        || valueType == FieldValueType.STRING_LIST);
+                put(slots, column.fieldId(), new Slot(module.id(), column.queryName(),
+                        DeviceMap.forType(column.type()), column.type(), false, rule,
+                        text ? EqualityKeys.fold(rule, valueType) : EqualityKeys.Fold.NONE));
                 if (column.rawFieldId() > 0) {
-                    put(slots, column.rawFieldId(), new Slot(module.id(), column.name(), null,
-                            FieldIds.FieldType.STRING, true));
+                    put(slots, column.rawFieldId(), new Slot(module.id(), column.queryName(), null,
+                            FieldIds.FieldType.STRING, true, rule, EqualityKeys.Fold.NONE));
                 }
             }
         }

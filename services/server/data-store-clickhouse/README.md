@@ -56,7 +56,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 | 멱등성 | `idempotent = true`. ① 같은 배치 재전송: 결정적 `insert_deduplication_token`(`스트림:테이블:첫 offset:끝 offset:행 수`) + MV까지 중복 제거. ② 재시작: 첫 write에서 그 배치 첫 offset 이후 이미 들어간 offset을 찾아 건너뛴다(`duplicatesSkipped` 지표) |
 | 남는 틈 | insert 도중 프로세스가 죽어 원본 파트만 들어가고 MV(롤업)는 못 들어간 경우, 재시작 뒤 원본은 건너뛰므로 그 행은 롤업에서 빠진다(ClickHouse가 원본·MV를 한 트랜잭션으로 묶지 않는다) |
 | 거절(PARTIAL) | 카테고리 없는 모듈(`no_category_table`), 타입 불일치·모르는 필드·같은 필드 두 번, Int32 넘침, IP 길이, event_time이 recv_time 기준 미래 상한 초과 또는 보관 기간보다 오래됨(`event_time_out_of_range`) |
-| RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다 |
+| RETRY | 연결·서버 오류 전부. 재시도 상한은 런너가 지킨다. 실패마다 **경고 로그** 한 줄(원인 이름, HTTP 상태, ClickHouse 오류 코드·이름, 테이블, 행 수, 테이블·배치 첫 offset)과 **원인별 카운터**(`insertErrorsByCause`: `ch_<오류 이름>`·`http_<상태>`·`timeout`·`connect`, 종류 상한 64 + `other`). 서버 메시지 본문은 찍지 않는다 — 넣은 행의 일부가 섞일 수 있다. 자격 증명은 요청 헤더에만 있다 |
 | 목록 필드 | `dev_str_list`·`dev_i64_list`에 넣는다. 값은 `FieldCursor`의 크기·인덱스 접근자(C4)로 읽어 목록 객체를 만들지 않는다 |
 | 보관 | `applyRetention`: 마지막 날이 보관 기간보다 오래된 일 파티션을 **한 번에 하나** `DROP PARTITION`하고 남았으면 `more`. TTL은 그 뒤의 안전망 |
 | 할당 | 레코드마다 객체를 만들지 않는다: 재사용 RowBinary 버퍼, field_id 배열 색인, `CharSequence`를 바로 UTF-8로 |
@@ -74,10 +74,22 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 ### capability
 
 기준 구현과 같다(모든 필터 op·집계 kind·지표 op, 간격 14종, 정확한 distinct, 대소문자 구분 부분 일치, `hasRollups = true`, `storesRaw = true`, 커서 페이징).
-대신 다음은 실행 시점에 `unsupported-capability`로 거절한다:
+필드별 제약은 `unsupportedFieldUses`(S3)로 **미리 신고**한다(스키마에서 만든다, `FieldLocator.unsupportedFieldUses`):
 
-- 모듈마다 타입이 다른 장비 칸(H2의 15개 — `reason` 등)으로 **정렬·차원·지표**. 필터(`eq`·`exists`·…)에는 쓸 수 있다(타입별 Map을 모두 본다)
-- 목록 필드를 차원으로
+- 모듈마다 타입이 다른 장비 칸(H2의 15개 — `reason` 등)과 목록 칸(`mitre_attack`·`cwe`·`capec`): `sort`·`dimension`·`metric`.
+  한 컬럼으로 정렬·묶기·집계할 수 없어서다. 필터(`eq`·`exists`·…)에는 쓸 수 있다(타입별 Map을 모두 본다)
+- 신고를 건너뛴 호출이 와도 실행 시점에 `unsupported-capability`로 거절한다
+
+### 문자열 같음 (H5 collation)
+
+`eq`·`ne`·`in`(목록 원소 포함)은 `fields.StringEquality`를 따른다. writer가 저장한 비교 키(값과 다를 때만,
+schema/ddl/clickhouse/README.md "비교 키")와 같은 함수로 접은 리터럴을 비교한다: `ifNull(<필드>__key, <필드>) = ?`,
+장비 칸은 `if(mapContains(dev_str_key, 이름), dev_str_key[이름], dev_str[이름]) = ?`. 롤업도 차원의 `<차원>__key`를
+담아 같은 규칙으로 거른다. `category` 리터럴은 같은 규칙으로 접어 테이블을 고른다.
+
+인덱스: 키가 필요 없는 필드(`cs` 식별자 `session_id`·`attack_id`)는 값 그대로 비교하므로 bloom 인덱스가 그대로 쓰인다.
+`ci` 문자열에는 원래 같음용 인덱스가 없었다(ngram·token은 부분 일치용). 필요해지면 `ifNull(<필드>__key, <필드>)`에 bloom을
+걸 수 있다 — 측정(I1) 뒤에 정한다.
 
 ### Q1~Q12
 
@@ -104,6 +116,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 - **IP 정렬(검색 정렬 키)**: IPv6 값끼리·IPv4끼리는 같지만, `::1` 같은 작은 IPv6와 IPv4의 순서는 기준 구현(IPv4 먼저)과 다를 수 있다. 필터의 순서 비교는 같다.
 - **근사 고유값**: `approximate: true`면 uniq(롤업 포함)를 쓰고 컬럼에 `approximate = true`를 적는다. 기준 구현은 정확한 값을 센다.
 - **별칭**: 이름을 원 필드로 풀어 찾는다. 기준 구현은 레코드에 그 이름이 있어야 한다.
+- **문자열 같음**: 같다(저장한 키와 Java 규칙). 부분 일치(`contains`·`starts_with`)는 collation이 아니라 노드의 `case_sensitive`를 따르고, ASCII 밖 바늘은 `lowerUTF8`로 훑는다 — Java와 특수 대소문자 글자에서 다를 수 있다(H5 범위 밖, 남은 문제).
 - 결과 행에 `tenant_id`와 `dev_raw`(변환 실패 원문)는 내지 않는다.
 
 ## 4. 지표 (`/internal/metrics`로 옮길 값)
@@ -112,7 +125,8 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 
 | ops-metrics.yaml | 출처 |
 |---|---|
-| `stages[store_insert]` | `writer.metrics()`: `insertsTotal`, `insertErrors`, `rowsWritten`, `bytesSent`, `rejected`, `duplicatesSkipped` |
+| `stages[store_insert]` | `writer.metrics()`: `insertsTotal`, `insertErrors`, `insertErrorsByCause`, `rowsWritten`, `bytesSent`, `rejected`, `duplicatesSkipped` |
+| `stages[store_insert]` 지연 p50·p95·p99 | `writer.metrics()`: `insertLatencyP50Millis`·`P95`·`P99` — 테이블 하나의 insert 요청 왕복(성공만), 최근 표본 4096개. 표본이 없으면 -1 |
 | `consumers[store]` lag | `runner.metrics()`: `lagRecords`, `lagSeconds` |
 | `io.store_disk_used_bytes`, `io.store_merges_running`, `io.bytes_per_event` | `writer.storageStats()` (system.parts·system.merges) |
 | `io.retention_delete_active` | `writer.metrics().retentionDeleteActive()` |

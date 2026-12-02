@@ -30,11 +30,18 @@ public record StoredColumn(String name, String type, Source source, int fieldId,
         FLAGS,
         /** 공통·카테고리 필드({@code Field}). 값이 없으면 NULL. */
         FIELD,
+        /** {@code fieldId} 문자열 필드의 비교 키({@link EqualityKeys}). 키가 값과 다를 때만 넣고, 같거나 값이 없으면 NULL. */
+        FIELD_KEY,
         /** 넣지 않는다. 테이블마다 상수인 ALIAS 컬럼이다. */
         ALIAS,
         /** 장비 고유 필드. 값 타입에 맞는 {@link DeviceMap}에 칸 이름을 키로 넣는다. */
         DEVICE_MAP,
-        /** 변환에 실패해 원래 문자열로 남긴 값(device_raw 계층). 칸 이름을 키로 넣는다. */
+        /**
+         * 장비 고유 문자열·문자열 목록의 비교 키 Map({@link DeviceMap#STR_KEY_COLUMN}·{@link DeviceMap#STR_LIST_KEY_COLUMN}).
+         * 키가 값과 다른 칸만 넣는다. 목록은 원소 하나라도 다르면 원소 전체의 키 목록을 넣는다.
+         */
+        DEVICE_KEY_MAP,
+        /** 변환에 실패해 원래 문자열로 남긴 값(device_raw 계층). 칸의 질의 이름을 키로 넣는다. */
         DEVICE_RAW_MAP,
         /** {@code JournalRecord.raw}. 원본 바이트. */
         RAW

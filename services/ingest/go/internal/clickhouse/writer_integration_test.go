@@ -46,7 +46,7 @@ func itConfig() Config {
 	}
 }
 
-// resetTestDatabase는 clips_d에 DDL을 적용하고 원본·롤업 테이블을 비운다.
+// resetTestDatabase는 clips_d의 테이블을 지우고 지금 DDL로 다시 만든 뒤 원본·롤업 테이블을 비운다.
 func resetTestDatabase(t testing.TB, root string) *Writer {
 	t.Helper()
 	w, err := New(itConfig())
@@ -58,6 +58,15 @@ func resetTestDatabase(t testing.TB, root string) *Writer {
 		t.Fatal(err)
 	}
 	ctx := context.Background()
+	// DDL이 바뀌면 IF NOT EXISTS로는 기존 테이블이 따라가지 않는다(schema/ddl/clickhouse/README.md
+	// "DDL이 바뀌었을 때"). clips_d 안에서만 drop.sql로 지우고 다시 만든다.
+	drop, err := os.ReadFile(filepath.Join(root, "schema", "ddl", "clickhouse", "drop.sql"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if derr := w.EnsureSchema(ctx, string(drop)); derr != nil {
+		t.Fatal(derr)
+	}
 	if derr := w.EnsureSchema(ctx, string(ddl)); derr != nil {
 		t.Fatal(derr)
 	}

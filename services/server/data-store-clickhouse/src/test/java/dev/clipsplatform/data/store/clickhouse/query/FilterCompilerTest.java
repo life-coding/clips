@@ -31,8 +31,34 @@ class FilterCompilerTest {
     void stringEqualityIsParameterizedAndNullSafe() throws Exception {
         Compiled c = compile("log_traffic",
                 "{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"x' OR 1=1 --\"}}");
-        assertEquals("(ifNull(isNotNull(`action`) AND `action` = {p0:String}, 0))", c.sql());
-        assertEquals(Map.of("p0", "x\\' OR 1=1 --"), c.params());
+        // action은 ci: 저장된 비교 키(없으면 값)와 접은 리터럴을 비교한다(H5, EqualityKeys).
+        assertEquals("(ifNull(isNotNull(`action`) AND ifNull(`action__key`, `action`) = {p0:String}, 0))", c.sql());
+        assertEquals(Map.of("p0", "x\\' or 1=1 --"), c.params());
+    }
+
+    @Test
+    void caseSensitiveIdentifierComparesTheValueSoBloomApplies() throws Exception {
+        Compiled c = compile("log_traffic",
+                "{\"op\":\"eq\",\"field\":\"session_id\",\"value\":{\"type\":\"string\",\"value\":\"Sess-A\"}}");
+        assertEquals("(ifNull(isNotNull(`session_id`) AND `session_id` = {p0:String}, 0))", c.sql());
+        assertEquals(Map.of("p0", "Sess-A"), c.params());
+    }
+
+    @Test
+    void countryUsesItsKeyColumn() throws Exception {
+        Compiled c = compile("log_traffic",
+                "{\"op\":\"eq\",\"field\":\"src_country\",\"value\":{\"type\":\"country\",\"value\":\"CN\"}}");
+        assertEquals("(ifNull(isNotNull(`src_country`) AND ifNull(`src_country__key`, `src_country`) = {p0:String}, 0))",
+                c.sql());
+    }
+
+    @Test
+    void ciDeviceStringUsesTheKeyMap() throws Exception {
+        Compiled c = compile("log_threat",
+                "{\"op\":\"eq\",\"field\":\"dev.attack_id\",\"value\":{\"type\":\"string\",\"value\":\"UUID-X\"}}");
+        assertEquals("(ifNull(mapContains(`dev_str`, {p2:String}) AND if(mapContains(`dev_str_key`, {p0:String}), "
+                + "`dev_str_key`[{p0:String}], `dev_str`[{p0:String}]) = {p1:String}, 0))", c.sql());
+        assertEquals(Map.of("p0", "dev.attack_id", "p1", "uuid-x", "p2", "dev.attack_id"), c.params());
     }
 
     @Test

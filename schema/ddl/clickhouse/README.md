@@ -8,7 +8,8 @@ D1(Go)·E1(Java)·F9(Java)의 writer가 **같은 테이블**에 넣는다.
 | `storage.properties` | 저장소 쪽 선택: LowCardinality, 보조 인덱스, 롤업 차원·지표, 보관 기간 | 예 |
 | `create.sql` | 만들기. 원본 테이블 → 롤업 테이블 → MV 순서 | **아니다 — 생성물** |
 | `drop.sql` | 지우기. MV → 롤업 → 원본 순서 | **아니다 — 생성물** |
-| `columns.json` | 컬럼 대장: 컬럼마다 Journal 레코드의 어디에서 오는지 | **아니다 — 생성물** |
+| `columns.json` | 컬럼 대장: 컬럼마다 Journal 레코드의 어디에서 오는지, 장비 칸의 질의 이름·비교 키 방식 | **아니다 — 생성물** |
+| `equality-keys.json` | 비교 키 시험 벡터(Java `StringEquality`가 만든 [입력, 키]). 다른 언어 writer가 같은 키를 만드는지 대조한다 | **아니다 — 생성물** |
 
 ## 1. 만드는 방법
 
@@ -42,6 +43,19 @@ HTTP 인터페이스는 **요청 하나에 문 하나**만 받는다. 생성물�
 
 **다른 흐름의 DB에 `drop.sql`을 돌리지 않는다**(AGENTS.md §6).
 
+### DDL이 바뀌었을 때 — 기존 데이터는 다시 만든다
+
+생성물이 바뀌면(컬럼 추가·Map 키 규칙 변경) 이미 만든 테이블은 따라가지 않는다(`IF NOT EXISTS`). PoC에서는
+**`drop.sql` → `create.sql`로 다시 만들고 데이터를 다시 넣는다**(Journal을 처음부터 다시 소비: `consumers/store.offset`을
+되돌린다). 마이그레이션(`ALTER TABLE … ADD COLUMN`)은 두지 않았다.
+
+F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`·`dev_str_list_key` 컬럼 추가, 롤업의 `<차원>__key`
+열 추가(정렬 키가 바뀐다), 장비 Map 키가 원래 칸 이름에서 **질의 이름**(`dev.*`)으로. 이전 DDL로 넣은 데이터는
+`dev.*` 이름으로 찾히지 않고 대소문자 비교도 값으로만 하므로 다시 만들어야 한다.
+흐름별 DB(`clips_d`·`clips_e`·`clips_f`·`clips_h`)도 같다. 통합 테스트는 시작할 때 자기 DB에서 `drop.sql` → `create.sql`을
+돌리므로 따라온다(D1 Go `resetTestDatabase`, E1 `LoggenRoundTripTest`, F9 `ClickHouseIt.recreate`). 운영 중인 프로세스
+(`data.store.clickhouse.create_ddl`)는 `IF NOT EXISTS`만 하므로 직접 다시 만들어야 한다.
+
 ## 3. 테이블
 
 | 테이블 | 엔진 | 내용 |
@@ -72,13 +86,17 @@ HTTP 인터페이스는 **요청 하나에 문 하나**만 받는다. 생성물�
 | `header` | `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` | 레코드 헤더 그대로. 정수는 `record.proto`의 폭(UInt32·UInt64), 시각은 `DateTime64(6, 'UTC')`(epoch 마이크로초) |
 | `schema_version`, `flags` | 같은 이름 | 레코드 헤더 |
 | `field` | 공통·카테고리 필드 | `field_id`가 같은 `Field`의 값. **없으면 NULL** (빈 값과 가른다 — IR §3.1·§3.3) |
+| `field_key` | `<필드>__key` (ci 문자열·country) | 그 필드 값의 **비교 키**. 키가 값과 다를 때만 넣고, 같거나 값이 없으면 NULL (아래 "비교 키") |
 | `alias` | `category` | 넣지 않는다. 테이블마다 상수 |
 | `device_map` | `dev_str` … `dev_i64_list` | 장비 고유 필드. 아래 |
-| `device_raw_map` | `dev_raw` | 변환에 실패해 원래 문자열로 남은 값(`Parsers.Column.rawFieldId`). 키는 칸 이름 |
+| `device_key_map` | `dev_str_key`, `dev_str_list_key` | 장비 문자열·문자열 목록의 비교 키. 키가 값과 다른 칸만 (아래) |
+| `device_raw_map` | `dev_raw` | 변환에 실패해 원래 문자열로 남은 값(`Parsers.Column.rawFieldId`). 키는 칸의 질의 이름 |
 | `raw` | `raw` | `JournalRecord.raw` |
 
 **장비 고유 필드 (`field_id` ≥ 100000).** `Parsers.columnsOf(module_id)`에서 `fieldId`가 같은 칸을 찾아,
-그 칸의 **이름을 키로**, 값의 타입에 맞는 Map에 넣는다(`columns.json`의 `device_maps`).
+그 칸의 **질의 이름(`queryName`)을 키로**, 값의 타입에 맞는 Map에 넣는다. 칸마다의 대응은 `columns.json`의
+`device_fields`(`query_name`, `source_name` = 원래 칸 이름, `map`, `key`)에 있다. 공통·카테고리·헤더 이름과 겹치는
+칸의 질의 이름은 `dev.<원래 이름>`이다(A5, schema/README.md §4) — 그래서 Map 키가 컬럼 이름과 겹치지 않는다.
 
 | Map | 표준 타입 | Journal oneof |
 |---|---|---|
@@ -99,9 +117,28 @@ HTTP 인터페이스는 **요청 하나에 문 하나**만 받는다. 생성물�
 **IP**는 IPv4도 `IPv6` 컬럼에 IPv4-mapped(`::ffff:a.b.c.d`)로 넣는다. 그래서 장비가 IPv4-mapped IPv6 주소를
 16바이트로 보낸 경우 IPv4와 구분되지 않는다(IR §3.7과 다른 유일한 경우, 실제 장비 로그에서는 드물다).
 
-**가려지는 이름(`shadowed_device_names`).** 장비 칸 이름이 그 테이블의 공통·카테고리 필드와 같은 경우다
-(지금 traffic의 `tx_bytes` 등 4개, threat의 `device_id`). 값은 Map에 저장되지만 같은 이름의 질의는
-컬럼으로 풀린다(이름 해석 순서: 공통·카테고리 > 별칭 > 장비 고유, schema/README.md §7).
+**비교 키 (H5 collation).** 문자열 `eq`·`ne`·`in`은 필드의 collation을 따른다(`ci`는 대소문자 무시, `country`는
+`cs` + ASCII 대문자 정규화, 식별자 `session_id`·카테고리 `attack_id`는 `cs`). 규칙은 data-query의
+`fields.StringEquality` 하나다. writer는 `StringEquality.key(값)`을 만들어 **값과 다를 때만** 저장한다:
+
+| 자리 | 저장 |
+|---|---|
+| 공통·카테고리 필드 | `<필드>__key` (Nullable). 키가 필요 없는 필드(`cs`이고 정규화 없음 — `session_id` 등)에는 컬럼이 없다 |
+| 장비 문자열(`dev_str`) | `dev_str_key[질의 이름] = 키` |
+| 장비 문자열 목록(`dev_str_list`) | 원소 하나라도 키가 다르면 `dev_str_list_key[질의 이름] = 원소 전체의 키 목록` |
+
+`columns.json`의 `device_fields[].key`가 그 칸의 방식이다: `none`(키 없음), `lower`(ci), `upper_ascii`(country), `other`.
+엔진은 `ifNull(<필드>__key, <필드>) = 키(리터럴)`로 비교한다.
+
+왜 질의에서 `lowerUTF8`로 접지 않는가: ClickHouse의 대소문자 함수는 Java `toLowerCase(Locale.ROOT)`와 ASCII 밖에서
+다르다(Kelvin 기호 `K`(U+212A) → Java `k`, `İ`(U+0130) → Java `i̇`). 그렇게 하면 기준 구현과 결과가 갈린다.
+키를 값과 다를 때만 저장하므로 대부분의 값(소문자 라벨, 숫자 식별자)은 NULL 표지 비용뿐이다.
+Go writer(D1, `services/ingest/go/internal/clickhouse`)는 같은 규칙을 Go로 옮겨 같은 키를 넣는다(`equality.go`).
+어긋나지 않는지는 Go 테스트가 지킨다: `TestEqualityKeysMatchJava`(이 디렉터리의 `equality-keys.json` 대조),
+`TestDeviceFieldsMatchLedger`(장비 칸의 질의 이름·키 방식을 `columns.json`과 대조), `TestColumnsMatchLedger`(insert 컬럼).
+매핑된 칸(`mapped`)은 장비 고유 이름으로 질의되지 않으므로(공통 필드로 옮겨진다) 키를 두지 않는다 — 두 writer가 같다.
+Go 이식의 한계: Java의 어말 시그마 규칙은 단어 경계를 BreakIterator로 찾는데, Go는 "글자·숫자·결합 문자가 아닌 글자"로
+근사한다. 문장부호가 단어 안에 든 그리스어에서만 다를 수 있다.
 
 **카테고리가 없는 레코드**(PoC 10개 모듈 밖)는 들어갈 테이블이 없다. writer는 그 레코드를
 `PARTIAL` + `rejected`로 돌려준다(조용히 버리지 않는다, store-writer §5).
