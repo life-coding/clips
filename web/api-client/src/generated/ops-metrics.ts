@@ -351,7 +351,10 @@ export interface components {
             recv_to_searchable_p95_ms?: components["schemas"]["Millis"];
             store_insert_p99_ms?: components["schemas"]["Millis"];
         };
-        /** 리스너 */
+        /**
+         * 리스너
+         * @description 요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다.
+         */
         Listener: components["schemas"]["ListenerSpec"] & {
             counters?: components["schemas"]["ListenerCounters"];
             error?: string | null;
@@ -400,7 +403,14 @@ export interface components {
          * @enum {string}
          */
         ListenerProtocol: "udp" | "tcp" | "tls" | "http";
-        /** 리스너 설정 */
+        /**
+         * 리스너 설정
+         * @description 리스너를 만들 때 보내는 값이다. `Listener`가 `allOf`로 더 쓰므로
+         *     **일부러 열어 둔다** — 가지 안에서 닫으면 형제 가지가 더한 속성(`id`, `status` 등)을
+         *     거절해 만족 불가능한 스키마가 된다. 닫는 일은 잎 스키마가 맡는다
+         *     (`unevaluatedProperties: false`).
+         *
+         */
         ListenerSpec: {
             /**
              * @description 바인드 주소. 생략하면 모든 인터페이스.

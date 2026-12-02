@@ -32,14 +32,16 @@ export function useRequest<A extends unknown[], T>(
   const inFlight = useRef<AbortController | null>(null);
   const mounted = useRef(true);
 
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // 마운트될 때마다 다시 세운다. StrictMode(개발 모드)는 마운트 → 정리 → 마운트를 한 번 더 돌리므로,
+    // 정리에서 내린 값을 여기서 되돌리지 않으면 그 뒤의 응답을 모두 버리고 `pending`이 영영 풀리지 않는다.
+    mounted.current = true;
+    return () => {
       mounted.current = false;
       // 떠날 때 진행 중인 요청을 끊는다. 응답이 와도 쓸 곳이 없다.
       inFlight.current?.abort();
-    },
-    [],
-  );
+    };
+  }, []);
 
   const run = useCallback(
     async (...args: A): Promise<void> => {

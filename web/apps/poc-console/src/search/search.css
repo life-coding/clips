@@ -1,0 +1,326 @@
+/*
+ * 검색 화면 배치 (docs/ui/search.md §2). 토큰은 design-system/tokens.css의 것만 쓴다.
+ * 왼쪽(범위·필드) | 가운데(질의·히스토그램·결과) | 오른쪽(행 상세, 고른 때만).
+ */
+
+.search-layout {
+  display: grid;
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.search-layout--detail {
+  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(280px, 360px);
+}
+
+.search-side,
+.search-main {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.search-count {
+  color: var(--text-secondary);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.search-chiprow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.search-toggle {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  padding: 2px var(--space-2);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.search-toggle[aria-pressed='true'] {
+  background: var(--surface-sunken);
+  border-color: var(--series-1);
+  font-weight: 600;
+}
+
+.search-filter {
+  width: 100%;
+  margin: var(--space-2) 0;
+}
+
+.search-tree,
+.search-tree ul,
+.search-fieldlist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-tree {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.search-tree ul {
+  padding-left: var(--space-4);
+}
+
+.search-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 1px 0;
+}
+
+.search-tree__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+}
+
+.search-tree__caret,
+.search-iconbutton,
+.search-chip__action,
+.search-fieldgroup__head,
+.search-field__name {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+
+.search-iconbutton {
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.search-iconbutton:hover,
+.search-chip__action:hover {
+  color: var(--text-primary);
+}
+
+.search-fieldgroup__head {
+  width: 100%;
+  text-align: left;
+  font-weight: 600;
+  padding: var(--space-1) 0;
+}
+
+.search-fieldlist {
+  max-height: 320px;
+  overflow: auto;
+}
+
+.search-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+}
+
+.search-field__icon {
+  flex: none;
+  width: 24px;
+  text-align: center;
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.search-field__name {
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--font-mono);
+}
+
+.search-popover {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  padding: var(--space-2);
+  margin: var(--space-1) 0 var(--space-2);
+  font-size: 12px;
+}
+
+.search-popover__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  margin-bottom: var(--space-1);
+}
+
+.search-popover__note {
+  margin: var(--space-1) 0;
+}
+
+.search-popover__values {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+}
+
+.search-popover__values li {
+  display: grid;
+  /* 1줄: 값 | 건수 | 비율, 2줄: 비율 막대 | 포함 | 제외 */
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: 3px 0;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.search-popover__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-popover__bar {
+  height: 6px;
+  background: var(--grid-line);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.search-popover__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--series-1);
+}
+
+.search-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 999px;
+  padding: 1px var(--space-1) 1px var(--space-2);
+  font-size: 12px;
+  font-family: var(--font-mono);
+  background: var(--surface-1);
+  max-width: 100%;
+}
+
+.search-chip > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-chip--scope {
+  background: var(--surface-sunken);
+}
+
+.search-chip--exclude {
+  border-color: var(--status-critical);
+}
+
+.search-chip--off {
+  opacity: 0.5;
+  text-decoration: line-through;
+}
+
+.search-sent {
+  margin: var(--space-2) 0 0;
+  font-size: 11px;
+  color: var(--text-secondary);
+  word-break: break-all;
+}
+
+.search-examples summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.search-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: 12px;
+}
+
+.search-results tbody tr {
+  cursor: pointer;
+}
+
+.search-results__row--selected {
+  background: var(--surface-sunken);
+  outline: 1px solid var(--series-1);
+}
+
+.search-detail {
+  position: sticky;
+  top: var(--space-4);
+  max-height: calc(100vh - 2 * var(--space-4));
+  overflow: auto;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  padding: var(--space-3);
+  font-size: 12px;
+}
+
+.search-detail__title {
+  font-size: 12px;
+  font-weight: 600;
+  margin: var(--space-3) 0 var(--space-1);
+  color: var(--text-secondary);
+}
+
+.search-detail__list {
+  margin: 0;
+}
+
+.search-detail__item {
+  display: grid;
+  grid-template-columns: minmax(0, 120px) minmax(0, 1fr);
+  gap: var(--space-2);
+  padding: 2px 0;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.search-detail__item dt {
+  font-family: var(--font-mono);
+  color: var(--text-secondary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.search-detail__item dd {
+  margin: 0;
+  word-break: break-all;
+}
+
+.search-detail__actions {
+  margin-left: var(--space-1);
+}
+
+.search-detail__raw {
+  white-space: pre-wrap;
+  word-break: break-all;
+  background: var(--surface-sunken);
+  padding: var(--space-2);
+  border-radius: var(--radius-sm);
+  font-size: 11px;
+  margin: 0;
+}

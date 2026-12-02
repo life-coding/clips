@@ -14,13 +14,10 @@ import {
   LISTENERS,
   LOADGEN_RUNNING,
   LOADGEN_STOPPED,
-  LUCENE_SEARCH_RESPONSE,
-  SEARCH_RESPONSE,
   SNAPSHOT,
   STATS_RESPONSE,
 } from './fixtures.ts';
 import { MonitorPage } from '../pages/MonitorPage.tsx';
-import { SearchPage } from '../pages/SearchPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
 import { IngestPage } from '../pages/IngestPage.tsx';
 
@@ -131,145 +128,7 @@ describe('모니터링 화면', () => {
   });
 });
 
-describe('로그 검색 화면', () => {
-  const handlers = [
-    route('/api/v1/logs/fields', 'GET', () => ({
-      schema_version: 1,
-      fields: [
-        { name: 'event_time', type: 'timestamp', tier: 'common' },
-        { name: 'src_ip', type: 'ip', tier: 'common' },
-        { name: 'signature', type: 'string', tier: 'category', category: 'threat' },
-      ],
-      page: { has_more: false, next_cursor: null },
-    })),
-    route('/api/v1/logs/search', 'POST', (body) => {
-      const request = body as { engine?: string };
-      return request.engine === 'lucene' ? LUCENE_SEARCH_RESPONSE : SEARCH_RESPONSE;
-    }),
-    route('/api/v1/query/compare', 'POST', () => ({
-      results_match: false,
-      mismatch_reason: '행 수가 다르다: clickhouse 2, lucene 1',
-      compare_mode: 'rows',
-      engines: [
-        {
-          engine: 'clickhouse',
-          status: 'ok',
-          took_ms: 12,
-          scanned_rows: 125_000,
-          returned_rows: 2,
-          truncated: false,
-          from_rollup: null,
-          problem: null,
-        },
-        {
-          engine: 'lucene',
-          status: 'ok',
-          took_ms: 5,
-          // Lucene은 스캔 행 수를 모른다.
-          scanned_rows: null,
-          returned_rows: 1,
-          truncated: false,
-          from_rollup: null,
-          problem: null,
-        },
-      ],
-      request_id: 'test-1',
-    })),
-  ];
-
-  it('검색하면 응답 시간·스캔 행 수·엔진을 결과 위에 보여준다', async () => {
-    mockFetch(handlers);
-    const { getByText } = render(<SearchPage />);
-    await act(async () => {
-      getByText('검색').click();
-    });
-    await waitFor(() => expect(screen.getByText('엔진 ClickHouse')).toBeTruthy());
-    expect(screen.getByText('12 ms')).toBeTruthy();
-    expect(screen.getByText('125,000')).toBeTruthy();
-  });
-
-  it('Lucene을 고르면 스캔 행 수가 "모른다"로 나온다', async () => {
-    mockFetch(handlers);
-    render(<SearchPage />);
-    await act(async () => {
-      screen.getByRole('button', { name: 'Lucene' }).click();
-    });
-    await act(async () => {
-      screen.getByText('검색').click();
-    });
-    await waitFor(() => expect(screen.getByText('엔진 Lucene')).toBeTruthy());
-    // 스캔 행 자리에 "모른다" 설명이 붙는다. 0으로 적지 않는다.
-    const scanned = screen.getByTitle('엔진이 이 값을 모른다 (0이 아니다)');
-    expect(scanned.textContent).toContain('—');
-  });
-
-  it('비교 모드는 두 엔진 결과와 일치 여부를 나란히 보여준다', async () => {
-    mockFetch(handlers);
-    render(<SearchPage />);
-    await act(async () => {
-      screen.getByRole('button', { name: '양쪽 비교' }).click();
-    });
-    await act(async () => {
-      screen.getByText('검색').click();
-    });
-    await waitFor(() => expect(screen.getByText('결과 불일치')).toBeTruthy());
-    expect(screen.getByText('행 수가 다르다: clickhouse 2, lucene 1')).toBeTruthy();
-    // 가장 빠른 엔진을 표시한다 — 이 응답에서는 lucene(5ms)이 clickhouse(12ms)보다 빠르다.
-    expect(screen.getByText(/Lucene \(가장 빠름\)/)).toBeTruthy();
-  });
-
-  it('로그 값을 HTML로 해석하지 않는다', async () => {
-    mockFetch(handlers);
-    const { container, getByText } = render(<SearchPage />);
-    await act(async () => {
-      getByText('검색').click();
-    });
-    await waitFor(() => expect(screen.getByText('엔진 ClickHouse')).toBeTruthy());
-    // 적대적 값이 태그로 만들어지지 않았다.
-    expect(container.querySelector('img')).toBeNull();
-    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
-    // 로그의 URL로 링크를 만들지 않는다.
-    expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
-  });
-
-  it('DSL 파싱 오류의 열 위치를 그대로 보여준다', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async (input: string | URL | Request) => {
-        const url = typeof input === 'string' ? input : input.toString();
-        if (url.includes('/logs/fields')) {
-          return new Response(
-            JSON.stringify({ fields: [], page: { has_more: false, next_cursor: null } }),
-            { status: 200, headers: { 'Content-Type': 'application/json' } },
-          );
-        }
-        return new Response(
-          JSON.stringify({
-            type: 'urn:problem:data.query.dsl-parse-error',
-            title: '검색 DSL을 해석할 수 없다',
-            status: 400,
-            detail: 'AND 뒤에 조건이 없다',
-            errors: [{ reason: '조건이 와야 한다', column: 18 }],
-          }),
-          { status: 400, headers: { 'Content-Type': 'application/problem+json' } },
-        );
-      }),
-    );
-    render(<SearchPage />);
-    await act(async () => {
-      screen.getByText('검색').click();
-    });
-    await waitFor(() => expect(screen.getByText('검색 DSL을 해석할 수 없다')).toBeTruthy());
-    expect(screen.getByText(/18번째 열/)).toBeTruthy();
-  });
-
-  it('예제 질의 버튼이 Q1~Q12를 싣는다', () => {
-    mockFetch(handlers);
-    render(<SearchPage />);
-    expect(screen.getByRole('button', { name: /^Q1 recent-logs$/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /^Q12 session-trace$/ })).toBeTruthy();
-  });
-});
+// 로그 검색 화면은 search.test.tsx에 있다(J2에서 화면이 바뀌었다).
 
 describe('통계 화면', () => {
   const handlers = [
