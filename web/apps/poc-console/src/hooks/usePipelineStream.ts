@@ -6,6 +6,8 @@
  *   마지막 값을 계속 그리지 않기 위해서다 (ops-metrics.yaml 스트림 §끊김).
  * - `history`는 클라이언트가 누적한 "최근 5분"이다. **새로고침하면 사라진다**
  *   (미결정 O2: 서버 측 이력 조회가 없다).
+ * - `instance`를 주면 추이는 **그 instance의 행으로만** 쌓는다(S4: ingest-go·ingest-java를 합산하지 않는다).
+ *   instance가 바뀌면 추이를 비운다 — 두 프로세스의 값을 한 선에 잇지 않기 위해서다. `snapshot`은 거르지 않는다.
  * - 부작용: `EventSource` 하나를 연다. **정리 함수에서 반드시 닫는다** — 안 닫으면 화면을
  *   옮길 때마다 연결이 쌓인다 (docs/coding-rules.md §3: SSE 정리).
  */
@@ -15,6 +17,7 @@ import {
   appendGap,
   appendPoint,
   emptyHistory,
+  focusInstance,
   getPipelineSnapshot,
   isKnown,
   subscribePipeline,
@@ -86,12 +89,22 @@ export interface PipelineStreamResult {
   readonly error: unknown;
 }
 
-export function usePipelineStream(windowSeconds = HISTORY_WINDOW_SECONDS): PipelineStreamResult {
+export function usePipelineStream(
+  instance: string | null = null,
+  windowSeconds = HISTORY_WINDOW_SECONDS,
+): PipelineStreamResult {
   const [snapshot, setSnapshot] = useState<PipelineSnapshot | null>(null);
   const [state, setState] = useState<StreamState>('connecting');
   const [history, setHistory] = useState<History>(() => emptyHistory(windowSeconds));
   const [error, setError] = useState<unknown>(null);
   const since = useRef<number | null>(null);
+  // 구독을 다시 열지 않고 최신 instance를 읽는다. 바뀌면 추이를 새로 시작한다.
+  const instanceRef = useRef(instance);
+  useEffect(() => {
+    if (instanceRef.current === instance) return;
+    instanceRef.current = instance;
+    setHistory(emptyHistory(windowSeconds));
+  }, [instance, windowSeconds]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -119,7 +132,10 @@ export function usePipelineStream(windowSeconds = HISTORY_WINDOW_SECONDS): Pipel
           since.current ??= Date.now();
           const t = Date.parse(next.collected_at) / 1000;
           if (!Number.isFinite(t)) return;
-          setHistory((current) => appendPoint(current, { t, values: toHistoryValues(next) }));
+          setHistory((current) => appendPoint(current, {
+            t,
+            values: toHistoryValues(focusInstance(next, instanceRef.current)),
+          }));
         },
         onState: (next) => {
           setState(next);

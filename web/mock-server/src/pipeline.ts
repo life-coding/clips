@@ -11,7 +11,7 @@
  * - tmpfs 사용률이 임계치를 넘으면 `spill_active`가 켜진다.
  */
 import type { OpsMetricsComponents } from '@web/api-client';
-import { DEVICE_TYPE_DICTIONARY, MODULE_DICTIONARY } from './log-store.ts';
+import { dictionary } from './catalog.ts';
 
 type PipelineSnapshot = OpsMetricsComponents['schemas']['PipelineSnapshot'];
 type ProcessStatus = OpsMetricsComponents['schemas']['ProcessStatus'];
@@ -48,8 +48,52 @@ export interface PipelineInput {
   readonly incomingEps: number;
   /** 리스너별 수치. 수신 묶음의 원천이다. */
   readonly listeners: readonly ListenerCounters[];
-  /** 수집 상태를 강제로 바꿀 때 (시나리오). */
+  /** 수집 상태를 강제로 바꿀 때 (시나리오). 키는 `process` 또는 `process/instance`. */
   readonly processStatusOverrides: Readonly<Record<string, CollectStatus>>;
+  /**
+   * ingest를 여러 개 띄운 구성(S4, 언어 스파이크의 `go`·`java`). 비어 있으면 ingest 하나이고 `instance`를 생략한다.
+   * 둘 이상이면 ingest의 행(프로세스 상태, 단계, 자원)을 instance마다 따로 낸다 — server는 합산하지 않는다(S4 규칙 4).
+   */
+  readonly ingestInstances: readonly string[];
+}
+
+/**
+ * 모니터링 분포 표. 검색 쪽과 같은 스키마 사전(schema/gen/json/dictionaries.json)에서 고른다.
+ * 실제 server의 `by_device_type[].label`도 같은 사전에서 오므로 이름이 어긋나지 않는다.
+ * 사전에서 앞의 몇 개만 쓴다 — 분포의 비율을 보이기 위한 것이지 모든 코드를 흉내 내려는 것이 아니다.
+ */
+const DEVICE_TYPE_SHARES = [0.52, 0.31, 0.17] as const;
+const MODULE_SHARES = [0.44, 0.22, 0.14, 0.12, 0.08] as const;
+
+interface CodeLabel {
+  readonly code: number;
+  readonly label: string | null;
+}
+
+function dictionaryHead(name: string, count: number): readonly CodeLabel[] {
+  const entries = dictionary(name)?.entries ?? [];
+  return entries.slice(0, count).map((entry) => ({
+    code: Number(entry.code),
+    label: entry.display_name ?? entry.label ?? null,
+  }));
+}
+
+const DEVICE_TYPE_TABLE = dictionaryHead('device_type', DEVICE_TYPE_SHARES.length);
+// 범주가 정해진(검색 범위에 나오는) 모듈만 쓴다. 범주 없는 모듈은 수신 분포에 보일 이유가 적다.
+const MODULE_TABLE = (dictionary('module_id')?.entries ?? [])
+  .filter((entry) => entry.category != null)
+  .slice(0, MODULE_SHARES.length)
+  .map((entry) => ({ code: Number(entry.code), label: entry.display_name ?? entry.label ?? null }));
+
+/** ingest의 행을 instance마다 복제한다. 하나뿐이면 그대로 둔다(규칙 1: `instance` 생략). */
+function perIngestInstance<T extends { readonly process?: string | null }>(
+  rows: readonly T[],
+  instances: readonly string[],
+): T[] {
+  if (instances.length < 2) return [...rows];
+  return rows.flatMap((row) =>
+    row.process === 'ingest' ? instances.map((instance) => ({ ...row, instance })) : [row],
+  );
 }
 
 interface SimState {
@@ -157,7 +201,7 @@ export class PipelineSimulator {
     const spillActive = s.journalBytesUsed >= TMPFS_TOTAL_BYTES * SPILL_THRESHOLD_RATIO * 0.999;
     const backpressure = s.storeQueueDepth > 0;
 
-    const processes = this.processStatuses(nowMs, input.processStatusOverrides);
+    const processes = this.processStatuses(nowMs, input.processStatusOverrides, input.ingestInstances);
     const luceneOff = statusOf(processes, 'store-lucene') !== 'ok';
 
     const stages: StageMetrics[] = [
@@ -349,26 +393,26 @@ export class PipelineSimulator {
       },
       ingest: {
         listeners: [...input.listeners],
-        by_device_type: DEVICE_TYPE_DICTIONARY.map((entry, at) => ({
+        by_device_type: DEVICE_TYPE_TABLE.map((entry, at) => ({
           device_type: entry.code,
           label: entry.label,
-          events_total: Math.round(s.receivedEvents * [0.52, 0.31, 0.17][at]!),
-          eps: Number((incoming * [0.52, 0.31, 0.17][at]!).toFixed(1)),
+          events_total: Math.round(s.receivedEvents * DEVICE_TYPE_SHARES[at]!),
+          eps: Number((incoming * DEVICE_TYPE_SHARES[at]!).toFixed(1)),
         })),
-        by_module: MODULE_DICTIONARY.map((entry, at) => ({
+        by_module: MODULE_TABLE.map((entry, at) => ({
           module_id: entry.code,
           label: entry.label,
-          events_total: Math.round(s.receivedEvents * [0.44, 0.22, 0.14, 0.12, 0.08][at]!),
-          eps: Number((incoming * [0.44, 0.22, 0.14, 0.12, 0.08][at]!).toFixed(1)),
+          events_total: Math.round(s.receivedEvents * MODULE_SHARES[at]!),
+          eps: Number((incoming * MODULE_SHARES[at]!).toFixed(1)),
         })),
-        // 분포가 잘렸는지 알려준다. 사전의 항목 수와 같으면 잘리지 않았다는 뜻이다.
-        top_n_limit: Math.max(DEVICE_TYPE_DICTIONARY.length, MODULE_DICTIONARY.length),
+        // 분포가 잘렸는지 알려준다. 표의 행 수와 같으면 잘리지 않았다는 뜻이다.
+        top_n_limit: Math.max(DEVICE_TYPE_TABLE.length, MODULE_TABLE.length),
         unregistered_devices: 2,
         quarantined_events_total: Math.round(s.quarantined),
         parse_failed_total: Math.round(s.parseFailed),
         parse_partial_total: Math.round(s.parsePartial),
       },
-      stages,
+      stages: perIngestInstance(stages, input.ingestInstances),
       journal: {
         streams: [
           {
@@ -383,7 +427,7 @@ export class PipelineSimulator {
         ],
       },
       consumers,
-      resources,
+      resources: perIngestInstance(resources, input.ingestInstances),
       io: {
         journal_write_bytes_per_sec: parseEps * BYTES_PER_EVENT,
         journal_write_iops: Math.round(parseEps / 1024),
@@ -420,8 +464,17 @@ export class PipelineSimulator {
         took_p50_ms: null,
         took_p95_ms: null,
         rejected_total: 0,
+        // 첫 바이트 뒤에 끊은 응답(S4). 목은 스트리밍 중 실패를 만들지 않으므로 0이다 — 모르는 값(null)과 다르다.
+        stream_aborted_total: 0,
         by_engine: [
-          { engine: 'clickhouse', available: true, qps: 0, took_p50_ms: null, took_p95_ms: null },
+          {
+            engine: 'clickhouse',
+            available: true,
+            qps: 0,
+            took_p50_ms: null,
+            took_p95_ms: null,
+            stream_aborted_total: 0,
+          },
           // 안 띄운 엔진은 available: false다. qps 0과 구분된다.
           {
             engine: 'lucene',
@@ -429,6 +482,7 @@ export class PipelineSimulator {
             qps: luceneOff ? null : 0,
             took_p50_ms: null,
             took_p95_ms: null,
+            stream_aborted_total: luceneOff ? null : 0,
           },
         ],
       },
@@ -438,6 +492,7 @@ export class PipelineSimulator {
   private processStatuses(
     nowMs: number,
     overrides: Readonly<Record<string, CollectStatus>>,
+    ingestInstances: readonly string[],
   ): ProcessStatus[] {
     const startedAt = new Date(this.state.startedAtMs).toISOString();
     const collectedAt = new Date(nowMs).toISOString();
@@ -451,11 +506,16 @@ export class PipelineSimulator {
       { process: 'server', runtime: 'jvm', status: 'ok' },
     ];
 
-    return base.map((entry) => {
-      const status = overrides[entry.process] ?? entry.status;
+    return perIngestInstance(base, ingestInstances).map((entry) => {
+      const instance = 'instance' in entry ? (entry.instance as string) : undefined;
+      const status =
+        (instance === undefined ? undefined : overrides[`${entry.process}/${instance}`]) ??
+        overrides[entry.process] ??
+        entry.status;
       const collecting = status === 'ok';
       return {
         process: entry.process,
+        ...(instance === undefined ? {} : { instance }),
         status,
         runtime: entry.runtime,
         collected_at: collecting ? collectedAt : null,

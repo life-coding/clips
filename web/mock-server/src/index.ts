@@ -5,6 +5,7 @@
  * pnpm --filter @web/mock-server start            # 기본 포트 8787
  * MOCK_PORT=9000 pnpm --filter @web/mock-server start
  * MOCK_DOWN=store-clickhouse,journal pnpm ... start   # 수집 실패 상황 재현
+ * MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm ... start   # ingest 둘(S4)
  * ```
  *
  * 실행 방법과 시나리오는 web/README.md에도 적혀 있다.
@@ -60,7 +61,25 @@ function readPort(raw: string | undefined): number {
   return port;
 }
 
-const scenario = readScenario(process.env['MOCK_DOWN']);
+/**
+ * `MOCK_INGEST_INSTANCES`를 ingest instance 목록으로 바꾼다 (S4 언어 스파이크 재현).
+ * 예: `MOCK_INGEST_INSTANCES=go,java`. 비우면 ingest 하나(instance 생략).
+ */
+function readIngestInstances(raw: string | undefined): readonly string[] {
+  if (raw === undefined) return [];
+  const names = raw.split(',').map((name) => name.trim()).filter((name) => name.length > 0);
+  for (const name of names) {
+    if (!/^[a-z][a-z0-9-]{0,63}$/.test(name)) {
+      throw new Error(`MOCK_INGEST_INSTANCES의 이름이 올바르지 않다: ${name.slice(0, 64)}`);
+    }
+  }
+  return [...new Set(names)];
+}
+
+const scenario = {
+  ...readScenario(process.env['MOCK_DOWN']),
+  ingestInstances: readIngestInstances(process.env['MOCK_INGEST_INSTANCES']),
+};
 const running = await startMockServer({
   port: readPort(process.env['MOCK_PORT']),
   host: process.env['MOCK_HOST'] ?? DEFAULT_HOST,

@@ -184,3 +184,31 @@ describe('/internal/metrics는 목에 없다', () => {
     expect(response.status).toBe(404);
   });
 });
+
+describe('리스너 instance 인자 (ops-metrics.yaml ListenerInstance, S4)', () => {
+  it('ingest가 둘이면 instance 없이 추가하면 400, 있으면 201이고 행에 instance가 있다', async () => {
+    const multi = await startMockServer({
+      port: 0,
+      host: '127.0.0.1',
+      scenario: { processStatusOverrides: {}, ingestInstances: ['go', 'java'] },
+    });
+    try {
+      const url = `http://127.0.0.1:${multi.port}/api/v1/ops/listeners`;
+      const body = JSON.stringify({ protocol: 'udp', port: 15514 });
+      const headers = { 'Content-Type': 'application/json' };
+      const missing = await fetch(url, { method: 'POST', headers, body });
+      expect(missing.status).toBe(400);
+      expect(((await missing.json()) as { type: string }).type).toBe('urn:problem:common.bad-request');
+
+      const created = await fetch(`${url}?instance=go`, { method: 'POST', headers, body });
+      expect(created.status).toBe(201);
+      const listener = (await created.json()) as { id: string; process: string; instance: string };
+      expect([listener.process, listener.instance]).toEqual(['ingest', 'go']);
+
+      const removed = await fetch(`${url}/${listener.id}?instance=go`, { method: 'DELETE' });
+      expect(removed.status).toBe(204);
+    } finally {
+      await multi.close();
+    }
+  });
+});

@@ -17,6 +17,7 @@ import {
   STAGE_LABELS,
   STREAM_STATE_LABELS,
   brokenProcesses,
+  focusInstance,
   formatBytes,
   formatBytesPerSec,
   formatFlag,
@@ -27,6 +28,8 @@ import {
   hasAnyValue,
   isCollecting,
   isKnown,
+  multiInstanceNames,
+  processId,
   toSeriesData,
   type History,
   type PipelineSnapshot,
@@ -43,18 +46,47 @@ import {
   type StatusTone,
   type TableRow,
 } from '@web/design-system';
+import { useState } from 'react';
 import { HISTORY_SERIES, usePipelineStream } from '../hooks/usePipelineStream.ts';
 
 /** tmpfs 사용률 경고선. spec/journal/segment-format.md §2.1의 spill 임계치와 같다. */
 const TMPFS_WARN_RATIO = 0.7;
 
 export function MonitorPage() {
-  const { snapshot, state, history, since, error } = usePipelineStream();
-  const live = snapshot !== null;
+  const [picked, setPicked] = useState<string | null>(null);
+  const [instances, setInstances] = useState<readonly string[]>([]);
+  // 고른 값이 사라졌으면(그 프로세스를 내렸으면) 첫 번째로 돌아간다.
+  const instance = picked !== null && instances.includes(picked) ? picked : (instances[0] ?? null);
+  const { snapshot: full, state, history, since, error } = usePipelineStream(instance);
+  const live = full !== null;
+
+  // 같은 역할을 둘 이상 띄운 구성(ingest-go와 ingest-java, S4)이면 하나를 골라 그 행만 그린다.
+  // 단계도는 단계마다 한 칸이라 두 ingest를 겹쳐 그릴 수 없고, 합산은 명세가 금한다(S4 규칙 4).
+  // 끊긴 동안(full === null)은 목록을 유지한다. 비우면 다시 붙을 때 추이가 지워진다.
+  const names = full === null ? instances : multiInstanceNames(full);
+  if (JSON.stringify(names) !== JSON.stringify(instances)) setInstances(names);
+  const snapshot = full === null ? null : focusInstance(full, instance);
 
   return (
     <>
-      <StreamStatus state={state} since={since} snapshot={snapshot} />
+      <StreamStatus state={state} since={since} snapshot={full} />
+      {instances.length > 0 && (
+        <Card
+          title="인스턴스"
+          hint="같은 역할의 프로세스가 둘 이상 떠 있다. 아래 단계도·표·추이는 고른 instance의 값이다(합산하지 않는다). 바꾸면 추이를 새로 쌓는다."
+        >
+          <label className="ds-row" style={{ gap: 'var(--space-2)' }}>
+            instance
+            <select value={instance ?? ''} onChange={(event) => setPicked(event.target.value)}>
+              {instances.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </select>
+          </label>
+        </Card>
+      )}
       {isKnown(error) && <ProblemView error={error} />}
 
       <Card
@@ -108,7 +140,7 @@ function StreamStatus({
                   ? 'neutral'
                   : 'critical'
             }
-            label={`${process.process}: ${COLLECT_STATUS_LABELS[process.status]}`}
+            label={`${processId(process) ?? process.process}: ${COLLECT_STATUS_LABELS[process.status]}`}
             title={process.scrape_error ?? undefined}
           />
         ))}
@@ -117,7 +149,7 @@ function StreamStatus({
       {broken.length > 0 && (
         <p className="ds-card__hint" style={{ marginTop: 'var(--space-2)', marginBottom: 0 }}>
           {broken
-            .map((p) => `${p.process}(${COLLECT_STATUS_LABELS[p.status]})`)
+            .map((p) => `${processId(p) ?? p.process}(${COLLECT_STATUS_LABELS[p.status]})`)
             .join(', ')}
           의 지표는 비어 있다.
         </p>
@@ -218,9 +250,10 @@ function RateSection({
 function IngestSection({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
   const ingest = snapshot?.ingest;
   const listenerRows: readonly TableRow[] = (ingest?.listeners ?? []).map((listener) => ({
-    key: listener.id,
+    key: `${processId(listener) ?? ''}/${listener.id}`,
     values: {
       id: listener.id,
+      process: processId(listener),
       protocol: listener.protocol ?? null,
       port: listener.port ?? null,
       eps: formatNumber(listener.eps),
@@ -269,6 +302,7 @@ function IngestSection({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
       <DataTable
         columns={[
           { key: 'id', label: '리스너' },
+          { key: 'process', label: '프로세스' },
           { key: 'protocol', label: '프로토콜' },
           { key: 'port', label: '포트', numeric: true },
           { key: 'eps', label: 'EPS', numeric: true },
@@ -347,7 +381,7 @@ function MemorySection({
   const rows: readonly TableRow[] = (snapshot?.resources ?? []).map((resource) => ({
     key: `${resource.process}/${resource.instance ?? ''}`,
     values: {
-      process: resource.process,
+      process: processId(resource) ?? resource.process,
       runtime: resource.runtime ?? null,
       cpu_percent: resource.cpu_percent == null ? null : `${formatNumber(resource.cpu_percent)}%`,
       rss_bytes: resource.rss_bytes == null ? null : formatBytes(resource.rss_bytes),
