@@ -66,12 +66,13 @@ new QueryEngineRegistry(List.of(clickHouseEngine, lucene));
 | `durableNextOffset` | 버퍼형. `write`는 커밋된 위치를, `flush`(Lucene commit)가 올린 위치를 돌려준다. 런너가 이번 실행에서 넘겨준 위치보다 크게 알리지 않는다 |
 | `readAfterWrite` | false. 새로 고침(주기 또는 커밋) 뒤에 조회된다 |
 | 테넌트 | 문서마다 `_tenant`·`_site`(IntPoint). `tenant_id`는 질의 이름 공간에 두지 않는다 |
-| 거절(PARTIAL) | 스키마가 모르는 field_id, 스키마와 다른 값 타입, 한 레코드에 같은 이름 두 번, Lucene 용어 상한(32766바이트) 초과, **목록 필드(아래)** |
+| 거절(PARTIAL) | 스키마가 모르는 field_id, 스키마와 다른 값 타입, 한 레코드에 같은 이름 두 번, Lucene 용어 상한(32766바이트) 초과(목록 원소 포함) |
 | 보관 | `event_time < now - retention`을 질의로 지운다. 한 번에 끝나므로 `more=false`. `deletedBytes`는 **추정값**(색인 크기 × 지운 비율) |
 
-**목록 필드(`str_list`, `i64_list`) — 미지원(C4 대기):** Journal Java reader의 `FieldCursor`에 목록 접근자가 아직 없다.
-값을 버리고 넣으면 조용한 유실이므로 **레코드째 PARTIAL로 거절**한다(이유: `DocumentBuilder.LIST_UNSUPPORTED`).
-질의 쪽(필터·행 출력)은 목록 타입을 이미 다룬다. C4가 병합되면 `DocumentBuilder`의 `TODO(C4)`만 채운다.
+**목록 필드(`str_list`, `i64_list`):** C4의 `FieldCursor` 목록 접근자로 원소마다 읽어 `sl.<이름>`(문자열 용어)·`il.<이름>`(정수 점)과
+`lc.<이름>`(부분 일치)에 넣고, 원소 순서는 `_src`에 그대로 남긴다. 같음·`in`은 "원소 중 하나", 순서 비교는 언제나 거짓, 빈 목록도
+값이 있는 것(`exists` 참)이다 — 기준 구현과 같다(`InMemoryParityTest`). 정렬·집계는 미지원(doc values를 두지 않는다).
+Journal 전 구간은 `JournalListFieldTest`(C4 Java writer → C3 런너 → 원격 조회)가 본다.
 
 ## 조회 (`LuceneEngine` + `QueryServer`)
 
@@ -128,7 +129,7 @@ new QueryEngineRegistry(List.of(clickHouseEngine, lucene));
 | 1 | 문자열 순서: Lucene은 UTF-8 바이트 순서, 기준 구현은 Java UTF-16 순서. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다 |
 | 2 | 정렬에서 "값 없음"은 `Long.MIN_VALUE`·`-Infinity`로 둔다. 실제로 그 값을 가진 문서와는 offset 순서로 섞인다 |
 | 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json에 15개, 예: `direction`, `duration`, AIPS의 장비 칸 `device_id`): 필터는 모든 타입을 본다. 정렬·집계는 공통·카테고리 필드면 그 타입만 쓰고(이름 해석 순서, schema/README.md §7), 다른 이름은 미지원. **원격 스트림은 한 스트림에서 타입을 다시 선언할 수 없어(remote-query.yaml v0) 앞 행과 다른 타입의 값을 빼고 `warnings`에 적는다** — spec 결정 필요 |
-| 4 | AIPS `Aips_Event`의 장비 칸 `device_id`(string)는 헤더 `device_id`(int64)와 이름이 같아 한 레코드에 두 번 나온다 → 레코드 거절. 어차피 같은 모듈에 목록 칸이 있어 C4 전에는 거절된다 — 스키마(A) 결정 필요 |
+| 4 | AIPS `Aips_Event`의 장비 칸 `device_id`(string)는 헤더 `device_id`(int64)와 이름이 같아 한 레코드에 두 번 나온다 → 레코드 거절. 스키마 정리 중(A5) |
 
 ## 명령
 

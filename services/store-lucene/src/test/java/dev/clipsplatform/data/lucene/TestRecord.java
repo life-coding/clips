@@ -87,8 +87,19 @@ final class TestRecord implements StoredRecord {
             case BOOL -> MemoryValue.ofBool((Boolean) value);
             case IP -> new MemoryValue(FieldValueType.IP, IpAddress.parse(LuceneFields.ipText((byte[]) value)));
             case TIMESTAMP -> new MemoryValue(FieldValueType.TIMESTAMP, value);
-            case STRING_LIST, INT64_LIST -> throw new IllegalArgumentException("목록은 다루지 않는다");
+            case STRING_LIST -> MemoryValue.ofStringList(strings(value));
+            case INT64_LIST -> MemoryValue.ofInt64List(longs(value));
         };
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<String> strings(Object value) {
+        return (List<String>) value;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Long> longs(Object value) {
+        return (List<Long>) value;
     }
 
     private static Instant toInstant(long micros) {
@@ -155,7 +166,7 @@ final class TestRecord implements StoredRecord {
         return new Cursor(fields);
     }
 
-    /** Journal reader의 커서처럼 field_id 오름차순으로 훑는다. 목록 접근자는 없다(C4 전의 reader와 같다). */
+    /** Journal reader의 커서처럼 field_id 오름차순으로 훑는다. 목록은 크기·인덱스로 읽는다(store-writer.md §2). */
     private static final class Cursor implements FieldCursor {
 
         private final List<Field> fields;
@@ -213,6 +224,26 @@ final class TestRecord implements StoredRecord {
         @Override
         public long timestampMicrosValue() {
             return (Long) current().value();
+        }
+
+        @Override
+        public int stringListSize() {
+            return strings(current().value()).size();
+        }
+
+        @Override
+        public CharSequence stringListValue(int index) {
+            return CharBuffer.wrap(strings(current().value()).get(index));
+        }
+
+        @Override
+        public int int64ListSize() {
+            return longs(current().value()).size();
+        }
+
+        @Override
+        public long int64ListValue(int index) {
+            return longs(current().value()).get(index);
         }
     }
 

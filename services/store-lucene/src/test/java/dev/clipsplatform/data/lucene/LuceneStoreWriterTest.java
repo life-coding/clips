@@ -104,7 +104,7 @@ class LuceneStoreWriterTest {
             batch.add(TestRecord.builder(catalog, 1, 0, 1, "2026-11-30T23:00:00Z")
                     .raw(123_456_789, FieldType.STRING, "x").build());
             batch.add(TestRecord.builder(catalog, 2, 0, 1, "2026-11-30T23:00:00Z")
-                    .raw(Dataset.TAGS_ID, FieldType.STRING_LIST, List.of("a")).build());
+                    .set("tags", List.of("x".repeat(LuceneFields.MAX_TERM_BYTES + 1))).build());
             batch.add(TestRecord.builder(catalog, 3, 0, 1, "2026-11-30T23:00:00Z")
                     // bytes는 int64인데 문자열이 왔다.
                     .raw(dev.clipsplatform.data.schema.FieldIds.BYTES, FieldType.STRING, "100").build());
@@ -116,11 +116,37 @@ class LuceneStoreWriterTest {
             assertEquals(2, result.written());
             assertEquals(List.of(1L, 2L, 3L, 4L), result.rejected().stream().map(r -> r.offset()).toList());
             assertTrue(result.rejected().get(0).reason().contains("field_id"));
-            assertEquals(DocumentBuilder.LIST_UNSUPPORTED, result.rejected().get(1).reason());
+            assertTrue(result.rejected().get(1).reason().contains("tags"), "목록 원소도 용어 상한을 본다");
             assertTrue(result.rejected().get(2).reason().contains("bytes"));
             assertTrue(result.rejected().get(3).reason().contains("상한"));
             assertEquals(6, fixture.writer.flush().durableNextOffset());
             assertEquals(4, fixture.writer.recordsRejected());
+        }
+    }
+
+    @Test
+    @DisplayName("목록 필드(str_list·i64_list)가 있는 레코드를 거절하지 않고 넣고, 원소 순서 그대로 돌려준다 (C4 후)")
+    void storesListFields() throws Exception {
+        try (LuceneFixture fixture = new LuceneFixture(dir, catalog)) {
+            WriteResult result = fixture.writer.write(TestRecord.Batch.of(List.of(
+                    TestRecord.builder(catalog, 0, 0, 1, "2026-11-30T23:00:00Z")
+                            .set("tags", List.of("b", "a", "b", "")).set("codes", List.of(3L, -7L)).build(),
+                    TestRecord.builder(catalog, 1, 0, 1, "2026-11-30T23:00:01Z")
+                            .set("tags", List.of()).set("codes", List.of()).build())));
+            assertEquals(WriteStatus.OK, result.status());
+            assertEquals(2, result.written());
+            assertTrue(result.rejected().isEmpty());
+            fixture.writer.flush();
+            var query = dev.clipsplatform.data.query.ir.IrReader.readSearchQuery(
+                    dev.clipsplatform.data.query.json.Json.parse("{\"version\":\"v0\",\"time_range\":{"
+                            + "\"from\":\"2026-11-30T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},"
+                            + "\"sort\":[{\"field\":\"event_time\",\"order\":\"asc\"}],"
+                            + "\"fields\":[\"tags\",\"codes\"]}"), "/ir");
+            Results.Search rows = Results.search(fixture.engine, query, Results.context(0));
+            assertEquals(2, rows.rows().size());
+            assertTrue(rows.rows().get(0).contains("codes=INT64_LIST:[3, -7]"), rows.rows().get(0));
+            assertTrue(rows.rows().get(0).contains("tags=STRING_LIST:[b, a, b, ]"), rows.rows().get(0));
+            assertTrue(rows.rows().get(1).contains("codes=INT64_LIST:[]"), rows.rows().get(1));
         }
     }
 

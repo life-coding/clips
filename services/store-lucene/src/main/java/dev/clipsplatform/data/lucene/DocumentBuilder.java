@@ -9,7 +9,9 @@ import dev.clipsplatform.data.store.FieldType;
 import dev.clipsplatform.data.store.StoredRecord;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.document.DoubleField;
@@ -25,6 +27,8 @@ import org.apache.lucene.document.StringField;
 /**
  * 레코드를 문서로 만든다. 스레드 안전하지 않다(소비자 하나에 하나, store-writer.md §2).
  *
+ * <p>목록 값은 Journal Java reader의 목록 접근자(store-writer.md §2, C4)로 원소마다 읽는다.
+ *
  * <p>영구히 넣을 수 없는 레코드는 {@link RecordRejectedException}으로 알린다. 호출자가 PARTIAL로 신고한다
  * (store-writer.md §5). 조용히 필드를 빼고 넣지 않는다 — 빠진 값은 질의에서 "값 없음"과 구분되지 않는다.
  */
@@ -39,12 +43,6 @@ final class DocumentBuilder {
             super(reason);
         }
     }
-
-    /**
-     * 목록 필드 거절 이유. Journal Java reader의 {@code FieldCursor}에 목록 값 접근자가 아직 없다(store-writer.md §2에
-     * 정의, 구현은 C4). 값을 버리고 넣으면 조용한 유실이므로 레코드째 거절하고 PARTIAL로 신고한다.
-     */
-    static final String LIST_UNSUPPORTED = "목록 필드(str_list·i64_list)를 읽을 수 없다: Journal Java reader 미구현 (C4)";
 
     private final FieldCatalog catalog;
     private final StoredDocument.Writer source = new StoredDocument.Writer();
@@ -131,10 +129,8 @@ final class DocumentBuilder {
                         Field.Store.NO));
                 source.putIp(name, address);
             }
-            // TODO(C4): journal/java의 FieldCursor에 목록 접근자(stringListSize·stringListValue·int64ListSize·
-            //  int64ListValue, store-writer.md §2)가 생기면 sl./il. 필드와 _src 목록 값으로 넣는다. 질의 쪽
-            //  (FilterTranslator, StoredDocument)은 이미 목록 타입을 다룬다.
-            case STRING_LIST, INT64_LIST -> throw new RecordRejectedException(LIST_UNSUPPORTED);
+            case STRING_LIST -> addStringList(doc, name, cursor);
+            case INT64_LIST -> addLongList(doc, name, cursor);
         }
     }
 
@@ -157,6 +153,38 @@ final class DocumentBuilder {
     private void addLong(Document doc, String name, FieldValueType type, long value) throws IOException {
         doc.add(new LongField(LuceneFields.typed(type, name), value, Field.Store.NO));
         source.putLong(name, type, value);
+    }
+
+    /**
+     * 문자열 목록: 원소마다 {@code sl.<이름>} 용어(같음·in)와 {@code lc.<이름>}(부분 일치)를 넣는다. 정렬·집계용 doc
+     * values는 두지 않는다 — 목록의 정렬·집계는 미지원이다(LuceneEngine). 원소 순서는 {@code _src}에 그대로 남는다.
+     */
+    private void addStringList(Document doc, String name, FieldCursor cursor)
+            throws IOException, RecordRejectedException {
+        int size = cursor.stringListSize();
+        List<String> values = new ArrayList<>(size);
+        String field = LuceneFields.typed(FieldValueType.STRING_LIST, name);
+        for (int i = 0; i < size; i++) {
+            // 커서가 준 CharSequence는 다음 next()까지만 유효하다. 문자열로 복사한다.
+            String value = cursor.stringListValue(i).toString();
+            requireTermSize(name, value);
+            values.add(value);
+            doc.add(new StringField(field, value, Field.Store.NO));
+            doc.add(new StringField(LuceneFields.lower(name), LuceneFields.lowerCase(value), Field.Store.NO));
+        }
+        source.putStringList(name, values);
+    }
+
+    /** 정수 목록: 원소마다 {@code il.<이름>} 점(같음·in). doc values는 두지 않는다(위와 같은 이유). */
+    private void addLongList(Document doc, String name, FieldCursor cursor) throws IOException {
+        int size = cursor.int64ListSize();
+        long[] values = new long[size];
+        String field = LuceneFields.typed(FieldValueType.INT64_LIST, name);
+        for (int i = 0; i < size; i++) {
+            values[i] = cursor.int64ListValue(i);
+            doc.add(new LongPoint(field, values[i]));
+        }
+        source.putLongList(name, values);
     }
 
     private static void requireTermSize(String name, String value) throws RecordRejectedException {

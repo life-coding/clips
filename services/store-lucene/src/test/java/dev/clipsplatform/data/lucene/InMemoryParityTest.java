@@ -195,12 +195,28 @@ class InMemoryParityTest {
                 "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"severity\",\"value\":{\"type\":\"double\",\"value\":5.0}}}",
                 "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"lte\",\"field\":\"severity\",\"value\":{\"type\":\"double\",\"value\":-0.5}}}",
                 "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"flag\",\"value\":{\"type\":\"bool\",\"value\":false}}}",
+                // 목록: 같음·in은 "원소 중 하나", 순서 비교는 언제나 거짓, 빈 목록은 값이 있다(exists 참)
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"tags\",\"value\":{\"type\":\"string\",\"value\":\"scan\"}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"tags\",\"value\":{\"type\":\"string\",\"value\":\"\"}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"ne\",\"field\":\"tags\",\"value\":{\"type\":\"string\",\"value\":\"Scan\"}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"in\",\"field\":\"tags\",\"values\":[{\"type\":\"string\",\"value\":\"lateral\"},{\"type\":\"string\",\"value\":\"T1190\"}]}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"contains\",\"field\":\"tags\",\"value\":\"SCA\"}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"contains\",\"field\":\"tags\",\"value\":\"Sca\",\"case_sensitive\":true}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"starts_with\",\"field\":\"tags\",\"value\":\"t1\"}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"lt\",\"field\":\"tags\",\"value\":{\"type\":\"string\",\"value\":\"z\"}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"exists\",\"field\":\"tags\"}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"not\",\"node\":{\"op\":\"exists\",\"field\":\"codes\"}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"codes\",\"value\":{\"type\":\"int64\",\"value\":89}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"ne\",\"field\":\"codes\",\"value\":{\"type\":\"int64\",\"value\":89}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"in\",\"field\":\"codes\",\"values\":[{\"type\":\"int64\",\"value\":-1},{\"type\":\"int64\",\"value\":5}]}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"gt\",\"field\":\"codes\",\"value\":{\"type\":\"int64\",\"value\":0}}}",
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"codes\",\"value\":{\"type\":\"double\",\"value\":89.0}}}",
                 "{\"version\":\"v0\"," + range + ",\"sort\":[{\"field\":\"score\",\"order\":\"asc\"}]}");
     }
 
     @ParameterizedTest(name = "[{index}] {0}")
     @MethodSource("testFieldQueries")
-    @DisplayName("double·bool·다중 타입 이름: 기준 구현과 같다")
+    @DisplayName("double·bool·목록 필드: 기준 구현과 같다")
     void testFieldQuery(String ir) throws Exception {
         SearchQuery query = IrReader.readSearchQuery(Json.parse(ir), "/ir");
         ExecutionContext ctx = Results.context(Dataset.TENANT);

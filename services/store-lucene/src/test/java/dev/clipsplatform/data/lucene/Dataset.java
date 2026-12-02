@@ -26,8 +26,9 @@ final class Dataset {
     /** 같은 이름이 모듈마다 다른 타입인 경우(schema/README.md §7). 정렬·집계는 미지원이어야 한다. */
     static final int DUAL_STRING_ID = 900_003;
     static final int DUAL_INT_ID = 900_004;
-    /** 목록 필드. 정렬·집계는 미지원이어야 하고, Journal Java reader가 값을 주지 못하는 동안 저장은 거절된다(C4). */
+    /** 목록 필드(문자열·정수). 필터·행 출력은 기준 구현과 같아야 하고, 정렬·집계는 미지원이어야 한다. */
     static final int TAGS_ID = 900_005;
+    static final int CODES_ID = 900_006;
 
     private Dataset() {
     }
@@ -46,6 +47,7 @@ final class Dataset {
         fields.put(DUAL_STRING_ID, new FieldCatalog.FieldSpec("dual", FieldValueType.STRING));
         fields.put(DUAL_INT_ID, new FieldCatalog.FieldSpec("dual", FieldValueType.INT64));
         fields.put(TAGS_ID, new FieldCatalog.FieldSpec("tags", FieldValueType.STRING_LIST));
+        fields.put(CODES_ID, new FieldCatalog.FieldSpec("codes", FieldValueType.INT64_LIST));
         return FieldCatalog.of(fields);
     }
 
@@ -60,6 +62,7 @@ final class Dataset {
                 .set("dst_ip", "198.51.100.10").set("dst_port", 445).set("proto", 6).set("user", "alice")
                 .set("policy", "wan-to-dmz").set("bytes", 1500L).set("pkts", 12L)
                 .set("session_id", "0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44").set("score", 0.5).set("flag", true)
+                .set("tags", List.of("Scan", "lateral", "scan")).set("codes", List.of(89L, -1L))
                 .raw("deny tcp 203.0.113.45:51234 -> 198.51.100.10:445").build());
         records.add(TestRecord.builder(c, offset++, TENANT, SITE_HQ, "2026-11-30T23:20:00Z")
                 .recvTime("2026-11-30T23:20:01Z").device(12)
@@ -68,6 +71,8 @@ final class Dataset {
                 .set("dst_ip", "198.51.100.11").set("dst_port", 443).set("proto", 6).set("user", "alice")
                 .set("policy", "wan-to-dmz").set("bytes", 8000L).set("pkts", 40L)
                 .set("session_id", "0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44").set("score", 2.0).set("flag", false)
+                // 빈 목록: 값은 있다(exists 참)지만 어떤 원소와도 같지 않다.
+                .set("tags", List.of()).set("codes", List.of())
                 .build());
         // user가 없는 레코드. exists와 "없거나 다르다"(not + eq)를 가른다.
         records.add(TestRecord.builder(c, offset++, TENANT, SITE_BRANCH, "2026-11-30T23:30:00Z")
@@ -81,7 +86,8 @@ final class Dataset {
                 .set("category", "threat").set("action", "deny").set("severity", 8)
                 .set("src_ip", "203.0.113.200").set("src_country", "CN")
                 .set("dst_ip", "198.51.100.10").set("dst_port", 80).set("proto", 6)
-                .set("signature", "SQL Injection").set("bytes", 900L).build());
+                .set("signature", "SQL Injection").set("bytes", 900L)
+                .set("tags", List.of("T1190", "")).set("codes", List.of(89L)).build());
         records.add(TestRecord.builder(c, offset++, TENANT, SITE_HQ, "2026-11-30T22:35:00Z")
                 .recvTime("2026-11-30T22:35:03Z").device(11)
                 .set("category", "threat").set("action", "deny").set("severity", 9)
