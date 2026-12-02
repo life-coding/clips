@@ -79,6 +79,11 @@ tasks.withType<Test>().configureEach {
         },
     ).withPropertyName("goWriterLock").withPathSensitivity(PathSensitivity.RELATIVE)
 
+    // BatchMemoryTest(C6)가 런너 배치 메모리를 잴 대표 레코드로 골든 traffic_allow를 읽는다(읽기만 한다).
+    inputs.dir(rootProject.file("schema/golden/traffic_allow"))
+        .withPropertyName("goldenTrafficAllow")
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+
     // 테스트가 읽는 저장소 파일을 입력으로 알린다. 시스템 속성으로 넘긴 경로는 Gradle이
     // 입력으로 보지 않으므로, 없으면 record.proto나 픽스처만 바뀌었을 때 테스트가
     // UP-TO-DATE로 건너뛰어진다 — C2가 막으려는 "통과한 채로 어긋남"이 빌드 캐시에서 다시 생긴다.
