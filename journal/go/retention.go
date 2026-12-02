@@ -602,7 +602,7 @@ func copyFileAtomic(src, dst string) (int64, error) {
 		_ = os.Remove(tmp) //nolint:errcheck,gosec // 실패 정리. 원인 오류를 덮지 않는다
 		return 0, fmt.Errorf("%s 닫기 실패: %w", tmp, err)
 	}
-	if err := os.Rename(tmp, dst); err != nil { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
+	if err := replaceFile(tmp, dst); err != nil {
 		_ = os.Remove(tmp) //nolint:errcheck,gosec // 같음
 		return 0, fmt.Errorf("%s -> %s rename 실패: %w", tmp, dst, err)
 	}

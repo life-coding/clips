@@ -46,6 +46,9 @@ type RecordBatch struct {
 //
 // Fields는 field_id 오름차순이다. 값이 없는 필드는 들어 있지 않다.
 // Raw와 Fields의 바이트·문자열은 batch가 재사용하는 버퍼를 가리킬 수 있다.
+//
+// 런너가 커서 모드(Info.UsesFieldCursor)로 만든 레코드는 Fields가 nil이다. 필드는 Cursor()로 읽는다
+// (store-writer.md §3.1).
 type StoredRecord struct {
 	Offset          uint64
 	EventTimeMicros int64
@@ -59,6 +62,17 @@ type StoredRecord struct {
 	Flags           uint32
 	Raw             []byte
 	Fields          []Field
+
+	// 아래는 구현 전용이다(store-writer.md §3.1 "내보내지 않는 필드").
+
+	// encoded는 커서 모드에서 이 레코드의 protobuf 바이트(배치 arena)다. nil이면 Fields 모드다.
+	encoded []byte
+	// shared는 커서 모드에서 배치가 하나 가진 디코딩 버퍼다.
+	shared *cursorShared
+	// seq는 배치 안에서 이 레코드를 가리키는 번호다. shared에 지금 누가 풀려 있는지 가린다.
+	seq uint64
+	// cur는 Cursor()가 돌려주는 커서다. 레코드마다 하나를 재사용한다(할당 없음).
+	cur recordCursor
 }
 
 // Field는 field_id 하나와 그 값이다. Type이 어느 칸이 유효한지 정한다.
@@ -128,4 +142,35 @@ type Info struct {
 	ReadAfterWrite   bool
 	MaxBatchRecords  int
 	SupportedStreams []string
+
+	// UsesFieldCursor는 구현이 필드를 StoredRecord.Cursor()로만 읽는다는 신고다(store-writer.md §3.1).
+	// true면 런너가 Fields를 채우지 않는다(nil). false(기본값)면 지금처럼 Fields를 채운다 — 신고하지 않은
+	// 옛 구현이 빈 Fields를 조용히 받아 값을 잃지 않게 하는 장치다.
+	UsesFieldCursor bool
+}
+
+// FieldCursor는 레코드의 필드를 field_id 오름차순으로 하나씩 준다. 값이 없는 필드는 주지 않는다.
+// Java FieldCursor와 같은 값·같은 순서다. 동시 사용을 가정하지 않는다 (store-writer.md §3.1).
+type FieldCursor interface {
+	// Next는 다음 필드로 간다. 처음 부르면 첫 필드로 간다. 더 없으면 false.
+	Next() bool
+
+	// Field는 현재 필드다. Next가 true를 돌려준 뒤에만 부른다.
+	//
+	// 돌려준 *Field는 이 커서의 다음 Next까지 유효하다. 그 안의 Str·IP·StrList 바이트는 Write가
+	// 돌아갈 때까지 유효하다(Raw와 같은 규약). 보관하려면 복사한다.
+	Field() *Field
+}
+
+// Cursor는 이 레코드의 필드 커서를 돌려준다(store-writer.md §3.1).
+//
+// 런너가 커서 모드로 만든 레코드면 배치의 원본 바이트에서 필드를 그때 푼다. 그 밖의 레코드(Fields를
+// 채운 레코드, 테스트에서 손으로 만든 레코드)면 Fields를 차례로 준다.
+//
+// 같은 레코드에서 다시 부르면 처음부터 다시 훑는다 — 레코드마다 같은 커서를 되돌려 쓰므로, 한 레코드를
+// 커서 둘로 동시에 훑을 수 없다. 다른 레코드의 커서와 번갈아 써도 된다(바꿀 때마다 다시 푼다).
+// 할당하지 않는다.
+func (r *StoredRecord) Cursor() FieldCursor {
+	r.cur.reset(r)
+	return &r.cur
 }

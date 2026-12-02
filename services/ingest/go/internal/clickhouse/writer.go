@@ -105,6 +105,9 @@ type Writer struct {
 	firstOff map[*table]uint64
 	lastOff  map[*table]uint64
 	mapIdx   [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw
+	// fields는 지금 쓰는 레코드의 필드 사본이다(재사용). 런너가 커서 모드라 StoredRecord.Fields가 비어 있으므로
+	// Cursor()로 한 번 훑어 담는다(store-writer.md §3.1). 레코드 하나 크기만큼만 잡는다(C6 후속).
+	fields []store.Field
 
 	durable uint64 // 지금까지 지속시킨 끝(받은 마지막 NextOffset)
 	// resumeMax는 기동 시 테이블에 이미 들어 있던 가장 큰 journal_offset이다. 커밋된 offset 뒤로
@@ -139,7 +142,7 @@ func New(cfg Config) (*Writer, error) {
 // 재시작 뒤 겹침은 resumeMax로 거르므로 멱등이다.
 func (w *Writer) Info() store.Info {
 	return store.Info{Name: Name, Idempotent: true, ReadAfterWrite: true, MaxBatchRecords: maxBatchRecords,
-		SupportedStreams: []string{"received"}}
+		SupportedStreams: []string{"received"}, UsesFieldCursor: true}
 }
 
 // EnsureSchema는 create.sql을 문 하나씩 적용한다(모두 IF NOT EXISTS라 매번 돌려도 된다).
@@ -252,15 +255,22 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	b = putU32(b, rec.SchemaVersion)
 	b = putU32(b, rec.Flags)
 
+	// 필드는 Cursor()로 읽는다(Info.UsesFieldCursor). 아래는 field_id 오름차순 사본(w.fields)을 쓴다.
+	w.fields = w.fields[:0]
+	for c := rec.Cursor(); c.Next(); {
+		w.fields = append(w.fields, *c.Field())
+	}
+	fields := w.fields
+
 	// 공통·카테고리 컬럼: 레코드 필드와 컬럼 둘 다 field_id 오름차순이라 한 번 훑으며 맞춘다.
 	fi := 0
 	for _, col := range l.table.fields {
-		for fi < len(rec.Fields) && rec.Fields[fi].ID < col.fieldID {
+		for fi < len(fields) && fields[fi].ID < col.fieldID {
 			fi++
 		}
 		var f *store.Field
-		if fi < len(rec.Fields) && rec.Fields[fi].ID == col.fieldID {
-			f = &rec.Fields[fi]
+		if fi < len(fields) && fields[fi].ID == col.fieldID {
+			f = &fields[fi]
 		}
 		b = putNullableField(b, col, f)
 	}
@@ -269,8 +279,8 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	for i := range w.mapIdx {
 		w.mapIdx[i] = w.mapIdx[i][:0]
 	}
-	for i := range rec.Fields {
-		f := &rec.Fields[i]
+	for i := range fields {
+		f := &fields[i]
 		dc, ok := l.device(f.ID)
 		if !ok {
 			continue
@@ -290,7 +300,7 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 	for m := range w.mapIdx {
 		b = appendUvarint(b, uint64(len(w.mapIdx[m])))
 		for _, i := range w.mapIdx[m] {
-			f := &rec.Fields[i]
+			f := &fields[i]
 			dc, _ := l.device(f.ID)
 			b = putString(b, dc.name)
 			b = putDeviceValue(b, f)
