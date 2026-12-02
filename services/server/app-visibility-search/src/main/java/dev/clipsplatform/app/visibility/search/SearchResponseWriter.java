@@ -24,20 +24,25 @@ import java.nio.charset.StandardCharsets;
 final class SearchResponseWriter implements RowSink {
 
     private final JsonWriter writer;
+    private final Runnable beforeFirstRow;
     private long written;
 
     /**
-     * @param out 응답 본문이 쌓이는 곳. v0는 문자열 버퍼지만 HTTP 출력 스트림으로 바꿀 수 있게
-     *     {@code Appendable}로만 다룬다 (조립은 server/bootstrap의 일이다)
+     * @param out 응답 본문을 쓸 곳. HTTP 출력이면 행이 그대로 흘러 나간다({@link StreamingResponse})
+     * @param beforeFirstRow 첫 행을 쓰기 직전에 한 번 부른다. 응답(상태·헤더)을 확정하는 자리다
      */
-    SearchResponseWriter(Appendable out) {
+    SearchResponseWriter(Appendable out, Runnable beforeFirstRow) {
         this.writer = new JsonWriter(out);
+        this.beforeFirstRow = beforeFirstRow;
         writer.beginObject();
         writer.name("rows").beginArray();
     }
 
     @Override
     public boolean accept(ResultRow row) {
+        if (written == 0) {
+            beforeFirstRow.run();
+        }
         writeRow(row);
         written++;
         // 행 수 상한은 QueryExecutor가 적용한다. 여기서 또 세면 상한이 두 곳에 생긴다.

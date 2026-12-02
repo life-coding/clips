@@ -1,0 +1,62 @@
+// bootstrap: server 프로세스 조립과 실행 진입점 (흐름 H, 작업 H4).
+//
+// 설정 읽기 → 엔진 생성·등록 → QueryApi를 HTTP에 바인딩 → 기동. 계층의 맨 위에서 모두를 조립만 한다(ADR-0001).
+// HTTP는 JDK 내장 com.sun.net.httpserver + 가상 스레드다(H4 결정). 새 외부 의존성이 없다.
+
+plugins {
+    application
+}
+
+dependencies {
+    "implementation"(project(":services:server:app-visibility-search"))
+    "implementation"(project(":services:server:data-query"))
+    // ClickHouseEngine.create(props)가 조회 엔진 생성 지점이다(data-store-clickhouse README §1).
+    "implementation"(project(":services:server:data-store-clickhouse"))
+
+    // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만). data-store-clickhouse의 클래스가 이 애너테이션을 달고 있어서,
+    // 없으면 javac가 classfile 경고를 내고 -Werror로 실패한다. 런타임에는 들어가지 않는다. 같은 버전을 쓴다.
+    "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+    "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+
+    // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/ops-metrics.yaml을 읽어 /internal/metrics 응답 모양을
+    // 대조한다. app-visibility-search와 같은 버전이다. 제품 코드는 YAML을 읽지 않는다.
+    "testImplementation"("org.yaml:snakeyaml:2.3")
+}
+
+application {
+    mainClass.set("dev.clipsplatform.bootstrap.ServerMain")
+    // 제품명은 배포물에만 쓴다(ADR-0008).
+    applicationName = "clips-server"
+}
+
+// 개발 실행: ./gradlew :services:server:bootstrap:run
+// 비밀값(DATA_STORE_CLICKHOUSE_PASSWORD)은 환경 변수로 넘긴다. JavaExec는 Gradle의 환경 변수를 물려받는다.
+val devConfig = layout.projectDirectory.file("config/server.properties")
+tasks.named<JavaExec>("run") {
+    args("--config", devConfig.asFile.absolutePath)
+}
+
+val sourceSets = the<SourceSetContainer>()
+
+// 공유 ClickHouse가 필요한 통합 테스트는 @Tag("clickhouse")로 가른다. 기본 `test`(그리고 `./gradlew build`, CI)는
+// 이 태그를 빼므로 ClickHouse 없이 돈다.
+tasks.named<Test>("test") {
+    useJUnitPlatform { excludeTags("clickhouse") }
+}
+
+tasks.register<Test>("integrationTest") {
+    group = "verification"
+    description = "공유 ClickHouse(deploy/compose)에 붙는 통합 테스트. DB는 clips_h만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("clickhouse") }
+    // 저장소 상태에 따라 결과가 달라지므로 캐시·UP-TO-DATE로 건너뛰지 않는다.
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+}
+
+tasks.withType<Test>().configureEach {
+    // /internal/metrics 대조 테스트가 spec/openapi 원본을 읽는다. 경로를 소스에 하드코딩하지 않는다.
+    systemProperty("spec.dir", rootProject.file("spec").absolutePath)
+    // 접속 정보는 환경 변수로만 받는다(CLICKHOUSE_URL, CLICKHOUSE_USER, CLICKHOUSE_PASSWORD). 빌드 파일에 적지 않는다.
+}
