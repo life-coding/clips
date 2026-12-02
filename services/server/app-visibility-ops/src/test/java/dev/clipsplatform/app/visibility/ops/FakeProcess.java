@@ -36,9 +36,20 @@ final class FakeProcess implements AutoCloseable {
     FakeProcess(String path, Reply initial) throws IOException {
         this.reply = initial;
         this.server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
-        server.createContext(path, this::handle);
+        server.createContext(path, exchange -> handle(exchange, this.reply));
         server.setExecutor(Executors.newVirtualThreadPerTaskExecutor());
         server.start();
+    }
+
+    /**
+     * 다른 경로(와 그 밑)에 응답을 하나 더 단다. 받은 요청은 같은 {@link #received}에 쌓인다.
+     *
+     * @param replies 그 경로의 응답을 고르는 함수(메서드·경로를 받는다). 매 요청마다 불린다
+     */
+    FakeProcess route(String path, java.util.function.BiFunction<String, String, Reply> replies) {
+        server.createContext(path, exchange -> handle(exchange,
+                replies.apply(exchange.getRequestMethod(), exchange.getRequestURI().getPath())));
+        return this;
     }
 
     /** {@code /internal/metrics}를 내는 가짜 프로세스. */
@@ -54,12 +65,11 @@ final class FakeProcess implements AutoCloseable {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     }
 
-    private void handle(HttpExchange exchange) throws IOException {
+    private void handle(HttpExchange exchange, Reply current) throws IOException {
         byte[] requestBody = exchange.getRequestBody().readAllBytes();
         received.add(new Received(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
                 exchange.getRequestHeaders().getFirst("X-Request-Id"),
                 new String(requestBody, StandardCharsets.UTF_8)));
-        Reply current = reply;
         if (!current.delay().isZero()) {
             try {
                 Thread.sleep(current.delay().toMillis());

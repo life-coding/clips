@@ -1,7 +1,7 @@
 package dev.clipsplatform.app.visibility.ops;
 
 // 운영 API 엔드포인트: 응답 모양을 ops-metrics.yaml·common.yaml 원본과 대조한다 (H6 완료 기준 "OpenAPI 대조").
-// 리스너는 ingest 지표에서 읽기 전용, 추가·중지는 503. loadgen은 가짜 loggen으로 위임을 본다.
+// 리스너 목록은 ingest 지표에서 만든다(추가·중지 위임은 ListenerDelegationTest). loadgen은 가짜 loggen으로 위임을 본다.
 
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.assertConforms;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.call;
@@ -48,7 +48,7 @@ class OpsApiTest {
     }
 
     @Test
-    @DisplayName("리스너 목록·하나는 ingest 지표에서 만들고, 추가·중지는 503 problem이다")
+    @DisplayName("리스너 목록·하나는 ingest 지표에서 만들고 행마다 process·instance를 채운다 (추가·중지 위임은 ListenerDelegationTest)")
     void listeners() throws Exception {
         try (FakeProcess ingest = FakeProcess.metrics(OpsFixture.ingest(Instant.now(), "syslog-udp", 5514));
                 OpsApi api = OpsFixture.api(List.of(target("ingest", "go", ingest.baseUrl())), Optional.empty())) {
@@ -62,6 +62,8 @@ class OpsApiTest {
             assertEquals("5514", json(list.json(), "/listeners/0/port"));
             assertEquals("\"listening\"", json(list.json(), "/listeners/0/status"));
             assertEquals("100", json(list.json(), "/listeners/0/counters/received_events_total"));
+            assertEquals("\"ingest\"", json(list.json(), "/listeners/0/process"));
+            assertEquals("\"go\"", json(list.json(), "/listeners/0/instance"));
 
             RecordingSink one = call(api, "GET", OpsApi.LISTENER_PREFIX + "syslog-udp", "", null);
             assertEquals(200, one.status);
@@ -70,10 +72,11 @@ class OpsApiTest {
             assertProblem(call(api, "GET", OpsApi.LISTENER_PREFIX + "nope", "", null), 404, OpsProblems.NOT_FOUND);
             assertProblem(call(api, "GET", OpsApi.LISTENER_PREFIX + "Bad..Id", "", null), 404,
                     OpsProblems.NOT_FOUND);
+            // 그 ingest가 리스너 관리 API를 열지 않았으면(가짜 프로세스에 경로가 없다 → 404) 503이다.
             RecordingSink create = call(api, "POST", OpsApi.LISTENERS_PATH,
-                    "{\"protocol\":\"udp\",\"port\":5515}", null);
+                    "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"XTG\"}", null);
             assertProblem(create, 503, OpsProblems.SERVICE_UNAVAILABLE);
-            assertTrue(json(create.json(), "/detail").contains("리스너 관리 API가 없다"));
+            assertTrue(json(create.json(), "/detail").contains("리스너 관리 API를 열지 않았다"));
             assertProblem(call(api, "DELETE", OpsApi.LISTENER_PREFIX + "syslog-udp", "", null), 503,
                     OpsProblems.SERVICE_UNAVAILABLE);
         }

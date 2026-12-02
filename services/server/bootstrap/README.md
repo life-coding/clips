@@ -104,8 +104,12 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 - **경로로 엔드포인트를 가르지 않는다.** 모든 경로를 `QueryApi`에 넘기고 모르는 경로는 거기서 404다. 그래서 H3(사전·프리셋)처럼
   `QueryApi`에 엔드포인트가 늘어도 이 모듈은 고치지 않는다. H3이 별도 API 클래스로 오면 `ServerApplication.serve`에서 묶는다.
 - **요청 본문 상한**: `Content-Length`가 상한을 넘으면 읽지 않고, 선언 없이(chunked) 오면 상한 + 1바이트까지만 읽는다.
-  넘으면 `400 common.bad-request`다 — 질의 API 쪽 문제 유형 등록부에 413이 없다(남은 문제 §5).
-  깨진 UTF-8, 퍼센트 인코딩이 깨졌거나 4096자·64개를 넘는 질의 문자열도 400이다.
+  넘으면 `413 common.payload-too-large`이고 `detail`에 상한을 적는다(common.yaml §7, S4·H7). 넘었을 때 요청 스트림을 **닫지 않는다** —
+  JDK `HttpServer`는 닫을 때 남은 본문을 비우느라(최대 64 KiB) 클라이언트를 기다리므로 413을 보내기도 전에 막힌다. 응답 뒤 exchange를
+  닫을 때 비우고, 다 비우지 못하면 연결을 닫는다.
+  깨진 UTF-8, 퍼센트 인코딩이 깨졌거나 4096자·64개를 넘는 질의 문자열은 400이다.
+- **끊긴 스트림 수**: 첫 바이트 뒤 실패로 연결을 끊으면(`ResponseAbortedException`) 서버 쪽 실패만 `StreamAbortCounter`에 센다.
+  `/internal/metrics`의 `query.stream_aborted_total`·`by_engine[]`(S4)이다. 클라이언트가 먼저 끊은 것(출력 실패)은 세지 않는다.
 - 응답에는 `X-Content-Type-Options: nosniff`를 붙인다(로그 내용이 본문에 그대로 들어 있다).
 - `204`·`304`(그리고 1xx)는 본문 길이 `-1`(본문 없음)로 보낸다. 다른 응답은 chunked다. chunked(0)로 304를 보내면 JDK `HttpServer`가
   요청마다 `sendResponseHeaders: rCode = 304: forcing contentLen = -1` 경고를 남긴다(H3 남은 문제, H6에서 고침).
@@ -167,8 +171,8 @@ loggen --control-addr 127.0.0.1:9900 --proto udp --addr 127.0.0.1:5514
 | 화면 | 부르는 것 | server가 하는 일 |
 |---|---|---|
 | 모니터링 | `GET /api/v1/ops/pipeline`, `/stream`(SSE) | 대상들의 `/internal/metrics`를 1초마다 모아 합친다 |
-| 수신 설정 — 목록 | `GET /api/v1/ops/listeners` | ingest 지표의 리스너(읽기 전용) |
-| 수신 설정 — 추가·중지 | `POST`·`DELETE /api/v1/ops/listeners` | **503**: ingest에 리스너 관리 API가 없다. ingest 설정 파일로 바꾼다 |
+| 수신 설정 — 목록 | `GET /api/v1/ops/listeners` | ingest 지표의 리스너. 행마다 `process`·`instance` |
+| 수신 설정 — 추가·중지 | `POST`·`DELETE /api/v1/ops/listeners` | ingest의 `/internal/listeners`로 넘긴다(S4·H7). ingest가 둘이면 `?instance=go\|java` |
 | 부하 생성 | `GET`·`PUT /api/v1/ops/loadgen` | loggen 제어 API로 넘긴다. loggen이 없으면 상태 `unavailable` |
 
 Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `Cache-Control: no-cache`를 붙인다).

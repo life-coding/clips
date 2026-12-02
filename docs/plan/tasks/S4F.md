@@ -18,6 +18,42 @@
 
 ## 결과 (작업자가 작성)
 
+### H7 (server)
+
+- **한 일**
+  - ① InMemory(기준 엔진, spec/ir §3.13~3.19): 순서 비교·`range`를 비교 키(`StringEquality.key`) + **코드 포인트 순서**로
+    (`StringEquality.compare`·`codePointCompare`, `String.compareTo` 금지). 집계 차원(`top_n`·`group_by`·`time_series.group_by`)을 키로
+    묶고 묶은 뒤 정렬·`limit`, 대표값 = 정규화 값의 코드 포인트 최소(`normalized`), 차원 정렬은 대표값 순서. `distinct_count`(집계·지표)는
+    키 수. 검색 `sort`는 원래 값의 코드 포인트 순서. data-query README §5.1 갱신.
+  - ② 본문 상한 초과는 `413 common.payload-too-large`, `detail`에 상한(바이트). `Content-Length`가 크면 읽기 전, chunked는 상한 + 1바이트에서.
+    넘었을 때 요청 스트림을 닫지 않는다 — JDK `HttpServer`가 닫을 때 남은 본문을 비우느라 클라이언트를 기다려 413이 나가지 않았다(테스트가 잡음).
+    `JsonRequests`의 두 번째 선도 413.
+  - ③ `query.stream_aborted_total`·`by_engine[].stream_aborted_total`: 바인딩(`ApiHandler`)이 연결을 끊을 때 **서버 쪽 실패만** 센다
+    (`StreamAbortCounter`). 출력이 한 번이라도 실패했으면(클라이언트가 끊었다) 엔진이 그 실패를 `QueryException`으로 감싸 올려도 세지 않는다.
+    server `/internal/metrics`의 `query` 묶음(등록 엔진마다 0부터) → `PipelineSnapshot.query`. 재지 않는 `qps`·분위수·`rejected_total`은 생략.
+  - ④ `POST`·`DELETE /api/v1/ops/listeners`를 ingest `/internal/listeners`로 위임(`ListenerControl`): 본문·`X-Request-Id` 그대로, 201(+`process`·
+    `instance` 채움, `Location`)·204, ingest의 400·409·413·422 그대로, 404·405·연결 실패·시간 상한(10초) → 503, 5xx·해석 못 하는 201 → 500.
+    `instance` 인자로 대상 선택(설정 이름, 없으면 ingest가 지표에 적은 값), 생략·모르는 이름은 400. 규칙 밖 id는 넘기지 않고 400.
+    GET `/{id}`도 `instance` 규칙(같은 id가 둘이면 400). 스냅샷 행(`ingest.listeners`·`stages`·`journal.streams`·`consumers`)과 리스너 목록에
+    `process`·`instance`를 채운다(규칙 4, 합산하지 않음).
+  - 선행 긴급: `PipelineCollectorTest` flaky 수정 #84(병합됨) — 요청 timeout과 기다림 상한이 같은 길이라 순서에 따라 "연결하지 못했다"로 분류되던 경쟁.
+- **검증**: `./gradlew build --continue` — server 모듈 전부(data-query·app-visibility-search·app-visibility-ops·bootstrap) 통과.
+  **store-lucene `InMemoryParityTest` 3건 실패**(아래). 경우별 테스트: `CollationTest` +9(ci·cs·country 순서 비교, `v>=x AND v<=x` = `eq`,
+  U+E000~U+FFFF 대 보조 평면, 검색 정렬, top_n·group_by·time_series 묶기·대표값·limit, distinct_count), `HttpRoundTripTest`(413 + detail, 1 GB
+  `Content-Length` 선언만 보내고 본문 없이 413, chunked 상한 초과·끝 조각 없이 413, 끊긴 스트림 지표 1), `MetricsTest`(`QueryMetrics`·
+  `QueryEngineMetrics` 명세 대조), `StreamingApiTest`(서버 실패만 셈, 클라이언트 끊김 2경로 0), `ListenerDelegationTest` 7개(가짜 ingest
+  루프백), `PipelineCollectorTest`(행 `process`·`instance`, `query` 옮김), `OpenApiContractTest`(413 Problem).
+- **남은 문제·결정 필요**
+  - **store-lucene `InMemoryParityTest` 3건**: group_by `user`(기준 `[Alice, 4.0, 2]` vs Lucene 두 행), `lt action "deny"`, q11(`[traffic, Deny, 3]`).
+    Lucene 쪽이 아직 옛 규칙이라 G2와 함께 병합해야 한다(H5 때와 같음). store-lucene은 고치지 않았다.
+  - **대표값의 단위(결정 필요)**: §3.17을 문자 그대로 "결과 행(그룹)마다"로 구현했다. 그래서 time_series에서 같은 계열이 버킷마다 다른 철자
+    (`allow`/`Allow`)를 낼 수 있고, group_by 다차원에서도 같은 키가 행마다 다른 철자를 낸다(ClickHouse `GROUP BY bucket, lowerUTF8(col)` +
+    `min(col)`과 같은 결과). 차트 계열 이름을 고정하려면 "계열(차원 키) 전체의 최소" 같은 spec 결정이 필요하고 F10·G2도 같은 해석을 써야 한다.
+  - `platform.http.max-request-bytes`의 하한은 1 KiB 그대로다(data-query.yaml "1 MiB 미만으로 내리지 않는다"를 설정 검증으로 막지는 않았다 —
+    테스트가 작은 상한으로 413을 본다).
+  - 리스너 목록(GET)은 지금도 지표에서 만든다. 추가·중지 결과는 다음 수집(≤1초)부터 보인다. 지표에 없는 `device_type`·`format_version`은 목록에 없다.
+  - ops 쪽 `/api/v1/ops/listeners` POST의 64 KiB 상한은 ingest가 판단한다(server는 1 MiB까지 받아 넘기고 ingest의 413을 그대로 준다).
+
 ### E2 (ingest-java)
 
 - **한 일**

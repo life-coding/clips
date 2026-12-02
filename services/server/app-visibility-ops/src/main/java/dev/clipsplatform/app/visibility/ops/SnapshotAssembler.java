@@ -6,8 +6,8 @@ package dev.clipsplatform.app.visibility.ops;
 //  - processes[]: 대상마다 하나. 화면은 이것을 먼저 본다.
 //  - ok가 아닌 대상은 지표 값에 아무것도 보태지 않는다(명세 규칙 1). 그 대상의 단계·자원 행은 빠지고, 그 대상만이
 //    원천인 값은 나오지 않는다. 0으로 채우지 않는다.
-//  - 배열(stages, consumers, resources, journal.streams, ingest.listeners)은 이어 붙인다. 어느 프로세스 것인지는
-//    stages[].process, resources[].process·instance가 말한다.
+//  - 배열(stages, consumers, resources, journal.streams, ingest.listeners)은 이어 붙인다. 행마다 원천의
+//    process·instance를 채운다(S4 규칙 4) — ingest Go·Java를 함께 띄우면 같은 이름의 행이 둘이다. 합산하지 않는다.
 //  - by_device_type·by_module은 코드값별로 더한다(ingest가 둘이면 분포를 합친다).
 //  - 한 값을 여러 프로세스가 내면(ingest Go·Java를 함께 띄운 경우의 io·latency): 이름이 _total이면 더하고,
 //    그 밖에는 값이 모두 같을 때만 그 값, 다르면 null(어느 쪽인지 모른다). 하나라도 null이면 합도 null이다.
@@ -88,7 +88,7 @@ final class SnapshotAssembler {
     }
 
     /** 설정의 instance가 우선이다. 없으면 프로세스가 적은 값. */
-    private static Optional<String> instanceOf(Scrape scrape) {
+    static Optional<String> instanceOf(Scrape scrape) {
         if (scrape.target().instance().isPresent()) {
             return scrape.target().instance();
         }
@@ -106,8 +106,11 @@ final class SnapshotAssembler {
             return Optional.empty();
         }
         List<Json> listeners = new ArrayList<>();
-        for (JsonObject section : sections) {
-            listeners.addAll(array(section, "listeners"));
+        for (Scrape scrape : usable) {
+            Optional<Json> section = scrape.metrics().orElseThrow().find("ingest");
+            if (section.isPresent()) {
+                listeners.addAll(sourced(array((JsonObject) section.get(), "listeners"), scrape));
+            }
         }
         JsonObject.Builder out = JsonObject.builder().put("listeners", new JsonArray(listeners));
         out.put("by_device_type", new JsonArray(mergeCounters(sections, "by_device_type", "device_type")));
@@ -116,13 +119,12 @@ final class SnapshotAssembler {
         return Optional.of(out.build());
     }
 
-    /** 단계는 단계도 순서로, 같은 단계 안에서는 대상 순서로 놓는다. 비어 있는 {@code process}는 대상 이름으로 채운다. */
+    /** 단계는 단계도 순서로, 같은 단계 안에서는 대상 순서로 놓는다. 비어 있는 {@code process}·{@code instance}는 채운다. */
     private static List<Json> stages(List<Scrape> usable) {
         List<JsonObject> stages = new ArrayList<>();
         for (Scrape scrape : usable) {
-            for (Json stage : array(scrape.metrics().orElseThrow(), "stages")) {
-                JsonObject object = (JsonObject) stage;
-                stages.add(object.has("process") ? object : with(object, "process", Json.of(scrape.target().process())));
+            for (Json stage : sourced(array(scrape.metrics().orElseThrow(), "stages"), scrape)) {
+                stages.add((JsonObject) stage);
             }
         }
         stages.sort(Comparator.comparingInt(stage -> STAGE_ORDER.indexOf(text(stage, "stage"))));
@@ -135,8 +137,11 @@ final class SnapshotAssembler {
             return Optional.empty();
         }
         List<Json> streams = new ArrayList<>();
-        for (JsonObject section : sections) {
-            streams.addAll(array(section, "streams"));
+        for (Scrape scrape : usable) {
+            Optional<Json> section = scrape.metrics().orElseThrow().find("journal");
+            if (section.isPresent()) {
+                streams.addAll(sourced(array((JsonObject) section.get(), "streams"), scrape));
+            }
         }
         return Optional.of(JsonObject.builder().put("streams", new JsonArray(streams)).build());
     }
@@ -157,9 +162,30 @@ final class SnapshotAssembler {
     private static List<Json> concat(List<Scrape> usable, String name) {
         List<Json> items = new ArrayList<>();
         for (Scrape scrape : usable) {
-            items.addAll(array(scrape.metrics().orElseThrow(), name));
+            items.addAll(sourced(array(scrape.metrics().orElseThrow(), name), scrape));
         }
         return items;
+    }
+
+    private static List<Json> sourced(List<Json> rows, Scrape scrape) {
+        Optional<String> instance = instanceOf(scrape);
+        List<Json> out = new ArrayList<>(rows.size());
+        for (Json row : rows) {
+            out.add(withSource((JsonObject) row, scrape.target().process(), instance));
+        }
+        return out;
+    }
+
+    /**
+     * 행에 원천의 {@code process}·{@code instance}를 채운다. 행이 이미 적었으면 그대로 둔다 — {@code /internal/metrics}의
+     * 행은 생략하거나 최상위와 같은 값을 적는다(ops-metrics.yaml "프로세스 구분" 규칙 3).
+     */
+    static JsonObject withSource(JsonObject row, String process, Optional<String> instance) {
+        JsonObject out = row.has("process") ? row : with(row, "process", Json.of(process));
+        if (instance.isPresent() && !out.has("instance")) {
+            out = with(out, "instance", Json.of(instance.get()));
+        }
+        return out;
     }
 
     /**

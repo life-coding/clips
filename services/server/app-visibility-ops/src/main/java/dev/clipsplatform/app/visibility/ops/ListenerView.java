@@ -2,8 +2,9 @@ package dev.clipsplatform.app.visibility.ops;
 
 // GET /api/v1/ops/listeners{,/{id}} — ingest의 /internal/metrics(ingest.listeners[])에서 만든 읽기 전용 목록.
 //
-// 왜 ingest에 따로 묻지 않는가: ingest(D1·E1)에는 리스너 관리 API가 없다. 대신 수집기가 1초마다 받아 둔 지표에
-// 리스너마다 id·protocol·port와 수치가 있다. 그것을 그대로 쓰면 추가 요청 없이 목록이 스냅샷과 같은 시점을 가리킨다.
+// 왜 읽기는 ingest에 따로 묻지 않는가: 수집기가 1초마다 받아 둔 지표에 리스너마다 id·protocol·port와 수치가 있다.
+// 그것을 그대로 쓰면 추가 요청 없이 목록이 스냅샷과 같은 시점을 가리킨다. 추가·중지는 ListenerControl이 ingest의
+// /internal/listeners로 위임한다(S4). 그 결과는 다음 수집(1초 안)부터 목록에 보인다.
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
@@ -46,9 +47,27 @@ final class ListenerView {
                 .build();
     }
 
-    /** {@code Listener} 하나. 없으면 빈 값. */
-    static Optional<JsonObject> find(CollectedSnapshot snapshot, String id) {
-        return listeners(snapshot).stream().filter(listener -> id.equals(text(listener, "id"))).findFirst();
+    /**
+     * id가 같은 {@code Listener}들. 같은 id가 여러 ingest에 있을 수 있다(ingest마다 id가 유일하다).
+     *
+     * @param instance 있으면 그 instance의 것만
+     */
+    static List<JsonObject> find(CollectedSnapshot snapshot, String id, Optional<String> instance) {
+        return listeners(snapshot).stream()
+                .filter(listener -> id.equals(text(listener, "id")))
+                .filter(listener -> instance.isEmpty() || instance.get().equals(text(listener, "instance")))
+                .toList();
+    }
+
+    /** 스냅샷에서 ingest 대상들의 instance 이름(설정 또는 지표). 모르는 이름의 {@code instance} 인자를 400으로 가른다. */
+    static List<String> instances(CollectedSnapshot snapshot) {
+        List<String> names = new ArrayList<>();
+        for (Scrape scrape : snapshot.scrapes()) {
+            if (INGEST.equals(scrape.target().process())) {
+                SnapshotAssembler.instanceOf(scrape).ifPresent(names::add);
+            }
+        }
+        return names;
     }
 
     private static Scrape.Status status(List<Scrape> scrapes) {
@@ -78,8 +97,9 @@ final class ListenerView {
             if (counters.isEmpty()) {
                 continue;
             }
+            Optional<String> instance = SnapshotAssembler.instanceOf(scrape);
             for (Json item : ((JsonArray) counters.get()).items()) {
-                listener((JsonObject) item).ifPresent(listeners::add);
+                listener((JsonObject) item, scrape.target().process(), instance).ifPresent(listeners::add);
             }
         }
         return listeners;
@@ -90,21 +110,24 @@ final class ListenerView {
      * 그 둘을 모르는 항목, 그리고 id가 {@code Listener.id} 규칙에 맞지 않는 항목은 목록에 넣지 않는다.
      *
      * <p>{@code status}는 {@code listening}이다: ingest는 연 리스너만 지표에 담는다(열지 못하면 기동을 멈춘다, D1·E1).
+     * {@code process}·{@code instance}는 server가 채운다(S4). 행의 {@code counters}에도 같은 값을 채운다.
      */
-    private static Optional<JsonObject> listener(JsonObject counters) {
+    private static Optional<JsonObject> listener(JsonObject counters, String process, Optional<String> instance) {
         String id = text(counters, "id");
         Optional<Json> protocol = counters.find("protocol").filter(JsonString.class::isInstance);
         Optional<Json> port = counters.find("port").filter(JsonNumber.class::isInstance);
         if (!LISTENER_ID.matcher(id).matches() || protocol.isEmpty() || port.isEmpty()) {
             return Optional.empty();
         }
-        return Optional.of(JsonObject.builder()
+        JsonObject.Builder out = JsonObject.builder()
                 .put("id", id)
                 .put("protocol", protocol.get())
                 .put("port", port.get())
                 .put("status", "listening")
-                .put("counters", counters)
-                .build());
+                .put("counters", SnapshotAssembler.withSource(counters, process, instance))
+                .put("process", process);
+        instance.ifPresent(name -> out.put("instance", name));
+        return Optional.of(out.build());
     }
 
     private static String text(JsonObject object, String name) {

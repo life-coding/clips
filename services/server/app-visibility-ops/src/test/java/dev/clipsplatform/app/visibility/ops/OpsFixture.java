@@ -125,6 +125,15 @@ final class OpsFixture {
         return sink;
     }
 
+    /** {@code instance} 질의 인자를 단 요청. */
+    static RecordingSink call(OpsApi api, String method, String path, String instance, String body,
+            String requestId) throws IOException {
+        RecordingSink sink = new RecordingSink();
+        Map<String, String> headers = requestId == null ? Map.of() : Map.of("X-Request-Id", requestId);
+        api.handle(new ApiRequest(method, path, Map.of("instance", List.of(instance)), headers, body), sink);
+        return sink;
+    }
+
     static void assertConforms(OpenApiSchema spec, String schema, Json value) {
         assertEquals(List.of(), spec.violations(schema, value), schema + " 명세와 다르다: " + value.toJson());
     }
