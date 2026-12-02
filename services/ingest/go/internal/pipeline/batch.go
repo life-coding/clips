@@ -38,14 +38,14 @@ type Batch struct {
 	done     chan struct{}
 	appended int
 	err      error
-	// commitErr는 wait 배치를 append한 뒤 Commit이 실패한 오류다. 그러면 이 배치의 어떤 레코드도
-	// 지속되었다고 말할 수 없다.
-	commitErr error
+	// firstOffset은 이 배치의 첫 레코드가 받은 Journal offset이다. append 고루틴 하나가 배치를
+	// 끊지 않고 쓰므로 배치의 offset은 연속이다. Commit이 실패했을 때 지속된 앞부분을 셀 때 쓴다.
+	firstOffset uint64
 }
 
 func (b *Batch) reset() {
 	b.buf, b.lines, b.out, b.recs = b.buf[:0], b.lines[:0], b.out[:0], b.recs[:0]
-	b.wait, b.done, b.appended, b.err, b.commitErr, b.Listener = false, nil, 0, nil, nil, nil
+	b.wait, b.done, b.appended, b.err, b.firstOffset, b.Listener = false, nil, 0, nil, 0, nil
 }
 
 // Add는 메시지 하나를 복사해 넣는다. msg는 호출 뒤 재사용해도 된다.
@@ -81,11 +81,8 @@ func (b *Batch) Bytes() int { return len(b.buf) }
 
 // Result는 SubmitWait 뒤의 결과다. firstUnappendedLine은 지속되지 않은 첫 메시지의 번호
 // (Add 순서, 0부터)이고, 전부 지속되었으면 -1이다. err은 멈춘 이유다.
-// Commit이 실패했으면 아무것도 지속되었다고 말할 수 없으므로 0이다.
+// wait 배치의 "지속"은 Commit까지 끝난 것이다(appended를 Commit 결과로 줄여 둔다).
 func (b *Batch) Result() (firstUnappendedLine int, err error) {
-	if b.commitErr != nil {
-		return 0, b.commitErr
-	}
 	if b.err == nil || b.appended >= len(b.recs) {
 		return -1, b.err
 	}

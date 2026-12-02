@@ -230,8 +230,10 @@ func (p *Pipeline) appendLoop() {
 			// (묶어서 기다리는 API는 C5 후보).
 			if n > 0 {
 				if cerr := p.opt.Writer.Commit(); cerr != nil {
-					b.commitErr = cerr
+					// Commit 실패: 지속된 것은 head까지다(앞 요청의 Commit이 이 배치의 앞부분을 이미
+					// 내보냈을 수 있다). 그 앞까지만 accepted로 세고 나머지는 unprocessed_from_line·503이다.
 					m.Errors.Add(1)
+					b.appended, b.err = p.durablePrefix(b, n), cerr
 				}
 			}
 			close(b.done)
@@ -260,8 +262,11 @@ func (p *Pipeline) appendBatch(b *Batch) (int, int, error) {
 	for i := 0; i < len(b.recs); {
 		r := b.recs[i]
 		rec := b.out[r.start:r.end]
-		_, err := p.opt.Writer.AppendRaw(rec, r.eventTimeUS)
+		off, err := p.opt.Writer.AppendRaw(rec, r.eventTimeUS)
 		if err == nil {
+			if i == 0 {
+				b.firstOffset = off
+			}
 			bytes += len(rec)
 			i++
 			continue
@@ -291,4 +296,18 @@ func (p *Pipeline) appendBatch(b *Batch) (int, int, error) {
 	}
 	m.Backpressure.Store(false)
 	return len(b.recs), bytes, nil
+}
+
+// durablePrefix는 배치 앞에서부터 append한 n건 중 지속된(head 앞) 건수다. writer가 지속 위치를
+// 알려주지 않으면 0으로 본다 — 모르면 지속되었다고 말하지 않는다.
+func (p *Pipeline) durablePrefix(b *Batch, n int) int {
+	hw, ok := p.opt.Writer.(interface{ Metrics() journal.WriterMetrics })
+	if !ok {
+		return 0
+	}
+	head := hw.Metrics().HeadNextOffset
+	if head <= b.firstOffset {
+		return 0
+	}
+	return int(min(uint64(n), head-b.firstOffset))
 }
