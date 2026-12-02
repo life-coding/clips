@@ -20,55 +20,61 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C1](C1.md) | Journal v0 | C. journal | 완료 | #25 |
 | [H1](H1.md) | 검색 DSL과 검색·통계 API v0 | H. server-query | 완료 | #22 |
 | [J1](J1.md) | PoC 콘솔 | J. poc-console | 완료 | #18 |
-| [A2](A2.md) | `schema:model` 분리, 원천 example 정리 | A. schema | 대기 | – |
+| [A2](A2.md) | `schema:model` 분리, 원천 example 정리 | A. schema | 완료 | #32 |
 | [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 완료 | #33 |
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 완료 | #57 |
 | [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 완료 | #66 |
 | [C6](C6.md) | 런너 배치 메모리(Java·Go), Windows `head` 교체 | C. journal | 완료 | #73 #74 #77 |
-| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*` 반영은 H5 후) | #50 #56 #59 |
+| [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*`는 #71, 문자열 순서·집계는 F10 #85 검토 중) | #50 #56 #59 #71 |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 완료 | #52 |
 | [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
-| [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 완료 (collation·`dev.*` 반영은 H5 후) | #54 #58 |
+| [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 완료 | #54 #58 #70 #87 |
 | [A5](A5.md) | 장비 고유 칸 이름이 공통·카테고리·헤더와 겹치는 문제 정리 (+ collation) | A. schema | 완료 | #60 |
 | [H5](H5.md) | collation·`dev.*` 이름을 server(기준 엔진)·Lucene에 반영 | H. server-query | 완료 | #63 |
 | [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 완료 | #65 |
 | [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 완료 | #62 |
 | [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation, ingest 리스너 API, 지표 프로세스 구분 | 기반(spec) | 완료 | #78 |
-| [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | 대기 | – |
+| [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | F10만 검토 중(#85). H7·G2 #87, D2 #83, E2 #81 #86 완료 | #81 #83 #86 #87 |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
 | [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
-| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
+| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (선행 완료, F10 병합 후 착수) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
 | [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 완료 | #69 |
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
-| [J2](J2.md) | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | 대기 | – |
+| [J2](J2.md) | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | 완료 | #82 |
 
-기반(F1~F8)과 단계 1의 1차(A·B·C·H·J)가 끝났다. `origin/develop`에 전부 들어가 있다.
+기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·G2·D2·E2)이 `origin/develop`에 들어갔다. 남은 것은 **F10(#85, 검토 중)** 과 **I1(측정·비교)** 이다.
 
 ## 지금 검증된 것과 아직 아닌 것
 
 | 경로 | 상태 |
 |---|---|
 | 로그 생성(B) → 정규화(A) → Journal 쓰기·읽기(C) | **실측까지 끝남** |
-| DSL → IR → `QueryEngine` 인터페이스(H) | 인터페이스와 `InMemoryQueryEngine`만 |
-| 화면(J) | 목 서버로만 동작 |
-| **ClickHouse 저장·조회** | **없음.** 컨테이너 기동과 DB 생성만 확인(F5). 테이블·적재·쿼리 전부 미착수 |
-| **Lucene 저장·조회** | **없음** |
+| 수신(D1 Go·E1 Java) → Journal → 저장(F9 ClickHouse·G1 Lucene) → 조회(H, server 조립 H4) | **구현·왕복 테스트 완료.** 성능 비교는 아직 |
+| 운영 API·리스너 관리(H6·D2·E2), 화면(J2 검색 개편) | 구현됨 |
+| 문자열 collation | InMemory·Lucene 반영(H7·G2). ClickHouse는 F10 검토 중 |
+| **저장소 선택(D3)·ingest 언어(D1) 근거** | **아직 없음.** I1 측정이 필요하다 |
 
-PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 아직 근거가 없다.** F·G·D·E를 만들고 I로 측정해야 답이 나온다.
+PoC의 핵심 질문인 **D3(저장소 선택)과 D1(ingest 언어)은 I1로 측정해야 답이 나온다.**
 
 ## 이어서 할 일
 
-### 1. 사람 확인이 필요한 것 (먼저)
+### 0. 다음 할 일
+
+1. F10(#85) 검토·병합
+2. I1 착수(측정·비교 리포트, 환경은 4절)
+3. 사람 확인 #2(example의 실제 IP·도메인 정리)
+
+### 1. 사람 확인이 필요한 것
 
 | # | 내용 | 왜 급한가 |
 |---|---|---|
 | 1 | ~~`dpxIps`·`tgIps`의 `severity` 코드표~~ **확인됨(2026-12-02): 둘 다 숫자, 1=very_high … 5=very_low. A1 가정(`sev_desc5`)과 같다.** 사전 주석 정리는 A2에 넣었다. 원래 내용: — A1이 `security_ips`와 같다(1=최고)고 **가정**해 매핑했다. 원천에 코드표가 없다 | **틀리면 위험도가 뒤집힌다.** 심각한 공격이 낮은 등급으로 보인다. 장비 문서로 확인해야 한다 |
-| 2 | `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
+| 2 | **[미해결]** `schema/log-schema.json`의 `example`에 **실제 공인 IP와 도메인**이 섞여 있다 (B1 보고) | 실제 고객 환경 정보일 수 있다 (AGENTS.md §8). loggen이 생성 시점에 걷어내고 있지만 원천을 고치는 쪽이 맞다 |
 | 3 | ~~`device_type` 코드 사전, `Aips_Event`의 숫자 `module_id`~~ | **A1이 이미 정했다**(`schema/dictionaries/device-type.json` 9개, `Aips_Event` = 1000004). 남은 일은 연결뿐이다: H1 `logs/fields` 필터(H2), loggen 제어 API(B 후속) |
 | 5 | **[결정됨 2026-12-02: 원격 조회 (a)] → S2·G1.** G1: server가 Lucene을 어떻게 조회하나. `query-engine.md`는 두 엔진이 Java 프로세스 안에 있다고만 적었다. store-lucene은 별도 프로세스라 (a) store-lucene이 IR을 받는 내부 조회 API를 열고 server에 원격 어댑터를 두거나 (b) server가 같은 장비의 Lucene 색인을 읽기 전용으로 직접 연다. (a)는 spec 추가가 필요하다 | G1 작업 문서를 쓸 수 없다 |
 | 6 | **[결정됨 2026-12-02: (a) Java writer 추가] → C4.** E1: Java에 Journal writer가 없다. C1은 Go writer + Java reader다. ingest 언어 비교(D1)를 "수신 → Journal"까지 같은 조건으로 하려면 (a) `journal/java`에 writer를 더하거나(C4), (b) 비교 범위를 "수신 → 파싱 → 정규화 → 배치"로 줄인다 | E1의 Journal·저장 부분. 수신·파싱은 먼저 진행 가능 |
