@@ -20,11 +20,33 @@ public final class ResponseAbortedException extends Exception {
 
     private final String requestId;
     private final String problemType;
+    private final String engine;
+    private final boolean serverFailure;
 
-    ResponseAbortedException(String requestId, String problemType, Throwable cause) {
+    /**
+     * @param engine 검색을 실행하던 엔진. 엔진을 고르기 전이면 null
+     * @param serverFailure 서버 쪽 실패(엔진·예상 밖 실패)인가. 출력 실패(클라이언트가 끊었다)면 false
+     */
+    ResponseAbortedException(String requestId, String problemType, Throwable cause, String engine,
+            boolean serverFailure) {
         super("응답을 보내는 도중 실패했다: " + problemType, cause);
         this.requestId = requestId;
         this.problemType = problemType;
+        this.engine = engine;
+        this.serverFailure = serverFailure;
+    }
+
+    /** 검색을 실행하던 엔진. 지표의 엔진별 몫에 쓴다. */
+    public java.util.Optional<String> engine() {
+        return java.util.Optional.ofNullable(engine);
+    }
+
+    /**
+     * 서버 쪽 실패로 끊었는가. {@code query.stream_aborted_total}은 이것만 센다(ops-metrics.yaml) — 클라이언트가 먼저
+     * 끊은 경우(읽기 중단, 시간 초과)는 서버의 실패가 아니다.
+     */
+    public boolean serverFailure() {
+        return serverFailure;
     }
 
     /** 응답 헤더로 이미 나간 요청 추적 ID. 제어문자가 걸러진 값이다. */

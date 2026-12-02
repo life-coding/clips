@@ -118,12 +118,16 @@ public record MemoryValue(FieldValueType type, Object value) {
     /**
      * 리터럴과 순서를 비교한다.
      *
+     * <p>문자열·국가는 비교 키(필드 collation·정규화)를 코드 포인트 순서로 비교한다(spec/ir/README.md §3.15).
+     * 그래서 {@code v >= x AND v <= x}가 {@code v eq x}와 같은 결과를 낸다.
+     *
+     * @param text 이 값이 속한 필드의 문자열 규칙
      * @return 음수·0·양수. 비교할 수 없는 타입 조합이면 빈 값이고, 그때 조건은 거짓이다
      */
-    public java.util.OptionalInt compareToLiteral(Literal literal) {
+    public java.util.OptionalInt compareToLiteral(Literal literal, StringEquality text) {
         Integer result = switch (literal.type()) {
             case STRING -> type == FieldValueType.STRING
-                    ? stringValue().compareTo(literal.stringValue()) : null;
+                    ? text.compare(type, stringValue(), literal.stringValue()) : null;
             case INT64 -> switch (type) {
                 case INT32, INT64 -> Long.compare(longValue(), literal.longValue());
                 case DOUBLE -> Double.compare(doubleValue(), literal.longValue());
@@ -139,7 +143,7 @@ public record MemoryValue(FieldValueType type, Object value) {
             case TIMESTAMP -> type == FieldValueType.TIMESTAMP
                     ? Long.compare(longValue(), toMicros(literal.timestampValue())) : null;
             case COUNTRY -> type == FieldValueType.COUNTRY
-                    ? stringValue().compareTo(literal.stringValue()) : null;
+                    ? text.compare(type, stringValue(), literal.stringValue()) : null;
             case BOOL -> null;
         };
         return result == null ? java.util.OptionalInt.empty() : java.util.OptionalInt.of(result);
@@ -173,6 +177,8 @@ public record MemoryValue(FieldValueType type, Object value) {
     /**
      * 두 값의 순서를 비교한다. 정렬에 쓴다.
      *
+     * <p>문자열은 collation을 따르지 않고 <b>원래 값의 코드 포인트 순서</b>다(spec/ir/README.md §3.19).
+     *
      * <p>비교할 수 없는 타입 조합(배열, 서로 다른 타입)은 타입 이름 순으로 둔다. 뜻이 있는 순서는
      * 아니지만 <b>결정적</b>이어야 커서 페이징이 같은 결과를 낸다 (§4.6).
      */
@@ -187,7 +193,7 @@ public record MemoryValue(FieldValueType type, Object value) {
             return left.type.name().compareTo(right.type.name());
         }
         return switch (left.type) {
-            case STRING, COUNTRY -> left.stringValue().compareTo(right.stringValue());
+            case STRING, COUNTRY -> StringEquality.codePointCompare(left.stringValue(), right.stringValue());
             case TIMESTAMP -> Long.compare(left.longValue(), right.longValue());
             case BOOL -> Boolean.compare((Boolean) left.value, (Boolean) right.value);
             case IP -> ((IpAddress) left.value).compareTo((IpAddress) right.value);

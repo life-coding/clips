@@ -146,11 +146,24 @@ data-query 검증기가 실행 **전에** 422로 거절한다. 실행 시점 거
   collation이 바뀌어도 마찬가지다(키를 색인 시점의 규칙으로 만들었다). PoC 색인은 다시 만든다.
 - 대조: `CollationParityTest`(ci·cs·country 정규화·목록 원소·`dev.*`, 기준 구현과 행 전체 비교).
 
+**순서 비교·집계와 collation (S4·G2, spec/ir §3.15~3.18, §3.1):**
+
+- **순서 비교·`range`(문자열·국가)** 는 같음과 같은 `eq.` 키 필드에 `TermRangeQuery`를 건다. 경계는 리터럴의 키
+  (`StringEquality.key`)다. 키 = 원래 값인 규칙(`cs`, 정규화 없음)이면 원래 값 필드(`s.`·`c.`)를 본다. `BytesRef`(UTF-8 바이트)
+  순서가 곧 코드 포인트 순서라 기준 구현(`StringEquality.codePointCompare`)과 같다. 다시 색인할 필요는 없다(H5의 `eq.` 키 그대로).
+- **집계 차원(`top_n`·`group_by`·`time_series.group_by`)** 은 원래 값 doc values(`s.`·`c.`)를 읽어 비교 키로 접은 뒤 묶는다(`Aggregator`).
+  키는 원래 값의 함수라 사후에 접어도 정확하다. 묶은 뒤에 정렬·`limit`을 적용한다.
+- **대표값**은 그룹에 속한 값을 정규화한 것 중 코드 포인트 최소다. 범위는 표(`top_n`·`group_by`)는 **행**, `time_series`는 **계열**
+  (그 계열의 모든 버킷 행에 같은 값). 차원 정렬·시계열 행 정렬은 대표값의 코드 포인트 순서다.
+- **`distinct_count`**(집계·지표)는 서로 다른 비교 키의 수다.
+- 대조: `CollationParityTest`(순서 비교·range, 집계 표 7종을 기준 구현과 표 전체 비교 — 기준 구현의 표를 먼저 못 박는다, 보조 평면·
+  U+E000~U+FFFF 순서), `InMemoryParityTest`.
+
 ## 기준 구현과 일부러 다른 점 · 알려진 한계
 
 | # | 내용 |
 |---|---|
-| 1 | 문자열 순서: Lucene은 UTF-8 바이트 순서, 기준 구현은 Java UTF-16 순서. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다 |
+| 1 | (해소, S4·G2) 문자열 순서: 기준 구현도 코드 포인트 순서(= UTF-8 바이트 순서)로 바뀌어 Lucene과 같다 |
 | 2 | 정렬에서 "값 없음"은 `Long.MIN_VALUE`·`-Infinity`로 둔다. 실제로 그 값을 가진 문서와는 offset 순서로 섞인다 |
 | 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json의 `types`가 둘 이상인 이름, 예: `dev.direction`, `duration`): 필터는 모든 타입을 본다. 정렬·차원·지표는 못 하고 `unsupportedFieldUses`로 미리 신고한다(목록 칸 `cwe`·`capec`·`mitre_attack`도 같다, 아래 "필드별 제약"). **원격 스트림(S3):** 어댑터가 `X-Query-Stream-Features: retype`을 보내면 타입이 바뀌는 행 앞에 `types`를 다시 선언해 값을 그대로 보낸다. 헤더가 없으면(옛 어댑터) 0.0처럼 그 값을 빼고 `end.warnings`에 필드 이름과 뺀 행 수를 적는다(R.5) |
 | 4 | (해소, H5) AIPS `Aips_Event`의 장비 칸 `device_id`는 이제 질의 이름 `dev.device_id`로 들어가 헤더 `device_id`와 겹치지 않는다 |

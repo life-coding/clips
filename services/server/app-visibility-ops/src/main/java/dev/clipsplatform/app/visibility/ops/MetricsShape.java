@@ -84,7 +84,8 @@ final class MetricsShape {
     // --- 모양 (ops-metrics.yaml components.schemas와 1:1) ----------------------------------------------
 
     static final Shape LISTENER_COUNTERS = new Shape()
-            .required("id", ID).optional("protocol", PROTOCOL).optional("port", PORT)
+            .required("id", ID).optional("process", PROCESS).optional("instance", INSTANCE)
+            .optional("protocol", PROTOCOL).optional("port", PORT)
             .optional("received_events_total", COUNT).optional("received_bytes_total", COUNT)
             .optional("eps", NUMBER).optional("bytes_per_sec", NUMBER)
             .optional("udp_dropped_total", COUNT).optional("connections", COUNT);
@@ -105,14 +106,14 @@ final class MetricsShape {
             .optional("parse_partial_total", COUNT);
 
     static final Shape STAGE_METRICS = new Shape()
-            .required("stage", STAGE).optional("process", PROCESS)
+            .required("stage", STAGE).optional("process", PROCESS).optional("instance", INSTANCE)
             .optional("eps", NUMBER).optional("bytes_per_sec", NUMBER)
             .optional("events_total", COUNT).optional("bytes_total", COUNT).optional("errors_total", COUNT)
             .optional("dropped_total", COUNT).optional("queue_depth", COUNT).optional("queue_capacity", COUNT)
             .optional("backpressure", FLAG).optional("batch_size_avg", NUMBER).optional("p99_ms", NUMBER);
 
     static final Shape JOURNAL_STREAM = new Shape()
-            .required("stream", STREAM)
+            .required("stream", STREAM).optional("process", PROCESS).optional("instance", INSTANCE)
             .optional("head_next_offset", COUNT).optional("earliest_offset", COUNT).optional("segments", COUNT)
             .optional("segments_deleted_total", COUNT).optional("segments_force_deleted_total", COUNT)
             .optional("bytes_used", COUNT);
@@ -120,7 +121,8 @@ final class MetricsShape {
     static final Shape JOURNAL = new Shape().array("streams", JOURNAL_STREAM);
 
     static final Shape CONSUMER_LAG = new Shape()
-            .required("stream", STREAM).required("consumer", CONSUMER).optional("required", FLAG)
+            .required("stream", STREAM).required("consumer", CONSUMER).optional("process", PROCESS)
+            .optional("instance", INSTANCE).optional("required", FLAG)
             .optional("committed_next_offset", COUNT).optional("head_next_offset", COUNT)
             .optional("lag_records", COUNT).optional("lag_seconds", NUMBER).optional("status", COLLECT_STATUS);
 
@@ -149,6 +151,17 @@ final class MetricsShape {
             .optional("parse_p99_ms", NUMBER).optional("journal_append_p99_ms", NUMBER)
             .optional("store_insert_p99_ms", NUMBER).optional("event_loss_ratio", RATIO);
 
+    /** 엔진 이름은 프로세스 이름과 같은 문자 규칙이다(data-query.yaml EngineName). */
+    static final Shape QUERY_ENGINE = new Shape()
+            .required("engine", PROCESS).optional("available", FLAG).optional("qps", NUMBER)
+            .optional("took_p50_ms", NUMBER).optional("took_p95_ms", NUMBER)
+            .optional("stream_aborted_total", COUNT);
+
+    static final Shape QUERY = new Shape()
+            .optional("in_flight", COUNT).optional("qps", NUMBER).optional("took_p50_ms", NUMBER)
+            .optional("took_p95_ms", NUMBER).optional("rejected_total", COUNT)
+            .optional("stream_aborted_total", COUNT).array("by_engine", QUERY_ENGINE);
+
     static final Shape PROCESS_METRICS = new Shape()
             .required("process", PROCESS).optional("instance", INSTANCE)
             .required("collected_at", TIMESTAMP).optional("started_at", TIMESTAMP_OR_NULL)
@@ -156,7 +169,7 @@ final class MetricsShape {
             .optional("schema_version", COUNT)
             .object("ingest", INGEST).array("stages", STAGE_METRICS).object("journal", JOURNAL)
             .array("consumers", CONSUMER_LAG).object("resources", RESOURCES).object("io", IO)
-            .object("latency", LATENCY);
+            .object("latency", LATENCY).object("query", QUERY);
 
     private MetricsShape() {
     }

@@ -61,6 +61,9 @@ class PipelineCollectorTest {
             assertEquals("false", json(snapshot, "/io/spill_active"));
             assertEquals("800", json(snapshot, "/latency/recv_to_searchable_p50_ms"));
             assertEquals("\"store\"", json(snapshot, "/consumers/0/consumer"));
+            // 소비자 행의 process는 그 행을 낸 프로세스다. 이름이 하나뿐인 역할은 instance를 생략한다.
+            assertEquals("\"store-lucene\"", json(snapshot, "/consumers/0/process"));
+            assertFalse(((JsonObject) OpsFixture.at(snapshot, "/consumers/0")).has("instance"));
             assertEquals("1.0", json(snapshot, "/window_seconds"));
             assertEquals("\"2026-12-01T00:00:00Z\"", json(snapshot, "/processes/1/started_at"));
             assertTrue(json(snapshot, "/host/cpu_cores").matches("\\d+"));
@@ -205,6 +208,37 @@ class PipelineCollectorTest {
             assertEquals("20", json(snapshot, "/ingest/top_n_limit"));
             assertEquals("[\"server\",\"ingest\",\"ingest\"]", resourceProcesses(snapshot));
             assertEquals("\"java\"", json(snapshot, "/resources/2/instance"));
+            // 행마다 원천의 process·instance를 채운다(S4 규칙 4). 같은 이름의 행을 합산하지 않는다.
+            assertEquals("\"ingest\"", json(snapshot, "/ingest/listeners/0/process"));
+            assertEquals("\"go\"", json(snapshot, "/ingest/listeners/0/instance"));
+            assertEquals("\"java\"", json(snapshot, "/ingest/listeners/1/instance"));
+            assertEquals("\"go\"", json(snapshot, "/journal/streams/0/instance"));
+            assertEquals("\"java\"", json(snapshot, "/journal/streams/1/instance"));
+            assertEquals("\"ingest\"", json(snapshot, "/journal/streams/1/process"));
+            assertEquals("[\"recv:ingest/go\",\"recv:ingest/java\",\"parse:ingest/go\",\"parse:ingest/java\"]",
+                    items(snapshot, "stages").stream().map(stage -> "\"" + text(stage, "stage") + ":"
+                            + text(stage, "process") + "/" + text(stage, "instance") + "\"")
+                            .collect(Collectors.joining(",", "[", "]")));
+        }
+    }
+
+    @Test
+    @DisplayName("server의 query 묶음(끊긴 스트림 수)이 스냅샷의 query로 옮겨지고, 다른 프로세스의 query는 섞지 않는다 (S4)")
+    void queryMetricsFromServer() throws Exception {
+        String selfWithQuery = "{\"process\":\"server\",\"collected_at\":\"" + Instant.now()
+                + "\",\"window_seconds\":1,\"query\":{\"stream_aborted_total\":3,\"bogus\":1,"
+                + "\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}}";
+        String luceneWithQuery = OpsFixture.storeLucene(Instant.now())
+                .replaceFirst("\\{", "{\"query\":{\"stream_aborted_total\":99},");
+        try (FakeProcess lucene = FakeProcess.metrics(luceneWithQuery);
+                OpsApi api = OpsApi.manual(OpsFixture.settings(List.of(target("store-lucene", null, lucene.baseUrl())),
+                        Duration.ofMillis(800), Optional.empty()), () -> selfWithQuery, Clock.systemUTC())) {
+            JsonObject snapshot = api.collectNow().body();
+
+            assertConforms(spec, "PipelineSnapshot", snapshot);
+            assertEquals("{\"stream_aborted_total\":3,\"by_engine\":[{\"engine\":\"lucene\",\"stream_aborted_total\":2},"
+                    + "{\"engine\":\"clickhouse\",\"stream_aborted_total\":1}]}", json(snapshot, "/query"));
         }
     }
 

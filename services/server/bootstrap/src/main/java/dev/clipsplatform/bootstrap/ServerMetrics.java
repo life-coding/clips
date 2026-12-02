@@ -1,12 +1,13 @@
 package dev.clipsplatform.bootstrap;
 
 // server 프로세스 자신의 지표 JSON. 형식: spec/openapi/ops-metrics.yaml ProcessMetrics.
-// server가 아는 묶음은 프로세스 정보와 resources(JVM)뿐이다. 모르는 묶음은 생략하고(빈 객체로 두지 않는다),
+// server가 아는 묶음은 프로세스 정보, resources(JVM), query(끊긴 스트림 수, S4)다. 모르는 묶음은 생략하고(빈 객체로 두지 않는다),
 // 모르는 숫자는 null이다(0이 아니다).
 //
 // GET /internal/metrics(MetricsHandler)와 운영 API의 수집기(같은 프로세스라 HTTP를 거치지 않는다)가 함께 쓴다.
 
 import com.sun.management.OperatingSystemMXBean;
+import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.data.query.json.JsonWriter;
 import java.lang.management.GarbageCollectorMXBean;
 import java.lang.management.ManagementFactory;
@@ -34,15 +35,18 @@ final class ServerMetrics {
     private final Clock clock;
     private final Instant startedAt;
     private final Duration startup;
+    private final StreamAbortCounter aborts;
 
     /**
      * @param clock 수집 시각
      * @param startup 프로세스 시작부터 요청을 받을 수 있게 될 때까지 걸린 시간({@code last_recovery_ms})
+     * @param aborts 첫 바이트 뒤에 끊은 응답 수({@code query} 묶음)
      */
-    ServerMetrics(Clock clock, Duration startup) {
+    ServerMetrics(Clock clock, Duration startup, StreamAbortCounter aborts) {
         this.clock = clock;
         this.startedAt = Instant.ofEpochMilli(ManagementFactory.getRuntimeMXBean().getStartTime());
         this.startup = startup;
+        this.aborts = aborts;
     }
 
     /** 지표 JSON 문자열. */
@@ -63,6 +67,26 @@ final class ServerMetrics {
         json.name("window_seconds").writeNumber(WINDOW_SECONDS);
         json.name("resources");
         writeResources(json);
+        json.name("query");
+        writeQuery(json);
+        json.endObject();
+    }
+
+    /**
+     * {@code QueryMetrics}(S4). 지금 재는 값은 끊긴 스트림 수뿐이다. 나머지({@code in_flight}·{@code qps}·분위수·
+     * {@code rejected_total})는 재는 곳이 없어 <b>생략</b>한다 — 0으로 쓰면 "질의가 없다"로 읽힌다.
+     */
+    private void writeQuery(JsonWriter json) {
+        json.beginObject();
+        json.name("stream_aborted_total").writeNumber(aborts.total());
+        json.name("by_engine").beginArray();
+        aborts.byEngine().forEach((engine, count) -> {
+            json.beginObject();
+            json.name("engine").writeString(engine);
+            json.name("stream_aborted_total").writeNumber(count);
+            json.endObject();
+        });
+        json.endArray();
         json.endObject();
     }
 

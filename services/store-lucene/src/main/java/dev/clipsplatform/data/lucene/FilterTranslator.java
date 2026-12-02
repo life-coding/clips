@@ -294,24 +294,24 @@ final class FilterTranslator {
     private Query range(String name, Optional<Literal> from, boolean includeFrom, Optional<Literal> to,
             boolean includeTo) {
         Literal sample = from.orElseGet(to::orElseThrow);
+        StringEquality rule = catalog.equality(name);
         List<Query> options = new ArrayList<>();
         for (FieldValueType stored : catalog.types(name)) {
-            rangeFor(name, stored, sample, from, includeFrom, to, includeTo).ifPresent(options::add);
+            rangeFor(name, stored, sample, from, includeFrom, to, includeTo, rule).ifPresent(options::add);
         }
         return anyOf(options);
     }
 
     private static Optional<Query> rangeFor(String name, FieldValueType stored, Literal sample,
-            Optional<Literal> from, boolean includeFrom, Optional<Literal> to, boolean includeTo) {
+            Optional<Literal> from, boolean includeFrom, Optional<Literal> to, boolean includeTo,
+            StringEquality rule) {
         String field = LuceneFields.typed(stored, name);
         return switch (sample.type()) {
             case STRING -> stored == FieldValueType.STRING
-                    ? Optional.of(termRange(field, from.map(l -> new BytesRef(l.stringValue())), includeFrom,
-                            to.map(l -> new BytesRef(l.stringValue())), includeTo))
+                    ? Optional.of(textRange(name, stored, from, includeFrom, to, includeTo, rule))
                     : Optional.empty();
             case COUNTRY -> stored == FieldValueType.COUNTRY
-                    ? Optional.of(termRange(field, from.map(l -> new BytesRef(l.stringValue())), includeFrom,
-                            to.map(l -> new BytesRef(l.stringValue())), includeTo))
+                    ? Optional.of(textRange(name, stored, from, includeFrom, to, includeTo, rule))
                     : Optional.empty();
             case IP -> stored == FieldValueType.IP
                     ? Optional.of(termRange(field, from.map(l -> LuceneFields.ipKey(l.ipValue().bytes())),
@@ -338,6 +338,20 @@ final class FilterTranslator {
             };
             case BOOL -> Optional.empty();
         };
+    }
+
+    /**
+     * 문자열 순서 비교(spec/ir §3.15): 저장 값의 비교 키와 리터럴의 비교 키를 코드 포인트 순서로 비교한다. 색인의
+     * {@code eq.} 키 필드에 용어 범위를 건다 — {@code BytesRef}(UTF-8 바이트) 순서가 곧 코드 포인트 순서다. 키가 원래
+     * 값과 같은 규칙({@code cs}, 정규화 없음)이면 키 필드가 없으므로 원래 값 필드를 본다(같음과 같은 선택, textEquals).
+     */
+    private static Query textRange(String name, FieldValueType stored, Optional<Literal> from, boolean includeFrom,
+            Optional<Literal> to, boolean includeTo, StringEquality rule) {
+        boolean identity = rule.identity(stored);
+        String field = identity ? LuceneFields.typed(stored, name) : LuceneFields.equalityKey(stored, name);
+        java.util.function.Function<Literal, BytesRef> key = literal -> new BytesRef(identity
+                ? literal.stringValue() : rule.key(stored, literal.stringValue()));
+        return termRange(field, from.map(key), includeFrom, to.map(key), includeTo);
     }
 
     private static Query termRange(String field, Optional<BytesRef> from, boolean includeFrom,

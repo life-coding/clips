@@ -32,9 +32,9 @@ PoC 콘솔의 모니터링·수신 설정·부하 생성 화면이 부르는 운
 |---|---|
 | `GET /api/v1/ops/pipeline` | 링버퍼의 가장 최근 스냅샷. 첫 수집 전(기동 직후 ~1초)은 `503 common.service-unavailable` |
 | `GET /api/v1/ops/pipeline/stream` | SSE. `event: snapshot` / `id: <collected_at epoch ms>` / `data: <PipelineSnapshot 한 줄>`. 연결 수 상한을 넘으면 `503` |
-| `GET /api/v1/ops/listeners` | ingest 지표의 `ingest.listeners[]`로 만든 목록. `status`는 ingest 수집 상태 |
-| `GET /api/v1/ops/listeners/{id}` | 그 리스너. 없거나 id 규칙에 맞지 않으면 `404` |
-| `POST /api/v1/ops/listeners`, `DELETE …/{id}` | **`503 common.service-unavailable`** (아래 §3) |
+| `GET /api/v1/ops/listeners` | ingest 지표의 `ingest.listeners[]`로 만든 목록. `status`는 ingest 수집 상태. 행마다 `process`·`instance` |
+| `GET /api/v1/ops/listeners/{id}` | 그 리스너. 없거나 id 규칙에 맞지 않으면 `404`. 같은 id가 여러 ingest에 있으면 `instance`로 고른다(생략하면 `400`) |
+| `POST /api/v1/ops/listeners`, `DELETE …/{id}` | ingest의 `/internal/listeners`로 위임 (아래 §3, S4) |
 | `GET /api/v1/ops/loadgen` | loggen `GET` 결과 그대로. 닿지 못하면 `200 {"state":"unavailable","error":…}` |
 | `PUT /api/v1/ops/loadgen` | loggen `PUT` 결과 그대로(오류 problem도 상태·본문 그대로). 닿지 못하면 `503 data.ops.loadgen-unavailable`. 본문이 JSON 객체가 아니면 `400` |
 
@@ -64,26 +64,41 @@ MetricsShape: 명세 필드만, 틀린 값은 null, 필수(process·collected_at
 - `ok`가 아닌 대상은 **값에 아무것도 보태지 않는다.** 그 대상의 단계·자원 행은 빠지고, 그 대상만이 원천인 묶음(예: ingest가 죽으면
   `ingest`, `journal`)은 나오지 않는다. 0으로 채우지 않는다. 화면은 `processes[]`를 먼저 보고 "데이터 없음"을 판단한다.
 - 배열(`stages`, `consumers`, `resources`, `journal.streams`, `ingest.listeners`)은 이어 붙인다. `stages`는 단계도 순서
-  (`recv → parse → journal_append → store_insert`)로 놓고 비어 있는 `process`를 채운다. `resources`의 `process`·`instance`는 설정 값이다.
+  (`recv → parse → journal_append → store_insert`)로 놓는다. 배열의 행마다 비어 있는 `process`·`instance`를 원천 대상의 값으로
+  채운다(S4 규칙 4) — ingest Go·Java를 함께 띄우면 같은 이름의 행이 둘이고, 합산하지 않는다. `resources`의 `process`·`instance`는 설정 값이다.
 - `by_device_type`·`by_module`은 코드값별로 더한다. 한 원천이라도 값이 없으면 합은 `null`이다.
 - 같은 스칼라를 여러 프로세스가 내면(ingest Go·Java를 함께 띄운 경우의 `io`·`latency`): 이름이 `_total`이면 더하고, 그 밖에는
   모두 같을 때만 그 값, 다르면 `null`(어느 쪽인지 모른다).
 - `host`는 server가 낸다(같은 호스트라고 본다, 어플라이언스). `mem_available_bytes`는 `null`이다 — JVM은 free만 주고 그것은
   available과 다르다.
-- `query`(`QueryMetrics`)는 내지 않는다. server의 질의 지표를 재는 곳이 아직 없다(H6 남은 문제).
+- `query`(`QueryMetrics`)는 server 자신의 묶음을 그대로 옮긴다(S4·H7: `stream_aborted_total`·`by_engine[]`). 다른 프로세스가 낸
+  `query`는 섞지 않는다 — 합치는 규칙이 명세에 없다. `qps`·분위수·`rejected_total`은 재는 곳이 없어 생략된다(0이 아니다).
 - server 자신은 HTTP를 거치지 않고 bootstrap의 `ServerMetrics` JSON을 같은 길(`MetricsShape`)로 읽는다.
 
-## 3. 리스너: 읽기 전용 (H6 결정)
-
-ingest(D1 Go·E1 Java)에는 리스너를 추가·중지하는 API가 없다. 리스너는 ingest 설정 파일의 `listeners`로 정하고, 열지 못하면
-ingest가 기동하지 않는다. 그래서:
+## 3. 리스너: 목록은 지표에서, 추가·중지는 ingest로 위임 (H6 → S4·H7)
 
 - **목록·하나(GET)는 ingest 지표에서 만든다.** 지표에는 ingest가 **연** 리스너만 있으므로 `status`는 `listening`이다. 추가 요청 없이
   스냅샷과 같은 시점을 가리킨다. `Listener`는 `protocol`·`port`가 필수라 그 둘이 없는 항목, `Listener.id` 규칙에 맞지 않는 id는 뺀다.
-- **추가·중지(POST·DELETE)는 명세의 `503 common.service-unavailable`("하위 구성요소를 쓸 수 없다")로 거절한다.** `detail`이 이유와
-  대안(설정 파일 + 재시작)을 말한다. 명세에 그 두 엔드포인트의 `503`이 있다. 404(경로가 없다)나 501(등록부에 없다)보다 콘솔이
-  이미 다루는 응답이다.
-- ingest가 리스너 관리 API를 갖게 되면(spec `ingest.yaml`에 내부 API 추가 → D·E 구현) 이 모듈의 POST·DELETE만 위임으로 바꾸면 된다.
+  행에 `process`·`instance`(설정 값, 없으면 ingest가 지표에 적은 값)를 채운다. 추가·중지의 결과는 다음 수집(1초 안)부터 보인다.
+- **추가·중지(POST·DELETE)는 ingest의 `POST /internal/listeners`·`DELETE /internal/listeners/{id}`로 넘긴다**(`ListenerControl`,
+  ops-metrics.yaml `createListener`·`deleteListener`). 본문은 바꾸지 않고, `X-Request-Id`는 server가 정한 값을 넘긴다.
+
+| ingest 응답 | server 응답 |
+|---|---|
+| `201` + `Listener` | `201`. `process`·`instance`를 채우고(ingest가 적었어도 덮는다) `Location: /api/v1/ops/listeners/{id}[?instance=…]` |
+| `204` (DELETE) | `204` |
+| `400`·`409`·`413`·`422` problem | 상태·본문 그대로. 본문이 problem 모양이 아니면 `503` |
+| `404`·`405` (그 ingest가 관리 API를 열지 않았다) | `503 common.service-unavailable` |
+| 연결 실패·시간 상한(`listeners.timeout`, 기본 10초) | `503 common.service-unavailable` |
+| `201`인데 `id`를 읽을 수 없다, 그 밖(5xx 등) | `500 common.internal-error` (원인을 옮기지 않는다) |
+
+- **대상 ingest 고르기:** 수집 대상 중 `ingest`가 하나면 그것. 둘 이상이면 `instance` 질의 인자(설정의 `ingest/<instance>`, 없으면 ingest가
+  지표에 적은 값)로 고른다. 생략했거나 수집하지 않는 이름이면 `400`, ingest가 없거나 주소가 비었으면 `503`.
+- DELETE의 `{id}`가 `Listener.id` 규칙에 맞지 않으면 ingest로 넘기지 않고 `400`이다(내부 경로에 그대로 붙이지 않는다).
+- 시간 상한은 설정 `app.visibility.ops.listeners.timeout`(기본 10초)이다. 추가는 바인드(수 ms), 중지는 이미 읽은 메시지를 Journal로
+  넘기는 시간이라 초 단위를 넘지 않는다.
+- **목록은 최대 1초 늦다.** 목록은 1초마다 모으는 지표에서 만들므로, 추가·중지가 `201`·`204`로 끝난 직후의 `GET`에는 아직 반영되지
+  않았을 수 있다. 화면은 `201` 응답의 `Listener`를 바로 쓰거나 다음 스냅샷을 기다린다.
 
 ## 4. SSE
 
@@ -112,7 +127,8 @@ server는 모양을 바꾸지 않고 전달하되 JSON 객체인지, 크기(1 Mi
 | 테스트 | 무엇 |
 |---|---|
 | `PipelineCollectorTest` | 가짜 `/internal/metrics` 서버들(루프백)로: 조립과 명세 대조, 모르는 필드·틀린 값(→ `null`)·0 보존, 대상 다운(`unreachable`, 값이 빠짐), `not_configured`, `error` 다섯 경우, `stale`, 늦은 대상의 시간 상한, ingest 둘 합치기, 링버퍼 |
-| `OpsApiTest` | `PipelineSnapshot`·`ListenerListResponse`·`Listener`·`LoadgenState`·`Problem`을 명세 원본과 대조. 리스너 읽기·거절, loggen 위임·오류 그대로·닿지 못함 |
+| `OpsApiTest` | `PipelineSnapshot`·`ListenerListResponse`·`Listener`·`LoadgenState`·`Problem`을 명세 원본과 대조. 리스너 읽기(`process`·`instance`), loggen 위임·오류 그대로·닿지 못함 |
+| `ListenerDelegationTest` | 가짜 ingest(루프백)로 POST·DELETE 위임: 본문·`X-Request-Id` 그대로, 201·204, 400·409·413·422 그대로, 404·405·닿지 못함 → 503, 5xx → 500, `instance`로 고르기(설정·지표), 잘못된 id를 넘기지 않음, GET `/{id}`의 `instance` 규칙 |
 | `SnapshotStreamsTest` | SSE 형식, 최신 것만, keep-alive, 연결 수 상한(503)과 자리 반환, 정상 종료, 쓰기가 막힌 클라이언트 끊기 |
 
 실제 HTTP 위의 SSE·종료는 bootstrap `OpsHttpTest`가 본다. `OpenApiSchema`는 app-visibility-search 테스트의 것을 옮겨

@@ -130,17 +130,59 @@ class HttpRoundTripTest {
     }
 
     @Test
-    @DisplayName("요청 본문 상한을 넘거나 UTF-8이 아니면 읽기 전에 400으로 거절한다")
+    @DisplayName("요청 본문 상한을 넘으면 413(detail에 상한), UTF-8이 아니면 400이다")
     void requestBodyLimits() throws Exception {
-        server = ServerApplication.serve(Fixture.config(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1024")),
+        server = ServerApplication.serve(Fixture.config(Map.of()).withMaxRequestBytesForTesting(1024),
                 memoryEngines(1), System.nanoTime());
         HttpResponse<String> large = post(SEARCH, "{\"dsl\":\"" + "a".repeat(2000) + "\"}", Map.of());
         HttpResponse<String> notUtf8 = client.send(HttpRequest.newBuilder(uri(SEARCH))
                 .POST(HttpRequest.BodyPublishers.ofByteArray(new byte[] {'{', (byte) 0xC3, (byte) 0x28, '}'}))
                 .build(), HttpResponse.BodyHandlers.ofString());
 
-        assertProblem(large, 400, ProblemTypes.BAD_REQUEST);
+        assertProblem(large, 413, ProblemTypes.PAYLOAD_TOO_LARGE);
+        assertTrue(large.body().contains("본문이 상한 1024바이트를 넘었다"), large.body());
         assertProblem(notUtf8, 400, ProblemTypes.BAD_REQUEST);
+    }
+
+    @Test
+    @DisplayName("413은 본문을 끝까지 읽지 않는다: 큰 Content-Length는 읽기 전에, chunked는 상한 + 1바이트에서 거절한다")
+    void oversizedBodyIsNotRead() throws Exception {
+        server = ServerApplication.serve(Fixture.config(Map.of()).withMaxRequestBytesForTesting(1024),
+                memoryEngines(1), System.nanoTime());
+        // 1 GB를 보낸다고 선언하고 본문은 한 바이트도 보내지 않는다. 서버가 본문을 기다리면 응답이 오지 않는다.
+        String declared = rawExchange("POST " + SEARCH + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                + "Content-Type: application/json\r\nContent-Length: 1000000000\r\n\r\n");
+        assertTrue(declared.startsWith("HTTP/1.1 413"), declared);
+        assertTrue(declared.contains(ProblemTypes.PAYLOAD_TOO_LARGE), declared);
+        // 길이를 모르는 본문: 상한을 넘는 조각 하나만 보내고 끝 조각(0)을 보내지 않는다.
+        String chunk = "x".repeat(2048);
+        String chunked = rawExchange("POST " + SEARCH + " HTTP/1.1\r\nHost: 127.0.0.1\r\n"
+                + "Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
+                + Integer.toHexString(chunk.length()) + "\r\n" + chunk + "\r\n");
+        assertTrue(chunked.startsWith("HTTP/1.1 413"), chunked);
+    }
+
+    /**
+     * 요청을 보내고 연결을 열어 둔 채(본문을 다 보내지 않은 채) 응답 머리와 본문 일부를 읽는다. 서버가 남은 본문을
+     * 기다리면 읽기 시간 초과로 실패한다.
+     */
+    private String rawExchange(String request) throws IOException {
+        try (java.net.Socket socket = new java.net.Socket("127.0.0.1", server.port())) {
+            socket.setSoTimeout((int) TimeUnit.SECONDS.toMillis(WAIT_SECONDS));
+            socket.getOutputStream().write(request.getBytes(StandardCharsets.US_ASCII));
+            socket.getOutputStream().flush();
+            byte[] buffer = new byte[4096];
+            StringBuilder response = new StringBuilder();
+            InputStream in = socket.getInputStream();
+            while (!response.toString().contains("payload-too-large") && response.length() < 16_384) {
+                int read = in.read(buffer);
+                if (read < 0) {
+                    break;
+                }
+                response.append(new String(buffer, 0, read, StandardCharsets.UTF_8));
+            }
+            return response.toString();
+        }
     }
 
     @Test
@@ -214,6 +256,11 @@ class HttpRoundTripTest {
                 in.readAllBytes();
             }
         });
+        // 서버 쪽 실패로 끊은 응답은 query.stream_aborted_total과 엔진 몫에 하나씩 센다(S4).
+        JsonObject metrics = Fixture.parse(get(MetricsHandler.PATH).body());
+        assertEquals(1L, Fixture.number(metrics, "/query/stream_aborted_total"));
+        assertEquals("memory", Fixture.text(metrics, "/query/by_engine/0/engine"));
+        assertEquals(1L, Fixture.number(metrics, "/query/by_engine/0/stream_aborted_total"));
         // 끊은 응답이 있어도 종료가 유예(10초)를 꽉 채워 기다리지 않는다(QueryServer.close 주석).
         long closeStarted = System.nanoTime();
         server.close();

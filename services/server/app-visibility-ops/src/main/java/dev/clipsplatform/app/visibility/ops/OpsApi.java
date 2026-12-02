@@ -7,8 +7,10 @@ package dev.clipsplatform.app.visibility.ops;
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.ApiResponse;
+import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
@@ -21,9 +23,10 @@ import java.util.function.Supplier;
  *   <tr><th>경로</th><th>처리</th></tr>
  *   <tr><td>{@code GET /api/v1/ops/pipeline}</td><td>링버퍼의 가장 최근 스냅샷. 첫 수집 전이면 503</td></tr>
  *   <tr><td>{@code GET /api/v1/ops/pipeline/stream}</td><td>SSE. 연결 수 상한을 넘으면 503</td></tr>
- *   <tr><td>{@code GET /api/v1/ops/listeners}, {@code /{id}}</td><td>ingest 지표에서 만든 읽기 전용 목록</td></tr>
+ *   <tr><td>{@code GET /api/v1/ops/listeners}, {@code /{id}}</td><td>ingest 지표에서 만든 목록. 행마다
+ *       {@code process}·{@code instance}. {@code /{id}}는 {@code instance} 인자로 고른다</td></tr>
  *   <tr><td>{@code POST /api/v1/ops/listeners}, {@code DELETE /{id}}</td>
- *       <td>503 {@code common.service-unavailable}: ingest에 리스너 관리 API가 없다(D1·E1)</td></tr>
+ *       <td>ingest의 {@code /internal/listeners}로 위임({@link ListenerControl}, S4)</td></tr>
  *   <tr><td>{@code GET·PUT /api/v1/ops/loadgen}</td><td>loggen 제어 API로 위임({@link LoadgenClient})</td></tr>
  * </table>
  * 그 밖의 경로·메서드는 404다(405가 문제 유형 등록부에 없다 — QueryApi와 같다).
@@ -41,10 +44,6 @@ public final class OpsApi implements AutoCloseable {
     static final String LISTENER_PREFIX = LISTENERS_PATH + "/";
     static final String LOADGEN_PATH = PREFIX + "/loadgen";
 
-    /** ingest에 리스너 관리 API가 없어 추가·중지를 거절할 때의 문장(H6 결정). */
-    static final String LISTENER_CHANGE_UNSUPPORTED = "ingest에 리스너 관리 API가 없다(v0). 리스너는 ingest 설정 파일의 "
-            + "listeners를 고치고 ingest를 다시 시작해 바꾼다";
-
     private static final System.Logger LOG = System.getLogger(OpsApi.class.getName());
 
     private final OpsSettings settings;
@@ -52,6 +51,7 @@ public final class OpsApi implements AutoCloseable {
     private final PipelineCollector collector;
     private final SnapshotStreams streams;
     private final LoadgenClient loadgen;
+    private final ListenerControl listeners;
 
     private OpsApi(OpsSettings settings, Supplier<String> selfMetrics, Clock clock) {
         this.settings = settings;
@@ -60,6 +60,15 @@ public final class OpsApi implements AutoCloseable {
                 settings.streamWriteTimeout());
         this.collector = new PipelineCollector(settings, selfMetrics, clock, http, streams::publish);
         this.loadgen = new LoadgenClient(settings.loadgenUrl(), settings.loadgenTimeout(), http);
+        this.listeners = new ListenerControl(settings.targets(), settings.listenersTimeout(), http,
+                this::reportedInstance);
+    }
+
+    /** 대상이 최근 지표에 적은 instance. 설정에 instance가 없을 때 위임 대상을 고르는 데 쓴다. */
+    private Optional<String> reportedInstance(ScrapeTarget target) {
+        return collector.latest().flatMap(snapshot -> snapshot.scrapes().stream()
+                .filter(scrape -> scrape.target().equals(target)).findFirst())
+                .flatMap(SnapshotAssembler::instanceOf);
     }
 
     /**
@@ -161,16 +170,16 @@ public final class OpsApi implements AutoCloseable {
                                 "아직 첫 수집 전이다. 잠시 뒤 다시 부른다", requestId));
             }
             if ("POST".equals(method)) {
-                return OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE, LISTENER_CHANGE_UNSUPPORTED, requestId);
+                return listeners.create(request, requestId);
             }
         }
         if (path.startsWith(LISTENER_PREFIX)) {
             String id = path.substring(LISTENER_PREFIX.length());
             if ("GET".equals(method)) {
-                return listener(id, requestId);
+                return listener(id, request.queryParameter("instance"), requestId);
             }
             if ("DELETE".equals(method)) {
-                return OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE, LISTENER_CHANGE_UNSUPPORTED, requestId);
+                return listeners.delete(id, request, requestId);
             }
         }
         if (LOADGEN_PATH.equals(path)) {
@@ -184,7 +193,11 @@ public final class OpsApi implements AutoCloseable {
         return OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 엔드포인트가 없다", requestId);
     }
 
-    private ApiResponse listener(String id, String requestId) {
+    /**
+     * 리스너 하나. 같은 id가 여러 ingest에 있으면 {@code instance}로 고르고, 생략했는데 여럿이 걸리면 400이다.
+     * 수집하지 않는 instance 이름도 400이다(ops-metrics.yaml {@code ListenerInstance}).
+     */
+    private ApiResponse listener(String id, Optional<String> instance, String requestId) {
         // id 규칙(Listener.id)에 맞지 않으면 그런 리스너는 있을 수 없다. 입력을 응답 문장에 넣지 않는다.
         if (!ListenerView.LISTENER_ID.matcher(id).matches()) {
             return OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 리스너가 없다", requestId);
@@ -194,9 +207,18 @@ public final class OpsApi implements AutoCloseable {
             return OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE, "아직 첫 수집 전이다. 잠시 뒤 다시 부른다",
                     requestId);
         }
-        return ListenerView.find(latest.get(), id)
-                .map(listener -> OpsProblems.json(200, listener.toJson(), requestId))
-                .orElseGet(() -> OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 리스너가 없다", requestId));
+        if (instance.isPresent() && !ListenerView.instances(latest.get()).contains(instance.get())) {
+            return OpsProblems.problem(OpsProblems.BAD_REQUEST, "server가 수집하는 ingest의 instance가 아니다",
+                    requestId);
+        }
+        List<JsonObject> found = ListenerView.find(latest.get(), id, instance);
+        if (found.size() > 1) {
+            return OpsProblems.problem(OpsProblems.BAD_REQUEST,
+                    "같은 id의 리스너가 여러 ingest에 있다. instance 질의 인자로 고른다", requestId);
+        }
+        return found.isEmpty()
+                ? OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 리스너가 없다", requestId)
+                : OpsProblems.json(200, found.get(0).toJson(), requestId);
     }
 
     /** 수집을 멈추고, 열린 SSE를 끝내고, HTTP 클라이언트를 닫는다. 여러 번 불러도 된다. */

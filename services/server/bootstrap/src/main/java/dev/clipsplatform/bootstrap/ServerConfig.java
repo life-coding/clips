@@ -62,6 +62,7 @@ public final class ServerConfig {
     static final String OPS_STREAM_WRITE_TIMEOUT = "app.visibility.ops.stream.write-timeout";
     static final String OPS_LOADGEN_URL = "app.visibility.ops.loadgen.url";
     static final String OPS_LOADGEN_TIMEOUT = "app.visibility.ops.loadgen.timeout";
+    static final String OPS_LISTENERS_TIMEOUT = "app.visibility.ops.listeners.timeout";
 
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
@@ -73,7 +74,7 @@ public final class ServerConfig {
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
             LIMIT_TIMEOUT, LIMIT_MAX_FILTER_DEPTH, LIMIT_MAX_FILTER_NODES, LIMIT_MAX_DSL_LENGTH, OPS_TARGETS,
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
-            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT);
+            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT, OPS_LISTENERS_TIMEOUT);
 
     /** 기본 바인딩은 루프백이다. v0에는 인증이 없다 (H4 결정). */
     static final String DEFAULT_HOST = "127.0.0.1";
@@ -90,8 +91,11 @@ public final class ServerConfig {
     /** 본문 상한을 아무리 올려도 이 값을 넘지 못한다. 요청 하나가 힙을 차지하는 양의 상한이다. */
     static final int MAX_REQUEST_BYTES_CEILING = 64 << 20;
 
-    /** 1 KiB보다 작으면 정상 DSL 요청도 못 받는다. */
-    static final int MAX_REQUEST_BYTES_FLOOR = 1 << 10;
+    /**
+     * 설정으로 내릴 수 있는 하한 1 MiB. data-query.yaml "요청 본문 상한": 기본값보다 작게 잡으면 정상 요청(최대 IR)이
+     * 413이 될 수 있으므로 1 MiB 미만으로 내리지 않는다. 더 낮은 값은 테스트만 {@link #withMaxRequestBytesForTesting}로 쓴다.
+     */
+    static final int MAX_REQUEST_BYTES_FLOOR = 1 << 20;
 
     /** 정상 종료 때 진행 중인 요청을 기다리는 시간. 검색 시간 상한(60초)보다 짧게 둔다 — 종료가 우선이다. */
     static final Duration DEFAULT_SHUTDOWN_GRACE = Duration.ofSeconds(10);
@@ -215,7 +219,8 @@ public final class ServerConfig {
                     OpsSettings.DEFAULT_STREAM_KEEP_ALIVE,
                     duration(merged, OPS_STREAM_WRITE_TIMEOUT, OpsSettings.DEFAULT_STREAM_WRITE_TIMEOUT),
                     loadgenUrl(merged),
-                    duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT));
+                    duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT),
+                    duration(merged, OPS_LISTENERS_TIMEOUT, OpsSettings.DEFAULT_LISTENERS_TIMEOUT));
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("app.visibility.ops.*: " + e.getMessage(), e);
         }
@@ -244,6 +249,20 @@ public final class ServerConfig {
 
     public HttpSettings http() {
         return http;
+    }
+
+    /**
+     * <b>테스트 전용.</b> 본문 상한만 바꾼 사본. 설정 경로({@link #from})는 1 MiB 미만을 거절하므로, 413을 작은 본문으로
+     * 보려는 테스트가 이 경로로만 낮춘다. 운영 코드는 부르지 않는다(패키지 밖에서 보이지 않는다).
+     *
+     * @param maxRequestBytes 1 이상
+     */
+    ServerConfig withMaxRequestBytesForTesting(int maxRequestBytes) {
+        if (maxRequestBytes < 1) {
+            throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
+        }
+        return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
+                engines, luceneUrl, limits, storeProperties, ops);
     }
 
     /** 등록을 시도할 엔진 이름. 순서가 있고 첫 번째가 기본 엔진 후보다. */

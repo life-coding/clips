@@ -14,7 +14,8 @@ import java.util.OptionalInt;
 /**
  * 필터 평가. 필드 레지스트리(불변, 스레드 안전)만 들고 있으므로 스레드 안전하다.
  *
- * <p>레지스트리는 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 데만 쓴다 ({@link StringEquality}).
+ * <p>레지스트리는 문자열 비교({@code eq}·{@code ne}·{@code in}, 순서 비교, {@code range})의 collation을 찾는 데만 쓴다
+ * ({@link StringEquality}).
  * 이름이 레지스트리에 있는지는 질의 검증이 이미 확인했다.
  */
 final class MemoryFilter {
@@ -44,7 +45,7 @@ final class MemoryFilter {
                     .map(value -> matchesAny(in.values(), value, text(in.field())))
                     .orElse(Boolean.FALSE);
             case FilterNode.Range range -> record.value(range.field())
-                    .map(value -> inRange(range, value))
+                    .map(value -> inRange(range, value, text(range.field())))
                     .orElse(Boolean.FALSE);
             case FilterNode.Match match -> record.value(match.field())
                     .map(value -> matchesText(match, value))
@@ -77,17 +78,17 @@ final class MemoryFilter {
 
     /**
      * {@code ne}는 "값이 있고 {@code eq}가 아니다"이므로 같은 collation을 쓴다 (§3.2). 순서 비교({@code lt}~{@code gte},
-     * {@code range})는 collation을 따르지 않고 문자 코드 순서다 — spec이 문자열 순서 비교의 대소문자 규칙을
-     * 정하지 않았다(data-query/README.md §5.1).
+     * {@code range})도 같은 비교 키를 코드 포인트 순서로 비교한다 (§3.15) — 같은 필드에서 {@code eq}와 범위가 다른
+     * 규칙을 쓰면 {@code v >= x AND v <= x}가 {@code v eq x}와 달라진다.
      */
     private static boolean compare(FilterNode.Compare compare, MemoryValue value, StringEquality text) {
         return switch (compare.compareOp()) {
             case EQ -> value.equalsLiteral(compare.value(), text);
             case NE -> !value.equalsLiteral(compare.value(), text);
-            case LT -> ordered(value, compare.value(), result -> result < 0);
-            case LTE -> ordered(value, compare.value(), result -> result <= 0);
-            case GT -> ordered(value, compare.value(), result -> result > 0);
-            case GTE -> ordered(value, compare.value(), result -> result >= 0);
+            case LT -> ordered(value, compare.value(), text, result -> result < 0);
+            case LTE -> ordered(value, compare.value(), text, result -> result <= 0);
+            case GT -> ordered(value, compare.value(), text, result -> result > 0);
+            case GTE -> ordered(value, compare.value(), text, result -> result >= 0);
         };
     }
 
@@ -101,14 +102,14 @@ final class MemoryFilter {
     }
 
     /** 기본 경계는 아래 포함, 위 제외다 (§3.4). */
-    private static boolean inRange(FilterNode.Range range, MemoryValue value) {
+    private static boolean inRange(FilterNode.Range range, MemoryValue value, StringEquality text) {
         Optional<Literal> from = range.from();
-        if (from.isPresent() && !ordered(value, from.get(),
+        if (from.isPresent() && !ordered(value, from.get(), text,
                 result -> range.includeFrom() ? result >= 0 : result > 0)) {
             return false;
         }
         Optional<Literal> to = range.to();
-        return to.isEmpty() || ordered(value, to.get(),
+        return to.isEmpty() || ordered(value, to.get(), text,
                 result -> range.includeTo() ? result <= 0 : result < 0);
     }
 
@@ -134,8 +135,8 @@ final class MemoryFilter {
     }
 
     /** 비교할 수 없는 타입 조합이면 거짓이다. 예외를 던지지 않는다(한 레코드가 조건에 안 맞는 것이다). */
-    private static boolean ordered(MemoryValue value, Literal literal, ComparisonTest test) {
-        OptionalInt result = value.compareToLiteral(literal);
+    private static boolean ordered(MemoryValue value, Literal literal, StringEquality text, ComparisonTest test) {
+        OptionalInt result = value.compareToLiteral(literal, text);
         return result.isPresent() && test.accepts(result.getAsInt());
     }
 
