@@ -226,7 +226,7 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 | 목록 필드(`string[]`) | 원소 하나라도 필드 collation으로 같으면 참. `ne`는 어느 원소도 같지 않을 때 참 |
 | `contains`·`starts_with` | collation이 아니라 **노드의 `case_sensitive`**(기본 false)를 따른다. `cs` 필드(`session_id`)도 기본은 구분 없음이다 |
 | `lt`~`gte`·`range`(문자열) | **비교 키**(`StringEquality.key`)를 **코드 포인트 순서**(= UTF-8 바이트 순서, `StringEquality.codePointCompare`)로 비교한다(spec/ir §3.15, H7). `String.compareTo`(UTF-16 순서)가 아니다 |
-| 집계 차원(`top_n`·`group_by`·`time_series.group_by`) | 비교 키가 같은 값을 한 행으로 묶는다(§3.16). 대표값 = 그룹(결과 행)에 속한 값을 정규화한 것 중 코드 포인트 최소(§3.17, `Allow`·`allow` → `Allow`). 묶은 뒤 정렬·`limit`. 차원 정렬은 대표값의 코드 포인트 순서 |
+| 집계 차원(`top_n`·`group_by`·`time_series.group_by`) | 비교 키가 같은 값을 한 행으로 묶는다(§3.16). 대표값 = 그룹에 속한 값을 정규화한 것 중 코드 포인트 최소(§3.17, `Allow`·`allow` → `Allow`). 범위는 표(`top_n`·`group_by`)는 결과 행, `time_series`는 **계열**(모든 버킷에 같은 철자, spec/ir §3.1). 묶은 뒤 정렬·`limit`. 차원 정렬은 대표값의 코드 포인트 순서 |
 | `distinct_count`(집계·지표) | 서로 다른 비교 키의 수(§3.18) |
 | 검색 `sort` | collation을 따르지 않는다. 원래 값의 코드 포인트 순서(§3.19) |
 | `n/a` 필드의 문자열 값, 레지스트리에 없는 이름 | 값 타입의 기본값: `string`·`string[]` → `ci`, `country` → `cs` + `upper_ascii` (schema/types.json) |

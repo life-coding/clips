@@ -3,6 +3,10 @@ package dev.clipsplatform.data.lucene;
 // 집계 표 만들기. 뜻(행 모양, 컬럼 이름·타입, 정렬, 값이 없는 차원의 null, 빈 버킷 생략, 시계열 상위 계열)은
 // 기준 구현 InMemoryQueryEngine과 **같아야 한다**(query-engine.md §6.1). 그래서 표 조립 규칙을 그쪽과 같은 모양으로
 // 옮겼다. 다른 점은 값의 출처뿐이다: 레코드 목록 대신 Lucene doc values에서 문서마다 읽는다.
+//
+// 문자열 차원·고유값은 비교 키로 묶는다(spec/ir §3.16~3.18, S4·G2): 원래 값(s.·c. doc values)을 읽어 키
+// (StringEquality.key)로 접은 뒤 묶고, 대표값은 정규화 값의 코드 포인트 최소다. 표(top_n·group_by)는 행마다,
+// time_series는 계열마다 대표값을 정한다(spec/ir §3.1). 키는 원래 값의 함수라 사후에 접어도 정확하다.
 
 import dev.clipsplatform.data.query.ColumnRole;
 import dev.clipsplatform.data.query.FieldValueType;
@@ -10,6 +14,7 @@ import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.ResultColumn;
 import dev.clipsplatform.data.query.engine.remote.RemoteWire;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.IrSchema;
@@ -55,6 +60,9 @@ final class Aggregator {
     private final FieldCatalog catalog;
     private final long maxEntries;
     private final Set<String> fields = new LinkedHashSet<>();
+    /** 문자열·국가 필드의 규칙과 저장 타입. 여기 있는 필드의 값만 비교 키로 접는다. */
+    private final Map<String, StringEquality> textRules = new HashMap<>();
+    private final Map<String, FieldValueType> textTypes = new HashMap<>();
     /** 맞은 문서 중 값이 있었던 필드. 기준 구현의 "관측된 타입" 규칙(dimensionColumn·metricColumn)에 쓴다. */
     private final Set<String> observed = new HashSet<>();
 
@@ -96,6 +104,10 @@ final class Aggregator {
                 throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
                         "목록 필드로는 집계하지 않는다: " + field);
             }
+            if (type == FieldValueType.STRING || type == FieldValueType.COUNTRY) {
+                textRules.put(field, catalog.equality(field));
+                textTypes.put(field, type);
+            }
         }
     }
 
@@ -132,39 +144,77 @@ final class Aggregator {
             }
             case Aggregation.DistinctCount distinctCount -> {
                 Object value = doc.scalar(distinctCount.field());
-                if (value != null && distinct.add(value)) {
+                if (value != null && distinct.add(keyOf(distinctCount.field(), value))) {
                     grow();
                 }
             }
             case Aggregation.TopN topN -> {
-                List<Object> key = Collections.singletonList(doc.scalar(topN.field()));
-                group(groups, key, doc).add(doc, topN.effectiveMetric());
+                group(groups, List.of(), List.of(topN.field()), doc).add(doc, topN.effectiveMetric());
             }
             case Aggregation.TimeSeries timeSeries -> {
                 long width = timeSeries.interval().micros();
                 // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
                 long bucket = Math.floorDiv(doc.timeMicros(), width) * width;
-                List<Object> dimensions = dimensionKey(doc, timeSeries.groupBy());
-                List<Object> key = new ArrayList<>(dimensions.size() + 1);
-                key.add(bucket);
-                key.addAll(dimensions);
-                group(groups, key, doc).addAll(doc, timeSeries.metrics());
-                group(seriesTotals, dimensions, doc).add(doc, timeSeries.metrics().get(0));
+                group(groups, List.of(bucket), timeSeries.groupBy(), doc).addAll(doc, timeSeries.metrics());
+                group(seriesTotals, List.of(), timeSeries.groupBy(), doc).add(doc, timeSeries.metrics().get(0));
             }
-            case Aggregation.GroupBy groupBy -> group(groups, dimensionKey(doc, groupBy.fields()), doc)
+            case Aggregation.GroupBy groupBy -> group(groups, List.of(), groupBy.fields(), doc)
                     .addAll(doc, groupBy.metrics());
         }
     }
 
-    private Accumulator group(Map<List<Object>, Accumulator> map, List<Object> key, Doc doc)
-            throws LimitExceededException {
-        Accumulator accumulator = map.get(key);
+    /**
+     * 문서가 속한 그룹을 찾거나 만들고 대표값을 갱신한다(기준 구현 InMemoryQueryEngine.group과 같은 규칙).
+     *
+     * @param prefix 차원 앞의 키(시계열의 버킷). 대표값 앞자리에도 그대로 들어간다
+     */
+    private Accumulator group(Map<List<Object>, Accumulator> map, List<Object> prefix, List<String> dimensions,
+            Doc doc) throws LimitExceededException {
+        List<Object> key = new ArrayList<>(prefix.size() + dimensions.size());
+        Object[] candidate = new Object[prefix.size() + dimensions.size()];
+        for (int i = 0; i < prefix.size(); i++) {
+            key.add(prefix.get(i));
+            candidate[i] = prefix.get(i);
+        }
+        for (int i = 0; i < dimensions.size(); i++) {
+            String dimension = dimensions.get(i);
+            // 값이 없는 차원은 null 칸이다. 응답 스키마가 null을 허용한다.
+            Object value = doc.scalar(dimension);
+            key.add(value == null ? null : keyOf(dimension, value));
+            candidate[prefix.size() + i] = value == null ? null : representativeOf(dimension, value);
+        }
+        List<Object> frozen = Collections.unmodifiableList(key);
+        Accumulator accumulator = map.get(frozen);
         if (accumulator == null) {
             grow();
-            accumulator = new Accumulator(doc.offset(), this);
-            map.put(key, accumulator);
+            accumulator = new Accumulator(doc.offset(), this, candidate);
+            map.put(frozen, accumulator);
+        } else {
+            accumulator.offer(candidate);
         }
         return accumulator;
+    }
+
+    /** 묶음 키. 문자열·국가는 비교 키(감싸서 다른 타입의 텍스트 값과 섞이지 않게), 그 밖은 값 그대로. */
+    private Object keyOf(String field, Object value) {
+        StringEquality rule = textRules.get(field);
+        if (rule != null && value instanceof String text) {
+            return new TextKey(rule.key(textTypes.get(field), text));
+        }
+        return value;
+    }
+
+    /** 대표값 후보. 문자열·국가는 정규화만 적용한 원래 철자. */
+    private Object representativeOf(String field, Object value) {
+        StringEquality rule = textRules.get(field);
+        if (rule != null && value instanceof String text) {
+            return rule.normalized(textTypes.get(field), text);
+        }
+        return value;
+    }
+
+    /** 문자열 계열의 묶음 키. */
+    private record TextKey(String key) {
     }
 
     void grow() throws LimitExceededException {
@@ -173,15 +223,6 @@ final class Aggregator {
             throw new LimitExceededException(RemoteWire.LIMIT_MAX_BYTES,
                     "집계 그룹·고유값 수가 메모리 상한에서 정한 " + maxEntries + "개를 넘었다");
         }
-    }
-
-    private static List<Object> dimensionKey(Doc doc, List<String> dimensions) {
-        List<Object> key = new ArrayList<>(dimensions.size());
-        for (String dimension : dimensions) {
-            // 값이 없는 차원은 null 칸이다. 응답 스키마가 null을 허용한다.
-            key.add(doc.scalar(dimension));
-        }
-        return Collections.unmodifiableList(key);
     }
 
     /** 표를 만든다. */
@@ -206,7 +247,7 @@ final class Aggregator {
         List<List<Object>> rows = new ArrayList<>(groups.size());
         for (Map.Entry<List<Object>, Accumulator> group : groups.entrySet()) {
             List<Object> row = new ArrayList<>(2);
-            row.add(group.getKey().get(0));
+            row.add(group.getValue().representative[0]);
             row.add(group.getValue().value(metric));
             rows.add(row(row));
         }
@@ -230,7 +271,8 @@ final class Aggregator {
             }
             List<Object> row = new ArrayList<>(key.size() + metrics.size());
             row.add(RemoteWire.timestampText((Long) key.get(0)));
-            row.addAll(dimensions);
+            // 차원 칸은 계열 단위 대표값이다(spec/ir §3.1) — 모든 버킷에 같은 철자.
+            row.addAll(java.util.Arrays.asList(seriesTotals.get(dimensions).representative));
             for (Metric metric : metrics) {
                 row.add(bucket.getValue().value(metric));
             }
@@ -281,7 +323,7 @@ final class Aggregator {
         List<Metric> metrics = groupBy.metrics();
         List<List<Object>> rows = new ArrayList<>(groups.size());
         for (Map.Entry<List<Object>, Accumulator> group : groups.entrySet()) {
-            List<Object> row = new ArrayList<>(group.getKey());
+            List<Object> row = new ArrayList<>(java.util.Arrays.asList(group.getValue().representative));
             for (Metric metric : metrics) {
                 row.add(group.getValue().value(metric));
             }
@@ -329,7 +371,10 @@ final class Aggregator {
         });
     }
 
-    /** 집계 표의 값 비교. null(값 없는 차원)이 가장 작다. 기준 구현의 compareScalars와 같다. */
+    /**
+     * 집계 표의 값 비교. null(값 없는 차원)이 가장 작다. 기준 구현의 compareScalars와 같다 — 문자열은 코드 포인트
+     * 순서(UTF-8 바이트 순서, spec/ir §3.17).
+     */
     static int compareScalars(Object left, Object right) {
         if (left == null || right == null) {
             return Boolean.compare(left != null, right != null);
@@ -340,7 +385,7 @@ final class Aggregator {
         if (left instanceof Boolean leftFlag && right instanceof Boolean rightFlag) {
             return Boolean.compare(leftFlag, rightFlag);
         }
-        return left.toString().compareTo(right.toString());
+        return StringEquality.codePointCompare(left.toString(), right.toString());
     }
 
     /** null 칸을 허용하는 불변 행. {@code List.of}는 null을 거절한다. */
@@ -370,15 +415,28 @@ final class Aggregator {
 
         private final long firstOffset;
         private final Aggregator owner;
+        /** 그룹의 대표값(정규화 값 중 코드 포인트 최소). */
+        private final Object[] representative;
         private long count;
         private long integerSum;
         private double decimalSum;
         private boolean decimal;
         private Map<String, Set<Object>> distinct;
 
-        Accumulator(long firstOffset, Aggregator owner) {
+        Accumulator(long firstOffset, Aggregator owner, Object[] first) {
             this.firstOffset = firstOffset;
             this.owner = owner;
+            this.representative = first.clone();
+        }
+
+        /** 같은 그룹의 다른 철자를 보면 코드 포인트 순서로 더 작은 쪽을 대표로 둔다. */
+        void offer(Object[] candidate) {
+            for (int i = 0; i < candidate.length; i++) {
+                if (candidate[i] instanceof String text && representative[i] instanceof String current
+                        && StringEquality.codePointCompare(text, current) < 0) {
+                    representative[i] = text;
+                }
+            }
         }
 
         void addAll(Doc doc, List<Metric> metrics) throws LimitExceededException {
@@ -409,12 +467,15 @@ final class Aggregator {
                     }
                 }
                 case DISTINCT_COUNT -> {
-                    Object value = doc.scalar(metric.field().orElseThrow());
+                    String field = metric.field().orElseThrow();
+                    Object value = doc.scalar(field);
                     if (value != null) {
                         if (distinct == null) {
                             distinct = new HashMap<>();
                         }
-                        if (distinct.computeIfAbsent(metric.columnName(), ignored -> new HashSet<>()).add(value)) {
+                        // 고유값도 비교 키로 센다(spec/ir §3.18).
+                        if (distinct.computeIfAbsent(metric.columnName(), ignored -> new HashSet<>())
+                                .add(owner.keyOf(field, value))) {
                             owner.grow();
                         }
                     }

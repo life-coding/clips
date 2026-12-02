@@ -389,12 +389,12 @@ public final class InMemoryQueryEngine implements QueryEngine {
             if (keptSeries.isPresent() && !keptSeries.get().contains(key.subList(1, key.size()))) {
                 continue;
             }
-            Object[] representative = bucket.getValue().representative;
-            List<Object> row = new ArrayList<>(representative.length + metrics.size());
-            row.add(bucketStart((Long) representative[0]));
-            for (int i = 1; i < representative.length; i++) {
-                row.add(representative[i]);
-            }
+            // 차원 칸의 대표값은 버킷이 아니라 계열 단위다(spec/ir §3.1): 모든 버킷에서 그 계열의 최소 철자.
+            // 버킷마다 정하면 한 계열이 버킷에 따라 allow·Allow로 바뀌어 차트가 계열을 쪼갠다.
+            Object[] series = seriesTotals.get(key.subList(1, key.size())).representative;
+            List<Object> row = new ArrayList<>(1 + series.length + metrics.size());
+            row.add(bucketStart((Long) key.get(0)));
+            row.addAll(Arrays.asList(series));
             for (Metric metric : metrics) {
                 row.add(bucket.getValue().accumulator.value(metric));
             }

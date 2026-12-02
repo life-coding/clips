@@ -23,8 +23,10 @@
 - **한 일**
   - ① InMemory(기준 엔진, spec/ir §3.13~3.19): 순서 비교·`range`를 비교 키(`StringEquality.key`) + **코드 포인트 순서**로
     (`StringEquality.compare`·`codePointCompare`, `String.compareTo` 금지). 집계 차원(`top_n`·`group_by`·`time_series.group_by`)을 키로
-    묶고 묶은 뒤 정렬·`limit`, 대표값 = 정규화 값의 코드 포인트 최소(`normalized`), 차원 정렬은 대표값 순서. `distinct_count`(집계·지표)는
+    묶고 묶은 뒤 정렬·`limit`, 대표값 = 정규화 값의 코드 포인트 최소(`normalized`) — 범위는 표(`top_n`·`group_by`)는 행,
+    `time_series`는 **계열**(모든 버킷에 같은 철자, lead 결정 → spec PR #88). 차원 정렬은 대표값 순서. `distinct_count`(집계·지표)는
     키 수. 검색 `sort`는 원래 값의 코드 포인트 순서. data-query README §5.1 갱신.
+  - G2(store-lucene)를 이 PR에 함께 넣었다(lead 결정, 아래 G2 결과).
   - ② 본문 상한 초과는 `413 common.payload-too-large`, `detail`에 상한(바이트). `Content-Length`가 크면 읽기 전, chunked는 상한 + 1바이트에서.
     넘었을 때 요청 스트림을 닫지 않는다 — JDK `HttpServer`가 닫을 때 남은 본문을 비우느라 클라이언트를 기다려 413이 나가지 않았다(테스트가 잡음).
     `JsonRequests`의 두 번째 선도 413.
@@ -37,22 +39,34 @@
     GET `/{id}`도 `instance` 규칙(같은 id가 둘이면 400). 스냅샷 행(`ingest.listeners`·`stages`·`journal.streams`·`consumers`)과 리스너 목록에
     `process`·`instance`를 채운다(규칙 4, 합산하지 않음).
   - 선행 긴급: `PipelineCollectorTest` flaky 수정 #84(병합됨) — 요청 timeout과 기다림 상한이 같은 길이라 순서에 따라 "연결하지 못했다"로 분류되던 경쟁.
-- **검증**: `./gradlew build --continue` — server 모듈 전부(data-query·app-visibility-search·app-visibility-ops·bootstrap) 통과.
-  **store-lucene `InMemoryParityTest` 3건 실패**(아래). 경우별 테스트: `CollationTest` +9(ci·cs·country 순서 비교, `v>=x AND v<=x` = `eq`,
+- **검증**: `./gradlew build` 전체 통과(G2 포함, store-lucene `InMemoryParityTest`·`CollationParityTest` 초록).
+  경우별 테스트: `CollationTest` +10(계열 단위 대표값 포함, ci·cs·country 순서 비교, `v>=x AND v<=x` = `eq`,
   U+E000~U+FFFF 대 보조 평면, 검색 정렬, top_n·group_by·time_series 묶기·대표값·limit, distinct_count), `HttpRoundTripTest`(413 + detail, 1 GB
   `Content-Length` 선언만 보내고 본문 없이 413, chunked 상한 초과·끝 조각 없이 413, 끊긴 스트림 지표 1), `MetricsTest`(`QueryMetrics`·
   `QueryEngineMetrics` 명세 대조), `StreamingApiTest`(서버 실패만 셈, 클라이언트 끊김 2경로 0), `ListenerDelegationTest` 7개(가짜 ingest
   루프백), `PipelineCollectorTest`(행 `process`·`instance`, `query` 옮김), `OpenApiContractTest`(413 Problem).
 - **남은 문제·결정 필요**
-  - **store-lucene `InMemoryParityTest` 3건**: group_by `user`(기준 `[Alice, 4.0, 2]` vs Lucene 두 행), `lt action "deny"`, q11(`[traffic, Deny, 3]`).
-    Lucene 쪽이 아직 옛 규칙이라 G2와 함께 병합해야 한다(H5 때와 같음). store-lucene은 고치지 않았다.
-  - **대표값의 단위(결정 필요)**: §3.17을 문자 그대로 "결과 행(그룹)마다"로 구현했다. 그래서 time_series에서 같은 계열이 버킷마다 다른 철자
-    (`allow`/`Allow`)를 낼 수 있고, group_by 다차원에서도 같은 키가 행마다 다른 철자를 낸다(ClickHouse `GROUP BY bucket, lowerUTF8(col)` +
-    `min(col)`과 같은 결과). 차트 계열 이름을 고정하려면 "계열(차원 키) 전체의 최소" 같은 spec 결정이 필요하고 F10·G2도 같은 해석을 써야 한다.
+  - (해결) store-lucene 대조 실패 3건은 G2를 함께 넣어 해소. 대표값 범위는 lead 결정(표=행, 시계열=계열)으로 정했고 spec PR #88에 적었다.
+    group_by 다차원에서 같은 키가 행마다 다른 철자일 수 있는 것은 그 결정대로다(행마다 그룹이 다르다).
   - `platform.http.max-request-bytes`의 하한은 1 KiB 그대로다(data-query.yaml "1 MiB 미만으로 내리지 않는다"를 설정 검증으로 막지는 않았다 —
     테스트가 작은 상한으로 413을 본다).
   - 리스너 목록(GET)은 지금도 지표에서 만든다. 추가·중지 결과는 다음 수집(≤1초)부터 보인다. 지표에 없는 `device_type`·`format_version`은 목록에 없다.
   - ops 쪽 `/api/v1/ops/listeners` POST의 64 KiB 상한은 ingest가 판단한다(server는 1 MiB까지 받아 넘기고 ingest의 413을 그대로 준다).
+
+### G2 (store-lucene) — H7 PR(#87)에 함께 (lead 결정)
+
+- **한 일**
+  - 순서 비교·`range`(문자열·국가): H5의 `eq.` 키 필드에 `TermRangeQuery`, 경계는 리터럴의 `StringEquality.key`. 키 = 원래 값 규칙(`cs`,
+    정규화 없음)이면 원래 값 필드. `BytesRef` 순서 = 코드 포인트 순서라 기준 구현과 같다. 다시 색인할 필요 없음(`FilterTranslator`).
+  - 집계(`Aggregator`): 원래 값 doc values를 읽어 비교 키로 접어 묶음(`TextKey`), 대표값 = 정규화 값의 코드 포인트 최소(표는 행,
+    `time_series`는 계열), `distinct_count`(집계·지표)는 키 수, 표 정렬은 `codePointCompare`. 규칙은 data-query `StringEquality`를 같이 쓴다.
+  - README "순서 비교·집계와 collation", 알려진 한계 1(UTF-16 순서) 해소.
+- **검증**: `./gradlew :services:store-lucene:build` 통과. `InMemoryParityTest` 3건(group_by `user`, `lt action`, q11) 초록.
+  `CollationParityTest` +2: 순서 비교·range 11경우(ci·cs·country·`dev.*`, `v>=x AND v<=x`=`eq`), 집계 표 7종(top_n limit 1, group_by
+  ci·country+distinct·cs, distinct_count, time_series 계열 대표·limit)을 기준 구현과 표 전체 비교(기준 표를 먼저 못 박음), 코드 포인트 순서
+  (U+E000 대 U+FF21·U+1F600의 range·정렬).
+- **남은 문제**: 집계 차원 값을 문서마다 키로 접는다(문자열 하나 더 만든다). PoC 규모에서는 문제없고, 필요하면 ordinal 단위로 먼저 모은 뒤
+  ordinal마다 한 번만 접는 방식으로 바꾼다(spec §3.1이 제안한 방식).
 
 ### E2 (ingest-java)
 

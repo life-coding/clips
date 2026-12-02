@@ -268,6 +268,30 @@ class CollationTest {
     }
 
     @Test
+    @DisplayName("time_series의 대표값은 계열 단위다: 버킷마다 철자가 달라도 모든 버킷에 계열 전체의 최소 철자 (spec/ir §3.1)")
+    void timeSeriesRepresentativeIsPerSeries() throws QueryException {
+        // 01시 버킷에는 allow만, 02시 버킷에는 Allow만 있다. 버킷 단위라면 계열이 둘로 보인다.
+        InMemoryQueryEngine split = new InMemoryQueryEngine("memory", List.of(
+                record(0, "allow", "s", "US", List.of(), "in", "a", "a"),
+                record(1, "allow", "s", "US", List.of(), "in", "a", "a"),
+                record(3600, "Allow", "s", "US", List.of(), "in", "a", "a"),
+                record(3601, "deny", "s", "US", List.of(), "in", "a", "a")), FIELDS);
+        AggregationOutcome series = split.aggregate(new AggregationQuery(Optional.empty(), DAY, Optional.empty(),
+                new Aggregation.TimeSeries(Interval.parse("1h"), List.of(Metric.count()), List.of("action"),
+                        Optional.empty())), context());
+        assertEquals(List.of(
+                        List.of("2026-11-30T01:00:00Z", "Allow", 2L),
+                        List.of("2026-11-30T02:00:00Z", "Allow", 1L),
+                        List.of("2026-11-30T02:00:00Z", "deny", 1L)),
+                series.rows());
+        // 표 결과(group_by)는 행 단위 그대로다 — 한 행이므로 같은 Allow.
+        assertEquals(List.of(List.of("Allow", 3L), List.of("deny", 1L)),
+                split.aggregate(new AggregationQuery(Optional.empty(), DAY, Optional.empty(),
+                        new Aggregation.GroupBy(List.of("action"), List.of(Metric.count()),
+                                List.of(new AggSortKey("action", SortOrder.ASC)), 10)), context()).rows());
+    }
+
+    @Test
     @DisplayName("distinct_count는 서로 다른 비교 키의 수다 — 집계로도 지표로도 (§3.18)")
     void distinctCountsKeys() throws QueryException {
         assertEquals(List.of(List.of(2L)),
