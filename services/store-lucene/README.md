@@ -33,13 +33,26 @@ services/store-lucene/build/install/store-lucene/bin/store-lucene \
 | `data.store.lucene.refresh_interval` | `PT1S` | 근실시간 새로 고침 주기(검색 가능 지연의 하한) |
 | `data.store.lucene.query_threads` | `16` | 조회 요청 처리 스레드 |
 
-server 쪽 등록(bootstrap이 생기면 그 자리에서):
+### server 쪽 조립 (H4가 쓰는 공개 API)
 
 ```java
-new QueryEngineRegistry(List.of(
-        clickHouseEngine,
-        new RemoteQueryEngine(RemoteEngineConfig.of("lucene", URI.create("http://127.0.0.1:9201")))));
+// 패키지 dev.clipsplatform.data.query.engine.remote (services/server/data-query)
+RemoteQueryEngine lucene = new RemoteQueryEngine(
+        RemoteEngineConfig.of("lucene", URI.create("http://127.0.0.1:9201")));   // 기본값으로 채운 설정
+new QueryEngineRegistry(List.of(clickHouseEngine, lucene));
+// 종료 때 lucene.close() — HTTP 클라이언트와 마감 감시 스레드를 닫는다
 ```
+
+| `RemoteEngineConfig` 항목 | 기본값 | 뜻 |
+|---|---|---|
+| `name` | (필수) | 엔진 이름. 원격이 알리는 이름과 다르면 `available()=false` |
+| `baseUri` | (필수) | 저장소 프로세스 주소. v0는 루프백 |
+| `connectTimeout` | 2초 | 연결 상한 |
+| `timeoutGrace` | 1초 | 어댑터 마감 = `ctx.timeout()` + 이 값 (T.2) |
+| `probeTimeout` / `probeInterval` | 2초 / 2초 | `GET /internal/query/engine` 상한·재조회 주기. `available()`은 요청마다 불리므로 결과를 이 주기만큼 캐시한다 |
+
+설정 키 이름(예: `data.query.engines.lucene.url`)은 조립(H4)이 정한다. 원격이 응답하지 않아도 엔진은 등록해 두면
+요청 시 `engine-unavailable`(503)로 거절된다 — 시작 순서에 묶이지 않는다.
 
 ## 저장 (`LuceneStoreWriter`, 이름 `lucene`)
 
