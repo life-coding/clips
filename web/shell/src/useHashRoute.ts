@@ -10,8 +10,17 @@
 import { useEffect, useState } from 'react';
 import { DEFAULT_PATH, isKnownPath } from './nav.ts';
 
+/**
+ * 해시에서 경로만 꺼낸다. `?` 뒤는 화면이 쓰는 상태다(검색 화면의 URL 상태, J2) — 경로 판별에 섞지 않는다.
+ */
+export function hashPath(hash: string): string {
+  const raw = hash.replace(/^#/, '');
+  const at = raw.indexOf('?');
+  return at < 0 ? raw : raw.slice(0, at);
+}
+
 function currentPath(): string {
-  const raw = globalThis.location?.hash.replace(/^#/, '') ?? '';
+  const raw = hashPath(globalThis.location?.hash ?? '');
   return isKnownPath(raw) ? raw : DEFAULT_PATH;
 }
 
@@ -32,7 +41,7 @@ export function useHashRoute(): HashRoute {
     const onChange = (): void => setPath(currentPath());
     window.addEventListener('hashchange', onChange);
     // 첫 진입에 해시가 없으면 기본 경로를 찍어준다.
-    if (!isKnownPath(globalThis.location.hash.replace(/^#/, ''))) {
+    if (!isKnownPath(hashPath(globalThis.location.hash))) {
       globalThis.location.hash = DEFAULT_PATH;
     }
     return () => window.removeEventListener('hashchange', onChange);

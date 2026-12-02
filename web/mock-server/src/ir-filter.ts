@@ -5,7 +5,8 @@
  * 확인할 수 있을 만큼만 평가한다. 지원하지 않는 연산은 삼키지 않고
  * `unsupported-capability`로 거절한다 (docs/coding-rules.md §2-2).
  */
-import { KNOWN_FIELDS, type FieldValue, type MockEvent } from './log-store.ts';
+import { FIELDS_BY_NAME, resolveFieldName } from './catalog.ts';
+import type { FieldValue, MockEvent } from './log-store.ts';
 import { unknownField, unsupportedCapability } from './problems.ts';
 
 /** 필터 노드의 중첩 깊이 상한. 자원 고갈을 막는다 (docs/coding-rules.md §3.1). */
@@ -33,8 +34,19 @@ function literalValue(node: Json): FieldValue {
 function requireField(node: Record<string, Json>): string {
   const field = node['field'];
   if (typeof field !== 'string') throw unsupportedCapability('필터 노드에 field가 없다.');
-  if (!KNOWN_FIELDS.has(field)) throw unknownField(field, { reason: '목이 아는 필드가 아니다', field });
-  return field;
+  // 별칭으로 써도 원 필드를 본다(FieldDescriptor.aliases).
+  const name = resolveFieldName(field);
+  if (name === null) throw unknownField(field, { reason: '스키마에 없는 필드다', field });
+  return name;
+}
+
+/**
+ * `eq`·`ne`·`in`의 비교 키. 필드 collation이 `ci`면 대소문자를 가리지 않는다(H5). 타입이 달라도
+ * 글자로 맞춰 비교한다 — 목은 리터럴 타입 검사를 서버만큼 하지 않는다.
+ */
+function equalityKey(field: string, value: FieldValue): string {
+  const text = String(value);
+  return FIELDS_BY_NAME.get(field)?.collation === 'ci' ? text.toLowerCase() : text;
 }
 
 function compare(left: FieldValue, right: FieldValue): number {
@@ -71,15 +83,19 @@ export function evaluateFilter(node: Json, event: MockEvent, depth = 0): boolean
       const field = requireField(record);
       const expected = literalValue(record['value']);
       const actual = event[field] ?? null;
-      const equal = String(actual) === String(expected);
+      // 값이 없는 필드에 대한 비교는 모두 거짓이다 — ne도 그렇다(spec/ir/README.md §3.1).
+      if (actual === null) return false;
+      const equal = equalityKey(field, actual) === equalityKey(field, expected);
       return op === 'eq' ? equal : !equal;
     }
     case 'in': {
       const field = requireField(record);
       const values = record['values'];
       if (!Array.isArray(values)) throw unsupportedCapability('in에는 values 배열이 필요하다.');
-      const actual = String(event[field] ?? '');
-      return values.some((literal) => String(literalValue(literal)) === actual);
+      const actual = event[field] ?? null;
+      if (actual === null) return false;
+      const key = equalityKey(field, actual);
+      return values.some((literal) => equalityKey(field, literalValue(literal)) === key);
     }
     case 'contains':
     case 'starts_with':
@@ -108,6 +124,19 @@ export function evaluateFilter(node: Json, event: MockEvent, depth = 0): boolean
       if (from !== null && compare(actual, from) < 0) return false;
       if (to !== null && compare(actual, to) >= 0) return false;
       return true;
+    }
+    case 'lt':
+    case 'lte':
+    case 'gt':
+    case 'gte': {
+      const field = requireField(record);
+      const actual = event[field] ?? null;
+      if (actual === null) return false;
+      const diff = compare(actual, literalValue(record['value']));
+      if (op === 'lt') return diff < 0;
+      if (op === 'lte') return diff <= 0;
+      if (op === 'gt') return diff > 0;
+      return diff >= 0;
     }
     case 'exists': {
       const field = requireField(record);

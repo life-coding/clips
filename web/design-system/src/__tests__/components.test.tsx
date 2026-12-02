@@ -4,7 +4,7 @@
  * 특히 두 가지: "데이터 없음"과 0을 섞지 않는다, 로그 값을 HTML로 해석하지 않는다.
  */
 import { afterEach, describe, expect, it } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { ApiError } from '@web/api-client';
 import type { PipelineSnapshot, SearchMeta, StatsMeta } from '@web/api-client';
 import { DataTable } from '../DataTable.tsx';
@@ -12,6 +12,7 @@ import { PipelineFlow } from '../PipelineFlow.tsx';
 import { ProblemView } from '../ProblemView.tsx';
 import { QueryMetaBar } from '../QueryMetaBar.tsx';
 import { StatTile } from '../primitives.tsx';
+import { StackedHistogram } from '../StackedHistogram.tsx';
 
 afterEach(cleanup);
 
@@ -173,5 +174,58 @@ describe('PipelineFlow', () => {
     const { container } = render(<PipelineFlow snapshot={null} />);
     expect(container.querySelectorAll('.ds-flow__stage--nodata').length).toBe(4);
     expect(screen.getAllByText('데이터 없음').length).toBe(4);
+  });
+});
+
+describe('QueryMetaBar — 저장소 시간 (store_took_ms)', () => {
+  const meta: SearchMeta = {
+    engine: 'clickhouse',
+    took_ms: 12,
+    store_took_ms: null,
+    scanned_rows: 10,
+    returned_rows: 1,
+    truncated: false,
+  };
+
+  it('모르면 "—"로, 알면 ms로 그린다 (0과 구분)', () => {
+    render(<QueryMetaBar meta={meta} showStoreTime />);
+    expect(screen.getByTitle('엔진이 저장소 안의 실행 시간을 주지 않았다 (0이 아니다)').textContent).toContain('—');
+    cleanup();
+    render(<QueryMetaBar meta={{ ...meta, store_took_ms: 0 }} showStoreTime />);
+    expect(screen.getByText('0 ms')).toBeTruthy();
+  });
+});
+
+describe('StackedHistogram', () => {
+  const bars = [
+    { startMs: 0, endMs: 60_000, total: 3, parts: new Map([['a', 2], ['b', 1]]) },
+    { startMs: 60_000, endMs: 120_000, total: 0, parts: new Map<string, number>() },
+    { startMs: 120_000, endMs: 180_000, total: null, parts: new Map<string, number>() },
+  ];
+
+  it('막대를 끌면 처음·끝 막대 위치를 알린다', () => {
+    const picks: [number, number][] = [];
+    render(
+      <StackedHistogram
+        bars={bars}
+        series={[{ key: 'a', label: '<b>a</b>' }, { key: 'b', label: 'b' }]}
+        formatTime={(ms) => String(ms)}
+        onSelect={(first, last) => picks.push([first, last])}
+      />,
+    );
+    const hits = screen.getAllByTestId('histogram-bar');
+    fireEvent.mouseDown(hits[2] as Element);
+    fireEvent.mouseEnter(hits[0] as Element);
+    fireEvent.mouseUp(hits[0] as Element);
+    expect(picks).toEqual([[2, 0]]);
+    // 계열 라벨은 글자로 그린다.
+    expect(screen.getByText('<b>a</b>')).toBeTruthy();
+  });
+
+  it('건수를 모르는 막대는 0과 다르게 알린다', () => {
+    const { container } = render(<StackedHistogram bars={bars} series={[]} formatTime={(ms) => String(ms)} />);
+    const titles = [...container.querySelectorAll('title')].map((node) => node.textContent ?? '');
+    expect(titles[1]).toContain('합계 0');
+    expect(titles[2]).toContain('모름');
   });
 });

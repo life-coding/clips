@@ -5,6 +5,77 @@
  * 다시 만들기: pnpm --filter @web/api-client run generate
  */
 export interface paths {
+    "/api/v1/dictionaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 코드값 사전 목록
+         * @description 화면이 코드값을 라벨로 바꿀 때 쓰는 사전의 목록이다. `FieldDescriptor.label_dictionary`가
+         *     여기의 `name`을 가리킨다.
+         *
+         *     사전 수는 콘텐츠가 정하는 작은 수라서 **페이징하지 않는다.**
+         *
+         *     # 이 API가 내주는 사전
+         *
+         *     **저장된 코드값 → 라벨** 방향의 표시용 사전이다 (`device_type`, `module_id`,
+         *     `severity`, `proto` 등). 파서가 장비 원래 값을 공통 모델 값으로 바꿀 때 쓰는 변환표
+         *     (`schema/dictionaries/*.json`의 `tables`)는 수집 쪽 콘텐츠이고 **여기에 나오지 않는다.**
+         *     화면은 저장된 값만 보기 때문이다.
+         *
+         *     `ETag`는 목록에 든 사전 버전 전체에서 나온다. 어느 사전 하나가 바뀌어도 달라진다.
+         *
+         */
+        get: operations["listDictionaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/dictionaries/{name}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 코드값 사전 하나 (항목 전체)
+         * @description 사전 하나의 항목 **전체**를 돌려준다. 페이징하지 않는다 — 가장 큰 사전(`module_id`)도
+         *     수백 항목이고, 화면은 한 번 받아 두고 라벨을 바꾼다.
+         *
+         *     # 캐시
+         *
+         *     사전은 드물게 바뀐다. 서버는 `ETag`(사전 버전에서 만든 불투명 값)를 주고,
+         *     클라이언트가 `If-None-Match`로 돌려보내면 같을 때 `304`를 준다. 클라이언트는 ETag를
+         *     해석하지 않는다 — 버전 비교는 본문의 `version`으로 한다.
+         *
+         *     # 사전에 없는 코드
+         *
+         *     저장된 값이 사전에 없을 수 있다(콘텐츠보다 새 장비, 미지정 0). 화면은 **원래 코드를
+         *     그대로** 보여준다. 라벨을 지어내지 않는다.
+         *
+         *     # 다국어
+         *
+         *     `display_name`은 v0에서 언어 하나(콘텐츠에 적힌 그대로)다. 언어별 표시 문자열은 정하지
+         *     않았다 (spec/openapi/README.md §5 O5). 나중에 선택 필드로 더한다.
+         *
+         */
+        get: operations["getDictionary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/fields": {
         parameters: {
             query?: never;
@@ -30,6 +101,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logs/presets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 범위별 검색 프리셋 (기본 컬럼, 자주 쓰는 필드, 히스토그램 기본 분할)
+         * @description 검색 화면이 범위(카테고리·장비 유형·모듈)를 고를 때 한 번 받아 두는 **작은 객체**다
+         *     (docs/ui/search.md §3.3·§3.6·§3.7). 필드 목록(`/api/v1/logs/fields`)과 따로 둔다 —
+         *     필드 목록은 페이징되고 `tier`·`q`로 좁히는 목록인데, 프리셋은 그 조건과 무관하게 범위
+         *     하나에 하나만 있다.
+         *
+         *     내용의 원천은 **스키마 콘텐츠(A 흐름)** 다. 이 명세는 모양과 고르는 규칙만 정한다.
+         *     엔진은 장비 종류로 분기하지 않는다 — 범위별 차이는 콘텐츠가 표현한다 (ADR-0009).
+         *
+         *     # 고르는 규칙 (가장 좁은 범위 → 넓은 범위 → 공통)
+         *
+         *     범위 축 세 개는 모두 선택이다. 서버는 아래 순서로 후보 프리셋을 찾고, **항목마다**
+         *     (`default_columns`, `popular_fields`, `histogram_split`) 처음으로 값을 정의한 후보를 쓴다.
+         *
+         *     1. `module_id` — 모듈 하나의 프리셋
+         *     2. `category` — 카테고리의 프리셋. `module_id`만 주고 `category`를 생략하면 서버가
+         *        모듈의 카테고리(`module_id` 사전의 `category`)로 채운다
+         *     3. `device_type` — 장비 유형의 프리셋
+         *     4. 공통 프리셋 — 항상 있다
+         *
+         *     카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(XTG)이 트래픽·위협·시스템 로그를
+         *     모두 내므로, 결과 표의 컬럼은 장비 유형보다 카테고리에 더 크게 좌우된다.
+         *
+         *     콘텐츠에서 항목을 **생략**하면 "넓은 범위를 따른다"는 뜻이고, `histogram_split`을
+         *     **`null`로 적으면** "분할하지 않는다"는 뜻이다. 응답의 `sources`가 항목마다 어느
+         *     단계에서 왔는지 알려준다.
+         *
+         *     화면이 한 축에서 **여러 값**(장비 유형 칩 두 개)을 골랐으면 그 축을 생략해서 보낸다.
+         *     프리셋은 한 범위에 하나라서 여러 값을 합치는 규칙을 두지 않는다.
+         *
+         *     # 값 검증
+         *
+         *     - 사전(`/api/v1/dictionaries/{name}`)에 없는 `category`·`device_type`·`module_id`는
+         *       `400`(`common.bad-request`)이다. 오타가 조용히 공통 프리셋으로 바뀌지 않게 한다.
+         *     - 사전에 있지만 프리셋이 없는 값은 오류가 아니다. 다음 단계로 넘어간다.
+         *     - 프리셋이 가리키는 필드가 현재 스키마 레지스트리에 없으면(콘텐츠 불일치) 서버는 그 필드를
+         *       **빼고** 돌려준다. 화면이 모르는 컬럼을 그리지 않게 한다.
+         *
+         *     # 캐시
+         *
+         *     `ETag`는 프리셋을 만든 콘텐츠 버전과 범위에서 나온다. 클라이언트는 값을 해석하지 않고
+         *     `If-None-Match`로 돌려보낸다. 같으면 `304`다.
+         *
+         */
+        get: operations["getSearchPreset"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/search": {
         parameters: {
             query?: never;
@@ -46,6 +178,22 @@ export interface paths {
          *
          *     스트리밍: 대량 결과(Q6)는 힙에 모두 올리지 않고 흘려보내는 구조여야 한다.
          *     v0의 본문 형식은 JSON 하나이고, 내보내기 포맷(CSV·Excel)은 범위 밖이다.
+         *
+         *     **스트리밍 중 오류 (H4, S3에서 명확화).** 본문을 흘려보내므로 상태 코드는 첫 바이트와 함께
+         *     나간다. 그래서 실패가 언제 났느냐에 따라 알리는 방법이 다르다.
+         *
+         *     | 실패 시점 | 서버 | 클라이언트가 보는 것 |
+         *     |---|---|---|
+         *     | 응답 첫 바이트를 쓰기 **전** (검증, 미지원, 사전 상한, 엔진 실행 초기 실패) | 해당 4xx/5xx + `application/problem+json`. 아래 응답 목록 그대로 | 보통의 오류 응답 |
+         *     | 첫 바이트를 쓴 **뒤** (`200`이 이미 나감) | 본문을 끝맺지 않고 **연결을 끊는다.** HTTP/1.1은 chunked 종료 청크(`0\r\n\r\n`)를 보내지 않고 닫고, HTTP/2는 `RST_STREAM`. 오류 정보를 본문에 덧붙이지 않는다 | 끝나지 않은 chunked 본문, 연결 끊김 |
+         *
+         *     - 클라이언트는 끝나지 않은 본문(종료 청크 없이 끊김, JSON이 닫히지 않음)을 **실패로 다룬다.**
+         *       그때까지 받은 행을 완전한 결과나 `truncated`인 결과로 보이지 않는다. 다시 요청하거나 오류를 표시한다.
+         *     - 본문 뒤에 오류를 덧붙이지 않는 이유: v0 본문은 JSON 하나라 중간에 problem을 넣으면 JSON이 깨지고,
+         *       정상으로 닫힌 JSON에 오류를 숨기면 잘린 결과를 성공으로 오인한다. 끊으면 HTTP 계층이 실패를 확실히 드러낸다.
+         *     - 서버는 끊은 요청을 로그와 지표에 `request_id`와 함께 남긴다(클라이언트는 problem을 받지 못했으므로).
+         *     - `200` 뒤의 실패에서도 상태 코드를 바꿀 수 없다는 점은 remote-query.yaml S.3과 같은 이유다. 다만 원격 프로토콜은
+         *       NDJSON이라 `error` 줄로 알리고, 이 API는 JSON 하나라 연결을 끊는다.
          *
          */
         post: operations["searchLogs"];
@@ -150,6 +298,8 @@ export interface components {
              * @enum {string}
              */
             status: "ok" | "unavailable" | "error" | "timeout";
+            /** @description `ExecutionMetaBase.store_took_ms`와 같다. 모르면 `null`이거나 생략한다. */
+            store_took_ms?: number | null;
             took_ms?: number | null;
             truncated?: boolean | null;
         };
@@ -207,6 +357,69 @@ export interface components {
          * @description 불투명 문자열. 클라이언트가 만들거나 해석하지 않는다.
          */
         Cursor: string;
+        /** 코드값 사전 */
+        Dictionary: {
+            description?: string | null;
+            /** @description 항목 전체. 순서는 `sort_order`가 있으면 그것, 없으면 `code` 오름차순이다.
+             *     `code`는 사전 안에서 유일하다.
+             *      */
+            entries: components["schemas"]["DictionaryEntry"][];
+            key_type: components["schemas"]["DictionaryKeyType"];
+            name: components["schemas"]["DictionaryName"];
+            /** @description 사전 버전. `ETag`와 같은 원천이다. */
+            version: number;
+        };
+        /**
+         * 사전 항목 하나
+         * @description `code`·`label`만 필수다. 나머지는 사전 종류에 따라 있을 수 있는 **선택 필드**다.
+         *     `category`·`device_types`·`source_key`는 `module_id` 사전이 범위 트리
+         *     (docs/ui/search.md §3.2)를 그리라고 채운다. 다른 사전에서는 생략한다.
+         *
+         */
+        DictionaryEntry: {
+            /** @description `module_id` 사전: 이 모듈의 카테고리. 카테고리가 정해지지 않은 모듈은 `null`이다. */
+            category?: string | null;
+            /** @description 저장된 코드값. 사전의 `key_type`에 따라 정수 또는 문자열이다. */
+            code: number | string;
+            /** @description `module_id` 사전: 이 모듈을 내는 장비 유형 코드들 (`device_type` 사전). */
+            device_types?: number[];
+            /** @description 화면용 이름. 없으면 화면은 `label`을 쓴다. v0는 언어 하나다 (README §5 O5). */
+            display_name?: string | null;
+            /** @description 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`XTG`, `traffic_allow`, `high`). */
+            label: string;
+            /** @description 화면 정렬 순서(작을수록 앞). 없으면 `code` 순서다 (docs/ui/search.md §4.2 G6). */
+            sort_order?: number | null;
+            /** @description `module_id` 사전: 원천(log-schema.json)의 원래 모듈 키(logId). 숫자가 아닌 키도 있다. */
+            source_key?: string | null;
+        };
+        /**
+         * 사전 코드의 타입
+         * @description `int64`면 `code`가 정수, `string`이면 문자열이다. 한 사전 안에서 섞지 않는다.
+         *     `schema/dictionaries/*.json`의 `key_type`과 같은 값 공간이다.
+         *
+         * @enum {string}
+         */
+        DictionaryKeyType: "int64" | "string";
+        /** 사전 목록 응답 */
+        DictionaryListResponse: {
+            dictionaries: components["schemas"]["DictionarySummary"][];
+        };
+        /**
+         * 사전 이름
+         * @description 사전 이름. 대개 그 사전을 쓰는 공통 모델 필드 이름과 같다(`device_type`, `module_id`,
+         *     `severity`, `proto`). 유효한 이름 집합은 스키마 콘텐츠(A 흐름)가 소유한다.
+         *
+         */
+        DictionaryName: string;
+        /** 사전 요약 */
+        DictionarySummary: {
+            description?: string | null;
+            entry_count: number;
+            key_type: components["schemas"]["DictionaryKeyType"];
+            name: components["schemas"]["DictionaryName"];
+            /** @description 사전 버전. 콘텐츠가 바뀔 때마다 커진다. `schema/dictionaries/*.json`의 `version`이다. */
+            version: number;
+        };
         /**
          * 저장·조회 엔진 이름
          * @description 등록된 `QueryEngine` 구현의 이름 (spec/interfaces/query-engine.md).
@@ -220,6 +433,45 @@ export interface components {
          * @example lucene
          */
         EngineName: string;
+        /**
+         * 실행 정보 공통 축
+         * @description 저장소 비교의 근거가 되는 값이다. 숫자가 `null`이면 **엔진이 그 값을 모른다**는
+         *     뜻이고 0이 아니다.
+         *
+         *     **이 스키마는 일부러 열려 있다(`additionalProperties`를 막지 않는다).**
+         *     `allOf`로 조합하는 쪽(`StatsMeta`)에서 닫으면, 이 가지가 자기 `properties`만
+         *     알기 때문에 바깥에서 더한 속성을 "모르는 속성"으로 거절한다. 닫는 일은
+         *     조합이 끝난 잎 스키마(`SearchMeta`, `StatsMeta`)가 맡는다.
+         *
+         */
+        ExecutionMetaBase: {
+            /** @description 실제로 실행한 엔진. */
+            engine: components["schemas"]["EngineName"];
+            /**
+             * @description 요청에 `engine`이 없어서 서버가 골랐으면 `true`.
+             * @default false
+             */
+            engine_default_used?: boolean;
+            /** @description 실제로 적용된 행 수 상한. 요청값보다 작을 수 있다. */
+            limit_applied?: number | null;
+            request_id?: string;
+            /** @description 이 응답에 담긴 행 수. */
+            returned_rows: number;
+            /** @description 엔진이 훑은 행 수. 알 수 없으면 `null`. */
+            scanned_rows?: number | null;
+            /** @description 저장소 프로세스 **안에서** 잰 실행 시간(ms). server ↔ 저장소 사이의 네트워크·직렬화를 뺀 값이다.
+             *     `took_ms`는 server에서 본 엔진 호출 시간이라 그 왕복이 들어 있다. 비교 리포트(I1)가
+             *     "네트워크 포함"(`took_ms`)과 "네트워크 제외"(이 값)를 고를 수 있게 둘을 나눈다
+             *     (remote-query.yaml "측정값"). 엔진이 알 수 없으면 `null`이거나 생략한다. 0이 아니다.
+             *      */
+            store_took_ms?: number | null;
+            /** @description 서버가 측정한 실행 시간(ms). 네트워크·렌더링 시간은 들어가지 않는다. */
+            took_ms: number;
+            /** @description 실행 계층의 상한에 걸려 결과가 잘렸으면 `true`. */
+            truncated: boolean;
+            /** @description 거절은 아니지만 알려야 하는 사항 (예: 근사 집계를 썼다). */
+            warnings?: string[];
+        };
         /** 필드 하나의 설명 */
         FieldDescriptor: {
             /**
@@ -296,6 +548,25 @@ export interface components {
             next_cursor?: components["schemas"]["Cursor"] | null;
         };
         /**
+         * 프리셋을 고른 단계
+         * @description `/api/v1/logs/presets`의 고르는 규칙에서 항목이 어느 단계의 프리셋에서 왔는지.
+         *     좁은 순서로 `module_id` → `category` → `device_type` → `common`이다.
+         *
+         * @enum {string}
+         */
+        PresetLevel: "module_id" | "category" | "device_type" | "common";
+        /**
+         * 프리셋을 고를 때 쓴 범위
+         * @description 서버가 **실제로 쓴** 범위다. 요청에 `module_id`만 있었으면 `category`는 서버가 채운 값이다.
+         *     쓰지 않은 축은 `null`이다.
+         *
+         */
+        PresetScope: {
+            category: string | null;
+            device_type: number | null;
+            module_id: number | null;
+        };
+        /**
          * 오류 (RFC 9457)
          * @description `application/problem+json` 본문. RFC 9457은 확장 멤버를 허용하므로
          *     `additionalProperties`를 막지 않는다. 다만 `request_id`와 `errors`는 여기서 이름을 고정한다.
@@ -363,31 +634,34 @@ export interface components {
         QueryIr: Record<string, unknown>;
         /**
          * 검색 실행 정보
-         * @description 저장소 비교의 근거가 되는 값이다. 숫자가 `null`이면 **엔진이 그 값을 모른다**는
-         *     뜻이고 0이 아니다.
+         * @description `ExecutionMetaBase`를 그대로 쓴다. 더하는 속성은 없고, 여기서 닫는다.
          *
          */
-        SearchMeta: {
-            /** @description 실제로 실행한 엔진. */
-            engine: components["schemas"]["EngineName"];
-            /**
-             * @description 요청에 `engine`이 없어서 서버가 골랐으면 `true`.
-             * @default false
-             */
-            engine_default_used?: boolean;
-            /** @description 실제로 적용된 행 수 상한. 요청값보다 작을 수 있다. */
-            limit_applied?: number | null;
-            request_id?: string;
-            /** @description 이 응답에 담긴 행 수. */
-            returned_rows: number;
-            /** @description 엔진이 훑은 행 수. 알 수 없으면 `null`. */
-            scanned_rows?: number | null;
-            /** @description 서버가 측정한 실행 시간(ms). 네트워크·렌더링 시간은 들어가지 않는다. */
-            took_ms: number;
-            /** @description 실행 계층의 상한에 걸려 결과가 잘렸으면 `true`. */
-            truncated: boolean;
-            /** @description 거절은 아니지만 알려야 하는 사항 (예: 근사 집계를 썼다). */
-            warnings?: string[];
+        SearchMeta: components["schemas"]["ExecutionMetaBase"];
+        /**
+         * 범위별 검색 프리셋
+         * @description 범위 하나에 대해 **이미 골라진** 프리셋이다. 화면은 단계를 다시 합치지 않고 그대로 쓴다.
+         *     필드 이름은 모두 `/api/v1/logs/fields`의 `name`이다.
+         *
+         */
+        SearchPreset: {
+            /** @description 결과 표의 기본 컬럼. **순서가 곧 표시 순서**다. */
+            default_columns: components["schemas"]["FieldName"][];
+            /** @description 히스토그램 쌓기 분할의 기본 필드. `null`이면 분할하지 않는다. */
+            histogram_split: components["schemas"]["FieldName"] | null;
+            /** @description 필드 패널 "자주 쓰는" 그룹의 **스키마 기본값**. 사용자 사용 이력은 여기에 섞지 않는다
+             *     (단계 2, docs/ui/search.md §4.2 G5). 순서가 곧 표시 순서다.
+             *      */
+            popular_fields: components["schemas"]["FieldName"][];
+            /** @description 프리셋을 만든 콘텐츠(스키마 레지스트리) 버전. `FieldListResponse.schema_version`과 같은 값 공간이다. */
+            schema_version?: number | null;
+            scope: components["schemas"]["PresetScope"];
+            /** @description 항목마다 어느 단계의 프리셋에서 왔는지. 화면 표시와 콘텐츠 디버깅용이다. */
+            sources: {
+                default_columns: components["schemas"]["PresetLevel"];
+                histogram_split: components["schemas"]["PresetLevel"];
+                popular_fields: components["schemas"]["PresetLevel"];
+            };
         };
         /**
          * 검색 요청
@@ -459,9 +733,15 @@ export interface components {
         };
         /**
          * 통계 실행 정보
-         * @description 검색의 `SearchMeta`에 롤업 사용 여부를 더한 것이다.
+         * @description `ExecutionMetaBase`에 롤업 사용 여부를 더한 것이다.
+         *
+         *     `SearchMeta`가 아니라 `ExecutionMetaBase`를 참조한다. `SearchMeta`는 닫힌
+         *     스키마라 `allOf`로 참조하면 `from_rollup`을 거절한다 — JSON Schema에서
+         *     `allOf`의 각 가지는 독립적으로 평가되고, 하위 스키마 안의 닫힘은 부모의
+         *     형제 가지가 더한 속성을 보지 못한다.
+         *
          */
-        StatsMeta: components["schemas"]["SearchMeta"] & {
+        StatsMeta: components["schemas"]["ExecutionMetaBase"] & {
             /** @description 롤업(Materialized View)에서 답했으면 `true`, 원본 테이블을 훑었으면 `false`.
              *     알 수 없으면 `null` (Lucene처럼 롤업 개념이 없는 엔진).
              *      */
@@ -570,6 +850,25 @@ export interface components {
                 "application/problem+json": components["schemas"]["Problem"];
             };
         };
+        /** @description 리소스가 없다 */
+        NotFound: {
+            headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content: {
+                "application/problem+json": components["schemas"]["Problem"];
+            };
+        };
+        /** @description `If-None-Match`가 현재 `ETag`와 같다. 본문이 없다 */
+        NotModified: {
+            headers: {
+                ETag: components["headers"]["ETag"];
+                "X-Request-Id": components["headers"]["XRequestId"];
+                [name: string]: unknown;
+            };
+            content?: never;
+        };
         /** @description 하위 구성요소를 쓸 수 없다 */
         ServiceUnavailable: {
             headers: {
@@ -613,12 +912,18 @@ export interface components {
     };
     parameters: {
         Cursor: components["schemas"]["Cursor"];
+        /** @description 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2). */
+        IfNoneMatch: string;
         Limit: number;
         /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
         RequestId: string;
     };
     requestBodies: never;
     headers: {
+        /** @description 응답 본문의 버전을 나타내는 불투명 값 (RFC 9110 §8.8.3). 클라이언트는 해석하지 않고
+         *     `If-None-Match`로 돌려보낸다.
+         *      */
+        ETag: string;
         /** @description 요청 추적 ID. 요청에 있으면 그대로, 없으면 서버가 만들어 돌려준다. */
         XRequestId: string;
     };
@@ -626,6 +931,73 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    listDictionaries: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2). */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사전 목록 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DictionaryListResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getDictionary: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2). */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                /** @description 사전 이름. `FieldDescriptor.label_dictionary`의 값이다. */
+                name: components["schemas"]["DictionaryName"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 사전 항목 전체 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Dictionary"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
     listLogFields: {
         parameters: {
             query?: {
@@ -661,6 +1033,45 @@ export interface operations {
                     "application/json": components["schemas"]["FieldListResponse"];
                 };
             };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    getSearchPreset: {
+        parameters: {
+            query?: {
+                /** @description 카테고리 이름 (`/api/v1/logs/fields`의 `category`와 같은 값 공간). */
+                category?: string;
+                /** @description 장비 유형 코드 (`device_type` 사전). */
+                device_type?: number;
+                /** @description 로그 종류(모듈) 코드 (`module_id` 사전). */
+                module_id?: number;
+            };
+            header?: {
+                /** @description 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2). */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 고른 프리셋 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchPreset"];
+                };
+            };
+            304: components["responses"]["NotModified"];
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];

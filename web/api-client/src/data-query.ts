@@ -29,6 +29,12 @@ export type SortKey = components['schemas']['SortKey'];
 export type AggregationSpec = components['schemas']['AggregationSpec'];
 export type PageInfo = components['schemas']['PageInfo'];
 export type FieldType = components['schemas']['FieldType'];
+export type SearchPreset = components['schemas']['SearchPreset'];
+export type PresetLevel = components['schemas']['PresetLevel'];
+export type Dictionary = components['schemas']['Dictionary'];
+export type DictionaryEntry = components['schemas']['DictionaryEntry'];
+export type DictionaryListResponse = components['schemas']['DictionaryListResponse'];
+export type DictionarySummary = components['schemas']['DictionarySummary'];
 
 export function searchLogs(body: SearchRequest, options?: RequestOptions): Promise<SearchResponse> {
   return sendJson('POST', '/api/v1/logs/search', body, options);
@@ -61,4 +67,79 @@ export function listLogFields(
   options?: RequestOptions,
 ): Promise<FieldListResponse> {
   return getJson(`/api/v1/logs/fields${query({ ...params })}`, options);
+}
+
+/** 필드 목록 한 번에 받을 수 있는 최대 페이지 크기 (common.yaml `Limit.maximum`). */
+export const FIELD_PAGE_LIMIT = 1000;
+
+/**
+ * 필드 목록 상한. 페이지를 이어 읽다가 이 수를 넘으면 멈춘다.
+ * 서버가 잘못된 커서를 계속 주더라도 화면이 끝없이 요청하지 않게 한다 (docs/coding-rules.md §3.1 무한 루프).
+ */
+export const MAX_FIELD_PAGES = 20;
+
+/**
+ * 필드 목록을 커서로 끝까지 읽는다.
+ *
+ * 필드 패널은 범위 안의 필드 **전부**를 그룹으로 나눠 보여줘야 해서 한 페이지로는 부족할 수 있다.
+ * 커서는 불투명하다 — 받은 `next_cursor`를 그대로 돌려보낸다 (common.yaml §2).
+ *
+ * @throws ApiError 서버 오류. `MAX_FIELD_PAGES`를 넘으면 그때까지 받은 것만 돌려주지 않고 던진다
+ *         (일부만 보여주면 필드가 없는 것처럼 보인다).
+ */
+export async function listAllLogFields(
+  params: Omit<ListLogFieldsParams, 'cursor' | 'limit'> = {},
+  options?: RequestOptions,
+): Promise<FieldListResponse> {
+  const fields: FieldDescriptor[] = [];
+  let cursor: string | undefined;
+  let schemaVersion: number | null | undefined;
+  for (let page = 0; page < MAX_FIELD_PAGES; page += 1) {
+    const response = await listLogFields(
+      { ...params, limit: FIELD_PAGE_LIMIT, ...(cursor === undefined ? {} : { cursor }) },
+      options,
+    );
+    schemaVersion = response.schema_version;
+    fields.push(...response.fields);
+    if (!response.page.has_more || response.page.next_cursor == null) {
+      return {
+        schema_version: schemaVersion ?? null,
+        fields,
+        page: { has_more: false, next_cursor: null },
+      };
+    }
+    cursor = response.page.next_cursor;
+  }
+  throw new Error(`필드 목록이 ${MAX_FIELD_PAGES}페이지를 넘었다. 서버 커서를 확인해야 한다.`);
+}
+
+/**
+ * 프리셋을 고를 범위. 한 축에서 여러 값을 골랐으면 그 축을 **생략**해서 보낸다
+ * (data-query.yaml getSearchPreset "화면이 한 축에서 여러 값을 골랐으면").
+ */
+export interface SearchPresetParams {
+  readonly category?: string;
+  readonly device_type?: number;
+  readonly module_id?: number;
+}
+
+export function getSearchPreset(
+  params: SearchPresetParams = {},
+  options?: RequestOptions,
+): Promise<SearchPreset> {
+  return getJson(`/api/v1/logs/presets${query({ ...params })}`, options);
+}
+
+export function listDictionaries(options?: RequestOptions): Promise<DictionaryListResponse> {
+  return getJson('/api/v1/dictionaries', options);
+}
+
+/** 사전 이름은 경로 조각이다. 이름 규칙(`^[a-z][a-z0-9_]*$`)을 지키지 않으면 보내지 않는다. */
+const DICTIONARY_NAME = /^[a-z][a-z0-9_]{0,63}$/;
+
+export function getDictionary(name: string, options?: RequestOptions): Promise<Dictionary> {
+  if (!DICTIONARY_NAME.test(name)) {
+    return Promise.reject(new Error(`사전 이름이 명세 규칙에 맞지 않는다: ${name.slice(0, 64)}`));
+  }
+  return getJson(`/api/v1/dictionaries/${name}`, options);
 }

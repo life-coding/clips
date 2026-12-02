@@ -17,6 +17,8 @@ export const PROBLEM_TYPES = {
   invalidCursor: 'urn:problem:data.query.invalid-cursor',
   engineUnavailable: 'urn:problem:data.query.engine-unavailable',
   unsupportedCapability: 'urn:problem:data.query.unsupported-capability',
+  /** 실행 계층의 행 수·스캔·메모리 상한 초과 (422). 서버는 표본으로 바꾸지 않고 거절한다 (H1, docs/ui/search.md G4 (a)). */
+  limitExceeded: 'urn:problem:data.query.limit-exceeded',
   listenerPortInUse: 'urn:problem:data.ops.listener-port-in-use',
   loadgenUnavailable: 'urn:problem:data.ops.loadgen-unavailable',
 } as const;

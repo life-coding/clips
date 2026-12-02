@@ -32,16 +32,23 @@ async function parse<T>(response: Response, requestId: string): Promise<T> {
 
   const text = await response.text();
   let payload: unknown = null;
+  let malformed = false;
   if (text.length > 0) {
     try {
       payload = JSON.parse(text);
     } catch {
       payload = null;
+      malformed = true;
     }
   }
 
   if (!response.ok) {
     throw new ApiError(response.status, asProblem(payload), responseId);
+  }
+  if (malformed) {
+    // 스트리밍 검색은 200을 보낸 뒤 실패하면 본문을 끝맺지 않는다(data-query.yaml searchLogs).
+    // 닫히지 않은 JSON을 빈 결과나 잘린 결과로 보이면 안 되므로 실패로 올린다.
+    throw new Error(`응답 본문이 완결된 JSON이 아니다 (HTTP ${response.status}). 서버가 도중에 실패했을 수 있다.`);
   }
   return payload as T;
 }

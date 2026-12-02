@@ -3,10 +3,18 @@
  *
  * **"그럴듯한" 값이 아니라 명세의 제약을 지키는 값을 만든다** (J1 "목 데이터").
  * - 시각은 RFC 3339 UTC, 반열린 구간 `[from, to)`로 걸러진다 (common.yaml §3).
- * - 필드 이름은 `GET /api/v1/logs/fields`가 돌려주는 목록과 **같은 집합**이다.
+ * - 필드 이름은 `GET /api/v1/logs/fields`가 돌려주는 목록(스키마 `field-index.json`)과 **같은 집합**이다.
  *   화면이 명세에 없는 필드를 쓰지 못하게 하려면 목도 그 집합만 내려야 한다.
+ * - 장비 유형·모듈·카테고리는 스키마 사전의 값이다. 레코드마다 그 카테고리의 필드만 있다(3계층).
  * - 난수는 씨앗 기반이라 같은 질의가 항상 같은 결과를 준다(커서 페이징·비교 모드 전제).
  */
+import {
+  CATALOG_FIELDS,
+  FIELDS_BY_NAME,
+  MAPPED_MODULES,
+  type CatalogField,
+  type ModuleInfo,
+} from './catalog.ts';
 
 export type FieldValue = string | number | boolean | null;
 export type MockEvent = Readonly<Record<string, FieldValue>>;
@@ -23,10 +31,13 @@ function makeRandom(seed: number): () => number {
   };
 }
 
-const ACTIONS = ['allow', 'deny', 'drop', 'reset'] as const;
-const CATEGORIES = ['traffic', 'threat', 'auth_vpn', 'system', 'ddos'] as const;
-const PROTOS = ['tcp', 'udp', 'icmp'] as const;
+const TRAFFIC_ACTIONS = ['allow', 'deny', 'drop'] as const;
+const THREAT_ACTIONS = ['detect', 'deny', 'allow', 'reset'] as const;
+/** IANA 프로토콜 번호 (공통 모델 `proto`는 코드값이다 — 미결정 I5의 결정). TCP·UDP·ICMP. */
+const PROTOS = [6, 17, 1] as const;
 const POLICIES = ['wan-to-dmz', 'lan-to-wan', 'vpn-in', 'deny-all'] as const;
+const APPS = ['HTTPS', 'DNS', 'SSH', 'SMB', 'RDP'] as const;
+const ZONES = ['trust', 'untrust', 'dmz'] as const;
 const SIGNATURES = [
   'ET SCAN Possible SSH Scan',
   'SQL Injection Attempt',
@@ -35,16 +46,13 @@ const SIGNATURES = [
   'DNS Tunneling',
   'Port Sweep',
 ] as const;
+const THREAT_CATEGORIES = ['scan', 'exploit', 'malware', 'policy'] as const;
 const COUNTRIES = ['KR', 'CN', 'US', 'RU', 'JP', 'DE'] as const;
 // 개인정보처럼 보이는 값을 넣지 않는다 (docs/coding-rules.md §3.5).
 // 계정 이름은 사람 이름이 아니라 명백한 가짜 값이다.
 const USERS = ['test-user-01', 'test-user-02', 'svc-scanner', 'svc-backup'] as const;
-const URLS = [
-  'https://portal.example.com/login',
-  'https://portal.example.com/api/v1/session',
-  'https://cdn.example.com/assets/app.js',
-  'https://mail.example.com/login?next=/inbox',
-] as const;
+/** threat 카테고리 `url`은 v0에서 호스트를 뺀 경로+쿼리다 (field-index.json `url` 설명). */
+const URLS = ['/login', '/api/v1/session', '/assets/app.js', '/login?next=/inbox'] as const;
 
 /**
  * 적대적 입력 재현값.
@@ -59,17 +67,22 @@ export const HOSTILE_VALUES = {
   // 제어문자와 ANSI 이스케이프. 표에 넣기 전에 치워야 한다.
   user: 'svc-\u0007\u001b[31mred\u001b[0m\u0000',
 } as const;
+
+/**
+ * 모니터링 화면(ops 스냅샷)의 수신 분포가 쓰는 표. 검색 쪽 목 데이터는 스키마 사전(`catalog.ts`)을 쓴다.
+ * TODO(J2 후속): ops 스냅샷도 스키마 사전으로 바꾼다. 모니터링 화면은 J2 범위 밖이라 두었다.
+ */
 const DEVICE_TYPES = [
   { code: 1, label: 'XTG' },
-  { code: 2, label: 'SecureGate' },
-  { code: 3, label: 'WAF' },
+  { code: 2, label: 'NGFW_C' },
+  { code: 4, label: 'DPX' },
 ] as const;
 const MODULES = [
-  { code: 101, label: 'traffic' },
-  { code: 102, label: 'ips' },
-  { code: 103, label: 'vpn' },
-  { code: 104, label: 'system' },
-  { code: 105, label: 'ddos' },
+  { code: 2101, label: 'traffic_allow' },
+  { code: 2102, label: 'traffic_deny' },
+  { code: 2201, label: 'security_ips' },
+  { code: 3020, label: 'dpxIps' },
+  { code: 3170, label: 'Attack_Start' },
 ] as const;
 
 export const DEVICE_TYPE_DICTIONARY = DEVICE_TYPES;
@@ -111,18 +124,100 @@ export const PLANTED = {
   sessionId: '0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44',
 } as const;
 
+/** 장비 고유 칸을 모듈마다 몇 개 채울지. 필드 패널의 "장비 고유" 그룹과 상세 패널이 보이게 하는 만큼이다. */
+const DEVICE_FIELDS_PER_MODULE = 4;
+
+/** 모듈 label → 그 모듈의 장비 고유 필드(이름 순 앞에서 몇 개). 장비 이름을 코드에 적지 않고 스키마에서 얻는다. */
+function deviceFieldsOf(module: ModuleInfo): readonly CatalogField[] {
+  return CATALOG_FIELDS.filter(
+    (field) => field.descriptor.tier === 'device' && field.modules.includes(module.label),
+  ).slice(0, DEVICE_FIELDS_PER_MODULE);
+}
+
+/** 타입에 맞는 장비 고유 칸 값. 내용은 의미가 없고 타입만 맞춘다. */
+function deviceValue(field: CatalogField, r: () => number): FieldValue {
+  const type = field.types[0] ?? 'string';
+  switch (type) {
+    case 'int32':
+    case 'int64':
+      return Math.floor(r() * 1000);
+    case 'double':
+      return Number((r() * 100).toFixed(2));
+    case 'bool':
+      return r() < 0.5;
+    case 'ip':
+      return ipv4(r);
+    case 'country':
+      return pick(COUNTRIES, r());
+    case 'timestamp':
+      return new Date(Date.UTC(2026, 10, 1)).toISOString();
+    case 'string':
+    case 'string[]':
+    case 'int64[]':
+      // 목록 타입도 목에서는 글자 하나로 둔다. 목록 값 렌더링은 목이 다루지 않는다.
+      return `v-${Math.floor(r() * 8)}`;
+    default: {
+      const exhaustive: never = type;
+      return String(exhaustive);
+    }
+  }
+}
+
+function categoryFields(category: string, r: () => number, event: Record<string, FieldValue>): void {
+  switch (category) {
+    case 'traffic':
+      event['action'] = pick(TRAFFIC_ACTIONS, r());
+      event['policy'] = pick(POLICIES, r());
+      event['app'] = pick(APPS, r());
+      event['src_zone'] = pick(ZONES, r());
+      event['dst_zone'] = pick(ZONES, r());
+      event['duration_s'] = Math.floor(r() * 600);
+      return;
+    case 'threat':
+      event['action'] = pick(THREAT_ACTIONS, r());
+      event['signature'] = pick(SIGNATURES, r());
+      event['threat_category'] = pick(THREAT_CATEGORIES, r());
+      // 위험도는 OCSF 눈금 1~6 (severity 사전). 0(unknown)은 장비가 주지 않았을 때다.
+      event['severity'] = 1 + Math.floor(r() * 6);
+      if (r() < 0.4) event['url'] = pick(URLS, r());
+      return;
+    case 'ddos':
+      // v0의 ddos 모듈은 severity를 채우지 않는다(search-presets.json ddos의 $comment). 그래서 넣지 않는다.
+      event['attack_id'] = `atk-${Math.floor(r() * 40).toString(16).padStart(4, '0')}`;
+      event['attack_phase'] = pick(['start', 'end'] as const, r());
+      event['zone'] = pick(ZONES, r());
+      event['rate'] = Math.floor(r() * 100_000);
+      return;
+    default:
+      // 카테고리 필드를 모르는 카테고리. 공통 필드만 둔다.
+      return;
+  }
+}
+
+/** 적대적 값을 심을 모듈. threat 카테고리여야 `url`·`signature`가 그 범위의 필드다. */
+function hostileModule(): ModuleInfo {
+  return MAPPED_MODULES.find((module) => module.category === 'threat') ?? (MAPPED_MODULES[0] as ModuleInfo);
+}
+
+/**
+ * 목 이벤트를 만든다.
+ *
+ * 장비 유형·모듈·카테고리는 **스키마 사전에서** 고른다(`catalog.ts`의 `MAPPED_MODULES`). 모듈이 정해지면 카테고리와
+ * 장비 유형이 따라오므로 범위 트리(장비 유형 → 카테고리 → 모듈)의 건수가 사전과 맞는다.
+ */
 export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   const r = makeRandom(options.seed);
   const spanMs = options.spanDays * 86400_000;
   const events: MockEvent[] = [];
+  const hostile = hostileModule();
 
   for (let i = 0; i < options.size; i += 1) {
     // 최신 쪽이 촘촘하도록 제곱 분포를 쓴다. 최근 1시간에도 반드시 로그가 있다.
     const frac = (i / options.size) ** 2;
     const eventMs = options.nowMs - Math.floor(frac * spanMs) - Math.floor(r() * 1000);
-    const category = pick(CATEGORIES, r());
-    const device = pick(DEVICE_TYPES, r());
-    const module = pick(MODULES, r());
+    const plantHostile = i % 1000 === 0;
+    const module = plantHostile ? hostile : pick(MAPPED_MODULES, r());
+    const deviceType = pick(module.deviceTypes, r());
     const plantIp = i % 97 === 0;
     const plantSession = i % 211 === 0;
 
@@ -131,10 +226,10 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
       // 수신은 이벤트보다 조금 늦다. recv_time 기준 질의(Q11)도 결과가 나온다.
       recv_time: new Date(eventMs + 200 + Math.floor(r() * 1500)).toISOString(),
       device_id: 11 + Math.floor(r() * 6),
-      device_type: device.code,
+      device_type: deviceType,
       module_id: module.code,
-      category,
-      action: pick(ACTIONS, r()),
+      category: module.category,
+      site_id: 0,
       src_ip: plantIp ? PLANTED.srcIp : ipv4(r),
       src_port: 1024 + Math.floor(r() * 64000),
       dst_ip: ipv4(r),
@@ -142,25 +237,17 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
       proto: pick(PROTOS, r()),
       bytes: Math.floor(r() * 2_000_000),
       pkts: 1 + Math.floor(r() * 2000),
-      policy: pick(POLICIES, r()),
-      severity: 1 + Math.floor(r() * 8),
       src_country: pick(COUNTRIES, r()),
       session_id: plantSession ? PLANTED.sessionId : `s-${i.toString(16).padStart(8, '0')}`,
     };
-
-    // 카테고리별 필드 (공통 모델 3계층: 모든 행이 같은 필드를 갖지 않는다).
-    if (category === 'threat' || category === 'ddos') {
-      event['signature'] = pick(SIGNATURES, r());
-    }
-    if (category === 'auth_vpn') {
-      event['user'] = pick(USERS, r());
-    }
-    if (category === 'traffic' && r() < 0.4) {
-      event['url'] = pick(URLS, r());
+    if (r() < 0.3) event['user'] = pick(USERS, r());
+    categoryFields(module.category ?? '', r, event);
+    for (const field of deviceFieldsOf(module)) {
+      if (r() < 0.8) event[field.descriptor.name] = deviceValue(field, r);
     }
 
     // 1000건마다 한 건은 적대적 값으로 둔다. 화면의 이스케이프를 확인하는 자리다.
-    if (i % 1000 === 0) {
+    if (plantHostile) {
       event['url'] = HOSTILE_VALUES.url;
       event['signature'] = HOSTILE_VALUES.signature;
       event['user'] = HOSTILE_VALUES.user;
@@ -175,46 +262,5 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   );
 }
 
-/** 목이 아는 필드와 타입. `GET /api/v1/logs/fields`의 원천이다. */
-export const FIELD_CATALOG: readonly {
-  name: string;
-  type:
-    | 'string'
-    | 'int32'
-    | 'int64'
-    | 'double'
-    | 'bool'
-    | 'ip'
-    | 'country'
-    | 'timestamp'
-    | 'string[]'
-    | 'int64[]';
-  tier: 'common' | 'category' | 'device';
-  category?: string;
-  aggregatable?: boolean;
-  labelDictionary?: string;
-}[] = [
-  { name: 'event_time', type: 'timestamp', tier: 'common' },
-  { name: 'recv_time', type: 'timestamp', tier: 'common' },
-  { name: 'device_id', type: 'int64', tier: 'common' },
-  { name: 'device_type', type: 'int32', tier: 'common', labelDictionary: 'device_type' },
-  { name: 'module_id', type: 'int32', tier: 'common', labelDictionary: 'module' },
-  { name: 'category', type: 'string', tier: 'common' },
-  { name: 'action', type: 'string', tier: 'common' },
-  { name: 'src_ip', type: 'ip', tier: 'common' },
-  { name: 'src_port', type: 'int32', tier: 'common' },
-  { name: 'dst_ip', type: 'ip', tier: 'common' },
-  { name: 'dst_port', type: 'int32', tier: 'common' },
-  { name: 'proto', type: 'string', tier: 'common' },
-  { name: 'bytes', type: 'int64', tier: 'common' },
-  { name: 'pkts', type: 'int64', tier: 'common' },
-  { name: 'policy', type: 'string', tier: 'category', category: 'traffic' },
-  { name: 'severity', type: 'int32', tier: 'common' },
-  { name: 'src_country', type: 'country', tier: 'common' },
-  { name: 'session_id', type: 'string', tier: 'common' },
-  { name: 'signature', type: 'string', tier: 'category', category: 'threat' },
-  { name: 'user', type: 'string', tier: 'category', category: 'auth_vpn' },
-  { name: 'url', type: 'string', tier: 'category', category: 'traffic' },
-];
-
-export const KNOWN_FIELDS: ReadonlySet<string> = new Set(FIELD_CATALOG.map((f) => f.name));
+/** 목이 아는 필드 이름(별칭 제외). 원천은 `schema/model/field-index.json`이다(`catalog.ts`). */
+export const KNOWN_FIELDS: ReadonlySet<string> = new Set(FIELDS_BY_NAME.keys());
