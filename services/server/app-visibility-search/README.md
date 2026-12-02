@@ -6,7 +6,7 @@
 반대 방향 의존은 없고 `services/server/architecture-test`가 검사한다.
 
 **HTTP 프레임워크를 쓰지 않는다.** 이 모듈은 프레임워크에 묶이지 않은 요청·응답 값
-(`ApiRequest`·`ApiResponse`)만 다루고, 실제 서버 바인딩은 조립 모듈(`services/server/bootstrap`)이 한다.
+(`ApiRequest`·`ApiResponse`·`ResponseSink`)만 다루고, 실제 서버 바인딩은 조립 모듈(`services/server/bootstrap`)이 한다.
 그래서 테스트가 네트워크 없이 전 경로를 돌린다 (AGENTS.md §6).
 
 ---
@@ -46,7 +46,19 @@ PoC는 ClickHouse와 Lucene을 같은 조건으로 비교한다. 비교가 되�
 뒤에 온다. `took_ms`·`returned_rows`·`next_cursor`는 마지막 행이 지나간 뒤에야 정해지는
 값이기 때문이다. JSON 객체의 멤버는 순서가 없으므로 스키마를 어기는 것은 아니다.
 
-v0의 출력은 문자열 버퍼지만 `Appendable`로만 다루므로 HTTP 출력 스트림으로 바꿀 수 있다.
+입구는 둘이다 (H4).
+
+| 입구 | 쓰는 곳 | 본문 |
+|---|---|---|
+| `handle(ApiRequest, ResponseSink)` | HTTP 바인딩(`services/server/bootstrap`) | `ResponseSink.start(status, contentType, headers)`가 준 출력에 흘려 쓴다 |
+| `handle(ApiRequest) → ApiResponse` | 테스트, 결과가 작다고 아는 호출자 | 위 입구에 메모리 버퍼를 얹은 것 |
+
+검색은 **첫 행을 쓰기 직전**에 상태 200과 헤더를 확정한다. 그 전의 실패(검증, 엔진 선택, 엔진이 행을 내기 전 실패)는
+RFC 9457 오류 본문으로 `sink`에 나간다. 그 뒤의 실패는 오류 본문으로 바꿀 수 없으므로 `ResponseAbortedException`이고,
+바인딩은 응답을 정상 종료하지 않고 연결을 끊는다 — 클라이언트가 잘린 JSON을 완결된 응답으로 받지 않게
+(H4 결정 2, [bootstrap README §3.1](../bootstrap/README.md)). 버퍼 입구는 같은 실패를 원래의 오류 본문으로 돌려준다.
+통계·비교·필드 목록은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다. `StreamingApiTest`가 확정 시점과 실패 처리를 검사한다.
+
 CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
 
 비교 엔드포인트만 예외로 행을 쌓는다. 결과 일치를 보려면 쌓을 수밖에 없고, 행 내용 대신

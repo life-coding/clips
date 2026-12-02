@@ -1,0 +1,170 @@
+package dev.clipsplatform.bootstrap;
+
+// com.sun.net.httpserver ↔ QueryApi. 바인딩은 얇게 둔다: 프레임워크 타입은 이 패키지 밖으로 나가지 않는다(H4 결정).
+// 요청을 값(ApiRequest)으로 바꾸고, 응답은 ResponseSink로 흘려보낸다. 경로·오류 형식은 QueryApi가 정한다.
+
+import com.sun.net.httpserver.HttpExchange;
+import com.sun.net.httpserver.HttpHandler;
+import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.app.visibility.search.QueryApi;
+import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.URLDecoder;
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+
+/**
+ * {@code /api/...} 요청을 {@link QueryApi}로 넘긴다.
+ *
+ * <p>경로로 엔드포인트를 가르지 않는다. 모든 경로를 {@code QueryApi}에 넘기고, 모르는 경로는 거기서 404 오류 본문이
+ * 된다. 그래서 H3(사전·프리셋)처럼 {@code QueryApi}에 엔드포인트가 늘어도 이 바인딩은 고치지 않는다.
+ *
+ * <p>이 클래스가 하는 검사는 {@code QueryApi}가 할 수 없는 것뿐이다: 본문 크기 상한, UTF-8 검사, 질의 문자열 상한.
+ * 본문 상한은 <b>읽기 전에</b>({@code Content-Length}) 그리고 읽는 중에(상한 + 1바이트까지만 읽는다) 본다
+ * (docs/coding-rules.md §3.1 자원 고갈).
+ *
+ * <p>상태가 없으므로 스레드 안전하다. 요청마다 가상 스레드 하나가 이 객체를 부른다.
+ */
+final class ApiHandler implements HttpHandler {
+
+    /** 질의 문자열 길이 상한. 필드 목록의 필터 파라미터 몇 개면 충분하다. */
+    static final int MAX_QUERY_STRING_CHARS = 4096;
+
+    /** 질의 파라미터 개수 상한. */
+    static final int MAX_QUERY_PARAMETERS = 64;
+
+    private static final System.Logger LOG = System.getLogger(ApiHandler.class.getName());
+
+    private final QueryApi api;
+    private final int maxRequestBytes;
+
+    ApiHandler(QueryApi api, int maxRequestBytes) {
+        this.api = api;
+        this.maxRequestBytes = maxRequestBytes;
+    }
+
+    @Override
+    public void handle(HttpExchange exchange) throws IOException {
+        ExchangeSink sink = new ExchangeSink(exchange);
+        ApiRequest headersOnly = new ApiRequest(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
+                Map.of(), headers(exchange), "");
+        Optional<Map<String, List<String>>> query = queryParameters(exchange.getRequestURI().getRawQuery());
+        if (query.isEmpty()) {
+            sink.send(api.badRequest(headersOnly, "질의 문자열이 상한을 넘었거나 올바르지 않다"));
+            return;
+        }
+        String body;
+        try {
+            body = readBody(exchange);
+        } catch (BodyTooLargeException e) {
+            sink.send(api.badRequest(headersOnly, "요청 본문이 상한(" + maxRequestBytes + "바이트)을 넘었다"));
+            return;
+        } catch (CharacterCodingException e) {
+            sink.send(api.badRequest(headersOnly, "요청 본문이 UTF-8이 아니다"));
+            return;
+        }
+        ApiRequest request = new ApiRequest(headersOnly.method(), headersOnly.path(), query.get(),
+                headersOnly.headers(), body);
+        try {
+            api.handle(request, sink);
+        } catch (ResponseAbortedException e) {
+            // 응답을 이미 내보내기 시작한 뒤의 실패다(H4 결정 2). 응답을 정상 종료하면 클라이언트가 잘린 JSON을
+            // 완결된 응답으로 받는다. 그래서 마지막 조각을 보내지 않고 예외를 HttpServer로 올린다 — HttpServer는
+            // 핸들러 예외를 받으면 연결을 닫는다. 원인 메시지는 로그에 쓰지 않는다(입력·내부 정보가 섞일 수 있다).
+            LOG.log(System.Logger.Level.WARNING, "응답 중단, 연결을 끊는다: request_id={0}, type={1}, 원인={2}",
+                    e.requestId(), e.problemType(), e.getCause() == null ? "-" : e.getCause().getClass().getName());
+            throw new IOException("응답 중단: request_id=" + e.requestId(), e);
+        }
+        sink.finish();
+    }
+
+    private static Map<String, String> headers(HttpExchange exchange) {
+        Map<String, String> headers = new LinkedHashMap<>();
+        // 같은 이름이 여러 번 오면 첫 값을 쓴다. 이 API가 읽는 헤더(X-Request-Id, 인증)는 한 번만 온다.
+        exchange.getRequestHeaders().forEach((name, values) -> {
+            if (!values.isEmpty()) {
+                headers.put(name, values.get(0));
+            }
+        });
+        return headers;
+    }
+
+    /**
+     * 질의 문자열을 푼다.
+     *
+     * @return 파라미터. 상한을 넘었거나 퍼센트 인코딩이 깨졌으면 빈 값 — 호출자가 400으로 바꾼다
+     */
+    static Optional<Map<String, List<String>>> queryParameters(String rawQuery) {
+        Map<String, List<String>> parameters = new LinkedHashMap<>();
+        if (rawQuery == null || rawQuery.isEmpty()) {
+            return Optional.of(parameters);
+        }
+        if (rawQuery.length() > MAX_QUERY_STRING_CHARS) {
+            return Optional.empty();
+        }
+        String[] pairs = rawQuery.split("&", -1);
+        if (pairs.length > MAX_QUERY_PARAMETERS) {
+            return Optional.empty();
+        }
+        try {
+            for (String pair : pairs) {
+                if (pair.isEmpty()) {
+                    continue;
+                }
+                int eq = pair.indexOf('=');
+                String name = URLDecoder.decode(eq < 0 ? pair : pair.substring(0, eq), StandardCharsets.UTF_8);
+                String value = eq < 0 ? "" : URLDecoder.decode(pair.substring(eq + 1), StandardCharsets.UTF_8);
+                parameters.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value);
+            }
+        } catch (IllegalArgumentException e) {
+            // 깨진 퍼센트 인코딩. 거절 이유만 호출자에게 알리면 되므로 예외를 더 올리지 않는다.
+            return Optional.empty();
+        }
+        return Optional.of(parameters);
+    }
+
+    private String readBody(HttpExchange exchange) throws IOException, BodyTooLargeException {
+        String declared = exchange.getRequestHeaders().getFirst("Content-Length");
+        if (declared != null) {
+            try {
+                if (Long.parseLong(declared.strip()) > maxRequestBytes) {
+                    throw new BodyTooLargeException();
+                }
+            } catch (NumberFormatException e) {
+                // 숫자가 아니면 HttpServer가 이미 거절했을 값이다. 실제로 읽은 양으로 다시 판단한다.
+                LOG.log(System.Logger.Level.DEBUG, "Content-Length를 숫자로 읽지 못했다. 읽은 양으로 판단한다");
+            }
+        }
+        byte[] bytes;
+        try (InputStream in = exchange.getRequestBody()) {
+            // 상한 + 1바이트까지만 읽는다. 선언 없이(chunked) 큰 본문을 보내도 힙에 상한 이상 올리지 않는다.
+            bytes = in.readNBytes(maxRequestBytes + 1);
+        }
+        if (bytes.length > maxRequestBytes) {
+            throw new BodyTooLargeException();
+        }
+        // 깨진 UTF-8을 대체 문자로 바꾸지 않고 거절한다. 바꾸면 사용자가 보낸 것과 다른 질의가 실행된다.
+        return StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT)
+                .decode(ByteBuffer.wrap(bytes))
+                .toString();
+    }
+
+    /** 본문이 상한을 넘었다. 응답은 400 {@code common.bad-request}다(README §3). */
+    private static final class BodyTooLargeException extends Exception {
+        private static final long serialVersionUID = 1L;
+
+        BodyTooLargeException() {
+            super("요청 본문 상한 초과", null, false, false);
+        }
+    }
+}

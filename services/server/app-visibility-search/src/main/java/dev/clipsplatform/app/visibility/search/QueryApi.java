@@ -14,6 +14,9 @@ import dev.clipsplatform.data.query.SearchExecution;
 import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.util.Map;
 
 /**
  * 검색·통계 API.
@@ -68,7 +71,11 @@ public final class QueryApi {
     }
 
     /**
-     * 요청 하나를 처리한다.
+     * 요청 하나를 처리하고 응답을 값으로 돌려준다. 본문을 모두 메모리에 모은다.
+     *
+     * <p>{@link #handle(ApiRequest, ResponseSink)} 위에 버퍼를 얹은 것이다. 테스트와, 결과가 작다고 아는
+     * 호출자가 쓴다. <b>HTTP 바인딩은 이 메서드가 아니라 스트리밍 입구를 쓴다</b> — 검색 결과를 힙에 모으지
+     * 않기 위해서다 (spec/interfaces/query-engine.md §4.1).
      *
      * <p><b>예외를 밖으로 내지 않는다.</b> 모든 실패는 RFC 9457 본문을 가진 응답이 된다. 오류
      * 본문에는 스택 트레이스와 내부 경로를 담지 않는다 (docs/coding-rules.md §3.4).
@@ -77,47 +84,106 @@ public final class QueryApi {
      * @return 돌려줄 응답. 성공·오류 모두 {@code X-Request-Id}를 담는다
      */
     public ApiResponse handle(ApiRequest request) {
-        String requestId = RequestIds.of(request);
+        BufferedSink sink = new BufferedSink();
         try {
-            return route(request, requestId);
-        } catch (QueryException e) {
-            return ApiResponse.problem(Problems.of(e, requestId));
-        } catch (RuntimeException e) {
-            // 예상하지 못한 실패다. 원인을 응답에 담지 않는다. 호출자는 request_id로 서버 로그를 찾는다.
-            return ApiResponse.problem(Problems.of(ProblemTypes.INTERNAL_ERROR,
-                    "요청을 처리할 수 없다", requestId));
+            handle(request, sink);
+            return sink.response();
+        } catch (ResponseAbortedException e) {
+            // 버퍼에 썼으므로 아직 아무것도 나가지 않았다. 스트리밍이었다면 연결을 끊었을 실패를
+            // 원래의 오류 본문으로 되돌린다. 버퍼 출력은 실패하지 않으므로 원인은 질의 실패나 예상 밖 실패다.
+            Problem problem = e.getCause() instanceof QueryException query
+                    ? Problems.of(query, e.requestId())
+                    : unexpected(e.requestId());
+            return ApiResponse.problem(problem);
         }
     }
 
-    private ApiResponse route(ApiRequest request, String requestId) throws QueryException {
+    /**
+     * 요청 하나를 처리하고 응답을 {@code sink}로 흘려보낸다. HTTP 바인딩(server/bootstrap)이 쓰는 입구다.
+     *
+     * <p>응답을 언제 확정하는가:
+     * <ul>
+     *   <li>검색은 <b>첫 행을 쓰기 직전</b>에 상태 200과 헤더를 확정하고, 그 뒤 행은 엔진이 넘기는 대로
+     *       {@code sink}의 출력에 쓴다. 행을 모으지 않는다. 행이 하나도 없으면 실행이 끝난 뒤 확정한다.</li>
+     *   <li>통계·비교·필드 목록은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다.</li>
+     * </ul>
+     *
+     * <p>확정 <b>전</b>의 실패는 RFC 9457 오류 본문으로 {@code sink}에 나간다(예외가 아니다). 확정 <b>뒤</b>의
+     * 실패는 {@link ResponseAbortedException}이다. 그때 호출자는 응답을 정상 종료하지 말고 연결을 끊어야
+     * 한다 — 클라이언트가 잘린 JSON을 완결된 응답으로 받지 않게 하기 위해서다 (H4 결정 2).
+     *
+     * <p>스레드 안전하다. {@code sink}는 이 호출 하나만 쓴다.
+     *
+     * @param request 들어온 요청
+     * @param sink 응답을 받을 곳. {@link ResponseSink#start}는 최대 한 번 불린다
+     * @throws ResponseAbortedException 응답을 확정한 뒤 실패했거나 출력 자체가 실패했다
+     */
+    public void handle(ApiRequest request, ResponseSink sink) throws ResponseAbortedException {
+        String requestId = RequestIds.of(request);
+        StreamingResponse response = new StreamingResponse(sink, requestId);
+        try {
+            route(request, requestId, response);
+        } catch (QueryException e) {
+            response.fail(Problems.of(e, requestId), e);
+        } catch (IOException | UncheckedIOException e) {
+            throw response.outputFailed(e);
+        } catch (RuntimeException e) {
+            // 예상하지 못한 실패다. 원인을 응답에 담지 않는다. 호출자는 request_id로 서버 로그를 찾는다.
+            response.fail(unexpected(requestId), e);
+        }
+    }
+
+    /**
+     * 요청 본문을 읽기도 전에 거절할 때 쓰는 오류 응답. 바인딩이 본문 크기 상한·문자 인코딩을 검사하고
+     * 이 API에 넘기지 못하는 요청에 쓴다. 상태·제목은 문제 유형 등록부를 따른다({@code common.bad-request}).
+     *
+     * @param request 헤더만 채운 요청. 요청 추적 ID를 여기서 정한다
+     * @param detail 고정 문장. 외부 입력을 넣지 않는다
+     */
+    public ApiResponse badRequest(ApiRequest request, String detail) {
+        return ApiResponse.problem(Problems.of(ProblemTypes.BAD_REQUEST, detail, RequestIds.of(request)));
+    }
+
+    private static Problem unexpected(String requestId) {
+        return Problems.of(ProblemTypes.INTERNAL_ERROR, "요청을 처리할 수 없다", requestId);
+    }
+
+    private void route(ApiRequest request, String requestId, StreamingResponse response)
+            throws QueryException, IOException {
         QueryCaller caller = identity.callerOf(request, requestId);
         if ("POST".equals(request.method())) {
             switch (request.path()) {
                 case SEARCH_PATH:
-                    return search(request, caller);
+                    search(request, caller, response);
+                    return;
                 case STATS_PATH:
-                    return stats(request, caller);
+                    response.complete(stats(request, caller));
+                    return;
                 case COMPARE_PATH:
-                    return compare(request, caller);
+                    response.complete(compare(request, caller));
+                    return;
                 default:
                     break;
             }
         } else if ("GET".equals(request.method()) && FIELDS_PATH.equals(request.path())) {
-            return fields(request, requestId);
+            response.complete(fields(request, requestId));
+            return;
         }
         // 405를 쓰지 않는 이유: 문제 유형 등록부(spec/openapi/common.yaml §1)에 그 유형이 없다.
-        return ApiResponse.problem(Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다", requestId));
+        response.complete(ApiResponse.problem(
+                Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다", requestId)));
     }
 
-    private ApiResponse search(ApiRequest request, QueryCaller caller) throws QueryException {
+    private void search(ApiRequest request, QueryCaller caller, StreamingResponse response) throws QueryException {
         SearchRequests.ParsedSearch parsed = searchRequests.read(JsonRequests.body(request.body()));
-        StringBuilder out = new StringBuilder(RESPONSE_BUFFER_HINT);
-        // 행은 엔진에서 나오는 대로 out으로 흘러간다. 중간에 리스트로 모으지 않는다.
-        SearchResponseWriter writer = new SearchResponseWriter(out);
+        // 행은 엔진에서 나오는 대로 출력으로 흘러간다. 중간에 리스트로 모으지 않는다.
+        // 첫 행 직전에 응답을 확정한다 — 그 전의 실패는 아직 오류 본문으로 바꿀 수 있다.
+        SearchResponseWriter writer = new SearchResponseWriter(response.streamJson(), response::commit);
         SearchExecution execution =
                 executor.search(parsed.query(), caller, ExecutionOptions.ofEngine(parsed.engine()), writer);
         writer.finish(execution, caller.requestId());
-        return ApiResponse.json(out.toString(), caller.requestId());
+        // 행이 없었으면 아직 확정 전이다. 모아 둔 본문 전체를 이제 보낸다.
+        response.commit();
     }
 
     private ApiResponse stats(ApiRequest request, QueryCaller caller) throws QueryException {
@@ -140,5 +206,48 @@ public final class QueryApi {
         StringBuilder out = new StringBuilder(RESPONSE_BUFFER_HINT);
         fieldList.write(out, request);
         return ApiResponse.json(out.toString(), requestId);
+    }
+
+    /**
+     * 응답을 메모리에 받는 출력. {@link #handle(ApiRequest)} 전용이다.
+     *
+     * <p>자기 자신을 출력으로 돌려준다. 내부 버퍼를 그대로 내주면 응답이 끝난 뒤에도 바깥에서 고칠 수 있다.
+     */
+    private static final class BufferedSink implements ResponseSink, Appendable {
+
+        private final StringBuilder body = new StringBuilder(RESPONSE_BUFFER_HINT);
+        private int status;
+        private String contentType = ApiResponse.JSON;
+        private Map<String, String> headers = Map.of();
+
+        @Override
+        public Appendable start(int status, String contentType, Map<String, String> headers) {
+            this.status = status;
+            this.contentType = contentType;
+            this.headers = Map.copyOf(headers);
+            return this;
+        }
+
+        @Override
+        public Appendable append(CharSequence text) {
+            body.append(text);
+            return this;
+        }
+
+        @Override
+        public Appendable append(CharSequence text, int start, int end) {
+            body.append(text, start, end);
+            return this;
+        }
+
+        @Override
+        public Appendable append(char c) {
+            body.append(c);
+            return this;
+        }
+
+        ApiResponse response() {
+            return new ApiResponse(status, contentType, headers, body.toString());
+        }
     }
 }
