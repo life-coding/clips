@@ -18,7 +18,7 @@ const (
 	// 그것을 따른다. docs/architecture.md §4.3의 "1~2초 또는 N행"에서 N의 시작값이다.
 	DefaultMaxBatchRecords = 10_000
 
-	// DefaultMaxBatchBytes는 배치 하나가 잡는 레코드 바이트의 상한이다.
+	// DefaultMaxBatchBytes는 배치 하나가 잡는 메모리(arena + 레코드 구조체 + Fields 모드의 풀어 둔 필드)의 상한이다.
 	// 레코드 하나가 최대 1MiB(segment-format.md §7)이므로 행 수만으로는 메모리가 10GiB까지
 	// 갈 수 있다 — 자원 고갈 상한이다 (docs/coding-rules.md §3.1).
 	DefaultMaxBatchBytes = 32 << 20
@@ -68,7 +68,7 @@ type RunnerConfig struct {
 	// Info.MaxBatchRecords보다 크면 그쪽으로 줄인다.
 	MaxBatchRecords int
 
-	// MaxBatchBytes는 배치 하나의 레코드 바이트 상한이다. 레코드 하나가 이보다 크면 혼자 한 배치가 된다.
+	// MaxBatchBytes는 배치 하나가 잡는 메모리의 상한이다(store-writer.md §3.1.5). 레코드 하나가 이보다 크면 혼자 한 배치가 된다.
 	MaxBatchBytes int
 
 	// MaxBatchWait는 배치를 모으는 최대 시간이다. 그 사이에 MaxBatchRecords를 못 채우면 있는 만큼 보낸다.

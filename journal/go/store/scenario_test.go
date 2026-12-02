@@ -134,6 +134,11 @@ type scriptedWriter struct {
 	defaultAction writerAction
 	flushAction   writerAction
 
+	// cursorMode면 Info.UsesFieldCursor를 신고하고 필드를 Cursor()로만 읽는다(store-writer.md §3.1).
+	cursorMode bool
+	// fieldProblems는 Write 안에서 본 필드 접근 규약 위반이다. 비어 있어야 한다.
+	fieldProblems []string
+
 	mu       sync.Mutex
 	calls    int
 	recorded []recordedWrite
@@ -155,6 +160,7 @@ func (w *scriptedWriter) Info() Info {
 		ReadAfterWrite:   true,
 		MaxBatchRecords:  1000,
 		SupportedStreams: []string{format.StreamReceived},
+		UsesFieldCursor:  w.cursorMode,
 	}
 }
 
@@ -165,6 +171,7 @@ func (w *scriptedWriter) Write(_ context.Context, batch *RecordBatch) (WriteResu
 	offsets := make([]uint64, 0, len(batch.Records))
 	for i := range batch.Records {
 		offsets = append(offsets, batch.Records[i].Offset)
+		w.checkFields(&batch.Records[i])
 	}
 	w.recorded = append(w.recorded, recordedWrite{
 		First: batch.FirstOffset, Next: batch.NextOffset, Offsets: offsets, Hint: batch.SchemaVersionHint,
@@ -255,15 +262,44 @@ func (w *scriptedWriter) writes() []recordedWrite {
 
 // --- 실행기 ----------------------------------------------------------------------
 
+// checkFields는 레코드 필드를 모드에 맞는 길로 읽어, 커서 모드에서 Fields가 비었는지·커서가 field_id
+// 오름차순으로 값을 주는지 본다. 값 대조는 TestCursorMatchesFields가 한다.
+func (w *scriptedWriter) checkFields(rec *StoredRecord) {
+	if w.cursorMode && rec.Fields != nil {
+		w.fieldProblems = append(w.fieldProblems, fmt.Sprintf("offset %d: 커서 모드인데 Fields가 채워졌다", rec.Offset))
+	}
+	n, prev := 0, uint32(0)
+	for c := rec.Cursor(); c.Next(); n++ {
+		if id := c.Field().ID; id < prev {
+			w.fieldProblems = append(w.fieldProblems, fmt.Sprintf("offset %d: field_id 순서가 거꾸로다", rec.Offset))
+		} else {
+			prev = id
+		}
+	}
+	if n == 0 {
+		w.fieldProblems = append(w.fieldProblems, fmt.Sprintf("offset %d: 커서가 필드를 주지 않았다", rec.Offset))
+	}
+}
+
+// TestScenarios는 시나리오 표를 Fields 모드와 커서 모드(store-writer.md §3.1) 둘 다로 돌린다.
+// 커서 모드는 필드를 읽는 길만 다르고 Write 호출·커밋·지표는 같아야 한다.
 func TestScenarios(t *testing.T) {
 	table := loadScenarioTable(t)
-	for _, sc := range table.Scenarios {
-		t.Run(sc.Name, func(t *testing.T) {
-			root := copyFixture(t)
-			cfg := sc.Config.merged(table.Defaults)
-			for i, run := range sc.Runs {
-				t.Run(fmt.Sprintf("run%d", i+1), func(t *testing.T) {
-					runScenario(t, root, cfg, run)
+	for _, cursorMode := range []bool{false, true} {
+		mode := "fields"
+		if cursorMode {
+			mode = "cursor"
+		}
+		t.Run(mode, func(t *testing.T) {
+			for _, sc := range table.Scenarios {
+				t.Run(sc.Name, func(t *testing.T) {
+					root := copyFixture(t)
+					cfg := sc.Config.merged(table.Defaults)
+					for i, run := range sc.Runs {
+						t.Run(fmt.Sprintf("run%d", i+1), func(t *testing.T) {
+							runScenario(t, root, cfg, run, cursorMode)
+						})
+					}
 				})
 			}
 		})
@@ -273,12 +309,13 @@ func TestScenarios(t *testing.T) {
 // scenarioTimeout은 한 run이 끝나기를 기다리는 최대 시간이다. 시나리오는 수십 ms면 끝난다.
 const scenarioTimeout = 10 * time.Second
 
-func runScenario(t *testing.T, root string, cfg scenarioConfig, run scenarioRun) {
+func runScenario(t *testing.T, root string, cfg scenarioConfig, run scenarioRun, cursorMode bool) {
 	jcfg := scenarioJournalConfig(root, time.Now)
 	writer := &scriptedWriter{
 		script:        run.Writer.Script,
 		defaultAction: run.Writer.DefaultAction,
 		flushAction:   run.Writer.FlushAction,
+		cursorMode:    cursorMode,
 	}
 	runner, err := NewRunner(jcfg, writer, RunnerConfig{
 		MaxBatchRecords:     cfg.MaxBatchRecords,
@@ -342,6 +379,12 @@ func runScenario(t *testing.T, root string, cfg scenarioConfig, run scenarioRun)
 	checkCounter(t, "written", m.RecordsWritten, run.Expect.Written)
 	if !writer.isClosed() {
 		t.Error("런너가 끝났는데 StoreWriter가 닫히지 않았다")
+	}
+	writer.mu.Lock()
+	problems := slices.Clone(writer.fieldProblems)
+	writer.mu.Unlock()
+	for _, p := range problems {
+		t.Error(p)
 	}
 }
 

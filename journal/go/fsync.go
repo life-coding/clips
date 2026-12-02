@@ -8,6 +8,7 @@ package journal
 import (
 	"fmt"
 	"os"
+	"time"
 )
 
 // syncDir은 디렉터리 엔트리를 지속시킨다.
@@ -70,11 +71,37 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	if err = f.Close(); err != nil {
 		return fmt.Errorf("임시 파일 %s 닫기 실패: %w", tmp, err)
 	}
-	if err = os.Rename(tmp, path); err != nil {
+	if err = replaceFile(tmp, path); err != nil {
 		return fmt.Errorf("%s -> %s rename 실패: %w", tmp, path, err)
 	}
 	if err = syncDir(filepathDir(path)); err != nil {
 		return err
 	}
 	return nil
+}
+
+// renameDeadline·renameMaxSleep은 Windows에서 열린 파일 때문에 rename을 다시 하는 최대 시간과 대기 상한이다.
+// reader가 파일을 여는 시간(마이크로초)보다 훨씬 길다. Java DurableFiles와 같은 값이다.
+const (
+	renameDeadline = 2 * time.Second
+	renameMaxSleep = 50 * time.Millisecond
+)
+
+// replaceFile은 tmp를 dst 자리로 rename한다(있으면 덮어쓴다).
+//
+// **Windows에서만** 다른 핸들이 dst를 열고 있어 실패하면(retryableRenameError) 1ms부터 두 배씩(최대
+// renameMaxSleep) renameDeadline 동안 다시 한다. 교체는 여전히 rename 한 번이라 원자성은 그대로다. 파일을
+// 오래 여는 다른 프로세스(백신 등)가 있으면 마지막 오류를 돌려준다 — 무한정 막히는 것보다 commit 실패를
+// 알리는 쪽이 낫다. Linux에서는 다시 하지 않는다(동작이 예전과 같다).
+func replaceFile(tmp, dst string) error {
+	deadline := time.Now().Add(renameDeadline)
+	sleep := time.Millisecond
+	for {
+		err := os.Rename(tmp, dst) //nolint:gosec // 경로는 layout이 만든다(외부 입력이 아니다)
+		if err == nil || !retryableRenameError(err) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(sleep)
+		sleep = min(sleep*2, renameMaxSleep)
+	}
 }
