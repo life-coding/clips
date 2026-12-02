@@ -1,0 +1,193 @@
+package dev.clipsplatform.data.store.clickhouse.it;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.data.query.AggregationOutcome;
+import dev.clipsplatform.data.query.ExecutionContext;
+import dev.clipsplatform.data.query.QueryEngine;
+import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.IrReader;
+import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
+import dev.clipsplatform.data.query.memory.MemoryRecord;
+import dev.clipsplatform.data.schema.FieldIds;
+import dev.clipsplatform.data.schema.Modules;
+import dev.clipsplatform.data.schema.Parsers;
+import dev.clipsplatform.data.store.WriteResult;
+import dev.clipsplatform.data.store.WriteStatus;
+import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
+import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
+import dev.clipsplatform.data.store.clickhouse.query.ClickHouseEngine;
+import dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings;
+import dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreWriter;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.TreeMap;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+
+/**
+ * 문자열 {@code eq}·{@code ne}·{@code in}의 collation(H5)을 ClickHouse가 기준 구현과 같게 따르는가. 공유 ClickHouse(clips_f).
+ *
+ * <p>대소문자 경계 데이터: ci(action·user·장비 칸 dev.attack_id), cs 식별자(session_id·카테고리 attack_id),
+ * country(cs + 대문자 정규화, 저장 값이 소문자인 경우), 목록 원소(mitre_attack), 그리고 ClickHouse의 lowerUTF8과 Java
+ * {@code toLowerCase(Locale.ROOT)}가 갈리는 글자(Kelvin 기호 U+212A, İ U+0130). store-lucene CollationParityTest와 같은 축이다.
+ */
+@Tag("clickhouse")
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class CollationParityTest {
+
+    private static final String RANGE = "\"time_range\":{\"from\":\"2026-11-20T00:00:00Z\",\"to\":\"2026-11-21T00:00:00Z\"}";
+    private static final ExecutionContext CTX =
+            new ExecutionContext(0, Set.of(), 10_000, 0, 0, Duration.ofSeconds(30), "collation-it");
+
+    private ClickHouseConnection connection;
+    private ClickHouseEngine engine;
+    private InMemoryQueryEngine memory;
+
+    @BeforeAll
+    void load() throws Exception {
+        connection = ClickHouseIt.connection();
+        ClickHouseIt.recreate(connection);
+        int aips = Modules.MODULE_AIPS_EVENT;
+        int dpx = Modules.MODULE_DPXIPS;
+        int attack = Modules.MODULE_ATTACK_START;
+        List<TestRecords.Rec> records = List.of(
+                rec(0, aips, "allow", "Sess-A", "cn", "Straße", fields(
+                        deviceId(aips, "mitre_attack"),
+                        List.of("T1190", "t1059"))),
+                rec(1, aips, "Allow", "sess-a", "CN", "STRASSE", fields(deviceId(aips, "mitre_attack"),
+                        List.of("T1059"))),
+                rec(2, dpx, "ALLOW", "SESS-A", "Kr", "Kelvin", fields(deviceId(dpx, "dev.attack_id"), "UUID-X")),
+                rec(3, dpx, "deny", "other", "US", "kelvin", fields(deviceId(dpx, "dev.attack_id"), "uuid-x")),
+                rec(4, attack, "İptal", "x", "US", "İ", fields(FieldIds.DDOS_ATTACK_ID, "UUID-X")),
+                rec(5, attack, "iptal", "y", "us", "i", fields(FieldIds.DDOS_ATTACK_ID, "uuid-x")));
+        WriteResult result = new ClickHouseStoreWriter(connection,
+                ClickHouseStoreSettings.from(ClickHouseIt.properties()), StorageLayout.load(), Clock.systemUTC())
+                .write(TestRecords.batch(records));
+        assertEquals(WriteStatus.OK, result.status(), () -> result.rejected().toString());
+        engine = new ClickHouseEngine(connection, StorageLayout.load());
+        List<MemoryRecord> memoryRecords = new ArrayList<>();
+        records.forEach(r -> memoryRecords.add(TestRecords.memory(r)));
+        memory = new InMemoryQueryEngine(memoryRecords);
+    }
+
+    @AfterAll
+    void cleanUp() throws Exception {
+        ClickHouseIt.drop(connection);
+    }
+
+    @Test
+    void equalityFollowsTheFieldCollationLikeInMemory() throws Exception {
+        Map<String, Integer> cases = new TreeMap<>();
+        cases.put(eq("action", "string", "allow"), 3);
+        cases.put(in("action", "string", "Allow", "DENY"), 4);
+        cases.put(ne("action", "string", "aLLoW"), 3);
+        cases.put("{\"op\":\"not\",\"node\":" + eq("action", "string", "ALLOW") + "}", 3);
+        // İ: Java는 "i̇"(i + U+0307)로 접는다. "iptal"과는 다르다.
+        cases.put(eq("action", "string", "İPTAL"), 1);
+        cases.put(eq("action", "string", "IPTAL"), 1);
+        cases.put(eq("session_id", "string", "Sess-A"), 1);
+        cases.put(eq("session_id", "string", "SESS-a"), 0);
+        cases.put(in("session_id", "string", "sess-a", "SESS-A"), 2);
+        cases.put(ne("session_id", "string", "sess-a"), 5);
+        // 카테고리 attack_id는 cs, 장비 칸 dev.attack_id는 ci다(이름마다 따로).
+        cases.put(eq("attack_id", "string", "UUID-X"), 1);
+        cases.put(eq("dev.attack_id", "string", "UUID-X"), 2);
+        cases.put(eq("src_country", "country", "CN"), 2);
+        cases.put(eq("src_country", "country", "KR"), 1);
+        cases.put(in("src_country", "country", "CN", "US"), 5);
+        cases.put(ne("src_country", "country", "US"), 3);
+        cases.put(eq("mitre_attack", "string", "t1190"), 1);
+        cases.put(eq("mitre_attack", "string", "T1059"), 2);
+        cases.put(in("mitre_attack", "string", "t1566", "T1190"), 1);
+        cases.put(ne("mitre_attack", "string", "t1059"), 0);
+        // Kelvin 기호 K(U+212A)는 Java에서 "k"로 접힌다. ClickHouse lowerUTF8로는 같은 결과가 보장되지 않는다.
+        cases.put(eq("user", "string", "KELVIN"), 2);
+        cases.put(eq("user", "string", "strasse"), 1);
+        cases.put(eq("category", "string", "THREAT"), 4);
+        cases.put(in("category", "string", "Ddos"), 2);
+        for (Map.Entry<String, Integer> c : cases.entrySet()) {
+            SearchQuery query = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\"," + RANGE + ",\"filter\":"
+                    + c.getKey() + ",\"limit\":100}"), "/ir");
+            List<String> expected = rows(memory, query);
+            assertEquals(c.getValue(), expected.size(), "기준 구현: " + c.getKey());
+            assertEquals(expected, rows(engine, query), c.getKey());
+        }
+    }
+
+    @Test
+    void rollupFilterFollowsTheSameCollation() throws Exception {
+        AggregationQuery query = IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\"," + RANGE
+                + ",\"filter\":" + eq("action", "string", "ALLOW") + ",\"aggregation\":{\"kind\":\"time_series\","
+                + "\"interval\":\"1d\",\"metrics\":[{\"op\":\"count\"}]}}"), "/ir");
+        AggregationOutcome actual = engine.aggregate(query, CTX);
+        assertEquals(java.util.Optional.of(true), actual.fromRollup());
+        assertEquals(memory.aggregate(query, CTX).rows(), actual.rows());
+    }
+
+    private static List<String> rows(QueryEngine engine, SearchQuery query) throws Exception {
+        List<String> out = new ArrayList<>();
+        engine.search(query, CTX, row -> {
+            out.add(row.timeMicros() + " " + row.raw().map(b -> new String(b, StandardCharsets.UTF_8)).orElse("-"));
+            return true;
+        });
+        return out;
+    }
+
+    private static TestRecords.Rec rec(int i, int module, String action, String session, String country, String user,
+            TreeMap<Integer, Object> extra) {
+        TreeMap<Integer, Object> values = new TreeMap<>(extra);
+        String category = Modules.byId(module).orElseThrow().category();
+        values.put(FieldIds.CATEGORY, category);
+        values.put(FieldIds.ACTION, action);
+        values.put(FieldIds.SESSION_ID, session);
+        values.put(FieldIds.SRC_COUNTRY, country);
+        values.put(FieldIds.USER, user);
+        long micros = Instant.parse("2026-11-20T01:00:00Z").getEpochSecond() * 1_000_000L + i * 1_000_000L;
+        return new TestRecords.Rec(i, micros, micros + 1000, 0, 0, 1, 1, module, values,
+                ("row-" + i).getBytes(StandardCharsets.UTF_8));
+    }
+
+    private static TreeMap<Integer, Object> fields(int id, Object value) {
+        TreeMap<Integer, Object> out = new TreeMap<>();
+        out.put(id, value);
+        return out;
+    }
+
+    private static int deviceId(int module, String queryName) {
+        return Parsers.columnsOf(module).stream().filter(c -> c.queryName().equals(queryName)).findFirst()
+                .orElseThrow(() -> new IllegalStateException(module + " " + queryName)).fieldId();
+    }
+
+    private static String eq(String field, String type, String value) {
+        return "{\"op\":\"eq\",\"field\":\"" + field + "\",\"value\":" + literal(type, value) + "}";
+    }
+
+    private static String ne(String field, String type, String value) {
+        return "{\"op\":\"ne\",\"field\":\"" + field + "\",\"value\":" + literal(type, value) + "}";
+    }
+
+    private static String in(String field, String type, String... values) {
+        List<String> literals = new ArrayList<>();
+        for (String v : values) {
+            literals.add(literal(type, v));
+        }
+        return "{\"op\":\"in\",\"field\":\"" + field + "\",\"values\":[" + String.join(",", literals) + "]}";
+    }
+
+    private static String literal(String type, String value) {
+        return "{\"type\":\"" + type + "\",\"value\":\"" + value + "\"}";
+    }
+}

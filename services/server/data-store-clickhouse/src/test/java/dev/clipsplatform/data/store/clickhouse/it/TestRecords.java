@@ -266,11 +266,11 @@ public final class TestRecords {
         }
         int added = 0;
         for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-            // 가려지는 이름(공통 필드와 같은 이름)은 대조가 모호하므로 넣지 않는다. 목록 필드는 언제나 넣는다.
+            // dev.<이름> 칸(A5)과 목록 필드는 언제나 넣는다. 나머지는 모듈마다 몇 개만.
             boolean list = column.type() == FieldIds.FieldType.STRING_LIST
                     || column.type() == FieldIds.FieldType.INT64_LIST;
-            if (column.mapped() || modelNames.contains(column.name())
-                    || added >= 4 && !column.name().equals("reason") && !list) {
+            if (column.mapped() || modelNames.contains(column.queryName())
+                    || added >= 4 && !column.name().equals("reason") && !column.queryName().startsWith("dev.") && !list) {
                 continue;
             }
             Object value = switch (column.type()) {
@@ -324,7 +324,8 @@ public final class TestRecords {
             } else {
                 Parsers.Column column = Parsers.columnsOf(rec.module()).stream()
                         .filter(c -> c.fieldId() == field.getKey()).findFirst().orElseThrow();
-                fields.put(column.name(), value(column.type(), field.getValue()));
+                // 장비 값은 질의 이름(A5, 겹치는 칸은 dev.<이름>)으로 담는다 — 기준 구현의 규칙과 같다.
+                fields.put(column.queryName(), value(column.type(), field.getValue()));
             }
         }
         return new MemoryRecord(rec.tenant(), rec.site(), fields, Optional.of(rec.raw()));

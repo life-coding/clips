@@ -48,6 +48,20 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     `rx_bytes` Nullable(Int64),
     `tx_pkts` Nullable(Int64),
     `rx_pkts` Nullable(Int64),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `user__key` Nullable(String),
+    `rule__key` Nullable(String),
+    `policy__key` LowCardinality(Nullable(String)),
+    `src_zone__key` LowCardinality(Nullable(String)),
+    `dst_zone__key` LowCardinality(Nullable(String)),
+    `src_iface__key` LowCardinality(Nullable(String)),
+    `dst_iface__key` LowCardinality(Nullable(String)),
+    `nat_type__key` LowCardinality(Nullable(String)),
+    `app__key` LowCardinality(Nullable(String)),
+    `service__key` LowCardinality(Nullable(String)),
+    `session_state__key` LowCardinality(Nullable(String)),
     `dev_str` Map(LowCardinality(String), String),
     `dev_i64` Map(LowCardinality(String), Int64),
     `dev_f64` Map(LowCardinality(String), Float64),
@@ -56,6 +70,8 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
     `dev_str_list` Map(LowCardinality(String), Array(String)),
     `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_str_key` Map(LowCardinality(String), String),
+    `dev_str_list_key` Map(LowCardinality(String), Array(String)),
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
@@ -109,6 +125,16 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `detect_pkts` Nullable(Int64),
     `detect_bytes` Nullable(Int64),
     `url` Nullable(String),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `user__key` Nullable(String),
+    `rule__key` Nullable(String),
+    `signature__key` Nullable(String),
+    `threat_category__key` LowCardinality(Nullable(String)),
+    `direction__key` LowCardinality(Nullable(String)),
+    `profile__key` LowCardinality(Nullable(String)),
+    `url__key` Nullable(String),
     `dev_str` Map(LowCardinality(String), String),
     `dev_i64` Map(LowCardinality(String), Int64),
     `dev_f64` Map(LowCardinality(String), Float64),
@@ -117,6 +143,8 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
     `dev_str_list` Map(LowCardinality(String), Array(String)),
     `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_str_key` Map(LowCardinality(String), String),
+    `dev_str_list_key` Map(LowCardinality(String), Array(String)),
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
@@ -168,6 +196,13 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     `rate` Nullable(Int64),
     `threshold_pkts` Nullable(Int64),
     `threshold_bytes` Nullable(Int64),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `user__key` Nullable(String),
+    `rule__key` Nullable(String),
+    `attack_phase__key` LowCardinality(Nullable(String)),
+    `zone__key` LowCardinality(Nullable(String)),
     `dev_str` Map(LowCardinality(String), String),
     `dev_i64` Map(LowCardinality(String), Int64),
     `dev_f64` Map(LowCardinality(String), Float64),
@@ -176,6 +211,8 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
     `dev_str_list` Map(LowCardinality(String), Array(String)),
     `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_str_key` Map(LowCardinality(String), String),
+    `dev_str_list_key` Map(LowCardinality(String), Array(String)),
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
@@ -206,6 +243,9 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1m`
     `proto` Nullable(Int32),
     `src_country` LowCardinality(Nullable(String)),
     `dst_country` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -214,7 +254,7 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1m`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMMDD(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`)
 TTL `bucket` + INTERVAL 30 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -232,6 +272,9 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1h`
     `proto` Nullable(Int32),
     `src_country` LowCardinality(Nullable(String)),
     `dst_country` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -240,7 +283,7 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1h`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`)
 TTL `bucket` + INTERVAL 400 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -258,6 +301,9 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1d`
     `proto` Nullable(Int32),
     `src_country` LowCardinality(Nullable(String)),
     `dst_country` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -266,7 +312,7 @@ CREATE TABLE IF NOT EXISTS `rollup_stats_1d`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYear(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`)
 TTL `bucket` + INTERVAL 1830 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -285,6 +331,12 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1m`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `signature__key` Nullable(String),
+    `threat_category__key` LowCardinality(Nullable(String)),
+    `direction__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -293,7 +345,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1m`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMMDD(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
 TTL `bucket` + INTERVAL 30 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -312,6 +364,12 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1h`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `signature__key` Nullable(String),
+    `threat_category__key` LowCardinality(Nullable(String)),
+    `direction__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -320,7 +378,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1h`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
 TTL `bucket` + INTERVAL 400 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -339,6 +397,12 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1d`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `signature__key` Nullable(String),
+    `threat_category__key` LowCardinality(Nullable(String)),
+    `direction__key` LowCardinality(Nullable(String)),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -347,7 +411,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1d`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYear(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
 TTL `bucket` + INTERVAL 1830 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -365,13 +429,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_traffic`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_threat` TO `rollup_stats_1m` AS
 SELECT
@@ -387,13 +454,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_ddos` TO `rollup_stats_1m` AS
 SELECT
@@ -409,13 +479,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_ddos`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_traffic` TO `rollup_stats_1h` AS
 SELECT
@@ -431,13 +504,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_traffic`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_threat` TO `rollup_stats_1h` AS
 SELECT
@@ -453,13 +529,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_ddos` TO `rollup_stats_1h` AS
 SELECT
@@ -475,13 +554,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_ddos`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_traffic` TO `rollup_stats_1d` AS
 SELECT
@@ -497,13 +579,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_traffic`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_threat` TO `rollup_stats_1d` AS
 SELECT
@@ -519,13 +604,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_ddos` TO `rollup_stats_1d` AS
 SELECT
@@ -541,13 +629,16 @@ SELECT
     `proto`,
     `src_country`,
     `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_ddos`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1m_threat` TO `rollup_threat_1m` AS
 SELECT
@@ -564,13 +655,19 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    `signature__key`,
+    `threat_category__key`,
+    `direction__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1h_threat` TO `rollup_threat_1h` AS
 SELECT
@@ -587,13 +684,19 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    `signature__key`,
+    `threat_category__key`,
+    `direction__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1d_threat` TO `rollup_threat_1d` AS
 SELECT
@@ -610,11 +713,17 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    `signature__key`,
+    `threat_category__key`,
+    `direction__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
 

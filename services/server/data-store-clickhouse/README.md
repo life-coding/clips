@@ -74,10 +74,22 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 ### capability
 
 기준 구현과 같다(모든 필터 op·집계 kind·지표 op, 간격 14종, 정확한 distinct, 대소문자 구분 부분 일치, `hasRollups = true`, `storesRaw = true`, 커서 페이징).
-대신 다음은 실행 시점에 `unsupported-capability`로 거절한다:
+필드별 제약은 `unsupportedFieldUses`(S3)로 **미리 신고**한다(스키마에서 만든다, `FieldLocator.unsupportedFieldUses`):
 
-- 모듈마다 타입이 다른 장비 칸(H2의 15개 — `reason` 등)으로 **정렬·차원·지표**. 필터(`eq`·`exists`·…)에는 쓸 수 있다(타입별 Map을 모두 본다)
-- 목록 필드를 차원으로
+- 모듈마다 타입이 다른 장비 칸(H2의 15개 — `reason` 등)과 목록 칸(`mitre_attack`·`cwe`·`capec`): `sort`·`dimension`·`metric`.
+  한 컬럼으로 정렬·묶기·집계할 수 없어서다. 필터(`eq`·`exists`·…)에는 쓸 수 있다(타입별 Map을 모두 본다)
+- 신고를 건너뛴 호출이 와도 실행 시점에 `unsupported-capability`로 거절한다
+
+### 문자열 같음 (H5 collation)
+
+`eq`·`ne`·`in`(목록 원소 포함)은 `fields.StringEquality`를 따른다. writer가 저장한 비교 키(값과 다를 때만,
+schema/ddl/clickhouse/README.md "비교 키")와 같은 함수로 접은 리터럴을 비교한다: `ifNull(<필드>__key, <필드>) = ?`,
+장비 칸은 `if(mapContains(dev_str_key, 이름), dev_str_key[이름], dev_str[이름]) = ?`. 롤업도 차원의 `<차원>__key`를
+담아 같은 규칙으로 거른다. `category` 리터럴은 같은 규칙으로 접어 테이블을 고른다.
+
+인덱스: 키가 필요 없는 필드(`cs` 식별자 `session_id`·`attack_id`)는 값 그대로 비교하므로 bloom 인덱스가 그대로 쓰인다.
+`ci` 문자열에는 원래 같음용 인덱스가 없었다(ngram·token은 부분 일치용). 필요해지면 `ifNull(<필드>__key, <필드>)`에 bloom을
+걸 수 있다 — 측정(I1) 뒤에 정한다.
 
 ### Q1~Q12
 
@@ -104,6 +116,7 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 - **IP 정렬(검색 정렬 키)**: IPv6 값끼리·IPv4끼리는 같지만, `::1` 같은 작은 IPv6와 IPv4의 순서는 기준 구현(IPv4 먼저)과 다를 수 있다. 필터의 순서 비교는 같다.
 - **근사 고유값**: `approximate: true`면 uniq(롤업 포함)를 쓰고 컬럼에 `approximate = true`를 적는다. 기준 구현은 정확한 값을 센다.
 - **별칭**: 이름을 원 필드로 풀어 찾는다. 기준 구현은 레코드에 그 이름이 있어야 한다.
+- **문자열 같음**: 같다(저장한 키와 Java 규칙). 부분 일치(`contains`·`starts_with`)는 collation이 아니라 노드의 `case_sensitive`를 따르고, ASCII 밖 바늘은 `lowerUTF8`로 훑는다 — Java와 특수 대소문자 글자에서 다를 수 있다(H5 범위 밖, 남은 문제).
 - 결과 행에 `tenant_id`와 `dev_raw`(변환 실패 원문)는 내지 않는다.
 
 ## 4. 지표 (`/internal/metrics`로 옮길 값)

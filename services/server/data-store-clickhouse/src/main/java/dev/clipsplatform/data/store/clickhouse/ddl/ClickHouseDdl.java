@@ -182,7 +182,10 @@ public final class ClickHouseDdl {
         List<String> groupBy = new ArrayList<>();
         String eventTime = q(name(FieldIds.EVENT_TIME));
         for (RollupColumn column : rollup.keyColumns()) {
-            if (column.name().equals(StorageLayout.BUCKET_COLUMN)) {
+            if (column.field().isEmpty() && !column.name().equals(StorageLayout.BUCKET_COLUMN)) {
+                // 비교 키 열: 원천의 같은 이름 열을 그대로 옮긴다.
+                select.add("    " + q(column.name()));
+            } else if (column.name().equals(StorageLayout.BUCKET_COLUMN)) {
                 // spec/ir/README.md §3.8: 버킷은 UTC 기준으로 간격에 맞춰 내림한다.
                 select.add("    toStartOfInterval(toDateTime(" + eventTime + ", 'UTC'), " + interval(rollup.interval())
                         + ") AS " + q(column.name()));
@@ -225,6 +228,28 @@ public final class ClickHouseDdl {
                     + ", \"field_types\": [" + String.join(", ", types) + "] }");
         }
         out.append(String.join(",\n", maps)).append("\n  ],\n");
+        out.append("  \"device_key_maps\": { \"string\": ").append(json(DeviceMap.STR_KEY_COLUMN))
+                .append(", \"string_list\": ").append(json(DeviceMap.STR_LIST_KEY_COLUMN)).append(" },\n");
+        out.append("  \"device_fields\": [\n");
+        List<String> devices = new ArrayList<>();
+        for (dev.clipsplatform.data.schema.Modules.Module module : dev.clipsplatform.data.schema.Modules.MODULES) {
+            for (dev.clipsplatform.data.schema.Parsers.Column column
+                    : dev.clipsplatform.data.schema.Parsers.columnsOf(module.id())) {
+                dev.clipsplatform.data.query.FieldValueType valueType = EqualityKeys.valueType(column.type());
+                boolean text = valueType == dev.clipsplatform.data.query.FieldValueType.STRING
+                        || valueType == dev.clipsplatform.data.query.FieldValueType.COUNTRY
+                        || valueType == dev.clipsplatform.data.query.FieldValueType.STRING_LIST;
+                devices.add("    { \"module_id\": " + module.id() + ", \"field_id\": " + column.fieldId()
+                        + ", \"raw_field_id\": " + column.rawFieldId()
+                        + ", \"query_name\": " + json(column.queryName())
+                        + ", \"source_name\": " + json(column.name())
+                        + ", \"map\": " + json(DeviceMap.forType(column.type()).column())
+                        + ", \"key\": " + json(!text ? "none" : EqualityKeys.fold(
+                                EqualityKeys.rule(column.queryName()), valueType).name().toLowerCase(java.util.Locale.ROOT))
+                        + " }");
+            }
+        }
+        out.append(String.join(",\n", devices)).append("\n  ],\n");
         out.append("  \"tables\": [\n");
         List<String> tables = new ArrayList<>();
         for (Table table : layout.tables()) {
@@ -233,10 +258,6 @@ public final class ClickHouseDdl {
             t.append("      \"name\": ").append(json(table.name())).append(",\n");
             t.append("      \"category\": ").append(json(table.category())).append(",\n");
             t.append("      \"retention_days\": ").append(table.retentionDays()).append(",\n");
-            t.append("      \"shadowed_device_names\": [")
-                    .append(table.shadowedDeviceNames().stream().map(ClickHouseDdl::json)
-                            .collect(Collectors.joining(", ")))
-                    .append("],\n");
             t.append("      \"columns\": [\n");
             List<String> columns = new ArrayList<>();
             for (StoredColumn column : table.columns()) {
@@ -244,6 +265,10 @@ public final class ClickHouseDdl {
                 c.append("        { \"name\": ").append(json(column.name()))
                         .append(", \"type\": ").append(json(column.type()))
                         .append(", \"source\": ").append(json(column.source().name().toLowerCase(java.util.Locale.ROOT)));
+                if (column.source() == StoredColumn.Source.FIELD_KEY) {
+                    c.append(", \"key_of\": ").append(json(column.name().substring(0,
+                            column.name().length() - EqualityKeys.KEY_SUFFIX.length())));
+                }
                 if (column.fieldId() != 0) {
                     c.append(", \"field_id\": ").append(column.fieldId());
                 }
