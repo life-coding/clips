@@ -36,10 +36,10 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 완료 | #65 |
 | [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 완료 | #62 |
 | [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation, ingest 리스너 API, 지표 프로세스 구분 | 기반(spec) | 완료 | #78 |
-| [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | F10만 검토 중(#85). H7·G2 #87, D2 #83, E2 #81 #86 완료 | #81 #83 #86 #87 |
+| [S4F](S4F.md) | S4 계약 구현 반영: H7·F10·G2·D2·E2 | 여러 흐름 | 완료 | #81 #83 #85 #86 #87 |
 | [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
 | [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 완료 | #75 |
-| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (선행 완료, F10 병합 후 착수) | – |
+| [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 패키지 완료(#91), WSL 1차 측정(하루치) 대기 | #91 |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
@@ -101,6 +101,8 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 - **I1 데이터셋 주의(D1)**: ClickHouse 보관 TTL(원본 90/180일)이 넣자마자 오래된 행을 지운다. 골든 샘플의 옛 날짜(2019~2025)를 그대로 쓰지 말고 보관 기간 안 날짜로 만든다.
 - F9는 **DDL PR을 먼저** 올린다. D1·E1의 ClickHouse 저장 부분이 그것을 기다린다.
 - `.gitattributes`로 줄바꿈을 LF로 고정했다(#34). Windows에서 생성물 최신성 테스트가 CRLF로 깨지던 문제.
+- store-lucene 소비자 스레드 정지를 운영 지표·헬스에 드러내기: spec(`ops-metrics.yaml`) 변경이 필요하다. **측정 뒤로 미룸(사람 결정 2026-12-03).**
+- 서버가 ClickHouse 엔진의 `store_took_ms`를 null로 낸다: H 확인 필요.
 - `go.work`에 `./schema/gen/go`는 이미 들어가 있다(A1 남은 문제 1 해결됨).
 
 ### 2.1 화면 (2026-12-01 결정)
@@ -119,7 +121,7 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 
 ### 4. 측정 환경
 
-**결정(2026-12-02, 사람):** 1차 측정은 lead PC의 **Hyper-V VM 4c/16G + SATA HDD 단일 디스크**(S 프로파일 VM으로 인정), 판정용은 **어플라이언스**에서 사람이 같은 측정 패키지로 돌린다. 자세한 것은 [I1](I1.md).
+**결정(2026-12-02, 사람):** 1차 측정은 lead PC의 **Hyper-V VM 4c/16G + SATA HDD 단일 디스크**(S 프로파일 VM으로 인정), 판정용은 **어플라이언스**에서 사람이 같은 측정 패키지로 돌린다. **변경(2026-12-03, 사람):** Hyper-V VM이 없어 1차 측정은 **WSL(Ubuntu-24.04, 12c/31G, 기본 디스크)**에서 하루치(`D3_SPANS="1"`)만 재고 최종 결과로 쓴다. 절대값은 경향용, 판정용은 어플라이언스. 자세한 것은 [I1](I1.md).
 
 
 현재 측정값은 전부 **macOS / Apple M5 / APFS SSD** 기준이다. 운영 대상은 **SATA HDD RAID 5 어플라이언스**다.
