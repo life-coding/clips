@@ -123,7 +123,7 @@ func (p *Pipeline) Submit(ctx context.Context, b *Batch) error {
 	return p.enqueue(ctx, b)
 }
 
-// SubmitWait는 배치를 넣고 append가 끝날 때까지 기다린다(HTTP: 200은 "append되었다"는 뜻이다).
+// SubmitWait는 배치를 넣고 append와 Commit이 끝날 때까지 기다린다(HTTP: 200은 "Journal에 기록·동기화됨"이다).
 // 돌아온 뒤 b.Result()로 몇 건이 들어갔는지 보고, 호출자가 Release한다.
 func (p *Pipeline) SubmitWait(ctx context.Context, b *Batch) error {
 	b.wait, b.done = true, make(chan struct{})
@@ -224,6 +224,16 @@ func (p *Pipeline) appendLoop() {
 		m.Observe(time.Since(start))
 		b.appended, b.err = n, err
 		if b.wait {
+			// HTTP 200은 "Journal에 기록·동기화됨"이다(lead 결정 2026-12-02, S3). append만으로는 레코드가
+			// 아직 메모리 블록에 있어, Journal이 가득 차면 닫을 때 사라질 수 있다(D1 결과 절 남은 문제 1).
+			// 그래서 응답 전에 Commit한다. 요청마다 fdatasync가 한 번 더 들지만 의미가 우선이다
+			// (묶어서 기다리는 API는 C5 후보).
+			if n > 0 {
+				if cerr := p.opt.Writer.Commit(); cerr != nil {
+					b.commitErr = cerr
+					m.Errors.Add(1)
+				}
+			}
 			close(b.done)
 			continue
 		}

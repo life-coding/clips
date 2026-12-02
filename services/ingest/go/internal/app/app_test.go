@@ -265,6 +265,10 @@ func TestRegisteredDeviceAndForgedBodyFields(t *testing.T) {
 	if resp.StatusCode != 200 {
 		t.Fatalf("%d %s", resp.StatusCode, rb)
 	}
+	// 200은 Commit까지 끝났다는 뜻이다. writer가 열려 있는 지금 reader가 바로 읽을 수 있어야 한다.
+	if n := len(a.readAll()); n != 1 {
+		t.Fatalf("200 뒤 바로 읽은 레코드 %d건, 기대 1 — Commit하지 않고 답했다", n)
+	}
 	recs := a.stopAndRead()
 	if len(recs) != 1 {
 		t.Fatalf("레코드 %d건", len(recs))
@@ -418,7 +422,8 @@ func TestTCPConnectionLimit(t *testing.T) {
 }
 
 // TestJournalFullBackpressure: Journal이 가득 차면(ErrNoSpace) HTTP는 조용히 버리지 않고
-// unprocessed_from_line 또는 503 + Retry-After로 알린다.
+// unprocessed_from_line 또는 503 + Retry-After로 알린다. 200으로 받았다고 답한 줄은 Commit까지 끝나
+// 지속되어 있어야 한다(lead 결정 2026-12-02: 200 = Journal에 기록·동기화됨).
 func TestJournalFullBackpressure(t *testing.T) {
 	a := startApp(t, map[string]string{"data.journal.primary_max_bytes": "2MiB"}, "")
 	url := "http://" + a.addr("aips-http") + "/api/v1/ingest/raw"
@@ -465,17 +470,16 @@ func TestJournalFullBackpressure(t *testing.T) {
 	if !sawPartial && !saw503 {
 		t.Fatal("Journal을 채웠는데 역압 응답이 없었다")
 	}
-	// Journal이 가득 찬 채로 닫으면 마지막 열린 블록을 내보낼 자리가 없어 Close가 ErrNoSpace를
-	// 돌려준다. 종료는 그 오류를 숨기지 않고 알려야 한다(append 성공 ≠ 지속, C1 결과 절).
+	// 가득 찬 채로 닫으면 내보내지 못한 블록 때문에 Close가 ErrNoSpace를 돌려줄 수 있다. 그 블록의
+	// 줄은 200으로 답하지 않았다(Commit 실패 → 503). 종료는 그 오류를 숨기지 않는다.
 	a.stopped = true
-	if err := a.Stop(context.Background()); !errors.Is(err, journal.ErrNoSpace) {
-		t.Fatalf("가득 찬 Journal의 종료 오류가 ErrNoSpace가 아니다: %v", err)
+	if err := a.Stop(context.Background()); err != nil && !errors.Is(err, journal.ErrNoSpace) {
+		t.Fatalf("종료 오류: %v", err)
 	}
 	recs := a.readAll()
-	if len(recs) > accepted {
-		t.Fatalf("Journal %d건, 받았다고 답한 줄 %d건", len(recs), accepted)
+	if len(recs) != accepted {
+		t.Fatalf("Journal %d건, 받았다고(200) 답한 줄 %d건 — 같아야 한다", len(recs), accepted)
 	}
-	t.Logf("받았다고 답한 줄 %d, 지속된 레코드 %d (차이는 닫을 때 내보내지 못한 마지막 블록)", accepted, len(recs))
 }
 
 func TestMetricsEndpoint(t *testing.T) {

@@ -143,6 +143,7 @@ func (p *Parser) applyRule(r *catalog.Rule, h *header) {
 		}
 		if r.EventTime {
 			h.eventTimeUS = us // 헤더 칸이다. Field로 중복해 담지 않는다
+			p.eventTimeKnown = true
 			return
 		}
 		f.kind, f.n = kindTs, us
@@ -173,6 +174,7 @@ func (p *Parser) applyRule(r *catalog.Rule, h *header) {
 		// time이 아닌 변환으로 event_time을 채우는 매핑은 catalog가 만들지 않지만,
 		// 혹시 오면 헤더에 담는다(Field로 담지 않는다).
 		h.eventTimeUS = f.n
+		p.eventTimeKnown = true
 		return
 	}
 	p.outs = append(p.outs, f)

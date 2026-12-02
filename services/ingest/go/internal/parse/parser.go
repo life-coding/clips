@@ -82,6 +82,8 @@ type Parser struct {
 
 	partial   bool
 	sanitized int
+	// eventTimeKnown은 매핑이 event_time을 채웠는가다. 0도 올바른 시각이라 값으로 가를 수 없다.
+	eventTimeKnown bool
 }
 
 // New는 Parser를 만든다. maxRawBytes는 JournalRecord.raw 상한이다 — 넘는 줄은 잘라서
@@ -117,6 +119,7 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.fields = p.fields[:0]
 	p.partial = false
 	p.sanitized = 0
+	p.eventTimeKnown = false
 	p.src = line
 
 	mod, reason, ok := p.parseLine(line, src.Parser)
@@ -137,6 +140,12 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 		}
 	}
 
+	if !p.eventTimeKnown {
+		// event_time을 알 수 없다(줄 전체 파싱 실패, 시각 칸이 비었거나 변환 실패). 수신 시각으로 채운다
+		// — 0으로 두면 저장소의 1970 파티션에 쌓이고 보관 TTL에 바로 걸려 사라진다(lead 결정
+		// 2026-12-02, S3). 구분은 기존 플래그로 한다: FLAG_PARSE_FAILED, 또는 PARTIAL + raw.<시각 칸>.
+		h.eventTimeUS = h.recvTimeUS
+	}
 	raw := line
 	if len(raw) > p.maxRawBytes {
 		raw = raw[:p.maxRawBytes]

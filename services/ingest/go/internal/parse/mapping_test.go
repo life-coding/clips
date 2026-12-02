@@ -34,8 +34,9 @@ func TestMappingFailureKeepsRaw(t *testing.T) {
 			t.Errorf("raw.%s=%q, 기대 %q", name, g.GetStr(), want)
 		}
 	}
-	if rec.GetEventTimeUs() != 0 {
-		t.Errorf("없는 날짜(2월 30일)는 event_time을 채우지 않는다: %d", rec.GetEventTimeUs())
+	// 시각 변환에 실패하면 event_time은 수신 시각이다(lead 결정 2026-12-02, S3). 구분은 PARTIAL + raw.stime.
+	if rec.GetEventTimeUs() != rec.GetRecvTimeUs() {
+		t.Errorf("없는 날짜(2월 30일)면 event_time = recv_time: %d, %d", rec.GetEventTimeUs(), rec.GetRecvTimeUs())
 	}
 }
 
@@ -58,5 +59,41 @@ func TestSumOverflowKeepsRaw(t *testing.T) {
 	}
 	if g := fieldByID(rec, uint32(mod.Columns[rcvd].RawFieldID)); g.GetStr() != "1" {
 		t.Errorf("넘치게 만든 칸의 원값을 raw로 남긴다: %v", g)
+	}
+}
+
+func TestOutOfRangeDateKeepsRaw(t *testing.T) {
+	cat, err := catalog.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := moduleByKey(t, cat, "tgIps")
+	date, _ := mod.ColumnIndex("date")
+	cols := bytes.Split(goldenLine(t, "tgIps"), []byte("`"))
+	cols[date] = []byte("20249907") // 월 99: 예외가 아니라 변환 실패다(A4가 기준 구현에서 고친 버그)
+	buf, out := New(cat, 1<<20).AppendRecord(nil, bytes.Join(cols, []byte("`")), sourceFor(t, cat, mod))
+	rec := decode(t, buf)
+	if out.Failed || out.Flags&FlagParsePartial == 0 {
+		t.Fatalf("PARTIAL이어야 한다: %+v", out)
+	}
+	if g := fieldByID(rec, uint32(mod.Columns[date].RawFieldID)); g.GetStr() != "20249907" {
+		t.Errorf("raw.date = %v", g)
+	}
+	if rec.GetEventTimeUs() != rec.GetRecvTimeUs() {
+		t.Error("event_time = recv_time이어야 한다")
+	}
+}
+
+func TestParseFailedUsesRecvTime(t *testing.T) {
+	cat, err := catalog.Build()
+	if err != nil {
+		t.Fatal(err)
+	}
+	mod := moduleByKey(t, cat, "dpxIps")
+	src := &Source{Parser: mod.Parser, RecvTimeUS: 1_800_000_000_000_000, DeviceType: 4}
+	buf, out := New(cat, 1<<20).AppendRecord(nil, []byte("not a dpx line"), src)
+	rec := decode(t, buf)
+	if !out.Failed || rec.GetEventTimeUs() != src.RecvTimeUS || out.EventTimeUS != src.RecvTimeUS {
+		t.Fatalf("파싱 실패 레코드의 event_time = recv_time: %d", rec.GetEventTimeUs())
 	}
 }
