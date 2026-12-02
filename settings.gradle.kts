@@ -16,6 +16,7 @@ include(
     "services:server:data-query",
     "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",
+    "services:server:app-visibility-ops",
     "services:server:bootstrap",
 )
 

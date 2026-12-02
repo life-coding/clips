@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import dev.clipsplatform.app.visibility.ops.OpsSettings;
 import dev.clipsplatform.data.query.QueryLimits;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -112,5 +113,51 @@ class ServerConfigTest {
         ServerConfig config = ServerConfig.load(Optional.of(Path.of("config/server.properties")), Map.of());
         assertEquals("127.0.0.1", config.http().host());
         assertFalse(config.storeProperties().containsKey(ServerConfig.CLICKHOUSE_PASSWORD_KEY));
+    }
+
+    @Test
+    @DisplayName("운영 API 기본값: ingest·store-lucene 대상, 1초 주기, loggen 9900")
+    void opsDefaults() {
+        OpsSettings ops = ServerConfig.from(Map.of(), Map.of()).ops();
+        assertEquals("[ingest=http://127.0.0.1:9101, store-lucene=http://127.0.0.1:9201]",
+                ops.targets().stream().map(t -> t.label() + "=" + t.baseUrl().orElseThrow()).toList().toString());
+        assertEquals(Duration.ofSeconds(1), ops.interval());
+        assertEquals(Duration.ofMillis(800), ops.scrapeTimeout());
+        assertEquals(Optional.of(OpsSettings.DEFAULT_LOADGEN_URL), ops.loadgenUrl());
+    }
+
+    @Test
+    @DisplayName("운영 API 대상: process/instance=url, 빈 url은 미구성, 빈 loggen 주소는 끔")
+    void opsTargets() {
+        OpsSettings ops = ServerConfig.from(Map.of(
+                ServerConfig.OPS_TARGETS, "ingest/go=http://127.0.0.1:9101, ingest/java=http://127.0.0.1:9102,store-lucene=",
+                ServerConfig.OPS_LOADGEN_URL, "",
+                ServerConfig.OPS_INTERVAL, "2s"), Map.of("APP_VISIBILITY_OPS_STREAM_MAX_CLIENTS", "3")).ops();
+        assertEquals(List.of("ingest/go", "ingest/java", "store-lucene"),
+                ops.targets().stream().map(t -> t.label()).toList());
+        assertTrue(ops.targets().get(2).baseUrl().isEmpty());
+        assertEquals(Optional.empty(), ops.loadgenUrl());
+        assertEquals(Duration.ofSeconds(2), ops.interval());
+        assertEquals(3, ops.streamMaxClients());
+    }
+
+    @Test
+    @DisplayName("운영 API 설정 오류는 기동을 거절한다(server 대상, 겹친 이름, http 아닌 주소·경로, 주기보다 긴 상한, 모르는 키)")
+    void opsRejects() {
+        List<Map<String, String>> wrong = List.of(
+                Map.of(ServerConfig.OPS_TARGETS, "server=http://127.0.0.1:8080"),
+                Map.of(ServerConfig.OPS_TARGETS, "ingest=http://127.0.0.1:1,ingest=http://127.0.0.1:2"),
+                Map.of(ServerConfig.OPS_TARGETS, "ingest=https://127.0.0.1:9101"),
+                Map.of(ServerConfig.OPS_TARGETS, "ingest=http://user:pw@127.0.0.1:9101"),
+                Map.of(ServerConfig.OPS_TARGETS, "ingest=http://127.0.0.1:9101/x"),
+                Map.of(ServerConfig.OPS_TARGETS, "Ingest=http://127.0.0.1:9101"),
+                Map.of(ServerConfig.OPS_SCRAPE_TIMEOUT, "2s"),
+                Map.of(ServerConfig.OPS_LOADGEN_URL, "ftp://127.0.0.1:21"),
+                Map.of("app.visibility.ops.no-such", "1"));
+        for (Map<String, String> values : wrong) {
+            IllegalArgumentException rejected =
+                    assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(values, Map.of()), values.toString());
+            assertFalse(rejected.getMessage().contains("pw@"), "주소의 사용자 정보가 오류 문장에 나온다");
+        }
     }
 }
