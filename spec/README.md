@@ -22,7 +22,7 @@
 | 디렉터리 | 버전 규칙 | 미결정 |
 |---|---|---|
 | `journal/` | [README.md §1](journal/README.md) (레코드·세그먼트·콘텐츠 버전을 구분한다) | segment-format.md §11 (J1~J4), streams.md §5 (S1~S4) |
-| `ir/` | [README.md §9](ir/README.md) | README.md §10 (I1~I9) |
+| `ir/` | [README.md §9](ir/README.md) | README.md §10 (I1~I10) |
 | `openapi/` | [README.md §2](openapi/README.md) | README.md §5 (O1~O9) |
 | `interfaces/` | store-writer.md §8, query-engine.md §7 | store-writer.md §9 (W1~W5), query-engine.md §8 (Q1~Q6) |
 

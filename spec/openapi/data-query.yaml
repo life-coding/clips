@@ -40,6 +40,20 @@ info:
     주입한다 (ADR-0002, docs/architecture.md §5.2). `spec/ir`의 루트 스키마도
     `additionalProperties: false`로 이를 막는다.
 
+    # 요청 본문 상한 (S4)
+
+    `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`의 본문은
+    **1 MiB(1,048,576바이트)** 를 넘으면 `413 urn:problem:common.payload-too-large`로 거절한다
+    (common.yaml §7). 상한은 서버 설정으로 낮추거나 올릴 수 있지만, 기본값보다 작게 잡으면 아래의
+    정상 요청이 거절될 수 있으므로 **1 MiB 미만으로 내리지 않는다.**
+
+    1 MiB인 이유: 정상 요청의 최대 크기가 그보다 훨씬 작다. `dsl`은 8,192자 상한이고(UTF-8 최대
+    32 KiB), IR은 필터 깊이·노드 수 상한(spec/ir/README.md §4.8)에 걸린다. 1 MiB를 넘는 본문은
+    거의 확실히 잘못 만든 요청이거나 자원 고갈 시도다.
+
+    `413`은 본문을 읽기 전 또는 읽는 도중에 결정되므로 검색 스트림의 "첫 바이트 전" 오류다.
+    초기 구현(H4)은 같은 경우에 `400 common.bad-request`를 냈다. S4부터 `413`이 계약이다.
+
     # PoC 전용 엔드포인트
 
     `POST /api/v1/query/compare`는 **저장소 비교 PoC 전용**이다. 단계 2에서 저장소가
@@ -90,6 +104,9 @@ paths:
         - 본문 뒤에 오류를 덧붙이지 않는 이유: v0 본문은 JSON 하나라 중간에 problem을 넣으면 JSON이 깨지고,
           정상으로 닫힌 JSON에 오류를 숨기면 잘린 결과를 성공으로 오인한다. 끊으면 HTTP 계층이 실패를 확실히 드러낸다.
         - 서버는 끊은 요청을 로그와 지표에 `request_id`와 함께 남긴다(클라이언트는 problem을 받지 못했으므로).
+          지표 자리는 ops-metrics.yaml `QueryMetrics.stream_aborted_total`(`data.query.stream.aborted_total`)이고
+          엔진별로는 `by_engine[].stream_aborted_total`이다(S4). 첫 바이트 전에 거절한 요청은 여기에 세지 않는다
+          (`rejected_total`의 몫이다).
         - `200` 뒤의 실패에서도 상태 코드를 바꿀 수 없다는 점은 remote-query.yaml S.3과 같은 이유다. 다만 원격 프로토콜은
           NDJSON이라 `error` 줄로 알리고, 이 API는 JSON 하나라 연결을 끊는다.
       parameters:
@@ -116,6 +133,8 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '422':
           $ref: 'common.yaml#/components/responses/UnprocessableEntity'
         '429':
@@ -162,6 +181,8 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '422':
           $ref: 'common.yaml#/components/responses/UnprocessableEntity'
         '429':
@@ -213,6 +234,8 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '422':
           $ref: 'common.yaml#/components/responses/UnprocessableEntity'
         '500':
