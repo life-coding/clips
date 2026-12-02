@@ -70,6 +70,27 @@ ConsumerRunner runner = new ConsumerRunner(readerConfig, writer, ClickHouseStore
 - 롤업 선택(Q3): event_time 축, 시간 범위가 간격에 맞음, 시계열 간격이 롤업 간격의 배수, 필터·차원이 롤업 차원, 합계는 `sum_*`, 고유값 개수는 근사 허용일 때만 `distinct_*`.
   한 카테고리 롤업(`threat`)은 필터가 그 카테고리로 좁힐 때만. 큰 간격부터. 결과에 `from_rollup`·`rollup_interval`.
 - 결과는 `wait_end_of_query=1`로 서버가 끝까지 계산한 뒤 보낸다: 오류가 결과 중간에 섞이지 않고, 요약 헤더의 `read_rows`로 `scannedRows`를 채운다.
+- **검색은 페이지로 나눠 묻는다**(`DEFAULT_SEARCH_PAGE_ROWS` = 5000, 상한 9999). 결과가 페이지보다 크면 (정렬 키…, 카테고리, offset)
+  이어 읽기 조건으로 다음 페이지를 차례로 묻는다. 아래 "큰 결과의 메모리" 참고.
+
+### 큰 결과의 메모리 (I1 Q6)
+
+`ORDER BY … LIMIT n` 한 번으로 물으면 정렬이 끝나야 첫 행이 나오므로 ClickHouse가 n행의 **모든 컬럼**(원문 `raw`·Map 포함)을
+메모리에 쥔다. I1 WSL 측정에서 Q6(10만 행)이 질의 상한 `data.query.limits.max-bytes`(기본 256 MiB)를 넘어
+`limit-exceeded`로 실패했다. `wait_end_of_query`의 응답 버퍼는 원인이 아니다(끄고도 같은 오류). 외부 정렬
+(`max_bytes_before_external_sort`)은 디스크로 내려도 최고 메모리가 줄지 않았다(재현 기록은 이 변경의 PR 본문).
+
+ClickHouse의 지연 읽기(lazy materialization)는 LIMIT이 `query_plan_max_limit_for_lazy_materialization`(기본 10000) 이하일 때
+정렬 키만 읽어 정렬하고, 나머지 컬럼은 고른 행만 읽는다. 그래서 검색을 페이지(기본 5000행)로 나눈다.
+
+| 항목 | 동작 |
+|---|---|
+| 메모리 | 페이지 크기에 비례(넓은 행 5000행 페이지 최고 약 77 MiB). 결과 전체 크기와 무관 |
+| 시간 | 페이지마다 남은 구간의 정렬 키를 다시 훑는다(좁은 컬럼). 12만 행·1.9초(통합 테스트, 개발 ClickHouse) |
+| 순서 | (정렬 키…, 카테고리, offset)은 전순서라 경계에서 빠지거나 겹치지 않는다(`ExportMemoryTest`) |
+| 일관성 | 페이지들은 한 스냅샷이 아니다. 읽는 동안 이미 지나간 위치에 들어온 행은 보이지 않는다 — 커서 이어 읽기와 같은 의미 |
+| 오류 | 첫 페이지 오류는 지금처럼 응답 전에 난다. 뒤 페이지 오류는 앞 행이 이미 나간 뒤라 data-query.yaml "스트리밍 중 오류"(연결 끊기)를 따른다 |
+| 상한 | 시간 상한은 검색 전체에 하나(페이지마다 남은 시간을 넘긴다). `max_rows_to_read`·`max_memory_usage`는 페이지 질의마다 건다(첫 페이지가 구간 전체를 훑으므로 스캔 상한 판정은 전과 같다). `scannedRows`·`storeTookMillis`는 페이지 합 |
 
 ### capability
 
@@ -129,7 +150,7 @@ country에는 원래 순서·같음용 skip 인덱스가 없었고(ngram·token�
 | Q3 IP 장기 이력 | q03 | 지원 | 원본, IP bloom |
 | Q4 부분 일치 | q04 | 지원 | 원본, `url` ngram (ASCII 바늘) |
 | Q5 복합 조건 | q05 | 지원 | 원본 |
-| Q6 대량 내보내기 | q06 | 지원 (스트림) | 원본 |
+| Q6 대량 내보내기 | q06 | 지원 (스트림, 페이지로 나눠 묻는다) | 원본 |
 | Q7 Top-N | q07 | 지원 | 출발지 IP: 원본 / 공격명: `rollup_threat` |
 | Q8 시계열 | q08 | 지원 | `rollup_stats` (1d·1m) |
 | Q9 다차원 | q09 | 지원 | `rollup_threat`, 고유값은 근사(uniq) |
