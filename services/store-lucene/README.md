@@ -91,6 +91,16 @@ Journal 전 구간은 `JournalListFieldTest`(C4 Java writer → C3 런너 → �
 - 스트림: 첫 행이 준비될 때 200을 연다 — 그 전의 거절은 problem 응답(S.2). 1024행마다 버퍼를 비워 연결 끊김을 알아채고 읽기를 멈춘다(S.5).
 - 지표(`GET /internal/metrics`, 1초마다 미리 계산): `stages[store_insert]`, `consumers[store]`, `io.store_disk_used_bytes`, `io.store_merges_running`, `io.bytes_per_event`, `io.retention_*`, `latency.recv_to_searchable_p50_ms/_p95_ms`(새로 고침 때 표본), `resources`(JVM). 모르는 값은 `null`.
 
+### 필드별 제약 (`unsupportedFieldUses`, S3 §5.6)
+
+`FieldCatalog.unsupportedFieldUses()`가 필드 표에서 만든다: 타입이 하나로 정해지지 않는 이름(다중 타입 칸)과 목록 칸은
+`sort`·`dimension`·`metric` 모두 불가. 지금 스키마로 16개(다중 타입 13 + 목록 3)이고 숫자를 코드에 적지 않는다
+(`FieldUseCapabilityTest`가 field-index.json과 대조). 원격 `GET /internal/query/engine`의 `unsupported_field_uses`로 나가고,
+data-query 검증기가 실행 **전에** 422로 거절한다. 실행 시점 거절(§5.7)도 그대로 둔다.
+
+필드 표는 `mapped` 장비 칸(정규화 매핑이 공통·카테고리 필드로 옮겨 장비 칸으로 저장하지 않는 칸)을 넣지 않는다 — 넣으면 오지 않는
+값의 타입이 섞여 `dev.action`·`protocol` 같은 이름이 다중 타입으로 잘못 보인다. 그 번호로 값이 오면 모르는 field_id로 거절된다.
+
 ### capability
 
 | 항목 | 값 |
@@ -142,7 +152,7 @@ Journal 전 구간은 `JournalListFieldTest`(C4 Java writer → C3 런너 → �
 |---|---|
 | 1 | 문자열 순서: Lucene은 UTF-8 바이트 순서, 기준 구현은 Java UTF-16 순서. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다 |
 | 2 | 정렬에서 "값 없음"은 `Long.MIN_VALUE`·`-Infinity`로 둔다. 실제로 그 값을 가진 문서와는 offset 순서로 섞인다 |
-| 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json의 `types`가 둘 이상인 이름, 예: `dev.direction`, `duration`): 필터는 모든 타입을 본다. 정렬·집계는 공통·카테고리 필드면 그 타입만 쓰고(이름 해석 순서, schema/README.md §7), 다른 이름은 미지원. **원격 스트림은 한 스트림에서 타입을 다시 선언할 수 없어(remote-query.yaml v0) 앞 행과 다른 타입의 값을 빼고 `warnings`에 적는다** — spec 결정 필요 |
+| 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json의 `types`가 둘 이상인 이름, 예: `dev.direction`, `duration`): 필터는 모든 타입을 본다. 정렬·차원·지표는 못 하고 `unsupportedFieldUses`로 미리 신고한다(목록 칸 `cwe`·`capec`·`mitre_attack`도 같다, 아래 "필드별 제약"). **원격 스트림(S3):** 어댑터가 `X-Query-Stream-Features: retype`을 보내면 타입이 바뀌는 행 앞에 `types`를 다시 선언해 값을 그대로 보낸다. 헤더가 없으면(옛 어댑터) 0.0처럼 그 값을 빼고 `end.warnings`에 필드 이름과 뺀 행 수를 적는다(R.5) |
 | 4 | (해소, H5) AIPS `Aips_Event`의 장비 칸 `device_id`는 이제 질의 이름 `dev.device_id`로 들어가 헤더 `device_id`와 겹치지 않는다 |
 
 ## 명령

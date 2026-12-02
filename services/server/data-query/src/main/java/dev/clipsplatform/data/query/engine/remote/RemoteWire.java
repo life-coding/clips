@@ -7,6 +7,7 @@ package dev.clipsplatform.data.query.engine.remote;
 import dev.clipsplatform.data.query.Capabilities;
 import dev.clipsplatform.data.query.ColumnRole;
 import dev.clipsplatform.data.query.ExecutionContext;
+import dev.clipsplatform.data.query.FieldUse;
 import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryException;
@@ -37,8 +38,11 @@ import java.util.Set;
  */
 public final class RemoteWire {
 
-    /** 이 구현이 말하는 프로토콜 버전. 메이저가 다르면 어댑터는 그 저장소를 쓰지 않는다. */
-    public static final String PROTOCOL_VERSION = "0.0";
+    /**
+     * 이 구현이 말하는 프로토콜 버전. 메이저가 다르면 어댑터는 그 저장소를 쓰지 않는다. 0.1 = S3 추가(타입 재선언,
+     * {@code unsupported_field_uses}). 마이너는 정보용이다(remote-query.yaml "타입 재선언").
+     */
+    public static final String PROTOCOL_VERSION = "0.1";
 
     public static final String PATH_SEARCH = "/internal/query/search";
     public static final String PATH_AGGREGATE = "/internal/query/aggregate";
@@ -46,6 +50,18 @@ public final class RemoteWire {
     public static final String PATH_ENGINE = "/internal/query/engine";
 
     public static final String HEADER_REQUEST_ID = "X-Request-Id";
+
+    /** 어댑터가 이해하는 검색 스트림 확장 (remote-query.yaml {@code QueryStreamFeatures}, S3). */
+    public static final String HEADER_STREAM_FEATURES = "X-Query-Stream-Features";
+
+    /** {@code types} 줄로 같은 필드를 다른 타입으로 다시 선언해도 된다(R.1~R.7). */
+    public static final String FEATURE_RETYPE = "retype";
+
+    /** {@code QueryStreamFeatures.maxLength}. 넘으면 헤더가 없는 것으로 본다. */
+    public static final int STREAM_FEATURES_MAX_LENGTH = 256;
+
+    /** {@code unsupported_field_uses.maxProperties}. */
+    public static final int MAX_FIELD_USE_ENTRIES = 4096;
 
     /** remote-query.yaml {@code RequestIdRequired.maxLength}. */
     public static final int REQUEST_ID_MAX_LENGTH = 128;
@@ -170,6 +186,24 @@ public final class RemoteWire {
         throw new IllegalArgumentException("정수가 아니다: " + value.typeName());
     }
 
+    // --- 스트림 확장 협상 -------------------------------------------------------
+
+    /**
+     * 헤더 값에 그 토큰이 있는가. 쉼표 구분, 토큰 앞뒤 공백 허용, 대소문자 구분. 값이 없거나 상한을 넘으면 없는 것으로
+     * 본다(remote-query.yaml {@code QueryStreamFeatures}: 잘못된 값은 헤더가 없는 것과 같다).
+     */
+    public static boolean hasStreamFeature(String headerValue, String token) {
+        if (headerValue == null || headerValue.length() > STREAM_FEATURES_MAX_LENGTH) {
+            return false;
+        }
+        for (String part : headerValue.split(",", -1)) {
+            if (part.strip().equals(token)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     // --- 실행 컨텍스트 ------------------------------------------------------
 
     /** {@code ExecutionContext} → 요청 본문의 {@code context}. {@code requestId}는 헤더로 간다. */
@@ -249,7 +283,17 @@ public final class RemoteWire {
                 .put("has_rollups", capabilities.hasRollups())
                 .put("stores_raw", capabilities.storesRaw())
                 .put("cursor_paging", capabilities.cursorPaging())
+                .put("unsupported_field_uses", fieldUses(capabilities.unsupportedFieldUses()))
                 .build();
+    }
+
+    /** 필드 이름·쓰임을 정렬해 써서 응답이 안정되게 한다. */
+    private static JsonObject fieldUses(java.util.Map<String, Set<String>> uses) {
+        JsonObject.Builder out = JsonObject.builder();
+        for (String field : uses.keySet().stream().sorted().toList()) {
+            out.put(field, stringArray(uses.get(field)));
+        }
+        return out.build();
     }
 
     /**
@@ -270,7 +314,43 @@ public final class RemoteWire {
                 flag(object, "reports_scanned_rows"),
                 flag(object, "has_rollups"),
                 flag(object, "stores_raw"),
-                flag(object, "cursor_paging"));
+                flag(object, "cursor_paging"),
+                readFieldUses(object));
+    }
+
+    /**
+     * {@code unsupported_field_uses}를 읽는다. <b>제약 목록이라 없으면 빈 맵</b>이다(= 필드별 제약을 알리지 않음,
+     * query-engine.md §5.9) — 다른 항목과 달리 "없으면 못 한다"로 읽지 않는다. 모르는 쓰임 값은 버리고, 모양이 다른
+     * 항목과 상한(4096 필드)을 넘는 부분은 무시한다. 무시해도 실행 시점 거절(§5.7)이 남으므로 더 나빠지지 않는다.
+     */
+    private static java.util.Map<String, Set<String>> readFieldUses(JsonObject object) {
+        Optional<Json> value = object.find("unsupported_field_uses");
+        if (value.isEmpty() || !(value.get() instanceof JsonObject uses)) {
+            return java.util.Map.of();
+        }
+        Set<String> known = new HashSet<>();
+        for (FieldUse use : FieldUse.values()) {
+            known.add(use.irName());
+        }
+        java.util.Map<String, Set<String>> out = new java.util.HashMap<>();
+        for (java.util.Map.Entry<String, Json> entry : uses.members().entrySet()) {
+            if (out.size() >= MAX_FIELD_USE_ENTRIES) {
+                break;
+            }
+            if (!(entry.getValue() instanceof JsonArray array)) {
+                continue;
+            }
+            Set<String> denied = new LinkedHashSet<>();
+            for (Json item : array.items()) {
+                if (item instanceof JsonString text && known.contains(text.value())) {
+                    denied.add(text.value());
+                }
+            }
+            if (!denied.isEmpty()) {
+                out.put(entry.getKey(), denied);
+            }
+        }
+        return out;
     }
 
     /** 아무것도 못 하는 capability. 한 번도 응답을 받지 못한 어댑터가 쓴다(추측해서 채우지 않는다). */
