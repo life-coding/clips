@@ -55,7 +55,7 @@ info:
     | `urn:problem:data.query.engine-unavailable` | 503 | 요청한 엔진이 등록되지 않았거나 응답하지 않는다 |
     | `urn:problem:data.ops.listener-port-in-use` | 409 | 그 포트에 이미 리스너가 있다 |
     | `urn:problem:data.ops.loadgen-unavailable` | 503 | 부하 생성기(loggen)에 닿을 수 없다 |
-    | `urn:problem:data.ingest.listener-rejected` | 422 | ingest가 리스너를 열 수 없다 — 권한, 바인드 주소, 지원하지 않는 프로토콜, 리스너 수 상한 (S4, ops-metrics.yaml `/internal/listeners`) |
+    | `urn:problem:data.ingest.listener-rejected` | 422 | ingest가 리스너를 열 수 없다 — 권한, 바인드 주소, 지원하지 않는 프로토콜, 리스너 수 상한, 없거나 모르는 장비 종류(`device_type`)·고를 수 없는 파서 (S4, ops-metrics.yaml `/internal/listeners`) |
     | `urn:problem:data.ingest.payload-too-large` | 413 | 수집 요청이 크기·줄 수 상한을 넘었다 (ingest.yaml) |
     | `urn:problem:data.ingest.unsupported-media-type` | 415 | 수집 본문의 `Content-Type`·`Content-Encoding`을 받지 않는다 |
     | `urn:problem:data.ingest.backpressure` | 503 | 수집 경로가 지금 받을 수 없다 (Journal 공간 부족 등). `Retry-After`를 함께 준다 |

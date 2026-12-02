@@ -1,8 +1,10 @@
 package verify
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -129,5 +131,66 @@ func TestIngestListenerManagementContract(t *testing.T) {
 	}
 	if pub.Get.Responses.Codes.GetOrZero("503") == nil {
 		t.Error("GET /api/v1/ops/listeners/{listenerId}에 503 응답이 없다")
+	}
+}
+
+// TestListenerSpecCarriesDeviceType는 API로 여는 리스너가 파서를 고를 값을 받는지 본다 (D2 착수 중 발견, S4 보완).
+//
+// ingest는 리스너의 장비 종류로 파서를 고른다. 본문에 그 칸이 없으면 엔진에 장비별 기본값을 넣어야 해서
+// 장비 중립성(ADR-0009)이 깨진다. 응답 `Listener`는 닫힌 잎이라 칸이 `ListenerSpec`(allOf 가지)에 있어야 돌려줄 수 있다.
+func TestListenerSpecCarriesDeviceType(t *testing.T) {
+	model := buildDoc(t, "ops-metrics.yaml")
+	if model == nil {
+		return
+	}
+	schemas := model.Model.Components.Schemas
+	spec := schemas.GetOrZero("ListenerSpec")
+	if spec == nil {
+		t.Fatal("ListenerSpec 스키마가 없다")
+	}
+	for _, f := range []string{"device_type", "format_version"} {
+		if !hasProperty(spec, f) {
+			t.Errorf("ListenerSpec에 %s가 없다", f)
+		}
+		// 추가만 허용한다: S4 이전 본문도 스키마를 통과해야 한다. 없을 때의 거절은 ingest의 422다.
+		if contains(spec.Schema().Required, f) {
+			t.Errorf("ListenerSpec.%s가 required다. 선택이어야 한다", f)
+		}
+		if !hasProperty(schemas.GetOrZero("Listener"), f) {
+			t.Errorf("Listener가 %s를 담을 수 없다 (allOf로 ListenerSpec을 써야 한다)", f)
+		}
+	}
+
+	// 사전의 모든 이름이 칸의 패턴을 통과해야 한다. 아니면 그 장비 종류의 리스너는 API로 열 수 없다.
+	dt := spec.Schema().Properties.GetOrZero("device_type")
+	if dt == nil || dt.Schema() == nil || dt.Schema().Pattern == "" {
+		t.Fatal("ListenerSpec.device_type에 pattern이 없다 (적대적 입력의 길이·문자를 묶는다)")
+	}
+	pat := regexp.MustCompile(dt.Schema().Pattern)
+	data, err := os.ReadFile(filepath.Join(specRoot(), "..", "schema", "dictionaries", "device-type.json"))
+	if err != nil {
+		t.Fatalf("장비 종류 사전을 읽을 수 없다: %v", err)
+	}
+	var dict struct {
+		DeviceTypes []struct {
+			Name string `json:"name"`
+		} `json:"device_types"`
+	}
+	if err := json.Unmarshal(data, &dict); err != nil {
+		t.Fatalf("장비 종류 사전 해석: %v", err)
+	}
+	if len(dict.DeviceTypes) == 0 {
+		t.Fatal("장비 종류 사전이 비었다")
+	}
+	for _, d := range dict.DeviceTypes {
+		if !pat.MatchString(d.Name) {
+			t.Errorf("사전 이름 %q가 device_type pattern %s를 통과하지 못한다", d.Name, pat)
+		}
+	}
+
+	// 없거나 모르는 장비 종류의 응답이 정해져 있어야 D·E가 같은 코드를 낸다.
+	post := model.Model.Paths.PathItems.GetOrZero("/internal/listeners")
+	if post == nil || post.Post == nil || !strings.Contains(post.Post.Description, "`device_type`이 없다") {
+		t.Error("POST /internal/listeners 설명에 device_type 없음·모름의 422 규칙이 없다")
 	}
 }
