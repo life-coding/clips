@@ -52,6 +52,8 @@ func run(args []string, stdout, stderr *os.File) error {
 		return metricCommand(args[1:], stdout, stderr)
 	case "report":
 		return reportCommand(args[1:], stderr)
+	case "catalog":
+		return catalogCommand(args[1:], stdout, stderr)
 	case "-h", "--help", "help":
 		usage(stderr)
 		return nil
@@ -73,6 +75,7 @@ func usage(stderr *os.File) {
   bench env       -data-dir <경로> -out <파일>                                   측정 환경
   bench metric    -url <URL>|-file <파일> -suffix <경로 끝> [-agg sum|max]          스크립트용 값 읽기
   bench report    -results <결과 폴더> [-results <폴더2>] -out <파일.md>       I1 리포트
+  bench catalog   list|check|export|report ...                                  검색·통계 질의 목록 (docs/poc/query-catalog.md)
 
 `)
 }

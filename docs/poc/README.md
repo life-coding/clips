@@ -1,3 +1,4 @@
+| [query-catalog.md](query-catalog.md) | 검색·통계 질의 목록(화면 시나리오 × 기간·결과량·페이지 크기)과 사람이 직접 돌리는 실행 안내(`run-catalog.sh`, curl, 기록 양식) |
 # PoC 측정 결과 (I1)
 
 D1(ingest 언어)·D3(저장소) 판정의 근거 숫자를 모은다. 판정 자체는 ADR에서 사람이 한다.
