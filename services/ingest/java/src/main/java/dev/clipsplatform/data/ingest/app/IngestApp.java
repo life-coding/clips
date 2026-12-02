@@ -3,15 +3,12 @@ package dev.clipsplatform.data.ingest.app;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.data.ingest.config.IngestConfig;
+import dev.clipsplatform.data.ingest.config.IngestSettings;
 import dev.clipsplatform.data.ingest.metrics.JournalStatus;
 import dev.clipsplatform.data.ingest.metrics.Registry;
 import dev.clipsplatform.data.ingest.parse.Catalog;
 import dev.clipsplatform.data.ingest.pipeline.JournalSink;
 import dev.clipsplatform.data.ingest.pipeline.Pipeline;
-import dev.clipsplatform.data.ingest.recv.Endpoint;
-import dev.clipsplatform.data.ingest.recv.HttpReceiver;
-import dev.clipsplatform.data.ingest.recv.TcpReceiver;
-import dev.clipsplatform.data.ingest.recv.UdpReceiver;
 import dev.clipsplatform.data.journal.JournalNames;
 import dev.clipsplatform.data.journal.JournalWriter;
 import dev.clipsplatform.data.journal.ReaderConfig;
@@ -36,12 +33,15 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 
 /**
  * 돌고 있는 ingest-java 프로세스. 조립과 정상 종료를 맡는다. Go 구현({@code internal/app})과 같은 순서다.
  *
- * <p>기동: 스키마 표 컴파일 → Journal writer 열기(복구 포함) → 파이프라인 → store 소비자(선택) → 리스너 → 지표.
+ * <p>기동: 스키마 표 컴파일 → Journal writer 열기(복구 포함) → 파이프라인 → store 소비자(선택) → 리스너 → 지표
+ * (+ 루프백이면 리스너 API {@code /internal/listeners}).
  * <br>종료: 리스너 닫기(새 입력 차단) → 파이프라인 비우기 → Journal close(마지막 commit, 오류 확인) → store 소비자 정리 →
  * 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
  *
@@ -67,11 +67,9 @@ public final class IngestApp {
     private final JournalWriter writer;
     private final Registry registry;
     private Pipeline pipeline;
-    private final List<UdpReceiver> udp = new ArrayList<>();
-    private final List<TcpReceiver> tcp = new ArrayList<>();
-    private final List<HttpReceiver> http = new ArrayList<>();
-    private final Map<String, InetSocketAddress> addrs = new HashMap<>();
+    private Listeners listeners;
     private HttpServer metricsServer;
+    private ExecutorService metricsExecutor;
     private final CountDownLatch stopTicker = new CountDownLatch(1);
     private Thread ticker;
 
@@ -133,9 +131,10 @@ public final class IngestApp {
         pipeline = new Pipeline(catalog, JournalSink.of(writer), registry, workers, cfg.ingest().queueBatches(),
                 cfg.ingest().maxRawBytes());
         startStore();
+        listeners = new Listeners(catalog, cfg.ingest(), cfg.devices(), registry, pipeline);
         for (IngestConfig.Listener l : cfg.listeners()) {
             if (l.enabled()) {
-                startListener(l);
+                listeners.openConfigured(l);
             }
         }
         startMetrics();
@@ -175,34 +174,6 @@ public final class IngestApp {
         LOG.log(Level.INFO, "store 소비자를 띄웠다 (writer %s)".formatted(ClickHouseStoreWriter.NAME));
     }
 
-    private void startListener(IngestConfig.Listener l) throws IOException {
-        Endpoint ep = new Endpoint(catalog, l, cfg.ingest(), cfg.devices(), registry, pipeline);
-        switch (l.protocol()) {
-            case "udp" -> {
-                UdpReceiver u = UdpReceiver.open(ep);
-                udp.add(u);
-                addrs.put(l.id(), u.address());
-                u.start();
-            }
-            case "tcp" -> {
-                TcpReceiver t = TcpReceiver.open(ep);
-                tcp.add(t);
-                addrs.put(l.id(), t.address());
-                t.start();
-            }
-            case "http" -> {
-                HttpReceiver h = HttpReceiver.open(ep);
-                http.add(h);
-                addrs.put(l.id(), h.address());
-                h.start();
-            }
-            default -> throw new IllegalArgumentException("모르는 protocol " + l.protocol());
-        }
-        registry.addListener(ep.counters());
-        LOG.log(Level.INFO, "리스너를 열었다: %s %s %s (장비 종류 %s)".formatted(l.id(), l.protocol(),
-                addrs.get(l.id()), l.deviceType()));
-    }
-
     private void startMetrics() throws IOException {
         String addr = cfg.ingest().metricsAddr();
         int colon = addr.lastIndexOf(':');
@@ -216,6 +187,18 @@ public final class IngestApp {
         int port = Integer.parseInt(addr.substring(colon + 1));
         metricsServer = HttpServer.create(new InetSocketAddress(host, port), 64);
         metricsServer.createContext("/internal/metrics", this::serveMetrics);
+        // 리스너 API는 소켓을 여닫는 제어 경로다. 인증을 전송 계층(루프백)에 맡기므로(ADR-0008) 루프백이 아니면 열지
+        // 않는다 — 경로가 없어 404다. 지표(읽기 전용)는 그대로 연다.
+        if (metricsServer.getAddress().getAddress().isLoopbackAddress()) {
+            metricsServer.createContext(ListenerApi.PATH, new ListenerApi(listeners)::handle);
+        } else {
+            LOG.log(Level.WARNING, "%s가 루프백이 아니라 %s를 열지 않는다".formatted(
+                    IngestSettings.KEY_METRICS_ADDR, ListenerApi.PATH));
+        }
+        // 리스너 DELETE는 HTTP 리스너의 진행 중 요청을 기다릴 수 있다. 그동안 지표 pull이 막히지 않게 요청마다 가상
+        // 스레드에서 처리한다.
+        metricsExecutor = Executors.newVirtualThreadPerTaskExecutor();
+        metricsServer.setExecutor(metricsExecutor);
         metricsServer.start();
         registry.refresh();
         ticker = Thread.ofPlatform().name("ingest-metrics").daemon(true).unstarted(() -> {
@@ -309,7 +292,7 @@ public final class IngestApp {
 
     /** 리스너 id의 실제 주소(포트 0으로 열었을 때 테스트가 쓴다). 없으면 빈 값. */
     public Optional<InetSocketAddress> address(String listenerId) {
-        return Optional.ofNullable(addrs.get(listenerId));
+        return listeners.get(listenerId).map(Listeners.Running::address);
     }
 
     /** 지표 서버 주소. */
@@ -343,15 +326,8 @@ public final class IngestApp {
     public void stop() throws IOException {
         List<Exception> errs = new ArrayList<>();
         // 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
-        int wait = (int) Math.max(1, cfg.ingest().shutdownTimeout().toSeconds());
-        for (HttpReceiver h : http) {
-            run(errs, () -> h.close(wait));
-        }
-        for (TcpReceiver t : tcp) {
-            run(errs, t::close);
-        }
-        for (UdpReceiver u : udp) {
-            run(errs, u::close);
+        if (listeners != null) {
+            listeners.closeAll(errs);
         }
         // 2. 받은 배치를 끝까지 append한다.
         if (pipeline != null) {
@@ -380,23 +356,14 @@ public final class IngestApp {
         if (metricsServer != null) {
             metricsServer.stop(0);
         }
+        if (metricsExecutor != null) {
+            metricsExecutor.close();
+        }
         if (!errs.isEmpty()) {
             Exception first = errs.get(0);
             IOException e = first instanceof IOException io ? io : new IOException(first.getMessage(), first);
             errs.subList(1, errs.size()).forEach(e::addSuppressed);
             throw e;
-        }
-    }
-
-    private interface Step {
-        void run() throws Exception;
-    }
-
-    private static void run(List<Exception> errs, Step s) {
-        try {
-            s.run();
-        } catch (Exception e) {
-            errs.add(e);
         }
     }
 }

@@ -28,6 +28,13 @@ public final class Registry {
     /** ops-metrics.yaml ProcessName. 제품명 접두어를 붙이지 않는다 (ADR-0008). */
     public static final String PROCESS_NAME = "ingest";
 
+    /**
+     * ops-metrics.yaml ProcessMetrics.instance. ingest-go와 함께 띄우는 언어 스파이크에서 행을 가른다
+     * (권고값 {@code go}·{@code java}, "프로세스 구분과 지표 포트"). 단독 실행이어도 내보낸다 — 어느 구현의 지표인지
+     * 알 수 있어 손해가 없고, 프로세스는 자기가 혼자인지 모른다.
+     */
+    public static final String INSTANCE = "java";
+
     /** by_device_type·by_module에 담는 상위 개수. */
     static final int TOP_N = 20;
 
@@ -97,6 +104,11 @@ public final class Registry {
         listeners.add(l);
     }
 
+    /** 리스너 카운터를 뺀다(리스너를 닫았을 때). 다음 스냅샷부터 보이지 않는다. */
+    public void removeListener(ListenerCounters l) {
+        listeners.remove(l);
+    }
+
     /** 등록된 리스너(등록 순서). */
     public List<ListenerCounters> listeners() {
         return List.copyOf(listeners);
@@ -156,7 +168,7 @@ public final class Registry {
     public synchronized void refresh() {
         double window = windowSeconds;
         JsonOut o = new JsonOut();
-        o.open().str("process", PROCESS_NAME).str("collected_at", Instant.now().toString())
+        o.open().str("process", PROCESS_NAME).str("instance", INSTANCE).str("collected_at", Instant.now().toString())
                 .str("started_at", started.toString()).num("last_recovery_ms", lastRecoveryMs)
                 .num("window_seconds", window).count("schema_version", schemaVersion);
 
@@ -164,14 +176,11 @@ public final class Registry {
         for (ListenerCounters l : listeners) {
             long ev = l.events.sum();
             long by = l.bytes.sum();
-            o.open().str("id", l.id).str("protocol", l.protocol).count("port", l.port)
-                    .count("received_events_total", ev).count("received_bytes_total", by)
-                    .num("eps", rate(ev, l.prevEvents, window)).num("bytes_per_sec", rate(by, l.prevBytes, window));
+            l.lastEps = rate(ev, l.prevEvents, window);
+            l.lastBytesPerSec = rate(by, l.prevBytes, window);
             l.prevEvents = ev;
             l.prevBytes = by;
-            o.count("udp_dropped_total", "udp".equals(l.protocol) ? l.kernelDropsNow() : -1);
-            o.count("connections", l.connectionsKnown ? Math.max(0, l.connections.get()) : -1);
-            o.close();
+            l.render(o);
         }
         o.closeArray();
         renderDeviceTypes(o, window);

@@ -13,7 +13,26 @@ ingest의 Java 구현. Go 구현(`services/ingest/go`)과 같은 범위·같은 
 | `recv` | `UdpReceiver`, `TcpReceiver`(RFC 6587, 연결마다 가상 스레드), `HttpReceiver`(jdk.httpserver), `NdjsonRaw` |
 | `metrics` | `GET /internal/metrics`(ops-metrics.yaml `ProcessMetrics`, runtime `jvm`, GC 멈춤 p99) |
 | `config` | 설정 파일(JSON, Go 구현과 같은 형식) |
-| `app` | 조립·정상 종료(`IngestApp`), 실행(`IngestMain`) |
+| `app` | 조립·정상 종료(`IngestApp`), 실행(`IngestMain`), 리스너 여닫기(`Listeners`), 내부 리스너 API(`ListenerApi`) |
+
+## 내부 API (지표 포트, 기본 `127.0.0.1:9102`)
+
+| 경로 | 내용 |
+|---|---|
+| `GET /internal/metrics` | `ProcessMetrics`. `process: ingest`, `instance: java`(ingest-go와 함께 띄울 때 행을 가른다) |
+| `GET·POST /internal/listeners`, `GET·DELETE /internal/listeners/{id}` | 리스너 목록·추가·조회·중지 (ops-metrics.yaml, S4). 설정 파일 리스너와 API 리스너 모두. API로 연 리스너는 저장하지 않는다 |
+
+기본 포트가 9102인 이유: ingest-go(9101)와 같은 호스트에 함께 띄운다(ops-metrics.yaml "프로세스 구분과 지표 포트").
+리스너 API는 `data.ingest.metrics_addr`가 **루프백일 때만** 연다(아니면 404) — 인증을 전송 계층에 맡기기 때문이다.
+
+리스너 추가 규칙(ingest-go D2와 같다): 바인드가 끝난 뒤 `201`, 열지 못하면 흔적을 남기지 않는다. id는 `<protocol>-<port>`.
+
+| 경우 | 응답 |
+|---|---|
+| 본문이 ListenerSpec(+ `device_type`·`format_version`)과 다르다, 모르는 칸, `enabled: false` | `400 common.bad-request` |
+| 본문 64 KiB 초과(끝까지 읽지 않는다) | `413 common.payload-too-large` |
+| 같은 protocol·port가 이미 있다(bind가 달라도), OS가 주소 사용 중 | `409 data.ops.listener-port-in-use` |
+| 1024 미만 포트, bind가 IP 리터럴이 아니거나 이 호스트 주소가 아니다, `tls`, `tls_profile`, `device_type` 없음·모름, 상한 `data.ingest.listeners.max`(기본 32, 설정 + API 합산) | `422 data.ingest.listener-rejected` |
 
 ## 실행
 

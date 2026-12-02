@@ -23,6 +23,8 @@ import java.util.Set;
  * @param queueBatches          파싱·append 큐 길이(배치 수). 꽉 차면 수신이 멈춘다(역압)
  * @param batchMaxLines         UDP·TCP 배치 하나의 줄 수 상한
  * @param shutdownTimeout       정상 종료를 기다리는 상한
+ * @param listenersMax          프로세스 하나의 리스너 수 상한(설정 파일 + {@code /internal/listeners}로 연 것 합산). 장비
+ *                              트래픽을 받는 소켓이라 상한 없이 열지 않는다 (ops-metrics.yaml {@code /internal/listeners})
  */
 public record IngestSettings(
         String metricsAddr,
@@ -37,7 +39,8 @@ public record IngestSettings(
         int parseWorkers,
         int queueBatches,
         int batchMaxLines,
-        Duration shutdownTimeout) {
+        Duration shutdownTimeout,
+        int listenersMax) {
 
     public static final String PREFIX = "data.ingest.";
     public static final String KEY_METRICS_ADDR = PREFIX + "metrics_addr";
@@ -53,16 +56,23 @@ public record IngestSettings(
     public static final String KEY_QUEUE_BATCHES = PREFIX + "queue_batches";
     public static final String KEY_BATCH_MAX_LINES = PREFIX + "batch_max_lines";
     public static final String KEY_SHUTDOWN_TIMEOUT = PREFIX + "shutdown_timeout";
+    public static final String KEY_LISTENERS_MAX = PREFIX + "listeners.max";
+
+    /**
+     * 지표·내부 API 기본 주소. ingest-go(9101)와 같은 호스트에 함께 띄워도 겹치지 않게 9102다
+     * (ops-metrics.yaml "프로세스 구분과 지표 포트").
+     */
+    public static final String DEFAULT_METRICS_ADDR = "127.0.0.1:9102";
 
     private static final Set<String> KNOWN = Set.of(KEY_METRICS_ADDR, KEY_HTTP_MAX_REQUEST_BYTES, KEY_HTTP_MAX_LINES,
             KEY_HTTP_MAX_LINE_BYTES, KEY_SYSLOG_MAX_MESSAGE_BYTES, KEY_TCP_MAX_CONNECTIONS, KEY_TCP_IDLE_TIMEOUT,
             KEY_UDP_RECV_BUFFER_BYTES, KEY_MAX_RAW_BYTES, KEY_PARSE_WORKERS, KEY_QUEUE_BATCHES, KEY_BATCH_MAX_LINES,
-            KEY_SHUTDOWN_TIMEOUT);
+            KEY_SHUTDOWN_TIMEOUT, KEY_LISTENERS_MAX);
 
     /** 기본값. */
     public static IngestSettings defaults() {
-        return new IngestSettings("127.0.0.1:9101", 8L << 20, 10_000, 256 << 10, 65536, 1024,
-                Duration.ofMinutes(5), 8 << 20, 256 << 10, 0, 64, 512, Duration.ofSeconds(10));
+        return new IngestSettings(DEFAULT_METRICS_ADDR, 8L << 20, 10_000, 256 << 10, 65536, 1024,
+                Duration.ofMinutes(5), 8 << 20, 256 << 10, 0, 64, 512, Duration.ofSeconds(10), 32);
     }
 
     /**
@@ -94,7 +104,8 @@ public record IngestSettings(
                 (int) r.num(KEY_PARSE_WORKERS, d.parseWorkers, 0, 1024),
                 (int) r.num(KEY_QUEUE_BATCHES, d.queueBatches, 1, 1_000_000),
                 (int) r.num(KEY_BATCH_MAX_LINES, d.batchMaxLines, 1, 1_000_000),
-                r.dur(KEY_SHUTDOWN_TIMEOUT, d.shutdownTimeout));
+                r.dur(KEY_SHUTDOWN_TIMEOUT, d.shutdownTimeout),
+                (int) r.num(KEY_LISTENERS_MAX, d.listenersMax, 1, 1024));
         if (!errs.isEmpty()) {
             throw new IllegalArgumentException(String.join("; ", errs));
         }
