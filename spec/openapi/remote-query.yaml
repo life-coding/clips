@@ -91,7 +91,7 @@ info:
 
     | 줄 | 뜻 | 횟수 |
     |---|---|---|
-    | `{"types": {...}}` | 뒤따르는 행에 처음 나오는 필드의 타입 선언 | 0번 이상. 그 필드가 처음 나오는 행보다 **앞에** |
+    | `{"types": {...}}` | 뒤따르는 행에 처음 나오는 필드의 타입 선언. 재선언을 협상했으면 타입이 바뀌는 필드의 재선언도 (아래 "타입 재선언") | 0번 이상. 그 필드가 처음 나오는(또는 타입이 바뀌는) 행보다 **앞에** |
     | `{"row": {...}}` | 결과 행 하나 (`SearchRow`) | 0번 이상 |
     | `{"end": {...}}` | 정상 끝. 실행 정보와 다음 커서 (`SearchEnd`) | **마지막 줄**, 정확히 한 번 |
     | `{"error": {...}}` | 행을 보내기 시작한 뒤의 실패 (`Problem`) | **마지막 줄**, `end` 대신 |
@@ -130,8 +130,39 @@ info:
     | `string[]`, `int64[]` | 배열 | 원소 규칙은 위와 같다 |
 
     값이 없는 필드는 `fields`에 넣지 않는다(`null`로 두지 않는다 — query-engine.md `ResultRow.fields()`).
-    한 스트림 안에서 같은 필드의 타입은 바뀌지 않는다. 선언되지 않은 필드가 행에 나오거나 이미 선언한
-    필드를 다른 타입으로 다시 선언하면 어댑터는 스트림을 끊고 `urn:problem:common.internal-error`로 던진다.
+    선언되지 않은 필드가 행에 나오면 어댑터는 스트림을 끊고 `urn:problem:common.internal-error`로 던진다.
+    같은 필드를 다른 타입으로 다시 선언하는 것은 아래 "타입 재선언"을 협상한 스트림에서만 허용한다.
+    협상하지 않은 스트림에서 재선언을 받으면 v0(0.0) 그대로 스트림을 끊고 `internal-error`로 던진다.
+
+    # 타입 재선언 (S3, 프로토콜 0.1 추가)
+
+    같은 필드 이름이 모듈마다 타입이 다를 수 있다(schema field-index의 다중 타입 칸. 예: 어떤 모듈의
+    `duration`은 `int64`, 다른 모듈은 `string`). 한 검색 결과에 두 모듈의 행이 섞이면 0.0의 "타입은
+    바뀌지 않는다" 규칙으로는 뒤에 나온 쪽 값을 보낼 수 없다. 그래서 **재선언을 허용하되, 어댑터가 안다고
+    알린 스트림에서만** 쓴다(옛 어댑터를 깨지 않는 추가 변경).
+
+    | # | 규칙 |
+    |---|---|
+    | R.1 | **협상.** 재선언을 이해하는 어댑터는 검색 요청에 헤더 `X-Query-Stream-Features: retype`를 보낸다(`QueryStreamFeatures`). 원격 쪽은 이 헤더에 `retype` 토큰이 있을 때만 재선언한다 |
+    | R.2 | **재선언.** 원격 쪽은 이미 선언한 필드의 타입이 바뀌는 행을 쓰기 **직전에** 그 필드의 새 타입을 담은 `types` 줄을 다시 보낸다. 바뀐 필드만 담으면 된다. 같은 타입으로 다시 선언해도 되지만 뜻이 없다 |
+    | R.3 | **적용 범위.** 선언은 그 `types` 줄 **뒤의 행부터** 다음 재선언까지 유효하다(행마다 "그 시점의 선언"). 앞서 보낸 행의 해석은 바뀌지 않는다. 타입이 왔다 갔다 하면(A → B → A) 바뀔 때마다 다시 선언한다 |
+    | R.4 | **어댑터.** 행의 각 값을 그 행 시점의 선언으로 해석하고, `ResultFieldCursor.type()`도 그 선언을 돌려준다. 그래서 같은 이름이 행마다 다른 `FieldValueType`일 수 있다(query-engine.md §9.7) |
+    | R.5 | **협상하지 않은 스트림**(헤더가 없거나 `retype`이 없다 = 옛 어댑터): 0.0 규칙 그대로 재선언하지 않는다. 처음 선언한 타입과 다른 값은 **그 행에서 빼고**(다른 타입으로 바꾸지 않는다) `end.warnings`에 필드 이름과 뺀 행 수를 적는다. 옛 어댑터는 재선언을 받으면 스트림을 끊고 `internal-error`로 던지기 때문이다 |
+    | R.6 | **옛 원격 쪽**(0.0, 헤더를 모른다)은 헤더를 무시하고 재선언하지 않는다(R.5처럼 값을 빼고 `warnings`에 적는다). 새 어댑터는 그 스트림을 0.0 규칙대로 읽으면 되므로 따로 할 일이 없다 |
+    | R.7 | 재선언은 행 값의 **해석**만 바꾼다. 다중 타입 칸으로 정렬·차원·지표를 할 수 있는지는 여전히 엔진이 정한다 — 못 하면 `unsupported_field_uses`로 미리 알린다(아래 `RemoteCapabilities`, query-engine.md §5) |
+
+    예 (`retype` 협상, `duration`이 모듈마다 다름):
+
+    ```
+    {"types":{"event_time":"timestamp","duration":"int64"}}
+    {"row":{"time_micros":1764547200000000,"fields":{"event_time":1764547200000000,"duration":30}}}
+    {"types":{"duration":"string"}}
+    {"row":{"time_micros":1764547199000000,"fields":{"event_time":1764547199000000,"duration":"00:00:30"}}}
+    {"end":{"took_ms":3,"scanned_rows":2,"returned_rows":2,"truncated":false,"next_cursor":null,"warnings":[]}}
+    ```
+
+    이 추가(재선언, `unsupported_field_uses`)를 구현한 원격 쪽은 `protocol_version`으로 `"0.1"`을 알린다.
+    정보용이다 — 어댑터는 마이너 버전으로 동작을 바꾸지 않는다(재선언은 R.1 헤더로, 필드 제약은 항목 유무로 정해진다).
 
     # 커서
 
@@ -226,6 +257,7 @@ paths:
         "검색 스트림"(S.1~S.9), "커서", "시간 상한과 취소"에 있다.
       parameters:
         - $ref: '#/components/parameters/RequestIdRequired'
+        - $ref: '#/components/parameters/QueryStreamFeatures'
       requestBody:
         required: true
         content:
@@ -375,6 +407,9 @@ paths:
                       has_rollups: false
                       stores_raw: true
                       cursor_paging: true
+                      unsupported_field_uses:
+                        duration: [sort, dimension, metric]
+                        mitre_attack: [dimension]
         '500':
           $ref: '#/components/responses/RemoteInternalError'
 
@@ -394,6 +429,26 @@ components:
         type: string
         minLength: 1
         maxLength: 128
+
+    QueryStreamFeatures:
+      name: X-Query-Stream-Features
+      in: header
+      required: false
+      description: |
+        어댑터가 이해하는 검색 스트림 확장. 쉼표로 구분한 토큰 목록이다(토큰 앞뒤 공백 허용, 대소문자 구분).
+        S3에서 추가했다(프로토콜 0.1). **선택 헤더**라 옛 어댑터는 보내지 않고, 옛 원격 쪽은 무시한다.
+
+        | 토큰 | 뜻 |
+        |---|---|
+        | `retype` | `types` 줄로 같은 필드를 다른 타입으로 다시 선언해도 된다 (info.description "타입 재선언" R.1~R.7) |
+
+        원격 쪽은 모르는 토큰을 무시한다(거절하지 않는다). 토큰 추가는 같은 메이저 버전에서 허용한다.
+        값이 상한을 넘거나 형식이 다르면 헤더가 없는 것으로 본다 — 이 헤더는 원격 쪽이 보낼 수 있는 줄의
+        모양만 넓히고 데이터 범위(테넌트·상한)와는 무관하므로, 잘못된 값이 위험해지지 않는다.
+      schema:
+        type: string
+        maxLength: 256
+        example: retype
 
   schemas:
 
@@ -524,7 +579,10 @@ components:
       required: [types]
       properties:
         types:
-          description: 필드 이름 → 타입. 이 줄 뒤의 행에서 쓰인다. 한 스트림에서 같은 필드를 다른 타입으로 다시 선언하지 않는다.
+          description: |
+            필드 이름 → 타입. 이 줄 뒤의 행에서 쓰인다. 같은 필드를 다른 타입으로 다시 선언하는 것은
+            요청이 `X-Query-Stream-Features: retype`로 협상한 스트림에서만 허용하고, 그때는 이 줄 뒤의 행부터
+            새 타입을 따른다(info.description "타입 재선언"). 협상하지 않은 스트림에서는 다시 선언하지 않는다.
           type: object
           minProperties: 1
           propertyNames:
@@ -552,8 +610,8 @@ components:
           type: integer
         fields:
           description: |
-            필드 이름 → 값. 값은 앞선 `types` 줄이 선언한 타입의 인코딩을 따른다
-            (info.description "값의 인코딩"). 값이 없는 필드는 넣지 않는다.
+            필드 이름 → 값. 값은 이 행 앞의 `types` 줄 가운데 그 필드를 **가장 최근에** 선언한 타입의
+            인코딩을 따른다 (info.description "값의 인코딩", "타입 재선언" R.3). 값이 없는 필드는 넣지 않는다.
           type: object
           propertyNames:
             $ref: 'common.yaml#/components/schemas/FieldName'
@@ -729,6 +787,10 @@ components:
         query-engine.md §5 `Capabilities`를 그대로 옮긴 것이다. 값 집합은 `spec/ir`의 열거를 쓴다.
         **모르는 항목은 무시하고, 없는 항목은 "못 한다"(빈 집합·`false`·0)로 읽는다** —
         `Capabilities`에 항목이 추가되어도(§7 허용) 옛 저장소가 새 기능을 한다고 오인하지 않게.
+
+        예외: `unsupported_field_uses`(S3 추가)는 **제약 목록**이라 없으면 빈 맵(= 필드별 제약을 알리지 않음)으로
+        읽는다. 옛 저장소는 이 항목을 보내지 않으므로 0.0과 똑같이 실행 시점에만 `unsupported-capability`로
+        거절된다 — 더 나빠지지 않는다. 반대로 "없으면 전부 못 한다"로 읽으면 옛 저장소의 모든 정렬·집계가 막힌다.
       type: object
       required:
         - filter_ops
@@ -782,6 +844,33 @@ components:
           type: boolean
         cursor_paging:
           type: boolean
+        unsupported_field_uses:
+          description: |
+            필드별로 **못 하는** 쓰임 (query-engine.md §5 `unsupportedFieldUses`, S3 추가). **선택 항목**이다.
+            키는 IR의 필드 이름(`spec/ir` `FieldName`), 값은 그 필드로 못 하는 쓰임의 집합이다.
+            키가 없는 필드는 필드 단위 제약이 없다(다른 항목의 제약은 그대로 적용된다).
+
+            | 쓰임 | IR에서의 자리 |
+            |---|---|
+            | `sort` | 검색 `sort[].field` |
+            | `dimension` | `top_n.field`, `time_series.group_by[]`, `group_by.fields[]` |
+            | `metric` | 지표의 `field`(`sum`, `distinct_count`), `distinct_count.field` |
+
+            어댑터는 모르는 쓰임 값을 무시한다(쓰임 추가는 같은 메이저에서 허용). 상한 4096 필드 —
+            필드 단위로 적는 것은 예외(다중 타입 칸, 목록 칸)뿐이라 이 크기에 한참 못 미친다.
+          type: object
+          maxProperties: 4096
+          propertyNames:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            minItems: 1
+            maxItems: 16
+            items:
+              type: string
+              minLength: 1
+              maxLength: 32
 
     # --- 오류 ---------------------------------------------------------------
 

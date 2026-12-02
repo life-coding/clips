@@ -47,6 +47,7 @@ package dev.clipsplatform.data.query;
 
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -324,7 +325,46 @@ public record Capabilities(
         /** 원본 바이트({@code raw})를 보관하는가. */
         boolean storesRaw,
         /** 커서 페이징을 할 수 있는가. false면 첫 페이지만 된다. */
-        boolean cursorPaging) {
+        boolean cursorPaging,
+        /**
+         * 필드별로 못 하는 쓰임 (S3 추가, §5.6~5.9). 키는 IR 필드 이름, 값은 {@link FieldUse}
+         * 이름({@code "sort"}, {@code "dimension"}, {@code "metric"})의 집합.
+         * 키가 없는 필드는 필드 단위 제약이 없다. 빈 맵 = 필드 단위 제약을 알리지 않는다.
+         */
+        Map<String, Set<String>> unsupportedFieldUses) {
+
+    /**
+     * S3 이전의 구성요소만 받는 생성자. {@code unsupportedFieldUses}는 빈 맵이다.
+     * 기존 엔진 코드가 바뀌지 않게 남긴다(§7, §9.3과 같은 방식).
+     */
+    public Capabilities(Set<String> filterOps, Set<String> aggregationKinds, Set<String> metricOps,
+            Set<String> intervals, int maxGroupByFields, int maxSortKeys, boolean exactDistinctCount,
+            boolean caseSensitiveMatch, boolean reportsScannedRows, boolean hasRollups,
+            boolean storesRaw, boolean cursorPaging) {
+        this(filterOps, aggregationKinds, metricOps, intervals, maxGroupByFields, maxSortKeys,
+                exactDistinctCount, caseSensitiveMatch, reportsScannedRows, hasRollups,
+                storesRaw, cursorPaging, Map.of());
+    }
+
+    /** 이 필드를 이 쓰임으로 쓸 수 있으면 true. 필드 단위 제약만 본다(다른 항목은 따로 본다). */
+    public boolean supportsFieldUse(String field, FieldUse use) {
+        Set<String> denied = unsupportedFieldUses.get(field);
+        return denied == null || !denied.contains(use.irName());
+    }
+}
+
+/** IR에서 필드가 쓰이는 자리 가운데 엔진이 필드별로 못 할 수 있는 것. 값 추가는 §7 허용. */
+public enum FieldUse {
+    /** 검색 {@code sort[].field}. */
+    SORT("sort"),
+    /** {@code top_n.field}, {@code time_series.group_by[]}, {@code group_by.fields[]}. */
+    DIMENSION("dimension"),
+    /** 지표의 {@code field}({@code sum}, {@code distinct_count}), {@code distinct_count.field}. */
+    METRIC("metric");
+
+    private final String irName;
+    FieldUse(String irName) { this.irName = irName; }
+    public String irName() { return irName; }
 }
 ```
 
@@ -334,7 +374,11 @@ public record Capabilities(
 | 5.2 | 엔진은 **부분 일치를 전체 스캔으로 바꿔 실행해도 된다.** 느린 것은 미지원이 아니다. 다만 `warnings`에 적는다 |
 | 5.3 | 엔진은 **정확 집계를 근사 집계로 바꿔 실행하면 안 된다.** 그것은 미지원이다 |
 | 5.4 | v0에는 capability를 조회하는 HTTP 엔드포인트가 없다. 미지원은 요청 시점의 오류로만 드러난다 (미결정 Q1) |
-| 5.5 | PoC 비교 리포트(I)는 **엔진별 capability 차이를 함께 적는다.** 응답 시간만으로 비교하면 "못 해서 빨랐던" 경우를 놓친다 |
+| 5.5 | PoC 비교 리포트(I)는 **엔진별 capability 차이를 함께 적는다.** 응답 시간만으로 비교하면 "못 해서 빨랐던" 경우를 놓친다. `unsupportedFieldUses`도 포함한다 |
+| 5.6 | **필드별 제약 (S3).** 엔진은 특정 필드로만 못 하는 정렬·차원·지표를 `unsupportedFieldUses`에 적는다. 예: 모듈마다 타입이 다른 장비 칸(schema field-index의 다중 타입 칸)으로 정렬·집계, 목록 칸(`string[]`·`int64[]`)을 차원으로. 위 계층(data-query)은 실행 **전에** IR의 정렬 키·차원·지표 필드를 이 맵과 대조해 걸리면 `urn:problem:data.query.unsupported-capability`(422)로 거절한다. `detail`에 필드 이름과 쓰임을 적는다 |
+| 5.7 | 맵에 없는 필드라도 실행 중에 못 하게 되면 엔진은 여전히 `unsupported-capability`로 거절한다(위 두 번째 단계). 맵은 "미리 알릴 수 있는 것"이고 모든 경우의 보장이 아니다. 반대로 맵에 적은 쓰임을 엔진이 다른 방법으로 바꿔 실행하지 않는다(예: 다중 타입 칸을 문자열로 바꿔 정렬) — §5 첫 문단의 이유 |
+| 5.8 | 키는 IR이 쓰는 필드 이름 그대로다(`dev.<이름>` 포함, schema A5). 별칭이나 내부 컬럼 이름을 쓰지 않는다. 필드 단위로 적는 것은 예외뿐이므로 크기가 작다(원격 상한 4096 필드) |
+| 5.9 | 하위 호환: S3 이전 생성자는 빈 맵을 채운다. 빈 맵은 "필드별 제약을 알리지 않음"이며 S3 이전과 똑같이 실행 시점에만 거절된다. 이 항목만은 "없으면 못 한다"로 읽지 않는다(제약 목록이므로, remote-query.yaml `RemoteCapabilities`) |
 
 ### Q1~Q12 지원 여부
 
@@ -358,7 +402,7 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 | 6.1 | `spec/ir/README.md` §3의 **의미 규칙의 기준**이다. ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 |
 | 6.2 | `spec/ir/examples/`의 모든 예제를 실행할 수 있어야 한다 (H1 완료 기준) |
 | 6.3 | 성능은 목표가 아니다. **정답을 내는 것**이 목표다 |
-| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다. 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다 |
+| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다. 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다. `unsupportedFieldUses`는 빈 맵이다(다중 타입 칸은 실제 값의 타입으로 비교한다) |
 
 ---
 
@@ -403,10 +447,10 @@ data-query ─ QueryEngine ─┬─ ClickHouseEngine ─── ClickHouse 자�
 
 | `QueryEngine` | 원격 |
 |---|---|
-| `search` | `POST /internal/query/search` → `200` + NDJSON 스트림(`types`·`row` 줄, 마지막에 `end` 또는 `error`) |
+| `search` | `POST /internal/query/search` → `200` + NDJSON 스트림(`types`·`row` 줄, 마지막에 `end` 또는 `error`). 어댑터는 헤더 `X-Query-Stream-Features: retype`을 보낸다(§9.7) |
 | `aggregate` | `POST /internal/query/aggregate` → JSON 하나 |
 | `count` | `POST /internal/query/count` → JSON 하나 |
-| `name`·`capabilities`·`available` | `GET /internal/query/engine` |
+| `name`·`capabilities`·`available` | `GET /internal/query/engine`. `unsupportedFieldUses` ↔ `capabilities.unsupported_field_uses`(선택, 없으면 빈 맵) |
 | `ExecutionContext` | 요청 본문 `context`(`tenant_id`, `site_ids`, `max_rows`, `max_scanned_rows`, `max_bytes`, `timeout_ms`) + 헤더 `X-Request-Id`(`requestId`). **모두 필수** |
 | `QueryException.problemType` | 오류 응답(`application/problem+json`)·`error` 줄의 `type`을 **그대로** |
 
@@ -446,7 +490,7 @@ java.util.OptionalLong storeTookMillis
 | `application/problem+json` 또는 `error` 줄 | 같은 `type`의 `QueryException`. `limit-exceeded` + `limit: "timeout"`이면 시간 초과로 구분한다(H1 `QueryTimeoutException`) |
 | 연결 거부·연결 끊김·응답이 명세와 다름(`end` 없이 끝난 스트림 포함) | `urn:problem:data.query.engine-unavailable` |
 | 어댑터 쪽 마감(`timeout` + 여유) 초과 | 연결을 끊고 시간 초과 |
-| 줄 크기 상한(1 MiB) 초과, 선언되지 않은 필드 | 연결을 끊고 `urn:problem:common.internal-error` |
+| 줄 크기 상한(1 MiB) 초과, 선언되지 않은 필드, `retype`을 보내지 않았는데 받은 재선언 | 연결을 끊고 `urn:problem:common.internal-error` |
 
 ### 9.5 보안
 
@@ -462,3 +506,21 @@ java.util.OptionalLong storeTookMillis
 - ClickHouse는 이 프로토콜을 쓰지 않는다. 자체 프로토콜로 붙는다(F9).
 - 엔진 목록 조회 API(외부, §8 Q1 / openapi O1)는 이 결정과 별개다. `GET /internal/query/engine`은
   **어댑터 한 개가 자기 저장소 하나**를 묻는 내부 API이고 §5.4의 "capability 조회 HTTP 엔드포인트"(화면용)가 아니다.
+
+### 9.7 필드 타입 재선언 (S3)
+
+> 형식 원본: remote-query.yaml info.description "타입 재선언"(R.1~R.7), 헤더 `QueryStreamFeatures`.
+
+같은 이름이 모듈마다 타입이 다르면(다중 타입 칸) 한 검색 결과 안에서 행마다 값의 타입이 다를 수 있다.
+0.0 스트림은 타입을 다시 선언할 수 없어서 원격 쪽이 앞 행과 다른 타입의 값을 빼고 `warnings`에 적었다(G1).
+**재선언을 허용한다.** 타입이 바뀌는 행 앞에 `types` 줄을 다시 보내고, 어댑터는 행마다 그 시점의 선언을 따른다.
+
+| 쪽 | 할 일 |
+|---|---|
+| 어댑터(새) | 검색 요청마다 `X-Query-Stream-Features: retype`을 보낸다. 값마다 "그 필드의 가장 최근 선언"으로 해석하고 `ResultFieldCursor.type()`도 그 타입을 돌려준다. 인터페이스(§2)는 바뀌지 않는다 — `type()`은 원래 행·필드마다 묻는 메서드다 |
+| 원격 쪽(새) | 헤더에 `retype`이 있으면 재선언한다. 없으면(옛 어댑터) 0.0처럼 재선언하지 않고 다른 타입의 값을 빼고 `warnings`에 적는다. `protocol_version`은 `"0.1"` |
+| 어댑터(옛, 0.0) | 헤더를 보내지 않으므로 재선언을 받지 않는다. 동작은 S3 이전과 같다(값이 빠지고 `warnings`). 만약 재선언을 받으면 스트림을 끊고 `internal-error` — 그래서 원격 쪽은 협상 없이 재선언하지 않는다 |
+| 원격 쪽(옛, 0.0) | 헤더를 무시한다. 새 어댑터는 재선언 없는 스트림을 그대로 읽는다 |
+| 위 계층(data-query) | 결과 행을 응답으로 옮길 때 필드 타입을 **행 단위로** 다룬다. 스트림 첫 선언을 결과 전체의 타입으로 가정하지 않는다 |
+
+재선언은 **값의 해석**만 다룬다. 다중 타입 칸의 정렬·차원·지표는 §5.6의 `unsupportedFieldUses`로 미리 거절한다.
