@@ -235,6 +235,7 @@ paths:
         | 본문이 `ListenerSpec`과 다르다 | `400 common.bad-request` |
         | 이 프로세스에 같은 `protocol`·`port` 리스너가 이미 있다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
         | 권한(특권 포트), 없는 바인드 주소, 이 구현이 지원하지 않는 프로토콜(예: TLS 미구현), 모르는 `tls_profile`, 리스너 수 상한 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
+        | `device_type`이 없다, 장비 종류 사전에 없는 이름이다, `device_type`·`format_version`에 맞는 파서를 하나로 고를 수 없다 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
         | 본문 상한(64 KiB) 초과 | `413 common.payload-too-large` |
 
         `id`는 ingest가 정한다. 이 프로세스 안에서 유일하며 권고 형식은 `<protocol>-<port>`(예: `udp-5514`)다.
@@ -1376,13 +1377,35 @@ components:
           description: 'UDP의 `SO_RCVBUF`. 생략하면 프로세스 기본값 (docs/architecture.md §4.1).'
           type: ['integer', 'null']
           minimum: 0
+        device_type:
+          description: |
+            이 리스너로 들어오는 장비의 종류. 장비 종류 사전(`schema/dictionaries/device-type.json`)의
+            `name`이다(예: `XTG`). ingest는 이 값으로 파서를 고르고, 등록되지 않은 송신 주소의 레코드에
+            이 종류를 적는다(docs/architecture.md §4.1 장비 식별 v0). 장비별 지식은 사전·파서 정의에만 두고
+            엔진은 이 이름을 그대로 넘긴다(ADR-0009).
+
+            스키마에서는 선택이지만(S4 이전 본문과의 호환) **ingest가 리스너를 열려면 필요하다.**
+            `POST /internal/listeners`에 이 칸이 없거나 사전에 없는 이름이면 `422 data.ingest.listener-rejected`다.
+            ingest 응답의 `Listener`에는 항상 담는다.
+          type: string
+          pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'
+          examples: ['XTG', 'DPX', 'AIPS']
+        format_version:
+          description: |
+            로그 포맷 버전. 파서 정의의 `select.format_version`과 맞춘다(예: `3`). `null`이거나 생략하면
+            `device_type`을 다루는 파서가 하나일 때 그것을 쓴다. 맞는 파서가 없거나 둘 이상이라 고를 수 없으면
+            `422 data.ingest.listener-rejected`다.
+          type: ['string', 'null']
+          maxLength: 32
         enabled:
           type: boolean
           default: true
 
     Listener:
       title: 리스너
-      description: 요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다.
+      description: |
+        요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다. `ListenerSpec`의 칸(`device_type`·`format_version`
+        포함)은 `allOf`로 평가되므로 닫힌 잎(`unevaluatedProperties: false`)에서도 응답에 담을 수 있다.
       allOf:
         - $ref: '#/components/schemas/ListenerSpec'
         - type: object
