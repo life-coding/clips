@@ -167,8 +167,8 @@ class EnforcementTest {
                 () -> fixture.engine.count(search("").toCountQuery(), tight));
         assertThrows(LimitExceededException.class,
                 () -> fixture.engine.aggregate(aggregation("{\"kind\":\"count\"}"), tight));
-        // 상한 안이면 통과한다. 0은 제한 없음이다.
-        assertEquals(2, fixture.engine.count(search(",\"filter\":{\"op\":\"eq\",\"field\":\"user\","
+        // 상한 안이면 통과한다. 0은 제한 없음이다. user는 ci라 alice 2건과 Alice 1건이 모두 맞는다(H5, 3건 = 상한).
+        assertEquals(3, fixture.engine.count(search(",\"filter\":{\"op\":\"eq\",\"field\":\"user\","
                 + "\"value\":{\"type\":\"string\",\"value\":\"alice\"}}").toCountQuery(), tight).count());
     }
 

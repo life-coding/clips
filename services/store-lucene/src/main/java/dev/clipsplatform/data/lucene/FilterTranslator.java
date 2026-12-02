@@ -8,10 +8,12 @@ package dev.clipsplatform.data.lucene;
 // - 타입이 맞지 않는 비교는 거짓이다(예외가 아니다). 리터럴 타입과 비교할 수 있는 저장 타입만 골라 묻는다.
 
 import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.MatchOp;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
 import java.util.Set;
@@ -119,21 +121,27 @@ final class FilterTranslator {
 
     // --- 같음 ----------------------------------------------------------------
 
-    /** 리터럴과 같은 값을 가진 문서. 비교할 수 있는 저장 타입마다 묻고 합친다(MemoryValue.equalsLiteral). */
+    /**
+     * 리터럴과 같은 값을 가진 문서. 비교할 수 있는 저장 타입마다 묻고 합친다(MemoryValue.equalsLiteral).
+     *
+     * <p>문자열·국가는 필드의 collation을 따른다(H5, {@link StringEquality}). 색인이 넣어 둔 비교 키
+     * ({@code eq.} 필드, DocumentBuilder)를 리터럴의 키로 찾는다. 키가 원래 값과 같은 규칙이면 원래 값 필드를 본다.
+     */
     private Query equal(String name, Literal literal) {
+        StringEquality rule = catalog.equality(name);
         List<Query> options = new ArrayList<>();
         for (FieldValueType stored : catalog.types(name)) {
-            equalFor(name, stored, literal).ifPresent(options::add);
+            equalFor(name, stored, literal, rule).ifPresent(options::add);
         }
         return anyOf(options);
     }
 
-    private static Optional<Query> equalFor(String name, FieldValueType stored, Literal literal) {
+    private static Optional<Query> equalFor(String name, FieldValueType stored, Literal literal,
+            StringEquality rule) {
         String field = LuceneFields.typed(stored, name);
         return switch (literal.type()) {
             case STRING -> switch (stored) {
-                case STRING -> Optional.of(KeywordField.newExactQuery(field, literal.stringValue()));
-                case STRING_LIST -> Optional.of(new TermQuery(new Term(field, literal.stringValue())));
+                case STRING, STRING_LIST -> Optional.of(textEquals(name, stored, literal.stringValue(), rule));
                 default -> Optional.empty();
             };
             case INT64 -> switch (stored) {
@@ -153,11 +161,32 @@ final class FilterTranslator {
                     ? Optional.of(KeywordField.newExactQuery(field, LuceneFields.ipKey(literal.ipValue().bytes())))
                     : Optional.empty();
             case COUNTRY -> stored == FieldValueType.COUNTRY
-                    ? Optional.of(KeywordField.newExactQuery(field, literal.stringValue())) : Optional.empty();
+                    ? Optional.of(textEquals(name, stored, literal.stringValue(), rule)) : Optional.empty();
             case TIMESTAMP -> stored == FieldValueType.TIMESTAMP
                     ? Optional.of(LongField.newExactQuery(field, LuceneQueries.micros(literal.timestampValue())))
                     : Optional.empty();
         };
+    }
+
+    /** 문자열 같음 하나. 목록({@code STRING_LIST})은 원소 용어마다 색인돼 있어 같은 질의가 "원소 중 하나"가 된다. */
+    private static Query textEquals(String name, FieldValueType stored, String literal, StringEquality rule) {
+        if (rule.identity(stored)) {
+            return new TermQuery(new Term(LuceneFields.typed(stored, name), literal));
+        }
+        return new TermQuery(new Term(LuceneFields.equalityKey(stored, name), rule.key(stored, literal)));
+    }
+
+    /** 문자열 {@code in}. 키가 겹치는 리터럴({@code Allow}·{@code allow})은 한 용어로 모은다. */
+    private static Query textIn(String name, FieldValueType stored, List<Literal> values, StringEquality rule) {
+        if (rule.identity(stored)) {
+            return new TermInSetQuery(LuceneFields.typed(stored, name), bytes(values, Literal::stringValue));
+        }
+        Set<String> keys = new LinkedHashSet<>();
+        for (Literal value : values) {
+            keys.add(rule.key(stored, value.stringValue()));
+        }
+        return new TermInSetQuery(LuceneFields.equalityKey(stored, name),
+                keys.stream().map(BytesRef::new).toList());
     }
 
     /** double의 같음은 {@code ==}다: 0.0과 -0.0은 같다(MemoryValue). 색인은 둘을 다른 값으로 두므로 둘 다 찾는다. */
@@ -182,22 +211,24 @@ final class FilterTranslator {
      * (검증기가 본다, spec/ir/README.md §4.2).
      */
     private Query in(String name, List<Literal> values) {
+        StringEquality rule = catalog.equality(name);
         List<Query> options = new ArrayList<>();
         for (FieldValueType stored : catalog.types(name)) {
-            inFor(LuceneFields.typed(stored, name), stored, values).ifPresent(options::add);
+            inFor(name, stored, values, rule).ifPresent(options::add);
         }
         return anyOf(options);
     }
 
-    private static Optional<Query> inFor(String field, FieldValueType stored, List<Literal> values) {
+    private static Optional<Query> inFor(String name, FieldValueType stored, List<Literal> values,
+            StringEquality rule) {
+        String field = LuceneFields.typed(stored, name);
         return switch (values.get(0).type()) {
             case STRING -> switch (stored) {
-                case STRING -> Optional.of(KeywordField.newSetQuery(field, bytes(values, Literal::stringValue)));
-                case STRING_LIST -> Optional.of(new TermInSetQuery(field, bytes(values, Literal::stringValue)));
+                case STRING, STRING_LIST -> Optional.of(textIn(name, stored, values, rule));
                 default -> Optional.empty();
             };
             case COUNTRY -> stored == FieldValueType.COUNTRY
-                    ? Optional.of(KeywordField.newSetQuery(field, bytes(values, Literal::stringValue)))
+                    ? Optional.of(textIn(name, stored, values, rule))
                     : Optional.empty();
             case IP -> stored == FieldValueType.IP
                     ? Optional.of(KeywordField.newSetQuery(field,

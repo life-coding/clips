@@ -3,6 +3,7 @@ package dev.clipsplatform.data.query.memory;
 // 메모리 레코드의 필드 값 하나. 기준 구현(InMemoryQueryEngine)에서만 쓴다.
 
 import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.IpAddress;
 import dev.clipsplatform.data.query.ir.Literal;
 import java.time.Instant;
@@ -83,12 +84,12 @@ public record MemoryValue(FieldValueType type, Object value) {
     /**
      * 리터럴과 같은가. 타입이 맞지 않으면 거짓이다.
      *
-     * <p>문자열·국가는 필드의 collation을 따른다({@link TextEquality}, spec/ir/README.md §3.6). 목록 필드는
+     * <p>문자열·국가는 필드의 collation을 따른다({@link StringEquality}, spec/ir/README.md §3.6). 목록 필드는
      * 원소 중 하나라도 같으면 참이고, 원소 비교에도 같은 규칙을 쓴다.
      *
      * @param text 이 값이 속한 필드의 문자열 같음 규칙
      */
-    boolean equalsLiteral(Literal literal, TextEquality text) {
+    boolean equalsLiteral(Literal literal, StringEquality text) {
         return switch (literal.type()) {
             case STRING -> switch (type) {
                 case STRING -> text.same(type, stringValue(), literal.stringValue());
@@ -210,7 +211,7 @@ public record MemoryValue(FieldValueType type, Object value) {
         };
     }
 
-    private boolean anySame(TextEquality text, String literal) {
+    private boolean anySame(StringEquality text, String literal) {
         for (String element : stringList()) {
             if (text.same(type, element, literal)) {
                 return true;

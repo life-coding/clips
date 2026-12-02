@@ -214,7 +214,7 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 
 ### 5.1 같은 결과를 내려면 — 문자열 비교와 `dev.*` 이름 (H5)
 
-엔진 구현자(F9 ClickHouse, G1 Lucene)를 위한 요약이다. 기준은 `TextEquality`·`MemoryFilter`·`MemoryValue`이고
+엔진 구현자(F9 ClickHouse, G1 Lucene)를 위한 요약이다. 기준은 `fields.StringEquality`(공개, 엔진들이 같이 쓴다)·`MemoryFilter`·`MemoryValue`이고
 테스트는 `CollationTest`다. 규칙의 출처는 `field-index.json`의 `collation`·`normalize`(A5, schema/README.md §8)다.
 
 | 연산 | 규칙 |

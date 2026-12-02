@@ -35,6 +35,13 @@ final class LuceneFields {
     private static final String LOWER_PREFIX = "lc.";
 
     /**
+     * 같음({@code eq}·{@code ne}·{@code in})용 비교 키. {@code eq.<타입 접두어>.<이름>}. 키가 원래 값과 다를 수 있는
+     * 규칙({@code ci}, 정규화)일 때만 넣는다 — {@link dev.clipsplatform.data.query.fields.StringEquality#identity}.
+     * 타입별로 가르는 이유는 typed 필드와 같다: 같은 이름의 다른 타입 값이 섞이지 않게 한다.
+     */
+    private static final String EQUALITY_PREFIX = "eq.";
+
+    /**
      * Lucene 용어 하나의 최대 바이트(IndexWriter.MAX_TERM_LENGTH). 넘는 값은 색인할 수 없으므로 그 레코드를
      * 거절한다(store-writer.md §5 "크기 초과").
      */
@@ -52,6 +59,11 @@ final class LuceneFields {
     /** 이름과 타입의 Lucene 필드 이름. */
     static String typed(FieldValueType type, String name) {
         return prefix(type) + name;
+    }
+
+    /** 같음용 비교 키 필드 이름. */
+    static String equalityKey(FieldValueType type, String name) {
+        return EQUALITY_PREFIX + prefix(type) + name;
     }
 
     /** 부분 일치(대소문자 무시)용 필드 이름. */

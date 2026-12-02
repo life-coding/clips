@@ -4,6 +4,7 @@ package dev.clipsplatform.data.query.memory;
 // ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 (§6.1).
 
 import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.Literal;
 import java.util.List;
@@ -13,7 +14,7 @@ import java.util.OptionalInt;
 /**
  * 필터 평가. 필드 레지스트리(불변, 스레드 안전)만 들고 있으므로 스레드 안전하다.
  *
- * <p>레지스트리는 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 데만 쓴다 ({@link TextEquality}).
+ * <p>레지스트리는 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 데만 쓴다 ({@link StringEquality}).
  * 이름이 레지스트리에 있는지는 질의 검증이 이미 확인했다.
  */
 final class MemoryFilter {
@@ -70,8 +71,8 @@ final class MemoryFilter {
     }
 
     /** 별칭도 레지스트리가 원 필드로 풀어 주므로 같은 규칙이 나온다. */
-    private TextEquality text(String field) {
-        return TextEquality.of(fields.find(field));
+    private StringEquality text(String field) {
+        return StringEquality.of(fields, field);
     }
 
     /**
@@ -79,7 +80,7 @@ final class MemoryFilter {
      * {@code range})는 collation을 따르지 않고 문자 코드 순서다 — spec이 문자열 순서 비교의 대소문자 규칙을
      * 정하지 않았다(data-query/README.md §5.1).
      */
-    private static boolean compare(FilterNode.Compare compare, MemoryValue value, TextEquality text) {
+    private static boolean compare(FilterNode.Compare compare, MemoryValue value, StringEquality text) {
         return switch (compare.compareOp()) {
             case EQ -> value.equalsLiteral(compare.value(), text);
             case NE -> !value.equalsLiteral(compare.value(), text);
@@ -90,7 +91,7 @@ final class MemoryFilter {
         };
     }
 
-    private static boolean matchesAny(List<Literal> values, MemoryValue value, TextEquality text) {
+    private static boolean matchesAny(List<Literal> values, MemoryValue value, StringEquality text) {
         for (Literal literal : values) {
             if (value.equalsLiteral(literal, text)) {
                 return true;
@@ -139,7 +140,7 @@ final class MemoryFilter {
     }
 
     private static String lower(String value) {
-        return TextEquality.lower(value);
+        return StringEquality.lower(value);
     }
 
     @FunctionalInterface
