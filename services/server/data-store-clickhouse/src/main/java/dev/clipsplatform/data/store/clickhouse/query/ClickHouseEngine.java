@@ -362,10 +362,36 @@ public final class ClickHouseEngine implements QueryEngine {
                             + " ORDER BY "
                             + metricExpr(metrics.get(0), 0, source) + " DESC LIMIT " + ts.limit().get() + ")";
                 }
-                sql = "SELECT toString(" + bucket + ") AS __b" + (dimOut.isEmpty() ? "" : ", " + String.join(", ", dimOut))
-                        + ", " + String.join(", ", metricOut) + " FROM " + from + seriesFilter
-                        + " GROUP BY __b" + (dimensions.isEmpty() ? "" : ", " + groupList(dimensions.size()))
-                        + " LIMIT " + (ctx.maxRows() + 1);
+                // 계열의 대표값은 계열 단위로 하나다(S4 명확화): 버킷마다 min(d_i)를 쓰면 버킷마다 철자가 바뀔 수 있다.
+                // 1단계로 (버킷, 계열 키)마다 묶어 r_i = min(d_i)를 내고, 2단계로 같은 계열(g_0..g_n) 안에서
+                // min(r_i) OVER (PARTITION BY g…)를 구한다. 윈도는 이미 묶인 결과 행(버킷 × 계열, 상한 maxRows) 위에서만
+                // 돌아 원천을 다시 훑지 않는다.
+                int n = dimensions.size();
+                List<String> inner = new ArrayList<>();
+                inner.add("toString(" + bucket + ") AS __b");
+                for (int i = 0; i < n; i++) {
+                    inner.add("g" + i);
+                    inner.add(rep(i) + " AS r" + i);
+                }
+                for (int i = 0; i < metricOut.size(); i++) {
+                    inner.add(metricOut.get(i) + " AS __m" + i);
+                }
+                String grouped = "SELECT " + String.join(", ", inner) + " FROM " + from + seriesFilter
+                        + " GROUP BY __b" + (n == 0 ? "" : ", " + groupList(n));
+                List<String> windowed = new ArrayList<>(List.of("*"));
+                for (int i = 0; i < n; i++) {
+                    windowed.add("min(r" + i + ") OVER (PARTITION BY " + groupList(n) + ") AS s" + i);
+                }
+                List<String> outer = new ArrayList<>(List.of("__b"));
+                for (int i = 0; i < n; i++) {
+                    outer.add("isNull(s" + i + ")");
+                    outer.add(textOf("s" + i, source.dimTypes().get(i)));
+                }
+                for (int i = 0; i < metricOut.size(); i++) {
+                    outer.add("__m" + i);
+                }
+                sql = "SELECT " + String.join(", ", outer) + " FROM (SELECT " + String.join(", ", windowed)
+                        + " FROM (" + grouped + ")) LIMIT " + (ctx.maxRows() + 1);
             }
             case Aggregation.TopN topN -> sql = "SELECT " + String.join(", ", dimOut) + ", "
                     + String.join(", ", metricOut) + " FROM " + from + groupBy + " ORDER BY "

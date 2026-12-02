@@ -72,7 +72,10 @@ class CollationParityTest {
                 rec(2, dpx, "ALLOW", "SESS-A", "Kr", "Kelvin", fields(deviceId(dpx, "dev.attack_id"), "UUID-X")),
                 rec(3, dpx, "deny", "other", "US", "kelvin", fields(deviceId(dpx, "dev.attack_id"), "uuid-x")),
                 rec(4, attack, "İptal", "x", "US", "İ", fields(FieldIds.DDOS_ATTACK_ID, "UUID-X")),
-                rec(5, attack, "iptal", "y", "us", "i", fields(FieldIds.DDOS_ATTACK_ID, "uuid-x")));
+                rec(5, attack, "iptal", "y", "us", "i", fields(FieldIds.DDOS_ATTACK_ID, "uuid-x")),
+                // 시계열 계열 대표값용: 같은 계열(allow)이 날마다 다른 철자. RANGE(11-20) 밖이라 위 경우에 섞이지 않는다.
+                on("2026-11-22T01:00:00Z", rec(6, aips, "allow", "z1", "US", "u", new TreeMap<>())),
+                on("2026-11-23T01:00:00Z", rec(7, aips, "ALLOW", "z2", "US", "u", new TreeMap<>())));
         WriteResult result = new ClickHouseStoreWriter(connection,
                 ClickHouseStoreSettings.from(ClickHouseIt.properties()), StorageLayout.load(), Clock.systemUTC())
                 .write(TestRecords.batch(records));
@@ -197,6 +200,34 @@ class CollationParityTest {
             assertEquals(java.util.Optional.of(true), actual.fromRollup(), aggregation);
             assertEquals(memory.aggregate(query, CTX).rows(), actual.rows(), aggregation);
         }
+    }
+
+    /**
+     * time_series의 group_by 계열은 대표값이 계열 단위로 하나다(S4 명확화): 계열 allow가 첫날 "allow", 다음 날 "ALLOW"로
+     * 왔어도 두 버킷 모두 "ALLOW"(결과 전체에서 그 계열의 최소 철자)다. 롤업 경로(event_time)와 원본 경로(recv_time) 둘 다.
+     */
+    @Test
+    void timeSeriesRepresentativeIsPerSeries() throws Exception {
+        String range2 = "\"from\":\"2026-11-22T00:00:00Z\",\"to\":\"2026-11-24T00:00:00Z\"}";
+        for (String field : List.of("event_time", "recv_time")) {
+            AggregationQuery query = IrReader.readAggregationQuery(Json.parse(TestRecords.shift(
+                    "{\"version\":\"v0\",\"time_range\":{\"field\":\"" + field + "\"," + range2
+                            + ",\"aggregation\":{\"kind\":\"time_series\",\"interval\":\"1d\","
+                            + "\"metrics\":[{\"op\":\"count\"}],\"group_by\":[\"action\"]}}")), "/ir");
+            AggregationOutcome actual = engine.aggregate(query, CTX);
+            assertEquals(java.util.Optional.of(field.equals("event_time")), actual.fromRollup(), field);
+            List<Object> reps = new ArrayList<>();
+            actual.rows().forEach(r -> reps.add(r.get(1)));
+            assertEquals(List.of("ALLOW", "ALLOW"), reps, field + " " + actual.rows());
+            assertEquals(memory.aggregate(query, CTX).rows(), actual.rows(), field);
+        }
+    }
+
+    /** 레코드의 시각만 옮긴다(실행 시점 기준 날짜 이동 포함). */
+    private static TestRecords.Rec on(String iso, TestRecords.Rec r) {
+        long micros = TestRecords.at(iso).getEpochSecond() * 1_000_000L;
+        return new TestRecords.Rec(r.offset(), micros, micros + 1000, r.tenant(), r.site(), r.device(), r.deviceType(),
+                r.module(), r.values(), r.raw());
     }
 
     private static String cmp(String op, String field, String type, String value) {
