@@ -5,6 +5,7 @@ package dev.clipsplatform.bootstrap;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
+import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
@@ -22,7 +23,7 @@ import java.util.Map;
 import java.util.Optional;
 
 /**
- * {@code /api/...} 요청을 {@link QueryApi}로 넘긴다.
+ * {@code /api/...} 요청을 {@link QueryApi}로, {@code /api/v1/ops/...}는 {@link OpsApi}로 넘긴다.
  *
  * <p>경로로 엔드포인트를 가르지 않는다. 모든 경로를 {@code QueryApi}에 넘기고, 모르는 경로는 거기서 404 오류 본문이
  * 된다. 그래서 H3(사전·프리셋)처럼 {@code QueryApi}에 엔드포인트가 늘어도 이 바인딩은 고치지 않는다.
@@ -44,10 +45,12 @@ final class ApiHandler implements HttpHandler {
     private static final System.Logger LOG = System.getLogger(ApiHandler.class.getName());
 
     private final QueryApi api;
+    private final OpsApi ops;
     private final int maxRequestBytes;
 
-    ApiHandler(QueryApi api, int maxRequestBytes) {
+    ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes) {
         this.api = api;
+        this.ops = ops;
         this.maxRequestBytes = maxRequestBytes;
     }
 
@@ -73,6 +76,13 @@ final class ApiHandler implements HttpHandler {
         }
         ApiRequest request = new ApiRequest(headersOnly.method(), headersOnly.path(), query.get(),
                 headersOnly.headers(), body);
+        if (OpsApi.handles(request.path())) {
+            // 운영 API. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
+            // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.
+            ops.handle(request, sink);
+            sink.finish();
+            return;
+        }
         try {
             api.handle(request, sink);
         } catch (ResponseAbortedException e) {

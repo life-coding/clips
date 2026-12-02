@@ -3,7 +3,11 @@ package dev.clipsplatform.bootstrap;
 // server 프로세스 설정. 파일(java.util.Properties 형식) + 환경 변수 덮어쓰기. 키 이름은 ADR-0008(계층·도메인 네임스페이스).
 // 키 표와 우선순위는 services/server/bootstrap/README.md §2.
 
+import dev.clipsplatform.app.visibility.ops.OpsSettings;
+import dev.clipsplatform.app.visibility.ops.ScrapeTarget;
 import dev.clipsplatform.data.query.QueryLimits;
+import java.net.URI;
+import java.net.URISyntaxException;
 import java.io.IOException;
 import java.io.Reader;
 import java.nio.charset.StandardCharsets;
@@ -49,16 +53,27 @@ public final class ServerConfig {
     static final String LIMIT_MAX_FILTER_DEPTH = "data.query.limits.max-filter-depth";
     static final String LIMIT_MAX_FILTER_NODES = "data.query.limits.max-filter-nodes";
     static final String LIMIT_MAX_DSL_LENGTH = "data.query.limits.max-dsl-length";
+    static final String OPS_TARGETS = "app.visibility.ops.targets";
+    static final String OPS_INTERVAL = "app.visibility.ops.interval";
+    static final String OPS_SCRAPE_TIMEOUT = "app.visibility.ops.scrape-timeout";
+    static final String OPS_STALE_AFTER = "app.visibility.ops.stale-after";
+    static final String OPS_HISTORY = "app.visibility.ops.history";
+    static final String OPS_STREAM_MAX_CLIENTS = "app.visibility.ops.stream.max-clients";
+    static final String OPS_STREAM_WRITE_TIMEOUT = "app.visibility.ops.stream.write-timeout";
+    static final String OPS_LOADGEN_URL = "app.visibility.ops.loadgen.url";
+    static final String OPS_LOADGEN_TIMEOUT = "app.visibility.ops.loadgen.timeout";
 
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
-    private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.");
+    private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
-            LIMIT_TIMEOUT, LIMIT_MAX_FILTER_DEPTH, LIMIT_MAX_FILTER_NODES, LIMIT_MAX_DSL_LENGTH);
+            LIMIT_TIMEOUT, LIMIT_MAX_FILTER_DEPTH, LIMIT_MAX_FILTER_NODES, LIMIT_MAX_DSL_LENGTH, OPS_TARGETS,
+            OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
+            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT);
 
     /** 기본 바인딩은 루프백이다. v0에는 인증이 없다 (H4 결정). */
     static final String DEFAULT_HOST = "127.0.0.1";
@@ -98,9 +113,11 @@ public final class ServerConfig {
     private final String luceneUrl;
     private final QueryLimits limits;
     private final Map<String, String> storeProperties;
+    private final OpsSettings ops;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
-            Map<String, String> storeProperties) {
+            Map<String, String> storeProperties, OpsSettings ops) {
+        this.ops = ops;
         this.http = http;
         this.engines = List.copyOf(engines);
         this.luceneUrl = luceneUrl;
@@ -181,7 +198,43 @@ public final class ServerConfig {
             }
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
-                limits, store);
+                limits, store, ops(merged));
+    }
+
+    /** 운영 API 설정. 범위 검증은 {@link OpsSettings}가 한다(오류 문장에 키 이름을 붙인다). */
+    private static OpsSettings ops(Map<String, String> merged) {
+        try {
+            return new OpsSettings(
+                    ScrapeTarget.parseList(merged.getOrDefault(OPS_TARGETS, OpsSettings.DEFAULT_TARGETS)),
+                    duration(merged, OPS_INTERVAL, OpsSettings.DEFAULT_INTERVAL),
+                    duration(merged, OPS_SCRAPE_TIMEOUT, OpsSettings.DEFAULT_SCRAPE_TIMEOUT),
+                    duration(merged, OPS_STALE_AFTER, OpsSettings.DEFAULT_STALE_AFTER),
+                    integer(merged, OPS_HISTORY, OpsSettings.DEFAULT_HISTORY, 1, Integer.MAX_VALUE),
+                    integer(merged, OPS_STREAM_MAX_CLIENTS, OpsSettings.DEFAULT_STREAM_MAX_CLIENTS, 1,
+                            Integer.MAX_VALUE),
+                    OpsSettings.DEFAULT_STREAM_KEEP_ALIVE,
+                    duration(merged, OPS_STREAM_WRITE_TIMEOUT, OpsSettings.DEFAULT_STREAM_WRITE_TIMEOUT),
+                    loadgenUrl(merged),
+                    duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT));
+        } catch (IllegalArgumentException e) {
+            throw new IllegalArgumentException("app.visibility.ops.*: " + e.getMessage(), e);
+        }
+    }
+
+    /** 빈 값이면 부하 생성 제어를 쓰지 않는다. */
+    private static Optional<URI> loadgenUrl(Map<String, String> merged) {
+        String text = merged.get(OPS_LOADGEN_URL);
+        if (text == null) {
+            return Optional.of(OpsSettings.DEFAULT_LOADGEN_URL);
+        }
+        if (text.isEmpty()) {
+            return Optional.empty();
+        }
+        try {
+            return Optional.of(new URI(text));
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(OPS_LOADGEN_URL + ": 주소를 읽을 수 없다", e);
+        }
     }
 
     /** 키 → 환경 변수 이름. */
@@ -207,6 +260,11 @@ public final class ServerConfig {
         return limits;
     }
 
+    /** 운영 API(수집 대상, 주기, SSE, loggen). */
+    public OpsSettings ops() {
+        return ops;
+    }
+
     /**
      * {@code data.store.*} 키. 비밀값을 담고 있으므로 <b>로그에 찍지 않는다.</b> 엔진 생성 지점에만 넘긴다.
      */
@@ -226,7 +284,11 @@ public final class ServerConfig {
                 + ", max-request-bytes=" + http.maxRequestBytes()
                 + ", engines=" + engines
                 + ", limits=[rows=" + limits.maxRows() + ", scanned=" + limits.maxScannedRows()
-                + ", timeout=" + limits.timeout() + "]";
+                + ", timeout=" + limits.timeout() + "]"
+                + ", ops=[targets=" + ops.targets().stream()
+                        .map(t -> t.label() + "=" + t.baseUrl().map(URI::toString).orElse("(미구성)")).toList()
+                + ", interval=" + ops.interval()
+                + ", loadgen=" + ops.loadgenUrl().map(URI::toString).orElse("(미구성)") + "]";
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

@@ -44,6 +44,9 @@ final class Fixture {
         Map<String, String> values = new HashMap<>();
         values.put(ServerConfig.HTTP_PORT, "0");
         values.put(ServerConfig.HTTP_SHUTDOWN_GRACE, "10s");
+        // 운영 API가 개발 PC에 떠 있는 실제 ingest·loggen(기본 주소)을 부르지 않게 비운다. 테스트가 필요하면 덮어쓴다.
+        values.put(ServerConfig.OPS_TARGETS, "");
+        values.put(ServerConfig.OPS_LOADGEN_URL, "");
         values.putAll(extra);
         return ServerConfig.from(values, Map.of());
     }

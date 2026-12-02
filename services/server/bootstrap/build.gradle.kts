@@ -9,6 +9,8 @@ plugins {
 
 dependencies {
     "implementation"(project(":services:server:app-visibility-search"))
+    // 운영 API /api/v1/ops/* (H6). 수집 대상 주소 설정과 HTTP 바인딩은 이 모듈이 한다.
+    "implementation"(project(":services:server:app-visibility-ops"))
     "implementation"(project(":services:server:data-query"))
     // ClickHouseEngine.create(props)가 조회 엔진 생성 지점이다(data-store-clickhouse README §1).
     "implementation"(project(":services:server:data-store-clickhouse"))

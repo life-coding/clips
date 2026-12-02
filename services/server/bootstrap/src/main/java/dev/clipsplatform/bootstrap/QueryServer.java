@@ -1,13 +1,13 @@
 package dev.clipsplatform.bootstrap;
 
-// HTTP 서버 하나: QueryApi + /internal/metrics. 기동과 정상 종료를 맡는다.
+// HTTP 서버 하나: QueryApi + OpsApi(/api/v1/ops) + /internal/metrics. 기동과 정상 종료를 맡는다.
 // JDK 내장 HttpServer + 가상 스레드(H4 결정). 요청 하나가 엔진 응답을 기다리며 블록해도 플랫폼 스레드를 잡지 않는다.
 
 import com.sun.net.httpserver.HttpServer;
+import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import java.io.IOException;
 import java.net.InetSocketAddress;
-import java.time.Clock;
 import java.time.Duration;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -34,12 +34,14 @@ final class QueryServer implements AutoCloseable {
     private final HttpServer server;
     private final ExecutorService executor;
     private final Duration shutdownGrace;
+    private final OpsApi ops;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace) {
+    private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops) {
         this.server = server;
         this.executor = executor;
         this.shutdownGrace = shutdownGrace;
+        this.ops = ops;
     }
 
     /**
@@ -47,21 +49,27 @@ final class QueryServer implements AutoCloseable {
      *
      * @param http 주소·포트·본문 상한·종료 유예
      * @param api 검색·통계 API
-     * @param clock 지표의 수집 시각
-     * @param startup 프로세스 시작부터 지금까지(지표 {@code last_recovery_ms})
+     * @param ops 운영 API. 이 서버가 닫을 때 함께 닫는다(바인딩에 실패해도 닫는다)
+     * @param metrics server 자신의 지표({@code /internal/metrics})
      * @return 요청을 받고 있는 서버. 호출자가 닫는다
      * @throws IOException 바인딩할 수 없다(포트 사용 중 등)
      */
-    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, Clock clock, Duration startup)
+    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics)
             throws IOException {
-        HttpServer server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
-        ApiHandler apiHandler = new ApiHandler(api, http.maxRequestBytes());
+        HttpServer server;
+        try {
+            server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
+        } catch (IOException | RuntimeException e) {
+            ops.close();
+            throw e;
+        }
+        ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes());
         server.createContext("/", apiHandler);
-        server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, clock, startup));
+        server.createContext(MetricsHandler.PATH, new MetricsHandler(apiHandler, metrics));
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.start();
-        return new QueryServer(server, executor, http.shutdownGrace());
+        return new QueryServer(server, executor, http.shutdownGrace(), ops);
     }
 
     /** 실제로 바인딩한 포트. 설정이 0이었으면 OS가 고른 값이다. */
@@ -77,6 +85,8 @@ final class QueryServer implements AutoCloseable {
      * 빠지지 않는다(JDK {@code ServerImpl}). 그러면 그런 응답이 한 번이라도 있었던 프로세스는 종료 때마다 유예를
      * 꽉 채워 기다린다. 대신 요청 처리 스레드를 돌리는 executor로 기다린다:
      * <ol>
+     *   <li>운영 API를 닫는다: 수집을 멈추고 열린 SSE 스트림을 정상 종료시킨다. SSE는 스스로 끝나지 않으므로 먼저
+     *       닫지 않으면 아래의 기다림이 언제나 유예를 꽉 채운다</li>
      *   <li>executor를 닫는다. 이후 들어온 요청은 HttpServer가 실행을 거절당해 연결을 닫는다</li>
      *   <li>진행 중인 핸들러가 끝나기를 유예 시간까지 기다린다</li>
      *   <li>HttpServer를 바로 멈춘다(리스너와 남은 유휴 연결을 닫는다)</li>
@@ -89,6 +99,7 @@ final class QueryServer implements AutoCloseable {
         if (!closed.compareAndSet(false, true)) {
             return;
         }
+        ops.close();
         executor.shutdown();
         boolean drained = false;
         try {
