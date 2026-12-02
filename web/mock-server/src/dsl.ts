@@ -1,155 +1,300 @@
 /**
- * 목 전용 최소 DSL 파서.
+ * 목 DSL 파서 — H1 문법(services/server/data-query/README.md §1)의 **부분집합**.
  *
- * **진짜 DSL 문법은 H1이 정한다** (data-query.yaml `SearchRequestDsl`: "DSL 문법은 H1이
- * 정한다. F4 범위 밖"). 그래서 여기서 하는 일은 문법을 정하는 것이 아니라,
- * 콘솔이 `urn:problem:data.query.dsl-parse-error`의 **열 번호 표시를 실제로 할 수 있게**
- * 오류를 명세 모양으로 만들어 주는 것이다.
+ * 진짜 파서는 server(H1)다. 목은 콘솔이 보내는 모양을 같은 뜻으로 받고, 오류를 명세 모양
+ * (`urn:problem:data.query.dsl-parse-error` + `errors[].column`)으로 돌려줄 만큼만 구현한다.
  *
- * TODO(J1): H1이 DSL 문법을 확정하면 이 파서를 버리고 server에 맡긴다.
- *
- * 목이 받는 모양: `<필드> <연산> <값>` 을 `AND`/`OR`로 이은 것.
- * 연산은 `=`, `!=`, `>`, `>=`, `<`, `<=`, `~`(부분 일치).
+ * 받는 것:
+ * ```
+ * filter     := or
+ * or         := and ( "OR" and )*
+ * and        := not ( "AND" not )*
+ * not        := "NOT" not | primary
+ * primary    := "(" or ")" | predicate
+ * predicate  := field op value | field "IN" "(" value ("," value)* ")"
+ *             | field ":" wildcard | "_exists_" ":" field
+ * op         := "=" | ":" | "!=" | "<" | "<=" | ">" | ">="
+ * wildcard   := "*" | term "*" | "*" term "*"
+ * ```
+ * 범위 표기(`[a TO b]`)·`contains`·`starts_with` 연산자 표기는 받지 않고 거절한다(목 미지원).
+ * 값은 맨값 또는 따옴표 문자열이고, 따옴표 안의 `\`는 다음 한 글자를 그대로 넣는다(H1 §1.2).
+ * 리터럴 타입은 **좌변 필드의 선언 타입**으로 정한다(H1 §1.2) — 타입 원천은 `catalog.ts`.
  */
-import { KNOWN_FIELDS } from './log-store.ts';
-import { dslParseError, type ProblemItem } from './problems.ts';
+import { FIELDS_BY_NAME, resolveFieldName } from './catalog.ts';
+import { dslParseError, unknownField, type ProblemItem } from './problems.ts';
 
 /** DSL 길이 상한. data-query.yaml의 `dsl.maxLength`와 같다. */
 export const MAX_DSL_LENGTH = 8192;
+/** 필터 깊이 상한 (H1 결정 I6: 32단). 재귀 하강이 스택을 다 쓰지 않게 한다. */
+const MAX_DEPTH = 32;
 
-const OPERATORS = ['>=', '<=', '!=', '=', '>', '<', '~'] as const;
-type Operator = (typeof OPERATORS)[number];
-
-const OPERATOR_TO_IR: Record<Operator, string> = {
-  '=': 'eq',
-  '!=': 'ne',
-  '>': 'range_from_exclusive',
-  '>=': 'range_from',
-  '<': 'range_to',
-  '<=': 'range_to_inclusive',
-  '~': 'contains',
-};
+type TokenKind = 'term' | 'quoted' | 'lparen' | 'rparen' | 'comma' | 'op' | 'colon';
 
 interface Token {
+  readonly kind: TokenKind;
   readonly text: string;
-  /** 1부터 세는 열 번호. common.yaml `ProblemItem.column`이 1-base다. */
+  /** 1부터 세는 줄·열 (common.yaml `ProblemItem.line`·`column`). */
+  readonly line: number;
   readonly column: number;
 }
 
-function tokenize(dsl: string): readonly Token[] {
+const SPECIAL = '()[]{}:,=<>!"\'\\';
+
+function fail(detail: string, token: { line: number; column: number }, reason: string, snippet?: string): never {
+  const item: ProblemItem = { reason, line: token.line, column: token.column };
+  if (snippet !== undefined) item.snippet = snippet.slice(0, 256);
+  throw dslParseError(detail, [item]);
+}
+
+function tokenize(dsl: string): Token[] {
   const tokens: Token[] = [];
-  const pattern = /"([^"]*)"|(\S+)/g;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(dsl)) !== null) {
-    const text = match[1] ?? match[2] ?? '';
-    tokens.push({ text, column: match.index + 1 });
+  let line = 1;
+  let lineStart = 0;
+  let at = 0;
+  const here = (): { line: number; column: number } => ({ line, column: at - lineStart + 1 });
+
+  while (at < dsl.length) {
+    const ch = dsl[at] as string;
+    if (ch === '\n') {
+      at += 1;
+      line += 1;
+      lineStart = at;
+      continue;
+    }
+    if (/\s/.test(ch)) {
+      at += 1;
+      continue;
+    }
+    const position = here();
+    if (ch === '(' || ch === ')' || ch === ',' || ch === ':') {
+      const kind: TokenKind = ch === '(' ? 'lparen' : ch === ')' ? 'rparen' : ch === ',' ? 'comma' : 'colon';
+      tokens.push({ kind, text: ch, ...position });
+      at += 1;
+      continue;
+    }
+    if (ch === '=' || ch === '!' || ch === '<' || ch === '>') {
+      const two = dsl.slice(at, at + 2);
+      const op = two === '!=' || two === '<=' || two === '>=' ? two : ch;
+      if (op === '!') fail('연산자를 읽을 수 없다', position, "'!' 뒤에는 '='가 와야 한다", '!');
+      tokens.push({ kind: 'op', text: op, ...position });
+      at += op.length;
+      continue;
+    }
+    if (ch === '"' || ch === "'") {
+      let value = '';
+      at += 1;
+      for (;;) {
+        if (at >= dsl.length) fail('따옴표가 닫히지 않았다', position, '따옴표가 닫히지 않았다', ch);
+        const c = dsl[at] as string;
+        at += 1;
+        if (c === ch) break;
+        if (c === '\\') {
+          if (at >= dsl.length) fail('이스케이프가 끊겼다', position, '이스케이프가 끊겼다', '\\');
+          value += dsl[at] as string;
+          at += 1;
+        } else if (c === '\n') {
+          fail('따옴표 안에 줄바꿈을 넣지 않는다', position, '따옴표 안에 줄바꿈을 넣지 않는다', '\\n');
+        } else {
+          value += c;
+        }
+      }
+      tokens.push({ kind: 'quoted', text: value, ...position });
+      continue;
+    }
+    if (SPECIAL.includes(ch)) fail('읽을 수 없는 문자다', position, '목 DSL이 받지 않는 문자다', ch);
+    let term = '';
+    while (at < dsl.length && !/\s/.test(dsl[at] as string) && !SPECIAL.includes(dsl[at] as string)) {
+      term += dsl[at] as string;
+      at += 1;
+    }
+    tokens.push({ kind: 'term', text: term, ...position });
   }
   return tokens;
 }
 
-function splitClause(token: Token): { field: string; op: Operator; value: string } | null {
-  for (const op of OPERATORS) {
-    const at = token.text.indexOf(op);
-    if (at > 0) {
-      return {
-        field: token.text.slice(0, at),
-        op,
-        value: token.text.slice(at + op.length),
-      };
+type Node = Record<string, unknown>;
+
+/** 필드 타입에 맞는 리터럴. 맞지 않으면 field-type-mismatch 대신 파싱 오류로 거절한다(목은 둘을 가르지 않는다). */
+function literal(field: string, token: Token): Node {
+  if (token.kind !== 'term' && token.kind !== 'quoted') fail('값이 와야 한다', token, '값이 와야 한다', token.text);
+  const type = FIELDS_BY_NAME.get(field)?.types[0] ?? 'string';
+  switch (type) {
+    case 'int32':
+    case 'int64':
+    case 'int64[]': {
+      if (!/^-?\d{1,18}$/.test(token.text)) fail(`${field}에는 정수를 적어야 한다`, token, '정수를 적어야 한다', token.text);
+      return { type: 'int64', value: Number(token.text) };
+    }
+    case 'double': {
+      const value = Number(token.text);
+      if (!Number.isFinite(value)) fail(`${field}에는 수를 적어야 한다`, token, '수를 적어야 한다', token.text);
+      return { type: 'double', value };
+    }
+    case 'bool': {
+      const lower = token.text.toLowerCase();
+      if (lower !== 'true' && lower !== 'false') fail(`${field}에는 true·false를 적어야 한다`, token, 'true 또는 false', token.text);
+      return { type: 'bool', value: lower === 'true' };
+    }
+    case 'ip':
+      return { type: 'ip', value: token.text };
+    case 'country':
+      return { type: 'country', value: token.text };
+    case 'timestamp':
+      return { type: 'timestamp', value: token.text };
+    case 'string':
+    case 'string[]':
+      return { type: 'string', value: token.text };
+    default: {
+      const exhaustive: never = type;
+      return { type: 'string', value: String(exhaustive) };
     }
   }
-  return null;
 }
 
-/** `field = value` 세 토큰 또는 `field=value` 한 토큰을 모두 받는다. */
-function readClause(
-  tokens: readonly Token[],
-  at: number,
-): { node: Record<string, unknown>; next: number } {
-  const first = tokens[at];
-  if (!first) {
-    throw dslParseError('조건이 끝나지 않았다', [
-      { reason: '조건이 와야 한다', column: Math.max(1, at) },
-    ]);
+class Parser {
+  private at = 0;
+
+  constructor(
+    private readonly tokens: readonly Token[],
+    private readonly endPosition: { line: number; column: number },
+  ) {}
+
+  private peek(): Token | undefined {
+    return this.tokens[this.at];
   }
 
-  const joined = splitClause(first);
-  let field: string;
-  let op: Operator;
-  let value: string;
-  let next: number;
+  private next(): Token {
+    const token = this.tokens[this.at];
+    if (token === undefined) fail('질의가 끝나지 않았다', this.endPosition, '조건이 와야 한다');
+    this.at += 1;
+    return token;
+  }
 
-  if (joined && joined.value.length > 0) {
-    ({ field, op, value } = joined);
-    next = at + 1;
-  } else {
-    const opToken = tokens[at + 1];
-    const valueToken = tokens[at + 2];
-    const candidate = OPERATORS.find((o) => o === opToken?.text);
-    if (!opToken || candidate === undefined) {
-      throw dslParseError('연산자가 없다', [
-        {
-          reason: `연산자(${OPERATORS.join(' ')}) 중 하나가 와야 한다`,
-          column: (opToken ?? first).column,
-          snippet: (opToken ?? first).text,
-        },
-      ]);
+  private isKeyword(token: Token | undefined, keyword: string): boolean {
+    return token?.kind === 'term' && token.text.toUpperCase() === keyword;
+  }
+
+  parse(): Node {
+    const node = this.or(0);
+    const rest = this.peek();
+    if (rest !== undefined) {
+      fail('조건을 잇는 말이 아니다', rest, 'AND 또는 OR가 와야 한다 (암묵적 AND는 없다)', rest.text);
     }
-    if (!valueToken) {
-      throw dslParseError('값이 없다', [
-        { reason: '값이 와야 한다', column: opToken.column + opToken.text.length },
-      ]);
+    return node;
+  }
+
+  private or(depth: number): Node {
+    const nodes = [this.and(depth)];
+    while (this.isKeyword(this.peek(), 'OR')) {
+      this.next();
+      nodes.push(this.and(depth));
     }
-    field = joined?.field ?? first.text;
-    op = candidate;
-    value = valueToken.text;
-    next = at + 3;
+    return nodes.length === 1 ? (nodes[0] as Node) : { op: 'or', nodes };
   }
 
-  if (!KNOWN_FIELDS.has(field)) {
-    throw dslParseError(`모르는 필드 이름이다: ${field}`, [
-      { reason: '목이 아는 필드가 아니다', column: first.column, field, snippet: field },
-    ]);
+  private and(depth: number): Node {
+    const nodes = [this.not(depth)];
+    while (this.isKeyword(this.peek(), 'AND')) {
+      this.next();
+      nodes.push(this.not(depth));
+    }
+    return nodes.length === 1 ? (nodes[0] as Node) : { op: 'and', nodes };
   }
 
-  const node = toIrNode(field, op, value, first);
-  return { node, next };
-}
+  private not(depth: number): Node {
+    if (depth > MAX_DEPTH) fail('질의가 너무 깊다', this.peek() ?? this.endPosition, `깊이 상한 ${MAX_DEPTH}`);
+    if (this.isKeyword(this.peek(), 'NOT')) {
+      this.next();
+      return { op: 'not', node: this.not(depth + 1) };
+    }
+    return this.primary(depth);
+  }
 
-function literal(value: string): Record<string, unknown> {
-  // 따옴표 없는 정수는 int64로 본다. 그 밖은 string이다.
-  // 목이 비교할 때는 문자열로 맞추므로 타입이 결과를 바꾸지 않는다.
-  return /^-?\d+$/.test(value)
-    ? { type: 'int64', value: Number(value) }
-    : { type: 'string', value };
-}
+  private primary(depth: number): Node {
+    const token = this.next();
+    if (token.kind === 'lparen') {
+      const node = this.or(depth + 1);
+      const close = this.next();
+      if (close.kind !== 'rparen') fail('괄호가 닫히지 않았다', close, "')'가 와야 한다", close.text);
+      return node;
+    }
+    if (token.kind !== 'term') fail('필드 이름이 와야 한다', token, '필드 이름이 와야 한다', token.text);
+    if (token.text === '_exists_') {
+      const colon = this.next();
+      if (colon.kind !== 'colon') fail("_exists_ 뒤에는 ':'가 와야 한다", colon, "':'가 와야 한다", colon.text);
+      return { op: 'exists', field: this.field(this.next()) };
+    }
+    const field = this.field(token);
+    const operator = this.next();
+    if (this.isKeyword(operator, 'IN')) return this.inList(field);
+    if (operator.kind === 'colon') return this.colon(field);
+    if (operator.kind !== 'op') {
+      fail('연산자가 없다', operator, '=, !=, <, <=, >, >=, :, IN 중 하나가 와야 한다', operator.text);
+    }
+    const value = this.next();
+    const lit = literal(field, value);
+    switch (operator.text) {
+      case '=':
+        return { op: 'eq', field, value: lit };
+      case '!=':
+        return { op: 'ne', field, value: lit };
+      case '<':
+        return { op: 'lt', field, value: lit };
+      case '<=':
+        return { op: 'lte', field, value: lit };
+      case '>':
+        return { op: 'gt', field, value: lit };
+      case '>=':
+        return { op: 'gte', field, value: lit };
+      default:
+        return fail('연산자를 읽을 수 없다', operator, '모르는 연산자', operator.text);
+    }
+  }
 
-function toIrNode(
-  field: string,
-  op: Operator,
-  value: string,
-  token: Token,
-): Record<string, unknown> {
-  const irOp = OPERATOR_TO_IR[op];
-  switch (irOp) {
-    case 'eq':
-    case 'ne':
-      return { op: irOp, field, value: literal(value) };
-    case 'contains':
-      return { op: 'contains', field, value, case_sensitive: false };
-    case 'range_from':
-      return { op: 'range', field, from: literal(value) };
-    case 'range_to':
-      return { op: 'range', field, to: literal(value) };
-    case 'range_from_exclusive':
-      // IR의 range는 [from, to)다. 배타적 하한을 그대로 표현할 수 없다.
-      return { op: 'range', field, from: literal(String(Number(value) + 1)) };
-    case 'range_to_inclusive':
-      return { op: 'range', field, to: literal(String(Number(value) + 1)) };
-    default:
-      throw dslParseError(`목이 지원하지 않는 연산자다: ${op}`, [
-        { reason: '지원하지 않는 연산자', column: token.column, snippet: op },
-      ]);
+  private field(token: Token): string {
+    if (token.kind !== 'term') fail('필드 이름이 와야 한다', token, '필드 이름이 와야 한다', token.text);
+    const name = resolveFieldName(token.text);
+    if (name === null) {
+      throw unknownField(token.text, {
+        reason: '스키마에 없는 필드다',
+        line: token.line,
+        column: token.column,
+        field: token.text,
+        snippet: token.text.slice(0, 256),
+      });
+    }
+    return name;
+  }
+
+  private inList(field: string): Node {
+    const open = this.next();
+    if (open.kind !== 'lparen') fail("IN 뒤에는 '('가 와야 한다", open, "'('가 와야 한다", open.text);
+    const values = [literal(field, this.next())];
+    for (;;) {
+      const separator = this.next();
+      if (separator.kind === 'rparen') break;
+      if (separator.kind !== 'comma') fail("값 사이에는 ','가 와야 한다", separator, "',' 또는 ')'", separator.text);
+      values.push(literal(field, this.next()));
+    }
+    return { op: 'in', field, values };
+  }
+
+  private colon(field: string): Node {
+    const value = this.next();
+    if (value.kind === 'quoted') return { op: 'eq', field, value: literal(field, value) };
+    if (value.kind !== 'term') fail('값이 와야 한다', value, '값이 와야 한다 (범위 표기는 목이 받지 않는다)', value.text);
+    const text = value.text;
+    if (text === '*') return { op: 'exists', field };
+    const lead = text.startsWith('*');
+    const trail = text.endsWith('*') && text.length > 1;
+    const inner = text.slice(lead ? 1 : 0, trail ? -1 : undefined);
+    if (inner.includes('*') || (lead && !trail)) {
+      // 접미어·중간 와일드카드는 H1이 거절한다(§1.3). 목도 같게 한다.
+      fail('접미어·중간 와일드카드는 쓸 수 없다', value, '접두어(abc*)나 포함(*abc*)만 쓴다', text);
+    }
+    if (lead && trail) return { op: 'contains', field, value: inner, case_sensitive: false };
+    if (trail) return { op: 'starts_with', field, value: inner, case_sensitive: false };
+    return { op: 'eq', field, value: literal(field, value) };
   }
 }
 
@@ -157,58 +302,15 @@ function toIrNode(
  * DSL 문자열을 IR 필터 노드로 바꾼다.
  *
  * @returns 조건이 없으면 `null` (빈 문자열은 "조건 없음"이다 — data-query.yaml).
- * @throws HttpProblem `dsl-parse-error`. `errors[].column`에 1-base 열 번호가 담긴다.
+ * @throws HttpProblem `dsl-parse-error`(줄·열 담음) 또는 `unknown-field`
  */
 export function parseMockDsl(dsl: string): Record<string, unknown> | null {
   if (dsl.length > MAX_DSL_LENGTH) {
-    throw dslParseError(`DSL이 상한(${MAX_DSL_LENGTH}자)을 넘었다`, [
-      { reason: '길이 상한 초과', column: MAX_DSL_LENGTH },
-    ]);
+    fail(`DSL이 상한(${MAX_DSL_LENGTH}자)을 넘었다`, { line: 1, column: MAX_DSL_LENGTH }, '길이 상한 초과');
   }
-  const tokens = tokenize(dsl.trim());
+  const tokens = tokenize(dsl);
   if (tokens.length === 0) return null;
-
-  const nodes: Record<string, unknown>[] = [];
-  const joiners: ('and' | 'or')[] = [];
-  let at = 0;
-
-  for (;;) {
-    const clause = readClause(tokens, at);
-    nodes.push(clause.node);
-    at = clause.next;
-    const joinToken = tokens[at];
-    if (!joinToken) break;
-    const joiner = joinToken.text.toUpperCase();
-    if (joiner !== 'AND' && joiner !== 'OR') {
-      const items: ProblemItem[] = [
-        {
-          reason: 'AND 또는 OR가 와야 한다',
-          column: joinToken.column,
-          snippet: joinToken.text,
-        },
-      ];
-      throw dslParseError('조건을 잇는 말이 아니다', items);
-    }
-    joiners.push(joiner === 'AND' ? 'and' : 'or');
-    at += 1;
-    if (!tokens[at]) {
-      throw dslParseError(`${joiner} 뒤에 조건이 없다`, [
-        {
-          reason: '조건이 와야 한다',
-          column: joinToken.column + joinToken.text.length,
-          snippet: dsl.trim(),
-        },
-      ]);
-    }
-  }
-
-  if (nodes.length === 1) return nodes[0] ?? null;
-  // 목은 AND/OR 우선순위를 섞지 않는다. 섞여 있으면 전부 AND로 묶지 않고 거절한다.
-  const unique = new Set(joiners);
-  if (unique.size > 1) {
-    throw dslParseError('AND와 OR를 섞으려면 괄호가 필요하다', [
-      { reason: '목 DSL은 괄호를 지원하지 않는다', column: 1, snippet: dsl.trim() },
-    ]);
-  }
-  return { op: joiners[0] ?? 'and', nodes };
+  const lines = dsl.split('\n');
+  const end = { line: lines.length, column: (lines.at(-1) ?? '').length + 1 };
+  return new Parser(tokens, end).parse();
 }

@@ -20,6 +20,11 @@ export interface QueryMetaBarProps {
   readonly meta: SearchMeta | StatsMeta;
   /** 통계 화면은 롤업 사용 여부도 보여준다. */
   readonly showRollup?: boolean;
+  /**
+   * `store_took_ms`(저장소 안에서 잰 시간)도 보여준다. `took_ms`와 나란히 두어야 네트워크를 뺀 값과
+   * 비교할 수 있다(data-query.yaml `ExecutionMetaBase.store_took_ms`).
+   */
+  readonly showStoreTime?: boolean;
 }
 
 function rollupText(meta: SearchMeta | StatsMeta): string {
@@ -32,7 +37,7 @@ function rollupText(meta: SearchMeta | StatsMeta): string {
   return stats.rollup_interval == null ? '롤업' : `롤업 ${stats.rollup_interval}`;
 }
 
-export function QueryMetaBar({ meta, showRollup = false }: QueryMetaBarProps) {
+export function QueryMetaBar({ meta, showRollup = false, showStoreTime = false }: QueryMetaBarProps) {
   return (
     <div
       className="ds-row"
@@ -51,6 +56,17 @@ export function QueryMetaBar({ meta, showRollup = false }: QueryMetaBarProps) {
         <span style={{ color: 'var(--text-secondary)' }}>서버 기본 엔진</span>
       )}
       <Metric label="응답 시간" value={`${formatNumber(meta.took_ms)} ms`} hint="서버 측정값" />
+      {showStoreTime && (
+        <Metric
+          label="저장소 시간"
+          value={meta.store_took_ms == null ? NO_DATA : `${formatNumber(meta.store_took_ms)} ms`}
+          hint={
+            meta.store_took_ms == null
+              ? '엔진이 저장소 안의 실행 시간을 주지 않았다 (0이 아니다)'
+              : '저장소 프로세스 안에서 잰 시간. server ↔ 저장소 왕복을 뺀 값이다'
+          }
+        />
+      )}
       <Metric
         label="스캔 행"
         value={meta.scanned_rows == null ? NO_DATA : formatNumber(meta.scanned_rows)}

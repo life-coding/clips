@@ -107,16 +107,16 @@ class JournalRoundTripTest {
         ExecutionContext ctx = new ExecutionContext(0, Set.of(), 200_000, 0, 0, Duration.ofSeconds(60), "journal-it");
 
         // 전체 행(모든 필드·원본) — 저널을 거친 값이 기준 구현에 넣은 값과 같다.
-        SearchQuery all = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\",\"time_range\":{\"from\":"
-                + "\"2026-11-01T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"limit\":100000}"), "/ir");
+        SearchQuery all = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\",\"time_range\":{\"from\":"
+                + "\"2026-11-01T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"limit\":100000}")), "/ir");
         List<String> expected = rows(memory, all, ctx);
         assertEquals(expected, rows(engine, all, ctx));
         assertTrue(expected.stream().anyMatch(r -> r.contains("mitre_attack=")), "목록 필드가 저널을 거쳐야 한다");
 
         // 롤업(MV)도 런너 경로의 insert로 채워진다.
-        AggregationQuery daily = IrReader.readAggregationQuery(Json.parse(Files.readString(
+        AggregationQuery daily = IrReader.readAggregationQuery(Json.parse(TestRecords.shift(Files.readString(
                 Path.of(System.getProperty("spec.dir"), "ir", "examples", "stats", "q08-time-series-daily.json"),
-                StandardCharsets.UTF_8)), "/ir");
+                StandardCharsets.UTF_8))), "/ir");
         assertEquals(memory.aggregate(daily, ctx).rows().toString(),
                 normalize(engine.aggregate(daily, ctx).rows().toString()));
     }

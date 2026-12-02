@@ -10,7 +10,15 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import type { DataQueryComponents } from '@web/api-client';
-import { FIELD_CATALOG } from './log-store.ts';
+import {
+  CATALOG_FIELDS,
+  DICTIONARIES,
+  SCHEMA_VERSION,
+  dictionary,
+  fieldsInScope,
+  readScope,
+  selectPreset,
+} from './catalog.ts';
 import { HttpProblem, badRequest, notFound } from './problems.ts';
 import {
   DEFAULT_ENGINE,
@@ -24,7 +32,7 @@ import { MockState, type MockScenario } from './state.ts';
 import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
-type FieldDescriptor = DataQueryComponents['schemas']['FieldDescriptor'];
+type DictionaryListResponse = DataQueryComponents['schemas']['DictionaryListResponse'];
 type CompareResponse = DataQueryComponents['schemas']['CompareResponse'];
 type CompareEngineResult = DataQueryComponents['schemas']['CompareEngineResult'];
 
@@ -109,25 +117,17 @@ function sendProblem(response: ServerResponse, problem: HttpProblem, requestId: 
   response.end(payload);
 }
 
-function fieldDescriptor(entry: (typeof FIELD_CATALOG)[number]): FieldDescriptor {
-  return {
-    name: entry.name,
-    type: entry.type,
-    tier: entry.tier,
-    category: entry.category ?? null,
-    field_id: null,
-    aliases: [],
-    searchable: true,
-    aggregatable: entry.aggregatable ?? true,
-    description: null,
-    label_dictionary: entry.labelDictionary ?? null,
-  };
-}
-
+/**
+ * `GET /api/v1/logs/fields`. 범위(`category`·`device_type`·`module_id`)는 서버와 같은 규칙으로 좁힌다(H2):
+ * 사전에 없는 값은 400, 사전에 있지만 필드 매핑이 없는 모듈·장비 유형은 422.
+ */
 function listFields(url: URL): FieldListResponse {
   const tier = url.searchParams.get('tier');
-  const category = url.searchParams.get('category');
   const q = url.searchParams.get('q');
+  if (tier !== null && tier !== 'common' && tier !== 'category' && tier !== 'device') {
+    throw badRequest('tier는 common·category·device 중 하나다.');
+  }
+  if (q !== null && q.length > 128) throw badRequest('q는 128자 이하다.');
   const limitRaw = url.searchParams.get('limit');
   const limit = limitRaw === null ? DEFAULT_FIELD_LIMIT : Number(limitRaw);
   if (!Number.isInteger(limit) || limit < 1 || limit > 1000) {
@@ -135,22 +135,23 @@ function listFields(url: URL): FieldListResponse {
   }
   const cursorRaw = url.searchParams.get('cursor');
   const offset = cursorRaw === null ? 0 : readFieldCursor(cursorRaw);
+  const inScope = fieldsInScope(readScope(url.searchParams));
 
-  let filtered = FIELD_CATALOG.filter((entry) => {
-    if (tier !== null && entry.tier !== tier) return false;
-    if (category !== null && entry.category !== category) return false;
-    if (q !== null && !entry.name.startsWith(q)) return false;
+  const filtered = CATALOG_FIELDS.map((field) => field.descriptor).filter((descriptor) => {
+    if (inScope !== null && !inScope.has(descriptor.name)) return false;
+    if (tier !== null && descriptor.tier !== tier) return false;
+    // q는 이름·별칭 접두어다 (data-query.yaml listLogFields).
+    if (q !== null && !descriptor.name.startsWith(q) && !(descriptor.aliases ?? []).some((a) => a.startsWith(q))) {
+      return false;
+    }
     return true;
   });
-  // device_type·module_id로 좁히는 것은 A 흐름의 코드값 사전이 필요하다.
-  // 목에는 사전이 없으므로 **거르지 않고** 전체를 돌려준다. 화면이 이 파라미터를 쓰지 않는다.
-  filtered = [...filtered];
 
   const page = filtered.slice(offset, offset + limit);
   const hasMore = offset + page.length < filtered.length;
   return {
-    schema_version: 1,
-    fields: page.map(fieldDescriptor),
+    schema_version: SCHEMA_VERSION,
+    fields: page,
     page: {
       has_more: hasMore,
       next_cursor: hasMore
@@ -159,6 +160,43 @@ function listFields(url: URL): FieldListResponse {
     },
   };
 }
+
+/** 사전 목록. 페이징하지 않는다 (data-query.yaml listDictionaries). */
+function listDictionaryResponse(): DictionaryListResponse {
+  return {
+    dictionaries: DICTIONARIES.map((entry) => ({
+      name: entry.name,
+      version: entry.version,
+      key_type: entry.key_type,
+      entry_count: entry.entries.length,
+      description: entry.description ?? null,
+    })),
+  };
+}
+
+/**
+ * 조건부 요청. `If-None-Match`가 `ETag`와 같으면 본문 없이 304다(RFC 9110 §13.1.2).
+ * 목의 ETag는 버전에서 만든다 — 클라이언트는 해석하지 않는다.
+ */
+function sendCached(
+  request: IncomingMessage,
+  response: ServerResponse,
+  etag: string,
+  body: unknown,
+  requestId: string,
+): void {
+  const ifNoneMatch = request.headers['if-none-match'];
+  if (typeof ifNoneMatch === 'string' && ifNoneMatch.split(',').some((tag) => tag.trim() === etag || tag.trim() === '*')) {
+    response.writeHead(304, { ETag: etag, 'X-Request-Id': requestId });
+    response.end();
+    return;
+  }
+  response.setHeader('ETag', etag);
+  sendJson(response, 200, body, requestId);
+}
+
+/** 사전 이름 규칙 (data-query.yaml `DictionaryName`). */
+const DICTIONARY_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 
 function readFieldCursor(raw: string): number {
   const text = Buffer.from(raw, 'base64url').toString('utf8');
@@ -356,9 +394,9 @@ export function createMockServer(options: MockServerOptions): Server {
       const origin = request.headers.origin;
       response.setHeader('Access-Control-Allow-Origin', origin ?? '*');
       response.setHeader('Access-Control-Allow-Credentials', 'true');
-      response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id');
+      response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id, If-None-Match');
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
-      response.setHeader('Access-Control-Expose-Headers', 'X-Request-Id');
+      response.setHeader('Access-Control-Expose-Headers', 'X-Request-Id, ETag');
     }
     if (request.method === 'OPTIONS') {
       response.writeHead(204);
@@ -410,6 +448,27 @@ async function handle(
   }
   if (path === '/api/v1/logs/fields' && method === 'GET') {
     sendJson(response, 200, listFields(url), requestId);
+    return;
+  }
+  if (path === '/api/v1/logs/presets' && method === 'GET') {
+    const preset = selectPreset(readScope(url.searchParams));
+    const scope = preset.scope;
+    const etag = `"p;s=${SCHEMA_VERSION ?? 0};c=${scope.category ?? ''};d=${scope.device_type ?? ''};m=${scope.module_id ?? ''}"`;
+    sendCached(request, response, etag, preset, requestId);
+    return;
+  }
+  if (path === '/api/v1/dictionaries' && method === 'GET') {
+    const etag = `"dl;${DICTIONARIES.map((entry) => `${entry.name}=${entry.version}`).join(',')}"`;
+    sendCached(request, response, etag, listDictionaryResponse(), requestId);
+    return;
+  }
+  const dictionaryMatch = /^\/api\/v1\/dictionaries\/([^/]+)$/.exec(path);
+  if (dictionaryMatch && method === 'GET') {
+    const name = decodeURIComponent(dictionaryMatch[1] ?? '');
+    if (!DICTIONARY_NAME.test(name)) throw badRequest('사전 이름은 ^[a-z][a-z0-9_]*$ 규칙을 따른다.');
+    const found = dictionary(name);
+    if (found === undefined) throw notFound(`사전 "${name}"이 없다.`);
+    sendCached(request, response, `"d=${found.name};v=${found.version}"`, found, requestId);
     return;
   }
 

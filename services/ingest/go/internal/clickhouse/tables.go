@@ -21,6 +21,8 @@ type tableColumn struct {
 	name    string
 	fieldID uint32
 	typ     schemagen.FieldType
+	// key는 비교 키 방식이다. foldNone이 아니면 <name>__key 컬럼이 있다(columns.json source = field_key).
+	key fold
 }
 
 // table은 카테고리 하나의 원본 테이블이다(log_<카테고리>).
@@ -44,12 +46,18 @@ var deviceMapColumns = []string{
 	"dev_str", "dev_i64", "dev_f64", "dev_bool", "dev_ip", "dev_ts", "dev_str_list", "dev_i64_list",
 }
 
+// deviceKeyColumns는 장비 문자열·문자열 목록의 비교 키 Map이다(columns.json source = device_key_map).
+var deviceKeyColumns = []string{"dev_str_key", "dev_str_list_key"}
+
+// keySuffix는 비교 키 컬럼 이름의 접미어다(columns.json field_key, F9 EqualityKeys.KEY_SUFFIX).
+const keySuffix = "__key"
+
 // tailColumns는 Map 뒤에 오는 컬럼이다.
 var tailColumns = []string{"dev_raw", "raw"}
 
 // buildTables는 생성물에서 카테고리별 테이블 모양을 만든다. category 공통 필드는 테이블마다
 // 상수(ALIAS)라 넣지 않는다. 헤더 칸(InHeader)은 headerColumns가 맡는다.
-func buildTables() map[string]*table {
+func buildTables() (map[string]*table, error) {
 	tables := map[string]*table{}
 	for _, m := range schemagen.Modules {
 		if _, ok := tables[m.Category]; ok || m.Category == "" {
@@ -61,7 +69,15 @@ func buildTables() map[string]*table {
 				continue
 			}
 			if f.Layer == "common" || (f.Layer == "category" && f.Category == m.Category) {
-				t.fields = append(t.fields, tableColumn{name: f.Name, fieldID: uint32(f.ID), typ: f.Type})
+				key := foldNone
+				if f.Type == schemagen.TypeString || f.Type == schemagen.TypeCountry {
+					k, err := foldFor(f.Collation, f.Normalize, f.Type == schemagen.TypeCountry)
+					if err != nil {
+						return nil, fmt.Errorf("필드 %s: %w", f.Name, err)
+					}
+					key = k
+				}
+				t.fields = append(t.fields, tableColumn{name: f.Name, fieldID: uint32(f.ID), typ: f.Type, key: key})
 			}
 		}
 		sort.Slice(t.fields, func(i, j int) bool { return t.fields[i].fieldID < t.fields[j].fieldID })
@@ -69,7 +85,13 @@ func buildTables() map[string]*table {
 		for _, c := range t.fields {
 			names = append(names, c.name)
 		}
+		for _, c := range t.fields {
+			if c.key != foldNone {
+				names = append(names, c.name+keySuffix)
+			}
+		}
 		names = append(names, deviceMapColumns...)
+		names = append(names, deviceKeyColumns...)
 		names = append(names, tailColumns...)
 		quoted := make([]string, len(names))
 		for i, n := range names {
@@ -78,13 +100,16 @@ func buildTables() map[string]*table {
 		t.insertColumns = strings.Join(quoted, ", ")
 		tables[m.Category] = t
 	}
-	return tables
+	return tables, nil
 }
 
 // deviceColumn은 장비 고유 field_id 하나의 뜻이다. raw면 dev_raw에, 아니면 값 타입의 Map에 넣는다.
 type deviceColumn struct {
-	name []byte // Map 키 = 칸 이름 (columns.json device_map: 키는 칸 이름)
+	// name은 Map 키 = 칸의 질의 이름(columns.json device_fields[].query_name). 공통·카테고리·헤더 이름과 겹치는
+	// 칸은 "dev.<원래 이름>"이다(A5). 원래 이름(source_name)은 파싱 키라 저장에 쓰지 않는다.
+	name []byte
 	raw  bool
+	key  fold // 문자열·문자열 목록 값의 비교 키 방식
 }
 
 // moduleLayout은 모듈 하나의 저장 정보다. 장비 고유 field_id는 모듈마다 연속 블록이라
@@ -125,8 +150,17 @@ func buildLayouts(tables map[string]*table) (map[uint32]*moduleLayout, error) {
 		}
 		l := &moduleLayout{table: t, base: lo, devices: make([]deviceColumn, hi-lo+1)}
 		for _, c := range cols {
-			l.devices[uint32(c.FieldID)-lo] = deviceColumn{name: []byte(c.Name)}
-			l.devices[uint32(c.RawFieldID)-lo] = deviceColumn{name: []byte(c.Name), raw: true}
+			key := foldNone
+			// 매핑된 칸은 장비 고유 이름으로 질의되지 않는다(공통 필드로 옮겨진다). 비교 키를 두지 않는다(F9와 같다).
+			if !c.Mapped && (c.Type == schemagen.TypeString || c.Type == schemagen.TypeCountry || c.Type == schemagen.TypeStringList) {
+				k, err := foldFor(c.Collation, c.Normalize, c.Type == schemagen.TypeCountry)
+				if err != nil {
+					return nil, fmt.Errorf("모듈 %s 칸 %s: %w", m.Key, c.QueryName, err)
+				}
+				key = k
+			}
+			l.devices[uint32(c.FieldID)-lo] = deviceColumn{name: []byte(c.QueryName), key: key}
+			l.devices[uint32(c.RawFieldID)-lo] = deviceColumn{name: []byte(c.QueryName), raw: true}
 		}
 		out[uint32(m.ID)] = l
 	}

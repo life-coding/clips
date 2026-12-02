@@ -14,3 +14,4 @@ export * from './QueryMetaBar.tsx';
 export * from './TimeRangePicker.tsx';
 export * from './PipelineFlow.tsx';
 export * from './charts.tsx';
+export * from './StackedHistogram.tsx';

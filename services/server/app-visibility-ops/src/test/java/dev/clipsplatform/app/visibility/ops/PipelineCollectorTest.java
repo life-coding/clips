@@ -7,16 +7,23 @@ import static dev.clipsplatform.app.visibility.ops.OpsFixture.json;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.target;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import java.net.ConnectException;
+import java.net.URI;
+import java.net.http.HttpConnectTimeoutException;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.stream.Collectors;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -145,10 +152,33 @@ class PipelineCollectorTest {
             JsonObject snapshot = api.collectNow().body();
             long tookMillis = Duration.ofNanos(System.nanoTime() - started).toMillis();
 
+            // 요청 timeout과 기다림 상한(둘 다 200ms) 중 어느 쪽이 먼저 끝나도 같은 결과여야 한다. 예전에는 요청
+            // timeout이 먼저 끝나면 "연결하지 못했다"가 되어 CI에서 가끔 실패했다(BoundedHttp.timedOut).
             assertEquals("\"unreachable\"", json(snapshot, "/processes/1/status"));
-            assertTrue(json(snapshot, "/processes/1/scrape_error").contains("시간 상한"));
+            assertEquals("\"시간 상한(200ms) 안에 응답하지 않았다\"", json(snapshot, "/processes/1/scrape_error"));
+            // 2초의 근거: 상한에서 끊으면 ≈200ms, 대상에 묶이면 ≥5초(대상의 지연)다. 둘 사이 가운데쯤에 두어 CI의
+            // 스레드 일정 지연(수백 ms)에는 흔들리지 않고, 대상을 기다리는 회귀는 반드시 잡는다.
             assertTrue(tookMillis < 2_000, "수집이 늦은 대상에 묶였다: " + tookMillis + "ms");
         }
+    }
+
+    @Test
+    @DisplayName("요청 자체의 timeout으로 끝난 실패도 시간 상한으로 분류된다 — 두 타이머의 순서에 결과가 달려 있지 않다")
+    void requestTimeoutIsClassifiedAsTimeLimit() throws Exception {
+        // 기다림 상한 없이 future를 끝까지 기다려, 요청 timeout이 먼저 끝나는 경로를 항상 탄다(순서 경쟁 없음).
+        FakeProcess.Reply slow = new FakeProcess.Reply(200, "application/json",
+                OpsFixture.storeLucene(Instant.now()), Duration.ofSeconds(5));
+        try (FakeProcess lucene = new FakeProcess(PipelineCollector.METRICS_PATH, slow);
+                BoundedHttp http = new BoundedHttp(Duration.ofSeconds(5))) {
+            CompletableFuture<?> call = http.send(BoundedHttp.get(
+                    URI.create(lucene.baseUrl() + PipelineCollector.METRICS_PATH), Duration.ofMillis(100), "t"));
+            ExecutionException failure = assertThrows(ExecutionException.class, call::get);
+            assertTrue(BoundedHttp.timedOut(failure.getCause()), String.valueOf(failure.getCause()));
+        }
+        assertTrue(BoundedHttp.timedOut(new CompletionException(new HttpConnectTimeoutException("connect"))));
+        assertFalse(BoundedHttp.timedOut(new ConnectException("refused")));
+        assertFalse(BoundedHttp.timedOut(new BoundedHttp.TooLargeException(1)));
+        assertFalse(BoundedHttp.timedOut(null));
     }
 
     @Test

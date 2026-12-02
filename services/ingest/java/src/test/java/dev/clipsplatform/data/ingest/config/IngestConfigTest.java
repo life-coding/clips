@@ -26,6 +26,28 @@ class IngestConfigTest {
         assertEquals(Duration.ofMinutes(5), c.ingest().tcpIdleTimeout());
         assertEquals(8L << 20, c.ingest().httpMaxRequestBytes());
         assertEquals("192.0.2.10", c.devices().get(0).addr());
+        assertEquals("127.0.0.1:9102", c.ingest().metricsAddr());
+        assertEquals(32, c.ingest().listenersMax());
+    }
+
+    @Test
+    void defaultsForSideBySideSpike() {
+        // ingest-go(9101)와 함께 띄울 때 겹치지 않는 권고값 (ops-metrics.yaml "프로세스 구분과 지표 포트").
+        IngestSettings d = IngestConfig.parse("{}").ingest();
+        assertEquals("127.0.0.1:9102", d.metricsAddr());
+        assertEquals(32, d.listenersMax());
+    }
+
+    @Test
+    void listenerCountLimit() {
+        String two = "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 5514, \"device_type\": \"XTG\"},"
+                + "{\"id\": \"b\", \"protocol\": \"tcp\", \"port\": 5514, \"device_type\": \"XTG\"}";
+        assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(
+                "{\"settings\": {\"data.ingest.listeners.max\": \"1\"}, \"listeners\": [" + two + "]}"));
+        assertEquals(2, IngestConfig.parse(
+                "{\"settings\": {\"data.ingest.listeners.max\": \"2\"}, \"listeners\": [" + two + "]}").listeners().size());
+        assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(
+                "{\"settings\": {\"data.ingest.listeners.max\": \"0\"}}"));
     }
 
     @Test

@@ -12,6 +12,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
 import java.util.List;
@@ -50,6 +51,27 @@ final class BoundedHttp implements AutoCloseable {
     /** GET 요청을 만든다. */
     static HttpRequest get(URI uri, Duration timeout, String requestId) {
         return HttpRequest.newBuilder(uri).timeout(timeout).header("X-Request-Id", requestId).GET().build();
+    }
+
+    /**
+     * 실패 원인이 요청 자체의 시간 상한(연결 또는 응답 머리)인지.
+     *
+     * <p>왜 따로 보나: 요청 timeout과 호출자의 기다림 상한은 같은 길이다. 어느 타이머가 먼저 끝나는지는 스레드 일정에 달려
+     * 있어서(부하가 큰 CI에서 자주 뒤집힌다), 요청 timeout이 먼저 끝나면 future는 {@link HttpTimeoutException}으로
+     * 실패한다. 그것을 "연결하지 못했다"로 알리면 같은 상황이 실행마다 다른 이유로 보인다. 두 경로를 같은 결과로 묶는다.
+     *
+     * @param cause {@code ExecutionException}의 원인. null이면 false
+     */
+    static boolean timedOut(Throwable cause) {
+        // CompletableFuture.get은 CompletionException 한 겹을 벗기지만, 비동기 단계가 더 감싼 경우를 대비해 몇 겹 본다.
+        Throwable current = cause;
+        for (int depth = 0; current != null && depth < 4; depth++) {
+            if (current instanceof HttpTimeoutException) {
+                return true;
+            }
+            current = current.getCause();
+        }
+        return false;
     }
 
     @Override

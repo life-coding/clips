@@ -181,13 +181,16 @@ final class PipelineCollector implements AutoCloseable {
             response = call.get(Math.max(0, deadline - System.nanoTime()), TimeUnit.NANOSECONDS);
         } catch (TimeoutException e) {
             call.cancel(true);
-            return Scrape.failed(target, Scrape.Status.UNREACHABLE,
-                    "시간 상한(" + settings.scrapeTimeout().toMillis() + "ms) 안에 응답하지 않았다");
+            return timedOut(target);
         } catch (InterruptedException e) {
             call.cancel(true);
             Thread.currentThread().interrupt();
             return Scrape.failed(target, Scrape.Status.UNREACHABLE, "수집이 중단되었다");
         } catch (ExecutionException e) {
+            // 요청 자체의 timeout이 기다림 상한보다 먼저 끝난 경우다(같은 길이라 순서는 일정에 달렸다). 같은 결과로 알린다.
+            if (BoundedHttp.timedOut(e.getCause())) {
+                return timedOut(target);
+            }
             // 연결 거절·끊김·본문 상한 초과. 원인 메시지는 담지 않는다(주소·내부 정보가 섞일 수 있다).
             return e.getCause() instanceof BoundedHttp.TooLargeException
                     ? Scrape.failed(target, Scrape.Status.ERROR, "응답이 크기 상한(" + BoundedHttp.MAX_RESPONSE_BYTES
@@ -198,6 +201,11 @@ final class PipelineCollector implements AutoCloseable {
             return Scrape.failed(target, Scrape.Status.ERROR, "HTTP " + response.statusCode() + " 응답이다");
         }
         return interpret(target, response.body());
+    }
+
+    private Scrape timedOut(ScrapeTarget target) {
+        return Scrape.failed(target, Scrape.Status.UNREACHABLE,
+                "시간 상한(" + settings.scrapeTimeout().toMillis() + "ms) 안에 응답하지 않았다");
     }
 
     /** 응답 본문 → 수집 결과. 해석할 수 없으면 {@code error}, 오래되었으면 {@code stale}. */

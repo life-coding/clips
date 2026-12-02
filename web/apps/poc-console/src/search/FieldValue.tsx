@@ -1,0 +1,49 @@
+/**
+ * 로그 값 한 칸 — 결과 표·상세 패널·값 팝오버·칩이 같은 규칙으로 그린다 (docs/ui/search.md §3.4·§3.7).
+ *
+ * - 값은 적대적 입력이다. `sanitizeCell`을 거친 글자만 React 텍스트로 넣는다(HTML로 해석하지 않는다).
+ * - `null`·`undefined`는 "값 없음"이라 "—"로 그린다. 빈 칸이나 0으로 그리지 않는다.
+ * - 코드값 필드(`label_dictionary`)는 사전 라벨을 보이고 원래 코드는 툴팁에 둔다. 사전에 없으면 코드 그대로다.
+ * - `severity`·`action`은 색 배지다(§3.7).
+ */
+import { StatusBadge, sanitizeCell } from '@web/design-system';
+import type { FieldDescriptor } from '@web/api-client';
+import { actionTone, labelOf, severityTone, type DictionaryMap } from './catalog.ts';
+
+/** 값의 표시 글자. 라벨이 있으면 라벨, 없으면 다듬은 원래 값. `null`이면 값 없음. */
+export function displayText(
+  field: Pick<FieldDescriptor, 'label_dictionary'> | undefined,
+  value: unknown,
+  dictionaries: DictionaryMap,
+): { readonly text: string | null; readonly code: string | null } {
+  const raw = sanitizeCell(value);
+  if (raw === null) return { text: null, code: null };
+  const dictionaryName = field?.label_dictionary;
+  if (dictionaryName != null) {
+    const label = labelOf(dictionaries.get(dictionaryName), value);
+    if (label !== null) return { text: sanitizeCell(label), code: raw };
+  }
+  return { text: raw, code: null };
+}
+
+export interface FieldValueProps {
+  readonly name: string;
+  readonly field: FieldDescriptor | undefined;
+  readonly value: unknown;
+  readonly dictionaries: DictionaryMap;
+}
+
+export function FieldValue({ name, field, value, dictionaries }: FieldValueProps) {
+  const { text, code } = displayText(field, value, dictionaries);
+  if (text === null) {
+    return (
+      <span className="ds-nodata" title="값이 없다 (0이나 빈 문자열과 다르다)">
+        —
+      </span>
+    );
+  }
+  const title = code === null ? text : `${text} (코드 ${code})`;
+  if (name === 'severity') return <StatusBadge tone={severityTone(value)} label={text} title={title} />;
+  if (name === 'action') return <StatusBadge tone={actionTone(value)} label={text} title={title} />;
+  return <span title={title}>{text}</span>;
+}

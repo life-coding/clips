@@ -120,25 +120,39 @@ class StorageLayoutTest {
     }
 
     @Test
-    void shadowedNamesAreDeviceColumnsThatCollideWithModelColumns() {
+    void deviceQueryNamesNeverCollideWithColumns() {
+        // A5: 겹치던 칸은 dev.<이름>이다. Map 키(질의 이름)가 컬럼 이름과 같으면 이름 하나가 두 자리를 가리킨다.
         for (Table table : layout.tables()) {
-            Set<String> expected = new TreeSet<>();
             for (Modules.Module module : Modules.MODULES) {
                 if (!module.category().equals(table.category())) {
                     continue;
                 }
                 for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-                    boolean modelColumn = table.column(column.name())
-                            .filter(c -> c.source() == Source.HEADER || c.source() == Source.FIELD
-                                    || c.source() == Source.ALIAS)
-                            .isPresent();
-                    if (!column.mapped() && modelColumn) {
-                        expected.add(column.name());
-                    }
+                    assertTrue(table.column(column.queryName()).isEmpty(), column.queryName());
                 }
             }
-            assertEquals(expected, table.shadowedDeviceNames(), table.name());
         }
+    }
+
+    @Test
+    void keyColumnsExistExactlyForNonIdentityTextFields() {
+        for (Table table : layout.tables()) {
+            for (StoredColumn column : table.columns()) {
+                if (column.source() != Source.FIELD) {
+                    continue;
+                }
+                FieldMeta meta = FieldIds.metaById(column.fieldId()).orElseThrow();
+                boolean text = meta.type() == FieldIds.FieldType.STRING || meta.type() == FieldIds.FieldType.COUNTRY;
+                boolean expected = text && !EqualityKeys.rule(meta.name())
+                        .identity(EqualityKeys.valueType(meta.type()));
+                assertEquals(expected, table.keyColumn(column.name()).isPresent(), table.name() + "." + column.name());
+            }
+        }
+        // 식별자(cs)는 키가 없어 bloom 인덱스를 값 그대로 쓴다. 국가(cs + upper_ascii)와 ci 문자열은 키가 있다.
+        Table traffic = layout.tableForCategory("traffic").orElseThrow();
+        assertTrue(traffic.keyColumn("session_id").isEmpty());
+        assertTrue(traffic.keyColumn("src_country").isPresent());
+        assertTrue(traffic.keyColumn("action").isPresent());
     }
 
     @Test

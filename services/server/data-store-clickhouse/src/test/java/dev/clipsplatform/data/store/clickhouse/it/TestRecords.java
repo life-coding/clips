@@ -14,6 +14,9 @@ import dev.clipsplatform.data.store.RecordBatch;
 import dev.clipsplatform.data.store.StoredRecord;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -23,6 +26,8 @@ import java.util.Random;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 같은 데이터를 두 모양으로 만든다: Journal 레코드(writer에 넣을 것)와 {@link MemoryRecord}(기준 구현에 넣을 것).
@@ -33,9 +38,30 @@ import java.util.TreeSet;
  */
 public final class TestRecords {
 
-    /** 기준 구현의 시간 축과 맞춘 시작 시각. 예제 시간 범위가 2026-11-01 ~ 12-01이다. */
-    static final Instant START = Instant.parse("2026-11-01T00:00:00Z");
-    static final Instant END = Instant.parse("2026-12-01T00:00:00Z");
+    /**
+     * 날짜 이동(일). spec/ir/examples와 테스트 질의는 2026-11-01 ~ 12-01을 쓴다. 고정 날짜로 데이터를 넣으면 시간이
+     * 지나 보관 기간(TTL: 원본 90~180일, 1분 롤업 30일)을 넘은 파트가 지워져 결과가 줄어든다. 그래서 데이터와 질의를
+     * 모두 "오늘(UTC) 자정 = 2026-12-01"이 되게 같은 일 수만큼 옮긴다. 일 단위라 롤업 버킷 정렬은 그대로다.
+     */
+    static final long SHIFT_DAYS = ChronoUnit.DAYS.between(LocalDate.of(2026, 12, 1), LocalDate.now(ZoneOffset.UTC));
+    static final Instant START = at("2026-11-01T00:00:00Z");
+    static final Instant END = at("2026-12-01T00:00:00Z");
+    private static final Pattern DATE = Pattern.compile("\\b(20\\d{2}-\\d{2}-\\d{2})(?=[T \"'])");
+
+    /** 예제 기준 시각을 실행 시점 기준으로 옮긴다. */
+    static Instant at(String iso) {
+        return Instant.parse(iso).plus(SHIFT_DAYS, ChronoUnit.DAYS);
+    }
+
+    /** 질의 JSON·SQL 안의 날짜(YYYY-MM-DD)를 모두 같은 일 수만큼 옮긴다. */
+    static String shift(String text) {
+        Matcher m = DATE.matcher(text);
+        StringBuilder out = new StringBuilder();
+        while (m.find()) {
+            m.appendReplacement(out, LocalDate.parse(m.group(1)).plusDays(SHIFT_DAYS).toString());
+        }
+        return m.appendTail(out).toString();
+    }
     static final String SESSION = "0f3a9c21-7b64-4e88-9a0d-5c1e2f7b8a44";
     /** 다른 테넌트. 대조 질의는 테넌트 0으로만 돌므로 이 행이 보이면 격리가 깨진 것이다. */
     static final int OTHER_TENANT = 7;
@@ -266,11 +292,11 @@ public final class TestRecords {
         }
         int added = 0;
         for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-            // 가려지는 이름(공통 필드와 같은 이름)은 대조가 모호하므로 넣지 않는다. 목록 필드는 언제나 넣는다.
+            // dev.<이름> 칸(A5)과 목록 필드는 언제나 넣는다. 나머지는 모듈마다 몇 개만.
             boolean list = column.type() == FieldIds.FieldType.STRING_LIST
                     || column.type() == FieldIds.FieldType.INT64_LIST;
-            if (column.mapped() || modelNames.contains(column.name())
-                    || added >= 4 && !column.name().equals("reason") && !list) {
+            if (column.mapped() || modelNames.contains(column.queryName())
+                    || added >= 4 && !column.name().equals("reason") && !column.queryName().startsWith("dev.") && !list) {
                 continue;
             }
             Object value = switch (column.type()) {
@@ -324,7 +350,8 @@ public final class TestRecords {
             } else {
                 Parsers.Column column = Parsers.columnsOf(rec.module()).stream()
                         .filter(c -> c.fieldId() == field.getKey()).findFirst().orElseThrow();
-                fields.put(column.name(), value(column.type(), field.getValue()));
+                // 장비 값은 질의 이름(A5, 겹치는 칸은 dev.<이름>)으로 담는다 — 기준 구현의 규칙과 같다.
+                fields.put(column.queryName(), value(column.type(), field.getValue()));
             }
         }
         return new MemoryRecord(rec.tenant(), rec.site(), fields, Optional.of(rec.raw()));

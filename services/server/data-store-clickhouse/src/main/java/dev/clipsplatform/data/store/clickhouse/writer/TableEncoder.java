@@ -5,7 +5,10 @@ import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
 import dev.clipsplatform.data.store.FieldCursor;
 import dev.clipsplatform.data.store.FieldType;
 import dev.clipsplatform.data.store.StoredRecord;
+import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
+import dev.clipsplatform.data.store.clickhouse.ddl.EqualityKeys;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
 import dev.clipsplatform.data.store.clickhouse.ddl.StoredColumn;
 import dev.clipsplatform.data.store.clickhouse.http.RowBinaryBuffer;
@@ -41,6 +44,9 @@ final class TableEncoder {
     /** field_id → FIELD 컬럼의 슬롯 번호. 없으면 -1. 공통·카테고리 field_id는 {@link DeviceFields#DEVICE_FROM} 아래다. */
     private final int[] slotByFieldId;
     private final FieldIds.FieldType[] slotTypes;
+    /** 슬롯의 비교 키 규칙. 키 컬럼이 없으면 {@code null}. */
+    private final StringEquality[] slotRules;
+    private final EqualityKeys.Fold[] slotFolds;
     private final long maxFutureSkewMicros;
     private final long retentionMicros;
 
@@ -48,6 +54,13 @@ final class TableEncoder {
     private final RowBinaryBuffer scratch = new RowBinaryBuffer(4096);
     private final int[] slotStart;
     private final int[] slotEnd;
+    /** 비교 키(값과 다를 때만). 없으면 -1. */
+    private final int[] keyStart;
+    private final int[] keyEnd;
+    private final RowBinaryBuffer strKeyMap = new RowBinaryBuffer(256);
+    private int strKeyCount;
+    private final RowBinaryBuffer strListKeyMap = new RowBinaryBuffer(256);
+    private int strListKeyCount;
     private final RowBinaryBuffer[] maps = new RowBinaryBuffer[DeviceMap.values().length];
     private final int[] mapCounts = new int[DeviceMap.values().length];
     private final RowBinaryBuffer rawMap = new RowBinaryBuffer(256);
@@ -69,16 +82,26 @@ final class TableEncoder {
         this.slotByFieldId = new int[DeviceFields.DEVICE_FROM];
         Arrays.fill(slotByFieldId, -1);
         List<FieldIds.FieldType> types = new ArrayList<>();
+        List<StringEquality> rules = new ArrayList<>();
+        List<EqualityKeys.Fold> folds = new ArrayList<>();
         for (StoredColumn column : insertable) {
             if (column.source() == StoredColumn.Source.FIELD) {
                 FieldMeta meta = FieldIds.metaById(column.fieldId()).orElseThrow();
                 slotByFieldId[column.fieldId()] = types.size();
                 types.add(meta.type());
+                boolean keyed = table.keyColumn(column.name()).isPresent();
+                StringEquality rule = EqualityKeys.rule(meta.name());
+                rules.add(keyed ? rule : null);
+                folds.add(keyed ? EqualityKeys.fold(rule, EqualityKeys.valueType(meta.type())) : EqualityKeys.Fold.NONE);
             }
         }
         this.slotTypes = types.toArray(new FieldIds.FieldType[0]);
+        this.slotRules = rules.toArray(new StringEquality[0]);
+        this.slotFolds = folds.toArray(new EqualityKeys.Fold[0]);
         this.slotStart = new int[slotTypes.length];
         this.slotEnd = new int[slotTypes.length];
+        this.keyStart = new int[slotTypes.length];
+        this.keyEnd = new int[slotTypes.length];
         for (int i = 0; i < maps.length; i++) {
             maps[i] = new RowBinaryBuffer(1024);
         }
@@ -141,6 +164,21 @@ final class TableEncoder {
                     rows.writeVarUInt(mapCounts[map]);
                     rows.append(maps[map], 0, maps[map].length());
                 }
+                case FIELD_KEY -> {
+                    int slot = slotByFieldId[column.fieldId()];
+                    if (keyStart[slot] < 0) {
+                        rows.writeNull();
+                    } else {
+                        rows.notNull();
+                        rows.append(scratch, keyStart[slot], keyEnd[slot]);
+                    }
+                }
+                case DEVICE_KEY_MAP -> {
+                    boolean list = column.name().equals(DeviceMap.STR_LIST_KEY_COLUMN);
+                    RowBinaryBuffer keys = list ? strListKeyMap : strKeyMap;
+                    rows.writeVarUInt(list ? strListKeyCount : strKeyCount);
+                    rows.append(keys, 0, keys.length());
+                }
                 case DEVICE_RAW_MAP -> {
                     rows.writeVarUInt(rawMapCount);
                     rows.append(rawMap, 0, rawMap.length());
@@ -180,6 +218,11 @@ final class TableEncoder {
     private String collect(StoredRecord record) {
         scratch.reset();
         Arrays.fill(slotStart, -1);
+        Arrays.fill(keyStart, -1);
+        strKeyMap.reset();
+        strKeyCount = 0;
+        strListKeyMap.reset();
+        strListKeyCount = 0;
         for (int i = 0; i < maps.length; i++) {
             maps[i].reset();
             mapCounts[i] = 0;
@@ -213,6 +256,15 @@ final class TableEncoder {
         slotStart[slot] = scratch.length();
         String reason = writeValue(scratch, slotTypes[slot], field);
         slotEnd[slot] = scratch.length();
+        if (reason == null && slotRules[slot] != null) {
+            String key = EqualityKeys.keyIfDifferent(slotRules[slot], slotFolds[slot],
+                    EqualityKeys.valueType(slotTypes[slot]), field.stringValue());
+            if (key != null) {
+                keyStart[slot] = scratch.length();
+                scratch.writeString(key);
+                keyEnd[slot] = scratch.length();
+            }
+        }
         return reason;
     }
 
@@ -240,7 +292,45 @@ final class TableEncoder {
             return reason;
         }
         mapCounts[map]++;
+        writeDeviceKey(slot, field);
         return null;
+    }
+
+    /** 장비 문자열·문자열 목록의 비교 키를 키 Map에 넣는다(값과 다를 때만). */
+    private void writeDeviceKey(DeviceFields.Slot slot, FieldCursor field) {
+        if (slot.fold() == EqualityKeys.Fold.NONE) {
+            return;
+        }
+        if (field.type() == FieldType.STRING) {
+            String key = EqualityKeys.keyIfDifferent(slot.rule(), slot.fold(), slot.valueType(), field.stringValue());
+            if (key != null) {
+                strKeyMap.writeString(slot.name());
+                strKeyMap.writeString(key);
+                strKeyCount++;
+            }
+            return;
+        }
+        if (field.type() != FieldType.STRING_LIST) {
+            return;
+        }
+        // 목록: 원소 하나라도 키가 다르면 원소 전체의 키 목록을 넣는다. 질의는 그 칸의 키 목록 또는 값 목록 하나를 본다.
+        int n = field.stringListSize();
+        boolean differs = false;
+        for (int i = 0; i < n && !differs; i++) {
+            differs = EqualityKeys.keyIfDifferent(slot.rule(), slot.fold(), FieldValueType.STRING,
+                    field.stringListValue(i)) != null;
+        }
+        if (!differs) {
+            return;
+        }
+        strListKeyMap.writeString(slot.name());
+        strListKeyMap.writeVarUInt(n);
+        for (int i = 0; i < n; i++) {
+            CharSequence value = field.stringListValue(i);
+            String key = EqualityKeys.keyIfDifferent(slot.rule(), slot.fold(), FieldValueType.STRING, value);
+            strListKeyMap.writeString(key != null ? key : value);
+        }
+        strListKeyCount++;
     }
 
     /** 표준 타입에 맞는 Journal 값을 RowBinary로 쓴다(Nullable 표지 없이). */

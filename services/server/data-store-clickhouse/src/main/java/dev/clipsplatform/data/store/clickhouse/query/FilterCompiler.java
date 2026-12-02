@@ -130,13 +130,46 @@ final class FilterCompiler {
     /** 같은가. 타입 조합이 비교되지 않으면 빈 값(= 거짓). */
     private Optional<String> equality(Location loc, Literal literal) {
         FieldValueType type = loc.type();
-        String v = value(loc);
         return switch (literal.type()) {
             case STRING -> switch (type) {
-                case STRING -> Optional.of(v + " = " + params.add("String", literal.stringValue()));
-                case STRING_LIST -> Optional.of("has(" + v + ", " + params.add("String", literal.stringValue()) + ")");
+                case STRING -> Optional.of(keyed(loc) + " = " + literalKey(loc, literal));
+                case STRING_LIST -> Optional.of("has(" + keyed(loc) + ", " + literalKey(loc, literal) + ")");
                 default -> Optional.empty();
             };
+            case COUNTRY -> type == FieldValueType.COUNTRY
+                    ? Optional.of(keyed(loc) + " = " + literalKey(loc, literal))
+                    : Optional.empty();
+            default -> nonText(loc, literal);
+        };
+    }
+
+    /**
+     * 문자열 같음의 왼쪽: 저장된 비교 키, 없으면 값(키가 값과 같아 저장하지 않았다). {@code EqualityKeys}·H5.
+     * 키가 없는 필드(cs, 정규화 없음)는 값 그대로라 bloom 인덱스가 그대로 쓰인다.
+     */
+    private String keyed(Location loc) {
+        if (loc.keyColumn() == null) {
+            return value(loc);
+        }
+        String key = "`" + loc.keyColumn() + "`";
+        if (!loc.isMap()) {
+            return "ifNull(" + key + ", `" + loc.column() + "`)";
+        }
+        String name = params.add("String", loc.key());
+        return "if(mapContains(" + key + ", " + name + "), " + key + "[" + name + "], `" + loc.column() + "`["
+                + name + "])";
+    }
+
+    /** 리터럴의 비교 키. 저장 쪽과 같은 함수(StringEquality)로 접는다. */
+    private String literalKey(Location loc, Literal literal) {
+        return params.add("String", loc.rule().key(loc.type(), literal.stringValue()));
+    }
+
+    private Optional<String> nonText(Location loc, Literal literal) {
+        FieldValueType type = loc.type();
+        String v = value(loc);
+        return switch (literal.type()) {
+            case STRING, COUNTRY -> throw new IllegalStateException("문자열은 equality가 다룬다");
             case INT64 -> switch (type) {
                 case INT32, INT64 -> Optional.of(v + " = " + params.add("Int64", Long.toString(literal.longValue())));
                 case DOUBLE -> Optional.of(v + " = " + params.add("Float64", Double.toString(literal.longValue())));
@@ -153,9 +186,6 @@ final class FilterCompiler {
                     ? Optional.of(v + " = " + params.add("Bool", Boolean.toString(literal.boolValue())))
                     : Optional.empty();
             case IP -> type == FieldValueType.IP ? Optional.of(v + " = " + ip(literal.ipValue())) : Optional.empty();
-            case COUNTRY -> type == FieldValueType.COUNTRY
-                    ? Optional.of(v + " = " + params.add("String", literal.stringValue()))
-                    : Optional.empty();
             case TIMESTAMP -> type == FieldValueType.TIMESTAMP
                     ? Optional.of(v + " = " + timestamp(literal))
                     : Optional.empty();
