@@ -24,9 +24,12 @@ import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.DisplayName;
@@ -50,7 +53,29 @@ class StreamingApiTest {
         assertEquals(200, sink.status);
         assertEquals(buffered.contentType(), sink.contentType);
         assertEquals(buffered.headers(), sink.headers);
-        assertEquals(ApiFixture.parse(buffered.body()).toJson(), ApiFixture.parse(sink.body.toString()).toJson());
+        // took_ms·store_took_ms는 실행마다 재는 시간이라 두 번 실행하면 다를 수 있다(CI에서 가끔 1ms 차이로 실패했다).
+        // 그 두 칸만 비교에서 빼고 나머지 본문은 통째로 같아야 한다. 측정값 칸이 있는지는 따로 확인한다.
+        JsonObject bufferedBody = ApiFixture.parse(buffered.body());
+        JsonObject streamedBody = ApiFixture.parse(sink.body.toString());
+        assertTrue(meta(bufferedBody).has("took_ms"));
+        assertTrue(meta(streamedBody).has("took_ms"));
+        assertEquals(meta(bufferedBody).has("store_took_ms"), meta(streamedBody).has("store_took_ms"));
+        assertEquals(withoutMeasuredTimes(bufferedBody).toJson(), withoutMeasuredTimes(streamedBody).toJson());
+    }
+
+    /** 실행마다 달라지는 측정값 칸(data-query.yaml SearchMeta). */
+    private static final List<String> MEASURED_TIMES = List.of("took_ms", "store_took_ms");
+
+    private static JsonObject meta(JsonObject body) {
+        return (JsonObject) body.find("meta").orElseThrow();
+    }
+
+    private static JsonObject withoutMeasuredTimes(JsonObject body) {
+        Map<String, Json> meta = new LinkedHashMap<>(meta(body).members());
+        MEASURED_TIMES.forEach(meta::remove);
+        Map<String, Json> members = new LinkedHashMap<>(body.members());
+        members.put("meta", new JsonObject(meta));
+        return new JsonObject(members);
     }
 
     @Test
