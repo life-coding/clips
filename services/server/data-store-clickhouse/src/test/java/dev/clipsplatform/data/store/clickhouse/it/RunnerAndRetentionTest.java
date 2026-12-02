@@ -57,8 +57,7 @@ class RunnerAndRetentionTest {
     /**
      * C3의 공유 저널 픽스처(Go writer가 쓴 12건)를 런너로 흘린다. 픽스처 레코드는 런너 시나리오용이라 field_id가 스키마와
      * 맞지 않는다 — 그래서 저장되지 않고 <b>거절로</b> 지나가야 한다(조용히 버리지 않는다). 런너는 거절까지 포함한
-     * 지속 위치(12)를 커밋한다. 스키마에 맞는 저널로 insert → 조회 왕복은 Java Journal writer(C4)가 생기면 이 테스트에
-     * 더한다. 지금 그 왕복은 같은 write() 경로로 ClickHouseRoundTripTest가 본다.
+     * 지속 위치(12)를 커밋한다. 스키마에 맞는 저널로 하는 insert → 조회 왕복은 JournalRoundTripTest가 본다.
      */
     @Test
     void runnerCommitsThroughRejectedFixtureRecords() throws Exception {

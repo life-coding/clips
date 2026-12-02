@@ -52,7 +52,6 @@ final class TableEncoder {
     private final int[] mapCounts = new int[DeviceMap.values().length];
     private final RowBinaryBuffer rawMap = new RowBinaryBuffer(256);
     private int rawMapCount;
-    private int listFieldsDropped;
 
     /** 이 테이블의 배치 버퍼. */
     final RowBinaryBuffer rows = new RowBinaryBuffer(1 << 20);
@@ -102,13 +101,6 @@ final class TableEncoder {
         rowCount = 0;
         firstOffset = -1;
         lastOffset = -1;
-    }
-
-    /** 지난 {@link #encode} 이후 읽지 못해 버린 목록 필드 수를 돌려주고 0으로 되돌린다. */
-    int takeListFieldsDropped() {
-        int n = listFieldsDropped;
-        listFieldsDropped = 0;
-        return n;
     }
 
     /**
@@ -238,12 +230,6 @@ final class TableEncoder {
             rawMapCount++;
             return null;
         }
-        if (field.type() == FieldType.STRING_LIST || field.type() == FieldType.INT64_LIST) {
-            // Java FieldCursor v0에는 목록 값 접근자가 없다(C3 R3, spec 보강 필요). 값을 읽을 수 없으므로 이 필드만
-            // 빼고 지표에 센다. 레코드 전체를 거절하는 것보다 잃는 것이 적다.
-            listFieldsDropped++;
-            return null;
-        }
         int map = slot.map().ordinal();
         RowBinaryBuffer out = maps[map];
         int mark = out.length();
@@ -309,8 +295,26 @@ final class TableEncoder {
                 }
                 out.writeInt64(field.timestampMicrosValue());
             }
-            case STRING_LIST, INT64_LIST -> {
-                return FIELD_TYPE_MISMATCH;
+            // 목록 값은 FieldCursor의 크기·인덱스 접근자로 읽는다(C4). 목록 객체를 만들지 않는다.
+            case STRING_LIST -> {
+                if (actual != FieldType.STRING_LIST) {
+                    return FIELD_TYPE_MISMATCH;
+                }
+                int n = field.stringListSize();
+                out.writeVarUInt(n);
+                for (int i = 0; i < n; i++) {
+                    out.writeString(field.stringListValue(i));
+                }
+            }
+            case INT64_LIST -> {
+                if (actual != FieldType.INT64_LIST) {
+                    return FIELD_TYPE_MISMATCH;
+                }
+                int n = field.int64ListSize();
+                out.writeVarUInt(n);
+                for (int i = 0; i < n; i++) {
+                    out.writeInt64(field.int64ListValue(i));
+                }
             }
         }
         return null;

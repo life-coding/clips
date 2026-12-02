@@ -194,6 +194,26 @@ class ClickHouseRoundTripTest {
         assertTrue(actual.fromRollup().isPresent(), "롤업 사용 여부를 알려야 한다");
     }
 
+    @ParameterizedTest
+    @MethodSource("listFilters")
+    void listFieldsAreStoredAndFilterLikeInMemory(String filter) throws Exception {
+        SearchQuery query = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\",\"time_range\":{\"from\":"
+                + "\"2026-11-01T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"filter\":" + filter
+                + ",\"limit\":100000}"), "/ir");
+        Result expected = search(memory, query, ctx(TENANT));
+        Result actual = search(engine, query, ctx(TENANT));
+        assertTrue(expected.rows().size() > 0, "목록 필드가 걸리는 행이 있어야 대조가 뜻이 있다: " + filter);
+        assertEquals(expected.rows(), actual.rows(), filter);
+    }
+
+    static Stream<String> listFilters() {
+        return Stream.of(
+                "{\"op\":\"eq\",\"field\":\"cwe\",\"value\":{\"type\":\"int64\",\"value\":81}}",
+                "{\"op\":\"eq\",\"field\":\"mitre_attack\",\"value\":{\"type\":\"string\",\"value\":\"T1190:1\"}}",
+                "{\"op\":\"contains\",\"field\":\"mitre_attack\",\"value\":\"t1059:2\"}",
+                "{\"op\":\"exists\",\"field\":\"capec\"}");
+    }
+
     @Test
     void rollupIsChosenWhenItCanAnswer() throws Exception {
         AggregationQuery daily = read("stats/q08-time-series-daily.json");

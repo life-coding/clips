@@ -30,7 +30,6 @@ public final class StoreMetrics {
     private long bytesSent;
     private long rejected;
     private long duplicatesSkipped;
-    private long listFieldsDropped;
     private long retentionPartitionsDropped;
     private boolean retentionDeleteActive;
     private final long[] latencies = new long[LATENCY_SAMPLES];
@@ -45,7 +44,6 @@ public final class StoreMetrics {
             long bytesSent,
             long rejected,
             long duplicatesSkipped,
-            long listFieldsDropped,
             long retentionPartitionsDropped,
             boolean retentionDeleteActive,
             /* 표본이 없으면 -1. 0과 다르다(모르는 값을 0으로 채우지 않는다). */
@@ -72,10 +70,6 @@ public final class StoreMetrics {
         duplicatesSkipped += count;
     }
 
-    synchronized void listFieldsDropped(int count) {
-        listFieldsDropped += count;
-    }
-
     synchronized void retention(boolean active, int droppedPartitions) {
         retentionDeleteActive = active;
         retentionPartitionsDropped += droppedPartitions;
@@ -99,6 +93,6 @@ public final class StoreMetrics {
             p95 = sorted[(int) Math.min(sorted.length - 1, Math.round(0.95 * (sorted.length - 1)))];
         }
         return new Snapshot(insertsTotal, insertErrors, rowsWritten, bytesSent, rejected, duplicatesSkipped,
-                listFieldsDropped, retentionPartitionsDropped, retentionDeleteActive, p50, p95);
+                retentionPartitionsDropped, retentionDeleteActive, p50, p95);
     }
 }

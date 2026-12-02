@@ -145,7 +145,6 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         }
         rejected.clear();
         int duplicates = 0;
-        int listDropped = 0;
         List<StoredRecord> records = batch.records();
         for (int i = 0; i < records.size(); i++) {
             StoredRecord record = records.get(i);
@@ -159,7 +158,6 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                 continue;
             }
             String reason = encoder.encode(stream, record);
-            listDropped += encoder.takeListFieldsDropped();
             if (reason != null) {
                 rejected.add(new RejectedRecord(record.offset(), reason));
             }
@@ -195,7 +193,6 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         }
         metrics.rejected(rejected.size());
         metrics.duplicatesSkipped(duplicates);
-        metrics.listFieldsDropped(listDropped);
         if (existing.length > 0 && batch.nextOffset() > existing[existing.length - 1]) {
             existing = new long[0];
         }
