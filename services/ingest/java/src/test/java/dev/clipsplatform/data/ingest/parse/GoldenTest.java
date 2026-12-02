@@ -54,7 +54,7 @@ class GoldenTest {
         Catalog.ModuleDef mod = ParseTestSupport.module((String) want.get("module"));
 
         ParseTestSupport.Parsed parsed = ParseTestSupport.parse(line, mod);
-        assertFalse(parsed.outcome().failed || parsed.outcome().skipped, "거절됨: 이유 " + parsed.outcome().reason);
+        assertFalse(parsed.outcome().failed() || parsed.outcome().skipped(), "거절됨: 이유 " + parsed.outcome().reason());
         checkParsedColumns(parsed.parser(), mod, (Map<String, Object>) want.get("parsed_columns"));
 
         JournalRecordView rec = parsed.record();

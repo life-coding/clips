@@ -46,7 +46,7 @@ class MappingFailureTest {
                 .replace("stime=20190528T111400.671", "stime=20190230T111400.671");
         ParseTestSupport.Parsed r = parse(bytes(line), mod);
         JournalRecordView rec = r.record();
-        assertTrue((r.outcome().flags & RecordFlags.PARSE_PARTIAL) != 0, "변환 실패는 FLAG_PARSE_PARTIAL");
+        assertTrue((r.outcome().flags() & RecordFlags.PARSE_PARTIAL) != 0, "변환 실패는 FLAG_PARSE_PARTIAL");
         assertNull(rec.findField(FieldIds.SEVERITY), "사전에 없는 코드는 대상 필드를 비운다");
         for (Map.Entry<String, String> e : Map.of("priority", "EXTREME", "stime", "20190230T111400.671").entrySet()) {
             int col = mod.columnIndex(e.getKey()).orElseThrow();
@@ -65,7 +65,7 @@ class MappingFailureTest {
         cols[rcvd] = "1";
         ParseTestSupport.Parsed r = parse(bytes(String.join("`", cols)), mod);
         JournalRecordView rec = r.record();
-        assertTrue((r.outcome().flags & RecordFlags.PARSE_PARTIAL) != 0);
+        assertTrue((r.outcome().flags() & RecordFlags.PARSE_PARTIAL) != 0);
         assertNull(rec.findField(FieldIds.BYTES), "넘친 합계는 필드를 비운다");
         assertEquals("1", str(rec, mod.columnRawFieldId(rcvd)), "넘치게 만든 칸의 원값을 raw로 남긴다");
     }
@@ -76,8 +76,8 @@ class MappingFailureTest {
         // 월 99: 예외가 아니라 변환 실패다(D1 중 결정 ③, A4가 기준 구현에서 고친 버그).
         ParseTestSupport.Parsed r = parse(setColumn("tgIps", "date", "20249907"), mod);
         JournalRecordView rec = r.record();
-        assertFalse(r.outcome().failed);
-        assertTrue((r.outcome().flags & RecordFlags.PARSE_PARTIAL) != 0, "PARTIAL이어야 한다");
+        assertFalse(r.outcome().failed());
+        assertTrue((r.outcome().flags() & RecordFlags.PARSE_PARTIAL) != 0, "PARTIAL이어야 한다");
         assertEquals("20249907", str(rec, mod.columnRawFieldId(mod.columnIndex("date").orElseThrow())));
         assertEquals(rec.recvTimeUs(), rec.eventTimeUs(), "event_time = recv_time");
     }
@@ -88,8 +88,8 @@ class MappingFailureTest {
         long recv = 1_800_000_000_000_000L;
         Source src = new Source(mod.parser(), 0, 0, 0, 4, 0);
         ParseTestSupport.Parsed r = parse(new LineParser(CATALOG, 1 << 20), bytes("not a dpx line"), src, recv);
-        assertTrue(r.outcome().failed);
+        assertTrue(r.outcome().failed());
         assertEquals(recv, r.record().eventTimeUs(), "파싱 실패 레코드의 event_time = recv_time");
-        assertEquals(recv, r.outcome().eventTimeUs);
+        assertEquals(recv, r.outcome().eventTimeUs());
     }
 }

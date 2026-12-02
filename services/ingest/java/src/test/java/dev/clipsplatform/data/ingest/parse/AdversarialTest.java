@@ -88,13 +88,13 @@ class AdversarialTest {
         LineParser p = new LineParser(CATALOG, 1 << 20);
         ParseTestSupport.Parsed r = parse(p, line, sourceFor(mod), 1);
         if (reason == Catalog.REJECT_EMPTY_LINE) {
-            assertTrue(r.outcome().skipped && r.bytes().length == 0, "빈 줄은 레코드 없이 건너뛴다");
+            assertTrue(r.outcome().skipped() && r.bytes().length == 0, "빈 줄은 레코드 없이 건너뛴다");
             return;
         }
         JournalRecordView rec = r.record();
-        assertEquals(failed, r.outcome().failed, "failed (이유 " + r.outcome().reason + ")");
+        assertEquals(failed, r.outcome().failed(), "failed (이유 " + r.outcome().reason() + ")");
         if (failed) {
-            assertEquals(reason, r.outcome().reason, "거절 이유");
+            assertEquals(reason, r.outcome().reason(), "거절 이유");
             assertTrue(rec.hasFlag(RecordFlags.PARSE_FAILED), "FLAG_PARSE_FAILED");
             assertEquals(0, rec.fieldCount(), "실패 레코드는 raw만 담는다");
             assertEquals(0, rec.moduleId());
@@ -109,7 +109,7 @@ class AdversarialTest {
         Catalog.ModuleDef xtg = module("traffic_allow");
         byte[] line = replace(goldenLine("traffic_allow"), "`XTG`", "`X\u0000T\nG`");
         ParseTestSupport.Parsed r = parse(line, xtg);
-        assertEquals(1, r.outcome().sanitized, "지운 제어문자 1개(LF는 지우지 않는다)");
+        assertEquals(1, r.outcome().sanitized(), "지운 제어문자 1개(LF는 지우지 않는다)");
         JournalRecordView rec = r.record();
         assertEquals("XT\nG", str(rec, 100002), "host_name");
         assertArrayEquals(line, rec.rawBytes(), "raw는 손대지 않은 원문");
@@ -127,7 +127,7 @@ class AdversarialTest {
         Catalog.ModuleDef dpx = module("dpxIps");
         ParseTestSupport.Parsed r = parse(new LineParser(CATALOG, 10), goldenLine("dpxIps"), sourceFor(dpx), 1);
         JournalRecordView rec = r.record();
-        assertTrue((r.outcome().flags & RecordFlags.RAW_TRUNCATED) != 0);
+        assertTrue((r.outcome().flags() & RecordFlags.RAW_TRUNCATED) != 0);
         assertEquals(10, rec.rawLength(), "raw 상한을 넘으면 잘라서 담는다");
         assertNotEquals(0, rec.fieldCount(), "raw가 잘려도 파싱은 원문 전체로 한다");
     }
@@ -174,7 +174,7 @@ class AdversarialTest {
             }
             Catalog.ParserDef pd = CATALOG.parsers().get(rnd.nextInt(CATALOG.parsers().size()));
             ParseTestSupport.Parsed r = parse(p, line, new Source(pd, 0, 0, 0, pd.firstDeviceTypeCode(), 0), 5);
-            if (!r.outcome().skipped) {
+            if (!r.outcome().skipped()) {
                 r.record();
             }
         }

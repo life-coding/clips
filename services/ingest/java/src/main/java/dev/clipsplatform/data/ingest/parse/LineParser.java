@@ -1,6 +1,7 @@
 package dev.clipsplatform.data.ingest.parse;
 
 import dev.clipsplatform.data.schema.FieldIds;
+import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.nio.charset.StandardCharsets;
 
 /**
@@ -179,6 +180,8 @@ public final class LineParser {
      * @param recvTimeUs 수신 시각(epoch µs). event_time을 알 수 없으면 이 값이 event_time이 된다
      *                   (D1 중 결정 ②, S3)
      */
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
+            justification = "줄을 복사하지 않고 가리키는 것이 설계다(AGENTS.md §5.6). 호출 중에만 쓰고 보관하지 않는다")
     public void appendRecord(ByteSink dst, byte[] line, int off, int len, Source source, long recvTimeUs,
                              Outcome out) {
         out.clear();

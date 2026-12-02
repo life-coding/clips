@@ -17,6 +17,9 @@ dependencies {
     "implementation"(project(":schema:model"))
     // Journal writer(C4)·reader·소비자 런너(C3).
     "implementation"(project(":journal:java"))
+    // ClickHouse 저장(F9의 StoreWriter). 두 벌 만들지 않는다. data.ingest → data.store는 같은 데이터 플랫폼 계층 안에서
+    // 아래로 가는 의존이다(ADR-0001). 그 모듈의 README §1이 "store 소비자를 돌리는 프로세스(server 또는 ingest-java)"로 적었다.
+    "implementation"(project(":services:server:data-store-clickhouse"))
 
     // SpotBugs 애너테이션 (LGPL-2.1, 애너테이션만 쓰고 런타임에 들어가지 않는다). journal/java와 같은 이유로
     // 재사용 버퍼를 일부러 공유하는 자리에 이유를 붙인다.

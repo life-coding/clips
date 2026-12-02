@@ -9,22 +9,51 @@ package dev.clipsplatform.data.ingest.parse;
 public final class Outcome {
 
     /** 레코드를 쓰지 않았다(빈 줄 — 보존할 내용이 없다). */
-    public boolean skipped;
+    boolean skipped;
     /**
      * 파서가 거절했다. 레코드는 raw만 담고 FLAG_PARSE_FAILED가 선다(파싱 실패는 버리지 않는다,
      * spec/openapi/ingest.yaml "성공의 뜻").
      */
-    public boolean failed;
+    boolean failed;
     /** {@link #failed}·{@link #skipped}일 때 거절 이유({@code Catalog.REJECT_*}). */
-    public int reason;
+    int reason;
     /** 성공했을 때의 모듈. 실패·건너뜀이면 {@code null}(핫패스라 Optional을 만들지 않는다). */
-    public Catalog.ModuleDef module;
+    Catalog.ModuleDef module;
     /** 레코드의 flags. */
-    public int flags;
+    int flags;
     /** 레코드의 event_time_us. Journal writer의 appendRaw에 함께 넘긴다. */
-    public long eventTimeUs;
+    long eventTimeUs;
     /** 값에서 지운 제어문자 수. */
-    public int sanitized;
+    int sanitized;
+
+    public boolean skipped() {
+        return skipped;
+    }
+
+    public boolean failed() {
+        return failed;
+    }
+
+    public int reason() {
+        return reason;
+    }
+
+    /** 성공했을 때의 모듈. 실패·건너뜀이면 null(핫패스라 Optional을 만들지 않는다). */
+    public Catalog.ModuleDef module() {
+        return module;
+    }
+
+    public int flags() {
+        return flags;
+    }
+
+    public long eventTimeUs() {
+        return eventTimeUs;
+    }
+
+    public int sanitized() {
+        return sanitized;
+    }
 
     void clear() {
         skipped = false;
