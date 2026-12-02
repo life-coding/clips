@@ -390,8 +390,54 @@ type Info struct {
 	ReadAfterWrite    bool
 	MaxBatchRecords   int
 	SupportedStreams  []string
+
+	// UsesFieldCursor는 구현이 필드를 StoredRecord.Cursor()로만 읽는다는 신고다(§3.1, §8 추가 변경).
+	// true면 런너가 Fields를 채우지 않는다(nil). false(기본값)면 지금처럼 Fields를 채운다.
+	UsesFieldCursor bool
 }
 ```
+
+### 3.1 필드 커서 (§8 추가 변경)
+
+`Fields []Field`는 레코드마다 필드를 모두 풀어 둔다. `Field` 하나가 128바이트라 필드 98개짜리 레코드 1만 건이면
+배치 하나에 힙 약 216MiB를 쓰고, 배치 바이트 상한이 그것을 묶지 못한다(C6 측정). Java는 처음부터 커서
+(`StoredRecord.fields()`)라 이 문제가 없다. Go에도 같은 접근을 **추가**한다. 기존 시그니처는 바꾸지 않는다.
+
+```go
+// FieldCursor는 레코드의 필드를 field_id 오름차순으로 하나씩 준다. 값이 없는 필드는 주지 않는다.
+// Java FieldCursor와 같은 값·같은 순서다. 동시 사용을 가정하지 않는다.
+type FieldCursor interface {
+	// Next는 다음 필드로 간다. 처음 부르면 첫 필드로 간다. 더 없으면 false.
+	Next() bool
+
+	// Field는 현재 필드다. Next가 true를 돌려준 뒤에만 부른다.
+	//
+	// 돌려준 *Field는 이 커서의 다음 Next까지 유효하다. 그 안의 Str·IP·StrList 바이트는 Write가
+	// 돌아갈 때까지 유효하다(Raw와 같은 규약). 보관하려면 복사한다.
+	Field() *Field
+}
+
+// Cursor는 이 레코드의 필드 커서를 돌려준다.
+//
+// 런너가 커서 모드(Info.UsesFieldCursor)로 만든 레코드면 배치의 원본 바이트에서 필드를 그때 푼다.
+// 그 밖의 레코드(Fields를 채운 레코드, 테스트에서 손으로 만든 레코드)면 Fields를 차례로 준다.
+// 그래서 Cursor로 읽는 구현은 두 경우 모두에서 같은 값을 본다.
+//
+// 같은 레코드에서 다시 부르면 처음부터 다시 훑는다. 다른 레코드의 커서와 번갈아 써도 된다.
+// 레코드마다 할당하지 않는 것이 구현의 목표다(AGENTS.md §5.6).
+func (r *StoredRecord) Cursor() FieldCursor
+```
+
+`StoredRecord`에는 커서가 원본을 찾기 위한 **내보내지 않는 필드**가 더해진다(§8 "레코드 타입에 필드 추가"). 그 모양은
+구현(`journal/go/store`)이 정한다.
+
+| 규칙 | 내용 |
+|---|---|
+| 3.1.1 | 런너는 `Info.UsesFieldCursor == true`인 구현에만 `Fields`를 비워(nil) 넘긴다. **신고하지 않은 옛 구현은 지금처럼 `Fields`를 받는다** — 옛 구현이 빈 `Fields`를 조용히 받아 값을 잃는 일을 막는 장치다 |
+| 3.1.2 | `UsesFieldCursor`를 신고한 구현은 `Fields`를 읽지 않는다. 필드는 `Cursor()`로만 읽는다 |
+| 3.1.3 | `Cursor()`가 주는 순서와 값은 `Fields`와 같다: field_id 오름차순, 값 없는 필드 제외, 같은 id는 레코드에 적힌 순서 |
+| 3.1.4 | 커서 모드에서 깨진 레코드는 런너가 배치에 넣기 전에 거른다(추가할 때 한 번 풀어 검증). 그래서 `FieldCursor`에는 오류 반환이 없다 |
+| 3.1.5 | 배치 크기 상한(§1, 런너 설정)은 런너가 배치가 실제로 잡는 메모리로 센다. `Fields` 모드는 풀어 둔 필드까지 센다 — 옛 구현의 배치가 작아질 수 있다 |
 
 ---
 
@@ -462,6 +508,10 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
 - 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), 레코드·결과 타입에 필드 추가, `WriteStatus`·`FieldType` 값 추가, `StoreWriterInfo`에 성질 추가.
 - 같은 메이저 버전에서 **금지**: 메서드 시그니처·반환 의미 변경, §1의 책임 분담 변경, §4·§5의 규칙을 느슨하게 하는 변경.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).
+- 추가 변경 기록:
+  - Java `FieldCursor` 목록 접근자(기본 구현은 예외) — S 흐름, C3 R3.
+  - Go 필드 커서(§3.1): `FieldCursor` 타입, `StoredRecord.Cursor()`(기본 동작은 `Fields`를 훑는다), `Info.UsesFieldCursor`
+    (기본값 false = 지금 동작), `StoredRecord`의 내보내지 않는 필드 — C6 후속. 기존 필드·메서드의 의미는 바뀌지 않는다.
 
 ## 9. 미결정
 
