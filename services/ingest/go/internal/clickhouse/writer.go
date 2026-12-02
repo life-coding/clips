@@ -100,11 +100,13 @@ type Writer struct {
 	tables  map[string]*table
 	layouts map[uint32]*moduleLayout
 
-	bodies   map[*table][]byte // 테이블별 RowBinary 버퍼(재사용)
-	counts   map[*table]int
-	firstOff map[*table]uint64
-	lastOff  map[*table]uint64
-	mapIdx   [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw
+	bodies     map[*table][]byte // 테이블별 RowBinary 버퍼(재사용)
+	counts     map[*table]int
+	firstOff   map[*table]uint64
+	lastOff    map[*table]uint64
+	mapIdx     [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw
+	keyBuf     []byte   // 비교 키 Map 본문·키 컬럼 값(재사용)
+	keyScratch []byte   // 키 하나(재사용)
 
 	durable uint64 // 지금까지 지속시킨 끝(받은 마지막 NextOffset)
 	// resumeMax는 기동 시 테이블에 이미 들어 있던 가장 큰 journal_offset이다. 커밋된 offset 뒤로
@@ -116,7 +118,10 @@ type Writer struct {
 
 // New는 writer를 만든다. 테이블을 만들지 않는다 — EnsureSchema가 한다.
 func New(cfg Config) (*Writer, error) {
-	tables := buildTables()
+	tables, err := buildTables()
+	if err != nil {
+		return nil, err
+	}
 	layouts, err := buildLayouts(tables)
 	if err != nil {
 		return nil, err
@@ -264,6 +269,27 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 		}
 		b = putNullableField(b, col, f)
 	}
+	// 비교 키 컬럼: 키가 값과 다를 때만 값, 아니면 NULL(F9 README "비교 키"). 다시 한 번 맞춰 훑는다.
+	fi = 0
+	for _, col := range l.table.fields {
+		if col.key == foldNone {
+			continue
+		}
+		for fi < len(rec.Fields) && rec.Fields[fi].ID < col.fieldID {
+			fi++
+		}
+		var key []byte
+		differs := false
+		if fi < len(rec.Fields) && rec.Fields[fi].ID == col.fieldID && rec.Fields[fi].Type == store.FieldString {
+			w.keyBuf, differs = appendKey(w.keyBuf[:0], col.key, rec.Fields[fi].Str)
+			key = w.keyBuf
+		}
+		if differs {
+			b = putString(append(b, 0), key)
+		} else {
+			b = append(b, 1)
+		}
+	}
 
 	// 장비 고유 필드를 Map별로 나눈 뒤(개수를 먼저 써야 한다) 쓴다.
 	for i := range w.mapIdx {
@@ -288,6 +314,10 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 		w.mapIdx[m] = append(w.mapIdx[m], i)
 	}
 	for m := range w.mapIdx {
+		if m == 8 {
+			// 타입별 Map 8개 뒤, dev_raw 앞에 비교 키 Map 둘(columns.json 컬럼 순서).
+			b = w.appendKeyMaps(b, rec, l)
+		}
 		b = appendUvarint(b, uint64(len(w.mapIdx[m])))
 		for _, i := range w.mapIdx[m] {
 			f := &rec.Fields[i]
@@ -297,6 +327,56 @@ func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleL
 		}
 	}
 	return putString(b, rec.Raw)
+}
+
+// appendKeyMaps는 dev_str_key·dev_str_list_key를 쓴다. 키가 값과 다른 칸만 담는다. 목록은 원소 하나라도 키가
+// 다르면 그 칸의 원소 전체 키 목록을 담는다(F9 TableEncoder와 같다).
+func (w *Writer) appendKeyMaps(b []byte, rec *store.StoredRecord, l *moduleLayout) []byte {
+	// dev_str_key
+	w.keyBuf = w.keyBuf[:0]
+	n := 0
+	for _, i := range w.mapIdx[0] {
+		f := &rec.Fields[i]
+		dc, _ := l.device(f.ID)
+		var differs bool
+		if w.keyScratch, differs = appendKey(w.keyScratch[:0], dc.key, f.Str); differs {
+			w.keyBuf = putString(putString(w.keyBuf, dc.name), w.keyScratch)
+			n++
+		}
+	}
+	b = appendUvarint(b, uint64(n))
+	b = append(b, w.keyBuf...)
+
+	// dev_str_list_key
+	w.keyBuf = w.keyBuf[:0]
+	n = 0
+	for _, i := range w.mapIdx[6] {
+		f := &rec.Fields[i]
+		dc, _ := l.device(f.ID)
+		changed := false
+		for _, s := range f.StrList {
+			if _, d := appendKey(w.keyScratch[:0], dc.key, s); d {
+				changed = true
+				break
+			}
+		}
+		if !changed {
+			continue
+		}
+		w.keyBuf = putString(w.keyBuf, dc.name)
+		w.keyBuf = appendUvarint(w.keyBuf, uint64(len(f.StrList)))
+		for _, s := range f.StrList {
+			var d bool
+			if w.keyScratch, d = appendKey(w.keyScratch[:0], dc.key, s); d {
+				w.keyBuf = putString(w.keyBuf, w.keyScratch)
+			} else {
+				w.keyBuf = putString(w.keyBuf, s)
+			}
+		}
+		n++
+	}
+	b = appendUvarint(b, uint64(n))
+	return append(b, w.keyBuf...)
 }
 
 func (w *Writer) insert(ctx context.Context, t *table, stream string, body []byte, n int) error {

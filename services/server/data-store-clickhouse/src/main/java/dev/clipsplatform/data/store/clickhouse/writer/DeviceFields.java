@@ -61,8 +61,10 @@ final class DeviceFields {
                 // 그 이름으로 저장한다 — 값을 버리지 않는다.
                 StringEquality rule = EqualityKeys.rule(column.queryName());
                 FieldValueType valueType = EqualityKeys.valueType(column.type());
-                boolean text = valueType == FieldValueType.STRING || valueType == FieldValueType.COUNTRY
-                        || valueType == FieldValueType.STRING_LIST;
+                // 매핑된 칸(mapped)은 공통·카테고리 필드로 옮겨져 장비 고유 이름으로 질의되지 않는다(이름이 별칭이면
+                // 별칭이 이긴다). 비교 키를 두지 않는다 — Go writer(D1)와 같은 규칙이다(columns.json device_fields[].key).
+                boolean text = !column.mapped() && (valueType == FieldValueType.STRING || valueType == FieldValueType.COUNTRY
+                        || valueType == FieldValueType.STRING_LIST);
                 put(slots, column.fieldId(), new Slot(module.id(), column.queryName(),
                         DeviceMap.forType(column.type()), column.type(), false, rule,
                         text ? EqualityKeys.fold(rule, valueType) : EqualityKeys.Fold.NONE));

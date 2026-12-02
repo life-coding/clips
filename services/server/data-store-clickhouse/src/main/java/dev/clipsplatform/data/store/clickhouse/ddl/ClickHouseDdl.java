@@ -30,6 +30,8 @@ public final class ClickHouseDdl {
     public static final String CREATE_FILE = "create.sql";
     public static final String DROP_FILE = "drop.sql";
     public static final String COLUMNS_FILE = "columns.json";
+    /** 비교 키 시험 벡터. Go writer(D1)가 같은 키를 만드는지 이 파일로 대조한다. */
+    public static final String KEYS_FILE = "equality-keys.json";
 
     private static final String GENERATED_NOTE = "생성물이다. 손으로 고치지 않는다. "
             + "./gradlew :services:server:data-store-clickhouse:generateDdl";
@@ -46,6 +48,7 @@ public final class ClickHouseDdl {
         files.put(CREATE_FILE, createScript());
         files.put(DROP_FILE, dropScript());
         files.put(COLUMNS_FILE, columnsJson());
+        files.put(KEYS_FILE, keysJson());
         return files;
     }
 
@@ -236,9 +239,9 @@ public final class ClickHouseDdl {
             for (dev.clipsplatform.data.schema.Parsers.Column column
                     : dev.clipsplatform.data.schema.Parsers.columnsOf(module.id())) {
                 dev.clipsplatform.data.query.FieldValueType valueType = EqualityKeys.valueType(column.type());
-                boolean text = valueType == dev.clipsplatform.data.query.FieldValueType.STRING
+                boolean text = !column.mapped() && (valueType == dev.clipsplatform.data.query.FieldValueType.STRING
                         || valueType == dev.clipsplatform.data.query.FieldValueType.COUNTRY
-                        || valueType == dev.clipsplatform.data.query.FieldValueType.STRING_LIST;
+                        || valueType == dev.clipsplatform.data.query.FieldValueType.STRING_LIST);
                 devices.add("    { \"module_id\": " + module.id() + ", \"field_id\": " + column.fieldId()
                         + ", \"raw_field_id\": " + column.rawFieldId()
                         + ", \"query_name\": " + json(column.queryName())
@@ -301,6 +304,42 @@ public final class ClickHouseDdl {
         out.append(String.join(",\n", rollups)).append("\n  ]\n");
         out.append("}\n");
         return out.toString();
+    }
+
+    /**
+     * 비교 키 시험 벡터: 방식(lower·upper_ascii)마다 (입력, {@code StringEquality.key} 결과). 다른 언어의 writer가
+     * 같은 규칙을 옮겼는지 대조하는 데 쓴다. 표본은 Java {@code toLowerCase(Locale.ROOT)}의 특수 규칙(İ, 어말 시그마)과
+     * ClickHouse lowerUTF8과 갈리는 글자(Kelvin 기호)를 담는다.
+     */
+    private String keysJson() {
+        // 표본은 유니코드 이스케이프로 적는다: Kelvin 기호(U+212A), 어말 시그마, 점 있는 대문자 I(U+0130)가 섞여 있다.
+        List<String> samples = List.of("allow", "Allow", "ALLOW", "deny", "Straße", "STRASSE",
+                "Kelvin", "İptal", "İİ", "ΟΔΟΣ", "Σ", "aΣ b",
+                "ΣΑΣ x", "ǅ", "cn", "Kr", "T1059:2", "SQL Injection", "한글 ABC",
+                "Été");
+        Map<String, FieldValueTypeAndName> folds = new LinkedHashMap<>();
+        folds.put("lower", new FieldValueTypeAndName(dev.clipsplatform.data.query.FieldValueType.STRING, "action"));
+        folds.put("upper_ascii", new FieldValueTypeAndName(dev.clipsplatform.data.query.FieldValueType.COUNTRY,
+                "src_country"));
+        StringBuilder out = new StringBuilder("{\n  \"$comment\": ").append(json("비교 키 시험 벡터 (F9). "
+                + GENERATED_NOTE + " 방식마다 [입력, StringEquality.key 결과]. Go writer가 같은 키를 만드는지 대조한다"))
+                .append(",\n");
+        List<String> blocks = new ArrayList<>();
+        for (Map.Entry<String, FieldValueTypeAndName> fold : folds.entrySet()) {
+            var rule = EqualityKeys.rule(fold.getValue().name());
+            if (!EqualityKeys.fold(rule, fold.getValue().type()).name().equalsIgnoreCase(fold.getKey())) {
+                throw new IllegalStateException("표본 필드의 방식이 다르다: " + fold.getValue().name());
+            }
+            List<String> pairs = new ArrayList<>();
+            for (String sample : samples) {
+                pairs.add("    [" + json(sample) + ", " + json(rule.key(fold.getValue().type(), sample)) + "]");
+            }
+            blocks.add("  " + json(fold.getKey()) + ": [\n" + String.join(",\n", pairs) + "\n  ]");
+        }
+        return out.append(String.join(",\n", blocks)).append("\n}\n").toString();
+    }
+
+    private record FieldValueTypeAndName(dev.clipsplatform.data.query.FieldValueType type, String name) {
     }
 
     private static char unit(String interval) {

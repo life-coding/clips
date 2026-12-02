@@ -32,6 +32,18 @@ type ledger struct {
 	DeviceMaps []struct {
 		Column string `json:"column"`
 	} `json:"device_maps"`
+	DeviceKeyMaps struct {
+		String     string `json:"string"`
+		StringList string `json:"string_list"`
+	} `json:"device_key_maps"`
+	DeviceFields []struct {
+		ModuleID   uint32 `json:"module_id"`
+		FieldID    uint32 `json:"field_id"`
+		RawFieldID uint32 `json:"raw_field_id"`
+		QueryName  string `json:"query_name"`
+		SourceName string `json:"source_name"`
+		Key        string `json:"key"`
+	} `json:"device_fields"`
 	Tables []struct {
 		Name     string `json:"name"`
 		Category string `json:"category"`
@@ -61,7 +73,10 @@ func TestColumnsMatchLedger(t *testing.T) {
 			t.Errorf("device_maps[%d] = %s, writer는 %s", i, m.Column, deviceMapColumns[i])
 		}
 	}
-	tables := buildTables()
+	tables, err := buildTables()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if len(tables) != len(lg.Tables) {
 		t.Fatalf("테이블 %d개, 대장 %d개", len(tables), len(lg.Tables))
 	}
@@ -118,4 +133,87 @@ func typeCompatible(t schemagen.FieldType, col string) bool {
 		return col == "Nullable(DateTime64(6, 'UTC'))"
 	}
 	return false
+}
+
+// TestDeviceFieldsMatchLedger는 장비 고유 칸의 Map 키(질의 이름, A5 dev.<이름>)와 비교 키 방식이 F9 대장과
+// 같은지 본다. Java writer(F9)는 레지스트리의 이름별 규칙을, 이 writer는 칸 표의 규칙을 쓰므로 둘이 같아야 한다.
+func TestDeviceFieldsMatchLedger(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "schema", "ddl", "clickhouse", "columns.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var lg ledger
+	if err := json.Unmarshal(raw, &lg); err != nil {
+		t.Fatal(err)
+	}
+	if lg.DeviceKeyMaps.String != deviceKeyColumns[0] || lg.DeviceKeyMaps.StringList != deviceKeyColumns[1] {
+		t.Fatalf("device_key_maps %+v, writer %v", lg.DeviceKeyMaps, deviceKeyColumns)
+	}
+	tables, err := buildTables()
+	if err != nil {
+		t.Fatal(err)
+	}
+	layouts, err := buildLayouts(tables)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lg.DeviceFields) == 0 {
+		t.Fatal("대장에 device_fields가 없다")
+	}
+	for _, d := range lg.DeviceFields {
+		l, ok := layouts[d.ModuleID]
+		if !ok {
+			t.Fatalf("모듈 %d의 배치가 없다", d.ModuleID)
+		}
+		dc, ok := l.device(d.FieldID)
+		if !ok || string(dc.name) != d.QueryName || dc.raw {
+			t.Errorf("모듈 %d field %d: 대장 %s, writer %+v", d.ModuleID, d.FieldID, d.QueryName, dc)
+			continue
+		}
+		if dc.key.String() != d.Key && !(d.Key == "none" && dc.key == foldNone) {
+			t.Errorf("%s(%d): 비교 키 방식 대장 %s, writer %s", d.QueryName, d.ModuleID, d.Key, dc.key)
+		}
+		rc, ok := l.device(d.RawFieldID)
+		if !ok || !rc.raw || string(rc.name) != d.QueryName {
+			t.Errorf("%s(%d): raw 칸 %d가 맞지 않다: %+v", d.QueryName, d.ModuleID, d.RawFieldID, rc)
+		}
+	}
+}
+
+// TestEqualityKeysMatchJava는 비교 키의 Go 이식이 Java StringEquality와 같은 키를 만드는지 F9 생성물
+// (equality-keys.json, Java가 만든 시험 벡터)으로 본다. İ·어말 시그마·Kelvin 기호처럼 ClickHouse lowerUTF8과
+// 갈리는 글자를 담고 있다.
+func TestEqualityKeysMatchJava(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join(repoRoot(t), "schema", "ddl", "clickhouse", "equality-keys.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var vectors map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &vectors); err != nil {
+		t.Fatal(err)
+	}
+	folds := map[string]fold{"lower": foldLower, "upper_ascii": foldUpperASCII}
+	checked := 0
+	for name, f := range folds {
+		var pairs [][2]string
+		if err := json.Unmarshal(vectors[name], &pairs); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		for _, p := range pairs {
+			got, differs := appendKey(nil, f, []byte(p[0]))
+			if !differs {
+				got = []byte(p[0])
+			}
+			if string(got) != p[1] {
+				t.Errorf("%s(%q) = %q, Java %q", name, p[0], got, p[1])
+			}
+			if differs != (p[0] != p[1]) {
+				t.Errorf("%s(%q): 다름 표시 %v가 틀렸다", name, p[0], differs)
+			}
+			checked++
+		}
+	}
+	if checked < 20 {
+		t.Fatalf("벡터가 너무 적다: %d", checked)
+	}
 }
