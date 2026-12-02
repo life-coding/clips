@@ -15,6 +15,7 @@ import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 실행 중인 store-lucene 하나. {@link #close()}로 멈춘다: 조회를 막고 → 런너를 멈춰(flush·커밋) → 서버·색인을
@@ -28,6 +29,8 @@ public final class StoreLuceneProcess implements AutoCloseable {
     private static final Duration RUNNER_STOP_WAIT = Duration.ofSeconds(30);
 
     private final AtomicBoolean ready = new AtomicBoolean();
+    /** 소비자가 멈춘 원인. null이면 돌고 있거나 정상 종료했다. */
+    private final AtomicReference<Throwable> consumerFailure = new AtomicReference<>();
     private final LuceneIndex index;
     private final LuceneStoreWriter writer;
     private final ConsumerRunner runner;
@@ -77,8 +80,22 @@ public final class StoreLuceneProcess implements AutoCloseable {
         } catch (ConsumerRunnerException e) {
             // 저장이 멈췄다(재시도 상한, 계약 위반 등). offset은 진행하지 않았다. 조회는 계속 연다 — 이미 색인된 것은
             // 읽을 수 있다. 운영자가 개입한다(store-writer.md §5).
+            consumerFailure.set(e);
             LOG.log(System.Logger.Level.ERROR, "store 소비자가 멈췄다: " + e.reason(), e);
+        } catch (RuntimeException | Error e) {
+            // 예상하지 못한 예외(버그)다. 잡지 않으면 스레드만 조용히 죽고 프로세스는 살아 색인이 멈춘 것이 드러나지
+            // 않는다(I1 스모크: 새로 고침 경쟁의 예외로 2만 건이 저장되지 않았다). 같은 등급으로 남긴다.
+            consumerFailure.set(e);
+            LOG.log(System.Logger.Level.ERROR, "store 소비자가 예기치 않은 예외로 멈췄다 — 저장이 진행되지 않는다", e);
+            if (e instanceof Error error) {
+                throw error;
+            }
         }
+    }
+
+    /** 소비자가 멈춘 원인. 돌고 있거나 정상 종료했으면 null. */
+    Throwable consumerFailure() {
+        return consumerFailure.get();
     }
 
     /** 조회 API 포트. */
