@@ -58,8 +58,8 @@ new QueryEngineRegistry(List.of(clickHouseEngine, lucene));
 
 | 항목 | 정한 것 |
 |---|---|
-| 필드 매핑 | `FieldCatalog` — field_id → (이름, 타입)을 **스키마 생성물만**으로 만든다(`FieldIds.MODEL_FIELDS`, `Parsers.columnsOf`의 칸과 `raw.<칸>`). 장비·모듈 이름 분기 없음(ADR-0009) |
-| Lucene 필드 이름 | `<타입 접두어>.<이름>` (`s.` string, `c.` country, `p.` ip, `i.` int32·int64, `t.` timestamp, `b.` bool, `d.` double, `sl.`·`il.` 목록) + `lc.<이름>`(부분 일치용 소문자). 이름 하나가 모듈마다 다른 타입이어도 값이 섞이지 않는다 |
+| 필드 매핑 | `FieldCatalog` — field_id → (이름, 타입)을 **스키마 생성물만**으로 만든다(`FieldIds.MODEL_FIELDS`, `Parsers.columnsOf`의 칸과 `raw.<칸>`). 장비 칸은 **질의 이름**(`queryName`)으로 넣는다 — 공통·카테고리·헤더와 겹치는 칸은 `dev.<원래 이름>`(schema/README.md §4, A5). `raw.<원래 이름>`은 그대로. 장비·모듈 이름 분기 없음(ADR-0009) |
+| Lucene 필드 이름 | `<타입 접두어>.<이름>` (`s.` string, `c.` country, `p.` ip, `i.` int32·int64, `t.` timestamp, `b.` bool, `d.` double, `sl.`·`il.` 목록) + `lc.<이름>`(부분 일치용 소문자) + `eq.<타입 접두어>.<이름>`(같음용 비교 키, 아래). 이름 하나가 모듈마다 다른 타입이어도 값이 섞이지 않는다 |
 | 행 값 | `_src`(저장 필드, 이름·원래 타입·값 묶음)와 `_raw`(원본 바이트) |
 | **(stream, offset) — W2** | 문서마다 **`_offset`**(LongPoint + NumericDocValues, 스트림은 `received` 하나), 커밋 사용자 데이터 **`received.next_offset`**(이 커밋까지 지속된 다음 offset) |
 | 멱등 | `idempotent=true`. 이미 넣은 offset보다 앞의 레코드는 넣지 않는다(문서마다 삭제-후-추가를 하지 않는다). 강제 종료되면 커밋되지 않은 문서는 사라지고 런너가 커밋 지점부터 다시 준다 |
@@ -122,14 +122,28 @@ Journal 전 구간은 `JournalListFieldTest`(C4 Java writer → C3 런너 → �
 | Q11 | ✅ | 부하 측정은 I1 |
 | Q12 | ✅ | JOIN 없음(IR 한계) |
 
+**문자열 같음과 collation (H5):** `eq`·`ne`·`in`(목록은 원소마다)은 필드의 `collation`·`normalize`
+(field-index.json, schema/README.md §8)를 따른다. 규칙은 data-query의 `StringEquality` 하나를 기준 구현과 **같이** 쓴다.
+
+- **색인 쪽에 비교 키를 둔다.** 문자열·국가·문자열 목록 원소마다 `eq.<타입 접두어>.<이름>`에 `StringEquality.key`
+  (정규화 뒤 `ci`면 `Locale.ROOT` 소문자)를 넣고, 질의는 리터럴의 키를 같은 함수로 만들어 용어로 찾는다.
+  키가 원래 값과 같은 규칙(`cs`, 정규화 없음 — `session_id`·`attack_id`)이면 키를 넣지 않고 원래 값 필드를 본다.
+- **왜 색인 쪽인가:** `upper_ascii` 정규화(저장된 `cn`을 `CN`으로 찾기)는 질의 쪽에서 용어 하나로 표현할 수 없다
+  (대소문자 조합을 전부 나열하거나 doc values를 훑어야 한다). 키를 색인하면 `eq`·`in`이 원래 값과 같은 비용(용어 조회)이다.
+  대가는 ci·정규화 필드의 문자열마다 용어 하나가 더 붙는 색인 크기다.
+- **원래 값은 바꾸지 않는다.** `_src`(반환 값)와 `s.`·`c.`·`sl.`(정렬·집계·범위)는 원래 값 그대로다. 부분 일치는 전처럼 `lc.`를 쓴다.
+- **다시 색인해야 한다.** 이 변경 전에 만든 색인에는 `eq.` 필드가 없어 ci·정규화 필드의 같음이 맞지 않는다. 스키마의
+  collation이 바뀌어도 마찬가지다(키를 색인 시점의 규칙으로 만들었다). PoC 색인은 다시 만든다.
+- 대조: `CollationParityTest`(ci·cs·country 정규화·목록 원소·`dev.*`, 기준 구현과 행 전체 비교).
+
 ## 기준 구현과 일부러 다른 점 · 알려진 한계
 
 | # | 내용 |
 |---|---|
 | 1 | 문자열 순서: Lucene은 UTF-8 바이트 순서, 기준 구현은 Java UTF-16 순서. 보조 평면 문자와 U+E000~U+FFFF가 섞일 때만 다르다 |
 | 2 | 정렬에서 "값 없음"은 `Long.MIN_VALUE`·`-Infinity`로 둔다. 실제로 그 값을 가진 문서와는 offset 순서로 섞인다 |
-| 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json에 15개, 예: `direction`, `duration`, AIPS의 장비 칸 `device_id`): 필터는 모든 타입을 본다. 정렬·집계는 공통·카테고리 필드면 그 타입만 쓰고(이름 해석 순서, schema/README.md §7), 다른 이름은 미지원. **원격 스트림은 한 스트림에서 타입을 다시 선언할 수 없어(remote-query.yaml v0) 앞 행과 다른 타입의 값을 빼고 `warnings`에 적는다** — spec 결정 필요 |
-| 4 | AIPS `Aips_Event`의 장비 칸 `device_id`(string)는 헤더 `device_id`(int64)와 이름이 같아 한 레코드에 두 번 나온다 → 레코드 거절. 스키마 정리 중(A5) |
+| 3 | **같은 이름이 모듈마다 다른 타입**(field-index.json의 `types`가 둘 이상인 이름, 예: `dev.direction`, `duration`): 필터는 모든 타입을 본다. 정렬·집계는 공통·카테고리 필드면 그 타입만 쓰고(이름 해석 순서, schema/README.md §7), 다른 이름은 미지원. **원격 스트림은 한 스트림에서 타입을 다시 선언할 수 없어(remote-query.yaml v0) 앞 행과 다른 타입의 값을 빼고 `warnings`에 적는다** — spec 결정 필요 |
+| 4 | (해소, H5) AIPS `Aips_Event`의 장비 칸 `device_id`는 이제 질의 이름 `dev.device_id`로 들어가 헤더 `device_id`와 겹치지 않는다 |
 
 ## 명령
 

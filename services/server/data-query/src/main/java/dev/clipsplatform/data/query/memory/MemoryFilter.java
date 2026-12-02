@@ -3,17 +3,26 @@ package dev.clipsplatform.data.query.memory;
 // 필터 IR을 레코드 하나에 적용한다. 이 파일이 spec/ir/README.md §3(의미 규칙)의 기준 구현이다.
 // ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 (§6.1).
 
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.Literal;
 import java.util.List;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.OptionalInt;
 
-/** 필터 평가. 상태가 없고 스레드 안전하다. */
+/**
+ * 필터 평가. 필드 레지스트리(불변, 스레드 안전)만 들고 있으므로 스레드 안전하다.
+ *
+ * <p>레지스트리는 문자열 {@code eq}·{@code ne}·{@code in}의 collation을 찾는 데만 쓴다 ({@link StringEquality}).
+ * 이름이 레지스트리에 있는지는 질의 검증이 이미 확인했다.
+ */
 final class MemoryFilter {
 
-    private MemoryFilter() {
+    private final FieldRegistry fields;
+
+    MemoryFilter(FieldRegistry fields) {
+        this.fields = fields;
     }
 
     /**
@@ -22,17 +31,17 @@ final class MemoryFilter {
      * <p>핵심 규칙: <b>값이 없는 필드에 대한 모든 비교는 거짓이다</b> (§3.1). 3값 논리를 쓰지 않으므로
      * {@code ne}와 {@code not}+{@code eq}가 다르다 (§3.2).
      */
-    static boolean matches(FilterNode node, MemoryRecord record) {
+    boolean matches(FilterNode node, MemoryRecord record) {
         return switch (node) {
             case FilterNode.And and -> allMatch(and.nodes(), record);
             case FilterNode.Or or -> anyMatch(or.nodes(), record);
             case FilterNode.Not not -> !matches(not.node(), record);
             case FilterNode.Exists exists -> record.value(exists.field()).isPresent();
             case FilterNode.Compare compare -> record.value(compare.field())
-                    .map(value -> compare(compare, value))
+                    .map(value -> compare(compare, value, text(compare.field())))
                     .orElse(Boolean.FALSE);
             case FilterNode.In in -> record.value(in.field())
-                    .map(value -> matchesAny(in.values(), value))
+                    .map(value -> matchesAny(in.values(), value, text(in.field())))
                     .orElse(Boolean.FALSE);
             case FilterNode.Range range -> record.value(range.field())
                     .map(value -> inRange(range, value))
@@ -43,7 +52,7 @@ final class MemoryFilter {
         };
     }
 
-    private static boolean allMatch(List<FilterNode> nodes, MemoryRecord record) {
+    private boolean allMatch(List<FilterNode> nodes, MemoryRecord record) {
         for (FilterNode node : nodes) {
             if (!matches(node, record)) {
                 return false;
@@ -52,7 +61,7 @@ final class MemoryFilter {
         return true;
     }
 
-    private static boolean anyMatch(List<FilterNode> nodes, MemoryRecord record) {
+    private boolean anyMatch(List<FilterNode> nodes, MemoryRecord record) {
         for (FilterNode node : nodes) {
             if (matches(node, record)) {
                 return true;
@@ -61,10 +70,20 @@ final class MemoryFilter {
         return false;
     }
 
-    private static boolean compare(FilterNode.Compare compare, MemoryValue value) {
+    /** 별칭도 레지스트리가 원 필드로 풀어 주므로 같은 규칙이 나온다. */
+    private StringEquality text(String field) {
+        return StringEquality.of(fields, field);
+    }
+
+    /**
+     * {@code ne}는 "값이 있고 {@code eq}가 아니다"이므로 같은 collation을 쓴다 (§3.2). 순서 비교({@code lt}~{@code gte},
+     * {@code range})는 collation을 따르지 않고 문자 코드 순서다 — spec이 문자열 순서 비교의 대소문자 규칙을
+     * 정하지 않았다(data-query/README.md §5.1).
+     */
+    private static boolean compare(FilterNode.Compare compare, MemoryValue value, StringEquality text) {
         return switch (compare.compareOp()) {
-            case EQ -> value.equalsLiteral(compare.value());
-            case NE -> !value.equalsLiteral(compare.value());
+            case EQ -> value.equalsLiteral(compare.value(), text);
+            case NE -> !value.equalsLiteral(compare.value(), text);
             case LT -> ordered(value, compare.value(), result -> result < 0);
             case LTE -> ordered(value, compare.value(), result -> result <= 0);
             case GT -> ordered(value, compare.value(), result -> result > 0);
@@ -72,9 +91,9 @@ final class MemoryFilter {
         };
     }
 
-    private static boolean matchesAny(List<Literal> values, MemoryValue value) {
+    private static boolean matchesAny(List<Literal> values, MemoryValue value, StringEquality text) {
         for (Literal literal : values) {
-            if (value.equalsLiteral(literal)) {
+            if (value.equalsLiteral(literal, text)) {
                 return true;
             }
         }
@@ -96,7 +115,8 @@ final class MemoryFilter {
     /**
      * 부분 일치. 와일드카드를 해석하지 않고 값을 그대로 찾는다 (§3.5).
      *
-     * <p>기본은 대소문자 구분 없음이다 (§3.6). 배열 필드는 원소 중 하나라도 맞으면 참이다.
+     * <p>기본은 대소문자 구분 없음이다 (§3.6). 필드 collation이 아니라 노드의 {@code case_sensitive}를 따른다.
+     * 배열 필드는 원소 중 하나라도 맞으면 참이다.
      */
     private static boolean matchesText(FilterNode.Match match, MemoryValue value) {
         String needle = match.caseSensitive() ? match.value() : lower(match.value());
@@ -119,9 +139,8 @@ final class MemoryFilter {
         return result.isPresent() && test.accepts(result.getAsInt());
     }
 
-    /** 로케일에 따라 결과가 달라지지 않게 고정한다. 터키어 i 문제를 피한다. */
     private static String lower(String value) {
-        return value.toLowerCase(Locale.ROOT);
+        return StringEquality.lower(value);
     }
 
     @FunctionalInterface

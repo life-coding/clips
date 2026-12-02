@@ -77,7 +77,8 @@ public final class FieldScope {
             if (field.tier() == FieldTier.CATEGORY && field.categories().contains(module.category())) {
                 return true;
             }
-            // 공통·카테고리 필드와 이름이 같은 장비 고유 칸도 여기서 잡힌다(field-index.json의 modules).
+            // 장비 고유 칸. modules는 장비 고유 필드에만 있다 — 공통·카테고리와 이름이 겹치던 칸은 A5부터
+            // dev.<원래 이름>이라는 별도 필드라서, 카테고리 필드가 다른 카테고리 모듈의 범위에 섞이지 않는다.
             if (field.modules().contains(module.key())) {
                 return true;
             }

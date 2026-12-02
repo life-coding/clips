@@ -16,7 +16,6 @@ import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.SearchQuery;
-import dev.clipsplatform.data.query.ir.SortKey;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -63,8 +62,12 @@ public final class QueryValidator {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/sort",
                     "이 엔진의 정렬 키 상한은 " + capabilities.maxSortKeys() + "개다");
         }
-        for (SortKey key : query.effectiveSort()) {
-            requireField(key.field(), "/sort");
+        for (int i = 0; i < query.effectiveSort().size(); i++) {
+            String field = query.effectiveSort().get(i).field();
+            // sort를 생략하면 기본 정렬(event_time desc)이 쓰인다. 그때도 엔진이 그 필드로 정렬할 수 있어야 한다.
+            String pointer = query.sort().isEmpty() ? "/sort" : "/sort/" + i;
+            requireField(field, pointer);
+            requireFieldUse(field, FieldUse.SORT, capabilities, pointer);
         }
         for (String field : query.fields()) {
             requireField(field, "/fields");
@@ -110,11 +113,13 @@ public final class QueryValidator {
             }
             case Aggregation.DistinctCount distinctCount -> {
                 requireAggregatable(distinctCount.field(), "/aggregation/field");
+                requireFieldUse(distinctCount.field(), FieldUse.METRIC, capabilities, "/aggregation/field");
                 requireDistinctCountSupported(distinctCount.approximateAllowed(), capabilities,
                         "/aggregation/approximate");
             }
             case Aggregation.TopN topN -> {
                 requireAggregatable(topN.field(), "/aggregation/field");
+                requireFieldUse(topN.field(), FieldUse.DIMENSION, capabilities, "/aggregation/field");
                 validateMetrics(List.of(topN.effectiveMetric()), capabilities, "/aggregation/metric");
                 requireRowBudget(topN.limit(), maxRows, "/aggregation/limit");
             }
@@ -124,8 +129,10 @@ public final class QueryValidator {
                             "이 엔진은 간격 " + timeSeries.interval().wireName() + "를 지원하지 않는다");
                 }
                 validateMetrics(timeSeries.metrics(), capabilities, "/aggregation/metrics");
-                for (String field : timeSeries.groupBy()) {
-                    requireAggregatable(field, "/aggregation/group_by");
+                for (int i = 0; i < timeSeries.groupBy().size(); i++) {
+                    String field = timeSeries.groupBy().get(i);
+                    requireAggregatable(field, "/aggregation/group_by/" + i);
+                    requireFieldUse(field, FieldUse.DIMENSION, capabilities, "/aggregation/group_by/" + i);
                 }
                 requireNoAliasClash(timeSeries.groupBy(), timeSeries.metrics());
                 // 버킷 수 × 계열 수가 행 수다. 버킷 수는 기간 ÷ 간격으로 미리 안다.
@@ -138,8 +145,10 @@ public final class QueryValidator {
                     throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/fields",
                             "이 엔진의 차원 상한은 " + capabilities.maxGroupByFields() + "개다");
                 }
-                for (String field : groupBy.fields()) {
-                    requireAggregatable(field, "/aggregation/fields");
+                for (int i = 0; i < groupBy.fields().size(); i++) {
+                    String field = groupBy.fields().get(i);
+                    requireAggregatable(field, "/aggregation/fields/" + i);
+                    requireFieldUse(field, FieldUse.DIMENSION, capabilities, "/aggregation/fields/" + i);
                 }
                 validateMetrics(groupBy.metrics(), capabilities, "/aggregation/metrics");
                 requireNoAliasClash(groupBy.fields(), groupBy.metrics());
@@ -270,6 +279,7 @@ public final class QueryValidator {
             }
             if (metric.field().isPresent()) {
                 FieldDefinition field = requireAggregatable(metric.field().get(), metricPointer + "/field");
+                requireFieldUse(metric.field().get(), FieldUse.METRIC, capabilities, metricPointer + "/field");
                 switch (metric.op()) {
                     case SUM -> {
                         if (!field.numeric()) {
@@ -320,6 +330,22 @@ public final class QueryValidator {
                 throw new IrException(ProblemTypes.BAD_REQUEST, "/aggregation/metrics",
                         "지표 컬럼 이름이 차원 이름과 겹친다: " + metric.columnName());
             }
+        }
+    }
+
+    /**
+     * 엔진이 미리 알린 필드별 미지원 쓰임과 대조한다 (query-engine.md §5.6). 실행 전에 거절해야 엔진이 비슷한 것으로
+     * 바꿔 실행하는 일(§5.7)도, 실행 중 거절로 자원을 쓰는 일도 없다.
+     *
+     * <p>맵의 키는 IR 이름 그대로다(§5.8). 질의가 별칭을 썼으면 원 필드 이름으로도 본다 — 별칭으로 우회하지 못하게
+     * 한다. 이름은 {@link #requireField}가 이미 확인했으므로 {@code detail}에 그대로 담아도 된다.
+     */
+    private void requireFieldUse(String name, FieldUse use, Capabilities capabilities, String pointer)
+            throws IrException {
+        String canonical = fields.find(name).map(FieldDefinition::name).orElse(name);
+        if (!capabilities.supportsFieldUse(name, use) || !capabilities.supportsFieldUse(canonical, use)) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer,
+                    "이 엔진은 필드 " + name + "을(를) " + use.irName() + "(으)로 쓰는 것을 지원하지 않는다");
         }
     }
 

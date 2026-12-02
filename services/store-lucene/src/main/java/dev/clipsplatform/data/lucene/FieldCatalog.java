@@ -4,6 +4,9 @@ package dev.clipsplatform.data.lucene;
 // 이 파일에는 필드 이름·장비 이름이 하나도 없다(ADR-0009). 스키마가 바뀌면 다시 빌드만 하면 따라간다.
 
 import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.Modules;
 import dev.clipsplatform.data.schema.Parsers;
@@ -39,6 +42,11 @@ final class FieldCatalog {
     private final Map<String, FieldSpec> headerByName;
     /** 공통·카테고리 필드의 이름 → 타입 (FieldIds.MODEL_FIELDS). */
     private final Map<String, FieldValueType> modelTypes;
+    /**
+     * 문자열 같음 규칙(collation)의 출처. 기준 엔진(InMemoryQueryEngine)과 <b>같은 레지스트리</b>를 본다 — 규칙이 한
+     * 곳에서 와야 두 엔진이 같은 결과를 낸다(H5). 불변·스레드 안전이다.
+     */
+    private final FieldRegistry rules = SchemaFieldRegistry.load();
 
     private FieldCatalog(Map<Integer, FieldSpec> byId, Map<String, Set<FieldValueType>> typesByName,
             Map<String, FieldSpec> headerByName) {
@@ -73,8 +81,12 @@ final class FieldCatalog {
         }
         for (Modules.Module module : Modules.MODULES) {
             for (Parsers.Column column : Parsers.columnsOf(module.id())) {
-                put(byId, types, column.fieldId(), new FieldSpec(column.name(), valueType(column.type())));
+                // 저장·질의 이름은 queryName이다. 공통·카테고리·헤더와 겹치는 칸은 dev.<원래 이름>이 된다
+                // (schema/README.md §4, A5). 원래 이름을 쓰면 같은 이름이 한 문서에 두 번 나와 레코드가 거절되고,
+                // collation도 겹친 공통·카테고리 필드의 것을 잘못 쓰게 된다.
+                put(byId, types, column.fieldId(), new FieldSpec(column.queryName(), valueType(column.type())));
                 // 원래 문자열을 보존하는 칸이다. 타입은 언제나 문자열이다(schema/README.md §4).
+                // raw.<원래 이름>은 접두어가 이미 갈라 주므로 바꾸지 않는다(같은 절).
                 put(byId, types, column.rawFieldId(),
                         new FieldSpec(RAW_PREFIX + column.name(), FieldValueType.STRING));
             }
@@ -154,6 +166,14 @@ final class FieldCatalog {
         }
         Set<FieldValueType> types = types(name);
         return types.size() == 1 ? Optional.of(types.iterator().next()) : Optional.empty();
+    }
+
+    /**
+     * 이름의 문자열 같음 규칙. 색인(비교 키를 넣을 때)과 질의(리터럴의 키를 만들 때)가 같은 것을 써야 한다.
+     * 레지스트리에 없는 이름은 값 타입의 기본 규칙이다({@link StringEquality#TYPE_DEFAULT}).
+     */
+    StringEquality equality(String name) {
+        return StringEquality.of(rules, name);
     }
 
     /** 표의 모든 field_id. 테스트가 이름으로 번호를 찾을 때 쓴다. */

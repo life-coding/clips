@@ -4,6 +4,7 @@ package dev.clipsplatform.data.lucene;
 // 장비·모듈 이름으로 분기하지 않는다(ADR-0009).
 
 import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.store.FieldCursor;
 import dev.clipsplatform.data.store.FieldType;
 import dev.clipsplatform.data.store.StoredRecord;
@@ -147,6 +148,7 @@ final class DocumentBuilder {
         requireTermSize(name, value);
         doc.add(new KeywordField(LuceneFields.typed(type, name), value, Field.Store.NO));
         doc.add(new StringField(LuceneFields.lower(name), LuceneFields.lowerCase(value), Field.Store.NO));
+        addEqualityKey(doc, name, type, value);
         source.putString(name, type, value);
     }
 
@@ -171,8 +173,30 @@ final class DocumentBuilder {
             values.add(value);
             doc.add(new StringField(field, value, Field.Store.NO));
             doc.add(new StringField(LuceneFields.lower(name), LuceneFields.lowerCase(value), Field.Store.NO));
+            addEqualityKey(doc, name, FieldValueType.STRING_LIST, value);
         }
         source.putStringList(name, values);
+    }
+
+    /**
+     * 같음용 비교 키(collation, H5). 원래 값({@code s.}·{@code c.}·{@code sl.}, {@code _src})은 그대로 두고 키를 따로
+     * 넣는다 — 표시·반환·정렬·집계는 원래 값을 본다. 규칙이 키 = 원래 값({@code cs}, 정규화 없음)이면 넣지 않고
+     * 질의도 원래 값 필드를 본다(FilterTranslator).
+     *
+     * <p>키를 색인 쪽에 두는 이유: 정규화({@code upper_ascii})는 질의 쪽에서 표현할 방법이 없다(저장된 {@code cn}을
+     * {@code CN}으로 찾으려면 대소문자 조합을 전부 나열하거나 doc values를 훑어야 한다). 용어 하나로 찾게 두면
+     * {@code eq}·{@code in}이 원래 값과 같은 비용이다.
+     */
+    private void addEqualityKey(Document doc, String name, FieldValueType type, String value)
+            throws RecordRejectedException {
+        StringEquality rule = catalog.equality(name);
+        if (rule.identity(type)) {
+            return;
+        }
+        String key = rule.key(type, value);
+        // 소문자로 접으면 길이가 늘 수 있다(예: U+0130 → 두 글자). 원래 값과 따로 본다.
+        requireTermSize(name, key);
+        doc.add(new StringField(LuceneFields.equalityKey(type, name), key, Field.Store.NO));
     }
 
     /** 정수 목록: 원소마다 {@code il.<이름>} 점(같음·in). doc values는 두지 않는다(위와 같은 이유). */
