@@ -175,7 +175,7 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
         long startNanos = System.nanoTime();
-        Call call = open(RemoteWire.PATH_SEARCH, IrWriter.write(query), ctx);
+        Call call = open(RemoteWire.PATH_SEARCH, IrWriter.write(query), ctx, true);
         try (call) {
             BoundedLineReader reader = new BoundedLineReader(call.body(), RemoteWire.MAX_LINE_BYTES);
             Map<String, FieldValueType> declared = new HashMap<>();
@@ -232,6 +232,7 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
         throw unavailable("원격 엔진이 키 하나짜리 객체가 아닌 줄을 보냈다", null);
     }
 
+    /** {@code types} 줄을 적용한다. 같은 필드의 재선언은 덮어쓴다(remote-query.yaml R.3). */
     private static void declare(Map<String, FieldValueType> declared, Json value) throws QueryException {
         if (!(value instanceof JsonObject types)) {
             throw unavailable("types 줄이 객체가 아니다", null);
@@ -242,10 +243,9 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
             if (type.isEmpty()) {
                 throw unavailable("types 줄에 모르는 타입이 있다", null);
             }
-            FieldValueType previous = declared.putIfAbsent(entry.getKey(), type.get());
-            if (previous != null && previous != type.get()) {
-                throw new QueryException(ProblemTypes.INTERNAL_ERROR, "원격 엔진이 같은 필드를 다른 타입으로 다시 선언했다");
-            }
+            // R.3·R.4: 다시 선언하면 그 줄 뒤의 행부터 새 타입으로 읽는다. 이 어댑터는 검색마다 retype을 협상하므로
+            // (open) 재선언은 정상이다. 앞서 넘긴 행은 이미 sink가 받았으므로 해석이 바뀌지 않는다.
+            declared.put(entry.getKey(), type.get());
         }
     }
 
@@ -349,7 +349,7 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
     }
 
     private JsonObject readJsonBody(String path, JsonObject ir, ExecutionContext ctx) throws QueryException {
-        Call call = open(path, ir, ctx);
+        Call call = open(path, ir, ctx, false);
         try (call) {
             byte[] bytes;
             try {
@@ -379,16 +379,19 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
      * <p>마감(T.2: {@code timeout} + 여유)이 되면 감시 스레드가 본문을 닫는다. 그러면 읽기가 실패하고,
      * {@link Call#readFailure}가 그것을 시간 초과로 바꾼다. 원격이 멈춰도 server 스레드가 붙잡히지 않는다.
      */
-    private Call open(String path, JsonObject ir, ExecutionContext ctx) throws QueryException {
+    private Call open(String path, JsonObject ir, ExecutionContext ctx, boolean stream) throws QueryException {
         Duration deadline = ctx.timeout().plus(config.timeoutGrace());
         String body = JsonObject.builder().put("ir", ir).put("context", RemoteWire.writeContext(ctx)).build()
                 .toJson();
-        HttpRequest request = HttpRequest.newBuilder(uri(path))
+        HttpRequest.Builder builder = HttpRequest.newBuilder(uri(path))
                 .timeout(deadline)
                 .header("Content-Type", CONTENT_TYPE_JSON)
-                .header(RemoteWire.HEADER_REQUEST_ID, ctx.requestId())
-                .POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8))
-                .build();
+                .header(RemoteWire.HEADER_REQUEST_ID, ctx.requestId());
+        if (stream) {
+            // R.1: 재선언을 이해한다고 알린다. 다중 타입 칸의 값이 빠지지 않고 행마다 제 타입으로 온다(§9.7).
+            builder.header(RemoteWire.HEADER_STREAM_FEATURES, RemoteWire.FEATURE_RETYPE);
+        }
+        HttpRequest request = builder.POST(HttpRequest.BodyPublishers.ofString(body, StandardCharsets.UTF_8)).build();
         long deadlineNanos = System.nanoTime() + deadline.toNanos();
         HttpResponse<InputStream> response;
         try {
