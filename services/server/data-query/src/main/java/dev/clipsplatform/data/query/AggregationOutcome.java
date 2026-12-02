@@ -19,6 +19,8 @@ import java.util.OptionalLong;
  * @param rollupInterval 쓴 롤업 단위 ({@code "1m"}, {@code "1h"}, {@code "1d"}). 안 썼으면 비어 있다
  * @param truncated 상한에 걸려 잘렸으면 true
  * @param warnings 알려야 하는 사항
+ * @param storeTookMillis 저장소 프로세스 안에서 잰 실행 시간(ms). 네트워크 제외. 모르면 비어 있다
+ *     (spec/interfaces/query-engine.md §9.3)
  */
 public record AggregationOutcome(
         long tookMillis,
@@ -28,12 +30,21 @@ public record AggregationOutcome(
         Optional<Boolean> fromRollup,
         Optional<String> rollupInterval,
         boolean truncated,
-        List<String> warnings) {
+        List<String> warnings,
+        OptionalLong storeTookMillis) {
 
     public AggregationOutcome {
         columns = List.copyOf(columns);
         rows = Collections.unmodifiableList(rows.stream().map(AggregationOutcome::copyRow).toList());
         warnings = List.copyOf(warnings);
+    }
+
+    /** 저장소 안 실행 시간을 모르는 엔진이 쓰는 생성자. §9.3: 기존 생성자를 남긴다. */
+    public AggregationOutcome(long tookMillis, OptionalLong scannedRows, List<ResultColumn> columns,
+            List<List<Object>> rows, Optional<Boolean> fromRollup, Optional<String> rollupInterval,
+            boolean truncated, List<String> warnings) {
+        this(tookMillis, scannedRows, columns, rows, fromRollup, rollupInterval, truncated, warnings,
+                OptionalLong.empty());
     }
 
     /** {@code List.copyOf}는 null 요소를 거절한다. 집계 값에는 null이 올 수 있다(빈 칸). */

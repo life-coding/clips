@@ -13,6 +13,8 @@ import java.util.OptionalLong;
  * @param truncated 상한에 걸려 잘렸으면 true
  * @param nextCursor 다음 페이지 커서. 더 없으면 비어 있다
  * @param warnings 거절은 아니지만 알려야 하는 사항 (예: 전체 스캔으로 풀었다)
+ * @param storeTookMillis 저장소 프로세스 안에서 잰 실행 시간(ms). 네트워크 제외. 모르면 비어 있다. 0과 다르다
+ *     (spec/interfaces/query-engine.md §9.3)
  */
 public record SearchOutcome(
         long tookMillis,
@@ -20,9 +22,16 @@ public record SearchOutcome(
         long returnedRows,
         boolean truncated,
         Optional<String> nextCursor,
-        List<String> warnings) {
+        List<String> warnings,
+        OptionalLong storeTookMillis) {
 
     public SearchOutcome {
         warnings = List.copyOf(warnings);
+    }
+
+    /** 저장소 안 실행 시간을 모르는 엔진(프로세스 안 엔진)이 쓰는 생성자. §9.3: 기존 생성자를 남긴다. */
+    public SearchOutcome(long tookMillis, OptionalLong scannedRows, long returnedRows, boolean truncated,
+            Optional<String> nextCursor, List<String> warnings) {
+        this(tookMillis, scannedRows, returnedRows, truncated, nextCursor, warnings, OptionalLong.empty());
     }
 }
