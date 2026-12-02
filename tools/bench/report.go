@@ -35,6 +35,14 @@ type stepResult struct {
 	JournalBytes int64   `json:"journal_bytes"` // 단계 끝의 Journal 디스크 사용량
 	Target       int64   `json:"target"`        // 적재 단계의 목표 건수. 0이면 목표가 없다(시간을 정해 돈 단계)
 	SendErrors   int64   `json:"send_errors"`   // loggen 전송 실패 배치 수
+
+	// 아래는 loggen TCP 전송의 기다림·재연결 기록(모든 장비 합, send.StreamStats)이다.
+	// FailedEvents가 nil이면 기록이 없는 옛 결과다(그때는 SendErrors로 원인을 적는다).
+	FailedEvents    *int64 `json:"failed_events"`    // 재연결·시간 상한을 넘겨 끝내 못 보낸 건수
+	Reconnects      int64  `json:"reconnects"`       // 다시 연결에 성공한 횟수
+	Retries         int64  `json:"retries"`          // 다시 연결을 시도한 횟수(실패 포함)
+	TruncatedFrames int64  `json:"truncated_frames"` // 끊긴 연결에 앞부분만 나간 프레임 수(새 연결로 다시 보냄)
+	SlowWrites      int64  `json:"slow_writes"`      // 수신이 밀려 쓰기 한 번이 5초를 넘긴 횟수
 }
 
 type loggenSummary struct {
@@ -958,9 +966,9 @@ var limits = []string{
 // loadDone은 적재 단계가 목표만큼 다 저장됐는지 적는다. 모자라면 건수를 적는다 — 저장
 // 소비자가 멈추거나 거절해도 건수가 멈춰 "밀림 해소"로 보일 수 있어서 기대 건수와 맞춰 본다.
 //
-// 기대 건수는 목표(Target)다. 보낸 수(Sent)는 쓰기가 성공한 배치만 세므로, loggen 쓰기가
-// 제한 시간에 걸려 배치 뒷부분이 나가지 않으면 Sent도 같이 줄어 모자람이 보이지 않는다.
-// 모자란 원인이 전송 실패인지 저장 쪽인지 가를 수 있게 전송 실패 배치 수를 함께 적는다.
+// 기대 건수는 목표(Target)다. 보낸 수(Sent)는 끝까지 나간 건만 세므로 보내기가 실패하면 Sent도
+// 같이 줄어 모자람이 보이지 않는다. 모자란 원인이 보내는 쪽인지 저장 쪽인지 가를 수 있게
+// loggen 기록(loadCause)을 함께 적는다.
 func loadDone(s *stepResult) string {
 	if s == nil {
 		return "—"
@@ -971,8 +979,8 @@ func loadDone(s *stepResult) string {
 		want = s.Target
 	}
 	cause := ""
-	if s.SendErrors > 0 {
-		cause = fmt.Sprintf(" (loggen 전송 실패 %d배치)", s.SendErrors)
+	if c := loadCause(s); c != "" {
+		cause = " (" + c + ")"
 	}
 	switch {
 	case !s.Drained:
@@ -982,4 +990,31 @@ func loadDone(s *stepResult) string {
 	default:
 		return "예"
 	}
+}
+
+// loadCause는 모자랄 때 원인을 가르는 loggen 쪽 기록을 쉬운 말로 적는다. 없으면 빈 문자열이다.
+//
+//   - 끝내 못 보낸 건수가 있으면 보내는 쪽 원인이다.
+//   - 재연결이 있었으면 끊긴 순간 버퍼에 있던 건이 대상에 닿지 못했을 수 있다(TCP는 받았다는
+//     응답이 없다).
+//   - 둘 다 0이면 loggen은 모두 보냈으므로 수신·저장 쪽을 본다.
+//   - 기록이 없는 옛 결과는 전송 실패 배치 수만 적는다.
+func loadCause(s *stepResult) string {
+	if s.FailedEvents == nil {
+		if s.SendErrors > 0 {
+			return fmt.Sprintf("loggen 전송 실패 %d배치", s.SendErrors)
+		}
+		return ""
+	}
+	var parts []string
+	if *s.FailedEvents > 0 {
+		parts = append(parts, fmt.Sprintf("loggen이 끝내 못 보낸 %d건", *s.FailedEvents))
+	}
+	if s.Reconnects > 0 {
+		parts = append(parts, fmt.Sprintf("연결이 끊겨 다시 연결 %d번", s.Reconnects))
+	}
+	if len(parts) == 0 {
+		return "loggen은 모두 보냈다 — 수신·저장 쪽을 본다"
+	}
+	return strings.Join(parts, ", ")
 }

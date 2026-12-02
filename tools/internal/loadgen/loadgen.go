@@ -111,8 +111,10 @@ type Runner struct {
 	counters metrics.Counters
 	// delivery는 HTTP 전송의 응답 결과다. 워커들의 Sink가 함께 쓴다.
 	delivery send.Delivery
-	rate     metrics.Rate
-	seq      seqCounter
+	// stream은 TCP·TLS 전송의 기다림·재연결·실패 수다. 워커들의 Sink가 함께 쓴다.
+	stream send.StreamCounters
+	rate   metrics.Rate
+	seq    seqCounter
 }
 
 // New는 멈춘 상태의 Runner를 만든다.
@@ -148,6 +150,8 @@ func (r *Runner) Start(ctx context.Context, cfg Config) error {
 	// 값이 섞이지 않는다.
 	r.delivery.Reset()
 	cfg.Target.Delivery = &r.delivery
+	r.stream.Reset()
+	cfg.Target.Stream = &r.stream
 	sinks, err := openSinks(ctx, cfg)
 	if err != nil {
 		r.mu.Lock()

@@ -282,10 +282,10 @@ bg_stop() {
   BG=
 }
 
-# generated_events_total은 쓰기가 성공한 배치만 센다. 실패한 배치(send_errors_total, 배치 단위)는
-# 앞부분이 이미 나갔을 수 있어 저장 건수가 이 값보다 많을 수 있다. 오류 수(배치)를 건수(이벤트)에서
-# 빼면 단위가 어긋나므로 빼지 않는다 — 다 들어갔는지는 목표 건수(target)로 따로 본다.
-sent_of() { # 접두어 → 쓰기가 성공한 건수
+# generated_events_total은 끝까지 나간 이벤트만 센다. loggen은 수신이 느리면 나아가는 동안 기다리고,
+# 연결이 끊기면 다시 연결해 남은 이벤트만 보낸다. 끝내 못 보낸 건수는 stream.failed_events_total(건 단위)에
+# 따로 있다. 다 들어갔는지는 목표 건수(target)로 따로 본다.
+sent_of() { # 접두어 → 끝까지 나간 건수
   local files gen
   files=$(ls "$1".gen-*.json | paste -sd,)
   gen=$("$BENCH" metric -file "$files" -suffix generated_events_total)
@@ -326,11 +326,23 @@ wait_drain() { # 기대건수 건수함수 [지연URL]
   DRAIN_SECONDS=$(($(date +%s) - start))
 }
 
-write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes [target send_errors]
+# loggen TCP 전송의 기다림·재연결·실패 수(모든 장비 합)를 step JSON 조각으로 낸다. 옛 loggen이라
+# 값이 없으면 null이다(리포트가 "기록 없음"으로 다룬다).
+stream_of() { # 접두어 → "failed_events": .., "reconnects": .., ...
+  local files k v out=""
+  files=$(ls "$1".gen-*.json | paste -sd,)
+  for k in failed_events reconnects retries truncated_frames slow_writes; do
+    v=$("$BENCH" metric -file "$files" -suffix "stream.${k}_total")
+    out="$out${out:+, }\"$k\": ${v%.*}"
+  done
+  echo "$out"
+}
+
+write_step() { # 파일 seconds sent stored_before target_eps store_bytes journal_bytes [target send_errors stream조각]
   cat >"$1" <<EOF
 {"seconds": $2, "drain_seconds": $DRAIN_SECONDS, "drained": $DRAINED, "sent": $3, "stored": $STORED,
  "stored_before": $4, "target_eps": $5, "store_bytes": ${6:-0}, "journal_bytes": ${7:-0},
- "target": ${8:-0}, "send_errors": ${9:-0}}
+ "target": ${8:-0}, "send_errors": ${9:-0}${10:+, $10}}
 EOF
 }
 
@@ -365,7 +377,7 @@ phase_d1() {
     sent=$(sent_of "$dir/max")
     wait_drain $((before + sent)) cnt "$INGEST_METRICS"
     stop_proc watch
-    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS" 0 0 0 "$(errs_of "$dir/max")"
+    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS" 0 0 0 "$(errs_of "$dir/max")" "$(stream_of "$dir/max")"
     log "D1 $lang: 최대 부하 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
 
     log "D1 $lang: 정속 ${D1_STEADY_EPS} eps ${D1_STEADY_SECONDS}s"
@@ -375,7 +387,7 @@ phase_d1() {
     sent=$(sent_of "$dir/steady")
     wait_drain $((before + sent)) cnt "$INGEST_METRICS"
     stop_proc watch
-    write_step "$dir/steady.result.json" "$D1_STEADY_SECONDS" "$sent" "$before" "$D1_STEADY_EPS" 0 0 0 "$(errs_of "$dir/steady")"
+    write_step "$dir/steady.result.json" "$D1_STEADY_SECONDS" "$sent" "$before" "$D1_STEADY_EPS" 0 0 0 "$(errs_of "$dir/steady")" "$(stream_of "$dir/steady")"
 
     stop_proc ingest
     rm -rf "$journal"
@@ -431,10 +443,11 @@ phase_d3() {
       stop_proc watch
       sbytes=$(bytesf)
       local errs; errs=$(errs_of "$dir/${span}d.load")
-      write_step "$dir/${span}d.load.json" "$secs" "$sent" "$before" 0 "${sbytes:-0}" "$(du_bytes "$journal")" "$count" "$errs"
+      write_step "$dir/${span}d.load.json" "$secs" "$sent" "$before" 0 "${sbytes:-0}" "$(du_bytes "$journal")" "$count" "$errs" "$(stream_of "$dir/${span}d.load")"
       log "D3 $eng ${span}d: 저장 $STORED, 디스크 ${sbytes}B, 밀림 해소 ${DRAIN_SECONDS}s"
-      # 목표와 맞춘다. loggen 쓰기 제한 시간에 걸린 배치는 뒷부분이 나가지 않아 목표보다 적게 들어간다.
-      [ $((STORED - before)) -lt "$count" ] && log "경고: D3 $eng ${span}d 목표 $count건 중 $((count - STORED + before))건이 저장되지 않았다(loggen 전송 실패 배치 $errs, logs/ 확인)"
+      # 목표와 맞춘다. loggen이 끝내 못 보낸 건(재연결·시간 상한 초과)이나 연결이 끊길 때 버퍼에 있던 건이면
+      # 목표보다 적게 들어간다. 수신이 느린 것만으로는 모자라지 않는다(loggen이 기다린다).
+      [ $((STORED - before)) -lt "$count" ] && log "경고: D3 $eng ${span}d 목표 $count건 중 $((count - STORED + before))건이 저장되지 않았다(loggen 전송 실패 배치 $errs, $(stream_of "$dir/${span}d.load"); logs/ 확인)"
 
       log "D3 $eng ${span}d: 수신 부하 ${D3_LOAD_EPS} eps 아래에서 질의"
       local qsecs=$((FRESH_SECONDS + 7200))
@@ -475,7 +488,8 @@ restart_test() { # 엔진 dir journal index
   local killed; killed=$(date -u +%Y-%m-%dT%H:%M:%S.%NZ)
   if [ "$eng" = clickhouse ]; then
     name=ingest-go; stop_proc ingest KILL; start_ingest go "$DATA_DIR/ingest-d3.json"
-    # 수신도 같이 죽었으므로 송신기를 다시 붙인다(TCP 연결이 끊긴 loggen은 다시 잇지 않는다).
+    # 수신도 같이 죽었으므로 송신기를 새로 붙인다. loggen도 다시 연결하지만 배치마다 재연결 상한(기본 10번)이
+    # 있어 재기동이 길면 그동안 실패를 센다 — 회복 시점을 송신기 쪽 상태와 떼어 놓으려고 새로 띄운다.
     bg_stop; bg_loggen "$dir/restart.bg2" 600
   else
     name=store-lucene; stop_proc lucene KILL; start_lucene "$3" "$4"

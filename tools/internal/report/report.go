@@ -56,6 +56,9 @@ type Load struct {
 	// HTTP는 HTTP 수집 응답에서 읽은 전달 결과다 (spec/openapi/ingest.yaml IngestResult).
 	// 대상이 HTTP가 아니면 null이다. 필드 추가라 SchemaVersion을 올리지 않는다.
 	HTTP *send.DeliveryStats `json:"http"`
+	// Stream은 TCP·TLS 전송의 느린 쓰기·재연결·잘린 프레임·끝내 못 보낸 건수다. 대상이
+	// TCP·TLS가 아니면 null이다. 필드 추가라 SchemaVersion을 올리지 않는다.
+	Stream *send.StreamStats `json:"stream"`
 }
 
 // Sink는 수신 측 측정값이다. bench가 logsink를 띄우지 않으면 null이다.

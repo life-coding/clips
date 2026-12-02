@@ -179,6 +179,9 @@ type summary struct {
 	BytesPerEvent        *float64 `json:"bytes_per_event"`
 	// HTTP는 HTTP 수집 응답에서 읽은 결과다. HTTP가 아니면 null이다.
 	HTTP *send.DeliveryStats `json:"http"`
+	// Stream은 TCP·TLS 전송의 느린 쓰기·재연결·잘린 프레임·끝내 못 보낸 건수다.
+	// TCP·TLS가 아니면 null이다. generated_events_total은 끝까지 나간 이벤트만 센다.
+	Stream *send.StreamStats `json:"stream"`
 }
 
 func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
@@ -189,6 +192,7 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 		SendErrorsTotal:      s.SendErrors,
 		ElapsedSeconds:       s.Elapsed.Seconds(),
 		HTTP:                 s.HTTP,
+		Stream:               s.Stream,
 	}
 	if !s.Unlimited && s.Configured {
 		out.TargetEPS = &s.TargetEPS
@@ -226,6 +230,10 @@ func writeSummary(s loadgen.Stats, o *options, stdout, stderr *os.File) error {
 			"재전송=%d 역압=%d 종료시미전송=%d 응답해석실패=%d\n",
 			h.Accepted, h.Rejected, formatReasons(*h), h.OversizeDropped, h.RetryBufferDropped,
 			h.NotRetried, h.Retries, h.Backpressure, h.UnsentAtClose, h.BadResponses)
+	}
+	if st := out.Stream; st != nil {
+		cli.Logf(stderr, "TCP: 느린쓰기=%d 재시도=%d 재연결=%d 잘린프레임=%d 끝내못보낸건수=%d\n",
+			st.SlowWrites, st.Retries, st.Reconnects, st.TruncatedFrames, st.FailedEvents)
 	}
 	if s.Error != "" {
 		cli.Logf(stderr, "오류: %s\n", s.Error)
@@ -297,6 +305,15 @@ func (o *options) sendConfig() (send.Config, error) {
 			MaxLineBytes:    o.httpMaxLineBytes,
 		},
 		HTTPRetryBufferBytes: o.httpRetryBuffer,
+		StallTimeout:         o.stallTimeout,
+		BatchTimeout:         o.batchTimeout,
+		MaxReconnects:        o.maxReconnects,
+	}
+	if o.stallTimeout <= 0 || o.batchTimeout <= 0 || o.maxReconnects < 0 {
+		return cfg, fmt.Errorf("--stall-timeout·--batch-timeout은 0보다 커야 하고 --max-reconnects는 0 이상이어야 한다")
+	}
+	if o.maxReconnects == 0 {
+		cfg.MaxReconnects = -1 // send.Config에서 0은 "기본값"이다. 0을 준 사람은 재연결을 끄려는 것이다
 	}
 	if o.httpMaxRequestBytes < 1 || o.httpMaxLines < 1 || o.httpMaxLineBytes < 1 || o.httpRetryBuffer < 1 {
 		return cfg, fmt.Errorf("--http-max-*와 --http-retry-buffer는 1 이상이어야 한다")

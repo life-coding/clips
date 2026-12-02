@@ -96,7 +96,7 @@ var metricDocs = map[string]metricDoc{
 	"d3.store_disk":   {"저장소 디스크", stageStore, "저장소(ClickHouse·Lucene)가 디스크에 차지한 크기. 압축·병합 뒤 크기다.", "작을수록 좋다. 건수가 다르면 '이벤트당 바이트'로 비교한다."},
 	"d3.bpe":          {"이벤트당 바이트", stageStore, "로그 한 건이 저장소 디스크를 평균 몇 바이트 차지하는지(저장소 디스크 ÷ 건수).", "작을수록 좋다. 이 값 × 하루 건수 = 하루 디스크 사용량 추정. 엔진끼리 디스크를 비교하기 가장 좋은 값이다."},
 	"d3.journal_disk": {"Journal 디스크", stageJournal, "Journal(수신 직후 디스크에 먼저 적는 기록)이 차지한 크기.", "두 엔진의 수신 경로가 같아 비슷해야 한다. 저장소와 별도로 보관 기간만큼 디스크가 든다."},
-	"d3.drained":      {"다 들어갔나", stageToStore, "목표 건수가 제한 시간 안에 저장소에 모두 들어갔는지.", "'예'여야 한다. '아니오'면 모자란 건수와 원인(loggen 전송 실패 배치 수)이 함께 나온다."},
+	"d3.drained":      {"다 들어갔나", stageToStore, "목표 건수가 제한 시간 안에 저장소에 모두 들어갔는지.", "'예'여야 한다. '아니오'면 모자란 건수와 원인이 괄호에 나온다: 'loggen이 끝내 못 보낸 N건'이면 보내는 쪽 문제, '다시 연결 N번'이면 연결이 끊긴 순간 오가던 건을 잃었을 수 있다, 'loggen은 모두 보냈다'면 수신·저장 쪽 문제다. 수신이 느린 것만으로는 모자라지 않는다(loggen이 기다린다)."},
 
 	// §3.2 수신 부하 중 자원
 	"d3.recv_eps":   {"수신 eps", stageIngest, "질의를 재는 동안 함께 걸어 둔 수신 부하의 실제 초당 건수.", "설정값(D3_LOAD_EPS, 기본 2,000)에 가까우면 정상이다. 두 엔진이 같은 부하에서 쟀는지 확인하는 칸이다."},
@@ -427,18 +427,34 @@ func d3LoadSummary(r *runData) []string {
 			}
 		}
 	}
+	// 다 들어갔는지는 비교보다 먼저 읽어야 하므로 앞에 둔다(줄 수 상한에 잘리지 않게).
+	return capLines(append(loadCompleteness(r), out...))
+}
+
+// loadCompleteness는 적재가 목표만큼 들어갔는지와, 수신이 밀려 loggen이 기다린 일을 쉬운 말로 적는다.
+func loadCompleteness(r *runData) []string {
+	var out []string
 	for _, eng := range engines {
 		d := r.D3[eng]
 		if d == nil {
 			continue
 		}
 		for _, s := range d.Spans {
-			if s.Load != nil && loadDone(s.Load) != "예" {
+			if s.Load == nil {
+				continue
+			}
+			if loadDone(s.Load) != "예" {
 				out = append(out, fmt.Sprintf("%s %s는 목표 건수만큼 다 들어가지 않았다 — '다 들어갔나' 칸에서 모자란 건수와 원인을 본다.", eng, s.Span))
+				continue
+			}
+			if s.Load.SlowWrites > 0 || s.Load.Reconnects > 0 {
+				out = append(out, fmt.Sprintf("%s %s 적재 중 수신 쪽이 밀려 loggen이 기다린 일이 있었다(5초 넘게 기다린 쓰기 %d번, 다시 연결 %d번). "+
+					"버리지 않고 기다려 목표 건수는 다 들어갔다. 그 기다림만큼 적재 eps가 낮게 나온다.",
+					eng, s.Span, s.Load.SlowWrites, s.Load.Reconnects))
 			}
 		}
 	}
-	return capLines(out)
+	return out
 }
 
 func d3ResSummary(r *runData) []string {
