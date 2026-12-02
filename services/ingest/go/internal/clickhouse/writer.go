@@ -1,0 +1,401 @@
+package clickhouse
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/life-coding/clips/journal/go/store"
+)
+
+// Name은 StoreWriter 이름이다(store-writer.md Info.Name, D1 산출물 4).
+const Name = "clickhouse"
+
+// RejectNoCategory는 들어갈 테이블이 없는 레코드의 거절 이유다. 모듈이 PoC 표에 없거나(파싱
+// 실패로 module_id가 0인 레코드 포함) 카테고리가 없다. F9와 맞춘 규칙: PARTIAL + rejected
+// (schema/ddl/clickhouse/README.md §4 끝, store-writer.md §5).
+const RejectNoCategory = "no_category"
+
+// 설정 키 (ADR-0008: data.store.*). 비밀번호는 설정 파일에 두지 않고 환경 변수 이름을 받는다
+// — 설정 파일이 저장소·로그에 섞여 나가도 비밀번호가 따라가지 않게 한다 (docs/coding-rules.md §3.4).
+const (
+	KeyPrefix      = "data.store.clickhouse."
+	KeyURL         = KeyPrefix + "url"          // 예: http://127.0.0.1:18123. 비면 저장하지 않는다
+	KeyDatabase    = KeyPrefix + "database"     // 예: clips_d
+	KeyUser        = KeyPrefix + "user"         // 예: clips_dev
+	KeyPasswordEnv = KeyPrefix + "password_env" // 비밀번호를 담은 환경 변수 이름
+	KeyCreateDDL   = KeyPrefix + "create_ddl"   // 기동 시 적용할 create.sql 경로(선택)
+	KeyTimeout     = KeyPrefix + "timeout"      // 요청 하나의 상한. 기본 30s
+)
+
+// maxBatchRecords는 insert 한 번에 넣는 최대 행 수다. ClickHouse는 큰 블록을 좋아하지만 RowBinary
+// 본문이 메모리에 통째로 있으므로(레코드당 약 1~3KiB) 30MiB 안쪽으로 묶는다. 런너 기본값과 같다.
+const maxBatchRecords = 10_000
+
+// maxErrorBodyBytes는 오류 응답에서 읽는 상한이다. 오류 메시지를 로그에 싣기 위해서만 읽는다.
+const maxErrorBodyBytes = 1024
+
+// Config는 writer 설정이다.
+type Config struct {
+	URL       string
+	Database  string
+	User      string
+	Password  string // 로그·오류에 싣지 않는다
+	CreateDDL string
+	Timeout   time.Duration
+	// ObserveInsert는 insert 하나의 시간을 받는다(지표 store_insert p99). nil이면 쓰지 않는다.
+	ObserveInsert func(time.Duration)
+}
+
+// LoadConfig는 설정 맵에서 Config를 읽는다. URL이 없으면 ok=false(저장 비활성)다.
+func LoadConfig(settings map[string]string) (Config, bool, error) {
+	for k := range settings {
+		if strings.HasPrefix(k, KeyPrefix) {
+			switch k {
+			case KeyURL, KeyDatabase, KeyUser, KeyPasswordEnv, KeyCreateDDL, KeyTimeout:
+			default:
+				return Config{}, false, fmt.Errorf("모르는 설정 키 %s", k)
+			}
+		}
+	}
+	c := Config{URL: settings[KeyURL], Database: settings[KeyDatabase], User: settings[KeyUser],
+		CreateDDL: settings[KeyCreateDDL], Timeout: 30 * time.Second}
+	if c.URL == "" {
+		return c, false, nil
+	}
+	u, err := url.Parse(c.URL)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" {
+		// 자격 증명을 URL에 넣지 않는다 — 헤더로 보낸다(README §2). URL은 로그에 실을 수 있어야 한다.
+		return c, false, fmt.Errorf("%s는 자격 증명·쿼리 없는 http(s) URL이어야 한다", KeyURL)
+	}
+	if c.Database == "" {
+		return c, false, fmt.Errorf("%s가 필요하다", KeyDatabase)
+	}
+	if env := settings[KeyPasswordEnv]; env != "" {
+		c.Password = os.Getenv(env)
+	}
+	if v := settings[KeyTimeout]; v != "" {
+		if c.Timeout, err = time.ParseDuration(v); err != nil || c.Timeout <= 0 {
+			return c, false, fmt.Errorf("%s=%q: 양의 기간이어야 한다", KeyTimeout, v)
+		}
+	}
+	return c, true, nil
+}
+
+// Writer는 store.StoreWriter의 ClickHouse 구현이다.
+//
+// 동시 호출을 가정하지 않는다(소비자 하나에 goroutine 하나, store-writer.md §3).
+// 받은 배치를 그 자리에서 insert하고 버퍼에 들고 있지 않으므로 Write가 OK를 돌려주면 그 배치는
+// 지속되었다 — DurableNextOffset = batch.NextOffset.
+type Writer struct {
+	cfg     Config
+	client  *http.Client
+	tables  map[string]*table
+	layouts map[uint32]*moduleLayout
+
+	bodies   map[*table][]byte // 테이블별 RowBinary 버퍼(재사용)
+	counts   map[*table]int
+	firstOff map[*table]uint64
+	lastOff  map[*table]uint64
+	mapIdx   [9][]int // Map별 필드 인덱스(재사용). 8 = dev_raw
+
+	durable uint64 // 지금까지 지속시킨 끝(받은 마지막 NextOffset)
+	// resumeMax는 기동 시 테이블에 이미 들어 있던 가장 큰 journal_offset이다. 커밋된 offset 뒤로
+	// 이미 들어간 레코드를 재시작 뒤에 다시 넣지 않으려고 그 범위에서만 존재 여부를 묻는다(README §5).
+	resumeMax  uint64
+	resumeSeen bool
+	existing   map[uint64]struct{}
+}
+
+// New는 writer를 만든다. 테이블을 만들지 않는다 — EnsureSchema가 한다.
+func New(cfg Config) (*Writer, error) {
+	tables := buildTables()
+	layouts, err := buildLayouts(tables)
+	if err != nil {
+		return nil, err
+	}
+	w := &Writer{
+		cfg:      cfg,
+		client:   &http.Client{Timeout: cfg.Timeout},
+		tables:   tables,
+		layouts:  layouts,
+		bodies:   map[*table][]byte{},
+		counts:   map[*table]int{},
+		firstOff: map[*table]uint64{},
+		lastOff:  map[*table]uint64{},
+		existing: map[uint64]struct{}{},
+	}
+	return w, nil
+}
+
+// Info는 store-writer.md §3 Info다. 같은 배치의 재전송은 insert_deduplication_token으로 거르고,
+// 재시작 뒤 겹침은 resumeMax로 거르므로 멱등이다.
+func (w *Writer) Info() store.Info {
+	return store.Info{Name: Name, Idempotent: true, ReadAfterWrite: true, MaxBatchRecords: maxBatchRecords,
+		SupportedStreams: []string{"received"}}
+}
+
+// EnsureSchema는 create.sql을 문 하나씩 적용한다(모두 IF NOT EXISTS라 매번 돌려도 된다).
+// 문 나누기 규칙은 README §2: '--'로 시작하는 줄을 버리고 ";\n"으로 가른다.
+func (w *Writer) EnsureSchema(ctx context.Context, ddl string) error {
+	var kept []string
+	for _, line := range strings.Split(strings.ReplaceAll(ddl, "\r\n", "\n"), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "--") {
+			kept = append(kept, line)
+		}
+	}
+	for _, stmt := range strings.Split(strings.Join(kept, "\n"), ";\n") {
+		if strings.TrimSpace(stmt) == "" {
+			continue
+		}
+		if _, err := w.do(ctx, url.Values{}, strings.NewReader(stmt)); err != nil {
+			return fmt.Errorf("DDL 적용: %w", err)
+		}
+	}
+	return nil
+}
+
+// Write는 배치를 카테고리별 테이블에 하나씩 insert한다.
+//
+// 테이블 하나가 실패하면 RETRY다. 런너가 같은 배치를 다시 주면 이미 들어간 테이블은 같은
+// insert_deduplication_token으로 ClickHouse가 거른다(README §5) — 원본과 롤업에 두 번 들어가지 않는다.
+func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.WriteResult, error) {
+	if !w.resumeSeen {
+		if err := w.loadResume(ctx, batch.Stream); err != nil {
+			return store.WriteResult{Status: store.WriteRetry}, err
+		}
+	}
+	if batch.FirstOffset <= w.resumeMax && len(batch.Records) > 0 {
+		if err := w.loadExisting(ctx, batch); err != nil {
+			return store.WriteResult{Status: store.WriteRetry}, err
+		}
+	} else {
+		clear(w.existing)
+	}
+
+	for t := range w.bodies {
+		w.bodies[t], w.counts[t] = w.bodies[t][:0], 0
+	}
+	var rejected []store.RejectedRecord
+	written := 0
+	stream := []byte(batch.Stream) // 배치마다 한 번. 줄마다 변환하지 않는다
+	for i := range batch.Records {
+		rec := &batch.Records[i]
+		if _, dup := w.existing[rec.Offset]; dup {
+			written++ // 재시작 전에 이미 들어갔다. 지속된 것으로 센다
+			continue
+		}
+		l, ok := w.layouts[rec.ModuleID]
+		if !ok {
+			rejected = append(rejected, store.RejectedRecord{Offset: rec.Offset, Reason: RejectNoCategory})
+			continue
+		}
+		t := l.table
+		if w.counts[t] == 0 {
+			w.firstOff[t] = rec.Offset
+		}
+		w.lastOff[t] = rec.Offset
+		w.counts[t]++
+		w.bodies[t] = w.appendRow(w.bodies[t], stream, rec, l)
+		written++
+	}
+	for t, body := range w.bodies {
+		if w.counts[t] == 0 {
+			continue
+		}
+		if err := w.insert(ctx, t, batch.Stream, body, w.counts[t]); err != nil {
+			return store.WriteResult{Status: store.WriteRetry}, err
+		}
+	}
+	w.durable = batch.NextOffset
+	res := store.WriteResult{Status: store.WriteOK, DurableNextOffset: batch.NextOffset, Written: written, Rejected: rejected}
+	if len(rejected) > 0 {
+		res.Status = store.WritePartial
+	}
+	return res, nil
+}
+
+// Flush는 들고 있는 것이 없으므로 지금까지의 지속 위치를 돌려준다.
+func (w *Writer) Flush(context.Context) (store.WriteResult, error) {
+	return store.WriteResult{Status: store.WriteOK, DurableNextOffset: w.durable}, nil
+}
+
+// ApplyRetention은 할 일이 없다. 테이블 TTL(ttl_only_drop_parts)이 event_time 기준으로 지운다
+// (README §3, store-writer.md §6.1).
+func (w *Writer) ApplyRetention(context.Context, time.Time) (store.RetentionResult, error) {
+	return store.RetentionResult{}, nil
+}
+
+// Close는 유휴 연결을 닫는다. 들고 있는 데이터가 없다.
+func (w *Writer) Close() error {
+	w.client.CloseIdleConnections()
+	return nil
+}
+
+func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleLayout) []byte {
+	b = putString(b, stream)
+	b = putU64(b, rec.Offset)
+	b = putI64(b, rec.EventTimeMicros)
+	b = putI64(b, rec.RecvTimeMicros)
+	b = putU32(b, rec.TenantID)
+	b = putU32(b, rec.SiteID)
+	b = putU64(b, rec.DeviceID)
+	b = putU32(b, rec.DeviceType)
+	b = putU32(b, rec.ModuleID)
+	b = putU32(b, rec.SchemaVersion)
+	b = putU32(b, rec.Flags)
+
+	// 공통·카테고리 컬럼: 레코드 필드와 컬럼 둘 다 field_id 오름차순이라 한 번 훑으며 맞춘다.
+	fi := 0
+	for _, col := range l.table.fields {
+		for fi < len(rec.Fields) && rec.Fields[fi].ID < col.fieldID {
+			fi++
+		}
+		var f *store.Field
+		if fi < len(rec.Fields) && rec.Fields[fi].ID == col.fieldID {
+			f = &rec.Fields[fi]
+		}
+		b = putNullableField(b, col, f)
+	}
+
+	// 장비 고유 필드를 Map별로 나눈 뒤(개수를 먼저 써야 한다) 쓴다.
+	for i := range w.mapIdx {
+		w.mapIdx[i] = w.mapIdx[i][:0]
+	}
+	for i := range rec.Fields {
+		f := &rec.Fields[i]
+		dc, ok := l.device(f.ID)
+		if !ok {
+			continue
+		}
+		if dc.raw {
+			if f.Type == store.FieldString {
+				w.mapIdx[8] = append(w.mapIdx[8], i)
+			}
+			continue
+		}
+		m := deviceMapIndex(f.Type)
+		if m < 0 || (f.Type == store.FieldIP && len(f.IP) != 4 && len(f.IP) != 16) {
+			continue // 형식 위반 값. raw 칸에 원문이 남아 있다
+		}
+		w.mapIdx[m] = append(w.mapIdx[m], i)
+	}
+	for m := range w.mapIdx {
+		b = appendUvarint(b, uint64(len(w.mapIdx[m])))
+		for _, i := range w.mapIdx[m] {
+			f := &rec.Fields[i]
+			dc, _ := l.device(f.ID)
+			b = putString(b, dc.name)
+			b = putDeviceValue(b, f)
+		}
+	}
+	return putString(b, rec.Raw)
+}
+
+func (w *Writer) insert(ctx context.Context, t *table, stream string, body []byte, n int) error {
+	q := url.Values{}
+	q.Set("query", "INSERT INTO `"+t.name+"` ("+t.insertColumns+") FORMAT RowBinary")
+	// README §5: (stream, 테이블, 첫 offset, 마지막 offset, 건수)로 결정적인 토큰.
+	q.Set("insert_deduplication_token", fmt.Sprintf("%s:%s:%d:%d:%d", stream, t.name, w.firstOff[t], w.lastOff[t], n))
+	q.Set("deduplicate_blocks_in_dependent_materialized_views", "1")
+	start := time.Now()
+	_, err := w.do(ctx, q, bytes.NewReader(body))
+	if w.cfg.ObserveInsert != nil {
+		w.cfg.ObserveInsert(time.Since(start))
+	}
+	if err != nil {
+		return fmt.Errorf("%s insert(%d건): %w", t.name, n, err)
+	}
+	return nil
+}
+
+// loadResume은 기동 뒤 처음 한 번, 테이블들에 이미 들어 있는 가장 큰 offset을 읽는다.
+func (w *Writer) loadResume(ctx context.Context, stream string) error {
+	var maxOff uint64
+	for _, t := range w.tables {
+		q := url.Values{}
+		q.Set("query", "SELECT max(journal_offset) FROM `"+t.name+"` WHERE journal_stream = {s:String}")
+		q.Set("param_s", stream)
+		out, err := w.do(ctx, q, nil)
+		if err != nil {
+			return fmt.Errorf("재시작 위치 확인: %w", err)
+		}
+		v, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
+		if err != nil {
+			return fmt.Errorf("재시작 위치 응답을 읽을 수 없다: %w", err)
+		}
+		maxOff = max(maxOff, v)
+	}
+	w.resumeMax, w.resumeSeen = maxOff, true
+	return nil
+}
+
+// loadExisting은 배치 범위에서 이미 들어간 offset을 읽는다(journal_offset minmax 인덱스, README §5).
+// resumeMax 이하 범위에서만 부르므로 재시작 직후 몇 배치에서만 일어난다.
+func (w *Writer) loadExisting(ctx context.Context, batch *store.RecordBatch) error {
+	clear(w.existing)
+	for _, t := range w.tables {
+		q := url.Values{}
+		q.Set("query", "SELECT journal_offset FROM `"+t.name+"` WHERE journal_stream = {s:String} "+
+			"AND journal_offset >= {lo:UInt64} AND journal_offset < {hi:UInt64}")
+		q.Set("param_s", batch.Stream)
+		q.Set("param_lo", strconv.FormatUint(batch.FirstOffset, 10))
+		q.Set("param_hi", strconv.FormatUint(batch.NextOffset, 10))
+		out, err := w.do(ctx, q, nil)
+		if err != nil {
+			return fmt.Errorf("이미 들어간 offset 확인: %w", err)
+		}
+		for _, line := range strings.Fields(string(out)) {
+			if v, err := strconv.ParseUint(line, 10, 64); err == nil {
+				w.existing[v] = struct{}{}
+			}
+		}
+	}
+	return nil
+}
+
+// do는 요청 하나를 보낸다. 자격 증명은 URL이 아니라 헤더로 보낸다(README §2) — 오류 메시지와
+// 로그에 URL이 실려도 비밀번호가 따라가지 않는다.
+func (w *Writer) do(ctx context.Context, q url.Values, body io.Reader) ([]byte, error) {
+	q.Set("database", w.cfg.Database)
+	if body == nil {
+		body = http.NoBody
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.cfg.URL+"/?"+q.Encode(), body)
+	if err != nil {
+		return nil, err
+	}
+	if w.cfg.User != "" {
+		req.Header.Set("X-ClickHouse-User", w.cfg.User)
+		req.Header.Set("X-ClickHouse-Key", w.cfg.Password)
+	}
+	resp, err := w.client.Do(req)
+	if err != nil {
+		// 연결 실패·시간 초과·ctx 취소. 런너가 RETRY로 받아 백오프 뒤 같은 배치를 다시 준다.
+		return nil, fmt.Errorf("ClickHouse 요청: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }() //nolint:errcheck // 응답 본문을 다 읽었다. 닫기 실패로 잃을 것이 없다
+	if resp.StatusCode != http.StatusOK {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes)) //nolint:errcheck // 오류 설명용이다
+		return nil, fmt.Errorf("ClickHouse HTTP %d: %s", resp.StatusCode, oneLine(msg))
+	}
+	return io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+}
+
+// oneLine은 오류 응답을 로그에 한 줄로 싣는다(줄바꿈 주입 방지, docs/coding-rules.md §3.2).
+func oneLine(b []byte) string {
+	s := strings.Map(func(r rune) rune {
+		if r < 0x20 {
+			return ' '
+		}
+		return r
+	}, string(b))
+	return strings.TrimSpace(s)
+}

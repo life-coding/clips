@@ -1,8 +1,9 @@
 // Package app은 ingest-go 프로세스를 조립하고 정상 종료한다.
 //
-// 기동: 스키마 표 컴파일 → Journal writer 열기(복구 포함) → 파이프라인 → 리스너 → 지표.
+// 기동: 스키마 표 컴파일 → Journal writer 열기(복구 포함) → 파이프라인 → store 소비자(선택)
+// → 리스너 → 지표.
 // 종료: 리스너 닫기(새 입력 차단) → 파이프라인 비우기 → Journal Close(마지막 commit, 오류 확인)
-// → 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
+// → store 소비자 정리 → 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
 package app
 
 import (
@@ -12,12 +13,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"runtime"
 	"sync"
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/journal/go/store"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+	"github.com/life-coding/clips/services/ingest/go/internal/clickhouse"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
@@ -47,6 +51,11 @@ type App struct {
 
 	metricsLn  net.Listener
 	metricsSrv *http.Server
+
+	// store 소비자(Journal → ClickHouse). 설정에 data.store.clickhouse.url이 없으면 nil이다.
+	runner      *store.Runner
+	storeCancel context.CancelFunc
+	storeDone   chan error
 
 	cancel  context.CancelFunc
 	serveWG sync.WaitGroup
@@ -98,6 +107,10 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		QueueBatches: cfg.Ingest.QueueBatches, MaxRawBytes: cfg.Ingest.MaxRawBytes, Logger: log,
 	})
 
+	if serr := a.startStore(); serr != nil {
+		return a, serr
+	}
+
 	for _, l := range cfg.Listeners {
 		if !l.IsEnabled() {
 			continue
@@ -122,6 +135,71 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	})
 	a.goServe(func() error { reg.Run(ctx); return nil })
 	return a, nil
+}
+
+// startStore는 store 소비자 런너를 띄운다(D1 산출물 4). Journal을 읽어 ClickHouse에 넣는다.
+// 런너는 C3의 것을 그대로 쓴다 — offset 커밋·재시도·배치 규칙이 저장소마다 달라지지 않게 한다.
+func (a *App) startStore() error {
+	chCfg, enabled, err := clickhouse.LoadConfig(a.cfg.Raw)
+	if err != nil || !enabled {
+		return err
+	}
+	chCfg.ObserveInsert = a.registry.Store.Observe
+	w, err := clickhouse.New(chCfg)
+	if err != nil {
+		return err
+	}
+	if chCfg.CreateDDL != "" {
+		ddl, rerr := os.ReadFile(chCfg.CreateDDL) // #nosec G304 -- 운영자가 설정으로 준 DDL 파일이다
+		if rerr != nil {
+			return fmt.Errorf("DDL 파일: %w", rerr)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		derr := w.EnsureSchema(ctx, string(ddl))
+		cancel()
+		if derr != nil {
+			return errors.Join(derr, w.Close())
+		}
+	}
+	r, err := store.NewRunner(a.jcfg, w, store.RunnerConfig{Logger: a.log})
+	if err != nil {
+		return errors.Join(err, w.Close()) // NewRunner가 실패하면 writer는 호출자가 닫는다
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.runner, a.storeCancel, a.storeDone = r, cancel, make(chan error, 1)
+	a.registry.Store.Enabled.Store(true)
+	go func() { a.storeDone <- r.Run(ctx) }()
+	a.goServe(func() error { a.syncStoreMetrics(ctx); return nil })
+	a.log.Info("store 소비자를 띄웠다", "writer", clickhouse.Name, "database", chCfg.Database)
+	return nil
+}
+
+// syncStoreMetrics는 런너 지표를 store_insert 단계로 옮긴다(ctx가 끝날 때까지 1초마다).
+func (a *App) syncStoreMetrics(ctx context.Context) {
+	t := time.NewTicker(metricsInterval)
+	defer t.Stop()
+	for {
+		m := a.runner.Metrics()
+		s := &a.registry.Store
+		s.Events.Store(m.RecordsWritten)
+		s.Dropped.Store(m.RecordsRejected)
+		s.Errors.Store(m.Retries)
+		s.Batches.Store(m.Batches)
+		s.Backpressure.Store(m.State == store.StateRetrying || m.State == store.StateStopped)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// StoreMetrics는 store 소비자 런너의 지표다. 저장을 띄우지 않았으면 ok=false.
+func (a *App) StoreMetrics() (store.RunnerMetrics, bool) {
+	if a.runner == nil {
+		return store.RunnerMetrics{}, false
+	}
+	return a.runner.Metrics(), true
 }
 
 func (a *App) startListener(ctx context.Context, l config.Listener) error {
@@ -210,6 +288,14 @@ func (a *App) Stop(ctx context.Context) error {
 	if a.writer != nil {
 		if err := a.writer.Close(); err != nil {
 			errs = append(errs, fmt.Errorf("journal close: %w", err))
+		}
+	}
+	// 4. store 소비자를 멈춘다. 런너가 Flush → 커밋 → writer Close 순서로 정리한다. 아직 넣지 못한
+	// 레코드는 Journal에 남아 다음 기동 때 커밋된 offset부터 다시 넣는다(최소 1회).
+	if a.runner != nil {
+		a.storeCancel()
+		if err := <-a.storeDone; err != nil {
+			errs = append(errs, fmt.Errorf("store 소비자: %w", err))
 		}
 	}
 	if a.metricsSrv != nil {

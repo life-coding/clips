@@ -1,14 +1,15 @@
 //go:build integration
 
-// loggen → ingest-go(UDP·TCP·HTTP) → Journal 왕복 통합 테스트.
+// loggen → ingest-go(UDP·TCP·HTTP) → Journal → store 소비자 → ClickHouse(clips_d) 왕복 통합 테스트.
 //
-//	go test -tags integration -run TestLoggenRoundTrip ./services/ingest/go/internal/app/
+//	go test -tags integration -p 1 ./services/ingest/go/...
+//
+// -p 1: clickhouse 패키지의 통합 테스트와 같은 clips_d 테이블을 쓴다. 패키지를 동시에 돌리지 않는다.
 //
 // loggen(tools/loggen, B 흐름)을 빌드해서 실제 장비 포맷 그대로 보내고, Journal에 들어간
-// 레코드 수가 loggen이 보냈다고 보고한 수와 같은지(유실·중복 0) 본다. 루프백만 쓰고 외부
-// 서비스는 쓰지 않는다.
-//
-// TODO(D1): F9의 DDL이 병합되면 Journal → store 소비자 → ClickHouse(clips_d)까지 이어서 본다.
+// 레코드 수와 ClickHouse 행 수가 loggen이 보냈다고 보고한 수와 같은지(유실·중복 0) 본다.
+// ClickHouse는 deploy/compose의 공유 인스턴스, DB는 D 흐름의 clips_d만 쓴다(AGENTS.md §6).
+// 접속은 CLIPS_CH_URL·CLIPS_CH_USER·CLIPS_CH_PASSWORD로 바꿀 수 있다(기본은 개발용 가짜 값).
 package app
 
 import (
@@ -19,6 +20,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 )
@@ -70,9 +72,17 @@ func TestLoggenRoundTrip(t *testing.T) {
 				listenerID(f.deviceType, tr.name), tr.listenerProto, f.deviceType))
 		}
 	}
+	ch := newCHClient(t)
+	ch.reset(t)
+	t.Setenv("CLIPS_TEST_CH_PASSWORD", ch.password)
 	a := startAppWith(t, strings.Join(listeners, ","), map[string]string{
-		"data.journal.segment_bytes":        "64MiB",
-		"data.ingest.udp.recv_buffer_bytes": "16MiB",
+		"data.journal.segment_bytes":         "64MiB",
+		"data.ingest.udp.recv_buffer_bytes":  "16MiB",
+		"data.store.clickhouse.url":          ch.url,
+		"data.store.clickhouse.database":     chDatabase,
+		"data.store.clickhouse.user":         ch.user,
+		"data.store.clickhouse.password_env": "CLIPS_TEST_CH_PASSWORD",
+		"data.store.clickhouse.create_ddl":   filepath.Join(repoRoot(t), "schema", "ddl", "clickhouse", "create.sql"),
 	})
 
 	want := map[uint32]bool{}
@@ -108,6 +118,11 @@ func TestLoggenRoundTrip(t *testing.T) {
 
 	reg := a.Registry()
 	waitFor(t, "append", func() bool { return reg.Append.Events.Load() >= sent })
+	waitForLong(t, "ClickHouse 저장", 60*time.Second, func() bool {
+		m, _ := a.StoreMetrics()
+		return m.RecordsWritten+m.RecordsRejected >= sent
+	})
+	sm, _ := a.StoreMetrics()
 	recs := a.stopAndRead()
 
 	byModule := map[uint32]int{}
@@ -143,6 +158,47 @@ func TestLoggenRoundTrip(t *testing.T) {
 	}
 	if failed != 0 {
 		t.Errorf("파싱 실패 %d건 — loggen은 스키마 포맷 그대로 만든다", failed)
+	}
+
+	// ClickHouse: 테이블별 행 수와 고유 offset 수가 같고(중복 0), 합이 보낸 수와 같다(유실 0).
+	var rows, distinct uint64
+	chByModule := map[uint32]int{}
+	for _, tb := range []string{"log_traffic", "log_threat", "log_ddos"} {
+		var n, d uint64
+		if _, err := fmt.Sscan(ch.query(t, "SELECT count(), uniqExact(journal_offset) FROM "+tb+" FORMAT TSV"), &n, &d); err != nil {
+			t.Fatal(err)
+		}
+		rows, distinct = rows+n, distinct+d
+		for _, line := range strings.Split(ch.query(t, "SELECT module_id, count() FROM "+tb+" GROUP BY module_id FORMAT TSV"), "\n") {
+			var id uint32
+			var c int
+			if _, err := fmt.Sscan(line, &id, &c); err == nil {
+				chByModule[id] = c
+			}
+		}
+	}
+	t.Logf("ClickHouse 행 %d, 고유 offset %d, 런너 written %d rejected %d retries %d", rows, distinct, sm.RecordsWritten, sm.RecordsRejected, sm.Retries)
+	if rows != sent || distinct != rows {
+		t.Fatalf("ClickHouse 행 %d(고유 %d) ≠ 보낸 %d", rows, distinct, sent)
+	}
+	for id, n := range byModule {
+		if chByModule[id] != n {
+			t.Errorf("module_id %d: Journal %d, ClickHouse %d", id, n, chByModule[id])
+		}
+	}
+	if got := ch.query(t, "SELECT sum(event_count) FROM rollup_stats_1m"); got != fmt.Sprint(sent) {
+		t.Errorf("롤업 event_count %s ≠ %d", got, sent)
+	}
+}
+
+func waitForLong(t *testing.T, what string, d time.Duration, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(d)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: 시간 초과", what)
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

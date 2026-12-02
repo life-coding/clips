@@ -9,7 +9,12 @@
     "data.ingest.syslog.max_message_bytes": "65536",
     "data.ingest.tcp.max_connections": "1024",
     "data.ingest.tcp.idle_timeout": "5m",
-    "data.ingest.udp.recv_buffer_bytes": "8MiB"
+    "data.ingest.udp.recv_buffer_bytes": "8MiB",
+    "data.store.clickhouse.url": "http://127.0.0.1:18123",
+    "data.store.clickhouse.database": "clips_d",
+    "data.store.clickhouse.user": "clips_dev",
+    "data.store.clickhouse.password_env": "CLIPS_CH_PASSWORD",
+    "data.store.clickhouse.create_ddl": "schema/ddl/clickhouse/create.sql"
   },
   "listeners": [
     { "id": "xtg-udp", "protocol": "udp", "port": 5514, "device_type": "XTG" },
