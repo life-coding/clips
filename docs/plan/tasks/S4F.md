@@ -42,3 +42,69 @@
   - `device_type`·`format_version`은 spec #80(병합됨)대로 요청에서 읽고 응답 `Listener`에 담는다(`device_type`은 항상).
   - `integrationTest`(heap 1g 제거 후)는 리눅스 + ClickHouse가 필요해 이 PR에서 돌리지 않았다(README "테스트").
   - D2와 맞춰 볼 세부: 검사 순서(422 값 검사 → 409 중복 → 422 상한), `enabled: false`는 400, id가 설정 파일 리스너 id와 겹치면 409.
+
+### D2 (ingest-go) — PR 검토 대기
+
+선행 spec 보완 **#80**(병합됨): `ListenerSpec`·`Listener`에 선택 칸 `device_type`·`format_version`을 더했다. 없거나 모르면 `422 data.ingest.listener-rejected`다. 이 칸이 없으면 API로 연 리스너가 쓸 파서를 정할 수 없었다(ADR-0009).
+
+**한 일** (`services/ingest/go`만 고쳤다. `internal/clickhouse/writer.go`는 건드리지 않았다)
+
+| 자리 | 내용 |
+|---|---|
+| `internal/app/listenapi.go` | `GET·POST /internal/listeners`, `GET·DELETE /internal/listeners/{id}`. 바인드가 끝난 뒤 `201`과 `Location`을 낸다. `X-Request-Id`를 그대로 돌려주고 로그에 남긴다 |
+| `internal/app/listeners.go` | 실행 중에 늘고 주는 리스너 집합. 추가·중지·종료를 잠금 하나로 줄 세우고, 목록 조회는 따로 잠가 기다리지 않는다. 열기에 실패하면 아무것도 남기지 않는다. 중지는 Serve 고루틴이 읽은 줄을 넘길 때까지 기다린다(상한 30초) |
+| `internal/app/sockerr_*.go` | 바인드 오류 분류. Windows는 Winsock 번호(10048·10049·10013)로 본다. Go의 `syscall.EADDRINUSE`는 Windows에서 맞지 않는다 |
+| `internal/metrics` | 리스너 등록·해제를 실행 중에 할 수 있게 했다. `instance: "go"`를 늘 낸다. 리스너가 없을 때 `listeners`는 null이 아니라 `[]`다 |
+| `internal/config` | `data.ingest.listeners.max`(기본 32, 범위 1~1024). 설정 파일의 켜진 리스너 수가 상한을 넘으면 기동 오류다. 리스너에 선택 칸 `name`을 더했다 |
+| 지표 서버 | `ReadTimeout` 30초와 `MaxHeaderBytes` 64 KiB를 더했다(본문을 받는 경로가 생겨서다) |
+| `README.md`(새 파일) | 내부 포트와 관리 API 규칙. **루프백이 아니면 관리 API를 달지 않는다(404)**와 그 이유를 적었다 |
+
+**승인된 결정 반영:** `instance=go`, 기본 지표 포트 9101(이미 그 값이었다).
+- 포트 1024 미만은 API에서만 422다. 설정 파일은 막지 않는다(syslog 514).
+- `bind`는 IP 리터럴만 받는다. 이 호스트에 없는 주소는 422다.
+- 409: 이 프로세스에 같은 protocol·port가 있거나, OS가 "주소 사용 중"을 돌려줄 때다. tcp와 http가 같은 포트를 쓰려 해도 409다.
+- 리스너 수 상한 32는 설정 파일 리스너와 API 리스너를 합쳐 센다.
+- 관리 API는 루프백에서만 연다.
+- 본문이 64 KiB를 넘으면 413이다. `Content-Length`가 있으면 읽기 전에, chunked면 상한 + 1바이트에서 거절한다.
+- `tls`와 `tls_profile`은 422다.
+- DELETE는 멱등이고, 추가·중지는 순서대로 하나씩 처리한다.
+
+**E2(#81)와 맞춘 규칙** (lead 승인, 두 구현이 같은 요청에 같은 코드를 낸다):
+1. `device_type`이 null이거나 문자열이 아니거나 패턴에 맞지 않으면 400이다. 칸이 없거나, 사전에 없거나, 파서를 하나로 못 고르면 422다. `format_version`은 null을 허용하고 32자를 넘으면 400이다. 응답에는 `device_type`을 항상 담는다.
+2. 검사 순서는 값(422) → 중복(409) → 상한(422)이다.
+3. `enabled: false`로 추가하면 400이다(처음 구현의 422에서 바꿨다).
+4. API 리스너 id `<protocol>-<port>`가 설정 파일 리스너 id와 겹치면 409다(처음 구현의 `-2` 접미어를 없앴다).
+
+**검증 (Windows 11, WSL Ubuntu)**
+
+```
+$ go build ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...   # 통과
+$ go vet   ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...   # 출력 없음
+$ go vet -tags integration ./services/ingest/go/...                                                    # 출력 없음
+$ go test -count=1 ./services/ingest/go/...        # Windows·WSL 모두 ok (app, clickhouse, config, metrics, parse, pipeline)
+$ go test -count=3 -run ListenerAPI ./services/ingest/go/internal/app/   # Windows ok
+$ gofmt -l services/ingest/go                      # 출력 없음
+```
+
+루프백 테스트(`listenapi_test.go`):
+- **수명 주기:** 목록, 추가, 201 직후 연결, 받은 20줄이 Journal에 들어감, 단건 조회, 지표의 `instance: go`와 새 행, 중지 두 번(204, 204), 404, 포트가 닫힘, 같은 요청으로 다시 열림, 설정 파일 리스너 중지.
+- **422:** E2와 같은 11종, 리스너 수 상한, 검사 순서 두 건(상한에 닿아도 중복이면 409, 값이 틀리면 중복이어도 422).
+- **400:** E2와 같은 22종과 Go에서 더 본 3종(빈 본문, JSON 값 둘, 긴 bind), Content-Type, `format_version: null` 허용.
+- **409:** 이 프로세스 안 중복(bind가 달라도), 설정 파일 리스너와 같은 포트, tcp와 http의 같은 포트, 설정 파일 id와 겹침, OS가 잡은 포트. `request_id`를 돌려준다.
+- **경로:** 405, 패턴 밖 id는 GET 404·DELETE 204, `/internal/listenersX`는 404.
+- **루프백이 아닐 때 404:** 지표 주소를 `0.0.0.0`으로 띄워 확인한다. Windows에서는 방화벽 확인 창 때문에 건너뛰고 WSL에서 통과했다.
+- 모든 거절 뒤에 흔적이 남지 않는지 본다.
+- **413:** `Content-Length`가 있는 본문과 끝없는 chunked 본문.
+- **동시성·상한:** 같은 포트로 동시에 8번 보내면 201 하나와 409 일곱. 상한(설정 파일 + API 합산)에 닿으면 422이고, 하나 닫으면 다시 열린다.
+- **루프백 판정:** 루프백 주소만 관리 API를 단다.
+
+**남은 문제·확인 필요**
+
+| # | 내용 |
+|---|---|
+| 1 | `enabled: false`는 E2와 맞춰 400으로 정했다(lead 승인). 계약 문서에는 아직 적혀 있지 않다. 다음 spec 보완 때 함께 적으면 좋다 |
+| 2 | 종료 중 POST는 E2와 맞춰 `503 common.service-unavailable`이다. 순서는 모양(400) 다음, 값 검사(422) 앞이다. 분류하지 못한 소켓 오류도 E2처럼 `500`으로 바꿨다(처음에는 422). **계약의 내부 POST 응답 목록에는 503이 없다** — 다음 spec 보완 때 더할 것 |
+| 6 | **E2와 아직 다른 점:** 사전에 없는 `device_type`·파서를 못 고르는 `format_version`을 Java는 소켓을 열 때(`Endpoint` 생성) 알아챈다. 그래서 중복(409)·상한(422) 검사 **뒤**에 422를 낸다. 예: 이미 있는 포트에 `device_type: "NO_SUCH"`를 보내면 Java는 409, Go는 합의된 순서(값 → 중복 → 상한)대로 422다. Java 쪽 수정이 필요하다(E 후속) |
+| 3 | 요청 본문의 모르는 칸은 400으로 거절한다. `ListenerSpec`은 조합 때문에 열린 스키마지만, 위임된 본문의 오타를 조용히 버리지 않으려는 것이다. H7이 본문에 `process`·`instance`를 넣지 않아야 한다 |
+| 4 | 경쟁 탐지기(`-race`)는 돌리지 못했다. Windows와 WSL 모두 gcc가 없다. 동시성 테스트는 일반 모드로만 통과했다 |
+| 5 | `services/ingest/README.md`(공용)는 담당 밖이라 고치지 않았다. 내용은 `services/ingest/go/README.md`에 있다 |

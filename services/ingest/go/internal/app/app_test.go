@@ -388,7 +388,7 @@ func TestTCPFramingAdversarial(t *testing.T) {
 
 	reg := a.Registry()
 	waitFor(t, "TCP", func() bool { return reg.Append.Events.Load() >= 3 })
-	l := reg.Listeners[1]
+	l := reg.Listeners()[1]
 	waitFor(t, "잘림 집계", func() bool { return l.Truncated.Load() >= 1 })
 	if l.Oversize.Load() != 2 {
 		t.Errorf("상한 초과 %d, 기대 2", l.Oversize.Load())
@@ -406,7 +406,7 @@ func TestTCPConnectionLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c1.Close()
-	waitFor(t, "첫 연결", func() bool { return a.Registry().Listeners[1].Connections.Load() == 1 })
+	waitFor(t, "첫 연결", func() bool { return a.Registry().Listeners()[1].Connections.Load() == 1 })
 	c2, err := net.Dial("tcp", a.addr("dpx-tcp"))
 	if err != nil {
 		t.Fatal(err)
@@ -416,7 +416,7 @@ func TestTCPConnectionLimit(t *testing.T) {
 	if _, err := c2.Read(make([]byte, 1)); err == nil {
 		t.Fatal("상한을 넘는 연결은 닫혀야 한다")
 	}
-	if a.Registry().Listeners[1].ConnRejected.Load() != 1 {
+	if a.Registry().Listeners()[1].ConnRejected.Load() != 1 {
 		t.Error("거절한 연결을 세지 않았다")
 	}
 }
