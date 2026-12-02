@@ -65,7 +65,7 @@ func TestColumnsMatchLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	var lg ledger
-	if err := json.Unmarshal(raw, &lg); err != nil {
+	if err = json.Unmarshal(raw, &lg); err != nil {
 		t.Fatal(err)
 	}
 	for i, m := range lg.DeviceMaps {
@@ -143,7 +143,7 @@ func TestDeviceFieldsMatchLedger(t *testing.T) {
 		t.Fatal(err)
 	}
 	var lg ledger
-	if err := json.Unmarshal(raw, &lg); err != nil {
+	if err = json.Unmarshal(raw, &lg); err != nil {
 		t.Fatal(err)
 	}
 	if lg.DeviceKeyMaps.String != deviceKeyColumns[0] || lg.DeviceKeyMaps.StringList != deviceKeyColumns[1] {
@@ -170,7 +170,7 @@ func TestDeviceFieldsMatchLedger(t *testing.T) {
 			t.Errorf("모듈 %d field %d: 대장 %s, writer %+v", d.ModuleID, d.FieldID, d.QueryName, dc)
 			continue
 		}
-		if dc.key.String() != d.Key && !(d.Key == "none" && dc.key == foldNone) {
+		if dc.key.String() != d.Key { // foldNone의 String()은 대장과 같은 "none"이다
 			t.Errorf("%s(%d): 비교 키 방식 대장 %s, writer %s", d.QueryName, d.ModuleID, d.Key, dc.key)
 		}
 		rc, ok := l.device(d.RawFieldID)
