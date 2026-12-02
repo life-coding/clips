@@ -95,4 +95,7 @@ type RunnerMetrics struct {
 	LagRecords uint64
 	// LagSeconds는 마지막으로 커밋한 레코드의 event_time과 지금의 차이다. 모르면 0이다.
 	LagSeconds float64
+	// ReadStalled는 head가 읽은 위치보다 앞인데 readStallAfter 넘게 한 건도 읽지 못했다는 뜻이다.
+	// reader가 조용히 멈춘 것(세그먼트 경계 등)을 드러낸다. 다시 읽기 시작하면 false로 돌아온다.
+	ReadStalled bool
 }
