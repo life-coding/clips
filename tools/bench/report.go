@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"os"
 	"path/filepath"
@@ -50,6 +51,38 @@ type loggenSummary struct {
 	Generated  int64    `json:"generated_events_total"`
 	SendErrors int64    `json:"send_errors_total"`
 	Elapsed    float64  `json:"elapsed_seconds"`
+	// Stream은 TCP 전송 기록이다(loggen --json의 stream). 옛 loggen이면 nil이다.
+	Stream *loggenStream `json:"stream"`
+}
+
+type loggenStream struct {
+	FailedEvents    int64 `json:"failed_events_total"`
+	Reconnects      int64 `json:"reconnects_total"`
+	Retries         int64 `json:"retries_total"`
+	TruncatedFrames int64 `json:"truncated_frames_total"`
+	SlowWrites      int64 `json:"slow_writes_total"`
+}
+
+// fillStream은 단계 결과에 loggen 전송 기록이 없으면 장비별 loggen 요약에서 더해 채운다.
+// 단계 결과는 run-bench.sh가 loggen 요약을 더해 만든 사본이라 원본에서 다시 더해도 같다.
+// 장비 하나라도 기록이 없으면 채우지 않는다(일부만 더한 값은 "0건 실패"로 오해된다).
+func fillStream(s *stepResult, gs []loggenSummary) {
+	if s == nil || s.FailedEvents != nil || len(gs) == 0 {
+		return
+	}
+	var t loggenStream
+	for _, g := range gs {
+		if g.Stream == nil {
+			return
+		}
+		t.FailedEvents += g.Stream.FailedEvents
+		t.Reconnects += g.Stream.Reconnects
+		t.Retries += g.Stream.Retries
+		t.TruncatedFrames += g.Stream.TruncatedFrames
+		t.SlowWrites += g.Stream.SlowWrites
+	}
+	s.FailedEvents = &t.FailedEvents
+	s.Reconnects, s.Retries, s.TruncatedFrames, s.SlowWrites = t.Reconnects, t.Retries, t.TruncatedFrames, t.SlowWrites
 }
 
 type restartResult struct {
@@ -89,12 +122,29 @@ func reportCommand(args []string, stderr *os.File) error {
 
 // runData는 결과 폴더 하나를 읽은 것이다. 없는 파일은 nil로 둔다 — 단계 일부만 돈
 // 폴더(예: D1만)도 리포트를 만들 수 있게 한다.
+//
+// 다만 돈 단계(d1/<언어>, d3/<엔진> 폴더가 있다)의 결과 파일이 없거나 깨졌으면 Warnings에
+// 적는다. 리포트는 그 칸을 —로 두되 "원자료 경고" 절에 까닭을 쓴다 — 조용히 —로 두면
+// 측정을 안 한 것과 원자료가 깨진 것을 가를 수 없다(I1 WSL 재측정 2026-12-03).
 type runData struct {
-	Dir    string
-	Env    *EnvReport
-	Config string
-	D1     map[string]*d1Data // 언어 → 결과
-	D3     map[string]*d3Data // 엔진 → 결과
+	Dir      string
+	Env      *EnvReport
+	Config   string
+	D1       map[string]*d1Data // 언어 → 결과
+	D3       map[string]*d3Data // 엔진 → 결과
+	Warnings []string
+}
+
+func (r *runData) warnf(format string, a ...any) {
+	r.Warnings = append(r.Warnings, fmt.Sprintf(format, a...))
+}
+
+// rel은 경고에 쓸 결과 폴더 안의 상대 경로다.
+func (r *runData) rel(path string) string {
+	if p, err := filepath.Rel(r.Dir, path); err == nil {
+		return filepath.ToSlash(p)
+	}
+	return path
 }
 
 type d1Data struct {
@@ -130,19 +180,23 @@ func loadRun(dir string) (*runData, error) {
 		if _, err := os.Stat(d); err != nil {
 			continue
 		}
-		r.D1[lang] = &d1Data{
-			Max: readOpt[stepResult](filepath.Join(d, "max.result.json")), MaxGen: readGens(d, "max"),
-			MaxWatch: readOpt[WatchReport](filepath.Join(d, "max.watch.json")),
-			Steady:   readOpt[stepResult](filepath.Join(d, "steady.result.json")), SteadyGen: readGens(d, "steady"),
-			SteadyWch: readOpt[WatchReport](filepath.Join(d, "steady.watch.json")),
+		dd := &d1Data{
+			Max: readWarn[stepResult](r, filepath.Join(d, "max.result.json"), true), MaxGen: readGens(r, d, "max"),
+			MaxWatch: readWarn[WatchReport](r, filepath.Join(d, "max.watch.json"), true),
+			Steady:   readWarn[stepResult](r, filepath.Join(d, "steady.result.json"), true), SteadyGen: readGens(r, d, "steady"),
+			SteadyWch: readWarn[WatchReport](r, filepath.Join(d, "steady.watch.json"), true),
 		}
+		fillStream(dd.Max, dd.MaxGen)
+		fillStream(dd.Steady, dd.SteadyGen)
+		r.D1[lang] = dd
 	}
 	for _, eng := range []string{"clickhouse", "lucene"} {
 		d := filepath.Join(dir, "d3", eng)
 		if _, err := os.Stat(d); err != nil {
 			continue
 		}
-		dd := &d3Data{Restart: readOpt[restartResult](filepath.Join(d, "restart.json"))}
+		// 재시작 측정은 RESTART_TEST=0이면 없다. 없는 것은 경고하지 않고 깨진 것만 경고한다.
+		dd := &d3Data{Restart: readWarn[restartResult](r, filepath.Join(d, "restart.json"), false)}
 		ents, err := os.ReadDir(d)
 		if err != nil {
 			return nil, err
@@ -153,14 +207,19 @@ func loadRun(dir string) (*runData, error) {
 				spans = append(spans, s)
 			}
 		}
+		if len(spans) == 0 {
+			r.warnf("`%s`에 적재 결과(`<기간>.load.json`)가 하나도 없다 — 이 엔진의 D3 표가 빈다", r.rel(d))
+		}
 		sort.Slice(spans, func(i, j int) bool { return spanDays(spans[i]) < spanDays(spans[j]) })
 		for _, s := range spans {
-			dd.Spans = append(dd.Spans, &d3Span{Span: s,
-				Load:      readOpt[stepResult](filepath.Join(d, s+".load.json")),
-				Query:     readOpt[QueryReport](filepath.Join(d, s+".query.json")),
-				Fresh:     readOpt[FreshnessReport](filepath.Join(d, s+".fresh.json")),
-				LoadWatch: readOpt[WatchReport](filepath.Join(d, s+".watch.json")),
-			})
+			sp := &d3Span{Span: s,
+				Load:      readWarn[stepResult](r, filepath.Join(d, s+".load.json"), true),
+				Query:     readWarn[QueryReport](r, filepath.Join(d, s+".query.json"), true),
+				Fresh:     readWarn[FreshnessReport](r, filepath.Join(d, s+".fresh.json"), true),
+				LoadWatch: readWarn[WatchReport](r, filepath.Join(d, s+".watch.json"), true),
+			}
+			fillStream(sp.Load, readGens(r, d, s+".load"))
+			dd.Spans = append(dd.Spans, sp)
 		}
 		r.D3[eng] = dd
 	}
@@ -175,6 +234,8 @@ func spanDays(s string) int {
 	return n
 }
 
+// readOpt는 JSON 파일을 읽는다. 없거나 깨졌으면 nil이다(까닭을 남기지 않는다 — 있어도 되고
+// 없어도 되는 파일에만 쓴다).
 func readOpt[T any](path string) *T {
 	b, err := os.ReadFile(path) //nolint:gosec // G304: 결과 폴더 안의 고정 이름
 	if err != nil {
@@ -187,15 +248,36 @@ func readOpt[T any](path string) *T {
 	return &v
 }
 
-func readGens(dir, phase string) []loggenSummary {
+// readWarn은 readOpt와 같되 읽지 못한 까닭을 r.Warnings에 남긴다. need가 참이면 파일이
+// 없는 것도 경고다(그 단계를 돌았으면 있어야 하는 파일).
+func readWarn[T any](r *runData, path string, need bool) *T {
+	b, err := os.ReadFile(path) //nolint:gosec // G304: 결과 폴더 안의 고정 이름
+	if err != nil {
+		if need || !errors.Is(err, fs.ErrNotExist) {
+			r.warnf("`%s`가 없다(또는 읽을 수 없다) — 이 파일에서 오는 칸은 —다", r.rel(path))
+		}
+		return nil
+	}
+	var v T
+	if err := json.Unmarshal(b, &v); err != nil {
+		r.warnf("`%s`가 올바른 JSON이 아니다(%v) — 이 파일에서 오는 칸은 —다", r.rel(path), err)
+		return nil
+	}
+	return &v
+}
+
+func readGens(r *runData, dir, phase string) []loggenSummary {
 	// Glob의 오류는 패턴이 잘못됐을 때뿐이고 패턴은 고정이다.
 	m, err := filepath.Glob(filepath.Join(dir, phase+".gen-*.json"))
 	if err != nil {
 		return nil
 	}
+	if len(m) == 0 {
+		r.warnf("`%s`에 loggen 요약(`%s.gen-<장비>.json`)이 없다 — 수신 eps 등 loggen에서 오는 칸은 —다", r.rel(dir), phase)
+	}
 	var out []loggenSummary
 	for _, p := range m {
-		if g := readOpt[loggenSummary](p); g != nil {
+		if g := readWarn[loggenSummary](r, p, true); g != nil {
 			out = append(out, *g)
 		}
 	}
@@ -454,6 +536,7 @@ func writeMarkdown(w io.Writer, title string, runs []*runData) error {
 	}
 	p("\n\n")
 	p("> 이 리포트는 **근거 숫자**다. 판정(점수·ADR)은 사람이 한다. 같은 환경에서 잰 값끼리만 비교한다.\n\n")
+	writeWarnings(p, runs)
 	writeGuide(p)
 
 	p("## 1. 환경\n\n")
@@ -505,6 +588,14 @@ func writeMarkdown(w io.Writer, title string, runs []*runData) error {
 		for _, lang := range []string{"go", "java"} {
 			if d := r.D1[lang]; d != nil && d.Max != nil && !d.Max.Drained {
 				p("- %s: 최대 부하 뒤 제한 시간 안에 저장이 끝나지 않았다(밀림). 지속 최대 eps는 하한이다.\n", lang)
+			}
+		}
+		for _, lang := range []string{"go", "java"} {
+			if r.D1[lang] == nil {
+				continue
+			}
+			if miss := d1Missing(lang, r.D1[lang], d1For(r, lang)); len(miss) > 0 {
+				p("- **%s: 원자료에 값이 없어 —로 둔 칸:** %s (까닭은 맨 위 \"원자료 경고\")\n", lang, strings.Join(miss, ", "))
 			}
 		}
 		p("- Java RSS에는 C3 runner 배치(약 400 MB 힙)가 들어 있다(E1). Go와 RSS를 비교할 때 이 몫을 감안한다.\n")
@@ -565,6 +656,52 @@ func d1For(r *runData, lang string) d1Metrics {
 	return d1Metrics{}
 }
 
+// writeWarnings는 결과 폴더를 읽으며 모은 경고를 리포트 맨 앞에 적는다. 경고가 없으면 아무것도
+// 쓰지 않는다. 표의 —가 "측정 안 함"인지 "원자료가 깨짐"인지 읽는 사람이 가를 수 있게 한다.
+func writeWarnings(p func(string, ...any), runs []*runData) {
+	n := 0
+	for _, r := range runs {
+		n += len(r.Warnings)
+	}
+	if n == 0 {
+		return
+	}
+	p("## ⚠ 원자료 경고\n\n")
+	p("아래 결과 파일을 읽지 못해 관련 칸을 —로 두었다. 숫자를 쓰기 전에 원자료를 확인한다.\n\n")
+	for _, r := range runs {
+		for _, w := range r.Warnings {
+			if len(runs) > 1 {
+				p("- `%s`: %s\n", filepath.Base(r.Dir), w)
+			} else {
+				p("- %s\n", w)
+			}
+		}
+	}
+	p("\n")
+}
+
+// d1Missing은 D1 표에서 값이 없어 —로 남는 지표 이름이다. 원래 없는 값(Java store_insert p99,
+// E1)과 밀림이 안 끝나 모르는 유실률(아래 "밀림" 줄이 따로 적는다)은 빼고, 원자료가 모자라
+// 비는 것만 센다.
+func d1Missing(lang string, d *d1Data, m d1Metrics) []string {
+	lossUnknown := d.Max != nil && d.Steady != nil && (!d.Max.Drained || !d.Steady.Drained)
+	var out []string
+	for _, c := range []struct {
+		key string
+		v   *float64
+	}{
+		{"d1.recv_eps", m.RecvEPS}, {"d1.e2e_eps", m.E2EEPS}, {"d1.cpu", m.CPU}, {"d1.eps_per_core", m.EPSPerCore},
+		{"d1.rss", m.RSSMaxMB}, {"d1.gc_p99", m.GCp99}, {"d1.steady_eps", m.SteadyEPS},
+		{"d1.parse_p99", m.ParseP99}, {"d1.append_p99", m.AppendP99}, {"d1.insert_p99", m.InsertP99}, {"d1.loss", m.Loss},
+	} {
+		if c.v != nil || (lang == "java" && c.key == "d1.insert_p99") || (lossUnknown && c.key == "d1.loss") {
+			continue
+		}
+		out = append(out, plainLabel(metricDocs[c.key].Label))
+	}
+	return out
+}
+
 var engines = []string{"clickhouse", "lucene"}
 
 func writeD3(p func(string, ...any), r *runData) {
@@ -578,6 +715,8 @@ func writeD3(p func(string, ...any), r *runData) {
 		}
 		for _, s := range d.Spans {
 			if s.Load == nil {
+				// 행을 빼면 측정을 안 한 것처럼 보인다. 기간이 있었다는 것과 원자료가 없다는 것을 남긴다.
+				p("| %s | %s | — | — | — | — | — | **원자료 없음** (맨 위 \"원자료 경고\") |\n", eng, s.Span)
 				continue
 			}
 			bpe := "—"
