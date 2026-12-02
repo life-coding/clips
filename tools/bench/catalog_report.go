@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,12 +32,15 @@ func (r catalogRow) warmup() bool { return strings.HasPrefix(r.Round, "w") }
 
 // readCatalogCSV는 결과 CSV 하나를 읽는다. 머리글이 다르면 거절한다 — 열이 어긋난 채로 표를 만들지 않게.
 func readCatalogCSV(path string) ([]catalogRow, error) {
-	f, err := os.Open(path) //nolint:gosec // G304: 사람이 명령줄로 준 결과 파일이다
+	root, f, err := openConfined(path)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = f.Close() }() //nolint:errcheck // 읽기 전용
-	return parseCatalogCSV(f, path)
+	rows, err := parseCatalogCSV(f, path)
+	if cerr := closeBoth(root, f); err == nil {
+		err = cerr
+	}
+	return rows, err
 }
 
 func parseCatalogCSV(r io.Reader, name string) ([]catalogRow, error) {

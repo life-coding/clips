@@ -58,7 +58,8 @@ func catalogCommand(args []string, stdout, stderr *os.File) error {
 			_, err := stdout.Write(buf.Bytes())
 			return err
 		}
-		return os.WriteFile(*out, buf.Bytes(), 0o644) //nolint:gosec // G306: 패키지에 넣어 다른 사용자도 읽는 목록이다
+		// 0644: 패키지에 넣어 다른 사용자도 읽는 목록이다(비밀 없음).
+		return writeConfined(*out, buf.Bytes(), 0o644)
 	case "report":
 		if len(ins) == 0 || *out == "" {
 			return errors.New("report: -in <결과.csv>와 -out <리포트.md>가 필요하다")
@@ -80,7 +81,7 @@ func catalogCommand(args []string, stdout, stderr *os.File) error {
 		if err := writeCatalogReport(&buf, rows, cat, names); err != nil {
 			return err
 		}
-		return os.WriteFile(*out, buf.Bytes(), 0o600)
+		return writeConfined(*out, buf.Bytes(), 0o600)
 	default:
 		catalogUsage(stderr)
 		return fmt.Errorf("모르는 catalog 하위 명령이다: %q", args[0])
@@ -90,7 +91,7 @@ func catalogCommand(args []string, stdout, stderr *os.File) error {
 func loadCatalog(path string) (*Catalog, error) {
 	raw := embeddedCatalog
 	if path != "" {
-		b, err := os.ReadFile(path) //nolint:gosec // G304: 사람이 명령줄로 준 목록 파일이다
+		b, err := readConfined(path)
 		if err != nil {
 			return nil, fmt.Errorf("질의 목록을 읽지 못했다: %w", err)
 		}
