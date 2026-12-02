@@ -93,6 +93,20 @@ public final class ClickHouseEngine implements QueryEngine {
     /** 엔진 이름. {@code StoreWriterInfo.name}과 같다. */
     public static final String NAME = "clickhouse";
 
+    /**
+     * 검색 한 번에 ClickHouse에 묻는 최대 행 수(검색 페이지)의 기본값.
+     *
+     * <p>왜 나누는가(I1 Q6): {@code ORDER BY … LIMIT n}은 정렬이 끝나야 첫 행이 나오므로 ClickHouse가 n행의 모든
+     * 컬럼(원문·Map 포함)을 메모리에 쥔다. 10만 행이면 질의 상한(기본 256 MiB)을 넘었다. ClickHouse의 지연 읽기
+     * (lazy materialization)는 LIMIT이 {@code query_plan_max_limit_for_lazy_materialization}(기본 10000) 이하일 때
+     * 정렬 키만 정렬하고 남은 컬럼은 고른 행만 읽는다. 그래서 큰 결과는 이 크기의 페이지로 나눠 (정렬 키, 카테고리,
+     * offset) 이어 읽기로 차례로 묻는다. 메모리는 페이지 크기에 비례하고, 대가는 페이지마다 남은 구간의 정렬 키를
+     * 다시 훑는 시간이다.
+     */
+    public static final int DEFAULT_SEARCH_PAGE_ROWS = 5000;
+    /** 페이지 상한. LIMIT(페이지 + 1)이 지연 읽기 기본 상한(10000)을 넘지 않게 한다. */
+    public static final int MAX_SEARCH_PAGE_ROWS = 9999;
+
     private static final String CURSOR_FORMAT = "c1";
     private static final Duration PING_CACHE = Duration.ofSeconds(1);
     private static final DateTimeFormatter DT64 = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSSSSS")
@@ -107,12 +121,29 @@ public final class ClickHouseEngine implements QueryEngine {
      * 목록 칸은 한 컬럼으로 정렬·묶기·집계할 수 없다. 그 밖은 기준 구현과 같다.
      */
     private final Capabilities capabilities;
+    private final int searchPageRows;
     private volatile long pingCheckedNanos;
     private volatile boolean pingOk;
 
+    /** 기본 검색 페이지 크기({@link #DEFAULT_SEARCH_PAGE_ROWS})로 만든다. */
+    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout) {
+        this(connection, layout, DEFAULT_SEARCH_PAGE_ROWS);
+    }
+
+    /**
+     * 검색 페이지 크기를 정해 만든다. 테스트가 작은 데이터로 여러 페이지를 지나게 할 때 쓴다.
+     *
+     * @param searchPageRows 검색 질의 하나가 ClickHouse에 묻는 최대 행 수. 1 이상 {@link #MAX_SEARCH_PAGE_ROWS} 이하
+     * @throws IllegalArgumentException 범위 밖
+     */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
             justification = "연결은 스레드 안전한 공유 자원이다(HTTP 연결 풀). 엔진과 writer가 같은 연결을 나눠 쓴다")
-    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout) {
+    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout, int searchPageRows) {
+        if (searchPageRows < 1 || searchPageRows > MAX_SEARCH_PAGE_ROWS) {
+            throw new IllegalArgumentException("searchPageRows는 1~" + MAX_SEARCH_PAGE_ROWS + "이어야 한다: "
+                    + searchPageRows);
+        }
+        this.searchPageRows = searchPageRows;
         this.connection = connection;
         this.layout = layout;
         this.locator = new FieldLocator(layout);
@@ -217,8 +248,6 @@ public final class ClickHouseEngine implements QueryEngine {
         }
         long requested = query.effectiveLimit();
         long limit = Math.min(requested, ctx.maxRows());
-        StringBuilder sql = new StringBuilder("SELECT * FROM (").append(union).append(")");
-        cursor.ifPresent(c -> sql.append(" WHERE ").append(after(c, sort, sortTypes, params)));
         List<String> order = new ArrayList<>();
         for (int i = 0; i < sort.size(); i++) {
             order.add(sort.get(i).order() == SortOrder.DESC ? "__s" + i + " DESC NULLS LAST"
@@ -226,54 +255,86 @@ public final class ClickHouseEngine implements QueryEngine {
         }
         order.add("__cat ASC");
         order.add("__off ASC");
-        sql.append(" ORDER BY ").append(String.join(", ", order)).append(" LIMIT ").append(limit + 1)
-                .append(" FORMAT RowBinary");
+        String orderBy = " ORDER BY " + String.join(", ", order);
 
-        String queryId = queryId(ctx);
         ClickHouseResultRow row = new ClickHouseResultRow();
         Set<String> projection = query.fields().isEmpty() ? Set.of()
                 : canonicalSet(query.fields(), query.timeRange().field().wireName());
+        // 페이지로 나눠도 시간 상한은 검색 전체에 하나다(§3.6).
+        long deadline = started + ctx.timeout().toNanos();
         long returned = 0;
         boolean stopped = false;
         boolean more = false;
         CursorState last = null;
-        OptionalLong scannedRows;
-        OptionalLong storeTook;
-        try {
-            ClickHouseConnection.Response response = connection.stream(sql.toString(), params.values(),
-                    settings(ctx), queryId, clientTimeout(ctx));
-            scannedRows = QuerySummary.readRows(response.summary());
-            storeTook = QuerySummary.elapsedMillis(response.summary());
-            try (InputStream body = response.body()) {
-                RowBinaryReader in = new RowBinaryReader(body);
-                while (in.hasMore()) {
-                    if (returned >= limit) {
-                        more = true;
-                        break;
-                    }
-                    String category = in.readString();
-                    long offset = in.readUInt64();
-                    long time = in.readInt64();
-                    List<Object> sortValues = new ArrayList<>(sort.size());
-                    for (FieldValueType type : sortTypes) {
-                        sortValues.add(readNullable(in, type));
-                    }
-                    row.reset(time);
-                    emit(row, projection, "category", FieldValueType.STRING, category);
-                    readRow(in, columns, row, projection, tablesByCategory.get(category));
-                    returned++;
-                    last = new CursorState(fingerprint, sortValues, category, offset);
-                    if (!sink.accept(row)) {
-                        stopped = true;
-                        break;
+        CursorState position = cursor.orElse(null);
+        Long scannedSum = 0L;
+        Long tookSum = 0L;
+        // 큰 결과는 페이지(searchPageRows)로 나눠 (정렬 키…, 카테고리, offset) 다음부터 차례로 묻는다
+        // (DEFAULT_SEARCH_PAGE_ROWS의 이유). 이 순서는 전순서라 페이지 경계에서 행이 빠지거나 겹치지 않는다.
+        // 페이지들은 한 스냅샷이 아니다: 읽는 동안 이미 지나간 위치에 새로 들어온 행은 보이지 않는다 — 커서로 이어
+        // 읽을 때와 같은 의미다. 뒤 페이지에서 실패하면 앞 행은 이미 sink에 갔다(스트리밍 중 오류, data-query.yaml).
+        while (true) {
+            long page = Math.min(limit - returned, searchPageRows);
+            SqlParams pageParams = params.copy();
+            StringBuilder sql = new StringBuilder("SELECT * FROM (").append(union).append(")");
+            if (position != null) {
+                sql.append(" WHERE ").append(after(position, sort, sortTypes, pageParams));
+            }
+            sql.append(orderBy).append(" LIMIT ").append(page + 1).append(" FORMAT RowBinary");
+            Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
+            if (remaining.isNegative() || remaining.isZero()) {
+                throw new QueryTimeoutException("실행 시간 상한을 넘었다");
+            }
+            String queryId = queryId(ctx);
+            long inPage = 0;
+            boolean pageHasMore = false;
+            try {
+                ClickHouseConnection.Response response = connection.stream(sql.toString(), pageParams.values(),
+                        settings(ctx, remaining), queryId, clientTimeout(remaining));
+                scannedSum = add(scannedSum, QuerySummary.readRows(response.summary()));
+                tookSum = add(tookSum, QuerySummary.elapsedMillis(response.summary()));
+                try (InputStream body = response.body()) {
+                    RowBinaryReader in = new RowBinaryReader(body);
+                    while (in.hasMore()) {
+                        if (inPage >= page) {
+                            pageHasMore = true;
+                            break;
+                        }
+                        String category = in.readString();
+                        long offset = in.readUInt64();
+                        long time = in.readInt64();
+                        List<Object> sortValues = new ArrayList<>(sort.size());
+                        for (FieldValueType type : sortTypes) {
+                            sortValues.add(readNullable(in, type));
+                        }
+                        row.reset(time);
+                        emit(row, projection, "category", FieldValueType.STRING, category);
+                        readRow(in, columns, row, projection, tablesByCategory.get(category));
+                        inPage++;
+                        returned++;
+                        last = new CursorState(fingerprint, sortValues, category, offset);
+                        if (!sink.accept(row)) {
+                            stopped = true;
+                            break;
+                        }
                     }
                 }
+            } catch (ClickHouseException e) {
+                throw translate(e, queryId);
+            } catch (IOException e) {
+                throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
             }
-        } catch (ClickHouseException e) {
-            throw translate(e, queryId);
-        } catch (IOException e) {
-            throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+            if (stopped || !pageHasMore) {
+                break;
+            }
+            if (returned >= limit) {
+                more = true;
+                break;
+            }
+            position = last;
         }
+        OptionalLong scannedRows = scannedSum == null ? OptionalLong.empty() : OptionalLong.of(scannedSum);
+        OptionalLong storeTook = tookSum == null ? OptionalLong.empty() : OptionalLong.of(tookSum);
         Optional<String> next = more && last != null
                 ? Optional.of(last.encode(sortTypes)) : Optional.empty();
         boolean truncated = stopped || (more && limit < requested);
@@ -1340,9 +1401,19 @@ public final class ClickHouseEngine implements QueryEngine {
     /**
      * 질의마다 거는 ClickHouse 상한. 서버가 끝까지 계산한 뒤 보내게 해서({@code wait_end_of_query}) 오류가 결과 중간에
      * 섞이지 않고, 응답 헤더의 요약에 실제로 훑은 행 수가 담긴다. 결과는 서버 쪽 버퍼(넘치면 임시 파일)에 있고
-     * 이쪽은 여전히 한 행씩 읽는다.
+     * 이쪽은 여전히 한 행씩 읽는다. 메모리를 많이 쓰는 쪽은 이 버퍼가 아니라 넓은 행의 정렬이다(검색은 페이지로
+     * 나눈다, {@link #DEFAULT_SEARCH_PAGE_ROWS}).
      */
     private static Map<String, String> settings(ExecutionContext ctx) {
+        return settings(ctx, ctx.timeout());
+    }
+
+    /**
+     * {@link #settings(ExecutionContext)}와 같고 시간 상한만 따로 준다.
+     *
+     * @param timeout 이 질의에 남은 시간. 검색은 페이지마다 줄어든다
+     */
+    private static Map<String, String> settings(ExecutionContext ctx, Duration timeout) {
         Map<String, String> s = new LinkedHashMap<>();
         s.put("readonly", "2");
         s.put("wait_end_of_query", "1");
@@ -1351,7 +1422,7 @@ public final class ClickHouseEngine implements QueryEngine {
         s.put("transform_null_in", "1");
         // 초 단위지만 소수를 받는다. 밀리초까지 넘긴다.
         s.put("max_execution_time", String.format(java.util.Locale.ROOT, "%.3f",
-                Math.max(1, ctx.timeout().toMillis()) / 1000.0));
+                Math.max(1, timeout.toMillis()) / 1000.0));
         s.put("timeout_overflow_mode", "throw");
         if (ctx.maxScannedRows() > 0) {
             s.put("max_rows_to_read", Long.toString(ctx.maxScannedRows()));
@@ -1364,8 +1435,17 @@ public final class ClickHouseEngine implements QueryEngine {
     }
 
     private static Duration clientTimeout(ExecutionContext ctx) {
+        return clientTimeout(ctx.timeout());
+    }
+
+    private static Duration clientTimeout(Duration serverTimeout) {
         // 서버 상한보다 조금 길게: 서버가 먼저 TIMEOUT_EXCEEDED로 끊는 것이 정상 경로다.
-        return ctx.timeout().plusSeconds(2);
+        return serverTimeout.plusSeconds(2);
+    }
+
+    /** 페이지 요약 값을 더한다. 한 페이지라도 값이 없으면 합도 없다(null). */
+    private static Long add(Long sum, OptionalLong value) {
+        return sum == null || value.isEmpty() ? null : sum + value.getAsLong();
     }
 
     private String queryId(ExecutionContext ctx) {

@@ -27,6 +27,13 @@ final class SqlParams {
         return "{" + name + ":" + chType + "}";
     }
 
+    /** 지금까지의 값을 가진 새 묶음. 같은 본문에 조건만 달리 붙여 여러 번 물을 때 쓴다(검색 페이지). */
+    SqlParams copy() {
+        SqlParams copy = new SqlParams();
+        copy.values.putAll(values);
+        return copy;
+    }
+
     Map<String, String> values() {
         return Collections.unmodifiableMap(values);
     }
