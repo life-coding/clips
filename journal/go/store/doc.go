@@ -29,7 +29,8 @@
 //  1. 커밋된 offset(consumers/<소비자>.offset)부터 읽는다. 파일이 없으면 earliest다.
 //  2. FLAG_SKIP_STORE 레코드는 배치에 넣지 않는다. offset은 지나간다.
 //  3. MaxBatchRecords(Info.MaxBatchRecords를 넘지 않음)·MaxBatchBytes를 채우거나 MaxBatchWait가
-//     지나면 Write를 부른다. 건너뛴 레코드만 있는 구간도 Records가 빈 배치로 넘긴다.
+//     지나면 Write를 부른다. 건너뛴 레코드만 있는 구간도 Records가 빈 배치로 넘긴다. MaxBatchBytes는
+//     배치가 실제로 잡는 메모리(arena + 레코드 구조체 + Fields 모드의 풀어 둔 필드)와 견준다(§3.1.5).
 //  4. 결과에 따라 store-writer.md §5 표대로 한다:
 //     OK·PARTIAL → DurableNextOffset까지만 커밋, RETRY·오류 → 커밋하지 않고 **같은 배치를** 지수
 //     백오프 뒤 다시 준다, MaxRetries를 넘으면 **멈춘다**(ErrRetryExhausted, offset은 진행하지 않는다).
@@ -56,6 +57,12 @@
 //   - Records가 빈 배치(모두 FLAG_SKIP_STORE)도 받아 OK를 돌려준다.
 //   - ApplyRetention은 오래 걸리면 쪼개서 More=true로 돌아간다. 그 사이에 Write가 끼어든다(§6.4).
 //   - 오류 메시지에 비밀정보(연결 문자열·비밀번호)를 넣지 않는다. 런너가 로그와 RunnerMetrics.LastError에 그대로 싣는다.
+//   - 필드는 StoredRecord.Cursor()로 읽고 Info.UsesFieldCursor=true를 신고한다(store-writer.md §3.1). 그러면
+//     런너가 필드를 미리 풀어 두지 않아 배치 메모리가 레코드 바이트 수준으로 줄어든다(필드 98개 레코드 1만 건:
+//     216MiB → 24MiB, C6 후속). 신고하면 Fields는 nil이다. 신고하지 않으면 지금처럼 Fields를 받지만,
+//     MaxBatchBytes가 풀어 둔 필드까지 세므로 배치가 작아진다(같은 레코드로 약 2,300건).
+//   - Cursor()의 *Field는 다음 Next까지 유효하다. Field를 복사해 레코드 하나 동안 들고 있는 것은 된다(목록 값의
+//     StrList·IntList도 그 레코드를 다시 Cursor()하기 전까지 그대로다).
 //
 // # StoreWriter 구현자가 하지 말 일
 //
