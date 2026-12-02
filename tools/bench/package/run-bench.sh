@@ -140,7 +140,9 @@ EOF
 </clickhouse>
 EOF
   chmod 600 "$d/users.xml"
-  start_proc clickhouse "$RUN/logs/clickhouse.log" "$BIN/clickhouse" server --config-file="$d/config.xml"
+  # watchdog을 끈다: 켜 두면 받은 pid가 감시 부모(약 118 MiB, CPU 0)이고 서버는 그 자식이라
+  # bench watch가 서버가 아닌 부모를 잰다(I1 WSL 1차 §3.2).
+  CLICKHOUSE_WATCHDOG_ENABLE=0 start_proc clickhouse "$RUN/logs/clickhouse.log" "$BIN/clickhouse" server --config-file="$d/config.xml"
   wait_http "$CH_URL/ping" 60 || die "ClickHouse가 뜨지 않았다(logs/clickhouse.log)"
 }
 
@@ -438,7 +440,8 @@ phase_d3() {
       local qsecs=$((FRESH_SECONDS + 7200))
       local storepid=${PIDS[clickhouse]:-${PIDS[lucene]:-}}
       local wargs=(-target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}" -pid "server=${PIDS[server]}")
-      [ -n "$storepid" ] && wargs+=(-pid "store=$storepid")
+      # 저장 비용 = 저장소 프로세스(+자손) + ingest-go. ClickHouse 쪽 저장 소비자는 ingest-go 안에 있다.
+      [ -n "$storepid" ] && wargs+=(-pid "store=$storepid" -sum "storecost=store,ingest")
       [ "$eng" = lucene ] && wargs+=(-target "lucene=$LUCENE_METRICS")
       start_watch "$dir/${span}d.watch.json" "${wargs[@]}"
       bg_loggen "$dir/${span}d.bg" "$qsecs"

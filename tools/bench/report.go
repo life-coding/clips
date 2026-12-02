@@ -249,6 +249,70 @@ func series(w *WatchReport, target, suffix string) *SeriesStat {
 	return nil
 }
 
+// storeCost는 §3.2의 저장 비용 세 칸(a 저장소, b ingest-go, c 합계)이다.
+type storeCost struct {
+	rss, cpu [3]*float64
+	approx   bool // c가 표본별 합이 아니라 각자 값의 합이다
+	legacy   bool // ClickHouse a를 watchdog 부모로 잰 이전 결과라 버렸다
+}
+
+// storeCostOf는 질의 중 watch에서 저장 비용을 고른다. 이전 형식(max_procs 없음)의
+// ClickHouse store는 watchdog 부모를 쟀으므로(I1 WSL 1차) 쓰지 않는다.
+func storeCostOf(w *WatchReport, eng string) storeCost {
+	var c storeCost
+	put := func(i int, rss, cpu *SeriesStat) {
+		if v := maxOf(rss); v != nil {
+			c.rss[i] = fv(*v / (1 << 20))
+		}
+		c.cpu[i] = medianOf(cpu)
+	}
+	store := procStat(w, "store")
+	if store != nil && eng == "clickhouse" && store.MaxProcs == 0 && store.Samples > 0 {
+		store, c.legacy = nil, true
+	}
+	if store != nil {
+		put(0, store.RSSBytes, store.CPUPercent)
+	}
+	if in := procStat(w, "ingest"); in != nil {
+		put(1, in.RSSBytes, in.CPUPercent)
+	}
+	if w != nil && w.Sums["storecost"] != nil {
+		put(2, w.Sums["storecost"].RSSBytes, w.Sums["storecost"].CPUPercent)
+		return c
+	}
+	if c.rss[0] != nil && c.rss[1] != nil {
+		c.rss[2], c.approx = fv(*c.rss[0]+*c.rss[1]), true
+	}
+	if c.cpu[0] != nil && c.cpu[1] != nil {
+		c.cpu[2], c.approx = fv(*c.cpu[0]+*c.cpu[1]), true
+	}
+	return c
+}
+
+func (c storeCost) cells(v [3]*float64) string {
+	t := fmtF(v[2], 0)
+	if c.approx && v[2] != nil {
+		t = "≈" + t
+	}
+	return fmtF(v[0], 0) + " / " + fmtF(v[1], 0) + " / " + t
+}
+
+func (c storeCost) rssCell() string { return c.cells(c.rss) }
+func (c storeCost) cpuCell() string { return c.cells(c.cpu) }
+
+func (c storeCost) totalCell() string {
+	r, u := fmtF(c.rss[2], 0), fmtF(c.cpu[2], 0)
+	if c.approx {
+		if c.rss[2] != nil {
+			r = "≈" + r
+		}
+		if c.cpu[2] != nil {
+			u = "≈" + u
+		}
+	}
+	return r + " / " + u
+}
+
 func procStat(w *WatchReport, name string) *ProcSeries {
 	if w == nil {
 		return nil
@@ -512,8 +576,9 @@ func writeD3(p func(string, ...any), r *runData) {
 	p("\n일 사용량 추정 = 이벤트당 바이트 × 하루 이벤트 수. 마지막 기간의 이벤트당 바이트를 쓴다(병합·압축이 가장 진행된 값).\n\n")
 
 	p("### 3.2 수신 부하 중 자원·수신 → 검색 가능 지연\n\n")
+	legacy := false
 	p("질의 측정 동안 걸어 둔 수신 부하(정속)에서 잰다.\n\n")
-	p("| 엔진 | 기간 | 수신 eps | 검색 가능 지연 p50 / p95 (ms) | 디스크 쓰기 MB/s 평균 / 최대 | 쓰기 IOPS 평균 | 저장 프로세스 RSS 최대 (MiB) | 저장 프로세스 CPU %% |\n|---|---|---|---|---|---|---|---|\n")
+	p("| 엔진 | 기간 | 수신 eps | 검색 가능 지연 p50 / p95 (ms) | 디스크 쓰기 MB/s 평균 / 최대 | 쓰기 IOPS 평균 | RSS 최대 (MiB) (a) 저장소 / (b) ingest-go / (c) 합계 | CPU %% 중앙값 (a) / (b) / (c) |\n|---|---|---|---|---|---|---|---|\n")
 	for _, eng := range engines {
 		d := r.D3[eng]
 		if d == nil {
@@ -524,25 +589,25 @@ func writeD3(p func(string, ...any), r *runData) {
 			if s.Fresh != nil {
 				fresh = fmtF(s.Fresh.LagP50, 0) + " / " + fmtF(s.Fresh.LagP95, 0)
 			}
-			var wmb, wmx, iops, rss, cpu *float64
+			var wmb, wmx, iops *float64
 			if s.LoadWatch != nil && s.LoadWatch.Disk != nil {
 				wmb, wmx, iops = meanOf(s.LoadWatch.Disk.WriteMBps), maxOf(s.LoadWatch.Disk.WriteMBps), meanOf(s.LoadWatch.Disk.WriteIOPS)
 			}
-			if ps := procStat(s.LoadWatch, "store"); ps != nil {
-				if v := maxOf(ps.RSSBytes); v != nil {
-					rss = fv(*v / (1 << 20))
-				}
-				cpu = medianOf(ps.CPUPercent)
-			}
+			sc := storeCostOf(s.LoadWatch, eng)
+			legacy = legacy || sc.legacy
 			var eps *float64
 			if s.LoadWatch != nil {
 				eps = meanOf(series(s.LoadWatch, "ingest", "[recv].eps"))
 			}
 			p("| %s | %s | %s | %s | %s / %s | %s | %s | %s |\n", eng, s.Span, fmtF(eps, 0), fresh,
-				fmtF(wmb, 1), fmtF(wmx, 1), fmtF(iops, 0), fmtF(rss, 0), fmtF(cpu, 0))
+				fmtF(wmb, 1), fmtF(wmx, 1), fmtF(iops, 0), sc.rssCell(), sc.cpuCell())
 		}
 	}
 	p("\n")
+	p("저장 비용을 같은 형식으로 나눠 적는다. (a) 저장소: ClickHouse는 clickhouse 서버 프로세스, Lucene은 store-lucene(Journal 소비 포함). (b) ingest-go: 수신·파싱·Journal 쓰기 — ClickHouse 쪽은 저장 소비자(ClickHouse INSERT)도 이 안에 있어 그 몫만 떼어 낼 수 없다. (c) 합계 = (a)+(b)를 표본마다 더한 값의 최대·중앙값(각자 최대의 합이 아니다). `≈`는 표본별 합이 없는 이전 결과라 각자 값을 더한 근사다. server(질의 API)는 두 엔진 공통이라 넣지 않는다. 프로세스는 자손까지 합친다.\n\n")
+	if legacy {
+		p("**주의:** ClickHouse (a)가 `—`인 행은 자손을 세기 전 형식의 결과다. 그때는 ClickHouse watchdog 부모(서버의 부모 프로세스)를 쟀으므로 값을 버렸다 — 재측정이 필요하다.\n\n")
+	}
 
 	p("### 3.3 질의 Q1~Q12 (수신 부하 중)\n\n")
 	p("`client`는 bench가 잰 왕복(네트워크·직렬화 포함), `server`는 서버가 낸 `took_ms`, 대괄호 안은 `store_took_ms`(저장소 안, 네트워크 제외 — 엔진이 낼 때만)다(S2). 단위 ms. `rows`는 반환 행 수다 — 엔진끼리 다르면 같은 일을 했는지 먼저 본다. Q1의 `client`는 다음 페이지 요청까지 포함한다(페이지 이동). 수신 부하가 걸려 있어 \"지금\"을 포함하는 기간은 엔진끼리 행 수가 조금 다를 수 있다.\n\n")
@@ -774,6 +839,14 @@ func writeWeights(p func(string, ...any), r *runData) {
 	ce, cf := ld(ch)
 	le, lf := ld(lu)
 	p("| 수신 성능·동시 부하 시 안정성 | 20%% | 적재 eps; 검색 가능 지연 p95 (ms); 재시작 회복 §3.4 | %s; %s | %s; %s | |\n", ce, cf, le, lf)
+	cost := func(s *d3Span, eng string) string {
+		if s == nil {
+			return "—"
+		}
+		c := storeCostOf(s.LoadWatch, eng)
+		return c.totalCell()
+	}
+	p("| (참고) 저장 비용 | — | 수신 부하 중 (c) 합계 RSS 최대 MiB / CPU %% 중앙값 (§3.2) | %s | %s | |\n", cost(ch, "clickhouse"), cost(lu, "lucene"))
 	bpe := func(s *d3Span) string {
 		if s == nil || s.Load == nil || s.Load.Stored == 0 || s.Load.StoreBytes == 0 {
 			return "—"
