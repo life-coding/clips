@@ -4,6 +4,7 @@ package metrics
 
 type processMetrics struct {
 	Process        string            `json:"process"`
+	Instance       string            `json:"instance,omitempty"`
 	CollectedAt    string            `json:"collected_at"`
 	StartedAt      string            `json:"started_at"`
 	LastRecoveryMS *float64          `json:"last_recovery_ms"`
@@ -18,7 +19,7 @@ type processMetrics struct {
 }
 
 type ingestMetrics struct {
-	Listeners              []listenerCounters  `json:"listeners"`
+	Listeners              []ListenerCounters  `json:"listeners"`
 	ByDeviceType           []deviceTypeCounter `json:"by_device_type"`
 	ByModule               []moduleCounter     `json:"by_module"`
 	TopNLimit              *uint64             `json:"top_n_limit"`
@@ -28,7 +29,9 @@ type ingestMetrics struct {
 	ParsePartialTotal      *uint64             `json:"parse_partial_total"`
 }
 
-type listenerCounters struct {
+// ListenerCounters는 ops-metrics.yaml ListenerCounters다. process·instance는 응답 최상위와 같아
+// 생략한다(S4 규칙 3). 리스너 API의 Listener.counters에도 같은 모양을 쓴다.
+type ListenerCounters struct {
 	ID                  string   `json:"id"`
 	Protocol            string   `json:"protocol"`
 	Port                *int     `json:"port"`

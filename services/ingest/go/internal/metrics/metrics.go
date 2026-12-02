@@ -21,6 +21,10 @@ import (
 // ProcessName은 ops-metrics.yaml ProcessName이다. 제품명 접두어를 붙이지 않는다 (ADR-0008).
 const ProcessName = "ingest"
 
+// Instance는 ops-metrics.yaml ProcessMetrics.instance다. ingest-go와 ingest-java를 함께 띄울 때
+// server가 행을 가를 수 있게 늘 낸다(S4 "프로세스 구분과 지표 포트", 권고값 go·java).
+const Instance = "go"
+
 // TopN은 by_device_type·by_module에 담는 상위 개수다.
 const TopN = 20
 
@@ -54,7 +58,29 @@ type Listener struct {
 	// KernelDrops는 커널 소켓 버퍼에서 버려진 UDP 패킷 수를 돌려준다. 모르면 ok=false.
 	KernelDrops func() (uint64, bool)
 
-	prevEvents, prevBytes uint64
+	prevEvents, prevBytes uint64 // refreshMu 아래에서만 쓴다
+	// eps·bps는 마지막 주기 계산 값이다. 리스너 API가 주기 밖에서 읽으므로 원자 포인터로 둔다.
+	eps, bps atomic.Pointer[float64]
+}
+
+// Counters는 리스너 하나의 수치(ops-metrics.yaml ListenerCounters)다. 누적 값은 지금 값,
+// 비율은 마지막 주기 값이다(응답에서 비율을 다시 계산하지 않는다). 여러 고루틴에서 불러도 안전하다.
+func (l *Listener) Counters() ListenerCounters {
+	ev, by := l.Events.Load(), l.Bytes.Load()
+	lc := ListenerCounters{
+		ID: l.ID, Protocol: l.Protocol, Port: intp(l.Port),
+		ReceivedEventsTotal: u64p(ev), ReceivedBytesTotal: u64p(by),
+		EPS: l.eps.Load(), BytesPerSec: l.bps.Load(),
+	}
+	if l.Protocol == "udp" && l.KernelDrops != nil {
+		if d, ok := l.KernelDrops(); ok {
+			lc.UDPDroppedTotal = u64p(d)
+		}
+	}
+	if l.Protocol == "tcp" || l.Protocol == "http" {
+		lc.Connections = u64p(uint64(max(l.Connections.Load(), 0)))
+	}
+	return lc
 }
 
 // Stage는 처리 단계 하나의 카운터다.
@@ -90,11 +116,13 @@ type Registry struct {
 	schemaVersion uint32
 	interval      time.Duration
 
-	Listeners []*Listener // 기동 시 등록하고 그 뒤로 바꾸지 않는다
-	Recv      Stage
-	Parse     Stage
-	Append    Stage
-	Store     Stage
+	// listeners는 리스너 API로 실행 중에 늘고 준다. 순서는 등록 순서다.
+	listenersMu sync.Mutex
+	listeners   []*Listener
+	Recv        Stage
+	Parse       Stage
+	Append      Stage
+	Store       Stage
 
 	ParseFailed  atomic.Uint64
 	ParsePartial atomic.Uint64
@@ -143,8 +171,31 @@ func New(schemaVersion uint32, moduleIDs []uint32, labels []string, deviceLabel 
 	return r
 }
 
-// AddListener는 리스너 카운터를 등록한다. Run 전에만 부른다.
-func (r *Registry) AddListener(l *Listener) { r.Listeners = append(r.Listeners, l) }
+// AddListener는 리스너 카운터를 등록한다. 실행 중에 불러도 된다.
+func (r *Registry) AddListener(l *Listener) {
+	r.listenersMu.Lock()
+	r.listeners = append(r.listeners, l)
+	r.listenersMu.Unlock()
+}
+
+// RemoveListener는 닫은 리스너의 카운터를 뺀다. 다음 스냅샷부터 행이 사라진다.
+func (r *Registry) RemoveListener(l *Listener) {
+	r.listenersMu.Lock()
+	defer r.listenersMu.Unlock()
+	for i, x := range r.listeners {
+		if x == l {
+			r.listeners = append(r.listeners[:i:i], r.listeners[i+1:]...)
+			return
+		}
+	}
+}
+
+// Listeners는 등록된 리스너 카운터의 복사본이다(등록 순서).
+func (r *Registry) Listeners() []*Listener {
+	r.listenersMu.Lock()
+	defer r.listenersMu.Unlock()
+	return append([]*Listener(nil), r.listeners...)
+}
 
 // CountDeviceType은 장비 종류별 수신을 센다.
 func (r *Registry) CountDeviceType(code uint32, n uint64) {
@@ -224,6 +275,7 @@ func (r *Registry) refresh() {
 	now := time.Now().UTC()
 	pm := processMetrics{
 		Process:        ProcessName,
+		Instance:       Instance,
 		CollectedAt:    now.Format(time.RFC3339Nano),
 		StartedAt:      r.started.UTC().Format(time.RFC3339Nano),
 		LastRecoveryMS: r.LastRecoveryMS.Load(),
@@ -232,23 +284,13 @@ func (r *Registry) refresh() {
 	}
 
 	ing := &ingestMetrics{TopNLimit: u64p(TopN)}
-	for _, l := range r.Listeners {
+	ing.Listeners = []ListenerCounters{} // 리스너를 다 닫아도 null이 아니라 빈 배열이다
+	for _, l := range r.Listeners() {
 		ev, by := l.Events.Load(), l.Bytes.Load()
-		lc := listenerCounters{
-			ID: l.ID, Protocol: l.Protocol, Port: intp(l.Port),
-			ReceivedEventsTotal: u64p(ev), ReceivedBytesTotal: u64p(by),
-			EPS: f64p(rate(ev, l.prevEvents, window)), BytesPerSec: f64p(rate(by, l.prevBytes, window)),
-		}
+		l.eps.Store(f64p(rate(ev, l.prevEvents, window)))
+		l.bps.Store(f64p(rate(by, l.prevBytes, window)))
 		l.prevEvents, l.prevBytes = ev, by
-		if l.Protocol == "udp" && l.KernelDrops != nil {
-			if d, ok := l.KernelDrops(); ok {
-				lc.UDPDroppedTotal = u64p(d)
-			}
-		}
-		if l.Protocol == "tcp" || l.Protocol == "http" {
-			lc.Connections = u64p(uint64(max(l.Connections.Load(), 0)))
-		}
-		ing.Listeners = append(ing.Listeners, lc)
+		ing.Listeners = append(ing.Listeners, l.Counters())
 	}
 	ing.ByModule = r.topModules(window)
 	ing.ByDeviceType = r.topDeviceTypes(window)

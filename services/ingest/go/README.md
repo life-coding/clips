@@ -1,0 +1,46 @@
+# ingest-go
+
+Go로 만든 수신 프로세스다(언어 스파이크 D). 구성은 [doc.go](doc.go), 설정 예는 [ingest.example.json](ingest.example.json)에 있다.
+
+```bash
+go run ./services/ingest/go/cmd/ingest-go -config services/ingest/go/ingest.example.json
+```
+
+## 내부 포트 (`data.ingest.metrics_addr`, 기본 `127.0.0.1:9101`)
+
+| 경로 | 내용 |
+|---|---|
+| `GET /internal/metrics` | `ProcessMetrics`. `process: ingest`, **`instance: go`**를 늘 낸다(ingest-java와 함께 띄울 때 server가 가른다) |
+| `GET·POST /internal/listeners`, `GET·DELETE /internal/listeners/{id}` | 리스너 관리(S4). clips-server가 `/api/v1/ops/listeners*`를 여기로 위임한다 |
+
+계약은 `spec/openapi/ops-metrics.yaml`이다. 지표 포트 권고값은 ingest-go 9101, ingest-java 9102다.
+
+### 리스너 관리 API는 루프백에서만 연다
+
+`data.ingest.metrics_addr`가 **루프백 주소**(`127.0.0.1`, `::1`)일 때만 `/internal/listeners*`를 단다.
+루프백이 아니면(`0.0.0.0` 등) 지표만 내고 관리 경로는 **404**다. 기동 로그에 경고가 남는다.
+
+이유: 이 경로에는 인증이 없다. 인증은 전송 계층(루프백·mTLS·Unix socket)이 맡는다(ADR-0008). 그런데 이
+API는 장비 트래픽을 받는 소켓을 열고 닫는다. 지표를 바깥에서 긁으려고 주소를 바꾼 설정에서 이 API까지
+함께 노출되면 안 된다. 404를 받은 server는 "ingest가 관리 API를 열지 않았다"로 보고 `503`을 낸다.
+
+### 규칙
+
+| 항목 | 동작 |
+|---|---|
+| 추가 | 소켓 바인드가 끝난 뒤 `201`(`status: listening`). 실패하면 아무것도 남기지 않는다 |
+| id | `<protocol>-<port>`(예: `udp-5514`). 설정 파일 리스너가 그 id를 이미 쓰면 `-2`, `-3`…을 붙인다 |
+| 중지 | 멱등(`204`). 소켓을 닫고, 이미 읽은 줄을 파이프라인에 넘긴 뒤 답한다. 설정 파일 리스너도 닫을 수 있다 |
+| 지속성 | 없다. 다시 띄우면 설정 파일의 리스너만 돌아온다 |
+| 동시성 | 추가·중지·종료를 잠금 하나로 줄 세운다. 목록 조회는 기다리지 않는다 |
+| 상한 | 리스너 수 `data.ingest.listeners.max`(기본 32, 설정 파일 + API 합산, 꺼진 리스너는 세지 않는다). 본문 64 KiB |
+
+| 경우 | 응답 |
+|---|---|
+| 본문이 `ListenerSpec`과 다르다(JSON 아님, 모르는 칸, 필수 칸 없음, 타입·범위·길이·패턴 위반, `Content-Type`이 JSON이 아님) | `400 common.bad-request` |
+| 이 프로세스에 같은 `protocol`·`port`가 있다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
+| 본문이 64 KiB를 넘는다(`Content-Length`면 읽기 전, chunked면 상한 + 1바이트에서) | `413 common.payload-too-large` |
+| `tls`, `tls_profile`(v0에 프로파일 없음), `enabled: false`, 포트 1024 미만, IP 리터럴이 아닌 `bind`, 이 호스트에 없는 주소·권한 오류, `device_type` 없음·모름, 파서를 하나로 못 고름, `recv_buffer_bytes` > 1 GiB, 리스너 수 상한 | `422 data.ingest.listener-rejected` |
+
+특권 포트(1024 미만)는 **API로만** 막는다. 설정 파일은 운영자가 쓰는 것이라 syslog 514처럼 권한을 준
+배포를 막지 않는다.
