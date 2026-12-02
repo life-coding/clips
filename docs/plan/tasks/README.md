@@ -24,7 +24,8 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [C2](C2.md) | proto 필드 번호 대조 테스트 (Java·Go) | C. journal | 완료 | #33 |
 | [C3](C3.md) | Journal 소비자 런너와 `StoreWriter` 경계 (Go·Java) | C. journal | 완료 | #41 |
 | [D1](D1.md) | ingest-go 스파이크 | D. ingest-go | 완료 | #57 |
-| [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 진행 중 | – |
+| [E1](E1.md) | ingest-java 스파이크 | E. ingest-java | 완료 | #66 |
+| [C6](C6.md) | Java 런너 배치 메모리(I1 전 필수), Windows `head` 교체 | C. journal | 대기 | – |
 | [F9](F9.md) | ClickHouse DDL + store-clickhouse + `ClickHouseEngine` | F. store-ch | 완료 (collation·`dev.*` 반영은 H5 후) | #50 #56 #59 |
 | [S2](S2.md) | spec: 저장소 프로세스의 내부 조회 API (원격 `QueryEngine`) | 기반(spec) | 완료 | #45 |
 | [C4](C4.md) | Journal Java writer, `FieldCursor` 목록 접근자 | C. journal | 완료 | #52 |
