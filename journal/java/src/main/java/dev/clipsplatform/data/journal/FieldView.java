@@ -210,6 +210,37 @@ public final class FieldView {
                 bytesBuf, stringListOffsets[index], stringListLengths[index], StandardCharsets.UTF_8);
     }
 
+    /**
+     * {@code str_list}의 {@code index}번째 원소가 {@link #bytesArray()} 안에서 시작하는 위치.
+     * 문자열을 만들지 않고 바이트를 보려는 호출자(소비자 런너의 커서)가 쓴다.
+     *
+     * @throws IndexOutOfBoundsException 범위를 벗어났을 때
+     * @throws IllegalStateException 종류가 {@link Kind#STR_LIST}가 아닐 때
+     */
+    public int stringListOffset(int index) {
+        checkStringListIndex(index);
+        return stringListOffsets[index];
+    }
+
+    /**
+     * {@code str_list}의 {@code index}번째 원소의 바이트 수.
+     *
+     * @throws IndexOutOfBoundsException 범위를 벗어났을 때
+     * @throws IllegalStateException 종류가 {@link Kind#STR_LIST}가 아닐 때
+     */
+    public int stringListLength(int index) {
+        checkStringListIndex(index);
+        return stringListLengths[index];
+    }
+
+    private void checkStringListIndex(int index) {
+        requireKind(Kind.STR_LIST, Kind.STR_LIST);
+        if (index < 0 || index >= stringListSize) {
+            throw new IndexOutOfBoundsException(
+                    "str_list 인덱스 %d, 크기 %d".formatted(index, stringListSize));
+        }
+    }
+
     // --- 디코더만 쓰는 쓰기 경로 -------------------------------------------------
 
     void reset(int fieldId) {

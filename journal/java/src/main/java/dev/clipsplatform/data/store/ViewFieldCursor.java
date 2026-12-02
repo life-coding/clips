@@ -34,6 +34,9 @@ final class ViewFieldCursor implements FieldCursor {
     private FieldView current;
 
     private CharBuffer chars = CharBuffer.allocate(64);
+
+    /** {@code str_list} 원소 자리별 재사용 버퍼. 원소마다 따로 두어 다음 {@code next()}까지 함께 유효하다. */
+    private CharBuffer[] listChars = new CharBuffer[4];
     private final byte[] ipv4 = new byte[IPV4_BYTES];
     private final byte[] ipv6 = new byte[IPV6_BYTES];
 
@@ -95,23 +98,69 @@ final class ViewFieldCursor implements FieldCursor {
                             + "store-writer.md §2). 유효 기간은 메서드 주석이 계약으로 적어 두었다")
     public CharSequence stringValue() {
         FieldView field = requireKind(FieldView.Kind.STR);
-        int length = field.bytesLength();
+        chars = decode(chars, field.bytesOffset(), field.bytesLength());
+        return chars;
+    }
+
+    /**
+     * 배치 arena의 UTF-8 구간을 {@code target}에 풀어 돌려준다. 모자라면 더 큰 버퍼를 만들어 돌려준다(그때만
+     * 할당한다). 깨진 바이트는 U+FFFD로 바뀐다.
+     */
+    private CharBuffer decode(CharBuffer target, int offset, int length) {
+        CharBuffer out = target;
         // UTF-8 바이트 n개는 UTF-16 단위 n개를 넘지 않는다.
-        if (chars.capacity() < length) {
-            chars = CharBuffer.allocate(Math.max(length, chars.capacity() * 2));
+        if (out.capacity() < length) {
+            out = CharBuffer.allocate(Math.max(length, out.capacity() * 2));
         }
         ByteBuffer in = owner.arenaBuffer();
         in.clear();
-        in.position(field.bytesOffset());
-        in.limit(field.bytesOffset() + length);
-        chars.clear();
+        in.position(offset);
+        in.limit(offset + length);
+        out.clear();
         CharsetDecoder decoder = owner.utf8;
         decoder.reset();
         // 출력이 모자랄 수 없고(위 용량) 깨진 입력은 REPLACE이므로 결과는 언제나 UNDERFLOW다.
-        decoder.decode(in, chars, true);
-        decoder.flush(chars);
-        chars.flip();
-        return chars;
+        decoder.decode(in, out, true);
+        decoder.flush(out);
+        out.flip();
+        return out;
+    }
+
+    @Override
+    public int stringListSize() {
+        return requireKind(FieldView.Kind.STR_LIST).stringListSize();
+    }
+
+    /**
+     * {@code index}번째 원소를 원소 자리별 재사용 버퍼에 풀어 돌려준다. 그래서 {@code stringListValue(0)}과
+     * {@code stringListValue(1)}을 함께 들고 있어도 된다 — 둘 다 <b>다음 {@link #next()}까지</b> 유효하다
+     * (store-writer.md §2 계약). 버퍼는 가장 긴 목록만큼만 늘고 레코드마다 만들지 않는다.
+     */
+    @Override
+    public CharSequence stringListValue(int index) {
+        FieldView field = requireKind(FieldView.Kind.STR_LIST);
+        int offset = field.stringListOffset(index); // 범위 밖이면 IndexOutOfBoundsException
+        int length = field.stringListLength(index);
+        if (index >= listChars.length) {
+            listChars = java.util.Arrays.copyOf(listChars, Math.max(index + 1, listChars.length * 2));
+        }
+        CharBuffer target = listChars[index];
+        if (target == null) {
+            target = CharBuffer.allocate(Math.max(16, length));
+        }
+        target = decode(target, offset, length);
+        listChars[index] = target;
+        return target;
+    }
+
+    @Override
+    public int int64ListSize() {
+        return requireKind(FieldView.Kind.I64_LIST).int64ListSize();
+    }
+
+    @Override
+    public long int64ListValue(int index) {
+        return requireKind(FieldView.Kind.I64_LIST).int64ListValue(index);
     }
 
     @Override

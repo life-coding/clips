@@ -54,8 +54,7 @@ public record Head(long nextOffset, long segmentBaseOffset, long dataEnd, long u
     /**
      * {@code head} 파일 바이트를 만든다.
      *
-     * <p>Java 소비자는 보통 head를 쓰지 않는다(writer가 하나뿐이고 그것은 ingest다).
-     * 테스트와 언어 호환 검증에 쓰기 위해 둔다.
+     * <p>Java writer({@link JournalWriter})가 commit할 때 쓴다. 소비자는 쓰지 않는다.
      *
      * @return 56바이트
      */
