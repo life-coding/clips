@@ -1,8 +1,10 @@
 package dev.clipsplatform.data.journal;
 
 import java.io.IOException;
+import java.io.InterruptedIOException;
 import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
+import java.nio.file.AccessDeniedException;
 import java.nio.file.FileSystems;
 import java.nio.file.Files;
 import java.nio.file.OpenOption;
@@ -30,6 +32,12 @@ final class DurableFiles {
 
     private static final boolean WINDOWS =
             System.getProperty("os.name", "").toLowerCase(Locale.ROOT).contains("win");
+
+    /** Windows에서 열린 파일 때문에 rename을 다시 하는 최대 시간. reader가 파일을 여는 시간보다 훨씬 길다. */
+    private static final long WINDOWS_REPLACE_DEADLINE_NANOS = 2_000_000_000L;
+
+    /** 다시 하기 사이 최대 대기. 1ms부터 두 배씩 늘린다. */
+    private static final long WINDOWS_REPLACE_MAX_SLEEP_MILLIS = 50;
 
     private DurableFiles() {}
 
@@ -119,7 +127,7 @@ final class DurableFiles {
             throw e;
         }
         try {
-            Files.move(tmp, path, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            replace(tmp, path);
         } catch (IOException e) {
             deleteQuietly(tmp, e);
             throw e;
@@ -160,13 +168,51 @@ final class DurableFiles {
             throw e;
         }
         try {
-            Files.move(tmp, dst, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+            replace(tmp, dst);
         } catch (IOException e) {
             deleteQuietly(tmp, e);
             throw e;
         }
         syncDir(parentOf(dst));
         return written;
+    }
+
+    /**
+     * {@code tmp}를 {@code dst} 자리로 원자적으로 옮긴다(rename, 있으면 덮어쓴다).
+     *
+     * <p><b>Windows에서만</b> {@link AccessDeniedException}이면 짧게 기다렸다 다시 한다. Windows는 다른 핸들이
+     * 열고 있는 파일을 rename으로 덮어쓰지 못하는데, reader는 {@code head}·offset 파일을 읽는 아주 짧은 동안
+     * ({@code Files.readAllBytes}) 그것을 연다. 런너가 함께 돌면 writer commit이 그 순간에 걸려 실패했다
+     * (E1 #66, C6). 잠깐 뒤에는 reader가 닫았으므로 다시 하면 된다. 교체는 여전히 rename 한 번이라
+     * 원자성은 그대로다. 파일을 오래 여는 다른 프로세스(백신·탐색기 등)가 있으면
+     * {@link #WINDOWS_REPLACE_DEADLINE_NANOS} 뒤에 원래 예외를 올린다 — 무한정 막히는 것보다 commit 실패를
+     * 알리는 쪽이 낫다.
+     *
+     * <p>Linux에서는 열린 파일을 rename으로 바꿔도 되므로 다시 하지 않는다(동작이 예전과 같다).
+     */
+    private static void replace(Path tmp, Path dst) throws IOException {
+        long deadline = System.nanoTime() + WINDOWS_REPLACE_DEADLINE_NANOS;
+        long sleepMillis = 1;
+        while (true) {
+            try {
+                Files.move(tmp, dst, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return;
+            } catch (AccessDeniedException e) {
+                if (!WINDOWS || System.nanoTime() - deadline >= 0) {
+                    throw e;
+                }
+                try {
+                    Thread.sleep(sleepMillis);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    InterruptedIOException stop =
+                            new InterruptedIOException("%s 교체를 기다리다 인터럽트됐다".formatted(dst));
+                    stop.addSuppressed(e);
+                    throw stop;
+                }
+                sleepMillis = Math.min(sleepMillis * 2, WINDOWS_REPLACE_MAX_SLEEP_MILLIS);
+            }
+        }
     }
 
     /** {@code path}의 부모. 루트 같은 이상한 경로에서 NPE 대신 무엇이 잘못됐는지 말한다. */

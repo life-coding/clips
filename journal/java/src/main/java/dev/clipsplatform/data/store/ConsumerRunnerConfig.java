@@ -11,7 +11,8 @@ import java.time.Duration;
  *
  * @param maxBatchRecords 배치 하나의 최대 레코드 수(건너뛴 것은 세지 않는다). {@link
  *     StoreWriterInfo#maxBatchRecords()}보다 크면 그쪽으로 줄인다
- * @param maxBatchBytes 배치 하나의 레코드 바이트 상한. 레코드 하나가 이보다 크면 혼자 한 배치가 된다
+ * @param maxBatchBytes 배치 하나가 잡는 메모리 상한: 레코드 바이트 + 레코드당 색인
+ *     ({@code BatchBuffer.RECORD_INDEX_BYTES}). 레코드 하나가 이보다 크면 혼자 한 배치가 된다
  * @param maxBatchWait 배치를 모으는 최대 시간
  * @param flushInterval write 뒤 flush를 부르는 주기
  * @param commitInterval <b>멱등 구현</b>의 커밋 주기. 비멱등 구현은 지속 위치가 나아갈 때마다 커밋한다
@@ -40,6 +41,9 @@ public record ConsumerRunnerConfig(
     /**
      * 배치 하나의 바이트 상한. 레코드 하나가 최대 1MiB(segment-format.md §7)이므로 행 수만으로는
      * 메모리가 10GiB까지 갈 수 있다 — 자원 고갈 상한이다 (docs/coding-rules.md §3.1).
+     *
+     * <p>배치는 필드를 미리 풀어 두지 않으므로(C6) 이 값이 배치가 붙잡는 힙을 실제로 묶는다. 필드 98개짜리
+     * traffic 레코드(약 1.8KB) 1만 건이 약 18MB라 기본 {@link #DEFAULT_MAX_BATCH_RECORDS}가 먼저 걸린다.
      */
     public static final int DEFAULT_MAX_BATCH_BYTES = 32 << 20;
 
