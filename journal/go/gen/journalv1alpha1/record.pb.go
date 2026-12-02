@@ -128,6 +128,14 @@ type JournalRecord struct {
 	// 이벤트 발생 시각. epoch 기준 마이크로초(UTC).
 	// 장비가 기록한 시각이므로 장비 시계 오차를 포함할 수 있다.
 	// 검색의 기본 시간 축이다 (spec/ir: time_range.field 기본값 event_time).
+	//
+	// 발생 시각을 알 수 없으면 ingest는 0이 아니라 recv_time_us와 같은 값을
+	// 채운다. 0이면 1970년 파티션에 쌓이고 보관 TTL에 곧바로 걸려 사라지기
+	// 때문이다. 이 경우를 가리키는 새 플래그는 없고 기존 플래그로 구분한다.
+	//   - 줄 전체 파싱 실패: FLAG_PARSE_FAILED
+	//   - 시각 칸 변환 실패: FLAG_PARSE_PARTIAL, 원래 값은 raw.<시각 칸> 필드로 보존
+	// 소비자는 이 두 경우의 event_time_us를 장비 시각으로 해석하지 않는다.
+	// 자세한 것은 README.md §2.2.
 	EventTimeUs int64 `protobuf:"varint,1,opt,name=event_time_us,json=eventTimeUs,proto3" json:"event_time_us,omitempty"`
 	// 수신 시각. epoch 기준 마이크로초(UTC). ingest가 채운다.
 	// 수신 지연 측정과 늦게 도착한 로그의 재검색에 쓴다.

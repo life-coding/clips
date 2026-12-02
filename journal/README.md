@@ -5,9 +5,12 @@ ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 **로컬 app
 
 | 디렉터리 | 내용 |
 |---|---|
-| [`go/`](go) | writer와 reader (Go). 생산자(ingest)와 Go 소비자가 쓴다 |
-| [`java/`](java) | reader (Java). realtime·store-lucene이 쓴다 |
-| `testdata/` | 언어 호환 테스트 픽스처. Go writer가 쓴 세그먼트다 ([아래](#언어-호환-테스트)) |
+| [`go/`](go) | writer, reader, 소비자 런너([`go/store`](go/store)) (Go). 생산자(ingest-go)와 Go 소비자가 쓴다 |
+| [`java/`](java) | writer, reader, 소비자 런너 (Java). ingest-java와 realtime·store-lucene이 쓴다 (C3·C4) |
+| `testdata/` | 언어 호환 테스트 픽스처. Go writer가 쓴 세그먼트다 ([아래](#5-언어-호환-테스트)). Java writer가 쓴 것은 `go/testdata/java-written-v1/` |
+
+두 언어의 writer는 **같은 바이트를 쓰고 같은 규칙으로 동작한다**(복구, group commit, spill·삭제).
+한 스트림을 어느 언어의 writer가 쓰든 두 언어의 reader가 읽는다.
 
 디스크 계약은 **`spec/journal`이 기준이다**: 레코드는 [record.proto](../spec/journal/record.proto),
 바이트는 [segment-format.md](../spec/journal/segment-format.md), 스트림·소비자 이름과 삭제 조건은
@@ -26,6 +29,7 @@ ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 **로컬 app
     00000000000000000000.seg      ← 세그먼트 데이터 (기본 256MiB 사전 할당)
     00000000000000000000.idx      ← 블록 색인 (파생 파일, 재생성 가능)
   head                            ← writer가 공개하는 기록 완료 위치
+  writer.lock                     ← writer 잠금 (빈 파일, 아래)
   consumers/
     store.offset
     archive.offset
@@ -33,6 +37,24 @@ ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 **로컬 app
 
 `<stream>`은 `received` 또는 `event`다. 파일 이름은 그 세그먼트의 `base_offset`을
 **10진수 20자리로 0 채움**한 값이다. **디렉터리 하나에 writer는 하나뿐이다.**
+
+### writer 잠금
+
+writer는 열 때 `<primary>/<stream>/writer.lock`에 **OS 파일 잠금**을 기다리지 않고 잡고, 닫을 때 푼다.
+잠금은 복구(꼬리 잘라내기) **전에** 잡는다 — 다른 writer가 쓰는 중에 복구가 돌면 데이터를 지운다.
+
+| | Go (`writerlock*.go`) | Java (`JournalWriter`) |
+|---|---|---|
+| Linux·macOS | `fcntl(F_SETLK, F_WRLCK)`, 파일 전체 | `FileChannel.tryLock()` (OpenJDK가 같은 fcntl 호출을 쓴다) |
+| Windows | `LockFileEx`, 0 ~ `Long.MAX_VALUE` | `FileChannel.tryLock()` (같은 범위) |
+| 이미 잡혀 있으면 | `journal.ErrLocked` | `JournalWriteException`(`LOCKED`) |
+
+같은 잠금이므로 **Go와 Java writer도 서로를 막는다**(`CrossLanguageWriterLockTest`). `flock(2)`을 쓰지
+않는 이유는 Linux에서 flock과 fcntl 잠금이 서로를 보지 못하기 때문이다.
+
+fcntl 잠금은 프로세스 단위라 같은 프로세스의 두 번째 writer를 OS가 막아 주지 않는다. 그래서 둘 다
+프로세스 안 장부로 먼저 막는다(Go `heldWriterLocks`, Java `OverlappingFileLockException`). 프로세스가
+죽으면 OS가 잠금을 풀므로 kill -9 뒤에 남는 잠금은 없다. 잠금 파일은 지우지 않는다.
 
 ### 저장 위치 모드
 
@@ -193,6 +215,28 @@ try (JournalReader reader = new JournalReader(cfg)) {
 
 `JournalRecordView`와 `FieldView`는 **재사용된다.** 값을 보관하려면 복사해야 한다
 (`rawBytes()`, `stringValue()`, `ipBytes()`가 복사본을 준다).
+
+### Java: 생산자
+
+```java
+WriterConfig cfg = WriterConfig.fromSettings("received", settings);   // data.journal.* (§2와 같은 키)
+try (JournalWriter writer = JournalWriter.open(cfg)) {                // 다른 writer가 있으면 LOCKED
+    JournalRecordBuilder rec = new JournalRecordBuilder();             // 재사용한다
+    rec.reset().eventTimeUs(t).raw(buf, off, len).addString(20, "session-1");
+    long offset = writer.append(rec);   // 아직 지속되지 않았다
+    writer.commit();                    // 보통은 group commit이 한다
+}                                       // close 오류를 반드시 확인한다(마지막 commit)
+```
+
+계약은 Go와 같다: `append` 성공 ≠ 지속됨, 공간이 없으면 `NO_SPACE`로 바로 실패한다(재시도로 감싸지
+않는다 — ingest가 역압으로 대응한다). 쓰기 경로는 레코드마다 할당하지 않는다(`WriterAllocationTest`).
+
+### 소비자 런너
+
+소비자는 위 루프를 직접 짜는 대신 런너를 쓴다: Go [`go/store`](go/store), Java
+`dev.clipsplatform.data.store.ConsumerRunner`(C3). 배치 단위로 읽고, 처리가 성공한 뒤에만 offset을
+commit하며, 재시도·건너뛰기 규칙이 두 언어에서 같다 — 두 런너는 같은 시나리오 표
+(`go/store/testdata/scenarios.json`)로 테스트한다.
 
 ---
 
