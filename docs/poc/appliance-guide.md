@@ -85,6 +85,7 @@ vi bench.conf            # DATA_DIR, (필요하면) EVENTS_PER_DAY, STORE_MEM_MB
 | D3 | Q1~Q12 p50/p95 | 수신 부하 중, 데이터 1·30·90일에서. bench가 잰 왕복(`client`)과 서버의 `store_took_ms`를 구분 |
 | D3 | 수신 → 검색 가능 지연 | 수신 부하 중 "지금 − 검색되는 최신 event_time" |
 | D3 | 쓰기 MB/s·IOPS | `/proc/diskstats`(측정 디스크) |
+| D3 | 저장 비용 RSS 최대·CPU % 중앙값 | 수신 부하 중 `/proc/<pid>`(자손 포함). (a) 저장소 — ClickHouse는 clickhouse 서버(watchdog 끔), Lucene은 store-lucene(Journal 소비 포함), (b) ingest-go — ClickHouse 쪽은 저장 소비자가 이 안에 있다, (c) (a)+(b)를 표본마다 더한 합계 |
 | D3 | 재시작 회복 | 저장 프로세스 `kill -9` → 재기동 → 검색 지연이 5초 이하로 돌아올 때까지 |
 
 ## 6. RAID rebuild 중 측정 (어플라이언스만, 선택)
