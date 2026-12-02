@@ -31,15 +31,17 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [A4](A4.md) | 생성물에 정규화 매핑 표와 `SourceLogID` (Go·Java) | A. schema | 완료 | #49 |
 | [G1](G1.md) | store-lucene + 원격 `LuceneEngine` | G. store-lucene | 완료 (collation·`dev.*` 반영은 H5 후) | #54 #58 |
 | [A5](A5.md) | 장비 고유 칸 이름이 공통·카테고리·헤더와 겹치는 문제 정리 (+ collation) | A. schema | 완료 | #60 |
-| [H5](H5.md) | collation·`dev.*` 이름을 server(기준 엔진)에 반영 | H. server-query | 대기 | – |
-| [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 대기 (C4 후) | – |
-| [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 대기 | – |
-| [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 진행 중 | – |
+| [H5](H5.md) | collation·`dev.*` 이름을 server(기준 엔진)·Lucene에 반영 | H. server-query | 완료 | #63 |
+| [C5](C5.md) | Journal 후속: Go writer 잠금, Windows 빌드, README | C. journal | 완료 | #65 |
+| [S3](S3.md) | spec 보완: event_time 대체, HTTP 수집 200, 원격 스트림 타입 재선언, 필드별 미지원 신고 | 기반(spec) | 완료 | #62 |
+| [S4](S4.md) | spec 보완: 413, 끊긴 스트림 지표, 순서·집계 collation | 기반(spec) | 대기 | – |
+| [H4](H4.md) | server 프로세스 조립(bootstrap): 엔진 등록, HTTP 기동 | H. server-query | 완료 | #64 |
+| [H6](H6.md) | 운영 API(`/api/v1/ops/*`): 파이프라인 스냅샷·리스너·loadgen | H. server-query | 대기 (E1 후) | – |
 | [I1](I1.md) | Q1~Q12 측정, 비교 리포트 | I. bench | 대기 (D1·E1·F9·G1·H4 후) | – |
 | [S1](S1.md) | spec: 사전 조회 API, 검색 프리셋, HTTP 수집 본문 | 기반(spec) | 완료 | #36 |
 | [H2](H2.md) | 필드 레지스트리를 스키마에 연결 (`logs/fields` 필터, `schema_version`) | H. server-query | 완료 | #43 |
 | [A3](A3.md) | 검색 프리셋 콘텐츠, 표시용 사전, 필드 설명·`label_dictionary` | A. schema | 완료 | #40 |
-| [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 대기 (A3·H2 후) | – |
+| [H3](H3.md) | 사전 조회·검색 프리셋 API 구현 | H. server-query | 진행 중 | – |
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
 | J2 | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | **문서 미작성** | – |
 
@@ -87,6 +89,7 @@ A2 ─┬─▶ D1(ingest-go) ─┐
 - **C3(소비자 런너)가 D·E·F·G 저장 경로의 선행이다.** `store-writer.md`가 런너를 C의 일로 정했는데 C1에 없었다. 저장소마다 런너를 따로 만들면 offset·재시도 규칙이 달라져 비교가 공정하지 않다.
 - 공유 인프라(ClickHouse·PostgreSQL)는 lead가 `docker compose`로 띄워 둔다. `paseo.json`의 `infra` 스크립트는 bash라 Windows에서 돌지 않는다(남은 문제).
 - **D1 중 결정(2026-12-02)**: ① HTTP 수집 200은 요청의 줄이 `Commit()`까지 성공한 범위만 accepted(그 밖은 `unprocessed_from_line`/503). ② event_time을 알 수 없으면 ingest가 recv_time으로 채우고 기존 플래그로 구분(새 플래그 없음). E1도 같은 규칙. 문구는 S3.
+- **CI 남은 일(C5)**: 교차 언어 writer 잠금 테스트는 CI Java 잡에 Go가 없어 건너뛴다. `.github/` 작업으로 Go를 더해야 돈다.
 - **I1 데이터셋 주의(D1)**: ClickHouse 보관 TTL(원본 90/180일)이 넣자마자 오래된 행을 지운다. 골든 샘플의 옛 날짜(2019~2025)를 그대로 쓰지 말고 보관 기간 안 날짜로 만든다.
 - F9는 **DDL PR을 먼저** 올린다. D1·E1의 ClickHouse 저장 부분이 그것을 기다린다.
 - `.gitattributes`로 줄바꿈을 LF로 고정했다(#34). Windows에서 생성물 최신성 테스트가 CRLF로 깨지던 문제.
