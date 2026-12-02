@@ -64,6 +64,25 @@ func TestLossAndEndToEnd(t *testing.T) {
 	}
 }
 
+// I1 WSL 측정(2026-12-03) D3 clickhouse 1d 재현: 목표 1,000,000건 중 loggen 쓰기 제한 시간에
+// 걸린 20배치의 뒷부분이 나가지 않아 997,737건만 들어갔다. 성공 배치만 센 sent(994,860)와
+// 비교하면 "예"로 보였다. 목표와 비교해 모자람과 원인(전송 실패)을 드러내야 한다.
+func TestLoadDoneComparesWithTarget(t *testing.T) {
+	s := &stepResult{Drained: true, Sent: 994860, Stored: 997737, Target: 1000000, SendErrors: 20}
+	if got, want := loadDone(s), "**아니오: 2263건 모자람** (loggen 전송 실패 20배치)"; got != want {
+		t.Errorf("loadDone = %q, want %q", got, want)
+	}
+	s = &stepResult{Drained: true, Sent: 1000000, Stored: 1000000, Target: 1000000}
+	if got := loadDone(s); got != "예" {
+		t.Errorf("목표만큼 들어갔으면 예: %q", got)
+	}
+	// 목표가 없는 옛 결과(target 필드 없음)는 보낸 수와 비교한다.
+	s = &stepResult{Drained: true, Sent: 100, Stored: 90}
+	if got := loadDone(s); got != "**아니오: 10건 모자람**" {
+		t.Errorf("목표 없음: %q", got)
+	}
+}
+
 // 최소 결과 폴더로 리포트가 끝까지 만들어지는지(빈 칸은 —) 본다.
 func TestReportFromMinimalRun(t *testing.T) {
 	dir := t.TempDir()
