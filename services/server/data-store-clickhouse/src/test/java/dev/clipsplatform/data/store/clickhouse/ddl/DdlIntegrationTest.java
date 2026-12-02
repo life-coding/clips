@@ -33,6 +33,8 @@ import org.junit.jupiter.api.TestInstance;
 class DdlIntegrationTest {
 
     private static final String DATABASE = "clips_f";
+    /** 넣는 날짜. 오늘(UTC)이라 보관 기간(TTL)에 걸려 지워지지 않는다. */
+    private static final String DAY = java.time.LocalDate.now(java.time.ZoneOffset.UTC).toString();
 
     private final ClickHouseDdl ddl = new ClickHouseDdl(StorageLayout.load());
     private final StorageLayout layout = StorageLayout.load();
@@ -88,9 +90,9 @@ class DdlIntegrationTest {
         String insert = "INSERT INTO log_threat (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
                 + "site_id, device_id, device_type, module_id, schema_version, flags, action, src_ip, bytes, signature, "
                 + "dev_i64, dev_str, raw) VALUES "
-                + "('received', 1, '2026-12-01 00:00:01', '2026-12-01 00:00:02', 7, 0, 11, 1, 2201, 1, 0, 'deny', "
+                + "('received', 1, '" + DAY + " 00:00:01', '" + DAY + " 00:00:02', 7, 0, 11, 1, 2201, 1, 0, 'deny', "
                 + "'192.0.2.1', 100, 'SQL Injection', {'reason': 5}, {}, 'raw-1'), "
-                + "('received', 2, '2026-12-01 00:00:03', '2026-12-01 00:00:04', 7, 0, 11, 1, 2201, 1, 0, NULL, NULL, "
+                + "('received', 2, '" + DAY + " 00:00:03', '" + DAY + " 00:00:04', 7, 0, 11, 1, 2201, 1, 0, NULL, NULL, "
                 + "NULL, NULL, {}, {'reason': 'abc'}, 'raw-2')";
         // writer와 같은 방식: 중복 제거 설정은 URL 매개변수로 보낸다.
         Map<String, String> dedup = Map.of("insert_deduplication_token", "it-received-1-3",

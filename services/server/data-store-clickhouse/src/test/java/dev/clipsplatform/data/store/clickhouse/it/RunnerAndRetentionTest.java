@@ -124,8 +124,8 @@ class RunnerAndRetentionTest {
         writer().write(TestRecords.batch(records));
         ClickHouseStoreWriter writer = writer();
         // 2026-11-15 + 90일(traffic) 뒤를 "지금"으로: traffic의 11-15 이전 파티션만 지난다.
-        Instant now = Instant.parse("2027-02-13T12:00:00Z");
-        long before = rows("log_traffic", "toDate(event_time) < '2026-11-15'");
+        Instant now = TestRecords.at("2027-02-13T12:00:00Z");
+        long before = rows("log_traffic", TestRecords.shift("toDate(event_time) < '2026-11-15'"));
         assertTrue(before > 0);
         long deleted = 0;
         RetentionResult result;
@@ -136,8 +136,8 @@ class RunnerAndRetentionTest {
             calls++;
         } while (result.more() && calls < 100);
         assertFalse(result.more());
-        assertEquals(0, rows("log_traffic", "toDate(event_time) < '2026-11-15'"));
-        assertTrue(rows("log_traffic", "toDate(event_time) >= '2026-11-15'") > 0, "기간 안의 행을 지웠다");
+        assertEquals(0, rows("log_traffic", TestRecords.shift("toDate(event_time) < '2026-11-15'")));
+        assertTrue(rows("log_traffic", TestRecords.shift("toDate(event_time) >= '2026-11-15'")) > 0, "기간 안의 행을 지웠다");
         assertEquals(before, deleted);
         assertFalse(writer.metrics().retentionDeleteActive());
         assertTrue(writer.storageStats().diskUsedBytes() > 0);

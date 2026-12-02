@@ -119,8 +119,8 @@ class CollationParityTest {
         cases.put(eq("category", "string", "THREAT"), 4);
         cases.put(in("category", "string", "Ddos"), 2);
         for (Map.Entry<String, Integer> c : cases.entrySet()) {
-            SearchQuery query = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\"," + RANGE + ",\"filter\":"
-                    + c.getKey() + ",\"limit\":100}"), "/ir");
+            SearchQuery query = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\"," + RANGE + ",\"filter\":"
+                    + c.getKey() + ",\"limit\":100}")), "/ir");
             List<String> expected = rows(memory, query);
             assertEquals(c.getValue(), expected.size(), "기준 구현: " + c.getKey());
             assertEquals(expected, rows(engine, query), c.getKey());
@@ -129,9 +129,9 @@ class CollationParityTest {
 
     @Test
     void rollupFilterFollowsTheSameCollation() throws Exception {
-        AggregationQuery query = IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\"," + RANGE
+        AggregationQuery query = IrReader.readAggregationQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\"," + RANGE
                 + ",\"filter\":" + eq("action", "string", "ALLOW") + ",\"aggregation\":{\"kind\":\"time_series\","
-                + "\"interval\":\"1d\",\"metrics\":[{\"op\":\"count\"}]}}"), "/ir");
+                + "\"interval\":\"1d\",\"metrics\":[{\"op\":\"count\"}]}}")), "/ir");
         AggregationOutcome actual = engine.aggregate(query, CTX);
         assertEquals(java.util.Optional.of(true), actual.fromRollup());
         assertEquals(memory.aggregate(query, CTX).rows(), actual.rows());
@@ -155,7 +155,7 @@ class CollationParityTest {
         values.put(FieldIds.SESSION_ID, session);
         values.put(FieldIds.SRC_COUNTRY, country);
         values.put(FieldIds.USER, user);
-        long micros = Instant.parse("2026-11-20T01:00:00Z").getEpochSecond() * 1_000_000L + i * 1_000_000L;
+        long micros = TestRecords.at("2026-11-20T01:00:00Z").getEpochSecond() * 1_000_000L + i * 1_000_000L;
         return new TestRecords.Rec(i, micros, micros + 1000, 0, 0, 1, 1, module, values,
                 ("row-" + i).getBytes(StandardCharsets.UTF_8));
     }

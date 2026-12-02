@@ -172,7 +172,7 @@ class ClickHouseRoundTripTest {
     @ParameterizedTest
     @MethodSource("searchExamples")
     void searchMatchesInMemory(Path example) throws Exception {
-        SearchQuery query = IrReader.readSearchQuery(Json.parse(Files.readString(example, StandardCharsets.UTF_8)),
+        SearchQuery query = IrReader.readSearchQuery(Json.parse(TestRecords.shift(Files.readString(example, StandardCharsets.UTF_8))),
                 "/ir");
         Result expected = search(memory, query, ctx(TENANT));
         Result actual = search(engine, query, ctx(TENANT));
@@ -186,7 +186,7 @@ class ClickHouseRoundTripTest {
     @MethodSource("statsExamples")
     void aggregationMatchesInMemory(Path example) throws Exception {
         AggregationQuery query = IrReader.readAggregationQuery(
-                Json.parse(Files.readString(example, StandardCharsets.UTF_8)), "/ir");
+                Json.parse(TestRecords.shift(Files.readString(example, StandardCharsets.UTF_8))), "/ir");
         AggregationOutcome expected = memory.aggregate(query, ctx(TENANT));
         AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
         assertEquals(columns(expected.columns()), columns(actual.columns()), example.toString());
@@ -197,9 +197,9 @@ class ClickHouseRoundTripTest {
     @ParameterizedTest
     @MethodSource("listFilters")
     void listFieldsAreStoredAndFilterLikeInMemory(String filter) throws Exception {
-        SearchQuery query = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\",\"time_range\":{\"from\":"
+        SearchQuery query = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\",\"time_range\":{\"from\":"
                 + "\"2026-11-01T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"filter\":" + filter
-                + ",\"limit\":100000}"), "/ir");
+                + ",\"limit\":100000}")), "/ir");
         Result expected = search(memory, query, ctx(TENANT));
         Result actual = search(engine, query, ctx(TENANT));
         assertTrue(expected.rows().size() > 0, "목록 필드가 걸리는 행이 있어야 대조가 뜻이 있다: " + filter);
@@ -226,9 +226,9 @@ class ClickHouseRoundTripTest {
 
     @Test
     void cursorPagingWalksTheSameRowsAsInMemory() throws Exception {
-        SearchQuery base = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\",\"time_range\":{\"from\":"
+        SearchQuery base = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\",\"time_range\":{\"from\":"
                 + "\"2026-11-30T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"sort\":[{\"field\":\"src_port\","
-                + "\"order\":\"asc\"},{\"field\":\"event_time\",\"order\":\"desc\"}],\"limit\":37}"), "/ir");
+                + "\"order\":\"asc\"},{\"field\":\"event_time\",\"order\":\"desc\"}],\"limit\":37}")), "/ir");
         assertEquals(walk(memory, base), walk(engine, base));
     }
 
@@ -283,14 +283,14 @@ class ClickHouseRoundTripTest {
     @Test
     void timeoutCancelsTheQueryOnTheServer() throws Exception {
         // 무거운 행을 다른 테넌트로 넣는다(이 테스트만 본다). 100만 행이면 부분 일치 훑기가 10ms를 넘는다.
-        connection.execute("INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
+        connection.execute(TestRecords.shift("INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
                 + "site_id, device_id, device_type, module_id, schema_version, flags, dev_str, raw) "
                 + "SELECT 'bulk', number, toDateTime64('2026-11-30 12:00:00', 6, 'UTC') + number / 1000, "
                 + "toDateTime64('2026-11-30 12:00:00', 6, 'UTC'), 99, 0, 1, 1, 2101, 1, 0, "
-                + "map('host_name', concat('host-', toString(number))), '' FROM numbers(1000000) SETTINGS max_block_size = 65536, max_insert_block_size = 65536");
-        SearchQuery heavy = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\",\"time_range\":{\"from\":"
+                + "map('host_name', concat('host-', toString(number))), '' FROM numbers(1000000) SETTINGS max_block_size = 65536, max_insert_block_size = 65536"));
+        SearchQuery heavy = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\",\"time_range\":{\"from\":"
                 + "\"2026-11-30T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"filter\":{\"op\":\"contains\","
-                + "\"field\":\"host_name\",\"value\":\"Ü-no-such\"},\"limit\":10}"), "/ir");
+                + "\"field\":\"host_name\",\"value\":\"Ü-no-such\"},\"limit\":10}")), "/ir");
         ExecutionContext quick = new ExecutionContext(99, Set.of(), 1000, 0, 0, Duration.ofMillis(10), "timeoutit");
         assertThrows(QueryTimeoutException.class, () -> engine.search(heavy, quick, row -> true));
         Thread.sleep(500);
@@ -377,12 +377,12 @@ class ClickHouseRoundTripTest {
 
     private static AggregationQuery read(String example) throws Exception {
         Path path = Path.of(System.getProperty("spec.dir"), "ir", "examples", example);
-        return IrReader.readAggregationQuery(Json.parse(Files.readString(path, StandardCharsets.UTF_8)), "/ir");
+        return IrReader.readAggregationQuery(Json.parse(TestRecords.shift(Files.readString(path, StandardCharsets.UTF_8))), "/ir");
     }
 
     private static SearchQuery read(String example, int limit) throws Exception {
         Path path = Path.of(System.getProperty("spec.dir"), "ir", "examples", example);
-        SearchQuery q = IrReader.readSearchQuery(Json.parse(Files.readString(path, StandardCharsets.UTF_8)), "/ir");
+        SearchQuery q = IrReader.readSearchQuery(Json.parse(TestRecords.shift(Files.readString(path, StandardCharsets.UTF_8))), "/ir");
         return new SearchQuery(q.comment(), q.timeRange(), q.filter(), q.sort(), Optional.empty(),
                 Optional.of(limit), q.fields());
     }
