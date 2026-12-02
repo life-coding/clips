@@ -267,7 +267,7 @@
     },
     {
       "field_id": 109006,
-      "name": "device_id",
+      "name": "dev.device_id",
       "layer": "device",
       "type": "string",
       "value": "70b1de"

@@ -134,6 +134,9 @@ final class GoEmitter {
                 	Category  string // Layer가 category일 때만 채운다
                 	OCSFPath  string // OCSF 경로와의 대응
                 	InHeader  bool   // true면 값이 JournalRecord 헤더에 있고 Field로 담지 않는다
+                	// Normalize는 저장 전 정규화 이름이다(예: "upper_ascii"). 없으면 빈 문자열. eq·in은
+                	// Collation과 함께 이 규칙을 따른다(spec/ir §3.6).
+                	Normalize string
                 }
 
                 // ModelFields는 공통·카테고리 필드 전체다. 순서는 field_id 오름차순이다.
@@ -198,6 +201,7 @@ final class GoEmitter {
                 + ", Category: " + Names.quote(field.category())
                 + ", OCSFPath: " + Names.quote(field.ocsfPath())
                 + ", InHeader: " + !field.storedAsField()
+                + ", Normalize: " + Names.quote(registry.types().normalize(field.type()))
                 + "},\n";
     }
 
@@ -442,6 +446,11 @@ final class GoEmitter {
                 	Type       FieldType
                 	Mapped     bool
                 	TimeFormat string // Type이 TypeTimestamp일 때 읽을 형식. 아니면 빈 문자열
+                	// QueryName은 장비 고유 필드로 저장·질의할 때의 이름이다. Name이 공통·카테고리 필드나
+                	// Journal 헤더 이름과 겹치면 "dev.<Name>", 아니면 Name과 같다. Name은 파싱 키라서 바꾸지 않는다.
+                	QueryName string
+                	Collation string // eq·in의 문자열 비교 규칙. "ci" | "cs" | "n/a". 타입의 기본값이다 (README §8 I3)
+                	Normalize string // 저장 전 정규화 이름(예: "upper_ascii"). 없으면 빈 문자열
                 }
 
                 // ModuleColumns는 모듈별 칸 표다. LEEF는 칸 순서가 없으므로 Name으로 찾는다.
@@ -455,7 +464,11 @@ final class GoEmitter {
                         .append(", RawFieldID: ").append(registry.deviceRawFieldId(module.moduleKey(), column.source().uniqueName()))
                         .append(", Type: Type").append(goTypeName(column.type()))
                         .append(", Mapped: ").append(column.mapped())
-                        .append(", TimeFormat: ").append(Names.quote(column.timeFormat())).append("},\n");
+                        .append(", TimeFormat: ").append(Names.quote(column.timeFormat()))
+                        .append(", QueryName: ").append(Names.quote(column.queryName()))
+                        .append(", Collation: ").append(Names.quote(registry.types().defaultCollation(column.type())))
+                        .append(", Normalize: ").append(Names.quote(registry.types().normalize(column.type())))
+                        .append("},\n");
             }
             out.append("\t},\n");
         }

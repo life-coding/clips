@@ -125,7 +125,8 @@ final class ReferenceMapper {
                 flags.add("FLAG_PARSE_PARTIAL");
                 continue;
             }
-            fields.put(column.fieldId(), deviceFieldNode(column.fieldId(), name, column.type(), converted.get()));
+            // 저장 이름은 질의 이름이다. 공통·카테고리·헤더와 겹치는 칸은 dev.<이름>이 된다 (README §4).
+            fields.put(column.fieldId(), deviceFieldNode(column.fieldId(), column.queryName(), column.type(), converted.get()));
         }
 
         ObjectNode root = Content.newObject();

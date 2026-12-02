@@ -19,16 +19,34 @@ public final class FieldIds {
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
-        STRING, // string → Field.str
-        INT32, // int32 → Field.i64
-        INT64, // int64 → Field.i64
-        DOUBLE, // double → Field.f64
-        BOOL, // bool → Field.b
-        IP, // ip → Field.ip
-        COUNTRY, // country → Field.str
-        TIMESTAMP, // timestamp → Field.ts_us
-        STRING_LIST, // string[] → Field.str_list
-        INT64_LIST; // int64[] → Field.i64_list
+        STRING("ci", ""), // string → Field.str
+        INT32("n/a", ""), // int32 → Field.i64
+        INT64("n/a", ""), // int64 → Field.i64
+        DOUBLE("n/a", ""), // double → Field.f64
+        BOOL("n/a", ""), // bool → Field.b
+        IP("n/a", ""), // ip → Field.ip
+        COUNTRY("cs", "upper_ascii"), // country → Field.str
+        TIMESTAMP("n/a", ""), // timestamp → Field.ts_us
+        STRING_LIST("ci", ""), // string[] → Field.str_list
+        INT64_LIST("n/a", ""); // int64[] → Field.i64_list
+
+        private final String defaultCollation;
+        private final String normalize;
+
+        FieldType(String defaultCollation, String normalize) {
+            this.defaultCollation = defaultCollation;
+            this.normalize = normalize;
+        }
+
+        /** 이 타입의 기본 비교 규칙. "ci" | "cs" | "n/a" (types.json의 default_collation). */
+        public String defaultCollation() {
+            return defaultCollation;
+        }
+
+        /** 이 타입의 저장 전 정규화 이름. 없으면 빈 문자열 (types.json의 normalize). */
+        public String normalize() {
+            return normalize;
+        }
     }
 
     // 공통 필드 (1계층)
@@ -98,6 +116,8 @@ public final class FieldIds {
      *
      * @param collation "ci" | "cs" | "n/a" (미결정 I3의 결정)
      * @param inHeader  true면 값이 JournalRecord 헤더에 있고 Field로 담지 않는다
+     * @param normalize 저장 전 정규화 이름(예: "upper_ascii"). 없으면 빈 문자열. eq·in은 collation과
+     *                  함께 이 규칙을 따른다(spec/ir §3.6)
      */
     public record FieldMeta(
             int id,
@@ -107,65 +127,72 @@ public final class FieldIds {
             String layer,
             String category,
             String ocsfPath,
-            boolean inHeader) {
+            boolean inHeader,
+            String normalize) {
+
+        /** A5 이전 모양. 정규화가 없는 것으로 둔다 — 기존 호출을 깨지 않으려고 남긴다. */
+        public FieldMeta(int id, String name, FieldType type, String collation, String layer,
+                         String category, String ocsfPath, boolean inHeader) {
+            this(id, name, type, collation, layer, category, ocsfPath, inHeader, "");
+        }
     }
 
     /** 공통·카테고리 필드 전체. field_id 오름차순이다. */
     public static final List<FieldMeta> MODEL_FIELDS = List.of(
-            new FieldMeta(1, "event_time", FieldType.TIMESTAMP, "n/a", "common", "", "time", true),
-            new FieldMeta(2, "recv_time", FieldType.TIMESTAMP, "n/a", "common", "", "metadata.processed_time", true),
-            new FieldMeta(3, "tenant_id", FieldType.INT32, "n/a", "common", "", "metadata.tenant_uid", true),
-            new FieldMeta(4, "site_id", FieldType.INT32, "n/a", "common", "", "metadata.extensions.site_uid", true),
-            new FieldMeta(5, "device_id", FieldType.INT64, "n/a", "common", "", "device.uid", true),
-            new FieldMeta(6, "device_type", FieldType.INT32, "n/a", "common", "", "device.type_id", true),
-            new FieldMeta(7, "module_id", FieldType.INT32, "n/a", "common", "", "metadata.event_code", true),
-            new FieldMeta(8, "category", FieldType.STRING, "ci", "common", "", "class_name", false),
-            new FieldMeta(9, "action", FieldType.STRING, "ci", "common", "", "disposition", false),
-            new FieldMeta(10, "severity", FieldType.INT32, "n/a", "common", "", "severity_id", false),
-            new FieldMeta(11, "src_ip", FieldType.IP, "n/a", "common", "", "src_endpoint.ip", false),
-            new FieldMeta(12, "src_port", FieldType.INT32, "n/a", "common", "", "src_endpoint.port", false),
-            new FieldMeta(13, "src_country", FieldType.COUNTRY, "cs", "common", "", "src_endpoint.location.country", false),
-            new FieldMeta(14, "dst_ip", FieldType.IP, "n/a", "common", "", "dst_endpoint.ip", false),
-            new FieldMeta(15, "dst_port", FieldType.INT32, "n/a", "common", "", "dst_endpoint.port", false),
-            new FieldMeta(16, "dst_country", FieldType.COUNTRY, "cs", "common", "", "dst_endpoint.location.country", false),
-            new FieldMeta(17, "proto", FieldType.INT32, "n/a", "common", "", "connection_info.protocol_num", false),
-            new FieldMeta(18, "user", FieldType.STRING, "ci", "common", "", "actor.user.name", false),
-            new FieldMeta(19, "rule", FieldType.STRING, "ci", "common", "", "firewall_rule.name", false),
-            new FieldMeta(20, "bytes", FieldType.INT64, "n/a", "common", "", "traffic.bytes", false),
-            new FieldMeta(21, "pkts", FieldType.INT64, "n/a", "common", "", "traffic.packets", false),
-            new FieldMeta(22, "session_id", FieldType.STRING, "cs", "common", "", "connection_info.session.uid", false),
-            new FieldMeta(1000, "policy", FieldType.STRING, "ci", "category", "traffic", "firewall_rule.uid", false),
-            new FieldMeta(1001, "src_zone", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.zone", false),
-            new FieldMeta(1002, "dst_zone", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.zone", false),
-            new FieldMeta(1003, "src_iface", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.interface_name", false),
-            new FieldMeta(1004, "dst_iface", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.interface_name", false),
-            new FieldMeta(1005, "nat_type", FieldType.STRING, "ci", "category", "traffic", "unmapped.nat_type", false),
-            new FieldMeta(1006, "nat_src_ip", FieldType.IP, "n/a", "category", "traffic", "src_endpoint.intermediate_ips", false),
-            new FieldMeta(1007, "nat_src_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_src_port", false),
-            new FieldMeta(1008, "nat_dst_ip", FieldType.IP, "n/a", "category", "traffic", "dst_endpoint.intermediate_ips", false),
-            new FieldMeta(1009, "nat_dst_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_dst_port", false),
-            new FieldMeta(1010, "app", FieldType.STRING, "ci", "category", "traffic", "app_name", false),
-            new FieldMeta(1011, "service", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.svc_name", false),
-            new FieldMeta(1012, "session_state", FieldType.STRING, "ci", "category", "traffic", "connection_info.session.state", false),
-            new FieldMeta(1013, "duration_s", FieldType.INT64, "n/a", "category", "traffic", "duration", false),
-            new FieldMeta(1014, "tx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_out", false),
-            new FieldMeta(1015, "rx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_in", false),
-            new FieldMeta(1016, "tx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_out", false),
-            new FieldMeta(1017, "rx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_in", false),
-            new FieldMeta(2000, "signature", FieldType.STRING, "ci", "category", "threat", "finding_info.title", false),
-            new FieldMeta(2001, "signature_id", FieldType.INT64, "n/a", "category", "threat", "finding_info.uid", false),
-            new FieldMeta(2002, "threat_category", FieldType.STRING, "ci", "category", "threat", "finding_info.types", false),
-            new FieldMeta(2003, "direction", FieldType.STRING, "ci", "category", "threat", "connection_info.direction", false),
-            new FieldMeta(2004, "profile", FieldType.STRING, "ci", "category", "threat", "unmapped.profile_name", false),
-            new FieldMeta(2005, "detect_pkts", FieldType.INT64, "n/a", "category", "threat", "traffic.packets", false),
-            new FieldMeta(2006, "detect_bytes", FieldType.INT64, "n/a", "category", "threat", "traffic.bytes", false),
-            new FieldMeta(2007, "url", FieldType.STRING, "ci", "category", "threat", "http_request.url.path", false),
-            new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false),
-            new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "finding_info.activity_name", false),
-            new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false),
-            new FieldMeta(3003, "rate", FieldType.INT64, "n/a", "category", "ddos", "unmapped.attack_rate", false),
-            new FieldMeta(3004, "threshold_pkts", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_packets", false),
-            new FieldMeta(3005, "threshold_bytes", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_bytes", false));
+            new FieldMeta(1, "event_time", FieldType.TIMESTAMP, "n/a", "common", "", "time", true, ""),
+            new FieldMeta(2, "recv_time", FieldType.TIMESTAMP, "n/a", "common", "", "metadata.processed_time", true, ""),
+            new FieldMeta(3, "tenant_id", FieldType.INT32, "n/a", "common", "", "metadata.tenant_uid", true, ""),
+            new FieldMeta(4, "site_id", FieldType.INT32, "n/a", "common", "", "metadata.extensions.site_uid", true, ""),
+            new FieldMeta(5, "device_id", FieldType.INT64, "n/a", "common", "", "device.uid", true, ""),
+            new FieldMeta(6, "device_type", FieldType.INT32, "n/a", "common", "", "device.type_id", true, ""),
+            new FieldMeta(7, "module_id", FieldType.INT32, "n/a", "common", "", "metadata.event_code", true, ""),
+            new FieldMeta(8, "category", FieldType.STRING, "ci", "common", "", "class_name", false, ""),
+            new FieldMeta(9, "action", FieldType.STRING, "ci", "common", "", "disposition", false, ""),
+            new FieldMeta(10, "severity", FieldType.INT32, "n/a", "common", "", "severity_id", false, ""),
+            new FieldMeta(11, "src_ip", FieldType.IP, "n/a", "common", "", "src_endpoint.ip", false, ""),
+            new FieldMeta(12, "src_port", FieldType.INT32, "n/a", "common", "", "src_endpoint.port", false, ""),
+            new FieldMeta(13, "src_country", FieldType.COUNTRY, "cs", "common", "", "src_endpoint.location.country", false, "upper_ascii"),
+            new FieldMeta(14, "dst_ip", FieldType.IP, "n/a", "common", "", "dst_endpoint.ip", false, ""),
+            new FieldMeta(15, "dst_port", FieldType.INT32, "n/a", "common", "", "dst_endpoint.port", false, ""),
+            new FieldMeta(16, "dst_country", FieldType.COUNTRY, "cs", "common", "", "dst_endpoint.location.country", false, "upper_ascii"),
+            new FieldMeta(17, "proto", FieldType.INT32, "n/a", "common", "", "connection_info.protocol_num", false, ""),
+            new FieldMeta(18, "user", FieldType.STRING, "ci", "common", "", "actor.user.name", false, ""),
+            new FieldMeta(19, "rule", FieldType.STRING, "ci", "common", "", "firewall_rule.name", false, ""),
+            new FieldMeta(20, "bytes", FieldType.INT64, "n/a", "common", "", "traffic.bytes", false, ""),
+            new FieldMeta(21, "pkts", FieldType.INT64, "n/a", "common", "", "traffic.packets", false, ""),
+            new FieldMeta(22, "session_id", FieldType.STRING, "cs", "common", "", "connection_info.session.uid", false, ""),
+            new FieldMeta(1000, "policy", FieldType.STRING, "ci", "category", "traffic", "firewall_rule.uid", false, ""),
+            new FieldMeta(1001, "src_zone", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.zone", false, ""),
+            new FieldMeta(1002, "dst_zone", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.zone", false, ""),
+            new FieldMeta(1003, "src_iface", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.interface_name", false, ""),
+            new FieldMeta(1004, "dst_iface", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.interface_name", false, ""),
+            new FieldMeta(1005, "nat_type", FieldType.STRING, "ci", "category", "traffic", "unmapped.nat_type", false, ""),
+            new FieldMeta(1006, "nat_src_ip", FieldType.IP, "n/a", "category", "traffic", "src_endpoint.intermediate_ips", false, ""),
+            new FieldMeta(1007, "nat_src_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_src_port", false, ""),
+            new FieldMeta(1008, "nat_dst_ip", FieldType.IP, "n/a", "category", "traffic", "dst_endpoint.intermediate_ips", false, ""),
+            new FieldMeta(1009, "nat_dst_port", FieldType.INT32, "n/a", "category", "traffic", "unmapped.nat_dst_port", false, ""),
+            new FieldMeta(1010, "app", FieldType.STRING, "ci", "category", "traffic", "app_name", false, ""),
+            new FieldMeta(1011, "service", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.svc_name", false, ""),
+            new FieldMeta(1012, "session_state", FieldType.STRING, "ci", "category", "traffic", "connection_info.session.state", false, ""),
+            new FieldMeta(1013, "duration_s", FieldType.INT64, "n/a", "category", "traffic", "duration", false, ""),
+            new FieldMeta(1014, "tx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_out", false, ""),
+            new FieldMeta(1015, "rx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_in", false, ""),
+            new FieldMeta(1016, "tx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_out", false, ""),
+            new FieldMeta(1017, "rx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_in", false, ""),
+            new FieldMeta(2000, "signature", FieldType.STRING, "ci", "category", "threat", "finding_info.title", false, ""),
+            new FieldMeta(2001, "signature_id", FieldType.INT64, "n/a", "category", "threat", "finding_info.uid", false, ""),
+            new FieldMeta(2002, "threat_category", FieldType.STRING, "ci", "category", "threat", "finding_info.types", false, ""),
+            new FieldMeta(2003, "direction", FieldType.STRING, "ci", "category", "threat", "connection_info.direction", false, ""),
+            new FieldMeta(2004, "profile", FieldType.STRING, "ci", "category", "threat", "unmapped.profile_name", false, ""),
+            new FieldMeta(2005, "detect_pkts", FieldType.INT64, "n/a", "category", "threat", "traffic.packets", false, ""),
+            new FieldMeta(2006, "detect_bytes", FieldType.INT64, "n/a", "category", "threat", "traffic.bytes", false, ""),
+            new FieldMeta(2007, "url", FieldType.STRING, "ci", "category", "threat", "http_request.url.path", false, ""),
+            new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false, ""),
+            new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "finding_info.activity_name", false, ""),
+            new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false, ""),
+            new FieldMeta(3003, "rate", FieldType.INT64, "n/a", "category", "ddos", "unmapped.attack_rate", false, ""),
+            new FieldMeta(3004, "threshold_pkts", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_packets", false, ""),
+            new FieldMeta(3005, "threshold_bytes", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_bytes", false, ""));
 
     /** 이름·별칭 → field_id. */
     private static final Map<String, Integer> BY_NAME = Map.ofEntries(

@@ -21,7 +21,7 @@
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 356개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 366개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 4개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
 | `dictionaries/*.json` | 코드값 사전 7개 | 예 (`module-id.json`은 생성물) |
@@ -42,7 +42,7 @@
 
 ```bash
 ./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 20개를 다시 쓴다
-./gradlew :schema:generator:test       # 39개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
+./gradlew :schema:generator:test       # 43개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
 ./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
@@ -141,7 +141,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 |---|---|---|---|
 | 1. 공통 필드 | 22 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
 | 2. 카테고리 필드 | traffic 18, threat 8, ddos 6 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
-| 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** |
+| 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
 - 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개.
 - `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
@@ -150,6 +150,30 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
   (`src_ip` ↔ `src_endpoint.ip`). OCSF에 대응이 없으면 `unmapped.<이름>`으로 둔다.
 - 변환에 실패하거나 사전에 없는 코드를 만나면 **값을 버리지 않는다.** 원래 값을
   `raw.<칸 이름>`(`device_raw` 계층)으로 보존하고 `FLAG_PARSE_PARTIAL`을 세운다.
+
+### 겹치는 장비 칸 이름 — `dev.<원래 이름>` (A5)
+
+장비 고유 칸의 원래 이름이 **공통 필드, 어느 카테고리의 필드, JournalRecord 최상위 필드**
+(`event_time_us`, `recv_time_us`, `schema_version`, `flags`, `raw`, `fields`. 나머지 헤더는 공통 필드와 이름이 같다)와
+같으면, 저장·질의 이름(**질의 이름**)을 `dev.<원래 이름>`으로 바꾼다. 겹치지 않으면 원래 이름 그대로다.
+
+- **왜 필요한가.** 같은 이름이면 한 레코드에 두 번 나와 Lucene이 레코드를 거절하고(AIPS `device_id`),
+  ClickHouse는 이름 질의가 컬럼으로 풀려 장비 값을 이름으로 찾을 수 없다(traffic `tx_bytes` 등).
+- **카테고리를 가리지 않는다.** field-index는 이름 공간이 하나라 traffic 모듈의 `direction`(threat 필드 이름)도
+  예전에는 카테고리 항목에 섞였다. 그래서 모든 카테고리의 필드 이름을 예약한다.
+- **원래 이름은 남는다.** 파싱 키(LEEF `key=`)와 표시에 쓰므로 생성 표의 `Name`/`name()`은 그대로이고,
+  질의 이름은 `QueryName`/`queryName()`에, field-index에는 `source_name`으로 원래 이름을 적는다.
+  보존 필드 `raw.<원래 이름>`은 접두어가 이미 갈라 주므로 바꾸지 않는다.
+- **field_id는 바뀌지 않는다.** 대장 키는 원래 이름(`<모듈>.<원래 이름>`)이다.
+- 별칭은 예약하지 않는다 — 별칭과 겹치는 장비 칸은 전처럼 빌드를 실패시킨다(별칭 쪽을 고친다).
+- `dev.<이름>`이 같은 모듈의 다른 칸 이름과 겹치거나, 남은 장비 이름이 공통·카테고리 이름과 겹치면 생성기가
+  실패한다. `ShadowedNamesTest`가 규칙, 커밋된 field-index, `record.proto`의 필드 목록을 함께 본다.
+
+**고른 이유.** 대안은 (1) 모든 장비 칸에 접두어 — 일관되지만 이미 쓰이는 230여 개 이름을 다 바꾼다,
+(2) 모듈·장비 이름을 붙인다(`aips_device_id`) — 이름이 모듈마다 갈라지고 장비 중립(ADR-0009)에 어긋난다,
+(3) 뒤에 붙인다(`device_id_dev`) — 원래 이름에 `_dev`로 끝나는 것이 생기면 겹친다.
+`dev.`는 이미 쓰는 `raw.` 접두어와 모양이 같고, IR `FieldName`이 점을 허용하며, 원천 이름에는 점이
+`section.` 꼴로만 나와(`header`/`data`) 겹칠 일이 없다.
 
 ### `field_id` 규칙
 
@@ -308,9 +332,9 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 ### H (질의) · J (web)
 
-- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(356개)다. `kind`로 가른다:
-  `common` 22, `category` 32, `alias` 70, `device` 232.
-  (`device` 232는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(366개)다. `kind`로 가른다:
+  `common` 22, `category` 32, `alias` 70, `device` 242.
+  (`device` 242는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
 - `types`가 둘 이상이면 모듈마다 타입이 달라서, 질의 검증은 **그중 하나와 맞으면 통과**시켜야 한다.
@@ -320,6 +344,13 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
   모델의 `description`, 장비 고유 필드는 원천의 `displayName — description`(모듈마다 다르면 `registry.json`의
   모듈 순서로 처음 비지 않은 값). `label_dictionary`: 코드값 → 라벨 사전 이름(`device_type`, `module_id`,
   `severity`, `proto`). 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다.
+- A5에서 키 셋을 **더했다**(기존 키는 그대로). `collation`(모든 항목): eq·in의 문자열 비교 규칙 `ci`|`cs`|`n/a`
+  (§8 I3. 공통·카테고리는 필드 값, 장비 고유는 타입 기본값, 별칭은 원 필드의 것. 타입이 여럿이면 `n/a`가 아닌 쪽 —
+  `ci`와 `cs`가 섞이면 생성기가 실패한다). `normalize`: 저장 전 정규화(`upper_ascii`), 있을 때만.
+  `source_name`: 질의 이름이 `dev.<이름>`으로 바뀐 장비 항목에만, 원래 칸 이름(§4).
+  같은 정보가 생성 표에도 있다 — Go `FieldMeta.Normalize`, `Column.QueryName`/`Collation`/`Normalize`,
+  Java `FieldMeta.normalize()`, `Parsers.Column.queryName()`/`collation()`/`normalize()`, `FieldType.defaultCollation()`/`normalize()`.
+  **장비 고유 필드를 저장·질의하는 쪽은 `name` 대신 `queryName`을 쓴다.**
 - 사전 API(H3)는 `gen/json/dictionaries.json`을, 프리셋 API(H3)는 `gen/json/search-presets.json`을 그대로 내보낸다 (§10).
 
 ---
