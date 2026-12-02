@@ -1,12 +1,23 @@
 // data-store-clickhouse: ClickHouse 저장(StoreWriter)과 조회(ClickHouseEngine) (흐름 F, 작업 F9).
 //
-// 지금은 DDL 생성기만 있다. 테이블 정의의 컬럼 목록은 :schema:model(스키마 생성물)에서 만들고,
+// DDL 생성기(…ddl), 저장(…writer, StoreWriter 이름 clickhouse), 조회(…query, QueryEngine 이름 clickhouse).
+// ClickHouse에는 JDK HttpClient로 HTTP 인터페이스에 직접 붙는다(새 외부 의존성 0, 이유는 ClickHouseConnection 주석).
+// 테이블 정의의 컬럼 목록은 :schema:model(스키마 생성물)에서 만들고,
 // 저장소 쪽 선택(LowCardinality·인덱스·롤업·보관 기간)은 schema/ddl/clickhouse/storage.properties에서 읽는다.
 // 생성물은 schema/ddl/clickhouse/{create.sql, drop.sql, columns.json}이다 (그 디렉터리의 README.md).
 
 dependencies {
     // 공통·카테고리 필드, 모듈, 장비 칸 표. 외부 의존성이 0인 생성 모듈이다(schema/gen/java/build.gradle.kts).
     "implementation"(project(":schema:model"))
+    // StoreWriter 경계 타입과 소비자 런너(C3). 패키지 dev.clipsplatform.data.store.
+    "api"(project(":journal:java"))
+    // QueryEngine 인터페이스와 IR 모델(H1). 이 모듈이 구현한다. 등록(조립)은 bootstrap이 한다(H4).
+    "api"(project(":services:server:data-query"))
+
+    // SpotBugs 애너테이션 (LGPL-2.1, 애너테이션만 쓰고 런타임에 들어가지 않는다). journal:java와 같은 이유·버전:
+    // 재사용 버퍼·공유 연결처럼 일부러 한 설계를 규칙을 끄지 않고 코드 자리에서 이유와 함께 표시한다.
+    "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+    "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
 }
 
 // 설정 캐시를 쓰므로 경로는 설정 시점에 값으로 잡아 둔다.
@@ -51,6 +62,10 @@ val integrationTest = tasks.register<Test>("integrationTest") {
 tasks.withType<Test>().configureEach {
     // DdlUpToDateTest가 커밋된 생성물과 다시 만든 것을 비교한다.
     systemProperty("clips.ddlDir", ddlDir.asFile.absolutePath)
+    // 엔진 대조 테스트가 spec/ir/examples를 읽는다. spec/은 읽기만 한다.
+    systemProperty("spec.dir", rootProject.file("spec").absolutePath)
+    // 런너 통합 테스트가 C3의 공유 저널 픽스처를 읽는다(복사본으로).
+    systemProperty("clips.storeScenarioDir", rootProject.file("journal/go/store/testdata").absolutePath)
     // 시스템 속성으로 넘긴 경로는 Gradle이 입력으로 보지 않는다. 생성물만 바뀌었을 때 테스트가
     // UP-TO-DATE로 건너뛰지 않게 입력으로 알린다.
     inputs.dir(ddlDir).withPropertyName("ddlDir").withPathSensitivity(PathSensitivity.RELATIVE)
