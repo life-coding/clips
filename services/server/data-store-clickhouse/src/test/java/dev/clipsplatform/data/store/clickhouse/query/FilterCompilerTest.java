@@ -53,6 +53,19 @@ class FilterCompilerTest {
     }
 
     @Test
+    void orderedStringComparisonUsesTheKey() throws Exception {
+        // S4 §3.15: 순서 비교도 비교 키로 한다(ci는 접은 값, 리터럴도 같은 함수로 접는다).
+        Compiled c = compile("log_traffic",
+                "{\"op\":\"lt\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"B\"}}");
+        assertEquals("(ifNull(isNotNull(`action`) AND ifNull(`action__key`, `action`) < {p0:String}, 0))", c.sql());
+        assertEquals(Map.of("p0", "b"), c.params());
+        // cs 식별자는 키가 없어 값 그대로 비교한다(인덱스·정렬 키를 그대로 쓴다).
+        Compiled cs = compile("log_traffic",
+                "{\"op\":\"gte\",\"field\":\"session_id\",\"value\":{\"type\":\"string\",\"value\":\"A\"}}");
+        assertEquals("(ifNull(isNotNull(`session_id`) AND `session_id` >= {p0:String}, 0))", cs.sql());
+    }
+
+    @Test
     void ciDeviceStringUsesTheKeyMap() throws Exception {
         Compiled c = compile("log_threat",
                 "{\"op\":\"eq\",\"field\":\"dev.attack_id\",\"value\":{\"type\":\"string\",\"value\":\"UUID-X\"}}");
