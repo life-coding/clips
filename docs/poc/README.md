@@ -7,6 +7,7 @@ D1(ingest 언어)·D3(저장소) 판정의 근거 숫자를 모은다. 판정 �
 |---|---|
 | [appliance-guide.md](appliance-guide.md) | 측정 패키지 실행 안내(VM·어플라이언스 공통): 준비물, 디스크 여유 계산, 소요 시간, 운영 영향 |
 | [wsl-2026-12-03.md](wsl-2026-12-03.md) | WSL 1차 측정 리포트(하루치 100만 건, 경향용, 커밋 `ba54bba`) + lead 관찰 |
+| [wsl-2026-12-03-remeasure.md](wsl-2026-12-03-remeasure.md) | WSL 재측정 리포트: 1차 확인 필요 3건(#98·#99·#100) 수정 후 D3 다시 잼, D1 `REPEAT=2`(변동폭), 1차 대비 바뀐 것 |
 | `appliance-<날짜>.md` | 어플라이언스(RAID 5) 판정용 측정 리포트 (사람이 돌린 결과 폴더로 추가) |
 
 리포트는 결과 폴더에서 `bench report -results <r1> -results <r2> -out <파일.md>`로 만든다
