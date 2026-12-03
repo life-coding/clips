@@ -121,6 +121,72 @@ public final class Dicts {
                     Map.entry("MEDIUM", "3"),
                     Map.entry("HIGH", "4"),
                     Map.entry("VERY_HIGH", "5")
+            ))),
+            Map.entry("aips_block.action_id", new Dict("aips_block.action_id", "action_id", true, Map.ofEntries(
+                    Map.entry("ALLOW", "3"),
+                    Map.entry("BLOCK", "2")
+            ))),
+            Map.entry("aips_block.disposition_id", new Dict("aips_block.disposition_id", "disposition_id", true, Map.ofEntries(
+                    Map.entry("ALLOW", "15"),
+                    Map.entry("BLOCK", "2")
+            ))),
+            Map.entry("dpx_action.action_id", new Dict("dpx_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "2"),
+                    Map.entry("3003", "1"),
+                    Map.entry("3006", "2"),
+                    Map.entry("3007", "4"),
+                    Map.entry("3008", "4"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("dpx_action.disposition_id", new Dict("dpx_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "4"),
+                    Map.entry("3003", "1"),
+                    Map.entry("3006", "21"),
+                    Map.entry("3007", "99"),
+                    Map.entry("3008", "99"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("xtg_ips_action.action_id", new Dict("xtg_ips_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "2"),
+                    Map.entry("3003", "3"),
+                    Map.entry("3006", "2"),
+                    Map.entry("3007", "4"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("xtg_ips_action.disposition_id", new Dict("xtg_ips_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "4"),
+                    Map.entry("3003", "15"),
+                    Map.entry("3006", "21"),
+                    Map.entry("3007", "99"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("tg_ips_action.action_id", new Dict("tg_ips_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "2"),
+                    Map.entry("3003", "1"),
+                    Map.entry("3006", "2"),
+                    Map.entry("3007", "4"),
+                    Map.entry("3008", "2"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("tg_ips_action.disposition_id", new Dict("tg_ips_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "4"),
+                    Map.entry("3003", "1"),
+                    Map.entry("3006", "21"),
+                    Map.entry("3007", "99"),
+                    Map.entry("3008", "2"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
             )))
     );
 

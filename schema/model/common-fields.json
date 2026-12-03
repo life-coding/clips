@@ -1,16 +1,16 @@
 {
-  "$comment": "공통 모델 1계층: 모든 로그가 가지는 필드 (docs/architecture.md §4.2). 선언 순서가 field_id 할당 순서다. 순서를 바꾸거나 중간에 끼워 넣지 않는다 — 추가는 항상 끝에 한다. flat_name이 저장·질의에서 쓰는 이름이고 ocsf_path는 OCSF 경로와의 대응이다. journal이 header면 그 값은 JournalRecord 헤더에 있고 Field로 중복해서 담지 않는다.",
-  "version": 1,
+  "$comment": "공통 모델 1계층: 모든 로그가 가지는 필드 (docs/architecture.md §4.2). 선언 순서가 field_id 할당 순서다. 순서를 바꾸거나 중간에 끼워 넣지 않는다 — 추가는 항상 끝에 한다. flat_name이 저장·질의에서 쓰는 이름이고 ocsf_path는 OCSF 경로와의 대응이다(빈 값은 대응 없음, 생성기가 OCSF 스냅샷으로 검사한다). 끝의 class_uid~disposition_id 7개는 OCSF 분류 필드다(작업 A6, ADR-0011 §3). journal이 header면 그 값은 JournalRecord 헤더에 있고 Field로 중복해서 담지 않는다.",
+  "version": 2,
   "fields": [
     { "name": "event_time", "type": "timestamp", "journal": "header:event_time_us", "ocsf_path": "time", "required": true, "description": "장비가 기록한 이벤트 시각. 검색의 기본 시간 축" },
     { "name": "recv_time", "type": "timestamp", "journal": "header:recv_time_us", "ocsf_path": "metadata.processed_time", "required": true, "description": "ingest 수신 시각" },
     { "name": "tenant_id", "type": "int32", "journal": "header:tenant_id", "ocsf_path": "metadata.tenant_uid", "required": true, "description": "데이터 격리 단위. 온프레미스는 0 (ADR-0002)" },
-    { "name": "site_id", "type": "int32", "journal": "header:site_id", "ocsf_path": "metadata.extensions.site_uid", "required": false, "description": "장비 소속 사이트. 모르면 0" },
+    { "name": "site_id", "type": "int32", "journal": "header:site_id", "ocsf_path": "site_uid", "required": false, "description": "장비 소속 사이트. 모르면 0" },
     { "name": "device_id", "type": "int64", "journal": "header:device_id", "ocsf_path": "device.uid", "required": false, "description": "device-registry가 부여한 장비 ID. 미등록은 0" },
     { "name": "device_type", "type": "int32", "journal": "header:device_type", "ocsf_path": "device.type_id", "required": true, "dictionary": "device_type", "description": "장비 종류 코드. 사전은 dictionaries/device-type.json" },
     { "name": "module_id", "type": "int32", "journal": "header:module_id", "ocsf_path": "metadata.event_code", "required": true, "dictionary": "module_id", "description": "로그 종류 코드. 사전은 dictionaries/module-id.json" },
-    { "name": "category", "type": "string", "journal": "field", "ocsf_path": "class_name", "required": true, "enum_ref": "categories", "derived_from": "module_id", "description": "카테고리. module_id로 정해지며 ingest가 채운다" },
-    { "name": "action", "type": "string", "journal": "field", "ocsf_path": "disposition", "required": false, "enum": ["allow", "deny", "detect", "quarantine", "reset", "rate_limit", "redirect", "unknown"], "description": "장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨)" },
+    { "name": "category", "type": "string", "journal": "field", "ocsf_path": "", "required": true, "enum_ref": "categories", "derived_from": "module_id", "description": "카테고리. module_id로 정해지며 ingest가 채운다. clips의 저장 단위라 OCSF 대응이 없다 — OCSF 분류는 class_uid가 맡는다 (ADR-0011 §3)" },
+    { "name": "action", "type": "string", "journal": "field", "ocsf_path": "", "required": false, "enum": ["allow", "deny", "detect", "quarantine", "reset", "rate_limit", "redirect", "unknown"], "description": "장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨). OCSF로는 이 라벨에서 유도한 action_id·disposition_id가 나간다 (dictionaries/action-ocsf.json, ADR-0011 §3)" },
     { "name": "severity", "type": "int32", "journal": "field", "ocsf_path": "severity_id", "required": false, "scale": "severity", "description": "위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json" },
     { "name": "src_ip", "type": "ip", "journal": "field", "ocsf_path": "src_endpoint.ip", "required": false, "description": "출발지 주소" },
     { "name": "src_port", "type": "int32", "journal": "field", "ocsf_path": "src_endpoint.port", "required": false, "description": "출발지 포트" },
@@ -23,6 +23,13 @@
     { "name": "rule", "type": "string", "journal": "field", "ocsf_path": "firewall_rule.name", "required": false, "description": "이벤트를 만든 규칙(정책 또는 시그니처)의 이름. 카테고리 필드 policy·signature와 값이 겹칠 수 있다. 장비를 가로지르는 검색용이다" },
     { "name": "bytes", "type": "int64", "journal": "field", "ocsf_path": "traffic.bytes", "required": false, "description": "전체 바이트(송신+수신)" },
     { "name": "pkts", "type": "int64", "journal": "field", "ocsf_path": "traffic.packets", "required": false, "description": "전체 패킷 수" },
-    { "name": "session_id", "type": "string", "collation": "cs", "journal": "field", "ocsf_path": "connection_info.session.uid", "required": false, "description": "세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다)" }
+    { "name": "session_id", "type": "string", "collation": "cs", "journal": "field", "ocsf_path": "connection_info.session.uid", "required": false, "description": "세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다)" },
+    { "name": "class_uid", "type": "int32", "journal": "field", "ocsf_path": "class_uid", "required": false, "dictionary": "class_uid", "description": "OCSF 클래스 번호(category_uid * 1000 + 클래스 번호). 모듈 매핑의 ocsf.class_uid 고정값이다. 자체 확장 클래스는 내부 전용 값이다 (ADR-0011 §3·§6)" },
+    { "name": "category_uid", "type": "int32", "journal": "field", "ocsf_path": "category_uid", "required": false, "dictionary": "category_uid", "description": "OCSF 카테고리 번호. 생성기가 class_uid에서 계산해 매핑 표에 넣는다(콘텐츠에 쓰지 않는다). clips의 category(저장 단위)와 다르다" },
+    { "name": "activity_id", "type": "int32", "journal": "field", "ocsf_path": "activity_id", "required": false, "description": "OCSF 활동 번호. 값의 뜻은 클래스마다 다르다 — 라벨은 type_uid 사전으로 본다. 0 Unknown, 99 Other는 공통" },
+    { "name": "type_uid", "type": "int64", "journal": "field", "ocsf_path": "type_uid", "required": false, "dictionary": "type_uid", "description": "OCSF 이벤트 종류 = class_uid * 100 + activity_id. 생성기가 매핑 표의 상수·사전으로 미리 계산한다(콘텐츠에 쓰지 않는다)" },
+    { "name": "status_id", "type": "int32", "journal": "field", "ocsf_path": "status_id", "required": false, "dictionary": "status_id", "description": "OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다)" },
+    { "name": "action_id", "type": "int32", "journal": "field", "ocsf_path": "action_id", "required": false, "dictionary": "action_id", "description": "OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다" },
+    { "name": "disposition_id", "type": "int32", "journal": "field", "ocsf_path": "disposition_id", "required": false, "dictionary": "disposition_id", "description": "OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다" }
   ]
 }

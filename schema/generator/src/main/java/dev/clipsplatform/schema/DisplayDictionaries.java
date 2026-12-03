@@ -60,8 +60,9 @@ public final class DisplayDictionaries {
             }
             String source = Content.requireText(item, "source", itemWhere);
             // 목록은 사람이 고치는 파일이다. source가 dictionaries/ 밖을 가리키지 못하게 파일 이름만 받는다
-            // (docs/coding-rules.md: 경로 조작 방지).
-            if (source.contains("/") || source.contains("\\") || source.startsWith(".") || !source.endsWith(".json")) {
+            // (docs/coding-rules.md: 경로 조작 방지). 'ocsf'는 파일이 아니라 OCSF 스냅샷을 뜻하는 예약어다(A6).
+            if (!"ocsf".equals(source) && (source.contains("/") || source.contains("\\") || source.startsWith(".")
+                    || !source.endsWith(".json"))) {
                 throw new IllegalStateException(itemWhere + ": source는 dictionaries/ 안의 파일 이름 하나다: '" + source + "'");
             }
             String shape = Content.requireText(item, "shape", itemWhere);
@@ -92,8 +93,17 @@ public final class DisplayDictionaries {
                     entries = codeMapEntries(Content.requireNode(root, entriesKey, itemWhere + " / " + entriesKey),
                             itemWhere + " / " + source + " " + entriesKey);
                 }
+                case "ocsf" -> {
+                    if (!"ocsf".equals(source)) {
+                        throw new IllegalStateException(itemWhere + ": shape ocsf의 source는 'ocsf'다");
+                    }
+                    // 라벨은 고정 버전 스냅샷에서 온다. 스냅샷이 바뀌면(업그레이드 PR) display.json의 version을 올린다.
+                    dictionary.put("version", Content.requireNode(manifest, "version", where).asInt());
+                    dictionary.put("key_type", "int64");
+                    entries = ocsfEntries(registry.ocsf(), Content.requireText(item, "entries", itemWhere), itemWhere);
+                }
                 default -> throw new IllegalStateException(itemWhere + ": 모르는 shape '" + shape
-                        + "' — device_types | modules | code_map");
+                        + "' — device_types | modules | code_map | ocsf");
             }
             String description = Content.textOrEmpty(item, "description");
             if (description.isEmpty()) {
@@ -160,6 +170,46 @@ public final class DisplayDictionaries {
             putTextOrNull(entry, "source_key", module.logId());
         });
         return entries;
+    }
+
+    /**
+     * OCSF 라벨 사전 (작업 A6). {@code label}은 기계 이름(클래스·카테고리 이름 또는 caption을 snake_case로),
+     * {@code display_name}은 OCSF caption이다. 폐기 클래스는 넣지 않는다 — 저장 데이터에 나올 수 없다(생성기가 막는다).
+     * status_id·action_id·disposition_id는 base_event의 기본 값 집합이다.
+     */
+    private static ArrayNode ocsfEntries(OcsfSchema ocsf, String which, String where) {
+        ArrayNode entries = Content.newObject().arrayNode();
+        java.util.List<OcsfSchema.OcsfClass> classes = ocsf.classes().values().stream()
+                .filter(c -> !c.deprecated())
+                .sorted(Comparator.comparingInt(OcsfSchema.OcsfClass::uid))
+                .toList();
+        switch (which) {
+            case "class_uid" -> classes.forEach(c -> addEntry(entries, c.uid(), c.name(), c.caption()));
+            case "category_uid" -> ocsf.categories().forEach((uid, caption) ->
+                    addEntry(entries, uid, ocsf.categoryNames().get(uid), caption));
+            case "type_uid" -> classes.forEach(c -> c.enumOf("activity_id").orElse(Map.of()).forEach((act, caption) ->
+                    addEntry(entries, (long) c.uid() * 100 + act, c.name() + "." + snake(caption),
+                            c.caption() + ": " + caption)));
+            case "status_id", "action_id", "disposition_id" -> ocsf.baseEvent().enumOf(which)
+                    .orElseThrow(() -> new IllegalStateException(where + ": base_event에 " + which + "가 없다"))
+                    .forEach((code, caption) -> addEntry(entries, code, snake(caption), caption));
+            default -> throw new IllegalStateException(where + ": 모르는 ocsf entries '" + which
+                    + "' — class_uid | category_uid | type_uid | status_id | action_id | disposition_id");
+        }
+        return entries;
+    }
+
+    private static void addEntry(ArrayNode entries, long code, String label, String displayName) {
+        ObjectNode entry = entries.addObject();
+        entry.put("code", code);
+        entry.put("label", label);
+        entry.put("display_name", displayName);
+    }
+
+    /** OCSF caption → 기계 이름. 영문자·숫자 밖의 글자는 {@code _} 하나로 줄인다. */
+    static String snake(String caption) {
+        String lower = caption.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "_");
+        return lower.replaceAll("^_+|_+$", "");
     }
 
     /** {@code "코드": "라벨"} 객체. {@code $}로 시작하는 키는 설명이라 건너뛴다. 코드 오름차순으로 낸다. */

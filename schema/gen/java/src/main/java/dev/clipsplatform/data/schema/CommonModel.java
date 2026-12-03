@@ -37,6 +37,13 @@ public final class CommonModel {
     public static final long BIT_BYTES = 1L << 19;
     public static final long BIT_PKTS = 1L << 20;
     public static final long BIT_SESSION_ID = 1L << 21;
+    public static final long BIT_CLASS_UID = 1L << 22;
+    public static final long BIT_CATEGORY_UID = 1L << 23;
+    public static final long BIT_ACTIVITY_ID = 1L << 24;
+    public static final long BIT_TYPE_UID = 1L << 25;
+    public static final long BIT_STATUS_ID = 1L << 26;
+    public static final long BIT_ACTION_ID = 1L << 27;
+    public static final long BIT_DISPOSITION_ID = 1L << 28;
 
     /** 장비가 기록한 이벤트 시각. 검색의 기본 시간 축 */
     public long eventTime;
@@ -52,9 +59,9 @@ public final class CommonModel {
     public int deviceType;
     /** 로그 종류 코드. 사전은 dictionaries/module-id.json */
     public int moduleID;
-    /** 카테고리. module_id로 정해지며 ingest가 채운다 */
+    /** 카테고리. module_id로 정해지며 ingest가 채운다. clips의 저장 단위라 OCSF 대응이 없다 — OCSF 분류는 class_uid가 맡는다 (ADR-0011 §3) */
     public String category;
-    /** 장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨) */
+    /** 장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨). OCSF로는 이 라벨에서 유도한 action_id·disposition_id가 나간다 (dictionaries/action-ocsf.json, ADR-0011 §3) */
     public String action;
     /** 위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json */
     public int severity;
@@ -82,6 +89,20 @@ public final class CommonModel {
     public long pkts;
     /** 세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다) */
     public String sessionID;
+    /** OCSF 클래스 번호(category_uid * 1000 + 클래스 번호). 모듈 매핑의 ocsf.class_uid 고정값이다. 자체 확장 클래스는 내부 전용 값이다 (ADR-0011 §3·§6) */
+    public int classUid;
+    /** OCSF 카테고리 번호. 생성기가 class_uid에서 계산해 매핑 표에 넣는다(콘텐츠에 쓰지 않는다). clips의 category(저장 단위)와 다르다 */
+    public int categoryUid;
+    /** OCSF 활동 번호. 값의 뜻은 클래스마다 다르다 — 라벨은 type_uid 사전으로 본다. 0 Unknown, 99 Other는 공통 */
+    public int activityID;
+    /** OCSF 이벤트 종류 = class_uid * 100 + activity_id. 생성기가 매핑 표의 상수·사전으로 미리 계산한다(콘텐츠에 쓰지 않는다) */
+    public long typeUid;
+    /** OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다) */
+    public int statusID;
+    /** OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다 */
+    public int actionID;
+    /** OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다 */
+    public int dispositionID;
 
     /** 값이 담긴 필드의 비트마스크. 비트 자리는 위의 BIT_* 상수다. */
     public long present;
@@ -111,6 +132,13 @@ public final class CommonModel {
         bytes = 0L;
         pkts = 0L;
         sessionID = null;
+        classUid = 0;
+        categoryUid = 0;
+        activityID = 0;
+        typeUid = 0L;
+        statusID = 0;
+        actionID = 0;
+        dispositionID = 0;
     }
 
     /** 그 필드에 값이 담겼는가. */

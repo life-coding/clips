@@ -23,7 +23,7 @@ import java.util.stream.Stream;
  */
 public final class Dictionaries {
 
-    private static final List<String> OTHER_SHAPED_FILES = List.of("device-type.json", "module-id.json", "display.json");
+    private static final List<String> OTHER_SHAPED_FILES = List.of("device-type.json", "module-id.json", "display.json", "action-ocsf.json");
 
     private final Map<String, Table> tables;
 
@@ -74,6 +74,21 @@ public final class Dictionaries {
                 throw new IllegalStateException("사전 표 이름이 겹친다: '" + tableName + "' (" + where + ")");
             }
         });
+    }
+
+    /**
+     * 생성기가 만든 파생 사전 표(작업 A6, {@link OcsfClassification})를 콘텐츠 표 뒤에 붙인 사본.
+     *
+     * @throws IllegalStateException 이름이 콘텐츠 표와 겹칠 때
+     */
+    Dictionaries withDerived(Map<String, Table> derived) {
+        Map<String, Table> merged = new LinkedHashMap<>(tables);
+        derived.forEach((name, table) -> {
+            if (merged.putIfAbsent(name, table) != null) {
+                throw new IllegalStateException("파생 사전 이름 '" + name + "'이 콘텐츠 사전과 겹친다");
+            }
+        });
+        return new Dictionaries(merged);
     }
 
     public Optional<Table> table(String name) {

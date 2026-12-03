@@ -4,6 +4,7 @@
   "module_label": "IPS 로그(tgIps)",
   "parser": "tg-csv-v3",
   "category": "threat",
+  "ocsf": { "$comment": "Detection Finding / Create(1). status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 1 },
   "common": [
     { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" },
     { "target": "action", "transform": "dict", "from": "action", "table": "tg_ips_action", "on_unknown": "keep_raw" },

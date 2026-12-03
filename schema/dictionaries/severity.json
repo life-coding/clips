@@ -1,6 +1,6 @@
 {
-  "$comment": "장비 위험도 → 공통 모델 severity 코드값(0~6). 눈금은 OCSF severity_id를 따른다. 원천의 숫자 위험도는 1이 가장 높은 역방향이라 그대로 쓸 수 없어서 변환한다. 사전에 없는 값은 severity를 담지 않고(= exists false) 원래 값을 'raw.<칸 이름>'으로 보존하며 FLAG_PARSE_PARTIAL을 세운다.",
-  "version": 1,
+  "$comment": "장비 위험도 → 공통 모델 severity 코드값(0~6). 눈금은 OCSF severity_id를 따른다(99 other 포함, A6). OCSF 경로 severity_id로도 찾을 수 있다(자동 별칭). 원천의 숫자 위험도는 1이 가장 높은 역방향이라 그대로 쓸 수 없어서 변환한다. 사전에 없는 값은 severity를 담지 않고(= exists false) 원래 값을 'raw.<칸 이름>'으로 보존하며 FLAG_PARSE_PARTIAL을 세운다.",
+  "version": 2,
   "target_field": "severity",
   "scale": {
     "0": "unknown",
@@ -9,7 +9,8 @@
     "3": "medium",
     "4": "high",
     "5": "critical",
-    "6": "fatal"
+    "6": "fatal",
+    "99": "other"
   },
   "tables": {
     "sev_desc5": {

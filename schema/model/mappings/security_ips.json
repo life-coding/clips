@@ -4,6 +4,7 @@
   "module_label": "IPS 로그(Security_IPS)",
   "parser": "xtg-syslog-csv-v1",
   "category": "threat",
+  "ocsf": { "$comment": "Detection Finding / Create(1). 탐지 한 건이 새 발견이다. status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 1 },
   "common": [
     { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" },
     { "target": "action", "transform": "dict", "from": "action", "table": "xtg_ips_action", "on_unknown": "keep_raw" },

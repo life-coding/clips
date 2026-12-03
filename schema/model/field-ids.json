@@ -152,6 +152,48 @@
       "type": "string"
     },
     {
+      "field_id": 23,
+      "key": "class_uid",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 24,
+      "key": "category_uid",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 25,
+      "key": "activity_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 26,
+      "key": "type_uid",
+      "layer": "common",
+      "type": "int64"
+    },
+    {
+      "field_id": 27,
+      "key": "status_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 28,
+      "key": "action_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
+      "field_id": 29,
+      "key": "disposition_id",
+      "layer": "common",
+      "type": "int32"
+    },
+    {
       "field_id": 1000,
       "key": "traffic.policy",
       "layer": "category:traffic",
@@ -342,6 +384,145 @@
       "key": "ddos.threshold_bytes",
       "layer": "category:ddos",
       "type": "int64"
+    },
+    {
+      "field_id": 4000,
+      "key": "auth_vpn.user_name",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 4001,
+      "key": "auth_vpn.user_uid",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 4002,
+      "key": "auth_vpn.auth_protocol",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 4003,
+      "key": "auth_vpn.logon_type",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 4004,
+      "key": "auth_vpn.status_detail",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 4005,
+      "key": "auth_vpn.virtual_ip",
+      "layer": "category:auth_vpn",
+      "type": "ip"
+    },
+    {
+      "field_id": 4006,
+      "key": "auth_vpn.tunnel_name",
+      "layer": "category:auth_vpn",
+      "type": "string"
+    },
+    {
+      "field_id": 5000,
+      "key": "file_malware.target_file_name",
+      "layer": "category:file_malware",
+      "type": "string"
+    },
+    {
+      "field_id": 5001,
+      "key": "file_malware.target_file_type",
+      "layer": "category:file_malware",
+      "type": "string"
+    },
+    {
+      "field_id": 5002,
+      "key": "file_malware.target_file_size",
+      "layer": "category:file_malware",
+      "type": "int64"
+    },
+    {
+      "field_id": 5003,
+      "key": "file_malware.target_file_md5",
+      "layer": "category:file_malware",
+      "type": "string"
+    },
+    {
+      "field_id": 5004,
+      "key": "file_malware.target_file_sha256",
+      "layer": "category:file_malware",
+      "type": "string"
+    },
+    {
+      "field_id": 5005,
+      "key": "file_malware.malware_name",
+      "layer": "category:file_malware",
+      "type": "string"
+    },
+    {
+      "field_id": 6000,
+      "key": "system.entity_name",
+      "layer": "category:system",
+      "type": "string"
+    },
+    {
+      "field_id": 6001,
+      "key": "system.entity_type",
+      "layer": "category:system",
+      "type": "string"
+    },
+    {
+      "field_id": 6002,
+      "key": "system.entity_uid",
+      "layer": "category:system",
+      "type": "string"
+    },
+    {
+      "field_id": 6003,
+      "key": "system.message",
+      "layer": "category:system",
+      "type": "string",
+      "retired": true
+    },
+    {
+      "field_id": 6004,
+      "key": "system.event_message",
+      "layer": "category:system",
+      "type": "string"
+    },
+    {
+      "field_id": 7000,
+      "key": "metrics.cpu_usage",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
+      "field_id": 7001,
+      "key": "metrics.memory_usage",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
+      "field_id": 7002,
+      "key": "metrics.disk_usage",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
+      "field_id": 7003,
+      "key": "metrics.session_count",
+      "layer": "category:metrics",
+      "type": "int64"
+    },
+    {
+      "field_id": 7004,
+      "key": "metrics.interface_name",
+      "layer": "category:metrics",
+      "type": "string"
     },
     {
       "field_id": 100000,

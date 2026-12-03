@@ -40,8 +40,9 @@ class DisplayDictionariesTest {
     void dictionariesMatchSpec() {
         OpenApiSchemaCheck spec = spec();
         JsonNode dictionaries = generated().get("dictionaries");
-        assertEquals(List.of("device_type", "module_id", "severity", "proto"),
-                names(dictionaries), "S1 예시의 사전 4개");
+        assertEquals(List.of("device_type", "module_id", "severity", "proto",
+                        "class_uid", "category_uid", "type_uid", "status_id", "action_id", "disposition_id"),
+                names(dictionaries), "S1 예시의 사전 4개 + OCSF 라벨 사전 6개(A6)");
         for (JsonNode dictionary : dictionaries) {
             Object value = MAPPER.convertValue(dictionary, Object.class);
             List<String> violations = spec.check(value, "data-query.yaml", "Dictionary");
@@ -134,7 +135,7 @@ class DisplayDictionariesTest {
     }
 
     @Test
-    @DisplayName("field-index의 label_dictionary는 모두 생성한 사전을 가리키고, 코드값 공통 필드 4개에 달려 있다")
+    @DisplayName("field-index의 label_dictionary는 모두 생성한 사전을 가리키고, 코드값 공통 필드 4개 + OCSF 분류 필드 6개에 달려 있다")
     void labelDictionariesResolve() {
         List<String> names = names(generated().get("dictionaries"));
         Map<String, String> labelled = new LinkedHashMap<>();
@@ -144,8 +145,10 @@ class DisplayDictionariesTest {
                 labelled.put(entry.name(), entry.labelDictionary());
             }
         }
+        // activity_id는 값의 뜻이 클래스마다 달라 사전을 달지 않는다 — 라벨은 type_uid 사전으로 본다(A6).
         assertEquals(Map.of("device_type", "device_type", "module_id", "module_id", "severity", "severity",
-                "proto", "proto"), labelled);
+                "proto", "proto", "class_uid", "class_uid", "category_uid", "category_uid", "type_uid", "type_uid",
+                "status_id", "status_id", "action_id", "action_id", "disposition_id", "disposition_id"), labelled);
     }
 
     @Test

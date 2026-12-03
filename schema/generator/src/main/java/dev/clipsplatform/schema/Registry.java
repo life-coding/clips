@@ -25,6 +25,7 @@ public final class Registry {
 
     private final Path schemaDir;
     private final int schemaVersion;
+    private final OcsfSchema ocsf;
     private final List<String> pocModules;
     private final SourceSchema source;
     private final TypeTable types;
@@ -40,6 +41,7 @@ public final class Registry {
 
     private Registry(Path schemaDir,
                      int schemaVersion,
+                     OcsfSchema ocsf,
                      List<String> pocModules,
                      SourceSchema source,
                      TypeTable types,
@@ -53,6 +55,7 @@ public final class Registry {
                      Set<String> timeFormats) {
         this.schemaDir = schemaDir;
         this.schemaVersion = schemaVersion;
+        this.ocsf = ocsf;
         this.pocModules = List.copyOf(pocModules);
         this.source = source;
         this.types = types;
@@ -81,11 +84,25 @@ public final class Registry {
 
         SourceSchema source = SourceSchema.load(schemaDir.resolve("log-schema.json"));
         TypeTable types = TypeTable.load(schemaDir.resolve("types.json"), schemaDir.resolve("type-overrides.json"));
-        Model model = Model.load(schemaDir.resolve("model"), types);
-        Dictionaries dictionaries = Dictionaries.load(schemaDir.resolve("dictionaries"));
+        Model contentModel = Model.load(schemaDir.resolve("model"), types);
+        Dictionaries contentDictionaries = Dictionaries.load(schemaDir.resolve("dictionaries"));
+
+        // OCSF 고정 버전 스냅샷 + 자체 확장 (작업 A6, ADR-0011 §2). 경로·이름 규칙을 검사하고 자동 별칭을 만든다.
+        OcsfSchema ocsf = OcsfSchema.load(schemaDir.resolve("ocsf"),
+                Content.requireText(registryJson, "ocsf_version", "registry.json"));
+        Map<String, String> autoAliases = OcsfNames.load(schemaDir.resolve("model/ocsf-names.json"))
+                .checkAndBuildAliases(contentModel, ocsf, HEADER_ONLY_NAMES, contentModel.aliases());
+        Model model = contentModel.withAutoAliases(autoAliases);
         DeviceTypes deviceTypes = DeviceTypes.load(schemaDir.resolve("dictionaries/device-type.json"));
         Map<String, ParserDef> parsers = ParserDef.loadAll(schemaDir.resolve("parsers"));
-        Map<String, ModuleMapping> mappings = ModuleMapping.loadAll(schemaDir.resolve("model/mappings"));
+        // 매핑의 ocsf 블록을 분류 필드 매핑 줄(const·dict)로 푼다. 이후 단계는 사람이 쓴 줄과 똑같이 다룬다.
+        List<String> actionLabels = contentModel.commonFields().stream()
+                .filter(f -> f.name().equals("action")).findFirst().orElseThrow().enumValues();
+        OcsfClassification.Result classified = OcsfClassification.expand(
+                ModuleMapping.loadAll(schemaDir.resolve("model/mappings")), model, contentDictionaries, ocsf,
+                OcsfClassification.loadActionTable(schemaDir.resolve("dictionaries/action-ocsf.json"), actionLabels, ocsf));
+        Map<String, ModuleMapping> mappings = classified.mappings();
+        Dictionaries dictionaries = contentDictionaries.withDerived(classified.derivedTables());
         ModuleIdLedger moduleIds = ModuleIdLedger.loadAndFill(
                 schemaDir.resolve("dictionaries/module-id.json"), source);
         FieldIdLedger fieldIds = FieldIdLedger.load(schemaDir.resolve("model/field-ids.json"));
@@ -99,7 +116,7 @@ public final class Registry {
                     }
                 });
 
-        return new Registry(schemaDir, registryJson.path("schema_version").asInt(), pocModules, source, types,
+        return new Registry(schemaDir, registryJson.path("schema_version").asInt(), ocsf, pocModules, source, types,
                 model, dictionaries, deviceTypes, parsers, mappings, moduleIds, fieldIds, Set.copyOf(timeFormats));
     }
 
@@ -352,7 +369,7 @@ public final class Registry {
      * JournalRecord 최상위 필드 이름 중 공통 필드 이름과 다른 것(spec/journal/record.proto).
      * 나머지 헤더(tenant_id, device_id …)는 공통 필드 이름과 같아서 따로 적지 않는다.
      */
-    private static final List<String> HEADER_ONLY_NAMES = List.of(
+    static final List<String> HEADER_ONLY_NAMES = List.of(
             "event_time_us", "recv_time_us", "schema_version", "flags", "raw", "fields");
 
     /**
@@ -418,6 +435,11 @@ public final class Registry {
 
     public int schemaVersion() {
         return schemaVersion;
+    }
+
+    /** 고정한 OCSF 버전의 스냅샷과 자체 확장 (작업 A6). */
+    public OcsfSchema ocsf() {
+        return ocsf;
     }
 
     public List<String> pocModules() {

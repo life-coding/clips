@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 3,
     "module_id": 1020,
-    "schema_version": 1,
+    "schema_version": 2,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -114,6 +114,48 @@
       "layer": "common",
       "type": "string",
       "value": "262148"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 4001
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 4
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 6
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 400106
+    },
+    {
+      "field_id": 28,
+      "name": "action_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 29,
+      "name": "disposition_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
     },
     {
       "field_id": 1000,
