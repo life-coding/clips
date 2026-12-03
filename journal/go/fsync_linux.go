@@ -9,12 +9,12 @@ import (
 	"syscall"
 )
 
-// datasync는 fdatasync(2)를 쓴다.
+// osDatasync는 fdatasync(2)를 쓴다.
 //
 // fsync와 달리 메타데이터를 함께 쓰지 않는다. 세그먼트는 **사전 할당**되어 있어
 // 블록을 추가해도 파일 크기가 바뀌지 않으므로 메타데이터를 지속시킬 이유가 없다.
 // SATA HDD RAID 5에서 이 차이가 크다 (docs/architecture.md §4.3).
-func datasync(f *os.File) error {
+func osDatasync(f *os.File) error {
 	if err := syscall.Fdatasync(int(f.Fd())); err != nil {
 		return fmt.Errorf("fdatasync 실패: %w", err)
 	}

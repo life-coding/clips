@@ -9,11 +9,11 @@ import (
 	"os"
 )
 
-// datasync는 fdatasync가 없는 OS에서 fsync로 내려간다.
+// osDatasync는 fdatasync가 없는 OS에서 fsync로 내려간다.
 //
 // 메타데이터까지 쓰므로 Linux보다 느리다. 개발 머신에서만 쓰는 경로이고,
 // 성능 측정값은 Linux 기준으로 읽어야 한다는 뜻이기도 하다.
-func datasync(f *os.File) error {
+func osDatasync(f *os.File) error {
 	if err := f.Sync(); err != nil {
 		return fmt.Errorf("fsync 실패: %w", err)
 	}
