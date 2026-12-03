@@ -253,7 +253,7 @@ function LoadgenPanel({
     <Card
       span={7}
       title="부하 생성 (loggen 제어)"
-      hint="PoC 전용 엔드포인트다. start는 돌고 있으면 설정 변경과 같고, stop은 멱등이다."
+      hint="PoC 전용 엔드포인트다. 돌고 있을 때 시작하면 설정만 바뀌고, 중지는 여러 번 눌러도 결과가 같다."
       actions={
         <StatusBadge
           tone={state === null ? 'neutral' : LOADGEN_TONES[state.state]}
@@ -272,12 +272,10 @@ function LoadgenPanel({
         <StatTile
           label="실제 생성 EPS"
           value={state?.actual_eps == null ? null : formatNumber(state.actual_eps)}
-          hint="목표에 못 미치면 생성기가 한계다"
         />
         <StatTile
           label="수신 단계 EPS"
           value={recvEps == null ? null : formatNumber(recvEps)}
-          hint="서버가 본 수신량. 생성량과 비교한다"
         />
         <StatTile
           label="생성 누적"
@@ -309,7 +307,7 @@ function LoadgenPanel({
             onChange={(event) => setTargetEps(Math.max(0, Number(event.target.value) || 0))}
           />
         </Field>
-        <Field label="지속 시간(초)" hint="비우면 stop까지 계속한다">
+        <Field label="지속 시간(초)" hint="비우면 중지할 때까지 계속한다.">
           <input
             className="ds-input"
             type="number"
@@ -320,7 +318,7 @@ function LoadgenPanel({
             }
           />
         </Field>
-        <Field label="모듈 구성" hint="`모듈코드:비율`을 쉼표로 이은 것">
+        <Field label="모듈 구성" hint="`모듈코드:비율`을 쉼표로 잇는다(예: 101:3, 102:1).">
           <input
             className="ds-input"
             value={modules}
@@ -451,7 +449,8 @@ function ListenerPanel({
     <Card
       span={7}
       title="수신 리스너"
-      hint="목록은 server가 ingest에서 받아온 것이다. 추가·중지는 PoC 전용 엔드포인트다."
+      meta={`${formatTimestamp(collectedAt)} 기준`}
+      hint="TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다. 추가·중지는 PoC 전용 엔드포인트다."
       actions={
         <StatusBadge
           tone={
@@ -578,10 +577,6 @@ function ListenerPanel({
           리스너 추가
         </Button>
       </div>
-      <p className="ds-card__hint" style={{ marginBottom: 0 }}>
-        목록 시각 {formatTimestamp(collectedAt)}. TLS 인증서는 설정에 두고 API로 보내지 않는다 —
-        `tls_profile`은 이름만 받는다.
-      </p>
     </Card>
   );
 }
@@ -594,7 +589,7 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
       span={5}
       spanMd={12}
       title="장비 매핑"
-      hint="v0 명세에는 '출발지 IP → 장비·모듈 인식 결과' 목록과 격리 목록 조회가 없다. 아래는 명세가 주는 집계와 개수뿐이다."
+      hint="v0 명세에는 출발지 IP별 인식 결과와 격리 목록 조회가 없어 집계와 개수만 보인다(J1 결과 절의 F4 변경 제안)."
     >
       <div
         className="ds-grid ds-grid--tiles"
@@ -602,7 +597,6 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
         <StatTile
           label="미등록 장비 수"
           value={formatNumber(ingest?.unregistered_devices)}
-          hint="출발지 IP 기준 서로 다른 개수"
         />
         <StatTile
           label="격리 건수(누적)"
@@ -648,10 +642,6 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
         ]}
         empty={<EmptyState title="분포 지표 없음" detail="ingest 프로세스의 수집 상태를 확인한다." />}
       />
-      <p className="ds-card__hint" style={{ marginTop: 'var(--space-3)', marginBottom: 0 }}>
-        필요한 것: 출발지 IP별 인식 결과와 미등록 격리 목록 조회. 명세에 없어서 넣지 않았다 —
-        docs/plan/tasks/J1.md의 결과 절에 F4 변경 제안으로 적었다.
-      </p>
     </Card>
   );
 }

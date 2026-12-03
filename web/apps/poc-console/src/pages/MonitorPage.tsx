@@ -39,10 +39,10 @@ import {
   type ProcessStatus,
 } from '@web/api-client';
 import {
-  Button,
   Card,
   DataTable,
   EmptyState,
+  HelpTip,
   LAG_WARN_RECORDS,
   LineChart,
   MetricList,
@@ -53,7 +53,7 @@ import {
   type StatusTone,
   type TableRow,
 } from '@web/design-system';
-import { PageTools, useWallMode } from '@web/shell';
+import { PageTools } from '@web/shell';
 import { useState } from 'react';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { drilldownHash, recentRange } from '../context/console-context.ts';
@@ -64,10 +64,13 @@ import '../monitor/monitor.css';
 /** KPI·분포에서 내려가는 검색의 기간. 모니터링은 "지금"을 보므로 최근 15분이다. */
 const DRILLDOWN_SECONDS = 900;
 
-/** 추이 차트 높이. 네 개를 한 줄에 두고도 1080 화면에 들어가는 값이다. */
-const TREND_HEIGHT = 88;
+/**
+ * 추이 차트 높이. 네 개를 한 줄에 두고도 1080 화면에 들어가는 값이다.
+ * J6에서 전역 바가 생겨 세로 약 36px를 잃어 88에서 줄였다(1920×1080 한 화면 유지, J4 원칙).
+ */
+const TREND_HEIGHT = 72;
 
-const TREND_NOTE = `최근 ${HISTORY_WINDOW_SECONDS / 60}분 · 이 화면이 모음`;
+const TREND_NOTE = `최근 ${HISTORY_WINDOW_SECONDS / 60}분`;
 
 export function MonitorPage() {
   const [picked, setPicked] = useState<string | null>(null);
@@ -76,7 +79,6 @@ export function MonitorPage() {
   const instance = picked !== null && instances.includes(picked) ? picked : (instances[0] ?? null);
   const { snapshot: full, state, history, since, error } = usePipelineStream(instance);
   const live = full !== null;
-  const wall = useWallMode();
 
   // 같은 역할을 둘 이상 띄운 구성(ingest-go와 ingest-java, S4)이면 하나를 골라 그 행만 그린다.
   // 단계도는 단계마다 한 칸이라 두 ingest를 겹쳐 그릴 수 없고, 합산은 명세가 금한다(S4 규칙 4).
@@ -113,15 +115,12 @@ export function MonitorPage() {
             </select>
           </label>
         )}
-        <Button variant="secondary" onClick={wall.toggle}>
-          {wall.on ? '벽걸이 모드 끄기' : '벽걸이 모드'}
-        </Button>
       </PageTools>
       {isKnown(error) && <ProblemView error={error} />}
       {!live && (
         <EmptyState
           title="지표가 들어오지 않는다"
-          detail={`${STREAM_STATE_LABELS[state]} — 마지막으로 받은 값을 계속 그리지 않기 위해 모든 수치를 비웠다.`}
+          detail={`${STREAM_STATE_LABELS[state]} — 수치를 비웠다.`}
         />
       )}
 
@@ -134,7 +133,12 @@ export function MonitorPage() {
         </Card>
         <SignalsPanel signals={signals} snapshot={full} />
 
-        <h2 className="ds-group-title">추이 · {TREND_NOTE}</h2>
+        <h2 className="ds-group-title">
+          추이 · {TREND_NOTE}
+          <HelpTip label="추이 도움말">
+            서버 이력이 없어(O2) 이 화면이 열려 있는 동안 모은 값이다. 새로고침하면 사라진다.
+          </HelpTip>
+        </h2>
         <Card span={3} title="단계별 처리량" unit="events/s">
           <Trend
             history={history}
@@ -337,7 +341,8 @@ function Trend({
       <div className="mon-trend-empty">
         <EmptyState
           title="추이 없음"
-          detail={`아직 쌓인 값이 없다. 최근 ${HISTORY_WINDOW_SECONDS / 60}분 추이는 이 화면이 열려 있는 동안만 모인다.`}
+          detail="아직 쌓인 값이 없다."
+
         />
       </div>
     );
@@ -468,7 +473,7 @@ function ResourcePanel({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
   }));
 
   return (
-    <Card span={5} spanMd={7} title="프로세스 자원" meta="JVM 값은 runtime이 jvm일 때만">
+    <Card span={5} spanMd={7} title="프로세스 자원" hint="JVM 값(heap·GC)은 runtime이 jvm인 프로세스에만 있다.">
       <DataTable
         columns={[
           { key: 'process', label: '프로세스' },
@@ -491,7 +496,7 @@ function ResourcePanel({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
 function JournalPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
   const streams = snapshot?.journal?.streams ?? [];
   return (
-    <Card span={4} spanMd={5} title="Journal 스트림" meta="강제 삭제가 0이 아니면 유실">
+    <Card span={4} spanMd={5} title="Journal 스트림" hint="강제 삭제가 0이 아니면 소비자가 읽기 전에 세그먼트가 지워진 것이다(유실).">
       <DataTable
         columns={[
           { key: 'stream', label: '스트림' },

@@ -223,7 +223,7 @@ export function StatsPage() {
     <>
       <Card
         title="집계 설정"
-        meta="집계 정의의 모양은 spec/ir/aggregation.schema.json이 정한다 · 입력에서 Enter로 실행"
+        hint="입력 칸에서 Enter로 실행한다. 집계 정의의 모양은 spec/ir/aggregation.schema.json이 정한다."
       >
         {/* 폼으로 묶어 어느 입력에서든 Enter로 실행한다(키보드 조작). */}
         <form
@@ -555,7 +555,7 @@ function StatsResultView({
             empty={
               <EmptyState
                 title="집계 결과가 비었다"
-                detail="조건에 맞는 로그가 없다. 시계열은 비어 있는 버킷을 행으로 주지 않는다."
+                detail="조건에 맞는 로그가 없다."
               />
             }
           />

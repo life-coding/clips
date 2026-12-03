@@ -14,7 +14,7 @@
  */
 import { useState, type ReactNode } from 'react';
 import type { FieldDescriptor } from '@web/api-client';
-import { sanitizeCell } from '@web/design-system';
+import { HelpTip, sanitizeCell } from '@web/design-system';
 import { fieldIcon, fieldTooltip, type FieldGroups } from './catalog.ts';
 
 export interface OpenField {
@@ -127,15 +127,18 @@ function Group({
   const expanded = open || props.search.trim().length > 0;
   return (
     <section className="search-fieldgroup">
-      <button
-        type="button"
-        className="search-fieldgroup__head"
-        aria-expanded={expanded}
-        onClick={() => setOpen(!open)}
-      >
-        {expanded ? '▾' : '▸'} {title} <span className="search-count">{fields.length}</span>
-      </button>
-      {expanded && hint !== undefined && <p className="ds-card__hint">{hint}</p>}
+      <div className="search-fieldgroup__headrow">
+        <button
+          type="button"
+          className="search-fieldgroup__head"
+          aria-expanded={expanded}
+          onClick={() => setOpen(!open)}
+        >
+          {expanded ? '▾' : '▸'} {title} <span className="search-count">{fields.length}</span>
+        </button>
+        {/* 접기 버튼 안에 넣지 않는다(버튼 안 버튼은 쓸 수 없다). */}
+        {hint !== undefined && <HelpTip label={`${title} 도움말`}>{hint}</HelpTip>}
+      </div>
       {expanded && (
         <ul className="search-fieldlist">
           {fields.map((field) => (

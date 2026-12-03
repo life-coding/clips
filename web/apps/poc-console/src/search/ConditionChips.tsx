@@ -52,7 +52,7 @@ export function ConditionChips({
   if (empty) {
     return (
       <p className="ds-card__hint">
-        조건 칩이 없다. 필드 값을 눌러 포함·제외 칩을 더하거나 왼쪽에서 범위를 고른다.
+        조건 칩이 없다. 필드 값을 눌러 더한다.
       </p>
     );
   }

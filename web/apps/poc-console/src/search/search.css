@@ -58,11 +58,6 @@
   margin-bottom: var(--space-1);
 }
 
-.search-histmeta__hint {
-  font-size: var(--font-size-sm);
-  color: var(--text-muted);
-}
-
 .search-pageinfo {
   margin: var(--space-1) 0 var(--space-2);
 }
@@ -204,7 +199,15 @@
   color: var(--text-primary);
 }
 
+.search-fieldgroup__headrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
 .search-fieldgroup__head {
+  flex: 1;
+  min-width: 0;
   width: 100%;
   text-align: left;
   font-size: var(--font-size-xs);

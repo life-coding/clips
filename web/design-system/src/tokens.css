@@ -102,6 +102,14 @@
   --panel-gap: var(--space-2);
   --header-height: 40px;
   --sidebar-width: 184px;
+  /* 상단 전역 바(GNB)와 접은 좌측 메뉴(아이콘 레일)의 폭 (J6). */
+  --gnb-height: 40px;
+  --rail-width: 44px;
+
+  /* 아이콘 (J6, icons.tsx). 메뉴·알림 벨·HelpTip·접기 버튼이 같은 크기·두께를 쓴다. */
+  --icon-size: 16px;
+  --icon-size-sm: 14px;
+  --icon-stroke: 1.75;
   /* 1920 벽 모니터에서 표가 끝없이 늘어나지 않게 막는 폭. 벽걸이 모드는 이 상한을 풀어 쓴다. */
   --content-max-width: 2400px;
 
@@ -264,6 +272,129 @@ a {
 
 .ds-card__body {
   padding: var(--panel-pad-y) var(--panel-pad-x);
+}
+
+/* --- 아이콘·도움말 (J6) ------------------------------------------------- */
+
+.ds-icon {
+  flex: none;
+  width: var(--icon-size);
+  height: var(--icon-size);
+  stroke-width: var(--icon-stroke);
+}
+
+.ds-icon--sm {
+  width: var(--icon-size-sm);
+  height: var(--icon-size-sm);
+}
+
+.ds-help {
+  display: inline-flex;
+  align-items: center;
+  vertical-align: middle;
+}
+
+.ds-help__button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: help;
+  transition: color var(--duration-fast) ease;
+}
+
+.ds-help__button:hover,
+.ds-help__button[aria-expanded='true'] {
+  color: var(--text-primary);
+}
+
+.ds-help__button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 닫힌 동안에도 DOM에 남긴다(aria-describedby). 자리를 차지하지 않고 보이지 않게만 둔다.
+   고정 위치라 패널의 넘침 자르기에 걸리지 않는다(HelpTip.tsx가 버튼 옆으로 옮긴다). */
+.ds-help__tip {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 200;
+  max-width: 300px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-weight: 400;
+  letter-spacing: normal;
+  line-height: 1.5;
+  text-transform: none;
+  white-space: normal;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.ds-help__tip--open {
+  visibility: visible;
+  pointer-events: auto;
+}
+
+/* 버튼과 설명 사이 틈을 지나는 동안 마우스가 떠난 것으로 보지 않게 보이지 않는 다리를 놓는다. */
+.ds-help__tip--open::before,
+.ds-help__tip--open::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 8px;
+}
+
+.ds-help__tip--open::before {
+  top: -8px;
+}
+
+.ds-help__tip--open::after {
+  bottom: -8px;
+}
+
+/* 입력 칸의 도움말: 라벨 글자 바로 옆. HelpTip은 <label> 밖에 있다(primitives.tsx Field). */
+.ds-field__head {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
+}
+
+/* 도움말 버튼이 라벨 줄을 키우지 않게 한다. 같은 줄의 다른 입력과 높이가 맞아야 한다. */
+.ds-field__head .ds-help__button {
+  height: 14px;
+}
+
+.ds-field__control {
+  display: flex;
+  flex-direction: column;
+}
+
+/* 화면에서만 숨긴다. 보조 기술은 읽는다. */
+.ds-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 .ds-card__hint {
