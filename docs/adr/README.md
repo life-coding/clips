@@ -16,13 +16,14 @@
 | [0008](0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 | 2026-12-01 |
 | [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 | 2026-12-01 |
 | [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 | 2026-12-01 |
+| [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 제안 | 2026-12-03 |
 
 ### 추가 작성 후보
 
 이미 [architecture.md](../architecture.md)에서 방향을 정했지만 ADR로 남길 만한 결정:
 
 - 로컬 Journal(tmpfs 기본 + 디스크 spill) 채택, Kafka·Redis 미사용
-- OCSF 기반 공통 모델과 3계층 저장(공통, 카테고리, 장비 고유 + 원본)
+- OCSF 기반 공통 모델과 3계층 저장(공통, 카테고리, 장비 고유 + 원본) — OCSF 준수 규칙은 ADR-0011
 - 프로세스 분리 기준(ingest / realtime / forwarder / server / web / worker)
 - capability 기반 환경 차이 처리(환경 분기 금지)
 - 저장소 결정(ClickHouse / Lucene): PoC 결과 후
