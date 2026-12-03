@@ -11,6 +11,21 @@ import (
 	"time"
 )
 
+// syncHook은 테스트 전용이다. nil이 아니면 모든 데이터·디렉터리 sync 앞에서 불린다.
+//
+// 왜 두는가: fsync 지연이 튀는 디스크(I1 D1, WSL)에서 writer가 어떻게 버티는지를
+// 실제 디스크 상태에 기대지 않고 결정적으로 시험하려는 것이다. 운영 코드는 설정하지 않는다.
+// writer를 열기 **전에** 설정하고 닫은 **뒤에** 되돌려야 한다(잠금 없이 읽는다).
+var syncHook func(path string)
+
+// datasync는 파일 데이터를 지속시킨다(Linux fdatasync, 그 밖의 OS fsync).
+func datasync(f *os.File) error {
+	if h := syncHook; h != nil {
+		h(f.Name())
+	}
+	return osDatasync(f)
+}
+
 // syncDir은 디렉터리 엔트리를 지속시킨다.
 //
 // 파일을 rename하거나 만든 뒤에 필요하다. 파일 내용이 fsync되어도 디렉터리
@@ -27,6 +42,9 @@ func syncDir(dir string) error {
 	// 읽기 전용으로 연 디렉터리 핸들이다. 쓴 것이 없으므로 Close가 늦게
 	// 알려줄 오류가 없다. 지속성은 아래 Sync가 책임지고 그 오류만 돌려준다.
 	defer f.Close() //nolint:errcheck // 읽기 전용 핸들. 지속성은 Sync가 보장한다
+	if h := syncHook; h != nil {
+		h(dir)
+	}
 	if err := f.Sync(); err != nil {
 		if skipDirSyncError(err) {
 			return nil

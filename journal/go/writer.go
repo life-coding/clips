@@ -54,6 +54,11 @@ type StreamWriter struct {
 	primarySpace spaceSource
 	spillSpace   spaceSource
 
+	// appendMu는 append끼리만 줄 세운다(Append·AppendBatch·AppendRaw가 mu보다 먼저 잡는다).
+	// append는 역압·세그먼트 전환 때 mu를 놓고 기다리는데(waitForAppendRoomLocked), 그 사이 다른 append가
+	// 끼어들면 AppendBatch의 offset이 연속이 아니게 된다. commit·지표·보관은 이것을 잡지 않으므로 막히지 않는다.
+	appendMu sync.Mutex
+
 	// mu가 아래 전부를 보호한다. 보관 고루틴과 호출자 고루틴이 같이 들어온다.
 	mu     sync.Mutex
 	closed bool
@@ -78,8 +83,30 @@ type StreamWriter struct {
 	compressor   blockCompressor
 	pendingIndex []format.IndexEntry
 
-	// --- group commit 집계 ---
+	// --- group commit ---
+	//
+	// commit은 sync(세그먼트·색인·head)를 **mu 밖에서** 한다(commitLocked). fsync가 튀는 디스크에서
+	// sync를 mu 안에서 기다리면 append가 그 시간만큼 통째로 멈춘다 — I1 D1에서 commit 하나가 3초 걸려
+	// journal_append p99가 수 초까지 튀었다. 아래 필드가 그 경계를 지킨다.
+
+	// unsyncedBytes는 세그먼트에 쓰였지만 아직 어떤 commit에도 들어가지 않은 양이다.
+	// inflightBytes는 지금 도는 commit이 sync하는 중인 양이다. 둘의 합이 전원 장애 때 잃을 수 있는 양이다.
 	unsyncedBytes int64
+	inflightBytes int64
+
+	// committing은 commit 하나가 mu를 놓고 sync하는 중이라는 뜻이다. commit은 한 번에 하나다.
+	// 그동안 세그먼트 전환·Close는 기다린다(commit이 쥔 seg·index를 닫으면 안 된다).
+	// commitIdle은 committing이 풀릴 때 깨운다(L = &mu).
+	committing bool
+	commitIdle *sync.Cond
+
+	// syncIndex는 commit이 mu 밖에서 .idx에 쓰는 항목이다. pendingIndex와 버퍼를 맞바꿔 쓴다
+	// (commit마다 할당하지 않으려고).
+	syncIndex []format.IndexEntry
+
+	// commitKick은 append가 commit_bytes를 넘었다고 백그라운드 고루틴에 알린다(용량 1, 막지 않는다).
+	// append가 직접 sync를 기다리지 않게 하려는 것이다.
+	commitKick chan struct{}
 
 	// head는 마지막으로 공개한 위치다.
 	head format.Head
@@ -138,16 +165,18 @@ func OpenWriter(cfg Config) (w *StreamWriter, err error) {
 
 	logger := cfg.Logger.With("stream", cfg.Stream)
 	w = &StreamWriter{
-		lock:      lock,
-		cfg:       cfg,
-		lay:       lay,
-		offsets:   offsetStore{lay: lay},
-		log:       logger,
-		warner:    slogWarner{log: logger},
-		summaries: make(map[uint64]segmentSummary),
-		stopCh:    make(chan struct{}),
-		doneCh:    make(chan struct{}),
+		lock:       lock,
+		cfg:        cfg,
+		lay:        lay,
+		offsets:    offsetStore{lay: lay},
+		log:        logger,
+		warner:     slogWarner{log: logger},
+		summaries:  make(map[uint64]segmentSummary),
+		stopCh:     make(chan struct{}),
+		doneCh:     make(chan struct{}),
+		commitKick: make(chan struct{}, 1),
 	}
+	w.commitIdle = sync.NewCond(&w.mu)
 	w.primarySpace = newSpaceSource(cfg.PrimaryMaxBytes, lay.primaryDir)
 	if lay.spillDir != "" {
 		w.spillSpace = newSpaceSource(cfg.SpillMaxBytes, lay.spillDir)
@@ -324,6 +353,8 @@ func (w *StreamWriter) resetBlock() {
 
 // Append는 Writer 인터페이스를 만족한다. 계약은 Writer.Append를 본다.
 func (w *StreamWriter) Append(rec *Record) (uint64, error) {
+	w.appendMu.Lock()
+	defer w.appendMu.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	return w.appendLocked(rec)
@@ -336,6 +367,8 @@ func (w *StreamWriter) AppendBatch(recs []*Record) (uint64, error) {
 	if len(recs) == 0 {
 		return w.NextOffset(), nil
 	}
+	w.appendMu.Lock()
+	defer w.appendMu.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 
@@ -352,6 +385,8 @@ func (w *StreamWriter) AppendBatch(recs []*Record) (uint64, error) {
 
 // AppendRaw는 Writer 인터페이스를 만족한다. 계약은 Writer.AppendRaw를 본다.
 func (w *StreamWriter) AppendRaw(rec []byte, eventTimeUS int64) (uint64, error) {
+	w.appendMu.Lock()
+	defer w.appendMu.Unlock()
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.closed {
@@ -391,6 +426,9 @@ func (w *StreamWriter) appendBytesLocked(rec []byte, eventTimeUS int64) (uint64,
 	}
 
 	need := format.RecordFrameLen + len(rec)
+	if err := w.waitForAppendRoomLocked(need); err != nil {
+		return 0, err
+	}
 	if w.blockRecords > 0 && len(w.blockBuf)+need > w.cfg.BlockBytes {
 		if err := w.flushBlockLocked(); err != nil {
 			return 0, err
@@ -420,14 +458,63 @@ func (w *StreamWriter) appendBytesLocked(rec []byte, eventTimeUS int64) (uint64,
 			return offset, err
 		}
 	}
-	// 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면
-	// commit 하나가 너무 커져 fsync 지연이 튄다.
+	// 지속되지 않은 양이 한도를 넘으면 commit을 당긴다. 간격을 기다리면 commit 하나가 너무 커져
+	// fsync 지연이 튄다. 여기서 직접 commit하지 않고 백그라운드 고루틴을 깨운다 — append가 sync를
+	// 기다리지 않게 하려는 것이다. 백그라운드가 못 따라오면 다음 append의 waitForAppendRoomLocked가 막는다.
 	if w.unsyncedBytes >= w.cfg.CommitBytes {
-		if err := w.commitLocked(); err != nil {
-			return offset, err
+		select {
+		case w.commitKick <- struct{}{}:
+		default: // 이미 깨워 두었다
 		}
 	}
 	return offset, nil
+}
+
+// maxUnsyncedCommits는 지속되지 않은 양의 상한을 commit_bytes의 배수로 정한다.
+//
+// 상한이 없으면 sync가 멈춘 디스크에서 append가 끝없이 앞서 나가, 전원 장애 때 잃는 양이 "fsync 간격
+// 이내"(docs/architecture.md §4.3 durable)를 크게 넘는다. 2배면 sync 중인 commit 하나 + 다음 commit
+// 하나만큼은 막히지 않고 받는다 — 기본값(8MiB)으로 압축 후 16MiB, I1 D1 정속(초당 수 MB)에서 몇 초다.
+const maxUnsyncedCommits = 2
+
+// waitForAppendRoomLocked는 레코드 하나(need바이트)를 넣기 전에 필요한 만큼 기다린다. mu를 잡고 부르고,
+// 기다리는 동안 mu를 놓는다. 돌아오면 mu를 다시 잡은 상태이고, 그 뒤로 블록 상태를 처음부터 다시 본다.
+//
+// 기다리는 경우는 둘뿐이다:
+//   - 지속되지 않은 양(sync 중인 commit 몫 포함)이 상한(maxUnsyncedCommits × commit_bytes)을 넘었다 — 역압. 진행 중인 commit이
+//     없으면 직접 commit한다(백그라운드가 다른 일로 늦어도 멈추지 않게).
+//   - 이번 append가 세그먼트 전환을 일으킬 수 있는데 commit이 sync 중이다 — 전환은 그 commit이 쥔
+//     세그먼트를 닫으므로 끝나기를 기다린다. 세그먼트 끝에서만 일어난다.
+//
+// 기다리는 중에 Close가 시작됐으면 ErrClosed다. 넘치는 양은 블록 하나(append 한 번이 내보내는 양)까지다.
+func (w *StreamWriter) waitForAppendRoomLocked(need int) error {
+	limit := maxUnsyncedCommits * w.cfg.CommitBytes
+	for {
+		if w.closed {
+			// 기다리는 사이 Close가 시작됐다. 여기서 넣으면 Close의 마지막 commit 뒤에 들어가
+			// 성공이라 믿은 레코드를 잃는다. offset을 주지 않고 실패한다.
+			return ErrClosed
+		}
+		switch {
+		case w.committing && (w.unsyncedBytes+w.inflightBytes >= limit || w.mayRollLocked(need)):
+			w.commitIdle.Wait()
+		case !w.committing && w.unsyncedBytes >= limit:
+			if err := w.commitLocked(); err != nil {
+				return err
+			}
+		default:
+			return nil
+		}
+	}
+}
+
+// mayRollLocked는 쓰다 만 블록에 need바이트를 더해 내보낼 때 세그먼트가 모자랄 수 있는지 본다.
+// 압축 결과를 모르므로 최악 크기로 본다(세그먼트 끝 근처에서만 참이 된다).
+func (w *StreamWriter) mayRollLocked(need int) bool {
+	if w.seg == nil {
+		return false
+	}
+	return !w.seg.hasRoomFor(compressWorstCase(len(w.blockBuf) + need))
 }
 
 // flushBlockLocked는 쓰다 만 블록을 압축해 세그먼트에 쓴다.
@@ -516,6 +603,12 @@ func (w *StreamWriter) flushBlockLocked() error {
 // 쓰다 만 블록은 아직 블록 버퍼에 있으므로, 새 세그먼트의 base_offset은 그 블록의
 // 첫 offset이다. 즉 이전 세그먼트에 들어간 레코드는 전부 그보다 앞이다.
 func (w *StreamWriter) rollSegmentLocked() error {
+	if w.committing {
+		// 호출자가 commit이 끝나기를 기다렸어야 한다(waitForAppendRoomLocked, commitLocked, Rotate).
+		// 여기서 기다리면 쓰다 만 블록을 내보내는 도중에 mu를 놓게 되어 다른 append가 끼어든다.
+		// sync 중인 commit의 세그먼트를 닫는 것보다 실패가 낫다.
+		return fmt.Errorf("journal: 내부 오류 — commit이 sync하는 중에 세그먼트를 전환하려 했다")
+	}
 	// 1. 지금까지 쓴 블록을 지속시키고 색인을 맞춘다. seal 전에 해야 꼬리가
 	//    가리키는 블록이 전부 디스크에 있다.
 	if err := w.seg.sync(); err != nil {
@@ -579,12 +672,25 @@ func (w *StreamWriter) Commit() error {
 	return w.commitLocked()
 }
 
-// commitLocked는 group commit 한 번이다.
+// commitLocked는 group commit 한 번이다. mu를 잡고 부르고, **sync하는 동안 mu를 놓는다.**
+// 돌아오면 mu를 다시 잡은 상태이고, 이 호출 **전에** append한 레코드는 모두 지속되어 head로 공개됐다
+// (Writer.Commit의 계약). 그 사이 다른 고루틴이 append한 레코드는 다음 commit 몫이다.
 //
 // 순서가 명세로 정해져 있다: 블록 쓰기 → fdatasync → .idx 추가 → head 교체
 // (segment-format.md §5, §8). .idx가 .seg보다 앞서가면 안 되고, head는 데이터가
-// 지속된 뒤에 움직여야 한다.
+// 지속된 뒤에 움직여야 한다. 그 순서는 그대로이고, 바뀐 것은 sync를 기다리는 동안 mu를 놓는다는 것뿐이다:
+//
+//  1. mu 안: 앞 commit이 끝나기를 기다린다(commit은 한 번에 하나) → 쓰다 만 블록을 내보낸다 →
+//     공개할 위치(head)와 .idx 항목을 떼어 둔다 → committing을 세운다.
+//  2. mu 밖: 세그먼트 fdatasync → .idx 추가 → head 교체. 이 동안 append는 같은 세그먼트의 **뒤쪽**에
+//     블록을 계속 쓴다. 떼어 둔 head는 그 블록들을 가리키지 않으므로 reader에게 보이지 않는다.
+//  3. mu 안: 공개한 head를 기록하고 committing을 내리고 기다리는 쪽을 깨운다.
+//
+// 세그먼트 전환·Close는 committing이 내려가기를 기다리므로, 2 동안 seg·index를 닫지 않는다.
 func (w *StreamWriter) commitLocked() error {
+	for w.committing {
+		w.commitIdle.Wait()
+	}
 	if err := w.flushBlockLocked(); err != nil {
 		return err
 	}
@@ -596,24 +702,54 @@ func (w *StreamWriter) commitLocked() error {
 	if w.unsyncedBytes == 0 && len(w.pendingIndex) == 0 && w.head.NextOffset == w.nextOffset {
 		return nil // 바뀐 것이 없다
 	}
-	if err := w.seg.sync(); err != nil {
-		return err
-	}
-	if err := w.index.append(w.pendingIndex); err != nil {
-		return err
-	}
-	w.pendingIndex = w.pendingIndex[:0]
 
-	w.head = format.Head{
-		NextOffset:        w.seg.nextOffset,
-		SegmentBaseOffset: w.seg.header.BaseOffset,
-		DataEnd:           uint64(w.seg.dataEnd),
+	// 1. 떼어 두기. 블록을 방금 내보냈으므로 seg.nextOffset == w.nextOffset이다.
+	seg, index := w.seg, w.index
+	head := format.Head{
+		NextOffset:        seg.nextOffset,
+		SegmentBaseOffset: seg.header.BaseOffset,
+		DataEnd:           uint64(seg.dataEnd),
 		UpdatedTimeUS:     w.nowUS(),
 	}
-	if err := w.offsets.writeHead(w.head); err != nil {
+	entries := w.pendingIndex
+	w.pendingIndex = w.syncIndex[:0]
+	w.syncIndex = nil
+	w.inflightBytes = w.unsyncedBytes
+	w.unsyncedBytes = 0
+	w.committing = true
+
+	// 2. sync. seg.sync는 파일 핸들만 쓰고(append의 WriteAt과 같이 불러도 안전하다), index와 head
+	// 파일은 committing 동안 이 commit만 만진다.
+	w.mu.Unlock()
+	indexWritten := false
+	err := seg.sync()
+	if err == nil {
+		err = index.append(entries)
+		indexWritten = err == nil
+	}
+	if err == nil {
+		err = w.offsets.writeHead(head)
+	}
+	w.mu.Lock()
+
+	// 3. 결과 반영.
+	w.committing = false
+	w.commitIdle.Broadcast()
+	if err != nil {
+		// 실패: 다음 commit이 다시 하게 되돌린다(고치기 전과 같은 재시도 의미). .idx를 이미 썼으면
+		// 그 항목은 다시 쓰지 않는다 — 같은 항목이 두 번 들어간다. head만 다음 commit이 다시 쓴다.
+		if !indexWritten {
+			w.pendingIndex = append(entries, w.pendingIndex...)
+		} else {
+			w.syncIndex = entries[:0]
+		}
+		w.unsyncedBytes += w.inflightBytes
+		w.inflightBytes = 0
 		return err
 	}
-	w.unsyncedBytes = 0
+	w.syncIndex = entries[:0]
+	w.inflightBytes = 0
+	w.head = head
 	return nil
 }
 
@@ -632,6 +768,13 @@ func (w *StreamWriter) NextOffset() uint64 {
 func (w *StreamWriter) Rotate() error {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if w.closed {
+		return ErrClosed
+	}
+	// 전환은 sync 중인 commit의 세그먼트를 닫으므로 그 commit이 끝나기를 먼저 기다린다.
+	for w.committing {
+		w.commitIdle.Wait()
+	}
 	if w.closed {
 		return ErrClosed
 	}
@@ -665,6 +808,8 @@ func (w *StreamWriter) Close() error {
 	defer w.mu.Unlock()
 
 	// commitLocked는 closed를 보지 않는다. 마지막 commit이 반드시 돌아야 한다.
+	// 다른 고루틴의 commit이 sync 중이면 commitLocked가 먼저 기다린다. 그 뒤 아래에서 파일을 닫을 때는
+	// mu를 놓지 않으므로 새 commit이 끼어들지 않는다.
 	err := w.commitLocked()
 	if w.index != nil {
 		if cerr := w.index.close(); cerr != nil && err == nil {
@@ -708,6 +853,11 @@ func (w *StreamWriter) loop() {
 			// 볼 수 있게 남긴다(디스크 가득 등은 여기서 먼저 보인다).
 			if err := w.Commit(); err != nil {
 				w.log.Error("group commit 실패", "error", err)
+			}
+		case <-w.commitKick:
+			// append가 commit_bytes를 넘겼다. append 대신 여기서 sync를 기다린다.
+			if err := w.Commit(); err != nil {
+				w.log.Error("group commit(commit_bytes) 실패", "error", err)
 			}
 		case <-retentionTicker.C:
 			if _, err := w.RunRetention(); err != nil {
