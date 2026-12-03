@@ -11,6 +11,7 @@ import {
   MAX_SERIES,
   ProblemView,
   QueryMetaBar,
+  Skeleton,
   StackedHistogram,
 } from '@web/design-system';
 import type { DictionaryMap } from './catalog.ts';
@@ -51,6 +52,9 @@ function formatInterval(ms: number): string {
   return `${Math.round(ms / 86_400_000)}일`;
 }
 
+/** 막대 높이. 결과 표가 화면 대부분을 쓰도록 낮게 둔다(관제형 밀도, J4). */
+const HISTOGRAM_HEIGHT = 72;
+
 const PRESET_VALUE = '__preset__';
 const NONE_VALUE = '__none__';
 
@@ -80,9 +84,21 @@ export function HistogramCard(props: HistogramCardProps) {
   return (
     <Card
       title="히스토그램"
-      hint="막대를 누르면 그 구간, 여러 막대를 끌면 그 기간으로 좁힌다. 빈 구간은 0으로 채운다(서버는 빈 버킷을 보내지 않는다)."
+      unit="건/구간"
+      meta={
+        histogram === null || props.collapsed
+          ? undefined
+          : [
+              `막대 ${histogram.buckets.length}개`,
+              `간격 ${formatInterval(histogram.intervalMs)}`,
+              `합계 ${total === null || total === undefined ? '— (모르는 버킷이 있다)' : total.toLocaleString('ko-KR')}`,
+              ...(effectiveSplit !== null ? [`분할 ${effectiveSplit}`] : []),
+              ...(histogram.hasOther ? [`상위 ${MAX_SERIES - 1}개 밖은 "기타"`] : []),
+              ...(props.seriesLimited ? ['계열 수 상한에 닿아 일부 계열이 빠졌을 수 있다'] : []),
+            ].join(' · ')
+      }
       actions={
-        <div className="ds-row" style={{ gap: 'var(--space-2)' }}>
+        <div className="search-actions">
           <label className="search-inline">
             분할
             <select
@@ -122,22 +138,17 @@ export function HistogramCard(props: HistogramCardProps) {
       ) : (
         <>
           {props.error !== null && <ProblemView error={props.error} />}
-          {props.pending && histogram === null && (
-            <p className="ds-card__hint" role="status">
-              히스토그램을 세는 중…
-            </p>
-          )}
-          {props.meta !== null && <QueryMetaBar meta={props.meta} showRollup />}
+          {props.pending && histogram === null && <Skeleton block label="히스토그램을 세는 중" />}
+          <div className="search-histmeta">
+            {props.meta !== null && <QueryMetaBar meta={props.meta} showRollup />}
+            <span className="search-histmeta__hint">
+              막대를 누르면 그 구간, 끌면 그 기간으로 좁힌다. 빈 구간은 0이다(서버는 빈 버킷을 보내지 않는다).
+            </span>
+          </div>
           {histogram !== null && (
             <>
-              <p className="ds-card__hint" style={{ marginTop: 'var(--space-1)' }}>
-                막대 {histogram.buckets.length}개 · 간격 {formatInterval(histogram.intervalMs)} · 합계{' '}
-                {total === null || total === undefined ? '— (모르는 버킷이 있다)' : total.toLocaleString('ko-KR')}
-                {effectiveSplit !== null && ` · 분할 ${effectiveSplit}`}
-                {histogram.hasOther && ` · 상위 ${MAX_SERIES - 1}개 밖은 "기타"`}
-                {props.seriesLimited && ' · 계열 수 상한에 닿아 일부 계열이 빠졌을 수 있다'}
-              </p>
               <StackedHistogram
+                height={HISTOGRAM_HEIGHT}
                 bars={histogram.buckets}
                 series={histogram.series.map((series) => ({
                   key: series.key,

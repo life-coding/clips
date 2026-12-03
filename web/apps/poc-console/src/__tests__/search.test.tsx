@@ -9,6 +9,9 @@ import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LUCENE_SEARCH_RESPONSE, SEARCH_RESPONSE } from './fixtures.ts';
 import { SearchPage } from '../pages/SearchPage.tsx';
+import { readContext, writeContext } from '../context/console-context.ts';
+import { EMPTY_SCOPE } from '../search/query.ts';
+import { resultRowClass } from '../search/ResultTable.tsx';
 
 interface Recorded {
   readonly method: string;
@@ -545,5 +548,51 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     const cancel = await screen.findByRole('button', { name: '취소' });
     await act(async () => cancel.click());
     expect(screen.getByText(/실행을 취소했다/)).toBeTruthy();
+  });
+});
+
+describe('검색 화면 — J4 (공유 기간·키보드·severity 띠)', () => {
+  it('URL에 상태가 없으면 다른 화면이 고른 기간·범위로 시작한다 (P1)', async () => {
+    const shared = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-01T06:00:00.000Z', field: 'event_time' } as const;
+    writeContext({ timeRange: shared, scope: { ...EMPTY_SCOPE, deviceTypes: [1] } });
+    mockApi();
+    // 범위가 이미 골라져 있어 범위 칩과 범위 단추가 같은 이름이다. openPage 대신 검색 요청을 기다린다.
+    render(<SearchPage />);
+    await waitFor(() => expect(searches().length).toBeGreaterThan(0));
+    expect(searches().at(-1)?.body?.['time_range']).toEqual(shared);
+    expect(lastDsl()).toContain('device_type = "1"');
+  });
+
+  it('검색 상태가 바뀌면 기간·범위를 공유 컨텍스트에 적는다', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: /XTG \/ NGFW/ }).click();
+    });
+    await waitFor(() => expect(readContext()?.scope.deviceTypes).toEqual([1]));
+  });
+
+  it('/ 키로 DSL 칸에 들어가고, Esc로 행 상세를 닫는다', async () => {
+    mockApi();
+    await openPage();
+    fireEvent.keyDown(document.body, { key: '/' });
+    expect(document.activeElement?.tagName).toBe('TEXTAREA');
+
+    await waitFor(() => expect(document.querySelector('.search-results tbody tr')).not.toBeNull());
+    await act(async () => {
+      (document.querySelector('.search-results tbody tr') as HTMLElement).click();
+    });
+    await waitFor(() => expect(document.querySelector('.search-detail')).not.toBeNull());
+    (document.activeElement as HTMLElement | null)?.blur();
+    await act(async () => {
+      fireEvent.keyDown(document.body, { key: 'Escape' });
+    });
+    expect(document.querySelector('.search-detail')).toBeNull();
+  });
+
+  it('severity가 있는 행은 색 띠 클래스를 단다 (배지가 기호·라벨을 함께 그린다)', () => {
+    expect(resultRowClass(5, false)).toBe('search-results__row--sev-critical');
+    expect(resultRowClass(3, true)).toBe('search-results__row--sev-warning search-results__row--selected');
+    expect(resultRowClass(undefined, false)).toBeUndefined();
   });
 });

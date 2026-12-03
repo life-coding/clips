@@ -11,7 +11,7 @@ import { DataTable } from '../DataTable.tsx';
 import { PipelineFlow } from '../PipelineFlow.tsx';
 import { ProblemView } from '../ProblemView.tsx';
 import { QueryMetaBar } from '../QueryMetaBar.tsx';
-import { StatTile } from '../primitives.tsx';
+import { Skeleton, StatTile } from '../primitives.tsx';
 import { StackedHistogram } from '../StackedHistogram.tsx';
 
 afterEach(cleanup);
@@ -23,6 +23,29 @@ describe('StatTile', () => {
     cleanup();
     render(<StatTile label="수신 EPS" value="0" />);
     expect(screen.getByText('0')).toBeTruthy();
+  });
+
+  it('상태는 기호와 라벨로 함께 알리고, 링크는 앱 안의 해시만 그린다', () => {
+    const { container } = render(
+      <StatTile label="저장 지연" value="1,200" tone="warning" toneLabel="적체" delta="평균의 3.0배" href="#/search?s=1" />,
+    );
+    expect(container.querySelector('.ds-tile--warning')).not.toBeNull();
+    expect(screen.getByText('적체')).toBeTruthy();
+    expect(screen.getByText('평균의 3.0배')).toBeTruthy();
+    expect(screen.getByRole('link').getAttribute('href')).toBe('#/search?s=1');
+    cleanup();
+    render(<StatTile label="x" value="1" href="javascript:alert(1)" tone="critical" />);
+    expect(screen.queryByRole('link')).toBeNull();
+    // 라벨 없는 상태는 그리지 않는다(색만으로 알리지 않는다).
+    expect(document.querySelector('.ds-tile--critical')).toBeNull();
+  });
+});
+
+describe('Skeleton', () => {
+  it('불러오는 중임을 보조 기술에 알리고, 줄 수만큼 자리를 그린다', () => {
+    const { container } = render(<Skeleton lines={3} label="결과를 불러오는 중" />);
+    expect(screen.getByRole('status').getAttribute('aria-label')).toBe('결과를 불러오는 중');
+    expect(container.querySelectorAll('.ds-skeleton__line').length).toBe(3);
   });
 });
 
@@ -49,6 +72,37 @@ describe('DataTable', () => {
       />,
     );
     expect(container.querySelector('.ds-nodata')).not.toBeNull();
+  });
+
+  it('숫자 컬럼은 머리줄과 칸 모두 오른쪽 정렬 클래스를 단다', () => {
+    const { container } = render(
+      <DataTable
+        columns={[{ key: 'n', label: 'n', numeric: true }]}
+        rows={[{ key: 'r1', values: { n: 3 } }, { key: 'r2', values: { n: null } }]}
+        empty={<span>없음</span>}
+      />,
+    );
+    expect(container.querySelector('th.th--numeric')).not.toBeNull();
+    expect(container.querySelectorAll('td.td--numeric').length).toBe(2);
+  });
+
+  it('드릴다운 링크는 앱 안의 해시만 그린다', () => {
+    render(
+      <DataTable
+        columns={[{ key: 'a', label: 'a' }]}
+        rows={[
+          { key: 'r1', values: { a: 'x' } },
+          { key: 'r2', values: { a: 'javascript:alert(1)' } },
+          { key: 'r3', values: { a: 'none' } },
+        ]}
+        rowLink={(row) =>
+          row.key === 'r3' ? null : { href: String(row.values['a'] === 'x' ? '#/search?s=1' : row.values['a']), label: '검색' }
+        }
+        empty={<span>없음</span>}
+      />,
+    );
+    const links = screen.getAllByRole('link', { name: '검색' });
+    expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/search?s=1']);
   });
 
   it('행이 없으면 빈 상태를 보여준다', () => {

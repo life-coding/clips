@@ -11,6 +11,7 @@
  */
 import { apiConfig, apiUrl, type ApiConfig } from './config.js';
 import { PIPELINE_STREAM_PATH, type PipelineSnapshot } from './ops-metrics.js';
+import { reportStream } from './connection.js';
 
 export type StreamState =
   /** 아직 첫 스냅샷을 못 받았다. */
@@ -89,6 +90,7 @@ export function subscribePipeline(
       return;
     }
     setState('live');
+    reportStream(true);
     armStallTimer();
     handlers.onSnapshot(snapshot);
   });
@@ -97,6 +99,7 @@ export function subscribePipeline(
     if (closed) return;
     // EventSource는 스스로 재연결한다. 그동안 화면은 "데이터 없음"이어야 한다.
     setState('disconnected');
+    reportStream(false);
   };
 
   handlers.onState('connecting');

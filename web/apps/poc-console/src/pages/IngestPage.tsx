@@ -168,23 +168,20 @@ export function IngestPage() {
 
   const current = command.data ?? loadgen.data;
 
+  // 12열 그리드(J4): 위 줄은 부하 제어 | 단계도, 아래 줄은 리스너 | 장비 매핑. 1600 아래에서는 한 줄씩.
   return (
-    <>
+    <div className="ds-g12">
       <LoadgenPanel
         state={current}
         pending={command.pending}
         onSend={sendCommand}
         snapshot={snapshot}
       />
-      {loadgen.error !== null && <ProblemView error={loadgen.error} />}
-      {command.error !== null && <ProblemView error={command.error} />}
-
-      <Card
-        title="부하가 파이프라인에 어떻게 들어가는지"
-        hint={`같은 단계도를 모니터링 화면과 함께 본다. 스트림 상태: ${streamState}`}
-      >
+      <Card span={5} spanMd={12} title="부하가 파이프라인에 들어가는 모습" unit="events/s" meta={`스트림: ${streamState}`}>
         <PipelineFlow snapshot={snapshot} />
       </Card>
+      {loadgen.error !== null && <div className="ds-span-12"><ProblemView error={loadgen.error} /></div>}
+      {command.error !== null && <div className="ds-span-12"><ProblemView error={command.error} /></div>}
 
       <ListenerPanel
         listeners={listeners.data?.listeners ?? []}
@@ -201,12 +198,11 @@ export function IngestPage() {
         }}
         pending={addListener.pending || removeListener.pending}
       />
-      {listeners.error !== null && <ProblemView error={listeners.error} />}
-      {addListener.error !== null && <ProblemView error={addListener.error} />}
-      {removeListener.error !== null && <ProblemView error={removeListener.error} />}
-
       <DeviceMappingPanel snapshot={snapshot} />
-    </>
+      {listeners.error !== null && <div className="ds-span-12"><ProblemView error={listeners.error} /></div>}
+      {addListener.error !== null && <div className="ds-span-12"><ProblemView error={addListener.error} /></div>}
+      {removeListener.error !== null && <div className="ds-span-12"><ProblemView error={removeListener.error} /></div>}
+    </div>
   );
 }
 
@@ -255,6 +251,7 @@ function LoadgenPanel({
 
   return (
     <Card
+      span={7}
       title="부하 생성 (loggen 제어)"
       hint="PoC 전용 엔드포인트다. start는 돌고 있으면 설정 변경과 같고, stop은 멱등이다."
       actions={
@@ -266,8 +263,7 @@ function LoadgenPanel({
       }
     >
       <div
-        className="ds-grid"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))' }}
+        className="ds-grid ds-grid--tiles"
       >
         <StatTile
           label="목표 EPS"
@@ -380,12 +376,12 @@ function LoadgenPanel({
       </div>
 
       {formError !== null && (
-        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+        <p className="ds-card__hint ds-text-critical">
           {formError}
         </p>
       )}
       {state?.error != null && (
-        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+        <p className="ds-card__hint ds-text-critical">
           {state.error}
         </p>
       )}
@@ -453,6 +449,7 @@ function ListenerPanel({
 
   return (
     <Card
+      span={7}
       title="수신 리스너"
       hint="목록은 server가 ingest에서 받아온 것이다. 추가·중지는 PoC 전용 엔드포인트다."
       actions={
@@ -594,12 +591,13 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
 
   return (
     <Card
+      span={5}
+      spanMd={12}
       title="장비 매핑"
       hint="v0 명세에는 '출발지 IP → 장비·모듈 인식 결과' 목록과 격리 목록 조회가 없다. 아래는 명세가 주는 집계와 개수뿐이다."
     >
       <div
-        className="ds-grid"
-        style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}
+        className="ds-grid ds-grid--tiles"
       >
         <StatTile
           label="미등록 장비 수"
@@ -614,7 +612,7 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
         <StatTile label="일부만 매핑(누적)" value={formatNumber(ingest?.parse_partial_total)} />
       </div>
 
-      <h3 style={{ fontSize: 12, marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+      <h3 className="ds-section-title">
         인식된 장비 종류 × 모듈 (상위 {ingest?.top_n_limit ?? NO_DATA}개)
       </h3>
       <DataTable

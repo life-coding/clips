@@ -7,6 +7,7 @@ export * from './config.js';
 export * from './engines.js';
 export * from './problem.js';
 export * from './http.js';
+export * from './connection.js';
 export * from './data-query.js';
 export * from './ops-metrics.js';
 export * from './pipeline-stream.js';

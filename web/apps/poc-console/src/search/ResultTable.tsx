@@ -8,7 +8,7 @@
  */
 import type { FieldDescriptor, LogRow } from '@web/api-client';
 import { Button, sanitizeCell } from '@web/design-system';
-import type { DictionaryMap } from './catalog.ts';
+import { severityTone, type DictionaryMap } from './catalog.ts';
 import { FieldValue } from './FieldValue.tsx';
 import type { ChipValue } from './query.ts';
 
@@ -20,6 +20,17 @@ export interface ResultTableProps {
   /** 고른 행의 위치. */
   readonly selected: number | null;
   readonly onSelect: (index: number | null) => void;
+}
+
+/**
+ * 행 클래스. severity가 있으면 왼쪽 색 띠(§3.7)를 단다 — 칸 안의 배지와 같은 색 규칙(severityTone)이고,
+ * 배지가 기호·라벨을 함께 그리므로 색만으로 뜻을 전하지 않는다. 결과 열에 severity가 없어도 띠는 보인다.
+ */
+export function resultRowClass(severity: unknown, selected: boolean): string | undefined {
+  const classes: string[] = [];
+  if (severity !== undefined && severity !== null) classes.push(`search-results__row--sev-${severityTone(severity)}`);
+  if (selected) classes.push('search-results__row--selected');
+  return classes.length === 0 ? undefined : classes.join(' ');
 }
 
 export function ResultTable({
@@ -47,7 +58,7 @@ export function ResultTable({
             <tr
               // 행 식별자가 명세에 없다. 같은 페이지 안에서는 순서가 안정적이다.
               key={index}
-              className={index === selected ? 'search-results__row--selected' : undefined}
+              className={resultRowClass(row.fields['severity'], index === selected)}
               aria-selected={index === selected}
               tabIndex={0}
               onClick={() => onSelect(index === selected ? null : index)}

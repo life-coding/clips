@@ -13,28 +13,42 @@ export interface CardProps {
   readonly title?: string;
   /** 제목 아래 한 줄 설명. 왜 이 값을 보여주는지 적는 자리다. */
   readonly hint?: string;
+  /** 패널 값의 단위(예: "events/s"). 제목 옆에 작게 적는다. */
+  readonly unit?: string;
+  /** 갱신 시각 등 머리줄 오른쪽의 작은 메타 글자. */
+  readonly meta?: ReactNode;
+  /** 머리줄 오른쪽 끝의 동작 버튼 자리. */
   readonly actions?: ReactNode;
+  /** 12열 그리드에서 차지할 칸 수(`ds-g12` 안에서만 의미가 있다). */
+  readonly span?: 3 | 4 | 5 | 6 | 7 | 8 | 9 | 12;
+  /** 1600px 아래(1440 노트북)에서 차지할 칸 수. 없으면 tokens.css의 기본 재배치를 따른다. */
+  readonly spanMd?: 4 | 5 | 6 | 7 | 8 | 12;
   readonly children: ReactNode;
 }
 
-export function Card({ title, hint, actions, children }: CardProps) {
+/**
+ * 표준 패널(J4). 모든 화면이 같은 머리줄 문법을 쓴다: 제목 · 단위 · (메타) · 동작.
+ * 패널 유형(KPI 타일·차트·표·목록)이 달라도 머리줄은 같다 — 화면을 옮겨도 읽는 법이 같게.
+ */
+export function Card({ title, hint, unit, meta, actions, span, spanMd, children }: CardProps) {
+  const hasHead = title !== undefined || actions !== undefined || meta !== undefined;
+  const classes = ['ds-card'];
+  if (span !== undefined) classes.push(`ds-span-${span}`);
+  if (spanMd !== undefined) classes.push(`ds-span-md-${spanMd}`);
   return (
-    <section className="ds-card">
-      {(title !== undefined || actions !== undefined) && (
-        <header
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-            gap: 'var(--space-3)',
-          }}
-        >
+    <section className={classes.join(' ')}>
+      {hasHead && (
+        <header className="ds-card__head">
           {title !== undefined && <h2 className="ds-card__title">{title}</h2>}
-          {actions}
+          {unit !== undefined && <span className="ds-card__unit">{unit}</span>}
+          {meta !== undefined && <span className="ds-card__meta">{meta}</span>}
+          {actions !== undefined && <span className="ds-card__actions">{actions}</span>}
         </header>
       )}
-      {hint !== undefined && <p className="ds-card__hint">{hint}</p>}
-      {children}
+      <div className="ds-card__body">
+        {hint !== undefined && <p className="ds-card__hint">{hint}</p>}
+        {children}
+      </div>
     </section>
   );
 }
@@ -66,18 +80,60 @@ export interface StatTileProps {
    */
   readonly value: string | null;
   readonly hint?: string;
+  /**
+   * 상태. `neutral`이 아니면 기호와 라벨(`toneLabel`)을 함께 그린다 — 색만으로 알리지 않는다.
+   * 테두리 왼쪽 막대도 같은 색으로 칠한다.
+   */
+  readonly tone?: StatusTone;
+  /** tone이 있을 때 함께 적는 글자(예: "적체"). 비우면 기호만 그리지 않도록 tone을 무시한다. */
+  readonly toneLabel?: string;
+  /** 평소 대비 편차 같은 보조 수치(예: "5분 평균의 3.2배"). 값 아래에 작게 적는다. */
+  readonly delta?: string;
+  /** KPI 타일(숫자 단계 중 가장 큼). 화면 맨 위 KPI 줄에만 쓴다. */
+  readonly kpi?: boolean;
+  /** 숫자의 근거로 내려가는 링크(P2). 같은 앱 안의 해시(`#`로 시작)만 받는다. */
+  readonly href?: string;
+  /** 링크 이름. 없으면 라벨을 쓴다. */
+  readonly hrefLabel?: string;
   readonly children?: ReactNode;
 }
 
-export function StatTile({ label, value, hint, children }: StatTileProps) {
+export function StatTile({
+  label,
+  value,
+  hint,
+  tone = 'neutral',
+  toneLabel,
+  delta,
+  kpi = false,
+  href,
+  hrefLabel,
+  children,
+}: StatTileProps) {
   const missing = value === null || value === NO_DATA;
+  const shownTone = toneLabel === undefined ? 'neutral' : tone;
+  const link = href !== undefined && href.startsWith('#') ? href : undefined;
   return (
-    <div className="ds-tile">
-      <span className="ds-tile__label">{label}</span>
+    <div className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}`}>
+      <span className="ds-tile__head">
+        <span className="ds-tile__label">{label}</span>
+        {shownTone !== 'neutral' && toneLabel !== undefined && (
+          <span className={`ds-badge ds-badge--${shownTone} ds-tile__tone`}>
+            <span className="ds-badge__dot" aria-hidden="true" />
+            {toneLabel}
+          </span>
+        )}
+      </span>
       <span className={missing ? 'ds-tile__value ds-tile__value--nodata' : 'ds-tile__value'}>
         {missing ? '데이터 없음' : value}
       </span>
+      {delta !== undefined && !missing && <span className="ds-tile__delta">{delta}</span>}
       {hint !== undefined && <span className="ds-tile__hint">{hint}</span>}
+      {link !== undefined && (
+        <a className="ds-tile__link" href={link}>
+          {hrefLabel ?? `${label} 근거 로그 보기`}
+        </a>
+      )}
       {children}
     </div>
   );
@@ -183,5 +239,66 @@ export function NoData({ reason }: { readonly reason?: string }) {
     <span className="ds-nodata" title={reason}>
       데이터 없음
     </span>
+  );
+}
+
+export interface SkeletonProps {
+  /** 자리 줄 수. 결과 모양과 비슷하게 둔다(표면 행 수, 차트면 1). */
+  readonly lines?: number;
+  /** 보조 기술이 읽는 문장. 무엇을 기다리는지 적는다. */
+  readonly label: string;
+  /** 차트 자리처럼 높은 블록 하나로 그린다. */
+  readonly block?: boolean;
+}
+
+/**
+ * 불러오는 중의 자리. 빈 화면이나 "실행 중" 글자만 두면 레이아웃이 결과가 올 때 튄다.
+ * 움직임은 느린 명암 변화 하나이고, `prefers-reduced-motion`이면 멈춘다(tokens.css).
+ */
+export function Skeleton({ lines = 3, label, block = false }: SkeletonProps) {
+  return (
+    <div className="ds-skeleton" role="status" aria-label={label} aria-busy="true">
+      {block ? (
+        <span className="ds-skeleton__line ds-skeleton__line--block" />
+      ) : (
+        Array.from({ length: lines }, (_, at) => <span key={at} className="ds-skeleton__line" />)
+      )}
+    </div>
+  );
+}
+
+export interface MetricItem {
+  readonly label: string;
+  /** `null`이면 "데이터 없음"(0이 아니다). */
+  readonly value: string | null;
+  /** 보조 설명(툴팁). */
+  readonly hint?: string;
+  /** 문제가 있을 때만 준다. 기호와 라벨이 함께 그려진다. */
+  readonly tone?: Exclude<StatusTone, 'neutral' | 'good'>;
+  readonly toneLabel?: string;
+}
+
+/**
+ * 촘촘한 지표 목록(라벨 | 값). 타일 여러 개보다 자리를 덜 쓰면서 정렬선이 맞는다(관제형 밀도, J4).
+ * 값은 오른쪽 정렬·tabular-nums라서 자릿수가 세로로 맞는다.
+ */
+export function MetricList({ items }: { readonly items: readonly MetricItem[] }) {
+  return (
+    <dl className="ds-metrics">
+      {items.map((item) => {
+        const missing = item.value === null || item.value === NO_DATA;
+        return (
+          <div key={item.label} className="ds-metrics__row" title={item.hint}>
+            <dt>{item.label}</dt>
+            <dd className={missing ? 'ds-metrics__value ds-nodata' : 'ds-metrics__value'}>
+              {item.tone !== undefined && item.toneLabel !== undefined && (
+                <StatusBadge tone={item.tone} label={item.toneLabel} />
+              )}
+              {missing ? '데이터 없음' : item.value}
+            </dd>
+          </div>
+        );
+      })}
+    </dl>
   );
 }

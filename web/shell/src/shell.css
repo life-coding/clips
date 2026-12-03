@@ -1,0 +1,275 @@
+/*
+ * 콘솔 틀(사이드 내비·머리말·본문)의 외형과 배치. 값은 design-system/tokens.css의 토큰만 쓴다.
+ *
+ * 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 사이드 내비를 위쪽 띠로 접는다.
+ * 벽걸이 모드(`html[data-wall]`)는 사이드 내비를 숨기고 글자를 키운다(WallMode.ts).
+ */
+
+.shell {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+}
+
+.shell__skip {
+  position: absolute;
+  left: var(--space-3);
+  top: -40px;
+  z-index: 100;
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-sm);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.shell__skip:focus {
+  top: var(--space-3);
+}
+
+/* --- 사이드 내비 --- */
+
+.shell__side {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-2);
+  border-right: 1px solid var(--border-hairline);
+  background: var(--surface-sunken);
+}
+
+.shell__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  height: 32px;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* 브랜드 앞 작은 표식. 강조색 하나를 여기서도 같이 쓴다. */
+.shell__brand::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.shell__nav {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.shell__navitem {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px var(--space-2);
+  border-radius: var(--radius-sm);
+  color: var(--text-secondary);
+  text-decoration: none;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.shell__navitem:hover {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.shell__navlabel {
+  font-size: var(--font-size-md);
+  font-weight: 500;
+}
+
+.shell__navdesc {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 지금 화면은 배경·글자 굵기·왼쪽 막대로 함께 알린다. 색만으로 알리지 않는다. */
+.shell__navitem[aria-current='page'] {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.shell__navitem[aria-current='page'] .shell__navlabel {
+  font-weight: 600;
+}
+
+.shell__navitem[aria-current='page']::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.shell__sidefoot {
+  margin-top: auto;
+  padding: 0 var(--space-2);
+}
+
+.shell__target {
+  display: block;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+/* --- 머리말·본문 --- */
+
+.shell__body {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell__header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--header-height);
+  padding: var(--space-1) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  /* 내용이 아래로 스크롤될 때 머리말이 떠 보이지 않게 페이지와 같은 표면을 쓴다. */
+  background: var(--surface-page);
+}
+
+.shell__title {
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.shell__title:focus {
+  outline: none;
+}
+
+.shell__title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.shell__context {
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell__pagetools,
+.shell__pagetools-inline {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+}
+
+.shell__pagetools {
+  margin-left: auto;
+}
+
+.shell__pagetools:not(:empty) + .shell__tools {
+  margin-left: var(--space-3);
+  padding-left: var(--space-3);
+  border-left: 1px solid var(--border-hairline);
+}
+
+.shell__pagetools:empty {
+  display: none;
+}
+
+.shell__tools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.shell__main {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: var(--space-2);
+  width: 100%;
+  max-width: var(--content-max-width);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+.shell__main:focus {
+  outline: none;
+}
+
+/* --- 좁은 화면: 사이드 내비를 위쪽 띠로 --- */
+
+@media (max-width: 1100px) {
+  .shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .shell__side {
+    position: static;
+    height: auto;
+    flex-direction: row;
+    align-items: center;
+    padding: var(--space-2) var(--space-4);
+    border-right: 0;
+    border-bottom: 1px solid var(--border-hairline);
+  }
+
+  .shell__nav {
+    flex-direction: row;
+  }
+
+  .shell__navdesc,
+  .shell__sidefoot {
+    display: none;
+  }
+}
+
+/* --- 벽걸이 모드 --- */
+
+:root[data-wall='on'] .shell {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-wall='on'] .shell__side,
+:root[data-wall='on'] .shell__context {
+  display: none;
+}
+
+:root[data-wall='on'] .shell__main {
+  max-width: none;
+}
+
+/* 멀리서 읽히게 KPI 숫자와 본문을 한 단계 키운다. */
+:root[data-wall='on'] {
+  --font-size-kpi: 30px;
+  --font-size-num: 18px;
+  --font-size-base: 14px;
+  --font-size-sm: 13px;
+}

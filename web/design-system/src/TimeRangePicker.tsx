@@ -57,8 +57,8 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
   const invalid = Date.parse(value.from) >= Date.parse(value.to);
 
   return (
-    <div className="ds-row">
-      <div className="ds-row" style={{ gap: 'var(--space-1)' }}>
+    <div className="ds-row ds-range">
+      <div className="ds-range__quick" role="group" aria-label="빠른 기간">
         {QUICK_RANGES.map((quick) => (
           <Button
             key={quick.label}
@@ -93,9 +93,10 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
         />
       </Field>
       {showField && (
-        <Field label="기준 시각" hint="event_time은 장비 시각, recv_time은 수신 시각">
+        <Field label="기준 시각">
           <select
             className="ds-select"
+            title="event_time은 장비 시각, recv_time은 수신 시각"
             value={value.field ?? 'event_time'}
             onChange={(event) =>
               onChange({
@@ -109,10 +110,10 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
           </select>
         </Field>
       )}
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'center' }}>
+      <div className="ds-range-note">
         <div>UTC [{value.from}, {value.to})</div>
         {invalid && (
-          <div style={{ color: 'var(--status-critical)' }}>
+          <div className="ds-text-critical">
             from이 to보다 늦거나 같다. 서버가 거절한다.
           </div>
         )}

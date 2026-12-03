@@ -21,6 +21,9 @@ import {
 import { MonitorPage } from '../pages/MonitorPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
 import { IngestPage } from '../pages/IngestPage.tsx';
+import { readContext, writeContext } from '../context/console-context.ts';
+import { EMPTY_SCOPE } from '../search/query.ts';
+import { hashQuery, parseState } from '../search/state.ts';
 
 interface RouteHandler {
   readonly test: (url: string, method: string) => boolean;
@@ -292,5 +295,95 @@ describe('수신·부하 화면', () => {
     expect(
       screen.getByText(/출발지 IP → 장비·모듈 인식 결과' 목록과 격리 목록 조회가 없다/),
     ).toBeTruthy();
+  });
+});
+
+describe('J4 — 모니터링 위계·드릴다운·벽걸이', () => {
+  async function openMonitor(snapshot: PipelineSnapshot): Promise<void> {
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
+    render(<MonitorPage />);
+    await act(async () => {
+      FakeEventSource.latest()?.emit('snapshot', snapshot);
+    });
+    await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+  }
+
+  it('KPI와 장비 종류·모듈 분포에서 같은 조건의 검색 화면으로 내려간다 (P2)', async () => {
+    await openMonitor(SNAPSHOT);
+    const kpi = parseState(hashQuery(screen.getByRole('link', { name: '최근 15분 로그 보기' }).getAttribute('href') ?? ''));
+    expect(kpi).not.toBeNull();
+    expect(Date.parse(kpi?.timeRange.to ?? '') - Date.parse(kpi?.timeRange.from ?? '')).toBe(900_000);
+
+    const links = screen.getAllByRole('link', { name: '로그' });
+    expect(links.length).toBeGreaterThan(0);
+    const scopes = links.map((link) => parseState(hashQuery(link.getAttribute('href') ?? ''))?.scope);
+    // 행마다 장비 종류 하나 또는 모듈 하나를 범위로 싣는다.
+    for (const scope of scopes) {
+      expect((scope?.deviceTypes.length ?? 0) + (scope?.modules.length ?? 0)).toBe(1);
+    }
+  });
+
+  it('역압이 걸리면 이상 신호 목록 맨 위에 "장애"로 올린다 (나쁜 것이 위로)', async () => {
+    await openMonitor(BLOCKED_SNAPSHOT);
+    const first = document.querySelector('.mon-signals li');
+    expect(first?.textContent).toContain('장애');
+    expect(first?.textContent).toMatch(/역압/);
+  });
+
+  it('벽걸이 모드는 html에 표시를 켜고 끈다', async () => {
+    await openMonitor(SNAPSHOT);
+    await act(async () => {
+      screen.getByRole('button', { name: '벽걸이 모드' }).click();
+    });
+    expect(document.documentElement.dataset['wall']).toBe('on');
+    await act(async () => {
+      screen.getByRole('button', { name: '벽걸이 모드 끄기' }).click();
+    });
+    expect(document.documentElement.dataset['wall']).toBeUndefined();
+  });
+});
+
+describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
+  const statsOnly = [route('/api/v1/stats/query', 'POST', () => STATS_RESPONSE)];
+
+  it('결과 행에서 차원 값을 조건으로 싣고 같은 기간의 검색으로 내려간다', async () => {
+    mockFetch(statsOnly);
+    render(<StatsPage />);
+    await act(async () => {
+      screen.getByText('집계 실행').click();
+    });
+    await waitFor(() => expect(screen.getByText('203.0.113.45')).toBeTruthy());
+    const link = screen.getAllByRole('link', { name: '근거 로그' })[0];
+    const state = parseState(hashQuery(link?.getAttribute('href') ?? ''));
+    expect(state?.chips.map((chip) => [chip.field, chip.value])).toEqual([['src_ip', '203.0.113.45']]);
+    expect(state?.timeRange).toEqual(readContext()?.timeRange);
+  });
+
+  it('입력 칸에서 Enter로 집계를 실행한다', async () => {
+    mockFetch(statsOnly);
+    render(<StatsPage />);
+    const field = screen.getByLabelText('기준 필드');
+    await act(async () => {
+      fireEvent.submit(field.closest('form') as HTMLFormElement);
+    });
+    await waitFor(() => expect(screen.getByText('203.0.113.45')).toBeTruthy());
+  });
+
+  it('다른 화면이 고른 기간으로 시작한다 (P1)', async () => {
+    const shared = { from: '2026-12-01T00:00:00.000Z', to: '2026-12-02T00:00:00.000Z', field: 'event_time' } as const;
+    writeContext({ timeRange: shared, scope: EMPTY_SCOPE });
+    let sent: unknown = null;
+    mockFetch([
+      route('/api/v1/stats/query', 'POST', (body) => {
+        sent = body;
+        return STATS_RESPONSE;
+      }),
+    ]);
+    render(<StatsPage />);
+    await act(async () => {
+      screen.getByText('집계 실행').click();
+    });
+    await waitFor(() => expect(sent).not.toBeNull());
+    expect((sent as { time_range: unknown }).time_range).toEqual(shared);
   });
 });
