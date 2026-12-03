@@ -20,6 +20,8 @@ var openapiFiles = []string{
 	"ingest.yaml",
 	// S2: 저장소 프로세스의 내부 조회 API (원격 QueryEngine)
 	"remote-query.yaml",
+	// J5: 로그 유형 등록(수신 설정) API 초안
+	"log-onboarding.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -42,6 +44,17 @@ var requiredPaths = map[string][]string{
 		"/internal/query/aggregate",
 		"/internal/query/count",
 		"/internal/query/engine",
+	},
+	"log-onboarding.yaml": {
+		"/api/v1/ingest/candidates",
+		"/api/v1/ingest/candidates/{candidateId}/samples",
+		"/api/v1/ingest/candidates/{candidateId}/suggestion",
+		"/api/v1/ingest/ocsf/classes",
+		"/api/v1/ingest/log-types",
+		"/api/v1/ingest/log-types/{logTypeId}/draft",
+		"/api/v1/ingest/log-types/{logTypeId}/versions",
+		"/api/v1/ingest/mapping-preview",
+		"/api/v1/ingest/log-types/{logTypeId}/activations",
 	},
 	"ops-metrics.yaml": {
 		"/internal/metrics",
