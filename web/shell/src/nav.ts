@@ -56,8 +56,7 @@ export const NAV_SECTIONS: readonly NavSection[] = [
     icon: 'inbox',
     screens: [
       { path: '/ingest', label: '리스너·수신 현황', icon: 'radio' },
-      // TODO(J5): 로그 등록(OCSF 매핑) 화면을 붙이면 enabled를 지운다.
-      { path: '/ingest/onboarding', label: '로그 등록', icon: 'list-plus', enabled: false },
+      { path: '/ingest/onboarding', label: '로그 등록', icon: 'list-plus' },
     ],
   },
 ];

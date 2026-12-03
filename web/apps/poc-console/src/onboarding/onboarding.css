@@ -1,0 +1,248 @@
+/*
+ * 로그 유형 등록 화면 (J5). 토큰은 design-system/tokens.css의 것만 쓴다(J4 디자인 원칙).
+ * 색은 상태·확신도에만: 확신도 낮은 줄·오류 줄의 왼쪽 막대와 배지. 평소 줄은 무채색.
+ */
+
+.ob-toolbar {
+  gap: var(--space-2);
+  align-items: center;
+}
+
+.ob-meta {
+  font-size: var(--font-size-sm);
+}
+
+.ob-mono {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+}
+
+.ob-ellipsis {
+  max-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-raw {
+  width: 100%;
+}
+
+.ob-nowrap {
+  white-space: nowrap;
+}
+
+.ob-actions {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+  white-space: nowrap;
+}
+
+.ob-scroll {
+  max-height: 320px;
+}
+
+/* 도움말 아이콘: 임시(J6의 HelpTip으로 바뀐다). 글자 크기의 작은 버튼, focus 링은 늘 보인다. */
+.ob-help {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: help;
+  font-size: var(--font-size-sm);
+  line-height: 1;
+  padding: 0 var(--space-1);
+}
+
+.ob-help:hover,
+.ob-help:focus-visible {
+  color: var(--accent);
+}
+
+.ob-help:focus-visible,
+.ob-icon-button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.ob-icon-button {
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0 var(--space-1);
+}
+
+.ob-chip {
+  display: inline-block;
+  padding: 0 var(--space-1);
+  margin-left: var(--space-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.ob-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.ob-input--sm {
+  width: 120px;
+}
+
+.ob-input--md {
+  width: 200px;
+}
+
+.ob-input--error {
+  border-color: var(--status-critical);
+}
+
+/* 머리줄: class · 출처 · 식별 규칙 한 줄씩 */
+.ob-header {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ob-group {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.ob-group > legend {
+  float: left;
+  width: 120px;
+  font-size: var(--font-size-xs);
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.ob-condition {
+  display: inline-flex;
+  gap: var(--space-1);
+  align-items: center;
+}
+
+.ob-issues {
+  margin: var(--space-1) 0 0;
+  padding-left: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+/* 필드 매핑 줄 */
+.ob-fields {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  max-height: 560px;
+  overflow: auto;
+}
+
+.ob-field {
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid transparent;
+  border-radius: var(--radius-sm);
+  padding: var(--space-1) var(--space-2);
+}
+
+/* 확신도 낮은 제안: 막대 + "확인 필요" 배지(색만으로 알리지 않는다). */
+.ob-field--low {
+  border-left-color: var(--status-serious);
+}
+
+.ob-field--error {
+  border-left-color: var(--status-critical);
+}
+
+.ob-field__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ob-field__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-field__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+  margin-top: var(--space-1);
+}
+
+/* 원본 필드·결과: 이름 | 값 두 열 */
+.ob-kv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2px var(--space-2);
+  margin: 0;
+  max-height: 560px;
+  overflow: auto;
+}
+
+.ob-kv > div {
+  display: contents;
+}
+
+.ob-kv dt,
+.ob-kv dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ob-kv dt {
+  color: var(--text-secondary);
+}
+
+.ob-summary {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: var(--panel-gap);
+  margin-bottom: var(--space-2);
+}
+
+.ob-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ob-history {
+  list-style: none;
+  margin: var(--space-2) 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+}
+
+.ob-history li {
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
+}
+
+/* 미리보기 결과는 200건까지 온다. 패널 안에서 스크롤해 아래 저장·적용이 밀려나지 않게. */
+.ob-scroll-lg > .ds-table-wrap {
+  max-height: 420px;
+}

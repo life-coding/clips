@@ -1,0 +1,194 @@
+/**
+ * 로그 유형 등록 화면의 순수 로직: 스트림 버퍼, 샘플 고르기 상한, 매핑 편집, 해시 상태.
+ *
+ * 화면(React)과 떼어 둔 이유는 테스트다 — 상한과 편집 규칙을 DOM 없이 고정한다.
+ * 원본은 **적대적 입력**이다. 여기서는 글자로만 다루고, 화면도 HTML로 해석하지 않는다(docs/coding-rules.md §3.2).
+ */
+import {
+  DRAFT_SAMPLE_BYTES_LIMIT,
+  DRAFT_SAMPLE_LIMIT,
+  sampleBytes,
+  type ConfidenceLevel,
+  type FieldMapping,
+  type LogSample,
+  type MappingDocument,
+  type MappingIssue,
+  type OcsfClass,
+  type ScalarValue,
+} from '@web/api-client';
+import type { StatusTone } from '@web/design-system';
+
+/** 후보마다 브라우저가 들고 있는 최근 원본 수(docs/ui/log-onboarding.md §2.1). 화면을 떠나면 사라진다. */
+export const BUFFER_PER_CANDIDATE = 200;
+
+export type StreamBuffer = ReadonlyMap<string, readonly LogSample[]>;
+
+/** 묶음을 후보별 버퍼에 넣는다. 최근 것이 앞이고, 후보당 `BUFFER_PER_CANDIDATE`건을 넘으면 오래된 것을 버린다. */
+export function addToBuffer(buffer: StreamBuffer, events: readonly LogSample[]): StreamBuffer {
+  if (events.length === 0) return buffer;
+  const next = new Map(buffer);
+  for (const event of events) {
+    const key = event.candidate_id ?? '';
+    const current = next.get(key) ?? [];
+    next.set(key, [event, ...current].slice(0, BUFFER_PER_CANDIDATE));
+  }
+  return next;
+}
+
+export type SampleRejection = 'count' | 'bytes';
+
+/**
+ * 샘플을 고르거나 뺀다. 초안 상한(20건·64 KiB, log-onboarding.yaml)을 넘으면 고르지 않고 이유를 돌려준다.
+ * server도 같은 상한으로 413을 내지만, 저장 버튼을 누르기 전에 알리는 편이 낫다.
+ */
+export function toggleSample(
+  selected: readonly LogSample[],
+  sample: LogSample,
+): { readonly selected: readonly LogSample[]; readonly rejected: SampleRejection | null } {
+  if (selected.some((entry) => entry.id === sample.id)) {
+    return { selected: selected.filter((entry) => entry.id !== sample.id), rejected: null };
+  }
+  if (selected.length >= DRAFT_SAMPLE_LIMIT) return { selected, rejected: 'count' };
+  const next = [...selected, sample];
+  if (sampleBytes(next) > DRAFT_SAMPLE_BYTES_LIMIT) return { selected, rejected: 'bytes' };
+  return { selected: next, rejected: null };
+}
+
+/** 미리보기·제안에 보낼 원본: 고른 샘플 먼저, 그다음 버퍼의 최근 원본. 같은 원본을 두 번 넣지 않는다. */
+export function previewSet(selected: readonly LogSample[], buffered: readonly LogSample[], limit: number): LogSample[] {
+  const seen = new Set<string>();
+  const result: LogSample[] = [];
+  for (const sample of [...selected, ...buffered]) {
+    if (result.length >= limit) break;
+    if (seen.has(sample.id)) continue;
+    seen.add(sample.id);
+    result.push(sample);
+  }
+  return result;
+}
+
+// ---------- 매핑 편집 ----------
+
+/** 필드 한 줄을 고친다. 원본 문서를 바꾸지 않는다. */
+export function updateField(mapping: MappingDocument, index: number, patch: Partial<FieldMapping>): MappingDocument {
+  return { ...mapping, fields: mapping.fields.map((field, at) => (at === index ? { ...field, ...patch } : field)) };
+}
+
+/**
+ * 대상 OCSF 경로를 바꾼다. 저장 이름은 카탈로그의 기본값으로 채운다 — 관리자가 직접 고친 이름을 덮지 않도록
+ * 이전 이름이 이전 경로의 기본값일 때만 바꾼다.
+ */
+export function setTargetPath(
+  mapping: MappingDocument,
+  index: number,
+  path: string | null,
+  eventClass: OcsfClass | undefined,
+): MappingDocument {
+  const field = mapping.fields[index];
+  if (field === undefined) return mapping;
+  const defaultOf = (target: string | null | undefined): string | null =>
+    target == null ? null : (eventClass?.attributes.find((attribute) => attribute.path === target)?.flat_name ?? null);
+  const keepName = field.flat_name != null && field.flat_name !== defaultOf(field.target_path);
+  return updateField(mapping, index, {
+    target_path: path,
+    disposition: path === null ? 'unmapped' : 'map',
+    flat_name: keepName ? field.flat_name : defaultOf(path),
+  });
+}
+
+/** 상수 필드 한 줄(예: 고정 severity_id)을 끝에 더한다. */
+export function addConstantField(mapping: MappingDocument): MappingDocument {
+  const constant: FieldMapping = { from: [], disposition: 'map', transform: 'const', target_path: null, flat_name: null, const_value: '' };
+  return { ...mapping, fields: [...mapping.fields, constant] };
+}
+
+export function removeField(mapping: MappingDocument, index: number): MappingDocument {
+  return { ...mapping, fields: mapping.fields.filter((_, at) => at !== index) };
+}
+
+/** `fields[i]`에 걸린 검증 문제. */
+export function issuesFor(issues: readonly MappingIssue[], index: number): MappingIssue[] {
+  const prefix = `/fields/${index}`;
+  return issues.filter((issue) => issue.pointer === prefix || issue.pointer.startsWith(`${prefix}/`));
+}
+
+/** 필드 줄이 아닌 문제(머리줄: class·출처·식별 규칙). */
+export function headerIssues(issues: readonly MappingIssue[]): MappingIssue[] {
+  return issues.filter((issue) => !/^\/fields\/\d+/.test(issue.pointer));
+}
+
+/** `a=1, b=2` ↔ 사전 값. 숫자로 읽히면 숫자로 둔다(action_id 같은 정수 대상). */
+export function parseDictText(text: string): Record<string, ScalarValue> {
+  const result: Record<string, ScalarValue> = {};
+  for (const part of text.split(',')) {
+    const at = part.indexOf('=');
+    if (at <= 0) continue;
+    const key = part.slice(0, at).trim();
+    const raw = part.slice(at + 1).trim();
+    if (key.length === 0) continue;
+    result[key] = /^-?\d+$/.test(raw) ? Number(raw) : raw;
+  }
+  return result;
+}
+
+export function formatDictText(values: FieldMapping['dict_values']): string {
+  if (values == null) return '';
+  return Object.entries(values)
+    .map(([key, value]) => `${key}=${String(value)}`)
+    .join(', ');
+}
+
+/** 확신도 단계 → 상태 색. 높음은 색을 쓰지 않는다(J4: 색은 문제가 있을 때만). */
+export function confidenceTone(level: ConfidenceLevel): StatusTone {
+  switch (level) {
+    case 'high':
+      return 'neutral';
+    case 'medium':
+      return 'warning';
+    case 'low':
+      return 'serious';
+    default: {
+      const unreachable: never = level;
+      throw new Error(`모르는 확신도: ${String(unreachable)}`);
+    }
+  }
+}
+
+export const CONFIDENCE_LABELS: Record<ConfidenceLevel, string> = { high: '높음', medium: '보통', low: '확인 필요' };
+
+// ---------- 해시 상태 ----------
+
+/** 명세의 ID 모양. 해시에서 온 값은 검증하고 쓴다(사용자가 고칠 수 있다). */
+const ID = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
+
+export type OnboardingView =
+  | { readonly kind: 'list'; readonly tab: 'candidates' | 'registered' }
+  | { readonly kind: 'candidate'; readonly candidateId: string }
+  | { readonly kind: 'logType'; readonly logTypeId: string };
+
+export const ONBOARDING_PATH = '/ingest/onboarding';
+
+export function readView(hash: string): OnboardingView {
+  const at = hash.indexOf('?');
+  const params = new URLSearchParams(at < 0 ? '' : hash.slice(at + 1));
+  const candidateId = params.get('c');
+  const logTypeId = params.get('t');
+  if (candidateId !== null && ID.test(candidateId)) return { kind: 'candidate', candidateId };
+  if (logTypeId !== null && ID.test(logTypeId)) return { kind: 'logType', logTypeId };
+  return { kind: 'list', tab: params.get('tab') === 'registered' ? 'registered' : 'candidates' };
+}
+
+export function viewHref(view: OnboardingView): string {
+  switch (view.kind) {
+    case 'list':
+      return `#${ONBOARDING_PATH}${view.tab === 'registered' ? '?tab=registered' : ''}`;
+    case 'candidate':
+      return `#${ONBOARDING_PATH}?c=${encodeURIComponent(view.candidateId)}`;
+    case 'logType':
+      return `#${ONBOARDING_PATH}?t=${encodeURIComponent(view.logTypeId)}`;
+    default: {
+      const unreachable: never = view;
+      throw new Error(`모르는 화면: ${JSON.stringify(unreachable)}`);
+    }
+  }
+}
