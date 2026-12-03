@@ -90,6 +90,11 @@ export interface LineChartProps {
   readonly height?: number;
   /** y축 값 서식. 축과 커서 모두에 쓴다. */
   readonly formatValue?: (value: number) => string;
+  /**
+   * 촘촘한 패널용(J4). 범례에 커서 값을 싣지 않고 계열 이름만 한 줄로 둔다 — 값 글자가 범례를 여러 줄로
+   * 늘려 차트보다 커지는 것을 막는다. 범례 자체는 남긴다(색만으로 구분하지 않기 위해).
+   */
+  readonly compact?: boolean;
 }
 
 /**
@@ -98,7 +103,7 @@ export interface LineChartProps {
  * 계열이 2개 이상이면 범례를 켠다(색만으로 구분하지 않기 위해). 1개면 제목이 이름을 말하므로
  * 범례를 두지 않는다.
  */
-export function LineChart({ x, series, height = 140, formatValue }: LineChartProps) {
+export function LineChart({ x, series, height = 140, formatValue, compact = false }: LineChartProps) {
   const holder = useRef<HTMLDivElement | null>(null);
   const chart = useRef<uPlot | null>(null);
   const width = useElementWidth(holder);
@@ -119,7 +124,7 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
         width,
         height,
         // 범례는 계열이 2개 이상일 때만. 색만으로 식별하게 두지 않는다.
-        legend: { show: visible.length > 1, live: true },
+        legend: { show: visible.length > 1, live: !compact },
         cursor: { y: false, drag: { x: false, y: false } },
         axes: [
           { stroke, font, grid: { stroke: grid, width: 1 }, ticks: { stroke: axis } },
@@ -160,7 +165,7 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
     };
     // visible.length와 themeKey가 바뀌면 다시 만든다. 데이터만 바뀌면 아래 effect가 처리한다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [width, height, visible.length, themeKey, formatValue]);
+  }, [width, height, visible.length, themeKey, formatValue, compact]);
 
   useEffect(() => {
     chart.current?.setData(
@@ -168,7 +173,7 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
     );
   }, [x, visible]);
 
-  return <div className="ds-chart" ref={holder} />;
+  return <div className={compact ? 'ds-chart ds-chart--compact' : 'ds-chart'} ref={holder} />;
 }
 
 export interface BarChartProps {

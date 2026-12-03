@@ -72,28 +72,38 @@
   --space-6: 32px;
 
   /* 모양 */
-  --radius-sm: 6px;
-  --radius-md: 10px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
   --radius-pill: 999px;
 
   /* 글꼴 (설치돼 있으면 Pretendard·Inter, 없으면 시스템 글꼴. 외부에서 받지 않는다) */
   --font-sans: 'Pretendard', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo',
     'Malgun Gothic', sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  /* 글자 크기. 본문 최소 12px(sm). xs(11px)는 대문자 라벨·축 라벨에만 쓴다.
+     숫자는 세 단계만: kpi(KPI 타일) > num(패널 안 큰 숫자) > 본문. */
   --font-size-xs: 11px;
   --font-size-sm: 12px;
   --font-size-md: 13px;
-  --font-size-base: 14px;
+  --font-size-base: 13px;
   --font-size-lg: 15px;
-  --font-size-kpi: 26px;
-  --font-weight-kpi: 400;
+  --font-size-num: 16px;
+  --font-size-kpi: 22px;
+  --font-weight-kpi: 500;
   --letter-spacing-label: 0.04em;
 
-  /* 밀도 */
-  --control-height: 30px;
-  --table-row-padding-y: 7px;
-  --table-cell-padding-x: 12px;
-  --header-height: 48px;
+  /* 밀도 (관제형: 1920×1080 한 화면에 담는다). 간격은 space-1·2·3 세 단계만 쓴다. */
+  --control-height: 28px;
+  /* 12px 글자 + 위아래 5px + 선 1px ≈ 29px 행. */
+  --table-row-padding-y: 5px;
+  --table-cell-padding-x: 8px;
+  --panel-pad-x: var(--space-3);
+  --panel-pad-y: var(--space-2);
+  --panel-gap: var(--space-2);
+  --header-height: 40px;
+  --sidebar-width: 184px;
+  /* 1920 벽 모니터에서 표가 끝없이 늘어나지 않게 막는 폭. 벽걸이 모드는 이 상한을 풀어 쓴다. */
+  --content-max-width: 2400px;
 
   /* 움직임 (hover·focus 전환만) */
   --duration-fast: 130ms;
@@ -197,37 +207,136 @@ a {
 /* --- 기본 조각 ---------------------------------------------------------- */
 
 .ds-card {
+  min-width: 0;
   background: var(--surface-1);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: var(--space-4) var(--space-5);
 }
 
+/* 표준 패널 머리줄: 제목 · 단위 · 메타 · 동작. 높이를 고정해 이웃 패널과 정렬선을 맞춘다. */
 .ds-card__head {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: var(--space-3);
-  margin-bottom: var(--space-1);
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: var(--space-1) var(--panel-pad-x);
+  border-bottom: 1px solid var(--border-hairline);
 }
 
 .ds-card__title {
   margin: 0;
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-sm);
   font-weight: 600;
-  letter-spacing: 0.01em;
-  color: var(--text-primary);
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--text-secondary);
+  white-space: nowrap;
+}
+
+.ds-card__unit {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.ds-card__meta {
+  margin-left: auto;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.ds-card__actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-left: auto;
+}
+
+/* 메타가 있으면 메타가 오른쪽으로 밀고, 동작은 그 바로 뒤에 붙는다. */
+.ds-card__meta ~ .ds-card__actions {
+  margin-left: var(--space-2);
+}
+
+.ds-card__body {
+  padding: var(--panel-pad-y) var(--panel-pad-x);
 }
 
 .ds-card__hint {
-  margin: 0 0 var(--space-3);
+  margin: 0 0 var(--space-2);
   font-size: var(--font-size-sm);
   color: var(--text-muted);
 }
 
+/* --- 12열 그리드 ---------------------------------------------------------
+   1920에서는 적힌 칸 수대로, 1600 아래에서는 좁은 패널이 반 폭으로, 1100 아래에서는 한 줄로. */
+
+.ds-g12 {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: var(--panel-gap);
+  align-items: stretch;
+}
+
+.ds-span-3 { grid-column: span 3; }
+.ds-span-4 { grid-column: span 4; }
+.ds-span-5 { grid-column: span 5; }
+.ds-span-6 { grid-column: span 6; }
+.ds-span-7 { grid-column: span 7; }
+.ds-span-8 { grid-column: span 8; }
+.ds-span-9 { grid-column: span 9; }
+.ds-span-12 { grid-column: span 12; }
+
+@media (max-width: 1600px) {
+  .ds-span-3,
+  .ds-span-4,
+  .ds-span-5 { grid-column: span 6; }
+  .ds-span-7,
+  .ds-span-8,
+  .ds-span-9 { grid-column: span 12; }
+
+  /* 패널이 정한 1440용 칸 수(Card spanMd). 기본 재배치보다 뒤에 둬서 이긴다. */
+  .ds-span-md-4 { grid-column: span 4; }
+  .ds-span-md-5 { grid-column: span 5; }
+  .ds-span-md-6 { grid-column: span 6; }
+  .ds-span-md-7 { grid-column: span 7; }
+  .ds-span-md-8 { grid-column: span 8; }
+  .ds-span-md-12 { grid-column: span 12; }
+}
+
+@media (max-width: 1100px) {
+  .ds-g12 > * { grid-column: span 12; }
+}
+
+/* 패널 묶음의 그룹 제목. 얇은 구분선으로 섹션을 나눈다. */
+.ds-group-title {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: 0 0 calc(-1 * var(--space-1));
+  line-height: 14px;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.ds-group-title::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border-hairline);
+}
+
 /* 카드 안 소제목(표 위 이름 등). 카드 제목보다 한 단계 아래. */
 .ds-section-title {
-  margin: var(--space-4) 0 var(--space-2);
+  margin: var(--space-3) 0 var(--space-1);
   font-size: var(--font-size-xs);
   font-weight: 600;
   letter-spacing: var(--letter-spacing-label);
@@ -265,6 +374,21 @@ a {
 .ds-grid {
   display: grid;
   gap: var(--space-3);
+}
+
+/* 통계 타일 줄. 1440에서 6칸, 좁으면 접힌다. */
+.ds-grid--tiles {
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+}
+
+/* 나란히 두 칸(좁으면 한 칸). */
+.ds-grid--halves {
+  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+}
+
+/* 카드 안에서 앞 블록과 띄우는 간격. 인라인 margin 대신 쓴다. */
+.ds-stack-gap {
+  margin-top: var(--space-2);
 }
 
 .ds-field {
@@ -455,7 +579,7 @@ a {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  padding: var(--space-5);
+  padding: var(--space-3);
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--text-muted);
@@ -469,18 +593,108 @@ a {
   color: var(--text-secondary);
 }
 
+/* --- 불러오는 중 ------------------------------------------------------- */
+
+.ds-skeleton {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.ds-skeleton__line {
+  display: block;
+  height: 12px;
+  border-radius: 4px;
+  background: var(--surface-raised);
+  animation: ds-skeleton-pulse 1.6s ease-in-out infinite;
+}
+
+.ds-skeleton__line:nth-child(3n + 2) {
+  width: 82%;
+}
+
+.ds-skeleton__line:nth-child(3n) {
+  width: 64%;
+}
+
+.ds-skeleton__line--block {
+  height: 160px;
+  border-radius: var(--radius-sm);
+}
+
+@keyframes ds-skeleton-pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ds-skeleton__line {
+    animation: none;
+  }
+
+  * {
+    transition-duration: 0ms !important;
+  }
+}
+
 /* --- 통계 타일 ---------------------------------------------------------- */
 
 /* KPI: 라벨은 작고 muted, 숫자는 크고 가볍게. 멀리서 숫자가 먼저 읽히게 한다. */
 .ds-tile {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding: var(--space-3) var(--space-4);
+  gap: 0;
+  padding: var(--space-2) var(--space-3);
   background: var(--surface-sunken);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   min-width: 0;
+}
+
+.ds-tile__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 20px;
+}
+
+/* 상태가 있는 타일은 왼쪽 막대로도 알린다(배지의 기호·라벨과 함께).
+   정상(good)은 막대를 두지 않는다 — 평소에는 무채색이고 문제가 있을 때만 색이 눈에 띄게. */
+.ds-tile--warning {
+  box-shadow: inset 2px 0 0 var(--status-warning);
+}
+.ds-tile--serious {
+  box-shadow: inset 2px 0 0 var(--status-serious);
+}
+.ds-tile--critical {
+  box-shadow: inset 2px 0 0 var(--status-critical);
+}
+
+.ds-tile__tone {
+  font-size: var(--font-size-xs);
+  padding: 0 6px;
+}
+
+.ds-tile__delta {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-tile__link {
+  margin-top: var(--space-1);
+  align-self: flex-start;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  text-decoration: none;
+  border-radius: 4px;
+  transition: color var(--duration-fast) ease;
+}
+
+.ds-tile:hover .ds-tile__link,
+.ds-tile__link:focus-visible {
+  color: var(--accent);
 }
 
 .ds-tile__label {
@@ -492,9 +706,9 @@ a {
 }
 
 .ds-tile__value {
-  font-size: var(--font-size-kpi);
+  font-size: var(--font-size-num);
   font-weight: var(--font-weight-kpi);
-  line-height: 1.2;
+  line-height: 1.35;
   letter-spacing: -0.01em;
   font-variant-numeric: tabular-nums;
   color: var(--text-primary);
@@ -502,14 +716,67 @@ a {
 
 .ds-tile__value--nodata {
   color: var(--text-muted);
-  font-size: 20px;
+  font-size: var(--font-size-md);
   font-weight: 400;
+  line-height: 1.65;
+}
+
+/* KPI 타일: 숫자 단계 중 가장 큰 것. 화면 맨 위 한 줄에만 쓴다. */
+.ds-tile--kpi .ds-tile__value {
+  font-size: var(--font-size-kpi);
+  line-height: 1.25;
+}
+
+.ds-tile--kpi .ds-tile__value--nodata {
+  font-size: var(--font-size-md);
+  line-height: 2.1;
 }
 
 .ds-tile__hint {
   font-size: var(--font-size-xs);
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;
+}
+
+/* --- 지표 목록 (MetricList) ------------------------------------------- */
+
+.ds-metrics {
+  margin: 0;
+  display: grid;
+}
+
+.ds-metrics__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  min-height: 26px;
+  border-bottom: 1px solid var(--grid-line);
+  font-size: var(--font-size-sm);
+}
+
+.ds-metrics__row:last-child {
+  border-bottom: 0;
+}
+
+.ds-metrics__row dt {
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ds-metrics__value {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ds-metrics__value.ds-nodata {
+  font-style: normal;
 }
 
 /* --- 표 ----------------------------------------------------------------- */
@@ -557,9 +824,30 @@ a {
   z-index: 1;
 }
 
-.ds-table td--numeric {
+.ds-table td.td--numeric,
+.ds-table th.th--numeric {
   text-align: right;
   font-variant-numeric: tabular-nums;
+}
+
+.ds-table__linkcell {
+  width: 1%;
+  text-align: right;
+}
+
+/* 드릴다운 링크는 행 hover 때 또렷해진다. 평소에는 눈에 덜 띄게 둔다(표가 링크로 가득 차 보이지 않게). */
+.ds-table__link {
+  color: var(--text-muted);
+  text-decoration: none;
+  font-size: var(--font-size-xs);
+  border-radius: 4px;
+  padding: 1px 4px;
+  transition: color var(--duration-fast) ease;
+}
+
+.ds-table tbody tr:hover .ds-table__link,
+.ds-table__link:focus-visible {
+  color: var(--accent);
 }
 
 .ds-table tbody tr {
@@ -668,6 +956,33 @@ a {
   font-weight: 600;
 }
 
+/* 기간 고르기: 빠른 기간 버튼은 붙인 묶음으로 작게 둔다(한 줄 도구 막대에 들어가게). */
+.ds-range {
+  gap: var(--space-2);
+}
+
+.ds-range__quick {
+  display: inline-flex;
+}
+
+.ds-range__quick > .ds-button {
+  border-radius: 0;
+  padding: 2px 10px;
+  font-weight: 500;
+}
+
+.ds-range__quick > .ds-button + .ds-button {
+  margin-left: -1px;
+}
+
+.ds-range__quick > .ds-button:first-child {
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.ds-range__quick > .ds-button:last-child {
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
 .ds-range-note {
   align-self: center;
   font-size: var(--font-size-xs);
@@ -688,6 +1003,43 @@ a {
 
 .ds-chart .u-legend .u-marker {
   border-radius: 2px;
+}
+
+/* 촘촘한 패널의 범례: 이름만 한 줄. */
+.ds-chart--compact .u-legend {
+  margin-top: 2px;
+  line-height: 1.3;
+}
+
+.ds-chart--compact .u-legend th {
+  font-weight: 400;
+  padding: 0 4px;
+}
+
+.ds-chart--compact .u-legend .u-marker {
+  width: 8px;
+  height: 8px;
+  margin-right: 4px;
+}
+
+/* 패널 안의 표는 패널 가장자리까지 붙인다. 테두리가 두 겹으로 보이지 않게. */
+/* 좌우만 붙이고, 위아래는 표가 본문의 처음·끝일 때만 붙인다(뒤 내용과 겹치지 않게). */
+.ds-card__body > .ds-table-wrap,
+.ds-card__body > div > .ds-table-wrap {
+  border: 0;
+  border-radius: 0;
+  margin: 0 calc(-1 * var(--panel-pad-x));
+  background: transparent;
+}
+
+.ds-card__body > .ds-table-wrap:first-child,
+.ds-card__body > div:first-child > .ds-table-wrap:first-child {
+  margin-top: calc(-1 * var(--panel-pad-y));
+}
+
+.ds-card__body > .ds-table-wrap:last-child,
+.ds-card__body > div:last-child > .ds-table-wrap:last-child {
+  margin-bottom: calc(-1 * var(--panel-pad-y));
 }
 
 /* --- 히스토그램 (StackedHistogram) --------------------------------------- */
@@ -722,14 +1074,15 @@ a {
 .ds-flow {
   display: flex;
   align-items: stretch;
-  gap: var(--space-2);
+  gap: var(--space-1);
   flex-wrap: wrap;
 }
 
 .ds-flow__stage {
-  flex: 1 1 150px;
-  min-width: 150px;
-  padding: var(--space-3) var(--space-4);
+  /* 1440의 7/12 패널(약 690px)에서도 네 단계가 한 줄에 들어가는 최소 폭. */
+  flex: 1 1 120px;
+  min-width: 120px;
+  padding: var(--space-2) var(--space-3);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
@@ -765,7 +1118,7 @@ a {
 }
 
 .ds-flow__eps {
-  font-size: 22px;
+  font-size: var(--font-size-num);
   font-weight: var(--font-weight-kpi);
   line-height: 1.25;
   font-variant-numeric: tabular-nums;

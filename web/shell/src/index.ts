@@ -4,4 +4,7 @@
 export * from './nav.ts';
 export * from './AppShell.tsx';
 export * from './ThemeToggle.tsx';
+export * from './ConnectionBadge.tsx';
+export * from './WallMode.ts';
+export * from './PageTools.tsx';
 export * from './useHashRoute.ts';

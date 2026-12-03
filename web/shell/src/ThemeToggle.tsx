@@ -15,8 +15,21 @@ const STORAGE_KEY = 'console.theme';
 /** 저장된 선택이 없을 때 쓰는 값. */
 const DEFAULT_THEME: Theme = 'dark';
 
+/**
+ * 쓸 수 있는 저장소. 막힌 브라우저나 메서드 없는 전역(`localStorage`가 있어도 쓸 수 없는 Node 25 등)에서는
+ * `null`이다 — 테마 기억 없이 기본값으로 동작한다.
+ */
+function storage(): Storage | null {
+  try {
+    const candidate = globalThis.localStorage;
+    return typeof candidate?.getItem === 'function' ? candidate : null;
+  } catch {
+    return null;
+  }
+}
+
 function readStored(): Theme {
-  const raw = globalThis.localStorage?.getItem(STORAGE_KEY);
+  const raw = storage()?.getItem(STORAGE_KEY);
   return raw === 'light' || raw === 'dark' || raw === 'system' ? raw : DEFAULT_THEME;
 }
 
@@ -39,7 +52,7 @@ export function ThemeToggle() {
     const root = document.documentElement;
     if (theme === 'system') delete root.dataset['theme'];
     else root.dataset['theme'] = theme;
-    globalThis.localStorage?.setItem(STORAGE_KEY, theme);
+    storage()?.setItem(STORAGE_KEY, theme);
   }, [theme]);
 
   return (

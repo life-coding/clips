@@ -7,6 +7,7 @@
  */
 import { apiConfig, apiUrl, type ApiConfig } from './config.js';
 import { ApiError, asProblem } from './problem.js';
+import { reportFailure, reportResponse } from './connection.js';
 
 export interface RequestOptions {
   readonly signal?: AbortSignal;
@@ -53,10 +54,23 @@ async function parse<T>(response: Response, requestId: string): Promise<T> {
   return payload as T;
 }
 
+/** `fetch`를 부르고 결과로 연결 상태를 갱신한다(connection.ts). 실패는 그대로 다시 던진다. */
+async function trackedFetch(url: string, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (cause) {
+    reportFailure(cause);
+    throw cause;
+  }
+  reportResponse(response.status);
+  return response;
+}
+
 export async function getJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const requestId = options.requestId ?? newRequestId();
   const config = options.config ?? apiConfig;
-  const response = await fetch(apiUrl(path, config), {
+  const response = await trackedFetch(apiUrl(path, config), {
     method: 'GET',
     headers: headers(requestId, false),
     credentials: config.credentials,
@@ -73,7 +87,7 @@ export async function sendJson<T>(
 ): Promise<T> {
   const requestId = options.requestId ?? newRequestId();
   const config = options.config ?? apiConfig;
-  const response = await fetch(apiUrl(path, config), {
+  const response = await trackedFetch(apiUrl(path, config), {
     method,
     headers: headers(requestId, body !== undefined),
     credentials: config.credentials,
