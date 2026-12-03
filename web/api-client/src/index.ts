@@ -14,5 +14,8 @@ export * from './pipeline-stream.js';
 export * from './metrics.js';
 export * from './history.js';
 export * from './examples.js';
+export * from './log-onboarding.js';
+export * from './unmatched-stream.js';
 export type { components as DataQueryComponents } from './generated/data-query.js';
 export type { components as OpsMetricsComponents } from './generated/ops-metrics.js';
+export type { components as LogOnboardingComponents } from './generated/log-onboarding.js';

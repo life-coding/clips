@@ -2,7 +2,7 @@
  * 콘솔 아이콘 세트(J6). Lucide(https://lucide.dev, ISC) 아이콘 몇 개의 SVG 모양만 옮겨 왔다.
  * 라이선스 고지는 같은 폴더의 `LICENSE-lucide.txt`에 있다(ISC는 복사본에 고지를 남기라고 요구한다).
  *
- * `lucide-react` 의존성을 들이지 않은 이유: 쓰는 아이콘이 열여덟 개뿐이고, J4가 정한 "새 의존성 없음"을
+ * `lucide-react` 의존성을 들이지 않은 이유: 쓰는 아이콘이 스무 개 남짓이고, J4가 정한 "새 의존성 없음"을
  * 지킬 수 있다. 아이콘을 더 많이 쓰게 되면(단계 2 design-system) 패키지로 바꾼다.
  *
  * 크기·선 두께는 토큰(`--icon-size`, `--icon-size-sm`, `--icon-stroke`)이 정한다 — 메뉴·알림 벨·HelpTip·접기 버튼이
@@ -88,6 +88,12 @@ const SHAPES = {
   user: [<circle key="a" cx="12" cy="8" r="5" />, <path key="b" d="M20 21a8 8 0 0 0-16 0" />],
   clock: [<circle key="a" cx="12" cy="12" r="10" />, <polyline key="b" points="12 6 12 12 16 14" />],
   'arrow-right': [<path key="a" d="M5 12h14" />, <path key="b" d="m12 5 7 7-7 7" />],
+  // J5(로그 등록 화면): 되돌아가기·추가·지우기·일시정지·이어 받기. 모양은 Lucide 원본 그대로.
+  'arrow-left': [<path key="a" d="m12 19-7-7 7-7" />, <path key="b" d="M19 12H5" />],
+  plus: [<path key="a" d="M5 12h14" />, <path key="b" d="M12 5v14" />],
+  x: [<path key="a" d="M18 6 6 18" />, <path key="b" d="m6 6 12 12" />],
+  pause: [<rect key="a" x="14" y="4" width="4" height="16" rx="1" />, <rect key="b" x="6" y="4" width="4" height="16" rx="1" />],
+  play: [<polygon key="a" points="6 3 20 12 6 21 6 3" />],
 } satisfies Record<string, readonly ReactElement[]>;
 
 export type IconName = keyof typeof SHAPES;
