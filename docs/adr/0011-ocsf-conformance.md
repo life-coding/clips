@@ -42,6 +42,8 @@
 | 확장 uid | 공식 확장 레지스트리: 플랫폼 확장 linux 1·win 2·macos 3, 벤더 확장 984~999(998부터 아래로 배정). 등록은 레지스트리 PR | ocsf-schema extensions.md, CONTRIBUTING.md(요약으로만 확인) |
 | 확장 클래스의 `class_uid` 범위 | **확인 필요** — 읽은 문서에서 찾지 못했다 | – |
 | profile | 클래스·객체에 섞어 넣는 속성 묶음. `profiles/<name>.json`, 속성은 dictionary에 있어야 한다. 이벤트의 `metadata.profiles`에 이름을 적는다(확장 profile은 `확장/이름`) | CONTRIBUTING.md, objects/metadata |
+| `metadata` (출처) | 필수 `product`(Product), `version`. 권장 `log_name`(로그 이름), `tenant_uid`. 선택 `event_code`(원천 이벤트 식별자, 예: Windows Event Code), `log_format`, `log_version`, `log_source`, `log_provider`, `original_event_uid` 등. 모두 문자열 | schema.ocsf.io/1.10.0/objects/metadata |
+| `metadata.product` | 필수 없음. 권장 `name`·`uid`(둘 중 하나는 있어야 한다), `vendor_name`, `version`. 선택 `uid_numeric`, `cpe_name`, `feature` 등 | schema.ocsf.io/1.10.0/objects/product |
 | OCSF 스키마 라이선스 | **확인 필요** (사전 스냅샷을 저장소에 넣기 전에 확인) | – |
 
 `categories.json`의 `ocsf_class` 표기 중 "File Activity"(실제 이름 File System Activity), "Device Config State"(폐기), "Admin Activity"(없음)는 위 사실과 맞지 않는다. A6에서 고친다.
@@ -119,6 +121,34 @@
 - OCSF JSON 만들기·풀기는 **HTTP 수신 경계와 forwarder 전송 경계에서만** 한다. 저장·질의 경로에는 OCSF JSON이 없다.
 - 매핑을 넓힌 뒤 수집 성능을 전후 비교한다(I2).
 
+### 8. 로그 유형 식별: `module_id`는 내부 키로 유지
+
+OCSF는 로그 유형을 두 축으로 나타낸다.
+
+| 축 | OCSF 속성 | clips 대응 |
+|---|---|---|
+| **출처** (누가 어떤 로그를 냈나) | `metadata.product.vendor_name`·`metadata.product.name`(·`version`), `metadata.log_name`, `metadata.event_code` | `device_type`(제품) + `module_id`(그 제품의 로그 종류). 전송할 때 사전으로 채운다: `device_type` → `product.vendor_name`·`product.name`, `module_id` → `log_name`(모듈 이름), `event_code`(원천 logId 문자열) |
+| **종류** (무슨 일인가) | `class_uid`, `activity_id`, `type_uid` | §3의 분류 필드. `module_id` → `class_uid`는 다대일(모듈마다 하나), `activity_id`는 이벤트마다 정해진다 |
+
+**결정: `module_id`를 내부 키로 계속 쓴다.** 근거:
+- `module_id`는 "어떤 파서·매핑·`field_id` 블록을 쓸지"를 정하는 **정수 하나**다. ingest는 이 값으로 배열 조회만 한다. OCSF 출처 속성은 모두 자유 문자열이라 유일하다는 보장이 없고, 이벤트마다 문자열 비교가 생긴다.
+- 종류(`class_uid`)는 출처를 구분하지 못한다. 서로 다른 장비의 Network Activity 로그는 칸 구성이 달라 매핑이 달라야 한다.
+- `module_id`는 Journal 헤더(`uint32`, spec/journal/record.proto), 저장소, `field_id` 블록, 사전에 이미 쓰인다. 바꾸면 모든 흐름과 저장 데이터가 영향을 받는다.
+
+공통 필드 `module_id`의 `ocsf_path`는 `metadata.event_code`로 둔다. `device_type`·`module_id` 사전에 `vendor_name`·`product_name`·`log_name` 열을 더하는 일은 A6에 넣는다.
+
+### 9. 화면에서 새 로그 등록: 실행 중 매핑 적용
+
+사용자 요청(2026-12-03): 관리자가 화면에서 새 로그를 OCSF로 등록한다. 흐름은 **미등록 로그 bypass 수신 → 샘플 선택 → 자동 매핑 제안 → 관리자 편집 → 적용**이다. 화면·API 초안은 J5(`docs/log-onboarding-spec`)가 만든다. 여기서는 엔진 쪽 규칙만 정한다.
+
+1. **매핑은 콘텐츠이고, 실행 중에 정수 표로 컴파일한다.** 사용자가 등록한 파서 정의·매핑은 `schema/`의 것과 **같은 형식**이다. 엔진(ingest)은 적용 시점에 이것을 읽어 **불변 표**(칸 번호 → `field_id`, 변환 종류 코드, 사전 표 번호의 정수 배열, 사전은 미리 만든 정수·바이트열 조회 표)로 컴파일한다. 장비 분기는 여전히 없다(ADR-0009).
+2. **생성 코드와 같은 성능.** 이벤트 처리는 표의 배열 인덱스와 변환 종류에 대한 `switch`뿐이다. 이벤트마다 객체·문자열·Map을 만들지 않는다(AGENTS.md §5-6). 할당 없음은 테스트로 지킨다(Go `testing.AllocsPerRun`, Java는 할당률 측정). 같은 컴파일러를 빌드 때도 써서 생성 코드와 실행 중 표의 **결과가 같음**을 골든으로 확인한다(장기적으로 생성 코드를 이 표로 대체할 수 있다 — 미결정 9).
+3. **교체는 배치 경계에서 원자적으로.** 새 표를 다 만든 뒤 참조 하나를 바꾼다(copy-on-write). 배치 하나는 한 버전의 표로만 처리한다. 컴파일이 실패하면 적용을 거부하고 이전 표를 유지한다.
+4. **사용자가 만들 수 있는 것의 한계.** 사용자 등록은 (가) 새 `module_id`와 파서 정의(선언형 4형식만, 플러그인 불가), (나) 칸 → **기존** 공통·카테고리 필드 매핑, (다) 장비 고유 필드와 그 `ocsf_path`까지다. **새 공통·카테고리 필드는 만들 수 없다** — 저장 컬럼·질의·사전이 따라와야 하므로 콘텐츠 팩 릴리스로만 추가한다.
+5. **번호 범위.** 빌드 시 대장(`schema/model/field-ids.json`, `module-id.json`)과 **겹치지 않는 별도 범위**를 사용자 등록에 준다. 사용자 등록 번호는 server의 메타데이터 저장소(ADR-0010)의 대장이 발급하고, 빌드 대장과 같은 규칙(재사용·변경 금지, 폐기는 retired로 남김)을 따른다. 기본안: `module_id`와 `field_id` 모두 `1,000,000,000` 이상(`uint32`), 모듈당 `field_id` 1,000개 블록. 정확한 경계와 테넌트별 범위 여부는 미결정 7.
+6. **버전과 되돌리기.** 등록 매핑은 적용할 때마다 **불변 버전**으로 보관한다. 적용 = 활성 버전 지정, 되돌리기 = 이전 버전 지정이다. 이미 저장된 레코드는 다시 처리하지 않는다(원본이 Journal·아카이브에 있으므로 재처리는 별도 기능). 레코드가 어느 사용자 매핑 버전으로 만들어졌는지 Journal에 남기는 방법은 미결정 6.
+7. **권한과 감사.** 적용·되돌리기는 관리자 권한(ADR-0003)이 필요하고 감사로그(ADR-0006)에 남긴다. 사용자 콘텐츠는 적대적 입력으로 본다: 크기·칸 수·사전 크기 상한, 이름 규칙(§4) 검사, 컴파일 실패 시 거부.
+
 ## 결과
 
 **좋아지는 점**
@@ -136,6 +166,7 @@
 - [A7](../plan/tasks/A7.md): 159개 모듈 매핑 초안 자동 생성 + 사람 검토 보고서
 - [I2](../plan/tasks/I2.md): 매핑 확대 전후 수집 성능 비교
 - 단계 2: forwarder의 OCSF 전송 템플릿, HTTP 수집의 OCSF JSON 입력(spec 변경 필요)
+- J5(`docs/log-onboarding-spec`): 로그 등록 화면·API 초안(§9). 엔진 쪽 실행 중 매핑 컴파일러는 별도 작업 문서가 필요하다
 
 ## 검토한 대안
 
@@ -153,3 +184,7 @@
 3. **`action` → `action_id`/`disposition_id` 대응표.** `detect`, `rate_limit`, `redirect` 등은 OCSF 값과 1:1이 아니다. A6이 초안을 내고 사람이 확정한다.
 4. **OCSF 스키마 라이선스**를 확인한 뒤 스냅샷을 저장소에 넣는다. 넣을 수 없으면 빌드 시 내려받지 않고(오프라인 빌드) 필요한 부분만 생성기 입력으로 정리하는 방법을 정한다.
 5. **OCSF JSON 수신(HTTP)** 을 단계 1에 넣을지 단계 2로 미룰지. spec 변경이 필요하다.
+6. **레코드에 사용자 매핑 버전 기록.** `schema_version`(uint32 하나)은 콘텐츠 팩 버전이다. 사용자 매핑 버전을 (가) `schema_version`과 합친 하나의 전역 리비전으로 쓸지, (나) Journal 헤더에 필드를 더할지(spec 변경) 정해야 한다.
+7. **사용자 등록 번호 범위.** `module_id`·`field_id`의 사용자 범위 경계(기본안 10억 이상), 모듈당 블록 크기, SaaS에서 번호를 테넌트별로 둘지 전역으로 둘지. 콘텐츠 팩이 나중에 같은 로그를 공식 지원하게 되면 사용자 매핑과 어느 쪽을 쓸지(이관 규칙)도 함께 정한다.
+8. **미등록 로그 대기열.** 지금은 `unknown_module`로 거절해 격리 큐에 넣는다(schema/parsers/parse-rules.json). 등록 화면의 샘플 원천으로 쓰려면 정해야 한다: 원본을 그대로 보존할지(크기 상한·잘림 표시), 보관 상한(건수·용량·기간)과 넘칠 때 버리는 순서, 테넌트·사이트·장비별 분리와 조회 권한, 민감정보가 든 원본을 화면에 보여 줄 때의 가림 처리.
+9. **자동 제안 방식.** (가) 규칙 기반(이름·별칭·타입·example 모양·description 키워드, A7과 같은 엔진, 결정적), (나) AI 보조(S9)를 규칙 결과 위에 얹기. AI를 쓰면 원본 로그가 어디로 나가는지(온프레미스·외부 모델), 결과의 재현성, 확신도 표시를 정해야 한다. 또 빌드 시 생성 코드를 실행 중 컴파일 표로 완전히 대체할지(§9-2)도 여기서 함께 본다.
