@@ -39,10 +39,7 @@ function rollupText(meta: SearchMeta | StatsMeta): string {
 
 export function QueryMetaBar({ meta, showRollup = false, showStoreTime = false }: QueryMetaBarProps) {
   return (
-    <div
-      className="ds-row"
-      style={{ gap: 'var(--space-4)', alignItems: 'center', fontSize: 12 }}
-    >
+    <div className="ds-row ds-meta">
       <StatusBadge
         tone="good"
         label={`엔진 ${engineLabel(meta.engine)}`}
@@ -53,7 +50,7 @@ export function QueryMetaBar({ meta, showRollup = false, showStoreTime = false }
         }
       />
       {meta.engine_default_used === true && (
-        <span style={{ color: 'var(--text-secondary)' }}>서버 기본 엔진</span>
+        <span className="ds-meta__label">서버 기본 엔진</span>
       )}
       <Metric label="응답 시간" value={`${formatNumber(meta.took_ms)} ms`} hint="서버 측정값" />
       {showStoreTime && (
@@ -98,8 +95,8 @@ function Metric({
 }) {
   return (
     <span title={hint}>
-      <span style={{ color: 'var(--text-secondary)' }}>{label} </span>
-      <strong style={{ fontVariantNumeric: 'tabular-nums' }}>{value}</strong>
+      <span className="ds-meta__label">{label} </span>
+      <strong className="ds-meta__value">{value}</strong>
     </span>
   );
 }

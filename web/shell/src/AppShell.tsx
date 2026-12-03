@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { apiConfig } from '@web/api-client';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import type { NavItem } from './nav.ts';
+import './shell.css';
 
 export interface AppShellProps {
   readonly nav: readonly NavItem[];
@@ -23,32 +24,19 @@ export function AppShell({ nav, current, onNavigate, children }: AppShellProps) 
   const target = apiConfig.baseUrl.length === 0 ? '같은 오리진 (개발 서버 프록시)' : apiConfig.baseUrl;
 
   return (
-    <div style={{ minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
-      <header
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 'var(--space-4)',
-          padding: 'var(--space-3) var(--space-4)',
-          borderBottom: '1px solid var(--border-hairline)',
-          background: 'var(--surface-1)',
-          position: 'sticky',
-          top: 0,
-          zIndex: 10,
-        }}
-      >
-        <strong style={{ fontSize: 15 }}>PoC 콘솔</strong>
-        <nav aria-label="주 메뉴" style={{ display: 'flex', gap: 'var(--space-1)' }}>
+    <div className="shell">
+      <header className="shell__header">
+        <strong className="shell__brand">PoC 콘솔</strong>
+        <nav aria-label="주 메뉴" className="shell__nav">
           {nav.map((item) => {
             const active = item.path === current;
             return (
               <button
                 key={item.path}
                 type="button"
-                className="ds-segmented__item"
+                className="shell__navitem"
                 aria-current={active ? 'page' : undefined}
                 aria-pressed={active}
-                style={{ borderRadius: 'var(--radius-sm)', border: '1px solid transparent' }}
                 onClick={() => onNavigate(item.path)}
                 title={item.description}
               >
@@ -57,17 +45,12 @@ export function AppShell({ nav, current, onNavigate, children }: AppShellProps) 
             );
           })}
         </nav>
-        <span
-          style={{ marginLeft: 'auto', fontSize: 11, color: 'var(--text-muted)' }}
-          title="api-client/config.ts의 VITE_API_BASE_URL"
-        >
+        <span className="shell__target" title="api-client/config.ts의 VITE_API_BASE_URL">
           API: {target}
         </span>
         <ThemeToggle />
       </header>
-      <main style={{ flex: 1, padding: 'var(--space-4)', display: 'grid', gap: 'var(--space-4)' }}>
-        {children}
-      </main>
+      <main className="shell__main">{children}</main>
     </div>
   );
 }

@@ -29,6 +29,13 @@ function cssValue(root: Element, name: string, fallback: string): string {
   return value.length > 0 ? value : fallback;
 }
 
+/** 축 라벨 글꼴. uPlot은 캔버스에 그려 CSS를 상속하지 않으므로 토큰에서 읽어 넘긴다. */
+function axisFont(root: Element): string {
+  const size = cssValue(root, '--font-size-xs', '11px');
+  const family = cssValue(root, '--font-sans', 'system-ui, sans-serif');
+  return `${size} ${family}`;
+}
+
 /** 테마가 바뀌면 차트를 다시 만들어야 한다. CSS 변수는 캔버스에 자동 반영되지 않는다. */
 function useThemeKey(): string {
   const [key, setKey] = useState(
@@ -102,9 +109,10 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
     const element = holder.current;
     if (element === null || width === 0) return;
 
-    const stroke = cssValue(element, '--text-muted', '#898781');
-    const grid = cssValue(element, '--grid-line', '#e1e0d9');
-    const axis = cssValue(element, '--axis-line', '#c3c2b7');
+    const stroke = cssValue(element, '--text-muted', '#757c8b');
+    const grid = cssValue(element, '--grid-line', '#eceef2');
+    const axis = cssValue(element, '--axis-line', '#d3d7de');
+    const font = axisFont(element);
 
     const plot = new uPlot(
       {
@@ -114,9 +122,10 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
         legend: { show: visible.length > 1, live: true },
         cursor: { y: false, drag: { x: false, y: false } },
         axes: [
-          { stroke, grid: { stroke: grid, width: 1 }, ticks: { stroke: axis } },
+          { stroke, font, grid: { stroke: grid, width: 1 }, ticks: { stroke: axis } },
           {
             stroke,
+            font,
             grid: { stroke: grid, width: 1 },
             ticks: { stroke: axis },
             size: 56,
@@ -132,7 +141,7 @@ export function LineChart({ x, series, height = 140, formatValue }: LineChartPro
             label: spec.label,
             // 2px 선. 얇은 마크가 기본이다.
             width: 2,
-            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#2a78d6'),
+            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#3563d9'),
             // null에서 선을 끊는다. 0으로 잇지 않는다.
             spanGaps: false,
             value: (_u: uPlot, value: number | null) =>
@@ -193,9 +202,10 @@ export function BarChart({
     const element = holder.current;
     if (element === null || width === 0 || categories.length === 0) return;
 
-    const stroke = cssValue(element, '--text-muted', '#898781');
-    const grid = cssValue(element, '--grid-line', '#e1e0d9');
-    const fill = cssValue(element, '--series-1', '#2a78d6');
+    const stroke = cssValue(element, '--text-muted', '#757c8b');
+    const grid = cssValue(element, '--grid-line', '#eceef2');
+    const fill = cssValue(element, '--series-1', '#3563d9');
+    const font = axisFont(element);
 
     const plot = new uPlot(
       {
@@ -207,6 +217,7 @@ export function BarChart({
         axes: [
           {
             stroke,
+            font,
             grid: { show: false },
             // 범주 라벨. 색인 → 이름.
             values: (_u, splits) =>
@@ -216,6 +227,7 @@ export function BarChart({
           },
           {
             stroke,
+            font,
             grid: { stroke: grid, width: 1 },
             size: 64,
             values: (_u, splits) =>

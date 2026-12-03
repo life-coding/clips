@@ -1,88 +1,166 @@
 /*
- * 디자인 토큰.
+ * 디자인 토큰 (J4: 관제·관측 도구 톤).
  *
- * 값은 검증된 기본 팔레트에서 가져왔고, 쓰는 조합(계열 4개 + 상태 4개)을 라이트·다크 두 모드로
- * 검증기에 돌려 통과시켰다. 라이트 모드에서 계열 3·4(aqua, yellow)는 표면 대비가 3:1 미만이라
- * **보조 표기(직접 라벨 또는 표)가 반드시 함께 있어야 한다** — 그래서 통계 화면은 차트와 표를
- * 같이 보여주고, 모니터링 타일은 숫자를 차트 옆에 적는다.
+ * 원칙: 차가운 무채색 표면 4단계 + 1px hairline 경계, 그림자는 떠 있는 것(팝오버)에만,
+ * 강조색은 하나(차분한 blue)만 쓴다. 스타일 결정은 전부 이 파일의 토큰에 모은다 — 참고 사이트를
+ * 정한 뒤 값만 바꾸면 화면 전체가 따라오게 하기 위해서다. 컴포넌트 CSS에 색·크기를 직접 쓰지 않는다.
  *
- * 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른 단계다.
- * 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다.
+ * 대비 규칙(값을 바꾸면 다시 검증하고 이 주석을 고친다):
+ * - 계열·상태 색은 카드 표면(--surface-1) 대비 **3:1 이상**이어야 색만으로도 마크가 보인다.
+ *   J4 값 검증 결과: 다크는 계열 4개·상태 4개 모두 3:1 이상이다. 라이트에서 계열 4(amber)와
+ *   상태 warning은 3:1 미만이라 **보조 표기(직접 라벨 또는 표)가 반드시 함께 있어야 한다** —
+ *   그래서 통계 화면은 차트와 표를 같이 보여주고, 모니터링 타일은 숫자를 차트 옆에 적고,
+ *   상태는 늘 기호+라벨로 쓴다.
+ * - 본문 잉크(--text-primary·secondary)는 두 모드 모두 4.5:1 이상, --text-muted는 3:1 이상
+ *   (보조 설명·축 라벨에만 쓴다).
+ *
+ * 다크가 기본이다(벽 모니터용). 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른
+ * 단계다. 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다. 저장된 선택이 없으면 shell의
+ * ThemeToggle과 index.html이 `data-theme="dark"`를 찍는다.
  */
 
 :root {
   color-scheme: light;
 
-  /* 표면과 잉크 */
-  --surface-1: #fcfcfb;
-  --surface-page: #f9f9f7;
-  --surface-sunken: #f2f2ef;
-  --text-primary: #0b0b0b;
-  --text-secondary: #52514e;
-  --text-muted: #898781;
-  --grid-line: #e1e0d9;
-  --axis-line: #c3c2b7;
-  --border-hairline: rgba(11, 11, 11, 0.1);
+  /* 표면 (어두운 순서가 아니라 쓰임새 순서: 페이지 < 카드, 움푹한 칸, 올라온 칸) */
+  --surface-page: #f5f6f8;
+  --surface-1: #ffffff;
+  --surface-sunken: #f1f3f6;
+  --surface-raised: #eceff3;
 
-  /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다) */
-  --series-1: #2a78d6;
-  --series-2: #eb6834;
-  --series-3: #1baf7a;
-  --series-4: #eda100;
+  /* 잉크 */
+  --text-primary: #161a22;
+  --text-secondary: #4a5161;
+  --text-muted: #757c8b;
 
-  /* 상태 (계열과 섞어 쓰지 않는다. 항상 기호+라벨과 함께 쓴다) */
-  --status-good: #0ca30c;
-  --status-warning: #fab219;
-  --status-serious: #ec835a;
-  --status-critical: #d03b3b;
+  /* 선 */
+  --grid-line: #eceef2;
+  --axis-line: #d3d7de;
+  --border-hairline: rgba(22, 26, 34, 0.09);
+  --border-strong: rgba(22, 26, 34, 0.18);
 
-  /* 간격·모양 */
+  /* 강조색 (하나만. 버튼·선택·포커스·링크에만 쓴다) */
+  --accent: #3563d9;
+  --accent-hover: #2b55c2;
+  --accent-soft: rgba(53, 99, 217, 0.1);
+  --accent-contrast: #ffffff;
+  --focus-ring: #3563d9;
+
+  /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다. 계열 1 = 강조색) */
+  --series-1: #3563d9;
+  --series-2: #d4622f;
+  --series-3: #13906a;
+  --series-4: #c58b0b;
+
+  /* 상태 (채도를 낮춘 값. 계열과 섞어 쓰지 않는다. 항상 기호+라벨과 함께 쓴다) */
+  --status-good: #2f9461;
+  --status-warning: #c6900f;
+  --status-serious: #cc6a3c;
+  --status-critical: #c84444;
+  --status-critical-soft: rgba(200, 68, 68, 0.08);
+  --status-critical-border: rgba(200, 68, 68, 0.45);
+
+  /* 그림자 (떠 있는 것에만) */
+  --shadow-popover: 0 4px 16px rgba(22, 26, 34, 0.08);
+
+  /* 간격 */
   --space-1: 4px;
   --space-2: 8px;
   --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
-  --radius-sm: 4px;
-  --radius-md: 8px;
-  --font-sans: system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, monospace;
+
+  /* 모양 */
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-pill: 999px;
+
+  /* 글꼴 (설치돼 있으면 Pretendard·Inter, 없으면 시스템 글꼴. 외부에서 받지 않는다) */
+  --font-sans: 'Pretendard', 'Inter', system-ui, -apple-system, 'Segoe UI', 'Apple SD Gothic Neo',
+    'Malgun Gothic', sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
+  --font-size-xs: 11px;
+  --font-size-sm: 12px;
+  --font-size-md: 13px;
+  --font-size-base: 14px;
+  --font-size-lg: 15px;
+  --font-size-kpi: 26px;
+  --font-weight-kpi: 400;
+  --letter-spacing-label: 0.04em;
+
+  /* 밀도 */
+  --control-height: 30px;
+  --table-row-padding-y: 7px;
+  --table-cell-padding-x: 12px;
+  --header-height: 48px;
+
+  /* 움직임 (hover·focus 전환만) */
+  --duration-fast: 130ms;
 }
 
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) {
     color-scheme: dark;
-    --surface-1: #1a1a19;
-    --surface-page: #0d0d0d;
-    --surface-sunken: #121211;
-    --text-primary: #ffffff;
-    --text-secondary: #c3c2b7;
-    --text-muted: #898781;
-    --grid-line: #2c2c2a;
-    --axis-line: #383835;
-    --border-hairline: rgba(255, 255, 255, 0.1);
-    --series-1: #3987e5;
-    --series-2: #d95926;
-    --series-3: #199e70;
-    --series-4: #c98500;
+    --surface-page: #0b0d11;
+    --surface-1: #12151b;
+    --surface-sunken: #0e1116;
+    --surface-raised: #1a1e26;
+    --text-primary: #e4e7ed;
+    --text-secondary: #a2a9b6;
+    --text-muted: #747c8b;
+    --grid-line: #1b1f27;
+    --axis-line: #2b313c;
+    --border-hairline: rgba(255, 255, 255, 0.07);
+    --border-strong: rgba(255, 255, 255, 0.14);
+    --accent: #5b8def;
+    --accent-hover: #7aa3f3;
+    --accent-soft: rgba(91, 141, 239, 0.14);
+    --accent-contrast: #0b0d11;
+    --focus-ring: #7aa3f3;
+    --series-1: #5b8def;
+    --series-2: #df8a5a;
+    --series-3: #45b48c;
+    --series-4: #d2ad4a;
+    --status-good: #4fae7c;
+    --status-warning: #d4a843;
+    --status-serious: #d98a5f;
+    --status-critical: #e06666;
+    --status-critical-soft: rgba(224, 102, 102, 0.12);
+  --status-critical-border: rgba(224, 102, 102, 0.45);
+    --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --surface-1: #1a1a19;
-  --surface-page: #0d0d0d;
-  --surface-sunken: #121211;
-  --text-primary: #ffffff;
-  --text-secondary: #c3c2b7;
-  --text-muted: #898781;
-  --grid-line: #2c2c2a;
-  --axis-line: #383835;
-  --border-hairline: rgba(255, 255, 255, 0.1);
-  --series-1: #3987e5;
-  --series-2: #d95926;
-  --series-3: #199e70;
-  --series-4: #c98500;
+  --surface-page: #0b0d11;
+  --surface-1: #12151b;
+  --surface-sunken: #0e1116;
+  --surface-raised: #1a1e26;
+  --text-primary: #e4e7ed;
+  --text-secondary: #a2a9b6;
+  --text-muted: #747c8b;
+  --grid-line: #1b1f27;
+  --axis-line: #2b313c;
+  --border-hairline: rgba(255, 255, 255, 0.07);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --accent: #5b8def;
+  --accent-hover: #7aa3f3;
+  --accent-soft: rgba(91, 141, 239, 0.14);
+  --accent-contrast: #0b0d11;
+  --focus-ring: #7aa3f3;
+  --series-1: #5b8def;
+  --series-2: #df8a5a;
+  --series-3: #45b48c;
+  --series-4: #d2ad4a;
+  --status-good: #4fae7c;
+  --status-warning: #d4a843;
+  --status-serious: #d98a5f;
+  --status-critical: #e06666;
+  --status-critical-soft: rgba(224, 102, 102, 0.12);
+  --status-critical-border: rgba(224, 102, 102, 0.45);
+  --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
 }
 
 * {
@@ -96,8 +174,24 @@ body {
   background: var(--surface-page);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 14px;
+  font-size: var(--font-size-base);
   line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+a {
+  color: var(--accent);
+}
+
+::selection {
+  background: var(--accent-soft);
+}
+
+/* 포커스 링은 키보드 사용자에게 반드시 보여야 한다. 모든 대화형 요소에 같은 링을 쓴다. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 /* --- 기본 조각 ---------------------------------------------------------- */
@@ -106,20 +200,59 @@ body {
   background: var(--surface-1);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  padding: var(--space-4);
+  padding: var(--space-4) var(--space-5);
+}
+
+.ds-card__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: var(--space-3);
+  margin-bottom: var(--space-1);
 }
 
 .ds-card__title {
-  margin: 0 0 var(--space-1);
-  font-size: 13px;
+  margin: 0;
+  font-size: var(--font-size-md);
   font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--text-primary);
 }
 
 .ds-card__hint {
   margin: 0 0 var(--space-3);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+/* 카드 안 소제목(표 위 이름 등). 카드 제목보다 한 단계 아래. */
+.ds-section-title {
+  margin: var(--space-4) 0 var(--space-2);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
   color: var(--text-secondary);
+}
+
+.ds-text-critical {
+  color: var(--status-critical);
+}
+
+.ds-text-muted {
+  color: var(--text-muted);
+}
+
+.ds-code-block {
+  margin: 0;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  padding: var(--space-2) var(--space-3);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  max-height: 180px;
+  overflow: auto;
 }
 
 .ds-row {
@@ -138,93 +271,141 @@ body {
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-secondary);
 }
 
 .ds-field > span {
-  font-weight: 600;
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  letter-spacing: var(--letter-spacing-label);
+  color: var(--text-muted);
 }
 
 .ds-input,
 .ds-select,
 .ds-textarea {
-  background: var(--surface-1);
+  background: var(--surface-sunken);
   color: var(--text-primary);
-  border: 1px solid var(--axis-line);
+  border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  padding: 6px 8px;
+  min-height: var(--control-height);
+  padding: 4px 10px;
   font-family: inherit;
-  font-size: 13px;
+  font-size: var(--font-size-md);
+  transition:
+    border-color var(--duration-fast) ease,
+    background-color var(--duration-fast) ease;
 }
 
-.ds-textarea {
-  font-family: var(--font-mono);
-  min-height: 72px;
-  resize: vertical;
+.ds-input:hover,
+.ds-select:hover,
+.ds-textarea:hover {
+  border-color: var(--text-muted);
 }
 
 .ds-input:focus-visible,
 .ds-select:focus-visible,
-.ds-textarea:focus-visible,
-.ds-button:focus-visible,
-.ds-segmented__item:focus-visible {
-  outline: 2px solid var(--series-1);
-  outline-offset: 1px;
+.ds-textarea:focus-visible {
+  border-color: var(--accent);
+  outline-offset: 0;
+}
+
+.ds-textarea {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  min-height: 72px;
+  padding: 6px 10px;
+  resize: vertical;
 }
 
 .ds-button {
-  background: var(--series-1);
-  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-1);
+  min-height: var(--control-height);
+  background: var(--accent);
+  color: var(--accent-contrast);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
-  padding: 6px 12px;
+  padding: 4px 14px;
   font: inherit;
+  font-size: var(--font-size-md);
   font-weight: 600;
+  /* 링크(a)에 붙여도 버튼처럼 보이게. */
+  text-decoration: none;
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.ds-button:hover:not([disabled]) {
+  background: var(--accent-hover);
 }
 
 .ds-button--secondary {
-  background: var(--surface-1);
+  background: transparent;
   color: var(--text-primary);
-  border-color: var(--axis-line);
+  border-color: var(--border-strong);
+  font-weight: 500;
 }
 
+.ds-button--secondary:hover:not([disabled]) {
+  background: var(--surface-raised);
+}
+
+/* 위험 동작은 채운 빨강 대신 윤곽선으로 둔다. 상시 켜 둔 화면에서 빨강 덩어리가 경보처럼 보이지 않게. */
 .ds-button--danger {
-  background: var(--status-critical);
-  color: #ffffff;
+  background: transparent;
+  color: var(--status-critical);
+  border-color: var(--status-critical-border);
+}
+
+.ds-button--danger:hover:not([disabled]) {
+  background: var(--status-critical-soft);
+  border-color: var(--status-critical);
 }
 
 .ds-button[disabled] {
-  opacity: 0.5;
+  opacity: 0.45;
   cursor: not-allowed;
 }
 
 .ds-segmented {
   display: inline-flex;
-  border: 1px solid var(--axis-line);
+  gap: 2px;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border-hairline);
   border-radius: var(--radius-sm);
-  overflow: hidden;
 }
 
 .ds-segmented__item {
-  background: var(--surface-1);
+  background: transparent;
   color: var(--text-secondary);
   border: 0;
-  border-right: 1px solid var(--axis-line);
-  padding: 6px 12px;
+  border-radius: 4px;
+  padding: 3px 10px;
   font: inherit;
+  font-size: var(--font-size-sm);
   cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
 }
 
-.ds-segmented__item:last-child {
-  border-right: 0;
+.ds-segmented__item:hover {
+  color: var(--text-primary);
 }
 
 .ds-segmented__item[aria-pressed='true'] {
-  background: var(--series-1);
-  color: #ffffff;
+  background: var(--surface-raised);
+  color: var(--text-primary);
   font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--border-hairline);
 }
 
 /* --- 상태 표시 ---------------------------------------------------------- */
@@ -232,21 +413,21 @@ body {
 .ds-badge {
   display: inline-flex;
   align-items: center;
-  gap: var(--space-1);
+  gap: 6px;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-hairline);
   background: var(--surface-sunken);
   color: var(--text-primary);
-  font-size: 12px;
-  font-weight: 600;
+  font-size: var(--font-size-sm);
+  font-weight: 500;
   white-space: nowrap;
 }
 
 /* 상태 색은 늘 기호와 라벨을 함께 쓴다. 색만으로 뜻을 전하지 않는다. */
 .ds-badge__dot {
-  width: 8px;
-  height: 8px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--text-muted);
   flex: none;
@@ -276,49 +457,59 @@ body {
   gap: var(--space-1);
   padding: var(--space-5);
   text-align: center;
-  color: var(--text-secondary);
-  border: 1px dashed var(--axis-line);
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  border: 1px dashed var(--border-strong);
   border-radius: var(--radius-md);
 }
 
 .ds-empty__title {
+  font-size: var(--font-size-md);
   font-weight: 600;
-  color: var(--text-primary);
+  color: var(--text-secondary);
 }
 
 /* --- 통계 타일 ---------------------------------------------------------- */
 
+/* KPI: 라벨은 작고 muted, 숫자는 크고 가볍게. 멀리서 숫자가 먼저 읽히게 한다. */
 .ds-tile {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: var(--space-3);
-  background: var(--surface-1);
+  padding: var(--space-3) var(--space-4);
+  background: var(--surface-sunken);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
   min-width: 0;
 }
 
 .ds-tile__label {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 500;
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  color: var(--text-muted);
 }
 
 .ds-tile__value {
-  font-size: 20px;
-  font-weight: 600;
+  font-size: var(--font-size-kpi);
+  font-weight: var(--font-weight-kpi);
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  font-variant-numeric: tabular-nums;
   color: var(--text-primary);
 }
 
 .ds-tile__value--nodata {
   color: var(--text-muted);
-  font-size: 18px;
-  font-weight: 500;
+  font-size: 20px;
+  font-weight: 400;
 }
 
 .ds-tile__hint {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* --- 표 ----------------------------------------------------------------- */
@@ -333,13 +524,15 @@ body {
 .ds-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 12px;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
 }
 
 .ds-table th,
 .ds-table td {
   text-align: left;
-  padding: 6px 10px;
+  vertical-align: middle;
+  padding: var(--table-row-padding-y) var(--table-cell-padding-x);
   border-bottom: 1px solid var(--grid-line);
   white-space: nowrap;
   max-width: 420px;
@@ -347,12 +540,20 @@ body {
   text-overflow: ellipsis;
 }
 
+.ds-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
 .ds-table th {
   position: sticky;
   top: 0;
   background: var(--surface-sunken);
-  color: var(--text-secondary);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
   font-weight: 600;
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  border-bottom-color: var(--border-hairline);
   z-index: 1;
 }
 
@@ -361,17 +562,22 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+.ds-table tbody tr {
+  transition: background-color var(--duration-fast) ease;
+}
+
 .ds-table tbody tr:hover {
-  background: var(--surface-sunken);
+  background: var(--surface-raised);
 }
 
 .ds-table__expand {
   background: none;
   border: 0;
-  color: var(--series-1);
+  border-radius: 4px;
+  color: var(--accent);
   cursor: pointer;
   font: inherit;
-  padding: 0;
+  padding: 0 2px;
 }
 
 .ds-table__detail {
@@ -388,7 +594,7 @@ body {
 }
 
 .ds-table__detail dt {
-  color: var(--text-secondary);
+  color: var(--text-muted);
   font-family: var(--font-mono);
 }
 
@@ -401,11 +607,11 @@ body {
 /* --- 오류 ---------------------------------------------------------------- */
 
 .ds-problem {
-  border: 1px solid var(--status-critical);
-  border-left-width: 4px;
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--status-critical);
   border-radius: var(--radius-sm);
   background: var(--surface-1);
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
 }
 
 .ds-problem__title {
@@ -428,7 +634,7 @@ body {
 
 .ds-problem__item {
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: var(--font-size-sm);
   color: var(--text-primary);
 }
 
@@ -440,9 +646,33 @@ body {
 
 .ds-problem__meta {
   margin-top: var(--space-2);
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-muted);
   font-family: var(--font-mono);
+}
+
+/* --- 질의 메타·시간 범위 ------------------------------------------------- */
+
+.ds-meta {
+  gap: var(--space-4);
+  align-items: center;
+  font-size: var(--font-size-sm);
+}
+
+.ds-meta__label {
+  color: var(--text-muted);
+}
+
+.ds-meta__value {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.ds-range-note {
+  align-self: center;
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 /* --- 차트 ---------------------------------------------------------------- */
@@ -452,7 +682,7 @@ body {
 }
 
 .ds-chart .u-legend {
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
 
@@ -472,19 +702,19 @@ body {
   flex-wrap: wrap;
   gap: var(--space-3);
   list-style: none;
-  margin: var(--space-1) 0 0;
+  margin: var(--space-2) 0 0;
   padding: 0;
-  font-size: 11px;
+  font-size: var(--font-size-xs);
   color: var(--text-secondary);
 }
 
 .ds-histogram__swatch {
   display: inline-block;
-  width: 10px;
-  height: 10px;
+  width: 8px;
+  height: 8px;
   border-radius: 2px;
   margin-right: var(--space-1);
-  vertical-align: -1px;
+  vertical-align: 0;
 }
 
 /* --- 단계도 ------------------------------------------------------------- */
@@ -499,51 +729,57 @@ body {
 .ds-flow__stage {
   flex: 1 1 150px;
   min-width: 150px;
-  padding: var(--space-3);
+  padding: var(--space-3) var(--space-4);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);
-  background: var(--surface-1);
+  background: var(--surface-sunken);
   display: flex;
   flex-direction: column;
   gap: 2px;
 }
 
-/* 막힌 단계는 테두리 두께와 기호로 함께 알린다. 색만으로 알리지 않는다. */
+/* 막힌 단계는 테두리 두께와 기호로 함께 알린다. 색만으로 알리지 않는다.
+   두께가 바뀌어도 내용이 밀리지 않게 안쪽 그림자로 2px를 그린다. */
 .ds-flow__stage--blocked {
   border-color: var(--status-critical);
-  border-width: 2px;
+  box-shadow: inset 0 0 0 1px var(--status-critical);
 }
 
 .ds-flow__stage--warn {
   border-color: var(--status-warning);
-  border-width: 2px;
+  box-shadow: inset 0 0 0 1px var(--status-warning);
 }
 
 .ds-flow__stage--nodata {
   border-style: dashed;
+  border-color: var(--border-strong);
 }
 
 .ds-flow__name {
+  font-size: var(--font-size-sm);
   font-weight: 600;
+  color: var(--text-secondary);
   display: flex;
   align-items: center;
   gap: var(--space-1);
 }
 
 .ds-flow__eps {
-  font-size: 18px;
-  font-weight: 600;
+  font-size: 22px;
+  font-weight: var(--font-weight-kpi);
+  line-height: 1.25;
   font-variant-numeric: tabular-nums;
 }
 
 .ds-flow__line {
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
 }
 
 .ds-flow__arrow {
   align-self: center;
-  color: var(--text-muted);
-  font-size: 18px;
+  color: var(--axis-line);
+  font-size: 16px;
   flex: none;
 }

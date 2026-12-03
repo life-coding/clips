@@ -21,14 +21,7 @@ export function Card({ title, hint, actions, children }: CardProps) {
   return (
     <section className="ds-card">
       {(title !== undefined || actions !== undefined) && (
-        <header
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'baseline',
-            gap: 'var(--space-3)',
-          }}
-        >
+        <header className="ds-card__head">
           {title !== undefined && <h2 className="ds-card__title">{title}</h2>}
           {actions}
         </header>

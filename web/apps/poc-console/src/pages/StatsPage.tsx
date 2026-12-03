@@ -235,7 +235,7 @@ export function StatsPage() {
                 직접 설정으로 바꾸기
               </Button>
             </div>
-            <label className="ds-row" style={{ gap: 'var(--space-1)', fontSize: 12 }}>
+            <label className="ds-row" style={{ gap: 'var(--space-1)', fontSize: 'var(--font-size-sm)' }}>
               <input
                 type="checkbox"
                 checked={useExampleRange}
@@ -245,17 +245,7 @@ export function StatsPage() {
                 예제에 적힌 절대 시간 범위를 쓴다 (고정 시각이라 지금은 비어 있을 수 있다)
               </span>
             </label>
-            <pre
-              style={{
-                background: 'var(--surface-sunken)',
-                border: '1px solid var(--border-hairline)',
-                borderRadius: 'var(--radius-sm)',
-                padding: 'var(--space-2)',
-                fontSize: 11,
-                maxHeight: 180,
-                overflow: 'auto',
-              }}
-            >
+            <pre className="ds-code-block">
               {JSON.stringify(exampleIr.ir, null, 2)}
             </pre>
           </div>
@@ -285,7 +275,7 @@ export function StatsPage() {
         </div>
 
         {formError !== null && (
-          <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+          <p className="ds-card__hint ds-text-critical">
             {formError}
           </p>
         )}

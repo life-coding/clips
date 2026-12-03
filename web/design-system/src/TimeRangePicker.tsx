@@ -109,10 +109,10 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
           </select>
         </Field>
       )}
-      <div style={{ fontSize: 11, color: 'var(--text-muted)', alignSelf: 'center' }}>
+      <div className="ds-range-note">
         <div>UTC [{value.from}, {value.to})</div>
         {invalid && (
-          <div style={{ color: 'var(--status-critical)' }}>
+          <div className="ds-text-critical">
             from이 to보다 늦거나 같다. 서버가 거절한다.
           </div>
         )}

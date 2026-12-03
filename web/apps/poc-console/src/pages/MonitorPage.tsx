@@ -296,7 +296,7 @@ function IngestSection({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
         <StatTile label="일부만 매핑(누적)" value={formatNumber(ingest?.parse_partial_total)} />
       </div>
 
-      <h3 style={{ fontSize: 12, marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+      <h3 className="ds-section-title">
         리스너별
       </h3>
       <DataTable
@@ -324,7 +324,7 @@ function IngestSection({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
         }}
       >
         <div>
-          <h3 style={{ fontSize: 12, marginBottom: 'var(--space-2)' }}>장비 종류별 Top-N</h3>
+          <h3 className="ds-section-title">장비 종류별 Top-N</h3>
           <DataTable
             columns={[
               { key: 'label', label: '장비 종류' },
@@ -346,7 +346,7 @@ function IngestSection({ snapshot }: { readonly snapshot: PipelineSnapshot | nul
           />
         </div>
         <div>
-          <h3 style={{ fontSize: 12, marginBottom: 'var(--space-2)' }}>모듈별 Top-N</h3>
+          <h3 className="ds-section-title">모듈별 Top-N</h3>
           <DataTable
             columns={[
               { key: 'label', label: '모듈' },

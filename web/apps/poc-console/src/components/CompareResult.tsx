@@ -58,7 +58,7 @@ export function CompareResult({ response }: { readonly response: CompareResponse
       actions={matchBadge(response)}
     >
       {response.mismatch_reason != null && (
-        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+        <p className="ds-card__hint ds-text-critical">
           {response.mismatch_reason}
         </p>
       )}

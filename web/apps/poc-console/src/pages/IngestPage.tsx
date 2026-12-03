@@ -380,12 +380,12 @@ function LoadgenPanel({
       </div>
 
       {formError !== null && (
-        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+        <p className="ds-card__hint ds-text-critical">
           {formError}
         </p>
       )}
       {state?.error != null && (
-        <p className="ds-card__hint" style={{ color: 'var(--status-critical)' }}>
+        <p className="ds-card__hint ds-text-critical">
           {state.error}
         </p>
       )}
@@ -614,7 +614,7 @@ function DeviceMappingPanel({ snapshot }: { readonly snapshot: PipelineSnapshot 
         <StatTile label="일부만 매핑(누적)" value={formatNumber(ingest?.parse_partial_total)} />
       </div>
 
-      <h3 style={{ fontSize: 12, marginTop: 'var(--space-4)', marginBottom: 'var(--space-2)' }}>
+      <h3 className="ds-section-title">
         인식된 장비 종류 × 모듈 (상위 {ingest?.top_n_limit ?? NO_DATA}개)
       </h3>
       <DataTable

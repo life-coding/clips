@@ -1,0 +1,108 @@
+/*
+ * 콘솔 틀(머리말·내비·본문)의 외형. 값은 design-system/tokens.css의 토큰만 쓴다.
+ * 배치는 J1 그대로다(위 머리말 + 본문). 배치 변경은 docs/ui/monitoring-analysis.md 결정 뒤에 한다.
+ */
+
+.shell {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+
+.shell__header {
+  position: sticky;
+  top: 0;
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  gap: var(--space-5);
+  height: var(--header-height);
+  padding: 0 var(--space-5);
+  border-bottom: 1px solid var(--border-hairline);
+  /* 내용이 아래로 스크롤될 때 머리말이 떠 보이지 않게 페이지와 같은 표면을 쓴다. */
+  background: var(--surface-page);
+}
+
+.shell__brand {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+}
+
+/* 브랜드 앞 작은 표식. 강조색 하나를 여기서도 같이 쓴다. */
+.shell__brand::before {
+  content: '';
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+
+.shell__nav {
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-1);
+  align-self: stretch;
+}
+
+.shell__navitem {
+  position: relative;
+  background: none;
+  border: 0;
+  padding: 0 var(--space-3);
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  cursor: pointer;
+  transition: color var(--duration-fast) ease;
+}
+
+.shell__navitem:hover {
+  color: var(--text-primary);
+}
+
+.shell__navitem:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--radius-sm);
+}
+
+/* 지금 화면은 글자색과 아래 2px 막대로 함께 알린다. 색만으로 알리지 않는다. */
+.shell__navitem[aria-current='page'] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.shell__navitem[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: var(--space-3);
+  right: var(--space-3);
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px 2px 0 0;
+  background: var(--accent);
+}
+
+.shell__target {
+  margin-left: auto;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+}
+
+.shell__main {
+  flex: 1;
+  display: grid;
+  align-content: start;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-5);
+}

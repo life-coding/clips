@@ -632,7 +632,7 @@ export function SearchPage() {
           >
             <div className="ds-row" style={{ gap: 'var(--space-4)', alignItems: 'center' }}>
               <span title={total === null ? '건수를 모른다 (아직 받지 못했거나 엔진이 주지 않았다)' : '같은 조건의 전체 건수'}>
-                <span style={{ color: 'var(--text-secondary)', fontSize: 12 }}>건수 </span>
+                <span className="ds-meta__label">건수 </span>
                 <strong>{formatNumber(total)}</strong>
               </span>
               {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
