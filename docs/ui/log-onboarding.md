@@ -3,7 +3,7 @@
 > 상태: 초안 (작업 [J5](../plan/tasks/J5.md))
 > 기준: [architecture.md](../architecture.md) R8·§4.2(OCSF 기반 공통 모델), [ADR-0009](../adr/0009-data-engine-device-neutrality.md)(장비 지식은 콘텐츠로),
 > [schema/README.md](../../schema/README.md) §11(정규화 매핑 표), [spec/openapi/log-onboarding.yaml](../../spec/openapi/log-onboarding.yaml)(API 초안),
-> [J4 디자인 원칙](../plan/tasks/J4.md#디자인-원칙-이후-ux-작업도-이-원칙을-따른다). ADR-0011(OCSF 정합, 작성 중)이 정하는 평탄화 규칙을 따른다.
+> [J4 디자인 원칙](../plan/tasks/J4.md#디자인-원칙-이후-ux-작업도-이-원칙을-따른다). [ADR-0011](../adr/0011-ocsf-conformance.md)(OCSF 준수: §4 평탄화 이름, §5 필드 처리, §8 `module_id` 내부 키, §9 실행 중 매핑 적용)을 따른다.
 > 참고: Elastic의 "샘플에서 파이프라인 만들기 / Automatic Import". 그대로 따르지 않고 module_id·field_id 구조와 데이터 경로 성능 규칙에 맞게 바꾼다.
 
 ---
@@ -22,7 +22,7 @@
 
 ## 2. 로그 유형과 OCSF 식별
 
-화면과 API에서 **로그 유형 = 출처 식별(제품 + 로그 이름/이벤트 코드) → 매핑 → OCSF class**로 다룬다. `module_id`는 내부 키로 남긴다(사람에게는 보조 정보로만 보인다).
+화면과 API에서 **로그 유형 = 출처 식별(제품 + 로그 이름/이벤트 코드) → 매핑 → OCSF class**로 다룬다. `module_id`는 내부 키로 남긴다(ADR-0011 §8 — 파서·매핑·`field_id` 블록을 정하는 정수 하나라 이벤트마다 문자열 비교가 없다). 사람에게는 보조 정보로만 보인다.
 
 | 개념 | OCSF 이름 | 매핑 문서 자리 |
 |---|---|---|
@@ -33,22 +33,19 @@
 | 매핑하지 못한 필드 | `unmapped` | `fields[].disposition: unmapped` |
 | 원본 | `raw_data` | 원본은 따로 보존한다(아카이브) |
 
-**확인한 근거 (2026-12-03, schema.ocsf.io 1.3.0 페이지):**
+**OCSF 버전과 확인 근거:** 플랫폼은 **OCSF 1.10.0**에 고정한다(ADR-0011 §2). 분류 필드·`metadata`·`product`의 확인 표는 ADR-0011 "확인한 OCSF 사실"이 원본이다.
+이 문서가 따로 확인한 것(schema.ocsf.io 1.3.0 페이지, 2026-12-03)은 클래스별 `activity_id` 값과 속성 이름이다. 1.10.0과 다를 수 있어 A6의 사전 스냅샷 검사로 다시 확인한다.
 
 | 항목 | 결과 |
 |---|---|
-| Network Activity `4001`(category 4), Detection Finding `2004`(category 2 Findings), Authentication `3002`(category 3), API Activity `6003`(category 6) | 확인 |
-| `type_uid = class_uid * 100 + activity_id` (base_event) | 확인 |
-| Network Activity `activity_id`: 0 Unknown, 1 Open, 2 Close, 3 Reset, 4 Fail, 5 Refuse, 6 Traffic, 7 Listen, 99 Other | 확인 |
-| Authentication `activity_id`: 1 Logon, 2 Logoff, 3 Authentication Ticket, 4 Service Ticket Request, 5 Service Ticket Renew, 6 Preauth, 99 Other | 확인 |
-| API Activity `activity_id`: 1 Create, 2 Read, 3 Update, 4 Delete, 99 Other / Detection Finding: 1 Create, 2 Update, 3 Close, 99 Other | 확인 |
-| `metadata`의 `product`(필수)·`log_name`·`event_code`·`version`(필수)·`uid`·`original_time`, `product`의 `vendor_name`(필수)·`name`·`version`·`uid` | 확인 |
-| `severity_id` 0~6·99, `status_id` 0 Unknown·1 Success·2 Failure·99, `unmapped`·`raw_data`(선택) | 확인 |
-| Network Activity `src_endpoint`·`dst_endpoint`(`ip`·`port`·`hostname`·`mac`), `connection_info.protocol_name`·`direction_id`, `traffic.bytes_in`·`bytes_out`, `action_id` 1 Allowed·2 Denied | 확인 |
-| Detection Finding `finding_info.title`·`finding_info.uid`(필수) | 확인 |
-| API Activity `api.operation`, `actor`, `src_endpoint.ip`, `cloud`(필수) | 확인 |
-| `user.name`, `actor.user.name`, `cloud.region`, `cloud.provider` | **확인 필요** (User·Cloud 객체 페이지를 열지 못했다) |
-| 기준 버전 | schema.ocsf.io 기본값은 **1.10.0**이다. 위 확인은 1.3.0 페이지에서 했다. 어느 버전에 맞출지는 ADR-0011이 정한다(결정 필요 D5) |
+| Network Activity `activity_id`: 0 Unknown, 1 Open, 2 Close, 3 Reset, 4 Fail, 5 Refuse, 6 Traffic, 7 Listen, 99 Other | 확인(1.3.0) |
+| Authentication `activity_id`: 1 Logon, 2 Logoff, 3 Authentication Ticket, 4 Service Ticket Request, 5 Service Ticket Renew, 6 Preauth, 99 Other | 확인(1.3.0) |
+| API Activity `activity_id`: 1 Create, 2 Read, 3 Update, 4 Delete, 99 Other / Detection Finding: 1 Create, 2 Update, 3 Close, 99 Other | 확인(1.3.0) |
+| Network Activity `src_endpoint`·`dst_endpoint`(`ip`·`port`·`hostname`·`mac`), `connection_info.protocol_name`·`direction_id`, `traffic.bytes_in`·`bytes_out` | 확인(1.3.0) |
+| Detection Finding `finding_info.title`·`finding_info.uid`, API Activity `api.operation`·`actor`·`cloud` | 확인(1.3.0) |
+| `action_id` 0·1 Allowed·2 Denied·3 Observed·4 Modified·99 | ADR-0011 확인(1.10.0, Security Control profile) |
+| `metadata.product`: 1.10.0에서는 `name`·`uid` 중 하나가 있어야 하고 `vendor_name`은 권장 | ADR-0011 확인. 이 API는 식별을 위해 `vendor_name`·`product_name`을 둘 다 받는다 |
+| `user.name`, `actor.user.name`, `cloud.region` | **확인 필요** (User·Cloud 객체 페이지를 열지 못했다) |
 
 ### 2.1 미등록 로그는 저장하지 않는다 (사용자 결정, 2026-12-03)
 
@@ -110,7 +107,9 @@
 |---|---|---|
 | 머리줄 | 12 | OCSF class 선택(제안 후보 + 확신도), activity(상수/필드), 출처(제품·벤더·로그 이름·이벤트 코드 필드), 식별 규칙(조건 목록), 매핑되지 않은 필드 기본 처리 |
 | 원본 필드 | 3 | 필드 이름, 값 모양(IP·포트·시각…), 샘플 값, 있는 비율 |
-| 매핑 | 5 | 필드마다 한 줄: 처리(매핑/승격/unmapped/버림) · 대상 OCSF 경로(카탈로그에서 선택) · 평탄화 이름 · 변환(copy/time/dict/const/sum)과 인자 · 확신도 배지 · 근거(펼치기). 상수 필드 줄 추가 |
+| 매핑 | 5 | 필드마다 한 줄: 처리(승격 / 경로만 매핑 / unmapped / 버림 — ADR-0011 §5) · 대상 OCSF 경로 · 저장 이름(승격은 카탈로그 값으로 고정, 경로만 매핑은 원래 이름·`dev.*`) · 변환(copy/time/dict/const/sum)과 인자 · 확신도 배지 · 근거(펼치기). 상수 필드 줄 추가 |
+
+승격 대상은 **기존 공통·카테고리 필드뿐**이다. 사용자는 새 공통 필드를 만들 수 없다(ADR-0011 §9-4: 저장 컬럼·질의·사전이 따라와야 해서 콘텐츠 팩 릴리스로만 추가한다).
 | 결과 미리보기 | 4 | 고른 샘플 한 건의 변환 전 → 후, 오류 |
 
 - **확신도가 낮은(`low`) 제안은 강조한다**: 줄 왼쪽 주의 막대 + "확인 필요" 배지. 색만으로 알리지 않는다.
@@ -154,6 +153,7 @@
 - 화면 전체가 **수신 설정 관리자** 전용이다. 권한 이름은 ADR-0003에서 정한다(D6).
 - 권한 검사는 server가 한다. 화면은 `403`을 받으면 "권한 없음" 빈 상태를 보여준다(메뉴 숨김은 편의일 뿐 보안이 아니다).
 - 미등록 샘플은 원본 로그라 개인정보가 들어 있을 수 있다. 일반 검색 권한으로 열리지 않게 한다.
+- 적용·되돌리기·초안 저장·버리기는 감사로그(ADR-0006)에 남긴다(ADR-0011 §9-7).
 
 ## 6. 오류·빈 상태
 
@@ -199,21 +199,37 @@
 | class | 매핑된 속성이 가장 많이 겹치는 class. 헤더·이름 단서(`login`·`auth` → Authentication, `alert`·`signature` → Detection Finding, `eventName`·`api` → API Activity) 가산 |
 | 확신도 단계 | high ≥ 0.8, medium ≥ 0.5, 나머지 low (server가 `level`로 준다) |
 
-## 9. 남은 설계 문제 (결정 필요)
+## 9. 엔진 쪽 결정과 남은 문제
 
-**이 문서는 아래를 결정하지 않는다.** 엔진·저장 쪽 흐름과 사람이 정한다.
+### 9.1 ADR-0011이 정한 것 (이 문서는 따른다)
+
+| 주제 | 결정 | ADR-0011 |
+|---|---|---|
+| 재빌드 없는 적용 | 매핑은 콘텐츠다. ingest가 적용 시점에 **불변 정수 표**(칸 번호 → `field_id`, 변환 종류 코드, 사전 표 번호)로 컴파일한다. 이벤트 처리는 배열 인덱스와 `switch`뿐 — 이벤트마다 객체를 만들지 않는다. 할당 없음은 테스트로 지킨다 | §9-1·§9-2 |
+| 교체 | 새 표를 다 만든 뒤 배치 경계에서 참조 하나를 바꾼다. 컴파일 실패면 이전 표 유지(API의 `failed`) | §9-3 |
+| 형식 | 사용자 매핑은 `schema/`와 **같은 형식**(파서 정의 + 매핑)이다. 이 API의 `MappingDocument`는 화면 편집용 전송 모양이고 server가 그 형식으로 바꿔 저장한다 | §9-1 |
+| 만들 수 있는 것 | 새 `module_id`와 선언형 파서 정의, 기존 공통·카테고리 필드로의 매핑, 장비 고유 필드와 `ocsf_path`. **새 공통 필드는 불가** | §9-4 |
+| 번호 | 사용자 `module_id`·`field_id`는 메타데이터 저장소 대장이 빌드 대장과 겹치지 않는 범위에서 발급(기본안 10억 이상) | §9-5 |
+| 버전 | 적용마다 불변 버전. 적용 = 활성 지정, 되돌리기 = 이전 버전 지정. 저장된 레코드는 재처리하지 않는다 | §9-6 |
+| 권한·감사 | 관리자 권한, 감사로그, 사용자 콘텐츠는 적대적 입력(크기·칸 수·사전 상한, 이름 규칙) | §9-7 |
+| 필드 처리 | 승격 / 경로만 매핑 / `unmapped` | §5 |
+| OCSF 버전·이름 | 1.10.0 고정, 평탄화 이름 규칙 | §2·§4 |
+| 식별 | `module_id` 내부 키, 출처는 `metadata.product`·`log_name`·`event_code` | §8 |
+| 미등록 로그 대기열(ADR 미결정 8) | **원본을 저장하지 않는다**(사용자 결정 2026-12-03, §2.1). ADR-0011 미결정 8은 이 결정으로 닫혀야 한다 — ADR 갱신은 lead | – |
+
+### 9.2 남은 문제 (결정 필요)
+
+**이 문서는 아래를 결정하지 않는다.**
 
 | ID | 문제 | 선택지·영향 | 누가 |
 |---|---|---|---|
-| **D1** | **엔진 영향: 재빌드 없는 매핑 적용.** 지금 매핑은 `schema/model/mappings/*.json`을 빌드 때 생성기가 코드 표(`ModuleMappings`, field_id)로 만들고, ingest는 기동 시 매핑 JSON을 해석하지 않는다(schema/README.md §11). 화면에서 고친 매핑을 재빌드 없이 쓰려면 ingest(Go·Java 모두)가 **매핑 콘텐츠를 실행 중에 읽어 field_id 표로 컴파일**해야 한다 | (a) ingest가 콘텐츠 저장소를 구독해 새 표를 만들고 원자적으로 바꿔 끼운다(이벤트 경로는 지금처럼 정수 인덱스 표만 본다 — 이벤트마다 객체를 만들지 않는 규칙 유지) (b) 적용 = 콘텐츠를 저장소에 커밋 + 재빌드·재배포(화면은 초안·미리보기만) (c) 사용자 매핑만 별도 해석기로(기본 콘텐츠는 생성 코드 유지 — 두 경로가 생겨 결과가 어긋날 위험). 함께 정할 것: 새 `flat_name`의 **field_id 할당**(대장은 지금 생성물이다), `schema_version` 올리는 규칙(Journal 레코드 해석 규칙의 버전), 적용 중 들어온 이벤트의 버전 경계, 미리보기가 같은 컴파일러를 쓰는 방법 | ingest(D·E) + schema(A) + lead |
-| D2 | **미등록 원본을 화면까지 보내는 경로** (저장하지 않기로는 결정됨, 2026-12-03 — §2.1) | 남은 것: ingest → server 전달 방식(내부 API·구독자가 있을 때만 보내기), 후보 묶음 키(리스너·형식·헤더 패턴)를 어디서 계산하는지(ingest면 데이터 경로 비용 — 미식별 건에만 계산), 카운터를 ingest·server 중 어디에 두는지(ingest가 여럿이면 합산), 상한 수치 확정(후보 1000개, 초당 200건, 초안 샘플 20건·64 KiB는 초안 값). 지금 지표 `data.ingest.quarantined.events_total`과의 관계 | D·E + H + lead |
-| D3 | **자동 제안을 규칙 기반으로 할지 AI 보조로 할지 (S9)** | v0는 규칙 기반(§8). AI 보조를 붙이면 샘플(원본 로그)을 모델에 보내는 문제 — 온프레미스·개인정보, 결과 재현성. API는 `method`·`reason.kind: ai` 자리만 두었다 | 사람(S9) |
-| D4 | `unmapped` 필드의 저장 위치 | OCSF `unmapped` 객체를 JSON 컬럼 하나로 / 장비 고유 필드(`raw.*`)처럼 field_id를 주고 컬럼으로 / 원본에만 남김 | A + F + ADR-0011 |
-| D5 | OCSF 기준 버전과 평탄화 이름 규칙 | 1.3.0 확인 / 사이트 기본 1.10.0. `src_endpoint.ip` → `src_ip`인지 `src_endpoint_ip`인지. 카탈로그 `flat_name`이 이것을 따른다 | ADR-0011 |
+| D2 | **미등록 원본을 화면까지 보내는 경로** (저장하지 않기로는 결정됨 — §2.1) | ingest → server 전달 방식(내부 API·구독자가 있을 때만 보내기), 후보 묶음 키(리스너·형식·헤더 패턴)를 어디서 계산하는지(ingest면 미식별 건에만 계산), 카운터를 ingest·server 중 어디에 두는지(ingest가 여럿이면 합산), 상한 수치 확정(후보 1000개, 초당 200건, 초안 샘플 20건·64 KiB는 초안 값). 지표 `data.ingest.quarantined.events_total`과의 관계, 지금의 `unknown_module` 격리 큐(schema/parsers/parse-rules.json)를 어떻게 할지 | D·E + H + lead |
+| D3 | **자동 제안: 규칙 기반 / AI 보조 (S9)** = ADR-0011 미결정 9 | v0는 규칙 기반(§8, A7과 같은 엔진으로 맞추는 것이 좋다). AI 보조면 원본이 어디로 나가는지, 재현성. API는 `method`·`reason.kind: ai` 자리만 두었다 | 사람(S9) |
 | D6 | 권한 이름과 범위 | 테넌트 관리자 / 사이트 관리자, 기본 콘텐츠 수정 권한을 따로 둘지 | ADR-0003 |
-| D7 | 사용자 로그 유형의 `module_id` 할당 범위 | 기본 콘텐츠와 겹치지 않는 구간, 테넌트별인지 전역인지 | A |
-| D8 | `ip` 변환을 따로 둘지 | 지금 변환 목록(`transforms.json`)은 copy·const·dict·time·sum 다섯이고 IP는 `copy`가 대상 타입으로 바꾼다. 따로 두면 엔진 변환이 늘어난다(ADR-0009 §1) | A |
+| D7 | 사용자 번호 범위의 경계·테넌트별 여부 = ADR-0011 미결정 7. 사용자 매핑 버전을 레코드에 남기는 법 = 미결정 6 | 목은 `module_id` 1,000,000,000부터 쓴다(기본안) | 사람 + A |
+| D8 | `ip` 변환을 따로 둘지 | 변환 목록(`transforms.json`)은 copy·const·dict·time·sum이고 IP는 `copy`가 대상 타입으로 바꾼다. 따로 두면 엔진 변환이 늘어난다(ADR-0009 §1) | A |
 | D9 | 식별 규칙이 겹칠 때 | 우선순위 → 조건 수 → 적용 거절(`409`). 기본 콘텐츠(module_id 칸으로 고르는 방식)와 사용자 식별 규칙의 순서 | D·E + A |
-| D10 | 기본 콘텐츠를 화면에서 고쳤을 때 다음 제품 업데이트와의 병합 | 사용자 수정 우선 / 업데이트 우선 / 충돌 표시 | lead |
-| D11 | 매핑 문서와 `schema/model/mappings/*.json`의 관계 | 같은 형식으로 맞출지(지금 API는 화면 편집에 맞춘 모양), 변환기를 둘지 | A |
+| D10 | 기본 콘텐츠를 화면에서 고쳤을 때 다음 콘텐츠 팩 업데이트와의 병합 (ADR-0011 미결정 7의 이관 규칙과 함께) | 사용자 수정 우선 / 업데이트 우선 / 충돌 표시 | lead |
+| D11 | `MappingDocument` ↔ `schema/` 형식(파서 정의 + 매핑) 변환표 | ADR-0011 §9-1로 "같은 형식"은 정해졌다. 남은 것은 대응표와, 식별 규칙(`identification`)을 파서 정의의 어디에 둘지. 파서 정의가 받는 형식("선언형 4형식")에 kv·CEF가 들어가는지 **확인 필요** | A |
 | D12 | 새 로그용 시각 형식 | `transforms.json`의 형식은 epoch_s·epoch_ms·yyyymmdd_hhmmss·basic_iso_ms 넷이다. 타사 로그에 흔한 RFC 3339·`YYYY-MM-DD HH:MM:SS`가 없다. 목은 `rfc3339`·`datetime`을 임시로 쓴다 | A |
+| D13 | `drop`(저장 안 함) 선택지 | ADR-0011 §5에는 없다. 원본에는 남으므로 해롭지는 않지만, 두지 않으려면 API에서 뺀다 | lead |
