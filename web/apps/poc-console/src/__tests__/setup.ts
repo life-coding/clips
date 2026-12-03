@@ -10,6 +10,9 @@ import { cleanup } from '@testing-library/react';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  // 화면 간 공유 컨텍스트(console-context.ts)가 테스트 사이로 새지 않게 비운다.
+  globalThis.sessionStorage?.clear();
+  delete document.documentElement.dataset['wall'];
 });
 
 /**

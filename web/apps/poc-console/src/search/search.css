@@ -5,21 +5,95 @@
 
 .search-layout {
   display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: var(--space-4);
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+  gap: var(--panel-gap);
   align-items: start;
 }
 
+/* 행 상세는 오른쪽 패널로 연다. 화면을 옮기지 않고 조건 → 결과 → 상세가 이어진다. */
 .search-layout--detail {
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr) minmax(280px, 360px);
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(300px, 380px);
+}
+
+/* 1440 이하: 상세 패널이 결과 아래로 내려가지 않게 필드 패널을 줄인다. */
+@media (max-width: 1500px) {
+  .search-layout--detail {
+    grid-template-columns: 220px minmax(0, 1fr) 300px;
+  }
 }
 
 .search-side,
 .search-main {
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--panel-gap);
   min-width: 0;
+}
+
+/* 기간·엔진·실행을 한 줄에. */
+.search-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-2) var(--space-3);
+  margin-top: var(--space-2);
+}
+
+.search-dsl.ds-textarea {
+  min-height: 44px;
+  height: 44px;
+}
+
+.search-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.search-histmeta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1) var(--space-3);
+  margin-bottom: var(--space-1);
+}
+
+.search-histmeta__hint {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+}
+
+.search-pageinfo {
+  margin: var(--space-1) 0 var(--space-2);
+}
+
+/* 결과 표: 고정 폭 열 + 말줄임. 행은 컴팩트(~29px), 배지는 행 높이를 늘리지 않게 줄인다. */
+.search-results {
+  table-layout: fixed;
+}
+
+.search-results td,
+.search-results th {
+  max-width: none;
+}
+
+.search-results .ds-badge {
+  padding: 0 6px;
+  line-height: 16px;
+  font-size: var(--font-size-xs);
+}
+
+/* severity 색 띠(왼쪽 3px). 칸 안 배지가 기호·라벨을 함께 그린다. */
+.search-results__row--sev-warning > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-warning);
+}
+
+.search-results__row--sev-serious > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-serious);
+}
+
+.search-results__row--sev-critical > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-critical);
 }
 
 .search-count {
@@ -294,17 +368,18 @@
   cursor: pointer;
 }
 
-/* 고른 행: 옅은 강조 배경 + 왼쪽 막대. 배경색만으로 알리지 않는다. */
+/* 고른 행: 옅은 강조 배경 + 굵은 글자(aria-selected). 배경색만으로 알리지 않는다.
+   왼쪽 띠는 severity가 쓰므로 고른 표시는 배경과 글자 굵기로 한다. */
 .search-results__row--selected,
 .search-results__row--selected:hover {
   background: var(--accent-soft);
-  box-shadow: inset 3px 0 0 var(--accent);
+  font-weight: 600;
 }
 
 .search-detail {
   position: sticky;
-  top: var(--space-4);
-  max-height: calc(100vh - 2 * var(--space-4));
+  top: calc(var(--header-height) + var(--space-2));
+  max-height: calc(100vh - var(--header-height) - 2 * var(--space-2));
   overflow: auto;
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-md);

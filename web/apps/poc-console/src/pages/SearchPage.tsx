@@ -45,6 +45,7 @@ import {
   ProblemView,
   QueryMetaBar,
   SegmentedControl,
+  Skeleton,
   StatusBadge,
   TimeRangePicker,
   resolveQuickRange,
@@ -87,6 +88,7 @@ import {
   type SplitChoice,
 } from '../search/state.ts';
 import { useCatalog } from '../search/useCatalog.ts';
+import { readContext, writeContext } from '../context/console-context.ts';
 import '../search/search.css';
 
 /** 기본 시간 범위. 처음 열면 최근 1시간을 본다 (Q1). */
@@ -110,9 +112,15 @@ const SCOPE_GROUP_LIMIT = 2000;
 /** 이 화면의 해시 경로. shell의 nav와 같다. */
 const SEARCH_PATH = '/search';
 
+/**
+ * 처음 상태: 링크(URL)가 있으면 그것, 없으면 다른 화면과 공유하는 기간·범위(P1), 그것도 없으면 최근 1시간.
+ */
 function initialState(): SearchState {
   const parsed = parseState(hashQuery(globalThis.location?.hash ?? ''));
-  return parsed ?? defaultState(resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'));
+  if (parsed !== null) return parsed;
+  const shared = readContext();
+  if (shared !== null) return { ...defaultState(shared.timeRange), scope: shared.scope };
+  return defaultState(resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'));
 }
 
 function findExample(id: string | null): IrExample | null {
@@ -143,12 +151,35 @@ export function SearchPage() {
   const [cancelled, setCancelled] = useState(false);
 
   // --- URL 상태 --------------------------------------------------------------
+  // --- 키보드 -----------------------------------------------------------------
+  // `/`는 DSL 칸으로(검색 도구들의 관례), Esc는 행 상세를 닫는다. 입력 중일 때는 가로채지 않는다.
+  const dslInput = useRef<HTMLTextAreaElement | null>(null);
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent): void => {
+      const target = event.target as HTMLElement | null;
+      const typing =
+        target !== null &&
+        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable);
+      if (typing || event.ctrlKey || event.metaKey || event.altKey) return;
+      if (event.key === '/') {
+        event.preventDefault();
+        dslInput.current?.focus();
+      } else if (event.key === 'Escape') {
+        setSelectedRow(null);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
   const stateRef = useRef(state);
   useEffect(() => {
     stateRef.current = state;
     const next = `#${SEARCH_PATH}?${serializeState(state)}`;
     // hashchange를 일으키지 않고 바꾼다. 검색 상태가 바뀔 때마다 기록을 쌓으면 뒤로 가기가 쓸모없어진다.
     if (globalThis.location.hash !== next) globalThis.history.replaceState(null, '', next);
+    // 기간·범위는 다른 화면과 공유한다(P1). 조건(DSL·칩)은 검색에만 의미가 있어 싣지 않는다.
+    writeContext({ timeRange: state.timeRange, scope: state.scope });
   }, [state]);
   useEffect(() => {
     // 같은 화면에서 다른 링크를 열면(주소창에 붙여넣기) 그 상태로 바꾼다.
@@ -497,10 +528,7 @@ export function SearchPage() {
       </div>
 
       <div className="search-main">
-        <Card
-          title="질의"
-          hint="칩·범위와 DSL은 AND로 묶여 질의 하나가 된다. DSL은 필터 조건만 담는다 (data-query.yaml SearchRequestDsl)."
-        >
+        <Card title="질의" meta="칩·범위·DSL은 AND로 묶여 질의 하나가 된다 (data-query.yaml SearchRequestDsl)">
           <details className="search-examples">
             <summary>예제 질의 (Q1~Q12, spec/ir/examples의 IR)</summary>
             <QueryExamples onLoad={loadExample} activeId={state.exampleId} />
@@ -515,9 +543,10 @@ export function SearchPage() {
               </Button>
             </div>
           ) : (
-            <Field label="검색 DSL" hint="Ctrl+Enter로 실행. 빈 문자열은 조건 없음이다. 문법은 H1(services/server/data-query/README.md §1)이 정한다.">
+            <Field label="검색 DSL" hint="Ctrl+Enter로 실행 · / 로 이 칸에 들어온다 · 빈 문자열은 조건 없음 · 문법: H1(services/server/data-query/README.md §1)">
               <textarea
-                className="ds-textarea"
+                ref={dslInput}
+                className="ds-textarea search-dsl"
                 value={dslDraft}
                 spellCheck={false}
                 maxLength={8192}
@@ -533,11 +562,9 @@ export function SearchPage() {
             </Field>
           )}
 
-          <div style={{ marginTop: 'var(--space-3)' }}>
+          {/* 기간·엔진·실행을 한 줄에 둔다. 좁으면 줄바꿈된다. */}
+          <div className="search-toolbar">
             <TimeRangePicker value={state.timeRange} onChange={(timeRange: TimeRange) => update({ timeRange })} />
-          </div>
-
-          <div className="ds-row" style={{ marginTop: 'var(--space-3)' }}>
             <Field label="엔진">
               <SegmentedControl
                 ariaLabel="엔진 선택"
@@ -558,7 +585,7 @@ export function SearchPage() {
 
           {example === null && (
             <>
-              <div style={{ marginTop: 'var(--space-3)' }}>
+              <div className="ds-stack-gap">
                 <ConditionChips
                   scope={state.scope}
                   chips={state.chips}
@@ -638,15 +665,17 @@ export function SearchPage() {
               {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
             </div>
             {search.data === null ? (
-              <EmptyState
-                title={search.pending ? '검색 중…' : '결과가 없다'}
-                detail="시간 범위는 필수다. 범위·칩·DSL로 조건을 걸고 검색한다."
-              />
+              search.pending ? (
+                <Skeleton lines={12} label="검색 중" />
+              ) : (
+                <EmptyState title="결과가 없다" detail="시간 범위는 필수다. 범위·칩·DSL로 조건을 걸고 검색한다." />
+              )
             ) : (
               <>
-                <p className="ds-card__hint" style={{ marginTop: 'var(--space-2)' }}>
+                <p className="ds-card__hint search-pageinfo">
                   {cursors.length + 1}번째 페이지 · {formatNumber(search.data.rows.length)}행
-                  {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'} · 행을 누르면 상세
+                  {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'} · 행을 누르면(Enter) 오른쪽에 상세 · Esc로
+                  닫기
                 </p>
                 {search.data.rows.length === 0 ? (
                   <EmptyState title="조건에 맞는 로그가 없다" detail="시간 범위를 넓히거나 조건을 줄여본다." />

@@ -1,0 +1,119 @@
+/*
+ * 모니터링 화면 배치 (J4, docs/plan/tasks/J4.md §디자인 원칙). 토큰은 design-system/tokens.css의 것만 쓴다.
+ * 위에서 아래로: 도구 줄 → KPI 한 줄 → 12열 그리드(파이프라인 / 추이 / 수신 / 자원·저장소).
+ * 목표: 1920×1080에서 스크롤 없이 한 화면. 1440에서는 좁은 패널이 반 폭으로 재배치된다(tokens.css .ds-g12).
+ */
+
+
+.mon-toolbar__meta {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.mon-toolbar__instance {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+
+/* KPI 한 줄: 1920에서 6칸, 1440에서 3칸 × 2줄. */
+.mon-kpis {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: var(--panel-gap);
+}
+
+@media (max-width: 1600px) {
+  .mon-kpis {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.mon-kpis .ds-tile {
+  background: var(--surface-1);
+}
+
+.mon-allclear {
+  margin: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.mon-signals {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  max-height: 168px;
+  overflow: auto;
+}
+
+.mon-signal {
+  display: grid;
+  grid-template-columns: 52px minmax(0, 1fr);
+  grid-template-areas:
+    'tone title'
+    'tone detail';
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: var(--space-1) 0;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.mon-signal > .ds-badge {
+  grid-area: tone;
+  justify-self: start;
+}
+
+.mon-signal__title {
+  grid-area: title;
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.mon-signal__detail {
+  grid-area: detail;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mon-processes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+.mon-processes__note {
+  margin: var(--space-1) 0 0;
+}
+
+.mon-trend-empty .ds-empty {
+  min-height: 88px;
+  justify-content: center;
+}
+
+/* 벽걸이: 수신·자원 상세 표 묶음은 그대로 두고 글자만 키운다(shell.css). */
+
+/* 지연·IO 목록은 두 칸으로 접어 세로 자리를 아낀다. */
+.mon-metrics-2col .ds-metrics {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--space-3);
+}
+
+.mon-metrics-2col .ds-metrics__row:nth-last-child(2) {
+  border-bottom: 0;
+}
+
+/* 프로세스 배지는 한 줄에 들어가게 작게. */
+.mon-processes .ds-badge {
+  font-size: var(--font-size-xs);
+  padding: 0 6px;
+}

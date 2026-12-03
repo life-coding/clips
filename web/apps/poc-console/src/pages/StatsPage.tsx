@@ -10,7 +10,7 @@
  *
  * **비어 있는 시계열 버킷은 응답에 오지 않는다.** 0으로 채우는 일은 이 화면이 한다.
  */
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ENGINE_SELECTIONS,
   KNOWN_ENGINES,
@@ -32,6 +32,7 @@ import {
   BarChart,
   Button,
   Card,
+  Skeleton,
   DataTable,
   EmptyState,
   Field,
@@ -48,6 +49,10 @@ import {
   type TableRow,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
+import { drilldownHash, readContext, writeContext } from '../context/console-context.ts';
+import { EMPTY_SCOPE } from '../search/query.ts';
+import '../search/search.css';
+import './stats.css';
 import { CompareResult } from '../components/CompareResult.tsx';
 
 /** 집계 종류. aggregation.schema.json의 `kind` 열거와 같아야 한다. */
@@ -150,9 +155,14 @@ function toAggregation(form: StatsForm): AggregationSpec {
 }
 
 export function StatsPage() {
-  const [timeRange, setTimeRange] = useState<TimeRange>(() =>
-    resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'),
+  // 기간은 검색 화면과 공유한다(P1). 공유 값이 없으면 기본 기간이다.
+  const [timeRange, setTimeRange] = useState<TimeRange>(
+    () => readContext()?.timeRange ?? resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'),
   );
+  useEffect(() => {
+    // 통계는 범위(장비·모듈)를 고르지 않는다. 검색이 고른 범위는 그대로 두고 기간만 바꾼다.
+    writeContext({ timeRange, scope: readContext()?.scope ?? EMPTY_SCOPE });
+  }, [timeRange]);
   const [engine, setEngine] = useState<EngineSelection>('clickhouse');
   const [form, setForm] = useState<StatsForm>(DEFAULT_FORM);
   const [exampleIr, setExampleIr] = useState<{
@@ -213,8 +223,16 @@ export function StatsPage() {
     <>
       <Card
         title="집계 설정"
-        hint="집계 정의의 모양은 spec/ir/aggregation.schema.json이 정한다. 화면은 그 스키마가 받는 필드만 만든다."
+        meta="집계 정의의 모양은 spec/ir/aggregation.schema.json이 정한다 · 입력에서 Enter로 실행"
       >
+        {/* 폼으로 묶어 어느 입력에서든 Enter로 실행한다(키보드 조작). */}
+        <form
+          className="stats-form"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit();
+          }}
+        >
         <StatsExamples
           onLoad={(example) => {
             setExampleIr({ id: example.id, ir: example.ir });
@@ -228,7 +246,7 @@ export function StatsPage() {
         />
 
         {exampleIr !== null ? (
-          <div style={{ marginTop: 'var(--space-3)' }}>
+          <div className="ds-stack-gap">
             <div className="ds-row" style={{ justifyContent: 'space-between' }}>
               <StatusBadge tone="neutral" label={`예제 IR: ${exampleIr.id}`} />
               <Button variant="secondary" onClick={() => setExampleIr(null)}>
@@ -253,11 +271,9 @@ export function StatsPage() {
           <FormControls form={form} onChange={setForm} />
         )}
 
-        <div style={{ marginTop: 'var(--space-3)' }}>
+        {/* 기간·엔진·실행을 한 줄에(검색 화면과 같은 도구 막대 문법). */}
+        <div className="search-toolbar">
           <TimeRangePicker value={timeRange} onChange={setTimeRange} />
-        </div>
-
-        <div className="ds-row" style={{ marginTop: 'var(--space-3)' }}>
           <Field label="엔진">
             <SegmentedControl
               ariaLabel="엔진 선택"
@@ -269,16 +285,17 @@ export function StatsPage() {
               onChange={setEngine}
             />
           </Field>
-          <Button onClick={onSubmit} disabled={stats.pending || compare.pending}>
+          <Button type="submit" disabled={stats.pending || compare.pending}>
             {stats.pending || compare.pending ? '실행 중…' : '집계 실행'}
           </Button>
         </div>
 
         {formError !== null && (
-          <p className="ds-card__hint ds-text-critical">
+          <p className="ds-card__hint ds-text-critical" role="alert">
             {formError}
           </p>
         )}
+        </form>
       </Card>
 
       {stats.error !== null && <ProblemView error={stats.error} dsl={form.dsl} />}
@@ -290,8 +307,22 @@ export function StatsPage() {
         ) : (
           <CompareResult response={compare.data} />
         )
+      ) : stats.pending && stats.data === null ? (
+        <Card title="집계 결과">
+          <Skeleton block label="집계 결과를 불러오는 중" />
+          <div className="ds-stack-gap">
+            <Skeleton lines={6} label="집계 표를 불러오는 중" />
+          </div>
+        </Card>
       ) : (
-        <StatsResultView response={stats.data} />
+        <StatsResultView
+          response={stats.data}
+          drill={
+            exampleIr === null
+              ? { timeRange, dsl: form.dsl }
+              : { timeRange: useExampleRange ? timeRange : timeRange, dsl: '' }
+          }
+        />
       )}
     </>
   );
@@ -428,7 +459,27 @@ function FormControls({
   );
 }
 
-function StatsResultView({ response }: { readonly response: StatsResponse | null }) {
+/** 결과에서 검색으로 내려갈 때 함께 싣는 조건. */
+interface StatsDrill {
+  readonly timeRange: TimeRange;
+  readonly dsl: string;
+}
+
+/** 드릴다운 칩에 실을 수 있는 값. 객체·배열은 필드 값이 아니라서 싣지 않는다. */
+function chipValue(value: unknown): string | number | boolean | null | undefined {
+  if (value === null) return null;
+  if (typeof value === 'string' || typeof value === 'boolean') return value;
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  return undefined;
+}
+
+function StatsResultView({
+  response,
+  drill,
+}: {
+  readonly response: StatsResponse | null;
+  readonly drill: StatsDrill;
+}) {
   if (response === null) {
     return (
       <EmptyState title="아직 집계하지 않았다" detail="설정을 고르고 집계 실행을 누른다." />
@@ -454,45 +505,63 @@ function StatsResultView({ response }: { readonly response: StatsResponse | null
     values: Object.fromEntries(columns.map((column, index) => [column.name, row[index] ?? null])),
   }));
 
+  const hasChart = bucket >= 0 || (dimensions.length === 1 && metrics.length >= 1);
+
+  // 차트 | 표를 나란히 둔다(12열 그리드, 1600 아래에서는 위아래). 차트가 없는 집계는 표가 한 줄을 쓴다.
   return (
-    <Card title="집계 결과">
-      <QueryMetaBar meta={response.meta} showRollup />
-
-      {bucket >= 0 && (
-        <div style={{ marginTop: 'var(--space-4)' }}>
-          <TimeSeriesChart
-            response={response}
-            bucketAt={bucket}
-            dimensions={dimensions}
-            metrics={metrics}
-          />
-        </div>
-      )}
-
-      {bucket < 0 && dimensions.length === 1 && metrics.length >= 1 && (
-        <div style={{ marginTop: 'var(--space-4)' }}>
-          <TopNChart
-            response={response}
-            dimensionAt={dimensions[0]?.at ?? 0}
-            metricAt={metrics[0]?.at ?? 1}
-            metricName={metrics[0]?.column.name ?? 'count'}
-          />
-        </div>
-      )}
-
-      <div style={{ marginTop: 'var(--space-4)' }}>
-        <DataTable
-          columns={tableColumns}
-          rows={tableRows}
-          empty={
-            <EmptyState
-              title="집계 결과가 비었다"
-              detail="조건에 맞는 로그가 없다. 시계열은 비어 있는 버킷을 행으로 주지 않는다."
-            />
-          }
-        />
+    <div className="ds-g12">
+      <div className="ds-span-12 stats-meta">
+        <QueryMetaBar meta={response.meta} showRollup />
       </div>
-    </Card>
+      {hasChart && (
+        <Card span={7} title="집계 차트" unit={metrics[0]?.column.name}>
+          {bucket >= 0 ? (
+            <TimeSeriesChart response={response} bucketAt={bucket} dimensions={dimensions} metrics={metrics} />
+          ) : (
+            <TopNChart
+              response={response}
+              dimensionAt={dimensions[0]?.at ?? 0}
+              metricAt={metrics[0]?.at ?? 1}
+              metricName={metrics[0]?.column.name ?? 'count'}
+            />
+          )}
+        </Card>
+      )}
+      <Card
+        span={hasChart ? 5 : 12}
+        spanMd={12}
+        title="집계 결과"
+        meta={`${formatNumber(rows.length)}행${dimensions.length > 0 ? ' · 행 끝 링크로 근거 로그' : ''}`}
+      >
+        <div className="stats-table">
+          <DataTable
+            columns={tableColumns}
+            rows={tableRows}
+            rowLink={
+              dimensions.length === 0
+                ? undefined
+                : (row) => {
+                    // 차원 값(예: src_ip = 203.0.113.45)을 조건 칩으로 싣고 같은 기간·DSL로 검색을 연다(P2).
+                    const conditions = dimensions.flatMap(({ column }) => {
+                      const value = chipValue(row.values[column.name]);
+                      return value === undefined ? [] : [{ field: column.name, value }];
+                    });
+                    return {
+                      href: drilldownHash({ timeRange: drill.timeRange, conditions, dsl: drill.dsl }),
+                      label: '근거 로그',
+                    };
+                  }
+            }
+            empty={
+              <EmptyState
+                title="집계 결과가 비었다"
+                detail="조건에 맞는 로그가 없다. 시계열은 비어 있는 버킷을 행으로 주지 않는다."
+              />
+            }
+          />
+        </div>
+      </Card>
+    </div>
   );
 }
 
@@ -550,7 +619,7 @@ function TimeSeriesChart({
 
   return (
     <>
-      <LineChart x={x} series={series} height={220} formatValue={(v) => formatNumber(v)} />
+      <LineChart x={x} series={series} height={320} formatValue={(v) => formatNumber(v)} />
       {truncated && (
         <p className="ds-card__hint">
           계열이 {bySeries.size}개다. 앞 {MAX_SERIES}개만 그렸다 — 나머지는 아래 표에서 본다.

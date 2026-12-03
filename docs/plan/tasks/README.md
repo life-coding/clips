@@ -47,7 +47,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [B2](B2.md) | loggen·logsink를 HTTP 수집 계약(S1)에 맞추기 | B. tools | 완료 | #39 |
 | [J2](J2.md) | 검색 화면 개편 (PoC 범위, [설계](../../ui/search.md) §5) | J. poc-console | 완료 | #82 |
 | [J3](J3.md) | PoC 콘솔을 실제 server에 연결, 목 모니터링 데이터 갱신 | J. poc-console | 완료 | #96 |
-| [J4](J4.md) | PoC 콘솔 시각 스타일 개선 (관제 톤, 다크 기본, 토큰 정리) | J. poc-console | 검토 중 | – |
+| [J4](J4.md) | PoC 콘솔 화면 개선 (관제형 밀도·다크 기본, 배치·드릴다운·화면 간 컨텍스트) | J. poc-console | 검토 중 | – |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 
