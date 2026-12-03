@@ -85,7 +85,7 @@ fcntl 잠금은 프로세스 단위라 같은 프로세스의 두 번째 writer�
 | `data.journal.compression` | `lz4` | `none` 또는 `lz4`. zstd는 v0 미구현이라 설정이 거절한다 |
 | `data.journal.max_record_bytes` | 1MiB | `record_len` 상한. 읽기 쪽의 역직렬화 폭탄 방어선이다 |
 | `data.journal.commit_interval` | 200ms | group commit 간격 |
-| `data.journal.commit_bytes` | 8MiB | 지속되지 않은 바이트가 이만큼 쌓이면 sync |
+| `data.journal.commit_bytes` | 8MiB | 지속되지 않은 바이트가 이만큼 쌓이면 sync. Go writer는 이것의 2배를 넘으면 append가 sync를 기다린다 |
 | `data.journal.poll_interval` | 50ms | reader가 `head`를 다시 읽는 간격 |
 | `data.journal.retention_interval` | 1s | writer가 spill·삭제를 돌리는 간격 |
 | `data.journal.min_retention` | 아래 표 | 최소 보관 시간(전역 기본값) |
@@ -173,6 +173,12 @@ if _, err := w.AppendBatch(batch); err != nil { return err }
 
 `Append`가 돌아오면 레코드는 아직 **지속되지 않았다.** `Commit`이 돌거나 group commit 간격이
 지나기 전까지 reader에게 보이지 않는다. `Append`에서 fsync하지 않는 것은 의도된 것이다.
+
+Go writer는 group commit의 sync(세그먼트·`.idx`·`head`)를 **writer 잠금 밖에서** 한다. fsync가 가끔
+수백 ms~초 단위로 튀는 디스크에서도 `Append`는 그 시간을 기다리지 않는다(I1 D1에서 commit 하나가 3초 걸려
+append가 통째로 멈췄다). 대신 지속되지 않은 양이 `commit_bytes`의 2배를 넘으면 `Append`가 sync를 기다린다
+(역압) — 전원 장애 때 잃을 수 있는 양의 상한이다. `Commit`의 의미(돌아오면 그 전 append가 모두 지속·공개됨)와
+쓰는 순서(블록 → fdatasync → `.idx` → `head`)는 그대로다. Java writer는 아직 잠금 안에서 sync한다(후속 과제).
 
 ### Go: 소비자
 
