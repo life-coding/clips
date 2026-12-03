@@ -1,5 +1,5 @@
 -- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
--- 입력: :schema:model (schema_version 1) + schema/ddl/clickhouse/storage.properties
+-- 입력: :schema:model (schema_version 2) + schema/ddl/clickhouse/storage.properties
 -- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
 
 CREATE TABLE IF NOT EXISTS `log_traffic`
@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     `bytes` Nullable(Int64),
     `pkts` Nullable(Int64),
     `session_id` Nullable(String),
+    `class_uid` Nullable(Int32),
+    `category_uid` Nullable(Int32),
+    `activity_id` Nullable(Int32),
+    `type_uid` Nullable(Int64),
+    `status_id` Nullable(Int32),
+    `action_id` Nullable(Int32),
+    `disposition_id` Nullable(Int32),
     `policy` LowCardinality(Nullable(String)),
     `src_zone` LowCardinality(Nullable(String)),
     `dst_zone` LowCardinality(Nullable(String)),
@@ -117,6 +124,13 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `bytes` Nullable(Int64),
     `pkts` Nullable(Int64),
     `session_id` Nullable(String),
+    `class_uid` Nullable(Int32),
+    `category_uid` Nullable(Int32),
+    `activity_id` Nullable(Int32),
+    `type_uid` Nullable(Int64),
+    `status_id` Nullable(Int32),
+    `action_id` Nullable(Int32),
+    `disposition_id` Nullable(Int32),
     `signature` Nullable(String),
     `signature_id` Nullable(Int64),
     `threat_category` LowCardinality(Nullable(String)),
@@ -190,6 +204,13 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     `bytes` Nullable(Int64),
     `pkts` Nullable(Int64),
     `session_id` Nullable(String),
+    `class_uid` Nullable(Int32),
+    `category_uid` Nullable(Int32),
+    `activity_id` Nullable(Int32),
+    `type_uid` Nullable(Int64),
+    `status_id` Nullable(Int32),
+    `action_id` Nullable(Int32),
+    `disposition_id` Nullable(Int32),
     `attack_id` Nullable(String),
     `attack_phase` LowCardinality(Nullable(String)),
     `zone` LowCardinality(Nullable(String)),
