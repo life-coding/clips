@@ -9,6 +9,7 @@ import {
   DRAFT_SAMPLE_LIMIT,
   sampleBytes,
   type ConfidenceLevel,
+  type FieldDisposition,
   type FieldMapping,
   type LogSample,
   type MappingDocument,
@@ -75,8 +76,10 @@ export function updateField(mapping: MappingDocument, index: number, patch: Part
 }
 
 /**
- * 대상 OCSF 경로를 바꾼다. 저장 이름은 카탈로그의 기본값으로 채운다 — 관리자가 직접 고친 이름을 덮지 않도록
- * 이전 이름이 이전 경로의 기본값일 때만 바꾼다.
+ * 대상 OCSF 경로를 바꾼다.
+ * - 승격(`promote`)이면 저장 이름은 카탈로그의 그 필드 이름으로 정해진다(ADR-0011 §9-4: 기존 필드로만 승격).
+ * - 경로만 매핑(`path_only`)이면 장비 고유 필드 이름을 그대로 둔다(없으면 원본 필드 이름).
+ * - 경로를 비우면 `unmapped`가 된다.
  */
 export function setTargetPath(
   mapping: MappingDocument,
@@ -86,19 +89,46 @@ export function setTargetPath(
 ): MappingDocument {
   const field = mapping.fields[index];
   if (field === undefined) return mapping;
-  const defaultOf = (target: string | null | undefined): string | null =>
-    target == null ? null : (eventClass?.attributes.find((attribute) => attribute.path === target)?.flat_name ?? null);
-  const keepName = field.flat_name != null && field.flat_name !== defaultOf(field.target_path);
-  return updateField(mapping, index, {
-    target_path: path,
-    disposition: path === null ? 'unmapped' : 'map',
-    flat_name: keepName ? field.flat_name : defaultOf(path),
-  });
+  if (path === null) return updateField(mapping, index, { target_path: null, disposition: 'unmapped', flat_name: null });
+  if (field.disposition === 'path_only') {
+    return updateField(mapping, index, { target_path: path, flat_name: field.flat_name ?? field.from[0] ?? null });
+  }
+  const catalogName = eventClass?.attributes.find((attribute) => attribute.path === path)?.flat_name ?? null;
+  return updateField(mapping, index, { target_path: path, disposition: 'promote', flat_name: catalogName });
+}
+
+/**
+ * 처리 방식을 바꾼다. 저장 이름을 그 방식의 규칙으로 맞춘다: 승격은 카탈로그 이름, 경로만 매핑은 원본 필드 이름,
+ * 그 밖에는 비운다(저장 컬럼이 아니다).
+ */
+export function setDisposition(
+  mapping: MappingDocument,
+  index: number,
+  disposition: FieldDisposition,
+  eventClass: OcsfClass | undefined,
+): MappingDocument {
+  const field = mapping.fields[index];
+  if (field === undefined) return mapping;
+  switch (disposition) {
+    case 'promote': {
+      const catalogName = eventClass?.attributes.find((attribute) => attribute.path === field.target_path)?.flat_name ?? null;
+      return updateField(mapping, index, { disposition, flat_name: catalogName });
+    }
+    case 'path_only':
+      return updateField(mapping, index, { disposition, flat_name: field.from[0] ?? field.flat_name ?? null });
+    case 'unmapped':
+    case 'drop':
+      return updateField(mapping, index, { disposition, flat_name: null });
+    default: {
+      const unreachable: never = disposition;
+      throw new Error(`모르는 처리: ${String(unreachable)}`);
+    }
+  }
 }
 
 /** 상수 필드 한 줄(예: 고정 severity_id)을 끝에 더한다. */
 export function addConstantField(mapping: MappingDocument): MappingDocument {
-  const constant: FieldMapping = { from: [], disposition: 'map', transform: 'const', target_path: null, flat_name: null, const_value: '' };
+  const constant: FieldMapping = { from: [], disposition: 'promote', transform: 'const', target_path: null, flat_name: null, const_value: '' };
   return { ...mapping, fields: [...mapping.fields, constant] };
 }
 

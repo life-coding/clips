@@ -1,15 +1,10 @@
 /**
- * 도움말 아이콘(ⓘ). **임시**다 — 공용 HelpTip은 J6이 design-system에 만든다. 들어오면 이 컴포넌트만 바꾼다.
- *
- * 지금은 hover에 `title`, 키보드·스크린 리더에는 `aria-label`로 같은 문장을 준다(focus로도 닿게 버튼으로 둔다).
+ * 도움말 아이콘. 설명 문구는 `help.ts` 한 곳에 두고, 화면에는 design-system의 `HelpTip`(J6)으로만 연다
+ * (docs/ui/log-onboarding.md §3.0). 키가 없는 요소에는 두지 않는다.
  */
-import { HELP, type HelpKey } from './help.ts';
+import { HelpTip } from '@web/design-system';
+import { HELP, HELP_LABELS, type HelpKey } from './help.ts';
 
 export function HelpIcon({ topic }: { readonly topic: HelpKey }) {
-  const text = HELP[topic];
-  return (
-    <button type="button" className="ob-help" title={text} aria-label={`도움말: ${text}`}>
-      ⓘ
-    </button>
-  );
+  return <HelpTip label={`${HELP_LABELS[topic]} 도움말`}>{HELP[topic]}</HelpTip>;
 }

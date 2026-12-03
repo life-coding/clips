@@ -89,7 +89,7 @@ export interface paths {
         /**
          * 후보에서 새 로그 유형을 만든다 (초안 1로 시작)
          * @description 만든 로그 유형은 **초안만** 가진다. 적용하기 전까지 ingest는 이 유형을 모른다.
-         *     `candidate_id`를 주면 그 후보의 상태가 `drafting`이 된다. `module_id`는 server가 할당한다(결정 필요 D7).
+         *     `candidate_id`를 주면 그 후보의 상태가 `drafting`이 된다. `module_id`는 메타데이터 저장소 대장이 사용자 범위에서 발급한다(ADR-0011 §9-5, 경계는 미결정 7).
          *
          */
         post: operations["createLogType"];
@@ -137,7 +137,8 @@ export interface paths {
          *
          *     적용은 비동기다. `202`와 함께 `status: pending`인 이력 행을 돌려준다. ingest가 새 매핑을 읽어 들이면
          *     `applied`, 컴파일·적재에 실패하면 `failed`와 `detail`이 된다(실패하면 앞의 활성 버전이 그대로 쓰인다).
-         *     ingest가 매핑을 어떻게 다시 읽는지는 결정 필요 D1이다.
+         *     ingest는 새 매핑을 정수 표로 컴파일해 배치 경계에서 원자적으로 바꿔 끼운다(ADR-0011 §9-1·§9-3).
+         *     컴파일이 실패하면 `failed`이고 이전 표를 유지한다. 이미 저장된 레코드는 다시 처리하지 않는다(§9-6).
          *
          *     | 거절 | 경우 |
          *     |---|---|
@@ -238,7 +239,7 @@ export interface paths {
          * @description 본문의 `samples`에 적용한다. 화면은 스트림에서 모은 최근 원본(브라우저 버퍼)과 초안에 저장한 샘플을 보낸다.
          *     server는 원본을 갖고 있지 않다(미등록 로그 비저장 규칙). 상태를 바꾸지 않고, 결과와 샘플을 남기지 않는다.
          *
-         *     같은 매핑 엔진(결정 필요 D1의 컴파일 결과)으로 돌려야 미리보기와 실제가 어긋나지 않는다.
+         *     ingest와 **같은 컴파일러**(ADR-0011 §9-2)로 돌려야 미리보기와 실제가 어긋나지 않는다.
          *
          */
         post: operations["previewMapping"];
@@ -258,7 +259,8 @@ export interface paths {
         /**
          * 매핑 대상으로 고를 수 있는 OCSF class와 속성
          * @description 편집기의 "대상 OCSF 경로" 선택지다. 플랫폼이 지원하는 class만 담는다(전체 OCSF가 아니다).
-         *     `flat_name`은 저장 컬럼 이름의 기본값이다. 평탄화 규칙은 ADR-0011(작성 중)이 정한다 — 결정 필요 D5.
+         *     속성은 **기존 공통·카테고리 필드 중 `ocsf_path`가 있는 것**만 담는다(ADR-0011 §9-4: 사용자는 새 공통 필드를 만들 수 없다).
+         *     `flat_name`은 그 필드의 저장 이름이다(평탄화 규칙 ADR-0011 §4). OCSF 버전은 고정값 1.10.0이다(§2).
          *
          */
         get: operations["listOcsfClasses"];
@@ -475,12 +477,18 @@ export interface components {
             class_uid: number;
         };
         /**
-         * @description `map` OCSF 속성으로 매핑(공통·카테고리 필드) / `promote` 장비 고유 필드로 승격(검색 가능한 컬럼, `flat_name` 필요) /
-         *     `unmapped` OCSF `unmapped` 객체에 원래 이름으로 둔다(저장 위치는 결정 필요 D4) / `drop` 버린다(원본에는 남는다)
+         * @description 원본 필드의 처리. 앞의 셋은 ADR-0011 §5와 같은 뜻이다.
+         *
+         *     | 값 | 뜻 | 저장 | OCSF 전송 |
+         *     |---|---|---|---|
+         *     | `promote` | 승격: **기존** 공통·카테고리 필드로 | `target_path`의 필드(`flat_name`은 카탈로그 값) | `target_path` |
+         *     | `path_only` | 경로만 매핑 | 장비 고유 필드 그대로(`flat_name` = 원래 이름 또는 `dev.<이름>`) | `target_path` |
+         *     | `unmapped` | OCSF에 같은 뜻이 없다, 또는 뜻을 확인하지 못했다 | 장비 고유 필드 그대로 | `unmapped.<원래 이름>` |
+         *     | `drop` | 저장하지 않는다(원본에는 남는다). ADR-0011에 없는 이 API의 추가 선택지다 | – | – |
          *
          * @enum {string}
          */
-        FieldDisposition: "map" | "promote" | "unmapped" | "drop";
+        FieldDisposition: "promote" | "path_only" | "unmapped" | "drop";
         FieldMapping: {
             /** @description `const`일 때 값. */
             const_value?: components["schemas"]["ScalarValue"];
@@ -491,7 +499,7 @@ export interface components {
                 [key: string]: components["schemas"]["ScalarValue"];
             } | null;
             disposition: components["schemas"]["FieldDisposition"];
-            /** @description 저장 컬럼 이름. `map`이면 기본값이 OCSF 카탈로그의 `flat_name`, `promote`면 관리자가 정한다. */
+            /** @description 저장 이름. `promote`면 카탈로그의 `flat_name`(바꿀 수 없다), `path_only`면 장비 고유 필드 이름(원래 이름 또는 `dev.<이름>`, ADR-0011 §4-4). */
             flat_name?: string | null;
             /** @description 원본 필드 이름. `const`는 빈 배열, `sum`은 둘 이상, 나머지는 하나. */
             from: string[];
@@ -501,7 +509,7 @@ export interface components {
              * @enum {string}
              */
             on_unknown?: "keep_raw" | "empty";
-            /** @description `map`일 때 OCSF 속성 경로. `GET /api/v1/ingest/ocsf/classes`의 `attributes[].path` 중 하나. */
+            /** @description `promote`면 `GET /api/v1/ingest/ocsf/classes`의 `attributes[].path` 중 하나. `path_only`면 고정 OCSF 버전에 있는 경로(server가 검사한다). */
             target_path?: string | null;
             /** @description `time`일 때 형식 이름(`schema/model/transforms.json`의 형식 목록. 예: `rfc3339`, `epoch_ms`). */
             time_format?: string | null;
@@ -582,7 +590,7 @@ export interface components {
             draft_version: number | null;
             format: components["schemas"]["LogFormat"];
             id: components["schemas"]["LogTypeId"];
-            /** @description 내부 키. 아직 할당하지 않았으면 `null`(결정 필요 D7). */
+            /** @description 내부 키(ADR-0011 §8). 아직 발급하지 않았으면 `null`. 사용자 범위는 ADR-0011 §9-5(미결정 7). */
             module_id: number | null;
             origin: components["schemas"]["LogTypeOrigin"];
             source: components["schemas"]["SourceIdentity"];
@@ -619,6 +627,7 @@ export interface components {
             format: components["schemas"]["LogFormat"];
             format_options?: components["schemas"]["FormatOptions"];
             identification: components["schemas"]["IdentificationRule"];
+            /** @description 플랫폼 고정 OCSF 버전(ADR-0011 §2, 1.10.0)과 같아야 한다. 다르면 `error` 문제다. */
             ocsf_version: string;
             source: components["schemas"]["SourceIdentity"];
             /**
@@ -679,7 +688,7 @@ export interface components {
         };
         OcsfAttribute: {
             description?: string;
-            /** @description 저장 컬럼 이름 기본값. 규칙은 ADR-0011(결정 필요 D5). */
+            /** @description 그 필드의 저장 이름(ADR-0011 §4). */
             flat_name: string;
             /** @description OCSF 속성 경로(`src_endpoint.ip`). */
             path: string;
@@ -759,7 +768,7 @@ export interface components {
         PreviewRowStatus: "ok" | "partial" | "failed" | "not_identified";
         PreviewSummary: {
             failed: number;
-            /** @description 매핑률. 식별된 건들에서 나온 원본 필드 중 `map`·`promote`로 저장 컬럼이 된 비율. 식별된 건이 없으면 `null`.
+            /** @description 매핑률. 식별된 건들에서 나온 원본 필드 중 `promote`·`path_only`로 OCSF 경로를 얻은 비율. 식별된 건이 없으면 `null`.
              *      */
             mapped_field_ratio: number | null;
             not_identified: number;

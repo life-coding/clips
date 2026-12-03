@@ -52,8 +52,8 @@ export type OcsfAttribute = Schemas['OcsfAttribute'];
 /** 변환의 닫힌 목록(`TransformKind`). 화면의 선택지가 명세와 어긋나지 않게 한 곳에 둔다. */
 export const TRANSFORM_KINDS: readonly TransformKind[] = ['copy', 'time', 'dict', 'const', 'sum'];
 
-/** 필드 처리의 닫힌 목록(`FieldDisposition`). */
-export const FIELD_DISPOSITIONS: readonly FieldDisposition[] = ['map', 'promote', 'unmapped', 'drop'];
+/** 필드 처리의 닫힌 목록(`FieldDisposition`, ADR-0011 §5 + drop). */
+export const FIELD_DISPOSITIONS: readonly FieldDisposition[] = ['promote', 'path_only', 'unmapped', 'drop'];
 
 const BASE = '/api/v1/ingest';
 

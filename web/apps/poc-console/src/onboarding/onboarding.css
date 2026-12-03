@@ -43,23 +43,6 @@
   max-height: 320px;
 }
 
-/* 도움말 아이콘: 임시(J6의 HelpTip으로 바뀐다). 글자 크기의 작은 버튼, focus 링은 늘 보인다. */
-.ob-help {
-  border: 0;
-  background: transparent;
-  color: var(--text-muted);
-  cursor: help;
-  font-size: var(--font-size-sm);
-  line-height: 1;
-  padding: 0 var(--space-1);
-}
-
-.ob-help:hover,
-.ob-help:focus-visible {
-  color: var(--accent);
-}
-
-.ob-help:focus-visible,
 .ob-icon-button:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 1px;

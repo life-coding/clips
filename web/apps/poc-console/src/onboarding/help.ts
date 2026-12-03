@@ -2,7 +2,7 @@
  * 로그 유형 등록 화면의 도움말 문구 (docs/ui/log-onboarding.md §3.0).
  *
  * 설명은 본문에 문단으로 늘어놓지 않는다. 설명이 필요한 요소만 여기 키를 갖고, 화면은 도움말 아이콘(ⓘ)으로만 연다.
- * 키가 없는 요소에는 아이콘을 두지 않는다. 공용 HelpTip(J6)이 들어오면 `HelpIcon`만 바꾼다.
+ * 키가 없는 요소에는 아이콘을 두지 않는다. 아이콘은 design-system의 HelpTip(J6)이다.
  */
 export const HELP = {
   candidates: '식별 규칙에 맞지 않은 로그를 리스너·형식·헤더 패턴으로 묶은 것. 원본은 저장하지 않고 건수만 센다.',
@@ -14,10 +14,27 @@ export const HELP = {
   source: 'OCSF metadata.product(vendor_name·name), metadata.log_name, metadata.event_code로 나간다.',
   identification: '모든 조건이 맞으면(AND) 이 로그 유형으로 본다. 정규식은 쓰지 않는다.',
   confidence: '제안의 확신도. 낮음은 이름 단서 없이 값 모양만 맞았거나 대상이 없다는 뜻이다.',
-  disposition: '매핑: OCSF 속성 / 승격: 장비 고유 필드(dev.*) / unmapped: OCSF unmapped 객체 / 버림: 저장 안 함(원본에는 남음)',
+  disposition: '승격: 기존 공통·카테고리 필드로 / 경로만: 장비 고유 필드 그대로 두고 OCSF 경로만 / unmapped: OCSF unmapped로 전송 / 버림: 저장 안 함(원본에는 남음). ADR-0011 §5.',
   mappedRatio: '식별된 건의 원본 필드 중 저장 컬럼(매핑·승격)이 된 비율.',
   apply: '적용은 비동기다. 대기 → 적용됨/실패. 실패하면 앞 활성 버전이 계속 쓰인다.',
   builtinNoSamples: '기본 콘텐츠는 초안 샘플이 없다. 미리보기는 샘플을 고른 초안에서만 된다.',
 } as const;
 
 export type HelpKey = keyof typeof HELP;
+
+/** 도움말 버튼의 이름(스크린 리더). 무엇에 대한 도움말인지. */
+export const HELP_LABELS: Record<HelpKey, string> = {
+  candidates: '미등록 후보',
+  unmatchedCount: '미등록 건수',
+  liveRaw: '실시간 원본',
+  suppressed: '건너뛴 원본',
+  selectedSamples: '고른 샘플',
+  eventClass: 'OCSF class',
+  source: '출처',
+  identification: '식별 규칙',
+  confidence: '확신도',
+  disposition: '필드 처리',
+  mappedRatio: '매핑률',
+  apply: '적용',
+  builtinNoSamples: '기본 콘텐츠 샘플',
+};

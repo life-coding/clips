@@ -43,8 +43,8 @@ const DRAFT_SAMPLE_LIMIT = 20;
 const DRAFT_SAMPLE_BYTES = 64 * 1024;
 const SUGGESTION_SAMPLE_LIMIT = 50;
 const PREVIEW_SAMPLE_LIMIT = 200;
-/** 사용자 로그 유형의 module_id 시작값(목). 실제 범위는 결정 필요 D7. */
-const CUSTOM_MODULE_ID_BASE = 900_000;
+/** 사용자 로그 유형의 module_id 시작값(목). ADR-0011 §9-5 기본안(10억 이상), 경계는 미결정 7. */
+const CUSTOM_MODULE_ID_BASE = 1_000_000_000;
 const DEFAULT_LIST_LIMIT = 100;
 
 const ACTOR = 'admin.test';

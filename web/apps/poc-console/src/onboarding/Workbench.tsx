@@ -41,6 +41,7 @@ import {
   Card,
   DataTable,
   EmptyState,
+  Icon,
   MetricList,
   ProblemView,
   Skeleton,
@@ -186,7 +187,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
       setMapping(result.mapping);
       setEdited(new Set());
       setDirty(true);
-      if (displayName === '') setDisplayName(candidate.data?.suggested_name ?? `${result.mapping.source.vendor_name} ${result.mapping.source.product_name}`);
+      if (displayName === '') setDisplayName(defaultName(candidate.data?.suggested_name ?? null, result.mapping));
       setBusy(null);
       // 제안 직후 바로 미리보기를 돌려 검증 문제와 결과 한 건을 보인다.
       await runPreview(result.mapping, previewSet(selected, buffered, PREVIEW_SAMPLE_LIMIT));
@@ -276,7 +277,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
     <div className="ds-g12">
       <div className="ds-span-12 ds-row ob-toolbar">
         <a className="ds-table__link" href={viewHref({ kind: 'list', tab: subject.kind === 'candidate' ? 'candidates' : 'registered' })}>
-          ← 목록
+          <Icon name="arrow-left" size="sm" /> 목록
         </a>
         {logTypeId !== null && subject.kind === 'candidate' && (
           <a className="ds-table__link" href={viewHref({ kind: 'logType', logTypeId })}>
@@ -323,7 +324,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             }
             actions={
               <Button variant="secondary" onClick={() => setPaused((value) => !value)}>
-                {paused ? '이어 받기' : '일시정지'}
+                <Icon name={paused ? 'play' : 'pause'} size="sm" /> {paused ? '이어 받기' : '일시정지'}
               </Button>
             }
           >
@@ -489,6 +490,16 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
     </div>
   );
 }
+
+/** 이름 기본값. 출처를 모르는 제안(`확인 필요`)이면 비워 두어 관리자가 적게 한다. */
+function defaultName(suggested: string | null, mapping: MappingDocument): string {
+  if (suggested !== null) return suggested;
+  const { vendor_name: vendor, product_name: product } = mapping.source;
+  return [vendor, product].some((part) => part === UNKNOWN_SOURCE || part.trim() === '') ? '' : `${vendor} ${product}`;
+}
+
+/** 목·server가 출처를 알아내지 못했을 때 넣는 자리 표시 값(목 suggest.ts와 같다). */
+const UNKNOWN_SOURCE = '확인 필요';
 
 const VERSION_LABELS = { draft: '초안', active: '활성', inactive: '예전' } as const;
 const ACTIVATION_LABELS = { pending: '대기', applied: '적용됨', failed: '실패' } as const;

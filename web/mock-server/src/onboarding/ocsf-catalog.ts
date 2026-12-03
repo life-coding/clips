@@ -1,13 +1,15 @@
 /**
  * 목의 OCSF 카탈로그 (`GET /api/v1/ingest/ocsf/classes`).
  *
- * 이름은 schema.ocsf.io 1.3.0에서 확인한 것만 "확인"으로 둔다(docs/ui/log-onboarding.md §2). 확인하지 못한
- * 이름은 설명에 "OCSF 이름 확인 필요"를 붙인다. `flat_name`(저장 컬럼 이름)은 **임시 규칙**이다 — 기존 공통
- * 필드 이름이 있으면 그것(`src_ip`, `event_time`), 없으면 경로의 점을 밑줄로. 규칙은 ADR-0011이 정한다(D5).
+ * 실제 카탈로그는 **기존 공통·카테고리 필드 중 `ocsf_path`가 있는 것**이다(ADR-0011 §9-4). 목은 그 모양을 흉내 낸
+ * 작은 목록이다. 버전은 플랫폼 고정값 1.10.0(§2). `flat_name`은 §4 규칙(분류 필드는 OCSF 이름 그대로, 그 밖은
+ * 객체 약어 + 잎 이름: `src_endpoint` → `src`, `connection_info`·`traffic` → 생략, 기존 이름 유지)을 따른다.
+ * 약어 표에 아직 없는 객체(`finding_info`, `api`, `actor`, `cloud`, `metadata`)의 이름은 목의 임시값이다(A6이 정한다).
+ * 확인하지 못한 OCSF 이름은 설명에 "OCSF 이름 확인 필요"를 붙인다.
  */
 import type { OcsfAttribute, OcsfCatalog, OcsfClass } from '@web/api-client';
 
-export const OCSF_VERSION = '1.3.0';
+export const OCSF_VERSION = '1.10.0';
 
 const UNVERIFIED = 'OCSF 이름 확인 필요';
 
@@ -35,11 +37,11 @@ const BASE: readonly OcsfAttribute[] = [
 const SRC_DST: readonly OcsfAttribute[] = [
   attr('src_endpoint.ip', 'src_ip', 'ip', 'recommended'),
   attr('src_endpoint.port', 'src_port', 'int32', 'recommended'),
-  attr('src_endpoint.hostname', 'src_host', 'string', 'optional'),
+  attr('src_endpoint.hostname', 'src_hostname', 'string', 'optional'),
   attr('src_endpoint.mac', 'src_mac', 'string', 'optional'),
   attr('dst_endpoint.ip', 'dst_ip', 'ip', 'recommended'),
   attr('dst_endpoint.port', 'dst_port', 'int32', 'recommended'),
-  attr('dst_endpoint.hostname', 'dst_host', 'string', 'optional'),
+  attr('dst_endpoint.hostname', 'dst_hostname', 'string', 'optional'),
 ];
 
 const CLASSES: readonly OcsfClass[] = [
@@ -73,13 +75,13 @@ const CLASSES: readonly OcsfClass[] = [
     attributes: [
       ...BASE,
       ...SRC_DST,
-      attr('connection_info.protocol_name', 'proto_name', 'string', 'recommended', '예: tcp'),
+      attr('connection_info.protocol_name', 'protocol_name', 'string', 'recommended', '예: tcp'),
       attr('connection_info.direction_id', 'direction_id', 'int32', 'recommended', '0 Unknown · 1 Inbound · 2 Outbound · 3 Lateral · 99 Other'),
       attr('traffic.bytes_in', 'bytes_in', 'int64', 'recommended'),
       attr('traffic.bytes_out', 'bytes_out', 'int64', 'recommended'),
       attr('traffic.packets_in', 'packets_in', 'int64', 'optional'),
       attr('traffic.packets_out', 'packets_out', 'int64', 'optional'),
-      attr('action_id', 'action_id', 'int32', 'required', '0 Unknown · 1 Allowed · 2 Denied · 99 Other'),
+      attr('action_id', 'action_id', 'int32', 'required', '0 Unknown · 1 Allowed · 2 Denied · 3 Observed · 4 Modified · 99 Other'),
       attr('disposition_id', 'disposition_id', 'int32', 'recommended', '1 Allowed · 2 Blocked · …'),
     ],
   },

@@ -457,7 +457,7 @@ function toFieldMapping(suggestion: FieldSuggestion, proposal: Proposal): FieldM
   }
   const mapping: FieldMapping = {
     from: [suggestion.source],
-    disposition: 'map',
+    disposition: 'promote',
     target_path: suggestion.target_path,
     flat_name: suggestion.flat_name,
     transform: suggestion.transform,

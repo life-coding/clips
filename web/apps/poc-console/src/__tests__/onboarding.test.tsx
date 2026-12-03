@@ -22,6 +22,7 @@ import {
   parseDictText,
   previewSet,
   readView,
+  setDisposition,
   setTargetPath,
   toggleSample,
   viewHref,
@@ -43,7 +44,7 @@ function sample(id: string, raw: string, candidateId = 'cand-1'): LogSample {
 }
 
 const CATALOG: OcsfCatalog = {
-  ocsf_version: '1.3.0',
+  ocsf_version: '1.10.0',
   classes: [
     {
       class_uid: 4001,
@@ -61,13 +62,13 @@ const CATALOG: OcsfCatalog = {
 };
 
 const MAPPING: MappingDocument = {
-  ocsf_version: '1.3.0',
+  ocsf_version: '1.10.0',
   format: 'cef',
   identification: { conditions: [{ kind: 'listener', field: null, value: 'udp:514' }], priority: 100 },
   source: { vendor_name: 'Examplenet', product_name: 'EdgeWall', log_name: null, event_code_from: null },
   event_class: { class_uid: 4001, activity: { mode: 'const', activity_id: 6, from: null, values: null } },
   fields: [
-    { from: ['src'], disposition: 'map', target_path: 'src_endpoint.ip', flat_name: 'src_ip', transform: 'copy' },
+    { from: ['src'], disposition: 'promote', target_path: 'src_endpoint.ip', flat_name: 'src_ip', transform: 'copy' },
     { from: ['cs1'], disposition: 'unmapped', target_path: null, flat_name: null, transform: 'copy' },
   ],
   unlisted_fields: 'unmapped',
@@ -76,7 +77,7 @@ const MAPPING: MappingDocument = {
 const SUGGESTION: MappingSuggestion = {
   candidate_id: 'cand-1',
   method: 'rules',
-  ocsf_version: '1.3.0',
+  ocsf_version: '1.10.0',
   detected_format: 'cef',
   format_confidence: 0.98,
   source_fields: [
@@ -186,12 +187,14 @@ describe('버퍼와 샘플 상한', () => {
 });
 
 describe('매핑 편집', () => {
-  it('대상 경로를 바꾸면 저장 이름을 기본값으로 채우되, 직접 고친 이름은 지킨다', () => {
+  it('승격은 카탈로그의 기존 필드 이름을 쓰고, 경로만 매핑은 장비 고유 이름을 지킨다 (ADR-0011 §5·§9-4)', () => {
     const eventClass = CATALOG.classes[0];
     const moved = setTargetPath(MAPPING, 1, 'dst_endpoint.ip', eventClass);
-    expect(moved.fields[1]).toMatchObject({ disposition: 'map', flat_name: 'dst_ip' });
-    const renamed = { ...MAPPING, fields: [{ ...MAPPING.fields[0]!, flat_name: 'my_src' }] };
-    expect(setTargetPath(renamed, 0, 'dst_endpoint.ip', eventClass).fields[0]?.flat_name).toBe('my_src');
+    expect(moved.fields[1]).toMatchObject({ disposition: 'promote', flat_name: 'dst_ip' });
+    const pathOnly = setDisposition(MAPPING, 1, 'path_only', eventClass);
+    expect(pathOnly.fields[1]).toMatchObject({ disposition: 'path_only', flat_name: 'cs1' });
+    expect(setTargetPath(pathOnly, 1, 'src_endpoint.ip', eventClass).fields[1]).toMatchObject({ disposition: 'path_only', flat_name: 'cs1' });
+    expect(setDisposition(MAPPING, 0, 'unmapped', eventClass).fields[0]?.flat_name).toBeNull();
   });
 
   it('사전 글자를 값 표로 바꾸고, 문제는 줄 위치로 고른다', () => {
@@ -236,7 +239,7 @@ describe('목록', () => {
     expect(screen.getAllByText('182,340').length).toBeGreaterThan(0);
     expect(screen.getByText('매핑 만들기').getAttribute('href')).toBe('#/ingest/onboarding?c=cand-1');
     // 설명은 본문 문단이 아니라 도움말 아이콘에만 있다.
-    expect(screen.getAllByRole('button', { name: /^도움말:/ }).length).toBeGreaterThan(0);
+    expect(screen.getAllByRole('button', { name: / 도움말$/ }).length).toBeGreaterThan(0);
   });
 });
 
@@ -328,7 +331,7 @@ describe('후보 작업대', () => {
     await waitFor(() => expect(screen.getByText('IP가 아니다', { exact: false })).toBeTruthy());
 
     // 편집: 낮은 확신도 줄을 매핑으로 바꾸면 "수정됨"이 되고 강조가 풀린다.
-    fireEvent.change(within(lowRow).getByLabelText('cs1 처리'), { target: { value: 'promote' } });
+    fireEvent.change(within(lowRow).getByLabelText('cs1 처리'), { target: { value: 'path_only' } });
     fireEvent.change(within(lowRow).getByLabelText('cs1 저장 이름'), { target: { value: 'dev.policy' } });
     await waitFor(() => expect(within(screen.getByRole('listitem', { name: '필드 cs1' })).getByText('수정됨')).toBeTruthy());
     expect(screen.getByRole('listitem', { name: '필드 cs1' }).className).not.toContain('ob-field--low');
@@ -339,7 +342,7 @@ describe('후보 작업대', () => {
     await waitFor(() => expect(saved).not.toBeNull());
     expect(saved!.samples.map((entry) => entry.id)).toEqual(['s1']);
     expect(saved!.mapping.source.vendor_name).toBe('Examplenet Inc');
-    expect(saved!.mapping.fields[1]).toMatchObject({ disposition: 'promote', flat_name: 'dev.policy' });
+    expect(saved!.mapping.fields[1]).toMatchObject({ disposition: 'path_only', flat_name: 'dev.policy' });
 
     // 적용: 저장된 초안 버전을 적용 요청한다.
     const apply = screen.getByRole('button', { name: '적용' }) as HTMLButtonElement;

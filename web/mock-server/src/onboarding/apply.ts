@@ -14,7 +14,7 @@ import type {
   ScalarValue,
 } from '@web/api-client';
 import { dictionary } from '../catalog.ts';
-import { ocsfAttribute, ocsfClass } from './ocsf-catalog.ts';
+import { OCSF_VERSION, ocsfAttribute, ocsfClass } from './ocsf-catalog.ts';
 import { parseByFormat, type ParsedFields } from './parse.ts';
 
 /** 목이 아는 시각 형식. 앞 넷은 `schema/model/transforms.json`, 뒤 둘은 새 로그용 제안이다(결정 필요 D12). */
@@ -39,7 +39,13 @@ export function validateMapping(mapping: MappingDocument): MappingIssue[] {
     add('/event_class/activity/from', 'error', 'activity를 정할 원본 필드가 없다');
   }
   if (mapping.source.vendor_name.trim().length === 0 || mapping.source.vendor_name === '확인 필요') {
-    add('/source/vendor_name', 'error', '벤더 이름(metadata.product.vendor_name, OCSF 필수)을 적는다');
+    add('/source/vendor_name', 'error', '벤더 이름(metadata.product.vendor_name)을 적는다 — 로그 유형 식별에 쓴다');
+  }
+  if (mapping.source.product_name.trim().length === 0 || mapping.source.product_name === '확인 필요') {
+    add('/source/product_name', 'error', '제품 이름(metadata.product.name)을 적는다 — OCSF 1.10.0은 name·uid 중 하나가 있어야 한다');
+  }
+  if (mapping.ocsf_version !== OCSF_VERSION) {
+    add('/ocsf_version', 'error', `OCSF 버전은 플랫폼 고정값 ${OCSF_VERSION}이어야 한다(ADR-0011 §2)`);
   }
   mapping.identification.conditions.forEach((condition, index) => {
     const needsField = ['header_equals', 'field_equals', 'field_exists'].includes(condition.kind);
@@ -56,7 +62,7 @@ export function validateMapping(mapping: MappingDocument): MappingIssue[] {
   let timeMapped = false;
   mapping.fields.forEach((field, index) => {
     validateField(field, index, mapping.event_class.class_uid, add);
-    if (field.disposition === 'map' || field.disposition === 'promote') {
+    if (field.disposition === 'promote' || field.disposition === 'path_only') {
       const name = field.flat_name ?? '';
       const first = flatNames.get(name);
       if (name.length > 0 && first !== undefined) {
@@ -65,7 +71,7 @@ export function validateMapping(mapping: MappingDocument): MappingIssue[] {
         flatNames.set(name, index);
       }
     }
-    if (field.disposition === 'map' && field.target_path === 'time') timeMapped = true;
+    if (field.disposition === 'promote' && field.target_path === 'time') timeMapped = true;
   });
   if (!timeMapped) add('/fields', 'warning', 'OCSF 필수 속성 time이 매핑되지 않았다 — 수신 시각으로 채운다');
   return issues;
@@ -81,18 +87,20 @@ function validateField(field: FieldMapping, index: number, classUid: number, add
   if (field.transform !== 'const' && field.transform !== 'sum' && arity !== 1) {
     add(`${at}/from`, 'error', '원본 필드가 하나여야 한다');
   }
-  if (field.disposition === 'map') {
+  if (field.disposition === 'promote' || field.disposition === 'path_only') {
     if (field.target_path == null || field.target_path.length === 0) {
       add(`${at}/target_path`, 'error', '대상 OCSF 경로를 고른다');
-    } else if (ocsfAttribute(classUid, field.target_path) === undefined) {
-      add(`${at}/target_path`, 'error', `${field.target_path}는 고른 class에 없다`);
+    } else if (field.disposition === 'promote' && ocsfAttribute(classUid, field.target_path) === undefined) {
+      // ADR-0011 §9-4: 승격은 기존 공통·카테고리 필드로만. 새 공통 필드는 만들 수 없다.
+      add(`${at}/target_path`, 'error', `${field.target_path}는 승격할 수 있는 기존 필드가 아니다`);
     }
+    if ((field.flat_name ?? '').length === 0) add(`${at}/flat_name`, 'error', '저장 이름이 없다');
   }
-  if ((field.disposition === 'map' || field.disposition === 'promote') && (field.flat_name ?? '').length === 0) {
-    add(`${at}/flat_name`, 'error', '저장 이름(평탄화 이름)이 없다');
-  }
-  if (field.disposition === 'promote' && (field.flat_name ?? '').length > 0 && !(field.flat_name ?? '').startsWith('dev.')) {
-    add(`${at}/flat_name`, 'warning', '장비 고유 필드는 dev.* 이름을 권한다(규칙은 ADR-0011)');
+  if (field.disposition === 'promote' && field.target_path != null) {
+    const expected = ocsfAttribute(classUid, field.target_path)?.flat_name;
+    if (expected !== undefined && field.flat_name !== expected) {
+      add(`${at}/flat_name`, 'error', `승격한 필드의 저장 이름은 ${expected}로 정해져 있다`);
+    }
   }
   if (field.transform === 'time' && !TIME_FORMATS.includes((field.time_format ?? '') as (typeof TIME_FORMATS)[number])) {
     add(`${at}/time_format`, 'error', '시각 형식을 고른다');
@@ -226,7 +234,7 @@ function constantsFor(mapping: MappingDocument, parsed: ParsedFields): Record<st
     class_uid: mapping.event_class.class_uid,
     category_uid: eventClass?.category_uid ?? null,
     activity_id: activityId,
-    // OCSF: type_uid = class_uid * 100 + activity_id (base_event, schema.ocsf.io 1.3.0).
+    // OCSF: type_uid = class_uid * 100 + activity_id (base_event, ADR-0011 확인 표).
     type_uid: mapping.event_class.class_uid * 100 + activityId,
     vendor_name: mapping.source.vendor_name,
     product_name: mapping.source.product_name,

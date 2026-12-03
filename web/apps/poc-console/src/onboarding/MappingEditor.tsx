@@ -19,7 +19,7 @@ import {
   type PreviewRow,
   type TransformKind,
 } from '@web/api-client';
-import { Button, Card, StatusBadge, sanitizeCell } from '@web/design-system';
+import { Button, Card, Icon, StatusBadge, sanitizeCell } from '@web/design-system';
 import { HelpIcon } from './HelpIcon.tsx';
 import {
   CONFIDENCE_LABELS,
@@ -30,11 +30,13 @@ import {
   issuesFor,
   parseDictText,
   removeField,
+  setDisposition,
   setTargetPath,
   updateField,
 } from './model.ts';
 
-const DISPOSITION_LABELS: Record<FieldDisposition, string> = { map: '매핑', promote: '승격', unmapped: 'unmapped', drop: '버림' };
+/** ADR-0011 §5의 세 처리 + 버림. */
+const DISPOSITION_LABELS: Record<FieldDisposition, string> = { promote: '승격', path_only: '경로만', unmapped: 'unmapped', drop: '버림' };
 const TRANSFORM_LABELS: Record<TransformKind, string> = { copy: '복사', time: '시각', dict: '사전', const: '상수', sum: '합계' };
 const TIME_FORMATS = ['rfc3339', 'datetime', 'epoch_ms', 'epoch_s', 'yyyymmdd_hhmmss', 'basic_iso_ms'];
 const CONDITION_KINDS: readonly IdentifyCondition['kind'][] = ['listener', 'sender_cidr', 'header_equals', 'field_equals', 'field_exists', 'raw_prefix'];
@@ -76,9 +78,14 @@ export function MappingEditor({ mapping, onChange, catalog, suggestion, edited, 
         title="필드 매핑"
         span={5}
         spanMd={8}
+        meta={
+          <span className="ob-inline">
+            처리 <HelpIcon topic="disposition" /> 확신도 <HelpIcon topic="confidence" />
+          </span>
+        }
         actions={
           <Button variant="secondary" onClick={() => onChange(addConstantField(mapping), mapping.fields.length)}>
-            상수 필드 추가
+            <Icon name="plus" size="sm" /> 상수 필드
           </Button>
         }
       >
@@ -232,14 +239,14 @@ function HeaderEditor({
             )}
             {conditions.length > 1 && (
               <button type="button" className="ob-icon-button" aria-label={`조건 ${index + 1} 지우기`} onClick={() => setConditions(conditions.filter((_, at) => at !== index))}>
-                ×
+                <Icon name="x" size="sm" />
               </button>
             )}
           </span>
         ))}
         {conditions.length < 16 && (
           <Button variant="secondary" onClick={() => setConditions([...conditions, { kind: 'field_exists', field: '', value: null }])}>
-            조건 추가
+            <Icon name="plus" size="sm" /> 조건
           </Button>
         )}
         <label className="ob-inline">
@@ -328,7 +335,7 @@ function FieldRow({
         )}
         {edited && <span className="ob-chip">수정됨</span>}
         <button type="button" className="ob-icon-button" aria-label={`${name} 줄 지우기`} onClick={() => onChange(removeField(mapping, index), undefined, index)}>
-          ×
+          <Icon name="x" size="sm" />
         </button>
       </div>
       <div className="ob-field__controls">
@@ -336,7 +343,7 @@ function FieldRow({
           className="ds-select"
           aria-label={`${name} 처리`}
           value={field.disposition}
-          onChange={(event) => patch({ disposition: event.target.value as FieldDisposition })}
+          onChange={(event) => onChange(setDisposition(mapping, index, event.target.value as FieldDisposition, catalogClass), index)}
         >
           {FIELD_DISPOSITIONS.map((disposition) => (
             <option key={disposition} value={disposition}>
@@ -344,7 +351,7 @@ function FieldRow({
             </option>
           ))}
         </select>
-        {field.disposition === 'map' && (
+        {(field.disposition === 'promote' || field.disposition === 'path_only') && (
           <select
             className="ds-select ob-input--md"
             aria-label={`${name} 대상 OCSF 경로`}
@@ -361,16 +368,22 @@ function FieldRow({
             ))}
           </select>
         )}
-        {(field.disposition === 'map' || field.disposition === 'promote') && (
+        {field.disposition === 'promote' && (
+          // 승격한 필드의 저장 이름은 기존 필드 이름으로 정해진다(ADR-0011 §9-4). 고칠 수 없다.
+          <span className="ob-chip ob-mono" aria-label={`${name} 저장 이름`}>
+            {field.flat_name ?? '—'}
+          </span>
+        )}
+        {field.disposition === 'path_only' && (
           <input
             className="ds-input ob-input--sm ob-mono"
             aria-label={`${name} 저장 이름`}
-            placeholder={field.disposition === 'promote' ? 'dev.이름' : '저장 이름'}
+            placeholder="원래 이름 또는 dev.이름"
             value={field.flat_name ?? ''}
             onChange={(event) => patch({ flat_name: event.target.value === '' ? null : event.target.value })}
           />
         )}
-        {(field.disposition === 'map' || field.disposition === 'promote') && (
+        {(field.disposition === 'promote' || field.disposition === 'path_only') && (
           <select
             className="ds-select"
             aria-label={`${name} 변환`}
@@ -402,7 +415,7 @@ function FieldRow({
 type OcsfCatalogClass = OcsfCatalog['classes'][number] | undefined;
 
 function TransformArgs({ field, name, onPatch }: { readonly field: FieldMapping; readonly name: string; readonly onPatch: (patch: Partial<FieldMapping>) => void }) {
-  if (field.disposition !== 'map' && field.disposition !== 'promote') return null;
+  if (field.disposition !== 'promote' && field.disposition !== 'path_only') return null;
   switch (field.transform) {
     case 'time':
       return (
