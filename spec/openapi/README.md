@@ -14,7 +14,7 @@
 | [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/internal/listeners{,/{id}}`(ingest 리스너 관리, S4), `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), D·E(리스너 관리), H(위임), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
-| [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id},/{id}/samples}`, `POST …/candidates/{id}/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
+| [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터만), `GET /api/v1/ingest/unmatched/stream`(SSE, 원본 비저장), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
 그 자리를 `object` + `x-json-schema`로만 둔다. 두 곳에 적으면 반드시 어긋난다.

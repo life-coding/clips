@@ -47,8 +47,8 @@ var requiredPaths = map[string][]string{
 	},
 	"log-onboarding.yaml": {
 		"/api/v1/ingest/candidates",
-		"/api/v1/ingest/candidates/{candidateId}/samples",
-		"/api/v1/ingest/candidates/{candidateId}/suggestion",
+		"/api/v1/ingest/unmatched/stream",
+		"/api/v1/ingest/suggestion",
 		"/api/v1/ingest/ocsf/classes",
 		"/api/v1/ingest/log-types",
 		"/api/v1/ingest/log-types/{logTypeId}/draft",

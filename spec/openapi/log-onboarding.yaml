@@ -10,7 +10,7 @@ openapi: 3.1.0
 info:
   title: 데이터 플랫폼 — 로그 유형 등록과 매핑
   version: 0.0.0
-  summary: 미등록 로그 후보, 매핑 제안, 매핑 초안·버전, 미리보기, 적용·이력
+  summary: 미등록 로그 후보(카운터)와 실시간 스트림, 매핑 제안, 매핑 초안·버전, 미리보기, 적용·이력
   description: |
     # 상태: 초안
 
@@ -23,13 +23,23 @@ info:
     | 용어 | 뜻 |
     |---|---|
     | 로그 유형(log type) | **출처 식별 → 매핑 → OCSF class**의 묶음. 출처는 `metadata.product`(`vendor_name`·`name`), `metadata.log_name`, `metadata.event_code`로 나타낸다. 내부 키는 `module_id`(정수)로 유지한다 |
-    | 미등록 후보(candidate) | 어떤 로그 유형의 식별 규칙에도 맞지 않아 원본 그대로 보관한 로그의 묶음. 리스너(프로토콜·포트), 형식, 헤더 패턴으로 묶는다 |
+    | 미등록 후보(candidate) | 어떤 로그 유형의 식별 규칙에도 맞지 않은 로그의 묶음. 리스너(프로토콜·포트), 형식, 헤더 패턴으로 묶는다. server는 **카운터만** 갖는다 |
+    | 샘플(sample) | 관리자가 실시간 스트림에서 고른 원본 몇 건. **매핑 초안과 함께 저장되는 유일한 원본**이다 |
     | 매핑 문서(mapping) | 형식·식별 규칙·출처·OCSF class·필드별 매핑. 버전이 있는 콘텐츠다 |
     | 초안(draft) | 저장했지만 적용하지 않은 매핑 버전. 로그 유형마다 **하나**만 있다 |
     | 활성(active) | ingest가 지금 쓰는 매핑 버전. 로그 유형마다 하나다 |
 
     OCSF 이름(class_uid, activity_id, type_uid = class_uid × 100 + activity_id, metadata.product.vendor_name 등)은
     schema.ocsf.io 1.3.0에서 확인했다. 확인 근거와 확인하지 못한 이름은 docs/ui/log-onboarding.md §2에 있다.
+
+    # 미등록 로그는 저장하지 않는다 (사용자 결정, 2026-12-03)
+
+    | 규칙 | 내용 |
+    |---|---|
+    | 1 | 식별되지 않은 로그의 **원본은 저장하지 않는다.** server는 후보별 카운터(건수, 처음·마지막 수신 시각, 송신지)만 메모리에 둔다. 재시작하면 카운터도 처음부터 센다 |
+    | 2 | 원본은 `GET /api/v1/ingest/unmatched/stream`(SSE)으로 **지금 보고 있는 화면에만** 흘려보낸다. 구독자가 없으면 원본은 카운터만 남기고 버려진다. 재연결해도 놓친 원본은 다시 오지 않는다 |
+    | 3 | 관리자가 고른 샘플만 매핑 초안(`MappingVersion.samples`)에 함께 저장한다. 미리보기·검증과 이후 재검증에 쓴다. 상한이 있고(아래), 관리자만 본다 |
+    | 4 | 제안(`POST /api/v1/ingest/suggestion`)과 미리보기(`POST /api/v1/ingest/mapping-preview`)는 **원본을 요청 본문으로 받는다.** 브라우저가 스트림에서 모은 버퍼와 초안의 샘플을 보낸다. server는 받은 원본을 남기지 않는다 |
 
     # 권한
 
@@ -41,11 +51,15 @@ info:
 
     | 항목 | 상한 | 넘으면 |
     |---|---|---|
-    | 요청 본문(매핑 저장·미리보기) | 1 MiB | `413 common.payload-too-large` |
+    | 요청 본문(매핑 저장·제안·미리보기) | 1 MiB | `413 common.payload-too-large` |
+    | 초안에 저장하는 샘플 | 20건, 원본 합계 64 KiB | `413 common.payload-too-large` |
+    | 제안에 보내는 샘플 | 50건 | `400` |
+    | 미리보기에 보내는 샘플 | 200건 | `400` |
+    | 스트림 송출 | 구독 하나에 초당 200건. 넘는 것은 보내지 않고 `suppressed`로 센다 | – |
+    | server가 기억하는 후보 수 | 1000개. 넘으면 가장 오래 안 보인 후보를 지우고 `counters.candidates_evicted`로 센다 | – |
     | 매핑 문서의 필드 매핑 수 | 512 | `400` |
     | 식별 조건 수 | 16 | `400` |
-    | 샘플 원본 한 건 | 8192자(넘으면 자르고 `raw_truncated: true`) | – |
-    | 미리보기 건수 | 200 | `400` |
+    | 원본 한 건 | 8192자(넘으면 자르고 `raw_truncated: true`) | – |
 
     식별 조건에는 **정규식을 받지 않는다.** 같음·접두어·존재·CIDR만 받는다 — 데이터 경로에서 이벤트마다
     정규식을 돌리지 않는 규칙(AGENTS.md §5.6)과 정규식 서비스 거부(ReDoS)를 함께 피한다.
@@ -70,7 +84,8 @@ paths:
       operationId: listCandidates
       summary: 미등록 로그 후보 목록
       description: |
-        식별 규칙에 맞지 않아 원본 그대로 보관한 로그를 묶은 후보 목록이다. 기본 정렬은 `last_seen` 내림차순이다.
+        식별 규칙에 맞지 않은 로그를 묶은 후보와 **카운터**다(원본은 없다). 기본 정렬은 `last_seen` 내림차순이다.
+        원본을 보려면 `GET /api/v1/ingest/unmatched/stream`을 구독한다.
         `status`를 생략하면 `ignored`를 뺀 전부를 돌려준다.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -141,7 +156,7 @@ paths:
       operationId: setCandidateStatus
       summary: 후보를 무시하거나 되살린다
       description: |
-        `ignored`로 두면 목록 기본값에서 빠진다. 보관한 원본은 보관 상한(결정 필요 D2)에 따라 사라진다.
+        `ignored`로 두면 목록 기본값에서 빠지고 스트림에서도 그 후보의 원본을 보내지 않는다(카운터는 계속 센다).
         `drafting`·`registered`는 server가 정하는 상태라 여기서 받지 않는다(`400`).
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -172,64 +187,75 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
-  /api/v1/ingest/candidates/{candidateId}/samples:
-    parameters:
-      - $ref: '#/components/parameters/CandidateId'
+  /api/v1/ingest/unmatched/stream:
     get:
       tags: [onboarding]
-      operationId: listCandidateSamples
-      summary: 후보의 원본 샘플
+      operationId: streamUnmatched
+      summary: 미등록 로그 원본 스트림 (SSE)
       description: |
-        최근 받은 순이다. 원본은 **적대적 입력**이다. 화면은 글자로만 보여주고 HTML로 해석하지 않는다
-        (docs/coding-rules.md §3.2).
+        식별되지 않은 로그의 원본을 `text/event-stream`으로 흘려보낸다. **저장하지 않는다** — 이 연결이 열려 있는 동안
+        들어온 것만 온다. 형식은 `/api/v1/ops/pipeline/stream`(ops-metrics.yaml)과 같은 규칙을 따른다.
+
+        ```
+        event: unmatched
+        id: 1764756000000
+        data: {"sent_at":"2026-12-03T10:00:00Z","events":[...],"suppressed":0}
+
+        : keep-alive
+        ```
+
+        | 항목 | 규칙 |
+        |---|---|
+        | `event` | `unmatched` 하나다. 종류가 늘어나면 이름을 추가한다(추가만) |
+        | `data` | `UnmatchedBatch` JSON 한 줄. 1초마다 그 사이에 들어온 원본을 묶는다. 없으면 보내지 않는다 |
+        | `id` | `sent_at`의 epoch 밀리초 |
+        | keep-alive | 데이터가 없어도 15초마다 주석 줄(`:`)을 보낸다 |
+        | 송출 상한 | 구독 하나에 초당 200건. 넘는 것은 보내지 않고 `suppressed`에 센다(카운터에는 들어간다) |
+        | 재연결 | 클라이언트가 자동 재연결한다. **놓친 원본은 다시 오지 않는다**(`Last-Event-ID`는 무시한다) |
+        | 무시한 후보 | `ignored` 후보의 원본은 보내지 않는다 |
+
+        원본은 **적대적 입력**이다. 화면은 글자로만 보여주고 HTML로 해석하지 않는다(docs/coding-rules.md §3.2).
+        원본에 개인정보가 있을 수 있어 수신 설정 관리자만 구독할 수 있다.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
-        - name: limit
+        - name: candidate_id
           in: query
           required: false
+          description: 이 후보의 원본만 받는다. 생략하면 전부(무시한 후보 제외).
           schema:
-            type: integer
-            minimum: 1
-            maximum: 200
-            default: 20
+            $ref: '#/components/schemas/CandidateId'
       responses:
         '200':
-          description: 샘플
-          headers:
-            X-Request-Id:
-              $ref: 'common.yaml#/components/headers/XRequestId'
+          description: 원본 스트림
           content:
-            application/json:
+            text/event-stream:
               schema:
-                $ref: '#/components/schemas/SampleListResponse'
+                description: SSE 프레임의 연속. `data:` 줄의 내용은 `UnmatchedBatch`다.
+                type: string
         '400':
           $ref: 'common.yaml#/components/responses/BadRequest'
         '401':
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
-        '404':
-          $ref: 'common.yaml#/components/responses/NotFound'
-        '500':
-          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
-  /api/v1/ingest/candidates/{candidateId}/suggestion:
-    parameters:
-      - $ref: '#/components/parameters/CandidateId'
+  /api/v1/ingest/suggestion:
     post:
       tags: [onboarding]
       operationId: suggestMapping
-      summary: 후보의 매핑 제안
+      summary: 샘플에서 매핑 제안
       description: |
-        형식을 감지하고 필드를 나눈 뒤, OCSF class 후보와 필드별 OCSF 속성을 **확신도와 근거**와 함께 제안한다.
+        본문의 샘플(브라우저가 스트림에서 모은 원본)로 형식을 감지하고 필드를 나눈 뒤, OCSF class 후보와 필드별 OCSF 속성을 **확신도와 근거**와 함께 제안한다.
         응답의 `mapping`은 가장 그럴듯한 제안을 채운 매핑 문서다. 화면은 이것을 편집기의 시작값으로 쓴다.
 
         제안 방식(`method`)은 v0에서 규칙 기반(`rules`)이다. AI 보조를 쓸지는 결정 필요 D3(S9)이다.
-        제안은 **저장하지 않는다.** 같은 요청을 다시 보내도 상태가 바뀌지 않는다.
+        제안도, 받은 샘플도 **저장하지 않는다.** 같은 요청을 다시 보내도 상태가 바뀌지 않는다.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       requestBody:
-        required: false
+        required: true
         content:
           application/json:
             schema:
@@ -250,8 +276,8 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
-        '404':
-          $ref: 'common.yaml#/components/responses/NotFound'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
@@ -406,6 +432,8 @@ paths:
         초안이 없으면 만든다(`base_revision: null`). 있으면 `base_revision`이 지금 초안의 `revision`과 같아야 한다.
         다르면 다른 관리자가 먼저 고친 것이다 — `409 common.conflict`로 거절한다(나중 저장이 앞 저장을 몰래 덮지 않게).
 
+        `samples`도 함께 저장한다(20건, 합계 64 KiB). 이것이 미등록 로그에서 남는 유일한 원본이다.
+
         **오류가 있는 매핑도 저장한다.** 초안은 작업 중인 상태이고, 검증 결과는 응답의 `issues`에 담는다.
         적용(`activations`)은 `error` 수준 문제가 하나라도 있으면 거절한다.
       parameters:
@@ -523,11 +551,10 @@ paths:
     post:
       tags: [onboarding]
       operationId: previewMapping
-      summary: 저장하지 않은 매핑을 최근 N건에 적용해 본다
+      summary: 저장하지 않은 매핑을 샘플에 적용해 본다
       description: |
-        `candidate_id`와 `log_type_id` 중 **정확히 하나**를 준다(둘 다 없거나 둘 다 있으면 `400`).
-        후보면 그 후보의 보관 원본에, 로그 유형이면 그 유형으로 최근 받은 원본에 적용한다.
-        상태를 바꾸지 않는다. 결과는 저장되지 않는다.
+        본문의 `samples`에 적용한다. 화면은 스트림에서 모은 최근 원본(브라우저 버퍼)과 초안에 저장한 샘플을 보낸다.
+        server는 원본을 갖고 있지 않다(미등록 로그 비저장 규칙). 상태를 바꾸지 않고, 결과와 샘플을 남기지 않는다.
 
         같은 매핑 엔진(결정 필요 D1의 컴파일 결과)으로 돌려야 미리보기와 실제가 어긋나지 않는다.
       parameters:
@@ -554,8 +581,6 @@ paths:
           $ref: 'common.yaml#/components/responses/Unauthorized'
         '403':
           $ref: 'common.yaml#/components/responses/Forbidden'
-        '404':
-          $ref: 'common.yaml#/components/responses/NotFound'
         '413':
           $ref: 'common.yaml#/components/responses/PayloadTooLarge'
         '500':
@@ -747,7 +772,7 @@ components:
       type: object
       additionalProperties: false
       required: [id, status, listener, format, format_confidence, signature, senders, sender_count,
-                 event_count, first_seen, last_seen, sample_count, suggested_name, log_type_id]
+                 event_count, first_seen, last_seen, suggested_name, log_type_id]
       properties:
         id:
           $ref: '#/components/schemas/CandidateId'
@@ -776,7 +801,7 @@ components:
           type: integer
           minimum: 0
         event_count:
-          description: 이 후보로 들어온 건수(보관 상한으로 지운 것 포함).
+          description: '카운터를 시작한 뒤(`counters.since`) 이 후보로 들어온 건수.'
           type: integer
           format: int64
           minimum: 0
@@ -784,10 +809,6 @@ components:
           $ref: 'common.yaml#/components/schemas/Timestamp'
         last_seen:
           $ref: 'common.yaml#/components/schemas/Timestamp'
-        sample_count:
-          description: 지금 보관 중인 원본 건수.
-          type: integer
-          minimum: 0
         suggested_name:
           description: 헤더 패턴에서 만든 표시 이름 제안. 없으면 `null`.
           type: [string, 'null']
@@ -798,33 +819,29 @@ components:
             - $ref: '#/components/schemas/LogTypeId'
             - type: 'null'
 
-    QueueStatus:
-      description: 미등록 로그 보관소의 상태. 저장 위치와 상한은 결정 필요 D2라 값을 모르면 `null`이다.
+    CounterStatus:
+      description: 후보 카운터의 상태. 카운터는 server 메모리에만 있다.
       type: object
       additionalProperties: false
-      required: [retained_events, retained_bytes, limit_bytes, oldest_at]
+      required: [since, candidate_limit, candidates_evicted]
       properties:
-        retained_events:
-          type: [integer, 'null']
+        since:
+          description: 카운터를 시작한 시각(server 기동 시각). 그 전 건수는 모른다.
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        candidate_limit:
+          description: server가 기억하는 후보 수 상한.
+          type: integer
+          minimum: 1
+        candidates_evicted:
+          description: 상한 때문에 잊은 후보 수(누적).
+          type: integer
           format: int64
           minimum: 0
-        retained_bytes:
-          type: [integer, 'null']
-          format: int64
-          minimum: 0
-        limit_bytes:
-          type: [integer, 'null']
-          format: int64
-          minimum: 0
-        oldest_at:
-          oneOf:
-            - $ref: 'common.yaml#/components/schemas/Timestamp'
-            - type: 'null'
 
     CandidateListResponse:
       type: object
       additionalProperties: false
-      required: [candidates, page, queue]
+      required: [candidates, page, counters]
       properties:
         candidates:
           type: array
@@ -832,8 +849,8 @@ components:
             $ref: '#/components/schemas/Candidate'
         page:
           $ref: 'common.yaml#/components/schemas/PageInfo'
-        queue:
-          $ref: '#/components/schemas/QueueStatus'
+        counters:
+          $ref: '#/components/schemas/CounterStatus'
 
     CandidateStatusUpdate:
       type: object
@@ -844,18 +861,28 @@ components:
           type: string
           enum: [new, ignored]
 
-    RawSample:
+    LogSample:
+      description: |
+        원본 한 건. 스트림이 보내는 모양이고, 제안·미리보기 요청과 초안 저장에도 같은 모양으로 쓴다.
       type: object
       additionalProperties: false
-      required: [id, received_at, sender_ip, raw, raw_truncated, size_bytes]
+      required: [id, candidate_id, received_at, sender_ip, listener, raw, raw_truncated, size_bytes]
       properties:
         id:
+          description: 스트림이 붙인 ID. 같은 원본을 두 번 고르지 않게 쓴다.
           type: string
           pattern: '^[A-Za-z0-9_-]{1,64}$'
+        candidate_id:
+          oneOf:
+            - $ref: '#/components/schemas/CandidateId'
+            - type: 'null'
         received_at:
           $ref: 'common.yaml#/components/schemas/Timestamp'
         sender_ip:
           type: string
+          maxLength: 45
+        listener:
+          $ref: '#/components/schemas/ListenerRef'
         raw:
           description: 원본(UTF-8로 바꾼 것). 8192자를 넘으면 자른다.
           type: string
@@ -867,32 +894,43 @@ components:
           type: integer
           minimum: 0
 
-    SampleListResponse:
+    UnmatchedBatch:
+      description: '`GET /api/v1/ingest/unmatched/stream`의 `data:` 한 줄.'
       type: object
       additionalProperties: false
-      required: [candidate_id, samples]
+      required: [sent_at, events, suppressed]
       properties:
-        candidate_id:
-          $ref: '#/components/schemas/CandidateId'
-        samples:
+        sent_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        events:
           type: array
           maxItems: 200
           items:
-            $ref: '#/components/schemas/RawSample'
+            $ref: '#/components/schemas/LogSample'
+        suppressed:
+          description: 지난 묶음 뒤 송출 상한 때문에 보내지 않은 건수.
+          type: integer
+          minimum: 0
 
     # ---------- 제안 ----------
 
     SuggestionRequest:
       type: object
       additionalProperties: false
+      required: [samples]
       properties:
-        sample_ids:
-          description: 제안에 쓸 샘플. 생략하면 최근 샘플 최대 50건.
+        candidate_id:
+          description: 샘플이 온 후보. 제안의 식별 규칙(리스너·헤더)과 응답의 `candidate_id`에 쓴다.
+          oneOf:
+            - $ref: '#/components/schemas/CandidateId'
+            - type: 'null'
+        samples:
+          description: 제안에 쓸 원본. 같은 후보의 것이어야 한다.
           type: array
+          minItems: 1
           maxItems: 50
           items:
-            type: string
-            pattern: '^[A-Za-z0-9_-]{1,64}$'
+            $ref: '#/components/schemas/LogSample'
         class_uid:
           description: 관리자가 class를 먼저 골랐으면 그 class 기준으로 필드를 제안한다.
           type: integer
@@ -978,7 +1016,9 @@ components:
                  class_candidates, field_suggestions, mapping, sample_ids]
       properties:
         candidate_id:
-          $ref: '#/components/schemas/CandidateId'
+          oneOf:
+            - $ref: '#/components/schemas/CandidateId'
+            - type: 'null'
         method:
           description: 제안 방식. v0는 `rules`만. `ai_assisted`는 결정 필요 D3.
           type: string
@@ -1297,7 +1337,7 @@ components:
     LogTypeCreate:
       type: object
       additionalProperties: false
-      required: [display_name, candidate_id, mapping]
+      required: [display_name, candidate_id, mapping, samples]
       properties:
         display_name:
           type: string
@@ -1309,6 +1349,12 @@ components:
             - type: 'null'
         mapping:
           $ref: '#/components/schemas/MappingDocument'
+        samples:
+          description: 초안과 함께 저장하는 샘플(20건, 원본 합계 64 KiB). 미리보기·재검증에 쓴다.
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/LogSample'
         comment:
           type: [string, 'null']
           maxLength: 512
@@ -1321,7 +1367,7 @@ components:
     MappingVersion:
       type: object
       additionalProperties: false
-      required: [log_type_id, version, state, revision, based_on_version, mapping, issues,
+      required: [log_type_id, version, state, revision, based_on_version, mapping, samples, issues,
                  created_at, created_by, comment]
       properties:
         log_type_id:
@@ -1339,6 +1385,12 @@ components:
           type: [integer, 'null']
         mapping:
           $ref: '#/components/schemas/MappingDocument'
+        samples:
+          description: 초안과 함께 저장하는 샘플(20건, 원본 합계 64 KiB). 미리보기·재검증에 쓴다.
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/LogSample'
         issues:
           type: array
           maxItems: 512
@@ -1373,7 +1425,7 @@ components:
     DraftSave:
       type: object
       additionalProperties: false
-      required: [base_revision, mapping]
+      required: [base_revision, mapping, samples]
       properties:
         base_revision:
           description: 고치기 시작한 초안의 `revision`. 초안이 없을 때 새로 만들면 `null`.
@@ -1383,6 +1435,12 @@ components:
           type: [integer, 'null']
         mapping:
           $ref: '#/components/schemas/MappingDocument'
+        samples:
+          description: 초안과 함께 저장하는 샘플(20건, 원본 합계 64 KiB). 미리보기·재검증에 쓴다.
+          type: array
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/LogSample'
         comment:
           type: [string, 'null']
           maxLength: 512
@@ -1427,23 +1485,17 @@ components:
     PreviewRequest:
       type: object
       additionalProperties: false
-      required: [mapping]
+      required: [mapping, samples]
       properties:
         mapping:
           $ref: '#/components/schemas/MappingDocument'
-        candidate_id:
-          oneOf:
-            - $ref: '#/components/schemas/CandidateId'
-            - type: 'null'
-        log_type_id:
-          oneOf:
-            - $ref: '#/components/schemas/LogTypeId'
-            - type: 'null'
-        limit:
-          type: integer
-          minimum: 1
-          maximum: 200
-          default: 50
+        samples:
+          description: 적용해 볼 원본. 브라우저의 스트림 버퍼와 초안의 샘플.
+          type: array
+          minItems: 1
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/LogSample'
 
     PreviewRowStatus:
       description: |
