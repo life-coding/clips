@@ -7,6 +7,8 @@
  * 토큰은 `@web/design-system/tokens.css`를 앱이 한 번 import한다.
  */
 export * from './sanitize.ts';
+export * from './icons.tsx';
+export * from './HelpTip.tsx';
 export * from './primitives.tsx';
 export * from './DataTable.tsx';
 export * from './ProblemView.tsx';

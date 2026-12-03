@@ -8,11 +8,15 @@
  */
 import type { ReactNode } from 'react';
 import { NO_DATA } from '@web/api-client';
+import { HelpTip } from './HelpTip.tsx';
 
 export interface CardProps {
   readonly title?: string;
-  /** 제목 아래 한 줄 설명. 왜 이 값을 보여주는지 적는 자리다. */
-  readonly hint?: string;
+  /**
+   * 패널 설명. 화면에 펼치지 않고 제목 옆 도움말 아이콘(HelpTip) 뒤에 둔다(J6).
+   * 제목만으로 뜻이 분명한 패널에는 주지 않는다.
+   */
+  readonly hint?: ReactNode;
   /** 패널 값의 단위(예: "events/s"). 제목 옆에 작게 적는다. */
   readonly unit?: string;
   /** 갱신 시각 등 머리줄 오른쪽의 작은 메타 글자. */
@@ -31,7 +35,7 @@ export interface CardProps {
  * 패널 유형(KPI 타일·차트·표·목록)이 달라도 머리줄은 같다 — 화면을 옮겨도 읽는 법이 같게.
  */
 export function Card({ title, hint, unit, meta, actions, span, spanMd, children }: CardProps) {
-  const hasHead = title !== undefined || actions !== undefined || meta !== undefined;
+  const hasHead = title !== undefined || actions !== undefined || meta !== undefined || hint !== undefined;
   const classes = ['ds-card'];
   if (span !== undefined) classes.push(`ds-span-${span}`);
   if (spanMd !== undefined) classes.push(`ds-span-md-${spanMd}`);
@@ -40,13 +44,13 @@ export function Card({ title, hint, unit, meta, actions, span, spanMd, children 
       {hasHead && (
         <header className="ds-card__head">
           {title !== undefined && <h2 className="ds-card__title">{title}</h2>}
+          {hint !== undefined && <HelpTip label={title === undefined ? '도움말' : `${title} 도움말`}>{hint}</HelpTip>}
           {unit !== undefined && <span className="ds-card__unit">{unit}</span>}
           {meta !== undefined && <span className="ds-card__meta">{meta}</span>}
           {actions !== undefined && <span className="ds-card__actions">{actions}</span>}
         </header>
       )}
       <div className="ds-card__body">
-        {hint !== undefined && <p className="ds-card__hint">{hint}</p>}
         {children}
       </div>
     </section>
@@ -158,16 +162,33 @@ export function EmptyState({ title, detail, children }: EmptyStateProps) {
 export interface FieldProps {
   readonly label: string;
   readonly children: ReactNode;
-  readonly hint?: string;
+  /** 입력 설명. 라벨 줄 오른쪽 도움말 아이콘(HelpTip) 뒤에 둔다(J6). */
+  readonly hint?: ReactNode;
 }
 
 export function Field({ label, children, hint }: FieldProps) {
+  if (hint === undefined) {
+    return (
+      <label className="ds-field">
+        <span>{label}</span>
+        {children}
+      </label>
+    );
+  }
+  // HelpTip을 <label> 밖에 둔다. 안에 두면 설명 글이 라벨 이름에 섞이고, 라벨을 누를 때 입력 대신
+  // 도움말 버튼이 눌릴 수 있다(버튼도 라벨이 가리킬 수 있는 요소다). 그래서 보이는 라벨 줄(글자 + 도움말)은
+  // 밖에 두고, <label> 안에는 같은 글자를 화면에서만 숨겨 입력의 이름으로 남긴다.
   return (
-    <label className="ds-field">
-      <span>{label}</span>
-      {children}
-      {hint !== undefined && <span className="ds-tile__hint">{hint}</span>}
-    </label>
+    <div className="ds-field">
+      <span className="ds-field__head">
+        <span aria-hidden="true">{label}</span>
+        <HelpTip label={`${label} 도움말`}>{hint}</HelpTip>
+      </span>
+      <label className="ds-field__control">
+        <span className="ds-sr-only">{label}</span>
+        {children}
+      </label>
+    </div>
   );
 }
 
