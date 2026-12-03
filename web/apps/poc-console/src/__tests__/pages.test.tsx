@@ -21,6 +21,7 @@ import {
 import { MonitorPage } from '../pages/MonitorPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
 import { IngestPage } from '../pages/IngestPage.tsx';
+import { App } from '../App.tsx';
 import { readContext, writeContext } from '../context/console-context.ts';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { hashQuery, parseState } from '../search/state.ts';
@@ -276,7 +277,7 @@ describe('수신·부하 화면', () => {
       route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
     ]);
     render(<IngestPage />);
-    const modules = screen.getByLabelText(/모듈 구성/);
+    const modules = screen.getByLabelText('모듈 구성');
     fireEvent.change(modules, { target: { value: 'abc' } });
     await act(async () => {
       screen.getByRole('button', { name: '시작' }).click();
@@ -293,12 +294,12 @@ describe('수신·부하 화면', () => {
     render(<IngestPage />);
     await waitFor(() => expect(screen.getByText('장비 매핑')).toBeTruthy());
     expect(
-      screen.getByText(/출발지 IP → 장비·모듈 인식 결과' 목록과 격리 목록 조회가 없다/),
+      screen.getByText(/출발지 IP별 인식 결과와 격리 목록 조회가 없어/),
     ).toBeTruthy();
   });
 });
 
-describe('J4 — 모니터링 위계·드릴다운·벽걸이', () => {
+describe('J4 — 모니터링 위계·드릴다운', () => {
   async function openMonitor(snapshot: PipelineSnapshot): Promise<void> {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
     render(<MonitorPage />);
@@ -328,18 +329,6 @@ describe('J4 — 모니터링 위계·드릴다운·벽걸이', () => {
     const first = document.querySelector('.mon-signals li');
     expect(first?.textContent).toContain('장애');
     expect(first?.textContent).toMatch(/역압/);
-  });
-
-  it('벽걸이 모드는 html에 표시를 켜고 끈다', async () => {
-    await openMonitor(SNAPSHOT);
-    await act(async () => {
-      screen.getByRole('button', { name: '벽걸이 모드' }).click();
-    });
-    expect(document.documentElement.dataset['wall']).toBe('on');
-    await act(async () => {
-      screen.getByRole('button', { name: '벽걸이 모드 끄기' }).click();
-    });
-    expect(document.documentElement.dataset['wall']).toBeUndefined();
   });
 });
 
@@ -385,5 +374,22 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
     });
     await waitFor(() => expect(sent).not.toBeNull());
     expect((sent as { time_range: unknown }).time_range).toEqual(shared);
+  });
+});
+
+describe('J6 — 전역 바 알림 벨', () => {
+  it('모니터링의 이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다', async () => {
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
+    globalThis.location.hash = '#/monitor';
+    render(<App />);
+    // 첫 스냅샷 전에는 "확인 중"이다(0건 = 정상으로 보이지 않게).
+    expect(screen.getByRole('button', { name: '알림: 확인 중' })).toBeTruthy();
+    await act(async () => {
+      for (const source of FakeEventSource.instances) source.emit('snapshot', BLOCKED_SNAPSHOT);
+    });
+    const bell = await screen.findByRole('button', { name: /^알림 \d+건$/ });
+    act(() => bell.click());
+    const panel = screen.getByRole('region', { name: '알림 목록' });
+    expect(panel.textContent).toMatch(/역압/);
   });
 });

@@ -85,6 +85,7 @@ export function HistogramCard(props: HistogramCardProps) {
     <Card
       title="히스토그램"
       unit="건/구간"
+      hint="막대를 누르면 그 구간, 끌면 그 기간으로 좁힌다. 빈 구간은 0이다(서버는 빈 버킷을 보내지 않는다)."
       meta={
         histogram === null || props.collapsed
           ? undefined
@@ -134,16 +135,13 @@ export function HistogramCard(props: HistogramCardProps) {
       }
     >
       {props.collapsed ? (
-        <p className="ds-card__hint">접어 두었다. 접힌 동안은 히스토그램을 요청하지 않는다.</p>
+        <p className="ds-card__hint">접어 두었다. 접힌 동안은 요청하지 않는다.</p>
       ) : (
         <>
           {props.error !== null && <ProblemView error={props.error} />}
           {props.pending && histogram === null && <Skeleton block label="히스토그램을 세는 중" />}
           <div className="search-histmeta">
             {props.meta !== null && <QueryMetaBar meta={props.meta} showRollup />}
-            <span className="search-histmeta__hint">
-              막대를 누르면 그 구간, 끌면 그 기간으로 좁힌다. 빈 구간은 0이다(서버는 빈 버킷을 보내지 않는다).
-            </span>
           </div>
           {histogram !== null && (
             <>

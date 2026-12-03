@@ -1,14 +1,23 @@
 /*
- * 콘솔 틀(사이드 내비·머리말·본문)의 외형과 배치. 값은 design-system/tokens.css의 토큰만 쓴다.
+ * 콘솔 틀(전역 바·좌측 메뉴·페이지 머리말·본문)의 외형과 배치 (J6). 값은 design-system/tokens.css의 토큰만 쓴다.
  *
- * 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 사이드 내비를 위쪽 띠로 접는다.
- * 벽걸이 모드(`html[data-wall]`)는 사이드 내비를 숨기고 글자를 키운다(WallMode.ts).
+ * 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 좌측 메뉴를 늘 레일로 두고 전역 바 메뉴는 아이콘만 남긴다.
+ * 접힌 좌측 메뉴(`.shell--collapsed`)는 아이콘 레일이고 이름은 툴팁(`data-label`)으로 보인다.
+ * 벽걸이 모드(`html[data-wall]`)는 좌측 메뉴를 숨기고, 전역 바는 상태(알림·연결)와 모드 끄기만 남긴다.
  */
 
 .shell {
   min-height: 100vh;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  grid-template-rows: var(--gnb-height) minmax(0, 1fr);
+  grid-template-areas:
+    'gnb gnb'
+    'side body';
+}
+
+.shell--collapsed {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
 }
 
 .shell__skip {
@@ -26,17 +35,55 @@
   top: var(--space-3);
 }
 
-/* --- 사이드 내비 --- */
+/* 아이콘만 있는 도구 버튼(벨·벽걸이·테마·사용자·접기). 이름은 aria-label이 전한다. */
+.shell__iconbutton {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
 
-.shell__side {
+.shell__iconbutton:hover,
+.shell__iconbutton[aria-expanded='true'],
+.shell__iconbutton[aria-pressed='true'] {
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+
+.shell__iconbutton:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.shell__iconbutton[aria-disabled='true'] {
+  color: var(--text-muted);
+  cursor: default;
+}
+
+/* --- 전역 바(GNB) --- */
+
+.shell__gnb {
+  grid-area: gnb;
   position: sticky;
   top: 0;
-  height: 100vh;
+  z-index: 20;
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--space-3);
-  padding: var(--space-3) var(--space-2);
-  border-right: 1px solid var(--border-hairline);
+  height: var(--gnb-height);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-bottom: 1px solid var(--border-hairline);
   background: var(--surface-sunken);
 }
 
@@ -45,7 +92,6 @@
   align-items: center;
   gap: var(--space-2);
   padding: 0 var(--space-2);
-  height: 32px;
   font-size: var(--font-size-lg);
   font-weight: 600;
   letter-spacing: -0.01em;
@@ -61,60 +107,288 @@
   background: var(--accent);
 }
 
-.shell__nav {
+.shell__gnbnav {
+  display: flex;
+  align-items: stretch;
+  align-self: stretch;
+  gap: var(--space-1);
+}
+
+.shell__gnbitem {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--duration-fast) ease;
+}
+
+.shell__gnbitem:hover {
+  color: var(--text-primary);
+}
+
+.shell__gnbitem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* 지금 섹션은 글자색·굵기·아래 막대로 함께 알린다. 색만으로 알리지 않는다. */
+.shell__gnbitem[aria-current] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.shell__gnbitem[aria-current]::after {
+  content: '';
+  position: absolute;
+  left: var(--space-2);
+  right: var(--space-2);
+  bottom: 0;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.shell__gnbtools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.shell__context {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  max-width: 420px;
+  margin-right: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.shell__context > :last-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.shell__gnbtools > .ds-badge {
+  margin: 0 var(--space-1);
+}
+
+/* --- 알림 벨 --- */
+
+.shell__bell {
+  position: relative;
+}
+
+.shell__bellcount {
+  position: absolute;
+  top: 1px;
+  right: 0;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 15px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  color: var(--surface-1);
+}
+
+.shell__bellcount--critical {
+  background: var(--status-critical);
+}
+
+.shell__bellcount--serious {
+  background: var(--status-serious);
+}
+
+.shell__bellcount--warning {
+  background: var(--status-warning);
+}
+
+.shell__bellpanel {
+  position: absolute;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  z-index: 30;
+  width: 360px;
+  max-height: 60vh;
+  overflow: auto;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+}
+
+.shell__bellpanel[hidden] {
+  display: none;
+}
+
+.shell__bellhead {
+  display: flex;
+  justify-content: space-between;
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  font-weight: 600;
+  letter-spacing: var(--letter-spacing-label);
+  text-transform: uppercase;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.shell__bellmeta {
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.shell__belllist {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell__bellitem {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.shell__belltext {
   display: flex;
   flex-direction: column;
   gap: 2px;
+  min-width: 0;
 }
 
-.shell__navitem {
-  position: relative;
+.shell__belltitle {
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.shell__belldetail {
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
+}
+
+.shell__bellempty {
+  margin: 0;
+  padding: var(--space-3);
+  color: var(--text-muted);
+}
+
+.shell__bellmore {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-3);
+  color: var(--accent);
+  text-decoration: none;
+}
+
+.shell__bellmore:hover {
+  text-decoration: underline;
+}
+
+/* --- 좌측 메뉴(LNB) --- */
+
+.shell__side {
+  grid-area: side;
+  position: sticky;
+  top: var(--gnb-height);
+  height: calc(100vh - var(--gnb-height));
   display: flex;
   flex-direction: column;
-  gap: 1px;
-  padding: 6px var(--space-2);
+  gap: var(--space-2);
+  padding: var(--space-2);
+  border-right: 1px solid var(--border-hairline);
+  background: var(--surface-sunken);
+}
+
+.shell__lnblist,
+.shell__lnbsub {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.shell__lnbsub {
+  margin-top: 2px;
+}
+
+.shell__lnbitem {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--control-height);
+  padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
   color: var(--text-secondary);
+  font-size: var(--font-size-md);
+  font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
   transition:
     background-color var(--duration-fast) ease,
     color var(--duration-fast) ease;
 }
 
-.shell__navitem:hover {
+.shell__lnbitem--sub {
+  padding-left: calc(var(--space-2) + var(--space-3));
+  font-weight: 400;
+}
+
+.shell__lnbitem:hover {
   background: var(--surface-raised);
   color: var(--text-primary);
 }
 
-.shell__navlabel {
-  font-size: var(--font-size-md);
-  font-weight: 500;
+.shell__lnbitem:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
 }
 
-.shell__navdesc {
-  font-size: var(--font-size-xs);
-  color: var(--text-muted);
-  white-space: nowrap;
+.shell__lnbitem--active {
+  color: var(--text-primary);
+}
+
+.shell__lnbtext {
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 /* 지금 화면은 배경·글자 굵기·왼쪽 막대로 함께 알린다. 색만으로 알리지 않는다. */
-.shell__navitem[aria-current='page'] {
+.shell__lnbitem[aria-current='page'] {
   background: var(--surface-raised);
   color: var(--text-primary);
-}
-
-.shell__navitem[aria-current='page'] .shell__navlabel {
   font-weight: 600;
 }
 
-.shell__navitem[aria-current='page']::before {
+.shell__lnbitem[aria-current='page']::before {
   content: '';
   position: absolute;
   left: 0;
-  top: 8px;
-  bottom: 8px;
+  top: 6px;
+  bottom: 6px;
   width: 2px;
   border-radius: 2px;
   background: var(--accent);
@@ -122,37 +396,111 @@
 
 .shell__sidefoot {
   margin-top: auto;
-  padding: 0 var(--space-2);
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
 }
 
 .shell__target {
-  display: block;
+  flex: 1;
+  min-width: 0;
+  padding: 0 var(--space-1);
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
   color: var(--text-muted);
   overflow-wrap: anywhere;
 }
 
-/* --- 머리말·본문 --- */
+.shell__collapse {
+  margin-left: auto;
+}
+
+/* --- 접힌 레일 --- */
+
+.shell--collapsed .shell__side {
+  padding: var(--space-2) var(--space-1);
+}
+
+.shell--collapsed .shell__lnbitem {
+  justify-content: center;
+  padding: 0;
+}
+
+/* 하위 화면은 레일에서 한 칸 들여 쓸 자리가 없다. 위아래 얇은 선으로 묶음을 보인다. */
+.shell--collapsed .shell__lnbsub {
+  padding: 2px 0;
+  border-top: 1px solid var(--border-hairline);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+/* 글자는 화면에서만 숨긴다. 링크의 접근성 이름으로 남는다. */
+.shell--collapsed .shell__lnbtext {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* 레일 툴팁: 이름을 hover·키보드 포커스 때 오른쪽에 보인다. */
+.shell--collapsed .shell__lnbitem:hover::after,
+.shell--collapsed .shell__lnbitem:focus-visible::after {
+  content: attr(data-label);
+  position: absolute;
+  left: calc(100% + var(--space-2));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 40;
+  padding: var(--space-1) var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  pointer-events: none;
+}
+
+.shell--collapsed .shell__sidefoot {
+  justify-content: center;
+}
+
+.shell--collapsed .shell__target {
+  display: none;
+}
+
+.shell--collapsed .shell__collapse {
+  margin-left: 0;
+}
+
+/* --- 페이지 머리말·본문 --- */
 
 .shell__body {
+  grid-area: body;
   min-width: 0;
   display: flex;
   flex-direction: column;
 }
 
-.shell__header {
-  position: sticky;
-  top: 0;
-  z-index: 10;
+.shell__pagehead {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
-  min-height: var(--header-height);
-  padding: var(--space-1) var(--space-3);
-  border-bottom: 1px solid var(--border-hairline);
-  /* 내용이 아래로 스크롤될 때 머리말이 떠 보이지 않게 페이지와 같은 표면을 쓴다. */
-  background: var(--surface-page);
+  gap: var(--space-2);
+  min-height: 32px;
+  padding: 2px var(--space-3);
+}
+
+.shell__crumb {
+  font-size: var(--font-size-sm);
+  color: var(--text-muted);
+  white-space: nowrap;
+}
+
+.shell__crumb::after {
+  content: '/';
+  margin-left: var(--space-2);
 }
 
 .shell__title {
@@ -170,16 +518,6 @@
   outline: 2px solid var(--focus-ring);
 }
 
-.shell__context {
-  min-width: 0;
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .shell__pagetools,
 .shell__pagetools-inline {
   display: flex;
@@ -193,21 +531,8 @@
   margin-left: auto;
 }
 
-.shell__pagetools:not(:empty) + .shell__tools {
-  margin-left: var(--space-3);
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--border-hairline);
-}
-
 .shell__pagetools:empty {
   display: none;
-}
-
-.shell__tools {
-  margin-left: auto;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
 }
 
 .shell__main {
@@ -217,48 +542,59 @@
   gap: var(--space-2);
   width: 100%;
   max-width: var(--content-max-width);
-  padding: var(--space-2) var(--space-3) var(--space-3);
+  padding: 0 var(--space-3) var(--space-3);
 }
 
 .shell__main:focus {
   outline: none;
 }
 
-/* --- 좁은 화면: 사이드 내비를 위쪽 띠로 --- */
+/* --- 좁은 화면: 좌측 메뉴는 늘 레일, 전역 바 메뉴는 아이콘만 --- */
 
 @media (max-width: 1100px) {
   .shell {
-    grid-template-columns: minmax(0, 1fr);
+    grid-template-columns: var(--rail-width) minmax(0, 1fr);
   }
 
   .shell__side {
-    position: static;
-    height: auto;
-    flex-direction: row;
-    align-items: center;
-    padding: var(--space-2) var(--space-4);
-    border-right: 0;
-    border-bottom: 1px solid var(--border-hairline);
+    padding: var(--space-2) var(--space-1);
   }
 
-  .shell__nav {
-    flex-direction: row;
+  .shell__lnbitem {
+    justify-content: center;
+    padding: 0;
   }
 
-  .shell__navdesc,
-  .shell__sidefoot {
+  .shell__lnbtext,
+  .shell__gnblabel {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .shell__target,
+  .shell__collapse,
+  .shell__context {
     display: none;
   }
 }
 
-/* --- 벽걸이 모드 --- */
+/* --- 벽걸이 모드: 좌측 메뉴를 숨기고 전역 바는 상태만 --- */
 
 :root[data-wall='on'] .shell {
   grid-template-columns: minmax(0, 1fr);
+  grid-template-areas:
+    'gnb'
+    'body';
 }
 
 :root[data-wall='on'] .shell__side,
-:root[data-wall='on'] .shell__context {
+:root[data-wall='on'] .shell__gnbnav,
+:root[data-wall='on'] .shell__context,
+:root[data-wall='on'] .shell__gnbtools > button:not([aria-pressed]) {
   display: none;
 }
 

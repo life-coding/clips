@@ -7,6 +7,8 @@
  * 첫 그림이 번쩍이지 않게 poc-console의 index.html도 `data-theme="dark"`로 시작한다.
  */
 import { useEffect, useState } from 'react';
+import { Icon, type IconName } from '@web/design-system';
+import { preferenceStorage as storage } from './storage.ts';
 
 type Theme = 'system' | 'light' | 'dark';
 
@@ -14,19 +16,6 @@ const STORAGE_KEY = 'console.theme';
 
 /** 저장된 선택이 없을 때 쓰는 값. */
 const DEFAULT_THEME: Theme = 'dark';
-
-/**
- * 쓸 수 있는 저장소. 막힌 브라우저나 메서드 없는 전역(`localStorage`가 있어도 쓸 수 없는 Node 25 등)에서는
- * `null`이다 — 테마 기억 없이 기본값으로 동작한다.
- */
-function storage(): Storage | null {
-  try {
-    const candidate = globalThis.localStorage;
-    return typeof candidate?.getItem === 'function' ? candidate : null;
-  } catch {
-    return null;
-  }
-}
 
 function readStored(): Theme {
   const raw = storage()?.getItem(STORAGE_KEY);
@@ -37,6 +26,12 @@ const LABELS: Record<Theme, string> = {
   system: 'OS 설정',
   light: '라이트',
   dark: '다크',
+};
+
+const ICONS: Record<Theme, IconName> = {
+  system: 'monitor',
+  light: 'sun',
+  dark: 'moon',
 };
 
 const NEXT: Record<Theme, Theme> = {
@@ -58,11 +53,12 @@ export function ThemeToggle() {
   return (
     <button
       type="button"
-      className="ds-button ds-button--secondary"
+      className="shell__iconbutton"
       onClick={() => setTheme(NEXT[theme])}
-      title="라이트 → 다크 → OS 설정 순서로 돈다"
+      aria-label={`테마: ${LABELS[theme]}`}
+      title={`테마: ${LABELS[theme]} (누르면 ${LABELS[NEXT[theme]]})`}
     >
-      테마: {LABELS[theme]}
+      <Icon name={ICONS[theme]} />
     </button>
   );
 }

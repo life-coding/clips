@@ -528,7 +528,7 @@ export function SearchPage() {
       </div>
 
       <div className="search-main">
-        <Card title="질의" meta="칩·범위·DSL은 AND로 묶여 질의 하나가 된다 (data-query.yaml SearchRequestDsl)">
+        <Card title="질의" hint="범위·칩·DSL은 AND로 묶여 질의 하나가 된다(data-query.yaml SearchRequestDsl).">
           <details className="search-examples">
             <summary>예제 질의 (Q1~Q12, spec/ir/examples의 IR)</summary>
             <QueryExamples onLoad={loadExample} activeId={state.exampleId} />
@@ -536,14 +536,13 @@ export function SearchPage() {
 
           {example !== null ? (
             <div className="ds-row" style={{ justifyContent: 'space-between', marginTop: 'var(--space-2)' }}>
-              <StatusBadge tone="neutral" label={`예제 IR: ${example.id}`} title={example.comment} />
-              <span className="ds-card__hint">예제 IR을 그대로 보낸다. 범위·칩·DSL은 쓰지 않는다.</span>
+              <StatusBadge tone="neutral" label={`예제 IR: ${example.id}`} title={`${example.comment ?? ''} — 예제 IR을 그대로 보낸다. 범위·칩·DSL은 쓰지 않는다.`} />
               <Button variant="secondary" onClick={() => update({ exampleId: null })}>
                 DSL·칩으로 돌아가기
               </Button>
             </div>
           ) : (
-            <Field label="검색 DSL" hint="Ctrl+Enter로 실행 · / 로 이 칸에 들어온다 · 빈 문자열은 조건 없음 · 문법: H1(services/server/data-query/README.md §1)">
+            <Field label="검색 DSL" hint="Ctrl+Enter로 실행, / 로 이 칸에 들어온다. 비우면 조건 없음. 문법: H1(services/server/data-query/README.md §1)">
               <textarea
                 ref={dslInput}
                 className="ds-textarea search-dsl"
@@ -668,14 +667,13 @@ export function SearchPage() {
               search.pending ? (
                 <Skeleton lines={12} label="검색 중" />
               ) : (
-                <EmptyState title="결과가 없다" detail="시간 범위는 필수다. 범위·칩·DSL로 조건을 걸고 검색한다." />
+                <EmptyState title="결과가 없다" detail="조건을 걸고 검색한다." />
               )
             ) : (
               <>
                 <p className="ds-card__hint search-pageinfo">
                   {cursors.length + 1}번째 페이지 · {formatNumber(search.data.rows.length)}행
-                  {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'} · 행을 누르면(Enter) 오른쪽에 상세 · Esc로
-                  닫기
+                  {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'}
                 </p>
                 {search.data.rows.length === 0 ? (
                   <EmptyState title="조건에 맞는 로그가 없다" detail="시간 범위를 넓히거나 조건을 줄여본다." />
@@ -737,7 +735,7 @@ function CompareView({ response }: { readonly response: CompareResponse | null }
     return (
       <EmptyState
         title="비교하지 않았다"
-        detail={`같은 질의를 ${KNOWN_ENGINES.map(engineLabel).join('·')}에 각각 보내고 응답 시간과 결과 일치 여부를 나란히 본다.`}
+        detail={`같은 질의를 ${KNOWN_ENGINES.map(engineLabel).join('·')}에 보내 응답 시간과 결과를 나란히 본다.`}
       />
     );
   }
