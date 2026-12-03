@@ -12,6 +12,7 @@ import { MonitorPage } from './pages/MonitorPage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { StatsPage } from './pages/StatsPage.tsx';
 import { IngestPage } from './pages/IngestPage.tsx';
+import { OnboardingPage } from './pages/OnboardingPage.tsx';
 
 function Route({ path }: { readonly path: string }) {
   switch (path) {
@@ -23,6 +24,8 @@ function Route({ path }: { readonly path: string }) {
       return <StatsPage />;
     case '/ingest':
       return <IngestPage />;
+    case '/ingest/onboarding':
+      return <OnboardingPage />;
     default:
       // useHashRoute가 모르는 경로를 기본 경로로 바꾸므로 여기 오지 않는다.
       // 그래도 조용히 빈 화면을 보여주지 않는다.

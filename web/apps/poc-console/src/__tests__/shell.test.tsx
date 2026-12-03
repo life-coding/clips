@@ -50,6 +50,13 @@ const WITH_ONBOARDING: readonly NavSection[] = NAV_SECTIONS.map((section) =>
     : section,
 );
 
+/** 화면이 아직 없는 자리(`enabled: false`)를 숨기는 규칙을 보려고, 로그 등록(J5에서 생김)을 다시 꺼 둔 메뉴. */
+const WITHOUT_ONBOARDING: readonly NavSection[] = NAV_SECTIONS.map((section) =>
+  section.id === 'ingest'
+    ? { ...section, screens: section.screens.map((screen) => (screen.path === '/ingest/onboarding' ? { ...screen, enabled: false } : screen)) }
+    : section,
+);
+
 function shell(current: string, onNavigate: (path: string) => void = () => undefined, sections = NAV_SECTIONS) {
   return (
     <AppShell sections={sections} current={current} onNavigate={onNavigate}>
@@ -61,7 +68,8 @@ function shell(current: string, onNavigate: (path: string) => void = () => undef
 describe('메뉴 구조(nav.ts)', () => {
   it('화면이 없는 자리(로그 등록)는 숨기고 그 경로를 모르는 경로로 다룬다', () => {
     expect(isKnownPath('/ingest')).toBe(true);
-    expect(isKnownPath('/ingest/onboarding')).toBe(false);
+    expect(isKnownPath('/ingest/onboarding', WITHOUT_ONBOARDING)).toBe(false);
+    expect(isKnownPath('/ingest/onboarding')).toBe(true);
     expect(isKnownPath('/ingest/onboarding', WITH_ONBOARDING)).toBe(true);
     expect(locate('/ingest/onboarding', WITH_ONBOARDING)?.section.id).toBe('ingest');
   });
@@ -104,8 +112,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(onNavigate).toHaveBeenCalledWith('/ingest');
   });
 
-  it('하위 화면이 하나뿐이면(로그 등록이 아직 없다) 좌측 섹션 링크가 곧 화면이다', () => {
-    render(shell('/ingest'));
+  it('하위 화면이 하나뿐이면(로그 등록을 꺼 둔 메뉴) 좌측 섹션 링크가 곧 화면이다', () => {
+    render(shell('/ingest', () => undefined, WITHOUT_ONBOARDING));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
     expect(lnb.queryByRole('link', { name: '로그 등록' })).toBeNull();
     expect(lnb.getByRole('link', { name: '수신 설정' }).getAttribute('aria-current')).toBe('page');
