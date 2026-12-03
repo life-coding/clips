@@ -293,19 +293,27 @@ public final class JournalRecordBuilder {
 
     /** {@code i64} 필드(표준 타입 int32·int64). */
     public JournalRecordBuilder addInt64(int fieldId, long value) {
-        longs[addField(fieldId, K_I64)] = value;
+        // 인덱스를 먼저 받아 둔다. `longs[addField(...)] = v`로 쓰면 Java는 배열 참조 `longs`를
+        // addField 호출 전에 평가한다(JLS 15.26.1). addField가 배열을 키우면 값이 옛 배열에 쓰여
+        // 17번째 필드에서 ArrayIndexOutOfBoundsException이 난다(필드가 16개를 넘는 레코드).
+        int i = addField(fieldId, K_I64);
+        longs[i] = value;
         return this;
     }
 
     /** {@code f64} 필드. */
     public JournalRecordBuilder addDouble(int fieldId, double value) {
-        longs[addField(fieldId, K_F64)] = Double.doubleToRawLongBits(value);
+        // 인덱스를 먼저 받는다 — addInt64의 주석(JLS 15.26.1) 참고.
+        int i = addField(fieldId, K_F64);
+        longs[i] = Double.doubleToRawLongBits(value);
         return this;
     }
 
     /** {@code b} 필드. */
     public JournalRecordBuilder addBool(int fieldId, boolean value) {
-        longs[addField(fieldId, K_BOOL)] = value ? 1 : 0;
+        // 인덱스를 먼저 받는다 — addInt64의 주석(JLS 15.26.1) 참고.
+        int i = addField(fieldId, K_BOOL);
+        longs[i] = value ? 1 : 0;
         return this;
     }
 
@@ -326,7 +334,9 @@ public final class JournalRecordBuilder {
 
     /** {@code ts_us} 필드. epoch 마이크로초(UTC). */
     public JournalRecordBuilder addTimestampMicros(int fieldId, long value) {
-        longs[addField(fieldId, K_TS)] = value;
+        // 인덱스를 먼저 받는다 — addInt64의 주석(JLS 15.26.1) 참고.
+        int i = addField(fieldId, K_TS);
+        longs[i] = value;
         return this;
     }
 

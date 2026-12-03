@@ -63,6 +63,37 @@ class JournalRecordBuilderTest {
         assertArrayEquals(expected, bytes);
     }
 
+    /**
+     * 회귀: 필드 배열이 커지는 자리(초기 16칸, 그다음 32칸)에 i64·f64·bool·ts 필드가 오면 값이 새 배열에 들어가야 한다.
+     * 예전에는 {@code longs[addField(...)] = v}가 배열 참조를 먼저 평가해(JLS 15.26.1) 17번째 필드에서
+     * ArrayIndexOutOfBoundsException이 났다.
+     */
+    @Test
+    void scalarFieldsSurviveArrayGrowth() throws Exception {
+        for (int kind = 0; kind < 4; kind++) {
+            JournalRecordBuilder b = new JournalRecordBuilder().eventTimeUs(1);
+            for (int id = 1; id <= 40; id++) {
+                switch (kind) {
+                    case 0 -> b.addInt64(id, id * 1_000_003L);
+                    case 1 -> b.addDouble(id, id + 0.25);
+                    case 2 -> b.addBool(id, id % 2 == 0);
+                    default -> b.addTimestampMicros(id, 1_700_000_000_000_000L + id);
+                }
+            }
+            JournalRecordView v = decode(b.toByteArray());
+            assertEquals(40, v.fieldCount(), "kind " + kind);
+            for (int id = 1; id <= 40; id++) {
+                FieldView f = v.findField(id);
+                switch (kind) {
+                    case 0 -> assertEquals(id * 1_000_003L, f.longValue(), "i64 " + id);
+                    case 1 -> assertEquals(id + 0.25, f.doubleValue(), "f64 " + id);
+                    case 2 -> assertEquals(id % 2 == 0, f.booleanValue(), "bool " + id);
+                    default -> assertEquals(1_700_000_000_000_000L + id, f.longValue(), "ts " + id);
+                }
+            }
+        }
+    }
+
     @Test
     void negativeAndUnsignedValues() throws Exception {
         JournalRecordBuilder b = new JournalRecordBuilder();
