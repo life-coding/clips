@@ -30,6 +30,8 @@ import {
 } from './query.ts';
 import { MockState, type MockScenario } from './state.ts';
 import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
+import { OnboardingStore } from './onboarding/store.ts';
+import { routeOnboarding } from './onboarding/routes.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
 type DictionaryListResponse = DataQueryComponents['schemas']['DictionaryListResponse'];
@@ -383,8 +385,45 @@ function startSse(
   response.on('error', stop);
 }
 
+/**
+ * 미등록 원본 SSE (log-onboarding.yaml `streamUnmatched`). 1초마다 그 사이 "들어온" 원본을 만들어 보내고 버린다 —
+ * 목도 원본을 쌓지 않는다. 원본이 없는 초에는 보내지 않고, keep-alive는 파이프라인 스트림과 같다.
+ */
+function startUnmatchedSse(response: ServerResponse, store: OnboardingStore, url: URL, requestId: string): void {
+  const candidateId = url.searchParams.get('candidate_id') ?? undefined;
+  // 모르는 후보면 여기서 404 problem이 던져진다(헤더를 쓰기 전이라 problem 응답이 된다).
+  const cursor = store.openStream(candidateId, Date.now() & 0xffff);
+  response.writeHead(200, {
+    'Content-Type': 'text/event-stream; charset=utf-8',
+    'Cache-Control': 'no-store',
+    Connection: 'keep-alive',
+    'X-Accel-Buffering': 'no',
+    'X-Request-Id': requestId,
+  });
+  // 첫 묶음을 바로 보낸다. 화면을 열자마자 빈 표만 보이지 않게(목의 편의 — 실제는 들어올 때까지 기다린다).
+  let last = Date.now() - 3_000;
+  const send = (): void => {
+    const now = Date.now();
+    const batch = store.nextBatch(cursor, now - last);
+    last = now;
+    if (batch === null) return;
+    response.write(`event: unmatched\nid: ${Date.parse(batch.sent_at)}\n`);
+    response.write(`data: ${JSON.stringify(batch)}\n\n`);
+  };
+  send();
+  const batchTimer = setInterval(send, 1000);
+  const keepAliveTimer = setInterval(() => response.write(': keep-alive\n\n'), KEEP_ALIVE_MS);
+  const stop = (): void => {
+    clearInterval(batchTimer);
+    clearInterval(keepAliveTimer);
+  };
+  response.on('close', stop);
+  response.on('error', stop);
+}
+
 export function createMockServer(options: MockServerOptions): Server {
   const state = new MockState(options.scenario);
+  const onboarding = new OnboardingStore();
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -404,7 +443,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, state, id).catch((cause: unknown) => {
+    void handle(request, response, state, onboarding, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -424,6 +463,7 @@ async function handle(
   request: IncomingMessage,
   response: ServerResponse,
   state: MockState,
+  onboarding: OnboardingStore,
   requestId: string,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
@@ -524,9 +564,26 @@ async function handle(
     return;
   }
 
+  // --- 로그 유형 등록 (log-onboarding.yaml, 초안) ---
+  if (path === '/api/v1/ingest/unmatched/stream' && method === 'GET') {
+    startUnmatchedSse(response, onboarding, url, requestId);
+    return;
+  }
+  const onboardingResult = await routeOnboarding(onboarding, method, url, () => readBody(request));
+  if (onboardingResult !== null) {
+    if (onboardingResult.location !== undefined) response.setHeader('Location', onboardingResult.location);
+    if (onboardingResult.body === undefined) {
+      response.writeHead(onboardingResult.status, { 'X-Request-Id': requestId });
+      response.end();
+    } else {
+      sendJson(response, onboardingResult.status, onboardingResult.body, requestId);
+    }
+    return;
+  }
+
   // 목이 아는 것만 응답한다. 모르는 경로를 200으로 덮지 않는다.
   throw notFound(
-    `목 서버에 ${method} ${path}는 없다. 구현한 경로는 spec/openapi의 data-query.yaml·ops-metrics.yaml 중 콘솔이 쓰는 것뿐이다.`,
+    `목 서버에 ${method} ${path}는 없다. 구현한 경로는 spec/openapi의 data-query.yaml·ops-metrics.yaml·log-onboarding.yaml 중 콘솔이 쓰는 것뿐이다.`,
   );
 }
 
