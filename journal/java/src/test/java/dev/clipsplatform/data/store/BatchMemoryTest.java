@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
  * 배치 버퍼의 메모리를 잰다(C6). E1 #66이 보고한 문제 — 기본 {@code maxBatchRecords} 1만 건에서 런너 힙이 약
  * 400MB — 가 다시 생기지 않게 지킨다.
  *
- * <p>레코드는 골든 {@code schema/golden/traffic_allow}(필드 98개, 원문 643바이트)를 그대로 옮긴 것이다. 실제
+ * <p>레코드는 골든 {@code schema/golden/traffic_allow}(필드 104개, 원문 643바이트)를 그대로 옮긴 것이다. 실제
  * ingest가 쓰는 가장 큰 축의 레코드라 런너 메모리의 대표값으로 쓴다.
  *
  * <p>결과는 표준 출력에도 남긴다(C6 결과 절의 측정치).
@@ -57,7 +57,7 @@ class BatchMemoryTest {
         long after = usedHeapAfterGc(memory);
         long retained = after - before;
         System.out.printf(
-                "C6 배치 메모리: 레코드 %d건(%d바이트/건, 필드 98개), byteCount %d, 붙잡은 힙 %.1f MiB (%.0f 바이트/건), 확인값 %d%n",
+                "C6 배치 메모리: 레코드 %d건(%d바이트/건, 필드 104개), byteCount %d, 붙잡은 힙 %.1f MiB (%.0f 바이트/건), 확인값 %d%n",
                 added, record.length, buffer.byteCount(), retained / (1024.0 * 1024.0), (double) retained / added,
                 checksum);
         assertEquals(MAX_RECORDS, added, "traffic 레코드 1만 건은 기본 바이트 상한 안에 들어야 한다(배치가 잘게 쪼개지지 않음)");
@@ -133,7 +133,7 @@ class BatchMemoryTest {
         assertEquals(sequentialA, interleavedA);
         assertEquals(sequentialB, interleavedB);
         assertEquals(List.of("9=other", "12=42"), sequentialB);
-        assertEquals(98, sequentialA.size());
+        assertEquals(104, sequentialA.size());
         assertEquals(7, buffer.records().get(1).moduleId());
         assertEquals(2101, buffer.records().get(0).moduleId());
     }

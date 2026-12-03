@@ -124,6 +124,24 @@ regexes = ['''^REDACTED$''']
 
 [[allowlists]]
 description = """
+OCSF 1.10.0 속성 이름이다. 비밀값이 아니다(A6).
+schema/ocsf/1.10.0/snapshot.json의 "authentication_token": "authentication_token"
+(속성 이름 → 타입 이름) 줄이 clips-plaintext-credential 규칙에 걸린다.
+"""
+regexTarget = "secret"
+regexes = ['''^authentication_token$''']
+
+[[allowlists]]
+description = """
+OCSF 1.10.0 속성 이름이다. 비밀값이 아니다(A6).
+schema/ocsf/1.10.0/snapshot.json의 "programmatic_credentials": "programmatic_credential[]"
+줄에서 타입 이름 programmatic_credential이 값으로 잡힌다.
+"""
+regexTarget = "secret"
+regexes = ['''^programmatic_credential$''']
+
+[[allowlists]]
+description = """
 비밀정보 스캔 설정 파일 자신. 규칙의 정규식과 허용 값이 그대로 적혀 있어
 스캐너가 자기 설정을 비밀정보로 읽는다.
 """

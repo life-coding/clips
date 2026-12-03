@@ -4,6 +4,7 @@
   "module_label": "차단 로그(Traffic_Deny)",
   "parser": "xtg-syslog-csv-v1",
   "category": "traffic",
+  "ocsf": { "$comment": "Network Activity / Traffic(6). 차단은 action_id·disposition_id가 나타낸다(Refuse 5는 '열린 포트가 없어 거절'이라 방화벽 차단과 뜻이 다르다 — 확인 필요). status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 4001, "activity_id": 6 },
   "common": [
     {
       "target": "event_time",

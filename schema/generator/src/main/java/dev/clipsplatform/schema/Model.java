@@ -54,7 +54,12 @@ public final class Model {
             for (JsonNode fieldNode : categoryNode.path("fields")) {
                 fields.add(readField(fieldNode, ModelField.Layer.CATEGORY, name, "", typeTable, categoriesFile));
             }
-            categoryDefs.add(new CategoryDef(name, block.get(0).asInt(), block.get(1).asInt(), List.copyOf(fields)));
+            List<Integer> ocsfClasses = new ArrayList<>();
+            for (JsonNode uid : Content.requireNode(categoryNode, "ocsf_classes", categoriesFile + " / " + name)) {
+                ocsfClasses.add(uid.asInt());
+            }
+            categoryDefs.add(new CategoryDef(name, block.get(0).asInt(), block.get(1).asInt(), List.copyOf(fields),
+                    List.copyOf(ocsfClasses)));
         }
 
         Map<String, String> moduleCategories = new LinkedHashMap<>();
@@ -104,6 +109,21 @@ public final class Model {
                 node.path("description").asText(""));
     }
 
+    /**
+     * 손으로 쓴 별칭 뒤에 자동 별칭(OCSF 경로 → 필드, 작업 A6)을 붙인 사본. 순서는 손으로 쓴 것 먼저다.
+     *
+     * @throws IllegalStateException 같은 별칭이 양쪽에 있을 때
+     */
+    Model withAutoAliases(Map<String, String> autoAliases) {
+        Map<String, String> merged = new LinkedHashMap<>(aliases);
+        autoAliases.forEach((alias, target) -> {
+            if (merged.putIfAbsent(alias, target) != null) {
+                throw new IllegalStateException("자동 별칭 '" + alias + "'이 손으로 쓴 별칭과 겹친다");
+            }
+        });
+        return new Model(commonFields, categories, moduleCategories, merged);
+    }
+
     public List<ModelField> commonFields() {
         return commonFields;
     }
@@ -135,13 +155,16 @@ public final class Model {
      *
      * @param fieldIdFrom field_id 블록의 시작. 카테고리별로 블록을 나눠 두면 뒤에 필드를 추가해도
      *                    다른 카테고리의 번호를 건드리지 않는다
+     * @param ocsfClasses 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid (작업 A6). 모듈 매핑의 ocsf.class_uid가 이 안에 있어야 한다
      */
-    public record CategoryDef(String name, int fieldIdFrom, int fieldIdTo, List<ModelField> fields) {
+    public record CategoryDef(String name, int fieldIdFrom, int fieldIdTo, List<ModelField> fields,
+                              List<Integer> ocsfClasses) {
 
     public CategoryDef {
         // 콘텐츠는 읽은 뒤 바뀌지 않는다. 방어적 복사를 생성자에 두어 불변을
         // 구조로 보장한다 (docs/coding-rules.md §4 Java: 불변을 기본으로 한다).
         fields = List.copyOf(fields);
+        ocsfClasses = List.copyOf(ocsfClasses);
     }
     }
 }

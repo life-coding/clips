@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 1
+const SchemaVersion uint32 = 2
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -31,28 +31,35 @@ const (
 
 // 공통 필드 (1계층). 모든 로그가 가진다.
 const (
-	FieldEventTime  FieldID = 1  // timestamp, header:event_time_us
-	FieldRecvTime   FieldID = 2  // timestamp, header:recv_time_us
-	FieldTenantID   FieldID = 3  // int32, header:tenant_id
-	FieldSiteID     FieldID = 4  // int32, header:site_id
-	FieldDeviceID   FieldID = 5  // int64, header:device_id
-	FieldDeviceType FieldID = 6  // int32, header:device_type
-	FieldModuleID   FieldID = 7  // int32, header:module_id
-	FieldCategory   FieldID = 8  // string
-	FieldAction     FieldID = 9  // string
-	FieldSeverity   FieldID = 10 // int32
-	FieldSrcIP      FieldID = 11 // ip
-	FieldSrcPort    FieldID = 12 // int32
-	FieldSrcCountry FieldID = 13 // country
-	FieldDstIP      FieldID = 14 // ip
-	FieldDstPort    FieldID = 15 // int32
-	FieldDstCountry FieldID = 16 // country
-	FieldProto      FieldID = 17 // int32
-	FieldUser       FieldID = 18 // string
-	FieldRule       FieldID = 19 // string
-	FieldBytes      FieldID = 20 // int64
-	FieldPkts       FieldID = 21 // int64
-	FieldSessionID  FieldID = 22 // string
+	FieldEventTime     FieldID = 1  // timestamp, header:event_time_us
+	FieldRecvTime      FieldID = 2  // timestamp, header:recv_time_us
+	FieldTenantID      FieldID = 3  // int32, header:tenant_id
+	FieldSiteID        FieldID = 4  // int32, header:site_id
+	FieldDeviceID      FieldID = 5  // int64, header:device_id
+	FieldDeviceType    FieldID = 6  // int32, header:device_type
+	FieldModuleID      FieldID = 7  // int32, header:module_id
+	FieldCategory      FieldID = 8  // string
+	FieldAction        FieldID = 9  // string
+	FieldSeverity      FieldID = 10 // int32
+	FieldSrcIP         FieldID = 11 // ip
+	FieldSrcPort       FieldID = 12 // int32
+	FieldSrcCountry    FieldID = 13 // country
+	FieldDstIP         FieldID = 14 // ip
+	FieldDstPort       FieldID = 15 // int32
+	FieldDstCountry    FieldID = 16 // country
+	FieldProto         FieldID = 17 // int32
+	FieldUser          FieldID = 18 // string
+	FieldRule          FieldID = 19 // string
+	FieldBytes         FieldID = 20 // int64
+	FieldPkts          FieldID = 21 // int64
+	FieldSessionID     FieldID = 22 // string
+	FieldClassUid      FieldID = 23 // int32
+	FieldCategoryUid   FieldID = 24 // int32
+	FieldActivityID    FieldID = 25 // int32
+	FieldTypeUid       FieldID = 26 // int64
+	FieldStatusID      FieldID = 27 // int32
+	FieldActionID      FieldID = 28 // int32
+	FieldDispositionID FieldID = 29 // int32
 )
 
 // 카테고리 필드 (2계층): traffic
@@ -99,6 +106,44 @@ const (
 	FieldDdosThresholdBytes FieldID = 3005 // int64
 )
 
+// 카테고리 필드 (2계층): auth_vpn
+const (
+	FieldAuthVpnUserName     FieldID = 4000 // string
+	FieldAuthVpnUserUid      FieldID = 4001 // string
+	FieldAuthVpnAuthProtocol FieldID = 4002 // string
+	FieldAuthVpnLogonType    FieldID = 4003 // string
+	FieldAuthVpnStatusDetail FieldID = 4004 // string
+	FieldAuthVpnVirtualIP    FieldID = 4005 // ip
+	FieldAuthVpnTunnelName   FieldID = 4006 // string
+)
+
+// 카테고리 필드 (2계층): file_malware
+const (
+	FieldFileMalwareTargetFileName   FieldID = 5000 // string
+	FieldFileMalwareTargetFileType   FieldID = 5001 // string
+	FieldFileMalwareTargetFileSize   FieldID = 5002 // int64
+	FieldFileMalwareTargetFileMd5    FieldID = 5003 // string
+	FieldFileMalwareTargetFileSha256 FieldID = 5004 // string
+	FieldFileMalwareMalwareName      FieldID = 5005 // string
+)
+
+// 카테고리 필드 (2계층): system
+const (
+	FieldSystemEntityName   FieldID = 6000 // string
+	FieldSystemEntityType   FieldID = 6001 // string
+	FieldSystemEntityUid    FieldID = 6002 // string
+	FieldSystemEventMessage FieldID = 6004 // string
+)
+
+// 카테고리 필드 (2계층): metrics
+const (
+	FieldMetricsCpuUsage      FieldID = 7000 // double
+	FieldMetricsMemoryUsage   FieldID = 7001 // double
+	FieldMetricsDiskUsage     FieldID = 7002 // double
+	FieldMetricsSessionCount  FieldID = 7003 // int64
+	FieldMetricsInterfaceName FieldID = 7004 // string
+)
+
 // FieldMeta는 필드 하나의 뜻이다. 질의 계층이 이름과 타입을 확인하는 데 쓴다.
 type FieldMeta struct {
 	ID        FieldID
@@ -119,12 +164,12 @@ var ModelFields = []FieldMeta{
 	{ID: 1, Name: "event_time", Type: TypeTimestamp, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "time", InHeader: true, Normalize: ""},
 	{ID: 2, Name: "recv_time", Type: TypeTimestamp, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "metadata.processed_time", InHeader: true, Normalize: ""},
 	{ID: 3, Name: "tenant_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "metadata.tenant_uid", InHeader: true, Normalize: ""},
-	{ID: 4, Name: "site_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "metadata.extensions.site_uid", InHeader: true, Normalize: ""},
+	{ID: 4, Name: "site_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "site_uid", InHeader: true, Normalize: ""},
 	{ID: 5, Name: "device_id", Type: TypeInt64, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "device.uid", InHeader: true, Normalize: ""},
 	{ID: 6, Name: "device_type", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "device.type_id", InHeader: true, Normalize: ""},
 	{ID: 7, Name: "module_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "metadata.event_code", InHeader: true, Normalize: ""},
-	{ID: 8, Name: "category", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "class_name", InHeader: false, Normalize: ""},
-	{ID: 9, Name: "action", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "disposition", InHeader: false, Normalize: ""},
+	{ID: 8, Name: "category", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "", InHeader: false, Normalize: ""},
+	{ID: 9, Name: "action", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "", InHeader: false, Normalize: ""},
 	{ID: 10, Name: "severity", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "severity_id", InHeader: false, Normalize: ""},
 	{ID: 11, Name: "src_ip", Type: TypeIP, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "src_endpoint.ip", InHeader: false, Normalize: ""},
 	{ID: 12, Name: "src_port", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "src_endpoint.port", InHeader: false, Normalize: ""},
@@ -138,6 +183,13 @@ var ModelFields = []FieldMeta{
 	{ID: 20, Name: "bytes", Type: TypeInt64, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "traffic.bytes", InHeader: false, Normalize: ""},
 	{ID: 21, Name: "pkts", Type: TypeInt64, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "traffic.packets", InHeader: false, Normalize: ""},
 	{ID: 22, Name: "session_id", Type: TypeString, Collation: "cs", Layer: "common", Category: "", OCSFPath: "connection_info.session.uid", InHeader: false, Normalize: ""},
+	{ID: 23, Name: "class_uid", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "class_uid", InHeader: false, Normalize: ""},
+	{ID: 24, Name: "category_uid", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "category_uid", InHeader: false, Normalize: ""},
+	{ID: 25, Name: "activity_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "activity_id", InHeader: false, Normalize: ""},
+	{ID: 26, Name: "type_uid", Type: TypeInt64, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "type_uid", InHeader: false, Normalize: ""},
+	{ID: 27, Name: "status_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "status_id", InHeader: false, Normalize: ""},
+	{ID: 28, Name: "action_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "action_id", InHeader: false, Normalize: ""},
+	{ID: 29, Name: "disposition_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "disposition_id", InHeader: false, Normalize: ""},
 	{ID: 1000, Name: "policy", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "firewall_rule.uid", InHeader: false, Normalize: ""},
 	{ID: 1001, Name: "src_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "src_endpoint.zone", InHeader: false, Normalize: ""},
 	{ID: 1002, Name: "dst_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "dst_endpoint.zone", InHeader: false, Normalize: ""},
@@ -150,7 +202,7 @@ var ModelFields = []FieldMeta{
 	{ID: 1009, Name: "nat_dst_port", Type: TypeInt32, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "unmapped.nat_dst_port", InHeader: false, Normalize: ""},
 	{ID: 1010, Name: "app", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "app_name", InHeader: false, Normalize: ""},
 	{ID: 1011, Name: "service", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "dst_endpoint.svc_name", InHeader: false, Normalize: ""},
-	{ID: 1012, Name: "session_state", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "connection_info.session.state", InHeader: false, Normalize: ""},
+	{ID: 1012, Name: "session_state", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "unmapped.session_state", InHeader: false, Normalize: ""},
 	{ID: 1013, Name: "duration_s", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "duration", InHeader: false, Normalize: ""},
 	{ID: 1014, Name: "tx_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "traffic.bytes_out", InHeader: false, Normalize: ""},
 	{ID: 1015, Name: "rx_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "traffic.bytes_in", InHeader: false, Normalize: ""},
@@ -159,145 +211,236 @@ var ModelFields = []FieldMeta{
 	{ID: 2000, Name: "signature", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "finding_info.title", InHeader: false, Normalize: ""},
 	{ID: 2001, Name: "signature_id", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 2002, Name: "threat_category", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "finding_info.types", InHeader: false, Normalize: ""},
-	{ID: 2003, Name: "direction", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "connection_info.direction", InHeader: false, Normalize: ""},
+	{ID: 2003, Name: "direction", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.connection_info.direction", InHeader: false, Normalize: ""},
 	{ID: 2004, Name: "profile", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.profile_name", InHeader: false, Normalize: ""},
-	{ID: 2005, Name: "detect_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "traffic.packets", InHeader: false, Normalize: ""},
-	{ID: 2006, Name: "detect_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "traffic.bytes", InHeader: false, Normalize: ""},
-	{ID: 2007, Name: "url", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "http_request.url.path", InHeader: false, Normalize: ""},
+	{ID: 2005, Name: "detect_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.detect_packets", InHeader: false, Normalize: ""},
+	{ID: 2006, Name: "detect_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.detect_bytes", InHeader: false, Normalize: ""},
+	{ID: 2007, Name: "url", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.http_request.url.path", InHeader: false, Normalize: ""},
 	{ID: 3000, Name: "attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "ddos", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
-	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "finding_info.activity_name", InHeader: false, Normalize: ""},
+	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_phase", InHeader: false, Normalize: ""},
 	{ID: 3002, Name: "zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
 	{ID: 3003, Name: "rate", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_rate", InHeader: false, Normalize: ""},
 	{ID: 3004, Name: "threshold_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.threshold_packets", InHeader: false, Normalize: ""},
 	{ID: 3005, Name: "threshold_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.threshold_bytes", InHeader: false, Normalize: ""},
+	{ID: 4000, Name: "user_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "user.name", InHeader: false, Normalize: ""},
+	{ID: 4001, Name: "user_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "auth_vpn", OCSFPath: "user.uid", InHeader: false, Normalize: ""},
+	{ID: 4002, Name: "auth_protocol", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "auth_protocol", InHeader: false, Normalize: ""},
+	{ID: 4003, Name: "logon_type", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "logon_type", InHeader: false, Normalize: ""},
+	{ID: 4004, Name: "status_detail", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "status_detail", InHeader: false, Normalize: ""},
+	{ID: 4005, Name: "virtual_ip", Type: TypeIP, Collation: "n/a", Layer: "category", Category: "auth_vpn", OCSFPath: "unmapped.virtual_ip", InHeader: false, Normalize: ""},
+	{ID: 4006, Name: "tunnel_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "unmapped.tunnel_name", InHeader: false, Normalize: ""},
+	{ID: 5000, Name: "target_file_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "file_malware", OCSFPath: "file.name", InHeader: false, Normalize: ""},
+	{ID: 5001, Name: "target_file_type", Type: TypeString, Collation: "ci", Layer: "category", Category: "file_malware", OCSFPath: "file.type", InHeader: false, Normalize: ""},
+	{ID: 5002, Name: "target_file_size", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "file_malware", OCSFPath: "file.size", InHeader: false, Normalize: ""},
+	{ID: 5003, Name: "target_file_md5", Type: TypeString, Collation: "ci", Layer: "category", Category: "file_malware", OCSFPath: "file.hashes.value", InHeader: false, Normalize: ""},
+	{ID: 5004, Name: "target_file_sha256", Type: TypeString, Collation: "ci", Layer: "category", Category: "file_malware", OCSFPath: "file.hashes.value", InHeader: false, Normalize: ""},
+	{ID: 5005, Name: "malware_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "file_malware", OCSFPath: "malware.name", InHeader: false, Normalize: ""},
+	{ID: 6000, Name: "entity_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "system", OCSFPath: "entity.name", InHeader: false, Normalize: ""},
+	{ID: 6001, Name: "entity_type", Type: TypeString, Collation: "ci", Layer: "category", Category: "system", OCSFPath: "entity.type", InHeader: false, Normalize: ""},
+	{ID: 6002, Name: "entity_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "system", OCSFPath: "entity.uid", InHeader: false, Normalize: ""},
+	{ID: 6004, Name: "event_message", Type: TypeString, Collation: "ci", Layer: "category", Category: "system", OCSFPath: "message", InHeader: false, Normalize: ""},
+	{ID: 7000, Name: "cpu_usage", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "cpu_usage", InHeader: false, Normalize: ""},
+	{ID: 7001, Name: "memory_usage", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "memory_usage", InHeader: false, Normalize: ""},
+	{ID: 7002, Name: "disk_usage", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "disk_usage", InHeader: false, Normalize: ""},
+	{ID: 7003, Name: "session_count", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "session_count", InHeader: false, Normalize: ""},
+	{ID: 7004, Name: "interface_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "interface_name", InHeader: false, Normalize: ""},
 }
 
 // fieldByName은 이름·별칭 → 필드다. 장비 고유 필드는 모듈별 칸 표(ModuleColumns)에 있다.
 var fieldByName = map[string]FieldID{
-	"event_time":                  1,
-	"recv_time":                   2,
-	"tenant_id":                   3,
-	"site_id":                     4,
-	"device_id":                   5,
-	"device_type":                 6,
-	"module_id":                   7,
-	"category":                    8,
-	"action":                      9,
-	"severity":                    10,
-	"src_ip":                      11,
-	"src_port":                    12,
-	"src_country":                 13,
-	"dst_ip":                      14,
-	"dst_port":                    15,
-	"dst_country":                 16,
-	"proto":                       17,
-	"user":                        18,
-	"rule":                        19,
-	"bytes":                       20,
-	"pkts":                        21,
-	"session_id":                  22,
-	"policy":                      1000,
-	"src_zone":                    1001,
-	"dst_zone":                    1002,
-	"src_iface":                   1003,
-	"dst_iface":                   1004,
-	"nat_type":                    1005,
-	"nat_src_ip":                  1006,
-	"nat_src_port":                1007,
-	"nat_dst_ip":                  1008,
-	"nat_dst_port":                1009,
-	"app":                         1010,
-	"service":                     1011,
-	"session_state":               1012,
-	"duration_s":                  1013,
-	"tx_bytes":                    1014,
-	"rx_bytes":                    1015,
-	"tx_pkts":                     1016,
-	"rx_pkts":                     1017,
-	"signature":                   2000,
-	"signature_id":                2001,
-	"threat_category":             2002,
-	"direction":                   2003,
-	"profile":                     2004,
-	"detect_pkts":                 2005,
-	"detect_bytes":                2006,
-	"url":                         2007,
-	"attack_id":                   3000,
-	"attack_phase":                3001,
-	"zone":                        3002,
-	"rate":                        3003,
-	"threshold_pkts":              3004,
-	"threshold_bytes":             3005,
-	"source_ip_address":           11,
-	"sip":                         11,
-	"source_port":                 12,
-	"sport":                       12,
-	"source_ip_country_code":      13,
-	"sip_cc":                      13,
-	"sipcc":                       13,
-	"destination_ip_address":      14,
-	"dip":                         14,
-	"destination_port":            15,
-	"dport":                       15,
-	"destination_ip_country_code": 16,
-	"dip_cc":                      16,
-	"dipcc":                       16,
-	"protocol":                    17,
-	"user_id":                     18,
-	"rule_id":                     19,
-	"ruleid":                      19,
-	"sessionid":                   22,
-	"attackname":                  2000,
-	"signatureid":                 2001,
-	"policy_name":                 1000,
-	"application_name":            1010,
-	"app_name":                    1010,
-	"appname":                     1010,
-	"source_zone":                 1001,
-	"in_zone":                     1001,
-	"inzone":                      1001,
-	"destination_zone":            1002,
-	"out_zone":                    1002,
-	"outzone":                     1002,
-	"source_interface":            1003,
-	"in_nic":                      1003,
-	"innic":                       1003,
-	"destination_interface":       1004,
-	"out_nic":                     1004,
-	"outnic":                      1004,
-	"source_nat_ip_address":       1006,
-	"snat_ip":                     1006,
-	"snatip":                      1006,
-	"source_nat_port":             1007,
-	"snat_port":                   1007,
-	"snatport":                    1007,
-	"destination_nat_ip_address":  1008,
-	"dnat_ip":                     1008,
-	"dnatip":                      1008,
-	"destination_nat_port":        1009,
-	"dnat_port":                   1009,
-	"dnatport":                    1009,
-	"total_tx_bytes":              1014,
-	"sent_data":                   1014,
-	"txbyte":                      1014,
-	"total_rx_bytes":              1015,
-	"rcvd_data":                   1015,
-	"rxbyte":                      1015,
-	"total_tx_pkts":               1016,
-	"sent_pk":                     1016,
-	"txpacket":                    1016,
-	"total_rx_pkts":               1017,
-	"rcvd_pkt":                    1017,
-	"rxpacket":                    1017,
-	"priority":                    10,
-	"category_name":               2002,
-	"cateid":                      2002,
-	"detect_count":                2005,
-	"attackid":                    3000,
-	"zonename":                    3002,
-	"attackrate":                  3003,
-	"thresholdpackets":            3004,
-	"httppath":                    2007,
+	"event_time":                    1,
+	"recv_time":                     2,
+	"tenant_id":                     3,
+	"site_id":                       4,
+	"device_id":                     5,
+	"device_type":                   6,
+	"module_id":                     7,
+	"category":                      8,
+	"action":                        9,
+	"severity":                      10,
+	"src_ip":                        11,
+	"src_port":                      12,
+	"src_country":                   13,
+	"dst_ip":                        14,
+	"dst_port":                      15,
+	"dst_country":                   16,
+	"proto":                         17,
+	"user":                          18,
+	"rule":                          19,
+	"bytes":                         20,
+	"pkts":                          21,
+	"session_id":                    22,
+	"class_uid":                     23,
+	"category_uid":                  24,
+	"activity_id":                   25,
+	"type_uid":                      26,
+	"status_id":                     27,
+	"action_id":                     28,
+	"disposition_id":                29,
+	"policy":                        1000,
+	"src_zone":                      1001,
+	"dst_zone":                      1002,
+	"src_iface":                     1003,
+	"dst_iface":                     1004,
+	"nat_type":                      1005,
+	"nat_src_ip":                    1006,
+	"nat_src_port":                  1007,
+	"nat_dst_ip":                    1008,
+	"nat_dst_port":                  1009,
+	"app":                           1010,
+	"service":                       1011,
+	"session_state":                 1012,
+	"duration_s":                    1013,
+	"tx_bytes":                      1014,
+	"rx_bytes":                      1015,
+	"tx_pkts":                       1016,
+	"rx_pkts":                       1017,
+	"signature":                     2000,
+	"signature_id":                  2001,
+	"threat_category":               2002,
+	"direction":                     2003,
+	"profile":                       2004,
+	"detect_pkts":                   2005,
+	"detect_bytes":                  2006,
+	"url":                           2007,
+	"attack_id":                     3000,
+	"attack_phase":                  3001,
+	"zone":                          3002,
+	"rate":                          3003,
+	"threshold_pkts":                3004,
+	"threshold_bytes":               3005,
+	"user_name":                     4000,
+	"user_uid":                      4001,
+	"auth_protocol":                 4002,
+	"logon_type":                    4003,
+	"status_detail":                 4004,
+	"virtual_ip":                    4005,
+	"tunnel_name":                   4006,
+	"target_file_name":              5000,
+	"target_file_type":              5001,
+	"target_file_size":              5002,
+	"target_file_md5":               5003,
+	"target_file_sha256":            5004,
+	"malware_name":                  5005,
+	"entity_name":                   6000,
+	"entity_type":                   6001,
+	"entity_uid":                    6002,
+	"event_message":                 6004,
+	"cpu_usage":                     7000,
+	"memory_usage":                  7001,
+	"disk_usage":                    7002,
+	"session_count":                 7003,
+	"interface_name":                7004,
+	"source_ip_address":             11,
+	"sip":                           11,
+	"source_port":                   12,
+	"sport":                         12,
+	"source_ip_country_code":        13,
+	"sip_cc":                        13,
+	"sipcc":                         13,
+	"destination_ip_address":        14,
+	"dip":                           14,
+	"destination_port":              15,
+	"dport":                         15,
+	"destination_ip_country_code":   16,
+	"dip_cc":                        16,
+	"dipcc":                         16,
+	"protocol":                      17,
+	"user_id":                       18,
+	"rule_id":                       19,
+	"ruleid":                        19,
+	"sessionid":                     22,
+	"attackname":                    2000,
+	"signatureid":                   2001,
+	"policy_name":                   1000,
+	"application_name":              1010,
+	"appname":                       1010,
+	"source_zone":                   1001,
+	"in_zone":                       1001,
+	"inzone":                        1001,
+	"destination_zone":              1002,
+	"out_zone":                      1002,
+	"outzone":                       1002,
+	"source_interface":              1003,
+	"in_nic":                        1003,
+	"innic":                         1003,
+	"destination_interface":         1004,
+	"out_nic":                       1004,
+	"outnic":                        1004,
+	"source_nat_ip_address":         1006,
+	"snat_ip":                       1006,
+	"snatip":                        1006,
+	"source_nat_port":               1007,
+	"snat_port":                     1007,
+	"snatport":                      1007,
+	"destination_nat_ip_address":    1008,
+	"dnat_ip":                       1008,
+	"dnatip":                        1008,
+	"destination_nat_port":          1009,
+	"dnat_port":                     1009,
+	"dnatport":                      1009,
+	"total_tx_bytes":                1014,
+	"sent_data":                     1014,
+	"txbyte":                        1014,
+	"total_rx_bytes":                1015,
+	"rcvd_data":                     1015,
+	"rxbyte":                        1015,
+	"total_tx_pkts":                 1016,
+	"sent_pk":                       1016,
+	"txpacket":                      1016,
+	"total_rx_pkts":                 1017,
+	"rcvd_pkt":                      1017,
+	"rxpacket":                      1017,
+	"priority":                      10,
+	"category_name":                 2002,
+	"cateid":                        2002,
+	"detect_count":                  2005,
+	"attackid":                      3000,
+	"zonename":                      3002,
+	"attackrate":                    3003,
+	"thresholdpackets":              3004,
+	"httppath":                      2007,
+	"time":                          1,
+	"metadata.processed_time":       2,
+	"metadata.tenant_uid":           3,
+	"site_uid":                      4,
+	"device.uid":                    5,
+	"device.type_id":                6,
+	"metadata.event_code":           7,
+	"severity_id":                   10,
+	"src_endpoint.ip":               11,
+	"src_endpoint.port":             12,
+	"src_endpoint.location.country": 13,
+	"dst_endpoint.ip":               14,
+	"dst_endpoint.port":             15,
+	"dst_endpoint.location.country": 16,
+	"connection_info.protocol_num":  17,
+	"actor.user.name":               18,
+	"firewall_rule.name":            19,
+	"traffic.bytes":                 20,
+	"traffic.packets":               21,
+	"connection_info.session.uid":   22,
+	"firewall_rule.uid":             1000,
+	"src_endpoint.zone":             1001,
+	"dst_endpoint.zone":             1002,
+	"src_endpoint.interface_name":   1003,
+	"dst_endpoint.interface_name":   1004,
+	"app_name":                      1010,
+	"dst_endpoint.svc_name":         1011,
+	"traffic.bytes_out":             1014,
+	"traffic.bytes_in":              1015,
+	"traffic.packets_out":           1016,
+	"traffic.packets_in":            1017,
+	"finding_info.title":            2000,
+	"user.name":                     4000,
+	"user.uid":                      4001,
+	"file.name":                     5000,
+	"file.type":                     5001,
+	"file.size":                     5002,
+	"entity.name":                   6000,
+	"entity.type":                   6001,
+	"entity.uid":                    6002,
+	"message":                       6004,
 }
 
 // FieldIDByName은 공통·카테고리 필드 이름 또는 별칭으로 field_id를 찾는다.

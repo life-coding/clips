@@ -15,16 +15,19 @@
 | `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 10개 목록 | 예 |
 | `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
 | `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
-| `model/common-fields.json` | 1계층: 공통 필드 22개 | 예 |
+| `model/common-fields.json` | 1계층: 공통 필드 29개 (끝의 7개가 OCSF 분류 필드, A6) | 예 |
 | `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
-| `model/aliases.json` | 별칭 70개 (`sip` → `src_ip` 등) | 예 |
+| `model/aliases.json` | 손으로 쓴 별칭 69개 (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 40개는 생성기가 더한다(§12) | 예 |
+| `model/ocsf-names.json` | 평탄화 이름 규칙: 객체 약어 표, 기존 이름 예외, 자동 별칭 제외 (A6, §12) | 예 |
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 366개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 434개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 4개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
-| `dictionaries/*.json` | 코드값 사전 7개 | 예 (`module-id.json`은 생성물) |
+| `dictionaries/*.json` | 코드값 사전 7개 + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
+| `ocsf/1.10.0/` | OCSF 1.10.0 사전 스냅샷(`snapshot.json`) + 원본 `LICENSE`·`NOTICE`(Apache-2.0) (A6, §12) | **아니다 — `ocsfSnapshot` 도구로 만든 입력** |
+| `ocsf/extension/` | 자체 OCSF 확장(이름 임시, uid 내부 전용) — OCSF 확장 형식 (A6, §12) | 예 |
 | `dictionaries/display.json` | 표시용 사전 목록 — API로 내줄 사전과 원천 모양 (A3, §10) | 예 |
 | `presets/search-presets.json` | 검색 프리셋 — 범위별 기본 컬럼·자주 쓰는 필드·히스토그램 분할 (A3, §10) | 예 |
 | `gen/json/dictionaries.json` | 표시용 사전을 spec `Dictionary` 모양으로 편 것 | **아니다 — 생성물** |
@@ -42,7 +45,7 @@
 
 ```bash
 ./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 20개를 다시 쓴다
-./gradlew :schema:generator:test       # 43개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
+./gradlew :schema:generator:test       # 59개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
 ./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
@@ -139,11 +142,11 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 | 계층 | 수 | `field_id` 블록 | 이름 |
 |---|---|---|---|
-| 1. 공통 필드 | 22 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
-| 2. 카테고리 필드 | traffic 18, threat 8, ddos 6 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
+| 1. 공통 필드 | 29 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
+| 2. 카테고리 필드 | traffic 18, threat 8, ddos 6, auth_vpn 7, file_malware 6, system 4, metrics 5 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
 | 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
-- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개.
+- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개.
 - `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
   `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` 7개다.
 - OCSF 경로와 평탄화 컬럼명의 대응은 각 필드의 `ocsf_path`에 적혀 있다
@@ -179,7 +182,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 **한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
 
-- 대장은 `model/field-ids.json`(생성물, 1,334개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+- 대장은 `model/field-ids.json`(생성물, 1,364개). 콘텐츠에서 사라진 키는 `retired`로 남겨
   번호를 묶어 둔다.
 - 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
   `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
@@ -332,8 +335,8 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 ### H (질의) · J (web)
 
-- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(366개)다. `kind`로 가른다:
-  `common` 22, `category` 32, `alias` 70, `device` 242.
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(434개)다. `kind`로 가른다:
+  `common` 29, `category` 54, `alias` 109(손으로 쓴 69 + OCSF 경로 자동 별칭 40, §12), `device` 242.
   (`device` 242는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
@@ -483,6 +486,7 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 | `device_types` | `device-type.json`의 `device_types[]` | `code`, `label`=`name`, `display_name`, `sort_order`(G6 칩 순서, 필수) |
 | `modules` | module-id 대장 + `model/categories.json`의 `module_categories` + 원천 `device` | `code`, `label`=모듈 키, `display_name`=`log_name`, `category`(v0 범위 밖은 `null`), `device_types`, `source_key`=원천 logId |
 | `code_map` | `entries`가 가리키는 `"코드": "라벨"` 객체 (`severity.json`의 `scale`, `proto.json`의 `names`) | `code`, `label` |
+| `ocsf` | `source: "ocsf"`(예약어) — OCSF 스냅샷과 자체 확장. `entries`: `class_uid`·`category_uid`·`type_uid`·`status_id`·`action_id`·`disposition_id` (A6, §12) | `code`, `label`=기계 이름, `display_name`=OCSF caption. `version`은 `display.json`의 `version` |
 
 - 파서용 변환표(`tables`)는 내보내지 않는다. 화면은 저장된 값만 본다(S1 결정). 그래서 값이 라벨인
   `action`·`direction`·`session_state`에는 표시용 사전이 없다.
@@ -543,3 +547,95 @@ ingest(Go·Java)는 `model/mappings/*.json`을 기동 시 해석하지 **않는�
 표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 10개를 그대로
 재현하고, 매핑 칸을 깨거나 비운 변형 수백 건에서도 기준 구현(`ReferenceMapper`)과 같은 결과를 낸다.
 매핑 표는 기존 콘텐츠를 다른 모양으로 옮긴 것이라 레코드 해석 규칙이 바뀌지 않았다 — `schema_version`을 올리지 않았다.
+
+---
+
+## 12. OCSF 준수 (A6, [ADR-0011](../docs/adr/0011-ocsf-conformance.md))
+
+저장·질의 이름은 평탄화 이름 그대로다. OCSF와의 대응은 필드의 `ocsf_path`와 분류 필드 7개로 나타내고, 생성기가 **고정 버전의
+OCSF 사전 스냅샷**으로 검사한다. 어기면 `generate`·테스트가 실패한다.
+
+### 스냅샷 — `ocsf/<버전>/snapshot.json`
+
+- 버전은 `registry.json`의 `ocsf_version`(지금 `1.10.0`). 디렉터리 이름과 스냅샷 안의 `ocsf_version`이 같아야 한다.
+- 라이선스: OCSF 스키마는 **Apache License 2.0**이다(2026-12-03 확인). 원본 `LICENSE`·`NOTICE`를 같은 디렉터리에 둔다.
+- 형식(생성기 입력용으로 줄인 것, 설명 문장은 뺐다): `categories[]`(uid·name·caption), `enums`(사전의 분류 enum),
+  `classes[]`(uid = category_uid * 1000 + 번호, `deprecated`, 상속·profile include를 푼 최상위 `attributes` 이름 → 타입,
+  분류 `enums`, `deprecated_attributes`), `base_event`(자체 확장이 상속하는 속성·기본 enum), `objects[]`(속성 → 타입).
+  타입은 `ip_t` 같은 기본 타입, 객체면 객체 이름, 배열이면 뒤에 `[]`.
+- **빌드는 오프라인이다.** 스냅샷은 사람이 OCSF 저장소를 받아 도구로 만들고 커밋한다. `generate`는 내려받지 않는다.
+
+```bash
+git clone --depth 1 --branch v1.10.0 https://github.com/ocsf/ocsf-schema /tmp/ocsf-schema
+./gradlew :schema:generator:ocsfSnapshot -PocsfDir=/tmp/ocsf-schema -PocsfTag=v1.10.0 -PocsfCommit=<sha>
+cp /tmp/ocsf-schema/LICENSE /tmp/ocsf-schema/NOTICE schema/ocsf/1.10.0/
+```
+
+업그레이드는 한 번에 한 버전, 별도 PR이다(ADR-0011 §2): 새 디렉터리에 스냅샷 → `ocsf_version` 변경 → `generate`가 깨진 경로·폐기 클래스를
+알려 준다 → `ocsf_path`만 고친다(이름·`field_id`는 그대로) → `schema_version` +1.
+
+### 생성기 검사
+
+| 검사 | 실패 예 |
+|---|---|
+| `ocsf_path`가 스냅샷에 있다. 첫 조각은 그 필드의 클래스(공통 필드는 폐기되지 않은 모든 클래스 + base_event, 카테고리 필드는 카테고리의 `ocsf_classes`)의 속성이거나 자체 확장 사전의 속성, 나머지는 객체를 따라 내려간다. 잎까지 적는다 | `connection_info.session.state`(session에 state 없음), Detection Finding의 `connection_info.direction`(→ `evidences.connection_info.direction`) |
+| `unmapped.<이름>`은 한 단계만, 이름은 `[a-z0-9_]+` | `unmapped.a.b` |
+| 폐기 클래스·폐기 속성을 쓰지 않는다 | `ocsf_classes: [5002]`(Device Config State, 1.5.0 폐기) |
+| 카테고리의 `ocsf_classes`는 스냅샷 또는 자체 확장에 있고, 모듈 매핑의 `ocsf.class_uid`는 그 안에 있다 | threat 모듈에 4001 |
+| 이름 규칙(아래)과 다르면 예외 목록에 있다. 쓰이지 않는 예외·제외 항목도 실패한다(목록이 낡지 않게) | 새 필드 `src_svc`(규칙이면 `src_svc_name`) |
+| 공통·카테고리 필드 이름은 전체에서 하나, Journal 헤더 이름과 겹치지 않는다 | 두 카테고리에 `user_name` |
+| 자동 별칭이 손으로 쓴 별칭·필드 이름과 겹치지 않는다. 남은 장비 칸 이름과 겹치면(기존 별칭 검사) `auto_alias_exclusions`에 이유를 적는다 | `duration`(PoC 장비 칸) |
+
+`OcsfConformanceTest`가 이 검사들이 **실제로 거절하는지** 본다.
+
+### 평탄화 이름 규칙 — `model/ocsf-names.json`
+
+- 최상위 스칼라(`class_uid`, `message` …)는 OCSF 이름 그대로, 그 밖은 `객체 약어 + _ + 잎`. 약어가 빈 문자열이면 그 조각을 뺀다
+  (`src_endpoint.location.country` → `src_country`). 약어 표에 없는 객체를 지나면 실패한다 — 사람이 약어를 먼저 정한다.
+- 기존 이름은 바꾸지 않는다. 규칙과 다른 기존 이름은 `name_exceptions`에 이유와 함께 있다.
+- **새 필드가 PoC 장비 칸 이름과 겹치면 그 칸의 질의 이름이 `dev.<이름>`으로 바뀐다**(§4 A5 규칙). 이미 저장된 장비 칸의 이름이
+  바뀌므로 피한다: `file` 약어를 `target_file`로 둔 것(장비 칸 `file_name`·`file_size`), system의 `event_message`(장비 칸 `message`)가 그 예다.
+- **자동 별칭**: 1:1 대응인 `ocsf_path`(배열을 지나지 않고, 한 필드만 가리키고, 이름과 다른 것)를 별칭으로 등록한다 — `src_endpoint.ip` → `src_ip`,
+  `severity_id` → `severity`. field-index의 `alias`와 생성 코드의 이름 → field_id 표(`FieldIDByName`)에 들어간다. IR `FieldName`은 점을 허용한다.
+
+### 분류 필드와 매핑의 `ocsf` 블록
+
+모듈 매핑에 쓰는 것은 셋뿐이다:
+
+```json
+"ocsf": { "class_uid": 4001, "activity_id": 6, "status_id": { "from": "<칸>", "table": "<사전>" } }
+```
+
+`activity_id`·`status_id`는 정수(고정값) 또는 `{"from", "table"}`(사전, `target_field`가 그 필드인 표). `status_id`는 선택이다.
+생성기가 이것을 **일반 매핑 줄(const·dict)로 풀어** `common` 끝에 붙인다 — ingest는 새 변환을 몰라도 된다.
+
+| 필드 | 생성기가 만드는 줄 |
+|---|---|
+| `class_uid`, `category_uid` | const. `category_uid`는 클래스의 카테고리 |
+| `activity_id` | const 또는 dict(그 사전) |
+| `type_uid` | `activity_id`가 const면 const(`class_uid * 100 + activity_id`), dict면 파생 사전 `<사전>.type_uid`(값을 미리 계산) — **이벤트마다 계산하지 않고 표 조회 한 번** |
+| `status_id` | const 또는 dict. 값 집합이 기본(0·1·2·99)과 다른 클래스(Finding 등)에는 아직 채우지 못한다 — 표시용 사전이 하나라서 |
+| `action_id`, `disposition_id` | 매핑의 `action` 줄에서: const면 const, dict면 파생 사전 `<action 사전>.action_id`·`.disposition_id`(`dictionaries/action-ocsf.json`으로 합성). `action`이 copy면 실패 |
+
+분류 필드를 `common`에 직접 쓰면 실패한다. 값은 클래스의 enum 안이어야 한다. 파생 사전 이름의 점(`.`)은 콘텐츠 사전 이름에 쓰지 않으므로 겹치지 않는다.
+
+라벨은 저장하지 않는다. 표시용 사전(`display.json`의 `shape: ocsf`)이 스냅샷에서 `class_uid`·`category_uid`·`type_uid`(활동 라벨 — `activity_id`는
+클래스마다 뜻이 달라 사전을 달지 않는다)·`status_id`·`action_id`·`disposition_id` 사전을 만든다(`gen/json/dictionaries.json`).
+
+### 출처 사전
+
+- `dictionaries/device-type.json`에 `vendor_name`·`product_name`(전송 시 `metadata.product`)을 더했다. 표시용 사전에는 나가지 않는다(spec `DictionaryEntry`에 칸이 없다).
+- `module-id.json`의 `log_name`(원천 logName)이 `metadata.log_name`이다. `module_id`의 `ocsf_path`는 `metadata.event_code`.
+
+### 자체 확장 — `ocsf/extension/`
+
+OCSF 확장 형식(`extension.json`, `dictionary.json`, `events/`)이다. **이름은 임시값**(`extension.json`의 `name` 한 곳, 확인 필요),
+**uid는 null**이다(사용자 결정 2026-12-03: 레지스트리 등록 없이 내부 전용으로 시작). 확장 클래스 `device_metrics`(metrics 카테고리)의
+`class_uid`는 내부 값 5999이고 생성기가 코어 클래스와 겹치지 않는지, 확장 속성이 코어에 이미 있지 않은지 본다. forwarder는 확장 클래스를
+OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
+
+### 알려진 한계
+
+- 공통 필드의 `ocsf_path`(`src_endpoint.ip` 등)는 Network 계열 클래스의 자리다. Detection Finding은 같은 값을 `evidences[]` 안에 둔다 —
+  클래스별 전송 위치는 forwarder OCSF 전송(단계 2)에서 정한다.
+- `status_id`: Finding 클래스의 값 집합(New, In Progress …)용 사전이 없다. 생성기가 막는다.

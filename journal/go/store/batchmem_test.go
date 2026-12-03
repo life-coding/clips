@@ -14,7 +14,7 @@ import (
 	"github.com/life-coding/clips/journal/go/format"
 )
 
-// goldenTrafficAllow는 schema/golden/traffic_allow(필드 98개, 원문 643바이트)를 Journal 레코드
+// goldenTrafficAllow는 schema/golden/traffic_allow(필드 104개, 원문 643바이트)를 Journal 레코드
 // protobuf로 만든다. 실제 ingest가 쓰는 가장 큰 축의 레코드라 런너 메모리의 대표값으로 쓴다(C6, Java
 // BatchMemoryTest와 같은 레코드).
 func goldenTrafficAllow(t testing.TB) []byte {
@@ -93,8 +93,8 @@ func goldenTrafficAllow(t testing.TB) []byte {
 		b = protowire.AppendTag(b, recordFields, protowire.BytesType)
 		b = protowire.AppendBytes(b, fb)
 	}
-	if len(expected.Fields) != 98 {
-		t.Fatalf("골든 traffic_allow 필드 수 %d, 기대 98(골든이 바뀌었으면 C6 측정값도 다시 잰다)", len(expected.Fields))
+	if len(expected.Fields) != 104 {
+		t.Fatalf("골든 traffic_allow 필드 수 %d, 기대 104(골든이 바뀌었으면 C6 측정값도 다시 잰다)", len(expected.Fields))
 	}
 	return b
 }
@@ -147,7 +147,7 @@ func TestBatchMemoryDefault(t *testing.T) {
 			after := heapInUse()
 			retained := int64(after) - int64(before)
 			n := b.recordCount()
-			t.Logf("C6 Go %s 모드: 레코드 %d건(%d바이트/건, 필드 98개), bytes() %d, 붙잡은 힙 %.1f MiB (%d 바이트/건), 확인값 %d",
+			t.Logf("C6 Go %s 모드: 레코드 %d건(%d바이트/건, 필드 104개), bytes() %d, 붙잡은 힙 %.1f MiB (%d 바이트/건), 확인값 %d",
 				name, n, len(rec), b.bytes(), float64(retained)/(1<<20), retained/int64(n), sum)
 			if cursor && n != DefaultMaxBatchRecords {
 				t.Errorf("커서 모드에서 traffic 레코드 %d건은 기본 바이트 상한 안에 들어야 한다: %d건에서 끊겼다",

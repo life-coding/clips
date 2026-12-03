@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 1,
+  "schema_version": 2,
   "names": [
     {
       "name": "action",
@@ -9,7 +9,35 @@
       "types": [
         "string"
       ],
-      "description": "장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨)",
+      "description": "장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨). OCSF로는 이 라벨에서 유도한 action_id·disposition_id가 나간다 (dictionaries/action-ocsf.json, ADR-0011 §3)",
+      "collation": "ci"
+    },
+    {
+      "name": "action_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다",
+      "label_dictionary": "action_id",
+      "collation": "n/a"
+    },
+    {
+      "name": "activity_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 활동 번호. 값의 뜻은 클래스마다 다르다 — 라벨은 type_uid 사전으로 본다. 0 Unknown, 99 Other는 공통",
+      "collation": "n/a"
+    },
+    {
+      "name": "actor.user.name",
+      "kind": "alias",
+      "alias_of": "user",
+      "types": [
+        "string"
+      ],
       "collation": "ci"
     },
     {
@@ -247,6 +275,18 @@
       "collation": "n/a"
     },
     {
+      "name": "auth_protocol",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "인증 방식 이름 (1090 loginType 등, 장비가 주는 문자열 그대로)",
+      "collation": "ci"
+    },
+    {
       "name": "avg_latency",
       "kind": "device",
       "types": [
@@ -321,7 +361,7 @@
       "types": [
         "string"
       ],
-      "description": "카테고리. module_id로 정해지며 ingest가 채운다",
+      "description": "카테고리. module_id로 정해지며 ingest가 채운다. clips의 저장 단위라 OCSF 대응이 없다 — OCSF 분류는 class_uid가 맡는다 (ADR-0011 §3)",
       "collation": "ci"
     },
     {
@@ -346,6 +386,16 @@
       "collation": "ci"
     },
     {
+      "name": "category_uid",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 카테고리 번호. 생성기가 class_uid에서 계산해 매핑 표에 넣는다(콘텐츠에 쓰지 않는다). clips의 category(저장 단위)와 다르다",
+      "label_dictionary": "category_uid",
+      "collation": "n/a"
+    },
+    {
       "name": "cateid",
       "kind": "alias",
       "alias_of": "threat_category",
@@ -353,6 +403,34 @@
         "string"
       ],
       "collation": "ci"
+    },
+    {
+      "name": "class_uid",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 클래스 번호(category_uid * 1000 + 클래스 번호). 모듈 매핑의 ocsf.class_uid 고정값이다. 자체 확장 클래스는 내부 전용 값이다 (ADR-0011 §3·§6)",
+      "label_dictionary": "class_uid",
+      "collation": "n/a"
+    },
+    {
+      "name": "connection_info.protocol_num",
+      "kind": "alias",
+      "alias_of": "proto",
+      "types": [
+        "int32"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "connection_info.session.uid",
+      "kind": "alias",
+      "alias_of": "session_id",
+      "types": [
+        "string"
+      ],
+      "collation": "cs"
     },
     {
       "name": "count",
@@ -369,6 +447,18 @@
       ],
       "description": "Data field에 모인 log의 개수 (미사용)",
       "collation": "ci"
+    },
+    {
+      "name": "cpu_usage",
+      "kind": "category",
+      "types": [
+        "double"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "CPU 사용률(%) (2501·2502 cpu_usage, 1011·3011 cpu)",
+      "collation": "n/a"
     },
     {
       "name": "csc_equipment_code",
@@ -966,6 +1056,24 @@
       "source_name": "tx_pkts"
     },
     {
+      "name": "device.type_id",
+      "kind": "alias",
+      "alias_of": "device_type",
+      "types": [
+        "int32"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "device.uid",
+      "kind": "alias",
+      "alias_of": "device_id",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
       "name": "device_id",
       "kind": "common",
       "types": [
@@ -1037,6 +1145,28 @@
       ],
       "description": "트래픽 방향. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/direction.json)",
       "collation": "ci"
+    },
+    {
+      "name": "disk_usage",
+      "kind": "category",
+      "types": [
+        "double"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "디스크 사용률(%) (disk_usage, disk)",
+      "collation": "n/a"
+    },
+    {
+      "name": "disposition_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다",
+      "label_dictionary": "disposition_id",
+      "collation": "n/a"
     },
     {
       "name": "dnat_cc",
@@ -1142,6 +1272,61 @@
       "description": "목적지 국가",
       "collation": "cs",
       "normalize": "upper_ascii"
+    },
+    {
+      "name": "dst_endpoint.interface_name",
+      "kind": "alias",
+      "alias_of": "dst_iface",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "dst_endpoint.ip",
+      "kind": "alias",
+      "alias_of": "dst_ip",
+      "types": [
+        "ip"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "dst_endpoint.location.country",
+      "kind": "alias",
+      "alias_of": "dst_country",
+      "types": [
+        "country"
+      ],
+      "collation": "cs",
+      "normalize": "upper_ascii"
+    },
+    {
+      "name": "dst_endpoint.port",
+      "kind": "alias",
+      "alias_of": "dst_port",
+      "types": [
+        "int32"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "dst_endpoint.svc_name",
+      "kind": "alias",
+      "alias_of": "service",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "dst_endpoint.zone",
+      "kind": "alias",
+      "alias_of": "dst_zone",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
     },
     {
       "name": "dst_iface",
@@ -1305,6 +1490,69 @@
       "collation": "n/a"
     },
     {
+      "name": "entity.name",
+      "kind": "alias",
+      "alias_of": "entity_name",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "entity.type",
+      "kind": "alias",
+      "alias_of": "entity_type",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "entity.uid",
+      "kind": "alias",
+      "alias_of": "entity_uid",
+      "types": [
+        "string"
+      ],
+      "collation": "cs"
+    },
+    {
+      "name": "entity_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "system"
+      ],
+      "description": "관리 대상 이름 (2301 policy_name·db_name)",
+      "collation": "ci"
+    },
+    {
+      "name": "entity_type",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "system"
+      ],
+      "description": "관리 대상 종류 (장비가 주는 문자열 그대로)",
+      "collation": "ci"
+    },
+    {
+      "name": "entity_uid",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "system"
+      ],
+      "description": "관리 대상 아이디 (2301 policy_id·db_id)",
+      "collation": "cs"
+    },
+    {
       "name": "equip_code",
       "kind": "device",
       "types": [
@@ -1389,6 +1637,18 @@
       "collation": "n/a"
     },
     {
+      "name": "event_message",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "system"
+      ],
+      "description": "이벤트 설명 문장 (description). 이름이 규칙(message)과 다른 이유는 model/ocsf-names.json의 name_exceptions",
+      "collation": "ci"
+    },
+    {
       "name": "event_time",
       "kind": "common",
       "types": [
@@ -1396,6 +1656,33 @@
       ],
       "description": "장비가 기록한 이벤트 시각. 검색의 기본 시간 축",
       "collation": "n/a"
+    },
+    {
+      "name": "file.name",
+      "kind": "alias",
+      "alias_of": "target_file_name",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "file.size",
+      "kind": "alias",
+      "alias_of": "target_file_size",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "file.type",
+      "kind": "alias",
+      "alias_of": "target_file_type",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
     },
     {
       "name": "file_content",
@@ -1455,6 +1742,33 @@
         "dpxIps"
       ],
       "description": "필터 유형 — 필터 종류 (0 : Unknown, 1 : 행위 필터 - 기본/상세 규칙, 2 : 행위 필터 - 사용자 정의 규칙, 3 : 시그니처 필터 - 프로토콜 이상 규칙, 4 : 시그니처 필터 - 기본 규칙, 5 : 시그니처 필터 - 사용자 정의)",
+      "collation": "ci"
+    },
+    {
+      "name": "finding_info.title",
+      "kind": "alias",
+      "alias_of": "signature",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "firewall_rule.name",
+      "kind": "alias",
+      "alias_of": "rule",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "firewall_rule.uid",
+      "kind": "alias",
+      "alias_of": "policy",
+      "types": [
+        "string"
+      ],
       "collation": "ci"
     },
     {
@@ -1803,6 +2117,18 @@
       "collation": "ci"
     },
     {
+      "name": "interface_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "통계를 낸 인터페이스 이름 (3013·3014 nifname)",
+      "collation": "ci"
+    },
+    {
       "name": "inzone",
       "kind": "alias",
       "alias_of": "src_zone",
@@ -1977,6 +2303,30 @@
       "collation": "ci"
     },
     {
+      "name": "logon_type",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "접속 종류 (1080 ipsectype 등, 장비가 주는 문자열 그대로)",
+      "collation": "ci"
+    },
+    {
+      "name": "malware_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "탐지한 악성코드 이름 (virusname, detectname)",
+      "collation": "ci"
+    },
+    {
       "name": "max_latency",
       "kind": "device",
       "types": [
@@ -1986,6 +2336,54 @@
         "Aips_Event"
       ],
       "description": "최대 지연 시간 — trueYellow1.1.11최대 매칭 시간",
+      "collation": "n/a"
+    },
+    {
+      "name": "memory_usage",
+      "kind": "category",
+      "types": [
+        "double"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "메모리 사용률(%) (memory_usage, memory)",
+      "collation": "n/a"
+    },
+    {
+      "name": "message",
+      "kind": "alias",
+      "alias_of": "event_message",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "metadata.event_code",
+      "kind": "alias",
+      "alias_of": "module_id",
+      "types": [
+        "int32"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "metadata.processed_time",
+      "kind": "alias",
+      "alias_of": "recv_time",
+      "types": [
+        "timestamp"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "metadata.tenant_uid",
+      "kind": "alias",
+      "alias_of": "tenant_id",
+      "types": [
+        "int32"
+      ],
       "collation": "n/a"
     },
     {
@@ -3041,6 +3439,18 @@
       "collation": "n/a"
     },
     {
+      "name": "session_count",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "세션 수 (session_usage, sessioncount)",
+      "collation": "n/a"
+    },
+    {
       "name": "session_date",
       "kind": "device",
       "types": [
@@ -3116,6 +3526,15 @@
       ],
       "description": "위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json",
       "label_dictionary": "severity",
+      "collation": "n/a"
+    },
+    {
+      "name": "severity_id",
+      "kind": "alias",
+      "alias_of": "severity",
+      "types": [
+        "int32"
+      ],
       "collation": "n/a"
     },
     {
@@ -3202,6 +3621,15 @@
         "int32"
       ],
       "description": "장비 소속 사이트. 모르면 0",
+      "collation": "n/a"
+    },
+    {
+      "name": "site_uid",
+      "kind": "alias",
+      "alias_of": "site_id",
+      "types": [
+        "int32"
+      ],
       "collation": "n/a"
     },
     {
@@ -3530,6 +3958,52 @@
       "normalize": "upper_ascii"
     },
     {
+      "name": "src_endpoint.interface_name",
+      "kind": "alias",
+      "alias_of": "src_iface",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "src_endpoint.ip",
+      "kind": "alias",
+      "alias_of": "src_ip",
+      "types": [
+        "ip"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "src_endpoint.location.country",
+      "kind": "alias",
+      "alias_of": "src_country",
+      "types": [
+        "country"
+      ],
+      "collation": "cs",
+      "normalize": "upper_ascii"
+    },
+    {
+      "name": "src_endpoint.port",
+      "kind": "alias",
+      "alias_of": "src_port",
+      "types": [
+        "int32"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "src_endpoint.zone",
+      "kind": "alias",
+      "alias_of": "src_zone",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
       "name": "src_iface",
       "kind": "category",
       "types": [
@@ -3700,6 +4174,28 @@
       "collation": "ci"
     },
     {
+      "name": "status_detail",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "결과 상세 — 실패 이유 등 (description, result 문구)",
+      "collation": "ci"
+    },
+    {
+      "name": "status_id",
+      "kind": "common",
+      "types": [
+        "int32"
+      ],
+      "description": "OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다)",
+      "label_dictionary": "status_id",
+      "collation": "n/a"
+    },
+    {
       "name": "sub_reason",
       "kind": "device",
       "types": [
@@ -3788,6 +4284,66 @@
         "Aips_Event"
       ],
       "description": "SecurityZone 아이디 — 상위 시큐리티 그룹명",
+      "collation": "ci"
+    },
+    {
+      "name": "target_file_md5",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "대상 파일 MD5 (md5). OCSF는 hashes[] 배열에 algorithm_id와 함께 둔다",
+      "collation": "ci"
+    },
+    {
+      "name": "target_file_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "대상 파일 이름 (filename, file_name, objname). 앞의 target_은 객체 약어(model/ocsf-names.json)다 — PoC 장비 칸 file_name·file_size와 겹쳐 그 칸이 dev.*로 바뀌지 않게 한다",
+      "collation": "ci"
+    },
+    {
+      "name": "target_file_sha256",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "대상 파일 SHA-256 (sha256hash). OCSF는 hashes[] 배열에 algorithm_id와 함께 둔다",
+      "collation": "ci"
+    },
+    {
+      "name": "target_file_size",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "대상 파일 크기(바이트) (filesize, file_size)",
+      "collation": "n/a"
+    },
+    {
+      "name": "target_file_type",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "file_malware"
+      ],
+      "description": "대상 파일 종류 (filetype, file_type)",
       "collation": "ci"
     },
     {
@@ -3897,6 +4453,15 @@
       "collation": "n/a"
     },
     {
+      "name": "time",
+      "kind": "alias",
+      "alias_of": "event_time",
+      "types": [
+        "timestamp"
+      ],
+      "collation": "n/a"
+    },
+    {
       "name": "total_rx_bytes",
       "kind": "alias",
       "alias_of": "rx_bytes",
@@ -3931,6 +4496,72 @@
         "int64"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "traffic.bytes",
+      "kind": "alias",
+      "alias_of": "bytes",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "traffic.bytes_in",
+      "kind": "alias",
+      "alias_of": "rx_bytes",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "traffic.bytes_out",
+      "kind": "alias",
+      "alias_of": "tx_bytes",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "traffic.packets",
+      "kind": "alias",
+      "alias_of": "pkts",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "traffic.packets_in",
+      "kind": "alias",
+      "alias_of": "rx_pkts",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "traffic.packets_out",
+      "kind": "alias",
+      "alias_of": "tx_pkts",
+      "types": [
+        "int64"
+      ],
+      "collation": "n/a"
+    },
+    {
+      "name": "tunnel_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "VPN 터널 이름 (2403 tunnel_name). OCSF Authentication에 같은 뜻의 속성이 없다",
+      "collation": "ci"
     },
     {
       "name": "tx_bytes",
@@ -4014,6 +4645,16 @@
       "collation": "ci"
     },
     {
+      "name": "type_uid",
+      "kind": "common",
+      "types": [
+        "int64"
+      ],
+      "description": "OCSF 이벤트 종류 = class_uid * 100 + activity_id. 생성기가 매핑 표의 상수·사전으로 미리 계산한다(콘텐츠에 쓰지 않는다)",
+      "label_dictionary": "type_uid",
+      "collation": "n/a"
+    },
+    {
       "name": "url",
       "kind": "category",
       "types": [
@@ -4035,6 +4676,24 @@
       "collation": "ci"
     },
     {
+      "name": "user.name",
+      "kind": "alias",
+      "alias_of": "user_name",
+      "types": [
+        "string"
+      ],
+      "collation": "ci"
+    },
+    {
+      "name": "user.uid",
+      "kind": "alias",
+      "alias_of": "user_uid",
+      "types": [
+        "string"
+      ],
+      "collation": "cs"
+    },
+    {
       "name": "user_agent",
       "kind": "device",
       "types": [
@@ -4053,6 +4712,18 @@
       "types": [
         "string"
       ],
+      "collation": "ci"
+    },
+    {
+      "name": "user_name",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "인증 대상 사용자 이름 (2402·2403·2405 user_name)",
       "collation": "ci"
     },
     {
@@ -4079,6 +4750,18 @@
       ],
       "description": "사용자 규칙 아이디 — trueYellow1.1.8 / 사용자 규칙 아이디 유효값 범위 : 1 ~ 1000000000000000",
       "collation": "ci"
+    },
+    {
+      "name": "user_uid",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "인증 대상 사용자 아이디 (2402·2403·2405 user_id, 1080·1090 id). 식별자라 대소문자를 구분한다",
+      "collation": "cs"
     },
     {
       "name": "v_data",
@@ -4133,6 +4816,18 @@
       ],
       "description": "가상 아이디 — 가상 아이디 (VLAN 및 VXLAN 에 대한 아이디 정보)",
       "collation": "ci"
+    },
+    {
+      "name": "virtual_ip",
+      "kind": "category",
+      "types": [
+        "ip"
+      ],
+      "categories": [
+        "auth_vpn"
+      ],
+      "description": "VPN이 할당한 가상 IP (2402·2403 virtual_ip4_address). OCSF Authentication에 같은 뜻의 속성이 없다",
+      "collation": "n/a"
     },
     {
       "name": "vlan_id",

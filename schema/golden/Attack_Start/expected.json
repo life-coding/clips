@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 4,
     "module_id": 3170,
-    "schema_version": 1,
+    "schema_version": 2,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -36,6 +36,34 @@
       "layer": "common",
       "type": "string",
       "value": "ddos"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2004
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 200401
     },
     {
       "field_id": 3000,

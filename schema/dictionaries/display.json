@@ -1,10 +1,16 @@
 {
-  "$comment": "표시용 사전 목록 (작업 A3). GET /api/v1/dictionaries{,/{name}}가 내주는 사전이다 — 저장된 코드값 → 라벨 방향만 담는다. 파서용 변환표(각 파일의 tables)는 수집 쪽 콘텐츠라서 여기에 넣지 않는다(S1 결정). 생성기가 이 목록대로 원천을 읽어 spec/openapi/data-query.yaml의 Dictionary 모양으로 펴서 gen/json/dictionaries.json에 쓴다. 원천 파일의 모양은 바꾸지 않는다. shape: device_types(device-type.json의 device_types[]) | modules(module-id 대장 + categories.json의 module_categories) | code_map(entries가 가리키는 '코드 → 라벨' 객체. severity.json의 scale, proto.json의 names). name은 공통 모델 필드의 dictionary(또는 scale) 값과 같아야 field-index.json의 label_dictionary가 이 사전을 가리킨다.",
-  "version": 1,
+  "$comment": "표시용 사전 목록 (작업 A3). GET /api/v1/dictionaries{,/{name}}가 내주는 사전이다 — 저장된 코드값 → 라벨 방향만 담는다. 파서용 변환표(각 파일의 tables)는 수집 쪽 콘텐츠라서 여기에 넣지 않는다(S1 결정). 생성기가 이 목록대로 원천을 읽어 spec/openapi/data-query.yaml의 Dictionary 모양으로 펴서 gen/json/dictionaries.json에 쓴다. 원천 파일의 모양은 바꾸지 않는다. shape: device_types(device-type.json의 device_types[]) | modules(module-id 대장 + categories.json의 module_categories) | code_map(entries가 가리키는 '코드 → 라벨' 객체. severity.json의 scale, proto.json의 names) | ocsf(source는 'ocsf' 고정. OCSF 스냅샷 schema/ocsf/<버전>/snapshot.json과 자체 확장에서 만든다. entries: class_uid | category_uid | type_uid | status_id | action_id | disposition_id. label은 OCSF 기계 이름 또는 caption, display_name은 caption이다. version은 ocsf_version이 아니라 이 목록의 version을 쓴다, A6). name은 공통 모델 필드의 dictionary(또는 scale) 값과 같아야 field-index.json의 label_dictionary가 이 사전을 가리킨다.",
+  "version": 2,
   "dictionaries": [
     { "name": "device_type", "description": "장비 종류 코드", "source": "device-type.json", "shape": "device_types" },
     { "name": "module_id", "description": "로그 종류(모듈) 코드", "source": "module-id.json", "shape": "modules" },
     { "name": "severity", "description": "공통 모델 위험도 (OCSF severity_id 눈금)", "source": "severity.json", "shape": "code_map", "entries": "scale" },
-    { "name": "proto", "description": "IANA 프로토콜 번호", "source": "proto.json", "shape": "code_map", "entries": "names" }
+    { "name": "proto", "description": "IANA 프로토콜 번호", "source": "proto.json", "shape": "code_map", "entries": "names" },
+    { "name": "class_uid", "description": "OCSF 클래스 (자체 확장 클래스 포함)", "source": "ocsf", "shape": "ocsf", "entries": "class_uid" },
+    { "name": "category_uid", "description": "OCSF 카테고리", "source": "ocsf", "shape": "ocsf", "entries": "category_uid" },
+    { "name": "type_uid", "description": "OCSF 이벤트 종류 (클래스: 활동)", "source": "ocsf", "shape": "ocsf", "entries": "type_uid" },
+    { "name": "status_id", "description": "OCSF 결과 상태 (기본 값 집합)", "source": "ocsf", "shape": "ocsf", "entries": "status_id" },
+    { "name": "action_id", "description": "OCSF 조치", "source": "ocsf", "shape": "ocsf", "entries": "action_id" },
+    { "name": "disposition_id", "description": "OCSF 처리 결과", "source": "ocsf", "shape": "ocsf", "entries": "disposition_id" }
   ]
 }

@@ -4,6 +4,7 @@
   "module_label": "방화벽 허용(tgFirewallAllow)",
   "parser": "tg-csv-v3",
   "category": "traffic",
+  "ocsf": { "$comment": "Network Activity / Traffic(6). status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 4001, "activity_id": 6 },
   "common": [
     { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" },
     { "target": "action", "transform": "const", "value": "allow", "reason": "모듈 자체가 허용 로그다(logName). 칸 data.type은 세션 상태라서 traffic.session_state로 간다" },

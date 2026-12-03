@@ -4,6 +4,7 @@
   "module_label": "공격 종료(Attack_End)",
   "parser": "dpx-csv-v3",
   "category": "ddos",
+  "ocsf": { "$comment": "Detection Finding / Close(3). 공격 종료로 같은 attack_id의 발견이 닫힌다. status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 3 },
   "common": [
     {
       "target": "event_time",

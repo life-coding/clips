@@ -4,6 +4,7 @@
   "module_label": "탐지 로그(Aips_Event)",
   "parser": "aips-leef2-v1",
   "category": "threat",
+  "ocsf": { "$comment": "Detection Finding / Create(1). status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 1 },
   "common": [
     { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" },
     { "target": "action", "transform": "dict", "from": "block", "table": "aips_block", "on_unknown": "keep_raw" },

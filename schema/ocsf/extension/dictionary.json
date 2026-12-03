@@ -1,0 +1,11 @@
+{
+  "$comment": "자체 확장 속성 사전 (ADR-0011 §6). OCSF 코어에 같은 뜻의 속성이 없을 때만 더한다. OCSF 다음 버전에 같은 뜻이 생기면 업그레이드 PR에서 코어로 옮긴다(평탄화 이름은 그대로). 타입 표기는 OCSF 사전과 같다(integer_t, long_t, float_t, string_t). 생성기는 ocsf_path의 첫 조각이 이 사전에 있으면 확장 속성으로 본다.",
+  "attributes": {
+    "site_uid": { "caption": "Site ID", "type": "integer_t", "description": "장비가 속한 사이트 번호 (ADR-0002). OCSF에는 사이트 개념이 없다" },
+    "cpu_usage": { "caption": "CPU Usage", "type": "float_t", "description": "CPU 사용률(%)" },
+    "memory_usage": { "caption": "Memory Usage", "type": "float_t", "description": "메모리 사용률(%)" },
+    "disk_usage": { "caption": "Disk Usage", "type": "float_t", "description": "디스크 사용률(%)" },
+    "session_count": { "caption": "Session Count", "type": "long_t", "description": "보고 시점의 세션 수" },
+    "interface_name": { "caption": "Interface Name", "type": "string_t", "description": "통계를 낸 네트워크 인터페이스 이름" }
+  }
+}

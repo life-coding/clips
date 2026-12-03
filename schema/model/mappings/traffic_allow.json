@@ -4,6 +4,7 @@
   "module_label": "허용 로그(Traffic_Allow)",
   "parser": "xtg-syslog-csv-v1",
   "category": "traffic",
+  "ocsf": { "$comment": "Network Activity / Traffic(6). 트래픽 보고 로그다. 허용·차단은 activity가 아니라 action_id·disposition_id가 나타낸다. status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 4001, "activity_id": 6 },
   "common": [
     { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" },
     { "target": "action", "transform": "const", "value": "allow", "reason": "모듈 자체가 '허용 로그'다(logName). 칸 action은 조치가 아니라 세션 상태라서 traffic.session_state로 간다" },

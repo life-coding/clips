@@ -22,6 +22,8 @@ import java.util.stream.Stream;
  *
  * @param parserId 이 모듈을 읽는 파서 정의의 id
  * @param category 카테고리 이름. {@code categories.json}의 module_categories와 일치해야 한다
+ * @param ocsf     OCSF 분류 지정({@code "ocsf"} 블록, 작업 A6). 생성기가 이것으로 분류 필드 매핑 줄을 만들어
+ *                 {@code common} 끝에 붙인다({@link OcsfClassification})
  */
 public record ModuleMapping(
         String moduleKey,
@@ -29,13 +31,48 @@ public record ModuleMapping(
         String parserId,
         String category,
         List<Entry> common,
-        List<Entry> categoryFields) {
+        List<Entry> categoryFields,
+        Ocsf ocsf) {
 
     public ModuleMapping {
         // 콘텐츠는 읽은 뒤 바뀌지 않는다. 방어적 복사를 생성자에 두어 불변을
         // 구조로 보장한다 (docs/coding-rules.md §4 Java: 불변을 기본으로 한다).
         common = List.copyOf(common);
         categoryFields = List.copyOf(categoryFields);
+    }
+
+    /**
+     * 모듈 매핑의 OCSF 분류 지정 (ADR-0011 §3).
+     *
+     * <p>콘텐츠에 쓰는 것은 class_uid(고정), activity_id(고정 또는 사전), status_id(사전, 선택)뿐이다.
+     * category_uid·type_uid는 생성기가 계산하고, action_id·disposition_id는 action 줄에서 유도한다 —
+     * 같은 값을 사람이 두 곳에 적으면 어긋나기 때문이다.
+     *
+     * @param classUid OCSF class_uid. 모듈 카테고리의 {@code ocsf_classes} 안에 있어야 한다
+     * @param activity 활동. 고정값이면 {@link Source#constValue()}
+     * @param status   결과 상태. 없으면 null — 채우지 않는다
+     */
+    public record Ocsf(int classUid, Source activity, Source status) {
+    }
+
+    /**
+     * 분류 값 하나의 출처: 고정값 또는 칸 + 사전.
+     *
+     * @param constValue 고정값. {@code from}이 비어 있을 때만 쓴다
+     * @param from       원천 칸 이름
+     * @param table      {@code dictionaries/}의 사전 표 이름
+     */
+    public record Source(long constValue, String from, String table) {
+        public boolean isConst() {
+            return from.isEmpty();
+        }
+    }
+
+    /** 생성기가 만든 분류 줄을 공통 매핑 끝에 붙인 사본. 콘텐츠 파일은 바뀌지 않는다. */
+    ModuleMapping withCommonAppended(List<Entry> extra) {
+        List<Entry> merged = new ArrayList<>(common);
+        merged.addAll(extra);
+        return new ModuleMapping(moduleKey, moduleLabel, parserId, category, merged, categoryFields, ocsf);
     }
 
     /** 변환 종류. 목록은 {@code schema/model/transforms.json}이 소유한다. */
@@ -100,7 +137,30 @@ public record ModuleMapping(
                 Content.requireText(root, "parser", where),
                 Content.requireText(root, "category", where),
                 readEntries(root.path("common"), where + " / common"),
-                readEntries(root.path("category_fields"), where + " / category_fields"));
+                readEntries(root.path("category_fields"), where + " / category_fields"),
+                readOcsf(Content.requireNode(root, "ocsf", where), where + " / ocsf"));
+    }
+
+    private static Ocsf readOcsf(JsonNode node, String where) {
+        JsonNode classUid = Content.requireNode(node, "class_uid", where);
+        if (!classUid.canConvertToInt() || classUid.asInt() <= 0) {
+            throw new IllegalStateException(where + ": class_uid는 양의 정수다: " + classUid);
+        }
+        Source activity = readSource(Content.requireNode(node, "activity_id", where), where + " / activity_id");
+        JsonNode status = node.get("status_id");
+        return new Ocsf(classUid.asInt(), activity,
+                status == null || status.isNull() ? null : readSource(status, where + " / status_id"));
+    }
+
+    /** 정수 하나(고정값) 또는 {@code {"from": 칸, "table": 사전}}. */
+    private static Source readSource(JsonNode node, String where) {
+        if (node.canConvertToLong() && node.isIntegralNumber()) {
+            return new Source(node.asLong(), "", "");
+        }
+        if (node.isObject()) {
+            return new Source(0, Content.requireText(node, "from", where), Content.requireText(node, "table", where));
+        }
+        throw new IllegalStateException(where + ": 정수 또는 {\"from\", \"table\"} 객체다: " + node);
     }
 
     private static List<Entry> readEntries(JsonNode array, String where) {

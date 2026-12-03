@@ -34,7 +34,7 @@
 | `activity_id` | 필수. 클래스마다 값이 다르다. 0 Unknown, 99 Other는 공통 | base_event |
 | `severity_id` | 0 Unknown, 1 Informational, 2 Low, 3 Medium, 4 High, 5 Critical, 6 Fatal, 99 Other | base_event |
 | `status_id` | 기본: 0 Unknown, 1 Success, 2 Failure, 99 Other. Finding 클래스는 자기 값(New, In Progress …)으로 바꾼다 | base_event, detection_finding |
-| `action_id` | 0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other (Security Control profile) | profiles/security_control |
+| `action_id` | 0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other (Security Control profile. 사전 dictionary.json에는 0·1·2·99만 있고 profile이 3·4를 더한다) | profiles/security_control |
 | `disposition_id` | 0~27, 99 (1 Allowed, 2 Blocked, 3 Quarantined, 15 Detected, 21 Reset …) (Security Control profile) | profiles/security_control |
 | 카테고리 | 1 System Activity, 2 Findings, 3 IAM, 4 Network Activity, 5 Discovery, 6 Application Activity, 7 Remediation, 8 Unmanned Systems | schema.ocsf.io/categories |
 | 클래스 | Network Activity 4001, Detection Finding 2004, Incident Finding 2005, Authentication 3002, File System Activity 1001, API Activity 6003, Entity Management 3004, User Management 3007. **Device Config State 5002는 1.5.0부터 폐기**, **Account Change 3001은 1.9.0부터 폐기**, "Admin Activity"라는 클래스는 **없다** | 각 클래스 페이지 |
@@ -44,7 +44,7 @@
 | profile | 클래스·객체에 섞어 넣는 속성 묶음. `profiles/<name>.json`, 속성은 dictionary에 있어야 한다. 이벤트의 `metadata.profiles`에 이름을 적는다(확장 profile은 `확장/이름`) | CONTRIBUTING.md, objects/metadata |
 | `metadata` (출처) | 필수 `product`(Product), `version`. 권장 `log_name`(로그 이름), `tenant_uid`. 선택 `event_code`(원천 이벤트 식별자, 예: Windows Event Code), `log_format`, `log_version`, `log_source`, `log_provider`, `original_event_uid` 등. 모두 문자열 | schema.ocsf.io/1.10.0/objects/metadata |
 | `metadata.product` | 필수 없음. 권장 `name`·`uid`(둘 중 하나는 있어야 한다), `vendor_name`, `version`. 선택 `uid_numeric`, `cpe_name`, `feature` 등 | schema.ocsf.io/1.10.0/objects/product |
-| OCSF 스키마 라이선스 | **확인 필요** (사전 스냅샷을 저장소에 넣기 전에 확인) | – |
+| OCSF 스키마 라이선스 | **Apache License 2.0** (2026-12-03 확인, 태그 v1.10.0 커밋 2d20903의 LICENSE·NOTICE). 스냅샷을 저장소에 넣을 수 있다 — `schema/ocsf/1.10.0/`에 LICENSE·NOTICE를 함께 둔다 | github.com/ocsf/ocsf-schema LICENSE |
 
 `categories.json`의 `ocsf_class` 표기 중 "File Activity"(실제 이름 File System Activity), "Device Config State"(폐기), "Admin Activity"(없음)는 위 사실과 맞지 않는다. A6에서 고친다.
 
@@ -144,7 +144,7 @@ OCSF는 로그 유형을 두 축으로 나타낸다.
 1. **매핑은 콘텐츠이고, 실행 중에 정수 표로 컴파일한다.** 사용자가 등록한 파서 정의·매핑은 `schema/`의 것과 **같은 형식**이다. 엔진(ingest)은 적용 시점에 이것을 읽어 **불변 표**(칸 번호 → `field_id`, 변환 종류 코드, 사전 표 번호의 정수 배열, 사전은 미리 만든 정수·바이트열 조회 표)로 컴파일한다. 장비 분기는 여전히 없다(ADR-0009).
 2. **생성 코드와 같은 성능.** 이벤트 처리는 표의 배열 인덱스와 변환 종류에 대한 `switch`뿐이다. 이벤트마다 객체·문자열·Map을 만들지 않는다(AGENTS.md §5-6). 할당 없음은 테스트로 지킨다(Go `testing.AllocsPerRun`, Java는 할당률 측정). 같은 컴파일러를 빌드 때도 써서 생성 코드와 실행 중 표의 **결과가 같음**을 골든으로 확인한다(장기적으로 생성 코드를 이 표로 대체할 수 있다 — 미결정 9).
 3. **교체는 배치 경계에서 원자적으로.** 새 표를 다 만든 뒤 참조 하나를 바꾼다(copy-on-write). 배치 하나는 한 버전의 표로만 처리한다. 컴파일이 실패하면 적용을 거부하고 이전 표를 유지한다.
-4. **사용자가 만들 수 있는 것의 한계.** 사용자 등록은 (가) 새 `module_id`와 파서 정의(선언형 4형식만, 플러그인 불가), (나) 칸 → **기존** 공통·카테고리 필드 매핑, (다) 장비 고유 필드와 그 `ocsf_path`까지다. **새 공통·카테고리 필드는 만들 수 없다** — 저장 컬럼·질의·사전이 따라와야 하므로 콘텐츠 팩 릴리스로만 추가한다.
+4. **사용자가 만들 수 있는 것의 한계.** 사용자 등록은 (가) 새 `module_id`와 파서 정의(선언형 4형식만, 플러그인 불가 — 지금의 4형식은 `schema/parsers/`의 PoC 파서 정의 4개이고 본문 종류는 **구분자 분할(CSV·Syslog+CSV)과 LEEF 둘뿐**이다. kv(`key=value`)·CEF는 들어가지 않는다 → 미결정 10), (나) 칸 → **기존** 공통·카테고리 필드 매핑, (다) 장비 고유 필드와 그 `ocsf_path`까지다. **새 공통·카테고리 필드는 만들 수 없다** — 저장 컬럼·질의·사전이 따라와야 하므로 콘텐츠 팩 릴리스로만 추가한다.
 5. **번호 범위.** 빌드 시 대장(`schema/model/field-ids.json`, `module-id.json`)과 **겹치지 않는 별도 범위**를 사용자 등록에 준다. 사용자 등록 번호는 server의 메타데이터 저장소(ADR-0010)의 대장이 발급하고, 빌드 대장과 같은 규칙(재사용·변경 금지, 폐기는 retired로 남김)을 따른다. 기본안: `module_id`와 `field_id` 모두 `1,000,000,000` 이상(`uint32`), 모듈당 `field_id` 1,000개 블록. 정확한 경계와 테넌트별 범위 여부는 미결정 7.
 6. **버전과 되돌리기.** 등록 매핑은 적용할 때마다 **불변 버전**으로 보관한다. 적용 = 활성 버전 지정, 되돌리기 = 이전 버전 지정이다. 이미 저장된 레코드는 다시 처리하지 않는다(원본이 Journal·아카이브에 있으므로 재처리는 별도 기능). 레코드가 어느 사용자 매핑 버전으로 만들어졌는지 Journal에 남기는 방법은 미결정 6.
 7. **권한과 감사.** 적용·되돌리기는 관리자 권한(ADR-0003)이 필요하고 감사로그(ADR-0006)에 남긴다. 사용자 콘텐츠는 적대적 입력으로 본다: 크기·칸 수·사전 크기 상한, 이름 규칙(§4) 검사, 컴파일 실패 시 거부.
@@ -166,7 +166,7 @@ OCSF는 로그 유형을 두 축으로 나타낸다.
 - [A7](../plan/tasks/A7.md): 159개 모듈 매핑 초안 자동 생성 + 사람 검토 보고서
 - [I2](../plan/tasks/I2.md): 매핑 확대 전후 수집 성능 비교
 - 단계 2: forwarder의 OCSF 전송 템플릿, HTTP 수집의 OCSF JSON 입력(spec 변경 필요)
-- J5(`docs/log-onboarding-spec`): 로그 등록 화면·API 초안(§9). 엔진 쪽 실행 중 매핑 컴파일러는 별도 작업 문서가 필요하다
+- J5(`docs/log-onboarding-spec`): 로그 등록 화면·API 초안(§9). 엔진 쪽 실행 중 매핑 컴파일러는 [D3](../plan/tasks/D3.md)
 
 ## 검토한 대안
 
@@ -177,7 +177,25 @@ OCSF는 로그 유형을 두 축으로 나타낸다.
 | (c) OCSF 변환을 별도 프로젝트로 분리 | 매핑은 파서 정의·사전·`field_id` 대장과 함께 바뀌어야 한다(ADR-0009의 단일 원천). 저장소를 나누면 버전을 두 곳에서 맞춰야 하고 생성기 검사가 끊긴다 |
 | 기존 `severity`·`action`·`category`를 OCSF 필드로 대체 | §3 표의 근거. `severity`는 이미 같은 눈금이고, `action`·`category`는 OCSF와 1:1이 아니다 |
 
-## 미결정 (사람 결정 필요)
+## 미결정 항목의 결정 (사용자 결정 2026-12-03)
+
+| # | 항목 | 결정 | 반영 |
+|---|---|---|---|
+| 1 | 자체 확장 uid | **결정됨(일부): 내부 전용 값으로 시작한다.** OCSF 레지스트리 공개 등록은 나중에. 확장 이름은 **아직 정하지 않았다** — 제품명이 아닌 임시 이름(`tmp_ext`)을 `schema/ocsf/extension/extension.json`의 `name` 한 곳에 두고 "확인 필요"로 표시했다. 확장 클래스 `class_uid` 규칙은 여전히 **확인 필요**(OCSF 문서에서 찾지 못함) — 내부 값 `category_uid * 1000 + 999`(metrics: 5999)를 쓰고 생성기가 코어 클래스와 겹치지 않는지 검사한다 | A6 |
+| 2 | `class_uid`·`category_uid` 저장 | **결정됨: 레코드마다 저장한다(기본안).** | A6(공통 필드 끝에 추가) |
+| 3 | `action` → `action_id`/`disposition_id` 대응표 | **결정됨: A6이 초안을 만들고 PR에 사람이 확인할 표로 낸다.** 초안은 `schema/dictionaries/action-ocsf.json`(`exact: false` 줄이 확인 대상). 확정은 PR 검토에서 | A6 |
+| 4 | OCSF 스키마 라이선스 | **결정됨: A6 첫 단계에서 확인한다.** 확인 결과 Apache-2.0 → 스냅샷을 저장소에 넣었다(`schema/ocsf/1.10.0/`, LICENSE·NOTICE 포함). 빌드는 오프라인이다 — 스냅샷은 `ocsfSnapshot` 도구로 사람이 만들어 커밋하고 `generate`는 내려받지 않는다 | A6 |
+| 5 | OCSF JSON 수신(HTTP) | **결정됨: 단계 2로 미룬다.** | – |
+| 6 | 레코드에 사용자 매핑 버전 기록 | **결정됨: (가) `schema_version`과 합친 하나의 전역 리비전으로 쓴다.** spec(Journal 헤더) 변경 없음 | D3 |
+| 7 | 사용자 등록 번호 범위 | **결정됨: 10억(`1,000,000,000`) 이상을 사용자용으로 쓴다**(`module_id`·`field_id`). SaaS의 테넌트별 분리와 콘텐츠 팩 이관 규칙은 단계 2에서 정한다 | D3 |
+| 8 | 미등록 로그 대기열 | **결정됨: 원본을 저장하지 않는다.** server는 후보별 카운터만 메모리에 둔다(후보 **1000개** 상한, 오래 안 보인 것부터 잊는다). 원본은 SSE(`GET /api/v1/ingest/unmatched/stream`)로 **지금 보고 있는 화면에만** 보낸다. 관리자가 고른 샘플만 매핑 초안에 저장한다(**20건·합계 64 KiB**, 관리자만 조회). 근거: [docs/ui/log-onboarding.md](../ui/log-onboarding.md) §2.1 | D3, J5 |
+| 9 | 자동 제안 방식 | **결정됨: 규칙 기반으로 시작한다.** AI 보조는 나중에 얹는다. 생성 코드를 실행 중 표로 완전히 대체할지는 D3의 대조 결과를 보고 따로 정한다 | A7, D3 |
+
+| 10 | 사용자 등록 파서의 형식에 kv·CEF를 넣을지 (새 항목, 2026-12-03) | **미결정.** §9-4의 "선언형 4형식"은 구분자 분할과 LEEF뿐이라 kv(`key=value`, 공백·따옴표 규칙)와 CEF(`CEF:` 헤더 7칸 + 확장 `key=value`, `\\`·`\=` 이스케이프)를 받지 못한다. 넣으려면 파서 정의 형식(`schema/parsers/`, 생성기 `ParserDef.BodyKind`)과 ingest 파서(D·E)에 본문 종류를 더해야 하고, 정규식 없이 byte 단위로 구현해야 한다(AGENTS.md §5-6). J5 문서의 D11과 연결된다 | A(형식) + D·E(파서) |
+
+남은 미결정: **1의 확장 이름과 확장 클래스 `class_uid` 규칙, 10(kv·CEF).** 그래서 상태는 "제안"으로 둔다.
+
+## 미결정 (원래 질문, 기록용)
 
 1. **자체 확장의 uid.** (가) OCSF 레지스트리에 벤더 확장 uid를 등록한다(984~999 중 남은 값, 공개 PR 필요), (나) 등록하지 않고 내부 전용 값을 쓰고 OCSF로는 내보내지 않는다. 확장 클래스의 `class_uid` 계산 규칙은 OCSF 문서에서 **확인 필요**. 확장 이름도 정해야 한다(제품명 금지, ADR-0008).
 2. **`class_uid`·`category_uid`를 레코드마다 저장할지.** 대부분 `module_id`로 정해진다. (가) 기본안: 다른 공통 필드처럼 ingest가 레코드에 담는다(`category`와 같은 방식), (나) 저장하지 않고 `module_id` 사전으로 유도한다(레코드가 작아지지만 저장소·질의가 유도 규칙을 알아야 한다). I2 측정 뒤 다시 볼 수 있다.
@@ -188,3 +206,4 @@ OCSF는 로그 유형을 두 축으로 나타낸다.
 7. **사용자 등록 번호 범위.** `module_id`·`field_id`의 사용자 범위 경계(기본안 10억 이상), 모듈당 블록 크기, SaaS에서 번호를 테넌트별로 둘지 전역으로 둘지. 콘텐츠 팩이 나중에 같은 로그를 공식 지원하게 되면 사용자 매핑과 어느 쪽을 쓸지(이관 규칙)도 함께 정한다.
 8. **미등록 로그 대기열.** 지금은 `unknown_module`로 거절해 격리 큐에 넣는다(schema/parsers/parse-rules.json). 등록 화면의 샘플 원천으로 쓰려면 정해야 한다: 원본을 그대로 보존할지(크기 상한·잘림 표시), 보관 상한(건수·용량·기간)과 넘칠 때 버리는 순서, 테넌트·사이트·장비별 분리와 조회 권한, 민감정보가 든 원본을 화면에 보여 줄 때의 가림 처리.
 9. **자동 제안 방식.** (가) 규칙 기반(이름·별칭·타입·example 모양·description 키워드, A7과 같은 엔진, 결정적), (나) AI 보조(S9)를 규칙 결과 위에 얹기. AI를 쓰면 원본 로그가 어디로 나가는지(온프레미스·외부 모델), 결과의 재현성, 확신도 표시를 정해야 한다. 또 빌드 시 생성 코드를 실행 중 컴파일 표로 완전히 대체할지(§9-2)도 여기서 함께 본다.
+10. (2026-12-03 추가) **사용자 등록 파서 형식에 kv·CEF를 넣을지.** 위 결정 표 10 참고(J5 D11).

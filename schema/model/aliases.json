@@ -25,7 +25,6 @@
     "signatureid": "signature_id",
     "policy_name": "policy",
     "application_name": "app",
-    "app_name": "app",
     "appname": "app",
     "source_zone": "src_zone",
     "in_zone": "src_zone",

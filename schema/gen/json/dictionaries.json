@@ -1,11 +1,11 @@
 {
   "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
-  "version": 1,
-  "schema_version": 1,
+  "version": 2,
+  "schema_version": 2,
   "dictionaries": [
     {
       "name": "device_type",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "장비 종류 코드",
       "entries": [
@@ -1721,7 +1721,7 @@
     },
     {
       "name": "severity",
-      "version": 1,
+      "version": 2,
       "key_type": "int64",
       "description": "공통 모델 위험도 (OCSF severity_id 눈금)",
       "entries": [
@@ -1752,6 +1752,10 @@
         {
           "code": 6,
           "label": "fatal"
+        },
+        {
+          "code": 99,
+          "label": "other"
         }
       ]
     },
@@ -1804,6 +1808,2999 @@
         {
           "code": 132,
           "label": "SCTP"
+        }
+      ]
+    },
+    {
+      "name": "class_uid",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 클래스 (자체 확장 클래스 포함)",
+      "entries": [
+        {
+          "code": 1001,
+          "label": "file_activity",
+          "display_name": "File System Activity"
+        },
+        {
+          "code": 1002,
+          "label": "kernel_extension_activity",
+          "display_name": "Kernel Extension Activity"
+        },
+        {
+          "code": 1003,
+          "label": "kernel_activity",
+          "display_name": "Kernel Activity"
+        },
+        {
+          "code": 1004,
+          "label": "memory_activity",
+          "display_name": "Memory Activity"
+        },
+        {
+          "code": 1005,
+          "label": "module_activity",
+          "display_name": "Module Activity"
+        },
+        {
+          "code": 1006,
+          "label": "scheduled_job_activity",
+          "display_name": "Scheduled Job Activity"
+        },
+        {
+          "code": 1007,
+          "label": "process_activity",
+          "display_name": "Process Activity"
+        },
+        {
+          "code": 1008,
+          "label": "event_log_actvity",
+          "display_name": "Event Log Activity"
+        },
+        {
+          "code": 1009,
+          "label": "script_activity",
+          "display_name": "Script Activity"
+        },
+        {
+          "code": 1010,
+          "label": "peripheral_activity",
+          "display_name": "Peripheral Activity"
+        },
+        {
+          "code": 1011,
+          "label": "device_power_state_activity",
+          "display_name": "Device Power State Activity"
+        },
+        {
+          "code": 1012,
+          "label": "clipboard_activity",
+          "display_name": "Clipboard Activity"
+        },
+        {
+          "code": 2002,
+          "label": "vulnerability_finding",
+          "display_name": "Vulnerability Finding"
+        },
+        {
+          "code": 2003,
+          "label": "compliance_finding",
+          "display_name": "Compliance Finding"
+        },
+        {
+          "code": 2004,
+          "label": "detection_finding",
+          "display_name": "Detection Finding"
+        },
+        {
+          "code": 2005,
+          "label": "incident_finding",
+          "display_name": "Incident Finding"
+        },
+        {
+          "code": 2006,
+          "label": "data_security_finding",
+          "display_name": "Data Security Finding"
+        },
+        {
+          "code": 2007,
+          "label": "application_security_posture_finding",
+          "display_name": "Application Security Posture Finding"
+        },
+        {
+          "code": 2008,
+          "label": "iam_analysis_finding",
+          "display_name": "IAM Analysis Finding"
+        },
+        {
+          "code": 3002,
+          "label": "authentication",
+          "display_name": "Authentication"
+        },
+        {
+          "code": 3003,
+          "label": "authorize_session",
+          "display_name": "Authorize Session"
+        },
+        {
+          "code": 3004,
+          "label": "entity_management",
+          "display_name": "Entity Management"
+        },
+        {
+          "code": 3006,
+          "label": "group_management",
+          "display_name": "Group Management"
+        },
+        {
+          "code": 3007,
+          "label": "user_management",
+          "display_name": "User Management"
+        },
+        {
+          "code": 3008,
+          "label": "role_management",
+          "display_name": "Role Management"
+        },
+        {
+          "code": 4001,
+          "label": "network_activity",
+          "display_name": "Network Activity"
+        },
+        {
+          "code": 4002,
+          "label": "http_activity",
+          "display_name": "HTTP Activity"
+        },
+        {
+          "code": 4003,
+          "label": "dns_activity",
+          "display_name": "DNS Activity"
+        },
+        {
+          "code": 4004,
+          "label": "dhcp_activity",
+          "display_name": "DHCP Activity"
+        },
+        {
+          "code": 4005,
+          "label": "rdp_activity",
+          "display_name": "RDP Activity"
+        },
+        {
+          "code": 4006,
+          "label": "smb_activity",
+          "display_name": "SMB Activity"
+        },
+        {
+          "code": 4007,
+          "label": "ssh_activity",
+          "display_name": "SSH Activity"
+        },
+        {
+          "code": 4008,
+          "label": "ftp_activity",
+          "display_name": "FTP Activity"
+        },
+        {
+          "code": 4009,
+          "label": "email_activity",
+          "display_name": "Email Activity"
+        },
+        {
+          "code": 4013,
+          "label": "ntp_activity",
+          "display_name": "NTP Activity"
+        },
+        {
+          "code": 4014,
+          "label": "tunnel_activity",
+          "display_name": "Tunnel Activity"
+        },
+        {
+          "code": 4015,
+          "label": "dns_zone_transfer_activity",
+          "display_name": "DNS Zone Transfer Activity"
+        },
+        {
+          "code": 5001,
+          "label": "inventory_info",
+          "display_name": "Device Inventory Info"
+        },
+        {
+          "code": 5003,
+          "label": "user_inventory",
+          "display_name": "User Inventory Info"
+        },
+        {
+          "code": 5004,
+          "label": "patch_state",
+          "display_name": "Operating System Patch State"
+        },
+        {
+          "code": 5019,
+          "label": "device_config_state_change",
+          "display_name": "Device Config State Change"
+        },
+        {
+          "code": 5020,
+          "label": "software_info",
+          "display_name": "Software Inventory Info"
+        },
+        {
+          "code": 5021,
+          "label": "osint_inventory_info",
+          "display_name": "OSINT Inventory Info"
+        },
+        {
+          "code": 5023,
+          "label": "cloud_resources_inventory_info",
+          "display_name": "Cloud Resources Inventory Info"
+        },
+        {
+          "code": 5040,
+          "label": "evidence_info",
+          "display_name": "Live Evidence Info"
+        },
+        {
+          "code": 5999,
+          "label": "device_metrics",
+          "display_name": "Device Metrics (provisional)"
+        },
+        {
+          "code": 6001,
+          "label": "web_resources_activity",
+          "display_name": "Web Resources Activity"
+        },
+        {
+          "code": 6002,
+          "label": "application_lifecycle",
+          "display_name": "Application Lifecycle"
+        },
+        {
+          "code": 6003,
+          "label": "api_activity",
+          "display_name": "API Activity"
+        },
+        {
+          "code": 6005,
+          "label": "datastore_activity",
+          "display_name": "Datastore Activity"
+        },
+        {
+          "code": 6006,
+          "label": "file_hosting",
+          "display_name": "File Hosting Activity"
+        },
+        {
+          "code": 6007,
+          "label": "scan_activity",
+          "display_name": "Scan Activity"
+        },
+        {
+          "code": 6008,
+          "label": "application_error",
+          "display_name": "Application Error"
+        },
+        {
+          "code": 7001,
+          "label": "remediation_activity",
+          "display_name": "Remediation Activity"
+        },
+        {
+          "code": 7002,
+          "label": "file_remediation_activity",
+          "display_name": "File Remediation Activity"
+        },
+        {
+          "code": 7003,
+          "label": "process_remediation_activity",
+          "display_name": "Process Remediation Activity"
+        },
+        {
+          "code": 7004,
+          "label": "network_remediation_activity",
+          "display_name": "Network Remediation Activity"
+        },
+        {
+          "code": 8001,
+          "label": "drone_flights_activity",
+          "display_name": "Drone Flights Activity"
+        },
+        {
+          "code": 8002,
+          "label": "airborne_broadcast_activity",
+          "display_name": "Airborne Broadcast Activity"
+        }
+      ]
+    },
+    {
+      "name": "category_uid",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 카테고리",
+      "entries": [
+        {
+          "code": 1,
+          "label": "system",
+          "display_name": "System Activity"
+        },
+        {
+          "code": 2,
+          "label": "findings",
+          "display_name": "Findings"
+        },
+        {
+          "code": 3,
+          "label": "iam",
+          "display_name": "Identity & Access Management"
+        },
+        {
+          "code": 4,
+          "label": "network",
+          "display_name": "Network Activity"
+        },
+        {
+          "code": 5,
+          "label": "discovery",
+          "display_name": "Discovery"
+        },
+        {
+          "code": 6,
+          "label": "application",
+          "display_name": "Application Activity"
+        },
+        {
+          "code": 7,
+          "label": "remediation",
+          "display_name": "Remediation"
+        },
+        {
+          "code": 8,
+          "label": "unmanned_systems",
+          "display_name": "Unmanned Systems"
+        }
+      ]
+    },
+    {
+      "name": "type_uid",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 이벤트 종류 (클래스: 활동)",
+      "entries": [
+        {
+          "code": 100100,
+          "label": "file_activity.unknown",
+          "display_name": "File System Activity: Unknown"
+        },
+        {
+          "code": 100101,
+          "label": "file_activity.create",
+          "display_name": "File System Activity: Create"
+        },
+        {
+          "code": 100102,
+          "label": "file_activity.read",
+          "display_name": "File System Activity: Read"
+        },
+        {
+          "code": 100103,
+          "label": "file_activity.update",
+          "display_name": "File System Activity: Update"
+        },
+        {
+          "code": 100104,
+          "label": "file_activity.delete",
+          "display_name": "File System Activity: Delete"
+        },
+        {
+          "code": 100105,
+          "label": "file_activity.rename",
+          "display_name": "File System Activity: Rename"
+        },
+        {
+          "code": 100106,
+          "label": "file_activity.set_attributes",
+          "display_name": "File System Activity: Set Attributes"
+        },
+        {
+          "code": 100107,
+          "label": "file_activity.set_security",
+          "display_name": "File System Activity: Set Security"
+        },
+        {
+          "code": 100108,
+          "label": "file_activity.get_attributes",
+          "display_name": "File System Activity: Get Attributes"
+        },
+        {
+          "code": 100109,
+          "label": "file_activity.get_security",
+          "display_name": "File System Activity: Get Security"
+        },
+        {
+          "code": 100110,
+          "label": "file_activity.encrypt",
+          "display_name": "File System Activity: Encrypt"
+        },
+        {
+          "code": 100111,
+          "label": "file_activity.decrypt",
+          "display_name": "File System Activity: Decrypt"
+        },
+        {
+          "code": 100112,
+          "label": "file_activity.mount",
+          "display_name": "File System Activity: Mount"
+        },
+        {
+          "code": 100113,
+          "label": "file_activity.unmount",
+          "display_name": "File System Activity: Unmount"
+        },
+        {
+          "code": 100114,
+          "label": "file_activity.open",
+          "display_name": "File System Activity: Open"
+        },
+        {
+          "code": 100199,
+          "label": "file_activity.other",
+          "display_name": "File System Activity: Other"
+        },
+        {
+          "code": 100200,
+          "label": "kernel_extension_activity.unknown",
+          "display_name": "Kernel Extension Activity: Unknown"
+        },
+        {
+          "code": 100201,
+          "label": "kernel_extension_activity.load",
+          "display_name": "Kernel Extension Activity: Load"
+        },
+        {
+          "code": 100202,
+          "label": "kernel_extension_activity.unload",
+          "display_name": "Kernel Extension Activity: Unload"
+        },
+        {
+          "code": 100299,
+          "label": "kernel_extension_activity.other",
+          "display_name": "Kernel Extension Activity: Other"
+        },
+        {
+          "code": 100300,
+          "label": "kernel_activity.unknown",
+          "display_name": "Kernel Activity: Unknown"
+        },
+        {
+          "code": 100301,
+          "label": "kernel_activity.create",
+          "display_name": "Kernel Activity: Create"
+        },
+        {
+          "code": 100302,
+          "label": "kernel_activity.read",
+          "display_name": "Kernel Activity: Read"
+        },
+        {
+          "code": 100303,
+          "label": "kernel_activity.delete",
+          "display_name": "Kernel Activity: Delete"
+        },
+        {
+          "code": 100304,
+          "label": "kernel_activity.invoke",
+          "display_name": "Kernel Activity: Invoke"
+        },
+        {
+          "code": 100399,
+          "label": "kernel_activity.other",
+          "display_name": "Kernel Activity: Other"
+        },
+        {
+          "code": 100400,
+          "label": "memory_activity.unknown",
+          "display_name": "Memory Activity: Unknown"
+        },
+        {
+          "code": 100401,
+          "label": "memory_activity.allocate_page",
+          "display_name": "Memory Activity: Allocate Page"
+        },
+        {
+          "code": 100402,
+          "label": "memory_activity.modify_page",
+          "display_name": "Memory Activity: Modify Page"
+        },
+        {
+          "code": 100403,
+          "label": "memory_activity.delete_page",
+          "display_name": "Memory Activity: Delete Page"
+        },
+        {
+          "code": 100404,
+          "label": "memory_activity.buffer_overflow",
+          "display_name": "Memory Activity: Buffer Overflow"
+        },
+        {
+          "code": 100405,
+          "label": "memory_activity.disable_dep",
+          "display_name": "Memory Activity: Disable DEP"
+        },
+        {
+          "code": 100406,
+          "label": "memory_activity.enable_dep",
+          "display_name": "Memory Activity: Enable DEP"
+        },
+        {
+          "code": 100407,
+          "label": "memory_activity.read",
+          "display_name": "Memory Activity: Read"
+        },
+        {
+          "code": 100408,
+          "label": "memory_activity.write",
+          "display_name": "Memory Activity: Write"
+        },
+        {
+          "code": 100409,
+          "label": "memory_activity.map_view",
+          "display_name": "Memory Activity: Map View"
+        },
+        {
+          "code": 100499,
+          "label": "memory_activity.other",
+          "display_name": "Memory Activity: Other"
+        },
+        {
+          "code": 100500,
+          "label": "module_activity.unknown",
+          "display_name": "Module Activity: Unknown"
+        },
+        {
+          "code": 100501,
+          "label": "module_activity.load",
+          "display_name": "Module Activity: Load"
+        },
+        {
+          "code": 100502,
+          "label": "module_activity.unload",
+          "display_name": "Module Activity: Unload"
+        },
+        {
+          "code": 100503,
+          "label": "module_activity.invoke",
+          "display_name": "Module Activity: Invoke"
+        },
+        {
+          "code": 100599,
+          "label": "module_activity.other",
+          "display_name": "Module Activity: Other"
+        },
+        {
+          "code": 100600,
+          "label": "scheduled_job_activity.unknown",
+          "display_name": "Scheduled Job Activity: Unknown"
+        },
+        {
+          "code": 100601,
+          "label": "scheduled_job_activity.create",
+          "display_name": "Scheduled Job Activity: Create"
+        },
+        {
+          "code": 100602,
+          "label": "scheduled_job_activity.update",
+          "display_name": "Scheduled Job Activity: Update"
+        },
+        {
+          "code": 100603,
+          "label": "scheduled_job_activity.delete",
+          "display_name": "Scheduled Job Activity: Delete"
+        },
+        {
+          "code": 100604,
+          "label": "scheduled_job_activity.enable",
+          "display_name": "Scheduled Job Activity: Enable"
+        },
+        {
+          "code": 100605,
+          "label": "scheduled_job_activity.disable",
+          "display_name": "Scheduled Job Activity: Disable"
+        },
+        {
+          "code": 100606,
+          "label": "scheduled_job_activity.start",
+          "display_name": "Scheduled Job Activity: Start"
+        },
+        {
+          "code": 100699,
+          "label": "scheduled_job_activity.other",
+          "display_name": "Scheduled Job Activity: Other"
+        },
+        {
+          "code": 100700,
+          "label": "process_activity.unknown",
+          "display_name": "Process Activity: Unknown"
+        },
+        {
+          "code": 100701,
+          "label": "process_activity.launch",
+          "display_name": "Process Activity: Launch"
+        },
+        {
+          "code": 100702,
+          "label": "process_activity.terminate",
+          "display_name": "Process Activity: Terminate"
+        },
+        {
+          "code": 100703,
+          "label": "process_activity.open",
+          "display_name": "Process Activity: Open"
+        },
+        {
+          "code": 100704,
+          "label": "process_activity.inject",
+          "display_name": "Process Activity: Inject"
+        },
+        {
+          "code": 100705,
+          "label": "process_activity.set_user_id",
+          "display_name": "Process Activity: Set User ID"
+        },
+        {
+          "code": 100799,
+          "label": "process_activity.other",
+          "display_name": "Process Activity: Other"
+        },
+        {
+          "code": 100800,
+          "label": "event_log_actvity.unknown",
+          "display_name": "Event Log Activity: Unknown"
+        },
+        {
+          "code": 100801,
+          "label": "event_log_actvity.clear",
+          "display_name": "Event Log Activity: Clear"
+        },
+        {
+          "code": 100802,
+          "label": "event_log_actvity.delete",
+          "display_name": "Event Log Activity: Delete"
+        },
+        {
+          "code": 100803,
+          "label": "event_log_actvity.export",
+          "display_name": "Event Log Activity: Export"
+        },
+        {
+          "code": 100804,
+          "label": "event_log_actvity.archive",
+          "display_name": "Event Log Activity: Archive"
+        },
+        {
+          "code": 100805,
+          "label": "event_log_actvity.rotate",
+          "display_name": "Event Log Activity: Rotate"
+        },
+        {
+          "code": 100806,
+          "label": "event_log_actvity.start",
+          "display_name": "Event Log Activity: Start"
+        },
+        {
+          "code": 100807,
+          "label": "event_log_actvity.stop",
+          "display_name": "Event Log Activity: Stop"
+        },
+        {
+          "code": 100808,
+          "label": "event_log_actvity.restart",
+          "display_name": "Event Log Activity: Restart"
+        },
+        {
+          "code": 100809,
+          "label": "event_log_actvity.enable",
+          "display_name": "Event Log Activity: Enable"
+        },
+        {
+          "code": 100810,
+          "label": "event_log_actvity.disable",
+          "display_name": "Event Log Activity: Disable"
+        },
+        {
+          "code": 100899,
+          "label": "event_log_actvity.other",
+          "display_name": "Event Log Activity: Other"
+        },
+        {
+          "code": 100900,
+          "label": "script_activity.unknown",
+          "display_name": "Script Activity: Unknown"
+        },
+        {
+          "code": 100901,
+          "label": "script_activity.execute",
+          "display_name": "Script Activity: Execute"
+        },
+        {
+          "code": 100999,
+          "label": "script_activity.other",
+          "display_name": "Script Activity: Other"
+        },
+        {
+          "code": 101000,
+          "label": "peripheral_activity.unknown",
+          "display_name": "Peripheral Activity: Unknown"
+        },
+        {
+          "code": 101001,
+          "label": "peripheral_activity.connect",
+          "display_name": "Peripheral Activity: Connect"
+        },
+        {
+          "code": 101002,
+          "label": "peripheral_activity.disconnect",
+          "display_name": "Peripheral Activity: Disconnect"
+        },
+        {
+          "code": 101003,
+          "label": "peripheral_activity.enable",
+          "display_name": "Peripheral Activity: Enable"
+        },
+        {
+          "code": 101004,
+          "label": "peripheral_activity.disable",
+          "display_name": "Peripheral Activity: Disable"
+        },
+        {
+          "code": 101005,
+          "label": "peripheral_activity.eject",
+          "display_name": "Peripheral Activity: Eject"
+        },
+        {
+          "code": 101099,
+          "label": "peripheral_activity.other",
+          "display_name": "Peripheral Activity: Other"
+        },
+        {
+          "code": 101100,
+          "label": "device_power_state_activity.unknown",
+          "display_name": "Device Power State Activity: Unknown"
+        },
+        {
+          "code": 101101,
+          "label": "device_power_state_activity.power_on",
+          "display_name": "Device Power State Activity: Power On"
+        },
+        {
+          "code": 101102,
+          "label": "device_power_state_activity.power_off",
+          "display_name": "Device Power State Activity: Power Off"
+        },
+        {
+          "code": 101103,
+          "label": "device_power_state_activity.sleep",
+          "display_name": "Device Power State Activity: Sleep"
+        },
+        {
+          "code": 101104,
+          "label": "device_power_state_activity.hibernate",
+          "display_name": "Device Power State Activity: Hibernate"
+        },
+        {
+          "code": 101105,
+          "label": "device_power_state_activity.reboot",
+          "display_name": "Device Power State Activity: Reboot"
+        },
+        {
+          "code": 101106,
+          "label": "device_power_state_activity.wake",
+          "display_name": "Device Power State Activity: Wake"
+        },
+        {
+          "code": 101199,
+          "label": "device_power_state_activity.other",
+          "display_name": "Device Power State Activity: Other"
+        },
+        {
+          "code": 101200,
+          "label": "clipboard_activity.unknown",
+          "display_name": "Clipboard Activity: Unknown"
+        },
+        {
+          "code": 101201,
+          "label": "clipboard_activity.read",
+          "display_name": "Clipboard Activity: Read"
+        },
+        {
+          "code": 101202,
+          "label": "clipboard_activity.write",
+          "display_name": "Clipboard Activity: Write"
+        },
+        {
+          "code": 101203,
+          "label": "clipboard_activity.clear",
+          "display_name": "Clipboard Activity: Clear"
+        },
+        {
+          "code": 101299,
+          "label": "clipboard_activity.other",
+          "display_name": "Clipboard Activity: Other"
+        },
+        {
+          "code": 200200,
+          "label": "vulnerability_finding.unknown",
+          "display_name": "Vulnerability Finding: Unknown"
+        },
+        {
+          "code": 200201,
+          "label": "vulnerability_finding.create",
+          "display_name": "Vulnerability Finding: Create"
+        },
+        {
+          "code": 200202,
+          "label": "vulnerability_finding.update",
+          "display_name": "Vulnerability Finding: Update"
+        },
+        {
+          "code": 200203,
+          "label": "vulnerability_finding.close",
+          "display_name": "Vulnerability Finding: Close"
+        },
+        {
+          "code": 200299,
+          "label": "vulnerability_finding.other",
+          "display_name": "Vulnerability Finding: Other"
+        },
+        {
+          "code": 200300,
+          "label": "compliance_finding.unknown",
+          "display_name": "Compliance Finding: Unknown"
+        },
+        {
+          "code": 200301,
+          "label": "compliance_finding.create",
+          "display_name": "Compliance Finding: Create"
+        },
+        {
+          "code": 200302,
+          "label": "compliance_finding.update",
+          "display_name": "Compliance Finding: Update"
+        },
+        {
+          "code": 200303,
+          "label": "compliance_finding.close",
+          "display_name": "Compliance Finding: Close"
+        },
+        {
+          "code": 200399,
+          "label": "compliance_finding.other",
+          "display_name": "Compliance Finding: Other"
+        },
+        {
+          "code": 200400,
+          "label": "detection_finding.unknown",
+          "display_name": "Detection Finding: Unknown"
+        },
+        {
+          "code": 200401,
+          "label": "detection_finding.create",
+          "display_name": "Detection Finding: Create"
+        },
+        {
+          "code": 200402,
+          "label": "detection_finding.update",
+          "display_name": "Detection Finding: Update"
+        },
+        {
+          "code": 200403,
+          "label": "detection_finding.close",
+          "display_name": "Detection Finding: Close"
+        },
+        {
+          "code": 200499,
+          "label": "detection_finding.other",
+          "display_name": "Detection Finding: Other"
+        },
+        {
+          "code": 200500,
+          "label": "incident_finding.unknown",
+          "display_name": "Incident Finding: Unknown"
+        },
+        {
+          "code": 200501,
+          "label": "incident_finding.create",
+          "display_name": "Incident Finding: Create"
+        },
+        {
+          "code": 200502,
+          "label": "incident_finding.update",
+          "display_name": "Incident Finding: Update"
+        },
+        {
+          "code": 200503,
+          "label": "incident_finding.close",
+          "display_name": "Incident Finding: Close"
+        },
+        {
+          "code": 200599,
+          "label": "incident_finding.other",
+          "display_name": "Incident Finding: Other"
+        },
+        {
+          "code": 200600,
+          "label": "data_security_finding.unknown",
+          "display_name": "Data Security Finding: Unknown"
+        },
+        {
+          "code": 200601,
+          "label": "data_security_finding.create",
+          "display_name": "Data Security Finding: Create"
+        },
+        {
+          "code": 200602,
+          "label": "data_security_finding.update",
+          "display_name": "Data Security Finding: Update"
+        },
+        {
+          "code": 200603,
+          "label": "data_security_finding.close",
+          "display_name": "Data Security Finding: Close"
+        },
+        {
+          "code": 200604,
+          "label": "data_security_finding.suppressed",
+          "display_name": "Data Security Finding: Suppressed"
+        },
+        {
+          "code": 200699,
+          "label": "data_security_finding.other",
+          "display_name": "Data Security Finding: Other"
+        },
+        {
+          "code": 200700,
+          "label": "application_security_posture_finding.unknown",
+          "display_name": "Application Security Posture Finding: Unknown"
+        },
+        {
+          "code": 200701,
+          "label": "application_security_posture_finding.create",
+          "display_name": "Application Security Posture Finding: Create"
+        },
+        {
+          "code": 200702,
+          "label": "application_security_posture_finding.update",
+          "display_name": "Application Security Posture Finding: Update"
+        },
+        {
+          "code": 200703,
+          "label": "application_security_posture_finding.close",
+          "display_name": "Application Security Posture Finding: Close"
+        },
+        {
+          "code": 200799,
+          "label": "application_security_posture_finding.other",
+          "display_name": "Application Security Posture Finding: Other"
+        },
+        {
+          "code": 200800,
+          "label": "iam_analysis_finding.unknown",
+          "display_name": "IAM Analysis Finding: Unknown"
+        },
+        {
+          "code": 200801,
+          "label": "iam_analysis_finding.create",
+          "display_name": "IAM Analysis Finding: Create"
+        },
+        {
+          "code": 200802,
+          "label": "iam_analysis_finding.update",
+          "display_name": "IAM Analysis Finding: Update"
+        },
+        {
+          "code": 200803,
+          "label": "iam_analysis_finding.close",
+          "display_name": "IAM Analysis Finding: Close"
+        },
+        {
+          "code": 200899,
+          "label": "iam_analysis_finding.other",
+          "display_name": "IAM Analysis Finding: Other"
+        },
+        {
+          "code": 300200,
+          "label": "authentication.unknown",
+          "display_name": "Authentication: Unknown"
+        },
+        {
+          "code": 300201,
+          "label": "authentication.logon",
+          "display_name": "Authentication: Logon"
+        },
+        {
+          "code": 300202,
+          "label": "authentication.logoff",
+          "display_name": "Authentication: Logoff"
+        },
+        {
+          "code": 300203,
+          "label": "authentication.authentication_ticket",
+          "display_name": "Authentication: Authentication Ticket"
+        },
+        {
+          "code": 300204,
+          "label": "authentication.service_ticket_request",
+          "display_name": "Authentication: Service Ticket Request"
+        },
+        {
+          "code": 300205,
+          "label": "authentication.service_ticket_renew",
+          "display_name": "Authentication: Service Ticket Renew"
+        },
+        {
+          "code": 300206,
+          "label": "authentication.preauth",
+          "display_name": "Authentication: Preauth"
+        },
+        {
+          "code": 300207,
+          "label": "authentication.account_switch",
+          "display_name": "Authentication: Account Switch"
+        },
+        {
+          "code": 300299,
+          "label": "authentication.other",
+          "display_name": "Authentication: Other"
+        },
+        {
+          "code": 300300,
+          "label": "authorize_session.unknown",
+          "display_name": "Authorize Session: Unknown"
+        },
+        {
+          "code": 300301,
+          "label": "authorize_session.assign_privileges",
+          "display_name": "Authorize Session: Assign Privileges"
+        },
+        {
+          "code": 300302,
+          "label": "authorize_session.assign_groups",
+          "display_name": "Authorize Session: Assign Groups"
+        },
+        {
+          "code": 300303,
+          "label": "authorize_session.assign_roles",
+          "display_name": "Authorize Session: Assign Roles"
+        },
+        {
+          "code": 300399,
+          "label": "authorize_session.other",
+          "display_name": "Authorize Session: Other"
+        },
+        {
+          "code": 300400,
+          "label": "entity_management.unknown",
+          "display_name": "Entity Management: Unknown"
+        },
+        {
+          "code": 300401,
+          "label": "entity_management.create",
+          "display_name": "Entity Management: Create"
+        },
+        {
+          "code": 300402,
+          "label": "entity_management.read",
+          "display_name": "Entity Management: Read"
+        },
+        {
+          "code": 300403,
+          "label": "entity_management.update",
+          "display_name": "Entity Management: Update"
+        },
+        {
+          "code": 300404,
+          "label": "entity_management.delete",
+          "display_name": "Entity Management: Delete"
+        },
+        {
+          "code": 300405,
+          "label": "entity_management.move",
+          "display_name": "Entity Management: Move"
+        },
+        {
+          "code": 300406,
+          "label": "entity_management.enroll",
+          "display_name": "Entity Management: Enroll"
+        },
+        {
+          "code": 300407,
+          "label": "entity_management.unenroll",
+          "display_name": "Entity Management: Unenroll"
+        },
+        {
+          "code": 300408,
+          "label": "entity_management.enable",
+          "display_name": "Entity Management: Enable"
+        },
+        {
+          "code": 300409,
+          "label": "entity_management.disable",
+          "display_name": "Entity Management: Disable"
+        },
+        {
+          "code": 300410,
+          "label": "entity_management.activate",
+          "display_name": "Entity Management: Activate"
+        },
+        {
+          "code": 300411,
+          "label": "entity_management.deactivate",
+          "display_name": "Entity Management: Deactivate"
+        },
+        {
+          "code": 300412,
+          "label": "entity_management.suspend",
+          "display_name": "Entity Management: Suspend"
+        },
+        {
+          "code": 300413,
+          "label": "entity_management.resume",
+          "display_name": "Entity Management: Resume"
+        },
+        {
+          "code": 300499,
+          "label": "entity_management.other",
+          "display_name": "Entity Management: Other"
+        },
+        {
+          "code": 300600,
+          "label": "group_management.unknown",
+          "display_name": "Group Management: Unknown"
+        },
+        {
+          "code": 300601,
+          "label": "group_management.assign_privileges",
+          "display_name": "Group Management: Assign Privileges"
+        },
+        {
+          "code": 300602,
+          "label": "group_management.revoke_privileges",
+          "display_name": "Group Management: Revoke Privileges"
+        },
+        {
+          "code": 300603,
+          "label": "group_management.add_user",
+          "display_name": "Group Management: Add User"
+        },
+        {
+          "code": 300604,
+          "label": "group_management.remove_user",
+          "display_name": "Group Management: Remove User"
+        },
+        {
+          "code": 300605,
+          "label": "group_management.delete",
+          "display_name": "Group Management: Delete"
+        },
+        {
+          "code": 300606,
+          "label": "group_management.create",
+          "display_name": "Group Management: Create"
+        },
+        {
+          "code": 300607,
+          "label": "group_management.add_subgroup",
+          "display_name": "Group Management: Add Subgroup"
+        },
+        {
+          "code": 300608,
+          "label": "group_management.remove_subgroup",
+          "display_name": "Group Management: Remove Subgroup"
+        },
+        {
+          "code": 300609,
+          "label": "group_management.update",
+          "display_name": "Group Management: Update"
+        },
+        {
+          "code": 300610,
+          "label": "group_management.attach_policies",
+          "display_name": "Group Management: Attach Policies"
+        },
+        {
+          "code": 300611,
+          "label": "group_management.detach_policies",
+          "display_name": "Group Management: Detach Policies"
+        },
+        {
+          "code": 300612,
+          "label": "group_management.assign_roles",
+          "display_name": "Group Management: Assign Roles"
+        },
+        {
+          "code": 300613,
+          "label": "group_management.remove_roles",
+          "display_name": "Group Management: Remove Roles"
+        },
+        {
+          "code": 300699,
+          "label": "group_management.other",
+          "display_name": "Group Management: Other"
+        },
+        {
+          "code": 300700,
+          "label": "user_management.unknown",
+          "display_name": "User Management: Unknown"
+        },
+        {
+          "code": 300701,
+          "label": "user_management.create",
+          "display_name": "User Management: Create"
+        },
+        {
+          "code": 300702,
+          "label": "user_management.update",
+          "display_name": "User Management: Update"
+        },
+        {
+          "code": 300703,
+          "label": "user_management.delete",
+          "display_name": "User Management: Delete"
+        },
+        {
+          "code": 300704,
+          "label": "user_management.enable",
+          "display_name": "User Management: Enable"
+        },
+        {
+          "code": 300705,
+          "label": "user_management.disable",
+          "display_name": "User Management: Disable"
+        },
+        {
+          "code": 300706,
+          "label": "user_management.lock",
+          "display_name": "User Management: Lock"
+        },
+        {
+          "code": 300707,
+          "label": "user_management.unlock",
+          "display_name": "User Management: Unlock"
+        },
+        {
+          "code": 300708,
+          "label": "user_management.password_change",
+          "display_name": "User Management: Password Change"
+        },
+        {
+          "code": 300709,
+          "label": "user_management.password_reset",
+          "display_name": "User Management: Password Reset"
+        },
+        {
+          "code": 300710,
+          "label": "user_management.attach_policies",
+          "display_name": "User Management: Attach Policies"
+        },
+        {
+          "code": 300711,
+          "label": "user_management.detach_policies",
+          "display_name": "User Management: Detach Policies"
+        },
+        {
+          "code": 300712,
+          "label": "user_management.enable_mfa_factors",
+          "display_name": "User Management: Enable MFA Factors"
+        },
+        {
+          "code": 300713,
+          "label": "user_management.disable_mfa_factors",
+          "display_name": "User Management: Disable MFA Factors"
+        },
+        {
+          "code": 300714,
+          "label": "user_management.assign_privileges",
+          "display_name": "User Management: Assign Privileges"
+        },
+        {
+          "code": 300715,
+          "label": "user_management.remove_privileges",
+          "display_name": "User Management: Remove Privileges"
+        },
+        {
+          "code": 300716,
+          "label": "user_management.assign_roles",
+          "display_name": "User Management: Assign Roles"
+        },
+        {
+          "code": 300717,
+          "label": "user_management.remove_roles",
+          "display_name": "User Management: Remove Roles"
+        },
+        {
+          "code": 300718,
+          "label": "user_management.add_programmatic_credentials",
+          "display_name": "User Management: Add Programmatic Credentials"
+        },
+        {
+          "code": 300719,
+          "label": "user_management.remove_programmatic_credentials",
+          "display_name": "User Management: Remove Programmatic Credentials"
+        },
+        {
+          "code": 300799,
+          "label": "user_management.other",
+          "display_name": "User Management: Other"
+        },
+        {
+          "code": 300800,
+          "label": "role_management.unknown",
+          "display_name": "Role Management: Unknown"
+        },
+        {
+          "code": 300801,
+          "label": "role_management.create",
+          "display_name": "Role Management: Create"
+        },
+        {
+          "code": 300802,
+          "label": "role_management.update",
+          "display_name": "Role Management: Update"
+        },
+        {
+          "code": 300803,
+          "label": "role_management.delete",
+          "display_name": "Role Management: Delete"
+        },
+        {
+          "code": 300804,
+          "label": "role_management.assign_privileges",
+          "display_name": "Role Management: Assign Privileges"
+        },
+        {
+          "code": 300805,
+          "label": "role_management.remove_privileges",
+          "display_name": "Role Management: Remove Privileges"
+        },
+        {
+          "code": 300806,
+          "label": "role_management.assign_resources",
+          "display_name": "Role Management: Assign Resources"
+        },
+        {
+          "code": 300807,
+          "label": "role_management.remove_resources",
+          "display_name": "Role Management: Remove Resources"
+        },
+        {
+          "code": 300808,
+          "label": "role_management.attach_policies",
+          "display_name": "Role Management: Attach Policies"
+        },
+        {
+          "code": 300809,
+          "label": "role_management.detach_policies",
+          "display_name": "Role Management: Detach Policies"
+        },
+        {
+          "code": 300810,
+          "label": "role_management.add_programmatic_credentials",
+          "display_name": "Role Management: Add Programmatic Credentials"
+        },
+        {
+          "code": 300811,
+          "label": "role_management.remove_programmatic_credentials",
+          "display_name": "Role Management: Remove Programmatic Credentials"
+        },
+        {
+          "code": 300899,
+          "label": "role_management.other",
+          "display_name": "Role Management: Other"
+        },
+        {
+          "code": 400100,
+          "label": "network_activity.unknown",
+          "display_name": "Network Activity: Unknown"
+        },
+        {
+          "code": 400101,
+          "label": "network_activity.open",
+          "display_name": "Network Activity: Open"
+        },
+        {
+          "code": 400102,
+          "label": "network_activity.close",
+          "display_name": "Network Activity: Close"
+        },
+        {
+          "code": 400103,
+          "label": "network_activity.reset",
+          "display_name": "Network Activity: Reset"
+        },
+        {
+          "code": 400104,
+          "label": "network_activity.fail",
+          "display_name": "Network Activity: Fail"
+        },
+        {
+          "code": 400105,
+          "label": "network_activity.refuse",
+          "display_name": "Network Activity: Refuse"
+        },
+        {
+          "code": 400106,
+          "label": "network_activity.traffic",
+          "display_name": "Network Activity: Traffic"
+        },
+        {
+          "code": 400107,
+          "label": "network_activity.listen",
+          "display_name": "Network Activity: Listen"
+        },
+        {
+          "code": 400199,
+          "label": "network_activity.other",
+          "display_name": "Network Activity: Other"
+        },
+        {
+          "code": 400200,
+          "label": "http_activity.unknown",
+          "display_name": "HTTP Activity: Unknown"
+        },
+        {
+          "code": 400201,
+          "label": "http_activity.connect",
+          "display_name": "HTTP Activity: Connect"
+        },
+        {
+          "code": 400202,
+          "label": "http_activity.delete",
+          "display_name": "HTTP Activity: Delete"
+        },
+        {
+          "code": 400203,
+          "label": "http_activity.get",
+          "display_name": "HTTP Activity: Get"
+        },
+        {
+          "code": 400204,
+          "label": "http_activity.head",
+          "display_name": "HTTP Activity: Head"
+        },
+        {
+          "code": 400205,
+          "label": "http_activity.options",
+          "display_name": "HTTP Activity: Options"
+        },
+        {
+          "code": 400206,
+          "label": "http_activity.post",
+          "display_name": "HTTP Activity: Post"
+        },
+        {
+          "code": 400207,
+          "label": "http_activity.put",
+          "display_name": "HTTP Activity: Put"
+        },
+        {
+          "code": 400208,
+          "label": "http_activity.trace",
+          "display_name": "HTTP Activity: Trace"
+        },
+        {
+          "code": 400209,
+          "label": "http_activity.patch",
+          "display_name": "HTTP Activity: Patch"
+        },
+        {
+          "code": 400210,
+          "label": "http_activity.acl",
+          "display_name": "HTTP Activity: ACL"
+        },
+        {
+          "code": 400211,
+          "label": "http_activity.baseline_control",
+          "display_name": "HTTP Activity: Baseline Control"
+        },
+        {
+          "code": 400212,
+          "label": "http_activity.bind",
+          "display_name": "HTTP Activity: Bind"
+        },
+        {
+          "code": 400213,
+          "label": "http_activity.check_in",
+          "display_name": "HTTP Activity: Check In"
+        },
+        {
+          "code": 400214,
+          "label": "http_activity.check_out",
+          "display_name": "HTTP Activity: Check Out"
+        },
+        {
+          "code": 400215,
+          "label": "http_activity.copy",
+          "display_name": "HTTP Activity: Copy"
+        },
+        {
+          "code": 400216,
+          "label": "http_activity.label",
+          "display_name": "HTTP Activity: Label"
+        },
+        {
+          "code": 400217,
+          "label": "http_activity.link",
+          "display_name": "HTTP Activity: Link"
+        },
+        {
+          "code": 400218,
+          "label": "http_activity.lock",
+          "display_name": "HTTP Activity: Lock"
+        },
+        {
+          "code": 400219,
+          "label": "http_activity.merge",
+          "display_name": "HTTP Activity: Merge"
+        },
+        {
+          "code": 400220,
+          "label": "http_activity.make_activity",
+          "display_name": "HTTP Activity: Make Activity"
+        },
+        {
+          "code": 400221,
+          "label": "http_activity.make_calendar",
+          "display_name": "HTTP Activity: Make Calendar"
+        },
+        {
+          "code": 400222,
+          "label": "http_activity.make_collection",
+          "display_name": "HTTP Activity: Make Collection"
+        },
+        {
+          "code": 400223,
+          "label": "http_activity.make_redirect_reference",
+          "display_name": "HTTP Activity: Make Redirect Reference"
+        },
+        {
+          "code": 400224,
+          "label": "http_activity.make_workspace",
+          "display_name": "HTTP Activity: Make Workspace"
+        },
+        {
+          "code": 400225,
+          "label": "http_activity.move",
+          "display_name": "HTTP Activity: Move"
+        },
+        {
+          "code": 400226,
+          "label": "http_activity.order_patch",
+          "display_name": "HTTP Activity: Order Patch"
+        },
+        {
+          "code": 400227,
+          "label": "http_activity.pri",
+          "display_name": "HTTP Activity: PRI"
+        },
+        {
+          "code": 400228,
+          "label": "http_activity.property_find",
+          "display_name": "HTTP Activity: Property Find"
+        },
+        {
+          "code": 400229,
+          "label": "http_activity.property_patch",
+          "display_name": "HTTP Activity: Property Patch"
+        },
+        {
+          "code": 400230,
+          "label": "http_activity.query",
+          "display_name": "HTTP Activity: Query"
+        },
+        {
+          "code": 400231,
+          "label": "http_activity.rebind",
+          "display_name": "HTTP Activity: Rebind"
+        },
+        {
+          "code": 400232,
+          "label": "http_activity.report",
+          "display_name": "HTTP Activity: Report"
+        },
+        {
+          "code": 400233,
+          "label": "http_activity.search",
+          "display_name": "HTTP Activity: Search"
+        },
+        {
+          "code": 400234,
+          "label": "http_activity.unbind",
+          "display_name": "HTTP Activity: Unbind"
+        },
+        {
+          "code": 400235,
+          "label": "http_activity.un_check_out",
+          "display_name": "HTTP Activity: Un-Check Out"
+        },
+        {
+          "code": 400236,
+          "label": "http_activity.unlink",
+          "display_name": "HTTP Activity: Unlink"
+        },
+        {
+          "code": 400237,
+          "label": "http_activity.unlock",
+          "display_name": "HTTP Activity: Unlock"
+        },
+        {
+          "code": 400238,
+          "label": "http_activity.update",
+          "display_name": "HTTP Activity: Update"
+        },
+        {
+          "code": 400239,
+          "label": "http_activity.update_redirect_reference",
+          "display_name": "HTTP Activity: Update Redirect Reference"
+        },
+        {
+          "code": 400240,
+          "label": "http_activity.version_control",
+          "display_name": "HTTP Activity: Version Control"
+        },
+        {
+          "code": 400299,
+          "label": "http_activity.other",
+          "display_name": "HTTP Activity: Other"
+        },
+        {
+          "code": 400300,
+          "label": "dns_activity.unknown",
+          "display_name": "DNS Activity: Unknown"
+        },
+        {
+          "code": 400301,
+          "label": "dns_activity.query",
+          "display_name": "DNS Activity: Query"
+        },
+        {
+          "code": 400302,
+          "label": "dns_activity.response",
+          "display_name": "DNS Activity: Response"
+        },
+        {
+          "code": 400306,
+          "label": "dns_activity.traffic",
+          "display_name": "DNS Activity: Traffic"
+        },
+        {
+          "code": 400399,
+          "label": "dns_activity.other",
+          "display_name": "DNS Activity: Other"
+        },
+        {
+          "code": 400400,
+          "label": "dhcp_activity.unknown",
+          "display_name": "DHCP Activity: Unknown"
+        },
+        {
+          "code": 400401,
+          "label": "dhcp_activity.discover",
+          "display_name": "DHCP Activity: Discover"
+        },
+        {
+          "code": 400402,
+          "label": "dhcp_activity.offer",
+          "display_name": "DHCP Activity: Offer"
+        },
+        {
+          "code": 400403,
+          "label": "dhcp_activity.request",
+          "display_name": "DHCP Activity: Request"
+        },
+        {
+          "code": 400404,
+          "label": "dhcp_activity.decline",
+          "display_name": "DHCP Activity: Decline"
+        },
+        {
+          "code": 400405,
+          "label": "dhcp_activity.ack",
+          "display_name": "DHCP Activity: Ack"
+        },
+        {
+          "code": 400406,
+          "label": "dhcp_activity.nak",
+          "display_name": "DHCP Activity: Nak"
+        },
+        {
+          "code": 400407,
+          "label": "dhcp_activity.release",
+          "display_name": "DHCP Activity: Release"
+        },
+        {
+          "code": 400408,
+          "label": "dhcp_activity.inform",
+          "display_name": "DHCP Activity: Inform"
+        },
+        {
+          "code": 400409,
+          "label": "dhcp_activity.expire",
+          "display_name": "DHCP Activity: Expire"
+        },
+        {
+          "code": 400499,
+          "label": "dhcp_activity.other",
+          "display_name": "DHCP Activity: Other"
+        },
+        {
+          "code": 400500,
+          "label": "rdp_activity.unknown",
+          "display_name": "RDP Activity: Unknown"
+        },
+        {
+          "code": 400501,
+          "label": "rdp_activity.initial_request",
+          "display_name": "RDP Activity: Initial Request"
+        },
+        {
+          "code": 400502,
+          "label": "rdp_activity.initial_response",
+          "display_name": "RDP Activity: Initial Response"
+        },
+        {
+          "code": 400503,
+          "label": "rdp_activity.connect_request",
+          "display_name": "RDP Activity: Connect Request"
+        },
+        {
+          "code": 400504,
+          "label": "rdp_activity.connect_response",
+          "display_name": "RDP Activity: Connect Response"
+        },
+        {
+          "code": 400505,
+          "label": "rdp_activity.tls_handshake",
+          "display_name": "RDP Activity: TLS Handshake"
+        },
+        {
+          "code": 400506,
+          "label": "rdp_activity.traffic",
+          "display_name": "RDP Activity: Traffic"
+        },
+        {
+          "code": 400507,
+          "label": "rdp_activity.disconnect",
+          "display_name": "RDP Activity: Disconnect"
+        },
+        {
+          "code": 400508,
+          "label": "rdp_activity.reconnect",
+          "display_name": "RDP Activity: Reconnect"
+        },
+        {
+          "code": 400599,
+          "label": "rdp_activity.other",
+          "display_name": "RDP Activity: Other"
+        },
+        {
+          "code": 400600,
+          "label": "smb_activity.unknown",
+          "display_name": "SMB Activity: Unknown"
+        },
+        {
+          "code": 400601,
+          "label": "smb_activity.file_supersede",
+          "display_name": "SMB Activity: File Supersede"
+        },
+        {
+          "code": 400602,
+          "label": "smb_activity.file_open",
+          "display_name": "SMB Activity: File Open"
+        },
+        {
+          "code": 400603,
+          "label": "smb_activity.file_create",
+          "display_name": "SMB Activity: File Create"
+        },
+        {
+          "code": 400604,
+          "label": "smb_activity.file_open_if",
+          "display_name": "SMB Activity: File Open If"
+        },
+        {
+          "code": 400605,
+          "label": "smb_activity.file_overwrite",
+          "display_name": "SMB Activity: File Overwrite"
+        },
+        {
+          "code": 400606,
+          "label": "smb_activity.file_overwrite_if",
+          "display_name": "SMB Activity: File Overwrite If"
+        },
+        {
+          "code": 400699,
+          "label": "smb_activity.other",
+          "display_name": "SMB Activity: Other"
+        },
+        {
+          "code": 400700,
+          "label": "ssh_activity.unknown",
+          "display_name": "SSH Activity: Unknown"
+        },
+        {
+          "code": 400701,
+          "label": "ssh_activity.open",
+          "display_name": "SSH Activity: Open"
+        },
+        {
+          "code": 400702,
+          "label": "ssh_activity.close",
+          "display_name": "SSH Activity: Close"
+        },
+        {
+          "code": 400703,
+          "label": "ssh_activity.reset",
+          "display_name": "SSH Activity: Reset"
+        },
+        {
+          "code": 400704,
+          "label": "ssh_activity.fail",
+          "display_name": "SSH Activity: Fail"
+        },
+        {
+          "code": 400705,
+          "label": "ssh_activity.refuse",
+          "display_name": "SSH Activity: Refuse"
+        },
+        {
+          "code": 400706,
+          "label": "ssh_activity.traffic",
+          "display_name": "SSH Activity: Traffic"
+        },
+        {
+          "code": 400707,
+          "label": "ssh_activity.listen",
+          "display_name": "SSH Activity: Listen"
+        },
+        {
+          "code": 400799,
+          "label": "ssh_activity.other",
+          "display_name": "SSH Activity: Other"
+        },
+        {
+          "code": 400800,
+          "label": "ftp_activity.unknown",
+          "display_name": "FTP Activity: Unknown"
+        },
+        {
+          "code": 400801,
+          "label": "ftp_activity.put",
+          "display_name": "FTP Activity: Put"
+        },
+        {
+          "code": 400802,
+          "label": "ftp_activity.get",
+          "display_name": "FTP Activity: Get"
+        },
+        {
+          "code": 400803,
+          "label": "ftp_activity.poll",
+          "display_name": "FTP Activity: Poll"
+        },
+        {
+          "code": 400804,
+          "label": "ftp_activity.delete",
+          "display_name": "FTP Activity: Delete"
+        },
+        {
+          "code": 400805,
+          "label": "ftp_activity.rename",
+          "display_name": "FTP Activity: Rename"
+        },
+        {
+          "code": 400806,
+          "label": "ftp_activity.list",
+          "display_name": "FTP Activity: List"
+        },
+        {
+          "code": 400899,
+          "label": "ftp_activity.other",
+          "display_name": "FTP Activity: Other"
+        },
+        {
+          "code": 400900,
+          "label": "email_activity.unknown",
+          "display_name": "Email Activity: Unknown"
+        },
+        {
+          "code": 400901,
+          "label": "email_activity.send",
+          "display_name": "Email Activity: Send"
+        },
+        {
+          "code": 400902,
+          "label": "email_activity.receive",
+          "display_name": "Email Activity: Receive"
+        },
+        {
+          "code": 400903,
+          "label": "email_activity.scan",
+          "display_name": "Email Activity: Scan"
+        },
+        {
+          "code": 400904,
+          "label": "email_activity.trace",
+          "display_name": "Email Activity: Trace"
+        },
+        {
+          "code": 400905,
+          "label": "email_activity.mta_relay",
+          "display_name": "Email Activity: MTA Relay"
+        },
+        {
+          "code": 400999,
+          "label": "email_activity.other",
+          "display_name": "Email Activity: Other"
+        },
+        {
+          "code": 401300,
+          "label": "ntp_activity.unknown",
+          "display_name": "NTP Activity: Unknown"
+        },
+        {
+          "code": 401301,
+          "label": "ntp_activity.symmetric_active_exchange",
+          "display_name": "NTP Activity: Symmetric Active Exchange"
+        },
+        {
+          "code": 401302,
+          "label": "ntp_activity.symmetric_passive_response",
+          "display_name": "NTP Activity: Symmetric Passive Response"
+        },
+        {
+          "code": 401303,
+          "label": "ntp_activity.client_synchronization",
+          "display_name": "NTP Activity: Client Synchronization"
+        },
+        {
+          "code": 401304,
+          "label": "ntp_activity.server_response",
+          "display_name": "NTP Activity: Server Response"
+        },
+        {
+          "code": 401305,
+          "label": "ntp_activity.broadcast",
+          "display_name": "NTP Activity: Broadcast"
+        },
+        {
+          "code": 401306,
+          "label": "ntp_activity.control",
+          "display_name": "NTP Activity: Control"
+        },
+        {
+          "code": 401307,
+          "label": "ntp_activity.private_use_case",
+          "display_name": "NTP Activity: Private Use Case"
+        },
+        {
+          "code": 401399,
+          "label": "ntp_activity.other",
+          "display_name": "NTP Activity: Other"
+        },
+        {
+          "code": 401400,
+          "label": "tunnel_activity.unknown",
+          "display_name": "Tunnel Activity: Unknown"
+        },
+        {
+          "code": 401401,
+          "label": "tunnel_activity.open",
+          "display_name": "Tunnel Activity: Open"
+        },
+        {
+          "code": 401402,
+          "label": "tunnel_activity.close",
+          "display_name": "Tunnel Activity: Close"
+        },
+        {
+          "code": 401403,
+          "label": "tunnel_activity.renew",
+          "display_name": "Tunnel Activity: Renew"
+        },
+        {
+          "code": 401499,
+          "label": "tunnel_activity.other",
+          "display_name": "Tunnel Activity: Other"
+        },
+        {
+          "code": 401500,
+          "label": "dns_zone_transfer_activity.unknown",
+          "display_name": "DNS Zone Transfer Activity: Unknown"
+        },
+        {
+          "code": 401501,
+          "label": "dns_zone_transfer_activity.transfer_request",
+          "display_name": "DNS Zone Transfer Activity: Transfer Request"
+        },
+        {
+          "code": 401502,
+          "label": "dns_zone_transfer_activity.transfer_response",
+          "display_name": "DNS Zone Transfer Activity: Transfer Response"
+        },
+        {
+          "code": 401503,
+          "label": "dns_zone_transfer_activity.notify",
+          "display_name": "DNS Zone Transfer Activity: Notify"
+        },
+        {
+          "code": 401504,
+          "label": "dns_zone_transfer_activity.transfer",
+          "display_name": "DNS Zone Transfer Activity: Transfer"
+        },
+        {
+          "code": 401599,
+          "label": "dns_zone_transfer_activity.other",
+          "display_name": "DNS Zone Transfer Activity: Other"
+        },
+        {
+          "code": 500100,
+          "label": "inventory_info.unknown",
+          "display_name": "Device Inventory Info: Unknown"
+        },
+        {
+          "code": 500101,
+          "label": "inventory_info.log",
+          "display_name": "Device Inventory Info: Log"
+        },
+        {
+          "code": 500102,
+          "label": "inventory_info.collect",
+          "display_name": "Device Inventory Info: Collect"
+        },
+        {
+          "code": 500199,
+          "label": "inventory_info.other",
+          "display_name": "Device Inventory Info: Other"
+        },
+        {
+          "code": 500300,
+          "label": "user_inventory.unknown",
+          "display_name": "User Inventory Info: Unknown"
+        },
+        {
+          "code": 500301,
+          "label": "user_inventory.log",
+          "display_name": "User Inventory Info: Log"
+        },
+        {
+          "code": 500302,
+          "label": "user_inventory.collect",
+          "display_name": "User Inventory Info: Collect"
+        },
+        {
+          "code": 500399,
+          "label": "user_inventory.other",
+          "display_name": "User Inventory Info: Other"
+        },
+        {
+          "code": 500400,
+          "label": "patch_state.unknown",
+          "display_name": "Operating System Patch State: Unknown"
+        },
+        {
+          "code": 500401,
+          "label": "patch_state.log",
+          "display_name": "Operating System Patch State: Log"
+        },
+        {
+          "code": 500402,
+          "label": "patch_state.collect",
+          "display_name": "Operating System Patch State: Collect"
+        },
+        {
+          "code": 500499,
+          "label": "patch_state.other",
+          "display_name": "Operating System Patch State: Other"
+        },
+        {
+          "code": 501900,
+          "label": "device_config_state_change.unknown",
+          "display_name": "Device Config State Change: Unknown"
+        },
+        {
+          "code": 501901,
+          "label": "device_config_state_change.log",
+          "display_name": "Device Config State Change: Log"
+        },
+        {
+          "code": 501902,
+          "label": "device_config_state_change.collect",
+          "display_name": "Device Config State Change: Collect"
+        },
+        {
+          "code": 501999,
+          "label": "device_config_state_change.other",
+          "display_name": "Device Config State Change: Other"
+        },
+        {
+          "code": 502000,
+          "label": "software_info.unknown",
+          "display_name": "Software Inventory Info: Unknown"
+        },
+        {
+          "code": 502001,
+          "label": "software_info.log",
+          "display_name": "Software Inventory Info: Log"
+        },
+        {
+          "code": 502002,
+          "label": "software_info.collect",
+          "display_name": "Software Inventory Info: Collect"
+        },
+        {
+          "code": 502099,
+          "label": "software_info.other",
+          "display_name": "Software Inventory Info: Other"
+        },
+        {
+          "code": 502100,
+          "label": "osint_inventory_info.unknown",
+          "display_name": "OSINT Inventory Info: Unknown"
+        },
+        {
+          "code": 502101,
+          "label": "osint_inventory_info.log",
+          "display_name": "OSINT Inventory Info: Log"
+        },
+        {
+          "code": 502102,
+          "label": "osint_inventory_info.collect",
+          "display_name": "OSINT Inventory Info: Collect"
+        },
+        {
+          "code": 502199,
+          "label": "osint_inventory_info.other",
+          "display_name": "OSINT Inventory Info: Other"
+        },
+        {
+          "code": 502300,
+          "label": "cloud_resources_inventory_info.unknown",
+          "display_name": "Cloud Resources Inventory Info: Unknown"
+        },
+        {
+          "code": 502301,
+          "label": "cloud_resources_inventory_info.log",
+          "display_name": "Cloud Resources Inventory Info: Log"
+        },
+        {
+          "code": 502302,
+          "label": "cloud_resources_inventory_info.collect",
+          "display_name": "Cloud Resources Inventory Info: Collect"
+        },
+        {
+          "code": 502399,
+          "label": "cloud_resources_inventory_info.other",
+          "display_name": "Cloud Resources Inventory Info: Other"
+        },
+        {
+          "code": 504000,
+          "label": "evidence_info.unknown",
+          "display_name": "Live Evidence Info: Unknown"
+        },
+        {
+          "code": 504001,
+          "label": "evidence_info.query",
+          "display_name": "Live Evidence Info: Query"
+        },
+        {
+          "code": 504099,
+          "label": "evidence_info.other",
+          "display_name": "Live Evidence Info: Other"
+        },
+        {
+          "code": 599900,
+          "label": "device_metrics.unknown",
+          "display_name": "Device Metrics (provisional): Unknown"
+        },
+        {
+          "code": 599901,
+          "label": "device_metrics.report",
+          "display_name": "Device Metrics (provisional): Report"
+        },
+        {
+          "code": 599999,
+          "label": "device_metrics.other",
+          "display_name": "Device Metrics (provisional): Other"
+        },
+        {
+          "code": 600100,
+          "label": "web_resources_activity.unknown",
+          "display_name": "Web Resources Activity: Unknown"
+        },
+        {
+          "code": 600101,
+          "label": "web_resources_activity.create",
+          "display_name": "Web Resources Activity: Create"
+        },
+        {
+          "code": 600102,
+          "label": "web_resources_activity.read",
+          "display_name": "Web Resources Activity: Read"
+        },
+        {
+          "code": 600103,
+          "label": "web_resources_activity.update",
+          "display_name": "Web Resources Activity: Update"
+        },
+        {
+          "code": 600104,
+          "label": "web_resources_activity.delete",
+          "display_name": "Web Resources Activity: Delete"
+        },
+        {
+          "code": 600105,
+          "label": "web_resources_activity.search",
+          "display_name": "Web Resources Activity: Search"
+        },
+        {
+          "code": 600106,
+          "label": "web_resources_activity.import",
+          "display_name": "Web Resources Activity: Import"
+        },
+        {
+          "code": 600107,
+          "label": "web_resources_activity.export",
+          "display_name": "Web Resources Activity: Export"
+        },
+        {
+          "code": 600108,
+          "label": "web_resources_activity.share",
+          "display_name": "Web Resources Activity: Share"
+        },
+        {
+          "code": 600199,
+          "label": "web_resources_activity.other",
+          "display_name": "Web Resources Activity: Other"
+        },
+        {
+          "code": 600200,
+          "label": "application_lifecycle.unknown",
+          "display_name": "Application Lifecycle: Unknown"
+        },
+        {
+          "code": 600201,
+          "label": "application_lifecycle.install",
+          "display_name": "Application Lifecycle: Install"
+        },
+        {
+          "code": 600202,
+          "label": "application_lifecycle.remove",
+          "display_name": "Application Lifecycle: Remove"
+        },
+        {
+          "code": 600203,
+          "label": "application_lifecycle.start",
+          "display_name": "Application Lifecycle: Start"
+        },
+        {
+          "code": 600204,
+          "label": "application_lifecycle.stop",
+          "display_name": "Application Lifecycle: Stop"
+        },
+        {
+          "code": 600205,
+          "label": "application_lifecycle.restart",
+          "display_name": "Application Lifecycle: Restart"
+        },
+        {
+          "code": 600206,
+          "label": "application_lifecycle.enable",
+          "display_name": "Application Lifecycle: Enable"
+        },
+        {
+          "code": 600207,
+          "label": "application_lifecycle.disable",
+          "display_name": "Application Lifecycle: Disable"
+        },
+        {
+          "code": 600208,
+          "label": "application_lifecycle.update",
+          "display_name": "Application Lifecycle: Update"
+        },
+        {
+          "code": 600299,
+          "label": "application_lifecycle.other",
+          "display_name": "Application Lifecycle: Other"
+        },
+        {
+          "code": 600300,
+          "label": "api_activity.unknown",
+          "display_name": "API Activity: Unknown"
+        },
+        {
+          "code": 600301,
+          "label": "api_activity.create",
+          "display_name": "API Activity: Create"
+        },
+        {
+          "code": 600302,
+          "label": "api_activity.read",
+          "display_name": "API Activity: Read"
+        },
+        {
+          "code": 600303,
+          "label": "api_activity.update",
+          "display_name": "API Activity: Update"
+        },
+        {
+          "code": 600304,
+          "label": "api_activity.delete",
+          "display_name": "API Activity: Delete"
+        },
+        {
+          "code": 600305,
+          "label": "api_activity.list",
+          "display_name": "API Activity: List"
+        },
+        {
+          "code": 600399,
+          "label": "api_activity.other",
+          "display_name": "API Activity: Other"
+        },
+        {
+          "code": 600500,
+          "label": "datastore_activity.unknown",
+          "display_name": "Datastore Activity: Unknown"
+        },
+        {
+          "code": 600501,
+          "label": "datastore_activity.read",
+          "display_name": "Datastore Activity: Read"
+        },
+        {
+          "code": 600502,
+          "label": "datastore_activity.update",
+          "display_name": "Datastore Activity: Update"
+        },
+        {
+          "code": 600503,
+          "label": "datastore_activity.connect",
+          "display_name": "Datastore Activity: Connect"
+        },
+        {
+          "code": 600504,
+          "label": "datastore_activity.query",
+          "display_name": "Datastore Activity: Query"
+        },
+        {
+          "code": 600505,
+          "label": "datastore_activity.write",
+          "display_name": "Datastore Activity: Write"
+        },
+        {
+          "code": 600506,
+          "label": "datastore_activity.create",
+          "display_name": "Datastore Activity: Create"
+        },
+        {
+          "code": 600507,
+          "label": "datastore_activity.delete",
+          "display_name": "Datastore Activity: Delete"
+        },
+        {
+          "code": 600508,
+          "label": "datastore_activity.list",
+          "display_name": "Datastore Activity: List"
+        },
+        {
+          "code": 600509,
+          "label": "datastore_activity.encrypt",
+          "display_name": "Datastore Activity: Encrypt"
+        },
+        {
+          "code": 600510,
+          "label": "datastore_activity.decrypt",
+          "display_name": "Datastore Activity: Decrypt"
+        },
+        {
+          "code": 600599,
+          "label": "datastore_activity.other",
+          "display_name": "Datastore Activity: Other"
+        },
+        {
+          "code": 600600,
+          "label": "file_hosting.unknown",
+          "display_name": "File Hosting Activity: Unknown"
+        },
+        {
+          "code": 600601,
+          "label": "file_hosting.upload",
+          "display_name": "File Hosting Activity: Upload"
+        },
+        {
+          "code": 600602,
+          "label": "file_hosting.download",
+          "display_name": "File Hosting Activity: Download"
+        },
+        {
+          "code": 600603,
+          "label": "file_hosting.update",
+          "display_name": "File Hosting Activity: Update"
+        },
+        {
+          "code": 600604,
+          "label": "file_hosting.delete",
+          "display_name": "File Hosting Activity: Delete"
+        },
+        {
+          "code": 600605,
+          "label": "file_hosting.rename",
+          "display_name": "File Hosting Activity: Rename"
+        },
+        {
+          "code": 600606,
+          "label": "file_hosting.copy",
+          "display_name": "File Hosting Activity: Copy"
+        },
+        {
+          "code": 600607,
+          "label": "file_hosting.move",
+          "display_name": "File Hosting Activity: Move"
+        },
+        {
+          "code": 600608,
+          "label": "file_hosting.restore",
+          "display_name": "File Hosting Activity: Restore"
+        },
+        {
+          "code": 600609,
+          "label": "file_hosting.preview",
+          "display_name": "File Hosting Activity: Preview"
+        },
+        {
+          "code": 600610,
+          "label": "file_hosting.lock",
+          "display_name": "File Hosting Activity: Lock"
+        },
+        {
+          "code": 600611,
+          "label": "file_hosting.unlock",
+          "display_name": "File Hosting Activity: Unlock"
+        },
+        {
+          "code": 600612,
+          "label": "file_hosting.share",
+          "display_name": "File Hosting Activity: Share"
+        },
+        {
+          "code": 600613,
+          "label": "file_hosting.unshare",
+          "display_name": "File Hosting Activity: Unshare"
+        },
+        {
+          "code": 600614,
+          "label": "file_hosting.open",
+          "display_name": "File Hosting Activity: Open"
+        },
+        {
+          "code": 600615,
+          "label": "file_hosting.sync",
+          "display_name": "File Hosting Activity: Sync"
+        },
+        {
+          "code": 600616,
+          "label": "file_hosting.unsync",
+          "display_name": "File Hosting Activity: Unsync"
+        },
+        {
+          "code": 600617,
+          "label": "file_hosting.access_check",
+          "display_name": "File Hosting Activity: Access Check"
+        },
+        {
+          "code": 600699,
+          "label": "file_hosting.other",
+          "display_name": "File Hosting Activity: Other"
+        },
+        {
+          "code": 600700,
+          "label": "scan_activity.unknown",
+          "display_name": "Scan Activity: Unknown"
+        },
+        {
+          "code": 600701,
+          "label": "scan_activity.started",
+          "display_name": "Scan Activity: Started"
+        },
+        {
+          "code": 600702,
+          "label": "scan_activity.completed",
+          "display_name": "Scan Activity: Completed"
+        },
+        {
+          "code": 600703,
+          "label": "scan_activity.cancelled",
+          "display_name": "Scan Activity: Cancelled"
+        },
+        {
+          "code": 600704,
+          "label": "scan_activity.duration_violation",
+          "display_name": "Scan Activity: Duration Violation"
+        },
+        {
+          "code": 600705,
+          "label": "scan_activity.pause_violation",
+          "display_name": "Scan Activity: Pause Violation"
+        },
+        {
+          "code": 600706,
+          "label": "scan_activity.error",
+          "display_name": "Scan Activity: Error"
+        },
+        {
+          "code": 600707,
+          "label": "scan_activity.paused",
+          "display_name": "Scan Activity: Paused"
+        },
+        {
+          "code": 600708,
+          "label": "scan_activity.resumed",
+          "display_name": "Scan Activity: Resumed"
+        },
+        {
+          "code": 600709,
+          "label": "scan_activity.restarted",
+          "display_name": "Scan Activity: Restarted"
+        },
+        {
+          "code": 600710,
+          "label": "scan_activity.delayed",
+          "display_name": "Scan Activity: Delayed"
+        },
+        {
+          "code": 600799,
+          "label": "scan_activity.other",
+          "display_name": "Scan Activity: Other"
+        },
+        {
+          "code": 600800,
+          "label": "application_error.unknown",
+          "display_name": "Application Error: Unknown"
+        },
+        {
+          "code": 600801,
+          "label": "application_error.general_error",
+          "display_name": "Application Error: General Error"
+        },
+        {
+          "code": 600802,
+          "label": "application_error.translation_error",
+          "display_name": "Application Error: Translation Error"
+        },
+        {
+          "code": 600899,
+          "label": "application_error.other",
+          "display_name": "Application Error: Other"
+        },
+        {
+          "code": 700100,
+          "label": "remediation_activity.unknown",
+          "display_name": "Remediation Activity: Unknown"
+        },
+        {
+          "code": 700101,
+          "label": "remediation_activity.isolate",
+          "display_name": "Remediation Activity: Isolate"
+        },
+        {
+          "code": 700102,
+          "label": "remediation_activity.evict",
+          "display_name": "Remediation Activity: Evict"
+        },
+        {
+          "code": 700103,
+          "label": "remediation_activity.restore",
+          "display_name": "Remediation Activity: Restore"
+        },
+        {
+          "code": 700104,
+          "label": "remediation_activity.harden",
+          "display_name": "Remediation Activity: Harden"
+        },
+        {
+          "code": 700105,
+          "label": "remediation_activity.detect",
+          "display_name": "Remediation Activity: Detect"
+        },
+        {
+          "code": 700106,
+          "label": "remediation_activity.deceive",
+          "display_name": "Remediation Activity: Deceive"
+        },
+        {
+          "code": 700199,
+          "label": "remediation_activity.other",
+          "display_name": "Remediation Activity: Other"
+        },
+        {
+          "code": 700200,
+          "label": "file_remediation_activity.unknown",
+          "display_name": "File Remediation Activity: Unknown"
+        },
+        {
+          "code": 700201,
+          "label": "file_remediation_activity.isolate",
+          "display_name": "File Remediation Activity: Isolate"
+        },
+        {
+          "code": 700202,
+          "label": "file_remediation_activity.evict",
+          "display_name": "File Remediation Activity: Evict"
+        },
+        {
+          "code": 700203,
+          "label": "file_remediation_activity.restore",
+          "display_name": "File Remediation Activity: Restore"
+        },
+        {
+          "code": 700204,
+          "label": "file_remediation_activity.harden",
+          "display_name": "File Remediation Activity: Harden"
+        },
+        {
+          "code": 700205,
+          "label": "file_remediation_activity.detect",
+          "display_name": "File Remediation Activity: Detect"
+        },
+        {
+          "code": 700206,
+          "label": "file_remediation_activity.deceive",
+          "display_name": "File Remediation Activity: Deceive"
+        },
+        {
+          "code": 700299,
+          "label": "file_remediation_activity.other",
+          "display_name": "File Remediation Activity: Other"
+        },
+        {
+          "code": 700300,
+          "label": "process_remediation_activity.unknown",
+          "display_name": "Process Remediation Activity: Unknown"
+        },
+        {
+          "code": 700301,
+          "label": "process_remediation_activity.isolate",
+          "display_name": "Process Remediation Activity: Isolate"
+        },
+        {
+          "code": 700302,
+          "label": "process_remediation_activity.evict",
+          "display_name": "Process Remediation Activity: Evict"
+        },
+        {
+          "code": 700303,
+          "label": "process_remediation_activity.restore",
+          "display_name": "Process Remediation Activity: Restore"
+        },
+        {
+          "code": 700304,
+          "label": "process_remediation_activity.harden",
+          "display_name": "Process Remediation Activity: Harden"
+        },
+        {
+          "code": 700305,
+          "label": "process_remediation_activity.detect",
+          "display_name": "Process Remediation Activity: Detect"
+        },
+        {
+          "code": 700306,
+          "label": "process_remediation_activity.deceive",
+          "display_name": "Process Remediation Activity: Deceive"
+        },
+        {
+          "code": 700399,
+          "label": "process_remediation_activity.other",
+          "display_name": "Process Remediation Activity: Other"
+        },
+        {
+          "code": 700400,
+          "label": "network_remediation_activity.unknown",
+          "display_name": "Network Remediation Activity: Unknown"
+        },
+        {
+          "code": 700401,
+          "label": "network_remediation_activity.isolate",
+          "display_name": "Network Remediation Activity: Isolate"
+        },
+        {
+          "code": 700402,
+          "label": "network_remediation_activity.evict",
+          "display_name": "Network Remediation Activity: Evict"
+        },
+        {
+          "code": 700403,
+          "label": "network_remediation_activity.restore",
+          "display_name": "Network Remediation Activity: Restore"
+        },
+        {
+          "code": 700404,
+          "label": "network_remediation_activity.harden",
+          "display_name": "Network Remediation Activity: Harden"
+        },
+        {
+          "code": 700405,
+          "label": "network_remediation_activity.detect",
+          "display_name": "Network Remediation Activity: Detect"
+        },
+        {
+          "code": 700406,
+          "label": "network_remediation_activity.deceive",
+          "display_name": "Network Remediation Activity: Deceive"
+        },
+        {
+          "code": 700499,
+          "label": "network_remediation_activity.other",
+          "display_name": "Network Remediation Activity: Other"
+        },
+        {
+          "code": 800100,
+          "label": "drone_flights_activity.unknown",
+          "display_name": "Drone Flights Activity: Unknown"
+        },
+        {
+          "code": 800101,
+          "label": "drone_flights_activity.capture",
+          "display_name": "Drone Flights Activity: Capture"
+        },
+        {
+          "code": 800102,
+          "label": "drone_flights_activity.record",
+          "display_name": "Drone Flights Activity: Record"
+        },
+        {
+          "code": 800199,
+          "label": "drone_flights_activity.other",
+          "display_name": "Drone Flights Activity: Other"
+        },
+        {
+          "code": 800200,
+          "label": "airborne_broadcast_activity.unknown",
+          "display_name": "Airborne Broadcast Activity: Unknown"
+        },
+        {
+          "code": 800201,
+          "label": "airborne_broadcast_activity.capture",
+          "display_name": "Airborne Broadcast Activity: Capture"
+        },
+        {
+          "code": 800202,
+          "label": "airborne_broadcast_activity.record",
+          "display_name": "Airborne Broadcast Activity: Record"
+        },
+        {
+          "code": 800299,
+          "label": "airborne_broadcast_activity.other",
+          "display_name": "Airborne Broadcast Activity: Other"
+        }
+      ]
+    },
+    {
+      "name": "status_id",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 결과 상태 (기본 값 집합)",
+      "entries": [
+        {
+          "code": 0,
+          "label": "unknown",
+          "display_name": "Unknown"
+        },
+        {
+          "code": 1,
+          "label": "success",
+          "display_name": "Success"
+        },
+        {
+          "code": 2,
+          "label": "failure",
+          "display_name": "Failure"
+        },
+        {
+          "code": 99,
+          "label": "other",
+          "display_name": "Other"
+        }
+      ]
+    },
+    {
+      "name": "action_id",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 조치",
+      "entries": [
+        {
+          "code": 0,
+          "label": "unknown",
+          "display_name": "Unknown"
+        },
+        {
+          "code": 1,
+          "label": "allowed",
+          "display_name": "Allowed"
+        },
+        {
+          "code": 2,
+          "label": "denied",
+          "display_name": "Denied"
+        },
+        {
+          "code": 3,
+          "label": "observed",
+          "display_name": "Observed"
+        },
+        {
+          "code": 4,
+          "label": "modified",
+          "display_name": "Modified"
+        },
+        {
+          "code": 99,
+          "label": "other",
+          "display_name": "Other"
+        }
+      ]
+    },
+    {
+      "name": "disposition_id",
+      "version": 2,
+      "key_type": "int64",
+      "description": "OCSF 처리 결과",
+      "entries": [
+        {
+          "code": 0,
+          "label": "unknown",
+          "display_name": "Unknown"
+        },
+        {
+          "code": 1,
+          "label": "allowed",
+          "display_name": "Allowed"
+        },
+        {
+          "code": 2,
+          "label": "blocked",
+          "display_name": "Blocked"
+        },
+        {
+          "code": 3,
+          "label": "quarantined",
+          "display_name": "Quarantined"
+        },
+        {
+          "code": 4,
+          "label": "isolated",
+          "display_name": "Isolated"
+        },
+        {
+          "code": 5,
+          "label": "deleted",
+          "display_name": "Deleted"
+        },
+        {
+          "code": 6,
+          "label": "dropped",
+          "display_name": "Dropped"
+        },
+        {
+          "code": 7,
+          "label": "custom_action",
+          "display_name": "Custom Action"
+        },
+        {
+          "code": 8,
+          "label": "approved",
+          "display_name": "Approved"
+        },
+        {
+          "code": 9,
+          "label": "restored",
+          "display_name": "Restored"
+        },
+        {
+          "code": 10,
+          "label": "exonerated",
+          "display_name": "Exonerated"
+        },
+        {
+          "code": 11,
+          "label": "corrected",
+          "display_name": "Corrected"
+        },
+        {
+          "code": 12,
+          "label": "partially_corrected",
+          "display_name": "Partially Corrected"
+        },
+        {
+          "code": 13,
+          "label": "uncorrected",
+          "display_name": "Uncorrected"
+        },
+        {
+          "code": 14,
+          "label": "delayed",
+          "display_name": "Delayed"
+        },
+        {
+          "code": 15,
+          "label": "detected",
+          "display_name": "Detected"
+        },
+        {
+          "code": 16,
+          "label": "no_action",
+          "display_name": "No Action"
+        },
+        {
+          "code": 17,
+          "label": "logged",
+          "display_name": "Logged"
+        },
+        {
+          "code": 18,
+          "label": "tagged",
+          "display_name": "Tagged"
+        },
+        {
+          "code": 19,
+          "label": "alert",
+          "display_name": "Alert"
+        },
+        {
+          "code": 20,
+          "label": "count",
+          "display_name": "Count"
+        },
+        {
+          "code": 21,
+          "label": "reset",
+          "display_name": "Reset"
+        },
+        {
+          "code": 22,
+          "label": "captcha",
+          "display_name": "Captcha"
+        },
+        {
+          "code": 23,
+          "label": "challenge",
+          "display_name": "Challenge"
+        },
+        {
+          "code": 24,
+          "label": "access_revoked",
+          "display_name": "Access Revoked"
+        },
+        {
+          "code": 25,
+          "label": "rejected",
+          "display_name": "Rejected"
+        },
+        {
+          "code": 26,
+          "label": "unauthorized",
+          "display_name": "Unauthorized"
+        },
+        {
+          "code": 27,
+          "label": "error",
+          "display_name": "Error"
+        },
+        {
+          "code": 99,
+          "label": "other",
+          "display_name": "Other"
         }
       ]
     }

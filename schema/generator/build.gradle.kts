@@ -41,3 +41,21 @@ tasks.withType<Test>().configureEach {
     // (schema/generator/src/test/java/.../GoldenTest.java 참고).
     systemProperty("clips.writeGolden", providers.systemProperty("clips.writeGolden").getOrElse("false"))
 }
+
+// OCSF 사전 스냅샷을 다시 만든다(작업 A6). 빌드·generate는 이 작업을 부르지 않는다 — 빌드는 오프라인이다.
+// OCSF 버전을 올릴 때만 사람이 받은 ocsf-schema 저장소를 가리켜 돌린다 (schema/README.md §12).
+// 예: ./gradlew :schema:generator:ocsfSnapshot -PocsfDir=/tmp/ocsf-schema -PocsfTag=v1.10.0 -PocsfCommit=<sha>
+tasks.register<JavaExec>("ocsfSnapshot") {
+    group = "build"
+    description = "받아 둔 OCSF 스키마 저장소에서 schema/ocsf/<버전>/snapshot.json을 만든다"
+    mainClass.set("dev.clipsplatform.schema.OcsfSnapshotBuilder")
+    classpath = sourceSets["main"].runtimeClasspath
+    val ocsfDir = providers.gradleProperty("ocsfDir")
+    val ocsfTag = providers.gradleProperty("ocsfTag")
+    val ocsfCommit = providers.gradleProperty("ocsfCommit")
+    val ocsfOut = providers.gradleProperty("ocsfOut")
+        .orElse(schemaDir.file("ocsf/1.10.0/snapshot.json").asFile.absolutePath)
+    argumentProviders.add(CommandLineArgumentProvider {
+        listOf(ocsfDir.get(), ocsfOut.get(), ocsfTag.get(), ocsfCommit.get())
+    })
+}
