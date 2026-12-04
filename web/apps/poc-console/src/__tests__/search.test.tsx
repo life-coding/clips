@@ -12,6 +12,7 @@ import { SearchPage } from '../pages/SearchPage.tsx';
 import { readContext, writeContext } from '../context/console-context.ts';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { resultRowClass } from '../search/ResultTable.tsx';
+import { hashQuery, parseState } from '../search/state.ts';
 
 interface Recorded {
   readonly method: string;
@@ -256,11 +257,45 @@ const statsOf = (kind: string): Recorded[] =>
   requests.filter((r) => r.path === '/api/v1/stats/query' && aggregationOf(r.body)['kind'] === kind);
 const lastDsl = (): string => String(searches().at(-1)?.body?.['dsl'] ?? '');
 
+/** 질의 막대 맨 앞의 범위 고르기 팝오버를 연다(J8). 이미 열려 있으면 그대로 둔다. */
+async function openScope(): Promise<void> {
+  const picker = screen.getByRole('button', { name: /^범위:/ });
+  if (picker.getAttribute('aria-expanded') !== 'true') {
+    await act(async () => {
+      picker.click();
+    });
+  }
+  // 사전이 와야 범위 트리가 그려진다.
+  await waitFor(() => expect(screen.getByRole('button', { name: /방화벽/ })).toBeTruthy());
+}
+
+/** 접힌 필드 묶음(빈 필드·메타 필드)을 모두 편다. */
+async function expandAllGroups(): Promise<void> {
+  await act(async () => {
+    for (const toggle of document.querySelectorAll<HTMLButtonElement>('.disc-fieldgroup__toggle[aria-expanded="false"]')) {
+      toggle.click();
+    }
+  });
+}
+
+/** 필터 알약을 눌러 동작 메뉴를 열고 그 안의 동작을 누른다. */
+async function pillAction(chips: HTMLElement, pill: string, action: string): Promise<void> {
+  await act(async () => {
+    within(chips).getByRole('button', { name: `${pill} 메뉴` }).click();
+  });
+  await act(async () => {
+    within(chips).getByRole('button', { name: `${pill} ${action}` }).click();
+  });
+}
+
 async function openPage(): Promise<void> {
   render(<SearchPage />);
   await waitFor(() => expect(screen.getByText('엔진 ClickHouse')).toBeTruthy());
-  // 사전이 와야 범위·라벨이 그려진다.
-  await waitFor(() => expect(screen.getByRole('button', { name: /방화벽/ })).toBeTruthy());
+  await openScope();
+  // 범위 팝오버를 닫아 둔다(테스트마다 필요할 때 다시 연다).
+  await act(async () => {
+    screen.getByRole('button', { name: /^범위:/ }).click();
+  });
 }
 
 beforeEach(() => {
@@ -364,9 +399,17 @@ describe('검색 화면 — 기본 동작 (J1에서 이어진 것)', () => {
     mockApi();
     await openPage();
     await act(async () => {
+      screen.getByRole('button', { name: '예제 질의' }).click();
+    });
+    await act(async () => {
       screen.getByRole('button', { name: /^Q12 session-trace$/ }).click();
     });
     await waitFor(() => expect(searches().at(-1)?.body?.['ir']).toBeDefined());
+    // 고르면 메뉴가 닫힌다. 다시 열면 다른 예제도 그대로 있다.
+    expect(screen.getByText('q12-session-trace')).toBeTruthy();
+    await act(async () => {
+      screen.getByRole('button', { name: '예제 질의' }).click();
+    });
     expect(screen.getByRole('button', { name: /^Q1 recent-logs$/ })).toBeTruthy();
   });
 });
@@ -376,7 +419,8 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     mockApi();
     await openPage();
 
-    // ① 범위: 장비 유형 칩 옆 건수(현재 기간), 모듈 트리에서 IPS 모듈을 고른다.
+    // ① 범위: 질의 막대 맨 앞 범위 팝오버. 장비 유형 칩 옆 건수(현재 기간), 모듈 트리에서 IPS 모듈을 고른다.
+    await openScope();
     expect(screen.getByRole('button', { name: /방화벽/ }).textContent).toContain('1,200');
     await act(async () => {
       screen.getByRole('button', { name: 'threat 펼치기' }).click();
@@ -393,9 +437,10 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
       ),
     ).toBe(true);
 
-    // ② 필드 패널: 모듈 하나라 카테고리·장비 고유 그룹이 생기고, 설명이 툴팁이다.
-    await waitFor(() => expect(screen.getByRole('button', { name: /▸ 장비 고유/ })).toBeTruthy());
-    expect(screen.getByRole('button', { name: /▸ 카테고리/ })).toBeTruthy();
+    // ② 필드 목록: 모듈 하나라 카테고리·장비 고유 필드가 목록에 들어오고, 설명이 툴팁이다.
+    await expandAllGroups();
+    await waitFor(() => expect(screen.getAllByRole('button', { name: 'ips_rule_no' }).length).toBeGreaterThan(0));
+    expect(screen.getAllByRole('button', { name: 'signature' }).length).toBeGreaterThan(0);
     const severityField = screen.getAllByRole('button', { name: 'severity' })[0] as HTMLElement;
     expect(severityField.title).toContain('위험도');
 
@@ -414,14 +459,10 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     });
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201" AND severity = "4"'));
     const chips = screen.getByLabelText('조건 칩');
-    expect(within(chips).getByText('severity = high')).toBeTruthy();
-    await act(async () => {
-      within(chips).getByRole('button', { name: 'severity = high 제외로 뒤집기' }).click();
-    });
+    expect(within(chips).getByText('severity: high')).toBeTruthy();
+    await pillAction(chips, 'severity: high', '제외로 뒤집기');
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201" AND NOT severity = "4"'));
-    await act(async () => {
-      within(chips).getByRole('button', { name: '¬ severity = high 끄기' }).click();
-    });
+    await pillAction(chips, 'NOT severity: high', '끄기');
     await waitFor(() => expect(lastDsl()).toBe('module_id = "2201"'));
 
     // ⑤ 히스토그램: 프리셋 분할(severity), 빈 버킷은 0으로 채워 막대가 기간 전체에 있다.
@@ -456,6 +497,7 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
   it('상태를 URL에 담고, 그 URL로 열면 같은 상태로 검색한다', async () => {
     mockApi();
     await openPage();
+    await openScope();
     await act(async () => {
       screen.getByRole('button', { name: /방화벽/ }).click();
     });
@@ -486,9 +528,6 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     );
     await openPage();
     await act(async () => {
-      screen.getByRole('button', { name: /▸ 공통/ }).click();
-    });
-    await act(async () => {
       (screen.getAllByRole('button', { name: 'src_ip' })[0] as HTMLElement).click();
     });
     await waitFor(() => expect(screen.getByText('범위나 기간을 좁히세요.')).toBeTruthy());
@@ -497,18 +536,18 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
   it('aggregatable=false 필드는 집계를 요청하지 않고 이유를 보여준다', async () => {
     mockApi();
     await openPage();
+    await openScope();
     await act(async () => {
       screen.getByRole('button', { name: 'threat 펼치기' }).click();
     });
     await act(async () => {
       screen.getByRole('button', { name: /2201 IPS 로그/ }).click();
     });
-    await act(async () => {
-      (await screen.findByRole('button', { name: /▸ 장비 고유/ })).click();
-    });
+    await waitFor(() => expect(lastDsl()).toBe('module_id = "2201"'));
+    await expandAllGroups();
     const before = statsOf('top_n').length;
     await act(async () => {
-      screen.getByRole('button', { name: 'ips_rule_no' }).click();
+      (await screen.findAllByRole('button', { name: 'ips_rule_no' }))[0]?.click();
     });
     expect(screen.getByText(/aggregatable=false/)).toBeTruthy();
     expect(statsOf('top_n').length).toBe(before);
@@ -517,9 +556,6 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
   it('같은 조건에서 같은 필드를 다시 눌러도 다시 집계하지 않는다', async () => {
     mockApi();
     await openPage();
-    await act(async () => {
-      screen.getByRole('button', { name: /▸ 공통/ }).click();
-    });
     const field = (): HTMLElement => screen.getAllByRole('button', { name: 'action' })[0] as HTMLElement;
     await act(async () => field().click());
     await waitFor(() => expect(statsOf('top_n')).toHaveLength(1));
@@ -566,6 +602,7 @@ describe('검색 화면 — J4 (공유 기간·키보드·severity 띠)', () => 
   it('검색 상태가 바뀌면 기간·범위를 공유 컨텍스트에 적는다', async () => {
     mockApi();
     await openPage();
+    await openScope();
     await act(async () => {
       screen.getByRole('button', { name: /방화벽/ }).click();
     });
@@ -594,5 +631,89 @@ describe('검색 화면 — J4 (공유 기간·키보드·severity 띠)', () => 
     expect(resultRowClass(5, false)).toBe('search-results__row--sev-critical');
     expect(resultRowClass(3, true)).toBe('search-results__row--sev-warning search-results__row--selected');
     expect(resultRowClass(undefined, false)).toBeUndefined();
+  });
+});
+
+describe('검색 화면 — J8 (Discover 방식: 정렬·밀도·플라이아웃·필터 추가·표본)', () => {
+  it('열 머리 메뉴로 정렬하면 서버 sort로 보내고 URL에 남긴다', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: 'src_ip 열 메뉴' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '오름차순 정렬' }).click();
+    });
+    await waitFor(() => expect(searches().at(-1)?.body?.['sort']).toEqual([{ field: 'src_ip', order: 'asc' }]));
+    expect(parseState(hashQuery(globalThis.location.hash))?.sort).toEqual({ field: 'src_ip', order: 'asc' });
+    // 정렬만 바꾸면 건수는 다시 세지 않는다(같은 조건).
+    expect(statsOf('count')).toHaveLength(1);
+  });
+
+  it('행 밀도를 바꾸면 표 클래스가 바뀐다', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: '표시' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '촘촘' }).click();
+    });
+    expect(document.querySelector('.search-results')?.classList.contains('disc-grid--compact')).toBe(true);
+  });
+
+  it('문서 플라이아웃은 표·JSON 탭과 앞뒤 문서 이동이 있다', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      (screen.getAllByRole('button', { name: '로그 상세 보기' })[0] as HTMLElement).click();
+    });
+    const detail = screen.getByRole('complementary', { name: '로그 상세' });
+    expect(within(detail).getByText(/^1 \//)).toBeTruthy();
+    await act(async () => {
+      within(detail).getByRole('button', { name: '다음 문서' }).click();
+    });
+    expect(within(detail).getByText(/^2 \//)).toBeTruthy();
+    await act(async () => {
+      within(detail).getByRole('tab', { name: 'JSON' }).click();
+    });
+    const json = detail.querySelector('pre.ds-json')?.textContent ?? '';
+    expect(JSON.parse(json)).toHaveProperty('fields');
+  });
+
+  it('필터 추가로 필드·연산자·값을 적어 알약을 만든다 (숫자 필드는 숫자로)', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      screen.getByRole('button', { name: '필터 추가' }).click();
+    });
+    const dialog = screen.getByRole('dialog', { name: '필터 추가' });
+    fireEvent.change(within(dialog).getByLabelText('필드'), { target: { value: 'dst_port' } });
+    fireEvent.change(within(dialog).getByLabelText('연산자'), { target: { value: 'not' } });
+    fireEvent.change(within(dialog).getByLabelText('값'), { target: { value: '445' } });
+    await act(async () => {
+      within(dialog).getByRole('button', { name: '추가' }).click();
+    });
+    await waitFor(() => expect(lastDsl()).toBe('NOT dst_port = "445"'));
+    expect(within(screen.getByLabelText('조건 칩')).getByText('dst_port: 445')).toBeTruthy();
+  });
+
+  it('서버가 집계할 수 없는 필드는 받은 페이지에서 센다고 밝힌다', async () => {
+    mockApi();
+    await openPage();
+    await openScope();
+    await act(async () => {
+      screen.getByRole('button', { name: 'threat 펼치기' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: /2201 IPS 로그/ }).click();
+    });
+    await waitFor(() => expect(lastDsl()).toBe('module_id = "2201"'));
+    await expandAllGroups();
+    await act(async () => {
+      (await screen.findAllByRole('button', { name: 'ips_rule_no' }))[0]?.click();
+    });
+    const popover = screen.getByRole('dialog', { name: 'ips_rule_no 값 분포' });
+    expect(within(popover).getByText(/^이 페이지 \d+건 기준$/)).toBeTruthy();
   });
 });

@@ -132,6 +132,8 @@ export interface SearchPageRequest {
   readonly timeRange: TimeRange;
   readonly limit: number;
   readonly cursor: string | null;
+  /** 정렬(DSL 검색에만). 없으면 서버 기본(최신순). 예제 IR은 IR 안의 정렬을 그대로 쓴다. */
+  readonly sort?: { readonly field: string; readonly order: 'asc' | 'desc' } | null;
 }
 
 /**
@@ -141,7 +143,7 @@ export interface SearchPageRequest {
  * 행 식별자가 명세에 없어 한 건을 다시 받아올 수 없기 때문이다.
  */
 export function buildSearchRequest(request: SearchPageRequest): SearchRequest {
-  const { source, timeRange, limit, cursor } = request;
+  const { source, timeRange, limit, cursor, sort } = request;
   if (source.kind === 'ir') {
     const base: Record<string, unknown> = { ...source.ir, time_range: timeRange };
     delete base['page'];
@@ -152,6 +154,7 @@ export function buildSearchRequest(request: SearchPageRequest): SearchRequest {
     time_range: timeRange,
     limit,
     ...(cursor === null ? {} : { cursor }),
+    ...(sort == null ? {} : { sort: [{ field: sort.field, order: sort.order }] }),
   };
 }
 

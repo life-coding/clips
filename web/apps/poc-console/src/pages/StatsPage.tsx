@@ -36,18 +36,25 @@ import {
   DataTable,
   EmptyState,
   Field,
+  Icon,
   LineChart,
   MAX_SERIES,
+  MenuList,
+  Page,
+  PopoverButton,
   ProblemView,
+  QueryBar,
+  QueryInput,
   QueryMetaBar,
+  QuerySubmit,
   SegmentedControl,
-  StatusBadge,
   TimeRangePicker,
   resolveQuickRange,
   sanitizeCell,
   type TableColumn,
   type TableRow,
 } from '@web/design-system';
+import { PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { drilldownHash, readContext, writeContext } from '../context/console-context.ts';
 import { EMPTY_SCOPE } from '../search/query.ts';
@@ -219,8 +226,83 @@ export function StatsPage() {
     void stats.run({ ...body, engine } as StatsRequest);
   }, [exampleIr, useExampleRange, timeRange, form, engine, stats, compare]);
 
+  const pending = stats.pending || compare.pending;
+
   return (
-    <>
+    <Page
+      toolbar={
+        <form
+          className="stats-querybar"
+          onSubmit={(event) => {
+            event.preventDefault();
+            onSubmit();
+          }}
+        >
+          <QueryBar
+            query={
+              exampleIr !== null ? (
+                <div className="disc__example">
+                  <Icon name="folder-open" size="sm" />
+                  <span>
+                    예제 IR <strong>{exampleIr.id}</strong>
+                  </span>
+                  <Button variant="empty" onClick={() => setExampleIr(null)}>
+                    직접 설정으로 바꾸기
+                  </Button>
+                </div>
+              ) : (
+                <QueryInput
+                  value={form.dsl}
+                  onChange={(dsl) => setForm({ ...form, dsl })}
+                  onSubmit={onSubmit}
+                  maxLength={8192}
+                  label="조건 DSL"
+                  placeholder="category = threat"
+                  language="DSL"
+                />
+              )
+            }
+            time={<TimeRangePicker value={timeRange} onChange={setTimeRange} />}
+            actions={<QuerySubmit pending={pending} dirty submitType="submit" onSubmit={onSubmit} label="집계 실행" />}
+          />
+        </form>
+      }
+      status={
+        <>
+          {formError !== null && (
+            <p className="ds-text-critical stats-error" role="alert">
+              {formError}
+            </p>
+          )}
+          {stats.error !== null && <ProblemView error={stats.error} dsl={form.dsl} />}
+          {compare.error !== null && <ProblemView error={compare.error} dsl={form.dsl} />}
+        </>
+      }
+    >
+      <PageTools>
+        <SegmentedControl
+          ariaLabel="엔진 선택"
+          value={engine}
+          options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
+          onChange={setEngine}
+        />
+        <span className="page-tools__sep" aria-hidden="true" />
+        <PopoverButton label="예제 질의" icon="folder-open" panelLabel="예제 질의 (Q2·Q7~Q11)" align="end" width={320}>
+          {(close) => (
+            <StatsExamples
+              activeId={exampleIr?.id ?? null}
+              onLoad={(example) => {
+                setExampleIr({ id: example.id, ir: example.ir });
+                // 예제가 보는 기간의 길이를 지금 기준으로 다시 푼다.
+                const span = exampleSpanSeconds(example);
+                if (span !== null) setTimeRange((current) => resolveQuickRange(span, current.field));
+                close();
+              }}
+            />
+          )}
+        </PopoverButton>
+      </PageTools>
+
       <Card
         title="집계 설정"
         hint="입력 칸에서 Enter로 실행한다. 집계 정의의 모양은 spec/ir/aggregation.schema.json이 정한다."
@@ -233,87 +315,43 @@ export function StatsPage() {
             onSubmit();
           }}
         >
-        <StatsExamples
-          onLoad={(example) => {
-            setExampleIr({ id: example.id, ir: example.ir });
-            // 예제가 보는 기간의 길이를 지금 기준으로 다시 푼다.
-            const span = exampleSpanSeconds(example);
-            if (span !== null) {
-              setTimeRange((current) => resolveQuickRange(span, current.field));
-            }
-          }}
-          activeId={exampleIr?.id ?? null}
-        />
-
-        {exampleIr !== null ? (
-          <div className="ds-stack-gap">
-            <div className="ds-row" style={{ justifyContent: 'space-between' }}>
-              <StatusBadge tone="neutral" label={`예제 IR: ${exampleIr.id}`} />
-              <Button variant="secondary" onClick={() => setExampleIr(null)}>
-                직접 설정으로 바꾸기
-              </Button>
+          {exampleIr !== null ? (
+            <div className="stats-example">
+              <label className="stats-check">
+                <input
+                  type="checkbox"
+                  checked={useExampleRange}
+                  onChange={(event) => setUseExampleRange(event.target.checked)}
+                />
+                <span>예제에 적힌 절대 시간 범위를 쓴다 (고정 시각이라 지금은 비어 있을 수 있다)</span>
+              </label>
+              <pre className="ds-code-block">{JSON.stringify(exampleIr.ir, null, 2)}</pre>
             </div>
-            <label className="ds-row" style={{ gap: 'var(--space-1)', fontSize: 'var(--font-size-sm)' }}>
-              <input
-                type="checkbox"
-                checked={useExampleRange}
-                onChange={(event) => setUseExampleRange(event.target.checked)}
-              />
-              <span>
-                예제에 적힌 절대 시간 범위를 쓴다 (고정 시각이라 지금은 비어 있을 수 있다)
-              </span>
-            </label>
-            <pre className="ds-code-block">
-              {JSON.stringify(exampleIr.ir, null, 2)}
-            </pre>
-          </div>
-        ) : (
-          <FormControls form={form} onChange={setForm} />
-        )}
-
-        {/* 기간·엔진·실행을 한 줄에(검색 화면과 같은 도구 막대 문법). */}
-        <div className="search-toolbar">
-          <TimeRangePicker value={timeRange} onChange={setTimeRange} />
-          <Field label="엔진">
-            <SegmentedControl
-              ariaLabel="엔진 선택"
-              value={engine}
-              options={ENGINE_SELECTIONS.map((value) => ({
-                value,
-                label: engineSelectionLabel(value),
-              }))}
-              onChange={setEngine}
-            />
-          </Field>
-          <Button type="submit" disabled={stats.pending || compare.pending}>
-            {stats.pending || compare.pending ? '실행 중…' : '집계 실행'}
-          </Button>
-        </div>
-
-        {formError !== null && (
-          <p className="ds-card__hint ds-text-critical" role="alert">
-            {formError}
-          </p>
-        )}
+          ) : (
+            <FormControls form={form} onChange={setForm} />
+          )}
+          {/* Enter 제출용. 보이는 실행 버튼은 도구 줄에 있다. */}
+          <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
         </form>
       </Card>
 
-      {stats.error !== null && <ProblemView error={stats.error} dsl={form.dsl} />}
-      {compare.error !== null && <ProblemView error={compare.error} dsl={form.dsl} />}
-
       {engine === 'compare' ? (
         compare.data === null ? (
-          <EmptyState title="비교하지 않았다" detail="같은 집계를 두 엔진에 보낸다." />
+          <Card title="엔진 비교">
+            <EmptyState icon="server" title="비교하지 않았다" detail="같은 집계를 두 엔진에 보낸다." />
+          </Card>
         ) : (
           <CompareResult response={compare.data} />
         )
       ) : stats.pending && stats.data === null ? (
-        <Card title="집계 결과">
-          <Skeleton block label="집계 결과를 불러오는 중" />
-          <div className="ds-stack-gap">
+        <div className="ds-g12">
+          <Card span={7} title="집계 차트">
+            <Skeleton block label="집계 결과를 불러오는 중" />
+          </Card>
+          <Card span={5} spanMd={12} title="집계 결과">
             <Skeleton lines={6} label="집계 표를 불러오는 중" />
-          </div>
-        </Card>
+          </Card>
+        </div>
       ) : (
         <StatsResultView
           response={stats.data}
@@ -324,7 +362,7 @@ export function StatsPage() {
           }
         />
       )}
-    </>
+    </Page>
   );
 }
 
@@ -337,23 +375,15 @@ function StatsExamples({
 }) {
   const examples = useMemo(() => examplesOfKind('stats'), []);
   return (
-    <Field
-      label="예제 질의 (Q2·Q7~Q11)"
-      hint="spec/ir/examples/stats의 IR을 그대로 보낸다."
-    >
-      <div className="ds-row" style={{ gap: 'var(--space-1)' }}>
-        {examples.map((example) => (
-          <Button
-            key={example.id}
-            variant={example.id === activeId ? 'primary' : 'secondary'}
-            onClick={() => onLoad(example)}
-            title={`${example.comment}\n출처: ${example.file}`}
-          >
-            {example.querySetId} {example.id.replace(/^q\d+-/, '')}
-          </Button>
-        ))}
-      </div>
-    </Field>
+    <MenuList
+      items={examples.map((example) => ({
+        key: example.id,
+        label: `${example.querySetId} ${example.id.replace(/^q\d+-/, '')}`,
+        icon: example.id === activeId ? 'play' : undefined,
+        pressed: example.id === activeId,
+        onSelect: () => onLoad(example),
+      }))}
+    />
   );
 }
 
@@ -365,7 +395,7 @@ function FormControls({
   readonly onChange: (next: StatsForm) => void;
 }) {
   return (
-    <div className="ds-row" style={{ marginTop: 'var(--space-3)' }}>
+    <div className="stats-controls">
       <Field label="집계 종류">
         <select
           className="ds-select"
@@ -446,15 +476,6 @@ function FormControls({
         </Field>
       )}
 
-      <Field label="조건 DSL (비우면 조건 없음)">
-        <input
-          className="ds-input"
-          value={form.dsl}
-          placeholder="category = threat"
-          onChange={(event) => onChange({ ...form, dsl: event.target.value })}
-          style={{ minWidth: 220 }}
-        />
-      </Field>
     </div>
   );
 }
@@ -482,7 +503,9 @@ function StatsResultView({
 }) {
   if (response === null) {
     return (
-      <EmptyState title="아직 집계하지 않았다" detail="설정을 고르고 집계 실행을 누른다." />
+      <Card title="집계 결과">
+        <EmptyState icon="chart-column" title="아직 집계하지 않았다" detail="설정을 고르고 집계 실행을 누른다." />
+      </Card>
     );
   }
 
@@ -510,9 +533,6 @@ function StatsResultView({
   // 차트 | 표를 나란히 둔다(12열 그리드, 1600 아래에서는 위아래). 차트가 없는 집계는 표가 한 줄을 쓴다.
   return (
     <div className="ds-g12">
-      <div className="ds-span-12 stats-meta">
-        <QueryMetaBar meta={response.meta} showRollup />
-      </div>
       {hasChart && (
         <Card span={7} title="집계 차트" unit={metrics[0]?.column.name}>
           {bucket >= 0 ? (
@@ -531,8 +551,11 @@ function StatsResultView({
         span={hasChart ? 5 : 12}
         spanMd={12}
         title="집계 결과"
-        meta={`${formatNumber(rows.length)}행${dimensions.length > 0 ? ' · 행 끝 링크로 근거 로그' : ''}`}
+        meta={`${formatNumber(rows.length)}행`}
       >
+        <div className="stats-meta">
+          <QueryMetaBar meta={response.meta} showRollup />
+        </div>
         <div className="stats-table">
           <DataTable
             columns={tableColumns}

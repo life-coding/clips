@@ -6,7 +6,7 @@
  * - 검색·통계의 엔진 선택과 비교 모드가 동작하고, 응답 시간·스캔 행 수가 보인다.
  * - 로그 값이 HTML로 해석되지 않는다.
  */
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
@@ -296,6 +296,36 @@ describe('수신·부하 화면', () => {
     expect(
       screen.getByText(/출발지 IP별 인식 결과와 격리 목록 조회가 없어/),
     ).toBeTruthy();
+  });
+});
+
+describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', () => {
+  it('머리말의 리스너 추가가 플라이아웃을 열고, 추가하면 POST 후 닫는다', async () => {
+    const created: unknown[] = [];
+    mockFetch([
+      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      route('/api/v1/ops/listeners', 'GET', () => LISTENERS),
+      route('/api/v1/ops/listeners', 'POST', (body) => {
+        created.push(body);
+        return LISTENERS.listeners[0];
+      }),
+      route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
+    ]);
+    render(<IngestPage />);
+    await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
+    // 행마다 중지 버튼이 대상 이름을 단다.
+    expect(screen.getAllByRole('button', { name: /중지$/ }).length).toBeGreaterThan(0);
+    await act(async () => {
+      screen.getAllByRole('button', { name: '리스너 추가' })[0]?.click();
+    });
+    const flyout = screen.getByRole('complementary', { name: '리스너 추가' });
+    fireEvent.change(within(flyout).getByLabelText('포트'), { target: { value: '6514' } });
+    await act(async () => {
+      within(flyout).getByRole('button', { name: '추가' }).click();
+    });
+    await waitFor(() => expect(created).toHaveLength(1));
+    expect(created[0]).toMatchObject({ protocol: 'tcp', port: 6514 });
+    await waitFor(() => expect(screen.queryByRole('complementary', { name: '리스너 추가' })).toBeNull());
   });
 });
 

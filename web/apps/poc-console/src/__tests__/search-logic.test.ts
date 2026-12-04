@@ -18,6 +18,8 @@ import {
   buildScopeCounts,
   buildScopeTree,
   groupFields,
+  presentFields,
+  sampleTopValues,
   labelOf,
   scopeCount,
   scopeParams,
@@ -252,22 +254,47 @@ describe('사전·범위·필드 묶기 (§3.2·§3.3)', () => {
     });
   });
 
-  it('필드 그룹: 카테고리·장비 고유 그룹은 범위가 좁혀졌을 때만', () => {
+  it('필드 묶음: 카테고리·장비 고유 필드는 범위가 좁혀졌을 때만, 계층 순서로 늘어놓는다', () => {
     const fields: FieldDescriptor[] = [
+      { name: 'ips_rule_no', type: 'int64', tier: 'device' },
+      { name: 'signature', type: 'string', tier: 'category', category: 'threat', aliases: ['attack_name'] },
       { name: 'event_time', type: 'timestamp', tier: 'common' },
       { name: 'recv_time', type: 'timestamp', tier: 'common' },
-      { name: 'signature', type: 'string', tier: 'category', category: 'threat', aliases: ['attack_name'] },
-      { name: 'ips_rule_no', type: 'int64', tier: 'device' },
     ];
-    const wide = groupFields({ scoped: fields, all: fields, columns: ['signature'], preset: null, category: null, module: null, search: '' });
-    expect(wide.category).toBeNull();
-    expect(wide.device).toBeNull();
+    const base = { scoped: fields, all: fields, preset: null, present: null } as const;
+    const wide = groupFields({ ...base, columns: ['signature'], category: null, module: null, search: '' });
+    expect(wide.available.map((f) => f.name)).toEqual(['event_time']);
+    expect(wide.empty).toBeNull();
     expect(wide.meta.map((f) => f.name)).toEqual(['recv_time']);
     expect(wide.selected.map((f) => f.name)).toEqual(['signature']);
 
-    const narrow = groupFields({ scoped: fields, all: fields, columns: [], preset: null, category: 'threat', module: 2201, search: 'attack' });
-    expect(narrow.category?.map((f) => f.name)).toEqual(['signature']);
-    expect(narrow.device).toEqual([]);
+    const narrow = groupFields({ ...base, columns: [], category: 'threat', module: 2201, search: '' });
+    expect(narrow.available.map((f) => f.name)).toEqual(['event_time', 'signature', 'ips_rule_no']);
+    const searched = groupFields({ ...base, columns: [], category: 'threat', module: 2201, search: 'attack' });
+    expect(searched.available.map((f) => f.name)).toEqual(['signature']);
+  });
+
+  it('필드 묶음: 받은 페이지에 값이 없는 필드는 빈 필드로 간다', () => {
+    const fields: FieldDescriptor[] = [
+      { name: 'event_time', type: 'timestamp', tier: 'common' },
+      { name: 'src_ip', type: 'ip', tier: 'common' },
+      { name: 'url', type: 'string', tier: 'common' },
+    ];
+    const present = presentFields([
+      { fields: { event_time: '2026-12-05T00:00:00Z', src_ip: '192.0.2.1', url: null } },
+      { fields: { event_time: '2026-12-05T00:00:01Z' } },
+    ]);
+    const groups = groupFields({ scoped: fields, all: fields, columns: [], preset: null, category: null, module: null, search: '', present });
+    expect(groups.available.map((f) => f.name)).toEqual(['event_time', 'src_ip']);
+    expect(groups.empty?.map((f) => f.name)).toEqual(['url']);
+  });
+
+  it('받은 행으로 상위 값을 센다 (서버 집계를 못 쓰는 필드)', () => {
+    const rows = [{ fields: { a: 1 } }, { fields: { a: 2 } }, { fields: { a: 1 } }, { fields: {} }];
+    expect(sampleTopValues(rows, 'a', 2)).toEqual([
+      { value: 1, count: 2 },
+      { value: 2, count: 1 },
+    ]);
   });
 });
 
