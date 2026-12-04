@@ -9,6 +9,7 @@
 import type { ReactNode } from 'react';
 import { NO_DATA } from '@web/api-client';
 import { HelpTip } from './HelpTip.tsx';
+import { Icon, type IconName } from './icons.tsx';
 
 export interface CardProps {
   readonly title?: string;
@@ -146,12 +147,18 @@ export function StatTile({
 export interface EmptyStateProps {
   readonly title: string;
   readonly detail?: string;
+  /** 제목 위 아이콘(J8 빈 상태 문법: 아이콘 · 제목 · 한 줄 · 동작). 기본은 돋보기. */
+  readonly icon?: IconName;
   readonly children?: ReactNode;
 }
 
-export function EmptyState({ title, detail, children }: EmptyStateProps) {
+/** 빈 상태. 모든 화면이 같은 모양(가운데 아이콘·제목·한 줄·동작)을 쓴다. */
+export function EmptyState({ title, detail, icon = 'search', children }: EmptyStateProps) {
   return (
     <div className="ds-empty">
+      <span className="ds-empty__icon" aria-hidden="true">
+        <Icon name={icon} />
+      </span>
       <span className="ds-empty__title">{title}</span>
       {detail !== undefined && <span>{detail}</span>}
       {children}
@@ -226,10 +233,18 @@ export function SegmentedControl<T extends string>({
 export interface ButtonProps {
   readonly children: ReactNode;
   readonly onClick?: () => void;
-  readonly variant?: 'primary' | 'secondary' | 'danger';
+  /**
+   * `primary`(채움, 화면의 주 동작 하나), `secondary`(테두리), `empty`(글자만, 도구 막대·머리말의 동작),
+   * `danger`(위험 동작, 윤곽선).
+   */
+  readonly variant?: 'primary' | 'secondary' | 'empty' | 'danger';
   readonly disabled?: boolean;
   readonly type?: 'button' | 'submit';
   readonly title?: string;
+  /** 글자 앞 아이콘. */
+  readonly icon?: IconName;
+  /** 글자로 이름이 모자랄 때(같은 이름의 버튼이 여럿일 때) 보조 기술용 이름. */
+  readonly ariaLabel?: string;
 }
 
 export function Button({
@@ -239,6 +254,8 @@ export function Button({
   disabled = false,
   type = 'button',
   title,
+  icon,
+  ariaLabel,
 }: ButtonProps) {
   const suffix = variant === 'primary' ? '' : ` ds-button--${variant}`;
   return (
@@ -248,7 +265,9 @@ export function Button({
       onClick={onClick}
       disabled={disabled}
       title={title}
+      aria-label={ariaLabel}
     >
+      {icon !== undefined && <Icon name={icon} size="sm" />}
       {children}
     </button>
   );

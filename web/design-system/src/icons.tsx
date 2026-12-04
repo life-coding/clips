@@ -94,6 +94,104 @@ const SHAPES = {
   x: [<path key="a" d="M18 6 6 18" />, <path key="b" d="m6 6 12 12" />],
   pause: [<rect key="a" x="14" y="4" width="4" height="16" rx="1" />, <rect key="b" x="6" y="4" width="4" height="16" rx="1" />],
   play: [<polygon key="a" points="6 3 20 12 6 21 6 3" />],
+  // J8(Discover 방식 조각): 기간 고르기·새로 고침·펼침 화살표·열·정렬·표시·문서 펼치기·필터·탭. 모양은 Lucide 원본 그대로.
+  calendar: [
+    <path key="a" d="M8 2v4" />,
+    <path key="b" d="M16 2v4" />,
+    <rect key="c" width="18" height="18" x="3" y="4" rx="2" />,
+    <path key="d" d="M3 10h18" />,
+  ],
+  'refresh-cw': [
+    <path key="a" d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8" />,
+    <path key="b" d="M21 3v5h-5" />,
+    <path key="c" d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16" />,
+    <path key="d" d="M8 16H3v5" />,
+  ],
+  'chevron-down': [<path key="a" d="m6 9 6 6 6-6" />],
+  'chevron-up': [<path key="a" d="m18 15-6-6-6 6" />],
+  'chevron-left': [<path key="a" d="m15 18-6-6 6-6" />],
+  'chevron-right': [<path key="a" d="m9 18 6-6-6-6" />],
+  'columns-3': [
+    <rect key="a" width="18" height="18" x="3" y="3" rx="2" />,
+    <path key="b" d="M9 3v18" />,
+    <path key="c" d="M15 3v18" />,
+  ],
+  'arrow-up-down': [
+    <path key="a" d="m21 16-4 4-4-4" />,
+    <path key="b" d="M17 20V4" />,
+    <path key="c" d="m3 8 4-4 4 4" />,
+    <path key="d" d="M7 4v16" />,
+  ],
+  'arrow-up': [<path key="a" d="m5 12 7-7 7 7" />, <path key="b" d="M12 19V5" />],
+  'arrow-down': [<path key="a" d="M12 5v14" />, <path key="b" d="m19 12-7 7-7-7" />],
+  'settings-2': [
+    <path key="a" d="M20 7h-9" />,
+    <path key="b" d="M14 17H5" />,
+    <circle key="c" cx="17" cy="17" r="3" />,
+    <circle key="d" cx="7" cy="7" r="3" />,
+  ],
+  'maximize-2': [
+    <polyline key="a" points="15 3 21 3 21 9" />,
+    <polyline key="b" points="9 21 3 21 3 15" />,
+    <line key="c" x1="21" x2="14" y1="3" y2="10" />,
+    <line key="d" x1="3" x2="10" y1="21" y2="14" />,
+  ],
+  filter: [<polygon key="a" points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3" />],
+  minus: [<path key="a" d="M5 12h14" />],
+  'trash-2': [
+    <path key="a" d="M3 6h18" />,
+    <path key="b" d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6" />,
+    <path key="c" d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2" />,
+    <line key="d" x1="10" x2="10" y1="11" y2="17" />,
+    <line key="e" x1="14" x2="14" y1="11" y2="17" />,
+  ],
+  braces: [
+    <path key="a" d="M8 3H7a2 2 0 0 0-2 2v5a2 2 0 0 1-2 2 2 2 0 0 1 2 2v5c0 1.1.9 2 2 2h1" />,
+    <path key="b" d="M16 21h1a2 2 0 0 0 2-2v-5c0-1.1.9-2 2-2a2 2 0 0 1-2-2V5a2 2 0 0 0-2-2h-1" />,
+  ],
+  table: [
+    <path key="a" d="M12 3v18" />,
+    <rect key="b" width="18" height="18" x="3" y="3" rx="2" />,
+    <path key="c" d="M3 9h18" />,
+    <path key="d" d="M3 15h18" />,
+  ],
+  database: [
+    <ellipse key="a" cx="12" cy="5" rx="9" ry="3" />,
+    <path key="b" d="M3 5V19A9 3 0 0 0 21 19V5" />,
+    <path key="c" d="M3 12A9 3 0 0 0 21 12" />,
+  ],
+  'folder-open': [
+    <path
+      key="a"
+      d="m6 14 1.5-2.9A2 2 0 0 1 9.24 10H20a2 2 0 0 1 1.94 2.5l-1.54 6a2 2 0 0 1-1.95 1.5H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h3.9a2 2 0 0 1 1.69.9l.81 1.2a2 2 0 0 0 1.67.9H18a2 2 0 0 1 2 2v2"
+    />,
+  ],
+  eye: [
+    <path key="a" d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z" />,
+    <circle key="b" cx="12" cy="12" r="3" />,
+  ],
+  'eye-off': [
+    <path key="a" d="M9.88 9.88a3 3 0 1 0 4.24 4.24" />,
+    <path key="b" d="M10.73 5.08A10.43 10.43 0 0 1 12 5c7 0 10 7 10 7a13.16 13.16 0 0 1-1.67 2.68" />,
+    <path key="c" d="M6.61 6.61A13.526 13.526 0 0 0 2 12s3 7 10 7a9.74 9.74 0 0 0 5.39-1.61" />,
+    <line key="d" x1="2" x2="22" y1="2" y2="22" />,
+  ],
+  server: [
+    <rect key="a" width="20" height="8" x="2" y="2" rx="2" ry="2" />,
+    <rect key="b" width="20" height="8" x="2" y="14" rx="2" ry="2" />,
+    <line key="c" x1="6" x2="6.01" y1="6" y2="6" />,
+    <line key="d" x1="6" x2="6.01" y1="18" y2="18" />,
+  ],
+  'triangle-alert': [
+    <path key="a" d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3" />,
+    <path key="b" d="M12 9v4" />,
+    <path key="c" d="M12 17h.01" />,
+  ],
+  ellipsis: [
+    <circle key="a" cx="12" cy="12" r="1" />,
+    <circle key="b" cx="19" cy="12" r="1" />,
+    <circle key="c" cx="5" cy="12" r="1" />,
+  ],
 } satisfies Record<string, readonly ReactElement[]>;
 
 export type IconName = keyof typeof SHAPES;

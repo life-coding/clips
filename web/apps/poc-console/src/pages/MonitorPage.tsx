@@ -41,6 +41,7 @@ import {
 import {
   Card,
   DataTable,
+  Page,
   EmptyState,
   HelpTip,
   LAG_WARN_RECORDS,
@@ -53,8 +54,8 @@ import {
   type StatusTone,
   type TableRow,
 } from '@web/design-system';
+import { useState, type ReactNode } from 'react';
 import { PageTools } from '@web/shell';
-import { useState } from 'react';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { drilldownHash, recentRange } from '../context/console-context.ts';
 import { HISTORY_SERIES, usePipelineStream } from '../hooks/usePipelineStream.ts';
@@ -66,9 +67,9 @@ const DRILLDOWN_SECONDS = 900;
 
 /**
  * 추이 차트 높이. 네 개를 한 줄에 두고도 1080 화면에 들어가는 값이다.
- * J6에서 전역 바가 생겨 세로 약 36px를 잃어 88에서 줄였다(1920×1080 한 화면 유지, J4 원칙).
+ * J6에서 전역 바가 생겨 88에서 72로, J8에서 페이지 머리말·패널 머리줄이 커져 56으로 줄였다(1920×1080 한 화면 유지, J4 원칙).
  */
-const TREND_HEIGHT = 72;
+const TREND_HEIGHT = 56;
 
 const TREND_NOTE = `최근 ${HISTORY_WINDOW_SECONDS / 60}분`;
 
@@ -90,7 +91,8 @@ export function MonitorPage() {
   const updated = snapshot === null ? '갱신 없음' : `${formatTimestamp(snapshot.collected_at)} 갱신`;
 
   return (
-    <>
+    <Page>
+      {/* 레이아웃 규칙: 질의·기간·필터가 없는 화면은 도구 줄을 두지 않고, 화면의 실시간 상태를 머리말 오른쪽에 둔다. */}
       <PageTools>
         <StatusBadge
           tone={state === 'live' ? 'good' : state === 'connecting' ? 'warning' : 'critical'}
@@ -116,13 +118,22 @@ export function MonitorPage() {
           </label>
         )}
       </PageTools>
-      {isKnown(error) && <ProblemView error={error} />}
-      {!live && (
-        <EmptyState
-          title="지표가 들어오지 않는다"
-          detail={`${STREAM_STATE_LABELS[state]} — 수치를 비웠다.`}
-        />
-      )}
+      <MonitorStatus
+        status={
+        isKnown(error) || !live ? (
+          <>
+            {isKnown(error) && <ProblemView error={error} />}
+            {!live && (
+              <EmptyState
+                icon="activity"
+                title="지표가 들어오지 않는다"
+                detail={`${STREAM_STATE_LABELS[state]} — 수치를 비웠다.`}
+              />
+            )}
+          </>
+        ) : undefined
+      }
+      />
 
       <KpiStrip snapshot={snapshot} history={history} signals={signals} />
 
@@ -179,7 +190,7 @@ export function MonitorPage() {
         <JournalPanel snapshot={snapshot} />
         <LatencyIoPanel snapshot={snapshot} />
       </div>
-    </>
+    </Page>
   );
 }
 
@@ -582,4 +593,10 @@ function LatencyIoPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | nu
       </div>
     </Card>
   );
+}
+
+/** 오류·끊김 알림 자리. 본문 그리드 위에 따로 둔다(그리드 정렬을 흐트러뜨리지 않게). */
+function MonitorStatus({ status }: { readonly status: ReactNode }) {
+  if (status === undefined || status === null) return null;
+  return <div className="ds-page__status">{status}</div>;
 }

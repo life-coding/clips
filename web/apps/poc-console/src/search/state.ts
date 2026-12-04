@@ -29,6 +29,15 @@ export type SplitChoice =
   | { readonly kind: 'none' }
   | { readonly kind: 'field'; readonly field: string };
 
+/**
+ * 문서 표 정렬(J8). `null`이면 서버 기본(`event_time` 내림차순, data-query.yaml SearchRequestDsl.sort)이다.
+ * 정렬은 API의 `sort`로 보낸다 — 받은 페이지 안에서만 다시 늘어놓으면 다음 페이지와 순서가 이어지지 않는다.
+ */
+export interface SortChoice {
+  readonly field: string;
+  readonly order: 'asc' | 'desc';
+}
+
 export interface SearchState {
   readonly timeRange: TimeRange;
   readonly scope: SearchScope;
@@ -38,6 +47,7 @@ export interface SearchState {
   readonly columns: readonly string[] | null;
   readonly split: SplitChoice;
   readonly engine: EngineSelection;
+  readonly sort: SortChoice | null;
   /** J1의 예제 IR(Q1~Q12)을 실었으면 그 id. 있으면 DSL·칩·범위 대신 그 IR을 보낸다. */
   readonly exampleId: string | null;
 }
@@ -70,6 +80,7 @@ export function defaultState(timeRange: TimeRange): SearchState {
     columns: null,
     split: { kind: 'preset' },
     engine: 'clickhouse',
+    sort: null,
     exampleId: null,
   };
 }
@@ -90,6 +101,8 @@ interface UrlStateV1 {
   sp?: string | null;
   e?: EngineSelection;
   ex?: string;
+  /** 정렬. 없으면 서버 기본. */
+  so?: { f: string; o: 'asc' | 'desc' };
 }
 
 /** 상태를 URL 쿼리 값 하나로 적는다. 기본값과 같은 항목은 적지 않아 링크를 짧게 둔다. */
@@ -124,6 +137,7 @@ export function serializeState(state: SearchState): string {
   if (state.split.kind === 'field') payload.sp = state.split.field;
   if (state.engine !== 'clickhouse') payload.e = state.engine;
   if (state.exampleId !== null) payload.ex = state.exampleId;
+  if (state.sort !== null) payload.so = { f: state.sort.field, o: state.sort.order };
   return new URLSearchParams({ [URL_STATE_PARAM]: JSON.stringify(payload) }).toString();
 }
 
@@ -209,6 +223,15 @@ function readSplit(payload: Record<string, unknown>): SplitChoice {
   return { kind: 'preset' };
 }
 
+function readSort(raw: unknown): SortChoice | null {
+  if (!isRecord(raw)) return null;
+  const field = raw['f'];
+  const order = raw['o'];
+  if (typeof field !== 'string' || !isValidFieldName(field)) return null;
+  if (order !== 'asc' && order !== 'desc') return null;
+  return { field, order };
+}
+
 /**
  * URL 쿼리 문자열(해시의 `?` 뒤)에서 상태를 읽는다.
  *
@@ -240,6 +263,7 @@ export function parseState(queryString: string): SearchState | null {
     columns: readFieldList(payload['cols']),
     split: readSplit(payload),
     engine,
+    sort: readSort(payload['so']),
     exampleId: typeof example === 'string' && EXAMPLE_ID.test(example) ? example : null,
   };
 }
