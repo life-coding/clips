@@ -1,8 +1,10 @@
 /**
- * 화면 2. 로그 검색 (`/search`) — J2: docs/ui/search.md의 PoC 범위(§5 PoC 열).
+ * 화면 2. 로그 검색 (`/search`) — J2: docs/ui/search.md의 PoC 범위(§5 PoC 열), J8: Discover 배치.
  *
- * 배치(§2): 왼쪽에 범위 선택(§3.2)과 필드 패널(§3.3), 가운데에 질의·조건 칩(§3.5)·히스토그램(§3.6)·
- * 결과 표(§3.7), 오른쪽에 행 상세. 작업 탭·피벗·저장 검색·자동완성·이전 기간 비교는 단계 2다.
+ * 배치(J8): 페이지 머리말(엔진·예제 질의) → 질의 막대(범위 · DSL · 기간 · 검색) → 필터 알약 →
+ * [왼쪽 필드 목록 | 히스토그램 + 문서 표] → 행을 펼치면 오른쪽 문서 플라이아웃(표·JSON).
+ * 화면 끝까지 붙는 앱형 배치라 필드 목록과 문서 표가 각자 스크롤한다.
+ * 작업 탭·피벗·저장 검색·자동완성·이전 기간 비교는 단계 2다.
  *
  * 한 번 실행에 나가는 요청(§4.3 "한 화면이 여는 쿼리 수"):
  * - 문서 목록(`logs/search`) 또는 비교(`query/compare`)
@@ -38,28 +40,38 @@ import {
 } from '@web/api-client';
 import {
   Button,
-  Card,
   EmptyState,
-  Field,
+  HelpTip,
+  Icon,
   MAX_SERIES,
+  MenuList,
+  Popover,
+  PopoverButton,
   ProblemView,
+  QueryBar,
+  QueryInput,
   QueryMetaBar,
+  QuerySubmit,
   SegmentedControl,
   Skeleton,
-  StatusBadge,
   TimeRangePicker,
   resolveQuickRange,
   sanitizeCell,
+  usePopover,
 } from '@web/design-system';
+import { PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { CompareResult } from '../components/CompareResult.tsx';
 import {
   MODULE_DICTIONARY,
   buildScopeCounts,
   groupFields,
+  presentFields,
   scopeParams,
   singleCategory,
   singleModule,
+  type DictionaryMap,
+  type ScopeCounts,
 } from '../search/catalog.ts';
 import { ConditionChips } from '../search/ConditionChips.tsx';
 import { FieldPanel, type OpenField } from '../search/FieldPanel.tsx';
@@ -76,7 +88,7 @@ import {
   type QuerySource,
   type SearchScope,
 } from '../search/query.ts';
-import { DetailPanel, ResultTable } from '../search/ResultTable.tsx';
+import { DENSITY_LABELS, DetailPanel, ResultTable, type Density } from '../search/ResultTable.tsx';
 import { ScopePanel } from '../search/ScopePanel.tsx';
 import {
   defaultState,
@@ -85,6 +97,7 @@ import {
   parseState,
   serializeState,
   type SearchState,
+  type SortChoice,
   type SplitChoice,
 } from '../search/state.ts';
 import { useCatalog } from '../search/useCatalog.ts';
@@ -111,6 +124,27 @@ const SCOPE_GROUP_LIMIT = 2000;
 
 /** 이 화면의 해시 경로. shell의 nav와 같다. */
 const SEARCH_PATH = '/search';
+
+/** 행 밀도 선택을 기억하는 키. 화면 취향이라 URL(공유 상태)에 싣지 않는다. */
+const DENSITY_KEY = 'console.search.density';
+
+/** 저장소를 쓸 수 없는 환경(테스트·사생활 모드)에서도 죽지 않게 감싼다. */
+function readDensity(): Density {
+  try {
+    const raw = globalThis.localStorage?.getItem(DENSITY_KEY);
+    return raw === 'compact' || raw === 'expanded' ? raw : 'normal';
+  } catch {
+    return 'normal';
+  }
+}
+
+function writeDensity(value: Density): void {
+  try {
+    globalThis.localStorage?.setItem(DENSITY_KEY, value);
+  } catch {
+    // 저장하지 못해도 이번 화면에서는 그대로 쓴다.
+  }
+}
 
 /**
  * 처음 상태: 링크(URL)가 있으면 그것, 없으면 다른 화면과 공유하는 기간·범위(P1), 그것도 없으면 최근 1시간.
@@ -149,10 +183,16 @@ export function SearchPage() {
   const [fieldSearch, setFieldSearch] = useState('');
   const [openField, setOpenField] = useState<OpenField | null>(null);
   const [cancelled, setCancelled] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [density, setDensityState] = useState<Density>(readDensity);
+  const setDensity = useCallback((value: Density) => {
+    setDensityState(value);
+    writeDensity(value);
+  }, []);
 
   // --- URL 상태 --------------------------------------------------------------
   // --- 키보드 -----------------------------------------------------------------
-  // `/`는 DSL 칸으로(검색 도구들의 관례), Esc는 행 상세를 닫는다. 입력 중일 때는 가로채지 않는다.
+  // `/`는 DSL 칸으로(검색 도구들의 관례). 입력 중일 때는 가로채지 않는다. Esc는 문서 플라이아웃이 스스로 받는다.
   const dslInput = useRef<HTMLTextAreaElement | null>(null);
   useEffect(() => {
     const onKey = (event: KeyboardEvent): void => {
@@ -164,8 +204,6 @@ export function SearchPage() {
       if (event.key === '/') {
         event.preventDefault();
         dslInput.current?.focus();
-      } else if (event.key === 'Escape') {
-        setSelectedRow(null);
       }
     };
     window.addEventListener('keydown', onKey);
@@ -276,7 +314,13 @@ export function SearchPage() {
 
   const runDocuments = useCallback(
     (cursor: string | null) => {
-      const body = buildSearchRequest({ source, timeRange: state.timeRange, limit: PAGE_SIZE, cursor });
+      const body = buildSearchRequest({
+        source,
+        timeRange: state.timeRange,
+        limit: PAGE_SIZE,
+        cursor,
+        sort: source.kind === 'dsl' ? state.sort : null,
+      });
       setSelectedRow(null);
       if (state.engine === 'compare') {
         search.reset();
@@ -294,16 +338,20 @@ export function SearchPage() {
     },
     // search·compare 핸들은 렌더마다 새 객체라 run·reset만 본다.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [source, state.timeRange, state.engine, engine, search.run, search.reset, compare.run, compare.reset],
+    [source, state.timeRange, state.sort, state.engine, engine, search.run, search.reset, compare.run, compare.reset],
   );
 
-  // 조건이 바뀌면(또는 실행을 누르면) 문서와 건수를 다시 받는다.
+  // 조건이 바뀌면(또는 실행을 누르면) 문서와 건수를 다시 받는다. 정렬만 바뀌면 문서만 다시 받는다(건수는 같다).
+  const sortKey = state.sort === null ? '' : `${state.sort.field}:${state.sort.order}`;
   useEffect(() => {
     setCursors([]);
     setCancelled(false);
     runDocuments(null);
-    void count.run(withEngine(buildStatsRequest(source, state.timeRange, { kind: 'count' }), engine));
     // queryKey가 source·기간·엔진을 모두 담는다.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [queryKey, sortKey, runNonce]);
+  useEffect(() => {
+    void count.run(withEngine(buildStatsRequest(source, state.timeRange, { kind: 'count' }), engine));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey, runNonce]);
 
@@ -454,6 +502,8 @@ export function SearchPage() {
   // --- 필드 패널 --------------------------------------------------------------
   const category = singleCategory(state.scope, modulesDictionary);
   const module = singleModule(state.scope);
+  const pageRows = search.data?.rows;
+  const present = useMemo(() => (pageRows === undefined ? null : presentFields(pageRows)), [pageRows]);
   const groups = groupFields({
     scoped: panelFields,
     all: catalog.fields,
@@ -462,6 +512,7 @@ export function SearchPage() {
     category,
     module,
     search: fieldSearch,
+    present,
   });
   const openDescriptor =
     openField === null
@@ -472,236 +523,443 @@ export function SearchPage() {
     (field) => field.aggregatable !== false && field.type !== 'timestamp',
   );
 
-  const selected = selectedRow === null ? undefined : search.data?.rows[selectedRow];
+  const rows = search.data?.rows ?? null;
+  const selected = selectedRow === null || rows === null ? undefined : rows[selectedRow];
+  const dirty = example === null && dslDraft !== state.dsl;
 
   return (
-    <div className={`search-layout${selected === undefined ? '' : ' search-layout--detail'}`}>
-      <div className="search-side">
-        <Card title="범위" hint="장비 유형 → 카테고리 → 모듈. 건수는 현재 기간만 반영한다(조건 제외).">
-          <ScopePanel
-            dictionaries={catalog.dictionaries}
-            scope={state.scope}
-            counts={scopeCounts}
-            countsError={treeCounts.error}
-            onChange={(scope: SearchScope) => update({ scope })}
-          />
-        </Card>
-        <Card title="필드" hint="이름을 누르면 값 분포, +는 결과 표 컬럼.">
-          <FieldPanel
-            groups={groups}
-            columns={columns}
-            search={fieldSearch}
-            onSearch={setFieldSearch}
-            onToggleColumn={toggleColumn}
-            onMoveColumn={moveColumn}
-            openField={openField}
-            onOpenField={setOpenField}
-            notice={
-              <>
-                {catalog.errors.map((error, at) => (
-                  <ProblemView key={at} error={error} />
-                ))}
-                {scopedFields?.error != null && (
-                  <>
-                    <p className="ds-card__hint">이 범위의 필드 목록을 받지 못해 전체 목록을 보인다.</p>
-                    <ProblemView error={scopedFields.error} />
-                  </>
-                )}
-                {preset?.error != null && <ProblemView error={preset.error} />}
-              </>
-            }
-            popover={
-              openDescriptor === undefined ? null : (
-                <FieldValuePopover
-                  field={openDescriptor}
-                  buildRequest={buildTopN}
-                  total={total}
-                  dictionaries={catalog.dictionaries}
-                  cache={popoverCache}
-                  onAdd={(value, exclude) => addChip(openDescriptor.name, value, exclude)}
-                  onClose={() => setOpenField(null)}
-                />
-              )
-            }
-          />
-        </Card>
-      </div>
-
-      <div className="search-main">
-        <Card title="질의" hint="범위·칩·DSL은 AND로 묶여 질의 하나가 된다(data-query.yaml SearchRequestDsl).">
-          <details className="search-examples">
-            <summary>예제 질의 (Q1~Q12, spec/ir/examples의 IR)</summary>
-            <QueryExamples onLoad={loadExample} activeId={state.exampleId} />
-          </details>
-
-          {example !== null ? (
-            <div className="ds-row" style={{ justifyContent: 'space-between', marginTop: 'var(--space-2)' }}>
-              <StatusBadge tone="neutral" label={`예제 IR: ${example.id}`} title={`${example.comment ?? ''} — 예제 IR을 그대로 보낸다. 범위·칩·DSL은 쓰지 않는다.`} />
-              <Button variant="secondary" onClick={() => update({ exampleId: null })}>
-                DSL·칩으로 돌아가기
-              </Button>
-            </div>
-          ) : (
-            <Field label="검색 DSL" hint="Ctrl+Enter로 실행, / 로 이 칸에 들어온다. 비우면 조건 없음. 문법: H1(services/server/data-query/README.md §1)">
-              <textarea
-                ref={dslInput}
-                className="ds-textarea search-dsl"
-                value={dslDraft}
-                spellCheck={false}
-                maxLength={8192}
-                placeholder="action = deny AND dst_port = 445"
-                onChange={(event) => setDslDraft(event.target.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
-                    event.preventDefault();
-                    onRun();
-                  }
-                }}
-              />
-            </Field>
+    <div className="page-bleed disc">
+      <PageTools>
+        <SegmentedControl
+          ariaLabel="엔진 선택"
+          value={state.engine}
+          options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
+          onChange={(next) => update({ engine: next })}
+        />
+        <span className="page-tools__sep" aria-hidden="true" />
+        <PopoverButton
+          label="예제 질의"
+          icon="folder-open"
+          panelLabel="예제 질의 (Q1~Q12, spec/ir/examples의 IR)"
+          align="end"
+          width={340}
+        >
+          {(close) => (
+            <QueryExamples
+              activeId={state.exampleId}
+              onLoad={(loaded) => {
+                loadExample(loaded);
+                close();
+              }}
+            />
           )}
+        </PopoverButton>
+      </PageTools>
 
-          {/* 기간·엔진·실행을 한 줄에 둔다. 좁으면 줄바꿈된다. */}
-          <div className="search-toolbar">
-            <TimeRangePicker value={state.timeRange} onChange={(timeRange: TimeRange) => update({ timeRange })} />
-            <Field label="엔진">
-              <SegmentedControl
-                ariaLabel="엔진 선택"
-                value={state.engine}
-                options={ENGINE_SELECTIONS.map((value) => ({ value, label: engineSelectionLabel(value) }))}
-                onChange={(next) => update({ engine: next })}
-              />
-            </Field>
-            <Button onClick={onRun} disabled={pending}>
-              {pending ? '실행 중…' : '검색'}
-            </Button>
-            {pending && (
-              <Button variant="danger" onClick={onCancel}>
-                취소
-              </Button>
-            )}
-          </div>
-
-          {example === null && (
-            <>
-              <div className="ds-stack-gap">
-                <ConditionChips
-                  scope={state.scope}
-                  chips={state.chips}
-                  dictionaries={catalog.dictionaries}
-                  fieldsByName={catalog.fieldsByName}
-                  onScopeChange={(scope) => update({ scope })}
-                  onChipsChange={(chips) => update({ chips })}
-                />
+      <div className="disc__top">
+        <QueryBar
+          leading={
+            <ScopePicker
+              dictionaries={catalog.dictionaries}
+              scope={state.scope}
+              counts={scopeCounts}
+              countsError={treeCounts.error}
+              disabled={example !== null}
+              onChange={(scope: SearchScope) => update({ scope })}
+            />
+          }
+          query={
+            example !== null ? (
+              <div className="disc__example">
+                <Icon name="folder-open" size="sm" />
+                <span title={`${example.comment ?? ''} — 예제 IR을 그대로 보낸다. 범위·필터·DSL은 쓰지 않는다.`}>
+                  예제 IR <strong>{example.id}</strong>
+                </span>
+                <Button variant="empty" onClick={() => update({ exampleId: null })}>
+                  DSL·칩으로 돌아가기
+                </Button>
               </div>
-              {source.kind === 'dsl' && source.dsl.length > 0 && (
-                <p className="search-sent" title="서버의 DSL 파서가 이 문자열 하나를 IR 하나로 바꾼다">
-                  보낸 DSL: <code>{sanitizeCell(source.dsl)}</code>
-                </p>
-              )}
-            </>
-          )}
-        </Card>
-
+            ) : (
+              <QueryInput
+                inputRef={dslInput}
+                value={dslDraft}
+                onChange={setDslDraft}
+                onSubmit={onRun}
+                maxLength={8192}
+                label="검색 DSL"
+                placeholder="action = deny AND dst_port = 445"
+                language="DSL"
+              />
+            )
+          }
+          time={<TimeRangePicker value={state.timeRange} onChange={(timeRange: TimeRange) => update({ timeRange })} />}
+          actions={<QuerySubmit pending={pending} dirty={dirty} onSubmit={onRun} onCancel={onCancel} />}
+        />
+        {example === null && (
+          <ConditionChips
+            scope={state.scope}
+            chips={state.chips}
+            dictionaries={catalog.dictionaries}
+            fieldsByName={catalog.fieldsByName}
+            fields={panelFields.filter((field) => field.searchable !== false)}
+            onScopeChange={(scope) => update({ scope })}
+            onChipsChange={(chips) => update({ chips })}
+            onAdd={addChip}
+            trailing={
+              source.kind === 'dsl' && source.dsl.length > 0 ? (
+                <HelpTip label="보낸 DSL">
+                  <code className="disc__sent">{sanitizeCell(source.dsl)}</code>
+                </HelpTip>
+              ) : undefined
+            }
+          />
+        )}
         {/* 파싱 오류의 열 번호는 서버에 보낸 DSL 전문 위에 찍는다(칩이 붙어 사용자 입력과 다를 수 있다). */}
-        {search.error !== null && (
-          <ProblemView error={search.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />
-        )}
-        {compare.error !== null && (
-          <ProblemView error={compare.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />
-        )}
+        {search.error !== null && <ProblemView error={search.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />}
+        {compare.error !== null && <ProblemView error={compare.error} dsl={source.kind === 'dsl' ? source.dsl : undefined} />}
         {count.error !== null && search.error === null && <ProblemView error={count.error} />}
         {cancelled && (
-          <p className="ds-card__hint" role="status">
+          <p className="disc__status" role="status">
             실행을 취소했다. 받은 결과를 버렸다. 다시 보려면 검색을 누른다.
           </p>
         )}
+      </div>
 
-        <HistogramCard
-          histogram={histogram}
-          meta={histogramRequest.data?.meta ?? null}
-          pending={histogramRequest.pending || histogramWaits}
-          error={histogramRequest.error}
-          collapsed={collapsed}
-          onToggleCollapsed={() => setCollapsed((current) => !current)}
-          split={state.split}
-          presetSplit={presetSplit}
-          splitOptions={splitOptions}
-          onSplitChange={(split: SplitChoice) => update({ split })}
-          effectiveSplit={effectiveSplit}
-          timeRange={state.timeRange}
-          onSelectRange={(timeRange) => update({ timeRange })}
-          dictionaries={catalog.dictionaries}
-          fieldsByName={catalog.fieldsByName}
-          seriesLimited={seriesLimited}
-        />
-
-        {state.engine === 'compare' ? (
-          <CompareView response={compare.data} />
+      <div className={sidebarOpen ? 'disc__body' : 'disc__body disc__body--nosidebar'}>
+        {sidebarOpen ? (
+          <aside className="disc__sidebar" aria-label="필드 목록">
+            <FieldPanel
+              groups={groups}
+              columns={columns}
+              search={fieldSearch}
+              onSearch={setFieldSearch}
+              onToggleColumn={toggleColumn}
+              openField={openField}
+              onOpenField={setOpenField}
+              onCollapse={() => setSidebarOpen(false)}
+              notice={
+                <>
+                  {catalog.errors.map((error, at) => (
+                    <ProblemView key={at} error={error} />
+                  ))}
+                  {scopedFields?.error != null && <ProblemView error={scopedFields.error} />}
+                  {preset?.error != null && <ProblemView error={preset.error} />}
+                </>
+              }
+              popover={
+                openDescriptor === undefined ? null : (
+                  <FieldValuePopover
+                    field={openDescriptor}
+                    buildRequest={buildTopN}
+                    total={total}
+                    dictionaries={catalog.dictionaries}
+                    cache={popoverCache}
+                    sample={rows}
+                    selected={columns.includes(openDescriptor.name)}
+                    onToggleColumn={() => toggleColumn(openDescriptor.name)}
+                    onAdd={(value, exclude) => addChip(openDescriptor.name, value, exclude)}
+                  />
+                )
+              }
+            />
+          </aside>
         ) : (
-          <Card
-            title="결과"
-            actions={
-              <div className="ds-row" style={{ gap: 'var(--space-1)' }}>
-                <Button variant="secondary" onClick={onPrevPage} disabled={cursors.length === 0 || pending}>
-                  이전
-                </Button>
-                <Button
-                  variant="secondary"
-                  onClick={onNextPage}
-                  disabled={search.data?.page.has_more !== true || pending}
-                >
-                  다음
-                </Button>
+          <div className="disc__rail">
+            <button
+              type="button"
+              className="ds-iconbutton"
+              aria-label="필드 목록 펼치기"
+              title="필드 목록 펼치기"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Icon name="panel-left-open" />
+            </button>
+          </div>
+        )}
+
+        <div className="disc__main">
+          <HistogramCard
+            histogram={histogram}
+            meta={histogramRequest.data?.meta ?? null}
+            pending={histogramRequest.pending || histogramWaits}
+            error={histogramRequest.error}
+            collapsed={collapsed}
+            onToggleCollapsed={() => setCollapsed((current) => !current)}
+            split={state.split}
+            presetSplit={presetSplit}
+            splitOptions={splitOptions}
+            onSplitChange={(split: SplitChoice) => update({ split })}
+            effectiveSplit={effectiveSplit}
+            timeRange={state.timeRange}
+            onSelectRange={(timeRange) => update({ timeRange })}
+            dictionaries={catalog.dictionaries}
+            fieldsByName={catalog.fieldsByName}
+            seriesLimited={seriesLimited}
+          />
+
+          {state.engine === 'compare' ? (
+            <section className="disc__docs disc__docs--pad" aria-label="엔진 비교">
+              <CompareView response={compare.data} />
+            </section>
+          ) : (
+            <section className="disc__docs" aria-label="문서">
+              <div className="ds-toolbar">
+                <h2 className="ds-toolbar__title">
+                  문서
+                  <span
+                    className="ds-toolbar__count"
+                    title={total === null ? '건수를 모른다 (아직 받지 못했거나 엔진이 주지 않았다)' : '같은 조건의 전체 건수'}
+                  >
+                    {formatNumber(total)}
+                  </span>
+                </h2>
+                {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
+                <span className="ds-toolbar__spacer" />
+                <div className="ds-toolbar__group">
+                  <PopoverButton label={`열 ${columns.length}`} icon="columns-3" panelLabel="열 고르기" align="end" width={280}>
+                    {() => (
+                      <ColumnChooser
+                        columns={columns}
+                        onMove={moveColumn}
+                        onRemove={toggleColumn}
+                        onReset={state.columns === null ? undefined : () => update({ columns: null })}
+                      />
+                    )}
+                  </PopoverButton>
+                  <PopoverButton
+                    label={state.sort === null ? '정렬' : `정렬 1`}
+                    icon="arrow-up-down"
+                    panelLabel="정렬"
+                    align="end"
+                    width={260}
+                    disabled={example !== null}
+                  >
+                    {(close) => (
+                      <SortChooser
+                        columns={columns}
+                        sort={state.sort}
+                        onChange={(sort) => {
+                          update({ sort });
+                          close();
+                        }}
+                      />
+                    )}
+                  </PopoverButton>
+                  <PopoverButton label="표시" icon="settings-2" panelLabel="표시 설정" align="end" width={220}>
+                    {() => (
+                      <>
+                        <h3 className="ds-popover__title">행 밀도</h3>
+                        <SegmentedControl
+                          ariaLabel="행 밀도"
+                          value={density}
+                          options={(Object.keys(DENSITY_LABELS) as Density[]).map((value) => ({ value, label: DENSITY_LABELS[value] }))}
+                          onChange={setDensity}
+                        />
+                      </>
+                    )}
+                  </PopoverButton>
+                </div>
               </div>
-            }
-          >
-            <div className="ds-row" style={{ gap: 'var(--space-4)', alignItems: 'center' }}>
-              <span title={total === null ? '건수를 모른다 (아직 받지 못했거나 엔진이 주지 않았다)' : '같은 조건의 전체 건수'}>
-                <span className="ds-meta__label">건수 </span>
-                <strong>{formatNumber(total)}</strong>
-              </span>
-              {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
-            </div>
-            {search.data === null ? (
-              search.pending ? (
-                <Skeleton lines={12} label="검색 중" />
-              ) : (
-                <EmptyState title="결과가 없다" detail="조건을 걸고 검색한다." />
-              )
-            ) : (
-              <>
-                <p className="ds-card__hint search-pageinfo">
-                  {cursors.length + 1}번째 페이지 · {formatNumber(search.data.rows.length)}행
-                  {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'}
-                </p>
-                {search.data.rows.length === 0 ? (
+              <div className="disc__grid">
+                {rows === null ? (
+                  search.pending ? (
+                    <div className="disc__docs--pad">
+                      <Skeleton lines={12} label="검색 중" />
+                    </div>
+                  ) : (
+                    <EmptyState title="검색하지 않았다" detail="조건을 걸고 검색한다." />
+                  )
+                ) : rows.length === 0 ? (
                   <EmptyState title="조건에 맞는 로그가 없다" detail="시간 범위를 넓히거나 조건을 줄여본다." />
                 ) : (
                   <ResultTable
-                    rows={search.data.rows}
+                    rows={rows}
                     columns={columns}
                     fieldsByName={catalog.fieldsByName}
                     dictionaries={catalog.dictionaries}
                     selected={selectedRow}
                     onSelect={setSelectedRow}
+                    density={density}
+                    sort={state.sort}
+                    onSort={example === null ? (sort) => update({ sort }) : undefined}
+                    onMoveColumn={moveColumn}
+                    onRemoveColumn={toggleColumn}
                   />
                 )}
-              </>
-            )}
-          </Card>
-        )}
+              </div>
+              {search.data !== null && (
+                <div className="ds-pager">
+                  <span className="ds-pager__info">
+                    {cursors.length + 1}번째 페이지 · {formatNumber(search.data.rows.length)}행
+                    {search.data.page.has_more ? ' · 더 있다' : ' · 마지막 페이지'}
+                  </span>
+                  <Button variant="empty" icon="chevron-left" onClick={onPrevPage} disabled={cursors.length === 0 || pending}>
+                    이전
+                  </Button>
+                  <Button variant="empty" onClick={onNextPage} disabled={search.data.page.has_more !== true || pending}>
+                    다음
+                    <Icon name="chevron-right" size="sm" />
+                  </Button>
+                </div>
+              )}
+            </section>
+          )}
+        </div>
       </div>
 
-      {selected !== undefined && (
+      {selected !== undefined && selectedRow !== null && rows !== null && (
         <DetailPanel
           row={selected}
+          index={selectedRow}
+          count={rows.length}
+          onNavigate={setSelectedRow}
           fieldsByName={catalog.fieldsByName}
           dictionaries={catalog.dictionaries}
+          columns={columns}
+          onToggleColumn={toggleColumn}
           onAdd={addChip}
           onClose={() => setSelectedRow(null)}
         />
       )}
+    </div>
+  );
+}
+
+/** 범위 고르기(Discover의 데이터 뷰 자리). 장비 유형 → 카테고리 → 모듈 트리를 팝오버로 연다. */
+function ScopePicker({
+  dictionaries,
+  scope,
+  counts,
+  countsError,
+  disabled,
+  onChange,
+}: {
+  readonly dictionaries: DictionaryMap;
+  readonly scope: SearchScope;
+  readonly counts: ScopeCounts | null;
+  readonly countsError: unknown;
+  readonly disabled: boolean;
+  readonly onChange: (scope: SearchScope) => void;
+}) {
+  const popover = usePopover();
+  const picked = scope.deviceTypes.length + scope.categories.length + scope.modules.length;
+  return (
+    <>
+      <button
+        ref={popover.anchor}
+        type="button"
+        className="ds-querybar__picker"
+        aria-haspopup="dialog"
+        aria-expanded={popover.open}
+        aria-label={picked === 0 ? '범위: 전체' : `범위: ${picked}개 고름`}
+        disabled={disabled}
+        onClick={popover.toggle}
+      >
+        <Icon name="database" size="sm" />
+        <span>{picked === 0 ? '전체 범위' : `범위 ${picked}개`}</span>
+        <Icon name="chevron-down" size="sm" />
+      </button>
+      <Popover open={popover.open} onClose={popover.close} anchor={popover.anchor} label="범위 고르기" width={340}>
+        <div className="disc-scope">
+          <h3 className="ds-popover__title">
+            범위
+            <HelpTip label="범위 도움말">장비 유형 → 카테고리 → 모듈. 건수는 현재 기간만 반영한다(조건 제외).</HelpTip>
+          </h3>
+          <ScopePanel dictionaries={dictionaries} scope={scope} counts={counts} countsError={countsError} onChange={onChange} />
+        </div>
+      </Popover>
+    </>
+  );
+}
+
+/** 열 고르기: 지금 열의 순서 바꾸기·빼기. 넣기는 필드 목록·문서 플라이아웃에서 한다. */
+function ColumnChooser({
+  columns,
+  onMove,
+  onRemove,
+  onReset,
+}: {
+  readonly columns: readonly string[];
+  readonly onMove: (name: string, delta: -1 | 1) => void;
+  readonly onRemove: (name: string) => void;
+  readonly onReset: (() => void) | undefined;
+}) {
+  return (
+    <>
+      <h3 className="ds-popover__title">열 ({columns.length})</h3>
+      <ul className="disc-columns">
+        {columns.map((name, at) => (
+          <li key={name}>
+            <span className="disc-columns__name">{name}</span>
+            <button type="button" className="ds-iconbutton ds-iconbutton--sm" aria-label={`${name} 앞으로`} disabled={at === 0} onClick={() => onMove(name, -1)}>
+              <Icon name="arrow-up" size="sm" />
+            </button>
+            <button
+              type="button"
+              className="ds-iconbutton ds-iconbutton--sm"
+              aria-label={`${name} 뒤로`}
+              disabled={at === columns.length - 1}
+              onClick={() => onMove(name, 1)}
+            >
+              <Icon name="arrow-down" size="sm" />
+            </button>
+            <button type="button" className="ds-iconbutton ds-iconbutton--sm" aria-label={`${name} 열 빼기`} onClick={() => onRemove(name)}>
+              <Icon name="x" size="sm" />
+            </button>
+          </li>
+        ))}
+      </ul>
+      {onReset !== undefined && (
+        <div className="ds-popover__foot">
+          <button type="button" className="ds-linkbutton" onClick={onReset}>
+            범위 기본 열로 되돌리기
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+/** 정렬 고르기: 열 하나 + 방향. 서버 `sort`로 보낸다. */
+function SortChooser({
+  columns,
+  sort,
+  onChange,
+}: {
+  readonly columns: readonly string[];
+  readonly sort: SortChoice | null;
+  readonly onChange: (sort: SortChoice | null) => void;
+}) {
+  const [field, setField] = useState(sort?.field ?? columns[0] ?? 'event_time');
+  const [order, setOrder] = useState<'asc' | 'desc'>(sort?.order ?? 'desc');
+  return (
+    <div className="disc-sort">
+      <h3 className="ds-popover__title">정렬 기준</h3>
+      <select className="ds-select" aria-label="정렬 필드" value={field} onChange={(event) => setField(event.target.value)}>
+        {[...new Set([...columns, 'event_time'])].map((name) => (
+          <option key={name} value={name}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <SegmentedControl
+        ariaLabel="정렬 방향"
+        value={order}
+        options={[
+          { value: 'desc', label: '내림차순' },
+          { value: 'asc', label: '오름차순' },
+        ]}
+        onChange={setOrder}
+      />
+      <div className="ds-popover__foot">
+        <button type="button" className="ds-linkbutton" onClick={() => onChange(null)}>
+          기본 (최신순)
+        </button>
+        <span className="disc-addfilter__spacer" />
+        <button type="button" className="ds-button" onClick={() => onChange({ field, order })}>
+          적용
+        </button>
+      </div>
     </div>
   );
 }
@@ -715,18 +973,15 @@ function QueryExamples({
 }) {
   const examples = useMemo(() => examplesOfKind('search'), []);
   return (
-    <div className="ds-row" style={{ gap: 'var(--space-1)', marginTop: 'var(--space-2)' }}>
-      {examples.map((example) => (
-        <Button
-          key={example.id}
-          variant={example.id === activeId ? 'primary' : 'secondary'}
-          onClick={() => onLoad(example)}
-          title={`${example.comment}\n출처: ${example.file}`}
-        >
-          {example.querySetId} {example.id.replace(/^q\d+-/, '')}
-        </Button>
-      ))}
-    </div>
+    <MenuList
+      items={examples.map((example) => ({
+        key: example.id,
+        label: `${example.querySetId} ${example.id.replace(/^q\d+-/, '')}`,
+        icon: example.id === activeId ? 'play' : undefined,
+        pressed: example.id === activeId,
+        onSelect: () => onLoad(example),
+      }))}
+    />
   );
 }
 

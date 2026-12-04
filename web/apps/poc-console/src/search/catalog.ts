@@ -232,13 +232,17 @@ export function scopeParams(
 export const META_FIELDS: ReadonlySet<string> = new Set(['recv_time', 'site_id']);
 
 export interface FieldGroups {
+  /** 결과 표 열(순서 그대로). */
   readonly selected: readonly FieldDescriptor[];
+  /** 범위 프리셋의 `popular_fields`. */
   readonly popular: readonly FieldDescriptor[];
-  readonly common: readonly FieldDescriptor[];
-  /** 범위가 카테고리 하나가 아니면 `null`(그룹을 그리지 않는다). */
-  readonly category: readonly FieldDescriptor[] | null;
-  /** 범위가 모듈 하나가 아니면 `null`. */
-  readonly device: readonly FieldDescriptor[] | null;
+  /**
+   * 사용 가능한 필드: 받은 결과 페이지에 값이 있는 필드(페이지를 아직 받지 않았으면 범위의 필드 전부).
+   * 3계층 순서(공통 → 카테고리 → 장비 고유)로 늘어놓는다. 카테고리는 범위가 카테고리 하나일 때, 장비 고유는 모듈 하나일 때만 넣는다.
+   */
+  readonly available: readonly FieldDescriptor[];
+  /** 빈 필드: 범위의 필드 중 받은 페이지에 값이 하나도 없는 것. 페이지를 받기 전에는 `null`(모른다). */
+  readonly empty: readonly FieldDescriptor[] | null;
   readonly meta: readonly FieldDescriptor[];
 }
 
@@ -248,11 +252,14 @@ function matches(field: FieldDescriptor, needle: string): boolean {
   return (field.aliases ?? []).some((alias) => alias.toLowerCase().includes(needle));
 }
 
+const TIER_ORDER: Readonly<Record<FieldDescriptor['tier'], number>> = { common: 0, category: 1, device: 2 };
+
 /**
- * 필드 패널 그룹 (§3.3). `scoped`는 범위로 좁힌 필드 목록, `all`은 좁히지 않은 목록이다
- * (선택된 컬럼은 범위 밖 필드일 수도 있어 `all`에서 찾는다).
+ * 필드 목록 묶음(J8, Discover의 선택됨·사용 가능·빈 필드 + docs/ui/search.md §3.3의 3계층).
+ * `scoped`는 범위로 좁힌 필드 목록, `all`은 좁히지 않은 목록이다(선택된 열은 범위 밖 필드일 수도 있어 `all`에서 찾는다).
  *
- * "값 없음(empty)" 그룹은 두지 않는다(§3.3). 범위 조건으로 필드를 숨긴다.
+ * "사용 가능·빈"은 **받은 결과 페이지(최대 100행)**로 가른다. API에 "이 조건에서 값이 있는 필드" 조회가 없어서다
+ * (J8 남은 문제). 그래서 빈 필드는 "이 페이지에 값이 없다"이지 "조건 전체에 값이 없다"가 아니다 — 묶음 도움말이 그렇게 적는다.
  */
 export function groupFields(input: {
   readonly scoped: readonly FieldDescriptor[];
@@ -262,6 +269,8 @@ export function groupFields(input: {
   readonly category: string | null;
   readonly module: number | null;
   readonly search: string;
+  /** 받은 페이지에 값이 있는 필드 이름. `null`이면 페이지를 아직 받지 않았다. */
+  readonly present: ReadonlySet<string> | null;
 }): FieldGroups {
   const needle = input.search.trim().toLowerCase();
   const byName = new Map<string, FieldDescriptor>();
@@ -274,21 +283,62 @@ export function groupFields(input: {
       .filter((field): field is FieldDescriptor => field !== undefined && matches(field, needle));
 
   const visible = input.scoped.filter((field) => matches(field, needle));
+  const inScope = visible
+    .filter((field) => {
+      if (field.tier === 'common') return !META_FIELDS.has(field.name);
+      if (field.tier === 'category') {
+        return input.category !== null && (field.category == null || field.category === input.category);
+      }
+      return input.module !== null;
+    })
+    // 계층 순서로 묶고, 같은 계층 안에서는 서버가 준 순서(스키마 순서)를 지킨다(sort는 안정 정렬이다).
+    .sort((left, right) => TIER_ORDER[left.tier] - TIER_ORDER[right.tier]);
+
+  const present = input.present;
   return {
     selected: lookup(input.columns),
     popular: lookup(input.preset?.popular_fields ?? []),
-    common: visible.filter((field) => field.tier === 'common' && !META_FIELDS.has(field.name)),
-    category:
-      input.category === null
-        ? null
-        : visible.filter(
-            (field) =>
-              field.tier === 'category' &&
-              (field.category == null || field.category === input.category),
-          ),
-    device: input.module === null ? null : visible.filter((field) => field.tier === 'device'),
+    available: present === null ? inScope : inScope.filter((field) => present.has(field.name)),
+    empty: present === null ? null : inScope.filter((field) => !present.has(field.name)),
     meta: visible.filter((field) => field.tier === 'common' && META_FIELDS.has(field.name)),
   };
+}
+
+/** 행들에 값(`null`이 아닌 값)이 한 번이라도 있는 필드 이름. */
+export function presentFields(rows: readonly { readonly fields: Readonly<Record<string, unknown>> }[]): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const row of rows) {
+    for (const [name, value] of Object.entries(row.fields)) {
+      if (value !== null && value !== undefined) names.add(name);
+    }
+  }
+  return names;
+}
+
+/** 화면이 받은 행으로 센 값 하나. */
+export interface SampledValue {
+  readonly value: unknown;
+  readonly count: number;
+}
+
+/**
+ * 받은 행들에서 한 필드의 값을 세어 많은 순으로 `limit`개(J8). 서버 집계(`top_n`)를 쓸 수 없는 필드
+ * (aggregatable=false, 엔진 미지원)에 Discover처럼 "받은 문서 표본"으로 보여주는 용도다. 값이 없는 행(`null`)도 센다.
+ */
+export function sampleTopValues(
+  rows: readonly { readonly fields: Readonly<Record<string, unknown>> }[],
+  field: string,
+  limit: number,
+): readonly SampledValue[] {
+  const counts = new Map<string, SampledValue>();
+  for (const row of rows) {
+    const value = row.fields[field] ?? null;
+    // 목록·객체 값도 같은 값끼리 묶이게 글자로 키를 만든다.
+    const key = JSON.stringify(value);
+    const current = counts.get(key);
+    counts.set(key, { value, count: (current?.count ?? 0) + 1 });
+  }
+  return [...counts.values()].sort((left, right) => right.count - left.count).slice(0, limit);
 }
 
 /** 타입 아이콘 (§3.3 "IP, 숫자, 코드값, 문자열, 시간"). 색 없이 글자로만 구분한다. */
