@@ -1,5 +1,7 @@
 /*
- * 콘솔 틀(전역 바·좌측 메뉴·페이지 머리말·본문)의 외형과 배치 (J6). 값은 design-system/tokens.css의 토큰만 쓴다.
+ * 콘솔 틀(전역 바·좌측 메뉴·페이지 머리말·본문)의 외형과 배치 (J6, J8 Discover 방식의 흰 머리말). 값은 design-system/tokens.css의 토큰만 쓴다.
+ * 페이지 머리말은 전역 바 아래에 붙어 있는 흰 줄이다(화면 제목 + 화면 도구). 본문이 화면 끝까지 붙어야 하는 화면(검색)은
+ * 최상위 요소에 `page-bleed`를 달면 본문 여백이 빠진다.
  *
  * 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 좌측 메뉴를 늘 레일로 두고 전역 바 메뉴는 아이콘만 남긴다.
  * 접힌 좌측 메뉴(`.shell--collapsed`)는 아이콘 레일이고 이름은 툴팁(`data-label`)으로 보인다.
@@ -57,7 +59,7 @@
 .shell__iconbutton:hover,
 .shell__iconbutton[aria-expanded='true'],
 .shell__iconbutton[aria-pressed='true'] {
-  background: var(--surface-raised);
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
 
@@ -84,7 +86,7 @@
   height: var(--gnb-height);
   padding: 0 var(--space-3) 0 var(--space-2);
   border-bottom: 1px solid var(--border-hairline);
-  background: var(--surface-sunken);
+  background: var(--surface-1);
 }
 
 .shell__brand {
@@ -98,13 +100,13 @@
   white-space: nowrap;
 }
 
-/* 브랜드 앞 작은 표식. 강조색 하나를 여기서도 같이 쓴다. */
+/* 브랜드 앞 작은 표식. 강조색은 동작에만 쓰므로 잉크 색 사각형으로 둔다(J8). */
 .shell__brand::before {
   content: '';
-  width: 10px;
-  height: 10px;
-  border-radius: 3px;
-  background: var(--accent);
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-sm);
+  background: var(--text-primary);
 }
 
 .shell__gnbnav {
@@ -317,7 +319,7 @@
   gap: var(--space-2);
   padding: var(--space-2);
   border-right: 1px solid var(--border-hairline);
-  background: var(--surface-sunken);
+  background: var(--surface-nav);
 }
 
 .shell__lnblist,
@@ -358,7 +360,7 @@
 }
 
 .shell__lnbitem:hover {
-  background: var(--surface-raised);
+  background: var(--surface-hover);
   color: var(--text-primary);
 }
 
@@ -377,21 +379,11 @@
 }
 
 /* 지금 화면은 배경·글자 굵기·왼쪽 막대로 함께 알린다. 색만으로 알리지 않는다. */
+/* 지금 화면은 배경과 글자 굵기로 함께 알린다(Notion 사이드바처럼 막대·색 없이. 두 단서라 색만으로 알리지 않는다). */
 .shell__lnbitem[aria-current='page'] {
   background: var(--surface-raised);
   color: var(--text-primary);
   font-weight: 600;
-}
-
-.shell__lnbitem[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 2px;
-  border-radius: 2px;
-  background: var(--accent);
 }
 
 .shell__sidefoot {
@@ -413,6 +405,17 @@
 
 .shell__collapse {
   margin-left: auto;
+}
+
+/* 접기 버튼은 사이드바에 마우스가 올라오거나 키보드 포커스가 오면 보인다(Notion의 hover 동작). */
+.shell:not(.shell--collapsed) .shell__collapse {
+  opacity: 0;
+  transition: opacity var(--duration-fast) ease;
+}
+
+.shell:not(.shell--collapsed) .shell__side:hover .shell__collapse,
+.shell:not(.shell--collapsed) .shell__collapse:focus-visible {
+  opacity: 1;
 }
 
 /* --- 접힌 레일 --- */
@@ -455,7 +458,7 @@
   padding: var(--space-1) var(--space-2);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
-  background: var(--surface-raised);
+  background: var(--surface-hover);
   box-shadow: var(--shadow-popover);
   color: var(--text-primary);
   font-size: var(--font-size-sm);
@@ -485,11 +488,16 @@
 }
 
 .shell__pagehead {
+  position: sticky;
+  top: var(--gnb-height);
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: var(--pagehead-height);
   padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-1);
 }
 
 .shell__crumb {
@@ -505,8 +513,9 @@
 
 .shell__title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-title);
   font-weight: 600;
+  letter-spacing: -0.01em;
   white-space: nowrap;
 }
 
@@ -529,6 +538,15 @@
 
 .shell__pagetools {
   margin-left: auto;
+  gap: var(--space-1);
+}
+
+/* 머리말 도구 사이의 얇은 세로 구분선(Discover 머리말 메뉴처럼 묶음을 나눈다). */
+.shell__pagetools .page-tools__sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--border-hairline);
 }
 
 .shell__pagetools:empty {
@@ -542,7 +560,13 @@
   gap: var(--space-2);
   width: 100%;
   max-width: var(--content-max-width);
-  padding: 0 var(--space-3) var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+/* 화면 끝까지 붙는 앱형 화면(검색). 화면이 높이·스크롤을 스스로 나눈다. */
+.shell__main:has(> .page-bleed) {
+  max-width: none;
+  padding: 0;
 }
 
 .shell__main:focus {

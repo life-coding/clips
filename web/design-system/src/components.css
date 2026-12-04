@@ -1,0 +1,821 @@
+/*
+ * J8 조각의 모양: 팝오버·메뉴·플라이아웃·탭·질의 막대·기간 고르기·필터 알약·아이콘 버튼·키·값 표·히스토그램 축.
+ * Discover 화면의 배치를 따랐고, 값은 tokens.css의 토큰만 쓴다(색·크기를 여기서 새로 정하지 않는다).
+ */
+
+/* --- 페이지 틀(레이아웃 규칙 1·2: 머리말 → 도구 줄 → 본문) ---------------- */
+
+.ds-page {
+  display: flex;
+  flex-direction: column;
+  min-height: calc(100vh - var(--gnb-height) - var(--pagehead-height));
+}
+
+.ds-page__toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  min-height: 48px;
+  padding: var(--space-2) var(--page-gutter);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-1);
+}
+
+.ds-page__slot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.ds-page__slot--grow {
+  flex: 1;
+}
+
+.ds-page__slot--end {
+  margin-left: auto;
+}
+
+.ds-page__content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--panel-gap);
+  width: 100%;
+  max-width: var(--content-max-width);
+  padding: var(--page-gutter);
+}
+
+.ds-page__status {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* --- 아이콘 버튼 · 글자 버튼 ---------------------------------------------- */
+
+.ds-iconbutton {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  width: var(--control-height);
+  height: var(--control-height);
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition:
+    background-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.ds-iconbutton:hover:not([disabled]),
+.ds-iconbutton[aria-expanded='true'],
+.ds-iconbutton[aria-pressed='true'] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.ds-iconbutton[disabled] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.ds-iconbutton--sm {
+  width: 22px;
+  height: 22px;
+}
+
+/* 글자처럼 보이는 버튼(자주 쓰는 기간 목록 등). */
+.ds-linkbutton {
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--accent);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-linkbutton:hover {
+  text-decoration: underline;
+}
+
+/* --- 팝오버 · 메뉴 --------------------------------------------------------- */
+
+.ds-popover {
+  position: fixed;
+  z-index: 300;
+  min-width: 200px;
+  max-width: min(440px, calc(100vw - 16px));
+  max-height: min(560px, calc(100vh - 16px));
+  overflow: auto;
+  padding: var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+  color: var(--text-primary);
+}
+
+.ds-popover:focus {
+  outline: none;
+}
+
+.ds-popover__title {
+  margin: var(--space-2) 0 var(--space-1);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.ds-popover__title:first-child {
+  margin-top: 0;
+}
+
+.ds-popover__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: calc(-1 * var(--space-2)) calc(-1 * var(--space-2)) var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  font-weight: 600;
+}
+
+.ds-popover__foot {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) calc(-1 * var(--space-2)) calc(-1 * var(--space-2));
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+  background: var(--surface-sunken);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.ds-menu {
+  display: flex;
+  flex-direction: column;
+  margin: calc(-1 * var(--space-1));
+  padding: 0;
+  list-style: none;
+}
+
+.ds-menu__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ds-menu__item:hover:not([disabled]) {
+  background: var(--surface-hover);
+}
+
+.ds-menu__item[disabled] {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.ds-menu__item--danger {
+  color: var(--status-critical);
+}
+
+.ds-menu__pad {
+  width: var(--icon-size-sm);
+}
+
+/* --- 플라이아웃 · 탭 ------------------------------------------------------- */
+
+.ds-flyout {
+  position: fixed;
+  top: var(--gnb-height);
+  right: 0;
+  bottom: 0;
+  z-index: 250;
+  display: flex;
+  flex-direction: column;
+  width: min(var(--flyout-width), calc(100vw - var(--space-6)));
+  border-left: 1px solid var(--border-hairline);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-flyout);
+}
+
+.ds-flyout--s {
+  width: min(var(--flyout-width-sm), calc(100vw - var(--space-6)));
+}
+
+.ds-flyout:focus {
+  outline: none;
+}
+
+.ds-flyout__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-3) var(--space-2) var(--space-4);
+}
+
+.ds-flyout__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-flyout__subhead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-4) var(--space-2);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.ds-flyout__tabs {
+  padding: 0 var(--space-4);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ds-flyout__body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-3) var(--space-4);
+}
+
+.ds-flyout__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+  background: var(--surface-sunken);
+}
+
+.ds-tabs {
+  display: flex;
+  gap: var(--space-3);
+}
+
+.ds-tabs__tab {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 34px;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ds-tabs__tab:hover {
+  color: var(--text-primary);
+}
+
+/* 지금 탭: 굵기 + 밑줄(색만으로 알리지 않는다). */
+.ds-tabs__tab[aria-selected='true'] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ds-tabs__tab[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -1px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ds-tabs__tab:focus-visible {
+  outline-offset: -2px;
+}
+
+/* 키·값 표(플라이아웃의 표 탭). */
+.ds-kvtable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-sm);
+  table-layout: fixed;
+}
+
+.ds-kvtable th,
+.ds-kvtable td {
+  padding: 4px var(--space-2);
+  border-bottom: 1px solid var(--grid-line);
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.ds-kvtable th {
+  width: 38%;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-weight: 500;
+}
+
+.ds-kvtable td {
+  font-family: var(--font-mono);
+}
+
+.ds-json {
+  margin: 0;
+  padding: var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* --- 질의 막대 ------------------------------------------------------------- */
+
+.ds-querybar {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.ds-querybar__leading,
+.ds-querybar__time,
+.ds-querybar__actions {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ds-querybar__query {
+  flex: 1;
+  min-width: 200px;
+}
+
+.ds-querybar .ds-button,
+.ds-querybar .ds-select {
+  min-height: var(--control-height-lg);
+}
+
+.ds-querybar__submit {
+  min-width: 84px;
+}
+
+.ds-queryinput {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  min-height: var(--control-height-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  transition: border-color var(--duration-fast) ease;
+}
+
+.ds-queryinput:hover {
+  border-color: var(--axis-line);
+}
+
+.ds-queryinput:focus-within {
+  border-color: var(--accent);
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
+.ds-queryinput__icon {
+  flex: none;
+  margin: 8px 0 0 var(--space-2);
+  color: var(--text-muted);
+}
+
+.ds-queryinput__field {
+  flex: 1;
+  min-width: 0;
+  /* 한 줄로 시작해 내용만큼 늘어난다(지원하는 브라우저). 아니면 세로 크기 조절로 늘린다. */
+  field-sizing: content;
+  min-height: calc(var(--control-height-lg) - 2px);
+  max-height: 140px;
+  padding: 6px var(--space-2);
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  line-height: 18px;
+  resize: vertical;
+}
+
+.ds-queryinput__field::placeholder {
+  color: var(--text-muted);
+}
+
+.ds-queryinput__lang {
+  flex: none;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 var(--space-2);
+  border-left: 1px solid var(--border-hairline);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+/* 범위 고르기처럼 질의 막대 맨 앞에 붙는 버튼. */
+.ds-querybar__picker {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  max-width: 260px;
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-md);
+  cursor: pointer;
+}
+
+.ds-querybar__picker > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-querybar__picker:hover,
+.ds-querybar__picker[aria-expanded='true'] {
+  background: var(--surface-hover);
+}
+
+/* --- 기간 고르기 ----------------------------------------------------------- */
+
+.ds-datepicker {
+  position: relative;
+  display: inline-flex;
+  align-items: stretch;
+  min-height: var(--control-height-lg);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+}
+
+.ds-datepicker--invalid {
+  border-color: var(--status-critical);
+}
+
+.ds-datepicker__quick,
+.ds-datepicker__range {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.ds-datepicker__quick {
+  padding: 0 var(--space-2);
+  border-right: 1px solid var(--border-hairline);
+  color: var(--accent);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+}
+
+.ds-datepicker__range {
+  padding: 0 var(--space-2);
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+}
+
+.ds-datepicker__quick:hover,
+.ds-datepicker__quick[aria-expanded='true'],
+.ds-datepicker__range:hover {
+  background: var(--surface-hover);
+}
+
+.ds-datepicker__arrow {
+  color: var(--text-muted);
+}
+
+.ds-datepicker__span {
+  margin-left: var(--space-1);
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  line-height: 18px;
+}
+
+.ds-datepicker__error {
+  position: absolute;
+  top: calc(100% + 2px);
+  left: 0;
+  color: var(--status-critical);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+}
+
+.ds-datepicker__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.ds-datepicker__quickrow {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ds-datepicker__amount {
+  width: 72px;
+}
+
+.ds-datepicker__common {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 var(--space-3);
+}
+
+.ds-datepicker__absolute {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.ds-datepicker__utc {
+  margin: var(--space-1) 0 0;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+/* --- 필터 줄 · 알약 -------------------------------------------------------- */
+
+.ds-filterbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1) var(--space-2);
+  min-height: 26px;
+}
+
+.ds-filterbar__pills {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+.ds-filterbar__trailing {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.ds-pill {
+  display: inline-flex;
+  align-items: center;
+  max-width: 420px;
+  height: 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  font-size: var(--font-size-sm);
+}
+
+.ds-pill__kind {
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  border-right: 1px solid var(--border-hairline);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
+
+.ds-pill__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 4px 0 8px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+span.ds-pill__label {
+  cursor: default;
+}
+
+.ds-pill__text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ds-pill__remove {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.ds-pill__remove:hover,
+.ds-pill__label:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* 제외 조건: "NOT" 글자 + 위험색 테두리(글자와 테두리를 함께 써서 색만으로 알리지 않는다). */
+.ds-pill--negated {
+  border-color: var(--status-critical-border);
+}
+
+.ds-pill__not {
+  color: var(--status-critical);
+  font-weight: 700;
+}
+
+/* 잠시 끈 조건: 점선 테두리 + 취소선. */
+.ds-pill--disabled {
+  border-style: dashed;
+}
+
+.ds-pill--disabled .ds-pill__text {
+  color: var(--text-muted);
+  text-decoration: line-through;
+}
+
+.ds-pill--fixed {
+  background: var(--surface-sunken);
+}
+
+/* --- 히스토그램 축 --------------------------------------------------------- */
+
+.ds-histogram__plot {
+  position: relative;
+}
+
+.ds-histogram__ymax {
+  position: absolute;
+  top: -1px;
+  left: 2px;
+  z-index: 1;
+  padding: 0 4px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 14px;
+  pointer-events: none;
+}
+
+.ds-histogram__grid {
+  stroke: var(--grid-line);
+  stroke-width: 1;
+}
+
+.ds-histogram__brush {
+  fill: var(--accent-soft);
+}
+
+.ds-histogram__axis {
+  position: relative;
+  height: 16px;
+  border-top: 1px solid var(--axis-line);
+}
+
+.ds-histogram__tick {
+  position: absolute;
+  top: 2px;
+  transform: translateX(-50%);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 12px;
+  white-space: nowrap;
+}
+
+.ds-histogram__tick:first-child {
+  transform: none;
+}
+
+.ds-histogram__tick:last-child {
+  transform: translateX(-100%);
+}
+
+/* --- 패널 안 도구 막대(표 위 한 줄: 제목·건수 | 열·정렬·표시) --------------- */
+
+.ds-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 2px var(--space-2) 2px var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ds-toolbar__title {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--space-1);
+  margin: 0;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ds-toolbar__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-toolbar__spacer {
+  flex: 1;
+}
+
+.ds-toolbar__group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 아래 쪽수 줄. */
+.ds-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  min-height: 34px;
+  padding: 2px var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-pager__info {
+  margin-right: auto;
+  color: var(--text-muted);
+}
