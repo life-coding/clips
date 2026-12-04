@@ -1,0 +1,428 @@
+/*
+ * 콘셉트 B. Tactical HUD / 관제 미션 컨트롤 (J7).
+ *
+ * 느낌: 거의 검은 바탕, 모서리 둥글림 없는 1px 선, 패널 네 귀의 꺾쇠, 고정폭 숫자. 선은 또렷하게(주사선·번짐 없음).
+ * 색: 시안 = 선택·현재(강조색 하나), 호박색·빨강 = 상태. 그 밖은 회색 계열이다.
+ * 데이터: 추이선은 1px 선만(채움 없음), 축·격자는 가는 점선 느낌. 숫자는 모두 고정폭이라 바뀌어도 자리가 흔들리지 않는다.
+ * 움직임: 거의 없다(120ms 선형). 실시간 표시만 1초 주기로 깜빡인다(상태 확인용).
+ * 밀도: 셋 중 가장 촘촘하다. 글자 크기 단계는 v1과 같고 간격을 2px 더 줄였다.
+ *
+ * 대비(다크, 패널 #0a0f14 기준): primary 14:1, secondary 7.2:1, muted 4.6:1, 시안 9:1, 호박 9:1, 빨강 5.6:1.
+ * 라이트(종이 HUD, #fbfcfc 기준): primary 17:1, secondary 7.6:1, muted 4.8:1, 시안 #00788c 4.9:1, 호박 #946000 4.9:1.
+ */
+
+:root[data-concept='hud'] {
+  color-scheme: dark;
+  --surface-page: #040608;
+  --surface-1: #0a0f14;
+  --surface-sunken: #06090d;
+  --surface-raised: #111921;
+  --text-primary: #dbe7ee;
+  --text-secondary: #95aab5;
+  --text-muted: #6d8591;
+  --grid-line: rgba(90, 200, 230, 0.07);
+  --axis-line: rgba(90, 200, 230, 0.2);
+  --border-hairline: rgba(110, 200, 230, 0.12);
+  --border-strong: rgba(110, 200, 230, 0.26);
+  --accent: #38d3ea;
+  --accent-hover: #6ee1f1;
+  --accent-soft: rgba(56, 211, 234, 0.12);
+  --accent-contrast: #021014;
+  --focus-ring: #38d3ea;
+  --series-1: #38d3ea;
+  --series-2: #f4b33d;
+  --series-3: #c48cff;
+  --series-4: #7ddc8e;
+  --status-good: #43d49a;
+  --status-warning: #f4b33d;
+  --status-serious: #f58a3d;
+  --status-critical: #ff5d5d;
+  --status-critical-soft: rgba(255, 93, 93, 0.1);
+  --status-critical-border: rgba(255, 93, 93, 0.6);
+  --shadow-popover: 0 0 0 1px rgba(110, 200, 230, 0.3), 0 10px 30px rgba(0, 0, 0, 0.7);
+  --radius-sm: 1px;
+  --radius-md: 0;
+  --radius-pill: 1px;
+  --font-size-kpi: 22px;
+  --font-weight-kpi: 500;
+  --letter-spacing-label: 0.05em;
+  --panel-gap: 6px;
+  --panel-pad-x: 10px;
+  --table-row-padding-y: 4px;
+  --duration-fast: 120ms;
+
+  --v2-backdrop:
+    linear-gradient(rgba(90, 200, 230, 0.035) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(90, 200, 230, 0.035) 1px, transparent 1px);
+  --v2-gnb-bg: #020406;
+  --v2-gnb-border: rgba(56, 211, 234, 0.35);
+  --v2-lnb-bg: #05080b;
+  --v2-panel-bg: var(--surface-1);
+  --v2-panel-border: var(--border-hairline);
+  --v2-panel-radius: 0;
+  --v2-num-font: var(--font-mono);
+  --v2-num-weight: 500;
+  --v2-ease: linear;
+  --v2-duration: 120ms;
+  --v2-strip-bg: #070b0f;
+  --v2-strip-height: 36px;
+  --v2-spark-stroke: #38d3ea;
+  --v2-spark-width: 1px;
+  --v2-spark-fill: transparent;
+  --v2-active-bar: #38d3ea;
+  --v2-bracket: rgba(56, 211, 234, 0.55);
+  --v2-title-size: 14px;
+}
+
+:root[data-concept='hud'][data-theme='light'] {
+  color-scheme: light;
+  --surface-page: #e9eef0;
+  --surface-1: #fbfcfc;
+  --surface-sunken: #f1f4f5;
+  --surface-raised: #e3e9eb;
+  --text-primary: #071218;
+  --text-secondary: #33464f;
+  --text-muted: #566b75;
+  --grid-line: rgba(0, 90, 110, 0.08);
+  --axis-line: rgba(0, 90, 110, 0.25);
+  --border-hairline: rgba(0, 70, 90, 0.16);
+  --border-strong: rgba(0, 70, 90, 0.32);
+  --accent: #00788c;
+  --accent-hover: #00606f;
+  --accent-soft: rgba(0, 120, 140, 0.1);
+  --accent-contrast: #ffffff;
+  --focus-ring: #00788c;
+  --series-1: #00788c;
+  --series-2: #b06e00;
+  --series-3: #7b4fd0;
+  --series-4: #2f8a43;
+  --status-good: #1d8a5c;
+  --status-warning: #946000;
+  --status-serious: #b5530f;
+  --status-critical: #c62f2f;
+  --status-critical-soft: rgba(198, 47, 47, 0.08);
+  --shadow-popover: 0 0 0 1px rgba(0, 70, 90, 0.3), 0 8px 24px rgba(0, 30, 40, 0.15);
+  --v2-backdrop:
+    linear-gradient(rgba(0, 90, 110, 0.05) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0, 90, 110, 0.05) 1px, transparent 1px);
+  --v2-gnb-bg: #f7f9fa;
+  --v2-gnb-border: rgba(0, 120, 140, 0.45);
+  --v2-lnb-bg: #f1f4f5;
+  --v2-strip-bg: #f7f9fa;
+  --v2-spark-stroke: #00788c;
+  --v2-active-bar: #00788c;
+  --v2-bracket: rgba(0, 120, 140, 0.6);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-concept='hud']:not([data-theme]) {
+    color-scheme: light;
+    --surface-page: #e9eef0;
+    --surface-1: #fbfcfc;
+    --surface-sunken: #f1f4f5;
+    --surface-raised: #e3e9eb;
+    --text-primary: #071218;
+    --text-secondary: #33464f;
+    --text-muted: #566b75;
+    --grid-line: rgba(0, 90, 110, 0.08);
+    --axis-line: rgba(0, 90, 110, 0.25);
+    --border-hairline: rgba(0, 70, 90, 0.16);
+    --border-strong: rgba(0, 70, 90, 0.32);
+    --accent: #00788c;
+    --accent-hover: #00606f;
+    --accent-soft: rgba(0, 120, 140, 0.1);
+    --accent-contrast: #ffffff;
+    --focus-ring: #00788c;
+    --series-1: #00788c;
+    --series-2: #b06e00;
+    --series-3: #7b4fd0;
+    --series-4: #2f8a43;
+    --status-good: #1d8a5c;
+    --status-warning: #946000;
+    --status-serious: #b5530f;
+    --status-critical: #c62f2f;
+    --v2-gnb-bg: #f7f9fa;
+    --v2-lnb-bg: #f1f4f5;
+    --v2-strip-bg: #f7f9fa;
+    --v2-spark-stroke: #00788c;
+    --v2-active-bar: #00788c;
+    --v2-bracket: rgba(0, 120, 140, 0.6);
+  }
+}
+
+:root[data-concept='hud'][data-wall='on'] {
+  --font-size-kpi: 30px;
+  --font-size-num: 18px;
+}
+
+:root[data-concept='hud'] body {
+  background-size: 24px 24px;
+}
+
+/* 글꼴: 글자(라벨·제목·배지)는 v1과 같은 산세리프, **숫자만** 고정폭. 고정폭 글꼴에는 한글이 없어 전각 한글
+   글꼴로 내려가고, 그러면 "부 하 생 성"처럼 낱자가 흩어져 읽기 어렵다(1차 스크린샷에서 확인). */
+:root[data-concept='hud'] :is(.v2-telemetry__value, .v2-brand__ver, .ds-textarea) {
+  font-family: var(--font-mono);
+}
+
+/* --- 패널: 직각 + 네 귀 꺾쇠 --- */
+
+:root[data-concept='hud'] :is(.ds-card, .ds-tile, .ds-flow__stage) {
+  position: relative;
+  border-radius: 0;
+  border-color: var(--v2-panel-border);
+}
+
+/* 꺾쇠: 왼쪽 위·오른쪽 아래 두 귀. 배경 그라데이션으로 그려 내용·자식 위치에 영향이 없다. */
+:root[data-concept='hud'] .ds-card {
+  background:
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) top left / 10px 1px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) top left / 1px 10px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) top right / 10px 1px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) top right / 1px 10px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) bottom left / 10px 1px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) bottom left / 1px 10px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) bottom right / 10px 1px no-repeat,
+    linear-gradient(var(--v2-bracket), var(--v2-bracket)) bottom right / 1px 10px no-repeat,
+    var(--surface-1);
+}
+
+:root[data-concept='hud'] .ds-card__head {
+  min-height: 28px;
+  background: linear-gradient(90deg, rgba(56, 211, 234, 0.06), transparent 40%);
+}
+
+:root[data-concept='hud'] .ds-card__title {
+  font-size: var(--font-size-xs);
+  letter-spacing: 0.05em;
+  color: var(--text-secondary);
+}
+
+:root[data-concept='hud'] .ds-card__title::before {
+  content: '';
+  display: inline-block;
+  width: 3px;
+  height: 10px;
+  margin-right: 8px;
+  vertical-align: -1px;
+  background: var(--accent);
+}
+
+:root[data-concept='hud'] .ds-tile,
+:root[data-concept='hud'] .ds-flow__stage {
+  background: var(--surface-sunken);
+}
+
+/* 숫자: 고정폭 + 자리 고정. */
+:root[data-concept='hud'] :is(.ds-tile__value, .ds-flow__eps, .ds-metrics__value, .ds-meta__value, td.td--numeric) {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums slashed-zero;
+  letter-spacing: 0;
+}
+
+/* "데이터 없음" 같은 글자 값은 산세리프로 되돌린다(위 글꼴 주석). */
+:root[data-concept='hud'] .ds-tile__value--nodata {
+  font-family: var(--font-sans);
+}
+
+:root[data-concept='hud'] .ds-tile__label,
+:root[data-concept='hud'] .ds-group-title {
+  /* 한글은 자간을 넓히면 낱자가 흩어진다. 영문 대문자에만 어울리는 값(0.1em 이상)을 쓰지 않는다. */
+  letter-spacing: 0.05em;
+}
+
+/* 상태 막대는 두껍게(3px) — 색이 적은 화면이라 이것이 눈에 들어와야 한다. */
+:root[data-concept='hud'] .ds-tile--warning {
+  box-shadow: inset 3px 0 0 var(--status-warning);
+}
+
+:root[data-concept='hud'] .ds-tile--serious {
+  box-shadow: inset 3px 0 0 var(--status-serious);
+}
+
+:root[data-concept='hud'] .ds-tile--critical {
+  box-shadow: inset 3px 0 0 var(--status-critical), inset 0 0 0 1px var(--status-critical-border);
+}
+
+:root[data-concept='hud'] .ds-group-title::after {
+  background: repeating-linear-gradient(90deg, var(--border-strong) 0 4px, transparent 4px 8px);
+}
+
+/* 표: 머리줄 대문자 고정폭, 줄 사이 점선. */
+:root[data-concept='hud'] .ds-table th {
+  background: var(--surface-sunken);
+  letter-spacing: 0.05em;
+  font-size: var(--font-size-xs);
+}
+
+:root[data-concept='hud'] .ds-table td {
+  border-bottom-style: dashed;
+}
+
+:root[data-concept='hud'] .ds-table tbody tr:hover {
+  background: var(--accent-soft);
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+:root[data-concept='hud'] :is(.ds-input, .ds-select, .ds-textarea) {
+  border-radius: 0;
+  background: var(--surface-sunken);
+}
+
+:root[data-concept='hud'] .ds-button {
+  border-radius: 0;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  font-size: var(--font-size-sm);
+}
+
+:root[data-concept='hud'] .ds-button--secondary {
+  background: transparent;
+  border-color: var(--border-strong);
+}
+
+:root[data-concept='hud'] .ds-badge {
+  border-radius: 0;
+  background: transparent;
+  font-size: var(--font-size-xs);
+  text-transform: uppercase;
+}
+
+:root[data-concept='hud'] .ds-badge__dot {
+  border-radius: 0;
+  width: 6px;
+  height: 6px;
+}
+
+:root[data-concept='hud'] .ds-badge--good .ds-badge__dot {
+  animation: v2-hud-blink 1s steps(2, jump-none) infinite;
+}
+
+:root[data-concept='hud'] .ds-segmented,
+:root[data-concept='hud'] .ds-segmented__item {
+  border-radius: 0;
+}
+
+:root[data-concept='hud'] .ds-histogram rect {
+  rx: 0;
+}
+
+/* --- 셸 --- */
+
+:root[data-concept='hud'] .v2-brand {
+  font-size: var(--font-size-md);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+:root[data-concept='hud'] .v2-brand__mark {
+  width: 10px;
+  height: 10px;
+  border-radius: 0;
+  background: transparent;
+  border: 2px solid var(--accent);
+}
+
+:root[data-concept='hud'] .v2-gnb__item {
+  font-size: var(--font-size-sm);
+}
+
+/* 지금 섹션: 대괄호 + 아래 선. */
+:root[data-concept='hud'] .v2-gnb__item[aria-current] {
+  color: var(--accent);
+}
+
+:root[data-concept='hud'] .v2-gnb__item[aria-current] .v2-gnb__label::before {
+  content: '[ ';
+}
+
+:root[data-concept='hud'] .v2-gnb__item[aria-current] .v2-gnb__label::after {
+  content: ' ]';
+}
+
+:root[data-concept='hud'] .v2-gnb__item[aria-current]::after {
+  height: 1px;
+}
+
+:root[data-concept='hud'] .v2-lnb__item,
+:root[data-concept='hud'] .v2-concepts,
+:root[data-concept='hud'] .v2-concepts__item,
+:root[data-concept='hud'] .shell__iconbutton {
+  border-radius: 0;
+}
+
+:root[data-concept='hud'] .v2-lnb__item {
+  font-size: var(--font-size-sm);
+}
+
+:root[data-concept='hud'] .v2-lnb__item[aria-current='page']::before {
+  top: 0;
+  bottom: 0;
+}
+
+:root[data-concept='hud'] .v2-title {
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+:root[data-concept='hud'] .v2-pagehead {
+  border-bottom: 1px solid var(--border-hairline);
+  margin-bottom: var(--space-2);
+}
+
+/* 텔레메트리: 칸을 붙인 한 줄 계측 띠. 칸 사이는 세로 선. */
+:root[data-concept='hud'] .v2-telemetry {
+  gap: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--v2-strip-bg);
+}
+
+:root[data-concept='hud'] .v2-telemetry__item {
+  border: 0;
+  border-right: 1px solid var(--border-hairline);
+  border-radius: 0;
+  background: transparent;
+  padding: 3px 10px;
+}
+
+:root[data-concept='hud'] .v2-telemetry__label::before {
+  content: '▸ ';
+  color: var(--accent);
+}
+
+:root[data-concept='hud'] .v2-telemetry__value::before {
+  border-radius: 0;
+}
+
+:root[data-concept='hud'] .v2-telemetry__item[data-tone='warning'],
+:root[data-concept='hud'] .v2-telemetry__item[data-tone='critical'] {
+  box-shadow: inset 0 -2px 0 currentColor;
+}
+
+:root[data-concept='hud'] .v2-telemetry__item[data-tone='warning'] {
+  color: var(--status-warning);
+}
+
+:root[data-concept='hud'] .v2-telemetry__item[data-tone='critical'] {
+  color: var(--status-critical);
+}
+
+:root[data-concept='hud'] .shell__bellpanel {
+  border-radius: 0;
+}
+
+@keyframes v2-hud-blink {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0.25;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-concept='hud'] .ds-badge--good .ds-badge__dot {
+    animation: none;
+  }
+}

@@ -1,0 +1,439 @@
+/*
+ * 콘셉트 C. Neo 관측 (J7): 다음 세대 관측 SaaS 느낌. 라이트·다크 둘 다 1급이다.
+ *
+ * 느낌: 깨끗한 무채색, 높은 대비, 둥근(12px) 부드러운 패널, 굵은 KPI 숫자. 장식 대신 **데이터가 화면을 채운다** —
+ * 텔레메트리 칸마다 면 채움 추이선, 히스토그램은 둥근 막대(열 띠처럼 촘촘), 표 머리는 대문자 대신 문장형.
+ * 강조색은 남보라(indigo) 하나, 상태색은 기호와 함께만.
+ * 움직임: 살짝 튀는 감속(220ms), 타일 hover 때 1px 떠오름. 줄이기 설정이면 모두 끈다.
+ *
+ * 대비(라이트, 패널 #ffffff 기준): primary 16:1, secondary 7.9:1, muted 4.7:1, indigo #4f46e5 6.3:1,
+ * 계열 2 #d9480f 4.1:1, 계열 3 #0b8a62 4.3:1, 계열 4 #b07d00 3.4:1.
+ * 다크(패널 #151820 기준): primary 15:1, secondary 7.4:1, muted 4.6:1, indigo #8f8cff 6:1.
+ */
+
+:root[data-concept='neo'] {
+  color-scheme: dark;
+  --surface-page: #0c0e13;
+  --surface-1: #151820;
+  --surface-sunken: #11141a;
+  --surface-raised: #1d212b;
+  --text-primary: #eef0f5;
+  --text-secondary: #aeb4c2;
+  --text-muted: #868d9d;
+  --grid-line: rgba(255, 255, 255, 0.05);
+  --axis-line: rgba(255, 255, 255, 0.12);
+  --border-hairline: rgba(255, 255, 255, 0.06);
+  --border-strong: rgba(255, 255, 255, 0.13);
+  --accent: #8f8cff;
+  --accent-hover: #a9a7ff;
+  --accent-soft: rgba(143, 140, 255, 0.14);
+  --accent-contrast: #0c0e13;
+  --focus-ring: #a9a7ff;
+  --series-1: #8f8cff;
+  --series-2: #ff8a5b;
+  --series-3: #3ccf9c;
+  --series-4: #f2c94c;
+  --status-good: #3ccf9c;
+  --status-warning: #f2c94c;
+  --status-serious: #ff8a5b;
+  --status-critical: #ff6680;
+  --status-critical-soft: rgba(255, 102, 128, 0.1);
+  --status-critical-border: rgba(255, 102, 128, 0.45);
+  --shadow-popover: 0 16px 48px rgba(0, 0, 0, 0.5);
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --font-size-kpi: 26px;
+  --font-size-num: 18px;
+  --font-weight-kpi: 700;
+  --letter-spacing-label: 0;
+  --panel-gap: 8px;
+  --panel-pad-x: 14px;
+  --panel-pad-y: 8px;
+  --duration-fast: 160ms;
+
+  --v2-backdrop: none;
+  --v2-gnb-bg: var(--surface-page);
+  --v2-gnb-border: transparent;
+  --v2-lnb-bg: var(--surface-page);
+  --v2-panel-bg: var(--surface-1);
+  --v2-panel-border: var(--border-hairline);
+  --v2-panel-radius: 12px;
+  --v2-panel-shadow: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --v2-num-weight: 700;
+  --v2-label-transform: none;
+  --v2-ease: cubic-bezier(0.25, 1.1, 0.4, 1);
+  --v2-duration: 220ms;
+  --v2-strip-bg: var(--surface-1);
+  --v2-strip-height: 56px;
+  --v2-spark-stroke: #8f8cff;
+  --v2-spark-width: 2px;
+  --v2-spark-fill: rgba(143, 140, 255, 0.18);
+  --v2-active-bar: var(--accent);
+  --v2-title-size: 18px;
+  --v2-title-weight: 700;
+}
+
+:root[data-concept='neo'][data-theme='light'] {
+  color-scheme: light;
+  --surface-page: #f3f4f7;
+  --surface-1: #ffffff;
+  --surface-sunken: #f6f7f9;
+  --surface-raised: #eceef3;
+  --text-primary: #0d1020;
+  --text-secondary: #474d5f;
+  --text-muted: #6a7081;
+  --grid-line: #eef0f4;
+  --axis-line: #dcdfe6;
+  --border-hairline: rgba(16, 24, 40, 0.07);
+  --border-strong: rgba(16, 24, 40, 0.14);
+  --accent: #4f46e5;
+  --accent-hover: #4338ca;
+  --accent-soft: rgba(79, 70, 229, 0.09);
+  --accent-contrast: #ffffff;
+  --focus-ring: #4f46e5;
+  --series-1: #4f46e5;
+  --series-2: #d9480f;
+  --series-3: #0b8a62;
+  --series-4: #b07d00;
+  --status-good: #0b8a62;
+  --status-warning: #b07d00;
+  --status-serious: #d9480f;
+  --status-critical: #d6264b;
+  --status-critical-soft: rgba(214, 38, 75, 0.07);
+  --status-critical-border: rgba(214, 38, 75, 0.4);
+  --shadow-popover: 0 12px 40px rgba(16, 24, 40, 0.14);
+  --v2-panel-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+  --v2-spark-stroke: #4f46e5;
+  --v2-spark-fill: rgba(79, 70, 229, 0.1);
+}
+
+@media (prefers-color-scheme: light) {
+  :root[data-concept='neo']:not([data-theme]) {
+    color-scheme: light;
+    --surface-page: #f3f4f7;
+    --surface-1: #ffffff;
+    --surface-sunken: #f6f7f9;
+    --surface-raised: #eceef3;
+    --text-primary: #0d1020;
+    --text-secondary: #474d5f;
+    --text-muted: #6a7081;
+    --grid-line: #eef0f4;
+    --axis-line: #dcdfe6;
+    --border-hairline: rgba(16, 24, 40, 0.07);
+    --border-strong: rgba(16, 24, 40, 0.14);
+    --accent: #4f46e5;
+    --accent-hover: #4338ca;
+    --accent-soft: rgba(79, 70, 229, 0.09);
+    --accent-contrast: #ffffff;
+    --focus-ring: #4f46e5;
+    --series-1: #4f46e5;
+    --series-2: #d9480f;
+    --series-3: #0b8a62;
+    --series-4: #b07d00;
+    --status-good: #0b8a62;
+    --status-warning: #b07d00;
+    --status-serious: #d9480f;
+    --status-critical: #d6264b;
+    --shadow-popover: 0 12px 40px rgba(16, 24, 40, 0.14);
+    --v2-panel-shadow: 0 1px 2px rgba(16, 24, 40, 0.04), 0 1px 3px rgba(16, 24, 40, 0.06);
+    --v2-spark-stroke: #4f46e5;
+    --v2-spark-fill: rgba(79, 70, 229, 0.1);
+  }
+}
+
+:root[data-concept='neo'][data-wall='on'] {
+  --font-size-kpi: 36px;
+  --font-size-num: 20px;
+}
+
+/* --- 패널: 둥근 흰 카드, 그림자 한 겹, 경계는 아주 옅게 --- */
+
+:root[data-concept='neo'] .ds-card {
+  border-radius: var(--v2-panel-radius);
+  border-color: var(--v2-panel-border);
+  box-shadow: var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .ds-card__head {
+  min-height: 32px;
+  border-bottom: 0;
+  padding-top: var(--space-2);
+}
+
+/* 제목은 대문자 라벨 대신 문장형 굵은 글자. */
+:root[data-concept='neo'] .ds-card__title {
+  font-size: var(--font-size-md);
+  text-transform: none;
+  letter-spacing: 0;
+  color: var(--text-primary);
+}
+
+:root[data-concept='neo'] :is(.ds-tile__label, .ds-group-title, .ds-section-title, .ds-table th, .shell__bellhead) {
+  text-transform: none;
+  letter-spacing: 0;
+}
+
+:root[data-concept='neo'] .ds-group-title {
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+:root[data-concept='neo'] .ds-group-title::after {
+  background: transparent;
+}
+
+/* KPI: 큰 굵은 숫자, 타일은 띄운 카드. */
+:root[data-concept='neo'] .ds-tile {
+  padding: var(--space-2) 14px;
+  border-radius: var(--v2-panel-radius);
+  background: var(--surface-1);
+  box-shadow: var(--v2-panel-shadow);
+  transition:
+    transform var(--v2-duration) var(--v2-ease),
+    box-shadow var(--v2-duration) var(--v2-ease);
+}
+
+:root[data-concept='neo'] .ds-tile:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(16, 24, 40, 0.1);
+}
+
+:root[data-concept='neo'] .ds-tile__value {
+  letter-spacing: -0.025em;
+}
+
+:root[data-concept='neo'] .ds-tile__label {
+  font-size: var(--font-size-sm);
+}
+
+/* 상태 타일: 왼쪽 막대 대신 옅은 바탕 + 위쪽 색 띠(둥근 카드에서 막대는 잘려 보인다). */
+:root[data-concept='neo'] .ds-tile--warning {
+  box-shadow: inset 0 3px 0 var(--status-warning), var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .ds-tile--serious {
+  box-shadow: inset 0 3px 0 var(--status-serious), var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .ds-tile--critical {
+  background: var(--status-critical-soft);
+  box-shadow: inset 0 3px 0 var(--status-critical), var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .ds-flow__stage {
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  border-color: transparent;
+}
+
+:root[data-concept='neo'] .ds-flow__arrow {
+  color: var(--text-muted);
+}
+
+/* 표: 세로선 없이 넓은 행, 머리는 옅은 회색 글자. */
+:root[data-concept='neo'] .ds-table th {
+  background: transparent;
+  color: var(--text-muted);
+  font-weight: 500;
+}
+
+:root[data-concept='neo'] .ds-table tbody tr:hover {
+  background: var(--surface-sunken);
+}
+
+:root[data-concept='neo'] :is(.ds-input, .ds-select, .ds-textarea) {
+  border-radius: 8px;
+  background: var(--surface-1);
+  border-color: var(--border-strong);
+}
+
+:root[data-concept='neo'] :is(.ds-input, .ds-select, .ds-textarea):focus-visible {
+  outline: 0;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+:root[data-concept='neo'] .ds-button {
+  border-radius: 8px;
+  transition:
+    transform var(--v2-duration) var(--v2-ease),
+    background-color var(--v2-duration) var(--v2-ease);
+}
+
+:root[data-concept='neo'] .ds-button:active:not([disabled]) {
+  transform: scale(0.98);
+}
+
+:root[data-concept='neo'] .ds-badge {
+  border: 0;
+  background: var(--surface-raised);
+}
+
+:root[data-concept='neo'] .ds-segmented {
+  border-radius: 10px;
+  padding: 3px;
+}
+
+:root[data-concept='neo'] .ds-segmented__item {
+  border-radius: 7px;
+}
+
+:root[data-concept='neo'] .ds-segmented__item[aria-pressed='true'] {
+  background: var(--surface-1);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
+}
+
+/* 히스토그램: 둥근 막대가 촘촘한 열 띠처럼 보이게. */
+:root[data-concept='neo'] .ds-histogram rect {
+  rx: 2px;
+}
+
+:root[data-concept='neo'] .ds-skeleton__line {
+  border-radius: 6px;
+}
+
+/* --- 셸: 전역 바·좌측은 페이지와 한 판(경계 없음), 패널만 떠 있다 --- */
+
+:root[data-concept='neo'] .v2-gnb {
+  height: var(--gnb-height);
+}
+
+:root[data-concept='neo'] .v2-brand {
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+:root[data-concept='neo'] .v2-brand__mark {
+  border-radius: 50%;
+  background: conic-gradient(from 200deg, var(--accent), var(--series-3), var(--series-2), var(--accent));
+}
+
+:root[data-concept='neo'] .v2-gnb__nav {
+  align-self: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+:root[data-concept='neo'] .v2-gnb__item {
+  padding: 4px 10px;
+  border-radius: 7px;
+  transition:
+    background-color var(--v2-duration) var(--v2-ease),
+    color var(--v2-duration) var(--v2-ease);
+}
+
+/* 지금 섹션: 밑줄 대신 알약 바탕(분할 버튼처럼). 굵기도 함께. */
+:root[data-concept='neo'] .v2-gnb__item[aria-current] {
+  background: var(--surface-1);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
+}
+
+:root[data-concept='neo'] .v2-gnb__item[aria-current]::after {
+  display: none;
+}
+
+:root[data-concept='neo'] .v2-lnb {
+  border-right: 0;
+}
+
+:root[data-concept='neo'] .v2-lnb__item {
+  border-radius: 8px;
+}
+
+:root[data-concept='neo'] .v2-lnb__item[aria-current='page']::before {
+  display: none;
+}
+
+:root[data-concept='neo'] .v2-concepts {
+  border: 0;
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+
+:root[data-concept='neo'] .v2-concepts__item {
+  border-radius: 7px;
+}
+
+:root[data-concept='neo'] .v2-concepts__item[aria-checked='true'] {
+  background: var(--surface-1);
+  box-shadow: 0 1px 2px rgba(16, 24, 40, 0.12);
+}
+
+:root[data-concept='neo'] .shell__iconbutton {
+  border-radius: 8px;
+}
+
+:root[data-concept='neo'] .v2-pagehead {
+  padding: var(--space-1) var(--space-3);
+}
+
+/* 텔레메트리: 추이선 카드. 숫자는 크게, 추이선은 면 채움. */
+:root[data-concept='neo'] .v2-telemetry {
+  gap: 10px;
+  padding-top: var(--space-2);
+}
+
+:root[data-concept='neo'] .v2-telemetry__item {
+  padding: 8px 12px;
+  border-color: var(--v2-panel-border);
+  box-shadow: var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .v2-telemetry__value {
+  font-size: var(--font-size-num);
+  letter-spacing: -0.02em;
+}
+
+:root[data-concept='neo'] .v2-telemetry__label {
+  font-size: var(--font-size-sm);
+}
+
+:root[data-concept='neo'] .v2-telemetry__item[data-tone='warning'] {
+  box-shadow: inset 0 3px 0 var(--status-warning), var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .v2-telemetry__item[data-tone='critical'] {
+  background: var(--status-critical-soft);
+  border-color: var(--status-critical-border);
+  box-shadow: inset 0 3px 0 var(--status-critical), var(--v2-panel-shadow);
+}
+
+:root[data-concept='neo'] .shell__bellpanel {
+  border-radius: 12px;
+}
+
+/* 화면이 바뀌면 패널이 순서대로 살짝 올라온다(첫 8개까지만 늦춘다 — 늦게 뜨는 화면이 되지 않게). */
+:root[data-concept='neo'] .v2-main .ds-card {
+  animation: v2-neo-in 320ms var(--v2-ease) both;
+}
+
+:root[data-concept='neo'] .v2-main .ds-g12 > :nth-child(2) { animation-delay: 30ms; }
+:root[data-concept='neo'] .v2-main .ds-g12 > :nth-child(3) { animation-delay: 60ms; }
+:root[data-concept='neo'] .v2-main .ds-g12 > :nth-child(4) { animation-delay: 90ms; }
+:root[data-concept='neo'] .v2-main .ds-g12 > :nth-child(n + 5) { animation-delay: 120ms; }
+
+@keyframes v2-neo-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-concept='neo'] .v2-main .ds-card {
+    animation: none;
+  }
+
+  :root[data-concept='neo'] .ds-tile,
+  :root[data-concept='neo'] .ds-tile:hover,
+  :root[data-concept='neo'] .ds-button:active:not([disabled]) {
+    transform: none;
+    transition: none;
+  }
+}
