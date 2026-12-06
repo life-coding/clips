@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/life-coding/clips/tools/internal/gen"
@@ -73,6 +74,8 @@ type TargetSpec struct {
 	TLSCAFile  string `json:"tls_ca_file,omitempty"`
 	HTTPPath   string `json:"http_path,omitempty"`
 	HTTPScheme string `json:"http_scheme,omitempty"`
+	// HTTPTokenEnv는 HTTP 수집 장비 토큰을 담은 환경 변수 이름이다(IC-R17). 시나리오 파일에 토큰을 적지 않는다.
+	HTTPTokenEnv string `json:"http_token_env,omitempty"`
 }
 
 // SinkSpec은 bench가 함께 띄울 수신기다.
@@ -182,6 +185,13 @@ func (t TargetSpec) sendConfig() (send.Config, error) {
 		}
 	default:
 		return cfg, fmt.Errorf("target.protocol %q를 모른다 (쓸 수 있는 값: %v)", t.Protocol, send.Kinds)
+	}
+	if t.HTTPTokenEnv != "" {
+		tok := os.Getenv(t.HTTPTokenEnv)
+		if tok == "" || strings.ContainsAny(tok, " \t\r\n") {
+			return cfg, fmt.Errorf("target.http_token_env: 환경 변수 %s가 비었거나 빈칸·줄바꿈이 있다", t.HTTPTokenEnv)
+		}
+		cfg.HTTPToken = tok
 	}
 	return cfg, nil
 }

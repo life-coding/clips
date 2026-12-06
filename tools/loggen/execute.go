@@ -310,6 +310,19 @@ func (o *options) sendConfig() (send.Config, error) {
 	if o.stallTimeout <= 0 || o.batchTimeout <= 0 || o.maxReconnects < 0 {
 		return cfg, fmt.Errorf("--stall-timeout·--batch-timeout은 0보다 커야 하고 --max-reconnects는 0 이상이어야 한다")
 	}
+	if o.httpTokenEnv != "" {
+		tok, ok := os.LookupEnv(o.httpTokenEnv)
+		if !ok || tok == "" {
+			return cfg, fmt.Errorf("--http-token-env: 환경 변수 %s가 비어 있다", o.httpTokenEnv)
+		}
+		// 헤더에 그대로 들어가므로 줄바꿈 같은 글자를 막는다(헤더 주입). 장비 토큰은 base64url 43자다.
+		for _, c := range tok {
+			if c <= ' ' || c > '~' {
+				return cfg, fmt.Errorf("--http-token-env: 환경 변수 %s의 값에 출력할 수 없는 글자가 있다", o.httpTokenEnv)
+			}
+		}
+		cfg.HTTPToken = tok
+	}
 	if o.maxReconnects == 0 {
 		cfg.MaxReconnects = -1 // send.Config에서 0은 "기본값"이다. 0을 준 사람은 재연결을 끄려는 것이다
 	}

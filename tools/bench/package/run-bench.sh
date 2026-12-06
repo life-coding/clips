@@ -34,9 +34,16 @@ BIN=$PKG/bin
 BENCH=$BIN/bench
 [ -d "$PKG/jdk" ] && export JAVA_HOME=$PKG/jdk PATH=$PKG/jdk/bin:$PATH
 
-# 장비 종류별 리스너. 리스너 하나가 장비 종류 하나의 파서를 쓴다(ListenerSpec.device_type).
+# 장비 종류별 리스너와 씨앗 장비.
+# ingest-go(D4~)는 리스너가 장비 종류를 모른다 — 줄의 장비를 씨앗 장비가 정한다(docs/spec/ingest-config.md §4.2).
+# 모두 127.0.0.1에서 보내므로 NGFW·IPS는 syslog 호스트 이름(loggen이 RFC 5424 HOSTNAME에 "<장비 종류>-NN"을 적는다,
+# 장비 수 = --device-cardinality)으로, 봉투가 없는 DDOS는 출발지 IP로 가른다. IPS 줄에는 봉투가 없어 loggen이 붙이게 한다.
+# ingest-java(E)는 아직 옛 모델(리스너 device_type)이라 그 칸을 함께 둔다 — ingest-go는 경고를 남기고 무시한다.
 DEVICES=(NGFW DDOS IPS)
 declare -A DEV_PORT=([NGFW]=15601 [DDOS]=15602 [IPS]=15604)
+declare -A DEV_ID=([NGFW]=1 [DDOS]=2 [IPS]=3)
+declare -A DEV_LOGGEN_ARGS=([NGFW]="" [DDOS]="" [IPS]="--syslog-header always")
+LOGGEN_DEVICES=4 # loggen --device-cardinality. 호스트 이름 <종류>-01..04
 declare -A DEV_MODULES=([NGFW]=traffic_allow,traffic_deny,security_ips [DDOS]=dpxIps,Attack_Start,Attack_End
   [IPS]=Aips_Event)
 SERVER_PORT=18080
@@ -179,11 +186,30 @@ write_ingest_conf() { # 파일 언어 journal CH_DB(비면 저장 소비자 없�
     \"data.store.clickhouse.user\": \"$CH_USER\",
     \"data.store.clickhouse.password_env\": \"BENCH_CH_SECRET\""
   fi
+  local d="" match i hosts
   for dev in "${DEVICES[@]}"; do
     [ -n "$l" ] && l="$l,"
     l="$l
     {\"id\": \"$(echo "$dev" | tr 'A-Z' 'a-z')-tcp\", \"protocol\": \"tcp\", \"bind\": \"127.0.0.1\", \"port\": ${DEV_PORT[$dev]}, \"device_type\": \"$dev\"}"
+    if [ "$dev" = DDOS ]; then
+      match='"source_ips": ["127.0.0.1"]'
+    else
+      hosts=""
+      for ((i = 1; i <= LOGGEN_DEVICES; i++)); do
+        [ -n "$hosts" ] && hosts="$hosts, "
+        hosts="$hosts$(printf '"%s-%02d"' "$dev" "$i")"
+      done
+      match="\"ident_mode\": \"hostname_first\", \"allowed_sources\": [\"127.0.0.1\"], \"source_ips\": [], \"hostnames\": [$hosts]"
+    fi
+    [ -n "$d" ] && d="$d,"
+    d="$d
+    {\"id\": ${DEV_ID[$dev]}, \"name\": \"bench-$(echo "$dev" | tr 'A-Z' 'a-z')\", \"device_type\": \"$dev\", $match}"
   done
+  # 씨앗 장비는 ingest-go만 읽는다(ingest-java 설정 형식에는 없는 칸이다).
+  local devices=""
+  [ "$lang" = go ] && devices=",
+  \"devices\": [$d
+  ]"
   cat >"$f" <<EOF
 {
   "settings": {
@@ -192,7 +218,7 @@ write_ingest_conf() { # 파일 언어 journal CH_DB(비면 저장 소비자 없�
     "data.ingest.metrics_addr": "127.0.0.1:${METRICS_PORT[$lang]}"$store
   },
   "listeners": [$l
-  ]
+  ]$devices
 }
 EOF
 }
@@ -251,7 +277,9 @@ run_loggen() {
   local prefix=$1 mode=$2 dev pids=() args
   for dev in "${DEVICES[@]}"; do
     args=(--proto tcp --addr "127.0.0.1:${DEV_PORT[$dev]}" --module "${DEV_MODULES[$dev]}"
-      --workers "$LOGGEN_WORKERS" --json --schema "$PKG/schema/log-schema.json")
+      --workers "$LOGGEN_WORKERS" --json --schema "$PKG/schema/log-schema.json" --device-cardinality "$LOGGEN_DEVICES")
+    # shellcheck disable=SC2206 # 장비 종류별 추가 인자는 빈칸으로 나눈 단어 목록이다
+    [ -n "${DEV_LOGGEN_ARGS[$dev]}" ] && args+=(${DEV_LOGGEN_ARGS[$dev]})
     if [ "$mode" = live ]; then
       args+=(--duration "${3}s")
       [ "$4" -gt 0 ] && args+=(--eps "$(($4 / ${#DEVICES[@]}))")
