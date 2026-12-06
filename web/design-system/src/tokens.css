@@ -119,6 +119,8 @@
   /* 상단 전역 바(GNB), 페이지 머리말, 접은 좌측 메뉴(아이콘 레일)의 크기 (J6·J8). */
   --gnb-height: 40px;
   --pagehead-height: 40px;
+  /* 검색 탭 줄(J8). 촘촘하게 둔다. */
+  --tabbar-height: 32px;
   --rail-width: 48px;
   /* 검색 화면 왼쪽 필드 목록과 플라이아웃 폭 (J8). */
   --fieldlist-width: 264px;

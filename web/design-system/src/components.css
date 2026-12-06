@@ -819,3 +819,21 @@ span.ds-pill__label {
   margin-right: auto;
   color: var(--text-muted);
 }
+
+/* --- 알림 한 줄(토스트) ---------------------------------------------------- */
+
+/* 화면 아래 가운데의 짧은 알림(뒤에 연 검색 탭 등). 몇 초 뒤 사라진다. */
+.ds-toast {
+  position: fixed;
+  bottom: var(--space-5);
+  left: 50%;
+  z-index: 400;
+  transform: translateX(-50%);
+  max-width: min(520px, calc(100vw - 32px));
+  padding: var(--space-2) var(--space-3);
+  border-radius: var(--radius-md);
+  background: var(--text-primary);
+  box-shadow: var(--shadow-popover);
+  color: var(--surface-1);
+  font-size: var(--font-size-sm);
+}

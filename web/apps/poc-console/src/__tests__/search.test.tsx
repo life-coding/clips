@@ -4,7 +4,7 @@
  * 흐름 하나를 고정한다: 범위 선택 → 필드 → 값 → 칩 → 검색 → 히스토그램 → 상세.
  * 그리고 완료 기준의 두 규칙 — 숫자 `null`은 "—"(0이 아니다), 로그 값은 이스케이프해서 그린다.
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LUCENE_SEARCH_RESPONSE, SEARCH_RESPONSE } from './fixtures.ts';
@@ -12,7 +12,9 @@ import { SearchPage } from '../pages/SearchPage.tsx';
 import { readContext, writeContext } from '../context/console-context.ts';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { resultRowClass } from '../search/ResultTable.tsx';
-import { hashQuery, parseState } from '../search/state.ts';
+import { defaultState, hashQuery, parseState, serializeState } from '../search/state.ts';
+import { MAX_TABS, addTab, createTab, saveTabs, singleTabModel } from '../search/tabs.ts';
+import { resolveQuickRange } from '@web/design-system';
 
 interface Recorded {
   readonly method: string;
@@ -715,5 +717,151 @@ describe('검색 화면 — J8 (Discover 방식: 정렬·밀도·플라이아웃
     });
     const popover = screen.getByRole('dialog', { name: 'ips_rule_no 값 분포' });
     expect(within(popover).getByText(/^이 페이지 \d+건 기준$/)).toBeTruthy();
+  });
+});
+
+describe('검색 탭 (J8 범위 추가 2026-12-06)', () => {
+  const PLACEHOLDER = 'action = deny AND dst_port = 445';
+  /** 보이는 탭 패널(숨은 패널은 역할 검색에서 빠진다). */
+  const panel = (): HTMLElement => screen.getByRole('tabpanel');
+  const tabs = (): HTMLElement[] => screen.getAllByRole('tab');
+  const dslValue = (): string => (within(panel()).getByPlaceholderText(PLACEHOLDER) as HTMLTextAreaElement).value;
+  async function newTab(): Promise<void> {
+    await act(async () => {
+      fireEvent.keyDown(document.body, { altKey: true, code: 'KeyT' });
+    });
+  }
+  async function runDsl(dsl: string): Promise<void> {
+    fireEvent.change(within(panel()).getByPlaceholderText(PLACEHOLDER), { target: { value: dsl } });
+    await act(async () => {
+      within(panel()).getByRole('button', { name: '검색' }).click();
+    });
+    await waitFor(() => expect(lastDsl()).toBe(`(${dsl})`));
+  }
+
+  it('탭마다 검색 상태가 따로이고, 결과가 있는 탭으로 돌아오면 다시 검색하지 않는다', async () => {
+    mockApi();
+    await openPage();
+    await runDsl('action = deny');
+    await newTab();
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    await waitFor(() => expect(lastDsl()).toBe(''));
+    expect(dslValue()).toBe('');
+    expect(tabs()[0]?.getAttribute('aria-label')).toContain('action:deny');
+
+    const before = searches().length;
+    await act(async () => {
+      tabs()[0]?.click();
+    });
+    expect(tabs()[0]?.getAttribute('aria-selected')).toBe('true');
+    expect(dslValue()).toBe('action = deny');
+    expect(searches().length).toBe(before);
+  });
+
+  it('결과는 최근에 본 5개 탭만 들고, 밀려난 탭은 다시 열 때 다시 검색한다', async () => {
+    mockApi();
+    await openPage();
+    for (let at = 0; at < 5; at += 1) await newTab();
+    await waitFor(() => expect(tabs()).toHaveLength(6));
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(5);
+    const before = searches().length;
+    await act(async () => {
+      tabs()[0]?.click();
+    });
+    await waitFor(() => expect(searches().length).toBe(before + 1));
+  });
+
+  it('탭을 닫으면 그 탭의 진행 중 검색을 끊는다', async () => {
+    mockApi();
+    await openPage();
+    const signals: AbortSignal[] = [];
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const path = new URL(String(input), 'http://localhost').pathname;
+        if (path !== '/api/v1/logs/search') return stubbed(input, init);
+        if (init?.signal != null) signals.push(init.signal);
+        // 끝나지 않는 검색. 끊기면 AbortError.
+        return new Promise<Response>((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () => reject(new DOMException('aborted', 'AbortError')));
+        });
+      }),
+    );
+    await newTab();
+    await waitFor(() => expect(tabs()[1]?.getAttribute('aria-label')).toMatch(/검색 중/));
+    expect(signals.length).toBeGreaterThan(0);
+    await act(async () => {
+      (screen.getAllByRole('button', { name: /탭 닫기$/ })[1] as HTMLElement).click();
+    });
+    expect(tabs()).toHaveLength(1);
+    expect(signals.every((signal) => signal.aborted)).toBe(true);
+  });
+
+  it('탭(결과 없이)을 저장해 다시 열면 그대로 돌아오고, 다른 링크는 새 탭으로 더한다', async () => {
+    mockApi();
+    await openPage();
+    await newTab();
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    await runDsl('src_ip = "192.0.2.1"');
+
+    // 다른 화면에 갔다가 메뉴로 돌아온다(해시에 상태 없음).
+    cleanup();
+    globalThis.history.replaceState(null, '', '#/search');
+    mockApi();
+    render(<SearchPage />);
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    expect(tabs()[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(dslValue()).toBe('src_ip = "192.0.2.1"');
+
+    // 남이 보낸 링크로 연다: 사용자의 탭을 덮지 않고 새 탭으로.
+    cleanup();
+    const link = serializeState({ ...defaultState({ from: '2026-12-01T00:00:00.000Z', to: '2026-12-01T01:00:00.000Z' }), dsl: 'action = drop' });
+    globalThis.history.replaceState(null, '', `#/search?${link}`);
+    mockApi();
+    render(<SearchPage />);
+    await waitFor(() => expect(tabs()).toHaveLength(3));
+    expect(tabs()[2]?.getAttribute('aria-selected')).toBe('true');
+    expect(dslValue()).toBe('action = drop');
+  });
+
+  it(`탭은 ${MAX_TABS}개까지 열고, 넘으면 알린다`, async () => {
+    // 저장된 탭 20개로 시작한다(하나씩 여는 것보다 빠르고, 저장에서 돌아오는 길도 함께 본다).
+    let seeded = singleTabModel(createTab(defaultState(resolveQuickRange(3600, 'event_time'))));
+    for (let at = 1; at < MAX_TABS; at += 1) {
+      seeded = addTab(seeded, createTab({ ...defaultState(resolveQuickRange(3600, 'event_time')), dsl: `n = ${at}` })).model;
+    }
+    saveTabs(seeded);
+    mockApi();
+    render(<SearchPage />);
+    await waitFor(() => expect(tabs()).toHaveLength(MAX_TABS));
+    // 저장에서 돌아온 직후에는 지금 탭만 검색한다(저장된 탭 20개가 한꺼번에 질의하지 않는다).
+    expect(document.querySelectorAll('[role="tabpanel"]')).toHaveLength(1);
+    expect(searches()).toHaveLength(1);
+    expect((screen.getByRole('button', { name: '새 검색 탭' }) as HTMLButtonElement).disabled).toBe(true);
+    await newTab();
+    expect(tabs()).toHaveLength(MAX_TABS);
+    expect(screen.getByText(new RegExp(`탭은 ${MAX_TABS}개까지 열 수 있다`)).getAttribute("role")).toBe("status");
+  });
+
+  it('탭 메뉴로 복제·이름 바꾸기, Alt+W로 닫는다', async () => {
+    mockApi();
+    await openPage();
+    await act(async () => {
+      (screen.getAllByRole('button', { name: /탭 메뉴$/ })[0] as HTMLElement).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '복제' }).click();
+    });
+    expect(tabs()).toHaveLength(2);
+    fireEvent.doubleClick(tabs()[1] as HTMLElement);
+    const input = screen.getByLabelText('탭 이름');
+    fireEvent.change(input, { target: { value: '야간 차단' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(tabs()[1]?.getAttribute('aria-label')).toBe('야간 차단'));
+    await act(async () => {
+      fireEvent.keyDown(document.body, { altKey: true, code: 'KeyW' });
+    });
+    expect(tabs()).toHaveLength(1);
   });
 });

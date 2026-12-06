@@ -192,6 +192,19 @@ const SHAPES = {
     <circle key="b" cx="19" cy="12" r="1" />,
     <circle key="c" cx="5" cy="12" r="1" />,
   ],
+  // J8 검색 탭: 실행 중 표시·복제·이름 바꾸기.
+  'loader-circle': [<path key="a" d="M21 12a9 9 0 1 1-6.219-8.56" />],
+  copy: [
+    <rect key="a" width="14" height="14" x="8" y="8" rx="2" ry="2" />,
+    <path key="b" d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />,
+  ],
+  pencil: [
+    <path
+      key="a"
+      d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"
+    />,
+    <path key="b" d="m15 5 4 4" />,
+  ],
 } satisfies Record<string, readonly ReactElement[]>;
 
 export type IconName = keyof typeof SHAPES;

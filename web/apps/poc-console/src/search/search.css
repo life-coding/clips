@@ -5,11 +5,213 @@
  * 높이는 창 높이에 맞추고, 필드 목록과 문서 표가 각자 스크롤한다(페이지 전체가 스크롤되면 질의 막대를 잃는다).
  */
 
-.disc {
+/* --- 검색 탭(J8 범위 추가): 탭 줄 + 탭마다 세션 하나. 높이는 창에 맞추고 세션이 남은 높이를 쓴다. --- */
+
+.stabs {
   display: flex;
   flex-direction: column;
   height: calc(100vh - var(--gnb-height) - var(--pagehead-height));
-  min-height: 480px;
+  min-height: 520px;
+}
+
+.stabs__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--tabbar-height);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-nav);
+}
+
+/* 탭이 넘치면 가로로 굴린다. 스크롤 막대는 얇게. */
+.stabs__list {
+  display: flex;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.stab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 240px;
+  height: calc(var(--tabbar-height) - 4px);
+  padding: 0 2px 0 var(--space-2);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-secondary);
+}
+
+.stab:hover {
+  background: var(--surface-hover);
+}
+
+/* 지금 탭: 본문과 이어진 흰 칸 + 굵기(색만으로 알리지 않는다). */
+.stab--active {
+  margin-bottom: -1px;
+  height: calc(var(--tabbar-height) - 3px);
+  border-color: var(--border-hairline);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.stab--active:hover {
+  background: var(--surface-1);
+}
+
+.stab--drop {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.stab__main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.stab--active .stab__main {
+  font-weight: 600;
+}
+
+.stab__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stab__icon {
+  color: var(--text-muted);
+}
+
+.stab__spin {
+  color: var(--text-secondary);
+  animation: stab-spin 0.9s linear infinite;
+}
+
+@keyframes stab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stab__spin {
+    animation: none;
+  }
+}
+
+/* 뒤에서 끝난 새 결과: 작은 점(상태 표시라 강조색). 이름에도 "(새 결과)"가 붙는다. */
+.stab__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stab__btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.stab__btn:hover,
+.stab__btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* 메뉴(…)는 hover·지금 탭에서만, 닫기(×)는 늘 보인다(Notion의 hover 동작 + 닫기 자리 고정). */
+.stab__more {
+  opacity: 0;
+}
+
+.stab:hover .stab__more,
+.stab--active .stab__more,
+.stab__more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.stab__rename {
+  width: 160px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  outline: none;
+}
+
+.stabs__new {
+  flex: none;
+}
+
+.stabs__spacer {
+  flex: 1;
+}
+
+.stabs__notice {
+  color: var(--status-warning);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.stabs__count {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.stabs__all {
+  width: auto;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.stabs__panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.stabs__panel[hidden] {
+  display: none;
+}
+
+.disc {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
 }
 
 /* --- 도구 줄(질의 막대·필터 알약·상태) --- */

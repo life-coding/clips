@@ -19,9 +19,10 @@ import { severityTone, type DictionaryMap } from './catalog.ts';
 import { FieldValue } from './FieldValue.tsx';
 import type { ChipValue } from './query.ts';
 import type { SortChoice } from './state.ts';
+import type { Density } from './tabs.ts';
 
-/** 행 밀도. 표 클래스로만 바뀐다(데이터는 같다). */
-export type Density = 'compact' | 'normal' | 'expanded';
+/** 행 밀도. 표 클래스로만 바뀐다(데이터는 같다). 탭마다 따로 기억한다(tabs.ts). */
+export type { Density };
 
 export const DENSITY_LABELS: Readonly<Record<Density, string>> = {
   compact: '촘촘',
