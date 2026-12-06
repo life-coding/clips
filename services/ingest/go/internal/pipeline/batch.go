@@ -159,10 +159,8 @@ func (c *counters) flush(m *metrics.Registry) {
 
 // RejectName은 거절 이유 번호의 이름이다(로그용). 이름은 parse-rules.json의 reject_reasons.
 func RejectName(r schemagen.RejectReason) string {
-	names := [...]string{"empty_line", "line_too_long", "too_few_fields", "too_many_fields",
-		"field_too_long", "framing_invalid", "unknown_module"}
-	if int(r) < len(names) {
-		return names[r]
+	if int(r) < len(schemagen.RejectReasonNames) {
+		return schemagen.RejectReasonNames[r]
 	}
 	return "unknown"
 }

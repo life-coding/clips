@@ -84,7 +84,7 @@ func TestAdversarial(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			src := sourceFor(t, cat, tc.mod)
 			buf, out := p.AppendRecord(nil, tc.line, src)
-			if isBlank(tc.line) {
+			if len(bytes.TrimSpace(tc.line)) == 0 {
 				if !out.Skipped || len(buf) != 0 {
 					t.Fatalf("빈 줄은 레코드 없이 건너뛰어야 한다: %+v", out)
 				}

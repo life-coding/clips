@@ -396,6 +396,15 @@ final class JavaEmitter {
         return out.toString();
     }
 
+    /** {@code "a", "b"} — Java 리터럴 목록 안쪽. */
+    private static String quotedList(List<String> values) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(Names.quote(values.get(i)));
+        }
+        return out.toString();
+    }
+
     private String parsers() {
         StringBuilder out = new StringBuilder(HEADER);
         out.append("""
@@ -414,23 +423,71 @@ final class JavaEmitter {
                  */
                 public final class Parsers {
 
+                    /** 본문을 가르는 방법(작업 A10). */
                     public enum BodyKind {
-                        /** 구분자 1바이트로 가른 칸 목록. */
+                        /** 구분자 1바이트로 가른 칸 목록. 선택으로 RFC 4180 따옴표. */
                         DELIMITED,
-                        /** LEEF 2.0 헤더 + key=value. */
-                        LEEF2
+                        /** LEEF 1.0·2.0 헤더 + key=value. */
+                        LEEF,
+                        /** CEF 헤더 7칸 + 확장 key=value. */
+                        CEF,
+                        /** key=value 나열. */
+                        KV,
+                        /** 한 줄에 JSON 객체 하나. */
+                        JSON
                     }
 
+                    /** 줄에서 본문을 꺼내는 방법(봉투). */
                     public enum Framing {
                         /** 줄 전체가 본문이다. */
                         NONE,
                         /** RFC 5424 헤더를 벗긴 MSG가 본문이다. */
-                        SYSLOG_RFC5424
+                        SYSLOG_RFC5424,
+                        /** RFC 3164(BSD) 헤더를 벗긴 MSG가 본문이다. */
+                        SYSLOG_RFC3164,
+                        /** 자동: {@code <PRI>} 뒤가 '숫자 SP'면 5424, 아니면 3164. */
+                        SYSLOG
                     }
+
+                    /** 로그 종류를 고르는 값의 자리. */
+                    public enum ModuleSource {
+                        /** delimited 칸 번호({@link Parser#moduleColumn()}). */
+                        COLUMN,
+                        /** 정적 이름 칸: 봉투({@link #ENVELOPE_FIELDS}) 또는 헤더({@link Parser#header()}). */
+                        HEADER,
+                        /** 본문 키(kv 키, CEF 확장 키, LEEF 속성, JSON 경로). */
+                        KEY,
+                        /** 로그 종류가 하나뿐이다. {@link Parser#moduleName()}이 원천 logId. */
+                        CONST
+                    }
+
+                    /** 이름 있는 칸에 같은 이름이 둘 이상일 때. */
+                    public enum DuplicateKey {
+                        /** 뒤의 값. */
+                        LAST,
+                        /** 앞의 값. */
+                        FIRST,
+                        /** duplicate_key로 거절. */
+                        REJECT
+                    }
+
+                    /** JSON 배열을 펴는 방법. */
+                    public enum ArrayMode {
+                        /** 원소를 번호 경로(a.0.b)로. */
+                        INDEX,
+                        /** 건너뛴다(문법은 검사한다). */
+                        SKIP
+                    }
+
+                    /**
+                     * 봉투가 내놓는 이름 있는 칸. 인덱스가 정적 번호이고 헤더 칸({@link Parser#header()})의 정적 번호는 그 뒤에
+                     * 이어진다. RFC 5424 구조화 데이터는 줄마다 이름이 달라 여기 없다({@code syslog.sd.<SD-ID>.<PARAM>}).
+                     */
+                    public static final List<String> ENVELOPE_FIELDS = List.of(%ENVELOPE%);
 
                     /** 한 건을 거절한 이유. 이유별로 세어 운영에서 본다. */
                     public enum RejectReason {
-                """);
+                """.replace("%ENVELOPE%", quotedList(ParserDef.ENVELOPE_FIELDS)));
         List<String> reasons = rejectReasons();
         for (int i = 0; i < reasons.size(); i++) {
             out.append("        ").append(reasons.get(i).toUpperCase(Locale.ROOT))
@@ -445,14 +502,21 @@ final class JavaEmitter {
                     }
 
                     /**
-                     * 파서 정의 하나.
+                     * 파서 정의 하나. 본문 종류에 해당하지 않는 칸은 0값(번호는 -1)이다.
                      *
-                     * @param delimiter      {@link BodyKind#DELIMITED}의 칸 구분자(1바이트)
-                     * @param moduleIdColumn {@link BodyKind#DELIMITED}에서 로그 종류 칸 번호
-                     * @param minFields      이 수보다 칸이 적으면 거절한다
-                     * @param leefHeader     {@link BodyKind#LEEF2}의 헤더 칸 이름
-                     * @param leefModuleHeader        모듈을 고르는 헤더 칸 번호(leefHeader 인덱스, eventid). 해당 없으면 -1
-                     * @param leefPairDelimiterHeader 속성 구분자를 지정하는 헤더 칸 번호(delimiter). 해당 없으면 -1
+                     * @param framingRequired false면 봉투가 없거나 깨진 줄도 줄 전체를 본문으로 받는다
+                     * @param moduleColumn    {@link ModuleSource#COLUMN}의 칸 번호. 아니면 -1
+                     * @param moduleName      header·key의 칸 이름, const의 원천 logId
+                     * @param minFields       이 수보다 적으면 거절한다(delimited 칸, leef·cef 헤더 칸, kv·json 쌍)
+                     * @param delimiter       delimited: 칸 구분자
+                     * @param quote           delimited: RFC 4180 따옴표. 0이면 해석하지 않는다
+                     * @param header          leef·cef: 헤더 칸 이름
+                     * @param pairSepHeader   leef 2.0: 속성 구분자를 지정하는 헤더 칸 번호(마지막 칸). 없으면 -1
+                     * @param pairSep         leef·kv: 쌍 구분자(leef 2.0은 헤더가 정하면 그 값이 이긴다)
+                     * @param kvSep           leef·kv: 키·값 구분자
+                     * @param quoteChars      kv: 값을 감쌀 수 있는 따옴표(0~2바이트)
+                     * @param backslashEscape kv: 따옴표 값 안의 백슬래시 이스케이프를 푼다
+                     * @param maxDepth        json: 중첩 상한
                      */
                     public record Parser(
                             String id,
@@ -461,33 +525,30 @@ final class JavaEmitter {
                             Framing framing,
                             boolean framingRequired,
                             BodyKind body,
-                            byte delimiter,
-                            int moduleIdColumn,
+                            ModuleSource moduleSource,
+                            int moduleColumn,
+                            String moduleName,
                             int minFields,
                             Limits limits,
                             String defaultTimezone,
-                            List<String> leefHeader,
-                            byte leefHeaderSeparator,
-                            byte leefPairSeparator,
-                            byte leefKeyValueSeparator,
-                            int leefModuleHeader,
-                            int leefPairDelimiterHeader) {
+                            DuplicateKey duplicateKey,
+                            byte delimiter,
+                            byte quote,
+                            List<String> header,
+                            byte headerSep,
+                            int pairSepHeader,
+                            byte pairSep,
+                            byte kvSep,
+                            String quoteChars,
+                            boolean backslashEscape,
+                            ArrayMode arrays,
+                            int maxDepth) {
 
                         // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을
                         // 구조로 보장한다 (docs/coding-rules.md §4 Java).
                         public Parser {
                             deviceTypes = List.copyOf(deviceTypes);
-                            leefHeader = List.copyOf(leefHeader);
-                        }
-
-                        /** 헤더 칸 번호가 생기기 전(A4 이전)의 모양. 기존 호출자를 깨지 않으려고 둔다. */
-                        public Parser(String id, List<String> deviceTypes, String formatVersion, Framing framing,
-                                      boolean framingRequired, BodyKind body, byte delimiter, int moduleIdColumn,
-                                      int minFields, Limits limits, String defaultTimezone, List<String> leefHeader,
-                                      byte leefHeaderSeparator, byte leefPairSeparator, byte leefKeyValueSeparator) {
-                            this(id, deviceTypes, formatVersion, framing, framingRequired, body, delimiter, moduleIdColumn,
-                                    minFields, limits, defaultTimezone, leefHeader, leefHeaderSeparator, leefPairSeparator,
-                                    leefKeyValueSeparator, -1, -1);
+                            header = List.copyOf(header);
                         }
                     }
 
@@ -496,32 +557,33 @@ final class JavaEmitter {
         List<ParserDef> parserDefs = List.copyOf(registry.parsers().values());
         for (int i = 0; i < parserDefs.size(); i++) {
             ParserDef parser = parserDefs.get(i);
-            out.append("            new Parser(").append(Names.quote(parser.id())).append(", List.of(");
-            for (int j = 0; j < parser.deviceTypes().size(); j++) {
-                out.append(j == 0 ? "" : ", ").append(Names.quote(parser.deviceTypes().get(j)));
-            }
-            out.append("), ").append(Names.quote(parser.formatVersion()))
+            ParserDef.Header header = parser.header();
+            out.append("            new Parser(").append(Names.quote(parser.id()))
+                    .append(", List.of(").append(quotedList(parser.deviceTypes())).append(")")
+                    .append(", ").append(Names.quote(parser.formatVersion()))
                     .append(", Framing.").append(parser.framing().name())
                     .append(", ").append(parser.framingRequired())
                     .append(", BodyKind.").append(parser.bodyKind().name())
-                    .append(", (byte) ").append(Names.byteLiteral(parser.delimiter()))
+                    .append(", ModuleSource.").append(parser.moduleSource().kind().name())
                     .append(", ").append(parser.moduleIdColumn())
+                    .append(", ").append(Names.quote(parser.moduleSource().name()))
                     .append(", ").append(parser.minFields())
                     .append(", new Limits(").append(parser.limits().maxLineBytes()).append(", ")
                     .append(parser.limits().maxFields()).append(", ")
                     .append(parser.limits().maxFieldBytes()).append(")")
                     .append(", ").append(Names.quote(parser.defaultTimezone()))
-                    .append(", List.of(");
-            if (parser.leef() != null) {
-                for (int j = 0; j < parser.leef().headerColumns().size(); j++) {
-                    out.append(j == 0 ? "" : ", ").append(Names.quote(parser.leef().headerColumns().get(j)));
-                }
-            }
-            out.append("), (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().headerDelimiter()))
-                    .append(", (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().pairDelimiter()))
-                    .append(", (byte) ").append(parser.leef() == null ? "0x00" : Names.byteLiteral(parser.leef().kvSeparator()))
-                    .append(", ").append(parser.leef() == null ? -1 : parser.leef().moduleIdHeaderIndex())
-                    .append(", ").append(parser.leef() == null ? -1 : parser.leef().pairDelimiterHeaderIndex())
+                    .append(", DuplicateKey.").append(parser.duplicateKey().name())
+                    .append(", (byte) ").append(Names.byteLiteral(parser.delimiter()))
+                    .append(", (byte) ").append(Names.byteLiteral(parser.quote()))
+                    .append(", List.of(").append(header == null ? "" : quotedList(header.columns())).append(")")
+                    .append(", (byte) ").append(header == null ? "0x00" : Names.byteLiteral(header.delimiter()))
+                    .append(", ").append(header == null ? -1 : header.pairDelimiterIndex())
+                    .append(", (byte) ").append(Names.byteLiteral(parser.pairDelimiter()))
+                    .append(", (byte) ").append(Names.byteLiteral(parser.kvSeparator()))
+                    .append(", ").append(Names.quote(parser.quoteChars()))
+                    .append(", ").append(parser.backslashEscape())
+                    .append(", ArrayMode.").append(parser.arrays().name())
+                    .append(", ").append(parser.maxDepth())
                     .append(")").append(i == parserDefs.size() - 1 ? ");\n" : ",\n");
         }
 

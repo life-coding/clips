@@ -49,6 +49,11 @@ final class ReferenceParser {
         }
 
         int bodyFrom = 0;
+        // 기준 구현은 schema/parsers/의 정의가 쓰는 형식(5424 봉투, delimited·leef 본문)만 안다. 나머지 형식의
+        // 의미는 schema/golden/formats의 형식 골든이 정하고 ingest Go·Java가 같은 기대값으로 대조한다(작업 A10).
+        if (parser.framing() != ParserDef.Framing.NONE && parser.framing() != ParserDef.Framing.SYSLOG_RFC5424) {
+            throw new UnsupportedOperationException("기준 구현이 모르는 봉투: " + parser.framing());
+        }
         if (parser.framing() == ParserDef.Framing.SYSLOG_RFC5424) {
             int msgStart = stripSyslogHeader(line);
             if (msgStart < 0) {
@@ -61,9 +66,11 @@ final class ReferenceParser {
             bodyFrom = msgStart;
         }
 
-        return parser.bodyKind() == ParserDef.BodyKind.DELIMITED
-                ? parseDelimited(line, bodyFrom, parser)
-                : parseLeef(line, bodyFrom, parser);
+        return switch (parser.bodyKind()) {
+            case DELIMITED -> parseDelimited(line, bodyFrom, parser);
+            case LEEF -> parseLeef(line, bodyFrom, parser);
+            default -> throw new UnsupportedOperationException("기준 구현이 모르는 본문: " + parser.bodyKind());
+        };
     }
 
     private static boolean isBlank(byte[] line) {
@@ -197,13 +204,13 @@ final class ReferenceParser {
     }
 
     private Outcome parseLeef(byte[] line, int bodyFrom, ParserDef parser) {
-        ParserDef.Leef leef = parser.leef();
+        ParserDef.Header leef = parser.header();
         List<String> header = new ArrayList<>();
         int cursor = bodyFrom;
         int start = cursor;
         int sanitized = 0;
-        while (cursor < line.length && header.size() < leef.headerColumns().size()) {
-            if (line[cursor] == leef.headerDelimiter()) {
+        while (cursor < line.length && header.size() < leef.columns().size()) {
+            if (line[cursor] == leef.delimiter()) {
                 Sanitized value = sanitize(line, start, cursor - start);
                 sanitized += value.removed();
                 header.add(value.text());
@@ -218,7 +225,7 @@ final class ReferenceParser {
             return Outcome.rejected("framing_invalid");
         }
 
-        int moduleColumn = leef.headerColumns().indexOf(leef.moduleIdHeaderColumn());
+        int moduleColumn = leef.columns().indexOf(parser.moduleSource().name());
         if (moduleColumn >= header.size()) {
             return Outcome.rejected("too_few_fields");
         }
@@ -229,18 +236,21 @@ final class ReferenceParser {
         Registry.ResolvedModule resolved = module.get();
 
         // 헤더 6번째 칸(delimiter)이 있으면 그 값이 속성 구분자다. 없으면 정의의 기본값을 쓴다.
-        byte pairDelimiter = leef.pairDelimiter();
-        if (header.size() == leef.headerColumns().size()) {
-            String declared = header.get(leef.headerColumns().size() - 1);
+        byte pairDelimiter = parser.pairDelimiter();
+        if (header.size() == leef.columns().size()) {
+            String declared = header.get(leef.columns().size() - 1);
             byte[] declaredBytes = declared.getBytes(StandardCharsets.UTF_8);
             if (declaredBytes.length == 1) {
                 pairDelimiter = declaredBytes[0];
+            } else if (declared.matches("(?i)(0x|x)[0-9a-f]{2}")) {
+                // LEEF 2.0: 구분자를 16진(x09·0x09)으로도 적는다. 기준 구현은 테스트 코드라 정규식으로 짧게 쓴다.
+                pairDelimiter = (byte) Integer.parseInt(declared.substring(declared.length() - 2), 16);
             }
         }
 
         Map<String, String> byColumn = new LinkedHashMap<>();
-        for (int i = 0; i < header.size() && i < leef.headerColumns().size(); i++) {
-            String name = leef.headerColumns().get(i);
+        for (int i = 0; i < header.size() && i < leef.columns().size(); i++) {
+            String name = leef.columns().get(i);
             if (!header.get(i).isEmpty() && resolved.column(name).isPresent()) {
                 byColumn.put(name, header.get(i));
             }

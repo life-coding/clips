@@ -203,31 +203,82 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 파서 id에는 제품 포맷 이름이 남아 있다 — 포맷은 제품이 정하는 장비 지식이라 콘텐츠 안에서는 괜찮다(ADR-0009). `tg-csv-v3`는 A8에서 지웠다.
 
-선택 키는 **(장비 종류, 포맷 버전, module_id)**다. `module_id`는 줄 안에 있으므로
-`module_id_column`(CSV) 또는 `module_id_source: header:eventid`(LEEF)로 읽는다.
+### 봉투와 본문 (A10)
+
+정의는 **봉투**(`framing`)와 **본문**(`body`) 두 층이고 아무렇게나 조합된다(사용자 결정 2026-12-06: 표준 형식을 모두 받는다).
+설계와 근거는 [A10](../docs/plan/tasks/A10.md).
+
+| `framing.kind` | 뜻 |
+|---|---|
+| `none` | 줄 전체가 본문 |
+| `syslog_rfc5424` | RFC 5424 헤더(STRUCTURED-DATA 이스케이프, MSG 앞 BOM 포함)를 읽고 MSG가 본문 |
+| `syslog_rfc3164` | BSD syslog: PRI, 시각(`Mmm dd hh:mm:ss`·공백 채움·연도·소수 초·RFC 3339), HOSTNAME, `TAG[PID]:` 뒤가 본문 |
+| `syslog` | 자동: `<PRI>` 뒤가 `숫자 SP`면 5424, 아니면 3164 |
+
+`framing.required`가 false면 봉투가 없거나 깨진 줄도 줄 전체를 본문으로 받는다.
+
+| `body.kind` | 본문 | 칸 이름 | 키 |
+|---|---|---|---|
+| `delimited` | 구분자 1바이트. `quote: "\""`면 RFC 4180 따옴표 | 칸 **번호**(원천 fields 순서) | `delimiter`, `quote` |
+| `leef` | LEEF 1.0(헤더 5칸)·2.0(6번째 칸이 속성 구분자: 글자 1개 또는 `x09`·`0x09`) | 헤더는 `header_columns`, 속성은 키 | `header_delimiter`, `header_columns`, `pair_delimiter(_source)`, `kv_separator` |
+| `cef` | `CEF:` 헤더 7칸(`\|`·`\\`) + 확장 `key=value`(`\=`·`\\`·`\n`·`\r`, 값은 다음 ` key=`에서 끝난다) | 헤더는 `header_columns`(7개), 확장은 키 | `header_delimiter`, `header_columns` |
+| `kv` | `key=value` 나열. 맨값 또는 `"…"`·`'…'`(백슬래시 이스케이프) | 키(앞뒤 공백 제거) | `pair_delimiter`(기본 공백), `kv_separator`(기본 `=`), `quote`(기본 `"'`, `none`), `escape` |
+| `json` | 한 줄에 객체 하나. 중첩은 점 경로, 배열은 `a.0.b` 또는 건너뜀, `null`은 값 없음 | 점 경로 | `arrays`(`index`·`skip`), `max_depth`(기본 8, 상한 32) |
+
+봉투가 읽은 값도 이름 있는 칸이다: `syslog.pri`, `syslog.facility`, `syslog.severity`, `syslog.version`, `syslog.timestamp`,
+`syslog.hostname`, `syslog.app_name`, `syslog.procid`, `syslog.msgid`, RFC 5424 구조화 데이터는 `syslog.sd.<SD-ID>.<PARAM>`.
+모듈 칸 이름이 이 이름이면 매핑이 본문 칸처럼 쓴다. 이 목록은 생성물 `EnvelopeFields`(Go)·`Parsers.ENVELOPE_FIELDS`(Java)이고
+순서가 스캐너의 정적 번호다.
+
+**로그 종류 고르기** — `module_id_source` 하나로 적는다(선택 키 (장비 종류, 포맷 버전, module_id), docs/architecture.md §4.1).
+
+| 값 | 뜻 | 쓰는 본문 |
+|---|---|---|
+| `column:N` | N번 칸 | delimited (`min_fields` 안이어야 한다) |
+| `header:<이름>` | 정적 이름 칸: 봉투(`syslog.app_name` 등) 또는 `header_columns` | 전부 |
+| `key:<이름>` | 본문 키(kv 키, CEF 확장 키, LEEF 속성, JSON 경로) | delimited 빼고 |
+| `const:<logId>` | 정의가 다루는 로그 종류가 하나뿐 | 전부 |
+
+**공통 키**: `min_fields`(delimited 칸, leef·cef 헤더 칸, kv·json 쌍), `duplicate_key`(`last` 기본·`first`·`reject` — 같은 모듈 칸에
+값이 두 번 올 때. 모듈 칸에 대응하는 이름만 본다). 생성기(`ParserDef`)가 형식과 맞지 않는 조합을 빌드 때 거절한다(`ParserDefTest`).
+
+매핑 표(`Mapping.From`)는 칸 **번호**만 쓴다. 형식이 늘어도 매핑 형식·변환은 그대로이고, 칸 이름 → 칸 번호가 형식 차이를 흡수한다.
 
 ### 정규식을 쓰지 않는다
 
-정의 형식 자체가 **byte 단위 분할로만** 구현되게 설계했다 (AGENTS.md §5.6). 쓰는 연산은 셋뿐이다.
+정의 형식 자체가 **byte 단위로만** 구현되게 설계했다 (AGENTS.md §5.6). 구분자는 1바이트이고, 따옴표·이스케이프·JSON은 앞으로만
+가는 상태 기계다. 이스케이프가 없는 값은 줄을 그대로 가리키고, 푼 값만 파서가 재사용하는 작업 버퍼에 쓴다 — 이벤트마다 할당이 없다
+(Go `AllocsPerRun`, Java 스레드 할당 바이트로 시험한다).
 
-1. **구분자 바이트로 가르기** — `delimiter`는 바이트 하나다(`` ` ``, `\t`, `|`).
-2. **첫 `=`를 한 번만 찾기** — LEEF의 `key=value`. 값에 `=`가 더 있어도 쪼개지 않는다.
-3. **고정 위치 읽기** — RFC 5424 헤더는 SP 6개를 세고 그 뒤를 본문으로 본다.
-
-따옴표·이스케이프는 `quote: none`, `escape: none`이다. 원천의 어느 포맷도 쓰지 않는다.
 칸 순서는 정의에 다시 적지 않고 `column_source: log_schema_field_order`로 **원천에서 가져온다** —
 같은 목록을 두 곳에 적으면 반드시 어긋난다.
 
 ### 입력은 적대적이다
 
 파서가 신뢰 경계다 (docs/coding-rules.md §3.1). 정의마다 상한을 둔다:
-`max_line_bytes` 65536, `max_fields` 512, `max_field_bytes` 8192.
-상한을 넘거나 칸이 모자라면 **그 한 건만 거절하고 센다.** 거절 이유는
-`parsers/parse-rules.json`의 `reject_reasons`에 있다(`too_few_fields`, `unknown_module`, …).
+`max_line_bytes` 65536, `max_fields` 512(이름 칸은 쌍·잎·SD 파라미터를 합친 수), `max_field_bytes` 8192. 동적 이름(키·JSON 경로)은
+256바이트, JSON 깊이는 `max_depth`. 상한을 넘거나 칸이 모자라면 **그 한 건만 거절하고 센다.** 거절 이유는
+`parsers/parse-rules.json`의 `reject_reasons`에 있다(`too_few_fields`, `unknown_module`, A10에서 `syntax_invalid`·`nesting_too_deep`·
+`duplicate_key`를 끝에 더했다 — 번호는 배열 순서라 기존 이유의 번호는 그대로다).
 
 ---
 
 ## 6. 골든 테스트
+
+### 형식 골든 — `golden/formats/` (A10)
+
+모듈과 무관하게 **형식이 가른 칸**만 본다. `specs.txt`(형식 정의, 파서 정의와 같은 키), `input.txt`(사례: RFC 3164·5424 본문 예,
+CEF·LEEF 문서 모양을 본뜬 줄(벤더 `Clips`), 생성한 kv·JSON, 적대적 사례), `expected.txt`(기대 결과), `parity.txt`(사례를 같은
+의사난수로 변형한 3천여 줄의 결과 해시). ingest Go(`internal/parse/scan`)와 Java(`parse.scan`)가 **같은 파일과 바이트 단위로**
+같아야 한다 — 두 구현이 같은 결과를 낸다는 증명이다.
+
+```bash
+# 기대값을 다시 만든다(Go가 쓴다). 사람이 diff를 읽고 커밋한 뒤 Java 테스트로 대조한다.
+go test ./services/ingest/go/internal/parse/scan/ -run TestFormatGolden -update
+./gradlew :services:ingest:java:test --tests '*FormatGoldenTest*'
+```
+
+### 모듈 골든
 
 PoC 7개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
 `expected.json`(파싱 결과 + 공통 모델 매핑 결과)을 비교한다.

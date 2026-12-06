@@ -313,7 +313,7 @@ final class GoEmitter {
         out.append("""
 
                 // ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
-                // (Parser.LEEFModuleHeader 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
+                // (Parser.ModuleSource 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
                 var ModuleIDBySourceLogID = map[string]ModuleID{
                 """);
         GoRows logIdRows = new GoRows();
@@ -336,6 +336,40 @@ final class GoEmitter {
         return out.toString();
     }
 
+    private static final java.util.Map<ParserDef.Framing, String> GO_FRAMING = java.util.Map.of(
+            ParserDef.Framing.NONE, "FramingNone",
+            ParserDef.Framing.SYSLOG_RFC5424, "FramingSyslogRFC5424",
+            ParserDef.Framing.SYSLOG_RFC3164, "FramingSyslogRFC3164",
+            ParserDef.Framing.SYSLOG, "FramingSyslog");
+    private static final java.util.Map<ParserDef.BodyKind, String> GO_BODY = java.util.Map.of(
+            ParserDef.BodyKind.DELIMITED, "BodyDelimited",
+            ParserDef.BodyKind.LEEF, "BodyLEEF",
+            ParserDef.BodyKind.CEF, "BodyCEF",
+            ParserDef.BodyKind.KV, "BodyKV",
+            ParserDef.BodyKind.JSON, "BodyJSON");
+    private static final java.util.Map<ParserDef.ModuleSource.Kind, String> GO_MODULE_SOURCE = java.util.Map.of(
+            ParserDef.ModuleSource.Kind.COLUMN, "ModuleSourceColumn",
+            ParserDef.ModuleSource.Kind.HEADER, "ModuleSourceHeader",
+            ParserDef.ModuleSource.Kind.KEY, "ModuleSourceKey",
+            ParserDef.ModuleSource.Kind.CONST, "ModuleSourceConst");
+    private static final java.util.Map<ParserDef.DuplicateKey, String> GO_DUPLICATE = java.util.Map.of(
+            ParserDef.DuplicateKey.LAST, "DuplicateLast",
+            ParserDef.DuplicateKey.FIRST, "DuplicateFirst",
+            ParserDef.DuplicateKey.REJECT, "DuplicateReject");
+
+    /** {@code "a", "b"} — Go·Java 리터럴 목록 안쪽. */
+    private static String quotedList(java.util.List<String> values) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < values.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(Names.quote(values.get(i)));
+        }
+        return out.toString();
+    }
+
+    private static String stringSlice(java.util.List<String> values) {
+        return "[]string{" + quotedList(values) + "}";
+    }
+
     private String parsers() {
         StringBuilder out = new StringBuilder(HEADER);
         out.append("""
@@ -347,33 +381,74 @@ final class GoEmitter {
                 // 구현은 **적대적 입력**을 가정한다: 한 건이 깨져도 그 건만 거절하고 센다
                 // (docs/coding-rules.md §3.1).
 
-                // BodyKind는 본문을 가르는 방법이다.
+                // BodyKind는 본문을 가르는 방법이다(작업 A10).
                 type BodyKind uint8
 
                 const (
-                	BodyDelimited BodyKind = 0 // 구분자 1바이트로 가른 칸 목록
-                	BodyLEEF2     BodyKind = 1 // LEEF 2.0 헤더 + key=value
+                	BodyDelimited BodyKind = 0 // 구분자 1바이트로 가른 칸 목록. 선택으로 RFC 4180 따옴표
+                	BodyLEEF      BodyKind = 1 // LEEF 1.0·2.0 헤더 + key=value
+                	BodyCEF       BodyKind = 2 // CEF 헤더 7칸 + 확장 key=value
+                	BodyKV        BodyKind = 3 // key=value 나열
+                	BodyJSON      BodyKind = 4 // 한 줄에 JSON 객체 하나
                 )
 
-                // Framing은 줄에서 본문을 꺼내는 방법이다.
+                // Framing은 줄에서 본문을 꺼내는 방법(봉투)이다.
                 type Framing uint8
 
                 const (
                 	FramingNone          Framing = 0 // 줄 전체가 본문
                 	FramingSyslogRFC5424 Framing = 1 // RFC 5424 헤더를 벗긴 MSG가 본문
+                	FramingSyslogRFC3164 Framing = 2 // RFC 3164(BSD) 헤더를 벗긴 MSG가 본문
+                	FramingSyslog        Framing = 3 // 자동: <PRI> 뒤가 '숫자 SP'면 5424, 아니면 3164
                 )
+
+                // ModuleSource는 로그 종류를 고르는 값의 자리다.
+                type ModuleSource uint8
+
+                const (
+                	ModuleSourceColumn ModuleSource = 0 // delimited 칸 번호(Parser.ModuleColumn)
+                	ModuleSourceHeader ModuleSource = 1 // 정적 이름 칸: 봉투(EnvelopeFields) 또는 헤더(Parser.Header)
+                	ModuleSourceKey    ModuleSource = 2 // 본문 키(kv 키, CEF 확장 키, LEEF 속성, JSON 경로)
+                	ModuleSourceConst  ModuleSource = 3 // 로그 종류가 하나뿐이다. Parser.ModuleName이 원천 logId
+                )
+
+                // DuplicateKey는 이름 있는 칸에 같은 이름이 둘 이상일 때의 처리다.
+                type DuplicateKey uint8
+
+                const (
+                	DuplicateLast   DuplicateKey = 0 // 뒤의 값
+                	DuplicateFirst  DuplicateKey = 1 // 앞의 값
+                	DuplicateReject DuplicateKey = 2 // duplicate_key로 거절
+                )
+
+                // ArrayMode는 JSON 배열을 펴는 방법이다.
+                type ArrayMode uint8
+
+                const (
+                	ArraysIndex ArrayMode = 0 // 원소를 번호 경로(a.0.b)로
+                	ArraysSkip  ArrayMode = 1 // 건너뛴다(문법은 검사한다)
+                )
+
+                // EnvelopeFields는 봉투가 내놓는 이름 있는 칸이다. 인덱스가 정적 번호이고, 헤더 칸(Parser.Header)의
+                // 정적 번호는 그 뒤에 이어진다. RFC 5424 구조화 데이터는 줄마다 이름이 달라
+                // 여기 없다(syslog.sd.<SD-ID>.<PARAM>).
+                var EnvelopeFields = []string{%ENVELOPE%}
 
                 // RejectReason은 한 건을 거절한 이유다. 이유별로 세어 운영에서 본다.
                 type RejectReason uint8
 
                 const (
-                """);
+                """.replace("%ENVELOPE%", quotedList(ParserDef.ENVELOPE_FIELDS)));
         GoRows rejectRows = new GoRows();
         int ordinal = 0;
         for (String reason : rejectReasons()) {
             rejectRows.add(reason, "Reject" + Names.camel(reason), "RejectReason", "= " + ordinal++);
         }
         out.append(rejectRows.render("\t")).append(")\n");
+        out.append("""
+
+                // RejectReasonNames는 거절 이유 번호의 이름이다(parse-rules.json의 reject_reasons, 지표·로그용).
+                var RejectReasonNames = [...]string{""").append(quotedList(rejectReasons())).append("}\n");
 
         out.append("""
 
@@ -384,27 +459,36 @@ final class GoEmitter {
                 	MaxFieldBytes int
                 }
 
-                // Parser는 파서 정의 하나다.
+                // Parser는 파서 정의 하나다. 본문 종류에 해당하지 않는 칸은 0값(번호는 -1)이다.
                 type Parser struct {
                 	ID              string
                 	DeviceTypes     []string
                 	FormatVersion   string
                 	Framing         Framing
-                	FramingRequired bool
+                	FramingRequired bool // false면 봉투가 없거나 깨진 줄도 줄 전체를 본문으로 받는다
                 	Body            BodyKind
-                	Delimiter       byte // Body가 BodyDelimited일 때 칸 구분자
-                	ModuleIDColumn  int  // Body가 BodyDelimited일 때 로그 종류 칸 번호
-                	MinFields       int  // 이 수보다 적으면 거절한다
+                	ModuleSource    ModuleSource
+                	ModuleColumn    int    // ModuleSourceColumn의 칸 번호. 아니면 -1
+                	ModuleName      string // header·key의 칸 이름, const의 원천 logId
+                	MinFields       int    // 이 수보다 적으면 거절한다(delimited 칸, leef·cef 헤더 칸, kv·json 쌍)
                 	Limits          Limits
                 	DefaultTimezone string
-                	LEEFHeader      []string // Body가 BodyLEEF2일 때 헤더 칸 이름
-                	LEEFHeaderSep   byte
-                	LEEFPairSep     byte // 헤더가 구분자를 지정하면 그 값이 이긴다
-                	LEEFKVSep       byte
+                	DuplicateKey    DuplicateKey
 
-                	// LEEF 헤더 칸 번호(LEEFHeader의 인덱스). BodyLEEF2가 아니거나 정의에 없으면 -1이다.
-                	LEEFModuleHeader    int // module_id_source: 모듈을 고르는 칸(eventid)
-                	LEEFPairDelimHeader int // pair_delimiter_source: 속성 구분자를 지정하는 칸(delimiter)
+                	Delimiter byte // delimited: 칸 구분자
+                	Quote     byte // delimited: RFC 4180 따옴표. 0이면 해석하지 않는다
+
+                	Header        []string // leef·cef: 헤더 칸 이름
+                	HeaderSep     byte
+                	PairSepHeader int // leef 2.0: 속성 구분자를 지정하는 헤더 칸 번호(마지막 칸). 없으면 -1
+
+                	PairSep         byte   // leef·kv: 쌍 구분자(leef 2.0은 헤더가 정하면 그 값이 이긴다)
+                	KVSep           byte   // leef·kv: 키·값 구분자
+                	QuoteChars      string // kv: 값을 감쌀 수 있는 따옴표(0~2바이트)
+                	BackslashEscape bool   // kv: 따옴표 값 안의 백슬래시 이스케이프를 푼다
+
+                	Arrays   ArrayMode // json
+                	MaxDepth int       // json: 중첩 상한
                 }
 
                 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
@@ -412,35 +496,35 @@ final class GoEmitter {
                 """);
         for (ParserDef parser : registry.parsers().values()) {
             out.append("\t{ID: ").append(Names.quote(parser.id()))
-                    .append(", DeviceTypes: []string{");
-            for (int i = 0; i < parser.deviceTypes().size(); i++) {
-                out.append(i == 0 ? "" : ", ").append(Names.quote(parser.deviceTypes().get(i)));
-            }
-            out.append("}, FormatVersion: ").append(Names.quote(parser.formatVersion()))
-                    .append(", Framing: ").append(parser.framing() == ParserDef.Framing.NONE ? "FramingNone" : "FramingSyslogRFC5424")
+                    .append(", DeviceTypes: ").append(stringSlice(parser.deviceTypes()))
+                    .append(", FormatVersion: ").append(Names.quote(parser.formatVersion()))
+                    .append(", Framing: ").append(GO_FRAMING.get(parser.framing()))
                     .append(", FramingRequired: ").append(parser.framingRequired())
-                    .append(", Body: ").append(parser.bodyKind() == ParserDef.BodyKind.DELIMITED ? "BodyDelimited" : "BodyLEEF2")
-                    .append(", Delimiter: ").append(Names.byteLiteral(parser.delimiter()))
-                    .append(", ModuleIDColumn: ").append(parser.moduleIdColumn())
+                    .append(", Body: ").append(GO_BODY.get(parser.bodyKind()))
+                    .append(", ModuleSource: ").append(GO_MODULE_SOURCE.get(parser.moduleSource().kind()))
+                    .append(", ModuleColumn: ").append(parser.moduleIdColumn())
+                    .append(", ModuleName: ").append(Names.quote(parser.moduleSource().name()))
                     .append(", MinFields: ").append(parser.minFields())
                     .append(", Limits: Limits{MaxLineBytes: ").append(parser.limits().maxLineBytes())
                     .append(", MaxFields: ").append(parser.limits().maxFields())
                     .append(", MaxFieldBytes: ").append(parser.limits().maxFieldBytes()).append("}")
-                    .append(", DefaultTimezone: ").append(Names.quote(parser.defaultTimezone()));
-            if (parser.leef() == null) {
-                out.append(", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},\n");
-            } else {
-                out.append(", LEEFHeader: []string{");
-                for (int i = 0; i < parser.leef().headerColumns().size(); i++) {
-                    out.append(i == 0 ? "" : ", ").append(Names.quote(parser.leef().headerColumns().get(i)));
-                }
-                out.append("}, LEEFHeaderSep: ").append(Names.byteLiteral(parser.leef().headerDelimiter()))
-                        .append(", LEEFPairSep: ").append(Names.byteLiteral(parser.leef().pairDelimiter()))
-                        .append(", LEEFKVSep: ").append(Names.byteLiteral(parser.leef().kvSeparator()))
-                        .append(", LEEFModuleHeader: ").append(parser.leef().moduleIdHeaderIndex())
-                        .append(", LEEFPairDelimHeader: ").append(parser.leef().pairDelimiterHeaderIndex())
-                        .append("},\n");
+                    .append(", DefaultTimezone: ").append(Names.quote(parser.defaultTimezone()))
+                    .append(", DuplicateKey: ").append(GO_DUPLICATE.get(parser.duplicateKey()))
+                    .append(", Delimiter: ").append(Names.byteLiteral(parser.delimiter()))
+                    .append(", Quote: ").append(Names.byteLiteral(parser.quote()));
+            ParserDef.Header header = parser.header();
+            if (header != null) {
+                out.append(", Header: ").append(stringSlice(header.columns()))
+                        .append(", HeaderSep: ").append(Names.byteLiteral(header.delimiter()));
             }
+            out.append(", PairSepHeader: ").append(header == null ? -1 : header.pairDelimiterIndex())
+                    .append(", PairSep: ").append(Names.byteLiteral(parser.pairDelimiter()))
+                    .append(", KVSep: ").append(Names.byteLiteral(parser.kvSeparator()))
+                    .append(", QuoteChars: ").append(Names.quote(parser.quoteChars()))
+                    .append(", BackslashEscape: ").append(parser.backslashEscape())
+                    .append(", Arrays: ").append(parser.arrays() == ParserDef.ArrayMode.SKIP ? "ArraysSkip" : "ArraysIndex")
+                    .append(", MaxDepth: ").append(parser.maxDepth())
+                    .append("},\n");
         }
         out.append("}\n");
 

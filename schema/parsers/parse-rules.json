@@ -46,10 +46,23 @@
     {
       "name": "unknown_module",
       "description": "module 칸 값이 module-id 사전에 없다"
+    },
+    {
+      "name": "syntax_invalid",
+      "description": "본문이 선언한 형식의 문법에 맞지 않는다: 닫히지 않은 따옴표, 따옴표 뒤의 쓰레기, JSON 문법 오류, 잘린 이스케이프, 잘못된 유니코드 이스케이프·서로게이트 (작업 A10)"
+    },
+    {
+      "name": "nesting_too_deep",
+      "description": "JSON 중첩이 파서 정의의 max_depth를 넘는다 (작업 A10)"
+    },
+    {
+      "name": "duplicate_key",
+      "description": "duplicate_key가 reject인 정의에서 매핑에 쓰는 칸 이름이 두 번 나왔다 (작업 A10)"
     }
   ],
+  "$comment_reject_reasons": "번호는 배열 순서다. 기존 이유의 번호를 바꾸지 않도록 새 이유는 끝에만 더한다 — ingest 지표가 번호로 센다.",
   "notes": [
     "거절한 건은 raw 그대로 격리 큐로 보내고 reject_reasons별 카운터를 올린다. 집계 방법은 D·E 흐름이 정한다.",
-    "모든 분할은 byte 단위다. 정규식을 쓰지 않는다 (AGENTS.md §5.6)."
+    "모든 분할은 byte 단위다. 정규식을 쓰지 않는다 (AGENTS.md §5.6). 따옴표·이스케이프·JSON은 상태 기계로 앞으로만 읽는다."
   ]
 }

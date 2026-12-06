@@ -34,7 +34,9 @@ class GoldenTest {
 
     static Stream<String> goldenModules() throws IOException {
         try (Stream<Path> dirs = Files.list(ParseTestSupport.repoRoot().resolve("schema/golden"))) {
-            return dirs.filter(Files::isDirectory).map(p -> p.getFileName().toString()).sorted().toList().stream();
+            // formats/는 모듈 골든이 아니라 형식 골든이다(작업 A10, FormatGoldenTest가 읽는다).
+            return dirs.filter(Files::isDirectory).map(p -> p.getFileName().toString())
+                    .filter(name -> !name.equals("formats")).sorted().toList().stream();
         }
     }
 
