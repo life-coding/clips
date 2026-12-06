@@ -5,6 +5,7 @@
 CREATE TABLE IF NOT EXISTS `log_traffic`
 (
     `journal_stream` LowCardinality(String),
+    `journal_generation` LowCardinality(String),
     `journal_offset` UInt64,
     `event_time` DateTime64(6, 'UTC'),
     `recv_time` DateTime64(6, 'UTC'),
@@ -99,6 +100,7 @@ SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_dedup
 CREATE TABLE IF NOT EXISTS `log_threat`
 (
     `journal_stream` LowCardinality(String),
+    `journal_generation` LowCardinality(String),
     `journal_offset` UInt64,
     `event_time` DateTime64(6, 'UTC'),
     `recv_time` DateTime64(6, 'UTC'),
@@ -179,6 +181,7 @@ SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_dedup
 CREATE TABLE IF NOT EXISTS `log_ddos`
 (
     `journal_stream` LowCardinality(String),
+    `journal_generation` LowCardinality(String),
     `journal_offset` UInt64,
     `event_time` DateTime64(6, 'UTC'),
     `recv_time` DateTime64(6, 'UTC'),
@@ -253,6 +256,7 @@ SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_dedup
 CREATE TABLE IF NOT EXISTS `log_raw`
 (
     `journal_stream` LowCardinality(String),
+    `journal_generation` LowCardinality(String),
     `journal_offset` UInt64,
     `event_time` DateTime64(6, 'UTC'),
     `recv_time` DateTime64(6, 'UTC'),
@@ -314,6 +318,14 @@ PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+ALTER TABLE `log_traffic` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
+
+ALTER TABLE `log_threat` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
+
+ALTER TABLE `log_ddos` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
+
+ALTER TABLE `log_raw` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
 
 CREATE TABLE IF NOT EXISTS `rollup_stats_1m`
 (

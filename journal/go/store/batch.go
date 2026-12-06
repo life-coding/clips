@@ -28,6 +28,9 @@ type batchBuilder struct {
 	// cursorMode면 Fields를 채우지 않고 커서로 읽게 한다(구현이 Info.UsesFieldCursor를 신고했을 때).
 	cursorMode bool
 
+	// generation은 배치마다 넣을 스트림 세대 ID다(NewRunner가 정한다).
+	generation string
+
 	// arena는 저장할 레코드들의 protobuf 바이트를 이어 붙인 것이다.
 	// Records[i]의 Raw·Fields(또는 커서가 읽는) 바이트는 arena[spans[i].start:spans[i].end]를 가리킨다.
 	arena []byte
@@ -52,6 +55,7 @@ type span struct{ start, end int }
 // reset은 새 배치를 시작한다. firstOffset은 지금 reader가 다음에 읽을 위치다.
 func (b *batchBuilder) reset(stream string, firstOffset uint64) {
 	b.batch.Stream = stream
+	b.batch.Generation = b.generation
 	b.batch.FirstOffset = firstOffset
 	b.batch.NextOffset = firstOffset
 	b.batch.Records = b.batch.Records[:0]

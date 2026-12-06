@@ -35,7 +35,7 @@ type indexWriter struct {
 // 둘 다 이 경로를 쓰고, 둘 다 "지금 아는 것이 전부"가 맞다.
 func createIndexWriter(path string, baseOffset uint64, entries []format.IndexEntry) (_ *indexWriter, err error) {
 	// 경로는 layout이 base_offset(숫자)으로 만든다. 외부 입력이 경로가 되지 않는다.
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
+	file, err := openFile(path, os.O_RDWR|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("색인 %s 생성 실패: %w", path, err)
 	}
@@ -118,7 +118,7 @@ type segmentIndex struct {
 // baseOffsetWant와 헤더의 base_offset이 다르면 다른 세그먼트의 색인이 흘러든
 // 것이므로 거절한다.
 func readIndex(path string, baseOffsetWant uint64) (*segmentIndex, error) {
-	raw, err := os.ReadFile(path) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
+	raw, err := readFile(path) //nolint:gosec // 색인 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("색인 %s 읽기 실패: %w", path, err)
 	}

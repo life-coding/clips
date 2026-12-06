@@ -59,7 +59,9 @@ func (s budgetSpace) usage() (used, capacity int64, err error) {
 				}
 				return err
 			}
-			if d.IsDir() {
+			// 세대 파일(32 B, §8.1)은 세지 않는다. 스트림을 만들 때 세그먼트보다 먼저 생기는 고정 크기 제어 파일이라,
+			// 세면 한도가 세그먼트 크기와 딱 맞는 설정에서 첫 세그먼트를 못 만든다.
+			if d.IsDir() || d.Name() == generationFile {
 				return nil
 			}
 			info, err := d.Info()
@@ -106,7 +108,7 @@ func filepathDir(path string) string { return filepath.Dir(path) }
 // path는 layout이 만든 경로여야 한다. 이 함수는 외부에서 받은 문자열을 경로로
 // 받지 않는다는 전제 위에 있다 (코딩 규칙 §3.1 경로 조작).
 func openForRead(path string) (*os.File, error) {
-	file, err := os.Open(path) //nolint:gosec // 호출자가 layout으로 만든 경로만 넘긴다
+	file, err := openFile(path, os.O_RDONLY, 0) //nolint:gosec // 호출자가 layout으로 만든 경로만 넘긴다
 	if err != nil {
 		return nil, fmt.Errorf("파일 %s 열기 실패: %w", path, err)
 	}

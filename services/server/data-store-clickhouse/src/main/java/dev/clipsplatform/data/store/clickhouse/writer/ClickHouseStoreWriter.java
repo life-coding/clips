@@ -141,8 +141,9 @@ public final class ClickHouseStoreWriter implements StoreWriter {
     @Override
     public WriteResult write(RecordBatch batch) throws StoreWriteException {
         String stream = batch.stream();
+        String generation = batch.generation();
         if (!existingChecked) {
-            loadExisting(stream, batch.firstOffset());
+            loadExisting(stream, generation, batch.firstOffset());
             existingChecked = true;
         }
         for (TableEncoder encoder : encoders) {
@@ -162,7 +163,7 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                 rejected.add(new RejectedRecord(record.offset(), NO_TABLE));
                 continue;
             }
-            String reason = encoder.encode(stream, record);
+            String reason = encoder.encode(stream, generation, record);
             if (reason != null) {
                 rejected.add(new RejectedRecord(record.offset(), reason));
             }
@@ -173,7 +174,8 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                 continue;
             }
             Map<String, String> insertSettings = Map.of(
-                    "insert_deduplication_token", stream + ":" + encoder.tableName() + ":" + encoder.firstOffset
+                    // 세대를 넣는다(store-writer.md §4.7) — 새 Journal의 배치가 옛 Journal의 같은 경계·건수 배치로 걸러지지 않게.
+                    "insert_deduplication_token", stream + ":" + generation + ":" + encoder.tableName() + ":" + encoder.firstOffset
                             + ":" + encoder.lastOffset + ":" + encoder.rowCount,
                     "deduplicate_blocks_in_dependent_materialized_views", "1",
                     "max_partitions_per_insert_block", MAX_PARTITIONS_PER_INSERT,
@@ -332,7 +334,9 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         return existing.length > 0 && Arrays.binarySearch(existing, offset) >= 0;
     }
 
-    private void loadExisting(String stream, long fromOffset) throws StoreWriteException {
+    // 세대별로 본다(store-writer.md §4.7): 이 배치 세대의 행과 빈 세대 행(이 변경 전 데이터, §4.8 이행 규칙)만 "이미 넣음"이다.
+    // 다른 세대(지운 Journal)의 행은 offset이 겹쳐도 새 레코드를 가로막지 않는다(C7).
+    private void loadExisting(String stream, String generation, long fromOffset) throws StoreWriteException {
         StringBuilder sql = new StringBuilder("SELECT journal_offset FROM (");
         for (int i = 0; i < encoders.size(); i++) {
             if (i > 0) {
@@ -340,14 +344,17 @@ public final class ClickHouseStoreWriter implements StoreWriter {
             }
             sql.append("SELECT `").append(StorageLayout.OFFSET_COLUMN).append("` AS journal_offset FROM `")
                     .append(encoders.get(i).tableName()).append("` WHERE `").append(StorageLayout.STREAM_COLUMN)
-                    .append("` = {stream:String} AND `").append(StorageLayout.OFFSET_COLUMN)
+                    .append("` = {stream:String} AND `").append(StorageLayout.GENERATION_COLUMN)
+                    .append("` IN ({generation:String}, '') AND `").append(StorageLayout.OFFSET_COLUMN)
                     .append("` >= {from:UInt64}");
         }
         sql.append(") ORDER BY journal_offset LIMIT ").append(MAX_EXISTING_OFFSETS + 1);
         String body;
         try {
             body = connection.execute(sql.toString(),
-                    Map.of("stream", ClickHouseConnection.escapeParam(stream), "from", Long.toUnsignedString(fromOffset)),
+                    Map.of("stream", ClickHouseConnection.escapeParam(stream),
+                            "generation", ClickHouseConnection.escapeParam(generation),
+                            "from", Long.toUnsignedString(fromOffset)),
                     Map.of(), settings.requestTimeout());
         } catch (IOException e) {
             throw new StoreWriteException("재시작 확인 질의 실패: " + e.getMessage(), e);

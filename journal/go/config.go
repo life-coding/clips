@@ -7,6 +7,7 @@ package journal
 
 import (
 	"fmt"
+	"io"
 	"log/slog"
 	"time"
 
@@ -181,6 +182,10 @@ type Config struct {
 
 	// Now는 시계다. 보관 테스트가 실제로 기다리지 않게 하려고 주입할 수 있다.
 	Now func() time.Time
+
+	// GenerationRand는 새 세대 ID(segment-format.md §8.1)를 만들 난수원이다. nil이면 crypto/rand. 시험 고정본처럼
+	// 바이트가 정해져야 하는 곳만 바꾼다 — 운영에서 바꾸면 세대가 겹쳐 멱등 키가 다시 부딪친다.
+	GenerationRand io.Reader
 }
 
 func (c *Config) withDefaults() {
