@@ -31,6 +31,7 @@ import {
   getSearchPreset,
   listAllLogFields,
   queryStats,
+  listLogDeviceTypes,
   searchLogs,
   type AggregationSpec,
   type CompareResponse,
@@ -41,6 +42,7 @@ import {
   type StatsRequest,
   type StatsResponse,
   type TimeRange,
+  type DeviceTypePresenceResponse,
 } from '@web/api-client';
 import {
   Button,
@@ -311,6 +313,12 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
   const treeCounts = useRequest(
     useCallback((signal: AbortSignal, body: StatsRequest) => queryStats(body, { signal }), []),
   );
+  const typePresence = useRequest(
+    useCallback(
+      (signal: AbortSignal, range: { readonly from: string; readonly to: string }) => listLogDeviceTypes(range, { signal }),
+      [],
+    ),
+  );
 
   const runDocuments = useCallback(
     (cursor: string | null, keepSelection = false) => {
@@ -387,6 +395,12 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
     );
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [queryKey, runNonce, histogramPlan, collapsed, histogramWaits]);
+
+  // 기간 안에 로그가 있는 장비 유형(J9, H8 요약). 기간만 반영한다 — 요약은 엔진 구분이 없고 조건도 빼고 센다.
+  useEffect(() => {
+    void typePresence.run({ from: state.timeRange.from, to: state.timeRange.to });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [state.timeRange.from, state.timeRange.to]);
 
   // 범위 트리 건수: 기간·엔진만 반영한다(§3.2). 조건은 빼서 칩을 바꿔도 다시 세지 않는다.
   useEffect(() => {
@@ -583,6 +597,9 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
               scope={state.scope}
               counts={scopeCounts}
               countsError={treeCounts.error}
+              presence={typePresence.data}
+              presencePending={typePresence.pending}
+              presenceError={typePresence.error}
               disabled={example !== null}
               onChange={(scope: SearchScope) => update({ scope })}
             />
@@ -914,6 +931,9 @@ function ScopePicker({
   scope,
   counts,
   countsError,
+  presence,
+  presencePending,
+  presenceError,
   disabled,
   onChange,
 }: {
@@ -921,6 +941,9 @@ function ScopePicker({
   readonly scope: SearchScope;
   readonly counts: ScopeCounts | null;
   readonly countsError: unknown;
+  readonly presence: DeviceTypePresenceResponse | null;
+  readonly presencePending: boolean;
+  readonly presenceError: unknown;
   readonly disabled: boolean;
   readonly onChange: (scope: SearchScope) => void;
 }) {
@@ -946,9 +969,20 @@ function ScopePicker({
         <div className="disc-scope">
           <h3 className="ds-popover__title">
             범위
-            <HelpTip label="범위 도움말">장비 유형 → 카테고리 → 모듈. 건수는 현재 기간만 반영한다(조건 제외).</HelpTip>
+            <HelpTip label="범위 도움말">
+              장비 유형 → 카테고리 → 모듈. 장비 유형은 기간 안에 로그가 있는 것만 보인다. 건수는 현재 기간만 반영한다(조건 제외, ≈는 날짜 단위 요약).
+            </HelpTip>
           </h3>
-          <ScopePanel dictionaries={dictionaries} scope={scope} counts={counts} countsError={countsError} onChange={onChange} />
+          <ScopePanel
+            dictionaries={dictionaries}
+            scope={scope}
+            counts={counts}
+            countsError={countsError}
+            presence={presence}
+            presencePending={presencePending}
+            presenceError={presenceError}
+            onChange={onChange}
+          />
         </div>
       </Popover>
     </>

@@ -35,6 +35,8 @@ export type Dictionary = components['schemas']['Dictionary'];
 export type DictionaryEntry = components['schemas']['DictionaryEntry'];
 export type DictionaryListResponse = components['schemas']['DictionaryListResponse'];
 export type DictionarySummary = components['schemas']['DictionarySummary'];
+export type DeviceTypePresenceResponse = components['schemas']['DeviceTypePresenceResponse'];
+export type DeviceTypePresence = components['schemas']['DeviceTypePresence'];
 
 export function searchLogs(body: SearchRequest, options?: RequestOptions): Promise<SearchResponse> {
   return sendJson('POST', '/api/v1/logs/search', body, options);
@@ -50,6 +52,22 @@ export function compareEngines(
   options?: RequestOptions,
 ): Promise<CompareResponse> {
   return sendJson('POST', '/api/v1/query/compare', body, options);
+}
+
+/**
+ * 기간 안에 저장된 로그가 있는 장비 유형(data-query.yaml `listLogDeviceTypes`, A8·H8).
+ *
+ * server는 범위를 UTC 날짜 경계로 넓혀 일 단위 요약에서 읽는다 — `event_count`는 `covered` 구간의 건수라 요청 범위보다 넓을 수 있다.
+ * 요약은 수집에 따라 바뀌어 ETag가 없다. 범위를 바꿀 때마다 다시 부른다.
+ *
+ * @param range `[from, to)`, 둘 다 필수(RFC 3339 UTC). 366일을 넘으면 server가 `400`.
+ * @throws ApiError 서버 오류(범위 누락·뒤집힘·초과는 400).
+ */
+export function listLogDeviceTypes(
+  range: { readonly from: string; readonly to: string },
+  options?: RequestOptions,
+): Promise<DeviceTypePresenceResponse> {
+  return getJson(`/api/v1/logs/device-types${query({ from: range.from, to: range.to })}`, options);
 }
 
 export interface ListLogFieldsParams {

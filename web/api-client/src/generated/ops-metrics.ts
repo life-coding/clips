@@ -538,7 +538,7 @@ export interface components {
             bind?: string;
             /**
              * @description 이 리스너로 들어오는 장비의 종류. 장비 종류 사전(`schema/dictionaries/device-type.json`)의
-             *     `name`이다(예: `XTG`). ingest는 이 값으로 파서를 고르고, 등록되지 않은 송신 주소의 레코드에
+             *     `name`이다(예: `NGFW`). ingest는 이 값으로 파서를 고르고, 등록되지 않은 송신 주소의 레코드에
              *     이 종류를 적는다(docs/architecture.md §4.1 장비 식별 v0). 장비별 지식은 사전·파서 정의에만 두고
              *     엔진은 이 이름을 그대로 넘긴다(ADR-0009).
              *
@@ -546,9 +546,9 @@ export interface components {
              *     `POST /internal/listeners`에 이 칸이 없거나 사전에 없는 이름이면 `422 data.ingest.listener-rejected`다.
              *     ingest 응답의 `Listener`에는 항상 담는다.
              *
-             * @example XTG
-             * @example DPX
-             * @example AIPS
+             * @example NGFW
+             * @example DDOS
+             * @example IPS
              */
             device_type?: string;
             /** @default true */
