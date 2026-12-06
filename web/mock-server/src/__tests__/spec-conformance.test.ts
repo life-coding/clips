@@ -10,6 +10,7 @@ import { MockState } from '../state.ts';
 import { runSearch, runStats } from '../query.ts';
 import { IR_EXAMPLES } from '@web/api-client';
 import { dictionary } from '../catalog.ts';
+import { deviceTypePresence } from '../device-types.ts';
 
 const spec = buildSpecValidators();
 const REQUEST_ID = '01JD8X2Q3V4W5Y6Z7A8B9C0D1E';
@@ -418,5 +419,37 @@ describe('운영 스냅샷이 스키마 사전·S4 형식을 따른다 (J3)', ()
     expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(true);
     state.deleteListener(created.id, 'java');
     expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(false);
+  });
+});
+
+describe('기간 안에 로그가 있는 장비 유형 (data-query.yaml listLogDeviceTypes, J9)', () => {
+  const state = new MockState(undefined, NOW_MS);
+  const params = (from: string, to: string) => new URLSearchParams({ from, to });
+
+  it('응답이 DeviceTypePresenceResponse 원본 스키마를 따르고, 범위를 UTC 날짜로 넓힌다', () => {
+    const response = deviceTypePresence(state.events, params('2026-11-30T10:00:00Z', '2026-11-30T23:30:00Z'));
+    check('data-query.yaml', 'DeviceTypePresenceResponse', response);
+    expect(response.covered).toEqual({ from: '2026-11-30T00:00:00.000Z', to: '2026-12-01T00:00:00.000Z' });
+    expect(response.registry).toBe('none');
+    expect(response.items.length).toBeGreaterThan(0);
+    for (const item of response.items) {
+      expect(item.event_count).toBeGreaterThanOrEqual(1);
+      expect(item.registered).toBeNull();
+    }
+  });
+
+  it('건수가 0인 유형은 담지 않고, 사전 순서를 따른다', () => {
+    const response = deviceTypePresence(state.events, params('2026-11-30T00:00:00Z', '2026-12-01T00:00:00Z'));
+    const order = (dictionary('device_type')?.entries ?? []).map((entry) => Number(entry.code));
+    const codes = response.items.map((item) => item.device_type);
+    expect(codes).toEqual([...codes].sort((a, b) => order.indexOf(a) - order.indexOf(b)));
+    // 아주 먼 과거에는 로그가 없다.
+    expect(deviceTypePresence(state.events, params('2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z')).items).toEqual([]);
+  });
+
+  it('범위가 없거나 뒤집혔거나 366일을 넘으면 거절한다', () => {
+    expect(() => deviceTypePresence(state.events, new URLSearchParams({ from: '2026-11-30T00:00:00Z' }))).toThrowError();
+    expect(() => deviceTypePresence(state.events, params('2026-12-01T00:00:00Z', '2026-11-30T00:00:00Z'))).toThrowError();
+    expect(() => deviceTypePresence(state.events, params('2024-01-01T00:00:00Z', '2026-01-01T00:00:00Z'))).toThrowError(/366/);
   });
 });

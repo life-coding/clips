@@ -5,6 +5,8 @@
  * 그리고 완료 기준의 두 규칙 — 숫자 `null`은 "—"(0이 아니다), 로그 값은 이스케이프해서 그린다.
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import type { DeviceTypePresenceResponse, Dictionary } from '@web/api-client';
+import { OTHER_LABEL, deviceTypeChips } from '../search/device-type-chips.ts';
 import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { LUCENE_SEARCH_RESPONSE, SEARCH_RESPONSE } from './fixtures.ts';
@@ -198,6 +200,18 @@ const COMPARE = {
   request_id: 'test-1',
 };
 
+/**
+ * 기간 안에 로그가 있는 장비 유형(H8 응답 모양). 방화벽(1)과 사전에 없는 폐기 코드(2)만 있다 — DDoS(4)는 사전에 있지만 로그가 없다.
+ */
+const DEVICE_TYPES_PRESENT = {
+  covered: { from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' },
+  registry: 'none',
+  items: [
+    { device_type: 1, name: 'NGFW', display_name: '방화벽', origin: 'builtin', event_count: 1300, device_count: 3, registered: null },
+    { device_type: 2, name: null, display_name: null, origin: null, event_count: 5, device_count: 1, registered: null },
+  ],
+};
+
 function defaultReply(request: Recorded): Reply {
   const { method, path, query, body } = request;
   if (method === 'GET' && path === '/api/v1/dictionaries') {
@@ -216,6 +230,7 @@ function defaultReply(request: Recorded): Reply {
     };
   }
   if (method === 'GET' && path === '/api/v1/logs/presets') return { body: preset(query) };
+  if (method === 'GET' && path === '/api/v1/logs/device-types') return { body: DEVICE_TYPES_PRESENT };
   if (method === 'POST' && path === '/api/v1/logs/search') {
     return { body: body?.['engine'] === 'lucene' ? LUCENE_SEARCH_RESPONSE : SEARCH_RESPONSE };
   }
@@ -925,5 +940,80 @@ describe('검색 기간 — 상대 기간·공유 링크 (J8 결정 2026-12-06)'
     expect(tabs()[1]?.getAttribute('aria-selected')).toBe('true');
     expect(tabs()[1]?.getAttribute('aria-label')).not.toContain('최근');
     await waitFor(() => expect(sentRange()).toEqual({ ...used, field: 'event_time' }));
+  });
+});
+
+describe('J9 — 장비 유형 필터: 기간 안에 로그가 있는 유형만', () => {
+  it('요약에 있는 유형만 칩으로 보이고(사전에 있어도 로그가 없으면 숨김), 폐기 코드는 "(삭제된 유형)"으로 보인다', async () => {
+    mockApi();
+    await openPage();
+    await openScope();
+    const group = within(screen.getByRole('group', { name: '장비 유형' }));
+    expect(group.getByRole('button', { name: /방화벽/ })).toBeTruthy();
+    expect(group.queryByRole('button', { name: /DDoS/ })).toBeNull();
+    expect(group.getByRole('button', { name: /\(삭제된 유형\) 2/ })).toBeTruthy();
+    // 건수는 범위 트리(지금 기간 정확히)가 있으면 그 값 — 방화벽 700 + 500.
+    expect(group.getByRole('button', { name: /방화벽/ }).textContent).toContain('1,200');
+    // 요청은 기간(from·to)을 싣는다.
+    const call = requests.find((r) => r.path === '/api/v1/logs/device-types');
+    expect(call?.query.get('from')).not.toBeNull();
+    expect(call?.query.get('to')).not.toBeNull();
+  });
+
+  it('고른 유형이 기간 안에 로그가 없어도 칩을 남겨 풀 수 있고, 범위 건수가 없으면 요약 건수를 ≈로 쓴다', () => {
+    const dictionary = DICTIONARIES['device_type'] as Dictionary;
+    const presence = DEVICE_TYPES_PRESENT as DeviceTypePresenceResponse;
+    const chips = deviceTypeChips({ presence, presenceLoading: false, presenceFailed: false, dictionary, counts: null, selected: [4] });
+    expect(chips.source).toBe('presence');
+    expect(chips.chips.map((chip) => [chip.code, chip.label, chip.count, chip.approximate, chip.present])).toEqual([
+      [1, '방화벽', 1300, true, true],
+      [2, '(삭제된 유형) 2', 5, true, true],
+      [4, 'DDoS 방어', 0, false, false],
+    ]);
+    expect(chips.chips[0]?.title).toMatch(/장비 3대/);
+    // 0 = 미분류(OTHER).
+    const other = deviceTypeChips({
+      presence: { ...presence, items: [{ device_type: 0, name: 'OTHER', display_name: null, origin: null, event_count: 9, device_count: null, registered: null }] },
+      presenceLoading: false,
+      presenceFailed: false,
+      dictionary,
+      counts: null,
+      selected: [],
+    });
+    expect(other.chips.map((chip) => chip.label)).toEqual([OTHER_LABEL]);
+    // 받는 중에는 고른 칩만 남긴다.
+    expect(
+      deviceTypeChips({ presence: null, presenceLoading: true, presenceFailed: false, dictionary, counts: null, selected: [1] }).chips.map(
+        (chip) => chip.code,
+      ),
+    ).toEqual([1]);
+  });
+
+  it('기간을 바꾸면 로그 있는 유형을 다시 받는다', async () => {
+    mockApi();
+    await openPage();
+    await waitFor(() => expect(requests.filter((r) => r.path === '/api/v1/logs/device-types')).toHaveLength(1));
+    const first = requests.find((r) => r.path === '/api/v1/logs/device-types');
+    await openScope();
+    await act(async () => {
+      within(screen.getByRole('group', { name: '장비 유형' })).getByRole('button', { name: /방화벽/ }).click();
+    });
+    // 범위만 바꾸면(기간 그대로) 다시 받지 않는다.
+    await waitFor(() => expect(lastDsl()).toBe('device_type = "1"'));
+    expect(requests.filter((r) => r.path === '/api/v1/logs/device-types')).toHaveLength(1);
+    expect(first?.query.get('from')).toMatch(/^\d{4}-/);
+  });
+
+  it('요약 요청이 실패하면 사전의 모든 유형으로 돌아가고 그렇다고 알린다', async () => {
+    mockApi((request) =>
+      request.path === '/api/v1/logs/device-types'
+        ? { status: 503, body: { type: 'urn:problem:common.unavailable', title: '엔진 없음', status: 503 } }
+        : undefined,
+    );
+    await openPage();
+    await openScope();
+    const group = within(screen.getByRole('group', { name: '장비 유형' }));
+    await waitFor(() => expect(group.getByRole('button', { name: /DDoS/ })).toBeTruthy());
+    expect(screen.getByText(/사전의 모든 유형을 보인다/)).toBeTruthy();
   });
 });

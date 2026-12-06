@@ -60,12 +60,13 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [A9](A9.md) | 제조사 표기 Clips로 변경, OCSF `action` 대응표·확장 이름(`secdev`) 확정, 사용자 정의 장비 유형 ID 규칙 확정 | A. schema (+spec) | 검토 중 | #123 #124 |
 | [A10](A10.md) | 파서 정의에 표준 로그 형식 전부: syslog 봉투(RFC 3164·5424) + CSV(RFC 4180)·LEEF 1.0/2.0·CEF·key=value·JSON 본문, Go·Java 같은 결과(ADR-0011 미결정 10) | A. schema (+D·E 파서, spec) | 검토 중 | #122 #125 |
 | [H8](H8.md) | `GET /api/v1/logs/device-types` 구현: 일 단위 요약·장비 유형 사전으로 로그가 있는 유형만, ClickHouse 롤업 선택 동률 규칙 | H. server-query | 검토 중 | – |
-| [J10](J10.md) | PoC 콘솔 메뉴 구조 개편: 대메뉴 6개(Dashboard·Search·Analysis·Monitor·Report·System), 파이프라인 전 구간 = System › Ingestion › Status, 어플라이언스 상태 = Monitor › System, Monitor › Devices, System › Devices(장비 등록 목 화면), loadgen 패널 제거 → 리스너 테스트 로그·Log generator 바로가기, 옛 경로 리다이렉트 ([메뉴 설계](../../ui/navigation.md)) | J. poc-console | 검토 중 | #129 |
+| [J10](J10.md) | PoC 콘솔 메뉴 구조 개편: 대메뉴 6개(Dashboard·Search·Analysis·Monitor·Report·System), 파이프라인 전 구간 = System › Ingestion › Status, 어플라이언스 상태 = Monitor › System, Monitor › Devices, System › Devices(장비 등록 목 화면), loadgen 패널 제거 → 리스너 테스트 로그·Log generator 바로가기, 옛 경로 리다이렉트 ([메뉴 설계](../../ui/navigation.md)) | J. poc-console | 완료 | #129 |
 | [S5](S5.md) | spec: 수신 설정 API(장비·리스너·장비 유형·설정 스냅샷·격리분), ops 지표 보완, 테스트 로그 API, HTTP 수집 토큰 ([수신 설정 명세 v1](../../spec/ingest-config.md)) | 기반(spec) | 대기 | – |
 | [H9](H9.md) | server: 장비 대장(PostgreSQL `device`), 수신 설정 저장·리비전·변경 알림·스냅샷 제공, 미등록·후보 합산, 격리분 중계 (선행 S5) | H. server | 대기 | – |
 | [D4](D4.md) | ingest-go: 설정 스냅샷 가져가기·기동 복원, 장비 식별(호스트 이름·IP·토큰), 실행 중 반영(D3 연결), 미등록 저장, 처음 보는 로그 원본 7일 격리·재처리 (선행 S5, H9와 병렬) | D. ingest-go | 대기 | – |
 | [J11](J11.md) | web: System › Devices·Listeners·Log types(격리분)·Status·Monitor › Devices를 실제 API에 연결 (선행 J10 충족(#129 병합)·S5, 실제 연결은 H9·D4 뒤) | J. poc-console | 대기 | – |
 | [H10](H10.md) | server: loadgen API를 제품 빌드에서 빼기(개발 빌드 전용) | H. server | 대기 | – |
+| [J9](J9.md) | 검색 화면 장비 유형 필터: 기간 안에 로그가 있는 유형만 건수와 함께(H8 `GET /api/v1/logs/device-types`), 폐기 코드·미분류 표시, 실패 시 사전으로 | J. poc-console | 검토 중 | #131 |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 

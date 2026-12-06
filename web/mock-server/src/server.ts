@@ -31,6 +31,7 @@ import {
 import { MockState, type MockScenario } from './state.ts';
 import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
 import { OnboardingStore } from './onboarding/store.ts';
+import { deviceTypePresence } from './device-types.ts';
 import { routeOnboarding } from './onboarding/routes.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
@@ -488,6 +489,11 @@ async function handle(
   }
   if (path === '/api/v1/logs/fields' && method === 'GET') {
     sendJson(response, 200, listFields(url), requestId);
+    return;
+  }
+  // A8·H8: 기간 안에 로그가 있는 장비 유형. 요약은 수집에 따라 바뀌므로 ETag를 주지 않는다(data-query.yaml).
+  if (path === '/api/v1/logs/device-types' && method === 'GET') {
+    sendJson(response, 200, deviceTypePresence(state.events, url.searchParams), requestId);
     return;
   }
   if (path === '/api/v1/logs/presets' && method === 'GET') {

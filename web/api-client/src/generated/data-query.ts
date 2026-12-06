@@ -76,6 +76,69 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logs/device-types": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 시간 범위 안에 저장된 로그가 있는 장비 유형 (A8)
+         * @description 검색 화면의 장비 유형 필터가 **로그가 있는 장비 유형만** 보이게 하려고 쓴다(A8, 사용자 결정 2026-12-06).
+         *     로그 테이블을 훑지 않고 **일 단위 요약 테이블**에서 읽는다 — 수집할 때 함께 갱신되는 작은 표다
+         *     (`schema/ddl/clickhouse`의 `rollup_device_types_1d`, 키 `(tenant_id, 날짜, site_id, device_type, device_id)` + `event_count`, 원본 테이블마다 MV `mv_device_types_1d_<카테고리>`가 채운다).
+         *
+         *     # 범위와 날짜 경계
+         *
+         *     - `from`·`to`는 반열린 구간 `[from, to)`이고 **둘 다 필수**다(로그 검색과 같다, docs/architecture.md §5.2).
+         *     - 요약은 **UTC 날짜** 단위다. 서버는 범위를 날짜 경계로 **넓혀** 읽는다(`from`은 그 날 0시로 내리고,
+         *       `to`는 0시가 아니면 다음 날 0시로 올린다). 실제로 읽은 구간을 `covered`로 돌려준다.
+         *       그래서 `event_count`는 요청 범위보다 넓은 구간의 건수일 수 있다 — 필터 후보를 고르는 용도이고
+         *       정확한 건수는 통계 API(`/api/v1/stats/query`)로 구한다.
+         *     - 범위가 **366일**을 넘으면 `400`이다. 요약 표도 일수만큼 행을 읽기 때문이다.
+         *
+         *     # 테넌트
+         *
+         *     `tenant_id`·`site_id`를 받지 않는다. 실행 계층이 인증 주체에서 주입한다(ADR-0002). 그 사용자가 볼 수 있는
+         *     사이트의 행만 더한다.
+         *
+         *     # 결과
+         *
+         *     - `items`는 범위 안에 건수가 1 이상인 장비 유형만 담는다. 순서는 사전의 `sort_order`, 사전에 없는 코드는
+         *       그 뒤에 코드 오름차순이다.
+         *     - `device_type`이 0(미지정)인 레코드는 `OTHER` 묶음 하나로 돌려준다(`device_type: 0`, `name: OTHER`).
+         *       사전에 없는 0 아닌 코드(폐기 코드로 저장된 지난 레코드, 콘텐츠보다 새 장비)는 **코드 그대로** 따로 담고
+         *       `name`·`display_name`을 `null`로 둔다. 라벨을 지어내지 않는다(사전 API와 같은 규칙).
+         *     - 라벨은 응답 시점의 사전(`/api/v1/dictionaries/device_type`)에서 붙인다. 요약 표에는 코드만 있다.
+         *
+         *     # 장비 관리(등록 장비)와의 관계 — 지금은 요약만 쓴다
+         *
+         *     사용자 결정(2026-12-06): 필터 후보는 **장비 관리에 등록된 장비**에서 오고(가), 그중 로그가 있는지는
+         *     **요약 표**가 알려 준다(나). 장비 관리 모듈(device-registry)은 아직 없다 — 별도 시스템이 나중에 제공한다.
+         *
+         *     | 단계 | `registry` | 결과 |
+         *     |---|---|---|
+         *     | 지금 (장비 관리 없음) | `none` | 요약 표만으로 만든다. 모든 항목의 `registered`가 `null`이다 |
+         *     | 장비 관리가 생긴 뒤 | `applied` | 요약 표 결과에 등록 여부를 **붙인다**(`registered: true/false`). 등록 장비의 유형만 남기는 **교집합**은 `registered_only=true`일 때 한다 |
+         *
+         *     등록 장비와 합치는 규칙(기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지)은 **초안**이다
+         *     (spec/openapi/README.md §5 O10). 장비 관리가 없는 동안 `registered_only`는 무시하고 `registry: none`을 돌려준다.
+         *
+         *     # 캐시
+         *
+         *     요약은 수집에 따라 계속 바뀌므로 `ETag`를 주지 않는다. 화면은 범위를 바꿀 때마다 다시 부른다.
+         *
+         */
+        get: operations["listLogDeviceTypes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/fields": {
         parameters: {
             query?: never;
@@ -129,7 +192,7 @@ export interface paths {
          *     3. `device_type` — 장비 유형의 프리셋
          *     4. 공통 프리셋 — 항상 있다
          *
-         *     카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(XTG)이 트래픽·위협·시스템 로그를
+         *     카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(NGFW)이 트래픽·위협·시스템 로그를
          *     모두 내므로, 결과 표의 컬럼은 장비 유형보다 카테고리에 더 크게 좌우된다.
          *
          *     콘텐츠에서 항목을 **생략**하면 "넓은 범위를 따른다"는 뜻이고, `histogram_split`을
@@ -360,6 +423,84 @@ export interface components {
          * @description 불투명 문자열. 클라이언트가 만들거나 해석하지 않는다.
          */
         Cursor: string;
+        /**
+         * 장비 유형 정의
+         * @description 사용자 확정(2026-12-06, A9). 엔드포인트가 아직 쓰지 않는다 — 사용자가 화면에서 장비 유형을 등록하는 기능
+         *     (로그 유형 등록 J5의 후속)이 이 모양을 쓴다. 내장 사전 `schema/dictionaries/device-type.json`의 항목도 같은 모양으로 읽힌다.
+         *
+         *     | 칸 | 규칙 |
+         *     |---|---|
+         *     | `code` | 레코드마다 저장되는 내부 번호(`JournalRecord.device_type`, uint32). **사용자가 적지 않는다** — 시스템이 발급한다. 내장 1~999, 사용자 정의 1000 이상. 유일하고 **재사용하지 않는다** — 지운 유형은 `retired: true`로 남아 코드를 묶어 둔다. 0은 미지정이라 쓰지 않는다 |
+         *     | `name` | 장비 유형 ID. 아래 "ID 규칙". 제품명이 아니라 **장비 종류**로 짓는다(ADR-0008·0009) |
+         *     | `display_name` | 화면 이름. 자유 글자, 32자 이하 |
+         *     | `origin` | `builtin`(콘텐츠 팩) 또는 `custom`(사용자 등록) |
+         *     | `ocsf_device_type_id` | 선택. OCSF `device.type_id`(1.10.0) 값. 전송할 때 `device.type_id`를 채운다. 값 집합 검사는 OCSF 스냅샷에 그 enum을 넣을 때 정한다 |
+         *     | `retired` | 지운 유형이면 `true`. 지우기는 폐기 표시다(행을 없애지 않는다). 기본 `false` |
+         *
+         *     **ID 규칙**
+         *
+         *     - 글자: `A`–`Z`, `0`–`9`, `_`, `-`. 글자로 시작하고 글자·숫자로 끝난다. 구분자(`_`, `-`)가 이어지지 않는다. 길이 2~32자.
+         *     - 저장은 **대문자**다. 등록 요청의 소문자는 서버가 대문자로 바꾼 뒤 검사한다(앞뒤 공백 제거, 로케일 무관 변환). 응답·사전의 `name`은 늘 대문자다.
+         *     - 유일성: 대소문자를 무시하고 `-`와 `_`를 **같은 글자**로 본다. `MAIL-GW`가 있으면 `MAIL_GW`·`mail-gw`는 등록할 수 없다(409).
+         *       비교 대상은 폐기되지 않은 유형이다 — 폐기된 유형의 ID는 새 유형이 이어받을 수 있지만 코드는 새로 발급한다.
+         *     - `OTHER`는 예약어(미분류 묶음)라 쓸 수 없다.
+         *     - 내장 ID(`NGFW`, `IPS`, `DDOS`, `ATP`, `EPP`, `SYSTEM`)는 이 규칙에 맞는다.
+         *
+         *     분류되지 않은 로그(장비 유형을 모르는 송신, `device_type` 0)는 사전 항목이 아니라 **`OTHER` 묶음**으로 보인다
+         *     (`DeviceTypePresence`). 폐기된 유형으로 저장된 지난 레코드는 화면에 **"(삭제된 유형) <ID>"**로 보인다.
+         *     사용자 정의 코드의 발급은 server 메타데이터 저장소(ADR-0010)의 대장이 하고, 빌드 대장과
+         *     같은 규칙(재사용·변경 금지, 폐기는 retired로 남김)을 따른다(ADR-0011 §9-5와 같은 방식).
+         *
+         */
+        DeviceTypeDefinition: {
+            /** @description 시스템이 발급한다. 등록 요청에 적지 않는다 */
+            readonly code: number;
+            display_name: string;
+            /** @description 장비 유형 ID(대문자 저장 모양). 유일성은 대소문자 무시, `-`와 `_`를 같은 글자로 본다 */
+            name: string;
+            ocsf_device_type_id?: number | null;
+            /** @enum {string} */
+            origin: "builtin" | "custom";
+            /**
+             * @description 지운(폐기) 유형이면 `true`. 코드는 다시 쓰지 않는다
+             * @default false
+             */
+            retired?: boolean;
+        };
+        /** 장비 유형 하나의 범위 안 건수 */
+        DeviceTypePresence: {
+            /** @description `covered` 구간에 로그를 보낸 장비(`device_id`) 수. 0인 `device_id`(미식별 송신)도 하나로 센다. */
+            device_count?: number | null;
+            /** @description 장비 유형 코드(`device_type` 사전). 0은 `OTHER` 묶음(미지정)이다. */
+            device_type: number;
+            /** @description 사전의 `display_name`. 없으면 `null`이다. */
+            display_name?: string | null;
+            /** @description `covered` 구간의 레코드 수. 1 이상이다(0건인 유형은 담지 않는다). */
+            event_count: number;
+            /** @description 사전의 `label`. 사전에 없는 0 아닌 코드는 `null`이다. 0은 `OTHER`. */
+            name: string | null;
+            /**
+             * @description 사전 항목의 출처(`DeviceTypeDefinition.origin`). 사전에 없거나 `OTHER`면 `null`이다.
+             * @enum {string|null}
+             */
+            origin?: "builtin" | "custom" | null;
+            /** @description 장비 관리에 이 유형의 등록 장비가 있는가. 장비 관리가 없으면(`registry: none`) `null`이다. */
+            registered: boolean | null;
+        };
+        /** 로그가 있는 장비 유형 응답 */
+        DeviceTypePresenceResponse: {
+            /** @description 요약 표에서 실제로 읽은 구간. 요청 범위를 UTC 날짜 경계로 넓힌 것이다. */
+            covered: components["schemas"]["TimeRange"];
+            items: components["schemas"]["DeviceTypePresence"][];
+            /**
+             * @description 장비 관리(등록 장비)를 결과에 반영했는지. `none`: 장비 관리가 없어 요약 표만 썼다(지금).
+             *     `applied`: 등록 여부를 붙였다. 값은 늘 수 있다 — 모르는 값은 `none`처럼 다룬다.
+             *
+             * @example none
+             * @example applied
+             */
+            registry: string;
+        };
         /** 코드값 사전 */
         Dictionary: {
             description?: string | null;
@@ -388,7 +529,7 @@ export interface components {
             device_types?: number[];
             /** @description 화면용 이름. 없으면 화면은 `label`을 쓴다. v0는 언어 하나다 (README §5 O5). */
             display_name?: string | null;
-            /** @description 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`XTG`, `traffic_allow`, `high`). */
+            /** @description 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`NGFW`, `traffic_allow`, `high`). */
             label: string;
             /** @description 화면 정렬 순서(작을수록 앞). 없으면 `code` 순서다 (docs/ui/search.md §4.2 G6). */
             sort_order?: number | null;
@@ -1009,6 +1150,44 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    listLogDeviceTypes: {
+        parameters: {
+            query: {
+                /** @description 범위 시작(포함). RFC 3339 UTC. */
+                from: components["schemas"]["Timestamp"];
+                /** @description 장비 관리에 등록된 장비의 유형만 남긴다(교집합). 장비 관리가 없으면(`registry: none`) 무시한다.
+                 *     **초안**(O10).
+                 *      */
+                registered_only?: boolean;
+                /** @description 범위 끝(제외). RFC 3339 UTC. `from`보다 커야 한다. */
+                to: components["schemas"]["Timestamp"];
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 로그가 있는 장비 유형과 건수 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceTypePresenceResponse"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     listLogFields: {
