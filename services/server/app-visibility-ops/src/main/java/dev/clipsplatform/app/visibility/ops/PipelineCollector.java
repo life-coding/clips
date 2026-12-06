@@ -20,6 +20,7 @@ import java.time.temporal.ChronoUnit;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
@@ -29,6 +30,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import java.util.function.Supplier;
 
 /**
@@ -53,6 +55,8 @@ final class PipelineCollector implements AutoCloseable {
     private final Clock clock;
     private final BoundedHttp http;
     private final Consumer<CollectedSnapshot> subscriber;
+    /** server가 스냅샷에 더하는 묶음(S5: config·databases). 수집 스레드에서 불린다. */
+    private final Function<List<Scrape>, Map<String, Json>> extras;
     private final ScrapeTarget self = new ScrapeTarget(ScrapeTarget.SERVER_PROCESS, Optional.empty(),
             Optional.empty());
 
@@ -70,6 +74,15 @@ final class PipelineCollector implements AutoCloseable {
      */
     PipelineCollector(OpsSettings settings, Supplier<String> selfMetrics, Clock clock, BoundedHttp http,
             Consumer<CollectedSnapshot> subscriber) {
+        this(settings, selfMetrics, clock, http, subscriber, scrapes -> Map.of());
+    }
+
+    /**
+     * @param extras 이번 수집 결과로 server가 더할 묶음(이름 → 값). 이름은 PipelineSnapshot의 칸이어야 한다
+     */
+    PipelineCollector(OpsSettings settings, Supplier<String> selfMetrics, Clock clock, BoundedHttp http,
+            Consumer<CollectedSnapshot> subscriber, Function<List<Scrape>, Map<String, Json>> extras) {
+        this.extras = extras;
         this.settings = settings;
         this.selfMetrics = selfMetrics;
         this.clock = clock;
@@ -147,7 +160,16 @@ final class PipelineCollector implements AutoCloseable {
         }
         Instant now = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         double window = settings.interval().toMillis() / 1000.0;
-        JsonObject body = SnapshotAssembler.assemble(now, window, scrapes, SnapshotAssembler.host());
+        JsonObject assembled = SnapshotAssembler.assemble(now, window, scrapes, SnapshotAssembler.host());
+        Map<String, Json> added = extras.apply(scrapes);
+        JsonObject body;
+        if (added.isEmpty()) {
+            body = assembled;
+        } else {
+            Map<String, Json> members = new java.util.LinkedHashMap<>(assembled.members());
+            members.putAll(added);
+            body = new JsonObject(members);
+        }
         CollectedSnapshot snapshot;
         lock.lock();
         try {

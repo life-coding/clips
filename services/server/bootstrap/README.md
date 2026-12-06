@@ -6,6 +6,7 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 
 ```
 설정(파일 + 환경 변수) → 엔진 생성·등록(엔진별 결과 로그) → QueryExecutor·QueryApi
+                      → (PostgreSQL 구성 시) 설정 저장소(ConfigStore: 마이그레이션·리비전·씨앗·LISTEN·내부 포트)
                       → 운영 API(OpsApi: 지표 수집 시작) → HTTP 바인딩 → 기동
 ```
 
@@ -17,6 +18,10 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 | `ServerApplication` | 조립 순서 한 곳. 운영 진입점과 통합 테스트가 같은 길을 쓴다 |
 | `QueryServer` | JDK `HttpServer` + 가상 스레드. 기동·정상 종료 |
 | `ApiHandler`, `ExchangeSink` | HTTP ↔ `QueryApi`·`OpsApi`(`ApiRequest`·`ResponseSink`·`StreamSink`). 프레임워크 타입은 이 패키지 밖으로 나가지 않는다 |
+| `ConfigStore` | 설정 저장소(H9) 조립: `BoundedDataSource` → `IngestConfig.start`(device·data 마이그레이션, 리비전 초기화, 첫 기동 씨앗, LISTEN) → `PostgresHealth` → `InternalServer` |
+| `BoundedDataSource` | PostgreSQL 동시 연결 상한(풀 없이 수만 묶는다. 새 의존성 없음) |
+| `InternalServer` | 내부 전용 포트(루프백 고정): `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied` (ingest-config.yaml) |
+| `PostgresHealth` | 10초마다 `SELECT 1`. `PipelineSnapshot.databases[]`의 `postgresql` 행 |
 | `ServerMetrics`, `MetricsHandler` | server 자신의 지표 JSON과 `GET /internal/metrics` (루프백만). 운영 API 수집기도 같은 JSON을 HTTP 없이 쓴다 |
 
 운영 API(`/api/v1/ops/*`)의 수집·SSE·위임 로직은 [app-visibility-ops](../app-visibility-ops/README.md)에 있다. 이 모듈은 대상 주소
@@ -90,9 +95,18 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | `app.visibility.ops.loadgen.enabled` | `false` | **개발 전용.** `true`일 때만 `/api/v1/ops/loadgen`을 등록한다(켜면 기동 로그에 경고). 꺼져 있으면 경로가 없다(`404`) — 제품 배포는 끈 채로 둔다(IC-R20). 값은 `true`·`false`만 |
 | `app.visibility.ops.loadgen.url` | `http://127.0.0.1:9900` | loggen 제어 API(`--control-addr`). `enabled=true`일 때만 쓴다. 비우면 상태 `unavailable` |
 | `app.visibility.ops.loadgen.timeout` | `5s` | loggen 요청 하나의 시간 상한 |
-| `app.visibility.ops.listeners.timeout` | `10s` | 리스너 추가·중지를 ingest에 위임하는 요청 하나의 시간 상한(10ms~5m) |
+| `platform.db.postgresql.url` | (없음) | 설정 저장소(ADR-0010) JDBC URL(`jdbc:postgresql://…`). **없으면 수신 설정 API(리스너·장비·장비 유형·리비전·후보)가 `503`**이고 내부 포트를 열지 않는다. 있는데 닿지 못하면 기동을 멈춘다 |
+| `platform.db.postgresql.user` | | 사용자 |
+| `platform.db.postgresql.password` | | **환경 변수 `PLATFORM_DB_POSTGRESQL_PASSWORD`로만.** 파일에 있으면 기동을 거절한다 |
+| `platform.db.postgresql.max_connections` | `8` | 동시 연결 상한(2~64). LISTEN 연결 하나와 상태 검사가 여기서 쓴다 |
+| `platform.http.internal_port` | `8081` | `/internal/config/*`를 여는 **루프백 전용** 포트(ingest의 `data.ingest.config.server_url`). 0이면 빈 포트 |
+| `device.registry.max_devices` | `10000` | 장비 수 상한(1~10000, spec 상한을 넘지 못한다) |
+| `data.ingest.listeners.max` | `32` | 리스너 수 상한(1~32, 모든 ingest 합계 — 스냅샷 `listeners[]` 상한이 32다) |
+| `data.ingest.config.seed_file` | (없음) | 첫 기동 씨앗: ingest 설정 파일(`listeners`·`devices`). **DB가 처음일 때 한 번만** 넣는다(IC-D10) |
+| `data.ingest.device_status.stale_after` | `300s` | 장비 수신 상태의 "수신 중"과 "끊김" 경계 |
 
-기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`data.query.*`·`app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
+기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`data.query.*`·`data.ingest.*`·`device.registry.*`·
+`app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
 거절한다(오타가 조용히 기본값이 되지 않게). 설정 요약 로그에는 비밀값과 저장소 접속 정보가 나오지 않는다.
 
 ## 3. HTTP
@@ -190,6 +204,7 @@ Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `C
 | `./gradlew :services:server:bootstrap:test` | 설정, 엔진 조립·등록 결과, **루프백 HTTP 왕복**(검색·통계·fields·compare, problem 응답, 본문 상한, 큰 결과 스트리밍, 스트리밍 중 실패의 연결 끊기, 정상 종료), `/internal/metrics`를 명세와 대조 | 없음 (루프백만) |
 | (위와 같은 명령) `OpsHttpTest` | 운영 API 조립과 루프백 HTTP: `/api/v1/ops/pipeline`, SSE 프레임(`event`·`id`·`data`, `id` = `collected_at` epoch ms), 종료가 열린 SSE에 붙잡히지 않음, 304에 JDK 경고 없음 | 없음 |
 | `./gradlew :services:server:bootstrap:integrationTest` | 설정 → 조립 → HTTP → `engine=clickhouse` 검색·통계 왕복 | 공유 ClickHouse, DB `clips_h`만 |
+| `./gradlew :services:server:bootstrap:postgresIntegrationTest` | `ConfigStoreIT`: 공개 포트로 리스너 등록 → 내부 포트 long-poll이 깨어남 → 스냅샷, 적용 보고 → 리비전 상태 `in_sync`, 재기동 뒤 유지, 공개 포트에 `/internal/` 없음 | 공유 PostgreSQL, DB `clips_h9`만(`POSTGRES_USER`·`POSTGRES_PASSWORD`) |
 
 ```bash
 export CLICKHOUSE_USER=clips_dev          # deploy/compose/.env 의 값

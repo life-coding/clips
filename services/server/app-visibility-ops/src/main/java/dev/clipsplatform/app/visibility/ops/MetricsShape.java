@@ -55,6 +55,9 @@ final class MetricsShape {
     private static final Set<String> RUNTIMES = Set.of("go", "jvm", "other");
     private static final Set<String> COLLECT_STATUSES =
             Set.of("ok", "stale", "unreachable", "error", "not_configured");
+    /** ops-metrics.yaml ConfigApplyState.source·last_result (S5). */
+    private static final Set<String> CONFIG_SOURCES = Set.of("server", "local", "seed", "none");
+    private static final Set<String> APPLY_RESULTS = Set.of("applied", "failed");
 
     // --- 값 종류 ------------------------------------------------------------------------------------------
 
@@ -80,6 +83,8 @@ final class MetricsShape {
     private static final Kind PROTOCOL = Kind.strict(value -> oneOf(value, PROTOCOLS));
     private static final Kind RUNTIME = Kind.strict(value -> oneOf(value, RUNTIMES));
     private static final Kind COLLECT_STATUS = Kind.strict(value -> oneOf(value, COLLECT_STATUSES));
+    private static final Kind CONFIG_SOURCE = Kind.strict(value -> oneOf(value, CONFIG_SOURCES));
+    private static final Kind APPLY_RESULT = Kind.nullable(value -> oneOf(value, APPLY_RESULTS));
 
     // --- 모양 (ops-metrics.yaml components.schemas와 1:1) ----------------------------------------------
 
@@ -162,6 +167,13 @@ final class MetricsShape {
             .optional("took_p95_ms", NUMBER).optional("rejected_total", COUNT)
             .optional("stream_aborted_total", COUNT).array("by_engine", QUERY_ENGINE);
 
+    /** ops-metrics.yaml ConfigApplyState (S5, IC-R15). server가 ingest마다의 적용 리비전을 보이는 데 쓴다. */
+    static final Shape CONFIG_APPLY_STATE = new Shape()
+            .required("applied_revision", CODE).required("source", CONFIG_SOURCE)
+            .optional("applied_at", TIMESTAMP_OR_NULL).optional("last_attempted_revision", COUNT)
+            .optional("last_result", APPLY_RESULT).optional("last_error", LABEL)
+            .optional("server_reachable", FLAG);
+
     static final Shape PROCESS_METRICS = new Shape()
             .required("process", PROCESS).optional("instance", INSTANCE)
             .required("collected_at", TIMESTAMP).optional("started_at", TIMESTAMP_OR_NULL)
@@ -169,7 +181,7 @@ final class MetricsShape {
             .optional("schema_version", COUNT)
             .object("ingest", INGEST).array("stages", STAGE_METRICS).object("journal", JOURNAL)
             .array("consumers", CONSUMER_LAG).object("resources", RESOURCES).object("io", IO)
-            .object("latency", LATENCY).object("query", QUERY);
+            .object("latency", LATENCY).object("query", QUERY).object("config", CONFIG_APPLY_STATE);
 
     private MetricsShape() {
     }
