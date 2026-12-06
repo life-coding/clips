@@ -55,6 +55,7 @@ type httpSink struct {
 	client   *http.Client
 	url      string
 	ctype    string
+	auth     string // "Bearer <토큰>" 또는 빈 값. 요청마다 문자열을 만들지 않게 한 번 만든다
 	limits   ingestapi.Limits
 	delivery *Delivery
 
@@ -167,6 +168,9 @@ func openHTTP(cfg Config) (Sink, error) {
 	}
 	if cfg.HTTPBody == BodyLines {
 		s.ctype = "text/plain; charset=utf-8"
+	}
+	if cfg.HTTPToken != "" {
+		s.auth = "Bearer " + cfg.HTTPToken
 	}
 	if cfg.HTTPGzip {
 		s.gz = gzip.NewWriter(&s.gzBuf)
@@ -372,6 +376,9 @@ func (s *httpSink) post(ctx context.Context, lines, size int) (postOutcome, erro
 		return postOutcome{}, fmt.Errorf("HTTP 요청 만들기: %w", err)
 	}
 	req.Header.Set("Content-Type", s.ctype)
+	if s.auth != "" {
+		req.Header.Set("Authorization", s.auth)
+	}
 	if s.gz != nil {
 		req.Header.Set("Content-Encoding", ingestapi.EncodingGzip)
 	}

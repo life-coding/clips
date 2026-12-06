@@ -89,6 +89,10 @@ type Config struct {
 	HTTPBody BodyKind
 	// HTTPGzip이면 본문을 gzip으로 압축해 Content-Encoding: gzip으로 보낸다.
 	HTTPGzip bool
+	// HTTPToken은 HTTP 수집의 장비 토큰이다(spec/openapi/ingest.yaml "장비 식별과 테넌트", IC-R17). 비어 있지 않으면
+	// 요청마다 Authorization: Bearer <토큰>을 보낸다. 대상은 토큰으로 장비를 정하고, 없거나 틀리면 401이다(다시 보내지 않는다).
+	// 비밀값이다 — 로그·요약·오류 문구에 넣지 않는다.
+	HTTPToken string
 	// HTTPLimits는 대상의 수집 상한이다. 0인 필드는 명세 기본값이다. 대상 설정이
 	// 기본값보다 작으면 맞춰 줘야 413을 받지 않는다.
 	HTTPLimits ingestapi.Limits

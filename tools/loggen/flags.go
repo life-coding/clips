@@ -42,6 +42,8 @@ type options struct {
 	httpPath   string
 	httpBody   string
 	httpGzip   bool
+	// httpTokenEnv는 장비 토큰을 담은 환경 변수의 이름이다. 토큰을 명령줄에 두면 프로세스 목록·셸 이력에 남는다.
+	httpTokenEnv string
 
 	httpMaxRequestBytes int
 	httpMaxLines        int
@@ -109,6 +111,8 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 		"%s가 계약(NDJSON {\"raw\":...})이다. %s(text/plain 줄)는 계약 밖이라 계약을 따르는 대상은 415로 거절한다",
 		send.BodyKinds, send.BodyRawNDJSON, send.BodyLines))
 	fs.BoolVar(&o.httpGzip, "http-gzip", false, "HTTP 본문을 gzip으로 압축한다 (Content-Encoding: gzip)")
+	fs.StringVar(&o.httpTokenEnv, "http-token-env", "", "HTTP 수집 장비 토큰을 담은 환경 변수 이름 (Authorization: Bearer).\n"+
+		"대상 ingest는 토큰으로 장비를 정한다. 토큰 자체는 명령줄에 두지 않는다\n예: LOGGEN_DEVICE_TOKEN")
 	fs.IntVar(&o.httpMaxRequestBytes, "http-max-request-bytes", ingestapi.DefaultMaxRequestBytes,
 		"요청 하나의 본문 상한(압축 전). 대상의 data.ingest.http.max_request_bytes에 맞춘다")
 	fs.IntVar(&o.httpMaxLines, "http-max-lines", ingestapi.DefaultMaxLines,

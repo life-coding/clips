@@ -191,3 +191,24 @@ func TestOpenHTTPRejectsBadLimits(t *testing.T) {
 		}
 	}
 }
+
+// TestHTTPDeviceToken은 장비 토큰을 주면 요청마다 Authorization: Bearer를 보내고, 주지 않으면 보내지 않는지 본다(B4, IC-R17).
+func TestHTTPDeviceToken(t *testing.T) {
+	tok := strings.Repeat("t", 43) // 명백한 가짜 값
+	for _, c := range []struct {
+		token, want string
+	}{{tok, "Bearer " + tok}, {"", ""}} {
+		var got []string
+		sink := openTestHTTP(t, Config{HTTPToken: c.token}, func(w http.ResponseWriter, r *http.Request) {
+			got = append(got, r.Header.Get("Authorization"))
+			_, _ = io.Copy(io.Discard, r.Body)                                      //nolint:errcheck // 테스트 서버
+			_, _ = io.WriteString(w, `{"accepted":3,"rejected":0,"rejections":[]}`) //nolint:errcheck // 테스트 서버
+		})
+		if _, _, err := sink.SendBatch(context.Background(), frames(3, 10)); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 1 || got[0] != c.want {
+			t.Fatalf("Authorization %q, 기대 %q", got, c.want)
+		}
+	}
+}
