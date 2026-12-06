@@ -1,11 +1,10 @@
 /**
- * 콘솔 틀(J6 구조 → J10 셸 스타일 2차): 상단 바(GNB) · 그 아래 막대(≡ · 경로 · 화면 도구) · 좌측 메뉴(지금 대메뉴의 하위 메뉴) · 본문.
+ * 콘솔 틀(J6 → J10 셸 스타일): 좌측 메뉴(브랜드 막대 · 대메뉴 · 중/소 분류) · 상단 바(GNB) · 본문.
  *
- * - 상단 바(전체 폭 고정): 로고 표식 + 제품명(한 곳에만) · 대메뉴 6개(아이콘 + 라벨) · 전역 도구 아이콘(알림·연결·벽걸이·테마·사용자).
- * - 아래 막대: 맨 왼쪽 ≡(좌측 메뉴 열고 닫기) · 경로("Search > Logs", 마지막이 화면 이름 h1) · 오른쪽에 화면 도구(PageTools)와 기간 알약.
- * - 좌측 메뉴는 고른 대메뉴의 하위 메뉴만 보인다. ≡로 완전히 닫힌다(폭 0) — 검색 표가 가장 넓어진다.
- *   근거와 바뀐 경위(1차 "상단 메뉴 없앰"을 2차에서 되돌림): docs/plan/tasks/J10.md "셸 스타일".
- * - 벽걸이 모드: 좌측 메뉴·대메뉴·≡를 숨기고 상단 바는 상태(알림·연결)와 모드 끄기만 남긴다(shell.css).
+ * - **메뉴 이동은 좌측 메뉴로만**(J10, 사용자 결정 2026-12-06). 상단 바에는 대메뉴 탭이 없다.
+ * - 상단 바 왼쪽: "제품명 · (앞 경로) 화면 이름"(화면 이름이 h1) + 화면 전용 도구(PageTools). 오른쪽: 전역 도구(공유 기간·범위,
+ *   알림 벨, 연결 상태, 벽걸이 모드, 테마, 사용자 메뉴 자리). 옛 페이지 머리말 줄은 상단 바에 합쳤다 — 세로 40px를 본문에 돌려준다.
+ * - 벽걸이 모드: 좌측 메뉴를 숨기고 상단 바는 상태(알림·연결)와 모드 끄기만 남긴다(shell.css).
  *
  * 단계 2의 `web/shell`로 이어진다 (target-architecture.md §3.2). 로그인·권한 기반 메뉴는 없다 — 사용자 메뉴는 자리만 둔다.
  *
@@ -18,10 +17,10 @@ import { Icon } from '@web/design-system';
 import { ConnectionBadge } from './ConnectionBadge.tsx';
 import { NotificationBell, type NotificationBellProps } from './NotificationBell.tsx';
 import { PAGE_TOOLS_SLOT_ID } from './PageTools.tsx';
-import { SideNav, routeClick, useNavCollapse } from './SideNav.tsx';
+import { SideNav, useNavCollapse } from './SideNav.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { useWallMode } from './WallMode.ts';
-import { crumbs, locate, sectionPath, type NavSection } from './nav.ts';
+import { crumbs, locate, type NavSection } from './nav.ts';
 import './shell.css';
 
 export interface AppShellProps {
@@ -37,9 +36,8 @@ export interface AppShellProps {
 }
 
 const MAIN_ID = 'console-main';
-const SIDE_ID = 'console-side';
 
-/** 제품 이름. 배포물 이름(ADR-0008)이 정해지기 전까지 PoC 이름을 쓴다. 상단 바 한 곳에만 쓴다. */
+/** 제품 이름. 배포물 이름(ADR-0008)이 정해지기 전까지 PoC 이름을 쓴다. 좌측 브랜드 막대와 상단 바가 같은 값을 쓴다. */
 export const PRODUCT_NAME = 'PoC 콘솔';
 
 export function AppShell({ sections, current, onNavigate, context, alerts, children }: AppShellProps) {
@@ -60,8 +58,6 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
     title.current?.focus();
   }, [current]);
 
-  // 로고를 누르면 첫 대메뉴의 첫 화면(기본 화면)으로 간다.
-  const homePath = sections[0] === undefined ? null : sectionPath(sections[0]);
   const classes = ['shell'];
   if (collapse.collapsed) classes.push('shell--collapsed');
 
@@ -78,39 +74,41 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
       >
         본문으로 건너뛰기
       </a>
+      <SideNav
+        sections={sections}
+        currentSection={location?.section ?? null}
+        current={current}
+        onNavigate={onNavigate}
+        collapse={collapse}
+        target={target}
+        product={PRODUCT_NAME}
+      />
       <header className="shell__gnb">
-        <a
-          className="shell__brand"
-          href={`#${homePath ?? ''}`}
-          aria-label={`${PRODUCT_NAME} 처음 화면`}
-          onClick={(event) => {
-            if (homePath !== null) routeClick(event, homePath, onNavigate);
-          }}
-        >
-          <LogoMark />
+        <div className="shell__pagehead">
           <span className="shell__product">{PRODUCT_NAME}</span>
-        </a>
-        <nav aria-label="주 메뉴" className="shell__gnbnav">
-          {sections.map((section) => {
-            const path = sectionPath(section);
-            if (path === null) return null;
-            const active = section.id === location?.section.id;
-            return (
-              <a
-                key={section.id}
-                href={`#${path}`}
-                className="shell__gnbitem"
-                // 대메뉴는 화면이 아니라 화면 묶음이다. 지금 화면은 좌측 메뉴가 aria-current="page"로 알린다.
-                aria-current={active ? 'true' : undefined}
-                onClick={(event) => routeClick(event, path, onNavigate)}
-              >
-                <Icon name={section.icon} />
-                <span className="shell__gnblabel">{section.label}</span>
-              </a>
-            );
-          })}
-        </nav>
+          <span className="shell__sep" aria-hidden="true">
+            ·
+          </span>
+          {/* 앞 경로(대메뉴 / 묶음, J10). 화면 이름은 제목이다. */}
+          {location !== null &&
+            crumbs(location).map((part) => (
+              <span key={part} className="shell__crumb">
+                {part}
+              </span>
+            ))}
+          <h1 className="shell__title" ref={title} tabIndex={-1}>
+            {location?.screen.label ?? ''}
+          </h1>
+          {/* 화면별 도구 자리(PageTools). */}
+          <div className="shell__pagetools" id={PAGE_TOOLS_SLOT_ID} />
+        </div>
         <div className="shell__gnbtools">
+          {context !== undefined && (
+            <div className="shell__context">
+              <Icon name="clock" size="sm" />
+              {context}
+            </div>
+          )}
           {alerts !== undefined && <NotificationBell {...alerts} />}
           <ConnectionBadge target={target} />
           <button
@@ -135,59 +133,9 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
           </button>
         </div>
       </header>
-      <div className="shell__pagehead">
-        <button
-          type="button"
-          className="shell__iconbutton shell__collapse"
-          aria-label={collapse.collapsed ? '메뉴 열기' : '메뉴 닫기'}
-          aria-expanded={!collapse.collapsed}
-          aria-controls={SIDE_ID}
-          title={`${collapse.collapsed ? '메뉴 열기' : '메뉴 닫기'} ( [ )`}
-          onClick={collapse.toggle}
-        >
-          <Icon name="menu" />
-        </button>
-        <nav className="shell__crumbs" aria-label="경로">
-          {/* 앞 경로(대메뉴 > 묶음, J10). 화면 이름은 제목(h1)이다. */}
-          {location !== null &&
-            crumbs(location).map((part) => (
-              <span key={part} className="shell__crumb">
-                {part}
-              </span>
-            ))}
-          <h1 className="shell__title" ref={title} tabIndex={-1}>
-            {location?.screen.label ?? ''}
-          </h1>
-        </nav>
-        {/* 화면별 도구 자리(PageTools). */}
-        <div className="shell__pagetools" id={PAGE_TOOLS_SLOT_ID} />
-        {context !== undefined && (
-          <div className="shell__context">
-            <Icon name="clock" size="sm" />
-            {context}
-          </div>
-        )}
-      </div>
-      <SideNav
-        id={SIDE_ID}
-        currentSection={location?.section ?? null}
-        current={current}
-        onNavigate={onNavigate}
-        collapsed={collapse.collapsed}
-        target={target}
-      />
       <main className="shell__main" id={MAIN_ID} tabIndex={-1}>
         {children}
       </main>
     </div>
-  );
-}
-
-/** 로고 표식: 굵은 기하 "T"(직접 그린 모양, 흰색). 타사 로고를 쓰지 않는다. */
-function LogoMark() {
-  return (
-    <svg className="shell__logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M3 3h18v5.5h-6.25V21h-5.5V8.5H3z" fill="currentColor" />
-    </svg>
   );
 }

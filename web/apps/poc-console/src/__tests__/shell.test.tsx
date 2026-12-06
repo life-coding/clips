@@ -137,13 +137,15 @@ describe('메뉴 구조(nav.ts, J10)', () => {
 });
 
 describe('AppShell — 전역 바와 좌측 메뉴', () => {
-  it('상단 바는 로고 표식 + 제품명(한 번)과 대메뉴 6개(아이콘 + 라벨)를 보이고, 지금 대메뉴를 aria-current로 알린다', () => {
+  it('상단 바에는 대메뉴가 없고(J10) "제품명 · 화면 이름"을 보인다. 대메뉴는 좌측 메뉴에 아이콘과 함께 있다', () => {
     const onNavigate = vi.fn();
     render(shell('/search', onNavigate));
-    expect(document.querySelectorAll('.shell__product')).toHaveLength(1);
-    expect(document.querySelector('.shell__gnb .shell__logo')).not.toBeNull();
-    const gnb = within(screen.getByRole('navigation', { name: '주 메뉴' }));
-    expect(gnb.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    expect(screen.queryByRole('navigation', { name: '주 메뉴' })).toBeNull();
+    expect(document.querySelector('.shell__gnb a')).toBeNull();
+    expect(document.querySelector('.shell__gnb .shell__product')?.textContent).toBe('PoC 콘솔');
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    const gnb = lnb;
+    expect(lnb.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Dashboard',
       'Search',
       'Analysis',
@@ -151,22 +153,19 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
       'Report',
       'System',
     ]);
-    expect(gnb.getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('true');
+    // Search는 화면이 하나라 대메뉴 링크가 곧 지금 화면이다.
+    expect(gnb.getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
     expect(gnb.getByRole('link', { name: 'Search' }).querySelector('svg')).not.toBeNull();
     act(() => {
       gnb.getByRole('link', { name: 'Analysis' }).click();
     });
     expect(onNavigate).toHaveBeenCalledWith('/analysis/stats');
-    // 아래 막대의 경로: "Search > Logs"(마지막이 화면 이름 h1).
+    // 화면 이름이 대메뉴 이름과 다르면 머리말에 대메뉴를 앞에 적는다.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Logs');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['Search']);
-    // 좌측 메뉴는 고른 대메뉴의 하위 메뉴만(화면이 하나면 항목 하나).
-    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(lnb.getAllByRole('link').map((link) => link.textContent)).toEqual(['Logs']);
-    expect(lnb.getByRole('link', { name: 'Logs' }).getAttribute('aria-current')).toBe('page');
   });
 
-  it('System은 좌측에 묶음 제목과 하위 화면을 보이고, 경로는 System > Ingestion > 화면이다', () => {
+  it('System은 좌측에 묶음 제목과 하위 화면을 펼치고, 머리말은 System / Ingestion / 화면이다', () => {
     const onNavigate = vi.fn();
     render(shell(PATHS.logTypes, onNavigate));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
@@ -180,10 +179,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(sub.queryByRole('link', { name: 'Health' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log types');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['System', 'Ingestion']);
-    // 다른 대메뉴의 화면은 좌측 메뉴에 없다.
-    expect(lnb.queryByRole('link', { name: 'Logs' })).toBeNull();
     act(() => {
-      within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: 'System' }).click();
+      within(screen.getByRole('navigation', { name: '화면 메뉴' })).getByRole('link', { name: 'System' }).click();
     });
     expect(onNavigate).toHaveBeenCalledWith('/system/ingestion/listeners');
   });
@@ -200,34 +197,34 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(onNavigate).not.toHaveBeenCalled();
   });
 
-  it('하위 화면이 하나뿐인 대메뉴도 좌측 메뉴를 두고 항목 하나만 보인다', () => {
+  it('하위 화면이 하나뿐이면 좌측 대메뉴 링크가 곧 화면이다', () => {
     render(shell(PATHS.devices, () => undefined, SYSTEM_DEVICES_ONLY));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
-    expect(lnb.getAllByRole('link').map((link) => link.textContent)).toEqual(['Devices']);
-    expect(lnb.getByRole('link', { name: 'Devices' }).getAttribute('aria-current')).toBe('page');
+    expect(lnb.queryByRole('link', { name: 'Listeners' })).toBeNull();
+    expect(lnb.getByRole('link', { name: 'System' }).getAttribute('aria-current')).toBe('page');
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Devices');
   });
 
-  it('아래 막대의 ≡로 좌측 메뉴를 완전히 닫고, 상태를 저장해 다시 열어도 유지한다', () => {
+  it('좌측 메뉴는 접으면 레일이 되고, 접힘 상태를 저장해 다시 열어도 유지한다', () => {
     const { unmount } = render(shell(PATHS.monitorSystem));
-    const toggle = screen.getByRole('button', { name: '메뉴 닫기' });
-    // ≡ 단추는 아래 막대 맨 왼쪽에 있고 좌측 메뉴를 가리킨다.
-    expect(toggle.closest('.shell__pagehead')).not.toBeNull();
-    expect(document.getElementById(toggle.getAttribute('aria-controls') ?? '')?.classList.contains('shell__side')).toBe(true);
+    const toggle = screen.getByRole('button', { name: '메뉴 접기' });
+    // 접기 단추는 메뉴 위쪽 브랜드 막대에 있다(J10).
+    expect(toggle.closest('.shell__brandbar')).not.toBeNull();
     act(() => toggle.click());
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
     expect(globalThis.localStorage.getItem(NAV_COLLAPSED_KEY)).toBe('1');
-    // 닫힌 메뉴는 숨겨져 탭 키가 가지 않는다(폭 0). 대메뉴 이동은 상단 바로 계속 된다.
-    expect(screen.queryByRole('navigation', { name: '화면 메뉴' })).toBeNull();
-    expect(within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: 'Analysis' })).toBeTruthy();
+    // 접혀도 링크의 이름은 남는다(레일 툴팁·스크린 리더).
+    expect(
+      within(screen.getByRole('navigation', { name: '화면 메뉴' })).getByRole('link', { name: 'Analysis' }),
+    ).toBeTruthy();
     unmount();
 
     render(shell(PATHS.monitorSystem));
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
-    expect(screen.getByRole('button', { name: '메뉴 열기' }).getAttribute('aria-expanded')).toBe('false');
+    expect(screen.getByRole('button', { name: '메뉴 펼치기' }).getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('[ 키로 열고 닫지만, 입력 칸에서 누른 [ 는 무시한다', () => {
+  it('[ 키로 접고 펴지만, 입력 칸에서 누른 [ 는 무시한다', () => {
     render(
       <AppShell sections={NAV_SECTIONS} current={PATHS.monitorSystem} onNavigate={() => undefined}>
         <input aria-label="입력" />
