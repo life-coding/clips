@@ -644,6 +644,8 @@ paths:
       summary: 부하 생성 상태
       description: |
         loggen(흐름 B)의 현재 상태를 돌려준다. **PoC 전용**이다. 단계 2에서 제거한다.
+
+        개발 빌드 전용. 제품 기본 설정(app.visibility.ops.loadgen.enabled=false)에서는 경로가 없어 404.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
@@ -669,6 +671,8 @@ paths:
       operationId: setLoadgenState
       summary: 부하 생성 시작·정지·EPS 변경
       description: |
+        개발 빌드 전용. 제품 기본 설정(app.visibility.ops.loadgen.enabled=false)에서는 경로가 없어 404.
+
         **PoC 전용.** 부하를 걸고 바로 옆 화면에서 결과를 보는 것이 PoC 콘솔의 핵심
         사용 방식이다 (J1).
 

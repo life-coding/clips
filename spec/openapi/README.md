@@ -218,7 +218,7 @@
 | G | `remote-query.yaml` 양쪽 구현(store-lucene의 조회 API, server의 원격 어댑터) |
 | C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
 | D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현. `GET /internal/listeners`(조회만, S5). 함께 띄울 때 `instance`(`go`·`java`)와 지표 포트(9101·9102) 권고를 따른다(S4). S5(D4): 스냅샷 가져가기·적용 보고(`ingest-config.yaml`), 장비 토큰(ingest.yaml), 격리 보관·`/internal/quarantine*`, `include` 지표 |
-| I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen`. 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
+| I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`. 부하는 `/api/v1/ops/loadgen`을 쓰지 않고 부하 생성 코드를 직접 불러 쓴다(`run-bench.sh`는 loggen을 따로 띄운다). 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
 
 **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다. `/internal/`은
