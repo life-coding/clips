@@ -45,11 +45,16 @@ info:
     | §9-7 관리자 권한, 감사로그 | 적용·되돌리기·초안 저장·버리기를 감사로그(ADR-0006)에 남긴다 |
     | §5 승격 / 경로만 매핑 / `unmapped` | `FieldDisposition`의 `promote` / `path_only` / `unmapped` (+ `drop`) |
 
-    # 미등록 로그는 저장하지 않는다 (사용자 결정, 2026-12-03)
+    # 처음 보는 로그 종류의 원본: 7일 격리 보관 (IC-D1, 2026-12-06 — 2026-12-03 "저장하지 않는다"를 바꿨다)
+
+    S5부터 후보는 docs/spec/ingest-config.md의 **처음 보는 로그 종류**다: 등록 장비가 보냈지만 그 장비의 로그 유형에서 맞는 모듈이
+    없었던(`unknown_module`) 줄. 후보 키는 (장비, 로그 유형, 모듈 칸 값)이고 ID는 결정적이다(ops-metrics.yaml `CandidateCounter`).
+    미등록 장비의 줄은 후보가 아니다 — 저장되고 미등록 출발지 목록(device-registry.yaml)에 보인다(IC-R5).
 
     | 규칙 | 내용 |
     |---|---|
-    | 1 | 식별되지 않은 로그의 **원본은 저장하지 않는다.** server는 후보별 카운터(건수, 처음·마지막 수신 시각, 송신지)만 메모리에 둔다. 재시작하면 카운터도 처음부터 센다 |
+    | 1 | 후보 줄의 **원본은 ingest 로컬 디스크에 7일(1 GiB 상한) 격리 보관한다**(ingest-config.md §4.10). 검색·전송·AI 보조에 쓰지 않는다. 관리자만 `GET /api/v1/ingest/candidates/{candidateId}/quarantine`으로 보고, 조회는 감사 이벤트다(IC-N13). 후보 카운터는 ingest가 세고 server가 합친다(IC-D5). 재시작하면 카운터는 처음부터 세지만 격리 원본은 남는다 |
+    | 1-1 | 로그 유형을 적용한 뒤 `POST /api/v1/ingest/candidates/{candidateId}/reprocess`로 격리분을 새 로그 유형으로 다시 읽어 저장한다(수신 시각 유지, 후보당 한 번, IC-R18) |
     | 2 | 원본은 `GET /api/v1/ingest/unmatched/stream`(SSE)으로 **지금 보고 있는 화면에만** 흘려보낸다. 구독자가 없으면 원본은 카운터만 남기고 버려진다. 재연결해도 놓친 원본은 다시 오지 않는다 |
     | 3 | 관리자가 고른 샘플만 매핑 초안(`MappingVersion.samples`)에 함께 저장한다. 미리보기·검증과 이후 재검증에 쓴다. 상한이 있고(아래), 관리자만 본다 |
     | 4 | 제안(`POST /api/v1/ingest/suggestion`)과 미리보기(`POST /api/v1/ingest/mapping-preview`)는 **원본을 요청 본문으로 받는다.** 브라우저가 스트림에서 모은 버퍼와 초안의 샘플을 보낸다. server는 받은 원본을 남기지 않는다 |
@@ -97,8 +102,8 @@ paths:
       operationId: listCandidates
       summary: 미등록 로그 후보 목록
       description: |
-        식별 규칙에 맞지 않은 로그를 묶은 후보와 **카운터**다(원본은 없다). 기본 정렬은 `last_seen` 내림차순이다.
-        원본을 보려면 `GET /api/v1/ingest/unmatched/stream`을 구독한다.
+        처음 보는 로그 종류 후보와 **카운터**다(원본은 담지 않는다). 기본 정렬은 `last_seen` 내림차순이다.
+        원본은 실시간이면 `GET /api/v1/ingest/unmatched/stream`, 지난 7일이면 `GET /api/v1/ingest/candidates/{candidateId}/quarantine`(S5)이다.
         `status`를 생략하면 `ignored`를 뺀 전부를 돌려준다.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -200,14 +205,116 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
+  /api/v1/ingest/candidates/{candidateId}/quarantine:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    get:
+      tags: [onboarding]
+      operationId: getCandidateQuarantine
+      summary: 후보의 격리 보관 원본 (관리자, 감사, IC-R9)
+      description: |
+        처음 보는 로그 종류로 격리 보관한 원본(최근 7일)을 **수신 시각 내림차순**으로 돌려준다(ingest-config.md §4.10).
+        server가 모든 ingest의 `GET /internal/quarantine`(ingest-config.yaml)을 부르고 합친다. 닿지 못한 ingest가 있으면
+        `200`에 `partial: true`다. 하나도 닿지 못하면 `503`.
+
+        | 규칙 | 내용 |
+        |---|---|
+        | 권한 | 수신 설정 관리자(`ingest:quarantine:read`, 제안). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
+        | 감사 | **조회마다** 감사 이벤트(ADR-0006)를 남긴다 — 누가, 어느 후보를, 몇 줄(IC-N13). 원본 내용은 감사에 넣지 않는다 |
+        | 원본 | 적대적 입력. 화면은 글자로만 보인다. 8,192자에서 자른다 |
+        | 내보내기 | 이 응답을 검색·전송·AI 보조에 쓰지 않는다. 샘플로 고른 것만 초안에 저장된다(기존 20건·64 KiB 규칙) |
+
+        없는 후보(카운터에도 없고 격리분도 없다)는 `404`다. 카운터에서 잊혔지만 격리분이 남은 후보는 `200`이다.
+      x-permission: 'ingest:quarantine:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+      responses:
+        '200':
+          description: 격리 원본 한 쪽
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: 'ingest-config.yaml#/components/schemas/QuarantinePage'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/ingest/candidates/{candidateId}/reprocess:
+    parameters:
+      - $ref: '#/components/parameters/CandidateId'
+    post:
+      tags: [onboarding]
+      operationId: reprocessCandidateQuarantine
+      summary: 후보의 격리분을 적용된 로그 유형으로 재처리 (IC-R18)
+      description: |
+        후보에서 만든 로그 유형을 **적용한 뒤** 관리자가 고르면, server가 격리분을 가진 ingest마다
+        `POST /internal/quarantine/reprocess`(ingest-config.yaml)를 보낸다. ingest는 격리 원본을 지금 활성 표로 다시 파싱해
+        Journal에 쓰고(수신 시각 유지) 재처리한 파일을 지운다.
+
+        | 경우 | 응답 |
+        |---|---|
+        | 시작했다 | `202`와 `ReprocessState`(`running`). 진행은 `GET …/quarantine`의 `reprocess`로 본다 |
+        | 후보가 `registered`가 아니다(로그 유형을 아직 적용하지 않았다) | `409 data.ingest.reprocess-not-ready` |
+        | ingest가 그 활성화의 리비전을 아직 적용하지 않았다 | `202` — server가 적용을 기다렸다가 시킨다(`GET /api/v1/ingest/config/revision`) |
+        | 이미 `running`이거나 `done`이다(후보당 한 번) | `409 data.ingest.reprocess-busy` / `409 data.ingest.reprocess-done` |
+        | 격리분을 가진 ingest에 닿지 못한다 | `503` |
+
+        실행은 감사 이벤트로 남긴다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '202':
+          description: 재처리를 시작했다 (또는 적용을 기다린 뒤 시작한다)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: 'ingest-config.yaml#/components/schemas/ReprocessState'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
   /api/v1/ingest/unmatched/stream:
     get:
       tags: [onboarding]
       operationId: streamUnmatched
       summary: 미등록 로그 원본 스트림 (SSE)
       description: |
-        식별되지 않은 로그의 원본을 `text/event-stream`으로 흘려보낸다. **저장하지 않는다** — 이 연결이 열려 있는 동안
-        들어온 것만 온다. 형식은 `/api/v1/ops/pipeline/stream`(ops-metrics.yaml)과 같은 규칙을 따른다.
+        처음 보는 로그 종류의 원본을 `text/event-stream`으로 흘려보낸다. 이 스트림은 **실시간 보기**다 — 이 연결이 열려 있는 동안
+        들어온 것만 온다. 지난 원본(최근 7일)은 격리 보관분(`GET /api/v1/ingest/candidates/{candidateId}/quarantine`)으로 본다(S5). 형식은 `/api/v1/ops/pipeline/stream`(ops-metrics.yaml)과 같은 규칙을 따른다.
 
         ```
         event: unmatched
@@ -707,7 +814,9 @@ components:
     # ---------- 공통 조각 ----------
 
     CandidateId:
-      description: 불투명한 후보 ID. 묶음 키(리스너·형식·헤더 패턴)가 같으면 같은 ID다.
+      description: |
+        불투명한 후보 ID. 묶음 키가 같으면 같은 ID다. S5부터 묶음 키는 (장비, 로그 유형, 모듈 칸 값)이고 ID는 그 키에서 결정적으로
+        만든 32자 16진수다(ops-metrics.yaml `CandidateCounter.candidate_id`). 클라이언트는 여전히 불투명하게 다룬다.
       type: string
       pattern: '^[A-Za-z0-9_-]{1,64}$'
 
@@ -855,15 +964,37 @@ components:
           oneOf:
             - $ref: '#/components/schemas/LogTypeId'
             - type: 'null'
+        device_id:
+          description: 이 후보를 보낸 등록 장비(S5, 후보 키의 하나). `listener`는 그 장비가 마지막으로 보낸 리스너다.
+          type: integer
+          format: int64
+          minimum: 1
+        rejected_by_log_type_id:
+          description: 이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다.
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeId'
+            - type: 'null'
+        module_value:
+          description: 모듈을 가르는 칸에서 읽은 값(S5, 후보 키의 하나). **적대적 입력**. 읽지 못했으면 `null`.
+          type: [string, 'null']
+          maxLength: 256
+        quarantine:
+          description: 이 후보의 격리 보관 요약(S5). 격리분을 가진 ingest에 닿지 못하면 생략한다.
+          $ref: 'ingest-config.yaml#/components/schemas/QuarantineSummary'
+        reprocess:
+          description: 이 후보의 격리분 재처리 상태(S5, IC-R18).
+          $ref: 'ingest-config.yaml#/components/schemas/ReprocessState'
 
     CounterStatus:
-      description: 후보 카운터의 상태. 카운터는 server 메모리에만 있다.
+      description: |
+        후보 카운터의 상태. S5부터 카운터는 **ingest가 상한 있는 표로 세고 server가 ingest 여럿을 합친다**(IC-D5,
+        ops-metrics.yaml `IngestMetrics.candidates`). 메모리에만 있다.
       type: object
       additionalProperties: false
       required: [since, candidate_limit, candidates_evicted]
       properties:
         since:
-          description: 카운터를 시작한 시각(server 기동 시각). 그 전 건수는 모른다.
+          description: 카운터를 시작한 시각(합친 ingest들 중 가장 늦게 기동한 시각). 그 전 건수는 모른다.
           $ref: 'common.yaml#/components/schemas/Timestamp'
         candidate_limit:
           description: server가 기억하는 후보 수 상한.

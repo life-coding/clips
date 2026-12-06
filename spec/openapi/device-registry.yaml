@@ -1,0 +1,1206 @@
+# 장비 대장 API v1 (작업 S5)
+#
+# 명세: docs/spec/ingest-config.md (확정 v1) §3 IC-R3·R5·R8·R10·R17·R19, §4.2 장비 식별, §4.4 데이터 모델, §4.8 API 목록
+# 구현: H9(server, `device-*`·`data-*` 모듈). 쓰는 쪽: J11(System › Devices, Monitor › Devices)
+# ingest(D4)는 이 API를 부르지 않는다 — 장비 대장은 설정 스냅샷(ingest-config.yaml)으로 받는다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 장비 대장 — 장비 등록·식별 키·수집 토큰·미등록 출발지·장비 유형
+  version: 0.0.0
+  summary: 로그를 보내는 장비를 등록하고, 장비별 수신 상태와 미등록 출발지를 본다
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다(오류 RFC 9457, 커서 페이징, 시각 RFC 3339 UTC).
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다 (ADR-0008).
+
+    # 개념 (ingest-config.md §4.1)
+
+    | 대상 | 질문 | 이 API |
+    |---|---|---|
+    | 장비 | **누가** 보내나 | `/api/v1/devices*` |
+    | 장비 유형 | 무엇의 종류 | `/api/v1/device-types*` (사용자 정의 1000+, 내장 1~999는 읽기만) |
+    | 리스너 | **어디로** 받나 | ops-metrics.yaml `/api/v1/ops/listeners*` |
+    | 로그 유형 | **어떻게** 읽나 | log-onboarding.yaml `/api/v1/ingest/log-types*` |
+
+    **장비는 리스너에 묶지 않는다.** 장비는 어느 리스너로 보내도 같은 장비다. 장비가 로그 유형을 고른다
+    (장비의 `log_type_id` → 장비 유형의 `default_log_type_id` → 기본(봉투만), §4.3).
+
+    # 장비 식별 (§4.2)
+
+    ingest는 받은 줄마다 아래 순서로 장비를 정한다. 이 API는 그 표의 **원본**을 관리한다.
+
+    | 순서 | 키 | 쓰는 장비 |
+    |---|---|---|
+    | 1 | syslog 호스트 이름(`match.hostnames`) 또는 헤더 장비 ID(`match.header_ids`) | `ident_mode`가 `hostname_first`·`header_id_first`인 장비만. **출발지가 `match.allowed_sources` 안일 때만** 맞춘다(IC-N5) |
+    | 2 | 출발지 IP(`match.source_ips`), HTTP는 장비 토큰 | 모든 장비 |
+    | – | 맞는 것 없음 | 미등록: `device_id = 0`으로 **저장**하고 미등록 출발지 표에 센다(IC-R5) |
+
+    헤더 장비 ID는 로그 유형의 "장비 ID 칸" 형식(PN 문서)이 생긴 뒤 동작한다. 그 전에는 받아 저장하지만 ingest가 쓰지 않는다.
+
+    # 검사 규칙과 오류
+
+    | 규칙 | 위반 | 응답 |
+    |---|---|---|
+    | 본문 모양(이름 1~64자, IP·CIDR 모양, 호스트 이름·헤더 ID 글자, 시간대 글자, 배열 길이) | JSON 스키마 | `400 common.bad-request`, `errors[].pointer`에 위치 |
+    | 이름은 테넌트 안에서 유일(삭제되지 않은 장비끼리, 대소문자 구분) | 중복 | `409 device.registry.name-conflict` |
+    | 식별 키(`source_ips`·`hostnames`·`header_ids`)는 테넌트 안에서 장비 하나에만 속한다. 호스트 이름·헤더 ID는 **대소문자 무시**, IP는 정규화한 값으로 비교 | 다른 장비가 이미 가짐 | `409 device.registry.key-conflict`. `errors[]`마다 `pointer`(이 요청의 위치)와 `reason`(가진 장비의 `id`) |
+    | 식별 키 + 허용 출발지 합계 **장비당 32개** | 넘음 | `422 device.registry.too-many-keys` |
+    | `ident_mode: hostname_first`면 `hostnames`와 `allowed_sources`가 각각 1개 이상, `header_id_first`면 `header_ids`와 `allowed_sources`가 각각 1개 이상(IC-N5) | 빠짐 | `422 device.registry.ident-mode-incomplete` |
+    | `device_type_code`는 폐기되지 않은 장비 유형, `log_type_id`는 있는 로그 유형, `timezone`은 server의 IANA tz 데이터에 있는 이름, `site_id`는 있는 사이트 | 모름 | `422 device.registry.unknown-reference`. `errors[].field`에 칸 이름 |
+    | 장비 수 상한 **10,000**(삭제되지 않은 것, 테넌트 합계), 장비당 활성 토큰 **2개** | 넘음 | `422 device.registry.limit-exceeded` |
+    | 요청 본문 64 KiB | 넘음 | `413 common.payload-too-large` |
+
+    같은 장비 안에서의 중복(같은 IP 두 번)은 하나로 합쳐 저장한다(오류가 아니다).
+
+    # 변경의 반영
+
+    등록·수정·삭제·토큰 발급·폐기는 PostgreSQL(`device` 스키마)에 쓰고 **설정 리비전을 1 올린다**(ingest-config.yaml "리비전").
+    ingest는 다음 스냅샷에서 배치 경계에 한 번에 바꾼다. 응답의 `revision`이 그 리비전이고, 반영 여부는
+    `GET /api/v1/ingest/config/revision`으로 본다. 반영 지연 목표 5초(IC-N8).
+
+    # 권한과 감사 (IC-N6)
+
+    | 동작 | 권한(ADR-0003 형식, **제안** — 결정 필요) |
+    |---|---|
+    | 장비·미등록·수신 상태 조회 | `devices:device:read` |
+    | 장비 등록·수정·삭제, 토큰 발급·폐기 | `devices:device:write` (ADR-0003 예시) |
+    | 사용자 장비 유형 조회 / 등록·수정·폐기 | `ingest:config:read` / `ingest:config:write` |
+
+    각 연산의 `x-permission`이 이 표의 값이다. 바꾸는 요청은 모두 감사 이벤트(ADR-0006)로 **변경 전후**를 남긴다.
+    토큰 원문은 감사 이벤트·로그·응답(발급 응답 하나 제외)에 넣지 않는다.
+
+    # 테넌트 (ADR-0002)
+
+    `tenant_id`는 요청 본문으로 받지 않는다. 호출자의 범위(RoleBinding)에서 정한다. 온프레미스는 0이다.
+    로그 본문·HTTP 본문의 테넌트·장비 값은 ingest가 읽지 않는다(IC-N4). 테넌트는 이 대장에서만 온다.
+
+servers:
+  - url: /
+    description: server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: devices
+    description: 장비 대장
+  - name: device-types
+    description: 장비 유형(내장 읽기, 사용자 정의 관리)
+
+paths:
+
+  /api/v1/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: 장비 목록
+      description: |
+        기본 정렬은 `name` 오름차순이다. 삭제된 장비는 `include_deleted=true`일 때만 담는다.
+      x-permission: 'devices:device:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: include_deleted
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: device_type_code
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DeviceTypeCode'
+        - name: site_id
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SiteId'
+        - name: q
+          in: query
+          required: false
+          description: 이름에 이 글자가 들어간 장비(대소문자 무시). 식별 키(IP·호스트 이름)도 같은 값과 비교한다.
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 장비 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    post:
+      tags: [devices]
+      operationId: createDevice
+      summary: 장비 등록
+      description: |
+        info.description "검사 규칙과 오류"를 본다. 저장하면 리비전을 올리고 `201`과 `Device`를 돌려준다.
+        미등록 출발지 표에서 "이 장비 등록"으로 열었다면 등록 뒤 그 출발지는 미등록 목록에서 빠진다.
+        **등록 전에 받은 로그는 `device_id = 0`으로 이미 저장돼 있다** — 다시 붙이지 않는다(§2.3).
+      x-permission: 'devices:device:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceSpec'
+      responses:
+        '201':
+          description: 등록했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Location:
+              description: '`/api/v1/devices/{deviceId}`'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/devices/unregistered:
+    get:
+      tags: [devices]
+      operationId: listUnregisteredSources
+      summary: 미등록 출발지 목록 (IC-R5)
+      description: |
+        등록된 어느 장비와도 맞지 않은 출발지다. ingest마다 상한 있는 표로 세고(ops-metrics.yaml `IngestMetrics.unregistered`)
+        server가 모든 ingest의 표를 **출발지 IP로 합친다**(건수는 더하고 처음 시각은 가장 이른 것, 마지막 시각·호스트 이름·리스너는
+        가장 늦은 것). 메모리에만 있고 PostgreSQL에 쓰지 않는다(IC-D5) — ingest를 재기동하면 그 ingest 몫은 처음부터 센다.
+
+        server는 **지금 등록된 장비와 맞는 출발지를 뺀다**(ingest가 아직 새 리비전을 적용하지 않아 센 것 포함). 기본 정렬은
+        `last_seen` 내림차순이다. 화면의 "이 장비 등록"은 행의 값으로 `DeviceSpec`을 채운다.
+      x-permission: 'devices:device:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+      responses:
+        '200':
+          description: 미등록 출발지
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UnregisteredListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/devices/status:
+    get:
+      tags: [devices]
+      operationId: listDeviceReceiveStatus
+      summary: 장비별 마지막 수신·EPS·상태 (IC-R10)
+      description: |
+        | 값 | 어디서 |
+        |---|---|
+        | `eps`, 최근 `last_received_at` | ingest 지표(`IngestMetrics.by_device[]`, `include=devices`) → server 메모리. ingest 여럿은 EPS를 더하고 시각은 가장 늦은 것 |
+        | `last_received_date` | ClickHouse 일 요약(`rollup_device_types_1d`의 `device_id`). 재기동 뒤에도 남는 "마지막으로 받은 날" (IC-D8) |
+
+        `state` 판단(server): 메모리의 `last_received_at`이 `stale_after_seconds`(기본 300초, 설정
+        `data.ingest.device_status.stale_after`) 안이면 `receiving`, 그보다 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면
+        `stale`(끊김), 둘 다 없으면 `never`(받은 적 없음). ingest 지표를 못 받는 동안은 `unknown`이다 — "끊김"으로 그리지 않는다.
+
+        삭제된 장비는 담지 않는다. 기본 정렬은 `device_id` 오름차순이다.
+      x-permission: 'devices:device:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: state
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/DeviceReceiveState'
+      responses:
+        '200':
+          description: 장비별 수신 상태
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceStatusListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/devices/{deviceId}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    get:
+      tags: [devices]
+      operationId: getDevice
+      summary: 장비 하나
+      description: 삭제된 장비도 돌려준다(`deleted_at`이 있다). 검색 결과의 장비 이름을 풀 때 쓴다(IC-R19).
+      x-permission: 'devices:device:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 장비
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    put:
+      tags: [devices]
+      operationId: updateDevice
+      summary: 장비 수정
+      description: |
+        본문 전체로 **바꿔 쓴다**(빠진 선택 칸은 기본값이 된다). 검사 규칙은 등록과 같다.
+        삭제된 장비는 고칠 수 없다(`409 device.registry.deleted`). 토큰은 이 본문으로 바꾸지 않는다(토큰 경로를 쓴다).
+      x-permission: 'devices:device:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceSpec'
+      responses:
+        '200':
+          description: 고쳤다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Device'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [devices]
+      operationId: deleteDevice
+      summary: 장비 삭제 ("삭제됨"으로 남긴다, IC-R19)
+      description: |
+        행을 지우지 않고 `deleted_at`을 적는다(IC-D14). **저장된 로그는 그대로**이고 검색 결과의 장비 이름도 유지된다.
+
+        | 삭제가 하는 일 | |
+        |---|---|
+        | 식별 키·허용 출발지 | 대장에서 풀린다. 다른 장비가 같은 키를 등록할 수 있다. 이 장비 출발지의 이후 로그는 미등록이 된다 |
+        | 토큰 | 모두 폐기한다. 그 토큰으로 오는 HTTP 수집은 `401`이다 |
+        | 이름 | 풀린다(유일성 검사에서 빠진다). 삭제된 장비는 목록 기본값에서 빠진다 |
+        | `id` | 다시 쓰지 않는다 |
+
+        **멱등이다.** 이미 삭제된 장비를 다시 지우면 `204`다. 없는 `deviceId`는 `404`다. 리비전을 올린다.
+      x-permission: 'devices:device:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 삭제됨으로 표시했다 (또는 이미 삭제됨)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/devices/{deviceId}/tokens:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+    post:
+      tags: [devices]
+      operationId: issueDeviceToken
+      summary: HTTP 수집 토큰 발급 (IC-R17)
+      description: |
+        장비 하나에 HTTP 수집 토큰을 발급한다(ingest.yaml `deviceToken`). **원문은 이 응답에만 있다** — server는 해시만 저장하고
+        (IC-N6) 다시 보여 줄 수 없다. 잃어버리면 새로 발급하고 옛것을 폐기한다.
+
+        | 규칙 | 내용 |
+        |---|---|
+        | 원문 | 32바이트 난수(CSPRNG)를 base64url(패딩 없음)로 적은 43자. 앞에 접두어를 붙이지 않는다 |
+        | 저장 | `SHA-256(원문)`의 16진수. 비교는 상수 시간으로 한다 |
+        | 상한 | 장비당 활성 토큰 2개(교체하는 동안 둘). 넘으면 `422 device.registry.limit-exceeded` |
+        | 대상 | 삭제된 장비는 `409 device.registry.deleted` |
+        | 반영 | 리비전을 올린다. ingest가 그 리비전을 적용한 뒤부터 받는다 |
+
+        응답에 `Cache-Control: no-store`를 둔다. 감사 이벤트에는 토큰 `id`만 남긴다.
+      x-permission: 'devices:device:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTokenRequest'
+      responses:
+        '201':
+          description: 발급했다. 원문은 지금만 볼 수 있다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Cache-Control:
+              description: '`no-store`'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IssuedDeviceToken'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/devices/{deviceId}/tokens/{tokenId}:
+    parameters:
+      - $ref: '#/components/parameters/DeviceId'
+      - name: tokenId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/DeviceTokenId'
+    delete:
+      tags: [devices]
+      operationId: revokeDeviceToken
+      summary: HTTP 수집 토큰 폐기
+      description: |
+        폐기한 토큰은 ingest가 그 리비전을 적용한 뒤부터 `401`이다. **멱등이다** — 없거나 이미 폐기한 토큰이면 `204`다.
+        없는 `deviceId`는 `404`다. 리비전을 올린다.
+      x-permission: 'devices:device:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 폐기했다 (또는 이미 없었다)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/device-types:
+    get:
+      tags: [device-types]
+      operationId: listDeviceTypes
+      summary: 장비 유형 목록 (내장 + 사용자 정의)
+      description: |
+        내장(콘텐츠 팩 `schema/dictionaries/device-type.json`, 코드 1~999)과 사용자 정의(PostgreSQL `data.device_type`, 코드 1000+)를
+        함께 돌려준다. 폐기된 유형은 `include_retired=true`일 때만 담는다. 정렬은 `code` 오름차순이다.
+        이 목록은 상한(사용자 정의 1,000개 + 내장)이 작아 페이징하지 않는다.
+      x-permission: 'ingest:config:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: include_retired
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+        - name: origin
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [builtin, custom]
+      responses:
+        '200':
+          description: 장비 유형 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceTypeListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+    post:
+      tags: [device-types]
+      operationId: createDeviceType
+      summary: 사용자 정의 장비 유형 등록
+      description: |
+        `DeviceTypeDefinition`(data-query.yaml, A9 확정)의 규칙을 따른다: `name`은 2~32자 `A`–`Z`·`0`–`9`·`_`·`-`, 소문자 입력은
+        대문자로 바꿔 검사, 유일성은 대소문자 무시·`-`와 `_`를 같은 글자로, `OTHER` 금지. `code`는 server가 1000 이상에서 발급하고
+        다시 쓰지 않는다.
+
+        | 경우 | 응답 |
+        |---|---|
+        | 본문 모양이 다르다 | `400 common.bad-request` |
+        | 같은 `name`이 있다(내장·사용자, 폐기되지 않은 것) | `409 data.ingest.device-type-name-conflict` |
+        | `default_log_type_id`가 없는 로그 유형이다 | `422 data.ingest.device-type-rejected` |
+        | 사용자 정의 상한 1,000개(폐기 포함, 코드를 다시 쓰지 않으므로) | `422 data.ingest.device-type-rejected` |
+
+        저장하면 설정 리비전을 올린다 — 스냅샷의 `device_types[]`로 ingest에 간다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTypeSpec'
+      responses:
+        '201':
+          description: 등록했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Location:
+              description: '`/api/v1/device-types/{code}`'
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceType'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/device-types/{code}:
+    parameters:
+      - name: code
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/DeviceTypeCode'
+    get:
+      tags: [device-types]
+      operationId: getDeviceType
+      summary: 장비 유형 하나 (폐기된 것 포함)
+      x-permission: 'ingest:config:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 장비 유형
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceType'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+    put:
+      tags: [device-types]
+      operationId: updateDeviceType
+      summary: 사용자 정의 장비 유형 수정
+      description: |
+        본문 전체로 바꿔 쓴다. `code`는 바뀌지 않는다. 내장 유형(1~999)은 고칠 수 없다(`409 data.ingest.device-type-builtin`).
+        폐기된 유형은 고칠 수 없다(`409 data.ingest.device-type-retired`). 나머지 규칙은 등록과 같다. 리비전을 올린다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceTypeSpec'
+      responses:
+        '200':
+          description: 고쳤다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceType'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [device-types]
+      operationId: retireDeviceType
+      summary: 사용자 정의 장비 유형 폐기 (retired)
+      description: |
+        행을 지우지 않고 `retired: true`로 둔다. 코드는 다시 쓰지 않고, 지난 레코드는 "(삭제된 유형) <ID>"로 보인다(A9).
+        내장 유형은 `409 data.ingest.device-type-builtin`. **삭제되지 않은 장비가 이 유형을 쓰고 있으면** `409 data.ingest.device-type-in-use`
+        (`detail`에 장비 수) — 장비의 파서 선택이 갑자기 바뀌지 않게 한다. 이미 폐기됐으면 `204`(멱등). 리비전을 올린다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 폐기했다 (또는 이미 폐기됨)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+    bearerAuth:
+      $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+
+  parameters:
+    DeviceId:
+      name: deviceId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/DeviceId'
+
+  schemas:
+
+    # ---------- 공통 조각 ----------
+
+    DeviceId:
+      description: |
+        장비 번호. server가 발급하고 다시 쓰지 않는다. 레코드의 `device_id`(uint64, spec/journal/record.proto)와 같은 값이다.
+        0은 "미등록"이라 쓰지 않는다. JSON 숫자의 정밀도(브라우저)를 위해 2^53 − 1을 넘지 않는다.
+      type: integer
+      format: int64
+      minimum: 1
+      maximum: 9007199254740991
+
+    SiteId:
+      description: 사이트 번호(ADR-0002, 레코드 `site_id` uint32). 온프레미스 기본 사이트는 0이다.
+      type: integer
+      minimum: 0
+      maximum: 4294967295
+
+    DeviceTypeCode:
+      description: 장비 유형 코드(레코드 `device_type` uint32). 내장 1~999, 사용자 정의 1000 이상. 0은 미지정이라 쓰지 않는다.
+      type: integer
+      minimum: 1
+      maximum: 4294967295
+
+    DeviceTokenId:
+      description: 토큰 번호(불투명). 원문이 아니다.
+      type: string
+      pattern: '^[A-Za-z0-9_-]{1,64}$'
+
+    LogTypeRef:
+      description: 로그 유형 ID(log-onboarding.yaml `LogTypeId`와 같은 규칙).
+      type: string
+      pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$'
+
+    IpAddress:
+      description: |
+        IP 주소 하나. IPv4 점 표기 또는 IPv6(RFC 4291 표기). server는 저장 전에 정규화한다(IPv4-mapped IPv6 → IPv4,
+        IPv6는 RFC 5952 소문자 축약). 존 ID(`%eth0`)는 받지 않는다.
+      type: string
+      minLength: 2
+      maxLength: 39
+      pattern: '^[0-9A-Fa-f:.]+$'
+
+    IpOrCidr:
+      description: IP 주소 하나 또는 CIDR(`10.0.0.0/24`, `2001:db8::/32`). 호스트 비트가 서 있으면 server가 네트워크 주소로 맞춘다.
+      type: string
+      minLength: 2
+      maxLength: 43
+      pattern: '^[0-9A-Fa-f:.]+(/[0-9]{1,3})?$'
+
+    IdentMode:
+      description: |
+        장비 식별 방법(§4.2 규칙 1).
+
+        | 값 | 뜻 |
+        |---|---|
+        | `ip` | 출발지 IP(HTTP는 토큰)만. 기본값 |
+        | `hostname_first` | syslog 호스트 이름이 `hostnames`에 있고 출발지가 `allowed_sources` 안이면 이 장비, 아니면 출발지 IP로 |
+        | `header_id_first` | 로그 헤더의 장비 ID가 `header_ids`에 있고 출발지가 `allowed_sources` 안이면 이 장비, 아니면 출발지 IP로 |
+      type: string
+      enum: [ip, hostname_first, header_id_first]
+
+    MatchKeys:
+      title: 식별 키와 허용 출발지
+      description: |
+        네 배열 합계가 **장비당 32개**를 넘지 않는다(IC-N3, 넘으면 `422 device.registry.too-many-keys`). 각 배열의 `maxItems`는
+        합계 상한과 같은 32다 — 합계는 server가 본다.
+      type: object
+      additionalProperties: false
+      properties:
+        source_ips:
+          description: 이 장비가 보내는 출발지 IP. 테넌트 안에서 장비 하나에만 속한다. CIDR은 받지 않는다(한 IP가 장비 하나를 가리켜야 한다).
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/IpAddress'
+        hostnames:
+          description: |
+            syslog 봉투의 HOSTNAME(RFC 3164·5424). RFC 5424 `1*255PRINTUSASCII`와 같은 글자 규칙. 비교는 대소문자 무시.
+            `ident_mode: hostname_first`일 때만 식별에 쓴다.
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            minLength: 1
+            maxLength: 255
+            pattern: '^[!-~]+$'
+        header_ids:
+          description: |
+            로그 헤더의 장비 ID(로그 유형의 "장비 ID 칸" 값). 비교는 대소문자 무시. `ident_mode: header_id_first`일 때만 쓴다.
+          type: array
+          maxItems: 32
+          items:
+            type: string
+            minLength: 1
+            maxLength: 128
+            pattern: '^[!-~]+$'
+        allowed_sources:
+          description: |
+            호스트 이름·헤더 장비 ID로 맞출 때 **출발지가 이 안이어야** 한다(IC-N5). IP 또는 CIDR. 장비 사이에 겹쳐도 된다
+            (중계 서버 하나 뒤에 여러 장비).
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/IpOrCidr'
+
+    # ---------- 장비 ----------
+
+    DeviceSpec:
+      title: 장비 등록·수정 본문
+      type: object
+      additionalProperties: false
+      required: [name, device_type_code]
+      properties:
+        name:
+          description: 화면 이름. 앞뒤 공백을 지운 뒤 1~64자. 테넌트 안에서 유일(삭제되지 않은 장비끼리).
+          type: string
+          minLength: 1
+          maxLength: 64
+        device_type_code:
+          $ref: '#/components/schemas/DeviceTypeCode'
+        site_id:
+          description: 생략하면 0(온프레미스 기본 사이트).
+          $ref: '#/components/schemas/SiteId'
+        ident_mode:
+          $ref: '#/components/schemas/IdentMode'
+        match:
+          $ref: '#/components/schemas/MatchKeys'
+        log_type_id:
+          description: 이 장비의 로그 유형. `null`이거나 생략하면 장비 유형의 기본 로그 유형(IC-R6).
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeRef'
+            - type: 'null'
+        timezone:
+          description: |
+            장비 시간대(IANA 이름, 예: `Asia/Seoul`, IC-R8). 시각에 시간대가 없는 형식(RFC 3164 등)을 이 시간대로 읽는다.
+            `null`이거나 생략하면 어플라이언스 시간대. 시각 안에 시간대가 있으면 그 값이 앞선다(§4.3).
+          type: ['string', 'null']
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$'
+        enabled:
+          description: |
+            사용 여부. 기본 `true`. **수신 경로에서의 뜻은 정해지지 않았다**(S5 PR "결정 필요"). 정해질 때까지 ingest는 이 칸을
+            식별에 쓰지 않는다(사용 중과 같게 식별·저장한다). 화면의 끊김 알림에서만 뺀다.
+          type: boolean
+          default: true
+
+    Device:
+      title: 장비
+      type: object
+      additionalProperties: false
+      required: [id, tenant_id, site_id, name, device_type_code, ident_mode, match, log_type_id, effective_log_type_id,
+                 timezone, enabled, tokens, deleted_at, created_at, updated_at, revision]
+      properties:
+        id:
+          $ref: '#/components/schemas/DeviceId'
+        tenant_id:
+          description: 테넌트 번호(ADR-0002). 호출자 범위에서 정한다. 온프레미스 0.
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        site_id:
+          $ref: '#/components/schemas/SiteId'
+        name:
+          type: string
+          maxLength: 64
+        device_type_code:
+          $ref: '#/components/schemas/DeviceTypeCode'
+        device_type_name:
+          description: 장비 유형 ID(예 `NGFW`). 폐기된 유형이면 그 ID 그대로.
+          type: ['string', 'null']
+          maxLength: 32
+        ident_mode:
+          $ref: '#/components/schemas/IdentMode'
+        match:
+          description: 정규화한 값(IP 축약, CIDR 네트워크 주소). 호스트 이름·헤더 ID는 등록한 글자 그대로.
+          $ref: '#/components/schemas/MatchKeys'
+        log_type_id:
+          description: 장비에 직접 정한 로그 유형. 없으면 `null`.
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeRef'
+            - type: 'null'
+        effective_log_type_id:
+          description: |
+            실제로 쓰는 로그 유형(장비 → 장비 유형 기본 순으로 푼 값). 둘 다 없으면 `null` — 이 장비의 줄은 봉투만 읽고
+            본문은 원문으로 저장한다(§4.3 3단계).
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeRef'
+            - type: 'null'
+        timezone:
+          type: ['string', 'null']
+          maxLength: 64
+        enabled:
+          type: boolean
+        tokens:
+          description: 활성 토큰 목록(원문 없음). 폐기한 토큰은 담지 않는다.
+          type: array
+          maxItems: 2
+          items:
+            $ref: '#/components/schemas/DeviceToken'
+        deleted_at:
+          description: 삭제됨으로 표시한 시각(IC-R19). 사용 중이면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        updated_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        revision:
+          description: 이 장비를 마지막으로 바꾼 설정 리비전(ingest-config.yaml "리비전").
+          type: integer
+          format: int64
+          minimum: 0
+
+    DeviceListResponse:
+      type: object
+      additionalProperties: false
+      required: [devices, page, revision]
+      properties:
+        devices:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/Device'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+        revision:
+          description: 이 목록을 읽은 설정 리비전.
+          type: integer
+          format: int64
+          minimum: 0
+
+    # ---------- 토큰 ----------
+
+    DeviceTokenRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        label:
+          description: 사람이 구분하려고 붙이는 이름(예 `2026-12 교체`). 비밀정보를 넣지 않는다.
+          type: string
+          maxLength: 64
+
+    DeviceToken:
+      title: 토큰 정보 (원문 없음)
+      type: object
+      additionalProperties: false
+      required: [id, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/DeviceTokenId'
+        label:
+          type: ['string', 'null']
+          maxLength: 64
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        last_used_at:
+          description: ingest가 이 토큰으로 마지막으로 받은 시각(지표로 모은 값, 분 단위로 늦을 수 있다). 쓴 적 없으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    IssuedDeviceToken:
+      title: 발급한 토큰 (원문 포함, 한 번만)
+      type: object
+      additionalProperties: false
+      required: [id, device_id, token, created_at, revision]
+      properties:
+        id:
+          $ref: '#/components/schemas/DeviceTokenId'
+        device_id:
+          $ref: '#/components/schemas/DeviceId'
+        token:
+          description: |
+            **원문.** 이 응답에만 있다. 장비의 HTTP 송신 설정에 `Authorization: Bearer <token>`으로 넣는다(ingest.yaml).
+            화면은 복사 단추와 "다시 볼 수 없다" 안내를 보이고, 화면 상태·로그·URL에 남기지 않는다.
+          type: string
+          pattern: '^[A-Za-z0-9_-]{43}$'
+        label:
+          type: ['string', 'null']
+          maxLength: 64
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        revision:
+          description: 이 발급으로 오른 설정 리비전. ingest가 이 리비전을 적용한 뒤부터 토큰이 통한다.
+          type: integer
+          format: int64
+          minimum: 0
+
+    # ---------- 미등록 출발지 ----------
+
+    UnregisteredSource:
+      title: 미등록 출발지 하나 (server가 합친 값)
+      type: object
+      additionalProperties: false
+      required: [source_ip, event_count, first_seen, last_seen]
+      properties:
+        source_ip:
+          $ref: '#/components/schemas/IpAddress'
+        hostname:
+          description: 마지막으로 본 syslog HOSTNAME. **적대적 입력** — 화면은 글자로만 보인다. 없으면 `null`.
+          type: ['string', 'null']
+          maxLength: 255
+        header_device_id:
+          description: 로그 헤더의 장비 ID. 미등록은 봉투만 읽으므로(IC-D3) 지금은 늘 `null`이다.
+          type: ['string', 'null']
+          maxLength: 128
+        listener_id:
+          description: 마지막으로 받은 리스너.
+          type: ['string', 'null']
+          maxLength: 64
+        event_count:
+          description: 카운터를 시작한 뒤 이 출발지에서 받은 줄 수(ingest 합).
+          type: integer
+          format: int64
+          minimum: 0
+        first_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        last_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        guessed_device_type_code:
+          description: |
+            짐작한 장비 유형. 미등록 줄은 봉투만 읽으므로(IC-D3) server는 짐작하지 않고 `null`을 준다. 화면이 저장된 샘플로
+            짐작해 보일 자리다. 값이 있어도 **제안일 뿐**이다.
+          oneOf:
+            - $ref: '#/components/schemas/DeviceTypeCode'
+            - type: 'null'
+
+    UnregisteredListResponse:
+      type: object
+      additionalProperties: false
+      required: [sources, page, counters]
+      properties:
+        sources:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/UnregisteredSource'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+        counters:
+          type: object
+          additionalProperties: false
+          required: [total, limit_per_ingest, evicted_total, ingests_reporting, ingests_expected]
+          properties:
+            total:
+              description: 합친 뒤 미등록 출발지 수(등록 장비와 맞는 것은 뺀 값).
+              type: integer
+              minimum: 0
+            limit_per_ingest:
+              description: ingest 하나가 기억하는 출발지 상한(65,536).
+              type: integer
+              minimum: 1
+            evicted_total:
+              description: 상한 때문에 ingest들이 잊은 출발지 수의 합.
+              type: integer
+              format: int64
+              minimum: 0
+            ingests_reporting:
+              description: 표를 받은 ingest 수. `ingests_expected`보다 작으면 목록이 모자랄 수 있다.
+              type: integer
+              minimum: 0
+            ingests_expected:
+              type: integer
+              minimum: 0
+
+    # ---------- 장비별 수신 상태 ----------
+
+    DeviceReceiveState:
+      description: |
+        `receiving` 수신 중 / `stale` 끊김(받은 적은 있다) / `never` 받은 적 없음 / `unknown` ingest 지표를 못 받아 모른다
+      type: string
+      enum: [receiving, stale, never, unknown]
+
+    DeviceReceiveStatus:
+      type: object
+      additionalProperties: false
+      required: [device_id, name, device_type_code, state, eps, last_received_at, last_received_date]
+      properties:
+        device_id:
+          $ref: '#/components/schemas/DeviceId'
+        name:
+          type: string
+          maxLength: 64
+        device_type_code:
+          $ref: '#/components/schemas/DeviceTypeCode'
+        state:
+          $ref: '#/components/schemas/DeviceReceiveState'
+        eps:
+          description: 최근 EPS(ingest 합). 모르면 `null`(0이 아니다).
+          type: ['number', 'null']
+          minimum: 0
+        last_received_at:
+          description: server 메모리(ingest 지표)의 마지막 수신 시각. server·ingest 재기동 뒤 받은 적 없으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_received_date:
+          description: ClickHouse 일 요약의 마지막 수신 날짜(UTC 날짜, `YYYY-MM-DD`). 없거나 조회 실패면 `null`.
+          type: ['string', 'null']
+          format: date
+
+    DeviceStatusListResponse:
+      type: object
+      additionalProperties: false
+      required: [collected_at, stale_after_seconds, devices, page]
+      properties:
+        collected_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        stale_after_seconds:
+          description: '`receiving`과 `stale`을 가르는 기준(초). 기본 300.'
+          type: integer
+          minimum: 1
+        history_available:
+          description: ClickHouse 일 요약을 읽었는가. `false`면 `last_received_date`가 모두 `null`이다.
+          type: boolean
+        devices:
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/DeviceReceiveStatus'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    # ---------- 장비 유형 ----------
+
+    DeviceTypeSpec:
+      title: 사용자 정의 장비 유형 등록·수정 본문
+      description: |
+        `DeviceTypeDefinition`(data-query.yaml)에서 사용자가 적는 칸만 받는다(`code`·`origin`·`retired`는 server가 정한다).
+        `name`은 소문자도 받아 대문자로 바꾼 뒤 `DeviceTypeDefinition.name` 규칙으로 검사한다.
+      type: object
+      additionalProperties: false
+      required: [name, display_name]
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 32
+          pattern: '^[A-Za-z][A-Za-z0-9]*(?:[-_][A-Za-z0-9]+)*$'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 32
+        ocsf_device_type_id:
+          type: ['integer', 'null']
+          minimum: 0
+        default_log_type_id:
+          description: 이 장비 유형의 기본 로그 유형(IC-R6 2단계). `null`이면 기본이 없다 — 장비에 로그 유형을 직접 정해야 본문을 읽는다.
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeRef'
+            - type: 'null'
+
+    DeviceType:
+      title: 장비 유형 (조회 모양)
+      description: |
+        `DeviceTypeDefinition`(data-query.yaml, A9 확정)의 칸에 기본 로그 유형과 리비전을 더한 것이다. 칸의 규칙은 그 스키마의
+        속성을 그대로 참조한다(`DeviceTypeDefinition`은 닫힌 잎이라 `allOf`로 넓힐 수 없다). 내장 유형의 `default_log_type_id`는
+        콘텐츠 팩이 정한다.
+      type: object
+      additionalProperties: false
+      required: [code, name, display_name, origin, retired, default_log_type_id]
+      properties:
+        code:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/code'
+        name:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/name'
+        display_name:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/display_name'
+        origin:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/origin'
+        ocsf_device_type_id:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/ocsf_device_type_id'
+        retired:
+          $ref: 'data-query.yaml#/components/schemas/DeviceTypeDefinition/properties/retired'
+        default_log_type_id:
+          oneOf:
+            - $ref: '#/components/schemas/LogTypeRef'
+            - type: 'null'
+        revision:
+          description: 사용자 정의 유형을 마지막으로 바꾼 설정 리비전. 내장 유형은 `null`.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+
+    DeviceTypeListResponse:
+      type: object
+      additionalProperties: false
+      required: [device_types]
+      properties:
+        device_types:
+          type: array
+          maxItems: 2000
+          items:
+            $ref: '#/components/schemas/DeviceType'

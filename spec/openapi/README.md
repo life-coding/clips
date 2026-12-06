@@ -11,10 +11,12 @@
 |---|---|---|
 | [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
 | [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/logs/device-types`(로그가 있는 장비 유형, A8), `GET /api/v1/dictionaries{,/{name}}`. 장비 유형 정의 초안 `DeviceTypeDefinition`(A8, 사용자 미확정) | H(구현), J, I |
-| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/internal/listeners{,/{id}}`(ingest 리스너 관리, S4), `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), D·E(리스너 관리), H(위임), J, I |
-| [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
+| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`(S5: 장비별·미등록·후보·격리·설정 적용 지표, `include`), `GET /internal/listeners{,/{id}}`(ingest가 연 리스너, **조회만** S5), `/api/v1/ops/pipeline{,/stream}`(S5: DB 상태·설정 리비전), `/api/v1/ops/listeners{,/{id}}`(S5: **저장**·`PUT`, `device_type`·`format_version` 제거), `POST /api/v1/ops/listeners/{id}/test-logs`(S5), `/api/v1/ops/loadgen` | C·D·E·F·G(노출), H(저장·합산), J, I |
+| [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), **장비별 토큰 필수**(S5), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
+| [device-registry.yaml](device-registry.yaml) | **S5.** 장비 대장: `/api/v1/devices{,/{id}}`(등록·수정·삭제됨 표시), `/api/v1/devices/{id}/tokens{,/{tokenId}}`(HTTP 수집 토큰), `GET /api/v1/devices/unregistered`, `GET /api/v1/devices/status`, `/api/v1/device-types{,/{code}}`(사용자 정의 1000+). 명세 [docs/spec/ingest-config.md](../../docs/spec/ingest-config.md) | H9(구현), J11 |
+| [ingest-config.yaml](ingest-config.yaml) | **S5.** 수신 설정 전달: `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied`, `GET /api/v1/ingest/config/revision`, 격리 보관 내부 경로 `GET /internal/quarantine`·`POST /internal/quarantine/reprocess`. 리비전 규칙, **상한(IC-N3) 표**, 스냅샷 `digest` | H9(server 쪽), D4(ingest 쪽), J11(리비전 조회) |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
-| [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터만), `GET /api/v1/ingest/unmatched/stream`(SSE, 원본 비저장), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
+| [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터), `GET /api/v1/ingest/candidates/{id}/quarantine`·`POST …/reprocess`(S5: 격리 보관 원본 7일·재처리), `GET /api/v1/ingest/unmatched/stream`(SSE, 실시간 보기), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
 | [loadgen.yaml](loadgen.yaml) | **초안(B3).** 부하 생성 도구(loggen `serve`)가 **직접** 여는 API: `/api/v1/loadgen/{info,catalog,targets,templates,scenarios,runs}` — 대상·템플릿 편집·필드 생성기·시나리오(단계 부하, CLI와 같은 파일)·실시간 상태·이력·저장 건수 대조. 제품 server 계약이 아니다. 기존 `/api/v1/ops/loadgen`(ops-metrics)은 그대로 | B(구현), loggen 웹 화면 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
@@ -30,8 +32,17 @@
   `TestNoProductNameInPaths`가 이것을 검사한다.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
 
-**PoC 전용 표시:** `tags`에 `poc`가 달린 것(`POST /api/v1/query/compare`, 리스너 추가·중지,
-부하 생성 제어)은 단계 2에서 **경로가 바뀌거나 제거된다.** 외부 연동 문서에 넣지 않는다.
+**PoC 전용 표시:** `tags`에 `poc`가 달린 것(`POST /api/v1/query/compare`, 부하 생성 제어)은 단계 2에서
+**경로가 바뀌거나 제거된다.** 외부 연동 문서에 넣지 않는다. 리스너 관리는 S5에서 제품 기능이 되어 `poc`를 뗐다.
+
+**"추가만" 규칙의 예외 기록:**
+
+| 언제 | 무엇을 | 왜·호환 |
+|---|---|---|
+| S5 (2026-12) | `ListenerSpec.device_type`·`format_version` 제거, `POST /internal/listeners`·`DELETE /internal/listeners/{id}` 제거, `/api/v1/ops/listeners`의 `instance` 질의 인자 제거 | 사용자 결정(docs/spec/ingest-config.md §6.2 기본 구조: 리스너 = 포트·프로토콜만). 요청의 옛 칸·인자는 **무시**하고 거절하지 않는다. 쓰던 곳은 ingest-go(D4)·콘솔 목(J11)뿐이다. 자세한 방침은 ops-metrics.yaml info "S5 리스너 변경과 호환 방침" |
+| S5 (2026-12) | `ingest.yaml`의 "인증 없음 허용"(`security: {}`) 제거 | IC-R17·IC-D7(장비별 토큰 필수). 토큰 없는 송신은 `401`이다. loggen(B)은 토큰을 받아 보내야 한다 |
+
+**권한 표시:** 연산의 `x-permission`은 요구 권한(ADR-0003 형식)의 **제안**이다(common.yaml §5).
 
 ## 3. 지표 이름 등록부
 
@@ -64,10 +75,25 @@
 | `data.ingest.connections` | `ingest.listeners[].connections` | 위와 같다. TCP 리스너만 |
 | `data.ingest.events_total` | `ingest.by_device_type[].events_total` | `device_type` |
 | `data.ingest.events_total` | `ingest.by_module[].events_total` | `module_id` |
-| `data.ingest.unregistered.devices` | `ingest.unregistered_devices` | – |
-| `data.ingest.quarantined.events_total` | `ingest.quarantined_events_total` | – |
+| `data.ingest.parse.failed_total` | `ingest.by_module[].parse_failed_total` | `module_id` (S5) |
+| `data.ingest.parse.partial_total` | `ingest.by_module[].parse_partial_total` | `module_id` (S5) |
+| `data.ingest.device.events_total` | `ingest.by_device[].events_total` | `device_id` (S5, `include=devices`) |
+| `data.ingest.device.eps` | `ingest.by_device[].eps` | `device_id` (S5) |
+| `data.ingest.device.last_received` | `ingest.by_device[].last_received_at` | `device_id` (S5) |
+| `data.ingest.unregistered.devices` | `ingest.unregistered_devices`, `ingest.unregistered.tracked` | – |
+| `data.ingest.unregistered.evicted_total` | `ingest.unregistered.evicted_total` | – (S5) |
+| `data.ingest.candidates.tracked` | `ingest.candidates.tracked` | – (S5) |
+| `data.ingest.candidates.evicted_total` | `ingest.candidates.evicted_total` | – (S5) |
+| `data.ingest.quarantined.events_total` | `ingest.quarantined_events_total`, `ingest.quarantine.written_lines_total` | – (S5에서 뜻을 고쳤다: **처음 보는 로그 종류**로 격리 보관한 줄. 미등록 장비가 아니다) |
+| `data.ingest.quarantine.used_bytes` | `ingest.quarantine.bytes_used` | – (S5) |
+| `data.ingest.quarantine.deleted_lines_total` | `ingest.quarantine.deleted_lines_total` | – (S5) |
+| `data.ingest.quarantine.deleted_bytes_total` | `ingest.quarantine.deleted_bytes_total` | – (S5) |
+| `data.ingest.quarantine.dropped_total` | `ingest.quarantine.dropped_total` | – (S5) |
+| `data.ingest.quarantine.reprocessed_total` | `ingest.quarantine.reprocessed_lines_total` | – (S5) |
 | `data.ingest.parse.failed_total` | `ingest.parse_failed_total` | – |
 | `data.ingest.parse.partial_total` | `ingest.parse_partial_total` | – |
+| `data.ingest.recv.p99_ms` | `latency.recv_p99_ms` | – (S5) |
+| `data.ingest.config.applied_revision` | `config.applied_revision` | – (S5. `ProcessMetrics.config`) |
 | `data.ingest.stage.eps` | `stages[]` 중 `stage`가 `recv`·`parse` | `stage`, `process` |
 
 `by_device_type[]`·`by_module[]`은 상위 N개만 담는다. N은 `ingest.top_n_limit`에 있다.
@@ -119,6 +145,11 @@
 | `data.store.retention.delete_active` | `io.retention_delete_active` | – |
 | `data.store.retention.deleted_bytes_total` | `io.retention_deleted_bytes_total` | – |
 | `data.store.insert.p99_ms` | `latency.store_insert_p99_ms` | – |
+| `data.store.disk.total_bytes` | `io.store_disk_total_bytes` | – (S5) |
+| `data.store.disk.free_bytes` | `io.store_disk_free_bytes` | – (S5) |
+| `data.store.retention.days` | `io.retention_days` | – (S5) |
+| `data.store.oldest_event_time` | `io.oldest_event_time` | – (S5) |
+| `data.store.days_until_disk_full` | `io.days_until_disk_full` | – (S5) |
 
 `io`의 `store_*`는 **엔진별로 다른 프로세스가 올린다.** 어느 엔진인지는
 `processes[].process`(`store-clickhouse` / `store-lucene`)로 구분한다. 지표 이름에 엔진을
@@ -170,6 +201,9 @@
 | `platform.host.load_avg_1m` | `host.load_avg_1m` | – |
 | `platform.host.mem_total_bytes` | `host.mem_total_bytes` | – |
 | `platform.host.mem_available_bytes` | `host.mem_available_bytes` | – |
+| `platform.db.status` | `databases[].status` | `kind`(`postgresql`·`clickhouse`) (S5, server가 잰다) |
+| `platform.db.latency_ms` | `databases[].latency_ms` | `kind` (S5) |
+| `platform.db.connections_in_use` | `databases[].connections_in_use` | `kind` (S5) |
 
 런타임에 없는 지표(Go 프로세스의 JVM heap)는 `resources[].runtime`으로 구분한다.
 이것은 **"수집 실패"가 아니다.** 수집 실패는 `processes[].status`가 나타낸다.
@@ -178,12 +212,12 @@
 
 | 흐름 | 쓰는 것 |
 |---|---|
-| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3. 본문 상한 초과는 `413`(S4). `query.stream_aborted_total`을 센다(S4). `/api/v1/ops/listeners`의 추가·중지를 ingest `/internal/listeners`로 위임한다(S4) |
+| H | `data-query.yaml` 구현. `common.yaml`의 오류·페이징·시간 규약을 따른다. 사전·프리셋 API는 H3. 본문 상한 초과는 `413`(S4). `query.stream_aborted_total`을 센다(S4). S5(H9): `device-registry.yaml` 전부, `/api/v1/ops/listeners*` 저장·테스트 로그, `ingest-config.yaml`의 server 쪽(스냅샷·적용 보고·리비전), 격리분 조회·재처리 중계, `PipelineSnapshot.databases`·`config`, 미등록·후보·장비별 수신 합산 |
 | B (loggen) | `ingest.yaml`의 본문으로 보낸다. 기본 경로를 `/api/v1/ingest/raw`로 바꾼다 |
 | F, G | `/internal/metrics`의 `io.store_*`, `stages[]`의 `store_insert`를 노출 |
 | G | `remote-query.yaml` 양쪽 구현(store-lucene의 조회 API, server의 원격 어댑터) |
 | C | `/internal/metrics`의 `journal`, `consumers[]`, `io.journal_*`·`spill_*`을 노출 |
-| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현. `/internal/listeners`(리스너 관리, S4) 구현. 함께 띄울 때 `instance`(`go`·`java`)와 지표 포트(9101·9102) 권고를 따른다(S4) |
+| D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현. `GET /internal/listeners`(조회만, S5). 함께 띄울 때 `instance`(`go`·`java`)와 지표 포트(9101·9102) 권고를 따른다(S4). S5(D4): 스냅샷 가져가기·적용 보고(`ingest-config.yaml`), 장비 토큰(ingest.yaml), 격리 보관·`/internal/quarantine*`, `include` 지표 |
 | I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`, `PUT /api/v1/ops/loadgen`. 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
 
@@ -205,8 +239,8 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 | O7 | HTTP 수집에서 **UTF-8이 아닌 원본**(CP949 등)을 싣는 방법 | `raw`는 JSON 문자열(UTF-8)만 받는다. 송신자가 변환한다 | D1·E1이 실제 장비 인코딩을 확인할 때. 필요하면 선택 멤버(예: `raw_base64`)를 더한다 |
 | O8 | 원격 조회 스트림(remote-query.yaml)의 **전송 최적화** — 압축(gzip), HTTP/2, 바이너리 행 형식 | v0는 압축 없는 NDJSON. 줄 형식은 키 하나짜리 객체라 새 줄 종류·새 형식을 추가로 더할 수 있다 | G1·I1이 측정해 직렬화·전송 비용이 `took_ms`와 `store_took_ms`의 차이를 지배하면. G가 제안한다 |
 | O9 | 원격 조회 API에 `poc` 태그를 달지 | **달지 않았다.** 저장소 이름에 묶지 않은 내부 계약이고, `/internal/`은 이미 외부 문서에서 빠진다. 단계 2에서 Lucene이 빠져도 계약은 다음 저장소 프로세스의 자리로 남는다 | 단계 2 저장소 결정 후. 저장소 프로세스가 하나도 남지 않으면 그때 제거한다(구현이 없는 내부 경로라 외부 호환 문제가 없다) |
-| O10 | `GET /api/v1/logs/device-types`를 **장비 관리(등록 장비)와 합치는 규칙** — 기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지 | 장비 관리가 없어 요약 표만 쓴다(`registry: none`, `registered: null`). `registered_only`는 무시한다 | 장비 관리(device-registry)가 생길 때. H7(server)·J9(web)과 함께 정한다 (A8) |
-| O11 | 사용자 정의 장비 유형의 형식(`DeviceTypeDefinition`) — 이름 패턴, 코드 범위(내장 1~999·사용자 1000~), `OTHER` 묶음, OCSF `device.type_id` 대응 | **결정됨(사용자 확정 2026-12-06, A9).** ID는 `A`–`Z`·`0`–`9`·`_`·`-`, 2~32자, 대문자 저장(소문자 입력은 정규화), 유일성은 대소문자 무시·`-`와 `_` 같은 글자. 코드는 시스템 발급(내장 1~999·사용자 1000~, 재사용 금지), 지우기는 `retired`. 엔드포인트는 아직 쓰지 않는다 | 장비 유형 등록 화면을 만들 때 엔드포인트를 더한다 (A8, A9) |
+| O10 | `GET /api/v1/logs/device-types`를 **장비 관리(등록 장비)와 합치는 규칙** — 기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지 | 장비 관리가 없어 요약 표만 쓴다(`registry: none`, `registered: null`). `registered_only`는 무시한다 | 장비 대장 계약은 S5(`device-registry.yaml`)로 생겼다. 합치는 규칙은 H9 구현 때 H7·J9 담당과 함께 정한다 (A8) |
+| O11 | 사용자 정의 장비 유형의 형식(`DeviceTypeDefinition`) — 이름 패턴, 코드 범위(내장 1~999·사용자 1000~), `OTHER` 묶음, OCSF `device.type_id` 대응 | **결정됨(사용자 확정 2026-12-06, A9).** ID는 `A`–`Z`·`0`–`9`·`_`·`-`, 2~32자, 대문자 저장(소문자 입력은 정규화), 유일성은 대소문자 무시·`-`와 `_` 같은 글자. 코드는 시스템 발급(내장 1~999·사용자 1000~, 재사용 금지), 지우기는 `retired`. 엔드포인트는 S5에서 더했다(`device-registry.yaml` `/api/v1/device-types*`, 사용자 정의 상한 1,000) | 해결 (S5) |
 
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.
