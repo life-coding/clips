@@ -8,7 +8,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/send"
 )
 
@@ -55,7 +54,7 @@ func (s *seqCounter) reset()                { s.v.Store(0) }
 
 type worker struct {
 	runner *Runner
-	gen    *gen.Generator
+	gen    LineGenerator
 	sink   send.Sink
 	cfg    Config
 
@@ -63,6 +62,9 @@ type worker struct {
 	buf     []byte   // 배치 하나의 모든 줄을 이어 담는다
 	offsets []int    // buf 안에서 각 줄이 시작하는 위치
 	frames  [][]byte // Sink에 넘길 프레임 슬라이스
+	// perModule은 배치 하나의 템플릿별 생성 수다. 배치 끝에 Runner.modules로 옮긴다
+	// (이벤트마다 원자 연산을 하지 않으려고).
+	perModule []int64
 }
 
 // run은 워커 하나를 돈다.
@@ -78,6 +80,7 @@ func (w *worker) run(ctx context.Context) {
 	w.buf = make([]byte, 0, batchCap*bytesPerLineGuess)
 	w.offsets = make([]int, 0, batchCap)
 	w.frames = make([][]byte, 0, batchCap)
+	w.perModule = make([]int64, len(w.runner.modulesSnapshot()))
 
 	for {
 		if ctx.Err() != nil {
@@ -140,6 +143,9 @@ func (w *worker) sendBatch(ctx context.Context, baseSeq int64, n int) {
 		seq := baseSeq + int64(i)
 		w.offsets = append(w.offsets, len(w.buf))
 		w.buf = w.gen.Append(w.buf, uint64(seq), w.eventTime(seq, batchStart, i))
+		if m := w.gen.Last(); m < len(w.perModule) {
+			w.perModule[m]++
+		}
 	}
 
 	// 프레임 슬라이스는 생성이 **끝난 뒤에** 만든다. 생성 중에 buf가 늘어나면
@@ -155,6 +161,7 @@ func (w *worker) sendBatch(ctx context.Context, baseSeq int64, n int) {
 
 	events, bytes, err := w.sink.SendBatch(ctx, w.frames)
 	w.runner.counters.Add(events, bytes)
+	w.flushModules(events, n)
 	if err != nil && !isStopping(err) {
 		// 전송 실패는 치명적이지 않다. 실패 수가 곧 측정 결과다
 		// (B1 §산출물: 전송 실패·drop 수를 종료 시 보고한다).
@@ -193,4 +200,31 @@ func (w *worker) eventTime(seq int64, batchStart time.Time, indexInBatch int) ti
 	}
 	perEvent := time.Duration(float64(time.Second) / (float64(eps) / float64(w.cfg.Workers)))
 	return batchStart.Add(time.Duration(indexInBatch) * perEvent)
+}
+
+// flushModules는 배치의 템플릿별 수를 Runner에 더한다. 배치 일부만 나갔으면(전송 실패) 나간
+// 비율만큼만 더한다 — 어느 줄이 나갔는지는 Sink가 알려 주지 않으므로 비례로 어림한다.
+// HTTP처럼 앞선 배치의 밀린 줄이 이번에 나가면 sent > generated가 될 수 있어 상한을 둔다.
+func (w *worker) flushModules(sent, generated int) {
+	mods := w.runner.modulesSnapshot()
+	for i, n := range w.perModule {
+		if n == 0 {
+			continue
+		}
+		add := n
+		if sent < generated && generated > 0 {
+			add = n * int64(sent) / int64(generated)
+		}
+		if i < len(mods) {
+			mods[i].Add(add)
+		}
+		w.perModule[i] = 0
+	}
+}
+
+// modulesSnapshot은 템플릿별 카운터 슬라이스다. Start 사이에는 바뀌지 않는다.
+func (r *Runner) modulesSnapshot() []atomic.Int64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.modules
 }

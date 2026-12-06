@@ -69,6 +69,10 @@ type Config struct {
 	Host string
 	Port int
 
+	// LocalAddr는 보내는 쪽 IP다(비우면 운영체제가 고른다). ingest는 장비를 송신 주소로
+	// 알아보므로, 실행 전용 장비(device_id)를 만들 때 쓴다 (B3 §결정 3).
+	LocalAddr string
+
 	// FilePath는 Kind가 KindFile일 때 쓴다. "-"는 표준출력이다.
 	FilePath string
 

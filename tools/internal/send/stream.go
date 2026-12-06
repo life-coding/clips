@@ -126,6 +126,9 @@ func tlsConfig(cfg Config) (*tls.Config, error) {
 
 func (s *streamSink) dial(ctx context.Context) error {
 	d := &net.Dialer{Timeout: s.cfg.Timeout}
+	if ip := net.ParseIP(s.cfg.LocalAddr); ip != nil {
+		d.LocalAddr = &net.TCPAddr{IP: ip}
+	}
 	addr := s.cfg.address()
 	if s.cfg.Kind == KindTLS {
 		conn, err := (&tls.Dialer{NetDialer: d, Config: s.tlsConf}).DialContext(ctx, "tcp", addr)
@@ -133,6 +136,7 @@ func (s *streamSink) dial(ctx context.Context) error {
 			return fmt.Errorf("TLS %s 연결: %w", addr, err)
 		}
 		s.conn = conn
+		s.cfg.Stream.open.Add(1)
 		return nil
 	}
 	conn, err := d.DialContext(ctx, "tcp", addr)
@@ -140,6 +144,7 @@ func (s *streamSink) dial(ctx context.Context) error {
 		return fmt.Errorf("TCP %s 연결: %w", addr, err)
 	}
 	s.conn = conn
+	s.cfg.Stream.open.Add(1)
 	return nil
 }
 
@@ -365,6 +370,7 @@ func (s *streamSink) dropConn() {
 	// 이미 쓰기가 실패했거나 멈춘 연결이다. 닫기 오류는 그 원인을 덮을 뿐이다.
 	_ = s.conn.Close() //nolint:errcheck // 위 주석 참고
 	s.conn = nil
+	s.cfg.Stream.open.Add(-1)
 }
 
 func minTime(a, b time.Time) time.Time {
@@ -391,6 +397,7 @@ func (s *streamSink) Close() error {
 	}
 	err := s.conn.Close()
 	s.conn = nil
+	s.cfg.Stream.open.Add(-1)
 	if err != nil && !errors.Is(err, net.ErrClosed) {
 		return fmt.Errorf("%s 닫기: %w", s.cfg.Kind, err)
 	}

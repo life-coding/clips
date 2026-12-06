@@ -173,6 +173,7 @@ type Generator struct {
 	opt   Options
 	rng   *rand.Rand
 	ctx   evctx
+	last  int // 마지막 Append가 고른 모듈의 색인
 }
 
 // New는 생성기를 만든다.
@@ -349,7 +350,8 @@ func leefHeader(m *logschema.Module, delim byte) ([]byte, error) {
 //
 // 할당하지 않는다. dst의 용량이 모자랄 때만 append가 늘린다.
 func (g *Generator) Append(dst []byte, seq uint64, t time.Time) []byte {
-	p := g.plans[g.pickModule()]
+	g.last = g.pickModule()
+	p := g.plans[g.last]
 
 	c := &g.ctx
 	c.time = t
@@ -374,6 +376,9 @@ func (g *Generator) Append(dst []byte, seq uint64, t time.Time) []byte {
 	}
 	return dst
 }
+
+// Last는 마지막 Append가 고른 모듈의 색인이다(mix 순서). 모듈별 보낸 수를 세는 데 쓴다.
+func (g *Generator) Last() int { return g.last }
 
 // pickModule은 비율에 따라 모듈 하나를 고른다.
 func (g *Generator) pickModule() int {
