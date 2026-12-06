@@ -22,6 +22,8 @@ var openapiFiles = []string{
 	"remote-query.yaml",
 	// J5: 로그 유형 등록(수신 설정) API 초안
 	"log-onboarding.yaml",
+	// B3: 부하 생성 도구 단독 실행 API 초안
+	"loadgen.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -55,6 +57,19 @@ var requiredPaths = map[string][]string{
 		"/api/v1/ingest/log-types/{logTypeId}/versions",
 		"/api/v1/ingest/mapping-preview",
 		"/api/v1/ingest/log-types/{logTypeId}/activations",
+	},
+	"loadgen.yaml": {
+		"/api/v1/loadgen/info",
+		"/api/v1/loadgen/catalog",
+		"/api/v1/loadgen/targets",
+		"/api/v1/loadgen/templates",
+		"/api/v1/loadgen/templates/preview",
+		"/api/v1/loadgen/scenarios",
+		"/api/v1/loadgen/scenarios/validate",
+		"/api/v1/loadgen/runs",
+		"/api/v1/loadgen/runs/current",
+		"/api/v1/loadgen/runs/{runId}/report",
+		"/api/v1/loadgen/runs/{runId}/verify",
 	},
 	"ops-metrics.yaml": {
 		"/internal/metrics",
