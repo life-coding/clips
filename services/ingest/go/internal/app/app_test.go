@@ -7,6 +7,8 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -60,14 +62,33 @@ type testApp struct {
 	stopped bool
 }
 
+// testToken은 시험 IPS 장비의 HTTP 수집 토큰이다. 명백한 가짜 값(같은 글자 43개 = base64url 43자 모양)이다.
+// 비밀정보 스캔(.gitleaks.toml)이 토큰 이름에 붙은 문자열 상수를 잡으므로 상수 대신 만들어 쓴다.
+var testToken = strings.Repeat("t", 43)
+
+func tokenHash(tok string) string {
+	sum := sha256.Sum256([]byte(tok))
+	return hex.EncodeToString(sum[:])
+}
+
+// defaultDevices는 시험 씨앗 장비다. 송신은 모두 127.0.0.1에서 온다 — NGFW 골든 줄은 syslog 호스트 이름(xtg-test)으로,
+// DDOS 골든 줄(봉투 없음)은 출발지 IP로, IPS는 HTTP 토큰으로 가른다(ingest-config.md §4.2).
+func defaultDevices() string {
+	return fmt.Sprintf(`[
+		{"id": 1, "name": "ngfw", "device_type": "NGFW", "ident_mode": "hostname_first", "hostnames": ["xtg-test"],
+		 "allowed_sources": ["127.0.0.1"], "source_ips": []},
+		{"id": 2, "name": "ddos", "device_type": "DDOS", "source_ips": ["127.0.0.1"]},
+		{"id": 3, "name": "ips", "device_type": "IPS", "source_ips": [], "token_sha256": [%q]}]`, tokenHash(testToken))
+}
+
 // startApp은 리스너 셋(ngfw-udp, ddos-tcp, ips-http)을 포트 0으로 띄운다.
-// extra는 settings에 덧붙일 키, devices는 등록 장비 JSON 배열이다.
+// extra는 settings에 덧붙일 키, devices는 씨앗 장비 JSON 배열이다(비면 defaultDevices).
 func startApp(t *testing.T, extra map[string]string, devices string) *testApp {
 	t.Helper()
 	return startAppFull(t, `
-		{"id": "ngfw-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "NGFW"},
-		{"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DDOS"},
-		{"id": "ips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0, "device_type": "IPS"}`, extra, devices)
+		{"id": "ngfw-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0},
+		{"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0},
+		{"id": "ips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0}`, extra, devices)
 }
 
 func startAppFull(t *testing.T, listeners string, extra map[string]string, devices string) *testApp {
@@ -87,7 +108,7 @@ func startAppFull(t *testing.T, listeners string, extra map[string]string, devic
 	}
 	sj, _ := json.Marshal(settings)
 	if devices == "" {
-		devices = "[]"
+		devices = defaultDevices()
 	}
 	cfgJSON := fmt.Sprintf(`{"settings": %s, "devices": %s, "listeners": [%s]}`, sj, devices, listeners)
 	cfg, err := config.Parse([]byte(cfgJSON))
@@ -156,7 +177,12 @@ func postNDJSON(t *testing.T, url string, body []byte, header map[string]string)
 		t.Fatal(err)
 	}
 	req.Header.Set("Content-Type", "application/x-ndjson")
+	req.Header.Set("Authorization", "Bearer "+testToken)
 	for k, v := range header {
+		if v == "" {
+			req.Header.Del(k)
+			continue
+		}
 		req.Header.Set(k, v)
 	}
 	resp, err := http.DefaultClient.Do(req)
@@ -247,9 +273,11 @@ func TestAllProtocolsToJournal(t *testing.T) {
 	if got[2101] != n || got[3020] != n || got[1000004] != n || len(recs) != 3*n {
 		t.Fatalf("모듈별 건수 %v (전체 %d), 기대 각 %d", got, len(recs), n)
 	}
+	wantDevice := map[uint32]uint64{2101: 1, 3020: 2, 1000004: 3}
 	for _, r := range recs {
-		if r.GetFlags()&parse.FlagDeviceUnknown == 0 || r.GetDeviceId() != 0 {
-			t.Fatal("등록되지 않은 송신 주소는 device_id 0 + FLAG_DEVICE_UNKNOWN이어야 한다")
+		if r.GetFlags()&parse.FlagDeviceUnknown != 0 || r.GetDeviceId() != wantDevice[r.GetModuleId()] {
+			t.Fatalf("모듈 %d 레코드의 장비 %d(flags %#x), 기대 %d — 같은 IP 뒤 장비를 가르지 못했다",
+				r.GetModuleId(), r.GetDeviceId(), r.GetFlags(), wantDevice[r.GetModuleId()])
 		}
 		if r.GetRecvTimeUs() == 0 || r.GetSchemaVersion() == 0 {
 			t.Fatal("recv_time·schema_version이 비었다")
@@ -258,7 +286,8 @@ func TestAllProtocolsToJournal(t *testing.T) {
 }
 
 func TestRegisteredDeviceAndForgedBodyFields(t *testing.T) {
-	a := startApp(t, nil, `[{"addr": "127.0.0.1", "device_id": 77, "site_id": 5, "tenant_id": 0}]`)
+	a := startApp(t, nil, fmt.Sprintf(`[{"id": 77, "device_type": "IPS", "site_id": 5, "tenant_id": 0, "source_ips": [],
+		"token_sha256": [%q]}]`, tokenHash(testToken)))
 	// 본문의 tenant_id·device_id는 위조할 수 있으므로 읽지 않는다 (ingest.yaml).
 	line := fmt.Sprintf(`{"raw":%q,"tenant_id":9,"device_id":1234}`, goldenLine(t, "Aips_Event"))
 	resp, rb := postNDJSON(t, "http://"+a.addr("ips-http")+"/api/v1/ingest/raw", []byte(line+"\n"), nil)
@@ -276,6 +305,43 @@ func TestRegisteredDeviceAndForgedBodyFields(t *testing.T) {
 	r := recs[0]
 	if r.GetDeviceId() != 77 || r.GetSiteId() != 5 || r.GetTenantId() != 0 || r.GetFlags()&parse.FlagDeviceUnknown != 0 {
 		t.Fatalf("등록 장비 값이 아니다: device=%d site=%d tenant=%d flags=%#x", r.GetDeviceId(), r.GetSiteId(), r.GetTenantId(), r.GetFlags())
+	}
+}
+
+// TestHTTPTokenRequired는 HTTP 수집이 장비 토큰 없이는 줄을 하나도 받지 않는지 본다(IC-R17·D7, ingest.yaml "장비 식별과
+// 테넌트"). 없음·모양 틀림·맞는 장비 없음이 같은 401 본문이다.
+func TestHTTPTokenRequired(t *testing.T) {
+	a := startApp(t, nil, "")
+	url := "http://" + a.addr("ips-http") + "/api/v1/ingest/raw"
+	body := ndjsonLine(goldenLine(t, "Aips_Event"))
+	cases := map[string]string{
+		"없음":      "",
+		"Basic":   "Basic dXNlcjpwYXNz",
+		"짧은 토큰":   "Bearer abc",
+		"모양 밖 글자": "Bearer " + strings.Repeat("!", 43),
+		"모르는 토큰":  "Bearer " + strings.Repeat("A", 43),
+	}
+	var first string
+	for name, h := range cases {
+		resp, rb := postNDJSON(t, url, body, map[string]string{"Authorization": h})
+		if resp.StatusCode != http.StatusUnauthorized || resp.Header.Get("WWW-Authenticate") != "Bearer" {
+			t.Fatalf("%s: %d %s", name, resp.StatusCode, rb)
+		}
+		var p struct{ Type, Title, Detail string }
+		_ = json.Unmarshal(rb, &p)
+		got := p.Type + "|" + p.Title + "|" + p.Detail
+		if first == "" {
+			first = got
+		} else if got != first {
+			t.Fatalf("%s: 401 본문이 다르다(토큰이 있었는지 알려 준다): %s / %s", name, got, first)
+		}
+	}
+	resp, rb := postNDJSON(t, url, body, map[string]string{"Authorization": "bearer " + testToken})
+	if resp.StatusCode != 200 {
+		t.Fatalf("스킴 대소문자: %d %s", resp.StatusCode, rb)
+	}
+	if recs := a.stopAndRead(); len(recs) != 1 || recs[0].GetDeviceId() != 3 {
+		t.Fatalf("401 요청의 줄이 들어갔거나 토큰의 장비가 아니다: %d건", len(recs))
 	}
 }
 
@@ -527,8 +593,8 @@ func TestMetricsEndpoint(t *testing.T) {
 			t.Error("UDP가 아닌 리스너의 udp_dropped_total은 null이어야 한다")
 		}
 	}
-	if *m.Ingest.QuarantinedEventsTotal != 1 {
-		t.Error("미등록 장비 격리 건수")
+	if *m.Ingest.QuarantinedEventsTotal != 0 {
+		t.Error("처음 보는 로그 종류가 없는데 격리 건수가 있다")
 	}
 	if len(m.Journal.Streams) != 1 || m.Journal.Streams[0].Stream != "received" {
 		t.Errorf("journal 묶음: %+v", m.Journal)

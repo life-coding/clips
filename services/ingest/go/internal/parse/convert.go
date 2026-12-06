@@ -9,6 +9,7 @@ import (
 	"math"
 	"net/netip"
 	"strconv"
+	"time"
 
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 )
@@ -194,16 +195,43 @@ func parseIPv4(b []byte) ([4]byte, bool) {
 
 // convertTime은 형식에 따라 시각을 epoch 마이크로초(UTC)로 바꾼다.
 // yyyymmdd_hhmmss는 칸이 둘 필요해서 여기서 다루지 않는다(매핑의 time 변환만 쓴다).
-func convertTime(b []byte, f schemagen.TimeFormat) (int64, bool) {
+//
+// 시간대가 없는 형식(basic_iso_ms)은 tz의 지역 시각으로 읽는다(장비 시간대, docs/spec/ingest-config.md §4.3·IC-R8).
+// tz가 nil이면 UTC다(파서 정의 default_timezone — 지금 콘텐츠는 모두 UTC이고 catalog가 UTC만 받는다). epoch 형식은
+// 이미 절대 시각이라 tz를 보지 않는다.
+func convertTime(b []byte, f schemagen.TimeFormat, tz *time.Location) (int64, bool) {
 	switch f {
 	case schemagen.TimeFormatEpochS:
 		return epochMul(b, 1_000_000)
 	case schemagen.TimeFormatEpochMs:
 		return epochMul(b, 1_000)
 	case schemagen.TimeFormatBasicISOMs:
-		return parseBasicISOMs(b)
+		us, ok := parseBasicISOMs(b)
+		if !ok {
+			return 0, false
+		}
+		return localize(us, tz)
 	}
 	return 0, false
+}
+
+// localize는 "UTC로 읽은 지역 시각" us를 tz의 실제 순간으로 바꾼다. tz가 nil이거나 UTC면 그대로다.
+//
+// 오프셋은 그 순간의 것을 쓴다(일광 절약 시간 포함). 지역 시각으로 오프셋을 한 번 구하고, 옮긴 순간의 오프셋으로 다시
+// 맞춘다 — 전환 시각 근처에서 한 번 더 보는 것이다. 없는 지역 시각(봄 전환의 빈 시간)은 전환 뒤 오프셋으로 읽는다.
+// time.Location 조회는 할당하지 않는다(데이터 경로, AGENTS.md §5.6).
+func localize(us int64, tz *time.Location) (int64, bool) {
+	if tz == nil || tz == time.UTC {
+		return us, true
+	}
+	sec := us / 1_000_000
+	_, off := time.Unix(sec, 0).In(tz).Zone()
+	_, off2 := time.Unix(sec-int64(off), 0).In(tz).Zone()
+	delta := int64(off2) * 1_000_000
+	if (delta > 0 && us < math.MinInt64+delta) || (delta < 0 && us > math.MaxInt64+delta) {
+		return 0, false
+	}
+	return us - delta, true
 }
 
 func epochMul(b []byte, mul int64) (int64, bool) {

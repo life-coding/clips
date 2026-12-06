@@ -10,9 +10,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/netip"
 	runtimemetrics "runtime/metrics"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -27,10 +27,6 @@ const Instance = "go"
 
 // TopN은 by_device_type·by_module에 담는 상위 개수다.
 const TopN = 20
-
-// maxUnregisteredTracked는 미등록 송신 주소를 세는 집합의 상한이다. 위조한 출발지 주소로
-// 집합을 무한히 키우지 못하게 막는다. 넘으면 그 뒤로는 세지 않는다(값이 하한이 된다).
-const maxUnregisteredTracked = 65536
 
 // Stage 이름 (ops-metrics.yaml StageMetrics.stage).
 const (
@@ -126,44 +122,63 @@ type Registry struct {
 
 	ParseFailed  atomic.Uint64
 	ParsePartial atomic.Uint64
-	Quarantined  atomic.Uint64
 	Rejects      [16]atomic.Uint64 // schemagen.RejectReason별
 
-	moduleIDs    []uint32
-	moduleLabels []string
-	ByModule     []atomic.Uint64    // 모듈 Index별
-	ByDeviceType [256]atomic.Uint64 // 장비 종류 코드별(255 넘는 코드는 0에 센다)
-	deviceLabel  func(uint32) string
-
-	unregMu sync.RWMutex
-	unreg   map[netip.Addr]struct{}
+	// 모듈별 수신은 module_id로 센다. 실행 중 등록한 로그 유형의 모듈도 적용한 다음 창부터 나온다(S5, D3 남은 문제 4).
+	modMu        sync.RWMutex
+	modules      map[uint32]*moduleCounters
+	moduleInfo   atomic.Pointer[[]ModuleInfo] // 지금 판의 모듈 목록(SetModules)
+	ByDeviceType [256]atomic.Uint64           // 장비 종류 코드별(255 넘는 코드는 0에 센다)
+	deviceLabel  atomic.Pointer[func(uint32) string]
 
 	LastRecoveryMS atomic.Pointer[float64]
 	Journal        JournalSource
+	// Extras는 다른 패키지가 가진 표·상태다(app이 채운다). nil인 칸은 응답에서 뺀다.
+	Extras Extras
+	// lastIngest는 마지막 스냅샷의 수신 묶음이다. include 요청이 큰 표를 더할 때 쓴다.
+	last atomic.Pointer[processMetrics]
 
 	// refreshMu는 스냅샷 계산을 하나로 줄 세운다. 창(직전 값·분위수 칸·CPU 표본) 상태를 바꾸므로
 	// Run의 주기 계산과 Refresh(테스트·종료 직전)가 동시에 돌면 안 된다.
 	refreshMu  sync.Mutex
-	prevModule []uint64
 	prevDevice [256]uint64
 	snapshot   atomic.Pointer[[]byte]
 	cpu        cpuSampler
 	gcPrev     []uint64
 }
 
-// New는 Registry를 만든다. moduleIDs·labels는 모듈 Index 순서다.
-func New(schemaVersion uint32, moduleIDs []uint32, labels []string, deviceLabel func(uint32) string, interval time.Duration) *Registry {
+// ModuleInfo는 by_module 행의 설명이다(ops-metrics.yaml ModuleCounter).
+type ModuleInfo struct {
+	ID        uint32
+	Label     string
+	Origin    string // content | user
+	LogTypeID string // 모르면 빈 문자열
+}
+
+type moduleCounters struct {
+	events, failed, partial atomic.Uint64
+	prev                    uint64 // refreshMu 아래에서만 쓴다
+}
+
+// Extras는 지표 응답에 더하는 표·상태의 원천이다. 각 함수는 여러 고루틴에서 불러도 안전해야 한다.
+type Extras struct {
+	Config       func() *ConfigApplyState
+	Unregistered func(rows bool) *UnregisteredTable
+	Candidates   func(rows bool) *CandidateTable
+	Quarantine   func() *QuarantineUsage
+	Devices      func() []DeviceCounter
+	DevicesTick  func(window float64)
+}
+
+// New는 Registry를 만든다. modules는 처음 판의 모듈 목록이다(SetModules).
+func New(schemaVersion uint32, modules []ModuleInfo, deviceLabel func(uint32) string, interval time.Duration) *Registry {
 	r := &Registry{
 		started:       time.Now(),
 		schemaVersion: schemaVersion,
 		interval:      interval,
-		moduleIDs:     moduleIDs,
-		moduleLabels:  labels,
-		ByModule:      make([]atomic.Uint64, len(moduleIDs)),
-		prevModule:    make([]uint64, len(moduleIDs)),
-		deviceLabel:   deviceLabel,
-		unreg:         map[netip.Addr]struct{}{},
+		modules:       map[uint32]*moduleCounters{},
 	}
+	r.SetModules(schemaVersion, modules, deviceLabel)
 	r.Recv.Name, r.Parse.Name, r.Append.Name, r.Store.Name = StageRecv, StageParse, StageJournalAppend, StageStoreInsert
 	r.Recv.Enabled.Store(true)
 	r.Parse.Enabled.Store(true)
@@ -205,25 +220,53 @@ func (r *Registry) CountDeviceType(code uint32, n uint64) {
 	r.ByDeviceType[code].Add(n)
 }
 
-// NoteUnregistered는 미등록 송신 주소를 기록한다. 이미 본 주소는 읽기 잠금만 잡는다.
-func (r *Registry) NoteUnregistered(addr netip.Addr) {
-	r.unregMu.RLock()
-	_, seen := r.unreg[addr]
-	r.unregMu.RUnlock()
-	if seen {
-		return
+// SetModules는 지금 판의 모듈 목록과 schema_version을 바꾼다(설정 스냅샷 적용 뒤). 이미 센 값은 module_id로 남는다.
+func (r *Registry) SetModules(schemaVersion uint32, modules []ModuleInfo, deviceLabel func(uint32) string) {
+	ms := append([]ModuleInfo(nil), modules...)
+	r.moduleInfo.Store(&ms)
+	if deviceLabel == nil && r.deviceLabel.Load() == nil {
+		deviceLabel = func(uint32) string { return "" }
 	}
-	r.unregMu.Lock()
-	defer r.unregMu.Unlock()
-	if len(r.unreg) < maxUnregisteredTracked {
-		r.unreg[addr] = struct{}{}
+	if deviceLabel != nil {
+		r.deviceLabel.Store(&deviceLabel)
+	}
+	r.refreshMu.Lock()
+	r.schemaVersion = schemaVersion
+	r.refreshMu.Unlock()
+}
+
+// AddModule은 모듈 하나의 배치 누적을 더한다(파싱 일꾼이 배치마다 부른다).
+func (r *Registry) AddModule(id uint32, events, failed, partial uint64) {
+	r.modMu.RLock()
+	c := r.modules[id]
+	r.modMu.RUnlock()
+	if c == nil {
+		r.modMu.Lock()
+		if c = r.modules[id]; c == nil {
+			c = &moduleCounters{}
+			r.modules[id] = c
+		}
+		r.modMu.Unlock()
+	}
+	if events > 0 {
+		c.events.Add(events)
+	}
+	if failed > 0 {
+		c.failed.Add(failed)
+	}
+	if partial > 0 {
+		c.partial.Add(partial)
 	}
 }
 
-func (r *Registry) unregisteredCount() int {
-	r.unregMu.RLock()
-	defer r.unregMu.RUnlock()
-	return len(r.unreg)
+// ModuleEvents는 모듈 하나의 누적 성공 건수다(시험용).
+func (r *Registry) ModuleEvents(id uint32) uint64 {
+	r.modMu.RLock()
+	defer r.modMu.RUnlock()
+	if c := r.modules[id]; c != nil {
+		return c.events.Load()
+	}
+	return 0
 }
 
 // Run은 interval마다 스냅샷을 다시 만든다. ctx가 끝나면 돌아온다.
@@ -253,8 +296,61 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "아직 지표가 없다", http.StatusServiceUnavailable)
 		return
 	}
+	body := *snap
+	if inc := req.URL.Query().Get("include"); inc != "" {
+		if b := r.withTables(inc); b != nil {
+			body = b
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(*snap) //nolint:errcheck // 응답 쓰기 실패는 상대가 끊은 것이다. 고칠 방법이 없다
+	_, _ = w.Write(body) //nolint:errcheck // 응답 쓰기 실패는 상대가 끊은 것이다. 고칠 방법이 없다
+}
+
+// withTables는 마지막 스냅샷에 include로 고른 큰 표를 더한 응답이다(ops-metrics.yaml GET /internal/metrics "큰 표는 요청할
+// 때만"). 모르는 값은 무시한다. 고른 것이 없으면 nil.
+func (r *Registry) withTables(include string) []byte {
+	last := r.last.Load()
+	if last == nil || last.Ingest == nil {
+		return nil
+	}
+	var devices, unreg, cands bool
+	for i, part := range strings.Split(include, ",") {
+		if i >= 8 {
+			break // maxItems 8
+		}
+		switch strings.TrimSpace(part) {
+		case "devices":
+			devices = true
+		case "unregistered":
+			unreg = true
+		case "candidates":
+			cands = true
+		}
+	}
+	if !devices && !unreg && !cands {
+		return nil
+	}
+	pm := *last
+	ing := *last.Ingest
+	pm.Ingest = &ing
+	x := r.Extras
+	if devices && x.Devices != nil {
+		ing.ByDevice = x.Devices()
+		if ing.ByDevice == nil {
+			ing.ByDevice = []DeviceCounter{}
+		}
+	}
+	if unreg && x.Unregistered != nil {
+		ing.Unregistered = x.Unregistered(true)
+	}
+	if cands && x.Candidates != nil {
+		ing.Candidates = x.Candidates(true)
+	}
+	b, err := json.Marshal(pm)
+	if err != nil {
+		return nil
+	}
+	return b
 }
 
 // Snapshot은 마지막 스냅샷을 돌려준다(테스트용).
@@ -294,8 +390,24 @@ func (r *Registry) refresh() {
 	}
 	ing.ByModule = r.topModules(window)
 	ing.ByDeviceType = r.topDeviceTypes(window)
-	ing.UnregisteredDevices = u64p(uint64(r.unregisteredCount()))
-	ing.QuarantinedEventsTotal = u64p(r.Quarantined.Load())
+	x := r.Extras
+	if x.DevicesTick != nil {
+		x.DevicesTick(window)
+	}
+	if x.Unregistered != nil {
+		ing.Unregistered = x.Unregistered(false)
+		ing.UnregisteredDevices = u64p(ing.Unregistered.Tracked)
+	}
+	if x.Candidates != nil {
+		ing.Candidates = x.Candidates(false)
+	}
+	if x.Quarantine != nil {
+		ing.Quarantine = x.Quarantine()
+		ing.QuarantinedEventsTotal = ing.Quarantine.WrittenLinesTotal
+	}
+	if x.Config != nil {
+		pm.Config = x.Config()
+	}
 	ing.ParseFailedTotal = u64p(r.ParseFailed.Load())
 	ing.ParsePartialTotal = u64p(r.ParsePartial.Load())
 	pm.Ingest = ing
@@ -328,6 +440,7 @@ func (r *Registry) refresh() {
 		// 고정된 구조체만 직렬화하므로 실패하면 구현 실수다. 이전 스냅샷을 유지한다.
 		return
 	}
+	r.last.Store(&pm)
 	r.snapshot.Store(&b)
 }
 
@@ -362,15 +475,31 @@ func (s *Stage) render() stageMetrics {
 }
 
 func (r *Registry) topModules(window float64) []moduleCounter {
-	out := make([]moduleCounter, 0, len(r.ByModule))
-	for i := range r.ByModule {
-		n := r.ByModule[i].Load()
-		eps := rate(n, r.prevModule[i], window)
-		r.prevModule[i] = n
-		if n == 0 {
+	infos := *r.moduleInfo.Load()
+	out := make([]moduleCounter, 0, len(infos))
+	r.modMu.RLock()
+	defer r.modMu.RUnlock()
+	for i := range infos {
+		info := &infos[i]
+		c := r.modules[info.ID]
+		if c == nil {
 			continue
 		}
-		out = append(out, moduleCounter{ModuleID: r.moduleIDs[i], Label: strp(r.moduleLabels[i]), EventsTotal: u64p(n), EPS: f64p(eps)})
+		n, f, p := c.events.Load(), c.failed.Load(), c.partial.Load()
+		eps := rate(n, c.prev, window)
+		c.prev = n
+		if n|f|p == 0 {
+			continue
+		}
+		mc := moduleCounter{ModuleID: info.ID, Label: strp(info.Label), EventsTotal: u64p(n), EPS: f64p(eps),
+			ParseFailedTotal: u64p(f), ParsePartialTotal: u64p(p)}
+		if info.Origin != "" {
+			mc.Origin = strp(info.Origin)
+		}
+		if info.LogTypeID != "" {
+			mc.LogTypeID = strp(info.LogTypeID)
+		}
+		out = append(out, mc)
 	}
 	sort.Slice(out, func(i, j int) bool { return *out[i].EventsTotal > *out[j].EventsTotal })
 	return out[:min(len(out), TopN)]
@@ -386,7 +515,7 @@ func (r *Registry) topDeviceTypes(window float64) []deviceTypeCounter {
 			continue
 		}
 		dc := deviceTypeCounter{DeviceType: uint32(code), EventsTotal: u64p(n), EPS: f64p(eps)}
-		if label := r.deviceLabel(uint32(code)); label != "" {
+		if label := (*r.deviceLabel.Load())(uint32(code)); label != "" {
 			dc.Label = strp(label)
 		}
 		out = append(out, dc)

@@ -18,9 +18,9 @@ import (
 // Name은 StoreWriter 이름이다(store-writer.md Info.Name, D1 산출물 4).
 const Name = "clickhouse"
 
-// RejectNoCategory는 들어갈 테이블이 없는 레코드의 거절 이유다. 모듈이 PoC 표에 없거나(파싱
-// 실패로 module_id가 0인 레코드 포함) 카테고리가 없다. F9와 맞춘 규칙: PARTIAL + rejected
-// (schema/ddl/clickhouse/README.md §4 끝, store-writer.md §5).
+// RejectNoCategory는 들어갈 테이블이 없는 레코드의 거절 이유다. 0이 아닌 module_id가 빌드 표에 없다(실행 중 등록한
+// 사용자 모듈 등). module_id 0(카테고리 없는 원문)은 거절하지 않고 원문 테이블 log_raw에 넣는다(F10).
+// F9와 맞춘 규칙: PARTIAL + rejected (schema/ddl/clickhouse/README.md §4 끝, store-writer.md §5).
 const RejectNoCategory = "no_category"
 
 // 설정 키 (ADR-0008: data.store.*). 비밀번호는 설정 파일에 두지 않고 환경 변수 이름을 받는다

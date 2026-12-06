@@ -13,7 +13,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
 )
 
@@ -102,9 +101,9 @@ func (t *TCP) serveConn(ctx context.Context, c net.Conn) {
 		t.ep.Metrics.Connections.Add(-1)
 		_ = c.Close() //nolint:errcheck // 읽기 전용 연결이다. 닫기 실패로 잃을 데이터가 없다
 	}()
-	src := t.ep.unknown
+	var src netip.Addr
 	if ap, err := netip.ParseAddrPort(c.RemoteAddr().String()); err == nil {
-		src = t.ep.Source(ap.Addr())
+		src = ap.Addr().Unmap().WithZone("")
 	}
 	fr := newFramer(t.ep, src)
 	if err := fr.run(ctx, c); err != nil {
@@ -115,8 +114,8 @@ func (t *TCP) serveConn(ctx context.Context, c net.Conn) {
 // framer는 연결 하나의 RFC 6587 프레임 해석 상태다.
 type framer struct {
 	ep   *Endpoint
-	src  *parse.Source
-	now  int64 // 이번 읽기의 수신 시각. 읽기 한 번에 들어온 메시지는 같은 시각을 쓴다
+	src  netip.Addr // 연결의 출발지. 장비는 파싱 일꾼이 정한다
+	now  int64      // 이번 읽기의 수신 시각. 읽기 한 번에 들어온 메시지는 같은 시각을 쓴다
 	max  int
 	buf  []byte // [r, w)가 아직 처리하지 않은 바이트
 	r, w int
@@ -125,7 +124,7 @@ type framer struct {
 	discard bool // 줄바꿈 프레이밍 상한 초과 줄을 다음 LF까지 버리는 중
 }
 
-func newFramer(ep *Endpoint, src *parse.Source) *framer {
+func newFramer(ep *Endpoint, src netip.Addr) *framer {
 	maxMsg := ep.Settings.SyslogMaxMessageBytes
 	return &framer{ep: ep, src: src, max: maxMsg, buf: make([]byte, maxMsg+maxOctetCountDigits+1+tcpReadChunk)}
 }
