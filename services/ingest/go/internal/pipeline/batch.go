@@ -1,19 +1,26 @@
 package pipeline
 
 import (
+	"net/netip"
+
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
+	"github.com/life-coding/clips/services/ingest/go/internal/tally"
 	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
 // line은 배치 안의 메시지 하나다. 바이트는 Batch.buf에 있다.
+//
+// 장비는 수신기가 정하지 않는다 — 파싱 일꾼이 배치를 시작할 때 읽은 설정 판의 장비 표로 정한다(docs/spec/ingest-config.md
+// §4.6: 배치 하나는 한 판). 수신기는 출발지 주소만 남긴다. HTTP(토큰)와 재처리(격리할 때 식별한 장비)는 장비 번호를
+// 미리 정해 넘긴다(Batch.byDevice).
 type line struct {
 	start, end int32
 	recvTimeUS int64
-	// src는 장비 식별 결과(리스너 설정 + 송신 주소)다. 수신기가 기동 시 만든 표를 가리키며
-	// 읽기 전용이다. 줄마다 복사하지 않는다.
-	src *parse.Source
+	addr       netip.Addr
+	deviceID   uint64
 }
 
 // record는 인코딩한 레코드 하나의 위치다. line은 그 레코드를 만든 줄의 번호다.
@@ -29,6 +36,12 @@ type record struct {
 // append 고루틴 순서로 넘어간다(채널이 넘겨주기 순서를 보장한다).
 type Batch struct {
 	Listener *metrics.Listener
+
+	// byDevice면 줄의 장비를 deviceID로 정한다(HTTP 토큰, 재처리). 아니면 출발지 주소·봉투 호스트 이름으로 정한다.
+	byDevice bool
+	// reprocess면 격리분 재처리 배치다: 다시 읽어도 맞는 모듈이 없는 줄은 Journal에 쓰지 않고 unmatched에 번호를 남긴다.
+	reprocess bool
+	unmatched []int
 
 	buf   []byte
 	lines []line
@@ -47,14 +60,30 @@ type Batch struct {
 func (b *Batch) reset() {
 	b.buf, b.lines, b.out, b.recs = b.buf[:0], b.lines[:0], b.out[:0], b.recs[:0]
 	b.wait, b.done, b.appended, b.err, b.firstOffset, b.Listener = false, nil, 0, nil, 0, nil
+	b.byDevice, b.reprocess, b.unmatched = false, false, b.unmatched[:0]
 }
 
-// Add는 메시지 하나를 복사해 넣는다. msg는 호출 뒤 재사용해도 된다.
-func (b *Batch) Add(msg []byte, src *parse.Source, recvTimeUS int64) {
+// Add는 메시지 하나를 복사해 넣는다. msg는 호출 뒤 재사용해도 된다. addr은 출발지다(모르면 빈 값).
+func (b *Batch) Add(msg []byte, addr netip.Addr, recvTimeUS int64) {
 	start := len(b.buf)
 	b.buf = append(b.buf, msg...)
-	b.lines = append(b.lines, line{start: int32(start), end: int32(len(b.buf)), recvTimeUS: recvTimeUS, src: src})
+	b.lines = append(b.lines, line{start: int32(start), end: int32(len(b.buf)), recvTimeUS: recvTimeUS, addr: addr})
 }
+
+// AddFor는 장비를 미리 정한 메시지 하나를 넣는다(HTTP 토큰으로 식별, 격리분 재처리). 한 배치에서 Add와 섞지 않는다.
+func (b *Batch) AddFor(msg []byte, addr netip.Addr, deviceID uint64, recvTimeUS int64) {
+	b.byDevice = true
+	start := len(b.buf)
+	b.buf = append(b.buf, msg...)
+	b.lines = append(b.lines, line{start: int32(start), end: int32(len(b.buf)), recvTimeUS: recvTimeUS, addr: addr, deviceID: deviceID})
+}
+
+// SetReprocess는 이 배치를 격리분 재처리 배치로 표시한다(AddFor와 함께 쓴다). 맞는 모듈이 없는 줄은 Journal에 쓰지 않고
+// Unmatched에 남는다. 후보·격리·장비별 수신에 다시 세지 않는다.
+func (b *Batch) SetReprocess() { b.reprocess, b.byDevice = true, true }
+
+// Unmatched는 재처리 배치에서 다시 읽어도 맞는 모듈이 없던 줄의 번호다(Add 순서, 0부터). SubmitWait 뒤에 읽는다.
+func (b *Batch) Unmatched() []int { return b.unmatched }
 
 // Reserve는 UDP가 소켓에서 바로 읽어 넣을 수 있게 n바이트 빈자리를 돌려준다. Commit으로 확정한다.
 // 복사 한 번을 아낀다.
@@ -68,10 +97,10 @@ func (b *Batch) Reserve(n int) []byte {
 }
 
 // Commit은 Reserve로 받은 자리의 앞 n바이트를 메시지로 확정한다.
-func (b *Batch) Commit(n int, src *parse.Source, recvTimeUS int64) {
+func (b *Batch) Commit(n int, addr netip.Addr, recvTimeUS int64) {
 	start := len(b.buf)
 	b.buf = b.buf[:start+n]
-	b.lines = append(b.lines, line{start: int32(start), end: int32(start + n), recvTimeUS: recvTimeUS, src: src})
+	b.lines = append(b.lines, line{start: int32(start), end: int32(start + n), recvTimeUS: recvTimeUS, addr: addr})
 }
 
 // Len은 메시지 수다.
@@ -93,28 +122,35 @@ func (b *Batch) Result() (firstUnappendedLine int, err error) {
 // counters는 파싱 일꾼 하나의 배치 단위 누적이다. 공유 원자 카운터를 줄마다 건드리지 않고
 // 배치마다 한 번씩 더한다(여러 일꾼이 같은 캐시 줄을 다투지 않게).
 type counters struct {
-	byModule      []uint64
+	byModule      []uint64 // 모듈 Index별 성공
+	modFailed     []uint64 // 모듈을 고른 뒤 실패
+	modPartial    []uint64
 	unmatched     *unmatched.Local
+	tally         *tally.Local
 	byDevice      map[uint32]uint64
 	failed        uint64
 	partial       uint64
-	quarantined   uint64
 	rejects       [16]uint64
 	moduleTouched bool
 }
 
 func newCounters(modules int) *counters {
-	return &counters{byModule: make([]uint64, modules), byDevice: map[uint32]uint64{}}
+	c := &counters{byDevice: map[uint32]uint64{}, tally: tally.NewLocal()}
+	c.resize(modules)
+	return c
 }
 
 // resize는 표가 바뀐 뒤 모듈 수에 맞춘다. 이미 센 값은 resize 전에 flush로 내보냈다(배치 경계에서만 부른다).
 func (c *counters) resize(modules int) {
-	if cap(c.byModule) >= modules {
-		c.byModule = c.byModule[:modules]
-		clear(c.byModule)
-		return
+	grow := func(s []uint64) []uint64 {
+		if cap(s) >= modules {
+			s = s[:modules]
+			clear(s)
+			return s
+		}
+		return make([]uint64, modules)
 	}
-	c.byModule = make([]uint64, modules)
+	c.byModule, c.modFailed, c.modPartial = grow(c.byModule), grow(c.modFailed), grow(c.modPartial)
 }
 
 func (c *counters) observe(oc *parse.Outcome, deviceType uint32) {
@@ -128,28 +164,33 @@ func (c *counters) observe(oc *parse.Outcome, deviceType uint32) {
 	}
 	if oc.Failed {
 		c.failed++
+		if oc.Selected != nil {
+			c.modFailed[oc.Selected.Index]++
+			c.moduleTouched = true
+		}
 	} else {
 		c.byModule[oc.Module.Index]++
 		c.moduleTouched = true
 	}
 	if oc.Flags&parse.FlagParsePartial != 0 {
 		c.partial++
-	}
-	if oc.Flags&parse.FlagDeviceUnknown != 0 {
-		c.quarantined++
+		if oc.Module != nil {
+			c.modPartial[oc.Module.Index]++
+		}
 	}
 	c.byDevice[deviceType]++
 }
 
-func (c *counters) flush(m *metrics.Registry) {
+// flush는 배치 누적을 공유 지표에 더한다. cat은 이 배치를 처리한 표다 — 모듈 Index를 그 표의 module_id로 옮긴다
+// (실행 중 등록한 모듈도 by_module에 나온다, ops-metrics.yaml IngestMetrics.by_module).
+func (c *counters) flush(m *metrics.Registry, cat *catalog.Catalog) {
 	if c.moduleTouched {
-		for i, n := range c.byModule {
-			// 지표의 모듈 목록은 기동 때 표로 정해진다. 실행 중 등록한 모듈(Index가 그 뒤)은 by_module에 자리가 없어
-			// 세지 않는다 — 넣으려면 지표 계약을 넓혀야 한다(docs/plan/tasks/D3.md 결과 절 남은 문제).
-			if n > 0 && i < len(m.ByModule) {
-				m.ByModule[i].Add(n)
+		for i := range c.byModule {
+			n, f, p := c.byModule[i], c.modFailed[i], c.modPartial[i]
+			if n|f|p != 0 {
+				m.AddModule(cat.Modules[i].ID, n, f, p)
 			}
-			c.byModule[i] = 0
+			c.byModule[i], c.modFailed[i], c.modPartial[i] = 0, 0, 0
 		}
 		c.moduleTouched = false
 	}
@@ -165,7 +206,6 @@ func (c *counters) flush(m *metrics.Registry) {
 	}
 	add(&m.ParseFailed, &c.failed)
 	add(&m.ParsePartial, &c.partial)
-	add(&m.Quarantined, &c.quarantined)
 	for i := range c.rejects {
 		add(&m.Rejects[i], &c.rejects[i])
 	}

@@ -64,6 +64,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [S5](S5.md) | spec: 수신 설정 API(장비·리스너·장비 유형·설정 스냅샷·격리분), ops 지표 보완, 테스트 로그 API, HTTP 수집 토큰 ([수신 설정 명세 v1](../../spec/ingest-config.md)) | 기반(spec) | 대기 | – |
 | [H9](H9.md) | server: 장비 대장(PostgreSQL `device`), 수신 설정 저장·리비전·변경 알림·스냅샷 제공, 미등록·후보 합산, 격리분 중계 (선행 S5) | H. server | 대기 | – |
 | [D4](D4.md) | ingest-go: 설정 스냅샷 가져가기·기동 복원, 장비 식별(호스트 이름·IP·토큰), 실행 중 반영(D3 연결), 미등록 저장, 처음 보는 로그 원본 7일 격리·재처리 (선행 S5, H9와 병렬) | D. ingest-go | 대기 | – |
+| [F10](F10.md) | 원문 테이블 `log_raw`: 카테고리 없는 레코드(미등록 장비·로그 유형 없는 장비, `module_id` 0) 저장, 검색·건수·히스토그램·장비 유형 일 요약에 포함 (결정: lead 2026-12-07) | F. store-ch (+H) | 검토 대기 (D4 #136보다 먼저 병합) | – |
 | [J11](J11.md) | web: System › Devices·Listeners·Log types(격리분)·Status·Monitor › Devices를 실제 API에 연결 (선행 J10 충족(#129 병합)·S5, 실제 연결은 H9·D4 뒤) | J. poc-console | 대기 | – |
 | [H10](H10.md) | server: loadgen API를 제품 빌드에서 빼기(개발 빌드 전용) | H. server | 대기 | – |
 | [H11](H11.md) | server: 로그 유형 등록 API(초안·버전·미리보기·제안·적용)와 매핑 문서 → D3 묶음 변환, 스냅샷 `log_types[]`, 적용 뒤 격리분 재처리 전달 (H9 남은 문제 1, 선행 H9) | H. server | 검토 대기 | – |

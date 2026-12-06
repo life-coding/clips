@@ -24,8 +24,13 @@ import (
 	journal "github.com/life-coding/clips/journal/go"
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+	"github.com/life-coding/clips/services/ingest/go/internal/devtable"
+	"github.com/life-coding/clips/services/ingest/go/internal/live"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
+	"github.com/life-coding/clips/services/ingest/go/internal/parse/scan"
+	"github.com/life-coding/clips/services/ingest/go/internal/quarantine"
+	"github.com/life-coding/clips/services/ingest/go/internal/tally"
 	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
@@ -38,13 +43,18 @@ const noSpaceRetry = 500 * time.Millisecond
 
 // Options는 파이프라인 설정이다.
 type Options struct {
-	// Catalog은 처음 표다. Active가 nil이면 이것을 가리키는 참조를 만든다.
+	// Catalog은 처음 표다. Active가 nil이면 이것과 빈 장비 표(모든 출발지 미등록)로 참조를 만든다.
 	Catalog *catalog.Catalog
-	// Active는 실행 중 바꿔 끼우는 표의 참조다(작업 D3). 파싱 일꾼은 배치를 시작할 때 한 번 읽는다. nil이면
-	// Catalog로 만든다.
-	Active *catalog.Active
-	// Unmatched는 미등록 로그(unknown_module) 후보 카운터다(ADR-0011 미결정 8). nil이면 기본 상한으로 만든다.
-	Unmatched    *unmatched.Table
+	// Active는 실행 중 바꿔 끼우는 설정 판(로그 유형 표 + 장비 식별 표)의 참조다(docs/spec/ingest-config.md §4.6).
+	// 파싱 일꾼은 배치를 시작할 때 한 번 읽는다. nil이면 Catalog로 만든다.
+	Active *live.Active
+	// Unmatched는 처음 보는 로그 종류 후보 카운터다(IC-R9). nil이면 기본 상한으로 만든다.
+	Unmatched *unmatched.Table
+	// Unregistered·Devices는 미등록 출발지 표와 장비별 수신이다(IC-R5·R10). nil이면 기본 상한으로 만든다.
+	Unregistered *tally.Unregistered
+	Devices      *tally.Devices
+	// Quarantine은 처음 보는 로그 종류의 원본 격리 보관이다(§4.10). nil이면 격리하지 않고 그 줄을 버린 것으로 센다.
+	Quarantine   *quarantine.Store
 	Writer       journal.Writer
 	Metrics      *metrics.Registry
 	Workers      int
@@ -74,10 +84,16 @@ func New(opt Options) *Pipeline {
 		opt.Logger = slog.Default()
 	}
 	if opt.Active == nil {
-		opt.Active = catalog.NewActive(opt.Catalog)
+		opt.Active = live.NewActive(&live.State{Revision: uint64(opt.Catalog.SchemaVersion), Catalog: opt.Catalog, Devices: devtable.Empty()})
 	}
 	if opt.Unmatched == nil {
 		opt.Unmatched = unmatched.New(unmatched.DefaultCapacity)
+	}
+	if opt.Unregistered == nil {
+		opt.Unregistered = tally.NewUnregistered(0)
+	}
+	if opt.Devices == nil {
+		opt.Devices = tally.NewDevices(devtable.MaxDevices)
 	}
 	p := &Pipeline{
 		opt:     opt,
@@ -98,11 +114,17 @@ func New(opt Options) *Pipeline {
 	return p
 }
 
-// Active는 파싱 일꾼이 읽는 표의 참조다. 실행 중 매핑 적용(mapcompile.Applier)이 이것을 바꾼다.
-func (p *Pipeline) Active() *catalog.Active { return p.opt.Active }
+// Active는 파싱 일꾼이 읽는 설정 판의 참조다. 설정 스냅샷 적용(confsync)이 이것을 바꾼다.
+func (p *Pipeline) Active() *live.Active { return p.opt.Active }
 
-// Unmatched는 미등록 로그 후보 카운터다.
+// Unmatched는 처음 보는 로그 종류 후보 카운터다.
 func (p *Pipeline) Unmatched() *unmatched.Table { return p.opt.Unmatched }
+
+// Unregistered는 미등록 출발지 표다.
+func (p *Pipeline) Unregistered() *tally.Unregistered { return p.opt.Unregistered }
+
+// Devices는 장비별 수신이다.
+func (p *Pipeline) Devices() *tally.Devices { return p.opt.Devices }
 
 // NewBatch는 빈 배치를 꺼낸다(재사용). l은 배치를 만든 리스너의 카운터다.
 func (p *Pipeline) NewBatch(l *metrics.Listener) *Batch {
@@ -165,6 +187,11 @@ func (p *Pipeline) enqueue(ctx context.Context, b *Batch) error {
 	if p.closed {
 		return ErrClosed
 	}
+	if !b.reprocess && len(b.lines) > 0 {
+		// 수신 단계 지연(ops-metrics.yaml StageMetrics recv p99_ms, IC-R11): 배치 첫 줄을 받은 뒤 파싱 큐에 넣기까지.
+		// 배치를 채우는 시간과 넘기는 시간이다 — 역압으로 큐 앞에서 기다린 시간은 아래 Backpressure가 따로 보인다.
+		p.opt.Metrics.Recv.Observe(time.Since(time.UnixMicro(b.lines[0].recvTimeUS)))
+	}
 	select {
 	case p.parseQ <- b:
 		return nil
@@ -198,22 +225,25 @@ func (p *Pipeline) Close() {
 
 func (p *Pipeline) parseLoop() {
 	defer p.workers.Done()
-	cur := p.opt.Active.Load()
-	parser := parse.New(cur, p.opt.MaxRawBytes)
-	acc := newCounters(len(cur.Modules))
+	st := p.opt.Active.Load()
+	parser := parse.New(st.Catalog, p.opt.MaxRawBytes)
+	acc := newCounters(len(st.Catalog.Modules))
 	acc.unmatched = p.opt.Unmatched.NewLocal()
 	for b := range p.parseQ {
 		start := time.Now()
-		// 표는 배치를 시작할 때 한 번만 읽는다. 배치 하나는 한 버전의 표로만 처리된다 — 중간에 교체가 와도
-		// 다음 배치부터 새 표다(ADR-0011 §9-3, TestSwapAtBatchBoundary).
-		if cat := p.opt.Active.Load(); cat != cur {
-			cur = cat
-			parser.SetCatalog(cat)
-			acc.resize(len(cat.Modules))
+		// 설정 판은 배치를 시작할 때 한 번만 읽는다. 배치 하나는 한 판(로그 유형 표 + 장비 표)으로만 처리된다 — 중간에 교체가
+		// 와도 다음 배치부터 새 판이다(IC-R13, TestSwapAtBatchBoundary).
+		if cur := p.opt.Active.Load(); cur != st {
+			if cur.Catalog != st.Catalog {
+				parser.SetCatalog(cur.Catalog)
+				acc.resize(len(cur.Catalog.Modules))
+			}
+			st = cur
 		}
-		p.parseBatch(parser, cur, b, acc)
-		acc.flush(p.opt.Metrics)
+		p.parseBatch(parser, st, b, acc)
+		acc.flush(p.opt.Metrics, st.Catalog)
 		p.opt.Unmatched.Flush(acc.unmatched)
+		acc.tally.Flush(p.opt.Unregistered, p.opt.Devices)
 		m := &p.opt.Metrics.Parse
 		m.Events.Add(uint64(len(b.lines)))
 		m.Bytes.Add(uint64(len(b.buf)))
@@ -223,49 +253,98 @@ func (p *Pipeline) parseLoop() {
 	}
 }
 
-func (p *Pipeline) parseBatch(parser *parse.Parser, cat *catalog.Catalog, b *Batch, acc *counters) {
+// parseBatch는 배치의 줄마다 장비를 정하고(§4.2) 그 장비의 로그 유형으로 파싱한다(§4.3).
+//
+// 줄 하나의 갈래:
+//   - 미등록 장비: 봉투만 읽고 원문을 저장한다(device_id 0, FLAG_DEVICE_UNKNOWN, IC-R5·D3). 미등록 출발지 표에 센다.
+//   - 등록 장비 + 맞는 모듈: 정규화해 저장한다.
+//   - 등록 장비 + 맞는 모듈 없음(unknown_module): 후보로 세고 원본을 **Journal 대신** 격리한다(§4.10, ingest.yaml "성공의 뜻").
+//   - 로그 유형이 없는 등록 장비: 원문을 저장하고, 후보로도 세고 격리한다(lead 결정 2026-12-07 — J5 흐름으로 등록할 수 있게).
+//   - 재처리 배치: 맞는 모듈이 없으면 Journal에 쓰지 않고 번호만 남긴다(격리에 남는다).
+func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, acc *counters) {
 	b.out = b.out[:0]
 	b.recs = b.recs[:0]
+	b.unmatched = b.unmatched[:0]
+	devs := st.Devices
+	listener := ""
+	if b.Listener != nil {
+		listener = b.Listener.ID
+	}
+	var qb *quarantine.Batch
+	qWanted, qDropped := false, 0
 	var src parse.Source
-	// 수신기는 기동 때(또는 리스너를 열 때) 그때의 표에서 파서를 골랐다. 표가 바뀌었으면 같은 id의 파서를 이 배치의 표에서
-	// 찾는다. 배치 안의 줄은 대개 같은 수신기 것이라 직전 결과를 다시 쓴다.
-	var lastIn, lastOut *catalog.Parser
 	for i := range b.lines {
 		ln := &b.lines[i]
-		src = *ln.src
-		if src.Parser != lastIn {
-			lastIn, lastOut = src.Parser, parserIn(cat, src.Parser)
+		raw := b.buf[ln.start:ln.end]
+		var dev *devtable.Device
+		if b.byDevice {
+			dev = devs.ByID(ln.deviceID)
+		} else {
+			dev = devs.Identify(ln.addr, raw)
 		}
-		src.Parser = lastOut
+		if dev == nil {
+			src = parse.Source{Flags: parse.FlagDeviceUnknown}
+		} else {
+			src = parse.Source{Parser: dev.Parser, TenantID: dev.TenantID, SiteID: dev.SiteID, DeviceID: dev.ID,
+				DeviceType: dev.DeviceType, TZ: dev.TZ}
+		}
 		src.RecvTimeUS = ln.recvTimeUS
 		start := len(b.out)
 		var oc parse.Outcome
-		b.out, oc = parser.AppendRecord(b.out, b.buf[ln.start:ln.end], &src)
+		b.out, oc = parser.AppendRecord(b.out, raw, &src)
 		acc.observe(&oc, src.DeviceType)
-		if oc.Failed && oc.Reason == schemagen.RejectUnknownModule {
-			parserID := ""
-			if src.Parser != nil {
-				parserID = src.Parser.ID
+		if dev == nil {
+			if !b.reprocess {
+				var host []byte
+				if s, e := scan.SyslogHostname(raw); s >= 0 {
+					host = raw[s:e]
+				}
+				acc.tally.NoteUnregistered(ln.addr, host, listener, ln.recvTimeUS)
 			}
-			acc.unmatched.Observe(src.DeviceType, parserID, parser.UnknownModuleToken())
+		} else if !b.reprocess {
+			acc.tally.NoteDevice(dev.ID, ln.recvTimeUS)
 		}
 		if oc.Skipped {
 			continue
 		}
+		candidate := dev != nil && oc.Failed && oc.Reason == schemagen.RejectUnknownModule
+		if b.reprocess && (dev == nil || candidate) {
+			// 다시 읽어도 맞지 않는다(또는 장비가 사라졌다). Journal에 쓰지 않고 격리에 남긴다.
+			b.out = b.out[:start]
+			b.unmatched = append(b.unmatched, i)
+			continue
+		}
+		if candidate {
+			var tok []byte
+			if dev.Parser != nil {
+				tok = parser.UnknownModuleToken()
+			}
+			key := unmatched.MakeKey(dev.TenantID, dev.ID, dev.LogTypeID, tok)
+			id := acc.unmatched.Observe(&key, listener, ln.recvTimeUS)
+			if !qWanted {
+				qWanted = true
+				if p.opt.Quarantine != nil {
+					qb = p.opt.Quarantine.Get()
+				}
+			}
+			if qb == nil || !qb.Add(id, ln.recvTimeUS, dev.ID, listener, ln.addr, raw) {
+				qDropped++
+			}
+			if dev.Parser != nil {
+				b.out = b.out[:start] // Journal 대신 격리
+				continue
+			}
+		}
 		b.recs = append(b.recs, record{start: int32(start), end: int32(len(b.out)), eventTimeUS: oc.EventTimeUS, line: int32(i)})
 	}
-}
-
-// parserIn은 pd와 같은 파서를 cat에서 찾는다. 같은 표면 그대로, 아니면 id로 찾는다. 새 표에 그 파서가 없으면(사용자
-// 등록 로그 유형을 내렸다) nil — 그 줄은 unknown_module로 raw만 남는다.
-func parserIn(cat *catalog.Catalog, pd *catalog.Parser) *catalog.Parser {
-	if pd == nil {
-		return nil
+	if q := p.opt.Quarantine; q != nil {
+		if qb != nil {
+			q.Submit(qb)
+		}
+		if qDropped > 0 {
+			q.Drop(qDropped)
+		}
 	}
-	if pd.Index < len(cat.Parsers) && cat.Parsers[pd.Index] == pd {
-		return pd
-	}
-	return cat.ParserByID(pd.ID)
 }
 
 func (p *Pipeline) appendLoop() {

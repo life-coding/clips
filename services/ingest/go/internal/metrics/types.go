@@ -16,17 +16,99 @@ type processMetrics struct {
 	Consumers      []ConsumerLag     `json:"consumers,omitempty"`
 	Resources      *processResources `json:"resources,omitempty"`
 	Latency        *latencyMetrics   `json:"latency,omitempty"`
+	Config         *ConfigApplyState `json:"config,omitempty"`
+}
+
+// ConfigApplyState는 ops-metrics.yaml ConfigApplyState다(설정 스냅샷 적용 상태, IC-R15).
+type ConfigApplyState struct {
+	AppliedRevision       uint64  `json:"applied_revision"`
+	AppliedAt             *string `json:"applied_at"`
+	Source                string  `json:"source"`
+	LastAttemptedRevision *uint64 `json:"last_attempted_revision"`
+	LastResult            *string `json:"last_result"`
+	LastError             *string `json:"last_error"`
+	ServerReachable       *bool   `json:"server_reachable"`
 }
 
 type ingestMetrics struct {
 	Listeners              []ListenerCounters  `json:"listeners"`
 	ByDeviceType           []deviceTypeCounter `json:"by_device_type"`
 	ByModule               []moduleCounter     `json:"by_module"`
+	ByDevice               []DeviceCounter     `json:"by_device,omitempty"`
 	TopNLimit              *uint64             `json:"top_n_limit"`
 	UnregisteredDevices    *uint64             `json:"unregistered_devices"`
+	Unregistered           *UnregisteredTable  `json:"unregistered,omitempty"`
+	Candidates             *CandidateTable     `json:"candidates,omitempty"`
+	Quarantine             *QuarantineUsage    `json:"quarantine,omitempty"`
 	QuarantinedEventsTotal *uint64             `json:"quarantined_events_total"`
 	ParseFailedTotal       *uint64             `json:"parse_failed_total"`
 	ParsePartialTotal      *uint64             `json:"parse_partial_total"`
+}
+
+// DeviceCounter는 ops-metrics.yaml DeviceCounter다.
+type DeviceCounter struct {
+	DeviceID       uint64   `json:"device_id"`
+	EventsTotal    *uint64  `json:"events_total"`
+	EPS            *float64 `json:"eps"`
+	LastReceivedAt *string  `json:"last_received_at"`
+}
+
+// UnregisteredTable은 ops-metrics.yaml UnregisteredTable이다.
+type UnregisteredTable struct {
+	Tracked      uint64                      `json:"tracked"`
+	Limit        uint64                      `json:"limit"`
+	EvictedTotal *uint64                     `json:"evicted_total"`
+	Since        *string                     `json:"since"`
+	Sources      []UnregisteredSourceCounter `json:"sources,omitempty"`
+}
+
+// UnregisteredSourceCounter는 ops-metrics.yaml UnregisteredSourceCounter다.
+type UnregisteredSourceCounter struct {
+	SourceIP       string  `json:"source_ip"`
+	Hostname       *string `json:"hostname"`
+	HeaderDeviceID *string `json:"header_device_id"`
+	ListenerID     *string `json:"listener_id"`
+	EventsTotal    uint64  `json:"events_total"`
+	FirstSeen      string  `json:"first_seen"`
+	LastSeen       string  `json:"last_seen"`
+}
+
+// CandidateTable은 ops-metrics.yaml CandidateTable이다.
+type CandidateTable struct {
+	Tracked      uint64             `json:"tracked"`
+	Limit        uint64             `json:"limit"`
+	EvictedTotal *uint64            `json:"evicted_total"`
+	Since        *string            `json:"since"`
+	Items        []CandidateCounter `json:"items,omitempty"`
+}
+
+// CandidateCounter는 ops-metrics.yaml CandidateCounter다.
+type CandidateCounter struct {
+	CandidateID      string  `json:"candidate_id"`
+	DeviceID         uint64  `json:"device_id"`
+	LogTypeID        string  `json:"log_type_id"`
+	ModuleValue      *string `json:"module_value"`
+	ListenerID       *string `json:"listener_id"`
+	EventsTotal      uint64  `json:"events_total"`
+	FirstSeen        string  `json:"first_seen"`
+	LastSeen         string  `json:"last_seen"`
+	QuarantinedLines *uint64 `json:"quarantined_lines"`
+	QuarantinedBytes *uint64 `json:"quarantined_bytes"`
+}
+
+// QuarantineUsage는 ops-metrics.yaml QuarantineUsage다.
+type QuarantineUsage struct {
+	BytesUsed             *uint64 `json:"bytes_used"`
+	BytesLimit            *uint64 `json:"bytes_limit"`
+	RetentionSeconds      *uint64 `json:"retention_seconds"`
+	Lines                 *uint64 `json:"lines"`
+	Files                 *uint64 `json:"files"`
+	OldestReceivedAt      *string `json:"oldest_received_at"`
+	WrittenLinesTotal     *uint64 `json:"written_lines_total"`
+	DeletedLinesTotal     *uint64 `json:"deleted_lines_total"`
+	DeletedBytesTotal     *uint64 `json:"deleted_bytes_total"`
+	DroppedTotal          *uint64 `json:"dropped_total"`
+	ReprocessedLinesTotal *uint64 `json:"reprocessed_lines_total"`
 }
 
 // ListenerCounters는 ops-metrics.yaml ListenerCounters다. process·instance는 응답 최상위와 같아
@@ -51,10 +133,14 @@ type deviceTypeCounter struct {
 }
 
 type moduleCounter struct {
-	ModuleID    uint32   `json:"module_id"`
-	Label       *string  `json:"label"`
-	EventsTotal *uint64  `json:"events_total"`
-	EPS         *float64 `json:"eps"`
+	ModuleID          uint32   `json:"module_id"`
+	Label             *string  `json:"label"`
+	EventsTotal       *uint64  `json:"events_total"`
+	EPS               *float64 `json:"eps"`
+	ParseFailedTotal  *uint64  `json:"parse_failed_total"`
+	ParsePartialTotal *uint64  `json:"parse_partial_total"`
+	Origin            *string  `json:"origin"`
+	LogTypeID         *string  `json:"log_type_id"`
 }
 
 type stageMetrics struct {
@@ -128,6 +214,9 @@ type latencyMetrics struct {
 
 // U64는 지표 값 포인터를 만든다(app이 JournalStream을 채울 때 쓴다).
 func U64(v uint64) *uint64 { return &v }
+
+// Str은 지표 값 포인터를 만든다.
+func Str(v string) *string { return &v }
 
 // F64는 지표 값 포인터를 만든다.
 func F64(v float64) *float64 { return &v }

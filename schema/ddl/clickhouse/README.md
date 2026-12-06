@@ -61,10 +61,11 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 | 테이블 | 엔진 | 내용 |
 |---|---|---|
 | `log_traffic`, `log_threat`, `log_ddos` | MergeTree | 카테고리별 원본. 모듈의 카테고리(`Modules.Module.category`)가 테이블을 정한다 |
-| `rollup_stats_{1m,1h,1d}` | AggregatingMergeTree | 세 카테고리를 가로지르는 공통 통계 |
+| `log_raw` | MergeTree | **원문 테이블(F10)**: 카테고리가 없는 레코드(`module_id` 0 — 미등록 장비, 로그 유형 없는 장비, 파싱 실패). 아래 "원문 테이블" |
+| `rollup_stats_{1m,1h,1d}` | AggregatingMergeTree | 세 카테고리와 원문 테이블을 가로지르는 공통 통계 |
 | `rollup_threat_{1m,1h,1d}` | AggregatingMergeTree | 공격명 통계 (Q7·Q9) |
 | `rollup_device_types_1d` | AggregatingMergeTree | 장비 유형 일 단위 요약 (A8). 아래 "장비 유형 요약" |
-| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (15개) |
+| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (19개: 원문 테이블에서 `stats` 셋·`device_types` 하나) |
 
 원본 테이블 공통:
 
@@ -75,6 +76,21 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
   ngram·token은 `lower(assumeNotNull(<칸>))`에 건다 — 엔진은 WHERE에 **같은 식**과 `<칸> IS NOT NULL`을 함께 쓴다
   (ClickHouse의 ngram·token 인덱스는 Nullable 식을 받지 않는다)
 - `non_replicated_deduplication_window = 1000` (아래 §5)
+
+### 원문 테이블 — `log_raw` (F10)
+
+**결정(lead 2026-12-07):** 카테고리 없는 레코드는 거절하지 않고 원문 테이블 `log_raw`에 저장한다. 미등록 장비의 로그도
+저장·검색돼야 한다(docs/spec/ingest-config.md IC-R5·IC-D2·IC-D3). 결정 기록은 [F10](../../../docs/plan/tasks/F10.md)에 있다.
+
+| 항목 | 규칙 |
+|---|---|
+| 무엇이 들어가나 | `module_id` = 0인 레코드. 필드가 없고 헤더·`flags`·`raw`만 뜻이 있다(`FLAG_DEVICE_UNKNOWN`·`FLAG_PARSE_FAILED`) |
+| 컬럼 | 카테고리 테이블에서 **카테고리 필드만 뺀 것**: 멱등 키 2 + 헤더 칸 7 + `schema_version`·`flags` + 공통 필드(대개 NULL) + 장비 Map(빈 값) + `dev_raw` + `raw`. 같은 모양이라 writer·질의 엔진·롤업 MV가 다른 원본 테이블과 같은 길을 탄다. 비어 있는 Nullable·Map 칸은 거의 공간을 차지하지 않는다 |
+| `category` | 상수(ALIAS) `raw` — 카테고리 필터(`category eq raw`)와 카테고리별 집계에 그대로 나온다 |
+| 파티션·정렬 키·멱등 | 다른 원본 테이블과 같다(위 "원본 테이블 공통", §5) |
+| 보관 기간 | `retention_days.raw` = 180일(가장 긴 카테고리와 같다 — 등록 전 로그가 먼저 사라지지 않게) |
+| 롤업 | `stats`(1m·1h·1d)와 `device_types`(1d, IC-D8 장비별 일 요약)의 원천이다. 건수·히스토그램·장비별 추이에 원문 레코드가 빠지지 않는다. `threat`에는 넣지 않는다 |
+| 넣지 않는 것 | 모르는 `module_id`(0이 아닌데 표에 없는 모듈 — 실행 중 등록한 사용자 모듈 등). 장비 칸이 있어 원문 테이블에 맞지 않는다 → 지금처럼 거절한다(F10 남은 문제) |
 
 ### 장비 유형 요약 — `rollup_device_types_1d` (A8)
 
@@ -160,8 +176,8 @@ Go writer(D1, `services/ingest/go/internal/clickhouse`)는 같은 규칙을 Go�
 Go 이식의 한계: Java의 어말 시그마 규칙은 단어 경계를 BreakIterator로 찾는데, Go는 "글자·숫자·결합 문자가 아닌 글자"로
 근사한다. 문장부호가 단어 안에 든 그리스어에서만 다를 수 있다.
 
-**카테고리가 없는 레코드**(PoC 10개 모듈 밖)는 들어갈 테이블이 없다. writer는 그 레코드를
-`PARTIAL` + `rejected`로 돌려준다(조용히 버리지 않는다, store-writer §5).
+**카테고리가 없는 레코드**(`module_id` 0)는 원문 테이블 `log_raw`에 넣는다(F10, §3 "원문 테이블"). 그 밖에 들어갈 테이블이
+없는 레코드(표에 없는 0 아닌 `module_id`)는 writer가 `PARTIAL` + `rejected`로 돌려준다(조용히 버리지 않는다, store-writer §5).
 
 ## 5. 멱등성 — `(stream, offset)` (W2)
 

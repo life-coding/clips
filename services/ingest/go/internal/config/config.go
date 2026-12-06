@@ -4,10 +4,17 @@
 // 규칙(data.ingest.*, data.journal.*)을 따르는 평평한 settings 맵과, 구조가 있는
 // listeners·devices 배열로 나눈다. data.journal.* 키는 journal.LoadConfig가 그대로 읽는다.
 //
+// 수신 설정의 단일 기준은 server의 PostgreSQL이다(docs/spec/ingest-config.md IC-R12·IC-D10). 이 파일은
+//   - **부트스트랩 값**(settings): server 주소, 내부 포트, Journal·격리·설정 디렉터리, 상한
+//   - **첫 기동 씨앗**(listeners·devices): server 스냅샷도 로컬 스냅샷도 없을 때만 쓴다. 스냅샷을 하나라도 적용한 뒤로는
+//     무시하고 경고를 남긴다
+//
+// 만 가진다.
+//
 //	{
-//	  "settings": {"data.journal.root": "/var/lib/ingest/journal", "data.ingest.metrics_addr": "127.0.0.1:9101"},
-//	  "listeners": [{"id": "ngfw-udp", "protocol": "udp", "port": 5514, "device_type": "NGFW"}],
-//	  "devices": [{"addr": "10.0.0.1", "device_id": 12, "site_id": 1}]
+//	  "settings": {"data.journal.root": "/var/lib/ingest/journal", "data.ingest.config.server_url": "http://127.0.0.1:8081"},
+//	  "listeners": [{"id": "syslog-udp", "protocol": "udp", "port": 5514}],
+//	  "devices": [{"id": 12, "name": "fw-1", "device_type": "NGFW", "source_ips": ["10.0.0.1"], "site_id": 1}]
 //	}
 package config
 
@@ -44,6 +51,20 @@ const (
 	KeyTCPIdleTimeout        = KeyPrefix + "tcp.idle_timeout"
 	KeyUDPRecvBufferBytes    = KeyPrefix + "udp.recv_buffer_bytes"
 
+	// 설정 스냅샷(ingest-config.yaml). server_url이 비면 server에 묻지 않는다(로컬 스냅샷·씨앗만).
+	KeyConfigServerURL        = KeyPrefix + "config.server_url"
+	KeyConfigDir              = KeyPrefix + "config.dir"
+	KeyConfigWait             = KeyPrefix + "config.wait"
+	KeyConfigMaxSnapshotBytes = KeyPrefix + "config.max_snapshot_bytes"
+	// KeyContentDir는 콘텐츠 팩 디렉터리(schema/)다. 사용자 로그 유형을 컴파일할 때 쓴다(mapcompile.LoadReference).
+	// 비면 사용자 로그 유형이 든 스냅샷을 적용하지 못한다(compile_failed).
+	KeyContentDir       = KeyPrefix + "content_dir"
+	KeyCandidatesMax    = KeyPrefix + "candidates.max"
+	KeyQuarantineDir    = KeyPrefix + "quarantine.dir"
+	KeyQuarantineRetain = KeyPrefix + "quarantine.retention"
+	KeyQuarantineBytes  = KeyPrefix + "quarantine.max_bytes"
+	KeyReprocessEPS     = KeyPrefix + "quarantine.reprocess_eps"
+
 	KeyMaxRawBytes    = KeyPrefix + "max_raw_bytes"
 	KeyParseWorkers   = KeyPrefix + "parse_workers"
 	KeyQueueBatches   = KeyPrefix + "queue_batches"
@@ -67,6 +88,17 @@ type Settings struct {
 	TCPIdleTimeout        time.Duration // 이 시간 동안 아무것도 안 오면 연결을 닫는다(slowloris 방지)
 	UDPRecvBufferBytes    int           // SO_RCVBUF 기본값
 
+	ConfigServerURL        string        // server 내부 포트(ingest-config.yaml servers). 비면 묻지 않는다
+	ConfigDir              string        // 로컬 스냅샷을 둘 디렉터리. 비면 Journal 옆 ingest-config
+	ConfigWait             time.Duration // long-poll 대기(wait). 0~60초
+	ConfigMaxSnapshotBytes int64
+	ContentDir             string
+	CandidatesMax          int
+	QuarantineDir          string // 비면 Journal 옆 ingest-quarantine
+	QuarantineRetention    time.Duration
+	QuarantineMaxBytes     int64
+	ReprocessEPS           int
+
 	MaxRawBytes     int // JournalRecord.raw 상한 (segment-format.md §7)
 	ParseWorkers    int // 0이면 GOMAXPROCS
 	QueueBatches    int // 파싱·append 큐 길이(배치 수). 꽉 차면 수신이 멈춘다(역압)
@@ -77,23 +109,29 @@ type Settings struct {
 // Defaults는 기본값이다.
 func Defaults() Settings {
 	return Settings{
-		MetricsAddr:           "127.0.0.1:9101", // ops-metrics.yaml /internal/metrics 기본 포트, 루프백만
-		ListenersMax:          32,
-		HTTPMaxRequestBytes:   8 << 20,
-		HTTPMaxLines:          10_000,
-		HTTPMaxLineBytes:      256 << 10,
-		SyslogMaxMessageBytes: 65536,
-		TCPMaxConnections:     1024,
-		TCPIdleTimeout:        5 * time.Minute,
-		UDPRecvBufferBytes:    8 << 20,
-		MaxRawBytes:           256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
-		QueueBatches:          64,
-		BatchMaxLines:         512,
-		ShutdownTimeout:       10 * time.Second,
+		MetricsAddr:            "127.0.0.1:9101", // ops-metrics.yaml /internal/metrics 기본 포트, 루프백만
+		ListenersMax:           32,
+		HTTPMaxRequestBytes:    8 << 20,
+		HTTPMaxLines:           10_000,
+		HTTPMaxLineBytes:       256 << 10,
+		SyslogMaxMessageBytes:  65536,
+		TCPMaxConnections:      1024,
+		TCPIdleTimeout:         5 * time.Minute,
+		UDPRecvBufferBytes:     8 << 20,
+		ConfigWait:             30 * time.Second, // ingest-config.yaml wait 권고값
+		ConfigMaxSnapshotBytes: 64 << 20,
+		CandidatesMax:          1000,
+		QuarantineRetention:    7 * 24 * time.Hour,
+		QuarantineMaxBytes:     1 << 30,
+		ReprocessEPS:           5000,
+		MaxRawBytes:            256 << 10, // HTTP 줄 상한과 같게: 받은 원문은 자르지 않는 것이 기본
+		QueueBatches:           64,
+		BatchMaxLines:          512,
+		ShutdownTimeout:        10 * time.Second,
 	}
 }
 
-// Listener는 수신 리스너 하나다. 모양은 ops-metrics.yaml의 ListenerSpec + 장비 식별 칸.
+// Listener는 수신 리스너 하나다. 모양은 ops-metrics.yaml의 ListenerSpec(S5)이다 — 포트·프로토콜만 가진다(IC-R1).
 type Listener struct {
 	ID string `json:"id"`
 	// Name은 사람이 붙이는 이름이다. 비면 ID와 같게 보인다.
@@ -101,10 +139,11 @@ type Listener struct {
 	Protocol string `json:"protocol"` // udp | tcp | http (tls는 단계 2)
 	Bind     string `json:"bind"`
 	Port     int    `json:"port"`
-	// DeviceType은 이 리스너로 들어오는 장비의 종류 이름(device-type 사전의 name)이다.
-	// 장비 식별 v0: 리스너 설정 + 송신 주소 (docs/architecture.md §4.1).
-	DeviceType    string `json:"device_type"`
-	FormatVersion string `json:"format_version"`
+	// DeviceType·FormatVersion은 S4까지의 칸이다. 옛 설정 파일이 기동에 실패하지 않게 받기만 하고 쓰지 않는다
+	// (ops-metrics.yaml "S5 리스너 변경과 호환 방침"과 같다). 파서는 장비가 고른다(IC-R6).
+	DeviceType    string `json:"device_type,omitempty"`
+	FormatVersion string `json:"format_version,omitempty"`
+	TLSProfile    string `json:"tls_profile,omitempty"`
 	// RecvBufferBytes는 UDP SO_RCVBUF. 0이면 settings 값.
 	RecvBufferBytes int   `json:"recv_buffer_bytes"`
 	Enabled         *bool `json:"enabled"`
@@ -113,14 +152,26 @@ type Listener struct {
 // IsEnabled는 enabled가 생략되면 true다(ListenerSpec 기본값).
 func (l Listener) IsEnabled() bool { return l.Enabled == nil || *l.Enabled }
 
-// Device는 등록 장비 하나다. 송신 주소로 찾는다.
+// Device는 씨앗 장비 하나다(첫 기동 씨앗, IC-D10). 모양은 device-registry.yaml DeviceSpec에서 ingest가 쓰는 칸이다.
+// 스냅샷이 하나도 없을 때(개발·벤치를 server 없이 띄울 때) 식별 표로도 쓴다.
 type Device struct {
-	Addr     string `json:"addr"`
-	DeviceID uint64 `json:"device_id"`
+	ID       uint64 `json:"id"`
+	Name     string `json:"name"`
 	SiteID   uint32 `json:"site_id"`
 	TenantID uint32 `json:"tenant_id"` // 온프레미스 기본 0 (ADR-0002)
-	// DeviceType이 비면 받은 리스너의 장비 종류를 쓴다.
-	DeviceType string `json:"device_type"`
+	// DeviceType은 장비 유형 이름(device-type 사전의 name, 예: NGFW)이다. 장비 유형의 기본 로그 유형으로 파싱한다.
+	DeviceType     string   `json:"device_type"`
+	IdentMode      string   `json:"ident_mode,omitempty"`
+	SourceIPs      []string `json:"source_ips"`
+	Hostnames      []string `json:"hostnames,omitempty"`
+	AllowedSources []string `json:"allowed_sources,omitempty"`
+	LogTypeID      string   `json:"log_type_id,omitempty"`
+	Timezone       string   `json:"timezone,omitempty"`
+	// TokenSHA256은 HTTP 수집 토큰의 SHA-256 16진수다(원문이 아니다 — 설정 파일에 비밀을 두지 않는다, AGENTS.md §8).
+	TokenSHA256 []string `json:"token_sha256,omitempty"`
+	// Addr·DeviceID는 S4까지의 칸이다(source_ips·id와 같은 뜻). 옛 설정 파일을 그대로 읽으려고 받는다.
+	Addr     string `json:"addr,omitempty"`
+	DeviceID uint64 `json:"device_id,omitempty"`
 }
 
 // File은 설정 파일 전체다.
@@ -209,9 +260,6 @@ func Parse(data []byte) (*Config, error) {
 		if l.Port < 0 || l.Port > 65535 { // 0은 테스트용 임의 포트
 			return nil, fmt.Errorf("listeners[%d]: port %d", i, l.Port)
 		}
-		if l.DeviceType == "" {
-			return nil, fmt.Errorf("listeners[%d]: device_type이 필요하다(파서 선택 키)", i)
-		}
 		key := l.Protocol + "/" + strconv.Itoa(l.Port)
 		if l.Port != 0 && ports[key] {
 			return nil, fmt.Errorf("listeners[%d]: %s가 겹친다", i, key)
@@ -221,18 +269,35 @@ func Parse(data []byte) (*Config, error) {
 	if enabled > cfg.Ingest.ListenersMax {
 		return nil, fmt.Errorf("켜진 리스너 %d개가 상한 %s=%d를 넘는다", enabled, KeyListenersMax, cfg.Ingest.ListenersMax)
 	}
+	ids := map[uint64]bool{}
 	addrs := map[netip.Addr]bool{}
-	for i, d := range cfg.Devices {
-		a, err := netip.ParseAddr(d.Addr)
-		if err != nil {
-			return nil, fmt.Errorf("devices[%d]: addr %q: %w", i, d.Addr, err)
+	for i := range cfg.Devices {
+		d := &cfg.Devices[i]
+		if d.ID == 0 {
+			d.ID = d.DeviceID
 		}
-		if addrs[a.Unmap()] {
-			return nil, fmt.Errorf("devices[%d]: addr %s가 겹친다", i, d.Addr)
+		if d.Addr != "" {
+			d.SourceIPs = append(d.SourceIPs, d.Addr)
 		}
-		addrs[a.Unmap()] = true
-		if d.DeviceID == 0 {
-			return nil, fmt.Errorf("devices[%d]: device_id 0은 미등록 장비의 값이라 쓸 수 없다", i)
+		if d.ID == 0 {
+			return nil, fmt.Errorf("devices[%d]: id 0은 미등록 장비의 값이라 쓸 수 없다", i)
+		}
+		if ids[d.ID] {
+			return nil, fmt.Errorf("devices[%d]: id %d가 겹친다", i, d.ID)
+		}
+		ids[d.ID] = true
+		if d.DeviceType == "" {
+			return nil, fmt.Errorf("devices[%d]: device_type(장비 유형 이름)이 필요하다", i)
+		}
+		for _, ip := range d.SourceIPs {
+			a, err := netip.ParseAddr(ip)
+			if err != nil {
+				return nil, fmt.Errorf("devices[%d]: source_ips %q: %w", i, ip, err)
+			}
+			if addrs[a.Unmap()] {
+				return nil, fmt.Errorf("devices[%d]: source_ips %s가 겹친다", i, ip)
+			}
+			addrs[a.Unmap()] = true
 		}
 	}
 	return cfg, nil
@@ -288,6 +353,29 @@ func parseSettings(raw map[string]string) (Settings, error) {
 	num(KeyTCPMaxConnections, &s.TCPMaxConnections, 1, 1_000_000)
 	dur(KeyTCPIdleTimeout, &s.TCPIdleTimeout)
 	num(KeyUDPRecvBufferBytes, &s.UDPRecvBufferBytes, 0, 1<<30)
+	str(KeyConfigServerURL, &s.ConfigServerURL)
+	str(KeyConfigDir, &s.ConfigDir)
+	str(KeyContentDir, &s.ContentDir)
+	str(KeyQuarantineDir, &s.QuarantineDir)
+	dur(KeyConfigWait, &s.ConfigWait)
+	if s.ConfigWait > 60*time.Second {
+		errs = append(errs, fmt.Errorf("%s: 60초 이하여야 한다(ingest-config.yaml wait maximum)", KeyConfigWait))
+	}
+	var snapMax, qMax int
+	num(KeyConfigMaxSnapshotBytes, &snapMax, 1<<20, 1<<30)
+	if snapMax > 0 {
+		s.ConfigMaxSnapshotBytes = int64(snapMax)
+	}
+	num(KeyCandidatesMax, &s.CandidatesMax, 1, 100_000)
+	dur(KeyQuarantineRetain, &s.QuarantineRetention)
+	num(KeyQuarantineBytes, &qMax, 1<<20, 1<<40)
+	if qMax > 0 {
+		s.QuarantineMaxBytes = int64(qMax)
+	}
+	num(KeyReprocessEPS, &s.ReprocessEPS, 1, 1_000_000)
+	if u := s.ConfigServerURL; u != "" && !strings.HasPrefix(u, "http://") && !strings.HasPrefix(u, "https://") {
+		errs = append(errs, fmt.Errorf("%s=%q: http:// 또는 https:// 주소여야 한다", KeyConfigServerURL, u))
+	}
 	num(KeyMaxRawBytes, &s.MaxRawBytes, 1024, 512<<10) // record 상한 1MiB 안에서 (segment-format.md §7)
 	num(KeyParseWorkers, &s.ParseWorkers, 0, 1024)
 	num(KeyQueueBatches, &s.QueueBatches, 1, 1_000_000)
@@ -300,7 +388,9 @@ func knownKey(k string) bool {
 	switch k {
 	case KeyMetricsAddr, KeyListenersMax, KeyHTTPMaxRequestBytes, KeyHTTPMaxLines, KeyHTTPMaxLineBytes,
 		KeySyslogMaxMessageBytes, KeyTCPMaxConnections, KeyTCPIdleTimeout, KeyUDPRecvBufferBytes,
-		KeyMaxRawBytes, KeyParseWorkers, KeyQueueBatches, KeyBatchMaxLines, KeyShutdownTimout:
+		KeyMaxRawBytes, KeyParseWorkers, KeyQueueBatches, KeyBatchMaxLines, KeyShutdownTimout,
+		KeyConfigServerURL, KeyConfigDir, KeyConfigWait, KeyConfigMaxSnapshotBytes, KeyContentDir, KeyCandidatesMax,
+		KeyQuarantineDir, KeyQuarantineRetain, KeyQuarantineBytes, KeyReprocessEPS:
 		return true
 	}
 	return false

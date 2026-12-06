@@ -32,6 +32,13 @@ public final class StorageLayout {
 
     /** 원본 테이블 이름 접두어. 제품명을 쓰지 않는다(ADR-0008). */
     public static final String TABLE_PREFIX = "log_";
+    /**
+     * 원문 테이블의 카테고리 이름(테이블 {@code log_raw}). <b>카테고리가 없는 레코드</b> — 파싱하지 않았거나(미등록 장비,
+     * 로그 유형 없는 장비, {@code module_id} 0) 넣을 카테고리 테이블이 없는 레코드 — 를 담는다(lead 결정 2026-12-07, 작업 F10).
+     * 스키마 카테고리가 아니므로 카테고리 필드 칸은 없고 헤더·공통 필드·원문만 있다. 공통 필드는 대개 NULL이다.
+     * 다른 원본 테이블과 모양(헤더·공통·Map·원문)·파티션·TTL·정렬 키·멱등 규칙이 같아서 검색·건수·롤업이 같은 길을 탄다.
+     */
+    public static final String RAW_CATEGORY = dev.clipsplatform.data.query.fields.SchemaFieldRegistry.RAW_CATEGORY;
     /** 롤업 테이블 이름 접두어. */
     public static final String ROLLUP_PREFIX = "rollup_";
     /** 롤업 MV 이름 접두어. */
@@ -155,6 +162,11 @@ public final class StorageLayout {
         for (String category : hints.categories()) {
             builtTables.add(buildTable(category, byName));
         }
+        if (hints.categories().contains(RAW_CATEGORY)) {
+            throw new IllegalArgumentException("table.categories: " + RAW_CATEGORY + "는 원문 테이블 이름이라 쓸 수 없다");
+        }
+        // 원문 테이블은 마지막에 둔다: 카테고리 테이블의 순서(질의 UNION·기본 테이블)를 바꾸지 않는다.
+        builtTables.add(buildTable(RAW_CATEGORY, byName));
         this.tables = List.copyOf(builtTables);
         List<Rollup> builtRollups = new ArrayList<>();
         for (StorageHints.Rollup rollup : hints.rollups()) {
@@ -299,6 +311,11 @@ public final class StorageLayout {
      */
     public static String lowerExpression(String column) {
         return "lower(assumeNotNull(" + ClickHouseDdl.q(column) + "))";
+    }
+
+    /** 원문 테이블({@code log_raw})이다. */
+    public Optional<Table> rawTable() {
+        return tableForCategory(RAW_CATEGORY);
     }
 
     private boolean inTable(FieldMeta field, String category) {

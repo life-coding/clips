@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"net/netip"
 	"os"
 	"time"
 
@@ -61,8 +60,6 @@ func (u *UDP) Serve(ctx context.Context) error {
 	maxMsg := ep.Settings.SyslogMaxMessageBytes
 	pipe := ep.Pipeline
 	b := pipe.NewBatch(ep.Metrics)
-	var lastAddr netip.Addr
-	src := ep.unknown
 
 	flush := func() error {
 		if b.Len() == 0 {
@@ -101,10 +98,9 @@ func (u *UDP) Serve(ctx context.Context) error {
 		if len(msg) == 0 {
 			continue // 빈 데이터그램. 보존할 내용이 없다
 		}
-		// 같은 송신자가 이어 보내는 것이 보통이라 직전 주소와 같으면 표를 다시 찾지 않는다.
-		if addr := from.Addr(); addr != lastAddr {
-			lastAddr, src = addr, ep.Source(addr)
-		}
+		// 장비는 파싱 일꾼이 그 배치의 설정 판으로 정한다(§4.6). 여기서는 출발지만 남긴다. Unmap: IPv4-mapped IPv6로 온
+		// IPv4 송신자를 등록한 IPv4 주소와 같게 본다.
+		src := from.Addr().Unmap().WithZone("")
 		ep.Metrics.Events.Add(1)
 		ep.Metrics.Bytes.Add(uint64(n))
 		ep.Registry.Recv.Events.Add(1)

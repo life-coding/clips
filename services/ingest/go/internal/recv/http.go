@@ -30,6 +30,9 @@ const (
 	contentTypeProblem  = "application/problem+json"
 	problemTooLarge     = "urn:problem:data.ingest.payload-too-large"
 	problemBackpressure = "urn:problem:data.ingest.backpressure"
+	problemUnauthorized = "urn:problem:common.unauthorized"
+	// tokenLen은 장비 토큰의 길이다(base64url 43자 = 32바이트, common.yaml deviceToken).
+	tokenLen = 43
 	// retryAfterSeconds는 역압 응답의 Retry-After다. Journal 보관 삭제 주기(1초)에 맞춘다.
 	retryAfterSeconds = "1"
 	// maxRejectionLines는 사유마다 응답에 싣는 줄 번호 수다 (IngestRejection.lines maxItems).
@@ -42,7 +45,7 @@ const (
 
 var requestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._-]{1,128}$`)
 
-// HTTP는 HTTP 수집 API 수신기다. TLS·인증은 단계 2다(ingest.yaml security의 빈 객체).
+// HTTP는 HTTP 수집 API 수신기다. 장비는 장비별 토큰으로 정한다(IC-R17). TLS는 단계 2다(IC-D9).
 type HTTP struct {
 	ep   *Endpoint
 	ln   net.Listener
@@ -123,6 +126,14 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 		h.problem(w, reqID, http.StatusMethodNotAllowed, "", "메서드를 받을 수 없다", "POST만 받는다")
 		return
 	}
+	// 장비 토큰(IC-R17·D7). 줄을 하나도 받기 전에 본다. 없음·모양 틀림·맞는 장비 없음을 같은 본문으로 답한다 — 토큰이
+	// 있었는지 알려 주지 않는다(ingest.yaml "장비 식별과 테넌트"). 토큰 원문은 로그·지표에 남기지 않는다.
+	dev := h.ep.Live.Load().Devices.ByToken(bearerToken(req.Header.Get("Authorization")))
+	if dev == nil {
+		w.Header().Set("WWW-Authenticate", "Bearer")
+		h.problem(w, reqID, http.StatusUnauthorized, problemUnauthorized, "인증이 없거나 유효하지 않다", "")
+		return
+	}
 	if mt, _, err := mime.ParseMediaType(req.Header.Get("Content-Type")); err != nil || mt != contentTypeNDJSON {
 		h.problem(w, reqID, http.StatusUnsupportedMediaType, "", "형식을 받을 수 없다", "Content-Type은 "+contentTypeNDJSON+"이어야 한다")
 		return
@@ -151,9 +162,9 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 
-	src := h.ep.unknown
+	var addr netip.Addr
 	if ap, err := netip.ParseAddrPort(req.RemoteAddr); err == nil {
-		src = h.ep.Source(ap.Addr())
+		addr = ap.Addr().Unmap().WithZone("")
 	}
 	pipe := h.ep.Pipeline
 	b := pipe.NewBatch(h.ep.Metrics)
@@ -184,7 +195,7 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 			result.reject(reason, lineNo)
 			continue
 		}
-		b.Add(sc.raw, src, now)
+		b.AddFor(sc.raw, addr, dev.ID, now)
 		sc.lineNos = append(sc.lineNos, lineNo)
 		h.ep.Metrics.Events.Add(1)
 		h.ep.Metrics.Bytes.Add(uint64(len(sc.raw)))
@@ -220,6 +231,23 @@ func (h *HTTP) handle(w http.ResponseWriter, req *http.Request) {
 	}
 	result.Accepted = len(sc.lineNos)
 	h.writeResult(w, &result)
+}
+
+// bearerToken은 "Bearer <base64url 43자>"에서 토큰 바이트를 꺼낸다. 모양이 다르면 nil이다(어떤 장비와도 맞지 않는다).
+// 스킴 이름은 대소문자를 가리지 않는다(RFC 7235 §2.1). 할당하지 않는다.
+func bearerToken(h string) []byte {
+	const scheme = "bearer "
+	if len(h) != len(scheme)+tokenLen || !strings.EqualFold(h[:len(scheme)], scheme) {
+		return nil
+	}
+	tok := h[len(scheme):]
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		if (c < 'A' || c > 'Z') && (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '-' && c != '_' {
+			return nil
+		}
+	}
+	return []byte(tok)
 }
 
 func journalDetail(err error) string {

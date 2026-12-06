@@ -43,7 +43,7 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 		var f outField
 		var ok bool
 		if col.Type == schemagen.TypeTimestamp {
-			f.n, ok = convertTime(p.at(v), col.Time)
+			f.n, ok = convertTime(p.at(v), col.Time, p.tz)
 			f.kind = kindTs
 		} else {
 			ok = p.convert(&f, col.Type, p.at(v))
@@ -187,7 +187,7 @@ func (p *Parser) timeRule(r *catalog.Rule) (us int64, ok, present bool) {
 		return 0, false, false
 	}
 	if r.Time != schemagen.TimeFormatYYYYMMDDHHMMSS {
-		us, ok = convertTime(first, r.Time)
+		us, ok = convertTime(first, r.Time, p.tz)
 		return us, ok, true
 	}
 	clock, okClock := p.value(r.From[1])
@@ -199,6 +199,9 @@ func (p *Parser) timeRule(r *catalog.Rule) (us int64, ok, present bool) {
 		millis, _ = p.value(r.From[2]) // 밀리초 칸은 선택이다. 비어 있으면 nil
 	}
 	us, ok = parseYMDHMS(first, clock, millis)
+	if ok {
+		us, ok = localize(us, p.tz)
+	}
 	return us, ok, true
 }
 

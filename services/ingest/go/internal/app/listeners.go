@@ -5,34 +5,40 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/confsync"
 	"github.com/life-coding/clips/services/ingest/go/internal/recv"
 )
 
-// liveListener는 열려 있는 리스너 하나다. 만든 뒤에는 바꾸지 않는다(닫으면 집합에서 뺀다).
+// reconcileCloseTimeout은 설정 교체로 리스너를 닫을 때 연결 고루틴을 기다리는 상한이다. 역압 중이면 Submit이 막혀
+// 오래 걸릴 수 있다.
+const reconcileCloseTimeout = 30 * time.Second
+
+// liveListener는 리스너 하나다. 만든 뒤에는 바꾸지 않는다(닫으면 집합에서 뺀다). 열지 못한 리스너도 err와 함께 둔다 —
+// 목록에서 status error로 보인다(ops-metrics.yaml ListenerStatus).
 type liveListener struct {
 	cfg   config.Listener
 	ep    *recv.Endpoint
 	addr  net.Addr
 	since time.Time
+	err   string
 	// close는 새 입력을 막는다. Serve 고루틴은 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝나고 done을 닫는다.
 	close func(ctx context.Context) error
 	done  chan struct{}
 }
 
-// listenerSet은 열린 리스너 집합이다.
+// listenerSet은 리스너 집합이다.
 //
-// 잠금이 둘인 이유: 추가·중지는 ops 하나로 줄 세운다(같은 포트를 두 요청이 동시에 열지 않게,
-// ops-metrics.yaml POST /internal/listeners "동시성"). 중지는 연결 고루틴이 남은 배치를 넘길 때까지
+// 잠금이 둘인 이유: 바꾸기(설정 교체·종료)는 ops 하나로 줄 세운다. 닫기는 연결 고루틴이 남은 배치를 넘길 때까지
 // 기다리므로 역압 중에는 오래 걸릴 수 있다. 그동안에도 목록 조회는 mu만 잡고 바로 답한다.
 type listenerSet struct {
-	ops sync.Mutex // 추가·중지·종료를 줄 세운다. mu보다 먼저 잡는다
-	// stopping은 Stop이 ops를 잡은 채 세운다. 그 뒤로 리스너를 열지 않는다. 값 검사 전에 잠금 없이도
-	// 읽으므로(503을 먼저 내려고) 원자 값이다.
+	ops sync.Mutex // 교체·종료를 줄 세운다. mu보다 먼저 잡는다
+	// stopping은 Stop이 ops를 잡은 채 세운다. 그 뒤로 리스너를 열지 않는다.
 	stopping atomic.Bool
 
 	mu    sync.RWMutex
@@ -59,17 +65,13 @@ func (s *listenerSet) list() []*liveListener {
 	return out
 }
 
-func (s *listenerSet) count() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.order)
-}
-
-func (s *listenerSet) add(l *liveListener) {
+func (s *listenerSet) put(l *liveListener) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if _, ok := s.byID[l.cfg.ID]; !ok {
+		s.order = append(s.order, l.cfg.ID)
+	}
 	s.byID[l.cfg.ID] = l
-	s.order = append(s.order, l.cfg.ID)
 }
 
 func (s *listenerSet) remove(id string) {
@@ -84,13 +86,93 @@ func (s *listenerSet) remove(id string) {
 	}
 }
 
-// openListener는 소켓을 열고 받기 시작한다. 호출자는 listeners.ops를 잡고 있거나(API) 기동 중이다.
+// sameTransport는 소켓을 다시 열지 않아도 되는가다(이름만 바뀌었다).
+func sameTransport(a, b config.Listener) bool {
+	return a.Protocol == b.Protocol && a.Bind == b.Bind && a.Port == b.Port && a.RecvBufferBytes == b.RecvBufferBytes &&
+		a.TLSProfile == b.TLSProfile
+}
+
+// Reconcile은 열린 리스너를 want에 맞춘다(docs/spec/ingest-config.md §4.6): 뺄 것과 바꿀 것을 먼저 닫고, 더할 것과
+// 바꿀 것을 연다. 같은 포트의 설정을 바꾸면 닫고 다시 연다 — 그 짧은 빈틈의 UDP는 커널이 버리고 udp_dropped_total로
+// 센다(IC-N2의 예외). 열지 못한 리스너는 error 상태로 남기고 돌려준다 — 스냅샷 실패가 아니다.
+//
+// confsync.Client 고루틴 하나에서만 불린다(Target).
+func (a *App) Reconcile(ctx context.Context, want []config.Listener) []confsync.ListenerError {
+	a.listeners.ops.Lock()
+	defer a.listeners.ops.Unlock()
+	if a.listeners.stopping.Load() {
+		return nil
+	}
+	if maxN := a.cfg.Ingest.ListenersMax; len(want) > maxN {
+		a.log.Warn("켜진 리스너가 상한을 넘어 뒤의 것은 열지 않는다", "want", len(want), "max", maxN)
+	}
+	wantByID := map[string]config.Listener{}
+	for i, l := range want {
+		if i >= a.cfg.Ingest.ListenersMax {
+			break
+		}
+		wantByID[l.ID] = l
+	}
+	// 1. 뺄 것·바꿀 것을 닫는다(같은 포트를 새 설정으로 열 수 있게 먼저).
+	for _, ll := range a.listeners.list() {
+		w, keep := wantByID[ll.cfg.ID]
+		if keep && ll.err == "" && sameTransport(ll.cfg, w) {
+			continue
+		}
+		if ll.err != "" {
+			a.listeners.remove(ll.cfg.ID)
+			continue
+		}
+		cctx, cancel := context.WithTimeout(ctx, reconcileCloseTimeout)
+		if err := a.closeListener(cctx, ll); err != nil {
+			a.log.Error("설정 교체 중 리스너를 닫다가 오류가 났다", "id", ll.cfg.ID, "err", err)
+		}
+		cancel()
+	}
+	// 2. 더할 것·바꿀 것을 연다(want 순서대로).
+	var errs []confsync.ListenerError
+	for i, l := range want {
+		if i >= a.cfg.Ingest.ListenersMax {
+			errs = append(errs, confsync.ListenerError{ListenerID: l.ID,
+				Error: fmt.Sprintf("리스너 수 상한 %d(%s)을 넘어 열지 않았다", a.cfg.Ingest.ListenersMax, config.KeyListenersMax)})
+			continue
+		}
+		if cur := a.listeners.get(l.ID); cur != nil {
+			if cur.cfg.Name != l.Name {
+				nl := *cur
+				nl.cfg.Name = l.Name
+				a.listeners.put(&nl)
+			}
+			continue
+		}
+		if _, err := a.openListener(l); err != nil {
+			msg := openError(l, err)
+			a.log.Warn("리스너를 열지 못했다", "id", l.ID, "protocol", l.Protocol, "port", l.Port, "err", err)
+			a.listeners.put(&liveListener{cfg: l, err: msg})
+			errs = append(errs, confsync.ListenerError{ListenerID: l.ID, Error: msg})
+		}
+	}
+	return errs
+}
+
+func openError(l config.Listener, err error) string {
+	where := l.Protocol + " " + net.JoinHostPort(l.Bind, strconv.Itoa(l.Port))
+	switch {
+	case l.Protocol == "tls":
+		return "tls 리스너는 단계 2 범위다(IC-D9)"
+	case isAddrInUse(err):
+		return where + ": 포트를 다른 프로세스가 쓰고 있다"
+	}
+	if reason := bindReason(err); reason != "" {
+		return where + ": " + reason
+	}
+	return where + ": 소켓을 열지 못했다"
+}
+
+// openListener는 소켓을 열고 받기 시작한다. 호출자는 listeners.ops를 잡고 있다.
 // 실패하면 아무것도 남기지 않는다(열린 소켓·카운터·집합 항목 없음).
 func (a *App) openListener(l config.Listener) (*liveListener, error) {
-	ep, err := recv.NewEndpoint(a.catalog, l, a.cfg.Ingest, a.cfg.Devices, a.registry, a.pipe)
-	if err != nil {
-		return nil, err
-	}
+	ep := recv.NewEndpoint(l, a.cfg.Ingest, a.registry, a.pipe)
 	ll := &liveListener{cfg: l, ep: ep, done: make(chan struct{})}
 	var serve func() error
 	switch l.Protocol {
@@ -116,7 +198,6 @@ func (a *App) openListener(l config.Listener) (*liveListener, error) {
 		ll.addr, ll.close = h.Addr(), h.Close
 		serve = h.Serve
 	default:
-		// config.Parse와 리스너 API가 먼저 거른다. 여기 오면 구현 실수다.
 		return nil, fmt.Errorf("리스너 %s: 지원하지 않는 protocol %q", l.ID, l.Protocol)
 	}
 	ll.since = time.Now().UTC()
@@ -125,14 +206,18 @@ func (a *App) openListener(l config.Listener) (*liveListener, error) {
 		return serve()
 	})
 	a.registry.AddListener(ep.Metrics)
-	a.listeners.add(ll)
-	a.log.Info("리스너를 열었다", "id", l.ID, "protocol", l.Protocol, "addr", ll.addr.String(), "device_type", l.DeviceType)
+	a.listeners.put(ll)
+	a.log.Info("리스너를 열었다", "id", l.ID, "protocol", l.Protocol, "addr", ll.addr.String())
 	return ll, nil
 }
 
 // closeListener는 리스너를 닫고 Serve가 이미 읽은 메시지를 파이프라인에 넘길 때까지(ctx까지) 기다린 뒤
 // 집합과 지표에서 뺀다. 호출자는 listeners.ops를 잡고 있다.
 func (a *App) closeListener(ctx context.Context, ll *liveListener) error {
+	if ll.close == nil { // 열지 못한 리스너
+		a.listeners.remove(ll.cfg.ID)
+		return nil
+	}
 	err := ll.close(ctx)
 	select {
 	case <-ll.done:
@@ -145,7 +230,7 @@ func (a *App) closeListener(ctx context.Context, ll *liveListener) error {
 	return err
 }
 
-// closeAllListeners는 종료 때 모든 리스너를 닫고, 그 뒤로 리스너 API가 새로 열지 못하게 한다.
+// closeAllListeners는 종료 때 모든 리스너를 닫고, 그 뒤로 설정 교체가 새로 열지 못하게 한다.
 func (a *App) closeAllListeners(ctx context.Context) error {
 	a.listeners.ops.Lock()
 	defer a.listeners.ops.Unlock()

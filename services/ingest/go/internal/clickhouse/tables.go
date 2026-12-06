@@ -55,20 +55,31 @@ const keySuffix = "__key"
 // tailColumns는 Map 뒤에 오는 컬럼이다.
 var tailColumns = []string{"dev_raw", "raw"}
 
+// RawCategory는 원문 테이블(log_raw)의 카테고리 이름이다. 카테고리가 없는 레코드(module_id 0 — 미등록 장비,
+// 로그 유형 없는 장비, 파싱 실패)를 담는다(lead 결정 2026-12-07, 작업 F10, schema/ddl/clickhouse/README.md).
+// 컬럼은 다른 원본 테이블에서 카테고리 필드만 뺀 것(헤더·공통·Map·원문)이다.
+const RawCategory = "raw"
+
 // buildTables는 생성물에서 카테고리별 테이블 모양을 만든다. category 공통 필드는 테이블마다
-// 상수(ALIAS)라 넣지 않는다. 헤더 칸(InHeader)은 headerColumns가 맡는다.
+// 상수(ALIAS)라 넣지 않는다. 헤더 칸(InHeader)은 headerColumns가 맡는다. 원문 테이블(RawCategory)도 만든다.
 func buildTables() (map[string]*table, error) {
 	tables := map[string]*table{}
+	categories := []string{}
 	for _, m := range schemagen.Modules {
 		if _, ok := tables[m.Category]; ok || m.Category == "" {
 			continue
 		}
-		t := &table{name: "log_" + m.Category, category: m.Category}
+		tables[m.Category] = nil
+		categories = append(categories, m.Category)
+	}
+	categories = append(categories, RawCategory)
+	for _, category := range categories {
+		t := &table{name: "log_" + category, category: category}
 		for _, f := range schemagen.ModelFields {
 			if f.InHeader || f.ID == schemagen.FieldCategory {
 				continue
 			}
-			if f.Layer == "common" || (f.Layer == "category" && f.Category == m.Category) {
+			if f.Layer == "common" || (f.Layer == "category" && f.Category == category) {
 				key := foldNone
 				if f.Type == schemagen.TypeString || f.Type == schemagen.TypeCountry {
 					k, err := foldFor(f.Collation, f.Normalize, f.Type == schemagen.TypeCountry)
@@ -98,7 +109,7 @@ func buildTables() (map[string]*table, error) {
 			quoted[i] = "`" + n + "`"
 		}
 		t.insertColumns = strings.Join(quoted, ", ")
-		tables[m.Category] = t
+		tables[category] = t
 	}
 	return tables, nil
 }
@@ -163,6 +174,12 @@ func buildLayouts(tables map[string]*table) (map[uint32]*moduleLayout, error) {
 			l.devices[uint32(c.RawFieldID)-lo] = deviceColumn{name: []byte(c.QueryName), raw: true}
 		}
 		out[uint32(m.ID)] = l
+	}
+	// module_id 0 = 카테고리 없는 레코드(파싱하지 않은 원문: 미등록 장비, 로그 유형 없는 장비, 파싱 실패). 원문 테이블에
+	// 넣는다(F10, schema/ddl/clickhouse/README.md §3 "원문 테이블"). 장비 칸이 없으므로 장비 칸 표는 비어 있다 — 레코드에
+	// 필드가 있으면 그 칸은 모르는 칸이라 dev_* Map에 들어가지 않는다(원문 레코드는 필드가 없다).
+	if raw, ok := tables[RawCategory]; ok {
+		out[0] = &moduleLayout{table: raw}
 	}
 	return out, nil
 }
