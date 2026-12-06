@@ -518,7 +518,7 @@ func recoverStream(lay layout, opts scanOptions, logger logWarner) (*streamRecov
 // 꼬리가 없거나 깨졌으면 그 세그먼트도 전체 스캔한다.
 func scanSegmentFile(info segmentInfo, opts scanOptions, isLast bool) (*segmentScan, error) {
 	// 세그먼트 경로는 layout이 base_offset(숫자)으로 만든다.
-	file, err := os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+	file, err := openFile(info.path, os.O_RDONLY, 0) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 열기 실패: %w", info.path, err)
 	}

@@ -49,7 +49,7 @@ type segmentFile struct {
 // 디렉터리 fsync까지 해야 전원 장애 후에도 파일이 보인다.
 func createSegment(path string, header format.SegmentHeader) (*segmentFile, error) {
 	// 경로는 layout이 base_offset(숫자)으로 만든다. 외부 입력이 경로가 되지 않는다.
-	file, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+	file, err := openFile(path, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 생성 실패: %w", path, err)
 	}
@@ -100,7 +100,7 @@ func createSegment(path string, header format.SegmentHeader) (*segmentFile, erro
 // 이어 쓰기 전에 ValidEnd부터 정렬된 다음 블록 자리까지를 0으로 덮어쓴다.
 // 거기 남은 쓰레기 바이트가 나중에 BLK1처럼 보이면 복구가 없는 블록을 읽는다.
 func openSegmentForAppend(path string, scan *segmentScan) (*segmentFile, error) {
-	file, err := os.OpenFile(path, os.O_RDWR, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+	file, err := openFile(path, os.O_RDWR, 0o640) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return nil, fmt.Errorf("세그먼트 %s 열기 실패: %w", path, err)
 	}

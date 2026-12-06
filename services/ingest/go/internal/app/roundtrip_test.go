@@ -14,6 +14,7 @@ package app
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -269,5 +270,61 @@ func TestUnregisteredToClickHouse(t *testing.T) {
 	}
 	if day := strings.TrimSpace(ch.query(t, "SELECT sum(event_count) FROM rollup_device_types_1d WHERE device_id = 0")); day != fmt.Sprint(n) {
 		t.Fatalf("장비 유형 일 요약의 미등록 건수 %s, 기대 %d", day, n)
+	}
+}
+
+// TestNewJournalSameDatabase: Journal을 지우고(재설치·디스크 교체) 같은 ClickHouse DB로 다시 받아도 새 로그가 **모두**
+// 저장되는지 본다(C7, store-writer.md §4.1·§4.7). 새 Journal의 offset은 0부터 다시 시작해 DB에 남은 옛 행과 겹친다 —
+// 세대 ID가 없을 때는 이 겹친 새 레코드가 "이미 넣음"으로 조용히 버려졌다(B4에서 실제로 겪음).
+func TestNewJournalSameDatabase(t *testing.T) {
+	ch := newCHClient(t)
+	ch.reset(t)
+	t.Setenv("CLIPS_TEST_CH_PASSWORD", ch.password)
+	settings := map[string]string{
+		"data.store.clickhouse.url":          ch.url,
+		"data.store.clickhouse.database":     chDatabase,
+		"data.store.clickhouse.user":         ch.user,
+		"data.store.clickhouse.password_env": "CLIPS_TEST_CH_PASSWORD",
+		"data.store.clickhouse.create_ddl":   filepath.Join(repoRoot(t), "schema", "ddl", "clickhouse", "create.sql"),
+	}
+	const n = 40
+	run := func(round string) string {
+		t.Helper()
+		// startAppFull은 부를 때마다 새 Journal 디렉터리(t.TempDir)를 쓴다 — 두 번째 부름이 "Journal을 지우고 새로 만든" 상황이다.
+		a := startAppFull(t, `{"id": "syslog-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0}`, settings, "[]")
+		conn, err := net.Dial("udp", a.Addr("syslog-udp").String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < n; i++ {
+			if _, err := fmt.Fprintf(conn, "<13>Dec  7 10:00:00 host app: %s line %d", round, i); err != nil {
+				t.Fatal(err)
+			}
+			time.Sleep(time.Millisecond) // 한 배치에 몰리지 않게 — 여러 배치·offset 경계를 만든다
+		}
+		_ = conn.Close()
+		waitForLong(t, "ClickHouse 저장("+round+")", 30*time.Second, func() bool {
+			m, _ := a.StoreMetrics()
+			return m.RecordsWritten+m.RecordsRejected >= n
+		})
+		m, _ := a.StoreMetrics()
+		if m.RecordsRejected != 0 {
+			t.Fatalf("%s: 거절 %d", round, m.RecordsRejected)
+		}
+		a.stopped = true
+		if err := a.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		return strings.TrimSpace(ch.query(t, "SELECT any(journal_generation) FROM log_raw WHERE position(raw, '"+round+" ') > 0"))
+	}
+	g1 := run("first")
+	g2 := run("second")
+	if len(g1) != 32 || len(g2) != 32 || g1 == g2 {
+		t.Fatalf("세대 %q, %q — 32자이고 서로 달라야 한다", g1, g2)
+	}
+	got := strings.TrimSpace(ch.query(t, "SELECT countIf(position(raw, 'first ') > 0), countIf(position(raw, 'second ') > 0), "+
+		"uniqExact(journal_generation, journal_offset) FROM log_raw FORMAT TSV"))
+	if got != fmt.Sprintf("%d\t%d\t%d", n, n, 2*n) {
+		t.Fatalf("첫 Journal·새 Journal·(세대, offset) 고유 = %q, 기대 %d·%d·%d — 새 Journal의 로그가 빠졌다", got, n, n, 2*n)
 	}
 }

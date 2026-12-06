@@ -46,6 +46,8 @@ public final class StorageLayout {
 
     /** 멱등 키(W2): 스트림 이름 컬럼. */
     public static final String STREAM_COLUMN = "journal_stream";
+    /** 멱등 키(W2): Journal 세대 ID 컬럼(C7, store-writer.md §4.1). 이 변경 전 행은 빈 값이다. */
+    public static final String GENERATION_COLUMN = "journal_generation";
     /** 멱등 키(W2): Journal offset 컬럼. */
     public static final String OFFSET_COLUMN = "journal_offset";
     /** {@code JournalRecord.schema_version}. */
@@ -213,6 +215,7 @@ public final class StorageLayout {
     private Table buildTable(String category, Map<String, FieldMeta> byName) {
         List<StoredColumn> columns = new ArrayList<>();
         columns.add(new StoredColumn(STREAM_COLUMN, "LowCardinality(String)", Source.JOURNAL_STREAM, 0, ""));
+        columns.add(new StoredColumn(GENERATION_COLUMN, "LowCardinality(String)", Source.JOURNAL_GENERATION, 0, ""));
         columns.add(new StoredColumn(OFFSET_COLUMN, "UInt64", Source.JOURNAL_OFFSET, 0, ""));
         for (FieldMeta field : FieldIds.MODEL_FIELDS) {
             if (field.inHeader()) {

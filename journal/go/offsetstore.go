@@ -25,7 +25,7 @@ type offsetStore struct {
 //
 // 파일이 없으면 (Head{}, false, nil)이다. 새 스트림이라는 뜻이고 오류가 아니다.
 func (s offsetStore) readHead() (format.Head, bool, error) {
-	raw, err := os.ReadFile(s.lay.headPath())
+	raw, err := readFile(s.lay.headPath())
 	if err != nil {
 		if errIsNotExist(err) {
 			return format.Head{}, false, nil
@@ -67,7 +67,7 @@ func (s offsetStore) readConsumer(consumer string) (format.ConsumerOffset, bool,
 	path := s.lay.offsetPath(consumer)
 	// consumer는 위에서 ValidateConsumerName을 통과했다(경로 문자 금지,
 	// segment-format.md §7). 그래서 외부 입력이 경로를 벗어나지 못한다.
-	raw, err := os.ReadFile(path) //nolint:gosec // 소비자 이름은 ValidateConsumerName으로 검증됨
+	raw, err := readFile(path) //nolint:gosec // 소비자 이름은 ValidateConsumerName으로 검증됨
 	if err != nil {
 		if errIsNotExist(err) {
 			return format.ConsumerOffset{}, false, nil

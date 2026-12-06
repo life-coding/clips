@@ -132,7 +132,14 @@ func NewRunner(jcfg journal.Config, writer StoreWriter, cfg RunnerConfig) (*Runn
 	if err != nil {
 		return nil, err
 	}
-	return newRunner(jcfg.Stream, reader, writer, info, cfg), nil
+	// 세대를 모르는 채로 저장소에 넘기지 않는다(segment-format.md §8.1). writer가 스트림을 연 뒤라면 늘 있다.
+	gen, err := reader.Generation()
+	if err != nil {
+		return nil, errors.Join(err, reader.Close())
+	}
+	r := newRunner(jcfg.Stream, reader, writer, info, cfg)
+	r.batch.generation = gen.String()
+	return r, nil
 }
 
 // newRunner는 열린 source로 런너를 만든다. 설정은 이미 검증됐다.

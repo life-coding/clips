@@ -20,6 +20,11 @@ public record StoredColumn(String name, String type, Source source, int fieldId,
     public enum Source {
         /** 멱등 키 앞부분: {@code RecordBatch.stream()}. */
         JOURNAL_STREAM,
+        /**
+         * 멱등 키 가운데: {@code RecordBatch.generation()} — Journal 스트림의 세대 ID(segment-format.md §8.1, C7).
+         * 이 변경 전 행은 빈 값이다(store-writer.md §4.8).
+         */
+        JOURNAL_GENERATION,
         /** 멱등 키 뒷부분: {@code StoredRecord.offset()}. */
         JOURNAL_OFFSET,
         /** {@code JournalRecord} 헤더 칸. {@code fieldId}가 그 공통 필드다. */

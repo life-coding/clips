@@ -46,7 +46,7 @@ func summaryFromIndex(info segmentInfo, index *segmentIndex, writeAlignBytes uin
 	if index == nil || len(index.entries) == 0 {
 		return segmentSummary{}, false
 	}
-	file, err := os.Open(info.path)
+	file, err := openFile(info.path, os.O_RDONLY, 0)
 	if err != nil {
 		return segmentSummary{}, false
 	}
@@ -567,7 +567,7 @@ func (w *StreamWriter) hasSpaceLocked(need int64) (ok bool, used, capacity int64
 // 파일을 읽을 수 없다 (segment-format.md §2.1).
 func copyFileAtomic(src, dst string) (int64, error) {
 	// src·dst는 layout이 base_offset(숫자)으로 만든 경로다.
-	in, err := os.Open(src) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+	in, err := openFile(src, os.O_RDONLY, 0) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		return 0, fmt.Errorf("%s 열기 실패: %w", src, err)
 	}
@@ -576,7 +576,7 @@ func copyFileAtomic(src, dst string) (int64, error) {
 	defer in.Close() //nolint:errcheck // 읽기 전용 핸들. 복사본의 지속성과 무관하다
 
 	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 같음
+	out, err := openFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o640) //nolint:gosec // 같음
 	if err != nil {
 		return 0, fmt.Errorf("임시 파일 %s 열기 실패: %w", tmp, err)
 	}

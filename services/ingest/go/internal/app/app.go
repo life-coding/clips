@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"runtime/debug"
 	"strings"
 	"sync"
 	"time"
@@ -332,7 +333,15 @@ func (a *App) startStore() error {
 	ctx, cancel := context.WithCancel(context.Background())
 	a.runner, a.storeCancel, a.storeDone = r, cancel, make(chan error, 1)
 	a.registry.Store.Enabled.Store(true)
-	go func() { a.storeDone <- r.Run(ctx) }()
+	go func() {
+		// 저장 소비자가 Stop 전에 멈추면 바로 남긴다 — 예전에는 Stop 때만 오류를 꺼내 봐서, 그사이 ClickHouse 저장이 조용히
+		// 멈춰 있었다(J11이 Windows에서 본 "조용한 종료"의 한 갈래). 수신·Journal은 계속 돈다.
+		err := safeRun(a.log, "store 소비자", func() error { return r.Run(ctx) })
+		if err != nil && ctx.Err() == nil {
+			a.log.Error("store 소비자가 멈췄다. 저장소(ClickHouse) 저장이 멈춘다 — Journal에는 계속 쌓인다", "err", err)
+		}
+		a.storeDone <- err
+	}()
 	a.goServe(func() error { a.syncStoreMetrics(ctx); return nil })
 	a.log.Info("store 소비자를 띄웠다", "writer", clickhouse.Name, "database", chCfg.Database)
 	return nil
@@ -371,7 +380,7 @@ func (a *App) goServe(fn func() error) {
 	a.serveWG.Add(1)
 	go func() {
 		defer a.serveWG.Done()
-		if err := fn(); err != nil {
+		if err := safeRun(a.log, "수신 고루틴", fn); err != nil {
 			a.log.Error("수신 고루틴이 오류로 끝났다", "err", err)
 			a.errMu.Lock()
 			a.errs = append(a.errs, err)
@@ -486,4 +495,16 @@ func (m liveModules) Module(id uint32) (clickhouse.ModuleShape, bool) {
 		return clickhouse.ModuleShape{Key: mod.Key, Category: string(mod.Category), Columns: cols}, true
 	}
 	return clickhouse.ModuleShape{}, false
+}
+
+// safeRun은 fn의 panic을 오류로 바꾸고 스택과 함께 로그에 남긴다. 고루틴 하나의 panic이 프로세스를 로그 없이(표준 오류의
+// 스택만 남기고) 끝내지 않게 한다 — 그 고루틴만 멈추고 Stop이 오류를 돌려준다.
+func safeRun(log *slog.Logger, what string, fn func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%s panic: %v", what, p)
+			log.Error("고루틴이 panic으로 멈췄다", "what", what, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		}
+	}()
+	return fn()
 }
