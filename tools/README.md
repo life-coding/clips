@@ -4,12 +4,13 @@ PoC의 측정 도구 (Go). 작업 문서: [docs/plan/tasks/B1.md](../docs/plan/t
 
 | 도구 | 내용 | 흐름 |
 |---|---|---|
-| [`loggen`](#loggen) | 스키마 기반 로그 생성·전송 | B |
+| [`loggen`](#loggen) | 스키마 기반 로그 생성·전송. `loggen serve`는 웹 화면이 있는 단독 도구([아래](#loggen-serve--웹-화면이-있는-단독-도구-b3)) | B |
 | [`logsink`](#logsink) | 수신·측정 (건수·EPS·유실·지연) | B |
 | [`bench`](#bench) | 선언형 시나리오 → JSON·Markdown 리포트 | B(골격), I |
 | `journal-cli` | Journal 세그먼트 조회 | **C** |
 
-**PoC 전용이다.** 운영 배포물이 아니다. 제어 API는 루프백에만 열리고 인증이 없다.
+**PoC 전용이다.** 운영 배포물이 아니다. B1의 제어 API(`--control-addr`)는 루프백에만 열리고 인증이 없다.
+`loggen serve`(B3)는 토큰·TLS·허용 대상을 갖춘 별도 API다.
 
 ## 빌드
 
@@ -218,6 +219,100 @@ loggen --proto udp --addr 127.0.0.1:5514 --duration 30s --progress 1s --json
 
 ---
 
+## loggen serve — 웹 화면이 있는 단독 도구 (B3)
+
+작업 문서: [docs/plan/tasks/B3.md](../docs/plan/tasks/B3.md). API: [`spec/openapi/loadgen.yaml`](../spec/openapi/loadgen.yaml).
+화면 소스: [`web/apps/loadgen-ui`](../web/apps/loadgen-ui).
+
+어플라이언스 시험용이다. 바이너리 하나(화면·내장 스키마 포함)를 옮겨 바로 띄운다. **Windows 네이티브 빌드는 없다** —
+WSL이나 Docker로 쓴다.
+
+### 설치·빌드
+
+```bash
+tools/loggen/build.sh                       # bin/loggen-linux-amd64, bin/loggen-linux-arm64 (화면·스키마 내장)
+ARCHS=amd64 SKIP_WEB=1 tools/loggen/build.sh
+
+docker build -f tools/loggen/Dockerfile -t loggen .   # distroless static nonroot, /data 볼륨
+docker run --rm -p 8090:8090 -v loggen-data:/data -e LOADGEN_TOKEN=... loggen \
+  serve --listen 0.0.0.0:8090 --data-dir /data --allow-target 10.0.0.0/24
+```
+
+`go build ./tools/loggen`(build.sh 없이)도 되지만 화면 대신 안내 페이지가 나오고 스키마는 디스크에서 찾는다.
+
+### 띄우기
+
+```bash
+loggen serve                                     # 127.0.0.1:8090, 루프백만
+loggen serve --listen 0.0.0.0:8090 \
+  --allow-target 10.0.0.0/24,ingest.lab:6514 \
+  --query-url https://server.lab:8443 --query-token-file ~/q.token
+```
+
+시작하면 표준오류에 한 번 찍는다(토큰은 로그로 찍지 않는다):
+
+```
+  화면 주소(토큰 포함, 이번에만 찍는다):
+    https://<이 기계의 주소>:8090/#token=…
+```
+
+| 항목 | 규칙 |
+|---|---|
+| 바인딩 | 기본 `127.0.0.1:8090`. 다른 PC에서 쓰려면 `--listen 0.0.0.0:8090` |
+| 토큰 | **모든 API 요청에 필요하다(루프백 포함, DNS 리바인딩 방지).** 시작할 때 만들어 한 번 찍거나 `--token-file`·`LOADGEN_TOKEN`. 주소의 `#token=`(조각 — 서버 기록에 안 남는다)으로 들어오면 화면이 sessionStorage로 옮기고 주소에서 지운다. 쿠키를 쓰지 않는다 |
+| TLS | 원격 수신은 **기본으로 켜진다.** 인증서가 없으면 자체 서명을 `<data-dir>/tls/`에 만들어 다음에도 다시 쓴다(브라우저 예외를 한 번만 승인). 시작할 때마다 SHA-256 지문을 찍는다. `--tls-cert/--tls-key`로 바꾸고, `--plain-http`로 끈다(경고) |
+| 허용 대상 | `--allow-target`(CIDR, 호스트, 호스트:포트, CIDR:포트). **없으면 루프백만.** 화면은 바꿀 수 없다. 이름은 실행 시작 때 한 번 풀고 그 주소로 연결한다. 저장 건수 대조의 질의 주소도 같은 목록으로 검사한다 |
+| 상한 | 요청 본문 1 MiB, 대상 16, 템플릿 구성 64, 단계 64, 템플릿 필드 256 |
+| 인증 실패 | 출발지마다 분당 10회를 넘으면 429 |
+| 데이터 디렉터리 | `--data-dir`(기본 `$XDG_CONFIG_HOME/loadgen`, 환경 변수 `LOADGEN_DATA_DIR`): `targets/`, `templates/`, `scenarios/`, `runs/`(최근 500개), `certs/`(대상 TLS CA), `tls/` |
+
+### 화면
+
+| 화면 | 하는 일 |
+|---|---|
+| 실행 | 시나리오 고르기·시작·정지, 1초마다 EPS(실측/목표)·누적·실패·밀림, 5분 추이, 대상별 연결 상태·재연결·재시도 버퍼, 템플릿별 수. 고정 속도면 실행 중 EPS 바꾸기 |
+| 시나리오 | 대상(저장한 것 또는 직접), 템플릿 비율, 속도(고정·**단계**·제한 없음), 끝 조건, 과거 구간, 옵션, 저장 건수 대조 설정. 점검(= `loggen run --dry-run`), 저장, 가져오기·내보내기 |
+| 템플릿 | 내장(log-schema.json, 읽기 전용 → 복제해서 고치기)과 사용자 템플릿. 형식 csv·leef·kv·json, syslog 헤더 5424·3164·없음, 필드별 생성기 13종, 미리보기(seed) |
+| 대상 | 저장한 대상, 허용 여부, 연결 점검(로그는 보내지 않는다) |
+| 이력 | 단계별 결과, 대상·템플릿별 수, **저장 건수 대조**, JSON·Markdown 리포트(bench와 같은 형식), 같은 설정으로 다시 실행 |
+
+### 시나리오 파일을 CLI로 — 화면과 같은 형식
+
+```bash
+loggen run --scenario steps.json --allow-target 10.0.0.0/24            # 끝나면 요약
+loggen run --scenario steps.json --dry-run                             # 점검만(화면의 "점검")
+loggen run --scenario steps.json --data-dir ~/.config/loadgen --json   # 저장한 대상·템플릿을 쓰고 기록을 남긴다
+```
+
+화면의 "내보내기"는 쓰는 사용자 템플릿까지 넣은 파일 하나를 준다. 예:
+
+```json
+{
+  "format_version": 1, "name": "5k → 10k → 20k", "seed": 42,
+  "targets": [{ "name": "ingest", "protocol": "tcp", "host": "10.0.0.5", "port": 5515, "source_ip": "10.0.0.20" }],
+  "mix": [{ "template": "builtin:traffic_allow", "weight": 3 }, { "template": "builtin:security_ips", "weight": 1 }],
+  "rate": { "mode": "steps", "steps": [
+    { "eps": 5000, "duration_seconds": 300 }, { "eps": 10000, "duration_seconds": 300 }, { "eps": 20000, "duration_seconds": 300 } ] },
+  "verify": { "enabled": true, "device_ids": [9001] }
+}
+```
+
+### 생성기
+
+`fixed`, `enum`(가중치), `int_range`(균등·Zipf), `float_range`, `sequence`(워커별), `ip`(CIDR·카디널리티·Zipf, 기본은 예약 대역),
+`port`, `timestamp`(이벤트 시각·구간·흔들림·레이아웃), `uuid`, `pattern`(`#` 숫자 `?` 소문자 `^` 대문자 `*` 영숫자 — **정규식 아님**),
+`charset`(+길이), `dictionary`(schema/dictionaries), `ref`(앞 필드 복사). 같은 `group`의 필드는 한 이벤트 안에서 같은 색인을 쓴다
+(출발지 IP와 국가가 맞게). 모든 템플릿은 시작 때 할당 없는 생성 계획으로 컴파일된다(0 allocs/op).
+
+### 저장 건수 대조
+
+실행이 끝난 뒤 제품 server의 `POST /api/v1/stats/query`로 저장 건수를 세어 보낸 수와 맞춘다. 실행은 **device_id + recv_time
+구간 + module_id**로 가려낸다. ingest는 장비를 송신 주소로 알아보므로, 대상의 `source_ip`를 ingest 장비 대장에 실행 전용
+device_id로 등록해 둔다(B3.md "어플라이언스 시험 안내"). 등록이 안 되어 셀 수 없으면 결과는 **`unverifiable`(셀 수 없음)이지
+`loss`가 아니다** — 화면이 등록 단계를 보여 준다.
+
+---
+
 ## logsink
 
 받아서 센다. loggen → logsink 왕복으로 **loggen 자체의 상한**을 먼저 잡는다.
@@ -345,6 +440,9 @@ go test -run '^$' -bench . -benchmem ./tools/internal/gen/
 | `internal/metrics`, `internal/report` | 카운터·분위수, 리포트 형식 |
 | `internal/cli`, `internal/safepath` | 두 도구가 함께 쓰는 설정 해석, 경로 검증 |
 | `internal/queryset` | Q1~Q12 목록, IR 예제 시간 옮기기, 질의 API 클라이언트 (I1) |
+| `internal/tmpl` | 로그 템플릿·생성기 모델과 할당 없는 생성 계획 컴파일러 (B3) |
+| `internal/scenario`, `internal/runctl` | 시나리오 형식·점검·계획, 실행 컨트롤러(대상 여럿·단계 부하·1초 표본·실행 기록) (B3) |
+| `internal/toolapi`, `internal/allow`, `internal/store`, `internal/library`, `internal/verify`, `internal/assets` | `loggen serve`의 API·보안, 허용 대상, 데이터 디렉터리, 내장 템플릿, 저장 건수 대조, 바이너리 내장 파일 (B3) |
 
 ## 아직 없는 것
 

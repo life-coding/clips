@@ -16,7 +16,13 @@ type StreamCounters struct {
 	reconnects      atomic.Int64
 	truncatedFrames atomic.Int64
 	failedEvents    atomic.Int64
+
+	// open은 지금 열려 있는 연결 수다(누적이 아닌 현재값). 대상별 연결 상태를 보이려고 둔다(B3).
+	open atomic.Int64
 }
+
+// Open은 지금 열려 있는 연결 수다. 스레드 안전하다.
+func (c *StreamCounters) Open() int64 { return c.open.Load() }
 
 // StreamStats는 StreamCounters의 한 시점 값이다.
 type StreamStats struct {

@@ -69,13 +69,13 @@ func TestPoCModuleFormats(t *testing.T) {
 		syslog     bool
 		fieldCount int
 	}{
-		"traffic_allow":   {"2101", FormatCSV, '`', true, 117},
-		"traffic_deny":    {"2102", FormatCSV, '`', true, 108},
-		"security_ips":    {"2201", FormatCSV, '`', true, 50},
-		"dpxIps":          {"3020", FormatCSV, '`', false, 54},
-		"Attack_Start":    {"3170", FormatCSV, '`', false, 14},
-		"Attack_End":      {"3171", FormatCSV, '`', false, 14},
-		"Aips_Event":      {"event", FormatLEEF2, '\t', false, 93},
+		"traffic_allow": {"2101", FormatCSV, '`', true, 117},
+		"traffic_deny":  {"2102", FormatCSV, '`', true, 108},
+		"security_ips":  {"2201", FormatCSV, '`', true, 50},
+		"dpxIps":        {"3020", FormatCSV, '`', false, 54},
+		"Attack_Start":  {"3170", FormatCSV, '`', false, 14},
+		"Attack_End":    {"3171", FormatCSV, '`', false, 14},
+		"Aips_Event":    {"event", FormatLEEF2, '\t', false, 93},
 	}
 	for key, w := range want {
 		m, err := reg.Module(key)

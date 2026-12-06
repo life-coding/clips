@@ -10,6 +10,7 @@ import (
 	"context"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/life-coding/clips/tools/internal/gen"
@@ -48,6 +49,23 @@ type Config struct {
 	// APIModules는 제어 API가 돌려줄 모듈 구성이다. Mix와 같은 내용이지만
 	// 숫자 코드로 표현한 것이다. 제어 API를 쓰지 않으면 비어 있어도 된다.
 	APIModules []opsapi.Module
+
+	// NewGenerator가 있으면 Mix·GenOptions 대신 이것으로 워커마다 생성기를 만든다(B3의 컴파일된
+	// 템플릿). stream은 워커의 난수 스트림 번호(StreamBase + 워커 번호)다.
+	NewGenerator func(stream uint64) LineGenerator
+	// Templates는 NewGenerator가 만드는 생성기의 템플릿 수다. 템플릿별 보낸 수를 이 길이로 센다.
+	Templates int
+	// StreamBase는 워커 난수 스트림 번호의 시작이다. 대상 여럿이 한 seed를 쓸 때 겹치지 않게 한다.
+	StreamBase uint64
+}
+
+// LineGenerator는 워커 하나가 독점하는 줄 생성기다. gen.Generator와 tmpl.Program이 맞춘다.
+//
+// Append는 할당하지 않아야 한다(AGENTS.md §5.6). Last는 마지막 Append가 고른 템플릿(모듈)의
+// 색인이다 — 워커가 템플릿별 보낸 수를 배치 끝에 한 번 반영하려고 쓴다.
+type LineGenerator interface {
+	Append(dst []byte, seq uint64, t time.Time) []byte
+	Last() int
 }
 
 // 기본값.
@@ -60,7 +78,7 @@ const (
 )
 
 func (c *Config) normalize() error {
-	if len(c.Mix) == 0 {
+	if len(c.Mix) == 0 && c.NewGenerator == nil {
 		return fmt.Errorf("생성할 모듈이 없다")
 	}
 	if c.BatchSize <= 0 {
@@ -115,7 +133,29 @@ type Runner struct {
 	stream send.StreamCounters
 	rate   metrics.Rate
 	seq    seqCounter
+
+	// modules는 템플릿(모듈)별 보낸 수다. Start가 만들고 워커가 배치마다 더한다. 실행 중에는
+	// 슬라이스를 바꾸지 않으므로(다음 Start 전까지) 읽는 쪽은 mu 아래에서 슬라이스만 잡으면 된다.
+	modules []atomic.Int64
 }
+
+// ModuleCounts는 템플릿별 보낸 수다(Config의 mix·템플릿 순서). 스레드 안전하다.
+func (r *Runner) ModuleCounts() []int64 {
+	r.mu.Lock()
+	mods := r.modules
+	r.mu.Unlock()
+	out := make([]int64, len(mods))
+	for i := range mods {
+		out[i] = mods[i].Load()
+	}
+	return out
+}
+
+// Delivery는 HTTP 응답 집계다(HTTP가 아니면 0). 스레드 안전하다.
+func (r *Runner) Delivery() *send.Delivery { return &r.delivery }
+
+// StreamCounters는 TCP·TLS 전송 집계다. 스레드 안전하다.
+func (r *Runner) StreamCounters() *send.StreamCounters { return &r.stream }
 
 // New는 멈춘 상태의 Runner를 만든다.
 func New() *Runner {
@@ -134,9 +174,14 @@ func (r *Runner) Start(ctx context.Context, cfg Config) error {
 	if err := cfg.normalize(); err != nil {
 		return fmt.Errorf("부하 설정: %w", err)
 	}
-	baseGen, err := gen.New(cfg.Mix, cfg.GenOptions)
-	if err != nil {
-		return err
+	newGen := cfg.NewGenerator
+	if newGen == nil {
+		baseGen, err := gen.New(cfg.Mix, cfg.GenOptions)
+		if err != nil {
+			return err
+		}
+		newGen = func(stream uint64) LineGenerator { return baseGen.Clone(stream) }
+		cfg.Templates = len(cfg.Mix)
 	}
 
 	r.mu.Lock()
@@ -177,6 +222,7 @@ func (r *Runner) Start(ctx context.Context, cfg Config) error {
 	r.counters.Reset()
 	r.rate.Reset()
 	r.seq.reset()
+	r.modules = make([]atomic.Int64, cfg.Templates)
 	r.targetEPS.set(cfg.TargetEPS, cfg.Unlimited)
 	r.mu.Unlock()
 
@@ -185,7 +231,7 @@ func (r *Runner) Start(ctx context.Context, cfg Config) error {
 		wg.Add(1)
 		w := &worker{
 			runner: r,
-			gen:    baseGen.Clone(uint64(i)),
+			gen:    newGen(cfg.StreamBase + uint64(i)),
 			sink:   sinks[i],
 			cfg:    cfg,
 		}

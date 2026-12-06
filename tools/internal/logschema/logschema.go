@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -120,6 +121,16 @@ type Registry struct {
 	modules map[string]*Module
 }
 
+// Modules는 모든 모듈을 키 순서로 돌려준다. 호출자는 고치지 않는다(내장 템플릿 목록, B3).
+func (r *Registry) Modules() []*Module {
+	out := make([]*Module, 0, len(r.modules))
+	for _, m := range r.modules {
+		out = append(out, m)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Key < out[j].Key })
+	return out
+}
+
 // PoCModules는 PoC 대상 7개 모듈의 키다 (docs/plan/tasks/A1.md, A8에서 TG 3개를 지웠다).
 //
 // 순서는 A1의 표와 같게 둔다. loggen의 기본 구성이 이 순서를 쓴다.
@@ -165,11 +176,17 @@ func Load(path string) (*Registry, error) {
 	if err != nil {
 		return nil, fmt.Errorf("log-schema %s 읽기: %w", abs, err)
 	}
+	return Parse(abs, b)
+}
+
+// Parse는 이미 읽은 log-schema.json 내용으로 Registry를 만든다. name은 표시용 출처다
+// (바이너리에 넣은 사본을 읽을 때, B3).
+func Parse(name string, b []byte) (*Registry, error) {
 	var raw map[string]rawModule
 	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, fmt.Errorf("log-schema 파싱: %w", err)
 	}
-	r := &Registry{Path: abs, modules: make(map[string]*Module, len(raw))}
+	r := &Registry{Path: name, modules: make(map[string]*Module, len(raw))}
 	for key, rm := range raw {
 		m, err := convert(key, rm)
 		if err != nil {

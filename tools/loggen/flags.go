@@ -5,10 +5,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"os"
 	"strings"
 	"time"
 
+	"github.com/life-coding/clips/tools/internal/assets"
 	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/ingestapi"
@@ -161,14 +163,25 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	return o, nil
 }
 
-// resolveSchemaPath는 --schema를 정하거나 상위 디렉터리에서 찾는다.
-func (o *options) resolveSchemaPath() (string, error) {
-	if o.schemaPath != "" {
-		return o.schemaPath, nil
+// loadRegistry는 원천 스키마를 읽는다. 순서: --schema → 바이너리에 넣은 사본(build.sh, B3) →
+// 상위 디렉터리의 schema/log-schema.json. 다른 기계에 바이너리만 옮겨도 그대로 돌게 하려는 순서다.
+func (o *options) loadRegistry() (*logschema.Registry, error) {
+	if o.schemaPath == "" && assets.HasSchema() {
+		raw, err := fs.ReadFile(assets.Schema(), "log-schema.json")
+		if err != nil {
+			return nil, fmt.Errorf("내장 log-schema: %w", err)
+		}
+		return logschema.Parse("embedded:log-schema.json", raw)
 	}
-	cwd, err := os.Getwd()
-	if err != nil {
-		return "", fmt.Errorf("작업 디렉터리를 알 수 없다: %w", err)
+	path := o.schemaPath
+	if path == "" {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return nil, fmt.Errorf("작업 디렉터리를 알 수 없다: %w", err)
+		}
+		if path, err = logschema.FindPath(cwd); err != nil {
+			return nil, err
+		}
 	}
-	return logschema.FindPath(cwd)
+	return logschema.Load(path)
 }

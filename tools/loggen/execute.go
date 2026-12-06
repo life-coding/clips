@@ -15,17 +15,12 @@ import (
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/ingestapi"
 	"github.com/life-coding/clips/tools/internal/loadgen"
-	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
 )
 
 // execute는 설정을 검증하고 부하를 돌린다.
 func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
-	schemaPath, err := o.resolveSchemaPath()
-	if err != nil {
-		return err
-	}
-	reg, err := logschema.Load(schemaPath)
+	reg, err := o.loadRegistry()
 	if err != nil {
 		return err
 	}

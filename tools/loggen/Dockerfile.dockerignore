@@ -1,0 +1,14 @@
+# BuildKit은 Dockerfile 옆의 <이름>.dockerignore를 쓴다(저장소 루트 .dockerignore를 만들지 않으려고 — 다른 흐름 담당).
+# 필요한 것만 보낸다. 특히 호스트의 node_modules(다른 OS용 바이너리)를 넣지 않는다.
+*
+!tools/
+!journal/go/
+!schema/log-schema.json
+!schema/dictionaries/
+!web/
+web/**/node_modules
+web/**/dist
+tools/internal/assets/ui/*
+!tools/internal/assets/ui/README.txt
+tools/internal/assets/schema/*
+!tools/internal/assets/schema/README.txt

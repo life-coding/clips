@@ -17,6 +17,9 @@ const udpWriteBufferBytes = 4 << 20
 type datagramSink struct {
 	conn *net.UDPConn
 	cfg  Config
+	// batch는 여러 데이터그램을 시스템 호출 하나로 보내는 길이다(리눅스 sendmmsg). 없으면 nil이고
+	// 데이터그램마다 write 하나로 보낸다.
+	batch *mmsgBatch
 }
 
 // openDatagram은 연결형 UDP 소켓을 연다.
@@ -25,6 +28,9 @@ type datagramSink struct {
 func openDatagram(ctx context.Context, cfg Config) (Sink, error) {
 	var d net.Dialer
 	d.Timeout = cfg.Timeout
+	if ip := net.ParseIP(cfg.LocalAddr); ip != nil {
+		d.LocalAddr = &net.UDPAddr{IP: ip}
+	}
 	c, err := d.DialContext(ctx, "udp", cfg.address())
 	if err != nil {
 		return nil, fmt.Errorf("UDP %s 연결: %w", cfg.address(), err)
@@ -41,7 +47,7 @@ func openDatagram(ctx context.Context, cfg Config) (Sink, error) {
 		// 계속한다. 상한에 걸리면 ENOBUFS가 send_errors_total로 보인다.
 		_ = err
 	}
-	return &datagramSink{conn: conn, cfg: cfg}, nil
+	return &datagramSink{conn: conn, cfg: cfg, batch: newMMsgBatch(conn)}, nil
 }
 
 // SendBatch는 프레임마다 데이터그램 하나를 보낸다.
@@ -50,6 +56,16 @@ func openDatagram(ctx context.Context, cfg Config) (Sink, error) {
 // (RFC 5426 §3.1). 커널 버퍼가 차서 나는 ENOBUFS는 재시도하지 않고 오류로
 // 센다 — 그 수가 곧 생성기의 상한이다.
 func (s *datagramSink) SendBatch(ctx context.Context, frames [][]byte) (int, int64, error) {
+	if s.batch != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, 0, err
+		}
+		sent, total, err := s.batch.send(frames)
+		if err != nil {
+			return sent, total, fmt.Errorf("UDP 쓰기(sendmmsg): %w", err)
+		}
+		return sent, total, nil
+	}
 	sent, total := 0, int64(0)
 	for _, f := range frames {
 		if err := ctx.Err(); err != nil {

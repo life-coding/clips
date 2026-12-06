@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"io"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -83,6 +84,8 @@ type httpSink struct {
 	rng   *rand.Rand
 
 	closed bool
+	// reported는 Delivery.pendingBytes에 마지막으로 반영한 pending 길이다.
+	reported int
 }
 
 func openHTTP(cfg Config) (Sink, error) {
@@ -125,7 +128,12 @@ func openHTTP(cfg Config) (Sink, error) {
 		return nil, fmt.Errorf("재시도 버퍼 %d바이트가 줄 하나의 상한 %d바이트보다 작다", retryCap, lineLimit+1)
 	}
 
+	dialer := &net.Dialer{Timeout: cfg.Timeout, KeepAlive: 30 * time.Second}
+	if ip := net.ParseIP(cfg.LocalAddr); ip != nil {
+		dialer.LocalAddr = &net.TCPAddr{IP: ip}
+	}
 	tr := &http.Transport{
+		DialContext:         dialer.DialContext,
 		MaxIdleConnsPerHost: 1, // Sink 하나는 goroutine 하나 전용이다
 		ForceAttemptHTTP2:   true,
 		// 우리가 gzip으로 보낼 뿐 응답 압축을 요청할 이유가 없다.
@@ -186,10 +194,19 @@ func gzipOverhead(limit int) int { return limit/1000 + 1<<10 }
 // 계속 로그를 만들고, 버퍼가 차면 버린 수를 센다 (ingest.yaml 재시도 규칙 1).
 func (s *httpSink) SendBatch(ctx context.Context, frames [][]byte) (int, int64, error) {
 	s.enqueue(frames)
+	defer s.reportPending()
 	if time.Now().Before(s.retryAt) {
 		return 0, 0, nil
 	}
 	return s.flush(ctx)
+}
+
+// reportPending은 재시도 버퍼 크기의 변화를 Delivery의 현재값에 더한다(여러 Sink가 함께 쓴다).
+func (s *httpSink) reportPending() {
+	if d := len(s.pending) - s.reported; d != 0 {
+		s.delivery.pendingBytes.Add(int64(d))
+		s.reported = len(s.pending)
+	}
 }
 
 // enqueue는 frames를 NDJSON 줄로 인코딩해 pending 뒤에 붙인다.
@@ -360,7 +377,9 @@ func (s *httpSink) post(ctx context.Context, lines, size int) (postOutcome, erro
 	}
 	req.ContentLength = int64(len(body))
 
+	started := time.Now()
 	resp, err := s.client.Do(req)
+	s.delivery.observeLatency(time.Since(started))
 	if err != nil {
 		return postOutcome{}, fmt.Errorf("HTTP %s: %w", s.url, err)
 	}
@@ -487,9 +506,11 @@ func (s *httpSink) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	_, _, err := s.Flush(ctx)
+	s.reportPending()
 	if n := len(s.ends); n > 0 {
 		s.delivery.unsentAtClose.Add(int64(n))
 		s.pending, s.ends = s.pending[:0], s.ends[:0]
+		s.reportPending()
 		return fmt.Errorf("HTTP %s: 종료할 때까지 %d줄을 보내지 못했다 (대기 %s)", s.url, n, timeout)
 	}
 	return err
