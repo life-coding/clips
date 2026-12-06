@@ -59,6 +59,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [B3](B3.md) | loggen 단독 도구화: 웹 화면(원격·토큰·허용 대상), 단계 부하, 템플릿 편집·새 로그 유형, 시나리오(CLI 공용), 저장 건수 대조 | B. tools | 검토 중 (문서 #119·spec #118·구현) | #118 #119 |
 | [A9](A9.md) | 제조사 표기 Clips로 변경, OCSF `action` 대응표·확장 이름(`secdev`) 확정, 사용자 정의 장비 유형 ID 규칙 확정 | A. schema (+spec) | 검토 중 | #123 #124 |
 | [A10](A10.md) | 파서 정의에 표준 로그 형식 전부: syslog 봉투(RFC 3164·5424) + CSV(RFC 4180)·LEEF 1.0/2.0·CEF·key=value·JSON 본문, Go·Java 같은 결과(ADR-0011 미결정 10) | A. schema (+D·E 파서, spec) | 검토 중 | #122 #125 |
+| [H8](H8.md) | `GET /api/v1/logs/device-types` 구현: 일 단위 요약·장비 유형 사전으로 로그가 있는 유형만, ClickHouse 롤업 선택 동률 규칙 | H. server-query | 검토 중 | – |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 

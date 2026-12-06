@@ -367,21 +367,8 @@ public final class ClickHouseEngine implements QueryEngine {
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
         Aggregation aggregation = query.aggregation();
-        List<String> dimensions = switch (aggregation) {
-            case Aggregation.Count ignored -> List.of();
-            case Aggregation.DistinctCount ignored -> List.of();
-            case Aggregation.TopN topN -> List.of(topN.field());
-            case Aggregation.TimeSeries ts -> ts.groupBy();
-            case Aggregation.GroupBy gb -> gb.fields();
-        };
-        List<Metric> metrics = switch (aggregation) {
-            case Aggregation.Count ignored -> List.of(Metric.count());
-            case Aggregation.DistinctCount dc -> List.of(new Metric(MetricOp.DISTINCT_COUNT, Optional.of(dc.field()),
-                    Optional.empty(), dc.approximate()));
-            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
-            case Aggregation.TimeSeries ts -> ts.metrics();
-            case Aggregation.GroupBy gb -> gb.metrics();
-        };
+        List<String> dimensions = dimensionsOf(aggregation);
+        List<Metric> metrics = metricsOf(aggregation);
         Optional<StorageLayout.Rollup> rollup = chooseRollup(query, dimensions, metrics);
         SqlParams params = new SqlParams();
         Source source = rollup.isPresent()
@@ -662,12 +649,49 @@ public final class ClickHouseEngine implements QueryEngine {
         };
     }
 
+    private static List<String> dimensionsOf(Aggregation aggregation) {
+        return switch (aggregation) {
+            case Aggregation.Count ignored -> List.of();
+            case Aggregation.DistinctCount ignored -> List.of();
+            case Aggregation.TopN topN -> List.of(topN.field());
+            case Aggregation.TimeSeries ts -> ts.groupBy();
+            case Aggregation.GroupBy gb -> gb.fields();
+        };
+    }
+
+    private static List<Metric> metricsOf(Aggregation aggregation) {
+        return switch (aggregation) {
+            case Aggregation.Count ignored -> List.of(Metric.count());
+            case Aggregation.DistinctCount dc -> List.of(new Metric(MetricOp.DISTINCT_COUNT, Optional.of(dc.field()),
+                    Optional.empty(), dc.approximate()));
+            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
+            case Aggregation.TimeSeries ts -> ts.metrics();
+            case Aggregation.GroupBy gb -> gb.metrics();
+        };
+    }
+
+    /**
+     * 이 집계에 쓸 롤업 테이블 이름. 저장소에 묻지 않는다.
+     *
+     * <p>테스트 전용 창이다: {@code AggregationOutcome}은 간격만 알리고 테이블은 알리지 않아서, "어느 요약 표로
+     * 답하는가"(H8)를 ClickHouse 없이 확인하려면 선택 결과를 직접 봐야 한다.
+     */
+    Optional<String> rollupTableFor(AggregationQuery query) {
+        return chooseRollup(query, dimensionsOf(query.aggregation()), metricsOf(query.aggregation()))
+                .map(StorageLayout.Rollup::name);
+    }
+
     /**
      * 롤업을 쓸 수 있으면 고른다(Q3: 엔진이 고르고 {@code from_rollup}으로 알린다). 큰 간격부터 본다.
      *
      * <p>조건: 시간 축이 event_time, 시간 범위가 간격에 맞춰져 있음, 시계열 간격이 롤업 간격의 배수, 필터·차원이 모두 롤업
      * 차원, 합계는 그 필드의 {@code sum_} 컬럼, 고유값 개수는 근사 허용 + {@code distinct_} 컬럼, 원천이 한정된 롤업은
      * 필터가 category를 그 원천으로 좁힘.
+     *
+     * <p>같은 간격·같은 원천 수의 후보가 여럿 답할 수 있으면 <b>키 열이 적은 롤업</b>을 고른다. 키가 적을수록 행이 적고
+     * 결과는 같다(같은 원천의 count·sum을 더 거칠게 묶었을 뿐이다). 장비 유형 질의(H8: device_type·device_id로 묶은
+     * count)가 {@code rollup_stats_1d}가 아니라 작은 {@code rollup_device_types_1d}로 가는 것이 이 규칙이다.
+     * 키가 같으면 선언 순서(정렬이 안정적이다)다.
      */
     private Optional<StorageLayout.Rollup> chooseRollup(AggregationQuery query, List<String> dimensions,
             List<Metric> metrics) {
@@ -680,7 +704,7 @@ public final class ClickHouseEngine implements QueryEngine {
         Set<String> categories = categoryConstraint(query.filter());
         List<StorageLayout.Rollup> candidates = new ArrayList<>(layout.rollups());
         candidates.sort(Comparator.comparingLong((StorageLayout.Rollup r) -> intervalMicros(r.interval())).reversed()
-                .thenComparingInt(r -> r.sources().size()));
+                .thenComparingInt(r -> r.sources().size()).thenComparingInt(r -> r.keyColumns().size()));
         for (StorageLayout.Rollup rollup : candidates) {
             long iv = intervalMicros(rollup.interval());
             long from = micros(range.from());
