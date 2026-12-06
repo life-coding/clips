@@ -18,9 +18,9 @@
  * 사용자가 "이전 테마가 더 낫다"고 해 J4/J6의 다크 기본 관제 톤으로 되돌렸다. J8 조각에 필요한 새 토큰
  * (`--surface-nav`·`--surface-hover`·`--surface-input`·`--shadow-flyout`·페이지 틀 치수)은 J4 값에서 끌어왔다.
  *
- * J10(2026-12-06, 사용자 결정): 셸 스타일 개편. 메인 색을 인디고 블루(#5659eb, 사용자 제공 참고 화면에서 뽑음)로 바꾸고
- * 다크를 짙은 회색 계열(바탕 #2b2b2b, 패널 #333333, 테두리 #404040, 순검정 없음)로 바꿨다. 채운 면(브랜드 막대·주 단추)은 --brand,
- * 글자·아이콘·링크 강조는 --accent(라이트 #5659eb, 다크는 밝힌 #a3a6f8)로 나눴다. 대비는 docs/plan/tasks/J10.md "셸 스타일"에 적었다.
+ * J10(2026-12-06, 사용자 결정): 셸 스타일 개편. 메인 색은 짙은 남색 #283b59(사용자 제공 참고 화면의 상단 바에서 뽑음, 상단 바 바탕),
+ * 다크는 짙은 회색 계열(바탕 #2b2b2b, 패널 #333333, 테두리 #404040, 순검정 없음). 주 단추 채움은 --brand(라이트 #283b59, 다크 #3c5a8c),
+ * 글자·아이콘·링크 강조는 --accent(라이트 #2f4a75, 다크는 밝힌 #8fb0e3)로 나눴다. 대비는 docs/plan/tasks/J10.md "셸 스타일"에 적었다.
  * 본문 글자 크기·밀도 토큰은 그대로다.
  *
  * 다크가 기본이다(벽 모니터용). 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른
@@ -53,27 +53,33 @@
   --border-strong: rgba(22, 26, 34, 0.18);
 
   /* 강조색 (하나만. 버튼·선택·포커스·링크에만 쓴다) */
-  --accent: #5659eb;
-  --accent-hover: #4a4de0;
-  --accent-soft: #eef0ff;
+  --accent: #2f4a75;
+  --accent-hover: #283b59;
+  --accent-soft: #e8edf5;
   --accent-contrast: #ffffff;
-  --focus-ring: #5659eb;
+  --focus-ring: #2f4a75;
 
-  /* J10 셸 스타일: 메인 색(사용자 제공 참고 화면의 인디고 블루에서 뽑음). 채운 면(브랜드 막대·주 단추)에만 쓰고,
-     글자·아이콘·링크의 강조는 --accent(모드마다 대비를 맞춘 값)를 쓴다. 흰 글자 대비 5.22:1. */
-  --brand: #5659eb;
-  --brand-hover: #4a4de0;
+  /* J10 셸(2차, 2026-12-06): 메인 색 = 짙은 남색 #283b59(사용자 제공 참고 화면의 상단 바에서 뽑음). 상단 바 바탕이고
+     라이트에서는 주 단추 채움도 이 색이다(흰 글자 11.29:1). 글자·아이콘·링크 강조는 같은 색상에서 조금 밝힌 --accent(#2f4a75). */
+  --brand: #283b59;
+  --brand-hover: #1c2e4b;
   --brand-contrast: #ffffff;
-  /* 셸 표면: 상단 바·좌측 메뉴(라이트 = 흰 바탕 + 오른쪽 옅은 테두리). */
-  --gnb-bg: #ffffff;
+  /* 상단 바: 고른 대메뉴는 한 단계 짙게, 글자는 옅은 남회색(#c9d3e3 on #283b59 = 7.48:1), 고른 것은 흰색. */
+  --gnb-selected-bg: #1c2e4b;
+  --gnb-fg: #c9d3e3;
+  --gnb-fg-active: #ffffff;
+  /* 상단 바 아래 막대(≡ · 경로 · 화면 도구). 라이트는 밝은 회색. */
+  --subbar-bg: #f4f5f7;
+  /* 셸 표면: 좌측 메뉴(라이트 = 흰 바탕 + 오른쪽 옅은 테두리). */
+  --gnb-bg: #283b59;
   --sidebar-bg: #ffffff;
   --sidebar-border: rgba(22, 26, 34, 0.09);
-  /* 고른 메뉴: 메인 색 옅은 바탕 + 메인 색 글자(#5659eb on #eef0ff = 4.61:1). */
-  --nav-selected-bg: #eef0ff;
-  --nav-selected-fg: #5659eb;
+  /* 고른 메뉴: 메인 색 옅은 틴트 바탕 + 밝힌 메인 색 글자(#2f4a75 on #e8edf5 = 7.58:1). */
+  --nav-selected-bg: #e8edf5;
+  --nav-selected-fg: #2f4a75;
 
   /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다. 계열 1 = 강조색) */
-  --series-1: #5659eb;
+  --series-1: #3c5a8c;
   --series-2: #d4622f;
   --series-3: #13906a;
   --series-4: #c58b0b;
@@ -149,7 +155,7 @@
   --nav-icon-size: 18px;
   --nav-label-size: 14px;
   /* J8 페이지 틀: 페이지 머리말·검색 탭 줄의 높이, 검색 필드 목록·플라이아웃 폭. */
-  --pagehead-height: 0px;
+  --pagehead-height: 40px;
   --tabbar-height: 32px;
   --fieldlist-width: 264px;
   --flyout-width: 560px;
@@ -183,12 +189,12 @@
     --axis-line: #4a4a4a;
     --border-hairline: #404040;
     --border-strong: #555555;
-    --accent: #a3a6f8;
-    --accent-hover: #b8bafa;
-    --accent-soft: rgba(86, 89, 235, 0.2);
-    --accent-contrast: #1b1c33;
-    --focus-ring: #a3a6f8;
-    --series-1: #8b8ef5;
+    --accent: #8fb0e3;
+    --accent-hover: #a9c3ea;
+    --accent-soft: rgba(143, 176, 227, 0.16);
+    --accent-contrast: #14203a;
+    --focus-ring: #8fb0e3;
+    --series-1: #7fa3dc;
     --series-2: #df8a5a;
     --series-3: #45b48c;
     --series-4: #d2ad4a;
@@ -200,16 +206,21 @@
   --status-critical-border: rgba(239, 118, 118, 0.45);
     --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
-    /* J10 셸(다크): 참고 화면처럼 짙은 회색 계열(순검정 없음). 상단 바는 본문보다 한 단계 밝게, 좌측 메뉴는 한 단계 짙게. */
-    --brand: #5659eb;
-    --brand-hover: #4a4de0;
+    /* J10 셸(다크): 바탕은 짙은 회색 계열(순검정 없음), 상단 바는 라이트와 같은 남색 #283b59. 주 단추는 남색보다 밝은 같은 계열
+       #3c5a8c(흰 글자 6.92:1), 강조 글자·링크·고른 메뉴는 같은 색상에서 밝힌 #8fb0e3(#333 위 5.71:1). */
+    --brand: #3c5a8c;
+    --brand-hover: #2f4a75;
     --brand-contrast: #ffffff;
-    --gnb-bg: #303030;
+    --gnb-selected-bg: #1c2e4b;
+    --gnb-fg: #c9d3e3;
+    --gnb-fg-active: #ffffff;
+    --subbar-bg: #303030;
+    --gnb-bg: #283b59;
     --sidebar-bg: #232323;
     --sidebar-border: #383838;
-    /* 메인 색 18% 투명 바탕 + 밝힌 메인 색 글자(#a3a6f8, 대비 5.9:1). */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* 밝힌 메인 색 16% 바탕 + 밝힌 메인 색 글자(#8fb0e3, 좌측 메뉴 위에서 5.18:1). */
+    --nav-selected-bg: rgba(143, 176, 227, 0.16);
+    --nav-selected-fg: #8fb0e3;
   }
 }
 
@@ -229,12 +240,12 @@
   --axis-line: #4a4a4a;
   --border-hairline: #404040;
   --border-strong: #555555;
-  --accent: #a3a6f8;
-  --accent-hover: #b8bafa;
-  --accent-soft: rgba(86, 89, 235, 0.2);
-  --accent-contrast: #1b1c33;
-  --focus-ring: #a3a6f8;
-  --series-1: #8b8ef5;
+  --accent: #8fb0e3;
+  --accent-hover: #a9c3ea;
+  --accent-soft: rgba(143, 176, 227, 0.16);
+  --accent-contrast: #14203a;
+  --focus-ring: #8fb0e3;
+  --series-1: #7fa3dc;
   --series-2: #df8a5a;
   --series-3: #45b48c;
   --series-4: #d2ad4a;
@@ -246,16 +257,21 @@
   --status-critical-border: rgba(239, 118, 118, 0.45);
   --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
-    /* J10 셸(다크): 참고 화면처럼 짙은 회색 계열(순검정 없음). 상단 바는 본문보다 한 단계 밝게, 좌측 메뉴는 한 단계 짙게. */
-    --brand: #5659eb;
-    --brand-hover: #4a4de0;
+    /* J10 셸(다크): 바탕은 짙은 회색 계열(순검정 없음), 상단 바는 라이트와 같은 남색 #283b59. 주 단추는 남색보다 밝은 같은 계열
+       #3c5a8c(흰 글자 6.92:1), 강조 글자·링크·고른 메뉴는 같은 색상에서 밝힌 #8fb0e3(#333 위 5.71:1). */
+    --brand: #3c5a8c;
+    --brand-hover: #2f4a75;
     --brand-contrast: #ffffff;
-    --gnb-bg: #303030;
+    --gnb-selected-bg: #1c2e4b;
+    --gnb-fg: #c9d3e3;
+    --gnb-fg-active: #ffffff;
+    --subbar-bg: #303030;
+    --gnb-bg: #283b59;
     --sidebar-bg: #232323;
     --sidebar-border: #383838;
-    /* 메인 색 18% 투명 바탕 + 밝힌 메인 색 글자(#a3a6f8, 대비 5.9:1). */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* 밝힌 메인 색 16% 바탕 + 밝힌 메인 색 글자(#8fb0e3, 좌측 메뉴 위에서 5.18:1). */
+    --nav-selected-bg: rgba(143, 176, 227, 0.16);
+    --nav-selected-fg: #8fb0e3;
 }
 
 * {
@@ -675,7 +691,7 @@ a {
   justify-content: center;
   gap: var(--space-1);
   min-height: var(--control-height);
-  /* 주 단추는 메인 색 채움 + 흰 글자(두 모드 같은 값, 5.22:1). 강조 글자색(--accent)과 따로 둔다 — 다크의 --accent는 밝힌 색이라 채움에 쓰면 흰 글자가 안 읽힌다. */
+  /* 주 단추는 메인 색 계열 채움 + 흰 글자(라이트 11.29:1, 다크 6.92:1). 강조 글자색(--accent)과 따로 둔다 — 다크의 --accent는 밝힌 색이라 채움에 쓰면 흰 글자가 안 읽힌다. */
   background: var(--brand);
   color: var(--brand-contrast);
   border: 1px solid transparent;

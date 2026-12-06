@@ -1,19 +1,15 @@
 /**
- * 좌측 메뉴(LNB, J6). 접으면 아이콘만 남는 레일이 된다.
+ * 좌측 메뉴(LNB, J6 → J10 셸 스타일 2차): **고른 대메뉴의 하위 메뉴만** 보인다(섹션 제목 + 묶음 제목 + 항목).
+ * 대메뉴 이동은 상단 바가 한다. 아래 막대의 ≡ 단추로 **완전히 닫힌다**(폭 0, 본문이 넓어진다).
  *
- * 규칙(모든 섹션에서 같다, 근거: docs/plan/tasks/J6.md "좌측 메뉴 규칙"): 섹션 전체를 아이콘과 함께 늘어놓고,
- * 지금 섹션에 2단계가 있으면 그 화면들을 바로 아래에 펼친다. 2단계가 없는 섹션은 섹션 항목이 곧 화면 링크다.
- * 대메뉴 안의 묶음(System › Ingestion, J10)은 누를 수 없는 작은 제목과 그 아래 목록으로 그린다. 바깥 도구는 새 탭으로 연다.
+ * 고른 화면은 메인 색 옅은 바탕 + 메인 색 글자·아이콘 + 메뉴 왼쪽 끝 3px 막대로 알린다(색만으로 알리지 않게 굵기도 함께).
+ * 하위 화면이 하나뿐인 대메뉴(Dashboard·Report 등)도 메뉴를 그대로 두고 항목 하나만 보인다 — 열고 닫을 때 본문 폭이 화면마다 바뀌지 않게.
  *
- * J10 셸 스타일: 맨 위 브랜드 막대(메인 색 채움, 흰 표식 + 제품명, 상단 바와 같은 높이)와 그 오른쪽 끝의 접기 단추.
- * 설정(System)은 일하는 메뉴와 가는 선으로 나눈다. 고른 화면은 메인 색 옅은 바탕 + 메인 색 글자·아이콘 + 메뉴 왼쪽 끝 3px 막대.
- *
- * 접힘 상태는 저장해서 다시 열어도 유지한다. `[` 키로도 접고 편다(입력 중에는 듣지 않는다).
- * 접힌 레일에서도 글자는 화면에서만 숨기고 접근성 이름으로 남긴다. 이름은 hover·포커스 때 툴팁으로 보인다.
+ * 열림 상태는 저장해서 다시 열어도 유지한다. `[` 키로도 열고 닫는다(입력 중에는 듣지 않는다).
  */
 import { useCallback, useEffect, useState } from 'react';
 import { Icon } from '@web/design-system';
-import { hasSubmenu, navBlocks, sectionPath, type NavScreen, type NavSection } from './nav.ts';
+import { navBlocks, type NavScreen, type NavSection } from './nav.ts';
 import { preferenceStorage } from './storage.ts';
 
 export const NAV_COLLAPSED_KEY = 'console.nav.collapsed';
@@ -67,87 +63,51 @@ export function routeClick(
 }
 
 export interface SideNavProps {
-  readonly sections: readonly NavSection[];
+  /** 좌측 메뉴 요소의 id. ≡ 단추가 `aria-controls`로 가리킨다. */
+  readonly id: string;
   readonly currentSection: NavSection | null;
   readonly current: string;
   readonly onNavigate: (path: string) => void;
-  readonly collapse: NavCollapse;
-  /** 레일 아래쪽에 작게 적는 API 주소. 접히면 숨긴다. */
+  /** 닫혔는가. 닫히면 그리지 않는다(폭 0). */
+  readonly collapsed: boolean;
+  /** 메뉴 아래쪽에 작게 적는 API 주소. */
   readonly target: string;
-  /** 브랜드 막대의 제품 이름. */
-  readonly product: string;
 }
 
-/** 이 대메뉴 앞에 가는 구분선을 둔다: 일하는 메뉴(보기·찾기·지켜보기)와 설정(System)을 나눈다. */
-const DIVIDER_BEFORE = new Set(['system']);
-
-export function SideNav({ sections, currentSection, current, onNavigate, collapse, target, product }: SideNavProps) {
-  const toggleLabel = collapse.collapsed ? '메뉴 펼치기' : '메뉴 접기';
+export function SideNav({ id, currentSection, current, onNavigate, collapsed, target }: SideNavProps) {
+  // 닫힌 메뉴는 DOM에서도 숨긴다(hidden) — 탭 키가 보이지 않는 링크로 가지 않게. 폭은 shell.css가 0으로 접는다.
   return (
-    <aside className="shell__side">
-      <div className="shell__brandbar">
-        <span className="shell__brandmark" aria-hidden="true" />
-        <span className="shell__brandname">{product}</span>
-        <button
-          type="button"
-          className="shell__iconbutton shell__collapse"
-          aria-label={toggleLabel}
-          aria-expanded={!collapse.collapsed}
-          title={`${toggleLabel} ( ${TOGGLE_KEY} )`}
-          onClick={collapse.toggle}
-        >
-          <Icon name={collapse.collapsed ? 'panel-left-open' : 'panel-left-close'} />
-        </button>
-      </div>
-      <nav aria-label="화면 메뉴" className="shell__lnb">
-        <ul className="shell__lnblist">
-          {sections.map((section) => {
-            const path = sectionPath(section);
-            if (path === null) return null;
-            const active = section.id === currentSection?.id;
-            const submenu = hasSubmenu(section);
-            return (
-              <li key={section.id} className={DIVIDER_BEFORE.has(section.id) ? 'shell__lnbdivided' : undefined}>
-                <a
-                  href={`#${path}`}
-                  className={active ? 'shell__lnbitem shell__lnbitem--active' : 'shell__lnbitem'}
-                  data-label={section.label}
-                  // 2단계가 없는 섹션은 이 링크가 곧 화면이다. 2단계가 있으면 화면은 아래 하위 항목이 알린다.
-                  aria-current={!submenu && path === current ? 'page' : undefined}
-                  onClick={(event) => routeClick(event, path, onNavigate)}
-                >
-                  <Icon name={section.icon} />
-                  <span className="shell__lnbtext">{section.label}</span>
-                </a>
-                {submenu && active && (
-                  <ul className="shell__lnbsub" aria-label={`${section.label} 화면`}>
-                    {navBlocks(section).map((block) =>
-                      block.kind === 'screen' ? (
-                        <li key={block.screen.path}>
-                          <ScreenLink screen={block.screen} current={current} onNavigate={onNavigate} />
-                        </li>
-                      ) : (
-                        <li key={`group:${block.label}`} className="shell__lnbgroup">
-                          <span className="shell__lnbgrouplabel" aria-hidden="true">
-                            {block.label}
-                          </span>
-                          <ul className="shell__lnbsub shell__lnbsub--group" aria-label={block.label}>
-                            {block.screens.map((screen) => (
-                              <li key={screen.path}>
-                                <ScreenLink screen={screen} current={current} onNavigate={onNavigate} />
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
-                      ),
-                    )}
+    <aside className="shell__side" id={id} hidden={collapsed}>
+      {currentSection !== null && (
+        <nav aria-label="화면 메뉴" className="shell__lnb">
+          <div className="shell__lnbhead">
+            <Icon name={currentSection.icon} />
+            <span>{currentSection.label}</span>
+          </div>
+          <ul className="shell__lnblist" aria-label={`${currentSection.label} 화면`}>
+            {navBlocks(currentSection).map((block) =>
+              block.kind === 'screen' ? (
+                <li key={block.screen.path}>
+                  <ScreenLink screen={block.screen} current={current} onNavigate={onNavigate} />
+                </li>
+              ) : (
+                <li key={`group:${block.label}`} className="shell__lnbgroup">
+                  <span className="shell__lnbgrouplabel" aria-hidden="true">
+                    {block.label}
+                  </span>
+                  <ul className="shell__lnbsub" aria-label={block.label}>
+                    {block.screens.map((screen) => (
+                      <li key={screen.path}>
+                        <ScreenLink screen={screen} current={current} onNavigate={onNavigate} />
+                      </li>
+                    ))}
                   </ul>
-                )}
-              </li>
-            );
-          })}
-        </ul>
-      </nav>
+                </li>
+              ),
+            )}
+          </ul>
+        </nav>
+      )}
       <div className="shell__sidefoot">
         <span className="shell__target" title="api-client/config.ts의 VITE_API_BASE_URL">
           API: {target}
@@ -174,7 +134,7 @@ function ScreenLink({
         href={screen.externalUrl}
         target="_blank"
         rel="noopener noreferrer"
-        className="shell__lnbitem shell__lnbitem--sub"
+        className="shell__lnbitem"
         data-label={`${screen.label} (새 탭)`}
       >
         <Icon name={screen.icon} />
@@ -189,7 +149,7 @@ function ScreenLink({
   return (
     <a
       href={`#${screen.path}`}
-      className="shell__lnbitem shell__lnbitem--sub"
+      className="shell__lnbitem"
       data-label={screen.label}
       aria-current={screen.path === current ? 'page' : undefined}
       onClick={(event) => routeClick(event, screen.path, onNavigate)}
