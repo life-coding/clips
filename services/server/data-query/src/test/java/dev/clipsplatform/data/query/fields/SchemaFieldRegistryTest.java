@@ -161,6 +161,19 @@ class SchemaFieldRegistryTest {
         }
 
         @Test
+        @DisplayName("원문 카테고리(raw, F10)는 공통 필드만 — 카테고리·장비 필드는 없다")
+        void rawCategoryHasCommonFieldsOnly() throws FieldScopeException {
+            Set<String> raw = names(registry, Optional.of(SchemaFieldRegistry.RAW_CATEGORY), Optional.empty(),
+                    Optional.empty());
+            assertTrue(!raw.isEmpty());
+            for (FieldDefinition field : registry.all()) {
+                if (raw.contains(field.name())) {
+                    assertEquals(FieldTier.COMMON, field.tier(), field.name());
+                }
+            }
+        }
+
+        @Test
         @DisplayName("아무 값도 없으면 전부")
         void everything() throws FieldScopeException {
             assertEquals(registry.all().size(),
