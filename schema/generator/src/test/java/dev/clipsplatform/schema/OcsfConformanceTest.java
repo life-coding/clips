@@ -80,6 +80,20 @@ class OcsfConformanceTest {
         assertEquals("1.10.0", ocsf().version());
     }
 
+    @Test
+    @DisplayName("확장 이름: 커밋된 이름은 secdev이고, OCSF 규칙(소문자·숫자·밑줄) 밖의 이름은 거절한다")
+    void extensionNameRule() {
+        String committed = Content.read(TestSchema.schemaDir().resolve("ocsf/extension/extension.json"))
+                .path("name").asText();
+        assertEquals("secdev", committed, "사용자 결정 2026-12-06(ADR-0011 미결정 1)");
+        for (String ok : List.of("secdev", "sec_dev", "ext1")) {
+            assertTrue(OcsfSchema.Extension.EXTENSION_NAME.matcher(ok).matches(), ok);
+        }
+        for (String bad : List.of("", "SecDev", "sec-dev", "sec dev", "sec/dev", "확장")) {
+            assertFalse(OcsfSchema.Extension.EXTENSION_NAME.matcher(bad).matches(), bad);
+        }
+    }
+
     // --- 이름 규칙과 자동 별칭 --------------------------------------------------
 
     private static OcsfNames committedNames() {

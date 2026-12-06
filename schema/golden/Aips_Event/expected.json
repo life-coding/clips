@@ -17,7 +17,7 @@
   "parsed_columns": {
     "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
     "leefversion": "LEEF:2.0",
-    "vendor": "AhnLab",
+    "vendor": "Clips",
     "product": "AIPS",
     "version": "1.0",
     "eventid": "event",
@@ -291,7 +291,7 @@
       "name": "vendor",
       "layer": "device",
       "type": "string",
-      "value": "AhnLab"
+      "value": "Clips"
     },
     {
       "field_id": 109002,

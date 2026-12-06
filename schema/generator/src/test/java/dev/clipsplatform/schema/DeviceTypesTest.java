@@ -70,19 +70,58 @@ class DeviceTypesTest {
     }
 
     @Test
-    @DisplayName("이름 규칙: 대문자 식별자 2~16자, OTHER 예약, 표시 이름 32자 이하, 내장 코드 999 이하")
+    @DisplayName("이름 규칙(A9): 대문자·숫자·_·-, 글자로 시작·글자/숫자로 끝, 구분자 연속 금지, 2~32자, OTHER 예약")
     void rejectsNameAndCodeRuleViolations() throws IOException {
+        for (String name : List.of("ngfw", "N", "A".repeat(33), "OTHER", "1NGFW", "_NGFW", "-NGFW",
+                "NGFW_", "NGFW-", "MAIL__GW", "MAIL-_GW", "MAIL GW", "MAIL.GW", "MAIL/GW", "방화벽")) {
+            String json = dictionary(entry(1, name, "x"), "");
+            assertThrows(IllegalStateException.class, () -> load(json), name);
+        }
         for (String entry : List.of(
-                "{ \"code\": 1, \"name\": \"ngfw\", \"display_name\": \"x\", \"sort_order\": 10 }",
-                "{ \"code\": 1, \"name\": \"N\", \"display_name\": \"x\", \"sort_order\": 10 }",
-                "{ \"code\": 1, \"name\": \"ABCDEFGHIJKLMNOPQ\", \"display_name\": \"x\", \"sort_order\": 10 }",
-                "{ \"code\": 1, \"name\": \"OTHER\", \"display_name\": \"x\", \"sort_order\": 10 }",
-                "{ \"code\": 1, \"name\": \"NGFW\", \"display_name\": \"" + "가".repeat(33) + "\", \"sort_order\": 10 }",
-                "{ \"code\": 1000, \"name\": \"NGFW\", \"display_name\": \"x\", \"sort_order\": 10 }",
-                "{ \"code\": 0, \"name\": \"NGFW\", \"display_name\": \"x\", \"sort_order\": 10 }")) {
+                entry(1, "NGFW", "가".repeat(33)),
+                entry(1, "NGFW", " "),
+                entry(1000, "NGFW", "x"),
+                entry(0, "NGFW", "x"))) {
             String json = dictionary(entry, "");
             assertThrows(IllegalStateException.class, () -> load(json), entry);
         }
+    }
+
+    @Test
+    @DisplayName("이름 규칙(A9): 맞는 이름은 통과한다 — 내장 이름, 2자, 32자, - 와 _ 섞기, 숫자로 끝")
+    void acceptsValidNames() throws IOException {
+        for (String name : List.of("NGFW", "DDOS", "IPS", "SYSTEM", "ATP", "EPP", "WS", "A".repeat(32),
+                "MAIL-GW", "MAIL_GW2", "WAF-V2_EDGE", "A1")) {
+            DeviceTypes types = load(dictionary(entry(1, name, "x"), ""));
+            assertEquals(name, types.all().get(0).name());
+        }
+        // 표시 이름은 자유 글자 32자(UTF-16 단위가 아니라 글자 수)
+        load(dictionary(entry(1, "NGFW", "😀".repeat(32)), ""));
+    }
+
+    @Test
+    @DisplayName("유일성(A9): - 와 _ 는 같은 글자로 본다 — MAIL-GW와 MAIL_GW는 겹친다")
+    void separatorsAreEquivalentForUniqueness() throws IOException {
+        String json = dictionary(entry(1, "MAIL-GW", "메일 게이트웨이") + "," + entry(2, "MAIL_GW", "메일"), "");
+        IllegalStateException e = assertThrows(IllegalStateException.class, () -> load(json));
+        assertTrue(e.getMessage().contains("겹친다"), e.getMessage());
+        assertEquals(DeviceTypes.uniquenessKey("mail-gw"), DeviceTypes.uniquenessKey("MAIL_GW"));
+    }
+
+    @Test
+    @DisplayName("정규화(A9): 소문자 입력은 대문자로 저장 모양이 된다. 로케일과 무관하다")
+    void normalizesInputToUppercase() {
+        assertEquals("MAIL-GW", DeviceTypes.normalizeName(" mail-gw "));
+        assertTrue(DeviceTypes.isValidName(DeviceTypes.normalizeName("waf_v2")));
+        java.util.Locale saved = java.util.Locale.getDefault();
+        try {
+            java.util.Locale.setDefault(java.util.Locale.forLanguageTag("tr"));
+            assertEquals("IPS", DeviceTypes.normalizeName("ips"), "터키어 로케일에서도 점 없는 I");
+        } finally {
+            java.util.Locale.setDefault(saved);
+        }
+        // OTHER는 정규화·구분자와 상관없이 예약어다
+        assertEquals("OTHER", DeviceTypes.uniquenessKey("other"));
     }
 
     @Test
@@ -95,6 +134,11 @@ class DeviceTypesTest {
                 { "code": 2, "name": "NGFW_C", "reason": "옛 장비" }
                 """));
         assertEquals(2, types.all().size());
+    }
+
+    private static String entry(int code, String name, String displayName) {
+        return "{ \"code\": " + code + ", \"name\": \"" + name + "\", \"display_name\": \"" + displayName
+                + "\", \"sort_order\": 10 }";
     }
 
     private static String dictionary(String deviceTypes, String retiredCodes) {
