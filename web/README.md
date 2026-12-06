@@ -64,7 +64,7 @@ cd web && pnpm dev
 ```
 
 부하는 콘솔이 아니라 단독 loggen(B3 `loggen serve`)으로 건다. 개발 빌드에서는 System › Tools › Log generator가 그 화면을 새 탭으로 연다.
-결과는 System › Ingestion › Status(수신)와 System › Health(파이프라인·적체)에서 본다. 리스너 하나를 빠르게 시험할 때는
+결과는 System › Ingestion › Status(수신 → 저장 전 구간)와 Monitor › System(어플라이언스)에서 본다. 리스너 하나를 빠르게 시험할 때는
 System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만, 최대 1,000건·100 EPS)를 쓴다(J10).
 
 ## 4. 목 서버

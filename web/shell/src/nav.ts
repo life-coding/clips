@@ -16,7 +16,7 @@ import type { IconName } from '@web/design-system';
 
 export interface NavScreen {
   /**
-   * 해시 경로(`/system/health` 등). 바깥 항목(`externalUrl`)이면 메뉴 안에서 항목을 구분하는 키로만 쓰고 라우팅하지 않는다.
+   * 해시 경로(`/monitor/system` 등). 바깥 항목(`externalUrl`)이면 메뉴 안에서 항목을 구분하는 키로만 쓰고 라우팅하지 않는다.
    */
   readonly path: string;
   readonly label: string;
@@ -46,12 +46,12 @@ export const PATHS = {
   search: '/search',
   stats: '/analysis/stats',
   monitorDevices: '/monitor/devices',
+  monitorSystem: '/monitor/system',
   report: '/report',
   listeners: '/system/ingestion/listeners',
   logTypes: '/system/ingestion/log-types',
   ingestionStatus: '/system/ingestion/status',
   devices: '/system/devices',
-  health: '/system/health',
 } as const;
 
 /** 메뉴를 만들 때 바깥에서 받는 값. 빌드 설정에 따라 달라지는 항목만 둔다. */
@@ -92,7 +92,11 @@ export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection
       id: 'monitor',
       label: 'Monitor',
       icon: 'activity',
-      screens: [{ path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' }],
+      // Monitor는 계속 지켜보는 화면이다(보안 장비·어플라이언스). 설정은 System에 있다(J10 결정).
+      screens: [
+        { path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' },
+        { path: PATHS.monitorSystem, label: 'System', icon: 'heart-pulse' },
+      ],
     },
     {
       id: 'report',
@@ -109,7 +113,6 @@ export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection
         { path: PATHS.logTypes, label: 'Log types', icon: 'list-plus', group: 'Ingestion' },
         { path: PATHS.ingestionStatus, label: 'Status', icon: 'gauge', group: 'Ingestion' },
         { path: PATHS.devices, label: 'Devices', icon: 'hard-drive' },
-        { path: PATHS.health, label: 'Health', icon: 'heart-pulse' },
         ...tools,
       ],
     },
@@ -126,10 +129,12 @@ export const DEFAULT_PATH: string = PATHS.dashboard;
 
 /**
  * 옛 경로 → 새 경로 (J10). 북마크·공유 링크가 깨지지 않게 돌린다. 단계 2에서 옛 경로를 쓰는 곳이 없어지면 지운다.
- * `/monitor`는 옛 화면의 대부분(파이프라인·자원·Journal)이 간 Health로 보낸다.
+ * `/monitor`(옛 모니터링)의 핵심은 파이프라인이라 그것이 모인 Ingestion › Status로 보낸다. `/system/health`는 J10 PR 중에
+ * 잠깐 있던 경로다(Monitor › System으로 옮겼다).
  */
 export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
-  '/monitor': PATHS.health,
+  '/monitor': PATHS.ingestionStatus,
+  '/system/health': PATHS.monitorSystem,
   '/stats': PATHS.stats,
   '/ingest': PATHS.listeners,
   '/ingest/onboarding': PATHS.logTypes,

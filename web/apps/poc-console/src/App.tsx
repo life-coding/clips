@@ -1,7 +1,7 @@
 /**
  * 화면들을 shell에 꽂는다.
  *
- * 경로별로 **다른 컴포넌트가 마운트**된다. 실시간 지표 화면(Health·Ingestion Status·Monitor Devices·Listeners)이 각자 SSE를 열고, 떠날 때
+ * 경로별로 **다른 컴포넌트가 마운트**된다. 실시간 지표 화면(Ingestion Status·Monitor Devices·Monitor System·Listeners)이 각자 SSE를 열고, 떠날 때
  * 정리 함수에서 닫는다 (usePipelineStream 계약). 전역 바의 알림 벨은 앱 수준 구독 하나를 쓴다(useAlerts).
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
@@ -10,10 +10,10 @@ import { describeContext, readContext, subscribeContext } from './context/consol
 import { useAlerts } from './monitor/useAlerts.ts';
 import { DashboardPage, ReportPage } from './pages/PlaceholderPage.tsx';
 import { DevicesPage } from './pages/DevicesPage.tsx';
-import { HealthPage } from './pages/HealthPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
 import { ListenersPage } from './pages/ListenersPage.tsx';
 import { MonitorDevicesPage } from './pages/MonitorDevicesPage.tsx';
+import { MonitorSystemPage } from './pages/MonitorSystemPage.tsx';
 import { OnboardingPage } from './pages/OnboardingPage.tsx';
 import { SearchPage } from './pages/SearchPage.tsx';
 import { StatsPage } from './pages/StatsPage.tsx';
@@ -36,6 +36,8 @@ function Route({ path }: { readonly path: string }) {
       return <StatsPage />;
     case PATHS.monitorDevices:
       return <MonitorDevicesPage />;
+    case PATHS.monitorSystem:
+      return <MonitorSystemPage />;
     case PATHS.report:
       return <ReportPage />;
     case PATHS.listeners:
@@ -46,8 +48,6 @@ function Route({ path }: { readonly path: string }) {
       return <IngestionStatusPage />;
     case PATHS.devices:
       return <DevicesPage />;
-    case PATHS.health:
-      return <HealthPage />;
     default:
       // useHashRoute가 모르는 경로를 기본 경로로 바꾸므로 여기 오지 않는다. 그래도 조용히 빈 화면을 보여주지 않는다.
       return <DashboardPage />;
@@ -86,9 +86,11 @@ export function App() {
       alerts={{
         items: alerts.items,
         pending: alerts.pending,
-        source: '시스템 이상 신호',
-        moreHref: `#${PATHS.health}`,
-        moreLabel: 'Health에서 보기',
+        source: '파이프라인·시스템 이상 신호',
+        // 가장 나쁜 신호가 있는 화면으로 보낸다: 어플라이언스 쪽이면 Monitor › System, 아니면 파이프라인 전 구간(Ingestion › Status).
+        ...(alerts.items[0]?.scope === 'system'
+          ? { moreHref: `#${PATHS.monitorSystem}`, moreLabel: 'Monitor › System에서 보기' }
+          : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: 'Ingestion › Status에서 보기' }),
       }}
     >
       <Route path={path} />

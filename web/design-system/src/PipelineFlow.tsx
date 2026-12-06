@@ -7,6 +7,9 @@
  * - `consumers[].lag_records`가 임계치를 넘으면 적체로 본다.
  * - 그 단계를 올리는 프로세스의 `processes[].status`가 `ok`가 아니면 **값이 없다.**
  *   마지막 값을 계속 그리지 않는다.
+ *
+ * J10: 단계마다 처리량·지연(p99)·오류·버림·큐·적체를 한 칸에 둔다. `onSelect`를 주면 단계가 눌리는 단추가 되고
+ * (`aria-pressed`), 화면이 그 단계의 상세를 아래에 바꿔 그린다(System › Ingestion › Status, docs/ui/navigation.md §1).
  */
 import {
   COLLECT_STATUS_LABELS,
@@ -14,6 +17,7 @@ import {
   STAGE_LABELS,
   STAGE_ORDER,
   formatBytesPerSec,
+  formatMillis,
   formatNumber,
   isCollecting,
   sameProcess,
@@ -45,6 +49,10 @@ interface StageView {
   readonly queueDepth: number | null;
   readonly queueCapacity: number | null;
   readonly backpressure: boolean | null;
+  /** 단계 지연 p99(ms). 수신 단계는 명세에 없다. */
+  readonly p99Ms: number | null;
+  readonly errorsTotal: number | null;
+  readonly droppedTotal: number | null;
   readonly lag: readonly ConsumerLag[];
   readonly tone: StatusTone;
   readonly toneLabel: string;
@@ -74,6 +82,25 @@ function toneFor(
     return { tone: 'warning', label: '큐 증가' };
   }
   return { tone: 'good', label: '정상' };
+}
+
+/** 단계별 지연 p99. `LatencyMetrics`에 단계 이름이 따로 있다(ops-metrics.yaml). 수신 단계 지연은 명세에 없다. */
+function stageP99(stage: StageName, snapshot: PipelineSnapshot): number | null {
+  const latency = snapshot.latency;
+  switch (stage) {
+    case 'recv':
+      return null;
+    case 'parse':
+      return latency?.parse_p99_ms ?? null;
+    case 'journal_append':
+      return latency?.journal_append_p99_ms ?? null;
+    case 'store_insert':
+      return latency?.store_insert_p99_ms ?? null;
+    default: {
+      const unreachable: never = stage;
+      throw new Error(`모르는 단계: ${String(unreachable)}`);
+    }
+  }
 }
 
 function buildStageViews(snapshot: PipelineSnapshot): readonly StageView[] {
@@ -108,6 +135,9 @@ function buildStageViews(snapshot: PipelineSnapshot): readonly StageView[] {
       queueDepth,
       queueCapacity,
       backpressure,
+      p99Ms: collecting ? stageP99(stage, snapshot) : null,
+      errorsTotal: collecting ? (metrics?.errors_total ?? null) : null,
+      droppedTotal: collecting ? (metrics?.dropped_total ?? null) : null,
       lag,
       tone,
       toneLabel: label,
@@ -121,9 +151,13 @@ export interface PipelineFlowProps {
    * 마지막 스냅샷을 넘기지 않아야 한다 (ops-metrics.yaml 스트림 §끊김).
    */
   readonly snapshot: PipelineSnapshot | null;
+  /** 고른 단계. `onSelect`와 함께 쓴다. */
+  readonly selected?: StageName | null;
+  /** 주면 단계가 눌리는 단추가 된다. 없으면 읽기 전용 단계도다. */
+  readonly onSelect?: (stage: StageName) => void;
 }
 
-export function PipelineFlow({ snapshot }: PipelineFlowProps) {
+export function PipelineFlow({ snapshot, selected = null, onSelect }: PipelineFlowProps) {
   if (snapshot === null) {
     return (
       <div className="ds-flow">
@@ -140,11 +174,16 @@ export function PipelineFlow({ snapshot }: PipelineFlowProps) {
               queueDepth: null,
               queueCapacity: null,
               backpressure: null,
+              p99Ms: null,
+              errorsTotal: null,
+              droppedTotal: null,
               lag: [],
               tone: 'neutral',
               toneLabel: '데이터 없음',
             }}
             last={at === STAGE_ORDER.length - 1}
+            selected={selected === stage}
+            onSelect={onSelect}
           />
         ))}
       </div>
@@ -155,14 +194,32 @@ export function PipelineFlow({ snapshot }: PipelineFlowProps) {
   return (
     <div className="ds-flow">
       {views.map((view, at) => (
-        <Stage key={view.stage} view={view} last={at === views.length - 1} />
+        <Stage
+          key={view.stage}
+          view={view}
+          last={at === views.length - 1}
+          selected={selected === view.stage}
+          onSelect={onSelect}
+        />
       ))}
     </div>
   );
 }
 
-function Stage({ view, last }: { readonly view: StageView; readonly last: boolean }) {
+function Stage({
+  view,
+  last,
+  selected,
+  onSelect,
+}: {
+  readonly view: StageView;
+  readonly last: boolean;
+  readonly selected: boolean;
+  readonly onSelect: ((stage: StageName) => void) | undefined;
+}) {
   const classes = ['ds-flow__stage'];
+  if (onSelect !== undefined) classes.push('ds-flow__stage--button');
+  if (selected) classes.push('ds-flow__stage--selected');
   if (!view.collecting) classes.push('ds-flow__stage--nodata');
   else if (view.tone === 'critical') classes.push('ds-flow__stage--blocked');
   else if (view.tone === 'serious' || view.tone === 'warning') {
@@ -170,9 +227,8 @@ function Stage({ view, last }: { readonly view: StageView; readonly last: boolea
   }
 
   const lag = view.lag[0];
-  return (
+  const body = (
     <>
-      <div className={classes.join(' ')}>
         <span className="ds-flow__name">
           {view.label}
           <StatusBadge tone={view.tone} label={view.toneLabel} title={view.statusLabel} />
@@ -195,10 +251,30 @@ function Stage({ view, last }: { readonly view: StageView; readonly last: boolea
             {lag.lag_seconds == null ? '' : ` · ${formatNumber(lag.lag_seconds)}초`}
           </span>
         )}
+        <span className="ds-flow__line">
+          p99 {view.stage === 'recv' ? '—' : formatMillis(view.p99Ms)} · 오류 {formatNumber(view.errorsTotal)} · 버림{' '}
+          {formatNumber(view.droppedTotal)}
+        </span>
         {!view.collecting && (
           <span className="ds-flow__line">원천 상태: {view.statusLabel}</span>
         )}
-      </div>
+    </>
+  );
+  return (
+    <>
+      {onSelect === undefined ? (
+        <div className={classes.join(' ')}>{body}</div>
+      ) : (
+        <button
+          type="button"
+          className={classes.join(' ')}
+          aria-pressed={selected}
+          aria-label={`${view.label} 단계 상세 (${view.toneLabel})`}
+          onClick={() => onSelect(view.stage)}
+        >
+          {body}
+        </button>
+      )}
       {!last && (
         <span className="ds-flow__arrow" aria-hidden="true">
           →

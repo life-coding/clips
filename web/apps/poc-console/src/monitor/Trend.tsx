@@ -1,5 +1,5 @@
 /**
- * 추이 차트 하나(System › Health·Ingestion › Status). 이 화면이 열려 있는 동안 모은 값이다(서버 이력 없음, 미결정 O2).
+ * 추이 차트 하나(Ingestion › Status·Monitor › System). 이 화면이 열려 있는 동안 모은 값이다(서버 이력 없음, 미결정 O2).
  * 이력에 값이 없으면 차트 대신 빈 상태를 그린다 — 0으로 그리지 않는다.
  */
 import { hasAnyValue, toSeriesData, type History } from '@web/api-client';

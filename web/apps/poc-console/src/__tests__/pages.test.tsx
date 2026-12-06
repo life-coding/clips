@@ -1,8 +1,9 @@
 /**
  * 화면들의 동작을 고정한다. 네트워크에 붙지 않는다 (AGENTS.md §6).
  *
- * 확인하는 것은 J1 완료 기준의 항목들이다(J10에서 모니터링은 System › Health와 Ingestion › Status로 나뉘었다):
- * - Health가 1초 주기로 갱신되고, 끊기면 그 사실이 드러난다.
+ * 확인하는 것은 J1 완료 기준의 항목들이다(J10에서 옛 모니터링은 파이프라인 전 구간 = System › Ingestion › Status,
+ * 어플라이언스 상태 = Monitor › System으로 나뉘었다):
+ * - Status가 1초 주기로 갱신되고, 끊기면 그 사실이 드러난다.
  * - 검색·통계의 엔진 선택과 비교 모드가 동작하고, 응답 시간·스캔 행 수가 보인다.
  * - 로그 값이 HTML로 해석되지 않는다.
  */
@@ -11,7 +12,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
 import { BLOCKED_SNAPSHOT, LISTENERS, SNAPSHOT, STATS_RESPONSE } from './fixtures.ts';
-import { HealthPage } from '../pages/HealthPage.tsx';
+import { MonitorSystemPage } from '../pages/MonitorSystemPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
 import { ListenersPage } from '../pages/ListenersPage.tsx';
 import { IngestionStatusPage } from '../pages/IngestionStatusPage.tsx';
@@ -59,10 +60,10 @@ beforeEach(() => {
   FakeEventSource.reset();
 });
 
-describe('System › Health 화면 (옛 모니터링)', () => {
+describe('System › Ingestion › Status — 파이프라인 전 구간 (옛 모니터링)', () => {
   it('스냅샷을 받아 그리고, SSE로 갱신한다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    render(<HealthPage />);
+    render(<IngestionStatusPage />);
 
     const source = FakeEventSource.latest();
     expect(source?.url).toContain('/api/v1/ops/pipeline/stream');
@@ -97,12 +98,10 @@ describe('System › Health 화면 (옛 모니터링)', () => {
       ],
     };
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => two)]);
-    render(<HealthPage />);
+    render(<IngestionStatusPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', two);
     });
-    await waitFor(() => expect(screen.getByText('ingest/go: 정상')).toBeTruthy());
-    expect(screen.getByText('ingest/java: 정상')).toBeTruthy();
     await waitFor(() => expect(screen.getAllByText(/11,111/).length).toBeGreaterThan(0));
     expect(screen.queryAllByText(/22,222/)).toHaveLength(0);
     expect(screen.queryAllByText(/33,333/)).toHaveLength(0);
@@ -112,23 +111,21 @@ describe('System › Health 화면 (옛 모니터링)', () => {
     expect(screen.queryAllByText(/11,111/)).toHaveLength(0);
   });
 
-  it('안 띄운 엔진은 "구성에 없음"으로 알리고 0으로 그리지 않는다', async () => {
+  it('안 띄운 엔진은 Monitor › System에서 "구성에 없음"으로 알리고 끊김으로 세지 않는다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    render(<HealthPage />);
+    render(<MonitorSystemPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', SNAPSHOT);
     });
-    await waitFor(() =>
-      expect(screen.getByText('store-lucene: 구성에 없음')).toBeTruthy(),
-    );
-    expect(screen.getByText(/store-lucene\(구성에 없음\)의 지표는 비어 있다/)).toBeTruthy();
+    await waitFor(() => expect(screen.getAllByText('store-lucene: 구성에 없음').length).toBeGreaterThan(0));
+    expect(screen.queryByText(/개 끊김/)).toBeNull();
   });
 
   it('스트림이 끊기면 데이터 없음을 보여준다 (마지막 값을 계속 그리지 않는다)', async () => {
     vi.useFakeTimers();
     try {
       mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-      render(<HealthPage />);
+      render(<IngestionStatusPage />);
       const source = FakeEventSource.latest();
       act(() => {
         source?.emit('snapshot', SNAPSHOT);
@@ -150,7 +147,7 @@ describe('System › Health 화면 (옛 모니터링)', () => {
 
   it('화면을 떠나면 SSE를 닫는다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    const view = render(<HealthPage />);
+    const view = render(<IngestionStatusPage />);
     const source = FakeEventSource.latest();
     expect(source?.closed).toBe(false);
     view.unmount();
@@ -287,20 +284,48 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
   });
 });
 
-describe('J10 — System › Ingestion › Status (옛 모니터링의 수신 지표)', () => {
-  it('수신 KPI와 리스너별·장비 유형별·모듈별 표를 보이고, 분포에서 검색으로·미등록 장비에서 장비 등록으로 내려간다', async () => {
-    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
+describe('J10 — System › Ingestion › Status 단계 상세', () => {
+  async function open(snapshot: PipelineSnapshot): Promise<void> {
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
     render(<IngestionStatusPage />);
     await act(async () => {
-      FakeEventSource.latest()?.emit('snapshot', SNAPSHOT);
+      FakeEventSource.latest()?.emit('snapshot', snapshot);
     });
     await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+  }
+
+  it('정상이면 수신 상세(리스너별·장비 유형별)를 먼저 보이고, 단계를 누르면 그 단계의 상세로 바꾼다', async () => {
+    globalThis.location.hash = '#/system/ingestion/status';
+    await open(SNAPSHOT);
+    expect(screen.getByRole('heading', { name: '상세 · 수신' })).toBeTruthy();
     expect(screen.getByText('리스너별')).toBeTruthy();
-    expect(screen.getByText('장비 유형별')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^수신 단계 상세/ }).getAttribute('aria-pressed')).toBe('true');
+
+    act(() => screen.getByRole('button', { name: /^파싱 단계 상세/ }).click());
+    expect(screen.getByRole('heading', { name: '상세 · 파싱' })).toBeTruthy();
     expect(screen.getByText('파싱 실패(누적)')).toBeTruthy();
-    expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe(
-      '#/system/devices?unregistered=1',
-    );
+    expect(screen.getByText('모듈별')).toBeTruthy();
+    // 고른 단계는 링크에 남는다(공유·새로 고침).
+    expect(globalThis.location.hash).toBe('#/system/ingestion/status?stage=parse');
+
+    act(() => screen.getByRole('button', { name: /^Journal 단계 상세/ }).click());
+    expect(screen.getByText('Journal 스트림')).toBeTruthy();
+    expect(screen.getByText('소비자 지연')).toBeTruthy();
+  });
+
+  it('장애가 나면 고르기 전에도 막힌 단계(저장)의 상세를 먼저 보인다', async () => {
+    globalThis.location.hash = '#/system/ingestion/status';
+    await open(BLOCKED_SNAPSHOT);
+    expect(screen.getByRole('heading', { name: '상세 · 저장' })).toBeTruthy();
+    expect(screen.getByText('insert p99')).toBeTruthy();
+  });
+
+  it('KPI에 처음부터 끝까지 지연·유실·미등록 장비·로그 종류가 있고, 미등록 장비는 장비 등록으로 내려간다', async () => {
+    await open(SNAPSHOT);
+    for (const label of ['수신→검색 가능 p95', '유실(누적)', '미등록 장비', '로그 종류']) {
+      expect(screen.getByText(label)).toBeTruthy();
+    }
+    expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe('#/system/devices?unregistered=1');
     const links = screen.getAllByRole('link', { name: '로그' });
     expect(links.length).toBeGreaterThan(0);
     const scopes = links.map((link) => parseState(hashQuery(link.getAttribute('href') ?? ''))?.scope);
@@ -308,6 +333,26 @@ describe('J10 — System › Ingestion › Status (옛 모니터링의 수신 �
     for (const scope of scopes) {
       expect((scope?.deviceTypes.length ?? 0) + (scope?.modules.length ?? 0)).toBe(1);
     }
+  });
+});
+
+describe('J10 — Monitor › System (어플라이언스 상태)', () => {
+  it('프로세스·디스크·DB를 보이고, 파이프라인은 요약 카드 하나로 Ingestion › Status에 보낸다', async () => {
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
+    render(<MonitorSystemPage />);
+    await act(async () => {
+      FakeEventSource.latest()?.emit('snapshot', BLOCKED_SNAPSHOT);
+    });
+    await waitFor(() => expect(screen.getByText('프로세스 생존 · 자원')).toBeTruthy());
+    expect(screen.getByText('DB · 저장소')).toBeTruthy();
+    expect(screen.getByText('디스크')).toBeTruthy();
+    const summary = screen.getByRole('link', { name: /수신 파이프라인 상세/ });
+    expect(summary.getAttribute('href')).toBe('#/system/ingestion/status');
+    // 파이프라인 신호(역압)는 요약에만 있고, 시스템 이상 신호 목록에는 없다.
+    expect(summary.textContent).toMatch(/역압/);
+    expect(document.querySelector('.mon-signals')?.textContent ?? '').not.toMatch(/역압/);
+    // 단계 상세(눌리는 단계도)는 이 화면에 없다.
+    expect(screen.queryByRole('button', { name: /단계 상세/ })).toBeNull();
   });
 });
 
@@ -340,10 +385,10 @@ describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', ()
   });
 });
 
-describe('J4 — Health 위계·드릴다운', () => {
+describe('J4 — Status 위계·드릴다운', () => {
   async function openMonitor(snapshot: PipelineSnapshot): Promise<void> {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
-    render(<HealthPage />);
+    render(<IngestionStatusPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);
     });
@@ -411,12 +456,12 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
 });
 
 describe('J6 — 전역 바 알림 벨', () => {
-  it('Health의 이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다 (옛 #/monitor는 Health로 돌린다)', async () => {
+  it('이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다 (옛 #/monitor는 Ingestion › Status로 돌린다)', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
     globalThis.location.hash = '#/monitor';
     render(<App />);
-    await waitFor(() => expect(globalThis.location.hash).toBe('#/system/health'));
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Health');
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/system/ingestion/status'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Status');
     // 첫 스냅샷 전에는 "확인 중"이다(0건 = 정상으로 보이지 않게).
     expect(screen.getByRole('button', { name: '알림: 확인 중' })).toBeTruthy();
     await act(async () => {
@@ -426,6 +471,7 @@ describe('J6 — 전역 바 알림 벨', () => {
     act(() => bell.click());
     const panel = screen.getByRole('region', { name: '알림 목록' });
     expect(panel.textContent).toMatch(/역압/);
-    expect(within(panel).getByRole('link', { name: 'Health에서 보기' }).getAttribute('href')).toBe('#/system/health');
+    // 가장 나쁜 신호(역압)가 파이프라인 것이라 Ingestion › Status로 보낸다.
+    expect(within(panel).getByRole('link', { name: 'Ingestion › Status에서 보기' }).getAttribute('href')).toBe('#/system/ingestion/status');
   });
 });

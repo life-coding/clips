@@ -25,7 +25,7 @@ import './shell.css';
 
 export interface AppShellProps {
   readonly sections: readonly NavSection[];
-  /** 지금 열린 경로 (`/system/health` 등). */
+  /** 지금 열린 경로 (`/monitor/system` 등). */
   readonly current: string;
   readonly onNavigate: (path: string) => void;
   /** GNB에 보여줄 전역 컨텍스트 요약(공유 기간·범위). 없으면 그리지 않는다. */

@@ -58,10 +58,10 @@ const WITHOUT_LOG_TYPES: readonly NavSection[] = NAV_SECTIONS.map((section) =>
     : section,
 );
 
-/** 화면이 하나만 남은 대메뉴(2단계 없음)의 규칙을 보려고, System에 Health만 남긴 메뉴. */
-const SYSTEM_HEALTH_ONLY: readonly NavSection[] = NAV_SECTIONS.map((section) =>
+/** 화면이 하나만 남은 대메뉴(2단계 없음)의 규칙을 보려고, System에 Devices만 남긴 메뉴. */
+const SYSTEM_DEVICES_ONLY: readonly NavSection[] = NAV_SECTIONS.map((section) =>
   section.id === 'system'
-    ? { ...section, screens: section.screens.map((screen) => (screen.path === PATHS.health ? screen : { ...screen, enabled: false })) }
+    ? { ...section, screens: section.screens.map((screen) => (screen.path === PATHS.devices ? screen : { ...screen, enabled: false })) }
     : section,
 );
 
@@ -89,13 +89,18 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     ]);
   });
 
-  it('System은 Ingestion 묶음(Listeners·Log types·Status) · Devices · Health 순이다', () => {
+  it('Monitor는 Devices · System, System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
+    const monitor = NAV_SECTIONS.find((section) => section.id === 'monitor');
+    expect(monitor?.screens.map((screen) => [screen.label, screen.path])).toEqual([
+      ['Devices', '/monitor/devices'],
+      ['System', '/monitor/system'],
+    ]);
     const system = NAV_SECTIONS.find((section) => section.id === 'system');
     expect(system).toBeDefined();
     const blocks = navBlocks(system as NavSection).map((block) =>
       block.kind === 'group' ? `${block.label}: ${block.screens.map((screen) => screen.label).join(', ')}` : block.screen.label,
     );
-    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices', 'Health']);
+    expect(blocks).toEqual(['Ingestion: Listeners, Log types, Status', 'Devices']);
   });
 
   it('Log generator는 주소가 있을 때만 System › Tools에 있고, 경로로는 열리지 않는다', () => {
@@ -114,13 +119,16 @@ describe('메뉴 구조(nav.ts, J10)', () => {
 
   it('옛 경로를 새 경로로 돌리고 ? 뒤 화면 상태를 그대로 옮긴다', () => {
     expect(LEGACY_REDIRECTS).toEqual({
-      '/monitor': '/system/health',
+      '/monitor': '/system/ingestion/status',
+      '/system/health': '/monitor/system',
       '/stats': '/analysis/stats',
       '/ingest': '/system/ingestion/listeners',
       '/ingest/onboarding': '/system/ingestion/log-types',
     });
     expect(redirectHash('#/ingest/onboarding?c=cand-1')).toBe('#/system/ingestion/log-types?c=cand-1');
     expect(redirectHash('#/stats')).toBe('#/analysis/stats');
+    expect(redirectHash('#/monitor')).toBe('#/system/ingestion/status');
+    expect(redirectHash('#/system/health')).toBe('#/monitor/system');
     expect(redirectHash('#/search?s=abc')).toBeNull();
     // 객체 원형의 키에 속지 않는다.
     expect(legacyRedirect('/constructor')).toBeNull();
@@ -162,7 +170,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(ingestion.getByRole('link', { name: 'Log types' }).getAttribute('aria-current')).toBe('page');
     expect(ingestion.getByRole('link', { name: 'Log types' }).getAttribute('href')).toBe('#/system/ingestion/log-types');
     // 묶음 밖 화면
-    expect(sub.getByRole('link', { name: 'Health' }).getAttribute('href')).toBe('#/system/health');
+    expect(sub.getByRole('link', { name: 'Devices' }).getAttribute('href')).toBe('#/system/devices');
+    expect(sub.queryByRole('link', { name: 'Health' })).toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log types');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['System', 'Ingestion']);
     act(() => {
@@ -173,7 +182,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
 
   it('Log generator는 새 탭으로 여는 바깥 링크다(해시 라우팅을 거치지 않는다)', () => {
     const onNavigate = vi.fn();
-    render(shell(PATHS.health, onNavigate, WITH_LOGGEN));
+    render(shell(PATHS.devices, onNavigate, WITH_LOGGEN));
     const tools = within(screen.getByRole('list', { name: 'Tools' }));
     const link = tools.getByRole('link', { name: 'Log generator (새 탭)' });
     expect(link.getAttribute('href')).toBe('http://127.0.0.1:8090/');
@@ -184,15 +193,15 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   });
 
   it('하위 화면이 하나뿐이면 좌측 대메뉴 링크가 곧 화면이다', () => {
-    render(shell(PATHS.health, () => undefined, SYSTEM_HEALTH_ONLY));
+    render(shell(PATHS.devices, () => undefined, SYSTEM_DEVICES_ONLY));
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
     expect(lnb.queryByRole('link', { name: 'Listeners' })).toBeNull();
     expect(lnb.getByRole('link', { name: 'System' }).getAttribute('aria-current')).toBe('page');
-    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Health');
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Devices');
   });
 
   it('좌측 메뉴는 접으면 레일이 되고, 접힘 상태를 저장해 다시 열어도 유지한다', () => {
-    const { unmount } = render(shell(PATHS.health));
+    const { unmount } = render(shell(PATHS.monitorSystem));
     const toggle = screen.getByRole('button', { name: '메뉴 접기' });
     act(() => toggle.click());
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
@@ -203,14 +212,14 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     ).toBeTruthy();
     unmount();
 
-    render(shell(PATHS.health));
+    render(shell(PATHS.monitorSystem));
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
     expect(screen.getByRole('button', { name: '메뉴 펼치기' }).getAttribute('aria-expanded')).toBe('false');
   });
 
   it('[ 키로 접고 펴지만, 입력 칸에서 누른 [ 는 무시한다', () => {
     render(
-      <AppShell sections={NAV_SECTIONS} current={PATHS.health} onNavigate={() => undefined}>
+      <AppShell sections={NAV_SECTIONS} current={PATHS.monitorSystem} onNavigate={() => undefined}>
         <input aria-label="입력" />
       </AppShell>,
     );
@@ -225,7 +234,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   });
 
   it('벽걸이 모드는 전역 바에서 켜고 끄며 html에 표시를 찍는다', () => {
-    render(shell(PATHS.health));
+    render(shell(PATHS.monitorSystem));
     act(() => screen.getByRole('button', { name: '벽걸이 모드' }).click());
     expect(document.documentElement.dataset['wall']).toBe('on');
     act(() => screen.getByRole('button', { name: '벽걸이 모드 끄기' }).click());
@@ -233,7 +242,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   });
 
   it('연결 상태를 점과 글자로 보여주고, 요청 결과에 따라 바뀐다', () => {
-    render(shell(PATHS.health));
+    render(shell(PATHS.monitorSystem));
     expect(screen.getByText('연결 확인 전')).toBeTruthy();
     act(() => reportResponse(502));
     expect(screen.getByText('서버 연결 끊김')).toBeTruthy();
@@ -243,7 +252,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
 
   it('화면 도구는 페이지 머리말 자리에 그리고, 자리가 없으면 제자리에 그린다', () => {
     const { unmount } = render(
-      <AppShell sections={NAV_SECTIONS} current={PATHS.health} onNavigate={() => undefined}>
+      <AppShell sections={NAV_SECTIONS} current={PATHS.monitorSystem} onNavigate={() => undefined}>
         <PageTools>
           <button type="button">도구</button>
         </PageTools>
@@ -260,7 +269,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   });
 
   it('화면을 옮기면 화면 제목으로 포커스를 옮긴다(스크린 리더가 바뀐 것을 알게)', () => {
-    const { rerender } = render(shell(PATHS.health));
+    const { rerender } = render(shell(PATHS.monitorSystem));
     rerender(shell(PATHS.stats));
     expect(document.activeElement).toBe(screen.getByRole('heading', { level: 1 }));
   });

@@ -51,7 +51,8 @@ export function DashboardPage() {
       links={[
         { href: `#${PATHS.search}`, label: '로그 검색', icon: 'search' },
         { href: `#${PATHS.monitorDevices}`, label: '장비 수신 상태', icon: 'shield' },
-        { href: `#${PATHS.health}`, label: '시스템 상태', icon: 'heart-pulse' },
+        { href: `#${PATHS.ingestionStatus}`, label: '수신 파이프라인', icon: 'gauge' },
+        { href: `#${PATHS.monitorSystem}`, label: '시스템 상태', icon: 'heart-pulse' },
       ]}
     />
   );

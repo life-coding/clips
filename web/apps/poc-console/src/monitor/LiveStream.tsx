@@ -1,5 +1,5 @@
 /**
- * 실시간 지표 화면들(System › Health, System › Ingestion › Status, Monitor › Devices)이 함께 쓰는 스트림 구독과 머리말 도구.
+ * 실시간 지표 화면들(System › Ingestion › Status, Monitor › System, Monitor › Devices)이 함께 쓰는 스트림 구독과 머리말 도구.
  *
  * 옛 모니터링 화면(J4)의 앞부분을 그대로 옮겼다(J10에서 화면을 나누며). 화면마다 구독을 따로 연다 — 경로별로 다른 화면이
  * 마운트되고 떠나면 정리된다(usePipelineStream 계약). 알림 벨의 앱 수준 구독과 겹치는 문제는 J6 남은 문제 1 그대로다.

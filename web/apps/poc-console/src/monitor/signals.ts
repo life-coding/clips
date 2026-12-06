@@ -1,5 +1,5 @@
 /**
- * 모니터링 화면의 "이상 신호"와 "평소 대비 편차" (docs/ui/monitoring-analysis.md §2.3).
+ * Ingestion › Status·Monitor › System 화면의 "이상 신호"와 "평소 대비 편차" (docs/ui/monitoring-analysis.md §2.3).
  *
  * - 이상한 것이 위로: 신호를 심각한 순으로 줄 세운다. 정상이면 빈 목록이다.
  * - 평소 대비: 서버 이력이 없어서(미결정 O2) **이 화면이 모은 최근 5분 평균**을 평소로 쓴다.
@@ -32,6 +32,12 @@ const STEADY_BAND = 0.1;
 
 export type SignalTone = 'critical' | 'serious' | 'warning';
 
+/**
+ * 신호가 어느 화면의 것인가(J10). `pipeline` = 수신 → 파싱 → Journal → 저장(System › Ingestion › Status),
+ * `system` = 어플라이언스 자체(프로세스·디스크·tmpfs, Monitor › System), `all` = 둘 다(지표 스트림 끊김 — 둘 다 비게 된다).
+ */
+export type SignalScope = 'pipeline' | 'system' | 'all';
+
 export interface Signal {
   readonly key: string;
   readonly tone: SignalTone;
@@ -39,6 +45,7 @@ export interface Signal {
   readonly title: string;
   /** 근거 수치나 다음에 볼 곳. */
   readonly detail: string;
+  readonly scope: SignalScope;
 }
 
 const TONE_ORDER: Record<SignalTone, number> = { critical: 0, serious: 1, warning: 2 };
@@ -49,6 +56,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
   if (stream !== 'live' || snapshot === null) {
     signals.push({
       key: 'stream',
+      scope: 'all',
       tone: 'critical',
       title: '실시간 지표가 끊겼다',
       detail: '마지막 값을 계속 그리지 않기 위해 수치를 비웠다. server와 연결 상태를 본다.',
@@ -62,6 +70,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
     const name = processId(process) ?? process.process;
     signals.push({
       key: `process:${name}`,
+      scope: 'system',
       tone: 'critical',
       title: `${name} 지표 수집 실패`,
       detail: `${COLLECT_STATUS_LABELS[process.status]}${process.scrape_error ? ` — ${process.scrape_error}` : ''}. 이 프로세스가 원천인 지표는 비어 있다.`,
@@ -73,7 +82,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
     if (!isCollecting(owner?.status)) continue;
     const label = STAGE_LABELS[stage.stage];
     if (stage.backpressure === true) {
-      signals.push({ key: `bp:${stage.stage}`, tone: 'critical', title: `${label} 단계 역압`, detail: '앞 단계가 막혀 받지 못하고 있다.' });
+      signals.push({ key: `bp:${stage.stage}`, scope: 'pipeline', tone: 'critical', title: `${label} 단계 역압`, detail: '앞 단계가 막혀 받지 못하고 있다.' });
       continue;
     }
     const depth = stage.queue_depth ?? null;
@@ -81,6 +90,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
     if (depth !== null && capacity !== null && capacity > 0 && depth / capacity > QUEUE_WARN_RATIO) {
       signals.push({
         key: `queue:${stage.stage}`,
+        scope: 'pipeline',
         tone: 'warning',
         title: `${label} 큐 증가`,
         detail: `큐 ${formatNumber(depth)} / ${formatNumber(capacity)} (${Math.round((depth / capacity) * 100)}%)`,
@@ -93,6 +103,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
     if (lag !== null && lag > LAG_WARN_RECORDS) {
       signals.push({
         key: `lag:${consumer.consumer}`,
+        scope: 'pipeline',
         tone: 'serious',
         title: `${consumer.consumer} 소비자 적체`,
         detail: `${formatNumber(lag)}건 밀림 (경고선 ${formatNumber(LAG_WARN_RECORDS)}건)`,
@@ -102,24 +113,26 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
 
   const loss = snapshot.latency?.event_loss_ratio ?? null;
   if (loss !== null && loss > 0) {
-    signals.push({ key: 'loss', tone: 'critical', title: '이벤트 유실', detail: `유실률 ${(loss * 100).toFixed(3)}%` });
+    signals.push({ key: 'loss', scope: 'pipeline', tone: 'critical', title: '이벤트 유실', detail: `유실률 ${(loss * 100).toFixed(3)}%` });
   }
   const forced = (snapshot.journal?.streams ?? []).filter((stream) => (stream.segments_force_deleted_total ?? 0) > 0);
   if (forced.length > 0) {
     signals.push({
       key: 'forced',
+      scope: 'pipeline',
       tone: 'serious',
       title: 'Journal 세그먼트 강제 삭제',
       detail: `${forced.map((stream) => stream.stream).join(', ')} — 읽기 전에 지워진 세그먼트가 있다(유실).`,
     });
   }
   if (snapshot.io?.spill_active === true) {
-    signals.push({ key: 'spill', tone: 'warning', title: 'spill 발생 중', detail: 'tmpfs 상한을 넘어 디스크로 옮기고 있다.' });
+    signals.push({ key: 'spill', scope: 'system', tone: 'warning', title: 'spill 발생 중', detail: 'tmpfs 상한을 넘어 디스크로 옮기고 있다.' });
   } else {
     const ratio = snapshot.io?.tmpfs_used_ratio ?? null;
     if (ratio !== null && ratio >= TMPFS_WARN_RATIO) {
       signals.push({
         key: 'tmpfs',
+        scope: 'system',
         tone: 'warning',
         title: 'tmpfs 사용률 높음',
         detail: `${Math.round(ratio * 100)}% (임계치 ${Math.round(TMPFS_WARN_RATIO * 100)}%)`,
@@ -130,6 +143,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
   if (unregistered !== null && unregistered > 0) {
     signals.push({
       key: 'unregistered',
+      scope: 'pipeline',
       tone: 'warning',
       title: `미등록 장비 ${formatNumber(unregistered)}대`,
       detail: '출발지 IP 기준. 이 장비의 로그는 격리 큐로 간다.',
@@ -137,6 +151,11 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
   }
 
   return signals.sort((a, b) => TONE_ORDER[a.tone] - TONE_ORDER[b.tone]);
+}
+
+/** 한 화면에 보일 신호만 남긴다. `all` 신호(스트림 끊김)는 어느 화면에나 남는다. 순서는 그대로(심각한 순). */
+export function signalsFor(signals: readonly Signal[], scope: Exclude<SignalScope, 'all'>): readonly Signal[] {
+  return signals.filter((signal) => signal.scope === scope || signal.scope === 'all');
 }
 
 export interface Deviation {

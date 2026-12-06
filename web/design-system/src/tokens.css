@@ -1335,6 +1335,29 @@ a {
   border-color: var(--border-strong);
 }
 
+/* 눌리는 단계(J10 Ingestion › Status): 단추 기본 모양을 걷고 칸 모양을 그대로 쓴다. */
+.ds-flow__stage--button {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-flow__stage--button:hover {
+  background: var(--surface-hover);
+}
+
+.ds-flow__stage--button:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+/* 고른 단계는 위쪽 굵은 막대 + 바탕으로 알린다(색만으로 알리지 않는다). 상태 테두리(막힘·경고)와 겹쳐도 둘 다 보인다. */
+.ds-flow__stage--selected {
+  background: var(--surface-raised);
+  border-top: 3px solid var(--accent);
+}
+
 .ds-flow__name {
   font-size: var(--font-size-sm);
   font-weight: 600;

@@ -2,7 +2,7 @@
 
 > 작업: [J10](../plan/tasks/J10.md) (사용자 결정 2026-12-06)
 > 관련: [ADR-0004 장비 모델](../adr/0004-device-model-and-connector.md), [ADR-0009 장비 중립성](../adr/0009-data-engine-device-neutrality.md),
-> [log-onboarding.md](log-onboarding.md)(Log types 화면), [monitoring-analysis.md](monitoring-analysis.md)(Health·Status의 원래 요구),
+> [log-onboarding.md](log-onboarding.md)(Log types 화면), [monitoring-analysis.md](monitoring-analysis.md)(Ingestion › Status·Monitor › System의 원래 요구),
 > [search.md](search.md)(Search 화면)
 
 콘솔 전체의 메뉴 트리(§1~§2)와, System › Devices에서 다루는 **장비 ↔ 리스너 ↔ 로그 유형**의 관계(§3)를 정한다.
@@ -20,16 +20,16 @@ Search
 Analysis
 └─ Statistics                  #/analysis/stats              집계·엔진 비교
 Monitor
-└─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나)
+├─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나)
+└─ System                      #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
 Report
 └─ Reports                     #/report                      정기·요청 보고서 (빈 상태 — 단계 2)
 System
 ├─ Ingestion
 │  ├─ Listeners                #/system/ingestion/listeners  리스너 관리 + 테스트 로그 보내기
 │  ├─ Log types                #/system/ingestion/log-types  로그 유형 등록 (J5)
-│  └─ Status                   #/system/ingestion/status     수신 지표
+│  └─ Status                   #/system/ingestion/status     수신 → 파싱 → Journal → 저장 전 구간
 ├─ Devices                     #/system/devices              관리 장비 등록 (목 화면 — §3)
-├─ Health                      #/system/health               파이프라인·저장소·자원·이상 신호
 └─ Tools                       (조건부)
    └─ Log generator            새 탭: loggen serve           부하 생성 (B3 단독 도구)
 ```
@@ -42,8 +42,20 @@ System
 
 - **Monitor › Devices vs System › Devices:** 앞은 "장비 로그가 들어오고 있나"(보안 운영), 뒤는 "어떤 장비를 어떻게 받나"(설정)다.
   Monitor는 읽기만 하고, 등록·수정은 System에서 한다.
-- **System › Ingestion › Status vs System › Health:** 앞은 수신 쪽(EPS·리스너·장비 유형·모듈·파싱 실패·미등록), 뒤는 그 뒤의 파이프라인
-  (단계도·적체·검색 가능 지연·자원·Journal·지연·IO·이상 신호). 둘 다 옛 "모니터링" 화면에서 나뉘었다.
+- **Monitor vs System:** Monitor는 **계속 지켜보는** 화면(보안 장비 수신, 어플라이언스 상태), System은 **설정**(리스너·로그 유형·장비 등록)과
+  설정한 수신 경로의 상태다.
+- **System › Ingestion › Status = 파이프라인 전 구간 한 화면**(사용자 결정 2026-12-06). 파이프라인을 두 화면으로 끊지 않는다 —
+  monitoring-analysis.md §2.1(한 화면에서 구성 관계와 상세), §2.2(장애가 나면 그 자리에서 분석). 구성:
+  - KPI: 수신·저장 EPS, 수신→검색 가능 p95(처음부터 끝까지), 유실(UDP drop + 단계 버림, 유실률), 미등록 장비(→ System › Devices), 로그 종류(모듈·장비 유형 수)
+  - 흐름: 단계도(수신 → 파싱 → Journal → 저장, 단계마다 처리량·지연 p99·오류·버림·큐·적체) | 파이프라인 이상 신호
+  - 상세: **단계를 누르면 그 단계로 바뀐다.** 수신 = 리스너별·장비 유형별, 파싱 = 파싱 실패·부분 파싱·격리·모듈별, Journal = 쓰기(p99·fsync·IOPS·spill)·스트림·소비자 지연,
+    저장 = 오류·배치·병합·소비자 지연. 고르지 않으면 가장 나쁜 단계(역압 > 저장 적체 > 큐 경고)를, 모두 정상이면 수신을 보인다. 고른 단계는 `?stage=`로 링크에 남는다
+  - 추이: 단계별 처리량·소비자 적체
+- **Monitor › System = 어플라이언스 자체만:** 프로세스 생존·CPU·메모리, 디스크(Journal·저장소·tmpfs·spill·일 사용량·디스크 여유 예상 일수·보관 삭제),
+  DB·저장소(저장 엔진 프로세스 상태·병합), 시스템 이상 신호(프로세스 수집 실패·tmpfs·spill). 수신 파이프라인은 **요약 카드 하나**(수신·저장 EPS, p95, 적체, 가장 나쁜 신호)이고
+  누르면 Ingestion › Status로 간다.
+- 이상 신호는 범위로 나뉜다: 파이프라인(역압·큐·적체·유실·Journal 강제 삭제·미등록 장비) → Status, 시스템(프로세스·tmpfs·spill) → Monitor › System,
+  지표 스트림 끊김은 둘 다. 전역 바 알림 벨은 전부 보이고 "더 보기"는 가장 나쁜 신호가 있는 화면으로 간다.
 - **Log generator**는 개발 빌드이거나 빌드 설정 `VITE_LOGGEN_URL`이 있을 때만 보인다. 제품 콘솔에서 부하 도구로 가는 길을 기본으로 열지 않는다.
 - 화면이 아직 없는 Dashboard·Report는 빈 상태(아이콘·제목·무엇이 들어올지 한 줄·지금 볼 수 있는 화면 링크)다.
 
@@ -52,8 +64,8 @@ System
 | 규칙 | 내용 |
 |---|---|
 | 모양 | `#/<대메뉴>/<묶음>/<화면>`. 대메뉴에 화면이 하나면 `#/<대메뉴>`(Search·Dashboard·Report) 또는 `#/<대메뉴>/<화면>` |
-| 화면 상태 | `?` 뒤(검색 `?s=`, Log types `?c=`·`?t=`·`?tab=`, Devices `?unregistered=1`). 경로 판별에 섞지 않는다 |
-| 옛 경로 | `#/monitor` → `#/system/health`, `#/stats` → `#/analysis/stats`, `#/ingest` → `#/system/ingestion/listeners`, `#/ingest/onboarding` → `#/system/ingestion/log-types`. `?` 뒤는 그대로 옮기고, 뒤로 가기에 옛 주소가 남지 않게 바꾼다(`location.replace`) |
+| 화면 상태 | `?` 뒤(검색 `?s=`, Log types `?c=`·`?t=`·`?tab=`, Devices `?unregistered=1`, Status `?stage=`). 경로 판별에 섞지 않는다 |
+| 옛 경로 | `#/monitor` → `#/system/ingestion/status`, `#/system/health` → `#/monitor/system`(J10 PR 중에 잠깐 있던 경로), `#/stats` → `#/analysis/stats`, `#/ingest` → `#/system/ingestion/listeners`, `#/ingest/onboarding` → `#/system/ingestion/log-types`. `?` 뒤는 그대로 옮기고, 뒤로 가기에 옛 주소가 남지 않게 바꾼다(`location.replace`) |
 | 기본 화면 | `#/dashboard`(첫 대메뉴) |
 | 이름 | 경로·메뉴에 제품명을 쓰지 않는다(ADR-0008) |
 

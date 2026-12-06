@@ -7,12 +7,15 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
-import { LISTENERS, SNAPSHOT } from './fixtures.ts';
+import { BLOCKED_SNAPSHOT, LISTENERS, SNAPSHOT } from './fixtures.ts';
 import { App } from '../App.tsx';
 import { DevicesPage } from '../pages/DevicesPage.tsx';
 import { MonitorDevicesPage } from '../pages/MonitorDevicesPage.tsx';
 import { DEV_LOGGEN_URL, resolveLoggenUrl } from '../tools.ts';
 import { receptionRows, receptionState, updateLastSeen } from '../monitor/device-reception.ts';
+import { lossTotals, readStageParam, withStageParam, worstStage } from '../monitor/pipeline-view.ts';
+import { collectSignals, signalsFor } from '../monitor/signals.ts';
+import { diskDaysLeft } from '../monitor/system-view.ts';
 import {
   MOCK_DEVICES,
   MOCK_UNREGISTERED,
@@ -220,5 +223,49 @@ describe('System › Devices 화면 (목)', () => {
     expect(screen.queryByRole('complementary', { name: '장비 등록' })).toBeNull();
     expect(screen.getByText('hq-fw-02')).toBeTruthy();
     expect(screen.queryByRole('button', { name: `${source?.sourceIp} 장비 등록` })).toBeNull();
+  });
+});
+
+describe('J10 수정 — 파이프라인은 Status 한 화면, 어플라이언스는 Monitor › System', () => {
+  it('#/system/health 는 Monitor › System으로 돌린다', async () => {
+    mockFetch({ 'GET /api/v1/ops/pipeline': SNAPSHOT });
+    globalThis.location.hash = '#/system/health';
+    render(<App />);
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/monitor/system'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('System');
+    expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['Monitor']);
+  });
+
+  it('?stage= 는 아는 단계만 읽고, 다른 질의 값을 지키며 바꾼다', () => {
+    expect(readStageParam('#/system/ingestion/status?stage=parse')).toBe('parse');
+    expect(readStageParam('#/system/ingestion/status?stage=<x>')).toBeNull();
+    expect(withStageParam('#/system/ingestion/status?a=1', 'store_insert')).toBe('#/system/ingestion/status?a=1&stage=store_insert');
+  });
+
+  it('가장 나쁜 단계: 역압 > 저장 적체 > 큐, 정상이면 null', () => {
+    expect(worstStage(SNAPSHOT)).toBeNull();
+    expect(worstStage(BLOCKED_SNAPSHOT)).toBe('store_insert');
+    expect(worstStage(null)).toBeNull();
+  });
+
+  it('유실 합계는 아는 값만 더하고, 모두 모르면 null(0과 다르다)', () => {
+    expect(lossTotals(SNAPSHOT).udpDropped).toBe(11);
+    expect(lossTotals({ ...SNAPSHOT, ingest: { ...SNAPSHOT.ingest, listeners: [] } }).udpDropped).toBeNull();
+  });
+
+  it('디스크 여유(예상)는 (전체−사용)÷일 사용량, 하나라도 모르면 null', () => {
+    const io = { disk_total_bytes: 1000, disk_used_bytes: 400, daily_bytes_estimate: 100 };
+    expect(diskDaysLeft({ ...SNAPSHOT, io })).toBe(6);
+    expect(diskDaysLeft({ ...SNAPSHOT, io: { ...io, daily_bytes_estimate: 0 } })).toBeNull();
+    expect(diskDaysLeft({ ...SNAPSHOT, io: { disk_total_bytes: 1000 } })).toBeNull();
+  });
+
+  it('신호는 화면별로 나뉘고, 스트림 끊김은 두 화면 모두에 남는다', () => {
+    const blocked = collectSignals(BLOCKED_SNAPSHOT, 'live');
+    expect(signalsFor(blocked, 'pipeline').some((signal) => signal.key.startsWith('bp:'))).toBe(true);
+    expect(signalsFor(blocked, 'system').some((signal) => signal.key.startsWith('bp:'))).toBe(false);
+    const down = collectSignals(null, 'stalled');
+    expect(signalsFor(down, 'pipeline').map((signal) => signal.key)).toEqual(['stream']);
+    expect(signalsFor(down, 'system').map((signal) => signal.key)).toEqual(['stream']);
   });
 });
