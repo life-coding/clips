@@ -157,9 +157,12 @@ func (c *Controller) launch(r *run) error {
 	eps, unlimited := initialEPS(s)
 	r.targetEPS, r.unlimited = eps, unlimited
 	if s.Rate.Mode == scenario.RateSteps {
+		// Status가 다른 goroutine에서 읽으므로 잠금 아래에서 쓴다.
+		c.mu.Lock()
 		r.stepIdx = 0
 		r.warmup = s.Rate.WarmupSeconds > 0
 		r.stepStart = r.started
+		c.mu.Unlock()
 	}
 	var assignedCount int64
 	for i, t := range p.Targets {
@@ -203,7 +206,9 @@ func (c *Controller) launch(r *run) error {
 			c.stopRunners(r)
 			return fmt.Errorf("대상 %s(%s): %w", t.Name, tr.status.Address, err)
 		}
+		c.mu.Lock()
 		r.targets = append(r.targets, tr)
+		c.mu.Unlock()
 	}
 	c.mu.Lock()
 	r.state = StateRunning
@@ -402,7 +407,9 @@ func (c *Controller) advance(r *run, now time.Time) (bool, string) {
 	}
 	s := p.Scenario
 	if r.warmup && now.Sub(r.stepStart) >= time.Duration(s.Rate.WarmupSeconds)*time.Second {
+		c.mu.Lock()
 		r.warmup = false
+		c.mu.Unlock()
 		c.beginStep(r, now)
 		return false, ""
 	}
@@ -411,7 +418,9 @@ func (c *Controller) advance(r *run, now time.Time) (bool, string) {
 		if r.stepIdx+1 >= len(s.Rate.Steps) {
 			return true, ""
 		}
+		c.mu.Lock()
 		r.stepIdx++
+		c.mu.Unlock()
 		c.beginStep(r, now)
 		c.setEPS(r, s.Rate.Steps[r.stepIdx].EPS)
 	}
@@ -538,9 +547,14 @@ func (c *Controller) sample(r *run, now time.Time) {
 	var sumEPS float64
 	var sumEvents, sumBytes, sumErrors, sumFailed, newErrors, newReconnects int64
 	byTarget := make([]*float64, len(r.targets))
+	statuses := make([]TargetStatus, len(r.targets))
 	for i, t := range r.targets {
 		st := t.runner.Snapshot()
-		ts := &t.status
+		// 사본에 채우고 아래 잠금 안에서 바꿔 넣는다(Status가 다른 goroutine에서 읽는다).
+		c.mu.Lock()
+		cur := t.status
+		c.mu.Unlock()
+		ts := &cur
 		dEvents := st.Events - t.prevEvents
 		eps := float64(dEvents)
 		ts.EPS = &eps
@@ -590,6 +604,7 @@ func (c *Controller) sample(r *run, now time.Time) {
 			ts.ConnState = ConnNA
 		}
 		ts.BacklogEvents = backlog(t, ts)
+		statuses[i] = cur
 		sumEPS += eps
 		sumEvents += st.Events
 		sumBytes += st.Bytes
@@ -600,6 +615,9 @@ func (c *Controller) sample(r *run, now time.Time) {
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	for i, t := range r.targets {
+		t.status = statuses[i]
+	}
 	r.seq++
 	r.totals = RunCounters{EPS: &sumEPS, SentEvents: &sumEvents, SentBytes: &sumBytes, SendErrors: &sumErrors, FailedEvents: &sumFailed}
 	if !r.unlimited {
