@@ -718,9 +718,31 @@ components:
 
     LogFormat:
       description: |
-        감지·선언한 로그 형식. `kv`는 syslog 본문의 `key=value` 나열이다. `unknown`은 나눌 수 없었다는 뜻이다.
+        감지·선언한 로그 **본문** 형식. `kv`는 `key=value` 나열이다. `unknown`은 나눌 수 없었다는 뜻이다.
+        본문 앞의 syslog 헤더(봉투)는 `LogEnvelope`로 따로 고른다 — 어떤 본문과도 조합된다(작업 A10).
+
+        | 값 | 본문 |
+        |---|---|
+        | `csv` | 구분자 1바이트로 가른 칸. 선택으로 RFC 4180 따옴표(`csv_quote`) |
+        | `leef` | LEEF 1.0·2.0. 2.0의 속성 구분자는 헤더가 정한다(문자 1개 또는 `x09`·`0x09`) |
+        | `cef` | `CEF:Version\|Vendor\|Product\|Version\|SignatureID\|Name\|Severity\|` + 확장 `key=value`(이스케이프 `\=`·`\\`·`\n`·`\r`) |
+        | `kv` | `key=value` 나열. 값은 맨값 또는 따옴표(`kv_quote`) |
+        | `json` | 한 줄에 객체 하나. 중첩은 점 경로, 배열은 `json_arrays` |
       type: string
       enum: [cef, leef, json, csv, kv, unknown]
+
+    LogEnvelope:
+      description: |
+        본문 앞의 syslog 헤더(봉투). 봉투가 읽은 값은 `syslog.*` 이름의 원본 필드가 된다(`SourceField.name`).
+
+        | 값 | 뜻 |
+        |---|---|
+        | `auto` | 줄이 `<PRI>`로 시작하면 RFC 5424(`<PRI>숫자 SP`) 또는 RFC 3164로 읽고, 아니면 줄 전체가 본문이다 |
+        | `none` | 줄 전체가 본문이다 |
+        | `syslog_rfc3164` | BSD syslog 헤더가 **있어야** 한다. 없거나 깨지면 파싱 실패 |
+        | `syslog_rfc5424` | RFC 5424 헤더가 **있어야** 한다. 없거나 깨지면 파싱 실패 |
+      type: string
+      enum: [auto, none, syslog_rfc3164, syslog_rfc5424]
 
     Confidence:
       description: |
@@ -957,7 +979,12 @@ components:
       required: [name, shape, sample_values, present_ratio]
       properties:
         name:
-          description: 원본 필드 이름. CSV처럼 이름이 없으면 `col_1`부터 붙인다. JSON 중첩은 점으로 잇는다.
+          description: |
+            원본 필드 이름. CSV처럼 이름이 없으면 `col_1`부터 붙인다. JSON 중첩은 점으로 잇고 배열 원소는 번호(`a.0.b`)다.
+            CEF·LEEF 헤더 칸은 파서 정의의 헤더 이름(예: `device_vendor`, `signature_id`), 확장·속성은 키 그대로다.
+            syslog 봉투가 읽은 값은 `syslog.pri`, `syslog.facility`, `syslog.severity`, `syslog.version`, `syslog.timestamp`,
+            `syslog.hostname`, `syslog.app_name`, `syslog.procid`, `syslog.msgid`, RFC 5424 구조화 데이터는
+            `syslog.sd.<SD-ID>.<PARAM-NAME>`이다.
           type: string
           maxLength: 256
         shape:
@@ -1241,24 +1268,53 @@ components:
           $ref: '#/components/schemas/ActivitySpec'
 
     FormatOptions:
-      description: 형식별 선택 사항. 해당 없는 형식에서는 무시한다.
+      description: |
+        형식별 선택 사항. 해당 없는 형식에서는 무시한다. 구분자는 모두 **1바이트**다 — 엔진이 byte 단위로 가르기
+        때문이다(AGENTS.md §5-6). `", "`처럼 보이는 쌍 구분자는 `,`로 두면 된다(키 앞뒤 공백은 무시한다).
       type: object
       additionalProperties: false
       properties:
+        envelope:
+          description: 생략하면 `auto`.
+          $ref: '#/components/schemas/LogEnvelope'
         csv_delimiter:
           type: string
           minLength: 1
           maxLength: 1
         csv_has_header:
           type: boolean
+        csv_quote:
+          description: '`double`이면 RFC 4180 따옴표 칸(`"a,b"`, 안의 `""`는 `"`)을 받는다. 생략하면 `none`.'
+          type: string
+          enum: [none, double]
         kv_pair_separator:
+          description: 쌍 구분자. 생략하면 공백.
           type: string
           minLength: 1
-          maxLength: 4
+          maxLength: 1
         kv_value_separator:
+          description: 키와 값을 가르는 바이트. 생략하면 `=`.
           type: string
           minLength: 1
-          maxLength: 4
+          maxLength: 1
+        kv_quote:
+          description: true(기본)면 `"…"`·`'…'` 값을 받고 안의 백슬래시 이스케이프(따옴표·백슬래시)를 푼다.
+          type: boolean
+        duplicate_key:
+          description: |
+            이름 있는 필드(kv·CEF·LEEF·JSON·봉투)에 같은 이름이 둘 이상일 때. `last`(기본) 뒤의 값, `first` 앞의 값,
+            `reject` 그 줄을 파싱 실패로 둔다(원본은 남는다). 매핑에 쓰는 필드에만 적용한다.
+          type: string
+          enum: [last, first, reject]
+        json_arrays:
+          description: '`index`(기본)면 배열 원소를 번호 경로(`a.0`)로 펴고, `skip`이면 배열을 건너뛴다.'
+          type: string
+          enum: [index, skip]
+        json_max_depth:
+          description: 객체·배열 중첩 상한. 넘으면 파싱 실패다. 생략하면 8.
+          type: integer
+          minimum: 1
+          maximum: 32
 
     MappingDocument:
       description: 로그 유형 하나의 매핑. 버전이 있는 콘텐츠로 저장된다.
