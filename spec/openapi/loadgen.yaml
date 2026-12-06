@@ -1482,9 +1482,13 @@ components:
           maximum: 7
           default: 6
         hostname:
-          description: 비우면 장비 이름 풀에서 고른다
+          description: 고정 HOSTNAME. `hostname_field`가 있으면 그것을 쓴다. 둘 다 없으면 NILVALUE(`-`)
           type: string
           maxLength: 255
+        hostname_field:
+          description: 이 필드의 값을 HOSTNAME으로 쓴다(장비 이름 필드와 맞추려고)
+          type: ['string', 'null']
+          maxLength: 64
         app_name:
           type: string
           maxLength: 48
@@ -1584,6 +1588,10 @@ components:
           maxItems: 4096
           items:
             $ref: '#/components/schemas/WeightedString'
+        group:
+          description: 같은 `group`의 필드는 한 이벤트 안에서 같은 색인을 쓴다(GenIP.group 참고). 무리 안에서는 색인 i에 값 하나가 붙는다(시작 때 가중치로 정한다)
+          type: ['string', 'null']
+          maxLength: 32
 
     GenIntRange:
       type: object
@@ -1689,6 +1697,7 @@ components:
           description: |
             같은 `group` 이름을 가진 필드(예: 출발지 IP와 출발지 국가)는 한 이벤트 안에서 **같은 색인**을 쓴다.
             국가·주소가 서로 맞아야 통계가 의미 있다(gen의 기존 동작).
+            무리의 색인 범위와 분포는 무리에서 **처음 나온 `ip`의 `cardinality`·`distribution`**이 정한다(`ip`가 없으면 처음 나온 구성원의 `cardinality`, 그것도 없으면 값 목록 길이).
           type: ['string', 'null']
           maxLength: 32
 
@@ -1828,6 +1837,10 @@ components:
           exclusiveMinimum: 1
           maximum: 10
           default: 1.2
+        group:
+          description: 같은 `group`의 필드는 한 이벤트 안에서 같은 색인을 쓴다(GenIP.group 참고). 무리 안에서는 색인 i에 값 하나가 붙는다(시작 때 가중치로 정한다)
+          type: ['string', 'null']
+          maxLength: 32
 
     GenCharset:
       title: 문자 집합 + 길이
@@ -1859,6 +1872,10 @@ components:
           maximum: 1000000
         distribution:
           $ref: '#/components/schemas/Distribution'
+        group:
+          description: 같은 `group`의 필드는 한 이벤트 안에서 같은 색인을 쓴다(GenIP.group 참고). 무리 안에서는 색인 i에 값 하나가 붙는다(시작 때 가중치로 정한다)
+          type: ['string', 'null']
+          maxLength: 32
 
     GenDictionary:
       title: 스키마 사전의 값
