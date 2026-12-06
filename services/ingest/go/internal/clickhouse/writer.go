@@ -143,6 +143,7 @@ type Writer struct {
 	// 이미 들어간 레코드를 재시작 뒤에 다시 넣지 않으려고 그 범위에서만 존재 여부를 묻는다(README §5).
 	resumeMax  uint64
 	resumeSeen bool
+	resumeGen  string // resumeMax를 구한 세대
 	existing   map[uint64]struct{}
 }
 
@@ -203,8 +204,9 @@ func (w *Writer) EnsureSchema(ctx context.Context, ddl string) error {
 // 테이블 하나가 실패하면 RETRY다. 런너가 같은 배치를 다시 주면 이미 들어간 테이블은 같은
 // insert_deduplication_token으로 ClickHouse가 거른다(README §5) — 원본과 롤업에 두 번 들어가지 않는다.
 func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.WriteResult, error) {
-	if !w.resumeSeen {
-		if err := w.loadResume(ctx, batch.Stream); err != nil {
+	if !w.resumeSeen || w.resumeGen != batch.Generation {
+		// 재시작 위치는 세대별이다(store-writer.md §4.7). 세대가 바뀌면(이 프로세스 안에서는 생기지 않지만) 다시 구한다.
+		if err := w.loadResume(ctx, batch.Stream, batch.Generation); err != nil {
 			return store.WriteResult{Status: store.WriteRetry}, err
 		}
 	}
@@ -223,6 +225,7 @@ func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.Wri
 	var rejected []store.RejectedRecord
 	written := 0
 	stream := []byte(batch.Stream) // 배치마다 한 번. 줄마다 변환하지 않는다
+	gen := []byte(batch.Generation)
 	for i := range batch.Records {
 		rec := &batch.Records[i]
 		if _, dup := w.existing[rec.Offset]; dup {
@@ -244,14 +247,14 @@ func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.Wri
 		}
 		w.lastOff[t] = rec.Offset
 		w.counts[t]++
-		w.bodies[t] = w.appendRow(w.bodies[t], stream, rec, l)
+		w.bodies[t] = w.appendRow(w.bodies[t], stream, gen, rec, l)
 		written++
 	}
 	for t, body := range w.bodies {
 		if w.counts[t] == 0 {
 			continue
 		}
-		if err := w.insert(ctx, t, batch.Stream, body, w.counts[t]); err != nil {
+		if err := w.insert(ctx, t, batch.Stream, batch.Generation, body, w.counts[t]); err != nil {
 			return store.WriteResult{Status: store.WriteRetry}, err
 		}
 	}
@@ -316,8 +319,9 @@ func (w *Writer) Close() error {
 	return nil
 }
 
-func (w *Writer) appendRow(b, stream []byte, rec *store.StoredRecord, l *moduleLayout) []byte {
+func (w *Writer) appendRow(b, stream, gen []byte, rec *store.StoredRecord, l *moduleLayout) []byte {
 	b = putString(b, stream)
+	b = putString(b, gen)
 	b = putU64(b, rec.Offset)
 	b = putI64(b, rec.EventTimeMicros)
 	b = putI64(b, rec.RecvTimeMicros)
@@ -460,11 +464,12 @@ func (w *Writer) appendKeyMaps(b []byte, l *moduleLayout) []byte {
 	return append(b, w.keyBuf...)
 }
 
-func (w *Writer) insert(ctx context.Context, t *table, stream string, body []byte, n int) error {
+func (w *Writer) insert(ctx context.Context, t *table, stream, gen string, body []byte, n int) error {
 	q := url.Values{}
 	q.Set("query", "INSERT INTO `"+t.name+"` ("+t.insertColumns+") FORMAT RowBinary")
-	// README §5: (stream, 테이블, 첫 offset, 마지막 offset, 건수)로 결정적인 토큰.
-	q.Set("insert_deduplication_token", fmt.Sprintf("%s:%s:%d:%d:%d", stream, t.name, w.firstOff[t], w.lastOff[t], n))
+	// README §5: (stream, 세대, 테이블, 첫 offset, 마지막 offset, 건수)로 결정적인 토큰. 세대를 넣어야 새 Journal의 배치가
+	// 옛 Journal의 경계·건수가 같은 배치로 걸러지지 않는다(store-writer.md §4.7, C7).
+	q.Set("insert_deduplication_token", fmt.Sprintf("%s:%s:%s:%d:%d:%d", stream, gen, t.name, w.firstOff[t], w.lastOff[t], n))
 	q.Set("deduplicate_blocks_in_dependent_materialized_views", "1")
 	start := time.Now()
 	_, err := w.do(ctx, q, bytes.NewReader(body))
@@ -478,12 +483,17 @@ func (w *Writer) insert(ctx context.Context, t *table, stream string, body []byt
 }
 
 // loadResume은 기동 뒤 처음 한 번, 테이블들에 이미 들어 있는 가장 큰 offset을 읽는다.
-func (w *Writer) loadResume(ctx context.Context, stream string) error {
+//
+// 세대별로 본다(store-writer.md §4.7·§4.8): 이 배치 세대의 행과 빈 세대 행(이 변경 전 데이터)만 센다. 지운 Journal(다른
+// 세대)의 행은 새 Journal의 offset을 가로막지 않는다(C7).
+func (w *Writer) loadResume(ctx context.Context, stream, gen string) error {
 	var maxOff uint64
 	for _, t := range w.tables {
 		q := url.Values{}
-		q.Set("query", "SELECT max(journal_offset) FROM `"+t.name+"` WHERE journal_stream = {s:String}")
+		q.Set("query", "SELECT max(journal_offset) FROM `"+t.name+"` WHERE journal_stream = {s:String} "+
+			"AND journal_generation IN ({g:String}, '')")
 		q.Set("param_s", stream)
+		q.Set("param_g", gen)
 		out, err := w.do(ctx, q, nil)
 		if err != nil {
 			return fmt.Errorf("재시작 위치 확인: %w", err)
@@ -494,7 +504,7 @@ func (w *Writer) loadResume(ctx context.Context, stream string) error {
 		}
 		maxOff = max(maxOff, v)
 	}
-	w.resumeMax, w.resumeSeen = maxOff, true
+	w.resumeMax, w.resumeSeen, w.resumeGen = maxOff, true, gen
 	return nil
 }
 
@@ -505,8 +515,10 @@ func (w *Writer) loadExisting(ctx context.Context, batch *store.RecordBatch) err
 	for _, t := range w.tables {
 		q := url.Values{}
 		q.Set("query", "SELECT journal_offset FROM `"+t.name+"` WHERE journal_stream = {s:String} "+
+			"AND journal_generation IN ({g:String}, '') "+
 			"AND journal_offset >= {lo:UInt64} AND journal_offset < {hi:UInt64}")
 		q.Set("param_s", batch.Stream)
+		q.Set("param_g", batch.Generation)
 		q.Set("param_lo", strconv.FormatUint(batch.FirstOffset, 10))
 		q.Set("param_hi", strconv.FormatUint(batch.NextOffset, 10))
 		out, err := w.do(ctx, q, nil)

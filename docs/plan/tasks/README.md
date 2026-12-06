@@ -66,6 +66,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [D4](D4.md) | ingest-go: 설정 스냅샷 가져가기·기동 복원, 장비 식별(호스트 이름·IP·토큰), 실행 중 반영(D3 연결), 미등록 저장, 처음 보는 로그 원본 7일 격리·재처리 (선행 S5, H9와 병렬) | D. ingest-go | 대기 | – |
 | [F10](F10.md) | 원문 테이블 `log_raw`: 카테고리 없는 레코드(미등록 장비·로그 유형 없는 장비, `module_id` 0) 저장, 검색·건수·히스토그램·장비 유형 일 요약에 포함 (결정: lead 2026-12-07) | F. store-ch (+H) | 검토 대기 (D4 #136보다 먼저 병합) | – |
 | [B4](B4.md) | 수신 설정 실제 연결 확인(H9 server ↔ D4 ingest, 반영 지연 재측정) + loggen HTTP 장비 토큰·bench 씨앗 장비 | B. tools (+H·D 확인) | 검토 대기 | – |
+| [C7](C7.md) | 새 Journal + 기존 저장소에서 새 로그가 조용히 빠지는 문제: 멱등 키에 Journal 세대 ID (결정: lead 2026-12-07) | C. journal (+F·G·D) | C7a 검토 대기(spec #141 병합), C7b 남음 | #141 |
 | [J11](J11.md) | web: System › Devices·Listeners·Log types(격리분)·Status·Monitor › Devices를 실제 API에 연결 (선행 J10 충족(#129 병합)·S5, 실제 연결은 H9·D4 뒤) | J. poc-console | 대기 | – |
 | [H10](H10.md) | server: loadgen API를 제품 빌드에서 빼기(개발 빌드 전용) | H. server | 대기 | – |
 | [H11](H11.md) | server: 로그 유형 등록 API(초안·버전·미리보기·제안·적용)와 매핑 문서 → D3 묶음 변환, 스냅샷 `log_types[]`, 적용 뒤 격리분 재처리 전달 (H9 남은 문제 1, 선행 H9) | H. server | 검토 대기 | – |

@@ -561,7 +561,7 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 
 	// 세그먼트 경로는 layout이 base_offset(숫자)으로 만들고 listSegments가
 	// 파일명을 검증한다. 외부 입력이 경로가 되지 않는다 (코딩 규칙 §3.1 경로 조작).
-	file, err := os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+	file, err := openFile(info.path, os.O_RDONLY, 0) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 	if err != nil {
 		if errIsNotExist(err) {
 			// 방금 spill되었거나 지워졌다. 다시 찾아본다.
@@ -570,7 +570,7 @@ func (r *StreamReader) openSegmentFor(offset uint64) (bool, error) {
 				return false, nil // 정말 사라졌다. 다음 polling에서 다시 본다.
 			}
 			info = found
-			file, err = os.Open(info.path) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
+			file, err = openFile(info.path, os.O_RDONLY, 0) //nolint:gosec // 세그먼트 파일명은 숫자로 생성·검증됨
 			if err != nil {
 				return false, nil
 			}

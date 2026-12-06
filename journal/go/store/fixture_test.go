@@ -116,11 +116,16 @@ func scenarioRecord(i int) *journal.Record {
 	}
 }
 
+// scenarioGeneration은 고정본의 세대 ID다(00 01 … 0f). 텍스트 표기 000102030405060708090a0b0c0d0e0f.
+var scenarioGeneration = [16]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}
+
 // writeScenarioFixture는 root 아래에 픽스처 저널을 쓴다. 소비자 offset 파일은 만들지 않는다
 // — 각 시나리오가 "처음 시작하는 소비자"에서 출발한다.
 func writeScenarioFixture(t *testing.T, root string) {
 	t.Helper()
 	cfg := scenarioJournalConfig(root, func() time.Time { return time.UnixMicro(scenarioClockUS).UTC() })
+	// 세대 ID도 고정한다 — 고정본 바이트가 늘 같아야 한다(segment-format.md §8.1). Java 시험이 같은 값을 기대한다.
+	cfg.GenerationRand = bytes.NewReader(scenarioGeneration[:])
 	w, err := journal.OpenWriter(cfg)
 	if err != nil {
 		t.Fatalf("OpenWriter: %v", err)

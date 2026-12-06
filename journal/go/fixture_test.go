@@ -29,6 +29,9 @@ import (
 	journalv1alpha1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
 )
 
+// fixtureGeneration은 고정본의 세대 ID다. 텍스트 표기 f0e1d2c3b4a5968778695a4b3c2d1e0f.
+var fixtureGeneration = [16]byte{0xf0, 0xe1, 0xd2, 0xc3, 0xb4, 0xa5, 0x96, 0x87, 0x78, 0x69, 0x5a, 0x4b, 0x3c, 0x2d, 0x1e, 0x0f}
+
 // updateFixture는 픽스처를 다시 쓴다. 형식이나 writer를 의도적으로 바꿨을 때만 쓴다.
 var updateFixture = flag.Bool("update-fixture", false,
 	"journal/testdata의 언어 호환 픽스처를 지금 writer로 다시 만든다")
@@ -106,6 +109,8 @@ func writeFixtureInto(t *testing.T, root string) {
 		})),
 		// 고정 시계. created_time_us·updated_time_us가 결정적이어야 바이트 비교가 된다.
 		Now: func() time.Time { return time.UnixMicro(clock).UTC() },
+		// 고정 세대 ID(segment-format.md §8.1). Java reader 시험이 같은 값을 읽는다.
+		GenerationRand: bytes.NewReader(fixtureGeneration[:]),
 	}
 	w, err := OpenWriter(cfg)
 	if err != nil {

@@ -58,6 +58,12 @@ public final class ClickHouseDdl {
         for (Table table : layout.tables()) {
             statements.add(createTable(table));
         }
+        // 이행(C7): 세대 칸이 생기기 전에 만든 테이블에 칸을 더한다. CREATE … IF NOT EXISTS는 기존 테이블을 바꾸지 않는다.
+        // 옛 행은 빈 값('')이다 — 저장소는 빈 세대 행을 "이미 넣음"으로 본다(store-writer.md §4.8). 다시 돌려도 된다.
+        for (Table table : layout.tables()) {
+            statements.add("ALTER TABLE " + q(table.name()) + " ADD COLUMN IF NOT EXISTS " + q(StorageLayout.GENERATION_COLUMN)
+                    + " LowCardinality(String) AFTER " + q(StorageLayout.STREAM_COLUMN));
+        }
         for (Rollup rollup : layout.rollups()) {
             statements.add(createRollup(rollup));
         }

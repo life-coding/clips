@@ -215,3 +215,46 @@ func TestWriteUserModuleRecord(t *testing.T) {
 		t.Fatalf("빠진 모듈은 거절: %+v %v", res, err)
 	}
 }
+
+// TestGenerationIdempotency는 멱등 키 (stream, generation, offset)를 본다(store-writer.md §4.1·§4.7·§4.8, C7):
+//   - 새 세대(Journal을 다시 만들었다)의 레코드는 옛 세대의 같은 offset 행이 있어도 들어간다 — 재시작 위치 조회, 이미 넣은
+//     offset 조회, insert_deduplication_token 모두 세대별이다.
+//   - 같은 세대의 재전송은 여전히 걸러진다.
+//   - 빈 세대 행(이 변경 전 데이터)은 어느 세대의 배치에서도 "이미 넣음"이다(이행 규칙).
+func TestGenerationIdempotency(t *testing.T) {
+	w := resetTestDatabase(t, repoRoot(t))
+	ctx := context.Background()
+	write := func(w *Writer, gen string, recs ...store.StoredRecord) {
+		t.Helper()
+		b := batchOf(recs[0].Offset, recs...)
+		b.Generation = gen
+		if _, err := w.Write(ctx, b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	fresh := func() *Writer { // 재기동: 재시작 위치를 다시 구한다
+		t.Helper()
+		nw, err := New(itConfig())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = nw.Close() })
+		return nw
+	}
+	const genA, genB = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	write(w, genA, record(0, 2101), record(1, 2101), record(2, 2101))
+	// 같은 세대 재기동 + 재전송: 걸러진다.
+	write(fresh(), genA, record(0, 2101), record(1, 2101), record(2, 2101))
+	// 새 Journal(세대 B)이 offset 0부터 다시: 모두 들어간다. 같은 경계·건수라 토큰에 세대가 없으면 ClickHouse가 블록을 버린다.
+	write(fresh(), genB, record(0, 2101), record(1, 2101), record(2, 2101))
+	if got := w.query(t, "SELECT count(), uniqExact(journal_generation, journal_offset) FROM log_traffic FORMAT TSV"); got != "6\t6" {
+		t.Fatalf("세대 A·B 행 %q, 기대 6·6 — 새 세대의 레코드가 빠졌다", got)
+	}
+	// 이행 규칙: 빈 세대 행(offset 10)은 세대 C 배치의 offset 10을 가로막는다. offset 11은 들어간다.
+	write(fresh(), "", record(10, 2101))
+	write(fresh(), "cccccccccccccccccccccccccccccccc", record(10, 2101), record(11, 2101))
+	if got := w.query(t, "SELECT groupArray(journal_generation) FROM (SELECT journal_generation FROM log_traffic "+
+		"WHERE journal_offset >= 10 ORDER BY journal_offset)"); got != "['','cccccccccccccccccccccccccccccccc']" {
+		t.Fatalf("이행 규칙: %s", got)
+	}
+}

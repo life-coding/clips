@@ -471,6 +471,7 @@
       "retention_days": 90,
       "columns": [
         { "name": "journal_stream", "type": "LowCardinality(String)", "source": "journal_stream" },
+        { "name": "journal_generation", "type": "LowCardinality(String)", "source": "journal_generation" },
         { "name": "journal_offset", "type": "UInt64", "source": "journal_offset" },
         { "name": "event_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 1 },
         { "name": "recv_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 2 },
@@ -555,6 +556,7 @@
       "retention_days": 180,
       "columns": [
         { "name": "journal_stream", "type": "LowCardinality(String)", "source": "journal_stream" },
+        { "name": "journal_generation", "type": "LowCardinality(String)", "source": "journal_generation" },
         { "name": "journal_offset", "type": "UInt64", "source": "journal_offset" },
         { "name": "event_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 1 },
         { "name": "recv_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 2 },
@@ -625,6 +627,7 @@
       "retention_days": 180,
       "columns": [
         { "name": "journal_stream", "type": "LowCardinality(String)", "source": "journal_stream" },
+        { "name": "journal_generation", "type": "LowCardinality(String)", "source": "journal_generation" },
         { "name": "journal_offset", "type": "UInt64", "source": "journal_offset" },
         { "name": "event_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 1 },
         { "name": "recv_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 2 },
@@ -690,6 +693,7 @@
       "retention_days": 180,
       "columns": [
         { "name": "journal_stream", "type": "LowCardinality(String)", "source": "journal_stream" },
+        { "name": "journal_generation", "type": "LowCardinality(String)", "source": "journal_generation" },
         { "name": "journal_offset", "type": "UInt64", "source": "journal_offset" },
         { "name": "event_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 1 },
         { "name": "recv_time", "type": "DateTime64(6, 'UTC')", "source": "header", "field_id": 2 },

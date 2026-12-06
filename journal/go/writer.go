@@ -46,6 +46,9 @@ type StreamWriter struct {
 	log     *slog.Logger
 	warner  logWarner
 
+	// generation은 이 스트림의 세대 ID다(segment-format.md §8.1). 열 때 정하고 바꾸지 않는다.
+	generation format.Generation
+
 	// lock은 writer 잠금이다. Close가 세그먼트를 닫은 **뒤에** 푼다. 먼저 풀면 다음
 	// writer가 아직 쓰는 중인 세그먼트를 복구(잘라내기)할 수 있다.
 	lock *writerLock
@@ -212,6 +215,12 @@ func (w *StreamWriter) recoverAndOpen() error {
 		verifyFraming: true,
 	}
 	recovery, err := recoverStream(w.lay, opts, w.warner)
+	if err != nil {
+		return err
+	}
+	// 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 소비자가 멱등 키 (stream, generation, offset)로
+	// 이 Journal의 레코드를 옛 Journal의 같은 offset과 가른다(C7).
+	w.generation, err = ensureGeneration(w.lay, len(recovery.segments) > 0, w.cfg.GenerationRand, w.log.Warn)
 	if err != nil {
 		return err
 	}

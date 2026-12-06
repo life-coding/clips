@@ -35,7 +35,11 @@ type StoreWriter interface {
 // RecordBatch는 저장할 레코드 묶음이다. 런너가 재사용하므로 구현은 **Write가 돌아간 뒤
 // 이 구조체와 그 안의 슬라이스를 들고 있지 않는다**(복사해서 보관한다).
 type RecordBatch struct {
-	Stream            string
+	Stream string
+	// Generation은 스트림의 세대 ID다(segment-format.md §8.1) — 소문자 16진수 32자. 멱등 키
+	// (stream, generation, offset)의 가운데 부분이다(store-writer.md §4). 런너가 언제나 채운다. 빈 값은 "세대 없음"
+	// (§4.8 이행 규칙: 이 변경 전 저장소 행)이다.
+	Generation        string
 	FirstOffset       uint64
 	NextOffset        uint64
 	Records           []StoredRecord

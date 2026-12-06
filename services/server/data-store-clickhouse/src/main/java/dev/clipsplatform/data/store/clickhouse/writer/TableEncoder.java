@@ -131,7 +131,7 @@ final class TableEncoder {
      *
      * @return 거절 이유. 받았으면 {@code null} (데이터 경로에서 할당을 피하려 Optional을 쓰지 않는다)
      */
-    String encode(String stream, StoredRecord record) {
+    String encode(String stream, String generation, StoredRecord record) {
         long eventTime = record.eventTimeMicros();
         long recvTime = record.recvTimeMicros();
         // 기준은 recv_time이다. 같은 배치를 다시 받아도 같은 결정이 나와야 insert 토큰이 같다.
@@ -146,6 +146,7 @@ final class TableEncoder {
         for (StoredColumn column : columns) {
             switch (column.source()) {
                 case JOURNAL_STREAM -> rows.writeString(stream);
+                case JOURNAL_GENERATION -> rows.writeString(generation);
                 case JOURNAL_OFFSET -> rows.writeInt64(record.offset());
                 case HEADER -> writeHeader(column.fieldId(), record);
                 case SCHEMA_VERSION -> rows.writeInt32(record.schemaVersion());

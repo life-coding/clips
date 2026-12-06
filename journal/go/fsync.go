@@ -63,7 +63,7 @@ func syncDir(dir string) error {
 // 마지막 디렉터리 sync까지 해야 rename 자체가 지속된다.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 	tmp := path + ".tmp"
-	f, err := os.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm) //nolint:gosec // path는 layout이 만든 경로다(외부 입력이 아니다)
+	f, err := openFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm) //nolint:gosec // path는 layout이 만든 경로다(외부 입력이 아니다)
 	if err != nil {
 		return fmt.Errorf("임시 파일 %s 열기 실패: %w", tmp, err)
 	}
