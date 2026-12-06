@@ -1,14 +1,13 @@
 /**
- * 화면 1. 모니터링 (`/monitor`) — J1 산출물 §화면 1, 배치는 J4(docs/ui/monitoring-analysis.md §2.3,
- * docs/plan/tasks/J4.md §디자인 원칙).
+ * System › Health (`/system/health`, J10. 옛 `/monitor`) — 옛 모니터링 화면(J1 §화면 1, 배치 J4 — docs/ui/monitoring-analysis.md §2.3)에서
+ * 수신 지표를 System › Ingestion › Status로 떼어 내고 남은 **파이프라인·저장소 상태**다.
  *
  * 1초 주기 SSE로 `PipelineSnapshot`을 받아 **1920×1080 한 화면에** 보여준다(관제형 밀도). 위에서 아래로:
  *
- * 1. **핵심 KPI 한 줄** — 수신·저장 속도(평소 대비), 저장 적체, 검색 가능 지연, 파싱 실패, 이상 신호 수.
+ * 1. **핵심 KPI 한 줄** — 저장 속도(평소 대비), 저장 적체, 검색 가능 지연, 수집 프로세스, 저장소 디스크, 이상 신호 수.
  * 2. **파이프라인** — 단계도(어디서 막히는지)와 이상 신호(심각한 순, 이상한 것이 위로).
  * 3. **추이** — 처리량·적체·쓰기량·메모리. 이 화면이 모은 최근 5분이다(서버 이력 없음, 미결정 O2).
- * 4. **수신** — 리스너 표와 장비 종류·모듈 분포(근거 로그로 내려가는 링크).
- * 5. **자원·저장소** — 프로세스 자원, Journal 스트림, 지연·IO.
+ * 4. **자원·저장소** — 프로세스 자원, Journal 스트림, 지연·IO.
  *
  * 지표가 끊기면 "데이터 없음"을 명확히 보여준다. 마지막 값을 계속 그리지 않는다
  * (ops-metrics.yaml §지표 수집 상태). 색은 상태와 이상 신호에만 쓴다.
@@ -18,22 +17,15 @@ import {
   HISTORY_WINDOW_SECONDS,
   NO_DATA,
   STAGE_LABELS,
-  STREAM_STATE_LABELS,
   brokenProcesses,
-  focusInstance,
   formatBytes,
-  formatBytesPerSec,
   formatFlag,
   formatMillis,
   formatNumber,
   formatRatio,
   formatTimestamp,
-  hasAnyValue,
   isCollecting,
-  isKnown,
-  multiInstanceNames,
   processId,
-  toSeriesData,
   type History,
   type PipelineSnapshot,
   type ProcessStatus,
@@ -44,96 +36,44 @@ import {
   Page,
   EmptyState,
   HelpTip,
+  Icon,
   LAG_WARN_RECORDS,
-  LineChart,
   MetricList,
   PipelineFlow,
-  ProblemView,
   StatTile,
   StatusBadge,
   type StatusTone,
   type TableRow,
 } from '@web/design-system';
-import { useState, type ReactNode } from 'react';
-import { PageTools } from '@web/shell';
+import { PATHS } from '@web/shell';
 import { EMPTY_SCOPE } from '../search/query.ts';
 import { drilldownHash, recentRange } from '../context/console-context.ts';
-import { HISTORY_SERIES, usePipelineStream } from '../hooks/usePipelineStream.ts';
+import { HISTORY_SERIES } from '../hooks/usePipelineStream.ts';
+import { LiveStatus, LiveTools, useFocusedPipeline } from '../monitor/LiveStream.tsx';
+import { Trend } from '../monitor/Trend.tsx';
 import { TMPFS_WARN_RATIO, collectSignals, deviationFromBaseline, type Signal } from '../monitor/signals.ts';
 import '../monitor/monitor.css';
 
-/** KPI·분포에서 내려가는 검색의 기간. 모니터링은 "지금"을 보므로 최근 15분이다. */
+/** KPI에서 내려가는 검색의 기간. 이 화면은 "지금"을 보므로 최근 15분이다. */
 const DRILLDOWN_SECONDS = 900;
-
-/**
- * 추이 차트 높이. 네 개를 한 줄에 두고도 1080 화면에 들어가는 값이다.
- * J6에서 전역 바가 생겨 88에서 72로, J8에서 페이지 머리말·패널 머리줄이 커져 56으로 줄였다(1920×1080 한 화면 유지, J4 원칙).
- */
-const TREND_HEIGHT = 56;
 
 const TREND_NOTE = `최근 ${HISTORY_WINDOW_SECONDS / 60}분`;
 
-export function MonitorPage() {
-  const [picked, setPicked] = useState<string | null>(null);
-  const [instances, setInstances] = useState<readonly string[]>([]);
-  // 고른 값이 사라졌으면(그 프로세스를 내렸으면) 첫 번째로 돌아간다.
-  const instance = picked !== null && instances.includes(picked) ? picked : (instances[0] ?? null);
-  const { snapshot: full, state, history, since, error } = usePipelineStream(instance);
-  const live = full !== null;
-
-  // 같은 역할을 둘 이상 띄운 구성(ingest-go와 ingest-java, S4)이면 하나를 골라 그 행만 그린다.
-  // 단계도는 단계마다 한 칸이라 두 ingest를 겹쳐 그릴 수 없고, 합산은 명세가 금한다(S4 규칙 4).
-  // 끊긴 동안(full === null)은 목록을 유지한다. 비우면 다시 붙을 때 추이가 지워진다.
-  const names = full === null ? instances : multiInstanceNames(full);
-  if (JSON.stringify(names) !== JSON.stringify(instances)) setInstances(names);
-  const snapshot = full === null ? null : focusInstance(full, instance);
+export function HealthPage() {
+  const live = useFocusedPipeline();
+  const { snapshot, full, state, history } = live;
   const signals = collectSignals(snapshot, state);
   const updated = snapshot === null ? '갱신 없음' : `${formatTimestamp(snapshot.collected_at)} 갱신`;
 
   return (
     <Page>
-      {/* 레이아웃 규칙: 질의·기간·필터가 없는 화면은 도구 줄을 두지 않고, 화면의 실시간 상태를 머리말 오른쪽에 둔다. */}
-      <PageTools>
-        <StatusBadge
-          tone={state === 'live' ? 'good' : state === 'connecting' ? 'warning' : 'critical'}
-          label={STREAM_STATE_LABELS[state]}
-        />
-        <span className="mon-toolbar__meta">
-          창 {snapshot?.window_seconds ?? NO_DATA}초 · 이력 시작{' '}
-          {since === null ? NO_DATA : formatTimestamp(new Date(since).toISOString())}
-        </span>
-        {instances.length > 0 && (
-          <label
-            className="mon-toolbar__instance"
-            title="같은 역할의 프로세스가 둘 이상 떠 있다. 아래 값은 고른 instance의 것이다(합산하지 않는다). 바꾸면 추이를 새로 쌓는다."
-          >
-            instance
-            <select className="ds-select" value={instance ?? ''} onChange={(event) => setPicked(event.target.value)}>
-              {instances.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </PageTools>
-      <MonitorStatus
-        status={
-        isKnown(error) || !live ? (
-          <>
-            {isKnown(error) && <ProblemView error={error} />}
-            {!live && (
-              <EmptyState
-                icon="activity"
-                title="지표가 들어오지 않는다"
-                detail={`${STREAM_STATE_LABELS[state]} — 수치를 비웠다.`}
-              />
-            )}
-          </>
-        ) : undefined
-      }
-      />
+      <LiveTools live={live}>
+        <a className="ds-button ds-button--empty" href={`#${PATHS.ingestionStatus}`}>
+          <Icon name="gauge" size="sm" />
+          수신 상태
+        </a>
+      </LiveTools>
+      <LiveStatus live={live} />
 
       <KpiStrip snapshot={snapshot} history={history} signals={signals} />
 
@@ -183,8 +123,6 @@ export function MonitorPage() {
           />
         </Card>
 
-        <IngestPanels snapshot={snapshot} />
-
         <h2 className="ds-group-title">자원 · 저장소</h2>
         <ResourcePanel snapshot={snapshot} />
         <JournalPanel snapshot={snapshot} />
@@ -194,7 +132,7 @@ export function MonitorPage() {
   );
 }
 
-/** 맨 위 핵심 KPI 한 줄. 벽 모니터에서 멀리서도 읽히는 것만 둔다. */
+/** 맨 위 핵심 KPI 한 줄. 벽 모니터에서 멀리서도 읽히는 것만 둔다. 수신 쪽 KPI는 Ingestion › Status에 있다. */
 function KpiStrip({
   snapshot,
   history,
@@ -204,12 +142,12 @@ function KpiStrip({
   readonly history: History;
   readonly signals: readonly Signal[];
 }) {
-  const stage = (name: 'recv' | 'store_insert') => snapshot?.stages?.find((entry) => entry.stage === name);
-  const recv = stage('recv')?.eps ?? null;
-  const store = stage('store_insert')?.eps ?? null;
+  const store = snapshot?.stages?.find((entry) => entry.stage === 'store_insert')?.eps ?? null;
   const lag = snapshot?.consumers?.find((entry) => entry.consumer === 'store')?.lag_records ?? null;
   const p95 = snapshot?.latency?.recv_to_searchable_p95_ms ?? null;
-  const ingest = snapshot?.ingest;
+  const processes = snapshot?.processes ?? [];
+  const collecting = processes.filter((process) => isCollecting(process.status)).length;
+  const broken = brokenProcesses(snapshot);
   const worst = signals[0]?.tone;
   const recentLogs = drilldownHash({ timeRange: recentRange(DRILLDOWN_SECONDS), scope: EMPTY_SCOPE });
 
@@ -217,17 +155,11 @@ function KpiStrip({
     <section className="mon-kpis" aria-label="핵심 지표">
       <StatTile
         kpi
-        label="수신 EPS"
-        value={snapshot === null ? null : formatNumber(recv)}
-        delta={deviationFromBaseline(history, HISTORY_SERIES.recvEps, recv)?.text}
-        href={recentLogs}
-        hrefLabel="최근 15분 로그 보기"
-      />
-      <StatTile
-        kpi
         label="저장 EPS"
         value={snapshot === null ? null : formatNumber(store)}
         delta={deviationFromBaseline(history, HISTORY_SERIES.storeEps, store)?.text}
+        href={recentLogs}
+        hrefLabel="최근 15분 로그 보기"
       />
       <StatTile
         kpi
@@ -240,9 +172,16 @@ function KpiStrip({
       <StatTile kpi label="수신→검색 가능 p95" value={snapshot === null ? null : formatMillis(p95)} />
       <StatTile
         kpi
-        label="파싱 실패(누적)"
-        value={snapshot === null ? null : formatNumber(ingest?.parse_failed_total)}
-        hint={`격리 ${formatNumber(ingest?.quarantined_events_total)} · 일부 매핑 ${formatNumber(ingest?.parse_partial_total)}`}
+        label="지표 수집 프로세스"
+        value={snapshot === null ? null : `${formatNumber(collecting)} / ${formatNumber(processes.length)}`}
+        tone={broken.length > 0 ? 'critical' : 'neutral'}
+        toneLabel={broken.length > 0 ? `${broken.length}개 끊김` : undefined}
+      />
+      <StatTile
+        kpi
+        label="저장소 디스크"
+        value={snapshot === null ? null : formatBytes(snapshot.io?.store_disk_used_bytes)}
+        hint={`Journal ${formatBytes(snapshot?.io?.disk_used_bytes)} / ${formatBytes(snapshot?.io?.disk_total_bytes)}`}
       />
       <StatTile
         kpi
@@ -332,133 +271,6 @@ function ProcessBadge({ process }: { readonly process: ProcessStatus }) {
       label={`${processId(process) ?? process.process}: ${COLLECT_STATUS_LABELS[process.status]}`}
       title={process.scrape_error ?? undefined}
     />
-  );
-}
-
-/** 추이 차트 하나. 이력에 값이 없으면 차트 대신 빈 상태를 그린다. */
-function Trend({
-  history,
-  series,
-  labels,
-  formatValue,
-}: {
-  readonly history: History;
-  readonly series: readonly string[];
-  readonly labels: readonly string[];
-  readonly formatValue: (value: number) => string;
-}) {
-  if (!hasAnyValue(history, series)) {
-    return (
-      <div className="mon-trend-empty">
-        <EmptyState
-          title="추이 없음"
-          detail="아직 쌓인 값이 없다."
-
-        />
-      </div>
-    );
-  }
-  const [x = [], ...rows] = toSeriesData(history, series);
-  return (
-    <LineChart
-      x={x as readonly number[]}
-      series={rows.map((values, at) => ({ label: labels[at] ?? series[at] ?? '', values }))}
-      formatValue={formatValue}
-      height={TREND_HEIGHT}
-      compact
-    />
-  );
-}
-
-function IngestPanels({ snapshot }: { readonly snapshot: PipelineSnapshot | null }) {
-  const ingest = snapshot?.ingest;
-  const listenerRows: readonly TableRow[] = (ingest?.listeners ?? []).map((listener) => ({
-    key: `${processId(listener) ?? ''}/${listener.id}`,
-    values: {
-      id: listener.id,
-      process: processId(listener),
-      protocol: listener.protocol ?? null,
-      port: listener.port ?? null,
-      eps: formatNumber(listener.eps),
-      bytes_per_sec: formatBytesPerSec(listener.bytes_per_sec),
-      received_events_total: formatNumber(listener.received_events_total),
-      received_bytes_total: formatBytes(listener.received_bytes_total),
-      // UDP가 아닌 리스너는 "해당 없음"이라 null이다. 0으로 보여주면 거짓이다.
-      udp_dropped_total:
-        listener.udp_dropped_total == null ? null : formatNumber(listener.udp_dropped_total),
-      connections: listener.connections == null ? null : formatNumber(listener.connections),
-    },
-  }));
-  const topN = ingest?.top_n_limit ?? null;
-  const topNote = topN === null ? '분포' : `상위 ${topN}개 — 잘렸을 수 있다`;
-  const recent = (scope: Partial<typeof EMPTY_SCOPE>) =>
-    drilldownHash({ timeRange: recentRange(DRILLDOWN_SECONDS), scope: { ...EMPTY_SCOPE, ...scope } });
-
-  return (
-    <>
-      <h2 className="ds-group-title">수신</h2>
-      <Card
-        span={6}
-        title="리스너"
-        meta={`미등록 장비 ${formatNumber(ingest?.unregistered_devices)} · 격리 ${formatNumber(ingest?.quarantined_events_total)}`}
-      >
-        <DataTable
-          columns={[
-            { key: 'id', label: '리스너' },
-            { key: 'process', label: '프로세스' },
-            { key: 'protocol', label: '프로토콜' },
-            { key: 'port', label: '포트', numeric: true },
-            { key: 'eps', label: 'EPS', numeric: true },
-            { key: 'bytes_per_sec', label: '바이트/s', numeric: true },
-            { key: 'received_events_total', label: '수신 건수', numeric: true },
-            { key: 'received_bytes_total', label: '수신 바이트', numeric: true },
-            { key: 'udp_dropped_total', label: 'UDP drop', numeric: true },
-            { key: 'connections', label: '연결 수', numeric: true },
-          ]}
-          rows={listenerRows}
-          empty={<EmptyState title="리스너 지표 없음" detail="ingest 프로세스의 수집 상태를 확인한다." />}
-        />
-      </Card>
-      <Card span={3} title="장비 종류별" meta={topNote}>
-        <DataTable
-          columns={[
-            { key: 'label', label: '장비 종류' },
-            { key: 'eps', label: 'EPS', numeric: true },
-            { key: 'events_total', label: '누적', numeric: true },
-          ]}
-          rows={(ingest?.by_device_type ?? []).map((entry) => ({
-            key: String(entry.device_type),
-            values: {
-              // 코드값 사전이 없으면 라벨이 null이다. 코드만 보여준다.
-              label: entry.label ?? String(entry.device_type),
-              eps: formatNumber(entry.eps),
-              events_total: formatNumber(entry.events_total),
-            },
-          }))}
-          rowLink={(row) => ({ href: recent({ deviceTypes: [Number(row.key)] }), label: '로그' })}
-          empty={<EmptyState title="분포 없음" />}
-        />
-      </Card>
-      <Card span={3} title="모듈별" meta={topNote}>
-        <DataTable
-          columns={[
-            { key: 'label', label: '모듈' },
-            { key: 'eps', label: 'EPS', numeric: true },
-            { key: 'events_total', label: '누적', numeric: true },
-          ]}
-          rows={(ingest?.by_module ?? []).map((entry) => ({
-            key: String(entry.module_id),
-            values: {
-              label: entry.label ?? String(entry.module_id),
-              eps: formatNumber(entry.eps),
-              events_total: formatNumber(entry.events_total),
-            },
-          }))}
-          rowLink={(row) => ({ href: recent({ modules: [Number(row.key)] }), label: '로그' })}
-          empty={<EmptyState title="분포 없음" />}
-        />
-      </Card>
-    </>
   );
 }
 
@@ -593,10 +405,4 @@ function LatencyIoPanel({ snapshot }: { readonly snapshot: PipelineSnapshot | nu
       </div>
     </Card>
   );
-}
-
-/** 오류·끊김 알림 자리. 본문 그리드 위에 따로 둔다(그리드 정렬을 흐트러뜨리지 않게). */
-function MonitorStatus({ status }: { readonly status: ReactNode }) {
-  if (status === undefined || status === null) return null;
-  return <div className="ds-page__status">{status}</div>;
 }

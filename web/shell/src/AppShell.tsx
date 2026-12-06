@@ -20,12 +20,12 @@ import { PAGE_TOOLS_SLOT_ID } from './PageTools.tsx';
 import { SideNav, routeClick, useNavCollapse } from './SideNav.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { useWallMode } from './WallMode.ts';
-import { hasSubmenu, locate, sectionPath, type NavSection } from './nav.ts';
+import { crumbs, locate, sectionPath, type NavSection } from './nav.ts';
 import './shell.css';
 
 export interface AppShellProps {
   readonly sections: readonly NavSection[];
-  /** 지금 열린 경로 (`/monitor` 등). */
+  /** 지금 열린 경로 (`/system/health` 등). */
   readonly current: string;
   readonly onNavigate: (path: string) => void;
   /** GNB에 보여줄 전역 컨텍스트 요약(공유 기간·범위). 없으면 그리지 않는다. */
@@ -134,9 +134,13 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
       />
       <div className="shell__body">
         <div className="shell__pagehead">
-          {location !== null && hasSubmenu(location.section) && (
-            <span className="shell__crumb">{location.section.label}</span>
-          )}
+          {/* 앞 경로(대메뉴 / 묶음, J10). 화면 이름은 제목이다. */}
+          {location !== null &&
+            crumbs(location).map((part) => (
+              <span key={part} className="shell__crumb">
+                {part}
+              </span>
+            ))}
           <h1 className="shell__title" ref={title} tabIndex={-1}>
             {location?.screen.label ?? ''}
           </h1>

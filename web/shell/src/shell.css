@@ -358,6 +358,32 @@
   font-weight: 400;
 }
 
+.shell__lnbsub--group {
+  margin-top: 0;
+}
+
+/* 대메뉴 안의 묶음 제목(J10: System › Ingestion). 누를 수 없는 작은 대문자 제목이다 — 링크와 헷갈리지 않게 굵기·크기를 낮춘다. */
+.shell__lnbgrouplabel {
+  display: block;
+  padding: var(--space-2) var(--space-2) 2px calc(var(--space-2) + var(--space-3));
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+/* 묶음 안 화면은 한 칸 더 들인다. */
+.shell__lnbsub--group .shell__lnbitem--sub {
+  padding-left: calc(var(--space-2) + var(--space-3) + var(--space-2));
+}
+
+/* 바깥 도구(새 탭) 표시. 글자 끝에 작게 둔다. */
+.shell__lnbexternal {
+  margin-left: auto;
+  color: var(--text-muted);
+}
+
 .shell__lnbitem:hover {
   background: var(--surface-raised);
   color: var(--text-primary);
@@ -432,6 +458,16 @@
   padding: 2px 0;
   border-top: 1px solid var(--border-hairline);
   border-bottom: 1px solid var(--border-hairline);
+}
+
+/* 레일에는 묶음 제목을 둘 자리가 없다. 묶음은 위아래 얇은 선(하위 목록 모양)으로 보이고, 이름은 목록의 접근성 이름에 남는다. */
+.shell--collapsed .shell__lnbgrouplabel,
+.shell--collapsed .shell__lnbexternal {
+  display: none;
+}
+
+.shell--collapsed .shell__lnbsub--group .shell__lnbitem--sub {
+  padding: 0;
 }
 
 /* 글자는 화면에서만 숨긴다. 링크의 접근성 이름으로 남는다. */
@@ -597,8 +633,14 @@
 
   .shell__target,
   .shell__collapse,
-  .shell__context {
+  .shell__context,
+  .shell__lnbgrouplabel,
+  .shell__lnbexternal {
     display: none;
+  }
+
+  .shell__lnbsub--group .shell__lnbitem--sub {
+    padding: 0;
   }
 }
 

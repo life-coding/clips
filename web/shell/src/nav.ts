@@ -1,10 +1,13 @@
 /**
- * 콘솔 메뉴 (J6: 2단계).
+ * 콘솔 메뉴 트리 (J6 2단계 → J10 대메뉴 6개).
  *
- * - 1단계(섹션)는 상단 전역 바(GNB)에, 지금 섹션의 2단계(화면)는 좌측 메뉴(LNB)에 보인다.
- * - 좌측 메뉴는 **모든 섹션에서 같은 규칙**으로 전체 메뉴 트리를 보인다(섹션 아이콘 + 지금 섹션의 화면). 근거는
- *   docs/plan/tasks/J6.md "좌측 메뉴 규칙".
+ * - 1단계(대메뉴)는 상단 전역 바(GNB)에, 지금 대메뉴의 화면은 좌측 메뉴(LNB)에 보인다.
+ * - 대메뉴 안의 **묶음**(System › Ingestion 등)은 좌측 메뉴의 작은 제목으로만 그린다. 누를 수 없고 경로도 없다 —
+ *   메뉴 단계는 J6대로 둘이다(docs/plan/tasks/J10.md "메뉴 트리와 경로", docs/ui/navigation.md §1).
  * - 화면이 아직 없는 항목은 `enabled: false`로 자리만 둔다. 숨겨지고, 그 경로로 와도 기본 화면으로 돌린다.
+ * - 바깥 도구(loggen 화면)는 `externalUrl`을 가진 항목이다. 해시 경로가 아니라 새 탭으로 열린다.
+ *
+ * 메뉴 글자는 영문이다(사용자 결정 2026-12-06). 화면 안 글자는 한국어다.
  *
  * 단계 2에서는 capability·권한으로 걸러진다 (target-architecture.md §3.2). PoC는 권한 검사가 없다 —
  * **권한은 서버에서 한다** (docs/coding-rules.md §3.3).
@@ -12,12 +15,18 @@
 import type { IconName } from '@web/design-system';
 
 export interface NavScreen {
-  /** 해시 경로(`/ingest` 등). */
+  /**
+   * 해시 경로(`/system/health` 등). 바깥 항목(`externalUrl`)이면 메뉴 안에서 항목을 구분하는 키로만 쓰고 라우팅하지 않는다.
+   */
   readonly path: string;
   readonly label: string;
   readonly icon: IconName;
   /** `false`면 화면이 아직 없다. 메뉴에서 숨기고 경로로도 열지 않는다. 기본 `true`. */
   readonly enabled?: boolean;
+  /** 대메뉴 안의 묶음 이름(`Ingestion`). 같은 묶음의 화면은 이어서 둔다. 없으면 묶음 밖이다. */
+  readonly group?: string;
+  /** 바깥 주소(`http(s)`). 있으면 새 탭으로 연다. 이 항목은 화면이 아니라서 경로 판별·기본 화면에서 빠진다. */
+  readonly externalUrl?: string;
 }
 
 export interface NavSection {
@@ -25,58 +34,151 @@ export interface NavSection {
   readonly label: string;
   readonly icon: IconName;
   /**
-   * 섹션의 화면들. 2단계가 없는 섹션은 화면 하나(섹션 자신)만 둔다 — 그러면 섹션 경로 = 그 화면 경로다.
-   * 첫 번째로 보이는 화면이 섹션의 기본 화면이다.
+   * 대메뉴의 화면들. 2단계가 없는 대메뉴는 화면 하나만 둔다 — 그러면 대메뉴 링크가 곧 그 화면이다.
+   * 첫 번째로 보이는 (바깥이 아닌) 화면이 대메뉴의 기본 화면이다.
    */
   readonly screens: readonly NavScreen[];
 }
 
-export const NAV_SECTIONS: readonly NavSection[] = [
-  {
-    id: 'monitor',
-    label: '모니터링',
-    icon: 'activity',
-    screens: [{ path: '/monitor', label: '모니터링', icon: 'activity' }],
-  },
-  {
-    id: 'search',
-    label: '로그 검색',
-    icon: 'search',
-    screens: [{ path: '/search', label: '로그 검색', icon: 'search' }],
-  },
-  {
-    id: 'stats',
-    label: '통계',
-    icon: 'chart-column',
-    screens: [{ path: '/stats', label: '통계', icon: 'chart-column' }],
-  },
-  {
-    id: 'ingest',
-    label: '수신 설정',
-    icon: 'inbox',
-    screens: [
-      { path: '/ingest', label: '리스너·수신 현황', icon: 'radio' },
-      { path: '/ingest/onboarding', label: '로그 등록', icon: 'list-plus' },
-    ],
-  },
-];
+/** 경로. 화면 코드·테스트·드릴다운 링크가 문자열을 흩어 쓰지 않게 한 곳에 둔다. */
+export const PATHS = {
+  dashboard: '/dashboard',
+  search: '/search',
+  stats: '/analysis/stats',
+  monitorDevices: '/monitor/devices',
+  report: '/report',
+  listeners: '/system/ingestion/listeners',
+  logTypes: '/system/ingestion/log-types',
+  ingestionStatus: '/system/ingestion/status',
+  devices: '/system/devices',
+  health: '/system/health',
+} as const;
 
-/** 기본 화면. 부하를 걸고 바로 보는 것이 이 콘솔의 핵심 사용 방식이다 (J1 화면 4). */
-export const DEFAULT_PATH = '/monitor';
+/** 메뉴를 만들 때 바깥에서 받는 값. 빌드 설정에 따라 달라지는 항목만 둔다. */
+export interface NavOptions {
+  /**
+   * loggen 화면 주소(B3 `loggen serve`). `null`이면 System › Tools를 그리지 않는다.
+   * 보일지·주소는 앱이 정한다(개발 빌드 또는 설정에 주소가 있을 때, J10 결정 2b).
+   */
+  readonly loggenUrl: string | null;
+}
 
-/** 메뉴에 보일 화면. 화면이 없는 자리(`enabled: false`)를 뺀다. */
+/** 대메뉴 트리. 순서가 곧 메뉴 순서다(docs/ui/navigation.md §1). */
+export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection[] {
+  const tools: readonly NavScreen[] =
+    loggenUrl === null
+      ? []
+      : [{ path: '/system/tools/log-generator', label: 'Log generator', icon: 'wrench', group: 'Tools', externalUrl: loggenUrl }];
+  return [
+    {
+      id: 'dashboard',
+      label: 'Dashboard',
+      icon: 'layout-dashboard',
+      screens: [{ path: PATHS.dashboard, label: 'Overview', icon: 'layout-dashboard' }],
+    },
+    {
+      id: 'search',
+      label: 'Search',
+      icon: 'search',
+      screens: [{ path: PATHS.search, label: 'Logs', icon: 'search' }],
+    },
+    {
+      id: 'analysis',
+      label: 'Analysis',
+      icon: 'chart-column',
+      screens: [{ path: PATHS.stats, label: 'Statistics', icon: 'chart-column' }],
+    },
+    {
+      id: 'monitor',
+      label: 'Monitor',
+      icon: 'activity',
+      screens: [{ path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' }],
+    },
+    {
+      id: 'report',
+      label: 'Report',
+      icon: 'file-text',
+      screens: [{ path: PATHS.report, label: 'Reports', icon: 'file-text' }],
+    },
+    {
+      id: 'system',
+      label: 'System',
+      icon: 'settings',
+      screens: [
+        { path: PATHS.listeners, label: 'Listeners', icon: 'radio', group: 'Ingestion' },
+        { path: PATHS.logTypes, label: 'Log types', icon: 'list-plus', group: 'Ingestion' },
+        { path: PATHS.ingestionStatus, label: 'Status', icon: 'gauge', group: 'Ingestion' },
+        { path: PATHS.devices, label: 'Devices', icon: 'hard-drive' },
+        { path: PATHS.health, label: 'Health', icon: 'heart-pulse' },
+        ...tools,
+      ],
+    },
+  ];
+}
+
+/** 바깥 도구가 없는 기본 메뉴. 경로 판별(`useHashRoute`)은 바깥 항목과 상관없어 이것으로 충분하다. */
+export const NAV_SECTIONS: readonly NavSection[] = buildNavSections({ loggenUrl: null });
+
+/**
+ * 기본 화면. 첫 대메뉴다. 옛 기본(`/monitor`)은 모니터링이 부하 시험 화면이던 때의 선택이었다(J10 결정).
+ */
+export const DEFAULT_PATH: string = PATHS.dashboard;
+
+/**
+ * 옛 경로 → 새 경로 (J10). 북마크·공유 링크가 깨지지 않게 돌린다. 단계 2에서 옛 경로를 쓰는 곳이 없어지면 지운다.
+ * `/monitor`는 옛 화면의 대부분(파이프라인·자원·Journal)이 간 Health로 보낸다.
+ */
+export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
+  '/monitor': PATHS.health,
+  '/stats': PATHS.stats,
+  '/ingest': PATHS.listeners,
+  '/ingest/onboarding': PATHS.logTypes,
+};
+
+/** 옛 경로면 새 경로, 아니면 `null`. 객체 원형의 키(`/constructor` 같은 것)에 속지 않게 자기 키만 본다. */
+export function legacyRedirect(path: string): string | null {
+  return Object.hasOwn(LEGACY_REDIRECTS, path) ? (LEGACY_REDIRECTS[path] ?? null) : null;
+}
+
+/** 메뉴에 보일 항목. 화면이 없는 자리(`enabled: false`)를 뺀다. 바깥 항목은 남는다. */
 export function visibleScreens(section: NavSection): readonly NavScreen[] {
   return section.screens.filter((screen) => screen.enabled !== false);
 }
 
-/** 화면이 둘 이상 보이는 섹션만 2단계가 있다. 하나뿐이면 섹션이 곧 화면이다. */
+/** 해시 경로로 열리는 화면인가(바깥 항목이 아닌가). */
+export function isRoutable(screen: NavScreen): boolean {
+  return screen.externalUrl === undefined;
+}
+
+/** 항목이 둘 이상 보이는 대메뉴만 2단계가 있다. 하나뿐이면 대메뉴가 곧 화면이다. */
 export function hasSubmenu(section: NavSection): boolean {
   return visibleScreens(section).length > 1;
 }
 
-/** 섹션을 누르면 갈 경로(첫 번째로 보이는 화면). 보이는 화면이 없으면 `null`. */
+/** 대메뉴를 누르면 갈 경로(첫 번째로 보이는 화면). 보이는 화면이 없으면 `null`. */
 export function sectionPath(section: NavSection): string | null {
-  return visibleScreens(section)[0]?.path ?? null;
+  return visibleScreens(section).find(isRoutable)?.path ?? null;
+}
+
+/** 좌측 메뉴에 그릴 덩어리: 묶음 밖 화면 하나, 또는 같은 묶음으로 이어진 화면들. */
+export type NavBlock =
+  | { readonly kind: 'screen'; readonly screen: NavScreen }
+  | { readonly kind: 'group'; readonly label: string; readonly screens: readonly NavScreen[] };
+
+/** 보이는 항목을 순서대로 덩어리로 묶는다. 같은 묶음 이름이라도 사이에 다른 항목이 끼면 따로 묶는다(순서를 지킨다). */
+export function navBlocks(section: NavSection): readonly NavBlock[] {
+  const blocks: NavBlock[] = [];
+  for (const screen of visibleScreens(section)) {
+    const last = blocks.at(-1);
+    if (screen.group === undefined) {
+      blocks.push({ kind: 'screen', screen });
+    } else if (last?.kind === 'group' && last.label === screen.group) {
+      blocks[blocks.length - 1] = { ...last, screens: [...last.screens, screen] };
+    } else {
+      blocks.push({ kind: 'group', label: screen.group, screens: [screen] });
+    }
+  }
+  return blocks;
 }
 
 export interface NavLocation {
@@ -84,10 +186,10 @@ export interface NavLocation {
   readonly screen: NavScreen;
 }
 
-/** 경로가 가리키는 섹션과 화면. 모르는 경로나 숨긴 화면이면 `null`. */
+/** 경로가 가리키는 대메뉴와 화면. 모르는 경로, 숨긴 화면, 바깥 항목이면 `null`. */
 export function locate(path: string, sections: readonly NavSection[] = NAV_SECTIONS): NavLocation | null {
   for (const section of sections) {
-    const screen = visibleScreens(section).find((candidate) => candidate.path === path);
+    const screen = visibleScreens(section).find((candidate) => isRoutable(candidate) && candidate.path === path);
     if (screen !== undefined) return { section, screen };
   }
   return null;
@@ -95,4 +197,15 @@ export function locate(path: string, sections: readonly NavSection[] = NAV_SECTI
 
 export function isKnownPath(path: string, sections: readonly NavSection[] = NAV_SECTIONS): boolean {
   return locate(path, sections) !== null;
+}
+
+/**
+ * 페이지 머리말의 앞 경로(`System / Ingestion`). 화면 이름은 제목이라 넣지 않는다.
+ * 대메뉴 이름과 화면 이름이 같으면 겹쳐 적지 않는다.
+ */
+export function crumbs(location: NavLocation): readonly string[] {
+  const parts: string[] = [];
+  if (location.section.label !== location.screen.label) parts.push(location.section.label);
+  if (location.screen.group !== undefined) parts.push(location.screen.group);
+  return parts;
 }

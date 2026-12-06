@@ -540,6 +540,13 @@ async function handle(
     sendJson(response, 201, created, requestId);
     return;
   }
+  // J10 초안(명세 없음): 리스너 하나로 테스트 로그를 보낸다. docs/plan/tasks/J10.md 남은 문제 1.
+  const testLogsMatch = /^\/api\/v1\/ops\/listeners\/([^/]+)\/test-logs$/.exec(path);
+  if (testLogsMatch && method === 'POST') {
+    const listenerId = decodeURIComponent(testLogsMatch[1] ?? '');
+    sendJson(response, 202, state.sendTestLogs(listenerId, await readBody(request), nowMs, instanceParam(url)), requestId);
+    return;
+  }
   const listenerMatch = /^\/api\/v1\/ops\/listeners\/([^/]+)$/.exec(path);
   if (listenerMatch) {
     const listenerId = decodeURIComponent(listenerMatch[1] ?? '');

@@ -16,10 +16,11 @@
 | `api-client/` | API 타입·클라이언트. 타입은 `spec/`에서 **생성**한다 | – |
 | `design-system/` | 토큰(라이트·다크), 표, 오류 표시, 단계도, 차트 | `api-client` |
 | `shell/` | 레이아웃·내비게이션·테마 토글·해시 라우팅 | `api-client`, `design-system` |
-| `apps/poc-console/` | PoC 콘솔 앱. 화면 4개 | 위 셋 |
+| `apps/poc-console/` | PoC 콘솔 앱. 대메뉴 6개(J10) | 위 셋 |
 | `mock-server/` | 명세 기반 목 서버. H·D·E·F·G 없이 개발·시연한다 | `api-client` |
 
-화면은 네 개이고 해시 라우팅이다: `#/monitor`(기본), `#/search`, `#/stats`, `#/ingest`.
+대메뉴 6개(Dashboard·Search·Analysis·Monitor·Report·System)이고 해시 라우팅이다. 전체 메뉴 트리와 경로는
+[docs/ui/navigation.md](../docs/ui/navigation.md)에 있다. 기본은 `#/dashboard`. 옛 경로(`#/monitor`·`#/stats`·`#/ingest`·`#/ingest/onboarding`)는 새 경로로 돌린다.
 
 ## 2. 준비
 
@@ -62,8 +63,9 @@ cd web && pnpm dev
 # http://localhost:5173 를 연다
 ```
 
-**부하를 걸고 바로 옆 화면에서 결과를 보는 것**이 이 콘솔의 핵심 사용 방식이다 (J1 화면 4):
-`#/ingest`에서 부하 생성을 시작하고 `#/monitor`로 옮겨 단계별 처리율과 적체를 본다.
+부하는 콘솔이 아니라 단독 loggen(B3 `loggen serve`)으로 건다. 개발 빌드에서는 System › Tools › Log generator가 그 화면을 새 탭으로 연다.
+결과는 System › Ingestion › Status(수신)와 System › Health(파이프라인·적체)에서 본다. 리스너 하나를 빠르게 시험할 때는
+System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만, 최대 1,000건·100 EPS)를 쓴다(J10).
 
 ## 4. 목 서버
 
@@ -133,6 +135,7 @@ cd web && pnpm generate
 | `VITE_PROXY_TARGET` | 개발 서버가 `/api`를 넘길 곳. 목이면 `http://127.0.0.1:8787`, 실제면 clips-server 주소 |
 | `VITE_API_BASE_URL` | 브라우저가 직접 부를 기준 주소. 비우면 같은 오리진으로 보내고 위 프록시를 탄다 |
 | `VITE_API_CREDENTIALS` | 교차 오리진에 세션 쿠키를 보내야 할 때만 `include` |
+| `VITE_LOGGEN_URL` | System › Tools › Log generator가 열 loggen 화면 주소(`http(s)`). 제품 빌드에서 비우면 메뉴가 없다. 개발 빌드 기본은 `http://127.0.0.1:8090/` |
 
 ```bash
 # 개발 중 실제 서버 보기

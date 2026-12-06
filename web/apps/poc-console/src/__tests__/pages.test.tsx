@@ -1,8 +1,8 @@
 /**
- * 화면 네 개의 동작을 고정한다. 네트워크에 붙지 않는다 (AGENTS.md §6).
+ * 화면들의 동작을 고정한다. 네트워크에 붙지 않는다 (AGENTS.md §6).
  *
- * 확인하는 것은 J1 완료 기준의 항목들이다:
- * - 모니터링이 1초 주기로 갱신되고, 끊기면 그 사실이 드러난다.
+ * 확인하는 것은 J1 완료 기준의 항목들이다(J10에서 모니터링은 System › Health와 Ingestion › Status로 나뉘었다):
+ * - Health가 1초 주기로 갱신되고, 끊기면 그 사실이 드러난다.
  * - 검색·통계의 엔진 선택과 비교 모드가 동작하고, 응답 시간·스캔 행 수가 보인다.
  * - 로그 값이 HTML로 해석되지 않는다.
  */
@@ -10,17 +10,11 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
-import {
-  BLOCKED_SNAPSHOT,
-  LISTENERS,
-  LOADGEN_RUNNING,
-  LOADGEN_STOPPED,
-  SNAPSHOT,
-  STATS_RESPONSE,
-} from './fixtures.ts';
-import { MonitorPage } from '../pages/MonitorPage.tsx';
+import { BLOCKED_SNAPSHOT, LISTENERS, SNAPSHOT, STATS_RESPONSE } from './fixtures.ts';
+import { HealthPage } from '../pages/HealthPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
-import { IngestPage } from '../pages/IngestPage.tsx';
+import { ListenersPage } from '../pages/ListenersPage.tsx';
+import { IngestionStatusPage } from '../pages/IngestionStatusPage.tsx';
 import { App } from '../App.tsx';
 import { readContext, writeContext } from '../context/console-context.ts';
 import { EMPTY_SCOPE } from '../search/query.ts';
@@ -65,10 +59,10 @@ beforeEach(() => {
   FakeEventSource.reset();
 });
 
-describe('모니터링 화면', () => {
+describe('System › Health 화면 (옛 모니터링)', () => {
   it('스냅샷을 받아 그리고, SSE로 갱신한다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    render(<MonitorPage />);
+    render(<HealthPage />);
 
     const source = FakeEventSource.latest();
     expect(source?.url).toContain('/api/v1/ops/pipeline/stream');
@@ -103,7 +97,7 @@ describe('모니터링 화면', () => {
       ],
     };
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => two)]);
-    render(<MonitorPage />);
+    render(<HealthPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', two);
     });
@@ -120,7 +114,7 @@ describe('모니터링 화면', () => {
 
   it('안 띄운 엔진은 "구성에 없음"으로 알리고 0으로 그리지 않는다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    render(<MonitorPage />);
+    render(<HealthPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', SNAPSHOT);
     });
@@ -134,7 +128,7 @@ describe('모니터링 화면', () => {
     vi.useFakeTimers();
     try {
       mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-      render(<MonitorPage />);
+      render(<HealthPage />);
       const source = FakeEventSource.latest();
       act(() => {
         source?.emit('snapshot', SNAPSHOT);
@@ -156,7 +150,7 @@ describe('모니터링 화면', () => {
 
   it('화면을 떠나면 SSE를 닫는다', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
-    const view = render(<MonitorPage />);
+    const view = render(<HealthPage />);
     const source = FakeEventSource.latest();
     expect(source?.closed).toBe(false);
     view.unmount();
@@ -237,65 +231,83 @@ describe('통계 화면', () => {
   });
 });
 
-describe('수신·부하 화면', () => {
-  it('리스너 목록과 부하 상태를 보여주고, 시작 명령을 보낸다', async () => {
-    const sent: unknown[] = [];
+describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테스트 로그)', () => {
+  it('리스너 목록을 보여주고 loadgen API를 부르지 않는다', async () => {
+    // loadgen 경로를 등록하지 않았다. 화면이 부르면 mockFetch가 던져 테스트가 깨진다.
     mockFetch([
       route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
       route('/api/v1/ops/listeners', 'GET', () => LISTENERS),
-      route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
-      route('/api/v1/ops/loadgen', 'PUT', (body) => {
-        sent.push(body);
-        return LOADGEN_RUNNING;
-      }),
     ]);
-    render(<IngestPage />);
-
+    render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
-    expect(screen.getByText('멈춤')).toBeTruthy();
-
-    await act(async () => {
-      screen.getByRole('button', { name: '시작' }).click();
-    });
-    await waitFor(() => expect(screen.getByText('생성 중')).toBeTruthy());
-    expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({
-      action: 'start',
-      target_eps: 20_000,
-      modules: [
-        { module_id: 101, weight: 3 },
-        { module_id: 102, weight: 1 },
-      ],
-      target: { protocol: 'udp', host: '127.0.0.1', port: 514 },
-    });
+    expect(screen.queryByText(/부하 생성/)).toBeNull();
+    expect(screen.queryByRole('button', { name: '시작' })).toBeNull();
+    const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
+    expect(calls.some((url) => url.includes('/loadgen'))).toBe(false);
   });
 
-  it('모듈 구성이 잘못되면 보내지 않고 이유를 말한다', async () => {
+  it('행의 테스트 로그는 그 리스너로만 보내고, 상한을 넘으면 보내지 않는다', async () => {
+    const sent: { url: string; body: unknown }[] = [];
     mockFetch([
       route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      { test: (url, m) => url.includes('/test-logs') && m === 'POST', reply: (body) => {
+        sent.push({ url: '', body });
+        return { listener_id: 'l-1', count: 200, eps: 20, estimated_seconds: 10 };
+      } },
       route('/api/v1/ops/listeners', 'GET', () => LISTENERS),
-      route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
     ]);
-    render(<IngestPage />);
-    const modules = screen.getByLabelText('모듈 구성');
-    fireEvent.change(modules, { target: { value: 'abc' } });
+    render(<ListenersPage />);
+    await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
+    const first = LISTENERS.listeners[0];
     await act(async () => {
-      screen.getByRole('button', { name: '시작' }).click();
+      screen.getByRole('button', { name: `${first?.protocol}/${first?.port}로 테스트 로그 보내기` }).click();
     });
-    expect(screen.getByText(/모듈 코드가 정수가 아니다/)).toBeTruthy();
-  });
+    const flyout = screen.getByRole('complementary', { name: '테스트 로그 보내기' });
+    // 대상은 바꿀 수 없는 글이다. 호스트·포트 입력이 없다.
+    expect(within(flyout).queryByLabelText(/호스트/)).toBeNull();
+    expect(within(flyout).getByText(new RegExp(`${first?.protocol}/${first?.port}`))).toBeTruthy();
 
-  it('장비 매핑은 명세에 있는 집계만 보여주고 한계를 적는다', async () => {
-    mockFetch([
-      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
-      route('/api/v1/ops/listeners', 'GET', () => LISTENERS),
-      route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
-    ]);
-    render(<IngestPage />);
-    await waitFor(() => expect(screen.getByText('장비 매핑')).toBeTruthy());
-    expect(
-      screen.getByText(/출발지 IP별 인식 결과와 격리 목록 조회가 없어/),
-    ).toBeTruthy();
+    // 상한을 넘으면 버튼이 꺼지고 이유를 말한다.
+    fireEvent.change(within(flyout).getByLabelText(/^건수/), { target: { value: '5000' } });
+    expect(within(flyout).getByRole('alert').textContent).toMatch(/1~1,000/);
+    expect((within(flyout).getByRole('button', { name: '보내기' }) as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(within(flyout).getByLabelText(/^건수/), { target: { value: '200' } });
+    fireEvent.change(within(flyout).getByLabelText(/^속도/), { target: { value: '101' } });
+    expect(within(flyout).getByRole('alert').textContent).toMatch(/1~100 EPS/);
+    fireEvent.change(within(flyout).getByLabelText(/^속도/), { target: { value: '20' } });
+
+    await act(async () => {
+      within(flyout).getByRole('button', { name: '보내기' }).click();
+    });
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]?.body).toEqual({ count: 200, eps: 20 });
+    const url = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).find((entry) => entry.includes('/test-logs'));
+    expect(url).toContain(`/api/v1/ops/listeners/${first?.id}/test-logs`);
+    expect(await within(flyout).findByText(/200건을 20 EPS로 보내는 중이다/)).toBeTruthy();
+  });
+});
+
+describe('J10 — System › Ingestion › Status (옛 모니터링의 수신 지표)', () => {
+  it('수신 KPI와 리스너별·장비 유형별·모듈별 표를 보이고, 분포에서 검색으로·미등록 장비에서 장비 등록으로 내려간다', async () => {
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT)]);
+    render(<IngestionStatusPage />);
+    await act(async () => {
+      FakeEventSource.latest()?.emit('snapshot', SNAPSHOT);
+    });
+    await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+    expect(screen.getByText('리스너별')).toBeTruthy();
+    expect(screen.getByText('장비 유형별')).toBeTruthy();
+    expect(screen.getByText('파싱 실패(누적)')).toBeTruthy();
+    expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe(
+      '#/system/devices?unregistered=1',
+    );
+    const links = screen.getAllByRole('link', { name: '로그' });
+    expect(links.length).toBeGreaterThan(0);
+    const scopes = links.map((link) => parseState(hashQuery(link.getAttribute('href') ?? ''))?.scope);
+    // 행마다 장비 유형 하나 또는 모듈 하나를 범위로 싣는다.
+    for (const scope of scopes) {
+      expect((scope?.deviceTypes.length ?? 0) + (scope?.modules.length ?? 0)).toBe(1);
+    }
   });
 });
 
@@ -309,9 +321,8 @@ describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', ()
         created.push(body);
         return LISTENERS.listeners[0];
       }),
-      route('/api/v1/ops/loadgen', 'GET', () => LOADGEN_STOPPED),
     ]);
-    render(<IngestPage />);
+    render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
     // 행마다 중지 버튼이 대상 이름을 단다.
     expect(screen.getAllByRole('button', { name: /중지$/ }).length).toBeGreaterThan(0);
@@ -329,29 +340,21 @@ describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', ()
   });
 });
 
-describe('J4 — 모니터링 위계·드릴다운', () => {
+describe('J4 — Health 위계·드릴다운', () => {
   async function openMonitor(snapshot: PipelineSnapshot): Promise<void> {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
-    render(<MonitorPage />);
+    render(<HealthPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);
     });
     await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
   }
 
-  it('KPI와 장비 종류·모듈 분포에서 같은 조건의 검색 화면으로 내려간다 (P2)', async () => {
+  it('KPI에서 최근 15분 검색으로 내려간다 (P2)', async () => {
     await openMonitor(SNAPSHOT);
     const kpi = parseState(hashQuery(screen.getByRole('link', { name: '최근 15분 로그 보기' }).getAttribute('href') ?? ''));
     expect(kpi).not.toBeNull();
     expect(Date.parse(kpi?.timeRange.to ?? '') - Date.parse(kpi?.timeRange.from ?? '')).toBe(900_000);
-
-    const links = screen.getAllByRole('link', { name: '로그' });
-    expect(links.length).toBeGreaterThan(0);
-    const scopes = links.map((link) => parseState(hashQuery(link.getAttribute('href') ?? ''))?.scope);
-    // 행마다 장비 종류 하나 또는 모듈 하나를 범위로 싣는다.
-    for (const scope of scopes) {
-      expect((scope?.deviceTypes.length ?? 0) + (scope?.modules.length ?? 0)).toBe(1);
-    }
   });
 
   it('역압이 걸리면 이상 신호 목록 맨 위에 "장애"로 올린다 (나쁜 것이 위로)', async () => {
@@ -408,10 +411,12 @@ describe('J4 — 통계 드릴다운·키보드·공유 기간', () => {
 });
 
 describe('J6 — 전역 바 알림 벨', () => {
-  it('모니터링의 이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다', async () => {
+  it('Health의 이상 신호를 어느 화면에서든 벨 배지와 목록으로 보인다 (옛 #/monitor는 Health로 돌린다)', async () => {
     mockFetch([route('/api/v1/ops/pipeline', 'GET', () => BLOCKED_SNAPSHOT)]);
     globalThis.location.hash = '#/monitor';
     render(<App />);
+    await waitFor(() => expect(globalThis.location.hash).toBe('#/system/health'));
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Health');
     // 첫 스냅샷 전에는 "확인 중"이다(0건 = 정상으로 보이지 않게).
     expect(screen.getByRole('button', { name: '알림: 확인 중' })).toBeTruthy();
     await act(async () => {
@@ -421,5 +426,6 @@ describe('J6 — 전역 바 알림 벨', () => {
     act(() => bell.click());
     const panel = screen.getByRole('region', { name: '알림 목록' });
     expect(panel.textContent).toMatch(/역압/);
+    expect(within(panel).getByRole('link', { name: 'Health에서 보기' }).getAttribute('href')).toBe('#/system/health');
   });
 });
