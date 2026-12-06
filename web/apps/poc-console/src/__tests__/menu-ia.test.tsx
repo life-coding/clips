@@ -163,26 +163,43 @@ describe('Monitor › Devices — 장비 유형 단위 수신', () => {
 });
 
 describe('System › Devices 모델 (목)', () => {
-  it('출발지 IP나 헤더 장비 ID 중 하나는 있어야 하고, 다른 장비와 겹치면 막는다', () => {
+  it('고른 식별 방법의 키가 있어야 하고, 다른 장비와 겹치는 키는 막는다(ingest-config.md §4.2)', () => {
     const blank = { ...emptyDraft('IPS'), name: 'new-ips' };
-    expect(draftProblems(blank, MOCK_DEVICES).join(' ')).toMatch(/하나는 있어야/);
+    expect(draftProblems(blank, MOCK_DEVICES).join(' ')).toMatch(/출발지 IP가 있어야/);
     expect(draftProblems({ ...blank, sourceIpsText: '10.10.0.1' }, MOCK_DEVICES).join(' ')).toMatch(/이미 hq-fw-01의 출발지/);
-    expect(draftProblems({ ...blank, headerDeviceId: '0215b3' }, MOCK_DEVICES).join(' ')).toMatch(/이미 hq-fw-01의 것/);
+    const byHeader = { ...blank, identMode: 'header_id_first' as const };
+    expect(draftProblems(byHeader, MOCK_DEVICES).join(' ')).toMatch(/헤더 장비 ID가 있어야/);
+    // 헤더 ID·호스트 이름 중복은 대소문자를 가리지 않는다.
+    expect(draftProblems({ ...byHeader, headerDeviceId: '0215B3' }, MOCK_DEVICES).join(' ')).toMatch(/이미 hq-fw-01의 것/);
+    expect(draftProblems({ ...byHeader, headerDeviceId: '<script>' }, MOCK_DEVICES).join(' ')).toMatch(/영숫자/);
+    const byHost = { ...blank, identMode: 'hostname_first' as const };
+    expect(draftProblems(byHost, MOCK_DEVICES).join(' ')).toMatch(/호스트 이름이 있어야/);
+    expect(draftProblems({ ...byHost, syslogHostname: 'BRANCH-FW-07' }, MOCK_DEVICES).join(' ')).toMatch(/이미 branch-fw-07의 것/);
+    expect(draftProblems({ ...byHost, syslogHostname: 'relay-02', allowedSourcesText: '10.0.0.0/33' }, MOCK_DEVICES).join(' ')).toMatch(
+      /허용 출발지가 IP·CIDR가 아니다/,
+    );
+    expect(draftProblems({ ...byHost, syslogHostname: 'relay-02', allowedSourcesText: '10.0.0.0/8, fe80::/10' }, MOCK_DEVICES)).toEqual([]);
     expect(draftProblems({ ...blank, sourceIpsText: '999.1.1.1' }, MOCK_DEVICES).join(' ')).toMatch(/IP 주소가 아니다/);
-    expect(draftProblems({ ...blank, headerDeviceId: '<script>' }, MOCK_DEVICES).join(' ')).toMatch(/영숫자/);
     expect(draftProblems({ ...blank, name: 'hq-fw-01', sourceIpsText: '10.9.9.9' }, MOCK_DEVICES).join(' ')).toMatch(/같은 이름/);
-    expect(draftProblems({ ...blank, sourceIpsText: '10.9.9.9, fe80::1' }, MOCK_DEVICES)).toEqual([]);
+    // 시간대는 IANA 이름만.
+    expect(draftProblems({ ...blank, sourceIpsText: '10.9.9.9', timezone: 'Mars/Base' }, MOCK_DEVICES).join(' ')).toMatch(/IANA/);
+    expect(draftProblems({ ...blank, sourceIpsText: '10.9.9.9, fe80::1', timezone: 'Asia/Seoul' }, MOCK_DEVICES)).toEqual([]);
   });
 
-  it('장비 유형이 로그 유형 기본값을 주고, 미등록 출발지에서 값을 채운다', () => {
+  it('장비 유형이 로그 유형 기본값을 주고, 미등록 출발지에서 값을 채운다(장비는 리스너에 묶지 않는다)', () => {
     expect(emptyDraft('DDOS').logTypeId).toBe('ddos-default');
     const source = MOCK_UNREGISTERED[0];
     expect(source).toBeDefined();
     if (source === undefined) return;
     const draft = draftFromUnregistered(source);
-    expect(draft).toMatchObject({ sourceIpsText: source.sourceIp, listenerId: source.listenerId, deviceType: 'NGFW' });
+    expect(draft).toMatchObject({ sourceIpsText: source.sourceIp, identMode: 'ip', deviceType: 'NGFW' });
+    expect('listenerId' in draft).toBe(false);
     const device = deviceFromDraft({ ...draft, name: 'hq-fw-02' }, 1);
+    expect('listenerId' in device).toBe(false);
     expect(remainingUnregistered(MOCK_UNREGISTERED, device).map((entry) => entry.sourceIp)).not.toContain(source.sourceIp);
+    // 헤더 장비 ID가 보인 출발지는 그 식별 방법을 제안한다(중계·NAT 뒤일 수 있다).
+    const relay = MOCK_UNREGISTERED[1];
+    if (relay !== undefined) expect(draftFromUnregistered(relay).identMode).toBe('header_id_first');
   });
 
   it('?unregistered=1 만 미등록 우선으로 읽는다', () => {
@@ -206,6 +223,15 @@ describe('System › Devices 화면 (목)', () => {
     expect((within(flyout).getByLabelText('출발지 IP') as HTMLTextAreaElement).value).toBe(source?.sourceIp);
     // 로그 전송 설정 적용은 자리만 있다(ADR-0004 logging.configure).
     expect((within(flyout).getByRole('button', { name: '로그 전송 설정 적용' }) as HTMLButtonElement).disabled).toBe(true);
+    // 장비는 리스너에 묶지 않는다 — 리스너 고르기 칸이 없다(ingest-config.md §4.1). 시간대 칸은 있다.
+    expect(within(flyout).queryByLabelText('리스너')).toBeNull();
+    expect(within(flyout).getByLabelText('시간대')).toBeTruthy();
+    // 호스트 이름 식별을 고르면 호스트 이름·허용 출발지 칸이 나타난다.
+    expect(within(flyout).queryByLabelText('syslog 호스트 이름')).toBeNull();
+    fireEvent.change(within(flyout).getByLabelText('식별 방법'), { target: { value: 'hostname_first' } });
+    expect(within(flyout).getByLabelText('syslog 호스트 이름')).toBeTruthy();
+    expect(within(flyout).getByLabelText('허용 출발지(IP·CIDR)')).toBeTruthy();
+    fireEvent.change(within(flyout).getByLabelText('식별 방법'), { target: { value: 'ip' } });
 
     // 이름 없이 등록하면 막고 이유를 말한다.
     await act(async () => {

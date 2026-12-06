@@ -1,12 +1,13 @@
 /**
  * System › Devices (`/system/devices`, J10) — 관리 장비 등록. **화면 설계와 목 데이터만** 있다(백엔드 device-registry 없음).
  *
- * 연결 규칙(docs/ui/navigation.md §3): 장비(누가 보내나: 이름·장비 유형·site·로그 매칭) ↔ 리스너(어디로 받나) ↔
- * 로그 유형(어떻게 해석하나: 파서 + 매핑, 장비 유형이 기본값). ingest는 출발지 IP·헤더 장비 ID → device_id 표로 장비를 식별하고,
+ * 연결 규칙(docs/ui/navigation.md §3, 수신 설정 명세 docs/spec/ingest-config.md): 장비(누가 보내나: 이름·장비 유형·site·식별 키·시간대) ↔
+ * 로그 유형(어떻게 해석하나: 파서 + 매핑, 장비 유형이 기본값). **장비는 리스너(어디로 받나: 포트·프로토콜)에 묶이지 않는다.**
+ * ingest는 호스트 이름·헤더 장비 ID(장비별로 켠 경우) → 출발지 IP 순으로 장비를 식별하고,
  * 맞는 장비가 없으면 "미등록 장비"로 센다. 이 화면의 "미등록 출발지" 표에서 "이 장비 등록"으로 이어진다.
  *
  * 페이지 틀(J8): 머리말 주 동작 = 장비 등록(플라이아웃), 도구 줄 없음(질의·기간이 없다, 규칙 6), 타일 4칸 → 표 둘.
- * 리스너 목록만 실제 API(`/api/v1/ops/listeners`)를 쓴다. 나머지는 `devices/model.ts`의 목이고 새로 고치면 사라진다.
+ * 리스너 목록만 실제 API(`/api/v1/ops/listeners`)를 쓴다(미등록 출발지의 "받은 리스너" 이름 표시용). 나머지는 `devices/model.ts`의 목이고 새로 고치면 사라진다.
  */
 import { useCallback, useEffect, useState } from 'react';
 import { formatNumber, formatTimestamp, listListeners, type Listener } from '@web/api-client';
@@ -40,13 +41,19 @@ import {
   logTypeLabel,
   remainingUnregistered,
   wantsUnregistered,
+  IDENT_MODE_LABELS,
+  describeMatch,
   type DeviceDraft,
   type DeviceTypeName,
+  type IdentMode,
   type ManagedDevice,
   type ReceptionStatus,
   type UnregisteredSource,
 } from '../devices/model.ts';
 import './listeners.css';
+
+/** 시간대 칸의 제안 목록(입력은 자유 — IANA 이름이면 받는다). */
+const COMMON_TIMEZONES = ['Asia/Seoul', 'UTC', 'Asia/Tokyo', 'America/New_York', 'Europe/London'];
 
 const RECEPTION: Record<ReceptionStatus, { readonly tone: StatusTone; readonly label: string }> = {
   receiving: { tone: 'good', label: '수신 중' },
@@ -81,7 +88,7 @@ export function DevicesPage() {
     />
   );
   const deviceCard = (
-    <DeviceTable key="devices" devices={devices} listeners={listenerList} onAdd={() => setDraft(emptyDraft())} />
+    <DeviceTable key="devices" devices={devices} onAdd={() => setDraft(emptyDraft())} />
   );
 
   return (
@@ -117,7 +124,6 @@ export function DevicesPage() {
         <RegisterFlyout
           initial={draft}
           devices={devices}
-          listeners={listenerList}
           onClose={() => setDraft(null)}
           onSave={(saved) => {
             const device = deviceFromDraft(saved, seq);
@@ -141,11 +147,9 @@ function listenerName(id: string | null, listeners: readonly Listener[]): string
 
 function DeviceTable({
   devices,
-  listeners,
   onAdd,
 }: {
   readonly devices: readonly ManagedDevice[];
-  readonly listeners: readonly Listener[];
   readonly onAdd: () => void;
 }) {
   const byKey = new Map(devices.map((device) => [device.id, device]));
@@ -155,9 +159,10 @@ function DeviceTable({
       name: device.name,
       type: `${deviceType(device.deviceType).label} (${device.deviceType})`,
       site: device.site.length === 0 ? null : device.site,
-      match: [...device.sourceIps, ...(device.headerDeviceId === null ? [] : [`ID ${device.headerDeviceId}`])].join(', '),
-      listener: listenerName(device.listenerId, listeners) ?? '모든 리스너',
+      ident: IDENT_MODE_LABELS[device.identMode],
+      match: describeMatch(device),
       log_type: logTypeLabel(device.logTypeId),
+      timezone: device.timezone ?? '어플라이언스',
       last: device.lastReceivedAt === null ? null : formatTimestamp(device.lastReceivedAt),
     },
     detail: {
@@ -166,9 +171,12 @@ function DeviceTable({
       device_type: device.deviceType,
       site: device.site,
       source_ips: device.sourceIps.join(', '),
+      ident_mode: device.identMode,
+      syslog_hostname: device.syslogHostname ?? '',
       header_device_id: device.headerDeviceId ?? '',
-      listener_id: device.listenerId ?? '',
+      allowed_sources: device.allowedSources.join(', '),
       log_type: device.logTypeId,
+      timezone: device.timezone ?? '',
       logging_configure: device.canConfigureLogging ? '지원' : '지원 안 함',
     },
   }));
@@ -177,16 +185,17 @@ function DeviceTable({
       span={12}
       title="등록 장비"
       meta={`${formatNumber(devices.length)}대`}
-      hint="로그 매칭: 출발지 IP 목록 또는 로그 헤더의 장비 ID(ADR-0004). 리스너를 정하지 않으면 어느 리스너로 와도 이 장비로 맞춘다."
+      hint="식별: 호스트 이름·헤더 장비 ID(켠 장비만) → 출발지 IP 순(ingest-config.md §4.2). 장비는 리스너에 묶이지 않는다 — 어느 리스너로 보내도 같은 장비다."
     >
       <DataTable
         columns={[
           { key: 'name', label: '이름' },
           { key: 'type', label: '장비 유형' },
           { key: 'site', label: 'site' },
-          { key: 'match', label: '로그 매칭' },
-          { key: 'listener', label: '리스너' },
+          { key: 'ident', label: '식별 방법' },
+          { key: 'match', label: '식별 키' },
           { key: 'log_type', label: '로그 유형' },
+          { key: 'timezone', label: '시간대' },
           { key: 'last', label: '마지막 수신' },
         ]}
         rows={rows}
@@ -233,6 +242,7 @@ function UnregisteredTable({
       <DataTable
         columns={[
           { key: 'ip', label: '출발지 IP' },
+          { key: 'hostname', label: '호스트 이름' },
           { key: 'header', label: '헤더 장비 ID' },
           { key: 'listener', label: '받은 리스너' },
           { key: 'guess', label: '짐작한 유형' },
@@ -243,6 +253,7 @@ function UnregisteredTable({
           key: source.sourceIp,
           values: {
             ip: source.sourceIp,
+            hostname: source.hostname,
             header: source.headerDeviceId,
             listener: listenerName(source.listenerId, listeners),
             guess: source.guessedType === null ? null : deviceType(source.guessedType).label,
@@ -271,13 +282,11 @@ function UnregisteredTable({
 function RegisterFlyout({
   initial,
   devices,
-  listeners,
   onSave,
   onClose,
 }: {
   readonly initial: DeviceDraft;
   readonly devices: readonly ManagedDevice[];
-  readonly listeners: readonly Listener[];
   readonly onSave: (draft: DeviceDraft) => void;
   readonly onClose: () => void;
 }) {
@@ -315,7 +324,7 @@ function RegisterFlyout({
           submit();
         }}
       >
-        <h3 className="ds-section-title">누가 보내나</h3>
+        <h3 className="ds-section-title">누가 보내나 · 어떻게 알아보나</h3>
         <Field label="이름">
           <input className="ds-input" value={draft.name} maxLength={64} onChange={(event) => set({ name: event.target.value })} />
         </Field>
@@ -338,7 +347,16 @@ function RegisterFlyout({
         <Field label="site">
           <input className="ds-input" value={draft.site} maxLength={64} onChange={(event) => set({ site: event.target.value })} />
         </Field>
-        <Field label="출발지 IP" hint="쉼표·공백·줄바꿈으로 여럿. NAT 뒤 여러 장비가 한 IP로 보내면 비우고 헤더 장비 ID로 가른다.">
+        <Field label="식별 방법" hint="호스트 이름·헤더 장비 ID는 로그 안의 값이라 위조할 수 있다. 중계 서버·NAT 뒤 여러 장비가 한 IP로 보낼 때만 켠다(ingest-config.md §4.2).">
+          <select className="ds-select" value={draft.identMode} onChange={(event) => set({ identMode: event.target.value as IdentMode })}>
+            {(Object.keys(IDENT_MODE_LABELS) as IdentMode[]).map((mode) => (
+              <option key={mode} value={mode}>
+                {IDENT_MODE_LABELS[mode]}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="출발지 IP" hint="쉼표·공백·줄바꿈으로 여럿. 한 IP는 장비 하나에만 속한다.">
           <textarea
             className="ds-input"
             rows={2}
@@ -347,30 +365,39 @@ function RegisterFlyout({
             onChange={(event) => set({ sourceIpsText: event.target.value })}
           />
         </Field>
-        <Field label="로그 헤더 장비 ID" hint="장비가 로그 머리에 찍는 ID(예: 0215b3). 있으면 출발지 IP보다 먼저 본다.">
-          <input
-            className="ds-input"
-            value={draft.headerDeviceId}
-            maxLength={32}
-            onChange={(event) => set({ headerDeviceId: event.target.value })}
-          />
-        </Field>
+        {draft.identMode === 'hostname_first' && (
+          <Field label="syslog 호스트 이름" hint="syslog 봉투의 HOSTNAME(RFC 3164·5424). 대소문자를 가리지 않는다.">
+            <input
+              className="ds-input"
+              value={draft.syslogHostname}
+              maxLength={255}
+              onChange={(event) => set({ syslogHostname: event.target.value })}
+            />
+          </Field>
+        )}
+        {draft.identMode === 'header_id_first' && (
+          <Field label="로그 헤더 장비 ID" hint="장비가 로그 머리에 찍는 ID(예: 0215b3). 로그 유형이 장비 ID 칸을 지정해야 읽을 수 있다.">
+            <input
+              className="ds-input"
+              value={draft.headerDeviceId}
+              maxLength={32}
+              onChange={(event) => set({ headerDeviceId: event.target.value })}
+            />
+          </Field>
+        )}
+        {draft.identMode !== 'ip' && (
+          <Field label="허용 출발지(IP·CIDR)" hint="호스트 이름·헤더 ID 식별을 이 출발지에서 온 로그에만 쓴다(위조 방지, IC-N5). 비우면 어디서 와도 받는다.">
+            <textarea
+              className="ds-input"
+              rows={2}
+              value={draft.allowedSourcesText}
+              maxLength={2048}
+              onChange={(event) => set({ allowedSourcesText: event.target.value })}
+            />
+          </Field>
+        )}
 
-        <h3 className="ds-section-title">어디로 받나 · 어떻게 해석하나</h3>
-        <Field label="리스너">
-          <select className="ds-select" value={draft.listenerId} onChange={(event) => set({ listenerId: event.target.value })}>
-            <option value="">모든 리스너</option>
-            {listeners.map((listener) => (
-              <option key={`${listener.instance ?? ''}/${listener.id}`} value={listener.id}>
-                {listener.name ?? listener.id} ({listener.protocol}/{listener.port})
-              </option>
-            ))}
-            {/* 미등록 출발지에서 채운 리스너가 지금 목록에 없으면(목 id) 그 값을 잃지 않게 남긴다. */}
-            {draft.listenerId !== '' && !listeners.some((listener) => listener.id === draft.listenerId) && (
-              <option value={draft.listenerId}>{draft.listenerId}</option>
-            )}
-          </select>
-        </Field>
+        <h3 className="ds-section-title">어떻게 해석하나</h3>
         <Field label="로그 유형" hint="파서 + 매핑. 장비 유형을 고르면 그 유형의 기본값이 들어간다. 사용자 유형은 Log types에서 등록한다.">
           <select
             className="ds-select"
@@ -387,6 +414,22 @@ function RegisterFlyout({
             ))}
           </select>
         </Field>
+
+        <Field label="시간대" hint="시각에 시간대가 없는 형식(RFC 3164 등)을 이 시간대로 읽는다. 비우면 어플라이언스 시간대(IC-R8). IANA 이름(예: Asia/Seoul).">
+          <input
+            className="ds-input"
+            value={draft.timezone}
+            maxLength={64}
+            placeholder="어플라이언스 시간대"
+            list="device-timezones"
+            onChange={(event) => set({ timezone: event.target.value })}
+          />
+        </Field>
+        <datalist id="device-timezones">
+          {COMMON_TIMEZONES.map((zone) => (
+            <option key={zone} value={zone} />
+          ))}
+        </datalist>
 
         <div className="devices-configure">
           <Button variant="secondary" icon="send" disabled title="장비 커넥터(ADR-0004 logging.configure)가 생기면 쓸 수 있다">
