@@ -1,7 +1,7 @@
 /**
  * 콘솔 틀(J6 구조 → J10 셸 스타일 3차): 상단 2단(GNB · 네비게이션 막대) · 좌측 메뉴 · 본문.
  *
- * - GNB(고정, 짙은 중립 회색): 로고 표식 "T" + 제품명(한 곳에만) · 전역 도구 아이콘(알림·연결·벽걸이·테마·사용자). 대메뉴 탭은 두지 않는다.
+ * - GNB(고정): 제품 표지(J12 BrandMark — 메인 파란색 둥근 정사각형 위 흰 "T") + 제품명(한 곳에만) · 전역 도구 아이콘(알림·연결·벽걸이·테마·사용자). 대메뉴 탭은 두지 않는다.
  * - 네비게이션 막대(밝은 바탕): 맨 왼쪽 ≡(좌측 메뉴 접기·펼치기) · 경로(알약 모양, 마지막 = 화면 이름 h1) · 화면 도구(PageTools) · 기간 알약.
  * - 좌측 메뉴는 네비게이션 막대 아래에서 시작한다(대메뉴 6개 + 지금 대메뉴의 하위 메뉴). 접으면 아이콘 레일.
  *   2차(남색 GNB에 대메뉴)를 사용자가 되돌렸다 — 경위는 docs/plan/tasks/J10.md "셸 스타일".
@@ -14,7 +14,7 @@
  */
 import { useEffect, useRef, type ReactNode } from 'react';
 import { apiConfig } from '@web/api-client';
-import { Icon } from '@web/design-system';
+import { BrandMark, Icon } from '@web/design-system';
 import { ConnectionBadge } from './ConnectionBadge.tsx';
 import { NotificationBell, type NotificationBellProps } from './NotificationBell.tsx';
 import { PAGE_TOOLS_SLOT_ID } from './PageTools.tsx';
@@ -87,7 +87,7 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
             if (homePath !== null) routeClick(event, homePath, onNavigate);
           }}
         >
-          <LogoMark />
+          <BrandMark size={28} className="shell__logo" />
           <span className="shell__product">{PRODUCT_NAME}</span>
         </a>
         <div className="shell__gnbtools">
@@ -164,11 +164,3 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
   );
 }
 
-/** 로고 표식: 굵은 기하 "T"(직접 그린 모양). 타사 로고를 쓰지 않는다. 색은 글자색(GNB의 밝은 글자)을 따른다. */
-function LogoMark() {
-  return (
-    <svg className="shell__logo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-      <path d="M3 3h18v5.5h-6.25V21h-5.5V8.5H3z" fill="currentColor" />
-    </svg>
-  );
-}

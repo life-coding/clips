@@ -6,7 +6,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { reportResponse, resetConnectionStatus } from '@web/api-client';
-import { Card, Field, HelpTip } from '@web/design-system';
+import { BRAND_MARK_BLUE, Card, Field, HelpTip } from '@web/design-system';
 import {
   AppShell,
   DEFAULT_PATH,
@@ -387,5 +387,17 @@ describe('HelpTip', () => {
     );
     expect(screen.getByLabelText('지속 시간(초)').tagName).toBe('INPUT');
     expect(screen.getByRole('button', { name: '지속 시간(초) 도움말' }).closest('label')).toBeNull();
+  });
+});
+
+describe('J12 — 제품 표지(BrandMark)', () => {
+  it('헤더 T 자리에 메인 파란색 둥근 정사각형 + 흰 T(가로 막대·세로 기둥 두 조각)가 있다', () => {
+    render(shell(PATHS.search));
+    const mark = document.querySelector('.shell__brand svg.shell__logo');
+    expect(mark).not.toBeNull();
+    expect(mark?.querySelector('rect')?.getAttribute('fill')).toBe(BRAND_MARK_BLUE);
+    expect(mark?.querySelectorAll('[fill="#ffffff"]')).toHaveLength(2);
+    // 장식이다 — 이름은 옆 제품명 글자와 링크 이름이 전한다.
+    expect(mark?.getAttribute('aria-hidden')).toBe('true');
   });
 });
