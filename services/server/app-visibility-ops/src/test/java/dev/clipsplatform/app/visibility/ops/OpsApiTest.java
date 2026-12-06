@@ -8,6 +8,7 @@ import static dev.clipsplatform.app.visibility.ops.OpsFixture.call;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.json;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.target;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.app.visibility.search.ApiResponse;
@@ -151,6 +152,24 @@ class OpsApiTest {
             assertEquals("\"unavailable\"", json(call(api, "GET", OpsApi.LOADGEN_PATH, "", null).json(), "/state"));
             assertProblem(call(api, "PUT", OpsApi.LOADGEN_PATH, "{\"action\":\"stop\"}", null), 503,
                     OpsProblems.LOADGEN_UNAVAILABLE);
+        }
+    }
+
+    @Test
+    @DisplayName("제품 기본 설정에서는 loadgen 경로가 없다: GET·PUT 모두 404이고 loggen으로 아무것도 넘기지 않는다 (IC-R20)")
+    void loadgenAbsentByDefault() throws Exception {
+        assertFalse(OpsSettings.defaults().loadgenEnabled());
+        try (FakeProcess loggen = new FakeProcess(LoadgenClient.PATH, FakeProcess.Reply.json(STATE));
+                OpsApi product = OpsApi.manual(OpsFixture.settings(List.of(), java.time.Duration.ofMillis(800), false,
+                        Optional.of(loggen.baseUrl())), OpsFixture.self(), java.time.Clock.systemUTC());
+                OpsApi defaults = OpsApi.manual(OpsSettings.defaults(), OpsFixture.self(),
+                        java.time.Clock.systemUTC())) {
+            for (OpsApi api : List.of(product, defaults)) {
+                assertProblem(call(api, "GET", OpsApi.LOADGEN_PATH, "", null), 404, OpsProblems.NOT_FOUND);
+                assertProblem(call(api, "PUT", OpsApi.LOADGEN_PATH, "{\"action\":\"start\",\"target_eps\":1}", null),
+                        404, OpsProblems.NOT_FOUND);
+            }
+            assertEquals(List.of(), loggen.received);
         }
     }
 

@@ -72,7 +72,7 @@ class SnapshotStreamsTest {
     @DisplayName("연결 수 상한을 넘으면 503 problem이고, 연결이 끝나면 자리가 돌아온다")
     void maxClients() throws Exception {
         OpsSettings settings = new OpsSettings(List.of(), Duration.ofSeconds(1), Duration.ofMillis(800),
-                Duration.ofSeconds(5), 3, 1, Duration.ofSeconds(15), Duration.ofSeconds(10), Optional.empty(),
+                Duration.ofSeconds(5), 3, 1, Duration.ofSeconds(15), Duration.ofSeconds(10), false, Optional.empty(),
                 Duration.ofSeconds(1), Duration.ofSeconds(1));
         try (OpsApi api = OpsApi.manual(settings, OpsFixture.self(), Clock.systemUTC())) {
             api.collectNow();

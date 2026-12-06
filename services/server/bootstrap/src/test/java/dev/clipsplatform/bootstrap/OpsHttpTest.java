@@ -82,6 +82,57 @@ class OpsHttpTest {
     }
 
     @Test
+    @DisplayName("loadgen: 기본(제품) 설정이면 GET·PUT 모두 404, 개발 설정으로 켜면 경고 로그를 남기고 기존 위임 동작이다")
+    void loadgenDevOnly() throws Exception {
+        try (QueryServer server = serve(Map.of())) {
+            assertEquals(404, loadgen(server, "GET", null).statusCode());
+            assertEquals(404, loadgen(server, "PUT", "{\"action\":\"stop\"}").statusCode());
+        }
+
+        Logger ops = Logger.getLogger("dev.clipsplatform.app.visibility.ops.OpsApi");
+        List<String> warnings = new ArrayList<>();
+        Handler capture = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    warnings.add(String.valueOf(record.getMessage()));
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        ops.addHandler(capture);
+        // 주소는 Fixture가 비워 둔다 — 켜도 실제 loggen을 부르지 않고 "닿을 수 없음" 응답(기존 동작)이 나온다.
+        try (QueryServer server = serve(Map.of(ServerConfig.OPS_LOADGEN_ENABLED, "true"))) {
+            HttpResponse<String> get = loadgen(server, "GET", null);
+            assertEquals(200, get.statusCode());
+            assertEquals("unavailable", Fixture.text(Fixture.parse(get.body()), "/state"));
+            assertEquals(503, loadgen(server, "PUT", "{\"action\":\"stop\"}").statusCode());
+        } finally {
+            ops.removeHandler(capture);
+        }
+        assertTrue(warnings.stream().anyMatch(message -> message.contains("/api/v1/ops/loadgen")),
+                "켰는데 경고 로그가 없다: " + warnings);
+    }
+
+    private HttpResponse<String> loadgen(QueryServer server, String method, String body) throws Exception {
+        HttpRequest.BodyPublisher publisher = body == null ? HttpRequest.BodyPublishers.noBody()
+                : HttpRequest.BodyPublishers.ofString(body);
+        HttpRequest.Builder request = HttpRequest.newBuilder(uri(server, "/api/v1/ops/loadgen"))
+                .method(method, publisher);
+        if (body != null) {
+            request.header("Content-Type", "application/json");
+        }
+        return client.send(request.build(), HttpResponse.BodyHandlers.ofString());
+    }
+
+    @Test
     @DisplayName("304 응답은 본문 없음(-1)으로 보내 JDK HttpServer가 경고를 남기지 않는다")
     void notModifiedWithoutWarning() throws Exception {
         Logger jdk = Logger.getLogger("com.sun.net.httpserver");

@@ -87,7 +87,8 @@ DATA_STORE_CLICKHOUSE_PASSWORD=... ./gradlew :services:server:bootstrap:run
 | `app.visibility.ops.history` | `300` | 링버퍼에 남기는 스냅샷 수(1초 주기로 5분) |
 | `app.visibility.ops.stream.max-clients` | `16` | SSE 동시 연결 상한(1~1024). 넘으면 `503` |
 | `app.visibility.ops.stream.write-timeout` | `10s` | SSE 쓰기 하나가 이보다 막히면(읽지 않는 클라이언트) 연결을 끊는다 |
-| `app.visibility.ops.loadgen.url` | `http://127.0.0.1:9900` | loggen 제어 API(`--control-addr`). 비우면 부하 생성 제어를 쓰지 않는다 |
+| `app.visibility.ops.loadgen.enabled` | `false` | **개발 전용.** `true`일 때만 `/api/v1/ops/loadgen`을 등록한다(켜면 기동 로그에 경고). 꺼져 있으면 경로가 없다(`404`) — 제품 배포는 끈 채로 둔다(IC-R20). 값은 `true`·`false`만 |
+| `app.visibility.ops.loadgen.url` | `http://127.0.0.1:9900` | loggen 제어 API(`--control-addr`). `enabled=true`일 때만 쓴다. 비우면 상태 `unavailable` |
 | `app.visibility.ops.loadgen.timeout` | `5s` | loggen 요청 하나의 시간 상한 |
 | `app.visibility.ops.listeners.timeout` | `10s` | 리스너 추가·중지를 ingest에 위임하는 요청 하나의 시간 상한(10ms~5m) |
 
@@ -174,7 +175,11 @@ loggen --control-addr 127.0.0.1:9900 --proto udp --addr 127.0.0.1:5514
 | 모니터링 | `GET /api/v1/ops/pipeline`, `/stream`(SSE) | 대상들의 `/internal/metrics`를 1초마다 모아 합친다 |
 | 수신 설정 — 목록 | `GET /api/v1/ops/listeners` | ingest 지표의 리스너. 행마다 `process`·`instance` |
 | 수신 설정 — 추가·중지 | `POST`·`DELETE /api/v1/ops/listeners` | ingest의 `/internal/listeners`로 넘긴다(S4·H7). ingest가 둘이면 `?instance=go\|java` |
-| 부하 생성 | `GET`·`PUT /api/v1/ops/loadgen` | loggen 제어 API로 넘긴다. loggen이 없으면 상태 `unavailable` |
+| (개발 전용) 부하 생성 | `GET`·`PUT /api/v1/ops/loadgen` | `app.visibility.ops.loadgen.enabled=true`일 때만 있다(기본 `404`). loggen 제어 API로 넘긴다. loggen이 없으면 상태 `unavailable`. 콘솔은 더 부르지 않는다(J10) — 부하는 loggen 단독 화면(B3)에서 준다 |
+
+부하 생성 경로를 개발 PC에서 켜려면 `config/server.properties`의 `#app.visibility.ops.loadgen.enabled=true` 주석을 풀거나
+환경 변수 `APP_VISIBILITY_OPS_LOADGEN_ENABLED=true`로 띄운다. bench·I1 측정(`tools/bench`, `run-bench.sh`)은 이 경로를 쓰지 않는다 —
+loggen을 직접 띄우거나 loadgen 라이브러리를 프로세스 안에서 부른다. 그래서 측정에는 켤 필요가 없다.
 
 Vite 개발 서버의 프록시는 SSE를 그대로 흘려보낸다(server가 `Cache-Control: no-cache`를 붙인다).
 

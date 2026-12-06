@@ -60,6 +60,7 @@ public final class ServerConfig {
     static final String OPS_HISTORY = "app.visibility.ops.history";
     static final String OPS_STREAM_MAX_CLIENTS = "app.visibility.ops.stream.max-clients";
     static final String OPS_STREAM_WRITE_TIMEOUT = "app.visibility.ops.stream.write-timeout";
+    static final String OPS_LOADGEN_ENABLED = "app.visibility.ops.loadgen.enabled";
     static final String OPS_LOADGEN_URL = "app.visibility.ops.loadgen.url";
     static final String OPS_LOADGEN_TIMEOUT = "app.visibility.ops.loadgen.timeout";
     static final String OPS_LISTENERS_TIMEOUT = "app.visibility.ops.listeners.timeout";
@@ -74,7 +75,7 @@ public final class ServerConfig {
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
             LIMIT_TIMEOUT, LIMIT_MAX_FILTER_DEPTH, LIMIT_MAX_FILTER_NODES, LIMIT_MAX_DSL_LENGTH, OPS_TARGETS,
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
-            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT, OPS_LISTENERS_TIMEOUT);
+            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT, OPS_LISTENERS_TIMEOUT);
 
     /** 기본 바인딩은 루프백이다. v0에는 인증이 없다 (H4 결정). */
     static final String DEFAULT_HOST = "127.0.0.1";
@@ -218,6 +219,7 @@ public final class ServerConfig {
                             Integer.MAX_VALUE),
                     OpsSettings.DEFAULT_STREAM_KEEP_ALIVE,
                     duration(merged, OPS_STREAM_WRITE_TIMEOUT, OpsSettings.DEFAULT_STREAM_WRITE_TIMEOUT),
+                    bool(merged, OPS_LOADGEN_ENABLED, OpsSettings.DEFAULT_LOADGEN_ENABLED),
                     loadgenUrl(merged),
                     duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT),
                     duration(merged, OPS_LISTENERS_TIMEOUT, OpsSettings.DEFAULT_LISTENERS_TIMEOUT));
@@ -307,7 +309,8 @@ public final class ServerConfig {
                 + ", ops=[targets=" + ops.targets().stream()
                         .map(t -> t.label() + "=" + t.baseUrl().map(URI::toString).orElse("(미구성)")).toList()
                 + ", interval=" + ops.interval()
-                + ", loadgen=" + ops.loadgenUrl().map(URI::toString).orElse("(미구성)") + "]";
+                + ", loadgen=" + (ops.loadgenEnabled()
+                        ? ops.loadgenUrl().map(URI::toString).orElse("(미구성)") : "(꺼짐)") + "]";
     }
 
     private static void rejectUnknown(Map<String, String> merged) {
@@ -340,6 +343,19 @@ public final class ServerConfig {
             }
         }
         return List.copyOf(names);
+    }
+
+    /** {@code true}·{@code false}만 받는다. 오타("ture")를 조용히 꺼짐으로 읽으면 켰다고 믿고 헤맨다. */
+    private static boolean bool(Map<String, String> merged, String key, boolean fallback) {
+        String text = merged.get(key);
+        if (text == null) {
+            return fallback;
+        }
+        return switch (text) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + ": true 또는 false다");
+        };
     }
 
     private static int integer(Map<String, String> merged, String key, int fallback, int min, int max) {

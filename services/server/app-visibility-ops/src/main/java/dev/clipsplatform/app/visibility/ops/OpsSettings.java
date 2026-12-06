@@ -18,13 +18,15 @@ import java.util.Optional;
  * @param streamMaxClients SSE 동시 연결 상한
  * @param streamKeepAlive 데이터가 없을 때 주석 줄을 보내는 간격(명세 15초)
  * @param streamWriteTimeout SSE 쓰기 하나가 이보다 오래 막히면 그 연결을 끊는다(느린 클라이언트)
+ * @param loadgenEnabled 부하 생성 경로({@code /api/v1/ops/loadgen})를 등록하는가. 개발 전용이다(IC-R20) — 켜면 관리
+ *     API에 닿는 누구나 임의 주소로 트래픽을 보내게 할 수 있다. 꺼져 있으면 경로가 없다(404)
  * @param loadgenUrl loggen 제어 API {@code http://host:port}. 비면 부하 생성 제어를 쓰지 않는다
  * @param loadgenTimeout loggen 요청 하나의 시간 상한
  * @param listenersTimeout 리스너 추가·중지를 ingest에 위임하는 요청 하나의 시간 상한(S4)
  */
 public record OpsSettings(List<ScrapeTarget> targets, Duration interval, Duration scrapeTimeout,
         Duration staleAfter, int history, int streamMaxClients, Duration streamKeepAlive,
-        Duration streamWriteTimeout, Optional<URI> loadgenUrl, Duration loadgenTimeout,
+        Duration streamWriteTimeout, boolean loadgenEnabled, Optional<URI> loadgenUrl, Duration loadgenTimeout,
         Duration listenersTimeout) {
 
     /** 명세(ops-metrics.yaml 수집 구조)의 pull 주기. */
@@ -87,11 +89,14 @@ public record OpsSettings(List<ScrapeTarget> targets, Duration interval, Duratio
         within("listeners.timeout", listenersTimeout, Duration.ofMillis(10), Duration.ofMinutes(5));
     }
 
-    /** 기본값. 대상과 loggen 주소도 기본값이다. */
+    /** 제품 기본값: 부하 생성 경로를 등록하지 않는다(IC-R20). */
+    public static final boolean DEFAULT_LOADGEN_ENABLED = false;
+
+    /** 기본값. 대상과 loggen 주소도 기본값이고, 부하 생성 경로는 꺼져 있다. */
     public static OpsSettings defaults() {
         return new OpsSettings(ScrapeTarget.parseList(DEFAULT_TARGETS), DEFAULT_INTERVAL, DEFAULT_SCRAPE_TIMEOUT,
                 DEFAULT_STALE_AFTER, DEFAULT_HISTORY, DEFAULT_STREAM_MAX_CLIENTS, DEFAULT_STREAM_KEEP_ALIVE,
-                DEFAULT_STREAM_WRITE_TIMEOUT, Optional.of(DEFAULT_LOADGEN_URL), DEFAULT_LOADGEN_TIMEOUT,
+                DEFAULT_STREAM_WRITE_TIMEOUT, DEFAULT_LOADGEN_ENABLED, Optional.of(DEFAULT_LOADGEN_URL), DEFAULT_LOADGEN_TIMEOUT,
                 DEFAULT_LISTENERS_TIMEOUT);
     }
 
