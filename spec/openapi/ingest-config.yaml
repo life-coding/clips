@@ -746,6 +746,14 @@ components:
           description: 자르기 전 원본 크기.
           type: integer
           minimum: 0
+        listener:
+          description: |
+            (H13) `listener_id`의 프로토콜·포트. **server가 채운다**(지금 리스너 표에서 찾는다). 리스너가 지워졌거나 모르면 `null`.
+            화면이 격리 줄을 샘플(log-onboarding.yaml `LogSample`)로 바꿀 때 쓴다: `sender_ip` = `source_ip`(없으면 빈 문자열),
+            `listener` = 이 칸, `id`는 화면이 붙인다. ingest의 `GET /internal/quarantine`은 이 칸을 내지 않는다.
+          oneOf:
+            - $ref: 'log-onboarding.yaml#/components/schemas/ListenerRef'
+            - type: 'null'
         process:
           description: 이 줄을 가진 ingest(server가 합칠 때 채운다).
           $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'

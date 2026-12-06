@@ -932,18 +932,19 @@ components:
           $ref: '#/components/schemas/Confidence'
         signature:
           description: |
+            (H13) ingest 후보 카운터(ops-metrics.yaml `CandidateCounter.signature`)에서 온다. 모르면 빈 문자열.
             묶음에 쓴 헤더 패턴(사람이 읽는 형태). CEF는 `CEF:0|<vendor>|<product>|<version>`, LEEF는 `LEEF:<ver>|<vendor>|<product>`,
             JSON·kv는 최상위 키 집합의 앞부분, CSV는 칸 수(`csv:23 cols`)다. 원본에서 온 값이라 적대적 입력이다.
           type: string
           maxLength: 256
         senders:
-          description: 송신지 IP(최대 16개, 많이 보낸 순).
+          description: 송신지 IP(최대 16개, 많이 보낸 순). (H13) ingest 후보 카운터의 `senders`를 IP로 더해 고른다.
           type: array
           maxItems: 16
           items:
             type: string
         sender_count:
-          description: 송신지 수 전체. `senders`보다 클 수 있다.
+          description: 송신지 수 전체. `senders`보다 클 수 있다. (H13) 근사값 — ops-metrics.yaml `CandidateCounter.sender_count`.
           type: integer
           minimum: 0
         event_count:
