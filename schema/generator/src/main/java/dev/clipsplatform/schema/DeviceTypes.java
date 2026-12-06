@@ -4,7 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 
 import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.LinkedHashSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -25,18 +25,26 @@ import java.util.regex.Pattern;
 public final class DeviceTypes {
 
     /**
-     * 장비 유형 이름 규칙. spec/openapi/data-query.yaml {@code DeviceTypeDefinition}(A8 초안)과 같다.
-     * 파서 선택 키·프리셋 키·리스너 설정에 그대로 쓰이므로 짧은 대문자 식별자로 묶는다.
+     * 장비 유형 이름(ID)의 모양. spec/openapi/data-query.yaml {@code DeviceTypeDefinition}과 같다
+     * (사용자 결정 2026-12-06, A9): 대문자·숫자·{@code _}·{@code -}, 글자로 시작하고 글자·숫자로 끝나며
+     * 구분자가 이어지지 않는다. 길이는 {@link #MIN_NAME_LENGTH}~{@link #MAX_NAME_LENGTH}로 따로 본다.
+     * 파서 선택 키·프리셋 키·리스너 설정에 그대로 쓰이므로 공백·점·슬래시 같은 글자는 받지 않는다.
      */
-    static final Pattern NAME_PATTERN = Pattern.compile("^[A-Z][A-Z0-9_]{1,15}$");
+    static final Pattern NAME_PATTERN = Pattern.compile("^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*$");
+
+    /** 이름 길이 하한. 한 글자 이름은 뜻을 알 수 없다. */
+    static final int MIN_NAME_LENGTH = 2;
+
+    /** 이름 길이 상한. 화면 칩·설정 키에 그대로 들어간다. */
+    static final int MAX_NAME_LENGTH = 32;
 
     /** 미분류 로그 묶음의 이름(spec DeviceTypePresence). 사전 항목 이름으로 쓸 수 없다. */
     static final String RESERVED_OTHER = "OTHER";
 
-    /** 화면 이름 상한(spec DeviceTypeDefinition 초안). */
+    /** 화면 이름 상한(글자 수, spec DeviceTypeDefinition). */
     static final int MAX_DISPLAY_NAME = 32;
 
-    /** 내장 코드의 상한. 1000부터는 사용자 정의 장비 유형 몫이다(spec DeviceTypeDefinition 초안). */
+    /** 내장 코드의 상한. 1000부터는 사용자 정의 장비 유형 몫이다(spec DeviceTypeDefinition). */
     static final int MAX_BUILTIN_CODE = 999;
 
     private final int version;
@@ -58,19 +66,22 @@ public final class DeviceTypes {
         String where = deviceTypeJson.toString();
         JsonNode root = Content.read(deviceTypeJson);
         List<DeviceType> loaded = new ArrayList<>();
-        Set<String> names = new LinkedHashSet<>();
+        // 유일성 키(uniquenessKey) → 이름. MAIL-GW와 MAIL_GW는 같은 이름으로 본다.
+        Map<String, String> names = new HashMap<>();
         // 코드 → 어디서 나왔는지. 활성·폐기를 합쳐 한 번씩만 나와야 한다.
         TreeMap<Integer, String> owners = new TreeMap<>();
         for (JsonNode node : Content.requireNode(root, "device_types", where)) {
             int code = requireCode(node, where);
             String name = Content.requireText(node, "name", where);
             checkName(name, where);
-            if (!names.add(name)) {
-                throw new IllegalStateException(where + ": device_type 이름이 겹친다: " + node);
+            String clash = names.putIfAbsent(uniquenessKey(name), name);
+            if (clash != null) {
+                throw new IllegalStateException(where + ": device_type 이름 '" + name + "'이 '" + clash
+                        + "'와 겹친다(대소문자와 - _ 차이는 같은 이름으로 본다): " + node);
             }
             claim(owners, code, "device_types '" + name + "'", where);
             String displayName = Content.requireText(node, "display_name", where);
-            if (displayName.isBlank() || displayName.length() > MAX_DISPLAY_NAME) {
+            if (displayName.isBlank() || displayName.codePointCount(0, displayName.length()) > MAX_DISPLAY_NAME) {
                 throw new IllegalStateException(where + " / " + name + ": display_name은 1~" + MAX_DISPLAY_NAME
                         + "자다: '" + displayName + "'");
             }
@@ -127,12 +138,36 @@ public final class DeviceTypes {
         return code;
     }
 
+    /**
+     * 사용자가 적은 이름을 저장 모양(대문자)으로 바꾼다. 앞뒤 공백을 떼고 영문 소문자만 대문자로 올린다
+     * — 로케일에 따라 다른 글자로 바뀌지 않게 {@link Locale#ROOT}를 쓴다(터키어 i 문제).
+     * 결과가 규칙에 맞는지는 {@link #isValidName}으로 따로 본다.
+     */
+    public static String normalizeName(String input) {
+        return input.strip().toUpperCase(Locale.ROOT);
+    }
+
+    /** 저장 모양의 이름이 규칙(모양·길이)에 맞는가. {@code OTHER} 예약 여부는 보지 않는다. */
+    public static boolean isValidName(String name) {
+        return name.length() >= MIN_NAME_LENGTH && name.length() <= MAX_NAME_LENGTH
+                && NAME_PATTERN.matcher(name).matches();
+    }
+
+    /**
+     * 유일성 비교 키. 대소문자를 무시하고 {@code -}와 {@code _}를 같은 글자로 본다 — 화면에서 MAIL-GW와
+     * MAIL_GW를 따로 두면 사람이 구별하지 못한다.
+     */
+    public static String uniquenessKey(String name) {
+        return normalizeName(name).replace('-', '_');
+    }
+
     private static void checkName(String name, String where) {
-        if (!NAME_PATTERN.matcher(name).matches()) {
+        if (!isValidName(name)) {
             throw new IllegalStateException(where + ": device_type 이름 '" + name + "'이 규칙 "
-                    + NAME_PATTERN.pattern() + "에 맞지 않는다");
+                    + NAME_PATTERN.pattern() + " (" + MIN_NAME_LENGTH + "~" + MAX_NAME_LENGTH
+                    + "자, 대문자로 저장)에 맞지 않는다");
         }
-        if (RESERVED_OTHER.equals(name)) {
+        if (RESERVED_OTHER.equals(uniquenessKey(name))) {
             throw new IllegalStateException(where + ": device_type 이름 OTHER는 미분류 묶음 예약어다");
         }
     }
@@ -181,11 +216,11 @@ public final class DeviceTypes {
     public List<Integer> codesForSourceDevice(String sourceDevice, String where) {
         Set<Integer> codes = new java.util.TreeSet<>();
         for (String piece : sourceDevice.split(",", -1)) {
-            String token = piece.trim().replace(' ', '_').toUpperCase(Locale.ROOT);
-            if (token.isEmpty()) {
+            String deviceName = normalizeName(piece).replace(' ', '_');
+            if (deviceName.isEmpty()) {
                 throw new IllegalStateException(where + ": 원천 device 표기에 빈 조각이 있다: '" + sourceDevice + "'");
             }
-            DeviceType type = byName(token).orElseThrow(() -> new IllegalStateException(where
+            DeviceType type = byName(deviceName).orElseThrow(() -> new IllegalStateException(where
                     + ": 원천 device 표기의 '" + piece.trim() + "'이 dictionaries/device-type.json에 없다"));
             codes.add(type.code());
         }

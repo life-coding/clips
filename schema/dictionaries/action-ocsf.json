@@ -1,15 +1,15 @@
 {
-  "$comment": "공통 필드 action(라벨) → OCSF action_id·disposition_id 대응표 초안 (작업 A6, ADR-0011 §3·미결정 3). 사람이 확정한다 — exact가 false인 줄은 1:1이 아니라서 PR에서 확인을 받는다. 생성기는 매핑의 action 줄(const 또는 dict)에서 이 표로 action_id·disposition_id 줄을 만든다: const면 상수, dict면 원래 사전을 이 표로 합성한 파생 사전. 모든 action 라벨(common-fields.json의 enum)이 여기 있어야 하고, 값은 OCSF 스냅샷의 enum에 있어야 한다.",
-  "version": 1,
+  "$comment": "공통 필드 action(라벨) → OCSF action_id·disposition_id 대응표 (작업 A6, ADR-0011 §3·미결정 3). 사용자가 A6 초안을 그대로 확정했다(2026-12-06, 작업 A9). exact는 OCSF 값과 1:1인지를 뜻하고(false = 가장 가까운 값), confirmed·decision은 사람이 확정했다는 기록이다. 생성기는 매핑의 action 줄(const 또는 dict)에서 이 표로 action_id·disposition_id 줄을 만든다: const면 상수, dict면 원래 사전을 이 표로 합성한 파생 사전. 모든 action 라벨(common-fields.json의 enum)이 여기 있어야 하고, 값은 OCSF 스냅샷의 enum에 있어야 한다.",
+  "version": 2,
   "source_field": "action",
   "labels": {
     "allow": { "action_id": 1, "disposition_id": 1, "exact": true, "note": "Allowed / Allowed" },
     "deny": { "action_id": 2, "disposition_id": 2, "exact": true, "note": "Denied / Blocked" },
     "detect": { "action_id": 3, "disposition_id": 15, "exact": true, "note": "Observed / Detected — 탐지만 하고 막지 않았다" },
-    "quarantine": { "action_id": 2, "disposition_id": 4, "exact": false, "note": "원천 '시스템 격리'(호스트 격리)라 Isolated(4)로 두었다. 파일·객체 격리라면 Quarantined(3)이다 — 확인 필요" },
-    "reset": { "action_id": 2, "disposition_id": 21, "exact": false, "note": "세션 끊기 → Reset(21). 조치를 Denied로 볼지 Modified로 볼지 확인 필요" },
-    "rate_limit": { "action_id": 4, "disposition_id": 99, "exact": false, "note": "사용량 제한. OCSF에 같은 처리 결과가 없다(Delayed 14는 요청 지연). Modified / Other — 확인 필요" },
-    "redirect": { "action_id": 4, "disposition_id": 99, "exact": false, "note": "다른 곳으로 보냄. OCSF에 같은 처리 결과가 없다. Modified / Other — 확인 필요 (PoC 모듈에는 아직 없다)" },
+    "quarantine": { "action_id": 2, "disposition_id": 4, "exact": false, "confirmed": true, "decision": "사용자 확정 2026-12-06 (A9): 초안대로 Isolated(4)", "note": "원천 '시스템 격리'(호스트 격리)라 Isolated(4)로 두었다. 파일·객체 격리라면 Quarantined(3)이다" },
+    "reset": { "action_id": 2, "disposition_id": 21, "exact": false, "confirmed": true, "decision": "사용자 확정 2026-12-06 (A9): 초안대로 Denied / Reset(21)", "note": "세션 끊기 → Reset(21). 조치는 Denied로 본다" },
+    "rate_limit": { "action_id": 4, "disposition_id": 99, "exact": false, "confirmed": true, "decision": "사용자 확정 2026-12-06 (A9): 초안대로 Modified / Other", "note": "사용량 제한. OCSF에 같은 처리 결과가 없다(Delayed 14는 요청 지연). Modified / Other" },
+    "redirect": { "action_id": 4, "disposition_id": 99, "exact": false, "confirmed": true, "decision": "사용자 확정 2026-12-06 (A9): 초안대로 Modified / Other", "note": "다른 곳으로 보냄. OCSF에 같은 처리 결과가 없다. Modified / Other (PoC 모듈에는 아직 없다)" },
     "unknown": { "action_id": 0, "disposition_id": 0, "exact": true, "note": "Unknown / Unknown" }
   }
 }

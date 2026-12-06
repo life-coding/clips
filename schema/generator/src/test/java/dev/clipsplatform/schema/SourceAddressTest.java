@@ -82,9 +82,9 @@ class SourceAddressTest {
     void checkerCatchesRealAddresses() {
         // 위반이어야 하는 값. 값마다 위반이 정확히 하나다.
         for (String value : List.of("8.8.8.8", "TCP/222.108.25.77:19914->10.0.0.1:25",
-                "naver.com", "http: / www.naver.com", "01.cafe.ahnlab.com/x",
-                "2400:cb00:2048::1", "(30.0.0.22:51822)", "messi@ahnlab.local",
-                "(ahnlab.co.kr->172.31.11.0)", "a@b.co.kr", "yhpark@example.com",
+                "naver.com", "http: / www.naver.com", "01.cafe.clipsdemo.com/x",
+                "2400:cb00:2048::1", "(30.0.0.22:51822)", "messi@clipsdemo.local",
+                "(clipsdemo.co.kr->172.31.11.0)", "a@b.co.kr", "yhpark@example.com",
                 "sender@corp.internal", "예시) gildong.hong@example.net;")) {
             List<String> violations = new ArrayList<>();
             checkValue("t", "f", value, violations);
@@ -300,7 +300,7 @@ class SourceAddressTest {
     }
 
     /**
-     * 등록 단위(예: {@code ahnlab.com}, {@code sbs.co.kr})를 떼어 RFC 2606 예약 이름인지 본다.
+     * 등록 단위(예: {@code clipsdemo.com}, {@code sbs.co.kr})를 떼어 RFC 2606 예약 이름인지 본다.
      * 빈 라벨이 있으면 올바른 이름이 아니므로 거짓이다.
      */
     static boolean isReservedDomain(String text) {

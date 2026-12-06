@@ -46,7 +46,7 @@ func TestSanitizeReplacesPublicAddresses(t *testing.T) {
 		{"8.8.8.8", "192.0.2.", "8.8.8.8"},
 		{"210.1.2.3", "192.0.2.", "210.1.2.3"},
 		{"http: / 20.20.20.1/168296.exe", "192.0.2.", "20.20.20.1"},
-		{"01.cafe.ahnlab.com", replacementHost, "ahnlab"},
+		{"01.cafe.clipsdemo.com", replacementHost, "clipsdemo"},
 		{"google.co.jp", replacementHost, "google"},
 		{"src.com", replacementHost, "src.com"},
 	}

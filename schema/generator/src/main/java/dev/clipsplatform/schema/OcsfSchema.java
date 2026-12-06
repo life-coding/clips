@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 /**
@@ -311,11 +312,17 @@ public final class OcsfSchema {
     /**
      * 자체 확장 ({@code schema/ocsf/extension/}). 이름은 {@code extension.json}의 {@code name} 한 곳에만 있다.
      *
-     * @param name       확장 이름(임시값, 확인 필요)
+     * @param name       확장 이름(사용자 결정 2026-12-06: {@code secdev}). OCSF 메타스키마 규칙으로 검사한다
      * @param attributes 확장 사전 속성 → OCSF 타입
      * @param classes    확장 클래스. 키는 내부 class_uid
      */
     public record Extension(String name, Map<String, String> attributes, Map<Integer, OcsfClass> classes) {
+
+        /**
+         * OCSF 1.10.0 {@code metaschema/extension.schema.json}의 {@code name} 규칙(소문자·숫자·밑줄).
+         * 메타스키마는 빈 문자열도 허용하지만 이름 없는 확장은 의미가 없어 한 글자 이상으로 묶는다.
+         */
+        static final Pattern EXTENSION_NAME = Pattern.compile("^[a-z0-9_]+$");
 
         public Extension {
             attributes = Collections.unmodifiableMap(new LinkedHashMap<>(attributes));
@@ -329,6 +336,11 @@ public final class OcsfSchema {
             Path extFile = dir.resolve("extension.json");
             JsonNode ext = Content.read(extFile);
             String name = Content.requireText(ext, "name", extFile.toString());
+            if (!EXTENSION_NAME.matcher(name).matches()) {
+                // OCSF는 확장 이름을 속성·profile 앞에 붙여 쓴다(확장/이름). 규칙 밖 이름은 OCSF 도구가 거절한다.
+                throw new IllegalStateException(extFile + ": 확장 이름 '" + name + "'이 OCSF 규칙 "
+                        + EXTENSION_NAME.pattern() + "에 맞지 않는다(metaschema/extension.schema.json)");
+            }
             if (!ext.path("uid").isNull()) {
                 // 사용자 결정(2026-12-03): 레지스트리 등록 전까지 내부 전용. uid를 적는 순간 OCSF로 내보낼 수 있다고
                 // 오해하게 되므로, 등록할 때 이 검사와 함께 바꾼다.
