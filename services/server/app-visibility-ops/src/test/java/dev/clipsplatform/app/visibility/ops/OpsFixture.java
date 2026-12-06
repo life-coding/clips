@@ -78,8 +78,7 @@ final class OpsFixture {
     static OpsSettings settings(List<ScrapeTarget> targets, Duration scrapeTimeout, boolean loadgenEnabled,
             Optional<URI> loadgen) {
         return new OpsSettings(targets, Duration.ofSeconds(1), scrapeTimeout, Duration.ofSeconds(5), 3, 2,
-                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgenEnabled, loadgen, Duration.ofSeconds(2),
-                Duration.ofSeconds(2));
+                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgenEnabled, loadgen, Duration.ofSeconds(2));
     }
 
     /** 부하 생성 경로를 켠(개발 설정) API. */
@@ -144,5 +143,11 @@ final class OpsFixture {
 
     static void assertConforms(OpenApiSchema spec, String schema, Json value) {
         assertEquals(List.of(), spec.violations(schema, value), schema + " 명세와 다르다: " + value.toJson());
+    }
+
+    /** 다른 명세 파일(device-registry.yaml 등)의 스키마로 검사한다. */
+    static void assertConforms(OpenApiSchema spec, String document, String schema, Json value) {
+        assertEquals(List.of(), spec.violations(document, schema, value),
+                document + " " + schema + " 명세와 다르다: " + value.toJson());
     }
 }

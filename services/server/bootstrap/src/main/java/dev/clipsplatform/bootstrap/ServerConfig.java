@@ -63,19 +63,42 @@ public final class ServerConfig {
     static final String OPS_LOADGEN_ENABLED = "app.visibility.ops.loadgen.enabled";
     static final String OPS_LOADGEN_URL = "app.visibility.ops.loadgen.url";
     static final String OPS_LOADGEN_TIMEOUT = "app.visibility.ops.loadgen.timeout";
-    static final String OPS_LISTENERS_TIMEOUT = "app.visibility.ops.listeners.timeout";
+    // 수신 설정(S5·H9). 키 이름은 spec이 정한 것을 그대로 쓴다(ingest-config.yaml "상한", device-registry.yaml).
+    static final String HTTP_INTERNAL_PORT = "platform.http.internal_port";
+    static final String DB_URL = "platform.db.postgresql.url";
+    static final String DB_USER = "platform.db.postgresql.user";
+    static final String DB_MAX_CONNECTIONS = "platform.db.postgresql.max_connections";
+    static final String MAX_DEVICES = "device.registry.max_devices";
+    static final String MAX_LISTENERS = "data.ingest.listeners.max";
+    static final String SEED_FILE = "data.ingest.config.seed_file";
+    static final String DEVICE_STALE_AFTER = "data.ingest.device_status.stale_after";
+
+    /** 비밀값 키. 환경 변수 {@code PLATFORM_DB_POSTGRESQL_PASSWORD}로만 받는다. */
+    public static final String DB_PASSWORD_KEY = "platform.db.postgresql.password";
 
     /** 저장소 엔진 설정 접두어. 이 밑의 키는 엔진 모듈이 검증한다(모르는 키를 거절한다). */
     static final String STORE_PREFIX = "data.store.";
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
-    private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.");
+    private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
+            "platform.db.", "device.registry.", "data.ingest.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
             LIMIT_TIMEOUT, LIMIT_MAX_FILTER_DEPTH, LIMIT_MAX_FILTER_NODES, LIMIT_MAX_DSL_LENGTH, OPS_TARGETS,
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
-            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT, OPS_LISTENERS_TIMEOUT);
+            OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
+            HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
+            SEED_FILE, DEVICE_STALE_AFTER);
+
+    /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
+    static final int DEFAULT_INTERNAL_PORT = 8081;
+
+    /**
+     * server가 PostgreSQL에 여는 연결 상한. 공유 PostgreSQL의 max_connections(120, deploy/compose)를 여러 흐름이 나눠 쓰고,
+     * 설정 API는 관리자 몇 명의 요청과 LISTEN 연결 하나라 이 정도면 충분하다.
+     */
+    static final int DEFAULT_DB_MAX_CONNECTIONS = 8;
 
     /** 기본 바인딩은 루프백이다. v0에는 인증이 없다 (H4 결정). */
     static final String DEFAULT_HOST = "127.0.0.1";
@@ -119,10 +142,12 @@ public final class ServerConfig {
     private final QueryLimits limits;
     private final Map<String, String> storeProperties;
     private final OpsSettings ops;
+    private final Optional<DatabaseSettings> database;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
-            Map<String, String> storeProperties, OpsSettings ops) {
+            Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database) {
         this.ops = ops;
+        this.database = database;
         this.http = http;
         this.engines = List.copyOf(engines);
         this.luceneUrl = luceneUrl;
@@ -165,13 +190,16 @@ public final class ServerConfig {
      * @throws IllegalArgumentException 값이 틀렸거나, 모르는 키가 있거나, 비밀값이 파일에 있다
      */
     public static ServerConfig from(Map<String, String> fromFile, Map<String, String> environment) {
-        if (fromFile.containsKey(CLICKHOUSE_PASSWORD_KEY)) {
-            throw new IllegalArgumentException(CLICKHOUSE_PASSWORD_KEY + "는 설정 파일에 두지 않는다. 환경 변수 "
-                    + envName(CLICKHOUSE_PASSWORD_KEY) + "로 넘긴다");
+        for (String secret : List.of(CLICKHOUSE_PASSWORD_KEY, DB_PASSWORD_KEY)) {
+            if (fromFile.containsKey(secret)) {
+                throw new IllegalArgumentException(secret + "는 설정 파일에 두지 않는다. 환경 변수 " + envName(secret)
+                        + "로 넘긴다");
+            }
         }
         Set<String> overridable = new LinkedHashSet<>(KNOWN_KEYS);
         overridable.addAll(fromFile.keySet());
         overridable.add(CLICKHOUSE_PASSWORD_KEY);
+        overridable.add(DB_PASSWORD_KEY);
         Map<String, String> merged = new TreeMap<>(fromFile);
         for (String key : overridable) {
             String value = environment.get(envName(key));
@@ -203,7 +231,52 @@ public final class ServerConfig {
             }
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
-                limits, store, ops(merged));
+                limits, store, ops(merged), database(merged));
+    }
+
+    /** 설정 저장소(PostgreSQL)와 수신 설정. URL이 없으면 쓰지 않는다(수신 설정 API가 503이다). */
+    private static Optional<DatabaseSettings> database(Map<String, String> merged) {
+        String url = merged.getOrDefault(DB_URL, "");
+        if (url.isEmpty()) {
+            return Optional.empty();
+        }
+        if (!url.startsWith("jdbc:postgresql://")) {
+            throw new IllegalArgumentException(DB_URL + ": jdbc:postgresql://로 시작해야 한다");
+        }
+        Optional<Path> seed = Optional.ofNullable(merged.get(SEED_FILE)).filter(text -> !text.isEmpty()).map(Path::of);
+        Duration staleAfter = duration(merged, DEVICE_STALE_AFTER, Duration.ofSeconds(300));
+        if (staleAfter.compareTo(Duration.ofSeconds(1)) < 0) {
+            throw new IllegalArgumentException(DEVICE_STALE_AFTER + ": 1초 이상이다");
+        }
+        return Optional.of(new DatabaseSettings(url, merged.getOrDefault(DB_USER, ""),
+                Optional.ofNullable(merged.get(DB_PASSWORD_KEY)).filter(text -> !text.isEmpty()),
+                integer(merged, DB_MAX_CONNECTIONS, DEFAULT_DB_MAX_CONNECTIONS, 2, 64),
+                integer(merged, HTTP_INTERNAL_PORT, DEFAULT_INTERNAL_PORT, 0, 65_535),
+                integer(merged, MAX_DEVICES, 10_000, 1, 10_000),
+                integer(merged, MAX_LISTENERS, 32, 1, 32), seed, staleAfter));
+    }
+
+    /**
+     * 설정 저장소와 수신 설정.
+     *
+     * @param url JDBC URL(접속 정보라 로그에 찍지 않는다)
+     * @param user 사용자
+     * @param password 비밀번호(환경 변수로만). <b>로그에 찍지 않는다</b>
+     * @param maxConnections 동시 연결 상한(LISTEN 연결 하나 포함)
+     * @param internalPort {@code /internal/config/*}를 여는 루프백 포트(ingest-config.yaml). 0이면 빈 포트(테스트)
+     * @param maxDevices 장비 수 상한(spec 10,000을 넘을 수 없다)
+     * @param maxListeners 리스너 수 상한(spec 32를 넘을 수 없다)
+     * @param seedFile 첫 기동 씨앗(ingest 설정 파일, IC-D10)
+     * @param deviceStaleAfter 장비 수신 상태의 끊김 기준
+     */
+    public record DatabaseSettings(String url, String user, Optional<String> password, int maxConnections,
+            int internalPort, int maxDevices, int maxListeners, Optional<Path> seedFile, Duration deviceStaleAfter) {
+
+        /** 비밀번호·URL을 담지 않는다(설정 객체를 통째로 찍어도 새지 않게). */
+        @Override
+        public String toString() {
+            return "DatabaseSettings[maxConnections=" + maxConnections + ", internalPort=" + internalPort + "]";
+        }
     }
 
     /** 운영 API 설정. 범위 검증은 {@link OpsSettings}가 한다(오류 문장에 키 이름을 붙인다). */
@@ -221,8 +294,7 @@ public final class ServerConfig {
                     duration(merged, OPS_STREAM_WRITE_TIMEOUT, OpsSettings.DEFAULT_STREAM_WRITE_TIMEOUT),
                     bool(merged, OPS_LOADGEN_ENABLED, OpsSettings.DEFAULT_LOADGEN_ENABLED),
                     loadgenUrl(merged),
-                    duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT),
-                    duration(merged, OPS_LISTENERS_TIMEOUT, OpsSettings.DEFAULT_LISTENERS_TIMEOUT));
+                    duration(merged, OPS_LOADGEN_TIMEOUT, OpsSettings.DEFAULT_LOADGEN_TIMEOUT));
         } catch (IllegalArgumentException e) {
             throw new IllegalArgumentException("app.visibility.ops.*: " + e.getMessage(), e);
         }
@@ -264,7 +336,12 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops);
+                engines, luceneUrl, limits, storeProperties, ops, database);
+    }
+
+    /** 설정 저장소(PostgreSQL)와 수신 설정. 비어 있으면 쓰지 않는다. */
+    public Optional<DatabaseSettings> database() {
+        return database;
     }
 
     /** 등록을 시도할 엔진 이름. 순서가 있고 첫 번째가 기본 엔진 후보다. */
@@ -310,7 +387,9 @@ public final class ServerConfig {
                         .map(t -> t.label() + "=" + t.baseUrl().map(URI::toString).orElse("(미구성)")).toList()
                 + ", interval=" + ops.interval()
                 + ", loadgen=" + (ops.loadgenEnabled()
-                        ? ops.loadgenUrl().map(URI::toString).orElse("(미구성)") : "(꺼짐)") + "]";
+                        ? ops.loadgenUrl().map(URI::toString).orElse("(미구성)") : "(꺼짐)") + "]"
+                + ", postgresql=" + (database.isPresent() ? "구성됨, 내부 포트 " + database.get().internalPort()
+                        : "(미구성 — 수신 설정 API 503)");
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

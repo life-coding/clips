@@ -27,8 +27,17 @@ final class BoundedHttp implements AutoCloseable {
     static final int MAX_RESPONSE_BYTES = 1 << 20;
 
     private final HttpClient client;
+    private final int maxResponseBytes;
 
     BoundedHttp(Duration connectTimeout) {
+        this(connectTimeout, MAX_RESPONSE_BYTES);
+    }
+
+    /**
+     * @param maxResponseBytes 응답 본문 상한. 큰 표(장비별 수신·미등록 출발지, IngestTables)를 받는 쪽만 기본값보다 크게 둔다
+     */
+    BoundedHttp(Duration connectTimeout, int maxResponseBytes) {
+        this.maxResponseBytes = maxResponseBytes;
         this.client = HttpClient.newBuilder()
                 .connectTimeout(connectTimeout)
                 // 내부 지표·제어 요청을 프록시로 내보내지 않는다(시스템 프록시 설정이 있어도).
@@ -45,7 +54,7 @@ final class BoundedHttp implements AutoCloseable {
      * @return 상태코드와 본문. 본문이 상한을 넘으면 {@link IOException}으로 끝난다
      */
     CompletableFuture<HttpResponse<byte[]>> send(HttpRequest request) {
-        return client.sendAsync(request, info -> new LimitedSubscriber(MAX_RESPONSE_BYTES));
+        return client.sendAsync(request, info -> new LimitedSubscriber(maxResponseBytes));
     }
 
     /** GET 요청을 만든다. */

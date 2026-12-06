@@ -43,9 +43,27 @@ final class OpenApiSchema {
 
     private final Map<String, Map<String, Object>> documents = new LinkedHashMap<>();
 
+    /** 수신 설정(S5) 명세. 서로를 참조하므로 함께 싣는다. */
+    static final String DEVICE_REGISTRY = "device-registry.yaml";
+    static final String INGEST_CONFIG = "ingest-config.yaml";
+    static final String LOG_ONBOARDING = "log-onboarding.yaml";
+    private static final String DATA_QUERY = "data-query.yaml";
+
     OpenApiSchema() {
         documents.put(OPS, load("openapi/" + OPS));
         documents.put(COMMON, load("openapi/" + COMMON));
+        for (String name : List.of(DEVICE_REGISTRY, INGEST_CONFIG, LOG_ONBOARDING, DATA_QUERY)) {
+            documents.put(name, load("openapi/" + name));
+        }
+    }
+
+    /**
+     * 다른 명세 파일의 스키마로 검사한다.
+     *
+     * @param document 명세 파일 이름(예 {@link #DEVICE_REGISTRY})
+     */
+    List<String> violations(String document, String schemaName, Json value) {
+        return violationsIn(document, schemaName, value);
     }
 
     /**
