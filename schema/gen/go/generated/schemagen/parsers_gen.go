@@ -12,21 +12,58 @@ package schemagen
 // 구현은 **적대적 입력**을 가정한다: 한 건이 깨져도 그 건만 거절하고 센다
 // (docs/coding-rules.md §3.1).
 
-// BodyKind는 본문을 가르는 방법이다.
+// BodyKind는 본문을 가르는 방법이다(작업 A10).
 type BodyKind uint8
 
 const (
-	BodyDelimited BodyKind = 0 // 구분자 1바이트로 가른 칸 목록
-	BodyLEEF2     BodyKind = 1 // LEEF 2.0 헤더 + key=value
+	BodyDelimited BodyKind = 0 // 구분자 1바이트로 가른 칸 목록. 선택으로 RFC 4180 따옴표
+	BodyLEEF      BodyKind = 1 // LEEF 1.0·2.0 헤더 + key=value
+	BodyCEF       BodyKind = 2 // CEF 헤더 7칸 + 확장 key=value
+	BodyKV        BodyKind = 3 // key=value 나열
+	BodyJSON      BodyKind = 4 // 한 줄에 JSON 객체 하나
 )
 
-// Framing은 줄에서 본문을 꺼내는 방법이다.
+// Framing은 줄에서 본문을 꺼내는 방법(봉투)이다.
 type Framing uint8
 
 const (
 	FramingNone          Framing = 0 // 줄 전체가 본문
 	FramingSyslogRFC5424 Framing = 1 // RFC 5424 헤더를 벗긴 MSG가 본문
+	FramingSyslogRFC3164 Framing = 2 // RFC 3164(BSD) 헤더를 벗긴 MSG가 본문
+	FramingSyslog        Framing = 3 // 자동: <PRI> 뒤가 '숫자 SP'면 5424, 아니면 3164
 )
+
+// ModuleSource는 로그 종류를 고르는 값의 자리다.
+type ModuleSource uint8
+
+const (
+	ModuleSourceColumn ModuleSource = 0 // delimited 칸 번호(Parser.ModuleColumn)
+	ModuleSourceHeader ModuleSource = 1 // 정적 이름 칸: 봉투(EnvelopeFields) 또는 헤더(Parser.Header)
+	ModuleSourceKey    ModuleSource = 2 // 본문 키(kv 키, CEF 확장 키, LEEF 속성, JSON 경로)
+	ModuleSourceConst  ModuleSource = 3 // 로그 종류가 하나뿐이다. Parser.ModuleName이 원천 logId
+)
+
+// DuplicateKey는 이름 있는 칸에 같은 이름이 둘 이상일 때의 처리다.
+type DuplicateKey uint8
+
+const (
+	DuplicateLast   DuplicateKey = 0 // 뒤의 값
+	DuplicateFirst  DuplicateKey = 1 // 앞의 값
+	DuplicateReject DuplicateKey = 2 // duplicate_key로 거절
+)
+
+// ArrayMode는 JSON 배열을 펴는 방법이다.
+type ArrayMode uint8
+
+const (
+	ArraysIndex ArrayMode = 0 // 원소를 번호 경로(a.0.b)로
+	ArraysSkip  ArrayMode = 1 // 건너뛴다(문법은 검사한다)
+)
+
+// EnvelopeFields는 봉투가 내놓는 이름 있는 칸이다. 인덱스가 정적 번호이고, 헤더 칸(Parser.Header)의
+// 정적 번호는 그 뒤에 이어진다. RFC 5424 구조화 데이터는 줄마다 이름이 달라
+// 여기 없다(syslog.sd.<SD-ID>.<PARAM>).
+var EnvelopeFields = []string{"syslog.pri", "syslog.facility", "syslog.severity", "syslog.version", "syslog.timestamp", "syslog.hostname", "syslog.app_name", "syslog.procid", "syslog.msgid"}
 
 // RejectReason은 한 건을 거절한 이유다. 이유별로 세어 운영에서 본다.
 type RejectReason uint8
@@ -39,7 +76,13 @@ const (
 	RejectFieldTooLong   RejectReason = 4 // field_too_long
 	RejectFramingInvalid RejectReason = 5 // framing_invalid
 	RejectUnknownModule  RejectReason = 6 // unknown_module
+	RejectSyntaxInvalid  RejectReason = 7 // syntax_invalid
+	RejectNestingTooDeep RejectReason = 8 // nesting_too_deep
+	RejectDuplicateKey   RejectReason = 9 // duplicate_key
 )
+
+// RejectReasonNames는 거절 이유 번호의 이름이다(parse-rules.json의 reject_reasons, 지표·로그용).
+var RejectReasonNames = [...]string{"empty_line", "line_too_long", "too_few_fields", "too_many_fields", "field_too_long", "framing_invalid", "unknown_module", "syntax_invalid", "nesting_too_deep", "duplicate_key"}
 
 // Limits는 한 줄·한 칸의 상한이다. 상한을 넘으면 거절한다(자원 고갈 방지).
 type Limits struct {
@@ -48,34 +91,43 @@ type Limits struct {
 	MaxFieldBytes int
 }
 
-// Parser는 파서 정의 하나다.
+// Parser는 파서 정의 하나다. 본문 종류에 해당하지 않는 칸은 0값(번호는 -1)이다.
 type Parser struct {
 	ID              string
 	DeviceTypes     []string
 	FormatVersion   string
 	Framing         Framing
-	FramingRequired bool
+	FramingRequired bool // false면 봉투가 없거나 깨진 줄도 줄 전체를 본문으로 받는다
 	Body            BodyKind
-	Delimiter       byte // Body가 BodyDelimited일 때 칸 구분자
-	ModuleIDColumn  int  // Body가 BodyDelimited일 때 로그 종류 칸 번호
-	MinFields       int  // 이 수보다 적으면 거절한다
+	ModuleSource    ModuleSource
+	ModuleColumn    int    // ModuleSourceColumn의 칸 번호. 아니면 -1
+	ModuleName      string // header·key의 칸 이름, const의 원천 logId
+	MinFields       int    // 이 수보다 적으면 거절한다(delimited 칸, leef·cef 헤더 칸, kv·json 쌍)
 	Limits          Limits
 	DefaultTimezone string
-	LEEFHeader      []string // Body가 BodyLEEF2일 때 헤더 칸 이름
-	LEEFHeaderSep   byte
-	LEEFPairSep     byte // 헤더가 구분자를 지정하면 그 값이 이긴다
-	LEEFKVSep       byte
+	DuplicateKey    DuplicateKey
 
-	// LEEF 헤더 칸 번호(LEEFHeader의 인덱스). BodyLEEF2가 아니거나 정의에 없으면 -1이다.
-	LEEFModuleHeader    int // module_id_source: 모듈을 고르는 칸(eventid)
-	LEEFPairDelimHeader int // pair_delimiter_source: 속성 구분자를 지정하는 칸(delimiter)
+	Delimiter byte // delimited: 칸 구분자
+	Quote     byte // delimited: RFC 4180 따옴표. 0이면 해석하지 않는다
+
+	Header        []string // leef·cef: 헤더 칸 이름
+	HeaderSep     byte
+	PairSepHeader int // leef 2.0: 속성 구분자를 지정하는 헤더 칸 번호(마지막 칸). 없으면 -1
+
+	PairSep         byte   // leef·kv: 쌍 구분자(leef 2.0은 헤더가 정하면 그 값이 이긴다)
+	KVSep           byte   // leef·kv: 키·값 구분자
+	QuoteChars      string // kv: 값을 감쌀 수 있는 따옴표(0~2바이트)
+	BackslashEscape bool   // kv: 따옴표 값 안의 백슬래시 이스케이프를 푼다
+
+	Arrays   ArrayMode // json
+	MaxDepth int       // json: 중첩 상한
 }
 
 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
 var Parsers = []Parser{
-	{ID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, FormatVersion: "2.0", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF2, Delimiter: 0x00, ModuleIDColumn: -1, MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFHeader: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, LEEFHeaderSep: 0x7c, LEEFPairSep: 0x09, LEEFKVSep: 0x3d, LEEFModuleHeader: 4, LEEFPairDelimHeader: 5},
-	{ID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},
-	{ID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, FormatVersion: "1", Framing: FramingSyslogRFC5424, FramingRequired: true, Body: BodyDelimited, Delimiter: 0x60, ModuleIDColumn: 5, MinFields: 6, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", LEEFModuleHeader: -1, LEEFPairDelimHeader: -1},
+	{ID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, FormatVersion: "2.0", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF, ModuleSource: ModuleSourceHeader, ModuleColumn: -1, ModuleName: "eventid", MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x00, Quote: 0x00, Header: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, HeaderSep: 0x7c, PairSepHeader: 5, PairSep: 0x09, KVSep: 0x3d, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
+	{ID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, ModuleSource: ModuleSourceColumn, ModuleColumn: 5, ModuleName: "", MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
+	{ID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, FormatVersion: "1", Framing: FramingSyslogRFC5424, FramingRequired: true, Body: BodyDelimited, ModuleSource: ModuleSourceColumn, ModuleColumn: 5, ModuleName: "", MinFields: 6, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
 }
 
 // Column은 원천이 선언한 칸 하나다. 칸 번호(CSV 자리)가 슬라이스 인덱스다.

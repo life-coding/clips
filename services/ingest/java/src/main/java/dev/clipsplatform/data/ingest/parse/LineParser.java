@@ -1,5 +1,7 @@
 package dev.clipsplatform.data.ingest.parse;
 
+import dev.clipsplatform.data.ingest.parse.scan.Scanner;
+import dev.clipsplatform.data.ingest.parse.scan.Spec;
 import dev.clipsplatform.data.schema.FieldIds;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import java.nio.charset.StandardCharsets;
@@ -10,8 +12,10 @@ import java.nio.charset.StandardCharsets;
  *
  * <p>데이터 경로 규칙 (AGENTS.md §5.6):
  * <ul>
- *   <li>정규식을 쓰지 않는다. 구분자 바이트로 가르기, 첫 '=' 찾기, 고정 위치 읽기뿐이다 (schema/README.md §5).
- *   <li>이벤트마다 할당하지 않는다. 칸은 줄을 가리키는 (시작, 끝) 쌍이고, 모든 작업 버퍼는 이 객체가 들고 재사용한다.
+ *   <li>정규식을 쓰지 않는다 (schema/README.md §5). 줄을 가르는 일(봉투·본문 형식)은 {@link Scanner}가 하고, 여기서는
+ *       가른 칸으로 모듈을 고르고 모듈 칸에 넣은 뒤 정규화한다(작업 A10).
+ *   <li>이벤트마다 할당하지 않는다. 칸은 줄(또는 스캐너 작업 버퍼)을 가리키는 (시작, 끝) 쌍이고, 모든 작업 버퍼는 이
+ *       객체가 들고 재사용한다.
  *       {@code ParseAllocationTest}가 이것을 지킨다.
  *   <li>장비·모듈 이름으로 분기하지 않는다. 차이는 전부 {@link Catalog}의 표 값이다 (ADR-0009).
  * </ul>
@@ -71,36 +75,19 @@ public final class LineParser {
     /** 국가 코드. 값이 outIp 앞 두 바이트에 있고 str로 쓴다. */
     private static final int K_COUNTRY = 8;
 
-    private static final byte[] LEEF_MAGIC = {'L', 'E', 'E', 'F', ':'};
-
-    /**
-     * parse-rules.json의 control_char_policy가 지우는 C0 제어문자. Tab(0x09)·LF(0x0A)·CR(0x0D)은 지우지 않는다.
-     */
-    private static final boolean[] CONTROL = new boolean[256];
-
-    static {
-        for (int b = 0; b < 0x20; b++) {
-            CONTROL[b] = b != 0x09 && b != 0x0A && b != 0x0D;
-        }
-    }
-
     private final Catalog catalog;
     private final int maxRawBytes;
     private final Convert conv = new Convert();
 
-    /** 칸 위치가 가리키는 배열: 줄 자체 또는 {@link #clean}. */
+    private final Scanner sc = new Scanner();
+    /** 칸 위치(valS·valE)가 가리키는 배열: 줄 자체 또는 스캐너 작업 버퍼({@link Scanner#array()}). */
     private byte[] src;
-    /** 제어문자를 지운 사본. 제어문자가 있는 줄에서만 쓴다. */
-    private final ByteSink clean = new ByteSink(1024);
 
-    // 가른 토막(CSV 칸, LEEF 헤더)의 [시작, 끝).
-    private final int[] tokS;
-    private final int[] tokE;
-    private int toks;
-
-    // 모듈 칸 번호 → 값 [시작, 끝). 시작이 -1이면 값이 없다.
+    // 모듈 칸 번호 → 값 [시작, 끝). src 안의 절대 위치다. 시작이 -1이면 값이 없다.
     private final int[] valS;
     private final int[] valE;
+    /** 모듈 칸 번호 → 이름 칸이 이미 채웠는가(duplicate_key). */
+    private final boolean[] seen;
 
     // 레코드에 담을 필드들. 값의 바이트는 줄(또는 정리 버퍼)이나 정적 표를 가리키므로 복사하지 않는다.
     private final int[] outId;
@@ -142,19 +129,14 @@ public final class LineParser {
         }
         this.catalog = catalog;
         this.maxRawBytes = maxRawBytes;
-        int maxToks = 1;
-        for (Catalog.ParserDef p : catalog.parsers()) {
-            maxToks = Math.max(maxToks, Math.max(p.maxFields, p.leefHeader.length));
-        }
         int maxCols = 1;
         int maxRules = 0;
         for (Catalog.ModuleDef m : catalog.modules()) {
             maxCols = Math.max(maxCols, m.colCount);
             maxRules = Math.max(maxRules, m.rules.length);
         }
-        tokS = new int[maxToks];
-        tokE = new int[maxToks];
         valS = new int[maxCols];
+        seen = new boolean[maxCols];
         valE = new int[maxCols];
         rawSet = new boolean[maxCols];
         // category 1 + 규칙마다 하나 + 칸마다 (장비 고유 또는 raw) 하나 + 규칙이 남기는 raw.
@@ -253,37 +235,76 @@ public final class LineParser {
 
     // --- 가르기 ------------------------------------------------------------------------------
 
-    /** 기준 구현 ReferenceParser.parse와 같은 순서로 검사한다. 거절이면 {@code null}이고 이유는 {@code out.reason}. */
+    /**
+     * 줄을 가르고({@link Scanner}) 모듈을 고른 뒤 모듈 칸에 값을 넣는다. 검사 순서는 기준 구현 ReferenceParser.parse·Go와
+     * 같다: 줄 상한 → 빈 줄 → 봉투 → 본문 → 칸 수 → 모듈. 거절이면 {@code null}이고 이유는 {@code out.reason}.
+     */
     private Catalog.ModuleDef parseLine(byte[] line, int off, int len, Catalog.ParserDef pd, Outcome out) {
-        if (len > pd.maxLineBytes) {
-            return reject(out, Catalog.REJECT_LINE_TOO_LONG);
+        if (!sc.scan(line, off, len, pd.spec)) {
+            return reject(out, sc.reason());
         }
-        if (isBlank(line, off, len)) {
-            return reject(out, Catalog.REJECT_EMPTY_LINE);
+        src = sc.array();
+        sanitized = sc.sanitized();
+        Catalog.ModuleDef mod = selectModule(pd);
+        if (mod == null) {
+            return reject(out, selectReason);
         }
-        int end = off + len;
-        int body = off;
-        if (pd.framing == Catalog.FRAMING_SYSLOG_RFC5424) {
-            int msg = syslogMsgStart(line, off, end);
-            if (msg < 0) {
-                if (pd.framingRequired) {
-                    return reject(out, Catalog.REJECT_FRAMING_INVALID);
+        resetVals(mod.colCount);
+        if (pd.body == Spec.BODY_DELIMITED) {
+            assignPositional(mod);
+        }
+        if (!assignNamed(mod, pd)) {
+            return reject(out, Catalog.REJECT_DUPLICATE_KEY);
+        }
+        if (sc.malformed() || sanitized > 0) {
+            partial = true;
+        }
+        return mod;
+    }
+
+    /** {@link #selectModule}이 null을 돌려줄 때의 이유. */
+    private int selectReason;
+
+    /** 파서 정의의 module_id_source 자리에서 모듈 토막을 읽어 모듈을 고른다. 없으면 null(이유는 selectReason). */
+    private Catalog.ModuleDef selectModule(Catalog.ParserDef pd) {
+        int base = sc.base();
+        Catalog.ModuleDef mod = null;
+        selectReason = Catalog.REJECT_UNKNOWN_MODULE;
+        switch (pd.moduleSource) {
+            case Catalog.SRC_COLUMN -> {
+                int c = pd.moduleColumn;
+                if (c < 0 || c >= sc.posCount()) {
+                    selectReason = Catalog.REJECT_TOO_FEW_FIELDS;
+                    return null;
                 }
-                msg = off; // 헤더가 없어도 되는 정의다. 줄 전체를 본문으로 본다
+                mod = pd.byToken.get(src, base + sc.posStart(c), sc.posEnd(c) - sc.posStart(c));
             }
-            body = msg;
-        }
-        boolean dirty = false;
-        for (int i = body; i < end; i++) {
-            if (CONTROL[line[i] & 0xff]) {
-                dirty = true;
-                break;
+            case Catalog.SRC_HEADER -> {
+                boolean found = false;
+                for (int i = 0; i < sc.namedCount(); i++) {
+                    if (sc.namedStatic(i) == pd.moduleStatic) {
+                        mod = pd.byToken.get(src, base + sc.valStart(i), sc.valEnd(i) - sc.valStart(i));
+                        found = true;
+                        break;
+                    }
+                }
+                if (!found) {
+                    selectReason = Catalog.REJECT_TOO_FEW_FIELDS;
+                    return null;
+                }
             }
+            case Catalog.SRC_KEY -> {
+                // 모듈 키가 둘이면 앞의 것이다 — 모듈을 고른 뒤에야 duplicate_key 정책을 적용할 칸 표가 생긴다.
+                for (int i = 0; i < sc.namedCount(); i++) {
+                    if (sc.keyEquals(i, pd.moduleKey)) {
+                        mod = pd.byToken.get(src, base + sc.valStart(i), sc.valEnd(i) - sc.valStart(i));
+                        break;
+                    }
+                }
+            }
+            default -> mod = pd.constModule;
         }
-        if (pd.body == Catalog.BODY_DELIMITED) {
-            return parseDelimited(line, body, end, pd, dirty, out);
-        }
-        return parseLeef(line, body, end, pd, dirty, out);
+        return mod;
     }
 
     private static Catalog.ModuleDef reject(Outcome out, int reason) {
@@ -291,292 +312,80 @@ public final class LineParser {
         return null;
     }
 
-    private static boolean isBlank(byte[] b, int off, int len) {
-        for (int i = off; i < off + len; i++) {
-            byte c = b[i];
-            if (c != ' ' && c != '\t' && c != '\r' && c != '\n') {
-                return false;
-            }
-        }
-        return true;
-    }
-
-    private static int indexOf(byte[] b, byte c, int from, int end) {
-        for (int i = from; i < end; i++) {
-            if (b[i] == c) {
-                return i;
-            }
-        }
-        return -1;
-    }
-
-    /**
-     * RFC 5424 헤더를 벗긴 MSG의 시작 위치. 헤더 모양이 아니면 -1.
-     *
-     * <pre>&lt;PRI&gt;VERSION SP TIMESTAMP SP HOSTNAME SP APP-NAME SP PROCID SP MSGID SP SD SP MSG</pre>
-     *
-     * <p>SD는 '-' 또는 '[...]' 묶음이다. 공백 기준 전진만 한다(정규식 없음).
-     */
-    static int syslogMsgStart(byte[] line, int off, int end) {
-        if (off >= end || line[off] != '<') {
-            return -1;
-        }
-        int gt = indexOf(line, (byte) '>', off, end);
-        if (gt < 0) {
-            return -1;
-        }
-        int cursor = gt + 1;
-        // VERSION, TIMESTAMP, HOSTNAME, APP-NAME, PROCID, MSGID
-        for (int i = 0; i < 6; i++) {
-            int sp = indexOf(line, (byte) ' ', cursor, end);
-            if (sp < 0) {
-                return -1;
-            }
-            cursor = sp + 1;
-        }
-        if (cursor >= end) {
-            return -1;
-        }
-        if (line[cursor] == '-') {
-            int sp = indexOf(line, (byte) ' ', cursor, end);
-            return sp < 0 ? -1 : sp + 1;
-        }
-        if (line[cursor] != '[') {
-            return -1;
-        }
-        while (cursor < end && line[cursor] == '[') {
-            while (cursor < end && line[cursor] != ']') {
-                // RFC 5424 §6.3.3: 값 안의 ']'는 '\]'로 쓴다.
-                if (line[cursor] == '\\' && cursor + 1 < end) {
-                    cursor++;
-                }
-                cursor++;
-            }
-            if (cursor >= end) {
-                return -1;
-            }
-            cursor++; // ']'
-        }
-        if (cursor >= end || line[cursor] != ' ') {
-            return -1;
-        }
-        return cursor + 1;
-    }
-
-    /** {@code line[s, e)}의 제어문자를 지운 사본을 {@link #clean} 뒤에 붙인다. 시작은 돌려주고 끝은 {@link #cleanEnd}. */
-    private int cleanSpan(byte[] line, int s, int e) {
-        int start = clean.length();
-        clean.ensure(e - s);
-        int at = start;
-        byte[] dstBuf = clean.array();
-        for (int i = s; i < e; i++) {
-            byte b = line[i];
-            if (CONTROL[b & 0xff]) {
-                sanitized++;
-                continue;
-            }
-            dstBuf[at++] = b;
-        }
-        clean.truncate(at);
-        cleanEnd = at;
-        return start;
-    }
-
-    /** 마지막 {@link #cleanSpan}의 끝. */
-    private int cleanEnd;
-
     private void resetVals(int n) {
         for (int i = 0; i < n; i++) {
             valS[i] = -1;
             valE[i] = -1;
+            seen[i] = false;
         }
     }
 
-    private Catalog.ModuleDef parseDelimited(byte[] line, int body, int end, Catalog.ParserDef pd, boolean dirty,
-                                             Outcome out) {
-        toks = 0;
-        int start = body;
-        while (true) {
-            int i = indexOf(line, pd.delimiter, start, end);
-            int tokEnd = i >= 0 ? i : end;
-            if (tokEnd - start > pd.maxFieldBytes) {
-                return reject(out, Catalog.REJECT_FIELD_TOO_LONG);
-            }
-            if (toks >= pd.maxFields) {
-                return reject(out, Catalog.REJECT_TOO_MANY_FIELDS);
-            }
-            tokS[toks] = start;
-            tokE[toks] = tokEnd;
-            toks++;
-            if (i < 0) {
-                break;
-            }
-            start = tokEnd + 1;
-        }
-        if (dirty) {
-            clean.reset();
-            for (int t = 0; t < toks; t++) {
-                tokS[t] = cleanSpan(line, tokS[t], tokE[t]);
-                tokE[t] = cleanEnd;
-            }
-            src = clean.array();
-        }
-        int mc = pd.moduleIdColumn;
-        if (toks < pd.minFields || mc < 0 || mc >= toks) {
-            return reject(out, Catalog.REJECT_TOO_FEW_FIELDS);
-        }
-        Catalog.ModuleDef mod = pd.byToken.get(src, tokS[mc], tokE[mc] - tokS[mc]);
-        if (mod == null) {
-            return reject(out, Catalog.REJECT_UNKNOWN_MODULE);
-        }
-
-        // field_count_rules: 칸이 모자라면 있는 만큼 매핑하고, 넘치면 초과분은 raw에만 남는다.
-        // 끝 구분자 때문에 생긴 빈 칸은 값이 없으니 세지 않는다 (parsers/parse-rules.json).
+    /**
+     * delimited 칸을 칸 번호대로 넣는다. field_count_rules: 칸이 모자라면 있는 만큼 매핑하고, 넘치면 초과분은 raw에만
+     * 남는다. 끝 구분자 때문에 생긴 빈 칸은 값이 없으니 세지 않는다 (parsers/parse-rules.json).
+     */
+    private void assignPositional(Catalog.ModuleDef mod) {
+        int toks = sc.posCount();
         int declared = mod.colCount;
         boolean extraWithValue = false;
         for (int t = declared; t < toks; t++) {
-            if (tokE[t] > tokS[t]) {
+            if (sc.posEnd(t) > sc.posStart(t)) {
                 extraWithValue = true;
                 break;
             }
         }
-        partial = toks < declared || extraWithValue || sanitized > 0;
-        resetVals(declared);
+        partial = toks < declared || extraWithValue;
+        int base = sc.base();
         int usable = Math.min(toks, declared);
         for (int t = 0; t < usable; t++) {
-            if (tokE[t] > tokS[t]) {
-                valS[t] = tokS[t];
-                valE[t] = tokE[t];
+            if (sc.posEnd(t) > sc.posStart(t)) {
+                valS[t] = base + sc.posStart(t);
+                valE[t] = base + sc.posEnd(t);
             }
         }
-        return mod;
-    }
-
-    private Catalog.ModuleDef parseLeef(byte[] line, int body, int end, Catalog.ParserDef pd, boolean dirty,
-                                        Outcome out) {
-        toks = 0;
-        clean.reset();
-        // 헤더: 구분자로 끝나는 토막을 헤더 칸 수만큼 읽는다. 마지막 구분자 뒤가 본문이다.
-        int cursor = body;
-        while (toks < pd.leefHeader.length) {
-            int i = indexOf(line, pd.leefHeaderSep, cursor, end);
-            if (i < 0) {
-                cursor = end;
-                break;
-            }
-            if (dirty) {
-                tokS[toks] = cleanSpan(line, cursor, i);
-                tokE[toks] = cleanEnd;
-            } else {
-                tokS[toks] = cursor;
-                tokE[toks] = i;
-            }
-            toks++;
-            cursor = i + 1;
-        }
-        if (dirty) {
-            src = clean.array();
-        }
-        if (toks < pd.minFields) {
-            return reject(out, Catalog.REJECT_TOO_FEW_FIELDS);
-        }
-        if (!startsWith(src, tokS[0], tokE[0], LEEF_MAGIC)) {
-            return reject(out, Catalog.REJECT_FRAMING_INVALID);
-        }
-        int mh = pd.leefModuleHeader;
-        if (mh >= toks) {
-            return reject(out, Catalog.REJECT_TOO_FEW_FIELDS);
-        }
-        Catalog.ModuleDef mod = pd.byToken.get(src, tokS[mh], tokE[mh] - tokS[mh]);
-        if (mod == null) {
-            return reject(out, Catalog.REJECT_UNKNOWN_MODULE);
-        }
-
-        // 헤더가 속성 구분자를 지정하면(한 바이트) 그 값이 이긴다. 'x09' 같은 표기는 기준 구현이 해석하지 않으므로
-        // 여기서도 기본값을 쓴다(골든과 같은 결과를 내기 위해).
-        byte pairSep = pd.leefPairSep;
-        int d = pd.leefPairDelimHeader;
-        if (d >= 0 && toks == pd.leefHeader.length && tokE[d] - tokS[d] == 1) {
-            pairSep = src[tokS[d]];
-        }
-
-        resetVals(mod.colCount);
-        for (int i = 0; i < toks && i < pd.leefHeader.length; i++) {
-            if (tokE[i] <= tokS[i]) {
-                continue;
-            }
-            int col = mod.leefHeaderColumn[i];
-            if (col >= 0) {
-                valS[col] = tokS[i];
-                valE[col] = tokE[i];
-            }
-        }
-
-        int pairs = 0;
-        int start = cursor;
-        while (true) {
-            int i = indexOf(line, pairSep, start, end);
-            int pairEnd = i >= 0 ? i : end;
-            if (pairEnd - start > pd.maxFieldBytes) {
-                return reject(out, Catalog.REJECT_FIELD_TOO_LONG);
-            }
-            pairs++;
-            if (pairs > pd.maxFields) {
-                return reject(out, Catalog.REJECT_TOO_MANY_FIELDS);
-            }
-            if (pairEnd > start) {
-                leefPair(line, start, pairEnd, mod, dirty);
-            }
-            if (i < 0) {
-                break;
-            }
-            start = pairEnd + 1;
-        }
-        if (dirty) {
-            src = clean.array(); // cleanSpan이 배열을 키웠을 수 있다
-        }
-        if (sanitized > 0) {
-            partial = true;
-        }
-        return mod;
-    }
-
-    private static boolean startsWith(byte[] b, int s, int e, byte[] prefix) {
-        if (e - s < prefix.length) {
-            return false;
-        }
-        for (int i = 0; i < prefix.length; i++) {
-            if (b[s + i] != prefix[i]) {
-                return false;
-            }
-        }
-        return true;
     }
 
     /**
-     * key=value 하나를 읽는다. 첫 '='에서 한 번만 가른다 — 값에 '='가 더 있어도 쪼개지 않는다 (schema/README.md §5).
+     * 이름 칸(봉투·헤더·본문 키)을 모듈 칸에 넣는다. 정적 이름은 기동 때 푼 표로, 동적 이름은 칸 이름 표로 찾는다. 칸이
+     * 없는 본문 키는 raw에만 남고 PARTIAL이다. 칸이 없는 봉투·헤더 칸은 그 모듈이 쓰지 않는 값이라 표시하지 않는다. 빈
+     * 값은 값 없음이다. 같은 칸에 두 번째 값이 오면 duplicate_key 정책을 따른다(Go와 같다). 거절이면 false.
      */
-    private void leefPair(byte[] line, int s, int e, Catalog.ModuleDef mod, boolean dirty) {
-        byte[] pair = line;
-        if (dirty) {
-            s = cleanSpan(line, s, e);
-            e = cleanEnd;
-            pair = clean.array();
+    private boolean assignNamed(Catalog.ModuleDef mod, Catalog.ParserDef pd) {
+        int base = sc.base();
+        for (int i = 0; i < sc.namedCount(); i++) {
+            int col = -1;
+            int st = sc.namedStatic(i);
+            if (st >= 0) {
+                col = mod.staticCols[st];
+            } else {
+                Integer c = mod.byName.get(src, base + sc.keyStart(i), sc.keyEnd(i) - sc.keyStart(i));
+                if (c != null) {
+                    col = c;
+                } else {
+                    partial = true;
+                }
+            }
+            if (col < 0) {
+                continue;
+            }
+            if (seen[col]) {
+                if (pd.duplicateKey == Catalog.DUP_FIRST) {
+                    continue;
+                }
+                if (pd.duplicateKey == Catalog.DUP_REJECT) {
+                    return false;
+                }
+            }
+            seen[col] = true;
+            if (sc.valEnd(i) > sc.valStart(i)) {
+                valS[col] = base + sc.valStart(i);
+                valE[col] = base + sc.valEnd(i);
+            } else {
+                valS[col] = -1;
+                valE[col] = -1;
+            }
         }
-        int eq = indexOf(pair, (byte) '=', s, e);
-        if (eq <= s) {
-            partial = true; // key=value 모양이 아니다. raw에 남아 있으므로 표시만 한다
-            return;
-        }
-        Integer col = mod.byName.get(pair, s, eq - s);
-        if (col == null) {
-            partial = true; // 사전에 없는 키는 raw에만 남는다 (parse-rules.json)
-            return;
-        }
-        if (eq + 1 < e) {
-            valS[col] = eq + 1;
-            valE[col] = e;
-        }
+        return true;
     }
 
     // --- 정규화 ----------------------------------------------------------------------------------

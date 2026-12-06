@@ -189,7 +189,7 @@ public final class Registry {
         int deviceBlockFrom = fieldIds.deviceBlockFor(moduleKey);
         int deviceBlockTo = deviceBlockFrom + FieldIdLedger.DEVICE_BLOCK_SIZE - 1;
         Set<String> consumed = new LinkedHashSet<>(mapping.consumedColumns());
-        consumed.add(moduleIdColumnName(parser, sourceModule));
+        moduleIdColumnName(parser, sourceModule).ifPresent(consumed::add);
 
         Set<String> reserved = reservedNames();
         List<ResolvedColumn> columns = new ArrayList<>();
@@ -236,41 +236,49 @@ public final class Registry {
             throw new IllegalStateException("모듈 '" + sourceModule.key() + "'의 칸 수(" + columnCount
                     + ")가 파서 '" + parser.id() + "'의 max_fields(" + parser.limits().maxFields() + ")를 넘는다");
         }
-        if (parser.bodyKind() == ParserDef.BodyKind.DELIMITED) {
-            int index = parser.moduleIdColumn();
-            if (index < 0 || index >= columnCount) {
-                throw new IllegalStateException("파서 '" + parser.id() + "'의 module_id_column(" + index
-                        + ")이 모듈 '" + sourceModule.key() + "'의 칸 범위를 벗어난다");
+        switch (parser.moduleSource().kind()) {
+            case COLUMN -> checkModuleColumn(parser, sourceModule, columnCount);
+            case HEADER, KEY -> {
+                // 봉투 칸(syslog.*)으로 고르면 모듈에 그 칸이 없어도 된다 — 봉투 값은 칸 표와 무관하게 읽힌다.
+                String name = parser.moduleSource().name();
+                if (!ParserDef.ENVELOPE_FIELDS.contains(name) && sourceModule.field(name).isEmpty()) {
+                    throw new IllegalStateException("모듈 '" + sourceModule.key() + "'에 module_id_source 칸 '"
+                            + name + "'이 없다 (파서 '" + parser.id() + "')");
+                }
             }
-            if (index >= parser.minFields()) {
-                throw new IllegalStateException("파서 '" + parser.id() + "': module_id_column(" + index
-                        + ")은 min_fields(" + parser.minFields() + ") 안에 있어야 한다. 그 칸을 읽어야 로그 종류를 안다");
+            case CONST -> {
+                // 로그 종류가 하나뿐인 정의다. 다른 모듈이 같은 정의를 가리키면 줄에서 고를 방법이 없다.
+                if (!parser.moduleSource().name().equals(sourceModule.logId())) {
+                    throw new IllegalStateException("파서 '" + parser.id() + "'는 const:" + parser.moduleSource().name()
+                            + " 하나만 다루는데 모듈 '" + sourceModule.key() + "'(logId " + sourceModule.logId() + ")가 가리킨다");
+                }
             }
-            SourceSchema.SourceField moduleColumn = sourceModule.fields().get(index);
-            // 원천은 이 칸의 searchIndex를 'module'로 쓴다(XTG module_flag, DPX·TG module_id).
-            if (!"module".equalsIgnoreCase(moduleColumn.searchIndex())) {
-                throw new IllegalStateException("파서 '" + parser.id() + "'의 module_id_column(" + index
-                        + ")이 모듈 '" + sourceModule.key() + "'에서는 '" + moduleColumn.fieldName()
-                        + "'(searchIndex='" + moduleColumn.searchIndex() + "')이다. 로그 종류 칸이 아니다");
-            }
-        } else {
-            String headerColumn = parser.leef().moduleIdHeaderColumn();
-            if (!parser.leef().headerColumns().contains(headerColumn)) {
-                throw new IllegalStateException("파서 '" + parser.id() + "': module_id_source가 가리키는 헤더 칸 '"
-                        + headerColumn + "'이 header_columns에 없다");
-            }
-            if (sourceModule.field(headerColumn).isEmpty()) {
-                throw new IllegalStateException("모듈 '" + sourceModule.key() + "'에 LEEF 헤더 칸 '"
-                        + headerColumn + "'이 없다");
-            }
+            default -> throw new IllegalStateException("모르는 module_id_source 종류 " + parser.moduleSource().kind());
         }
     }
 
-    private String moduleIdColumnName(ParserDef parser, SourceSchema.SourceModule sourceModule) {
-        if (parser.bodyKind() == ParserDef.BodyKind.DELIMITED) {
-            return sourceModule.fields().get(parser.moduleIdColumn()).uniqueName();
+    private static void checkModuleColumn(ParserDef parser, SourceSchema.SourceModule sourceModule, int columnCount) {
+        int index = parser.moduleIdColumn();
+        if (index < 0 || index >= columnCount) {
+            throw new IllegalStateException("파서 '" + parser.id() + "'의 module_id_source 칸(" + index
+                    + ")이 모듈 '" + sourceModule.key() + "'의 칸 범위를 벗어난다");
         }
-        return parser.leef().moduleIdHeaderColumn();
+        SourceSchema.SourceField moduleColumn = sourceModule.fields().get(index);
+        // 원천은 이 칸의 searchIndex를 'module'로 쓴다(XTG module_flag, DPX·TG module_id).
+        if (!"module".equalsIgnoreCase(moduleColumn.searchIndex())) {
+            throw new IllegalStateException("파서 '" + parser.id() + "'의 module_id_source 칸(" + index
+                    + ")이 모듈 '" + sourceModule.key() + "'에서는 '" + moduleColumn.fieldName()
+                    + "'(searchIndex='" + moduleColumn.searchIndex() + "')이다. 로그 종류 칸이 아니다");
+        }
+    }
+
+    /** 로그 종류를 고르는 데 쓴 칸 이름. 매핑이 쓰지 않아도 "소비된 칸"이다. const면 없다. */
+    private static Optional<String> moduleIdColumnName(ParserDef parser, SourceSchema.SourceModule sourceModule) {
+        return switch (parser.moduleSource().kind()) {
+            case COLUMN -> Optional.of(sourceModule.fields().get(parser.moduleIdColumn()).uniqueName());
+            case HEADER, KEY -> Optional.of(parser.moduleSource().name());
+            case CONST -> Optional.empty();
+        };
     }
 
     private void checkMappingEntries(String moduleKey,

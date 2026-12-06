@@ -5,6 +5,8 @@ import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.Mappings;
 import dev.clipsplatform.data.schema.Modules;
 import dev.clipsplatform.data.schema.Parsers;
+import dev.clipsplatform.data.ingest.parse.scan.Scanner;
+import dev.clipsplatform.data.ingest.parse.scan.Spec;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -13,6 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalInt;
+import java.util.function.Function;
 
 /**
  * 스키마 생성물({@code :schema:model})을 파서가 바로 쓸 수 있는 모양으로 한 번 컴파일한 표.
@@ -55,11 +58,21 @@ public final class Catalog {
     static final int TF_YYYYMMDD_HHMMSS = 3;
     static final int TF_BASIC_ISO_MS = 4;
 
-    // 본문 종류·프레이밍 (Parsers.BodyKind, Parsers.Framing).
-    static final int BODY_DELIMITED = 0;
-    static final int BODY_LEEF2 = 1;
-    static final int FRAMING_NONE = 0;
-    static final int FRAMING_SYSLOG_RFC5424 = 1;
+    // 모듈을 고르는 자리 (Parsers.ModuleSource 순서).
+    static final int SRC_COLUMN = 0;
+    static final int SRC_HEADER = 1;
+    static final int SRC_KEY = 2;
+    static final int SRC_CONST = 3;
+
+    // 중복 키 정책 (Parsers.DuplicateKey 순서).
+    static final int DUP_LAST = 0;
+    static final int DUP_FIRST = 1;
+    static final int DUP_REJECT = 2;
+
+    /** 헤더 칸 수 상한. LEEF 6, CEF 7이 실제 값이고 정의 실수만 막는다(Go catalog와 같다). */
+    private static final int MAX_HEADER_COLUMNS = 16;
+    /** JSON 중첩 상한의 상한(생성기 ParserDef.MAX_MAX_DEPTH, Scanner의 깊이 스택 크기와 같다). */
+    private static final int MAX_DEPTH_LIMIT = 32;
 
     // 거절 이유 (Parsers.RejectReason의 순서. 이름은 parse-rules.json의 reject_reasons).
     public static final int REJECT_EMPTY_LINE = 0;
@@ -69,20 +82,25 @@ public final class Catalog {
     public static final int REJECT_FIELD_TOO_LONG = 4;
     public static final int REJECT_FRAMING_INVALID = 5;
     public static final int REJECT_UNKNOWN_MODULE = 6;
+    public static final int REJECT_SYNTAX_INVALID = 7;
+    public static final int REJECT_NESTING_TOO_DEEP = 8;
+    public static final int REJECT_DUPLICATE_KEY = 9;
     /** 거절 이유 수. 지표 배열 크기다. */
-    public static final int REJECT_REASONS = 7;
+    public static final int REJECT_REASONS = Parsers.RejectReason.values().length;
 
     private final int schemaVersion;
     private final List<ParserDef> parsers;
     private final List<ModuleDef> modules;
     private final Map<Integer, String> deviceNames;
+    private final Function<String, OptionalInt> deviceTypeCodes;
 
     private Catalog(int schemaVersion, List<ParserDef> parsers, List<ModuleDef> modules,
-                    Map<Integer, String> deviceNames) {
+                    Map<Integer, String> deviceNames, Function<String, OptionalInt> deviceTypeCodes) {
         this.schemaVersion = schemaVersion;
         this.parsers = List.copyOf(parsers);
         this.modules = List.copyOf(modules);
         this.deviceNames = Map.copyOf(deviceNames);
+        this.deviceTypeCodes = deviceTypeCodes;
     }
 
     /** JournalRecord.schema_version에 담을 값 (ADR-0009 §4). */
@@ -102,7 +120,7 @@ public final class Catalog {
 
     /** 장비 종류 이름(예: "NGFW")의 코드. 사전에 없으면 빈 값. */
     public OptionalInt deviceTypeCode(String name) {
-        return Modules.deviceTypeCode(name);
+        return deviceTypeCodes.apply(name);
     }
 
     /** 장비 종류 코드의 이름. 생성물의 파서·모듈 표에 나오지 않는 코드면 빈 값. */
@@ -144,48 +162,84 @@ public final class Catalog {
     }
 
     /**
-     * 생성물로 표를 만든다.
+     * Catalog를 만드는 재료. 빌드 때는 생성물({@link #generated()})이고, 실행 중 등록(D3)과 형식 시험은 같은 모양의 표를
+     * 만들어 넘긴다. 사전(dict 변환)은 생성물의 {@link Dicts}에서 찾는다. Go {@code catalog.Tables}와 같다.
      *
-     * <p>생성물끼리 어긋나면(없는 칸 번호, 없는 사전, UTC가 아닌 타임존, 겹치는 logId) 실패한다. 기동 시점에 잡아야
-     * 데이터 경로에서 조용히 필드가 빠지지 않는다.
-     *
-     * @throws IllegalStateException 생성물이 서로 어긋날 때. 메시지에 모듈·대상 이름이 들어간다
+     * @param columns  module_id → 칸 표
+     * @param mappings module_id → 매핑 표
      */
+    public record Tables(int schemaVersion, Function<String, OptionalInt> deviceTypeCodes, List<Parsers.Parser> parsers,
+                         List<Modules.Module> modules, Map<Integer, List<Parsers.Column>> columns,
+                         Map<Integer, List<Mappings.Mapping>> mappings) {
+
+        public Tables {
+            parsers = List.copyOf(parsers);
+            modules = List.copyOf(modules);
+            columns = Map.copyOf(columns);
+            mappings = Map.copyOf(mappings);
+        }
+
+        /** 스키마 생성물의 표. */
+        public static Tables generated() {
+            Map<Integer, List<Parsers.Column>> columns = new HashMap<>();
+            Map<Integer, List<Mappings.Mapping>> mappings = new HashMap<>();
+            for (Modules.Module m : Modules.MODULES) {
+                columns.put(m.id(), Parsers.columnsOf(m.id()));
+                mappings.put(m.id(), Mappings.of(m.id()));
+            }
+            return new Tables(FieldIds.SCHEMA_VERSION, Modules::deviceTypeCode, Parsers.PARSERS, Modules.MODULES,
+                    columns, mappings);
+        }
+    }
+
+    /** 생성물로 표를 만든다. {@link #build(Tables)} 참고. */
     public static Catalog build() {
+        return build(Tables.generated());
+    }
+
+    /**
+     * 표로 Catalog를 만든다.
+     *
+     * <p>표끼리 어긋나면(없는 칸 번호, 없는 사전, UTC가 아닌 타임존, 겹치는 logId, 형식 정의와 맞지 않는 모듈 자리) 실패한다.
+     * 기동 시점에 잡아야 데이터 경로에서 조용히 필드가 빠지지 않는다.
+     *
+     * @throws IllegalStateException 표가 서로 어긋날 때. 메시지에 파서·모듈·대상 이름이 들어간다
+     */
+    public static Catalog build(Tables t) {
+        if (Parsers.ENVELOPE_FIELDS.size() != Scanner.NUM_ENVELOPE) {
+            throw new IllegalStateException("봉투 칸 표(%d)와 스캐너 번호(%d)가 다르다"
+                    .formatted(Parsers.ENVELOPE_FIELDS.size(), Scanner.NUM_ENVELOPE));
+        }
         Map<Integer, String> deviceNames = new HashMap<>();
         Map<String, ParserDef> byId = new HashMap<>();
         List<ParserDef> parsers = new ArrayList<>();
-        for (int i = 0; i < Parsers.PARSERS.size(); i++) {
-            Parsers.Parser gp = Parsers.PARSERS.get(i);
+        for (int i = 0; i < t.parsers().size(); i++) {
+            Parsers.Parser gp = t.parsers().get(i);
             int[] codes = new int[gp.deviceTypes().size()];
             for (int j = 0; j < codes.length; j++) {
                 String name = gp.deviceTypes().get(j);
-                codes[j] = Modules.deviceTypeCode(name).orElseThrow(() -> new IllegalStateException(
+                codes[j] = t.deviceTypeCodes().apply(name).orElseThrow(() -> new IllegalStateException(
                         "파서 %s의 장비 종류 \"%s\"가 장비 종류 표에 없다".formatted(gp.id(), name)));
                 deviceNames.put(codes[j], name);
             }
-            if (gp.body() == Parsers.BodyKind.LEEF2
-                    && (gp.leefModuleHeader() < 0 || gp.leefModuleHeader() >= gp.leefHeader().size())) {
-                throw new IllegalStateException("파서 %s: LEEF 모듈 헤더 칸 %d가 헤더 밖이다"
-                        .formatted(gp.id(), gp.leefModuleHeader()));
-            }
+            checkParser(gp);
             ParserDef p = new ParserDef(gp, i, codes);
             parsers.add(p);
             byId.put(p.id, p);
         }
 
         List<ModuleDef> modules = new ArrayList<>();
-        for (Modules.Module gm : Modules.MODULES) {
+        for (Modules.Module gm : t.modules()) {
             ParserDef p = byId.get(gm.parserId());
             if (p == null) {
                 throw new IllegalStateException("모듈 %s의 파서 %s가 없다".formatted(gm.key(), gm.parserId()));
             }
             for (String name : gm.deviceTypes()) {
-                Modules.deviceTypeCode(name).ifPresent(code -> deviceNames.put(code, name));
+                t.deviceTypeCodes().apply(name).ifPresent(code -> deviceNames.put(code, name));
             }
             ModuleDef m;
             try {
-                m = buildModule(gm, p, modules.size());
+                m = buildModule(gm, p, modules.size(), t);
             } catch (IllegalStateException e) {
                 throw new IllegalStateException("모듈 %s: %s".formatted(gm.key(), e.getMessage()), e);
             }
@@ -194,13 +248,66 @@ public final class Catalog {
                 throw new IllegalStateException("파서 %s에서 logId \"%s\"가 모듈 %s와 %s에 겹친다"
                         .formatted(p.id, gm.sourceLogId(), prev.key, gm.key()));
             }
+            p.moduleCount++;
             modules.add(m);
         }
-        return new Catalog(FieldIds.SCHEMA_VERSION, parsers, modules, deviceNames);
+        for (ParserDef p : parsers) {
+            if (p.moduleSource != SRC_CONST) {
+                continue;
+            }
+            byte[] logId = p.moduleName.getBytes(StandardCharsets.UTF_8);
+            p.constModule = p.byToken.get(logId, 0, logId.length);
+            if (p.constModule == null || p.moduleCount != 1) {
+                throw new IllegalStateException("파서 %s: const:%s는 그 logId의 모듈 하나만 다뤄야 한다(모듈 %d개)"
+                        .formatted(p.id, p.moduleName, p.moduleCount));
+            }
+        }
+        return new Catalog(t.schemaVersion(), parsers, modules, deviceNames, t.deviceTypeCodes());
     }
 
-    private static ModuleDef buildModule(Modules.Module gm, ParserDef p, int index) {
-        List<Parsers.Column> cols = Parsers.columnsOf(gm.id());
+    /** 생성기가 막는 것을 실행 중 표(D3)에서도 막는다 — 스캐너는 정의를 다시 검사하지 않는다. Go catalog와 같다. */
+    private static void checkParser(Parsers.Parser g) {
+        String where = "파서 " + g.id() + ": ";
+        if (g.limits().maxLineBytes() <= 0 || g.limits().maxFields() <= 0 || g.limits().maxFieldBytes() <= 0) {
+            throw new IllegalStateException(where + "상한은 모두 양수여야 한다");
+        }
+        switch (g.body()) {
+            case DELIMITED -> {
+                if (g.moduleSource() == Parsers.ModuleSource.COLUMN
+                        && (g.moduleColumn() < 0 || g.moduleColumn() >= g.minFields())) {
+                    throw new IllegalStateException(where + "모듈 칸 번호 %d는 min_fields(%d) 안에 있어야 한다"
+                            .formatted(g.moduleColumn(), g.minFields()));
+                }
+            }
+            case LEEF, CEF -> {
+                if (g.header().isEmpty() || g.header().size() > MAX_HEADER_COLUMNS) {
+                    throw new IllegalStateException(where + "헤더 칸 수 " + g.header().size());
+                }
+                if (g.pairSepHeader() >= 0 && g.pairSepHeader() != g.header().size() - 1) {
+                    throw new IllegalStateException(where + "속성 구분자 헤더 칸 %d는 마지막 칸이어야 한다"
+                            .formatted(g.pairSepHeader()));
+                }
+            }
+            case KV -> {
+                // 따로 볼 것이 없다(구분자 1바이트는 생성기와 spec이 정한다).
+            }
+            case JSON -> {
+                if (g.maxDepth() < 1 || g.maxDepth() > MAX_DEPTH_LIMIT) {
+                    throw new IllegalStateException(where + "max_depth " + g.maxDepth());
+                }
+            }
+        }
+        if (g.moduleSource() == Parsers.ModuleSource.COLUMN && g.body() != Parsers.BodyKind.DELIMITED) {
+            throw new IllegalStateException(where + "칸 번호로 모듈을 고르는 것은 delimited뿐이다");
+        }
+        if (g.moduleSource() == Parsers.ModuleSource.HEADER && !Parsers.ENVELOPE_FIELDS.contains(g.moduleName())
+                && !g.header().contains(g.moduleName())) {
+            throw new IllegalStateException(where + "모듈 칸 \"%s\"가 봉투·헤더 칸에 없다".formatted(g.moduleName()));
+        }
+    }
+
+    private static ModuleDef buildModule(Modules.Module gm, ParserDef p, int index, Tables t) {
+        List<Parsers.Column> cols = t.columns().getOrDefault(gm.id(), List.of());
         if (cols.isEmpty()) {
             throw new IllegalStateException("칸 표가 없다");
         }
@@ -219,14 +326,12 @@ public final class Catalog {
             }
             m.byName.put(c.name(), i);
         }
-        if (p.body == BODY_LEEF2) {
-            for (int h = 0; h < p.leefHeader.length; h++) {
-                Integer col = m.byName.get(p.leefHeaderNames[h], 0, p.leefHeaderNames[h].length);
-                m.leefHeaderColumn[h] = col == null ? -1 : col;
-            }
+        for (int h = 0; h < p.staticNames.length; h++) {
+            Integer col = m.byName.get(p.staticNames[h], 0, p.staticNames[h].length);
+            m.staticCols[h] = col == null ? -1 : col;
         }
         List<Rule> rules = new ArrayList<>();
-        for (Mappings.Mapping g : Mappings.of(gm.id())) {
+        for (Mappings.Mapping g : t.mappings().getOrDefault(gm.id(), List.of())) {
             try {
                 rules.add(compileRule(m, g));
             } catch (IllegalStateException e) {
@@ -358,52 +463,57 @@ public final class Catalog {
         };
     }
 
-    /** 파서 정의 하나와 그 파서가 다루는 모듈 표. 불변이다. */
+    /**
+     * 파서 정의 하나와 그 파서가 다루는 모듈 표. 만든 뒤에는 바꾸지 않는다({@link #build}가 모듈을 채우는 동안만 쓴다).
+     */
     public static final class ParserDef {
         final String id;
         final int index;
         final String formatVersion;
         final int[] deviceTypeCodes;
+        /** 형식 스캐너가 쓰는 정의(작업 A10). */
+        final Spec spec;
         final int body;
-        final int framing;
-        final boolean framingRequired;
-        final byte delimiter;
-        final int moduleIdColumn;
-        final int minFields;
-        final int maxLineBytes;
+        /** 정적 이름(봉투 칸 + 헤더 칸) UTF-8. 인덱스가 스캐너의 정적 번호다. */
+        final byte[][] staticNames;
+        final int moduleSource;
+        final int moduleColumn;
+        final String moduleName;
+        /** SRC_HEADER일 때 모듈 칸의 정적 번호. 아니면 -1. */
+        final int moduleStatic;
+        /** SRC_KEY일 때 모듈을 고르는 본문 키. */
+        final byte[] moduleKey;
+        final int duplicateKey;
         final int maxFields;
-        final int maxFieldBytes;
-        final String[] leefHeader;
-        final byte[][] leefHeaderNames;
-        final byte leefHeaderSep;
-        final byte leefPairSep;
-        final int leefModuleHeader;
-        final int leefPairDelimHeader;
         final ByteKeyMap<ModuleDef> byToken = new ByteKeyMap<>(8);
+        int moduleCount;
+        /** SRC_CONST일 때 하나뿐인 모듈. */
+        ModuleDef constModule;
 
         ParserDef(Parsers.Parser g, int index, int[] deviceTypeCodes) {
             this.id = g.id();
             this.index = index;
             this.formatVersion = g.formatVersion();
             this.deviceTypeCodes = deviceTypeCodes;
-            this.body = g.body() == Parsers.BodyKind.LEEF2 ? BODY_LEEF2 : BODY_DELIMITED;
-            this.framing = g.framing() == Parsers.Framing.SYSLOG_RFC5424 ? FRAMING_SYSLOG_RFC5424 : FRAMING_NONE;
-            this.framingRequired = g.framingRequired();
-            this.delimiter = g.delimiter();
-            this.moduleIdColumn = g.moduleIdColumn();
-            this.minFields = g.minFields();
-            this.maxLineBytes = g.limits().maxLineBytes();
-            this.maxFields = g.limits().maxFields();
-            this.maxFieldBytes = g.limits().maxFieldBytes();
-            this.leefHeader = g.leefHeader().toArray(new String[0]);
-            this.leefHeaderNames = new byte[leefHeader.length][];
-            for (int i = 0; i < leefHeader.length; i++) {
-                leefHeaderNames[i] = leefHeader[i].getBytes(StandardCharsets.UTF_8);
+            this.spec = Spec.of(g);
+            this.body = g.body().ordinal();
+            List<String> names = new ArrayList<>(Parsers.ENVELOPE_FIELDS);
+            names.addAll(g.header());
+            this.staticNames = new byte[names.size()][];
+            int found = -1;
+            for (int i = 0; i < names.size(); i++) {
+                staticNames[i] = names.get(i).getBytes(StandardCharsets.UTF_8);
+                if (names.get(i).equals(g.moduleName())) {
+                    found = i;
+                }
             }
-            this.leefHeaderSep = g.leefHeaderSeparator();
-            this.leefPairSep = g.leefPairSeparator();
-            this.leefModuleHeader = g.leefModuleHeader();
-            this.leefPairDelimHeader = g.leefPairDelimiterHeader();
+            this.moduleSource = g.moduleSource().ordinal();
+            this.moduleColumn = g.moduleColumn();
+            this.moduleName = g.moduleName();
+            this.moduleStatic = moduleSource == SRC_HEADER ? found : -1;
+            this.moduleKey = g.moduleName().getBytes(StandardCharsets.UTF_8);
+            this.duplicateKey = g.duplicateKey().ordinal();
+            this.maxFields = g.limits().maxFields();
         }
 
         /** 파서 id (예: "xtg-syslog-csv-v1"). */
@@ -441,8 +551,8 @@ public final class Catalog {
         final int[] colType;
         final boolean[] colMapped;
         final int[] colTime;
-        /** LEEF 헤더 칸 번호 → 모듈 칸 번호. 그 이름의 칸이 없으면 -1. */
-        final int[] leefHeaderColumn;
+        /** 정적 이름 번호(봉투 칸 + 헤더 칸) → 모듈 칸 번호. 그 이름의 칸이 없으면 -1. */
+        final int[] staticCols;
         final ByteKeyMap<Integer> byName;
         Rule[] rules;
 
@@ -459,7 +569,7 @@ public final class Catalog {
             this.colType = new int[columns];
             this.colMapped = new boolean[columns];
             this.colTime = new int[columns];
-            this.leefHeaderColumn = new int[parser.leefHeader.length];
+            this.staticCols = new int[parser.staticNames.length];
             this.byName = new ByteKeyMap<>(columns);
         }
 

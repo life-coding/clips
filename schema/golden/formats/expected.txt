@@ -1,0 +1,867 @@
+== 0 csv a,b,c
+ok	body=0	sanitized=0	malformed=false
+pos	0	a
+pos	1	b
+pos	2	c
+== 1 csv a,,c,
+ok	body=0	sanitized=0	malformed=false
+pos	0	a
+pos	1	
+pos	2	c
+pos	3	
+== 2 csv "quoted",b
+ok	body=0	sanitized=0	malformed=false
+pos	0	"quoted"
+pos	1	b
+== 3 csv-quoted "a,b","say ""hi""",plain,
+ok	body=0	sanitized=0	malformed=false
+pos	0	a,b
+pos	1	say "hi"
+pos	2	plain
+pos	3	
+== 4 csv-quoted "",x
+ok	body=0	sanitized=0	malformed=false
+pos	0	
+pos	1	x
+== 5 csv-quoted a"b,c
+ok	body=0	sanitized=0	malformed=false
+pos	0	a"b
+pos	1	c
+== 6 csv-quoted "unterminated,x
+reject	syntax_invalid
+== 7 csv-quoted "a"junk,b
+reject	syntax_invalid
+== 8 csv-quoted x,"tail
+reject	syntax_invalid
+== 9 csv-quoted "\xEC\x95\x88\xEB\x85\x95, world",2
+ok	body=0	sanitized=0	malformed=false
+pos	0	\xEC\x95\x88\xEB\x85\x95, world
+pos	1	2
+== 10 csv-5424 <134>1 2026-12-06T10:00:00.123Z fw01.example.com clipsfw 1234 TRAFFIC - 1740734285`336ec3`NGFW`0``2101
+ok	body=72	sanitized=0	malformed=false
+pos	0	1740734285
+pos	1	336ec3
+pos	2	NGFW
+pos	3	0
+pos	4	
+pos	5	2101
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00.123Z
+static	syslog.hostname	fw01.example.com
+static	syslog.app_name	clipsfw
+static	syslog.procid	1234
+static	syslog.msgid	TRAFFIC
+== 11 csv-5424 <134>1 2026-12-06T10:00:00Z host app - - [origin ip="192.0.2.1" software="clips"][meta sequenceId="7" note="a \x5C"quoted\x5C" \x5C] value \x5Cn"] a`b`c
+ok	body=135	sanitized=0	malformed=false
+pos	0	a
+pos	1	b
+pos	2	c
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	host
+static	syslog.app_name	app
+key	syslog.sd.origin.ip	192.0.2.1
+key	syslog.sd.origin.software	clips
+key	syslog.sd.meta.sequenceId	7
+key	syslog.sd.meta.note	a "quoted" ] value \x5Cn
+== 12 csv-5424 <13>1 - - - - - - \xEF\xBB\xBFa`b
+ok	body=21	sanitized=0	malformed=false
+pos	0	a
+pos	1	b
+static	syslog.pri	13
+static	syslog.facility	1
+static	syslog.severity	5
+static	syslog.version	1
+== 13 csv-5424 <13>1 - - - - - -
+ok	body=17	sanitized=0	malformed=false
+pos	0	
+static	syslog.pri	13
+static	syslog.facility	1
+static	syslog.severity	5
+static	syslog.version	1
+== 14 csv-5424 <0>12 - - - - - - x
+ok	body=18	sanitized=0	malformed=false
+pos	0	x
+static	syslog.pri	0
+static	syslog.facility	0
+static	syslog.severity	0
+static	syslog.version	12
+== 15 csv-5424 <192>1 - - - - - - a
+reject	framing_invalid
+== 16 csv-5424 <13>0 - - - - - - a
+reject	framing_invalid
+== 17 csv-5424 <13>1 - - - - - [x y] a
+reject	framing_invalid
+== 18 csv-5424 <13>1 - - - - - [x a="b] c
+reject	framing_invalid
+== 19 csv-5424 <13>1 - - - - - [x a="b"]c
+reject	framing_invalid
+== 20 csv-5424 <13>1 - - - - -
+reject	framing_invalid
+== 21 csv-5424 <13>
+reject	framing_invalid
+== 22 csv-5424 <1a>1 - - - - - - a
+reject	framing_invalid
+== 23 csv-5424 1740734285`336ec3`NGFW
+reject	framing_invalid
+== 24 kv-5424 <34>1 2003-10-11T22:14:15.003Z mymachine.example.com su - ID47 - \xEF\xBB\xBF'su root' failed for lonvick on /dev/pts/8
+ok	body=68	sanitized=0	malformed=true
+static	syslog.pri	34
+static	syslog.facility	4
+static	syslog.severity	2
+static	syslog.version	1
+static	syslog.timestamp	2003-10-11T22:14:15.003Z
+static	syslog.hostname	mymachine.example.com
+static	syslog.app_name	su
+static	syslog.msgid	ID47
+== 25 kv-5424 <165>1 2003-08-24T05:14:15.000003-07:00 192.0.2.1 myproc 8710 - - %% It's time to make the do-nuts.
+ok	body=66	sanitized=0	malformed=true
+static	syslog.pri	165
+static	syslog.facility	20
+static	syslog.severity	5
+static	syslog.version	1
+static	syslog.timestamp	2003-08-24T05:14:15.000003-07:00
+static	syslog.hostname	192.0.2.1
+static	syslog.app_name	myproc
+static	syslog.procid	8710
+== 26 kv-5424 <165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"] \xEF\xBB\xBFAn application event log entry=yes
+ok	body=142	sanitized=0	malformed=true
+static	syslog.pri	165
+static	syslog.facility	20
+static	syslog.severity	5
+static	syslog.version	1
+static	syslog.timestamp	2003-10-11T22:14:15.003Z
+static	syslog.hostname	mymachine.example.com
+static	syslog.app_name	evntslog
+static	syslog.msgid	ID47
+key	syslog.sd.exampleSDID@32473.iut	3
+key	syslog.sd.exampleSDID@32473.eventSource	Application
+key	syslog.sd.exampleSDID@32473.eventID	1011
+key	entry	yes
+== 27 kv-5424 <165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"][examplePriority@32473 class="high"]
+ok	body=174	sanitized=0	malformed=false
+static	syslog.pri	165
+static	syslog.facility	20
+static	syslog.severity	5
+static	syslog.version	1
+static	syslog.timestamp	2003-10-11T22:14:15.003Z
+static	syslog.hostname	mymachine.example.com
+static	syslog.app_name	evntslog
+static	syslog.msgid	ID47
+key	syslog.sd.exampleSDID@32473.iut	3
+key	syslog.sd.exampleSDID@32473.eventSource	Application
+key	syslog.sd.exampleSDID@32473.eventID	1011
+key	syslog.sd.examplePriority@32473.class	high
+== 28 kv-5424 <134>1 2026-12-06T10:00:00Z vpn01 vpnd 77 CONN [meta tenant="t1"] user=bob event=connect
+ok	body=66	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	vpn01
+static	syslog.app_name	vpnd
+static	syslog.procid	77
+static	syslog.msgid	CONN
+key	syslog.sd.meta.tenant	t1
+key	user	bob
+key	event	connect
+== 29 kv-3164 <34>Oct 11 22:14:15 mymachine su: 'su root' failed for lonvick on /dev/pts/8
+ok	body=34	sanitized=0	malformed=true
+static	syslog.pri	34
+static	syslog.facility	4
+static	syslog.severity	2
+static	syslog.timestamp	Oct 11 22:14:15
+static	syslog.hostname	mymachine
+static	syslog.app_name	su
+== 30 kv-3164 <13>Feb  5 17:32:18 10.0.0.99 Use the BFG!
+ok	body=30	sanitized=0	malformed=true
+static	syslog.pri	13
+static	syslog.facility	1
+static	syslog.severity	5
+static	syslog.timestamp	Feb  5 17:32:18
+static	syslog.hostname	10.0.0.99
+== 31 kv-3164 <165>Aug 24 05:34:00 CST 1987 mymachine myproc[10]: %% It's time to make the do-nuts.  %%  Ingredients: Mix=OK, Jumbo=OK, Grease=OK, Sugar=OK, Mix=OK
+ok	body=25	sanitized=0	malformed=true
+static	syslog.pri	165
+static	syslog.facility	20
+static	syslog.severity	5
+static	syslog.timestamp	Aug 24 05:34:00
+static	syslog.hostname	CST
+key	Mix	OK,
+key	Jumbo	OK,
+key	Grease	OK,
+key	Sugar	OK,
+key	Mix	OK
+== 32 kv-3164 <0>1990 Oct 22 10:52:01 TZ-6 scapegoat.dmz.example.org 10.1.2.3 sched[0]: That's All Folks!
+ok	body=3	sanitized=0	malformed=true
+static	syslog.pri	0
+static	syslog.facility	0
+static	syslog.severity	0
+== 33 kv-3164 <134>Dec  6 10:00:00 fw01 sshd[4242]: user=alice action=login result=ok
+ok	body=38	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fw01
+static	syslog.app_name	sshd
+static	syslog.procid	4242
+key	user	alice
+key	action	login
+key	result	ok
+== 34 kv-3164 <134>Dec 6 10:00:00.123 fw01 app: a=1
+ok	body=34	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec 6 10:00:00.123
+static	syslog.hostname	fw01
+static	syslog.app_name	app
+key	a	1
+== 35 kv-3164 <134>Dec 06 2026 10:00:00 fw01 app: a=1
+ok	body=36	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec 06 2026 10:00:00
+static	syslog.hostname	fw01
+static	syslog.app_name	app
+key	a	1
+== 36 kv-3164 <134>2026-12-06T10:00:00.123456+09:00 fw01 app[1]: a=1
+ok	body=51	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	2026-12-06T10:00:00.123456+09:00
+static	syslog.hostname	fw01
+static	syslog.app_name	app
+static	syslog.procid	1
+key	a	1
+== 37 kv-3164 <134>Dec  6 10:00:00 app[12]: a=1
+ok	body=30	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.app_name	app
+static	syslog.procid	12
+key	a	1
+== 38 kv-3164 <134>Dec  6 10:00:00 user=a b=2
+ok	body=21	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+key	user	a
+key	b	2
+== 39 kv-3164 <134>Dec  6 10:00:00 fe80::1 postfix/smtpd[99]: status=sent
+ok	body=48	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fe80::1
+static	syslog.app_name	postfix/smtpd
+static	syslog.procid	99
+key	status	sent
+== 40 kv-3164 <134>Dec  6 10:00:00 fw01 a=1
+ok	body=26	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fw01
+key	a	1
+== 41 kv-3164 <134>user=a b=2
+ok	body=5	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+key	user	a
+key	b	2
+== 42 kv-3164 <13>garbage without ts
+ok	body=4	sanitized=0	malformed=true
+static	syslog.pri	13
+static	syslog.facility	1
+static	syslog.severity	5
+== 43 kv-3164 <999>Dec  6 10:00:00 fw01 app: a=1
+reject	framing_invalid
+== 44 kv-3164 no pri at all a=1
+reject	framing_invalid
+== 45 kv-3164 <134>Dec  6 10:00:00 fw01 app[: a=1
+ok	body=26	sanitized=0	malformed=true
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fw01
+key	a	1
+== 46 kv-3164 <134>Dec 32X 10:00:00 fw01 app: a=1
+ok	body=5	sanitized=0	malformed=true
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+key	a	1
+== 47 cef CEF:0|Clips|Firewall|1.0|100|Port scan detected|7|src=192.0.2.10 dst=198.51.100.5 spt=40000 dpt=22 msg=Port scan from host with spaces act=blocked
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Port scan detected
+static	severity	7
+key	src	192.0.2.10
+key	dst	198.51.100.5
+key	spt	40000
+key	dpt	22
+key	msg	Port scan from host with spaces
+key	act	blocked
+== 48 cef CEF:0|Clips|Fire\x5C|wall|1.0|100|Name with \x5C\x5C backslash|5|msg=a\x5C=b c\x5C\x5Cd line1\x5Cnline2\x5Cr cs1Label=Rule Name cs1=allow all
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Fire|wall
+static	device_version	1.0
+static	signature_id	100
+static	name	Name with \x5C backslash
+static	severity	5
+key	msg	a=b c\x5Cd line1\x0Aline2\x0D
+key	cs1Label	Rule Name
+key	cs1	allow all
+== 49 cef CEF:0|Clips|Proxy|2.1|200|Request|3|request=http://example.com/a?b=c&d=e requestMethod=GET
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Proxy
+static	device_version	2.1
+static	signature_id	200
+static	name	Request
+static	severity	3
+key	request	http://example.com/a?b=c&d=e
+key	requestMethod	GET
+== 50 cef CEF:0|Clips|EDR|1.0|300|File|8|filePath=C:\x5CWindows\x5CSystem32\x5Ca.exe fname=a.exe
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	EDR
+static	device_version	1.0
+static	signature_id	300
+static	name	File
+static	severity	8
+key	filePath	C:\x5CWindows\x5CSystem32\x5Ca.exe
+key	fname	a.exe
+== 51 cef CEF:0|Clips|X|1.0|1|N|1|
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+== 52 cef CEF:0|Clips|X|1.0|1|N|1
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+== 53 cef CEF:0|Clips|X|1.0
+reject	too_few_fields
+== 54 cef CEFX:0|a|b|c|d|e|f|g
+reject	framing_invalid
+== 55 cef <134>1 2026-12-06T10:00:00Z fw01 clips - - - CEF:1|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10 act=allow
+ok	body=45	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	fw01
+static	syslog.app_name	clips
+static	cef_version	CEF:1
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Allowed
+static	severity	1
+key	src	192.0.2.10
+key	act	allow
+== 56 cef <134>Dec  6 10:00:00 fw01 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+ok	body=26	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fw01
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Allowed
+static	severity	1
+key	src	192.0.2.10
+== 57 cef CEF:0|Clips|X|1.0|1|N|1|a= b=2
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	a	
+key	b	2
+== 58 cef CEF:0|Clips|X|1.0|1|N|1|msg=hello   other=1
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	msg	hello
+key	other	1
+== 59 cef CEF:0|Clips|X|1.0|1|N|1| =x
+ok	body=0	sanitized=0	malformed=true
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+== 60 cef CEF:0|Clips|X|1.0|1|N|1|msg=end\x5C
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	msg	end\x5C
+== 61 cef CEF:0|Clips|X|1.0|1|N|1|msg=\xEC\x95\x88\xEB\x85\x95 suser=kim
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	msg	\xEC\x95\x88\xEB\x85\x95
+key	suser	kim
+== 62 cef CEF:0|Clips|X|1.0|1|N|1|msg=k\x5C=v x=1 bad-key!=2
+ok	body=0	sanitized=0	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	msg	k=v
+key	x	1 bad-key!=2
+== 63 cef CEF:0|Clips|X|1.0|1|N|1|msg=ctl\x01x y=2
+ok	body=0	sanitized=1	malformed=false
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	X
+static	device_version	1.0
+static	signature_id	1
+static	name	N
+static	severity	1
+key	msg	ctlx
+key	y	2
+== 64 cef-3164 <134>Dec  6 10:00:00 fw01 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+ok	body=26	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	fw01
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Allowed
+static	severity	1
+key	src	192.0.2.10
+== 65 cef-3164 <134>Dec  6 10:00:00 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+ok	body=21	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Allowed
+static	severity	1
+key	src	192.0.2.10
+== 66 cef-3164 <134>CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+ok	body=5	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	cef_version	CEF:0
+static	device_vendor	Clips
+static	device_product	Firewall
+static	device_version	1.0
+static	signature_id	100
+static	name	Allowed
+static	severity	1
+key	src	192.0.2.10
+== 67 cef-3164 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+reject	framing_invalid
+== 68 leef LEEF:2.0|Clips|IPS|1.0|event|\x09|src=192.0.2.1\x09dst=198.51.100.2\x09proto=TCP
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	\x09
+key	src	192.0.2.1
+key	dst	198.51.100.2
+key	proto	TCP
+== 69 leef LEEF:2.0|Clips|IPS|1.0|event|x09|src=a\x09dst=b
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	x09
+key	src	a
+key	dst	b
+== 70 leef LEEF:2.0|Clips|IPS|1.0|event|0x5E|src=a^dst=b^msg=x=y
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	0x5E
+key	src	a
+key	dst	b
+key	msg	x=y
+== 71 leef LEEF:2.0|Clips|IPS|1.0|event|^|src=a^dst=b
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	^
+key	src	a
+key	dst	b
+== 72 leef LEEF:2.0|Clips|IPS|1.0|event||src=a\x09dst=b
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	
+key	src	a
+key	dst	b
+== 73 leef LEEF:2.0|Clips|IPS|1.0|event|src=a\x09dst=b
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+key	src	a
+key	dst	b
+== 74 leef LEEF:1.0|Clips|IPS|1.0|event|src=a\x09dst=b\x09url=http://example.com/?a=b|c
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:1.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+key	src	a
+key	dst	b
+key	url	http://example.com/?a=b|c
+== 75 leef LEEF:2.0|Clips|IPS|1.0|event|x0G|src=a\x09dst=b
+ok	body=0	sanitized=0	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	x0G
+key	src	a
+key	dst	b
+== 76 leef NOTLEEF|a|b|c|event||k=v
+reject	framing_invalid
+== 77 leef LEEF:2.0|Clips|IPS
+reject	too_few_fields
+== 78 leef LEEF:2.0|Clips|IPS|1.0|event||noequals\x09=v\x09k=v\x09\x09last=
+ok	body=0	sanitized=0	malformed=true
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	
+key	k	v
+key	last	
+== 79 leef <134>1 2026-12-06T10:00:00Z ips01 clips - - - LEEF:2.0|Clips|IPS|1.0|event||src=a
+ok	body=46	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	ips01
+static	syslog.app_name	clips
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	
+key	src	a
+== 80 leef <134>Dec  6 10:00:00 ips01 LEEF:1.0|Clips|IPS|1.0|event|src=a
+ok	body=27	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	ips01
+static	leefversion	LEEF:1.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+key	src	a
+== 81 leef LEEF:2.0|Cl\x00ips|IPS|1.0|event||src=a\x1B1
+ok	body=0	sanitized=2	malformed=false
+static	leefversion	LEEF:2.0
+static	vendor	Clips
+static	product	IPS
+static	version	1.0
+static	eventid	event
+static	delimiter	
+key	src	a1
+== 82 kv user=alice action=login src=192.0.2.7 result="ok done" note='single quoted' empty= path="C:\x5C\x5Ctemp\x5C\x5Cx" q="say \x5C"hi\x5C""
+ok	body=0	sanitized=0	malformed=false
+key	user	alice
+key	action	login
+key	src	192.0.2.7
+key	result	ok done
+key	note	single quoted
+key	empty	
+key	path	C:\x5Ctemp\x5Cx
+key	q	say "hi"
+== 83 kv devname="fw-01" devid="CLIPS100" logid="0000000013" type="traffic" subtype="forward" level="notice" srcip=192.0.2.10 dstport=443
+ok	body=0	sanitized=0	malformed=false
+key	devname	fw-01
+key	devid	CLIPS100
+key	logid	0000000013
+key	type	traffic
+key	subtype	forward
+key	level	notice
+key	srcip	192.0.2.10
+key	dstport	443
+== 84 kv   a=1   b=2   
+ok	body=0	sanitized=0	malformed=false
+key	a	1
+key	b	2
+== 85 kv a=1 junk b=2
+ok	body=0	sanitized=0	malformed=true
+key	a	1
+key	b	2
+== 86 kv a="unterminated
+reject	syntax_invalid
+== 87 kv a="x"y b=1
+reject	syntax_invalid
+== 88 kv a="x"  b=1
+ok	body=0	sanitized=0	malformed=false
+key	a	x
+key	b	1
+== 89 kv =v a=1
+ok	body=0	sanitized=0	malformed=true
+key	a	1
+== 90 kv a=b=c
+ok	body=0	sanitized=0	malformed=false
+key	a	b=c
+== 91 kv k=v\x01x
+ok	body=0	sanitized=1	malformed=false
+key	k	vx
+== 92 kv a=1 a=2
+ok	body=0	sanitized=0	malformed=false
+key	a	1
+key	a	2
+== 93 kv just words
+reject	too_few_fields
+== 94 kv <134>Dec  6 10:00:00 vpn01 vpnd[77]: user=bob event=connect ip=198.51.100.9
+ok	body=37	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	vpn01
+static	syslog.app_name	vpnd
+static	syslog.procid	77
+key	user	bob
+key	event	connect
+key	ip	198.51.100.9
+== 95 kv <134>1 2026-12-06T10:00:00Z vpn01 vpnd 77 CONN [meta tenant="t1"] user=bob
+ok	body=66	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	vpn01
+static	syslog.app_name	vpnd
+static	syslog.procid	77
+static	syslog.msgid	CONN
+key	syslog.sd.meta.tenant	t1
+key	user	bob
+== 96 kv-comma a=1, b=2 ,c = 3,d=
+ok	body=0	sanitized=0	malformed=false
+key	a	1
+key	b	2
+key	c	3
+key	d	
+== 97 kv-comma a="x,y",b=2
+ok	body=0	sanitized=0	malformed=true
+key	a	"x
+key	b	2
+== 98 kv-comma ,,,a=1,,
+ok	body=0	sanitized=0	malformed=false
+key	a	1
+== 99 kv-small a=1 b=2 c=3 d=4
+reject	too_many_fields
+== 100 kv-small a=01234567890123456789
+reject	field_too_long
+== 101 kv-small a=1 b=2 c=3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+reject	line_too_long
+== 102 kv-small   \x09
+reject	empty_line
+== 103 json {"user":{"name":"alice","id":42},"src":{"ip":"192.0.2.1","port":443},"ok":true,"bad":false,"n":null,"tags":["a","b"],"score":-1.5e3}
+ok	body=0	sanitized=0	malformed=false
+key	user.name	alice
+key	user.id	42
+key	src.ip	192.0.2.1
+key	src.port	443
+key	ok	true
+key	bad	false
+key	tags.0	a
+key	tags.1	b
+key	score	-1.5e3
+== 104 json   {"a":"x\x5C"y\x5C\x5Cz\x5C/\x5Cu00e9\x5Cud83d\x5Cude00\x5Cn\x5Ct"}  
+ok	body=0	sanitized=0	malformed=false
+key	a	x"y\x5Cz/\xC3\xA9\xF0\x9F\x98\x80\x0A\x09
+== 105 json {"a":"\x5Cu0001ctl\x5Cb"}
+ok	body=0	sanitized=2	malformed=false
+key	a	ctl
+== 106 json {"a":[{"b":1},{"b":2}],"e":{}, "f":[]}
+ok	body=0	sanitized=0	malformed=false
+key	a.0.b	1
+key	a.1.b	2
+== 107 json {"a.b":1,"a":{"b":2}}
+ok	body=0	sanitized=0	malformed=false
+key	a.b	1
+key	a.b	2
+== 108 json {"k\x5Cu0041":1,"":2}
+ok	body=0	sanitized=0	malformed=false
+key	kA	1
+key		2
+== 109 json {"a":1,}
+reject	syntax_invalid
+== 110 json {"a":1} x
+reject	syntax_invalid
+== 111 json {"a":01}
+reject	syntax_invalid
+== 112 json {"a":"\x5Cud83d"}
+reject	syntax_invalid
+== 113 json {"a":"\x5Cudc00"}
+reject	syntax_invalid
+== 114 json {"a":"\x5Cq"}
+reject	syntax_invalid
+== 115 json {"a":"\x5Cu12"}
+reject	syntax_invalid
+== 116 json {"a":"tab\x09raw"}
+reject	syntax_invalid
+== 117 json {"a":{"b":{"c":{"d":1}}}}
+ok	body=0	sanitized=0	malformed=false
+key	a.b.c.d	1
+== 118 json {"a":{"b":{"c":{"d":{"e":1}}}}}
+reject	nesting_too_deep
+== 119 json [1,2]
+reject	syntax_invalid
+== 120 json {}
+reject	too_few_fields
+== 121 json {"a":1
+reject	syntax_invalid
+== 122 json {"a" 1}
+reject	syntax_invalid
+== 123 json {"a":tru}
+reject	syntax_invalid
+== 124 json {"a":1.}
+reject	syntax_invalid
+== 125 json {"a":-}
+reject	syntax_invalid
+== 126 json {"a":1e+}
+reject	syntax_invalid
+== 127 json {"a":"\xEC\x95\x88\xEB\x85\x95"}
+ok	body=0	sanitized=0	malformed=false
+key	a	\xEC\x95\x88\xEB\x85\x95
+== 128 json-skip <134>1 2026-12-06T10:00:00Z cloud01 audit - - - {"event":"login","actor":{"user":"alice"},"list":[{"x":1},[2,3]],"after":1}
+ok	body=48	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.version	1
+static	syslog.timestamp	2026-12-06T10:00:00Z
+static	syslog.hostname	cloud01
+static	syslog.app_name	audit
+key	event	login
+key	actor.user	alice
+key	after	1
+== 129 json-skip <134>Dec  6 10:00:00 cloud01 audit: {"event":"logout"}
+ok	body=36	sanitized=0	malformed=false
+static	syslog.pri	134
+static	syslog.facility	16
+static	syslog.severity	6
+static	syslog.timestamp	Dec  6 10:00:00
+static	syslog.hostname	cloud01
+static	syslog.app_name	audit
+key	event	logout
+== 130 json-skip {"a":[1,[2,[3]]],"b":"x"}
+ok	body=0	sanitized=0	malformed=false
+key	b	x
+== 131 json-skip {"a":[1,[2,]]}
+reject	syntax_invalid
+== 132 json-small {"a":1,"b":2,"c":3,"d":4}
+reject	too_many_fields
+== 133 json-small {"a":"01234567890123456789"}
+reject	field_too_long
+== 134 json-small {"a":{"b":{"c":1}}}
+reject	nesting_too_deep
+== 135 json-small {"a":{"b":1}}
+ok	body=0	sanitized=0	malformed=false
+key	a.b	1

@@ -9,7 +9,7 @@
     "$comment": "LEEF는 syslog로 실려 오는 것이 보통이지만 원천에 표기가 없다. 'LEEF:'로 시작하면 헤더 없이, 아니면 syslog 헤더를 벗겨낸 뒤 'LEEF:'를 찾는다."
   },
   "body": {
-    "kind": "leef2",
+    "kind": "leef",
     "header_delimiter": "|",
     "header_columns": ["leefversion", "vendor", "product", "version", "eventid", "delimiter"],
     "header_optional_columns": ["delimiter"],
@@ -21,7 +21,7 @@
     "unknown_key": "keep_as_device_field",
     "empty_value": "absent",
     "min_fields": 5,
-    "$comment": "LEEF 2.0의 6번째 헤더 칸은 선택이고, 있으면 속성 구분자를 지정한다('x09' 또는 구분자 바이트 그대로). 없으면 pair_delimiter 기본값 Tab을 쓴다. min_fields 5: eventid까지 읽어야 로그 종류를 안다. unknown_key: 사전에 없는 키도 버리지 않고 장비 고유 필드로 둔다 — 펌웨어가 키를 추가하는 일이 흔하다."
+    "$comment": "LEEF 2.0의 6번째 헤더 칸은 선택이고, 있으면 속성 구분자를 지정한다(구분자 바이트 그대로, 또는 16진 'x09'·'0x09'). 비었거나 없으면 pair_delimiter 기본값 Tab을 쓴다. 'LEEF:1.0' 줄은 이 칸 없이 헤더 5칸이다(작업 A10). min_fields 5: eventid까지 읽어야 로그 종류를 안다. unknown_key: 사전에 없는 키도 버리지 않고 장비 고유 필드로 둔다 — 펌웨어가 키를 추가하는 일이 흔하다."
   },
   "limits": { "max_line_bytes": 65536, "max_fields": 512, "max_field_bytes": 8192 },
   "default_timezone": "UTC"

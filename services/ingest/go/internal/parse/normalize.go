@@ -37,7 +37,7 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 			continue
 		}
 		v := p.vals[i]
-		if v.start < 0 {
+		if v.Start < 0 {
 			continue
 		}
 		var f outField
@@ -93,7 +93,7 @@ func (p *Parser) addRaw(col int, rawID schemagen.FieldID) {
 
 func (p *Parser) value(col int) ([]byte, bool) {
 	v := p.vals[col]
-	if v.start < 0 {
+	if v.Start < 0 {
 		return nil, false
 	}
 	return p.at(v), true

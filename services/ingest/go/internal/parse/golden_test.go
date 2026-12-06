@@ -90,9 +90,16 @@ func moduleByKey(t testing.TB, cat *catalog.Catalog, key string) *catalog.Module
 func TestGolden(t *testing.T) {
 	root := repoRoot(t)
 	cat := testCatalog(t)
-	dirs, err := os.ReadDir(filepath.Join(root, "schema", "golden"))
+	all, err := os.ReadDir(filepath.Join(root, "schema", "golden"))
 	if err != nil {
 		t.Fatal(err)
+	}
+	// formats/는 모듈 골든이 아니라 형식 골든이다(작업 A10, scan 패키지가 읽는다).
+	var dirs []os.DirEntry
+	for _, d := range all {
+		if d.IsDir() && d.Name() != "formats" {
+			dirs = append(dirs, d)
+		}
 	}
 	if len(dirs) != len(schemagen.Modules) {
 		t.Fatalf("골든 모듈 %d개, 생성물 모듈 %d개 — 모두 덮어야 한다", len(dirs), len(schemagen.Modules))
@@ -141,7 +148,7 @@ func checkParsedColumns(t *testing.T, p *Parser, mod *catalog.Module, want map[s
 	t.Helper()
 	got := map[string]string{}
 	for i, c := range mod.Columns {
-		if v := p.vals[i]; v.start >= 0 {
+		if v := p.vals[i]; v.Start >= 0 {
 			got[c.Name] = string(p.at(v))
 		}
 	}

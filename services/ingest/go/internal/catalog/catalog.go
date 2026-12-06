@@ -14,6 +14,7 @@ import (
 	"sort"
 
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+	"github.com/life-coding/clips/services/ingest/go/internal/parse/scan"
 )
 
 // Rule은 컴파일된 매핑 한 줄이다(schemagen.Mapping).
@@ -46,8 +47,11 @@ type Module struct {
 	Columns  []Column
 	Rules    []Rule // Target 오름차순. event_time(헤더)이 맨 앞
 	// Index는 Catalog.Modules 안의 자리다. 모듈별 카운터를 배열로 두기 위해 쓴다.
-	Index  int
-	byName map[string]int
+	Index int
+	// StaticCols는 파서의 정적 이름 번호(봉투 칸 + 헤더 칸, scan.Named.Static) → 칸 번호다. 칸이 없으면 -1.
+	// 기동 때 한 번 풀어 두어 이벤트마다 이름으로 찾지 않는다.
+	StaticCols []int
+	byName     map[string]int
 }
 
 // ColumnByName은 칸 이름(LEEF key)으로 칸 번호를 찾는다. []byte를 map 키 조회에 쓰는
@@ -68,7 +72,17 @@ type Parser struct {
 	schemagen.Parser
 	Index           int
 	DeviceTypeCodes []uint32
-	byToken         map[string]*Module
+	// Spec은 형식 스캐너가 쓰는 정의다(작업 A10).
+	Spec scan.Spec
+	// StaticNames는 정적 이름(봉투 칸 + 헤더 칸)이다. 인덱스가 scan.Named.Static이다.
+	StaticNames []string
+	// ModuleStatic은 ModuleSourceHeader일 때 모듈을 고르는 칸의 정적 번호다. 아니면 -1.
+	ModuleStatic int
+	// ModuleKey는 ModuleSourceKey일 때 모듈을 고르는 본문 키다.
+	ModuleKey []byte
+	// ConstModule은 ModuleSourceConst일 때 그 하나뿐인 모듈이다.
+	ConstModule *Module
+	byToken     map[string]*Module
 }
 
 // ModuleByToken은 줄 안의 모듈 토막(원천 logId)으로 모듈을 찾는다. 없으면 nil.
@@ -91,12 +105,13 @@ type Catalog struct {
 	SchemaVersion uint32
 	Parsers       []*Parser
 	Modules       []*Module
+	deviceCodes   map[string]uint32
 	deviceNames   map[uint32]string
 }
 
 // DeviceTypeCode는 장비 종류 이름(예: "NGFW")의 코드를 돌려준다.
 func (c *Catalog) DeviceTypeCode(name string) (uint32, bool) {
-	code, ok := schemagen.DeviceTypeByName[name]
+	code, ok := c.deviceCodes[name]
 	return code, ok
 }
 
@@ -133,39 +148,58 @@ func (c *Catalog) ParserFor(deviceType uint32, formatVersion string) (*Parser, e
 	return found, nil
 }
 
+// Tables는 Catalog를 만드는 재료다. 빌드 때는 생성물(Generated)이고, 실행 중 등록(D3)과 형식 시험은 같은 모양의
+// 표를 만들어 넘긴다. 사전(dict 변환)은 생성물의 IntDicts·StringDicts에서 찾는다.
+type Tables struct {
+	SchemaVersion uint32
+	DeviceTypes   map[string]uint32
+	Parsers       []schemagen.Parser
+	Modules       []schemagen.Module
+	Columns       map[schemagen.ModuleID][]schemagen.Column
+	Mappings      map[schemagen.ModuleID][]schemagen.Mapping
+}
+
+// Generated는 스키마 생성물의 표다.
+func Generated() Tables {
+	return Tables{
+		SchemaVersion: schemagen.SchemaVersion,
+		DeviceTypes:   schemagen.DeviceTypeByName,
+		Parsers:       schemagen.Parsers,
+		Modules:       schemagen.Modules,
+		Columns:       schemagen.ModuleColumns,
+		Mappings:      schemagen.ModuleMappings,
+	}
+}
+
 // Build는 생성물로 Catalog를 만든다.
+func Build() (*Catalog, error) { return BuildFrom(Generated()) }
+
+// BuildFrom은 표로 Catalog를 만든다.
 //
-// 생성물끼리 어긋나면(없는 칸 번호, 없는 사전, UTC가 아닌 타임존, 겹치는 logId) 오류다. 기동
-// 시점에 잡아야 데이터 경로에서 조용히 필드가 빠지지 않는다.
-func Build() (*Catalog, error) {
-	c := &Catalog{SchemaVersion: schemagen.SchemaVersion, deviceNames: map[uint32]string{}}
-	for name, code := range schemagen.DeviceTypeByName {
+// 표끼리 어긋나면(없는 칸 번호, 없는 사전, UTC가 아닌 타임존, 겹치는 logId, 형식 정의와 맞지 않는 모듈 자리)
+// 오류다. 기동 시점에 잡아야 데이터 경로에서 조용히 필드가 빠지지 않는다.
+func BuildFrom(t Tables) (*Catalog, error) {
+	c := &Catalog{SchemaVersion: t.SchemaVersion, deviceCodes: t.DeviceTypes, deviceNames: map[uint32]string{}}
+	for name, code := range t.DeviceTypes {
 		c.deviceNames[code] = name
 	}
 	parsersByID := map[string]*Parser{}
-	for i := range schemagen.Parsers {
-		p := &Parser{Parser: schemagen.Parsers[i], Index: i, byToken: map[string]*Module{}}
-		for _, name := range p.DeviceTypes {
-			code, ok := schemagen.DeviceTypeByName[name]
-			if !ok {
-				return nil, fmt.Errorf("파서 %s의 장비 종류 %q가 장비 종류 표에 없다", p.ID, name)
-			}
-			p.DeviceTypeCodes = append(p.DeviceTypeCodes, code)
-		}
-		if p.Body == schemagen.BodyLEEF2 && (p.LEEFModuleHeader < 0 || p.LEEFModuleHeader >= len(p.LEEFHeader)) {
-			return nil, fmt.Errorf("파서 %s: LEEF 모듈 헤더 칸 %d가 헤더 밖이다", p.ID, p.LEEFModuleHeader)
+	for i := range t.Parsers {
+		p, err := buildParser(t.Parsers[i], i, t.DeviceTypes)
+		if err != nil {
+			return nil, err
 		}
 		c.Parsers = append(c.Parsers, p)
 		parsersByID[p.ID] = p
 	}
 
-	for i := range schemagen.Modules {
-		gm := schemagen.Modules[i]
+	for i := range t.Modules {
+		gm := t.Modules[i]
 		p, ok := parsersByID[gm.ParserID]
 		if !ok {
 			return nil, fmt.Errorf("모듈 %s의 파서 %s가 없다", gm.Key, gm.ParserID)
 		}
-		m, err := buildModule(gm, p)
+		m, err := buildModule(gm, p, t)
 		if err != nil {
 			return nil, fmt.Errorf("모듈 %s: %w", gm.Key, err)
 		}
@@ -176,11 +210,89 @@ func Build() (*Catalog, error) {
 		}
 		p.byToken[gm.SourceLogID] = m
 	}
+	for _, p := range c.Parsers {
+		if p.ModuleSource != schemagen.ModuleSourceConst {
+			continue
+		}
+		p.ConstModule = p.byToken[p.ModuleName]
+		if p.ConstModule == nil || len(p.byToken) != 1 {
+			return nil, fmt.Errorf("파서 %s: const:%s는 그 logId의 모듈 하나만 다뤄야 한다(모듈 %d개)", p.ID, p.ModuleName, len(p.byToken))
+		}
+	}
 	return c, nil
 }
 
-func buildModule(gm schemagen.Module, p *Parser) (*Module, error) {
-	gcols, ok := schemagen.ModuleColumns[gm.ID]
+// maxHeaderColumns는 헤더 칸 수 상한이다. LEEF 6, CEF 7이 실제 값이고 정의 실수만 막는다.
+const maxHeaderColumns = 16
+
+// maxDepthLimit은 JSON 중첩 상한의 상한이다(생성기 ParserDef.MAX_MAX_DEPTH와 같다).
+const maxDepthLimit = 32
+
+func buildParser(g schemagen.Parser, index int, deviceTypes map[string]uint32) (*Parser, error) {
+	p := &Parser{Parser: g, Index: index, byToken: map[string]*Module{}, ModuleStatic: -1, Spec: scan.SpecOf(&g)}
+	for _, name := range p.DeviceTypes {
+		code, ok := deviceTypes[name]
+		if !ok {
+			return nil, fmt.Errorf("파서 %s의 장비 종류 %q가 장비 종류 표에 없다", p.ID, name)
+		}
+		p.DeviceTypeCodes = append(p.DeviceTypeCodes, code)
+	}
+	if len(schemagen.EnvelopeFields) != scan.NumEnvelope {
+		return nil, fmt.Errorf("봉투 칸 표(%d)와 스캐너 번호(%d)가 다르다", len(schemagen.EnvelopeFields), scan.NumEnvelope)
+	}
+	p.StaticNames = append(append([]string{}, schemagen.EnvelopeFields...), p.Header...)
+	if err := checkParser(p); err != nil {
+		return nil, fmt.Errorf("파서 %s: %w", p.ID, err)
+	}
+	switch p.ModuleSource {
+	case schemagen.ModuleSourceHeader:
+		for i, name := range p.StaticNames {
+			if name == p.ModuleName {
+				p.ModuleStatic = i
+			}
+		}
+		if p.ModuleStatic < 0 {
+			return nil, fmt.Errorf("파서 %s: 모듈 칸 %q가 봉투·헤더 칸에 없다", p.ID, p.ModuleName)
+		}
+	case schemagen.ModuleSourceKey:
+		p.ModuleKey = []byte(p.ModuleName)
+	}
+	return p, nil
+}
+
+// checkParser는 생성기가 막는 것을 실행 중 표(D3)에서도 막는다 — 스캐너는 정의를 다시 검사하지 않는다.
+func checkParser(p *Parser) error {
+	if p.Limits.MaxLineBytes <= 0 || p.Limits.MaxFields <= 0 || p.Limits.MaxFieldBytes <= 0 {
+		return fmt.Errorf("상한은 모두 양수여야 한다")
+	}
+	switch p.Body {
+	case schemagen.BodyDelimited:
+		if p.ModuleSource == schemagen.ModuleSourceColumn && (p.ModuleColumn < 0 || p.ModuleColumn >= p.MinFields) {
+			return fmt.Errorf("모듈 칸 번호 %d는 min_fields(%d) 안에 있어야 한다", p.ModuleColumn, p.MinFields)
+		}
+	case schemagen.BodyLEEF, schemagen.BodyCEF:
+		if len(p.Header) == 0 || len(p.Header) > maxHeaderColumns {
+			return fmt.Errorf("헤더 칸 수 %d", len(p.Header))
+		}
+		if p.PairSepHeader >= 0 && p.PairSepHeader != len(p.Header)-1 {
+			return fmt.Errorf("속성 구분자 헤더 칸 %d는 마지막 칸이어야 한다", p.PairSepHeader)
+		}
+	case schemagen.BodyKV:
+	case schemagen.BodyJSON:
+		if p.MaxDepth < 1 || p.MaxDepth > maxDepthLimit {
+			return fmt.Errorf("max_depth %d", p.MaxDepth)
+		}
+	default:
+		return fmt.Errorf("모르는 본문 종류 %d", p.Body)
+	}
+	if p.ModuleSource == schemagen.ModuleSourceColumn && p.Body != schemagen.BodyDelimited {
+		return fmt.Errorf("칸 번호로 모듈을 고르는 것은 delimited뿐이다")
+	}
+	return nil
+}
+
+func buildModule(gm schemagen.Module, p *Parser, t Tables) (*Module, error) {
+	gcols, ok := t.Columns[gm.ID]
 	if !ok {
 		return nil, fmt.Errorf("칸 표가 없다")
 	}
@@ -200,7 +312,14 @@ func buildModule(gm schemagen.Module, p *Parser) (*Module, error) {
 		m.Columns[i] = Column{Column: gc, Time: tf}
 		m.byName[gc.Name] = i
 	}
-	for _, gmap := range schemagen.ModuleMappings[gm.ID] {
+	m.StaticCols = make([]int, len(p.StaticNames))
+	for i, name := range p.StaticNames {
+		m.StaticCols[i] = -1
+		if col, ok := m.byName[name]; ok {
+			m.StaticCols[i] = col
+		}
+	}
+	for _, gmap := range t.Mappings[gm.ID] {
 		rule, err := compileRule(m, gmap)
 		if err != nil {
 			return nil, fmt.Errorf("대상 %s: %w", gmap.TargetName, err)

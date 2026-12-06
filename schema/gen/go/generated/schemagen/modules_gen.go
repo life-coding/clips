@@ -68,7 +68,7 @@ var DeviceTypeByName = map[string]uint32{
 var RetiredDeviceTypeCodes = []uint32{2, 3, 6}
 
 // ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
-// (Parser.LEEFModuleHeader 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
+// (Parser.ModuleSource 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
 var ModuleIDBySourceLogID = map[string]ModuleID{
 	"2101":  2101,
 	"2102":  2102,

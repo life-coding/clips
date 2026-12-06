@@ -112,12 +112,14 @@ class MappingTableTest {
             for (String name : generated.deviceTypes()) {
                 assertTrue(Modules.deviceTypeCode(name).isPresent(), "장비 종류 코드가 없다: " + name);
             }
-            if (generated.body() == Parsers.BodyKind.LEEF2) {
-                assertEquals("eventid", generated.leefHeader().get(generated.leefModuleHeader()));
-                assertEquals("delimiter", generated.leefHeader().get(generated.leefPairDelimiterHeader()));
+            if (generated.body() == Parsers.BodyKind.LEEF) {
+                assertEquals(Parsers.ModuleSource.HEADER, generated.moduleSource());
+                assertTrue(generated.header().contains(generated.moduleName()), generated.id());
+                assertEquals("delimiter", generated.header().get(generated.pairSepHeader()));
             } else {
-                assertEquals(-1, generated.leefModuleHeader());
-                assertEquals(-1, generated.leefPairDelimiterHeader());
+                assertEquals(Parsers.ModuleSource.COLUMN, generated.moduleSource());
+                assertTrue(generated.moduleColumn() >= 0, generated.id());
+                assertEquals(-1, generated.pairSepHeader());
             }
         }
     }

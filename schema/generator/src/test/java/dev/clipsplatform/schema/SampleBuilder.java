@@ -31,9 +31,12 @@ final class SampleBuilder {
     String build(String moduleKey) {
         Registry.ResolvedModule module = registry.resolvedModule(moduleKey);
         ParserDef parser = module.parser();
-        return parser.bodyKind() == ParserDef.BodyKind.DELIMITED
-                ? buildDelimited(module, parser)
-                : buildLeef(module, parser);
+        return switch (parser.bodyKind()) {
+            case DELIMITED -> buildDelimited(module, parser);
+            case LEEF -> buildLeef(module, parser);
+            default -> throw new UnsupportedOperationException("샘플 생성기가 모르는 본문: " + parser.bodyKind()
+                    + ". 새 형식의 골든은 schema/golden/formats다");
+        };
     }
 
     private String buildDelimited(Registry.ResolvedModule module, ParserDef parser) {
@@ -53,16 +56,16 @@ final class SampleBuilder {
     }
 
     private String buildLeef(Registry.ResolvedModule module, ParserDef parser) {
-        ParserDef.Leef leef = parser.leef();
-        String headerDelimiter = new String(new byte[]{leef.headerDelimiter()}, StandardCharsets.UTF_8);
-        String pairDelimiter = new String(new byte[]{leef.pairDelimiter()}, StandardCharsets.UTF_8);
-        String kvSeparator = new String(new byte[]{leef.kvSeparator()}, StandardCharsets.UTF_8);
+        ParserDef.Header leef = parser.header();
+        String headerDelimiter = new String(new byte[]{leef.delimiter()}, StandardCharsets.UTF_8);
+        String pairDelimiter = new String(new byte[]{parser.pairDelimiter()}, StandardCharsets.UTF_8);
+        String kvSeparator = new String(new byte[]{parser.kvSeparator()}, StandardCharsets.UTF_8);
 
         StringBuilder out = new StringBuilder();
         // 헤더: 선택 칸(delimiter)은 넣지 않는다. LEEF 2.0에서 생략할 수 있고, 생략하면
         // 속성 구분자는 정의의 기본값(Tab)이다.
-        for (String headerColumn : leef.headerColumns()) {
-            if (leef.headerColumns().indexOf(headerColumn) == leef.headerColumns().size() - 1) {
+        for (String headerColumn : leef.columns()) {
+            if (leef.columns().indexOf(headerColumn) == leef.columns().size() - 1) {
                 out.append(headerDelimiter);
                 break;
             }
@@ -74,7 +77,7 @@ final class SampleBuilder {
 
         List<String> pairs = new ArrayList<>();
         for (Registry.ResolvedColumn column : module.columns()) {
-            if (leef.headerColumns().contains(column.source().uniqueName())) {
+            if (leef.columns().contains(column.source().uniqueName())) {
                 continue;
             }
             String example = column.source().example().orElse("");
