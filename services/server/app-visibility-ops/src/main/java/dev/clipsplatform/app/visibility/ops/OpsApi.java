@@ -27,7 +27,8 @@ import java.util.function.Supplier;
  *       {@code process}·{@code instance}. {@code /{id}}는 {@code instance} 인자로 고른다</td></tr>
  *   <tr><td>{@code POST /api/v1/ops/listeners}, {@code DELETE /{id}}</td>
  *       <td>ingest의 {@code /internal/listeners}로 위임({@link ListenerControl}, S4)</td></tr>
- *   <tr><td>{@code GET·PUT /api/v1/ops/loadgen}</td><td>loggen 제어 API로 위임({@link LoadgenClient})</td></tr>
+ *   <tr><td>{@code GET·PUT /api/v1/ops/loadgen}</td><td>loggen 제어 API로 위임({@link LoadgenClient}).
+ *       개발 전용 — {@link OpsSettings#loadgenEnabled()}가 꺼져 있으면(제품 기본값) 경로가 없다(404)</td></tr>
  * </table>
  * 그 밖의 경로·메서드는 404다(405가 문제 유형 등록부에 없다 — QueryApi와 같다).
  *
@@ -50,7 +51,8 @@ public final class OpsApi implements AutoCloseable {
     private final BoundedHttp http;
     private final PipelineCollector collector;
     private final SnapshotStreams streams;
-    private final LoadgenClient loadgen;
+    /** 비어 있으면 부하 생성 경로를 등록하지 않은 것이다(제품 기본값, IC-R20). */
+    private final Optional<LoadgenClient> loadgen;
     private final ListenerControl listeners;
 
     private OpsApi(OpsSettings settings, Supplier<String> selfMetrics, Clock clock) {
@@ -59,7 +61,15 @@ public final class OpsApi implements AutoCloseable {
         this.streams = new SnapshotStreams(settings.streamMaxClients(), settings.streamKeepAlive(),
                 settings.streamWriteTimeout());
         this.collector = new PipelineCollector(settings, selfMetrics, clock, http, streams::publish);
-        this.loadgen = new LoadgenClient(settings.loadgenUrl(), settings.loadgenTimeout(), http);
+        if (settings.loadgenEnabled()) {
+            // 켜진 server는 관리 API에 닿는 누구나 부하를 임의 주소로 보내게 할 수 있다. 제품 배포에 잘못 켜진 것을
+            // 기동 로그에서 바로 알아보게 남긴다.
+            LOG.log(System.Logger.Level.WARNING, "부하 생성 API(" + LOADGEN_PATH
+                    + ")가 켜져 있다. 개발 전용이다 — 제품 배포에서는 app.visibility.ops.loadgen.enabled를 끈다");
+            this.loadgen = Optional.of(new LoadgenClient(settings.loadgenUrl(), settings.loadgenTimeout(), http));
+        } else {
+            this.loadgen = Optional.empty();
+        }
         this.listeners = new ListenerControl(settings.targets(), settings.listenersTimeout(), http,
                 this::reportedInstance);
     }
@@ -182,12 +192,12 @@ public final class OpsApi implements AutoCloseable {
                 return listeners.delete(id, request, requestId);
             }
         }
-        if (LOADGEN_PATH.equals(path)) {
+        if (LOADGEN_PATH.equals(path) && loadgen.isPresent()) {
             if ("GET".equals(method)) {
-                return loadgen.get(requestId);
+                return loadgen.get().get(requestId);
             }
             if ("PUT".equals(method)) {
-                return loadgen.put(request.body(), requestId);
+                return loadgen.get().put(request.body(), requestId);
             }
         }
         return OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 엔드포인트가 없다", requestId);

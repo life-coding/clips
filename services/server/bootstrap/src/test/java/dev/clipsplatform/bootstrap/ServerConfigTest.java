@@ -133,6 +133,25 @@ class ServerConfigTest {
         assertEquals(Duration.ofSeconds(1), ops.interval());
         assertEquals(Duration.ofMillis(800), ops.scrapeTimeout());
         assertEquals(Optional.of(OpsSettings.DEFAULT_LOADGEN_URL), ops.loadgenUrl());
+        assertFalse(ops.loadgenEnabled(), "제품 기본값에서 부하 생성 경로가 켜져 있다(IC-R20)");
+    }
+
+    @Test
+    @DisplayName("부하 생성 경로는 기본으로 꺼져 있고, 개발 설정 true로만 켜진다. 저장소의 개발 설정 파일도 꺼 둔다")
+    void loadgenSwitch() throws IOException {
+        assertFalse(ServerConfig.from(Map.of(), Map.of()).ops().loadgenEnabled());
+        assertTrue(ServerConfig.from(Map.of(ServerConfig.OPS_LOADGEN_ENABLED, "true"), Map.of()).ops()
+                .loadgenEnabled());
+        assertTrue(ServerConfig.from(Map.of(), Map.of("APP_VISIBILITY_OPS_LOADGEN_ENABLED", "true")).ops()
+                .loadgenEnabled());
+        assertFalse(ServerConfig.from(Map.of(ServerConfig.OPS_LOADGEN_ENABLED, "false"), Map.of()).ops()
+                .loadgenEnabled());
+        assertFalse(ServerConfig.load(Optional.of(Path.of("config/server.properties")), Map.of()).ops()
+                .loadgenEnabled());
+        for (String wrong : List.of("ture", "TRUE", "1", "yes", "")) {
+            assertThrows(IllegalArgumentException.class,
+                    () -> ServerConfig.from(Map.of(ServerConfig.OPS_LOADGEN_ENABLED, wrong), Map.of()), wrong);
+        }
     }
 
     @Test

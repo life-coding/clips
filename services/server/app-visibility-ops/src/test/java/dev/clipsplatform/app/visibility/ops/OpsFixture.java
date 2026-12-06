@@ -70,11 +70,19 @@ final class OpsFixture {
                 + "\",\"window_seconds\":1,\"resources\":{\"process\":\"server\",\"runtime\":\"jvm\"}}";
     }
 
+    /** 부하 생성 경로를 켠(개발 설정) 설정. 위임 동작을 보는 테스트가 쓴다. */
     static OpsSettings settings(List<ScrapeTarget> targets, Duration scrapeTimeout, Optional<URI> loadgen) {
-        return new OpsSettings(targets, Duration.ofSeconds(1), scrapeTimeout, Duration.ofSeconds(5), 3, 2,
-                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgen, Duration.ofSeconds(2), Duration.ofSeconds(2));
+        return settings(targets, scrapeTimeout, true, loadgen);
     }
 
+    static OpsSettings settings(List<ScrapeTarget> targets, Duration scrapeTimeout, boolean loadgenEnabled,
+            Optional<URI> loadgen) {
+        return new OpsSettings(targets, Duration.ofSeconds(1), scrapeTimeout, Duration.ofSeconds(5), 3, 2,
+                Duration.ofSeconds(15), Duration.ofSeconds(10), loadgenEnabled, loadgen, Duration.ofSeconds(2),
+                Duration.ofSeconds(2));
+    }
+
+    /** 부하 생성 경로를 켠(개발 설정) API. */
     static OpsApi api(List<ScrapeTarget> targets, Optional<URI> loadgen) {
         return OpsApi.manual(settings(targets, Duration.ofMillis(800), loadgen), self(), Clock.systemUTC());
     }

@@ -35,8 +35,8 @@ PoC 콘솔의 모니터링·수신 설정·부하 생성 화면이 부르는 운
 | `GET /api/v1/ops/listeners` | ingest 지표의 `ingest.listeners[]`로 만든 목록. `status`는 ingest 수집 상태. 행마다 `process`·`instance` |
 | `GET /api/v1/ops/listeners/{id}` | 그 리스너. 없거나 id 규칙에 맞지 않으면 `404`. 같은 id가 여러 ingest에 있으면 `instance`로 고른다(생략하면 `400`) |
 | `POST /api/v1/ops/listeners`, `DELETE …/{id}` | ingest의 `/internal/listeners`로 위임 (아래 §3, S4) |
-| `GET /api/v1/ops/loadgen` | loggen `GET` 결과 그대로. 닿지 못하면 `200 {"state":"unavailable","error":…}` |
-| `PUT /api/v1/ops/loadgen` | loggen `PUT` 결과 그대로(오류 problem도 상태·본문 그대로). 닿지 못하면 `503 data.ops.loadgen-unavailable`. 본문이 JSON 객체가 아니면 `400` |
+| `GET /api/v1/ops/loadgen` | **개발 전용** — `OpsSettings.loadgenEnabled`가 꺼져 있으면(제품 기본값) 경로가 없다(`404`, IC-R20). 켜져 있으면 loggen `GET` 결과 그대로. 닿지 못하면 `200 {"state":"unavailable","error":…}` |
+| `PUT /api/v1/ops/loadgen` | 개발 전용(위와 같다). loggen `PUT` 결과 그대로(오류 problem도 상태·본문 그대로). 닿지 못하면 `503 data.ops.loadgen-unavailable`. 본문이 JSON 객체가 아니면 `400` |
 
 그 밖의 경로·메서드는 `404 common.not-found`다(405가 문제 유형 등록부에 없다 — 검색 API와 같다). 모든 응답에 `X-Request-Id`가 있다.
 
