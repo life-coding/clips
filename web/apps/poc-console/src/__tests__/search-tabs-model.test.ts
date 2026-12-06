@@ -178,15 +178,15 @@ describe('검색 링크 Ctrl+누르기', () => {
   it('다른 화면에서 Ctrl+누르면 탭을 뒤에 열고 화면을 옮기지 않는다', () => {
     const href = `#/search?${serializeState({ ...base, dsl: 'a = 1' })}`;
     const event = clickOn(href, { ctrlKey: true });
-    expect(interceptSearchLink(event, '/monitor')).toMatch(/뒤에 열었다/);
+    expect(interceptSearchLink(event, '/system/health')).toMatch(/뒤에 열었다/);
     expect(event.defaultPrevented).toBe(true);
     expect(loadTabs()?.tabs.some((entry) => entry.state.dsl === 'a = 1')).toBe(true);
   });
 
   it('보통 누르기·검색 화면 안·검색이 아닌 링크는 가로채지 않는다', () => {
     const href = `#/search?${serializeState(base)}`;
-    expect(interceptSearchLink(clickOn(href, {}), '/monitor')).toBeNull();
+    expect(interceptSearchLink(clickOn(href, {}), '/system/health')).toBeNull();
     expect(interceptSearchLink(clickOn(href, { ctrlKey: true }), '/search')).toBeNull();
-    expect(interceptSearchLink(clickOn('#/stats', { ctrlKey: true }), '/monitor')).toBeNull();
+    expect(interceptSearchLink(clickOn('#/analysis/stats', { ctrlKey: true }), '/system/health')).toBeNull();
   });
 });

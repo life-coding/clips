@@ -6,7 +6,6 @@
  */
 import type {
   ListenerListResponse,
-  LoadgenState,
   PipelineSnapshot,
   SearchResponse,
   StatsResponse,
@@ -235,21 +234,4 @@ export const LISTENERS: ListenerListResponse = {
       },
     },
   ],
-};
-
-export const LOADGEN_STOPPED: LoadgenState = { state: 'stopped' };
-
-export const LOADGEN_RUNNING: LoadgenState = {
-  state: 'running',
-  target_eps: 20_000,
-  actual_eps: 19_200,
-  modules: [{ module_id: 101, weight: 3 }],
-  target: { protocol: 'udp', host: '127.0.0.1', port: 514 },
-  generated_events_total: 192_000,
-  generated_bytes_total: 80_640_000,
-  send_errors_total: 0,
-  started_at: '2026-12-01T00:00:00Z',
-  elapsed_seconds: 10,
-  duration_seconds: 60,
-  error: null,
 };

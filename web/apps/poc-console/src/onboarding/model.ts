@@ -18,6 +18,7 @@ import {
   type ScalarValue,
 } from '@web/api-client';
 import type { StatusTone } from '@web/design-system';
+import { PATHS } from '@web/shell';
 
 /** 후보마다 브라우저가 들고 있는 최근 원본 수(docs/ui/log-onboarding.md §2.1). 화면을 떠나면 사라진다. */
 export const BUFFER_PER_CANDIDATE = 200;
@@ -196,7 +197,8 @@ export type OnboardingView =
   | { readonly kind: 'candidate'; readonly candidateId: string }
   | { readonly kind: 'logType'; readonly logTypeId: string };
 
-export const ONBOARDING_PATH = '/ingest/onboarding';
+/** System › Ingestion › Log types (J10). 옛 `/ingest/onboarding`은 shell이 이 경로로 돌린다. */
+export const ONBOARDING_PATH = PATHS.logTypes;
 
 export function readView(hash: string): OnboardingView {
   const at = hash.indexOf('?');

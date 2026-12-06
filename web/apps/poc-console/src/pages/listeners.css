@@ -1,0 +1,42 @@
+/*
+ * System 화면들(Listeners·Devices, J8 페이지 틀 · J10)의 행 동작과 플라이아웃 폼. 토큰은 design-system/tokens.css의 것만 쓴다.
+ */
+
+/* 표 행 끝: 상태 배지 + 동작 버튼. 행 높이를 늘리지 않게 줄인다. */
+.ingest-rowactions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ingest-rowactions .ds-button {
+  min-height: 22px;
+  padding: 0 8px;
+  font-size: var(--font-size-sm);
+}
+
+.ingest-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* 테스트 로그: 대상 리스너 한 줄 요약(바꿀 수 없는 값이라 입력 칸이 아니다). */
+.ingest-target {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+/* 장비 등록: 꺼진 "로그 전송 설정 적용"과 그 도움말. */
+.devices-configure {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.devices-problems {
+  margin: 0;
+  padding-left: var(--space-5);
+}

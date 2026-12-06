@@ -1,5 +1,5 @@
 /**
- * 화면 3. 통계 (`/stats`) — J1 산출물 §화면 3.
+ * Analysis › Statistics (`/analysis/stats`, J10. 옛 `/stats`) — J1 산출물 §화면 3.
  *
  * 설정(기간·조건 DSL·기준 필드·집계 종류·간격·limit)을 `AggregationSpec`으로 만들어 보낸다.
  * 집계 정의의 모양은 `spec/ir/aggregation.schema.json`이 소유한다 — 화면은 그 스키마가 받는

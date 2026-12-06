@@ -1,5 +1,5 @@
 /**
- * 화면 5. 수신 설정 › 로그 유형 등록 (`/ingest/onboarding`) — docs/ui/log-onboarding.md, 작업 J5.
+ * System › Ingestion › Log types (`/system/ingestion/log-types`, J10) — 로그 유형 등록. docs/ui/log-onboarding.md, 작업 J5.
  *
  * 한 경로 안에서 목록 ↔ 작업대가 바뀐다. 어느 쪽인지는 해시 질의(`?c=`, `?t=`, `?tab=`)가 정한다 —
  * 새로고침·링크 공유가 된다. 질의 값은 사용자가 고칠 수 있으므로 model.ts의 `readView`가 검증한다.

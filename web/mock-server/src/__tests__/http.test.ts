@@ -135,6 +135,32 @@ describe('리스너 (ops-metrics.yaml)', () => {
   });
 });
 
+describe('테스트 로그 보내기 (J10 초안, 명세 없음)', () => {
+  const post = (id: string, body: unknown) =>
+    fetch(`${base}/api/v1/ops/listeners/${id}/test-logs`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+
+  it('있는 리스너에 상한 안의 값이면 202와 예상 시간을 준다', async () => {
+    const list = (await (await fetch(`${base}/api/v1/ops/listeners`)).json()) as { listeners: { id: string }[] };
+    const id = list.listeners[0]?.id ?? '';
+    const response = await post(id, { count: 100, eps: 10, device_type: 'NGFW' });
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ listener_id: id, count: 100, eps: 10, estimated_seconds: 10, device_type: 'NGFW' });
+  });
+
+  it('상한(1,000건·100 EPS)을 넘거나 리스너가 없으면 거절한다', async () => {
+    const list = (await (await fetch(`${base}/api/v1/ops/listeners`)).json()) as { listeners: { id: string }[] };
+    const id = list.listeners[0]?.id ?? '';
+    expect((await post(id, { count: 1001, eps: 10 })).status).toBe(400);
+    expect((await post(id, { count: 10, eps: 101 })).status).toBe(400);
+    expect((await post(id, { count: 10, eps: 10, device_type: '<x>' })).status).toBe(400);
+    expect((await post('l-none-1-99', { count: 10, eps: 10 })).status).toBe(404);
+  });
+});
+
 describe('부하 생성 (ops-metrics.yaml)', () => {
   it('목표 EPS가 생성기 상한을 넘으면 503으로 알린다', async () => {
     const response = await fetch(`${base}/api/v1/ops/loadgen`, {

@@ -207,9 +207,9 @@ describe('매핑 편집', () => {
   });
 
   it('해시 상태를 검증하고 만든다', () => {
-    expect(readView('#/ingest/onboarding?c=cand-1')).toEqual({ kind: 'candidate', candidateId: 'cand-1' });
-    expect(readView('#/ingest/onboarding?c=<script>')).toEqual({ kind: 'list', tab: 'candidates' });
-    expect(viewHref({ kind: 'logType', logTypeId: 'custom-a' })).toBe('#/ingest/onboarding?t=custom-a');
+    expect(readView('#/system/ingestion/log-types?c=cand-1')).toEqual({ kind: 'candidate', candidateId: 'cand-1' });
+    expect(readView('#/system/ingestion/log-types?c=<script>')).toEqual({ kind: 'list', tab: 'candidates' });
+    expect(viewHref({ kind: 'logType', logTypeId: 'custom-a' })).toBe('#/system/ingestion/log-types?t=custom-a');
   });
 });
 
@@ -217,7 +217,7 @@ describe('매핑 편집', () => {
 
 describe('목록', () => {
   it('미등록 후보를 카운터와 함께 보이고 매핑 만들기로 간다', async () => {
-    globalThis.location.hash = '#/ingest/onboarding';
+    globalThis.location.hash = '#/system/ingestion/log-types';
     mockApi({
       'GET /api/v1/ingest/candidates': {
         body: {
@@ -237,7 +237,7 @@ describe('목록', () => {
     render(<OnboardingPage />);
     await waitFor(() => expect(screen.getByText('CEF:0|Examplenet|EdgeWall|7.2')).toBeTruthy());
     expect(screen.getAllByText('182,340').length).toBeGreaterThan(0);
-    expect(screen.getByText('매핑 만들기').getAttribute('href')).toBe('#/ingest/onboarding?c=cand-1');
+    expect(screen.getByText('매핑 만들기').getAttribute('href')).toBe('#/system/ingestion/log-types?c=cand-1');
     // 설명은 본문 문단이 아니라 도움말 아이콘에만 있다.
     expect(screen.getAllByRole('button', { name: / 도움말$/ }).length).toBeGreaterThan(0);
   });
@@ -245,7 +245,7 @@ describe('목록', () => {
 
 describe('후보 작업대', () => {
   it('스트림 → 샘플 → 제안(낮은 확신도 강조) → 편집 → 미리보기 → 저장 → 적용', async () => {
-    globalThis.location.hash = '#/ingest/onboarding?c=cand-1';
+    globalThis.location.hash = '#/system/ingestion/log-types?c=cand-1';
     let saved: { mapping: MappingDocument; samples: LogSample[] } | null = null;
     const calls = mockApi({
       'GET /api/v1/ingest/ocsf/classes': { body: CATALOG },
@@ -354,7 +354,7 @@ describe('후보 작업대', () => {
   });
 
   it('떠나면 스트림을 닫는다', () => {
-    globalThis.location.hash = '#/ingest/onboarding?c=cand-1';
+    globalThis.location.hash = '#/system/ingestion/log-types?c=cand-1';
     mockApi({
       'GET /api/v1/ingest/ocsf/classes': { body: CATALOG },
       'GET /api/v1/ingest/candidates/cand-1': { status: 404, body: { type: 'urn:problem:common.not-found', title: '리소스가 없다', status: 404 } },
@@ -368,7 +368,7 @@ describe('후보 작업대', () => {
 
 describe('저장 충돌', () => {
   it('409면 다시 불러오기를 보인다', async () => {
-    globalThis.location.hash = '#/ingest/onboarding?t=custom-edgewall';
+    globalThis.location.hash = '#/system/ingestion/log-types?t=custom-edgewall';
     const detail: LogTypeDetail = {
       log_type: {
         id: 'custom-edgewall', display_name: 'EdgeWall', origin: 'custom', module_id: null, source: MAPPING.source,

@@ -154,6 +154,26 @@ export class MockState {
     if (record && (owner === undefined || record.instance === owner)) this.listeners.delete(id);
   }
 
+  /**
+   * 테스트 로그 보내기(J10 결정 2a, **명세 없는 초안** — docs/plan/tasks/J10.md 남은 문제 1).
+   *
+   * 대상은 경로의 리스너 하나다. 호스트·포트를 받지 않는다 — 콘솔에서 아무 곳으로나 보내는 길을 만들지 않는다.
+   * 상한(1,000건·100 EPS)은 화면도 막지만 서버 쪽이 다시 막아야 한다(coding-rules §3.3). 목은 받기만 하고 실제로 보내지 않는다.
+   *
+   * @throws HttpProblem 리스너가 없으면 `404`, 본문이 상한·형식을 벗어나면 `400`.
+   */
+  sendTestLogs(id: string, body: unknown, nowMs: number, instance?: string): TestLogsAccepted {
+    this.getListener(id, nowMs, instance);
+    const parsed = readTestLogsRequest(body);
+    return {
+      listener_id: id,
+      count: parsed.count,
+      eps: parsed.eps,
+      estimated_seconds: Math.ceil(parsed.count / parsed.eps),
+      ...(parsed.device_type === undefined ? {} : { device_type: parsed.device_type }),
+    };
+  }
+
   private addListenerInternal(
     spec: ListenerSpec,
     nowMs: number,
@@ -430,4 +450,45 @@ function readTarget(raw: unknown): LoadgenTarget {
     throw badRequest('target.port는 1~65535의 정수다.');
   }
   return { protocol, host, port };
+}
+
+// --- 테스트 로그 보내기 (J10 초안, 명세 없음) -----------------------------------
+
+/** 한 번에 보낼 수 있는 최대 건수. 사용자 결정(2026-12-06): 자기 리스너로만, 최대 1,000건. */
+export const TEST_LOGS_MAX_COUNT = 1000;
+/** 최대 속도(EPS). 사용자 결정(2026-12-06): 100 EPS 이하 — 시험이지 부하가 아니다. */
+export const TEST_LOGS_MAX_EPS = 100;
+/** 장비 유형 이름 상한. 사전 이름(A8)은 짧다. 긴 값은 입력 실수거나 공격이다. */
+const TEST_LOGS_DEVICE_TYPE_MAX = 32;
+
+export interface TestLogsRequest {
+  readonly count: number;
+  readonly eps: number;
+  readonly device_type?: string;
+}
+
+export interface TestLogsAccepted extends TestLogsRequest {
+  readonly listener_id: string;
+  readonly estimated_seconds: number;
+}
+
+function readTestLogsRequest(body: unknown): TestLogsRequest {
+  if (typeof body !== 'object' || body === null || Array.isArray(body)) throw badRequest('본문은 객체여야 한다.');
+  const record = body as Record<string, unknown>;
+  const count = record['count'];
+  const eps = record['eps'];
+  const deviceType = record['device_type'];
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > TEST_LOGS_MAX_COUNT) {
+    throw badRequest(`count는 1~${TEST_LOGS_MAX_COUNT} 정수다.`);
+  }
+  if (typeof eps !== 'number' || !Number.isInteger(eps) || eps < 1 || eps > TEST_LOGS_MAX_EPS) {
+    throw badRequest(`eps는 1~${TEST_LOGS_MAX_EPS} 정수다.`);
+  }
+  if (deviceType !== undefined) {
+    if (typeof deviceType !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(deviceType) || deviceType.length > TEST_LOGS_DEVICE_TYPE_MAX) {
+      throw badRequest('device_type은 장비 유형 이름(대문자·숫자·밑줄)이다.');
+    }
+    return { count, eps, device_type: deviceType };
+  }
+  return { count, eps };
 }
