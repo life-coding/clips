@@ -60,6 +60,13 @@ public final class SchemaFieldRegistry implements FieldRegistry {
      */
     private static final Set<String> HIDDEN_FIELDS = Set.of("tenant_id");
 
+    /**
+     * 카테고리 없는 레코드의 {@code category} 값(lead 결정 2026-12-07, 작업 F10). 파싱하지 않은 원문 — 미등록 장비,
+     * 로그 유형 없는 장비, 파싱 실패({@code module_id} 0) — 은 스키마 카테고리가 없지만 저장·검색된다. 저장소는 이 값으로
+     * 원문 테이블을 고른다(ClickHouse {@code log_raw}). 이 카테고리의 필드는 공통 필드뿐이다(원문 행은 대개 비어 있다).
+     */
+    public static final String RAW_CATEGORY = "raw";
+
     private final Map<String, FieldDefinition> byName;
     private final List<FieldDefinition> ordered;
     private final Optional<Integer> schemaVersion;
@@ -104,6 +111,7 @@ public final class SchemaFieldRegistry implements FieldRegistry {
         for (FieldDefinition field : fields) {
             knownCategories.addAll(field.categories());
         }
+        knownCategories.add(RAW_CATEGORY);
         this.categories = Collections.unmodifiableSet(knownCategories);
         this.mappedModules = Collections.unmodifiableMap(mapped);
     }

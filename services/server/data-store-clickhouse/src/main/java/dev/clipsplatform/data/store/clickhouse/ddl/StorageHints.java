@@ -82,6 +82,8 @@ public final class StorageHints {
         for (String category : categories) {
             retention.put(category, days(p, "retention_days." + category));
         }
+        // 원문 테이블(카테고리 없는 레코드, F10)의 보관 기간. 카테고리 목록에는 넣지 않는다 — 스키마 카테고리가 아니다.
+        retention.put(StorageLayout.RAW_CATEGORY, days(p, "retention_days." + StorageLayout.RAW_CATEGORY));
         retentionDays = java.util.Collections.unmodifiableMap(retention);
         lowCardinality = java.util.Collections.unmodifiableSet(new TreeSet<>(names(p, "low_cardinality", true)));
         bloomFilter = List.copyOf(names(p, "index.bloom_filter", true));
@@ -201,7 +203,8 @@ public final class StorageHints {
     // 오타 난 키가 조용히 무시되면 인덱스·롤업이 빠진 DDL이 "성공"한다. 모르는 키는 거절한다.
     private static void rejectUnknownKeys(Properties p) {
         Set<String> known = new TreeSet<>(List.of("table.category_field", "table.categories", "low_cardinality",
-                "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names"));
+                "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names",
+                "retention_days." + StorageLayout.RAW_CATEGORY));
         for (String category : list(p, "table.categories", true)) {
             known.add("retention_days." + category);
         }

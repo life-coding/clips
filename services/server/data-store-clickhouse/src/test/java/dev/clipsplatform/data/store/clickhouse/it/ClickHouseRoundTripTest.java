@@ -138,7 +138,7 @@ class ClickHouseRoundTripTest {
         TreeMap<Integer, Object> wrongType = new TreeMap<>(base.values());
         wrongType.put(dev.clipsplatform.data.schema.FieldIds.SEVERITY, "high");
         List<TestRecords.Rec> bad = List.of(
-                new TestRecords.Rec(900_001, base.eventMicros(), base.recvMicros(), 0, 0, 1, 1, 999_999,
+                new TestRecords.Rec(900_001, base.eventMicros(), base.recvMicros(), 0, 0, 1, 1, 999_999_999,
                         new TreeMap<>(), new byte[0]),
                 new TestRecords.Rec(900_002, base.eventMicros(), base.recvMicros(), 0, 0, 1, 1, base.module(),
                         wrongType, new byte[0]),

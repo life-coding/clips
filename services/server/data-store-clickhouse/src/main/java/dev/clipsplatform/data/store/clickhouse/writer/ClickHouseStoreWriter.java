@@ -77,6 +77,8 @@ public final class ClickHouseStoreWriter implements StoreWriter {
     /** module_id → 인코더. 모듈 10개라 선형 탐색이 해시보다 싸고 박싱이 없다. */
     private final int[] moduleIds;
     private final TableEncoder[] moduleEncoders;
+    /** 원문 테이블의 인코더(module_id 0). 배치에 원문 테이블이 없으면 null. */
+    private final TableEncoder rawEncoder;
     private final List<RejectedRecord> rejected = new ArrayList<>();
 
     /** 재시작 확인 결과. 오름차순. 비었으면 확인할 것이 없다. */
@@ -104,6 +106,7 @@ public final class ClickHouseStoreWriter implements StoreWriter {
             encoders.add(encoder);
             byCategory.put(table.category(), encoder);
         }
+        rawEncoder = byCategory.get(StorageLayout.RAW_CATEGORY);
         moduleIds = new int[Modules.MODULES.size()];
         moduleEncoders = new TableEncoder[Modules.MODULES.size()];
         for (int i = 0; i < Modules.MODULES.size(); i++) {
@@ -320,7 +323,9 @@ public final class ClickHouseStoreWriter implements StoreWriter {
                 return moduleEncoders[i];
             }
         }
-        return null;
+        // module_id 0 = 카테고리 없는 레코드(파싱하지 않은 원문: 미등록 장비, 로그 유형 없는 장비, 파싱 실패). 원문 테이블에
+        // 넣는다(F10). 모르는 모듈(실행 중 등록한 사용자 모듈 등)은 장비 칸이 있어 원문 테이블에 맞지 않는다 — 거절한다.
+        return moduleId == 0 ? rawEncoder : null;
     }
 
     private boolean isExisting(long offset) {
