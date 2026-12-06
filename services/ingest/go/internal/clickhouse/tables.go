@@ -146,32 +146,9 @@ func buildLayouts(tables map[string]*table) (map[uint32]*moduleLayout, error) {
 		if !ok {
 			continue
 		}
-		cols := schemagen.ModuleColumns[m.ID]
-		if len(cols) == 0 {
-			return nil, fmt.Errorf("모듈 %s의 칸 표가 없다", m.Key)
-		}
-		lo, hi := uint32(cols[0].FieldID), uint32(cols[0].FieldID)
-		for _, c := range cols {
-			for _, id := range []uint32{uint32(c.FieldID), uint32(c.RawFieldID)} {
-				lo, hi = min(lo, id), max(hi, id)
-			}
-		}
-		if hi-lo > 1<<16 {
-			return nil, fmt.Errorf("모듈 %s의 field_id 범위가 너무 넓다(%d~%d)", m.Key, lo, hi)
-		}
-		l := &moduleLayout{table: t, base: lo, devices: make([]deviceColumn, hi-lo+1)}
-		for _, c := range cols {
-			key := foldNone
-			// 매핑된 칸은 장비 고유 이름으로 질의되지 않는다(공통 필드로 옮겨진다). 비교 키를 두지 않는다(F9와 같다).
-			if !c.Mapped && (c.Type == schemagen.TypeString || c.Type == schemagen.TypeCountry || c.Type == schemagen.TypeStringList) {
-				k, err := foldFor(c.Collation, c.Normalize, c.Type == schemagen.TypeCountry)
-				if err != nil {
-					return nil, fmt.Errorf("모듈 %s 칸 %s: %w", m.Key, c.QueryName, err)
-				}
-				key = k
-			}
-			l.devices[uint32(c.FieldID)-lo] = deviceColumn{name: []byte(c.QueryName), key: key}
-			l.devices[uint32(c.RawFieldID)-lo] = deviceColumn{name: []byte(c.QueryName), raw: true}
+		l, err := newModuleLayout(t, m.Key, schemagen.ModuleColumns[m.ID])
+		if err != nil {
+			return nil, err
 		}
 		out[uint32(m.ID)] = l
 	}
@@ -182,4 +159,36 @@ func buildLayouts(tables map[string]*table) (map[uint32]*moduleLayout, error) {
 		out[0] = &moduleLayout{table: raw}
 	}
 	return out, nil
+}
+
+// newModuleLayout은 모듈 하나의 칸 표로 저장 정보를 만든다. 빌드 표의 모듈과 실행 중 등록한 사용자 모듈(ModuleSource)이
+// 같은 규칙을 쓴다 — 장비 고유 필드의 Map 이름·비교 키가 모듈 출처에 따라 달라지지 않게.
+func newModuleLayout(t *table, key string, cols []schemagen.Column) (*moduleLayout, error) {
+	if len(cols) == 0 {
+		return nil, fmt.Errorf("모듈 %s의 칸 표가 없다", key)
+	}
+	lo, hi := uint32(cols[0].FieldID), uint32(cols[0].FieldID)
+	for _, c := range cols {
+		for _, id := range []uint32{uint32(c.FieldID), uint32(c.RawFieldID)} {
+			lo, hi = min(lo, id), max(hi, id)
+		}
+	}
+	if hi-lo > 1<<16 {
+		return nil, fmt.Errorf("모듈 %s의 field_id 범위가 너무 넓다(%d~%d)", key, lo, hi)
+	}
+	l := &moduleLayout{table: t, base: lo, devices: make([]deviceColumn, hi-lo+1)}
+	for _, c := range cols {
+		k := foldNone
+		// 매핑된 칸은 장비 고유 이름으로 질의되지 않는다(공통 필드로 옮겨진다). 비교 키를 두지 않는다(F9와 같다).
+		if !c.Mapped && (c.Type == schemagen.TypeString || c.Type == schemagen.TypeCountry || c.Type == schemagen.TypeStringList) {
+			f, err := foldFor(c.Collation, c.Normalize, c.Type == schemagen.TypeCountry)
+			if err != nil {
+				return nil, fmt.Errorf("모듈 %s 칸 %s: %w", key, c.QueryName, err)
+			}
+			k = f
+		}
+		l.devices[uint32(c.FieldID)-lo] = deviceColumn{name: []byte(c.QueryName), key: k}
+		l.devices[uint32(c.RawFieldID)-lo] = deviceColumn{name: []byte(c.QueryName), raw: true}
+	}
+	return l, nil
 }
