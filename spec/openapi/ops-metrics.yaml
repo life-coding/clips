@@ -1396,6 +1396,45 @@ components:
           $ref: '#/components/schemas/Count'
         quarantined_bytes:
           $ref: '#/components/schemas/Bytes'
+        format:
+          description: |
+            (H13) 본문 형식 추정. ingest가 **후보가 생길 때 첫 줄 하나로 한 번** 정한다 — 줄마다 감지하지 않는다(데이터 경로 규칙).
+            규칙은 log-onboarding.yaml `MappingSuggestion.detected_format`과 같다. 생략하면 server는 `unknown`으로 본다.
+          $ref: 'log-onboarding.yaml#/components/schemas/LogFormat'
+        format_confidence:
+          description: (H13) `format`의 확신도. 생략하면 0.
+          type: number
+          minimum: 0
+          maximum: 1
+        signature:
+          description: |
+            (H13) 첫 줄의 헤더 패턴(log-onboarding.yaml `Candidate.signature`와 같은 규칙). 원본에서 온 값이라 **적대적 입력**이다.
+          type: string
+          maxLength: 256
+        senders:
+          description: |
+            (H13) 송신지와 건수, 많이 보낸 순으로 최대 16개. server는 ingest 여럿의 것을 IP로 더해 다시 고른다.
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/CandidateSender'
+        sender_count:
+          description: |
+            (H13) 송신지 수. ingest는 후보 하나에 송신지를 **최대 1,024개까지만** 기억한다(상한에 닿으면 그 뒤 새 송신지는 세지 않는다).
+            server는 ingest들의 값을 더한다 — 같은 IP가 두 ingest에 있으면 두 번 세므로 근사값이다.
+          $ref: '#/components/schemas/Count'
+
+    CandidateSender:
+      title: 후보의 송신지 하나 (H13)
+      type: object
+      additionalProperties: false
+      required: [ip, events_total]
+      properties:
+        ip:
+          type: string
+          maxLength: 45
+        events_total:
+          $ref: '#/components/schemas/Count'
 
     QuarantineUsage:
       title: 격리 보관 사용량 (S5)
