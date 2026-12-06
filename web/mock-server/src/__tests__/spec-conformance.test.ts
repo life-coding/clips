@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest';
 import { buildSpecValidators, type SpecFile } from '../spec-schemas.ts';
 import { MockState } from '../state.ts';
+import { APPLY_DELAY_MS } from '../registry.ts';
 import { runSearch, runStats } from '../query.ts';
 import { IR_EXAMPLES } from '@web/api-client';
 import { dictionary } from '../catalog.ts';
@@ -289,24 +290,56 @@ describe('파이프라인 스냅샷 (ops-metrics.yaml PipelineSnapshot)', () => 
 });
 
 describe('리스너와 부하 생성 (ops-metrics.yaml)', () => {
-  it('목록·추가·중지가 명세를 지킨다', () => {
+  it('추가는 저장하고 pending, ingest가 적용하면 listening이다 (S5)', () => {
     const state = new MockState(undefined, NOW_MS);
     for (const listener of state.listListeners(NOW_MS)) {
       check('ops-metrics.yaml', 'Listener', listener);
+      expect(listener.status).toBe('listening');
     }
+    const before = state.revision.current;
     const created = state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS);
     check('ops-metrics.yaml', 'Listener', created);
-    expect(created.status).toBe('listening');
+    expect(created.id).toBe('tcp-1514');
+    expect(created.status).toBe('pending');
+    expect(created.revision).toBe(before + 1);
+    expect(state.getListener(created.id, NOW_MS + APPLY_DELAY_MS).status).toBe('listening');
 
-    // 같은 protocol·port는 409다.
-    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS)).toThrowError(
-      /이미 리스너가 있다/,
-    );
+    // 같은 protocol·port는 409, S5에서 뺀 device_type 칸은 400이다.
+    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS)).toThrowError(/이미 리스너가 있다/);
+    expect(() => state.createListener({ protocol: 'udp', port: 5514, device_type: 'NGFW' }, NOW_MS)).toThrowError(/모르는 칸/);
+    expect(() => state.createListener({ protocol: 'tls', port: 6514 }, NOW_MS)).toThrowError(/tls_profile/);
+  });
 
-    // 중지는 멱등이다.
-    state.deleteListener(created.id);
-    state.deleteListener(created.id);
-    expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(false);
+  it('수정(PUT)으로 중지하고, 삭제는 멱등이다', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const later = NOW_MS + APPLY_DELAY_MS;
+    const stopped = state.updateListener('udp-514', { protocol: 'udp', port: 514, enabled: false }, NOW_MS);
+    check('ops-metrics.yaml', 'Listener', stopped);
+    expect(stopped.status).toBe('pending');
+    expect(state.getListener('udp-514', later).status).toBe('stopped');
+    expect(() => state.updateListener('none', { protocol: 'udp', port: 9 }, NOW_MS)).toThrowError(/없다/);
+    // 다른 리스너의 포트로 바꾸면 409다.
+    expect(() => state.updateListener('udp-514', { protocol: 'tcp', port: 601 }, NOW_MS)).toThrowError(/이미 리스너가 있다/);
+    state.deleteListener('udp-514', later);
+    state.deleteListener('udp-514', later);
+    expect(state.listListeners(later).some((l) => l.id === 'udp-514')).toBe(false);
+  });
+
+  it('테스트 로그: 상한·프로토콜·상태·동시 실행을 server가 막는다 (IC-R16)', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const accepted = state.sendTestLogs('udp-514', { count: 20, eps: 10, device_type_code: 1 }, NOW_MS);
+    check('ops-metrics.yaml', 'TestLogsAccepted', accepted);
+    expect(accepted.estimated_seconds).toBe(2);
+    expect(() => state.sendTestLogs('udp-514', { count: 1, eps: 1 }, NOW_MS + 1000)).toThrowError(/보내는 중/);
+    expect(state.sendTestLogs('udp-514', {}, NOW_MS + 2000).count).toBe(100);
+    expect(() => state.sendTestLogs('tcp-601', { count: 1001, eps: 1 }, NOW_MS)).toThrowError(/count/);
+    expect(() => state.sendTestLogs('tcp-601', { count: 1, eps: 101 }, NOW_MS)).toThrowError(/eps/);
+    expect(() => state.sendTestLogs('http-8081', { count: 1, eps: 1 }, NOW_MS)).toThrowError(/udp·tcp만/);
+    expect(() => state.sendTestLogs('tcp-601', { count: 1, eps: 1, device_type_code: 999 }, NOW_MS)).toThrowError(/모르는 장비 유형/);
+    expect(() => state.sendTestLogs('nope', { count: 1, eps: 1 }, NOW_MS)).toThrowError(/없다/);
+    // server 호스트에서 보냈으니 미등록 출발지로 잡힌다.
+    const sources = state.registry.unregistered(new URLSearchParams(), NOW_MS + 2000).sources;
+    expect(sources.some((source) => source.source_ip === '127.0.0.1' && source.listener_id === 'udp-514')).toBe(true);
   });
 
   it('UDP가 아닌 리스너의 udp_dropped_total은 null이다 (해당 없음)', () => {
@@ -404,21 +437,98 @@ describe('운영 스냅샷이 스키마 사전·S4 형식을 따른다 (J3)', ()
     expect(owners).toEqual(new Set(['go', 'java']));
   });
 
-  it('ingest가 둘이면 리스너 추가에 instance가 필요하고, 모르는 이름은 400이다', () => {
+  it('ingest가 둘이면 리스너는 target_instance로 고르고, 모르는 이름은 422다 (S5)', () => {
     const state = new MockState({ processStatusOverrides: {}, ingestInstances: ['go', 'java'] }, NOW_MS);
-    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS)).toThrowError(/instance/);
-    expect(() => state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS, 'rust')).toThrowError(
-      /수집하지 않는 instance/,
+    expect(() => state.createListener({ protocol: 'tcp', port: 1514, target_instance: 'rust' }, NOW_MS)).toThrowError(
+      /수집하지 않는 ingest instance/,
     );
-    const created = state.createListener({ protocol: 'tcp', port: 1514 }, NOW_MS, 'java');
+    const created = state.createListener({ protocol: 'tcp', port: 1514, target_instance: 'java' }, NOW_MS);
     check('ops-metrics.yaml', 'Listener', created);
-    expect(created.instance).toBe('java');
+    expect(created.instances?.map((entry) => entry.instance)).toEqual(['java']);
+    // target_instance가 없으면 모든 ingest가 연다.
+    const everywhere = state.getListener('udp-514', NOW_MS);
+    expect(everywhere.instances?.map((entry) => entry.instance)).toEqual(['go', 'java']);
+  });
+});
 
-    // 다른 instance로는 지워지지 않는다. 같은 id가 다른 ingest에 있을 수 있으므로 섞지 않는다.
-    state.deleteListener(created.id, 'go');
-    expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(true);
-    state.deleteListener(created.id, 'java');
-    expect(state.listListeners(NOW_MS).some((l) => l.id === created.id)).toBe(false);
+describe('장비 대장 (device-registry.yaml, S5)', () => {
+  const later = NOW_MS + 1000;
+
+  it('목록·단건·수신 상태·미등록·장비 유형이 명세를 지킨다', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const list = state.registry.list(new URLSearchParams());
+    check('device-registry.yaml', 'DeviceListResponse', list);
+    expect(list.devices.map((device) => device.name)).toEqual(['branch-fw-07', 'dc-ddos-01', 'hq-fw-01', 'hq-ips-01']);
+    check('device-registry.yaml', 'Device', state.registry.get(1));
+    const status = state.registry.status(new URLSearchParams(), NOW_MS);
+    check('device-registry.yaml', 'DeviceStatusListResponse', status);
+    expect(status.devices.map((row) => row.state)).toEqual(['receiving', 'receiving', 'stale', 'never']);
+    check('device-registry.yaml', 'UnregisteredListResponse', state.registry.unregistered(new URLSearchParams(), NOW_MS));
+    const types = state.registry.deviceTypes(new URLSearchParams());
+    check('device-registry.yaml', 'DeviceTypeListResponse', types);
+    expect(types.device_types.find((type) => type.name === 'NGFW')?.default_log_type_id).toBe('xtg-syslog-csv-v1');
+  });
+
+  it('등록은 리비전을 올리고, 그 출발지가 미등록에서 빠지며, 수정·삭제·토큰이 명세를 지킨다', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const revision = state.revision.current;
+    const created = state.registry.create(
+      { name: 'relay-dev', device_type_code: 5, ident_mode: 'hostname_first', match: { hostnames: ['RELAY-01'], allowed_sources: ['192.168.40.0/24'] } },
+      NOW_MS,
+    );
+    check('device-registry.yaml', 'Device', created);
+    expect(created.revision).toBe(revision + 1);
+    expect(created.effective_log_type_id).toBe('aips-leef2-v1');
+    const sources = state.registry.unregistered(new URLSearchParams(), later).sources.map((source) => source.source_ip);
+    expect(sources).not.toContain('192.168.40.7');
+
+    const issued = state.registry.issueToken(created.id, { label: '2026-12' }, later);
+    check('device-registry.yaml', 'IssuedDeviceToken', issued);
+    const read = state.registry.get(created.id);
+    expect(JSON.stringify(read)).not.toContain(issued.token);
+    expect(read.tokens.map((token) => token.id)).toEqual([issued.id]);
+    state.registry.issueToken(created.id, undefined, later);
+    expect(() => state.registry.issueToken(created.id, undefined, later)).toThrowError(/토큰은 2개까지/);
+
+    const updated = state.registry.update(created.id, { name: 'relay-dev', device_type_code: 5, match: { source_ips: ['192.168.40.7'] }, timezone: 'Asia/Seoul' }, later);
+    check('device-registry.yaml', 'Device', updated);
+    expect(updated.ident_mode).toBe('ip');
+
+    state.registry.remove(created.id, later);
+    const removed = state.registry.get(created.id);
+    check('device-registry.yaml', 'Device', removed);
+    expect(removed.deleted_at).not.toBeNull();
+    expect(removed.tokens).toEqual([]);
+    expect(() => state.registry.update(created.id, { name: 'x', device_type_code: 1 }, later)).toThrowError(/삭제/);
+    // 키·이름이 풀려 같은 값으로 다시 등록할 수 있다.
+    check('device-registry.yaml', 'Device', state.registry.create({ name: 'relay-dev', device_type_code: 5, match: { source_ips: ['192.168.40.7'] } }, later));
+  });
+
+  it('검사 규칙: 이름·키 중복, 키 상한, 모르는 참조, 모양', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const create = (body: unknown) => () => state.registry.create(body, NOW_MS);
+    expect(create({ name: 'hq-fw-01', device_type_code: 1 })).toThrowError(/같은 이름/);
+    expect(create({ name: 'a', device_type_code: 1, match: { source_ips: ['10.10.0.21'] } })).toThrowError(/다른 장비가 가진/);
+    expect(create({ name: 'b', device_type_code: 1, match: { source_ips: Array.from({ length: 20 }, (_, i) => `10.99.0.${i}`), allowed_sources: Array.from({ length: 13 }, (_, i) => `10.98.${i}.0/24`) } })).toThrowError(/32개/);
+    expect(create({ name: 'c', device_type_code: 2 })).toThrowError(/모르는 참조/);
+    expect(create({ name: 'd', device_type_code: 1, timezone: 'Mars/Base' })).toThrowError(/모르는 참조/);
+    expect(create({ name: 'e', device_type_code: 1, log_type_id: 'no-such' })).toThrowError(/모르는 참조/);
+    expect(create({ name: 'f', device_type_code: 1, listener_id: 'udp-514' })).toThrowError(/DeviceSpec과 다르다/);
+    expect(create({ name: '   ', device_type_code: 1 })).toThrowError(/DeviceSpec과 다르다/);
+  });
+
+  it('설정 리비전: 바꾸면 applying, 적용 지연 뒤 in_sync (ingest-config.yaml ConfigRevisionStatus)', () => {
+    const state = new MockState(undefined, NOW_MS);
+    const before = state.configRevision(NOW_MS);
+    check('ingest-config.yaml', 'ConfigRevisionStatus', before);
+    expect(before.ingests[0]?.state).toBe('in_sync');
+    state.registry.create({ name: 'new', device_type_code: 1 }, NOW_MS);
+    expect(state.configRevision(NOW_MS).ingests[0]?.state).toBe('applying');
+    expect(state.configRevision(NOW_MS + APPLY_DELAY_MS).ingests[0]?.state).toBe('in_sync');
+    const snapshot = state.tickAndSnapshot(NOW_MS);
+    check('ops-metrics.yaml', 'PipelineSnapshot', snapshot);
+    expect(snapshot.config?.server_revision).toBe(state.revision.current);
+    expect(snapshot.databases?.map((db) => db.kind)).toEqual(['postgresql', 'clickhouse']);
   });
 });
 

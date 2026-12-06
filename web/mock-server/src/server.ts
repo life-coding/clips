@@ -1,5 +1,5 @@
 /**
- * 명세 기반 목 서버 (`spec/openapi/data-query.yaml`, `ops-metrics.yaml`).
+ * 명세 기반 목 서버 (`spec/openapi/data-query.yaml`, `ops-metrics.yaml`, `log-onboarding.yaml`, S5의 `device-registry.yaml`·`ingest-config.yaml`).
  *
  * 왜 Prism 같은 범용 목 도구를 쓰지 않았는지는 web/README.md에 적었다. 요약하면
  * 이 콘솔이 필요한 것은 **상태를 가진 목**이다: SSE 1초 주기, 커서 페이징의 연속성,
@@ -423,8 +423,11 @@ function startUnmatchedSse(response: ServerResponse, store: OnboardingStore, url
 }
 
 export function createMockServer(options: MockServerOptions): Server {
-  const state = new MockState(options.scenario);
-  const onboarding = new OnboardingStore();
+  // 로그 유형 적용도 장비·리스너와 같은 전역 리비전을 올린다(IC-D11). 두 상태가 서로를 알아야 해서 늦게 묶는다.
+  let state: MockState | null = null;
+  const onboarding = new OnboardingStore(Date.now, () => state?.revision.bump(Date.now()));
+  state = new MockState(options.scenario, Date.now(), (id) => onboarding.hasLogType(id));
+  const ready = state;
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -444,7 +447,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, state, onboarding, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -541,31 +544,98 @@ async function handle(
     return;
   }
   if (path === '/api/v1/ops/listeners' && method === 'POST') {
-    const created = state.createListener(await readBody(request), nowMs, instanceParam(url));
+    const created = state.createListener(await readBody(request), nowMs);
     response.setHeader('Location', `/api/v1/ops/listeners/${created.id}`);
     sendJson(response, 201, created, requestId);
     return;
   }
-  // J10 초안(명세 없음): 리스너 하나로 테스트 로그를 보낸다. docs/plan/tasks/J10.md 남은 문제 1.
+  // S5(IC-R16): 리스너 하나로 테스트 로그를 보낸다. 보낼 곳은 저장된 리스너에서 정한다.
   const testLogsMatch = /^\/api\/v1\/ops\/listeners\/([^/]+)\/test-logs$/.exec(path);
   if (testLogsMatch && method === 'POST') {
     const listenerId = decodeURIComponent(testLogsMatch[1] ?? '');
-    sendJson(response, 202, state.sendTestLogs(listenerId, await readBody(request), nowMs, instanceParam(url)), requestId);
+    sendJson(response, 202, state.sendTestLogs(listenerId, await readBody(request), nowMs), requestId);
     return;
   }
   const listenerMatch = /^\/api\/v1\/ops\/listeners\/([^/]+)$/.exec(path);
   if (listenerMatch) {
     const listenerId = decodeURIComponent(listenerMatch[1] ?? '');
     if (method === 'GET') {
-      sendJson(response, 200, state.getListener(listenerId, nowMs, instanceParam(url)), requestId);
+      sendJson(response, 200, state.getListener(listenerId, nowMs), requestId);
+      return;
+    }
+    if (method === 'PUT') {
+      sendJson(response, 200, state.updateListener(listenerId, await readBody(request), nowMs), requestId);
       return;
     }
     if (method === 'DELETE') {
-      state.deleteListener(listenerId, instanceParam(url));
-      response.writeHead(204, { 'X-Request-Id': requestId });
-      response.end();
+      state.deleteListener(listenerId, nowMs);
+      sendEmpty(response, requestId);
       return;
     }
+  }
+
+  // --- 장비 대장 (device-registry.yaml, S5) ---
+  if (path === '/api/v1/devices' && method === 'GET') {
+    sendJson(response, 200, state.registry.list(url.searchParams), requestId);
+    return;
+  }
+  if (path === '/api/v1/devices' && method === 'POST') {
+    const created = state.registry.create(await readBody(request), nowMs);
+    response.setHeader('Location', `/api/v1/devices/${created.id}`);
+    sendJson(response, 201, created, requestId);
+    return;
+  }
+  if (path === '/api/v1/devices/unregistered' && method === 'GET') {
+    sendJson(response, 200, state.registry.unregistered(url.searchParams, nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/devices/status' && method === 'GET') {
+    sendJson(response, 200, state.registry.status(url.searchParams, nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/device-types' && method === 'GET') {
+    sendJson(response, 200, state.registry.deviceTypes(url.searchParams), requestId);
+    return;
+  }
+  const tokenMatch = /^\/api\/v1\/devices\/([^/]+)\/tokens(?:\/([^/]+))?$/.exec(path);
+  if (tokenMatch) {
+    const deviceId = readDeviceId(tokenMatch[1]);
+    if (tokenMatch[2] === undefined && method === 'POST') {
+      const issued = state.registry.issueToken(deviceId, await readBody(request), nowMs);
+      // 원문이 든 응답은 어디에도 남기지 않는다(IC-N6).
+      response.setHeader('Cache-Control', 'no-store');
+      sendJson(response, 201, issued, requestId);
+      return;
+    }
+    if (tokenMatch[2] !== undefined && method === 'DELETE') {
+      const tokenId = decodeURIComponent(tokenMatch[2]);
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(tokenId)) throw badRequest('토큰 id 모양이 아니다.');
+      state.registry.revokeToken(deviceId, tokenId, nowMs);
+      sendEmpty(response, requestId);
+      return;
+    }
+  }
+  const deviceMatch = /^\/api\/v1\/devices\/([^/]+)$/.exec(path);
+  if (deviceMatch) {
+    const deviceId = readDeviceId(deviceMatch[1]);
+    if (method === 'GET') {
+      sendJson(response, 200, state.registry.get(deviceId), requestId);
+      return;
+    }
+    if (method === 'PUT') {
+      sendJson(response, 200, state.registry.update(deviceId, await readBody(request), nowMs), requestId);
+      return;
+    }
+    if (method === 'DELETE') {
+      state.registry.remove(deviceId, nowMs);
+      sendEmpty(response, requestId);
+      return;
+    }
+  }
+  // 수신 설정 리비전 (ingest-config.yaml getConfigRevision, S5). `/internal/...`은 web이 부르지 않아 열지 않는다.
+  if (path === '/api/v1/ingest/config/revision' && method === 'GET') {
+    sendJson(response, 200, state.configRevision(nowMs), requestId);
+    return;
   }
   if (path === '/api/v1/ops/loadgen' && method === 'GET') {
     sendJson(response, 200, state.loadgenState(nowMs), requestId);
@@ -596,7 +666,7 @@ async function handle(
 
   // 목이 아는 것만 응답한다. 모르는 경로를 200으로 덮지 않는다.
   throw notFound(
-    `목 서버에 ${method} ${path}는 없다. 구현한 경로는 spec/openapi의 data-query.yaml·ops-metrics.yaml·log-onboarding.yaml 중 콘솔이 쓰는 것뿐이다.`,
+    `목 서버에 ${method} ${path}는 없다. 구현한 경로는 spec/openapi의 data-query.yaml·ops-metrics.yaml·log-onboarding.yaml·device-registry.yaml·ingest-config.yaml 중 콘솔이 쓰는 것뿐이다.`,
   );
 }
 
@@ -621,7 +691,15 @@ export function startMockServer(options: MockServerOptions): Promise<RunningMock
 
 export { DEFAULT_ENGINE, REGISTERED_ENGINES };
 
-/** `?instance=` (ops-metrics.yaml `ListenerInstance`). 없으면 `undefined`. 검증은 MockState가 한다. */
-function instanceParam(url: URL): string | undefined {
-  return url.searchParams.get('instance') ?? undefined;
+/** 경로의 장비 번호(device-registry.yaml `DeviceId`: 1 이상, 2^53 − 1 이하 정수). */
+function readDeviceId(segment: string | undefined): number {
+  const text = decodeURIComponent(segment ?? '');
+  const id = /^[1-9][0-9]{0,15}$/.test(text) ? Number(text) : Number.NaN;
+  if (!Number.isSafeInteger(id)) throw badRequest('deviceId는 1 이상 정수다.', [{ pointer: '/deviceId', reason: '1 이상 정수' }]);
+  return id;
+}
+
+function sendEmpty(response: ServerResponse, requestId: string): void {
+  response.writeHead(204, { 'X-Request-Id': requestId });
+  response.end();
 }

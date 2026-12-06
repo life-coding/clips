@@ -34,6 +34,8 @@ for (const [spec, out] of [
   ['data-query.yaml', 'data-query.ts'],
   ['ops-metrics.yaml', 'ops-metrics.ts'],
   ['log-onboarding.yaml', 'log-onboarding.ts'],
+  ['device-registry.yaml', 'device-registry.ts'],
+  ['ingest-config.yaml', 'ingest-config.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {

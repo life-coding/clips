@@ -1,13 +1,18 @@
 /**
  * 목의 로그 유형 등록 상태: 미등록 후보(카운터), 로그 유형, 매핑 버전(초안 샘플 포함), 적용 이력.
  *
- * **미등록 원본은 저장하지 않는다**(사용자 결정 2026-12-03, log-onboarding.yaml). 카운터는 시각으로 계산하고,
- * 원본은 스트림 구독자에게 `nextBatch`로 그때그때 만들어 보낸 뒤 버린다. 남는 원본은 초안의 `samples`뿐이다.
+ * 카운터는 시각으로 계산하고, 실시간 원본은 스트림 구독자에게 `nextBatch`로 그때그때 만들어 보낸 뒤 버린다.
+ * S5부터 처음 보는 로그 종류의 원본은 ingest가 7일 격리 보관한다(IC-D1) — 목은 그 격리분도 쌓지 않고 시드로 다시 만든다
+ * (`quarantine`). 재처리(`reprocess`)는 후보당 한 번, `REPROCESS_MS` 뒤에 끝난 것으로 본다. 남는 원본은 초안의 `samples`뿐이다.
  *
  * 상태 흐름은 docs/ui/log-onboarding.md §4다. 적용은 비동기라 `APPLY_DELAY_MS`가 지나면 `applied`가 된다 —
  * 화면이 `pending` → `applied`를 실제처럼 보게 한다. 프로세스 메모리에만 있다(재시작하면 처음으로).
  */
 import type {
+  QuarantineEntry,
+  QuarantinePage,
+  QuarantineSummary,
+  ReprocessState,
   Activation,
   Candidate,
   CandidateListResponse,
@@ -53,7 +58,17 @@ interface CandidateState {
   readonly seed: CandidateSeed;
   status: CandidateStatus;
   logTypeId: string | null;
+  /** 재처리(IC-R18). 시작 시각이 있으면 `REPROCESS_MS` 뒤에 끝난 것으로 본다. */
+  reprocessStartedAt: number | null;
 }
+
+/** 격리 보관 기간(ingest-config.md §4.10, 7일). */
+const QUARANTINE_RETENTION_SECONDS = 7 * 86_400;
+/** 격리 원본 한 쪽 상한(log-onboarding.yaml `getCandidateQuarantine` limit). */
+const QUARANTINE_PAGE_MAX = 200;
+const QUARANTINE_PAGE_DEFAULT = 50;
+/** 재처리가 끝나기까지(목). */
+export const REPROCESS_MS = 3_000;
 
 interface LogTypeState {
   logType: LogType;
@@ -81,14 +96,20 @@ export class OnboardingStore {
   /** 카운터 시작 시각(목 기동). */
   private readonly startedAt: number;
   private readonly clock: () => number;
+  private readonly onConfigChange: () => void;
 
   /** `clock`은 테스트가 시각을 고정하려고 주입한다. */
-  constructor(clock: () => number = Date.now) {
+  /**
+   * @param clock 테스트가 시각을 고정하려고 주입한다.
+   * @param onConfigChange 로그 유형을 적용하면 부른다 — 장비·리스너와 같은 전역 리비전을 올린다(IC-D11).
+   */
+  constructor(clock: () => number = Date.now, onConfigChange: () => void = () => undefined) {
     this.clock = clock;
+    this.onConfigChange = onConfigChange;
     const now = clock();
     this.startedAt = now;
     CANDIDATE_SEEDS.forEach((seed) => {
-      this.candidates.set(seed.id, { seed, status: 'new', logTypeId: null });
+      this.candidates.set(seed.id, { seed, status: 'new', logTypeId: null, reprocessStartedAt: null });
     });
     this.loadBuiltins(now);
   }
@@ -178,6 +199,7 @@ export class OnboardingStore {
       const candidate = this.candidates.get(state.candidateId);
       if (candidate !== undefined) candidate.status = 'registered';
     }
+    this.onConfigChange();
   }
 
   private syncSummary(state: LogTypeState, mapping: MappingDocument): void {
@@ -211,7 +233,120 @@ export class OnboardingStore {
       last_seen: iso(now - lastSeenAgo),
       suggested_name: state.seed.suggestedName,
       log_type_id: state.logTypeId,
+      device_id: state.seed.deviceId,
+      rejected_by_log_type_id: state.seed.rejectedBy,
+      module_value: state.seed.moduleValue,
+      quarantine: this.quarantineSummary(state, now),
+      reprocess: this.reprocessState(state, now),
     };
+  }
+
+  /** 사용자 로그 유형이 있는가(장비 등록의 `log_type_id` 검사). */
+  hasLogType(id: string): boolean {
+    return this.logTypes.has(id);
+  }
+
+  // --- 격리 보관(S5, IC-R9·R18) ---
+
+  /** 남은 격리 줄 수. 재처리가 끝나면 파일을 지운다(§4.10) — 0이다. 줄은 7일에 고르게 퍼져 있다고 본다. */
+  private quarantineLines(state: CandidateState, now: number): number {
+    return this.reprocessState(state, now).state === 'done' ? 0 : state.seed.quarantinedLines;
+  }
+
+  private quarantineSummary(state: CandidateState, now: number): QuarantineSummary {
+    const lines = this.quarantineLines(state, now);
+    const spacing = this.quarantineSpacingMs();
+    return {
+      lines,
+      bytes: lines * 240,
+      oldest_received_at: lines === 0 ? null : iso(now - state.seed.lastSeenAgoMs - (lines - 1) * spacing),
+      newest_received_at: lines === 0 ? null : iso(now - state.seed.lastSeenAgoMs),
+      retention_seconds: QUARANTINE_RETENTION_SECONDS,
+    };
+  }
+
+  private quarantineSpacingMs(): number {
+    // 가장 많은 후보(1,240줄)도 7일 안에 들어가게 — 오래된 줄은 지워졌다는 규칙을 어기지 않는다.
+    return Math.floor((QUARANTINE_RETENTION_SECONDS * 1000) / 1500);
+  }
+
+  private reprocessState(state: CandidateState, now: number): ReprocessState {
+    const started = state.reprocessStartedAt;
+    if (started === null) return { state: 'none' };
+    const total = state.seed.quarantinedLines;
+    const done = now - started >= REPROCESS_MS;
+    return {
+      state: done ? 'done' : 'running',
+      revision: null,
+      lines_total: total,
+      lines_done: done ? total : Math.floor((total * (now - started)) / REPROCESS_MS),
+      lines_unmatched: 0,
+      started_at: iso(started),
+      finished_at: done ? iso(started + REPROCESS_MS) : null,
+      error: null,
+    };
+  }
+
+  /**
+   * 후보의 격리 원본 한 쪽(수신 시각 내림차순). 원본은 시드로 그때그때 만든다 — 목도 원본을 쌓지 않는다.
+   *
+   * @throws HttpProblem 없는 후보면 `404`, `limit`이 1~200이 아니거나 커서가 틀리면 `400`.
+   */
+  quarantine(candidateId: string, params: URLSearchParams): QuarantinePage {
+    const state = this.candidate(candidateId);
+    const now = this.clock();
+    const limitText = params.get('limit');
+    const limit = limitText === null ? QUARANTINE_PAGE_DEFAULT : Number(limitText);
+    if (!Number.isInteger(limit) || limit < 1 || limit > QUARANTINE_PAGE_MAX) throw badRequest(`limit은 1~${QUARANTINE_PAGE_MAX}이다.`);
+    const cursor = params.get('cursor');
+    const offset = cursor === null ? 0 : Number.parseInt(cursor.replace(/^q/, ''), 10);
+    if (!Number.isInteger(offset) || offset < 0) throw new HttpProblem(400, 'urn:problem:data.query.invalid-cursor', '커서가 유효하지 않다');
+    const lines = this.quarantineLines(state, now);
+    const spacing = this.quarantineSpacingMs();
+    const rand = seededRandom(offset + 7);
+    const entries: QuarantineEntry[] = [];
+    for (let at = offset; at < Math.min(lines, offset + limit); at += 1) {
+      const receivedAt = now - state.seed.lastSeenAgoMs - at * spacing;
+      const event = makeEvent(state.seed, at, rand, receivedAt);
+      entries.push({
+        received_at: event.received_at,
+        device_id: state.seed.deviceId,
+        listener_id: `${state.seed.listener.protocol}-${state.seed.listener.port}`,
+        source_ip: event.sender_ip,
+        raw: event.raw,
+        raw_truncated: event.raw_truncated,
+        size_bytes: event.size_bytes,
+        process: 'ingest',
+      });
+    }
+    const more = offset + limit < lines;
+    return {
+      candidate_id: state.seed.id,
+      entries,
+      page: { next_cursor: more ? `q${offset + limit}` : null, has_more: more },
+      summary: this.quarantineSummary(state, now),
+      reprocess: this.reprocessState(state, now),
+      partial: false,
+    };
+  }
+
+  /**
+   * 격리분 재처리를 시작한다(후보당 한 번).
+   *
+   * @throws HttpProblem 로그 유형을 아직 적용하지 않았으면 `409 reprocess-not-ready`, 도는 중이면 `reprocess-busy`, 끝났으면 `reprocess-done`.
+   */
+  reprocess(candidateId: string): ReprocessState {
+    const state = this.candidate(candidateId);
+    const now = this.clock();
+    this.settle(now);
+    if (state.status !== 'registered') {
+      throw new HttpProblem(409, 'urn:problem:data.ingest.reprocess-not-ready', '아직 재처리할 수 없다', '이 후보로 만든 로그 유형을 먼저 적용한다.');
+    }
+    const current = this.reprocessState(state, now);
+    if (current.state === 'running') throw new HttpProblem(409, 'urn:problem:data.ingest.reprocess-busy', '재처리가 도는 중이다', '끝난 뒤 결과를 본다.');
+    if (current.state === 'done') throw new HttpProblem(409, 'urn:problem:data.ingest.reprocess-done', '이미 재처리했다', '후보당 한 번만 재처리한다.');
+    state.reprocessStartedAt = now;
+    return this.reprocessState(state, now);
   }
 
   private candidate(candidateId: string): CandidateState {

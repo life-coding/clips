@@ -5,8 +5,9 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { LogSample, MappingDocument } from '@web/api-client';
 import { buildSpecValidators } from '../spec-schemas.ts';
-import { OnboardingStore, APPLY_DELAY_MS } from '../onboarding/store.ts';
+import { OnboardingStore, APPLY_DELAY_MS, REPROCESS_MS } from '../onboarding/store.ts';
 import { OCSF_CATALOG } from '../onboarding/ocsf-catalog.ts';
+import { seedId } from '../onboarding/samples.ts';
 import { HttpProblem } from '../problems.ts';
 import { startMockServer, type RunningMockServer } from '../server.ts';
 
@@ -51,9 +52,9 @@ describe('미등록 후보와 스트림 (원본 비저장)', () => {
 
   it('카운터는 시간이 가면 늘어난다', () => {
     const { store, clock } = setup();
-    const before = store.getCandidate('cand-cef-edgewall').event_count;
+    const before = store.getCandidate(seedId('cand-cef-edgewall')).event_count;
     clock.now += 10_000;
-    expect(store.getCandidate('cand-cef-edgewall').event_count).toBe(before + 50);
+    expect(store.getCandidate(seedId('cand-cef-edgewall')).event_count).toBe(before + 50);
   });
 
   it('스트림 묶음은 명세를 지키고, 무시한 후보의 원본은 보내지 않는다', () => {
@@ -61,22 +62,22 @@ describe('미등록 후보와 스트림 (원본 비저장)', () => {
     const cursor = store.openStream(undefined, 1);
     const batch = store.nextBatch(cursor, 10_000);
     check('UnmatchedBatch', batch);
-    expect(new Set(batch?.events.map((event) => event.candidate_id))).toContain('cand-kv-vpn');
-    store.setCandidateStatus('cand-kv-vpn', { status: 'ignored' });
+    expect(new Set(batch?.events.map((event) => event.candidate_id))).toContain(seedId('cand-kv-vpn'));
+    store.setCandidateStatus(seedId('cand-kv-vpn'), { status: 'ignored' });
     const after = store.nextBatch(cursor, 10_000);
-    expect(after?.events.some((event) => event.candidate_id === 'cand-kv-vpn')).toBe(false);
+    expect(after?.events.some((event) => event.candidate_id === seedId('cand-kv-vpn'))).toBe(false);
   });
 
   it('초당 상한을 넘는 몫은 suppressed로 센다', () => {
     const { store } = setup();
-    const batch = store.nextBatch(store.openStream('cand-cef-edgewall', 1), 60_000);
+    const batch = store.nextBatch(store.openStream(seedId('cand-cef-edgewall'), 1), 60_000);
     expect(batch?.events).toHaveLength(200);
     expect(batch?.suppressed).toBe(100);
   });
 
   it('가짜 데이터는 문서용 주소와 지어낸 이름만 쓴다', () => {
     const { store } = setup();
-    const raws = ['cand-cef-edgewall', 'cand-json-cloudaudit', 'cand-kv-vpn', 'cand-csv-unknown']
+    const raws = [seedId('cand-cef-edgewall'), seedId('cand-json-cloudaudit'), seedId('cand-kv-vpn'), seedId('cand-csv-unknown')]
       .flatMap((id) => samplesOf(store, id, 60).map((sample) => sample.raw));
     for (const raw of raws) {
       for (const ip of raw.match(/\b\d{1,3}(?:\.\d{1,3}){3}\b/g) ?? []) {
@@ -88,9 +89,9 @@ describe('미등록 후보와 스트림 (원본 비저장)', () => {
 
 describe('제안 (규칙 기반)', () => {
   it.each([
-    ['cand-cef-edgewall', 4001, 'cef'],
-    ['cand-json-cloudaudit', 6003, 'json'],
-    ['cand-kv-vpn', 3002, 'kv'],
+    [seedId('cand-cef-edgewall'), 4001, 'cef'],
+    [seedId('cand-json-cloudaudit'), 6003, 'json'],
+    [seedId('cand-kv-vpn'), 3002, 'kv'],
   ])('%s → class %i', (candidateId, classUid, format) => {
     const { store } = setup();
     const suggestion = store.suggest({ candidate_id: candidateId, samples: samplesOf(store, candidateId).slice(0, 50) });
@@ -103,7 +104,7 @@ describe('제안 (규칙 기반)', () => {
 
   it('CEF: 이름 별칭과 값 모양을 근거로 들고, 매핑하지 못한 필드는 낮은 확신도로 unmapped', () => {
     const { store } = setup();
-    const suggestion = store.suggest({ candidate_id: 'cand-cef-edgewall', samples: samplesOf(store, 'cand-cef-edgewall').slice(0, 50) });
+    const suggestion = store.suggest({ candidate_id: seedId('cand-cef-edgewall'), samples: samplesOf(store, seedId('cand-cef-edgewall')).slice(0, 50) });
     const src = suggestion.field_suggestions.find((field) => field.source === 'src');
     expect(src?.target_path).toBe('src_endpoint.ip');
     expect(src?.flat_name).toBe('src_ip');
@@ -119,7 +120,7 @@ describe('제안 (규칙 기반)', () => {
 
   it('알 수 없는 CSV는 시각만 중간 확신도이고 나머지는 낮다', () => {
     const { store } = setup();
-    const suggestion = store.suggest({ samples: samplesOf(store, 'cand-csv-unknown', 60) });
+    const suggestion = store.suggest({ samples: samplesOf(store, seedId('cand-csv-unknown'), 60) });
     expect(suggestion.candidate_id).toBeNull();
     expect(suggestion.field_suggestions[0]).toMatchObject({ source: 'col_1', target_path: 'time', level: 'medium' });
     expect(suggestion.field_suggestions.slice(1).every((field) => field.level === 'low')).toBe(true);
@@ -132,7 +133,7 @@ describe('제안 (규칙 기반)', () => {
 });
 
 function fixedMapping(store: OnboardingStore, samples: LogSample[]): MappingDocument {
-  const mapping = store.suggest({ candidate_id: 'cand-kv-vpn', samples }).mapping;
+  const mapping = store.suggest({ candidate_id: seedId('cand-kv-vpn'), samples }).mapping;
   mapping.source.vendor_name = 'Sample VPN Co';
   mapping.source.product_name = 'Gateway';
   return mapping;
@@ -141,7 +142,7 @@ function fixedMapping(store: OnboardingStore, samples: LogSample[]): MappingDocu
 describe('미리보기', () => {
   it('보낸 샘플에만 적용하고 요약·변환 전후를 돌려준다', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 60);
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 60);
     const preview = store.preview({ mapping: fixedMapping(store, samples), samples });
     check('PreviewResponse', preview);
     expect(preview.summary.total).toBe(samples.length);
@@ -153,9 +154,9 @@ describe('미리보기', () => {
 
   it('형식에 맞지 않으면 failed, 식별 규칙에 안 맞으면 not_identified', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 20);
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 20);
     const mapping = fixedMapping(store, samples);
-    const csv = samplesOf(store, 'cand-csv-unknown', 20);
+    const csv = samplesOf(store, seedId('cand-csv-unknown'), 20);
     const preview = store.preview({ mapping: { ...mapping, format: 'cef' }, samples: samples.slice(0, 2) });
     expect(preview.summary.failed).toBe(2);
     const other = store.preview({ mapping, samples: csv.slice(0, 1).map((sample) => ({ ...sample, raw: 'a=1 b=2 c=3' })) });
@@ -164,7 +165,7 @@ describe('미리보기', () => {
 
   it('변환 실패는 partial로 세고 원래 값을 raw.*로 보존한다', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 20).slice(0, 1).map((sample) => ({ ...sample, raw: sample.raw.replace(/srcip=\S+/, 'srcip=not-an-ip') }));
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 20).slice(0, 1).map((sample) => ({ ...sample, raw: sample.raw.replace(/srcip=\S+/, 'srcip=not-an-ip') }));
     const preview = store.preview({ mapping: fixedMapping(store, samples), samples });
     expect(preview.summary.partial).toBe(1);
     expect(preview.rows[0]?.output['raw.srcip']).toBe('not-an-ip');
@@ -174,17 +175,17 @@ describe('미리보기', () => {
 describe('로그 유형·초안·적용', () => {
   it('후보에서 만들면 초안 1과 샘플을 저장하고 후보는 drafting이 된다', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 10).slice(0, 3);
-    const detail = store.createLogType({ display_name: 'Sample VPN', candidate_id: 'cand-kv-vpn', mapping: fixedMapping(store, samples), samples });
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 3);
+    const detail = store.createLogType({ display_name: 'Sample VPN', candidate_id: seedId('cand-kv-vpn'), mapping: fixedMapping(store, samples), samples });
     check('LogTypeDetail', detail);
     expect(detail.draft?.samples).toHaveLength(3);
     expect(detail.log_type.origin).toBe('custom');
-    expect(store.getCandidate('cand-kv-vpn').status).toBe('drafting');
+    expect(store.getCandidate(seedId('cand-kv-vpn')).status).toBe('drafting');
   });
 
   it('초안 샘플 상한(64 KiB)을 넘으면 413', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 60).slice(0, 10).map((sample) => ({ ...sample, raw: 'x'.repeat(8000) }));
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 60).slice(0, 10).map((sample) => ({ ...sample, raw: 'x'.repeat(8000) }));
     expect(samples).toHaveLength(10);
     const problem = problemOf(() => store.createLogType({ display_name: 'big', candidate_id: null, mapping: fixedMapping(store, samples.slice(0, 1)), samples }));
     expect(problem.status).toBe(413);
@@ -192,7 +193,7 @@ describe('로그 유형·초안·적용', () => {
 
   it('revision이 다르면 409, 같으면 저장하고 revision을 올린다', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 10).slice(0, 2);
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 2);
     const created = store.createLogType({ display_name: 'VPN', candidate_id: null, mapping: fixedMapping(store, samples), samples });
     const id = created.log_type.id;
     const saved = store.saveDraft(id, { base_revision: 1, mapping: created.draft?.mapping, samples });
@@ -203,8 +204,8 @@ describe('로그 유형·초안·적용', () => {
 
   it('오류가 있는 초안은 저장되지만 적용은 422', () => {
     const { store } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 10).slice(0, 2);
-    const mapping = store.suggest({ candidate_id: 'cand-kv-vpn', samples }).mapping; // 벤더 이름 '확인 필요' → 오류
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 2);
+    const mapping = store.suggest({ candidate_id: seedId('cand-kv-vpn'), samples }).mapping; // 벤더 이름 '확인 필요' → 오류
     const created = store.createLogType({ display_name: 'VPN', candidate_id: null, mapping, samples });
     expect(created.draft?.issues.some((issue) => issue.severity === 'error')).toBe(true);
     const problem = problemOf(() => store.activate(created.log_type.id, { version: 1 }));
@@ -214,16 +215,16 @@ describe('로그 유형·초안·적용', () => {
 
   it('적용은 pending → applied, 앞 활성은 inactive, 되돌리기는 rollback', () => {
     const { store, clock } = setup();
-    const samples = samplesOf(store, 'cand-kv-vpn', 10).slice(0, 2);
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 2);
     const mapping = fixedMapping(store, samples);
-    const id = store.createLogType({ display_name: 'VPN', candidate_id: 'cand-kv-vpn', mapping, samples }).log_type.id;
+    const id = store.createLogType({ display_name: 'VPN', candidate_id: seedId('cand-kv-vpn'), mapping, samples }).log_type.id;
     const first = store.activate(id, { version: 1, comment: '첫 적용' });
     check('Activation', first);
     expect(first.status).toBe('pending');
     expect(problemOf(() => store.activate(id, { version: 1 })).status).toBe(409);
     clock.now += APPLY_DELAY_MS;
     expect(store.getLogType(id).log_type.active_version).toBe(1);
-    expect(store.getCandidate('cand-kv-vpn').status).toBe('registered');
+    expect(store.getCandidate(seedId('cand-kv-vpn')).status).toBe('registered');
     expect(store.getLogType(id).log_type.module_id).not.toBeNull();
 
     store.saveDraft(id, { base_revision: null, mapping, samples });
@@ -254,6 +255,71 @@ describe('로그 유형·초안·적용', () => {
   });
 });
 
+describe('격리 보관·재처리 (S5, IC-R9·R18)', () => {
+  it('후보 상세에 장비·거절한 로그 유형·격리 요약이 있고, 격리 원본은 수신 시각 내림차순으로 쪽을 나눈다', () => {
+    const { store } = setup();
+    const candidate = store.getCandidate(seedId('cand-cef-edgewall'));
+    check('Candidate', candidate);
+    expect(candidate.device_id).toBe(1);
+    expect(candidate.rejected_by_log_type_id).toBe('xtg-syslog-csv-v1');
+    expect(candidate.quarantine?.lines).toBe(1240);
+    expect(candidate.reprocess?.state).toBe('none');
+
+    const first = store.quarantine(seedId('cand-cef-edgewall'), new URLSearchParams({ limit: '20' }));
+    expect(validQuarantine(first)).toBe(true);
+    expect(first.entries).toHaveLength(20);
+    const times = first.entries.map((entry) => Date.parse(entry.received_at));
+    expect([...times].sort((a, b) => b - a)).toEqual(times);
+    // 7일 보관 — 가장 오래된 줄도 그 안이다.
+    expect(Date.parse(first.summary.oldest_received_at ?? '')).toBeGreaterThan(NOW - 7 * 86_400_000);
+    const second = store.quarantine(seedId('cand-cef-edgewall'), new URLSearchParams({ limit: '20', cursor: first.page.next_cursor ?? '' }));
+    expect(Date.parse(second.entries[0]?.received_at ?? '')).toBeLessThan(times[times.length - 1] ?? 0);
+    expect(problemOf(() => store.quarantine(seedId('cand-cef-edgewall'), new URLSearchParams({ limit: '201' }))).status).toBe(400);
+    expect(problemOf(() => store.quarantine('nope', new URLSearchParams())).status).toBe(404);
+    // 격리분이 없는 후보는 빈 목록이다(오류가 아니다).
+    expect(store.quarantine(seedId('cand-csv-unknown'), new URLSearchParams()).entries).toEqual([]);
+  });
+
+  it('재처리: 적용 전 409 not-ready → 적용 뒤 202 running → done이면 격리분이 지워지고 다시 시키면 409 done', () => {
+    const { store, clock } = setup();
+    const id = seedId('cand-kv-vpn');
+    expect(problemOf(() => store.reprocess(id)).type).toBe('urn:problem:data.ingest.reprocess-not-ready');
+    const samples = samplesOf(store, id, 10).slice(0, 2);
+    const logTypeId = store.createLogType({ display_name: 'VPN', candidate_id: id, mapping: fixedMapping(store, samples), samples }).log_type.id;
+    store.activate(logTypeId, { version: 1 });
+    clock.now += APPLY_DELAY_MS;
+    const started = store.reprocess(id);
+    expect(started.state).toBe('running');
+    expect(problemOf(() => store.reprocess(id)).type).toBe('urn:problem:data.ingest.reprocess-busy');
+    clock.now += REPROCESS_MS;
+    const page = store.quarantine(id, new URLSearchParams());
+    expect(validQuarantine(page)).toBe(true);
+    expect(page.reprocess.state).toBe('done');
+    expect(page.reprocess.lines_done).toBe(86);
+    expect(page.summary.lines).toBe(0);
+    expect(problemOf(() => store.reprocess(id)).type).toBe('urn:problem:data.ingest.reprocess-done');
+  });
+
+  it('로그 유형을 적용하면 설정 리비전을 올리라고 알린다(IC-D11)', () => {
+    const clock = { now: NOW };
+    let bumps = 0;
+    const store = new OnboardingStore(() => clock.now, () => (bumps += 1));
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 2);
+    const logTypeId = store.createLogType({ display_name: 'VPN', candidate_id: null, mapping: fixedMapping(store, samples), samples }).log_type.id;
+    store.activate(logTypeId, { version: 1 });
+    clock.now += APPLY_DELAY_MS;
+    store.listLogTypes(new URLSearchParams());
+    expect(bumps).toBe(1);
+  });
+});
+
+function validQuarantine(page: unknown): boolean {
+  const validate = spec.validator('ingest-config.yaml', 'QuarantinePage');
+  const ok = validate(page);
+  if (!ok) throw new Error(spec.explain(validate));
+  return ok;
+}
+
 describe('HTTP', () => {
   let server: RunningMockServer;
   let base: string;
@@ -267,7 +333,7 @@ describe('HTTP', () => {
 
   it('미등록 스트림은 event: unmatched 프레임을 보낸다', async () => {
     const controller = new AbortController();
-    const response = await fetch(`${base}/api/v1/ingest/unmatched/stream?candidate_id=cand-cef-edgewall`, { signal: controller.signal });
+    const response = await fetch(`${base}/api/v1/ingest/unmatched/stream?candidate_id=${seedId('cand-cef-edgewall')}`, { signal: controller.signal });
     expect(response.headers.get('Content-Type')).toContain('text/event-stream');
     const reader = response.body?.getReader();
     const first = await reader?.read();
@@ -285,14 +351,14 @@ describe('HTTP', () => {
     const list = (await (await fetch(`${base}/api/v1/ingest/candidates`)).json()) as { candidates: unknown[] };
     expect(list.candidates).toHaveLength(4);
     const store = new OnboardingStore();
-    const samples = samplesOf(store, 'cand-kv-vpn', 10).slice(0, 2);
+    const samples = samplesOf(store, seedId('cand-kv-vpn'), 10).slice(0, 2);
     const suggestion = (await (
-      await fetch(`${base}/api/v1/ingest/suggestion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ candidate_id: 'cand-kv-vpn', samples }) })
+      await fetch(`${base}/api/v1/ingest/suggestion`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ candidate_id: seedId('cand-kv-vpn'), samples }) })
     ).json()) as { mapping: MappingDocument };
     const created = await fetch(`${base}/api/v1/ingest/log-types`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ display_name: 'VPN', candidate_id: 'cand-kv-vpn', mapping: suggestion.mapping, samples }),
+      body: JSON.stringify({ display_name: 'VPN', candidate_id: seedId('cand-kv-vpn'), mapping: suggestion.mapping, samples }),
     });
     expect(created.status).toBe(201);
     expect(created.headers.get('Location')).toMatch(/^\/api\/v1\/ingest\/log-types\/custom-vpn$/);

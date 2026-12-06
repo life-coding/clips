@@ -11,7 +11,8 @@ import {
   type MockEvent,
 } from './log-store.ts';
 import { PipelineSimulator, SNAPSHOT_WINDOW_SECONDS, type PipelineInput } from './pipeline.ts';
-import { badRequest, conflict, loadgenUnavailable, notFound } from './problems.ts';
+import { HttpProblem, badRequest, conflict, loadgenUnavailable, notFound } from './problems.ts';
+import { ConfigRevision, DEVICE_TYPES, DeviceRegistry } from './registry.ts';
 
 type Listener = OpsMetricsComponents['schemas']['Listener'];
 type ListenerSpec = OpsMetricsComponents['schemas']['ListenerSpec'];
@@ -23,6 +24,8 @@ type LoadgenModule = OpsMetricsComponents['schemas']['LoadgenModule'];
 type LoadgenTarget = OpsMetricsComponents['schemas']['LoadgenTarget'];
 type CollectStatus = OpsMetricsComponents['schemas']['CollectStatus'];
 type PipelineSnapshot = OpsMetricsComponents['schemas']['PipelineSnapshot'];
+type TestLogsRequest = OpsMetricsComponents['schemas']['TestLogsRequest'];
+type TestLogsAccepted = OpsMetricsComponents['schemas']['TestLogsAccepted'];
 
 /** 생성기가 실제로 낼 수 있는 상한(EPS). 목표가 이보다 크면 actual_eps가 못 따라간다. */
 const LOADGEN_MAX_EPS = 120_000;
@@ -51,11 +54,17 @@ export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };
 const LISTENER_PROCESS = 'ingest';
 
 interface ListenerRecord {
-  readonly listener: Listener;
-  /** 리스너를 가진 ingest의 instance. ingest가 하나면 없다. */
-  readonly instance: string | undefined;
+  /** 저장된 설정(S5: server가 PostgreSQL에 저장하는 값). */
+  spec: ListenerSpec;
+  readonly id: string;
+  /** 이 설정을 저장한 리비전. ingest(목)가 이 리비전을 적용하기 전에는 `pending`이다. */
+  revision: number;
+  /** 지금 설정으로 연 시각(`since`). */
+  sinceMs: number;
   /** 이 리스너가 받은 누적 건수. 전체 수신량을 리스너 수로 나눠 배분한다. */
   readonly share: number;
+  /** 진행 중인 테스트 로그가 끝나는 시각. 그 전에는 새 요청을 `409 test-logs-busy`로 거절한다. */
+  testLogsUntilMs: number;
 }
 
 export class MockState {
@@ -69,154 +78,189 @@ export class MockState {
   private lastTarget: LoadgenTarget | null = null;
   private generatedEvents = 0;
   private generatedBytes = 0;
-  private nextListenerSeq = 1;
   private readonly ingestInstances: readonly string[];
+  /** 장비·리스너·로그 유형 공통 리비전(IC-D11). */
+  readonly revision: ConfigRevision;
+  readonly registry: DeviceRegistry;
 
-  constructor(scenario: MockScenario = DEFAULT_SCENARIO, nowMs: number = Date.now()) {
+  /**
+   * @param knownLogType 사용자 로그 유형이 있는가(log-onboarding 목). 장비 등록의 `log_type_id` 검사에 쓴다.
+   */
+  constructor(
+    scenario: MockScenario = DEFAULT_SCENARIO,
+    nowMs: number = Date.now(),
+    knownLogType: (id: string) => boolean = () => false,
+  ) {
     this.scenario = scenario;
     // instance가 하나뿐이면 생략하는 것이 규칙 1이다. 둘 이상일 때만 구분한다.
     const instances = scenario.ingestInstances ?? [];
     this.ingestInstances = instances.length > 1 ? [...instances] : [];
+    this.revision = new ConfigRevision(nowMs);
+    this.registry = new DeviceRegistry(this.revision, knownLogType, nowMs);
     this.events = buildEvents({ ...DEFAULT_STORE_OPTIONS, nowMs });
     this.simulator = new PipelineSimulator(nowMs);
     this.loadgen = { state: 'stopped' };
 
-    // 기본 리스너. deploy/compose의 PoC 구성을 흉내 낸다.
-    // ingest가 여럿이면 차례로 나눠 맡긴다.
-    const owner = (at: number): string | undefined => this.ingestInstances[at % this.ingestInstances.length];
-    this.addListenerInternal({ name: 'syslog-udp', protocol: 'udp', port: 514, bind: '0.0.0.0', enabled: true }, nowMs, 0.7, owner(0));
-    this.addListenerInternal({ name: 'syslog-tcp', protocol: 'tcp', port: 601, bind: '0.0.0.0', enabled: true }, nowMs, 0.2, owner(1));
-    this.addListenerInternal({ name: 'ocsf-http', protocol: 'http', port: 8081, bind: '0.0.0.0', enabled: true }, nowMs, 0.1, owner(2));
+    // 기본 리스너. deploy/compose의 PoC 구성을 흉내 낸다. target_instance가 없으니 ingest가 여럿이면 모두가 연다.
+    // 씨앗 리스너(IC-D10: DB가 비었을 때 ingest 설정 파일에서 한 번 들어온 값). 이미 적용된 리비전이다.
+    const seeded = this.revision.current;
+    this.addListenerInternal({ name: 'syslog-udp', protocol: 'udp', port: 514, bind: '0.0.0.0', enabled: true }, nowMs, 0.7, seeded);
+    this.addListenerInternal({ name: 'syslog-tcp', protocol: 'tcp', port: 601, bind: '0.0.0.0', enabled: true }, nowMs, 0.2, seeded);
+    this.addListenerInternal({ name: 'ocsf-http', protocol: 'http', port: 8081, bind: '0.0.0.0', enabled: true }, nowMs, 0.1, seeded);
   }
 
   // --- 리스너 ---------------------------------------------------------------
 
   listListeners(nowMs: number): readonly Listener[] {
-    return [...this.listeners.values()].map((record) =>
-      this.withCounters(record, nowMs),
-    );
+    return [...this.listeners.values()].map((record) => this.view(record, nowMs));
   }
 
-  getListener(id: string, nowMs: number, instance?: string): Listener {
-    const owner = this.resolveIngest(instance, false);
+  /** @throws HttpProblem 저장되지 않은 id면 `404`. */
+  getListener(id: string, nowMs: number): Listener {
+    return this.view(this.listenerRecord(id), nowMs);
+  }
+
+  private listenerRecord(id: string): ListenerRecord {
     const record = this.listeners.get(id);
-    if (!record || (owner !== undefined && record.instance !== owner)) throw notFound(`리스너 ${id}가 없다.`);
-    return this.withCounters(record, nowMs);
+    if (record === undefined) throw notFound(`리스너 ${id}가 없다.`);
+    return record;
   }
 
   /**
-   * 리스너를 다룰 ingest를 고른다 (ops-metrics.yaml `createListener` "대상 ingest 고르기").
+   * 리스너를 저장한다(S5). 리비전을 올리고 `pending`으로 돌려준다 — ingest(목)가 그 리비전을 적용하면 `listening`이 된다.
    *
-   * @param required 둘 이상인데 생략하면 거절할지. 추가는 대상을 정해야 하므로 `true`다.
-   * @throws HttpProblem 수집하지 않는 이름이거나, 필요한데 생략했으면 `400`.
+   * @throws HttpProblem 같은 protocol·port면 `409 listener-port-in-use`, 상한·tls 프로필 없음이면 `422 listener-rejected`.
    */
-  private resolveIngest(instance: string | undefined, required: boolean): string | undefined {
-    if (instance === undefined) {
-      if (required && this.ingestInstances.length > 1) {
-        throw badRequest(
-          `ingest가 둘 이상이다(${this.ingestInstances.join(', ')}). instance 질의 인자로 고른다.`,
-        );
-      }
-      return undefined;
-    }
-    if (instance.length === 0 || instance.length > 64) throw badRequest('instance는 1~64자다.');
-    if (!this.ingestInstances.includes(instance)) {
-      // 입력을 그대로 되돌리지 않는다. 길이는 위에서 막았다.
-      throw badRequest(`수집하지 않는 instance다: ${instance}`);
-    }
-    return instance;
-  }
-
-  /** @throws HttpProblem 같은 protocol·port 조합이 이미 있으면 `listener-port-in-use`. */
-  createListener(spec: unknown, nowMs: number, instance?: string): Listener {
-    const parsed = readListenerSpec(spec);
-    const owner = this.resolveIngest(instance, true) ?? this.ingestInstances[0];
-    for (const record of this.listeners.values()) {
-      if (
-        record.listener.protocol === parsed.protocol &&
-        record.listener.port === parsed.port
-      ) {
-        throw conflict(
-          'urn:problem:data.ops.listener-port-in-use',
-          '그 포트에 이미 리스너가 있다',
-          `${parsed.protocol}/${parsed.port}는 ${record.listener.id}가 쓰고 있다.`,
-        );
-      }
-    }
-    const id = this.addListenerInternal(parsed, nowMs, 0.05, owner);
+  createListener(spec: unknown, nowMs: number): Listener {
+    const parsed = this.checkListenerSpec(readListenerSpec(spec), null);
+    if (this.listeners.size >= LISTENERS_MAX) throw listenerRejected(`리스너는 ${LISTENERS_MAX}개까지다.`);
+    const id = this.addListenerInternal(parsed, nowMs, 0.05, this.revision.bump(nowMs));
     return this.getListener(id, nowMs);
   }
 
-  /** 멱등이다. 없는 리스너를 지워도 오류가 아니다 (ops-metrics.yaml deleteListener). */
-  deleteListener(id: string, instance?: string): void {
-    const owner = this.resolveIngest(instance, false);
-    const record = this.listeners.get(id);
-    if (record && (owner === undefined || record.instance === owner)) this.listeners.delete(id);
+  /** 본문 전체로 바꿔 쓴다. 바뀌면 그 리스너만 닫고 다시 연다(목: 새 리비전 적용 전까지 `pending`). */
+  updateListener(id: string, spec: unknown, nowMs: number): Listener {
+    const record = this.listenerRecord(id);
+    record.spec = this.checkListenerSpec(readListenerSpec(spec), id);
+    record.revision = this.revision.bump(nowMs);
+    record.sinceMs = nowMs + 1500;
+    return this.getListener(id, nowMs);
+  }
+
+  /** 멱등이다. 없는 리스너를 지워도 오류가 아니다. */
+  deleteListener(id: string, nowMs: number): void {
+    if (this.listeners.delete(id)) this.revision.bump(nowMs);
+  }
+
+  private checkListenerSpec(spec: ListenerSpec, selfId: string | null): ListenerSpec {
+    for (const record of this.listeners.values()) {
+      if (record.id !== selfId && record.spec.protocol === spec.protocol && record.spec.port === spec.port) {
+        throw conflict(
+          'urn:problem:data.ops.listener-port-in-use',
+          '그 포트에 이미 리스너가 있다',
+          `${spec.protocol}/${spec.port}는 ${record.id}가 쓰고 있다.`,
+        );
+      }
+    }
+    if (spec.protocol === 'tls' && (spec.tls_profile ?? null) === null) throw listenerRejected('tls 리스너에는 tls_profile이 필요하다.');
+    const target = spec.target_instance ?? null;
+    if (target !== null && !this.ingestInstances.includes(target)) {
+      throw listenerRejected(`수집하지 않는 ingest instance다: ${target}`);
+    }
+    return spec;
   }
 
   /**
-   * 테스트 로그 보내기(J10 결정 2a, **명세 없는 초안** — docs/plan/tasks/J10.md 남은 문제 1).
+   * 테스트 로그 보내기(IC-R16, ops-metrics.yaml `sendListenerTestLogs`). 목은 실제로 보내지 않고 받은 것으로 센다.
+   * 보낸 곳은 server 호스트라 등록 장비가 아니면 미등록 출발지에 잡힌다.
    *
-   * 대상은 경로의 리스너 하나다. 호스트·포트를 받지 않는다 — 콘솔에서 아무 곳으로나 보내는 길을 만들지 않는다.
-   * 상한(1,000건·100 EPS)은 화면도 막지만 서버 쪽이 다시 막아야 한다(coding-rules §3.3). 목은 받기만 하고 실제로 보내지 않는다.
-   *
-   * @throws HttpProblem 리스너가 없으면 `404`, 본문이 상한·형식을 벗어나면 `400`.
+   * @throws HttpProblem 리스너가 없으면 `404`, 상한·형식을 벗어나면 `400`, 진행 중이면 `409 test-logs-busy`,
+   *   꺼졌거나 열리지 않았거나 tls·http·모르는 장비 유형이면 `422 test-logs-rejected`.
    */
-  sendTestLogs(id: string, body: unknown, nowMs: number, instance?: string): TestLogsAccepted {
-    this.getListener(id, nowMs, instance);
-    const parsed = readTestLogsRequest(body);
-    return {
-      listener_id: id,
-      count: parsed.count,
-      eps: parsed.eps,
-      estimated_seconds: Math.ceil(parsed.count / parsed.eps),
-      ...(parsed.device_type === undefined ? {} : { device_type: parsed.device_type }),
-    };
+  sendTestLogs(id: string, body: unknown, nowMs: number): TestLogsAccepted {
+    const record = this.listenerRecord(id);
+    const request = readTestLogsRequest(body);
+    const listener = this.view(record, nowMs);
+    if (listener.protocol === 'tls' || listener.protocol === 'http') {
+      throw testLogsRejected(`${listener.protocol} 리스너에는 보낼 수 없다(udp·tcp만).`);
+    }
+    if (listener.enabled === false || listener.status !== 'listening') throw testLogsRejected(`리스너가 받고 있지 않다(${listener.status}).`);
+    if (request.device_type_code !== undefined && !DEVICE_TYPES.some((type) => type.code === request.device_type_code)) {
+      throw testLogsRejected(`모르는 장비 유형 코드다: ${request.device_type_code}`);
+    }
+    if (record.testLogsUntilMs > nowMs) {
+      throw conflict('urn:problem:data.ops.test-logs-busy', '테스트 로그를 보내는 중이다', `${id}로 보내는 중이다. 끝난 뒤 다시 보낸다.`);
+    }
+    const count = request.count ?? 100;
+    const eps = request.eps ?? 10;
+    const seconds = Math.ceil(count / eps);
+    record.testLogsUntilMs = nowMs + seconds * 1000;
+    this.registry.recordTestLogs(id, count, nowMs);
+    return { listener_id: id, count, eps, estimated_seconds: seconds, started_at: new Date(nowMs).toISOString() };
   }
 
-  private addListenerInternal(
-    spec: ListenerSpec,
-    nowMs: number,
-    share: number,
-    instance: string | undefined,
-  ): string {
-    const id = `l-${spec.protocol}-${spec.port}-${this.nextListenerSeq}`;
-    this.nextListenerSeq += 1;
+  private addListenerInternal(spec: ListenerSpec, nowMs: number, share: number, revision: number): string {
+    // id 권고 형식 `<protocol>-<port>`, 겹치면 `-2`처럼 붙인다(ops-metrics.yaml createListener).
+    const base = `${spec.protocol}-${spec.port}`;
+    let id = base;
+    for (let n = 2; this.listeners.has(id); n += 1) id = `${base}-${n}`;
     if (!LISTENER_ID_PATTERN.test(id)) {
-      // 명세의 id 패턴을 깨는 값을 만들면 목이 명세를 어기는 것이다. 즉시 드러나게 둔다.
       throw badRequest(`만들어진 리스너 id가 명세 패턴을 벗어났다: ${id}`);
     }
-    this.listeners.set(id, {
-      share,
-      instance,
-      listener: {
-        ...spec,
-        id,
-        // server가 채우는 칸(S4). ingest가 하나면 instance를 생략한다.
-        process: LISTENER_PROCESS,
-        ...(instance === undefined ? {} : { instance }),
-        status: spec.enabled === false ? 'stopped' : 'listening',
-        error: null,
-        since: new Date(nowMs).toISOString(),
-      },
-    });
+    this.listeners.set(id, { id, spec, revision, sinceMs: nowMs, share, testLogsUntilMs: 0 });
     return id;
   }
 
-  private withCounters(record: ListenerRecord, nowMs: number): Listener {
+  /** 리스너를 열 ingest들. `target_instance`가 없으면 모두가 연다. ingest가 하나면 `[undefined]`. */
+  private ownersOf(spec: ListenerSpec): readonly (string | undefined)[] {
+    if (this.ingestInstances.length === 0) return [undefined];
+    const target = spec.target_instance ?? null;
+    return target === null ? this.ingestInstances : [target];
+  }
+
+  private statusOf(record: ListenerRecord, nowMs: number): Listener['status'] {
+    if (record.revision > this.revision.applied(nowMs)) return 'pending';
+    if (record.spec.enabled === false) return 'stopped';
+    return 'listening';
+  }
+
+  private view(record: ListenerRecord, nowMs: number): Listener {
+    const status = this.statusOf(record, nowMs);
     const counters = this.listenerCounters(record, nowMs);
-    return { ...record.listener, counters };
+    const owners = this.ownersOf(record.spec);
+    const since = status === 'listening' ? new Date(Math.min(record.sinceMs, nowMs)).toISOString() : null;
+    return {
+      ...record.spec,
+      id: record.id,
+      process: LISTENER_PROCESS,
+      revision: record.revision,
+      status,
+      error: null,
+      since,
+      counters,
+      ...(owners.length > 1 || owners[0] !== undefined
+        ? {
+            instances: owners.map((instance) => ({
+              process: LISTENER_PROCESS,
+              ...(instance === undefined ? {} : { instance }),
+              status,
+              error: null,
+              since,
+              counters: { ...counters, ...(instance === undefined ? {} : { instance }) },
+            })),
+          }
+        : {}),
+    };
   }
 
   private listenerCounters(record: ListenerRecord, _nowMs: number): ListenerCounters {
-    const { listener, share } = record;
-    const running = listener.status === 'listening';
+    const { spec: listener, share } = record;
+    const running = this.statusOf(record, _nowMs) === 'listening';
     const eps = running ? this.currentEps() * share : 0;
     const total = Math.round(this.generatedEvents * share);
     return {
-      id: listener.id,
+      id: record.id,
       process: LISTENER_PROCESS,
-      ...(record.instance === undefined ? {} : { instance: record.instance }),
       protocol: listener.protocol,
       port: listener.port,
       received_events_total: total,
@@ -329,6 +373,11 @@ export class MockState {
 
   // --- 파이프라인 -----------------------------------------------------------
 
+  /** `GET /api/v1/ingest/config/revision`. */
+  configRevision(nowMs: number) {
+    return this.revision.status(nowMs, this.ingestInstances);
+  }
+
   /** 1초 분량을 흘리고 새 스냅샷을 만든다. SSE가 주기마다 부른다. */
   tickAndSnapshot(nowMs: number): PipelineSnapshot {
     const eps = this.currentEps();
@@ -336,19 +385,92 @@ export class MockState {
     this.generatedBytes += eps * SNAPSHOT_WINDOW_SECONDS * 420;
     const input = this.pipelineInput(nowMs, eps);
     this.simulator.tick(input);
-    return this.simulator.snapshot(nowMs, input);
+    return this.decorate(this.simulator.snapshot(nowMs, input), nowMs);
   }
 
   /** 지금 스냅샷만. 시뮬레이션을 진행시키지 않는다 (`GET /api/v1/ops/pipeline`). */
   snapshot(nowMs: number): PipelineSnapshot {
-    return this.simulator.snapshot(nowMs, this.pipelineInput(nowMs, this.currentEps()));
+    return this.decorate(this.simulator.snapshot(nowMs, this.pipelineInput(nowMs, this.currentEps())), nowMs);
+  }
+
+  /**
+   * S5가 더한 지표를 붙인다(ops-metrics.yaml, IC-R11·R15): 모듈별 실패·부분, 수신 지연, 격리 사용량, 설정 리비전, DB 상태,
+   * 그리고 장비 대장 목에서 센 미등록 출발지 수. 시뮬레이터(부하·적체)와 따로 두어 그 계산을 건드리지 않는다.
+   */
+  private decorate(snapshot: PipelineSnapshot, nowMs: number): PipelineSnapshot {
+    const ingest = snapshot.ingest;
+    const collecting = snapshot.processes.some((entry) => entry.process === 'ingest' && entry.status === 'ok');
+    const failed = ingest?.parse_failed_total ?? 0;
+    const partial = ingest?.parse_partial_total ?? 0;
+    // 실패·부분은 몇 모듈에 몰린다(실제로도 펌웨어가 바뀐 모듈 하나가 대부분이다). 비율은 목의 값이다.
+    const failShares = [0.7, 0.2, 0.1];
+    const applied = this.revision.applied(nowMs);
+    const server = this.revision.current;
+    const ingests = this.ingestInstances.length === 0 ? [undefined] : this.ingestInstances;
+    const checkedAt = new Date(nowMs - 2000).toISOString();
+    return {
+      ...snapshot,
+      ...(ingest === undefined
+        ? {}
+        : {
+            ingest: {
+              ...ingest,
+              unregistered_devices: collecting ? this.registry.unregisteredCount(nowMs) : null,
+              by_module: ingest.by_module?.map((entry, at) => ({
+                ...entry,
+                origin: 'content' as const,
+                parse_failed_total: Math.round(failed * (failShares[at] ?? 0)),
+                parse_partial_total: Math.round(partial * (failShares[(at + 1) % 4] ?? 0)),
+              })),
+              quarantine: {
+                bytes_used: 412 * 1024 ** 2,
+                bytes_limit: 1024 ** 3,
+                lines: 1646,
+                files: 3,
+                oldest_received_at: new Date(nowMs - 6.5 * 86_400_000).toISOString(),
+                retention_seconds: 7 * 86_400,
+                written_lines_total: 1646,
+                deleted_lines_total: 0,
+                deleted_bytes_total: 0,
+                dropped_total: 0,
+                reprocessed_lines_total: 0,
+              },
+            },
+          }),
+      ...(snapshot.latency === undefined ? {} : { latency: { ...snapshot.latency, recv_p99_ms: collecting ? 0.9 : null } }),
+      config: {
+        server_revision: server,
+        ingests: ingests.map((instance) => ({
+          process: 'ingest',
+          ...(instance === undefined ? {} : { instance }),
+          state: applied >= server ? ('in_sync' as const) : ('applying' as const),
+          applied: {
+            applied_revision: applied,
+            applied_at: new Date(nowMs - 1000).toISOString(),
+            source: 'server' as const,
+            last_attempted_revision: applied,
+            last_result: 'applied' as const,
+            last_error: null,
+            server_reachable: true,
+          },
+        })),
+      },
+      databases: [
+        { kind: 'postgresql', status: 'ok', checked_at: checkedAt, latency_ms: 1.2, connections_in_use: 4, connections_max: 20, error: null },
+        { kind: 'clickhouse', status: 'ok', checked_at: checkedAt, latency_ms: 3.8, connections_in_use: 6, connections_max: 64, error: null },
+      ],
+    };
   }
 
   private pipelineInput(nowMs: number, eps: number): PipelineInput {
     return {
       incomingEps: eps,
-      listeners: [...this.listeners.values()].map((record) =>
-        this.listenerCounters(record, nowMs),
+      // ingest가 여럿이면 리스너를 연 ingest마다 한 행(S4 규칙 4: 합산하지 않는다). 목은 수신량을 나누지 않고 같은 값을 둔다.
+      listeners: [...this.listeners.values()].flatMap((record) =>
+        this.ownersOf(record.spec).map((instance) => ({
+          ...this.listenerCounters(record, nowMs),
+          ...(instance === undefined ? {} : { instance }),
+        })),
       ),
       processStatusOverrides: this.scenario.processStatusOverrides,
       ingestInstances: this.ingestInstances,
@@ -358,9 +480,14 @@ export class MockState {
 
 // --- 요청 본문 읽기 --------------------------------------------------------
 
+const LISTENER_SPEC_KEYS = new Set(['name', 'protocol', 'bind', 'port', 'tls_profile', 'recv_buffer_bytes', 'enabled', 'target_instance']);
+
+/** `ListenerSpec`을 읽는다. S5에서 뺀 `device_type`·`format_version`을 포함해 모르는 칸은 `400`이다(additionalProperties: false). */
 function readListenerSpec(raw: unknown): ListenerSpec {
-  if (typeof raw !== 'object' || raw === null) throw badRequest('리스너 설정이 객체가 아니다.');
+  if (typeof raw !== 'object' || raw === null || Array.isArray(raw)) throw badRequest('리스너 설정이 객체가 아니다.');
   const record = raw as Record<string, unknown>;
+  const extra = Object.keys(record).find((key) => !LISTENER_SPEC_KEYS.has(key));
+  if (extra !== undefined) throw badRequest(`모르는 칸: ${extra}`, [{ pointer: `/${extra}`, reason: '명세에 없는 칸' }]);
   const protocol = PROTOCOLS.find((candidate) => candidate === record['protocol']);
   if (protocol === undefined) {
     throw badRequest(`protocol은 ${PROTOCOLS.join('·')} 중 하나다.`);
@@ -370,11 +497,16 @@ function readListenerSpec(raw: unknown): ListenerSpec {
     throw badRequest('port는 1~65535의 정수다.');
   }
   const name = record['name'];
+  if (name !== undefined && (typeof name !== 'string' || name.length < 1 || name.length > 64)) throw badRequest('name은 1~64자다.');
   const bind = record['bind'];
   const recvBuffer = record['recv_buffer_bytes'];
   const tlsProfile = record['tls_profile'];
   if (protocol !== 'tls' && typeof tlsProfile === 'string') {
     throw badRequest('tls_profile은 protocol이 tls일 때만 쓴다.');
+  }
+  const target = record['target_instance'];
+  if (target !== undefined && target !== null && (typeof target !== 'string' || target.length < 1 || target.length > 64)) {
+    throw badRequest('target_instance는 1~64자다.');
   }
   return {
     protocol,
@@ -383,6 +515,7 @@ function readListenerSpec(raw: unknown): ListenerSpec {
     bind: typeof bind === 'string' ? bind : '0.0.0.0',
     ...(typeof tlsProfile === 'string' ? { tls_profile: tlsProfile } : {}),
     ...(typeof recvBuffer === 'number' ? { recv_buffer_bytes: recvBuffer } : {}),
+    ...(typeof target === 'string' ? { target_instance: target } : {}),
     enabled: record['enabled'] !== false,
   };
 }
@@ -452,43 +585,39 @@ function readTarget(raw: unknown): LoadgenTarget {
   return { protocol, host, port };
 }
 
-// --- 테스트 로그 보내기 (J10 초안, 명세 없음) -----------------------------------
+// --- 리스너 저장·테스트 로그 (S5) ---------------------------------------------
 
-/** 한 번에 보낼 수 있는 최대 건수. 사용자 결정(2026-12-06): 자기 리스너로만, 최대 1,000건. */
+/** 리스너 수 상한(ingest-config.yaml "상한", `data.ingest.listeners.max` 기본 32). */
+const LISTENERS_MAX = 32;
+/** 테스트 로그 상한(ops-metrics.yaml `TestLogsRequest`). 화면도 막지만 server가 다시 막는다(coding-rules §3.3). */
 export const TEST_LOGS_MAX_COUNT = 1000;
-/** 최대 속도(EPS). 사용자 결정(2026-12-06): 100 EPS 이하 — 시험이지 부하가 아니다. */
 export const TEST_LOGS_MAX_EPS = 100;
-/** 장비 유형 이름 상한. 사전 이름(A8)은 짧다. 긴 값은 입력 실수거나 공격이다. */
-const TEST_LOGS_DEVICE_TYPE_MAX = 32;
+const TEST_LOGS_KEYS = new Set(['count', 'eps', 'device_type_code']);
 
-export interface TestLogsRequest {
-  readonly count: number;
-  readonly eps: number;
-  readonly device_type?: string;
+function listenerRejected(detail: string): HttpProblem {
+  return new HttpProblem(422, 'urn:problem:data.ingest.listener-rejected', '리스너를 저장할 수 없다', detail);
 }
 
-export interface TestLogsAccepted extends TestLogsRequest {
-  readonly listener_id: string;
-  readonly estimated_seconds: number;
+function testLogsRejected(detail: string): HttpProblem {
+  return new HttpProblem(422, 'urn:problem:data.ops.test-logs-rejected', '테스트 로그를 보낼 수 없다', detail);
 }
 
 function readTestLogsRequest(body: unknown): TestLogsRequest {
   if (typeof body !== 'object' || body === null || Array.isArray(body)) throw badRequest('본문은 객체여야 한다.');
   const record = body as Record<string, unknown>;
-  const count = record['count'];
-  const eps = record['eps'];
-  const deviceType = record['device_type'];
+  const extra = Object.keys(record).find((key) => !TEST_LOGS_KEYS.has(key));
+  if (extra !== undefined) throw badRequest(`모르는 칸: ${extra}`, [{ pointer: `/${extra}`, reason: '명세에 없는 칸' }]);
+  const count = record['count'] ?? 100;
+  const eps = record['eps'] ?? 10;
+  const code = record['device_type_code'];
   if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > TEST_LOGS_MAX_COUNT) {
-    throw badRequest(`count는 1~${TEST_LOGS_MAX_COUNT} 정수다.`);
+    throw badRequest(`count는 1~${TEST_LOGS_MAX_COUNT} 정수다.`, [{ pointer: '/count', reason: `1~${TEST_LOGS_MAX_COUNT}` }]);
   }
   if (typeof eps !== 'number' || !Number.isInteger(eps) || eps < 1 || eps > TEST_LOGS_MAX_EPS) {
-    throw badRequest(`eps는 1~${TEST_LOGS_MAX_EPS} 정수다.`);
+    throw badRequest(`eps는 1~${TEST_LOGS_MAX_EPS} 정수다.`, [{ pointer: '/eps', reason: `1~${TEST_LOGS_MAX_EPS}` }]);
   }
-  if (deviceType !== undefined) {
-    if (typeof deviceType !== 'string' || !/^[A-Z][A-Z0-9_]*$/.test(deviceType) || deviceType.length > TEST_LOGS_DEVICE_TYPE_MAX) {
-      throw badRequest('device_type은 장비 유형 이름(대문자·숫자·밑줄)이다.');
-    }
-    return { count, eps, device_type: deviceType };
+  if (code !== undefined && (typeof code !== 'number' || !Number.isInteger(code) || code < 1 || code > 4294967295)) {
+    throw badRequest('device_type_code는 1 이상 정수다.', [{ pointer: '/device_type_code', reason: '1 이상 정수' }]);
   }
-  return { count, eps };
+  return { count, eps, ...(code === undefined ? {} : { device_type_code: code as number }) };
 }

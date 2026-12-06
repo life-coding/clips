@@ -5,6 +5,7 @@
  */
 import { getJson, query, sendJson, type RequestOptions } from './http.js';
 import type { components } from './generated/log-onboarding.js';
+import type { QuarantinePage, ReprocessState } from './ingest-config.js';
 
 type Schemas = components['schemas'];
 
@@ -192,4 +193,29 @@ export function sampleBytes(samples: readonly LogSample[]): number {
 /** 매핑 문서의 `error` 수준 문제 수. 적용 버튼을 끌지 정한다(server도 `422`로 거절한다). */
 export function errorCount(issues: readonly MappingIssue[]): number {
   return issues.filter((issue) => issue.severity === 'error').length;
+}
+
+// --- 격리 보관(S5, IC-R9·R18) -------------------------------------------------
+
+/**
+ * 후보의 격리 보관 원본(최근 7일, 수신 시각 내림차순). **조회마다 감사 이벤트가 남는다**(IC-N13) — 화면은 사용자가 그 칸을
+ * 열 때만 부르고 주기적으로 다시 부르지 않는다. 원본은 적대적 입력이라 글자로만 보인다.
+ *
+ * @throws ApiError 없는 후보면 `404`, 격리분을 가진 ingest에 하나도 닿지 못하면 `503`. 일부만 닿으면 `200`에 `partial: true`.
+ */
+export function getCandidateQuarantine(
+  candidateId: string,
+  page: { readonly cursor?: string; readonly limit?: number } = {},
+  options?: RequestOptions,
+): Promise<QuarantinePage> {
+  return getJson(`${BASE}/candidates/${enc(candidateId)}/quarantine${query({ cursor: page.cursor, limit: page.limit })}`, options);
+}
+
+/**
+ * 격리분을 지금 적용된 로그 유형으로 다시 읽어 저장한다(후보당 한 번, 수신 시각 유지). `202`와 `ReprocessState`.
+ *
+ * @throws ApiError 로그 유형을 아직 적용하지 않았으면 `409 data.ingest.reprocess-not-ready`, 도는 중·끝났으면 `reprocess-busy`·`reprocess-done`.
+ */
+export function reprocessCandidateQuarantine(candidateId: string, options?: RequestOptions): Promise<ReprocessState> {
+  return sendJson('POST', `${BASE}/candidates/${enc(candidateId)}/reprocess`, undefined, options);
 }

@@ -88,7 +88,7 @@ const running = await startMockServer({
 
 const overridden = Object.entries(scenario.processStatusOverrides);
 console.log(`[mock] http://${process.env['MOCK_HOST'] ?? DEFAULT_HOST}:${running.port}`);
-console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml (콘솔이 쓰는 경로)');
+console.log('[mock] 구현: spec/openapi/data-query.yaml, ops-metrics.yaml, log-onboarding.yaml, device-registry.yaml, ingest-config.yaml (콘솔이 쓰는 경로)');
 if (overridden.length > 0) {
   console.log(
     `[mock] 수집 상태 덮어쓰기: ${overridden.map(([k, v]) => `${k}=${v}`).join(', ')}`,

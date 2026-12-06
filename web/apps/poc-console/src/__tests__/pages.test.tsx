@@ -11,7 +11,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
-import { BLOCKED_SNAPSHOT, LISTENERS, SNAPSHOT, STATS_RESPONSE } from './fixtures.ts';
+import { BLOCKED_SNAPSHOT, DEVICE_TYPES, LISTENERS, REVISION, SNAPSHOT, STATS_RESPONSE } from './fixtures.ts';
 import { MonitorSystemPage } from '../pages/MonitorSystemPage.tsx';
 import { StatsPage } from '../pages/StatsPage.tsx';
 import { ListenersPage } from '../pages/ListenersPage.tsx';
@@ -286,7 +286,7 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
 
 describe('J10 — System › Ingestion › Status 단계 상세', () => {
   async function open(snapshot: PipelineSnapshot): Promise<void> {
-    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot), route('/api/v1/ingest/config/revision', 'GET', () => REVISION)]);
     render(<IngestionStatusPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);
@@ -313,6 +313,40 @@ describe('J10 — System › Ingestion › Status 단계 상세', () => {
     expect(screen.getByText('소비자 지연')).toBeTruthy();
   });
 
+  it('S5 지표: 수신 p99, 모듈별 실패·부분, 격리 사용량, 설정 리비전 실패 이유, DB 상태 (J11)', async () => {
+    globalThis.location.hash = '#/system/ingestion/status';
+    const s5: PipelineSnapshot = {
+      ...SNAPSHOT,
+      latency: { ...SNAPSHOT.latency, recv_p99_ms: 0.9 },
+      ingest: {
+        ...SNAPSHOT.ingest,
+        by_module: [{ module_id: 101, label: 'traffic', log_type_id: 'xtg-syslog-csv-v1', events_total: 80_000, eps: 8000, parse_failed_total: 3, parse_partial_total: 7 }],
+        quarantine: { bytes_used: 900 * 1024 ** 2, bytes_limit: 1024 ** 3, lines: 1646, files: 3, oldest_received_at: '2026-11-30T00:00:00Z', dropped_total: 2 },
+      },
+      config: { server_revision: 12, ingests: [{ process: 'ingest', state: 'failed' }] },
+      databases: [
+        { kind: 'postgresql', status: 'ok', latency_ms: 1.2, connections_in_use: 4, connections_max: 20 },
+        { kind: 'clickhouse', status: 'unreachable', error: 'connection refused' },
+      ],
+    };
+    await open(s5);
+    expect(screen.getByText('수신 p99')).toBeTruthy();
+    // 설정 리비전: server 12, ingest는 11에서 실패 — 이유를 그대로 보인다.
+    await waitFor(() => expect(screen.getByText('log_types[0]: 매핑 컴파일 실패')).toBeTruthy());
+    expect(screen.getByText(/server 12/)).toBeTruthy();
+    expect(screen.getByText('실패', { selector: '.ds-badge, .ds-badge *' })).toBeTruthy();
+    expect(screen.getByText('PostgreSQL (설정)')).toBeTruthy();
+    expect(screen.getByText('연결 안 됨')).toBeTruthy();
+
+    act(() => screen.getByRole('button', { name: /^파싱 단계 상세/ }).click());
+    expect(screen.getByText('xtg-syslog-csv-v1')).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '실패' })).toBeTruthy();
+    expect(screen.getByRole('columnheader', { name: '일부만' })).toBeTruthy();
+    expect(screen.getByText('격리 보관')).toBeTruthy();
+    expect(screen.getByText('곧 지움')).toBeTruthy();
+    expect(screen.getByText('쓰기 밀려 버린 줄')).toBeTruthy();
+  });
+
   it('장애가 나면 고르기 전에도 막힌 단계(저장)의 상세를 먼저 보인다', async () => {
     globalThis.location.hash = '#/system/ingestion/status';
     await open(BLOCKED_SNAPSHOT);
@@ -323,7 +357,8 @@ describe('J10 — System › Ingestion › Status 단계 상세', () => {
   it('KPI에 처음부터 끝까지 지연·유실·미등록 장비·로그 종류가 있고, 미등록 장비는 장비 등록으로 내려간다', async () => {
     await open(SNAPSHOT);
     for (const label of ['수신→검색 가능 p95', '유실(누적)', '미등록 장비', '로그 종류']) {
-      expect(screen.getByText(label)).toBeTruthy();
+      // 미등록 장비는 수신 상세에도 있다(J11).
+      expect(screen.getAllByText(label).length).toBeGreaterThan(0);
     }
     expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe('#/system/devices?unregistered=1');
     const links = screen.getAllByRole('link', { name: '로그' });
@@ -385,9 +420,52 @@ describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', ()
   });
 });
 
+describe('J11 — 리스너 저장(S5): 적용 대기 배지, 중지는 PUT enabled:false, http 리스너는 테스트 로그 불가', () => {
+  it('pending은 "적용 대기", 중지는 본문 전체를 PUT하고, 수정 플라이아웃에 장비 유형 칸이 없다', async () => {
+    const puts: { url: string; body: unknown }[] = [];
+    const listeners = {
+      ...LISTENERS,
+      listeners: [
+        { ...LISTENERS.listeners[0]!, status: 'pending' as const, revision: 12 },
+        { id: 'http-8081', name: 'ocsf-http', protocol: 'http' as const, port: 8081, bind: '0.0.0.0', enabled: true, status: 'listening' as const },
+      ],
+    };
+    mockFetch([
+      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      route('/api/v1/device-types', 'GET', () => ({ device_types: DEVICE_TYPES })),
+      { test: (url, m) => url.includes('/api/v1/ops/listeners/') && m === 'PUT', reply: (body) => {
+        puts.push({ url: '', body });
+        return { ...listeners.listeners[0], status: 'pending' };
+      } },
+      route('/api/v1/ops/listeners', 'GET', () => listeners),
+    ]);
+    render(<ListenersPage />);
+    await waitFor(() => expect(screen.getByText('적용 대기')).toBeTruthy());
+    expect((screen.getByRole('button', { name: 'udp/514로 테스트 로그 보내기' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((screen.getByRole('button', { name: 'http/8081로 테스트 로그 보내기' }) as HTMLButtonElement).disabled).toBe(true);
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'udp/514 중지' }).click();
+    });
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.body).toEqual({ protocol: 'udp', port: 514, name: 'syslog-udp', bind: '0.0.0.0', enabled: false });
+    const url = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).find((entry) => entry.includes('/api/v1/ops/listeners/udp-514'));
+    expect(url).toBe('/api/v1/ops/listeners/udp-514');
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'udp/514 수정' }).click();
+    });
+    const flyout = screen.getByRole('complementary', { name: '리스너 수정' });
+    expect(within(flyout).queryByLabelText(/장비 유형/)).toBeNull();
+    expect((within(flyout).getByLabelText('포트') as HTMLInputElement).value).toBe('514');
+    fireEvent.change(within(flyout).getByLabelText('프로토콜'), { target: { value: 'tls' } });
+    expect(within(flyout).getByRole('alert').textContent).toMatch(/TLS 프로필/);
+  });
+});
+
 describe('J4 — Status 위계·드릴다운', () => {
   async function openMonitor(snapshot: PipelineSnapshot): Promise<void> {
-    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot)]);
+    mockFetch([route('/api/v1/ops/pipeline', 'GET', () => snapshot), route('/api/v1/ingest/config/revision', 'GET', () => REVISION)]);
     render(<IngestionStatusPage />);
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);

@@ -1,68 +1,23 @@
 /**
- * System › Devices(관리 장비 등록) 화면의 모델 — **목 데이터** (J10).
+ * System › Devices(관리 장비 등록) 화면의 모델 — 장비 대장 API(spec/openapi/device-registry.yaml, S5)에 붙는다(J11).
  *
- * 설계는 docs/ui/navigation.md §3(장비 ↔ 리스너 ↔ 로그 유형). 장비 모델은 ADR-0004 §1(식별·로그 매칭·능력)과
- * 수신 설정 명세 docs/spec/ingest-config.md(PR #130) IC-R3·§4.2(식별 방법·키)·IC-R8(시간대)·IC-N5(허용 출발지)를 따른다.
- * **장비는 리스너에 묶이지 않는다**(같은 명세 §4.1) — 어느 리스너로 보내도 같은 장비다.
- * 백엔드(device-registry)가 없어서 목록은 브라우저 메모리에만 있고 새로 고치면 처음으로 돌아간다.
- * TODO(J10): device-registry API(단계 2)가 생기면 이 파일의 목 데이터를 API 호출로 바꾼다 — J10 남은 문제 2.
+ * 설계는 docs/ui/navigation.md §3, 규칙은 수신 설정 명세 docs/spec/ingest-config.md: 장비 = **누가** 보내나(이름·장비 유형·site·
+ * 식별 키·허용 출발지·로그 유형·시간대·토큰). **장비는 리스너에 묶이지 않는다**(§4.1) — 어느 리스너로 보내도 같은 장비다.
  *
- * 장비 유형 표는 A8 사전(`device_type`, 사전 v4)의 이름·코드·표시 이름을 옮겼다. 데이터 엔진에는 장비별 분기가 없다(ADR-0009) —
- * 이 표는 화면의 목 데이터일 뿐이고, 실제 값은 사전 조회 API에서 온다(등록 API와 함께 바꾼다).
+ * 화면 검사(`draftProblems`)는 편의다. server가 같은 규칙을 다시 본다(이름·키 중복 409, 키 상한·식별 방법·모르는 참조 422) —
+ * docs/coding-rules.md §3.3. 그래서 여기서는 **이미 읽은 목록으로 알 수 있는 것**만 미리 막는다.
  */
+import {
+  DEVICE_MATCH_KEYS_MAX,
+  DEVICE_NAME_MAX,
+  type Device,
+  type DeviceReceiveState,
+  type DeviceSpec,
+  type DeviceType,
+  type IdentMode,
+  type UnregisteredSource,
+} from '@web/api-client';
 import { PATHS } from '@web/shell';
-
-export type DeviceTypeName = 'NGFW' | 'IPS' | 'DDOS' | 'ATP' | 'EPP' | 'SYSTEM';
-
-export interface DeviceTypeInfo {
-  readonly name: DeviceTypeName;
-  /** 사전 코드(A8). 저장된 레코드의 `device_type` 값이다. */
-  readonly code: number;
-  readonly label: string;
-  /** 이 유형의 장비를 등록할 때 처음 고르는 로그 유형(장비 유형이 기본값을 준다, navigation.md §3.2). */
-  readonly defaultLogType: string;
-}
-
-/** A8 사전 순서(sort_order) 그대로. */
-export const DEVICE_TYPES: readonly DeviceTypeInfo[] = [
-  { name: 'NGFW', code: 1, label: '방화벽', defaultLogType: 'ngfw-default' },
-  { name: 'IPS', code: 5, label: '침입방지', defaultLogType: 'ips-default' },
-  { name: 'DDOS', code: 4, label: 'DDoS 방어', defaultLogType: 'ddos-default' },
-  { name: 'ATP', code: 8, label: '지능형 위협 대응', defaultLogType: 'atp-default' },
-  { name: 'EPP', code: 9, label: '엔드포인트 보호', defaultLogType: 'epp-default' },
-  { name: 'SYSTEM', code: 7, label: '시스템', defaultLogType: 'system-default' },
-];
-
-export function deviceType(name: DeviceTypeName): DeviceTypeInfo {
-  const found = DEVICE_TYPES.find((entry) => entry.name === name);
-  if (found === undefined) throw new Error(`모르는 장비 유형: ${name}`);
-  return found;
-}
-
-export interface LogTypeOption {
-  readonly id: string;
-  readonly label: string;
-  /** 기본 제공 유형이면 그 장비 유형. 사용자가 등록한 유형(J5)이면 `null`. */
-  readonly deviceType: DeviceTypeName | null;
-}
-
-/** 고를 수 있는 로그 유형(목): 장비 유형별 기본 + J5에서 등록한 사용자 유형 자리. */
-export const LOG_TYPE_OPTIONS: readonly LogTypeOption[] = [
-  ...DEVICE_TYPES.map((type) => ({ id: type.defaultLogType, label: `${type.label} 기본 (${type.name})`, deviceType: type.name })),
-  { id: 'custom-edgewall', label: 'EdgeWall syslog (사용자 등록)', deviceType: null },
-];
-
-export function logTypeLabel(id: string): string {
-  return LOG_TYPE_OPTIONS.find((option) => option.id === id)?.label ?? id;
-}
-
-export type ReceptionStatus = 'receiving' | 'silent' | 'never';
-
-/**
- * 장비 식별 방법(ingest-config.md §4.2 규칙 1). `ip` = 출발지 IP만(기본), `hostname_first` = syslog 호스트 이름 먼저, 없으면 IP,
- * `header_id_first` = 로그 헤더 장비 ID 먼저, 없으면 IP. 호스트 이름·헤더 ID는 위조할 수 있어 장비별로 켠다(IC-N5).
- */
-export type IdentMode = 'ip' | 'hostname_first' | 'header_id_first';
 
 export const IDENT_MODE_LABELS: Record<IdentMode, string> = {
   ip: '출발지 IP만',
@@ -70,130 +25,13 @@ export const IDENT_MODE_LABELS: Record<IdentMode, string> = {
   header_id_first: '헤더 장비 ID 우선, 없으면 IP',
 };
 
-export interface ManagedDevice {
-  readonly id: string;
-  readonly name: string;
-  readonly deviceType: DeviceTypeName;
-  readonly site: string;
-  readonly identMode: IdentMode;
-  /** 식별 키: 출발지 IP 목록(ADR-0004 §1). NAT·중계 뒤 여러 장비면 비우고 호스트 이름·헤더 장비 ID로 가른다. */
-  readonly sourceIps: readonly string[];
-  /** 식별 키: syslog 봉투의 HOSTNAME(RFC 3164·5424). `hostname_first`일 때만 쓴다. */
-  readonly syslogHostname: string | null;
-  /** 식별 키: 로그 헤더의 장비 ID(예: `0215b3`). `header_id_first`일 때만 쓴다. */
-  readonly headerDeviceId: string | null;
-  /** 호스트 이름·헤더 ID 식별을 받아 줄 출발지(IP·CIDR). 비우면 어디서 와도 받는다(IC-N5). */
-  readonly allowedSources: readonly string[];
-  readonly logTypeId: string;
-  /** IANA 시간대(예: `Asia/Seoul`). `null`이면 어플라이언스 시간대(IC-R8). */
-  readonly timezone: string | null;
-  readonly status: ReceptionStatus;
-  readonly lastReceivedAt: string | null;
-  /** 장비가 `logging.configure` 능력을 가졌는가(ADR-0004 §2). 커넥터가 없어 지금은 자리만. */
-  readonly canConfigureLogging: boolean;
-}
-
-export interface UnregisteredSource {
-  readonly sourceIp: string;
-  /** syslog 봉투의 HOSTNAME. 없으면 `null`. */
-  readonly hostname: string | null;
-  readonly headerDeviceId: string | null;
-  /** 이 출발지의 로그가 들어온 리스너(표시용 — 장비는 리스너에 묶이지 않는다). */
-  readonly listenerId: string;
-  readonly events: number;
-  readonly lastSeenAt: string;
-  /** 로그 모양으로 짐작한 장비 유형. 짐작하지 못하면 `null`. */
-  readonly guessedType: DeviceTypeName | null;
-}
-
-/** 목 리스너 id는 목 서버의 기본 리스너(`l-udp-514-1` 등)와 같게 맞췄다 — 미등록 출발지의 "받은 리스너"가 실제 목록과 이어 보이게. */
-export const MOCK_DEVICES: readonly ManagedDevice[] = [
-  {
-    id: 'dev-0001',
-    name: 'hq-fw-01',
-    deviceType: 'NGFW',
-    site: '본사',
-    identMode: 'header_id_first',
-    sourceIps: ['10.10.0.1', '10.10.0.2'],
-    syslogHostname: null,
-    headerDeviceId: '0215b3',
-    allowedSources: ['10.10.0.0/24'],
-    logTypeId: 'ngfw-default',
-    timezone: 'Asia/Seoul',
-    status: 'receiving',
-    lastReceivedAt: '2026-12-06T09:41:58Z',
-    canConfigureLogging: true,
-  },
-  {
-    id: 'dev-0002',
-    name: 'hq-ips-01',
-    deviceType: 'IPS',
-    site: '본사',
-    identMode: 'ip',
-    sourceIps: ['10.10.0.21'],
-    syslogHostname: null,
-    headerDeviceId: null,
-    allowedSources: [],
-    logTypeId: 'ips-default',
-    timezone: null,
-    status: 'receiving',
-    lastReceivedAt: '2026-12-06T09:41:57Z',
-    canConfigureLogging: true,
-  },
-  {
-    id: 'dev-0003',
-    name: 'dc-ddos-01',
-    deviceType: 'DDOS',
-    site: 'IDC',
-    identMode: 'ip',
-    sourceIps: ['172.16.5.10'],
-    syslogHostname: null,
-    headerDeviceId: null,
-    allowedSources: [],
-    logTypeId: 'ddos-default',
-    timezone: 'UTC',
-    status: 'silent',
-    lastReceivedAt: '2026-12-06T07:12:03Z',
-    canConfigureLogging: false,
-  },
-  {
-    id: 'dev-0004',
-    name: 'branch-fw-07',
-    deviceType: 'NGFW',
-    site: '부산 지점',
-    identMode: 'hostname_first',
-    sourceIps: [],
-    syslogHostname: 'branch-fw-07',
-    headerDeviceId: null,
-    allowedSources: ['192.168.0.0/16'],
-    logTypeId: 'custom-edgewall',
-    timezone: 'Asia/Seoul',
-    status: 'never',
-    lastReceivedAt: null,
-    canConfigureLogging: false,
-  },
-];
-
-export const MOCK_UNREGISTERED: readonly UnregisteredSource[] = [
-  {
-    sourceIp: '10.10.0.31',
-    hostname: null,
-    headerDeviceId: null,
-    listenerId: 'l-udp-514-1',
-    events: 18_204,
-    lastSeenAt: '2026-12-06T09:41:55Z',
-    guessedType: 'NGFW',
-  },
-  {
-    sourceIp: '192.168.40.7',
-    hostname: 'relay-01',
-    headerDeviceId: '07c2d0',
-    listenerId: 'l-tcp-601-2',
-    events: 412,
-    lastSeenAt: '2026-12-06T09:38:10Z',
-    guessedType: null,
-  },
-];
+/** 장비별 수신 상태(device-registry.yaml `DeviceReceiveState`)의 화면 글. `unknown`은 "끊김"이 아니다 — 지표를 못 받는 중이다. */
+export const RECEIVE_STATE_LABELS: Record<DeviceReceiveState, string> = {
+  receiving: '수신 중',
+  stale: '끊김',
+  never: '받은 적 없음',
+  unknown: '모름',
+};
 
 /** 미등록 출발지 목록으로 바로 가는 링크(Ingestion › Status·Monitor › Devices의 "미등록 장비" 타일). */
 export const UNREGISTERED_HREF = `#${PATHS.devices}?unregistered=1`;
@@ -204,67 +42,105 @@ export function wantsUnregistered(hash: string): boolean {
   return new URLSearchParams(at < 0 ? '' : hash.slice(at + 1)).get('unregistered') === '1';
 }
 
+/** 장비 유형 코드 → `방화벽 (NGFW)`. 목록에 없으면(폐기·사용자 정의를 아직 못 읽음) 코드를 그대로 보인다. */
+export function deviceTypeLabel(types: readonly DeviceType[], code: number | null | undefined): string {
+  if (code == null) return '';
+  const found = types.find((type) => type.code === code);
+  return found === undefined ? `유형 ${code}` : `${found.display_name} (${found.name})`;
+}
+
 // --- 등록 입력 --------------------------------------------------------------
 
-/** 이름 상한. 표·메뉴에 들어가는 이름이라 짧게 둔다. */
-export const DEVICE_NAME_MAX = 64;
-/** 장비 하나의 식별 키(출발지 IP·허용 출발지) 수 상한. ingest-config.md IC-N3 "장비당 식별 키 32개". 붙여 넣기 폭탄도 막는다. */
-export const SOURCE_IPS_MAX = 32;
-/** 로그 헤더 장비 ID 모양. 장비가 찍는 짧은 16진·영숫자 ID(예: `0215b3`). */
-const HEADER_DEVICE_ID = /^[0-9A-Za-z_-]{1,32}$/;
-/** syslog HOSTNAME 모양(RFC 5424 §6.2.4: 출력 가능한 ASCII 1~255자). 화면은 흔한 호스트 이름 문자만 받는다. */
-const SYSLOG_HOSTNAME = /^[0-9A-Za-z][0-9A-Za-z._-]{0,254}$/;
+/** syslog HOSTNAME·헤더 장비 ID 글자 규칙(device-registry.yaml: 출력 가능한 ASCII, 공백 없음). */
+const PRINTABLE = /^[!-~]+$/;
+const HOSTNAME_MAX = 255;
+const HEADER_ID_MAX = 128;
 const IPV4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
-/** IPv6는 모양만 본다(16진·콜론, 길이 상한). 정확한 해석은 서버가 한다. */
-const IPV6 = /^[0-9A-Fa-f:]{2,39}$/;
-/** IANA 시간대 이름 상한(가장 긴 것이 30자 남짓). */
+/** IPv6는 모양만 본다(16진·콜론, IPv4-mapped의 점, 길이 상한 — 명세 `IpAddress`와 같다). 정확한 해석·정규화는 server가 한다. */
+const IPV6 = /^[0-9A-Fa-f:.]{2,39}$/;
+/** IANA 시간대 이름 상한·모양(`DeviceSpec.timezone`). */
 const TIMEZONE_MAX = 64;
+const TIMEZONE = /^[A-Za-z][A-Za-z0-9_+-]*(\/[A-Za-z0-9_+-]+)*$/;
+const SITE_MAX = 4294967295;
 
 export interface DeviceDraft {
   readonly name: string;
-  readonly deviceType: DeviceTypeName;
-  readonly site: string;
+  readonly deviceTypeCode: number;
+  /** site 번호 글(ADR-0002). 비우면 0(온프레미스 기본 사이트). */
+  readonly siteText: string;
   readonly identMode: IdentMode;
   /** 쉼표·공백·줄바꿈으로 나눈 출발지 IP 글. */
   readonly sourceIpsText: string;
-  readonly syslogHostname: string;
-  readonly headerDeviceId: string;
-  /** 쉼표·공백·줄바꿈으로 나눈 허용 출발지(IP·CIDR) 글. */
+  /** 쉼표·공백·줄바꿈으로 나눈 syslog 호스트 이름 글. `hostname_first`일 때만 보낸다. */
+  readonly hostnamesText: string;
+  /** 쉼표·공백·줄바꿈으로 나눈 헤더 장비 ID 글. `header_id_first`일 때만 보낸다. */
+  readonly headerIdsText: string;
+  /** 쉼표·공백·줄바꿈으로 나눈 허용 출발지(IP·CIDR) 글. 호스트 이름·헤더 ID 식별일 때만 보낸다. */
   readonly allowedSourcesText: string;
+  /** 로그 유형 ID. 빈 글이면 장비 유형의 기본 로그 유형(`log_type_id: null`, IC-R6). */
   readonly logTypeId: string;
   /** IANA 시간대. 빈 글이면 어플라이언스 시간대. */
   readonly timezone: string;
+  readonly enabled: boolean;
 }
 
-export function emptyDraft(type: DeviceTypeName = 'NGFW'): DeviceDraft {
+export function emptyDraft(deviceTypeCode = 1): DeviceDraft {
   return {
     name: '',
-    deviceType: type,
-    site: '',
+    deviceTypeCode,
+    siteText: '',
     identMode: 'ip',
     sourceIpsText: '',
-    syslogHostname: '',
-    headerDeviceId: '',
+    hostnamesText: '',
+    headerIdsText: '',
     allowedSourcesText: '',
-    logTypeId: deviceType(type).defaultLogType,
+    logTypeId: '',
     timezone: '',
+    enabled: true,
   };
 }
 
-/** 미등록 출발지에서 "이 장비 등록"을 누르면 채워 둘 값. 호스트 이름·헤더 ID가 보였으면 그 식별 방법을 제안한다(중계·NAT 뒤일 수 있다). */
-export function draftFromUnregistered(source: UnregisteredSource): DeviceDraft {
-  const base = emptyDraft(source.guessedType ?? 'NGFW');
+/** 수정 플라이아웃의 처음 값. */
+export function draftFromDevice(device: Device): DeviceDraft {
+  return {
+    name: device.name,
+    deviceTypeCode: device.device_type_code,
+    siteText: device.site_id === 0 ? '' : String(device.site_id),
+    identMode: device.ident_mode,
+    sourceIpsText: (device.match.source_ips ?? []).join(', '),
+    hostnamesText: (device.match.hostnames ?? []).join(', '),
+    headerIdsText: (device.match.header_ids ?? []).join(', '),
+    allowedSourcesText: (device.match.allowed_sources ?? []).join(', '),
+    logTypeId: device.log_type_id ?? '',
+    timezone: device.timezone ?? '',
+    enabled: device.enabled,
+  };
+}
+
+/**
+ * 미등록 출발지에서 "이 장비 등록"을 누르면 채워 둘 값(IC-R5). 호스트 이름이 보였으면 그 식별 방법을 제안하지 않는다 —
+ * 중계 서버 뒤인지 화면은 모른다. 출발지 IP로 맞추는 것이 기본이고, 호스트 이름은 칸에만 채워 둔다(고르면 바로 쓰게).
+ * 짐작한 장비 유형(`guessed_device_type_code`)은 제안일 뿐이라 있을 때만 쓴다.
+ */
+export function draftFromUnregistered(source: UnregisteredSource, fallbackTypeCode = 1): DeviceDraft {
+  const base = emptyDraft(source.guessed_device_type_code ?? fallbackTypeCode);
   return {
     ...base,
-    identMode: source.headerDeviceId !== null ? 'header_id_first' : source.hostname !== null ? 'hostname_first' : 'ip',
-    sourceIpsText: source.sourceIp,
-    syslogHostname: source.hostname ?? '',
-    headerDeviceId: source.headerDeviceId ?? '',
+    sourceIpsText: source.source_ip,
+    hostnamesText: source.hostname ?? '',
+    headerIdsText: source.header_device_id ?? '',
+    // 호스트 이름 식별을 고르면 그 출발지만 받게 처음 값을 둔다(IC-N5).
+    allowedSourcesText: source.source_ip,
   };
 }
 
-export function splitSourceIps(text: string): readonly string[] {
-  return [...new Set(text.split(/[\s,]+/).filter((part) => part.length > 0))];
+/** 쉼표·공백·줄바꿈으로 나눈다. 같은 값(대소문자 무시)은 하나로 — server도 장비 안의 중복은 합친다. */
+export function splitList(text: string): readonly string[] {
+  const out: string[] = [];
+  for (const part of text.split(/[\s,]+/)) {
+    if (part.length > 0 && !out.some((value) => value.toLowerCase() === part.toLowerCase())) out.push(part);
+  }
+  return out;
 }
 
 function isIp(value: string): boolean {
@@ -281,9 +157,9 @@ function isIpOrCidr(value: string): boolean {
   return Number(bits) <= (ip.includes(':') ? 128 : 32);
 }
 
-/** IANA 시간대 이름인가. 브라우저가 아는 이름만 받는다(Intl이 모르는 이름을 주면 RangeError). */
+/** IANA 시간대 이름인가. 모양을 보고, 브라우저가 아는 이름만 받는다(Intl이 모르는 이름을 주면 RangeError). */
 export function isTimezone(value: string): boolean {
-  if (value.length === 0 || value.length > TIMEZONE_MAX) return false;
+  if (value.length === 0 || value.length > TIMEZONE_MAX || !TIMEZONE.test(value)) return false;
   try {
     new Intl.DateTimeFormat('en-US', { timeZone: value });
     return true;
@@ -298,101 +174,118 @@ function firstBad(label: string, bad: readonly string[]): string {
   return `${label}: ${bad[0]?.slice(0, 45) ?? ''}${bad.length > 1 ? ` 외 ${bad.length - 1}개` : ''}`;
 }
 
-/**
- * 등록 값 검사. 문제가 없으면 빈 목록.
- *
- * 매칭 규칙(ingest-config.md §4.2): 고른 식별 방법의 키가 있어야 한다(`ip`면 출발지 IP, `hostname_first`면 호스트 이름,
- * `header_id_first`면 헤더 장비 ID). 한 키는 장비 하나에만 속한다 — 둘이 가지면 ingest가 고를 수 없다(호스트 이름·헤더 ID는 대소문자 무시).
- */
-export function draftProblems(draft: DeviceDraft, existing: readonly ManagedDevice[]): readonly string[] {
-  const problems: string[] = [];
-  const name = draft.name.trim();
-  if (name.length === 0 || name.length > DEVICE_NAME_MAX) problems.push(`이름은 1~${DEVICE_NAME_MAX}자다.`);
-  else if (existing.some((device) => device.name === name)) problems.push(`같은 이름의 장비가 있다: ${name}`);
-
-  const ips = splitSourceIps(draft.sourceIpsText);
-  const allowed = splitSourceIps(draft.allowedSourcesText);
-  const hostname = draft.syslogHostname.trim();
-  const headerId = draft.headerDeviceId.trim();
-
-  if (draft.identMode === 'ip' && ips.length === 0) problems.push('식별 방법이 "출발지 IP만"이면 출발지 IP가 있어야 한다.');
-  if (draft.identMode === 'hostname_first' && hostname.length === 0) problems.push('식별 방법이 호스트 이름이면 syslog 호스트 이름이 있어야 한다.');
-  if (draft.identMode === 'header_id_first' && headerId.length === 0) problems.push('식별 방법이 헤더 장비 ID이면 헤더 장비 ID가 있어야 한다.');
-
-  if (ips.length + allowed.length > SOURCE_IPS_MAX) problems.push(`출발지 IP와 허용 출발지는 합쳐 ${SOURCE_IPS_MAX}개까지다.`);
-  else {
-    const badIps = ips.filter((ip) => !isIp(ip));
-    if (badIps.length > 0) problems.push(firstBad('IP 주소가 아니다', badIps));
-    const badAllowed = allowed.filter((entry) => !isIpOrCidr(entry));
-    if (badAllowed.length > 0) problems.push(firstBad('허용 출발지가 IP·CIDR가 아니다', badAllowed));
-    for (const ip of ips) {
-      const owner = existing.find((device) => device.sourceIps.includes(ip));
-      if (owner !== undefined) problems.push(`${ip}는 이미 ${owner.name}의 출발지다.`);
-    }
-  }
-  if (hostname.length > 0) {
-    if (!SYSLOG_HOSTNAME.test(hostname)) problems.push('syslog 호스트 이름은 영숫자·.·_·- 1~255자다.');
-    else {
-      const owner = existing.find((device) => device.syslogHostname?.toLowerCase() === hostname.toLowerCase());
-      if (owner !== undefined) problems.push(`호스트 이름 ${hostname}는 이미 ${owner.name}의 것이다.`);
-    }
-  }
-  if (headerId.length > 0) {
-    if (!HEADER_DEVICE_ID.test(headerId)) problems.push('헤더 장비 ID는 영숫자·_·- 1~32자다.');
-    else {
-      const owner = existing.find((device) => device.headerDeviceId?.toLowerCase() === headerId.toLowerCase());
-      if (owner !== undefined) problems.push(`헤더 장비 ID ${headerId}는 이미 ${owner.name}의 것이다.`);
-    }
-  }
-  const timezone = draft.timezone.trim();
-  if (timezone.length > 0 && !isTimezone(timezone)) problems.push('시간대는 IANA 이름이다(예: Asia/Seoul, UTC).');
-  if (!LOG_TYPE_OPTIONS.some((option) => option.id === draft.logTypeId)) problems.push('로그 유형을 고른다.');
-  return problems;
-}
-
-/** 검사를 통과한 값으로 장비를 만든다. id는 목 순번이다(실제로는 서버가 정한다). 고른 식별 방법에 쓰지 않는 키는 버린다. */
-export function deviceFromDraft(draft: DeviceDraft, seq: number): ManagedDevice {
-  const hostname = draft.syslogHostname.trim();
-  const headerId = draft.headerDeviceId.trim();
-  const timezone = draft.timezone.trim();
-  const usesNamedKey = draft.identMode !== 'ip';
+/** 이 식별 방법이 실제로 보내는 키(고른 식별 방법에 쓰지 않는 키는 버린다 — 쓰지 않는 키가 다른 장비의 등록을 막지 않게). */
+function keysFor(draft: DeviceDraft): { ips: readonly string[]; hostnames: readonly string[]; headerIds: readonly string[]; allowed: readonly string[] } {
   return {
-    id: `dev-new-${seq}`,
-    name: draft.name.trim(),
-    deviceType: draft.deviceType,
-    site: draft.site.trim(),
-    identMode: draft.identMode,
-    sourceIps: splitSourceIps(draft.sourceIpsText),
-    syslogHostname: draft.identMode === 'hostname_first' && hostname.length > 0 ? hostname : null,
-    headerDeviceId: draft.identMode === 'header_id_first' && headerId.length > 0 ? headerId : null,
-    allowedSources: usesNamedKey ? splitSourceIps(draft.allowedSourcesText) : [],
-    logTypeId: draft.logTypeId,
-    timezone: timezone.length === 0 ? null : timezone,
-    status: 'never',
-    lastReceivedAt: null,
-    canConfigureLogging: false,
+    ips: splitList(draft.sourceIpsText),
+    hostnames: draft.identMode === 'hostname_first' ? splitList(draft.hostnamesText) : [],
+    headerIds: draft.identMode === 'header_id_first' ? splitList(draft.headerIdsText) : [],
+    allowed: draft.identMode === 'ip' ? [] : splitList(draft.allowedSourcesText),
   };
 }
 
-/** 새 장비가 덮는 미등록 출발지(같은 출발지 IP·호스트 이름·헤더 장비 ID)를 뺀다 — 등록하면 그 출발지는 더 이상 미등록이 아니다. */
-export function remainingUnregistered(
-  sources: readonly UnregisteredSource[],
-  device: ManagedDevice,
-): readonly UnregisteredSource[] {
-  const same = (a: string | null, b: string | null) => a !== null && b !== null && a.toLowerCase() === b.toLowerCase();
-  return sources.filter(
-    (source) =>
-      !device.sourceIps.includes(source.sourceIp) &&
-      !same(source.hostname, device.syslogHostname) &&
-      !same(source.headerDeviceId, device.headerDeviceId),
-  );
+/**
+ * 등록·수정 값 검사. 문제가 없으면 빈 목록.
+ *
+ * @param existing 지금 읽은 장비(삭제되지 않은 것). 이름·키 중복을 미리 본다 — 목록 밖의 장비는 server가 409로 막는다.
+ * @param selfId 수정이면 그 장비. 자기 키와는 겹쳐도 된다.
+ */
+export function draftProblems(draft: DeviceDraft, existing: readonly Device[], selfId: number | null = null): readonly string[] {
+  const problems: string[] = [];
+  const others = existing.filter((device) => device.id !== selfId && device.deleted_at === null);
+  const name = draft.name.trim();
+  if (name.length === 0 || name.length > DEVICE_NAME_MAX) problems.push(`이름은 1~${DEVICE_NAME_MAX}자다.`);
+  else if (others.some((device) => device.name === name)) problems.push(`같은 이름의 장비가 있다: ${name}`);
+
+  const site = draft.siteText.trim();
+  if (site.length > 0 && (!/^\d{1,10}$/.test(site) || Number(site) > SITE_MAX)) problems.push('site는 0 이상 정수다.');
+
+  const { ips, hostnames, headerIds, allowed } = keysFor(draft);
+  if (draft.identMode === 'hostname_first' && hostnames.length === 0) problems.push('식별 방법이 호스트 이름이면 syslog 호스트 이름이 있어야 한다.');
+  if (draft.identMode === 'header_id_first' && headerIds.length === 0) problems.push('식별 방법이 헤더 장비 ID이면 헤더 장비 ID가 있어야 한다.');
+  if (draft.identMode !== 'ip' && allowed.length === 0) {
+    // IC-N5: 호스트 이름·헤더 ID는 로그 안의 값이라 위조할 수 있다. 받아 줄 출발지를 정해야 한다.
+    problems.push('호스트 이름·헤더 장비 ID로 식별하려면 허용 출발지가 있어야 한다.');
+  }
+
+  const total = ips.length + hostnames.length + headerIds.length + allowed.length;
+  if (total > DEVICE_MATCH_KEYS_MAX) {
+    problems.push(`식별 키와 허용 출발지는 합쳐 ${DEVICE_MATCH_KEYS_MAX}개까지다(지금 ${total}개).`);
+    return problems;
+  }
+  const badIps = ips.filter((ip) => !isIp(ip));
+  if (badIps.length > 0) problems.push(firstBad('IP 주소가 아니다', badIps));
+  const badAllowed = allowed.filter((entry) => !isIpOrCidr(entry));
+  if (badAllowed.length > 0) problems.push(firstBad('허용 출발지가 IP·CIDR가 아니다', badAllowed));
+  const badHosts = hostnames.filter((value) => !PRINTABLE.test(value) || value.length > HOSTNAME_MAX);
+  if (badHosts.length > 0) problems.push(firstBad(`syslog 호스트 이름은 공백 없는 ASCII 1~${HOSTNAME_MAX}자다`, badHosts));
+  const badIds = headerIds.filter((value) => !PRINTABLE.test(value) || value.length > HEADER_ID_MAX);
+  if (badIds.length > 0) problems.push(firstBad(`헤더 장비 ID는 공백 없는 ASCII 1~${HEADER_ID_MAX}자다`, badIds));
+
+  // 한 키는 장비 하나에만 속한다(§4.2 규칙 2). 호스트 이름·헤더 ID는 대소문자 무시.
+  const ownerOf = (kind: 'source_ips' | 'hostnames' | 'header_ids', value: string): Device | undefined =>
+    others.find((device) => (device.match[kind] ?? []).some((other) => other.toLowerCase() === value.toLowerCase()));
+  for (const ip of ips) {
+    const owner = ownerOf('source_ips', ip);
+    if (owner !== undefined) problems.push(`${ip}는 이미 ${owner.name}의 출발지다.`);
+  }
+  for (const host of hostnames) {
+    const owner = ownerOf('hostnames', host);
+    if (owner !== undefined) problems.push(`호스트 이름 ${host}는 이미 ${owner.name}의 것이다.`);
+  }
+  for (const id of headerIds) {
+    const owner = ownerOf('header_ids', id);
+    if (owner !== undefined) problems.push(`헤더 장비 ID ${id}는 이미 ${owner.name}의 것이다.`);
+  }
+  const timezone = draft.timezone.trim();
+  if (timezone.length > 0 && !isTimezone(timezone)) problems.push('시간대는 IANA 이름이다(예: Asia/Seoul, UTC).');
+  return problems;
 }
 
-/** 장비의 식별 키를 한 줄로(표 "로그 매칭" 칸). */
-export function describeMatch(device: ManagedDevice): string {
+/** 검사를 통과한 값으로 요청 본문을 만든다. 빈 배열·빈 칸은 보내지 않는다(빠진 선택 칸은 server 기본값). */
+export function specFromDraft(draft: DeviceDraft): DeviceSpec {
+  const { ips, hostnames, headerIds, allowed } = keysFor(draft);
+  const site = draft.siteText.trim();
+  const timezone = draft.timezone.trim();
+  return {
+    name: draft.name.trim(),
+    device_type_code: draft.deviceTypeCode,
+    site_id: site.length === 0 ? 0 : Number(site),
+    ident_mode: draft.identMode,
+    match: {
+      ...(ips.length > 0 ? { source_ips: [...ips] } : {}),
+      ...(hostnames.length > 0 ? { hostnames: [...hostnames] } : {}),
+      ...(headerIds.length > 0 ? { header_ids: [...headerIds] } : {}),
+      ...(allowed.length > 0 ? { allowed_sources: [...allowed] } : {}),
+    },
+    log_type_id: draft.logTypeId === '' ? null : draft.logTypeId,
+    timezone: timezone.length === 0 ? null : timezone,
+    enabled: draft.enabled,
+  };
+}
+
+/** 장비의 식별 키를 한 줄로(표 "식별 키" 칸). 쓰는 키만 — 식별 방법이 쓰지 않는 키는 보이지 않는다. */
+export function describeMatch(device: Pick<Device, 'ident_mode' | 'match'>): string {
   const parts: string[] = [];
-  if (device.syslogHostname !== null) parts.push(`호스트 ${device.syslogHostname}`);
-  if (device.headerDeviceId !== null) parts.push(`ID ${device.headerDeviceId}`);
-  parts.push(...device.sourceIps);
+  if (device.ident_mode === 'hostname_first') parts.push(...(device.match.hostnames ?? []).map((name) => `호스트 ${name}`));
+  if (device.ident_mode === 'header_id_first') parts.push(...(device.match.header_ids ?? []).map((id) => `ID ${id}`));
+  parts.push(...(device.match.source_ips ?? []));
   return parts.join(', ');
+}
+
+/**
+ * server의 키 중복 거절(`409 device.registry.key-conflict`)을 사람이 읽는 줄로. `errors[].pointer`는 이 요청의 위치
+ * (`/match/source_ips/0`), `reason`은 그 키를 가진 장비의 `id`다. 모르는 장비면 번호를 그대로 보인다.
+ */
+export function keyConflictLines(
+  items: readonly { readonly pointer?: string; readonly reason: string }[],
+  spec: DeviceSpec,
+  devices: readonly Device[],
+): readonly string[] {
+  return items.map((item) => {
+    const match = /^\/match\/(source_ips|hostnames|header_ids)\/(\d+)$/.exec(item.pointer ?? '');
+    const value = match === null ? null : spec.match?.[match[1] as 'source_ips' | 'hostnames' | 'header_ids']?.[Number(match[2])];
+    const owner = devices.find((device) => String(device.id) === item.reason);
+    return `${value ?? item.pointer ?? '키'}는 이미 ${owner?.name ?? `장비 ${item.reason}`}의 것이다.`;
+  });
 }

@@ -17,7 +17,14 @@ import { parse as parseYaml } from 'yaml';
 const here = dirname(fileURLToPath(import.meta.url));
 const SPEC_DIR = resolve(here, '../../../spec/openapi');
 
-export const SPEC_FILES = ['common.yaml', 'data-query.yaml', 'ops-metrics.yaml', 'log-onboarding.yaml'] as const;
+export const SPEC_FILES = [
+  'common.yaml',
+  'data-query.yaml',
+  'ops-metrics.yaml',
+  'log-onboarding.yaml',
+  'device-registry.yaml',
+  'ingest-config.yaml',
+] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 
 /**

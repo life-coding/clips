@@ -46,6 +46,12 @@ export async function routeOnboarding(
   if ((match = new RegExp(`^${BASE}/candidates/${ID}/status$`).exec(path)) && method === 'PUT') {
     return { status: 200, body: store.setCandidateStatus(decode(match[1]), await readBody()) };
   }
+  if ((match = new RegExp(`^${BASE}/candidates/${ID}/quarantine$`).exec(path)) && method === 'GET') {
+    return { status: 200, body: store.quarantine(decode(match[1]), params) };
+  }
+  if ((match = new RegExp(`^${BASE}/candidates/${ID}/reprocess$`).exec(path)) && method === 'POST') {
+    return { status: 202, body: store.reprocess(decode(match[1])) };
+  }
   if (path === `${BASE}/suggestion` && method === 'POST') return { status: 200, body: store.suggest(await readBody()) };
   if (path === `${BASE}/ocsf/classes` && method === 'GET') return { status: 200, body: OCSF_CATALOG };
   if (path === `${BASE}/mapping-preview` && method === 'POST') return { status: 200, body: store.preview(await readBody()) };

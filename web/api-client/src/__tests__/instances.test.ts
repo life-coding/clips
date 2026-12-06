@@ -1,10 +1,12 @@
 /**
- * 프로세스 구분(S4)과 리스너 instance 인자. fetch를 바꿔 끼운다 — 네트워크에 붙지 않는다 (AGENTS.md §6).
+ * 프로세스 구분(S4)과 리스너 API(S5). fetch를 바꿔 끼운다 — 네트워크에 붙지 않는다 (AGENTS.md §6).
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createListener,
   deleteListener,
+  sendListenerTestLogs,
+  updateListener,
   focusInstance,
   instancesOf,
   multiInstanceNames,
@@ -80,28 +82,30 @@ describe('프로세스 구분 (S4 규칙 1·4·5)', () => {
   });
 });
 
-describe('리스너 API의 instance 인자 (ops-metrics.yaml ListenerInstance)', () => {
-  it('instance를 주면 질의 인자로 보내고, 없으면 붙이지 않는다', async () => {
+describe('리스너 API (S5: 저장되는 리스너, instance 질의 인자 없음)', () => {
+  it('추가·수정·삭제·테스트 로그 경로와 메서드가 명세대로다', async () => {
     const calls: string[] = [];
     vi.stubGlobal(
       'fetch',
-      vi.fn(async (input: string) => {
-        calls.push(input);
-        return input.includes('/listeners/')
+      vi.fn(async (input: string, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${input}${init?.body === undefined ? '' : ` ${String(init.body)}`}`);
+        return init?.method === 'DELETE'
           ? new Response(null, { status: 204 })
-          : new Response(JSON.stringify({ id: 'l1', protocol: 'udp', port: 514, status: 'listening' }), {
+          : new Response(JSON.stringify({ id: 'udp-514', protocol: 'udp', port: 514, status: 'pending' }), {
               status: 201,
               headers: { 'content-type': 'application/json' },
             });
       }),
     );
-    await createListener({ protocol: 'udp', port: 514 }, undefined, 'java');
-    await createListener({ protocol: 'udp', port: 514 });
-    await deleteListener('l 1', undefined, 'go');
+    await createListener({ protocol: 'udp', port: 514, target_instance: 'java' });
+    await updateListener('l 1', { protocol: 'udp', port: 514, enabled: false });
+    await deleteListener('l 1');
+    await sendListenerTestLogs('udp-514', { count: 10, eps: 5 });
     expect(calls).toEqual([
-      '/api/v1/ops/listeners?instance=java',
-      '/api/v1/ops/listeners',
-      '/api/v1/ops/listeners/l%201?instance=go',
+      'POST /api/v1/ops/listeners {"protocol":"udp","port":514,"target_instance":"java"}',
+      'PUT /api/v1/ops/listeners/l%201 {"protocol":"udp","port":514,"enabled":false}',
+      'DELETE /api/v1/ops/listeners/l%201',
+      'POST /api/v1/ops/listeners/udp-514/test-logs {"count":10,"eps":5}',
     ]);
   });
 });

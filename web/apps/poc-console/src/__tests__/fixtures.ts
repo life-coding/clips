@@ -5,6 +5,11 @@
  * 여기서는 화면 동작만 보므로 최소한의 모양만 만든다.
  */
 import type {
+  ConfigRevisionStatus,
+  Device,
+  DeviceStatusListResponse,
+  DeviceType,
+  UnregisteredListResponse,
   ListenerListResponse,
   PipelineSnapshot,
   SearchResponse,
@@ -56,7 +61,7 @@ export const SNAPSHOT: PipelineSnapshot = {
   ingest: {
     listeners: [
       {
-        id: 'l-udp-514-1',
+        id: 'udp-514',
         protocol: 'udp',
         port: 514,
         eps: 14000,
@@ -215,7 +220,7 @@ export const LISTENERS: ListenerListResponse = {
   status: 'ok',
   listeners: [
     {
-      id: 'l-udp-514-1',
+      id: 'udp-514',
       name: 'syslog-udp',
       protocol: 'udp',
       port: 514,
@@ -224,7 +229,7 @@ export const LISTENERS: ListenerListResponse = {
       error: null,
       since: '2026-12-01T00:00:00Z',
       counters: {
-        id: 'l-udp-514-1',
+        id: 'udp-514',
         protocol: 'udp',
         port: 514,
         received_events_total: 140_000,
@@ -232,6 +237,94 @@ export const LISTENERS: ListenerListResponse = {
         udp_dropped_total: 11,
         connections: null,
       },
+    },
+  ],
+};
+
+// --- 장비 대장 (device-registry.yaml, S5) ---
+
+export const DEVICE_TYPES: readonly DeviceType[] = [
+  { code: 1, name: 'NGFW', display_name: '방화벽', origin: 'builtin', retired: false, default_log_type_id: 'xtg-syslog-csv-v1', revision: null },
+  { code: 5, name: 'IPS', display_name: '침입방지', origin: 'builtin', retired: false, default_log_type_id: 'aips-leef2-v1', revision: null },
+  { code: 7, name: 'SYSTEM', display_name: '시스템', origin: 'builtin', retired: false, default_log_type_id: null, revision: null },
+];
+
+/** 장비 하나. 빠진 칸은 기본값(식별 IP만, 유형 기본 로그 유형, 어플라이언스 시간대). */
+export function device(patch: Partial<Device> & Pick<Device, 'id' | 'name'>): Device {
+  return {
+    tenant_id: 0,
+    site_id: 0,
+    device_type_code: 1,
+    device_type_name: 'NGFW',
+    ident_mode: 'ip',
+    match: {},
+    log_type_id: null,
+    effective_log_type_id: 'xtg-syslog-csv-v1',
+    timezone: null,
+    enabled: true,
+    tokens: [],
+    deleted_at: null,
+    created_at: '2026-12-06T00:00:00Z',
+    updated_at: '2026-12-06T00:00:00Z',
+    revision: 4,
+    ...patch,
+  };
+}
+
+export const DEVICES: readonly Device[] = [
+  device({ id: 1, name: 'hq-fw-01', match: { source_ips: ['10.10.0.1', '10.10.0.2'] }, timezone: 'Asia/Seoul' }),
+  device({
+    id: 4,
+    name: 'branch-fw-07',
+    ident_mode: 'hostname_first',
+    match: { hostnames: ['branch-fw-07'], allowed_sources: ['192.168.0.0/16'] },
+  }),
+  device({ id: 9, name: 'old-ips', device_type_code: 5, deleted_at: '2026-12-06T10:00:00Z' }),
+];
+
+export const UNREGISTERED: UnregisteredListResponse = {
+  sources: [
+    {
+      source_ip: '10.10.0.31',
+      hostname: '<img src=x onerror=alert(1)>',
+      header_device_id: null,
+      listener_id: 'udp-514',
+      event_count: 18_204,
+      first_seen: '2026-12-06T06:00:00Z',
+      last_seen: '2026-12-06T09:41:55Z',
+      guessed_device_type_code: null,
+    },
+  ],
+  page: { next_cursor: null, has_more: false },
+  counters: { total: 1, limit_per_ingest: 65_536, evicted_total: 0, ingests_reporting: 1, ingests_expected: 1 },
+};
+
+export const DEVICE_STATUS: DeviceStatusListResponse = {
+  collected_at: '2026-12-06T09:42:00Z',
+  stale_after_seconds: 300,
+  history_available: true,
+  devices: [
+    { device_id: 1, name: 'hq-fw-01', device_type_code: 1, state: 'receiving', eps: 1840.5, last_received_at: '2026-12-06T09:41:59Z', last_received_date: '2026-12-06' },
+    { device_id: 4, name: 'branch-fw-07', device_type_code: 1, state: 'never', eps: null, last_received_at: null, last_received_date: null },
+    { device_id: 6, name: 'dc-ddos-01', device_type_code: 4, state: 'stale', eps: 0, last_received_at: null, last_received_date: '2026-12-05' },
+  ],
+  page: { next_cursor: null, has_more: false },
+};
+
+export const REVISION: ConfigRevisionStatus = {
+  server_revision: 12,
+  content_schema_version: 3,
+  updated_at: '2026-12-06T09:40:00Z',
+  ingests: [
+    {
+      process: 'ingest',
+      state: 'failed',
+      applied_revision: 11,
+      source: 'server',
+      last_attempted_revision: 12,
+      last_error: 'log_types[0]: 매핑 컴파일 실패',
+      last_report_at: '2026-12-06T09:41:00Z',
+      last_poll_at: '2026-12-06T09:41:30Z',
     },
   ],
 };
