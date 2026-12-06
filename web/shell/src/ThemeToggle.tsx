@@ -3,8 +3,8 @@
  *
  * 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 고른 단계다 (tokens.css).
  * 토글이 OS 설정을 **양방향으로** 이긴다 — `data-theme`를 `<html>`에 찍는다.
- * 저장된 선택이 없으면 다크로 시작한다(J4: 벽 모니터에 켜 두는 화면이라 다크가 기본).
- * 첫 그림이 번쩍이지 않게 poc-console의 index.html도 `data-theme="dark"`로 시작한다.
+ * 저장된 선택이 없으면 다크로 시작한다(J4: 벽 모니터에 켜 두는 화면이라 다크가 기본. J8에서 잠시 라이트 기본으로 바꿨다가
+ * 사용자 결정(2026-12-06)으로 되돌렸다). 첫 그림이 번쩍이지 않게 poc-console의 index.html도 `data-theme="dark"`로 시작한다.
  */
 import { useEffect, useState } from 'react';
 import { Icon, type IconName } from '@web/design-system';

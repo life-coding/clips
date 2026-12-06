@@ -19,10 +19,12 @@ import {
   DataTable,
   EmptyState,
   ProblemView,
-  SegmentedControl,
+  Page,
   Skeleton,
   StatTile,
   StatusBadge,
+  Tabs,
+  ToolbarSlot,
   type StatusTone,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
@@ -67,26 +69,35 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
   };
 
   return (
+    <Page
+      toolbar={
+        <>
+          <ToolbarSlot>
+            <Tabs
+              label="목록"
+              selected={tab}
+              onSelect={onTab}
+              tabs={[
+                { id: 'candidates', label: `미등록 후보 ${list.length}`, icon: 'inbox' },
+                { id: 'registered', label: `등록됨 ${types.length}`, icon: 'list-plus' },
+              ]}
+            />
+            <HelpIcon topic="candidates" />
+          </ToolbarSlot>
+          {candidates.data !== null && (
+            <ToolbarSlot end>
+              <span className="ds-text-muted ob-meta">카운터 시작 {formatTimestamp(candidates.data.counters.since)}</span>
+            </ToolbarSlot>
+          )}
+        </>
+      }
+    >
     <div className="ds-g12">
+      <div className="ds-span-12 ds-grid ds-grid--tiles-4 ob-tiles">
       <StatTileCell label="미등록 후보" value={candidates.data === null ? null : totals.fresh} tone={totals.fresh > 0 ? 'warning' : undefined} />
       <StatTileCell label="미등록 건수" value={candidates.data === null ? null : totals.events} help />
       <StatTileCell label="초안" value={logTypes.data === null ? null : totals.drafts} />
       <StatTileCell label="등록된 유형" value={logTypes.data === null ? null : types.length} />
-
-      <div className="ds-span-12 ds-row ob-toolbar">
-        <SegmentedControl
-          ariaLabel="목록"
-          value={tab}
-          onChange={onTab}
-          options={[
-            { value: 'candidates', label: `미등록 후보 ${list.length}` },
-            { value: 'registered', label: `등록됨 ${types.length}` },
-          ]}
-        />
-        <HelpIcon topic="candidates" />
-        {candidates.data !== null && (
-          <span className="ds-text-muted ob-meta">카운터 시작 {formatTimestamp(candidates.data.counters.since)}</span>
-        )}
       </div>
 
       {tab === 'candidates' ? (
@@ -96,7 +107,7 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
           {candidates.data === null && candidates.error === null ? (
             <Skeleton lines={4} label="미등록 후보를 불러오는 중" />
           ) : list.length === 0 ? (
-            <EmptyState title="미등록 로그가 없다" detail="들어오는 로그가 모두 등록된 유형으로 식별되고 있다." />
+            <EmptyState icon="inbox" title="미등록 로그가 없다" detail="들어오는 로그가 모두 등록된 유형으로 식별되고 있다." />
           ) : (
             <CandidateTable candidates={list} onIgnore={(id) => void onIgnore(id)} />
           )}
@@ -132,22 +143,22 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
                 },
               }))}
               rowLink={(row) => ({ href: viewHref({ kind: 'logType', logTypeId: row.key }), label: '열기' })}
-              empty={<EmptyState title="등록된 로그 유형이 없다" />}
+              empty={<EmptyState icon="list-plus" title="등록된 로그 유형이 없다" />}
             />
           )}
         </Card>
       )}
     </div>
+    </Page>
   );
 }
 
 function StatTileCell({ label, value, tone, help }: { readonly label: string; readonly value: number | null; readonly tone?: 'warning'; readonly help?: boolean }) {
+  // 타일이 곧 그리드 칸이다(감싸지 않는다). 그래야 같은 줄 타일 높이가 같아진다(레이아웃 규칙 3).
   return (
-    <div className="ds-span-3">
-      <StatTile label={label} value={value === null ? null : formatNumber(value)} kpi tone={tone} toneLabel={tone === undefined ? undefined : '확인'}>
-        {help === true && <HelpIcon topic="unmatchedCount" />}
-      </StatTile>
-    </div>
+    <StatTile label={label} value={value === null ? null : formatNumber(value)} kpi tone={tone} toneLabel={tone === undefined ? undefined : '확인'}>
+      {help === true && <HelpIcon topic="unmatchedCount" />}
+    </StatTile>
   );
 }
 

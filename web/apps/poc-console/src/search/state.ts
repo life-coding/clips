@@ -29,8 +29,26 @@ export type SplitChoice =
   | { readonly kind: 'none' }
   | { readonly kind: 'field'; readonly field: string };
 
+/**
+ * 문서 표 정렬(J8). `null`이면 서버 기본(`event_time` 내림차순, data-query.yaml SearchRequestDsl.sort)이다.
+ * 정렬은 API의 `sort`로 보낸다 — 받은 페이지 안에서만 다시 늘어놓으면 다음 페이지와 순서가 이어지지 않는다.
+ */
+export interface SortChoice {
+  readonly field: string;
+  readonly order: 'asc' | 'desc';
+}
+
 export interface SearchState {
+  /**
+   * 질의에 보낼 절대 기간. `relative`가 있으면 그 상대 기간을 마지막으로 푼 값이다(세션을 열 때·새로 고칠 때 다시 푼다).
+   * API는 늘 절대 시각을 받는다(common.yaml TimeRange).
+   */
   readonly timeRange: TimeRange;
+  /**
+   * 상대 기간(초). "최근 1시간" = 3600. `null`이면 사용자가 고른 절대 기간이다(직접 입력·히스토그램 끌기·공유 링크).
+   * URL·저장된 탭에는 이것만 싣고 절대 시각은 싣지 않는다 — 다시 열면 그때의 "지금"으로 푼다(J8 결정 2026-12-06).
+   */
+  readonly relative: number | null;
   readonly scope: SearchScope;
   readonly chips: readonly ConditionChip[];
   readonly dsl: string;
@@ -38,6 +56,7 @@ export interface SearchState {
   readonly columns: readonly string[] | null;
   readonly split: SplitChoice;
   readonly engine: EngineSelection;
+  readonly sort: SortChoice | null;
   /** J1의 예제 IR(Q1~Q12)을 실었으면 그 id. 있으면 DSL·칩·범위 대신 그 IR을 보낸다. */
   readonly exampleId: string | null;
 }
@@ -61,15 +80,20 @@ const MAX_CHIP_STRING = 1024;
 const CATEGORY_NAME = /^[a-z][a-z0-9_]{0,63}$/;
 const EXAMPLE_ID = /^[a-z0-9-]{1,64}$/;
 
-export function defaultState(timeRange: TimeRange): SearchState {
+/** 상대 기간 상한(초). 400일. 링크로 터무니없는 값을 밀어 넣지 못하게 막는다. */
+export const MAX_RELATIVE_SECONDS = 400 * 86_400;
+
+export function defaultState(timeRange: TimeRange, relative: number | null = null): SearchState {
   return {
     timeRange,
+    relative,
     scope: EMPTY_SCOPE,
     chips: [],
     dsl: '',
     columns: null,
     split: { kind: 'preset' },
     engine: 'clickhouse',
+    sort: null,
     exampleId: null,
   };
 }
@@ -81,7 +105,8 @@ export function newChipId(): string {
 
 interface UrlStateV1 {
   v: number;
-  t: { from: string; to: string; field?: string };
+  /** 절대 기간(`from`·`to`) 또는 상대 기간(`rel`, 초). 둘 중 하나만 싣는다. */
+  t: { from: string; to: string; field?: string } | { rel: number; field?: string };
   sc?: { d?: number[]; c?: string[]; m?: number[] };
   ch?: { f: string; v: ChipValue; x?: 1; off?: 1 }[];
   q?: string;
@@ -90,17 +115,22 @@ interface UrlStateV1 {
   sp?: string | null;
   e?: EngineSelection;
   ex?: string;
+  /** 정렬. 없으면 서버 기본. */
+  so?: { f: string; o: 'asc' | 'desc' };
 }
 
 /** 상태를 URL 쿼리 값 하나로 적는다. 기본값과 같은 항목은 적지 않아 링크를 짧게 둔다. */
 export function serializeState(state: SearchState): string {
   const payload: UrlStateV1 = {
     v: URL_STATE_VERSION,
-    t: {
-      from: state.timeRange.from,
-      to: state.timeRange.to,
-      ...(state.timeRange.field === 'recv_time' ? { field: 'recv_time' } : {}),
-    },
+    t:
+      state.relative !== null
+        ? { rel: state.relative, ...(state.timeRange.field === 'recv_time' ? { field: 'recv_time' } : {}) }
+        : {
+            from: state.timeRange.from,
+            to: state.timeRange.to,
+            ...(state.timeRange.field === 'recv_time' ? { field: 'recv_time' } : {}),
+          },
   };
   const { deviceTypes, categories, modules } = state.scope;
   if (deviceTypes.length + categories.length + modules.length > 0) {
@@ -124,11 +154,41 @@ export function serializeState(state: SearchState): string {
   if (state.split.kind === 'field') payload.sp = state.split.field;
   if (state.engine !== 'clickhouse') payload.e = state.engine;
   if (state.exampleId !== null) payload.ex = state.exampleId;
+  if (state.sort !== null) payload.so = { f: state.sort.field, o: state.sort.order };
   return new URLSearchParams({ [URL_STATE_PARAM]: JSON.stringify(payload) }).toString();
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+/** 상대 기간을 `now` 기준 절대 기간으로 푼다. 반열린 구간 [now - seconds, now). */
+export function resolveRelative(seconds: number, field: TimeRange['field'], now: number = Date.now()): TimeRange {
+  return {
+    from: new Date(now - seconds * 1000).toISOString(),
+    to: new Date(now).toISOString(),
+    field: field === 'recv_time' ? 'recv_time' : 'event_time',
+  };
+}
+
+/** 상대 기간이면 `now` 기준으로 다시 푼 상태, 절대 기간이면 그대로. */
+export function refreshRelative(state: SearchState, now: number = Date.now()): SearchState {
+  if (state.relative === null) return state;
+  return { ...state, timeRange: resolveRelative(state.relative, state.timeRange.field, now) };
+}
+
+/**
+ * 공유용으로 기간을 굳힌 상태(J8 "공유"). 상대 기간이면 마지막으로 푼 절대 기간으로 바꾼다 —
+ * 장애 공유 링크는 받는 사람이 언제 열어도 같은 기간을 봐야 한다.
+ */
+export function freezeState(state: SearchState): SearchState {
+  return { ...state, relative: null };
+}
+
+function readRelative(raw: Record<string, unknown>): number | null {
+  const rel = raw['rel'];
+  if (typeof rel !== 'number' || !Number.isSafeInteger(rel) || rel <= 0 || rel > MAX_RELATIVE_SECONDS) return null;
+  return rel;
 }
 
 function readTimeRange(raw: unknown): TimeRange | null {
@@ -209,6 +269,15 @@ function readSplit(payload: Record<string, unknown>): SplitChoice {
   return { kind: 'preset' };
 }
 
+function readSort(raw: unknown): SortChoice | null {
+  if (!isRecord(raw)) return null;
+  const field = raw['f'];
+  const order = raw['o'];
+  if (typeof field !== 'string' || !isValidFieldName(field)) return null;
+  if (order !== 'asc' && order !== 'desc') return null;
+  return { field, order };
+}
+
 /**
  * URL 쿼리 문자열(해시의 `?` 뒤)에서 상태를 읽는다.
  *
@@ -226,7 +295,12 @@ export function parseState(queryString: string): SearchState | null {
     return null;
   }
   if (!isRecord(payload) || payload['v'] !== URL_STATE_VERSION) return null;
-  const timeRange = readTimeRange(payload['t']);
+  const rawTime = payload['t'];
+  const relative = isRecord(rawTime) ? readRelative(rawTime) : null;
+  const timeRange =
+    relative !== null && isRecord(rawTime)
+      ? resolveRelative(relative, rawTime['field'] === 'recv_time' ? 'recv_time' : 'event_time')
+      : readTimeRange(rawTime);
   if (timeRange === null) return null;
 
   const dsl = typeof payload['q'] === 'string' ? payload['q'].slice(0, MAX_DSL_LENGTH) : '';
@@ -234,12 +308,14 @@ export function parseState(queryString: string): SearchState | null {
   const example = payload['ex'];
   return {
     timeRange,
+    relative,
     scope: readScope(payload['sc']),
     chips: readChips(payload['ch']),
     dsl,
     columns: readFieldList(payload['cols']),
     split: readSplit(payload),
     engine,
+    sort: readSort(payload['so']),
     exampleId: typeof example === 'string' && EXAMPLE_ID.test(example) ? example : null,
   };
 }

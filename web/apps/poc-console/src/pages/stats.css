@@ -1,10 +1,37 @@
 /*
- * 통계 화면 배치 (J4). 토큰은 design-system/tokens.css의 것만 쓴다.
- * 설정 패널(한 줄 도구 막대) → 메타 줄 → 차트 | 결과 표(12열 그리드).
+ * 통계 화면 배치 (J8 페이지 틀). 토큰은 design-system/tokens.css의 것만 쓴다.
+ * 도구 줄(질의 막대: DSL · 기간 · 집계 실행) → 집계 설정 패널 → 차트 | 결과 표(12열 그리드).
  */
 
-.stats-form .ds-row {
+.stats-querybar {
+  flex: 1;
+  min-width: 0;
+}
+
+.stats-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
   gap: var(--space-2) var(--space-3);
+}
+
+.stats-example {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.stats-check {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.stats-error {
+  margin: 0;
+  font-size: var(--font-size-sm);
 }
 
 /* 결과 표는 패널 높이 안에서 스크롤한다. 차트 옆에서 화면 아래로 끝없이 늘지 않게. */
@@ -12,7 +39,8 @@
   max-height: 560px;
   overflow: auto;
   /* 표를 패널 가장자리까지 붙이는 일은 스크롤 상자가 한다(안쪽 표에 음수 여백을 주면 잘린다). */
-  margin: calc(-1 * var(--panel-pad-y)) calc(-1 * var(--panel-pad-x));
+  margin: 0 calc(-1 * var(--panel-pad-x)) calc(-1 * var(--panel-pad-y));
+  border-top: 1px solid var(--border-hairline);
 }
 
 .ds-card__body > .stats-table > .ds-table-wrap {
@@ -21,5 +49,10 @@
 }
 
 .stats-meta {
-  padding: 0 var(--space-1);
+  padding-bottom: var(--space-2);
+}
+
+.stats-meta .ds-meta {
+  gap: var(--space-3);
+  font-size: var(--font-size-xs);
 }

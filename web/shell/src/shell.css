@@ -1,5 +1,6 @@
 /*
- * 콘솔 틀(전역 바·좌측 메뉴·페이지 머리말·본문)의 외형과 배치 (J6). 값은 design-system/tokens.css의 토큰만 쓴다.
+ * 콘솔 틀(전역 바·좌측 메뉴·페이지 머리말·본문)의 외형과 배치 (J6). J8: 페이지 머리말을 본문 위 한 줄(아래 선)로 고정하고,
+ * 화면 끝까지 붙는 앱형 화면(검색·페이지 틀)은 최상위 요소에 `page-bleed`를 달면 본문 여백이 빠진다. 값은 design-system/tokens.css의 토큰만 쓴다.
  *
  * 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 좌측 메뉴를 늘 레일로 두고 전역 바 메뉴는 아이콘만 남긴다.
  * 접힌 좌측 메뉴(`.shell--collapsed`)는 아이콘 레일이고 이름은 툴팁(`data-label`)으로 보인다.
@@ -485,11 +486,16 @@
 }
 
 .shell__pagehead {
+  position: sticky;
+  top: var(--gnb-height);
+  z-index: 15;
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
+  min-height: var(--pagehead-height);
   padding: 2px var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-page);
 }
 
 .shell__crumb {
@@ -505,7 +511,7 @@
 
 .shell__title {
   margin: 0;
-  font-size: var(--font-size-lg);
+  font-size: var(--font-size-title);
   font-weight: 600;
   white-space: nowrap;
 }
@@ -531,6 +537,14 @@
   margin-left: auto;
 }
 
+/* 머리말 도구 사이의 얇은 세로 구분선(J8). */
+.shell__pagetools .page-tools__sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 var(--space-1);
+  background: var(--border-hairline);
+}
+
 .shell__pagetools:empty {
   display: none;
 }
@@ -542,7 +556,13 @@
   gap: var(--space-2);
   width: 100%;
   max-width: var(--content-max-width);
-  padding: 0 var(--space-3) var(--space-3);
+  padding: var(--space-2) var(--space-3) var(--space-3);
+}
+
+/* 화면 끝까지 붙는 앱형 화면(J8 페이지 틀·검색). 화면이 높이·스크롤을 스스로 나눈다. */
+.shell__main:has(> .page-bleed) {
+  max-width: none;
+  padding: 0;
 }
 
 .shell__main:focus {

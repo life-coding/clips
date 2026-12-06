@@ -7,11 +7,15 @@
 import { afterEach, vi } from 'vitest';
 import { cleanup } from '@testing-library/react';
 
-afterEach(() => {
+afterEach(async () => {
   cleanup();
   vi.restoreAllMocks();
   // 화면 간 공유 컨텍스트(console-context.ts)가 테스트 사이로 새지 않게 비운다.
   globalThis.sessionStorage?.clear();
+  // 검색 탭 저장(tabs.ts)도 테스트 사이로 새지 않게 비운다. 늦게 불러온다 — 위에서 불러오면 아래의 matchMedia
+  // 대역보다 먼저 uPlot이 로드된다(import는 끌어올려진다).
+  const { clearStoredTabs } = await import('../search/tabs.ts');
+  clearStoredTabs();
   delete document.documentElement.dataset['wall'];
 });
 

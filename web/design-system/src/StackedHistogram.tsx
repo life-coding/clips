@@ -38,6 +38,21 @@ export interface StackedHistogramProps {
    */
   readonly onSelect?: (first: number, last: number) => void;
   readonly height?: number;
+  /** x축 눈금 글자. 주면 막대 아래에 몇 개의 시각을 적는다(J8). 없으면 축을 그리지 않는다. */
+  readonly formatTick?: (ms: number) => string;
+  /** y축 최댓값 글자. 주면 왼쪽 위에 적고 가로 보조선을 긋는다. */
+  readonly formatCount?: (value: number) => string;
+}
+
+/** x축 눈금 수. 1440 폭 가운데 영역에서도 글자가 겹치지 않는 수다. */
+const X_TICKS = 6;
+
+/** 눈금을 둘 막대 위치. 처음·끝을 포함해 고르게 나눈다. */
+export function tickIndexes(count: number, ticks: number = X_TICKS): readonly number[] {
+  if (count <= 0) return [];
+  if (count <= ticks) return Array.from({ length: count }, (_, at) => at);
+  const step = (count - 1) / (ticks - 1);
+  return [...new Set(Array.from({ length: ticks }, (_, at) => Math.round(at * step)))];
 }
 
 /** 계열 색 슬롯. charts.tsx와 같은 순서다 — CVD 안전성이 순서에 달려 있다. */
@@ -85,6 +100,8 @@ export function StackedHistogram({
   formatTime,
   onSelect,
   height = 120,
+  formatTick,
+  formatCount,
 }: StackedHistogramProps) {
   // 누른 막대는 ref에도 둔다. mousedown과 mouseup이 한 번의 렌더 안에 오면(빠른 클릭) state는 아직 옛 값이다.
   const anchorRef = useRef<number | null>(null);
@@ -118,6 +135,12 @@ export function StackedHistogram({
 
   return (
     <div className="ds-histogram">
+      <div className="ds-histogram__plot">
+      {formatCount !== undefined && bars.length > 0 && (
+        <span className="ds-histogram__ymax" aria-hidden="true">
+          {formatCount(max)}
+        </span>
+      )}
       <svg
         role="img"
         aria-label={`히스토그램 막대 ${bars.length}개. 막대를 누르면 그 구간, 끌면 여러 구간으로 기간을 좁힌다`}
@@ -127,6 +150,19 @@ export function StackedHistogram({
         height={height}
         onMouseLeave={reset}
       >
+        {formatCount !== undefined && (
+          <>
+            <line x1={0} x2={width} y1={0.5} y2={0.5} className="ds-histogram__grid" vectorEffect="non-scaling-stroke" />
+            <line
+              x1={0}
+              x2={width}
+              y1={height / 2}
+              y2={height / 2}
+              className="ds-histogram__grid"
+              vectorEffect="non-scaling-stroke"
+            />
+          </>
+        )}
         {bars.map((bar, index) => {
           const x = index * BAR_WIDTH;
           const inSelection = index >= low && index <= high;
@@ -154,7 +190,7 @@ export function StackedHistogram({
                   y={0}
                   width={BAR_WIDTH}
                   height={height}
-                  fill="var(--surface-sunken)"
+                  className="ds-histogram__brush"
                 />
               )}
               {segments.map((segment) => (
@@ -204,6 +240,25 @@ export function StackedHistogram({
           );
         })}
       </svg>
+      </div>
+      {formatTick !== undefined && bars.length > 0 && (
+        <div className="ds-histogram__axis" aria-hidden="true">
+          {tickIndexes(bars.length).map((index) => {
+            const bar = bars[index];
+            if (bar === undefined) return null;
+            const left = ((index + 0.5) / bars.length) * 100;
+            return (
+              <span
+                key={index}
+                className="ds-histogram__tick"
+                style={{ left: `${left}%` }}
+              >
+                {formatTick(bar.startMs)}
+              </span>
+            );
+          })}
+        </div>
+      )}
       {(series.length > 0 || otherKey !== undefined) && (
         <ul className="ds-histogram__legend">
           {series.map((item, at) => (

@@ -14,6 +14,10 @@
  * - 본문 잉크(--text-primary·secondary)는 두 모드 모두 4.5:1 이상, --text-muted는 3:1 이상
  *   (보조 설명·축 라벨에만 쓴다).
  *
+ * J8(2026-12-06): Discover 배치·페이지 틀·검색 탭 조각을 더했다. 잠시 Notion 느낌의 라이트 토큰으로 바꿨다가
+ * 사용자가 "이전 테마가 더 낫다"고 해 J4/J6의 다크 기본 관제 톤으로 되돌렸다. J8 조각에 필요한 새 토큰
+ * (`--surface-nav`·`--surface-hover`·`--surface-input`·`--shadow-flyout`·페이지 틀 치수)은 J4 값에서 끌어왔다.
+ *
  * 다크가 기본이다(벽 모니터용). 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른
  * 단계다. 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다. 저장된 선택이 없으면 shell의
  * ThemeToggle과 index.html이 `data-theme="dark"`를 찍는다.
@@ -27,6 +31,10 @@
   --surface-1: #ffffff;
   --surface-sunken: #f1f3f6;
   --surface-raised: #eceff3;
+  /* J8 조각용(J4 값에서 끌어옴): 좌측 목록 바탕 = 움푹한 칸, hover = 올라온 칸, 입력 = 움푹한 칸. */
+  --surface-nav: #f1f3f6;
+  --surface-hover: #eceff3;
+  --surface-input: #f1f3f6;
 
   /* 잉크 */
   --text-primary: #161a22;
@@ -62,6 +70,7 @@
 
   /* 그림자 (떠 있는 것에만) */
   --shadow-popover: 0 4px 16px rgba(22, 26, 34, 0.08);
+  --shadow-flyout: -6px 0 24px rgba(22, 26, 34, 0.1);
 
   /* 간격 */
   --space-1: 4px;
@@ -74,6 +83,7 @@
   /* 모양 */
   --radius-sm: 4px;
   --radius-md: 6px;
+  --radius-lg: 8px;
   --radius-pill: 999px;
 
   /* 글꼴 (설치돼 있으면 Pretendard·Inter, 없으면 시스템 글꼴. 외부에서 받지 않는다) */
@@ -87,6 +97,8 @@
   --font-size-md: 13px;
   --font-size-base: 13px;
   --font-size-lg: 15px;
+  /* 페이지 제목(J6 머리말 제목과 같은 크기). */
+  --font-size-title: 15px;
   --font-size-num: 16px;
   --font-size-kpi: 22px;
   --font-weight-kpi: 500;
@@ -94,17 +106,27 @@
 
   /* 밀도 (관제형: 1920×1080 한 화면에 담는다). 간격은 space-1·2·3 세 단계만 쓴다. */
   --control-height: 28px;
+  /* 질의 막대(검색·통계 맨 위 한 줄, J8)의 높이. 화면에서 가장 중요한 입력이라 한 단계 크다. */
+  --control-height-lg: 32px;
   /* 12px 글자 + 위아래 5px + 선 1px ≈ 29px 행. */
   --table-row-padding-y: 5px;
   --table-cell-padding-x: 8px;
   --panel-pad-x: var(--space-3);
   --panel-pad-y: var(--space-2);
   --panel-gap: var(--space-2);
+  /* J8 레이아웃 규칙 2: 본문 바깥 여백 12px, 패널 사이 8px로 고정한다. */
+  --page-gutter: var(--space-3);
   --header-height: 40px;
   --sidebar-width: 184px;
   /* 상단 전역 바(GNB)와 접은 좌측 메뉴(아이콘 레일)의 폭 (J6). */
   --gnb-height: 40px;
   --rail-width: 44px;
+  /* J8 페이지 틀: 페이지 머리말·검색 탭 줄의 높이, 검색 필드 목록·플라이아웃 폭. */
+  --pagehead-height: 40px;
+  --tabbar-height: 32px;
+  --fieldlist-width: 264px;
+  --flyout-width: 560px;
+  --flyout-width-sm: 420px;
 
   /* 아이콘 (J6, icons.tsx). 메뉴·알림 벨·HelpTip·접기 버튼이 같은 크기·두께를 쓴다. */
   --icon-size: 16px;
@@ -124,6 +146,9 @@
     --surface-1: #12151b;
     --surface-sunken: #0e1116;
     --surface-raised: #1a1e26;
+    --surface-nav: #0e1116;
+    --surface-hover: #1a1e26;
+    --surface-input: #0e1116;
     --text-primary: #e4e7ed;
     --text-secondary: #a2a9b6;
     --text-muted: #747c8b;
@@ -147,6 +172,7 @@
     --status-critical-soft: rgba(224, 102, 102, 0.12);
   --status-critical-border: rgba(224, 102, 102, 0.45);
     --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
   }
 }
 
@@ -156,6 +182,9 @@
   --surface-1: #12151b;
   --surface-sunken: #0e1116;
   --surface-raised: #1a1e26;
+  --surface-nav: #0e1116;
+  --surface-hover: #1a1e26;
+  --surface-input: #0e1116;
   --text-primary: #e4e7ed;
   --text-secondary: #a2a9b6;
   --text-muted: #747c8b;
@@ -179,6 +208,7 @@
   --status-critical-soft: rgba(224, 102, 102, 0.12);
   --status-critical-border: rgba(224, 102, 102, 0.45);
   --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
+  --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
 }
 
 * {
@@ -226,8 +256,9 @@ a {
   display: flex;
   align-items: center;
   gap: var(--space-2);
-  min-height: 32px;
-  padding: var(--space-1) var(--panel-pad-x);
+  /* J8 레이아웃 규칙 3: 머리줄 높이를 고정해 이웃 패널의 정렬선을 맞춘다. */
+  height: 32px;
+  padding: 0 var(--panel-pad-x);
   border-bottom: 1px solid var(--border-hairline);
 }
 
@@ -512,6 +543,23 @@ a {
   grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
 }
 
+/* J8 레이아웃 규칙 4(외톨이 없음): 타일 줄은 칸 수를 고정해 마지막 줄에 하나만 남지 않게 한다. */
+.ds-grid--tiles-3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--panel-gap);
+}
+
+.ds-grid--tiles-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--panel-gap);
+}
+
+@media (max-width: 1600px) {
+  .ds-grid--tiles-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 /* 나란히 두 칸(좁으면 한 칸). */
 .ds-grid--halves {
   grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
@@ -540,7 +588,7 @@ a {
 .ds-input,
 .ds-select,
 .ds-textarea {
-  background: var(--surface-sunken);
+  background: var(--surface-input);
   color: var(--text-primary);
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -590,6 +638,7 @@ a {
   font-weight: 600;
   /* 링크(a)에 붙여도 버튼처럼 보이게. */
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
   transition:
     background-color var(--duration-fast) ease,
@@ -610,6 +659,24 @@ a {
 
 .ds-button--secondary:hover:not([disabled]) {
   background: var(--surface-raised);
+}
+
+/* 글자만 있는 버튼(J8: 머리말·도구 막대의 동작). 강조색 글자, 테두리 없음. */
+.ds-button--empty {
+  background: transparent;
+  color: var(--accent);
+  font-weight: 500;
+  padding: 4px 8px;
+}
+
+.ds-button--empty:hover:not([disabled]),
+.ds-button--empty[aria-expanded='true'] {
+  background: var(--accent-soft);
+}
+
+.ds-button__caret {
+  margin-left: -2px;
+  opacity: 0.7;
 }
 
 /* 위험 동작은 채운 빨강 대신 윤곽선으로 둔다. 상시 켜 둔 화면에서 빨강 덩어리가 경보처럼 보이지 않게. */
@@ -706,22 +773,34 @@ a {
   font-style: italic;
 }
 
+/* 빈 상태(J8): 가운데 아이콘 · 제목 · 한 줄 · 동작. 테두리 없이 놓인 자리 가운데에 둔다. */
 .ds-empty {
   display: flex;
   flex-direction: column;
+  align-items: center;
   gap: var(--space-1);
-  padding: var(--space-3);
+  padding: var(--space-5) var(--space-3);
   text-align: center;
   font-size: var(--font-size-sm);
   color: var(--text-muted);
-  border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
+}
+
+.ds-empty__icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  margin-bottom: var(--space-1);
+  border-radius: 50%;
+  background: var(--surface-raised);
+  color: var(--text-secondary);
 }
 
 .ds-empty__title {
-  font-size: var(--font-size-md);
+  font-size: var(--font-size-lg);
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--text-primary);
 }
 
 /* --- 불러오는 중 ------------------------------------------------------- */
@@ -987,6 +1066,23 @@ a {
 
 .ds-table tbody tr:hover {
   background: var(--surface-raised);
+}
+
+.ds-table tbody tr.ds-table__row--open {
+  background: var(--accent-soft);
+}
+
+/* J8: 앞쪽 펼치기 칸(플라이아웃 열기)·뒤쪽 동작 칸은 내용만큼만 차지한다. */
+.ds-table th.ds-table__control,
+.ds-table td.ds-table__control {
+  width: 32px;
+  padding-left: var(--space-1);
+  padding-right: 0;
+}
+
+.ds-table td.ds-table__actions {
+  width: 1%;
+  text-align: right;
 }
 
 .ds-table__expand {

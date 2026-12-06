@@ -49,6 +49,8 @@ import {
   StatusBadge,
   sanitizeCell,
   type StatusTone,
+  Page,
+  ToolbarSlot,
 } from '@web/design-system';
 import { useRequest } from '../hooks/useRequest.ts';
 import { HelpIcon } from './HelpIcon.tsx';
@@ -274,17 +276,21 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
   const canApply = logTypeId !== null && draft !== null && !dirty && errors === 0 && !pending && busy === null;
 
   return (
-    <div className="ds-g12">
-      <div className="ds-span-12 ds-row ob-toolbar">
-        <a className="ds-table__link" href={viewHref({ kind: 'list', tab: subject.kind === 'candidate' ? 'candidates' : 'registered' })}>
-          <Icon name="arrow-left" size="sm" /> 목록
-        </a>
-        {logTypeId !== null && subject.kind === 'candidate' && (
-          <a className="ds-table__link" href={viewHref({ kind: 'logType', logTypeId })}>
-            로그 유형 {logTypeId} 열기
+    <Page
+      toolbar={
+        <ToolbarSlot>
+          <a className="ds-button ds-button--empty" href={viewHref({ kind: 'list', tab: subject.kind === 'candidate' ? 'candidates' : 'registered' })}>
+            <Icon name="arrow-left" size="sm" /> 목록
           </a>
-        )}
-      </div>
+          {logTypeId !== null && subject.kind === 'candidate' && (
+            <a className="ds-button ds-button--empty" href={viewHref({ kind: 'logType', logTypeId })}>
+              로그 유형 {logTypeId} 열기
+            </a>
+          )}
+        </ToolbarSlot>
+      }
+    >
+    <div className="ds-g12">
 
       {subject.kind === 'candidate' ? (
         <>
@@ -488,6 +494,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
         </Card>
       )}
     </div>
+    </Page>
   );
 }
 

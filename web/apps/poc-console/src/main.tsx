@@ -1,9 +1,10 @@
 /**
- * 진입점. 토큰 CSS를 한 번 불러오고 앱을 붙인다.
+ * 진입점. 토큰 CSS와 조각 CSS(J8)를 한 번 불러오고 앱을 붙인다.
  */
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import '@web/design-system/tokens.css';
+import '@web/design-system/components.css';
 import { App } from './App.tsx';
 
 const root = document.getElementById('root');
