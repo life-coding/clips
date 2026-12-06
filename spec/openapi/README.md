@@ -15,6 +15,7 @@
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
 | [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터만), `GET /api/v1/ingest/unmatched/stream`(SSE, 원본 비저장), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
+| [loadgen.yaml](loadgen.yaml) | **초안(B3).** 부하 생성 도구(loggen `serve`)가 **직접** 여는 API: `/api/v1/loadgen/{info,catalog,targets,templates,scenarios,runs}` — 대상·템플릿 편집·필드 생성기·시나리오(단계 부하, CLI와 같은 파일)·실시간 상태·이력·저장 건수 대조. 제품 server 계약이 아니다. 기존 `/api/v1/ops/loadgen`(ops-metrics)은 그대로 | B(구현), loggen 웹 화면 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
 그 자리를 `object` + `x-json-schema`로만 둔다. 두 곳에 적으면 반드시 어긋난다.

@@ -1,0 +1,2713 @@
+# 부하 생성 도구(loggen) 단독 실행 API 초안 (작업 B3)
+#
+# 구현: B 흐름 (tools/loggen `serve`, tools/internal/*). 쓰는 쪽: loggen 웹 화면(web/apps/loadgen-ui),
+# 같은 시나리오 파일을 읽는 CLI(`loggen run --scenario`).
+# 제품 server를 거치지 않는다. 도구 프로세스가 직접 연다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 부하 생성 도구 — 단독 실행 제어
+  version: 0.0.0
+  summary: 대상, 로그 템플릿(편집·새 유형), 필드 생성기, 시나리오(단계 부하), 실행·실시간 상태, 이력, 저장 건수 대조
+  description: |
+    # 상태: 초안
+
+    **계약 초안**이다. 구현(B3 2단계)이 생기기 전에는 이 파일을 고쳐도 된다. 구현이 생긴 뒤에는
+    같은 메이저 버전(`/api/v1`)에서 추가만 허용한다(ADR-0008).
+
+    # 왜 ops-metrics.yaml의 `/api/v1/ops/loadgen`을 늘리지 않고 파일을 따로 두는가
+
+    | | `ops-metrics.yaml` `/api/v1/ops/loadgen` | 이 파일 |
+    |---|---|---|
+    | 여는 쪽 | **제품 server**(H6)가 콘솔에 내주는 경로. 도구는 그 뒤에서 응답한다 | **도구 프로세스 자신.** server 없이 혼자 뜬다 |
+    | 수명 | `poc` 태그, 단계 2에서 제거 | 어플라이언스 시험에 계속 쓰는 도구. 제품 API 버전 규칙에 묶이지 않는다 |
+    | 범위 | 시작·정지·EPS·모듈 비율 | 템플릿 편집, 생성기, 시나리오, 이력, 저장 건수 대조, 인증·허용 대상 |
+
+    제품 계약(ops-metrics)에 도구 전용 개념 수십 개를 넣으면 제품 API가 도구 일정에 끌려간다.
+    반대로 기존 `/api/v1/ops/loadgen`은 **그대로 둔다** — 도구는 `--control-addr`로 계속 그 모양을
+    내준다(B1). 두 경로가 한 프로세스에서 함께 열려도 겹치지 않게 이 파일의 경로는 모두
+    `/api/v1/loadgen/`으로 시작한다.
+
+    # 보안 (도구가 다른 PC의 브라우저에서 조작된다)
+
+    도구는 **임의의 주소로 대량 트래픽을 보내는 프로그램**이다. 화면이 남의 손에 넘어가면 그대로
+    공격 도구가 된다. 그래서 아래를 계약으로 둔다.
+
+    | # | 규칙 |
+    |---|---|
+    | 1 | **기본은 루프백 바인딩**(`127.0.0.1:8090`). 원격 수신은 `--listen 0.0.0.0:8090`처럼 명시할 때만 연다 |
+    | 2 | **모든 `/api/v1/loadgen/*` 요청에 `Authorization: Bearer <토큰>`이 필요하다. 루프백에서도 그렇다.** 루프백만 믿으면 DNS 리바인딩으로 아무 웹 페이지나 `127.0.0.1:8090`에 요청을 보낼 수 있고, 같은 기계의 다른 사용자도 쓸 수 있다. 토큰 비교는 상수 시간이다 |
+    | 3 | 토큰은 시작 때 만든다(암호학적 난수 32바이트, base64url). **표준오류에 한 번만** 찍고 로그에는 남기지 않는다. `--token-file`·`LOADGEN_TOKEN`으로 줄 수도 있다(그때는 찍지 않는다). 화면 주소를 `https://host:8090/#token=…`로 함께 찍는다 — 조각(`#`)은 서버로 가지 않아 접근 기록에 남지 않는다 |
+    | 4 | 토큰은 **쿠키로 주고받지 않는다.** 화면은 `sessionStorage`에 두고 매 요청 헤더에 싣는다. 브라우저가 자동으로 붙이는 자격이 없으므로 CSRF가 성립하지 않는다. CORS 헤더를 내지 않는다(같은 출처만) |
+    | 5 | 인증 실패는 `401`. 실패가 이어지면 출발지 주소마다 늦춘다(10회/분 넘으면 `429`). 토큰 값은 오류·로그에 넣지 않는다 |
+    | 6 | 원격 수신(루프백 밖)은 **TLS가 기본**이다. `--tls-cert`/`--tls-key`가 없으면 자체 서명 인증서를 만들고 SHA-256 지문을 표준오류에 찍는다. 평문은 `--plain-http`로만 연다(토큰이 평문으로 흐른다고 경고) |
+    | 7 | **보낼 대상은 시작 때 정한 허용 목록 안에서만** 고를 수 있다(`--allow-target 10.0.0.0/24,192.0.2.10:5514,ingest.lab:6514`). 목록이 없으면 루프백 대상만 된다. 이름은 실행 시작 때 한 번 풀고, 푼 주소가 허용되는지 본 뒤 **그 주소로** 연결한다(이름을 다시 풀어 바꿔치기하는 것을 막는다). 저장 건수 대조의 질의 주소(`query.base_url`)도 같은 목록으로 검사한다(SSRF 방지). 화면은 목록을 읽기만 하고 바꿀 수 없다 |
+    | 8 | 요청 본문 상한 **1 MiB**(템플릿 가져오기 포함). 넘으면 `413`. 개수 상한은 각 스키마에 있다 |
+    | 9 | 파일 이름은 사용자 입력으로 만들지 않는다. 저장 ID는 `Id` 패턴만 받고, 데이터 디렉터리 밖으로 나가지 않는다 |
+
+    # 성능 규칙 (AGENTS.md §5.6)
+
+    제어면은 데이터 경로를 느리게 하지 않는다. 상태 조회는 워커가 배치마다 갱신하는 원자 카운터를
+    **1초에 한 번** 모은 표본만 읽는다. 이벤트마다 화면 작업을 하지 않는다. 사용자 템플릿도 시작 때
+    한 번 **할당 없는 생성 계획**으로 컴파일하고, 정규식을 쓰지 않는다.
+
+    # 실행과 저장 데이터의 대응 (저장 건수 대조)
+
+    제품 코드를 바꾸지 않고 기존 필드만으로 "이 실행이 보낸 것"을 저장소에서 센다.
+
+    | 축 | 쓰는 필드 | 이유 |
+    |---|---|---|
+    | 장비 | `device_id` | ingest는 `device_id`를 **송신 주소**로 정한다(등록 장비 대장). 로그 본문으로는 정할 수 없다. 그래서 대상마다 `source_ip`(보내는 쪽 주소)를 고를 수 있게 하고, 그 주소를 ingest에 장비로 등록해 두면 **실행 전용 device_id**가 된다. 리눅스 루프백은 `127.0.0.0/8` 전체가 쓸 수 있는 주소다 |
+    | 시간 | `recv_time` | 수신 시각은 생성기가 정할 수 없어 과거 구간 채우기(`event_time`을 과거로)에서도 맞다. 구간은 `[started_at − 1초, ended_at + grace_seconds]` |
+    | 모듈 | `module_id` | 모듈별 보낸 수와 맞춰 본다(`group_by module_id`). 사용자가 만든 새 로그 유형은 ingest가 식별하지 못하면 저장되지 않으므로(J5) 대조 대상에서 빠진다 — 결과에 `not_comparable`로 표시한다 |
+
+    질의는 제품의 `POST /api/v1/stats/query`(data-query.yaml) IR 형식이다. 같은 장비·같은 구간에
+    다른 트래픽이 섞이면 저장 수가 보낸 수보다 커진다. 그때 결과의 `verdict`는 `contaminated`다.
+    UDP는 유실이 정상 동작이라 유실률만 보고 판정하지 않는다.
+
+    # 오류
+
+    common.yaml의 RFC 9457 Problem을 쓴다. 이 파일이 더하는 `type`:
+
+    | `type` | 상태 | 뜻 |
+    |---|---|---|
+    | `urn:problem:loadgen.target-not-allowed` | 403 | 대상·질의 주소가 허용 목록 밖이다. `errors[].field`가 어느 칸인지 가리킨다 |
+    | `urn:problem:loadgen.run-active` | 409 | 이미 실행 중이다(실행은 한 번에 하나) |
+    | `urn:problem:loadgen.no-active-run` | 409 | 멈춰 있는데 실행 중에만 되는 명령을 보냈다 |
+    | `urn:problem:loadgen.template-invalid` | 422 | 템플릿을 생성 계획으로 컴파일하지 못했다. `errors[]`에 필드별 이유 |
+    | `urn:problem:loadgen.builtin-readonly` | 409 | 내장 템플릿은 고치거나 지울 수 없다. 복제(`based_on`)해서 고친다 |
+    | `urn:problem:loadgen.storage-unavailable` | 503 | 데이터 디렉터리에 쓸 수 없다 |
+    | `urn:problem:loadgen.query-failed` | 502 | 저장 건수 대조 질의가 실패했다. 대상 server의 Problem을 `detail`에 줄여 담는다(비밀정보 제외) |
+
+servers:
+  - url: /
+    description: loggen serve (기본 http://127.0.0.1:8090)
+
+security:
+  - bearerAuth: []
+
+tags:
+  - name: loadgen
+    description: 부하 생성 도구 단독 실행 (B3)
+
+paths:
+  /api/v1/loadgen/info:
+    get:
+      tags: [loadgen]
+      operationId: getLoadgenInfo
+      summary: 도구 정보와 실행 환경
+      description: |
+        화면이 처음 부르는 요청이다. 토큰이 맞는지도 이것으로 확인한다.
+        허용 목록은 **읽기 전용**이다(시작 옵션으로만 바뀐다).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 정보
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ToolInfo'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '429':
+          $ref: 'common.yaml#/components/responses/TooManyRequests'
+
+  /api/v1/loadgen/catalog:
+    get:
+      tags: [loadgen]
+      operationId: getLoadgenCatalog
+      summary: 생성기 종류·형식·사전·장비 유형 목록
+      description: |
+        편집 화면이 고를 수 있는 값의 목록이다. 사전은 `schema/dictionaries`(빌드에 포함된 것)에서 온다.
+        장비 유형은 A8 이후의 한 단계 목록(NGFW·IPS·DDOS·ATP·EPP·SYSTEM)만 나온다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Catalog'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+
+  /api/v1/loadgen/targets:
+    get:
+      tags: [loadgen]
+      operationId: listTargets
+      summary: 저장한 대상 목록
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 목록. 각 대상에 허용 여부가 붙는다
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 64
+                    items:
+                      $ref: '#/components/schemas/SavedTarget'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+    post:
+      tags: [loadgen]
+      operationId: createTarget
+      summary: 대상 저장
+      description: 허용 목록 밖의 대상도 **저장은** 된다(다른 기계에서 가져온 시나리오). 실행·점검만 거절한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Target'
+      responses:
+        '201':
+          description: 저장됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedTarget'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+
+  /api/v1/loadgen/targets/{targetId}:
+    parameters:
+      - $ref: '#/components/parameters/TargetId'
+    get:
+      tags: [loadgen]
+      operationId: getTarget
+      summary: 대상 하나
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 대상
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedTarget'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    put:
+      tags: [loadgen]
+      operationId: replaceTarget
+      summary: 대상 고치기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Target'
+      responses:
+        '200':
+          description: 고친 뒤
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SavedTarget'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+    delete:
+      tags: [loadgen]
+      operationId: deleteTarget
+      summary: 대상 지우기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지움
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/loadgen/targets/{targetId}/check:
+    parameters:
+      - $ref: '#/components/parameters/TargetId'
+    post:
+      tags: [loadgen]
+      operationId: checkTarget
+      summary: 대상 연결 점검
+      description: |
+        이름 풀기 → 허용 여부 → 연결을 한 번 해 본다. **로그는 보내지 않는다.**
+        TCP·TLS는 연결(TLS는 핸드셰이크와 인증서 검증까지), HTTP는 연결만, UDP는 연결이 없어
+        `unknown`이다(ICMP 응답을 기다리지 않는다). 5초 안에 끝난다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 점검 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TargetCheck'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/loadgen/templates:
+    get:
+      tags: [loadgen]
+      operationId: listTemplates
+      summary: 템플릿 목록 (내장 + 사용자)
+      description: 본문(필드 목록)은 빼고 요약만 준다. 내장은 `schema/log-schema.json`에서 시작 때 만든다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 2000
+                    items:
+                      $ref: '#/components/schemas/TemplateSummary'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+    post:
+      tags: [loadgen]
+      operationId: createTemplate
+      summary: 사용자 템플릿 만들기 (새 유형 또는 내장 복제)
+      description: |
+        저장 전에 생성 계획으로 컴파일해 본다. 실패하면 `422 loadgen.template-invalid`.
+        `id`가 `user:`로 시작해야 한다. 데이터 디렉터리의 `templates/<이름>.json`에 쓴다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Template'
+      responses:
+        '201':
+          description: 저장됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/loadgen/templates/{templateId}:
+    parameters:
+      - $ref: '#/components/parameters/TemplateId'
+    get:
+      tags: [loadgen]
+      operationId: getTemplate
+      summary: 템플릿 하나 (필드·생성기 전부)
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 템플릿
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    put:
+      tags: [loadgen]
+      operationId: replaceTemplate
+      summary: 사용자 템플릿 고치기
+      description: 내장(`builtin:`)은 `409 loadgen.builtin-readonly`. 실행 중인 시나리오에는 영향이 없다(시작 때 컴파일한 계획을 쓴다).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Template'
+      responses:
+        '200':
+          description: 고친 뒤
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Template'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [loadgen]
+      operationId: deleteTemplate
+      summary: 사용자 템플릿 지우기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지움
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+
+  /api/v1/loadgen/templates/preview:
+    post:
+      tags: [loadgen]
+      operationId: previewTemplate
+      summary: 저장하지 않은 템플릿으로 표본 줄 만들기
+      description: |
+        편집 중인 템플릿을 그대로 보내 표본을 본다. 실제 생성 경로(같은 컴파일 계획)로 만든다.
+        같은 `seed`면 같은 줄이 나온다(시각 생성기가 `now`면 시각만 다르다). `seed`를 빼면 도구가
+        고르고 응답에 돌려준다 — 화면은 그 값을 보여 줘 재현할 수 있게 한다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PreviewRequest'
+      responses:
+        '200':
+          description: 표본
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PreviewResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/loadgen/templates/import:
+    post:
+      tags: [loadgen]
+      operationId: importTemplates
+      summary: 템플릿 묶음 가져오기
+      description: |
+        `TemplateBundle`의 사용자 템플릿을 저장한다. 하나라도 컴파일에 실패하면 **아무것도 저장하지 않는다**(422).
+        같은 ID가 있으면 `on_conflict`대로 한다. 내장 템플릿은 묶음에 있어도 무시하고 `skipped`로 센다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: on_conflict
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [fail, replace, rename]
+            default: fail
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TemplateBundle'
+      responses:
+        '200':
+          description: 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ImportResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/loadgen/templates/export:
+    get:
+      tags: [loadgen]
+      operationId: exportTemplates
+      summary: 템플릿 묶음 내보내기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: id
+          in: query
+          description: 내보낼 템플릿 ID. 여러 번 줄 수 있다. 생략하면 사용자 템플릿 전부. 내장도 고를 수 있다(가져온 쪽에서 복제본으로 쓰려고)
+          required: false
+          schema:
+            type: array
+            maxItems: 2000
+            items:
+              $ref: '#/components/schemas/TemplateRef'
+      responses:
+        '200':
+          description: "묶음 (`Content-Disposition: attachment`)"
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TemplateBundle'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/loadgen/scenarios:
+    get:
+      tags: [loadgen]
+      operationId: listScenarios
+      summary: 저장한 시나리오 목록
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 목록
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 500
+                    items:
+                      $ref: '#/components/schemas/ScenarioSummary'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+    post:
+      tags: [loadgen]
+      operationId: createScenario
+      summary: 시나리오 저장
+      description: 데이터 디렉터리의 `scenarios/<id>.json`에 쓴다. 이 파일을 그대로 `loggen run --scenario`에 줄 수 있다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scenario'
+      responses:
+        '201':
+          description: 저장됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/loadgen/scenarios/{scenarioId}:
+    parameters:
+      - $ref: '#/components/parameters/ScenarioId'
+    get:
+      tags: [loadgen]
+      operationId: getScenario
+      summary: 시나리오 하나
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: inline_templates
+          in: query
+          description: |
+            `true`면 시나리오가 쓰는 사용자 템플릿을 `templates`에 넣어 돌려준다. **다른 기계로 가져갈 파일**은
+            이것으로 받는다(파일 하나로 CLI가 돈다).
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 시나리오
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    put:
+      tags: [loadgen]
+      operationId: replaceScenario
+      summary: 시나리오 고치기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scenario'
+      responses:
+        '200':
+          description: 고친 뒤
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Scenario'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [loadgen]
+      operationId: deleteScenario
+      summary: 시나리오 지우기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지움
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/loadgen/scenarios/validate:
+    post:
+      tags: [loadgen]
+      operationId: validateScenario
+      summary: 시나리오 점검 (실행하지 않음)
+      description: |
+        저장·실행 전에 화면이 부른다. 템플릿 컴파일, 허용 목록, 단계 타임라인, 예상 건수·바이트,
+        경고(UDP 40만 EPS 초과 등 B1 측정 한계)를 돌려준다. **CLI의 `loggen run --scenario x.json --dry-run`과
+        같은 검사**다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Scenario'
+      responses:
+        '200':
+          description: 점검 결과 (문제가 있어도 200, `ok`로 구분)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ScenarioValidation'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+
+  /api/v1/loadgen/runs:
+    get:
+      tags: [loadgen]
+      operationId: listRuns
+      summary: 실행 이력
+      description: 최근 것부터. 데이터 디렉터리의 `runs/`에 최대 500개를 두고 오래된 것부터 지운다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: 이력
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required: [items, page]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/RunSummary'
+                  page:
+                    $ref: 'common.yaml#/components/schemas/PageInfo'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+    post:
+      tags: [loadgen]
+      operationId: startRun
+      summary: 실행 시작
+      description: |
+        시나리오를 본문에 통째로 싣거나(`scenario`) 저장한 것의 ID(`scenario_id`)를 준다. 둘 중 하나다.
+        점검(`scenarios/validate`)과 같은 검사를 통과해야 시작한다. 실행은 한 번에 하나다.
+        **즉시 돌아온다.** 진행은 `GET /api/v1/loadgen/runs/current`로 본다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartRunRequest'
+      responses:
+        '202':
+          description: 시작됨
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunStatus'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/loadgen/runs/current:
+    get:
+      tags: [loadgen]
+      operationId: getCurrentRun
+      summary: 지금 실행의 실시간 상태
+      description: |
+        화면이 **1초에 한 번** 부른다. SSE를 쓰지 않는 이유: 브라우저의 `EventSource`는 `Authorization`
+        헤더를 실을 수 없어 토큰을 쿼리·쿠키로 옮겨야 하고(접근 기록·CSRF 문제), 1초 폴링은 데이터 경로에
+        부담이 없다(표본은 이미 1초마다 모아 둔다).
+
+        `since_seq`를 주면 그 뒤의 표본만 `samples`에 담는다(처음에는 생략 → 최근 300초 전부).
+        실행이 없으면 `state: idle`이고 마지막 실행의 `run_id`를 준다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: since_seq
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        '200':
+          description: 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunStatus'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+
+  /api/v1/loadgen/runs/current/stop:
+    post:
+      tags: [loadgen]
+      operationId: stopCurrentRun
+      summary: 지금 실행 정지
+      description: 보내던 배치를 최대 5초 마저 보내고 멈춘다(B1과 같다). 멈춰 있으면 그대로 200(멱등).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 정지 요청 후 상태 (`stopping` 또는 `idle`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunStatus'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+
+  /api/v1/loadgen/runs/current/rate:
+    put:
+      tags: [loadgen]
+      operationId: setCurrentRunRate
+      summary: 지금 실행의 목표 EPS 바꾸기
+      description: |
+        `rate.mode`가 `constant`인 실행에서만 된다. 단계 부하(`steps`)는 계획대로 가야 결과가 비교되므로
+        `409`다. 바꾼 시각과 값은 실행 이력의 `rate_changes`에 남는다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [eps]
+              properties:
+                eps:
+                  type: integer
+                  minimum: 1
+                  maximum: 10000000
+      responses:
+        '200':
+          description: 적용 후 상태
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunStatus'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+
+  /api/v1/loadgen/runs/{runId}:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [loadgen]
+      operationId: getRun
+      summary: 끝난 실행 하나 (전체 결과)
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RunRecord'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    delete:
+      tags: [loadgen]
+      operationId: deleteRun
+      summary: 실행 이력 하나 지우기
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지움
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          description: 지금 실행 중인 것은 지울 수 없다
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+
+  /api/v1/loadgen/runs/{runId}/report:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    get:
+      tags: [loadgen]
+      operationId: getRunReport
+      summary: 실행 리포트 내보내기 (JSON·Markdown)
+      description: |
+        `tools/internal/report`의 형식(bench와 같은 `schema_version`)으로 만든다. 그래서 `bench compare`로
+        두 실행을 비교할 수 있다. 저장 건수 대조를 했으면 그 결과가 들어간다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: format
+          in: query
+          required: false
+          schema:
+            type: string
+            enum: [json, markdown]
+            default: json
+      responses:
+        '200':
+          description: "리포트 (`Content-Disposition: attachment`)"
+          content:
+            application/json:
+              schema:
+                description: tools/internal/report.Report. 형식의 주인은 bench(B1·I1)라 여기서 다시 적지 않는다.
+                type: object
+            text/markdown:
+              schema:
+                type: string
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
+  /api/v1/loadgen/runs/{runId}/verify:
+    parameters:
+      - $ref: '#/components/parameters/RunId'
+    post:
+      tags: [loadgen]
+      operationId: verifyRunStored
+      summary: 저장 건수 대조
+      description: |
+        끝난 실행에 대해 제품 server의 `POST /api/v1/stats/query`로 저장 건수를 세어 보낸 수와 맞춘다.
+        조건은 실행의 `verify` 설정(시나리오에서 옴)이고, 본문으로 이번만 덮어쓸 수 있다.
+        결과는 실행 이력에 붙는다(다시 부르면 새 결과로 바꾼다). 실행이 끝난 지 `grace_seconds`가 지나지
+        않았으면 `409`(아직 저장 중일 수 있다).
+
+        질의 토큰은 시작 옵션(`--query-token-file`·`LOADGEN_QUERY_TOKEN`)이나 이 본문의 `query.token`으로 준다.
+        본문 토큰은 **이번 요청에만 쓰고 저장·기록하지 않는다.**
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifySpec'
+      responses:
+        '200':
+          description: 대조 결과
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoredCountResult'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '502':
+          description: 질의 server 오류 (`loadgen.query-failed`)
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      description: |
+        도구가 시작 때 만들거나 `--token-file`·`LOADGEN_TOKEN`으로 받은 접근 토큰. JWT가 아니라 불투명 문자열이다.
+        모든 경로에 필요하다(루프백 포함). 화면 정적 파일(`/`, `/assets/*`)은 토큰 없이 받는다 — 비밀이 없다.
+      type: http
+      scheme: bearer
+
+  parameters:
+    TargetId:
+      name: targetId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    TemplateId:
+      name: templateId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/TemplateRef'
+    ScenarioId:
+      name: scenarioId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+    RunId:
+      name: runId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Id'
+
+  schemas:
+    # --- 공통 ------------------------------------------------------------------
+
+    Id:
+      description: 저장 ID. 파일 이름이 되므로 이 패턴만 받는다(경로 조작 방지).
+      type: string
+      pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+
+    TemplateRef:
+      description: |
+        템플릿 ID. `builtin:<모듈 이름>`(log-schema.json의 모듈, 예: `builtin:traffic_allow`) 또는
+        `user:<Id>`(예: `user:my-firewall`).
+      type: string
+      pattern: '^(builtin:[A-Za-z0-9][A-Za-z0-9_.-]{0,63}|user:[a-z0-9][a-z0-9_-]{0,63})$'
+
+    Count:
+      description: 개수. 모르면 `null` (0이 아니다, common.yaml §6).
+      type: ['integer', 'null']
+      minimum: 0
+    Rate:
+      description: 초당 값. 모르면 `null`.
+      type: ['number', 'null']
+      minimum: 0
+    Bytes:
+      description: 바이트. 모르면 `null`.
+      type: ['integer', 'null']
+      minimum: 0
+    Millis:
+      description: 밀리초. 모르면 `null`.
+      type: ['number', 'null']
+      minimum: 0
+
+    WeightedString:
+      type: object
+      additionalProperties: false
+      required: [value, weight]
+      properties:
+        value:
+          type: string
+          maxLength: 1024
+        weight:
+          type: number
+          exclusiveMinimum: 0
+
+    # --- 도구 정보·목록 ---------------------------------------------------------
+
+    ToolInfo:
+      type: object
+      additionalProperties: false
+      required: [version, listen, tls, remote, allow_targets, data_dir_writable, limits, builtin_schema]
+      properties:
+        version:
+          description: 도구 빌드 버전(git describe)
+          type: string
+          maxLength: 64
+        listen:
+          description: 바인딩 주소 (`127.0.0.1:8090`)
+          type: string
+          maxLength: 255
+        remote:
+          description: 루프백 밖에서 받는가
+          type: boolean
+        tls:
+          type: string
+          enum: [none, provided, self_signed]
+        allow_targets:
+          description: 허용 목록을 사람이 읽는 모양으로. 비어 있으면 루프백만 된다
+          type: array
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/AllowRule'
+        data_dir_writable:
+          type: boolean
+        query_configured:
+          description: 저장 건수 대조용 질의 주소·토큰이 시작 옵션으로 들어왔는가(토큰 값은 주지 않는다)
+          type: boolean
+        builtin_schema:
+          description: 내장 템플릿의 원천
+          type: object
+          additionalProperties: false
+          required: [modules]
+          properties:
+            source:
+              description: '`embedded`(바이너리에 넣은 log-schema.json) 또는 `file`(`--schema`)'
+              type: string
+              enum: [embedded, file]
+            modules:
+              type: integer
+              minimum: 0
+        limits:
+          $ref: '#/components/schemas/Limits'
+
+    AllowRule:
+      type: object
+      additionalProperties: false
+      required: [kind, value]
+      properties:
+        kind:
+          type: string
+          enum: [cidr, host, host_port, cidr_port]
+        value:
+          description: '`10.0.0.0/24`, `ingest.lab`, `192.0.2.10:5514`, `10.0.0.0/24:6514`'
+          type: string
+          maxLength: 300
+
+    Limits:
+      description: 이 도구가 받는 상한. 화면이 입력 검증에 쓴다
+      type: object
+      additionalProperties: false
+      required: [max_body_bytes, max_targets, max_mix, max_steps, max_fields, max_enum_values, max_eps, max_preview_lines]
+      properties:
+        max_body_bytes:
+          type: integer
+          const: 1048576
+        max_targets:
+          type: integer
+          const: 16
+        max_mix:
+          type: integer
+          const: 64
+        max_steps:
+          type: integer
+          const: 64
+        max_fields:
+          type: integer
+          const: 256
+        max_enum_values:
+          type: integer
+          const: 4096
+        max_eps:
+          description: 목표 EPS 상한(대상 하나가 아니라 실행 전체)
+          type: integer
+          const: 10000000
+        max_preview_lines:
+          type: integer
+          const: 50
+
+    Catalog:
+      type: object
+      additionalProperties: false
+      required: [generators, formats, headers, dictionaries, device_types]
+      properties:
+        generators:
+          description: 생성기 종류와 화면용 설명
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [kind, label]
+            properties:
+              kind:
+                $ref: '#/components/schemas/GeneratorKind'
+              label:
+                type: string
+                maxLength: 128
+        formats:
+          type: array
+          items:
+            type: string
+            enum: [csv, leef, kv, json]
+        headers:
+          type: array
+          items:
+            type: string
+            enum: [none, rfc5424, rfc3164]
+        dictionaries:
+          description: '`dictionary` 생성기가 쓸 수 있는 사전. 값은 저장된 코드값(장비가 보내는 원본 값이 아니면 그렇다고 `note`)'
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, values]
+            properties:
+              name:
+                type: string
+                maxLength: 64
+              note:
+                type: string
+                maxLength: 256
+              values:
+                type: array
+                maxItems: 4096
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [code]
+                  properties:
+                    code:
+                      type: string
+                      maxLength: 128
+                    label:
+                      type: string
+                      maxLength: 256
+        device_types:
+          description: A8 이후 장비 유형(NGFW·IPS·DDOS·ATP·EPP·SYSTEM). 내장 템플릿의 모듈 목록도 이 유형만 담는다
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, name]
+            properties:
+              code:
+                type: integer
+                minimum: 0
+              name:
+                type: string
+                maxLength: 32
+
+    # --- 대상 ------------------------------------------------------------------
+
+    TargetProtocol:
+      type: string
+      enum: [udp, tcp, tls, http, https]
+
+    Target:
+      title: 보낼 대상
+      type: object
+      additionalProperties: false
+      required: [name, protocol, host, port]
+      properties:
+        id:
+          description: 저장한 대상의 ID. 만들 때 생략하면 도구가 정한다
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 64
+        protocol:
+          $ref: '#/components/schemas/TargetProtocol'
+        host:
+          description: IP 또는 이름. 이름은 실행 시작 때 한 번 푼다
+          type: string
+          minLength: 1
+          maxLength: 255
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        source_ip:
+          description: |
+            보내는 쪽 주소(바인딩). ingest가 송신 주소로 `device_id`를 정하므로, 실행 전용 장비를 만들 때 쓴다
+            (위 "실행과 저장 데이터의 대응"). 이 기계에 있는 주소여야 한다. 생략하면 운영체제가 고른다.
+          type: ['string', 'null']
+          maxLength: 45
+        tcp_framing:
+          description: TCP·TLS 프레이밍 (RFC 6587 §3.4.1 octet-counting / §3.4.2 줄바꿈)
+          type: string
+          enum: [octet, newline]
+          default: octet
+        tls:
+          type: ['object', 'null']
+          additionalProperties: false
+          properties:
+            ca_file:
+              description: 데이터 디렉터리 `certs/` 안의 파일 이름. 검증을 끄는 옵션은 없다(docs/coding-rules.md §3.6)
+              type: string
+              pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
+            server_name:
+              type: string
+              maxLength: 255
+        http:
+          type: ['object', 'null']
+          additionalProperties: false
+          properties:
+            path:
+              type: string
+              default: /api/v1/ingest/raw
+              maxLength: 255
+              pattern: '^/'
+            gzip:
+              type: boolean
+              default: false
+            max_request_bytes:
+              type: integer
+              minimum: 1024
+              maximum: 8388608
+            max_lines:
+              type: integer
+              minimum: 1
+              maximum: 10000
+        workers:
+          description: 이 대상으로 보내는 워커 수. UDP는 1을 권한다(B1 §3)
+          type: integer
+          minimum: 1
+          maximum: 64
+          default: 1
+        weight:
+          description: 대상이 여럿일 때 전체 EPS를 나누는 상대 비율
+          type: number
+          exclusiveMinimum: 0
+          default: 1
+
+    SavedTarget:
+      type: object
+      additionalProperties: false
+      required: [target, allowed]
+      properties:
+        target:
+          $ref: '#/components/schemas/Target'
+        allowed:
+          description: '`true`면 지금 허용 목록으로 보낼 수 있다. 이름은 이 응답 때 푼 결과로 판정한다(실행 때 다시 본다)'
+          type: boolean
+        denied_reason:
+          type: ['string', 'null']
+          maxLength: 256
+
+    TargetCheck:
+      type: object
+      additionalProperties: false
+      required: [result, resolved]
+      properties:
+        result:
+          type: string
+          enum: [ok, refused, timeout, tls_error, dns_error, not_allowed, unknown]
+        resolved:
+          description: 푼 주소
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 45
+        took_ms:
+          $ref: '#/components/schemas/Millis'
+        detail:
+          type: ['string', 'null']
+          maxLength: 512
+
+    # --- 템플릿 ------------------------------------------------------------------
+
+    TemplateSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, source, format, header, field_count]
+      properties:
+        id:
+          $ref: '#/components/schemas/TemplateRef'
+        name:
+          type: string
+          maxLength: 128
+        source:
+          type: string
+          enum: [builtin, user]
+        based_on:
+          oneOf:
+            - $ref: '#/components/schemas/TemplateRef'
+            - type: 'null'
+        device_type:
+          type: ['string', 'null']
+          maxLength: 32
+        module_id:
+          type: ['integer', 'null']
+          minimum: 0
+        format:
+          type: string
+          enum: [csv, leef, kv, json]
+        header:
+          type: string
+          enum: [none, rfc5424, rfc3164]
+        field_count:
+          type: integer
+          minimum: 0
+        updated_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    Template:
+      title: 로그 템플릿
+      description: |
+        로그 한 종류의 모양과 필드별 생성기. 내장(`builtin:`)은 log-schema.json에서 만든 것이고 읽기 전용이다.
+        고치려면 `based_on`에 내장 ID를 적고 `user:` ID로 저장한다(log-schema.json은 바뀌지 않는다).
+
+        **컴파일 규칙:** 시작 때 필드마다 "바이트를 덧붙이는 함수"와 값 풀을 한 번 만든다. 생성 중에는
+        할당·정규식·맵 조회를 하지 않는다(AGENTS.md §5.6). 그래서 문자열 생성기의 고유값은 미리 만든
+        풀에서 고르고(`cardinality`), 패턴은 정규식이 아니라 아래 문자 규칙으로 컴파일한다.
+      type: object
+      additionalProperties: false
+      required: [id, name, format, fields]
+      properties:
+        id:
+          $ref: '#/components/schemas/TemplateRef'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 1024
+        based_on:
+          oneOf:
+            - $ref: '#/components/schemas/TemplateRef'
+            - type: 'null'
+        device_type:
+          description: 장비 유형 이름(Catalog.device_types의 `name`). 표시·분류용이고 생성 결과에 넣지 않는다
+          type: ['string', 'null']
+          maxLength: 32
+        module_id:
+          description: |
+            이 템플릿이 흉내 내는 모듈의 코드(module-id 대장). 저장 건수 대조에서 모듈별로 맞출 때 쓴다.
+            새 유형이면 `null`(대조 대상 아님).
+          type: ['integer', 'null']
+          minimum: 0
+        format:
+          $ref: '#/components/schemas/LineFormat'
+        header:
+          $ref: '#/components/schemas/SyslogHeader'
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 256
+          items:
+            $ref: '#/components/schemas/TemplateField'
+        updated_at:
+          description: 응답에만 있다(요청에 있으면 무시)
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    LineFormat:
+      title: 줄 형식
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          description: |
+            | 값 | 모양 |
+            |---|---|
+            | `csv` | 값을 `delimiter`로 잇는다. 이름은 쓰지 않는다. 값에 구분자가 있으면 `quote`로 감싼다(없으면 구분자를 `_`로 바꾼다) |
+            | `leef` | `LEEF:<version>|vendor|product|version|event_id|` + 속성(`name=value`)을 `delimiter`(기본 Tab)로 |
+            | `kv` | `name<kv_separator>value`를 `delimiter`(기본 공백)로. 값에 구분자·공백이 있으면 `quote`로 감싼다 |
+            | `json` | 한 줄 JSON 객체. 문자열은 JSON 이스케이프. `number` 표시 필드는 따옴표 없이 |
+          type: string
+          enum: [csv, leef, kv, json]
+        delimiter:
+          description: 한 바이트 또는 `\t`. csv 기본 `,`, leef 기본 Tab, kv 기본 공백
+          type: string
+          minLength: 1
+          maxLength: 2
+        quote:
+          description: 값 감싸기 문자. 빈 문자열이면 감싸지 않는다
+          type: string
+          maxLength: 1
+        kv_separator:
+          type: string
+          minLength: 1
+          maxLength: 2
+          default: '='
+        leef:
+          type: ['object', 'null']
+          additionalProperties: false
+          properties:
+            version:
+              type: string
+              enum: ['1.0', '2.0']
+              default: '2.0'
+            vendor:
+              type: string
+              maxLength: 64
+            product:
+              type: string
+              maxLength: 64
+            product_version:
+              type: string
+              maxLength: 32
+            event_id:
+              description: 고정값. 필드 값으로 바꾸려면 `event_id_field`
+              type: string
+              maxLength: 64
+            event_id_field:
+              description: 이 필드의 값을 LEEF 머리의 event_id로 쓴다
+              type: ['string', 'null']
+              maxLength: 64
+        omit_empty:
+          description: kv·leef·json에서 빈 값 필드를 빼는가
+          type: boolean
+          default: false
+
+    SyslogHeader:
+      title: Syslog 헤더
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          description: '`rfc5424`: `<PRI>1 TIMESTAMP HOST APP PROCID MSGID - `, `rfc3164`: `<PRI>Mmm dd hh:mm:ss HOST TAG: `, `none`: 헤더 없음'
+          type: string
+          enum: [none, rfc5424, rfc3164]
+        facility:
+          type: integer
+          minimum: 0
+          maximum: 23
+          default: 16
+        severity:
+          type: integer
+          minimum: 0
+          maximum: 7
+          default: 6
+        hostname:
+          description: 비우면 장비 이름 풀에서 고른다
+          type: string
+          maxLength: 255
+        app_name:
+          type: string
+          maxLength: 48
+        msgid:
+          type: string
+          maxLength: 32
+
+    TemplateField:
+      type: object
+      additionalProperties: false
+      required: [name, generator]
+      properties:
+        name:
+          description: 필드 이름. kv·leef·json에서는 키로 쓰고 csv에서는 표시용이다
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_.@-]+$'
+        value_type:
+          description: json에서 따옴표를 붙일지 정한다
+          type: string
+          enum: [string, number, boolean]
+          default: string
+        generator:
+          $ref: '#/components/schemas/Generator'
+
+    # --- 생성기 ----------------------------------------------------------------
+
+    GeneratorKind:
+      type: string
+      enum: [fixed, enum, int_range, float_range, sequence, ip, port, timestamp, uuid, pattern, charset, dictionary, ref]
+
+    Generator:
+      title: 필드 생성기
+      description: |
+        모든 무작위는 실행의 `seed`에서 워커마다 갈라진 난수원을 쓴다. 같은 seed·같은 워커 수면 같은 값이다
+        (`timestamp`의 `now` 제외). 통계용 난수라 암호학적 난수가 아니다(docs/coding-rules.md §3.6).
+      oneOf:
+        - $ref: '#/components/schemas/GenFixed'
+        - $ref: '#/components/schemas/GenEnum'
+        - $ref: '#/components/schemas/GenIntRange'
+        - $ref: '#/components/schemas/GenFloatRange'
+        - $ref: '#/components/schemas/GenSequence'
+        - $ref: '#/components/schemas/GenIP'
+        - $ref: '#/components/schemas/GenPort'
+        - $ref: '#/components/schemas/GenTimestamp'
+        - $ref: '#/components/schemas/GenUUID'
+        - $ref: '#/components/schemas/GenPattern'
+        - $ref: '#/components/schemas/GenCharset'
+        - $ref: '#/components/schemas/GenDictionary'
+        - $ref: '#/components/schemas/GenRef'
+      discriminator:
+        propertyName: kind
+        mapping:
+          fixed: '#/components/schemas/GenFixed'
+          enum: '#/components/schemas/GenEnum'
+          int_range: '#/components/schemas/GenIntRange'
+          float_range: '#/components/schemas/GenFloatRange'
+          sequence: '#/components/schemas/GenSequence'
+          ip: '#/components/schemas/GenIP'
+          port: '#/components/schemas/GenPort'
+          timestamp: '#/components/schemas/GenTimestamp'
+          uuid: '#/components/schemas/GenUUID'
+          pattern: '#/components/schemas/GenPattern'
+          charset: '#/components/schemas/GenCharset'
+          dictionary: '#/components/schemas/GenDictionary'
+          ref: '#/components/schemas/GenRef'
+
+    Distribution:
+      description: 풀에서 고르는 방식. `zipf`는 앞쪽 소수에 몰린다(`zipf_s` > 1)
+      type: string
+      enum: [uniform, zipf]
+      default: uniform
+
+    GenFixed:
+      type: object
+      additionalProperties: false
+      required: [kind, value]
+      properties:
+        kind:
+          const: fixed
+        value:
+          type: string
+          maxLength: 4096
+
+    GenEnum:
+      title: 가중치 목록
+      type: object
+      additionalProperties: false
+      required: [kind, values]
+      properties:
+        kind:
+          const: enum
+        values:
+          type: array
+          minItems: 1
+          maxItems: 4096
+          items:
+            $ref: '#/components/schemas/WeightedString'
+
+    GenIntRange:
+      type: object
+      additionalProperties: false
+      required: [kind, min, max]
+      properties:
+        kind:
+          const: int_range
+        min:
+          type: integer
+        max:
+          description: 포함. `min` 이상이어야 한다
+          type: integer
+        distribution:
+          $ref: '#/components/schemas/Distribution'
+        zipf_s:
+          type: number
+          exclusiveMinimum: 1
+          maximum: 10
+          default: 1.2
+
+    GenFloatRange:
+      type: object
+      additionalProperties: false
+      required: [kind, min, max]
+      properties:
+        kind:
+          const: float_range
+        min:
+          type: number
+        max:
+          type: number
+        decimals:
+          type: integer
+          minimum: 0
+          maximum: 9
+          default: 2
+
+    GenSequence:
+      title: 순번
+      description: 워커마다 따로 센다(워커 사이 잠금 없음). 워커가 여럿이면 `start`에 워커 번호 × `stride`를 더해 겹치지 않게 한다
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          const: sequence
+        start:
+          type: integer
+          minimum: 0
+          default: 1
+        step:
+          type: integer
+          minimum: 1
+          default: 1
+        stride:
+          description: 워커 사이 간격. 0이면 겹쳐도 된다
+          type: integer
+          minimum: 0
+          default: 1000000000
+        wrap_at:
+          description: 이 값을 넘으면 `start`로 돌아간다. 생략하면 돌지 않는다
+          type: ['integer', 'null']
+          minimum: 1
+        pad:
+          description: 앞을 0으로 채운 자릿수
+          type: integer
+          minimum: 0
+          maximum: 20
+          default: 0
+
+    GenIP:
+      title: IP 주소
+      description: |
+        `cidr` 안에서 `cardinality`개 주소를 시작 때 골라 풀을 만들고, 매 이벤트 `distribution`으로 고른다.
+        IPv4·IPv6는 `cidr`이 정한다. `cidr`을 생략하면 예약 대역(RFC 5737·6598·1918, IPv6는 RFC 3849
+        `2001:db8::/32`)만 쓴다 — 실제 고객 주소처럼 보이지 않게(AGENTS.md §8).
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          const: ip
+        cidr:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 49
+        cardinality:
+          type: integer
+          minimum: 1
+          maximum: 1000000
+          default: 1000
+        distribution:
+          $ref: '#/components/schemas/Distribution'
+        zipf_s:
+          type: number
+          exclusiveMinimum: 1
+          maximum: 10
+          default: 1.2
+        group:
+          description: |
+            같은 `group` 이름을 가진 필드(예: 출발지 IP와 출발지 국가)는 한 이벤트 안에서 **같은 색인**을 쓴다.
+            국가·주소가 서로 맞아야 통계가 의미 있다(gen의 기존 동작).
+          type: ['string', 'null']
+          maxLength: 32
+
+    GenPort:
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          const: port
+        values:
+          description: 자주 나오는 포트와 비율
+          type: array
+          maxItems: 1024
+          items:
+            type: object
+            additionalProperties: false
+            required: [port, weight]
+            properties:
+              port:
+                type: integer
+                minimum: 0
+                maximum: 65535
+              weight:
+                type: number
+                exclusiveMinimum: 0
+        random_ratio:
+          description: 이 비율만큼은 `random_min`~`random_max`에서 고르게 고른다(임시 포트)
+          type: number
+          minimum: 0
+          maximum: 1
+          default: 0
+        random_min:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          default: 1024
+        random_max:
+          type: integer
+          minimum: 0
+          maximum: 65535
+          default: 65535
+
+    GenTimestamp:
+      title: 시각
+      type: object
+      additionalProperties: false
+      required: [kind, layout]
+      properties:
+        kind:
+          const: timestamp
+        source:
+          description: |
+            | 값 | 뜻 |
+            |---|---|
+            | `event` | 이벤트 시각. 실시간이면 지금, 시나리오가 과거 구간(`time_range`)이면 그 구간에 고르게 편 시각. 한 이벤트의 모든 `event` 필드가 같은 값이다 |
+            | `range` | 이 필드만 `start`~`end`에서 고르게 |
+          type: string
+          enum: [event, range]
+          default: event
+        start:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        end:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        offset_ms:
+          description: 이벤트 시각에 더하는 고정 차이(음수 가능). 시작·끝 시각 쌍을 만들 때
+          type: integer
+          minimum: -86400000
+          maximum: 86400000
+          default: 0
+        jitter_ms:
+          description: 0~이 값 사이를 더하거나 뺀다(장비 시계 흔들림)
+          type: integer
+          minimum: 0
+          maximum: 86400000
+          default: 0
+        layout:
+          description: |
+            | 값 | 예 |
+            |---|---|
+            | `rfc3339` | `2026-12-06T09:30:00Z` |
+            | `rfc3339_ms` | `2026-12-06T09:30:00.123Z` |
+            | `epoch_s` / `epoch_ms` | `1796549400` / `1796549400123` |
+            | `custom` | `pattern`의 토큰: `yyyy MM dd HH mm ss SSS`, 그 밖의 문자는 그대로. 시작 때 덧붙이기 단계로 컴파일한다 |
+          type: string
+          enum: [rfc3339, rfc3339_ms, epoch_s, epoch_ms, custom]
+        pattern:
+          type: string
+          maxLength: 64
+        utc_offset_minutes:
+          description: '`custom`·`rfc3339*`의 시간대. 기본 UTC'
+          type: integer
+          minimum: -840
+          maximum: 840
+          default: 0
+
+    GenUUID:
+      description: 버전 4 모양. 실행 난수원에서 만들어 재현된다(고유성 보장용이 아니다)
+      type: object
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind:
+          const: uuid
+        upper:
+          type: boolean
+          default: false
+
+    GenPattern:
+      title: 문자 패턴
+      description: |
+        정규식이 아니다. 한 글자씩: `#` 숫자, `?` 소문자, `^` 대문자, `*` 영숫자, `\`는 다음 글자를 그대로.
+        그 밖의 글자는 그대로 쓴다. 예: `host-###.example.com`, `USR^^##`.
+        `cardinality`가 있으면 그 수만큼 미리 만든 풀에서 고른다(사용자 이름처럼 반복되는 값).
+      type: object
+      additionalProperties: false
+      required: [kind, pattern]
+      properties:
+        kind:
+          const: pattern
+        pattern:
+          type: string
+          minLength: 1
+          maxLength: 256
+        cardinality:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 1000000
+        distribution:
+          $ref: '#/components/schemas/Distribution'
+        zipf_s:
+          type: number
+          exclusiveMinimum: 1
+          maximum: 10
+          default: 1.2
+
+    GenCharset:
+      title: 문자 집합 + 길이
+      type: object
+      additionalProperties: false
+      required: [kind, min_length, max_length]
+      properties:
+        kind:
+          const: charset
+        charset:
+          type: string
+          enum: [alnum, alpha, lower, upper, digits, hex, custom]
+          default: alnum
+        chars:
+          description: '`custom`일 때 쓸 글자(ASCII 인쇄 가능 문자만)'
+          type: string
+          maxLength: 256
+        min_length:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        max_length:
+          type: integer
+          minimum: 0
+          maximum: 4096
+        cardinality:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 1000000
+        distribution:
+          $ref: '#/components/schemas/Distribution'
+
+    GenDictionary:
+      title: 스키마 사전의 값
+      description: '`Catalog.dictionaries`의 이름(action, severity, proto, direction 등). `weights`로 코드별 비율을 줄 수 있다(없으면 고르게)'
+      type: object
+      additionalProperties: false
+      required: [kind, name]
+      properties:
+        kind:
+          const: dictionary
+        name:
+          type: string
+          maxLength: 64
+        emit:
+          description: 코드값을 쓸지 라벨을 쓸지
+          type: string
+          enum: [code, label]
+          default: code
+        weights:
+          type: array
+          maxItems: 4096
+          items:
+            $ref: '#/components/schemas/WeightedString'
+
+    GenRef:
+      title: 다른 필드 값 복사
+      description: 같은 이벤트의 앞선 필드 값을 그대로 쓴다. 뒤의 필드나 자기 자신을 가리키면 컴파일 오류다(순환 방지)
+      type: object
+      additionalProperties: false
+      required: [kind, field]
+      properties:
+        kind:
+          const: ref
+        field:
+          type: string
+          maxLength: 64
+
+    PreviewRequest:
+      type: object
+      additionalProperties: false
+      required: [template]
+      properties:
+        template:
+          $ref: '#/components/schemas/Template'
+        seed:
+          type: ['integer', 'null']
+          minimum: 0
+        count:
+          type: integer
+          minimum: 1
+          maximum: 50
+          default: 10
+
+    PreviewResult:
+      type: object
+      additionalProperties: false
+      required: [seed, lines]
+      properties:
+        seed:
+          type: integer
+          minimum: 0
+        lines:
+          description: 만든 줄. 화면은 글자로만 보인다(HTML로 해석하지 않는다)
+          type: array
+          items:
+            type: string
+        avg_bytes:
+          type: number
+          minimum: 0
+        warnings:
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 256
+
+    TemplateBundle:
+      type: object
+      additionalProperties: false
+      required: [format_version, templates]
+      properties:
+        format_version:
+          type: integer
+          const: 1
+        exported_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        templates:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/Template'
+
+    ImportResult:
+      type: object
+      additionalProperties: false
+      required: [imported, skipped]
+      properties:
+        imported:
+          type: array
+          items:
+            $ref: '#/components/schemas/TemplateRef'
+        renamed:
+          description: '`on_conflict=rename`에서 바뀐 ID (원래 → 새)'
+          type: object
+          additionalProperties:
+            $ref: '#/components/schemas/TemplateRef'
+        skipped:
+          type: integer
+          minimum: 0
+
+    # --- 시나리오 ----------------------------------------------------------------
+
+    Scenario:
+      title: 시나리오 (화면과 CLI가 같은 파일을 쓴다)
+      description: |
+        `loggen run --scenario x.json`이 읽는 파일과 **같은 모양**이다. 모르는 필드는 거절한다(오타가 조용히
+        묻히지 않게, B1과 같다). `templates`에 사용자 템플릿을 넣으면 파일 하나로 다른 기계에서 돈다 —
+        같은 ID가 데이터 디렉터리에 있어도 파일 안의 것을 쓴다.
+      type: object
+      additionalProperties: false
+      required: [format_version, name, targets, mix, rate]
+      properties:
+        format_version:
+          type: integer
+          const: 1
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        description:
+          type: string
+          maxLength: 2048
+        seed:
+          description: 생략하면 실행 때 정하고 실행 이력에 남긴다(재현하려면 그 값을 넣는다)
+          type: ['integer', 'null']
+          minimum: 0
+        targets:
+          description: 저장한 대상의 ID 또는 대상 정의. 전체 EPS를 `weight`로 나눠 보낸다
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/TargetByRef'
+              - $ref: '#/components/schemas/Target'
+        mix:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/MixEntry'
+        rate:
+          $ref: '#/components/schemas/RatePlan'
+        stop:
+          $ref: '#/components/schemas/StopCondition'
+        time_range:
+          description: 과거 구간 채우기. 있으면 `event` 시각을 이 구간에 고르게 편다(`stop.count` 필요). 없으면 실시간
+          type: ['object', 'null']
+          additionalProperties: false
+          required: [start, end]
+          properties:
+            start:
+              $ref: 'common.yaml#/components/schemas/Timestamp'
+            end:
+              $ref: 'common.yaml#/components/schemas/Timestamp'
+        options:
+          $ref: '#/components/schemas/RunOptions'
+        verify:
+          $ref: '#/components/schemas/VerifySpec'
+        templates:
+          description: 시나리오와 함께 들고 다니는 사용자 템플릿
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/Template'
+
+    TargetByRef:
+      type: object
+      additionalProperties: false
+      required: [target_id]
+      properties:
+        target_id:
+          $ref: '#/components/schemas/Id'
+        weight:
+          type: number
+          exclusiveMinimum: 0
+          default: 1
+
+    MixEntry:
+      type: object
+      additionalProperties: false
+      required: [template, weight]
+      properties:
+        template:
+          $ref: '#/components/schemas/TemplateRef'
+        weight:
+          description: 상대 비율
+          type: number
+          exclusiveMinimum: 0
+        overrides:
+          description: |
+            이 시나리오에서만 바꿀 필드 생성기(필드 이름 → 생성기). 템플릿을 복제하지 않고 분포만 바꿀 때 쓴다
+            (예: 출발지 IP 카디널리티만 5만으로).
+          type: object
+          maxProperties: 256
+          additionalProperties:
+            $ref: '#/components/schemas/Generator'
+
+    RatePlan:
+      title: 속도 계획
+      oneOf:
+        - $ref: '#/components/schemas/RateConstant'
+        - $ref: '#/components/schemas/RateSteps'
+        - $ref: '#/components/schemas/RateUnlimited'
+      discriminator:
+        propertyName: mode
+        mapping:
+          constant: '#/components/schemas/RateConstant'
+          steps: '#/components/schemas/RateSteps'
+          unlimited: '#/components/schemas/RateUnlimited'
+
+    RateConstant:
+      type: object
+      additionalProperties: false
+      required: [mode, eps]
+      properties:
+        mode:
+          const: constant
+        eps:
+          type: integer
+          minimum: 1
+          maximum: 10000000
+        burst:
+          description: 한 번에 몰아 보낼 수 있는 건수(토큰 버킷 깊이). 생략하면 배치 크기
+          type: ['integer', 'null']
+          minimum: 1
+
+    RateSteps:
+      title: 단계 부하
+      description: |
+        예: 5천 → 1만 → 2만 EPS를 단계마다 N분. 단계는 자동으로 넘어간다. 단계마다 달성 EPS·오류·재연결이
+        실행 이력의 `steps`에 따로 남는다. 마지막 단계가 끝나면 실행이 끝난다(`stop`이 먼저 오면 그때).
+      type: object
+      additionalProperties: false
+      required: [mode, steps]
+      properties:
+        mode:
+          const: steps
+        steps:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [eps, duration_seconds]
+            properties:
+              eps:
+                type: integer
+                minimum: 1
+                maximum: 10000000
+              duration_seconds:
+                type: integer
+                minimum: 1
+                maximum: 604800
+              label:
+                type: string
+                maxLength: 64
+        warmup_seconds:
+          description: 첫 단계 앞에 이만큼 첫 단계 EPS로 보내고 결과에서 뺀다(연결·캐시 데우기)
+          type: integer
+          minimum: 0
+          maximum: 3600
+          default: 0
+
+    RateUnlimited:
+      description: 제한 없음(상한 측정). 다른 흐름과 같은 시간에 돌리지 않는다(AGENTS.md §6)
+      type: object
+      additionalProperties: false
+      required: [mode]
+      properties:
+        mode:
+          const: unlimited
+
+    StopCondition:
+      description: 먼저 닿는 쪽에서 멈춘다. `rate.mode`가 `steps`면 생략해도 된다
+      type: ['object', 'null']
+      additionalProperties: false
+      properties:
+        duration_seconds:
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 2592000
+        count:
+          type: ['integer', 'null']
+          minimum: 1
+
+    RunOptions:
+      type: ['object', 'null']
+      additionalProperties: false
+      properties:
+        batch_size:
+          type: integer
+          minimum: 1
+          maximum: 10000
+          default: 256
+        probe_trailer:
+          description: 줄 끝 순번·시각 꼬리표(B1). logsink로 유실·지연을 잴 때만. 파서를 시험할 때는 끈다
+          type: boolean
+          default: false
+        header_override:
+          description: 모든 템플릿의 Syslog 헤더 종류를 이것으로(대상 리스너에 맞출 때). `null`이면 템플릿대로
+          type: ['string', 'null']
+          enum: [none, rfc5424, rfc3164, null]
+
+    # --- 저장 건수 대조 ---------------------------------------------------------
+
+    VerifySpec:
+      title: 저장 건수 대조 설정
+      type: ['object', 'null']
+      additionalProperties: false
+      properties:
+        enabled:
+          type: boolean
+          default: false
+        query:
+          type: object
+          additionalProperties: false
+          properties:
+            base_url:
+              description: 제품 server 주소(`https://server.lab:8443`). 허용 목록 검사를 받는다. 생략하면 `--query-url`
+              type: ['string', 'null']
+              maxLength: 512
+            engine:
+              description: data-query.yaml의 `engine`. 생략하면 server 기본
+              type: ['string', 'null']
+              maxLength: 32
+            token:
+              description: 요청 본문에서만 받는다. **저장·기록하지 않고** 시나리오 파일로 내보내지 않는다
+              type: ['string', 'null']
+              maxLength: 4096
+              writeOnly: true
+            tls_ca_file:
+              type: ['string', 'null']
+              pattern: '^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$'
+        device_ids:
+          description: 이 실행이 쓰는 device_id(대상의 `source_ip`를 ingest에 등록한 값). 비우면 대조하지 않는다 — 모든 장비를 세면 다른 트래픽이 섞인다
+          type: array
+          maxItems: 64
+          items:
+            type: integer
+            minimum: 0
+        time_field:
+          type: string
+          enum: [recv_time, event_time]
+          default: recv_time
+        grace_seconds:
+          description: 실행이 끝난 뒤 저장이 따라잡기를 기다리는 시간(구간 끝에도 더한다)
+          type: integer
+          minimum: 0
+          maximum: 3600
+          default: 30
+        by_module:
+          description: 모듈별로도 맞춰 본다(`group_by module_id`)
+          type: boolean
+          default: true
+
+    StoredCountResult:
+      type: object
+      additionalProperties: false
+      required: [verdict, sent, stored, time_range, checked_at]
+      properties:
+        verdict:
+          description: |
+            | 값 | 뜻 |
+            |---|---|
+            | `match` | 저장 = 보낸 수 |
+            | `loss` | 저장 < 보낸 수 (`loss_ratio`) |
+            | `contaminated` | 저장 > 보낸 수. 같은 장비·구간에 다른 트래픽이 있었거나 재전송 중복(at-least-once) |
+            | `partial` | 일부 모듈만 셀 수 있었다(새 로그 유형·사용자 템플릿은 `not_comparable`) |
+          type: string
+          enum: [match, loss, contaminated, partial]
+        sent:
+          description: 끝까지 나간 건수(TCP·TLS는 프레임 단위, HTTP는 `accepted`, UDP는 보낸 데이터그램)
+          type: integer
+          minimum: 0
+        stored:
+          $ref: '#/components/schemas/Count'
+        loss_ratio:
+          description: 1 − stored / sent. 모르면 `null`
+          type: ['number', 'null']
+        time_range:
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        engine:
+          type: ['string', 'null']
+          maxLength: 32
+        query_took_ms:
+          $ref: '#/components/schemas/Millis'
+        by_module:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [template, sent]
+            properties:
+              template:
+                $ref: '#/components/schemas/TemplateRef'
+              module_id:
+                type: ['integer', 'null']
+              sent:
+                type: integer
+                minimum: 0
+              stored:
+                $ref: '#/components/schemas/Count'
+              not_comparable:
+                type: boolean
+        notes:
+          type: array
+          maxItems: 16
+          items:
+            type: string
+            maxLength: 256
+        checked_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    # --- 실행 ------------------------------------------------------------------
+
+    StartRunRequest:
+      oneOf:
+        - type: object
+          additionalProperties: false
+          required: [scenario]
+          properties:
+            scenario:
+              $ref: '#/components/schemas/Scenario'
+        - type: object
+          additionalProperties: false
+          required: [scenario_id]
+          properties:
+            scenario_id:
+              $ref: '#/components/schemas/Id'
+
+    ScenarioSummary:
+      type: object
+      additionalProperties: false
+      required: [id, name, rate_mode, targets, mix]
+      properties:
+        id:
+          $ref: '#/components/schemas/Id'
+        name:
+          type: string
+          maxLength: 128
+        rate_mode:
+          type: string
+          enum: [constant, steps, unlimited]
+        targets:
+          type: integer
+          minimum: 1
+        mix:
+          type: integer
+          minimum: 1
+        planned_seconds:
+          description: 단계·지속 시간으로 정해지면 그 합. 건수로 끝나면 `null`
+          type: ['integer', 'null']
+          minimum: 0
+        updated_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    ScenarioValidation:
+      type: object
+      additionalProperties: false
+      required: [ok, errors, warnings]
+      properties:
+        ok:
+          type: boolean
+        errors:
+          description: 실행을 막는 문제(허용 목록 밖, 컴파일 실패, 없는 템플릿·대상). common.yaml `ProblemItem` 모양
+          type: array
+          maxItems: 256
+          items:
+            $ref: 'common.yaml#/components/schemas/ProblemItem'
+        warnings:
+          description: 돌기는 하지만 결과 해석에 주의할 것(UDP 워커 1개 40만 EPS 초과, 워커 1개로 목표 EPS 달성이 어려움, probe_trailer + 파서 대상 등)
+          type: array
+          maxItems: 64
+          items:
+            type: string
+            maxLength: 256
+        timeline:
+          description: 단계별 시작 초·EPS
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [at_seconds, eps]
+            properties:
+              at_seconds:
+                type: integer
+                minimum: 0
+              eps:
+                type: ['integer', 'null']
+                minimum: 1
+              label:
+                type: ['string', 'null']
+        planned_events:
+          $ref: '#/components/schemas/Count'
+        planned_bytes:
+          description: 템플릿 표본 평균 크기로 어림한 값
+          $ref: '#/components/schemas/Bytes'
+        seed:
+          description: 시나리오에 없으면 이번 점검이 고른 값(실행 때 다시 고른다)
+          type: integer
+          minimum: 0
+
+    RunState:
+      type: string
+      description: |
+        | 값 | 뜻 |
+        |---|---|
+        | `idle` | 실행 없음 |
+        | `starting` | 이름 풀기·연결·컴파일 중 |
+        | `running` | 보내는 중 |
+        | `stopping` | 정지 요청 또는 끝 조건 도달, 남은 배치 마무리 중 |
+        | `finished` | 끝남(이력에 저장됨). 다음 조회부터 `idle` |
+        | `error` | 실패로 끝남. `error`에 이유 |
+      enum: [idle, starting, running, stopping, finished, error]
+
+    ConnState:
+      description: |
+        대상별 연결 상태. UDP는 연결이 없어 `n/a`.
+        `reconnecting`은 끊겨서 다시 붙는 중, `down`은 상한을 넘겨 배치를 포기하는 중(B1의 실패 규칙).
+      type: string
+      enum: [connecting, connected, reconnecting, down, backoff, n/a]
+
+    RunStatus:
+      title: 지금 실행의 실시간 상태
+      type: object
+      additionalProperties: false
+      required: [state, seq]
+      properties:
+        state:
+          $ref: '#/components/schemas/RunState'
+        seq:
+          description: 마지막 표본 번호. 다음 조회의 `since_seq`로 준다
+          type: integer
+          minimum: 0
+        run_id:
+          oneOf:
+            - $ref: '#/components/schemas/Id'
+            - type: 'null'
+        scenario_name:
+          type: ['string', 'null']
+          maxLength: 128
+        seed:
+          type: ['integer', 'null']
+          minimum: 0
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        elapsed_seconds:
+          type: ['number', 'null']
+          minimum: 0
+        planned_seconds:
+          type: ['integer', 'null']
+          minimum: 0
+        step:
+          description: 단계 부하에서 지금 단계. 아니면 `null`
+          type: ['object', 'null']
+          additionalProperties: false
+          required: [index, count, eps]
+          properties:
+            index:
+              type: integer
+              minimum: 0
+            count:
+              type: integer
+              minimum: 1
+            eps:
+              type: integer
+              minimum: 1
+            label:
+              type: ['string', 'null']
+            remaining_seconds:
+              type: ['number', 'null']
+              minimum: 0
+            warmup:
+              type: boolean
+        target_eps:
+          description: 지금 목표(제한 없음이면 `null`)
+          $ref: '#/components/schemas/Count'
+        totals:
+          $ref: '#/components/schemas/RunCounters'
+        targets:
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/TargetStatus'
+        modules:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/ModuleStatus'
+        samples:
+          description: 1초 표본(최근 300개까지, `since_seq` 뒤의 것만)
+          type: array
+          maxItems: 300
+          items:
+            $ref: '#/components/schemas/RunSample'
+        error:
+          type: ['string', 'null']
+          maxLength: 512
+
+    RunCounters:
+      description: 누적값. 실행 시작부터
+      type: object
+      additionalProperties: false
+      required: [sent_events, sent_bytes, send_errors, eps]
+      properties:
+        eps:
+          description: 직전 1초 동안 끝까지 나간 건수
+          $ref: '#/components/schemas/Rate'
+        sent_events:
+          $ref: '#/components/schemas/Count'
+        sent_bytes:
+          $ref: '#/components/schemas/Bytes'
+        send_errors:
+          description: 포기한 배치 수(B1 `send_errors_total`과 같은 뜻)
+          $ref: '#/components/schemas/Count'
+        failed_events:
+          description: 끝내 보내지 못한 이벤트 수
+          $ref: '#/components/schemas/Count'
+        behind_events:
+          description: 목표 일정보다 뒤처진 건수(생성기·전송이 목표를 못 따라감). 제한 없음이면 `null`
+          $ref: '#/components/schemas/Count'
+
+    TargetStatus:
+      type: object
+      additionalProperties: false
+      required: [name, protocol, address, conn_state, eps, sent_events]
+      properties:
+        name:
+          type: string
+          maxLength: 64
+        protocol:
+          $ref: '#/components/schemas/TargetProtocol'
+        address:
+          description: 실제로 연결한 주소(푼 IP:포트)
+          type: string
+          maxLength: 64
+        conn_state:
+          $ref: '#/components/schemas/ConnState'
+        connections:
+          description: 워커별 연결 중 열린 수
+          type: ['integer', 'null']
+          minimum: 0
+        eps:
+          $ref: '#/components/schemas/Rate'
+        sent_events:
+          $ref: '#/components/schemas/Count'
+        sent_bytes:
+          $ref: '#/components/schemas/Bytes'
+        send_errors:
+          $ref: '#/components/schemas/Count'
+        reconnects:
+          description: TCP·TLS 재연결 성공 수. 그 밖은 `null`
+          $ref: '#/components/schemas/Count'
+        truncated_frames:
+          $ref: '#/components/schemas/Count'
+        slow_writes:
+          $ref: '#/components/schemas/Count'
+        retry_buffer_bytes:
+          description: HTTP 재시도 버퍼에 쌓인 바이트. HTTP가 아니면 `null`
+          $ref: '#/components/schemas/Bytes'
+        retry_buffer_dropped:
+          $ref: '#/components/schemas/Count'
+        backlog_events:
+          description: 이 대상 몫으로 만들었지만 아직 나가지 않은 이벤트(보내던 배치 + 재시도 버퍼)
+          $ref: '#/components/schemas/Count'
+        http:
+          description: HTTP 응답에서 읽은 값. HTTP가 아니면 `null`
+          type: ['object', 'null']
+          additionalProperties: false
+          properties:
+            accepted:
+              $ref: '#/components/schemas/Count'
+            rejected:
+              $ref: '#/components/schemas/Count'
+            rejected_by_reason:
+              type: object
+              maxProperties: 64
+              additionalProperties:
+                type: integer
+                minimum: 0
+            backpressure:
+              $ref: '#/components/schemas/Count'
+            latency_p50_ms:
+              description: 요청 왕복. 직전 10초 창
+              $ref: '#/components/schemas/Millis'
+            latency_p99_ms:
+              $ref: '#/components/schemas/Millis'
+
+    ModuleStatus:
+      description: 템플릿(모듈)별 보낸 수. 워커가 배치마다 템플릿별 카운터를 더한다(이벤트마다 원자 연산 없음)
+      type: object
+      additionalProperties: false
+      required: [template, sent_events]
+      properties:
+        template:
+          $ref: '#/components/schemas/TemplateRef'
+        module_id:
+          type: ['integer', 'null']
+        sent_events:
+          $ref: '#/components/schemas/Count'
+        eps:
+          $ref: '#/components/schemas/Rate'
+
+    RunSample:
+      type: object
+      additionalProperties: false
+      required: [seq, t, eps]
+      properties:
+        seq:
+          type: integer
+          minimum: 0
+        t:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        eps:
+          $ref: '#/components/schemas/Rate'
+        target_eps:
+          $ref: '#/components/schemas/Count'
+        errors:
+          description: 이 1초 동안 새로 생긴 전송 실패(배치)
+          $ref: '#/components/schemas/Count'
+        reconnects:
+          $ref: '#/components/schemas/Count'
+        by_target_eps:
+          description: '`targets[]`와 같은 순서'
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/Rate'
+
+    RunSummary:
+      type: object
+      additionalProperties: false
+      required: [run_id, scenario_name, state, started_at]
+      properties:
+        run_id:
+          $ref: '#/components/schemas/Id'
+        scenario_name:
+          type: string
+          maxLength: 128
+        state:
+          type: string
+          enum: [finished, error, stopped]
+        started_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        ended_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        sent_events:
+          $ref: '#/components/schemas/Count'
+        avg_eps:
+          $ref: '#/components/schemas/Rate'
+        send_errors:
+          $ref: '#/components/schemas/Count'
+        verdict:
+          description: 저장 건수 대조를 했으면 그 결과
+          type: ['string', 'null']
+          enum: [match, loss, contaminated, partial, null]
+
+    RunRecord:
+      title: 끝난 실행의 전체 결과
+      type: object
+      additionalProperties: false
+      required: [summary, scenario, seed, totals, targets, modules]
+      properties:
+        summary:
+          $ref: '#/components/schemas/RunSummary'
+        scenario:
+          description: 실행한 시나리오 그대로(사용자 템플릿을 넣은 모양). 이것만으로 다시 돌릴 수 있다. 질의 토큰은 빠진다
+          $ref: '#/components/schemas/Scenario'
+        seed:
+          type: integer
+          minimum: 0
+        tool_version:
+          type: string
+          maxLength: 64
+        totals:
+          $ref: '#/components/schemas/RunCounters'
+        targets:
+          type: array
+          items:
+            $ref: '#/components/schemas/TargetStatus'
+        modules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ModuleStatus'
+        steps:
+          description: 단계 부하의 단계별 결과
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [index, eps, duration_seconds]
+            properties:
+              index:
+                type: integer
+                minimum: 0
+              label:
+                type: ['string', 'null']
+              eps:
+                description: 목표
+                type: integer
+                minimum: 1
+              duration_seconds:
+                type: integer
+                minimum: 1
+              avg_eps:
+                $ref: '#/components/schemas/Rate'
+              min_eps:
+                description: 1초 표본 중 가장 낮은 값(처음 1초 제외)
+                $ref: '#/components/schemas/Rate'
+              sent_events:
+                $ref: '#/components/schemas/Count'
+              send_errors:
+                $ref: '#/components/schemas/Count'
+              reconnects:
+                $ref: '#/components/schemas/Count'
+        rate_changes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, eps]
+            properties:
+              at:
+                $ref: 'common.yaml#/components/schemas/Timestamp'
+              eps:
+                type: integer
+                minimum: 1
+        samples:
+          description: 1초 표본 전체(최대 86,400개 — 하루를 넘는 실행은 10초 평균으로 줄여 저장)
+          type: array
+          maxItems: 86400
+          items:
+            $ref: '#/components/schemas/RunSample'
+        stored:
+          oneOf:
+            - $ref: '#/components/schemas/StoredCountResult'
+            - type: 'null'
+        error:
+          type: ['string', 'null']
+          maxLength: 512
