@@ -150,7 +150,7 @@ type modulePlan struct {
 	// fields는 CSV면 전체 필드, LEEF면 data 구역 필드만 담는다(header 구역은
 	// leefHead로 접힌다).
 	fields   []fieldPlan
-	leefHead []byte   // "LEEF:2.0|AhnLab|AIPS|1.0|event|x09|"
+	leefHead []byte   // "LEEF:2.0|Clips|AIPS|1.0|event|x09|"
 	priVer   []byte   // "<134>1 "
 	appName  []byte   // RFC 5424 APP-NAME
 	msgID    []byte   // RFC 5424 MSGID. 모듈 코드를 쓴다

@@ -56,6 +56,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [D3](D3.md) | ingest 실행 중 매핑 컴파일러: 등록 매핑 → 정수 표, 배치 경계 교체 (ADR-0011 §9, 선행 A6·J5·ADR-0010) | D. ingest-go (E 후속) | 대기 | – |
 | [A8](A8.md) | 장비 유형 한 단계로 정리(NGFW·IPS·DDOS·ATP·EPP·SYSTEM), TG·NGFW C·옛 IPS 삭제(코드 2·3·6 폐기), 장비 유형 일 단위 요약 DDL + 조회 API 명세 | A. schema (+spec) | 검토 중 | #116 #117 |
 | [B3](B3.md) | loggen 단독 도구화: 웹 화면(원격·토큰·허용 대상), 단계 부하, 템플릿 편집·새 로그 유형, 시나리오(CLI 공용), 저장 건수 대조 | B. tools | 검토 중 (문서 #119·spec #118·구현) | #118 #119 |
+| [A9](A9.md) | 제조사 표기 Clips로 변경, OCSF `action` 대응표·확장 이름(`secdev`) 확정, 사용자 정의 장비 유형 ID 규칙 확정 | A. schema (+spec) | 검토 중 | – |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 

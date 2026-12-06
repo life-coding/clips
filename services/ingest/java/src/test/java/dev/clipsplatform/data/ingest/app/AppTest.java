@@ -167,7 +167,7 @@ class AppTest {
                     "{\"raw\": \"x\"", // 5 invalid_json
                     "{\"other\": \"x\", \"nested\": {\"raw\": \"y\"}}", // 6 raw_missing (중첩 raw는 최상위가 아니다)
                     "{\"raw\": \"\"}", // 7 raw_empty
-                    "{\"\\u0072aw\": \"LEEF:2.0|AhnLab|AIPS|1.0|event||sid=1\"}"); // 8 이스케이프된 키도 raw
+                    "{\"\\u0072aw\": \"LEEF:2.0|Clips|AIPS|1.0|event||sid=1\"}"); // 8 이스케이프된 키도 raw
             HttpResponse<String> resp = post(url(a), gzip(body.getBytes(StandardCharsets.UTF_8)),
                     Map.of("Content-Encoding", "gzip"));
             assertEquals(200, resp.statusCode(), resp.body());

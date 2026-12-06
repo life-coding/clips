@@ -626,11 +626,14 @@ cp /tmp/ocsf-schema/LICENSE /tmp/ocsf-schema/NOTICE schema/ocsf/1.10.0/
 ### 출처 사전
 
 - `dictionaries/device-type.json`에 `vendor_name`·`product_name`(전송 시 `metadata.product`)을 더했다. 표시용 사전에는 나가지 않는다(spec `DictionaryEntry`에 칸이 없다).
+  `vendor_name`은 `Clips, Inc.`다(사용자 결정 2026-12-06, A9). 이 값은 **이 사전 한 곳에만** 둔다 — 코드·생성기에 적지 않는다.
 - `module-id.json`의 `log_name`(원천 logName)이 `metadata.log_name`이다. `module_id`의 `ocsf_path`는 `metadata.event_code`.
 
 ### 자체 확장 — `ocsf/extension/`
 
-OCSF 확장 형식(`extension.json`, `dictionary.json`, `events/`)이다. **이름은 임시값**(`extension.json`의 `name` 한 곳, 확인 필요),
+OCSF 확장 형식(`extension.json`, `dictionary.json`, `events/`)이다. **이름은 `secdev`**(security device, 사용자 결정 2026-12-06, A9)이고
+`extension.json`의 `name` 한 곳에만 있다. 생성기가 OCSF 메타스키마 규칙(`^[a-z0-9_]+$`)으로 검사한다. OCSF 1.10.0 레지스트리의 이름
+(linux, win, macos, 벤더 확장, dev)과 겹치지 않는다.
 **uid는 null**이다(사용자 결정 2026-12-03: 레지스트리 등록 없이 내부 전용으로 시작). 확장 클래스 `device_metrics`(metrics 카테고리)의
 `class_uid`는 내부 값 5999이고 생성기가 코어 클래스와 겹치지 않는지, 확장 속성이 코어에 이미 있지 않은지 본다. forwarder는 확장 클래스를
 OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
@@ -663,8 +666,11 @@ OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
 - **재사용 금지를 생성기가 지킨다.** "1부터 가장 큰 코드까지 모든 코드가 `device_types`와 `retired_codes`를 합친 곳에 정확히 한 번 있다"를
   검사한다(`DeviceTypes`). 폐기 기록을 지우면 빈 자리가 생겨, 폐기 코드를 다시 쓰면 두 번 나와서 실패한다. 새 코드는 끝에만 붙는다.
   폐기 코드에는 `reason`이 있어야 한다. `DeviceTypesTest`가 이 규칙들이 실제로 거절하는지 본다.
-- 이름 규칙 `^[A-Z][A-Z0-9_]{1,15}$`, `OTHER` 예약, 표시 이름 32자 이하, 내장 코드 1~999(사용자 정의는 1000부터) — spec
-  `DeviceTypeDefinition`(초안)과 같은 규칙이다.
+- 이름(ID) 규칙(사용자 확정 2026-12-06, A9): 대문자·숫자·`_`·`-`, 글자로 시작하고 글자·숫자로 끝나며 구분자가 이어지지 않는다
+  (`^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*$`), 2~32자. 대문자로 저장한다(`DeviceTypes.normalizeName`이 소문자 입력을 올린다).
+  유일성은 대소문자를 무시하고 `-`와 `_`를 같은 글자로 본다(`DeviceTypes.uniquenessKey`: MAIL-GW와 MAIL_GW는 겹친다).
+  `OTHER` 예약, 표시 이름 자유 글자 32자 이하, 내장 코드 1~999(사용자 정의는 1000부터, 시스템이 발급하고 재사용하지 않는다) — spec
+  `DeviceTypeDefinition`과 같은 규칙이다.
 - 생성 코드에 폐기 코드 목록을 낸다: Go `schemagen.RetiredDeviceTypeCodes`, Java `Modules.RETIRED_DEVICE_TYPE_CODES`.
   장비 유형 상수 이름이 바뀌었다(`DeviceTypeXTG` → `DeviceTypeNGFW`, `DEVICE_TYPE_XTG` → `DEVICE_TYPE_NGFW` …). **`DeviceTypeIPS`·`DEVICE_TYPE_IPS`는 이름이 같지만 값이 6 → 5로 바뀌었다** — 저장소 안에는 쓰는 곳이 없다.
 

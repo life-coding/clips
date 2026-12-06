@@ -82,7 +82,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -140,7 +140,7 @@
 
     "description": "관리자가 등록한 차단 대상 IP 목록(블랙리스트)과 트래픽의 출발지/목적지 IP가 일치해서 즉시 차단된 경우에 기록되는 로그입니다. 시그니처 매칭이 아닌 IP 매칭 기반 차단이라, 어떤 공격 시그니처가 탐지되었는지가 아니라 '등록된 IP와 일치했다'는 사실만 표시됩니다.", 
 
-    "detail": "- 컬럼 구조는 탐지 로그(event)와 동일하며, attackname/cateid/scateid 값이 'User-define Blacklist'로 고정되어 출력된다.<br>- 관리자가 등록한 블랙리스트 IP(sip/dip)가 매칭되면 발생하며, block/block_action/block_time 컬럼으로 차단 방식과 시간을 확인한다.<br>- 블랙리스트 목록은 수동 등록(IPv4/IPv6 단건 또는 파일 업로드)뿐 아니라 AhnLab TI같은 위협 인텔리전스 피드 연동으로도 구성될 수 있어, 등록 출처에 따라 로그 발생량이 달라질 수 있다.<br>- Zero Hit 최적화 설정(zerohit_days)이 켜져 있으면 일정 기간 히트가 없는 블랙리스트 규칙이 자동 정리되므로, 로그가 갑자기 끊기면 정책이 만료·정리되었는지부터 확인한다.<br>- 차단 대상 세션 삭제(block-session) 설정이 켜져 있으면 블랙리스트에 새로 등록된 IP의 기존(진행 중) 세션도 함께 종료되며, 이때도 차단 로그가 남는다.", 
+    "detail": "- 컬럼 구조는 탐지 로그(event)와 동일하며, attackname/cateid/scateid 값이 'User-define Blacklist'로 고정되어 출력된다.<br>- 관리자가 등록한 블랙리스트 IP(sip/dip)가 매칭되면 발생하며, block/block_action/block_time 컬럼으로 차단 방식과 시간을 확인한다.<br>- 블랙리스트 목록은 수동 등록(IPv4/IPv6 단건 또는 파일 업로드)뿐 아니라 Clips TI같은 위협 인텔리전스 피드 연동으로도 구성될 수 있어, 등록 출처에 따라 로그 발생량이 달라질 수 있다.<br>- Zero Hit 최적화 설정(zerohit_days)이 켜져 있으면 일정 기간 히트가 없는 블랙리스트 규칙이 자동 정리되므로, 로그가 갑자기 끊기면 정책이 만료·정리되었는지부터 확인한다.<br>- 차단 대상 세션 삭제(block-session) 설정이 켜져 있으면 블랙리스트에 새로 등록된 IP의 기존(진행 중) 세션도 함께 종료되며, 이때도 차단 로그가 남는다.", 
 
     "logFormat": { 
 
@@ -152,7 +152,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -310,7 +310,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -526,7 +526,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -614,7 +614,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -718,7 +718,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -796,7 +796,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1022,7 +1022,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1112,7 +1112,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1202,7 +1202,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1352,7 +1352,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1442,7 +1442,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -1546,7 +1546,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"","type":"string","example":"AIPS","description":"제품 - AIPS 고정"}, 
 
@@ -6702,7 +6702,7 @@
 
     "type": "status", 
 
-    "description": "AhnLab 경량 VPN(LW VPN, Light Weight VPN) 터널의 연결 요청·게이트웨이 무응답·터널 삭제 등 상태 변화가 발생할 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 원격 게이트웨이·공개키·DPD 설정 등 터널 연결 상세 정보가 문장으로 기록됩니다. initiator_id/responder_id/remote_ip_address로 어떤 피어 간 터널인지, type/result로 어떤 상태 이벤트가 어떻게 처리됐는지 확인할 수 있어, LW VPN 터널 연결 장애 원인 분석에 활용됩니다.", 
+    "description": "Clips 경량 VPN(LW VPN, Light Weight VPN) 터널의 연결 요청·게이트웨이 무응답·터널 삭제 등 상태 변화가 발생할 때마다 남는 VPN 카테고리의 상태 로그로, description 필드에 원격 게이트웨이·공개키·DPD 설정 등 터널 연결 상세 정보가 문장으로 기록됩니다. initiator_id/responder_id/remote_ip_address로 어떤 피어 간 터널인지, type/result로 어떤 상태 이벤트가 어떻게 처리됐는지 확인할 수 있어, LW VPN 터널 연결 장애 원인 분석에 활용됩니다.", 
 
     "detail": "- type(로그 타입, 예: 터널 삭제/게이트웨이 무응답/IP 요청)과 result(결과 코드)로 어떤 상태 이벤트가 발생했고 성공·실패했는지 확인한다.<br>- description(예: \"Light Weight VPN 게이트웨이로부터 응답이 없습니다. (이름: lwvpn_init, 인터페이스: lwvpn_initiator, 원격 게이트웨이(IP: 192.0.2.54, 포트: 51820), 원격 공개키: ..., 원격 LW VPN 장비 아이디: d0be72d7)\", \"Light Weight VPN 터널을 삭제했습니다. (...DPD(DPD 검사 주기: 10, DPD 검사 횟수: 5), 키 협상 주기(분): 30, 원격 서브네트워크(192.0.2.55/24))\")로 터널 이름·원격 게이트웨이 IP/포트·공개키·DPD(Dead Peer Detection) 설정·키 협상 주기·원격 서브넷 등 연결 상세 정보를 확인한다.<br>- initiator_id/responder_id로 터널 연결을 개시(initiator)한 쪽과 응답(responder)한 쪽의 식별자를 구분하고, remote_ip_address로 원격 게이트웨이 IP를 확인한다.<br>- module_flag(로그 타입 구분)로 LW VPN 상태 로그(2404)임을 구분하고, vs_uid/vs_name으로 가상 시스템(멀티 테넌시) 환경에서 어느 VS 소속 터널인지 식별한다.<br>- host_id/host_name으로 다수 장비 운영 시 어느 장비에서 발생한 상태 변화인지 식별한다.<br>- 같은 remote_ip_address에서 게이트웨이 무응답이나 터널 삭제가 반복되면 원격 피어 장애 또는 DPD 검사 주기·횟수 설정에 따른 세션 정리로 의심하고, IPSec VPN 상태 로그(2401)·LW VPN 트래픽(2513)·LW VPN 터널 수 로그(2514)와 함께 조회해 실제 터널 단절이 트래픽 감소로 이어졌는지 교차 확인한다.", 
 
@@ -9970,7 +9970,7 @@
 
       {"section":"data","fieldName":"blacklist_block_function","displayName":"블랙리스트 차단 기능","searchIndex":"blacklist_block_function","type":"숫자","example":"3","description":"블랙리스트 정책: 1, 블랙리스트 목록: 2, ACL: 3"}, 
 
-      {"section":"data","fieldName":"blacklist_block_type","displayName":"블랙리스트 차단 유형","searchIndex":"blacklist_block_type","type":"숫자","example":"4","description":"1: 수동 : Manual / 2: API / 3: KT TI / 4: IPS / 5: YARA / 6: AhnLab TI / 7: SITE Intel / 8: NAT"}, 
+      {"section":"data","fieldName":"blacklist_block_type","displayName":"블랙리스트 차단 유형","searchIndex":"blacklist_block_type","type":"숫자","example":"4","description":"1: 수동 : Manual / 2: API / 3: KT TI / 4: IPS / 5: YARA / 6: Clips TI / 7: SITE Intel / 8: NAT"}, 
 
       {"section":"data","fieldName":"blacklist_id","displayName":"블랙리스트 차단 아이디","searchIndex":"blacklist_id","type":"숫자","example":"1","description":"블랙리스트 차단 아이디"}, 
 
@@ -10631,7 +10631,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10679,7 +10679,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10751,7 +10751,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10827,7 +10827,7 @@
 
       {"section":"header","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"header","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"header","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10887,7 +10887,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10941,7 +10941,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -10997,7 +10997,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
@@ -11047,7 +11047,7 @@
 
       {"section":"data","fieldName":"leefversion","displayName":"LEEF 버전","searchIndex":"leefversion","type":"string","example":"LEEF:2.0","description":"LEEF 버전"}, 
 
-      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"AhnLab","description":"벤더 - AhnLab 고정"}, 
+      {"section":"data","fieldName":"vendor","displayName":"회사","searchIndex":"company","type":"string","example":"Clips","description":"벤더 - Clips 고정"}, 
 
       {"section":"data","fieldName":"product","displayName":"제품","searchIndex":"product","type":"string","example":"MDS","description":"제품 - MDS 고정"}, 
 
