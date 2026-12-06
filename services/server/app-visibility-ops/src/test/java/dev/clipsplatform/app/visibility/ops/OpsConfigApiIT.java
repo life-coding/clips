@@ -1,0 +1,277 @@
+package dev.clipsplatform.app.visibility.ops;
+
+// 수신 설정 HTTP 경로의 통합 테스트(공유 PostgreSQL, DB clips_h9). 응답은 spec/openapi 원본 스키마와 대조한다.
+// H9 완료 기준: 테스트 로그 상한을 넘는 요청 400·다른 리스너 지정 불가, 잘못된 IP/CIDR/시간대 거절, 토큰 원문이 조회 응답에 없음.
+// ingest는 가짜 프로세스(/internal/metrics)다. 네트워크는 루프백만 쓴다(AGENTS.md §6).
+
+import static dev.clipsplatform.app.visibility.ops.OpsFixture.assertConforms;
+import static dev.clipsplatform.app.visibility.ops.OpsFixture.json;
+import static dev.clipsplatform.app.visibility.ops.OpsFixture.target;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
+import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
+import org.junit.jupiter.api.Test;
+
+@Tag("postgres")
+class OpsConfigApiIT {
+
+    private final OpenApiSchema spec = new OpenApiSchema();
+    private IngestConfig config;
+    private FakeProcess ingest;
+    private OpsApi api;
+
+    @BeforeEach
+    void start() throws Exception {
+        config = IngestConfig.start(PostgresFixture.fresh(), IngestConfig.Settings.defaults(), Clock.systemUTC());
+        ingest = FakeProcess.metrics(metrics(List.of(), List.of(), List.of(), 0));
+        api = OpsApi.manual(OpsFixture.settings(List.of(target("ingest", "go", ingest.baseUrl())),
+                Duration.ofMillis(800), false, Optional.empty()), OpsFixture.self(), Clock.systemUTC(),
+                new OpsApi.ConfigWiring(config, Optional.empty(), Duration.ofSeconds(300), List::of));
+    }
+
+    @AfterEach
+    void stop() {
+        api.close();
+        ingest.close();
+        config.close();
+    }
+
+    /**
+     * 가짜 ingest 지표. 큰 표(by_device·unregistered·candidates)와 적용 상태(config)를 함께 담는다 — 가짜는 include를 보지 않는다.
+     */
+    private static String metrics(List<String> listenerRows, List<String> deviceRows, List<String> unregisteredRows,
+            long appliedRevision) {
+        String config = appliedRevision > 0
+                ? ",\"config\":{\"applied_revision\":" + appliedRevision + ",\"source\":\"server\","
+                        + "\"last_attempted_revision\":" + appliedRevision + ",\"last_result\":\"applied\"}" : "";
+        return "{\"process\":\"ingest\",\"instance\":\"go\",\"collected_at\":\"" + Instant.now()
+                + "\",\"window_seconds\":1" + config + ",\"ingest\":{\"listeners\":[" + String.join(",", listenerRows)
+                + "],\"by_device\":[" + String.join(",", deviceRows) + "],\"unregistered\":{\"tracked\":"
+                + unregisteredRows.size() + ",\"limit\":65536,\"evicted_total\":0,\"sources\":["
+                + String.join(",", unregisteredRows) + "]},\"candidates\":{\"tracked\":1,\"limit\":1000,"
+                + "\"evicted_total\":0,\"items\":[{\"candidate_id\":\"0123456789abcdef0123456789abcdef\","
+                + "\"device_id\":1,\"log_type_id\":\"\",\"module_value\":\"9999\",\"listener_id\":\"udp-5514\","
+                + "\"events_total\":3,\"first_seen\":\"" + Instant.now().minusSeconds(60) + "\",\"last_seen\":\""
+                + Instant.now() + "\",\"quarantined_lines\":3,\"quarantined_bytes\":300}]}}}";
+    }
+
+    private static String listening(String id, int port) {
+        return "{\"id\":\"" + id + "\",\"protocol\":\"udp\",\"port\":" + port + ",\"received_events_total\":5}";
+    }
+
+    private RecordingSink call(String method, String path, String body) throws Exception {
+        return call(method, path, Map.of(), body);
+    }
+
+    private RecordingSink call(String method, String path, Map<String, List<String>> query, String body)
+            throws Exception {
+        RecordingSink sink = new RecordingSink();
+        api.handle(new ApiRequest(method, path, query, Map.of("X-Request-Id", "it"), body), sink);
+        return sink;
+    }
+
+    private static void assertProblem(RecordingSink sink, int status, String type) {
+        assertEquals(status, sink.status, sink.body::toString);
+        assertEquals("\"" + type + "\"", json(sink.json(), "/type"), sink.body::toString);
+    }
+
+    @Test
+    void listenersAreStoredAndMergedWithIngestState() throws Exception {
+        RecordingSink created = call("POST", OpsApi.LISTENERS_PATH,
+                "{\"protocol\":\"udp\",\"port\":5514,\"device_type\":\"NGFW\",\"format_version\":\"1\"}");
+        assertEquals(201, created.status, created.body::toString);
+        assertEquals(OpsApi.LISTENER_PREFIX + "udp-5514", created.headers.get("Location"));
+        assertConforms(spec, "Listener", created.json());
+        assertEquals("\"pending\"", json(created.json(), "/status"), "저장했지만 ingest가 아직 열지 않았다");
+        assertFalse(created.body.toString().contains("device_type"), "S5: 리스너는 장비 유형을 갖지 않는다(옛 칸은 무시)");
+
+        ingest.reply(FakeProcess.Reply.json(metrics(List.of(listening("udp-5514", 5514)), List.of(), List.of(), 0)));
+        api.collectNow();
+        RecordingSink list = call("GET", OpsApi.LISTENERS_PATH, "");
+        assertConforms(spec, "ListenerListResponse", list.json());
+        assertEquals("\"listening\"", json(list.json(), "/listeners/0/status"));
+        assertEquals("5", json(list.json(), "/listeners/0/counters/received_events_total"));
+        assertEquals("\"go\"", json(list.json(), "/listeners/0/instances/0/instance"));
+
+        RecordingSink stopped = call("PUT", OpsApi.LISTENER_PREFIX + "udp-5514",
+                "{\"protocol\":\"udp\",\"port\":5514,\"enabled\":false}");
+        assertEquals(200, stopped.status);
+        assertConforms(spec, "Listener", stopped.json());
+
+        assertProblem(call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"udp\",\"port\":5514}"), 409,
+                OpsProblems.LISTENER_PORT_IN_USE);
+        assertProblem(call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"tls\",\"port\":6514}"), 422,
+                OpsProblems.LISTENER_REJECTED);
+        assertProblem(call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"udp\",\"port\":70000}"), 400,
+                OpsProblems.BAD_REQUEST);
+        assertProblem(call("PUT", OpsApi.LISTENER_PREFIX + "nope", "{\"protocol\":\"udp\",\"port\":1}"), 404,
+                OpsProblems.NOT_FOUND);
+        assertEquals(204, call("DELETE", OpsApi.LISTENER_PREFIX + "udp-5514", "").status);
+        assertEquals(204, call("DELETE", OpsApi.LISTENER_PREFIX + "udp-5514", "").status, "멱등");
+        assertProblem(call("GET", OpsApi.LISTENER_PREFIX + "udp-5514", ""), 404, OpsProblems.NOT_FOUND);
+    }
+
+    @Test
+    void testLogsAreBoundedAndGoOnlyToThatListener() throws Exception {
+        try (DatagramSocket receiver = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            receiver.setSoTimeout(5_000);
+            int port = receiver.getLocalPort();
+            assertEquals(201, call("POST", OpsApi.LISTENERS_PATH,
+                    "{\"protocol\":\"udp\",\"bind\":\"127.0.0.1\",\"port\":" + port + "}").status);
+            assertEquals(201, call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"http\",\"port\":18080}").status);
+            String udp = "udp-" + port;
+            String path = OpsApi.LISTENER_PREFIX + udp + OpsApi.TEST_LOGS_SUFFIX;
+
+            assertProblem(call("POST", path, "{}"), 422, OpsProblems.TEST_LOGS_REJECTED);
+
+            ingest.reply(FakeProcess.Reply.json(metrics(List.of(listening(udp, port)), List.of(), List.of(), 0)));
+            api.collectNow();
+            for (String over : List.of("{\"count\":1001}", "{\"count\":0}", "{\"eps\":101}", "{\"eps\":0}",
+                    "{\"count\":\"10\"}")) {
+                assertProblem(call("POST", path, over), 400, OpsProblems.BAD_REQUEST);
+            }
+            // 보낼 곳은 요청으로 정하지 않는다: 주소·포트·다른 리스너를 적으면 명세에 없는 칸이라 400이다.
+            for (String redirect : List.of("{\"host\":\"192.0.2.1\"}", "{\"port\":514}",
+                    "{\"listener_id\":\"http-18080\"}")) {
+                assertProblem(call("POST", path, redirect), 400, OpsProblems.BAD_REQUEST);
+            }
+            assertProblem(call("POST", OpsApi.LISTENER_PREFIX + "http-18080" + OpsApi.TEST_LOGS_SUFFIX, "{}"), 422,
+                    OpsProblems.TEST_LOGS_REJECTED);
+            assertProblem(call("POST", OpsApi.LISTENER_PREFIX + "udp-1" + OpsApi.TEST_LOGS_SUFFIX, "{}"), 404,
+                    OpsProblems.NOT_FOUND);
+            assertProblem(call("POST", path, "{\"device_type_code\":999}"), 422, OpsProblems.TEST_LOGS_REJECTED);
+
+            RecordingSink accepted = call("POST", path, "{\"count\":3,\"eps\":100,\"device_type_code\":1}");
+            assertEquals(202, accepted.status, accepted.body::toString);
+            assertConforms(spec, "TestLogsAccepted", accepted.json());
+            List<String> lines = new ArrayList<>();
+            byte[] buffer = new byte[2048];
+            for (int i = 0; i < 3; i++) {
+                DatagramPacket packet = new DatagramPacket(buffer, buffer.length);
+                receiver.receive(packet);
+                lines.add(new String(packet.getData(), 0, packet.getLength(), StandardCharsets.UTF_8));
+            }
+            assertTrue(lines.get(0).startsWith("<134>1 "), lines.get(0));
+            assertTrue(lines.get(2).endsWith("test log 3/3 device_type=NGFW"), lines.get(2));
+        }
+    }
+
+    @Test
+    void devicesValidateAndNeverShowTokenAfterIssue() throws Exception {
+        String body = "{\"name\":\"본사 FW-1\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.9.0.1\"]},"
+                + "\"timezone\":\"Asia/Seoul\"}";
+        RecordingSink created = call("POST", "/api/v1/devices", body);
+        assertEquals(201, created.status, created.body::toString);
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "Device", created.json());
+        String id = json(created.json(), "/id");
+        assertEquals("/api/v1/devices/" + id, created.headers.get("Location"));
+        assertEquals("\"xtg-syslog-csv-v1\"", json(created.json(), "/effective_log_type_id"));
+
+        RecordingSink badIp = call("POST", "/api/v1/devices", "{\"name\":\"x\",\"device_type_code\":1,"
+                + "\"match\":{\"source_ips\":[\"10.0.0.0/24\"],\"allowed_sources\":[\"10.0.0.1/40\"]}}");
+        assertProblem(badIp, 400, OpsProblems.BAD_REQUEST);
+        assertEquals("\"/match/source_ips/0\"", json(badIp.json(), "/errors/0/pointer"));
+        assertEquals("\"/match/allowed_sources/0\"", json(badIp.json(), "/errors/1/pointer"));
+        assertProblem(call("POST", "/api/v1/devices", "{\"name\":\"x\",\"device_type_code\":1,\"timezone\":\"Asia\\nSeoul\"}"),
+                400, OpsProblems.BAD_REQUEST);
+        RecordingSink unknownZone = call("POST", "/api/v1/devices",
+                "{\"name\":\"x\",\"device_type_code\":1,\"timezone\":\"Mars/Olympus\"}");
+        assertProblem(unknownZone, 422, OpsProblems.DEVICE_UNKNOWN_REFERENCE);
+        assertEquals("\"timezone\"", json(unknownZone.json(), "/errors/0/field"));
+        RecordingSink taken = call("POST", "/api/v1/devices",
+                "{\"name\":\"FW-2\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.9.0.1\"]}}");
+        assertProblem(taken, 409, OpsProblems.DEVICE_KEY_CONFLICT);
+        assertEquals(id, json(taken.json(), "/errors/0/reason").replace("\"", ""));
+        assertProblem(call("POST", "/api/v1/devices", "{\"name\":\"x\",\"device_type_code\":1,\"extra\":1}"), 400,
+                OpsProblems.BAD_REQUEST);
+
+        RecordingSink issued = call("POST", "/api/v1/devices/" + id + "/tokens", "{\"label\":\"교체\"}");
+        assertEquals(201, issued.status, issued.body::toString);
+        assertEquals("no-store", issued.headers.get("Cache-Control"));
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "IssuedDeviceToken", issued.json());
+        String token = json(issued.json(), "/token").replace("\"", "");
+        RecordingSink read = call("GET", "/api/v1/devices/" + id, "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "Device", read.json());
+        assertFalse(read.body.toString().contains(token), "조회 응답에 토큰 원문이 없다");
+        RecordingSink list = call("GET", "/api/v1/devices", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceListResponse", list.json());
+        assertFalse(list.body.toString().contains(token), "목록 응답에 토큰 원문이 없다");
+        String tokenId = json(issued.json(), "/id").replace("\"", "");
+        assertEquals(204, call("DELETE", "/api/v1/devices/" + id + "/tokens/" + tokenId, "").status);
+
+        assertEquals(204, call("DELETE", "/api/v1/devices/" + id, "").status);
+        RecordingSink deleted = call("GET", "/api/v1/devices/" + id, "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "Device", deleted.json());
+        assertFalse("null".equals(json(deleted.json(), "/deleted_at")), "삭제됨으로 남는다(IC-R19)");
+        assertProblem(call("GET", "/api/v1/devices/abc", ""), 404, OpsProblems.NOT_FOUND);
+    }
+
+    @Test
+    void statusUnregisteredCandidatesRevisionAndDeviceTypes() throws Exception {
+        assertEquals(201, call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"udp\",\"port\":5514}").status);
+        RecordingSink created = call("POST", "/api/v1/devices",
+                "{\"name\":\"FW\",\"device_type_code\":1,\"match\":{\"source_ips\":[\"10.9.0.1\"]}}");
+        String id = json(created.json(), "/id");
+        long revision = config.serverRevision();
+        ingest.reply(FakeProcess.Reply.json(metrics(List.of(listening("udp-5514", 5514)),
+                List.of("{\"device_id\":" + id + ",\"events_total\":10,\"eps\":2.5,\"last_received_at\":\""
+                        + Instant.now() + "\"}"),
+                List.of("{\"source_ip\":\"198.51.100.7\",\"hostname\":\"edge\",\"listener_id\":\"udp-5514\","
+                        + "\"events_total\":4,\"first_seen\":\"" + Instant.now().minusSeconds(30) + "\",\"last_seen\":\""
+                        + Instant.now() + "\"}", "{\"source_ip\":\"10.9.0.1\",\"events_total\":1,\"first_seen\":\""
+                        + Instant.now() + "\",\"last_seen\":\"" + Instant.now() + "\"}"), revision)));
+        api.collectNow();
+        api.collectTablesNow();
+
+        RecordingSink status = call("GET", "/api/v1/devices/status", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceStatusListResponse", status.json());
+        assertEquals("\"receiving\"", json(status.json(), "/devices/0/state"));
+        assertEquals("false", json(status.json(), "/history_available"));
+
+        RecordingSink unregistered = call("GET", "/api/v1/devices/unregistered", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "UnregisteredListResponse", unregistered.json());
+        assertEquals("1", json(unregistered.json(), "/counters/total"), "등록된 출발지(10.9.0.1)는 뺀다");
+        assertEquals("\"198.51.100.7\"", json(unregistered.json(), "/sources/0/source_ip"));
+
+        RecordingSink candidates = call("GET", "/api/v1/ingest/candidates", "");
+        assertConforms(spec, OpenApiSchema.LOG_ONBOARDING, "CandidateListResponse", candidates.json());
+        assertEquals("\"new\"", json(candidates.json(), "/candidates/0/status"));
+        assertEquals("null", json(candidates.json(), "/candidates/0/rejected_by_log_type_id"),
+                "로그 유형이 없는 장비의 줄도 후보다(lead 결정 3)");
+        assertProblem(call("POST", "/api/v1/ingest/candidates/0123456789abcdef0123456789abcdef/reprocess", ""), 409,
+                OpsProblems.REPROCESS_NOT_READY);
+
+        RecordingSink revisionStatus = call("GET", ConfigApis.CONFIG_REVISION_PATH, "");
+        assertConforms(spec, OpenApiSchema.INGEST_CONFIG, "ConfigRevisionStatus", revisionStatus.json());
+        assertEquals("\"in_sync\"", json(revisionStatus.json(), "/ingests/0/state"));
+
+        RecordingSink pipeline = call("GET", OpsApi.PIPELINE_PATH, "");
+        assertConforms(spec, "PipelineSnapshot", pipeline.json());
+        assertEquals(Long.toString(revision), json(pipeline.json(), "/config/server_revision"));
+
+        RecordingSink types = call("GET", "/api/v1/device-types", "");
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceTypeListResponse", types.json());
+        RecordingSink custom = call("POST", "/api/v1/device-types", "{\"name\":\"waf\",\"display_name\":\"웹 방화벽\"}");
+        assertEquals(201, custom.status, custom.body::toString);
+        assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceType", custom.json());
+        assertProblem(call("DELETE", "/api/v1/device-types/1", ""), 409, OpsProblems.DEVICE_TYPE_BUILTIN);
+        assertEquals("1000", json(custom.json(), "/code"));
+    }
+}

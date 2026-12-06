@@ -10,6 +10,7 @@ import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.time.Duration;
+import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
@@ -36,13 +37,17 @@ final class QueryServer implements AutoCloseable {
     private final ExecutorService executor;
     private final Duration shutdownGrace;
     private final OpsApi ops;
+    /** 운영 API 뒤에 닫을 자원(설정 저장소). 요청 처리가 다 끝난 뒤에 닫아야 마지막 요청이 닫힌 DB를 만나지 않는다. */
+    private final Optional<ConfigStore> afterClose;
     private final AtomicBoolean closed = new AtomicBoolean();
 
-    private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops) {
+    private QueryServer(HttpServer server, ExecutorService executor, Duration shutdownGrace, OpsApi ops,
+            Optional<ConfigStore> afterClose) {
         this.server = server;
         this.executor = executor;
         this.shutdownGrace = shutdownGrace;
         this.ops = ops;
+        this.afterClose = afterClose;
     }
 
     /**
@@ -58,11 +63,20 @@ final class QueryServer implements AutoCloseable {
      */
     static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
             StreamAbortCounter aborts) throws IOException {
+        return start(http, api, ops, metrics, aborts, Optional.empty());
+    }
+
+    /**
+     * @param afterClose 이 서버를 닫을 때 맨 끝에 닫을 설정 저장소. 바인딩에 실패해도 닫는다
+     */
+    static QueryServer start(ServerConfig.HttpSettings http, QueryApi api, OpsApi ops, ServerMetrics metrics,
+            StreamAbortCounter aborts, Optional<ConfigStore> afterClose) throws IOException {
         HttpServer server;
         try {
             server = HttpServer.create(new InetSocketAddress(http.host(), http.port()), BACKLOG);
         } catch (IOException | RuntimeException e) {
             ops.close();
+            closeQuietly(afterClose);
             throw e;
         }
         ApiHandler apiHandler = new ApiHandler(api, ops, http.maxRequestBytes(), aborts);
@@ -71,7 +85,23 @@ final class QueryServer implements AutoCloseable {
         ExecutorService executor = Executors.newVirtualThreadPerTaskExecutor();
         server.setExecutor(executor);
         server.start();
-        return new QueryServer(server, executor, http.shutdownGrace(), ops);
+        return new QueryServer(server, executor, http.shutdownGrace(), ops, afterClose);
+    }
+
+    private static void closeQuietly(Optional<ConfigStore> resource) {
+        resource.ifPresent(value -> {
+            try {
+                value.close();
+            } catch (RuntimeException e) {
+                // 닫는 중이다. 남은 정리를 막지 않도록 기록만 한다.
+                LOG.log(System.Logger.Level.WARNING, "설정 저장소를 닫지 못했다: {0}", e.getClass().getName());
+            }
+        });
+    }
+
+    /** 설정 저장소의 내부 포트(루프백). 저장소가 없으면 빈 값. */
+    Optional<Integer> internalPort() {
+        return afterClose.map(ConfigStore::internalPort);
     }
 
     /** 실제로 바인딩한 포트. 설정이 0이었으면 OS가 고른 값이다. */
@@ -114,5 +144,6 @@ final class QueryServer implements AutoCloseable {
             LOG.log(System.Logger.Level.WARNING, "종료 유예 안에 끝나지 않은 요청 처리를 중단한다");
             executor.shutdownNow();
         }
+        closeQuietly(afterClose);
     }
 }

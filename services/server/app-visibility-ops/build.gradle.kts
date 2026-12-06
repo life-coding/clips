@@ -11,10 +11,37 @@
 
 dependencies {
     "api"(project(":services:server:app-visibility-search"))
+    // 수신 설정(S5·H9): 리스너 저장, 장비 대장, 장비 유형, 설정 리비전, 후보 합산. app → data → device 방향이다(ADR-0001).
+    "api"(project(":services:server:data-ingest-config"))
+    // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만): data-ingest-config·device-registry 클래스가 달고 있어 없으면 javac가
+    // classfile 경고를 내고 -Werror로 실패한다(bootstrap과 같은 이유). 런타임에는 들어가지 않는다.
+    "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
+    "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
 
     // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/ops-metrics.yaml을 읽어 응답 모양을 대조한다.
     // app-visibility-search와 같은 버전이다. 제품 코드는 YAML을 읽지 않는다.
     "testImplementation"("org.yaml:snakeyaml:2.3")
+    // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 통합 테스트(@Tag("postgres"))가 공유 PostgreSQL의 clips_h9에 붙는다.
+    "testImplementation"("org.postgresql:postgresql:42.7.8")
+}
+
+val sourceSets = the<SourceSetContainer>()
+
+// 공유 PostgreSQL이 필요한 테스트는 @Tag("postgres")로 가른다. 기본 `test`(그리고 `./gradlew build`, CI)는 DB 없이 돈다.
+tasks.named<Test>("test") {
+    useJUnitPlatform { excludeTags("postgres") }
+}
+
+tasks.register<Test>("integrationTest") {
+    group = "verification"
+    description = "공유 PostgreSQL(deploy/compose)에 붙는 통합 테스트. DB는 clips_h9만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("postgres") }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+    // 같은 DB(clips_h9)의 스키마를 지우고 다시 만드는 테스트끼리 겹쳐 돌지 않게 한다(org.gradle.parallel=true).
+    mustRunAfter(":services:server:data-ingest-config:integrationTest")
 }
 
 tasks.withType<Test>().configureEach {

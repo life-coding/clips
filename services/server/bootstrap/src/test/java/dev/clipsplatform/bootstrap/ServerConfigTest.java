@@ -95,10 +95,25 @@ class ServerConfigTest {
                 () -> ServerConfig.from(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1048575"), Map.of()));
         assertEquals(1_048_576, ServerConfig.from(Map.of(ServerConfig.HTTP_MAX_REQUEST_BYTES, "1048576"), Map.of())
                 .http().maxRequestBytes());
+        // S5: 리스너 위임이 없어져 그 시간 상한 키도 없다 — 남은 설정 파일의 옛 키는 오타처럼 거절한다.
         assertThrows(IllegalArgumentException.class,
-                () -> ServerConfig.from(Map.of(ServerConfig.OPS_LISTENERS_TIMEOUT, "0ms"), Map.of()));
-        assertEquals(java.time.Duration.ofSeconds(3), ServerConfig.from(Map.of(ServerConfig.OPS_LISTENERS_TIMEOUT,
-                "3s"), Map.of()).ops().listenersTimeout());
+                () -> ServerConfig.from(Map.of("app.visibility.ops.listeners.timeout", "3s"), Map.of()));
+        // 설정 저장소(H9): URL이 없으면 쓰지 않는다. 비밀번호는 파일에 두지 않는다. 상한은 spec 값을 넘지 못한다.
+        assertTrue(ServerConfig.from(Map.of(), Map.of()).database().isEmpty());
+        ServerConfig withDb = ServerConfig.from(Map.of(ServerConfig.DB_URL, "jdbc:postgresql://127.0.0.1:15432/clips_h9"),
+                Map.of("PLATFORM_DB_POSTGRESQL_PASSWORD", "dev-not-a-real-password"));
+        ServerConfig.DatabaseSettings database = withDb.database().orElseThrow();
+        assertEquals(8081, database.internalPort());
+        assertEquals(10_000, database.maxDevices());
+        assertEquals(java.time.Duration.ofSeconds(300), database.deviceStaleAfter());
+        assertFalse(withDb.toString().contains("dev-not-a-real-password"));
+        assertFalse(database.toString().contains("15432"), "접속 정보를 찍지 않는다");
+        assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(Map.of(ServerConfig.DB_URL,
+                "jdbc:postgresql://x/y", ServerConfig.DB_PASSWORD_KEY, "dev-not-a-real-password"), Map.of()));
+        assertThrows(IllegalArgumentException.class,
+                () -> ServerConfig.from(Map.of(ServerConfig.DB_URL, "postgres://x/y"), Map.of()));
+        assertThrows(IllegalArgumentException.class, () -> ServerConfig.from(Map.of(ServerConfig.DB_URL,
+                "jdbc:postgresql://x/y", ServerConfig.MAX_DEVICES, "10001"), Map.of()));
         assertThrows(IllegalArgumentException.class,
                 () -> ServerConfig.from(Map.of(ServerConfig.LIMIT_TIMEOUT, "10 seconds"), Map.of()));
         assertThrows(IllegalArgumentException.class,

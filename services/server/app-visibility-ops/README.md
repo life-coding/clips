@@ -32,9 +32,12 @@ PoC 콘솔의 모니터링·수신 설정·부하 생성 화면이 부르는 운
 |---|---|
 | `GET /api/v1/ops/pipeline` | 링버퍼의 가장 최근 스냅샷. 첫 수집 전(기동 직후 ~1초)은 `503 common.service-unavailable` |
 | `GET /api/v1/ops/pipeline/stream` | SSE. `event: snapshot` / `id: <collected_at epoch ms>` / `data: <PipelineSnapshot 한 줄>`. 연결 수 상한을 넘으면 `503` |
-| `GET /api/v1/ops/listeners` | ingest 지표의 `ingest.listeners[]`로 만든 목록. `status`는 ingest 수집 상태. 행마다 `process`·`instance` |
-| `GET /api/v1/ops/listeners/{id}` | 그 리스너. 없거나 id 규칙에 맞지 않으면 `404`. 같은 id가 여러 ingest에 있으면 `instance`로 고른다(생략하면 `400`) |
-| `POST /api/v1/ops/listeners`, `DELETE …/{id}` | ingest의 `/internal/listeners`로 위임 (아래 §3, S4) |
+| `GET·POST /api/v1/ops/listeners`, `GET·PUT·DELETE …/{id}` | **저장한다**(S5·H9): PostgreSQL `data.listener` + ingest별 실제 상태(아래 §3) |
+| `POST /api/v1/ops/listeners/{id}/test-logs` | 그 리스너로만 테스트 로그(1~1,000건, 1~100 EPS, server가 강제, `TestLogSender`) |
+| `/api/v1/devices*` | 장비 대장(device-registry.yaml): 등록·수정·삭제됨 표시·토큰 발급·폐기, `unregistered`(ingest 표 합산), `status`(장비별 수신) |
+| `/api/v1/device-types*` | 내장 + 사용자 정의(1000+) 장비 유형 |
+| `GET /api/v1/ingest/config/revision` | server 리비전과 ingest마다 적용 리비전·실패 이유(ingest-config.yaml) |
+| `/api/v1/ingest/candidates*` | 처음 보는 로그 종류 후보(ingest 표 합산), 상태(ignored), 격리 원본 중계·재처리 시키기(log-onboarding.yaml) |
 | `GET /api/v1/ops/loadgen` | **개발 전용** — `OpsSettings.loadgenEnabled`가 꺼져 있으면(제품 기본값) 경로가 없다(`404`, IC-R20). 켜져 있으면 loggen `GET` 결과 그대로. 닿지 못하면 `200 {"state":"unavailable","error":…}` |
 | `PUT /api/v1/ops/loadgen` | 개발 전용(위와 같다). loggen `PUT` 결과 그대로(오류 problem도 상태·본문 그대로). 닿지 못하면 `503 data.ops.loadgen-unavailable`. 본문이 JSON 객체가 아니면 `400` |
 
@@ -75,30 +78,23 @@ MetricsShape: 명세 필드만, 틀린 값은 null, 필수(process·collected_at
   `query`는 섞지 않는다 — 합치는 규칙이 명세에 없다. `qps`·분위수·`rejected_total`은 재는 곳이 없어 생략된다(0이 아니다).
 - server 자신은 HTTP를 거치지 않고 bootstrap의 `ServerMetrics` JSON을 같은 길(`MetricsShape`)로 읽는다.
 
-## 3. 리스너: 목록은 지표에서, 추가·중지는 ingest로 위임 (H6 → S4·H7)
+## 3. 수신 설정 (S5 → H9)
 
-- **목록·하나(GET)는 ingest 지표에서 만든다.** 지표에는 ingest가 **연** 리스너만 있으므로 `status`는 `listening`이다. 추가 요청 없이
-  스냅샷과 같은 시점을 가리킨다. `Listener`는 `protocol`·`port`가 필수라 그 둘이 없는 항목, `Listener.id` 규칙에 맞지 않는 id는 뺀다.
-  행에 `process`·`instance`(설정 값, 없으면 ingest가 지표에 적은 값)를 채운다. 추가·중지의 결과는 다음 수집(1초 안)부터 보인다.
-- **추가·중지(POST·DELETE)는 ingest의 `POST /internal/listeners`·`DELETE /internal/listeners/{id}`로 넘긴다**(`ListenerControl`,
-  ops-metrics.yaml `createListener`·`deleteListener`). 본문은 바꾸지 않고, `X-Request-Id`는 server가 정한 값을 넘긴다.
+PostgreSQL이 구성된 server에서만 열린다(`ConfigApis`). 없으면 이 경로들은 `503`이다(있는 것을 없다고 `404`로 말하지 않는다).
+값의 검사(키·이름 중복, 상한, 참조)는 device-registry·data-ingest-config가 하고, 여기서는 JSON 모양(`400`, `errors[].pointer`),
+응답 모양, 감사 이벤트(`AuditLog`, 로거 `audit`에 한 줄 JSON — 토큰 원문·격리 원본은 넣지 않는다)를 맡는다.
 
-| ingest 응답 | server 응답 |
+| 부분 | 원천 |
 |---|---|
-| `201` + `Listener` | `201`. `process`·`instance`를 채우고(ingest가 적었어도 덮는다) `Location: /api/v1/ops/listeners/{id}[?instance=…]` |
-| `204` (DELETE) | `204` |
-| `400`·`409`·`413`·`422` problem | 상태·본문 그대로. 본문이 problem 모양이 아니면 `503` |
-| `404`·`405` (그 ingest가 관리 API를 열지 않았다) | `503 common.service-unavailable` |
-| 연결 실패·시간 상한(`listeners.timeout`, 기본 10초) | `503 common.service-unavailable` |
-| `201`인데 `id`를 읽을 수 없다, 그 밖(5xx 등) | `500 common.internal-error` (원인을 옮기지 않는다) |
+| 리스너 목록·하나 | 저장된 리스너 + 1초 수집의 `ingest.listeners[]`(연 리스너) + 적용 보고의 `listener_errors`. ingest마다 `listening`·`stopped`·`error`·`pending`, 합은 spec `Listener` 규칙 |
+| 테스트 로그 | 보낼 곳은 요청으로 받지 않는다: 리스너 포트 + 그 리스너를 연 첫 ingest의 주소(`bind`가 특정 IP면 그것). 본문은 닫힌 객체라 주소·포트를 적으면 `400` |
+| 미등록 출발지·장비별 수신·후보 | `IngestTables`: ingest마다 `GET /internal/metrics?include=…`(장비 5초, 미등록·후보 10초, 응답 32 MiB 상한). 메모리에만 |
+| 장비별 마지막 수신 날짜 | `DeviceHistory`: 질의 경로(QueryExecutor)로 UTC 하루 범위 `group_by(device_id)`를 오늘부터 31일 거슬러 묻는다(ClickHouse 일 요약). 5분 캐시 |
+| 격리 원본 | ingest마다 `GET /internal/quarantine`. 쪽은 ingest 차례로 넘긴다(커서 = ingest 순번 + 그 ingest 커서). 조회마다 감사 |
+| 재처리 | ingest마다 `POST /internal/quarantine/reprocess`. `reprocess-not-ready`면 5초마다 10분까지 다시 시킨다 |
+| 리비전 상태 | 적용 보고(`POST /internal/config/applied`)와 지표의 `config` 중 늦은 것(`ApplyReports`). `PipelineSnapshot.config`·`databases`도 더한다 |
 
-- **대상 ingest 고르기:** 수집 대상 중 `ingest`가 하나면 그것. 둘 이상이면 `instance` 질의 인자(설정의 `ingest/<instance>`, 없으면 ingest가
-  지표에 적은 값)로 고른다. 생략했거나 수집하지 않는 이름이면 `400`, ingest가 없거나 주소가 비었으면 `503`.
-- DELETE의 `{id}`가 `Listener.id` 규칙에 맞지 않으면 ingest로 넘기지 않고 `400`이다(내부 경로에 그대로 붙이지 않는다).
-- 시간 상한은 설정 `app.visibility.ops.listeners.timeout`(기본 10초)이다. 추가는 바인드(수 ms), 중지는 이미 읽은 메시지를 Journal로
-  넘기는 시간이라 초 단위를 넘지 않는다.
-- **목록은 최대 1초 늦다.** 목록은 1초마다 모으는 지표에서 만들므로, 추가·중지가 `201`·`204`로 끝난 직후의 `GET`에는 아직 반영되지
-  않았을 수 있다. 화면은 `201` 응답의 `Listener`를 바로 쓰거나 다음 스냅샷을 기다린다.
+S4까지의 리스너 위임(`ListenerControl`, ingest `POST·DELETE /internal/listeners`)은 지웠다 — spec이 그 경로를 없앴다.
 
 ## 4. SSE
 
@@ -127,8 +123,8 @@ server는 모양을 바꾸지 않고 전달하되 JSON 객체인지, 크기(1 Mi
 | 테스트 | 무엇 |
 |---|---|
 | `PipelineCollectorTest` | 가짜 `/internal/metrics` 서버들(루프백)로: 조립과 명세 대조, 모르는 필드·틀린 값(→ `null`)·0 보존, 대상 다운(`unreachable`, 값이 빠짐), `not_configured`, `error` 다섯 경우, `stale`, 늦은 대상의 시간 상한, ingest 둘 합치기, 링버퍼 |
-| `OpsApiTest` | `PipelineSnapshot`·`ListenerListResponse`·`Listener`·`LoadgenState`·`Problem`을 명세 원본과 대조. 리스너 읽기(`process`·`instance`), loggen 위임·오류 그대로·닿지 못함 |
-| `ListenerDelegationTest` | 가짜 ingest(루프백)로 POST·DELETE 위임: 본문·`X-Request-Id` 그대로, 201·204, 400·409·413·422 그대로, 404·405·닿지 못함 → 503, 5xx → 500, `instance`로 고르기(설정·지표), 잘못된 id를 넘기지 않음, GET `/{id}`의 `instance` 규칙 |
+| `OpsApiTest` | `PipelineSnapshot`·`LoadgenState`·`Problem`을 명세 원본과 대조. loggen 위임·오류 그대로·닿지 못함. PostgreSQL 없는 server의 수신 설정 경로 `503` |
+| `OpsConfigApiIT` (`integrationTest`, clips_h9) | 리스너 저장·상태 합치기, 테스트 로그 상한 `400`·다른 곳 지정 불가·`tls`·`http` `422`·실제 UDP 수신, 장비 `400`(IP·CIDR·시간대 위치)·`409`·`422`·토큰 원문이 조회에 없음, 장비 수신 상태·미등록·후보·리비전·장비 유형 — 모두 spec 원본 스키마와 대조 |
 | `SnapshotStreamsTest` | SSE 형식, 최신 것만, keep-alive, 연결 수 상한(503)과 자리 반환, 정상 종료, 쓰기가 막힌 클라이언트 끊기 |
 
 실제 HTTP 위의 SSE·종료는 bootstrap `OpsHttpTest`가 본다. `OpenApiSchema`는 app-visibility-search 테스트의 것을 옮겨

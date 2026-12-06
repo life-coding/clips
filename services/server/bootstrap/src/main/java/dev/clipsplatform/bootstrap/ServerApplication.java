@@ -18,6 +18,7 @@ import java.net.InetAddress;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 실행 중인 server 프로세스 하나.
@@ -76,17 +77,32 @@ final class ServerApplication implements AutoCloseable {
             throws IOException {
         QueryEngineRegistry registry = new QueryEngineRegistry(engines);
         FieldRegistry fields = SchemaFieldRegistry.load();
+        QueryExecutor executor = new QueryExecutor(registry, fields, config.limits());
         // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
-        QueryApi api = new QueryApi(new QueryExecutor(registry, fields, config.limits()), fields,
-                RequestIdentity.development());
+        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development());
         warnIfExposed(config.http());
         Clock clock = Clock.systemUTC();
         // 첫 바이트 뒤에 끊은 응답 수. 바인딩(ApiHandler)이 세고 server 지표의 query 묶음이 읽는다.
         StreamAbortCounter aborts = new StreamAbortCounter(registry.names());
         ServerMetrics metrics = new ServerMetrics(clock, Duration.ofNanos(System.nanoTime() - startedNanos), aborts);
+        // 설정 저장소(S5·H9): 구성됐으면 마이그레이션·리비전 초기화·씨앗·LISTEN·내부 포트까지 연다. 실패하면 기동을 멈춘다 —
+        // 운영자가 PostgreSQL을 구성했는데 수신 설정 없이 뜨면 장비·리스너 변경이 조용히 503이 된다.
+        Optional<ConfigStore> store = config.database().isPresent()
+                ? Optional.of(ConfigStore.open(config.database().get(), clock)) : Optional.empty();
+        store.ifPresent(opened -> LOG.log(System.Logger.Level.INFO,
+                "설정 저장소를 열었다. 내부 포트(루프백) {0}", String.valueOf(opened.internalPort())));
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
-        OpsApi ops = OpsApi.start(config.ops(), metrics::json, clock);
-        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts);
+        OpsApi ops;
+        try {
+            ops = OpsApi.start(config.ops(), metrics::json, clock, store.map(opened -> new OpsApi.ConfigWiring(
+                    opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
+                    opened.health()::rows)));
+        } catch (RuntimeException e) {
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts,
+                store);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;
@@ -95,6 +111,11 @@ final class ServerApplication implements AutoCloseable {
     /** 실제로 바인딩한 포트. */
     int port() {
         return server.port();
+    }
+
+    /** 설정 저장소의 내부 포트. PostgreSQL을 구성하지 않았으면 빈 값. */
+    Optional<Integer> internalPort() {
+        return server.internalPort();
     }
 
     @Override

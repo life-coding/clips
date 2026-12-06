@@ -1,7 +1,7 @@
 package dev.clipsplatform.app.visibility.ops;
 
 // 운영 API 엔드포인트: 응답 모양을 ops-metrics.yaml·common.yaml 원본과 대조한다 (H6 완료 기준 "OpenAPI 대조").
-// 리스너 목록은 ingest 지표에서 만든다(추가·중지 위임은 ListenerDelegationTest). loadgen은 가짜 loggen으로 위임을 본다.
+// 리스너·장비 등 수신 설정 경로는 PostgreSQL이 있어야 한다 — 그 동작은 OpsConfigApiIT(@Tag postgres). loadgen은 가짜 loggen으로 위임을 본다.
 
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.assertConforms;
 import static dev.clipsplatform.app.visibility.ops.OpsFixture.call;
@@ -49,53 +49,21 @@ class OpsApiTest {
     }
 
     @Test
-    @DisplayName("리스너 목록·하나는 ingest 지표에서 만들고 행마다 process·instance를 채운다 (추가·중지 위임은 ListenerDelegationTest)")
-    void listeners() throws Exception {
-        try (FakeProcess ingest = FakeProcess.metrics(OpsFixture.ingest(Instant.now(), "syslog-udp", 5514));
-                OpsApi api = OpsFixture.api(List.of(target("ingest", "go", ingest.baseUrl())), Optional.empty())) {
+    @DisplayName("설정 저장소(PostgreSQL)가 없는 server: 리스너·장비·장비 유형·리비전·후보 경로는 503(없다고 말하지 않는다)")
+    void configPathsWithoutDatabase() throws Exception {
+        try (OpsApi api = OpsFixture.api(List.of(), Optional.empty())) {
             api.collectNow();
-
-            RecordingSink list = call(api, "GET", OpsApi.LISTENERS_PATH, "", null);
-            assertEquals(200, list.status);
-            assertConforms(spec, "ListenerListResponse", list.json());
-            assertEquals("\"ok\"", json(list.json(), "/status"));
-            assertEquals("\"syslog-udp\"", json(list.json(), "/listeners/0/id"));
-            assertEquals("5514", json(list.json(), "/listeners/0/port"));
-            assertEquals("\"listening\"", json(list.json(), "/listeners/0/status"));
-            assertEquals("100", json(list.json(), "/listeners/0/counters/received_events_total"));
-            assertEquals("\"ingest\"", json(list.json(), "/listeners/0/process"));
-            assertEquals("\"go\"", json(list.json(), "/listeners/0/instance"));
-
-            RecordingSink one = call(api, "GET", OpsApi.LISTENER_PREFIX + "syslog-udp", "", null);
-            assertEquals(200, one.status);
-            assertConforms(spec, "Listener", one.json());
-
-            assertProblem(call(api, "GET", OpsApi.LISTENER_PREFIX + "nope", "", null), 404, OpsProblems.NOT_FOUND);
-            assertProblem(call(api, "GET", OpsApi.LISTENER_PREFIX + "Bad..Id", "", null), 404,
-                    OpsProblems.NOT_FOUND);
-            // 그 ingest가 리스너 관리 API를 열지 않았으면(가짜 프로세스에 경로가 없다 → 404) 503이다.
-            RecordingSink create = call(api, "POST", OpsApi.LISTENERS_PATH,
-                    "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"NGFW\"}", null);
-            assertProblem(create, 503, OpsProblems.SERVICE_UNAVAILABLE);
-            assertTrue(json(create.json(), "/detail").contains("리스너 관리 API를 열지 않았다"));
-            assertProblem(call(api, "DELETE", OpsApi.LISTENER_PREFIX + "syslog-udp", "", null), 503,
-                    OpsProblems.SERVICE_UNAVAILABLE);
-        }
-    }
-
-    @Test
-    @DisplayName("ingest가 죽어 있으면 리스너 목록은 비고 status가 unreachable, 설정이 없으면 not_configured")
-    void listenersWhenIngestDown() throws Exception {
-        try (OpsApi down = OpsFixture.api(List.of(target("ingest", null, OpsFixture.closedPort())), Optional.empty());
-                OpsApi none = OpsFixture.api(List.of(), Optional.empty())) {
-            down.collectNow();
-            none.collectNow();
-            RecordingSink downList = call(down, "GET", OpsApi.LISTENERS_PATH, "", null);
-            assertConforms(spec, "ListenerListResponse", downList.json());
-            assertEquals("\"unreachable\"", json(downList.json(), "/status"));
-            assertEquals("[]", json(downList.json(), "/listeners"));
-            assertEquals("\"not_configured\"",
-                    json(call(none, "GET", OpsApi.LISTENERS_PATH, "", null).json(), "/status"));
+            for (String[] call : List.of(new String[] {"GET", OpsApi.LISTENERS_PATH},
+                    new String[] {"POST", OpsApi.LISTENERS_PATH}, new String[] {"DELETE", OpsApi.LISTENER_PREFIX + "udp-514"},
+                    new String[] {"POST", OpsApi.LISTENER_PREFIX + "udp-514/test-logs"},
+                    new String[] {"GET", "/api/v1/devices"}, new String[] {"GET", "/api/v1/devices/status"},
+                    new String[] {"GET", "/api/v1/device-types"}, new String[] {"GET", "/api/v1/ingest/config/revision"},
+                    new String[] {"GET", "/api/v1/ingest/candidates"})) {
+                RecordingSink sink = call(api, call[0], call[1], "{\"protocol\":\"udp\",\"port\":514}", "rid");
+                assertProblem(sink, 503, OpsProblems.SERVICE_UNAVAILABLE);
+                assertTrue(OpsApi.handles(call[1]), call[1]);
+            }
+            assertFalse(OpsApi.handles("/api/v1/logs/search"), "검색 API 경로는 맡지 않는다");
         }
     }
 

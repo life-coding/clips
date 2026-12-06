@@ -11,6 +11,10 @@ dependencies {
     "implementation"(project(":services:server:app-visibility-search"))
     // 운영 API /api/v1/ops/* (H6). 수집 대상 주소 설정과 HTTP 바인딩은 이 모듈이 한다.
     "implementation"(project(":services:server:app-visibility-ops"))
+    // 설정 저장소(S5·H9): 수신 설정·장비 대장 조립과 내부 포트(/internal/config/*).
+    "implementation"(project(":services:server:data-ingest-config"))
+    // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 데이터 소스를 만드는 곳이 조립이다. data-ingest-config와 같은 버전.
+    "implementation"("org.postgresql:postgresql:42.7.8")
     "implementation"(project(":services:server:data-query"))
     // ClickHouseEngine.create(props)가 조회 엔진 생성 지점이다(data-store-clickhouse README §1).
     "implementation"(project(":services:server:data-store-clickhouse"))
@@ -43,7 +47,21 @@ val sourceSets = the<SourceSetContainer>()
 // 공유 ClickHouse가 필요한 통합 테스트는 @Tag("clickhouse")로 가른다. 기본 `test`(그리고 `./gradlew build`, CI)는
 // 이 태그를 빼므로 ClickHouse 없이 돈다.
 tasks.named<Test>("test") {
-    useJUnitPlatform { excludeTags("clickhouse") }
+    useJUnitPlatform { excludeTags("clickhouse", "postgres") }
+}
+
+// 공유 PostgreSQL(DB clips_h9)에 붙는 조립 확인(H9). 접속 정보는 환경 변수(POSTGRES_USER·POSTGRES_PASSWORD)로만 받는다.
+tasks.register<Test>("postgresIntegrationTest") {
+    group = "verification"
+    description = "공유 PostgreSQL(deploy/compose)에 붙는 설정 저장소 조립 테스트. DB는 clips_h9만 쓴다"
+    testClassesDirs = sourceSets["test"].output.classesDirs
+    classpath = sourceSets["test"].runtimeClasspath
+    useJUnitPlatform { includeTags("postgres") }
+    outputs.upToDateWhen { false }
+    shouldRunAfter(tasks.named("test"))
+    // 같은 DB의 스키마를 지우고 다시 만드는 테스트끼리 겹쳐 돌지 않게 한다(org.gradle.parallel=true).
+    mustRunAfter(":services:server:data-ingest-config:integrationTest",
+            ":services:server:app-visibility-ops:integrationTest")
 }
 
 tasks.register<Test>("integrationTest") {

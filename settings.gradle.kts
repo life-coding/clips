@@ -13,6 +13,9 @@ include("services:ingest:java")
 
 // server 멀티모듈: platform-* / device-* / data-* / app-* / bootstrap (ADR-0001)
 include(
+    // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
+    "services:server:device-registry",
+    "services:server:data-ingest-config",
     "services:server:data-query",
     "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",
