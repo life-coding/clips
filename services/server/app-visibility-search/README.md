@@ -24,6 +24,7 @@
 | GET | `/api/v1/logs/fields` | 검색에 쓸 수 있는 필드 목록 |
 | GET | `/api/v1/logs/presets` | 범위별 검색 프리셋 (H3, §1.3) |
 | GET | `/api/v1/dictionaries`, `/api/v1/dictionaries/{name}` | 코드값 사전 (H3, §1.3) |
+| GET | `/api/v1/logs/device-types` | 범위 안에 로그가 있는 장비 유형 (H8, §1.4) |
 
 요청은 **DSL 문자열 또는 IR 직접 전달 중 하나**다. 섞어 보내면 거절한다.
 검색은 `ir`/`dsl`로, 통계는 `ir`/`aggregation`으로 가린다 — 통계의 `dsl`은 선택이기 때문이다.
@@ -82,6 +83,19 @@ CSV·Excel 내보내기 포맷은 H1 범위 밖이다.
 
 비교 엔드포인트만 예외로 행을 쌓는다. 결과 일치를 보려면 쌓을 수밖에 없고, 행 내용 대신
 **필드 이름 순으로 정규화한 지문만** 들고 있는다(엔진별 필드 순서 차이가 오탐이 되지 않게).
+
+### 1.4 로그가 있는 장비 유형 (H8)
+
+`DeviceTypesEndpoint`는 파라미터 검증과 JSON만 맡고, 세기·라벨 붙이기는 `data-query`의 `presence.DeviceTypePresence`가 한다.
+
+| 항목 | 규칙 |
+|---|---|
+| 실행 | 엔진 인터페이스를 늘리지 않고 **집계 IR**로 묻는다: 범위를 UTC 날짜 경계로 넓힌 `group_by [device_type, device_id]` + `count`, 기본 엔진. ClickHouse는 이 모양을 일 단위 요약 `rollup_device_types_1d`로 답하고(롤업 선택 규칙: 같은 간격·원천 수면 키 열이 적은 롤업), InMemory·Lucene은 원본에서 같은 IR을 실행한다 |
+| 장비 수 | (유형, 장비) 쌍이 행 상한(`min(100000, max_rows)`)에 닿으면 유형으로만 다시 묻고 `device_count: null` |
+| 라벨 | 표시용 `device_type` 사전. 0은 `OTHER`(표시 이름 `null` — 콘텐츠에 없다), 사전에 없는 코드(폐기 코드 포함)는 `name`·`display_name`·`origin`이 `null`. 사전 항목은 `origin: builtin` |
+| 순서 | 사전 `sort_order`, 사전에 없는 코드는 그 뒤 코드 오름차순(0이 맨 앞) |
+| 파라미터 | `from`·`to` 없으면 `time-range-required`, RFC 3339가 아니면(오프셋 필수, 64자) `bad-request`, `from >= to`면 `invalid-time-range`, 요청 범위 366일 초과는 `bad-request`. `registered_only`는 `true`/`false`만 받고 무시한다 |
+| 장비 관리 | 아직 없다: `registry: none`, `registered: null`(spec O10). ETag 없음 |
 
 ---
 

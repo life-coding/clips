@@ -16,6 +16,7 @@ import dev.clipsplatform.data.query.catalog.SearchPresets;
 import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.query.presence.DeviceTypePresence;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.util.Map;
@@ -24,7 +25,7 @@ import java.util.Optional;
 /**
  * 검색·통계 API.
  *
- * <p>엔드포인트 일곱 개를 처리한다 (spec/openapi/data-query.yaml):
+ * <p>엔드포인트 여덟 개를 처리한다 (spec/openapi/data-query.yaml):
  * <ul>
  *   <li>{@code POST /api/v1/logs/search} — 로그 검색 (S1)</li>
  *   <li>{@code POST /api/v1/stats/query} — 통계 집계 (S2)</li>
@@ -32,6 +33,7 @@ import java.util.Optional;
  *   <li>{@code GET /api/v1/logs/fields} — 검색에 쓸 수 있는 필드 목록</li>
  *   <li>{@code GET /api/v1/logs/presets} — 범위별 검색 프리셋 (H3)</li>
  *   <li>{@code GET /api/v1/dictionaries}, {@code GET /api/v1/dictionaries/{name}} — 코드값 사전 (H3)</li>
+ *   <li>{@code GET /api/v1/logs/device-types} — 범위 안에 로그가 있는 장비 유형 (H8)</li>
  * </ul>
  *
  * <p><b>테넌트는 {@link RequestIdentity}에서만 온다.</b> 질의(IR)에는 테넌트를 담을 수 없고
@@ -49,6 +51,7 @@ public final class QueryApi {
     private static final String PRESETS_PATH = "/api/v1/logs/presets";
     private static final String DICTIONARIES_PATH = "/api/v1/dictionaries";
     private static final String DICTIONARY_PREFIX = DICTIONARIES_PATH + "/";
+    private static final String DEVICE_TYPES_PATH = "/api/v1/logs/device-types";
 
     /**
      * 응답 본문 버퍼의 처음 크기. 측정값이 아니라 재할당을 줄이는 어림값이다. 검색 한 페이지
@@ -63,6 +66,7 @@ public final class QueryApi {
     private final Compare compare;
     private final FieldList fieldList;
     private final CatalogEndpoints catalog;
+    private final DeviceTypesEndpoint deviceTypes;
 
     /**
      * 사전·프리셋을 {@code :schema:model}의 생성물에서 읽어 조립한다. 생성물은 프로세스에서 한 번만 읽는다.
@@ -94,6 +98,7 @@ public final class QueryApi {
         this.compare = new Compare(executor, searchRequests, statsRequests);
         this.fieldList = new FieldList(fields);
         this.catalog = new CatalogEndpoints(dictionaries, presets);
+        this.deviceTypes = new DeviceTypesEndpoint(new DeviceTypePresence(executor, dictionaries));
     }
 
     /**
@@ -131,7 +136,7 @@ public final class QueryApi {
      * <ul>
      *   <li>검색은 <b>첫 행을 쓰기 직전</b>에 상태 200과 헤더를 확정하고, 그 뒤 행은 엔진이 넘기는 대로
      *       {@code sink}의 출력에 쓴다. 행을 모으지 않는다. 행이 하나도 없으면 실행이 끝난 뒤 확정한다.</li>
-     *   <li>통계·비교·필드 목록·사전·프리셋은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다.</li>
+     *   <li>통계·비교·필드 목록·사전·프리셋·장비 유형은 상한 안의 표 하나라 다 만든 뒤 한 번에 보낸다.</li>
      * </ul>
      *
      * <p>확정 <b>전</b>의 실패는 RFC 9457 오류 본문으로 {@code sink}에 나간다(예외가 아니다). 확정 <b>뒤</b>의
@@ -207,7 +212,7 @@ public final class QueryApi {
                     break;
             }
         } else if ("GET".equals(request.method())) {
-            Optional<ApiResponse> found = get(request, requestId);
+            Optional<ApiResponse> found = get(request, caller);
             if (found.isPresent()) {
                 response.complete(found.get());
                 return;
@@ -219,9 +224,12 @@ public final class QueryApi {
     }
 
     /** GET 엔드포인트. 경로가 GET 엔드포인트가 아니면 빈 값. */
-    private Optional<ApiResponse> get(ApiRequest request, String requestId) throws QueryException {
+    private Optional<ApiResponse> get(ApiRequest request, QueryCaller caller) throws QueryException {
         String path = request.path();
+        String requestId = caller.requestId();
         switch (path) {
+            case DEVICE_TYPES_PATH:
+                return Optional.of(deviceTypes.handle(request, caller));
             case FIELDS_PATH:
                 return Optional.of(fields(request, requestId));
             case PRESETS_PATH:
