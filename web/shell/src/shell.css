@@ -2,7 +2,7 @@
  * 콘솔 틀의 외형과 배치 — J6 구조, J10 셸 스타일 3차(사용자 결정 2026-12-06, 사용자 제공 참고 화면).
  * 값은 design-system/tokens.css의 토큰만 쓴다.
  *
- * - 상단 2단: GNB(고정, 짙은 중립 회색 — 로고 표식 + 제품명 · 전역 도구) + 네비게이션 막대(밝은 바탕 — ≡ · 알약 경로 · 화면 도구 · 기간 알약).
+ * - 상단 2단: GNB(고정, J12부터 참고 화면의 바탕 회색 — 제품 표지 + 제품명 · 전역 도구) + 네비게이션 막대(밝은 바탕 — ≡ · 알약 경로 · 화면 도구 · 기간 알약).
  * - 좌측 메뉴는 네비게이션 막대 아래에서 시작한다. 접으면(`.shell--collapsed`) 아이콘 레일이고 이름은 툴팁(`data-label`).
  * - 고른 화면은 메인 색 옅은 바탕 + 메인 색 글자 + 왼쪽 3px 막대, 고른 대메뉴는 글자·아이콘만 메인 색. 1100 아래에서는 늘 레일.
  * - 벽걸이 모드(`html[data-wall]`)는 좌측 메뉴·≡를 숨기고, GNB는 상태(알림·연결)와 모드 끄기만 남긴다.
@@ -79,7 +79,7 @@
   cursor: default;
 }
 
-/* --- GNB(고정, 짙은 중립 회색) --- */
+/* --- GNB(고정, 색은 --gnb-bg: J12 참고 화면의 바탕 회색) --- */
 
 .shell__gnb {
   grid-area: gnb;
@@ -91,6 +91,7 @@
   gap: var(--space-4);
   height: var(--gnb-height);
   padding: 0 var(--space-3) 0 var(--space-4);
+  border-bottom: 1px solid var(--border-hairline);
   background: var(--gnb-bg);
   color: var(--gnb-fg);
 }
@@ -111,8 +112,7 @@
 }
 
 .shell__logo {
-  width: 22px;
-  height: 22px;
+  flex: none;
 }
 
 .shell__product {
@@ -129,7 +129,7 @@
   min-width: 0;
 }
 
-/* 짙은 GNB 위 도구 단추: 옅은 글자, hover는 밝은 글자 + 옅은 바탕. */
+/* GNB 위 도구 단추: 흐린 글자, hover는 진한 글자 + 한 단계 다른 바탕(J12: GNB가 참고 화면의 바탕 회색이라 흰 겹침 대신 토큰). */
 .shell__gnb .shell__iconbutton {
   color: var(--gnb-fg);
 }
@@ -137,7 +137,7 @@
 .shell__gnb .shell__iconbutton:hover,
 .shell__gnb .shell__iconbutton[aria-expanded='true'],
 .shell__gnb .shell__iconbutton[aria-pressed='true'] {
-  background: rgba(255, 255, 255, 0.1);
+  background: var(--surface-raised);
   color: var(--gnb-fg-active);
 }
 
@@ -150,11 +150,11 @@
   opacity: 0.6;
 }
 
-/* 연결 상태 배지: 짙은 바탕 위에서도 읽히게 배지 바탕을 GNB보다 한 단계 밝게. */
+/* 연결 상태 배지: GNB 바탕 위에서 칸으로 보이게 본문 면 색을 깐다. */
 .shell__gnbtools > .ds-badge {
   margin: 0 var(--space-1);
-  border-color: rgba(255, 255, 255, 0.16);
-  background: rgba(255, 255, 255, 0.06);
+  border-color: var(--border-hairline);
+  background: var(--surface-1);
   color: var(--gnb-fg-active);
 }
 
@@ -495,7 +495,7 @@
   outline-offset: -2px;
 }
 
-/* 지금 대메뉴: 바탕 없이 글자·아이콘만 메인 색(다크는 밝힌 #a3a6f8 — --accent). */
+/* 지금 대메뉴: 바탕 없이 글자·아이콘만 메인 색(라이트 #3d68c8, 다크 #8aacf3 — --accent). */
 .shell__lnbitem--active {
   color: var(--accent);
   font-weight: 600;
