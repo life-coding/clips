@@ -13,13 +13,15 @@ import (
 	"time"
 
 	"github.com/life-coding/clips/journal/go/store"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 )
 
 // Name은 StoreWriter 이름이다(store-writer.md Info.Name, D1 산출물 4).
 const Name = "clickhouse"
 
-// RejectNoCategory는 들어갈 테이블이 없는 레코드의 거절 이유다. 0이 아닌 module_id가 빌드 표에 없다(실행 중 등록한
-// 사용자 모듈 등). module_id 0(카테고리 없는 원문)은 거절하지 않고 원문 테이블 log_raw에 넣는다(F10).
+// RejectNoCategory는 들어갈 테이블이 없는 레코드의 거절 이유다. 0이 아닌 module_id가 빌드 표에도, 지금 판의 사용자
+// 모듈(Config.Modules)에도 없다 — 레코드를 만든 뒤 그 로그 유형이 빠졌다(되돌림·삭제). module_id 0(카테고리 없는 원문)은
+// 거절하지 않고 원문 테이블 log_raw에 넣는다(F10).
 // F9와 맞춘 규칙: PARTIAL + rejected (schema/ddl/clickhouse/README.md §4 끝, store-writer.md §5).
 const RejectNoCategory = "no_category"
 
@@ -52,6 +54,27 @@ type Config struct {
 	Timeout   time.Duration
 	// ObserveInsert는 insert 하나의 시간을 받는다(지표 store_insert p99). nil이면 쓰지 않는다.
 	ObserveInsert func(time.Duration)
+	// Modules는 빌드 표에 없는 module_id(실행 중 등록한 사용자 로그 유형, module_id 10억 이상)의 모양이다. nil이면 그런
+	// 레코드는 RejectNoCategory로 거절한다.
+	Modules ModuleSource
+}
+
+// ModuleShape는 모듈 하나의 저장 모양이다: 카테고리(들어갈 테이블)와 칸 표(장비 고유 필드의 Map 이름·비교 키).
+type ModuleShape struct {
+	Key      string
+	Category string
+	Columns  []schemagen.Column
+}
+
+// ModuleSource는 지금 판의 사용자 모듈을 알려 준다. 여러 고루틴이 함께 불러도 안전해야 한다(파싱 쪽이 판을 바꾼다).
+//
+// writer는 배치마다 Generation을 한 번 묻고, 값이 바뀌었을 때만 만든 모양을 버린다. 그래서 Module은 모듈마다 판마다
+// 한 번만 불린다 — 레코드마다 부르지 않는다(데이터 경로 규칙: 이벤트마다 할당하지 않는다).
+type ModuleSource interface {
+	// Generation은 모듈 표가 바뀔 수 있을 때마다 달라지는 값이다(설정 리비전).
+	Generation() uint64
+	// Module은 id의 모양이다. 없으면 false.
+	Module(id uint32) (ModuleShape, bool)
 }
 
 // LoadConfig는 설정 맵에서 Config를 읽는다. URL이 없으면 ok=false(저장 비활성)다.
@@ -99,6 +122,9 @@ type Writer struct {
 	client  *http.Client
 	tables  map[string]*table
 	layouts map[uint32]*moduleLayout
+	// dynamic은 Config.Modules에서 만든 사용자 모듈 모양이다(nil 값 = 그 판에 없다). dynGen 판의 것이다.
+	dynamic map[uint32]*moduleLayout
+	dynGen  uint64
 
 	bodies     map[*table][]byte // 테이블별 RowBinary 버퍼(재사용)
 	counts     map[*table]int
@@ -135,6 +161,7 @@ func New(cfg Config) (*Writer, error) {
 		client:   &http.Client{Timeout: cfg.Timeout},
 		tables:   tables,
 		layouts:  layouts,
+		dynamic:  map[uint32]*moduleLayout{},
 		bodies:   map[*table][]byte{},
 		counts:   map[*table]int{},
 		firstOff: map[*table]uint64{},
@@ -192,6 +219,7 @@ func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.Wri
 	for t := range w.bodies {
 		w.bodies[t], w.counts[t] = w.bodies[t][:0], 0
 	}
+	w.syncModules()
 	var rejected []store.RejectedRecord
 	written := 0
 	stream := []byte(batch.Stream) // 배치마다 한 번. 줄마다 변환하지 않는다
@@ -202,6 +230,10 @@ func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.Wri
 			continue
 		}
 		l, ok := w.layouts[rec.ModuleID]
+		if !ok {
+			l = w.userLayout(rec.ModuleID)
+			ok = l != nil
+		}
 		if !ok {
 			rejected = append(rejected, store.RejectedRecord{Offset: rec.Offset, Reason: RejectNoCategory})
 			continue
@@ -229,6 +261,42 @@ func (w *Writer) Write(ctx context.Context, batch *store.RecordBatch) (store.Wri
 		res.Status = store.WritePartial
 	}
 	return res, nil
+}
+
+// syncModules는 판이 바뀌었으면 만든 사용자 모듈 모양을 버린다. 배치마다 한 번 부른다.
+func (w *Writer) syncModules() {
+	if w.cfg.Modules == nil {
+		return
+	}
+	if g := w.cfg.Modules.Generation(); g != w.dynGen {
+		clear(w.dynamic)
+		w.dynGen = g
+	}
+}
+
+// userLayout은 빌드 표에 없는 모듈의 저장 정보다. 지금 판(dynGen)에서 처음 볼 때 한 번 만든다. 없으면 nil.
+//
+// 모양은 레코드를 쓸 때의 판에서 온다(레코드를 만든 판이 아니다). field_id는 server 대장이 버전 사이에 유지하므로(H11)
+// 같은 칸은 같은 이름으로 들어간다. 새 판에서 빠진 칸의 값은 Map에 넣지 못하고 원문(raw)에만 남는다.
+func (w *Writer) userLayout(id uint32) *moduleLayout {
+	if w.cfg.Modules == nil {
+		return nil
+	}
+	if l, seen := w.dynamic[id]; seen {
+		return l
+	}
+	var l *moduleLayout
+	if shape, ok := w.cfg.Modules.Module(id); ok {
+		// 원문 테이블은 카테고리 없는 레코드만 받는다. 사용자 모듈이 그 이름을 가질 수 없지만 입력 판을 믿지 않는다.
+		if t, ok := w.tables[shape.Category]; ok && shape.Category != RawCategory {
+			built, err := newModuleLayout(t, shape.Key, shape.Columns)
+			if err == nil {
+				l = built
+			}
+		}
+	}
+	w.dynamic[id] = l
+	return l
 }
 
 // Flush는 들고 있는 것이 없으므로 지금까지의 지속 위치를 돌려준다.

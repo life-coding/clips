@@ -129,7 +129,8 @@ func TestWriteIdempotentAndRejectsNoCategory(t *testing.T) {
 	w := resetTestDatabase(t, repoRoot(t))
 	ctx := context.Background()
 
-	b := batchOf(0, record(0, 2101), record(1, 0 /* 파싱 실패 */), record(2, 2101))
+	// module_id 0(카테고리 없는 원문)은 F10부터 log_raw로 간다. 거절은 빌드 표에도 사용자 모듈에도 없는 module_id다.
+	b := batchOf(0, record(0, 2101), record(1, 999_999 /* 모르는 모듈 */), record(2, 2101))
 	res, err := w.Write(ctx, b)
 	if err != nil {
 		t.Fatal(err)
@@ -167,5 +168,50 @@ func TestWriteIdempotentAndRejectsNoCategory(t *testing.T) {
 	want := "allow\t::ffff:192.0.2.25\t55118\t152\t1\t336ec3\t7\tnot-a-number\traw-0\t" + strconv.FormatInt(baseTimeUS, 10)
 	if row != want {
 		t.Fatalf("행 값\n got: %q\nwant: %q", row, want)
+	}
+}
+
+// TestWriteUserModuleRecord: 실행 중 등록한 사용자 모듈(module_id 10억 이상)의 레코드가 그 카테고리 테이블에 들어가고,
+// 장비 고유 칸이 질의 이름으로 Map에 들어간다(H12). 판에서 빠진 모듈은 거절한다.
+func TestWriteUserModuleRecord(t *testing.T) {
+	const id, base = 1_000_000_001, 1_000_001_000
+	src := &fakeModules{gen: 1, modules: map[uint32]ModuleShape{
+		id: {Key: "user_1000000001", Category: "traffic", Columns: userColumns(base)},
+	}}
+	if _, err := resetTestDatabase(t, repoRoot(t)).Write(context.Background(), &store.RecordBatch{Stream: "x"}); err != nil {
+		t.Fatal(err)
+	}
+	cfg := itConfig()
+	cfg.Modules = src
+	w, err := New(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	rec := func(off uint64) store.StoredRecord {
+		return store.StoredRecord{Offset: off, EventTimeMicros: baseTimeUS, RecvTimeMicros: baseTimeUS, DeviceType: 1000,
+			ModuleID: id, SchemaVersion: 1, Raw: []byte("user-" + strconv.FormatUint(off, 10)),
+			Fields: []store.Field{
+				{ID: 11, Type: store.FieldIP, IP: []byte{192, 0, 2, 7}},                   // src_ip(공통 필드로 옮긴 값)
+				{ID: base + 1, Type: store.FieldString, Str: []byte("GW-01")},             // syslog.hostname
+				{ID: base + 501, Type: store.FieldString, Str: []byte("not-used-as-raw")}, // raw 칸
+			}}
+	}
+	res, err := w.Write(ctx, batchOf(0, rec(0), rec(1)))
+	if err != nil || res.Status != store.WriteOK || res.Written != 2 {
+		t.Fatalf("사용자 모듈 쓰기: %+v %v", res, err)
+	}
+	row := w.query(t, "SELECT module_id, toString(src_ip), dev_str['syslog.hostname'], dev_str_key['syslog.hostname'], "+
+		"dev_raw['syslog.hostname'] FROM log_traffic WHERE journal_offset = 0 FORMAT TSV")
+	if want := "1000000001\t::ffff:192.0.2.7\tGW-01\tgw-01\tnot-used-as-raw"; row != want {
+		t.Fatalf("행 값\n got: %q\nwant: %q", row, want)
+	}
+
+	// 로그 유형을 되돌려 판에서 빠지면 그 모듈의 남은 레코드는 거절한다(들어갈 칸 표가 없다).
+	src.gen = 2
+	delete(src.modules, id)
+	res, err = w.Write(ctx, batchOf(2, rec(2)))
+	if err != nil || res.Status != store.WritePartial || len(res.Rejected) != 1 || res.Rejected[0].Reason != RejectNoCategory {
+		t.Fatalf("빠진 모듈은 거절: %+v %v", res, err)
 	}
 }

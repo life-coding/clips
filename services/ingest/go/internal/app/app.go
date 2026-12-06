@@ -23,6 +23,7 @@ import (
 
 	journal "github.com/life-coding/clips/journal/go"
 	"github.com/life-coding/clips/journal/go/store"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/clickhouse"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
@@ -307,6 +308,7 @@ func (a *App) startStore() error {
 		return err
 	}
 	chCfg.ObserveInsert = a.registry.Store.Observe
+	chCfg.Modules = liveModules{a.active}
 	w, err := clickhouse.New(chCfg)
 	if err != nil {
 		return err
@@ -463,4 +465,25 @@ func (a *App) journalMetrics() (*metrics.JournalStream, []metrics.ConsumerLag) {
 		})
 	}
 	return stream, out
+}
+
+// liveModules는 저장 소비자에게 지금 판의 사용자 모듈을 알려 준다(clickhouse.ModuleSource). 사용자 로그 유형은 실행 중에
+// 등록되므로 빌드 표에 없다 — 이것이 없으면 그 레코드는 테이블을 못 찾아 거절된다(H12).
+type liveModules struct{ active *live.Active }
+
+func (m liveModules) Generation() uint64 { return m.active.Load().Revision }
+
+func (m liveModules) Module(id uint32) (clickhouse.ModuleShape, bool) {
+	// 판 하나의 모듈 수는 콘텐츠 + 사용자 묶음(상한 있음)이라 훑어도 된다. 모듈마다 판마다 한 번만 불린다.
+	for _, mod := range m.active.Load().Catalog.Modules {
+		if mod.ID != id {
+			continue
+		}
+		cols := make([]schemagen.Column, len(mod.Columns))
+		for i := range mod.Columns {
+			cols[i] = mod.Columns[i].Column
+		}
+		return clickhouse.ModuleShape{Key: mod.Key, Category: string(mod.Category), Columns: cols}, true
+	}
+	return clickhouse.ModuleShape{}, false
 }
