@@ -47,6 +47,7 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
     00000000000000131072.seg
     00000000000000131072.idx
   head                            ← writer가 공개하는 기록 완료 위치
+  generation                      ← 스트림의 세대 ID. 스트림을 만들 때 한 번 쓴다 (§8.1)
   consumers/
     store.offset
     archive.offset
@@ -76,6 +77,7 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
 | 이동 대상 | **sealed 세그먼트만** 옮긴다. 쓰고 있는 세그먼트는 옮기지 않는다 |
 | 열어 둔 파일 | reader는 읽던 세그먼트가 사라지면(`ENOENT`) 같은 `base_offset`을 다른 위치에서 다시 찾는다 |
 | `head`, `consumers/` | 항상 `<primary>`에만 둔다 |
+| `generation` | **`<primary>`와 `<spill>` 둘 다**에 같은 내용으로 둔다(§8.1). tmpfs인 `<primary>`가 재부팅으로 비어도 디스크의 세그먼트와 세대가 함께 남게 한다 |
 
 ---
 
@@ -352,6 +354,33 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
 | 읽기 한도 | `offset < head.next_offset`인 레코드만 소비자에게 전달한다. `data_end` 뒤는 읽지 않는다 |
 | CRC 불일치 | 직전에 읽은 값을 유지하고 다음 polling에서 다시 읽는다(rename 중 경쟁은 없지만 방어적으로 둔다) |
 
+### 8.1 `generation` 파일 — 스트림의 세대 ID (작업 C7)
+
+**왜:** offset은 스트림 안에서만 유일하다. Journal을 지우고(재설치·디스크 교체·시험) 다시 만들면 offset이 0부터 다시 시작하는데,
+저장소에는 옛 Journal의 레코드가 같은 offset으로 남아 있다. 멱등 키가 `(stream, offset)`뿐이면 저장소는 새 레코드를 "이미 넣음"으로 보고
+**조용히 버린다**(C7, B4에서 실제로 겪음). 세대 ID는 "이 offset이 어느 Journal의 offset인가"를 정한다 — 멱등 키는
+`(stream, generation, offset)`이다(§9, spec/interfaces/store-writer.md §4).
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLGEN1` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | – | 예약(0) |
+| 12 | 16 | `u8[16]` | `generation_id` | 무작위 128비트(암호학적 난수). 텍스트 표기는 **소문자 16진수 32자**(바이트 순서 그대로) |
+| 28 | 4 | `u32` | `crc32c` | off 0~27에 대한 CRC |
+
+크기 32B 고정. 위치: `<root>/<stream>/generation`(performance 모드는 `<primary>`와 `<spill>` 둘 다, §2.1).
+
+| 항목 | 규칙 |
+|---|---|
+| 만들기 | writer가 스트림을 열 때 `generation`이 없으면 새 ID로 만든다. `generation.tmp`에 쓰고 `fdatasync` → `rename` → 디렉터리 `fsync`. 세그먼트를 쓰기 **전에** 끝낸다 |
+| 바꾸지 않는다 | 한 번 쓴 뒤로는 고치지 않는다. 세그먼트 삭제·보관·복구·소비자 offset 조정으로 바뀌지 않는다 |
+| 없거나 깨졌을 때 | `magic`·`format_version`·`crc32c` 중 하나라도 맞지 않거나 파일이 없으면 writer는 **새 세대를 만들고** 경고를 남긴다(세그먼트가 남아 있어도). 이렇게 틀리면 같은 레코드가 저장소에 두 번 들어갈 수는 있어도(새 세대로 다시 소비) **빠지지는 않는다** — 빠짐보다 중복이 낫다(중복은 저장소가 지표로 센다) |
+| 두 위치가 다를 때 (performance) | `<primary>`에만 있으면 `<spill>`에 복사하고, `<spill>`에만 있으면 `<primary>`에 복사한다. 둘 다 있는데 다르면 **`<spill>`(디스크)의 값**을 쓰고 `<primary>`를 그것으로 바꾼 뒤 경고한다 |
+| 옛 Journal | 이 파일이 생기기 전에 만든 Journal(세그먼트는 있고 `generation`은 없음)도 위 "없을 때" 규칙으로 새 세대를 받는다. 저장소의 이행 규칙은 store-writer.md §4.7이 정한다 |
+| reader·런너 | 소비를 시작할 때 한 번 읽어 배치마다 저장소에 넘긴다(store-writer.md `RecordBatch.generation`). 파일이 없거나 깨졌으면 **소비를 시작하지 않는다**(writer가 만들기 전이다. 다시 시도한다) — 세대를 모르는 채로 저장하지 않는다 |
+| 운영 도구 | `journal-cli`는 세대를 보여 준다. 세대를 바꾸는 명령은 두지 않는다 |
+
 ---
 
 ## 9. 소비자 offset 파일 (`consumers/<name>.offset`)
@@ -375,7 +404,7 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
 |---|---|
 | 커밋 방법 | `<name>.offset.tmp`에 쓰고 `fdatasync` → `rename`. 디렉터리 `fsync`까지 하면 더 안전하다 |
 | 전달 보장 | **최소 1회.** 처리 후 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다 |
-| 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 `(stream, record offset)`이다 (spec/interfaces/store-writer.md) |
+| 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 **`(stream, generation, record offset)`**이다 (§8.1, spec/interfaces/store-writer.md §4). 소비자 offset 파일은 Journal과 함께 지워지므로 세대를 따로 적지 않는다 |
 | 파일이 없을 때 | 새 소비자다. 시작 위치는 소비자 설정으로 정한다(`earliest` 또는 `latest`). 기본값은 streams.md의 소비자 표를 따른다 |
 | 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제로 건너뛴 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다 |
 | `last_event_time_us` | 소비자 지연(lag)을 시간으로 보여주기 위한 정보값이다. 판단 기준은 offset이다 |
@@ -392,6 +421,9 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
   CRC 알고리즘 변경, 기존 magic 변경.
 - `format_version`이 모르는 값이면 reader는 **읽기를 거부**한다. 하위 호환을 추측하지 않는다.
 - 변경이 필요하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+- 변경 기록:
+  - **C7 (2026-12-07):** 스트림 디렉터리에 `generation` 파일(§8.1)을 더했다. 기존 파일(세그먼트·`.idx`·`head`·소비자 offset)의 바이트는 바뀌지 않는다.
+    이 파일을 모르는 옛 reader도 세그먼트를 그대로 읽는다. 멱등 키에 세대를 더했다(§9, store-writer.md §4)
 
 ## 11. 미결정
 
