@@ -1,10 +1,8 @@
 package verify
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"testing"
 
@@ -83,7 +81,10 @@ func TestOpsMetricsProcessDistinction(t *testing.T) {
 	}
 }
 
-// TestIngestListenerManagementContract는 server가 위임할 ingest 내부 리스너 API가 있는지 본다 (작업 S4).
+// TestIngestListenerManagementContract는 ingest 내부 리스너 경로가 **조회만** 남았는지 본다 (작업 S4, S5에서 바뀜).
+//
+// S5부터 리스너는 server가 PostgreSQL에 저장하고 설정 스냅샷으로만 ingest에 전달한다(docs/spec/ingest-config.md §4.5).
+// 내부 경로에 추가·삭제가 남아 있으면 스냅샷 밖에서 리스너가 바뀌어 단일 기준이 깨진다.
 func TestIngestListenerManagementContract(t *testing.T) {
 	model := buildDoc(t, "ops-metrics.yaml")
 	if model == nil {
@@ -96,10 +97,8 @@ func TestIngestListenerManagementContract(t *testing.T) {
 		t.Fatal("/internal/listeners 또는 /internal/listeners/{listenerId}가 없다")
 	}
 	ops := map[string]*v3.Operation{
-		"GET /internal/listeners":                 list.Get,
-		"POST /internal/listeners":                list.Post,
-		"GET /internal/listeners/{listenerId}":    one.Get,
-		"DELETE /internal/listeners/{listenerId}": one.Delete,
+		"GET /internal/listeners":              list.Get,
+		"GET /internal/listeners/{listenerId}": one.Get,
 	}
 	for name, op := range ops {
 		if op == nil {
@@ -113,18 +112,18 @@ func TestIngestListenerManagementContract(t *testing.T) {
 			t.Errorf("%s의 server가 루프백이 아니다", name)
 		}
 	}
-	if list.Post != nil {
-		for _, code := range []string{"201", "400", "409", "413", "422"} {
-			if list.Post.Responses.Codes.GetOrZero(code) == nil {
-				t.Errorf("POST /internal/listeners에 %s 응답이 없다", code)
-			}
+	for name, op := range map[string]*v3.Operation{
+		"POST /internal/listeners":                list.Post,
+		"PUT /internal/listeners":                 list.Put,
+		"DELETE /internal/listeners/{listenerId}": one.Delete,
+		"PUT /internal/listeners/{listenerId}":    one.Put,
+	} {
+		if op != nil {
+			t.Errorf("%s가 있다. S5부터 내부 리스너 경로는 조회만이다 (리스너는 설정 스냅샷으로만 바뀐다)", name)
 		}
 	}
-	if one.Delete != nil && one.Delete.Responses.Codes.GetOrZero("204") == nil {
-		t.Error("DELETE /internal/listeners/{listenerId}에 204가 없다 (멱등)")
-	}
 
-	// H6: 기동 직후 첫 수집 전에는 단건 조회도 503이다. 404로 답하면 있는 리스너를 없다고 말한다.
+	// H6: server가 저장소를 읽지 못하면 단건 조회도 503이다. 404로 답하면 있는 리스너를 없다고 말한다.
 	pub := paths.GetOrZero("/api/v1/ops/listeners/{listenerId}")
 	if pub == nil || pub.Get == nil {
 		t.Fatal("GET /api/v1/ops/listeners/{listenerId}가 없다")
@@ -134,11 +133,12 @@ func TestIngestListenerManagementContract(t *testing.T) {
 	}
 }
 
-// TestListenerSpecCarriesDeviceType는 API로 여는 리스너가 파서를 고를 값을 받는지 본다 (D2 착수 중 발견, S4 보완).
+// TestListenerSpecIsDeviceNeutral은 리스너가 장비 유형·포맷 버전을 갖지 않는지 본다 (S4의 반대, S5 IC-R1).
 //
-// ingest는 리스너의 장비 종류로 파서를 고른다. 본문에 그 칸이 없으면 엔진에 장비별 기본값을 넣어야 해서
-// 장비 중립성(ADR-0009)이 깨진다. 응답 `Listener`는 닫힌 잎이라 칸이 `ListenerSpec`(allOf 가지)에 있어야 돌려줄 수 있다.
-func TestListenerSpecCarriesDeviceType(t *testing.T) {
+// S4는 리스너의 장비 종류로 파서를 골랐다. 장비들이 514 하나로 섞어 보내면 한쪽이 전부 파싱에 실패한다
+// (docs/spec/ingest-config.md §5 차이 1·8). 파서는 장비가 고른다. 응답 `Listener`는 닫힌 잎이라 칸이 `ListenerSpec`에
+// 없으면 응답에도 담을 수 없다 — 그래서 `ListenerSpec`만 보면 된다.
+func TestListenerSpecIsDeviceNeutral(t *testing.T) {
 	model := buildDoc(t, "ops-metrics.yaml")
 	if model == nil {
 		return
@@ -149,48 +149,18 @@ func TestListenerSpecCarriesDeviceType(t *testing.T) {
 		t.Fatal("ListenerSpec 스키마가 없다")
 	}
 	for _, f := range []string{"device_type", "format_version"} {
-		if !hasProperty(spec, f) {
-			t.Errorf("ListenerSpec에 %s가 없다", f)
+		if hasProperty(spec, f) {
+			t.Errorf("ListenerSpec에 %s가 있다. 리스너는 포트·프로토콜만 가진다 (IC-R1)", f)
 		}
-		// 추가만 허용한다: S4 이전 본문도 스키마를 통과해야 한다. 없을 때의 거절은 ingest의 422다.
-		if contains(spec.Schema().Required, f) {
-			t.Errorf("ListenerSpec.%s가 required다. 선택이어야 한다", f)
-		}
-		if !hasProperty(schemas.GetOrZero("Listener"), f) {
-			t.Errorf("Listener가 %s를 담을 수 없다 (allOf로 ListenerSpec을 써야 한다)", f)
+		if hasProperty(schemas.GetOrZero("Listener"), f) {
+			t.Errorf("Listener에 %s가 있다 (IC-R1)", f)
 		}
 	}
-
-	// 사전의 모든 이름이 칸의 패턴을 통과해야 한다. 아니면 그 장비 종류의 리스너는 API로 열 수 없다.
-	dt := spec.Schema().Properties.GetOrZero("device_type")
-	if dt == nil || dt.Schema() == nil || dt.Schema().Pattern == "" {
-		t.Fatal("ListenerSpec.device_type에 pattern이 없다 (적대적 입력의 길이·문자를 묶는다)")
+	// 옛 본문을 거절하지 않으려면 ListenerSpec이 열린 가지여야 한다(호환 방침).
+	if ap := spec.Schema().AdditionalProperties; ap != nil && ap.IsB() && !ap.B {
+		t.Error("ListenerSpec이 additionalProperties: false다. S4 본문(device_type 포함)을 무시하지 못하고 거절한다")
 	}
-	pat := regexp.MustCompile(dt.Schema().Pattern)
-	data, err := os.ReadFile(filepath.Join(specRoot(), "..", "schema", "dictionaries", "device-type.json"))
-	if err != nil {
-		t.Fatalf("장비 종류 사전을 읽을 수 없다: %v", err)
-	}
-	var dict struct {
-		DeviceTypes []struct {
-			Name string `json:"name"`
-		} `json:"device_types"`
-	}
-	if err := json.Unmarshal(data, &dict); err != nil {
-		t.Fatalf("장비 종류 사전 해석: %v", err)
-	}
-	if len(dict.DeviceTypes) == 0 {
-		t.Fatal("장비 종류 사전이 비었다")
-	}
-	for _, d := range dict.DeviceTypes {
-		if !pat.MatchString(d.Name) {
-			t.Errorf("사전 이름 %q가 device_type pattern %s를 통과하지 못한다", d.Name, pat)
-		}
-	}
-
-	// 없거나 모르는 장비 종류의 응답이 정해져 있어야 D·E가 같은 코드를 낸다.
-	post := model.Model.Paths.PathItems.GetOrZero("/internal/listeners")
-	if post == nil || post.Post == nil || !strings.Contains(post.Post.Description, "`device_type`이 없다") {
-		t.Error("POST /internal/listeners 설명에 device_type 없음·모름의 422 규칙이 없다")
+	if !strings.Contains(model.Model.Info.Description, "S5 리스너 변경과 호환 방침") {
+		t.Error("ops-metrics.yaml info에 S5 리스너 변경의 호환 방침이 없다")
 	}
 }

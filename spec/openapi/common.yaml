@@ -5,6 +5,8 @@
 #   spec/openapi/ops-metrics.yaml
 #   spec/openapi/ingest.yaml
 #   spec/openapi/log-onboarding.yaml
+#   spec/openapi/device-registry.yaml (S5)
+#   spec/openapi/ingest-config.yaml (S5)
 #
 # 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
 openapi: 3.1.0
@@ -56,7 +58,24 @@ info:
     | `urn:problem:data.query.engine-unavailable` | 503 | 요청한 엔진이 등록되지 않았거나 응답하지 않는다 |
     | `urn:problem:data.ops.listener-port-in-use` | 409 | 그 포트에 이미 리스너가 있다 |
     | `urn:problem:data.ops.loadgen-unavailable` | 503 | 부하 생성기(loggen)에 닿을 수 없다 |
-    | `urn:problem:data.ingest.listener-rejected` | 422 | ingest가 리스너를 열 수 없다 — 권한, 바인드 주소, 지원하지 않는 프로토콜, 리스너 수 상한, 없거나 모르는 장비 종류(`device_type`)·고를 수 없는 파서 (S4, ops-metrics.yaml `/internal/listeners`) |
+    | `urn:problem:data.ingest.listener-rejected` | 422 | 리스너를 저장·열 수 없다 — 리스너 수 상한(32), `tls`인데 `tls_profile` 없음 (S5, ops-metrics.yaml `/api/v1/ops/listeners`). S4의 "장비 종류(`device_type`) 없음·모름" 사유는 S5에서 없어졌다(리스너가 장비 유형을 갖지 않는다) |
+    | `urn:problem:data.ops.test-logs-busy` | 409 | 그 리스너의 테스트 로그가 아직 보내지는 중이다 (S5) |
+    | `urn:problem:data.ops.test-logs-rejected` | 422 | 테스트 로그를 보낼 수 없다 — 리스너가 꺼졌거나 열리지 않았다, `tls`·`http` 리스너, 모르는 장비 유형 (S5) |
+    | `urn:problem:device.registry.name-conflict` | 409 | 같은 이름의 장비가 테넌트 안에 있다 (S5, device-registry.yaml) |
+    | `urn:problem:device.registry.key-conflict` | 409 | 식별 키(IP·호스트 이름·헤더 장비 ID)를 다른 장비가 가졌다. `errors[]`에 위치와 가진 장비 |
+    | `urn:problem:device.registry.too-many-keys` | 422 | 식별 키 + 허용 출발지가 장비당 32개를 넘는다 |
+    | `urn:problem:device.registry.ident-mode-incomplete` | 422 | 식별 방법에 필요한 키·허용 출발지가 없다 (IC-N5) |
+    | `urn:problem:device.registry.unknown-reference` | 422 | 없는 장비 유형·로그 유형·사이트, 모르는 시간대. `errors[].field`에 칸 |
+    | `urn:problem:device.registry.limit-exceeded` | 422 | 장비 수(10,000) 또는 장비당 활성 토큰(2) 상한 |
+    | `urn:problem:device.registry.deleted` | 409 | 삭제된 장비는 고치거나 토큰을 발급할 수 없다 |
+    | `urn:problem:data.ingest.device-type-name-conflict` | 409 | 같은 이름의 장비 유형이 있다(대소문자 무시, `-`=`_`) (S5) |
+    | `urn:problem:data.ingest.device-type-builtin` | 409 | 내장 장비 유형(1~999)은 고치거나 폐기할 수 없다 |
+    | `urn:problem:data.ingest.device-type-retired` | 409 | 폐기된 장비 유형은 고칠 수 없다 |
+    | `urn:problem:data.ingest.device-type-in-use` | 409 | 삭제되지 않은 장비가 쓰는 장비 유형은 폐기할 수 없다 |
+    | `urn:problem:data.ingest.device-type-rejected` | 422 | 없는 기본 로그 유형, 사용자 정의 상한(1,000) |
+    | `urn:problem:data.ingest.reprocess-not-ready` | 409 | 재처리할 수 없다 — 로그 유형을 아직 적용하지 않았다(또는 그 ingest가 그 리비전을 아직 적용하지 않았다) (S5, IC-R18) |
+    | `urn:problem:data.ingest.reprocess-busy` | 409 | 그 후보의 재처리가 도는 중이다 |
+    | `urn:problem:data.ingest.reprocess-done` | 409 | 그 후보는 이미 재처리했다(후보당 한 번) |
     | `urn:problem:data.ingest.payload-too-large` | 413 | 수집 요청이 크기·줄 수 상한을 넘었다 (ingest.yaml) |
     | `urn:problem:data.ingest.unsupported-media-type` | 415 | 수집 본문의 `Content-Type`·`Content-Encoding`을 받지 않는다 |
     | `urn:problem:data.ingest.backpressure` | 503 | 수집 경로가 지금 받을 수 없다 (Journal 공간 부족 등). `Retry-After`를 함께 준다 |
@@ -89,8 +108,12 @@ info:
 
     # 5. 인증
 
-    인증 스킴은 **선언만** 한다. 실제 구현은 단계 2 platform 흐름이다 (F4 범위 밖).
+    사용자 인증 스킴(`sessionCookie`·`bearerAuth` 등)은 **선언만** 한다. 실제 구현은 단계 2 platform 흐름이다 (F4 범위 밖).
+    예외: HTTP 수집의 **장비별 토큰**(`deviceToken`)은 S5부터 필수이고 ingest가 구현한다(ingest.yaml, IC-R17).
     `/internal/...` 경로는 외부에 노출하지 않으며 mTLS 또는 Unix socket으로 보호한다 (ADR-0008).
+
+    연산의 `x-permission`은 그 연산이 요구할 권한 문자열(ADR-0003 `<도메인>:<리소스>:<동작>`)의 **제안**이다.
+    권한 모델이 확정되면 이 값을 고친다. 권한이 없으면 `403 common.forbidden`이다.
 
     # 6. 수집 실패와 0의 구분
 
@@ -411,6 +434,14 @@ components:
       type: apiKey
       in: header
       name: X-Api-Key
+    deviceToken:
+      description: |
+        HTTP 수집의 **장비별 토큰**(S5, IC-R17). `Authorization: Bearer <토큰>`. 토큰은 장비 대장이 발급하고
+        (device-registry.yaml `POST /api/v1/devices/{deviceId}/tokens`) 원문은 발급 응답에만 있다. 토큰이 장비를 정하고
+        장비 등록이 테넌트·사이트를 정한다. JWT가 아니라 불투명 문자열(base64url 43자)이다.
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
     mutualTLS:
       description: |
         클라이언트 인증서(mTLS). 장비·Edge가 수집 API(ingest.yaml)에 붙을 때 쓴다.

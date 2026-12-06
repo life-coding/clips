@@ -16,8 +16,22 @@ info:
     - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다.
     - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다. 지표 필드 추가는 추가이므로
       허용하고, 이름·단위·의미 변경은 금지한다 (ADR-0008).
-    - 리스너 추가·중지와 부하 생성 제어는 **PoC 범위의 운영 보조**다. 단계 2에서 수신 설정
-      화면과 합쳐지면 경로가 바뀔 수 있다. `tags`의 `poc`로 구분한다.
+    - 부하 생성 제어는 **PoC 범위의 운영 보조**다. `tags`의 `poc`로 구분한다.
+    - 리스너 관리는 S5부터 **제품 기능**이다(docs/spec/ingest-config.md IC-R1·R2). server가 PostgreSQL에 저장하고
+      설정 스냅샷(ingest-config.yaml)으로 ingest에 전달한다. 그래서 `poc` 태그를 뗐다.
+
+    # S5 리스너 변경과 호환 방침
+
+    | 바뀐 것 | 호환 |
+    |---|---|
+    | `ListenerSpec`에서 `device_type`·`format_version`을 뺐다(IC-R1: 리스너는 포트·프로토콜만) | 요청에 두 칸이 있어도 **거절하지 않고 무시한다**(`ListenerSpec`은 열린 가지다). 응답 `Listener`에는 더 담지 않는다. 파서는 장비 → 장비 유형 → 기본 순으로 고른다(device-registry.yaml) |
+    | API로 만든 리스너를 **저장한다**(전에는 "v0는 저장하지 않는다") | 경로·본문 모양은 그대로. `201`의 `status`가 `listening` 대신 `pending`일 수 있다(아래) |
+    | `POST /internal/listeners`·`DELETE /internal/listeners/{listenerId}`를 없앴다. 내부 경로는 **조회만** | server는 더 위임하지 않는다. ingest는 스냅샷으로만 리스너를 연다 |
+    | `PUT /api/v1/ops/listeners/{listenerId}`(수정·중지)를 더했다 | 추가 |
+    | `instance` 질의 인자는 리스너를 **고르는 데** 쓰지 않는다 | 받아도 무시한다. 어느 ingest가 열지는 본문 `target_instance`가 정한다 |
+
+    필드 제거는 README §2의 "추가만" 규칙의 예외다. 사용자 결정(ingest-config.md §6.2 기본 구조)을 따르며, 이 칸을 쓰던 곳은
+    ingest-go(D4가 고친다)·콘솔 목(J11이 고친다)뿐이다.
 
     # 수집 구조
 
@@ -30,7 +44,8 @@ info:
                         GET /api/v1/ops/pipeline          현재 스냅샷
                         GET /api/v1/ops/pipeline/stream   SSE, 1초 주기
                         GET /api/v1/ops/listeners         수신 리스너 목록·상태
-                        POST/DELETE /api/v1/ops/listeners 추가·중지 → ingest의 /internal/listeners로 위임
+                        POST/PUT/DELETE /api/v1/ops/listeners  추가·수정·삭제 → PostgreSQL 저장 → 설정 스냅샷으로 ingest에 전달
+                        POST /api/v1/ops/listeners/{id}/test-logs  테스트 로그(그 리스너로만)
                         GET /api/v1/ops/loadgen           부하 생성 상태
                         PUT /api/v1/ops/loadgen           시작·정지·EPS 변경
                                         │
@@ -121,7 +136,7 @@ info:
 
     | 묶음 | 이 명세의 자리 |
     |---|---|
-    | 수신 | `ingest` (리스너별 건수·바이트, 장비·모듈별 분포, 미등록 격리, UDP drop) |
+    | 수신 | `ingest` (리스너별 건수·바이트, 장비·장비 유형·모듈별 분포, 미등록 출발지, 처음 보는 로그 종류·격리 보관, UDP drop) |
     | 처리율 | `stages[]` (`recv`, `parse`, `journal_append`, `store_insert`의 EPS·MB/s) |
     | 적체 | `consumers[]` (소비자별 lag: 레코드 수와 시간) |
     | 자원 | `resources[]` (RSS, Java heap, GC 멈춤 p99, off-heap) |
@@ -165,6 +180,11 @@ paths:
         | 모르는 값 | 0으로 채우지 않고 `null`로 둔다 |
 
         구현은 각 흐름(C, D, E, F, G)이 자기 프로세스에서 한다.
+
+        **큰 표는 요청할 때만 담는다(S5, IC-R11).** 장비별 수신(최대 10,000행), 미등록 출발지(최대 65,536행),
+        처음 보는 로그 종류 후보(최대 1,000행)는 1초마다 보내기엔 크다. 기본 응답에는 개수·상한·버린 수만 담고,
+        표 자체는 `include`로 고른 것만 담는다. server 권고 주기: 기본 지표 1초, `include=devices` 5초,
+        `include=unregistered,candidates` 10초. 표에 없는 항목은 "모른다"가 아니라 "이 응답에 담지 않았다"다.
       servers:
         - url: 'http://127.0.0.1:{port}'
           description: 데이터 경로 프로세스. 포트는 프로세스 설정값이다. 권고 기본값은 info.description "프로세스 구분과 지표 포트".
@@ -172,6 +192,22 @@ paths:
             port:
               default: '9101'
       security: []
+      parameters:
+        - name: include
+          in: query
+          required: false
+          description: |
+            함께 담을 큰 표(쉼표로 여럿). ingest만 뜻이 있고 다른 프로세스는 무시한다.
+            `devices` → `ingest.by_device[]`, `unregistered` → `ingest.unregistered.sources[]`,
+            `candidates` → `ingest.candidates.items[]`. 모르는 값은 무시한다.
+          style: form
+          explode: false
+          schema:
+            type: array
+            maxItems: 8
+            items:
+              type: string
+              enum: [devices, unregistered, candidates]
       responses:
         '200':
           description: 이 프로세스가 아는 지표
@@ -184,25 +220,23 @@ paths:
 
   /internal/listeners:
     get:
-      tags: [internal, poc]
+      tags: [internal]
       operationId: listIngestListeners
-      summary: ingest 프로세스가 연 리스너 목록 (ingest가 직접 노출, S4)
+      summary: ingest 프로세스가 지금 연 리스너 목록 (ingest가 직접 노출, 조회만)
       description: |
-        **ingest 프로세스**(D1·E1)가 `/internal/metrics`와 **같은 내부 포트**에서 연다. clips-server의
-        `/api/v1/ops/listeners*`가 이 경로로 **그대로 위임**한다 — server는 본문을 바꾸지 않고 `process`·`instance`만
-        채운다. 그래서 요청·응답 모양이 공개 API와 같다(`ListenerSpec`, `Listener`, `ListenerListResponse`).
+        **ingest 프로세스**(D·E)가 `/internal/metrics`와 **같은 내부 포트**에서 연다. server는 이 목록으로 리스너별 실제 상태
+        (`Listener.instances[]`)를 채운다.
 
         | 항목 | 규칙 |
         |---|---|
-        | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백(v0) 또는 mTLS·Unix socket (ADR-0008) |
+        | 노출 범위 | `/internal/metrics`와 같다. **외부 노출 금지**, 루프백 또는 mTLS·Unix socket (ADR-0008) |
         | 인증 | 전송 계층에서 한다. 이 경로에는 인증 스킴을 걸지 않는다 |
-        | 대상 | 설정 파일로 연 리스너와 이 API로 연 리스너 **모두** |
-        | 지속성 | **v0는 API로 연 리스너를 저장하지 않는다.** 프로세스를 다시 띄우면 설정 파일의 리스너만 돌아온다. 설정 파일을 고치지 않는다 |
-        | 동시성 | 추가·중지는 프로세스 안에서 한 번에 하나씩 처리한다(같은 포트를 두 요청이 동시에 열지 않게) |
-        | `X-Request-Id` | server가 받은 값을 그대로 전달한다. ingest 로그가 server 요청과 이어지게 한다 |
+        | 대상 | ingest가 **지금 적용한 설정**(설정 스냅샷, 또는 스냅샷이 없을 때 설정 파일의 첫 기동 씨앗)으로 연 리스너 |
+        | 조회만 (S5) | 추가·삭제 경로는 없다. 리스너는 server API가 PostgreSQL에 저장하고 설정 스냅샷(ingest-config.yaml)으로만 바뀐다 (ingest-config.md §4.5) |
+        | `X-Request-Id` | server가 받은 값을 그대로 전달한다 |
 
         목록의 `status`는 생략하거나 `ok`다(ingest 자신의 목록이므로 수집 실패가 없다).
-        `collected_at`은 응답을 만든 시각이다.
+        `collected_at`은 응답을 만든 시각이다. 행의 `instances[]`는 생략한다(이 프로세스 하나의 상태가 행 자체다).
       servers:
         - url: 'http://127.0.0.1:{port}'
           description: ingest 프로세스의 내부 포트(`/internal/metrics`와 같다).
@@ -221,62 +255,6 @@ paths:
                 $ref: '#/components/schemas/ListenerListResponse'
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
-    post:
-      tags: [internal, poc]
-      operationId: createIngestListener
-      summary: ingest에 리스너를 열어 추가한다 (S4)
-      description: |
-        **동기적으로 연다.** 소켓 바인드가 끝난 뒤에 `201`을 돌려주고, 그때 `status`는 `listening`이다.
-        열지 못하면 추가하지 않는다(목록에 `error` 상태로 남기지 않는다) — 실패한 요청이 프로세스에 흔적을
-        남기면 같은 요청을 다시 보낼 때 `409`가 된다.
-
-        | 경우 | 응답 |
-        |---|---|
-        | 본문이 `ListenerSpec`과 다르다 | `400 common.bad-request` |
-        | 이 프로세스에 같은 `protocol`·`port` 리스너가 이미 있다, 또는 OS가 "주소 사용 중"을 돌려준다 | `409 data.ops.listener-port-in-use` |
-        | 권한(특권 포트), 없는 바인드 주소, 이 구현이 지원하지 않는 프로토콜(예: TLS 미구현), 모르는 `tls_profile`, 리스너 수 상한 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
-        | `device_type`이 없다, 장비 종류 사전에 없는 이름이다, `device_type`·`format_version`에 맞는 파서를 하나로 고를 수 없다 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
-        | 본문 상한(64 KiB) 초과 | `413 common.payload-too-large` |
-
-        `id`는 ingest가 정한다. 이 프로세스 안에서 유일하며 권고 형식은 `<protocol>-<port>`(예: `udp-5514`)다.
-        `name`을 생략하면 `id`와 같게 둔다. 프로세스당 리스너 수 상한은 설정값이고 기본 32다
-        (`data.ingest.listeners.max`). 장비에서 오는 트래픽을 받는 소켓이므로 상한 없이 열지 않는다.
-      servers:
-        - url: 'http://127.0.0.1:{port}'
-          variables:
-            port:
-              default: '9101'
-      security: []
-      parameters:
-        - $ref: 'common.yaml#/components/parameters/RequestId'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/ListenerSpec'
-      responses:
-        '201':
-          description: 열었다
-          headers:
-            Location:
-              description: '`/internal/listeners/{listenerId}`'
-              schema:
-                type: string
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Listener'
-        '400':
-          $ref: 'common.yaml#/components/responses/BadRequest'
-        '409':
-          $ref: 'common.yaml#/components/responses/Conflict'
-        '413':
-          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
-        '422':
-          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
-        '500':
-          $ref: 'common.yaml#/components/responses/InternalError'
 
   /internal/listeners/{listenerId}:
     parameters:
@@ -287,9 +265,9 @@ paths:
           type: string
           pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
     get:
-      tags: [internal, poc]
+      tags: [internal]
       operationId: getIngestListener
-      summary: ingest 리스너 하나 (S4)
+      summary: ingest 리스너 하나 (조회만)
       servers:
         - url: 'http://127.0.0.1:{port}'
           variables:
@@ -307,27 +285,6 @@ paths:
                 $ref: '#/components/schemas/Listener'
         '404':
           $ref: 'common.yaml#/components/responses/NotFound'
-        '500':
-          $ref: 'common.yaml#/components/responses/InternalError'
-    delete:
-      tags: [internal, poc]
-      operationId: deleteIngestListener
-      summary: ingest 리스너를 닫고 목록에서 뺀다 (S4)
-      description: |
-        **멱등이다.** 없는 리스너를 지우면 `204`다. 설정 파일로 연 리스너도 닫을 수 있다(다시 띄우면 돌아온다).
-        새 연결·데이터그램을 받지 않게 소켓을 닫고, 이미 읽은 줄을 Journal로 넘긴 뒤 `204`를 돌려준다.
-        Journal에 들어간 레코드는 그대로 남는다.
-      servers:
-        - url: 'http://127.0.0.1:{port}'
-          variables:
-            port:
-              default: '9101'
-      security: []
-      parameters:
-        - $ref: 'common.yaml#/components/parameters/RequestId'
-      responses:
-        '204':
-          description: 닫았다 (또는 이미 없었다)
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
@@ -414,6 +371,12 @@ paths:
       tags: [ops]
       operationId: listListeners
       summary: 수신 리스너 목록과 상태
+      description: |
+        **저장된 리스너**(PostgreSQL `data.listener`) 전부에 ingest가 알려 준 실제 상태를 붙여 돌려준다(S5).
+        ingest 설정 파일의 씨앗 리스너는 DB가 비었을 때 한 번 DB에 들어가므로(IC-D10) 따로 보이지 않는다.
+
+        `503`: server가 PostgreSQL을 읽을 수 없다. ingest 상태를 아직 받지 못했으면 `200`에 행의 `status: pending`이다.
+      x-permission: 'ingest:config:read'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
@@ -435,27 +398,32 @@ paths:
         '503':
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
     post:
-      tags: [ops, poc]
+      tags: [ops]
       operationId: createListener
-      summary: 수신 리스너 추가
+      summary: 수신 리스너 추가 (저장한다)
       description: |
-        clips-ingest에 리스너를 추가한다. server가 ingest 내부 API `POST /internal/listeners`로 전달한다(S4).
-        본문은 그대로 넘기고, ingest의 응답(`201`과 본문, 또는 problem의 `status`·`type`)을 그대로 돌려준다.
-        server는 응답의 `Listener`에 `process`·`instance`를 채운다.
+        리스너를 **PostgreSQL에 저장하고 설정 리비전을 올린다**(S5, IC-R2). ingest는 다음 설정 스냅샷을 받아 소켓을 연다
+        (ingest-config.yaml `GET /internal/config/snapshot`). 재기동해도 저장된 리스너가 그대로 열린다.
 
-        PoC 범위의 운영 보조다. 단계 2에서 수신 설정 화면과 합쳐지면 경로가 바뀔 수 있다.
-        같은 `protocol`·`port` 조합이 이미 있으면 `urn:problem:data.ops.listener-port-in-use`로 거절한다.
+        **비동기다.** `201`은 "저장했다"는 뜻이고 "열었다"는 뜻이 아니다. 응답의 `status`는 보통 `pending`이고,
+        ingest가 적용하면 목록·단건 조회에서 `listening`(또는 열지 못하면 `error`와 이유)으로 바뀐다. 반영 지연 목표는 5초다(IC-N8).
 
-        **대상 ingest 고르기:** server가 수집하는 ingest가 하나면 그것이다. 둘 이상이면(언어 스파이크)
-        `instance` 질의 인자로 고른다. 생략했는데 대상이 하나가 아니면 `400`이다.
-
-        | server 응답 | 경우 |
+        | 경우 | 응답 |
         |---|---|
-        | `503 common.service-unavailable` | ingest에 닿을 수 없다, 또는 그 ingest가 관리 API를 열지 않았다(내부 경로가 `404`·`405`) |
-        | ingest의 `400`·`409`·`413`·`422` | 그대로 전달한다 |
+        | 본문이 `ListenerSpec`과 다르다(포트 범위, 이름 길이 등) | `400 common.bad-request` |
+        | 같은 `target_instance` 범위에 같은 `protocol`·`bind`·`port` 리스너가 이미 있다(`target_instance`가 `null`인 리스너는 모든 ingest와 겹친다) | `409 data.ops.listener-port-in-use` |
+        | 리스너 수 상한(32, `data.ingest.listeners.max`)을 넘는다, `protocol`이 `tls`인데 `tls_profile`이 없다 | `422 data.ingest.listener-rejected`. `detail`에 이유 |
+        | 본문 상한(64 KiB) 초과 | `413 common.payload-too-large` |
+
+        특권 포트·없는 바인드 주소·모르는 `tls_profile`처럼 **ingest 호스트에서만 알 수 있는 실패**는 여기서 거절하지 않는다 —
+        저장한 뒤 ingest가 열지 못하면 그 리스너의 `status`가 `error`가 되고 `error`에 이유가 담긴다(다른 리스너 적용은 막지 않는다).
+
+        `id`는 server가 정한다. 권고 형식은 `<protocol>-<port>`(예: `udp-5514`)이고 겹치면 뒤에 `-2`처럼 붙인다. `name`을 생략하면 `id`와 같다.
+        본문의 `device_type`·`format_version`(S4까지의 칸)은 무시한다(info.description "S5 리스너 변경과 호환 방침").
+        변경은 감사 이벤트(ADR-0006, 변경 전후)로 남긴다(IC-N6).
+      x-permission: 'ingest:config:write'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/ListenerInstance'
       requestBody:
         required: true
         content:
@@ -464,7 +432,7 @@ paths:
               $ref: '#/components/schemas/ListenerSpec'
       responses:
         '201':
-          description: 추가했다
+          description: 저장했다 (ingest 반영은 비동기)
           headers:
             X-Request-Id:
               $ref: 'common.yaml#/components/headers/XRequestId'
@@ -504,16 +472,14 @@ paths:
     get:
       tags: [ops]
       operationId: getListener
-      summary: 리스너 하나의 상태
+      summary: 리스너 하나의 설정과 상태
       description: |
-        ingest가 둘 이상이고 같은 `listenerId`가 여러 ingest에 있으면 `instance`로 고른다. 생략했는데
-        여럿이 걸리면 `400`이다.
+        저장된 리스너 하나와 ingest별 실제 상태(`instances[]`)다. 저장되지 않은 `listenerId`는 `404`다.
 
-        `503`(S4): server가 아직 ingest에서 목록을 한 번도 받지 못했다(기동 직후 첫 수집 전), 또는 지금 받을 수 없다.
-        이때 "없다"(`404`)로 답하지 않는다 — 있는 리스너를 없다고 말하게 된다. 목록 조회의 `503`과 같은 뜻이다.
+        `503`: server가 PostgreSQL을 읽을 수 없다. 이때 "없다"(`404`)로 답하지 않는다 — 있는 리스너를 없다고 말하게 된다(S4 규칙 그대로).
+      x-permission: 'ingest:config:read'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/ListenerInstance'
       responses:
         '200':
           description: 리스너
@@ -533,22 +499,66 @@ paths:
           $ref: 'common.yaml#/components/responses/InternalError'
         '503':
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
-    delete:
-      tags: [ops, poc]
-      operationId: deleteListener
-      summary: 수신 리스너 중지
+    put:
+      tags: [ops]
+      operationId: updateListener
+      summary: 리스너 수정·중지 (저장한다, S5)
       description: |
-        리스너를 중지하고 목록에서 뺀다. 이미 수신해 Journal에 들어간 레코드는 그대로 남는다.
-        **멱등이다.** 없는 리스너를 지우면 204를 돌려준다.
-
-        server가 ingest 내부 API `DELETE /internal/listeners/{listenerId}`로 전달한다(S4). 대상 ingest를
-        고르는 규칙과 `503`의 뜻은 `POST /api/v1/ops/listeners`와 같다.
+        본문 전체로 **바꿔 쓴다**(빠진 선택 칸은 기본값이 된다). 중지는 `enabled: false`, 다시 켜기는 `enabled: true`다.
+        저장하고 설정 리비전을 올리며, ingest는 스냅샷 차이를 보고 그 리스너만 닫고 다시 연다(같은 포트를 다시 여는 짧은 빈틈의
+        UDP 버림은 `udp_dropped_total`로 센다, IC-N2). 오류 규칙은 `POST /api/v1/ops/listeners`와 같다.
+        `404`는 저장되지 않은 `listenerId`다(PUT으로 새로 만들지 않는다).
+      x-permission: 'ingest:config:write'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
-        - $ref: '#/components/parameters/ListenerInstance'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ListenerSpec'
+      responses:
+        '200':
+          description: 저장했다 (ingest 반영은 비동기)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Listener'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [ops]
+      operationId: deleteListener
+      summary: 수신 리스너 삭제 (저장된 설정에서 뺀다)
+      description: |
+        저장된 설정에서 리스너를 지우고 설정 리비전을 올린다. ingest는 스냅샷을 받아 소켓을 닫고, 이미 읽은 줄은 Journal로 넘긴다.
+        이미 Journal에 들어간 레코드는 그대로 남는다. **멱등이다.** 없는 리스너를 지우면 `204`다.
+        잠시 멈추려면 지우지 말고 `PUT`으로 `enabled: false`를 둔다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
         '204':
-          description: 중지했다 (또는 이미 없었다)
+          description: 지웠다 (또는 이미 없었다)
           headers:
             X-Request-Id:
               $ref: 'common.yaml#/components/headers/XRequestId'
@@ -563,6 +573,70 @@ paths:
         '503':
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
+  /api/v1/ops/listeners/{listenerId}/test-logs:
+    parameters:
+      - name: listenerId
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+    post:
+      tags: [ops]
+      operationId: sendListenerTestLogs
+      summary: 리스너로 테스트 로그 보내기 (S5, IC-R16)
+      description: |
+        server가 샘플 로그를 만들어 **이 리스너 하나로만** 보낸다. 부하 생성 도구(loadgen)를 대신하는 제품 기능이다
+        (J10 결정 2a). 보낼 곳(호스트·포트)은 요청으로 받지 않는다 — server가 저장된 리스너에서 정한다.
+
+        | 규칙 | 내용 |
+        |---|---|
+        | 상한 | `count` 1~1,000, `eps` 1~100. **server가 강제한다**(화면 검사를 믿지 않는다, docs/coding-rules.md §3.3). 넘으면 `400` |
+        | 동시 실행 | 리스너 하나에 하나. 진행 중이면 `409 data.ops.test-logs-busy` |
+        | 대상 | 리스너의 `port`. 주소는 그 리스너를 연 ingest 호스트(`bind`가 모든 인터페이스면 루프백). `target_instance`가 `null`이고 ingest가 여럿이면 server가 수집하는 첫 ingest 하나로만 보낸다 |
+        | 프로토콜 | `udp`·`tcp`만. `tls`·`http`는 `422 data.ops.test-logs-rejected`(TLS는 서버 인증서 신뢰, HTTP는 장비 토큰이 필요하다) |
+        | 리스너 상태 | `enabled`가 아니거나 어느 ingest에서도 `listening`이 아니면 `422 data.ops.test-logs-rejected` |
+        | 로그 모양 | `device_type_code`의 기본 로그 유형 예시(콘텐츠 `schema/log-schema.json`의 `example`)로 만든다. 생략하면 syslog 봉투만 있는 짧은 줄이다 |
+        | 출발지 | server 호스트다. 등록 장비의 출발지가 아니면 이 로그는 **미등록 출발지**로 저장·집계된다(IC-R5) — 화면이 알린다 |
+
+        `202`는 "보내기 시작했다"는 뜻이다. 보낸 결과는 리스너 카운터(`counters.received_events_total`)로 본다.
+        실행은 감사 이벤트로 남긴다.
+      x-permission: 'ingest:config:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TestLogsRequest'
+      responses:
+        '202':
+          description: 보내기 시작했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TestLogsAccepted'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
   /api/v1/ops/loadgen:
     get:
       tags: [ops, poc]
@@ -570,6 +644,8 @@ paths:
       summary: 부하 생성 상태
       description: |
         loggen(흐름 B)의 현재 상태를 돌려준다. **PoC 전용**이다. 단계 2에서 제거한다.
+
+        개발 빌드 전용. 제품 기본 설정(app.visibility.ops.loadgen.enabled=false)에서는 경로가 없어 404.
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
       responses:
@@ -595,6 +671,8 @@ paths:
       operationId: setLoadgenState
       summary: 부하 생성 시작·정지·EPS 변경
       description: |
+        개발 빌드 전용. 제품 기본 설정(app.visibility.ops.loadgen.enabled=false)에서는 경로가 없어 404.
+
         **PoC 전용.** 부하를 걸고 바로 옆 화면에서 결과를 보는 것이 PoC 콘솔의 핵심
         사용 방식이다 (J1).
 
@@ -638,18 +716,8 @@ paths:
           $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 
 components:
-  parameters:
-    ListenerInstance:
-      name: instance
-      in: query
-      required: false
-      description: |
-        리스너를 가진 ingest의 `instance`(S4, info.description "프로세스 구분과 지표 포트"). ingest가 하나면 생략한다.
-        server가 수집하지 않는 이름이면 `400`이다.
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 64
+  # S4의 `ListenerInstance` 질의 인자는 S5에서 뺐다. 리스너는 저장되고 어느 ingest가 열지는 `ListenerSpec.target_instance`가
+  # 정한다. 옛 클라이언트가 `?instance=`를 보내도 server는 무시한다(info.description "S5 리스너 변경과 호환 방침").
 
   schemas:
 
@@ -775,6 +843,88 @@ components:
             HTTP로 다시 긁지 않고 같은 모양으로 `PipelineSnapshot.query`에 넣어도 된다. 그래도 자리를 여기에 두는
             이유: 질의 실행이 별도 프로세스로 나뉘어도 같은 모양으로 노출하게 한다.
           $ref: '#/components/schemas/QueryMetrics'
+        config:
+          description: |
+            설정 스냅샷 적용 상태(S5, IC-R15). 설정 스냅샷을 받는 프로세스(ingest)만 담는다. 같은 내용을
+            `POST /internal/config/applied`(ingest-config.yaml)로도 보고한다 — 지표는 server가 놓친 보고를 메우는 용도다.
+          $ref: '#/components/schemas/ConfigApplyState'
+
+    ConfigApplyState:
+      title: 설정 스냅샷 적용 상태
+      description: |
+        ingest 하나가 지금 어느 설정 리비전으로 돌고 있는지(IC-R15). 리비전 규칙은 ingest-config.yaml info.description "리비전".
+      type: object
+      additionalProperties: false
+      required: [applied_revision, source]
+      properties:
+        applied_revision:
+          description: 지금 활성인 스냅샷의 리비전. 스냅샷을 한 번도 적용하지 못했으면(씨앗만으로 기동) 콘텐츠 `schema_version`이다.
+          type: integer
+          format: int64
+          minimum: 0
+        applied_at:
+          description: 그 리비전을 적용한 시각.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        source:
+          description: |
+            활성 설정이 어디서 왔나. `server` 최신 스냅샷 / `local` server에 닿지 못해 로컬에 남긴 마지막 스냅샷 /
+            `seed` 스냅샷이 하나도 없어 설정 파일의 씨앗 리스너만 / `none` 아직 아무것도 적용하지 않았다(기동 중)
+          type: string
+          enum: [server, local, seed, none]
+        last_attempted_revision:
+          description: 마지막으로 적용을 시도한 리비전. 실패했으면 `applied_revision`보다 크다.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        last_result:
+          description: 마지막 시도 결과. 시도한 적 없으면 `null`.
+          type: ['string', 'null']
+          enum: [applied, failed, null]
+        last_error:
+          description: 실패 이유 요약(사람이 읽는 한 줄). 상세 목록은 `POST /internal/config/applied`의 `problems[]`에 있다.
+          type: ['string', 'null']
+          maxLength: 512
+        server_reachable:
+          description: 마지막 long-poll이 server에 닿았는가. 닿지 못해도 수신은 계속한다(IC-N7).
+          $ref: '#/components/schemas/Flag'
+
+    DatabaseStatus:
+      title: 데이터베이스 상태
+      description: |
+        server가 쓰는 DB의 연결 상태(S5, IC-R11 "DB 상태"). server가 직접 검사한다(가벼운 질의 한 번, 권고 10초 주기).
+        복제·백업 상태는 범위 밖이다(단계 2).
+      type: object
+      additionalProperties: false
+      required: [kind, status]
+      properties:
+        kind:
+          description: '`postgresql` 설정 메타데이터(ADR-0010) / `clickhouse` 로그 저장소'
+          type: string
+          enum: [postgresql, clickhouse]
+        status:
+          description: |
+            `ok` 응답했다 / `unreachable` 연결하지 못했다 / `error` 연결은 됐지만 검사 질의가 실패했다 /
+            `not_configured` 이 구성에서 쓰지 않는다
+          type: string
+          enum: [ok, unreachable, error, not_configured]
+        checked_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        latency_ms:
+          description: 검사 질의의 왕복 시간.
+          $ref: '#/components/schemas/Millis'
+        connections_in_use:
+          description: server 연결 풀에서 쓰고 있는 연결 수.
+          $ref: '#/components/schemas/Count'
+        connections_max:
+          $ref: '#/components/schemas/Count'
+        error:
+          description: '`ok`가 아닐 때의 이유(사람이 읽는 한 줄). 접속 문자열·비밀번호를 담지 않는다.'
+          type: ['string', 'null']
+          maxLength: 512
 
     # --- server가 합쳐서 내려주는 스냅샷 --------------------------------------
 
@@ -828,6 +978,58 @@ components:
           $ref: '#/components/schemas/LatencyMetrics'
         query:
           $ref: '#/components/schemas/QueryMetrics'
+        databases:
+          description: server가 쓰는 DB의 상태(S5). 행은 `kind`마다 하나다.
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/DatabaseStatus'
+        config:
+          description: |
+            설정 리비전 요약(S5, IC-R15): server 리비전과 ingest마다 적용한 리비전. 같은 내용을
+            `GET /api/v1/ingest/config/revision`(ingest-config.yaml)이 자세히 준다.
+          $ref: '#/components/schemas/ConfigRevisionSummary'
+
+    ConfigRevisionSummary:
+      title: 설정 리비전 요약
+      type: object
+      additionalProperties: false
+      required: [server_revision, ingests]
+      properties:
+        server_revision:
+          description: server(PostgreSQL)의 최신 설정 리비전. PostgreSQL을 읽을 수 없으면 `null`.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        ingests:
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [process, state]
+            properties:
+              process:
+                $ref: '#/components/schemas/ProcessName'
+              instance:
+                type: string
+                maxLength: 64
+              state:
+                $ref: '#/components/schemas/ConfigSyncState'
+              applied:
+                $ref: '#/components/schemas/ConfigApplyState'
+
+    ConfigSyncState:
+      title: ingest 하나의 설정 동기 상태
+      description: |
+        | 값 | 뜻 |
+        |---|---|
+        | `in_sync` | 적용 리비전 = server 리비전 |
+        | `applying` | server 리비전이 더 크고 마지막 시도가 실패가 아니다(반영 중, 목표 5초 IC-N8) |
+        | `failed` | 마지막 시도가 실패해 앞 리비전으로 돌고 있다(IC-N9). `applied.last_error`에 이유 |
+        | `unknown` | 그 ingest의 보고·지표를 받지 못했다 |
+      type: string
+      enum: [in_sync, applying, failed, unknown]
 
     ProcessStatus:
       title: 프로세스 수집 상태
@@ -908,18 +1110,41 @@ components:
           items:
             $ref: '#/components/schemas/DeviceTypeCounter'
         by_module:
-          description: 로그 종류(모듈)별 분포 (상위 N개).
+          description: |
+            로그 종류(모듈)별 분포 (상위 N개). **모듈 목록은 적용한 설정 스냅샷을 따른다**(S5, IC-R11) — 실행 중 등록한
+            로그 유형의 모듈도 적용한 다음 창부터 여기에 나온다(D3 남은 문제 4). 모듈별 파싱 실패·부분 파싱은 행의
+            `parse_failed_total`·`parse_partial_total`이다.
           type: array
           items:
             $ref: '#/components/schemas/ModuleCounter'
+        by_device:
+          description: |
+            장비별 수신(S5, IC-R10·R11). **`include=devices`일 때만 담는다**(`GET /internal/metrics`). 상위 N개가 아니라
+            이 프로세스가 받은 등록 장비 전부다(상한 10,000 = 장비 수 상한). 미등록 송신(`device_id` 0)은 담지 않는다 — `unregistered`가 맡는다.
+          type: array
+          maxItems: 10000
+          items:
+            $ref: '#/components/schemas/DeviceCounter'
         top_n_limit:
           description: '`by_device_type`·`by_module`에 담은 상위 개수. 분포가 잘렸는지 알기 위해 함께 준다.'
           $ref: '#/components/schemas/Count'
         unregistered_devices:
-          description: 미등록 장비 수 (출발지 IP 기준 서로 다른 개수).
+          description: 미등록 출발지 수 (출발지 IP 기준 서로 다른 개수). `unregistered.tracked`와 같다.
           $ref: '#/components/schemas/Count'
+        unregistered:
+          description: 미등록 출발지 표(S5, IC-R5·IC-D5). ingest가 상한 있는 표로 세고 server가 ingest 여럿을 합친다.
+          $ref: '#/components/schemas/UnregisteredTable'
+        candidates:
+          description: 처음 보는 로그 종류 후보 표(S5, IC-R9·IC-D5).
+          $ref: '#/components/schemas/CandidateTable'
+        quarantine:
+          description: 처음 보는 로그 종류 원본의 격리 보관 사용량(S5, IC-R11, ingest-config.md §4.10).
+          $ref: '#/components/schemas/QuarantineUsage'
         quarantined_events_total:
-          description: 미등록 장비라서 격리 큐에 넣은 누적 건수 (docs/architecture.md §4.1).
+          description: |
+            **처음 보는 로그 종류**(등록 장비가 보냈지만 그 장비의 로그 유형에서 `unknown_module`로 거절된 줄)라서
+            원본을 **격리 보관한** 누적 줄 수(S5에서 뜻을 고쳤다, ingest-config.md §4.10·IC-D1). 미등록 장비의 줄은
+            격리하지 않고 저장하므로 여기에 세지 않는다(IC-R5). 격리 쓰기가 밀려 버린 줄은 `quarantine.dropped_total`이다.
           $ref: '#/components/schemas/Count'
         parse_failed_total:
           description: 파싱 실패 누적 건수 (`FLAG_PARSE_FAILED`).
@@ -1001,6 +1226,217 @@ components:
           $ref: '#/components/schemas/Count'
         eps:
           $ref: '#/components/schemas/Rate'
+        parse_failed_total:
+          description: 이 모듈로 고른 뒤 파싱에 실패한 누적 줄 수(`FLAG_PARSE_FAILED`, S5 IC-R11).
+          $ref: '#/components/schemas/Count'
+        parse_partial_total:
+          description: 이 모듈에서 일부만 매핑한 누적 줄 수(`FLAG_PARSE_PARTIAL`, S5 IC-R11).
+          $ref: '#/components/schemas/Count'
+        origin:
+          description: '`content` 콘텐츠 팩(빌드 내장) / `user` 실행 중 등록한 로그 유형(S5)'
+          type: ['string', 'null']
+          enum: [content, user, null]
+        log_type_id:
+          description: 이 모듈이 속한 로그 유형 ID(log-onboarding.yaml `LogTypeId`). 모르면 `null`.
+          type: ['string', 'null']
+          maxLength: 64
+
+    DeviceCounter:
+      title: 장비별 수신 (S5)
+      description: |
+        등록 장비 하나의 수신. 화면의 "수신 중·끊김"은 server가 이 값과 ClickHouse 일 요약으로 판단한다
+        (device-registry.yaml `GET /api/v1/devices/status`, IC-D8).
+      type: object
+      additionalProperties: false
+      required: [device_id]
+      properties:
+        device_id:
+          type: integer
+          format: int64
+          minimum: 1
+        events_total:
+          description: 이 프로세스가 기동한 뒤 이 장비로 식별한 누적 줄 수.
+          $ref: '#/components/schemas/Count'
+        eps:
+          $ref: '#/components/schemas/Rate'
+        last_received_at:
+          description: 이 장비로 식별한 마지막 줄을 받은 시각(수신 시각). 기동 뒤 받은 적 없으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    UnregisteredTable:
+      title: 미등록 출발지 표 (S5)
+      description: |
+        등록된 어느 장비와도 맞지 않은 출발지(IC-R5). 줄은 `device_id = 0`으로 **저장**하고 여기서 센다.
+        상한 65,536개(`tracked` 기준). 넘으면 가장 오래 안 보인 출발지를 지우고 `evicted_total`로 센다 —
+        위조한 출발지 주소로 표를 불려 메모리를 쓰게 하는 공격을 막는다.
+      type: object
+      additionalProperties: false
+      required: [tracked, limit]
+      properties:
+        tracked:
+          description: 지금 표에 있는 출발지 수.
+          $ref: '#/components/schemas/Count'
+        limit:
+          description: 표 상한. 기본 65,536.
+          $ref: '#/components/schemas/Count'
+        evicted_total:
+          $ref: '#/components/schemas/Count'
+        since:
+          description: 표를 세기 시작한 시각(프로세스 기동). 그 전 수는 모른다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        sources:
+          description: '`include=unregistered`일 때만 담는다. 순서는 정하지 않는다(server가 합쳐 정렬한다).'
+          type: array
+          maxItems: 65536
+          items:
+            $ref: '#/components/schemas/UnregisteredSourceCounter'
+
+    UnregisteredSourceCounter:
+      title: 미등록 출발지 하나
+      type: object
+      additionalProperties: false
+      required: [source_ip, events_total, first_seen, last_seen]
+      properties:
+        source_ip:
+          description: 출발지 IP(IPv4 점 표기 또는 IPv6 RFC 5952 표기). HTTP 수집은 토큰이 없으면 거절하므로 여기에 오지 않는다.
+          type: string
+          maxLength: 45
+        hostname:
+          description: 마지막으로 본 syslog 봉투의 HOSTNAME. 송신자가 정한 값이라 **적대적 입력**이다. 없으면 `null`.
+          type: ['string', 'null']
+          maxLength: 255
+        header_device_id:
+          description: |
+            로그 헤더의 장비 ID. 미등록 출발지는 봉투만 읽으므로(IC-D3) 지금은 늘 `null`이다. 파서 정의에 "장비 ID 칸"
+            형식(PN 문서)이 생긴 뒤 채울 자리다.
+          type: ['string', 'null']
+          maxLength: 128
+        listener_id:
+          description: 마지막으로 받은 리스너.
+          type: ['string', 'null']
+          maxLength: 64
+        events_total:
+          $ref: '#/components/schemas/Count'
+        first_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        last_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    CandidateTable:
+      title: 처음 보는 로그 종류 후보 표 (S5)
+      description: |
+        등록 장비가 보냈지만 그 장비의 로그 유형에서 맞는 모듈이 없었던(`unknown_module`) 줄의 묶음(IC-R9).
+        후보 키는 **(장비, 로그 유형, 모듈 칸 값)**이다(ingest-config.md §4.4). 상한 1,000개. 넘으면 가장 오래 안 보인
+        후보를 표에서 지우고 `evicted_total`로 센다(그 후보의 격리 원본은 기간·용량 규칙대로 남는다).
+      type: object
+      additionalProperties: false
+      required: [tracked, limit]
+      properties:
+        tracked:
+          $ref: '#/components/schemas/Count'
+        limit:
+          description: 표 상한. 기본 1,000.
+          $ref: '#/components/schemas/Count'
+        evicted_total:
+          $ref: '#/components/schemas/Count'
+        since:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        items:
+          description: '`include=candidates`일 때만 담는다.'
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/CandidateCounter'
+
+    CandidateCounter:
+      title: 후보 하나 (ingest 쪽 카운터)
+      type: object
+      additionalProperties: false
+      required: [candidate_id, device_id, log_type_id, events_total, first_seen, last_seen]
+      properties:
+        candidate_id:
+          description: |
+            후보 키에서 **결정적으로** 만든 ID다. ingest가 여럿이어도, 재기동해도 같은 키면 같은 ID다 — server가 합칠 때와
+            격리 디렉터리 이름에 쓴다. 만드는 법: `SHA-256(UTF-8("<tenant_id>\n<device_id>\n<log_type_id>\n<module_value>"))`의
+            앞 16바이트를 소문자 16진수 32자로. `module_value`가 없으면 빈 문자열이다.
+          type: string
+          pattern: '^[0-9a-f]{32}$'
+        device_id:
+          type: integer
+          format: int64
+          minimum: 1
+        log_type_id:
+          description: 그 줄을 거절한 로그 유형(장비 → 장비 유형 기본 순으로 고른 것).
+          type: string
+          maxLength: 64
+        module_value:
+          description: |
+            모듈을 가르는 칸(파서 정의 `select`)에서 읽은 값. 원본에서 온 값이라 **적대적 입력**이다 — 256바이트에서 자르고
+            화면은 글자로만 보인다. 칸을 읽지 못했으면 `null`.
+          type: ['string', 'null']
+          maxLength: 256
+        listener_id:
+          description: 마지막으로 받은 리스너.
+          type: ['string', 'null']
+          maxLength: 64
+        events_total:
+          $ref: '#/components/schemas/Count'
+        first_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        last_seen:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        quarantined_lines:
+          description: 이 후보의 격리 원본 중 지금 남아 있는 줄 수.
+          $ref: '#/components/schemas/Count'
+        quarantined_bytes:
+          $ref: '#/components/schemas/Bytes'
+
+    QuarantineUsage:
+      title: 격리 보관 사용량 (S5)
+      description: |
+        처음 보는 로그 종류 원본의 격리 보관(ingest-config.md §4.10). ingest 로컬 디스크의 격리 디렉터리 하나의 값이다.
+        기간 7일, 용량 1 GiB(ingest 하나당)를 넘으면 오래된 파일부터 지운다.
+      type: object
+      additionalProperties: false
+      properties:
+        bytes_used:
+          $ref: '#/components/schemas/Bytes'
+        bytes_limit:
+          description: 용량 상한. 기본 1 GiB(`data.ingest.quarantine.max_bytes`).
+          $ref: '#/components/schemas/Bytes'
+        retention_seconds:
+          description: 보관 기간. 기본 7일 = 604800(`data.ingest.quarantine.retention`).
+          $ref: '#/components/schemas/Count'
+        lines:
+          description: 지금 남아 있는 줄 수.
+          $ref: '#/components/schemas/Count'
+        files:
+          $ref: '#/components/schemas/Count'
+        oldest_received_at:
+          description: 남아 있는 가장 오래된 줄의 수신 시각. 비었으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        written_lines_total:
+          description: 격리에 쓴 누적 줄 수. `ingest.quarantined_events_total`과 같다.
+          $ref: '#/components/schemas/Count'
+        deleted_lines_total:
+          description: 기간·용량 규칙으로 지운 누적 줄 수(재처리로 지운 것은 세지 않는다). IC-N13 "지운 건수".
+          $ref: '#/components/schemas/Count'
+        deleted_bytes_total:
+          $ref: '#/components/schemas/Bytes'
+        dropped_total:
+          description: 격리 쓰기가 밀려 **버린** 누적 줄 수(`quarantine_dropped`). 수신 경로를 막지 않으려고 버린다.
+          $ref: '#/components/schemas/Count'
+        reprocessed_lines_total:
+          description: 재처리(IC-R18)로 다시 읽어 Journal에 쓴 누적 줄 수.
+          $ref: '#/components/schemas/Count'
 
     # --- 처리율 --------------------------------------------------------------
 
@@ -1252,6 +1688,26 @@ components:
           $ref: '#/components/schemas/Flag'
         retention_deleted_bytes_total:
           $ref: '#/components/schemas/Bytes'
+        store_disk_total_bytes:
+          description: 저장소가 쓰는 볼륨의 전체 크기(S5).
+          $ref: '#/components/schemas/Bytes'
+        store_disk_free_bytes:
+          description: 저장소 볼륨의 남은 공간(S5).
+          $ref: '#/components/schemas/Bytes'
+        retention_days:
+          description: 저장소에 설정된 보관 기간(일, S5 IC-R11 "남은 보관 기간"). 보관 정책이 없으면 `null`.
+          $ref: '#/components/schemas/Count'
+        oldest_event_time:
+          description: 저장소에 남아 있는 가장 오래된 레코드의 발생 시각(S5). 지금 실제로 몇 일치가 남았는지 본다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        days_until_disk_full:
+          description: |
+            지금 속도로 저장소 볼륨이 찰 때까지 남은 날 수(S5) = `store_disk_free_bytes` ÷ `daily_bytes_estimate`.
+            이 값이 `retention_days`보다 작으면 보관 기간을 다 채우기 전에 디스크가 찬다. 일 사용량을 모르면 `null`.
+          type: ['number', 'null']
+          minimum: 0
 
     # --- 지연 ---------------------------------------------------------------
 
@@ -1265,6 +1721,11 @@ components:
           description: 수신 → 검색 가능까지 p50. §13.2 "수신 후 검색 가능해질 때까지 지연".
           $ref: '#/components/schemas/Millis'
         recv_to_searchable_p95_ms:
+          $ref: '#/components/schemas/Millis'
+        recv_p99_ms:
+          description: |
+            수신 단계 지연 p99(S5, IC-R11): 소켓·HTTP 본문에서 줄을 읽은 시각부터 파싱 단계에 넘긴 시각까지.
+            수신 큐가 밀리면 여기서 먼저 커진다.
           $ref: '#/components/schemas/Millis'
         parse_p99_ms:
           $ref: '#/components/schemas/Millis'
@@ -1347,10 +1808,15 @@ components:
     ListenerSpec:
       title: 리스너 설정
       description: |
-        리스너를 만들 때 보내는 값이다. `Listener`가 `allOf`로 더 쓰므로
-        **일부러 열어 둔다** — 가지 안에서 닫으면 형제 가지가 더한 속성(`id`, `status` 등)을
-        거절해 만족 불가능한 스키마가 된다. 닫는 일은 잎 스키마가 맡는다
-        (`unevaluatedProperties: false`).
+        리스너를 만들거나 바꿀 때 보내는 값이다. 리스너는 **프로토콜·바인드·포트·TLS 프로필·수신 버퍼만** 가진다(S5, IC-R1).
+        장비 유형·로그 포맷 버전을 갖지 않는다 — 한 리스너로 여러 장비 유형이 섞여 들어와도 되고, 파서는 장비가 고른다
+        (device-registry.yaml, ingest-config.md §4.3).
+
+        S4까지 있던 `device_type`·`format_version`은 S5에서 뺐다. 옛 본문에 있어도 거절하지 않고 **무시한다**
+        (info.description "S5 리스너 변경과 호환 방침").
+
+        `Listener`가 `allOf`로 더 쓰므로 **일부러 열어 둔다** — 가지 안에서 닫으면 형제 가지가 더한 속성(`id`, `status` 등)을
+        거절해 만족 불가능한 스키마가 된다. 닫는 일은 잎 스키마가 맡는다(`unevaluatedProperties: false`).
       type: object
       required: [protocol, port]
       properties:
@@ -1370,42 +1836,73 @@ components:
           minimum: 1
           maximum: 65535
         tls_profile:
-          description: '`protocol`이 `tls`일 때 쓰는 인증서 프로파일 이름. 인증서 자체는 설정에 둔다(비밀정보를 API로 보내지 않는다).'
+          description: |
+            `protocol`이 `tls`일 때 쓰는 인증서 프로필 이름. 인증서 자체는 ingest 설정에 둔다(비밀정보를 API로 보내지 않는다).
+            화면에서 인증서를 관리하는 일은 단계 2다(IC-D9).
           type: ['string', 'null']
           maxLength: 64
         recv_buffer_bytes:
           description: 'UDP의 `SO_RCVBUF`. 생략하면 프로세스 기본값 (docs/architecture.md §4.1).'
           type: ['integer', 'null']
           minimum: 0
-        device_type:
-          description: |
-            이 리스너로 들어오는 장비의 종류. 장비 종류 사전(`schema/dictionaries/device-type.json`)의
-            `name`이다(예: `NGFW`). ingest는 이 값으로 파서를 고르고, 등록되지 않은 송신 주소의 레코드에
-            이 종류를 적는다(docs/architecture.md §4.1 장비 식별 v0). 장비별 지식은 사전·파서 정의에만 두고
-            엔진은 이 이름을 그대로 넘긴다(ADR-0009).
-
-            스키마에서는 선택이지만(S4 이전 본문과의 호환) **ingest가 리스너를 열려면 필요하다.**
-            `POST /internal/listeners`에 이 칸이 없거나 사전에 없는 이름이면 `422 data.ingest.listener-rejected`다.
-            ingest 응답의 `Listener`에는 항상 담는다.
-          type: string
-          pattern: '^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$'
-          examples: ['NGFW', 'DDOS', 'IPS']
-        format_version:
-          description: |
-            로그 포맷 버전. 파서 정의의 `select.format_version`과 맞춘다(예: `3`). `null`이거나 생략하면
-            `device_type`을 다루는 파서가 하나일 때 그것을 쓴다. 맞는 파서가 없거나 둘 이상이라 고를 수 없으면
-            `422 data.ingest.listener-rejected`다.
-          type: ['string', 'null']
-          maxLength: 32
+          maximum: 268435456
         enabled:
+          description: '`false`면 저장은 하되 열지 않는다(중지).'
           type: boolean
           default: true
+        target_instance:
+          description: |
+            이 리스너를 열 ingest의 `instance`(S5, 데이터 모델 `data.listener.instance`). `null`이거나 생략하면 **모든 ingest**가 연다.
+            ingest가 하나인 어플라이언스는 생략한다.
+          type: ['string', 'null']
+          minLength: 1
+          maxLength: 64
+
+    ListenerInstanceState:
+      title: ingest 하나에서의 리스너 상태
+      type: object
+      additionalProperties: false
+      required: [process, status]
+      properties:
+        process:
+          $ref: '#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        status:
+          $ref: '#/components/schemas/ListenerStatus'
+        error:
+          type: ['string', 'null']
+          maxLength: 512
+        since:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        counters:
+          $ref: '#/components/schemas/ListenerCounters'
+
+    ListenerStatus:
+      title: 리스너 상태
+      description: |
+        | 값 | 뜻 |
+        |---|---|
+        | `pending` | 저장했지만 ingest가 아직 그 리비전을 적용하지 않았다(S5) |
+        | `listening` | 받고 있다 |
+        | `starting` | 여는 중이다 |
+        | `stopped` | 멈췄다(`enabled: false` 포함) |
+        | `error` | 열지 못했다. `error`에 이유가 있다 |
+      type: string
+      enum: [pending, listening, starting, stopped, error]
 
     Listener:
       title: 리스너
       description: |
-        요청으로 받는 `ListenerSpec`에 서버가 아는 상태를 더한 것이다. `ListenerSpec`의 칸(`device_type`·`format_version`
-        포함)은 `allOf`로 평가되므로 닫힌 잎(`unevaluatedProperties: false`)에서도 응답에 담을 수 있다.
+        저장된 `ListenerSpec`에 서버가 아는 상태를 더한 것이다. `ListenerSpec`의 칸은 `allOf`로 평가되므로 닫힌 잎
+        (`unevaluatedProperties: false`)에서도 응답에 담을 수 있다.
+
+        ingest가 여럿이면 실제 상태는 `instances[]`에 ingest마다 있고, 최상위 `status`·`error`·`counters`는 그것을 합친 값이다
+        (하나라도 `error`면 `error`, 모두 `listening`이면 `listening`, 아직 적용 전이면 `pending`). ingest가 하나면 `instances[]`를
+        생략해도 된다. 최상위 `process`·`instance`는 S4 호환용이다 — 리스너를 연 ingest가 하나일 때만 채운다.
       allOf:
         - $ref: '#/components/schemas/ListenerSpec'
         - type: object
@@ -1415,15 +1912,7 @@ components:
               type: string
               pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
             status:
-              description: |
-                | 값 | 뜻 |
-                |---|---|
-                | `listening` | 받고 있다 |
-                | `starting` | 여는 중이다 |
-                | `stopped` | 멈췄다 |
-                | `error` | 열지 못했다. `error`에 이유가 있다 |
-              type: string
-              enum: [listening, starting, stopped, error]
+              $ref: '#/components/schemas/ListenerStatus'
             error:
               type: ['string', 'null']
               maxLength: 512
@@ -1433,14 +1922,74 @@ components:
                 - type: 'null'
             counters:
               $ref: '#/components/schemas/ListenerCounters'
+            revision:
+              description: 이 리스너를 마지막으로 바꾼 설정 리비전(S5). ingest 내부 목록에서는 생략한다.
+              type: ['integer', 'null']
+              format: int64
+              minimum: 0
+            instances:
+              description: ingest별 실제 상태(S5). 요청 본문에 넣지 않는다.
+              type: array
+              maxItems: 64
+              items:
+                $ref: '#/components/schemas/ListenerInstanceState'
             process:
-              description: 리스너를 가진 프로세스(S4). server가 채운다. ingest 내부 API는 생략한다. 요청 본문에 넣지 않는다.
+              description: 리스너를 가진 프로세스(S4). 요청 본문에 넣지 않는다.
               $ref: '#/components/schemas/ProcessName'
             instance:
-              description: 리스너를 가진 프로세스의 `instance`(S4). ingest가 하나면 생략한다. 요청 본문에 넣지 않는다.
+              description: 리스너를 가진 프로세스의 `instance`(S4). 요청 본문에 넣지 않는다.
               type: string
               maxLength: 64
       unevaluatedProperties: false
+
+    TestLogsRequest:
+      title: 테스트 로그 요청 (S5, IC-R16)
+      type: object
+      additionalProperties: false
+      properties:
+        count:
+          description: 보낼 줄 수. **1~1,000**, server가 강제한다.
+          type: integer
+          minimum: 1
+          maximum: 1000
+          default: 100
+        eps:
+          description: 초당 보낼 줄 수. **1~100**, server가 강제한다.
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 10
+        device_type_code:
+          description: |
+            로그 모양을 고를 장비 유형 코드(device-registry.yaml `DeviceTypeCode`). 그 장비 유형의 기본 로그 유형 예시로 줄을 만든다.
+            생략하면 syslog 봉투만 있는 짧은 줄이다. 모르는 코드면 `422 data.ops.test-logs-rejected`.
+          type: integer
+          minimum: 1
+          maximum: 4294967295
+
+    TestLogsAccepted:
+      title: 테스트 로그 시작
+      type: object
+      additionalProperties: false
+      required: [listener_id, count, eps, estimated_seconds, started_at]
+      properties:
+        listener_id:
+          type: string
+          maxLength: 64
+        count:
+          type: integer
+          minimum: 1
+          maximum: 1000
+        eps:
+          type: integer
+          minimum: 1
+          maximum: 100
+        estimated_seconds:
+          description: 다 보내기까지 걸릴 예상 시간(`count` ÷ `eps`, 올림).
+          type: integer
+          minimum: 1
+        started_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
 
     ListenerListResponse:
       title: 리스너 목록 응답
@@ -1451,10 +2000,18 @@ components:
         collected_at:
           $ref: 'common.yaml#/components/schemas/Timestamp'
         status:
-          description: ingest에서 목록을 받아왔는지. `ok`가 아니면 `listeners`가 비어 있거나 오래된 값이다.
+          description: |
+            ingest 상태를 받아왔는지. `ok`가 아니면 행의 `status`·`counters`가 오래되었거나 `pending`이다.
+            S5부터 목록 자체(행의 설정 칸)는 PostgreSQL에서 오므로 ingest에 닿지 못해도 비지 않는다.
           $ref: '#/components/schemas/CollectStatus'
+        revision:
+          description: 이 목록을 읽은 설정 리비전(S5). ingest 내부 목록에서는 그 ingest가 적용한 리비전이다.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
         listeners:
           type: array
+          maxItems: 64
           items:
             $ref: '#/components/schemas/Listener'
 

@@ -191,7 +191,8 @@ final class ListenerControl {
 
     /**
      * 201: ingest의 {@code Listener}에 {@code process}·{@code instance}를 채워 돌려준다. ingest가 그 칸을 적었어도
-     * server가 아는 값으로 덮는다(명세: "server가 채운다").
+     * server가 아는 값으로 덮는다(명세: "server가 채운다"). S5에서 리스너 계약이 뺀 {@code device_type}·{@code format_version}은
+     * 지운다 — ingest-go는 D4 전까지 그 칸을 돌려주지만 응답 {@code Listener}는 닫힌 잎이라 그대로 넘기면 계약을 어긴다.
      */
     private static ApiResponse created(byte[] body, ScrapeTarget target, Optional<String> instance,
             String requestId) {
@@ -207,6 +208,9 @@ final class ListenerControl {
         Map<String, Json> members = new LinkedHashMap<>(listener.get().members());
         members.put("process", Json.of(target.process()));
         members.remove("instance");
+        // S5: 리스너는 장비 유형·포맷 버전을 갖지 않는다(docs/spec/ingest-config.md IC-R1). H9가 저장 방식으로 바꿀 때까지의 맞춤.
+        members.remove("device_type");
+        members.remove("format_version");
         instance.ifPresent(name -> members.put("instance", Json.of(name)));
         Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
         // 같은 id가 여러 ingest에 있을 수 있으므로 instance를 아는 경우 경로에 붙인다(GET /{id}의 instance 규칙).

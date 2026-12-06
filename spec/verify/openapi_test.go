@@ -24,6 +24,9 @@ var openapiFiles = []string{
 	"log-onboarding.yaml",
 	// B3: 부하 생성 도구 단독 실행 API 초안
 	"loadgen.yaml",
+	// S5: 장비 대장, 수신 설정 스냅샷·리비전·격리 보관 (docs/spec/ingest-config.md §4.8)
+	"device-registry.yaml",
+	"ingest-config.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -57,6 +60,26 @@ var requiredPaths = map[string][]string{
 		"/api/v1/ingest/log-types/{logTypeId}/versions",
 		"/api/v1/ingest/mapping-preview",
 		"/api/v1/ingest/log-types/{logTypeId}/activations",
+		// S5: 격리 보관 원본·재처리 (docs/spec/ingest-config.md §4.10)
+		"/api/v1/ingest/candidates/{candidateId}/quarantine",
+		"/api/v1/ingest/candidates/{candidateId}/reprocess",
+	},
+	"device-registry.yaml": {
+		"/api/v1/devices",
+		"/api/v1/devices/{deviceId}",
+		"/api/v1/devices/{deviceId}/tokens",
+		"/api/v1/devices/{deviceId}/tokens/{tokenId}",
+		"/api/v1/devices/unregistered",
+		"/api/v1/devices/status",
+		"/api/v1/device-types",
+		"/api/v1/device-types/{code}",
+	},
+	"ingest-config.yaml": {
+		"/internal/config/snapshot",
+		"/internal/config/applied",
+		"/api/v1/ingest/config/revision",
+		"/internal/quarantine",
+		"/internal/quarantine/reprocess",
 	},
 	"loadgen.yaml": {
 		"/api/v1/loadgen/info",
@@ -76,6 +99,8 @@ var requiredPaths = map[string][]string{
 		"/api/v1/ops/pipeline",
 		"/api/v1/ops/pipeline/stream",
 		"/api/v1/ops/listeners",
+		"/api/v1/ops/listeners/{listenerId}",
+		"/api/v1/ops/listeners/{listenerId}/test-logs",
 		"/api/v1/ops/loadgen",
 	},
 }

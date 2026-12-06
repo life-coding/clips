@@ -1,0 +1,860 @@
+# 수신 설정 전달 API v1 (작업 S5)
+#
+# 명세: docs/spec/ingest-config.md (확정 v1) §4.5 설정 저장과 전달, §4.6 실행 중 반영, §4.7 기동 시 복원, §4.10 격리 보관,
+#       IC-R12~R15·R18, IC-N3·N7~N9·N13, IC-D6·D11·D12
+# 구현: H9(server: 스냅샷·적용 보고·리비전 조회를 연다), D4(ingest: 스냅샷을 가져가고 격리 내부 경로를 연다)
+# 쓰는 쪽: ingest(D4) ↔ server(H9). 화면(J11)은 `GET /api/v1/ingest/config/revision`만 쓴다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 데이터 플랫폼 — 수신 설정 스냅샷·리비전·격리 보관 내부 경로
+  version: 0.0.0
+  summary: server(PostgreSQL 단일 기준)의 수신 설정을 ingest가 번호 붙은 스냅샷으로 가져가고, 적용 결과를 보고한다
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다.
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다 (ADR-0008). `/internal/...`도 같다 — server와 ingest가 따로 올라갈 수 있다.
+
+    # 흐름 (IC-D6: 가져가기 + 변경 알림)
+
+    ```
+    화면 ─▶ server API (devices·listeners·log-types·device-types) ─▶ PostgreSQL 저장 + 리비전 +1 ─▶ NOTIFY (server 안)
+                                                                                                   │
+    ingest ── GET /internal/config/snapshot?since=<적용 리비전>&wait=30 ◀── 새 리비전이면 바로 응답 ─┘
+       │      (새 리비전이 없으면 wait초 동안 붙잡고 있다가 304)
+       ├─ 검증·컴파일 (실패면 앞판 유지, IC-N9)
+       ├─ 리스너 외 표를 배치 경계에서 한 번에 교체 → 리스너 차이 반영 → 로컬 스냅샷 저장
+       └─ POST /internal/config/applied (적용한 리비전 또는 실패 이유)
+    화면 ─▶ GET /api/v1/ingest/config/revision (server 리비전 vs ingest마다 적용 리비전·실패 이유, IC-R15)
+    ```
+
+    - ingest는 **PostgreSQL을 모른다.** 기동 복원·평상시·장애 복구가 이 한 경로다(§4.5).
+    - 신호가 끊기거나 server가 꺼져도 ingest는 마지막으로 적용한 스냅샷으로 계속 받는다(IC-N7). 다시 붙으면 같은 경로로 묻는다.
+    - ingest는 `since`를 **지금 적용한 리비전**으로 보낸다. 적용에 실패한 리비전을 `since`로 보내지 않는다 — 그러면 고쳐진 다음
+      리비전만 받게 되어 실패한 판을 다시 시도하지 않는다. 같은 판을 다시 받아 같은 이유로 실패하는 것을 막으려면 ingest는
+      실패한 리비전 번호를 기억해 두고 같은 번호의 응답은 검증 없이 실패로 보고한다.
+
+    # 리비전 (§4.5)
+
+    | 규칙 | 내용 |
+    |---|---|
+    | 하나 | 장비·리스너·로그 유형(활성판)·사용자 장비 유형 **공통 전역 하나**(IC-D11). 테넌트가 여럿이어도 하나다 |
+    | 시작 | 콘텐츠 `schema_version` + 1(지금 바닥 3 → 4부터, IC-D12). 콘텐츠 팩이 올라가 바닥이 지금 리비전 이상이 되면 다음 리비전을 바닥 + 1로 건너뛴다 |
+    | 증가만 | 바꾸는 트랜잭션 하나가 1 올린다. ingest는 지금 적용한 것보다 작거나 같은 리비전을 버린다 |
+    | 레코드 | 레코드의 `schema_version`에는 그 줄을 해석한 스냅샷의 리비전을 적는다 |
+    | 이력 | 리비전 행(`data.config_revision`)은 최근 N개만 남긴다. 변경 본문은 감사 이벤트(ADR-0006)에 있다 |
+
+    # 상한 (IC-N3, 숫자)
+
+    상한은 server가 **저장할 때** 강제하고(넘으면 그 API가 `422`), ingest가 **스냅샷을 검증할 때** 다시 본다(넘으면 적용하지 않고 실패 보고).
+    설정 키는 기본값을 바꿀 때 쓴다 — 기본값보다 크게 올리는 것은 성능 측정 뒤에만 한다.
+
+    | 대상 | 상한 | 설정 키 | 강제하는 곳 |
+    |---|---|---|---|
+    | 장비(삭제되지 않은 것, 테넌트 합계) | **10,000** | `device.registry.max_devices` | server `POST /api/v1/devices` → `422 device.registry.limit-exceeded`. 스냅샷 `devices[]` `maxItems` |
+    | 장비당 식별 키 + 허용 출발지 | **32** | – (고정) | server → `422 device.registry.too-many-keys`. 스냅샷 `match` 합계 |
+    | 장비당 활성 HTTP 토큰 | **2** | – (고정) | server → `422 device.registry.limit-exceeded` |
+    | 리스너(ingest 하나가 여는 수) | **32** | `data.ingest.listeners.max`(기존) | server `POST /api/v1/ops/listeners` → `422 data.ingest.listener-rejected`. ingest 검증 |
+    | 로그 유형(활성 등록 묶음) | **1,024** | – (D3 `mapcompile.MaxActiveBundles`) | ingest 컴파일. server는 적용 시 같은 수로 막는다 |
+    | 등록 묶음 하나 | **4 MiB**(문서 합계), 문서 하나 1 MiB, 모듈 64개 | – (D3 `MaxBundleBytes`·`MaxDocumentBytes`·`MaxModulesPerBundle`) | ingest 컴파일 |
+    | 사용자 정의 장비 유형 | **1,000**(폐기 포함) | – (고정) | server `POST /api/v1/device-types` → `422 data.ingest.device-type-rejected` |
+    | 미등록 출발지(ingest 하나가 기억하는 수) | **65,536** | – (기존 `maxUnregisteredTracked`) | ingest. 넘으면 가장 오래 안 보인 것을 잊고 센다 |
+    | 처음 보는 로그 종류 후보 | **1,000** | `data.ingest.candidates.max` | ingest. 넘으면 가장 오래 안 보인 것을 잊고 센다 |
+    | 격리 보관 | **7일**, **1 GiB**(ingest 하나당) | `data.ingest.quarantine.retention`, `data.ingest.quarantine.max_bytes` | ingest. 넘으면 오래된 파일부터 지우고 센다 |
+    | 스냅샷 본문 | **64 MiB** | `data.ingest.config.max_snapshot_bytes` | ingest가 읽을 때. 넘으면 적용하지 않고 `snapshot_too_large`로 보고 |
+    | 적용 보고 본문 | 64 KiB, `problems[]` 100개 | – | server → `413` / `400` |
+
+    # 무결성: `digest`
+
+    스냅샷 본문의 `digest`는 `digest` 멤버를 뺀 스냅샷 객체를 **RFC 8785(JSON Canonicalization Scheme)**로 정규화한 바이트의
+    SHA-256(소문자 16진수 64자)이다. ingest는 (1) 받을 때 다시 계산해 다르면 적용하지 않고 `digest_mismatch`로 보고하고,
+    (2) 적용할 때마다 받은 본문을 그대로 로컬에 쓰고, (3) 기동 복원 때 다시 계산해 맞을 때만 싣는다(§4.7 4단계).
+    로컬 파일은 Journal과 같은 볼륨의 설정 디렉터리에 두고 권한은 ingest 사용자만 읽게 한다(토큰 해시가 들어 있다).
+
+    # 노출과 인증
+
+    `/internal/...`은 **외부 노출 금지**다(ADR-0008). 루프백 또는 mTLS·Unix socket으로만 붙는다. 이 경로들에는 인증 스킴을 걸지
+    않는다 — 전송 계층에서 막는다. 스냅샷에는 토큰 **해시**만 있고 원문은 없다(IC-N6).
+
+servers:
+  - url: /
+    description: server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: config
+    description: 수신 설정 리비전 (화면)
+  - name: internal
+    description: server ↔ ingest 내부 경로. 외부 노출 금지 (ADR-0008)
+
+paths:
+
+  /internal/config/snapshot:
+    get:
+      tags: [internal]
+      operationId: getConfigSnapshot
+      summary: ingest가 설정 스냅샷을 가져간다 (long-poll, server가 연다)
+      description: |
+        | 경우 | 응답 |
+        |---|---|
+        | `since`를 생략했다(기동 복원) | 최신 스냅샷 `200` |
+        | server 리비전 > `since` | 바로 최신 스냅샷 `200`(중간 리비전은 건너뛴다 — 스냅샷은 늘 전체다) |
+        | server 리비전 ≤ `since`, `wait` > 0 | 새 리비전이 생기면 그때 `200`, `wait`초 안에 없으면 `304`(본문 없음) |
+        | server 리비전 ≤ `since`, `wait` = 0 | 바로 `304` |
+        | `since`가 server 리비전보다 크다(server DB를 되돌렸다) | 최신 스냅샷 `200`과 `X-Config-Revision-Reset: true`. ingest는 이 응답만은 작은 리비전이어도 받는다 |
+        | PostgreSQL을 읽을 수 없다 | `503`. ingest는 지금 판으로 계속 받고 1~30초 지수 백오프로 다시 묻는다 |
+
+        **스냅샷은 늘 전체다.** 차이(delta)를 주지 않는다 — 놓친 리비전을 메울 필요가 없고 로컬 저장·검증이 단순하다.
+        server는 리비전마다 만든 본문을 캐시해 long-poll 여럿이 같은 바이트를 받게 한다.
+
+        **ingest 고르기:** `instance`를 보내면 그 ingest가 열 리스너(`target_instance`가 `null`이거나 같은 것)만 담는다.
+        server는 `process`·`instance`와 마지막 요청 시각을 기억해 `GET /api/v1/ingest/config/revision`의 "보고 없는 ingest"를 가린다.
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          description: |
+            server의 **내부 전용 포트**(공개 API 포트 `platform.http.port` 8080과 나눈다 — `/internal/`을 바깥에 열지 않으려고).
+            server 설정 `platform.http.internal_port`(기본 8081, 루프백 바인드)이고, ingest 부트스트랩 설정 `data.ingest.config.server_url`이 이 주소다.
+          variables:
+            port:
+              default: '8081'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: since
+          in: query
+          required: false
+          description: ingest가 지금 적용한 리비전. 생략하면 최신을 바로 받는다.
+          schema:
+            type: integer
+            format: int64
+            minimum: 0
+        - name: wait
+          in: query
+          required: false
+          description: 새 리비전을 기다릴 최대 초(long-poll). 권고 30. 0이면 기다리지 않는다.
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 60
+            default: 0
+        - name: process
+          in: query
+          required: false
+          schema:
+            $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        - name: instance
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 64
+      responses:
+        '200':
+          description: 설정 스냅샷
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              description: '`"<revision>"`. 같은 리비전이면 같은 값이다.'
+              schema:
+                type: string
+            X-Config-Revision-Reset:
+              description: '`true`면 server 리비전이 `since`보다 작다(DB 복원). ingest는 이 스냅샷을 적용한다.'
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigSnapshot'
+        '304':
+          description: '`wait`초 안에 새 리비전이 없었다. ingest는 바로 다시 묻는다'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /internal/config/applied:
+    post:
+      tags: [internal]
+      operationId: reportConfigApplied
+      summary: ingest가 스냅샷 적용 결과를 보고한다 (server가 연다)
+      description: |
+        적용을 **시도할 때마다** 한 번 보낸다(성공·실패 모두). 기동 직후(로컬 스냅샷·씨앗으로 시작했을 때)에도 보낸다.
+        server는 ingest마다 마지막 보고 하나만 메모리에 둔다(PostgreSQL에 쓰지 않는다). 보고가 유실돼도 ingest 지표
+        (`ProcessMetrics.config`)로 메운다.
+
+        **멱등이다.** 같은 보고를 여러 번 보내도 결과가 같다. server에 닿지 못하면 ingest는 다음 long-poll 때 다시 보낸다.
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          variables:
+            port:
+              default: '8081'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfigApplyReport'
+      responses:
+        '204':
+          description: 받았다
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '413':
+          $ref: 'common.yaml#/components/responses/PayloadTooLarge'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/ingest/config/revision:
+    get:
+      tags: [config]
+      operationId: getConfigRevision
+      summary: server 리비전과 ingest마다 적용한 리비전·실패 이유 (IC-R15)
+      description: |
+        화면(System › Ingestion › Status)의 "설정 리비전" 칸이 쓴다. ingest마다의 값은 적용 보고(`POST /internal/config/applied`)와
+        ingest 지표(`ProcessMetrics.config`) 중 **늦은 것**이다. 한 번도 보고·지표가 없는 ingest는 `state: unknown`이다.
+      x-permission: 'ingest:config:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 리비전 상태
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConfigRevisionStatus'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /internal/quarantine:
+    get:
+      tags: [internal]
+      operationId: readQuarantine
+      summary: server가 ingest의 격리 원본을 읽는다 (ingest가 연다)
+      description: |
+        후보 하나의 격리 원본(§4.10)을 **수신 시각 내림차순**으로 돌려준다. 화면이 직접 부르지 않는다 —
+        server가 관리자 권한을 검사하고 감사 이벤트를 남긴 뒤(`GET /api/v1/ingest/candidates/{candidateId}/quarantine`) ingest마다
+        부르고 합친다.
+
+        | 규칙 | 내용 |
+        |---|---|
+        | 원본 | **적대적 입력**이다. UTF-8이 아닌 바이트는 U+FFFD로 바꾸고 8,192자에서 자른다(`raw_truncated`). 디스크의 원본은 바꾸지 않는다 |
+        | 범위 | 이 ingest의 격리 디렉터리만. 후보 ID는 결정적이라(ops-metrics.yaml `CandidateCounter.candidate_id`) 디렉터리 이름으로 쓴다 — 경로에 넣기 전에 패턴을 다시 검사한다(경로 조작 방지) |
+        | 없음 | 그 후보의 격리분이 없으면 `200`에 빈 `entries` |
+        | 재처리 상태 | 응답의 `reprocess`가 그 후보의 재처리 진행이다 |
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          description: ingest의 내부 포트(`/internal/metrics`와 같다).
+          variables:
+            port:
+              default: '9101'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: candidate
+          in: query
+          required: true
+          schema:
+            $ref: '#/components/schemas/QuarantineCandidateId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 100
+      responses:
+        '200':
+          description: 격리 원본 한 쪽
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/QuarantinePage'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /internal/quarantine/reprocess:
+    post:
+      tags: [internal]
+      operationId: startQuarantineReprocess
+      summary: server가 ingest에 격리분 재처리를 시킨다 (ingest가 연다, IC-R18)
+      description: |
+        ingest는 그 후보의 격리 원본을 **지금 활성 표**로 다시 파싱해 Journal에 쓴다. 수신 시각(`recv_time`)은 격리할 때 적은 값을
+        그대로 쓰고, 장비는 격리할 때 식별한 `device_id`다. 다 쓰면 그 후보의 격리 파일을 지운다.
+
+        | 경우 | 응답 |
+        |---|---|
+        | 시작했다 | `202`와 `ReprocessState`(`state: running`) |
+        | 이 ingest가 적용한 리비전 < `min_revision` | `409 data.ingest.reprocess-not-ready` — 새 로그 유형이 아직 이 ingest에 없다. server는 적용을 기다렸다가 다시 시킨다 |
+        | 그 후보의 재처리가 이미 돌고 있다 | `409 data.ingest.reprocess-busy` |
+        | 격리분이 없다 | `202`와 `state: done`, `lines_total: 0` |
+
+        재처리는 수신 경로와 같은 배치·역압 규칙을 따른다(Journal이 받을 수 없으면 기다린다). 쓰기 속도는 수신을 굶기지 않게
+        설정 `data.ingest.quarantine.reprocess_eps`(기본 5,000)로 묶는다. 다시 읽어도 맞는 모듈이 없는 줄의 처리는
+        S5 PR "결정 필요"에 있다 — 정해질 때까지 그런 줄은 **격리에 남긴다**(지우지 않는다).
+      servers:
+        - url: 'http://127.0.0.1:{port}'
+          variables:
+            port:
+              default: '9101'
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReprocessCommand'
+      responses:
+        '202':
+          description: 시작했다 (또는 할 것이 없다)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReprocessState'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+    bearerAuth:
+      $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+
+  schemas:
+
+    Revision:
+      description: 설정 리비전(info.description "리비전"). 0은 "아직 없음"이다.
+      type: integer
+      format: int64
+      minimum: 0
+
+    Sha256Hex:
+      type: string
+      pattern: '^[0-9a-f]{64}$'
+
+    # ---------- 스냅샷 ----------
+
+    ConfigSnapshot:
+      title: 수신 설정 스냅샷
+      description: |
+        어떤 리비전의 수신 설정 **전체**(§4.5 "스냅샷 내용"). 콘텐츠 팩(빌드 내장 `schema/`)은 **담지 않는다** — ingest에 이미 있는
+        바닥이고, `content_schema_version`으로 같은 판인지만 맞춘다.
+
+        ingest는 이 객체를 통째로 검증·컴파일한 뒤 배치 경계에서 한 번에 바꾼다(IC-R13). 하나라도 실패하면 아무것도 바꾸지 않고
+        앞 판을 유지한다(IC-N9). 단, 리스너 하나가 열리지 않는 것(포트 사용 중·권한)은 스냅샷 실패가 아니다 — 그 리스너만
+        `error`이고 나머지는 적용한다.
+      type: object
+      additionalProperties: false
+      required: [revision, content_schema_version, created_at, listeners, devices, device_types, log_types, digest]
+      properties:
+        revision:
+          $ref: '#/components/schemas/Revision'
+        content_schema_version:
+          description: |
+            server가 아는 콘텐츠 팩의 `schema_version`(바닥). ingest의 빌드 내장 값과 다르면 ingest는 그대로 적용하되 지표·보고에
+            경고를 남긴다(server와 ingest의 빌드가 다르다).
+          type: integer
+          minimum: 0
+        created_at:
+          description: 이 리비전을 만든 시각.
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        listeners:
+          type: array
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/SnapshotListener'
+        devices:
+          description: 삭제되지 않은 장비 전부(모든 테넌트). 삭제된 장비는 담지 않는다 — 그 키는 식별 표에서 빠진다.
+          type: array
+          maxItems: 10000
+          items:
+            $ref: '#/components/schemas/SnapshotDevice'
+        device_types:
+          description: |
+            **사용자 정의** 장비 유형(코드 1000+, 폐기된 것 포함 — 지난 코드를 아는 데 쓴다). 내장 유형은 콘텐츠 팩에 있다.
+            D3 남은 문제 5(컴파일러가 사용자 장비 유형을 모른다)를 메운다.
+          type: array
+          maxItems: 1000
+          items:
+            $ref: '#/components/schemas/SnapshotDeviceType'
+        log_types:
+          description: 사용자 등록 로그 유형의 **활성판**(log-onboarding.yaml activation). 콘텐츠 팩 로그 유형은 담지 않는다.
+          type: array
+          maxItems: 1024
+          items:
+            $ref: '#/components/schemas/LogTypeBundle'
+        digest:
+          description: 무결성 값(info.description "무결성"). RFC 8785 정규화 + SHA-256.
+          $ref: '#/components/schemas/Sha256Hex'
+
+    SnapshotListener:
+      title: 스냅샷의 리스너
+      description: 'ops-metrics.yaml `ListenerSpec`과 같은 칸에 `id`를 더한 것이다. `enabled: false`인 것도 담는다(열지 않는다).'
+      type: object
+      additionalProperties: false
+      required: [id, name, protocol, bind, port, enabled]
+      properties:
+        id:
+          type: string
+          pattern: '^[a-z0-9][a-z0-9_-]{0,63}$'
+        name:
+          type: string
+          maxLength: 64
+        protocol:
+          $ref: 'ops-metrics.yaml#/components/schemas/ListenerProtocol'
+        bind:
+          type: string
+          maxLength: 64
+        port:
+          type: integer
+          minimum: 1
+          maximum: 65535
+        tls_profile:
+          type: ['string', 'null']
+          maxLength: 64
+        recv_buffer_bytes:
+          type: ['integer', 'null']
+          minimum: 0
+          maximum: 268435456
+        enabled:
+          type: boolean
+        target_instance:
+          type: ['string', 'null']
+          maxLength: 64
+
+    SnapshotDevice:
+      title: 스냅샷의 장비
+      description: |
+        device-registry.yaml `Device`에서 ingest가 식별·파서 선택·시간대에 쓰는 칸만. 이름은 진단용이다(레코드에 쓰지 않는다).
+        `match`의 값은 server가 정규화한 값이다(IP 축약·CIDR 네트워크 주소). 호스트 이름·헤더 ID는 ingest가 대소문자를 무시해 비교한다.
+      type: object
+      additionalProperties: false
+      required: [id, tenant_id, site_id, name, device_type_code, ident_mode, match, log_type_id, timezone, enabled, token_hashes]
+      properties:
+        id:
+          $ref: 'device-registry.yaml#/components/schemas/DeviceId'
+        tenant_id:
+          type: integer
+          minimum: 0
+          maximum: 4294967295
+        site_id:
+          $ref: 'device-registry.yaml#/components/schemas/SiteId'
+        name:
+          type: string
+          maxLength: 64
+        device_type_code:
+          $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+        ident_mode:
+          $ref: 'device-registry.yaml#/components/schemas/IdentMode'
+        match:
+          $ref: 'device-registry.yaml#/components/schemas/MatchKeys'
+        log_type_id:
+          description: 장비에 직접 정한 로그 유형. `null`이면 장비 유형의 기본(ingest가 푼다).
+          oneOf:
+            - $ref: 'device-registry.yaml#/components/schemas/LogTypeRef'
+            - type: 'null'
+        timezone:
+          type: ['string', 'null']
+          maxLength: 64
+        enabled:
+          description: device-registry.yaml `DeviceSpec.enabled`. 수신 경로에서의 뜻은 미결정이다 — 그때까지 식별에 쓰지 않는다.
+          type: boolean
+        token_hashes:
+          description: 활성 HTTP 토큰의 `SHA-256(원문)` 16진수. ingest는 받은 토큰을 해시해 이 값과 상수 시간으로 비교한다.
+          type: array
+          maxItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, sha256]
+            properties:
+              id:
+                $ref: 'device-registry.yaml#/components/schemas/DeviceTokenId'
+              sha256:
+                $ref: '#/components/schemas/Sha256Hex'
+
+    SnapshotDeviceType:
+      title: 스냅샷의 사용자 장비 유형
+      type: object
+      additionalProperties: false
+      required: [code, name, retired, default_log_type_id]
+      properties:
+        code:
+          $ref: 'device-registry.yaml#/components/schemas/DeviceTypeCode'
+        name:
+          type: string
+          maxLength: 32
+        retired:
+          type: boolean
+        default_log_type_id:
+          oneOf:
+            - $ref: 'device-registry.yaml#/components/schemas/LogTypeRef'
+            - type: 'null'
+        ocsf_device_type_id:
+          type: ['integer', 'null']
+          minimum: 0
+
+    LogTypeBundle:
+      title: 로그 유형 하나의 활성판 (D3 `Bundle`의 전송 모양)
+      description: |
+        D3 [`mapcompile.Bundle`](../../services/ingest/go/internal/mapcompile/bundle.go)을 그대로 싣는다(IC-D6, J5 D11 해소).
+        칸은 1:1이고 이름만 snake_case다: `Name`→`name`, `Parser`→`parser`, `LogSchema`→`log_schema`, `Mappings`→`mappings`,
+        `Dictionaries`→`dictionaries`, `FieldIDs`→`field_ids`, `ModuleIDs`→`module_ids`. 문서들은 `schema/`의 같은 파일과
+        **같은 JSON 형식**이고(ADR-0011 §9-1), 형식의 원본은 그 파일들과 생성기(`schema/generator`)다. 여기서 다시 적지 않는다
+        (두 곳에 적으면 어긋난다). 그래서 문서 칸은 `object`로만 둔다.
+
+        번호(`module_id`·`field_id`)는 server 대장이 발급해 담는다(ADR-0011 §9-5). ingest는 번호를 만들지 않고 범위·겹침만 본다.
+        크기 상한은 D3 그대로: 문서 하나 1 MiB, 묶음 합계 4 MiB, 모듈 64개.
+      type: object
+      additionalProperties: false
+      required: [log_type_id, version, name, parser, log_schema, mappings, field_ids, module_ids]
+      properties:
+        log_type_id:
+          $ref: 'device-registry.yaml#/components/schemas/LogTypeRef'
+        version:
+          description: 활성 매핑 버전 번호(log-onboarding.yaml `MappingVersion.version`).
+          type: integer
+          minimum: 1
+        name:
+          description: 진단용 이름. 권고 `<log_type_id>@v<version>`. 컴파일 오류의 위치 앞에 붙는다.
+          type: string
+          maxLength: 128
+        parser:
+          description: 파서 정의 하나(`schema/parsers/<id>.json` 형식).
+          type: object
+        log_schema:
+          description: '원천 칸 목록(`schema/log-schema.json` 형식: `{모듈 키: {logId, fields[...]}}`). 모듈 순서가 출력 순서다.'
+          type: object
+        mappings:
+          description: 모듈마다 하나인 매핑(`schema/model/mappings/<모듈>.json` 형식, `ocsf` 블록 포함).
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+        dictionaries:
+          description: 묶음이 더하는 코드값 사전(`schema/dictionaries/<이름>.json` 형식). 없으면 빈 배열.
+          type: array
+          maxItems: 64
+          items:
+            type: object
+        field_ids:
+          description: field_id 대장(`schema/model/field-ids.json` 형식).
+          type: object
+        module_ids:
+          description: module_id 대장(`schema/dictionaries/module-id.json` 형식).
+          type: object
+
+    # ---------- 적용 보고와 리비전 상태 ----------
+
+    ConfigApplyReport:
+      title: 적용 보고
+      type: object
+      additionalProperties: false
+      required: [process, result, attempted_revision, applied_revision, source, reported_at]
+      properties:
+        process:
+          $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        result:
+          description: '`applied` 적용했다 / `failed` 적용하지 못해 앞 판을 유지한다'
+          type: string
+          enum: [applied, failed]
+        attempted_revision:
+          $ref: '#/components/schemas/Revision'
+        applied_revision:
+          description: 보고 시점에 활성인 리비전. 성공이면 `attempted_revision`과 같다.
+          $ref: '#/components/schemas/Revision'
+        source:
+          description: ops-metrics.yaml `ConfigApplyState.source`와 같다.
+          type: string
+          enum: [server, local, seed, none]
+        content_schema_version:
+          description: ingest 빌드 내장 콘텐츠의 `schema_version`.
+          type: integer
+          minimum: 0
+        reason:
+          description: |
+            실패 분류(값 추가는 같은 메이저 버전에서 허용, 모르는 값은 "실패"로만 다룬다):
+            `digest_mismatch` / `snapshot_too_large` / `invalid_snapshot`(모양·상한) / `compile_failed`(로그 유형 컴파일) /
+            `content_mismatch`(콘텐츠 판이 맞지 않아 컴파일 불가) / `internal`
+          type: ['string', 'null']
+          maxLength: 64
+          examples: [digest_mismatch, snapshot_too_large, invalid_snapshot, compile_failed, content_mismatch, internal]
+        problems:
+          description: 사람이 읽는 이유 목록(D3 `mapcompile.Error`의 위치·이유). 원본 로그·토큰 해시를 담지 않는다.
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required: [reason]
+            properties:
+              where:
+                type: string
+                maxLength: 256
+              reason:
+                type: string
+                maxLength: 512
+        listener_errors:
+          description: 적용은 됐지만 열지 못한 리스너(스냅샷 실패가 아니다).
+          type: array
+          maxItems: 32
+          items:
+            type: object
+            additionalProperties: false
+            required: [listener_id, error]
+            properties:
+              listener_id:
+                type: string
+                maxLength: 64
+              error:
+                type: string
+                maxLength: 512
+        reported_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    ConfigRevisionStatus:
+      title: 리비전 상태 (화면)
+      type: object
+      additionalProperties: false
+      required: [server_revision, content_schema_version, ingests]
+      properties:
+        server_revision:
+          $ref: '#/components/schemas/Revision'
+        content_schema_version:
+          type: integer
+          minimum: 0
+        updated_at:
+          description: server 리비전을 만든 시각.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        ingests:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/IngestConfigState'
+
+    IngestConfigState:
+      title: ingest 하나의 설정 적용 상태
+      type: object
+      additionalProperties: false
+      required: [process, state, applied_revision, last_report_at]
+      properties:
+        process:
+          $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+        state:
+          $ref: 'ops-metrics.yaml#/components/schemas/ConfigSyncState'
+        applied_revision:
+          description: 그 ingest가 지금 쓰는 리비전. 모르면 `null`.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        source:
+          type: ['string', 'null']
+          enum: [server, local, seed, none, null]
+        last_attempted_revision:
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        last_error:
+          description: 마지막 실패의 `reason`과 첫 `problems[]` 몇 개를 합친 한 줄. 성공이면 `null`.
+          type: ['string', 'null']
+          maxLength: 1024
+        last_report_at:
+          description: 마지막 적용 보고 또는 지표를 받은 시각. 없으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_poll_at:
+          description: 그 ingest가 마지막으로 스냅샷을 물은 시각. long-poll이 끊긴 ingest를 가린다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    # ---------- 격리 보관 ----------
+
+    QuarantineCandidateId:
+      description: 후보 ID(ops-metrics.yaml `CandidateCounter.candidate_id`). 결정적 32자 16진수.
+      type: string
+      pattern: '^[0-9a-f]{32}$'
+
+    QuarantineEntry:
+      title: 격리 원본 한 줄
+      type: object
+      additionalProperties: false
+      required: [received_at, device_id, raw, raw_truncated, size_bytes]
+      properties:
+        received_at:
+          description: ingest가 받은 시각(재처리해도 이 값이 `recv_time`이다).
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        device_id:
+          $ref: 'device-registry.yaml#/components/schemas/DeviceId'
+        listener_id:
+          type: ['string', 'null']
+          maxLength: 64
+        source_ip:
+          type: ['string', 'null']
+          maxLength: 45
+        raw:
+          description: 원본(UTF-8로 바꾼 것, 8,192자에서 자른다). **적대적 입력** — 화면은 글자로만 보인다.
+          type: string
+          maxLength: 8192
+        raw_truncated:
+          type: boolean
+        size_bytes:
+          description: 자르기 전 원본 크기.
+          type: integer
+          minimum: 0
+        process:
+          description: 이 줄을 가진 ingest(server가 합칠 때 채운다).
+          $ref: 'ops-metrics.yaml#/components/schemas/ProcessName'
+        instance:
+          type: string
+          maxLength: 64
+
+    QuarantineSummary:
+      title: 후보 하나의 격리 요약
+      type: object
+      additionalProperties: false
+      required: [lines, bytes, retention_seconds]
+      properties:
+        lines:
+          description: 남아 있는 줄 수(ingest 합).
+          type: integer
+          format: int64
+          minimum: 0
+        bytes:
+          type: integer
+          format: int64
+          minimum: 0
+        oldest_received_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        newest_received_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        retention_seconds:
+          description: 보관 기간(기본 7일 = 604800). 이보다 오래된 줄은 지워졌다.
+          type: integer
+          minimum: 1
+
+    QuarantinePage:
+      title: 격리 원본 한 쪽
+      type: object
+      additionalProperties: false
+      required: [candidate_id, entries, page, summary, reprocess]
+      properties:
+        candidate_id:
+          $ref: '#/components/schemas/QuarantineCandidateId'
+        entries:
+          type: array
+          maxItems: 200
+          items:
+            $ref: '#/components/schemas/QuarantineEntry'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+        summary:
+          $ref: '#/components/schemas/QuarantineSummary'
+        reprocess:
+          $ref: '#/components/schemas/ReprocessState'
+        partial:
+          description: server가 합친 응답에서, 닿지 못한 ingest가 있어 일부만 담았으면 `true`. ingest 응답에서는 생략한다.
+          type: boolean
+
+    ReprocessCommand:
+      title: 재처리 명령 (server → ingest)
+      type: object
+      additionalProperties: false
+      required: [candidate_id, min_revision]
+      properties:
+        candidate_id:
+          $ref: '#/components/schemas/QuarantineCandidateId'
+        min_revision:
+          description: 새 로그 유형을 적용한 리비전. ingest가 이 리비전 이상을 적용했을 때만 시작한다.
+          $ref: '#/components/schemas/Revision'
+
+    ReprocessState:
+      title: 후보 하나의 재처리 상태
+      description: |
+        `none` 시작한 적 없다 / `running` 도는 중 / `done` 끝났다(후보당 한 번, IC-R18) / `failed` 중간에 멈췄다(`error`).
+        `failed`면 다시 시킬 수 있다(남은 격리분부터). `done`이면 다시 시키지 못한다.
+      type: object
+      additionalProperties: false
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [none, running, done, failed]
+        revision:
+          description: 재처리에 쓴 활성 리비전.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        lines_total:
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        lines_done:
+          description: Journal에 다시 쓴 줄 수.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        lines_unmatched:
+          description: 다시 읽어도 맞는 모듈이 없어 격리에 남긴 줄 수.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        finished_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        error:
+          type: ['string', 'null']
+          maxLength: 512
