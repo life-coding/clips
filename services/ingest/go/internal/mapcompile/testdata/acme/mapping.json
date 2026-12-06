@@ -1,0 +1,23 @@
+{
+  "$comment": "테스트용 사용자 등록 매핑. 기존 공통·카테고리 필드로만 옮긴다(ADR-0011 §9-4).",
+  "module": "acme_traffic",
+  "parser": "acme-kv-v1",
+  "category": "traffic",
+  "ocsf": { "class_uid": 4001, "activity_id": 6 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": "time", "format": "epoch_s" },
+    { "target": "action", "transform": "dict", "from": "act", "table": "acme_action" },
+    { "target": "src_ip", "transform": "copy", "from": "src" },
+    { "target": "src_port", "transform": "copy", "from": "spt" },
+    { "target": "dst_ip", "transform": "copy", "from": "dst" },
+    { "target": "dst_port", "transform": "copy", "from": "dpt" },
+    { "target": "proto", "transform": "dict", "from": "proto", "table": "proto_labels" },
+    { "target": "rule", "transform": "copy", "from": "policy_name" },
+    { "target": "bytes", "transform": "sum", "from": ["sent", "rcvd"], "reason": "장비가 송신·수신을 따로 적는다" }
+  ],
+  "category_fields": [
+    { "target": "policy", "transform": "copy", "from": "policy_name" },
+    { "target": "tx_bytes", "transform": "copy", "from": "sent" },
+    { "target": "rx_bytes", "transform": "copy", "from": "rcvd" }
+  ]
+}
