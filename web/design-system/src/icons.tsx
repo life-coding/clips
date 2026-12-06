@@ -205,6 +205,12 @@ const SHAPES = {
     />,
     <path key="b" d="m15 5 4 4" />,
   ],
+  // J10 좌측 메뉴 접기·펼치기(≡).
+  menu: [
+    <line key="a" x1="4" x2="20" y1="12" y2="12" />,
+    <line key="b" x1="4" x2="20" y1="6" y2="6" />,
+    <line key="c" x1="4" x2="20" y1="18" y2="18" />,
+  ],
   // J10 대메뉴 6개·System 화면·바깥 도구·테스트 로그.
   'layout-dashboard': [
     <rect key="a" width="7" height="9" x="3" y="3" rx="1" />,

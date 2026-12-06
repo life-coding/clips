@@ -21,7 +21,8 @@
  * J10(2026-12-06, 사용자 결정): 셸 스타일 개편. 메인 색을 인디고 블루(#5659eb, 사용자 제공 참고 화면에서 뽑음)로 바꾸고
  * 다크를 짙은 회색 계열(바탕 #2b2b2b, 패널 #333333, 테두리 #404040, 순검정 없음)로 바꿨다. 채운 면(브랜드 막대·주 단추)은 --brand,
  * 글자·아이콘·링크 강조는 --accent(라이트 #5659eb, 다크는 밝힌 #a3a6f8)로 나눴다. 대비는 docs/plan/tasks/J10.md "셸 스타일"에 적었다.
- * 본문 글자 크기·밀도 토큰은 그대로다.
+ * 3차(같은 날): 남색 2차를 되돌리고 #5659eb 유지. 상단은 짙은 중립 회색 GNB + 밝은 네비게이션 막대(2단), 메뉴 선택은 메인 색 채움,
+ * 본문 글자를 키웠다(본문·표 14px, 보조 13px, 표 행 약 37px, 패널 제목 16px, 입력·단추 34px).
  *
  * 다크가 기본이다(벽 모니터용). 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른
  * 단계다. 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다. 저장된 선택이 없으면 shell의
@@ -64,13 +65,21 @@
   --brand: #5659eb;
   --brand-hover: #4a4de0;
   --brand-contrast: #ffffff;
-  /* 셸 표면: 상단 바·좌측 메뉴(라이트 = 흰 바탕 + 오른쪽 옅은 테두리). */
-  --gnb-bg: #ffffff;
+  /* 상단 바 글자·아이콘(짙은 회색 위): #e6e6e6 on #232323 = 13.0:1, 흐린 것 #b3b3b3 = 8.0:1. */
+  --gnb-fg: #b3b3b3;
+  --gnb-fg-active: #f2f2f2;
+  --subbar-bg: #ffffff;
+  /* 패널 머리줄 높이(J8 규칙 3, 3차에서 패널 제목 16px에 맞춰 32 → 40px). */
+  --panel-head-height: 40px;
+  --panel-title-size: 16px;
+  /* 셸 표면(3차): 상단 바는 두 테마 모두 중립 짙은 회색(Elastic식 짙은 GNB, 남색 아님), 그 아래 네비게이션 막대는 본문과 같은 밝은 바탕,
+     좌측 메뉴는 라이트 = 흰 바탕 + 오른쪽 옅은 테두리. */
+  --gnb-bg: #232323;
   --sidebar-bg: #ffffff;
   --sidebar-border: rgba(22, 26, 34, 0.09);
-  /* 고른 메뉴: 메인 색 옅은 바탕 + 메인 색 글자(#5659eb on #eef0ff = 4.61:1). */
-  --nav-selected-bg: #eef0ff;
-  --nav-selected-fg: #5659eb;
+  /* 고른 메뉴(3차): 메인 색으로 꽉 채운 바탕 + 흰 글자·아이콘(5.22:1). 메인 색을 메뉴 선택으로 전달한다. */
+  --nav-selected-bg: #5659eb;
+  --nav-selected-fg: #ffffff;
 
   /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다. 계열 1 = 강조색) */
   --series-1: #5659eb;
@@ -110,24 +119,24 @@
   --font-mono: ui-monospace, SFMono-Regular, 'SF Mono', 'Cascadia Mono', Menlo, Consolas, monospace;
   /* 글자 크기. 본문 최소 12px(sm). xs(11px)는 대문자 라벨·축 라벨에만 쓴다.
      숫자는 세 단계만: kpi(KPI 타일) > num(패널 안 큰 숫자) > 본문. */
-  --font-size-xs: 11px;
-  --font-size-sm: 12px;
-  --font-size-md: 13px;
-  --font-size-base: 13px;
-  --font-size-lg: 15px;
+  --font-size-xs: 12px;
+  --font-size-sm: 13px;
+  --font-size-md: 14px;
+  --font-size-base: 14px;
+  --font-size-lg: 16px;
   /* 페이지 제목(J6 머리말 제목과 같은 크기). */
-  --font-size-title: 15px;
-  --font-size-num: 16px;
+  --font-size-title: 17px;
+  --font-size-num: 17px;
   --font-size-kpi: 22px;
   --font-weight-kpi: 500;
   --letter-spacing-label: 0.04em;
 
   /* 밀도 (관제형: 1920×1080 한 화면에 담는다). 간격은 space-1·2·3 세 단계만 쓴다. */
-  --control-height: 28px;
+  --control-height: 34px;
   /* 질의 막대(검색·통계 맨 위 한 줄, J8)의 높이. 화면에서 가장 중요한 입력이라 한 단계 크다. */
-  --control-height-lg: 32px;
+  --control-height-lg: 36px;
   /* 12px 글자 + 위아래 5px + 선 1px ≈ 29px 행. */
-  --table-row-padding-y: 5px;
+  --table-row-padding-y: 8px;
   --table-cell-padding-x: 8px;
   --panel-pad-x: var(--space-3);
   --panel-pad-y: var(--space-2);
@@ -135,9 +144,9 @@
   /* J8 레이아웃 규칙 2: 본문 바깥 여백 12px, 패널 사이 8px로 고정한다. */
   --page-gutter: var(--space-3);
   --header-height: 40px;
-  --sidebar-width: 224px;
+  --sidebar-width: 232px;
   /* 상단 전역 바(GNB)와 접은 좌측 메뉴(아이콘 레일)의 폭 (J6). */
-  --gnb-height: 56px;
+  --gnb-height: 52px;
   --rail-width: 56px;
   /* J10 셸 치수: 상단 바 56px(제품명 20px 세미볼드, 화면 이름 15px 볼드), 메뉴 행 36px·아이콘 18px·라벨 14px medium.
      본문 글자 크기·밀도 토큰은 바꾸지 않았다. */
@@ -145,12 +154,12 @@
   --gnb-product-size: 20px;
   --gnb-title-size: 15px;
   --nav-row-height: 36px;
-  --nav-sub-row-height: 32px;
+  --nav-sub-row-height: 34px;
   --nav-icon-size: 18px;
   --nav-label-size: 14px;
   /* J8 페이지 틀: 페이지 머리말·검색 탭 줄의 높이, 검색 필드 목록·플라이아웃 폭. */
-  --pagehead-height: 0px;
-  --tabbar-height: 32px;
+  --pagehead-height: 44px;
+  --tabbar-height: 36px;
   --fieldlist-width: 264px;
   --flyout-width: 560px;
   --flyout-width-sm: 420px;
@@ -204,12 +213,13 @@
     --brand: #5659eb;
     --brand-hover: #4a4de0;
     --brand-contrast: #ffffff;
-    --gnb-bg: #303030;
+    --subbar-bg: #2b2b2b;
+    --gnb-bg: #232323;
     --sidebar-bg: #232323;
     --sidebar-border: #383838;
-    /* 메인 색 18% 투명 바탕 + 밝힌 메인 색 글자(#a3a6f8, 대비 5.9:1). */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* 고른 메뉴(3차): 라이트와 같은 메인 색 채움 + 흰 글자(5.22:1). 다크 강조 글자는 밝힌 #a3a6f8 그대로. */
+    --nav-selected-bg: #5659eb;
+    --nav-selected-fg: #ffffff;
   }
 }
 
@@ -250,12 +260,13 @@
     --brand: #5659eb;
     --brand-hover: #4a4de0;
     --brand-contrast: #ffffff;
-    --gnb-bg: #303030;
+    --subbar-bg: #2b2b2b;
+    --gnb-bg: #232323;
     --sidebar-bg: #232323;
     --sidebar-border: #383838;
-    /* 메인 색 18% 투명 바탕 + 밝힌 메인 색 글자(#a3a6f8, 대비 5.9:1). */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* 고른 메뉴(3차): 라이트와 같은 메인 색 채움 + 흰 글자(5.22:1). 다크 강조 글자는 밝힌 #a3a6f8 그대로. */
+    --nav-selected-bg: #5659eb;
+    --nav-selected-fg: #ffffff;
 }
 
 * {
@@ -304,18 +315,17 @@ a {
   align-items: center;
   gap: var(--space-2);
   /* J8 레이아웃 규칙 3: 머리줄 높이를 고정해 이웃 패널의 정렬선을 맞춘다. */
-  height: 32px;
+  height: var(--panel-head-height);
   padding: 0 var(--panel-pad-x);
   border-bottom: 1px solid var(--border-hairline);
 }
 
 .ds-card__title {
   margin: 0;
-  font-size: var(--font-size-sm);
+  /* J10 3차: 패널 제목은 16px 세미볼드(사용자 제공 참고 화면 수준). 작은 대문자 라벨에서 바꿨다. */
+  font-size: var(--panel-title-size);
   font-weight: 600;
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
-  color: var(--text-secondary);
+  color: var(--text-primary);
   white-space: nowrap;
 }
 

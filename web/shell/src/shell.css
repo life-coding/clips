@@ -1,21 +1,21 @@
 /*
- * 콘솔 틀(좌측 메뉴·상단 바·본문)의 외형과 배치 — J6 구조, J10 셸 스타일(사용자 결정 2026-12-06, 사용자 제공 참고 화면).
- * 값은 design-system/tokens.css의 토큰만 쓴다. 본문 글자 크기·밀도는 바꾸지 않는다(이 파일은 셸만 그린다).
+ * 콘솔 틀의 외형과 배치 — J6 구조, J10 셸 스타일 3차(사용자 결정 2026-12-06, 사용자 제공 참고 화면).
+ * 값은 design-system/tokens.css의 토큰만 쓴다.
  *
- * - 좌측 메뉴가 화면 높이 전체를 차지하고 맨 위에 브랜드 막대(메인 색 채움)를 둔다. 상단 바는 그 오른쪽에 있다.
- * - 메뉴 이동은 좌측 메뉴로만 한다. 상단 바 = "제품명 · 화면 이름" + 화면 도구 + 전역 도구(아이콘 단추).
- * - 폭 기준(J4): 1440 노트북과 1920 벽 모니터. 1100 아래에서는 좌측 메뉴를 늘 레일로 둔다.
- * - 접힌 좌측 메뉴(`.shell--collapsed`)는 아이콘 레일이고 이름은 툴팁(`data-label`)으로 보인다.
- * - 벽걸이 모드(`html[data-wall]`)는 좌측 메뉴를 숨기고, 상단 바는 상태(알림·연결)와 모드 끄기만 남긴다.
+ * - 상단 2단: GNB(고정, 짙은 중립 회색 — 로고 표식 + 제품명 · 전역 도구) + 네비게이션 막대(밝은 바탕 — ≡ · 알약 경로 · 화면 도구 · 기간 알약).
+ * - 좌측 메뉴는 네비게이션 막대 아래에서 시작한다. 접으면(`.shell--collapsed`) 아이콘 레일이고 이름은 툴팁(`data-label`).
+ * - 고른 대메뉴·화면은 메인 색 채움 + 흰 글자. 1100 아래에서는 늘 레일.
+ * - 벽걸이 모드(`html[data-wall]`)는 좌측 메뉴·≡를 숨기고, GNB는 상태(알림·연결)와 모드 끄기만 남긴다.
  */
 
 .shell {
   min-height: 100vh;
   display: grid;
   grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
-  grid-template-rows: var(--gnb-height) minmax(0, 1fr);
+  grid-template-rows: var(--gnb-height) var(--pagehead-height) minmax(0, 1fr);
   grid-template-areas:
-    'side gnb'
+    'gnb gnb'
+    'sub sub'
     'side body';
 }
 
@@ -79,7 +79,7 @@
   cursor: default;
 }
 
-/* --- 상단 바(GNB) --- */
+/* --- GNB(고정, 짙은 중립 회색) --- */
 
 .shell__gnb {
   grid-area: gnb;
@@ -90,59 +90,138 @@
   align-items: center;
   gap: var(--space-4);
   height: var(--gnb-height);
-  padding: 0 var(--space-4) 0 var(--space-5);
-  border-bottom: 1px solid var(--border-hairline);
+  padding: 0 var(--space-3) 0 var(--space-4);
   background: var(--gnb-bg);
+  color: var(--gnb-fg);
 }
 
-/* 왼쪽: 제품명 · (앞 경로) 화면 이름 + 화면 도구. 옛 페이지 머리말 줄을 합쳤다. */
-.shell__pagehead {
-  flex: 1;
-  min-width: 0;
-  display: flex;
+.shell__brand {
+  display: inline-flex;
   align-items: center;
   gap: var(--space-2);
+  color: var(--gnb-fg-active);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.shell__brand:focus-visible {
+  outline: 2px solid var(--gnb-fg-active);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.shell__logo {
+  width: 22px;
+  height: 22px;
 }
 
 .shell__product {
   font-size: var(--gnb-product-size);
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: var(--text-primary);
-  white-space: nowrap;
 }
 
-.shell__sep {
-  color: var(--text-muted);
-  font-size: var(--gnb-title-size);
-  font-weight: 700;
+.shell__gnbtools {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
+/* 짙은 GNB 위 도구 단추: 옅은 글자, hover는 밝은 글자 + 옅은 바탕. */
+.shell__gnb .shell__iconbutton {
+  color: var(--gnb-fg);
+}
+
+.shell__gnb .shell__iconbutton:hover,
+.shell__gnb .shell__iconbutton[aria-expanded='true'],
+.shell__gnb .shell__iconbutton[aria-pressed='true'] {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--gnb-fg-active);
+}
+
+.shell__gnb .shell__iconbutton:focus-visible {
+  outline-color: var(--gnb-fg-active);
+}
+
+.shell__gnb .shell__iconbutton[aria-disabled='true'] {
+  color: var(--gnb-fg);
+  opacity: 0.6;
+}
+
+/* 연결 상태 배지: 짙은 바탕 위에서도 읽히게 배지 바탕을 GNB보다 한 단계 밝게. */
+.shell__gnbtools > .ds-badge {
+  margin: 0 var(--space-1);
+  border-color: rgba(255, 255, 255, 0.16);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--gnb-fg-active);
+}
+
+/* --- 네비게이션 막대: ≡ · 알약 경로 · 화면 도구 · 기간 알약 --- */
+
+.shell__pagehead {
+  grid-area: sub;
+  position: sticky;
+  top: var(--gnb-height);
+  z-index: 15;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  height: var(--pagehead-height);
+  padding: 0 var(--space-3) 0 var(--space-2);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--subbar-bg);
+}
+
+.shell__crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0;
+  min-width: 0;
+}
+
+/* 알약 경로(참고 화면): 앞 경로는 옅은 회색 알약, 마지막(화면 이름)은 메인 색 옅은 알약 + 강조 글자. 사이에 꺾쇠. */
+.shell__crumb,
+.shell__title {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 var(--space-3);
+  border-radius: var(--radius-md);
+  font-size: var(--font-size-md);
+  white-space: nowrap;
 }
 
 .shell__crumb {
-  font-size: var(--font-size-md);
+  background: var(--surface-raised);
+  color: var(--text-secondary);
   font-weight: 500;
-  color: var(--text-muted);
-  white-space: nowrap;
 }
 
 .shell__crumb::after {
-  content: '/';
-  margin-left: var(--space-2);
+  content: '›';
+  margin: 0 calc(-1 * var(--space-3)) 0 var(--space-3);
+  padding: 0 var(--space-2);
+  color: var(--text-muted);
+  background: var(--subbar-bg);
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
 }
 
 .shell__title {
   margin: 0;
-  font-size: var(--gnb-title-size);
-  font-weight: 700;
-  color: var(--text-primary);
-  white-space: nowrap;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
 }
 
 .shell__title:focus {
   outline: none;
 }
 
-/* 화면 도구(PageTools). 제목 뒤 남는 자리를 차지하고 오른쪽으로 붙는다(주 동작이 전역 도구 바로 왼쪽에 온다, J8 규칙 5). */
+/* 화면 도구(PageTools). 남는 자리를 차지하고 오른쪽으로 붙는다(화면 주 동작은 오른쪽 끝 쪽, J8 규칙 5). */
 .shell__pagetools {
   flex: 1;
   min-width: 0;
@@ -152,28 +231,14 @@
   gap: var(--space-2);
 }
 
-.shell__pagetools:empty {
-  display: none;
-}
-
-.shell__gnbtools {
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  min-width: 0;
-  padding-left: var(--space-3);
-  border-left: 1px solid var(--border-hairline);
-}
-
 /* 공유 기간·범위. 정보라서 단추가 아닌 작은 알약(시계 아이콘 + 한 줄)이다. 길면 줄이고 전체는 툴팁으로. */
 .shell__context {
   display: inline-flex;
   align-items: center;
   gap: var(--space-1);
   min-width: 0;
-  max-width: 320px;
-  height: var(--gnb-control);
-  margin-right: var(--space-1);
+  max-width: 340px;
+  height: 30px;
   padding: 0 var(--space-3);
   border: 1px solid var(--border-hairline);
   border-radius: var(--radius-pill);
@@ -188,8 +253,8 @@
   text-overflow: ellipsis;
 }
 
-.shell__gnbtools > .ds-badge {
-  margin: 0 var(--space-1);
+.shell__pagehead .shell__iconbutton:hover {
+  background: var(--surface-hover);
 }
 
 /* --- 알림 벨 --- */
@@ -313,70 +378,18 @@
   text-decoration: underline;
 }
 
-/* --- 좌측 메뉴(LNB) --- */
+/* --- 좌측 메뉴(LNB): 네비게이션 막대 아래에서 시작 --- */
 
 .shell__side {
   grid-area: side;
   position: sticky;
-  top: 0;
-  height: 100vh;
+  top: calc(var(--gnb-height) + var(--pagehead-height));
+  height: calc(100vh - var(--gnb-height) - var(--pagehead-height));
   display: flex;
   flex-direction: column;
   border-right: 1px solid var(--sidebar-border);
   background: var(--sidebar-bg);
-  /* 고른 항목의 3px 막대를 메뉴 바깥 왼쪽 끝에 그리므로 넘침을 자르지 않는다. 메뉴가 길면 목록만 스크롤한다. */
   min-height: 0;
-}
-
-/* 브랜드 막대: 메인 색 채움, 흰 표식 + 제품명, 상단 바와 같은 높이. 접기 단추는 그 오른쪽 끝. */
-.shell__brandbar {
-  flex: none;
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  height: var(--gnb-height);
-  padding: 0 var(--space-2) 0 var(--space-4);
-  background: var(--brand);
-  color: var(--brand-contrast);
-}
-
-/* 표식: 세 줄 막대(우리 모양). 타사 로고를 쓰지 않는다. */
-.shell__brandmark {
-  flex: none;
-  width: 20px;
-  height: 16px;
-  background:
-    linear-gradient(currentColor, currentColor) 0 0 / 100% 4px no-repeat,
-    linear-gradient(currentColor, currentColor) 0 6px / 70% 4px no-repeat,
-    linear-gradient(currentColor, currentColor) 0 12px / 100% 4px no-repeat;
-  border-radius: 2px;
-}
-
-.shell__brandname {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: var(--gnb-title-size);
-  font-weight: 700;
-  letter-spacing: -0.01em;
-}
-
-.shell__brandbar .shell__iconbutton {
-  color: var(--brand-contrast);
-  opacity: 0.85;
-}
-
-.shell__brandbar .shell__iconbutton:hover,
-.shell__brandbar .shell__iconbutton[aria-expanded] {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--brand-contrast);
-  opacity: 1;
-}
-
-.shell__brandbar .shell__iconbutton:focus-visible {
-  outline-color: var(--brand-contrast);
 }
 
 .shell__lnb {
@@ -482,35 +495,31 @@
   outline-offset: -2px;
 }
 
-/* 지금 대메뉴(2단계가 펼쳐진 것): 글자·아이콘을 진하게. 바탕은 고른 화면에만 칠한다. */
-.shell__lnbitem--active {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-
-.shell__lnbtext {
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 지금 화면: 메인 색 옅은 바탕 + 메인 색 글자·아이콘 + 메뉴 바깥 왼쪽 끝 3px 막대. 색만으로 알리지 않게 굵기·막대도 함께. */
+/* 지금 대메뉴와 지금 화면: 메인 색으로 꽉 채운 바탕 + 흰 글자·아이콘(3차, 메인 색을 메뉴 선택으로 전달). 굵기도 함께. */
+.shell__lnbitem--active,
 .shell__lnbitem[aria-current='page'] {
   background: var(--nav-selected-bg);
   color: var(--nav-selected-fg);
   font-weight: 600;
 }
 
-.shell__lnbitem[aria-current='page']::before {
-  content: '';
-  position: absolute;
-  /* 목록 여백(12px)을 건너 메뉴 바깥 왼쪽 끝에 붙인다. */
-  left: calc(-1 * var(--space-3));
-  top: 4px;
-  bottom: 4px;
-  width: 3px;
-  border-radius: 0 3px 3px 0;
-  background: var(--brand);
+.shell__lnbitem--active:hover,
+.shell__lnbitem[aria-current='page']:hover {
+  background: var(--brand-hover);
+  color: var(--nav-selected-fg);
 }
+
+.shell__lnbitem--active:focus-visible,
+.shell__lnbitem[aria-current='page']:focus-visible {
+  outline-offset: 2px;
+}
+
+
+.shell__lnbtext {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 
 .shell__sidefoot {
   flex: none;
@@ -527,13 +536,6 @@
 
 /* --- 접힌 레일 --- */
 
-.shell--collapsed .shell__brandbar {
-  justify-content: center;
-  padding: 0;
-}
-
-.shell--collapsed .shell__brandmark,
-.shell--collapsed .shell__brandname,
 .shell--collapsed .shell__target,
 .shell--collapsed .shell__lnbgrouplabel,
 .shell--collapsed .shell__lnbexternal {
@@ -560,10 +562,6 @@
 
 .shell--collapsed .shell__lnbsub--group {
   border: 0;
-}
-
-.shell--collapsed .shell__lnbitem[aria-current='page']::before {
-  left: calc(-1 * var(--space-2));
 }
 
 /* 글자는 화면에서만 숨긴다. 링크의 접근성 이름으로 남는다. */
@@ -626,11 +624,6 @@
     grid-template-columns: var(--rail-width) minmax(0, 1fr);
   }
 
-  .shell__brandbar {
-    justify-content: center;
-    padding: 0;
-  }
-
   .shell__lnb {
     padding: var(--space-3) var(--space-2) var(--space-2);
   }
@@ -651,28 +644,27 @@
     white-space: nowrap;
   }
 
-  .shell__brandmark,
-  .shell__brandname,
   .shell__target,
   .shell__collapse,
   .shell__context,
-  .shell__crumb,
   .shell__lnbgrouplabel,
   .shell__lnbexternal {
     display: none;
   }
 }
 
-/* --- 벽걸이 모드: 좌측 메뉴를 숨기고 상단 바는 상태만 --- */
+/* --- 벽걸이 모드: 좌측 메뉴·≡를 숨기고 GNB는 상태만 --- */
 
 :root[data-wall='on'] .shell {
   grid-template-columns: minmax(0, 1fr);
   grid-template-areas:
     'gnb'
+    'sub'
     'body';
 }
 
 :root[data-wall='on'] .shell__side,
+:root[data-wall='on'] .shell__collapse,
 :root[data-wall='on'] .shell__context,
 :root[data-wall='on'] .shell__gnbtools > button:not([aria-pressed]) {
   display: none;

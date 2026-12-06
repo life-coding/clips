@@ -137,12 +137,14 @@ describe('메뉴 구조(nav.ts, J10)', () => {
 });
 
 describe('AppShell — 전역 바와 좌측 메뉴', () => {
-  it('상단 바에는 대메뉴가 없고(J10) "제품명 · 화면 이름"을 보인다. 대메뉴는 좌측 메뉴에 아이콘과 함께 있다', () => {
+  it('GNB에는 대메뉴가 없고 로고 표식 + 제품명(한 번)만 있다. 경로는 네비게이션 막대, 대메뉴는 좌측 메뉴에 아이콘과 함께 있다', () => {
     const onNavigate = vi.fn();
     render(shell('/search', onNavigate));
     expect(screen.queryByRole('navigation', { name: '주 메뉴' })).toBeNull();
-    expect(document.querySelector('.shell__gnb a')).toBeNull();
+    expect(document.querySelectorAll('.shell__product')).toHaveLength(1);
     expect(document.querySelector('.shell__gnb .shell__product')?.textContent).toBe('PoC 콘솔');
+    expect(document.querySelector('.shell__gnb .shell__logo')).not.toBeNull();
+    expect(screen.getByRole('heading', { level: 1 }).closest('.shell__pagehead')).not.toBeNull();
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
     const gnb = lnb;
     expect(lnb.getAllByRole('link').map((link) => link.textContent)).toEqual([
@@ -208,8 +210,9 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   it('좌측 메뉴는 접으면 레일이 되고, 접힘 상태를 저장해 다시 열어도 유지한다', () => {
     const { unmount } = render(shell(PATHS.monitorSystem));
     const toggle = screen.getByRole('button', { name: '메뉴 접기' });
-    // 접기 단추는 메뉴 위쪽 브랜드 막대에 있다(J10).
-    expect(toggle.closest('.shell__brandbar')).not.toBeNull();
+    // 접기 단추(≡)는 네비게이션 막대 맨 왼쪽에 있고 좌측 메뉴를 가리킨다(J10 3차).
+    expect(toggle.closest('.shell__pagehead')).not.toBeNull();
+    expect(document.getElementById(toggle.getAttribute('aria-controls') ?? '')?.classList.contains('shell__side')).toBe(true);
     act(() => toggle.click());
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
     expect(globalThis.localStorage.getItem(NAV_COLLAPSED_KEY)).toBe('1');
