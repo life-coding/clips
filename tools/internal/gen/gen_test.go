@@ -124,7 +124,7 @@ func TestSyslogHeaderModes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	withoutHeader, err := reg.Module("tgIps") // CSV만
+	withoutHeader, err := reg.Module("dpxIps") // CSV만
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestSyslogHeaderModes(t *testing.T) {
 // TestProbeTrailer는 꼬리표가 붙고 CSV 필드 수가 바뀌지 않는지 본다.
 func TestProbeTrailer(t *testing.T) {
 	reg := loadRegistry(t)
-	m, err := reg.Module("tgIps")
+	m, err := reg.Module("dpxIps")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -177,7 +177,7 @@ func TestProbeTrailer(t *testing.T) {
 // 한다 (docs/architecture.md §13.4 디스크 효율).
 func TestIPCardinality(t *testing.T) {
 	reg := loadRegistry(t)
-	m, err := reg.Module("tgIps")
+	m, err := reg.Module("dpxIps")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestIPCardinality(t *testing.T) {
 		o.ZipfS = 0.3 // 고르게 뽑아 상한에 닿게 한다
 	})
 
-	// tgIps의 sip는 10번째 필드다. 필드 순서로 꺼낸다.
+	// dpxIps의 sip는 필드 순서로 꺼낸다.
 	sipIndex := -1
 	for i, f := range m.Fields {
 		if f.Name == "sip" {
@@ -196,7 +196,7 @@ func TestIPCardinality(t *testing.T) {
 		}
 	}
 	if sipIndex < 0 {
-		t.Fatal("tgIps에 sip 필드가 없다")
+		t.Fatal("dpxIps에 sip 필드가 없다")
 	}
 
 	seen := make(map[string]bool)
@@ -216,7 +216,7 @@ func TestIPCardinality(t *testing.T) {
 // TestActionDistribution은 --actions를 주면 action이 그 값들로만 나오는지 본다.
 func TestActionDistribution(t *testing.T) {
 	reg := loadRegistry(t)
-	m, err := reg.Module("tgIps")
+	m, err := reg.Module("dpxIps")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +231,7 @@ func TestActionDistribution(t *testing.T) {
 		}
 	}
 	if actionIndex < 0 {
-		t.Fatal("tgIps에 action 필드가 없다")
+		t.Fatal("dpxIps에 action 필드가 없다")
 	}
 	seen := make(map[string]int)
 	for i := 0; i < 500; i++ {
@@ -250,7 +250,7 @@ func TestActionDistribution(t *testing.T) {
 // TestNewRejectsBadInput은 잘못된 설정을 거절하는지 본다.
 func TestNewRejectsBadInput(t *testing.T) {
 	reg := loadRegistry(t)
-	m, err := reg.Module("tgIps")
+	m, err := reg.Module("dpxIps")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestMixWeights(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ips, err := reg.Module("tgIps")
+	ips, err := reg.Module("dpxIps")
 	if err != nil {
 		t.Fatal(err)
 	}

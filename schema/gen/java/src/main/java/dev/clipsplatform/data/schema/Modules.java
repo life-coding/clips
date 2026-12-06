@@ -22,21 +22,18 @@ public final class Modules {
     public static final int MODULE_DPXIPS = 3020; // IPS 로그
     public static final int MODULE_ATTACK_START = 3170; // 공격 시작 로그
     public static final int MODULE_ATTACK_END = 3171; // 공격 종료 로그
-    public static final int MODULE_TGFIREWALLALLOW = 1020; // 1020 - 방화벽 로그 (허용)
-    public static final int MODULE_TGFIREWALLBLOCK = 1021; // 1021 - 방화벽 로그 (차단)
-    public static final int MODULE_TGIPS = 1100; // 1100 - IPS 로그
     public static final int MODULE_AIPS_EVENT = 1000004; // 탐지 로그
 
     // 장비 종류 코드
-    public static final int DEVICE_TYPE_XTG = 1; // XTG / NGFW
-    public static final int DEVICE_TYPE_NGFW_C = 2; // NGFW C
-    public static final int DEVICE_TYPE_TG = 3; // TrusGuard
-    public static final int DEVICE_TYPE_DPX = 4; // DPX
-    public static final int DEVICE_TYPE_AIPS = 5; // AIPS
-    public static final int DEVICE_TYPE_IPS = 6; // IPS
-    public static final int DEVICE_TYPE_TMS = 7; // TMS
-    public static final int DEVICE_TYPE_MDS = 8; // MDS
-    public static final int DEVICE_TYPE_EPP = 9; // EPP
+    public static final int DEVICE_TYPE_NGFW = 1; // 방화벽
+    public static final int DEVICE_TYPE_DDOS = 4; // DDoS 방어
+    public static final int DEVICE_TYPE_IPS = 5; // 침입방지
+    public static final int DEVICE_TYPE_SYSTEM = 7; // 시스템
+    public static final int DEVICE_TYPE_ATP = 8; // 지능형 위협 대응
+    public static final int DEVICE_TYPE_EPP = 9; // 엔드포인트 보호
+
+    /** 폐기한 장비 종류 코드(dictionaries/device-type.json retired_codes). 다시 쓰지 않는다. */
+    public static final List<Integer> RETIRED_DEVICE_TYPE_CODES = List.of(2, 3, 6);
 
     /**
      * 로그 종류 하나의 뜻.
@@ -69,27 +66,21 @@ public final class Modules {
 
     /** PoC 범위 모듈 전체. registry.json의 poc_modules 순서다. */
     public static final List<Module> MODULES = List.of(
-            new Module(2101, "traffic_allow", "traffic", "xtg-syslog-csv-v1", List.of("XTG", "NGFW_C"), 117, "2101"),
-            new Module(2102, "traffic_deny", "traffic", "xtg-syslog-csv-v1", List.of("XTG", "NGFW_C"), 108, "2102"),
-            new Module(2201, "security_ips", "threat", "xtg-syslog-csv-v1", List.of("XTG", "NGFW_C"), 50, "2201"),
-            new Module(3020, "dpxIps", "threat", "dpx-csv-v3", List.of("DPX"), 54, "3020"),
-            new Module(3170, "Attack_Start", "ddos", "dpx-csv-v3", List.of("DPX"), 14, "3170"),
-            new Module(3171, "Attack_End", "ddos", "dpx-csv-v3", List.of("DPX"), 14, "3171"),
-            new Module(1020, "tgFirewallAllow", "traffic", "tg-csv-v3", List.of("TG"), 71, "1020"),
-            new Module(1021, "tgFirewallBlock", "traffic", "tg-csv-v3", List.of("TG"), 71, "1021"),
-            new Module(1100, "tgIps", "threat", "tg-csv-v3", List.of("TG"), 48, "1100"),
-            new Module(1000004, "Aips_Event", "threat", "aips-leef2-v1", List.of("AIPS", "IPS"), 93, "event"));
+            new Module(2101, "traffic_allow", "traffic", "xtg-syslog-csv-v1", List.of("NGFW"), 117, "2101"),
+            new Module(2102, "traffic_deny", "traffic", "xtg-syslog-csv-v1", List.of("NGFW"), 108, "2102"),
+            new Module(2201, "security_ips", "threat", "xtg-syslog-csv-v1", List.of("NGFW"), 50, "2201"),
+            new Module(3020, "dpxIps", "threat", "dpx-csv-v3", List.of("DDOS"), 54, "3020"),
+            new Module(3170, "Attack_Start", "ddos", "dpx-csv-v3", List.of("DDOS"), 14, "3170"),
+            new Module(3171, "Attack_End", "ddos", "dpx-csv-v3", List.of("DDOS"), 14, "3171"),
+            new Module(1000004, "Aips_Event", "threat", "aips-leef2-v1", List.of("IPS"), 93, "event"));
 
     /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */
     private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(
-            Map.entry("XTG", 1),
-            Map.entry("NGFW_C", 2),
-            Map.entry("TG", 3),
-            Map.entry("DPX", 4),
-            Map.entry("AIPS", 5),
-            Map.entry("IPS", 6),
-            Map.entry("TMS", 7),
-            Map.entry("MDS", 8),
+            Map.entry("NGFW", 1),
+            Map.entry("DDOS", 4),
+            Map.entry("IPS", 5),
+            Map.entry("SYSTEM", 7),
+            Map.entry("ATP", 8),
             Map.entry("EPP", 9));
 
     /** 원천 logId → module_id. LEEF는 헤더 eventid 토막으로 모듈을 고른다. */
@@ -100,9 +91,6 @@ public final class Modules {
             Map.entry("3020", 3020),
             Map.entry("3170", 3170),
             Map.entry("3171", 3171),
-            Map.entry("1020", 1020),
-            Map.entry("1021", 1021),
-            Map.entry("1100", 1100),
             Map.entry("event", 1000004));
 
     private Modules() {

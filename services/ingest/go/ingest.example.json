@@ -18,9 +18,9 @@
     "data.store.clickhouse.create_ddl": "schema/ddl/clickhouse/create.sql"
   },
   "listeners": [
-    { "id": "xtg-udp", "protocol": "udp", "port": 5514, "device_type": "XTG" },
-    { "id": "dpx-tcp", "protocol": "tcp", "port": 5515, "device_type": "DPX" },
-    { "id": "aips-http", "protocol": "http", "port": 8080, "device_type": "AIPS" }
+    { "id": "ngfw-udp", "protocol": "udp", "port": 5514, "device_type": "NGFW" },
+    { "id": "ddos-tcp", "protocol": "tcp", "port": 5515, "device_type": "DDOS" },
+    { "id": "ips-http", "protocol": "http", "port": 8080, "device_type": "IPS" }
   ],
   "devices": [
     { "addr": "192.0.2.10", "device_id": 1, "site_id": 1, "tenant_id": 0 }

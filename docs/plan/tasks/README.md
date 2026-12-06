@@ -54,6 +54,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [J5](J5.md) | 로그 유형 등록 화면 (미등록 로그 → OCSF 매핑 제안·편집·미리보기·적용), API 초안 | J. poc-console | 검토 중 | #109 #111 |
 | [J6](J6.md) | PoC 콘솔 셸 개편 (전역 바·2단계 좌측 메뉴·아이콘·도움말 아이콘으로 설명 줄이기) | J. poc-console | 검토 중 | – |
 | [D3](D3.md) | ingest 실행 중 매핑 컴파일러: 등록 매핑 → 정수 표, 배치 경계 교체 (ADR-0011 §9, 선행 A6·J5·ADR-0010) | D. ingest-go (E 후속) | 대기 | – |
+| [A8](A8.md) | 장비 유형 한 단계로 정리(NGFW·IPS·DDOS·ATP·EPP·SYSTEM), TG·NGFW C·옛 IPS 삭제(코드 2·3·6 폐기), 장비 유형 일 단위 요약 DDL + 조회 API 명세 | A. schema (+spec) | 검토 중 | #116 |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 

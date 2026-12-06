@@ -11,16 +11,13 @@ type ModuleID uint32
 
 // PoC 범위(10개 모듈)의 로그 종류.
 const (
-	ModuleTrafficAllow    ModuleID = 2101    // 허용 로그(Traffic_Allow)
-	ModuleTrafficDeny     ModuleID = 2102    // 차단 로그(Traffic_Deny)
-	ModuleSecurityIPS     ModuleID = 2201    // IPS 로그 (IPS)
-	ModuleDpxIPS          ModuleID = 3020    // IPS 로그
-	ModuleAttackStart     ModuleID = 3170    // 공격 시작 로그
-	ModuleAttackEnd       ModuleID = 3171    // 공격 종료 로그
-	ModuleTgFirewallAllow ModuleID = 1020    // 1020 - 방화벽 로그 (허용)
-	ModuleTgFirewallBlock ModuleID = 1021    // 1021 - 방화벽 로그 (차단)
-	ModuleTgIPS           ModuleID = 1100    // 1100 - IPS 로그
-	ModuleAipsEvent       ModuleID = 1000004 // 탐지 로그
+	ModuleTrafficAllow ModuleID = 2101    // 허용 로그(Traffic_Allow)
+	ModuleTrafficDeny  ModuleID = 2102    // 차단 로그(Traffic_Deny)
+	ModuleSecurityIPS  ModuleID = 2201    // IPS 로그 (IPS)
+	ModuleDpxIPS       ModuleID = 3020    // IPS 로그
+	ModuleAttackStart  ModuleID = 3170    // 공격 시작 로그
+	ModuleAttackEnd    ModuleID = 3171    // 공격 종료 로그
+	ModuleAipsEvent    ModuleID = 1000004 // 탐지 로그
 )
 
 // Module은 로그 종류 하나의 뜻이다.
@@ -36,44 +33,39 @@ type Module struct {
 
 // Modules는 PoC 범위 모듈 전체다. 순서는 registry.json의 poc_modules 순서다.
 var Modules = []Module{
-	{ID: 2101, Key: "traffic_allow", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 117, SourceLogID: "2101"},
-	{ID: 2102, Key: "traffic_deny", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 108, SourceLogID: "2102"},
-	{ID: 2201, Key: "security_ips", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"XTG", "NGFW_C"}, ColumnCount: 50, SourceLogID: "2201"},
-	{ID: 3020, Key: "dpxIps", Category: "threat", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 54, SourceLogID: "3020"},
-	{ID: 3170, Key: "Attack_Start", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14, SourceLogID: "3170"},
-	{ID: 3171, Key: "Attack_End", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DPX"}, ColumnCount: 14, SourceLogID: "3171"},
-	{ID: 1020, Key: "tgFirewallAllow", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71, SourceLogID: "1020"},
-	{ID: 1021, Key: "tgFirewallBlock", Category: "traffic", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 71, SourceLogID: "1021"},
-	{ID: 1100, Key: "tgIps", Category: "threat", ParserID: "tg-csv-v3", DeviceTypes: []string{"TG"}, ColumnCount: 48, SourceLogID: "1100"},
-	{ID: 1000004, Key: "Aips_Event", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"AIPS", "IPS"}, ColumnCount: 93, SourceLogID: "event"},
+	{ID: 2101, Key: "traffic_allow", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 117, SourceLogID: "2101"},
+	{ID: 2102, Key: "traffic_deny", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 108, SourceLogID: "2102"},
+	{ID: 2201, Key: "security_ips", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 50, SourceLogID: "2201"},
+	{ID: 3020, Key: "dpxIps", Category: "threat", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 54, SourceLogID: "3020"},
+	{ID: 3170, Key: "Attack_Start", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 14, SourceLogID: "3170"},
+	{ID: 3171, Key: "Attack_End", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 14, SourceLogID: "3171"},
+	{ID: 1000004, Key: "Aips_Event", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 93, SourceLogID: "event"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
 const (
-	DeviceTypeXTG   uint32 = 1 // XTG / NGFW
-	DeviceTypeNGFWC uint32 = 2 // NGFW C
-	DeviceTypeTG    uint32 = 3 // TrusGuard
-	DeviceTypeDPX   uint32 = 4 // DPX
-	DeviceTypeAIPS  uint32 = 5 // AIPS
-	DeviceTypeIPS   uint32 = 6 // IPS
-	DeviceTypeTMS   uint32 = 7 // TMS
-	DeviceTypeMDS   uint32 = 8 // MDS
-	DeviceTypeEPP   uint32 = 9 // EPP
+	DeviceTypeNGFW   uint32 = 1 // 방화벽
+	DeviceTypeDDOS   uint32 = 4 // DDoS 방어
+	DeviceTypeIPS    uint32 = 5 // 침입방지
+	DeviceTypeSYSTEM uint32 = 7 // 시스템
+	DeviceTypeATP    uint32 = 8 // 지능형 위협 대응
+	DeviceTypeEPP    uint32 = 9 // 엔드포인트 보호
 )
 
 // DeviceTypeByName은 장비 종류 이름(Parser.DeviceTypes·Module.DeviceTypes의 값) → 코드다
 // (schema/dictionaries/device-type.json).
 var DeviceTypeByName = map[string]uint32{
-	"XTG":    1,
-	"NGFW_C": 2,
-	"TG":     3,
-	"DPX":    4,
-	"AIPS":   5,
-	"IPS":    6,
-	"TMS":    7,
-	"MDS":    8,
+	"NGFW":   1,
+	"DDOS":   4,
+	"IPS":    5,
+	"SYSTEM": 7,
+	"ATP":    8,
 	"EPP":    9,
 }
+
+// RetiredDeviceTypeCodes는 폐기한 장비 종류 코드다(dictionaries/device-type.json retired_codes).
+// 다시 쓰지 않는다. 이 코드로 저장된 지난 레코드는 사전에 없는 코드로 보인다.
+var RetiredDeviceTypeCodes = []uint32{2, 3, 6}
 
 // ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
 // (Parser.LEEFModuleHeader 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
@@ -84,9 +76,6 @@ var ModuleIDBySourceLogID = map[string]ModuleID{
 	"3020":  3020,
 	"3170":  3170,
 	"3171":  3171,
-	"1020":  1020,
-	"1021":  1021,
-	"1100":  1100,
 	"event": 1000004,
 }
 

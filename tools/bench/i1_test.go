@@ -119,7 +119,7 @@ func TestReportFromMinimalRun(t *testing.T) {
 	must(writeJSON(filepath.Join(run, "env.json"), EnvReport{OS: "Linux", CPUs: 4}))
 	must(writeJSON(filepath.Join(run, "d1", "go", "max.result.json"),
 		stepResult{Seconds: 10, Drained: true, Sent: 100, Stored: 100}))
-	must(os.WriteFile(filepath.Join(run, "d1", "go", "max.gen-XTG.json"),
+	must(os.WriteFile(filepath.Join(run, "d1", "go", "max.gen-NGFW.json"),
 		[]byte(`{"actual_eps": 10, "generated_events_total": 100, "send_errors_total": 0}`), 0o644))
 	p50 := 3.0
 	must(writeJSON(filepath.Join(run, "d3", "clickhouse", "1d.load.json"),

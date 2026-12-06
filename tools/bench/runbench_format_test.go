@@ -97,12 +97,12 @@ write_step d3/clickhouse/1d.load.json 13.217 1000000 0 0 223148993 1610866120 10
   "stages[parse].p99_ms": ` + st + `, "stages[journal_append].p99_ms": ` + st + `, "stages[store_insert].p99_ms": ` + st + `}}}}`
 	for _, lang := range []string{"go", "java"} {
 		for _, ph := range []string{"max", "steady"} {
-			must(os.WriteFile(filepath.Join(run, "d1", lang, ph+".gen-XTG.json"), []byte(gen), 0o644))
+			must(os.WriteFile(filepath.Join(run, "d1", lang, ph+".gen-NGFW.json"), []byte(gen), 0o644))
 			must(os.WriteFile(filepath.Join(run, "d1", lang, ph+".watch.json"), []byte(watch), 0o644))
 		}
 	}
 	d3 := filepath.Join(run, "d3", "clickhouse")
-	must(os.WriteFile(filepath.Join(d3, "1d.load.gen-XTG.json"), []byte(gen), 0o644))
+	must(os.WriteFile(filepath.Join(d3, "1d.load.gen-NGFW.json"), []byte(gen), 0o644))
 	for _, f := range []string{"1d.query.json", "1d.fresh.json", "1d.watch.json"} {
 		must(os.WriteFile(filepath.Join(d3, f), []byte(`{}`), 0o644))
 	}

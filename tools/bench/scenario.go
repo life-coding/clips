@@ -36,7 +36,7 @@ type Scenario struct {
 
 // LoadSpec은 부하 조건이다.
 type LoadSpec struct {
-	// Modules는 loggen의 --mix와 같은 문법이다. 예: "traffic_allow=60,tgIps=40".
+	// Modules는 loggen의 --mix와 같은 문법이다. 예: "traffic_allow=60,dpxIps=40".
 	Modules      string           `json:"modules"`
 	TargetEPS    int64            `json:"target_eps"`
 	Unlimited    bool             `json:"unlimited"`

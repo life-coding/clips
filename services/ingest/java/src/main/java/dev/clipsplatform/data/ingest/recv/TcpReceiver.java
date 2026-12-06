@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit;
  *
  * <p>프레이밍은 메시지마다 판별한다: '숫자열 SP'로 시작하면 octet-counting(§3.4.1), 아니면 줄바꿈(non-transparent,
  * §3.4.2). 한 연결에서 섞여 와도 따라간다. Go 구현과 같은 판별 규칙이다(D1 결정: 첫 바이트가 숫자인 것만으로는
- * octet-counting으로 보지 않는다 — DPX·TG CSV 본문이 숫자로 시작한다).
+ * octet-counting으로 보지 않는다 — DPX CSV 본문이 숫자로 시작한다).
  *
  * <p>역압: 배치를 파이프라인에 넘기는 {@link Pipeline#submit}이 막히면 이 연결은 다음 읽기를 하지 않는다. 커널 수신
  * 버퍼가 차면 TCP 창이 닫혀 송신자가 느려진다 (docs/architecture.md §4.1).

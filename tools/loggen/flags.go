@@ -84,7 +84,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.SetOutput(stderr)
 
 	fs.StringVar(&o.schemaPath, "schema", "", "log-schema.json 경로 (기본: 상위 디렉터리에서 schema/log-schema.json을 찾는다)")
-	fs.StringVar(&o.modules, "module", "", "생성할 모듈 키를 쉼표로 (기본: PoC 대상 10개)\n예: traffic_allow,tgIps")
+	fs.StringVar(&o.modules, "module", "", "생성할 모듈 키를 쉼표로 (기본: PoC 대상 7개)\n예: traffic_allow,dpxIps")
 	fs.StringVar(&o.mix, "mix", "", "모듈별 비율\n예: traffic_allow=60,security_ips=30,dpxIps=10")
 
 	fs.Int64Var(&o.eps, "eps", 0, "목표 EPS. 0이면 제한 없이 최대로 보낸다")

@@ -48,7 +48,7 @@ class AppTest {
     Path dir;
 
     private static String url(TestApp a) {
-        return "http://" + a.addr("aips-http") + "/api/v1/ingest/raw";
+        return "http://" + a.addr("ips-http") + "/api/v1/ingest/raw";
     }
 
     private static String repeat(String s, int n) {
@@ -73,7 +73,7 @@ class AppTest {
             int n = 50;
             byte[] xtg = goldenLine("traffic_allow");
             try (DatagramSocket udp = new DatagramSocket()) {
-                String[] hp = a.addr("xtg-udp").split(":");
+                String[] hp = a.addr("ngfw-udp").split(":");
                 InetSocketAddress to = new InetSocketAddress(hp[0], Integer.parseInt(hp[1]));
                 byte[] msg = java.util.Arrays.copyOf(xtg, xtg.length + 1);
                 msg[xtg.length] = '\n';
@@ -112,7 +112,7 @@ class AppTest {
     }
 
     private static void sendTcp(TestApp a, byte[] payload) throws IOException {
-        String[] hp = a.addr("dpx-tcp").split(":");
+        String[] hp = a.addr("ddos-tcp").split(":");
         try (Socket s = new Socket(hp[0], Integer.parseInt(hp[1]))) {
             s.getOutputStream().write(payload);
         }
@@ -227,7 +227,7 @@ class AppTest {
             sendTcp(a, s2.toByteArray());
 
             waitFor("TCP", () -> a.app.registry().append.events.get() >= 3);
-            ListenerCounters l = listener(a, "dpx-tcp");
+            ListenerCounters l = listener(a, "ddos-tcp");
             waitFor("잘림 집계", () -> l.truncated.sum() >= 1);
             assertEquals(2, l.oversize.sum(), "상한 초과");
             assertEquals(3, a.stopAndRead().size(), "레코드 수");
@@ -237,9 +237,9 @@ class AppTest {
     @Test
     void tcpConnectionLimit() throws Exception {
         try (TestApp a = TestApp.start(dir, Map.of("data.ingest.tcp.max_connections", "1"), "")) {
-            String[] hp = a.addr("dpx-tcp").split(":");
+            String[] hp = a.addr("ddos-tcp").split(":");
             try (Socket c1 = new Socket(hp[0], Integer.parseInt(hp[1]))) {
-                ListenerCounters l = listener(a, "dpx-tcp");
+                ListenerCounters l = listener(a, "ddos-tcp");
                 waitFor("첫 연결", () -> l.connections.get() == 1);
                 try (Socket c2 = new Socket(hp[0], Integer.parseInt(hp[1]))) {
                     c2.setSoTimeout(2000);
@@ -346,10 +346,10 @@ class AppTest {
             assertEquals(3, ((List<Object>) pm.get("stages")).size(), "store를 띄우지 않으면 단계 3개");
             for (Object o : listeners) {
                 Map<String, Object> l = (Map<String, Object>) o;
-                if (l.get("id").equals("aips-http")) {
+                if (l.get("id").equals("ips-http")) {
                     assertEquals(BigDecimal.ONE, l.get("received_events_total"), "HTTP 리스너 수신");
                 }
-                if (!l.get("id").equals("xtg-udp")) {
+                if (!l.get("id").equals("ngfw-udp")) {
                     assertEquals(Json.NULL, l.get("udp_dropped_total"), "UDP가 아닌 리스너의 udp_dropped_total은 null");
                 }
             }

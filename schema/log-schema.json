@@ -1,174 +1,6 @@
  { 
 
-  "siteInspect": { 
 
-    "logName": "1270 - SITE Inspect 로그", 
-
-    "logId": "1270", 
-
-    "moduleId": "siteInspect", 
-
-    "sourcePageId": "1065716579", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1270 SITE Inspect 로그는 파일 및 콘텐츠 검사 결과와 동적 분석 연계 상태를 기록해 탐지 판정과 분석 요청의 처리 과정을 확인하는 데 활용됩니다.", 
-
-    "detail": "- severity는 SITE에서 측정한 위험도 값입니다. action은 SITE 조치로 0은 탐지, 1은 차단이며, 위험도 값과 별도로 해석합니다.<br>- vf_type은 검사 프로토콜 구분으로 1-SMTP, 2-POP3, 3-FTP, 4-HTTP, 5-IMAP, 6-SMB입니다. virus_filter, virus_name, virus_fname은 검사 필터와 탐지명, 파일명을 나타냅니다.<br>- file_size, file_type, sha256은 파일의 크기·유형·식별 해시입니다. direction은 0-알 수 없음, 1-업로드, 2-다운로드입니다.<br>- analysis_type은 0-정적 분석(Hash 기반 기록 조회), 1-동적 분석 요청, 2-동적 분석 결과입니다. submission_id로 분석 제출을 연계하고, connection_result 및 connection_fail_reason으로 동적 분석 연결 결과와 실패 사유를 확인합니다.<br>- sender, recipients, subject는 메일 프로토콜 탐지 시에만 존재하며, url은 HTTP 탐지 시에만 존재합니다. 메일 주소·제목·URL 및 식별 해시는 민감정보가 포함될 수 있으므로 필요한 범위에서만 취급합니다.<br>- profile, session_id, rule_id, service, vs_name과 date/time, 주소·포트 및 국가 정보를 함께 확인해 정책과 통신 맥락을 추적합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"30","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"0215b3","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1270","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20250304","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"15:24:46","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"siteseverity","type":"string","example":"Error","description":"SITE에서 측정한 위험도 값"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP","searchIndex":"sip","type":"ip","example":"10.0.2.1","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"51482","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"도착지 IP","searchIndex":"dip","type":"ip","example":"192.0.2.1","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"도착지 포트","searchIndex":"dport","type":"string","example":"443","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"InspectActionMapper","example":"0","description":"AF_ACTION_DETECT (0) - 탐지 / AF_ACTION_BLOCK (1) - 차단"}, 
-
-      {"section":"data","fieldName":"vf_type","displayName":"프록시 서버 종류","searchIndex":"vftype","type":"string","mapper":"ServiceMapper","example":"4","description":"VF_SMTP (1) - SMTP / VF_POP3 (2) - POP3 / VF_FTP (3) - FTP / VF_HTTP (4) - HTTP / VF_IMAP (5) - IMAP / VF_SMB (6) - SMB"}, 
-
-      {"section":"data","fieldName":"virus_filter","displayName":"바이러스 필터","searchIndex":"virusfilter","type":"string","example":"SITE Inspect","description":""}, 
-
-      {"section":"data","fieldName":"virus_name","displayName":"바이러스 진단명","searchIndex":"virusname","type":"string","example":"Error","description":""}, 
-
-      {"section":"data","fieldName":"virus_fname","displayName":"파일명","searchIndex":"filename","type":"string","example":"file-sample_1MB.docx","description":""}, 
-
-      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","description":"메일 프로토콜에서 탐지시에만존재"}, 
-
-      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","description":"메일 프로토콜에서 탐지시에만존재"}, 
-
-      {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","description":"메일 프로토콜에서 탐지시에만존재"}, 
-
-      {"section":"data","fieldName":"inst_code","searchIndex":"","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"file_size","displayName":"파일 크기","searchIndex":"filesize","type":"long","example":"1026736","description":""}, 
-
-      {"section":"data","fieldName":"profile","displayName":"프로파일","searchIndex":"profilename","type":"string","example":"default","description":"안티 바이러스 프로파일명"}, 
-
-      {"section":"data","fieldName":"session_id","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","example":"13111","description":""}, 
-
-      {"section":"data","fieldName":"rule_id","displayName":"정책 아이디","searchIndex":"ruleid","type":"string","example":"3","description":""}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","example":"https","description":""}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":""}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"도착지 국가","searchIndex":"dipcc","type":"country","description":""}, 
-
-      {"section":"data","fieldName":"url","displayName":"url","searchIndex":"url","type":"string","example":"example.com/storage/fe7502810367c61059aaa19/2017/02/file-sample_1MB.docx","description":"HTTP 프로토콜에서 탐지 시에만 존재"}, 
-
-      {"section":"data","fieldName":"file_type","displayName":"파일 타입","searchIndex":"filetype","type":"string","example":"application/vnd.openxmlformats-officedocument.wordprocessingml","description":""}, 
-
-      {"section":"data","fieldName":"sha256","displayName":"sha256 해시값","searchIndex":"sha256hash","type":"string","example":"27cd24f7f6e1e86449c1efc75c103acbb717733be5a36377cceb59e77be9d97c","description":""}, 
-
-      {"section":"data","fieldName":"direction","displayName":"탐지 방향","searchIndex":"direction","type":"string","mapper":"MalwareBlockDirectionMapping","example":"0","description":"AV_DIRECTION_UNKNOWN (0) => \"-\" / AV_DIRECTION_UPLOAD (1) => \"업로드\" / AV_DIRECTION_DOWNLOAD (2) => \"다운로드\""}, 
-
-      {"section":"data","fieldName":"analysis_type","displayName":"분석 유형","searchIndex":"analysistype","type":"string","mapper":"AnalysisTypeMapper","example":"2","description":"0 - Static Analysis (File Hash) : 정적 분석 (Hash기반 분석 기록 조회) / 1 - Dynamic Analysis Request : 동적 분석 (요청) / 2 - Dynamic Analysis Response : 동적 분석 (결과)"}, 
-
-      {"section":"data","fieldName":"submission_id","displayName":"제출 아이디","searchIndex":"submissionid","type":"string","example":"289d4af9-6ac1-4fee-96c3-abdc6b3f81cf","description":""}, 
-
-      {"section":"data","fieldName":"connection_result","displayName":"통신 결과","searchIndex":"result","type":"string","example":"Fail","description":""}, 
-
-      {"section":"data","fieldName":"connection_fail_reason","displayName":"통신 실패 원인","searchIndex":"reason","type":"string","example":"utm_inspect_manager(proxy) exited before get dynamic analysis result.","description":""}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템","searchIndex":"vsname","type":"string","description":""} 
-
-    ] 
-
-  }, 
-
-  "policyCount": { 
-
-    "logName": "1902 - 정책별 카운터 로그", 
-
-    "logId": "1902", 
-
-    "moduleId": "policyCount", 
-
-    "sourcePageId": "1065720250", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1902 정책별 카운터 로그는 정책 규칙별 세션과 누적 처리량을 기록해 트래픽 규모 및 정책 사용 현황을 확인하는 데 활용됩니다.", 
-
-    "detail": "- rule_id는 정책/규칙 식별자이며 ref_cnt는 해당 정책으로 생성된 세션 수, hits는 누적 Hit 수입니다.<br>- send_ptks와 recv_pkts는 각각 TX/RX 패킷 수이며, send_bytes와 recv_bytes는 TX/RX 바이트 수입니다. 정책별 송수신량과 세션·Hit 추이를 함께 비교합니다.<br>- ip_type은 IP 유형으로 0은 IPv4, 1은 IPv6입니다. date/time, 장비 ID 및 규칙 ID를 기준으로 카운터 레코드의 시점과 대상을 구분합니다.<br>- 모듈 매핑 파일은 이 페이지를 1902=policyCount로 매핑하지만, 기존 칼럼 정의의 module_id 예시는 1050입니다. 기존 샘플과 예시 값은 보존했으며 모듈 ID 차이는 I/F 원문 확인이 필요합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1050","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"rule_id","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","example":"83","description":""}, 
-
-      {"section":"data","fieldName":"ref_cnt","displayName":"세션 수","searchIndex":"refcnt","type":"long","example":"34","description":"정책에 의해 생성된 세션 수"}, 
-
-      {"section":"data","fieldName":"hits","displayName":"누적 Hits","searchIndex":"hits","type":"long","example":"15298","description":""}, 
-
-      {"section":"data","fieldName":"send_ptks","displayName":"TX 트래픽(pkts)","searchIndex":"txpacket","type":"long","example":"42118","description":""}, 
-
-      {"section":"data","fieldName":"recv_pkts","displayName":"RX 트래픽(pkts)","searchIndex":"rxpacket","type":"long","example":"85","description":""}, 
-
-      {"section":"data","fieldName":"send_bytes","displayName":"TX 트래픽(bytes)","searchIndex":"txbytes","type":"long","example":"3165977","description":""}, 
-
-      {"section":"data","fieldName":"recv_bytes","displayName":"RX 트래픽(bytes)","searchIndex":"rxbytes","type":"long","example":"4942","description":""}, 
-
-      {"section":"data","fieldName":"ip_type","displayName":"IP 유형","searchIndex":"iptype","type":"string","mapper":"IpTypeMapper","example":"0","description":"0은 IPv4, 1 이라면 IPv6"} 
-
-    ] 
-
-  }, 
 
   "9010": { 
 
@@ -180,7 +12,7 @@
 
     "sourcePageId": "1223002369", 
 
-    "device": "TMS", 
+    "device": "SYSTEM", 
 
     "type": "9010", 
 
@@ -232,7 +64,7 @@
 
     "sourcePageId": "1482872258", 
 
-    "device": "AIPS", 
+    "device": "IPS", 
 
     "type": "awarenessAsset", 
 
@@ -302,7 +134,7 @@
 
     "sourcePageId": "1482872259", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "ips", 
 
@@ -460,7 +292,7 @@
 
     "sourcePageId": "1482872260", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "ips", 
 
@@ -676,7 +508,7 @@
 
     "sourcePageId": "1482872261", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "traffic", 
 
@@ -764,7 +596,7 @@
 
     "sourcePageId": "1482872262", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "traffic", 
 
@@ -868,7 +700,7 @@
 
     "sourcePageId": "1482872263", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "traffic", 
 
@@ -946,7 +778,7 @@
 
     "sourcePageId": "1482872264", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "status", 
 
@@ -1172,7 +1004,7 @@
 
     "sourcePageId": "1482872265", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "ips", 
 
@@ -1262,7 +1094,7 @@
 
     "sourcePageId": "1482872266", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "aips", 
 
@@ -1352,7 +1184,7 @@
 
     "sourcePageId": "1482872267", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "security", 
 
@@ -1502,7 +1334,7 @@
 
     "sourcePageId": "1482872268", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "event", 
 
@@ -1592,7 +1424,7 @@
 
     "sourcePageId": "1482872269", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "status", 
 
@@ -1696,7 +1528,7 @@
 
     "sourcePageId": "1482872270", 
 
-    "device": "AIPS, IPS", 
+    "device": "IPS", 
 
     "type": "status", 
 
@@ -1884,7 +1716,7 @@
 
     "sourcePageId": "1482872509", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "event", 
 
@@ -1964,7 +1796,7 @@
 
     "sourcePageId": "1482872510", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "status", 
 
@@ -2070,7 +1902,7 @@
 
     "sourcePageId": "1482872511", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "status", 
 
@@ -2158,7 +1990,7 @@
 
     "sourcePageId": "1482872512", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "status", 
 
@@ -2362,7 +2194,7 @@
 
     "sourcePageId": "1482872513", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "ips", 
 
@@ -2500,7 +2332,7 @@
 
     "sourcePageId": "1482872514", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -2578,7 +2410,7 @@
 
     "sourcePageId": "1482872515", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -2656,7 +2488,7 @@
 
     "sourcePageId": "1482872516", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -2734,7 +2566,7 @@
 
     "sourcePageId": "1482872517", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAuth", 
 
@@ -2814,7 +2646,7 @@
 
     "sourcePageId": "1482872518", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -2892,7 +2724,7 @@
 
     "sourcePageId": "1482872519", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAuth", 
 
@@ -2972,7 +2804,7 @@
 
     "sourcePageId": "1482872520", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3050,7 +2882,7 @@
 
     "sourcePageId": "1482872521", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3128,7 +2960,7 @@
 
     "sourcePageId": "1482872522", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3206,7 +3038,7 @@
 
     "sourcePageId": "1482872523", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3284,7 +3116,7 @@
 
     "sourcePageId": "1482872524", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3362,7 +3194,7 @@
 
     "sourcePageId": "1482872525", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -3424,7 +3256,7 @@
 
     "sourcePageId": "1482872526", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "attackStatus", 
 
@@ -3482,7 +3314,7 @@
 
     "sourcePageId": "1482872527", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "attackStatus", 
 
@@ -3540,7 +3372,7 @@
 
     "sourcePageId": "1482872528", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAccept", 
 
@@ -3618,7 +3450,7 @@
 
     "sourcePageId": "1482872529", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3696,7 +3528,7 @@
 
     "sourcePageId": "1482872530", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAccept", 
 
@@ -3774,7 +3606,7 @@
 
     "sourcePageId": "1482872531", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -3852,7 +3684,7 @@
 
     "sourcePageId": "1482872532", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAuth", 
 
@@ -3932,7 +3764,7 @@
 
     "sourcePageId": "1482872533", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -4010,7 +3842,7 @@
 
     "sourcePageId": "1482872534", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -4088,7 +3920,7 @@
 
     "sourcePageId": "1482872535", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -4166,7 +3998,7 @@
 
     "sourcePageId": "1482872536", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -4244,7 +4076,7 @@
 
     "sourcePageId": "1482872537", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4352,7 +4184,7 @@
 
     "sourcePageId": "1482872538", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4436,7 +4268,7 @@
 
     "sourcePageId": "1482872539", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4520,7 +4352,7 @@
 
     "sourcePageId": "1482872540", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4628,7 +4460,7 @@
 
     "sourcePageId": "1482872541", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4692,7 +4524,7 @@
 
     "sourcePageId": "1482872542", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4764,7 +4596,7 @@
 
     "sourcePageId": "1482872543", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4828,7 +4660,7 @@
 
     "sourcePageId": "1482872544", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -4936,7 +4768,7 @@
 
     "sourcePageId": "1482872545", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5044,7 +4876,7 @@
 
     "sourcePageId": "1482872546", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5108,7 +4940,7 @@
 
     "sourcePageId": "1482872547", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5176,7 +5008,7 @@
 
     "sourcePageId": "1482872548", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5244,7 +5076,7 @@
 
     "sourcePageId": "1482872549", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5328,7 +5160,7 @@
 
     "sourcePageId": "1482872550", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5436,7 +5268,7 @@
 
     "sourcePageId": "1482872551", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5544,7 +5376,7 @@
 
     "sourcePageId": "1482872552", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5652,7 +5484,7 @@
 
     "sourcePageId": "1482872553", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "event", 
 
@@ -5736,7 +5568,7 @@
 
     "sourcePageId": "1482872554", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5844,7 +5676,7 @@
 
     "sourcePageId": "1482872555", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -5916,7 +5748,7 @@
 
     "sourcePageId": "1482872556", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -5994,7 +5826,7 @@
 
     "sourcePageId": "1482872557", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAccept", 
 
@@ -6072,7 +5904,7 @@
 
     "sourcePageId": "1482872558", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterStatus", 
 
@@ -6136,7 +5968,7 @@
 
     "sourcePageId": "1482872559", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterBlock", 
 
@@ -6214,7 +6046,7 @@
 
     "sourcePageId": "1482872560", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "filterAccept", 
 
@@ -6292,7 +6124,7 @@
 
     "sourcePageId": "1482872561", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "event", 
 
@@ -6400,7 +6232,7 @@
 
     "sourcePageId": "1482872562", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "event", 
 
@@ -6460,7 +6292,7 @@
 
     "sourcePageId": "1482872563", 
 
-    "device": "DPX", 
+    "device": "DDOS", 
 
     "type": "status", 
 
@@ -6524,7 +6356,7 @@
 
     "sourcePageId": "1482872566", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "event", 
 
@@ -6592,7 +6424,7 @@
 
     "sourcePageId": "1482872567", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "event", 
 
@@ -6660,7 +6492,7 @@
 
     "sourcePageId": "1482872568", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -6712,7 +6544,7 @@
 
     "sourcePageId": "1482872569", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -6798,7 +6630,7 @@
 
     "sourcePageId": "1482872570", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -6866,7 +6698,7 @@
 
     "sourcePageId": "1482872571", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -6920,7 +6752,7 @@
 
     "sourcePageId": "1482872572", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -6978,7 +6810,7 @@
 
     "sourcePageId": "1482872574", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "ips", 
 
@@ -7108,7 +6940,7 @@
 
     "sourcePageId": "1482872575", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7226,7 +7058,7 @@
 
     "sourcePageId": "1482872576", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7316,7 +7148,7 @@
 
     "sourcePageId": "1482872577", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7410,7 +7242,7 @@
 
     "sourcePageId": "1482872578", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7522,7 +7354,7 @@
 
     "sourcePageId": "1482872579", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7626,7 +7458,7 @@
 
     "sourcePageId": "1482872580", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7724,7 +7556,7 @@
 
     "sourcePageId": "1482872581", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7820,7 +7652,7 @@
 
     "sourcePageId": "1482872582", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -7938,7 +7770,7 @@
 
     "sourcePageId": "1482872583", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -8034,7 +7866,7 @@
 
     "sourcePageId": "1482872584", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -8150,7 +7982,7 @@
 
     "sourcePageId": "1482872585", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -8266,7 +8098,7 @@
 
     "sourcePageId": "1482872586", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -8370,7 +8202,7 @@
 
     "sourcePageId": "1482872587", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "security", 
 
@@ -8482,7 +8314,7 @@
 
     "sourcePageId": "1482872588", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -8640,7 +8472,7 @@
 
     "sourcePageId": "1482872589", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -8700,7 +8532,7 @@
 
     "sourcePageId": "1482872590", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -8750,7 +8582,7 @@
 
     "sourcePageId": "1482872591", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -8890,7 +8722,7 @@
 
     "sourcePageId": "1482872592", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -8948,7 +8780,7 @@
 
     "sourcePageId": "1482872593", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9026,7 +8858,7 @@
 
     "sourcePageId": "1482872594", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9078,7 +8910,7 @@
 
     "sourcePageId": "1482872595", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9130,7 +8962,7 @@
 
     "sourcePageId": "1482872596", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9208,7 +9040,7 @@
 
     "sourcePageId": "1482872597", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9254,7 +9086,7 @@
 
     "sourcePageId": "1482872598", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9300,7 +9132,7 @@
 
     "sourcePageId": "1482872599", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9352,7 +9184,7 @@
 
     "sourcePageId": "1482872600", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9408,7 +9240,7 @@
 
     "sourcePageId": "1482872601", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9462,7 +9294,7 @@
 
     "sourcePageId": "1482872602", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "status", 
 
@@ -9508,7 +9340,7 @@
 
     "sourcePageId": "1482872603", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "firewall", 
 
@@ -9772,7 +9604,7 @@
 
     "sourcePageId": "1482872604", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "firewall", 
 
@@ -10018,7 +9850,7 @@
 
     "sourcePageId": "1482872605", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10202,7 +10034,7 @@
 
     "sourcePageId": "1482872606", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10360,7 +10192,7 @@
 
     "sourcePageId": "1482872607", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10472,7 +10304,7 @@
 
     "sourcePageId": "1482872608", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10598,7 +10430,7 @@
 
     "sourcePageId": "1482872609", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10696,7 +10528,7 @@
 
     "sourcePageId": "1482872610", 
 
-    "device": "XTG, NGFW C", 
+    "device": "NGFW", 
 
     "type": "traffic", 
 
@@ -10744,2493 +10576,32 @@
 
   }, 
 
-  "tgEvent": { 
 
-    "logName": "1010 - 시스템 로그", 
 
-    "logId": "1010", 
 
-    "moduleId": "tgEvent", 
 
-    "sourcePageId": "849184969", 
 
-    "device": "TG", 
 
-    "type": "event", 
 
-    "description": "TG 1010 시스템 로그는 장비에서 발생한 설정/상태, 오류, 관리자 조작, 업데이트 등 주요 이벤트를 기록합니다. 발생 시각과 이벤트 유형, 설명 및 관련 사용자 정보를 함께 확인해 시스템 운영 상황을 파악하는 데 활용할 수 있습니다.", 
 
-    "detail": "- SRS에서는 1010 이벤트 로그를 설정/상태, 오류, 관리자, 업데이트 관점으로 조회합니다. module_name, log_type, log_sub_type로 세부 로그 유형을 구분하고, description에서 사람이 읽을 수 있는 메시지를 확인합니다. 샘플에는 \"TrusGuard UTM의 정책을 적용했습니다.\"라는 정책 적용 메시지가 포함되어 있습니다.<br>- date/time은 로그 발생 시각이며, severity는 로그 레벨을 나타냅니다: 0은 미사용, 1은 debugging, 2는 info, 3은 warning, 4는 error, 5는 critical입니다. 오류 로그를 구분하거나 시간 순으로 운영 이벤트를 분석할 때 활용합니다.<br>- user, user_type, user_addr, inst_code를 함께 확인하면 이벤트에 연관된 사용자 ID, 계정 유형, 사용자 주소, 기관 코드를 파악하는 데 도움이 됩니다.<br>- alert_id는 이벤트 경보 ID이며, rule_id는 방화벽 정책 ID입니다. 값이 기록된 경우 해당 경보나 정책을 식별하는 데 사용합니다.<br>- protocol, sip/sport, dip/dport에는 관련 프로토콜과 출발지·목적지 주소 및 포트가 기록될 수 있습니다. 실제 값은 로그 항목에 따라 다릅니다.<br>- 장애 시에는 동일한 date/time 구간의 HA 상태 로그(1016)나 VPN 로그(1080, 1090)를 함께 확인해 시스템 이벤트와 상태 변화가 시간적으로 연관되는지 비교할 수 있습니다.", 
 
-    "logFormat": { 
 
-      "sourceText": "CSV / 구분자: ` (backtick)" 
 
-    }, 
 
-    "fields": [ 
 
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
 
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
 
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
 
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
 
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
 
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1010","description":"로그 종류, 로그별 unique값"}, 
 
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
 
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
 
-      {"section":"data","fieldName":"severity","displayName":"이벤트 레벨","searchIndex":"eventseverity","type":"string","example":"2","description":"로그 레벨 (0-unuse, 1-debugging, 2-info, 3-warning, 4-error, 5-critical). 기존 호환(ATL)을 위해서 동일한 필드의 동일한 값을 사용함."}, 
 
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"","type":"string","description":""}, 
 
-      {"section":"data","fieldName":"sip","displayName":"출발지 주소","searchIndex":"","type":"string","description":""}, 
 
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"","type":"string","description":""}, 
 
-      {"section":"data","fieldName":"dip","displayName":"목적지 주소","searchIndex":"","type":"string","description":""}, 
 
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"action","searchIndex":"","type":"string","description":"0 (not used, 현재 severity 값과 동일하지만 향후 변경예정. ATL 에서는 action 값으로 로그 레벨 구분 중임.)"}, 
-
-      {"section":"data","fieldName":"user","displayName":"관리자 아이디","searchIndex":"userid","type":"string","example":"user1","description":"로그인 사용자 ID (최대 16 bytes)"}, 
-
-      {"section":"data","fieldName":"module_name","displayName":"로그명","searchIndex":"","type":"string","example":"운영 로그","description":""}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"관리자가 로그아웃했습니다.","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"user_type","displayName":"계정 유형","searchIndex":"usertype","type":"string","example":"2","description":"관리자 타입 (0-시스템/1-일반관리자/2-가상화관리자/3-중간관리자)"}, 
-
-      {"section":"data","fieldName":"alert_id","displayName":"이벤트 경보 아이디","searchIndex":"alertid","type":"string","example":"1023","description":"경보 ID (1000~9999 4자리의 숫자) (상세정보 탭 참고)"}, 
-
-      {"section":"data","fieldName":"log_type","displayName":"시스템 로그 종류","searchIndex":"logtype","type":"string","example":"1","description":"로그 타입"}, 
-
-      {"section":"data","fieldName":"log_sub_type","displayName":"시스템 로그 종류","searchIndex":"logtype","type":"string","example":"10","description":"로그 서브 타입"}, 
-
-      {"section":"data","fieldName":"user_addr","displayName":"관리자 IP 주소","searchIndex":"userip","type":"string","example":"192.0.2.24","description":"사용자 IP 주소 (IPv6 가능), 자산 연동"}, 
-
-      {"section":"data","fieldName":"rule_id","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"방화벽 정책 ID, 공란 가능, 숫자값으로 처리"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"가상 시스템 이름"} 
-
-    ] 
-
-  }, 
-
-  "tgStatus": { 
-
-    "logName": "1011 - 시스템 상태 로그", 
-
-    "logId": "1011", 
-
-    "moduleId": "tgStatus", 
-
-    "sourcePageId": "849184973", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1011 시스템 상태 로그는 장비의 자원 사용량과 트래픽 처리 상태를 기록해 시간에 따른 시스템 상태 변화를 확인하는 데 활용됩니다.", 
-
-    "detail": "- cpu, mem, hdd는 CPU·메모리·디스크 사용률을, session은 동시 세션 수를 나타냅니다. 각 값을 함께 확인해 자원 사용량이나 세션 증가 추이를 파악할 수 있습니다.<br>- in_data/out_data는 인바운드·아웃바운드 데이터 전송량(Bps), in_pkt/out_pkt는 각 방향의 패킷 처리량(pps)을 나타냅니다.<br>- ha는 HA 상태를 나타냅니다. 시스템 자원이나 트래픽 변화와 함께 확인하면 상태 변화 시점을 비교하는 데 도움이 됩니다.<br>- allow_packet/deny_packet와 allow_byte/deny_byte는 허용·차단된 패킷 및 데이터 누적량을 나타냅니다.<br>- vpn_rx_bps, vpn_rx_pps, vpn_tx_bps, vpn_tx_pps는 VPN 수신·송신 트래픽을, vpn_tunnel은 연결된 VPN 터널 수를, vpn_drop_pakcet은 해당 주기 내 손실 패킷 수를 나타냅니다.<br>- date/time으로 기록 시점을 맞춰 비교하고, 특정 구간의 자원 또는 트래픽 변화가 HA·VPN 상태 변화와 함께 나타나는지 확인할 수 있습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1011","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"시스템 상태","description":"“Status로그”"}, 
-
-      {"section":"data","fieldName":"cpu","displayName":"CPU 사용률","searchIndex":"cpu","type":"double","example":"2","description":"cpu 사용량 (%)"}, 
-
-      {"section":"data","fieldName":"mem","displayName":"메모리 사용률","searchIndex":"memory","type":"double","example":"22","description":"memory 사용량 (%)"}, 
-
-      {"section":"data","fieldName":"hdd","displayName":"디스크 사용률","searchIndex":"disk","type":"double","example":"30","description":"디스크 사용량 (%)"}, 
-
-      {"section":"data","fieldName":"session","displayName":"세션 개수","searchIndex":"sessioncount","type":"long","example":"8","description":"concurrent session 수"}, 
-
-      {"section":"data","fieldName":"in_data","displayName":"인바운드 트래픽(Bps)","searchIndex":"indata","type":"long","example":"378000","description":"inboud data (BPS) Byte임"}, 
-
-      {"section":"data","fieldName":"out_data","displayName":"아웃바운드 트래픽(Bps)","searchIndex":"outdata","type":"long","example":"224000","description":"outbound data(BPS) Byte임"}, 
-
-      {"section":"data","fieldName":"in_pkt","displayName":"인바운드 패킷","searchIndex":"inpkt","type":"long","example":"53","description":"inbound packet (pps)"}, 
-
-      {"section":"data","fieldName":"out_pkt","displayName":"아웃바운드 패킷","searchIndex":"outpkt","type":"long","example":"19","description":"outbound packet (pps)"}, 
-
-      {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":"미 사용"}, 
-
-      {"section":"data","fieldName":"allow_packet","displayName":"허용 트래픽(pkts)","searchIndex":"allowpkts","type":"long","example":"100","description":"trueYellow2.7.5 누적 허용 패킷 (단위: 개수)"}, 
-
-      {"section":"data","fieldName":"deny_packet","displayName":"차단트래픽(pkts)","searchIndex":"blockpkts","type":"long","example":"50","description":"trueYellow2.7.5 누적 차단 패킷 (단위: 개수)"}, 
-
-      {"section":"data","fieldName":"allow_byte","displayName":"허용 트래픽(bytes)","searchIndex":"allowbytes","type":"long","example":"1234000","description":"trueYellow2.7.5 누적 허용 트래픽 (단위: byte)"}, 
-
-      {"section":"data","fieldName":"deny_byte","displayName":"차단 트래픽(bytes)","searchIndex":"blockbytes","type":"long","example":"34020","description":"trueYellow2.7.5 누적 차단 트래픽 (단위: byte)"}, 
-
-      {"section":"data","fieldName":"vpn_rx_bps","displayName":"VPN RX 트래픽(Bps)","searchIndex":"vpnrxbps","type":"long","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"vpn_rx_pps","displayName":"VPN RX 트래픽(pps)","searchIndex":"vpnrxpps","type":"long","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"vpn_tx_bps","displayName":"VPN TX 트래픽(Bps)","searchIndex":"vpntxbps","type":"long","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"vpn_tx_pps","displayName":"VPN TX 트래픽(pps)","searchIndex":"vpntxpps","type":"long","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"vpn_tunnel","displayName":"VPN 터널","searchIndex":"vpntunnel","type":"long","example":"0","description":"현재 연결된 VPN 터널 개수"}, 
-
-      {"section":"data","fieldName":"vpn_drop_pakcet","displayName":"손실 VPN 트래픽(pkts)","searchIndex":"vpnlosspkt","type":"long","example":"0","description":"VPN 손실 패킷 수. ( 주기내 손실 패킷 갯수 )"} 
-
-    ] 
-
-  }, 
-
-  "lineStatus": { 
-
-    "logName": "1013 - 회선 상태 로그", 
-
-    "logId": "1013", 
-
-    "moduleId": "lineStatus", 
-
-    "sourcePageId": "850513677", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1013 회선 상태 로그는 인터페이스별 회선 식별 정보와 측정값을 기록해 회선 연결 품질과 속도 변화를 확인하는 데 활용됩니다.", 
-
-    "detail": "- nif_name/nif_ip로 측정 대상 인터페이스와 IP를, line_name으로 회선 이름을 식별합니다.<br>- rtt_ip는 RTT 측정 대상 IP입니다. min, avg, max는 측정값의 최소·평균·최대이며, 시각별로 비교해 지연 변화 여부를 살펴볼 수 있습니다.<br>- bps는 회선 속도(Mbps)를 나타냅니다. RTT 값과 함께 비교하면 회선 품질 및 처리 속도의 변화를 파악하는 데 도움이 됩니다.<br>- min, avg, max, bps는 기능을 사용하지 않는 경우 null(빈 값)일 수 있으므로, 빈 값은 0으로 간주하지 않습니다.<br>- date/time으로 측정 시점을 정렬하고, 같은 인터페이스와 회선의 기록을 비교해 상태 변화가 시작된 구간을 확인합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1013","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"회선상태","description":""}, 
-
-      {"section":"data","fieldName":"nif_name","displayName":"인터페이스","searchIndex":"nif","type":"string","example":"eth0","description":"인터페이스 이름 (\"eth0\", \"eth1\" 등)"}, 
-
-      {"section":"data","fieldName":"nif_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.1.1","description":"인터페이스 IP"}, 
-
-      {"section":"data","fieldName":"line_name","displayName":"회선","searchIndex":"line","type":"string","example":"KT","description":"회선명 (최대 16 Bytes)"}, 
-
-      {"section":"data","fieldName":"rtt_ip","displayName":"RTT IP 주소","searchIndex":"rttip","type":"string","example":"192.0.2.2","description":"RTT IP"}, 
-
-      {"section":"data","fieldName":"min","displayName":"최솟값","searchIndex":"min","type":"string","example":"0.5","description":"최소값 (소수점 3자리 이하). 사용안함일 경우 null(``) 가능"}, 
-
-      {"section":"data","fieldName":"avg","displayName":"평균","searchIndex":"avg","type":"string","example":"1.24","description":"평균값 (소수점 3자리 이하). 사용안함일 경우 null(``) 가능"}, 
-
-      {"section":"data","fieldName":"max","displayName":"최댓값","searchIndex":"max","type":"string","example":"4","description":"최대값 (소수점 3자리 이하). 사용안함일 경우 null(``) 가능"}, 
-
-      {"section":"data","fieldName":"bps","displayName":"BPS","searchIndex":"bps","type":"string","example":"2.2","description":"속도 (Mbps, 소수점 2자리 이하). 사용안함일 경우 null(``) 가능"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""} 
-
-    ] 
-
-  }, 
-
-  "haStatus": { 
-
-    "logName": "1016 - HA 상태 로그", 
-
-    "logId": "1016", 
-
-    "moduleId": "haStatus", 
-
-    "sourcePageId": "850513697", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1016 HA 상태 로그는 본 장비와 HA 피어의 우선순위 및 상태를 기록해 이중화 구성의 현재 역할과 상태 변화를 확인하는 데 활용됩니다.", 
-
-    "detail": "- my_id/my_state는 본 장비의 우선순위와 상태를, peer_id/peer_state는 HA 멤버의 우선순위와 상태를 나타냅니다. 양쪽 값을 함께 비교해 MASTER·SLAVE 등 역할을 파악합니다.<br>- my_state와 peer_state에는 OFF, MASTER, SLAVE, SINGLE, DOWN 및 전환 중 상태가 기록될 수 있습니다. 예상하지 못한 역할 변경이나 DOWN 상태가 있는지 확인합니다.<br>- description에는 상태 변경 메시지가 기록됩니다. 예를 들어 본 장비 상태가 MASTER로 변경된 경우 그 전환 내용을 확인할 수 있습니다.<br>- severity와 date/time을 함께 확인해 상태 이벤트의 중요도와 발생 시점을 파악하고, 반복되거나 짧은 간격으로 발생하는 상태 전환을 비교합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1016","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"HA 운영로그","description":""}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"my_id","displayName":"본 장비 우선순위","searchIndex":"myid","type":"string","example":"1","description":"숫자로 표시"}, 
-
-      {"section":"data","fieldName":"my_state","displayName":"본 장비 상태","searchIndex":"mystate","type":"string","example":"MASTER","description":"ha 상태 (OFF/MASTER/-MASTER/SLAVE/-SLAVE/SINGLE/-SINGLE/DOWN)"}, 
-
-      {"section":"data","fieldName":"peer_id","displayName":"HA 멤버 우선순위","searchIndex":"peerid","type":"string","example":"5","description":"숫자로 표시"}, 
-
-      {"section":"data","fieldName":"peer_state","displayName":"HA 멤버 상태","searchIndex":"peerstate","type":"string","example":"SLAVE","description":"ha 상태 (OFF/MASTER/-MASTER/SLAVE/-SLAVE/SINGLE/-SINGLE/DOWN)"}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"HA 상태가 MASTER로 변경되었습니다.","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""} 
-
-    ] 
-
-  }, 
-
-  "nifTraffic": { 
-
-    "logName": "1018 - 인터페이스 트래픽 로그", 
-
-    "logId": "1018", 
-
-    "moduleId": "nifTraffic", 
-
-    "sourcePageId": "850513708", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1018 인터페이스 트래픽 로그는 인터페이스별 수신·송신 속도와 누적량 및 구간 증감량을 기록해 트래픽 추이를 확인하는 데 활용됩니다.", 
-
-    "detail": "- nifname으로 인터페이스를 식별하고, niftype과 vlanid로 인터페이스 종류 및 VLAN 정보를 확인합니다. ip는 해당 인터페이스의 IP 주소입니다.<br>- rxbps/rxpps는 수신 bytes/packets의 10초 누적값을 10으로 나눈 평균값이며, txbps/txpps는 송신 측의 같은 기준 평균값입니다. 방향별 속도 변화를 비교할 때 사용합니다.<br>- rxtotalbytes/rxtotalpkts와 txtotalbytes/txtotalpkts는 수신·송신 누적 bytes 및 packets 값입니다.<br>- rxdeltabytes/rxdeltapackets와 txdeltabytes/txdeltapackets는 수신·송신의 구간 증분량입니다. 평균값 및 누적값과 구분해 트래픽 급증 구간을 살펴봅니다.<br>- date/time과 인터페이스 식별값을 기준으로 시계열 비교하고, 수신과 송신의 값 또는 변화량 차이를 함께 확인합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1018","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"nif_name","displayName":"인터페이스 이름","searchIndex":"nifname","type":"string","example":"ex_vlan","description":""}, 
-
-      {"section":"data","fieldName":"type","displayName":"인터페이스 종류","searchIndex":"niftype","type":"string","mapper":"NifTypeMapper","example":"1","description":"0=Static,1=DHCP, 2=PPPoE, 3=Aggregation, 4=Bridge, 5=VLAN, 6=Secondary, 7=Switch, 8=DHCPv6, 9=Autoconfiguration, 10=GRE, 11=LTE Modem, 12=TRS, 13=MAC VLAN"}, 
-
-      {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","example":"1234","description":"[0~4096]"}, 
-
-      {"section":"data","fieldName":"ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.0.2.2","description":""}, 
-
-      {"section":"data","fieldName":"rx_bps","displayName":"RX 트래픽(bps)","searchIndex":"rxbps","type":"long","example":"10","description":""}, 
-
-      {"section":"data","fieldName":"rx_pps","displayName":"RX 트래픽(pps)","searchIndex":"rxpps","type":"long","example":"20","description":""}, 
-
-      {"section":"data","fieldName":"tx_bps","displayName":"TX 트래픽(bps)","searchIndex":"txbps","type":"long","example":"30","description":""}, 
-
-      {"section":"data","fieldName":"tx_pps","displayName":"TX 트래픽(pps)","searchIndex":"txpps","type":"long","example":"40","description":""}, 
-
-      {"section":"data","fieldName":"rx_total_bytes","displayName":"전체 RX 트래픽(bytes)","searchIndex":"rxtotalbytes","type":"long","example":"1000","description":""}, 
-
-      {"section":"data","fieldName":"rx_total_pkts","displayName":"전체 RX 트래픽(pkts)","searchIndex":"rxtotalpkts","type":"long","example":"2000","description":""}, 
-
-      {"section":"data","fieldName":"tx_total_bytes","displayName":"전체 TX 트래픽(bytes)","searchIndex":"txtotalbytes","type":"long","example":"3000","description":""}, 
-
-      {"section":"data","fieldName":"tx_total_pkts","displayName":"전체 TX 트래픽(pkts)","searchIndex":"txtotalpkts","type":"long","example":"4000","description":""}, 
-
-      {"section":"data","fieldName":"rx_delta_bytes","displayName":"RX 트래픽(bytes)","searchIndex":"rxdeltabytes","type":"long","example":"100","description":""}, 
-
-      {"section":"data","fieldName":"rx_delta_packets","displayName":"RX 트래픽(pkts)","searchIndex":"rxdeltapackets","type":"long","example":"200","description":""}, 
-
-      {"section":"data","fieldName":"tx_delta_bytes","displayName":"TX 트래픽(bytes)","searchIndex":"txdeltabytes","type":"long","example":"300","description":""}, 
-
-      {"section":"data","fieldName":"tx_delta_packets","displayName":"TX 트래픽(pkts)","searchIndex":"txdeltapackets","type":"long","example":"400","description":""} 
-
-    ] 
-
-  }, 
-
-  "tgFirewallAllow": { 
-
-    "logName": "1020 - 방화벽 로그 (허용)", 
-
-    "logId": "1020", 
-
-    "moduleId": "tgFirewallAllow", 
-
-    "sourcePageId": "850513713", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1020 방화벽 허용 로그는 허용된 세션의 통신 조건과 처리 결과를 기록해 정책 적용 및 네트워크 통신 흐름을 확인하는 데 활용됩니다.", 
-
-    "detail": "- fwsession은 세션 상태를 나타냅니다. 1은 Allow이며, 3은 만료, 4는 Alive, 5는 방화벽 정책에 의한 허용으로 정의되어 있습니다.<br>- protocol, sip/sport, dip/dport로 프로토콜과 출발지·목적지 주소 및 포트를 확인하고, innic/outnic과 inzone/outzone으로 통신 경로를 살펴봅니다.<br>- logid, ruleid, natid, reason은 로그 및 적용 정책·NAT·처리 사유를 식별하는 데 사용합니다. ruleid는 장비 내 고유 정책 ID입니다.<br>- snattype/snatip/snatport 및 dnattype/dnatip/dnatport로 출발지·목적지 NAT 적용 여부와 변환 정보를 확인합니다. NAT가 적용되지 않는 경우 관련 값은 비어 있을 수 있습니다.<br>- txbyte/txpacket과 rxbyte/rxpacket, duration 및 state를 함께 살펴 세션의 송수신량과 지속 상태를 확인합니다.<br>- sessionid는 세션 연관 로그를 연결하는 기준값입니다. sessiondate/sessiontime, userid, fqdnid, vlanid 및 국가·서비스 정보는 존재하는 경우 세션 맥락을 보완합니다.<br>- VPN, IPS 또는 피어 장비 관련 필드는 해당 기능과 세션에 따라 값이 기록되지 않을 수 있습니다. 필드의 빈 값만으로 허용 실패를 판단하지 말고 세션 상태와 정책 정보를 함께 확인합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1020","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"type","displayName":"세션 상태","searchIndex":"fwsession","type":"string","mapper":"FwsessionMapper","example":"1","description":"1-Allow/2-Deny(not used)/3-Expire/4-Alive/5-AllowbyFW Policy"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":"0-IP/1-ICMP/6-TCP/17-UDP"}, 
-
-      {"section":"data","fieldName":"log_id","displayName":"로그 아이디","searchIndex":"logid","type":"string","example":"UTM_ADMINHOST","description":"로그 ID. 영문자와 숫자만 포함. 한글 포함되지 않음. / 장비에서 변경가능한 값으로 단지 이름일 뿐임.Ex) UTM_ADMINHOST, UTM_DEFAULT"}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.108.152","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"4435","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"172.16.108.211","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"50005","description":""}, 
-
-      {"section":"data","fieldName":"in_nic","displayName":"출발지 인터페이스","searchIndex":"innic","type":"string","example":"eth0","description":""}, 
-
-      {"section":"data","fieldName":"out_nic","displayName":"목적지 인터페이스","searchIndex":"outnic","type":"string","example":"unknown","description":""}, 
-
-      {"section":"data","fieldName":"snat_type","displayName":"출발지 NAT 종류","searchIndex":"snattype","type":"string","description":"\"SNAT\" 고정 (단, TG P4이전에는 nat_type였음 - SNAT/DNAT)"}, 
-
-      {"section":"data","fieldName":"snat_ip","displayName":"출발지 NAT IP 주소","searchIndex":"snatip","type":"ip","description":"출발지 NAT IP (P4 이전에는 nated_ip 였음)"}, 
-
-      {"section":"data","fieldName":"snat_port","displayName":"출발지 NAT 포트","searchIndex":"snatport","type":"string","description":"출발지 NAT Port (P4 이전에는 nate_port 였음)"}, 
-
-      {"section":"data","fieldName":"sent_data","displayName":"TX 트래픽(bytes)","searchIndex":"txbyte","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"sent_pk","displayName":"TX 트래픽(pkts)","searchIndex":"txpacket","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"rcvd_data","displayName":"RX 트래픽(bytes)","searchIndex":"rxbyte","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"rcvd_pkt","displayName":"RX 트래픽(pkts)","searchIndex":"rxpacket","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"duration","displayName":"세션 유지 시간","searchIndex":"duration","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"state","displayName":"상태","searchIndex":"state","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"코드","searchIndex":"code","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"tcp_flag","displayName":"TCP 플래그","searchIndex":"tcpflag","type":"string","example":"1","description":"스트링 (최대 65자, 알파벳과 특수문자('+', '!', '/') 가능 )"}, 
-
-      {"section":"data","fieldName":"in_zone","displayName":"인바운드 Zone","searchIndex":"inzone","type":"string","example":"DMZ","description":""}, 
-
-      {"section":"data","fieldName":"out_zone","displayName":"아웃바운드 Zone","searchIndex":"outzone","type":"string","example":"INTERNAL","description":""}, 
-
-      {"section":"data","fieldName":"rule_id","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","example":"111111","description":"방화벽 정책 ID, 최대 10 Bytes (unsigned int) / 장비에서 Unique한 ID값으로 변경 불가한 숫자값."}, 
-
-      {"section":"data","fieldName":"nat_id","displayName":"NAT 아이디","searchIndex":"natid","type":"string","example":"222","description":"NAT ID (최대 16 byte)"}, 
-
-      {"section":"data","fieldName":"ip_ver","displayName":"IP 주소 버전","searchIndex":"ipver","type":"string","example":"4","description":"IP 버전(4 또는 6)"}, 
-
-      {"section":"data","fieldName":"dnat_type","displayName":"목적지 NAT 종류","searchIndex":"dnattype","type":"string","example":"DNAT","description":"\"DNAT\" 고정"}, 
-
-      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"192.0.2.32","description":"목적지 NAT IP"}, 
-
-      {"section":"data","fieldName":"dnat_port","displayName":"목적지 NAT 포트","searchIndex":"dnatport","type":"string","example":"11005","description":"목적지 NAT Port"}, 
-
-      {"section":"data","fieldName":"detect_desc","displayName":"탐지 내용","searchIndex":"detectdesc","type":"string","example":"ICMP Ping of Death","description":"프로토콜 이상 탐지 원인 문자열, (최대 영문 25자)"}, 
-
-      {"section":"data","fieldName":"sub_reason","displayName":"서브 원인","searchIndex":"subreason","type":"string","description":"로그 발생 주체 (보안 모듈)"}, 
-
-      {"section":"data","fieldName":"session_id","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","example":"262148","description":"모든 세션 연관 로그의 기준이 될 unique한 session id"}, 
-
-      {"section":"data","fieldName":"detect_info","displayName":"탐지 정보","searchIndex":"detectinfo","type":"string","description":"세션의 탐지 정보 확인을 위한 정보"}, 
-
-      {"section":"data","fieldName":"user_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","description":"사용자 주소 객체를 이용한 사용자 인지 정보"}, 
-
-      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"example.com","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
-
-      {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","description":"VLAN tag 100"}, 
-
-      {"section":"data","fieldName":"inbound_spi","displayName":"인바운드 SPI","searchIndex":"inboundspi","type":"string","description":"vpn 해당 세션의 경우 터널 정보 확인을 위한 spi 정보"}, 
-
-      {"section":"data","fieldName":"outbound_spi","displayName":"아웃바운드 SPI","searchIndex":"outboundspi","type":"string","description":"vpn 해당 세션의 경우 터널 정보 확인을 위한 spi 정보"}, 
-
-      {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"direction","type":"string","description":"탐지시 방향"}, 
-
-      {"section":"data","fieldName":"s_mac","displayName":"출발지 Mac","searchIndex":"smac","type":"string","description":"출발지 mac address"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"snat_cc","displayName":"출발지 NAT 국가","searchIndex":"snatcc","type":"string","description":"SNAT 국가"}, 
-
-      {"section":"data","fieldName":"dnat_cc","displayName":"목적지 NAT 국가","searchIndex":"dnatcc","type":"string","description":"DNAT 국가"}, 
-
-      {"section":"data","fieldName":"session_date","displayName":"세션 날짜","searchIndex":"sessiondate","type":"string","description":"세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"}, 
-
-      {"section":"data","fieldName":"session_time","displayName":"세션 시간","searchIndex":"sessiontime","type":"string","description":"세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"가상 시스템 이름"}, 
-
-      {"section":"data","fieldName":"app_name","displayName":"규칙 이름","searchIndex":"name","type":"string","example":"IDS_Social","description":"어플리케이션 이름 (최대 128 Bytes)"}, 
-
-      {"section":"data","fieldName":"peer_sent_data","searchIndex":"peersentdata","type":"string","description":"피어 장비에서 보낸 데이터 양(byte)"}, 
-
-      {"section":"data","fieldName":"peer_sent_pkt","searchIndex":"peersentpkt","type":"string","description":"피어 장비에서 보낸 데이터 패킷 수(packet)"}, 
-
-      {"section":"data","fieldName":"peer_rcvd_data","searchIndex":"peerrcvddata","type":"string","description":"피어 장비에서 받은 데이터 양(byte)"}, 
-
-      {"section":"data","fieldName":"peer_rcvd_pkt","searchIndex":"peerrcvdpkt","type":"string","description":"피어 장비에서 받은 데이터 패킷 수(packet)"}, 
-
-      {"section":"data","fieldName":"dip_name","searchIndex":"dipname","type":"string","description":"디바이스 객체 이름"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","description":"IPS 프로파일명"}, 
-
-      {"section":"data","fieldName":"ips_pid","searchIndex":"ipspid","type":"string","description":"IPS 프로파일 ID"}, 
-
-      {"section":"data","fieldName":"signature_name","searchIndex":"signaturename","type":"string","description":"IPS 시그니처명"}, 
-
-      {"section":"data","fieldName":"ips_sid","searchIndex":"ipssid","type":"string","description":"IPS 시그니처 ID"}, 
-
-      {"section":"data","fieldName":"ips_action","searchIndex":"ipsaction","type":"string","description":"IPS 처리방법(3001:차단, 3002:시스템격리, 3003:허용, 3006:세션끊기, 3007:사용량 제한, 3008:DDoS차단, 3009:네트워크차단, 3010:서비스차단)"}, 
-
-      {"section":"data","fieldName":"public_sip","displayName":"출발지 공인 IP","searchIndex":"publicsip","type":"ip","description":""}, 
-
-      {"section":"data","fieldName":"public_dip","displayName":"목적지 공인 IP","searchIndex":"publicdip","type":"ip","description":""}, 
-
-      {"section":"data","fieldName":"association_session_id","displayName":"연관 세션 아이디","searchIndex":"associationsessionid","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"pol_reverse","searchIndex":"polreverse","type":"string","example":"0","description":"0: 정방향, 1: 역방향"} 
-
-    ] 
-
-  }, 
-
-  "tgFirewallBlock": { 
-
-    "logName": "1021 - 방화벽 로그 (차단)", 
-
-    "logId": "1021", 
-
-    "moduleId": "tgFirewallBlock", 
-
-    "sourcePageId": "850513934", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1021 방화벽 차단 로그는 차단된 통신의 세션 조건과 관련 정책·탐지 정보를 기록해 차단 원인과 영향을 받은 경로를 확인하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 프로토콜과 출발지·목적지 주소 및 포트를 확인하고, innic/outnic과 inzone/outzone으로 통신 경로를 살펴봅니다.<br>- logid, ruleid, reason, detectdesc를 함께 확인해 로그 종류와 적용 정책, 처리 또는 탐지 사유를 파악합니다. ruleid는 장비 내 고유 정책 ID입니다.<br>- fwsession은 세션 상태 코드이며, 코드 정의에 따라 Allow, 만료, Alive, 방화벽 정책에 의한 허용 등이 구분됩니다. 차단 여부는 이 값만으로 추정하지 말고 로그 유형과 사유 정보를 함께 확인합니다.<br>- snattype/snatip/snatport 및 dnattype/dnatip/dnatport로 NAT 변환 정보를 확인합니다. NAT 또는 VPN 관련 값은 해당 기능이 적용되는 세션에서만 기록될 수 있습니다.<br>- txbyte/txpacket, rxbyte/rxpacket, duration, state, tcpflag로 차단 시점의 세션 처리 맥락을 보완합니다.<br>- sessionid는 세션 연관 로그를 연결하는 기준값입니다. date/time, sessiondate/sessiontime 및 사용자·도메인·서비스 정보를 함께 비교하면 차단 발생 시점과 영향 범위를 파악하는 데 도움이 됩니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1021","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"type","displayName":"세션 상태","searchIndex":"fwsession","type":"string","mapper":"FwsessionMapper","example":"1","description":"1-Allow/2-Deny(not used)/3-Expire/4-Alive/5-AllowbyFW Policy"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":"0-IP/1-ICMP/6-TCP/17-UDP"}, 
-
-      {"section":"data","fieldName":"log_id","displayName":"로그 아이디","searchIndex":"logid","type":"string","example":"UTM_ADMINHOST","description":"로그 ID. 영문자와 숫자만 포함. 한글 포함되지 않음. / 장비에서 변경가능한 값으로 단지 이름일 뿐임.Ex) UTM_ADMINHOST, UTM_DEFAULT"}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.108.152","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"4435","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"172.16.108.211","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"50005","description":""}, 
-
-      {"section":"data","fieldName":"in_nic","displayName":"출발지 인터페이스","searchIndex":"innic","type":"string","example":"eth0","description":""}, 
-
-      {"section":"data","fieldName":"out_nic","displayName":"목적지 인터페이스","searchIndex":"outnic","type":"string","example":"unknown","description":""}, 
-
-      {"section":"data","fieldName":"snat_type","displayName":"출발지 NAT 종류","searchIndex":"snattype","type":"string","description":"\"SNAT\" 고정 (단, TG P4이전에는 nat_type였음 - SNAT/DNAT)"}, 
-
-      {"section":"data","fieldName":"snat_ip","displayName":"출발지 NAT IP 주소","searchIndex":"snatip","type":"ip","description":"출발지 NAT IP (P4 이전에는 nated_ip 였음)"}, 
-
-      {"section":"data","fieldName":"snat_port","displayName":"출발지 NAT 포트","searchIndex":"snatport","type":"string","description":"출발지 NAT Port (P4 이전에는 nate_port 였음)"}, 
-
-      {"section":"data","fieldName":"sent_data","displayName":"TX 트래픽(bytes)","searchIndex":"txbyte","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"sent_pk","displayName":"TX 트래픽(pkts)","searchIndex":"txpacket","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"rcvd_data","displayName":"RX 트래픽(bytes)","searchIndex":"rxbyte","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"rcvd_pkt","displayName":"RX 트래픽(pkts)","searchIndex":"rxpacket","type":"long","description":""}, 
-
-      {"section":"data","fieldName":"duration","displayName":"세션 유지 시간","searchIndex":"duration","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"state","displayName":"상태","searchIndex":"state","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"코드","searchIndex":"code","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"tcp_flag","displayName":"TCP 플래그","searchIndex":"tcpflag","type":"string","example":"1","description":"스트링 (최대 65자, 알파벳과 특수문자('+', '!', '/') 가능 )"}, 
-
-      {"section":"data","fieldName":"in_zone","displayName":"인바운드 Zone","searchIndex":"inzone","type":"string","example":"DMZ","description":""}, 
-
-      {"section":"data","fieldName":"out_zone","displayName":"아웃바운드 Zone","searchIndex":"outzone","type":"string","example":"INTERNAL","description":""}, 
-
-      {"section":"data","fieldName":"rule_id","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","example":"111111","description":"방화벽 정책 ID, 최대 10 Bytes (unsigned int) / 장비에서 Unique한 ID값으로 변경 불가한 숫자값."}, 
-
-      {"section":"data","fieldName":"nat_id","displayName":"NAT 아이디","searchIndex":"natid","type":"string","example":"222","description":"NAT ID (최대 16 byte)"}, 
-
-      {"section":"data","fieldName":"ip_ver","displayName":"IP 주소 버전","searchIndex":"ipver","type":"string","example":"4","description":"IP 버전(4 또는 6)"}, 
-
-      {"section":"data","fieldName":"dnat_type","displayName":"목적지 NAT 종류","searchIndex":"dnattype","type":"string","example":"DNAT","description":"\"DNAT\" 고정"}, 
-
-      {"section":"data","fieldName":"dnat_ip","displayName":"목적지 NAT IP 주소","searchIndex":"dnatip","type":"ip","example":"192.0.2.32","description":"목적지 NAT IP"}, 
-
-      {"section":"data","fieldName":"dnat_port","displayName":"목적지 NAT 포트","searchIndex":"dnatport","type":"string","example":"11005","description":"목적지 NAT Port"}, 
-
-      {"section":"data","fieldName":"detect_desc","displayName":"탐지 내용","searchIndex":"detectdesc","type":"string","example":"ICMP Ping of Death","description":"프로토콜 이상 탐지 원인 문자열, (최대 영문 25자)"}, 
-
-      {"section":"data","fieldName":"sub_reason","displayName":"서브 원인","searchIndex":"subreason","type":"string","description":"로그 발생 주체 (보안 모듈)"}, 
-
-      {"section":"data","fieldName":"session_id","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"모든 세션 연관 로그의 기준이 될 unique한 session id"}, 
-
-      {"section":"data","fieldName":"detect_info","displayName":"탐지 정보","searchIndex":"detectinfo","type":"string","description":"세션의 탐지 정보 확인을 위한 정보"}, 
-
-      {"section":"data","fieldName":"user_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","description":"사용자 주소 객체를 이용한 사용자 인지 정보"}, 
-
-      {"section":"data","fieldName":"fqdn_id","displayName":"FQDN 아이디","searchIndex":"fqdnid","type":"string","example":"example.com","description":"도메인 주소 객체를 이용한 도메인 인지 정보"}, 
-
-      {"section":"data","fieldName":"vlan_id","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","description":"VLAN tag 100"}, 
-
-      {"section":"data","fieldName":"inbound_spi","displayName":"인바운드 SPI","searchIndex":"inboundspi","type":"string","description":"vpn 해당 세션의 경우 터널 정보 확인을 위한 spi 정보"}, 
-
-      {"section":"data","fieldName":"outbound_spi","displayName":"아웃바운드 SPI","searchIndex":"outboundspi","type":"string","description":"vpn 해당 세션의 경우 터널 정보 확인을 위한 spi 정보"}, 
-
-      {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"direction","type":"string","description":"탐지시 방향"}, 
-
-      {"section":"data","fieldName":"s_mac","displayName":"출발지 Mac","searchIndex":"smac","type":"string","description":"출발지 mac address"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"snat_cc","displayName":"출발지 NAT 국가","searchIndex":"snatcc","type":"string","description":"SNAT 국가"}, 
-
-      {"section":"data","fieldName":"dnat_cc","displayName":"목적지 NAT 국가","searchIndex":"dnatcc","type":"string","description":"DNAT 국가"}, 
-
-      {"section":"data","fieldName":"session_date","displayName":"세션 날짜","searchIndex":"sessiondate","type":"string","description":"세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"}, 
-
-      {"section":"data","fieldName":"session_time","displayName":"세션 시간","searchIndex":"sessiontime","type":"string","description":"세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"가상 시스템 이름"}, 
-
-      {"section":"data","fieldName":"app_name","displayName":"규칙 이름","searchIndex":"name","type":"string","example":"IDS_Social","description":"어플리케이션 이름 (최대 128 Bytes)"}, 
-
-      {"section":"data","fieldName":"peer_sent_data","searchIndex":"peersentdata","type":"string","description":"피어 장비에서 보낸 데이터 양(byte)"}, 
-
-      {"section":"data","fieldName":"peer_sent_pkt","searchIndex":"peersentpkt","type":"string","description":"피어 장비에서 보낸 데이터 패킷 수(packet)"}, 
-
-      {"section":"data","fieldName":"peer_rcvd_data","searchIndex":"peerrcvddata","type":"string","description":"피어 장비에서 받은 데이터 양(byte)"}, 
-
-      {"section":"data","fieldName":"peer_rcvd_pkt","searchIndex":"peerrcvdpkt","type":"string","description":"피어 장비에서 받은 데이터 패킷 수(packet)"}, 
-
-      {"section":"data","fieldName":"dip_name","searchIndex":"dipname","type":"string","description":"디바이스 객체 이름"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","description":"IPS 프로파일명"}, 
-
-      {"section":"data","fieldName":"ips_pid","searchIndex":"ipspid","type":"string","description":"IPS 프로파일 ID"}, 
-
-      {"section":"data","fieldName":"signature_name","searchIndex":"signaturename","type":"string","description":"IPS 시그니처명"}, 
-
-      {"section":"data","fieldName":"ips_sid","searchIndex":"ipssid","type":"string","description":"IPS 시그니처 ID"}, 
-
-      {"section":"data","fieldName":"ips_action","searchIndex":"ipsaction","type":"string","description":"IPS 처리방법(3001:차단, 3002:시스템격리, 3003:허용, 3006:세션끊기, 3007:사용량 제한, 3008:DDoS차단, 3009:네트워크차단, 3010:서비스차단)"}, 
-
-      {"section":"data","fieldName":"public_sip","displayName":"출발지 공인 IP","searchIndex":"publicsip","type":"ip","description":""}, 
-
-      {"section":"data","fieldName":"public_dip","displayName":"목적지 공인 IP","searchIndex":"publicdip","type":"ip","description":""}, 
-
-      {"section":"data","fieldName":"association_session_id","displayName":"연관 세션 아이디","searchIndex":"associationsessionid","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"pol_reverse","searchIndex":"polreverse","type":"string","example":"0","description":"0: 정방향, 1: 역방향"} 
-
-    ] 
-
-  }, 
-
-  "malwareBlock": { 
-
-    "logName": "1030 - 악성 코드 탐지 로그", 
-
-    "logId": "1030", 
-
-    "moduleId": "malwareBlock", 
-
-    "sourcePageId": "850513965", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1030 악성 코드 탐지 로그는 탐지 대상 파일과 통신 흐름, 검사 모듈 및 처리 정보를 기록해 악성 코드 탐지 내역을 확인하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 통신 프로토콜과 출발지·목적지 정보를 확인합니다.<br>- vf_type은 검사 프로토콜 종류를 구분합니다(예: HTTP, SMTP, POP3, FTP, IMAP, SMB). virus_filter는 AntiVirus(V3), RPD, FileExtension, MDS 등 검사 모듈을 나타냅니다.<br>- virus_name은 탐지 이름이며, virus_fname은 파일명 또는 HTTP 검사 시 URL 정보를 담습니다. file_size는 파일 크기(Byte), file_type은 파일 종류입니다.<br>- action은 처리 방법 코드이며 direction은 탐지 방향입니다(0: unknown, 1: upload, 2: download). 코드 값 자체의 의미는 해당 필드 정의 및 장비 버전을 기준으로 확인합니다.<br>- sessionId, ruleId, profile_name, service로 관련 세션과 정책·검사 프로파일 맥락을 연결할 수 있습니다. 메일 검사에 해당하는 경우 sender_addr, recipients_addr, subject를 확인합니다.<br>- md5, mds_severity, sip_cc/dip_cc는 기록된 경우 파일 식별값, MDS 심각도 및 출발지·목적지 국가 정보를 보완합니다. severity는 정의상 사용하지 않는 필드입니다.<br>- 파일·메일·세션 관련 항목은 탐지 경로나 기능에 따라 빈 값일 수 있으므로, 값이 없는 필드는 해당 맥락에서 수집되지 않은 것으로 구분해 해석합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1030","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"2","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.108.152","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"2118","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.33","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"80","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","example":"3001","description":""}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"바이러스 차단","description":""}, 
-
-      {"section":"data","fieldName":"vf_type","displayName":"안티 바이러스 종류","searchIndex":"vftype","type":"string","example":"4","description":"종류 (1-SMTP/2-POP3/3-FTP/4-HTTP/5-IMAP/6-SMB)"}, 
-
-      {"section":"data","fieldName":"virus_filter","displayName":"안티 바이러스","searchIndex":"virusfilter","type":"string","example":"AntiVirus(V3)","description":"String (V3, RPD, FileExtension, MDS)"}, 
-
-      {"section":"data","fieldName":"virus_name","displayName":"탐지 이름","searchIndex":"virusname","type":"string","example":"EICAR_Test_File","description":""}, 
-
-      {"section":"data","fieldName":"virus_fname","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"http: / www.example.org/download/eicarcom2.zip","description":"바이러스 파일 이름 (HTTP인 경우 URL 주소) / 반드시 [url] 형태이어야 하는 이유 --> HTTP url 정보에서 [ ] 정보 제거"}, 
-
-      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"file_size","displayName":"파일 크기","searchIndex":"filesize","type":"string","example":"1200","description":"파일 크기 (단위: Byte), 최대 20 Byte(long"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"Profile1","description":""}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"모든 세션 연관 로그의 기준이 될 unique한 session id"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"방화벽 정책 ID, 최대 10 Bytes (unsigned int)"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"string","description":"String (최대 512 byte)"}, 
-
-      {"section":"data","fieldName":"mds_severity","searchIndex":"mdsseverity","type":"string","description":"0:normal, 1~3: low, 4~7: high, 8~10: critical"}, 
-
-      {"section":"data","fieldName":"file_type","displayName":"파일 종류","searchIndex":"filetype","type":"string","description":"String 파일 타입 (최대 16 Bytes)"}, 
-
-      {"section":"data","fieldName":"md5","displayName":"MD5","searchIndex":"md5","type":"string","description":"String (최대 33 Bytes)"}, 
-
-      {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"malwareblockdirection","type":"string","example":"1","description":"탐지 방향 (0:unknown, 1: upload, 2:download)"} 
-
-    ] 
-
-  }, 
-
-  "spam": { 
-
-    "logName": "1040 - 스팸 로그", 
-
-    "logId": "1040", 
-
-    "moduleId": "spam", 
-
-    "sourcePageId": "850514020", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1040 스팸 로그는 메일 검사에서 기록된 통신 정보와 스팸 필터 판정 맥락을 제공해 차단 사유와 대상 메일을 확인하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 네트워크 통신 정보를 확인하고, prxprotocol로 프록시 프로토콜을 구분합니다(14: SMTP, 15: POP3, 19: IMAP).<br>- spamfilter는 스팸 판정에 사용된 필터 정보를 나타냅니다. 정의에는 COMMTOUCH, Contents, RBL, BWList 및 RPD, Keyword, RBL, BlackList, Limit 등이 기재되어 있습니다. 구형 코드 값은 결과에 표시되지 않을 수 있습니다.<br>- reason에는 스팸으로 판단된 이유 문자열이 기록됩니다. 필터 종류와 사유를 함께 확인해 판정 맥락을 살펴봅니다.<br>- senderaddr, recipientsaddr, subject, mailsize로 대상 메일의 발신자·수신자·제목·크기(Byte)를 확인합니다. 메일 경로에 따라 일부 값이 비어 있을 수 있습니다.<br>- sessionid, ruleid, service, profilename을 발생 시각 및 통신 정보와 함께 사용해 연관 세션과 정책·프로파일을 확인합니다. 국가 코드는 출발지·목적지 맥락을 보완합니다.<br>- action, sendspamlog 등은 이 정의에 코드 설명이 제한되어 있으므로, 값의 의미를 추정하지 말고 적용 장비 버전의 필드 정의와 함께 해석합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1040","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"4","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.104.1","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3748","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.34","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"110","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3003","description":""}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"스팸 메일 차단","description":""}, 
-
-      {"section":"data","fieldName":"spam_filter","displayName":"안티 스팸","searchIndex":"spamfilter","type":"string","example":"keyword","description":"스팸 필터 ( COMMTOUCH = 1, Contents = 2, RBL = 3, BWList = 4) ( RPD, Keyword, RBL, BlackList,Limit ) / =>이전 코드값인경우에는 필드 결과에 표시하지 않고, 문자열인 경우에만 표시됨."}, 
-
-      {"section":"data","fieldName":"sendspamlog","displayName":"탐지 필터","searchIndex":"sendspamlog","type":"string","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"sender_addr","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.com","description":""}, 
-
-      {"section":"data","fieldName":"recipients_addr","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":""}, 
-
-      {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"FW: 광고 ..테스트 메일","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"mail_size","displayName":"메일 크기","searchIndex":"mailsize","type":"string","example":"2400","description":"메일 크기 (단위: Byte), 최대 10 Bytes (unsigned int)"}, 
-
-      {"section":"data","fieldName":"prx_protocol","displayName":"프록시 프로토콜","searchIndex":"prxprotocol","type":"string","mapper":"ProtocolMapper","example":"14","description":"proxy 프로토콜 타입 (14-smtp/15-pop3/19-imap)"}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"카드","description":"스팸으로 판단된 이유 문자열"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"Profile","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","description":"프로파일 이름 (15자 문자열)"} 
-
-    ] 
-
-  }, 
-
-  "tgWebfilter": { 
-
-    "logName": "1050 - 웹필터 로그", 
-
-    "logId": "1050", 
-
-    "moduleId": "tgWebfilter", 
-
-    "sourcePageId": "850514058", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1050 웹필터 로그는 웹 요청의 통신 정보와 필터 유형, 대상 URL 및 판정 사유를 기록해 웹 접근 제어 내역을 확인하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 요청의 프로토콜과 출발지·목적지 정보를 확인합니다.<br>- wftype은 UserURL, RemovingTag, PICS_TAG, PICS_URL_DB, UploadAttachfile, MDS_URL, Category 등 웹필터 종류를 나타냅니다. 필터 유형에 따라 판정 기준이 다르므로 유형을 먼저 구분합니다.<br>- url은 검사 대상 URL입니다. reason은 차단인 경우에만 기록되며, MDS_URL 유형에서는 위험도(1–10)가 함께 표시될 수 있습니다.<br>- action은 처리 방법 코드이며, 그 코드 의미는 장비 버전의 정의와 함께 확인합니다. severity는 정의상 항상 4로 고정됩니다.<br>- profilename, sessionid, ruleid, service와 date/time을 함께 확인해 적용 프로파일·정책과 관련 세션을 연결합니다.<br>- 국가 정보 및 필터별 세부 값은 해당 요청에서 수집되는 경우에만 기록될 수 있으므로, 비어 있는 항목은 다른 필드와 구분해 해석합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1050","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"4","description":"항상 4로 고정임."}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.108.146","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3561","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.35","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"80","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3001","description":""}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"웹사이트 필터","description":""}, 
-
-      {"section":"data","fieldName":"wf_type","displayName":"웹 필터","searchIndex":"wftype","type":"string","example":"UserURL","description":"웹필터 종류. string('UserURL', 'RemovingTag', 'PICS_TAG', 'PICS_URL_DB', 'UploadAttachfile','MDS_URL','Category')"}, 
-
-      {"section":"data","fieldName":"block_reason","displayName":"원인","searchIndex":"reason","type":"string","example":"UserURL","description":"탐지정보. 차단인 경우에만 있음. wf_type이 MDS)URL인 경우에는 위험도도 같이 표시 / 1~ 10 단위임."}, 
-
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"string","example":"http: / www.example.com/empaspcid.js","description":"HTTP url 정보에서 [ ] 정보 제거"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"profile1","description":"프로파일 이름 (16바이트의 영문/숫자 문자열)"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "contentsFilter": { 
-
-    "logName": "1070 - 어플리케이션 필터 로그", 
-
-    "logId": "1070", 
-
-    "moduleId": "contentsFilter", 
-
-    "sourcePageId": "850514081", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1070 애플리케이션 필터 로그는 애플리케이션 프로토콜과 필터 처리 이벤트 설명을 기록해 연결 종료 등 콘텐츠 필터 동작을 확인하는 데 활용됩니다.", 
-
-    "detail": "- appprotocol은 SMTP, POP3, FTP, ORACLE, GENERAL, HTTP, UDP, DNS, V3 등 관련 애플리케이션 프로토콜을 구분합니다.<br>- description에는 발생한 이벤트의 설명이 기록됩니다. 예시처럼 출발지·목적지 주소와 포트, 연결 종료 등의 결과가 포함될 수 있으므로 이벤트 원문을 기준으로 해석합니다.<br>- action은 처리 방법 코드이나 정의에 “unknown type”으로 기재되어 있어 코드값만으로 동작을 단정하지 않습니다.<br>- sessionid, ruleid, service, date/time을 함께 확인해 연관 세션, 정책, 서비스와 발생 시점을 파악합니다. 국가 코드는 기록된 경우 통신 상대의 지역 정보를 보완합니다.<br>- 정의에서 8–13, 15, 16 순서는 N/A로 표시되어 있습니다. 값이 없는 항목은 별도 필드 의미를 추정하지 말고 해당 정의를 따릅니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1070","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","searchIndex":"","type":"string","example":"0","description":"N/A"}, 
-
-      {"section":"data","fieldName":"protocol","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"sip","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"sport","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"dip","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"dport","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3009","description":"3009 (unknown type)"}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":"N/A"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"콘텐츠 필터","description":""}, 
-
-      {"section":"data","fieldName":"app_protocol","displayName":"앱 프로토콜","searchIndex":"appprotocol","type":"string","example":"FTP","description":"'SMTP', 'POP3', 'FTP', 'ORACLE', 'GENERAL', 'HTTP', 'UDP', 'DNS', 'V3'"}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"출발지(172.16.104.2:46235)에서 목적지(192.0.2.36:21)로 연결이 종료되었습니다.","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "ipsecVpn": { 
-
-    "logName": "1080 - IPSec VPN 로그", 
-
-    "logId": "1080", 
-
-    "moduleId": "ipsecVpn", 
-
-    "sourcePageId": "850514153", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1080 IPSec VPN 로그는 키 협상과 재협상, 터널 관련 처리 이벤트 및 결과를 기록해 VPN 연결 수립·유지·종료 과정의 상태를 확인하는 데 활용됩니다.", 
-
-    "detail": "- ipsectype은 이벤트 종류를 구분합니다: 21 Key(키 협상), 22 Rekey(재협상), 23 Destroy(삭제), 24 Mkey install(수동 키), 25 DPD, 26 MCCrypt(암호화), 27 Decrypt 실패.<br>- result는 처리 결과로 1은 성공, 2는 실패입니다. 이벤트 종류 및 description과 함께 확인해 실패 단계와 발생 내용을 파악합니다.<br>- id와 ip는 관련 식별 정보 및 IP를 나타냅니다. 동일한 대상의 이벤트를 시간순으로 비교해 키 협상, 재협상, 삭제 또는 암복호화 이벤트의 흐름을 살펴봅니다.<br>- 특히 DPD 이벤트와 협상 실패, 복호화 실패가 반복되는지 확인하고, date/time 기준으로 발생 시점을 연관 지어 원인 분석에 활용합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1080","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"ipsec_type","displayName":"IPSEC 종류","searchIndex":"ipsectype","type":"string","mapper":"InspecTypeMapper","example":"21","description":"21-Key(키협상)/22-Rekey(재협상)/23-Destroy(삭제)/24-Mkey install(수동키)/25-DPD/26-MCCrypt(암호화)/27-Decrypt실패"}, 
-
-      {"section":"data","fieldName":"result","displayName":"결과","searchIndex":"result","type":"string","mapper":"ResultMapper","example":"1","description":"결과 (1-성공/2-실패)"}, 
-
-      {"section":"data","fieldName":"remote_id","displayName":"원격 게이트웨이 아이디","searchIndex":"id","type":"string","example":"111-1","description":""}, 
-
-      {"section":"data","fieldName":"remote_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.18.111","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"IPSEC VPN","description":""}, 
-
-      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"description","type":"string","example":"IKE SA 협상을 완료했습니다.","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""} 
-
-    ] 
-
-  }, 
-
-  "sslVpn": { 
-
-    "logName": "1090 - SSL VPN 로그", 
-
-    "logId": "1090", 
-
-    "moduleId": "sslVpn", 
-
-    "sourcePageId": "850514176", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1090 SSL VPN 로그는 사용자 로그인·로그아웃 결과와 접속 정보를 기록해 원격 접속 세션의 생성 및 종료 내역을 확인하는 데 활용됩니다.", 
-
-    "detail": "- loginType은 이벤트를 구분합니다(11: 로그인, 12: 로그아웃). result는 결과로 1은 성공, 2는 실패입니다.<br>- id와 ip는 사용자 식별 정보와 접속 IP를 나타냅니다. group과 vsname은 기록된 경우 사용자 그룹 및 가상 시스템 맥락을 보완합니다.<br>- description은 사용자 접속 이벤트 메시지입니다. 사용자 식별자와 IP가 포함될 수 있으므로 접근 통제된 환경에서 취급합니다.<br>- logintime과 logouttime은 로그인·로그아웃 시각을 나타내며, 로그아웃 시각은 로그인 이벤트에서 0으로 기록될 수 있습니다. 정의상 시각은 분 단위까지 기록됩니다.<br>- conntime은 접속 유지 시간(분)이며, bps는 사용량 정보입니다. 로그인 이벤트에서는 두 값이 0으로 기록될 수 있으므로 이벤트 유형에 맞춰 해석합니다.<br>- date/time, sessionid 관련 메시지를 시간순으로 비교해 로그인 실패, 세션 종료 및 사용 시간 변화를 살펴봅니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1090","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"log_type","displayName":"로그인 유형","searchIndex":"loginType","type":"string","mapper":"LoginMapper","example":"11","description":"로그 타입 (11-로그인/12-로그아웃)"}, 
-
-      {"section":"data","fieldName":"result","displayName":"결과","searchIndex":"result","type":"string","mapper":"ResultMapper","example":"1","description":"결과 (1-성공/2-실패)"}, 
-
-      {"section":"data","fieldName":"user","displayName":"원격 게이트웨이 아이디","searchIndex":"id","type":"string","example":"user1","description":""}, 
-
-      {"section":"data","fieldName":"userip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.33.101","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"SSL VPN","description":""}, 
-
-      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"description","type":"string","example":"사용자가 로그아웃 했습니다(아이디: user20(IP: 192.168.33.101:18049) )","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"group_name","displayName":"규칙 그룹","searchIndex":"group","type":"string","example":"vpn그룹","description":"사용자 그룹명"}, 
-
-      {"section":"data","fieldName":"login_time","displayName":"로그인 시간","searchIndex":"logintime","type":"string","description":"로그인한 시간 (YYMMDDHHmm 분단위까지만???)"}, 
-
-      {"section":"data","fieldName":"logout_time","displayName":"로그아웃 시간","searchIndex":"logouttime","type":"string","description":"로그아웃 시간 (로그인시는 0 ) (YYMMDDHHmm 분단위까지만???)"}, 
-
-      {"section":"data","fieldName":"conn_time","displayName":"접속 유지 시간","searchIndex":"conntime","type":"string","description":"접속유지 시간 (vpn 사용시간, 단위: 분, 로그인시는 0 )"}, 
-
-      {"section":"data","fieldName":"bps","displayName":"BPS","searchIndex":"bps","type":"string","description":"사용량 (bps, 로그인시는 0 )"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"가상 시스템 이름"} 
-
-    ] 
-
-  }, 
-
-  "tgIps": { 
-
-    "logName": "1100 - IPS 로그", 
-
-    "logId": "1100", 
-
-    "moduleId": "tgIps", 
-
-    "sourcePageId": "850514200", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1100 IPS 로그는 네트워크 통신에서 탐지된 공격 시그니처와 처리 결과를 기록해 탐지 대상·방향·정책 및 대응 동작을 분석하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 통신 조건을 확인하고 rxnif/txnif, networkdirection, networkid로 수신·송신 인터페이스와 네트워크 영역을 파악합니다.<br>- attackname, signatureid, group/groupid는 탐지 시그니처 및 그룹 정보입니다. reason은 탐지 범주를 나타내며, 예를 들어 2012는 Snort inline filter 범주로 정의되어 있습니다.<br>- action은 IPS 처리 결과입니다: 3003 허용, 3001 차단, 3002 시스템 격리, 3006 세션 끊기, 3007 사용량 제한, 3008 DDoS 차단, 3009 네트워크 차단, 3010 서비스 차단.<br>- severity, count, profilename, profileid와 date/time을 함께 확인해 위험도·축약 건수·적용 프로파일과 발생 시점을 비교합니다.<br>- packetownership은 탐지 패킷이 커널(0) 또는 SSL Proxy(1)에서 처리됐는지를 구분합니다. offset/patternsize는 패킷 내 탐지 위치와 강조 범위이며, payload는 Base64 인코딩된 페이로드 정보입니다.<br>- sessionid, ruleid, service, VLAN·MAC·국가 정보 및 대상 장비 필드는 값이 기록된 경우 연관 세션과 탐지 경로를 보완합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1100","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"1","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"17","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.37","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"14508","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.38","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"635","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3001","description":"IPS 처리 방법 (3003-허용/3001-차단/3002-시스템 격리/3006-세션 끊기/ 3007-사용량 제한/3008-DDoS차단/3009-네트워크 차단/3010-서비스 차단)"}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"IPS","description":""}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","mapper":"ReasonMapper","example":"2012","description":"reason category (2001~2015) / 2001 outbreak - email filter , 2002 outbreak - ip/port/protocol filter / 2003 outbreak - packet signature filter , 2004 unknown worm - email filter / 2005 unknown worm - ip/port/protocol filter, 2006 unknown worm - packet signature filter / 2007 known worm - email filter, 2008 known worm - ip/port/protocol filter / 2009 known worm - packet signature filter, 2010 internet access control - drop / 2011 internet access control - redirect , 2012 snort inline filter (1~99999) / 2013 unknown reason , 2014 2005-11-30, url filter, 2015 2005-12-01, acl filter"}, 
-
-      {"section":"data","fieldName":"rx_nif","displayName":"RX 인터페이스","searchIndex":"rxnif","type":"string","example":"eth3","description":"기존 nif 필드 이름 변경. RX 인터페이스 이름, ethXX, brXX의 문자열"}, 
-
-      {"section":"data","fieldName":"eth_protocol","displayName":"Ethernet 유형","searchIndex":"ethprotocol","type":"string","example":"800","description":""}, 
-
-      {"section":"data","fieldName":"smac","displayName":"MAC 주소","searchIndex":"mac","type":"string","example":"00:03:47:B5:B0:7","description":""}, 
-
-      {"section":"data","fieldName":"signatureid","displayName":"규칙 아이디","searchIndex":"signatureid","type":"string","example":"10315","description":"시그니처ID, 최대 10바이트의 숫자 => 최대 15자리 : AST Web Mapping (상위 7자리)"}, 
-
-      {"section":"data","fieldName":"vlanid","displayName":"VLAN 아이디","searchIndex":"vlanid","type":"string","example":"65535","description":""}, 
-
-      {"section":"data","fieldName":"message","displayName":"공격 정보","searchIndex":"attackname","type":"string","example":"EXPLOIT x86 Linux mountd overflow","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"tx_nif","displayName":"TX 인터페이스","searchIndex":"txnif","type":"string","example":"eth2","description":"TX 인터페이스 이름, ethXX, brXX의 문자열"}, 
-
-      {"section":"data","fieldName":"network_direction","displayName":"방향","searchIndex":"networkdirection","type":"string","example":"ECES","description":"네트워크 방향, ICIS, ICES, ECIS, ECES 중 하나의 문자열"}, 
-
-      {"section":"data","fieldName":"network_id","displayName":"Zone 아이디","searchIndex":"networkid","type":"string","example":"Zone1","description":"ZONE ID, 최대 16바이트의 영문/숫자 문자열"}, 
-
-      {"section":"data","fieldName":"log_id","displayName":"로그 아이디","searchIndex":"logid","type":"string","example":"2002","description":"모니터센터에서 Raw 패킷 검샘시 사용키, 최대 20 Bytes (unsigned long long). 20 자리 미만의 로그 ID를 갖는 RAW 패킷 파일에 대해 앞자리에 '0'을 붙여 20자리를 채우도록 변경"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"Profile3","description":"IPS 프로파일 이름 (16바이트의 영문/숫자 문자열)"}, 
-
-      {"section":"data","fieldName":"group_name","displayName":"규칙 그룹","searchIndex":"group","type":"string","example":"Group3","description":"IPS 시그니처 그룹 이름 (24바이트의 영문 문자열)"}, 
-
-      {"section":"data","fieldName":"count","displayName":"개수","searchIndex":"count","type":"long","example":"10","description":"설정된 시간내의 축약된 갯수"}, 
-
-      {"section":"data","fieldName":"packet_ownership","displayName":"탐지 패킷","searchIndex":"packetownership","type":"string","example":"0","description":"KERNEL 의 패킷 플로우에서 처리되어 탐지된 패킷(기본) : 0 / SSL Proxy 에서 처리되어 탐지된 패킷 : 1"}, 
-
-      {"section":"data","fieldName":"offset","displayName":"오프셋","searchIndex":"offset","type":"string","example":"100","description":"(0-1518, 없을시 “”), pcap_file_header로부터의 탐지문자열 위치(시작점)"}, 
-
-      {"section":"data","fieldName":"pattern_size","displayName":"패턴 크기","searchIndex":"patternsize","type":"string","example":"34","description":"(0-1518, 없을시 “”), 시작점으로부터의 하이라이트 표기 종료점"}, 
-
-      {"section":"data","fieldName":"payload","displayName":"페이로드","searchIndex":"payload","type":"string","example":"payload","description":"payload 정보. Base64 encoding 형태임"}, 
-
-      {"section":"data","fieldName":"profile_id","displayName":"프로파일 아이디","searchIndex":"profileid","type":"string","description":"(IPS 정책 ID): 0~31"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"goup_id","displayName":"시그니처 그룹 아이디","searchIndex":"groupid","type":"string","description":"IPS 그룹 ID ( ECSC : 10000007 )"}, 
-
-      {"section":"data","fieldName":"inst_name","displayName":"기관 이름","searchIndex":"instname","type":"string","description":"대상교육기관 명"}, 
-
-      {"section":"data","fieldName":"equip_code","displayName":"장비 식별 코드","searchIndex":"equipcode","type":"string","description":"대상교육기관 NTM 식별코드"}, 
-
-      {"section":"data","fieldName":"equip_iP","displayName":"관리 장비 IP 주소","searchIndex":"equipip","type":"string","description":"대상교육기관 NTM 관리 IP 주소"}, 
-
-      {"section":"data","fieldName":"packet_frame_size","displayName":"프레임 사이즈","searchIndex":"framesize","type":"long","description":"Layer 2의 size. frame size 64, 128, 256, 512 통계에 활용."}, 
-
-      {"section":"data","fieldName":"offset_payload","displayName":"오프셋 페이로드","searchIndex":"offsetpayload","type":"string","description":"pcap header를 제외한 payload offset. payload만 전송하지 위한 용도임 (ECSC)"} 
-
-    ] 
-
-  }, 
-
-  "tgAppAwareness": { 
-
-    "logName": "1102 - 어플리케이션 인지 로그", 
-
-    "logId": "1102", 
-
-    "moduleId": "tgAppAwareness", 
-
-    "sourcePageId": "850514246", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1102 애플리케이션 인지 로그는 통신 세션에서 식별된 애플리케이션과 분류 정보, 제어 처리 결과를 기록해 애플리케이션 기반 정책 동작을 확인하는 데 활용됩니다.", 
-
-    "detail": "- name은 식별된 애플리케이션 이름이며, category, technology, tag는 애플리케이션 분류와 특성 정보를 보완합니다. appid는 애플리케이션 매핑 식별값입니다.<br>- protocol, sip/sport, dip/dport로 통신 조건을 확인하고 user, service, vsname으로 사용자·서비스·가상 시스템 맥락을 확인합니다.<br>- severity는 very_low, low, medium, high, very_high로 정의된 위험도입니다. action은 3003 허용, 3001 차단, 3007 사용량 제한 등의 처리 결과를 나타냅니다.<br>- profilename/profileid, group, ruleid와 date/time을 함께 확인해 적용된 애플리케이션 제어 정책과 발생 시점을 파악합니다. count는 설정 시간 내 축약된 건수입니다.<br>- packetownership은 탐지 패킷이 커널(0) 또는 SSL Proxy(1)에서 처리됐는지를 구분합니다. offset/patternsize는 패킷 내 탐지 위치와 강조 범위이며 payload는 Base64 인코딩된 페이로드 정보입니다.<br>- sessionid, 국가 정보 및 기타 패킷 필드는 기록된 경우 연관 세션과 통신 맥락을 보완합니다. 알림 타입 필드는 현재 null로 정의되어 있습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1102","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"very_low","description":"위험도(문자열) - very_low, low, medium, high, very_high"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"172.16.108.144","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3204","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.39","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"9101","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3003","description":"IPS 처리 방법 (3003-허용/3001-차단/3007-사용량 제한)"}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","example":"user","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"module_name","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"profile1","description":"프로파일 이름 (16바이트의 영문/숫자 문자열)"}, 
-
-      {"section":"data","fieldName":"group_name","displayName":"규칙 그룹","searchIndex":"group","type":"string","example":"group1","description":"그룹 이름 (24바이트의 영문 문자열)"}, 
-
-      {"section":"data","fieldName":"app_name","displayName":"규칙 이름","searchIndex":"name","type":"string","example":"IDS_Social","description":"어플리케이션 이름 (최대 128 Bytes)"}, 
-
-      {"section":"data","fieldName":"alarm_type","searchIndex":"","type":"string","description":"알림 타입(현재는 null) (향후지원예정-숫자, 예. 1-팝업/2-이메일)"}, 
-
-      {"section":"data","fieldName":"message","displayName":"공격 정보","searchIndex":"attackname","type":"string","example":"desc","description":"규칙 이름 (최대 128 Bytes)"}, 
-
-      {"section":"data","fieldName":"signatureid","displayName":"규칙 아이디","searchIndex":"signatureid","type":"string","example":"1133","description":"시그니처ID, 최대 10바이트의 숫자 => 최대 15자리"}, 
-
-      {"section":"data","fieldName":"logid","displayName":"로그 아이디","searchIndex":"logid","type":"string","example":"9000","description":"모니터센터의 Raw 패킷 검색 키, 최대 20바이트의 숫자. / 20 자리 미만의 로그 ID를 갖는 RAW 패킷 파일에 대해 앞자리에 '0'을 붙여 20자리를 채우도록 변경"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"count","displayName":"개수","searchIndex":"count","type":"long","example":"5","description":"설정된 시간내의 축약된 갯수"}, 
-
-      {"section":"data","fieldName":"packet_ownership","displayName":"탐지 패킷","searchIndex":"packetownership","type":"string","example":"0","description":"KERNEL 의 패킷 플로우에서 처리되어 탐지된 패킷(기본) : 0 / SSL Proxy 에서 처리되어 탐지된 패킷 : 1"}, 
-
-      {"section":"data","fieldName":"appid","displayName":"애플리케이션 아이디","searchIndex":"appid","type":"string","example":"web-based","description":"10자리 숫자 : AST Web Mapping"}, 
-
-      {"section":"data","fieldName":"category","displayName":"애플리케이션 카테고리","searchIndex":"category","type":"string","example":"JP","description":"최대 64bytes. (영문, 숫자, 띄어쓰기 -도 포함)"}, 
-
-      {"section":"data","fieldName":"technology","displayName":"적용 기술","searchIndex":"technology","type":"string","example":"access:login","description":"최대 64bytes. (영문, 숫자, 띄어쓰기 -도 포함)"}, 
-
-      {"section":"data","fieldName":"country","displayName":"국가","searchIndex":"country","type":"string","example":"30","description":"2bytes"}, 
-
-      {"section":"data","fieldName":"tag","displayName":"태그","searchIndex":"tag","type":"string","example":"Inspection","description":""}, 
-
-      {"section":"data","fieldName":"profile_id","displayName":"프로파일 아이디","searchIndex":"profileid","type":"string","example":"34","description":"애플리케이션 제어 정책 ID : 0~31"}, 
-
-      {"section":"data","fieldName":"offset","displayName":"오프셋","searchIndex":"offset","type":"string","example":"payload","description":"(0-1518, 없을시 “”), pcap_file_header로부터의 탐지문자열 위치(시작점)"}, 
-
-      {"section":"data","fieldName":"pattern_size","displayName":"패턴 크기","searchIndex":"patternsize","type":"string","description":"(0-1518, 없을시 “”), 시작점으로부터의 하이라이트 표기 종료점"}, 
-
-      {"section":"data","fieldName":"payload","displayName":"페이로드","searchIndex":"payload","type":"string","description":"payload 정보. Base64 encoding 형태임."}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"가상 시스템 이름"} 
-
-    ] 
-
-  }, 
-
-  "dns": { 
-
-    "logName": "1110 - DNS 필터 로그", 
-
-    "logId": "1110", 
-
-    "moduleId": "dns", 
-
-    "sourcePageId": "850514315", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1110 DNS 필터 로그는 DNS 요청과 필터 판정 정보를 기록해 차단된 질의 및 응답의 맥락을 확인하는 데 활용됩니다.", 
-
-    "detail": "- protocol, sip/sport, dip/dport로 요청의 프로토콜과 출발지·DNS 서버 주소 및 포트를 확인합니다. DNS 목적지 포트 53 여부도 통신 맥락과 함께 살펴봅니다.<br>- domain은 FQDN 형식의 질의 도메인입니다. desc에는 도메인과 응답 주소 등의 상세 정보가 기록될 수 있습니다.<br>- reason은 Private IP Query 또는 DNS Reply 등 필터 판단 정보를 나타내며, action, ruleid, service와 함께 확인해 적용 결과와 정책을 파악합니다.<br>- responseip는 DNS 응답 IP 정보입니다. 해당 필드는 일부 화면에서 표시되지 않을 수 있으며, vsname과 함께 값이 존재하는 경우에만 보조 맥락으로 사용합니다.<br>- sessionid, date/time, 출발지·목적지 국가 정보를 이용해 관련 질의를 시간순으로 비교하고 반복 차단 여부를 확인합니다.<br>- 모듈 매핑 파일은 이 페이지를 1110=dns로 매핑하지만, 기존 칼럼 정의의 module_id 예시는 1121입니다. 기존 샘플 값은 보존했으며 모듈 ID 차이는 I/F 원문 확인이 필요합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1121","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"4","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"17","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"10.0.1.1","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"1048","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.40","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"53","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3001","description":""}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"DNS 필터","description":""}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"Private IP Query","description":"필드 항목 추가 ( Private IP | DNS Reply )"}, 
-
-      {"section":"data","fieldName":"desc","displayName":"설명","searchIndex":"desc","type":"string","example":"(example.com->172.31.11.0)","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","example":"71230","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","example":"76","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","example":"domain","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","example":"KR","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","example":"US","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"resp_ip","displayName":"응답 IP","searchIndex":"responseip","type":"ip","example":"192.0.2.41","description":"trueYellow3.1.4 화면에 미표시"}, 
-
-      {"section":"data","fieldName":"vs_name","displayName":"가상 시스템 이름","searchIndex":"vsname","type":"string","description":"trueYellow3.1.4 화면에 미표시"}, 
-
-      {"section":"data","fieldName":"domain","displayName":"도메인","searchIndex":"domain","type":"string","example":"example.com","description":"trueYellow3.1.4 FQDN 형식으로 입력"} 
-
-    ] 
-
-  }, 
-
-  "iac": { 
-
-    "logName": "1121 - IAC APP 로그", 
-
-    "logId": "1121", 
-
-    "moduleId": "iac", 
-
-    "sourcePageId": "850514323", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG IAC APP 로그는 애플리케이션 제어(IAC)에서 식별한 규칙과 처리 요청·상태를 기록해 악성 행위 대응 흐름을 추적하는 데 활용됩니다.", 
-
-    "detail": "- description에는 [GroupName]SignatureName 형식의 그룹 및 시그니처 규칙 이름이 기록됩니다. 해당 값을 중심으로 어떤 탐지 항목이 이벤트를 발생시켰는지 확인합니다.<br>- action은 IAC 처리 방법입니다. 10은 악성 패킷 차단 요청, 11은 치료 상태 감시 중, 12는 안리포트 수집 요청, 13은 격리 요청을 뜻합니다.<br>- date/time, sip, sessionId, ruleId를 함께 확인해 이벤트 시점, 출발지, 연관 세션과 정책/규칙을 추적합니다. 목적지 주소 및 포트 등 미사용으로 정의된 필드는 해석하지 않습니다.<br>- service, inst_code, 출발지·목적지 국가 정보는 기록된 경우 서비스와 기관, 지역 맥락을 보완합니다.<br>- severity, protocol, sport, dip, dport, user, module_name은 정의상 사용하지 않는 항목이므로 탐지 결과 해석의 근거로 사용하지 않습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1121","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"4","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.168.1.1","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"4","description":"IAC 처리 방법 (10-악성패킷차단요청/11-치료상태감시중/12-안리포트수집요청/13-격리요청)"}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"IAC","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"description","displayName":"규칙 이름","searchIndex":"name","type":"string","example":"[BotNet]Win32.Madang.A","description":"[GroupName]SignatureName"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "antimalsite": { 
-
-    "logName": "1130 - Anti-Malsite Filter 로그", 
-
-    "logId": "1130", 
-
-    "moduleId": "antimalsite", 
-
-    "sourcePageId": "850514325", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG Anti-Malsite Filter 로그는 유해 사이트 필터의 URL 판정 결과와 차단 동작을 기록해 악성·의심 웹 접속을 분석하는 데 활용됩니다.", 
-
-    "detail": "- url에는 판정 대상 주소가 기록됩니다. sip/sport와 dip/dport, protocol을 함께 확인해 접속 통신의 출발지·목적지 맥락을 파악합니다.<br>- sgtype는 필터 분류입니다. 1-malrun, 2-xss, 3-deceit, 4-phishing, 5-malware, 6-PUS(불필요한 사이트)로 정의되어 있습니다.<br>- reason은 필터 판정 사유이며, action은 처리 결과로 3001은 차단, 3003은 허용입니다. 두 필드를 함께 보아 분류와 실제 처리 결과를 구분합니다.<br>- profile_name, ruleId, sessionId로 적용 프로파일·규칙과 연관 세션을 확인합니다. date/time, service, inst_code, 출발지·목적지 국가 정보는 기록된 경우 이벤트를 보완합니다.<br>- severity는 정의상 값 2로 고정됩니다. module_name은 표에서 사용 안 함으로 표시되어 있어 판정 내용 해석에는 사용하지 않습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1130","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"2","description":"2 (고정)"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"10.0.1.1","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"1048","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.40","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"53","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3003","description":"3001-차단/3003-허용"}, 
-
-      {"section":"data","fieldName":"user","displayName":"사용자","searchIndex":"user","type":"string","example":"user2","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"SiteGuard 필터","description":"SiteGuard 필터 (한국어 기준)"}, 
-
-      {"section":"data","fieldName":"sg_type","displayName":"유해 사이트 차단 종류","searchIndex":"sgtype","type":"string","example":"1","description":"SiteGiard 필터 종류(1-malrun/2-xss/3-deceit/4-phishing/5-malware/6-PUS) / PUS : 불필요한 사이트"}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","example":"SiteGuardFiltermalrun","description":""}, 
-
-      {"section":"data","fieldName":"description(url)","displayName":"URL","searchIndex":"url","type":"string","example":"http: / example.com","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"profile2","description":"프로파일 이름 (16바이트의 영문/숫자 문자열)"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "tgQos": { 
-
-    "logName": "1140 - QoS 로그", 
-
-    "logId": "1140", 
-
-    "moduleId": "tgQos", 
-
-    "sourcePageId": "850514328", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1140 QoS 로그는 QoS 모니터링 시점의 인터페이스별 트래픽 처리량을 기록해 대역폭 사용 상태를 확인하는 데 활용됩니다.", 
-
-    "detail": "- qos_name은 QoS 항목 이름, eth_name은 관련 이더넷 인터페이스를 나타냅니다.<br>- bps는 초당 비트 수(Bits Per Second), pps는 초당 패킷 수(Packets Per Second)로 정의되어 있습니다. 두 값을 함께 비교해 해당 시점의 트래픽 처리량을 확인합니다.<br>- date/time으로 측정 시점을 확인하고, inst_code가 기록된 경우 기관 맥락을 보완합니다.<br>- 그 외 우선 순위와 severity, protocol, 주소·포트, action, user, module_name 필드는 칼럼 정의에서 사용 안 함으로 표시되어 있어 QoS 처리량 분석에는 사용하지 않습니다. action 예시 3009는 unknown type으로 명시되어 있어 별도 의미를 추정하지 않습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1140","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","searchIndex":"","type":"string","example":"0","description":"2 (고정) / 사용안함"}, 
-
-      {"section":"data","fieldName":"protocol","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"sip","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"sport","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dip","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dport","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"action","searchIndex":"","type":"string","example":"3009","description":"3009 (unknown type) / 사용안함"}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"QoS 모니터","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"qos_name","searchIndex":"fwpolicyid","type":"string","example":"100K","description":""}, 
-
-      {"section":"data","fieldName":"eth_name","displayName":"QoS 이름","searchIndex":"qosname","type":"string","example":"eth3","description":""}, 
-
-      {"section":"data","fieldName":"bps","displayName":"BPS","searchIndex":"qosbps","type":"long","example":"64000","description":""}, 
-
-      {"section":"data","fieldName":"pps","displayName":"PPS","searchIndex":"qospps","type":"long","example":"1000","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""} 
-
-    ] 
-
-  }, 
-
-  "tgLbqos": { 
-
-    "logName": "1141 - LBQoS 로그", 
-
-    "logId": "1141", 
-
-    "moduleId": "tgLbqos", 
-
-    "sourcePageId": "850514338", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "LBQoS 로그는 로드밸런싱 QoS 처리와 관련된 설명 및 기관 식별 정보를 기록하는 이벤트 로그입니다.", 
-
-    "detail": "- description에는 처리 내용을 설명하는 문자열이 기록됩니다. 예시의 “Apply 제한QoS”는 제한 QoS 적용과 관련된 설명입니다.<br>- inst_code는 기관 코드이며, 기록된 경우 해당 이벤트를 기관별로 구분하는 데 활용합니다.<br>- date/time으로 발생 시점을 확인하고, id와 module_id로 장비 및 로그 유형을 구분합니다.<br>- severity, protocol, 주소·포트, action, user, module_name 필드는 칼럼 정의에서 사용 안 함으로 표시되어 있어 이벤트의 처리 결과나 통신 상세를 나타내는 값으로 해석하지 않습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapper / ModuleMapper","example":"1141","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","searchIndex":"","type":"string","example":"4","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"protocol","searchIndex":"","type":"string","example":"17","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"sip","searchIndex":"","type":"string","example":"192.168.1.1","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"sport","searchIndex":"","type":"string","example":"4993","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dip","searchIndex":"","type":"string","example":"192.0.2.42","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"dport","searchIndex":"","type":"string","example":"13568","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"action","searchIndex":"","type":"string","example":"3007","description":"3007 / 사용안함"}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"대용량 웹 트래픽","description":"사용안함"}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"long","example":"Apply 제한QoS","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"1234567","description":""} 
-
-    ] 
-
-  }, 
-
-  "tgCnc": { 
-
-    "logName": "1170 - CNC 탐지 로그", 
-
-    "logId": "1170", 
-
-    "moduleId": "tgCnc", 
-
-    "sourcePageId": "850514353", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1170 CNC 탐지 로그는 CNC 관련 탐지의 위험·확산·정확도 평가와 사용자 조치, 최종 처리 결과를 기록해 감염 의심 통신과 대응 상태를 분석하는 데 활용됩니다.", 
-
-    "detail": "- profile_name은 적용 프로파일입니다. botnetname과 diagname으로 봇넷명과 탐지 진단명을 확인합니다.<br>- risk_score_db, diffusion_score_db, accuracy_score_db는 각각 위험도·확산도·정확도의 DB 점수로, 1은 낮음, 2는 보통, 3은 높음입니다.<br>- 각 항목의 risk_score_user, diffusion_score_user, accuracy_score_user는 사용자 설정 점수로, 0은 사용 안 함, 1은 낮음, 2는 보통, 3은 높음입니다. DB 점수와 사용자 설정 점수를 혼동하지 않도록 함께 비교합니다.<br>- risk_action_user, diffusion_action_user, accuracy_action_user는 각 기준별 사용자 조치이며, 0은 허용, 1은 차단입니다. action은 별도의 최종 처리 결과로 3001은 차단, 3003은 허용입니다.<br>- date/time, sip/sport, dip/dport, protocol, sessionId와 ruleId를 이용해 탐지 시점과 통신 세션을 추적합니다. service와 출발지·목적지 국가 정보는 기록된 경우 맥락을 보완합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1170","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"123","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.27","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"321","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"CNC탐지","description":""}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"profile1","description":"프로파일 이름 (16바이트의 영문/숫자 문자열)"}, 
-
-      {"section":"data","fieldName":"risk_score_db","displayName":"위험도","searchIndex":"riskscoredb","type":"string","mapper":"ScoreMapper","example":"2","description":"1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"risk_score_user","displayName":"위험도","searchIndex":"riskscoreuser","type":"string","mapper":"ScoreMapper","example":"1","description":"0-사용안함/1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"risk_action_user","displayName":"위험도","searchIndex":"riskactionuser","type":"string","mapper":"PermitMapper","example":"0","description":"0-허용/1-차단"}, 
-
-      {"section":"data","fieldName":"diffusion_score_db","displayName":"확산도","searchIndex":"diffusionscoredb","type":"string","mapper":"ScoreMapper","example":"3","description":"1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"diffusion_score_user","displayName":"확산도","searchIndex":"diffusionscoreuser","type":"string","mapper":"ScoreMapper","example":"0","description":"0-사용안함/1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"diffusion_action_user","displayName":"확산도","searchIndex":"diffusionactionuser","type":"string","mapper":"PermitMapper","example":"1","description":"0-허용/1-차단"}, 
-
-      {"section":"data","fieldName":"accuracy_score_db","displayName":"정확도","searchIndex":"accuracyscoredb","type":"string","mapper":"ScoreMapper","example":"1","description":"1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"accuracy_score_user","displayName":"정확도","searchIndex":"accuracyscoreuser","type":"string","mapper":"ScoreMapper","example":"3","description":"0-사용안함/1-낮음/2-보통/3-높음"}, 
-
-      {"section":"data","fieldName":"accuracy_action_user","displayName":"정확도","searchIndex":"accuracyactionuser","type":"string","mapper":"PermitMapper","example":"0","description":"0-허용/1-차단"}, 
-
-      {"section":"data","fieldName":"botnetname","displayName":"본넷 이름","searchIndex":"botnetname","type":"string","example":"Malware","description":"Malware, SpyEyes, Zeus, Dllbot, PbBot, Etso, XwDoor 등 (최대 16 Bytes)"}, 
-
-      {"section":"data","fieldName":"diagname","displayName":"진단명","searchIndex":"diagname","type":"string","example":"Trojan/Win32.Scar","description":"Trojan/Win32.Scar 등 (최대 32 Bytes)"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":""}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","example":"12321345","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","example":"123","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","example":"HTTP","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","example":"KR","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","example":"CN","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3001","description":"3001- 차단, 3003 - 허용"} 
-
-    ] 
-
-  }, 
-
-  "threatDetect": { 
-
-    "logName": "1180 - 유입 파일 검사 로그", 
-
-    "logId": "1180", 
-
-    "moduleId": "threatDetect", 
-
-    "sourcePageId": "850514366", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1180 유입 파일 검사 로그는 유입 경로에서 검사한 파일의 탐지 결과와 위험 정보를 기록해 의심 파일의 출처와 판정 근거를 분석하는 데 활용됩니다.", 
-
-    "detail": "- detected_by는 탐지 엔진 구분값입니다. 1은 File DNA Analysis, 2는 Behavior Analysis, 3은 Dynamic Content Analysis, 4는 Custom Rule-based Analysis를 뜻합니다.<br>- risk에는 Normal, Low, High, Critical, Unknown 중 위험도가 기록됩니다. normality는 정의된 문자열(Likely normal/Normal)로 기록되는 심각도 상세정보입니다.<br>- threat_type은 진단명이며, file_name과 file_type은 파일명과 파일 유형입니다. origination은 감염 경로 정보를 제공합니다.<br>- md5는 파일의 MD5 식별값으로 정의되어 있습니다. 파일 내용을 나타내는 값으로 취급하지 말고, 다른 탐지 정보와 함께 파일 식별을 보조하는 용도로 확인합니다.<br>- date/time, protocol, 출발지·목적지 주소와 포트, sessionId, ruleId 및 서비스·국가 정보는 기록된 경우 파일이 유입된 통신 맥락과 이벤트를 연관 분석하는 데 활용합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1180","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"0","description":"0 (not used)"}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.2","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"3879","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.0.2.27","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"47138","description":""}, 
-
-      {"section":"data","fieldName":"detected_by","displayName":"탐지 방법","searchIndex":"detectedby","type":"string","mapper":"DetectByMapper","example":"0","description":"탐지 엔진 코드값File DNA Analysis: 파일 DNA 분석 ( 1 ) / Behavior Analysis: 다차원 행위 분석 ( 2 ) / Dynamic Content Analysis: 동적 콘텐츠 분석 ( 3 ) / Custom Rule-based Analysis: 사용자 정의 룰 분석 ( 4 )"}, 
-
-      {"section":"data","fieldName":"risk","displayName":"위험도","searchIndex":"risk","type":"string","example":"Low","description":"위험도, 문자열 (Normal/Low/High/Critical/Unknown)"}, 
-
-      {"section":"data","fieldName":"normality","displayName":"심각도","searchIndex":"normality","type":"string","example":"Likely normal","description":"심각도 상세정보, 문자열 (Likely normal/Normal)"}, 
-
-      {"section":"data","fieldName":"threat_type","displayName":"진단명","searchIndex":"threattype","type":"string","example":"Malware/Win32.Test","description":"진단명 (최대 64 Bytes)"}, 
-
-      {"section":"data","fieldName":"file_name","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"keymaker.exe","description":"파일명 (최대 256 Bytes)"}, 
-
-      {"section":"data","fieldName":"file_type","displayName":"파일 종류","searchIndex":"filetype","type":"string","example":"exe","description":"파일 타입 (최대 16 Bytes)"}, 
-
-      {"section":"data","fieldName":"origination","displayName":"감염 경로","searchIndex":"origination","type":"string","example":"http: / example.com/arasdasdsad","description":"감염경로 (최대 256 Bytes)"}, 
-
-      {"section":"data","fieldName":"md5","displayName":"MD5","searchIndex":"md5","type":"string","example":"286bca3ab294ef37ba76282514ce79a4","description":"최대 33 Bytes"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "requestDetect": { 
-
-    "logName": "1181 - 유입 파일 검사 요청 로그", 
-
-    "logId": "1181", 
-
-    "moduleId": "requestDetect", 
-
-    "sourcePageId": "850514374", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1181 유입 파일 검사 요청 로그는 파일 검사 요청의 대상과 MDS 전달 결과를 기록해 요청 경로와 전송 성공 여부를 확인하는 데 활용됩니다.", 
-
-    "detail": "- file_name과 file_type은 검사 요청 대상 파일의 이름과 유형이며, 정의상 기존 위협탐지 필터의 동일 항목과 같은 값입니다.<br>- server_ip는 요청 대상 MDS의 IP 주소입니다. 값이 null이면 설정은 되어 있으나 접속 가능한 MDS 장비가 없는 상태로 정의되어 있습니다.<br>- send_result는 패킷 전송 성공 여부이며, 0은 성공, 1은 실패입니다. 전송 결과를 해석할 때 대상 서버 정보와 함께 확인합니다.<br>- date/time, 출발지·목적지 주소와 포트, sessionId, ruleId, service 및 국가 정보는 기록된 경우 요청을 발생시킨 통신 맥락을 추적하는 데 활용합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1181","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.43","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"34378","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"192.168.31.254","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"21","description":""}, 
-
-      {"section":"data","fieldName":"file_name","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"notepad_unknown2.exe","description":"기존 위협탐지 필터에서 나오는 값과 동일 파일명."}, 
-
-      {"section":"data","fieldName":"file_type","displayName":"파일 종류","searchIndex":"filetype","type":"string","example":"exe","description":"기존 위협탐지 필터에서 나오는 값과 동일 파일 타입."}, 
-
-      {"section":"data","fieldName":"server_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.168.26.121","description":"MDS IP. (최대 16byte) / server_ip가 NULL인 경우 설정은 있으나 접속 가능한 MDS 장비가 없음."}, 
-
-      {"section":"data","fieldName":"send_result","displayName":"결과","searchIndex":"result","type":"string","mapper":"ResultMapper","example":"0","description":"패킷 전송 성공 여부(0:성공, 1:실패)"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"} 
-
-    ] 
-
-  }, 
-
-  "dlp": { 
-
-    "logName": "1230 - DLP 차단 로그", 
-
-    "logId": "1230", 
-
-    "moduleId": "dlp", 
-
-    "sourcePageId": "850514384", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1230 DLP 로그는 파일·메일·웹 전송에서 정책에 걸린 정보와 차단 결과를 기록해 유출 방지 정책의 탐지 근거와 적용 맥락을 확인하는 데 활용됩니다.", 
-
-    "detail": "- action은 처리 결과로 3001은 차단, 3003은 허용입니다. service_type은 서비스 구분으로 SMTP=1, FTP=3, HTTP=4입니다.<br>- reason은 탐지 기준입니다. 1은 확장자, 2는 파일명, 3은 크기, 4는 사전 정의 규칙, 5는 사용자 정의 규칙, 6은 암호화 탐지입니다.<br>- content는 검사 항목 종류이며, match_str에는 정책과 일치한 문자열이 기록될 수 있습니다. 이들 필드는 개인정보나 민감정보를 포함할 수 있으므로 실제 값을 불필요하게 복사하거나 공유하지 않습니다.<br>- file/filetype, subject, sender/recipients, url, ftpUser는 서비스 유형에 따라 파일·메일·웹·FTP 맥락을 보완합니다. direction은 탐지 방향으로 0은 업로드, 1은 다운로드입니다.<br>- profile_name, ruleId, sessionId로 적용된 프로파일·규칙과 세션을 확인하고, date/time, 주소·포트, service, 기관·국가 정보로 이벤트 맥락을 추적합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1230","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"2","description":""}, 
-
-      {"section":"data","fieldName":"protocol","displayName":"프로토콜","searchIndex":"protocol","type":"string","mapper":"ProtocolMapper","example":"6","description":""}, 
-
-      {"section":"data","fieldName":"sip","displayName":"출발지 IP 주소","searchIndex":"sip","type":"ip","example":"192.0.2.44","description":""}, 
-
-      {"section":"data","fieldName":"sport","displayName":"출발지 포트","searchIndex":"sport","type":"string","example":"49566","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"172.16.108.152","description":""}, 
-
-      {"section":"data","fieldName":"dport","displayName":"목적지 포트","searchIndex":"dport","type":"string","example":"25","description":""}, 
-
-      {"section":"data","fieldName":"action","displayName":"처리 방법","searchIndex":"action","type":"string","mapper":"ActionMapper","example":"3001","description":"차단 : 3001, 허용 : 3003"}, 
-
-      {"section":"data","fieldName":"user","searchIndex":"","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"DLP 차단 로그","description":""}, 
-
-      {"section":"data","fieldName":"service_type","displayName":"서비스 종류","searchIndex":"servicetype","type":"string","example":"1","description":"서비스 ( SMTP: 1, FTP : 3, HTTP : 4 )"}, 
-
-      {"section":"data","fieldName":"file","displayName":"파일 이름","searchIndex":"filename","type":"string","example":"EICAR_Test_File","description":"파일명"}, 
-
-      {"section":"data","fieldName":"filetype","displayName":"파일 종류","searchIndex":"filetype","type":"string","example":"word","description":"파일 종류, 단일만 표시됨. ex) word, excel, zip, hwp, text"}, 
-
-      {"section":"data","fieldName":"reason","displayName":"원인","searchIndex":"reason","type":"string","mapper":"ReasonMapper","example":"1","description":"DLP_REASON_EXT: 1 (확장자 매칭) / DLP_REASON_FN_PATTERN : 2 (파일명 매칭) / DLP_REASON_SIZE: 3 ( 사이즈 매칭) / DLP_REASON_PREDEFINE_RULE :4 (사전정의규칙 탐지) / DLP_REASON_CUSTOM_RULE :5 (사용자정의규칙 탐지) / DLP_REASON_ENCRYPT: 6 (암호화 탐지)"}, 
-
-      {"section":"data","fieldName":"content","displayName":"내용","searchIndex":"content","type":"string","example":"신용카드","description":"검사 항목 종류 단일만 표시됨. ex) 신용카드, 주민등록번호,휴대폰번호,운전면허번호"}, 
-
-      {"section":"data","fieldName":"match_str","displayName":"탐지 문자열","searchIndex":"matchstr","type":"string","example":"match","description":"매칭 문자열"}, 
-
-      {"section":"data","fieldName":"sender","displayName":"보내는 사람 메일 주소","searchIndex":"senderaddr","type":"string","example":"user3@example.net","description":"송신자 이메일"}, 
-
-      {"section":"data","fieldName":"recipients","displayName":"받는 사람 메일 주소","searchIndex":"recipientsaddr","type":"string","example":"user3@example.net","description":"수신자 이메일"}, 
-
-      {"section":"data","fieldName":"subject","displayName":"메일 제목","searchIndex":"subject","type":"string","example":"메일 제목","description":"제목"}, 
-
-      {"section":"data","fieldName":"url","displayName":"URL","searchIndex":"url","type":"string","description":"URL 주소 (HTTP)"}, 
-
-      {"section":"data","fieldName":"ftpUser","displayName":"사용자","searchIndex":"user","type":"string","description":"사용자ID (FTP)"}, 
-
-      {"section":"data","fieldName":"profile_name","displayName":"프로파일 이름","searchIndex":"profilename","type":"string","example":"profile1","description":"탐지된 프로파일 정책명"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"기관코드","description":"기관코드"}, 
-
-      {"section":"data","fieldName":"sessionId","displayName":"세션 아이디","searchIndex":"sessionid","type":"string","description":"세션 ID"}, 
-
-      {"section":"data","fieldName":"ruleId","displayName":"정책/규칙 아이디","searchIndex":"ruleid","type":"string","description":"Rule ID"}, 
-
-      {"section":"data","fieldName":"service","displayName":"서비스","searchIndex":"service","type":"string","description":"서비스 문자열 ( ex : HTTP.. )"}, 
-
-      {"section":"data","fieldName":"sip_cc","displayName":"출발지 국가","searchIndex":"sipcc","type":"country","description":"지역기반 출발지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"dip_cc","displayName":"목적지 국가","searchIndex":"dipcc","type":"country","description":"지역기반 목적지 국가 (ex : KR, CN , US, RU )"}, 
-
-      {"section":"data","fieldName":"direction","displayName":"방향","searchIndex":"dlpdirection","type":"string","mapper":"DlpDirectionMapping","example":"1","description":"탐지 방향 (0:upload, 1:download)"} 
-
-    ] 
-
-  }, 
-
-  "device": { 
-
-    "logName": "1260 - 디바이스 로그", 
-
-    "logId": "1260", 
-
-    "moduleId": "device", 
-
-    "sourcePageId": "850514397", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1260 디바이스 로그는 사용자 단말의 로그인·로그아웃과 단말 상태 관련 정보를 기록해 접속 이력 및 단말 맥락을 확인하는 데 활용됩니다.", 
-
-    "detail": "- logtype은 이벤트 유형으로 11은 login, 12는 logout입니다. date/time, chlogin, chlogout, curtime을 함께 확인해 기록된 로그인·로그아웃 및 연결 시각 정보를 살펴봅니다.<br>- user_id, user_group, user_name은 사용자 정보이며, user_ip, user_mac, user_os, device_name, ssid는 단말과 네트워크 맥락을 보완합니다. 이러한 값은 개인 또는 단말 식별 정보이므로 필요한 범위에서만 취급합니다.<br>- process는 패치 내역으로 정의되어 있으며, patch, registry, virtual_ip, apc_score, apc_install은 함께 기록되는 단말 관련 정보입니다. 코드값의 의미는 별도 정의 없이 추정하지 않습니다.<br>- description에는 이벤트 설명이 기록됩니다. bps는 사용량 BPS로 정의되어 있어 단말 접속과 함께 기록된 사용량을 확인할 수 있습니다.<br>- result의 구체 코드 의미는 칼럼 정의에 기재되어 있지 않으므로 값만으로 성공·실패를 단정하지 않습니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1260","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"logtype","displayName":"로그인 유형","searchIndex":"loginType","type":"string","mapper":"LoginType","example":"11","description":"11(login), 12(logout으) 으로 표시"}, 
-
-      {"section":"data","fieldName":"user_id","displayName":"관리자 아이디","searchIndex":"userid","type":"string","example":"user1","description":""}, 
-
-      {"section":"data","fieldName":"user_group","displayName":"사용자 그룹","searchIndex":"usergroup","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"user_name","displayName":"사용자 이름","searchIndex":"username","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"dip","displayName":"목적지 IP 주소","searchIndex":"dip","type":"ip","example":"default","description":""}, 
-
-      {"section":"data","fieldName":"user_ip","displayName":"IP 주소","searchIndex":"ip","type":"string","example":"192.0.2.5","description":""}, 
-
-      {"section":"data","fieldName":"user_mac","displayName":"MAC 주소","searchIndex":"mac","type":"string","example":"8C:04:BA:0C:15:15","description":""}, 
-
-      {"section":"data","fieldName":"user_os","displayName":"운영체제","searchIndex":"os","type":"string","example":"windows10","description":""}, 
-
-      {"section":"data","fieldName":"device_name","displayName":"장비 이름","searchIndex":"devicename","type":"string","example":"DESKTOP-Q0NUSHS","description":""}, 
-
-      {"section":"data","fieldName":"ssid","displayName":"SSID","searchIndex":"ssid","type":"string","example":"none","description":""}, 
-
-      {"section":"data","fieldName":"result","displayName":"결과","searchIndex":"result","type":"string","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"virtual_ip","displayName":"가상 IP","searchIndex":"virtualip","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"registry","displayName":"레지스트리","searchIndex":"registry","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"process","displayName":"프로세스","searchIndex":"process","type":"string","description":"patch 내역"}, 
-
-      {"section":"data","fieldName":"patch","displayName":"패치","searchIndex":"patch","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"apc_score","displayName":"보안 점검 점수","searchIndex":"apcscore","type":"string","example":"80","description":""}, 
-
-      {"section":"data","fieldName":"apc_install","displayName":"V3 설치 여부","searchIndex":"apcinstall","type":"string","example":"1","description":""}, 
-
-      {"section":"data","fieldName":"module_name","searchIndex":"","type":"string","example":"........","description":""}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"description","type":"string","example":"........ ..............(ID: (PC) ).","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","description":""}, 
-
-      {"section":"data","fieldName":"chlogin","displayName":"로그인 시간","searchIndex":"logintime","type":"string","example":"2.02E+11","description":""}, 
-
-      {"section":"data","fieldName":"chlogout","displayName":"로그아웃 시간","searchIndex":"logouttime","type":"string","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"curtime","displayName":"접속 유지 시간","searchIndex":"conntime","type":"string","example":"0","description":""}, 
-
-      {"section":"data","fieldName":"bps","displayName":"BPS","searchIndex":"bps","type":"string","example":"0","description":"사용량 bps"} 
-
-    ] 
-
-  }, 
-
-  "tgEMEvent": { 
-
-    "logName": "1900 - 모니터링 이벤트 로그", 
-
-    "logId": "1900", 
-
-    "moduleId": "tgEMEvent", 
-
-    "sourcePageId": "850514966", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1900 모니터링 이벤트 로그는 장비에서 발생한 경보와 상태 이벤트를 기록해 장비 이상 및 연결 상태 변화를 확인하는 데 활용됩니다.", 
-
-    "detail": "- severity는 로그 레벨입니다. 0은 미사용, 1은 debugging, 2는 info, 3은 warning, 4는 error, 5는 critical입니다.<br>- alert_id는 이벤트 경보 ID이며 AlertMapper로 매핑됩니다. 경보 분류를 확인할 때 description의 실제 이벤트 설명과 함께 살펴봅니다.<br>- device_model은 이벤트를 발생시킨 장비 모델입니다. date/time, id, inst_code와 함께 발생 시점과 장비·기관을 구분합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1900","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"severity","displayName":"위험도","searchIndex":"severity","type":"string","mapper":"SeverityMapper","example":"3","description":"로그 레벨 (0-unuse, 1-debugging, 2-info, 3-warning, 4-error, 5-critical)"}, 
-
-      {"section":"data","fieldName":"device_model","displayName":"장비 모델","searchIndex":"devicemodel","type":"string","example":"UTM500","description":"장비 모델명. 예) UTM1000 (최대 20 Bytes)"}, 
-
-      {"section":"data","fieldName":"alert_id","displayName":"이벤트 경보 아이디","searchIndex":"alertid","type":"string","mapper":"AlertMapper","description":"이벤트 ID"}, 
-
-      {"section":"data","fieldName":"description","displayName":"설명","searchIndex":"desc","type":"string","example":"장비 연결이 끊겼습니다.","description":""}, 
-
-      {"section":"data","fieldName":"inst_code","searchIndex":"","type":"string","example":"default","description":""} 
-
-    ] 
-
-  }, 
-
-  "tgEMStatus": { 
-
-    "logName": "1901 - 모니터링 상태 로그", 
-
-    "logId": "1901", 
-
-    "moduleId": "tgEMStatus", 
-
-    "sourcePageId": "850514984", 
-
-    "device": "TG", 
-
-    "type": "event", 
-
-    "description": "TG 1901 모니터링 상태 로그는 장비 리소스와 트래픽, 세션, HA·VPN 및 장애 상태를 주기적으로 기록해 운영 상태를 추적하는 데 활용됩니다.", 
-
-    "detail": "- cpu, mem, hdd는 정의상 0–100% 리소스 사용량이며, uptime은 장비 구동 시간(초)입니다. 데이터 필드의 version은 펌웨어 버전으로, 헤더의 로그 포맷 version과 구분됩니다.<br>- total_rx/tx_bps와 total_rx/tx_pps는 전체 수신·송신 트래픽, vpn_rx/tx_bps와 vpn_rx/tx_pps는 VPN 트래픽입니다. session은 동시 세션 수이며 vpn_tunnel은 현재 연결된 VPN 터널 수입니다.<br>- fw_allow_bps/pps와 fw_deny_bps/pps는 방화벽 허용·차단 트래픽을 나타냅니다. 수신·송신 방향 및 허용·차단 기준을 구분해 시계열로 비교합니다.<br>- ha는 HA 상태(OFF, MASTER, -MASTER, SLAVE, -SLAVE, SINGLE, -SINGLE, DOWN)입니다. device_ip는 IP:type 형식으로 최대 32개까지 기록되며 유형 0은 MANUAL, 1은 DHCP, 2는 PPP입니다.<br>- power_status, nif_status, ha_status, ha_nif_status는 장비 장애 상태이고, line_status, vpn_status, heartbeat_status는 서비스 장애 상태입니다. 이들 상태값은 0 정상, 1 이상으로 정의됩니다.<br>- cpu_status, mem_status, disk_status, session_status는 임계치 상태로 0 정상, 1 이상입니다. 장비 모델·CPU 유형·메모리 및 저장장치 크기, DR 이름/IP, 터널 설정 수와 IP/MAC 등록 수는 용량·구성 맥락을 보완합니다.<br>- date/time, 장비 ID, 기관 코드와 시리얼 번호를 기준으로 상태 레코드를 구분해 추세를 확인합니다.", 
-
-    "logFormat": { 
-
-      "sourceText": "CSV / 구분자: ` (backtick)" 
-
-    }, 
-
-    "fields": [ 
-
-      {"section":"header","fieldName":"version","searchIndex":"","type":"string","example":"3","description":"Log Format version (현재 3 고정)"}, 
-
-      {"section":"header","fieldName":"encrypt","searchIndex":"","type":"string","example":"0","description":"0 : 암호화 안함, 0 이상 : 암호화 종류"}, 
-
-      {"section":"header","fieldName":"type","displayName":"우선 순위","searchIndex":"","type":"string","example":"6","description":"Priority : 6, 14, 30, 31"}, 
-
-      {"section":"header","fieldName":"count","searchIndex":"","type":"string","example":"1","description":"Data field에 모인 log의 개수 (미사용)"}, 
-
-      {"section":"header","fieldName":"id","displayName":"장비 아이디","searchIndex":"uniqueid","type":"string","example":"4806bc","description":"장비 ID"}, 
-
-      {"section":"header","fieldName":"module_id","displayName":"로그 상세 종류","searchIndex":"module","type":"string","mapper":"TypeMapperModuleMapper","example":"1901","description":"로그 종류, 로그별 unique값"}, 
-
-      {"section":"header","fieldName":"date","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"20240607","description":"로그 발생 날짜 (yyyyMMdd)"}, 
-
-      {"section":"header","fieldName":"time","displayName":"로그 발생 시간","searchIndex":"deviceTime","type":"string","example":"09:34:12","description":"로그 발생 시간 (HH:mm:ss)"}, 
-
-      {"section":"data","fieldName":"cpu","displayName":"CPU 사용률","searchIndex":"cpu","type":"double","example":"10","description":"리소스 사용량 (0~100, %)"}, 
-
-      {"section":"data","fieldName":"mem","displayName":"메모리","searchIndex":"mem","type":"double","example":"40","description":"리소스 사용량 (0~100, %)"}, 
-
-      {"section":"data","fieldName":"hdd","displayName":"디스크","searchIndex":"hdd","type":"double","example":"30","description":"리소스 사용량 (0~100, %)"}, 
-
-      {"section":"data","fieldName":"version","displayName":"버전","searchIndex":"version","type":"string","example":"2.1","description":"펌웨어 버전. 예) 2.1 (최대 50 Bytes)"}, 
-
-      {"section":"data","fieldName":"uptime","displayName":"장비 가동 시간","searchIndex":"uptime","type":"long","example":"6400","description":"장비 구동 시간 (단위: 초) (최대 10 Bytes)"}, 
-
-      {"section":"data","fieldName":"ha","displayName":"HA","searchIndex":"ha","type":"string","example":"OFF","description":"HA 상태 (OFF/MASTER/-MASTER/SLAVE/-SLAVE/SINGLE/-SINGLE/DOWN) (최대 10 Bytes)"}, 
-
-      {"section":"data","fieldName":"device_ip","displayName":"장비 IP 주소","searchIndex":"deviceip","type":"string","example":"192.168.29.134|0;10.10.1.1|1;192.0.2.45|2","description":"ip:type 형식. 최대 32개 (type 종류: MANUAL-0/DHCP-1/PPP-2)예. 10.10.10.2:0,192.0.2.45:0"}, 
-
-      {"section":"data","fieldName":"total_rx_bps","displayName":"전체 RX 트래픽(bps)","searchIndex":"totalrxbps","type":"long","example":"1010","description":"전체 RX 트래픽"}, 
-
-      {"section":"data","fieldName":"total_rx_pps","displayName":"전체 RX 트래픽(pps)","searchIndex":"totalrxpps","type":"long","example":"110","description":"전체 RX 트래픽"}, 
-
-      {"section":"data","fieldName":"total_tx_bps","displayName":"전체 TX 트래픽(bps)","searchIndex":"totaltxbps","type":"long","example":"2020","description":"전체 TX 트래픽"}, 
-
-      {"section":"data","fieldName":"total_tx_pps","displayName":"전체 TX 트래픽(pps)","searchIndex":"totaltxpps","type":"long","example":"220","description":"전체 TX 트래픽"}, 
-
-      {"section":"data","fieldName":"session","displayName":"세션","searchIndex":"session","type":"long","example":"24","description":"concurrent session 수"}, 
-
-      {"section":"data","fieldName":"vpn_rx_bps","displayName":"VPN RX 트래픽(Bps)","searchIndex":"vpnrxbps","type":"long","example":"1100","description":"VPN RX 트래픽"}, 
-
-      {"section":"data","fieldName":"vpn_rx_pps","displayName":"VPN RX 트래픽(pps)","searchIndex":"vpnrxpps","type":"long","example":"101","description":"VPN RX 트래픽"}, 
-
-      {"section":"data","fieldName":"vpn_tx_bps","displayName":"VPN TX 트래픽(Bps)","searchIndex":"vpntxbps","type":"long","example":"2100","description":"VPN TX 트래픽"}, 
-
-      {"section":"data","fieldName":"vpn_tx_pps","displayName":"VPN TX 트래픽(pps)","searchIndex":"vpntxpps","type":"long","example":"201","description":"VPN TX 트래픽"}, 
-
-      {"section":"data","fieldName":"vpn_tunnel","displayName":"VPN 터널","searchIndex":"vpntunnel","type":"long","example":"11","description":"현재 연결된 VPN 터널 개수"}, 
-
-      {"section":"data","fieldName":"fw_allow_bps","searchIndex":"fwallowbps","type":"string","example":"1001","description":"방화벽 허용 트래픽"}, 
-
-      {"section":"data","fieldName":"fw_allow_pps","searchIndex":"fwallowpps","type":"string","example":"101","description":"방화벽 허용 트래픽"}, 
-
-      {"section":"data","fieldName":"fw_deny_bps","searchIndex":"fwdenybps","type":"string","example":"2002","description":"방화벽 차단 트래픽"}, 
-
-      {"section":"data","fieldName":"fw_deny_pps","searchIndex":"fwdenypps","type":"string","example":"202","description":"방화벽 차단 트래픽"}, 
-
-      {"section":"data","fieldName":"device_model","displayName":"장비 모델","searchIndex":"devicemodel","type":"string","example":"UTM100","description":""}, 
-
-      {"section":"data","fieldName":"cpu_type","displayName":"CPU 종류","searchIndex":"cputype","type":"string","example":"Octeon*4","description":""}, 
-
-      {"section":"data","fieldName":"mem_size","displayName":"메모리 크기","searchIndex":"memsize","type":"string","example":"32G","description":"단위 환산된 전체 크기. 예) 500G, 12T (최대 10 Bytes)"}, 
-
-      {"section":"data","fieldName":"cf_size","displayName":"CF 크기","searchIndex":"cfsize","type":"string","example":"4G","description":"단위 환산된 전체 크기. 예) 500G, 12T (최대 10 Bytes)"}, 
-
-      {"section":"data","fieldName":"hdd_size","displayName":"디스크 크기","searchIndex":"hddsize","type":"string","example":"2T","description":"단위 환산된 전체 크기. 예) 500G, 12T (최대 10 Bytes)"}, 
-
-      {"section":"data","fieldName":"power_status","displayName":"전원 장치 상태","searchIndex":"powerstatus","type":"string","example":"0","description":"장비 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"nif_status","displayName":"인터페이스 상태","searchIndex":"nifstatus","type":"string","example":"0","description":"장비 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"ha_status","displayName":"HA 장비 상태","searchIndex":"hastatus","type":"string","example":"0","description":"장비 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"ha_nif_status","displayName":"HA 인터페이스 상태","searchIndex":"hanifstatus","type":"string","example":"0","description":"장비 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"line_status","displayName":"회선 상태","searchIndex":"linestatus","type":"string","example":"1","description":"서비스 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"vpn_status","displayName":"VPN 상태","searchIndex":"vpnstatus","type":"string","example":"0","description":"서비스 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"heartbeat_status","displayName":"Heartbeat 수신 상태","searchIndex":"heartbeatstatus","type":"string","example":"0","description":"서비스 장애 상태 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"cpu_status","displayName":"CPU 상태","searchIndex":"cpustatus","type":"string","example":"0","description":"임계치 초과 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"mem_status","displayName":"메모리 상태","searchIndex":"memstatus","type":"string","example":"0","description":"임계치 초과 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"disk_status","displayName":"디스크 상태","searchIndex":"diskstatus","type":"string","example":"0","description":"임계치 초과 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"session_status","displayName":"세션 상태","searchIndex":"sessionstatus","type":"string","example":"0","description":"임계치 초과 (0-정상, 1-이상)"}, 
-
-      {"section":"data","fieldName":"inst_code","displayName":"기관 코드","searchIndex":"instcode","type":"string","example":"INST_CODE","description":""}, 
-
-      {"section":"data","fieldName":"dr_name","searchIndex":"drname","type":"string","description":"maincenter 또는 DR 이름. (최대 16 bytes)"}, 
-
-      {"section":"data","fieldName":"dr_ip","searchIndex":"drip","type":"string","description":"DR IP 주소. 현재 터널의 remote gateway ip address. 최대 2개까지 입력되며 구분자로 ‘,’ 를 사용함"}, 
-
-      {"section":"data","fieldName":"vpn_total_tunnel","searchIndex":"vpntotaltunnel","type":"string","example":"0","description":"설정된 터널의 수"}, 
-
-      {"section":"data","fieldName":"subnethost_cnt","displayName":"IP/MAC 개수","searchIndex":"subnethostcnt","type":"long","example":"0","description":"IP/MAC으로 등록한 개수"}, 
-
-      {"section":"data","fieldName":"subnethost_iac_cnt","searchIndex":"subnethostiaccnt","type":"string","example":"0","description":"등록된 IP/MAC에서 IAC가 Enable된 개수"}, 
-
-      {"section":"data","fieldName":"serial_number","displayName":"장비 일련번호","searchIndex":"serialnumber","type":"string","example":"153201110006","description":"장비 일렬 번호 (32byte 문자열)"} 
-
-    ] 
-
-  }, 
 
   "mdsEvent": { 
 
@@ -13242,7 +10613,7 @@
 
     "sourcePageId": "856096809", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "event", 
 
@@ -13290,7 +10661,7 @@
 
     "sourcePageId": "856096914", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "sys_status", 
 
@@ -13362,7 +10733,7 @@
 
     "sourcePageId": "856096954", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "security", 
 
@@ -13438,7 +10809,7 @@
 
     "sourcePageId": "856096995", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "agent", 
 
@@ -13498,7 +10869,7 @@
 
     "sourcePageId": "856097039", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "agent", 
 
@@ -13552,7 +10923,7 @@
 
     "sourcePageId": "856097048", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "agent", 
 
@@ -13608,7 +10979,7 @@
 
     "sourcePageId": "856097058", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "security", 
 
@@ -13658,7 +11029,7 @@
 
     "sourcePageId": "856097071", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "response", 
 
@@ -13732,7 +11103,7 @@
 
     "sourcePageId": "856097412", 
 
-    "device": "MDS", 
+    "device": "ATP", 
 
     "type": "ips", 
 
@@ -13890,7 +11261,7 @@
 
     "sourcePageId": "856097482", 
 
-    "device": "TMS", 
+    "device": "SYSTEM", 
 
     "type": "status", 
 
@@ -13938,7 +11309,7 @@
 
     "sourcePageId": "856097488", 
 
-    "device": "TMS", 
+    "device": "SYSTEM", 
 
     "type": "-", 
 
@@ -13992,7 +11363,7 @@
 
     "sourcePageId": "856097491", 
 
-    "device": "TMS", 
+    "device": "SYSTEM", 
 
     "type": "detection", 
 
@@ -14052,7 +11423,7 @@
 
     "sourcePageId": "856097495", 
 
-    "device": "TMS", 
+    "device": "SYSTEM", 
 
     "type": "tmdetect", 
 

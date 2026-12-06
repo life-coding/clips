@@ -89,7 +89,7 @@ type Field struct {
 type Module struct {
 	Key    string // log-schema.json의 키. 예: "traffic_allow"
 	LogID  string // 원천의 logId. 숫자가 아닐 수 있다. 예: "event"
-	Device string // 원천의 device 문자열. 예: "XTG, NGFW C"
+	Device string // 원천의 device 문자열(장비 유형 name). 예: "NGFW"
 	Format Format
 	Fields []Field
 
@@ -102,7 +102,7 @@ type Module struct {
 	HasNumericID bool
 }
 
-// DeviceTypes는 device 문자열을 쉼표로 끊은 목록이다. 예: ["XTG", "NGFW C"].
+// DeviceTypes는 device 문자열을 쉼표로 끊은 목록이다. 예: ["NGFW"].
 func (m *Module) DeviceTypes() []string {
 	parts := strings.Split(m.Device, ",")
 	out := make([]string, 0, len(parts))
@@ -120,7 +120,7 @@ type Registry struct {
 	modules map[string]*Module
 }
 
-// PoCModules는 PoC 대상 10개 모듈의 키다 (docs/plan/tasks/A1.md).
+// PoCModules는 PoC 대상 7개 모듈의 키다 (docs/plan/tasks/A1.md, A8에서 TG 3개를 지웠다).
 //
 // 순서는 A1의 표와 같게 둔다. loggen의 기본 구성이 이 순서를 쓴다.
 var PoCModules = []string{
@@ -130,9 +130,6 @@ var PoCModules = []string{
 	"dpxIps",
 	"Attack_Start",
 	"Attack_End",
-	"tgFirewallAllow",
-	"tgFirewallBlock",
-	"tgIps",
 	"Aips_Event",
 }
 

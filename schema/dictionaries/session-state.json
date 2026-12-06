@@ -14,17 +14,6 @@
         "5": "packet_allowed",
         "6": "app_closed"
       }
-    },
-    "tg_fw_session": {
-      "source": "log-schema.json tgFirewallAllow.type(data).description: '1-Allow/2-Deny(not used)/3-Expire/4-Alive/5-AllowbyFW Policy'",
-      "key_type": "int64",
-      "values": {
-        "1": "packet_allowed",
-        "2": "packet_denied",
-        "3": "expired",
-        "4": "alive",
-        "5": "allowed_by_policy"
-      }
     }
   }
 }

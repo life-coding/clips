@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 2,
+  "schema_version": 3,
   "names": [
     {
       "name": "action",
@@ -187,17 +187,14 @@
       "name": "association_session_id",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "연관 세션 아이디 — ftp 같이 데이터 통신을 위한 세션을 열어 통신하는 프로토콜의 경우 연관 세션 아이디가 기록 됨",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "attack_id",
@@ -441,9 +438,7 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "Attack_End"
       ],
       "description": "Data field에 모인 log의 개수 (미사용)",
       "collation": "ci"
@@ -532,18 +527,6 @@
         "Aips_Event"
       ],
       "description": "CWE 정보 — trueYellow1.1.11",
-      "collation": "n/a"
-    },
-    {
-      "name": "data.count",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "개수 — 설정된 시간내의 축약된 갯수",
       "collation": "n/a"
     },
     {
@@ -853,32 +836,6 @@
       "collation": "n/a"
     },
     {
-      "name": "detect_desc",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "탐지 내용 — 프로토콜 이상 탐지 원인 문자열, (최대 영문 25자)",
-      "collation": "ci"
-    },
-    {
-      "name": "detect_info",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "탐지 정보 — 세션의 탐지 정보 확인을 위한 정보",
-      "collation": "ci"
-    },
-    {
       "name": "detect_information",
       "kind": "device",
       "types": [
@@ -945,17 +902,14 @@
       "name": "dev.direction",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "방향 — 국가 기반 정책 매칭 방향 (1: 정방향 / 2: 역방향 / 3: 양방향)",
-      "collation": "ci",
+      "collation": "n/a",
       "source_name": "direction"
     },
     {
@@ -993,8 +947,7 @@
         "string"
       ],
       "modules": [
-        "security_ips",
-        "tgIps"
+        "security_ips"
       ],
       "description": "서비스 — 서비스 이름 출력",
       "collation": "ci",
@@ -1112,19 +1065,6 @@
       "normalize": "upper_ascii"
     },
     {
-      "name": "dip_name",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "디바이스 객체 이름",
-      "collation": "ci"
-    },
-    {
       "name": "dipcc",
       "kind": "alias",
       "alias_of": "dst_country",
@@ -1169,19 +1109,6 @@
       "collation": "n/a"
     },
     {
-      "name": "dnat_cc",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "목적지 NAT 국가 — DNAT 국가",
-      "collation": "ci"
-    },
-    {
       "name": "dnat_ip",
       "kind": "alias",
       "alias_of": "nat_dst_ip",
@@ -1198,19 +1125,6 @@
         "int32"
       ],
       "collation": "n/a"
-    },
-    {
-      "name": "dnat_type",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "목적지 NAT 종류 — \"DNAT\" 고정",
-      "collation": "ci"
     },
     {
       "name": "dnatip",
@@ -1467,10 +1381,7 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End",
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps"
+        "Attack_End"
       ],
       "description": "0 : 암호화 안함, 0 이상 : 암호화 종류",
       "collation": "ci"
@@ -1553,30 +1464,6 @@
       "collation": "cs"
     },
     {
-      "name": "equip_code",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "장비 식별 코드 — 대상교육기관 NTM 식별코드",
-      "collation": "ci"
-    },
-    {
-      "name": "equip_iP",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "관리 장비 IP 주소 — 대상교육기관 NTM 관리 IP 주소",
-      "collation": "ci"
-    },
-    {
       "name": "eth_proto",
       "kind": "device",
       "types": [
@@ -1586,18 +1473,6 @@
         "dpxIps"
       ],
       "description": "Ethernet 유형 — Ethernet protocol",
-      "collation": "ci"
-    },
-    {
-      "name": "eth_protocol",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "Ethernet 유형",
       "collation": "ci"
     },
     {
@@ -1772,68 +1647,6 @@
       "collation": "ci"
     },
     {
-      "name": "fqdn_id",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "FQDN 아이디 — 도메인 주소 객체를 이용한 도메인 인지 정보",
-      "collation": "ci"
-    },
-    {
-      "name": "goup_id",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "시그니처 그룹 아이디 — IPS 그룹 ID ( ECSC : 10000007 )",
-      "collation": "ci"
-    },
-    {
-      "name": "group_name",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "규칙 그룹 — IPS 시그니처 그룹 이름 (24바이트의 영문 문자열)",
-      "collation": "ci"
-    },
-    {
-      "name": "header.count",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "Data field에 모인 log의 개수 (미사용)",
-      "collation": "ci"
-    },
-    {
-      "name": "header.type",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "우선 순위 — Priority : 6, 14, 30, 31",
-      "collation": "ci"
-    },
-    {
       "name": "header_size",
       "kind": "device",
       "types": [
@@ -1978,10 +1791,7 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End",
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps"
+        "Attack_End"
       ],
       "description": "장비 아이디 — 장비 ID",
       "collation": "ci"
@@ -2012,9 +1822,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "인바운드 SPI(VPN) — IPSec VPN 정책 이름",
       "collation": "ci"
@@ -2062,32 +1870,6 @@
       "types": [
         "string"
       ],
-      "collation": "ci"
-    },
-    {
-      "name": "inst_code",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps"
-      ],
-      "description": "코드",
-      "collation": "ci"
-    },
-    {
-      "name": "inst_name",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "기관 이름 — 대상교육기관 명",
       "collation": "ci"
     },
     {
@@ -2149,58 +1931,6 @@
       ],
       "description": "IP 버전 — IPv4 / IPv6IPv4:4, IPv6 : 6",
       "collation": "n/a"
-    },
-    {
-      "name": "ip_ver",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "IP 주소 버전 — IP 버전(4 또는 6)",
-      "collation": "ci"
-    },
-    {
-      "name": "ips_action",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "IPS 처리방법(3001:차단, 3002:시스템격리, 3003:허용, 3006:세션끊기, 3007:사용량 제한, 3008:DDoS차단, 3009:네트워크차단, 3010:서비스차단)",
-      "collation": "ci"
-    },
-    {
-      "name": "ips_pid",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "IPS 프로파일 ID",
-      "collation": "ci"
-    },
-    {
-      "name": "ips_sid",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "IPS 시그니처 ID",
-      "collation": "ci"
     },
     {
       "name": "ips_threat_id",
@@ -2266,17 +1996,13 @@
       "name": "log_id",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
-        "security_ips",
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps"
+        "security_ips"
       ],
       "description": "로그 ID — IPS 로그 ID (공유메모리에 저장된 PCAP 파일을 불러오기 위한 ID)",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "log_seq",
@@ -2439,8 +2165,7 @@
         "string"
       ],
       "modules": [
-        "dpxIps",
-        "tgIps"
+        "dpxIps"
       ],
       "description": "필터 이름 — 'DPX' 고정값 (Rakeen 인경우 'DDoS' 고정값)",
       "collation": "ci"
@@ -2473,17 +2198,14 @@
       "name": "nat_id",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "NAT 아이디 — NAT 정책 아이디",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "nat_src_ip",
@@ -2522,30 +2244,6 @@
       "collation": "ci"
     },
     {
-      "name": "network_direction",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "방향 — 네트워크 방향, ICIS, ICES, ECIS, ECES 중 하나의 문자열",
-      "collation": "ci"
-    },
-    {
-      "name": "network_id",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "Zone 아이디 — ZONE ID, 최대 16바이트의 영문/숫자 문자열",
-      "collation": "ci"
-    },
-    {
       "name": "nif",
       "kind": "device",
       "types": [
@@ -2567,22 +2265,9 @@
       "modules": [
         "security_ips",
         "dpxIps",
-        "tgIps",
         "Aips_Event"
       ],
       "description": "탐지 문자열 오프셋 — pcap_file_header로부터 탐지 문자열 위치 / 0-1518, 없을시 “”",
-      "collation": "ci"
-    },
-    {
-      "name": "offset_payload",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "오프셋 페이로드 — pcap header를 제외한 payload offset. payload만 전송하지 위한 용도임 (ECSC)",
       "collation": "ci"
     },
     {
@@ -2623,9 +2308,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "아웃바운드 SPI(VPN) — IPSec VPN 정책 이름",
       "collation": "ci"
@@ -2691,8 +2374,7 @@
         "int64"
       ],
       "modules": [
-        "security_ips",
-        "tgIps"
+        "security_ips"
       ],
       "description": "프레임 크기 — 탐지 패킷 프레임 크기",
       "collation": "n/a"
@@ -2701,15 +2383,13 @@
       "name": "packet_ownership",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
-        "security_ips",
-        "tgIps"
+        "security_ips"
       ],
       "description": "탐지 주체 — 패킷 탐지 플로우 기준값 / KERNEL 의 패킷 플로우에서 처리되어 탐지된 패킷(기본) : 0, SSL Proxy 에서 처리되어 탐지된 패킷 : 1",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "parent_ruleid",
@@ -2732,8 +2412,7 @@
       ],
       "modules": [
         "security_ips",
-        "dpxIps",
-        "tgIps"
+        "dpxIps"
       ],
       "description": "탐지패턴 길이 — 탐지 패턴의 길이. 시작점으로부터의 하이라이트 표기 종료점 / 0-1518, 없을시 “”",
       "collation": "ci"
@@ -2759,36 +2438,9 @@
       "modules": [
         "security_ips",
         "dpxIps",
-        "tgIps",
         "Aips_Event"
       ],
       "description": "패킷 데이터 — rawdata pcap 파일 base64 인코딩",
-      "collation": "ci"
-    },
-    {
-      "name": "peer_rcvd_data",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "피어 장비에서 받은 데이터 양(byte)",
-      "collation": "ci"
-    },
-    {
-      "name": "peer_rcvd_pkt",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "피어 장비에서 받은 데이터 패킷 수(packet)",
       "collation": "ci"
     },
     {
@@ -2816,32 +2468,6 @@
       ],
       "description": "Peer 수신 패킷 갯수",
       "collation": "n/a"
-    },
-    {
-      "name": "peer_sent_data",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "피어 장비에서 보낸 데이터 양(byte)",
-      "collation": "ci"
-    },
-    {
-      "name": "peer_sent_pkt",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "피어 장비에서 보낸 데이터 패킷 수(packet)",
-      "collation": "ci"
     },
     {
       "name": "peer_tx_bytes",
@@ -2918,17 +2544,14 @@
       "name": "pol_reverse",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "역방향 정책",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "policy",
@@ -3002,17 +2625,15 @@
       "name": "profile_id",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips",
-        "tgIps"
+        "security_ips"
       ],
       "description": "프로파일 아이디 — 프로파일 아이디 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "profile_name",
@@ -3022,9 +2643,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "프로파일 이름 — 프로파일 이름 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
       "collation": "ci"
@@ -3058,32 +2677,6 @@
         "traffic_allow"
       ],
       "description": "프록시 세션 타입 — 0: 프록시 세션 아님1: 클라이언트 세션2: 서버 세션",
-      "collation": "n/a"
-    },
-    {
-      "name": "public_dip",
-      "kind": "device",
-      "types": [
-        "ip"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "목적지 공인 IP",
-      "collation": "n/a"
-    },
-    {
-      "name": "public_sip",
-      "kind": "device",
-      "types": [
-        "ip"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "출발지 공인 IP",
       "collation": "n/a"
     },
     {
@@ -3151,10 +2744,7 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips",
-        "dpxIps",
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps"
+        "dpxIps"
       ],
       "description": "차단 기능 — 탐지 category",
       "collation": "ci"
@@ -3226,18 +2816,6 @@
       "collation": "ci"
     },
     {
-      "name": "ruleId",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "정책/규칙 아이디 — Rule ID",
-      "collation": "ci"
-    },
-    {
       "name": "rule_id",
       "kind": "alias",
       "alias_of": "rule",
@@ -3277,18 +2855,6 @@
         "security_ips"
       ],
       "description": "NIF — RX 인터페이스 정보",
-      "collation": "ci"
-    },
-    {
-      "name": "rx_nif",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "RX 인터페이스 — 기존 nif 필드 이름 변경. RX 인터페이스 이름, ethXX, brXX의 문자열",
       "collation": "ci"
     },
     {
@@ -3332,19 +2898,6 @@
         "int64"
       ],
       "collation": "n/a"
-    },
-    {
-      "name": "s_mac",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "출발지 Mac — 출발지 mac address",
-      "collation": "ci"
     },
     {
       "name": "scateid",
@@ -3451,19 +3004,6 @@
       "collation": "n/a"
     },
     {
-      "name": "session_date",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "세션 날짜 — 세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)",
-      "collation": "ci"
-    },
-    {
       "name": "session_dir",
       "kind": "device",
       "types": [
@@ -3494,19 +3034,6 @@
         "traffic"
       ],
       "description": "로그를 남긴 시점의 세션 상태. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/session-state.json)",
-      "collation": "ci"
-    },
-    {
-      "name": "session_time",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "세션 시간 — 세션 생성 날짜, 시간 (`YYYYMMDD`hh:mm:ss`)",
       "collation": "ci"
     },
     {
@@ -3569,9 +3096,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "규칙 이름 — 규칙 이름 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
       "collation": "ci"
@@ -3651,23 +3176,9 @@
         "string"
       ],
       "modules": [
-        "dpxIps",
-        "tgIps"
+        "dpxIps"
       ],
       "description": "MAC 주소 — 출발지 MAC 주소",
-      "collation": "ci"
-    },
-    {
-      "name": "snat_cc",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgFirewallAllow",
-        "tgFirewallBlock"
-      ],
-      "description": "출발지 NAT 국가 — SNAT 국가",
       "collation": "ci"
     },
     {
@@ -4141,9 +3652,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "종료 원인 — TCP 종료 원인",
       "collation": "ci"
@@ -4199,18 +3708,15 @@
       "name": "sub_reason",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "security_ips"
       ],
-      "description": "차단 이유 — 로그 발생 주체 (보안 모듈)",
-      "collation": "ci"
+      "description": "차단 이유",
+      "collation": "n/a"
     },
     {
       "name": "summary_type",
@@ -4354,9 +3860,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "traffic_deny"
       ],
       "description": "TCP 상태 — TCP 연결, 종료 상태 정보",
       "collation": "ci"
@@ -4588,18 +4092,6 @@
       "collation": "ci"
     },
     {
-      "name": "tx_nif",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "tgIps"
-      ],
-      "description": "TX 인터페이스 — TX 인터페이스 이름, ethXX, brXX의 문자열",
-      "collation": "ci"
-    },
-    {
       "name": "tx_pkts",
       "kind": "category",
       "types": [
@@ -4638,8 +4130,7 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End",
-        "tgIps"
+        "Attack_End"
       ],
       "description": "우선 순위 — 로그 Type",
       "collation": "ci"
@@ -4797,9 +4288,6 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End",
-        "tgFirewallAllow",
-        "tgFirewallBlock",
-        "tgIps",
         "Aips_Event"
       ],
       "description": "제품 버전 — Log Format version (현재 3 고정)",
@@ -4833,18 +4321,15 @@
       "name": "vlan_id",
       "kind": "device",
       "types": [
-        "int64",
-        "string"
+        "int64"
       ],
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "security_ips"
       ],
       "description": "VLAN 아이디",
-      "collation": "ci"
+      "collation": "n/a"
     },
     {
       "name": "vlanid",
@@ -4853,8 +4338,7 @@
         "string"
       ],
       "modules": [
-        "dpxIps",
-        "tgIps"
+        "dpxIps"
       ],
       "description": "VLAN 아이디 — VLAN tag",
       "collation": "ci"
@@ -4868,11 +4352,9 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips",
-        "tgFirewallAllow",
-        "tgFirewallBlock"
+        "security_ips"
       ],
-      "description": "가상 시스템 — 가상 시스템 이름",
+      "description": "가상 시스템",
       "collation": "ci"
     },
     {

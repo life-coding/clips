@@ -144,7 +144,7 @@ func freePort(t *testing.T, network string) int {
 }
 
 func specJSON(protocol string, port int, extra string) string {
-	s := fmt.Sprintf(`{"protocol": %q, "bind": "127.0.0.1", "port": %d, "device_type": "DPX"`, protocol, port)
+	s := fmt.Sprintf(`{"protocol": %q, "bind": "127.0.0.1", "port": %d, "device_type": "DDOS"`, protocol, port)
 	if extra != "" {
 		s += ", " + extra
 	}
@@ -155,11 +155,11 @@ func specJSON(protocol string, port int, extra string) string {
 // 같은 요청을 다시 보내면 다시 열린다(실패·중지가 흔적을 남기지 않는다).
 func TestListenerAPILifecycle(t *testing.T) {
 	a := startApp(t, nil, "")
-	if got := a.listIDs(); strings.Join(got, ",") != "xtg-udp,dpx-tcp,aips-http" {
+	if got := a.listIDs(); strings.Join(got, ",") != "ngfw-udp,ddos-tcp,ips-http" {
 		t.Fatalf("설정 파일 리스너 목록 %v", got)
 	}
-	cfgL := a.api(http.MethodGet, "/internal/listeners/dpx-tcp", "", nil).listener(t)
-	if cfgL.DeviceType != "DPX" || cfgL.Status != "listening" || cfgL.Port == 0 || cfgL.Name != "dpx-tcp" {
+	cfgL := a.api(http.MethodGet, "/internal/listeners/ddos-tcp", "", nil).listener(t)
+	if cfgL.DeviceType != "DDOS" || cfgL.Status != "listening" || cfgL.Port == 0 || cfgL.Name != "ddos-tcp" {
 		t.Errorf("설정 파일 리스너 %+v", cfgL)
 	}
 
@@ -175,7 +175,7 @@ func TestListenerAPILifecycle(t *testing.T) {
 	l := r.listener(t)
 	wantID := "tcp-" + strconv.Itoa(port)
 	if l.ID != wantID || l.Status != "listening" || l.Port != port || l.Bind != "127.0.0.1" ||
-		l.DeviceType != "DPX" || l.Name != "dpx 추가" || !l.Enabled || l.Since == "" || l.Counters.ID != wantID {
+		l.DeviceType != "DDOS" || l.Name != "dpx 추가" || !l.Enabled || l.Since == "" || l.Counters.ID != wantID {
 		t.Errorf("응답 %+v", l)
 	}
 	if loc := r.header.Get("Location"); loc != "/internal/listeners/"+wantID {
@@ -245,10 +245,10 @@ func TestListenerAPILifecycle(t *testing.T) {
 		t.Fatalf("다시 추가 %d: %s", r.status, r.body)
 	}
 	// 설정 파일 리스너도 닫을 수 있다.
-	if d := a.api(http.MethodDelete, "/internal/listeners/xtg-udp", "", nil); d.status != http.StatusNoContent {
+	if d := a.api(http.MethodDelete, "/internal/listeners/ngfw-udp", "", nil); d.status != http.StatusNoContent {
 		t.Errorf("설정 파일 리스너 중지 %d", d.status)
 	}
-	if got := a.listIDs(); strings.Join(got, ",") != "dpx-tcp,aips-http,"+wantID {
+	if got := a.listIDs(); strings.Join(got, ",") != "ddos-tcp,ips-http,"+wantID {
 		t.Errorf("목록 %v", got)
 	}
 
@@ -267,8 +267,8 @@ const (
 	wantInUse    = "urn:problem:data.ops.listener-port-in-use"
 )
 
-// xtgSpec은 bind 127.0.0.1 본문이다(E2 테스트의 spec(...)와 같은 모양). device_type은 extra로 준다.
-func xtgSpec(protocol string, port int, extra string) string {
+// ngfwSpec은 bind 127.0.0.1 본문이다(E2 테스트의 spec(...)와 같은 모양). device_type은 extra로 준다.
+func ngfwSpec(protocol string, port int, extra string) string {
 	s := fmt.Sprintf(`{"protocol": %q, "bind": "127.0.0.1", "port": %d`, protocol, port)
 	if extra != "" {
 		s += ", " + extra
@@ -297,29 +297,29 @@ func TestListenerAPIRejects422(t *testing.T) {
 	a := startApp(t, map[string]string{"data.ingest.listeners.max": "4"}, "")
 	port := freePort(t, "udp")
 	for _, body := range []string{
-		xtgSpec("udp", 514, `"device_type": "XTG"`), // 특권 포트
-		xtgSpec("udp", 1023, `"device_type": "XTG"`),
-		fmt.Sprintf(`{"protocol": "udp", "bind": "localhost", "port": %d, "device_type": "XTG"}`, port), // 호스트 이름
-		fmt.Sprintf(`{"protocol": "udp", "bind": "192.0.2.1", "port": %d, "device_type": "XTG"}`, port), // 이 호스트에 없는 주소
-		fmt.Sprintf(`{"protocol": "udp", "bind": "[::1]", "port": %d, "device_type": "XTG"}`, port),     // 괄호 친 IPv6는 IP 리터럴이 아니다
-		xtgSpec("tls", port, `"device_type": "XTG"`),                                                    // TLS 미구현
-		xtgSpec("udp", port, `"device_type": "XTG", "tls_profile": "default"`),                          // 모르는 tls_profile
-		xtgSpec("udp", port, ""),                                                      // device_type 없음
-		xtgSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`),                       // 사전에 없는 장비 종류
-		xtgSpec("udp", port, `"device_type": "XTG", "format_version": "9.9-nope"`),    // 맞는 파서 없음
-		xtgSpec("udp", port, `"device_type": "XTG", "recv_buffer_bytes": 2147483647`), // 상한 1 GiB
+		ngfwSpec("udp", 514, `"device_type": "NGFW"`), // 특권 포트
+		ngfwSpec("udp", 1023, `"device_type": "NGFW"`),
+		fmt.Sprintf(`{"protocol": "udp", "bind": "localhost", "port": %d, "device_type": "NGFW"}`, port), // 호스트 이름
+		fmt.Sprintf(`{"protocol": "udp", "bind": "192.0.2.1", "port": %d, "device_type": "NGFW"}`, port), // 이 호스트에 없는 주소
+		fmt.Sprintf(`{"protocol": "udp", "bind": "[::1]", "port": %d, "device_type": "NGFW"}`, port),     // 괄호 친 IPv6는 IP 리터럴이 아니다
+		ngfwSpec("tls", port, `"device_type": "NGFW"`),                                                    // TLS 미구현
+		ngfwSpec("udp", port, `"device_type": "NGFW", "tls_profile": "default"`),                          // 모르는 tls_profile
+		ngfwSpec("udp", port, ""),                                                      // device_type 없음
+		ngfwSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`),                       // 사전에 없는 장비 종류
+		ngfwSpec("udp", port, `"device_type": "NGFW", "format_version": "9.9-nope"`),    // 맞는 파서 없음
+		ngfwSpec("udp", port, `"device_type": "NGFW", "recv_buffer_bytes": 2147483647`), // 상한 1 GiB
 	} {
 		a.expectProblem(t, body, http.StatusUnprocessableEntity, wantRejected)
 	}
 	// 상한 4 = 설정 파일 3 + API 1.
-	if r := a.api(http.MethodPost, "/internal/listeners", xtgSpec("udp", port, `"device_type": "XTG"`), nil); r.status != http.StatusCreated {
+	if r := a.api(http.MethodPost, "/internal/listeners", ngfwSpec("udp", port, `"device_type": "NGFW"`), nil); r.status != http.StatusCreated {
 		t.Fatalf("넷째 %d: %s", r.status, r.body)
 	}
-	a.expectProblem(t, xtgSpec("tcp", freePort(t, "tcp"), `"device_type": "DPX"`), http.StatusUnprocessableEntity, wantRejected)
+	a.expectProblem(t, ngfwSpec("tcp", freePort(t, "tcp"), `"device_type": "DDOS"`), http.StatusUnprocessableEntity, wantRejected)
 	// 중복(409)이 상한(422)보다 먼저다: 상한에 닿아 있어도 이미 있는 포트는 409다.
-	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "XTG"`), http.StatusConflict, wantInUse)
+	a.expectProblem(t, ngfwSpec("udp", port, `"device_type": "NGFW"`), http.StatusConflict, wantInUse)
 	// 값(422)이 중복(409)보다 먼저다.
-	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`), http.StatusUnprocessableEntity, wantRejected)
+	a.expectProblem(t, ngfwSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`), http.StatusUnprocessableEntity, wantRejected)
 	if got := a.listIDs(); len(got) != 4 {
 		t.Errorf("목록 %v", got)
 	}
@@ -332,43 +332,43 @@ func TestListenerAPIRejects400(t *testing.T) {
 	for _, body := range []string{
 		"not json",
 		"[]",
-		fmt.Sprintf(`{"port": %d, "device_type": "XTG"}`, port), // protocol 없음
-		`{"protocol": "udp", "device_type": "XTG"}`,             // port 없음
-		fmt.Sprintf(`{"protocol": "sctp", "port": %d, "device_type": "XTG"}`, port),
-		xtgSpec("udp", 0, `"device_type": "XTG"`),
-		xtgSpec("udp", 65536, `"device_type": "XTG"`),
-		xtgSpec("udp", port, `"device_type": "XTG", "port2": 1`),          // 모르는 칸
-		xtgSpec("udp", port, `"device_type": "XTG", "id": "mine"`),        // id는 ingest가 정한다
-		xtgSpec("udp", port, `"device_type": "XTG", "process": "ingest"`), // server가 채우는 칸
-		fmt.Sprintf(`{"protocol": "udp", "port": "%d", "device_type": "XTG"}`, port),
-		`{"protocol": "udp", "port": 5514.5, "device_type": "XTG"}`,
-		`{"protocol": "udp", "port": 1e999999999, "device_type": "XTG"}`,
-		xtgSpec("udp", port, `"device_type": "XTG", "name": "`+strings.Repeat("n", 65)+`"`),
-		xtgSpec("udp", port, `"device_type": "XTG", "recv_buffer_bytes": -1`),
-		xtgSpec("udp", port, `"device_type": "XTG", "enabled": "yes"`),
-		xtgSpec("udp", port, `"device_type": "XTG", "enabled": false`), // 리스너 API는 열린 리스너만 만든다
-		xtgSpec("udp", port, `"device_type": null`),                    // 칸 없음(422)과 다르다
-		xtgSpec("udp", port, `"device_type": 7`),
-		xtgSpec("udp", port, `"device_type": "XTG;rm"`), // pattern 밖
-		xtgSpec("udp", port, `"device_type": "`+strings.Repeat("X", 65)+`"`),
-		xtgSpec("udp", port, `"device_type": "XTG", "format_version": "`+strings.Repeat("1", 33)+`"`),
+		fmt.Sprintf(`{"port": %d, "device_type": "NGFW"}`, port), // protocol 없음
+		`{"protocol": "udp", "device_type": "NGFW"}`,             // port 없음
+		fmt.Sprintf(`{"protocol": "sctp", "port": %d, "device_type": "NGFW"}`, port),
+		ngfwSpec("udp", 0, `"device_type": "NGFW"`),
+		ngfwSpec("udp", 65536, `"device_type": "NGFW"`),
+		ngfwSpec("udp", port, `"device_type": "NGFW", "port2": 1`),          // 모르는 칸
+		ngfwSpec("udp", port, `"device_type": "NGFW", "id": "mine"`),        // id는 ingest가 정한다
+		ngfwSpec("udp", port, `"device_type": "NGFW", "process": "ingest"`), // server가 채우는 칸
+		fmt.Sprintf(`{"protocol": "udp", "port": "%d", "device_type": "NGFW"}`, port),
+		`{"protocol": "udp", "port": 5514.5, "device_type": "NGFW"}`,
+		`{"protocol": "udp", "port": 1e999999999, "device_type": "NGFW"}`,
+		ngfwSpec("udp", port, `"device_type": "NGFW", "name": "`+strings.Repeat("n", 65)+`"`),
+		ngfwSpec("udp", port, `"device_type": "NGFW", "recv_buffer_bytes": -1`),
+		ngfwSpec("udp", port, `"device_type": "NGFW", "enabled": "yes"`),
+		ngfwSpec("udp", port, `"device_type": "NGFW", "enabled": false`), // 리스너 API는 열린 리스너만 만든다
+		ngfwSpec("udp", port, `"device_type": null`),                    // 칸 없음(422)과 다르다
+		ngfwSpec("udp", port, `"device_type": 7`),
+		ngfwSpec("udp", port, `"device_type": "NGFW;rm"`), // pattern 밖
+		ngfwSpec("udp", port, `"device_type": "`+strings.Repeat("X", 65)+`"`),
+		ngfwSpec("udp", port, `"device_type": "NGFW", "format_version": "`+strings.Repeat("1", 33)+`"`),
 		// Go 쪽에서 더 본다.
 		"",
-		xtgSpec("udp", port, `"device_type": "XTG"`) + `{}`, // JSON 값이 둘
-		fmt.Sprintf(`{"protocol": "udp", "bind": "%s", "port": %d, "device_type": "XTG"}`, strings.Repeat("1", 65), port),
+		ngfwSpec("udp", port, `"device_type": "NGFW"`) + `{}`, // JSON 값이 둘
+		fmt.Sprintf(`{"protocol": "udp", "bind": "%s", "port": %d, "device_type": "NGFW"}`, strings.Repeat("1", 65), port),
 	} {
 		a.expectProblem(t, body, http.StatusBadRequest, wantBad)
 	}
-	r := a.api(http.MethodPost, "/internal/listeners", xtgSpec("udp", port, `"device_type": "XTG"`), map[string]string{"Content-Type": "text/plain"})
+	r := a.api(http.MethodPost, "/internal/listeners", ngfwSpec("udp", port, `"device_type": "NGFW"`), map[string]string{"Content-Type": "text/plain"})
 	if r.status != http.StatusBadRequest {
 		t.Errorf("Content-Type text/plain %d", r.status)
 	}
 	// format_version null은 생략과 같다(파서가 하나면 그것). 응답에는 device_type을 늘 담는다.
-	ok := a.api(http.MethodPost, "/internal/listeners", xtgSpec("udp", port, `"device_type": "XTG", "format_version": null`), nil)
+	ok := a.api(http.MethodPost, "/internal/listeners", ngfwSpec("udp", port, `"device_type": "NGFW", "format_version": null`), nil)
 	if ok.status != http.StatusCreated {
 		t.Fatalf("format_version null %d: %s", ok.status, ok.body)
 	}
-	if l := ok.listener(t); l.DeviceType != "XTG" || l.FormatVersion != nil {
+	if l := ok.listener(t); l.DeviceType != "NGFW" || l.FormatVersion != nil {
 		t.Errorf("응답 %+v", l)
 	}
 	if got := a.listIDs(); len(got) != 4 {
@@ -382,10 +382,10 @@ func TestListenerAPIConflicts(t *testing.T) {
 	cfgPort := freePort(t, "udp")
 	// 설정 파일 리스너가 다른 포트에서 id "udp-<cfgPort>"를 쓴다.
 	a := startAppFull(t, fmt.Sprintf(`
-		{"id": "xtg-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "XTG"},
-		{"id": "dpx-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DPX"},
-		{"id": "udp-%d", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "XTG"}`, cfgPort), nil, "")
-	dpxTCPPort := a.Addr("dpx-tcp").(*net.TCPAddr).Port
+		{"id": "ngfw-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "NGFW"},
+		{"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DDOS"},
+		{"id": "udp-%d", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "NGFW"}`, cfgPort), nil, "")
+	dpxTCPPort := a.Addr("ddos-tcp").(*net.TCPAddr).Port
 	port := freePort(t, "tcp")
 
 	hdr := map[string]string{"X-Request-Id": "req-409"}
@@ -397,13 +397,13 @@ func TestListenerAPIConflicts(t *testing.T) {
 		t.Errorf("중복 %d: %s", dup.status, dup.body)
 	}
 	// bind가 달라도 같은 protocol·port면 409다.
-	a.expectProblem(t, fmt.Sprintf(`{"protocol": "tcp", "port": %d, "device_type": "DPX"}`, port), http.StatusConflict, wantInUse)
+	a.expectProblem(t, fmt.Sprintf(`{"protocol": "tcp", "port": %d, "device_type": "DDOS"}`, port), http.StatusConflict, wantInUse)
 	// 설정 파일 리스너와 같은 protocol·port.
 	a.expectProblem(t, specJSON("tcp", dpxTCPPort, ""), http.StatusConflict, wantInUse)
 	// tcp와 http는 같은 TCP 포트를 나눌 수 없다(OS가 거절).
 	a.expectProblem(t, specJSON("http", dpxTCPPort, ""), http.StatusConflict, wantInUse)
 	// id가 설정 파일 리스너의 id(udp-<cfgPort>)와 겹친다.
-	a.expectProblem(t, xtgSpec("udp", cfgPort, `"device_type": "XTG"`), http.StatusConflict, wantInUse)
+	a.expectProblem(t, ngfwSpec("udp", cfgPort, `"device_type": "NGFW"`), http.StatusConflict, wantInUse)
 	// 이 프로세스 밖에서 잡은 포트: OS "주소 사용 중".
 	held, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -413,7 +413,7 @@ func TestListenerAPIConflicts(t *testing.T) {
 	a.expectProblem(t, specJSON("tcp", held.Addr().(*net.TCPAddr).Port, ""), http.StatusConflict, wantInUse)
 
 	// 같은 번호라도 protocol이 다르면 다른 소켓이다.
-	if r := a.api(http.MethodPost, "/internal/listeners", xtgSpec("udp", port, `"device_type": "XTG"`), nil); r.status != http.StatusCreated {
+	if r := a.api(http.MethodPost, "/internal/listeners", ngfwSpec("udp", port, `"device_type": "NGFW"`), nil); r.status != http.StatusCreated {
 		t.Errorf("TCP와 같은 번호의 UDP %d: %s", r.status, r.body)
 	}
 	if got := a.listIDs(); len(got) != 5 {
@@ -427,7 +427,7 @@ func TestListenerAPIRouting(t *testing.T) {
 	if r := a.api(http.MethodPut, "/internal/listeners", "{}", nil); r.status != 405 || r.header.Get("Allow") == "" {
 		t.Errorf("PUT %d", r.status)
 	}
-	if r := a.api(http.MethodPost, "/internal/listeners/dpx-tcp", "", nil); r.status != 405 {
+	if r := a.api(http.MethodPost, "/internal/listeners/ddos-tcp", "", nil); r.status != 405 {
 		t.Errorf("단건 POST %d", r.status)
 	}
 	if r := a.api(http.MethodGet, "/internal/listenersX", "", nil); r.status != 404 {
@@ -456,7 +456,7 @@ func TestListenerAPINotOnNonLoopback(t *testing.T) {
 		{http.MethodGet, "/internal/listeners"},
 		{http.MethodPost, "/internal/listeners"},
 	} {
-		req, err := http.NewRequest(c.method, base+c.path, strings.NewReader(xtgSpec("udp", freePort(t, "udp"), `"device_type": "XTG"`)))
+		req, err := http.NewRequest(c.method, base+c.path, strings.NewReader(ngfwSpec("udp", freePort(t, "udp"), `"device_type": "NGFW"`)))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -543,7 +543,7 @@ func TestListenerAPILimitAndSerial(t *testing.T) {
 		t.Errorf("상한 초과 %d: %s", r.status, r.body)
 	}
 	// 하나 닫으면 다시 열 수 있다.
-	if d := a.api(http.MethodDelete, "/internal/listeners/dpx-tcp", "", nil); d.status != 204 {
+	if d := a.api(http.MethodDelete, "/internal/listeners/ddos-tcp", "", nil); d.status != 204 {
 		t.Fatal(d.status)
 	}
 	if r := a.api(http.MethodPost, "/internal/listeners", specJSON("tcp", freePort(t, "tcp"), ""), nil); r.status != 201 {
@@ -576,9 +576,9 @@ func TestListenerAPIWhileStopping(t *testing.T) {
 		t.Fatal(err)
 	}
 	port := freePort(t, "udp")
-	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "XTG"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
-	a.expectProblem(t, xtgSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
-	a.expectProblem(t, xtgSpec("udp", 0, `"device_type": "XTG"`), http.StatusBadRequest, wantBad)
+	a.expectProblem(t, ngfwSpec("udp", port, `"device_type": "NGFW"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
+	a.expectProblem(t, ngfwSpec("udp", port, `"device_type": "NO_SUCH_DEVICE"`), http.StatusServiceUnavailable, "urn:problem:common.service-unavailable")
+	a.expectProblem(t, ngfwSpec("udp", 0, `"device_type": "NGFW"`), http.StatusBadRequest, wantBad)
 	if got := a.listIDs(); len(got) != 0 {
 		t.Errorf("종료 중 목록 %v", got)
 	}

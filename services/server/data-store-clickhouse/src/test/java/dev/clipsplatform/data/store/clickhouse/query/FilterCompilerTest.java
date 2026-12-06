@@ -99,12 +99,13 @@ class FilterCompilerTest {
 
     @Test
     void deviceFieldWithTwoTypesLooksInEachTypedMap() throws Exception {
-        // reason은 traffic 모듈에 따라 숫자이기도 문자열이기도 하다(H2 남은 문제 3). 숫자 리터럴은 숫자 Map만 본다.
-        Compiled c = compile("log_traffic",
+        // reason은 threat 모듈에 따라 숫자이기도 문자열이기도 하다(H2 남은 문제 3). A8에서 TG traffic 모듈이
+        // 빠져 traffic의 reason은 한 타입이 됐으므로 threat로 본다. 숫자 리터럴은 숫자 Map만 본다.
+        Compiled c = compile("log_threat",
                 "{\"op\":\"eq\",\"field\":\"reason\",\"value\":{\"type\":\"int64\",\"value\":5}}");
         assertEquals("(ifNull(mapContains(`dev_i64`, {p2:String}) AND `dev_i64`[{p0:String}] = {p1:Int64}, 0))",
                 c.sql());
-        Compiled exists = compile("log_traffic", "{\"op\":\"exists\",\"field\":\"reason\"}");
+        Compiled exists = compile("log_threat", "{\"op\":\"exists\",\"field\":\"reason\"}");
         assertEquals(2, exists.sql().split(" OR ").length, exists.sql());
     }
 

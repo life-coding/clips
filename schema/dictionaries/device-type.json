@@ -1,21 +1,25 @@
 {
-  "$comment": "장비 종류 코드 사전 (미결정 J4). JournalRecord.device_type(uint32)에 들어가는 값이다. 코드는 재사용·변경하지 않고 끝에만 추가한다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto). 코드 목록은 log-schema.json의 device 값에서 뽑았다 — 'XTG, NGFW C'처럼 한 칸에 두 제품이 적힌 경우 제품마다 코드를 따로 준다.",
-  "version": 3,
+  "$comment": "장비 종류 코드 사전 (미결정 J4, A8). JournalRecord.device_type(uint32)에 들어가는 값이다. 장비 유형은 한 단계(제품 계층 없음)이고 이름은 제품명이 아니라 장비 종류다(사용자 결정 2026-12-06, ADR-0008). 코드는 재사용·변경하지 않고 끝에만 추가한다 — 지운 코드는 retired_codes에 영원히 남긴다. 생성기가 '1부터 가장 큰 코드까지 모든 코드가 device_types 또는 retired_codes에 정확히 한 번 있다'를 검사하므로, 폐기 기록을 지우거나 폐기 코드를 다시 쓰면 빌드가 실패한다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto). 내장 코드는 1~999, 사용자 정의는 1000부터다(spec/openapi/data-query.yaml DeviceTypeDefinition, 초안).",
+  "version": 4,
   "device_types": [
-    { "code": 1, "name": "XTG", "display_name": "XTG / NGFW", "vendor_name": "AhnLab", "product_name": "XTG", "source_device_label": "XTG, NGFW C", "sort_order": 10 },
-    { "code": 2, "name": "NGFW_C", "display_name": "NGFW C", "vendor_name": "AhnLab", "product_name": "NGFW C", "source_device_label": "XTG, NGFW C", "sort_order": 20 },
-    { "code": 3, "name": "TG", "display_name": "TrusGuard", "vendor_name": "AhnLab", "product_name": "TrusGuard", "source_device_label": "TG", "sort_order": 30 },
-    { "code": 4, "name": "DPX", "display_name": "DPX", "vendor_name": "AhnLab", "product_name": "DPX", "source_device_label": "DPX", "sort_order": 40 },
-    { "code": 5, "name": "AIPS", "display_name": "AIPS", "vendor_name": "AhnLab", "product_name": "AIPS", "source_device_label": "AIPS, IPS", "sort_order": 50 },
-    { "code": 6, "name": "IPS", "display_name": "IPS", "vendor_name": "AhnLab", "product_name": "IPS", "source_device_label": "AIPS, IPS", "sort_order": 60 },
-    { "code": 7, "name": "TMS", "display_name": "TMS", "vendor_name": "AhnLab", "product_name": "TMS", "source_device_label": "TMS", "sort_order": 70 },
-    { "code": 8, "name": "MDS", "display_name": "MDS", "vendor_name": "AhnLab", "product_name": "MDS", "source_device_label": "MDS", "sort_order": 80 },
-    { "code": 9, "name": "EPP", "display_name": "EPP", "vendor_name": "AhnLab", "product_name": "EPP", "source_device_label": "EPP", "sort_order": 90 }
+    { "code": 1, "name": "NGFW", "display_name": "방화벽", "vendor_name": "AhnLab", "product_name": "XTG", "sort_order": 10 },
+    { "code": 4, "name": "DDOS", "display_name": "DDoS 방어", "vendor_name": "AhnLab", "product_name": "DPX", "sort_order": 30 },
+    { "code": 5, "name": "IPS", "display_name": "침입방지", "vendor_name": "AhnLab", "product_name": "AIPS", "sort_order": 20 },
+    { "code": 7, "name": "SYSTEM", "display_name": "시스템", "sort_order": 60 },
+    { "code": 8, "name": "ATP", "display_name": "지능형 위협 대응", "vendor_name": "AhnLab", "product_name": "MDS", "sort_order": 40 },
+    { "code": 9, "name": "EPP", "display_name": "엔드포인트 보호", "vendor_name": "AhnLab", "product_name": "EPP", "sort_order": 50 }
+  ],
+  "retired_codes": [
+    { "code": 2, "name": "NGFW_C", "retired_in_version": 4, "reason": "지원하지 않는 옛 장비(NGFW C). 사용자 결정 2026-12-06" },
+    { "code": 3, "name": "TG", "retired_in_version": 4, "reason": "지원하지 않는 옛 장비(TrusGuard). 로그 정의 29개 모듈도 함께 지웠다(module-id 대장에 retired로 남는다). 사용자 결정 2026-12-06" },
+    { "code": 6, "name": "IPS", "retired_in_version": 4, "reason": "지원하지 않는 옛 장비(옛 IPS 제품). 이름 IPS는 코드 5(AIPS)가 이어받았다 — 코드 6으로 저장된 지난 레코드는 사전에 없는 코드로 보인다. 사용자 결정 2026-12-06" }
   ],
   "notes": [
+    "코드 이력(A8, version 4): 1 XTG → NGFW, 4 DPX → DDOS, 5 AIPS → IPS, 7 TMS → SYSTEM, 8 MDS → ATP, 9 EPP 그대로. 코드가 그대로라 저장된 레코드는 그대로 읽힌다.",
     "sort_order는 화면(장비 유형 칩·범위 트리)의 정렬 순서다(작을수록 앞, docs/ui/search.md §4.2 G6). 10 간격으로 두어 사이에 끼워 넣을 수 있게 한다. 코드와 달리 바꿔도 된다 — 저장된 값에 영향이 없다.",
     "장비 한 대의 device_type은 device-registry(장비 계층)가 정한다. 스키마는 코드값만 소유한다 (ADR-0009 §1: 엔진은 이 값으로 분기하지 않는다).",
-    "파서 선택 키의 device_types에는 여기 name을 쓴다.",
-    "vendor_name·product_name은 OCSF 전송 시 metadata.product.vendor_name·name을 채운다(ADR-0011 §8, 작업 A6). 표시용 사전에는 나가지 않는다. vendor_name은 확인 필요(제품 문서 기준 표기)."
+    "파서 선택 키의 device_types와 원천 log-schema.json의 device에는 여기 name을 쓴다.",
+    "name 규칙: ^[A-Z][A-Z0-9_]{1,15}$, OTHER는 예약어(미분류 묶음). display_name은 32자 이하. 생성기가 검사한다(spec/openapi/data-query.yaml DeviceTypeDefinition 초안과 같은 규칙).",
+    "vendor_name·product_name은 OCSF 전송 시 metadata.product.vendor_name·name을 채운다(ADR-0011 §8, 작업 A6). 선택이다 — SYSTEM은 플랫폼 자체 로그라 제품명을 두지 않는다(ADR-0008). 표시용 사전에는 나가지 않는다. vendor_name은 확인 필요(제품 문서 기준 표기)."
   ]
 }

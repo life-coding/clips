@@ -90,6 +90,15 @@ class StorageHintsTest {
     }
 
     @Test
+    void rollupIntervalOutsideGlobalIntervalsIsRejected() throws IOException {
+        // A8: 롤업별 간격은 전체 간격의 부분집합이어야 한다. 보관 기간(rollup.retention_days.<간격>)이 거기에만 있다.
+        assertRejected(committed().replace("rollup.device_types.intervals = 1d", "rollup.device_types.intervals = 1w"),
+                "rollup.intervals에 없는 간격");
+        assertRejected(committed().replace("rollup.device_types.intervals = 1d", "rollup.device_types.intervals = 1d, 1d"),
+                "두 번");
+    }
+
+    @Test
     void statementsSplitOnePerStatementWithoutSemicolons() {
         ClickHouseDdl ddl = new ClickHouseDdl(StorageLayout.load());
         List<String> create = DdlStatements.split(ddl.files().get(ClickHouseDdl.CREATE_FILE));

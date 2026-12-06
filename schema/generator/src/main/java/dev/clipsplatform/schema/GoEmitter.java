@@ -1,6 +1,7 @@
 package dev.clipsplatform.schema;
 
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -297,6 +298,17 @@ final class GoEmitter {
             deviceNameRows.add("", Names.quote(deviceType.name()) + ":", deviceType.code() + ",");
         }
         out.append(deviceNameRows.render("\t")).append("}\n");
+
+        // 폐기한 코드(A8). 지난 레코드에 남아 있을 수 있어, 사전에 없는 코드를 다루는 쪽(질의 결과의 라벨,
+        // 장비 유형 요약)이 '모르는 코드'와 '폐기 코드'를 가를 수 있게 내보낸다.
+        out.append("\n// RetiredDeviceTypeCodes는 폐기한 장비 종류 코드다(dictionaries/device-type.json retired_codes).\n")
+                .append("// 다시 쓰지 않는다. 이 코드로 저장된 지난 레코드는 사전에 없는 코드로 보인다.\n")
+                .append("var RetiredDeviceTypeCodes = []uint32{");
+        List<DeviceTypes.RetiredCode> retiredCodes = registry.deviceTypes().retired();
+        for (int i = 0; i < retiredCodes.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(retiredCodes.get(i).code());
+        }
+        out.append("}\n");
 
         out.append("""
 

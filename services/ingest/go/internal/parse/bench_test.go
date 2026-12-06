@@ -14,7 +14,7 @@ func BenchmarkParse(b *testing.B) {
 	if err != nil {
 		b.Fatal(err)
 	}
-	for _, module := range []string{"traffic_allow", "dpxIps", "tgFirewallAllow", "Aips_Event"} {
+	for _, module := range []string{"traffic_allow", "dpxIps", "Aips_Event"} {
 		b.Run(module, func(b *testing.B) {
 			mod := moduleByKey(b, cat, module)
 			line := goldenLine(b, module)

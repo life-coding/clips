@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 생성된 매핑 표가 정규화에 **충분한지** 본다 (작업 A4). 표만 쓰는 {@link TableMapper}가
- * 골든 10개 모듈 전부를 재현하고, 실패 경로(keep_raw)에서도 {@link ReferenceMapper}와 같은 결과를 내야 한다.
+ * 골든 7개 모듈 전부를 재현하고, 실패 경로(keep_raw)에서도 {@link ReferenceMapper}와 같은 결과를 내야 한다.
  */
 class MappingTableTest {
 
@@ -32,9 +32,9 @@ class MappingTableTest {
     private final ReferenceMapper mapper = new ReferenceMapper(registry);
 
     @Test
-    @DisplayName("표 기반 실행이 골든 10개 모듈 전부의 기대값과 일치한다")
+    @DisplayName("표 기반 실행이 골든 7개 모듈 전부의 기대값과 일치한다")
     void tableReproducesEveryGolden() {
-        assertEquals(10, registry.pocModules().size());
+        assertEquals(7, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
             JsonNode expected = Content.read(TestSchema.schemaDir().resolve("golden").resolve(moduleKey)

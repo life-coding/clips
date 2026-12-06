@@ -58,7 +58,7 @@
     {
       "name": "auth_vpn",
       "ocsf_classes": [3002],
-      "ocsf_note": "VPN 사용자 인증·접속 로그(XTG 2402~2405, TG 1080/1090). 로그인 결과는 공통 필드 status_id(1 Success, 2 Failure)가 맡는다",
+      "ocsf_note": "VPN 사용자 인증·접속 로그(XTG 2402~2405). 로그인 결과는 공통 필드 status_id(1 Success, 2 Failure)가 맡는다",
       "field_id_block": [4000, 4999],
       "fields": [
         { "name": "user_name", "type": "string", "ocsf_path": "user.name", "description": "인증 대상 사용자 이름 (2402·2403·2405 user_name)" },
@@ -73,7 +73,7 @@
     {
       "name": "file_malware",
       "ocsf_classes": [1001, 2004],
-      "ocsf_note": "File System Activity(1001, 옛 표기 'File Activity')와 Detection Finding(2004). 파일 검사 요청·결과(TG 1180/1181), 악성코드·YARA 탐지(MDS 1001, XTG 2214, TG 1270)",
+      "ocsf_note": "File System Activity(1001, 옛 표기 'File Activity')와 Detection Finding(2004). 악성코드·YARA 탐지(MDS 1001, XTG 2214)",
       "field_id_block": [5000, 5999],
       "fields": [
         { "name": "target_file_name", "type": "string", "ocsf_path": "file.name", "description": "대상 파일 이름 (filename, file_name, objname). 앞의 target_은 객체 약어(model/ocsf-names.json)다 — PoC 장비 칸 file_name·file_size와 겹쳐 그 칸이 dev.*로 바뀌지 않게 한다" },
@@ -87,7 +87,7 @@
     {
       "name": "system",
       "ocsf_classes": [3004, 3002, 5019],
-      "ocsf_note": "관리자·운영 로그(XTG 2301, TG 1010, DPX 3010). 옛 표기의 Device Config State(5002)는 OCSF 1.5.0부터 폐기됐고 'Admin Activity'라는 클래스는 없다. 대체: 설정 대상(정책·객체)의 생성·수정·삭제는 Entity Management(3004), 관리자 로그인·로그아웃은 Authentication(3002), 장비 설정·보안 상태 변화는 Device Config State Change(5019)",
+      "ocsf_note": "관리자·운영 로그(XTG 2301, DPX 3010). 옛 표기의 Device Config State(5002)는 OCSF 1.5.0부터 폐기됐고 'Admin Activity'라는 클래스는 없다. 대체: 설정 대상(정책·객체)의 생성·수정·삭제는 Entity Management(3004), 관리자 로그인·로그아웃은 Authentication(3002), 장비 설정·보안 상태 변화는 Device Config State Change(5019)",
       "field_id_block": [6000, 6999],
       "fields": [
         { "name": "entity_name", "type": "string", "ocsf_path": "entity.name", "description": "관리 대상 이름 (2301 policy_name·db_name)" },
@@ -99,7 +99,7 @@
     {
       "name": "metrics",
       "ocsf_classes": [5999],
-      "ocsf_note": "장비 상태·통계 로그(XTG 2501~2514, TG 1011, DPX 3011·3013·3014). OCSF에 맞는 클래스가 없어 자체 확장 클래스 초안(schema/ocsf/extension/events/device_metrics.json, 내부 전용 uid)을 쓴다",
+      "ocsf_note": "장비 상태·통계 로그(XTG 2501~2514, DPX 3011·3013·3014). OCSF에 맞는 클래스가 없어 자체 확장 클래스 초안(schema/ocsf/extension/events/device_metrics.json, 내부 전용 uid)을 쓴다",
       "field_id_block": [7000, 7999],
       "fields": [
         { "name": "cpu_usage", "type": "double", "ocsf_path": "cpu_usage", "description": "CPU 사용률(%) (2501·2502 cpu_usage, 1011·3011 cpu)" },
@@ -115,11 +115,8 @@
     "$comment": "module_id(원천 moduleId 키) → 카테고리. 여기 없는 모듈은 v0 범위 밖이고, ingest는 카테고리 없이 공통 헤더만 채운다(FLAG_PARSE_PARTIAL).",
     "traffic_allow": "traffic",
     "traffic_deny": "traffic",
-    "tgFirewallAllow": "traffic",
-    "tgFirewallBlock": "traffic",
     "security_ips": "threat",
     "dpxIps": "threat",
-    "tgIps": "threat",
     "Aips_Event": "threat",
     "Attack_Start": "ddos",
     "Attack_End": "ddos"

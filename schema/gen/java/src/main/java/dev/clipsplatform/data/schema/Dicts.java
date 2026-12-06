@@ -61,16 +61,6 @@ public final class Dicts {
                     Map.entry("3009", "deny"),
                     Map.entry("3010", "deny")
             ))),
-            Map.entry("tg_ips_action", new Dict("tg_ips_action", "action", false, Map.ofEntries(
-                    Map.entry("3001", "deny"),
-                    Map.entry("3002", "quarantine"),
-                    Map.entry("3003", "allow"),
-                    Map.entry("3006", "reset"),
-                    Map.entry("3007", "rate_limit"),
-                    Map.entry("3008", "deny"),
-                    Map.entry("3009", "deny"),
-                    Map.entry("3010", "deny")
-            ))),
             Map.entry("aips_block", new Dict("aips_block", "action", true, Map.ofEntries(
                     Map.entry("ALLOW", "detect"),
                     Map.entry("BLOCK", "deny")
@@ -100,13 +90,6 @@ public final class Dicts {
                     Map.entry("4", "alive"),
                     Map.entry("5", "packet_allowed"),
                     Map.entry("6", "app_closed")
-            ))),
-            Map.entry("tg_fw_session", new Dict("tg_fw_session", "session_state", false, Map.ofEntries(
-                    Map.entry("1", "packet_allowed"),
-                    Map.entry("2", "packet_denied"),
-                    Map.entry("3", "expired"),
-                    Map.entry("4", "alive"),
-                    Map.entry("5", "allowed_by_policy")
             ))),
             Map.entry("sev_desc5", new Dict("sev_desc5", "severity", false, Map.ofEntries(
                     Map.entry("1", "5"),
@@ -165,26 +148,6 @@ public final class Dicts {
                     Map.entry("3003", "15"),
                     Map.entry("3006", "21"),
                     Map.entry("3007", "99"),
-                    Map.entry("3009", "2"),
-                    Map.entry("3010", "2")
-            ))),
-            Map.entry("tg_ips_action.action_id", new Dict("tg_ips_action.action_id", "action_id", false, Map.ofEntries(
-                    Map.entry("3001", "2"),
-                    Map.entry("3002", "2"),
-                    Map.entry("3003", "1"),
-                    Map.entry("3006", "2"),
-                    Map.entry("3007", "4"),
-                    Map.entry("3008", "2"),
-                    Map.entry("3009", "2"),
-                    Map.entry("3010", "2")
-            ))),
-            Map.entry("tg_ips_action.disposition_id", new Dict("tg_ips_action.disposition_id", "disposition_id", false, Map.ofEntries(
-                    Map.entry("3001", "2"),
-                    Map.entry("3002", "4"),
-                    Map.entry("3003", "1"),
-                    Map.entry("3006", "21"),
-                    Map.entry("3007", "99"),
-                    Map.entry("3008", "2"),
                     Map.entry("3009", "2"),
                     Map.entry("3010", "2")
             )))

@@ -1,5 +1,5 @@
 -- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
--- 입력: :schema:model (schema_version 2) + schema/ddl/clickhouse/storage.properties
+-- 입력: :schema:model (schema_version 3) + schema/ddl/clickhouse/storage.properties
 -- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
 
 CREATE TABLE IF NOT EXISTS `log_traffic`
@@ -436,6 +436,21 @@ ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_
 TTL `bucket` + INTERVAL 1830 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
+CREATE TABLE IF NOT EXISTS `rollup_device_types_1d`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `event_count` SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYear(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`)
+TTL `bucket` + INTERVAL 1830 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_traffic` TO `rollup_stats_1m` AS
 SELECT
     `tenant_id`,
@@ -747,4 +762,37 @@ SELECT
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_traffic` TO `rollup_device_types_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    count() AS `event_count`
+FROM `log_traffic`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_threat` TO `rollup_device_types_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    count() AS `event_count`
+FROM `log_threat`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_ddos` TO `rollup_device_types_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    count() AS `event_count`
+FROM `log_ddos`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
 

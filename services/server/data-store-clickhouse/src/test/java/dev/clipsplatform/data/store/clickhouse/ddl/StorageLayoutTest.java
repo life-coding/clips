@@ -166,6 +166,10 @@ class StorageLayoutTest {
             assertEquals(site, rollup.keyColumns().get(2).name(), rollup.name());
             assertEquals(StorageLayout.COUNT_COLUMN, rollup.metricColumns().get(0).name(), rollup.name());
         }
-        assertEquals(layout.hints().rollups().size() * layout.hints().intervals().size(), layout.rollups().size());
+        int expected = layout.hints().rollups().stream()
+                .mapToInt(r -> r.intervalsOr(layout.hints().intervals()).size()).sum();
+        assertEquals(expected, layout.rollups().size(), "롤업마다 자기 간격(없으면 전체 간격)만큼 테이블이 생긴다");
+        assertTrue(layout.rollups().stream().anyMatch(r -> r.name().equals("rollup_device_types_1d")), "A8 일 단위 장비 유형 요약");
+        assertTrue(layout.rollups().stream().noneMatch(r -> r.name().equals("rollup_device_types_1m")), "요약은 1d만 만든다");
     }
 }

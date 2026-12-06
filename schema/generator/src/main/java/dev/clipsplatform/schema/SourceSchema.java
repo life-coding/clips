@@ -41,7 +41,7 @@ public final class SourceSchema {
         String where = Content.fileNameOf(file) + " / 모듈 '" + moduleKey + "'";
         List<SourceField> fields = new ArrayList<>();
 
-        // 한 모듈 안에서 fieldName이 겹치는 일이 있다(예: tgFirewallAllow의 header type과 data type).
+        // 한 모듈 안에서 fieldName이 겹치는 일이 있다(예: 공통 헤더의 type과 데이터 칸의 type).
         // 겹치는 이름은 '<section>.<fieldName>'으로 바꿔 칸을 가리킬 수 있게 한다.
         Map<String, Integer> nameCounts = new HashMap<>();
         for (JsonNode fieldNode : moduleNode.path("fields")) {

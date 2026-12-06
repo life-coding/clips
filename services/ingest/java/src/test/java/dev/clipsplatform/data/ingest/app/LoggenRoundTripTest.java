@@ -52,10 +52,9 @@ class LoggenRoundTripTest {
     }
 
     private static final List<Family> FAMILIES = List.of(
-            new Family("XTG", "traffic_allow,traffic_deny,security_ips", Set.of(2101, 2102, 2201)),
-            new Family("DPX", "dpxIps,Attack_Start,Attack_End", Set.of(3020, 3170, 3171)),
-            new Family("TG", "tgFirewallAllow,tgFirewallBlock,tgIps", Set.of(1020, 1021, 1100)),
-            new Family("AIPS", "Aips_Event", Set.of(1000004)));
+            new Family("NGFW", "traffic_allow,traffic_deny,security_ips", Set.of(2101, 2102, 2201)),
+            new Family("DDOS", "dpxIps,Attack_Start,Attack_End", Set.of(3020, 3170, 3171)),
+            new Family("IPS", "Aips_Event", Set.of(1000004)));
 
     private static final List<Transport> TRANSPORTS = List.of(
             new Transport("udp", "udp", List.of("--proto", "udp")),

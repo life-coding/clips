@@ -1,5 +1,5 @@
 {
-  "$comment": "로그 종류(모듈) 코드 사전 겸 할당 대장 (미결정 J4). 생성물이다 — 손으로 고치지 않고 './gradlew :schema:generator:generate'로 다시 만든다. 원천 logId가 숫자면 그 숫자를 쓰고, 숫자가 아니면 1000000 이상의 블록에서 코드를 부여한다. 한 번 부여한 코드는 재사용·변경하지 않는다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).",
+  "$comment": "로그 종류(모듈) 코드 사전 겸 할당 대장 (미결정 J4). 생성물이다 — 손으로 고치지 않고 './gradlew :schema:generator:generate'로 다시 만든다. 원천 logId가 숫자면 그 숫자를 쓰고, 숫자가 아니면 1000000 이상의 블록에서 코드를 부여한다. 한 번 부여한 코드는 재사용·변경하지 않는다. 원천에서 사라진 모듈은 retired로 남겨 코드를 묶어 둔다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).",
   "version": 1,
   "assigned_block_from": 1000000,
   "modules": [
@@ -8,7 +8,7 @@
       "module": "1001",
       "source_log_id": "1001",
       "assigned": false,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "탐지 로그"
     },
     {
@@ -17,7 +17,8 @@
       "source_log_id": "1010",
       "assigned": false,
       "device": "TG",
-      "log_name": "1010 - 시스템 로그"
+      "log_name": "1010 - 시스템 로그",
+      "retired": true
     },
     {
       "module_id": 1011,
@@ -25,7 +26,8 @@
       "source_log_id": "1011",
       "assigned": false,
       "device": "TG",
-      "log_name": "1011 - 시스템 상태 로그"
+      "log_name": "1011 - 시스템 상태 로그",
+      "retired": true
     },
     {
       "module_id": 1013,
@@ -33,7 +35,8 @@
       "source_log_id": "1013",
       "assigned": false,
       "device": "TG",
-      "log_name": "1013 - 회선 상태 로그"
+      "log_name": "1013 - 회선 상태 로그",
+      "retired": true
     },
     {
       "module_id": 1016,
@@ -41,7 +44,8 @@
       "source_log_id": "1016",
       "assigned": false,
       "device": "TG",
-      "log_name": "1016 - HA 상태 로그"
+      "log_name": "1016 - HA 상태 로그",
+      "retired": true
     },
     {
       "module_id": 1018,
@@ -49,7 +53,8 @@
       "source_log_id": "1018",
       "assigned": false,
       "device": "TG",
-      "log_name": "1018 - 인터페이스 트래픽 로그"
+      "log_name": "1018 - 인터페이스 트래픽 로그",
+      "retired": true
     },
     {
       "module_id": 1020,
@@ -57,7 +62,8 @@
       "source_log_id": "1020",
       "assigned": false,
       "device": "TG",
-      "log_name": "1020 - 방화벽 로그 (허용)"
+      "log_name": "1020 - 방화벽 로그 (허용)",
+      "retired": true
     },
     {
       "module_id": 1021,
@@ -65,7 +71,8 @@
       "source_log_id": "1021",
       "assigned": false,
       "device": "TG",
-      "log_name": "1021 - 방화벽 로그 (차단)"
+      "log_name": "1021 - 방화벽 로그 (차단)",
+      "retired": true
     },
     {
       "module_id": 1030,
@@ -73,7 +80,8 @@
       "source_log_id": "1030",
       "assigned": false,
       "device": "TG",
-      "log_name": "1030 - 악성 코드 탐지 로그"
+      "log_name": "1030 - 악성 코드 탐지 로그",
+      "retired": true
     },
     {
       "module_id": 1040,
@@ -81,7 +89,8 @@
       "source_log_id": "1040",
       "assigned": false,
       "device": "TG",
-      "log_name": "1040 - 스팸 로그"
+      "log_name": "1040 - 스팸 로그",
+      "retired": true
     },
     {
       "module_id": 1050,
@@ -89,7 +98,8 @@
       "source_log_id": "1050",
       "assigned": false,
       "device": "TG",
-      "log_name": "1050 - 웹필터 로그"
+      "log_name": "1050 - 웹필터 로그",
+      "retired": true
     },
     {
       "module_id": 1070,
@@ -97,7 +107,8 @@
       "source_log_id": "1070",
       "assigned": false,
       "device": "TG",
-      "log_name": "1070 - 어플리케이션 필터 로그"
+      "log_name": "1070 - 어플리케이션 필터 로그",
+      "retired": true
     },
     {
       "module_id": 1080,
@@ -105,7 +116,8 @@
       "source_log_id": "1080",
       "assigned": false,
       "device": "TG",
-      "log_name": "1080 - IPSec VPN 로그"
+      "log_name": "1080 - IPSec VPN 로그",
+      "retired": true
     },
     {
       "module_id": 1090,
@@ -113,7 +125,8 @@
       "source_log_id": "1090",
       "assigned": false,
       "device": "TG",
-      "log_name": "1090 - SSL VPN 로그"
+      "log_name": "1090 - SSL VPN 로그",
+      "retired": true
     },
     {
       "module_id": 1100,
@@ -121,7 +134,8 @@
       "source_log_id": "1100",
       "assigned": false,
       "device": "TG",
-      "log_name": "1100 - IPS 로그"
+      "log_name": "1100 - IPS 로그",
+      "retired": true
     },
     {
       "module_id": 1102,
@@ -129,7 +143,8 @@
       "source_log_id": "1102",
       "assigned": false,
       "device": "TG",
-      "log_name": "1102 - 어플리케이션 인지 로그"
+      "log_name": "1102 - 어플리케이션 인지 로그",
+      "retired": true
     },
     {
       "module_id": 1110,
@@ -137,7 +152,8 @@
       "source_log_id": "1110",
       "assigned": false,
       "device": "TG",
-      "log_name": "1110 - DNS 필터 로그"
+      "log_name": "1110 - DNS 필터 로그",
+      "retired": true
     },
     {
       "module_id": 1121,
@@ -145,7 +161,8 @@
       "source_log_id": "1121",
       "assigned": false,
       "device": "TG",
-      "log_name": "1121 - IAC APP 로그"
+      "log_name": "1121 - IAC APP 로그",
+      "retired": true
     },
     {
       "module_id": 1130,
@@ -153,7 +170,8 @@
       "source_log_id": "1130",
       "assigned": false,
       "device": "TG",
-      "log_name": "1130 - Anti-Malsite Filter 로그"
+      "log_name": "1130 - Anti-Malsite Filter 로그",
+      "retired": true
     },
     {
       "module_id": 1140,
@@ -161,7 +179,8 @@
       "source_log_id": "1140",
       "assigned": false,
       "device": "TG",
-      "log_name": "1140 - QoS 로그"
+      "log_name": "1140 - QoS 로그",
+      "retired": true
     },
     {
       "module_id": 1141,
@@ -169,7 +188,8 @@
       "source_log_id": "1141",
       "assigned": false,
       "device": "TG",
-      "log_name": "1141 - LBQoS 로그"
+      "log_name": "1141 - LBQoS 로그",
+      "retired": true
     },
     {
       "module_id": 1170,
@@ -177,7 +197,8 @@
       "source_log_id": "1170",
       "assigned": false,
       "device": "TG",
-      "log_name": "1170 - CNC 탐지 로그"
+      "log_name": "1170 - CNC 탐지 로그",
+      "retired": true
     },
     {
       "module_id": 1180,
@@ -185,7 +206,8 @@
       "source_log_id": "1180",
       "assigned": false,
       "device": "TG",
-      "log_name": "1180 - 유입 파일 검사 로그"
+      "log_name": "1180 - 유입 파일 검사 로그",
+      "retired": true
     },
     {
       "module_id": 1181,
@@ -193,7 +215,8 @@
       "source_log_id": "1181",
       "assigned": false,
       "device": "TG",
-      "log_name": "1181 - 유입 파일 검사 요청 로그"
+      "log_name": "1181 - 유입 파일 검사 요청 로그",
+      "retired": true
     },
     {
       "module_id": 1230,
@@ -201,7 +224,8 @@
       "source_log_id": "1230",
       "assigned": false,
       "device": "TG",
-      "log_name": "1230 - DLP 차단 로그"
+      "log_name": "1230 - DLP 차단 로그",
+      "retired": true
     },
     {
       "module_id": 1260,
@@ -209,7 +233,8 @@
       "source_log_id": "1260",
       "assigned": false,
       "device": "TG",
-      "log_name": "1260 - 디바이스 로그"
+      "log_name": "1260 - 디바이스 로그",
+      "retired": true
     },
     {
       "module_id": 1270,
@@ -217,7 +242,8 @@
       "source_log_id": "1270",
       "assigned": false,
       "device": "TG",
-      "log_name": "1270 - SITE Inspect 로그"
+      "log_name": "1270 - SITE Inspect 로그",
+      "retired": true
     },
     {
       "module_id": 1900,
@@ -225,7 +251,8 @@
       "source_log_id": "1900",
       "assigned": false,
       "device": "TG",
-      "log_name": "1900 - 모니터링 이벤트 로그"
+      "log_name": "1900 - 모니터링 이벤트 로그",
+      "retired": true
     },
     {
       "module_id": 1901,
@@ -233,7 +260,8 @@
       "source_log_id": "1901",
       "assigned": false,
       "device": "TG",
-      "log_name": "1901 - 모니터링 상태 로그"
+      "log_name": "1901 - 모니터링 상태 로그",
+      "retired": true
     },
     {
       "module_id": 1902,
@@ -241,14 +269,15 @@
       "source_log_id": "1902",
       "assigned": false,
       "device": "TG",
-      "log_name": "1902 - 정책별 카운터 로그"
+      "log_name": "1902 - 정책별 카운터 로그",
+      "retired": true
     },
     {
       "module_id": 2101,
       "module": "traffic_allow",
       "source_log_id": "2101",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "허용 로그(Traffic_Allow)"
     },
     {
@@ -256,7 +285,7 @@
       "module": "traffic_deny",
       "source_log_id": "2102",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "차단 로그(Traffic_Deny)"
     },
     {
@@ -264,7 +293,7 @@
       "module": "traffic_blacklist",
       "source_log_id": "2103",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "블랙리스트 차단 로그(Blocklist)"
     },
     {
@@ -272,7 +301,7 @@
       "module": "traffic_geoip",
       "source_log_id": "2104",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "지역 기반 차단 로그(Regional_Block)"
     },
     {
@@ -280,7 +309,7 @@
       "module": "traffic_ipmac",
       "source_log_id": "2105",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "IP/MAC 제어 로그(IP/MAC_Control)"
     },
     {
@@ -288,7 +317,7 @@
       "module": "traffic_proto_anomaly",
       "source_log_id": "2106",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "프로토콜이상 로그(Protocol_Anomaly)"
     },
     {
@@ -296,7 +325,7 @@
       "module": "traffic_ztna",
       "source_log_id": "2107",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "ZTNA SWG 로그(ZTNA_SWG)"
     },
     {
@@ -304,7 +333,7 @@
       "module": "traffic_ztna_event",
       "source_log_id": "2108",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "ZTNA 로그(ZTNA_EVENT)"
     },
     {
@@ -312,7 +341,7 @@
       "module": "security_ips",
       "source_log_id": "2201",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "IPS 로그 (IPS)"
     },
     {
@@ -320,7 +349,7 @@
       "module": "security_app_ctl",
       "source_log_id": "2202",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "애플리케이션 제어 로그 (APP_Control)"
     },
     {
@@ -328,7 +357,7 @@
       "module": "security_proxy_filter",
       "source_log_id": "2203",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "프록시 필터 로그 (Proxy_Filter)"
     },
     {
@@ -336,7 +365,7 @@
       "module": "security_dns",
       "source_log_id": "2204",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "DNS 필터 로그 (DNS_Filter)"
     },
     {
@@ -344,7 +373,7 @@
       "module": "security_virus",
       "source_log_id": "2205",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "안티 바이러스 로그 (Anti_Virus)"
     },
     {
@@ -352,7 +381,7 @@
       "module": "security_spam",
       "source_log_id": "2206",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "안티 스팸 로그 (Anti_Spam)"
     },
     {
@@ -360,7 +389,7 @@
       "module": "security_webfilter",
       "source_log_id": "2207",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "웹 필터 로그 (Website_Filter)"
     },
     {
@@ -368,7 +397,7 @@
       "module": "security_siteguard",
       "source_log_id": "2208",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "유해 사이트 차단 로그 (Anti_MalSite_Filter)"
     },
     {
@@ -376,7 +405,7 @@
       "module": "security_cnc",
       "source_log_id": "2209",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "C&C 연결 차단 로그 (C&C_Filter)"
     },
     {
@@ -384,7 +413,7 @@
       "module": "security_df_sl",
       "source_log_id": "2210",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "위협파일 분석 요청 로그 (MDS)"
     },
     {
@@ -392,7 +421,7 @@
       "module": "security_dlp",
       "source_log_id": "2211",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "DLP 로그 (Data_Leak_Prevention)"
     },
     {
@@ -400,7 +429,7 @@
       "module": "security_ddos",
       "source_log_id": "2212",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "DDoS 로그 (Anti_DDoS)"
     },
     {
@@ -408,7 +437,7 @@
       "module": "security_inspect",
       "source_log_id": "2213",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "SITE inspect 로그 (SITE Inspect Integration Log)"
     },
     {
@@ -416,7 +445,7 @@
       "module": "security_yara",
       "source_log_id": "2214",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "YARA 탐지 로그(yara)"
     },
     {
@@ -424,7 +453,7 @@
       "module": "system_admin",
       "source_log_id": "2301",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "관리자 로그 (Admin)"
     },
     {
@@ -432,7 +461,7 @@
       "module": "system_info",
       "source_log_id": "2302",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "이벤트 로그 (Event)"
     },
     {
@@ -440,7 +469,7 @@
       "module": "ipsec_vpn_state",
       "source_log_id": "2401",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "IPSec VPN 상태 로그 (IPSec_VPN_State)"
     },
     {
@@ -448,7 +477,7 @@
       "module": "ssl_vpn_authentication",
       "source_log_id": "2402",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "사용자 인증 로그 (SSL_VPN_Authentication)"
     },
     {
@@ -456,7 +485,7 @@
       "module": "ssl_vpn_connection",
       "source_log_id": "2403",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "사용자 접속 로그 (SSL_VPN_Connection)"
     },
     {
@@ -464,7 +493,7 @@
       "module": "lw_vpn_state",
       "source_log_id": "2404",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "LW VPN 상태 로그 (LW_VPN_STATE)"
     },
     {
@@ -472,7 +501,7 @@
       "module": "ssl_vpn_event",
       "source_log_id": "2405",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "사용자 이벤트 로그 (ssl_vpn_event)"
     },
     {
@@ -480,7 +509,7 @@
       "module": "stat_monitor",
       "source_log_id": "2500",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "모니터링 상태 로그 (MONITORING STATE)"
     },
     {
@@ -488,7 +517,7 @@
       "module": "stat_system",
       "source_log_id": "2501",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "시스템 사용량 로그 (System_Usage)"
     },
     {
@@ -496,7 +525,7 @@
       "module": "stat_process",
       "source_log_id": "2502",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "프로세스 사용량 로그 (Process_Usage)"
     },
     {
@@ -504,7 +533,7 @@
       "module": "stat_interface",
       "source_log_id": "2503",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "인터페이스 사용량 로그 (Interface_Traffic)"
     },
     {
@@ -512,7 +541,7 @@
       "module": "stat_policy_traffic",
       "source_log_id": "2504",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "정책별 트래픽 사용량 로그 (Policy_Traffic)"
     },
     {
@@ -520,7 +549,7 @@
       "module": "stat_ha_traffic",
       "source_log_id": "2505",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "HA 트래픽 현황 (HA_Traffic)"
     },
     {
@@ -528,7 +557,7 @@
       "module": "stat_allow_deny_traffic",
       "source_log_id": "2506",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "허용/차단별 트래픽 (Allow_Deny_Traffic)"
     },
     {
@@ -536,7 +565,7 @@
       "module": "stat_vlan_id_traffic",
       "source_log_id": "2507",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "VLAN ID 별 트래픽 (Vlan_Traffic)"
     },
     {
@@ -544,7 +573,7 @@
       "module": "stat_ipsec_traffic",
       "source_log_id": "2508",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "IPSec VPN 터널별 트래픽 (IPSec_VPN_Traffic)"
     },
     {
@@ -552,7 +581,7 @@
       "module": "stat_ipsec_tunnel",
       "source_log_id": "2509",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "IPSec VPN 터널 수 로그 (IPSec_VPN_Tunnel)"
     },
     {
@@ -560,7 +589,7 @@
       "module": "stat_ssl_tunnel",
       "source_log_id": "2510",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "SSL VPN 터널 수 (미전송 로그)"
     },
     {
@@ -568,7 +597,7 @@
       "module": "stat_sdwan_traffic",
       "source_log_id": "2511",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "SD-WAN 트래픽 (SDWAN)"
     },
     {
@@ -576,7 +605,7 @@
       "module": "stat_hitcount",
       "source_log_id": "2512",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "Hit Count (미전송 로그)"
     },
     {
@@ -584,7 +613,7 @@
       "module": "stat_lw_traffic",
       "source_log_id": "2513",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "LW VPN 트래픽 (LW_VPN_Traffic)"
     },
     {
@@ -592,7 +621,7 @@
       "module": "stat_lw_tunnel",
       "source_log_id": "2514",
       "assigned": false,
-      "device": "XTG, NGFW C",
+      "device": "NGFW",
       "log_name": "LW VPN 터널 수 (LW_VPN_Tunnel)"
     },
     {
@@ -600,7 +629,7 @@
       "module": "dpxEvent",
       "source_log_id": "3010",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "운영 로그"
     },
     {
@@ -608,7 +637,7 @@
       "module": "dpxStatus",
       "source_log_id": "3011",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "시스템 상태 로그"
     },
     {
@@ -616,7 +645,7 @@
       "module": "physicalPort",
       "source_log_id": "3013",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "인터페이스(이더넷 포트) 통계 로그"
     },
     {
@@ -624,7 +653,7 @@
       "module": "bridgePort",
       "source_log_id": "3014",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "인터페이스(브리지) 통계 로그"
     },
     {
@@ -632,7 +661,7 @@
       "module": "dpxIps",
       "source_log_id": "3020",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "IPS 로그"
     },
     {
@@ -640,7 +669,7 @@
       "module": "Untrusted_Traffic_Block",
       "source_log_id": "3031",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Untrusted Traffic Block Filter 차단 로그"
     },
     {
@@ -648,7 +677,7 @@
       "module": "Network_Protection_Block",
       "source_log_id": "3041",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Network Protection by Segment 차단 로그"
     },
     {
@@ -656,7 +685,7 @@
       "module": "Anti-Spoofing_Protection_TCP_Block",
       "source_log_id": "3051",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (TCP) 차단 로그"
     },
     {
@@ -664,7 +693,7 @@
       "module": "Anti-Spoofing_Protection_TCP_Auth",
       "source_log_id": "3052",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (TCP) 인증 로그"
     },
     {
@@ -672,7 +701,7 @@
       "module": "HTTP_Access_Authentication_Block",
       "source_log_id": "3061",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "HTTP Access Authentication 차단 로그"
     },
     {
@@ -680,7 +709,7 @@
       "module": "HTTP_Access_Authentication_Auth",
       "source_log_id": "3062",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "HTTP Access Authentication 인증 IP 로그"
     },
     {
@@ -688,7 +717,7 @@
       "module": "Stateful_Packet_Inspection_Block",
       "source_log_id": "3071",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Stateful Packet Inspection 차단 로그"
     },
     {
@@ -696,7 +725,7 @@
       "module": "System_Quarantine_Block",
       "source_log_id": "3121",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "System Quarantine 차단 로그"
     },
     {
@@ -704,7 +733,7 @@
       "module": "Rate_Limit_by_QoS_Block",
       "source_log_id": "3131",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Rate Limit by QoS 차단 로그"
     },
     {
@@ -712,7 +741,7 @@
       "module": "Unauthorized_IP_Block",
       "source_log_id": "3141",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Unauthorized IP Block 차단 로그"
     },
     {
@@ -720,7 +749,7 @@
       "module": "Threshold-based_Protection_DDOS_Block",
       "source_log_id": "3151",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Threshold-based Protection 차단 로그"
     },
     {
@@ -728,7 +757,7 @@
       "module": "Segment_Protection_Status",
       "source_log_id": "3160",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Segment Protection 상태 로그"
     },
     {
@@ -736,7 +765,7 @@
       "module": "Attack_Start",
       "source_log_id": "3170",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "공격 시작 로그"
     },
     {
@@ -744,7 +773,7 @@
       "module": "Attack_End",
       "source_log_id": "3171",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "공격 종료 로그"
     },
     {
@@ -752,7 +781,7 @@
       "module": "Filtering_Exceptions_Accept",
       "source_log_id": "3181",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Filtering Exceptions Filter 허용 로그"
     },
     {
@@ -760,7 +789,7 @@
       "module": "Global_Untrusted_Traffic_Block",
       "source_log_id": "3191",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Global Untrusted Traffic Block 차단 로그"
     },
     {
@@ -768,7 +797,7 @@
       "module": "Global_Filtering_Exceptions_Accept",
       "source_log_id": "3201",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Global Filtering Exceptions Filter 허용 로그"
     },
     {
@@ -776,7 +805,7 @@
       "module": "Anti-Spoofing_Protection_DNS_Block",
       "source_log_id": "3211",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (DNS) 차단 로그"
     },
     {
@@ -784,7 +813,7 @@
       "module": "Anti-Spoofing_Protection_DNS_Auth",
       "source_log_id": "3212",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (DNS) 인증 로그"
     },
     {
@@ -792,7 +821,7 @@
       "module": "Global System Quarantine_Block",
       "source_log_id": "3221",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Global System Quarantine 차단 로그"
     },
     {
@@ -800,7 +829,7 @@
       "module": "Global_GeoIP_Filter_Block",
       "source_log_id": "3231",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Global GeoIP Filter 차단 로그"
     },
     {
@@ -808,7 +837,7 @@
       "module": "Global_Protocol_Anomaly_Block",
       "source_log_id": "3241",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Global Protocol Anomaly 차단 로그"
     },
     {
@@ -816,7 +845,7 @@
       "module": "GeoIP_Filter_Block",
       "source_log_id": "3251",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "GeoIP Filter 차단 로그"
     },
     {
@@ -824,7 +853,7 @@
       "module": "GeoIP_Filter_Status",
       "source_log_id": "3300",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "국가기반 차단 통계 로그"
     },
     {
@@ -832,7 +861,7 @@
       "module": "Untrusted_Traffic_Status",
       "source_log_id": "3310",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "접근 차단 필터 상태 로그"
     },
     {
@@ -840,7 +869,7 @@
       "module": "System_Quarantine_Status",
       "source_log_id": "3320",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "시스템 격리 상태 로그"
     },
     {
@@ -848,7 +877,7 @@
       "module": "Global_Protocol_Anomaly_Status",
       "source_log_id": "3330",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "프로토콜 이상 상태 로그"
     },
     {
@@ -856,7 +885,7 @@
       "module": "Anti-Spoofing_Protection_TCP_Status",
       "source_log_id": "3340",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing(TCP) 상태 로그"
     },
     {
@@ -864,7 +893,7 @@
       "module": "Anti-Spoofing_Protection_DNS_Status",
       "source_log_id": "3350",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing(DNS) 상태 로그"
     },
     {
@@ -872,7 +901,7 @@
       "module": "HTTP_Access_Authentication_Status",
       "source_log_id": "3360",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "HTTP 접속 인증 필터 상태 로그"
     },
     {
@@ -880,7 +909,7 @@
       "module": "Network_Protection_Status",
       "source_log_id": "3370",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Segment Protection 상태 로그"
     },
     {
@@ -888,7 +917,7 @@
       "module": "Unauthorized_IP_Status",
       "source_log_id": "3380",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "비인증 IP 차단 상태 로그"
     },
     {
@@ -896,7 +925,7 @@
       "module": "Stateful_Packet_Inspection_Status",
       "source_log_id": "3390",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Stateful 검사 필터 상태 로그"
     },
     {
@@ -904,7 +933,7 @@
       "module": "Stateful_Packet_Inspection",
       "source_log_id": "3391",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Stateful Inspection 로그"
     },
     {
@@ -912,7 +941,7 @@
       "module": "TCP_Session_Limit",
       "source_log_id": "3392",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "TCP Connection Limit 로그"
     },
     {
@@ -920,7 +949,7 @@
       "module": "Threshold-based_Protection_DDoS_Status",
       "source_log_id": "3400",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "행위규칙(DDoS) 상태 로그"
     },
     {
@@ -928,7 +957,7 @@
       "module": "Threshold-based_Protection_DoS_Status",
       "source_log_id": "3410",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "행위규칙(DoS) 상태 로그"
     },
     {
@@ -936,7 +965,7 @@
       "module": "Threshold-based_Protection_Anomaly_Status",
       "source_log_id": "3420",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "행위규칙(Anomaly) 상태 로그"
     },
     {
@@ -944,7 +973,7 @@
       "module": "Threshold-based_Protection_Scan_Status",
       "source_log_id": "3430",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "행위규칙(Scan) 상태 로그"
     },
     {
@@ -952,7 +981,7 @@
       "module": "Signature-based_Protection_Status",
       "source_log_id": "3440",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "시그니처 규칙 탐지 상태 로그"
     },
     {
@@ -960,7 +989,7 @@
       "module": "Rate_Limit_by_QoS_Status",
       "source_log_id": "3450",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "사용량 제한 상태 로그"
     },
     {
@@ -968,7 +997,7 @@
       "module": "Anti-Spoofing_Protection_DNS_NXDomain_Status",
       "source_log_id": "3460",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing (DNS NXDomain) 통계 로그"
     },
     {
@@ -976,7 +1005,7 @@
       "module": "Anti-Spoofing_Protection_DNS_NXDomain_Block",
       "source_log_id": "3461",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (DNS NXDomain) 차단 로그"
     },
     {
@@ -984,7 +1013,7 @@
       "module": "Anti-Spoofing_Protection_DNS_NXDomain_Accept",
       "source_log_id": "3462",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (DNS NXDomain) 허용 로그"
     },
     {
@@ -992,7 +1021,7 @@
       "module": "Anti-Spoofing_Protection_UDP_Status",
       "source_log_id": "3470",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing(UDP) 상태 로그"
     },
     {
@@ -1000,7 +1029,7 @@
       "module": "Anti-Spoofing_Protection_UDP_Block",
       "source_log_id": "3471",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (UDP) 차단 로그"
     },
     {
@@ -1008,7 +1037,7 @@
       "module": "Anti-Spoofing_Protection_UDP_Accept",
       "source_log_id": "3472",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "Anti-Spoofing Protection (UDP) 허용 로그"
     },
     {
@@ -1016,7 +1045,7 @@
       "module": "Threshold-based_Protection_DrDoS_Status",
       "source_log_id": "3480",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "행위규칙(DrDoS) 상태 로그"
     },
     {
@@ -1024,7 +1053,7 @@
       "module": "NMS_Alarm",
       "source_log_id": "3500",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "NMS Alarm 로그"
     },
     {
@@ -1032,7 +1061,7 @@
       "module": "NMS_Performance_Data",
       "source_log_id": "3501",
       "assigned": false,
-      "device": "DPX",
+      "device": "DDOS",
       "log_name": "NMS Performance 로그"
     },
     {
@@ -1040,7 +1069,7 @@
       "module": "9010",
       "source_log_id": "9010",
       "assigned": false,
-      "device": "TMS",
+      "device": "SYSTEM",
       "log_name": "이벤트 로그"
     },
     {
@@ -1048,7 +1077,7 @@
       "module": "856097482",
       "source_log_id": "",
       "assigned": true,
-      "device": "TMS",
+      "device": "SYSTEM",
       "log_name": "시스템 상태 로그"
     },
     {
@@ -1056,7 +1085,7 @@
       "module": "856097488",
       "source_log_id": "",
       "assigned": true,
-      "device": "TMS",
+      "device": "SYSTEM",
       "log_name": "탐지 전송 로그"
     },
     {
@@ -1064,7 +1093,7 @@
       "module": "Aips_Awareness_Asset",
       "source_log_id": "awareness_asset",
       "assigned": true,
-      "device": "AIPS",
+      "device": "IPS",
       "log_name": "자산 인지 로그"
     },
     {
@@ -1072,7 +1101,7 @@
       "module": "Aips_Blacklist",
       "source_log_id": "blacklist",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "차단(블랙리스트) 로그"
     },
     {
@@ -1080,7 +1109,7 @@
       "module": "Aips_Event",
       "source_log_id": "event",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "탐지 로그"
     },
     {
@@ -1088,7 +1117,7 @@
       "module": "Aips_Framesize",
       "source_log_id": "framesize",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "FrameSize 로그"
     },
     {
@@ -1096,7 +1125,7 @@
       "module": "Aips_Interface",
       "source_log_id": "interface",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "Interface 로그"
     },
     {
@@ -1104,7 +1133,7 @@
       "module": "Aips_Qos",
       "source_log_id": "qos",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "Qos 로그"
     },
     {
@@ -1112,7 +1141,7 @@
       "module": "Aips_Securityzone",
       "source_log_id": "securityzone",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "Szone(SecurityZone) 로그"
     },
     {
@@ -1120,7 +1149,7 @@
       "module": "Aips_Service",
       "source_log_id": "service",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "Service 로그"
     },
     {
@@ -1128,7 +1157,7 @@
       "module": "Aips_Signature_Load",
       "source_log_id": "signature_load",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "과부하 규칙 로그"
     },
     {
@@ -1136,7 +1165,7 @@
       "module": "Aips_System_Event",
       "source_log_id": "system_event",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "시스템 로그 (이벤트)"
     },
     {
@@ -1144,7 +1173,7 @@
       "module": "Aips_System_Monitor",
       "source_log_id": "system_monitor",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "모니터링 상태 로그"
     },
     {
@@ -1152,7 +1181,7 @@
       "module": "Aips_System_Resource",
       "source_log_id": "system_resource",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "시스템 로그 (리소스)"
     },
     {
@@ -1160,7 +1189,7 @@
       "module": "agentQuarantine",
       "source_log_id": "agent_quarantine",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "격리 로그"
     },
     {
@@ -1168,7 +1197,7 @@
       "module": "agentResult",
       "source_log_id": "agent_result",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "결과 로그"
     },
     {
@@ -1176,7 +1205,7 @@
       "module": "agentStatus",
       "source_log_id": "agent_status",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "상태 로그"
     },
     {
@@ -1184,7 +1213,7 @@
       "module": "detection",
       "source_log_id": "detection",
       "assigned": true,
-      "device": "TMS",
+      "device": "SYSTEM",
       "log_name": "TMS 탐지 로그"
     },
     {
@@ -1224,7 +1253,7 @@
       "module": "mdsEvent",
       "source_log_id": "sys_event",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "시스템 로그"
     },
     {
@@ -1232,7 +1261,7 @@
       "module": "redirect",
       "source_log_id": "redirect",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "요청 로그"
     },
     {
@@ -1240,7 +1269,7 @@
       "module": "response",
       "source_log_id": "response",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "응답 로그"
     },
     {
@@ -1248,7 +1277,7 @@
       "module": "rt_interface",
       "source_log_id": "rt_interface",
       "assigned": true,
-      "device": "AIPS, IPS",
+      "device": "IPS",
       "log_name": "전체 트래픽 로그"
     },
     {
@@ -1256,7 +1285,7 @@
       "module": "sys_status",
       "source_log_id": "sys_status",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "시스템 상태 로그"
     },
     {
@@ -1264,7 +1293,7 @@
       "module": "tmdetect",
       "source_log_id": "tmdetect",
       "assigned": true,
-      "device": "TMS",
+      "device": "SYSTEM",
       "log_name": "TMS 통계 탐지 로그"
     },
     {
@@ -1272,7 +1301,7 @@
       "module": "vmCallback",
       "source_log_id": "vm_callback",
       "assigned": true,
-      "device": "MDS",
+      "device": "ATP",
       "log_name": "VM_Callback 로그"
     }
   ]

@@ -100,7 +100,7 @@ public final class Catalog {
         return modules;
     }
 
-    /** 장비 종류 이름(예: "XTG")의 코드. 사전에 없으면 빈 값. */
+    /** 장비 종류 이름(예: "NGFW")의 코드. 사전에 없으면 빈 값. */
     public OptionalInt deviceTypeCode(String name) {
         return Modules.deviceTypeCode(name);
     }

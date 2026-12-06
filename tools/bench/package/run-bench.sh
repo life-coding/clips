@@ -35,10 +35,10 @@ BENCH=$BIN/bench
 [ -d "$PKG/jdk" ] && export JAVA_HOME=$PKG/jdk PATH=$PKG/jdk/bin:$PATH
 
 # 장비 종류별 리스너. 리스너 하나가 장비 종류 하나의 파서를 쓴다(ListenerSpec.device_type).
-DEVICES=(XTG DPX TG AIPS)
-declare -A DEV_PORT=([XTG]=15601 [DPX]=15602 [TG]=15603 [AIPS]=15604)
-declare -A DEV_MODULES=([XTG]=traffic_allow,traffic_deny,security_ips [DPX]=dpxIps,Attack_Start,Attack_End
-  [TG]=tgFirewallAllow,tgFirewallBlock,tgIps [AIPS]=Aips_Event)
+DEVICES=(NGFW DDOS IPS)
+declare -A DEV_PORT=([NGFW]=15601 [DDOS]=15602 [IPS]=15604)
+declare -A DEV_MODULES=([NGFW]=traffic_allow,traffic_deny,security_ips [DDOS]=dpxIps,Attack_Start,Attack_End
+  [IPS]=Aips_Event)
 SERVER_PORT=18080
 LUCENE_PORT=19201
 declare -A METRICS_PORT=([go]=9101 [java]=9102)

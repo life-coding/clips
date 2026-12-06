@@ -1,67 +1,49 @@
 {
   "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
   "version": 2,
-  "schema_version": 2,
+  "schema_version": 3,
   "dictionaries": [
     {
       "name": "device_type",
-      "version": 3,
+      "version": 4,
       "key_type": "int64",
       "description": "장비 종류 코드",
       "entries": [
         {
           "code": 1,
-          "label": "XTG",
-          "display_name": "XTG / NGFW",
+          "label": "NGFW",
+          "display_name": "방화벽",
           "sort_order": 10
         },
         {
-          "code": 2,
-          "label": "NGFW_C",
-          "display_name": "NGFW C",
+          "code": 5,
+          "label": "IPS",
+          "display_name": "침입방지",
           "sort_order": 20
         },
         {
-          "code": 3,
-          "label": "TG",
-          "display_name": "TrusGuard",
+          "code": 4,
+          "label": "DDOS",
+          "display_name": "DDoS 방어",
           "sort_order": 30
         },
         {
-          "code": 4,
-          "label": "DPX",
-          "display_name": "DPX",
-          "sort_order": 40
-        },
-        {
-          "code": 5,
-          "label": "AIPS",
-          "display_name": "AIPS",
-          "sort_order": 50
-        },
-        {
-          "code": 6,
-          "label": "IPS",
-          "display_name": "IPS",
-          "sort_order": 60
-        },
-        {
-          "code": 7,
-          "label": "TMS",
-          "display_name": "TMS",
-          "sort_order": 70
-        },
-        {
           "code": 8,
-          "label": "MDS",
-          "display_name": "MDS",
-          "sort_order": 80
+          "label": "ATP",
+          "display_name": "지능형 위협 대응",
+          "sort_order": 40
         },
         {
           "code": 9,
           "label": "EPP",
-          "display_name": "EPP",
-          "sort_order": 90
+          "display_name": "엔드포인트 보호",
+          "sort_order": 50
+        },
+        {
+          "code": 7,
+          "label": "SYSTEM",
+          "display_name": "시스템",
+          "sort_order": 60
         }
       ]
     },
@@ -82,303 +64,12 @@
           "source_key": "1001"
         },
         {
-          "code": 1010,
-          "label": "tgEvent",
-          "display_name": "1010 - 시스템 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1010"
-        },
-        {
-          "code": 1011,
-          "label": "tgStatus",
-          "display_name": "1011 - 시스템 상태 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1011"
-        },
-        {
-          "code": 1013,
-          "label": "lineStatus",
-          "display_name": "1013 - 회선 상태 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1013"
-        },
-        {
-          "code": 1016,
-          "label": "haStatus",
-          "display_name": "1016 - HA 상태 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1016"
-        },
-        {
-          "code": 1018,
-          "label": "nifTraffic",
-          "display_name": "1018 - 인터페이스 트래픽 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1018"
-        },
-        {
-          "code": 1020,
-          "label": "tgFirewallAllow",
-          "display_name": "1020 - 방화벽 로그 (허용)",
-          "category": "traffic",
-          "device_types": [
-            3
-          ],
-          "source_key": "1020"
-        },
-        {
-          "code": 1021,
-          "label": "tgFirewallBlock",
-          "display_name": "1021 - 방화벽 로그 (차단)",
-          "category": "traffic",
-          "device_types": [
-            3
-          ],
-          "source_key": "1021"
-        },
-        {
-          "code": 1030,
-          "label": "malwareBlock",
-          "display_name": "1030 - 악성 코드 탐지 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1030"
-        },
-        {
-          "code": 1040,
-          "label": "spam",
-          "display_name": "1040 - 스팸 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1040"
-        },
-        {
-          "code": 1050,
-          "label": "tgWebfilter",
-          "display_name": "1050 - 웹필터 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1050"
-        },
-        {
-          "code": 1070,
-          "label": "contentsFilter",
-          "display_name": "1070 - 어플리케이션 필터 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1070"
-        },
-        {
-          "code": 1080,
-          "label": "ipsecVpn",
-          "display_name": "1080 - IPSec VPN 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1080"
-        },
-        {
-          "code": 1090,
-          "label": "sslVpn",
-          "display_name": "1090 - SSL VPN 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1090"
-        },
-        {
-          "code": 1100,
-          "label": "tgIps",
-          "display_name": "1100 - IPS 로그",
-          "category": "threat",
-          "device_types": [
-            3
-          ],
-          "source_key": "1100"
-        },
-        {
-          "code": 1102,
-          "label": "tgAppAwareness",
-          "display_name": "1102 - 어플리케이션 인지 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1102"
-        },
-        {
-          "code": 1110,
-          "label": "dns",
-          "display_name": "1110 - DNS 필터 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1110"
-        },
-        {
-          "code": 1121,
-          "label": "iac",
-          "display_name": "1121 - IAC APP 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1121"
-        },
-        {
-          "code": 1130,
-          "label": "antimalsite",
-          "display_name": "1130 - Anti-Malsite Filter 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1130"
-        },
-        {
-          "code": 1140,
-          "label": "tgQos",
-          "display_name": "1140 - QoS 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1140"
-        },
-        {
-          "code": 1141,
-          "label": "tgLbqos",
-          "display_name": "1141 - LBQoS 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1141"
-        },
-        {
-          "code": 1170,
-          "label": "tgCnc",
-          "display_name": "1170 - CNC 탐지 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1170"
-        },
-        {
-          "code": 1180,
-          "label": "threatDetect",
-          "display_name": "1180 - 유입 파일 검사 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1180"
-        },
-        {
-          "code": 1181,
-          "label": "requestDetect",
-          "display_name": "1181 - 유입 파일 검사 요청 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1181"
-        },
-        {
-          "code": 1230,
-          "label": "dlp",
-          "display_name": "1230 - DLP 차단 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1230"
-        },
-        {
-          "code": 1260,
-          "label": "device",
-          "display_name": "1260 - 디바이스 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1260"
-        },
-        {
-          "code": 1270,
-          "label": "siteInspect",
-          "display_name": "1270 - SITE Inspect 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1270"
-        },
-        {
-          "code": 1900,
-          "label": "tgEMEvent",
-          "display_name": "1900 - 모니터링 이벤트 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1900"
-        },
-        {
-          "code": 1901,
-          "label": "tgEMStatus",
-          "display_name": "1901 - 모니터링 상태 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1901"
-        },
-        {
-          "code": 1902,
-          "label": "policyCount",
-          "display_name": "1902 - 정책별 카운터 로그",
-          "category": null,
-          "device_types": [
-            3
-          ],
-          "source_key": "1902"
-        },
-        {
           "code": 2101,
           "label": "traffic_allow",
           "display_name": "허용 로그(Traffic_Allow)",
           "category": "traffic",
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2101"
         },
@@ -388,8 +79,7 @@
           "display_name": "차단 로그(Traffic_Deny)",
           "category": "traffic",
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2102"
         },
@@ -399,8 +89,7 @@
           "display_name": "블랙리스트 차단 로그(Blocklist)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2103"
         },
@@ -410,8 +99,7 @@
           "display_name": "지역 기반 차단 로그(Regional_Block)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2104"
         },
@@ -421,8 +109,7 @@
           "display_name": "IP/MAC 제어 로그(IP/MAC_Control)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2105"
         },
@@ -432,8 +119,7 @@
           "display_name": "프로토콜이상 로그(Protocol_Anomaly)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2106"
         },
@@ -443,8 +129,7 @@
           "display_name": "ZTNA SWG 로그(ZTNA_SWG)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2107"
         },
@@ -454,8 +139,7 @@
           "display_name": "ZTNA 로그(ZTNA_EVENT)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2108"
         },
@@ -465,8 +149,7 @@
           "display_name": "IPS 로그 (IPS)",
           "category": "threat",
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2201"
         },
@@ -476,8 +159,7 @@
           "display_name": "애플리케이션 제어 로그 (APP_Control)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2202"
         },
@@ -487,8 +169,7 @@
           "display_name": "프록시 필터 로그 (Proxy_Filter)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2203"
         },
@@ -498,8 +179,7 @@
           "display_name": "DNS 필터 로그 (DNS_Filter)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2204"
         },
@@ -509,8 +189,7 @@
           "display_name": "안티 바이러스 로그 (Anti_Virus)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2205"
         },
@@ -520,8 +199,7 @@
           "display_name": "안티 스팸 로그 (Anti_Spam)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2206"
         },
@@ -531,8 +209,7 @@
           "display_name": "웹 필터 로그 (Website_Filter)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2207"
         },
@@ -542,8 +219,7 @@
           "display_name": "유해 사이트 차단 로그 (Anti_MalSite_Filter)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2208"
         },
@@ -553,8 +229,7 @@
           "display_name": "C&C 연결 차단 로그 (C&C_Filter)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2209"
         },
@@ -564,8 +239,7 @@
           "display_name": "위협파일 분석 요청 로그 (MDS)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2210"
         },
@@ -575,8 +249,7 @@
           "display_name": "DLP 로그 (Data_Leak_Prevention)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2211"
         },
@@ -586,8 +259,7 @@
           "display_name": "DDoS 로그 (Anti_DDoS)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2212"
         },
@@ -597,8 +269,7 @@
           "display_name": "SITE inspect 로그 (SITE Inspect Integration Log)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2213"
         },
@@ -608,8 +279,7 @@
           "display_name": "YARA 탐지 로그(yara)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2214"
         },
@@ -619,8 +289,7 @@
           "display_name": "관리자 로그 (Admin)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2301"
         },
@@ -630,8 +299,7 @@
           "display_name": "이벤트 로그 (Event)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2302"
         },
@@ -641,8 +309,7 @@
           "display_name": "IPSec VPN 상태 로그 (IPSec_VPN_State)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2401"
         },
@@ -652,8 +319,7 @@
           "display_name": "사용자 인증 로그 (SSL_VPN_Authentication)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2402"
         },
@@ -663,8 +329,7 @@
           "display_name": "사용자 접속 로그 (SSL_VPN_Connection)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2403"
         },
@@ -674,8 +339,7 @@
           "display_name": "LW VPN 상태 로그 (LW_VPN_STATE)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2404"
         },
@@ -685,8 +349,7 @@
           "display_name": "사용자 이벤트 로그 (ssl_vpn_event)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2405"
         },
@@ -696,8 +359,7 @@
           "display_name": "모니터링 상태 로그 (MONITORING STATE)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2500"
         },
@@ -707,8 +369,7 @@
           "display_name": "시스템 사용량 로그 (System_Usage)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2501"
         },
@@ -718,8 +379,7 @@
           "display_name": "프로세스 사용량 로그 (Process_Usage)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2502"
         },
@@ -729,8 +389,7 @@
           "display_name": "인터페이스 사용량 로그 (Interface_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2503"
         },
@@ -740,8 +399,7 @@
           "display_name": "정책별 트래픽 사용량 로그 (Policy_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2504"
         },
@@ -751,8 +409,7 @@
           "display_name": "HA 트래픽 현황 (HA_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2505"
         },
@@ -762,8 +419,7 @@
           "display_name": "허용/차단별 트래픽 (Allow_Deny_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2506"
         },
@@ -773,8 +429,7 @@
           "display_name": "VLAN ID 별 트래픽 (Vlan_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2507"
         },
@@ -784,8 +439,7 @@
           "display_name": "IPSec VPN 터널별 트래픽 (IPSec_VPN_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2508"
         },
@@ -795,8 +449,7 @@
           "display_name": "IPSec VPN 터널 수 로그 (IPSec_VPN_Tunnel)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2509"
         },
@@ -806,8 +459,7 @@
           "display_name": "SSL VPN 터널 수 (미전송 로그)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2510"
         },
@@ -817,8 +469,7 @@
           "display_name": "SD-WAN 트래픽 (SDWAN)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2511"
         },
@@ -828,8 +479,7 @@
           "display_name": "Hit Count (미전송 로그)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2512"
         },
@@ -839,8 +489,7 @@
           "display_name": "LW VPN 트래픽 (LW_VPN_Traffic)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2513"
         },
@@ -850,8 +499,7 @@
           "display_name": "LW VPN 터널 수 (LW_VPN_Tunnel)",
           "category": null,
           "device_types": [
-            1,
-            2
+            1
           ],
           "source_key": "2514"
         },
@@ -1451,8 +1099,7 @@
           "display_name": "차단(블랙리스트) 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "blacklist"
         },
@@ -1462,8 +1109,7 @@
           "display_name": "탐지 로그",
           "category": "threat",
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "event"
         },
@@ -1473,8 +1119,7 @@
           "display_name": "FrameSize 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "framesize"
         },
@@ -1484,8 +1129,7 @@
           "display_name": "Interface 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "interface"
         },
@@ -1495,8 +1139,7 @@
           "display_name": "Qos 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "qos"
         },
@@ -1506,8 +1149,7 @@
           "display_name": "Szone(SecurityZone) 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "securityzone"
         },
@@ -1517,8 +1159,7 @@
           "display_name": "Service 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "service"
         },
@@ -1528,8 +1169,7 @@
           "display_name": "과부하 규칙 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "signature_load"
         },
@@ -1539,8 +1179,7 @@
           "display_name": "시스템 로그 (이벤트)",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "system_event"
         },
@@ -1550,8 +1189,7 @@
           "display_name": "모니터링 상태 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "system_monitor"
         },
@@ -1561,8 +1199,7 @@
           "display_name": "시스템 로그 (리소스)",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "system_resource"
         },
@@ -1682,8 +1319,7 @@
           "display_name": "전체 트래픽 로그",
           "category": null,
           "device_types": [
-            5,
-            6
+            5
           ],
           "source_key": "rt_interface"
         },

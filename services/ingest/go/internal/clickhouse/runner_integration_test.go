@@ -50,7 +50,7 @@ func TestRunnerCursorModeStoresKeysAndQueryNames(t *testing.T) {
 		return &journal.Field{FieldId: id, Value: &journalv1alpha1.Field_Str{Str: v}}
 	}
 	records := []*journal.Record{
-		{ // XTG traffic_allow
+		{ // NGFW(XTG) traffic_allow
 			EventTimeUs: baseTimeUS, RecvTimeUs: baseTimeUS + 1, DeviceType: 1, ModuleId: 2101, SchemaVersion: 1,
 			Raw: []byte("raw-0"),
 			Fields: []*journal.Field{
@@ -61,7 +61,7 @@ func TestRunnerCursorModeStoresKeysAndQueryNames(t *testing.T) {
 				{FieldId: 100067, Value: &journalv1alpha1.Field_I64{I64: 2}}, // direction → dev.direction (A5)
 			},
 		},
-		{ // AIPS event
+		{ // IPS(AIPS) event
 			EventTimeUs: baseTimeUS + 1, RecvTimeUs: baseTimeUS + 2, DeviceType: 5, ModuleId: 1000004, SchemaVersion: 1,
 			Raw: []byte("raw-1"),
 			Fields: []*journal.Field{

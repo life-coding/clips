@@ -230,7 +230,7 @@ func (f *framer) frames(b *pipeline.Batch) error {
 }
 
 // isOctetCounted는 프레임이 octet-counting('MSG-LEN SP')으로 시작하는지 본다. 첫 바이트가
-// 숫자인 것만으로는 판별하지 않는다 — 줄바꿈 프레이밍으로 오는 CSV 본문(DPX·TG)이 숫자로
+// 숫자인 것만으로는 판별하지 않는다 — 줄바꿈 프레이밍으로 오는 CSV 본문(DPX)이 숫자로
 // 시작한다('3`0`...'). 1~9로 시작하는 숫자열 바로 뒤에 SP가 와야 octet-counting이다.
 // more가 true면 숫자만 왔고 바이트가 더 와야 판별할 수 있다.
 func isOctetCounted(data []byte) (octet, more bool) {
