@@ -865,3 +865,65 @@ describe('검색 탭 (J8 범위 추가 2026-12-06)', () => {
     expect(tabs()).toHaveLength(1);
   });
 });
+
+describe('검색 기간 — 상대 기간·공유 링크 (J8 결정 2026-12-06)', () => {
+  const tabs = (): HTMLElement[] => screen.getAllByRole('tab');
+  const sentRange = (): { from: string; to: string } =>
+    searches().at(-1)?.body?.['time_range'] as { from: string; to: string };
+
+  it('상대 기간은 URL·저장에 rel로만 남고, 읽을 때·새로 고칠 때 지금 기준으로 다시 푼다', () => {
+    const old = { from: '2026-01-01T00:00:00.000Z', to: '2026-01-01T01:00:00.000Z', field: 'event_time' } as const;
+    const relative = { ...defaultState(old), relative: 3600 };
+    const query = serializeState(relative);
+    expect(decodeURIComponent(query)).toContain('"rel":3600');
+    expect(decodeURIComponent(query)).not.toContain('2026-01-01');
+    const parsed = parseState(query);
+    expect(parsed?.relative).toBe(3600);
+    expect(Math.abs(Date.parse(parsed?.timeRange.to ?? '') - Date.now())).toBeLessThan(60_000);
+    expect(Date.parse(parsed?.timeRange.to ?? '') - Date.parse(parsed?.timeRange.from ?? '')).toBe(3_600_000);
+    // 절대 기간은 그대로 남는다.
+    expect(parseState(serializeState(defaultState(old)))?.timeRange.from).toBe(old.from);
+  });
+
+  it('저장된 상대 기간 탭을 열면 옛 시각이 아니라 지금 기준으로 검색하고, 검색(새로 고침)도 다시 푼다', async () => {
+    const stale = { from: '2026-01-01T00:00:00.000Z', to: '2026-01-01T01:00:00.000Z', field: 'event_time' } as const;
+    saveTabs(singleTabModel(createTab({ ...defaultState(stale), relative: 3600 })));
+    mockApi();
+    render(<SearchPage />);
+    await waitFor(() => expect(searches().length).toBeGreaterThan(0));
+    const first = sentRange();
+    expect(Math.abs(Date.parse(first.to) - Date.now())).toBeLessThan(60_000);
+    expect(tabs()[0]?.getAttribute('aria-label')).toContain('최근 1시간');
+
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await act(async () => {
+      within(screen.getByRole('tabpanel')).getByRole('button', { name: '검색' }).click();
+    });
+    await waitFor(() => expect(Date.parse(sentRange().to)).toBeGreaterThan(Date.parse(first.to)));
+  });
+
+  it('공유는 기간을 절대 시각으로 굳힌 링크를 만들고, 그 링크는 받는 쪽에서 새 탭(절대 기간)으로 열린다', async () => {
+    mockApi();
+    await openPage();
+    const used = sentRange();
+    await act(async () => {
+      screen.getByRole('button', { name: '공유' }).click();
+    });
+    const link = (screen.getByLabelText('기간을 고정한 공유 링크') as HTMLInputElement).value;
+    const hash = link.slice(link.indexOf('#'));
+    const frozen = parseState(hashQuery(hash));
+    expect(frozen?.relative).toBeNull();
+    expect(frozen?.timeRange.from).toBe(used.from);
+    expect(frozen?.timeRange.to).toBe(used.to);
+
+    // 받는 사람(이미 탭이 있는 사람)이 링크를 연다: 탭을 덮지 않고 새 탭, 굳힌 기간 그대로 검색한다.
+    cleanup();
+    globalThis.history.replaceState(null, '', hash);
+    mockApi();
+    render(<SearchPage />);
+    await waitFor(() => expect(tabs()).toHaveLength(2));
+    expect(tabs()[1]?.getAttribute('aria-selected')).toBe('true');
+    expect(tabs()[1]?.getAttribute('aria-label')).not.toContain('최근');
+    await waitFor(() => expect(sentRange()).toEqual({ ...used, field: 'event_time' }));
+  });
+});

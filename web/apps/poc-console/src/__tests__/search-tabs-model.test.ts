@@ -102,16 +102,16 @@ describe('검색 탭 모델', () => {
     expect(stepTab(model, -1).activeId).toBe(model.tabs[1]?.id);
   });
 
-  it('이름은 질의에서 짓는다', () => {
-    const now = Date.parse(RANGE.to);
-    expect(autoTitle({ ...base, dsl: 'action = deny' }, now)).toBe('action:deny · 최근 1시간');
-    expect(autoTitle(base, now)).toBe('모든 로그 · 최근 1시간');
-    expect(autoTitle({ ...base, chips: [{ id: 'x', field: 'severity', value: 4, exclude: true, enabled: true }] }, now)).toBe(
+  it('이름은 질의에서 짓고, 상대 기간은 "최근 …", 고른 절대 기간은 날짜·길이다', () => {
+    const rel = { ...base, relative: 3600 };
+    expect(autoTitle({ ...rel, dsl: 'action = deny' })).toBe('action:deny · 최근 1시간');
+    expect(autoTitle(rel)).toBe('모든 로그 · 최근 1시간');
+    expect(autoTitle({ ...rel, chips: [{ id: 'x', field: 'severity', value: 4, exclude: true, enabled: true }] })).toBe(
       'NOT severity:4 · 최근 1시간',
     );
-    // 끝이 지금에서 멀면 "최근"이라 하지 않는다(기간은 절대 시각이다).
-    expect(autoTitle(base, now + 86_400_000)).toContain('1시간');
-    expect(autoTitle(base, now + 86_400_000)).not.toContain('최근');
+    // 절대 기간(직접 고름·공유 링크)은 "최근"이라 하지 않는다.
+    expect(autoTitle(base)).toContain('1시간');
+    expect(autoTitle(base)).not.toContain('최근');
   });
 });
 

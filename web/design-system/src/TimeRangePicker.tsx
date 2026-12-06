@@ -6,9 +6,9 @@
  * - 자주 쓰는 기간: 최근 15분 ~ 30일
  * - 직접 입력: 시작·끝(지역 시각)과 기준 시각 필드
  *
- * v0 API는 **절대 시각만** 받는다. 상대 기간("최근 1시간")은 고른 순간 절대 시각으로 풀어서 내보낸다
- * (common.yaml TimeRange: "상대 시각은 클라이언트가 풀어서 보낸다"). 그래서 Discover와 달리 "최근 1시간"이라는 이름을
- * 상태로 들고 다니지 않는다 — 링크로 공유한 기간이 받는 사람에게도 같은 기간이어야 하기 때문이다(J8 결정).
+ * v0 API는 **절대 시각만** 받는다. 상대 기간("최근 1시간")은 고른 순간 절대 시각으로 풀어서 내보내고, 그 상대 기간(초)도
+ * 함께 알린다(`onChange`의 둘째 인자). 화면은 상대 기간을 상태로 들고 다니며 열 때·새로 고칠 때 다시 푼다
+ * (J8 결정 2026-12-06, Discover와 같다). 직접 입력한 시각은 절대 기간이다(둘째 인자 `null`).
  *
  * 입력은 브라우저 지역 시각(`datetime-local`)으로 받고 UTC로 바꿔 내보낸다. 타임존 변환은 화면의 일이다 (common.yaml §3).
  */
@@ -41,7 +41,10 @@ const MAX_QUICK_AMOUNT = 525_600;
 
 export interface TimeRangePickerProps {
   readonly value: TimeRange;
-  readonly onChange: (next: TimeRange) => void;
+  /** 새 기간. `relative`는 상대 기간(초)이고, 직접 입력한 절대 기간이면 `null`이다. */
+  readonly onChange: (next: TimeRange, relative: number | null) => void;
+  /** 지금 기간이 상대 기간이면 그 초. 막대에 "최근 1시간"으로 보인다(절대 시각은 툴팁). */
+  readonly relative?: number | null;
   /** 기준 시각 필드도 고를 수 있게 할지. 통계·검색 모두 쓴다. */
   readonly showField?: boolean;
 }
@@ -95,7 +98,7 @@ export function resolveQuickRange(seconds: number, field: TimeRange['field']): T
   };
 }
 
-export function TimeRangePicker({ value, onChange, showField = true }: TimeRangePickerProps) {
+export function TimeRangePicker({ value, onChange, showField = true, relative = null }: TimeRangePickerProps) {
   const popover = usePopover();
   const [amount, setAmount] = useState(15);
   const [unit, setUnit] = useState<Unit>('m');
@@ -106,7 +109,7 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
   const utc = `UTC [${value.from}, ${value.to})`;
 
   const pick = (seconds: number): void => {
-    onChange(resolveQuickRange(seconds, value.field));
+    onChange(resolveQuickRange(seconds, value.field), seconds);
     popover.close();
   };
 
@@ -129,13 +132,23 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
         type="button"
         className="ds-datepicker__range"
         title={utc}
-        aria-label={`기간 ${formatRangeEnd(value.from)}부터 ${formatRangeEnd(value.to)}까지, ${span}`}
+        aria-label={
+          relative !== null
+            ? `기간 최근 ${formatSpan(relative * 1000)} (상대 기간)`
+            : `기간 ${formatRangeEnd(value.from)}부터 ${formatRangeEnd(value.to)}까지, ${span}`
+        }
         onClick={popover.toggle}
       >
-        <span>{formatRangeEnd(value.from)}</span>
-        <Icon name="arrow-right" size="sm" className="ds-datepicker__arrow" />
-        <span>{formatRangeEnd(value.to)}</span>
-        <span className="ds-datepicker__span">{span}</span>
+        {relative !== null ? (
+          <span>최근 {formatSpan(relative * 1000)}</span>
+        ) : (
+          <>
+            <span>{formatRangeEnd(value.from)}</span>
+            <Icon name="arrow-right" size="sm" className="ds-datepicker__arrow" />
+            <span>{formatRangeEnd(value.to)}</span>
+            <span className="ds-datepicker__span">{span}</span>
+          </>
+        )}
       </button>
       <Popover open={popover.open} onClose={popover.close} anchor={popover.anchor} label="기간" width={340}>
         <div className="ds-datepicker__panel">
@@ -193,7 +206,7 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
                 value={toLocalInput(value.from)}
                 onChange={(event) => {
                   const iso = fromLocalInput(event.target.value);
-                  if (iso !== null) onChange({ ...value, from: iso });
+                  if (iso !== null) onChange({ ...value, from: iso }, null);
                 }}
               />
             </label>
@@ -205,7 +218,7 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
                 value={toLocalInput(value.to)}
                 onChange={(event) => {
                   const iso = fromLocalInput(event.target.value);
-                  if (iso !== null) onChange({ ...value, to: iso });
+                  if (iso !== null) onChange({ ...value, to: iso }, null);
                 }}
               />
             </label>
@@ -217,7 +230,8 @@ export function TimeRangePicker({ value, onChange, showField = true }: TimeRange
                   title="event_time은 장비 시각, recv_time은 수신 시각"
                   value={value.field ?? 'event_time'}
                   onChange={(event) =>
-                    onChange({ ...value, field: event.target.value === 'recv_time' ? 'recv_time' : 'event_time' })
+                    // 기준 시각만 바꾸면 상대·절대 여부는 그대로다.
+                    onChange({ ...value, field: event.target.value === 'recv_time' ? 'recv_time' : 'event_time' }, relative)
                   }
                 >
                   <option value="event_time">event_time</option>

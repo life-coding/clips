@@ -10,7 +10,8 @@
  * - 단축키: Alt+T 새 탭, Alt+W 닫기, Alt+] / Alt+[ 다음·이전(브라우저가 넘겨주면 Ctrl+PageDown/PageUp도).
  *   Ctrl+T·Ctrl+W는 브라우저 몫이라 쓰지 않는다.
  *
- * 기간은 탭마다 절대 시각이다. 상대 기간을 들고 다닐지는 결정되지 않았다(J8 확인 필요 1) — 지금 동작을 지킨다.
+ * 기간(J8 결정 2026-12-06): 상대 기간("최근 1시간")은 탭 상태·URL에 상대로 남고, 탭을 열 때·새로 고칠 때 다시 푼다.
+ * 사용자가 고른 절대 기간은 절대로 남는다. 장애 공유는 머리말 "공유"가 기간을 굳힌 링크를 만든다. API는 늘 절대 시각을 받는다.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { freshSearchState, initialSearchState, SearchSession } from '../search/SearchSession.tsx';
@@ -158,11 +159,8 @@ export function SearchPage() {
 
   const recent = cachedTabIds(model);
   const cached = new Set([...recent].filter((id) => visited.has(id) || id === model.activeId));
-  const now = Date.now();
   const views = useMemo(
-    () => model.tabs.map((tab) => ({ id: tab.id, title: tabTitle(tab, now), status: tab.status, unseen: tab.unseen })),
-    // 이름의 "최근"은 탭이 바뀔 때만 다시 따진다(매 렌더 시계를 보지 않는다).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    () => model.tabs.map((tab) => ({ id: tab.id, title: tabTitle(tab), status: tab.status, unseen: tab.unseen })),
     [model.tabs],
   );
 
@@ -194,7 +192,7 @@ export function SearchPage() {
             key={tab.id}
             id={tabPanelId(tab.id)}
             role="tabpanel"
-            aria-label={tabTitle(tab, now)}
+            aria-label={tabTitle(tab)}
             className="stabs__panel"
             hidden={tab.id !== model.activeId}
           >

@@ -101,6 +101,8 @@ import {
   newChipId,
   parseState,
   serializeState,
+  freezeState,
+  refreshRelative,
   type SearchState,
   type SortChoice,
   type SplitChoice,
@@ -143,7 +145,7 @@ export function initialSearchState(): SearchState {
 export function freshSearchState(): SearchState {
   const shared = readContext();
   if (shared !== null) return { ...defaultState(shared.timeRange), scope: shared.scope };
-  return defaultState(resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'));
+  return defaultState(resolveQuickRange(DEFAULT_RANGE_SECONDS, 'event_time'), DEFAULT_RANGE_SECONDS);
 }
 
 function findExample(id: string | null): IrExample | null {
@@ -174,12 +176,15 @@ export interface SearchSessionProps {
 
 export function SearchSession({ active, initial, onChange, onStatus }: SearchSessionProps) {
   const catalog = useCatalog();
-  const [state, setState] = useState<SearchState>(initial.state);
+  // 상대 기간은 탭을 열 때(세션이 마운트될 때)마다 그때의 "지금"으로 다시 푼다(J8 결정 2026-12-06).
+  // 다시 풀면 기간이 옮겨지므로 저장된 쪽 커서·열린 문서는 쓸 수 없다(커서는 옛 기간에 묶인다). 절대 기간 탭만 돌아간다.
+  const [state, setState] = useState<SearchState>(() => refreshRelative(initial.state));
+  const reResolved = initial.state.relative !== null;
   const [dslDraft, setDslDraft] = useState(state.dsl);
   const [runNonce, setRunNonce] = useState(0);
   const [collapsed, setCollapsed] = useState(initial.ui.chartHidden);
-  const [cursors, setCursors] = useState<readonly string[]>(initial.ui.cursors);
-  const [selectedRow, setSelectedRow] = useState<number | null>(initial.ui.selectedRow);
+  const [cursors, setCursors] = useState<readonly string[]>(reResolved ? [] : initial.ui.cursors);
+  const [selectedRow, setSelectedRow] = useState<number | null>(reResolved ? null : initial.ui.selectedRow);
   const [fieldSearch, setFieldSearch] = useState('');
   const [openField, setOpenField] = useState<OpenField | null>(null);
   const [cancelled, setCancelled] = useState(false);
@@ -341,7 +346,7 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
   // 다시 마운트된 탭(결과 캐시에서 밀려났다 돌아온 탭, 새로 고침)은 저장된 쪽·열린 문서로 돌아간다.
   // StrictMode가 effect를 두 번 돌려도 같은 결과가 나오게, "처음 조건 그대로인가"를 키로 비교한다.
   const restoring = useRef<string | null>(
-    initial.ui.cursors.length > 0 || initial.ui.selectedRow !== null ? `${queryKey}|${sortKey}` : null,
+    !reResolved && (initial.ui.cursors.length > 0 || initial.ui.selectedRow !== null) ? `${queryKey}|${sortKey}` : null,
   );
   useEffect(() => {
     setCancelled(false);
@@ -477,7 +482,8 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
   };
 
   const onRun = (): void => {
-    update({ dsl: dslDraft });
+    // 새로 고침: 상대 기간이면 지금 기준으로 다시 푼다(절대 기간은 그대로).
+    setState((current) => refreshRelative({ ...current, dsl: dslDraft }));
     setRunNonce((n) => n + 1);
   };
   const onCancel = (): void => {
@@ -503,7 +509,9 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
     const span = exampleSpanSeconds(loaded);
     update({
       exampleId: loaded.id,
-      ...(span === null ? {} : { timeRange: resolveQuickRange(span, state.timeRange.field ?? 'event_time') }),
+      ...(span === null
+        ? {}
+        : { timeRange: resolveQuickRange(span, state.timeRange.field ?? 'event_time'), relative: span }),
     });
   };
 
@@ -563,6 +571,7 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
             />
           )}
         </PopoverButton>
+        <ShareButton state={state} />
       </PageTools>
       )}
 
@@ -602,7 +611,13 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
               />
             )
           }
-          time={<TimeRangePicker value={state.timeRange} onChange={(timeRange: TimeRange) => update({ timeRange })} />}
+          time={
+            <TimeRangePicker
+              value={state.timeRange}
+              relative={state.relative}
+              onChange={(timeRange: TimeRange, relative: number | null) => update({ timeRange, relative })}
+            />
+          }
           actions={<QuerySubmit pending={pending} dirty={dirty} onSubmit={onRun} onCancel={onCancel} />}
         />
         {example === null && (
@@ -701,7 +716,8 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
             onSplitChange={(split: SplitChoice) => update({ split })}
             effectiveSplit={effectiveSplit}
             timeRange={state.timeRange}
-            onSelectRange={(timeRange) => update({ timeRange })}
+            // 끌어서 고른 구간은 사용자가 고른 절대 기간이다.
+            onSelectRange={(timeRange) => update({ timeRange, relative: null })}
             dictionaries={catalog.dictionaries}
             fieldsByName={catalog.fieldsByName}
             seriesLimited={seriesLimited}
@@ -832,6 +848,63 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
         />
       )}
     </div>
+  );
+}
+
+/** 공유 링크: 상대 기간을 지금 푼 절대 기간으로 굳힌 이 검색의 주소. */
+export function frozenShareLink(state: SearchState, base: string): string {
+  return `${base}#${SEARCH_PATH}?${serializeState(freezeState(state))}`;
+}
+
+/**
+ * 공유(J8 결정 2026-12-06): 장애 공유용으로 기간을 **절대 시각으로 굳힌** 링크를 만든다. URL 막대의 링크는 상대 기간이라
+ * 받는 사람이 나중에 열면 다른 시간을 본다. 굳힌 링크는 언제 열어도 같은 기간이고, 받는 쪽에서는 새 탭으로 열린다.
+ * 클립보드를 쓸 수 없으면(권한·http) 입력 칸의 글자를 직접 복사하게 둔다.
+ */
+function ShareButton({ state }: { readonly state: SearchState }) {
+  const [copied, setCopied] = useState<'idle' | 'ok' | 'failed'>('idle');
+  const base = `${globalThis.location.origin}${globalThis.location.pathname}`;
+  const link = frozenShareLink(state, base);
+  return (
+    <PopoverButton label="공유" icon="copy" panelLabel="공유 링크" align="end" width={420}>
+      {() => (
+        <div className="disc-share">
+          <h3 className="ds-popover__title">
+            기간을 고정한 링크 · {state.timeRange.from} ~ {state.timeRange.to}
+          </h3>
+          <input
+            className="ds-input"
+            readOnly
+            aria-label="기간을 고정한 공유 링크"
+            value={link}
+            onFocus={(event) => event.currentTarget.select()}
+          />
+          <div className="ds-popover__foot">
+            <span className="disc-addfilter__spacer" role="status">
+              {copied === 'ok' ? '복사했다' : copied === 'failed' ? '복사하지 못했다. 위 칸에서 직접 복사한다.' : ''}
+            </span>
+            <button
+              type="button"
+              className="ds-button"
+              onClick={() => {
+                const clipboard = globalThis.navigator?.clipboard;
+                if (clipboard === undefined) {
+                  setCopied('failed');
+                  return;
+                }
+                clipboard.writeText(link).then(
+                  () => setCopied('ok'),
+                  () => setCopied('failed'),
+                );
+              }}
+            >
+              <Icon name="copy" size="sm" />
+              링크 복사
+            </button>
+          </div>
+        </div>
+      )}
+    </PopoverButton>
   );
 }
 

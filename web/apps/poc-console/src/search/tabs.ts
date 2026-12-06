@@ -189,17 +189,15 @@ export function stepTab(model: TabsModel, delta: 1 | -1): TabsModel {
 
 // --- 이름 --------------------------------------------------------------------
 
-function timeLabel(range: TimeRange, now: number): string {
-  const from = Date.parse(range.from);
-  const to = Date.parse(range.to);
-  const span = formatSpan(to - from);
-  // 끝이 "지금" 근처면 Discover처럼 "최근 1시간"으로 읽힌다. 기간은 여전히 절대 시각이다(확인 필요 1).
-  if (Math.abs(now - to) < 120_000) return `최근 ${span}`;
-  return `${formatRangeEnd(range.from).slice(0, 11)} · ${span}`;
+function timeLabel(state: SearchState): string {
+  // 상대 기간은 "최근 1시간"(열 때마다 다시 푼다), 사용자가 고른 절대 기간은 그 날짜·길이(J8 결정 2026-12-06).
+  if (state.relative !== null) return `최근 ${formatSpan(state.relative * 1000)}`;
+  const range: TimeRange = state.timeRange;
+  return `${formatRangeEnd(range.from).slice(0, 11)} · ${formatSpan(Date.parse(range.to) - Date.parse(range.from))}`;
 }
 
 /** 질의에서 지은 탭 이름(예: `action:deny · 최근 1시간`). */
-export function autoTitle(state: SearchState, now: number = Date.now()): string {
+export function autoTitle(state: SearchState): string {
   const parts: string[] = [];
   if (state.exampleId !== null) {
     parts.push(`예제 ${state.exampleId}`);
@@ -214,11 +212,11 @@ export function autoTitle(state: SearchState, now: number = Date.now()): string 
   }
   const what = parts.length === 0 ? '모든 로그' : parts.join(' ');
   const short = what.length > 40 ? `${what.slice(0, 39)}…` : what;
-  return `${short} · ${timeLabel(state.timeRange, now)}`;
+  return `${short} · ${timeLabel(state)}`;
 }
 
-export function tabTitle(tab: SearchTab, now?: number): string {
-  return tab.title ?? autoTitle(tab.state, now);
+export function tabTitle(tab: SearchTab): string {
+  return tab.title ?? autoTitle(tab.state);
 }
 
 // --- 저장 --------------------------------------------------------------------
