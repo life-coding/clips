@@ -156,9 +156,14 @@ export function OnboardingList({ tab, onTab }: { readonly tab: 'candidates' | 'r
 function StatTileCell({ label, value, tone, help }: { readonly label: string; readonly value: number | null; readonly tone?: 'warning'; readonly help?: boolean }) {
   // 타일이 곧 그리드 칸이다(감싸지 않는다). 그래야 같은 줄 타일 높이가 같아진다(레이아웃 규칙 3).
   return (
-    <StatTile label={label} value={value === null ? null : formatNumber(value)} kpi tone={tone} toneLabel={tone === undefined ? undefined : '확인'}>
-      {help === true && <HelpIcon topic="unmatchedCount" />}
-    </StatTile>
+    <StatTile
+      label={label}
+      value={value === null ? null : formatNumber(value)}
+      kpi
+      tone={tone}
+      toneLabel={tone === undefined ? undefined : '확인'}
+      labelExtra={help === true ? <HelpIcon topic="unmatchedCount" /> : undefined}
+    />
   );
 }
 

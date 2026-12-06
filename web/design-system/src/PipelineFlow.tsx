@@ -251,9 +251,11 @@ function Stage({
             {lag.lag_seconds == null ? '' : ` · ${formatNumber(lag.lag_seconds)}초`}
           </span>
         )}
-        <span className="ds-flow__line">
-          p99 {view.stage === 'recv' ? '—' : formatMillis(view.p99Ms)} · 오류 {formatNumber(view.errorsTotal)} · 버림{' '}
-          {formatNumber(view.droppedTotal)}
+        {/* 좁은 칸(1440)에서 "버림 / 0"처럼 이름과 값이 갈라지지 않게 항목마다 묶어 둔다 — 줄은 항목 사이에서만 바뀐다(J13). */}
+        <span className="ds-flow__line ds-flow__line--items">
+          <span>p99 {view.stage === 'recv' ? '—' : formatMillis(view.p99Ms)}</span>
+          <span>오류 {formatNumber(view.errorsTotal)}</span>
+          <span>버림 {formatNumber(view.droppedTotal)}</span>
         </span>
         {!view.collecting && (
           <span className="ds-flow__line">원천 상태: {view.statusLabel}</span>
