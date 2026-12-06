@@ -54,6 +54,10 @@ loggen --proto tls --addr 127.0.0.1:6514 --tls-ca sink.pem --eps 10000
 # HTTP 수집 API (POST /api/v1/ingest/raw, NDJSON). 아래 "HTTP 전송" 절을 본다
 loggen --proto http --addr 127.0.0.1:8080 --eps 10000
 
+# --burst: 기본 -1(자동, 목표 속도의 100ms 분량까지 밀린 전송을 따라잡는다).
+#          0은 2026-12-06 전 기본값(버스트 없음) — 옛 측정을 재현할 때만. 높은 EPS에서 목표를 못 채운다(B1 결과 §8)
+loggen --proto tcp --addr 127.0.0.1:5515 --eps 20000 --burst 0     # 옛 동작 그대로
+
 # 속도 제한 없이 상한까지 (--eps를 주지 않으면 제한 없음)
 loggen --proto tcp --addr 127.0.0.1:5515 --duration 10s --workers 4 --json
 ```

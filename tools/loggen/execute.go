@@ -41,6 +41,9 @@ func execute(ctx context.Context, o *options, stdout, stderr *os.File) error {
 	if err != nil {
 		return err
 	}
+	if o.burst < loadgen.BurstAuto {
+		return fmt.Errorf("--burst는 -1(자동), 0(없음) 또는 양수다: %d", o.burst)
+	}
 	cfg := loadgen.Config{
 		Mix:         mix.Mix,
 		GenOptions:  genOpts,

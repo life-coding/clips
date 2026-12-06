@@ -30,7 +30,11 @@ type Config struct {
 	TargetEPS int64
 	// Unlimited는 속도 제한 없이 최대로 보낸다. 상한 측정에 쓴다.
 	Unlimited bool
-	// BurstEvents는 밀린 전송을 몰아서 보낼 수 있는 최대 이벤트 수다.
+	// BurstEvents는 밀린 전송을 몰아서 보낼 수 있는 최대 이벤트 수다. BurstAuto(음수)면 목표 속도의
+	// autoBurstWindow 분량(속도가 바뀌면 따라간다), 0이면 버스트 없음이다.
+	//
+	// 0은 2026-12-06 전까지의 기본값이다. 그때는 타이머가 늦게 깨어난 시간을 전부 용서해 목표 EPS를
+	// 못 채웠다(B1 결과 §8). 옛 측정을 재현할 때만 0을 쓴다.
 	BurstEvents int64
 
 	BatchSize int
@@ -67,6 +71,9 @@ type LineGenerator interface {
 	Append(dst []byte, seq uint64, t time.Time) []byte
 	Last() int
 }
+
+// BurstAuto는 Config.BurstEvents의 "자동"이다(loggen --burst 기본값, 시나리오 실행 기본값).
+const BurstAuto int64 = -1
 
 // 기본값.
 const (

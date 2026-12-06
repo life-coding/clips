@@ -187,7 +187,9 @@ func (c *Controller) launch(r *run) error {
 		if s.Rate.Mode == scenario.RateConstant && s.Rate.Burst != nil {
 			lc.BurstEvents = *s.Rate.Burst
 		} else {
-			lc.BurstEvents = defaultBurst(s, batch, maxInt(t.Workers, 1))
+			// 자동: 지금 목표의 100ms 분량. 0이면 타이머 오차를 전부 용서해 목표를 못 채운다
+			// (WSL: 200k 목표에 183k, 400k에 292k).
+			lc.BurstEvents = loadgen.BurstAuto
 		}
 		if p.Count > 0 {
 			n := int64(math.Round(float64(p.Count) * share))
@@ -214,29 +216,6 @@ func (c *Controller) launch(r *run) error {
 	r.state = StateRunning
 	c.mu.Unlock()
 	return nil
-}
-
-// defaultBurst는 밀린 전송을 따라잡을 수 있는 폭이다: 가장 높은 목표의 100ms 분량(워커 수만큼, 최소 배치 4개).
-//
-// 0이면 limiter가 잠을 넘겨 잔 시간(타이머 오차)을 전부 용서해 목표를 못 채운다. WSL에서 잰 값:
-// 버스트 0이면 200k 목표에 183k, 400k 목표에 292k에 그쳤다(배치 하나가 0.6~1.3ms라 오차 비중이 크다).
-func defaultBurst(s *scenario.Scenario, batch, workers int) int64 {
-	var peak int64
-	switch s.Rate.Mode {
-	case scenario.RateConstant:
-		peak = s.Rate.EPS
-	case scenario.RateSteps:
-		for _, st := range s.Rate.Steps {
-			if st.EPS > peak {
-				peak = st.EPS
-			}
-		}
-	}
-	b := peak / 10
-	if floor := int64(batch * 4 * workers); b < floor {
-		b = floor
-	}
-	return b
 }
 
 func maxInt(a, b int) int {

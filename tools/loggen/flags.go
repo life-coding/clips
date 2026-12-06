@@ -14,6 +14,7 @@ import (
 	"github.com/life-coding/clips/tools/internal/cli"
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/ingestapi"
+	"github.com/life-coding/clips/tools/internal/loadgen"
 	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
 )
@@ -90,7 +91,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.StringVar(&o.mix, "mix", "", "모듈별 비율\n예: traffic_allow=60,security_ips=30,dpxIps=10")
 
 	fs.Int64Var(&o.eps, "eps", 0, "목표 EPS. 0이면 제한 없이 최대로 보낸다")
-	fs.Int64Var(&o.burst, "burst", 0, "밀린 전송을 몰아서 보낼 수 있는 최대 이벤트 수")
+	fs.Int64Var(&o.burst, "burst", loadgen.BurstAuto, "밀린 전송을 몰아서 보낼 수 있는 최대 이벤트 수.\n-1(기본)=자동(목표 속도의 100ms 분량), 0=버스트 없음(2026-12-06 전 기본값, 옛 측정 재현용)")
 	fs.DurationVar(&o.duration, "duration", 0, "이 시간이 지나면 멈춘다 (예: 30s)")
 	fs.Int64Var(&o.count, "count", 0, "보낼 총 건수. 0이면 제한 없음")
 	fs.StringVar(&o.start, "start", "", "과거 구간 시작 (RFC 3339, 예: 2026-11-01T00:00:00Z). --end, --count와 함께 쓴다")
