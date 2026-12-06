@@ -61,7 +61,7 @@ func writeFullRun(t *testing.T, run string) {
 		must(writeJSON(filepath.Join(d, "max.result.json"),
 			stepResult{Seconds: 60, Drained: true, Sent: l.stored, Stored: l.stored}))
 		must(writeJSON(filepath.Join(d, "steady.result.json"), stepResult{Seconds: 60, Drained: true, Sent: 1000, Stored: 1000}))
-		must(writeJSON(filepath.Join(d, "max.gen-XTG.json"), loggenSummary{ActualEPS: fv(l.recv)}))
+		must(writeJSON(filepath.Join(d, "max.gen-NGFW.json"), loggenSummary{ActualEPS: fv(l.recv)}))
 		must(writeJSON(filepath.Join(d, "max.watch.json"), ingest(l.cpu, l.rs)))
 	}
 	q := func(name, kind string, p50 float64, rows int64) QueryStat {

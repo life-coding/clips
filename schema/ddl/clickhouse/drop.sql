@@ -25,6 +25,12 @@ DROP VIEW IF EXISTS `mv_threat_1h_threat`;
 
 DROP VIEW IF EXISTS `mv_threat_1d_threat`;
 
+DROP VIEW IF EXISTS `mv_device_types_1d_traffic`;
+
+DROP VIEW IF EXISTS `mv_device_types_1d_threat`;
+
+DROP VIEW IF EXISTS `mv_device_types_1d_ddos`;
+
 DROP TABLE IF EXISTS `rollup_stats_1m`;
 
 DROP TABLE IF EXISTS `rollup_stats_1h`;
@@ -36,6 +42,8 @@ DROP TABLE IF EXISTS `rollup_threat_1m`;
 DROP TABLE IF EXISTS `rollup_threat_1h`;
 
 DROP TABLE IF EXISTS `rollup_threat_1d`;
+
+DROP TABLE IF EXISTS `rollup_device_types_1d`;
 
 DROP TABLE IF EXISTS `log_traffic`;
 

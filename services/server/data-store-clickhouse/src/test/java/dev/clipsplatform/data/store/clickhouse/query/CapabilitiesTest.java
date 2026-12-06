@@ -37,7 +37,7 @@ class CapabilitiesTest {
                 checked++;
             }
         }
-        assertTrue(checked >= 15, "다중 타입 15개 + 목록 칸이 있어야 한다: " + checked);
+        assertTrue(checked >= 4, "다중 타입 4개(A8에서 TG 모듈이 빠진 뒤) + 목록 칸이 있어야 한다: " + checked);
     }
 
     @Test

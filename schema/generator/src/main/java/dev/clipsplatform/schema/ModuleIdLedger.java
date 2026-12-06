@@ -6,11 +6,13 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.Collections;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeMap;
 
 /**
@@ -23,6 +25,9 @@ import java.util.TreeMap;
  *   <li>원천 logId가 숫자가 아니거나 비어 있으면({@code event}, {@code AGENT_STATUS} 등 29개)
  *       {@value #ASSIGNED_BLOCK_FROM} 이상의 블록에서 코드를 **부여**한다.</li>
  *   <li>한 번 부여한 코드는 재사용·변경하지 않는다. 추가만 한다. 그래서 대장을 파일로 커밋한다.</li>
+ *   <li>원천에서 사라진 모듈은 지우지 않고 {@code retired: true}로 남긴다(A8: 지원하지 않는 장비의 모듈을
+ *       지웠다). 그 코드는 계속 묶여 있어서, 같은 숫자 logId를 가진 새 모듈이 오면 겹침으로 실패한다.
+ *       field_id 대장의 retired와 같은 규칙이다.</li>
  *   <li>0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).</li>
  * </ul>
  *
@@ -40,13 +45,21 @@ public final class ModuleIdLedger {
     static final int VERSION = 1;
 
     private final Map<String, Integer> moduleIds;
+    private final Map<String, RetiredModule> retired;
     private final boolean changed;
 
-    private ModuleIdLedger(Map<String, Integer> moduleIds, boolean changed) {
+    private ModuleIdLedger(Map<String, Integer> moduleIds, Map<String, RetiredModule> retired, boolean changed) {
         // 순서를 지키는 불변 Map이다. Map.copyOf는 반복 순서를 보장하지 않고
         // JVM 실행마다 섞어서 생성물 순서가 흔들린다(결정성이 깨진다).
         this.moduleIds = Collections.unmodifiableMap(new LinkedHashMap<>(moduleIds));
+        this.retired = Collections.unmodifiableMap(new LinkedHashMap<>(retired));
         this.changed = changed;
+    }
+
+    /**
+     * 원천에서 사라졌지만 코드를 묶어 둔 모듈. 대장에 적혀 있던 값을 그대로 지닌다(원천에는 더 없다).
+     */
+    public record RetiredModule(int moduleId, String sourceLogId, String device, String logName) {
     }
 
     /**
@@ -56,17 +69,45 @@ public final class ModuleIdLedger {
      */
     public static ModuleIdLedger loadAndFill(Path ledgerFile, SourceSchema source) {
         Map<String, Integer> existing = new LinkedHashMap<>();
+        Map<String, RetiredModule> recordedEntries = new LinkedHashMap<>();
+        Set<String> recordedRetired = new HashSet<>();
         if (Files.exists(ledgerFile)) {
+            String where = ledgerFile.toString();
             JsonNode root = Content.read(ledgerFile);
-            for (JsonNode entry : Content.requireNode(root, "modules", ledgerFile.toString())) {
-                existing.put(Content.requireText(entry, "module", ledgerFile.toString()),
-                        Content.requireNode(entry, "module_id", ledgerFile.toString()).asInt());
+            for (JsonNode entry : Content.requireNode(root, "modules", where)) {
+                String moduleKey = Content.requireText(entry, "module", where);
+                int code = Content.requireNode(entry, "module_id", where).asInt();
+                existing.put(moduleKey, code);
+                recordedEntries.put(moduleKey, new RetiredModule(code, entry.path("source_log_id").asText(""),
+                        entry.path("device").asText(""), entry.path("log_name").asText("")));
+                if (entry.path("retired").asBoolean(false)) {
+                    recordedRetired.add(moduleKey);
+                }
             }
         }
 
         Map<String, Integer> result = new LinkedHashMap<>();
         Map<Integer, String> usedCodes = new LinkedHashMap<>();
         boolean changed = false;
+
+        // 원천에서 사라진 모듈의 코드를 먼저 묶는다. 그래야 같은 번호의 새 모듈이 겹침으로 실패한다.
+        Map<String, RetiredModule> retired = new TreeMap<>();
+        for (Map.Entry<String, RetiredModule> recorded : recordedEntries.entrySet()) {
+            if (source.modules().containsKey(recorded.getKey())) {
+                continue;
+            }
+            String owner = usedCodes.put(recorded.getValue().moduleId(), recorded.getKey());
+            if (owner != null) {
+                throw new IllegalStateException("module-id 대장에서 코드가 겹친다: " + recorded.getValue().moduleId()
+                        + " (모듈 '" + owner + "'와 '" + recorded.getKey() + "')");
+            }
+            retired.put(recorded.getKey(), recorded.getValue());
+            changed |= !recordedRetired.contains(recorded.getKey());
+        }
+        // 폐기됐던 모듈이 원천에 다시 나타나면 같은 코드로 되살린다(아래에서 기존 코드를 그대로 쓴다).
+        for (String moduleKey : recordedRetired) {
+            changed |= source.modules().containsKey(moduleKey);
+        }
 
         // 숫자 logId는 그대로 쓴다. 대장에 다른 값이 적혀 있으면 원천과 어긋난 것이므로 실패시킨다.
         for (SourceSchema.SourceModule module : new TreeMap<>(source.modules()).values()) {
@@ -101,6 +142,7 @@ public final class ModuleIdLedger {
             }
         }
 
+        // 폐기 코드도 usedCodes에 있으므로 부여 블록의 다음 번호는 폐기 코드보다 뒤다(재사용 금지).
         int next = usedCodes.keySet().stream()
                 .filter(code -> code >= ASSIGNED_BLOCK_FROM)
                 .mapToInt(Integer::intValue)
@@ -116,7 +158,8 @@ public final class ModuleIdLedger {
         result.entrySet().stream()
                 .sorted(Map.Entry.comparingByValue())
                 .forEach(e -> sorted.put(e.getKey(), e.getValue()));
-        return new ModuleIdLedger(Content.ordered(sorted), changed || sorted.size() != existing.size());
+        return new ModuleIdLedger(Content.ordered(sorted), retired,
+                changed || sorted.size() + retired.size() != existing.size());
     }
 
     private static void put(Map<String, Integer> result, Map<Integer, String> usedCodes, String moduleKey, int code) {
@@ -146,7 +189,12 @@ public final class ModuleIdLedger {
         }
     }
 
-    /** 모듈 키 → module_id. 코드 오름차순이다. */
+    /** 원천에서 사라져 코드만 묶어 둔 모듈. 모듈 키 사전순. */
+    public Map<String, RetiredModule> retired() {
+        return retired;
+    }
+
+    /** 모듈 키 → module_id (원천에 있는 모듈만). 코드 오름차순이다. */
     public Map<String, Integer> moduleIds() {
         return moduleIds;
     }
@@ -170,20 +218,35 @@ public final class ModuleIdLedger {
         root.put("$comment", "로그 종류(모듈) 코드 사전 겸 할당 대장 (미결정 J4). 생성물이다 — 손으로 고치지 않고 "
                 + "'./gradlew :schema:generator:generate'로 다시 만든다. 원천 logId가 숫자면 그 숫자를 쓰고, "
                 + "숫자가 아니면 " + ASSIGNED_BLOCK_FROM + " 이상의 블록에서 코드를 부여한다. 한 번 부여한 코드는 "
-                + "재사용·변경하지 않는다. 0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).");
+                + "재사용·변경하지 않는다. 원천에서 사라진 모듈은 retired로 남겨 코드를 묶어 둔다. "
+                + "0은 '미지정'이라 쓰지 않는다 (spec/journal/record.proto).");
         root.put("version", VERSION);
         root.put("assigned_block_from", ASSIGNED_BLOCK_FROM);
-        ArrayNode modules = root.putArray("modules");
+        // 활성·폐기 모듈을 함께 코드 순으로 적는다. 폐기 모듈은 대장에 적혀 있던 값을 그대로 둔다.
+        Map<Integer, ObjectNode> rows = new TreeMap<>();
         moduleIds.forEach((moduleKey, code) -> {
             SourceSchema.SourceModule module = source.module(moduleKey);
-            ObjectNode entry = modules.addObject();
-            entry.put("module_id", code);
-            entry.put("module", moduleKey);
-            entry.put("source_log_id", module.logId());
-            entry.put("assigned", code >= ASSIGNED_BLOCK_FROM);
-            entry.put("device", module.device());
-            entry.put("log_name", module.logName());
+            rows.put(code, entry(code, moduleKey, module.logId(), module.device(), module.logName(), false));
         });
+        retired.forEach((moduleKey, module) -> rows.put(module.moduleId(), entry(module.moduleId(), moduleKey,
+                module.sourceLogId(), module.device(), module.logName(), true)));
+        ArrayNode modules = root.putArray("modules");
+        rows.values().forEach(modules::add);
         return root;
+    }
+
+    private static ObjectNode entry(int code, String moduleKey, String sourceLogId, String device, String logName,
+                                    boolean retired) {
+        ObjectNode entry = Content.newObject();
+        entry.put("module_id", code);
+        entry.put("module", moduleKey);
+        entry.put("source_log_id", sourceLogId);
+        entry.put("assigned", code >= ASSIGNED_BLOCK_FROM);
+        entry.put("device", device);
+        entry.put("log_name", logName);
+        if (retired) {
+            entry.put("retired", true);
+        }
+        return entry;
     }
 }

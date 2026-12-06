@@ -169,7 +169,7 @@ func TestDeviceFlagsCarried(t *testing.T) {
 
 // FuzzAppendRecord는 어떤 바이트도 panic 없이 생성 코드가 읽을 수 있는 레코드가 되는지 본다.
 func FuzzAppendRecord(f *testing.F) {
-	for _, m := range []string{"traffic_allow", "dpxIps", "tgIps", "Aips_Event"} {
+	for _, m := range []string{"traffic_allow", "dpxIps", "Attack_Start", "Aips_Event"} {
 		f.Add(goldenLine(f, m), uint8(0))
 	}
 	cat := testCatalog(f)

@@ -49,7 +49,7 @@ func testRegistry(t *testing.T) *logschema.Registry {
 // 여기서는 전송 경로만 본다.
 func testMix(t *testing.T) cli.ModuleMix {
 	t.Helper()
-	mix, err := cli.ParseModuleMix(testRegistry(t), "", "traffic_allow=60,tgIps=40")
+	mix, err := cli.ParseModuleMix(testRegistry(t), "", "traffic_allow=60,dpxIps=40")
 	if err != nil {
 		t.Fatalf("모듈 구성: %v", err)
 	}

@@ -17,7 +17,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 골든 테스트 (A1 산출물 §5): PoC 10개 모듈의 샘플 원문 → 파싱 결과 → 공통 모델 매핑 결과를
+ * 골든 테스트 (A1 산출물 §5): PoC 7개 모듈의 샘플 원문 → 파싱 결과 → 공통 모델 매핑 결과를
  * 커밋된 기대값과 비교한다.
  *
  * <p>샘플은 원천 {@code log-schema.json}의 {@code example} 값에서 만든다. 실제 고객 로그를
@@ -35,11 +35,11 @@ class GoldenTest {
     private final ReferenceMapper mapper = new ReferenceMapper(registry);
 
     @Test
-    @DisplayName("PoC 10개 모듈 전부에 골든 입력과 기대값이 있고 일치한다")
+    @DisplayName("PoC 7개 모듈 전부에 골든 입력과 기대값이 있고 일치한다")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
-        assertEquals(10, registry.pocModules().size(), "PoC 모듈 수가 10개에서 바뀌었다");
+        assertEquals(7, registry.pocModules().size(), "PoC 모듈 수가 7개에서 바뀌었다(A8에서 TG 3개를 지웠다)");
 
         for (String moduleKey : registry.pocModules()) {
             Path moduleDir = TestSchema.schemaDir().resolve("golden").resolve(moduleKey);

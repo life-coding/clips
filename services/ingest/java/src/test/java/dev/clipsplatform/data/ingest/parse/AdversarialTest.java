@@ -151,7 +151,7 @@ class AdversarialTest {
     @Test
     void randomBytesNeverThrow() {
         Random rnd = new Random(20261202);
-        byte[][] seeds = {goldenLine("traffic_allow"), goldenLine("dpxIps"), goldenLine("tgIps"),
+        byte[][] seeds = {goldenLine("traffic_allow"), goldenLine("dpxIps"), goldenLine("Attack_Start"),
             goldenLine("Aips_Event")};
         LineParser p = new LineParser(CATALOG, 1 << 20);
         byte[] alphabet = b("`|=\t\\[]<> -:.,0123456789abcdefLEF\u0000ÿÃ©");

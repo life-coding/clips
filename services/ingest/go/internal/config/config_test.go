@@ -10,7 +10,7 @@ func TestParseDefaultsAndOverrides(t *testing.T) {
 	cfg, err := Parse([]byte(`{
 		"settings": {"data.journal.root": "/x", "data.ingest.http.max_lines": "100",
 			"data.ingest.http.max_request_bytes": "1MiB", "data.ingest.tcp.idle_timeout": "30s"},
-		"listeners": [{"id": "fw-udp", "protocol": "udp", "port": 5514, "device_type": "XTG"}],
+		"listeners": [{"id": "fw-udp", "protocol": "udp", "port": 5514, "device_type": "NGFW"}],
 		"devices": [{"addr": "10.0.0.1", "device_id": 3}]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -32,15 +32,15 @@ func TestParseRejects(t *testing.T) {
 		"모르는 ingest 키":          `{"settings": {"data.ingest.max_lines": "1"}}`,
 		"모르는 최상위 칸":             `{"setting": {}}`,
 		"범위 밖":                  `{"settings": {"data.ingest.syslog.max_message_bytes": "10"}}`,
-		"tls(단계 2)":             `{"listeners": [{"id": "a", "protocol": "tls", "port": 1, "device_type": "XTG"}]}`,
+		"tls(단계 2)":             `{"listeners": [{"id": "a", "protocol": "tls", "port": 1, "device_type": "NGFW"}]}`,
 		"장비 종류 없음":              `{"listeners": [{"id": "a", "protocol": "udp", "port": 1}]}`,
-		"잘못된 id":                `{"listeners": [{"id": "A/../b", "protocol": "udp", "port": 1, "device_type": "XTG"}]}`,
-		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DPX"}]}`,
+		"잘못된 id":                `{"listeners": [{"id": "A/../b", "protocol": "udp", "port": 1, "device_type": "NGFW"}]}`,
+		"같은 포트":                 `{"listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "NGFW"}, {"id": "b", "protocol": "udp", "port": 1, "device_type": "DDOS"}]}`,
 		"device_id 0":           `{"devices": [{"addr": "10.0.0.1", "device_id": 0}]}`,
 		"같은 장비 주소(IPv4-mapped)": `{"devices": [{"addr": "10.0.0.1", "device_id": 1}, {"addr": "::ffff:10.0.0.1", "device_id": 2}]}`,
-		"리스너 수 상한":              `{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "XTG"}]}`,
+		"리스너 수 상한":              `{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "NGFW"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "NGFW"}]}`,
 		"리스너 수 상한 범위":           `{"settings": {"data.ingest.listeners.max": "0"}}`,
-		"긴 name":                `{"listeners": [{"id": "a", "name": "` + strings.Repeat("n", 65) + `", "protocol": "udp", "port": 1, "device_type": "XTG"}]}`,
+		"긴 name":                `{"listeners": [{"id": "a", "name": "` + strings.Repeat("n", 65) + `", "protocol": "udp", "port": 1, "device_type": "NGFW"}]}`,
 	}
 	for name, js := range cases {
 		if _, err := Parse([]byte(js)); err == nil {
@@ -48,7 +48,7 @@ func TestParseRejects(t *testing.T) {
 		}
 	}
 	// 꺼진 리스너는 상한에 세지 않는다(소켓을 열지 않는다).
-	if _, err := Parse([]byte(`{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "XTG"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "XTG", "enabled": false}]}`)); err != nil {
+	if _, err := Parse([]byte(`{"settings": {"data.ingest.listeners.max": "1"}, "listeners": [{"id": "a", "protocol": "udp", "port": 1, "device_type": "NGFW"}, {"id": "b", "protocol": "tcp", "port": 1, "device_type": "NGFW", "enabled": false}]}`)); err != nil {
 		t.Errorf("꺼진 리스너는 상한에 세지 않는다: %v", err)
 	}
 	if _, err := Parse([]byte(strings.Repeat(" ", 10) + `{}`)); err != nil {

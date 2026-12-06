@@ -75,9 +75,6 @@ func TestPoCModuleFormats(t *testing.T) {
 		"dpxIps":          {"3020", FormatCSV, '`', false, 54},
 		"Attack_Start":    {"3170", FormatCSV, '`', false, 14},
 		"Attack_End":      {"3171", FormatCSV, '`', false, 14},
-		"tgFirewallAllow": {"1020", FormatCSV, '`', false, 71},
-		"tgFirewallBlock": {"1021", FormatCSV, '`', false, 71},
-		"tgIps":           {"1100", FormatCSV, '`', false, 48},
 		"Aips_Event":      {"event", FormatLEEF2, '\t', false, 93},
 	}
 	for key, w := range want {
@@ -205,7 +202,7 @@ func TestDeviceTypes(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := m.DeviceTypes()
-	want := []string{"XTG", "NGFW C"}
+	want := []string{"NGFW"}
 	if len(got) != len(want) {
 		t.Fatalf("장비 종류가 %v다. %v를 기대했다", got, want)
 	}

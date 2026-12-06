@@ -14,7 +14,7 @@ import java.util.List;
 final class SampleBuilder {
 
     /**
-     * XTG 샘플에 붙이는 RFC 5424 헤더. 원천에 헤더 예시가 없어 테스트가 만든 값이다.
+     * NGFW(XTG) 샘플에 붙이는 RFC 5424 헤더. 원천에 헤더 예시가 없어 테스트가 만든 값이다.
      *
      * <p>기대값은 이 헤더에 의존하지 않는다 — event_time은 본문의 timestamp 칸에서 온다.
      * 모양은 {@code <PRI>VERSION SP TIMESTAMP SP HOSTNAME SP APP-NAME SP PROCID SP MSGID SP SD SP}다.

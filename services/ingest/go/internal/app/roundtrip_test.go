@@ -31,10 +31,9 @@ var families = []struct {
 	modules    string
 	moduleIDs  []uint32
 }{
-	{"XTG", "traffic_allow,traffic_deny,security_ips", []uint32{2101, 2102, 2201}},
-	{"DPX", "dpxIps,Attack_Start,Attack_End", []uint32{3020, 3170, 3171}},
-	{"TG", "tgFirewallAllow,tgFirewallBlock,tgIps", []uint32{1020, 1021, 1100}},
-	{"AIPS", "Aips_Event", []uint32{1000004}},
+	{"NGFW", "traffic_allow,traffic_deny,security_ips", []uint32{2101, 2102, 2201}},
+	{"DDOS", "dpxIps,Attack_Start,Attack_End", []uint32{3020, 3170, 3171}},
+	{"IPS", "Aips_Event", []uint32{1000004}},
 }
 
 // 전송 방식: loggen --proto와 --tcp-framing.

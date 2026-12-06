@@ -22,11 +22,11 @@ import org.junit.jupiter.api.Test;
 
 class ListenerDelegationTest {
 
-    private static final String SPEC_BODY = "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"XTG\"}";
+    private static final String SPEC_BODY = "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"NGFW\"}";
 
     /** ingest가 201로 돌려주는 Listener. ingest 내부 API는 process·instance를 적지 않는다. */
     private static final String CREATED = "{\"id\":\"udp-5515\",\"name\":\"udp-5515\",\"protocol\":\"udp\","
-            + "\"bind\":\"0.0.0.0\",\"port\":5515,\"device_type\":\"XTG\",\"format_version\":null,\"enabled\":true,"
+            + "\"bind\":\"0.0.0.0\",\"port\":5515,\"device_type\":\"NGFW\",\"format_version\":null,\"enabled\":true,"
             + "\"status\":\"listening\",\"since\":\"2026-12-02T00:00:00Z\"}";
 
     private static final String CONFLICT = "{\"type\":\"urn:problem:data.ops.listener-port-in-use\","
@@ -49,7 +49,7 @@ class ListenerDelegationTest {
             assertEquals("\"ingest\"", json(created.json(), "/process"));
             // ingest가 하나이고 이름이 없으면 instance를 생략한다.
             assertFalse(created.json().has("instance"));
-            assertEquals("\"XTG\"", json(created.json(), "/device_type"));
+            assertEquals("\"NGFW\"", json(created.json(), "/device_type"));
 
             FakeProcess.Received sent = last(ingest);
             assertEquals("POST", sent.method());

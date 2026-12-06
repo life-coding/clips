@@ -22,7 +22,7 @@ class FieldIdLedgerTest {
         Map<String, Integer> first = Registry.load(TestSchema.schemaDir()).fieldIds().assignedIds();
         Map<String, Integer> second = Registry.load(TestSchema.schemaDir()).fieldIds().assignedIds();
         assertEquals(first, second);
-        assertTrue(first.size() > 1000, "PoC 10개 모듈의 칸까지 번호가 붙어야 한다: " + first.size());
+        assertTrue(first.size() > 900, "PoC 7개 모듈의 칸까지 번호가 붙어야 한다(A8 이후 983개): " + first.size());
     }
 
     @Test

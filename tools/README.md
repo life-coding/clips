@@ -27,15 +27,14 @@ go build -o bin/ ./tools/loggen ./tools/logsink ./tools/bench
 `schema/log-schema.json`을 읽어 **장비 포맷 그대로** 로그를 만들어 보낸다.
 CSV(백틱 구분자), LEEF 2.0(Tab, key=value), Syslog RFC 5424 헤더를 지원한다.
 
-PoC 대상 모듈 10개(A1): `traffic_allow`, `traffic_deny`, `security_ips`,
-`dpxIps`, `Attack_Start`, `Attack_End`, `tgFirewallAllow`, `tgFirewallBlock`,
-`tgIps`, `Aips_Event`.
+PoC 대상 모듈 7개(A1, A8에서 TG 3개를 지웠다): `traffic_allow`, `traffic_deny`, `security_ips`,
+`dpxIps`, `Attack_Start`, `Attack_End`, `Aips_Event`.
 
 ### 먼저 해 볼 것 — 포맷 눈으로 확인
 
 ```bash
 loggen --print-one                      # 모듈마다 한 줄씩 표준출력에
-loggen --print-one --mix tgIps=1
+loggen --print-one --mix dpxIps=1
 ```
 
 ### 보내기
@@ -137,7 +136,7 @@ Syslog TCP에는 "받았다"는 응답이 없다(RFC 6587). loggen은 커널이 
 ### 모듈 구성과 분포
 
 ```bash
-loggen --module traffic_allow,tgIps                        # 같은 비율
+loggen --module traffic_allow,dpxIps                       # 같은 비율
 loggen --mix traffic_allow=60,security_ips=30,dpxIps=10    # 비율 지정
 
 # 카디널리티·분포. 저장소 비교에서 중요한 것은 고유값 수다

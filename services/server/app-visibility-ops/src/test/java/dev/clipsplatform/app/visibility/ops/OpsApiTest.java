@@ -74,7 +74,7 @@ class OpsApiTest {
                     OpsProblems.NOT_FOUND);
             // 그 ingest가 리스너 관리 API를 열지 않았으면(가짜 프로세스에 경로가 없다 → 404) 503이다.
             RecordingSink create = call(api, "POST", OpsApi.LISTENERS_PATH,
-                    "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"XTG\"}", null);
+                    "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"NGFW\"}", null);
             assertProblem(create, 503, OpsProblems.SERVICE_UNAVAILABLE);
             assertTrue(json(create.json(), "/detail").contains("리스너 관리 API를 열지 않았다"));
             assertProblem(call(api, "DELETE", OpsApi.LISTENER_PREFIX + "syslog-udp", "", null), 503,

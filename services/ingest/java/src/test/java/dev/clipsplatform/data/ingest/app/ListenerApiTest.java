@@ -120,7 +120,7 @@ class ListenerApiTest {
             assertEquals("test-req-1", list.raw().headers().firstValue("X-Request-Id").orElseThrow());
             assertEquals("ok", list.obj().get("status"));
             assertTrue(list.obj().containsKey("collected_at"));
-            assertEquals(List.of("xtg-udp", "dpx-tcp", "aips-http"),
+            assertEquals(List.of("ngfw-udp", "ddos-tcp", "ips-http"),
                     listeners(list).stream().map(l -> l.get("id")).toList(), "설정 파일의 리스너도 목록에 있다");
             for (Map<String, Object> l : listeners(list)) {
                 assertEquals("listening", l.get("status"));
@@ -129,14 +129,14 @@ class ListenerApiTest {
             }
 
             int port = freePort();
-            Resp created = post(a, spec("udp", port, "\"device_type\": \"XTG\", \"name\": \"방화벽 UDP\""));
+            Resp created = post(a, spec("udp", port, "\"device_type\": \"NGFW\", \"name\": \"방화벽 UDP\""));
             assertEquals(201, created.status(), created.raw().body());
             String id = "udp-" + port;
             assertEquals(id, created.obj().get("id"));
             assertEquals("/internal/listeners/" + id, created.raw().headers().firstValue("Location").orElseThrow());
             assertEquals("listening", created.obj().get("status"));
             assertEquals("방화벽 UDP", created.obj().get("name"));
-            assertEquals("XTG", created.obj().get("device_type"));
+            assertEquals("NGFW", created.obj().get("device_type"));
             assertEquals(new BigDecimal(port), created.obj().get("port"));
 
             // 연 리스너가 실제로 받는다.
@@ -162,13 +162,13 @@ class ListenerApiTest {
 
             // 닫은 포트를 다시 열 수 있다(소켓을 붙잡고 있지 않다).
             // format_version은 null이어도 된다(파서가 하나면 그것). 응답에는 device_type을 항상 담는다.
-            Resp again = post(a, spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": null"));
+            Resp again = post(a, spec("udp", port, "\"device_type\": \"NGFW\", \"format_version\": null"));
             assertEquals(201, again.status(), again.raw().body());
-            assertEquals("XTG", again.obj().get("device_type"));
+            assertEquals("NGFW", again.obj().get("device_type"));
 
             // 설정 파일로 연 리스너도 닫을 수 있다.
-            assertEquals(204, delete(a, "dpx-tcp").status());
-            assertEquals(404, get(a, "/internal/listeners/dpx-tcp").status());
+            assertEquals(204, delete(a, "ddos-tcp").status());
+            assertEquals(404, get(a, "/internal/listeners/ddos-tcp").status());
 
             List<TestApp.Rec> recs = a.stopAndRead();
             assertEquals(1, recs.size(), "닫기 전에 받은 메시지는 Journal에 남는다");
@@ -179,14 +179,14 @@ class ListenerApiTest {
     void tcpAndHttpListenersReceive() throws Exception {
         try (TestApp a = TestApp.start(dir, Map.of(), "")) {
             int tcpPort = freePort();
-            assertEquals(201, post(a, spec("tcp", tcpPort, "\"device_type\": \"DPX\"")).status());
+            assertEquals(201, post(a, spec("tcp", tcpPort, "\"device_type\": \"DDOS\"")).status());
             byte[] dpx = goldenLine("dpxIps");
             try (Socket s = new Socket("127.0.0.1", tcpPort)) {
                 s.getOutputStream().write(dpx);
                 s.getOutputStream().write('\n');
             }
             int httpPort = freePort();
-            assertEquals(201, post(a, spec("http", httpPort, "\"device_type\": \"AIPS\"")).status());
+            assertEquals(201, post(a, spec("http", httpPort, "\"device_type\": \"IPS\"")).status());
             HttpResponse<String> r = TestApp.post("http://127.0.0.1:" + httpPort + "/api/v1/ingest/raw",
                     TestApp.ndjsonLine(goldenLine("Aips_Event")).getBytes(StandardCharsets.UTF_8), Map.of());
             assertEquals(200, r.statusCode(), r.body());
@@ -202,27 +202,27 @@ class ListenerApiTest {
     void conflicts() throws Exception {
         try (TestApp a = TestApp.start(dir, Map.of(), "")) {
             int port = freePort();
-            assertEquals(201, post(a, spec("tcp", port, "\"device_type\": \"DPX\"")).status());
-            Resp dup = post(a, spec("tcp", port, "\"device_type\": \"DPX\""));
+            assertEquals(201, post(a, spec("tcp", port, "\"device_type\": \"DDOS\"")).status());
+            Resp dup = post(a, spec("tcp", port, "\"device_type\": \"DDOS\""));
             assertEquals(409, dup.status());
             assertEquals("urn:problem:data.ops.listener-port-in-use", dup.type());
             assertEquals("test-req-1", dup.obj().get("request_id"));
             // 다른 bind여도 같은 protocol·port면 409다.
-            assertEquals(409, post(a, "{\"protocol\": \"tcp\", \"port\": %d, \"device_type\": \"DPX\"}"
+            assertEquals(409, post(a, "{\"protocol\": \"tcp\", \"port\": %d, \"device_type\": \"DDOS\"}"
                     .formatted(port)).status());
             // 값(422)이 중복(409)보다 먼저다: 이미 있는 포트라도 장비 종류·파서 선택이 틀리면 422다(D2와 같다).
             for (String bad : List.of("\"device_type\": \"NO_SUCH\"",
-                    "\"device_type\": \"DPX\", \"format_version\": \"9.9-nope\"")) {
+                    "\"device_type\": \"DDOS\", \"format_version\": \"9.9-nope\"")) {
                 Resp r = post(a, spec("tcp", port, bad));
                 assertEquals(422, r.status(), bad + " → " + r.raw().body());
                 assertEquals("urn:problem:data.ingest.listener-rejected", r.type());
             }
             // 같은 포트라도 protocol이 다르면 다른 리스너다.
-            assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
+            assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"NGFW\"")).status());
 
             // 다른 프로세스(여기서는 테스트)가 쓰는 포트: OS가 "주소 사용 중"을 돌려준다.
             try (ServerSocket other = new ServerSocket(0, 1, InetAddress.getByName("127.0.0.1"))) {
-                Resp osBusy = post(a, spec("tcp", other.getLocalPort(), "\"device_type\": \"DPX\""));
+                Resp osBusy = post(a, spec("tcp", other.getLocalPort(), "\"device_type\": \"DDOS\""));
                 assertEquals(409, osBusy.status(), osBusy.raw().body());
                 assertEquals("urn:problem:data.ops.listener-port-in-use", osBusy.type());
             }
@@ -235,32 +235,32 @@ class ListenerApiTest {
         try (TestApp a = TestApp.start(dir, Map.of("data.ingest.listeners.max", "4"), "")) {
             int port = freePort();
             for (String body : List.of(
-                    spec("udp", 514, "\"device_type\": \"XTG\""),                                  // 특권 포트
-                    spec("udp", 1023, "\"device_type\": \"XTG\""),
-                    "{\"protocol\": \"udp\", \"bind\": \"localhost\", \"port\": %d, \"device_type\": \"XTG\"}"
+                    spec("udp", 514, "\"device_type\": \"NGFW\""),                                  // 특권 포트
+                    spec("udp", 1023, "\"device_type\": \"NGFW\""),
+                    "{\"protocol\": \"udp\", \"bind\": \"localhost\", \"port\": %d, \"device_type\": \"NGFW\"}"
                             .formatted(port),                                                       // 호스트 이름
-                    "{\"protocol\": \"udp\", \"bind\": \"192.0.2.1\", \"port\": %d, \"device_type\": \"XTG\"}"
+                    "{\"protocol\": \"udp\", \"bind\": \"192.0.2.1\", \"port\": %d, \"device_type\": \"NGFW\"}"
                             .formatted(port),                                                       // 이 호스트에 없는 주소
-                    "{\"protocol\": \"udp\", \"bind\": \"[::1]\", \"port\": %d, \"device_type\": \"XTG\"}"
+                    "{\"protocol\": \"udp\", \"bind\": \"[::1]\", \"port\": %d, \"device_type\": \"NGFW\"}"
                             .formatted(port),
-                    spec("tls", port, "\"device_type\": \"XTG\""),                                  // TLS 미구현
-                    spec("udp", port, "\"device_type\": \"XTG\", \"tls_profile\": \"default\""),     // 모르는 tls_profile
+                    spec("tls", port, "\"device_type\": \"NGFW\""),                                  // TLS 미구현
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"tls_profile\": \"default\""),     // 모르는 tls_profile
                     spec("udp", port, ""),                                                          // device_type 없음
                     spec("udp", port, "\"device_type\": \"NO_SUCH_DEVICE\""),                       // 모르는 장비 종류
-                    spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": \"9.9-nope\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"recv_buffer_bytes\": 2147483647"))) {
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"format_version\": \"9.9-nope\""),
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"recv_buffer_bytes\": 2147483647"))) {
                 Resp r = post(a, body);
                 assertEquals(422, r.status(), body + " → " + r.raw().body());
                 assertEquals("urn:problem:data.ingest.listener-rejected", r.type());
                 assertTrue(r.obj().containsKey("detail"), "detail에 이유");
             }
             // 상한 4 = 설정 파일 3 + API 1.
-            assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
-            Resp full = post(a, spec("tcp", port, "\"device_type\": \"DPX\""));
+            assertEquals(201, post(a, spec("udp", port, "\"device_type\": \"NGFW\"")).status());
+            Resp full = post(a, spec("tcp", port, "\"device_type\": \"DDOS\""));
             assertEquals(422, full.status());
             assertEquals("urn:problem:data.ingest.listener-rejected", full.type());
             // 중복(409)이 상한(422)보다 먼저다: 상한에 닿아 있어도 이미 있는 포트는 409다.
-            assertEquals(409, post(a, spec("udp", port, "\"device_type\": \"XTG\"")).status());
+            assertEquals(409, post(a, spec("udp", port, "\"device_type\": \"NGFW\"")).status());
             // 값(422)이 중복(409)보다 먼저다.
             Resp unknown = post(a, spec("udp", port, "\"device_type\": \"NO_SUCH_DEVICE\""));
             assertEquals(422, unknown.status(), unknown.raw().body());
@@ -276,31 +276,31 @@ class ListenerApiTest {
             for (String body : List.of(
                     "not json",
                     "[]",
-                    "{\"port\": %d, \"device_type\": \"XTG\"}".formatted(port),                    // protocol 없음
-                    "{\"protocol\": \"udp\", \"device_type\": \"XTG\"}",                            // port 없음
-                    "{\"protocol\": \"sctp\", \"port\": %d, \"device_type\": \"XTG\"}".formatted(port),
-                    spec("udp", 0, "\"device_type\": \"XTG\""),
-                    spec("udp", 65536, "\"device_type\": \"XTG\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"port2\": 1"),                    // 모르는 칸
-                    spec("udp", port, "\"device_type\": \"XTG\", \"id\": \"mine\""),                // id는 ingest가 정한다
-                    spec("udp", port, "\"device_type\": \"XTG\", \"process\": \"ingest\""),
-                    "{\"protocol\": \"udp\", \"port\": \"%d\", \"device_type\": \"XTG\"}".formatted(port),
-                    "{\"protocol\": \"udp\", \"port\": 5514.5, \"device_type\": \"XTG\"}",
-                    "{\"protocol\": \"udp\", \"port\": 1e999999999, \"device_type\": \"XTG\"}",
-                    spec("udp", port, "\"device_type\": \"XTG\", \"name\": \"" + "n".repeat(65) + "\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"recv_buffer_bytes\": -1"),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"enabled\": \"yes\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"enabled\": false"),
+                    "{\"port\": %d, \"device_type\": \"NGFW\"}".formatted(port),                    // protocol 없음
+                    "{\"protocol\": \"udp\", \"device_type\": \"NGFW\"}",                            // port 없음
+                    "{\"protocol\": \"sctp\", \"port\": %d, \"device_type\": \"NGFW\"}".formatted(port),
+                    spec("udp", 0, "\"device_type\": \"NGFW\""),
+                    spec("udp", 65536, "\"device_type\": \"NGFW\""),
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"port2\": 1"),                    // 모르는 칸
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"id\": \"mine\""),                // id는 ingest가 정한다
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"process\": \"ingest\""),
+                    "{\"protocol\": \"udp\", \"port\": \"%d\", \"device_type\": \"NGFW\"}".formatted(port),
+                    "{\"protocol\": \"udp\", \"port\": 5514.5, \"device_type\": \"NGFW\"}",
+                    "{\"protocol\": \"udp\", \"port\": 1e999999999, \"device_type\": \"NGFW\"}",
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"name\": \"" + "n".repeat(65) + "\""),
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"recv_buffer_bytes\": -1"),
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"enabled\": \"yes\""),
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"enabled\": false"),
                     spec("udp", port, "\"device_type\": null"),                                   // null 아닌 문자열
                     spec("udp", port, "\"device_type\": 7"),
-                    spec("udp", port, "\"device_type\": \"XTG;rm\""),                             // pattern 밖
+                    spec("udp", port, "\"device_type\": \"NGFW;rm\""),                             // pattern 밖
                     spec("udp", port, "\"device_type\": \"" + "X".repeat(65) + "\""),
-                    spec("udp", port, "\"device_type\": \"XTG\", \"format_version\": \"" + "1".repeat(33) + "\""))) {
+                    spec("udp", port, "\"device_type\": \"NGFW\", \"format_version\": \"" + "1".repeat(33) + "\""))) {
                 Resp r = post(a, body);
                 assertEquals(400, r.status(), body + " → " + r.raw().body());
                 assertEquals("urn:problem:common.bad-request", r.type());
             }
-            String big = spec("udp", port, "\"device_type\": \"XTG\", \"name\": \"" + "x".repeat(70 << 10) + "\"");
+            String big = spec("udp", port, "\"device_type\": \"NGFW\", \"name\": \"" + "x".repeat(70 << 10) + "\"");
             Resp tooBig = post(a, big);
             assertEquals(413, tooBig.status());
             assertEquals("urn:problem:common.payload-too-large", tooBig.type());
@@ -319,7 +319,7 @@ class ListenerApiTest {
             int port = freePort();
             List<Callable<Integer>> calls = new ArrayList<>();
             for (int i = 0; i < 8; i++) {
-                calls.add(() -> post(a, spec("tcp", port, "\"device_type\": \"DPX\"")).status());
+                calls.add(() -> post(a, spec("tcp", port, "\"device_type\": \"DDOS\"")).status());
             }
             ExecutorService ex = Executors.newFixedThreadPool(8);
             try {
@@ -349,7 +349,7 @@ class ListenerApiTest {
         // 지표를 모든 인터페이스에 열면 리스너 API는 열지 않는다(인증을 루프백에 맡기므로). 지표는 그대로다.
         try (TestApp a = TestApp.start(dir, Map.of("data.ingest.metrics_addr", "0.0.0.0:0"), "")) {
             assertEquals(404, get(a, "/internal/listeners").status());
-            assertEquals(404, post(a, spec("udp", freePort(), "\"device_type\": \"XTG\"")).status());
+            assertEquals(404, post(a, spec("udp", freePort(), "\"device_type\": \"NGFW\"")).status());
             assertEquals(200, get(a, "/internal/metrics").status());
         }
     }

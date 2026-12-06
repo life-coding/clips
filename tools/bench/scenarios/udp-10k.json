@@ -4,7 +4,7 @@
   "warmup_seconds": 2,
   "duration_seconds": 20,
   "load": {
-    "modules": "traffic_allow=40,traffic_deny=20,security_ips=15,tgFirewallAllow=10,tgIps=5,dpxIps=5,Attack_Start=2,Attack_End=2,Aips_Event=1",
+    "modules": "traffic_allow=40,traffic_deny=20,security_ips=15,dpxIps=5,Attack_Start=2,Attack_End=2,Aips_Event=1",
     "target_eps": 10000,
     "unlimited": false,
     "burst_events": 0,

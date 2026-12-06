@@ -304,7 +304,7 @@ func (b *builder) buildModulePlan(m *logschema.Module) (*modulePlan, error) {
 }
 
 // devicePrefix는 모듈의 device 값에서 장비 이름 접두사를 만든다.
-// "XTG, NGFW C" -> "XTG". 공백은 '-'로 바꾼다(RFC 5424 HOSTNAME에 공백을 쓸 수 없다).
+// "NGFW" -> "NGFW". 쉼표로 여럿이면 첫 번째를 쓰고, 공백은 '-'로 바꾼다(RFC 5424 HOSTNAME에 공백을 쓸 수 없다).
 func devicePrefix(m *logschema.Module) string {
 	types := m.DeviceTypes()
 	name := "device"

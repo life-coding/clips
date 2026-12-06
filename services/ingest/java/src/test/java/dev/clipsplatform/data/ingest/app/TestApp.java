@@ -26,9 +26,9 @@ import java.util.function.BooleanSupplier;
 final class TestApp implements AutoCloseable {
 
     static final String THREE_LISTENERS = """
-            {"id": "xtg-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "XTG"},
-            {"id": "dpx-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DPX"},
-            {"id": "aips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0, "device_type": "AIPS"}""";
+            {"id": "ngfw-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "NGFW"},
+            {"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DDOS"},
+            {"id": "ips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0, "device_type": "IPS"}""";
 
     final IngestApp app;
     private boolean stopped;

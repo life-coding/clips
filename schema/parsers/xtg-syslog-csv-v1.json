@@ -1,9 +1,9 @@
 {
-  "$comment": "XTG / NGFW C: Syslog(RFC 5424) 헤더 + 백틱 구분 CSV. 원천 log-schema.json의 logFormat: 'Syslog (RFC 5424) / CSV / 구분자: `(backtick)'.",
+  "$comment": "NGFW(XTG): Syslog(RFC 5424) 헤더 + 백틱 구분 CSV. 원천 log-schema.json의 logFormat: 'Syslog (RFC 5424) / CSV / 구분자: `(backtick)'.",
   "id": "xtg-syslog-csv-v1",
   "version": 1,
   "select": {
-    "device_types": ["XTG", "NGFW_C"],
+    "device_types": ["NGFW"],
     "format_version": "1",
     "$comment": "선택 키는 (장비 종류, 포맷 버전, module_id)다 (docs/architecture.md §4.1). module_id는 줄 안에 있으므로 아래 module_id_column으로 읽는다."
   },

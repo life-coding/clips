@@ -11,19 +11,19 @@
 
 | 경로 | 내용 | 손으로 고치는가 |
 |---|---|---|
-| `log-schema.json` | 장비별 로그 정의 **원본** (159개 모듈, 4,803개 칸) | 원칙적으로 아니다 (§3) |
-| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 10개 목록 | 예 |
+| `log-schema.json` | 장비별 로그 정의 **원본** (130개 모듈, 3,909개 칸. A8에서 TG 29개 모듈을 지웠다, §13) | 원칙적으로 아니다 (§3) |
+| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 7개 목록 | 예 |
 | `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
 | `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
 | `model/common-fields.json` | 1계층: 공통 필드 29개 (끝의 7개가 OCSF 분류 필드, A6) | 예 |
 | `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
-| `model/aliases.json` | 손으로 쓴 별칭 69개 (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 40개는 생성기가 더한다(§12) | 예 |
+| `model/aliases.json` | 손으로 쓴 별칭 69개 (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 41개는 생성기가 더한다(§12) | 예 |
 | `model/ocsf-names.json` | 평탄화 이름 규칙: 객체 약어 표, 기존 이름 예외, 자동 별칭 제외 (A6, §12) | 예 |
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 434개 | **아니다 — 생성물** |
-| `parsers/<파서>.json` | 파서 정의 4개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 399개 | **아니다 — 생성물** |
+| `parsers/<파서>.json` | 파서 정의 3개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
 | `dictionaries/*.json` | 코드값 사전 7개 + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
 | `ocsf/1.10.0/` | OCSF 1.10.0 사전 스냅샷(`snapshot.json`) + 원본 `LICENSE`·`NOTICE`(Apache-2.0) (A6, §12) | **아니다 — `ocsfSnapshot` 도구로 만든 입력** |
@@ -32,12 +32,12 @@
 | `presets/search-presets.json` | 검색 프리셋 — 범위별 기본 컬럼·자주 쓰는 필드·히스토그램 분할 (A3, §10) | 예 |
 | `gen/json/dictionaries.json` | 표시용 사전을 spec `Dictionary` 모양으로 편 것 | **아니다 — 생성물** |
 | `gen/json/search-presets.json` | 검색 프리셋의 범위 키를 코드값으로 바꾼 것 | **아니다 — 생성물** |
-| `golden/<모듈>/` | 골든 테스트 입력·기대값 (10개 모듈) | **아니다 — 생성물** (§6) |
+| `golden/<모듈>/` | 골든 테스트 입력·기대값 (7개 모듈) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
 | `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`·`src/test`만 손으로 고친다) |
 
-`schema/ddl`(ClickHouse DDL)은 **F 흐름**이 추가한다. A1 범위 밖이다.
+`schema/ddl`(ClickHouse DDL)은 **F 흐름**이 만든다(생성기는 `services/server/data-store-clickhouse`). A1 범위 밖이다. 장비 유형 일 단위 요약(A8)도 거기 있다(§13).
 
 ---
 
@@ -45,7 +45,7 @@
 
 ```bash
 ./gradlew :schema:generator:generate   # 콘텐츠 → 생성물 20개를 다시 쓴다
-./gradlew :schema:generator:test       # 59개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
+./gradlew :schema:generator:test       # 67개 테스트. 생성물이 콘텐츠와 맞는지, 프리셋·사전이 spec 모양인지, 매핑 표만으로 골든이 재현되는지도 본다
 ./gradlew :schema:model:build          # 생성 Java 컴파일 + 리소스 검사. 생성물이 깨지면 여기서 실패한다
 ```
 
@@ -82,14 +82,14 @@
 
 | 원천 표기 | 건수 | 표준 타입 |
 |---|---|---|
-| `string` | 2,323 | `string` |
+| `string` | 1,567 | `string` |
 | `숫자` | 841 | `int64` |
-| `long` | 753 | `int64` |
+| `long` | 693 | `int64` |
 | `문자열` | 535 | `string` |
-| `ip` | 107 | `ip` |
-| `country` | 89 | `country` |
+| `ip` | 67 | `ip` |
+| `country` | 57 | `country` |
 | `ip 타입` | 77 | `ip` |
-| `double` | 45 | `double` |
+| `double` | 39 | `double` |
 | `datetime` | 22 | `timestamp` |
 | `int` | 6 | `int32` |
 | `number[]` | 2 | `int64[]` |
@@ -123,9 +123,9 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 `SourceAddressTest`가 원천의 모든 문자열을 검사한다. 원천을 더하거나 고칠 때 이 규칙을 따른다.
 메일이 아닌 곳의 이름(사용자 ID, 호스트 이름)이 실명인지는 기계가 판별하지 않는다 — 리뷰에서 본다.
 
-### `searchIndex`가 빈 칸 585개
+### `searchIndex`가 빈 칸 414개
 
-원천의 `searchIndex`는 옛 검색 화면의 질의 키다. 전체 4,803개 칸 중 **585개가 비어 있다.**
+원천의 `searchIndex`는 옛 검색 화면의 질의 키다. 전체 3,909개 칸 중 **414개가 비어 있다**(A8 전에는 4,803개 중 585개).
 
 **빈 `searchIndex`를 "검색 대상이 아니다"로 읽지 않는다.** 이름은 `fieldName`에서 가져온다.
 
@@ -197,10 +197,11 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 | 파서 | 장비 | 포맷 |
 |---|---|---|
-| `xtg-syslog-csv-v1` | XTG, NGFW_C | Syslog(RFC 5424) 헤더 + 백틱 CSV |
-| `dpx-csv-v3` | DPX | 백틱 CSV |
-| `tg-csv-v3` | TG | 백틱 CSV |
-| `aips-leef2-v1` | AIPS, IPS | LEEF 2.0, Tab 구분 `key=value` |
+| `xtg-syslog-csv-v1` | NGFW (제품 XTG) | Syslog(RFC 5424) 헤더 + 백틱 CSV |
+| `dpx-csv-v3` | DDOS (제품 DPX) | 백틱 CSV |
+| `aips-leef2-v1` | IPS (제품 AIPS) | LEEF 2.0, Tab 구분 `key=value` |
+
+파서 id에는 제품 포맷 이름이 남아 있다 — 포맷은 제품이 정하는 장비 지식이라 콘텐츠 안에서는 괜찮다(ADR-0009). `tg-csv-v3`는 A8에서 지웠다.
 
 선택 키는 **(장비 종류, 포맷 버전, module_id)**다. `module_id`는 줄 안에 있으므로
 `module_id_column`(CSV) 또는 `module_id_source: header:eventid`(LEEF)로 읽는다.
@@ -228,7 +229,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 ## 6. 골든 테스트
 
-PoC 10개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
+PoC 7개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
 `expected.json`(파싱 결과 + 공통 모델 매핑 결과)을 비교한다.
 
 샘플은 **원천 `log-schema.json`의 `example` 값에서 만든다.** 실제 고객 로그를 넣지 않는다
@@ -335,8 +336,8 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 ### H (질의) · J (web)
 
-- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(434개)다. `kind`로 가른다:
-  `common` 29, `category` 54, `alias` 109(손으로 쓴 69 + OCSF 경로 자동 별칭 40, §12), `device` 242.
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(399개)다. `kind`로 가른다:
+  `common` 29, `category` 54, `alias` 110(손으로 쓴 69 + OCSF 경로 자동 별칭 41, §12), `device` 206.
   (`device` 242는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
@@ -409,9 +410,9 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 **둘 다 만들었다.** 코드는 재사용·변경하지 않고 끝에만 추가한다. `0`은 '미지정'이라 쓰지 않는다.
 
-- `dictionaries/device-type.json` — 9개. 원천의 `device` 값에서 뽑았다.
-  `XTG, NGFW C`처럼 한 칸에 두 제품이 적힌 경우 **제품마다 코드를 따로** 준다
-  (1 XTG, 2 NGFW_C, 3 TG, 4 DPX, 5 AIPS, 6 IPS, 7 TMS, 8 MDS, 9 EPP).
+- `dictionaries/device-type.json` — 6개(A8, 사용자 결정 2026-12-06). 장비 유형은 **한 단계**이고 이름은 제품명이 아니라 종류다:
+  1 NGFW(XTG), 4 DDOS(DPX), 5 IPS(AIPS), 7 SYSTEM(자체 로그), 8 ATP(MDS), 9 EPP. 폐기 코드 2(NGFW_C)·3(TG)·6(옛 IPS)은
+  `retired_codes`에 이유와 함께 영원히 남는다(§13). 처음(v0~v3)에는 원천 `device`의 제품마다 코드를 줬다.
   장비 한 대의 `device_type`은 device-registry(장비 계층)가 정한다. 스키마는 코드값만 소유한다.
 - `dictionaries/module-id.json` — **생성물** 겸 할당 대장. 원천 `logId`가 숫자면 그 숫자를 그대로
   쓴다(`traffic_allow` → 2101). 숫자가 아니면 `assigned_block_from`(1,000,000)부터 코드를 부여한다
@@ -445,7 +446,7 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 |---|---|---|
 | `common` | (하나뿐) — **세 항목을 모두 적는다.** 마지막 단계라서 따를 넓은 범위가 없다 | |
 | `categories` | 카테고리 이름 (`model/categories.json`) | `"traffic": {...}` |
-| `device_types` | 장비 유형 `name` (`dictionaries/device-type.json`) — 코드가 아니다 | `"XTG": {...}` |
+| `device_types` | 장비 유형 `name` (`dictionaries/device-type.json`) — 코드가 아니다 | `"NGFW": {...}` |
 | `modules` | 모듈 키 (`log-schema.json`의 moduleId) — 코드가 아니다 | `"security_ips": {...}` |
 
 프리셋 하나의 항목은 셋이고 모두 선택이다.
@@ -492,7 +493,7 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
   `action`·`direction`·`session_state`에는 표시용 사전이 없다.
 - 공통 모델 필드의 `dictionary`(severity는 `scale`)가 사전 이름이고, 그 값이 `field-index.json`의
   `label_dictionary`가 된다. 목록에 없는 사전을 가리키면 생성이 실패한다.
-- 원천 `device`의 `XTG, NGFW C`는 쉼표로 가르고 공백을 `_`로 바꿔 장비 유형 `name`과 맞춘다. 사전에 없는 제품이면 실패한다.
+- 원천 `device`는 장비 유형 `name`이다(A8부터. 전에는 `XTG, NGFW C` 같은 제품 표기였다). 쉼표로 여럿 적을 수 있고, 조각마다 공백을 `_`로 바꿔 맞춘다. 사전에 없는 이름이면 실패한다.
 - 사전 `version`은 원천 파일의 `version`이다(module_id는 대장의 `version`). 내용을 바꾸면 사람이 올린다.
   `code_map` 사전을 하나 더하는 일은 콘텐츠만으로 된다 — `display.json`에 한 줄 더하고 `generate`.
 - `DisplayDictionariesTest`가 생성물을 spec `Dictionary`·`DictionarySummary`로 검사한다. spec YAML을 직접 읽으므로
@@ -544,7 +545,7 @@ ingest(Go·Java)는 `model/mappings/*.json`을 기동 시 해석하지 **않는�
 5. **장비 고유 필드.** `Column.Mapped`가 false이고 값이 있는 칸은 `Column.FieldID`로 담는다(timestamp는
    `Column.TimeFormat`). 바뀌지 않으면 `Column.RawFieldID`로 보존하고 `FLAG_PARSE_PARTIAL`.
 
-표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 10개를 그대로
+표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 7개를 그대로
 재현하고, 매핑 칸을 깨거나 비운 변형 수백 건에서도 기준 구현(`ReferenceMapper`)과 같은 결과를 낸다.
 매핑 표는 기존 콘텐츠를 다른 모양으로 옮긴 것이라 레코드 해석 규칙이 바뀌지 않았다 — `schema_version`을 올리지 않았다.
 
@@ -639,3 +640,50 @@ OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
 - 공통 필드의 `ocsf_path`(`src_endpoint.ip` 등)는 Network 계열 클래스의 자리다. Detection Finding은 같은 값을 `evidences[]` 안에 둔다 —
   클래스별 전송 위치는 forwarder OCSF 전송(단계 2)에서 정한다.
 - `status_id`: Finding 클래스의 값 집합(New, In Progress …)용 사전이 없다. 생성기가 막는다.
+
+---
+
+## 13. 장비 유형 정리와 일 단위 요약 (A8)
+
+작업 문서: [docs/plan/tasks/A8.md](../docs/plan/tasks/A8.md). 사용자 결정(2026-12-06): 장비 유형은 한 단계, 지원 장비만 남긴다.
+
+### 장비 유형 사전 v4 — 코드는 그대로, 이름만 종류로
+
+| 코드 | 전 이름 | 새 이름 | 표시 이름 | 비고 |
+|---|---|---|---|---|
+| 1 | XTG | NGFW | 방화벽 | `product_name` XTG (OCSF `metadata.product`) |
+| 4 | DPX | DDOS | DDoS 방어 | 제품 DPX |
+| 5 | AIPS | IPS | 침입방지 | 제품 AIPS |
+| 7 | TMS | SYSTEM | 시스템 | 플랫폼 자체 로그. 제품명을 두지 않는다(ADR-0008) |
+| 8 | MDS | ATP | 지능형 위협 대응 | 제품 MDS |
+| 9 | EPP | EPP | 엔드포인트 보호 | 그대로 |
+| 2·3·6 | NGFW_C·TG·IPS(옛 제품) | — | — | **폐기.** `retired_codes`에 남는다. 이름 IPS는 코드 5가 이어받았다 |
+
+- **코드가 그대로라 저장된 레코드는 그대로 읽힌다.** 코드 2·3·6으로 저장된 지난 레코드는 사전에 없는 코드로 보인다(화면은 코드를 그대로 보인다).
+- **재사용 금지를 생성기가 지킨다.** "1부터 가장 큰 코드까지 모든 코드가 `device_types`와 `retired_codes`를 합친 곳에 정확히 한 번 있다"를
+  검사한다(`DeviceTypes`). 폐기 기록을 지우면 빈 자리가 생겨, 폐기 코드를 다시 쓰면 두 번 나와서 실패한다. 새 코드는 끝에만 붙는다.
+  폐기 코드에는 `reason`이 있어야 한다. `DeviceTypesTest`가 이 규칙들이 실제로 거절하는지 본다.
+- 이름 규칙 `^[A-Z][A-Z0-9_]{1,15}$`, `OTHER` 예약, 표시 이름 32자 이하, 내장 코드 1~999(사용자 정의는 1000부터) — spec
+  `DeviceTypeDefinition`(초안)과 같은 규칙이다.
+- 생성 코드에 폐기 코드 목록을 낸다: Go `schemagen.RetiredDeviceTypeCodes`, Java `Modules.RETIRED_DEVICE_TYPE_CODES`.
+  장비 유형 상수 이름이 바뀌었다(`DeviceTypeXTG` → `DeviceTypeNGFW`, `DEVICE_TYPE_XTG` → `DEVICE_TYPE_NGFW` …). **`DeviceTypeIPS`·`DEVICE_TYPE_IPS`는 이름이 같지만 값이 6 → 5로 바뀌었다** — 저장소 안에는 쓰는 곳이 없다.
+
+### 지운 것과 대장
+
+- 원천의 TG 모듈 29개, 파서 `tg-csv-v3`, 매핑·골든 3개(`tgFirewallAllow`·`tgFirewallBlock`·`tgIps`), TG 전용 사전 표
+  (`action.json`의 `tg_ips_action`, `session-state.json`의 `tg_fw_session`). 원천 `device` 표기는 새 이름으로 바꿨다.
+- **module-id 대장은 지운 모듈을 `retired: true`로 남긴다**(`ModuleIdLedger`). 코드(예: 1020)가 계속 묶여 있어, 같은 숫자 logId의
+  새 모듈이 오면 겹침으로 실패한다. field_id 대장도 TG 칸 381개를 `retired`로 남기고 블록(106000~108999)을 묶어 둔다.
+- `session_state`의 값 `expired`·`allowed_by_policy`(TG 표에서만 나오던 라벨)는 enum에 남겼다 — 이미 저장된 값이다.
+- `sum` 변환을 쓰는 PoC 모듈이 없어졌다. 변환은 엔진 기능으로 남기고, ingest 테스트가 테스트 안에서 만든 규칙으로 경로를 지킨다.
+- 레코드 해석 규칙(파서·매핑·대장)이 바뀌었으므로 `schema_version`을 3으로 올렸다.
+
+### 일 단위 요약 — `rollup_device_types_1d`
+
+검색 화면의 장비 유형 필터가 **범위 안에 로그가 있는 장비 유형만** 보이게 하려는 표다(spec `GET /api/v1/logs/device-types`).
+`schema/ddl/clickhouse/storage.properties`의 롤업 `device_types`(차원 `device_type`, `device_id`, 간격 `1d`만)에서 생성된다.
+
+- 키 `(tenant_id, bucket=날짜, site_id, device_type, device_id)` + `event_count`. 원본 세 테이블마다 MV(`mv_device_types_1d_<카테고리>`)가
+  수집할 때 함께 채운다. 표는 장비 수 × 날짜만큼만 커진다.
+- 서버 구현은 H7, 화면은 J9(후보)다. 장비 관리(등록 장비)가 생기면 그 목록과 합친다(spec README §5 O10).
+

@@ -1,8 +1,8 @@
 {
-  "$comment": "DPX: 백틱 구분 CSV. 앞 8칸이 공통 헤더(version, encrypt, type, count, id, module_id, date, time)다. 원천 logFormat: 'CSV / 구분자: `(backtick)'.",
+  "$comment": "DDOS(DPX): 백틱 구분 CSV. 앞 8칸이 공통 헤더(version, encrypt, type, count, id, module_id, date, time)다. 원천 logFormat: 'CSV / 구분자: `(backtick)'.",
   "id": "dpx-csv-v3",
   "version": 1,
-  "select": { "device_types": ["DPX"], "format_version": "3" },
+  "select": { "device_types": ["DDOS"], "format_version": "3" },
   "framing": {
     "kind": "none",
     "line_delimiter": "\n",

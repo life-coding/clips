@@ -58,12 +58,29 @@ class MappingFailureTest {
 
     @Test
     void sumOverflowKeepsRaw() {
-        Catalog.ModuleDef mod = module("tgFirewallAllow");
-        String[] cols = text(goldenLine("tgFirewallAllow")).split("`", -1);
-        cols[mod.columnIndex("sent_data").orElseThrow()] = "9223372036854775807";
-        int rcvd = mod.columnIndex("rcvd_data").orElseThrow();
+        // sum 변환을 쓰던 PoC 모듈(TG tgFirewallAllow)이 A8에서 빠졌다. 변환은 엔진 기능으로 남으므로 이 테스트만의
+        // 카탈로그에서 traffic_allow의 bytes 규칙을 tx_bytes + rx_bytes 합계로 바꿔 경로를 지킨다. 공유 CATALOG는
+        // 건드리지 않는다(ModuleDef는 만든 뒤 바꾸지 않는다는 계약이 그쪽에는 그대로다).
+        Catalog cat = Catalog.build();
+        Catalog.ModuleDef mod = cat.modules().stream().filter(m -> m.key().equals("traffic_allow")).findFirst()
+                .orElseThrow();
+        int sent = mod.columnIndex("tx_bytes").orElseThrow();
+        int rcvd = mod.columnIndex("rx_bytes").orElseThrow();
+        boolean replaced = false;
+        for (int i = 0; i < mod.rules.length; i++) {
+            Catalog.Rule old = mod.rules[i];
+            if (old.target == FieldIds.BYTES) {
+                mod.rules[i] = new Catalog.Rule(old.target, Catalog.T_INT64, false, Catalog.X_SUM, new int[]{sent, rcvd},
+                        new int[]{mod.columnRawFieldId(sent), mod.columnRawFieldId(rcvd)}, null, 0, null, Catalog.TF_NONE);
+                replaced = true;
+            }
+        }
+        assertTrue(replaced, "traffic_allow에 bytes 규칙이 없다");
+        String[] cols = text(goldenLine("traffic_allow")).split("`", -1);
+        cols[sent] = "9223372036854775807";
         cols[rcvd] = "1";
-        ParseTestSupport.Parsed r = parse(bytes(String.join("`", cols)), mod);
+        ParseTestSupport.Parsed r = parse(new LineParser(cat, 1 << 20), bytes(String.join("`", cols)),
+                ParseTestSupport.sourceFor(mod), 1);
         JournalRecordView rec = r.record();
         assertTrue((r.outcome().flags() & RecordFlags.PARSE_PARTIAL) != 0);
         assertNull(rec.findField(FieldIds.BYTES), "넘친 합계는 필드를 비운다");
@@ -72,9 +89,9 @@ class MappingFailureTest {
 
     @Test
     void outOfRangeDateKeepsRaw() {
-        Catalog.ModuleDef mod = module("tgIps");
+        Catalog.ModuleDef mod = module("dpxIps");
         // 월 99: 예외가 아니라 변환 실패다(D1 중 결정 ③, A4가 기준 구현에서 고친 버그).
-        ParseTestSupport.Parsed r = parse(setColumn("tgIps", "date", "20249907"), mod);
+        ParseTestSupport.Parsed r = parse(setColumn("dpxIps", "date", "20249907"), mod);
         JournalRecordView rec = r.record();
         assertFalse(r.outcome().failed());
         assertTrue((r.outcome().flags() & RecordFlags.PARSE_PARTIAL) != 0, "PARTIAL이어야 한다");

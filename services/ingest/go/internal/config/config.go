@@ -6,7 +6,7 @@
 //
 //	{
 //	  "settings": {"data.journal.root": "/var/lib/ingest/journal", "data.ingest.metrics_addr": "127.0.0.1:9101"},
-//	  "listeners": [{"id": "xtg-udp", "protocol": "udp", "port": 5514, "device_type": "XTG"}],
+//	  "listeners": [{"id": "ngfw-udp", "protocol": "udp", "port": 5514, "device_type": "NGFW"}],
 //	  "devices": [{"addr": "10.0.0.1", "device_id": 12, "site_id": 1}]
 //	}
 package config

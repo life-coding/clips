@@ -284,6 +284,15 @@ final class JavaEmitter {
             out.append("    public static final int DEVICE_TYPE_").append(constant(deviceType.name())).append(" = ")
                     .append(deviceType.code()).append("; // ").append(deviceType.displayName()).append("\n");
         }
+        // 폐기한 코드(A8). 지난 레코드에 남아 있을 수 있어, 사전에 없는 코드를 다루는 쪽이
+        // '모르는 코드'와 '폐기 코드'를 가를 수 있게 내보낸다. Go의 RetiredDeviceTypeCodes와 같다.
+        out.append("\n    /** 폐기한 장비 종류 코드(dictionaries/device-type.json retired_codes). 다시 쓰지 않는다. */\n")
+                .append("    public static final List<Integer> RETIRED_DEVICE_TYPE_CODES = List.of(");
+        List<DeviceTypes.RetiredCode> retiredCodes = registry.deviceTypes().retired();
+        for (int i = 0; i < retiredCodes.size(); i++) {
+            out.append(i == 0 ? "" : ", ").append(retiredCodes.get(i).code());
+        }
+        out.append(");\n");
 
         out.append("""
 

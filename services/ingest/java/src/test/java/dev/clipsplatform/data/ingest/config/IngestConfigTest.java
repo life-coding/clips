@@ -40,8 +40,8 @@ class IngestConfigTest {
 
     @Test
     void listenerCountLimit() {
-        String two = "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 5514, \"device_type\": \"XTG\"},"
-                + "{\"id\": \"b\", \"protocol\": \"tcp\", \"port\": 5514, \"device_type\": \"XTG\"}";
+        String two = "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 5514, \"device_type\": \"NGFW\"},"
+                + "{\"id\": \"b\", \"protocol\": \"tcp\", \"port\": 5514, \"device_type\": \"NGFW\"}";
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(
                 "{\"settings\": {\"data.ingest.listeners.max\": \"1\"}, \"listeners\": [" + two + "]}"));
         assertEquals(2, IngestConfig.parse(
@@ -54,12 +54,12 @@ class IngestConfigTest {
     void rejectsBadInput() {
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse("{\"typo\": 1}"));
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(withListeners(
-                "{\"id\": \"a\", \"protocol\": \"tls\", \"port\": 1, \"device_type\": \"XTG\"}")));
+                "{\"id\": \"a\", \"protocol\": \"tls\", \"port\": 1, \"device_type\": \"NGFW\"}")));
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(withListeners(
-                "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 1, \"device_type\": \"XTG\", \"extra\": 1}")));
+                "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 1, \"device_type\": \"NGFW\", \"extra\": 1}")));
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(withListeners(
-                "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 1, \"device_type\": \"XTG\"},"
-                        + "{\"id\": \"a\", \"protocol\": \"tcp\", \"port\": 2, \"device_type\": \"XTG\"}")));
+                "{\"id\": \"a\", \"protocol\": \"udp\", \"port\": 1, \"device_type\": \"NGFW\"},"
+                        + "{\"id\": \"a\", \"protocol\": \"tcp\", \"port\": 2, \"device_type\": \"NGFW\"}")));
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(
                 "{\"devices\": [{\"addr\": \"example.com\", \"device_id\": 1}]}"), "이름은 조회하지 않고 거절");
         assertThrows(IllegalArgumentException.class, () -> IngestConfig.parse(

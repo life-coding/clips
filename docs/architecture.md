@@ -14,10 +14,14 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 
 | 구분 | 장비 | 포맷 |
 |---|---|---|
-| 방화벽 (VPN·ZTNA 포함) | XTG(NGFW), TG(구형) | Syslog RFC 5424 + CSV(backtick), CSV(backtick) |
-| IPS | AIPS, IPS | LEEF 2.0 (key=value, Tab) |
+| 방화벽 (VPN·ZTNA 포함) | XTG | Syslog RFC 5424 + CSV(backtick) |
+| IPS | AIPS | LEEF 2.0 (key=value, Tab) |
 | DDoS | DPX | CSV(backtick) |
 | 자체 로그 | TMS | CSV(backtick, pipe) |
+
+> A8(2026-12-06): 지원 장비는 위 표와 MDS·EPP뿐이다. TG·NGFW C·옛 IPS는 지원하지 않는다(코드 2·3·6 폐기).
+> 장비 유형 이름은 제품명이 아니라 종류다 — NGFW(XTG), IPS(AIPS), DDOS(DPX), ATP(MDS), EPP, SYSTEM(자체 로그).
+> 사전: `schema/dictionaries/device-type.json`. 이 문서의 다른 절에 남은 TG 로그 번호는 설계 당시의 예시다.
 | 기타 자사 | MDS, EPP | LEEF 2.0(pipe), Syslog RFC 3164 + JSON |
 | 외부 | 타사 보안 장비 | Syslog, CEF, LEEF, JSON, **OCSF** |
 
@@ -102,7 +106,7 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 
 ```
 ┌──────────────────────── 고객 현장 (온프레미스) ─────────────────────────┐
-│ XTG/TG · AIPS · DPX · TMS · MDS · EPP · 외부 장비(Syslog/CEF/LEEF/OCSF)  │
+│ XTG · AIPS · DPX · TMS · MDS · EPP · 외부 장비(Syslog/CEF/LEEF/OCSF)     │
 │        │ UDP / TCP / TLS                                               │
 │ ┌──────▼───────────────────── clips 노드 ────────────────────────────┐ │
 │ │ clips-ingest ─▶ [Journal] ─▶ (저장) ─▶ ClickHouse ◀── clips-server │ │

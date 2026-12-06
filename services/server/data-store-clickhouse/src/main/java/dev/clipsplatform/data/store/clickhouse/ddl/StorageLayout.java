@@ -158,7 +158,7 @@ public final class StorageLayout {
         this.tables = List.copyOf(builtTables);
         List<Rollup> builtRollups = new ArrayList<>();
         for (StorageHints.Rollup rollup : hints.rollups()) {
-            for (String interval : hints.intervals()) {
+            for (String interval : rollup.intervalsOr(hints.intervals())) {
                 builtRollups.add(buildRollup(rollup, interval));
             }
         }

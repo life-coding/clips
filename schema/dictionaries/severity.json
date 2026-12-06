@@ -14,7 +14,7 @@
   },
   "tables": {
     "sev_desc5": {
-      "source": "log-schema.json security_ips.severity.description: '1 - 매우 높음, 2 -높음, 3 - 보통, 4 - 낮음, 5 - 매우 낮음'. dpxIps·tgIps도 같은 표임을 장비 문서로 확인(2026-12-02): 1=very_high, 2=high, 3=medium, 4=low, 5=very_low",
+      "source": "log-schema.json security_ips.severity.description: '1 - 매우 높음, 2 -높음, 3 - 보통, 4 - 낮음, 5 - 매우 낮음'. dpxIps도 같은 표임을 장비 문서로 확인(2026-12-02): 1=very_high, 2=high, 3=medium, 4=low, 5=very_low",
       "key_type": "int64",
       "values": {
         "1": 5,

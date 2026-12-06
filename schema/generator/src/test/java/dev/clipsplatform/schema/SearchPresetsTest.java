@@ -149,13 +149,13 @@ class SearchPresetsTest {
     @Test
     @DisplayName("장비 유형 프리셋은 그 장비가 내는 모듈의 장비 고유 필드만 쓰고, 카테고리 필드는 못 쓴다")
     void deviceTypeScope() {
-        JsonNode out = build("\"device_types\": { \"XTG\": { \"popular_fields\": [\"application_id\", \"src_ip\"] } }").toJson();
+        JsonNode out = build("\"device_types\": { \"NGFW\": { \"popular_fields\": [\"application_id\", \"src_ip\"] } }").toJson();
         assertEquals("[\"application_id\",\"src_ip\"]", out.at("/device_types/1/popular_fields").toString(),
                 "생성물의 범위 키는 device_type 코드다");
         assertThrows(IllegalStateException.class,
-                () -> build("\"device_types\": { \"DPX\": { \"popular_fields\": [\"application_id\"] } }"));
+                () -> build("\"device_types\": { \"DDOS\": { \"popular_fields\": [\"application_id\"] } }"));
         assertThrows(IllegalStateException.class,
-                () -> build("\"device_types\": { \"XTG\": { \"popular_fields\": [\"policy\"] } }"));
+                () -> build("\"device_types\": { \"NGFW\": { \"popular_fields\": [\"policy\"] } }"));
     }
 
     @Test

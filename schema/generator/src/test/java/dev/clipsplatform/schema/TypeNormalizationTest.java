@@ -21,7 +21,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class TypeNormalizationTest {
 
     @Test
-    @DisplayName("원천 159개 모듈의 모든 칸이 표준 타입으로 해석된다")
+    @DisplayName("원천 130개 모듈의 모든 칸이 표준 타입으로 해석된다")
     void everySourceFieldResolves() {
         Registry registry = TestSchema.registry();
         SourceSchema source = registry.source();
@@ -34,7 +34,7 @@ class TypeNormalizationTest {
                 fieldCount++;
             }
         }
-        assertEquals(4803, fieldCount, "원천의 칸 수가 바뀌었다. 표준화 대상이 달라졌는지 확인한다");
+        assertEquals(3909, fieldCount, "원천의 칸 수가 바뀌었다. 표준화 대상이 달라졌는지 확인한다");
     }
 
     @Test
@@ -92,7 +92,7 @@ class TypeNormalizationTest {
                 .flatMap(module -> module.fields().stream())
                 .filter(field -> field.searchIndex().isBlank())
                 .count();
-        assertEquals(585, emptyAcrossSource,
+        assertEquals(414, emptyAcrossSource,
                 "searchIndex가 빈 칸 수가 바뀌었다. schema/README.md의 설명도 함께 고친다");
 
         // PoC 모듈에서 searchIndex가 빈 칸은 매핑되었거나 원래 이름으로 남아 있어야 한다.

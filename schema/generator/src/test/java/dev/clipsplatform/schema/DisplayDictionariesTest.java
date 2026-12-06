@@ -104,7 +104,7 @@ class DisplayDictionariesTest {
     void deviceTypeAndModuleIdContent() {
         JsonNode dictionaries = generated().get("dictionaries");
         JsonNode deviceType = dictionaries.get(0);
-        assertEquals(9, deviceType.get("entries").size());
+        assertEquals(6, deviceType.get("entries").size(), "A8: 장비 유형 6개(폐기 코드 2·3·6은 사전 항목이 아니다)");
         deviceType.get("entries").forEach(e -> assertTrue(e.get("sort_order").isInt(), "sort_order: " + e));
 
         Registry registry = TestSchema.registry();
@@ -129,7 +129,7 @@ class DisplayDictionariesTest {
         // spec 예시와 같은 값 (data-query.yaml getDictionary 예시 module_id)
         JsonNode trafficAllow = byLabel.get("traffic_allow");
         assertEquals(2101, trafficAllow.get("code").asInt());
-        assertEquals("[1,2]", trafficAllow.get("device_types").toString());
+        assertEquals("[1]", trafficAllow.get("device_types").toString());
         assertEquals("2101", trafficAllow.get("source_key").asText());
         assertEquals("vm_callback", byLabel.get("vmCallback").get("source_key").asText());
     }

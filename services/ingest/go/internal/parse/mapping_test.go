@@ -45,10 +45,27 @@ func TestSumOverflowKeepsRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := moduleByKey(t, cat, "tgFirewallAllow")
-	sent, _ := mod.ColumnIndex("sent_data")
-	rcvd, _ := mod.ColumnIndex("rcvd_data")
-	line := goldenLine(t, "tgFirewallAllow")
+	// sum 변환을 쓰던 PoC 모듈(TG tgFirewallAllow)이 A8에서 빠졌다. 변환은 엔진 기능으로 남으므로
+	// 이 테스트의 catalog에서만 traffic_allow의 bytes 규칙을 tx_bytes + rx_bytes 합계로 바꿔 경로를 지킨다.
+	// catalog.Build()가 테스트마다 새 표를 만들므로 다른 테스트에 번지지 않는다.
+	mod := moduleByKey(t, cat, "traffic_allow")
+	sent, _ := mod.ColumnIndex("tx_bytes")
+	rcvd, _ := mod.ColumnIndex("rx_bytes")
+	rules := append([]catalog.Rule(nil), mod.Rules...)
+	replaced := false
+	for i := range rules {
+		if rules[i].Target == schemagen.FieldBytes {
+			rules[i].Transform = schemagen.TransformSum
+			rules[i].From = []int{sent, rcvd}
+			rules[i].RawFieldIDs = []schemagen.FieldID{mod.Columns[sent].RawFieldID, mod.Columns[rcvd].RawFieldID}
+			replaced = true
+		}
+	}
+	if !replaced {
+		t.Fatal("traffic_allow에 bytes 규칙이 없다")
+	}
+	mod.Rules = rules
+	line := goldenLine(t, "traffic_allow")
 	cols := bytes.Split(line, []byte("`"))
 	cols[sent] = []byte("9223372036854775807")
 	cols[rcvd] = []byte("1")
@@ -67,9 +84,9 @@ func TestOutOfRangeDateKeepsRaw(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mod := moduleByKey(t, cat, "tgIps")
+	mod := moduleByKey(t, cat, "dpxIps")
 	date, _ := mod.ColumnIndex("date")
-	cols := bytes.Split(goldenLine(t, "tgIps"), []byte("`"))
+	cols := bytes.Split(goldenLine(t, "dpxIps"), []byte("`"))
 	cols[date] = []byte("20249907") // 월 99: 예외가 아니라 변환 실패다(A4가 기준 구현에서 고친 버그)
 	buf, out := New(cat, 1<<20).AppendRecord(nil, bytes.Join(cols, []byte("`")), sourceFor(t, cat, mod))
 	rec := decode(t, buf)

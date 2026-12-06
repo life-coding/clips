@@ -77,8 +77,8 @@
     "duration": "dpxIps·Attack_End에는 매핑되지 않은 장비 고유 필드 duration이 그대로 남는다. duration_s의 별칭으로 만들면 그 모듈을 검색할 수 없게 된다",
     "direction": "XTG 트래픽 로그의 direction은 '국가 정책 매칭 방향'이고 threat.direction은 트래픽 방향이다. 뜻이 달라 묶지 않는다",
     "msg": "dpxIps에서는 공격 정보지만 이름이 너무 일반적이다. 다른 모듈에서 다른 뜻으로 쓰일 수 있다",
-    "message": "tgIps에서는 공격 정보지만 같은 이유로 넣지 않는다",
-    "count": "tgIps의 헤더 count(로그 개수)와 데이터 count(탐지 개수)가 이름이 겹친다",
+    "message": "msg와 같은 이유로 넣지 않는다. 이름이 너무 일반적이라 모듈마다 뜻이 다를 수 있다",
+    "count": "DPX 공통 헤더의 count(로그 개수)가 dpxIps·Attack_Start·Attack_End에 남는다. 모듈마다 무엇의 개수인지 달라 묶지 않는다",
     "path": "httppath만 넣는다. path는 다른 모듈에서 파일 경로를 뜻할 수 있다",
     "sid": "Aips_Event에서는 규칙 아이디지만 다른 제품에서 세션·보안 식별자로 쓰인다",
     "type": "모듈마다 뜻이 다르다(우선순위, 세션 상태, NAT 유형)",
@@ -86,9 +86,7 @@
     "attack_rate": "dpxIps(threat 카테고리)에 같은 이름의 칸이 매핑되지 않고 남는다. ddos 카테고리 필드의 별칭으로 만들면 dpxIps를 그 이름으로 검색할 수 없게 된다. ddos 이름(3170·3171)과 장비 이름(3020)을 각각 쓴다",
     "threshold_packets": "dpxIps(threat 카테고리)에 같은 이름의 칸이 매핑되지 않고 남는다. ddos 카테고리 필드의 별칭으로 만들면 dpxIps를 그 이름으로 검색할 수 없게 된다. ddos 이름(3170·3171)과 장비 이름(3020)을 각각 쓴다",
     "threshold_bytes": "dpxIps(threat 카테고리)에 같은 이름의 칸이 매핑되지 않고 남는다. ddos 카테고리 필드의 별칭으로 만들면 dpxIps를 그 이름으로 검색할 수 없게 된다. ddos 이름(3170·3171)과 장비 이름(3020)을 각각 쓴다",
-    "signature_name": "트래픽 로그(2101·2102·1020·1021)에도 signature_name 칸이 있고 traffic 카테고리에는 signature 필드가 없어서 그대로 남는다. 별칭으로 묶으면 그 모듈을 이 이름으로 검색할 수 없다. 카테고리를 넘나드는 규칙 이름 검색은 공통 필드 rule로 한다",
-    "profile_name": "위와 같은 이유. 트래픽 로그에도 profile_name 칸이 남는다",
-    "signaturename": "TG의 searchIndex다. signature_name을 뺀 것과 같은 이유로 같이 뺀다",
-    "profilename": "TG의 searchIndex다. profile_name을 뺀 것과 같은 이유로 같이 뺀다"
+    "signature_name": "트래픽 로그(2101·2102)에도 signature_name 칸이 있고 traffic 카테고리에는 signature 필드가 없어서 그대로 남는다. 별칭으로 묶으면 그 모듈을 이 이름으로 검색할 수 없다. 카테고리를 넘나드는 규칙 이름 검색은 공통 필드 rule로 한다",
+    "profile_name": "위와 같은 이유. 트래픽 로그에도 profile_name 칸이 남는다"
   }
 }

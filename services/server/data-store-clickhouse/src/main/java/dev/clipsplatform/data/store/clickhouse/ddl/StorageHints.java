@@ -50,14 +50,28 @@ public final class StorageHints {
      * @param dimensions 차원. tenant_id·site_id·시간 버킷은 언제나 붙으므로 적지 않는다
      * @param sums       합계를 둘 숫자 필드
      * @param distinct   근사 고유값 개수(uniq)를 둘 필드
+     * @param intervals  이 롤업만의 간격({@code rollup.<name>.intervals}). 비면 전체 간격({@code rollup.intervals})을
+     *                   모두 쓴다. 일 단위 요약처럼 한 간격만 필요한 롤업이 쓸모없는 1분·1시간 테이블을 만들지 않게 한다(A8)
      */
     public record Rollup(String name, List<String> sources, List<String> dimensions, List<String> sums,
-            List<String> distinct) {
+            List<String> distinct, List<String> intervals) {
         public Rollup {
             sources = List.copyOf(sources);
             dimensions = List.copyOf(dimensions);
             sums = List.copyOf(sums);
             distinct = List.copyOf(distinct);
+            intervals = List.copyOf(intervals);
+        }
+
+        /** A8 이전 모양. 전체 간격을 쓴다. */
+        public Rollup(String name, List<String> sources, List<String> dimensions, List<String> sums,
+                List<String> distinct) {
+            this(name, sources, dimensions, sums, distinct, List.of());
+        }
+
+        /** 이 롤업이 실제로 만들 간격. */
+        public List<String> intervalsOr(List<String> allIntervals) {
+            return intervals.isEmpty() ? allIntervals : intervals;
         }
     }
 
@@ -88,11 +102,21 @@ public final class StorageHints {
         List<Rollup> parsedRollups = new ArrayList<>();
         for (String rollup : names(p, "rollup.names", false)) {
             String prefix = "rollup." + rollup + ".";
+            List<String> own = list(p, prefix + "intervals", true);
+            for (String interval : own) {
+                if (!rollupRetention.containsKey(interval)) {
+                    throw new IllegalArgumentException(prefix + "intervals: rollup.intervals에 없는 간격이다: " + interval);
+                }
+            }
+            if (new TreeSet<>(own).size() != own.size()) {
+                throw new IllegalArgumentException(prefix + "intervals: 같은 간격이 두 번 있다: " + own);
+            }
             parsedRollups.add(new Rollup(rollup,
                     names(p, prefix + "sources", false),
                     names(p, prefix + "dimensions", false),
                     names(p, prefix + "sums", true),
-                    names(p, prefix + "distinct", true)));
+                    names(p, prefix + "distinct", true),
+                    own));
         }
         rollups = List.copyOf(parsedRollups);
         rejectUnknownKeys(p);
@@ -185,7 +209,7 @@ public final class StorageHints {
             known.add("rollup.retention_days." + interval);
         }
         for (String rollup : list(p, "rollup.names", true)) {
-            for (String part : List.of("sources", "dimensions", "sums", "distinct")) {
+            for (String part : List.of("sources", "dimensions", "sums", "distinct", "intervals")) {
                 known.add("rollup." + rollup + "." + part);
             }
         }

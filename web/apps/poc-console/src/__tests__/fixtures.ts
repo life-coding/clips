@@ -78,7 +78,7 @@ export const SNAPSHOT: PipelineSnapshot = {
         connections: 24,
       },
     ],
-    by_device_type: [{ device_type: 1, label: 'XTG', events_total: 90_000, eps: 9000 }],
+    by_device_type: [{ device_type: 1, label: 'NGFW', events_total: 90_000, eps: 9000 }],
     by_module: [{ module_id: 101, label: 'traffic', events_total: 80_000, eps: 8000 }],
     top_n_limit: 5,
     unregistered_devices: 2,

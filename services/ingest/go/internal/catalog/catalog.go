@@ -94,7 +94,7 @@ type Catalog struct {
 	deviceNames   map[uint32]string
 }
 
-// DeviceTypeCode는 장비 종류 이름(예: "XTG")의 코드를 돌려준다.
+// DeviceTypeCode는 장비 종류 이름(예: "NGFW")의 코드를 돌려준다.
 func (c *Catalog) DeviceTypeCode(name string) (uint32, bool) {
 	code, ok := schemagen.DeviceTypeByName[name]
 	return code, ok

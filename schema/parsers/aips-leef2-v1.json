@@ -1,8 +1,8 @@
 {
-  "$comment": "AIPS / IPS: LEEF 2.0. 원천 logFormat: 'LEEF 2.0 / 데이터 형식: key=value / 구분자: Tab'. 헤더는 파이프로, 속성은 Tab으로 가른 뒤 '='를 한 번만 찾아 key와 value로 쪼갠다 — 전부 byte 단위라 정규식이 필요 없다.",
+  "$comment": "IPS(AIPS): LEEF 2.0. 원천 logFormat: 'LEEF 2.0 / 데이터 형식: key=value / 구분자: Tab'. 헤더는 파이프로, 속성은 Tab으로 가른 뒤 '='를 한 번만 찾아 key와 value로 쪼갠다 — 전부 byte 단위라 정규식이 필요 없다.",
   "id": "aips-leef2-v1",
   "version": 1,
-  "select": { "device_types": ["AIPS", "IPS"], "format_version": "2.0" },
+  "select": { "device_types": ["IPS"], "format_version": "2.0" },
   "framing": {
     "kind": "syslog_rfc5424",
     "required": false,

@@ -60,14 +60,14 @@ type testApp struct {
 	stopped bool
 }
 
-// startApp은 리스너 셋(xtg-udp, dpx-tcp, aips-http)을 포트 0으로 띄운다.
+// startApp은 리스너 셋(ngfw-udp, ddos-tcp, ips-http)을 포트 0으로 띄운다.
 // extra는 settings에 덧붙일 키, devices는 등록 장비 JSON 배열이다.
 func startApp(t *testing.T, extra map[string]string, devices string) *testApp {
 	t.Helper()
 	return startAppFull(t, `
-		{"id": "xtg-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "XTG"},
-		{"id": "dpx-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DPX"},
-		{"id": "aips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0, "device_type": "AIPS"}`, extra, devices)
+		{"id": "ngfw-udp", "protocol": "udp", "bind": "127.0.0.1", "port": 0, "device_type": "NGFW"},
+		{"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 0, "device_type": "DDOS"},
+		{"id": "ips-http", "protocol": "http", "bind": "127.0.0.1", "port": 0, "device_type": "IPS"}`, extra, devices)
 }
 
 func startAppFull(t *testing.T, listeners string, extra map[string]string, devices string) *testApp {
@@ -197,7 +197,7 @@ func TestAllProtocolsToJournal(t *testing.T) {
 	a := startApp(t, nil, "")
 	const n = 50
 
-	udp, err := net.Dial("udp", a.addr("xtg-udp"))
+	udp, err := net.Dial("udp", a.addr("ngfw-udp"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestAllProtocolsToJournal(t *testing.T) {
 	}
 	_ = udp.Close()
 
-	tcp, err := net.Dial("tcp", a.addr("dpx-tcp"))
+	tcp, err := net.Dial("tcp", a.addr("ddos-tcp"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -233,7 +233,7 @@ func TestAllProtocolsToJournal(t *testing.T) {
 	for i := 0; i < n; i++ {
 		body.Write(ndjsonLine(aips))
 	}
-	resp, rb := postNDJSON(t, "http://"+a.addr("aips-http")+"/api/v1/ingest/raw", body.Bytes(), nil)
+	resp, rb := postNDJSON(t, "http://"+a.addr("ips-http")+"/api/v1/ingest/raw", body.Bytes(), nil)
 	if resp.StatusCode != 200 || !strings.Contains(string(rb), `"accepted":50`) {
 		t.Fatalf("HTTP %d %s", resp.StatusCode, rb)
 	}
@@ -261,7 +261,7 @@ func TestRegisteredDeviceAndForgedBodyFields(t *testing.T) {
 	a := startApp(t, nil, `[{"addr": "127.0.0.1", "device_id": 77, "site_id": 5, "tenant_id": 0}]`)
 	// 본문의 tenant_id·device_id는 위조할 수 있으므로 읽지 않는다 (ingest.yaml).
 	line := fmt.Sprintf(`{"raw":%q,"tenant_id":9,"device_id":1234}`, goldenLine(t, "Aips_Event"))
-	resp, rb := postNDJSON(t, "http://"+a.addr("aips-http")+"/api/v1/ingest/raw", []byte(line+"\n"), nil)
+	resp, rb := postNDJSON(t, "http://"+a.addr("ips-http")+"/api/v1/ingest/raw", []byte(line+"\n"), nil)
 	if resp.StatusCode != 200 {
 		t.Fatalf("%d %s", resp.StatusCode, rb)
 	}
@@ -281,7 +281,7 @@ func TestRegisteredDeviceAndForgedBodyFields(t *testing.T) {
 
 func TestHTTPContract(t *testing.T) {
 	a := startApp(t, map[string]string{"data.ingest.http.max_lines": "8", "data.ingest.http.max_line_bytes": "4096"}, "")
-	url := "http://" + a.addr("aips-http") + "/api/v1/ingest/raw"
+	url := "http://" + a.addr("ips-http") + "/api/v1/ingest/raw"
 	raw := goldenLine(t, "Aips_Event")
 
 	t.Run("415 형식", func(t *testing.T) {
@@ -362,7 +362,7 @@ func TestTCPFramingAdversarial(t *testing.T) {
 	a := startApp(t, map[string]string{"data.ingest.syslog.max_message_bytes": "2048"}, "")
 	dpx := goldenLine(t, "dpxIps")
 	send := func(payload []byte) {
-		c, err := net.Dial("tcp", a.addr("dpx-tcp"))
+		c, err := net.Dial("tcp", a.addr("ddos-tcp"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -401,13 +401,13 @@ func TestTCPFramingAdversarial(t *testing.T) {
 
 func TestTCPConnectionLimit(t *testing.T) {
 	a := startApp(t, map[string]string{"data.ingest.tcp.max_connections": "1"}, "")
-	c1, err := net.Dial("tcp", a.addr("dpx-tcp"))
+	c1, err := net.Dial("tcp", a.addr("ddos-tcp"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c1.Close()
 	waitFor(t, "첫 연결", func() bool { return a.Registry().Listeners()[1].Connections.Load() == 1 })
-	c2, err := net.Dial("tcp", a.addr("dpx-tcp"))
+	c2, err := net.Dial("tcp", a.addr("ddos-tcp"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -426,7 +426,7 @@ func TestTCPConnectionLimit(t *testing.T) {
 // 지속되어 있어야 한다(lead 결정 2026-12-02: 200 = Journal에 기록·동기화됨).
 func TestJournalFullBackpressure(t *testing.T) {
 	a := startApp(t, map[string]string{"data.journal.primary_max_bytes": "2MiB"}, "")
-	url := "http://" + a.addr("aips-http") + "/api/v1/ingest/raw"
+	url := "http://" + a.addr("ips-http") + "/api/v1/ingest/raw"
 	// 압축이 되지 않게 줄마다 난수 바이트를 붙인다(LZ4가 반복 바이트를 거의 없애 버린다).
 	// 한도(2MiB)가 세그먼트 사전 할당 크기와 같아 첫 블록을 내보낼 때부터 ErrNoSpace다.
 	// journal은 sealed 세그먼트를 강제 삭제해서라도 공간을 만들기 때문에(streams.md §3.2)
@@ -484,7 +484,7 @@ func TestJournalFullBackpressure(t *testing.T) {
 
 func TestMetricsEndpoint(t *testing.T) {
 	a := startApp(t, nil, "")
-	postNDJSON(t, "http://"+a.addr("aips-http")+"/api/v1/ingest/raw", ndjsonLine(goldenLine(t, "Aips_Event")), nil)
+	postNDJSON(t, "http://"+a.addr("ips-http")+"/api/v1/ingest/raw", ndjsonLine(goldenLine(t, "Aips_Event")), nil)
 	waitFor(t, "append", func() bool { return a.Registry().Append.Events.Load() == 1 })
 	a.Registry().Refresh()
 	resp, err := http.Get("http://" + a.MetricsAddr().String() + "/internal/metrics")
@@ -520,10 +520,10 @@ func TestMetricsEndpoint(t *testing.T) {
 		t.Fatalf("모양이 다르다: %+v", m)
 	}
 	for _, l := range m.Ingest.Listeners {
-		if l.ID == "aips-http" && (l.ReceivedEventsTotal == nil || *l.ReceivedEventsTotal != 1) {
+		if l.ID == "ips-http" && (l.ReceivedEventsTotal == nil || *l.ReceivedEventsTotal != 1) {
 			t.Errorf("HTTP 리스너 수신 %v", l.ReceivedEventsTotal)
 		}
-		if l.ID != "xtg-udp" && l.UDPDroppedTotal != nil {
+		if l.ID != "ngfw-udp" && l.UDPDroppedTotal != nil {
 			t.Error("UDP가 아닌 리스너의 udp_dropped_total은 null이어야 한다")
 		}
 	}

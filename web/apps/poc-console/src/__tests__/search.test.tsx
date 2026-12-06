@@ -29,8 +29,8 @@ const DICTIONARIES: Record<string, unknown> = {
     version: 1,
     key_type: 'int64',
     entries: [
-      { code: 1, label: 'XTG', display_name: 'XTG / NGFW', sort_order: 10 },
-      { code: 4, label: 'DPX', display_name: 'DPX', sort_order: 40 },
+      { code: 1, label: 'NGFW', display_name: '방화벽', sort_order: 10 },
+      { code: 4, label: 'DDOS', display_name: 'DDoS 방어', sort_order: 30 },
     ],
   },
   module_id: {
@@ -260,7 +260,7 @@ async function openPage(): Promise<void> {
   render(<SearchPage />);
   await waitFor(() => expect(screen.getByText('엔진 ClickHouse')).toBeTruthy());
   // 사전이 와야 범위·라벨이 그려진다.
-  await waitFor(() => expect(screen.getByRole('button', { name: /XTG \/ NGFW/ })).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button', { name: /방화벽/ })).toBeTruthy());
 }
 
 beforeEach(() => {
@@ -377,7 +377,7 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     await openPage();
 
     // ① 범위: 장비 유형 칩 옆 건수(현재 기간), 모듈 트리에서 IPS 모듈을 고른다.
-    expect(screen.getByRole('button', { name: /XTG \/ NGFW/ }).textContent).toContain('1,200');
+    expect(screen.getByRole('button', { name: /방화벽/ }).textContent).toContain('1,200');
     await act(async () => {
       screen.getByRole('button', { name: 'threat 펼치기' }).click();
     });
@@ -457,7 +457,7 @@ describe('검색 화면 — 범위 → 필드 → 값 → 칩 → 검색 → 히
     mockApi();
     await openPage();
     await act(async () => {
-      screen.getByRole('button', { name: /XTG \/ NGFW/ }).click();
+      screen.getByRole('button', { name: /방화벽/ }).click();
     });
     await waitFor(() => expect(lastDsl()).toBe('device_type = "1"'));
     const hash = globalThis.location.hash;
@@ -567,7 +567,7 @@ describe('검색 화면 — J4 (공유 기간·키보드·severity 띠)', () => 
     mockApi();
     await openPage();
     await act(async () => {
-      screen.getByRole('button', { name: /XTG \/ NGFW/ }).click();
+      screen.getByRole('button', { name: /방화벽/ }).click();
     });
     await waitFor(() => expect(readContext()?.scope.deviceTypes).toEqual([1]));
   });

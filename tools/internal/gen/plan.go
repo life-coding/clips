@@ -97,7 +97,7 @@ func classify(f field) roleKind {
 	case idx == "module":
 		return roleModuleID
 
-	// DPX·TG의 헤더는 날짜와 시각을 따로 둔다(date=20240607, time=09:34:12).
+	// DPX의 헤더는 날짜와 시각을 따로 둔다(date=20240607, time=09:34:12).
 	case f.Header && name == "date":
 		return roleDateYMD
 	case f.Header && name == "time":
@@ -282,8 +282,8 @@ func newField(f logschema.Field) field {
 
 // 생성 시각 포맷. log-schema.json의 example 표기를 그대로 따른다.
 const (
-	layoutDateYMD       = "20060102"            // DPX·TG 헤더의 date
-	layoutTimeHMS       = "15:04:05"            // DPX·TG 헤더의 time
+	layoutDateYMD       = "20060102"            // DPX 헤더의 date
+	layoutTimeHMS       = "15:04:05"            // DPX 헤더의 time
 	layoutCompactMillis = "20060102T150405.000" // Aips_Event의 stime/etime
 	layoutSyslogRFC3339 = "2006-01-02T15:04:05.000000Z"
 )

@@ -40,7 +40,7 @@
       }
     },
     "sum": {
-      "description": "정수 칸 여러 개를 더해 담는다. 전체 바이트·패킷을 송신·수신으로만 주는 장비(TG)를 공통 필드 bytes·pkts에 맞추는 데 쓴다. 더하는 중 int64 범위를 넘으면 그 필드를 비우고 FLAG_PARSE_PARTIAL을 세운다.",
+      "description": "정수 칸 여러 개를 더해 담는다. 전체 바이트·패킷을 송신·수신으로만 주는 장비를 공통 필드 bytes·pkts에 맞추는 데 쓴다. 더하는 중 int64 범위를 넘으면 그 필드를 비우고 FLAG_PARSE_PARTIAL을 세운다.",
       "params": [
         "from"
       ]

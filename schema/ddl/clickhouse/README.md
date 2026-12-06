@@ -63,7 +63,8 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 | `log_traffic`, `log_threat`, `log_ddos` | MergeTree | 카테고리별 원본. 모듈의 카테고리(`Modules.Module.category`)가 테이블을 정한다 |
 | `rollup_stats_{1m,1h,1d}` | AggregatingMergeTree | 세 카테고리를 가로지르는 공통 통계 |
 | `rollup_threat_{1m,1h,1d}` | AggregatingMergeTree | 공격명 통계 (Q7·Q9) |
-| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (12개) |
+| `rollup_device_types_1d` | AggregatingMergeTree | 장비 유형 일 단위 요약 (A8). 아래 "장비 유형 요약" |
+| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (15개) |
 
 원본 테이블 공통:
 
@@ -74,6 +75,25 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
   ngram·token은 `lower(assumeNotNull(<칸>))`에 건다 — 엔진은 WHERE에 **같은 식**과 `<칸> IS NOT NULL`을 함께 쓴다
   (ClickHouse의 ngram·token 인덱스는 Nullable 식을 받지 않는다)
 - `non_replicated_deduplication_window = 1000` (아래 §5)
+
+### 장비 유형 요약 — `rollup_device_types_1d` (A8)
+
+검색 화면의 장비 유형 필터가 **범위 안에 로그가 있는 장비 유형만** 보이게 하려는 작은 표다
+(spec/openapi/data-query.yaml `GET /api/v1/logs/device-types`, 서버 구현 H7).
+
+| 컬럼 | 뜻 |
+|---|---|
+| `tenant_id`, `bucket`, `site_id` | 모든 롤업의 앞 키. `bucket`은 UTC 날짜 0시 |
+| `device_type`, `device_id` | 차원. 0은 미지정(화면의 `OTHER` 묶음) |
+| `event_count` | 그 날·그 장비의 레코드 수 (`SimpleAggregateFunction(sum, UInt64)`) |
+
+- `storage.properties`의 롤업 `device_types`에서 만든다. **롤업별 간격** `rollup.<이름>.intervals`(A8에서 더한 선택 키, 전체 간격의
+  부분집합)로 `1d`만 만든다 — 필터 후보에는 날짜면 충분하고 1분·1시간 표는 행만 늘린다.
+- 원본 세 테이블마다 MV `mv_device_types_1d_<카테고리>`가 수집할 때 함께 채운다. writer가 따로 넣지 않는다.
+- 읽는 쪽은 `sum(event_count)`로 합친다(병합 전 행이 여러 개일 수 있다). 장비 수는 `uniqExact(device_id)`.
+- `stats` 롤업 뒤에 선언했다. 질의 엔진은 같은 간격의 후보 중 먼저 선언한 롤업을 고르므로 기존 통계 질의의 롤업 선택은 그대로다.
+- 기존 DB에 `create.sql`을 다시 돌리면 표와 MV가 **추가로** 생긴다(`IF NOT EXISTS`). MV는 만든 뒤 들어오는 데이터만 채우므로
+  이미 쌓인 로그의 요약이 필요하면 `INSERT INTO rollup_device_types_1d SELECT … FROM log_<카테고리> GROUP BY …`로 한 번 채운다(H7이 정한다).
 
 ## 4. 컬럼 — writer가 넣을 것
 
