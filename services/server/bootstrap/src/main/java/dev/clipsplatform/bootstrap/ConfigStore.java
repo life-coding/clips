@@ -4,8 +4,10 @@ package dev.clipsplatform.bootstrap;
 // 내부 포트(/internal/config/*). server를 닫을 때 거꾸로 닫는다.
 
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import dev.clipsplatform.data.query.QueryEngine;
 import java.io.IOException;
 import java.time.Clock;
+import java.util.Optional;
 import org.postgresql.ds.PGSimpleDataSource;
 
 /** 열린 설정 저장소. {@link #close()}로 닫는다. */
@@ -15,10 +17,10 @@ final class ConfigStore implements AutoCloseable {
     private static final int CONNECT_TIMEOUT_SECONDS = 5;
 
     private final IngestConfig config;
-    private final PostgresHealth health;
+    private final DatabaseHealth health;
     private final InternalServer internal;
 
-    private ConfigStore(IngestConfig config, PostgresHealth health, InternalServer internal) {
+    private ConfigStore(IngestConfig config, DatabaseHealth health, InternalServer internal) {
         this.config = config;
         this.health = health;
         this.internal = internal;
@@ -27,10 +29,12 @@ final class ConfigStore implements AutoCloseable {
     /**
      * 연다.
      *
+     * @param clickhouse 등록된 ClickHouse 조회 엔진(DB 상태 행). 없으면 not_configured
      * @throws IOException 내부 포트를 바인딩할 수 없다
      * @throws dev.clipsplatform.data.ingestconfig.ConfigStorageException DB에 닿지 못했거나 마이그레이션 실패
      */
-    static ConfigStore open(ServerConfig.DatabaseSettings settings, Clock clock) throws IOException {
+    static ConfigStore open(ServerConfig.DatabaseSettings settings, Optional<QueryEngine> clickhouse, Clock clock)
+            throws IOException {
         PGSimpleDataSource postgres = new PGSimpleDataSource();
         postgres.setUrl(settings.url());
         if (!settings.user().isEmpty()) {
@@ -42,7 +46,7 @@ final class ConfigStore implements AutoCloseable {
         BoundedDataSource bounded = new BoundedDataSource(postgres, settings.maxConnections());
         IngestConfig config = IngestConfig.start(bounded, new IngestConfig.Settings(settings.maxDevices(),
                 settings.maxListeners(), settings.seedFile()), clock);
-        PostgresHealth health = new PostgresHealth(bounded, clock);
+        DatabaseHealth health = new DatabaseHealth(bounded, clickhouse, clock);
         try {
             health.start();
             InternalServer internal = InternalServer.start(settings.internalPort(), config.internalApi());
@@ -58,7 +62,7 @@ final class ConfigStore implements AutoCloseable {
         return config;
     }
 
-    PostgresHealth health() {
+    DatabaseHealth health() {
         return health;
     }
 

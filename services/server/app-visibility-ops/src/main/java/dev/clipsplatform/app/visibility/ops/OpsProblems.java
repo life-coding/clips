@@ -44,6 +44,9 @@ final class OpsProblems {
     static final String REPROCESS_NOT_READY = "urn:problem:data.ingest.reprocess-not-ready";
     static final String REPROCESS_BUSY = "urn:problem:data.ingest.reprocess-busy";
     static final String REPROCESS_DONE = "urn:problem:data.ingest.reprocess-done";
+    // 로그 유형 등록(H11, log-onboarding.yaml).
+    static final String CONFLICT = "urn:problem:common.conflict";
+    static final String MAPPING_INVALID = "urn:problem:data.ingest.mapping-invalid";
 
     /** 같은 type이면 같은 상태·문장이다. 공통 유형의 문장은 app-visibility-search의 등록부와 같다. */
     private static final Map<String, Entry> REGISTRY = Map.ofEntries(
@@ -71,7 +74,9 @@ final class OpsProblems {
             Map.entry(DEVICE_TYPE_REJECTED, new Entry(422, "장비 유형을 저장할 수 없다")),
             Map.entry(REPROCESS_NOT_READY, new Entry(409, "재처리할 수 없다")),
             Map.entry(REPROCESS_BUSY, new Entry(409, "재처리가 도는 중이다")),
-            Map.entry(REPROCESS_DONE, new Entry(409, "이미 재처리했다")));
+            Map.entry(REPROCESS_DONE, new Entry(409, "이미 재처리했다")),
+            Map.entry(CONFLICT, new Entry(409, "현재 상태와 충돌한다")),
+            Map.entry(MAPPING_INVALID, new Entry(422, "매핑에 오류가 있어 적용할 수 없다")));
 
     /** 출처: spec/openapi/common.yaml {@code XRequestId}의 {@code maxLength: 128}. */
     static final int MAX_REQUEST_ID_LENGTH = 128;

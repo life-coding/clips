@@ -49,6 +49,33 @@ class OpsApiTest {
     }
 
     @Test
+    @DisplayName("S5 ingest 칸(모듈별 실패·표 개수·격리 사용량)이 스냅샷에 실리고 ingest 둘이면 개수는 더한다")
+    void s5IngestFieldsReachPipelineSnapshot() throws Exception {
+        String body = """
+                {"process":"ingest","instance":"%s","collected_at":"%s","window_seconds":1,
+                 "ingest":{"by_module":[{"module_id":1000000001,"label":null,"events_total":5,"eps":1,
+                    "parse_failed_total":2,"parse_partial_total":1,"origin":"user","log_type_id":"custom-x"}],
+                   "unregistered":{"tracked":3,"limit":65536,"evicted_total":0,"since":null,"sources":[]},
+                   "candidates":{"tracked":1,"limit":1000,"evicted_total":0},
+                   "quarantine":{"bytes_used":100,"bytes_limit":1073741824,"retention_seconds":604800,"lines":4,
+                     "files":1,"dropped_total":0}}}
+                """;
+        try (FakeProcess go = FakeProcess.metrics(body.formatted("go", Instant.now()));
+                FakeProcess java = FakeProcess.metrics(body.formatted("java", Instant.now()));
+                OpsApi api = OpsFixture.api(List.of(target("ingest", "go", go.baseUrl()),
+                        target("ingest", "java", java.baseUrl())), Optional.empty())) {
+            JsonObject snapshot = api.collectNow().body();
+            assertConforms(spec, "PipelineSnapshot", snapshot);
+            assertEquals("4", json(snapshot, "/ingest/by_module/0/parse_failed_total"));
+            assertEquals("\"user\"", json(snapshot, "/ingest/by_module/0/origin"));
+            assertEquals("6", json(snapshot, "/ingest/unregistered/tracked"), "ingest마다 센 개수는 더한다");
+            assertEquals("65536", json(snapshot, "/ingest/unregistered/limit"), "상한은 같을 때 그 값");
+            assertEquals("8", json(snapshot, "/ingest/quarantine/lines"));
+            assertFalse(snapshot.toJson().contains("\"sources\""), "큰 표의 행은 1초 스냅샷에 담지 않는다");
+        }
+    }
+
+    @Test
     @DisplayName("설정 저장소(PostgreSQL)가 없는 server: 리스너·장비·장비 유형·리비전·후보 경로는 503(없다고 말하지 않는다)")
     void configPathsWithoutDatabase() throws Exception {
         try (OpsApi api = OpsFixture.api(List.of(), Optional.empty())) {
