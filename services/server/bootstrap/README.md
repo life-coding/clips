@@ -18,10 +18,10 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 | `ServerApplication` | 조립 순서 한 곳. 운영 진입점과 통합 테스트가 같은 길을 쓴다 |
 | `QueryServer` | JDK `HttpServer` + 가상 스레드. 기동·정상 종료 |
 | `ApiHandler`, `ExchangeSink` | HTTP ↔ `QueryApi`·`OpsApi`(`ApiRequest`·`ResponseSink`·`StreamSink`). 프레임워크 타입은 이 패키지 밖으로 나가지 않는다 |
-| `ConfigStore` | 설정 저장소(H9) 조립: `BoundedDataSource` → `IngestConfig.start`(device·data 마이그레이션, 리비전 초기화, 첫 기동 씨앗, LISTEN) → `PostgresHealth` → `InternalServer` |
+| `ConfigStore` | 설정 저장소(H9) 조립: `BoundedDataSource` → `IngestConfig.start`(device·data 마이그레이션, 리비전 초기화, 첫 기동 씨앗, LISTEN) → `DatabaseHealth` → `InternalServer` |
 | `BoundedDataSource` | PostgreSQL 동시 연결 상한(풀 없이 수만 묶는다. 새 의존성 없음) |
 | `InternalServer` | 내부 전용 포트(루프백 고정): `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied` (ingest-config.yaml) |
-| `PostgresHealth` | 10초마다 `SELECT 1`. `PipelineSnapshot.databases[]`의 `postgresql` 행 |
+| `DatabaseHealth` | 10초마다 PostgreSQL `SELECT 1`과 ClickHouse 엔진 `available()`(등록하지 않았으면 `not_configured`). `PipelineSnapshot.databases[]`의 두 행 |
 | `ServerMetrics`, `MetricsHandler` | server 자신의 지표 JSON과 `GET /internal/metrics` (루프백만). 운영 API 수집기도 같은 JSON을 HTTP 없이 쓴다 |
 
 운영 API(`/api/v1/ops/*`)의 수집·SSE·위임 로직은 [app-visibility-ops](../app-visibility-ops/README.md)에 있다. 이 모듈은 대상 주소

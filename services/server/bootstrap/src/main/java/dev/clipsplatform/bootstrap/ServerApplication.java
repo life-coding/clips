@@ -88,7 +88,9 @@ final class ServerApplication implements AutoCloseable {
         // 설정 저장소(S5·H9): 구성됐으면 마이그레이션·리비전 초기화·씨앗·LISTEN·내부 포트까지 연다. 실패하면 기동을 멈춘다 —
         // 운영자가 PostgreSQL을 구성했는데 수신 설정 없이 뜨면 장비·리스너 변경이 조용히 503이 된다.
         Optional<ConfigStore> store = config.database().isPresent()
-                ? Optional.of(ConfigStore.open(config.database().get(), clock)) : Optional.empty();
+                ? Optional.of(ConfigStore.open(config.database().get(), engines.stream()
+                        .filter(engine -> "clickhouse".equals(engine.name())).map(QueryEngine.class::cast).findFirst(),
+                        clock)) : Optional.empty();
         store.ifPresent(opened -> LOG.log(System.Logger.Level.INFO,
                 "설정 저장소를 열었다. 내부 포트(루프백) {0}", String.valueOf(opened.internalPort())));
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.

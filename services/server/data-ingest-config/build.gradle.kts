@@ -24,6 +24,21 @@ dependencies {
     "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
 }
 
+// 매핑 검증·변환·카탈로그(H11)가 읽는 콘텐츠 원본. **원본 경로에서 가져온다** — 모듈 안에 복사본을 두면 어긋난다.
+// 클래스패스 위치는 MappingContent.RESOURCE_ROOT다(schema:model의 리소스와 섞이지 않게 앞머리를 둔다).
+val schemaDir = rootProject.layout.projectDirectory.dir("schema")
+tasks.named<ProcessResources>("processResources") {
+    into("ingest-config-content/model") {
+        from(schemaDir.dir("model")) { include("common-fields.json", "categories.json", "transforms.json") }
+    }
+    into("ingest-config-content/ocsf") {
+        from(schemaDir.dir("ocsf/1.10.0")) { include("snapshot.json") }
+    }
+    into("ingest-config-content/dictionaries") {
+        from(schemaDir.dir("dictionaries")) { include("action.json", "direction.json", "proto.json", "session-state.json", "severity.json") }
+    }
+}
+
 val sourceSets = the<SourceSetContainer>()
 
 // 공유 PostgreSQL이 필요한 통합 테스트는 @Tag("postgres")로 가른다(device-registry와 같다).

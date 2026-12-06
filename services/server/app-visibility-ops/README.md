@@ -93,6 +93,8 @@ PostgreSQL이 구성된 server에서만 열린다(`ConfigApis`). 없으면 이 �
 | 격리 원본 | ingest마다 `GET /internal/quarantine`. 쪽은 ingest 차례로 넘긴다(커서 = ingest 순번 + 그 ingest 커서). 조회마다 감사 |
 | 재처리 | ingest마다 `POST /internal/quarantine/reprocess`. `reprocess-not-ready`면 5초마다 10분까지 다시 시킨다 |
 | 리비전 상태 | 적용 보고(`POST /internal/config/applied`)와 지표의 `config` 중 늦은 것(`ApplyReports`). `PipelineSnapshot.config`·`databases`도 더한다 |
+| 로그 유형 등록(H11) | `LogTypeEndpoints`: log-types·draft·versions·activations·mapping-preview·suggestion·ocsf/classes. 본문 상한 1 MiB, 초안 샘플 20건·64 KiB 넘으면 413. 후보·로그 유형 경로를 부를 때와 5초마다 적용 결과를 반영(settle)한다 |
+| S5 ingest 지표 칸(H11) | `MetricsShape`가 모듈별 실패·부분 파싱·출처, 미등록·후보 표의 개수, 격리 사용량을 옮긴다(표의 행은 빼고). ingest 둘이면 개수는 더한다 |
 
 S4까지의 리스너 위임(`ListenerControl`, ingest `POST·DELETE /internal/listeners`)은 지웠다 — spec이 그 경로를 없앴다.
 
@@ -124,6 +126,7 @@ server는 모양을 바꾸지 않고 전달하되 JSON 객체인지, 크기(1 Mi
 |---|---|
 | `PipelineCollectorTest` | 가짜 `/internal/metrics` 서버들(루프백)로: 조립과 명세 대조, 모르는 필드·틀린 값(→ `null`)·0 보존, 대상 다운(`unreachable`, 값이 빠짐), `not_configured`, `error` 다섯 경우, `stale`, 늦은 대상의 시간 상한, ingest 둘 합치기, 링버퍼 |
 | `OpsApiTest` | `PipelineSnapshot`·`LoadgenState`·`Problem`을 명세 원본과 대조. loggen 위임·오류 그대로·닿지 못함. PostgreSQL 없는 server의 수신 설정 경로 `503` |
+| `OpsLogTypeApiIT` (`integrationTest`, clips_h9) | 제안 → 미리보기 → 만들기(후보) → 초안 충돌 409 → 적용 422·202 → 적용 보고로 applied → 재처리가 ingest의 `/internal/quarantine/reprocess`로 간다. 샘플 413, 모양 400, 내장 읽기 전용 — spec 원본 스키마와 대조 |
 | `OpsConfigApiIT` (`integrationTest`, clips_h9) | 리스너 저장·상태 합치기, 테스트 로그 상한 `400`·다른 곳 지정 불가·`tls`·`http` `422`·실제 UDP 수신, 장비 `400`(IP·CIDR·시간대 위치)·`409`·`422`·토큰 원문이 조회에 없음, 장비 수신 상태·미등록·후보·리비전·장비 유형 — 모두 spec 원본 스키마와 대조 |
 | `SnapshotStreamsTest` | SSE 형식, 최신 것만, keep-alive, 연결 수 상한(503)과 자리 반환, 정상 종료, 쓰기가 막힌 클라이언트 끊기 |
 

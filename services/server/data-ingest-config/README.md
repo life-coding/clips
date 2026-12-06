@@ -15,6 +15,20 @@
 | `Listeners`, `DeviceTypes`, `ReferenceCatalog`, `LogTypeStore` | 리스너 저장, 사용자 장비 유형(1000+), 장비 대장의 참조 검사 구현, 로그 유형 읽기(후보 연결·활성 묶음) |
 | `SeedFile` | 첫 기동 씨앗(ingest 설정 파일의 `listeners`·`devices`). 리비전을 한 번도 올린 적 없을 때만 |
 
+## 로그 유형 등록 (H11)
+
+| 클래스 | 하는 일 |
+|---|---|
+| `LogTypes` | 만들기(초안 1)·초안 저장(revision 충돌 409)·버리기·버전·적용(활성판 교체 + 묶음 저장 + 리비전 +1)·`settle`(ingest 보고로 applied, 실패면 failed + 앞 활성판으로 되돌림). 내장 로그 유형 = 콘텐츠 팩 파서 정의(읽기만) |
+| `mapping.MappingDocument` | 매핑 문서 모양 검사(400 위치) |
+| `mapping.MappingValidator` | 뜻 검사(issues): J5 목 규칙 + D3 컴파일러가 거절할 것(transforms.json 시각 형식, 사전 keep_raw, 분류 필드, 카테고리 하나, 칸 500개) |
+| `mapping.BundleConverter` | 매핑 문서 → D3 묶음(파서 정의·log-schema·매핑·사전·field_id/module_id 대장). 로그 유형 하나 = 모듈 하나(`user_<module_id>`, `const:<logId>`) |
+| `mapping.MappingContent` | OCSF 카탈로그(기존 공통·카테고리 필드 중 OCSF 경로가 있는 것), 변환 형식, 내장 사전. 원본은 `schema/`에서 빌드 때 싣는다 |
+| `mapping.SampleParser`·`MappingPreview`·`MappingSuggester` | 미리보기·규칙 기반 제안(J5 목 서버와 같은 규칙·필드 이름) |
+
+번호 대장(`data.log_type_field`, V2): module_id는 10억부터, field_id 블록은 module_id마다 1,000개(원래 이름 base+k, raw base+500+k).
+같은 칸은 버전이 바뀌어도 같은 번호다.
+
 마이그레이션은 `db/data/`, 이력 표는 `data.ingest_config_schema_history`(data 스키마를 다른 data-* 모듈도 쓸 것이라 이름에 모듈을 붙였다).
 
 ```bash
