@@ -1,0 +1,12 @@
+{
+  "$comment": "테스트용 사용자 등록 사전.",
+  "target_field": "action",
+  "tables": {
+    "acme_action": {
+      "source": "테스트 장비 문서",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": { "ACCEPT": "allow", "DROP": "deny", "RESET": "reset" }
+    }
+  }
+}

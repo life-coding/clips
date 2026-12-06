@@ -107,6 +107,15 @@ type Catalog struct {
 	Modules       []*Module
 	deviceCodes   map[string]uint32
 	deviceNames   map[uint32]string
+	parsersByID   map[string]*Parser
+}
+
+// ParserByID는 파서 id로 파서를 찾는다. 없으면 nil.
+//
+// 실행 중 표 교체(D3) 뒤에 수신기가 앞 표에서 고른 파서를 새 표의 같은 파서로 옮길 때 쓴다. 조회는 string 키
+// map이라 할당하지 않는다.
+func (c *Catalog) ParserByID(id string) *Parser {
+	return c.parsersByID[id]
 }
 
 // DeviceTypeCode는 장비 종류 이름(예: "NGFW")의 코드를 돌려준다.
@@ -157,6 +166,10 @@ type Tables struct {
 	Modules       []schemagen.Module
 	Columns       map[schemagen.ModuleID][]schemagen.Column
 	Mappings      map[schemagen.ModuleID][]schemagen.Mapping
+	// IntDicts·StringDicts는 dict 변환이 찾는 사전이다. 정수 대상은 IntDicts, 나머지는 StringDicts
+	// (schema/README.md §11). 실행 중 등록(D3)은 콘텐츠 팩 사전에 등록 묶음의 사전과 파생 사전을 더해 넘긴다.
+	IntDicts    map[string]schemagen.IntDict
+	StringDicts map[string]schemagen.StringDict
 }
 
 // Generated는 스키마 생성물의 표다.
@@ -168,6 +181,8 @@ func Generated() Tables {
 		Modules:       schemagen.Modules,
 		Columns:       schemagen.ModuleColumns,
 		Mappings:      schemagen.ModuleMappings,
+		IntDicts:      schemagen.IntDicts,
+		StringDicts:   schemagen.StringDicts,
 	}
 }
 
@@ -179,7 +194,8 @@ func Build() (*Catalog, error) { return BuildFrom(Generated()) }
 // 표끼리 어긋나면(없는 칸 번호, 없는 사전, UTC가 아닌 타임존, 겹치는 logId, 형식 정의와 맞지 않는 모듈 자리)
 // 오류다. 기동 시점에 잡아야 데이터 경로에서 조용히 필드가 빠지지 않는다.
 func BuildFrom(t Tables) (*Catalog, error) {
-	c := &Catalog{SchemaVersion: t.SchemaVersion, deviceCodes: t.DeviceTypes, deviceNames: map[uint32]string{}}
+	c := &Catalog{SchemaVersion: t.SchemaVersion, deviceCodes: t.DeviceTypes, deviceNames: map[uint32]string{},
+		parsersByID: map[string]*Parser{}}
 	for name, code := range t.DeviceTypes {
 		c.deviceNames[code] = name
 	}
@@ -189,9 +205,13 @@ func BuildFrom(t Tables) (*Catalog, error) {
 		if err != nil {
 			return nil, err
 		}
+		if _, dup := parsersByID[p.ID]; dup {
+			return nil, fmt.Errorf("파서 id %s가 겹친다", p.ID)
+		}
 		c.Parsers = append(c.Parsers, p)
 		parsersByID[p.ID] = p
 	}
+	c.parsersByID = parsersByID
 
 	for i := range t.Modules {
 		gm := t.Modules[i]
@@ -320,7 +340,7 @@ func buildModule(gm schemagen.Module, p *Parser, t Tables) (*Module, error) {
 		}
 	}
 	for _, gmap := range t.Mappings[gm.ID] {
-		rule, err := compileRule(m, gmap)
+		rule, err := compileRule(m, gmap, t)
 		if err != nil {
 			return nil, fmt.Errorf("대상 %s: %w", gmap.TargetName, err)
 		}
@@ -348,7 +368,7 @@ func timeFormatOf(s string) (schemagen.TimeFormat, error) {
 	return schemagen.TimeFormatNone, fmt.Errorf("칸에 쓸 수 없는 시각 형식 %q", s)
 }
 
-func compileRule(m *Module, g schemagen.Mapping) (Rule, error) {
+func compileRule(m *Module, g schemagen.Mapping, t Tables) (Rule, error) {
 	r := Rule{
 		Target: g.Target, Type: g.TargetType, EventTime: g.InHeader, Transform: g.Transform,
 		From: g.From, RawFieldIDs: g.RawFieldIDs, ConstInt: g.ConstInt, Time: g.TimeFormat,
@@ -387,7 +407,7 @@ func compileRule(m *Module, g schemagen.Mapping) (Rule, error) {
 			return Rule{}, fmt.Errorf("const가 지원하지 않는 타입 %d", g.TargetType)
 		}
 	case schemagen.TransformDict:
-		d, err := compileDict(g.Dict, g.TargetType)
+		d, err := compileDict(t, g.Dict, g.TargetType)
 		if err != nil {
 			return Rule{}, err
 		}
@@ -408,10 +428,10 @@ func compileRule(m *Module, g schemagen.Mapping) (Rule, error) {
 }
 
 // compileDict는 사전을 찾는다. 정수 대상은 IntDicts, 나머지는 StringDicts (schema/README.md §11).
-func compileDict(name string, target schemagen.FieldType) (*Dict, error) {
+func compileDict(t Tables, name string, target schemagen.FieldType) (*Dict, error) {
 	switch target {
 	case schemagen.TypeInt32, schemagen.TypeInt64, schemagen.TypeTimestamp:
-		d, ok := schemagen.IntDicts[name]
+		d, ok := t.IntDicts[name]
 		if !ok {
 			return nil, fmt.Errorf("정수 사전 %q가 없다", name)
 		}
@@ -421,7 +441,7 @@ func compileDict(name string, target schemagen.FieldType) (*Dict, error) {
 		}
 		return out, nil
 	}
-	d, ok := schemagen.StringDicts[name]
+	d, ok := t.StringDicts[name]
 	if !ok {
 		return nil, fmt.Errorf("문자열 사전 %q가 없다", name)
 	}
