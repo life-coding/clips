@@ -194,8 +194,9 @@ clips는 보안 장비 로그를 수신·저장하고 검색, 통계·분석, �
 |---|---|
 | 수신 | Syslog UDP(RFC 5426), TCP(RFC 6587: octet-counting과 줄바꿈 자동 판별), TLS(RFC 5425, TLS 1.2/1.3). OCSF는 HTTP(S) JSON/NDJSON 수집 API (Kafka는 선택) |
 | 병렬화 | 코어별 수신 스레드(`SO_REUSEPORT`), 파싱 병렬 처리, Journal writer는 하나 |
-| 파서 | 플러그인 구조. 선택 키는 `(장비 종류, 포맷 버전, module_id)`. CSV와 LEEF는 정규식 없이 byte 단위로 분할 |
-| 장비 식별 | 출발지 IP + 로그 헤더의 장비 ID. 미등록 장비는 격리 큐에 넣고 알림 |
+| 파서 | 플러그인 구조. 로그 유형(파서 + 매핑)은 **장비가 고른다**: 장비에 정한 로그 유형 → 장비 유형의 기본 → (미등록 장비) syslog 봉투만 읽고 본문 원문. 로그 유형 안에서 `module_id`로 세부 종류를 가른다. 리스너는 포트·프로토콜만 가진다. CSV와 LEEF는 정규식 없이 byte 단위로 분할 ([spec/ingest-config](spec/ingest-config.md) §4.3) |
+| 장비 식별 | syslog 호스트 이름·로그 헤더의 장비 ID(장비별로 켬, 허용 출발지 안에서만) → 출발지 IP(HTTP는 장비별 토큰) → 미등록. **미등록 장비의 로그는 `device_id = 0`으로 저장**하고 미등록 출발지 목록·알림을 낸다. 등록 장비의 **처음 보는 로그 종류**(`unknown_module`)는 원본만 7일·1 GiB 격리 보관(관리자만, 등록 후 재처리) ([spec/ingest-config](spec/ingest-config.md) §4.2·§4.10, 2026-12-06) |
+| 수신 설정 | 장비·리스너·로그 유형의 단일 기준은 server의 PostgreSQL. ingest는 리비전이 붙은 스냅샷을 가져가 배치 경계에서 교체하고, 마지막 스냅샷을 로컬에 둬 server 없이도 기동한다 ([spec/ingest-config](spec/ingest-config.md) §4.5~§4.7) |
 | 역압 | TCP/TLS는 Journal이 막히면 읽기를 늦춘다. UDP는 큰 `SO_RCVBUF`를 두고 drop 수를 측정한다 |
 | 저장 | 1~2초 또는 N행 단위로 배치 insert |
 | 원본 보관 | 닫힌 Journal 세그먼트를 압축하고 해시체인을 붙여 아카이브로 이동 |

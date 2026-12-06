@@ -62,7 +62,7 @@
   ],
   "$comment_reject_reasons": "번호는 배열 순서다. 기존 이유의 번호를 바꾸지 않도록 새 이유는 끝에만 더한다 — ingest 지표가 번호로 센다.",
   "notes": [
-    "거절한 건은 raw 그대로 격리 큐로 보내고 reject_reasons별 카운터를 올린다. 집계 방법은 D·E 흐름이 정한다.",
+    "거절한 건은 reject_reasons별 카운터를 올린다. 등록 장비가 보낸 unknown_module은 원본만 ingest 로컬에 7일·1 GiB 격리 보관하고(관리자만 조회, 로그 유형 등록 후 재처리). 미등록 장비의 줄은 거절이 아니라 device_id 0으로 저장한다 (docs/spec/ingest-config.md §4.10, 2026-12-06).",
     "모든 분할은 byte 단위다. 정규식을 쓰지 않는다 (AGENTS.md §5.6). 따옴표·이스케이프·JSON은 상태 기계로 앞으로만 읽는다."
   ]
 }
