@@ -317,7 +317,7 @@ paths:
       description: |
         검색 화면의 장비 유형 필터가 **로그가 있는 장비 유형만** 보이게 하려고 쓴다(A8, 사용자 결정 2026-12-06).
         로그 테이블을 훑지 않고 **일 단위 요약 테이블**에서 읽는다 — 수집할 때 함께 갱신되는 작은 표다
-        (`schema/ddl/clickhouse`의 `device_type_daily`, 키 `(tenant_id, site_id, day, device_type, device_id)`).
+        (`schema/ddl/clickhouse`의 `rollup_device_types_1d`, 키 `(tenant_id, 날짜, site_id, device_type, device_id)` + `event_count`, 원본 테이블마다 MV `mv_device_types_1d_<카테고리>`가 채운다).
 
         # 범위와 날짜 경계
 
