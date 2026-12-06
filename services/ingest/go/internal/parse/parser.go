@@ -75,6 +75,8 @@ type Parser struct {
 
 	partial   bool
 	sanitized int
+	// unknownTok은 마지막 줄이 unknown_module이었을 때 모듈을 고르려고 읽은 값의 위치다. 없으면 absent.
+	unknownTok span
 	// eventTimeKnown은 매핑이 event_time을 채웠는가다. 0도 올바른 시각이라 값으로 가를 수 없다.
 	eventTimeKnown bool
 }
@@ -93,6 +95,20 @@ func New(cat *catalog.Catalog, maxRawBytes int) *Parser {
 		fields:      make([]byte, 0, 16<<10),
 		upper:       make([]byte, 0, 64),
 	}
+}
+
+// SetCatalog는 이후 줄을 처리할 표를 바꾼다. 실행 중 매핑 교체(작업 D3)에서 파싱 일꾼이 **배치 경계에서만** 부른다.
+// 작업 버퍼는 표와 무관하므로 그대로 쓴다. src.Parser는 같은 표의 파서여야 한다(pipeline이 배치마다 옮긴다).
+func (p *Parser) SetCatalog(cat *catalog.Catalog) { p.cat = cat }
+
+// UnknownModuleToken은 마지막 AppendRecord가 unknown_module로 거절됐을 때 모듈을 고르려고 읽은 값이다(모듈 칸, 헤더 칸,
+// 본문 키의 값). 미등록 후보를 세는 데 쓴다(ADR-0011 미결정 8). 칸이 없었거나 다른 결과였으면 nil이다.
+// 돌려준 바이트는 다음 AppendRecord 전까지만 유효하다.
+func (p *Parser) UnknownModuleToken() []byte {
+	if p.unknownTok.Start < 0 {
+		return nil
+	}
+	return p.at(p.unknownTok)
 }
 
 // AppendRecord는 line을 파싱해서 JournalRecord 하나를 dst 뒤에 붙인다.
@@ -114,6 +130,7 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.partial = false
 	p.sanitized = 0
 	p.eventTimeKnown = false
+	p.unknownTok = absent
 
 	mod, reason, ok := p.parseLine(line, src.Parser)
 	out := Outcome{Sanitized: p.sanitized}
@@ -151,7 +168,16 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 
 // parseLine은 줄을 가르고(scan) 모듈을 고른 뒤 모듈 칸에 값을 넣는다. 검사 순서는 기준 구현
 // ReferenceParser.parse와 같다: 줄 상한 → 빈 줄 → 봉투 → 본문 → 칸 수 → 모듈.
+//
+// pd가 nil이면 unknown_module이다 — 수신기가 고른 파서가 실행 중 표 교체로 사라진 경우다(사용자 등록 로그 유형을 내렸다).
+// 줄은 raw만 담아 남긴다(파싱 실패는 버리지 않는다).
 func (p *Parser) parseLine(line []byte, pd *catalog.Parser) (*catalog.Module, schemagen.RejectReason, bool) {
+	if pd == nil {
+		if len(line) == 0 {
+			return nil, schemagen.RejectEmptyLine, false
+		}
+		return nil, schemagen.RejectUnknownModule, false
+	}
 	sc := p.sc
 	if reason, ok := sc.Scan(line, &pd.Spec); !ok {
 		return nil, reason, false
@@ -183,11 +209,13 @@ func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.Re
 		if pd.ModuleColumn < 0 || pd.ModuleColumn >= len(sc.Pos) {
 			return nil, schemagen.RejectTooFewFields, false
 		}
+		p.unknownTok = sc.Pos[pd.ModuleColumn]
 		mod = pd.ModuleByToken(sc.Bytes(sc.Pos[pd.ModuleColumn]))
 	case schemagen.ModuleSourceHeader:
 		found := false
 		for i := range sc.Named {
 			if n := &sc.Named[i]; int(n.Static) == pd.ModuleStatic {
+				p.unknownTok = n.Val
 				mod, found = pd.ModuleByToken(sc.Bytes(n.Val)), true
 				break
 			}
@@ -199,6 +227,7 @@ func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.Re
 		// 모듈 키가 둘이면 앞의 것이다 — 모듈을 고른 뒤에야 duplicate_key 정책을 적용할 칸 표가 생긴다.
 		for i := range sc.Named {
 			if n := &sc.Named[i]; n.Static < 0 && bytes.Equal(sc.Key(n), pd.ModuleKey) {
+				p.unknownTok = n.Val
 				mod = pd.ModuleByToken(sc.Bytes(n.Val))
 				break
 			}
@@ -209,6 +238,7 @@ func (p *Parser) selectModule(pd *catalog.Parser) (*catalog.Module, schemagen.Re
 	if mod == nil {
 		return nil, schemagen.RejectUnknownModule, false
 	}
+	p.unknownTok = absent
 	return mod, 0, true
 }
 

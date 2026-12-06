@@ -4,6 +4,7 @@ import (
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
+	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
 // line은 배치 안의 메시지 하나다. 바이트는 Batch.buf에 있다.
@@ -93,6 +94,7 @@ func (b *Batch) Result() (firstUnappendedLine int, err error) {
 // 배치마다 한 번씩 더한다(여러 일꾼이 같은 캐시 줄을 다투지 않게).
 type counters struct {
 	byModule      []uint64
+	unmatched     *unmatched.Local
 	byDevice      map[uint32]uint64
 	failed        uint64
 	partial       uint64
@@ -103,6 +105,16 @@ type counters struct {
 
 func newCounters(modules int) *counters {
 	return &counters{byModule: make([]uint64, modules), byDevice: map[uint32]uint64{}}
+}
+
+// resize는 표가 바뀐 뒤 모듈 수에 맞춘다. 이미 센 값은 resize 전에 flush로 내보냈다(배치 경계에서만 부른다).
+func (c *counters) resize(modules int) {
+	if cap(c.byModule) >= modules {
+		c.byModule = c.byModule[:modules]
+		clear(c.byModule)
+		return
+	}
+	c.byModule = make([]uint64, modules)
 }
 
 func (c *counters) observe(oc *parse.Outcome, deviceType uint32) {
@@ -132,10 +144,12 @@ func (c *counters) observe(oc *parse.Outcome, deviceType uint32) {
 func (c *counters) flush(m *metrics.Registry) {
 	if c.moduleTouched {
 		for i, n := range c.byModule {
-			if n > 0 {
+			// 지표의 모듈 목록은 기동 때 표로 정해진다. 실행 중 등록한 모듈(Index가 그 뒤)은 by_module에 자리가 없어
+			// 세지 않는다 — 넣으려면 지표 계약을 넓혀야 한다(docs/plan/tasks/D3.md 결과 절 남은 문제).
+			if n > 0 && i < len(m.ByModule) {
 				m.ByModule[i].Add(n)
-				c.byModule[i] = 0
 			}
+			c.byModule[i] = 0
 		}
 		c.moduleTouched = false
 	}

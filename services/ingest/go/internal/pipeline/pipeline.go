@@ -22,9 +22,11 @@ import (
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
+	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
 // ErrClosed는 닫힌 파이프라인에 배치를 넣으려 한 것이다(종료 중).
@@ -36,7 +38,13 @@ const noSpaceRetry = 500 * time.Millisecond
 
 // Options는 파이프라인 설정이다.
 type Options struct {
-	Catalog      *catalog.Catalog
+	// Catalog은 처음 표다. Active가 nil이면 이것을 가리키는 참조를 만든다.
+	Catalog *catalog.Catalog
+	// Active는 실행 중 바꿔 끼우는 표의 참조다(작업 D3). 파싱 일꾼은 배치를 시작할 때 한 번 읽는다. nil이면
+	// Catalog로 만든다.
+	Active *catalog.Active
+	// Unmatched는 미등록 로그(unknown_module) 후보 카운터다(ADR-0011 미결정 8). nil이면 기본 상한으로 만든다.
+	Unmatched    *unmatched.Table
 	Writer       journal.Writer
 	Metrics      *metrics.Registry
 	Workers      int
@@ -65,6 +73,12 @@ func New(opt Options) *Pipeline {
 	if opt.Logger == nil {
 		opt.Logger = slog.Default()
 	}
+	if opt.Active == nil {
+		opt.Active = catalog.NewActive(opt.Catalog)
+	}
+	if opt.Unmatched == nil {
+		opt.Unmatched = unmatched.New(unmatched.DefaultCapacity)
+	}
 	p := &Pipeline{
 		opt:     opt,
 		parseQ:  make(chan *Batch, opt.QueueBatches),
@@ -83,6 +97,12 @@ func New(opt Options) *Pipeline {
 	go p.appendLoop()
 	return p
 }
+
+// Active는 파싱 일꾼이 읽는 표의 참조다. 실행 중 매핑 적용(mapcompile.Applier)이 이것을 바꾼다.
+func (p *Pipeline) Active() *catalog.Active { return p.opt.Active }
+
+// Unmatched는 미등록 로그 후보 카운터다.
+func (p *Pipeline) Unmatched() *unmatched.Table { return p.opt.Unmatched }
 
 // NewBatch는 빈 배치를 꺼낸다(재사용). l은 배치를 만든 리스너의 카운터다.
 func (p *Pipeline) NewBatch(l *metrics.Listener) *Batch {
@@ -178,12 +198,22 @@ func (p *Pipeline) Close() {
 
 func (p *Pipeline) parseLoop() {
 	defer p.workers.Done()
-	parser := parse.New(p.opt.Catalog, p.opt.MaxRawBytes)
-	acc := newCounters(len(p.opt.Catalog.Modules))
+	cur := p.opt.Active.Load()
+	parser := parse.New(cur, p.opt.MaxRawBytes)
+	acc := newCounters(len(cur.Modules))
+	acc.unmatched = p.opt.Unmatched.NewLocal()
 	for b := range p.parseQ {
 		start := time.Now()
-		p.parseBatch(parser, b, acc)
+		// 표는 배치를 시작할 때 한 번만 읽는다. 배치 하나는 한 버전의 표로만 처리된다 — 중간에 교체가 와도
+		// 다음 배치부터 새 표다(ADR-0011 §9-3, TestSwapAtBatchBoundary).
+		if cat := p.opt.Active.Load(); cat != cur {
+			cur = cat
+			parser.SetCatalog(cat)
+			acc.resize(len(cat.Modules))
+		}
+		p.parseBatch(parser, cur, b, acc)
 		acc.flush(p.opt.Metrics)
+		p.opt.Unmatched.Flush(acc.unmatched)
 		m := &p.opt.Metrics.Parse
 		m.Events.Add(uint64(len(b.lines)))
 		m.Bytes.Add(uint64(len(b.buf)))
@@ -193,23 +223,49 @@ func (p *Pipeline) parseLoop() {
 	}
 }
 
-func (p *Pipeline) parseBatch(parser *parse.Parser, b *Batch, acc *counters) {
+func (p *Pipeline) parseBatch(parser *parse.Parser, cat *catalog.Catalog, b *Batch, acc *counters) {
 	b.out = b.out[:0]
 	b.recs = b.recs[:0]
 	var src parse.Source
+	// 수신기는 기동 때(또는 리스너를 열 때) 그때의 표에서 파서를 골랐다. 표가 바뀌었으면 같은 id의 파서를 이 배치의 표에서
+	// 찾는다. 배치 안의 줄은 대개 같은 수신기 것이라 직전 결과를 다시 쓴다.
+	var lastIn, lastOut *catalog.Parser
 	for i := range b.lines {
 		ln := &b.lines[i]
 		src = *ln.src
+		if src.Parser != lastIn {
+			lastIn, lastOut = src.Parser, parserIn(cat, src.Parser)
+		}
+		src.Parser = lastOut
 		src.RecvTimeUS = ln.recvTimeUS
 		start := len(b.out)
 		var oc parse.Outcome
 		b.out, oc = parser.AppendRecord(b.out, b.buf[ln.start:ln.end], &src)
 		acc.observe(&oc, src.DeviceType)
+		if oc.Failed && oc.Reason == schemagen.RejectUnknownModule {
+			parserID := ""
+			if src.Parser != nil {
+				parserID = src.Parser.ID
+			}
+			acc.unmatched.Observe(src.DeviceType, parserID, parser.UnknownModuleToken())
+		}
 		if oc.Skipped {
 			continue
 		}
 		b.recs = append(b.recs, record{start: int32(start), end: int32(len(b.out)), eventTimeUS: oc.EventTimeUS, line: int32(i)})
 	}
+}
+
+// parserIn은 pd와 같은 파서를 cat에서 찾는다. 같은 표면 그대로, 아니면 id로 찾는다. 새 표에 그 파서가 없으면(사용자
+// 등록 로그 유형을 내렸다) nil — 그 줄은 unknown_module로 raw만 남는다.
+func parserIn(cat *catalog.Catalog, pd *catalog.Parser) *catalog.Parser {
+	if pd == nil {
+		return nil
+	}
+	if pd.Index < len(cat.Parsers) && cat.Parsers[pd.Index] == pd {
+		return pd
+	}
+	return cat.ParserByID(pd.ID)
 }
 
 func (p *Pipeline) appendLoop() {
