@@ -40,3 +40,32 @@
   margin: 0;
   padding-left: var(--space-5);
 }
+
+/* 장비 표 머리줄의 "삭제된 장비 포함" 고르기. */
+.devices-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+/* 발급한 토큰 원문(한 번만 보인다). 강조 테두리로 "지금 복사하라"를 알린다. */
+.devices-token {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  border: 1px solid var(--status-warning);
+  border-radius: var(--radius-md);
+}
+
+.devices-token__row {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.devices-token__value {
+  flex: 1;
+  font-family: var(--font-mono);
+}

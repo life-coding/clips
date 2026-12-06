@@ -2,8 +2,9 @@
  * 작업대: 후보(실시간 원본 → 샘플 → 제안) 또는 로그 유형(초안 샘플)에서 시작해 편집 → 미리보기 → 저장·적용
  * (docs/ui/log-onboarding.md §3.2~§3.5).
  *
- * 원본은 server에 남지 않는다. 이 화면이 가진 것은 브라우저 버퍼(스트림)와 고른 샘플뿐이고, 고른 샘플만
- * 초안과 함께 저장된다(§2.1). 화면을 떠나면 버퍼는 사라진다.
+ * 실시간 원본은 server에 남지 않는다. 이 화면이 가진 것은 브라우저 버퍼(스트림)와 고른 샘플뿐이고, 고른 샘플만
+ * 초안과 함께 저장된다(§2.1). 화면을 떠나면 버퍼는 사라진다. 지난 7일의 원본은 ingest가 격리 보관한 것을
+ * 관리자가 불러와 본다(S5, QuarantinePanel).
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
@@ -55,6 +56,7 @@ import {
 import { useRequest } from '../hooks/useRequest.ts';
 import { HelpIcon } from './HelpIcon.tsx';
 import { MappingEditor } from './MappingEditor.tsx';
+import { QuarantinePanel } from './QuarantinePanel.tsx';
 import { previewSet, toggleSample, viewHref, type SampleRejection } from './model.ts';
 import { useUnmatchedStream } from './useUnmatchedStream.ts';
 
@@ -116,6 +118,9 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
     void runCatalog();
     if (candidateId !== undefined) void runCandidate(candidateId);
   }, [runCatalog, runCandidate, candidateId]);
+  const reloadCandidate = useCallback(() => {
+    if (candidateId !== undefined) void runCandidate(candidateId);
+  }, [runCandidate, candidateId]);
 
   const reloadLogType = useCallback(
     (id: string): void => {
@@ -301,6 +306,9 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             ) : candidate.data !== null ? (
               <MetricList
                 items={[
+                  ...(candidate.data.device_id == null ? [] : [{ label: '장비', value: `#${candidate.data.device_id}` }]),
+                  ...(candidate.data.rejected_by_log_type_id == null ? [] : [{ label: '맞지 않은 로그 유형', value: candidate.data.rejected_by_log_type_id }]),
+                  ...(candidate.data.module_value === undefined ? [] : [{ label: '모듈 칸 값', value: candidate.data.module_value ?? '읽지 못함' }]),
                   { label: '형식', value: `${candidate.data.format} (${Math.round(candidate.data.format_confidence * 100)}%)` },
                   { label: '헤더 패턴', value: candidate.data.signature },
                   { label: '리스너', value: `${candidate.data.listener.protocol}:${candidate.data.listener.port}` },
@@ -338,9 +346,18 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
               samples={buffered.slice(0, LIVE_ROWS)}
               selectedIds={new Set(selected.map((sample) => sample.id))}
               onToggle={onToggleSample}
-              empty={<EmptyState title="아직 받은 원본이 없다" detail="원본은 저장하지 않는다. 이 화면을 연 뒤 들어오는 것만 보인다." />}
+              empty={<EmptyState title="아직 받은 원본이 없다" detail="실시간 원본은 이 화면을 연 뒤 들어오는 것만 보인다. 지난 7일의 원본은 아래 격리 보관에서 본다." />}
             />
           </Card>
+          {candidate.data !== null && candidateId !== undefined && (
+            <QuarantinePanel
+              candidate={candidate.data}
+              onReload={reloadCandidate}
+              renderSamples={(samples, empty) => (
+                <SampleTable samples={samples} selectedIds={new Set(selected.map((sample) => sample.id))} onToggle={onToggleSample} empty={empty} />
+              )}
+            />
+          )}
         </>
       ) : (
         <Card title="로그 유형" span={12}>

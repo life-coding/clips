@@ -135,7 +135,7 @@ describe('리스너 (ops-metrics.yaml)', () => {
   });
 });
 
-describe('테스트 로그 보내기 (J10 초안, 명세 없음)', () => {
+describe('테스트 로그 보내기 (ops-metrics.yaml sendListenerTestLogs, S5)', () => {
   const post = (id: string, body: unknown) =>
     fetch(`${base}/api/v1/ops/listeners/${id}/test-logs`, {
       method: 'POST',
@@ -143,21 +143,90 @@ describe('테스트 로그 보내기 (J10 초안, 명세 없음)', () => {
       body: JSON.stringify(body),
     });
 
-  it('있는 리스너에 상한 안의 값이면 202와 예상 시간을 준다', async () => {
-    const list = (await (await fetch(`${base}/api/v1/ops/listeners`)).json()) as { listeners: { id: string }[] };
-    const id = list.listeners[0]?.id ?? '';
-    const response = await post(id, { count: 100, eps: 10, device_type: 'NGFW' });
+  it('받는 udp·tcp 리스너에 상한 안의 값이면 202와 예상 시간을 준다', async () => {
+    const response = await post('tcp-601', { count: 100, eps: 10, device_type_code: 1 });
     expect(response.status).toBe(202);
-    expect(await response.json()).toEqual({ listener_id: id, count: 100, eps: 10, estimated_seconds: 10, device_type: 'NGFW' });
+    const body = (await response.json()) as Record<string, unknown>;
+    expect(body).toMatchObject({ listener_id: 'tcp-601', count: 100, eps: 10, estimated_seconds: 10 });
+    // 같은 리스너로 보내는 중이면 409다.
+    const busy = await post('tcp-601', { count: 1, eps: 1 });
+    expect(busy.status).toBe(409);
+    expect(((await busy.json()) as { type: string }).type).toBe('urn:problem:data.ops.test-logs-busy');
   });
 
-  it('상한(1,000건·100 EPS)을 넘거나 리스너가 없으면 거절한다', async () => {
-    const list = (await (await fetch(`${base}/api/v1/ops/listeners`)).json()) as { listeners: { id: string }[] };
-    const id = list.listeners[0]?.id ?? '';
-    expect((await post(id, { count: 1001, eps: 10 })).status).toBe(400);
-    expect((await post(id, { count: 10, eps: 101 })).status).toBe(400);
-    expect((await post(id, { count: 10, eps: 10, device_type: '<x>' })).status).toBe(400);
-    expect((await post('l-none-1-99', { count: 10, eps: 10 })).status).toBe(404);
+  it('상한을 넘으면 400, http 리스너는 422, 없는 리스너는 404다', async () => {
+    expect((await post('udp-514', { count: 1001, eps: 10 })).status).toBe(400);
+    expect((await post('udp-514', { count: 10, eps: 101 })).status).toBe(400);
+    expect((await post('udp-514', { count: 10, eps: 10, device_type: 'NGFW' })).status).toBe(400);
+    const http = await post('http-8081', { count: 10, eps: 10 });
+    expect(http.status).toBe(422);
+    expect(((await http.json()) as { type: string }).type).toBe('urn:problem:data.ops.test-logs-rejected');
+    expect((await post('udp-1', { count: 10, eps: 10 })).status).toBe(404);
+  });
+});
+
+describe('장비 대장 (device-registry.yaml, S5)', () => {
+  const json = { 'Content-Type': 'application/json' };
+
+  it('등록 201 + Location → 미등록에서 빠짐 → 토큰 원문은 발급 응답에만 → 삭제는 204, 목록 기본값에서 빠진다', async () => {
+    const before = (await (await fetch(`${base}/api/v1/devices/unregistered`)).json()) as { sources: { source_ip: string }[] };
+    expect(before.sources.some((source) => source.source_ip === '10.10.0.31')).toBe(true);
+
+    const created = await fetch(`${base}/api/v1/devices`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ name: 'http-fw', device_type_code: 1, match: { source_ips: ['10.10.0.31'] } }),
+    });
+    expect(created.status).toBe(201);
+    const device = (await created.json()) as { id: number; effective_log_type_id: string | null };
+    expect(created.headers.get('Location')).toBe(`/api/v1/devices/${device.id}`);
+    expect(device.effective_log_type_id).toBe('xtg-syslog-csv-v1');
+
+    const after = (await (await fetch(`${base}/api/v1/devices/unregistered`)).json()) as { sources: { source_ip: string }[] };
+    expect(after.sources.some((source) => source.source_ip === '10.10.0.31')).toBe(false);
+
+    const issued = await fetch(`${base}/api/v1/devices/${device.id}/tokens`, { method: 'POST', headers: json, body: '{}' });
+    expect(issued.status).toBe(201);
+    expect(issued.headers.get('Cache-Control')).toBe('no-store');
+    const token = (await issued.json()) as { id: string; token: string };
+    expect(token.token).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    const read = JSON.stringify(await (await fetch(`${base}/api/v1/devices/${device.id}`)).json());
+    expect(read).not.toContain(token.token);
+
+    expect((await fetch(`${base}/api/v1/devices/${device.id}`, { method: 'DELETE' })).status).toBe(204);
+    expect((await fetch(`${base}/api/v1/devices/${device.id}`, { method: 'DELETE' })).status).toBe(204);
+    const list = (await (await fetch(`${base}/api/v1/devices`)).json()) as { devices: { id: number }[] };
+    expect(list.devices.some((entry) => entry.id === device.id)).toBe(false);
+    const withDeleted = (await (await fetch(`${base}/api/v1/devices?include_deleted=true`)).json()) as { devices: { id: number; deleted_at: string | null }[] };
+    expect(withDeleted.devices.find((entry) => entry.id === device.id)?.deleted_at).not.toBeNull();
+  });
+
+  it('키 중복은 409 key-conflict(가진 장비를 reason에), 식별 방법에 필요한 키가 없으면 422다', async () => {
+    const conflict = await fetch(`${base}/api/v1/devices`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ name: 'dup', device_type_code: 1, match: { source_ips: ['10.10.0.1'] } }),
+    });
+    expect(conflict.status).toBe(409);
+    const problem = (await conflict.json()) as { type: string; errors: { pointer: string; reason: string }[] };
+    expect(problem.type).toBe('urn:problem:device.registry.key-conflict');
+    expect(problem.errors[0]).toEqual({ pointer: '/match/source_ips/0', reason: '1' });
+
+    const incomplete = await fetch(`${base}/api/v1/devices`, {
+      method: 'POST',
+      headers: json,
+      body: JSON.stringify({ name: 'relay', device_type_code: 1, ident_mode: 'hostname_first', match: { hostnames: ['relay-01'] } }),
+    });
+    expect(incomplete.status).toBe(422);
+    expect(((await incomplete.json()) as { type: string }).type).toBe('urn:problem:device.registry.ident-mode-incomplete');
+    expect((await fetch(`${base}/api/v1/devices/abc`)).status).toBe(400);
+  });
+
+  it('수신 상태·장비 유형·설정 리비전 경로가 있다', async () => {
+    expect((await fetch(`${base}/api/v1/devices/status`)).status).toBe(200);
+    expect((await fetch(`${base}/api/v1/device-types`)).status).toBe(200);
+    const revision = (await (await fetch(`${base}/api/v1/ingest/config/revision`)).json()) as { server_revision: number };
+    expect(revision.server_revision).toBeGreaterThanOrEqual(4);
   });
 });
 
@@ -211,30 +280,14 @@ describe('/internal/metrics는 목에 없다', () => {
   });
 });
 
-describe('리스너 instance 인자 (ops-metrics.yaml ListenerInstance, S4)', () => {
-  it('ingest가 둘이면 instance 없이 추가하면 400, 있으면 201이고 행에 instance가 있다', async () => {
-    const multi = await startMockServer({
-      port: 0,
-      host: '127.0.0.1',
-      scenario: { processStatusOverrides: {}, ingestInstances: ['go', 'java'] },
-    });
-    try {
-      const url = `http://127.0.0.1:${multi.port}/api/v1/ops/listeners`;
-      const body = JSON.stringify({ protocol: 'udp', port: 15514 });
-      const headers = { 'Content-Type': 'application/json' };
-      const missing = await fetch(url, { method: 'POST', headers, body });
-      expect(missing.status).toBe(400);
-      expect(((await missing.json()) as { type: string }).type).toBe('urn:problem:common.bad-request');
-
-      const created = await fetch(`${url}?instance=go`, { method: 'POST', headers, body });
-      expect(created.status).toBe(201);
-      const listener = (await created.json()) as { id: string; process: string; instance: string };
-      expect([listener.process, listener.instance]).toEqual(['ingest', 'go']);
-
-      const removed = await fetch(`${url}/${listener.id}?instance=go`, { method: 'DELETE' });
-      expect(removed.status).toBe(204);
-    } finally {
-      await multi.close();
-    }
+describe('리스너 수정 (ops-metrics.yaml updateListener, S5)', () => {
+  it('PUT은 200이고 저장되지 않은 id는 404다(PUT으로 만들지 않는다)', async () => {
+    const headers = { 'Content-Type': 'application/json' };
+    const body = JSON.stringify({ protocol: 'udp', port: 514, name: 'syslog-udp', enabled: false });
+    const updated = await fetch(`${base}/api/v1/ops/listeners/udp-514`, { method: 'PUT', headers, body });
+    expect(updated.status).toBe(200);
+    expect(((await updated.json()) as { status: string }).status).toBe('pending');
+    const missing = await fetch(`${base}/api/v1/ops/listeners/udp-9`, { method: 'PUT', headers, body });
+    expect(missing.status).toBe(404);
   });
 });

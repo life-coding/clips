@@ -1,32 +1,20 @@
 /**
  * J10 메뉴 구조 개편: 옛 경로 리다이렉트(앱), Log generator 바로가기 조건, Dashboard·Report 빈 상태,
- * Monitor › Devices(장비 유형 단위 수신), System › Devices(장비 등록 목 화면)와 그 모델.
+ * Monitor › Devices(장비 단위 수신, J11). System › Devices 화면은 devices.test.tsx가 본다.
  * 네트워크에 붙지 않는다(AGENTS.md §6).
  */
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { PipelineSnapshot } from '@web/api-client';
 import { FakeEventSource } from './setup.ts';
-import { BLOCKED_SNAPSHOT, LISTENERS, SNAPSHOT } from './fixtures.ts';
+import { BLOCKED_SNAPSHOT, DEVICE_STATUS, DEVICE_TYPES, LISTENERS, SNAPSHOT, UNREGISTERED } from './fixtures.ts';
 import { App } from '../App.tsx';
-import { DevicesPage } from '../pages/DevicesPage.tsx';
 import { MonitorDevicesPage } from '../pages/MonitorDevicesPage.tsx';
 import { DEV_LOGGEN_URL, resolveLoggenUrl } from '../tools.ts';
-import { receptionRows, receptionState, updateLastSeen } from '../monitor/device-reception.ts';
+import { lastReceived, receptionRows, summarize } from '../monitor/device-reception.ts';
 import { lossTotals, readStageParam, withStageParam, worstStage } from '../monitor/pipeline-view.ts';
 import { collectSignals, signalsFor } from '../monitor/signals.ts';
 import { diskDaysLeft } from '../monitor/system-view.ts';
-import {
-  MOCK_DEVICES,
-  MOCK_UNREGISTERED,
-  deviceFromDraft,
-  draftFromUnregistered,
-  draftProblems,
-  emptyDraft,
-  remainingUnregistered,
-  wantsUnregistered,
-} from '../devices/model.ts';
-import { TEST_LOGS_MAX_COUNT, TEST_LOGS_MAX_EPS, sendTestLogs, testLogsProblem } from '../ingestion/test-logs.ts';
+import { TEST_LOGS_MAX_COUNT, TEST_LOGS_MAX_EPS, testLogsBlocked, testLogsProblem } from '../ingestion/test-logs.ts';
 
 /** 경로별 JSON 응답. 등록하지 않은 경로는 던진다 — 화면이 모르는 API를 부르면 드러난다. */
 function mockFetch(routes: Readonly<Record<string, unknown>>): void {
@@ -100,155 +88,54 @@ describe('테스트 로그 상한 (ingestion/test-logs.ts)', () => {
     expect(testLogsProblem({ count: 10, eps: 1.5 })).toMatch(/속도/);
   });
 
-  it('상한을 넘는 값은 요청을 보내지 않고 거절한다', async () => {
-    const fetchSpy = vi.fn();
-    vi.stubGlobal('fetch', fetchSpy);
-    await expect(sendTestLogs('l-1', { count: 5000, eps: 10 })).rejects.toThrow(/건수/);
-    expect(fetchSpy).not.toHaveBeenCalled();
+  it('udp·tcp이고 받는 중인 리스너에만 보낸다(ops-metrics.yaml sendListenerTestLogs)', () => {
+    expect(testLogsBlocked({ protocol: 'udp', status: 'listening' })).toBeNull();
+    expect(testLogsBlocked({ protocol: 'http', status: 'listening' })).toMatch(/http/);
+    expect(testLogsBlocked({ protocol: 'tls', status: 'listening' })).toMatch(/tls/);
+    expect(testLogsBlocked({ protocol: 'tcp', status: 'pending' })).toMatch(/받고 있는/);
+    expect(testLogsBlocked({ protocol: 'tcp', status: 'listening', enabled: false })).toMatch(/받고 있는/);
   });
 });
 
-describe('Monitor › Devices — 장비 유형 단위 수신', () => {
-  const at = (iso: string, eps: number, total: number): PipelineSnapshot => ({
-    ...SNAPSHOT,
-    collected_at: iso,
-    ingest: { ...SNAPSHOT.ingest, by_device_type: [{ device_type: 1, label: 'NGFW', eps, events_total: total }] },
+describe('Monitor › Devices — 장비 단위 수신 (J11, IC-R10)', () => {
+  it('끊긴 장비가 위로, 그다음 모름·받은 적 없음·수신 중. 요약은 아는 EPS만 더한다', () => {
+    const rows = receptionRows(DEVICE_STATUS.devices);
+    expect(rows.map((row) => row.name)).toEqual(['dc-ddos-01', 'branch-fw-07', 'hq-fw-01']);
+    expect(summarize(rows)).toEqual({ receiving: 1, stale: 1, never: 1, unknown: 0, eps: 1840.5 });
+    expect(summarize([]).eps).toBeNull();
   });
 
-  it('EPS > 0을 본 마지막 시각을 기억하고, 0이 되면 끊김으로 위에 올린다', () => {
-    const first = updateLastSeen(new Map(), at('2026-12-06T09:00:00Z', 50, 100));
-    expect(first.get(1)).toBe('2026-12-06T09:00:00Z');
-    const second = updateLastSeen(first, at('2026-12-06T09:00:05Z', 0, 100));
-    // 끊긴 뒤에도 마지막으로 받은 시각을 지킨다.
-    expect(second.get(1)).toBe('2026-12-06T09:00:00Z');
-    expect(receptionState(0, 100)).toBe('stopped');
-    expect(receptionState(null, 100)).toBe('unknown');
-    expect(receptionState(3, 100)).toBe('receiving');
-
-    const mixed: PipelineSnapshot = {
-      ...SNAPSHOT,
-      ingest: {
-        ...SNAPSHOT.ingest,
-        by_device_type: [
-          { device_type: 5, label: 'IPS', eps: 10, events_total: 10 },
-          { device_type: 4, label: 'DDOS', eps: 0, events_total: 40 },
-          { device_type: 1, label: 'NGFW', eps: 90, events_total: 900 },
-        ],
-      },
-    };
-    expect(receptionRows(mixed, new Map()).map((row) => row.label)).toEqual(['DDOS', 'NGFW', 'IPS']);
+  it('마지막 수신: server 메모리 시각 → 일 요약 날짜 → 없음', () => {
+    const [stale, never, receiving] = receptionRows(DEVICE_STATUS.devices);
+    expect(lastReceived(receiving!, (iso) => `T${iso}`)).toBe('T2026-12-06T09:41:59Z');
+    expect(lastReceived(stale!, (iso) => iso)).toBe('2026-12-05 (일 요약)');
+    expect(lastReceived(never!, (iso) => iso)).toBeNull();
   });
 
-  it('화면은 유형별 EPS와 상태, 미등록 장비에서 장비 등록으로 가는 링크를 보인다', async () => {
-    mockFetch({ 'GET /api/v1/ops/pipeline': SNAPSHOT });
-    render(<MonitorDevicesPage />);
-    await act(async () => {
-      FakeEventSource.latest()?.emit('snapshot', SNAPSHOT);
+  it('화면은 server의 장비별 상태를 그리고, 미등록 장비에서 장비 등록으로 가는 링크를 보인다', async () => {
+    mockFetch({
+      'GET /api/v1/devices/status': DEVICE_STATUS,
+      'GET /api/v1/devices/unregistered': UNREGISTERED,
+      'GET /api/v1/device-types': { device_types: DEVICE_TYPES },
     });
-    await waitFor(() => expect(screen.getByText('NGFW')).toBeTruthy());
-    expect(screen.getByText('수신 중')).toBeTruthy();
+    render(<MonitorDevicesPage />);
+    await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
+    expect(screen.getAllByText('끊김').length).toBeGreaterThan(0);
+    expect(screen.getByText('받은 적 없음')).toBeTruthy();
+    expect(screen.getByText('2026-12-05 (일 요약)')).toBeTruthy();
+    expect(screen.getAllByText('방화벽 (NGFW)', { selector: 'td' })).toHaveLength(2);
     expect(screen.getByRole('link', { name: '미등록 출발지 보기' }).getAttribute('href')).toBe('#/system/devices?unregistered=1');
-    expect(screen.getByRole('link', { name: '로그' }).getAttribute('href')).toMatch(/^#\/search\?/);
+    expect(screen.getAllByRole('link', { name: '로그' })[0]?.getAttribute('href')).toMatch(/^#\/search\?/);
   });
 
-  it('보안 장비 로그가 없으면 무엇이 들어올지 한 줄로 알린다', async () => {
-    const none: PipelineSnapshot = { ...SNAPSHOT, ingest: { ...SNAPSHOT.ingest, by_device_type: [] } };
-    mockFetch({ 'GET /api/v1/ops/pipeline': none });
+  it('등록한 장비가 없으면 장비 등록으로 이끈다', async () => {
+    mockFetch({
+      'GET /api/v1/devices/status': { ...DEVICE_STATUS, devices: [] },
+      'GET /api/v1/devices/unregistered': UNREGISTERED,
+      'GET /api/v1/device-types': { device_types: DEVICE_TYPES },
+    });
     render(<MonitorDevicesPage />);
-    await act(async () => {
-      FakeEventSource.latest()?.emit('snapshot', none);
-    });
-    expect(await screen.findByText('들어오는 보안 장비 로그가 없다')).toBeTruthy();
-  });
-});
-
-describe('System › Devices 모델 (목)', () => {
-  it('고른 식별 방법의 키가 있어야 하고, 다른 장비와 겹치는 키는 막는다(ingest-config.md §4.2)', () => {
-    const blank = { ...emptyDraft('IPS'), name: 'new-ips' };
-    expect(draftProblems(blank, MOCK_DEVICES).join(' ')).toMatch(/출발지 IP가 있어야/);
-    expect(draftProblems({ ...blank, sourceIpsText: '10.10.0.1' }, MOCK_DEVICES).join(' ')).toMatch(/이미 hq-fw-01의 출발지/);
-    const byHeader = { ...blank, identMode: 'header_id_first' as const };
-    expect(draftProblems(byHeader, MOCK_DEVICES).join(' ')).toMatch(/헤더 장비 ID가 있어야/);
-    // 헤더 ID·호스트 이름 중복은 대소문자를 가리지 않는다.
-    expect(draftProblems({ ...byHeader, headerDeviceId: '0215B3' }, MOCK_DEVICES).join(' ')).toMatch(/이미 hq-fw-01의 것/);
-    expect(draftProblems({ ...byHeader, headerDeviceId: '<script>' }, MOCK_DEVICES).join(' ')).toMatch(/영숫자/);
-    const byHost = { ...blank, identMode: 'hostname_first' as const };
-    expect(draftProblems(byHost, MOCK_DEVICES).join(' ')).toMatch(/호스트 이름이 있어야/);
-    expect(draftProblems({ ...byHost, syslogHostname: 'BRANCH-FW-07' }, MOCK_DEVICES).join(' ')).toMatch(/이미 branch-fw-07의 것/);
-    expect(draftProblems({ ...byHost, syslogHostname: 'relay-02', allowedSourcesText: '10.0.0.0/33' }, MOCK_DEVICES).join(' ')).toMatch(
-      /허용 출발지가 IP·CIDR가 아니다/,
-    );
-    expect(draftProblems({ ...byHost, syslogHostname: 'relay-02', allowedSourcesText: '10.0.0.0/8, fe80::/10' }, MOCK_DEVICES)).toEqual([]);
-    expect(draftProblems({ ...blank, sourceIpsText: '999.1.1.1' }, MOCK_DEVICES).join(' ')).toMatch(/IP 주소가 아니다/);
-    expect(draftProblems({ ...blank, name: 'hq-fw-01', sourceIpsText: '10.9.9.9' }, MOCK_DEVICES).join(' ')).toMatch(/같은 이름/);
-    // 시간대는 IANA 이름만.
-    expect(draftProblems({ ...blank, sourceIpsText: '10.9.9.9', timezone: 'Mars/Base' }, MOCK_DEVICES).join(' ')).toMatch(/IANA/);
-    expect(draftProblems({ ...blank, sourceIpsText: '10.9.9.9, fe80::1', timezone: 'Asia/Seoul' }, MOCK_DEVICES)).toEqual([]);
-  });
-
-  it('장비 유형이 로그 유형 기본값을 주고, 미등록 출발지에서 값을 채운다(장비는 리스너에 묶지 않는다)', () => {
-    expect(emptyDraft('DDOS').logTypeId).toBe('ddos-default');
-    const source = MOCK_UNREGISTERED[0];
-    expect(source).toBeDefined();
-    if (source === undefined) return;
-    const draft = draftFromUnregistered(source);
-    expect(draft).toMatchObject({ sourceIpsText: source.sourceIp, identMode: 'ip', deviceType: 'NGFW' });
-    expect('listenerId' in draft).toBe(false);
-    const device = deviceFromDraft({ ...draft, name: 'hq-fw-02' }, 1);
-    expect('listenerId' in device).toBe(false);
-    expect(remainingUnregistered(MOCK_UNREGISTERED, device).map((entry) => entry.sourceIp)).not.toContain(source.sourceIp);
-    // 헤더 장비 ID가 보인 출발지는 그 식별 방법을 제안한다(중계·NAT 뒤일 수 있다).
-    const relay = MOCK_UNREGISTERED[1];
-    if (relay !== undefined) expect(draftFromUnregistered(relay).identMode).toBe('header_id_first');
-  });
-
-  it('?unregistered=1 만 미등록 우선으로 읽는다', () => {
-    expect(wantsUnregistered('#/system/devices?unregistered=1')).toBe(true);
-    expect(wantsUnregistered('#/system/devices?unregistered=yes')).toBe(false);
-    expect(wantsUnregistered('#/system/devices')).toBe(false);
-  });
-});
-
-describe('System › Devices 화면 (목)', () => {
-  it('미등록 출발지에서 "이 장비 등록"을 누르면 값이 채워진 플라이아웃이 열리고, 등록하면 표에 들어가고 미등록에서 빠진다', async () => {
-    mockFetch({ 'GET /api/v1/ops/listeners': LISTENERS });
-    globalThis.location.hash = '#/system/devices';
-    render(<DevicesPage />);
-    expect(screen.getByText('hq-fw-01')).toBeTruthy();
-    const source = MOCK_UNREGISTERED[0];
-    await act(async () => {
-      screen.getByRole('button', { name: `${source?.sourceIp} 장비 등록` }).click();
-    });
-    const flyout = screen.getByRole('complementary', { name: '장비 등록' });
-    expect((within(flyout).getByLabelText('출발지 IP') as HTMLTextAreaElement).value).toBe(source?.sourceIp);
-    // 로그 전송 설정 적용은 자리만 있다(ADR-0004 logging.configure).
-    expect((within(flyout).getByRole('button', { name: '로그 전송 설정 적용' }) as HTMLButtonElement).disabled).toBe(true);
-    // 장비는 리스너에 묶지 않는다 — 리스너 고르기 칸이 없다(ingest-config.md §4.1). 시간대 칸은 있다.
-    expect(within(flyout).queryByLabelText('리스너')).toBeNull();
-    expect(within(flyout).getByLabelText('시간대')).toBeTruthy();
-    // 호스트 이름 식별을 고르면 호스트 이름·허용 출발지 칸이 나타난다.
-    expect(within(flyout).queryByLabelText('syslog 호스트 이름')).toBeNull();
-    fireEvent.change(within(flyout).getByLabelText('식별 방법'), { target: { value: 'hostname_first' } });
-    expect(within(flyout).getByLabelText('syslog 호스트 이름')).toBeTruthy();
-    expect(within(flyout).getByLabelText('허용 출발지(IP·CIDR)')).toBeTruthy();
-    fireEvent.change(within(flyout).getByLabelText('식별 방법'), { target: { value: 'ip' } });
-
-    // 이름 없이 등록하면 막고 이유를 말한다.
-    await act(async () => {
-      within(flyout).getByRole('button', { name: '등록' }).click();
-    });
-    expect(within(flyout).getByRole('alert').textContent).toMatch(/이름은/);
-
-    fireEvent.change(within(flyout).getByLabelText('이름'), { target: { value: 'hq-fw-02' } });
-    // 장비 유형을 바꾸면 로그 유형 기본값도 따라간다(직접 고르기 전까지).
-    fireEvent.change(within(flyout).getByLabelText('장비 유형'), { target: { value: 'IPS' } });
-    expect((within(flyout).getByLabelText('로그 유형') as HTMLSelectElement).value).toBe('ips-default');
-    await act(async () => {
-      within(flyout).getByRole('button', { name: '등록' }).click();
-    });
-    expect(screen.queryByRole('complementary', { name: '장비 등록' })).toBeNull();
-    expect(screen.getByText('hq-fw-02')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: `${source?.sourceIp} 장비 등록` })).toBeNull();
+    expect(await screen.findByText('등록한 장비가 없다')).toBeTruthy();
   });
 });
 

@@ -146,7 +146,7 @@ export function collectSignals(snapshot: PipelineSnapshot | null, stream: Stream
       scope: 'pipeline',
       tone: 'warning',
       title: `미등록 장비 ${formatNumber(unregistered)}대`,
-      detail: '출발지 IP 기준. 이 장비의 로그는 격리 큐로 간다.',
+      detail: '출발지 IP 기준. 이 출발지의 로그는 장비 없이(device_id = 0) 저장된다 — System › Devices에서 등록하면 이후 로그부터 그 장비로 들어온다.',
     });
   }
 

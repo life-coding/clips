@@ -14,8 +14,8 @@ export interface paths {
         };
         /**
          * 미등록 로그 후보 목록
-         * @description 식별 규칙에 맞지 않은 로그를 묶은 후보와 **카운터**다(원본은 없다). 기본 정렬은 `last_seen` 내림차순이다.
-         *     원본을 보려면 `GET /api/v1/ingest/unmatched/stream`을 구독한다.
+         * @description 처음 보는 로그 종류 후보와 **카운터**다(원본은 담지 않는다). 기본 정렬은 `last_seen` 내림차순이다.
+         *     원본은 실시간이면 `GET /api/v1/ingest/unmatched/stream`, 지난 7일이면 `GET /api/v1/ingest/candidates/{candidateId}/quarantine`(S5)이다.
          *     `status`를 생략하면 `ignored`를 뺀 전부를 돌려준다.
          *
          */
@@ -41,6 +41,75 @@ export interface paths {
         get: operations["getCandidate"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest/candidates/{candidateId}/quarantine": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidateId: components["parameters"]["CandidateId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 후보의 격리 보관 원본 (관리자, 감사, IC-R9)
+         * @description 처음 보는 로그 종류로 격리 보관한 원본(최근 7일)을 **수신 시각 내림차순**으로 돌려준다(ingest-config.md §4.10).
+         *     server가 모든 ingest의 `GET /internal/quarantine`(ingest-config.yaml)을 부르고 합친다. 닿지 못한 ingest가 있으면
+         *     `200`에 `partial: true`다. 하나도 닿지 못하면 `503`.
+         *
+         *     | 규칙 | 내용 |
+         *     |---|---|
+         *     | 권한 | 수신 설정 관리자(`ingest:quarantine:read`, 제안). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
+         *     | 감사 | **조회마다** 감사 이벤트(ADR-0006)를 남긴다 — 누가, 어느 후보를, 몇 줄(IC-N13). 원본 내용은 감사에 넣지 않는다 |
+         *     | 원본 | 적대적 입력. 화면은 글자로만 보인다. 8,192자에서 자른다 |
+         *     | 내보내기 | 이 응답을 검색·전송·AI 보조에 쓰지 않는다. 샘플로 고른 것만 초안에 저장된다(기존 20건·64 KiB 규칙) |
+         *
+         *     없는 후보(카운터에도 없고 격리분도 없다)는 `404`다. 카운터에서 잊혔지만 격리분이 남은 후보는 `200`이다.
+         *
+         */
+        get: operations["getCandidateQuarantine"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/ingest/candidates/{candidateId}/reprocess": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                candidateId: components["parameters"]["CandidateId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 후보의 격리분을 적용된 로그 유형으로 재처리 (IC-R18)
+         * @description 후보에서 만든 로그 유형을 **적용한 뒤** 관리자가 고르면, server가 격리분을 가진 ingest마다
+         *     `POST /internal/quarantine/reprocess`(ingest-config.yaml)를 보낸다. ingest는 격리 원본을 지금 활성 표로 다시 파싱해
+         *     Journal에 쓰고(수신 시각 유지) 재처리한 파일을 지운다.
+         *
+         *     | 경우 | 응답 |
+         *     |---|---|
+         *     | 시작했다 | `202`와 `ReprocessState`(`running`). 진행은 `GET …/quarantine`의 `reprocess`로 본다 |
+         *     | 후보가 `registered`가 아니다(로그 유형을 아직 적용하지 않았다) | `409 data.ingest.reprocess-not-ready` |
+         *     | ingest가 그 활성화의 리비전을 아직 적용하지 않았다 | `202` — server가 적용을 기다렸다가 시킨다(`GET /api/v1/ingest/config/revision`) |
+         *     | 이미 `running`이거나 `done`이다(후보당 한 번) | `409 data.ingest.reprocess-busy` / `409 data.ingest.reprocess-done` |
+         *     | 격리분을 가진 ingest에 닿지 못한다 | `503` |
+         *
+         *     실행은 감사 이벤트로 남긴다.
+         *
+         */
+        post: operations["reprocessCandidateQuarantine"];
         delete?: never;
         options?: never;
         head?: never;
@@ -306,8 +375,8 @@ export interface paths {
         };
         /**
          * 미등록 로그 원본 스트림 (SSE)
-         * @description 식별되지 않은 로그의 원본을 `text/event-stream`으로 흘려보낸다. **저장하지 않는다** — 이 연결이 열려 있는 동안
-         *     들어온 것만 온다. 형식은 `/api/v1/ops/pipeline/stream`(ops-metrics.yaml)과 같은 규칙을 따른다.
+         * @description 처음 보는 로그 종류의 원본을 `text/event-stream`으로 흘려보낸다. 이 스트림은 **실시간 보기**다 — 이 연결이 열려 있는 동안
+         *     들어온 것만 온다. 지난 원본(최근 7일)은 격리 보관분(`GET /api/v1/ingest/candidates/{candidateId}/quarantine`)으로 본다(S5). 형식은 `/api/v1/ops/pipeline/stream`(ops-metrics.yaml)과 같은 규칙을 따른다.
          *
          *     ```
          *     event: unmatched
@@ -386,6 +455,11 @@ export interface components {
         Candidate: {
             /**
              * Format: int64
+             * @description 이 후보를 보낸 등록 장비(S5, 후보 키의 하나). `listener`는 그 장비가 마지막으로 보낸 리스너다.
+             */
+            device_id?: number;
+            /**
+             * Format: int64
              * @description 카운터를 시작한 뒤(`counters.since`) 이 후보로 들어온 건수.
              */
             event_count: number;
@@ -397,11 +471,20 @@ export interface components {
             listener: components["schemas"]["ListenerRef"];
             /** @description `drafting`·`registered`일 때 연결된 로그 유형. 아니면 `null`. */
             log_type_id: components["schemas"]["LogTypeId"] | null;
-            /** @description 송신지 수 전체. `senders`보다 클 수 있다. */
+            /** @description 모듈을 가르는 칸에서 읽은 값(S5, 후보 키의 하나). **적대적 입력**. 읽지 못했으면 `null`. */
+            module_value?: string | null;
+            /** @description 이 후보의 격리 보관 요약(S5). 격리분을 가진 ingest에 닿지 못하면 생략한다. */
+            quarantine?: components["schemas"]["QuarantineSummary"];
+            /** @description 이 줄을 거절한(맞는 모듈이 없던) 로그 유형(S5, 후보 키의 하나). 새로 만드는 로그 유형(`log_type_id`)과 다르다. */
+            rejected_by_log_type_id?: components["schemas"]["LogTypeId"] | null;
+            /** @description 이 후보의 격리분 재처리 상태(S5, IC-R18). */
+            reprocess?: components["schemas"]["ReprocessState"];
+            /** @description 송신지 수 전체. `senders`보다 클 수 있다. (H13) 근사값 — ops-metrics.yaml `CandidateCounter.sender_count`. */
             sender_count: number;
-            /** @description 송신지 IP(최대 16개, 많이 보낸 순). */
+            /** @description 송신지 IP(최대 16개, 많이 보낸 순). (H13) ingest 후보 카운터의 `senders`를 IP로 더해 고른다. */
             senders: string[];
-            /** @description 묶음에 쓴 헤더 패턴(사람이 읽는 형태). CEF는 `CEF:0|<vendor>|<product>|<version>`, LEEF는 `LEEF:<ver>|<vendor>|<product>`,
+            /** @description (H13) ingest 후보 카운터(ops-metrics.yaml `CandidateCounter.signature`)에서 온다. 모르면 빈 문자열.
+             *     묶음에 쓴 헤더 패턴(사람이 읽는 형태). CEF는 `CEF:0|<vendor>|<product>|<version>`, LEEF는 `LEEF:<ver>|<vendor>|<product>`,
              *     JSON·kv는 최상위 키 집합의 앞부분, CSV는 칸 수(`csv:23 cols`)다. 원본에서 온 값이라 적대적 입력이다.
              *      */
             signature: string;
@@ -409,7 +492,9 @@ export interface components {
             /** @description 헤더 패턴에서 만든 표시 이름 제안. 없으면 `null`. */
             suggested_name: string | null;
         };
-        /** @description 불투명한 후보 ID. 묶음 키(리스너·형식·헤더 패턴)가 같으면 같은 ID다. */
+        /** @description 불투명한 후보 ID. 묶음 키가 같으면 같은 ID다. S5부터 묶음 키는 (장비, 로그 유형, 모듈 칸 값)이고 ID는 그 키에서 결정적으로
+         *     만든 32자 16진수다(ops-metrics.yaml `CandidateCounter.candidate_id`). 클라이언트는 여전히 불투명하게 다룬다.
+         *      */
         CandidateId: string;
         CandidateListResponse: {
             candidates: components["schemas"]["Candidate"][];
@@ -445,7 +530,9 @@ export interface components {
          * @enum {string}
          */
         ConfidenceLevel: "high" | "medium" | "low";
-        /** @description 후보 카운터의 상태. 카운터는 server 메모리에만 있다. */
+        /** @description 후보 카운터의 상태. S5부터 카운터는 **ingest가 상한 있는 표로 세고 server가 ingest 여럿을 합친다**(IC-D5,
+         *     ops-metrics.yaml `IngestMetrics.candidates`). 메모리에만 있다.
+         *      */
         CounterStatus: {
             /** @description server가 기억하는 후보 수 상한. */
             candidate_limit: number;
@@ -454,7 +541,7 @@ export interface components {
              * @description 상한 때문에 잊은 후보 수(누적).
              */
             candidates_evicted: number;
-            /** @description 카운터를 시작한 시각(server 기동 시각). 그 전 건수는 모른다. */
+            /** @description 카운터를 시작한 시각(합친 ingest들 중 가장 늦게 기동한 시각). 그 전 건수는 모른다. */
             since: components["schemas"]["Timestamp"];
         };
         /**
@@ -462,6 +549,13 @@ export interface components {
          * @description 불투명 문자열. 클라이언트가 만들거나 해석하지 않는다.
          */
         Cursor: string;
+        /**
+         * Format: int64
+         * @description 장비 번호. server가 발급하고 다시 쓰지 않는다. 레코드의 `device_id`(uint64, spec/journal/record.proto)와 같은 값이다.
+         *     0은 "미등록"이라 쓰지 않는다. JSON 숫자의 정밀도(브라우저)를 위해 2^53 − 1을 넘지 않는다.
+         *
+         */
+        DeviceId: number;
         DraftSave: {
             /** @description 고치기 시작한 초안의 `revision`. 초안이 없을 때 새로 만들면 `null`. */
             base_revision: number | null;
@@ -883,6 +977,98 @@ export interface components {
             /** @description 문제가 된 부분의 짧은 발췌. */
             snippet?: string;
         };
+        /**
+         * 프로세스 이름
+         * @description 지표의 원천 프로세스. 배포물 이름이 아니라 **역할 이름**을 쓴다
+         *     (`clips-` 접두어를 붙이지 않는다, ADR-0008).
+         *     이름 추가는 같은 메이저 버전에서 허용한다.
+         *
+         * @example ingest
+         * @example journal
+         * @example store-clickhouse
+         * @example store-lucene
+         * @example server
+         * @example realtime
+         * @example forwarder
+         */
+        ProcessName: string;
+        /** @description 후보 ID(ops-metrics.yaml `CandidateCounter.candidate_id`). 결정적 32자 16진수. */
+        QuarantineCandidateId: string;
+        /** 격리 원본 한 줄 */
+        QuarantineEntry: {
+            device_id: components["schemas"]["DeviceId"];
+            instance?: string;
+            /** @description (H13) `listener_id`의 프로토콜·포트. **server가 채운다**(지금 리스너 표에서 찾는다). 리스너가 지워졌거나 모르면 `null`.
+             *     화면이 격리 줄을 샘플(log-onboarding.yaml `LogSample`)로 바꿀 때 쓴다: `sender_ip` = `source_ip`(없으면 빈 문자열),
+             *     `listener` = 이 칸, `id`는 화면이 붙인다. ingest의 `GET /internal/quarantine`은 이 칸을 내지 않는다.
+             *      */
+            listener?: components["schemas"]["ListenerRef"] | null;
+            listener_id?: string | null;
+            /** @description 이 줄을 가진 ingest(server가 합칠 때 채운다). */
+            process?: components["schemas"]["ProcessName"];
+            /** @description 원본(UTF-8로 바꾼 것, 8,192자에서 자른다). **적대적 입력** — 화면은 글자로만 보인다. */
+            raw: string;
+            raw_truncated: boolean;
+            /** @description ingest가 받은 시각(재처리해도 이 값이 `recv_time`이다). */
+            received_at: components["schemas"]["Timestamp"];
+            /** @description 자르기 전 원본 크기. */
+            size_bytes: number;
+            source_ip?: string | null;
+        };
+        /** 격리 원본 한 쪽 */
+        QuarantinePage: {
+            candidate_id: components["schemas"]["QuarantineCandidateId"];
+            entries: components["schemas"]["QuarantineEntry"][];
+            page: components["schemas"]["PageInfo"];
+            /** @description server가 합친 응답에서, 닿지 못한 ingest가 있어 일부만 담았으면 `true`. ingest 응답에서는 생략한다. */
+            partial?: boolean;
+            reprocess: components["schemas"]["ReprocessState"];
+            summary: components["schemas"]["QuarantineSummary"];
+        };
+        /** 후보 하나의 격리 요약 */
+        QuarantineSummary: {
+            /** Format: int64 */
+            bytes: number;
+            /**
+             * Format: int64
+             * @description 남아 있는 줄 수(ingest 합).
+             */
+            lines: number;
+            newest_received_at?: components["schemas"]["Timestamp"] | null;
+            oldest_received_at?: components["schemas"]["Timestamp"] | null;
+            /** @description 보관 기간(기본 7일 = 604800). 이보다 오래된 줄은 지워졌다. */
+            retention_seconds: number;
+        };
+        /**
+         * 후보 하나의 재처리 상태
+         * @description `none` 시작한 적 없다 / `running` 도는 중 / `done` 끝났다(후보당 한 번, IC-R18) / `failed` 중간에 멈췄다(`error`).
+         *     `failed`면 다시 시킬 수 있다(남은 격리분부터). `done`이면 다시 시키지 못한다.
+         *
+         */
+        ReprocessState: {
+            error?: string | null;
+            finished_at?: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int64
+             * @description Journal에 다시 쓴 줄 수.
+             */
+            lines_done?: number | null;
+            /** Format: int64 */
+            lines_total?: number | null;
+            /**
+             * Format: int64
+             * @description 다시 읽어도 맞는 모듈이 없어 격리에 남긴 줄 수.
+             */
+            lines_unmatched?: number | null;
+            /**
+             * Format: int64
+             * @description 재처리에 쓴 활성 리비전.
+             */
+            revision?: number | null;
+            started_at?: components["schemas"]["Timestamp"] | null;
+            /** @enum {string} */
+            state: "none" | "running" | "done" | "failed";
+        };
         /** @description 변환 결과 값 하나. `null`은 값이 없다는 뜻이다. */
         ScalarValue: string | number | boolean | null;
         /** @description 샘플에서 나눈 원본 필드 하나. */
@@ -1139,6 +1325,73 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             500: components["responses"]["InternalError"];
+        };
+    };
+    getCandidateQuarantine: {
+        parameters: {
+            query?: {
+                cursor?: components["parameters"]["Cursor"];
+                limit?: number;
+            };
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                candidateId: components["parameters"]["CandidateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 격리 원본 한 쪽 */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["QuarantinePage"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    reprocessCandidateQuarantine: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path: {
+                candidateId: components["parameters"]["CandidateId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 재처리를 시작했다 (또는 적용을 기다린 뒤 시작한다) */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ReprocessState"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
         };
     };
     setCandidateStatus: {
