@@ -309,6 +309,109 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
+  /api/v1/logs/device-types:
+    get:
+      tags: [logs]
+      operationId: listLogDeviceTypes
+      summary: 시간 범위 안에 저장된 로그가 있는 장비 유형 (A8)
+      description: |
+        검색 화면의 장비 유형 필터가 **로그가 있는 장비 유형만** 보이게 하려고 쓴다(A8, 사용자 결정 2026-12-06).
+        로그 테이블을 훑지 않고 **일 단위 요약 테이블**에서 읽는다 — 수집할 때 함께 갱신되는 작은 표다
+        (`schema/ddl/clickhouse`의 `rollup_device_types_1d`, 키 `(tenant_id, 날짜, site_id, device_type, device_id)` + `event_count`, 원본 테이블마다 MV `mv_device_types_1d_<카테고리>`가 채운다).
+
+        # 범위와 날짜 경계
+
+        - `from`·`to`는 반열린 구간 `[from, to)`이고 **둘 다 필수**다(로그 검색과 같다, docs/architecture.md §5.2).
+        - 요약은 **UTC 날짜** 단위다. 서버는 범위를 날짜 경계로 **넓혀** 읽는다(`from`은 그 날 0시로 내리고,
+          `to`는 0시가 아니면 다음 날 0시로 올린다). 실제로 읽은 구간을 `covered`로 돌려준다.
+          그래서 `event_count`는 요청 범위보다 넓은 구간의 건수일 수 있다 — 필터 후보를 고르는 용도이고
+          정확한 건수는 통계 API(`/api/v1/stats/query`)로 구한다.
+        - 범위가 **366일**을 넘으면 `400`이다. 요약 표도 일수만큼 행을 읽기 때문이다.
+
+        # 테넌트
+
+        `tenant_id`·`site_id`를 받지 않는다. 실행 계층이 인증 주체에서 주입한다(ADR-0002). 그 사용자가 볼 수 있는
+        사이트의 행만 더한다.
+
+        # 결과
+
+        - `items`는 범위 안에 건수가 1 이상인 장비 유형만 담는다. 순서는 사전의 `sort_order`, 사전에 없는 코드는
+          그 뒤에 코드 오름차순이다.
+        - `device_type`이 0(미지정)인 레코드는 `OTHER` 묶음 하나로 돌려준다(`device_type: 0`, `name: OTHER`).
+          사전에 없는 0 아닌 코드(폐기 코드로 저장된 지난 레코드, 콘텐츠보다 새 장비)는 **코드 그대로** 따로 담고
+          `name`·`display_name`을 `null`로 둔다. 라벨을 지어내지 않는다(사전 API와 같은 규칙).
+        - 라벨은 응답 시점의 사전(`/api/v1/dictionaries/device_type`)에서 붙인다. 요약 표에는 코드만 있다.
+
+        # 장비 관리(등록 장비)와의 관계 — 지금은 요약만 쓴다
+
+        사용자 결정(2026-12-06): 필터 후보는 **장비 관리에 등록된 장비**에서 오고(가), 그중 로그가 있는지는
+        **요약 표**가 알려 준다(나). 장비 관리 모듈(device-registry)은 아직 없다 — 별도 시스템이 나중에 제공한다.
+
+        | 단계 | `registry` | 결과 |
+        |---|---|---|
+        | 지금 (장비 관리 없음) | `none` | 요약 표만으로 만든다. 모든 항목의 `registered`가 `null`이다 |
+        | 장비 관리가 생긴 뒤 | `applied` | 요약 표 결과에 등록 여부를 **붙인다**(`registered: true/false`). 등록 장비의 유형만 남기는 **교집합**은 `registered_only=true`일 때 한다 |
+
+        등록 장비와 합치는 규칙(기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지)은 **초안**이다
+        (spec/openapi/README.md §5 O10). 장비 관리가 없는 동안 `registered_only`는 무시하고 `registry: none`을 돌려준다.
+
+        # 캐시
+
+        요약은 수집에 따라 계속 바뀌므로 `ETag`를 주지 않는다. 화면은 범위를 바꿀 때마다 다시 부른다.
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: from
+          in: query
+          required: true
+          description: 범위 시작(포함). RFC 3339 UTC.
+          schema:
+            $ref: 'common.yaml#/components/schemas/Timestamp'
+        - name: to
+          in: query
+          required: true
+          description: 범위 끝(제외). RFC 3339 UTC. `from`보다 커야 한다.
+          schema:
+            $ref: 'common.yaml#/components/schemas/Timestamp'
+        - name: registered_only
+          in: query
+          required: false
+          description: |
+            장비 관리에 등록된 장비의 유형만 남긴다(교집합). 장비 관리가 없으면(`registry: none`) 무시한다.
+            **초안**(O10).
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 로그가 있는 장비 유형과 건수
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceTypePresenceResponse'
+              examples:
+                summary_only:
+                  summary: 장비 관리가 없는 지금 — 요약 표만으로 만든 결과
+                  value:
+                    covered: { from: '2026-12-05T00:00:00Z', to: '2026-12-07T00:00:00Z' }
+                    registry: none
+                    items:
+                      - { device_type: 1, name: NGFW, display_name: 방화벽, origin: builtin, event_count: 1823344, device_count: 3, registered: null }
+                      - { device_type: 5, name: IPS, display_name: 침입방지, origin: builtin, event_count: 20411, device_count: 1, registered: null }
+                      - { device_type: 0, name: OTHER, display_name: 미분류, origin: null, event_count: 12, device_count: 1, registered: null }
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
   /api/v1/logs/presets:
     get:
       tags: [logs]
@@ -334,7 +437,7 @@ paths:
         3. `device_type` — 장비 유형의 프리셋
         4. 공통 프리셋 — 항상 있다
 
-        카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(XTG)이 트래픽·위협·시스템 로그를
+        카테고리를 장비 유형보다 좁게 보는 이유: 한 장비 유형(NGFW)이 트래픽·위협·시스템 로그를
         모두 내므로, 결과 표의 컬럼은 장비 유형보다 카테고리에 더 크게 좌우된다.
 
         콘텐츠에서 항목을 **생략**하면 "넓은 범위를 따른다"는 뜻이고, `histogram_split`을
@@ -477,12 +580,12 @@ paths:
                       - name: device_type
                         version: 1
                         key_type: int64
-                        entry_count: 9
+                        entry_count: 6
                         description: 장비 종류 코드
                       - name: module_id
                         version: 1
                         key_type: int64
-                        entry_count: 159
+                        entry_count: 130
                         description: 로그 종류(모듈) 코드
                       - name: severity
                         version: 1
@@ -557,10 +660,10 @@ paths:
                     key_type: int64
                     description: 장비 종류 코드
                     entries:
-                      - { code: 1, label: XTG, display_name: XTG / NGFW }
-                      - { code: 2, label: NGFW_C, display_name: NGFW C }
-                      - { code: 3, label: TG, display_name: TrusGuard }
-                      - { code: 4, label: DPX, display_name: DPX }
+                      - { code: 1, label: NGFW, display_name: 방화벽 }
+                      - { code: 4, label: DDOS, display_name: DDoS 방어 }
+                      - { code: 5, label: IPS, display_name: 침입방지 }
+                      - { code: 8, label: ATP, display_name: 지능형 위협 대응 }
                 module_id:
                   summary: schema/dictionaries/module-id.json + schema/model/categories.json (일부)
                   value:
@@ -573,13 +676,13 @@ paths:
                         label: traffic_allow
                         display_name: 허용 로그(Traffic_Allow)
                         category: traffic
-                        device_types: [1, 2]
+                        device_types: [1]
                         source_key: '2101'
                       - code: 2201
                         label: security_ips
                         display_name: IPS 로그 (IPS)
                         category: threat
-                        device_types: [1, 2]
+                        device_types: [1]
                         source_key: '2201'
                       - code: 1000028
                         label: vmCallback
@@ -1309,7 +1412,7 @@ components:
           description: 저장된 코드값. 사전의 `key_type`에 따라 정수 또는 문자열이다.
           type: [integer, string]
         label:
-          description: 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`XTG`, `traffic_allow`, `high`).
+          description: 기계용 이름. 화면에 쓸 수 있지만 사람용 문장은 아니다 (`NGFW`, `traffic_allow`, `high`).
           type: string
           minLength: 1
           maxLength: 256
@@ -1333,6 +1436,106 @@ components:
           description: '`module_id` 사전: 원천(log-schema.json)의 원래 모듈 키(logId). 숫자가 아닌 키도 있다.'
           type: ['string', 'null']
           maxLength: 256
+
+
+    # --- 로그가 있는 장비 유형 (A8) -------------------------------------------
+
+    DeviceTypePresenceResponse:
+      title: 로그가 있는 장비 유형 응답
+      type: object
+      additionalProperties: false
+      required: [covered, registry, items]
+      properties:
+        covered:
+          description: 요약 표에서 실제로 읽은 구간. 요청 범위를 UTC 날짜 경계로 넓힌 것이다.
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        registry:
+          description: |
+            장비 관리(등록 장비)를 결과에 반영했는지. `none`: 장비 관리가 없어 요약 표만 썼다(지금).
+            `applied`: 등록 여부를 붙였다. 값은 늘 수 있다 — 모르는 값은 `none`처럼 다룬다.
+          type: string
+          examples: [none, applied]
+        items:
+          type: array
+          maxItems: 10000
+          items:
+            $ref: '#/components/schemas/DeviceTypePresence'
+
+    DeviceTypePresence:
+      title: 장비 유형 하나의 범위 안 건수
+      type: object
+      additionalProperties: false
+      required: [device_type, name, event_count, registered]
+      properties:
+        device_type:
+          description: 장비 유형 코드(`device_type` 사전). 0은 `OTHER` 묶음(미지정)이다.
+          type: integer
+          minimum: 0
+        name:
+          description: 사전의 `label`. 사전에 없는 0 아닌 코드는 `null`이다. 0은 `OTHER`.
+          type: ['string', 'null']
+          maxLength: 64
+        display_name:
+          description: 사전의 `display_name`. 없으면 `null`이다.
+          type: ['string', 'null']
+          maxLength: 256
+        origin:
+          description: '사전 항목의 출처(`DeviceTypeDefinition.origin`). 사전에 없거나 `OTHER`면 `null`이다. **초안**.'
+          type: ['string', 'null']
+          enum: [builtin, custom, null]
+        event_count:
+          description: '`covered` 구간의 레코드 수. 1 이상이다(0건인 유형은 담지 않는다).'
+          type: integer
+          minimum: 1
+        device_count:
+          description: '`covered` 구간에 로그를 보낸 장비(`device_id`) 수. 0인 `device_id`(미식별 송신)도 하나로 센다.'
+          type: ['integer', 'null']
+          minimum: 0
+        registered:
+          description: '장비 관리에 이 유형의 등록 장비가 있는가. 장비 관리가 없으면(`registry: none`) `null`이다.'
+          type: ['boolean', 'null']
+
+    DeviceTypeDefinition:
+      title: 장비 유형 정의 (초안 — 사용자 미확정)
+      description: |
+        **초안이다.** 사용자가 아직 확정하지 않았다(A8, 2026-12-06). 엔드포인트가 아직 쓰지 않는다 —
+        사용자가 화면에서 장비 유형을 등록하는 기능(로그 유형 등록 J5의 후속)이 이 모양을 쓴다.
+        내장 사전 `schema/dictionaries/device-type.json`의 항목도 같은 모양으로 읽힌다.
+
+        | 칸 | 규칙 |
+        |---|---|
+        | `code` | 내장 1~999, 사용자 정의 1000 이상. **재사용하지 않는다** — 지운 코드는 폐기 목록(내장은 `retired_codes`)에 남겨 묶어 둔다. 0은 미지정이라 쓰지 않는다 |
+        | `name` | `^[A-Z][A-Z0-9_]{1,15}$`. 전체에서 유일하다. `OTHER`는 예약어(미분류 묶음)라 쓸 수 없다. 제품명이 아니라 **장비 종류**로 짓는다(ADR-0008·0009) |
+        | `display_name` | 화면 이름. 32자 이하 |
+        | `origin` | `builtin`(콘텐츠 팩) 또는 `custom`(사용자 등록) |
+        | `ocsf_device_type_id` | 선택. OCSF `device.type_id`(1.10.0) 값. 전송할 때 `device.type_id`를 채운다. 값 집합 검사는 OCSF 스냅샷에 그 enum을 넣을 때 정한다 |
+
+        분류되지 않은 로그(장비 유형을 모르는 송신, `device_type` 0)는 사전 항목이 아니라 **`OTHER` 묶음**으로 보인다
+        (`DeviceTypePresence`). 사용자 정의 코드의 발급은 server 메타데이터 저장소(ADR-0010)의 대장이 하고, 빌드 대장과
+        같은 규칙(재사용·변경 금지)을 따른다(ADR-0011 §9-5와 같은 방식).
+      type: object
+      additionalProperties: false
+      required: [code, name, display_name, origin]
+      properties:
+        code:
+          type: integer
+          minimum: 1
+          maximum: 2147483647
+        name:
+          type: string
+          pattern: '^[A-Z][A-Z0-9_]{1,15}$'
+          not:
+            const: OTHER
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 32
+        origin:
+          type: string
+          enum: [builtin, custom]
+        ocsf_device_type_id:
+          type: ['integer', 'null']
+          minimum: 0
 
   parameters:
     IfNoneMatch:
