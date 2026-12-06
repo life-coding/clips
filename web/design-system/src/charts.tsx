@@ -114,9 +114,9 @@ export function LineChart({ x, series, height = 140, formatValue, compact = fals
     const element = holder.current;
     if (element === null || width === 0) return;
 
-    const stroke = cssValue(element, '--text-muted', '#757c8b');
-    const grid = cssValue(element, '--grid-line', '#eceef2');
-    const axis = cssValue(element, '--axis-line', '#d3d7de');
+    const stroke = cssValue(element, '--text-muted', '#6b7180');
+    const grid = cssValue(element, '--grid-line', '#eeeeee');
+    const axis = cssValue(element, '--axis-line', '#d6d6d6');
     const font = axisFont(element);
 
     const plot = new uPlot(
@@ -146,7 +146,7 @@ export function LineChart({ x, series, height = 140, formatValue, compact = fals
             label: spec.label,
             // 2px 선. 얇은 마크가 기본이다.
             width: 2,
-            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#5659eb'),
+            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#4673d2'),
             // null에서 선을 끊는다. 0으로 잇지 않는다.
             spanGaps: false,
             value: (_u: uPlot, value: number | null) =>
@@ -207,9 +207,9 @@ export function BarChart({
     const element = holder.current;
     if (element === null || width === 0 || categories.length === 0) return;
 
-    const stroke = cssValue(element, '--text-muted', '#757c8b');
-    const grid = cssValue(element, '--grid-line', '#eceef2');
-    const fill = cssValue(element, '--series-1', '#5659eb');
+    const stroke = cssValue(element, '--text-muted', '#6b7180');
+    const grid = cssValue(element, '--grid-line', '#eeeeee');
+    const fill = cssValue(element, '--series-1', '#4673d2');
     const font = axisFont(element);
 
     const plot = new uPlot(

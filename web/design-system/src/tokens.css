@@ -18,12 +18,10 @@
  * 사용자가 "이전 테마가 더 낫다"고 해 J4/J6의 다크 기본 관제 톤으로 되돌렸다. J8 조각에 필요한 새 토큰
  * (`--surface-nav`·`--surface-hover`·`--surface-input`·`--shadow-flyout`·페이지 틀 치수)은 J4 값에서 끌어왔다.
  *
- * J10(2026-12-06, 사용자 결정): 셸 스타일 개편. 메인 색을 인디고 블루(#5659eb, 사용자 제공 참고 화면에서 뽑음)로 바꾸고
- * 다크를 짙은 회색 계열(바탕 #2b2b2b, 패널 #333333, 테두리 #404040, 순검정 없음)로 바꿨다. 채운 면(브랜드 막대·주 단추)은 --brand,
- * 글자·아이콘·링크 강조는 --accent(라이트 #5659eb, 다크는 밝힌 #a3a6f8)로 나눴다. 대비는 docs/plan/tasks/J10.md "셸 스타일"에 적었다.
- * 3차(같은 날): 남색 2차를 되돌리고 #5659eb 유지. 상단은 짙은 중립 회색 GNB + 밝은 네비게이션 막대(2단), 메뉴 선택은 메인 색 채움,
- * 본문 글자를 키웠다(본문·표 14px, 보조 13px, 표 행 약 37px, 패널 제목 16px, 입력·단추 34px).
- * 마지막 수정: 메뉴 선택은 채움 대신 옅은 바탕 + 메인 색 글자 + 왼쪽 3px 막대(1차 방식)로 되돌렸다. 메인 색 채움은 주 단추에만.
+ * J12(2026-12-07, 사용자 제공 참고 화면 — **색감만**): 배치·메뉴·글자 크기·아이콘은 J10 그대로 두고 색 토큰만 바꿨다. 값은 참고 화면에서 직접 뽑았다:
+ * 라이트 = 바탕 #f6f6f6 · 본문 면 #ffffff · 표 머리줄 #f6f6f6 · 메인 파랑 #4673d2(채움, 흰 글자 4.52:1) · 글자·링크 강조 #3d68c8(바탕 위에서도 4.5:1),
+ * 다크 = 바탕 #4c4c4c · 본문 면 #303030 · 강조·채움 #8aacf3(채움 위 글자 #1f2633, 6.71:1). 인디고 #5659eb는 남기지 않았다.
+ * 차트 계열은 dataviz 검사(validate_palette.js)를 통과한 값이다. 대비·검사 결과는 docs/plan/tasks/J12.md.
  *
  * 다크가 기본이다(벽 모니터용). 다크 값은 라이트를 뒤집은 것이 아니라 다크 표면에 맞춰 따로 고른
  * 단계다. 토글(`data-theme`)이 OS 설정을 양방향으로 이긴다. 저장된 선택이 없으면 shell의
@@ -34,59 +32,58 @@
   color-scheme: light;
 
   /* 표면 (어두운 순서가 아니라 쓰임새 순서: 페이지 < 카드, 움푹한 칸, 올라온 칸) */
-  --surface-page: #f5f6f8;
+  --surface-page: #f6f6f6;
   --surface-1: #ffffff;
-  --surface-sunken: #f1f3f6;
-  --surface-raised: #eceff3;
+  --surface-sunken: #f6f6f6;
+  --surface-raised: #efefef;
   /* J8 조각용(J4 값에서 끌어옴): 좌측 목록 바탕 = 움푹한 칸, hover = 올라온 칸, 입력 = 움푹한 칸. */
   --surface-nav: #ffffff;
-  --surface-hover: #f0f1f5;
-  --surface-input: #f1f3f6;
+  --surface-hover: #f0f0f0;
+  --surface-input: #ffffff;
 
   /* 잉크 */
-  --text-primary: #161a22;
-  --text-secondary: #4a5161;
+  --text-primary: #1f2329;
+  --text-secondary: #4a4f57;
   --text-muted: #6b7180;
 
   /* 선 */
-  --grid-line: #eceef2;
-  --axis-line: #d3d7de;
-  --border-hairline: rgba(22, 26, 34, 0.09);
-  --border-strong: rgba(22, 26, 34, 0.18);
+  --grid-line: #eeeeee;
+  --axis-line: #d6d6d6;
+  --border-hairline: #e6e6e6;
+  --border-strong: #cccccc;
 
   /* 강조색 (하나만. 버튼·선택·포커스·링크에만 쓴다) */
-  --accent: #5659eb;
-  --accent-hover: #4a4de0;
-  --accent-soft: #eef0ff;
+  --accent: #3d68c8;
+  --accent-hover: #3a63bd;
+  --accent-soft: #e9f0fc;
   --accent-contrast: #ffffff;
-  --focus-ring: #5659eb;
+  --focus-ring: #4673d2;
 
-  /* J10 셸 스타일: 메인 색(사용자 제공 참고 화면의 인디고 블루에서 뽑음). 채운 면(브랜드 막대·주 단추)에만 쓰고,
-     글자·아이콘·링크의 강조는 --accent(모드마다 대비를 맞춘 값)를 쓴다. 흰 글자 대비 5.22:1. */
-  --brand: #5659eb;
-  --brand-hover: #4a4de0;
+  /* 메인 색(J12, 참고 화면의 고른 메뉴 채움 #4673d2). 채운 면(주 단추·고른 막대)에 쓰고, 글자·링크 강조는 --accent. 흰 글자 4.52:1. */
+  --brand: #4673d2;
+  --brand-hover: #3a63bd;
   --brand-contrast: #ffffff;
-  /* 상단 바 글자·아이콘(짙은 회색 위): #e6e6e6 on #232323 = 13.0:1, 흐린 것 #b3b3b3 = 8.0:1. */
-  --gnb-fg: #b3b3b3;
-  --gnb-fg-active: #f2f2f2;
+  /* GNB 글자·아이콘(J12: GNB 바탕 = 참고 화면의 바탕 회색). #4a4f57 on #f6f6f6 = 7.63:1. */
+  --gnb-fg: #4a4f57;
+  --gnb-fg-active: #1f2329;
   --subbar-bg: #ffffff;
   /* 패널 머리줄 높이(J8 규칙 3, 3차에서 패널 제목 16px에 맞춰 32 → 40px). */
   --panel-head-height: 40px;
   --panel-title-size: 16px;
-  /* 셸 표면(3차): 상단 바는 두 테마 모두 중립 짙은 회색(Elastic식 짙은 GNB, 남색 아님), 그 아래 네비게이션 막대는 본문과 같은 밝은 바탕,
-     좌측 메뉴는 라이트 = 흰 바탕 + 오른쪽 옅은 테두리. */
-  --gnb-bg: #232323;
+  /* 셸 표면(J12 색): GNB = 바탕 회색, 네비게이션 막대·좌측 메뉴 = 본문 면 + 옅은 테두리. 배치는 J10 3차 그대로. */
+  --gnb-bg: #f6f6f6;
   --sidebar-bg: #ffffff;
-  --sidebar-border: rgba(22, 26, 34, 0.09);
-  /* 고른 메뉴(마지막 수정): 메인 색 옅은 바탕 + 메인 색 글자(#5659eb on #eef0ff = 4.61:1) + 왼쪽 3px 막대. 채움은 주 단추에만. */
-  --nav-selected-bg: #eef0ff;
-  --nav-selected-fg: #5659eb;
+  --sidebar-border: #e6e6e6;
+  /* 고른 메뉴: 메인 색 옅은 바탕 + 강조 글자(#3d68c8 on #e9f0fc = 4.57:1) + 왼쪽 3px 막대(J10 방식, J12 색). */
+  --nav-selected-bg: #e9f0fc;
+  --nav-selected-fg: #3d68c8;
 
-  /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다. 계열 1 = 강조색) */
-  --series-1: #5659eb;
-  --series-2: #d4622f;
-  --series-3: #13906a;
-  --series-4: #c58b0b;
+  /* 계열 (고정 순서로만 쓴다. 순환시키지 않는다. 계열 1 = 메인 색). J12: dataviz validate_palette.js 라이트 #fff 위 통과(인접 CVD ΔE 11.3,
+     정상 시각 20.9). 계열 2·4는 흰 바탕 3:1 미만이라 범례·표를 함께 둔다(통계 = 표, 추이 = 범례). */
+  --series-1: #4673d2;
+  --series-2: #f47230;
+  --series-3: #00a88a;
+  --series-4: #d29400;
 
   /* 상태 (채도를 낮춘 값. 계열과 섞어 쓰지 않는다. 항상 기호+라벨과 함께 쓴다) */
   --status-good: #2f9461;
@@ -179,29 +176,29 @@
 @media (prefers-color-scheme: dark) {
   :root:where(:not([data-theme='light'])) {
     color-scheme: dark;
-    --surface-page: #2b2b2b;
-    --surface-1: #333333;
-    --surface-sunken: #272727;
-    --surface-raised: #3a3a3a;
-    --surface-nav: #232323;
-    --surface-hover: #3a3a3a;
-    --surface-input: #262626;
-    --text-primary: #f2f2f2;
-    --text-secondary: #c4c4c4;
-    --text-muted: #a0a0a0;
-    --grid-line: #3a3a3a;
-    --axis-line: #4a4a4a;
-    --border-hairline: #404040;
-    --border-strong: #555555;
-    --accent: #a3a6f8;
-    --accent-hover: #b8bafa;
-    --accent-soft: rgba(86, 89, 235, 0.2);
-    --accent-contrast: #1b1c33;
-    --focus-ring: #a3a6f8;
-    --series-1: #8b8ef5;
-    --series-2: #df8a5a;
-    --series-3: #45b48c;
-    --series-4: #d2ad4a;
+    --surface-page: #4c4c4c;
+    --surface-1: #303030;
+    --surface-sunken: #3a3a3a;
+    --surface-raised: #454545;
+    --surface-nav: #303030;
+    --surface-hover: #3d3d3d;
+    --surface-input: #3a3a3a;
+    --text-primary: #ededed;
+    --text-secondary: #c7c7c7;
+    --text-muted: #a8a8a8;
+    --grid-line: #3d3d3d;
+    --axis-line: #5a5a5a;
+    --border-hairline: #474747;
+    --border-strong: #5e5e5e;
+    --accent: #8aacf3;
+    --accent-hover: #a3bff6;
+    --accent-soft: rgba(138, 172, 243, 0.12);
+    --accent-contrast: #1f2633;
+    --focus-ring: #8aacf3;
+    --series-1: #6b93ea;
+    --series-2: #e76624;
+    --series-3: #00a888;
+    --series-4: #d28e05;
     --status-good: #4fae7c;
     --status-warning: #d4a843;
     --status-serious: #d98a5f;
@@ -210,45 +207,47 @@
   --status-critical-border: rgba(239, 118, 118, 0.45);
     --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
-    /* J10 셸(다크): 참고 화면처럼 짙은 회색 계열(순검정 없음). 상단 바는 본문보다 한 단계 밝게, 좌측 메뉴는 한 단계 짙게. */
-    --brand: #5659eb;
-    --brand-hover: #4a4de0;
-    --brand-contrast: #ffffff;
-    --subbar-bg: #2b2b2b;
-    --gnb-bg: #232323;
-    --sidebar-bg: #232323;
-    --sidebar-border: #383838;
-    /* 고른 메뉴: 메인 색 18% 바탕 + 밝힌 메인 색 글자(#a3a6f8, 5.95:1) + 왼쪽 3px 막대. */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* J12 다크(참고 화면 다크): 바탕·GNB #4c4c4c, 본문 면·네비게이션 막대·좌측 메뉴 #303030(순검정 없음). */
+    --brand: #8aacf3;
+    --brand-hover: #a3bff6;
+    --brand-contrast: #1f2633;
+    --subbar-bg: #303030;
+    --gnb-fg: #c7c7c7;
+    --gnb-fg-active: #ededed;
+    --gnb-bg: #4c4c4c;
+    --sidebar-bg: #303030;
+    --sidebar-border: #474747;
+    /* 고른 메뉴(J12 다크): 밝은 파랑 12% 바탕(#3b3f47) + #8aacf3 글자(4.6:1) + 왼쪽 3px 막대. */
+    --nav-selected-bg: rgba(138, 172, 243, 0.12);
+    --nav-selected-fg: #8aacf3;
   }
 }
 
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --surface-page: #2b2b2b;
-  --surface-1: #333333;
-  --surface-sunken: #272727;
-  --surface-raised: #3a3a3a;
-  --surface-nav: #232323;
-  --surface-hover: #3a3a3a;
-  --surface-input: #262626;
-  --text-primary: #f2f2f2;
-  --text-secondary: #c4c4c4;
-  --text-muted: #a0a0a0;
-  --grid-line: #3a3a3a;
-  --axis-line: #4a4a4a;
-  --border-hairline: #404040;
-  --border-strong: #555555;
-  --accent: #a3a6f8;
-  --accent-hover: #b8bafa;
-  --accent-soft: rgba(86, 89, 235, 0.2);
-  --accent-contrast: #1b1c33;
-  --focus-ring: #a3a6f8;
-  --series-1: #8b8ef5;
-  --series-2: #df8a5a;
-  --series-3: #45b48c;
-  --series-4: #d2ad4a;
+  --surface-page: #4c4c4c;
+  --surface-1: #303030;
+  --surface-sunken: #3a3a3a;
+  --surface-raised: #454545;
+  --surface-nav: #303030;
+  --surface-hover: #3d3d3d;
+  --surface-input: #3a3a3a;
+  --text-primary: #ededed;
+  --text-secondary: #c7c7c7;
+  --text-muted: #a8a8a8;
+  --grid-line: #3d3d3d;
+  --axis-line: #5a5a5a;
+  --border-hairline: #474747;
+  --border-strong: #5e5e5e;
+  --accent: #8aacf3;
+  --accent-hover: #a3bff6;
+  --accent-soft: rgba(138, 172, 243, 0.12);
+  --accent-contrast: #1f2633;
+  --focus-ring: #8aacf3;
+  --series-1: #6b93ea;
+  --series-2: #e76624;
+  --series-3: #00a888;
+  --series-4: #d28e05;
   --status-good: #4fae7c;
   --status-warning: #d4a843;
   --status-serious: #d98a5f;
@@ -257,17 +256,19 @@
   --status-critical-border: rgba(239, 118, 118, 0.45);
   --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
-    /* J10 셸(다크): 참고 화면처럼 짙은 회색 계열(순검정 없음). 상단 바는 본문보다 한 단계 밝게, 좌측 메뉴는 한 단계 짙게. */
-    --brand: #5659eb;
-    --brand-hover: #4a4de0;
-    --brand-contrast: #ffffff;
-    --subbar-bg: #2b2b2b;
-    --gnb-bg: #232323;
-    --sidebar-bg: #232323;
-    --sidebar-border: #383838;
-    /* 고른 메뉴: 메인 색 18% 바탕 + 밝힌 메인 색 글자(#a3a6f8, 5.95:1) + 왼쪽 3px 막대. */
-    --nav-selected-bg: rgba(86, 89, 235, 0.18);
-    --nav-selected-fg: #a3a6f8;
+    /* J12 다크(참고 화면 다크): 바탕·GNB #4c4c4c, 본문 면·네비게이션 막대·좌측 메뉴 #303030(순검정 없음). */
+    --brand: #8aacf3;
+    --brand-hover: #a3bff6;
+    --brand-contrast: #1f2633;
+    --subbar-bg: #303030;
+    --gnb-fg: #c7c7c7;
+    --gnb-fg-active: #ededed;
+    --gnb-bg: #4c4c4c;
+    --sidebar-bg: #303030;
+    --sidebar-border: #474747;
+    /* 고른 메뉴(J12 다크): 밝은 파랑 12% 바탕(#3b3f47) + #8aacf3 글자(4.6:1) + 왼쪽 3px 막대. */
+    --nav-selected-bg: rgba(138, 172, 243, 0.12);
+    --nav-selected-fg: #8aacf3;
 }
 
 * {
