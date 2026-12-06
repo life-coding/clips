@@ -146,7 +146,7 @@ export function LineChart({ x, series, height = 140, formatValue, compact = fals
             label: spec.label,
             // 2px 선. 얇은 마크가 기본이다.
             width: 2,
-            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#3563d9'),
+            stroke: cssValue(element, SERIES_VARS[at] ?? '--series-1', '#5659eb'),
             // null에서 선을 끊는다. 0으로 잇지 않는다.
             spanGaps: false,
             value: (_u: uPlot, value: number | null) =>
@@ -209,7 +209,7 @@ export function BarChart({
 
     const stroke = cssValue(element, '--text-muted', '#757c8b');
     const grid = cssValue(element, '--grid-line', '#eceef2');
-    const fill = cssValue(element, '--series-1', '#3563d9');
+    const fill = cssValue(element, '--series-1', '#5659eb');
     const font = axisFont(element);
 
     const plot = new uPlot(

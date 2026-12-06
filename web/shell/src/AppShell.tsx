@@ -1,10 +1,10 @@
 /**
- * 콘솔 틀(J6): 상단 전역 바(GNB) · 좌측 메뉴(LNB) · 페이지 머리말 · 본문.
+ * 콘솔 틀(J6 → J10 셸 스타일): 좌측 메뉴(브랜드 막대 · 대메뉴 · 중/소 분류) · 상단 바(GNB) · 본문.
  *
- * - GNB 왼쪽: 이름 + 1단계 메뉴. 오른쪽: 전역 컨텍스트(공유 기간·범위), 알림 벨, 연결 상태, 벽걸이 모드, 테마,
- *   사용자 메뉴 자리. 화면마다 바뀌지 않는 것은 모두 여기 있다.
- * - 페이지 머리말: 화면 제목과 화면 전용 도구(PageTools)만 둔다.
- * - 벽걸이 모드: 좌측 메뉴를 숨기고 GNB는 상태(알림·연결)와 모드 끄기만 남긴다(shell.css).
+ * - **메뉴 이동은 좌측 메뉴로만**(J10, 사용자 결정 2026-12-06). 상단 바에는 대메뉴 탭이 없다.
+ * - 상단 바 왼쪽: "제품명 · (앞 경로) 화면 이름"(화면 이름이 h1) + 화면 전용 도구(PageTools). 오른쪽: 전역 도구(공유 기간·범위,
+ *   알림 벨, 연결 상태, 벽걸이 모드, 테마, 사용자 메뉴 자리). 옛 페이지 머리말 줄은 상단 바에 합쳤다 — 세로 40px를 본문에 돌려준다.
+ * - 벽걸이 모드: 좌측 메뉴를 숨기고 상단 바는 상태(알림·연결)와 모드 끄기만 남긴다(shell.css).
  *
  * 단계 2의 `web/shell`로 이어진다 (target-architecture.md §3.2). 로그인·권한 기반 메뉴는 없다 — 사용자 메뉴는 자리만 둔다.
  *
@@ -17,10 +17,10 @@ import { Icon } from '@web/design-system';
 import { ConnectionBadge } from './ConnectionBadge.tsx';
 import { NotificationBell, type NotificationBellProps } from './NotificationBell.tsx';
 import { PAGE_TOOLS_SLOT_ID } from './PageTools.tsx';
-import { SideNav, routeClick, useNavCollapse } from './SideNav.tsx';
+import { SideNav, useNavCollapse } from './SideNav.tsx';
 import { ThemeToggle } from './ThemeToggle.tsx';
 import { useWallMode } from './WallMode.ts';
-import { crumbs, locate, sectionPath, type NavSection } from './nav.ts';
+import { crumbs, locate, type NavSection } from './nav.ts';
 import './shell.css';
 
 export interface AppShellProps {
@@ -36,6 +36,9 @@ export interface AppShellProps {
 }
 
 const MAIN_ID = 'console-main';
+
+/** 제품 이름. 배포물 이름(ADR-0008)이 정해지기 전까지 PoC 이름을 쓴다. 좌측 브랜드 막대와 상단 바가 같은 값을 쓴다. */
+export const PRODUCT_NAME = 'PoC 콘솔';
 
 export function AppShell({ sections, current, onNavigate, context, alerts, children }: AppShellProps) {
   // 설정 한 곳(api-client/config.ts)이 정한 주소를 그대로 보여준다.
@@ -71,28 +74,34 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
       >
         본문으로 건너뛰기
       </a>
+      <SideNav
+        sections={sections}
+        currentSection={location?.section ?? null}
+        current={current}
+        onNavigate={onNavigate}
+        collapse={collapse}
+        target={target}
+        product={PRODUCT_NAME}
+      />
       <header className="shell__gnb">
-        <div className="shell__brand">PoC 콘솔</div>
-        <nav aria-label="주 메뉴" className="shell__gnbnav">
-          {sections.map((section) => {
-            const path = sectionPath(section);
-            if (path === null) return null;
-            const active = section.id === location?.section.id;
-            return (
-              <a
-                key={section.id}
-                href={`#${path}`}
-                className="shell__gnbitem"
-                // 섹션은 화면이 아니라 화면 묶음이다. 지금 화면은 좌측 메뉴가 aria-current="page"로 알린다.
-                aria-current={active ? 'true' : undefined}
-                onClick={(event) => routeClick(event, path, onNavigate)}
-              >
-                <Icon name={section.icon} />
-                <span className="shell__gnblabel">{section.label}</span>
-              </a>
-            );
-          })}
-        </nav>
+        <div className="shell__pagehead">
+          <span className="shell__product">{PRODUCT_NAME}</span>
+          <span className="shell__sep" aria-hidden="true">
+            ·
+          </span>
+          {/* 앞 경로(대메뉴 / 묶음, J10). 화면 이름은 제목이다. */}
+          {location !== null &&
+            crumbs(location).map((part) => (
+              <span key={part} className="shell__crumb">
+                {part}
+              </span>
+            ))}
+          <h1 className="shell__title" ref={title} tabIndex={-1}>
+            {location?.screen.label ?? ''}
+          </h1>
+          {/* 화면별 도구 자리(PageTools). */}
+          <div className="shell__pagetools" id={PAGE_TOOLS_SLOT_ID} />
+        </div>
         <div className="shell__gnbtools">
           {context !== undefined && (
             <div className="shell__context">
@@ -124,33 +133,9 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
           </button>
         </div>
       </header>
-      <SideNav
-        sections={sections}
-        currentSection={location?.section ?? null}
-        current={current}
-        onNavigate={onNavigate}
-        collapse={collapse}
-        target={target}
-      />
-      <div className="shell__body">
-        <div className="shell__pagehead">
-          {/* 앞 경로(대메뉴 / 묶음, J10). 화면 이름은 제목이다. */}
-          {location !== null &&
-            crumbs(location).map((part) => (
-              <span key={part} className="shell__crumb">
-                {part}
-              </span>
-            ))}
-          <h1 className="shell__title" ref={title} tabIndex={-1}>
-            {location?.screen.label ?? ''}
-          </h1>
-          {/* 화면별 도구 자리(PageTools). */}
-          <div className="shell__pagetools" id={PAGE_TOOLS_SLOT_ID} />
-        </div>
-        <main className="shell__main" id={MAIN_ID} tabIndex={-1}>
-          {children}
-        </main>
-      </div>
+      <main className="shell__main" id={MAIN_ID} tabIndex={-1}>
+        {children}
+      </main>
     </div>
   );
 }

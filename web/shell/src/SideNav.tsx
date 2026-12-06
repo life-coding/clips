@@ -5,6 +5,9 @@
  * 지금 섹션에 2단계가 있으면 그 화면들을 바로 아래에 펼친다. 2단계가 없는 섹션은 섹션 항목이 곧 화면 링크다.
  * 대메뉴 안의 묶음(System › Ingestion, J10)은 누를 수 없는 작은 제목과 그 아래 목록으로 그린다. 바깥 도구는 새 탭으로 연다.
  *
+ * J10 셸 스타일: 맨 위 브랜드 막대(메인 색 채움, 흰 표식 + 제품명, 상단 바와 같은 높이)와 그 오른쪽 끝의 접기 단추.
+ * 설정(System)은 일하는 메뉴와 가는 선으로 나눈다. 고른 화면은 메인 색 옅은 바탕 + 메인 색 글자·아이콘 + 메뉴 왼쪽 끝 3px 막대.
+ *
  * 접힘 상태는 저장해서 다시 열어도 유지한다. `[` 키로도 접고 편다(입력 중에는 듣지 않는다).
  * 접힌 레일에서도 글자는 화면에서만 숨기고 접근성 이름으로 남긴다. 이름은 hover·포커스 때 툴팁으로 보인다.
  */
@@ -71,12 +74,31 @@ export interface SideNavProps {
   readonly collapse: NavCollapse;
   /** 레일 아래쪽에 작게 적는 API 주소. 접히면 숨긴다. */
   readonly target: string;
+  /** 브랜드 막대의 제품 이름. */
+  readonly product: string;
 }
 
-export function SideNav({ sections, currentSection, current, onNavigate, collapse, target }: SideNavProps) {
+/** 이 대메뉴 앞에 가는 구분선을 둔다: 일하는 메뉴(보기·찾기·지켜보기)와 설정(System)을 나눈다. */
+const DIVIDER_BEFORE = new Set(['system']);
+
+export function SideNav({ sections, currentSection, current, onNavigate, collapse, target, product }: SideNavProps) {
   const toggleLabel = collapse.collapsed ? '메뉴 펼치기' : '메뉴 접기';
   return (
     <aside className="shell__side">
+      <div className="shell__brandbar">
+        <span className="shell__brandmark" aria-hidden="true" />
+        <span className="shell__brandname">{product}</span>
+        <button
+          type="button"
+          className="shell__iconbutton shell__collapse"
+          aria-label={toggleLabel}
+          aria-expanded={!collapse.collapsed}
+          title={`${toggleLabel} ( ${TOGGLE_KEY} )`}
+          onClick={collapse.toggle}
+        >
+          <Icon name={collapse.collapsed ? 'panel-left-open' : 'panel-left-close'} />
+        </button>
+      </div>
       <nav aria-label="화면 메뉴" className="shell__lnb">
         <ul className="shell__lnblist">
           {sections.map((section) => {
@@ -85,7 +107,7 @@ export function SideNav({ sections, currentSection, current, onNavigate, collaps
             const active = section.id === currentSection?.id;
             const submenu = hasSubmenu(section);
             return (
-              <li key={section.id}>
+              <li key={section.id} className={DIVIDER_BEFORE.has(section.id) ? 'shell__lnbdivided' : undefined}>
                 <a
                   href={`#${path}`}
                   className={active ? 'shell__lnbitem shell__lnbitem--active' : 'shell__lnbitem'}
@@ -130,16 +152,6 @@ export function SideNav({ sections, currentSection, current, onNavigate, collaps
         <span className="shell__target" title="api-client/config.ts의 VITE_API_BASE_URL">
           API: {target}
         </span>
-        <button
-          type="button"
-          className="shell__iconbutton shell__collapse"
-          aria-label={toggleLabel}
-          aria-expanded={!collapse.collapsed}
-          title={`${toggleLabel} ( ${TOGGLE_KEY} )`}
-          onClick={collapse.toggle}
-        >
-          <Icon name={collapse.collapsed ? 'panel-left-open' : 'panel-left-close'} />
-        </button>
       </div>
     </aside>
   );

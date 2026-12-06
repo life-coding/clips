@@ -137,11 +137,15 @@ describe('메뉴 구조(nav.ts, J10)', () => {
 });
 
 describe('AppShell — 전역 바와 좌측 메뉴', () => {
-  it('전역 바는 대메뉴를 아이콘과 함께 보이고, 지금 대메뉴를 aria-current로 알린다', () => {
+  it('상단 바에는 대메뉴가 없고(J10) "제품명 · 화면 이름"을 보인다. 대메뉴는 좌측 메뉴에 아이콘과 함께 있다', () => {
     const onNavigate = vi.fn();
     render(shell('/search', onNavigate));
-    const gnb = within(screen.getByRole('navigation', { name: '주 메뉴' }));
-    expect(gnb.getAllByRole('link').map((link) => link.textContent)).toEqual([
+    expect(screen.queryByRole('navigation', { name: '주 메뉴' })).toBeNull();
+    expect(document.querySelector('.shell__gnb a')).toBeNull();
+    expect(document.querySelector('.shell__gnb .shell__product')?.textContent).toBe('PoC 콘솔');
+    const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));
+    const gnb = lnb;
+    expect(lnb.getAllByRole('link').map((link) => link.textContent)).toEqual([
       'Dashboard',
       'Search',
       'Analysis',
@@ -149,7 +153,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
       'Report',
       'System',
     ]);
-    expect(gnb.getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('true');
+    // Search는 화면이 하나라 대메뉴 링크가 곧 지금 화면이다.
+    expect(gnb.getByRole('link', { name: 'Search' }).getAttribute('aria-current')).toBe('page');
     expect(gnb.getByRole('link', { name: 'Search' }).querySelector('svg')).not.toBeNull();
     act(() => {
       gnb.getByRole('link', { name: 'Analysis' }).click();
@@ -175,7 +180,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Log types');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['System', 'Ingestion']);
     act(() => {
-      within(screen.getByRole('navigation', { name: '주 메뉴' })).getByRole('link', { name: 'System' }).click();
+      within(screen.getByRole('navigation', { name: '화면 메뉴' })).getByRole('link', { name: 'System' }).click();
     });
     expect(onNavigate).toHaveBeenCalledWith('/system/ingestion/listeners');
   });
@@ -203,6 +208,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
   it('좌측 메뉴는 접으면 레일이 되고, 접힘 상태를 저장해 다시 열어도 유지한다', () => {
     const { unmount } = render(shell(PATHS.monitorSystem));
     const toggle = screen.getByRole('button', { name: '메뉴 접기' });
+    // 접기 단추는 메뉴 위쪽 브랜드 막대에 있다(J10).
+    expect(toggle.closest('.shell__brandbar')).not.toBeNull();
     act(() => toggle.click());
     expect(document.querySelector('.shell')?.classList.contains('shell--collapsed')).toBe(true);
     expect(globalThis.localStorage.getItem(NAV_COLLAPSED_KEY)).toBe('1');
