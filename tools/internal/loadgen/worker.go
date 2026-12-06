@@ -99,7 +99,11 @@ func (w *worker) run(ctx context.Context) {
 		if unlimited {
 			perWorker = 0
 		}
-		lim.setRate(perWorker, w.cfg.BurstEvents/int64(w.cfg.Workers))
+		burst := w.cfg.BurstEvents
+		if burst > 0 {
+			burst /= int64(w.cfg.Workers)
+		}
+		lim.setRate(perWorker, burst)
 
 		n := lim.batchSize(batchCap)
 		base := w.runner.seq.reserve(int64(n))

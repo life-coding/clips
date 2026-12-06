@@ -19,7 +19,15 @@ type limiter struct {
 	next     time.Time
 }
 
-// setRate는 목표 속도를 바꾼다. eps가 0 이하면 제한 없음이다.
+// autoBurstWindow는 BurstAuto일 때 next가 뒤처질 수 있는 폭이다.
+//
+// 배치 하나가 수백 µs~수 ms라 타이머가 늦게 깨는 오차(수십~수백 µs)가 목표의 몇 %가 된다. 그 빚을
+// 용서하지 않고 따라잡게 하는 폭이다. 100ms면 순간 몰림은 목표의 1/10초 분량을 넘지 않는다.
+// WSL에서 잰 값: 버스트 0은 200k 목표에 183k, 이 값은 199,996(B3 결과).
+const autoBurstWindow = 100 * time.Millisecond
+
+// setRate는 목표 속도를 바꾼다. eps가 0 이하면 제한 없음이다. burstEvents가 음수면 자동
+// (autoBurstWindow), 0이면 버스트 없음이다.
 //
 // 제어 API로 EPS를 바꿀 수 있어야 하므로 배치마다 부른다.
 func (l *limiter) setRate(eps float64, burstEvents int64) {
@@ -31,6 +39,10 @@ func (l *limiter) setRate(eps float64, burstEvents int64) {
 	if l.perEvent <= 0 {
 		// 1초/eps가 1ns보다 작으면 사실상 제한이 없다.
 		l.perEvent = 0
+		return
+	}
+	if burstEvents < 0 {
+		l.burst = autoBurstWindow
 		return
 	}
 	l.burst = time.Duration(burstEvents) * l.perEvent
