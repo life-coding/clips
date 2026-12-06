@@ -48,6 +48,8 @@ final class ConfigProblems {
             case DEVICE_TYPE_RETIRED -> OpsProblems.DEVICE_TYPE_RETIRED;
             case DEVICE_TYPE_IN_USE -> OpsProblems.DEVICE_TYPE_IN_USE;
             case DEVICE_TYPE_REJECTED -> OpsProblems.DEVICE_TYPE_REJECTED;
+            case CONFLICT -> OpsProblems.CONFLICT;
+            case MAPPING_INVALID -> OpsProblems.MAPPING_INVALID;
         };
         List<ProblemItem> items = new ArrayList<>();
         for (ConfigRejection.Item item : rejection.items()) {

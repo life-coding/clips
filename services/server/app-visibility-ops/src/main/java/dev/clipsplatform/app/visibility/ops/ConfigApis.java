@@ -10,10 +10,15 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 
 /** 엔드포인트 묶음과 그 수명(표 수집기·테스트 로그·재처리 대기). 스레드 안전하다. */
 final class ConfigApis implements AutoCloseable {
+
+    private static final System.Logger LOG = System.getLogger(ConfigApis.class.getName());
 
     /** ingest-config.yaml getConfigRevision. */
     static final String CONFIG_REVISION_PATH = "/api/v1/ingest/config/revision";
@@ -25,7 +30,11 @@ final class ConfigApis implements AutoCloseable {
     private final DeviceEndpoints devices;
     private final DeviceTypeEndpoints deviceTypes;
     private final CandidateEndpoints candidates;
+    private final LogTypeEndpoints logTypes;
     private final Supplier<Optional<CollectedSnapshot>> latest;
+    /** 로그 유형 적용 결과 반영(settle) 주기 실행. 화면이 묻지 않아도 실패한 묶음을 되돌리게 한다. */
+    private final ScheduledExecutorService settler = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("log-type-settle").daemon(true).factory());
 
     /**
      * @param targets 수집 대상(ingest만 쓴다)
@@ -43,11 +52,37 @@ final class ConfigApis implements AutoCloseable {
         this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, audit, clock);
         this.deviceTypes = new DeviceTypeEndpoints(config, audit);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
+        this.logTypes = new LogTypeEndpoints(config, audit, clock);
     }
+
+    /** 적용 결과 반영 주기. ingest 지표 수집(1초)과 적용 보고보다 느려도 되고, 반영 목표(5초, IC-N8)와 같은 크기다. */
+    static final Duration SETTLE_INTERVAL = Duration.ofSeconds(5);
 
     /** 표 수집을 시작한다. */
     void start() {
         tables.start();
+        settler.scheduleWithFixedDelay(this::settleQuietly, SETTLE_INTERVAL.toMillis(), SETTLE_INTERVAL.toMillis(),
+                TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * 진행 중인 로그 유형 적용을 ingest 상태(적용 보고·지표 중 늦은 것)로 끝낸다 — applied, 또는 failed와 되돌림.
+     *
+     * @throws dev.clipsplatform.data.ingestconfig.ConfigStorageException DB 실패
+     */
+    void settle() {
+        List<Scrape> scrapes = latest.get().map(CollectedSnapshot::scrapes).orElse(List.of());
+        config.logTypes().settle(config.reports().status(config.serverRevision(), ConfigStatus.observations(scrapes)),
+                IngestConfig.SYSTEM_ACTOR);
+    }
+
+    private void settleQuietly() {
+        try {
+            settle();
+        } catch (RuntimeException e) {
+            // 주기 실행이 예외로 끝나면 다시 돌지 않는다(ScheduledExecutorService). 남기고 다음 주기에 다시 한다.
+            LOG.log(System.Logger.Level.WARNING, "로그 유형 적용 결과를 반영하지 못했다: {0}", e.getClass().getName());
+        }
     }
 
     IngestConfig config() {
@@ -65,7 +100,8 @@ final class ConfigApis implements AutoCloseable {
     /** 이 묶음의 경로인가(리스너 경로는 OpsApi가 따로 본다). */
     static boolean handles(String path) {
         return DeviceEndpoints.handles(path) || DeviceTypeEndpoints.handles(path)
-                || CandidateEndpoints.handles(path) || CONFIG_REVISION_PATH.equals(path);
+                || CandidateEndpoints.handles(path) || LogTypeEndpoints.handles(path)
+                || CONFIG_REVISION_PATH.equals(path);
     }
 
     /**
@@ -82,7 +118,13 @@ final class ConfigApis implements AutoCloseable {
             return deviceTypes.route(request, caller);
         }
         if (CandidateEndpoints.handles(path)) {
+            // 후보 상태(registered)와 재처리 조건이 적용 결과에 기댄다. 보기 전에 반영한다.
+            settle();
             return candidates.route(request, caller);
+        }
+        if (LogTypeEndpoints.handles(path)) {
+            settle();
+            return logTypes.route(request, caller);
         }
         if (CONFIG_REVISION_PATH.equals(path) && "GET".equals(request.method())) {
             List<Scrape> scrapes = latest.get().map(CollectedSnapshot::scrapes).orElse(List.of());
@@ -94,6 +136,7 @@ final class ConfigApis implements AutoCloseable {
 
     @Override
     public void close() {
+        settler.shutdownNow();
         candidates.close();
         testLogs.close();
         tables.close();

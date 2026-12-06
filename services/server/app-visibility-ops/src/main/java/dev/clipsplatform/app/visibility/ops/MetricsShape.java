@@ -58,6 +58,8 @@ final class MetricsShape {
     /** ops-metrics.yaml ConfigApplyState.source·last_result (S5). */
     private static final Set<String> CONFIG_SOURCES = Set.of("server", "local", "seed", "none");
     private static final Set<String> APPLY_RESULTS = Set.of("applied", "failed");
+    /** ops-metrics.yaml ModuleCounter.origin (S5). */
+    private static final Set<String> MODULE_ORIGINS = Set.of("content", "user");
 
     // --- 값 종류 ------------------------------------------------------------------------------------------
 
@@ -85,6 +87,7 @@ final class MetricsShape {
     private static final Kind COLLECT_STATUS = Kind.strict(value -> oneOf(value, COLLECT_STATUSES));
     private static final Kind CONFIG_SOURCE = Kind.strict(value -> oneOf(value, CONFIG_SOURCES));
     private static final Kind APPLY_RESULT = Kind.nullable(value -> oneOf(value, APPLY_RESULTS));
+    private static final Kind MODULE_ORIGIN = Kind.nullable(value -> oneOf(value, MODULE_ORIGINS));
 
     // --- 모양 (ops-metrics.yaml components.schemas와 1:1) ----------------------------------------------
 
@@ -101,14 +104,35 @@ final class MetricsShape {
 
     static final Shape MODULE_COUNTER = new Shape()
             .required("module_id", CODE).optional("label", LABEL)
-            .optional("events_total", COUNT).optional("eps", NUMBER);
+            .optional("events_total", COUNT).optional("eps", NUMBER)
+            // S5(IC-R11): 모듈별 파싱 실패·부분 파싱, 실행 중 등록한 로그 유형의 모듈 표시.
+            .optional("parse_failed_total", COUNT).optional("parse_partial_total", COUNT)
+            .optional("origin", MODULE_ORIGIN).optional("log_type_id", LABEL);
+
+    /**
+     * S5 큰 표의 개수·상한(ops-metrics.yaml UnregisteredTable·CandidateTable). 행(sources·items)은 옮기지 않는다 — 1초
+     * 스냅샷에 담기엔 크고, 표 자체는 server가 따로 모은다(IngestTables).
+     */
+    static final Shape COUNTER_TABLE = new Shape()
+            .optional("tracked", COUNT).optional("limit", COUNT).optional("evicted_total", COUNT)
+            .optional("since", TIMESTAMP_OR_NULL);
+
+    /** ops-metrics.yaml QuarantineUsage (S5, IC-R11). */
+    static final Shape QUARANTINE_USAGE = new Shape()
+            .optional("bytes_used", COUNT).optional("bytes_limit", COUNT).optional("retention_seconds", COUNT)
+            .optional("lines", COUNT).optional("files", COUNT).optional("oldest_received_at", TIMESTAMP_OR_NULL)
+            .optional("written_lines_total", COUNT).optional("deleted_lines_total", COUNT)
+            .optional("deleted_bytes_total", COUNT).optional("dropped_total", COUNT)
+            .optional("reprocessed_lines_total", COUNT);
 
     static final Shape INGEST = new Shape()
             .array("listeners", LISTENER_COUNTERS).array("by_device_type", DEVICE_TYPE_COUNTER)
             .array("by_module", MODULE_COUNTER)
             .optional("top_n_limit", COUNT).optional("unregistered_devices", COUNT)
             .optional("quarantined_events_total", COUNT).optional("parse_failed_total", COUNT)
-            .optional("parse_partial_total", COUNT);
+            .optional("parse_partial_total", COUNT)
+            .object("unregistered", COUNTER_TABLE).object("candidates", COUNTER_TABLE)
+            .object("quarantine", QUARANTINE_USAGE);
 
     static final Shape STAGE_METRICS = new Shape()
             .required("stage", STAGE).optional("process", PROCESS).optional("instance", INSTANCE)

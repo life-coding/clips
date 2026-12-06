@@ -44,9 +44,18 @@ final class BodyReader {
      * @return 읽개, 또는 오류 응답(413·400)
      */
     static Parsed parse(String body, boolean optional, String requestId) {
-        if (body.getBytes(StandardCharsets.UTF_8).length > MAX_BODY_BYTES) {
+        return parse(body, optional, requestId, MAX_BODY_BYTES);
+    }
+
+    /**
+     * 상한을 정해 읽는다.
+     *
+     * @param maxBytes 본문 상한(로그 유형 등록 API는 1 MiB, log-onboarding.yaml "상한")
+     */
+    static Parsed parse(String body, boolean optional, String requestId, int maxBytes) {
+        if (body.getBytes(StandardCharsets.UTF_8).length > maxBytes) {
             return new Parsed(Optional.empty(), Optional.of(OpsProblems.problem(OpsProblems.PAYLOAD_TOO_LARGE,
-                    "본문 상한은 " + MAX_BODY_BYTES + "바이트다", requestId)));
+                    "본문 상한은 " + maxBytes + "바이트다", requestId)));
         }
         if (optional && body.isBlank()) {
             return new Parsed(Optional.of(new BodyReader(new JsonObject(java.util.Map.of()), "", new ArrayList<>())),
@@ -93,6 +102,21 @@ final class BodyReader {
             }
         }
         return this;
+    }
+
+    /** 칸 하나의 원래 값(null 제외). 모양 검사를 다른 읽개에 넘길 때 쓴다. */
+    Optional<Json> raw(String name) {
+        return object.find(name).filter(value -> !(value instanceof JsonNull));
+    }
+
+    /** 칸이 아예 있는가(null도 있는 것으로 본다). "null로 보냈다"와 "보내지 않았다"를 가를 때 쓴다. */
+    boolean present(String name) {
+        return object.has(name);
+    }
+
+    /** 이 읽개가 가리키는 위치(JSON Pointer). */
+    String base() {
+        return base;
     }
 
     boolean has(String name) {

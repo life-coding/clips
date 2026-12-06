@@ -116,6 +116,14 @@ final class SnapshotAssembler {
         out.put("by_device_type", new JsonArray(mergeCounters(sections, "by_device_type", "device_type")));
         out.put("by_module", new JsonArray(mergeCounters(sections, "by_module", "module_id")));
         mergeScalars(sections).ifPresent(scalars -> scalars.members().forEach(out::put));
+        // S5 표의 개수·격리 사용량: ingest마다 따로 센 값이라 더한다(_total·tracked·lines·bytes_used·files). 상한·기간·
+        // 시각은 같을 때만 그 값이다(mergeValues).
+        for (String table : List.of("unregistered", "candidates", "quarantine")) {
+            List<JsonObject> parts = children(sections, table);
+            if (!parts.isEmpty()) {
+                out.put(table, mergeTable(parts));
+            }
+        }
         return Optional.of(out.build());
     }
 
@@ -209,6 +217,35 @@ final class SnapshotAssembler {
         return sections;
     }
 
+    /** 같은 이름의 하위 객체들(ingest 묶음마다의 unregistered 등). */
+    private static List<JsonObject> children(List<JsonObject> parents, String name) {
+        List<JsonObject> out = new ArrayList<>();
+        for (JsonObject parent : parents) {
+            parent.find(name).filter(JsonObject.class::isInstance).ifPresent(value -> out.add((JsonObject) value));
+        }
+        return out;
+    }
+
+    /** 개수는 더하는 칸(ingest마다 따로 센 것). 나머지(상한·기간·시각)는 같을 때만 그 값이다. */
+    private static final java.util.Set<String> ADDITIVE = java.util.Set.of("tracked", "lines", "files", "bytes_used");
+
+    private static JsonObject mergeTable(List<JsonObject> parts) {
+        Map<String, List<Json>> byName = new LinkedHashMap<>();
+        for (JsonObject part : parts) {
+            part.members().forEach((name, value) -> byName.computeIfAbsent(name, ignored -> new ArrayList<>()).add(value));
+        }
+        JsonObject.Builder out = JsonObject.builder();
+        byName.forEach((name, values) -> {
+            if (values.size() < parts.size()) {
+                // 어떤 ingest가 그 칸을 내지 않았다. 일부만의 합·값은 모른다(null)로 둔다.
+                out.put(name, JsonNull.INSTANCE);
+            } else {
+                out.put(name, ADDITIVE.contains(name) && values.size() > 1 ? sum(values) : mergeValues(name, values));
+            }
+        });
+        return out.build();
+    }
+
     /** 분포(코드값별 건수·EPS)를 코드값으로 묶어 더한다. 이름(label)은 처음 나온 null 아닌 값이다. */
     private static List<Json> mergeCounters(List<JsonObject> sections, String arrayName, String keyName) {
         Map<Long, List<JsonObject>> byKey = new LinkedHashMap<>();
@@ -225,7 +262,12 @@ final class SnapshotAssembler {
             counters.stream().map(counter -> counter.find("label").orElse(JsonNull.INSTANCE))
                     .filter(label -> !(label instanceof JsonNull)).findFirst()
                     .ifPresentOrElse(label -> out.put("label", label), () -> out.put("label", JsonNull.INSTANCE));
-            for (String metric : List.of("events_total", "eps")) {
+            // 모듈 행의 출처(origin·log_type_id)는 처음 나온 null 아닌 값이다(같은 모듈이면 같다).
+            for (String text : List.of("origin", "log_type_id")) {
+                counters.stream().map(counter -> counter.find(text).orElse(JsonNull.INSTANCE))
+                        .filter(value -> !(value instanceof JsonNull)).findFirst().ifPresent(value -> out.put(text, value));
+            }
+            for (String metric : List.of("events_total", "eps", "parse_failed_total", "parse_partial_total")) {
                 List<Json> values = counters.stream().map(counter -> counter.find(metric))
                         .flatMap(Optional::stream).toList();
                 if (!values.isEmpty()) {

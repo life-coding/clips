@@ -68,6 +68,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [B4](B4.md) | 수신 설정 실제 연결 확인(H9 server ↔ D4 ingest, 반영 지연 재측정) + loggen HTTP 장비 토큰·bench 씨앗 장비 | B. tools (+H·D 확인) | 검토 대기 | – |
 | [J11](J11.md) | web: System › Devices·Listeners·Log types(격리분)·Status·Monitor › Devices를 실제 API에 연결 (선행 J10 충족(#129 병합)·S5, 실제 연결은 H9·D4 뒤) | J. poc-console | 대기 | – |
 | [H10](H10.md) | server: loadgen API를 제품 빌드에서 빼기(개발 빌드 전용) | H. server | 대기 | – |
+| [H11](H11.md) | server: 로그 유형 등록 API(초안·버전·미리보기·제안·적용)와 매핑 문서 → D3 묶음 변환, 스냅샷 `log_types[]`, 적용 뒤 격리분 재처리 전달 (H9 남은 문제 1, 선행 H9) | H. server | 검토 대기 | – |
 | [J9](J9.md) | 검색 화면 장비 유형 필터: 기간 안에 로그가 있는 유형만 건수와 함께(H8 `GET /api/v1/logs/device-types`), 폐기 코드·미분류 표시, 실패 시 사전으로 | J. poc-console | 검토 중 | #131 |
 | [J12](J12.md) | 콘솔 색감 교체(참고 화면의 색만: 메인 파랑 #4673d2, 바탕·면 회색, 링크·구분선, 차트 계열 dataviz 검증), 'T' 표지(BrandMark)·파비콘 | J. poc-console | 검토 중 | #133 |
 

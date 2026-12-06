@@ -30,7 +30,11 @@ public final class ConfigRejection extends Exception {
         /** 409 {@code data.ingest.device-type-in-use}. */
         DEVICE_TYPE_IN_USE,
         /** 422 {@code data.ingest.device-type-rejected}. */
-        DEVICE_TYPE_REJECTED
+        DEVICE_TYPE_REJECTED,
+        /** 409 {@code common.conflict}: 초안 revision 충돌, 진행 중인 적용, 이미 활성, 후보에 이미 로그 유형. */
+        CONFLICT,
+        /** 422 {@code data.ingest.mapping-invalid}: 매핑에 error 수준 문제가 있다. 항목마다 위치. */
+        MAPPING_INVALID
     }
 
     /**

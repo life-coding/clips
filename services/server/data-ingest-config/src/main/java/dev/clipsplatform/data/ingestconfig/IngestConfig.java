@@ -4,6 +4,7 @@ package dev.clipsplatform.data.ingestconfig;
 // bootstrap(운영)과 통합 테스트가 같은 길을 쓴다.
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
+import dev.clipsplatform.data.ingestconfig.mapping.MappingContent;
 import dev.clipsplatform.device.registry.DeviceRegistry;
 import dev.clipsplatform.device.registry.DeviceSchema;
 import java.io.IOException;
@@ -33,6 +34,7 @@ public final class IngestConfig implements AutoCloseable {
     private final DeviceTypes deviceTypes;
     private final ConfigSnapshots snapshots;
     private final ApplyReports reports;
+    private final LogTypes logTypes;
     private final InternalConfigApi internalApi;
     private final RevisionWatcher watcher;
 
@@ -47,6 +49,7 @@ public final class IngestConfig implements AutoCloseable {
         this.deviceTypes = new DeviceTypes(dataSource, revisions, content, registry, clock);
         this.snapshots = new ConfigSnapshots(dataSource, revisions, listeners, registry, clock);
         this.reports = new ApplyReports();
+        this.logTypes = new LogTypes(dataSource, revisions, MappingContent.load(), clock);
         this.internalApi = new InternalConfigApi(snapshots, signal, reports, clock);
         this.watcher = new RevisionWatcher(dataSource, signal);
     }
@@ -124,6 +127,11 @@ public final class IngestConfig implements AutoCloseable {
 
     public ConfigSnapshots snapshots() {
         return snapshots;
+    }
+
+    /** 로그 유형 등록(H11). */
+    public LogTypes logTypes() {
+        return logTypes;
     }
 
     public ApplyReports reports() {
