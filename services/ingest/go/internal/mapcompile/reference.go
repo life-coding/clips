@@ -125,6 +125,13 @@ func LoadReference(schemaDir string) (*Reference, error) {
 	return r, nil
 }
 
+// withDeviceTypes는 장비 유형 표만 바꾼 얕은 사본이다. 나머지 표는 읽기 전용이라 함께 쓴다.
+func (r *Reference) withDeviceTypes(types map[string]uint32) *Reference {
+	c := *r
+	c.deviceTypes = types
+	return &c
+}
+
 func (r *Reference) path(parts ...string) string {
 	return filepath.Join(append([]string{r.dir}, parts...)...)
 }

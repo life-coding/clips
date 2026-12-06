@@ -175,5 +175,11 @@ func buildLayouts(tables map[string]*table) (map[uint32]*moduleLayout, error) {
 		}
 		out[uint32(m.ID)] = l
 	}
+	// module_id 0 = 카테고리 없는 레코드(파싱하지 않은 원문: 미등록 장비, 로그 유형 없는 장비, 파싱 실패). 원문 테이블에
+	// 넣는다(F10, schema/ddl/clickhouse/README.md §3 "원문 테이블"). 장비 칸이 없으므로 장비 칸 표는 비어 있다 — 레코드에
+	// 필드가 있으면 그 칸은 모르는 칸이라 dev_* Map에 들어가지 않는다(원문 레코드는 필드가 없다).
+	if raw, ok := tables[RawCategory]; ok {
+		out[0] = &moduleLayout{table: raw}
+	}
 	return out, nil
 }

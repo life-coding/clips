@@ -1,9 +1,9 @@
 // Package app은 ingest-go 프로세스를 조립하고 정상 종료한다.
 //
-// 기동: 스키마 표 컴파일 → Journal writer 열기(복구 포함) → 파이프라인 → store 소비자(선택)
-// → 리스너 → 지표.
-// 종료: 리스너 닫기(새 입력 차단) → 파이프라인 비우기 → Journal Close(마지막 commit, 오류 확인)
-// → store 소비자 정리 → 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
+// 기동: 콘텐츠 팩 표(바닥) → Journal writer 열기(복구 포함) → 격리 보관소 → 파이프라인 → store 소비자(선택)
+// → 설정 복원(server 스냅샷 → 로컬 스냅샷 → 씨앗, 리스너 열기) → 지표·내부 경로 → 설정 따라가기(long-poll).
+// 종료: 설정 따라가기 멈춤 → 리스너 닫기(새 입력 차단) → 파이프라인 비우기 → 격리 쓰기 비우기 → Journal Close(마지막
+// commit, 오류 확인) → store 소비자 정리 → 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
 package app
 
 import (
@@ -13,8 +13,11 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
+	"path/filepath"
 	"runtime"
+	"strings"
 	"sync"
 	"time"
 
@@ -23,8 +26,13 @@ import (
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 	"github.com/life-coding/clips/services/ingest/go/internal/clickhouse"
 	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/confsync"
+	"github.com/life-coding/clips/services/ingest/go/internal/live"
+	"github.com/life-coding/clips/services/ingest/go/internal/mapcompile"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
+	"github.com/life-coding/clips/services/ingest/go/internal/quarantine"
+	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
 // Stream은 ingest가 쓰는 Journal 스트림이다 (spec/journal/streams.md §1).
@@ -37,15 +45,22 @@ const metricsInterval = time.Second
 type App struct {
 	cfg      *config.Config
 	log      *slog.Logger
-	catalog  *catalog.Catalog
+	base     *confsync.Base
+	active   *live.Active
 	jcfg     journal.Config
 	writer   *journal.StreamWriter
 	pipe     *pipeline.Pipeline
 	registry *metrics.Registry
+	sync     *confsync.Client
+	// quarantine은 처음 보는 로그 종류의 원본 격리 보관이다(§4.10).
+	quarantine *quarantine.Store
+	candidates *unmatched.Table
+	qCancel    context.CancelFunc
 
-	// 리스너. 설정 파일로 연 것과 리스너 API(/internal/listeners)로 연 것을 함께 둔다(listeners.go).
+	// 리스너. 지금 설정 판(스냅샷 또는 씨앗)으로 연 것이다(listeners.go).
 	listeners listenerSet
-	serveCtx  context.Context // 리스너 Serve 고루틴의 ctx. Stop이 끝낸다
+	serveCtx  context.Context // 리스너 Serve·설정 따라가기 고루틴의 ctx. Stop이 끝낸다
+	syncDone  chan struct{}
 
 	metricsLn  net.Listener
 	metricsSrv *http.Server
@@ -63,9 +78,16 @@ type App struct {
 
 // Start는 프로세스를 띄운다. 실패하면 연 것을 닫고 오류를 돌려준다.
 func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
-	cat, err := catalog.Build()
+	tables := catalog.Generated()
+	cat, err := catalog.BuildFrom(tables)
 	if err != nil {
 		return nil, fmt.Errorf("스키마 표: %w", err)
+	}
+	var ref *mapcompile.Reference
+	if dir := cfg.Ingest.ContentDir; dir != "" {
+		if ref, err = mapcompile.LoadReference(dir); err != nil {
+			return nil, fmt.Errorf("%s: %w", config.KeyContentDir, err)
+		}
 	}
 	jcfg, err := journal.LoadConfig(Stream, cfg.Raw)
 	if err != nil {
@@ -77,18 +99,19 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	if err != nil {
 		return nil, fmt.Errorf("journal writer 열기: %w", err)
 	}
-	recoveryMS := float64(time.Since(openStart).Microseconds()) / 1000
 
-	ids := make([]uint32, len(cat.Modules))
-	labels := make([]string, len(cat.Modules))
-	for i, m := range cat.Modules {
-		ids[i], labels[i] = m.ID, m.Key
+	for _, l := range cfg.Listeners {
+		if l.DeviceType != "" || l.FormatVersion != "" {
+			log.Warn("리스너의 device_type·format_version은 S5에서 뺐다. 무시한다 — 로그 유형은 장비가 고른다(IC-R1·R6)", "listener", l.ID)
+		}
 	}
-	reg := metrics.New(cat.SchemaVersion, ids, labels, cat.DeviceTypeName, metricsInterval)
-	reg.LastRecoveryMS.Store(&recoveryMS)
+	base := confsync.NewBase(tables, cat, ref)
+	seed, _ := base.Seed(&config.Config{}) //nolint:errcheck // 빈 씨앗은 실패하지 않는다
+	reg := metrics.New(cat.SchemaVersion, seed.Modules, cat.DeviceTypeName, metricsInterval)
 
 	ctx, cancel := context.WithCancel(context.Background())
-	a = &App{cfg: cfg, log: log, catalog: cat, jcfg: jcfg, writer: w, registry: reg, cancel: cancel, serveCtx: ctx}
+	a = &App{cfg: cfg, log: log, base: base, active: live.NewActive(seed.State), jcfg: jcfg, writer: w, registry: reg,
+		cancel: cancel, serveCtx: ctx, candidates: unmatched.New(cfg.Ingest.CandidatesMax)}
 	a.listeners.init()
 	reg.Journal = a.journalMetrics
 	defer func() {
@@ -97,27 +120,45 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		}
 	}()
 
+	qdir := cfg.Ingest.QuarantineDir
+	if qdir == "" {
+		qdir = siblingDir(jcfg.Root, "ingest-quarantine")
+	}
+	if a.quarantine, err = quarantine.Open(quarantine.Config{Dir: qdir, Retention: cfg.Ingest.QuarantineRetention,
+		MaxBytes: cfg.Ingest.QuarantineMaxBytes, Logger: log}); err != nil {
+		return a, err
+	}
+	qctx, qcancel := context.WithCancel(context.Background())
+	a.qCancel = qcancel
+	go a.quarantine.Run(qctx)
+
 	workers := cfg.Ingest.ParseWorkers
 	if workers == 0 {
 		workers = runtime.GOMAXPROCS(0)
 	}
 	a.pipe = pipeline.New(pipeline.Options{
-		Catalog: cat, Writer: w, Metrics: reg, Workers: workers,
+		Catalog: cat, Active: a.active, Unmatched: a.candidates, Quarantine: a.quarantine,
+		Writer: w, Metrics: reg, Workers: workers,
 		QueueBatches: cfg.Ingest.QueueBatches, MaxRawBytes: cfg.Ingest.MaxRawBytes, Logger: log,
 	})
+	a.wireMetrics()
 
 	if serr := a.startStore(); serr != nil {
 		return a, serr
 	}
 
-	for _, l := range cfg.Listeners {
-		if !l.IsEnabled() {
-			continue
-		}
-		if _, lerr := a.openListener(l); lerr != nil {
-			return a, lerr
-		}
+	cdir := cfg.Ingest.ConfigDir
+	if cdir == "" {
+		cdir = siblingDir(jcfg.Root, "ingest-config")
 	}
+	a.sync = confsync.New(confsync.Options{ServerURL: strings.TrimRight(cfg.Ingest.ConfigServerURL, "/"), Dir: cdir,
+		Wait: cfg.Ingest.ConfigWait, MaxBytes: cfg.Ingest.ConfigMaxSnapshotBytes, Process: metrics.ProcessName,
+		Instance: metrics.Instance, Base: base, Seed: cfg, Target: a, Logger: log})
+	if err = a.sync.Start(ctx); err != nil {
+		return a, fmt.Errorf("설정 복원: %w", err)
+	}
+	recoveryMS := float64(time.Since(openStart).Microseconds()) / 1000
+	reg.LastRecoveryMS.Store(&recoveryMS)
 
 	a.metricsLn, err = net.Listen("tcp", cfg.Ingest.MetricsAddr)
 	if err != nil {
@@ -126,14 +167,14 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	mux := http.NewServeMux()
 	mux.Handle("/internal/metrics", reg)
 	if isLoopback(a.metricsLn.Addr()) {
-		// 리스너 관리 API는 루프백에서만 연다. 인증 스킴이 없고(전송 계층에서 한다, ADR-0008) 장비 쪽
-		// 소켓을 열고 닫는 API라, 지표 주소를 바깥 인터페이스로 바꾼 설정에서 함께 노출되면 안 된다.
-		// 열지 않으면 404이고 server는 이를 "관리 API 없음"(503)으로 바꾼다(ops-metrics.yaml).
+		// 리스너 조회·격리 원본 경로는 루프백에서만 연다. 인증 스킴이 없고(전송 계층에서 한다, ADR-0008) 격리 원본은
+		// 관리자만 볼 원문이라(IC-N13), 지표 주소를 바깥 인터페이스로 바꾼 설정에서 함께 노출되면 안 된다.
 		a.mountListenerAPI(mux)
+		a.mountQuarantineAPI(mux)
 	} else {
-		log.Warn("지표 주소가 루프백이 아니라 리스너 관리 API(/internal/listeners)를 열지 않는다", "addr", a.metricsLn.Addr().String())
+		log.Warn("지표 주소가 루프백이 아니라 /internal/listeners·/internal/quarantine을 열지 않는다", "addr", a.metricsLn.Addr().String())
 	}
-	// ReadTimeout은 리스너 API 본문(최대 64 KiB)까지 받는 상한이다. 느리게 보내 연결을 붙잡지 못하게 한다.
+	// ReadTimeout은 요청 본문(최대 4 KiB)까지 받는 상한이다. 느리게 보내 연결을 붙잡지 못하게 한다.
 	a.metricsSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
 	a.goServe(func() error {
 		if err := a.metricsSrv.Serve(a.metricsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -142,7 +183,120 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		return nil
 	})
 	a.goServe(func() error { reg.Run(ctx); return nil })
+	a.syncDone = make(chan struct{})
+	go func() { // 설정 따라가기. Stop이 ctx로 끝낸다
+		defer close(a.syncDone)
+		a.sync.Run(ctx)
+	}()
 	return a, nil
+}
+
+// siblingDir는 Journal 디렉터리 옆 디렉터리다(같은 볼륨, ingest-config.md §4.10 "Journal과 같은 볼륨, 별도 디렉터리").
+func siblingDir(journalRoot, name string) string {
+	return filepath.Join(filepath.Dir(filepath.Clean(journalRoot)), name)
+}
+
+// Swap은 설정 판을 바꾼다(confsync.Target). 다음 배치부터 새 판이다. 지표의 모듈 목록을 맞추고, 새 판에서 등록 장비가 된
+// 출발지를 미등록 표에서, 사라진 장비를 장비별 수신에서 뺀다.
+func (a *App) Swap(b *confsync.Built) {
+	st := b.State
+	a.active.Store(st)
+	a.registry.SetModules(uint32(st.Revision), b.Modules, st.Catalog.DeviceTypeName)
+	a.pipe.Unregistered().Forget(func(addr netip.Addr) bool { return st.Devices.Identify(addr, nil) == nil })
+	a.pipe.Devices().Retain(func(id uint64) bool { return st.Devices.ByID(id) != nil })
+}
+
+// Config는 설정 적용 상태다(시험용).
+func (a *App) Config() *metrics.ConfigApplyState { return a.sync.State() }
+
+// Active는 지금 설정 판의 참조다(시험용).
+func (a *App) Active() *live.Active { return a.active }
+
+// Quarantine은 격리 보관소다(시험용).
+func (a *App) Quarantine() *quarantine.Store { return a.quarantine }
+
+// Candidates는 처음 보는 로그 종류 후보 표다(시험용).
+func (a *App) Candidates() *unmatched.Table { return a.candidates }
+
+// wireMetrics는 지표 응답에 장비 단위 표·격리 사용량·설정 상태를 잇는다.
+func (a *App) wireMetrics() {
+	unreg, devs, cands, q := a.pipe.Unregistered(), a.pipe.Devices(), a.candidates, a.quarantine
+	a.registry.Extras = metrics.Extras{
+		Config: func() *metrics.ConfigApplyState {
+			if a.sync == nil {
+				return nil
+			}
+			return a.sync.State()
+		},
+		DevicesTick: devs.Tick,
+		Devices: func() []metrics.DeviceCounter {
+			rows := devs.Snapshot()
+			out := make([]metrics.DeviceCounter, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, metrics.DeviceCounter{DeviceID: r.DeviceID, EventsTotal: metrics.U64(r.Count),
+					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano))})
+			}
+			return out
+		},
+		Unregistered: func(rows bool) *metrics.UnregisteredTable {
+			tracked, limit, evicted, since := unreg.Stats()
+			t := &metrics.UnregisteredTable{Tracked: uint64(tracked), Limit: uint64(limit), EvictedTotal: metrics.U64(evicted),
+				Since: metrics.Str(since.Format(time.RFC3339Nano))}
+			if rows {
+				t.Sources = []metrics.UnregisteredSourceCounter{}
+				for _, s := range unreg.Snapshot() {
+					r := metrics.UnregisteredSourceCounter{SourceIP: s.Addr.String(), EventsTotal: s.Count,
+						FirstSeen: s.FirstSeen.Format(time.RFC3339Nano), LastSeen: s.LastSeen.Format(time.RFC3339Nano)}
+					if s.Hostname != "" {
+						r.Hostname = metrics.Str(strings.ToValidUTF8(s.Hostname, "\uFFFD"))
+					}
+					if s.ListenerID != "" {
+						r.ListenerID = metrics.Str(s.ListenerID)
+					}
+					t.Sources = append(t.Sources, r)
+				}
+			}
+			return t
+		},
+		Candidates: func(rows bool) *metrics.CandidateTable {
+			tracked, limit, evicted, since := cands.Stats()
+			t := &metrics.CandidateTable{Tracked: uint64(tracked), Limit: uint64(limit), EvictedTotal: metrics.U64(evicted),
+				Since: metrics.Str(since.Format(time.RFC3339Nano))}
+			if rows {
+				t.Items = []metrics.CandidateCounter{}
+				for _, c := range cands.Snapshot() {
+					r := metrics.CandidateCounter{CandidateID: c.ID.String(), DeviceID: c.DeviceID, LogTypeID: c.LogTypeID,
+						EventsTotal: c.Count, FirstSeen: c.FirstSeen.Format(time.RFC3339Nano), LastSeen: c.LastSeen.Format(time.RFC3339Nano)}
+					if c.ModuleValue != nil {
+						r.ModuleValue = metrics.Str(strings.ToValidUTF8(*c.ModuleValue, "\uFFFD"))
+					}
+					if c.ListenerID != "" {
+						r.ListenerID = metrics.Str(c.ListenerID)
+					}
+					if q != nil {
+						sum := q.CandidateSummary(c.ID)
+						r.QuarantinedLines, r.QuarantinedBytes = metrics.U64(uint64(sum.Lines)), metrics.U64(uint64(sum.Bytes))
+					}
+					t.Items = append(t.Items, r)
+				}
+			}
+			return t
+		},
+	}
+	if q != nil {
+		a.registry.Extras.Quarantine = func() *metrics.QuarantineUsage {
+			u := q.Usage()
+			out := &metrics.QuarantineUsage{BytesUsed: metrics.U64(uint64(u.BytesUsed)), BytesLimit: metrics.U64(uint64(u.BytesLimit)),
+				RetentionSeconds: metrics.U64(uint64(u.Retention / time.Second)), Lines: metrics.U64(uint64(u.Lines)),
+				Files: metrics.U64(uint64(u.Files)), WrittenLinesTotal: metrics.U64(u.WrittenLines),
+				DeletedLinesTotal: metrics.U64(u.DeletedLines), DeletedBytesTotal: metrics.U64(u.DeletedBytes),
+				DroppedTotal: metrics.U64(u.Dropped), ReprocessedLinesTotal: metrics.U64(u.ReprocessedLines)}
+			if u.Oldest != 0 {
+				out.OldestReceivedAt = metrics.Str(time.UnixMicro(u.Oldest).UTC().Format(time.RFC3339Nano))
+			}
+			return out
+		}
+	}
 }
 
 // startStore는 store 소비자 런너를 띄운다(D1 산출물 4). Journal을 읽어 ClickHouse에 넣는다.
@@ -246,13 +400,20 @@ func (a *App) JournalConfig() journal.Config { return a.jcfg }
 // 레코드가 사라졌는지 모른다 (journal.Writer Close 계약).
 func (a *App) Stop(ctx context.Context) error {
 	var errs []error
-	// 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
-	// 리스너 API가 이 뒤로 새 리스너를 열지 못하게 같은 잠금 아래에서 닫는다.
-	errs = append(errs, a.closeAllListeners(ctx))
+	// 0. 설정 따라가기를 멈춘다(이 뒤로 리스너를 바꾸지 않는다).
 	a.cancel()
-	// 2. 받은 배치를 끝까지 append한다.
+	if a.syncDone != nil {
+		<-a.syncDone
+	}
+	// 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
+	errs = append(errs, a.closeAllListeners(ctx))
+	// 2. 받은 배치를 끝까지 append한다. 파싱 일꾼이 격리 묶음을 넘긴 뒤 격리 쓰기를 비운다.
 	if a.pipe != nil {
 		a.pipe.Close()
+	}
+	if a.quarantine != nil && a.qCancel != nil {
+		a.qCancel()
+		<-a.quarantine.Done()
 	}
 	// 3. 마지막 commit과 close. 오류를 반드시 본다.
 	if a.writer != nil {

@@ -152,13 +152,52 @@ func (a *Applier) Apply(revision uint32, bundles []*Bundle) (*catalog.Catalog, e
 	if revision <= a.revision {
 		return nil, fmt.Errorf("%w: 지금 %d, 받은 %d", ErrStaleRevision, a.revision, revision)
 	}
+	cat, err := Build(a.ref, a.base, revision, bundles, nil)
+	if err != nil {
+		return nil, err
+	}
+	a.active.Store(cat)
+	a.revision = revision
+	return cat, nil
+}
+
+// Build는 활성 등록 묶음 **전체**를 컴파일해 콘텐츠 팩 표(base)와 합친 새 표를 만든다. 아무것도 바꾸지 않는다 — 참조 교체와
+// 리비전 순서는 호출자 몫이다(설정 스냅샷 적용은 로그 유형 표와 장비 표를 한 번에 바꾼다, docs/spec/ingest-config.md §4.6).
+//
+// userDeviceTypes는 사용자 정의 장비 유형(이름 → 코드 1000+)이다(D3 남은 문제 5). 묶음의 파서 정의가 이 이름을 쓸 수 있고, 표의
+// 장비 유형 이름·코드에도 더해진다. 콘텐츠 팩 이름과 겹치면 거절한다. 실패하면 *Error(이유 목록)다.
+func Build(ref *Reference, base catalog.Tables, revision uint32, bundles []*Bundle, userDeviceTypes map[string]uint32) (*catalog.Catalog, error) {
 	if len(bundles) > MaxActiveBundles {
 		return nil, &Error{Problems: []Problem{{Where: "적용", Reason: fmt.Sprintf("활성 묶음 %d개가 상한 %d를 넘는다", len(bundles), MaxActiveBundles)}}}
+	}
+	if len(userDeviceTypes) > 0 {
+		var ps problems
+		merged := make(map[string]uint32, len(base.DeviceTypes)+len(userDeviceTypes))
+		codes := map[uint32]string{}
+		for name, code := range base.DeviceTypes {
+			merged[name], codes[code] = code, name
+		}
+		for name, code := range userDeviceTypes {
+			if prev, dup := merged[name]; dup {
+				ps.add("device_types", "장비 유형 이름 %s가 코드 %d와 겹친다", quote(name), prev)
+				continue
+			}
+			if prev, dup := codes[code]; dup {
+				ps.add("device_types", "장비 유형 코드 %d가 %s와 겹친다", code, quote(prev))
+				continue
+			}
+			merged[name], codes[code] = code, name
+		}
+		if err := ps.err(); err != nil {
+			return nil, err
+		}
+		base.DeviceTypes = merged
+		ref = ref.withDeviceTypes(merged)
 	}
 	compiled := make([]*Compiled, 0, len(bundles))
 	var all problems
 	for _, b := range bundles {
-		c, err := a.ref.CompileBundle(b)
+		c, err := ref.CompileBundle(b)
 		if err != nil {
 			var ce *Error
 			if errors.As(err, &ce) {
@@ -174,7 +213,7 @@ func (a *Applier) Apply(revision uint32, bundles []*Bundle) (*catalog.Catalog, e
 	if err := all.err(); err != nil {
 		return nil, err
 	}
-	tables, err := Merge(a.base, revision, compiled)
+	tables, err := Merge(base, revision, compiled)
 	if err != nil {
 		return nil, err
 	}
@@ -183,7 +222,5 @@ func (a *Applier) Apply(revision uint32, bundles []*Bundle) (*catalog.Catalog, e
 		// 컴파일러 검사를 지나고도 표끼리 어긋난다면 컴파일러의 빈틈이다. 그래도 적용하지 않는다.
 		return nil, &Error{Problems: []Problem{{Where: "표 조립", Reason: err.Error()}}}
 	}
-	a.active.Store(cat)
-	a.revision = revision
 	return cat, nil
 }

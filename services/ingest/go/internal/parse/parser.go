@@ -17,6 +17,7 @@ package parse
 
 import (
 	"bytes"
+	"time"
 
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
@@ -34,6 +35,9 @@ type Source struct {
 	DeviceType uint32
 	// Flags는 ingest가 파싱 전에 정한 비트다(예: FlagDeviceUnknown).
 	Flags uint32
+	// TZ는 장비 시간대다(docs/spec/ingest-config.md §4.3·IC-R8). 시간대가 없는 시각 형식을 이 시간대로 읽는다.
+	// nil이면 UTC(파서 정의의 default_timezone). 장비 식별 표가 만들어 둔 값을 가리킬 뿐 줄마다 만들지 않는다.
+	TZ *time.Location
 }
 
 // Outcome은 한 줄의 처리 결과다. 지표에 쓴다.
@@ -45,7 +49,10 @@ type Outcome struct {
 	Failed bool
 	Reason schemagen.RejectReason // Failed·Skipped일 때 이유
 	Module *catalog.Module        // 성공했을 때만
-	Flags  uint32
+	// Selected는 모듈을 고른 뒤 실패했을 때 그 모듈이다(모듈별 실패 지표, ops-metrics.yaml ModuleCounter). 성공이면
+	// Module과 같고, 모듈을 고르기 전에 실패했으면 nil이다.
+	Selected *catalog.Module
+	Flags    uint32
 	// EventTimeUS는 레코드의 event_time_us다. Writer.AppendRaw에 함께 넘긴다.
 	EventTimeUS int64
 	// Sanitized는 값에서 지운 제어문자 수다.
@@ -79,6 +86,10 @@ type Parser struct {
 	unknownTok span
 	// eventTimeKnown은 매핑이 event_time을 채웠는가다. 0도 올바른 시각이라 값으로 가를 수 없다.
 	eventTimeKnown bool
+	// tz는 지금 줄의 장비 시간대다(Source.TZ).
+	tz *time.Location
+	// selected는 지금 줄에서 고른 모듈이다(실패해도 남긴다).
+	selected *catalog.Module
 }
 
 // New는 Parser를 만든다. maxRawBytes는 JournalRecord.raw 상한이다 — 넘는 줄은 잘라서
@@ -131,9 +142,11 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.sanitized = 0
 	p.eventTimeKnown = false
 	p.unknownTok = absent
+	p.tz = src.TZ
+	p.selected = nil
 
 	mod, reason, ok := p.parseLine(line, src.Parser)
-	out := Outcome{Sanitized: p.sanitized}
+	out := Outcome{Sanitized: p.sanitized, Selected: p.selected}
 	if !ok {
 		if reason == schemagen.RejectEmptyLine {
 			out.Skipped, out.Reason = true, reason
@@ -187,6 +200,7 @@ func (p *Parser) parseLine(line []byte, pd *catalog.Parser) (*catalog.Module, sc
 	if !ok {
 		return nil, reason, false
 	}
+	p.selected = mod
 	p.resetVals(len(mod.Columns))
 	if pd.Body == schemagen.BodyDelimited {
 		p.assignPositional(mod)
