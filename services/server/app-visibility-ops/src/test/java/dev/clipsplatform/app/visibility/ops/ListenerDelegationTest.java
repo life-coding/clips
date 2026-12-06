@@ -24,7 +24,10 @@ class ListenerDelegationTest {
 
     private static final String SPEC_BODY = "{\"protocol\":\"udp\",\"port\":5515,\"device_type\":\"NGFW\"}";
 
-    /** ingest가 201로 돌려주는 Listener. ingest 내부 API는 process·instance를 적지 않는다. */
+    /**
+     * ingest가 201로 돌려주는 Listener. ingest 내부 API는 process·instance를 적지 않는다. device_type·format_version은
+     * D4 전 ingest-go가 아직 돌려주는 S4 칸이다 — server가 지우는지 본다(S5).
+     */
     private static final String CREATED = "{\"id\":\"udp-5515\",\"name\":\"udp-5515\",\"protocol\":\"udp\","
             + "\"bind\":\"0.0.0.0\",\"port\":5515,\"device_type\":\"NGFW\",\"format_version\":null,\"enabled\":true,"
             + "\"status\":\"listening\",\"since\":\"2026-12-02T00:00:00Z\"}";
@@ -49,7 +52,9 @@ class ListenerDelegationTest {
             assertEquals("\"ingest\"", json(created.json(), "/process"));
             // ingest가 하나이고 이름이 없으면 instance를 생략한다.
             assertFalse(created.json().has("instance"));
-            assertEquals("\"NGFW\"", json(created.json(), "/device_type"));
+            // S5: ingest-go(D4 전)가 돌려준 device_type·format_version은 응답에서 지운다(Listener는 닫힌 잎).
+            assertFalse(created.json().has("device_type"));
+            assertFalse(created.json().has("format_version"));
 
             FakeProcess.Received sent = last(ingest);
             assertEquals("POST", sent.method());
