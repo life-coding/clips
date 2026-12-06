@@ -10,7 +10,7 @@
 | 파일 | 내용 | 쓰는 쪽 |
 |---|---|---|
 | [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
-| [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/dictionaries{,/{name}}` | H(구현), J, I |
+| [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/logs/device-types`(로그가 있는 장비 유형, A8), `GET /api/v1/dictionaries{,/{name}}`. 장비 유형 정의 초안 `DeviceTypeDefinition`(A8, 사용자 미확정) | H(구현), J, I |
 | [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`, `/internal/listeners{,/{id}}`(ingest 리스너 관리, S4), `/api/v1/ops/pipeline{,/stream}`, `/api/v1/ops/listeners`, `/api/v1/ops/loadgen` | C·D·E·F·G(노출), D·E(리스너 관리), H(위임), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
@@ -204,6 +204,8 @@ v0에서 **일부러 정하지 않은** 것이다. 구현 흐름이 여기에 �
 | O7 | HTTP 수집에서 **UTF-8이 아닌 원본**(CP949 등)을 싣는 방법 | `raw`는 JSON 문자열(UTF-8)만 받는다. 송신자가 변환한다 | D1·E1이 실제 장비 인코딩을 확인할 때. 필요하면 선택 멤버(예: `raw_base64`)를 더한다 |
 | O8 | 원격 조회 스트림(remote-query.yaml)의 **전송 최적화** — 압축(gzip), HTTP/2, 바이너리 행 형식 | v0는 압축 없는 NDJSON. 줄 형식은 키 하나짜리 객체라 새 줄 종류·새 형식을 추가로 더할 수 있다 | G1·I1이 측정해 직렬화·전송 비용이 `took_ms`와 `store_took_ms`의 차이를 지배하면. G가 제안한다 |
 | O9 | 원격 조회 API에 `poc` 태그를 달지 | **달지 않았다.** 저장소 이름에 묶지 않은 내부 계약이고, `/internal/`은 이미 외부 문서에서 빠진다. 단계 2에서 Lucene이 빠져도 계약은 다음 저장소 프로세스의 자리로 남는다 | 단계 2 저장소 결정 후. 저장소 프로세스가 하나도 남지 않으면 그때 제거한다(구현이 없는 내부 경로라 외부 호환 문제가 없다) |
+| O10 | `GET /api/v1/logs/device-types`를 **장비 관리(등록 장비)와 합치는 규칙** — 기본을 교집합으로 할지, 등록됐지만 로그가 없는 유형을 0건으로 보일지 | 장비 관리가 없어 요약 표만 쓴다(`registry: none`, `registered: null`). `registered_only`는 무시한다 | 장비 관리(device-registry)가 생길 때. H7(server)·J9(web)과 함께 정한다 (A8) |
+| O11 | 사용자 정의 장비 유형의 형식(`DeviceTypeDefinition`) — 이름 패턴, 코드 범위(내장 1~999·사용자 1000~), `OTHER` 묶음, OCSF `device.type_id` 대응 | **초안.** 엔드포인트가 쓰지 않는다. 내장 사전은 이미 이 규칙을 따른다(`schema/dictionaries/device-type.json`) | 사용자 확인 후, 장비 유형 등록 화면을 만들 때 (A8) |
 
 대량 내보내기(Q6)의 전송 형식은 여기가 아니라 `spec/interfaces/query-engine.md` 미결정 Q4다.
 v0의 응답 본문 형식은 JSON 하나이고 CSV·Excel 변환은 범위 밖이다.
