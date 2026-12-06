@@ -99,6 +99,15 @@ public interface RecordBatch {
     /** 스트림 이름. {@code "received"} 또는 {@code "event"}. */
     String stream();
 
+    /**
+     * 스트림의 세대 ID(spec/journal/segment-format.md §8.1) — 소문자 16진수 32자. 멱등 키의 가운데 부분이다(§4).
+     * 런너는 언제나 채운다. 기본 구현(빈 문자열)은 이 메서드를 더하기 전의 구현이 컴파일되게 하려는 것일 뿐이다 —
+     * 저장소는 빈 값을 "세대 없음"(§4.7 이행 규칙)으로 다룬다.
+     */
+    default String generation() {
+        return "";
+    }
+
     /** 이 배치 첫 레코드의 Journal offset. */
     long firstOffset();
 
@@ -119,11 +128,11 @@ public interface RecordBatch {
  * 저장할 레코드 하나.
  *
  * <p>Journal 레코드(spec/journal/record.proto)에 **그 레코드의 offset을 붙인 것**이다.
- * offset은 멱등 키이므로 저장소가 함께 보관한다(§4).
+ * offset은 세대(RecordBatch.generation)와 함께 멱등 키이므로 저장소가 함께 보관한다(§4).
  */
 public interface StoredRecord {
 
-    /** 멱등 키의 뒷부분. 스트림 안에서 유일하다. */
+    /** 멱등 키의 뒷부분. 한 세대(Journal) 안에서 유일하다 — 세대가 다르면 같은 값이 다시 나온다(§4). */
     long offset();
 
     long eventTimeMicros();
@@ -305,7 +314,10 @@ type StoreWriter interface {
 // RecordBatch는 저장할 레코드 묶음이다. 런너가 재사용하므로 구현은 **Write가 돌아간 뒤
 // 이 구조체와 그 안의 슬라이스를 들고 있지 않는다**(복사해서 보관한다).
 type RecordBatch struct {
-	Stream            string
+	Stream string
+	// Generation은 스트림의 세대 ID다(segment-format.md §8.1) — 소문자 16진수 32자. 멱등 키의 가운데 부분(§4).
+	// 런너가 언제나 채운다. 빈 값은 "세대 없음"(§4.7 이행 규칙)이다.
+	Generation        string
 	FirstOffset       uint64
 	NextOffset        uint64
 	Records           []StoredRecord
@@ -448,12 +460,14 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
 
 | 규칙 | 내용 |
 |---|---|
-| 4.1 | 멱등 키는 **`(stream, record offset)`** 이다. 레코드 내용으로 해시를 만들지 않는다(같은 내용의 다른 로그가 있다) |
-| 4.2 | **저장소는 `(stream, offset)`을 레코드와 함께 보관한다.** 중복 제거와 재처리의 유일한 근거다 |
+| 4.1 | 멱등 키는 **`(stream, generation, record offset)`** 이다(C7). `generation`은 Journal 스트림의 세대 ID다(segment-format.md §8.1) — offset은 한 세대 안에서만 유일하고, Journal을 다시 만들면 0부터 다시 시작한다. **세대가 다르면 offset이 같아도 다른 레코드다.** 레코드 내용으로 해시를 만들지 않는다(같은 내용의 다른 로그가 있다) |
+| 4.2 | **저장소는 `(stream, generation, offset)`을 레코드와 함께 보관한다.** 중복 제거와 재처리의 유일한 근거다 |
 | 4.3 | 중복을 어떻게 거를지는 저장소가 정하고 `StoreWriterInfo.idempotent`로 신고한다. `true`면 런너가 커밋 주기를 길게 잡아도 되고, `false`면 짧게 잡아 중복 구간을 줄인다 |
 | 4.4 | `idempotent: false`인 저장소는 **중복이 생길 수 있다는 사실을 문서에 적고 중복 건수를 메트릭으로 낸다.** 조용히 두지 않는다 |
 | 4.5 | 재처리는 `consumers/store.offset`을 되돌려서 한다(`journal-cli`). `StoreWriter`에 "지우고 다시 넣기" API를 두지 않는다 |
 | 4.6 | 재처리 구간을 먼저 지우고 싶으면 `applyRetention`이 아니라 저장소의 운영 명령으로 한다. v0 인터페이스 범위 밖이다 |
+| 4.7 | **재시작 위치는 세대별로 구한다.** 저장소가 "이미 넣은 가장 큰 offset"·"이 범위에 이미 있는 offset"을 볼 때는 배치의 `generation`과 같은 행만 본다. 저장소 쪽 배치 중복 제거 표지(예: ClickHouse `insert_deduplication_token`)에도 세대를 넣는다. 다른 세대의 행이 offset을 가로막지 않는다 |
+| 4.8 | **이행 규칙(lead 결정 2026-12-07):** 이 변경 전에 저장된 행은 세대가 비어 있다. 저장소는 **빈 세대 행을 배치 세대의 행과 같이 "이미 넣음"으로 본다** — 지금 쓰는 Journal(이행 때 새 세대를 받는다)이 재시작 구간을 두 번 넣지 않게 한다. 대가: 이행 뒤 처음 만든 Journal부터 보호된다. 이행 전 Journal을 지우고 새로 만들면 빈 세대 행과 겹친 offset은 여전히 걸러진다(PoC라 운영 데이터가 없어 이 쪽을 골랐다). 빈 세대 행이 모두 보관 기간으로 지워지면 이 규칙은 저절로 할 일이 없어진다 |
 
 ---
 
@@ -512,13 +526,15 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
   - Java `FieldCursor` 목록 접근자(기본 구현은 예외) — S 흐름, C3 R3.
   - Go 필드 커서(§3.1): `FieldCursor` 타입, `StoredRecord.Cursor()`(기본 동작은 `Fields`를 훑는다), `Info.UsesFieldCursor`
     (기본값 false = 지금 동작), `StoredRecord`의 내보내지 않는 필드 — C6 후속. 기존 필드·메서드의 의미는 바뀌지 않는다.
+  - **C7 (2026-12-07):** `RecordBatch.generation`(Java 기본 구현 = 빈 문자열, Go `Generation` 필드), 멱등 키 `(stream, generation, offset)`(§4.1·4.2),
+    세대별 재시작 위치(§4.7), 이행 규칙(§4.8). 규칙을 **좁히는** 변경이다(더 많은 레코드를 서로 다르게 본다) — 빠지던 레코드가 저장된다.
 
 ## 9. 미결정
 
 | # | 항목 | 결정 시점 |
 |---|---|---|
 | W1 | 거절 레코드(`rejected`)를 어디에 격리할지. 파일인지 `event` 스트림인지 | F·G 착수 후. v0는 "경고 로그 + 메트릭"까지만 요구한다 |
-| W2 | `(stream, offset)`을 저장소에 **어떤 컬럼·필드로** 둘지 | F(ClickHouse DDL), G(Lucene 필드) 각자 |
+| W2 | `(stream, generation, offset)`을 저장소에 **어떤 컬럼·필드로** 둘지 | F(ClickHouse DDL), G(Lucene 필드) 각자. 세대 칸은 C7 구현 |
 | W3 | 재시도 상한과 백오프의 구체값, 설정 키 | F 흐름 (`data.store.*`) |
 | W4 | `event` 스트림의 저장 경로(clips_event 테이블) | 단계 2 |
 | W5 | 재처리 시 기존 구간을 지우는 운영 명령 | 단계 2 |
