@@ -36,6 +36,11 @@ final class LuceneIndex implements Closeable {
 
     /** 커밋 사용자 데이터의 키: 이 커밋까지 지속된 received 스트림의 다음 offset (W2). */
     static final String COMMIT_NEXT_OFFSET = "received.next_offset";
+    /**
+     * 커밋한 레코드의 Journal 세대 ID(segment-format.md §8.1, C7). {@link #COMMIT_NEXT_OFFSET}은 이 세대 안의 offset이다.
+     * 이 키가 생기기 전 색인은 값이 없다(빈 세대, store-writer.md §4.8).
+     */
+    static final String COMMIT_GENERATION = "received.generation";
 
     private static final System.Logger LOG = System.getLogger(LuceneIndex.class.getName());
 
@@ -54,6 +59,7 @@ final class LuceneIndex implements Closeable {
     private final AtomicLong refreshFailures = new AtomicLong();
     private final AtomicLong latencyFailures = new AtomicLong();
     private final long committedAtOpen;
+    private final String generationAtOpen;
 
     private LuceneIndex(Directory directory, IndexWriter writer, ConcurrentMergeScheduler merges,
             Duration refreshInterval) throws IOException {
@@ -61,6 +67,7 @@ final class LuceneIndex implements Closeable {
         this.writer = writer;
         this.merges = merges;
         this.committedAtOpen = readCommittedNextOffset(writer);
+        this.generationAtOpen = readCommittedGeneration(writer);
         this.searchers = new SearcherManager(writer, new SearcherFactory());
         this.refresher = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "lucene-refresh");
@@ -95,6 +102,24 @@ final class LuceneIndex implements Closeable {
         }
     }
 
+    private static String readCommittedGeneration(IndexWriter writer) {
+        Iterable<Map.Entry<String, String>> data = writer.getLiveCommitData();
+        if (data == null) {
+            return "";
+        }
+        for (Map.Entry<String, String> entry : data) {
+            if (COMMIT_GENERATION.equals(entry.getKey())) {
+                return entry.getValue();
+            }
+        }
+        return "";
+    }
+
+    /** 연 시점의 마지막 커밋의 세대. 처음이거나 세대를 적기 전 색인이면 빈 문자열. */
+    String committedGenerationAtOpen() {
+        return generationAtOpen;
+    }
+
     private static long readCommittedNextOffset(IndexWriter writer) {
         Iterable<Map.Entry<String, String>> data = writer.getLiveCommitData();
         if (data == null) {
@@ -127,9 +152,11 @@ final class LuceneIndex implements Closeable {
      * 지금까지 넣은 것을 지속시키고 지속 위치를 기록한다. 끝나면 새로 고쳐 바로 조회되게 한다.
      *
      * @param nextOffset 이 커밋까지 넣은 레코드의 다음 offset
+     * @param generation 그 레코드들의 Journal 세대 ID
      */
-    void commit(long nextOffset) throws IOException {
-        writer.setLiveCommitData(Map.of(COMMIT_NEXT_OFFSET, Long.toString(nextOffset)).entrySet());
+    void commit(long nextOffset, String generation) throws IOException {
+        writer.setLiveCommitData(Map.of(COMMIT_NEXT_OFFSET, Long.toString(nextOffset),
+                COMMIT_GENERATION, generation).entrySet());
         writer.commit();
         refresh();
     }

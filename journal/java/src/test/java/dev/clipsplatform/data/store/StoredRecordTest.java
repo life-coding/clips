@@ -282,7 +282,7 @@ class StoredRecordTest {
         byte[] field = concat(new byte[] {0x08, 0x05, 0x12, (byte) value.length}, value); // field_id=5, str
         byte[] record = concat(new byte[] {0x5a, (byte) field.length}, field); // fields(11)
         BatchBuffer buffer = new BatchBuffer();
-        buffer.reset(JournalNames.STREAM_RECEIVED, 0);
+        buffer.reset(JournalNames.STREAM_RECEIVED, "", 0);
         BatchRecord slot;
         try {
             slot = buffer.addBytes(record, 0);

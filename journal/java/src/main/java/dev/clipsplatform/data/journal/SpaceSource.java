@@ -92,6 +92,12 @@ interface SpaceSource {
         }
 
         private static long sizeOrZero(Path p) throws IOException {
+            // 세대 파일(32 B, §8.1)은 세지 않는다. 세그먼트보다 먼저 생기는 고정 크기 제어 파일이라, 세면 한도가 세그먼트 크기와
+            // 딱 맞는 설정에서 첫 세그먼트를 못 만든다(Go space.go와 같다).
+            Path name = p.getFileName();
+            if (name != null && Generation.FILE_NAME.equals(name.toString())) {
+                return 0;
+            }
             try {
                 return Files.isRegularFile(p) ? Files.size(p) : 0;
             } catch (NoSuchFileException e) {

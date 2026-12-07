@@ -78,6 +78,8 @@ public final class ConsumerRunner implements AutoCloseable {
     private final StoreWriter writer;
     private final StoreWriterInfo info;
     private final JournalReader reader;
+    /** 배치마다 넣을 스트림 세대 ID(소문자 16진수 32자). */
+    private final String generation;
     private final String stream;
     private final String consumer;
     private final int maxBatchRecords;
@@ -148,6 +150,14 @@ public final class ConsumerRunner implements AutoCloseable {
         this.consumer = readerConfig.consumer();
         this.maxBatchRecords = Math.min(config.maxBatchRecords(), writerInfo.maxBatchRecords());
         this.reader = new JournalReader(readerConfig);
+        // 세대를 모르는 채로 저장소에 넘기지 않는다(segment-format.md §8.1, store-writer.md §4). writer가 스트림을 연 뒤라면 늘 있다.
+        java.util.Optional<dev.clipsplatform.data.journal.Generation> gen = reader.generation();
+        if (gen.isEmpty()) {
+            reader.close();
+            throw new IOException("Journal 세대(generation) 파일이 없거나 깨졌다 — writer가 스트림을 연 뒤에 소비를 시작한다: "
+                    + readerConfig.stream());
+        }
+        this.generation = gen.get().toString();
         long start = reader.nextReadOffset();
         this.committed = start;
         this.durable = start;
@@ -289,7 +299,7 @@ public final class ConsumerRunner implements AutoCloseable {
      * 기다림이 필요할 때만 {@link Duration}을 만든다 — 레코드가 흐르는 동안에는 할당이 없다.
      */
     private void fillBatch() throws ConsumerRunnerException {
-        batch.reset(stream, reader.nextReadOffset());
+        batch.reset(stream, generation, reader.nextReadOffset());
         long deadline = System.nanoTime() + config.maxBatchWait().toNanos();
         long read = 0;
         long skipped = 0;

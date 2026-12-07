@@ -103,6 +103,15 @@ class GoWrittenSegmentCompatibilityTest {
     }
 
     @Test
+    @DisplayName("Go writer가 쓴 세대 파일을 같은 값으로 읽는다(segment-format.md §8.1, C7)")
+    void readsGenerationWrittenByGo() throws IOException {
+        try (JournalReader reader = new JournalReader(config("compat-gen"))) {
+            // 고정값은 Go fixture_test.go fixtureGeneration.
+            assertEquals("f0e1d2c3b4a5968778695a4b3c2d1e0f", reader.generation().orElseThrow().toString());
+        }
+    }
+
+    @Test
     @DisplayName("Go writer가 쓴 모든 레코드를 같은 값으로 복원한다")
     void restoresEveryRecordWrittenByGo() throws IOException {
         // 픽스처에 커밋된 store.offset(=10)이 시작 위치를 바꾸지 않게 다른 이름을 쓴다.

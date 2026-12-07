@@ -250,7 +250,7 @@ public final class SegmentFormat {
         return v & 0xFF;
     }
 
-    private static long magic8(String ascii) {
+    static long magic8(String ascii) {
         byte[] b = ascii.getBytes(java.nio.charset.StandardCharsets.US_ASCII);
         if (b.length != 8) {
             throw new IllegalArgumentException("magic은 8바이트여야 한다: " + ascii);
