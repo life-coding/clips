@@ -68,7 +68,9 @@ type App struct {
 	metricsSrv *http.Server
 
 	// store 소비자(Journal → ClickHouse). 설정에 data.store.clickhouse.url이 없으면 nil이다.
-	runner      *store.Runner
+	runner *store.Runner
+	// rawCleaner는 재처리가 성공한 줄의 원문 행(log_raw)을 지운다(H13). 저장을 띄우지 않았으면 nil.
+	rawCleaner  *clickhouse.RawCleaner
 	storeCancel context.CancelFunc
 	storeDone   chan error
 
@@ -275,6 +277,15 @@ func (a *App) wireMetrics() {
 					if c.ListenerID != "" {
 						r.ListenerID = metrics.Str(c.ListenerID)
 					}
+					if c.Detection.Format != "" {
+						conf := c.Detection.Confidence
+						r.Format, r.FormatConfidence, r.Signature = metrics.Str(c.Detection.Format), &conf,
+							metrics.Str(c.Detection.Signature)
+					}
+					r.SenderCount = metrics.U64(uint64(c.SenderCount))
+					for _, snd := range c.Senders {
+						r.Senders = append(r.Senders, metrics.CandidateSender{IP: snd.Addr.Unmap().String(), EventsTotal: snd.Count})
+					}
 					if q != nil {
 						sum := q.CandidateSummary(c.ID)
 						r.QuarantinedLines, r.QuarantinedBytes = metrics.U64(uint64(sum.Lines)), metrics.U64(uint64(sum.Bytes))
@@ -332,6 +343,8 @@ func (a *App) startStore() error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a.runner, a.storeCancel, a.storeDone = r, cancel, make(chan error, 1)
+	a.rawCleaner = clickhouse.NewRawCleaner(w, func() uint64 { return r.Metrics().CommittedNextOffset }, a.log)
+	a.goServe(func() error { a.rawCleaner.Run(ctx); return nil })
 	a.registry.Store.Enabled.Store(true)
 	go func() {
 		// 저장 소비자가 Stop 전에 멈추면 바로 남긴다 — 예전에는 Stop 때만 오류를 꺼내 봐서, 그사이 ClickHouse 저장이 조용히

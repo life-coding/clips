@@ -188,9 +188,33 @@ final class IngestTables implements AutoCloseable {
                     text(row, "log_type_id").filter(v -> v.length() <= 64).orElse(""),
                     text(row, "module_value").map(v -> v.length() <= 256 ? v : v.substring(0, 256)),
                     text(row, "listener_id").filter(v -> v.length() <= 64), count(row, "events_total").orElse(0L),
-                    first.get(), last.get(), count(row, "quarantined_lines"), count(row, "quarantined_bytes")));
+                    first.get(), last.get(), count(row, "quarantined_lines"), count(row, "quarantined_bytes"),
+                    text(row, "format").filter(FORMATS::contains), number(row, "format_confidence")
+                            .filter(v -> v >= 0 && v <= 1),
+                    text(row, "signature").map(v -> v.length() <= 256 ? v : v.substring(0, 256)), senders(row),
+                    count(row, "sender_count")));
         }
         return new Candidates(rows, count(table, "evicted_total").orElse(0L), time(table, "since"));
+    }
+
+    /** log-onboarding.yaml LogFormat. 모르는 값은 버린다(server는 unknown으로 본다). */
+    private static final java.util.Set<String> FORMATS = java.util.Set.of("csv", "leef", "cef", "kv", "json", "unknown");
+
+    /** CandidateCounter.senders(H13). IP 모양이 아닌 칸·16개 넘는 칸은 버린다. */
+    private static List<Sender> senders(JsonObject row) {
+        List<Sender> out = new ArrayList<>();
+        for (JsonObject sender : objects(row, "senders")) {
+            Optional<String> ip = text(sender, "ip").filter(v -> v.length() <= 45 && v.matches("^[0-9A-Fa-f:.]+$"));
+            if (ip.isPresent() && out.size() < 16) {
+                out.add(new Sender(ip.get(), count(sender, "events_total").orElse(0L)));
+            }
+        }
+        return out;
+    }
+
+    private static Optional<Double> number(JsonObject parent, String name) {
+        return parent.find(name).filter(dev.clipsplatform.data.query.json.JsonNumber.class::isInstance)
+                .map(v -> ((dev.clipsplatform.data.query.json.JsonNumber) v).doubleValue());
     }
 
     private static JsonObject object(JsonObject parent, String name) {
@@ -285,6 +309,16 @@ final class IngestTables implements AutoCloseable {
 
     record CandidateRow(String candidateId, long deviceId, String logTypeId, Optional<String> moduleValue,
             Optional<String> listenerId, long events, Instant firstSeen, Instant lastSeen,
-            Optional<Long> quarantinedLines, Optional<Long> quarantinedBytes) {
+            Optional<Long> quarantinedLines, Optional<Long> quarantinedBytes, Optional<String> format,
+            Optional<Double> formatConfidence, Optional<String> signature, List<Sender> senders,
+            Optional<Long> senderCount) {
+
+        CandidateRow {
+            senders = List.copyOf(senders);
+        }
+    }
+
+    /** 후보의 송신지 하나(ops-metrics.yaml CandidateSender, H13). */
+    record Sender(String ip, long events) {
     }
 }

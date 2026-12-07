@@ -21,6 +21,11 @@ record Caller(int tenantId, String actor, String requestId) {
     /** 인증 전의 주체 이름(감사에 남는다). */
     static final String DEVELOPMENT_ACTOR = "development";
 
+    /** server가 스스로 하는 일(실시간 원본 수집 등)의 주체. 온프레미스 기본 테넌트다(ADR-0002). */
+    static Caller system(String requestId) {
+        return new Caller(0, "system", requestId);
+    }
+
     static Caller of(RequestIdentity identity, ApiRequest request, String requestId) {
         return new Caller(identity.callerOf(request, requestId).tenantId(), DEVELOPMENT_ACTOR, requestId);
     }

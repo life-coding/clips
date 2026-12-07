@@ -31,6 +31,7 @@ final class ConfigApis implements AutoCloseable {
     private final DeviceTypeEndpoints deviceTypes;
     private final CandidateEndpoints candidates;
     private final LogTypeEndpoints logTypes;
+    private final UnmatchedStream unmatched;
     private final Supplier<Optional<CollectedSnapshot>> latest;
     /** 로그 유형 적용 결과 반영(settle) 주기 실행. 화면이 묻지 않아도 실패한 묶음을 되돌리게 한다. */
     private final ScheduledExecutorService settler = Executors.newSingleThreadScheduledExecutor(
@@ -41,9 +42,11 @@ final class ConfigApis implements AutoCloseable {
      * @param latest 1초 수집의 최신 스냅샷
      * @param history 장비별 마지막 수신 날짜(ClickHouse 일 요약). 없으면 날짜를 모른다
      * @param deviceStaleAfter 장비 "수신 중"과 "끊김"의 경계(device-registry.yaml stale_after_seconds)
+     * @param streamWriteTimeout SSE 쓰기 하나가 막혀도 되는 시간(실시간 원본 스트림)
      */
     ConfigApis(IngestConfig config, List<ScrapeTarget> targets, Supplier<Optional<CollectedSnapshot>> latest,
-            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, Clock clock) {
+            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, Clock clock,
+            Duration streamWriteTimeout) {
         this.config = config;
         this.latest = latest;
         this.tables = new IngestTables(targets, clock);
@@ -53,6 +56,7 @@ final class ConfigApis implements AutoCloseable {
         this.deviceTypes = new DeviceTypeEndpoints(config, audit);
         this.candidates = new CandidateEndpoints(config, tables, audit, clock);
         this.logTypes = new LogTypeEndpoints(config, audit, clock);
+        this.unmatched = new UnmatchedStream(candidates, audit, clock, streamWriteTimeout);
     }
 
     /** 적용 결과 반영 주기. ingest 지표 수집(1초)과 적용 보고보다 느려도 되고, 반영 목표(5초, IC-N8)와 같은 크기다. */
@@ -61,6 +65,7 @@ final class ConfigApis implements AutoCloseable {
     /** 표 수집을 시작한다. */
     void start() {
         tables.start();
+        unmatched.start();
         settler.scheduleWithFixedDelay(this::settleQuietly, SETTLE_INTERVAL.toMillis(), SETTLE_INTERVAL.toMillis(),
                 TimeUnit.MILLISECONDS);
     }
@@ -89,6 +94,10 @@ final class ConfigApis implements AutoCloseable {
         return config;
     }
 
+    UnmatchedStream unmatched() {
+        return unmatched;
+    }
+
     ListenerEndpoints listeners() {
         return listeners;
     }
@@ -100,7 +109,7 @@ final class ConfigApis implements AutoCloseable {
     /** 이 묶음의 경로인가(리스너 경로는 OpsApi가 따로 본다). */
     static boolean handles(String path) {
         return DeviceEndpoints.handles(path) || DeviceTypeEndpoints.handles(path)
-                || CandidateEndpoints.handles(path) || LogTypeEndpoints.handles(path)
+                || CandidateEndpoints.handles(path) || LogTypeEndpoints.handles(path) || UnmatchedStream.PATH.equals(path)
                 || CONFIG_REVISION_PATH.equals(path);
     }
 
@@ -137,6 +146,7 @@ final class ConfigApis implements AutoCloseable {
     @Override
     public void close() {
         settler.shutdownNow();
+        unmatched.close();
         candidates.close();
         testLogs.close();
         tables.close();

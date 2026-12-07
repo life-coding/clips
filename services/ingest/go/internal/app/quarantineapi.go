@@ -12,6 +12,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/life-coding/clips/services/ingest/go/internal/clickhouse"
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/quarantine"
 	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
@@ -276,9 +277,13 @@ func (a *App) reprocessBatch(ctx context.Context, entries []quarantine.Entry) ([
 	}
 	first, err := b.Result()
 	um := append([]int(nil), b.Unmatched()...)
+	end, wrote := b.AppendedEnd()
 	a.pipe.Release(b)
 	if err != nil {
 		return nil, errors.Join(err, errors.New("재처리 묶음 일부만 Journal에 들어갔다(줄 "+strconv.Itoa(first)+"부터)"))
+	}
+	if wrote {
+		a.cleanRawAfter(end, entries, um)
 	}
 	if eps := a.cfg.Ingest.ReprocessEPS; eps > 0 {
 		want := time.Duration(float64(len(entries)) / float64(eps) * float64(time.Second))
@@ -293,4 +298,26 @@ func (a *App) reprocessBatch(ctx context.Context, entries []quarantine.Entry) ([
 		}
 	}
 	return um, nil
+}
+
+// cleanRawAfter는 재처리가 성공한 줄(unmatched가 아닌 줄)의 원문 행을 지우도록 맡긴다. 저장 소비자가 end까지 커밋한 뒤에
+// 지운다(clickhouse.RawCleaner) — 재처리 레코드가 ClickHouse에 들어가기 전에 원문을 지우면 그 사이 줄이 검색에서 사라진다.
+func (a *App) cleanRawAfter(end uint64, entries []quarantine.Entry, unmatchedLines []int) {
+	if a.rawCleaner == nil || a.runner == nil {
+		return
+	}
+	skip := make(map[int]bool, len(unmatchedLines))
+	for _, i := range unmatchedLines {
+		skip[i] = true
+	}
+	lines := make([]clickhouse.RawLine, 0, len(entries)-len(unmatchedLines))
+	for i := range entries {
+		if skip[i] {
+			continue
+		}
+		e := &entries[i]
+		// 격리 파일 버퍼를 붙잡지 않게 원문을 복사한다(재처리는 가끔이라 비용을 감수한다).
+		lines = append(lines, clickhouse.RawLine{DeviceID: e.DeviceID, RecvUS: e.RecvUS, Raw: append([]byte(nil), e.Raw...)})
+	}
+	a.rawCleaner.Add(clickhouse.RawCleanup{Stream: a.runner.Metrics().Stream, After: end, Lines: lines})
 }

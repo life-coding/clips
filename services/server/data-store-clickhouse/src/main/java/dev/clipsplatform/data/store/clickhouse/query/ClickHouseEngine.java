@@ -37,6 +37,7 @@ import dev.clipsplatform.data.store.clickhouse.ddl.StoredColumn;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseException;
 import dev.clipsplatform.data.store.clickhouse.http.RowBinaryReader;
+import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.store.clickhouse.query.FieldLocator.Location;
 import dev.clipsplatform.data.store.clickhouse.writer.ClickHouseStoreSettings;
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
@@ -88,7 +89,7 @@ import java.util.UUID;
  *
  * <p>스레드 안전하다(상태가 불변이고 질의마다 새 객체를 쓴다).
  */
-public final class ClickHouseEngine implements QueryEngine {
+public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.Aware {
 
     /** 엔진 이름. {@code StoreWriterInfo.name}과 같다. */
     public static final String NAME = "clickhouse";
@@ -165,6 +166,12 @@ public final class ClickHouseEngine implements QueryEngine {
                 true,
                 true,
                 locator.unsupportedFieldUses());
+    }
+
+    /** 실행 중 등록한 사용자 로그 유형의 장비 칸을 검색에 쓴다(H13). */
+    @Override
+    public void useRuntimeFields(RuntimeFieldSource source) {
+        locator.useRuntime(source);
     }
 
     /**

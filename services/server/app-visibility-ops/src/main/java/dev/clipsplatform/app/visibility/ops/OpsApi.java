@@ -102,7 +102,8 @@ public final class OpsApi implements AutoCloseable {
         }
         AuditLog audit = AuditLog.logger(clock);
         this.configApis = wiring.map(w -> new ConfigApis(w.config(), settings.targets(), collector::latest,
-                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit, clock));
+                w.executor().map(executor -> new DeviceHistory(executor, clock)), w.deviceStaleAfter(), audit, clock,
+                settings.streamWriteTimeout()));
     }
 
     /** PipelineSnapshot에 server가 더하는 묶음(S5): 설정 리비전 요약과 DB 상태. */
@@ -163,6 +164,11 @@ public final class OpsApi implements AutoCloseable {
         return collector.collectOnce();
     }
 
+    /** 실시간 원본 스트림을 지금 한 번 모은다(테스트, 수동 모드는 주기 실행을 띄우지 않는다). */
+    void tickUnmatchedNow() {
+        configApis.ifPresent(apis -> apis.unmatched().tick());
+    }
+
     /** 지금 한 번 큰 표를 모은다(테스트). */
     void collectTablesNow() {
         configApis.ifPresent(apis -> apis.tables().collect(true));
@@ -196,6 +202,10 @@ public final class OpsApi implements AutoCloseable {
             stream(requestId, sink);
             return;
         }
+        if ("GET".equals(request.method()) && UnmatchedStream.PATH.equals(request.path())) {
+            unmatchedStream(request, requestId, sink);
+            return;
+        }
         ApiResponse response;
         try {
             response = route(request, requestId);
@@ -223,6 +233,31 @@ public final class OpsApi implements AutoCloseable {
         }
         Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
         // 중간 캐시·프록시가 스트림을 모아 두지 않게 한다.
+        headers.put("Cache-Control", "no-cache");
+        connection.get().run(sink, headers);
+    }
+
+    /** {@code GET /api/v1/ingest/unmatched/stream} (H13). */
+    private void unmatchedStream(ApiRequest request, String requestId, StreamSink sink) throws IOException {
+        Optional<String> candidate = request.queryParameter("candidate_id");
+        ApiResponse rejected = null;
+        if (configApis.isEmpty()) {
+            rejected = ConfigProblems.notConfigured(requestId);
+        } else if (candidate.filter(id -> !id.matches("^[0-9a-f]{32}$")).isPresent()) {
+            rejected = Parameters.badRequest(List.of("candidate_id"), requestId);
+        }
+        Optional<UnmatchedStream.Connection> connection = rejected == null
+                ? configApis.get().unmatched().open(candidate, Caller.of(identity, request, requestId))
+                : Optional.empty();
+        if (rejected == null && connection.isEmpty()) {
+            rejected = OpsProblems.problem(OpsProblems.SERVICE_UNAVAILABLE, "원본 스트림 연결이 상한("
+                    + UnmatchedStream.MAX_CLIENTS + "개)에 닿았거나 서버가 닫는 중이다", requestId);
+        }
+        if (rejected != null) {
+            sink.start(rejected.status(), rejected.contentType(), rejected.headers()).append(rejected.body());
+            return;
+        }
+        Map<String, String> headers = OpsProblems.requestIdHeader(requestId);
         headers.put("Cache-Control", "no-cache");
         connection.get().run(sink, headers);
     }

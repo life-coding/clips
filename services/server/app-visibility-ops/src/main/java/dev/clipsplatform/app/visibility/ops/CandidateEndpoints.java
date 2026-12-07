@@ -141,8 +141,8 @@ final class CandidateEndpoints implements AutoCloseable {
         List<Merged> all = merged(caller).stream()
                 // spec: status를 생략하면 ignored를 뺀 전부.
                 .filter(c -> status.map(c.status::equals).orElse(!"ignored".equals(c.status)))
-                // S5 후보는 형식을 감지하지 않는다(늘 unknown) — format 거르기는 그 값으로만 맞는다.
-                .filter(c -> format.map("unknown"::equals).orElse(true))
+                // H13: ingest가 후보의 첫 줄로 정한 형식(옛 ingest면 unknown)으로 거른다.
+                .filter(c -> format.map(c.format::equals).orElse(true))
                 .toList();
         int from = Math.min(offset.orElse(0), all.size());
         int to = Math.min(from + limit, all.size());
@@ -171,8 +171,7 @@ final class CandidateEndpoints implements AutoCloseable {
     /** ingest 여럿의 후보를 candidate_id로 합친다(건수 합, 처음은 가장 이른 것, 마지막·리스너는 가장 늦은 것). */
     private List<Merged> merged(Caller caller) {
         Map<String, CandidateLink> links = config.candidateLinks();
-        Map<String, StoredListener> listeners = new LinkedHashMap<>();
-        config.listeners().list().listeners().forEach(listener -> listeners.put(listener.id(), listener));
+        Map<String, StoredListener> listeners = listenersById();
         Map<String, Merged> byId = new LinkedHashMap<>();
         for (IngestTables.Tables table : tables.latest()) {
             for (IngestTables.CandidateRow row : table.candidates().map(IngestTables.Candidates::items)
@@ -213,6 +212,12 @@ final class CandidateEndpoints implements AutoCloseable {
         private Optional<StoredListener> listener = Optional.empty();
         private Optional<CandidateLink> link = Optional.empty();
         private String status = "new";
+        private String format = "unknown";
+        private double formatConfidence;
+        private String signature = "";
+        private long formatEvents = -1;
+        private final Map<String, Long> senders = new LinkedHashMap<>();
+        private long senderCount;
 
         Merged(String id) {
             this.id = id;
@@ -227,10 +232,29 @@ final class CandidateEndpoints implements AutoCloseable {
                 lastSeen = row.lastSeen();
                 listenerId = row.listenerId();
             }
+            // 형식·서명(H13): ingest마다 자기 첫 줄로 정한다. 가장 많이 받은 ingest의 것을 쓴다.
+            if (row.format().isPresent() && row.events() > formatEvents) {
+                formatEvents = row.events();
+                format = row.format().get();
+                formatConfidence = row.formatConfidence().orElse(0.0);
+                signature = row.signature().orElse("");
+            }
+            row.senders().forEach(s -> senders.merge(s.ip(), s.events(), Long::sum));
+            // spec: ingest들의 값을 더한다(같은 IP가 두 ingest에 있으면 두 번 센다 — 근사값).
+            senderCount = Math.addExact(senderCount, row.senderCount().orElse((long) row.senders().size()));
             // 후보 키(장비, 로그 유형, 모듈 칸 값)는 ID가 같으면 같다.
             deviceId = row.deviceId();
             logTypeId = row.logTypeId();
             moduleValue = row.moduleValue();
+        }
+
+        /** 많이 보낸 순 16개(spec Candidate.senders). */
+        private JsonArray topSenders() {
+            List<Json> out = new ArrayList<>();
+            senders.entrySet().stream()
+                    .sorted(Map.Entry.<String, Long>comparingByValue().reversed().thenComparing(Map.Entry.comparingByKey()))
+                    .limit(16).forEach(e -> out.add(Json.of(e.getKey())));
+            return new JsonArray(out);
         }
 
         JsonObject toJson() {
@@ -239,12 +263,12 @@ final class CandidateEndpoints implements AutoCloseable {
                     .put("id", id)
                     .put("status", status)
                     .put("listener", JsonObject.builder().put("protocol", on.protocol()).put("port", on.port()).build())
-                    // S5 후보는 ingest가 형식·서명·송신지를 세지 않는다(후보 키가 장비·로그 유형·모듈 값이다). 모른다고 적는다.
-                    .put("format", "unknown")
-                    .put("format_confidence", 0)
-                    .put("signature", moduleValue.orElse(""))
-                    .put("senders", new JsonArray(List.of()))
-                    .put("sender_count", 0)
+                    // H13: ingest 후보 카운터의 형식·서명·송신지(ops-metrics.yaml CandidateCounter). 옛 ingest는 내지 않는다.
+                    .put("format", format)
+                    .put("format_confidence", JsonNumber.of(formatConfidence))
+                    .put("signature", signature)
+                    .put("senders", topSenders())
+                    .put("sender_count", Math.max(senderCount, senders.size()))
                     .put("event_count", events)
                     .put("first_seen", firstSeen.toString())
                     .put("last_seen", lastSeen.toString())
@@ -303,6 +327,7 @@ final class CandidateEndpoints implements AutoCloseable {
             return Parameters.badRequest(problems, caller.requestId());
         }
         List<ScrapeTarget> ingests = tables.targets();
+        Map<String, StoredListener> listeners = listenersById();
         int index = Math.min(cursor.get().ingest(), ingests.size());
         List<Json> entries = new ArrayList<>();
         Optional<String> next = Optional.empty();
@@ -323,7 +348,7 @@ final class CandidateEndpoints implements AutoCloseable {
             if (paging) {
                 Optional<String> instance = instanceOf(ingests.get(i));
                 for (JsonObject entry : objects(page.get(), "entries")) {
-                    entry(entry, ingests.get(i).process(), instance).ifPresent(entries::add);
+                    entry(entry, ingests.get(i).process(), instance, listeners).ifPresent(entries::add);
                 }
                 Optional<String> ingestNext = page.get().find("page").filter(JsonObject.class::isInstance)
                         .flatMap(p -> ((JsonObject) p).find("next_cursor")).filter(JsonString.class::isInstance)
@@ -358,8 +383,12 @@ final class CandidateEndpoints implements AutoCloseable {
                 : Optional.empty();
     }
 
-    /** ingest의 QuarantineEntry를 명세 칸만 남겨 옮기고 process·instance를 채운다. 모양이 틀린 줄은 뺀다. */
-    private static Optional<Json> entry(JsonObject entry, String process, Optional<String> instance) {
+    /**
+     * ingest의 QuarantineEntry를 명세 칸만 남겨 옮기고 process·instance·listener(H13: listener_id의 프로토콜·포트, 모르면
+     * null)를 채운다. 모양이 틀린 줄은 뺀다.
+     */
+    private static Optional<JsonObject> entry(JsonObject entry, String process, Optional<String> instance,
+            Map<String, StoredListener> listeners) {
         Optional<Json> receivedAt = entry.find("received_at").filter(v -> MetricsShape.instant(v).isPresent());
         Optional<Json> deviceId = entry.find("device_id").filter(v -> v instanceof JsonNumber n && n.integral()
                 && n.longValue() >= 1);
@@ -373,8 +402,11 @@ final class CandidateEndpoints implements AutoCloseable {
         JsonObject.Builder out = JsonObject.builder().put("received_at", receivedAt.get())
                 .put("device_id", deviceId.get()).put("raw", raw.get()).put("raw_truncated", truncated.get())
                 .put("size_bytes", size.get());
-        entry.find("listener_id").filter(v -> v instanceof JsonString s && s.value().length() <= 64)
-                .ifPresent(v -> out.put("listener_id", v));
+        Optional<String> listenerId = entry.find("listener_id")
+                .filter(v -> v instanceof JsonString s && s.value().length() <= 64).map(v -> ((JsonString) v).value());
+        listenerId.ifPresent(v -> out.put("listener_id", v));
+        out.put("listener", listenerId.map(listeners::get).<Json>map(CandidateEndpoints::listenerRef)
+                .orElse(Json.ofNull()));
         entry.find("source_ip").filter(v -> v instanceof JsonString s && s.value().length() <= 45)
                 .ifPresent(v -> out.put("source_ip", v));
         out.put("process", process);
@@ -462,6 +494,59 @@ final class CandidateEndpoints implements AutoCloseable {
         cursor.ifPresent(c -> query.append("&cursor=").append(URLEncoder.encode(c, StandardCharsets.UTF_8)));
         HttpRequest request = BoundedHttp.get(internal(ingest, query.toString()), CALL_TIMEOUT, requestId);
         return call(request).filter(response -> response.statusCode() == 200).flatMap(response -> object(response));
+    }
+
+    private Map<String, StoredListener> listenersById() {
+        Map<String, StoredListener> out = new LinkedHashMap<>();
+        config.listeners().list().listeners().forEach(listener -> out.put(listener.id(), listener));
+        return out;
+    }
+
+    /** log-onboarding.yaml ListenerRef. */
+    static JsonObject listenerRef(StoredListener listener) {
+        return JsonObject.builder().put("protocol", listener.protocol()).put("port", listener.port()).build();
+    }
+
+    // --- 실시간 원본(H13, UnmatchedStream이 쓴다) ---------------------------------------------------------
+
+    /**
+     * {@code since} 뒤에 줄이 들어온 후보 ID(무시한 후보 제외), 최근 것부터 최대 {@code max}개. 후보 표(5초 수집)에서 고른다.
+     */
+    List<String> activeCandidates(Instant since, int max) {
+        List<String> out = new ArrayList<>();
+        for (Merged candidate : merged(Caller.system("unmatched-stream"))) {
+            if (out.size() >= max) {
+                break;
+            }
+            if (!"ignored".equals(candidate.status) && !candidate.lastSeen.isBefore(since)) {
+                out.add(candidate.id);
+            }
+        }
+        return out;
+    }
+
+    /**
+     * 후보 하나의 최근 격리 줄(ingest마다 최신 {@code limit}줄). QuarantineEntry 모양(listener 포함)이고 닿지 못한 ingest는
+     * 건너뛴다. 감사는 스트림을 열 때 한 번 남긴다(UnmatchedStream).
+     */
+    List<JsonObject> recentEntries(String candidate, int limit, String requestId) {
+        if (!CANDIDATE_ID.matcher(candidate).matches()) {
+            return List.of();
+        }
+        Map<String, StoredListener> listeners = listenersById();
+        List<JsonObject> out = new ArrayList<>();
+        for (ScrapeTarget ingest : tables.targets()) {
+            Optional<JsonObject> page = readQuarantine(ingest, candidate, limit, Optional.empty(), requestId);
+            Optional<String> instance = instanceOf(ingest);
+            page.ifPresent(p -> objects(p, "entries").forEach(entry -> entry(entry, ingest.process(), instance,
+                    listeners).ifPresent(out::add)));
+        }
+        return out;
+    }
+
+    /** 무시한 후보인가. */
+    boolean isIgnored(String candidate) {
+        return ignored.contains(candidate);
     }
 
     // --- 재처리 (IC-R18) ------------------------------------------------------------------------------------

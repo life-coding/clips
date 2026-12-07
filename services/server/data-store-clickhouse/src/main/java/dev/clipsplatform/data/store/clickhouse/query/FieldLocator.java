@@ -2,6 +2,9 @@ package dev.clipsplatform.data.store.clickhouse.query;
 
 import dev.clipsplatform.data.query.FieldUse;
 import dev.clipsplatform.data.query.FieldValueType;
+import dev.clipsplatform.data.query.fields.FieldType;
+import dev.clipsplatform.data.query.fields.RuntimeDeviceField;
+import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
@@ -21,6 +24,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicReference;
 
 /**
  * 질의의 필드 이름 → 테이블 안에서 값이 있는 자리(컬럼 또는 Map 항목). 스키마 생성물과 {@link StorageLayout}에서 만든다.
@@ -30,7 +34,10 @@ import java.util.TreeSet;
  * 섞이지 않는다(A5). 장비 고유 이름은 모듈마다 타입이 다를 수 있으므로 자리가 여럿일 수 있다(타입별 Map). 같은 Map에
  * 타입이 둘인 경우(string과 country)는 {@code module_id} 조건으로 가른다.
  *
- * <p>불변이고 스레드 안전하다.
+ * <p>실행 중 등록한 사용자 로그 유형(module_id 10억 이상)의 장비 칸은 {@link RuntimeFieldSource}에서 더한다(H13).
+ * 빌드 표에 없는 이름에만 쓴다 — 빌드 칸과 이름이 같으면 같은 Map 키라 빌드 자리가 그 값도 찾는다.
+ *
+ * <p>스레드 안전하다. 빌드 부분은 불변이고, 실행 중 부분은 공급원 버전마다 새로 만들어 통째로 바꾼다.
  */
 final class FieldLocator {
 
@@ -62,12 +69,22 @@ final class FieldLocator {
     private final Map<String, Map<String, List<Location>>> byTable = new LinkedHashMap<>();
     /** module_id → 장비 칸 질의 이름 → 값 타입(결과 행의 타입). */
     private final Map<Integer, Map<String, FieldValueType>> deviceTypes = new HashMap<>();
+    /** 테이블 이름 → 카테고리. 실행 중 칸을 테이블에 놓을 때 쓴다. */
+    private final Map<String, String> categoryByTable = new HashMap<>();
+    private volatile RuntimeFieldSource runtime = RuntimeFieldSource.NONE;
+    private final AtomicReference<RuntimeLayer> runtimeLayer = new AtomicReference<>();
+
+    /** 실행 중 칸 한 판: 테이블 → 이름 → 자리, 모듈 → 이름 → 타입. */
+    private record RuntimeLayer(long version, Map<String, Map<String, List<Location>>> byTable,
+            Map<Long, Map<String, FieldValueType>> deviceTypes) {
+    }
 
     FieldLocator(StorageLayout layout) {
         for (FieldMeta field : FieldIds.MODEL_FIELDS) {
             canonical.put(field.name(), field.name());
         }
         for (StorageLayout.Table table : layout.tables()) {
+            categoryByTable.put(table.name(), table.category());
             Map<String, List<Location>> locations = new TreeMap<>();
             for (StoredColumn column : table.columns()) {
                 switch (column.source()) {
@@ -145,13 +162,67 @@ final class FieldLocator {
         if (locations == null) {
             throw new IllegalArgumentException("모르는 테이블: " + table);
         }
-        return locations.getOrDefault(canonical(name), List.of());
+        List<Location> found = locations.get(canonical(name));
+        if (found != null) {
+            return found;
+        }
+        return runtime().byTable().getOrDefault(table, Map.of()).getOrDefault(name, List.of());
     }
 
     /** 장비 칸 값의 결과 타입. 모르면 빈 값. */
     Optional<FieldValueType> deviceType(int moduleId, String name) {
         Map<String, FieldValueType> types = deviceTypes.get(moduleId);
+        if (types == null) {
+            types = runtime().deviceTypes().get(Integer.toUnsignedLong(moduleId));
+        }
         return types == null ? Optional.empty() : Optional.ofNullable(types.get(name));
+    }
+
+    /** 실행 중 칸 공급원을 정한다(설정 저장소가 엔진보다 늦게 열린다). */
+    void useRuntime(RuntimeFieldSource source) {
+        runtime = source;
+        runtimeLayer.set(null);
+    }
+
+    private RuntimeLayer runtime() {
+        RuntimeFieldSource source = runtime;
+        long version = source.version();
+        RuntimeLayer known = runtimeLayer.get();
+        if (known != null && known.version() == version) {
+            return known;
+        }
+        Map<String, Map<String, List<Location>>> tables = new HashMap<>();
+        Map<Long, Map<String, FieldValueType>> types = new HashMap<>();
+        Map<String, String> tableByCategory = new HashMap<>();
+        categoryByTable.forEach((table, category) -> tableByCategory.put(category, table));
+        Map<String, Map<String, List<Integer>>> modulesByName = new HashMap<>();
+        for (RuntimeDeviceField field : source.deviceFields()) {
+            String table = tableByCategory.get(field.category());
+            // 사용자 칸은 ingest 변환기가 모두 문자열로 낸다(H11 BundleConverter). 다른 타입은 아직 자리를 정하지 않는다.
+            if (table == null || field.type() != FieldType.STRING || byTable.get(table).containsKey(field.name())
+                    || field.moduleId() > 0xFFFF_FFFFL) {
+                continue;
+            }
+            types.computeIfAbsent(field.moduleId(), k -> new HashMap<>()).put(field.name(), FieldValueType.STRING);
+            modulesByName.computeIfAbsent(table, k -> new HashMap<>())
+                    .computeIfAbsent(field.name(), k -> new ArrayList<>()).add((int) field.moduleId());
+        }
+        modulesByName.forEach((table, names) -> {
+            Map<String, List<Location>> locations = new HashMap<>();
+            names.forEach((name, modules) -> {
+                StringEquality rule = EqualityKeys.rule(name);
+                String keyMap = EqualityKeys.fold(rule, FieldValueType.STRING) == EqualityKeys.Fold.NONE
+                        ? null : DeviceMap.STR_KEY_COLUMN;
+                // 모듈 조건을 건다: 같은 Map 키를 빌드 모듈이 다른 뜻으로 쓰지 않게(이름이 빌드 표에 없으니 대개 빈 결과다).
+                locations.put(name, List.of(new Location(DeviceMap.STR.column(), name, FieldValueType.STRING, true,
+                        false, modules, rule, keyMap)));
+            });
+            tables.put(table, Collections.unmodifiableMap(locations));
+        });
+        RuntimeLayer built = new RuntimeLayer(version, Collections.unmodifiableMap(tables),
+                Collections.unmodifiableMap(types));
+        runtimeLayer.set(built);
+        return built;
     }
 
     /**

@@ -320,7 +320,7 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 				tok = parser.UnknownModuleToken()
 			}
 			key := unmatched.MakeKey(dev.TenantID, dev.ID, dev.LogTypeID, tok)
-			id := acc.unmatched.Observe(&key, listener, ln.recvTimeUS)
+			id := acc.unmatched.Observe(&key, listener, ln.recvTimeUS, ln.addr, raw)
 			if !qWanted {
 				qWanted = true
 				if p.opt.Quarantine != nil {
