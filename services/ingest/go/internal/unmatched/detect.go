@@ -133,7 +133,7 @@ func kvKeys(body []byte) []string {
 		}
 		ok := true
 		for _, c := range tok[:eq] {
-			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-') {
+			if !keyByte(c) {
 				ok = false
 				break
 			}
@@ -143,6 +143,11 @@ func kvKeys(body []byte) []string {
 		}
 	}
 	return keys
+}
+
+// keyByte는 kv 키 글자인가(글자·숫자·_.-).
+func keyByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '_' || c == '.' || c == '-'
 }
 
 func firstSorted(keys []string, n int) []string {
