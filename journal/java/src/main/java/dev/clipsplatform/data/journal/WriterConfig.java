@@ -114,6 +114,7 @@ public final class WriterConfig {
     private final List<String> requiredConsumers;
     private final System.Logger logger;
     private final Clock clock;
+    private final java.util.function.Supplier<byte[]> generationSource;
 
     private WriterConfig(Builder b) {
         this.root = b.root;
@@ -140,6 +141,7 @@ public final class WriterConfig {
                 b.requiredConsumers == null ? requiredConsumersFor(b.stream) : List.copyOf(b.requiredConsumers);
         this.logger = b.logger == null ? System.getLogger(JournalWriter.class.getName()) : b.logger;
         this.clock = b.clock == null ? Clock.systemUTC() : b.clock;
+        this.generationSource = b.generationSource;
     }
 
     private static Duration orDefault(Duration v, Duration fallback) {
@@ -411,6 +413,14 @@ public final class WriterConfig {
     }
 
     /**
+     * 새 세대 ID(segment-format.md §8.1) 16바이트를 주는 곳. {@code null}이면 {@link java.security.SecureRandom}. 시험 고정본처럼
+     * 바이트가 정해져야 하는 곳만 바꾼다 — 운영에서 바꾸면 세대가 겹쳐 멱등 키가 다시 부딪친다.
+     */
+    public java.util.function.Supplier<byte[]> generationSource() {
+        return generationSource;
+    }
+
+    /**
      * 블록이 담을 수 있는 가장 큰 압축 전 payload. 목표 블록 크기이거나, 목표보다 큰 레코드가 혼자 블록을
      * 차지하는 경우다 (§4.3: 레코드를 쪼개지 않는다).
      */
@@ -451,6 +461,7 @@ public final class WriterConfig {
         private List<String> requiredConsumers;
         private System.Logger logger;
         private Clock clock;
+        private java.util.function.Supplier<byte[]> generationSource;
 
         private Builder() {}
 
@@ -553,6 +564,12 @@ public final class WriterConfig {
 
         public Builder logger(System.Logger v) {
             logger = v;
+            return this;
+        }
+
+        /** 세대 ID 난수원(시험용). {@link WriterConfig#generationSource()}. */
+        public Builder generationSource(java.util.function.Supplier<byte[]> v) {
+            generationSource = v;
             return this;
         }
 

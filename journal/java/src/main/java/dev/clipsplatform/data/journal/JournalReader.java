@@ -935,4 +935,13 @@ public final class JournalReader implements AutoCloseable {
      * @param next 이 레코드 다음 payload 인덱스
      */
     private record RecordFrame(int bodyOffset, int bodyLength, boolean crcOk, int next) {}
+
+    /**
+     * 이 reader가 읽는 스트림의 세대 ID(segment-format.md §8.1)를 디스크에서 읽는다. 없거나 깨졌으면 빈 값이다 — 런너는
+     * 세대를 모르는 채로 저장소에 넘기지 않는다. 열 때 읽지 않는 이유: 세대 파일이 없는 옛 Journal도 reader로는 그대로 읽을 수
+     * 있어야 한다.
+     */
+    public java.util.Optional<Generation> generation() {
+        return Generation.read(layout);
+    }
 }

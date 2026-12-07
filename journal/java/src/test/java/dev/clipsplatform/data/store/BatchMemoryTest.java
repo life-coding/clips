@@ -105,7 +105,7 @@ class BatchMemoryTest {
     @Test
     void interleavedCursorsSeeTheirOwnRecord() throws Exception {
         BatchBuffer buffer = new BatchBuffer();
-        buffer.reset(JournalNames.STREAM_RECEIVED, 0);
+        buffer.reset(JournalNames.STREAM_RECEIVED, "", 0);
         byte[] other = new JournalRecordBuilder()
                 .moduleId(7)
                 .addString(9, "other")
@@ -142,7 +142,7 @@ class BatchMemoryTest {
     @Test
     void dropLastReusesTheSlot() throws Exception {
         BatchBuffer buffer = new BatchBuffer();
-        buffer.reset(JournalNames.STREAM_RECEIVED, 10);
+        buffer.reset(JournalNames.STREAM_RECEIVED, "", 10);
         byte[] skipped = new JournalRecordBuilder().flags(ConsumerRunner.FLAG_SKIP_STORE).addInt64(12, 1).toByteArray();
         buffer.addBytes(skipped, 10);
         buffer.dropLast();
@@ -160,7 +160,7 @@ class BatchMemoryTest {
 
     /** 런너의 fillBatch와 같은 조건으로 배치를 채운다. */
     private static int fill(BatchBuffer buffer, int round) throws JournalFormatException {
-        buffer.reset(JournalNames.STREAM_RECEIVED, (long) round * MAX_RECORDS);
+        buffer.reset(JournalNames.STREAM_RECEIVED, "", (long) round * MAX_RECORDS);
         long offset = (long) round * MAX_RECORDS;
         while (buffer.recordCount() < MAX_RECORDS && buffer.byteCount() < MAX_BYTES) {
             buffer.passed(offset, 0);

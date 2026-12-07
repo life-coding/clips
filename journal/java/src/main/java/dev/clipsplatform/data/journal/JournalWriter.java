@@ -129,6 +129,14 @@ public final class JournalWriter implements AutoCloseable {
     private final FileLock fileLock;
     private Thread background;
 
+    /** 이 스트림의 세대 ID(§8.1). 열 때 정하고 바꾸지 않는다. */
+    private Generation generation;
+
+    /** 이 writer가 쓰는 스트림의 세대 ID(segment-format.md §8.1). */
+    public Generation generation() {
+        return generation;
+    }
+
     private JournalWriter(WriterConfig cfg, FileChannel lockChannel, FileLock fileLock) {
         this.cfg = cfg;
         this.layout = cfg.layout();
@@ -249,6 +257,9 @@ public final class JournalWriter implements AutoCloseable {
         SegmentScanner scanner = new SegmentScanner(new SegmentScanner.Options(cfg.maxRecordBytes(), true, false));
         SegmentScanner.StreamRecovery recovery = scanner.recoverStream(layout, this::warn);
         nextOffset = recovery.nextOffset;
+        // 세대는 세그먼트를 쓰기 전에 정한다(segment-format.md §8.1). 저장소가 멱등 키 (stream, generation, offset)로 이 Journal의
+        // 레코드를 옛 Journal의 같은 offset과 가른다(C7).
+        generation = Generation.ensure(layout, !recovery.segments.isEmpty(), cfg.generationSource(), this::warn);
 
         if (recovery.active != null) {
             // 쓰다 말고 죽은(또는 close한) 세그먼트다. 논리적 끝부터 이어 쓴다.

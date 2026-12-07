@@ -80,6 +80,7 @@ final class BatchBuffer implements RecordBatch {
     private final RecordList recordList = new RecordList();
 
     private String stream = "";
+    private String generation = "";
     private long firstOffset;
     private long nextOffset;
     private int schemaVersionHint;
@@ -122,6 +123,11 @@ final class BatchBuffer implements RecordBatch {
     }
 
     @Override
+    public String generation() {
+        return generation;
+    }
+
+    @Override
     public long firstOffset() {
         return firstOffset;
     }
@@ -150,7 +156,8 @@ final class BatchBuffer implements RecordBatch {
     // --- 런너가 쓰는 쓰기 경로 -----------------------------------------------------
 
     /** 새 배치를 시작한다. {@code first}는 지금 reader가 다음에 읽을 위치다. */
-    void reset(String streamName, long first) {
+    void reset(String streamName, String generationId, long first) {
+        this.generation = generationId;
         // 커서가 앞 배치의 긴 문자열 때문에 키운 버퍼를 놓는다. 슬롯마다 가장 긴 값만큼 버퍼를 계속 들고
         // 있으면 슬롯 수 × 가장 긴 문자열만큼 힙이 붙잡힌다.
         for (int i = 0; i < touchedSize; i++) {

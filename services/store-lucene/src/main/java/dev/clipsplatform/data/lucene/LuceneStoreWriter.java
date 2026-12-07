@@ -54,8 +54,15 @@ public final class LuceneStoreWriter implements StoreWriter {
     private final DocumentBuilder builder;
     private final Duration retention;
 
-    /** 이 값보다 앞의 offset은 이미 색인 버퍼나 커밋에 있다. */
+    private static final System.Logger LOG = System.getLogger(LuceneStoreWriter.class.getName());
+
+    /** 이 값보다 앞의 offset은 이미 색인 버퍼나 커밋에 있다. {@link #generation} 세대 안의 offset이다. */
     private long acceptedNext;
+    /**
+     * acceptedNext·durableNext가 가리키는 Journal 세대(segment-format.md §8.1, C7). 빈 문자열은 세대를 적기 전 색인이다
+     * (store-writer.md §4.8: 빈 세대는 "이미 넣음"으로 본다).
+     */
+    private String generation;
     /** 이 값보다 앞은 커밋되었다. */
     private long durableNext;
     /** 이번 실행에서 런너가 넘겨준 가장 뒤의 다음 offset. 지속 위치를 이보다 크게 알리지 않는다. */
@@ -79,6 +86,7 @@ public final class LuceneStoreWriter implements StoreWriter {
         this.retention = retention;
         this.durableNext = index.committedNextOffsetAtOpen();
         this.acceptedNext = durableNext;
+        this.generation = index.committedGenerationAtOpen();
     }
 
     /**
@@ -95,6 +103,7 @@ public final class LuceneStoreWriter implements StoreWriter {
         if (!STREAM.equals(batch.stream())) {
             throw new StoreWriteException("다루지 않는 스트림이다: " + batch.stream(), null);
         }
+        adoptGeneration(batch.generation());
         List<RejectedRecord> rejected = new ArrayList<>();
         int written = 0;
         for (StoredRecord record : batch.records()) {
@@ -115,6 +124,29 @@ public final class LuceneStoreWriter implements StoreWriter {
         recordsRejected.addAndGet(rejected.size());
         WriteStatus status = rejected.isEmpty() ? WriteStatus.OK : WriteStatus.PARTIAL;
         return new WriteResult(status, reportableDurable(), written, rejected, 0L);
+    }
+
+    /**
+     * 배치의 세대가 색인이 아는 세대와 다르면 거르기 상한을 그 세대 기준으로 바꾼다(store-writer.md §4.7·§4.8, C7).
+     *
+     * <ul>
+     *   <li>색인이 세대를 모른다(이 변경 전 색인): 빈 세대는 "이미 넣음"이다 — 상한을 그대로 두고 세대만 받아들인다.
+     *       지금 쓰는 Journal이 재시작 구간을 두 번 넣지 않는다.
+     *   <li>다른 세대다(Journal을 다시 만들었다): 상한을 0부터 다시 센다. 새 Journal의 offset은 0부터 다시 시작하므로 옛 상한을
+     *       쓰면 옛 상한까지의 <b>새 레코드가 전부 조용히 버려진다</b>(C7의 문제).
+     * </ul>
+     */
+    private void adoptGeneration(String batchGeneration) {
+        if (batchGeneration.isEmpty() || batchGeneration.equals(generation)) {
+            return;
+        }
+        if (!generation.isEmpty()) {
+            LOG.log(System.Logger.Level.WARNING, () -> "Journal 세대가 바뀌었다(Journal을 다시 만들었다). 거르기 상한을 0부터 다시 센다: "
+                    + generation + " → " + batchGeneration + ", 옛 상한 " + acceptedNext);
+            acceptedNext = 0;
+            durableNext = 0;
+        }
+        generation = batchGeneration;
     }
 
     /** 레코드 하나를 넣는다. 영구히 넣을 수 없으면 거절 목록에 담고 false. */
@@ -144,7 +176,7 @@ public final class LuceneStoreWriter implements StoreWriter {
     public WriteResult flush() throws StoreWriteException {
         if (acceptedNext > durableNext || index.hasUncommittedChanges()) {
             try {
-                index.commit(acceptedNext);
+                index.commit(acceptedNext, generation);
             } catch (IOException e) {
                 throw new StoreWriteException("Lucene 커밋 실패", e);
             }

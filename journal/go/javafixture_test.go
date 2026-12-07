@@ -54,6 +54,11 @@ func TestJavaWrittenFixture(t *testing.T) {
 	}
 	cfg := javaFixtureConfig(root)
 
+	// 세대 파일(segment-format.md §8.1)을 Java writer가 같은 바이트로 썼다(C7b). 고정값은 Java JavaWrittenFixtureTest.
+	if g, gerr := ReadGeneration(cfg); gerr != nil || g.String() != "0f1e2d3c4b5a69788796a5b4c3d2e1f0" {
+		t.Fatalf("Java가 쓴 세대 %s %v", g, gerr)
+	}
+
 	// journal-cli verify와 같은 검사: 블록 CRC, 레코드 CRC, 프레이밍, record_count.
 	report, err := Verify(cfg)
 	if err != nil {
