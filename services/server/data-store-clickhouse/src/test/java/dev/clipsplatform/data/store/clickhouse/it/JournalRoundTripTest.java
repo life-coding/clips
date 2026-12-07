@@ -121,6 +121,64 @@ class JournalRoundTripTest {
                 normalize(engine.aggregate(daily, ctx).rows().toString()));
     }
 
+    /**
+     * 재현(C7): Java Journal → 런너 → ClickHouse로 넣은 뒤 Journal 디렉터리를 지우고 새로 만들어 같은 DB로 다시 넣으면, 새 Journal의
+     * offset이 0부터 다시 시작해 옛 행과 겹쳐도 <b>새 레코드가 모두 저장된다</b>. 세대 ID가 없을 때는 옛 행과 겹친 새 레코드가
+     * "이미 넣음"으로 조용히 버려졌다.
+     */
+    @Test
+    void newJournalSameDatabaseStoresEverything() throws Exception {
+        List<TestRecords.Rec> records = TestRecords.generate(300, 777L);
+        String first = consumeFreshJournal(temp.resolve("first"), records);
+        String second = consumeFreshJournal(temp.resolve("second"), records); // Journal을 지우고 다시 만들었다
+        assertTrue(!first.equals(second) && first.length() == 32, first + " / " + second);
+        long total = 0;
+        long distinct = 0;
+        for (StorageLayout.Table table : StorageLayout.load().tables()) {
+            total += Long.parseLong(connection.execute("SELECT count() FROM `" + table.name() + "`").strip());
+            distinct += Long.parseLong(connection.execute("SELECT uniqExact(journal_generation, journal_offset) FROM `"
+                    + table.name() + "`").strip());
+        }
+        assertEquals(600, total, "두 Journal의 레코드가 모두 있어야 한다");
+        assertEquals(600, distinct);
+    }
+
+    /** 새 Journal 디렉터리에 레코드를 쓰고 런너로 끝까지 넣는다. 그 Journal의 세대를 돌려준다. */
+    private String consumeFreshJournal(Path root, List<TestRecords.Rec> records) throws Exception {
+        WriterConfig config = WriterConfig.builder(root.resolve("primary"), JournalNames.STREAM_RECEIVED)
+                .mode(WriterConfig.Mode.DURABLE).build();
+        String generation;
+        writeJournal(config, records);
+        try (JournalWriter w = JournalWriter.open(config)) {
+            generation = w.generation().toString();
+        }
+        ReaderConfig reader = new ReaderConfig(config.root(), config.spillRoot(), config.stream(),
+                JournalNames.CONSUMER_STORE, ReaderConfig.StartPosition.EARLIEST, Duration.ofMillis(5),
+                config.maxRecordBytes());
+        ClickHouseStoreWriter writer = new ClickHouseStoreWriter(connection,
+                ClickHouseStoreSettings.from(ClickHouseIt.properties()), StorageLayout.load(), Clock.systemUTC());
+        ConsumerRunner runner = new ConsumerRunner(reader, writer, ConsumerRunnerConfig.builder()
+                .maxBatchRecords(100).maxBatchWait(Duration.ofMillis(50)).flushInterval(Duration.ofMillis(10))
+                .commitInterval(Duration.ofMillis(10)).build());
+        Thread thread = new Thread(() -> {
+            try {
+                runner.run();
+            } catch (Exception e) {
+                throw new IllegalStateException(e);
+            }
+        });
+        thread.start();
+        long deadline = System.nanoTime() + Duration.ofSeconds(60).toNanos();
+        while (runner.metrics().committedNextOffset() < records.size() && System.nanoTime() < deadline) {
+            Thread.sleep(20);
+        }
+        runner.requestStop();
+        thread.join(10_000);
+        assertEquals(records.size(), runner.metrics().committedNextOffset(), () -> runner.metrics().toString());
+        assertEquals(records.size(), writer.metrics().rowsWritten(), "새 Journal의 레코드가 걸러졌다");
+        return generation;
+    }
+
     private static void writeJournal(WriterConfig config, List<TestRecords.Rec> records) throws Exception {
         JournalRecordBuilder b = new JournalRecordBuilder();
         try (JournalWriter journal = JournalWriter.open(config)) {

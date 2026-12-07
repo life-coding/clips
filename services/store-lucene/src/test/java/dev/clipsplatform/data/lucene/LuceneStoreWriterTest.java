@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.store.FieldType;
+import dev.clipsplatform.data.store.StoredRecord;
 import dev.clipsplatform.data.store.WriteResult;
 import dev.clipsplatform.data.store.WriteStatus;
 import java.io.IOException;
@@ -172,6 +173,77 @@ class LuceneStoreWriterTest {
                 index.release(searcher);
             }
             assertEquals(0, writer.applyRetention(Instant.parse("2026-12-01T00:00:00Z")).deletedRecords());
+        }
+    }
+
+    /** 세대를 붙인 배치. */
+    private record GenBatch(String generation, List<StoredRecord> records) implements dev.clipsplatform.data.store.RecordBatch {
+        @Override
+        public String stream() {
+            return LuceneStoreWriter.STREAM;
+        }
+
+        @Override
+        public long firstOffset() {
+            return records.get(0).offset();
+        }
+
+        @Override
+        public long nextOffset() {
+            return records.get(records.size() - 1).offset() + 1;
+        }
+
+        @Override
+        public int schemaVersionHint() {
+            return 1;
+        }
+    }
+
+    private List<StoredRecord> genRecords(int from, int count) {
+        List<StoredRecord> out = new java.util.ArrayList<>();
+        for (int i = 0; i < count; i++) {
+            out.add(TestRecord.builder(catalog, from + i, 0, 1, "2026-11-29T00:00:00Z").build());
+        }
+        return out;
+    }
+
+    @Test
+    @DisplayName("Journal을 다시 만들어(새 세대) offset이 0부터 다시 와도 모두 넣는다. 같은 세대 재전송·세대 없는 옛 색인은 거른다(C7)")
+    void newGenerationIsNotHiddenByOldHighWaterMark() throws Exception {
+        long count;
+        // 1. 세대를 적기 전 색인(빈 세대)으로 offset 0..9를 넣는다.
+        try (LuceneIndex index = LuceneIndex.open(dir, LuceneFixture.NO_PERIODIC_REFRESH)) {
+            LuceneStoreWriter writer = new LuceneStoreWriter(index, catalog, Duration.ofDays(36_500));
+            writer.write(new GenBatch("", genRecords(0, 10)));
+            writer.flush();
+        }
+        // 2. 이행: 세대 A(지금 쓰는 Journal이 이행 때 받은 세대)가 재시작 구간 5..12를 다시 준다 — 빈 세대 행이 "이미 넣음"이라
+        //    5..9는 걸러지고 10..12만 들어간다(store-writer.md §4.8).
+        try (LuceneIndex index = LuceneIndex.open(dir, LuceneFixture.NO_PERIODIC_REFRESH)) {
+            LuceneStoreWriter writer = new LuceneStoreWriter(index, catalog, Duration.ofDays(36_500));
+            writer.write(new GenBatch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", genRecords(5, 8)));
+            writer.flush();
+            // 같은 세대 재전송: 걸러진다.
+            writer.write(new GenBatch("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", genRecords(0, 13)));
+            writer.flush();
+        }
+        // 3. Journal을 지우고 다시 만들었다(세대 B): offset 0부터 다시 온 6건이 모두 들어간다. 재기동 뒤에도 세대가 커밋에 남는다.
+        try (LuceneIndex index = LuceneIndex.open(dir, LuceneFixture.NO_PERIODIC_REFRESH)) {
+            assertEquals("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", index.committedGenerationAtOpen());
+            LuceneStoreWriter writer = new LuceneStoreWriter(index, catalog, Duration.ofDays(36_500));
+            writer.write(new GenBatch("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", genRecords(0, 6)));
+            writer.flush();
+            IndexSearcher searcher = index.acquire();
+            try {
+                count = searcher.count(MatchAllDocsQuery.INSTANCE);
+            } finally {
+                index.release(searcher);
+            }
+        }
+        assertEquals(10 + 3 + 6, count, "빈 세대 10 + 세대 A 새 3 + 세대 B 6");
+        try (LuceneIndex index = LuceneIndex.open(dir, LuceneFixture.NO_PERIODIC_REFRESH)) {
+            assertEquals("bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb", index.committedGenerationAtOpen());
+            assertEquals(6, index.committedNextOffsetAtOpen());
         }
     }
 

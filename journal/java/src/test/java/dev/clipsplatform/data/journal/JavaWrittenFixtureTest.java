@@ -44,6 +44,11 @@ import org.junit.jupiter.api.io.TempDir;
  */
 class JavaWrittenFixtureTest {
 
+    /** 고정본의 세대 ID. 텍스트 표기 0f1e2d3c4b5a69788796a5b4c3d2e1f0. */
+    static final byte[] FIXTURE_GENERATION = {0x0f, 0x1e, 0x2d, 0x3c, 0x4b, 0x5a, 0x69, 0x78, (byte) 0x87, (byte) 0x96,
+        (byte) 0xa5, (byte) 0xb4, (byte) 0xc3, (byte) 0xd2, (byte) 0xe1, (byte) 0xf0};
+
+
     static final String FIXTURE_DIR = "java-written-v1";
     static final int RECORD_COUNT = 120;
 
@@ -53,7 +58,8 @@ class JavaWrittenFixtureTest {
     static void writeFixtureInto(Path root) throws IOException {
         Clock fixed = Clock.fixed(
                 Instant.ofEpochSecond(WriterTestSupport.CLOCK_US / 1_000_000L), ZoneOffset.UTC);
-        WriterConfig cfg = WriterTestSupport.smallConfig(root).clock(fixed).build();
+        // 세대 ID도 고정한다(segment-format.md §8.1) — 고정본 바이트가 늘 같아야 한다. Go 쪽 시험이 이 값을 읽는다.
+        WriterConfig cfg = WriterTestSupport.smallConfig(root).clock(fixed).generationSource(() -> FIXTURE_GENERATION.clone()).build();
         JournalRecordBuilder b = new JournalRecordBuilder();
         try (JournalWriter w = JournalWriter.open(cfg)) {
             for (int i = 0; i < RECORD_COUNT; i++) {
