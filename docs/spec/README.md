@@ -72,5 +72,6 @@
 | 3 | Journal (레코드, 세그먼트, 보관·복구) | `journal.md` (예정) | `JN` | – |
 | 4 | 저장 (ClickHouse 적재, 보관 기간, 원본 아카이브) | `store.md` (예정) | `ST` | – |
 | 5 | 검색·통계 | `search-stats.md` (예정) | `SS` | – |
+| 6 | 보안 콘텐츠 (Dashboard·Monitor·Analysis·Report 위젯, 데이터 공백) | [security-content.md](security-content.md) | `SC` | **초안** (2026-12-07) |
 
 순서는 데이터가 흐르는 방향(받기 → 해석 → 기록 → 저장 → 찾기)이다. 앞 문서에서 "다음 문서로 넘긴다"고 적은 것은 뒤 문서가 받는다.
