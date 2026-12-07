@@ -63,13 +63,16 @@ func slowSyncEnv(t *testing.T) *testEnv {
 	return env
 }
 
-// TestSlowSyncDoesNotStallAppend: sync 하나가 200ms씩 걸려도 append 한 번은 그만큼 기다리지 않는다.
+// TestSlowSyncDoesNotStallAppend: sync 하나가 오래(300ms) 걸려도 append 한 번은 그만큼 기다리지 않는다.
 //
 // 고치기 전에는 commit이 writer 잠금을 잡은 채 sync(세그먼트·색인·head·디렉터리, 네 번)를 기다려
 // append 한 번이 sync 지연의 몇 배까지 멈췄다. 지금은 sync를 잠금 밖에서 하므로 append는 블록
 // 압축·쓰기만 기다린다.
 func TestSlowSyncDoesNotStallAppend(t *testing.T) {
-	const syncDelay = 200 * time.Millisecond
+	// sync 한 번을 길게(300ms) 둔다. append가 sync를 기다리면 지연이 이 값에 가깝고, 기다리지 않으면 블록 압축·쓰기(몇 ms)다.
+	// 두 경우를 가르는 선을 sync 지연의 90%에 둔다 — -race·부하 걸린 CI의 스케줄 흔들림(관측: 한 번 164ms, C7b)이 섞여도
+	// 기다림과 헷갈리지 않게 간격을 넓혔다(전에는 200ms 주입에 선 100ms, 최댓값 한 번만 봤다).
+	const syncDelay = 300 * time.Millisecond
 	var syncs atomic.Int64
 	setSyncHook(t, func(string) {
 		syncs.Add(1)
@@ -86,26 +89,32 @@ func TestSlowSyncDoesNotStallAppend(t *testing.T) {
 	// 양이다 — 이 테스트는 "sync가 append를 직접 막는가"만 본다. 상한은 TestUnsyncedBytesAreBounded.
 	syncsBefore := syncs.Load()
 	var maxLat time.Duration
-	deadline := time.Now().Add(1500 * time.Millisecond)
+	slow := 0 // sync를 기다린 것으로 볼 만큼 느린 append 수
+	deadline := time.Now().Add(2500 * time.Millisecond)
 	for time.Now().Before(deadline) {
 		for i := 0; i < 20; i++ {
 			start := time.Now()
 			if _, err := w.AppendRaw(recBytes, baseEventTimeUS); err != nil {
 				t.Fatalf("AppendRaw: %v", err)
 			}
-			maxLat = max(maxLat, time.Since(start))
+			lat := time.Since(start)
+			maxLat = max(maxLat, lat)
+			if lat >= syncDelay*9/10 {
+				slow++
+			}
 		}
 		time.Sleep(5 * time.Millisecond)
 	}
-	if n := syncs.Load() - syncsBefore; n < 4 {
+	n := syncs.Load() - syncsBefore
+	if n < 4 {
 		t.Fatalf("측정 중 sync가 %d번뿐이다. group commit이 돌지 않아 시험이 의미 없다", n)
 	}
-	// 상한은 sync 한 번(200ms)의 절반이다. 잠금 안에서 sync를 기다리면 넘는다. CI가 느려도
-	// 블록 하나 압축·쓰기는 몇 ms라 여유가 크다.
-	if maxLat >= syncDelay/2 {
-		t.Errorf("append 최대 지연 %v. sync(%v)를 append가 직접 기다렸다", maxLat, syncDelay)
+	// append가 잠금 안에서 sync를 기다린다면 sync마다(여기서는 4번 이상) 느린 append가 나온다. 스케줄 흔들림 한 번은
+	// 기다림이 아니다 — 두 번 이상이면 실패다.
+	if slow >= 2 {
+		t.Errorf("sync(%v)를 기다린 것으로 보이는 append가 %d번(sync %d번), 최대 지연 %v", syncDelay, slow, n, maxLat)
 	}
-	t.Logf("sync %v 주입: append 최대 지연 %v", syncDelay, maxLat)
+	t.Logf("sync %v 주입(%d번): append 최대 지연 %v, %v 이상 %d번", syncDelay, n, maxLat, syncDelay*9/10, slow)
 }
 
 // TestCommitStillWaitsForSync: 내구성 계약은 그대로다 — Commit은 sync가 끝난 뒤에 돌아오고,
