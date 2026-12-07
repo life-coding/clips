@@ -13,10 +13,22 @@ package unmatched
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"net/netip"
+	"sort"
 	"strconv"
 	"sync"
 	"time"
 )
+
+// MaxSenders는 후보 하나가 기억하는 송신지 수다(CandidateCounter.sender_count). 넘으면 그 뒤 새 송신지는 세지 않는다 —
+// 출발지를 바꿔 가며 보내도 메모리가 늘지 않는다.
+const MaxSenders = 1024
+
+// TopSenders는 내놓는 송신지 수다(CandidateCounter.senders maxItems).
+const TopSenders = 16
+
+// sampleBytes는 형식 감지용으로 배치마다 붙잡는 원본 앞부분이다(새 후보에만 쓴다).
+const sampleBytes = maxDetectBytes
 
 // DefaultCapacity는 후보 수 상한의 기본값이다(IC-N3).
 const DefaultCapacity = 1000
@@ -104,6 +116,17 @@ type Candidate struct {
 	Count       uint64
 	FirstSeen   time.Time
 	LastSeen    time.Time
+	// Detection은 표에 처음 들어올 때 첫 줄로 정한 형식·서명이다(H13). 원본을 못 받았으면 Format이 빈 문자열이다.
+	Detection Detection
+	// Senders는 많이 보낸 순 TopSenders개, SenderCount는 기억한 송신지 수(상한 MaxSenders)다.
+	Senders     []Sender
+	SenderCount int
+}
+
+// Sender는 송신지 하나와 건수다.
+type Sender struct {
+	Addr  netip.Addr
+	Count uint64
 }
 
 type entry struct {
@@ -113,6 +136,8 @@ type entry struct {
 	count       uint64
 	first, last int64 // 마이크로초
 	prev, next  int   // LRU 고리(-1 없음)
+	detection   Detection
+	senders     map[netip.Addr]uint64
 }
 
 // Table은 프로세스 전체의 후보 표다. 여러 파싱 일꾼이 Local을 Flush해 더한다.
@@ -154,6 +179,27 @@ type localEntry struct {
 	listener    string
 	count       uint64
 	first, last int64
+	sample      []byte   // 이 배치에서 처음 본 원본 앞부분(재사용 버퍼). 표가 형식을 아직 모를 때만 쓴다
+	senders     []Sender // 이 배치의 송신지별 건수(재사용 버퍼, localSenders개까지)
+}
+
+// localSenders는 배치 하나에서 후보 하나가 세는 송신지 수다. 후보는 장비 하나의 것이라 보통 하나다. 넘는 송신지는 이 배치에서
+// 세지 않는다.
+const localSenders = 32
+
+func (e *localEntry) addSender(addr netip.Addr) {
+	if !addr.IsValid() {
+		return
+	}
+	for i := range e.senders {
+		if e.senders[i].Addr == addr {
+			e.senders[i].Count++
+			return
+		}
+	}
+	if len(e.senders) < localSenders {
+		e.senders = append(e.senders, Sender{Addr: addr, Count: 1})
+	}
 }
 
 // NewLocal은 일꾼용 누적을 만든다.
@@ -162,10 +208,12 @@ func (t *Table) NewLocal() *Local {
 }
 
 // Observe는 후보 줄 하나를 센다. 후보 ID를 돌려준다(격리 보관 디렉터리). 이미 본 후보는 할당 없이 센다.
-// listener는 리스너 ID 문자열을 그대로 가리킨다(복사하지 않는다).
-func (l *Local) Observe(k *Key, listener string, recvUS int64) ID {
+// listener는 리스너 ID 문자열을 그대로 가리킨다(복사하지 않는다). addr은 송신지(모르면 빈 값), raw는 원본이다 — 배치에서
+// 그 후보를 처음 볼 때만 앞부분을 재사용 버퍼에 복사한다(형식 감지용).
+func (l *Local) Observe(k *Key, listener string, recvUS int64, addr netip.Addr, raw []byte) ID {
 	id := k.ID()
 	if e, ok := l.counts[id]; ok {
+		e.addSender(addr)
 		e.count++
 		e.listener = listener
 		if recvUS < e.first {
@@ -184,7 +232,10 @@ func (l *Local) Observe(k *Key, listener string, recvUS int64) ID {
 		l.pool = append(l.pool, e)
 	}
 	l.used++
-	*e = localEntry{key: *k, listener: listener, count: 1, first: recvUS, last: recvUS}
+	sample, senders := e.sample[:0], e.senders[:0]
+	*e = localEntry{key: *k, listener: listener, count: 1, first: recvUS, last: recvUS,
+		sample: append(sample, raw[:min(len(raw), sampleBytes)]...), senders: senders}
+	e.addSender(addr)
 	l.counts[id] = e
 	return id
 }
@@ -194,12 +245,32 @@ func (t *Table) Flush(l *Local) {
 	if len(l.counts) == 0 {
 		return
 	}
+	// 새 후보의 형식은 잠금 밖에서 정한다(감지가 JSON 해석을 할 수 있다). 표에 이미 있는지는 잠금 안에서 다시 본다.
+	t.mu.Lock()
+	var fresh []*localEntry
+	for id, le := range l.counts {
+		if _, ok := t.idx[id]; !ok && len(le.sample) > 0 {
+			fresh = append(fresh, le)
+		}
+	}
+	t.mu.Unlock()
+	var detected map[*localEntry]Detection
+	if len(fresh) > 0 {
+		// 새 후보가 있는 배치에서만 할당한다. 늘 보던 후보만 있는 배치는 할당 없이 지나간다.
+		detected = make(map[*localEntry]Detection, len(fresh))
+		for _, le := range fresh {
+			detected[le] = Detect(le.sample)
+		}
+	}
 	t.mu.Lock()
 	for id, le := range l.counts {
 		i, ok := t.idx[id]
 		if !ok {
 			i = t.insert(&le.key, id)
 			t.entries[i].first = le.first
+		}
+		if d, ok := detected[le]; ok && t.entries[i].detection.Format == "" {
+			t.entries[i].detection = d
 		}
 		e := &t.entries[i]
 		e.count += le.count
@@ -209,6 +280,14 @@ func (t *Table) Flush(l *Local) {
 		}
 		if le.last > e.last {
 			e.last = le.last
+		}
+		for _, snd := range le.senders {
+			if _, known := e.senders[snd.Addr]; known || len(e.senders) < MaxSenders {
+				if e.senders == nil {
+					e.senders = map[netip.Addr]uint64{}
+				}
+				e.senders[snd.Addr] += snd.Count
+			}
 		}
 		t.touch(i)
 	}
@@ -294,6 +373,20 @@ func (t *Table) Snapshot() []Candidate {
 		if tok := e.key.Token(); tok != nil {
 			s := string(tok)
 			c.ModuleValue = &s
+		}
+		c.Detection, c.SenderCount = e.detection, len(e.senders)
+		c.Senders = make([]Sender, 0, min(len(e.senders), TopSenders))
+		for a, n := range e.senders {
+			c.Senders = append(c.Senders, Sender{Addr: a, Count: n})
+		}
+		sort.Slice(c.Senders, func(i, j int) bool {
+			if c.Senders[i].Count != c.Senders[j].Count {
+				return c.Senders[i].Count > c.Senders[j].Count
+			}
+			return c.Senders[i].Addr.Less(c.Senders[j].Addr)
+		})
+		if len(c.Senders) > TopSenders {
+			c.Senders = c.Senders[:TopSenders]
 		}
 		out = append(out, c)
 	}

@@ -258,3 +258,42 @@ func TestGenerationIdempotency(t *testing.T) {
 		t.Fatalf("이행 규칙: %s", got)
 	}
 }
+
+// TestRawCleanerDeletesReprocessedRaw: 재처리한 줄의 원문 행(log_raw)만 Journal 위치로 지운다(H13). 저장 소비자가 재처리
+// 레코드 뒤까지 커밋하기 전에는 지우지 않고, 원문이 다른 행·다른 장비의 행은 남긴다.
+func TestRawCleanerDeletesReprocessedRaw(t *testing.T) {
+	w := resetTestDatabase(t, repoRoot(t))
+	ctx := context.Background()
+	raw := func(off uint64, dev uint64, recv int64, body string) store.StoredRecord {
+		return store.StoredRecord{Offset: off, EventTimeMicros: recv, RecvTimeMicros: recv, DeviceID: dev, DeviceType: 1000,
+			ModuleID: 0, SchemaVersion: 1, Raw: []byte(body)}
+	}
+	t0 := baseTimeUS
+	recs := []store.StoredRecord{
+		raw(0, 7, t0, "line\tone"), raw(1, 7, t0+1, "line two"), raw(2, 7, t0+2, "kept: not reprocessed"),
+		raw(3, 8, t0, "line\tone"), // 다른 장비, 같은 시각·원문
+	}
+	if res, err := w.Write(ctx, batchOf(0, recs...)); err != nil || res.Status != store.WriteOK {
+		t.Fatalf("원문 쓰기: %+v %v", res, err)
+	}
+	var committed uint64 = 4
+	c := NewRawCleaner(w, func() uint64 { return committed }, nil)
+	c.Add(RawCleanup{Stream: "received", After: 10, Lines: []RawLine{
+		{DeviceID: 7, RecvUS: t0, Raw: []byte("line\tone")},
+		{DeviceID: 7, RecvUS: t0 + 1, Raw: []byte("line two")},
+		{DeviceID: 7, RecvUS: t0 + 2, Raw: []byte("different raw")}, // 원문이 다르면 지우지 않는다
+	}})
+	c.RunOnce(ctx)
+	if c.Pending() != 1 || c.Deleted.Load() != 0 {
+		t.Fatal("재처리 레코드(After 10)가 커밋되기 전에는 지우지 않는다")
+	}
+	committed = 10
+	c.RunOnce(ctx)
+	if c.Pending() != 0 || c.Deleted.Load() != 2 || c.Missed.Load() != 1 {
+		t.Fatalf("지움 %d, 못 찾음 %d, 남은 일 %d", c.Deleted.Load(), c.Missed.Load(), c.Pending())
+	}
+	got := w.query(t, "SELECT groupArray(journal_offset) FROM (SELECT journal_offset FROM log_raw ORDER BY journal_offset)")
+	if got != "[2,3]" {
+		t.Fatalf("남은 원문 행 %s, 기대 [2,3]", got)
+	}
+}

@@ -13,6 +13,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.app.visibility.search.ApiRequest;
 import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import dev.clipsplatform.data.query.json.Json;
 import java.net.DatagramPacket;
 import java.net.DatagramSocket;
 import java.net.InetAddress;
@@ -69,7 +70,9 @@ class OpsConfigApiIT {
                 + "\"evicted_total\":0,\"items\":[{\"candidate_id\":\"0123456789abcdef0123456789abcdef\","
                 + "\"device_id\":1,\"log_type_id\":\"\",\"module_value\":\"9999\",\"listener_id\":\"udp-5514\","
                 + "\"events_total\":3,\"first_seen\":\"" + Instant.now().minusSeconds(60) + "\",\"last_seen\":\""
-                + Instant.now() + "\",\"quarantined_lines\":3,\"quarantined_bytes\":300}]}}}";
+                + Instant.now() + "\",\"quarantined_lines\":3,\"quarantined_bytes\":300,\"format\":\"kv\","
+                + "\"format_confidence\":0.8,\"signature\":\"act,dst,src\",\"senders\":[{\"ip\":\"192.0.2.10\","
+                + "\"events_total\":2},{\"ip\":\"192.0.2.11\",\"events_total\":1}],\"sender_count\":2}]}}}";
     }
 
     private static String listening(String id, int port) {
@@ -273,5 +276,68 @@ class OpsConfigApiIT {
         assertConforms(spec, OpenApiSchema.DEVICE_REGISTRY, "DeviceType", custom.json());
         assertProblem(call("DELETE", "/api/v1/device-types/1", ""), 409, OpsProblems.DEVICE_TYPE_BUILTIN);
         assertEquals("1000", json(custom.json(), "/code"));
+    }
+
+    private static final String CANDIDATE = "0123456789abcdef0123456789abcdef";
+
+    /** 가짜 ingest 격리 조회: 부를 때마다 지금 시각의 줄 하나(실시간 스트림이 새 줄로 본다). */
+    private static FakeProcess.Reply quarantinePage() {
+        return FakeProcess.Reply.json("{\"candidate_id\":\"" + CANDIDATE + "\",\"entries\":[{\"received_at\":\""
+                + Instant.now() + "\",\"device_id\":1,\"raw\":\"<134>Dec  7 10:00:00 gw a=1 b=2 c=3\","
+                + "\"raw_truncated\":false,\"size_bytes\":36,\"listener_id\":\"udp-5514\",\"source_ip\":\"192.0.2.10\"}],"
+                + "\"page\":{\"next_cursor\":null,\"has_more\":false},\"summary\":{\"lines\":1,\"bytes\":36,"
+                + "\"retention_seconds\":604800},\"reprocess\":{\"state\":\"none\"}}");
+    }
+
+    /**
+     * H13: 후보의 형식·서명·송신지(ingest 후보 카운터에서), 격리 줄의 listener(server가 채운다), 실시간 원본 스트림(SSE)이
+     * spec 모양으로 나온다.
+     */
+    @Test
+    void candidateFieldsQuarantineListenerAndUnmatchedStream() throws Exception {
+        assertEquals(201, call("POST", OpsApi.LISTENERS_PATH, "{\"protocol\":\"udp\",\"port\":5514}").status);
+        ingest.route("/internal/quarantine", (method, path) -> quarantinePage());
+        api.collectTablesNow();
+
+        RecordingSink list = call("GET", CandidateEndpoints.PREFIX, "");
+        assertEquals(200, list.status, list.body::toString);
+        assertConforms(spec, OpenApiSchema.LOG_ONBOARDING, "CandidateListResponse", list.json());
+        assertEquals("\"kv\"", json(list.json(), "/candidates/0/format"));
+        assertEquals("\"act,dst,src\"", json(list.json(), "/candidates/0/signature"));
+        assertEquals("[\"192.0.2.10\",\"192.0.2.11\"]", json(list.json(), "/candidates/0/senders"));
+        assertEquals("2", json(list.json(), "/candidates/0/sender_count"));
+        assertEquals("[]", json(call("GET", CandidateEndpoints.PREFIX, Map.of("format", List.of("cef")), "").json(),
+                "/candidates"), "format 거르기는 ingest가 정한 형식으로 한다");
+
+        RecordingSink page = call("GET", CandidateEndpoints.PREFIX + "/" + CANDIDATE + "/quarantine", "");
+        assertEquals(200, page.status, page.body::toString);
+        assertConforms(spec, OpenApiSchema.INGEST_CONFIG, "QuarantinePage", page.json());
+        assertEquals("{\"protocol\":\"udp\",\"port\":5514}", json(page.json(), "/entries/0/listener"));
+
+        assertEquals(400, call("GET", UnmatchedStream.PATH, Map.of("candidate_id", List.of("../x")), "").status);
+        RecordingSink stream = new RecordingSink();
+        Thread reader = Thread.ofVirtual().start(() -> {
+            try {
+                api.handle(new ApiRequest("GET", UnmatchedStream.PATH, Map.of("candidate_id", List.of(CANDIDATE)),
+                        Map.of("X-Request-Id", "it"), ""), stream);
+            } catch (java.io.IOException e) {
+                // 닫을 때 끊긴다.
+            }
+        });
+        String frame = null;
+        for (int i = 0; i < 50 && frame == null; i++) {
+            api.tickUnmatchedNow(); // 수동 모드: 1초 주기 대신 직접 한 번. 연결이 열리기 전의 묶음은 받지 않는다
+            frame = stream.flushed.poll(200, java.util.concurrent.TimeUnit.MILLISECONDS);
+        }
+        assertTrue(frame != null && frame.startsWith("event: unmatched\nid: "), "1초 묶음이 와야 한다: " + frame);
+        assertEquals("text/event-stream", stream.contentType);
+        String data = frame.substring(frame.indexOf("data: ") + 6).trim();
+        Json batch = Json.parse(data);
+        assertConforms(spec, OpenApiSchema.LOG_ONBOARDING, "UnmatchedBatch", batch);
+        assertEquals("\"" + CANDIDATE + "\"", json(batch, "/events/0/candidate_id"));
+        assertEquals("\"192.0.2.10\"", json(batch, "/events/0/sender_ip"));
+        api.close();
+        reader.join(Duration.ofSeconds(5));
+        assertFalse(reader.isAlive(), "닫으면 스트림이 끝난다");
     }
 }

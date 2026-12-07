@@ -11,6 +11,7 @@ PoC 콘솔의 모니터링·수신 설정·부하 생성 화면이 부르는 운
 | `MetricsShape` | 받은 `ProcessMetrics`를 명세 모양으로 거른다(모르는 필드 버림, 틀린 값은 `null`) |
 | `SnapshotAssembler` | 대상별 결과 → `PipelineSnapshot` |
 | `SnapshotStreams` | SSE 연결들(상한, 최신 것만, keep-alive, 느린 클라이언트 끊기) |
+| `UnmatchedStream` | 실시간 원본 SSE(H13): 구독자가 있을 때만 1초마다 최근 1분 안에 줄이 든 후보(32개까지)의 격리분 최신 줄을 읽어 연결 뒤 새 줄만 `UnmatchedBatch`로 보낸다 |
 | `ListenerView` | ingest 지표 → `ListenerListResponse`·`Listener` |
 | `LoadgenClient` | loggen 제어 API 위임 |
 | `BoundedHttp` | 다른 프로세스 호출(응답 1 MiB 상한, 시간 상한, 프록시·리다이렉트 안 씀) |
@@ -37,7 +38,8 @@ PoC 콘솔의 모니터링·수신 설정·부하 생성 화면이 부르는 운
 | `/api/v1/devices*` | 장비 대장(device-registry.yaml): 등록·수정·삭제됨 표시·토큰 발급·폐기, `unregistered`(ingest 표 합산), `status`(장비별 수신) |
 | `/api/v1/device-types*` | 내장 + 사용자 정의(1000+) 장비 유형 |
 | `GET /api/v1/ingest/config/revision` | server 리비전과 ingest마다 적용 리비전·실패 이유(ingest-config.yaml) |
-| `/api/v1/ingest/candidates*` | 처음 보는 로그 종류 후보(ingest 표 합산), 상태(ignored), 격리 원본 중계·재처리 시키기(log-onboarding.yaml) |
+| `/api/v1/ingest/candidates*` | 처음 보는 로그 종류 후보(ingest 표 합산), 상태(ignored), 격리 원본 중계·재처리 시키기(log-onboarding.yaml). H13: 형식·서명·송신지는 ingest 후보 카운터에서(가장 많이 받은 ingest의 형식, 송신지는 IP로 더함), 격리 줄의 `listener`는 server가 리스너 표에서 채운다 |
+| `GET /api/v1/ingest/unmatched/stream` | 실시간 원본 SSE(H13, `UnmatchedStream`). `candidate_id`로 거른다(모양이 틀리면 400), 연결 8개 상한(넘으면 503), 구독을 감사에 남긴다. 원천이 격리분이라 격리하지 못한 줄은 보이지 않고, 새 후보의 첫 줄은 후보 표 수집(5초) 뒤에 보인다 |
 | `GET /api/v1/ops/loadgen` | **개발 전용** — `OpsSettings.loadgenEnabled`가 꺼져 있으면(제품 기본값) 경로가 없다(`404`, IC-R20). 켜져 있으면 loggen `GET` 결과 그대로. 닿지 못하면 `200 {"state":"unavailable","error":…}` |
 | `PUT /api/v1/ops/loadgen` | 개발 전용(위와 같다). loggen `PUT` 결과 그대로(오류 problem도 상태·본문 그대로). 닿지 못하면 `503 data.ops.loadgen-unavailable`. 본문이 JSON 객체가 아니면 `400` |
 

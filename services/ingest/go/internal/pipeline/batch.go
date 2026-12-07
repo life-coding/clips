@@ -119,6 +119,15 @@ func (b *Batch) Result() (firstUnappendedLine int, err error) {
 	return int(b.recs[b.appended].line), b.err
 }
 
+// AppendedEnd는 이 배치가 Journal에 쓴 마지막 레코드 다음 offset이다. 한 건도 쓰지 않았으면 ok=false.
+// SubmitWait 뒤에 읽는다(append 고루틴 하나가 배치를 끊지 않고 쓰므로 offset은 연속이다).
+func (b *Batch) AppendedEnd() (next uint64, ok bool) {
+	if b.appended == 0 {
+		return 0, false
+	}
+	return b.firstOffset + uint64(b.appended), true
+}
+
 // counters는 파싱 일꾼 하나의 배치 단위 누적이다. 공유 원자 카운터를 줄마다 건드리지 않고
 // 배치마다 한 번씩 더한다(여러 일꾼이 같은 캐시 줄을 다투지 않게).
 type counters struct {

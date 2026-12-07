@@ -94,6 +94,18 @@ type CandidateCounter struct {
 	LastSeen         string  `json:"last_seen"`
 	QuarantinedLines *uint64 `json:"quarantined_lines"`
 	QuarantinedBytes *uint64 `json:"quarantined_bytes"`
+	// H13: 후보가 생길 때 첫 줄로 정한 형식·서명과 송신지. 모르면 생략한다.
+	Format           *string           `json:"format,omitempty"`
+	FormatConfidence *float64          `json:"format_confidence,omitempty"`
+	Signature        *string           `json:"signature,omitempty"`
+	Senders          []CandidateSender `json:"senders,omitempty"`
+	SenderCount      *uint64           `json:"sender_count,omitempty"`
+}
+
+// CandidateSender는 ops-metrics.yaml CandidateSender다.
+type CandidateSender struct {
+	IP          string `json:"ip"`
+	EventsTotal uint64 `json:"events_total"`
 }
 
 // QuarantineUsage는 ops-metrics.yaml QuarantineUsage다.

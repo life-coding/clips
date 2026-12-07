@@ -184,4 +184,28 @@ class BundleConverterTest {
         assertTrue(CONTENT.pathExists(4001, "src_endpoint.zone"));
         assertFalse(CONTENT.pathExists(4001, "src_endpoint.no_such"));
     }
+
+    /**
+     * 검색이 쓰는 사용자 장비 칸(H13, LogTypeFields): 매핑이 읽는 칸은 공통·카테고리 필드로 가므로 빠지고, 남은 칸만 나온다.
+     * 공통 필드와 같은 이름은 dev.<이름>(ingest 컴파일러와 같은 규칙).
+     */
+    @Test
+    void deviceFieldsForSearchAreTheUnconsumedColumns() throws Exception {
+        JsonObject bundle = convert("kv-fields", MappingFixtures.kv().replace("\"from\":[\"note\"]",
+                "\"from\":[\"user\"]"));
+        List<dev.clipsplatform.data.query.fields.RuntimeDeviceField> fields =
+                dev.clipsplatform.data.ingestconfig.LogTypeFields.deviceFields(bundle,
+                        dev.clipsplatform.data.ingestconfig.LogTypeFields.reservedBy(
+                                dev.clipsplatform.data.query.fields.SchemaFieldRegistry.load()));
+        Set<String> names = fields.stream().map(dev.clipsplatform.data.query.fields.RuntimeDeviceField::name)
+                .collect(Collectors.toSet());
+        // user는 공통 필드, zone은 ddos 카테고리 필드다 — 다른 카테고리의 이름도 겹치면 dev.<이름>(ingest reserved와 같다).
+        assertEquals(Set.of("dev.user", "dev.zone"), names);
+        assertFalse(names.contains("src") || names.contains("time") || names.contains("act"), "매핑이 읽는 칸은 빠진다");
+        fields.forEach(f -> {
+            assertEquals("traffic", f.category());
+            assertEquals(MODULE_ID, f.moduleId());
+            assertEquals("user_" + MODULE_ID, f.moduleKey());
+        });
+    }
 }

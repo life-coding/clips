@@ -5,6 +5,8 @@ package dev.clipsplatform.data.ingestconfig;
 
 import edu.umd.cs.findbugs.annotations.SuppressFBWarnings;
 import dev.clipsplatform.data.ingestconfig.mapping.MappingContent;
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.device.registry.DeviceRegistry;
 import dev.clipsplatform.device.registry.DeviceSchema;
 import java.io.IOException;
@@ -154,6 +156,15 @@ public final class IngestConfig implements AutoCloseable {
     /** 변경 알림(LISTEN) 연결이 붙어 있는가. DB 상태 화면이 쓴다. */
     public boolean listening() {
         return watcher.connected();
+    }
+
+    /**
+     * 적용된 사용자 로그 유형의 장비 고유 칸(H13). 검색 필드 목록과 저장소 엔진의 칸 위치표에 넘긴다.
+     *
+     * @param model 빌드 필드 목록(질의 이름 {@code dev.<이름>} 규칙에 쓴다)
+     */
+    public RuntimeFieldSource fieldSource(FieldRegistry model) {
+        return LogTypeFields.of(dataSource, this::serverRevision, model);
     }
 
     /**

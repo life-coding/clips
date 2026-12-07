@@ -11,6 +11,8 @@ import dev.clipsplatform.data.query.QueryEngine;
 import dev.clipsplatform.data.query.QueryEngineRegistry;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
+import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.memory.MemoryRecord;
 import java.io.IOException;
@@ -76,10 +78,6 @@ final class ServerApplication implements AutoCloseable {
     static QueryServer serve(ServerConfig config, List<? extends QueryEngine> engines, long startedNanos)
             throws IOException {
         QueryEngineRegistry registry = new QueryEngineRegistry(engines);
-        FieldRegistry fields = SchemaFieldRegistry.load();
-        QueryExecutor executor = new QueryExecutor(registry, fields, config.limits());
-        // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
-        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development());
         warnIfExposed(config.http());
         Clock clock = Clock.systemUTC();
         // 첫 바이트 뒤에 끊은 응답 수. 바인딩(ApiHandler)이 세고 server 지표의 query 묶음이 읽는다.
@@ -93,6 +91,19 @@ final class ServerApplication implements AutoCloseable {
                         clock)) : Optional.empty();
         store.ifPresent(opened -> LOG.log(System.Logger.Level.INFO,
                 "설정 저장소를 열었다. 내부 포트(루프백) {0}", String.valueOf(opened.internalPort())));
+        // 검색 필드 목록 = 빌드 목록 + 적용된 사용자 로그 유형의 장비 고유 칸(H13). 저장소 엔진의 칸 위치표도 같은 공급원을 본다.
+        FieldRegistry model = SchemaFieldRegistry.load();
+        RuntimeFieldSource runtimeFields = store.map(opened -> opened.config().fieldSource(model))
+                .orElse(RuntimeFieldSource.NONE);
+        for (QueryEngine engine : engines) {
+            if (engine instanceof RuntimeFieldSource.Aware aware) {
+                aware.useRuntimeFields(runtimeFields);
+            }
+        }
+        FieldRegistry fields = store.isPresent() ? new LayeredFieldRegistry(model, runtimeFields) : model;
+        QueryExecutor executor = new QueryExecutor(registry, fields, config.limits());
+        // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
+        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development());
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops;
         try {

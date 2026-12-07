@@ -26,6 +26,10 @@
 | `mapping.MappingContent` | OCSF 카탈로그(기존 공통·카테고리 필드 중 OCSF 경로가 있는 것), 변환 형식, 내장 사전. 원본은 `schema/`에서 빌드 때 싣는다 |
 | `mapping.SampleParser`·`MappingPreview`·`MappingSuggester` | 미리보기·규칙 기반 제안(J5 목 서버와 같은 규칙·필드 이름) |
 
+검색용 사용자 장비 칸(H13): `LogTypeFields`가 활성 묶음에서 매핑이 읽지 않는 칸을 뽑는다(질의 이름은 ingest 컴파일러와 같이
+공통·카테고리·헤더 이름과 겹치면 `dev.<이름>`). `IngestConfig.fieldSource()`로 검색 필드 목록(`LayeredFieldRegistry`)과 ClickHouse
+칸 위치표에 넘긴다. 리비전이 바뀔 때만 다시 읽는다.
+
 번호 대장(`data.log_type_field`, V2): module_id는 10억부터, field_id 블록은 module_id마다 1,000개(원래 이름 base+k, raw base+500+k).
 같은 칸은 버전이 바뀌어도 같은 번호다.
 
