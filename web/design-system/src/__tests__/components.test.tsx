@@ -207,6 +207,15 @@ describe('PipelineFlow', () => {
     } as unknown as PipelineSnapshot;
   }
 
+  it('수신 단계 p99는 S5 recv_p99_ms를 그리고, 없으면 모른다고 그린다(0이 아니다)', () => {
+    const base = snapshot({ backpressure: false, journalStatus: 'ok' });
+    const { container, rerender } = render(<PipelineFlow snapshot={{ ...base, latency: { recv_p99_ms: 0.9, parse_p99_ms: 1.8 } }} />);
+    const recvLine = () => container.querySelector('.ds-flow__stage')?.textContent ?? '';
+    expect(recvLine()).toMatch(/p99 0\.90 ms/);
+    rerender(<PipelineFlow snapshot={base} />);
+    expect(recvLine()).not.toMatch(/p99 0/);
+  });
+
   it('역압이 걸린 단계를 눈에 띄게 표시한다', () => {
     const { container } = render(
       <PipelineFlow snapshot={snapshot({ backpressure: true, journalStatus: 'ok' })} />,

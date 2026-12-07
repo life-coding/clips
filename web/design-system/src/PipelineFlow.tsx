@@ -49,7 +49,7 @@ interface StageView {
   readonly queueDepth: number | null;
   readonly queueCapacity: number | null;
   readonly backpressure: boolean | null;
-  /** 단계 지연 p99(ms). 수신 단계는 명세에 없다. */
+  /** 단계 지연 p99(ms). 수신 단계는 S5의 `latency.recv_p99_ms`다(옛 server·ingest는 주지 않아 `null`). */
   readonly p99Ms: number | null;
   readonly errorsTotal: number | null;
   readonly droppedTotal: number | null;
@@ -84,12 +84,12 @@ function toneFor(
   return { tone: 'good', label: '정상' };
 }
 
-/** 단계별 지연 p99. `LatencyMetrics`에 단계 이름이 따로 있다(ops-metrics.yaml). 수신 단계 지연은 명세에 없다. */
+/** 단계별 지연 p99. `LatencyMetrics`에 단계 이름이 따로 있다(ops-metrics.yaml). 수신 단계는 S5에서 `recv_p99_ms`가 생겼다. */
 function stageP99(stage: StageName, snapshot: PipelineSnapshot): number | null {
   const latency = snapshot.latency;
   switch (stage) {
     case 'recv':
-      return null;
+      return latency?.recv_p99_ms ?? null;
     case 'parse':
       return latency?.parse_p99_ms ?? null;
     case 'journal_append':
@@ -253,7 +253,7 @@ function Stage({
         )}
         {/* 좁은 칸(1440)에서 "버림 / 0"처럼 이름과 값이 갈라지지 않게 항목마다 묶어 둔다 — 줄은 항목 사이에서만 바뀐다(J13). */}
         <span className="ds-flow__line ds-flow__line--items">
-          <span>p99 {view.stage === 'recv' ? '—' : formatMillis(view.p99Ms)}</span>
+          <span>p99 {formatMillis(view.p99Ms)}</span>
           <span>오류 {formatNumber(view.errorsTotal)}</span>
           <span>버림 {formatNumber(view.droppedTotal)}</span>
         </span>
