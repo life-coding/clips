@@ -42,6 +42,14 @@ describe('공유 컨텍스트', () => {
     expect(describeContext({ timeRange: RANGE, scope: EMPTY_SCOPE })).toContain('범위 전체');
     expect(describeContext({ timeRange: RANGE, scope: { ...EMPTY_SCOPE, modules: [1, 2] } })).toContain('모듈 2');
   });
+
+  it('기간은 지역 시각 MM-DD HH:mm 으로 적는다', () => {
+    const from = new Date(2026, 11, 3, 0, 5, 0).toISOString();
+    const to = new Date(2026, 11, 3, 14, 55, 0).toISOString();
+    expect(describeContext({ timeRange: { from, to, field: 'event_time' }, scope: EMPTY_SCOPE })).toMatch(
+      /^12-03 00:05 → 12-03 14:55 · /,
+    );
+  });
 });
 
 describe('드릴다운', () => {

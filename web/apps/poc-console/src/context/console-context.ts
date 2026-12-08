@@ -10,7 +10,7 @@
  *
  * 스레드 안전성: 브라우저 단일 스레드에서만 쓴다.
  */
-import type { TimeRange } from '@web/api-client';
+import { formatDateTimeShort, type TimeRange } from '@web/api-client';
 import { EMPTY_SCOPE, type ChipValue, type SearchScope } from '../search/query.ts';
 import { defaultState, newChipId, parseState, serializeState } from '../search/state.ts';
 
@@ -115,19 +115,11 @@ export function drilldownHash(target: Drilldown): string {
   return `#/search?${serializeState(state)}`;
 }
 
-const TIME_FORMAT = new Intl.DateTimeFormat('ko-KR', {
-  month: '2-digit',
-  day: '2-digit',
-  hour: '2-digit',
-  minute: '2-digit',
-  hour12: false,
-});
-
-/** 머리말에 보여줄 한 줄 요약. 예: `12. 03. 14:55 → 12. 03. 15:55 · 장비 2 · 모듈 1`. */
+/** 머리말에 보여줄 한 줄 요약. 예: `12-03 14:55 → 12-03 15:55 · 장비 2 · 모듈 1`. */
 export function describeContext(context: ConsoleContext | null): string {
   if (context === null) return '공유 기간 없음';
   const { from, to } = context.timeRange;
-  const parts = [`${TIME_FORMAT.format(new Date(from))} → ${TIME_FORMAT.format(new Date(to))}`];
+  const parts = [`${formatDateTimeShort(from) ?? '—'} → ${formatDateTimeShort(to) ?? '—'}`];
   const { deviceTypes, categories, modules } = context.scope;
   if (deviceTypes.length + categories.length + modules.length === 0) parts.push('범위 전체');
   if (deviceTypes.length > 0) parts.push(`장비 ${deviceTypes.length}`);

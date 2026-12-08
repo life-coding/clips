@@ -4,6 +4,7 @@
  * ops-metrics.yaml §"지표 수집 상태": 숫자 지표가 `null`이면 **값을 모른다**는 뜻이고
  * 0이 아니다. 화면은 "데이터 없음"으로 표시한다. (common.yaml §6)
  */
+import { formatDateTime } from './datetime.js';
 import type { CollectStatus, PipelineSnapshot, ProcessName, ProcessStatus } from './ops-metrics.js';
 
 /** 모르는 값을 그릴 때 쓰는 표시. 0으로 바꾸지 않는다. */
@@ -93,8 +94,6 @@ export function formatFlag(value: boolean | null | undefined): string {
 
 export function formatTimestamp(value: string | null | undefined): string {
   if (!isKnown(value)) return NO_DATA;
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  // 시각은 RFC 3339 UTC로 오고, 타임존 변환은 화면이 한다 (common.yaml §3).
-  return date.toLocaleString('ko-KR', { hour12: false });
+  // 시각은 RFC 3339 UTC로 오고, 타임존 변환은 화면이 한다 (common.yaml §3). 해석할 수 없으면 받은 글자를 그대로 보인다.
+  return formatDateTime(value) ?? value;
 }

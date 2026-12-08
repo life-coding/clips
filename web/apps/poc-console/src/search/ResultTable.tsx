@@ -13,7 +13,7 @@
  * 셀 값은 적대적 입력이다. `FieldValue`가 다듬은 글자만 넣는다. JSON 탭도 글자 노드다(해석하지 않는다).
  */
 import { useState } from 'react';
-import type { FieldDescriptor, LogRow } from '@web/api-client';
+import { formatDateTime, type FieldDescriptor, type LogRow } from '@web/api-client';
 import { Flyout, Icon, MenuList, Popover, Tabs, sanitizeCell, usePopover, type MenuItem } from '@web/design-system';
 import { severityTone, type DictionaryMap } from './catalog.ts';
 import { FieldValue } from './FieldValue.tsx';
@@ -249,7 +249,8 @@ export function DetailPanel({
   const names = Object.keys(row.fields)
     .sort()
     .filter((name) => needle.length === 0 || name.toLowerCase().includes(needle));
-  const time = sanitizeCell(row.fields['event_time']);
+  const rawTime = sanitizeCell(row.fields['event_time']);
+  const time = rawTime === null ? null : (formatDateTime(rawTime) ?? rawTime);
 
   return (
     <Flyout
@@ -282,7 +283,11 @@ export function DetailPanel({
               <Icon name="chevron-right" size="sm" />
             </button>
           </span>
-          {time !== null && <span className="disc-docnav__time">event_time {time}</span>}
+          {time !== null && (
+            <span className="disc-docnav__time" title={rawTime ?? undefined}>
+              event_time {time}
+            </span>
+          )}
         </>
       }
       tabs={

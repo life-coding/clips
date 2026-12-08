@@ -5,14 +5,15 @@
  * - `null`·`undefined`는 "값 없음"이라 "—"로 그린다. 빈 칸이나 0으로 그리지 않는다.
  * - 코드값 필드(`label_dictionary`)는 사전 라벨을 보이고 원래 코드는 툴팁에 둔다. 사전에 없으면 코드 그대로다.
  * - `severity`·`action`은 색 배지다(§3.7).
+ * - 시각 필드(`type: timestamp`)는 지역 시각 `YYYY-MM-DD HH:mm:ss`로 보이고, 받은 RFC 3339 원문(밀리초·시간대 포함)은 툴팁에 둔다.
  */
 import { StatusBadge, sanitizeCell } from '@web/design-system';
-import type { FieldDescriptor } from '@web/api-client';
+import { formatDateTime, type FieldDescriptor } from '@web/api-client';
 import { actionTone, labelOf, severityTone, type DictionaryMap } from './catalog.ts';
 
 /** 값의 표시 글자. 라벨이 있으면 라벨, 없으면 다듬은 원래 값. `null`이면 값 없음. */
 export function displayText(
-  field: Pick<FieldDescriptor, 'label_dictionary'> | undefined,
+  field: Pick<FieldDescriptor, 'label_dictionary' | 'type'> | undefined,
   value: unknown,
   dictionaries: DictionaryMap,
 ): { readonly text: string | null; readonly code: string | null } {
@@ -23,6 +24,7 @@ export function displayText(
     const label = labelOf(dictionaries.get(dictionaryName), value);
     if (label !== null) return { text: sanitizeCell(label), code: raw };
   }
+  if (field?.type === 'timestamp') return { text: formatDateTime(raw) ?? raw, code: null };
   return { text: raw, code: null };
 }
 
@@ -42,7 +44,8 @@ export function FieldValue({ name, field, value, dictionaries }: FieldValueProps
       </span>
     );
   }
-  const title = code === null ? text : `${text} (코드 ${code})`;
+  const original = field?.type === 'timestamp' ? sanitizeCell(value) : null;
+  const title = code !== null ? `${text} (코드 ${code})` : original !== null && original !== text ? `${text} (원문 ${original})` : text;
   if (name === 'severity') return <StatusBadge tone={severityTone(value)} label={text} title={title} />;
   if (name === 'action') return <StatusBadge tone={actionTone(value)} label={text} title={title} />;
   return <span title={title}>{text}</span>;
