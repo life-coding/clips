@@ -2,9 +2,9 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | **초안** (2026-12-07) — 사용자 검토 전. **구현하지 않는다**(README §3) |
-| 판 이력 | 초안 v0 (2026-12-07, 조사·명세 작업자) |
-| 접두어 | `SC` (기능 `SC-R*`, 비기능 `SC-N*`, 미결정 `SC-Q*`) |
+| 상태 | **확정 v1** (2026-12-09) — §1~§7 전부 확정. §8의 새 질문(SC-Q10)이 가리키는 규칙 한 줄(카운터 합계 행)만 미확정 |
+| 판 이력 | 초안 v0 (2026-12-07, 조사·명세 작업자) → **v1 (2026-12-09)**: SC-Q1~Q9 추천대로 결정(SC-D1~D9), §5 공백을 "로그 정의 매핑으로 닫히는 것 / 실제 엔진·계약 작업"으로 다시 가름, §6 순서·작업 ID 확정 |
+| 접두어 | `SC` (기능 `SC-R*`, 비기능 `SC-N*`, 미결정 `SC-Q*`, 결정 `SC-D*`) |
 | 틀 | [README.md](README.md) |
 | 관련 ADR | [0009 장비 중립](../adr/0009-data-engine-device-neutrality.md), [0011 OCSF](../adr/0011-ocsf-conformance.md), [0002 테넌트](../adr/0002-organization-tenant-hierarchy.md), [0008 이름](../adr/0008-api-and-naming-conventions.md) |
 | 관련 문서 | [ui/navigation.md](../ui/navigation.md)(J10 메뉴, J12 색), [ui/monitoring-analysis.md](../ui/monitoring-analysis.md), [ui/search.md](../ui/search.md), [ingest-config.md](ingest-config.md) |
@@ -89,7 +89,7 @@
 | SC-R4 | 장비 유형별 화면은 **장비 고르개**(그 유형의 장비 전체 / 한 대)를 가진다. 장비 목록은 장비 대장에서 온다 |
 | SC-R5 | 모든 위젯의 행·막대·점은 **드릴다운**된다: 고른 값을 필터로 더해 Analysis 화면 또는 Search(`#/search?s=`)로 간다. 드릴다운 대상은 위젯 정의에 적는다(코드에 적지 않는다) |
 | SC-R6 | **Report**는 일·주·월 정기 보고서의 내용 목록(§4.5)을 가진다. 1차는 화면에서 기간을 골라 보는 "보고서 화면"이고, 예약·PDF는 단계 2 |
-| SC-R7 | 장비의 **카운터 로그**(인터페이스·존·프로토콜별 바이트·패킷·차단량, 장비 자원)를 저장하고 집계할 수 있어야 한다. 지금은 없다(§5 공백 G1) |
+| SC-R7 | 장비의 **카운터 로그**(인터페이스·존·프로토콜별 바이트·패킷·차단량, 장비 자원)를 저장하고 집계할 수 있어야 한다. 장비는 이미 보내고 로그 정의(log-schema.json)에도 있으나 매핑·저장하지 않는다(§5 공백 G1). 한 줄의 넓은 카운터는 여러 레코드로 펼친다(SC-D2) |
 | SC-R8 | DDoS 공격은 `attack_id`로 시작·종료를 이어 **공격 단위 한 행**(시작·끝·지속·존·최고치·유형)으로 볼 수 있어야 한다 |
 | SC-R9 | 위젯·화면 정의는 **스키마 콘텐츠(콘텐츠 팩)**로 둔다. 장비 유형별 화면의 차이는 팩이 표현한다(§6, ADR-0009) |
 | SC-R10 | 사용자가 위젯의 기간·장비·site를 바꾸면 그 화면의 모든 위젯이 같은 조건을 쓴다(화면 단위 공통 필터). 조건은 주소(`?`)에 남는다 |
@@ -153,9 +153,9 @@
 
 | 장비 유형 | 핵심 질문 | 지금 데이터 |
 |---|---|---|
-| ATP(지능형 위협 대응) | 악성 판정 파일이 몇 개, 어떤 감염 경로(웹·메일), 어느 호스트가 받았나? | `file_malware` 카테고리 정의됨, 모듈 매핑 없음(A7) |
-| EPP(엔드포인트) | 감염·격리된 PC, 상위 악성코드, 에이전트가 살아 있나? | 같음 |
-| SYSTEM(관리·감사) | 누가 언제 무엇을 바꿨나, 관리자 로그인 실패 | `system` 카테고리 정의됨, 모듈 매핑 없음 |
+| ATP(지능형 위협 대응) | 악성 판정 파일이 몇 개, 어떤 감염 경로(웹·메일), 어느 호스트가 받았나? | `file_malware` 카테고리 정의됨, 로그 정의에 탐지 로그(`1001`)·`vmCallback` 있음, 매핑 없음(G6) |
+| EPP(엔드포인트) | 감염·격리된 PC, 상위 악성코드, 에이전트가 살아 있나? | 로그 정의에 `eppV3Malware`·`eppAgentStatus` 있음, 매핑 없음(G6) |
+| SYSTEM(관리·감사) | 누가 언제 무엇을 바꿨나, 관리자 로그인 실패 | `system` 카테고리 정의됨, 로그 정의에 `system_admin`(2301)·`9010` 있음, 매핑 없음(G6) |
 | 공통(SOC) | 수신이 끊긴 장비, 위험도 높은 이벤트의 처리 시간(MTTD·MTTR) | 수신 상태는 있음(J11). 처리 시간은 사건 모델이 없어 단계 2 |
 
 ### 4.2 Dashboard — 전체 한눈 보기
@@ -185,7 +185,7 @@
 > 쉬운 요약: 장비 유형마다 한 화면. 지난 1시간을 1분 단위로 보고 10초마다 다시 읽는다.
 > 기존 Monitor › Devices(수신 상태)·System(어플라이언스)은 그대로 두고 **Firewall·IPS·DDoS**를 더한다.
 
-공통: 기본 기간 지난 1시간, 간격 1분(`rollup_stats_1m`·`rollup_threat_1m`), 화면 위 장비 고르개(SC-R4). "실시간"은 수신→저장→롤업 지연(Ingestion › Status의 p95, 수 초) 만큼 늦다 — 그 값을 화면 구석에 "데이터 기준 시각"으로 보인다(SC-Q5).
+공통: 기본 기간 지난 1시간, 간격 1분(`rollup_stats_1m`·`rollup_threat_1m`), 화면 위 장비 고르개(SC-R4). "실시간"은 수신→저장→롤업 지연(Ingestion › Status의 p95, 수 초) 만큼 늦다 — 그 값을 화면 구석에 "데이터 기준 시각"으로 보인다(SC-D5: 1분 롤업을 10초마다).
 
 #### Monitor › Firewall
 
@@ -263,10 +263,10 @@
 > 쉬운 요약: "DDoS 화면에는 공격 타임라인이 있다" 같은 장비별 지식을 코드가 아니라 **스키마 콘텐츠 파일**로 둔다.
 > 화면과 server는 파일을 읽어 그리기만 한다. 새 장비 유형이 생기면 파일만 더한다.
 
-제안 구조 (형식은 spec PR에서 확정 — SC-Q1):
+구조 (위치는 SC-D1로 확정, 파일 형식은 spec PR S6에서 확정):
 
 ```
-schema/content/                         (제안 위치, A 흐름 소유)
+schema/content/                         (위치 확정 SC-D1, A 흐름 소유)
 ├─ widgets/<위젯 id>.json               위젯 하나 = IR 질의 틀 + 그리는 법 + 드릴다운 + 필요한 필드
 └─ boards/<화면 id>.json                화면 하나 = 메뉴 위치 + 범위(scope) + 위젯 배치 + 기본 기간·새로고침
 ```
@@ -284,7 +284,7 @@ schema/content/                         (제안 위치, A 흐름 소유)
 규칙
 
 1. **엔진에 장비 분기 없음:** server는 위젯의 `query`를 IR 실행 계층에 넘기고, 화면은 `viz` 이름으로 공통 부품을 고른다. `if device_type == DDOS` 같은 코드가 없다. DDoS 화면이 존재하는 이유는 `boards/monitor-ddos.json`이 있기 때문이다.
-2. **화면 메뉴도 콘텐츠에서:** Monitor 아래 Firewall·IPS·DDoS 메뉴는 `boards/*`의 `menu`에서 만든다. 등록된 장비가 하나도 없는 장비 유형의 화면은 메뉴에 흐리게(또는 숨김 — SC-Q4) 둔다.
+2. **화면 메뉴도 콘텐츠에서:** Monitor 아래 Firewall·IPS·DDoS 메뉴는 `boards/*`의 `menu`에서 만든다. 등록된 장비가 하나도 없는 장비 유형의 화면은 메뉴에 흐리게 보이고 "장비 등록" 안내를 둔다(SC-D4).
 3. **필드 이름은 스키마 이름만:** 위젯은 공통·카테고리 필드(`action`, `zone` …)를 쓴다. 장비 칸(`dev.*`)을 쓰는 위젯은 `scope`에 `module_id`를 반드시 적는다(그 칸이 그 모듈에만 있으므로). 생성기가 이름·타입을 검사한다(없는 필드면 빌드 실패) — 매핑·프리셋과 같은 방식.
 4. **사용자 정의 장비 유형**(코드 1000+)은 공통 위젯(Dashboard)만 받는다. 자기 화면은 사용자가 위젯을 고르는 단계 2 기능이다.
 5. **번역·문구는 화면 쪽:** 콘텐츠는 `title`·`question` 기본 문구만 가진다.
@@ -295,7 +295,7 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 |---|---|
 | `GET /api/v1/content/boards?menu=monitor` | 메뉴에 놓일 화면 목록(지금 테넌트에 등록된 장비 유형 기준으로 표시 여부 포함) |
 | `GET /api/v1/content/boards/{id}` | 화면 하나의 위젯 배치와 위젯 정의(이미 펼친 것) |
-| `POST /api/v1/stats/query` | (있음) 위젯 질의 실행. 여러 위젯을 한 번에 보내는 묶음 실행은 SC-Q6 |
+| `POST /api/v1/stats/query` | (있음) 위젯 질의 실행. 여러 위젯을 한 번에 보내는 묶음 실행은 두지 않는다(SC-D6 — 측정에서 느리면 그때 더한다) |
 
 ### 4.7 화면 연결
 
@@ -303,7 +303,7 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 |---|---|---|
 | Dashboard › Overview | 빈 상태 | §4.2 (D1~D12) |
 | Monitor | Devices, System | + Firewall, IPS, DDoS (§4.3). 메뉴 순서: Devices · Firewall · IPS · DDoS · System |
-| Analysis | Statistics | + 대상 조사, 공격 상세(A-DD1), 정책 사용 등 §4.4. 메뉴에 나오는 것은 "대상 조사"·"DDoS 공격 이력"이고 나머지는 드릴다운으로만 연다(SC-Q7) |
+| Analysis | Statistics | + 대상 조사, 공격 상세(A-DD1), 정책 사용 등 §4.4. 메뉴에 나오는 것은 "대상 조사"·"DDoS 공격 이력"이고 나머지는 드릴다운으로만 연다(SC-D7) |
 | Report | 빈 상태 | §4.5 보고서 화면(일·주·월) |
 | 겉모습 | J12 색, J10 셸·메뉴 | 그대로. 차트 색은 J12 차트 검사 값을 쓴다. 위험도 색은 사전 순서(낮음→높음) 고정 |
 
@@ -311,83 +311,156 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 
 ## 5. 현재 구현과의 차이 (데이터 공백)
 
-> 쉬운 요약: 사용자가 가장 원한 DDoS **프로토콜·존·인바운드/아웃바운드 트래픽**은 지금 데이터로 그릴 수 없다.
-> 장비는 그 값을 주기 통계 로그로 보내지만, 우리는 그 로그를 매핑·저장하지 않는다(G1). 이것이 가장 큰 공백이다.
+> 쉬운 요약: 빈 칸 대부분은 **데이터가 없어서가 아니라 아직 매핑하지 않아서**다. 장비 로그 정의(`log-schema.json`)에는 130개
+> 모듈의 칸 이름과 예시값이 다 있는데, 매핑한 것은 7개뿐이다. 매핑을 더하고 loggen으로 예시 로그를 만들면 장비 없이도
+> 화면을 채울 수 있다. 다만 "한 줄에 칸 수십 개"인 트래픽 통계를 여러 줄로 펼치는 규칙, `min`·`max`·`avg` 집계,
+> 내부 대역 설정 같은 몇 가지는 **엔진·계약을 실제로 고쳐야** 한다(§5.2 표의 "닫는 방법").
 
 ### 5.1 지금 있는 것
 
 | 항목 | 내용 | 근거 |
 |---|---|---|
-| 매핑된 모듈 7개 | 방화벽 허용·차단(traffic), 방화벽 IPS·IPS 이벤트·DDoS 탐지(threat), DDoS 공격 시작·종료(ddos) | [registry.json](../../schema/registry.json) `poc_modules` |
+| 로그 정의 | **130개 모듈** — SYSTEM 5, IPS 13, DDOS 55, NGFW 44, ATP 9, EPP 4. 모듈마다 칸 이름·타입·설명·**예시값**이 있다 | [log-schema.json](../../schema/log-schema.json) |
+| 매핑된 모듈 7개 | `traffic_allow`·`traffic_deny`(traffic), `security_ips`·`dpxIps`·`Aips_Event`(threat), `Attack_Start`·`Attack_End`(ddos) | [registry.json](../../schema/registry.json) `poc_modules` |
 | 공통 필드 | `action`(allow·deny·detect·quarantine·reset·rate_limit·redirect·unknown), `severity` 0~6, `src/dst_ip·port·country`, `proto`, `rule`, `bytes`, `pkts`, `device_type`, `device_id`, `site_id` | common-fields.json |
 | traffic | `policy`, `src_zone`, `dst_zone`, `src_iface`, `dst_iface`, `app`, `service`, NAT, `session_state`, `duration_s`, `tx/rx_bytes·pkts` | categories.json |
 | threat | `signature`, `signature_id`, `threat_category`, `direction`, `profile`, `detect_pkts·bytes`, `url` | 같음 |
 | ddos | `attack_id`, `attack_phase`, `zone`, `rate`, `threshold_pkts·bytes` | 같음 |
+| 필드만 있는 카테고리 | `auth_vpn`(user_name·status_detail·tunnel_name …), `file_malware`(파일 이름·해시·악성코드 이름), `system`(entity·event_message), `metrics`(`cpu_usage`·`memory_usage`·`disk_usage`·`session_count`·`interface_name` 5개) — 매핑·원본 테이블 없음 | 같음, storage.properties `table.categories = traffic, threat, ddos` |
+| 매핑 변환 | 닫힌 목록 5개: `copy`·`const`·`dict`·`time`·`sum`. 한 줄 → 여러 레코드 변환은 없다 | [transforms.json](../../schema/model/transforms.json) |
 | 롤업 | `stats`(category·device_type·device_id·module_id·action·severity·proto·src/dst_country, 합: bytes·pkts, 고유: src/dst_ip) 1m·1h·1d / `threat`(+ signature·threat_category·direction) 1m·1h·1d / `device_types` 1d | [storage.properties](../../schema/ddl/clickhouse/storage.properties) |
 | IR v0 | `count`·`distinct_count`·`top_n`·`time_series`(계열 차원 ≤2)·`group_by`(차원 ≤4), 지표 `count`·`distinct_count`·`sum` | [spec/ir](../../spec/ir/README.md) |
+| 예시 로그 생성 | loggen(B3)이 log-schema의 **어느 모듈이든** 예시값으로 줄을 만든다(내장 템플릿, 웹에서 복제·편집). 이름에 `bytes`·`pkts`·`count`·`duration`·`rate`가 든 칸만 난수로 흔들고 나머지는 예시값 그대로다 | `tools/internal/gen/builtin.go`, `plan.go` `counterKeywords` |
 
-### 5.2 공백
+### 5.2 공백과 닫는 방법
 
-| # | 공백 | 못 만드는 콘텐츠 | 원인 (확인한 것) | 더할 것 | 작업 후보 |
+> 쉬운 요약: 10개 공백 중 **G4·G6은 매핑만**, **G1·G2·G5·G7은 매핑 + 엔진 작업 하나씩**, **G3·G8·G9·G10은 매핑과 무관한 실제 작업**이다.
+
+닫는 방법 표기: **매핑** = 로그 정의 모듈을 매핑(+ 카테고리 필드·원본 테이블 목록 한 줄) + loggen 예시 로그로 채움. **엔진·계약** = spec 변경과 엔진 코드가 필요.
+
+| # | 공백 | 못 만드는 콘텐츠 | 닫는 방법 | 무엇이 남나 | 작업 |
 |---|---|---|---|---|---|
-| **G1** | **카운터(주기 통계) 로그 미저장** | M-DD5·DD6·DD7·DD9, M-FW8, M-IPS8, A-DD2 — DDoS 프로토콜별·존별·인/아웃바운드 트래픽, 통과 vs 차단, 장비 자원 | 장비는 보낸다: DDoS 장비 브리지 포트 통계(존 × 인/아웃 × 프로토콜 × 수신·송신·차단의 bytes·pkts), 물리 포트 통계, 행위규칙 상태(프로토콜별 차단량), 시스템 상태(in/out bps·pps, CPU), 방화벽 인터페이스 통계(존·프로토콜별 rx/tx), 허용·차단 통계, IPS 인터페이스·보안존 통계(수신·탐지·차단·허용 bps/pps). 그러나 `metrics` 카테고리는 필드 5개만 정의됐고 **모듈 매핑이 없고 원본 테이블도 없다**(`table.categories = traffic, threat, ddos`) | ① `metrics`(또는 `counter`) 카테고리 필드 확장: `zone`, `iface`, `direction`, `proto`, `outcome`(rx·tx·pass·drop·detect), `bytes`, `pkts`, `interval_s`, 자원 사용률. ② 한 줄에 칸이 수십 개인 "넓은" 카운터를 **여러 레코드로 펼칠지**(방향 × 프로토콜 × 결과마다 한 레코드) **넓은 칼럼으로 둘지** 결정(SC-Q2). ③ 원본 테이블 `log_metrics` + 롤업 `counter_*`(차원 device_id·zone·direction·proto·outcome, 합 bytes·pkts) | A(카테고리·매핑), F(테이블·롤업), spec(펼치기라면 Journal 계약) |
-| **G2** | 트래픽 방향 필드가 일부만 | M-IPS7은 DDoS 탐지 로그만 방향이 있다. 방화벽 traffic에는 방향 필드 자체가 없다 | `direction`은 threat 카테고리에만 있고 DDoS 탐지 모듈만 매핑. IPS 이벤트의 패킷 방향 코드는 코드표가 없어 미매핑([direction.json](../../schema/dictionaries/direction.json) known_gaps). 방화벽의 방향 칸은 트래픽 방향이 아니다 | ① `direction`을 공통 필드로 올리기. ② 장비가 주지 않으면 **site별 내부 대역**(CIDR 목록)으로 출발지·목적지를 보고 정하는 규칙(SC-Q3). ③ IPS 방향 코드표 확인 | A, server(내부 대역 설정 — ingest-config 후속) |
-| **G3** | IR에 `min`·`max`·`avg` 없음 | 공격 시작·끝·지속(M-DD1, A-DD3, R-W3), 최고 bps·pps(M-DD8), 장비 자원 최대값 | MetricOp = `count`·`distinct_count`·`sum`(v0, 추가는 허용) | IR에 `min`·`max`·`avg` 추가 + 롤업에 `max(rate)` 같은 상태 추가. 공격 단위 행은 `group_by(attack_id)` + `min(event_time)`·`max(event_time)`·`max(rate)`로 된다 | spec(IR), F·G·H 엔진 |
-| **G4** | 존·공격 ID가 탐지 로그에서 장비 칸 | M-DD4 존별 탐지, A-DD1 공격 ↔ 탐지 잇기 | DDoS 탐지 로그의 `zone_name`·`attack_id`·`attack_rate`·임계값이 threat 카테고리 필드가 아니라 장비 칸(`dev.*`)으로 남는다. 롤업 불가 | threat 카테고리에 `zone`·`attack_id` 추가하거나, ddos 필드를 탐지 모듈에도 매핑. 롤업 `threat`에 `zone` 차원 | A, F |
-| **G5** | 정책 대장·적중 카운터 없음 | 안 쓰는 정책(A-FW1, R-M3) | 로그에는 **적중한** 정책만 나온다. 방화벽의 정책 적중 통계 로그(정책별 hit·마지막 사용 시각)는 미매핑 | G1과 함께 정책 적중 통계 매핑. 정책 목록은 단계 2 장비 커넥터(ADR-0004) | A, device |
-| **G6** | VPN·관리·ATP·EPP 매핑 없음 | VPN 인증 실패, 관리자 감사, 악성 파일·감염 PC | `auth_vpn`·`system`·`file_malware` 카테고리는 필드만 있고 모듈 매핑·테이블이 없다 | A7 매핑 확대 + 테이블 | A(A7), F |
-| **G7** | 수신 상태 이력 없음 | 장비 가용성 보고(R-W4)의 "끊긴 시간" | 수신 상태는 현재값만(`/devices/status`). 일 요약은 건수만 | 장비별 분 단위 건수(롤업 `stats_1m`의 device_id로 근사 가능, 30일) — 1차는 "건수 0인 분" 계산으로 대신 | H |
-| **G8** | 롤업에 IP·포트·정책·존·앱 차원 없음 | D9, M-FW3~7, M-IPS4·5가 원본을 훑는다 | 롤업 차원이 위 목록뿐(값 종류가 많은 칸은 일부러 뺐다) | 1차는 원본(1시간·10초는 감당 가능 — 측정 필요). 느리면 `traffic` 롤업(정책·존 쌍·dst_port·app, 1m·1h) 추가 | F, I(측정) |
-| **G9** | 사건(incident)·처리 시간 모델 없음 | MTTD·MTTR·오탐률 같은 SOC 지표 | 탐지 룰·사건 관리가 단계 2(`clips_event` 예약만) | 단계 2 | – |
-| **G10** | 국가 → 지도 경계 데이터 | D8 세계 지도 | 화면에 지도 도형이 없다 | 오픈 라이선스 지도 도형 추가(라이선스 확인) 또는 1차는 표만 | J |
+| **G1** | 카운터(주기 통계) 로그 미저장 | M-DD5~DD7·DD9, M-FW8, M-IPS8, A-DD2 | **매핑 + 엔진·계약 하나.** 데이터는 로그 정의에 다 있다(§5.3 표). 자원 사용률 모듈은 지금 변환(`copy`)만으로 `metrics` 필드에 들어간다. 트래픽 카운터는 SC-D2(펼치기)라 **매핑 변환 `expand` + 한 줄 → 여러 레코드 규칙**이 spec에 먼저 있어야 한다 | ① spec: `expand` 변환·Journal 규칙·`metrics` 필드 확장(S7) ② ingest 펼치기 구현(D5) ③ `metrics` 원본 테이블 + `counter` 롤업(F11) | S7 → A11·D5 → F11 |
+| **G2** | 트래픽 방향 필드가 일부만 | M-IPS7(방화벽·IPS 이벤트), 방화벽 인/아웃바운드 | **일부 매핑, 나머지 엔진.** DDoS: `dpxIps.direction`은 이미 매핑(0·1·2 코드표), `bridgePort`는 칸 이름 자체가 `in_`·`out_`이라 펼치기에서 방향이 정해진다. IPS: `Aips_Event.pkt_dir`(예시 `EI`)·`Aips_Securityzone.pkt_dir`(설명 "EI / IE", 예시는 `Inbound` — **서로 어긋남**)은 사전 하나로 매핑할 수 있다 — EI=외부→내부=inbound, IE=내부→외부=outbound는 **추정**이라 어플라이언스에서 확인. 방화벽: traffic 로그의 `direction`은 국가 정책 방향이라 쓸 수 없다(direction.json known_gaps) → SC-D3(내부 대역) | ① 사전 `aips_pkt_dir` + 매핑(A12, 추정 표시) ② **site별 내부 대역(CIDR) 설정**과 ingest에서 방향을 채우는 단계 — 수신 설정 명세(ingest-config) v2에 먼저 적는다(엔진) | A12, 그다음 IC v2 → D·H |
+| **G3** | IR에 `min`·`max`·`avg` 없음 | 공격 시작·끝·지속(M-DD1, A-DD3, R-W3), 최고 bps·pps(M-DD8), 자원 최대값 | **엔진·계약.** 매핑으로 닫히지 않는다. 참고: `NMS_Performance_Data`가 `cpu_max`·`cpu_avg`·`mem_max`·`mem_avg`를 장비가 계산해 보내므로 자원 최고치 일부는 매핑만으로 보인다. 평균은 v0의 `sum`÷`count`로 화면이 계산할 수 있다 | IR v0에 `min`·`max`·`avg`(S7), ClickHouse·기준 구현 실행(H14), 롤업에 `max` 상태(F11). Lucene 엔진 비교를 이어 가면 G 흐름도 같은 확장 | S7 → H14·F11 |
+| **G4** | 존·공격 ID가 탐지 로그에서 장비 칸 | M-DD4 존별 탐지, A-DD1 공격 ↔ 탐지 잇기 | **매핑만.** `dpxIps`의 `zone_name`·`attack_id`·`attack_rate`·`threshold_packets`·`threshold_bytes`가 지금 `dev.*`로 남는다(카테고리 threat). threat 카테고리에 `zone`·`attack_id`를 더하고 매핑을 고친다. 롤업 `threat`에 `zone` 차원 한 줄. 주의: `dpxIps.zone_name` 예시값이 `Signature-based_Protection_Allow_ddos`라 존 이름이 아니라 규칙 이름처럼 보인다 — 어플라이언스에서 확인 | 카테고리 필드 2개 + 매핑 수정 + storage.properties 차원 | A12, F11(차원) |
+| **G5** | 정책 대장·적중 카운터 없음 | 안 쓰는 정책(A-FW1, R-M3) | **일부 매핑.** `stat_policy_traffic`(2504)은 정책별 1분 `hit_count`·rx/tx bytes·pkts를 보낸다 → "적중 수·트래픽 상위 정책", "마지막 적중"(G3 `max(event_time)` 뒤)은 매핑으로 된다. `stat_hitcount`(2512)는 로그 정의에 **"미전송 로그"**로 적혀 있고 예시값도 0/13이라 쓸 수 없다. **한 번도 적중하지 않은 정책**은 정책 목록이 있어야 해서 여전히 단계 2(장비 커넥터, ADR-0004) | 정책 대장 | A(G1 묶음에 `stat_policy_traffic`), 단계 2 |
+| **G6** | VPN·관리·ATP·EPP 매핑 없음 | VPN 인증 실패, 관리자 감사, 악성 파일·감염 PC | **매핑만.** 카테고리 필드는 있다(`auth_vpn`·`system`·`file_malware`). 모듈: VPN `ssl_vpn_authentication`(2402, `login_state` 2=인증 실패, `account_locked`)·`ssl_vpn_connection`(2403)·`ipsec_vpn_state`(2401)·`ssl_vpn_event`(2405), 관리 `system_admin`(2301 — `action`은 메시지 번호라 문장은 `description`), ATP `1001`·`vmCallback`, EPP `eppV3Malware`·`eppAgentStatus`. 원본 테이블은 storage.properties `table.categories`에 카테고리를 더하는 한 줄 + DDL 생성 | 예시값 없는 모듈: `ssl_vpn_event` 0/14 → loggen 템플릿에 손으로 값. `ssl_vpn_authentication`은 유형이 status라 인증 **사건**이 아니라 계정 상태 목록일 수 있다(**추정**) — 어플라이언스에서 확인 | A(A7 묶음), F(테이블 줄) |
+| **G7** | 수신 상태 이력 없음 | R-W4 "끊긴 시간" | **매핑 + 엔진.** 주기 상태 모듈(`dpxStatus`·`stat_monitor`·`Aips_System_Monitor`)을 매핑하면 장비마다 일정 간격의 "살아 있음" 신호가 생긴다. 그래도 "신호가 없던 구간"을 세는 계산은 IR v0에 없다 | 장비별 1분 건수 0인 구간 계산(서버) | H(3차) |
+| **G8** | 롤업에 IP·포트·정책·존·앱 차원 없음 | D9, M-FW3~7, M-IPS4·5가 원본을 훑는다 | **엔진(측정 먼저).** 매핑과 무관. 1차는 원본으로 가고 느리면 `traffic` 롤업 추가 | 측정 | F, I |
+| **G9** | 사건(incident)·처리 시간 모델 없음 | MTTD·MTTR·오탐률 | **엔진(단계 2).** 탐지 룰·사건 관리(`clips_event` 예약만) | 단계 2 | – |
+| **G10** | 국가 → 지도 경계 데이터 | D8 세계 지도 | **화면 자원.** 오픈 라이선스 지도 도형(라이선스 확인). 1차는 표만 | 지도 도형 | J(3차) |
+
+### 5.3 카운터·상태 모듈 → 위젯 (G1 상세)
+
+> 쉬운 요약: 어느 로그의 어느 칸이 어느 위젯의 숫자가 되는지. 칸 이름은 `log-schema.json`에서 확인했다.
+
+| 모듈 (logId, 장비) | 한 줄에 든 것 | 답하는 위젯 | 펼치기(SC-D2) |
+|---|---|---|---|
+| `bridgePort` (3014, DDOS) | `zone_name`, `nif_name`, `delta_time`, `{in,out}_{rx,tx,drop}_{tcp,udp,icmp,icmpv6,etc,total}_{bytes,pkts}` 72칸, `zone_type`, `summary_type` | **M-DD5**(방향 × 프로토콜 bps·pps), **M-DD6**(존 × 방향), **M-DD7**(rx = 받음, tx = 내보냄 = 통과, drop = 차단 — 뜻은 칸 설명 "인바운드 RX bytes tcp"에서 **추정**), A-DD2 | 줄 하나 → 방향 2 × 결과 3 × 프로토콜 5 = **30 레코드**(각 `bytes`·`pkts`). `*_total_*`은 합이라 펼치지 않는다(이중 집계 방지) |
+| `physicalPort` (3013, DDOS) | 포트별 `nif_status`(링크), `speed`(Mbps), `rx/tx_{total_bytes,total_pkts,drop_pkts,error_pkts,jumbo_pkts}`, `delta_time` | M-DD9 옆 포트 상태(링크 끊김·오류·회선 용량 대비 사용률 → M-DD8 "용량 대비") | 결과(rx·tx) 2 레코드 + 상태 칸은 `copy` |
+| `dpxStatus` (3011, DDOS) | `cpu`·`memory`·`hdd`(%), `session`, `in_data`·`out_data`(bps), `in_pkt`·`out_pkt`(pps), `dp0_core`·`dp1_core`·`cp_core`, 온도·전원·팬 | **M-DD9** 장비 자원, M-DD5 전체 합계선(프로토콜 없이 인/아웃 bps) | 펼치지 않는다 — `copy`로 `cpu_usage`·`memory_usage`·`disk_usage`·`session_count` |
+| `NMS_Performance_Data` (3501, DDOS) | `cpu_max/avg`, `mem_max/avg`, `hdd_max/avg` | M-DD9 최고치(G3 없이) | `copy` |
+| `Threshold-based_Protection_{DDoS,DoS,Anomaly,Scan,DrDoS}_Status` (3400~3480), `GeoIP_Filter_Status`(3300), 그 밖의 `*_Status` | `zone_name`, `attack_id`, `filter_status`(0 꺼짐·1 차단 없음·2 차단 중·3 차단 > 허용), `{drop,allow}_{tcp,udp,icmp,icmpv6,etc,total}_{pkts,bytes}`, `duration` | M-DD7을 **어느 방어 기능이 막았나**로 나눔, A-DD1 "차단한 단계", A-DD2 | 결과 2 × 프로토콜 5 = 10 레코드 |
+| `stat_interface` (2503, NGFW) | `interface`, `zone`, `{tcp,udp,icmp,other,total}_{rx,tx}_{bytes,pkts,bps,pps}`, 오류·드롭 | M-FW 인터페이스·존 처리량(새 위젯 후보), FW6 | rx·tx × 프로토콜 4 = 8 레코드(`*_bps`·`*_pps`는 bytes에서 계산되므로 펼치지 않는다). **방향(in/out)이 없고 rx/tx만** 있다 |
+| `stat_allow_deny_traffic` (2506, NGFW) | `allow_bytes/pkts`, `deny_bytes/pkts`, `sessions` | M-FW1을 바이트 기준으로(건수 대신 양) | 결과 2 레코드 |
+| `stat_system` (2501), `stat_monitor` (2500, NGFW) | `cpu_usage`·`memory_usage`·`disk_usage`·`session_usage` / `cpu`·`mem`·`session`·`total_rx/tx_bps·pps`·VPN 터널 수 | **M-FW8** | `copy` |
+| `stat_policy_traffic` (2504, NGFW) | `policy_id`, `policy_name`, `hit_count`(1분), rx/tx bytes·pkts | A-FW1(적중 정책), G5 일부 | 펼치지 않는다(정책 = 한 레코드) |
+| `Aips_Interface` (IPS) | `interface`, `proto`(줄마다 하나), `{rx,detect,block,allow,tx}_{pkts,bytes,pps,bps}`, 드롭·초과 | **M-IPS8**(검사 트래픽 대비 탐지) | 결과 5 레코드(프로토콜은 이미 줄마다 하나) |
+| `Aips_Securityzone` (IPS) | `szone`, `pkt_dir`, `proto`, `{rx,detect,block,allow}_{pkts,bytes,pps,bps}` | M-IPS7을 존·방향별 양으로, M-IPS8 | 결과 4 레코드 + `pkt_dir` 사전(G2) |
+| `rt_interface` (IPS) | `if_id`, `{tcp,udp,icmp,etc,…}_{rx,tx,detect,block}_{by,pk,bp,pp}`, `max_bps`, `max_pps`, `cpu` | M-IPS8 보조, 최고치 | 펼치기 대상이지만 칸 이름이 줄임말(`_by`·`_pk`)이라 패턴이 다르다 — `Aips_Interface`를 먼저 쓴다 |
+| `Aips_System_Resource`, `Aips_System_Monitor` (IPS) | `cpu_usage`·`mem_usage`·`disk_usage`·코어별 `cpu0`~`cpu47` / `cpu`·`mem`·`session`·`total_rx/tx_bps·pps` | IPS 장비 자원 | `copy`(코어별은 `dev.*`) |
+
+로그 정의에서 확인한 주의점 (매핑·펼치기 규칙이 처리해야 한다)
+
+| 주의 | 근거 | 처리 |
+|---|---|---|
+| 칸 이름이 패턴을 벗어난다: `bridgePort`의 `out_drop_icmp6_pkts`(나머지 23칸은 `icmpv6`) | log-schema.json `bridgePort` | `expand`는 이름 패턴 자동 생성이 아니라 **칸마다 명시 목록**을 받는다. 생성기가 목록의 모든 칸이 모듈에 있는지 검사한다(없으면 빌드 실패) |
+| `delta_time` 단위: 설명은 둘 다 ms 기준 공식인데 예시는 `bridgePort` `10`, `physicalPort` `10008` | 같음 | 레코드에 `interval_ms`로 담고, bps는 `sum(bytes)×8 ÷ 버킷 초`로 계산한다(구간 길이에 기대지 않는다). 단위는 어플라이언스에서 확인 |
+| 합계 행이 개별 행과 함께 온다: `summary_type`(1 = Total Zone·IPv4/IPv6 Total), `zone_type`, `nif_total` | 같음 | 존별 위젯이 합계 행까지 더하면 두 번 센다 → SC-Q10 |
+| 값은 **구간 증가량**이다(누적값이 아니다): "bytes, pkts 누적된 시간" = 그 구간 동안 쌓인 양 | `delta_time` 설명 | `sum`으로 집계한다. 누적 카운터였다면 차분이 필요했다 — 어플라이언스에서 확인 |
+| 이미 bps·pps로 온 칸(`dpxStatus.in_data`, `*_bps`) | 각 모듈 | 비율은 더하지 않는다. 시계열은 `avg`(G3 전에는 `sum÷count`), 최고치는 `max` |
+| 미전송 모듈: `stat_hitcount`(2512), `stat_ssl_tunnel`(2510) | logName "(미전송 로그)" | 매핑하지 않는다 |
+
+### 5.4 PoC 데이터는 loggen으로
+
+> 쉬운 요약: 진짜 장비가 없어도 화면을 채운다. 장비 로그 정의의 예시값으로 loggen이 로그를 만든다. 진짜 장비로 맞는지 보는 것은 어플라이언스 시험에서 한다.
+
+| 항목 | 내용 |
+|---|---|
+| 지금 되는 것 | loggen(B3)은 log-schema의 130개 모듈 어느 것이든 내장 템플릿으로 줄을 만든다. 위 모듈들은 예시값이 거의 다 있다(`bridgePort` 79/79, `physicalPort` 21/21, `dpxStatus` 29/30, `stat_interface` 54/55, `Aips_Interface` 31/31, `rt_interface` 92/92) |
+| 모자란 것 (B5에서 채운다) | ① 카운터 모듈은 **주기**로 와야 한다(장비·존마다 10초에 한 줄) — 지금은 EPS 비율로 섞는다. ② 난수는 이름에 `bytes`·`pkts`가 든 칸만 흔든다 → `*_bps`·`*_pps`·`cpu`·`memory`·`delta_time`, `rt_interface`의 `_by`·`_pk`는 예시값 그대로라 선이 평평하다. ③ 칸끼리 맞지 않는다(drop > rx, total ≠ 합). ④ 공격 구간(`Attack_Start`~`Attack_End`)에 맞춰 카운터가 솟아야 M-DD5~DD8이 의미 있게 보인다. ⑤ 예시값이 없는 모듈(`ssl_vpn_event` 0/14)은 손으로 값 |
+| 검증 범위 | 매핑의 **골든 테스트**는 log-schema 예시값으로 만든다(AGENTS.md §6). 진짜 장비 로그로 칸 뜻·단위·방향 코드(§5.2·§5.3의 "추정")를 확인하는 것은 **어플라이언스 시험**에 남긴다 |
 
 ---
 
 ## 6. 우선순위
 
-> 쉬운 요약: 1차는 **지금 데이터로 바로 되는 것**과 **DDoS 트래픽(사용자 최우선)을 위한 공백 G1·G3 메우기**를 함께 간다.
+> 쉬운 요약: 사용자가 정한 1차 위젯 15개와 순서는 그대로 둔다. 새로 안 사실(카운터는 대부분 매핑)로 **G1 기반을 가장 먼저 시작**하고,
+> 자원·방화벽·IPS 카운터 위젯을 2·3차에서 앞당긴다.
 
-### 6.1 PoC 1차 — 위젯 15개
+### 6.1 PoC 1차 — 위젯 15개 (순서 그대로, SC-D8)
 
 | 순서 | 화면 | 위젯 | 데이터 | 이유 |
 |---|---|---|---|---|
 | 1 | Dashboard | D1 차단, D2 위협 탐지, D3 고위험, D4 DDoS 공격 (타일 4) | 있음(stats) | 빈 대시보드를 바로 채운다 |
 | 2 | Dashboard | D5 이벤트 추이 | 있음 | 언제 늘었나 |
 | 3 | Dashboard | D7 상위 공격 | 있음(threat) | |
-| 4 | Dashboard | D8 상위 출발지 국가(표, 지도는 2차) | 있음 | |
+| 4 | Dashboard | D8 상위 출발지 국가(표, 지도는 3차) | 있음 | |
 | 5 | Monitor › Firewall | M-FW1 허용/차단 추이 | 있음 | 사용자 요구(방화벽 = 허용/차단) |
 | 6 | Monitor › Firewall | M-FW3 상위 차단 출발지 | 원본 | |
 | 7 | Monitor › Firewall | M-FW6 존 간 흐름 | 원본 | 존 필드가 traffic에 있다 |
 | 8 | Monitor › IPS | M-IPS1 탐지 추이(차단·탐지만) | 있음 | 사용자 요구(IPS = 공격/탐지) |
 | 9 | Monitor › IPS | M-IPS3 상위 공격명 | 있음 | |
 | 10 | Monitor › IPS | M-IPS6 고위험 탐지 흐름 | 검색 | |
-| 11 | Monitor › DDoS | M-DD1 공격 타임라인 | 원본 2회(G3 전) | 사용자 요구 |
+| 11 | Monitor › DDoS | M-DD1 공격 타임라인 | 원본 2회 → S7·H14 뒤 IR `min`·`max` | 사용자 요구 |
 | 12 | Monitor › DDoS | M-DD2 진행 중 공격 표 | 원본 | |
 | 13 | Monitor › DDoS | M-DD3 공격 유형 분포 | 있음 | |
-| 14 | Monitor › DDoS | M-DD5 인/아웃바운드 × 프로토콜 트래픽 | **G1 필요** | 사용자 요구 — 1차에 공백을 메운다 |
-| 15 | Monitor › DDoS | M-DD6 존별 트래픽 | **G1 필요** | 사용자 요구 |
+| 14 | Monitor › DDoS | M-DD5 인/아웃바운드 × 프로토콜 트래픽 | `bridgePort` 매핑 + 펼치기(G1) | 사용자 요구 — 1차에 공백을 메운다 |
+| 15 | Monitor › DDoS | M-DD6 존별 트래픽 | 같음 | 사용자 요구 |
 
-1차에 함께 할 기반: 콘텐츠 팩 형식(§4.6) spec, G1(DDoS 브리지 포트·물리 포트·시스템 상태 3개 모듈부터), G3(`min`·`max`).
-G1이 늦어지면 14·15는 "데이터 없음 — 카운터 로그 저장 필요" 상태로 먼저 자리를 잡는다.
+**새 사실로 다시 본 것 (2026-12-09)**
+
+| 질문 | 판단 |
+|---|---|
+| G1을 1차 안에서 앞당기나? | **예 — 시작 순서만.** 위젯 순서(1~15)는 사용자 확정이라 그대로 두되, G1은 사슬이 가장 길다(S7 → A11·D5 → F11 → J). 그래서 S7·B5를 첫 작업으로 함께 시작한다. 대상 모듈은 `bridgePort` → `physicalPort` → `dpxStatus` 순(사용자 요구 M-DD5·DD6이 `bridgePort` 하나로 답해진다) |
+| 1차 범위를 늘리나? | **아니오.** M-DD9(장비 자원)는 `dpxStatus` 매핑이 G1 묶음에 들어가 추가 비용이 거의 없지만, 사용자가 정한 15개를 바꾸지 않고 2차 맨 앞에 둔다 |
+| G1이 늦어지면 | 14·15는 "데이터 없음 — 카운터 로그 저장 필요"로 자리를 먼저 잡는다(v0와 같다) |
 
 ### 6.2 그다음 순서
 
-| 단계 | 내용 |
-|---|---|
-| 2차 | A-T1 대상 조사, A-DD1 공격 상세, A-IPS1 차단 vs 탐지만, M-DD7 통과 vs 차단, M-DD8 임계값, M-FW2·4·5, M-IPS2·4·5·7, D6·D9·D10·D11·D12, G2(방향), G4(탐지 로그 존·공격 ID) |
-| 3차 | Report R-D1·R-W1~W4·R-M1~M2(화면), A-DD3 공격 이력, A-X1, 방화벽·IPS 카운터(G1 나머지 모듈) 위젯 M-FW8·M-IPS8, D8 지도(G10) |
-| 단계 2 | 정책 위생(G5), VPN·감사·ATP·EPP 화면(G6), 사건·SOC 지표(G9), 보고서 예약·PDF, 사용자 위젯 편집 |
-
-### 6.3 작업 후보 (확정 뒤 작업 문서가 된다)
-
-| 후보 | 흐름 | 내용 |
+| 단계 | 내용 | v0에서 바뀐 것 |
 |---|---|---|
-| S-content | spec | 콘텐츠 팩 형식(widgets·boards), `/api/v1/content/*` 경로, IR `min`·`max`·`avg` |
-| A-counter | A | `metrics` 카테고리 확장 + DDoS 카운터 모듈 매핑(SC-Q2 결정에 따라) |
-| F-counter | F | `log_metrics` 테이블 + 카운터 롤업 |
-| A-pack | A | 1차 위젯 15개 콘텐츠 파일 + 생성기 검사 |
-| H-content | H | 콘텐츠 API, `min`·`max` 실행(ClickHouse·기준 구현) |
-| J-boards | J | Dashboard·Monitor 3화면, 공통 부품(stat·line·stacked_bar·mirror_area·gantt·top_table·matrix) |
+| 2차 | **M-DD9 장비 자원**(`dpxStatus`·`NMS_Performance_Data`), **M-DD7 통과 vs 차단**(`bridgePort` + `*_Status`), M-DD8 임계값, A-T1 대상 조사, A-DD1 공격 상세, A-IPS1 차단 vs 탐지만, M-FW2·4·5, M-IPS2·4·5·7, D6·D9·D10·D11·D12, G2 중 매핑 부분(A12), G4(A12), **M-FW8·M-IPS8**(`stat_system`·`stat_monitor`·`Aips_Interface`) | M-DD9·M-FW8·M-IPS8을 3차에서 2차로 — 펼치기 규칙만 생기면 매핑 콘텐츠라서 |
+| 3차 | Report R-D1·R-W1~W4·R-M1~M2(화면), A-DD3 공격 이력, A-X1, `stat_interface`·`stat_allow_deny_traffic`·`Aips_Securityzone` 위젯, G6 VPN·관리·ATP·EPP 화면(**매핑만이라 단계 2에서 당김**), G7 가용성, G5 중 적중 정책, D8 지도(G10), 내부 대역 방향(G2 나머지, IC v2 뒤) | G6을 단계 2에서 3차로 |
+| 단계 2 | 정책 위생 중 "한 번도 안 쓴 정책"(정책 대장), 사건·SOC 지표(G9), 보고서 예약·PDF, 사용자 위젯 편집 | |
+
+### 6.3 작업 (작업 문서로 만든다)
+
+> 쉬운 요약: 계약(spec)을 먼저 정하고, 매핑·엔진·화면이 그 뒤를 따른다. 화살표는 "끝나야 시작".
+
+| ID | 흐름 | 내용 | 입력(이 명세의 절) | 선행 |
+|---|---|---|---|---|
+| **S6** | spec | 콘텐츠 팩 형식(`schema/content/widgets`·`boards` JSON Schema, §4.6 칸·규칙), `/api/v1/content/boards`·`/boards/{id}` OpenAPI | §4.6, SC-D1·D4·D6 | – |
+| **S7** | spec | ① IR v0에 지표 `min`·`max`·`avg` ② 매핑 변환 `expand`(칸 명시 목록 → 키 필드 + `bytes`·`pkts`)와 **Journal 한 줄 → 여러 레코드 규칙**(같은 원문 위치·순번, 원문은 첫 레코드만 또는 공유 — S7에서 정한다) ③ `metrics` 카테고리 필드 확장(`zone`·`iface`·`direction`·`outcome`·`interval_ms`, 기존 `proto`·`bytes`·`pkts`는 공통) | §5.2 G1·G3, §5.3, SC-D2 | – |
+| **B5** | B | loggen 카운터 모듈: 주기 송출, 칸 일관성(drop ≤ rx, total = 합), bps·pps·자원 칸 흔들기, 공격 구간 동조, 예시 없는 모듈 값 | §5.4 | – (S7과 함께 시작) |
+| **A12** | A | G4: threat에 `zone`·`attack_id` + `dpxIps` 매핑 수정. G2: `aips_pkt_dir` 사전(추정 표시) + `Aips_Event` 매핑 | §5.2 G2·G4 | – |
+| **A11** | A | `metrics` 카테고리 + 카운터 매핑: 1묶음 `bridgePort`·`physicalPort`·`dpxStatus`, 2묶음 `NMS_Performance_Data`·`Threshold-based_*_Status`·`stat_system`·`stat_monitor`·`Aips_Interface`·`Aips_System_*`. 골든 테스트는 예시값 | §5.3 | S7 |
+| **A13** | A | 1차 위젯 15개·화면 4개(Dashboard, Monitor Firewall·IPS·DDoS) 콘텐츠 파일 + 생성기 검사 | §4.2·§4.3·§6.1 | S6 (M-DD5·DD6 파일은 A11 뒤) |
+| **D5** | D | ingest 매핑 엔진에 `expand` 구현(줄 하나 → 레코드 N개, 배치 안에서 할당 없이) | S7 | S7 |
+| **F11** | F | `metrics` 원본 테이블(`table.categories`에 추가) + `counter` 롤업(차원 device_id·zone·direction·proto·outcome, 합 bytes·pkts, `max` 상태) + `threat` 롤업 `zone` 차원 | §5.2 G1·G3·G4 | A11, S7 |
+| **H14** | H | 콘텐츠 API(S6) + IR `min`·`max`·`avg` 실행(ClickHouse·기준 구현) | §4.6, G3 | S6, S7 |
+| **J14** | J | Dashboard·Monitor Firewall·IPS·DDoS 화면을 콘텐츠 API로 그리기, 공통 부품(stat·line·stacked_bar·mirror_area·gantt·top_table·matrix) | §4.2·§4.3·§4.7 | H14, A13 (부품은 S6 뒤 바로) |
+| (이후) | A·F·H·J·I | A7 묶음으로 G6 매핑 + `table.categories`, IC v2(내부 대역) → D·H, G7 가용성(H), G8 측정(I) | §6.2 | 2·3차 |
+
+시작 순서
+
+```
+1단: S6 · S7 · B5 · A12          (서로 무관, 동시에)
+2단: A11 · D5 (S7 뒤)   A13 · H14 (S6 뒤, H14는 S7도)
+3단: F11 (A11 뒤)       J14 (H14·A13 뒤)
+→ 1차 15개 위젯 완성. M-DD5·DD6은 F11까지 끝나야 실제 값
+```
 
 ---
 
@@ -399,24 +472,27 @@ G1이 늦어지면 14·15는 "데이터 없음 — 카운터 로그 저장 필�
 | 2026-12-07 | 겉모습은 J12 색 + J10 셸을 그대로 쓴다 | J12 |
 | 2026-12-06 | 장비별 지식은 schema 콘텐츠로만(엔진에 장비 분기 없음) | ADR-0009 |
 | 2026-12-07 | 이 문서는 초안 — 구현하지 않는다 | 사용자 요청(조사·초안 먼저) |
+| 2026-12-09 | **SC-D1** 위젯·화면 정의는 `schema/content/` 콘텐츠 파일에 두고 생성기가 검사한다. 사용자 편집은 단계 2에 그 위에 얹는다 | 사용자 (SC-Q1 추천대로) |
+| 2026-12-09 | **SC-D2** 카운터 로그는 한 줄을 여러 레코드로 **펼친다**(방향·프로토콜·결과마다 한 레코드, 값은 `bytes`·`pkts`). 매핑 변환과 Journal 규칙을 spec에서 먼저 정한다(S7) | 사용자 (SC-Q2 (a)) |
+| 2026-12-09 | **SC-D3** 방향은 장비 값이 있으면 그것, 없으면 site별 내부 대역(CIDR)으로 정한다. 내부 대역은 System › Devices의 site 설정(수신 설정 후속). 존 이름 규칙은 쓰지 않는다 | 사용자 (SC-Q3 (a)+(b)) |
+| 2026-12-09 | **SC-D4** 장비가 없는 장비 유형의 Monitor 화면은 메뉴에 흐리게 보이고 "장비 등록" 안내를 둔다 | 사용자 (SC-Q4 (b)) |
+| 2026-12-09 | **SC-D5** Monitor "실시간" 1차는 1분 롤업을 10초마다 다시 읽는다. DDoS 트래픽만 5초 목표로 시험, 부족하면 단계 2 realtime | 사용자 (SC-Q5 (a)) |
+| 2026-12-09 | **SC-D6** 위젯마다 `/api/v1/stats/query`를 부른다. 묶음 실행은 측정에서 느릴 때만 | 사용자 (SC-Q6 (a)) |
+| 2026-12-09 | **SC-D7** Analysis 메뉴에는 대상 조사·DDoS 공격 이력 두 개만, 나머지는 드릴다운으로 | 사용자 (SC-Q7 (a)) |
+| 2026-12-09 | **SC-D8** 1차 범위에 DDoS 카운터 저장(G1)을 넣는다(M-DD5·DD6 실제 값) | 사용자 (SC-Q8 (a)) |
+| 2026-12-09 | **SC-D9** 고위험 = 위험도 사전 high·critical·fatal(4·5·6, 99 other 제외). 콘텐츠의 상수로 둔다 | 사용자 (SC-Q9 (a)) |
+| 2026-12-09 | 공백은 "로그 정의 매핑으로 닫히는 것"과 "엔진·계약 작업"으로 나눈다. 130개 모듈의 정의·예시값이 있으므로 PoC 데이터는 loggen 템플릿으로 만들고, 실제 장비 확인은 어플라이언스 시험에 남긴다 | 사용자 ("로그 정의 내용을 보고 생성해서 사용하면 되지 않나?"), 이 판 §5 |
+| 2026-12-09 | 1차 위젯 15개와 순서는 그대로. G1 기반 작업(S7·B5)을 첫 단에 시작하고, M-DD9·M-FW8·M-IPS8은 2차, G6은 3차로 당긴다 | 이 판 §6 |
 
 ---
 
 ## 8. 미결정
 
-> 쉬운 요약: 사용자에게 물을 것. 각 질문에 추천안이 있다. "추천대로"라고 답하면 그대로 확정한다.
+> 쉬운 요약: v0의 질문 9개는 모두 정해졌다(§7). 이번에 로그 정의를 읽다가 새로 나온 질문 하나만 남았다.
 
 | 번호 | 질문 | 선택지 | 추천 |
 |---|---|---|---|
-| SC-Q1 | 위젯·화면 정의를 어디에 두나? | (a) `schema/content/`의 콘텐츠 파일(생성기 검사) (b) 화면 코드에 직접 (c) DB에 저장해 사용자가 편집 | **(a).** 장비 중립(ADR-0009)과 매핑·프리셋과 같은 검사를 받는다. 사용자 편집(c)은 단계 2에 (a) 위에 얹는다 |
-| SC-Q2 | 장비 카운터 로그(한 줄에 방향 × 프로토콜 × 결과 칸이 수십 개)를 어떻게 저장하나? | (a) 한 줄을 여러 레코드로 **펼친다**(방향·프로토콜·결과마다 한 행, 칸은 `bytes`·`pkts`) (b) 넓은 카테고리 필드로 그대로(칸마다 컬럼) (c) 장비 칸(`dev.*`)에 두고 원본만 훑는다 | **(a).** 장비마다 칸 이름이 달라도 위젯 하나(`group_by direction, proto`)로 그리고 롤업도 하나다. 대신 매핑에 "펼치기" 변환과 Journal 한 줄 → 여러 레코드 규칙이 필요해 spec 변경이 먼저다. (b)는 장비가 늘 때마다 컬럼이 늘고 위젯이 장비별로 갈린다 |
-| SC-Q3 | 장비가 방향(inbound/outbound)을 주지 않을 때 어떻게 정하나? | (a) site별 **내부 대역**(CIDR)을 등록하고 출발지·목적지로 정한다 (b) 장비가 준 값만 쓰고 없으면 unknown (c) 존 이름 규칙(예: "외부" 존) | **(a) + (b):** 장비 값이 있으면 그것, 없으면 내부 대역으로. 내부 대역은 System › Devices의 site 설정에 둔다(수신 설정 후속). 존 이름 규칙(c)은 장비·고객마다 달라 쓰지 않는다 |
-| SC-Q4 | 등록된 장비가 없는 장비 유형의 Monitor 화면을 메뉴에 보이나? | (a) 숨김 (b) 흐리게 보이고 "장비 등록" 안내 | **(b).** PoC에서 무엇이 가능한지 보여 주고, 등록으로 이어진다 |
-| SC-Q5 | Monitor의 "실시간"을 어디까지로 하나? | (a) 1분 롤업을 10초마다 다시 읽기(수 초~1분 늦음) (b) ingest 지표 스트림으로 초 단위(단계 2 realtime) | **(a)로 1차.** DDoS 트래픽만 5초 목표로 시험하고, 부족하면 (b)를 단계 2에서 |
-| SC-Q6 | 화면 하나의 위젯 질의를 묶어 보내는 API가 필요한가? | (a) 위젯마다 `/stats/query` (b) 묶음 실행 `/stats/query:batch` | **(a)로 시작.** 동시 질의 8개 상한(SC-N4) 안이면 충분하다. 측정에서 느리면 (b) |
-| SC-Q7 | Analysis 메뉴에 어떤 화면을 직접 두나? | (a) 대상 조사·DDoS 공격 이력 두 개, 나머지는 드릴다운으로만 (b) 모든 분석 화면을 메뉴에 | **(a).** 메뉴를 짧게 두고 분석은 위젯에서 눌러 들어간다 |
-| SC-Q8 | 1차 범위에 DDoS 카운터 저장(G1)을 넣나? | (a) 넣는다(M-DD5·DD6 실제 값) (b) 자리만 두고 2차 | **(a).** 사용자가 꼭 원한 내용이 이것이고, 이것 없이는 DDoS 화면이 공격 로그만 보인다 |
-| SC-Q9 | 고위험의 기준 | (a) 위험도 사전의 high·critical·fatal(4·5·6, 99 other 제외) (b) 사용자 설정 | **(a)로 시작**, 콘텐츠의 상수로 두어 바꾸기 쉽게 |
+| SC-Q10 | 카운터 로그의 **합계 행**(`bridgePort` 등의 `summary_type`=1 "Total Zone", `zone_type`, `nif_total`)을 어떻게 다루나? 개별 존 행과 함께 오므로 그냥 더하면 두 번 센다 | (a) 합계 행도 저장하고, 레코드에 `summary`(합계 여부) 필드를 둔다. 존별 위젯은 개별 행만, 전체 위젯은 합계 행만 쓴다(콘텐츠의 `query` 필터) (b) 합계 행을 버리고 전체는 개별 행을 더해 만든다 (c) 개별 행을 버리고 합계 행만 | **(a).** 장비가 계산한 합계가 진짜 값이다(개별 존에 속하지 않는 트래픽도 합계에는 들어갈 수 있다 — **추정**). 필터는 콘텐츠에 적으므로 엔진 분기가 없다. S7에서 필드 이름을 정한다 |
 
 ---
 
