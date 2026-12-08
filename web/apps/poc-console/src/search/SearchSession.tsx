@@ -451,6 +451,10 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
 
   const total = count.pending ? null : readCount(count.data);
   const pending = search.pending || compare.pending || count.pending || histogramRequest.pending;
+  // 실행 단추의 "취소"는 문서 검색(또는 비교)이 도는 동안만이다(J13). 건수·히스토그램은 문서 뒤에 따라오고, 히스토그램은 프리셋이 온 뒤에야
+  // 나가므로 이것까지 넣으면 검색이 끝나 "검색"으로 돌아온 단추가 잠시 뒤 다시 "취소"로 바뀌어, 그때 누른 사용자는 다시 실행 대신 취소를 했다.
+  // 다시 실행하면 따라오는 요청도 새로 보낸다(useRequest가 앞 요청을 끊는다). 탭의 도는 표시(onStatus)는 모든 요청을 본다.
+  const runPending = search.pending || compare.pending;
   useEffect(() => {
     callbacks.current.onStatus(pending ? 'running' : 'done');
   }, [pending]);
@@ -635,7 +639,7 @@ export function SearchSession({ active, initial, onChange, onStatus }: SearchSes
               onChange={(timeRange: TimeRange, relative: number | null) => update({ timeRange, relative })}
             />
           }
-          actions={<QuerySubmit pending={pending} dirty={dirty} onSubmit={onRun} onCancel={onCancel} />}
+          actions={<QuerySubmit pending={runPending} dirty={dirty} onSubmit={onRun} onCancel={onCancel} />}
         />
         {example === null && (
           <ConditionChips

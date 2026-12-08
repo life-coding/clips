@@ -142,7 +142,7 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     render(shell('/search', onNavigate));
     expect(screen.queryByRole('navigation', { name: '주 메뉴' })).toBeNull();
     expect(document.querySelectorAll('.shell__product')).toHaveLength(1);
-    expect(document.querySelector('.shell__gnb .shell__product')?.textContent).toBe('PoC 콘솔');
+    expect(document.querySelector('.shell__gnb .shell__product')?.textContent).toBe('Clips PoC 콘솔');
     expect(document.querySelector('.shell__gnb .shell__logo')).not.toBeNull();
     expect(screen.getByRole('heading', { level: 1 }).closest('.shell__pagehead')).not.toBeNull();
     const lnb = within(screen.getByRole('navigation', { name: '화면 메뉴' }));

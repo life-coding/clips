@@ -106,8 +106,6 @@
   float: left;
   width: 120px;
   font-size: var(--font-size-xs);
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 

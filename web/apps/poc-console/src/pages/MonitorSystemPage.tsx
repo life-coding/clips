@@ -57,7 +57,8 @@ export function MonitorSystemPage() {
         <Card span={8} spanMd={12} title="프로세스 생존 · 자원" hint="JVM 값(heap·GC)은 runtime이 jvm인 프로세스에만 있다. 수집이 끊긴 프로세스가 위로 온다.">
           <ProcessTable snapshot={full} />
         </Card>
-        <SignalsCard title="시스템 이상 신호" signals={systemSignals} allClear="프로세스·디스크가 정상 범위다." />
+        {/* 1600 아래에서는 프로세스 표가 12칸이 되므로 이 패널도 12칸 — 반쪽 외톨이를 남기지 않는다(J13). */}
+        <SignalsCard title="시스템 이상 신호" signals={systemSignals} allClear="프로세스·디스크가 정상 범위다." spanMd={12} />
 
         <h2 className="ds-group-title">파이프라인 · 저장 공간</h2>
         <PipelineSummary snapshot={snapshot} signals={pipelineSignals} />

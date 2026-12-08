@@ -12,6 +12,7 @@ export * from './data-query.js';
 export * from './ops-metrics.js';
 export * from './pipeline-stream.js';
 export * from './metrics.js';
+export * from './datetime.js';
 export * from './history.js';
 export * from './examples.js';
 export * from './log-onboarding.js';

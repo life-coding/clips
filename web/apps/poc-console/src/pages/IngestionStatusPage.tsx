@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useState } from 'react';
 import {
+  formatDateTimeShort,
   getConfigRevision,
   type ConfigRevisionStatus,
   type ConfigSyncState,
@@ -488,7 +489,7 @@ function QuarantineCard({ snapshot }: { readonly snapshot: PipelineSnapshot | nu
 }
 
 function formatTimestampShort(iso: string): string {
-  return new Date(iso).toLocaleString('ko-KR', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hour12: false });
+  return formatDateTimeShort(iso) ?? iso;
 }
 
 /**

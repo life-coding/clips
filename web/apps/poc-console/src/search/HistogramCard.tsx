@@ -5,7 +5,7 @@
  * 문서 목록과 **따로 요청**한다(먼저 그려져도 된다). 숨기면 요청하지 않는다 — 한 화면이 여는 쿼리 수를 줄이는 자리다(§4.3).
  */
 import type { FieldDescriptor, StatsMeta, TimeRange } from '@web/api-client';
-import { formatNumber } from '@web/api-client';
+import { formatDateTime, formatNumber } from '@web/api-client';
 import { HelpTip, Icon, MAX_SERIES, ProblemView, Skeleton, StackedHistogram } from '@web/design-system';
 import type { DictionaryMap } from './catalog.ts';
 import { displayText } from './FieldValue.tsx';
@@ -36,7 +36,7 @@ export interface HistogramCardProps {
 
 /** 버킷 시각 표시. 화면은 브라우저 시간대로 보인다(common.yaml §3: 저장·전송은 UTC, 표시는 화면). */
 function formatTime(ms: number): string {
-  return new Date(ms).toLocaleString('ko-KR', { hour12: false });
+  return formatDateTime(ms) ?? '—';
 }
 
 /** 축 눈금: 간격이 하루 미만이면 시:분, 아니면 월-일. */

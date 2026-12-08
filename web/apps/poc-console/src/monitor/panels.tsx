@@ -29,18 +29,21 @@ export function SignalsCard({
   signals,
   allClear,
   span = 4,
+  spanMd,
   children,
 }: {
   readonly title: string;
   readonly signals: readonly Signal[];
   readonly allClear: string;
   readonly span?: 4 | 5 | 6 | 12;
+  /** 1600px 아래 칸 수. 옆 패널이 그 폭에서 12칸이 되면 이것도 12로 준다 — 반쪽 외톨이가 남지 않게(J8 규칙 4). */
+  readonly spanMd?: 4 | 5 | 6 | 7 | 8 | 12;
   readonly children?: ReactNode;
 }) {
   return (
     <Card
       span={span}
-      spanMd={span === 12 ? 12 : 5}
+      spanMd={spanMd ?? (span === 12 ? 12 : 5)}
       title={title}
       meta="심각한 순"
       actions={

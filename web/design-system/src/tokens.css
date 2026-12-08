@@ -92,6 +92,10 @@
   --status-critical: #c84444;
   --status-critical-soft: rgba(200, 68, 68, 0.08);
   --status-critical-border: rgba(200, 68, 68, 0.45);
+  /* 상태색 위 작은 글자(알림 벨 건수 배지, J13). 흰 글자는 주의·심각색 위에서 3:1도 안 돼 짙은 글자를 쓴다(주의 5.56, 심각 4.28 — 고른 상태색에서 가장 높은 쪽),
+     장애는 라이트에서 흰 글자 4.81. */
+  --on-status-warning: #1f2329;
+  --on-status-critical: #ffffff;
 
   /* 그림자 (떠 있는 것에만) */
   --shadow-popover: 0 4px 16px rgba(22, 26, 34, 0.08);
@@ -205,6 +209,8 @@
     --status-critical: #ef7676;
     --status-critical-soft: rgba(239, 118, 118, 0.12);
   --status-critical-border: rgba(239, 118, 118, 0.45);
+    /* 다크 장애색(#ef7676) 위 작은 글자는 짙은 글자(5.65:1). */
+    --on-status-critical: #1f2329;
     --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
     /* J12 다크(참고 화면 다크): 바탕·GNB #4c4c4c, 본문 면·네비게이션 막대·좌측 메뉴 #303030(순검정 없음). */
@@ -254,6 +260,8 @@
   --status-critical: #ef7676;
   --status-critical-soft: rgba(239, 118, 118, 0.12);
   --status-critical-border: rgba(239, 118, 118, 0.45);
+    /* 다크 장애색(#ef7676) 위 작은 글자는 짙은 글자(5.65:1). */
+    --on-status-critical: #1f2329;
   --shadow-popover: 0 6px 24px rgba(0, 0, 0, 0.45);
   --shadow-flyout: -6px 0 24px rgba(0, 0, 0, 0.5);
     /* J12 다크(참고 화면 다크): 바탕·GNB #4c4c4c, 본문 면·네비게이션 막대·좌측 메뉴 #303030(순검정 없음). */
@@ -543,8 +551,6 @@ a {
   line-height: 14px;
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -560,8 +566,6 @@ a {
   margin: var(--space-3) 0 var(--space-1);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
   color: var(--text-secondary);
 }
 
@@ -929,6 +933,14 @@ a {
   min-height: 20px;
 }
 
+/* 라벨과 그 옆 도움말(ⓘ)을 한 묶음으로 — 상태 배지는 오른쪽 끝에 남는다. */
+.ds-tile__labelgroup {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+}
+
 /* 상태가 있는 타일은 왼쪽 막대로도 알린다(배지의 기호·라벨과 함께).
    정상(good)은 막대를 두지 않는다 — 평소에는 무채색이고 문제가 있을 때만 색이 눈에 띄게. */
 .ds-tile--warning {
@@ -970,8 +982,6 @@ a {
 .ds-tile__label {
   font-size: var(--font-size-xs);
   font-weight: 500;
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
   color: var(--text-muted);
 }
 
@@ -1088,8 +1098,6 @@ a {
   color: var(--text-muted);
   font-size: var(--font-size-xs);
   font-weight: 600;
-  letter-spacing: var(--letter-spacing-label);
-  text-transform: uppercase;
   border-bottom-color: var(--border-hairline);
   z-index: 1;
 }
@@ -1416,6 +1424,17 @@ a {
 .ds-flow__stage--selected {
   background: var(--surface-raised);
   border-top: 3px solid var(--accent);
+}
+
+/* 단계 칸의 "p99 · 오류 · 버림" 줄: 항목은 한 덩어리로 두고 사이 가운뎃점에서만 줄을 바꾼다. */
+.ds-flow__line--items {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: var(--space-2);
+}
+
+.ds-flow__line--items > span {
+  white-space: nowrap;
 }
 
 .ds-flow__name {

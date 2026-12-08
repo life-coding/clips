@@ -100,6 +100,8 @@ export interface StatTileProps {
   readonly href?: string;
   /** 링크 이름. 없으면 라벨을 쓴다. */
   readonly hrefLabel?: string;
+  /** 라벨 바로 옆에 붙일 것(도움말 ⓘ 등). 타일 아래에 따로 두면 값 밑에 외톨이로 떠 보인다(J13). */
+  readonly labelExtra?: ReactNode;
   readonly children?: ReactNode;
 }
 
@@ -113,6 +115,7 @@ export function StatTile({
   kpi = false,
   href,
   hrefLabel,
+  labelExtra,
   children,
 }: StatTileProps) {
   const missing = value === null || value === NO_DATA;
@@ -121,7 +124,10 @@ export function StatTile({
   return (
     <div className={`ds-tile ds-tile--${shownTone}${kpi ? ' ds-tile--kpi' : ''}`}>
       <span className="ds-tile__head">
-        <span className="ds-tile__label">{label}</span>
+        <span className="ds-tile__labelgroup">
+          <span className="ds-tile__label">{label}</span>
+          {labelExtra}
+        </span>
         {shownTone !== 'neutral' && toneLabel !== undefined && (
           <span className={`ds-badge ds-badge--${shownTone} ds-tile__tone`}>
             <span className="ds-badge__dot" aria-hidden="true" />

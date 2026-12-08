@@ -911,9 +911,14 @@ describe('검색 기간 — 상대 기간·공유 링크 (J8 결정 2026-12-06)'
     expect(tabs()[0]?.getAttribute('aria-label')).toContain('최근 1시간');
 
     await new Promise((resolve) => setTimeout(resolve, 5));
+    // 문서 검색이 끝나 실행 단추가 "검색"으로 돌아올 때까지 기다린다. 뒤따르는 건수·히스토그램이 아직 돌아도 단추는 "검색"이어야 한다(J13).
+    const run = await within(screen.getByRole('tabpanel')).findByRole('button', { name: '검색' });
+    const before = searches().length;
     await act(async () => {
-      within(screen.getByRole('tabpanel')).getByRole('button', { name: '검색' }).click();
+      run.click();
     });
+    // 누르면 반드시 새 검색이 나가고(취소로 바뀌어 있지 않다), 상대 기간을 지금 기준으로 다시 푼다.
+    await waitFor(() => expect(searches().length).toBeGreaterThan(before));
     await waitFor(() => expect(Date.parse(sentRange().to)).toBeGreaterThan(Date.parse(first.to)));
   });
 
@@ -1015,5 +1020,32 @@ describe('J9 — 장비 유형 필터: 기간 안에 로그가 있는 유형만'
     const group = within(screen.getByRole('group', { name: '장비 유형' }));
     await waitFor(() => expect(group.getByRole('button', { name: /DDoS/ })).toBeTruthy());
     expect(screen.getByText(/사전의 모든 유형을 보인다/)).toBeTruthy();
+  });
+});
+
+describe('J13 — 실행 단추는 문서 검색이 끝나면 "검색"으로 남는다', () => {
+  it('히스토그램이 아직 도는 동안에도 단추는 "취소"로 바뀌지 않고, 누르면 다시 검색한다', async () => {
+    // 히스토그램 응답을 붙잡아 둔다(풀지 않는다) — 문서 검색은 끝났고 따라오는 요청만 도는 상태.
+    mockApi();
+    const answer = globalThis.fetch;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: string | URL | Request, init?: RequestInit) => {
+        const body = init?.body === undefined ? undefined : (JSON.parse(String(init.body)) as Record<string, unknown>);
+        if (String(input).includes('/api/v1/stats/query') && aggregationOf(body)['kind'] === 'time_series') {
+          return new Promise<Response>(() => undefined);
+        }
+        return answer(input, init);
+      }),
+    );
+    await openPage();
+    const panel = within(screen.getByRole('tabpanel'));
+    const run = await panel.findByRole('button', { name: '검색' });
+    expect(panel.queryByRole('button', { name: '취소' })).toBeNull();
+    const before = searches().length;
+    await act(async () => {
+      run.click();
+    });
+    await waitFor(() => expect(searches().length).toBeGreaterThan(before));
   });
 });

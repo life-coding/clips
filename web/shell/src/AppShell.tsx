@@ -39,8 +39,8 @@ export interface AppShellProps {
 const MAIN_ID = 'console-main';
 const SIDE_ID = 'console-side';
 
-/** 제품 이름. 배포물 이름(ADR-0008)이 정해지기 전까지 PoC 이름을 쓴다. GNB 한 곳에만 쓴다. */
-export const PRODUCT_NAME = 'PoC 콘솔';
+/** 제품 이름(GNB 한 곳에만). 배포물 이름 Clips(ADR-0008 — 제품명은 배포물에만) + 이 빌드가 PoC 콘솔이라는 것. */
+export const PRODUCT_NAME = 'Clips PoC 콘솔';
 
 export function AppShell({ sections, current, onNavigate, context, alerts, children }: AppShellProps) {
   // 설정 한 곳(api-client/config.ts)이 정한 주소를 그대로 보여준다.
