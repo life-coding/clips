@@ -63,12 +63,16 @@
 
     "StatsSource": {
       "title": "집계 질의 — POST /api/v1/stats/query",
-      "description": "IR 집계(spec/ir/aggregation.schema.json)에서 `version`·`time_range`를 뺀 틀. `aggregation`은 IR 그대로다 — S7이 더하는 지표(`min`·`max`·`avg`)도 IR에 들어오면 여기서 바로 쓸 수 있다.",
+      "description": "IR 집계(spec/ir/aggregation.schema.json)에서 `version`·`time_range`를 뺀 틀. IR 루트 `source`는 `from`으로 적는다(위젯의 `source`와 이름이 겹치므로). `aggregation`은 IR 그대로다 — S7이 더하는 지표(`min`·`max`·`avg`)도 IR에 들어오면 여기서 바로 쓸 수 있다.",
       "type": "object",
       "additionalProperties": false,
       "required": ["kind", "aggregation"],
       "properties": {
         "kind": { "const": "stats" },
+        "from": {
+          "description": "읽는 행의 종류(S8, README §4.10). 생략하면 `records`(로그 레코드). `attacks`면 공격 단위 행(spec/ir/README.md §3.3)을 읽는다 — server가 IR 루트 `source`로 옮긴다. `attacks`면 `scope`에 `category`·`module`을 두지 않고, 쓸 수 있는 필드는 spec/ir/sources.json `attacks.fields`다(V3).",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/Source"
+        },
         "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
         "aggregation": { "$ref": "https://clipsplatform.dev/spec/ir/v0/aggregation.schema.json#/$defs/Aggregation" },
         "auto_interval": {
@@ -92,6 +96,10 @@
       "required": ["kind", "limit"],
       "properties": {
         "kind": { "const": "search" },
+        "from": {
+          "description": "읽는 행의 종류(S8, README §4.10). 생략하면 `records`(로그 레코드). `attacks`면 공격 단위 행(spec/ir/README.md §3.3)을 읽는다 — server가 IR 루트 `source`로 옮긴다. `attacks`면 `scope`에 `category`·`module`을 두지 않고, 쓸 수 있는 필드는 spec/ir/sources.json `attacks.fields`다(V3).",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/Source"
+        },
         "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
         "sort": {
           "type": "array",

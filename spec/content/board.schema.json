@@ -81,7 +81,7 @@
 
     "params": {
       "title": "화면 인자",
-      "description": "드릴다운으로 들고 오는 값(A-T1의 IP 하나). 값이 있으면 그 화면의 모든 위젯 질의에 `fields` 중 하나라도 같다(`or` of `eq`) 조건이 더해진다.",
+      "description": "드릴다운으로 들고 오는 값(A-T1의 IP 하나, A-DD1의 공격 ID 하나). 값이 있으면 위젯마다 `fields` 중 **그 위젯의 범위에서 쓸 수 있는 필드만** 골라 `eq`(하나) 또는 `or` of `eq`(여럿) 조건을 더한다(README §4.10, S8). 쓸 수 있는 필드가 하나도 없는 위젯은 배치 자리의 `ignore_params`에 그 인자를 적어야 한다(생성기 V8).",
       "type": "array",
       "minItems": 1,
       "maxItems": 8,
@@ -124,7 +124,7 @@
           "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/LiteralType"
         },
         "fields": {
-          "description": "값을 비교할 필드들. 여럿이면 `or`(A-T1: `src_ip` 또는 `dst_ip`).",
+          "description": "값을 비교할 필드들. 위젯마다 그 위젯의 범위에 있는 것만 쓴다(README §4.10). 범위에 여럿이 있으면 `or`(A-T1: `src_ip` 또는 `dst_ip`). 카테고리마다 이름이 다른 같은 값을 함께 적는다(A-DD1: `attack_id`(ddos·공격 행), `threat_attack_id`(threat)). 모두 인자 `type`과 같은 타입이어야 한다.",
           "type": "array",
           "minItems": 1,
           "maxItems": 4,
@@ -152,6 +152,15 @@
         "refresh_s": {
           "description": "이 자리에서만 위젯의 새로고침을 바꾼다.",
           "$ref": "common.schema.json#/$defs/RefreshSeconds"
+        },
+        "ignore_params": {
+          "title": "적용하지 않을 화면 인자",
+          "description": "이 자리의 위젯에는 이 인자들을 조건으로 붙이지 않는다(README §4.10, S8). 인자 값과 무관한 맥락 위젯(예: 공격 상세 화면의 장비 전체 트래픽)에 쓴다. 화면은 이 자리에 \"<인자 이름>로 거르지 않음\" 표시를 단다. 이름은 이 화면의 `params[].name`이어야 한다(생성기 V8).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/ParamName" }
         }
       }
     }

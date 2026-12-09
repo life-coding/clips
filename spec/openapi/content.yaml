@@ -500,6 +500,21 @@ components:
         refresh_s:
           description: 이 자리의 **실제** 새로고침(자리 값 → 위젯 값 → 화면 값 순으로 고른 것).
           $ref: '#/components/schemas/RefreshSeconds'
+        param_fields:
+          description: |
+            화면 인자마다 **이 자리의 위젯에 실제로 붙일 필드**(S8, `spec/content/README.md` §4.10). 키 = 인자 이름(`params[].name`),
+            값 = 그 인자의 `fields` 중 위젯 범위에서 쓸 수 있는 것(원래 순서). 빈 배열 = 이 자리에는 그 인자를 붙이지 않는다
+            (`ignore_params`) — 화면은 "<인자 이름>로 거르지 않음" 표시를 단다. 화면은 이 값으로 §4.2의 6번 조건을 만든다
+            (필드 하나면 `eq`, 여럿이면 `or` of `eq`). 장비 상태 원천의 자리와 화면에 인자가 없으면 빠진다.
+            **빠졌으면** 화면은 인자의 `fields` 전체를 붙인다(S8 이전 server — 그때는 인자가 공통 필드만 썼다).
+          type: object
+          maxProperties: 8
+          additionalProperties:
+            type: array
+            maxItems: 4
+            uniqueItems: true
+            items:
+              $ref: 'common.yaml#/components/schemas/FieldName'
 
     Widget:
       title: 위젯 하나(펼친 것)
@@ -586,7 +601,8 @@ components:
         request:
           title: 집계 IR 틀
           description: |
-            `spec/ir/aggregation.schema.json`에서 `time_range`만 빠진 객체(`version`·`filter`·`aggregation`).
+            `spec/ir/aggregation.schema.json`에서 `time_range`만 빠진 객체(`version`·`source`·`filter`·`aggregation`).
+            위젯 `source.from`이 있으면 IR `source`로 옮긴다(S8, `attacks`면 공격 단위 행).
             `filter`는 화면 `device_types`·`filter` + 위젯 `scope`·`source.filter`를 상수까지 풀어 `and`로 합친 노드 하나이고,
             조건이 없으면 빠진다. 화면이 `time_range`와 동적 조건을 더해 `POST /api/v1/stats/query`의 `ir`로 보낸다.
           type: object
@@ -608,7 +624,8 @@ components:
         request:
           title: 검색 IR 틀
           description: |
-            `spec/ir/query.schema.json`에서 `time_range`·`page`가 빠진 객체(`version`·`filter`·`sort`·`limit`·`fields`).
+            `spec/ir/query.schema.json`에서 `time_range`·`page`가 빠진 객체(`version`·`source`·`filter`·`sort`·`limit`·`fields`).
+            `source`는 `StatsWidgetSource.request`와 같다.
             `filter`를 만드는 규칙은 `StatsWidgetSource.request`와 같다. `POST /api/v1/logs/search`의 `ir`로 보낸다.
           type: object
           x-json-schema: ../ir/query.schema.json

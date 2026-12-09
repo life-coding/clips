@@ -1,0 +1,17 @@
+{
+  "$comment": "SC D4 '진행 중 N' (S8) — 공격 단위 행(source attacks, README §3.3)에서 기간과 겹치는 진행 중 공격 수. 공격 하나가 행 하나라 count가 곧 공격 수다(distinct_count(attack_id)가 필요 없다). 기간 내 전체 M은 같은 질의에서 attack_state 조건을 뺀다",
+  "version": "v0",
+  "source": "attacks",
+  "time_range": {
+    "from": "2026-12-08T10:00:00Z",
+    "to": "2026-12-09T10:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "attack_state",
+    "value": { "type": "string", "value": "open" }
+  },
+  "aggregation": {
+    "kind": "count"
+  }
+}

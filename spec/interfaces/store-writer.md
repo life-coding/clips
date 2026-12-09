@@ -145,6 +145,20 @@ public interface StoredRecord {
     int schemaVersion();
     int flags();
 
+    /**
+     * 펼친 레코드의 묶음 안 순번(spec/journal/expand.md §3.2, record.proto 12). 펼치지 않은 레코드는 0이다. (S8 문서화, F11 구현)
+     *
+     * <p>런너(C)가 X2(expand.md §4.4)를 이미 걸었으므로 음수가 아니고 64 미만이다 — 위반 값은 0으로 바뀌어 온다.
+     * 원문({@link #raw})은 순번 0인 머리에만 있고, 머리의 offset은 {@code offset() - expandIndex()}다(§4 4.9).
+     * 묶음의 다른 레코드가 이 배치에 있다고 가정하지 않는다(X1). 묶음 크기(record.proto 13)는 내보내지 않는다 —
+     * 원문 찾기에는 순번만 필요하고, 크기는 소비자가 믿지 않는 값이다(F11 결정).
+     *
+     * <p>기본 구현은 0이다 — 펼치기를 모르는 구현(시험용 등)이 그대로 컴파일되고, 그 레코드는 보통 레코드로 저장된다(X3).
+     */
+    default int expandIndex() {
+        return 0;
+    }
+
     /** 원본 바이트. 저장소가 원본을 보관하지 않으면 읽지 않는다. */
     byte[] raw();
 
@@ -341,6 +355,12 @@ type StoredRecord struct {
 	Flags           uint32
 	Raw             []byte
 	Fields          []Field
+
+	// ExpandIndex·ExpandCount는 펼친 레코드의 묶음 안 순번과 묶음 크기다(record.proto 12·13, spec/journal/expand.md §3.2).
+	// 펼치지 않은 레코드는 둘 다 0이다. 디코더가 X2(§4.4)를 이미 걸었으므로 0이 아니면 ExpandIndex < ExpandCount ≤ 64다.
+	// 원문(Raw)은 ExpandIndex 0인 머리에만 있고 머리의 offset은 Offset − ExpandIndex다(§4 4.9). (S8 문서화, F11 구현)
+	ExpandIndex uint32
+	ExpandCount uint32
 }
 
 // Field는 field_id 하나와 그 값이다. Type이 어느 칸이 유효한지 정한다.
@@ -529,6 +549,8 @@ Journal의 전달 보장은 **최소 1회**다(spec/journal/segment-format.md §
     (기본값 false = 지금 동작), `StoredRecord`의 내보내지 않는 필드 — C6 후속. 기존 필드·메서드의 의미는 바뀌지 않는다.
   - **C7 (2026-12-07):** `RecordBatch.generation`(Java 기본 구현 = 빈 문자열, Go `Generation` 필드), 멱등 키 `(stream, generation, offset)`(§4.1·4.2),
     세대별 재시작 위치(§4.7), 이행 규칙(§4.8). 규칙을 **좁히는** 변경이다(더 많은 레코드를 서로 다르게 본다) — 빠지던 레코드가 저장된다.
+  - **S8 (2026-12-09):** 펼친 레코드의 묶음 순번 — Java `StoredRecord.expandIndex()`(기본 구현 0), Go `StoredRecord.ExpandIndex`·`ExpandCount`.
+    F11이 §4 4.9("`expand_index`를 보관한다")를 구현하며 이미 더한 것을 문서에 옮겼다(새 메서드 + 기본 구현이라 허용 범위). 뜻은 바뀌지 않는다.
 
 ## 9. 미결정
 

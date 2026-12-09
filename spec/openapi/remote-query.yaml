@@ -871,6 +871,20 @@ components:
               type: string
               minLength: 1
               maxLength: 32
+        sources:
+          description: |
+            읽을 수 있는 IR 원천 (query-engine.md §5.10 `sources`, S8 추가, `spec/ir/common.schema.json` `Source`). **선택 항목**이다.
+            **없으면 `["records"]`로 읽는다** — 레코드는 모든 저장소가 읽어 왔으므로 "아무것도 못 한다"로 읽으면 옛 저장소의
+            모든 질의가 막힌다. 반대로 `attacks`는 적혀 있을 때만 한다고 본다(옛 저장소가 공격 행을 한다고 오인하지 않게).
+            어댑터는 모르는 원천 값을 무시한다.
+          type: array
+          uniqueItems: true
+          minItems: 1
+          maxItems: 16
+          items:
+            type: string
+            minLength: 1
+            maxLength: 32
 
     # --- 오류 ---------------------------------------------------------------
 
