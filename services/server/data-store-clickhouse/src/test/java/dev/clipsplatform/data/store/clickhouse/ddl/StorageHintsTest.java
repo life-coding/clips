@@ -85,6 +85,26 @@ class StorageHintsTest {
     }
 
     @Test
+    void attackLinkIsChecked() throws IOException {
+        // F12(S9): 연결된 레코드의 키·최고치 필드는 연결 원본에 있어야 하고, 최고치 타입은 원천과 같아야 한다.
+        assertRejected(committed().replace("attack.link.key = threat_attack_id", "attack.link.key = attack_id"),
+                "attack.link.key");
+        assertRejected(committed().replace("attack.link.peak.rate = threat_rate", "attack.link.peak.rate = signature"),
+                "attack.link.peak.rate");
+        assertRejected(committed().replace("attack.link.source = threat", "attack.link.source = ddos"), "원천과 같은");
+        // 원천 최고치(attack.peaks)에 없는 필드의 짝은 받지 않는다.
+        assertRejected(committed().replace("attack.link.peak.rate", "attack.link.peak.bytes"), "attack.link");
+    }
+
+    @Test
+    void attackLinkDeclaresTheLinkedPeak() throws IOException {
+        StorageLayout.AttackLinkView link = layoutOf(committed()).attackState().orElseThrow().link().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals("log_threat", link.source());
+        org.junit.jupiter.api.Assertions.assertEquals("threat_rate", link.peaks().get("max_rate").field());
+        org.junit.jupiter.api.Assertions.assertEquals("mv_ddos_attack_state_threat", link.mv());
+    }
+
+    @Test
     void badIntervalIsRejected() throws IOException {
         assertRejected(committed().replace("rollup.intervals = 1m, 1h, 1d", "rollup.intervals = 1m, 1w"), "간격");
     }

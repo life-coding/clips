@@ -79,7 +79,19 @@ public final class ClickHouseDdl {
         }
         layout.attackState().ifPresent(attack -> {
             statements.add(createAttackState(attack));
+            attack.link().ifPresent(link -> {
+                // 이행(F12): F11이 만든 표에 연결 칸을 더하고 보관 식을 바꾼다. 옛 행의 기본값(NULL, 1970-01-01)은
+                // "연결 값 없음"과 뜻이 같다. MODIFY TTL은 같은 식이어도 TTL을 다시 계산하지만 표는 공격 수만큼이라 작다.
+                for (RollupColumn column : link.peaks().values()) {
+                    statements.add("ALTER TABLE " + q(attack.table()) + " ADD COLUMN IF NOT EXISTS " + q(column.name())
+                            + " " + column.type());
+                }
+                statements.add("ALTER TABLE " + q(attack.table()) + " ADD COLUMN IF NOT EXISTS "
+                        + q(link.lastColumn().name()) + " " + link.lastColumn().type());
+                statements.add("ALTER TABLE " + q(attack.table()) + " MODIFY " + attackTtl(attack));
+            });
             statements.add(createAttackStateView(attack));
+            attack.link().ifPresent(link -> statements.add(createAttackLinkView(attack, link)));
             statements.add(createAttackView(attack));
         });
         return List.copyOf(statements);
@@ -90,6 +102,7 @@ public final class ClickHouseDdl {
         List<String> statements = new ArrayList<>();
         layout.attackState().ifPresent(attack -> {
             statements.add("DROP VIEW IF EXISTS " + q(attack.view()));
+            attack.link().ifPresent(link -> statements.add("DROP VIEW IF EXISTS " + q(link.mv())));
             statements.add("DROP VIEW IF EXISTS " + q(attack.mv()));
             statements.add("DROP TABLE IF EXISTS " + q(attack.table()));
         });
@@ -272,17 +285,78 @@ public final class ClickHouseDdl {
         for (RollupColumn column : attack.metricColumns()) {
             lines.add("    " + q(column.name()) + " " + column.type());
         }
+        attack.link().ifPresent(link -> {
+            for (RollupColumn column : link.peaks().values()) {
+                lines.add("    " + q(column.name()) + " " + column.type());
+            }
+            lines.add("    " + q(link.lastColumn().name()) + " " + link.lastColumn().type());
+        });
         sql.append(String.join(",\n", lines)).append("\n)\n");
         sql.append("ENGINE = AggregatingMergeTree\n");
         // 파티션을 두지 않는다: 공격 하나가 날·달 경계를 넘으면 행이 다른 파티션에 갈려 영원히 합쳐지지 않는다. 표는 공격 수만큼만
         // 행이 있어 작다. 읽는 쪽(뷰)이 늘 GROUP BY로 합치므로 병합 전이어도 결과는 같다.
         sql.append("ORDER BY (").append(attack.keyColumns().stream().map(c -> q(c.name()))
                 .collect(Collectors.joining(", "))).append(")\n");
-        // 보관: 마지막으로 보인 시각 + 원천 카테고리 보관 기간. 원본 로그가 지워진 공격은 표에서도 빠진다.
-        sql.append("TTL toDateTime(").append(q(StorageLayout.ATTACK_LAST_COLUMN)).append(") + INTERVAL ")
-                .append(attack.retentionDays()).append(" DAY\n");
+        sql.append(attackTtl(attack)).append('\n');
         sql.append("SETTINGS non_replicated_deduplication_window = ").append(StorageLayout.DEDUP_WINDOW_BLOCKS);
         return sql.toString();
+    }
+
+    /**
+     * 보관: 마지막으로 보인 시각 + 원천 카테고리 보관 기간. 원본 로그가 지워진 공격은 표에서도 빠진다. 연결 레코드(S9)가 있으면
+     * 그 마지막 시각도 본다 — 연결 행은 원천 마지막 시각이 0(중립값)이라, 원천 행과 합쳐지기 전에 TTL 병합이 돌면 바로 지워진다
+     * (탐지 로그가 시작 로그보다 먼저 올 수 있다).
+     */
+    private static String attackTtl(StorageLayout.AttackStateTable attack) {
+        String last = q(StorageLayout.ATTACK_LAST_COLUMN);
+        String time = attack.link().map(l -> "greatest(" + last + ", " + q(l.lastColumn().name()) + ")").orElse(last);
+        return "TTL toDateTime(" + time + ") + INTERVAL " + attack.retentionDays() + " DAY";
+    }
+
+    /**
+     * 연결된 레코드 → 상태 표(S9). 연결 칸과 연결 마지막 시각만 값을 내고, 원천 칸은 합쳐도 결과가 바뀌지 않는 중립값이다:
+     * 처음 시각은 DateTime64가 담는 가장 늦은 시각(min에 지지 않는다), 마지막 시각은 0(max에 지지 않는다), 속성·최고치 NULL,
+     * 단계 0, 건수 0. 그래서 원천 레코드가 있는 공격의 시각·단계·건수는 그대로이고, 원천 레코드가 없는 키는 건수 0이라 뷰가 거른다.
+     * 시간 조건을 두지 않는다 — 공격 구간 밖의 연결 레코드도 센다(S9).
+     */
+    private static String createAttackLinkView(StorageLayout.AttackStateTable attack,
+            StorageLayout.AttackLinkView link) {
+        List<String> select = new ArrayList<>();
+        List<String> groupBy = new ArrayList<>();
+        for (RollupColumn column : attack.keyColumns()) {
+            String expression = column.name().equals(attack.keyField())
+                    ? "assumeNotNull(" + q(link.keyField()) + ") AS " + q(column.name()) : q(column.field());
+            select.add("    " + expression);
+            groupBy.add(q(column.name()));
+        }
+        for (RollupColumn column : attack.metricColumns()) {
+            String expression = switch (column.name()) {
+                case StorageLayout.ATTACK_FIRST_COLUMN -> "toDateTime64('" + MAX_TIMESTAMP + "', 6, 'UTC')";
+                case StorageLayout.ATTACK_LAST_COLUMN -> "toDateTime64(0, 6, 'UTC')";
+                case StorageLayout.ATTACK_PHASES_COLUMN -> "toUInt8(0)";
+                case StorageLayout.COUNT_COLUMN -> "toUInt64(0)";
+                default -> "CAST(NULL, '" + innerType(column.type()) + "')";
+            };
+            select.add("    " + expression + " AS " + q(column.name()));
+        }
+        for (RollupColumn column : link.peaks().values()) {
+            select.add("    max(" + q(column.field()) + ") AS " + q(column.name()));
+        }
+        select.add("    max(" + q(link.lastColumn().field()) + ") AS " + q(link.lastColumn().name()));
+        String key = q(link.keyField());
+        return "CREATE MATERIALIZED VIEW IF NOT EXISTS " + q(link.mv()) + " TO " + q(attack.table()) + " AS\nSELECT\n"
+                + String.join(",\n", select) + "\nFROM " + q(link.source())
+                + "\nWHERE " + key + " IS NOT NULL AND " + key + " != ''"
+                + "\nGROUP BY " + String.join(", ", groupBy);
+    }
+
+    // DateTime64(6)가 담는 가장 늦은 시각(ClickHouse 범위 끝). 연결 행의 처음 시각 중립값이다.
+    private static final String MAX_TIMESTAMP = "2299-12-31 23:59:59.999999";
+
+    // SimpleAggregateFunction(max, T) → T
+    private static String innerType(String stateType) {
+        int comma = stateType.indexOf(", ");
+        return stateType.substring(comma + 2, stateType.length() - 1);
     }
 
     private static String createAttackStateView(StorageLayout.AttackStateTable attack) {
@@ -341,6 +415,8 @@ public final class ClickHouseDdl {
         for (RollupColumn column : attack.keyColumns()) {
             outer.add("    " + q(column.name()));
         }
+        Map<String, RollupColumn> linked = attack.link().map(StorageLayout.AttackLinkView::peaks).orElse(Map.of());
+        String events = null;
         for (RollupColumn column : attack.metricColumns()) {
             String state = q(column.name());
             String out = attackOutputName(attack, column);
@@ -349,17 +425,35 @@ public final class ClickHouseDdl {
                 case StorageLayout.COUNT_COLUMN -> "sum(" + state + ")";
                 default -> (column.kind().orElseThrow() == MetricKind.MIN ? "min(" : "max(") + state + ")";
             };
-            inner.add("        " + expression + " AS " + q(out));
-            outer.add("    " + q(out));
+            if (column.name().equals(StorageLayout.COUNT_COLUMN)) {
+                events = q(out);
+            }
+            RollupColumn link = linked.get(column.name());
+            if (link == null) {
+                inner.add("        " + expression + " AS " + q(out));
+                outer.add("    " + q(out));
+                continue;
+            }
+            // 최고치 = 원천 최고치와 연결 최고치 중 큰 값(S9). 한쪽만 있으면 그 값, 둘 다 없으면 NULL — greatest의 NULL 처리가
+            // ClickHouse 버전마다 달라 coalesce로 양쪽을 채운다.
+            String own = q("own_" + out);
+            String other = q("linked_" + out);
+            inner.add("        " + expression + " AS " + own);
+            inner.add("        max(" + q(link.name()) + ") AS " + other);
+            outer.add("    greatest(coalesce(" + own + ", " + other + "), coalesce(" + other + ", " + own + ")) AS "
+                    + q(out));
         }
         String bits = q(attackOutputName(attack, attack.metricColumns().stream()
                 .filter(c -> c.name().equals(StorageLayout.ATTACK_PHASES_COLUMN)).findFirst().orElseThrow()));
         outer.add("    toUInt8(bitCount(" + bits + ")) AS " + q("phases"));
         outer.add("    if(bitAnd(" + bits + ", " + attack.closedBit() + ") != 0, 'closed', 'open') AS "
                 + q("attack_state"));
-        return "CREATE VIEW IF NOT EXISTS " + q(attack.view()) + " AS\nSELECT\n" + String.join(",\n", outer)
+        // 연결 레코드만 있는 키(원천 건수 0)는 공격 행이 아니다(S9: 행의 존재는 원천 레코드가 정한다).
+        String having = attack.link().isPresent() ? "\n    HAVING " + events + " > 0" : "";
+        // OR REPLACE: 보통 뷰는 데이터가 없어 바꿔도 잃는 것이 없다. IF NOT EXISTS면 기존 DB의 뷰가 옛 정의로 남는다(F12 이행).
+        return "CREATE OR REPLACE VIEW " + q(attack.view()) + " AS\nSELECT\n" + String.join(",\n", outer)
                 + "\nFROM\n(\n    SELECT\n" + String.join(",\n", inner) + "\n    FROM " + q(attack.table())
-                + "\n    GROUP BY " + String.join(", ", groupBy) + "\n)";
+                + "\n    GROUP BY " + String.join(", ", groupBy) + having + "\n)";
     }
 
     /**
@@ -480,7 +574,15 @@ public final class ClickHouseDdl {
                     .append("], \"view_columns\": [")
                     .append(attack.metricColumns().stream().map(c -> json(attackOutputName(attack, c)))
                             .collect(Collectors.joining(", ")))
-                    .append(", \"phases\", \"attack_state\"] }");
+                    .append(", \"phases\", \"attack_state\"]");
+            attack.link().ifPresent(link -> out.append(", \"link\": { \"source\": ").append(json(link.source()))
+                    .append(", \"key\": ").append(json(link.keyField()))
+                    .append(", \"peaks\": { ")
+                    .append(link.peaks().entrySet().stream()
+                            .map(e -> json(e.getKey().substring("max_".length())) + ": " + json(e.getValue().field()))
+                            .collect(Collectors.joining(", ")))
+                    .append(" } }"));
+            out.append(" }");
         });
         out.append("\n}\n");
         return out.toString();

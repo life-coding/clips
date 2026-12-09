@@ -66,8 +66,8 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 | `rollup_threat_{1m,1h,1d}` | AggregatingMergeTree | 공격명 통계 (Q7·Q9) |
 | `rollup_device_types_1d` | AggregatingMergeTree | 장비 유형 일 단위 요약 (A8). 아래 "장비 유형 요약" |
 | `rollup_counter_{1m,1h,1d}` | AggregatingMergeTree | 카운터·자원 통계 — 원천은 `log_metrics`만 (F11, §6) |
-| `ddos_attack_state` · `ddos_attacks` | AggregatingMergeTree · View | DDoS 공격 단위 행과 진행 상태 (F11, §7) |
-| `mv_<롤업>_<간격>_<카테고리>`, `mv_ddos_attack_state` | MaterializedView | 원본 → 롤업·상태 표 (23개) |
+| `ddos_attack_state` · `ddos_attacks` | AggregatingMergeTree · View | DDoS 공격 단위 행과 진행 상태 (F11, §7). 최고 속도는 연결된 탐지 레코드까지 (F12) |
+| `mv_<롤업>_<간격>_<카테고리>`, `mv_ddos_attack_state`, `mv_ddos_attack_state_threat` | MaterializedView | 원본 → 롤업·상태 표 (24개) |
 
 원본 테이블 공통:
 
@@ -257,7 +257,8 @@ WHERE h.journal_stream = {s:String} AND h.journal_generation = {g:String}
 |---|---|
 | `ddos_attack_state` | AggregatingMergeTree. 키 `(tenant_id, site_id, device_type, device_id, attack_id)`. 상태: `min_event_time`·`max_event_time`, `max_zone`, `max_rate`, `phase_bits_state`(단계마다 비트 하나 — `attack.phases` 순서: start 1, continue 2, end 4, unknown 8), `event_count`. 파티션 없음(공격이 날 경계를 넘으면 행이 갈려 합쳐지지 않으므로), TTL = 마지막 시각 + ddos 보관(180일) |
 | `mv_ddos_attack_state` | `log_ddos` → 상태 표. `attack_id`가 없거나 빈 레코드는 모으지 않는다 |
-| `ddos_attacks` | 보통 뷰. 병합 전 행을 공격마다 합쳐 최종 값으로 보인다: `started_at`, `last_seen`, `zone`, `peak_rate`, `phase_bits`, `events`, `phases`(본 단계 수 = `bitCount`), **`attack_state`**(`end`를 봤으면 `closed`, 아니면 `open`) |
+| `mv_ddos_attack_state_threat` | **연결된 탐지 레코드(F12, S9)**: `log_threat` → 같은 상태 표. `threat_attack_id`가 빈 값이 아닌 레코드를 같은 키(`attack_id` = `threat_attack_id`)로 넣고, 자기 칸 `linked_max_rate`(= max `threat_rate`)·`linked_max_event_time`만 채운다. 원천 칸은 합쳐도 값이 바뀌지 않는 중립값(처음 시각 2299-12-31, 마지막 시각 0, 존·속도 NULL, 단계 0, 건수 0). 기간 조건 없음 — 공격 구간 밖의 탐지 레코드도 센다 |
+| `ddos_attacks` | 보통 뷰. 병합 전 행을 공격마다 합쳐 최종 값으로 보인다: `started_at`, `last_seen`, `zone`, `peak_rate`(= greatest(ddos `max_rate`, `linked_max_rate`), 한쪽만 있으면 그 값), `phase_bits`, `events`, `phases`(본 단계 수 = `bitCount`), **`attack_state`**(`end`를 봤으면 `closed`, 아니면 `open`). **`events > 0`인 키만** — 탐지 레코드만 있는 공격 ID는 행이 아니다 |
 
 - **진행 중 = `attack_state = 'open'`.** 위젯의 지금 규칙 `phases = 1`(A13b)은 시작·계속 로그가 함께 온 진행 중 공격(단계 2개)을 끝난 것으로
   본다. 이 표는 끝 단계를 봤는지로 가른다.
@@ -269,3 +270,10 @@ WHERE h.journal_stream = {s:String} AND h.journal_generation = {g:String}
   spec 변경이 필요하다 — 제안은 docs/plan/tasks/F11.md "결정 필요".
 - 기존 DB에 `create.sql`을 다시 돌리면 표·MV·뷰가 새로 생기지만 MV는 그 뒤에 들어오는 레코드만 모은다. 이미 쌓인 공격은
   `INSERT INTO ddos_attack_state SELECT …(MV와 같은 SELECT) FROM log_ddos`로 한 번 채운다.
+- **연결 칸 이행(F12).** F11 표에는 `create.sql`의 `ALTER … ADD COLUMN IF NOT EXISTS`(연결 칸 둘)와 `MODIFY TTL`이 붙고, 뷰는
+  `CREATE OR REPLACE VIEW`로 바뀐다. 옛 행의 기본값(NULL, 1970-01-01)은 "연결 값 없음"과 같다. `MODIFY TTL`은 다시 돌릴 때마다 TTL을
+  다시 계산하지만 표가 작다(공격 수). 탐지 레코드를 한 번 채우려면 `INSERT INTO ddos_attack_state SELECT …(mv_ddos_attack_state_threat와
+  같은 SELECT) FROM log_threat`. 단, **A14b 이전에 저장된 dpxIps 레코드는 속도가 장비 칸(`attack_rate`)에만 있어** 이 채우기로도 잡히지
+  않는다 — 채우지 않는다(docs/plan/tasks/F12.md).
+- **TTL은 `greatest(max_event_time, linked_max_event_time)`를 본다.** 탐지 행의 원천 마지막 시각은 중립값 0이라, 탐지 로그가 시작
+  로그보다 먼저 와서 원천 행과 합쳐지기 전에 TTL 병합이 돌면 바로 지워진다. 연결 마지막 시각을 같이 봐서 막는다.

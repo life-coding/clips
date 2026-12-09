@@ -3,6 +3,8 @@
 
 DROP VIEW IF EXISTS `ddos_attacks`;
 
+DROP VIEW IF EXISTS `mv_ddos_attack_state_threat`;
+
 DROP VIEW IF EXISTS `mv_ddos_attack_state`;
 
 DROP TABLE IF EXISTS `ddos_attack_state`;
