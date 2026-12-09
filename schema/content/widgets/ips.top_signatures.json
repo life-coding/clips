@@ -1,0 +1,57 @@
+{
+  "version": "v0",
+  "id": "ips.top_signatures",
+  "spec_ref": "M-IPS3",
+  "title": "상위 공격명",
+  "question": "어떤 공격이 가장 많이 오나? 위험도는?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "severity"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  }
+}

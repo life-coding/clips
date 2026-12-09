@@ -1,0 +1,45 @@
+{
+  "version": "v0",
+  "id": "analysis.target_signatures",
+  "spec_ref": "A-T1",
+  "title": "공격명",
+  "question": "이 대상과 관련된 공격은 무엇인가?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "top_n",
+      "field": "signature",
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  }
+}

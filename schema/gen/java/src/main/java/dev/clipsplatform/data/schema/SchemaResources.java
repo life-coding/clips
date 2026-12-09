@@ -32,8 +32,11 @@ public final class SchemaResources {
     /** 범위별 검색 프리셋. 범위 키는 코드값 (schema/gen/json/search-presets.json). */
     public static final String SEARCH_PRESETS = "schema/gen/json/search-presets.json";
 
+    /** 콘텐츠 팩 묶음(위젯·화면·상수). 키는 id, 이름 → 코드 풀이는 쓰는 쪽 몫 (schema/gen/json/content-pack.json). */
+    public static final String CONTENT_PACK = "schema/gen/json/content-pack.json";
+
     /** 위 경로 전체. 선언 순서다. */
-    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE, DISPLAY_DICTIONARIES, SEARCH_PRESETS);
+    public static final List<String> ALL = List.of(FIELD_INDEX, MODULE_ID, DEVICE_TYPE, DISPLAY_DICTIONARIES, SEARCH_PRESETS, CONTENT_PACK);
 
     private SchemaResources() {
     }

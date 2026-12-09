@@ -27,7 +27,7 @@ class SchemaResourcesTest {
     @DisplayName("모든 상수가 클래스패스에 있고 원본 파일과 바이트 단위로 같다")
     void everyResourceMatchesSource() throws IOException {
         Path schemaDir = Path.of(requiredProperty("clips.schemaDir"));
-        assertEquals(5, SchemaResources.ALL.size(), "리소스 수가 바뀌었다 — build.gradle.kts 목록도 함께 고친다");
+        assertEquals(6, SchemaResources.ALL.size(), "리소스 수가 바뀌었다 — build.gradle.kts 목록도 함께 고친다");
         for (String path : SchemaResources.ALL) {
             assertTrue(path.startsWith(ROOT), "리소스 경로는 schema/로 시작한다: " + path);
             Path source = schemaDir.resolve(path.substring(ROOT.length()));

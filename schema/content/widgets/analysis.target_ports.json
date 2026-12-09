@@ -1,0 +1,42 @@
+{
+  "version": "v0",
+  "id": "analysis.target_ports",
+  "spec_ref": "A-T1",
+  "title": "목적지 포트",
+  "question": "이 대상이 어느 포트로 오갔나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "top_n",
+      "field": "dst_port",
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "dst_port",
+        "label": "포트"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "dst_port",
+        "to": "dst_port"
+      }
+    ]
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "version": "v0",
+  "id": "analysis.target_breakdown",
+  "spec_ref": "A-T1",
+  "title": "장비·카테고리·조치",
+  "question": "이 대상이 어느 장비에서 어떤 로그로, 어떤 조치를 받았나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_type",
+        "category",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 50
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "device_type",
+        "label": "장비 유형"
+      },
+      {
+        "column": "category",
+        "label": "카테고리"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "device_type",
+        "to": "device_type"
+      },
+      {
+        "column": "category",
+        "to": "category"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

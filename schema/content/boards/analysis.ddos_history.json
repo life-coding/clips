@@ -1,0 +1,50 @@
+{
+  "$comment": "SC-D7: Analysis 메뉴의 두 번째 화면(A-DD3). 공격 단위 행(SC-R8)·시작·끝·지속은 S7(min·max)·F11 뒤에 더한다.",
+  "version": "v0",
+  "id": "analysis.ddos_history",
+  "spec_ref": "A-DD3",
+  "title": "DDoS 공격 이력",
+  "description": "지난 기간의 DDoS 공격 목록과 존별·유형별 합계.",
+  "menu": {
+    "section": "analysis",
+    "order": 20
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "time": {
+    "default_range": "30d",
+    "ranges": [
+      "7d",
+      "30d",
+      "90d"
+    ],
+    "max_range": "90d"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_history",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attacks_by_zone",
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_types",
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      }
+    ]
+  }
+}

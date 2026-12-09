@@ -1,0 +1,72 @@
+{
+  "version": "v0",
+  "$comment": "자리표시(M-DD5). 카운터 로그 저장(G1: S7 → A11 → F11) 전이라 requires store.category.metrics로 '데이터 없음 — 카운터 로그 저장 필요'를 그린다. 최종 모양은 time_series(group_by direction, proto) + mirror_area(split direction: 위 inbound, 아래 outbound) — metrics 카테고리에 direction이 생기면(A11) 이 파일을 바꾼다. 지금은 있는 필드(proto·bytes·pkts)로만 적었다.",
+  "id": "ddos.traffic_inout",
+  "spec_ref": "M-DD5",
+  "title": "인/아웃바운드 트래픽(프로토콜별)",
+  "question": "들어오고 나가는 트래픽이 프로토콜별로 얼마인가?",
+  "scope": {
+    "category": "metrics"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
+        }
+      ],
+      "group_by": [
+        "proto"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      },
+      {
+        "column": "sum_pkts",
+        "label": "pps",
+        "unit": "pps",
+        "rate": {
+          "multiplier": 1
+        }
+      }
+    ],
+    "series": "proto"
+  },
+  "refresh_s": 5,
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "proto",
+        "to": "proto"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

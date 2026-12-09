@@ -1,0 +1,59 @@
+{
+  "version": "v0",
+  "id": "ips.detect_trend",
+  "spec_ref": "M-IPS1",
+  "title": "탐지 추이(조치별)",
+  "question": "막은 탐지와 탐지만 한 것이 각각 얼마나 되나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "action"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "EPS",
+        "unit": "eps",
+        "rate": {
+          "multiplier": 1
+        }
+      }
+    ],
+    "series": "action"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

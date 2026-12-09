@@ -1,0 +1,59 @@
+{
+  "$comment": "M-DD1 공격 타임라인(gantt)은 IR min·max(S7)가 develop에 들어온 뒤 더한다(A13.md 남은 문제). M-DD5·DD6은 카운터 저장(F11) 전 자리표시다.",
+  "version": "v0",
+  "id": "monitor.ddos",
+  "title": "DDoS",
+  "description": "공격 목록, 공격 유형, 인/아웃바운드·존별 트래픽(M-DD2·DD3·DD5·DD6).",
+  "menu": {
+    "section": "monitor",
+    "order": 40
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 10,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_table",
+        "x": 0,
+        "y": 0,
+        "w": 7,
+        "h": 5
+      },
+      {
+        "widget": "ddos.attack_types",
+        "x": 7,
+        "y": 0,
+        "w": 5,
+        "h": 5
+      },
+      {
+        "widget": "ddos.traffic_inout",
+        "x": 0,
+        "y": 5,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.zone_traffic",
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}
