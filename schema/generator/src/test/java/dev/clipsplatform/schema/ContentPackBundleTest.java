@@ -63,12 +63,12 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("1차 위젯 번호(§6.1)를 덮는다 — M-DD1은 S7(min·max) 뒤라 빠진다")
+    @DisplayName("1차 위젯 번호(§6.1)와 A13b가 더한 M-DD1·M-DD4를 덮는다")
     void realPackCoversFirstRoundWidgets() {
         Set<String> refs = new TreeSet<>();
         real().toJson(0).get("widgets").forEach(w -> refs.add(w.path("spec_ref").asText()));
         for (String ref : List.of("D1", "D2", "D3", "D4", "D5", "D7", "D8", "M-FW1", "M-FW3", "M-FW6",
-                "M-IPS1", "M-IPS3", "M-IPS6", "M-DD2", "M-DD3", "M-DD5", "M-DD6", "A-T1", "A-DD3")) {
+                "M-IPS1", "M-IPS3", "M-IPS6", "M-DD1", "M-DD2", "M-DD3", "M-DD4", "M-DD5", "M-DD6", "A-T1", "A-DD3")) {
             assertTrue(refs.contains(ref), "위젯이 없다: " + ref + " — 있는 번호: " + refs);
         }
     }

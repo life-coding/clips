@@ -1,18 +1,37 @@
 {
   "version": "v0",
-  "$comment": "자리표시(M-DD5). 카운터 로그 저장(G1: S7 → A11 → F11) 전이라 requires store.category.metrics로 '데이터 없음 — 카운터 로그 저장 필요'를 그린다. 최종 모양은 time_series(group_by direction, proto) + mirror_area(split direction: 위 inbound, 아래 outbound) — metrics 카테고리에 direction이 생기면(A11) 이 파일을 바꾼다. 지금은 있는 필드(proto·bytes·pkts)로만 적었다.",
+  "$comment": "M-DD5. 펼친 카운터 레코드(metrics, spec/journal/expand.md, S7 예제 q14)를 방향 × 프로토콜로 더한다. 장비 전체 그래프라 장비가 계산한 합계 행만 쓴다(summary = true, SC-Q10 lead 잠정 (a): 전체 위젯은 true) — 존별 행을 더하면 합계 행과 이중 집계된다. 받은 양(outcome = rx)만: 위 = 인바운드, 아래 = 아웃바운드. bps = sum_bytes × 8 ÷ 버킷 초(화면, 3.27). 카운터 저장(A11 매핑 → D5 펼치기 → F11 테이블) 전에는 requires 때문에 '데이터 없음 — 카운터 로그 저장 필요'를 그린다.",
   "id": "ddos.traffic_inout",
   "spec_ref": "M-DD5",
   "title": "인/아웃바운드 트래픽(프로토콜별)",
   "question": "들어오고 나가는 트래픽이 프로토콜별로 얼마인가?",
   "scope": {
-    "category": "metrics"
+    "category": "metrics",
+    "device_type": "DDOS"
   },
   "requires": [
     "store.category.metrics"
   ],
   "source": {
     "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "rx"
+        }
+      }
+    ],
     "aggregation": {
       "kind": "time_series",
       "interval": "1m",
@@ -27,15 +46,16 @@
         }
       ],
       "group_by": [
+        "stat_direction",
         "proto"
       ],
-      "limit": 8
+      "limit": 16
     },
     "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
-    "kind": "line",
+    "kind": "mirror_area",
     "measures": [
       {
         "column": "sum_bytes",
@@ -54,7 +74,12 @@
         }
       }
     ],
-    "series": "proto"
+    "series": "proto",
+    "split": {
+      "column": "stat_direction",
+      "up": "inbound",
+      "down": "outbound"
+    }
   },
   "refresh_s": 5,
   "drilldown": {
@@ -62,6 +87,10 @@
       "screen": "search"
     },
     "pass": [
+      {
+        "column": "stat_direction",
+        "to": "stat_direction"
+      },
       {
         "column": "proto",
         "to": "proto"

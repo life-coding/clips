@@ -1,5 +1,5 @@
 {
-  "$comment": "SC-D7: Analysis 메뉴의 두 번째 화면(A-DD3). 공격 단위 행(SC-R8)·시작·끝·지속은 S7(min·max)·F11 뒤에 더한다.",
+  "$comment": "SC-D7: Analysis 메뉴의 두 번째 화면(A-DD3). 시작·마지막·최고 속도는 IR min·max(S7). 공격 단위 행(SC-R8)은 F11 뒤.",
   "version": "v0",
   "id": "analysis.ddos_history",
   "spec_ref": "A-DD3",

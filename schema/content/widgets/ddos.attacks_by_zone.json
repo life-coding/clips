@@ -44,5 +44,6 @@
         "to": "zone"
       }
     ]
-  }
+  },
+  "$comment": "존별 공격 수(ddos.zone). A-DD3에서 쓰고 Monitor › DDoS에서 M-DD4의 공격 쪽으로 다시 쓴다(탐지 쪽은 ddos.zone_detections, threat_zone)."
 }

@@ -22,8 +22,8 @@
 | `dashboard.overview` (Dashboard 10) | D1 차단, D2 위협 탐지, D3 고위험, D4 DDoS 공격(기간 내), D5 이벤트 추이, D7 상위 공격, D8 상위 출발지 국가(표) |
 | `monitor.firewall` (Monitor 20, NGFW) | M-FW1 허용/차단 추이, M-FW3 상위 차단 출발지, M-FW6 존 간 흐름 |
 | `monitor.ips` (Monitor 30, IPS·NGFW) | M-IPS1 탐지 추이, M-IPS3 상위 공격명, M-IPS6 고위험 탐지 흐름 |
-| `monitor.ddos` (Monitor 40, DDOS) | M-DD2 공격 목록(진행 중 먼저), M-DD3 공격 유형, M-DD5·DD6 **자리표시**(`requires: store.category.metrics`) |
+| `monitor.ddos` (Monitor 40, DDOS) | M-DD1 공격 타임라인(A13b), M-DD2 진행 중 공격(`row_filter`), M-DD3 공격 유형, M-DD4 존별 공격(`zone`)·탐지(`threat_zone`)(A13b), M-DD5·DD6 metrics 최종 모양 + **저장 전 자리표시**(`requires: store.category.metrics`) |
 | `analysis.target` (Analysis 10) | A-T1 대상 조사: 장비별 시간축, 장비·카테고리·조치, 공격명, 목적지 포트 |
 | `analysis.ddos_history` (Analysis 20, DDOS) | A-DD3 공격 이력: 공격 목록, 존별 공격 수, 공격 유형 |
 
-빠진 것과 이유(M-DD1 간트 등)는 [docs/plan/tasks/A13.md](../../docs/plan/tasks/A13.md)에 있다.
+빠진 것과 이유는 [docs/plan/tasks/A13.md](../../docs/plan/tasks/A13.md)·[A13b.md](../../docs/plan/tasks/A13b.md)에 있다.

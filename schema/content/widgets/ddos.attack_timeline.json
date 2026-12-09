@@ -1,0 +1,74 @@
+{
+  "version": "v0",
+  "$comment": "M-DD1. IR min·max(S7, spec/ir/examples/pending/q13)로 공격마다 처음·마지막 로그 시각을 낸다. 진행 중 판정은 README §4.8대로 phases = 1(시작 로그만 있다). 시작·계속(start·continue)만 있는 공격은 phases = 2라 닫힌 막대로 보인다 — 정확한 판정은 F11 공격 단위 행(attack_state, CT-Q1 (c)) 뒤에 바꾼다(A13b.md 남은 문제). 엔진이 min·max를 못 하면(H14 전) server가 capability_missing으로 내준다(README §4.5). A-DD1(공격 하나 상세) 화면은 아직 없어 검색으로 간다(A13b.md 결정 필요).",
+  "id": "ddos.attack_timeline",
+  "spec_ref": "M-DD1",
+  "title": "공격 타임라인",
+  "question": "언제 시작했고 얼마나 지속됐나? 지금 진행 중인가?",
+  "scope": {
+    "category": "ddos"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone",
+        "attack_id"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "event_time",
+          "alias": "started_at"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
+          "op": "distinct_count",
+          "field": "attack_phase",
+          "alias": "phases"
+        },
+        {
+          "op": "max",
+          "field": "rate",
+          "alias": "peak_rate"
+        }
+      ],
+      "sort": [
+        {
+          "key": "started_at",
+          "order": "desc"
+        }
+      ],
+      "limit": 500
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "gantt",
+    "row": "zone",
+    "bar": "attack_id",
+    "start": "started_at",
+    "end": "last_seen",
+    "label": "attack_id",
+    "open_when": {
+      "column": "phases",
+      "equals": 1
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack_id"
+      }
+    ]
+  }
+}
