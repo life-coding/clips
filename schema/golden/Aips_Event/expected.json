@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 5,
     "module_id": 1000004,
-    "schema_version": 7,
+    "schema_version": 8,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -245,6 +245,13 @@
       "value": 15
     },
     {
+      "field_id": 30,
+      "name": "src_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "00:29:29:99:49:79"
+    },
+    {
       "field_id": 2000,
       "name": "signature",
       "layer": "category:threat",
@@ -292,6 +299,97 @@
       "layer": "category:threat",
       "type": "string",
       "value": "default"
+    },
+    {
+      "field_id": 2011,
+      "name": "cve_uid",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "CVE-2017-12490"
+    },
+    {
+      "field_id": 2012,
+      "name": "finding_kill_chain_phase",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Exploitation"
+    },
+    {
+      "field_id": 2013,
+      "name": "threat_try_count",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 2014,
+      "name": "threat_vuln_id",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "1241"
+    },
+    {
+      "field_id": 2015,
+      "name": "src_os_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Windows 10"
+    },
+    {
+      "field_id": 2016,
+      "name": "dst_os_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Linux"
+    },
+    {
+      "field_id": 2017,
+      "name": "src_browser",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Chrome"
+    },
+    {
+      "field_id": 2018,
+      "name": "dst_browser",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Firefox"
+    },
+    {
+      "field_id": 2019,
+      "name": "src_user_full_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "김안랩"
+    },
+    {
+      "field_id": 2020,
+      "name": "src_user_ou_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 2021,
+      "name": "dst_user_uid",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "user10"
+    },
+    {
+      "field_id": 2022,
+      "name": "dst_user_full_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "김철수"
+    },
+    {
+      "field_id": 2023,
+      "name": "dst_user_ou_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "TMS"
     },
     {
       "field_id": 109000,
@@ -365,13 +463,6 @@
       "value": "IPv4"
     },
     {
-      "field_id": 109019,
-      "name": "src_mac",
-      "layer": "device",
-      "type": "string",
-      "value": "00:29:29:99:49:79"
-    },
-    {
       "field_id": 109022,
       "name": "src_service",
       "layer": "device",
@@ -384,13 +475,6 @@
       "layer": "device",
       "type": "string",
       "value": "52822"
-    },
-    {
-      "field_id": 109027,
-      "name": "attack_try_cnt",
-      "layer": "device",
-      "type": "int64",
-      "value": 1
     },
     {
       "field_id": 109031,
@@ -568,76 +652,6 @@
       "value": "1024"
     },
     {
-      "field_id": 109060,
-      "name": "vulnerability_id",
-      "layer": "device",
-      "type": "string",
-      "value": "1241"
-    },
-    {
-      "field_id": 109062,
-      "name": "suser_name",
-      "layer": "device",
-      "type": "string",
-      "value": "김안랩"
-    },
-    {
-      "field_id": 109063,
-      "name": "suser_team",
-      "layer": "device",
-      "type": "string",
-      "value": "AIPS"
-    },
-    {
-      "field_id": 109064,
-      "name": "duser_id",
-      "layer": "device",
-      "type": "string",
-      "value": "user10"
-    },
-    {
-      "field_id": 109065,
-      "name": "duser_name",
-      "layer": "device",
-      "type": "string",
-      "value": "김철수"
-    },
-    {
-      "field_id": 109066,
-      "name": "duser_team",
-      "layer": "device",
-      "type": "string",
-      "value": "TMS"
-    },
-    {
-      "field_id": 109067,
-      "name": "src_asset_os",
-      "layer": "device",
-      "type": "string",
-      "value": "Windows 10"
-    },
-    {
-      "field_id": 109068,
-      "name": "src_asset_app",
-      "layer": "device",
-      "type": "string",
-      "value": "Chrome"
-    },
-    {
-      "field_id": 109069,
-      "name": "dst_asset_os",
-      "layer": "device",
-      "type": "string",
-      "value": "Linux"
-    },
-    {
-      "field_id": 109070,
-      "name": "dst_asset_app",
-      "layer": "device",
-      "type": "string",
-      "value": "Firefox"
-    },
-    {
       "field_id": 109071,
       "name": "icmp_type",
       "layer": "device",
@@ -678,13 +692,6 @@
       "layer": "device",
       "type": "string",
       "value": "10.10.10.20"
-    },
-    {
-      "field_id": 109077,
-      "name": "cve",
-      "layer": "device",
-      "type": "string",
-      "value": "CVE-2017-12490"
     },
     {
       "field_id": 109078,
@@ -829,13 +836,6 @@
         "1574006:4",
         "1574007:4"
       ]
-    },
-    {
-      "field_id": 109092,
-      "name": "kill_chain",
-      "layer": "device",
-      "type": "string",
-      "value": "Exploitation"
     }
   ]
 }

@@ -79,6 +79,16 @@
       "target": "session_id",
       "transform": "copy",
       "from": "session_id"
+    },
+    {
+      "target": "src_mac",
+      "transform": "copy",
+      "from": "source_mac"
+    },
+    {
+      "target": "dst_mac",
+      "transform": "copy",
+      "from": "destination_mac"
     }
   ],
   "category_fields": [
@@ -173,6 +183,21 @@
       "target": "rx_pkts",
       "transform": "copy",
       "from": "total_rx_pkts"
+    },
+    {
+      "target": "src_hostname",
+      "transform": "copy",
+      "from": "source_domain_name"
+    },
+    {
+      "target": "dst_hostname",
+      "transform": "copy",
+      "from": "destination_domain_name"
+    },
+    {
+      "target": "tcp_flag_history",
+      "transform": "copy",
+      "from": "tcp_flag"
     }
   ]
 }

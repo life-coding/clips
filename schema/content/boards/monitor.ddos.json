@@ -2,8 +2,9 @@
   "$comment": "M-DD1 타임라인을 맨 위에(security-content.md §6.1 순서 11). M-DD1·M-DD2·M-DD4 공격 쪽은 공격 단위 행(원천 attacks, S8 → A14)이고 누르면 공격 상세(analysis.attack_detail, A-DD1)로 간다. M-DD4는 공격(zone)과 탐지(threat_zone) 두 위젯. M-DD5·DD6은 카운터(bridgePort 모듈 조건, A14).",
   "version": "v0",
   "id": "monitor.ddos",
+  "spec_ref": "M-DD",
   "title": "DDoS",
-  "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원(M-DD1~DD9).",
+  "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원.",
   "menu": {
     "section": "monitor",
     "order": 40

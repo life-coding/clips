@@ -14,6 +14,7 @@ import java.util.TreeSet;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -41,8 +42,9 @@ class DisplayDictionariesTest {
         OpenApiSchemaCheck spec = spec();
         JsonNode dictionaries = generated().get("dictionaries");
         assertEquals(List.of("device_type", "module_id", "severity", "proto",
-                        "class_uid", "category_uid", "type_uid", "status_id", "action_id", "disposition_id"),
-                names(dictionaries), "S1 예시의 사전 4개 + OCSF 라벨 사전 6개(A6)");
+                        "class_uid", "category_uid", "type_uid", "status_id", "action_id", "disposition_id",
+                        "action", "category", "src_country", "dst_country"),
+                names(dictionaries), "S1 예시의 사전 4개 + OCSF 라벨 사전 6개(A6) + 운영자 말 사전 4개(A18)");
         for (JsonNode dictionary : dictionaries) {
             Object value = MAPPER.convertValue(dictionary, Object.class);
             List<String> violations = spec.check(value, "data-query.yaml", "Dictionary");
@@ -56,6 +58,52 @@ class DisplayDictionariesTest {
             summary.put("description", dictionary.get("description").asText());
             assertTrue(spec.check(summary, "data-query.yaml", "DictionarySummary").isEmpty());
         }
+    }
+
+    @Test
+    @DisplayName("운영자 말 사전(A18): 문자열 코드, 한국어 표시 이름, action·category는 필드의 값 집합을 빠짐없이 덮는다")
+    void operatorLabelDictionaries() {
+        Map<String, JsonNode> byName = new LinkedHashMap<>();
+        generated().get("dictionaries").forEach(d -> byName.put(d.get("name").asText(), d));
+        Map<String, String> action = displayNames(byName.get("action"));
+        assertEquals("허용", action.get("allow"));
+        assertEquals("차단", action.get("deny"));
+        assertEquals(TestSchema.registry().commonField("action").orElseThrow().enumValues().size(), action.size());
+        Map<String, String> category = displayNames(byName.get("category"));
+        assertEquals("트래픽", category.get("traffic"));
+        assertEquals(TestSchema.registry().model().categories().size(), category.size());
+        Map<String, String> src = displayNames(byName.get("src_country"));
+        assertEquals("대한민국", src.get("KR"));
+        assertEquals(src, displayNames(byName.get("dst_country")), "출발지·목적지 국가 사전은 같은 원천이다");
+        src.keySet().forEach(code -> assertTrue(code.matches("[A-Z]{2}"), "ISO 3166-1 alpha-2: " + code));
+        for (String name : List.of("action", "category", "src_country")) {
+            assertEquals("string", byName.get(name).get("key_type").asText(), name);
+        }
+    }
+
+    @Test
+    @DisplayName("label_map 검사가 빠진 값·없는 값·빈 표시 이름·enum 없는 필드를 거절한다")
+    void labelMapRejects() throws Exception {
+        Registry registry = TestSchema.registry();
+        JsonNode full = MAPPER.readTree("{\"allow\":\"a\",\"deny\":\"b\",\"detect\":\"c\",\"quarantine\":\"d\","
+                + "\"reset\":\"e\",\"rate_limit\":\"f\",\"redirect\":\"g\",\"unknown\":\"h\"}");
+        DisplayDictionaries.checkCoverage(registry, "action", DisplayDictionaries.labelMapEntries(full, "t"), "t");
+        JsonNode missing = MAPPER.readTree("{\"allow\":\"a\"}");
+        assertThrows(IllegalStateException.class, () -> DisplayDictionaries.checkCoverage(registry, "action",
+                DisplayDictionaries.labelMapEntries(missing, "t"), "t"), "빠진 값");
+        JsonNode extra = ((com.fasterxml.jackson.databind.node.ObjectNode) full.deepCopy()).put("block", "x");
+        assertThrows(IllegalStateException.class, () -> DisplayDictionaries.checkCoverage(registry, "action",
+                DisplayDictionaries.labelMapEntries(extra, "t"), "t"), "없는 값");
+        assertThrows(IllegalStateException.class, () -> DisplayDictionaries.labelMapEntries(
+                MAPPER.readTree("{\"allow\":\" \"}"), "t"), "빈 표시 이름");
+        assertThrows(IllegalStateException.class, () -> DisplayDictionaries.checkCoverage(registry, "src_ip",
+                DisplayDictionaries.labelMapEntries(full, "t"), "t"), "enum 없는 필드");
+    }
+
+    private static Map<String, String> displayNames(JsonNode dictionary) {
+        Map<String, String> out = new LinkedHashMap<>();
+        dictionary.get("entries").forEach(e -> out.put(e.get("code").asText(), e.get("display_name").asText()));
+        return out;
     }
 
     @Test
@@ -86,12 +134,12 @@ class DisplayDictionariesTest {
     void entriesAreOrderedAndUnique() {
         for (JsonNode dictionary : generated().get("dictionaries")) {
             List<Long> keys = new ArrayList<>();
-            Set<Long> codes = new TreeSet<>();
+            Set<String> codes = new TreeSet<>();
             boolean bySortOrder = dictionary.get("entries").get(0).has("sort_order");
             for (JsonNode entry : dictionary.get("entries")) {
                 assertEquals(bySortOrder, entry.has("sort_order"), "한 사전 안에서 sort_order를 섞지 않는다");
                 keys.add(bySortOrder ? entry.get("sort_order").asLong() : entry.get("code").asLong());
-                assertTrue(codes.add(entry.get("code").asLong()), "code가 겹친다: " + entry);
+                assertTrue(codes.add(entry.get("code").asText()), "code가 겹친다: " + entry);
             }
             List<Long> sorted = new ArrayList<>(keys);
             sorted.sort(null);

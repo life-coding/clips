@@ -2,8 +2,9 @@
   "$comment": "IPS 화면은 방화벽의 IPS 기능 로그도 다룬다(security-content.md §4.1 IPS 머리말). 그래서 장비 유형이 둘이다.",
   "version": "v0",
   "id": "monitor.ips",
+  "spec_ref": "M-IPS",
   "title": "IPS",
-  "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원(M-IPS1~IPS8).",
+  "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원.",
   "menu": {
     "section": "monitor",
     "order": 30

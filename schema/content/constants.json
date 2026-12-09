@@ -4,7 +4,7 @@
   "constants": {
     "high_severity": {
       "title": "고위험",
-      "description": "SC-D9: 위험도 high(4)·critical(5)·fatal(6). 99 other는 넣지 않는다 — '>= 4'로 쓰면 섞인다(schema/dictionaries/severity.json)",
+      "description": "위험도 high(4)·critical(5)·fatal(6). 99 other는 넣지 않는다 — '>= 4'로 쓰면 섞인다(schema/dictionaries/severity.json)",
       "filter": {
         "op": "in",
         "field": "severity",
@@ -26,7 +26,7 @@
     },
     "blocked_action": {
       "title": "차단 조치",
-      "description": "막은 조치(D1·M-FW3): deny·reset·rate_limit·quarantine. 공통 필드 action의 정규 라벨이라 장비를 가리지 않는다",
+      "description": "막은 조치: deny·reset·rate_limit·quarantine. 공통 필드 action의 정규 라벨이라 장비를 가리지 않는다",
       "filter": {
         "op": "in",
         "field": "action",

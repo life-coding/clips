@@ -42,6 +42,8 @@ type CommonModel struct {
 	StatusID      int32  // OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다)
 	ActionID      int32  // OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
 	DispositionID int32  // OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
+	SrcMac        string // 출발지 MAC 주소 (장비가 주는 표기 그대로 — 대소문자·구분자가 장비마다 다르다). 같은 망 안의 단말을 IP가 바뀌어도 알아보는 데 쓴다 (A18)
+	DstMac        string // 목적지 MAC 주소 (장비가 주는 표기 그대로) (A18)
 
 	// Present는 값이 담긴 필드의 비트마스크다. 비트 자리는 아래 Bit* 상수다.
 	Present uint64
@@ -77,6 +79,8 @@ const (
 	BitStatusID      uint64 = 1 << 26
 	BitActionID      uint64 = 1 << 27
 	BitDispositionID uint64 = 1 << 28
+	BitSrcMac        uint64 = 1 << 29
+	BitDstMac        uint64 = 1 << 30
 )
 
 // Reset은 구조체를 재사용할 수 있게 비운다.

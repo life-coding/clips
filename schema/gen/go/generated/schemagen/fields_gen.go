@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 7
+const SchemaVersion uint32 = 8
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -60,53 +60,73 @@ const (
 	FieldStatusID      FieldID = 27 // int32
 	FieldActionID      FieldID = 28 // int32
 	FieldDispositionID FieldID = 29 // int32
+	FieldSrcMac        FieldID = 30 // string
+	FieldDstMac        FieldID = 31 // string
 )
 
 // 카테고리 필드 (2계층): traffic
 const (
-	FieldTrafficPolicy       FieldID = 1000 // string
-	FieldTrafficSrcZone      FieldID = 1001 // string
-	FieldTrafficDstZone      FieldID = 1002 // string
-	FieldTrafficSrcIface     FieldID = 1003 // string
-	FieldTrafficDstIface     FieldID = 1004 // string
-	FieldTrafficNATType      FieldID = 1005 // string
-	FieldTrafficNATSrcIP     FieldID = 1006 // ip
-	FieldTrafficNATSrcPort   FieldID = 1007 // int32
-	FieldTrafficNATDstIP     FieldID = 1008 // ip
-	FieldTrafficNATDstPort   FieldID = 1009 // int32
-	FieldTrafficApp          FieldID = 1010 // string
-	FieldTrafficService      FieldID = 1011 // string
-	FieldTrafficSessionState FieldID = 1012 // string
-	FieldTrafficDurationS    FieldID = 1013 // int64
-	FieldTrafficTxBytes      FieldID = 1014 // int64
-	FieldTrafficRxBytes      FieldID = 1015 // int64
-	FieldTrafficTxPkts       FieldID = 1016 // int64
-	FieldTrafficRxPkts       FieldID = 1017 // int64
+	FieldTrafficPolicy         FieldID = 1000 // string
+	FieldTrafficSrcZone        FieldID = 1001 // string
+	FieldTrafficDstZone        FieldID = 1002 // string
+	FieldTrafficSrcIface       FieldID = 1003 // string
+	FieldTrafficDstIface       FieldID = 1004 // string
+	FieldTrafficNATType        FieldID = 1005 // string
+	FieldTrafficNATSrcIP       FieldID = 1006 // ip
+	FieldTrafficNATSrcPort     FieldID = 1007 // int32
+	FieldTrafficNATDstIP       FieldID = 1008 // ip
+	FieldTrafficNATDstPort     FieldID = 1009 // int32
+	FieldTrafficApp            FieldID = 1010 // string
+	FieldTrafficService        FieldID = 1011 // string
+	FieldTrafficSessionState   FieldID = 1012 // string
+	FieldTrafficDurationS      FieldID = 1013 // int64
+	FieldTrafficTxBytes        FieldID = 1014 // int64
+	FieldTrafficRxBytes        FieldID = 1015 // int64
+	FieldTrafficTxPkts         FieldID = 1016 // int64
+	FieldTrafficRxPkts         FieldID = 1017 // int64
+	FieldTrafficSrcHostname    FieldID = 1018 // string
+	FieldTrafficDstHostname    FieldID = 1019 // string
+	FieldTrafficTcpFlagHistory FieldID = 1020 // string
 )
 
 // 카테고리 필드 (2계층): threat
 const (
-	FieldThreatSignature      FieldID = 2000 // string
-	FieldThreatSignatureID    FieldID = 2001 // int64
-	FieldThreatThreatCategory FieldID = 2002 // string
-	FieldThreatDirection      FieldID = 2003 // string
-	FieldThreatProfile        FieldID = 2004 // string
-	FieldThreatDetectPkts     FieldID = 2005 // int64
-	FieldThreatDetectBytes    FieldID = 2006 // int64
-	FieldThreatURL            FieldID = 2007 // string
-	FieldThreatThreatZone     FieldID = 2008 // string
-	FieldThreatThreatAttackID FieldID = 2009 // string
-	FieldThreatThreatRate     FieldID = 2010 // int64
+	FieldThreatSignature             FieldID = 2000 // string
+	FieldThreatSignatureID           FieldID = 2001 // int64
+	FieldThreatThreatCategory        FieldID = 2002 // string
+	FieldThreatDirection             FieldID = 2003 // string
+	FieldThreatProfile               FieldID = 2004 // string
+	FieldThreatDetectPkts            FieldID = 2005 // int64
+	FieldThreatDetectBytes           FieldID = 2006 // int64
+	FieldThreatURL                   FieldID = 2007 // string
+	FieldThreatThreatZone            FieldID = 2008 // string
+	FieldThreatThreatAttackID        FieldID = 2009 // string
+	FieldThreatThreatRate            FieldID = 2010 // int64
+	FieldThreatCveUid                FieldID = 2011 // string
+	FieldThreatFindingKillChainPhase FieldID = 2012 // string
+	FieldThreatThreatTryCount        FieldID = 2013 // int64
+	FieldThreatThreatVulnID          FieldID = 2014 // string
+	FieldThreatSrcOsName             FieldID = 2015 // string
+	FieldThreatDstOsName             FieldID = 2016 // string
+	FieldThreatSrcBrowser            FieldID = 2017 // string
+	FieldThreatDstBrowser            FieldID = 2018 // string
+	FieldThreatSrcUserFullName       FieldID = 2019 // string
+	FieldThreatSrcUserOuName         FieldID = 2020 // string
+	FieldThreatDstUserUid            FieldID = 2021 // string
+	FieldThreatDstUserFullName       FieldID = 2022 // string
+	FieldThreatDstUserOuName         FieldID = 2023 // string
 )
 
 // 카테고리 필드 (2계층): ddos
 const (
-	FieldDdosAttackID       FieldID = 3000 // string
-	FieldDdosAttackPhase    FieldID = 3001 // string
-	FieldDdosZone           FieldID = 3002 // string
-	FieldDdosRate           FieldID = 3003 // int64
-	FieldDdosThresholdPkts  FieldID = 3004 // int64
-	FieldDdosThresholdBytes FieldID = 3005 // int64
+	FieldDdosAttackID         FieldID = 3000 // string
+	FieldDdosAttackPhase      FieldID = 3001 // string
+	FieldDdosZone             FieldID = 3002 // string
+	FieldDdosRate             FieldID = 3003 // int64
+	FieldDdosThresholdPkts    FieldID = 3004 // int64
+	FieldDdosThresholdBytes   FieldID = 3005 // int64
+	FieldDdosAttackDurationMs FieldID = 3006 // int64
+	FieldDdosAttackIPVersion  FieldID = 3007 // string
 )
 
 // 카테고리 필드 (2계층): auth_vpn
@@ -154,6 +174,7 @@ const (
 	FieldMetricsMemoryUsageMax FieldID = 7011 // double
 	FieldMetricsDiskUsageMax   FieldID = 7012 // double
 	FieldMetricsStatIPVersion  FieldID = 7013 // string
+	FieldMetricsLinkSpeedMbps  FieldID = 7014 // int64
 )
 
 // FieldMeta는 필드 하나의 뜻이다. 질의 계층이 이름과 타입을 확인하는 데 쓴다.
@@ -202,6 +223,8 @@ var ModelFields = []FieldMeta{
 	{ID: 27, Name: "status_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "status_id", InHeader: false, Normalize: ""},
 	{ID: 28, Name: "action_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "action_id", InHeader: false, Normalize: ""},
 	{ID: 29, Name: "disposition_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "disposition_id", InHeader: false, Normalize: ""},
+	{ID: 30, Name: "src_mac", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "src_endpoint.mac", InHeader: false, Normalize: ""},
+	{ID: 31, Name: "dst_mac", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "dst_endpoint.mac", InHeader: false, Normalize: ""},
 	{ID: 1000, Name: "policy", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "firewall_rule.uid", InHeader: false, Normalize: ""},
 	{ID: 1001, Name: "src_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "src_endpoint.zone", InHeader: false, Normalize: ""},
 	{ID: 1002, Name: "dst_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "dst_endpoint.zone", InHeader: false, Normalize: ""},
@@ -220,6 +243,9 @@ var ModelFields = []FieldMeta{
 	{ID: 1015, Name: "rx_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "traffic.bytes_in", InHeader: false, Normalize: ""},
 	{ID: 1016, Name: "tx_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "traffic.packets_out", InHeader: false, Normalize: ""},
 	{ID: 1017, Name: "rx_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "traffic", OCSFPath: "traffic.packets_in", InHeader: false, Normalize: ""},
+	{ID: 1018, Name: "src_hostname", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "src_endpoint.hostname", InHeader: false, Normalize: ""},
+	{ID: 1019, Name: "dst_hostname", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "dst_endpoint.hostname", InHeader: false, Normalize: ""},
+	{ID: 1020, Name: "tcp_flag_history", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "connection_info.flag_history", InHeader: false, Normalize: ""},
 	{ID: 2000, Name: "signature", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "finding_info.title", InHeader: false, Normalize: ""},
 	{ID: 2001, Name: "signature_id", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 2002, Name: "threat_category", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "finding_info.types", InHeader: false, Normalize: ""},
@@ -231,12 +257,27 @@ var ModelFields = []FieldMeta{
 	{ID: 2008, Name: "threat_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
 	{ID: 2009, Name: "threat_attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "threat", OCSFPath: "unmapped.attack_id", InHeader: false, Normalize: ""},
 	{ID: 2010, Name: "threat_rate", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.attack_rate", InHeader: false, Normalize: ""},
+	{ID: 2011, Name: "cve_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "threat", OCSFPath: "vulnerabilities.cve.uid", InHeader: false, Normalize: ""},
+	{ID: 2012, Name: "finding_kill_chain_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "finding_info.kill_chain.phase", InHeader: false, Normalize: ""},
+	{ID: 2013, Name: "threat_try_count", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "count", InHeader: false, Normalize: ""},
+	{ID: 2014, Name: "threat_vuln_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "threat", OCSFPath: "unmapped.vulnerability_id", InHeader: false, Normalize: ""},
+	{ID: 2015, Name: "src_os_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.src_endpoint.os.name", InHeader: false, Normalize: ""},
+	{ID: 2016, Name: "dst_os_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.os.name", InHeader: false, Normalize: ""},
+	{ID: 2017, Name: "src_browser", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.src_browser", InHeader: false, Normalize: ""},
+	{ID: 2018, Name: "dst_browser", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.dst_browser", InHeader: false, Normalize: ""},
+	{ID: 2019, Name: "src_user_full_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.src_endpoint.owner.full_name", InHeader: false, Normalize: ""},
+	{ID: 2020, Name: "src_user_ou_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.src_endpoint.owner.org.ou_name", InHeader: false, Normalize: ""},
+	{ID: 2021, Name: "dst_user_uid", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.uid", InHeader: false, Normalize: ""},
+	{ID: 2022, Name: "dst_user_full_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.full_name", InHeader: false, Normalize: ""},
+	{ID: 2023, Name: "dst_user_ou_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.org.ou_name", InHeader: false, Normalize: ""},
 	{ID: 3000, Name: "attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "ddos", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_phase", InHeader: false, Normalize: ""},
 	{ID: 3002, Name: "zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
 	{ID: 3003, Name: "rate", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_rate", InHeader: false, Normalize: ""},
 	{ID: 3004, Name: "threshold_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.threshold_packets", InHeader: false, Normalize: ""},
 	{ID: 3005, Name: "threshold_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "unmapped.threshold_bytes", InHeader: false, Normalize: ""},
+	{ID: 3006, Name: "attack_duration_ms", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "ddos", OCSFPath: "duration", InHeader: false, Normalize: ""},
+	{ID: 3007, Name: "attack_ip_version", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_ip_version", InHeader: false, Normalize: ""},
 	{ID: 4000, Name: "user_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "user.name", InHeader: false, Normalize: ""},
 	{ID: 4001, Name: "user_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "auth_vpn", OCSFPath: "user.uid", InHeader: false, Normalize: ""},
 	{ID: 4002, Name: "auth_protocol", Type: TypeString, Collation: "ci", Layer: "category", Category: "auth_vpn", OCSFPath: "auth_protocol", InHeader: false, Normalize: ""},
@@ -268,6 +309,7 @@ var ModelFields = []FieldMeta{
 	{ID: 7011, Name: "memory_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.memory_usage_max", InHeader: false, Normalize: ""},
 	{ID: 7012, Name: "disk_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.disk_usage_max", InHeader: false, Normalize: ""},
 	{ID: 7013, Name: "stat_ip_version", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_ip_version", InHeader: false, Normalize: ""},
+	{ID: 7014, Name: "link_speed_mbps", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.link_speed_mbps", InHeader: false, Normalize: ""},
 }
 
 // fieldByName은 이름·별칭 → 필드다. 장비 고유 필드는 모듈별 칸 표(ModuleColumns)에 있다.
@@ -301,6 +343,8 @@ var fieldByName = map[string]FieldID{
 	"status_id":                     27,
 	"action_id":                     28,
 	"disposition_id":                29,
+	"src_mac":                       30,
+	"dst_mac":                       31,
 	"policy":                        1000,
 	"src_zone":                      1001,
 	"dst_zone":                      1002,
@@ -319,6 +363,9 @@ var fieldByName = map[string]FieldID{
 	"rx_bytes":                      1015,
 	"tx_pkts":                       1016,
 	"rx_pkts":                       1017,
+	"src_hostname":                  1018,
+	"dst_hostname":                  1019,
+	"tcp_flag_history":              1020,
 	"signature":                     2000,
 	"signature_id":                  2001,
 	"threat_category":               2002,
@@ -330,12 +377,27 @@ var fieldByName = map[string]FieldID{
 	"threat_zone":                   2008,
 	"threat_attack_id":              2009,
 	"threat_rate":                   2010,
+	"cve_uid":                       2011,
+	"finding_kill_chain_phase":      2012,
+	"threat_try_count":              2013,
+	"threat_vuln_id":                2014,
+	"src_os_name":                   2015,
+	"dst_os_name":                   2016,
+	"src_browser":                   2017,
+	"dst_browser":                   2018,
+	"src_user_full_name":            2019,
+	"src_user_ou_name":              2020,
+	"dst_user_uid":                  2021,
+	"dst_user_full_name":            2022,
+	"dst_user_ou_name":              2023,
 	"attack_id":                     3000,
 	"attack_phase":                  3001,
 	"zone":                          3002,
 	"rate":                          3003,
 	"threshold_pkts":                3004,
 	"threshold_bytes":               3005,
+	"attack_duration_ms":            3006,
+	"attack_ip_version":             3007,
 	"user_name":                     4000,
 	"user_uid":                      4001,
 	"auth_protocol":                 4002,
@@ -367,6 +429,7 @@ var fieldByName = map[string]FieldID{
 	"memory_usage_max":              7011,
 	"disk_usage_max":                7012,
 	"stat_ip_version":               7013,
+	"link_speed_mbps":               7014,
 	"source_ip_address":             11,
 	"sip":                           11,
 	"source_port":                   12,
@@ -452,6 +515,8 @@ var fieldByName = map[string]FieldID{
 	"traffic.bytes":                 20,
 	"traffic.packets":               21,
 	"connection_info.session.uid":   22,
+	"src_endpoint.mac":              30,
+	"dst_endpoint.mac":              31,
 	"firewall_rule.uid":             1000,
 	"src_endpoint.zone":             1001,
 	"dst_endpoint.zone":             1002,
@@ -463,6 +528,9 @@ var fieldByName = map[string]FieldID{
 	"traffic.bytes_in":              1015,
 	"traffic.packets_out":           1016,
 	"traffic.packets_in":            1017,
+	"src_endpoint.hostname":         1018,
+	"dst_endpoint.hostname":         1019,
+	"connection_info.flag_history":  1020,
 	"finding_info.title":            2000,
 	"user.name":                     4000,
 	"user.uid":                      4001,
