@@ -178,11 +178,22 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | `zone` | string (`ci`) | 방어 존. 레코드들의 `zone` 값 중 코드 포인트 최대(보통 값이 하나다). 없으면 값 없음 | ddos `zone` 그대로 |
 | `attack_started_at` | timestamp | `min(event_time)` | 새 이름 |
 | `attack_last_seen` | timestamp | `max(event_time)` | 새 이름 |
-| `attack_peak_rate` | int64 | `max(rate)`, `rate`가 있는 레코드가 없으면 값 없음 | 새 이름 (ddos `rate`의 최고치) |
+| `attack_peak_rate` | int64 | `max(rate ∪ 연결된 threat_rate)` — 아래 "연결된 탐지 레코드"(S9). 둘 다 없으면 값 없음 | 새 이름 (ddos `rate`·threat `threat_rate`의 최고치) |
 | `attack_phases` | string[] | 본 `attack_phase` 라벨(`start`·`continue`·`end`·`unknown`), 중복 없이 enum 순서. 라벨과 정확히 같은 값만 센다 | 새 이름 |
 | `attack_phase_count` | int32 | `attack_phases`의 원소 수(0~4) | 새 이름 |
 | `attack_state` | string (`ci`) | `end`를 봤으면 `closed`, 아니면 `open` | 새 이름 |
 | `attack_events` | int64 | 원천 레코드 수 | 새 이름 |
+
+**연결된 탐지 레코드 — `attack_peak_rate`만 (S9).** DPX는 공격 시작·종료 로그(3170·3171, ddos)에 속도 칸이 없고, 공격 속도는
+탐지 로그(dpxIps 3020, threat)의 `threat_rate`에만 있다(schema A14b). 그래서 최고 속도는 원천 레코드에 더해 **연결된 탐지 레코드**에서도 구한다.
+
+| 규칙 | 내용 |
+|---|---|
+| 연결 | threat 레코드의 `device_type`·`device_id`가 행의 키와 같고 `threat_attack_id`가 행의 `attack_id`와 **글자 그대로** 같다(`attack_id`와 같은 `cs`). 테넌트·site도 같아야 한다 |
+| 쓰는 칸 | `threat_rate`만. `attack_peak_rate = max(원천 레코드의 rate, 연결된 레코드의 threat_rate)`, 값이 있는 것만으로. 다른 칸(`attack_started_at`·`attack_last_seen`·`zone`·`attack_phases`·`attack_state`·`attack_events`)은 **원천 레코드(ddos)만**으로 계산한다 |
+| 행을 만들지 않는다 | 원천 레코드가 하나도 없는 `threat_attack_id`(시작·종료 로그를 못 받은 공격)는 행이 없다. 행의 존재·시간 겹침은 위 시간 뜻 그대로다 |
+| 시간 | 연결된 레코드도 기간으로 자르지 않는다 — 행 값은 공격 전체의 값이다. 연결된 레코드의 `event_time`이 공격의 `[attack_started_at, attack_last_seen]` 밖이어도 센다(장비가 탐지 로그를 시작 로그보다 먼저 보낼 수 있다) |
+| 고른 이유 | 공격 행의 최고치(SC-R8 "최고치", A-DD3·R-W3 표)가 이것 말고는 늘 비어 있다. 탐지 로그는 같은 공격 ID를 이미 갖고 있어(A12) 새 키가 필요 없다. 다른 칸까지 탐지 로그로 넓히면 "공격 = 시작·종료 로그로 이은 것"이라는 행의 정의와 진행 중 판정이 흔들리므로 최고치 하나만 넓힌다 |
 
 **이름 규칙 — 뜻이 같으면 그 이름, 아니면 `attack_` 접두어.** 고른 이유:
 
@@ -212,8 +223,8 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 | 엔진 | 지원 | 구현 메모 |
 |---|---|---|
-| 기준 구현 InMemory (H) | **반드시.** 뜻의 기준이다(query-engine.md §6.1) | 가진 레코드 전체(기간으로 자르지 않음)에서 키별로 위 표를 계산한 뒤 시간 겹침·필터·집계를 적용한다 |
-| ClickHouse (H, `data-store-clickhouse`) | **반드시** | F11의 뷰 `ddos_attacks`를 읽는다: `started_at`→`attack_started_at`, `last_seen`→`attack_last_seen`, `peak_rate`→`attack_peak_rate`, `phases`→`attack_phase_count`, `phase_bits`→`attack_phases`(비트 1·2·4·8 = enum 순서), `events`→`attack_events`. 칸 대응은 엔진 안에 두고 IR에 내보내지 않는다 |
+| 기준 구현 InMemory (H) | **반드시.** 뜻의 기준이다(query-engine.md §6.1) | 가진 레코드 전체(기간으로 자르지 않음)에서 키별로 위 표를 계산한 뒤 시간 겹침·필터·집계를 적용한다. `attack_peak_rate`는 연결된 threat 레코드의 `threat_rate`까지(S9 — H 후속) |
+| ClickHouse (H, `data-store-clickhouse`) | **반드시** | F11의 뷰 `ddos_attacks`를 읽는다: `started_at`→`attack_started_at`, `last_seen`→`attack_last_seen`, `peak_rate`→`attack_peak_rate`, `phases`→`attack_phase_count`, `phase_bits`→`attack_phases`(비트 1·2·4·8 = enum 순서), `events`→`attack_events`. 칸 대응은 엔진 안에 두고 IR에 내보내지 않는다. S9: 상태 표 `ddos_attack_state`의 `peak_rate`가 `log_threat`의 `threat_rate`도 모아야 한다(`threat_attack_id`가 빈 값이 아닌 행을 키 `device_type`·`device_id`·`threat_attack_id`로 넣는 MV 하나 — F 후속). 그 MV는 행 존재·시각·단계·레코드 수에 영향을 주지 않아야 한다(위 "연결된 탐지 레코드") |
 | Lucene (G) | 선택. 못 하면 `capabilities().sources`에 `attacks`를 넣지 않고 실행 때 `unsupported-capability`로 거절한다(4.10) | 엔진 비교(`POST /api/v1/query/compare`)는 두 엔진이 모두 지원할 때만 의미가 있다 |
 
 - 상태가 저장소에서 언제 생기는지(보관 기간, 기존 DB 채우기)는 저장소가 정한다(schema/ddl/clickhouse/README.md §7). 공격의 보관은
@@ -338,6 +349,10 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     위 "허용" 목록의 "새 선택 속성 추가"라 **`version`은 `"v0"` 그대로다.** `source`를 생략한 질의는 뜻이 그대로다(기본 `records`).
     `source`를 모르는 엔진은 루트 `additionalProperties: false`로 거절하고, 아는 엔진은 `capabilities().sources`로 알린다(query-engine.md §5).
     같은 PR에서 예제 q14를 A11 합계 행 규칙에 맞췄다(§7) — 예제만 바뀌고 §3 의미 규칙은 그대로다.
+  - **S9 (2026-12-09):** 원천 `attacks`의 `attack_peak_rate`를 연결된 threat 레코드의 `threat_rate`까지 넓혔다(§3.3 "연결된 탐지 레코드").
+    §3 의미 변경이지만 **`version`은 `"v0"` 그대로다.** 이유: ① 이 칸을 계산하는 엔진이 아직 없다(기준 구현·ClickHouse 엔진은 H 후속,
+    F11 상태 표는 ddos `rate`만 모았는데 DPX ddos 로그에는 속도 칸이 없어 **늘 값 없음**이었다) ② 지금 데이터에서 바뀌는 것은 "값 없음 → 값"이다.
+    ddos `rate`가 있는 장비라면 최댓값의 후보가 늘어 값이 커질 수는 있어도 작아지지 않는다. 저장된 질의의 모양·이름·타입은 바뀌지 않는다.
 
 ## 10. 미결정
 
