@@ -12,6 +12,7 @@ import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.ir.IpAddress;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonBool;
@@ -284,6 +285,7 @@ public final class RemoteWire {
                 .put("stores_raw", capabilities.storesRaw())
                 .put("cursor_paging", capabilities.cursorPaging())
                 .put("unsupported_field_uses", fieldUses(capabilities.unsupportedFieldUses()))
+                .put("sources", stringArray(capabilities.sources()))
                 .build();
     }
 
@@ -315,7 +317,25 @@ public final class RemoteWire {
                 flag(object, "has_rollups"),
                 flag(object, "stores_raw"),
                 flag(object, "cursor_paging"),
-                readFieldUses(object));
+                readFieldUses(object),
+                readSources(object));
+    }
+
+    /**
+     * {@code sources}를 읽는다(S8, remote-query.yaml {@code RemoteCapabilities.sources}). <b>없으면 레코드만</b>이다 —
+     * 레코드는 모든 저장소가 읽어 왔으므로 "아무것도 못 한다"로 읽으면 옛 저장소의 모든 질의가 막힌다. 반대로
+     * {@code attacks}는 적혀 있을 때만 한다고 본다. 모르는 원천 값은 버리고, {@code records}는 늘 넣는다.
+     */
+    private static Set<String> readSources(JsonObject object) {
+        Set<String> out = new LinkedHashSet<>(Capabilities.RECORDS_ONLY);
+        if (object.find("sources").orElse(null) instanceof JsonArray array) {
+            for (Json item : array.items()) {
+                if (item instanceof JsonString text) {
+                    Source.fromWireName(text.value()).ifPresent(source -> out.add(source.wireName()));
+                }
+            }
+        }
+        return out;
     }
 
     /**

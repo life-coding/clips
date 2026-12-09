@@ -10,6 +10,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.Capabilities;
+import dev.clipsplatform.data.query.source.AttackSource;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.QueryValidator;
 import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
@@ -57,6 +58,7 @@ class ContentBoardsTest {
         List<Json> items = ((JsonArray) list.find("items").orElseThrow()).items();
         assertEquals(ContentPack.load().boards().size(), items.size());
         int widgets = 0;
+        int attackWidgets = 0;
         for (Json item : items) {
             String id = text(item, "id");
             JsonObject board = boards.board(id, TENANT).orElseThrow();
@@ -70,9 +72,8 @@ class ContentBoardsTest {
                 JsonObject request = (JsonObject) source.find("request").orElseThrow();
                 assertFalse(request.has("time_range"), "기간은 화면이 더한다");
                 if (request.has("source")) {
-                    // S8 원천(attacks)은 아직 어느 엔진도 실행하지 못한다 — 질의하지 않도록 unavailable이어야 한다.
-                    assertEquals(List.of("capability_missing"), reasonCodes((JsonObject) widgetJson), id);
-                    continue;
+                    // S8 원천(attacks): 기준 구현은 원천을 한다(H15) — 사용 가능하고 그 원천의 이름 공간으로 검증된다.
+                    attackWidgets++;
                 }
                 JsonObject withRange = with(request, "time_range", Json.parse(RANGE));
                 if (kind.equals("stats")) {
@@ -86,6 +87,7 @@ class ContentBoardsTest {
             }
         }
         assertTrue(widgets >= 20, "위젯이 대부분 펼쳐져야 한다: " + widgets);
+        assertTrue(attackWidgets >= 1, "실제 팩에 원천 attacks 위젯이 있다(A16)");
     }
 
     @Test
@@ -94,7 +96,7 @@ class ContentBoardsTest {
         ContentBoards boards = new ContentBoards(ContentPack.of(smallPack()), dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
         List<String> ids = ids(boards.list(Optional.empty(), TENANT));
-        assertEquals(List.of("dash.main", "mon.a", "mon.b", "only.drill"), ids);
+        assertEquals(List.of("dash.main", "mon.a", "mon.b", "attack.detail", "only.drill"), ids);
         assertEquals(List.of("mon.a", "mon.b"), ids(boards.list(Optional.of("monitor"), TENANT)));
         assertEquals(List.of(), ids(boards.list(Optional.of("report"), TENANT)));
         // 메뉴 label이 없으면 title.
@@ -241,7 +243,9 @@ class ContentBoardsTest {
                 ((JsonObject) item).find("param_fields").ifPresent(map -> {
                     for (Json applied : ((JsonObject) map).members().values()) {
                         for (Json field : ((JsonArray) applied).items()) {
-                            assertTrue(fields.find(((JsonString) field).value()).isPresent(), boardId);
+                            String name = ((JsonString) field).value();
+                            assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent(),
+                                    boardId);
                         }
                     }
                 });
@@ -250,7 +254,7 @@ class ContentBoardsTest {
     }
 
     @Test
-    @DisplayName("S8 §4.11: source.from → IR source, 엔진이 원천을 못 하면 capability_missing")
+    @DisplayName("S8 §4.11: source.from → IR source, 엔진이 원천을 못 하면(Capabilities.sources) capability_missing")
     void sourceFrom() {
         ContentBoards boards = new ContentBoards(ContentPack.of(smallPack()), dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
@@ -258,7 +262,31 @@ class ContentBoardsTest {
         JsonObject request = (JsonObject) at(widget, "source", "request");
         assertEquals(List.of("version", "source", "aggregation"), List.copyOf(request.names()));
         assertEquals("attacks", text(request, "source"));
-        assertEquals(List.of("capability_missing"), reasonCodes(widget), "원천 칸은 레지스트리로 보지 않는다");
+        assertEquals(List.of(), reasonCodes(widget), "기준 구현은 attacks를 한다. 원천 칸은 레지스트리로 보지 않는다");
+        Capabilities recordsOnly = new Capabilities(capabilities.filterOps(), capabilities.aggregationKinds(),
+                capabilities.metricOps(), capabilities.intervals(), capabilities.maxGroupByFields(),
+                capabilities.maxSortKeys(), capabilities.exactDistinctCount(), capabilities.caseSensitiveMatch(),
+                capabilities.reportsScannedRows(), capabilities.hasRollups(), capabilities.storesRaw(),
+                capabilities.cursorPaging(), Map.of());
+        ContentBoards older = new ContentBoards(ContentPack.of(smallPack()), dictionaries, fields, recordsOnly,
+                Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
+        assertEquals(List.of("capability_missing"),
+                reasonCodes(widget(older.board("dash.main", TENANT).orElseThrow(), "w.attacks")));
+        // 다른 위젯은 원천과 무관하다.
+        assertEquals(List.of(), reasonCodes(widget(older.board("dash.main", TENANT).orElseThrow(), "w.count")));
+    }
+
+    @Test
+    @DisplayName("S8 §4.10: 원천 attacks 위젯의 param_fields는 sources.json 칸, 레코드 위젯은 범위의 레지스트리 필드")
+    void attackParamFields() {
+        ContentBoards boards = new ContentBoards(ContentPack.of(smallPack()), dictionaries, fields, capabilities,
+                Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
+        List<Json> items = ((JsonArray) at(boards.board("attack.detail", TENANT).orElseThrow(), "layout", "items"))
+                .items();
+        // w.attacks(원천 attacks): attack_id만 — threat_attack_id는 공격 행의 칸이 아니다.
+        assertEquals(List.of("attack_id"), names(at(items.get(0), "param_fields", "attack")));
+        // w.count(scope threat): threat_attack_id만 — attack_id는 ddos 카테고리 필드다.
+        assertEquals(List.of("threat_attack_id"), names(at(items.get(1), "param_fields", "attack")));
     }
 
     @Test
@@ -370,6 +398,10 @@ class ContentBoardsTest {
                       "layout": {"columns": 12, "items": [{"widget": "w.count", "x": 0, "y": 0, "w": 6, "h": 2},
                         {"widget": "w.attacks", "x": 6, "y": 0, "w": 3, "h": 2},
                         {"widget": "w.ratio", "x": 9, "y": 0, "w": 3, "h": 2}]}},
+                    "attack.detail": {"version": "v0", "id": "attack.detail", "title": "AD", %TIME%,
+                      "params": [{"name": "attack", "type": "string", "fields": ["attack_id", "threat_attack_id"]}],
+                      "layout": {"columns": 12, "items": [{"widget": "w.attacks", "x": 0, "y": 0, "w": 6, "h": 2},
+                        {"widget": "w.count", "x": 6, "y": 0, "w": 6, "h": 2}]}},
                     "only.drill": {"version": "v0", "id": "only.drill", "title": "X", %TIME%,
                       "params": [{"name": "ip", "type": "ip", "fields": ["src_ip", "dst_ip"], "required": true}],
                       "layout": {"columns": 12, "items": [{"widget": "w.feed", "x": 0, "y": 0, "w": 6, "h": 2},

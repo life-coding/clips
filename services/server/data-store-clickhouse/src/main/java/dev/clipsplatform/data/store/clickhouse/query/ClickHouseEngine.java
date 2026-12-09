@@ -30,6 +30,8 @@ import dev.clipsplatform.data.query.ir.SortKey;
 import dev.clipsplatform.data.query.ir.SortOrder;
 import dev.clipsplatform.data.query.ir.TimeField;
 import dev.clipsplatform.data.query.ir.TimeRange;
+import dev.clipsplatform.data.query.ir.Source;
+import dev.clipsplatform.data.query.source.AttackSource;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
@@ -124,6 +126,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      * 목록 칸은 한 컬럼으로 정렬·묶기·집계할 수 없다. 그 밖은 기준 구현과 같다.
      */
     private final Capabilities capabilities;
+    /** 원천 attacks(S8)의 행. 저장소에 공격 상태 표(storage.properties {@code attack.*})가 없으면 빈 값 — 원천을 알리지 않는다. */
+    private final Optional<AttackRows> attacks;
     private final int searchPageRows;
     private volatile long pingCheckedNanos;
     private volatile boolean pingOk;
@@ -153,6 +157,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         for (StorageLayout.Table table : layout.tables()) {
             tablesByCategory.put(table.category(), table);
         }
+        this.attacks = layout.attackState().map(AttackRows::new);
+        Set<String> sources = attacks.isPresent()
+                ? Set.of(Source.RECORDS.wireName(), Source.ATTACKS.wireName())
+                : Capabilities.RECORDS_ONLY;
         this.capabilities = new Capabilities(
                 Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                         "contains", "starts_with", "exists"),
@@ -167,7 +175,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 true,
                 true,
                 true,
-                locator.unsupportedFieldUses());
+                locator.unsupportedFieldUses(),
+                sources);
     }
 
     /** 실행 중 등록한 사용자 로그 유형의 장비 칸을 검색에 쓴다(H13). */
@@ -220,6 +229,9 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
 
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        if (query.source() == Source.ATTACKS) {
+            return searchAttacks(query, ctx, sink);
+        }
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
         String fingerprint = fingerprint(query);
@@ -296,7 +308,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             SqlParams pageParams = params.copy();
             StringBuilder sql = new StringBuilder("SELECT * FROM (").append(union).append(")");
             if (position != null) {
-                sql.append(" WHERE ").append(after(position, sort, sortTypes, pageParams));
+                sql.append(" WHERE ").append(after(position.values(), sort, sortTypes, pageParams,
+                        recordTail(position, pageParams)));
             }
             sql.append(orderBy).append(" LIMIT ").append(page + 1).append(" FORMAT RowBinary");
             Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
@@ -367,6 +380,15 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
         SqlParams params = new SqlParams();
+        if (query.source() == Source.ATTACKS) {
+            AttackRows rows = attackRows();
+            FilterCompiler filter = rows.compiler(params);
+            String inner = rows.rows(query.timeRange(), ctx, params);
+            String condition = query.filter().map(filter::compile).orElse("1");
+            Tsv result = tsv("SELECT count() FROM (" + inner + ") WHERE " + condition, params, ctx);
+            return new CountOutcome(millis(started), result.scannedRows(), Long.parseLong(result.rows().get(0)[0]),
+                    false, result.storeTookMillis());
+        }
         List<String> parts = new ArrayList<>();
         for (StorageLayout.Table table : tablesFor(query.filter())) {
             FilterCompiler filter = new FilterCompiler(name -> locator.locate(table.name(), name), params);
@@ -387,9 +409,16 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         Aggregation aggregation = query.aggregation();
         List<String> dimensions = dimensionsOf(aggregation);
         List<Metric> metrics = metricsOf(aggregation);
-        Optional<StorageLayout.Rollup> rollup = chooseRollup(query, dimensions, metrics);
+        boolean attackQuery = query.source() == Source.ATTACKS;
+        if (attackQuery && aggregation instanceof Aggregation.TimeSeries) {
+            // spec/ir 4.13. 검증기가 먼저 거절한다 — 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
+            throw unsupported("원천 attacks는 time_series를 지원하지 않는다");
+        }
+        // 공격 행은 이미 모은 값이라 롤업을 쓰지 않는다(spec/ir §3.3).
+        Optional<StorageLayout.Rollup> rollup = attackQuery ? Optional.empty() : chooseRollup(query, dimensions, metrics);
         SqlParams params = new SqlParams();
-        Source source = rollup.isPresent()
+        RowSet source = attackQuery ? attackSource(query, dimensions, metrics, ctx, params)
+                : rollup.isPresent()
                 ? rollupSource(rollup.get(), query, dimensions, metrics, ctx, params)
                 : rawSource(query, dimensions, metrics, ctx, params);
 
@@ -522,9 +551,241 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     : metric);
         }
         List<String> warnings = source.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
+        // 공격 행은 롤업 개념 밖이라 from_rollup을 비운다(spec/ir §3.3 "롤업").
         return new AggregationOutcome(millis(started), result.scannedRows(), columns, rows,
-                Optional.of(rollup.isPresent()), rollup.map(StorageLayout.Rollup::interval), false, warnings,
-                result.storeTookMillis());
+                attackQuery ? Optional.empty() : Optional.of(rollup.isPresent()),
+                rollup.map(StorageLayout.Rollup::interval), false, warnings, result.storeTookMillis());
+    }
+
+    // ------------------------------------------------------------------ 원천 attacks (S8)
+
+    private AttackRows attackRows() throws QueryException {
+        return attacks.orElseThrow(() -> unsupported("이 저장소에는 공격 상태 표가 없다"));
+    }
+
+    /**
+     * 공격 행 집계 원천. 칸 모양은 {@link #rawSource}와 같다({@code __t}, {@code d/g/m}) — 그래야 아래 집계·정렬·출력이 그대로
+     * 쓰인다. 타입은 sources.json의 선언 타입 그대로다(int32를 넓히지 않는다 — 기준 구현과 같은 표).
+     */
+    private RowSet attackSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
+            ExecutionContext ctx, SqlParams params) throws QueryException {
+        AttackRows rows = attackRows();
+        String inner = rows.rows(query.timeRange(), ctx, params);
+        FilterCompiler filter = rows.compiler(params);
+        List<String> select = new ArrayList<>();
+        select.add("toUnixTimestamp64Micro(`a_" + AttackSource.STARTED_AT
+                + "`) AS __t");
+        List<FieldValueType> dimTypes = new ArrayList<>();
+        for (int i = 0; i < dimensions.size(); i++) {
+            Location loc = attackLocation(rows, dimensions.get(i));
+            if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
+                throw unsupported("목록 필드는 차원이 될 수 없다: " + dimensions.get(i));
+            }
+            dimTypes.add(loc.type());
+            select.add(cast("`" + loc.column() + "`", loc.type()) + " AS d" + i);
+            select.add(cast(filter.keyed(loc), loc.type()) + " AS g" + i);
+        }
+        List<FieldValueType> metricTypes = new ArrayList<>();
+        for (int i = 0; i < metrics.size(); i++) {
+            Metric metric = metrics.get(i);
+            if (metric.field().isEmpty()) {
+                metricTypes.add(null);
+                continue;
+            }
+            Location loc = attackLocation(rows, metric.field().get());
+            if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
+                throw unsupported("목록 필드는 지표가 될 수 없다: " + metric.field().get());
+            }
+            metricTypes.add(loc.type());
+            // §3.18: 문자열 distinct_count는 서로 다른 비교 키를 센다.
+            String m = metric.op() == MetricOp.DISTINCT_COUNT ? filter.keyed(loc) : "`" + loc.column() + "`";
+            select.add(cast(m, loc.type()) + " AS m" + i);
+        }
+        String where = query.filter().map(filter::compile).orElse("1");
+        String sql = "SELECT " + String.join(", ", select) + " FROM (" + inner + ") WHERE " + where;
+        return new RowSet(sql, dimTypes, metricTypes, metricTypes, false, filter.scannedMatch());
+    }
+
+    private static Location attackLocation(AttackRows rows, String field) throws QueryException {
+        // 검증기가 4.12로 이미 거절했다. 여기 오면 검증을 건너뛴 호출이다.
+        return rows.locate(field).orElseThrow(() -> new QueryException(ProblemTypes.UNKNOWN_FIELD,
+                "원천 attacks에 없는 필드다: " + field));
+    }
+
+    /**
+     * 공격 행 검색. 공격 수는 작아(장비 × 공격) 페이지로 나누지 않고 한 번에 {@code limit + 1}행을 묻는다. 정렬 뒤 tiebreaker는
+     * 공격 키({@link AttackRows#KEY_EXPRESSION}) — 기준 구현의 행 순서와 같다. 행의 fields에는 투영과 무관하게 시작·마지막
+     * 시각이 있고 raw는 없다(data-query.yaml {@code LogRow}).
+     */
+    private SearchOutcome searchAttacks(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        long started = System.nanoTime();
+        checkTimeRange(query.timeRange());
+        AttackRows rows = attackRows();
+        String fingerprint = fingerprint(query);
+        Optional<AttackCursor> cursor = query.cursor().isPresent()
+                ? Optional.of(AttackCursor.decode(query.cursor().get(), fingerprint))
+                : Optional.empty();
+        List<SortKey> sort = query.effectiveSort();
+        if (cursor.isPresent() && cursor.get().values().size() != sort.size()) {
+            throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+        }
+        SqlParams params = new SqlParams();
+        String inner = rows.rows(query.timeRange(), ctx, params);
+        FilterCompiler filter = rows.compiler(params);
+        List<FieldValueType> sortTypes = new ArrayList<>();
+        List<String> body = new ArrayList<>();
+        for (int i = 0; i < sort.size(); i++) {
+            Location loc = attackLocation(rows, sort.get(i).field());
+            if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
+                throw unsupported("목록 필드로 정렬할 수 없다: " + sort.get(i).field());
+            }
+            sortTypes.add(loc.type());
+            body.add(cast("`" + loc.column() + "`", loc.type()) + " AS __s" + i);
+        }
+        body.add(AttackRows.KEY_EXPRESSION + " AS " + AttackRows.KEY);
+        List<String> fields = rows.fields();
+        for (String field : fields) {
+            body.add("`" + attackLocation(rows, field).column() + "`");
+        }
+        String where = query.filter().map(filter::compile).orElse("1");
+        StringBuilder sql = new StringBuilder("SELECT * FROM (SELECT ").append(String.join(", ", body))
+                .append(" FROM (").append(inner).append(") WHERE ").append(where).append(")");
+        if (cursor.isPresent()) {
+            String key = params.add("String", cursor.get().key());
+            sql.append(" WHERE ").append(after(cursor.get().values(), sort, sortTypes, params,
+                    AttackRows.KEY + " > " + key));
+        }
+        List<String> order = new ArrayList<>();
+        for (int i = 0; i < sort.size(); i++) {
+            order.add(sort.get(i).order() == SortOrder.DESC ? "__s" + i + " DESC NULLS LAST"
+                    : "__s" + i + " ASC NULLS FIRST");
+        }
+        order.add(AttackRows.KEY + " ASC");
+        long requested = query.effectiveLimit();
+        long limit = Math.min(requested, ctx.maxRows());
+        sql.append(" ORDER BY ").append(String.join(", ", order)).append(" LIMIT ").append(limit + 1)
+                .append(" FORMAT RowBinary");
+
+        Set<String> projection = query.fields().isEmpty() ? Set.of() : new TreeSet<>(query.fields());
+        Set<String> always = Set.of(AttackSource.STARTED_AT,
+                AttackSource.LAST_SEEN);
+        ClickHouseResultRow row = new ClickHouseResultRow();
+        long returned = 0;
+        boolean stopped = false;
+        boolean more = false;
+        AttackCursor last = null;
+        String queryId = queryId(ctx);
+        OptionalLong scannedRows;
+        OptionalLong storeTook;
+        try {
+            ClickHouseConnection.Response response = connection.stream(sql.toString(), params.values(),
+                    settings(ctx), queryId, clientTimeout(ctx));
+            scannedRows = QuerySummary.readRows(response.summary());
+            storeTook = QuerySummary.elapsedMillis(response.summary());
+            try (InputStream in = response.body()) {
+                RowBinaryReader reader = new RowBinaryReader(in);
+                while (reader.hasMore()) {
+                    if (returned >= limit) {
+                        more = true;
+                        break;
+                    }
+                    List<Object> sortValues = new ArrayList<>(sort.size());
+                    for (FieldValueType type : sortTypes) {
+                        sortValues.add(readNullable(reader, type));
+                    }
+                    String key = reader.readString();
+                    List<Object[]> values = new ArrayList<>(fields.size());
+                    long startedAt = 0;
+                    for (String field : fields) {
+                        Location loc = attackLocation(rows, field);
+                        Object value = readAttackValue(reader, loc);
+                        values.add(new Object[] {field, loc.type(), value});
+                        if (field.equals(AttackSource.STARTED_AT)) {
+                            startedAt = (Long) value;
+                        }
+                    }
+                    row.reset(startedAt);
+                    for (Object[] value : values) {
+                        String name = (String) value[0];
+                        if (value[2] != null && (projection.isEmpty() || projection.contains(name)
+                                || always.contains(name))) {
+                            row.add(name, (FieldValueType) value[1], value[2]);
+                        }
+                    }
+                    returned++;
+                    last = new AttackCursor(fingerprint, sortValues, key);
+                    if (!sink.accept(row)) {
+                        stopped = true;
+                        break;
+                    }
+                }
+            }
+        } catch (ClickHouseException e) {
+            throw translate(e, queryId);
+        } catch (IOException e) {
+            throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+        }
+        Optional<String> next = more && last != null ? Optional.of(last.encode(sortTypes)) : Optional.empty();
+        boolean truncated = stopped || (more && limit < requested);
+        List<String> warnings = filter.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
+        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings, storeTook);
+    }
+
+    /** 공격 칸 하나를 RowBinary에서 읽는다. 값이 없으면 null(행에 넣지 않는다). */
+    private static Object readAttackValue(RowBinaryReader in, Location loc) throws IOException {
+        if (loc.nullable() && in.readIsNull()) {
+            return null;
+        }
+        if (loc.type() == FieldValueType.STRING_LIST) {
+            int count = in.readCount();
+            List<String> items = new ArrayList<>(count);
+            for (int i = 0; i < count; i++) {
+                items.add(in.readString());
+            }
+            return items;
+        }
+        return readValue(in, loc.type());
+    }
+
+    /** 공격 행 검색 커서: 지문, 마지막 행의 정렬 값, 공격 키. 레코드 커서와 형식 머리가 달라 서로 받지 않는다. */
+    private record AttackCursor(String fingerprint, List<Object> values, String key) {
+
+        private static final String FORMAT = "a1";
+
+        String encode(List<FieldValueType> types) {
+            StringBuilder payload = new StringBuilder(FORMAT).append('\n').append(fingerprint).append('\n')
+                    .append(CursorState.b64(key));
+            for (int i = 0; i < values.size(); i++) {
+                Object v = values.get(i);
+                payload.append('\n').append(v == null ? "-" : "+" + CursorState.b64(paramText(v, types.get(i))));
+            }
+            return Base64.getUrlEncoder().withoutPadding()
+                    .encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
+        }
+
+        static AttackCursor decode(String encoded, String expectedFingerprint) throws QueryException {
+            try {
+                String[] parts = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8)
+                        .split("\n", -1);
+                if (parts.length < 3 || !FORMAT.equals(parts[0])) {
+                    throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+                }
+                if (!expectedFingerprint.equals(parts[1])) {
+                    throw new QueryException(ProblemTypes.INVALID_CURSOR,
+                            "커서를 만든 질의와 time_range·filter·sort가 다르다");
+                }
+                List<Object> values = new ArrayList<>();
+                for (int i = 3; i < parts.length; i++) {
+                    // 값은 글자 그대로 매개변수로 보낸다(SQL에 이어 붙이지 않는다).
+                    values.add(parts[i].equals("-") ? null : new String(Base64.getUrlDecoder()
+                            .decode(parts[i].substring(1)), StandardCharsets.UTF_8));
+                }
+                String key = new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8);
+                return new AttackCursor(parts[1], values, key);
+            } catch (IllegalArgumentException e) {
+                throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
+            }
+        }
     }
 
     // ------------------------------------------------------------------ 집계 원천
@@ -534,11 +795,11 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      * {@code g0..}(차원의 묶음 키 — 비교 키, 키가 없는 차원은 d와 같다), {@code m0..}(지표 입력. 문자열
      * distinct_count는 비교 키).
      */
-    private record Source(String sql, List<FieldValueType> dimTypes, List<FieldValueType> metricTypes,
+    private record RowSet(String sql, List<FieldValueType> dimTypes, List<FieldValueType> metricTypes,
             List<FieldValueType> declaredMetricTypes, boolean rollup, boolean scannedMatch) {
     }
 
-    private Source rawSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
+    private RowSet rawSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
             ExecutionContext ctx, SqlParams params) throws QueryException {
         List<StorageLayout.Table> tables = tablesFor(query.filter());
         List<FieldValueType> dimTypes = new ArrayList<>();
@@ -582,11 +843,11 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     + where(table.name(), query.timeRange(), query.filter(), ctx, filter));
             scanned |= filter.scannedMatch();
         }
-        return new Source(String.join(" UNION ALL ", parts), dimTypes, metricTypes, declaredMetricTypes, false,
+        return new RowSet(String.join(" UNION ALL ", parts), dimTypes, metricTypes, declaredMetricTypes, false,
                 scanned);
     }
 
-    private Source rollupSource(StorageLayout.Rollup rollup, AggregationQuery query, List<String> dimensions,
+    private RowSet rollupSource(StorageLayout.Rollup rollup, AggregationQuery query, List<String> dimensions,
             List<Metric> metrics, ExecutionContext ctx, SqlParams params) {
         Map<String, List<Location>> columns = rollupLocations(rollup);
         FilterCompiler filter = new FilterCompiler(name -> columns.getOrDefault(locator.canonical(name), List.of()),
@@ -626,7 +887,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 Long.toString(query.timeRange().to().getEpochSecond()))).append(", 'UTC')");
         query.filter().ifPresent(f -> where.append(" AND ").append(filter.compile(f)));
         String sql = "SELECT " + String.join(", ", select) + " FROM " + table + " WHERE " + where;
-        return new Source(sql, dimTypes, metricTypes, declaredMetricTypes, true, filter.scannedMatch());
+        return new RowSet(sql, dimTypes, metricTypes, declaredMetricTypes, true, filter.scannedMatch());
     }
 
     /** 롤업에 category 컬럼이 없으면(원천이 한 카테고리) 상수로 붙인다. */
@@ -663,7 +924,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return locator.locate(rollup.sources().get(0), field).get(0).type();
     }
 
-    private static String metricExpr(Metric metric, int index, Source source) {
+    private static String metricExpr(Metric metric, int index, RowSet source) {
         if (source.rollup()) {
             return switch (metric.op()) {
                 case COUNT -> "toInt64(sum(`" + StorageLayout.COUNT_COLUMN + "`))";
@@ -716,7 +977,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      * 지표 칸의 TSV 출력 식. null이 될 수 있는 지표는 값 앞에 {@code v}를 붙이고 null은 빈 글자로 낸다 — TSV의
      * {@code \N}을 따로 풀지 않고, 문자열 지표가 없으므로 빈 글자와 값이 겹치지 않는다. 시각은 epoch 마이크로초다.
      */
-    private static String metricOutput(Metric metric, int index, Source source) {
+    private static String metricOutput(Metric metric, int index, RowSet source) {
         String expr = metricExpr(metric, index, source);
         if (!extremeOrAverage(metric)) {
             return "toString(" + expr + ")";
@@ -728,7 +989,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
     }
 
     /** 지표 칸의 결과 타입(spec/ir 3.23): sum은 본 타입, min·max는 필드 타입 그대로, avg는 언제나 double. */
-    private static FieldValueType metricType(Metric metric, int index, Source source) {
+    private static FieldValueType metricType(Metric metric, int index, RowSet source) {
         return switch (metric.op()) {
             case SUM -> source.metricTypes().get(index) == FieldValueType.DOUBLE
                     ? FieldValueType.DOUBLE : FieldValueType.INT64;
@@ -1414,13 +1675,26 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
 
     // ------------------------------------------------------------------ 커서
 
-    /** 커서 이어 읽기 조건: (정렬 키…, 카테고리, offset)가 마지막 행보다 뒤. 값이 없는 키는 가장 작다. */
-    private static String after(CursorState c, List<SortKey> sort, List<FieldValueType> types, SqlParams params) {
+    /** 레코드 검색의 tiebreaker 조건: (카테고리, offset)가 마지막 행보다 뒤. */
+    private static String recordTail(CursorState c, SqlParams params) {
+        String cat = params.add("String", c.category());
+        String off = params.add("UInt64", Long.toUnsignedString(c.offset()));
+        return "(__cat > " + cat + " OR (__cat = " + cat + " AND __off > " + off + "))";
+    }
+
+    /**
+     * 커서 이어 읽기 조건: (정렬 키…, tiebreaker)가 마지막 행보다 뒤. 값이 없는 키는 가장 작다.
+     *
+     * @param values 마지막 행의 정렬 값
+     * @param tail   정렬 키가 모두 같을 때 "뒤"를 가르는 tiebreaker 조건(레코드: 카테고리·offset, 공격: 공격 키)
+     */
+    private static String after(List<Object> values, List<SortKey> sort, List<FieldValueType> types, SqlParams params,
+            String tail) {
         List<String> disjuncts = new ArrayList<>();
         List<String> equalPrefix = new ArrayList<>();
         for (int i = 0; i < sort.size(); i++) {
             String s = "__s" + i;
-            Object value = c.values().get(i);
+            Object value = values.get(i);
             boolean desc = sort.get(i).order() == SortOrder.DESC;
             String eq;
             String later;
@@ -1441,11 +1715,9 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             disjuncts.add("(" + String.join(" AND ", clause) + ")");
             equalPrefix.add(eq);
         }
-        String cat = params.add("String", c.category());
-        String off = params.add("UInt64", Long.toUnsignedString(c.offset()));
-        List<String> tail = new ArrayList<>(equalPrefix);
-        tail.add("(__cat > " + cat + " OR (__cat = " + cat + " AND __off > " + off + "))");
-        disjuncts.add("(" + String.join(" AND ", tail) + ")");
+        List<String> last = new ArrayList<>(equalPrefix);
+        last.add(tail);
+        disjuncts.add("(" + String.join(" AND ", last) + ")");
         return "(" + String.join(" OR ", disjuncts) + ")";
     }
 
@@ -1510,14 +1782,15 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             }
         }
 
-        private static String b64(String text) {
+        static String b64(String text) {
             return Base64.getUrlEncoder().withoutPadding().encodeToString(text.getBytes(StandardCharsets.UTF_8));
         }
     }
 
-    /** 지문: 시간 범위·필터·정렬. MemoryCursor와 같은 재료다. */
+    /** 지문: 원천·시간 범위·필터·정렬. MemoryCursor와 같은 재료다. */
     private static String fingerprint(SearchQuery query) {
         StringBuilder material = new StringBuilder();
+        material.append(query.source().wireName());
         material.append(IrWriter.write(query.timeRange()).toJson());
         query.filter().ifPresent(filter -> material.append(IrWriter.write(filter).toJson()));
         for (SortKey key : query.effectiveSort()) {

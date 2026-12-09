@@ -44,9 +44,9 @@ public final class IrReader {
     private static final Pattern INTERVAL = Pattern.compile(IrSchema.INTERVAL_PATTERN);
 
     private static final Set<String> QUERY_MEMBERS =
-            Set.of("$comment", "version", "time_range", "filter", "sort", "page", "limit", "fields");
+            Set.of("$comment", "version", "source", "time_range", "filter", "sort", "page", "limit", "fields");
     private static final Set<String> AGGREGATION_QUERY_MEMBERS =
-            Set.of("$comment", "version", "time_range", "filter", "aggregation");
+            Set.of("$comment", "version", "source", "time_range", "filter", "aggregation");
 
     private IrReader() {
     }
@@ -75,7 +75,8 @@ public final class IrReader {
                         IrSchema.LIMIT_MIN, IrSchema.LIMIT_MAX))
                 : Optional.empty();
         List<String> fields = readFieldList(root, pointer);
-        return new SearchQuery(readComment(root, pointer), timeRange, filter, sort, cursor, limit, fields);
+        return new SearchQuery(readComment(root, pointer), timeRange, filter, sort, cursor, limit, fields,
+                readSource(root, pointer));
     }
 
     /**
@@ -97,7 +98,7 @@ public final class IrReader {
         Json aggregation = root.find("aggregation")
                 .orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST, pointer, "aggregation이 없다"));
         return new AggregationQuery(readComment(root, pointer), timeRange, filter,
-                readAggregation(aggregation, pointer + "/aggregation"));
+                readAggregation(aggregation, pointer + "/aggregation"), readSource(root, pointer));
     }
 
     /**
@@ -504,6 +505,16 @@ public final class IrReader {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/version",
                     "IR 버전은 " + IrSchema.VERSION + "이다: " + SafeText.safe(version));
         }
+    }
+
+    /** 루트 {@code source}(S8). 생략하면 {@link Source#DEFAULT}. 모르는 값은 스키마 enum 위반이다. */
+    private static Source readSource(JsonObject root, String pointer) throws IrException {
+        if (!root.has("source")) {
+            return Source.DEFAULT;
+        }
+        String value = requiredString(root, "source", pointer);
+        return Source.fromWireName(value).orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST,
+                pointer + "/source", "모르는 원천: " + SafeText.safe(value)));
     }
 
     private static Optional<String> readComment(JsonObject root, String pointer) throws IrException {

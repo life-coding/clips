@@ -21,16 +21,15 @@ import java.util.OptionalLong;
  *
  * @param tenantId 데이터 격리 단위
  * @param siteId 사이트
- * @param fields 필드 이름 → 값. {@code event_time}은 반드시 있다
+ * @param fields 필드 이름 → 값. 로그 레코드에는 {@code event_time}이 있다(빌더가 넣는다). 공격 행에는 없다
  * @param raw 원본 바이트. 보관하지 않으면 빈 값
  */
 public record MemoryRecord(int tenantId, int siteId, Map<String, MemoryValue> fields, Optional<byte[]> raw) {
 
     public MemoryRecord {
+        // event_time을 여기서 요구하지 않는다: 기준 구현이 만드는 공격 행(원천 attacks, MemoryAttacks)에는 그 칸이 없다.
+        // 로그 레코드는 빌더가 늘 넣고, 시간 축 값이 없는 레코드는 그 축의 범위에 들어가지 않는다(timeMicros).
         fields = Map.copyOf(fields);
-        if (!fields.containsKey(TimeField.EVENT_TIME.wireName())) {
-            throw new IllegalArgumentException("레코드에 event_time이 없다");
-        }
     }
 
     public static Builder builder(int tenantId, int siteId, Instant eventTime) {

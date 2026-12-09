@@ -13,7 +13,8 @@ DSL과 IR이 저장소를 모른 채 서 있어야 한다 (ADR-0001, `spec/inter
 | `.ir` | `spec/ir/`의 IR을 옮긴 모델과 읽기·쓰기 |
 | `.fields` | 필드 이름·타입의 출처 (A 흐름이 소유할 자리) |
 | `.catalog` | 표시용 코드값 사전·검색 프리셋 (H3, §6) |
-| `.memory` | `InMemoryQueryEngine` — 의미 규칙의 기준 구현 |
+| `.memory` | `InMemoryQueryEngine` — 의미 규칙의 기준 구현. 원천 `attacks`의 공격 행은 `MemoryAttacks`가 레코드에서 만든다(H15) |
+| `.source` | IR 원천(`spec/ir/sources.json`)의 이름 공간 — `AttackSource`(원천 `attacks`, H15) |
 | `.json` | 최소 JSON 트리 |
 
 ---

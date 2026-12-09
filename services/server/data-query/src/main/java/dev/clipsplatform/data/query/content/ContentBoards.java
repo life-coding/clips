@@ -16,6 +16,7 @@ import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
 import dev.clipsplatform.data.query.catalog.DisplayDictionary;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.ir.IrSchema;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonBool;
@@ -23,6 +24,7 @@ import dev.clipsplatform.data.query.json.JsonNull;
 import dev.clipsplatform.data.query.json.JsonNumber;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
+import dev.clipsplatform.data.query.source.AttackSource;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -211,10 +213,10 @@ public final class ContentBoards {
     private JsonObject availability(Widget widget) {
         Set<String> capabilityReasons = new LinkedHashSet<>();
         widget.from().ifPresent(from -> {
-            // §4.5·§4.11: 원천(S8)을 엔진이 못 하면 막는다. 지금 Capabilities에는 원천 목록(query-engine.md sources)이 아직
-            // 없다 — 원천을 실행하는 엔진이 생기면(S8 후속 H) 여기서 capabilities().sources를 본다. 그때까지는 어느 엔진도
-            // 못 한다고 답한다(틀린 원천으로 조용히 읽지 않게).
-            capabilityReasons.add("IR 원천 " + from + "을(를) 지금 엔진이 실행하지 못한다");
+            // §4.5·§4.11: 원천(S8)을 엔진이 못 하면(query-engine.md §5.10 sources) 막는다 — 틀린 원천으로 조용히 읽지 않게.
+            if (!capabilities.sources().contains(from)) {
+                capabilityReasons.add("IR 원천 " + from + "을(를) 지금 엔진이 실행하지 못한다");
+            }
         });
         for (String op : widget.metricOps()) {
             if (!capabilities.metricOps().contains(op)) {
@@ -229,9 +231,13 @@ public final class ContentBoards {
             reasons.add(reason(CAPABILITY_MISSING, detail));
         }
         for (String field : widget.fields()) {
-            // 원천 attacks의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다).
+            // 원천 attacks의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다). 그 목록은
+            // server가 코드로 들고 있어(AttackSource) 실행 중 바뀌지 않는다 — 레지스트리만 요청마다 본다.
             if (widget.from().isEmpty() && fields.find(field).isEmpty()) {
                 reasons.add(reason(FIELD_MISSING, "필드 " + field + "가 지금 스키마 레지스트리에 없다"));
+            } else if (widget.from().filter(Source.ATTACKS.wireName()::equals).isPresent()
+                    && AttackSource.REGISTRY.find(field).isEmpty()) {
+                reasons.add(reason(FIELD_MISSING, "필드 " + field + "가 원천 attacks에 없다"));
             }
         }
         List<Json> shown = reasons.size() > MAX_REASONS ? reasons.subList(0, MAX_REASONS) : reasons;
@@ -295,7 +301,7 @@ public final class ContentBoards {
 
     /**
      * 위젯이 쓸 수 있는 필드의 범위(V3, §4.10). 원천 레코드 위젯만 있다 — 장비 상태 원천은 인자를 받지 않고, 원천
-     * {@code attacks}의 칸은 레지스트리 밖이다.
+     * {@code attacks}의 칸은 레지스트리 밖(AttackSource)이다.
      *
      * @param category {@code scope.category}, 없으면 {@code scope.module}의 카테고리
      * @param module {@code scope.module}
@@ -404,11 +410,11 @@ public final class ContentBoards {
 
         /**
          * §4.10: 자리마다 인자별 적용 필드 = {@code p.fields} 중 그 위젯 범위에서 쓸 수 있는 것(원래 순서), {@code ignore_params}면
-         * 빈 목록. 화면에 인자가 없거나 장비 상태 원천이면 빠진다. 원천 {@code attacks} 위젯도 뺀다 — 그 칸 목록
-         * (spec/ir/sources.json)은 server에 아직 없고, 원천을 못 하는 동안 그 위젯은 질의하지 않는다(§4.5).
+         * 빈 목록. 화면에 인자가 없거나 장비 상태 원천이면 빠진다. 원천 {@code attacks} 위젯은 spec/ir/sources.json
+         * {@code attacks.fields}(AttackSource)가 범위다.
          */
         private Optional<JsonObject> paramFields(List<JsonObject> params, JsonObject item, Widget widget, String where) {
-            if (params.isEmpty() || widget.scope().isEmpty()) {
+            if (params.isEmpty() || (widget.scope().isEmpty() && widget.from().isEmpty())) {
                 return Optional.empty();
             }
             Set<String> ignored = new LinkedHashSet<>(texts(item, "ignore_params", where + ".layout.items"));
@@ -418,7 +424,7 @@ public final class ContentBoards {
                 List<Json> applied = new ArrayList<>();
                 if (!ignored.contains(name)) {
                     for (String field : texts(param, "fields", where + ".params." + name)) {
-                        if (usable(field, widget.scope().get())) {
+                        if (usable(field, widget)) {
                             applied.add(Json.of(field));
                         }
                     }
@@ -428,8 +434,16 @@ public final class ContentBoards {
             return Optional.of(out.build());
         }
 
-        /** V3: 공통 필드 + 범위 카테고리의 카테고리 필드 + 범위 모듈의 장비 칸. 레지스트리에 없는 이름은 쓸 수 없다. */
-        private boolean usable(String field, Scope scope) {
+        /**
+         * V3: 공통 필드 + 범위 카테고리의 카테고리 필드 + 범위 모듈의 장비 칸. 레지스트리에 없는 이름은 쓸 수 없다. 원천
+         * {@code attacks} 위젯은 그 원천의 닫힌 이름 공간(§4.11)이고, server가 모르는 원천이면 쓸 수 있는 필드가 없다.
+         */
+        private boolean usable(String field, Widget widget) {
+            if (widget.from().isPresent()) {
+                return widget.from().get().equals(Source.ATTACKS.wireName())
+                        && AttackSource.REGISTRY.find(field).isPresent();
+            }
+            Scope scope = widget.scope().orElseThrow();
             Optional<dev.clipsplatform.data.query.fields.FieldDefinition> found = registry.find(field);
             if (found.isEmpty()) {
                 return false;

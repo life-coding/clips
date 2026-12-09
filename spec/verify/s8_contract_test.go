@@ -269,9 +269,6 @@ func TestS8AttacksExamplesUseAttackFields(t *testing.T) {
 			continue
 		}
 		seen++
-		if dir := filepath.Base(filepath.Dir(path)); dir == "stats" || dir == "search" {
-			t.Errorf("%s: 엔진이 아직 attacks를 실행하지 못한다 — pending에 둔다", path)
-		}
 		results := map[string]bool{"count": true}
 		if a, ok := doc["aggregation"].(map[string]any); ok {
 			if a["kind"] == "time_series" {

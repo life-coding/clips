@@ -24,6 +24,7 @@ import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.IrReader;
 import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
 import java.net.InetAddress;
@@ -101,6 +102,15 @@ class InMemoryParityTest {
         return metrics.stream().anyMatch(m -> !fixture.engine.capabilities().metricOps().contains(m.op().wireName()));
     }
 
+    /** 직접·원격 capability 모두 원천을 알리지 않아 실행 전에 unsupported-capability다(spec/ir 4.14). */
+    private static void assertUnsupportedSource(org.junit.jupiter.api.function.Executable direct,
+            org.junit.jupiter.api.function.Executable viaRemote) {
+        for (org.junit.jupiter.api.function.Executable check : List.of(direct, viaRemote)) {
+            IrException e = assertThrows(IrException.class, check);
+            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+        }
+    }
+
     private static Json read(Path path) throws Exception {
         return Json.parse(Files.readString(path, StandardCharsets.UTF_8));
     }
@@ -112,8 +122,17 @@ class InMemoryParityTest {
     @DisplayName("검색 예제: 기준 구현과 행·순서·잘림·커서 유무가 같다 (직접·원격)")
     void searchExample(Path path) throws Exception {
         SearchQuery example = IrReader.readSearchQuery(read(path), "/ir");
-        validator.validate(example, fixture.engine.capabilities());
         ExecutionContext ctx = Results.context(Dataset.TENANT);
+        if (example.source() != Source.RECORDS) {
+            // 원천 attacks(S8)는 이 엔진이 하지 않는다: capability에 없어 실행 전에 거절하고(4.14), 검증을 건너뛰어도
+            // 레코드로 조용히 읽지 않는다. 원격 경로도 같은 capability를 알린다.
+            assertUnsupportedSource(() -> validator.validate(example,
+                    fixture.engine.capabilities()), () -> validator.validate(example, remote.capabilities()));
+            QueryException e = assertThrows(QueryException.class, () -> Results.search(fixture.engine, example, ctx));
+            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+            return;
+        }
+        validator.validate(example, fixture.engine.capabilities());
         if (example.cursor().isPresent()) {
             // 예제의 자리표시 커서는 어느 엔진의 것도 아니다 — 모두 거절해야 한다(§4.7).
             for (QueryEngine engine : List.of(memory, fixture.engine, remote)) {
@@ -137,6 +156,14 @@ class InMemoryParityTest {
     @DisplayName("통계 예제: 기준 구현과 표가 같다 (직접·원격)")
     void statsExample(Path path) throws Exception {
         AggregationQuery query = IrReader.readAggregationQuery(read(path), "/ir");
+        if (query.source() != Source.RECORDS) {
+            assertUnsupportedSource(() -> validator.validate(query,
+                    fixture.engine.capabilities(), 100_000), () -> validator.validate(query, remote.capabilities(), 100_000));
+            QueryException e = assertThrows(QueryException.class,
+                    () -> fixture.engine.aggregate(query, Results.context(Dataset.TENANT)));
+            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+            return;
+        }
         if (usesUnsupportedMetric(query)) {
             // S7 min·max·avg는 이 엔진이 아직 하지 않는다. 틀린 값 대신 실행 전에 unsupported-capability로
             // 거절하는지 본다(spec/ir/README.md 4.10). 원격 경로도 같은 capability를 알린다.

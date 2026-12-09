@@ -63,6 +63,19 @@ class RemoteWireTest {
     }
 
     @Test
+    @DisplayName("sources(S8): 없으면 records만, attacks는 적혀 있을 때만, 모르는 값은 버리고 records는 늘 든다, 왕복한다")
+    void sources() throws Exception {
+        assertEquals(Capabilities.RECORDS_ONLY, RemoteWire.readCapabilities(Json.parse("{}")).sources());
+        assertEquals(Set.of("records", "attacks"),
+                RemoteWire.readCapabilities(Json.parse("{\"sources\":[\"attacks\",\"sessions\",3]}")).sources());
+        Capabilities caps = new Capabilities(Set.of(), Set.of(), Set.of(), Set.of(), 0, 0, false, false, false,
+                false, false, false, java.util.Map.of(), Set.of("records", "attacks"));
+        assertEquals(caps, RemoteWire.readCapabilities(RemoteWire.writeCapabilities(caps)));
+        assertThrows(IllegalArgumentException.class, () -> new Capabilities(Set.of(), Set.of(), Set.of(), Set.of(),
+                0, 0, false, false, false, false, false, false, java.util.Map.of(), Set.of("attacks")));
+    }
+
+    @Test
     @DisplayName("unsupported_field_uses: 왕복하고, 없으면 빈 맵(제약 없음), 모르는 쓰임·모양이 다른 항목은 버린다")
     void fieldUses() throws Exception {
         Capabilities caps = new Capabilities(Set.of(), Set.of(), Set.of(), Set.of(), 0, 0, false, false, false,

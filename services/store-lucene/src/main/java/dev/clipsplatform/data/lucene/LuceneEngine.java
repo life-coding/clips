@@ -24,6 +24,7 @@ import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.ir.SortKey;
 import dev.clipsplatform.data.query.ir.SortOrder;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -146,8 +147,20 @@ public final class LuceneEngine implements QueryEngine {
 
     // --- 검색 ---------------------------------------------------------------
 
+    /**
+     * 원천 attacks(spec/ir/README.md §3.3)는 아직 하지 않는다 — {@code capabilities().sources}에 없어 위 계층이 실행 전에
+     * 거절한다(query-engine.md §5.10). 검증을 건너뛴 호출이 공격 질의를 레코드로 조용히 읽지 않게 여기서도 막는다.
+     */
+    private static void requireRecords(Source source) throws QueryException {
+        if (source != Source.RECORDS) {
+            throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
+                    "이 엔진은 원천 " + source.wireName() + "을(를) 지원하지 않는다");
+        }
+    }
+
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        requireRecords(query.source());
         Deadline deadline = new Deadline(ctx);
         String fingerprint = LuceneCursor.fingerprint(query);
         Sort sort = sort(query.effectiveSort());
@@ -246,6 +259,7 @@ public final class LuceneEngine implements QueryEngine {
 
     @Override
     public CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException {
+        requireRecords(query.source());
         Deadline deadline = new Deadline(ctx);
         Query lucene = baseQuery(ctx, query.timeRange(), query.filter());
         IndexSearcher shared = acquire();
@@ -269,6 +283,7 @@ public final class LuceneEngine implements QueryEngine {
 
     @Override
     public AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx) throws QueryException {
+        requireRecords(query.source());
         Deadline deadline = new Deadline(ctx);
         long maxBytes = ctx.maxBytes() > 0 ? ctx.maxBytes() : DEFAULT_MAX_BYTES;
         Aggregator aggregator = new Aggregator(query.aggregation(), catalog,

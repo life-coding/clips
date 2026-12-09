@@ -29,6 +29,10 @@ public final class IrWriter {
         JsonObject.Builder root = JsonObject.builder();
         query.comment().ifPresent(comment -> root.put("$comment", comment));
         root.put("version", IrSchema.VERSION);
+        // 기본값(records)은 쓰지 않는다 — 정규형(위 클래스 설명), S8 이전 출력과 같은 모양.
+        if (query.source() != Source.DEFAULT) {
+            root.put("source", query.source().wireName());
+        }
         root.put("time_range", write(query.timeRange()));
         query.filter().ifPresent(filter -> root.put("filter", write(filter)));
         if (!query.sort().isEmpty()) {
@@ -55,6 +59,10 @@ public final class IrWriter {
         JsonObject.Builder root = JsonObject.builder();
         query.comment().ifPresent(comment -> root.put("$comment", comment));
         root.put("version", IrSchema.VERSION);
+        // 기본값(records)은 쓰지 않는다 — 정규형(위 클래스 설명), S8 이전 출력과 같은 모양.
+        if (query.source() != Source.DEFAULT) {
+            root.put("source", query.source().wireName());
+        }
         root.put("time_range", write(query.timeRange()));
         query.filter().ifPresent(filter -> root.put("filter", write(filter)));
         root.put("aggregation", write(query.aggregation()));
