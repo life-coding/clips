@@ -1,0 +1,34 @@
+{
+  "version": "v0",
+  "$comment": "D11. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 명세의 '숫자 타일'은 이 원천의 건수를 담을 부품이 없어 목록만 둔다(A15 남은 문제).",
+  "id": "dashboard.disconnected_devices",
+  "spec_ref": "D11",
+  "title": "수신이 끊긴 장비",
+  "question": "로그가 안 오는 장비가 있나?",
+  "source": {
+    "kind": "device_status",
+    "state": "stale",
+    "limit": 20
+  },
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "name",
+        "label": "장비"
+      },
+      {
+        "column": "last_received_at",
+        "label": "마지막 수신",
+        "unit": "timestamp"
+      }
+    ],
+    "tone": "alert"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

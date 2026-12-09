@@ -1,0 +1,41 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS2 고유 공격자. threat 롤업의 고유값 상태(distinct src_ip)에서 답한다.",
+  "id": "ips.distinct_attackers",
+  "spec_ref": "M-IPS2",
+  "title": "고유 공격자",
+  "question": "서로 다른 공격 출발지가 몇 개인가?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "distinct_count",
+      "field": "src_ip"
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "distinct_src_ip",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      }
+    ]
+  }
+}

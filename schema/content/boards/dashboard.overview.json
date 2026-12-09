@@ -2,7 +2,7 @@
   "version": "v0",
   "id": "dashboard.overview",
   "title": "Overview",
-  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다(SC-R1). D12 진행 중 DDoS 띠(공격 있을 때만), D1~D5·D7·D8. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14).",
+  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다(SC-R1). D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15).",
   "menu": {
     "section": "dashboard",
     "order": 10
@@ -80,7 +80,35 @@
         "widget": "dashboard.top_attacks",
         "x": 0,
         "y": 7,
-        "w": 12,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.severity_dist",
+        "x": 8,
+        "y": 7,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_attack_sources",
+        "x": 0,
+        "y": 11,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.device_type_activity",
+        "x": 4,
+        "y": 11,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.disconnected_devices",
+        "x": 8,
+        "y": 11,
+        "w": 4,
         "h": 4
       }
     ]

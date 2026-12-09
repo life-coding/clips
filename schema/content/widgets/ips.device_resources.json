@@ -1,0 +1,82 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS8 장비 자원. 명세 §5.3 'Aips_System_Resource → IPS 장비 자원'. 명세 표의 M-IPS8은 검사 트래픽 대비 탐지(ips.inspect_vs_detect)라 이 위젯은 같은 번호의 보조 위젯이다. Aips_System_Monitor는 매핑 전이다. 카운터 롤업(counter)의 avg·max 상태에서 답한다(F11, IR 3.29 — 평균은 sum ÷ 값 있는 수). 장비마다 선 하나(device_id). 단위 %. 첫 값(CPU 평균)이 기본이고 나머지는 전환. requires store.category.metrics: 카운터 원본·롤업이 없는 저장소에서는 '데이터 없음'.",
+  "id": "ips.device_resources",
+  "spec_ref": "M-IPS8",
+  "title": "장비 자원",
+  "question": "장비가 버티고 있나? CPU·메모리가 얼마나 찼나?",
+  "scope": {
+    "category": "metrics",
+    "module": "Aips_System_Resource",
+    "device_type": "IPS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "avg",
+          "field": "cpu_usage",
+          "alias": "cpu_avg"
+        },
+        {
+          "op": "max",
+          "field": "cpu_usage",
+          "alias": "cpu_max"
+        },
+        {
+          "op": "avg",
+          "field": "memory_usage",
+          "alias": "memory_avg"
+        },
+        {
+          "op": "max",
+          "field": "memory_usage",
+          "alias": "memory_max"
+        }
+      ],
+      "group_by": [
+        "device_id"
+      ],
+      "limit": 20
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "cpu_avg",
+        "label": "CPU 평균",
+        "unit": "percent"
+      },
+      {
+        "column": "cpu_max",
+        "label": "CPU 최고",
+        "unit": "percent"
+      },
+      {
+        "column": "memory_avg",
+        "label": "메모리 평균",
+        "unit": "percent"
+      },
+      {
+        "column": "memory_max",
+        "label": "메모리 최고",
+        "unit": "percent"
+      }
+    ],
+    "series": "device_id"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

@@ -1,0 +1,48 @@
+{
+  "version": "v0",
+  "id": "ips.high_severity_count",
+  "spec_ref": "M-IPS2",
+  "title": "고위험 탐지",
+  "question": "위험도 높은 탐지가 지금 있나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      },
+      {
+        "const_ref": "high_severity"
+      }
+    ]
+  }
+}

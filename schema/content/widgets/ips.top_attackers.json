@@ -1,0 +1,58 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS4. 롤업에 IP·포트·정책 차원이 없어 원본을 훑는다(G8). Dashboard·Monitor의 원본 위젯은 basis raw로 표시한다(SC-N1, A13 lead 잠정 — fw.top_blocked_sources와 같다).",
+  "id": "ips.top_attackers",
+  "spec_ref": "M-IPS4",
+  "title": "상위 공격자",
+  "question": "누가 가장 많이 공격하나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

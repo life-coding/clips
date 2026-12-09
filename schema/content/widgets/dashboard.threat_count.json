@@ -24,17 +24,7 @@
   },
   "drilldown": {
     "target": {
-      "screen": "search"
-    },
-    "filter": [
-      {
-        "op": "eq",
-        "field": "category",
-        "value": {
-          "type": "string",
-          "value": "threat"
-        }
-      }
-    ]
+      "board": "analysis.ips_block_detect"
+    }
   }
 }

@@ -1,0 +1,44 @@
+{
+  "version": "v0",
+  "$comment": "M-FW2 타일 4개 중 하나. 기간 전체의 초당 건수(값 ÷ 화면 기간 초, common Measure.rate). 네 번째 '차단 비율'은 두 질의의 비율이라 한 원천·한 값인 stat으로 적을 수 없어 뺐다(A15 남은 문제).",
+  "id": "fw.block_eps",
+  "spec_ref": "M-FW2",
+  "title": "차단 EPS",
+  "question": "차단이 초당 몇 건인가?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "label": "EPS",
+      "unit": "eps",
+      "rate": {
+        "multiplier": 1
+      }
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  }
+}

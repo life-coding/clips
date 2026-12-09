@@ -1,0 +1,93 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS8 검사 트래픽 대비 탐지. Aips_Interface(A11 펼치기: outcome rx·detect·drop·allow·tx)에서 받은 양(rx)·탐지(detect)·차단(drop)을 한 그래프에 둔다 — rx가 오르는데 detect가 그대로면 부하, 같이 오르면 공격. 명세의 '두 축 선(트래픽 + 탐지 건수)'은 원천 둘이 필요해 이벤트 탐지 건수 대신 카운터의 detect 양을 쓴다. counter 롤업(outcome·module_id 차원)에서 답한다. requires store.category.metrics.",
+  "id": "ips.inspect_vs_detect",
+  "spec_ref": "M-IPS8",
+  "title": "검사 트래픽 대비 탐지",
+  "question": "부하가 늘었나, 공격이 늘었나?",
+  "scope": {
+    "category": "metrics",
+    "module": "Aips_Interface",
+    "device_type": "IPS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "in",
+        "field": "outcome",
+        "values": [
+          {
+            "type": "string",
+            "value": "rx"
+          },
+          {
+            "type": "string",
+            "value": "detect"
+          },
+          {
+            "type": "string",
+            "value": "drop"
+          }
+        ]
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
+        }
+      ],
+      "group_by": [
+        "outcome"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      },
+      {
+        "column": "sum_pkts",
+        "label": "pps",
+        "unit": "pps",
+        "rate": {
+          "multiplier": 1
+        }
+      }
+    ],
+    "series": "outcome"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "outcome",
+        "to": "outcome"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

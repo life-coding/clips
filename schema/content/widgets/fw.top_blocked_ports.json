@@ -1,0 +1,77 @@
+{
+  "version": "v0",
+  "$comment": "M-FW4. 롤업에 IP·포트·정책 차원이 없어 원본을 훑는다(G8). Dashboard·Monitor의 원본 위젯은 basis raw로 표시한다(SC-N1, A13 lead 잠정 — fw.top_blocked_sources와 같다).",
+  "id": "fw.top_blocked_ports",
+  "spec_ref": "M-FW4",
+  "title": "상위 차단 목적지 포트·서비스",
+  "question": "무엇을 가장 많이 두드리나?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "dst_port",
+        "proto",
+        "service"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "dst_port",
+        "label": "포트"
+      },
+      {
+        "column": "proto",
+        "label": "프로토콜"
+      },
+      {
+        "column": "service",
+        "label": "서비스"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "dst_port",
+        "to": "dst_port"
+      },
+      {
+        "column": "proto",
+        "to": "proto"
+      }
+    ],
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "$comment": "A-IPS1 차단 vs 탐지만 (A15, security-content.md §4.4). 메뉴가 없는 드릴다운 전용 화면(SC-D7) — Dashboard D2(위협 탐지 건수)에서 연다. 장비 유형을 가리지 않는다(D2가 모든 장비의 threat를 센다). 원본을 훑지 않는다 — 두 위젯 모두 threat 롤업.",
+  "version": "v0",
+  "id": "analysis.ips_block_detect",
+  "spec_ref": "A-IPS1",
+  "title": "차단 vs 탐지만",
+  "description": "공격명별로 막은 것과 탐지만 한 것을 나란히 본다. 탐지만 한 건수가 크고 위험도가 높은 공격명이 차단 정책 후보다.",
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "max_range": "90d"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ips.detect_trend",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "analysis.block_vs_detect",
+        "x": 0,
+        "y": 4,
+        "w": 12,
+        "h": 6
+      }
+    ]
+  }
+}
