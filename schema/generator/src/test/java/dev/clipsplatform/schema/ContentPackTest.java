@@ -191,6 +191,17 @@ class ContentPackTest {
     }
 
     @Test
+    @DisplayName("V5: row_filter 칸이 원천 결과에 있어야 한다")
+    void rowFilterColumn() {
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.top_blocked_sources").get("viz"))
+                .set("row_filter", json("{\"column\":\"phases\",\"equals\":1}"))).contains("row_filter"));
+        Pack ok = pack();
+        ((ObjectNode) ok.widget("fw.top_blocked_sources").get("viz"))
+                .set("row_filter", json("{\"column\":\"src_country\",\"in\":[\"KR\",\"US\"]}"));
+        assertDoesNotThrow(ok::build);
+    }
+
+    @Test
     @DisplayName("V10: 그리는 법과 원천이 맞지 않는다")
     void vizMatchesSource() {
         assertTrue(rejected(p -> p.widget("dashboard.top_attacks").set("viz",

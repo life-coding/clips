@@ -262,7 +262,8 @@
           "minItems": 1,
           "maxItems": 8,
           "items": { "$ref": "common.schema.json#/$defs/TableColumn" }
-        }
+        },
+        "row_filter": { "$ref": "#/$defs/RowFilter" }
       }
     },
 
@@ -323,8 +324,32 @@
           "type": "boolean",
           "default": false
         },
-        "tone": { "enum": ["neutral", "alert"], "default": "neutral" }
+        "tone": { "enum": ["neutral", "alert"], "default": "neutral" },
+        "row_filter": { "$ref": "#/$defs/RowFilter" }
       }
+    },
+
+    "RowFilter": {
+      "title": "받은 행 거르기",
+      "description": "화면이 원천에서 받은 행 가운데 `column` 값이 `equals`와 같거나 `in`의 값 하나와 같은 행만 그린다. **질의는 바꾸지 않는다** — 집계 뒤 조건(SQL `HAVING`)이 IR에 없어(README §9 CT-Q1 (b)) 쓰는 칸이다. 원천 `limit`에 잘린 행은 거를 수 없으므로 원천 `limit`을 넉넉히 둔다. 비교: 수는 수로(1 = 1.0), 문자열은 글자 그대로, 값이 `null`이거나 칸이 없으면 남기지 않는다. `hide_when_empty`(list)는 거른 뒤의 행 수로 판단한다. README §4.8.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "equals": { "type": ["string", "number"] },
+        "in": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": ["string", "number"] }
+        }
+      },
+      "oneOf": [
+        { "required": ["equals"] },
+        { "required": ["in"] }
+      ]
     },
 
     "Drilldown": {

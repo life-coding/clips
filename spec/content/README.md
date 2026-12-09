@@ -1,6 +1,6 @@
 # spec/content — 콘텐츠 팩 형식 v0
 
-> 상태: **v0** (작업 S6, 2026-12-09).
+> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09).
 > 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
 > 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
 
@@ -183,11 +183,24 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
 | `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = stat_direction`(카운터의 방향 필드, spec/journal/expand.md), 위 `inbound`, 아래 `outbound`, `series = proto` |
 | `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1: `group_by(zone, attack_id)` + `min(event_time)`→`started_at`, `max(event_time)`→`last_seen`, `distinct_count(attack_phase)`→`phases`; `open_when: {column: phases, equals: 1}`(시작만 있다 = 진행 중). `min`·`max`는 S7 뒤 |
-| `top_table`·`list` | `columns[]`(`bar`, `unit`) | `list`: `highlight_new`, `hide_when_empty`(D12 띠), `tone` |
+| `top_table`·`list` | `columns[]`(`bar`, `unit`), `row_filter{column, equals 또는 in}` | `list`: `highlight_new`, `hide_when_empty`(D12 띠 — 거른 뒤 행 수로), `tone`. `row_filter`: 화면이 받은 행 중 그 칸 값이 맞는 행만 그린다(CT-Q1 (b), §4.9) |
 | `matrix` | `x`, `y`, `value` | M-FW6 |
 | `bar` | `category`, `value`, `series`, `order`(`dictionary` = 사전 순서 고정, 위험도), `orientation` | D6·D10 |
 
 장비가 보낸 문자열(공격명·정책명 등)은 **글자로만** 그린다(SC-N5).
+
+### 4.9 받은 행 거르기 (`row_filter`)
+
+`top_table`·`list`의 선택 칸. 집계 뒤 조건(`HAVING`)이 IR에 없어서(CT-Q1) "진행 중인 공격만"처럼 **집계 결과의 행을 고르는** 일을 화면이 한다.
+
+| 규칙 | 내용 |
+|---|---|
+| 모양 | `{"column": "<결과 칸>", "equals": <값>}` 또는 `{"column": …, "in": [<값>, …]}`(1~32개). 둘 중 하나만 |
+| 비교 | 수는 수로(`1` = `1.0`), 문자열은 글자 그대로(대소문자 구분). 값이 `null`이거나 칸이 없는 행은 남기지 않는다 |
+| 질의 | 바꾸지 않는다. 화면이 받은 행에서 거른다 — 그래서 원천 `limit`에 잘린 행은 볼 수 없다. 원천은 `limit`을 넉넉히(CT-Q1 추천의 1,000) 두고 진행 중 후보가 먼저 오게 정렬한다 |
+| 순서·빈 결과 | 거른 뒤에도 원천 순서를 지킨다. `hide_when_empty`는 거른 뒤 행 수로 판단한다 |
+| 검사 | `column`이 원천 결과 칸에 있다(V5) |
+| 바뀔 때 | F11 공격 단위 행(SC-R8) 또는 IR `having`(CT-Q1 (c)·(a))이 생기면 콘텐츠는 그 조건을 원천 `filter`로 옮기고 `row_filter`를 지운다. 칸 자체는 형식에 남는다(§8 — 지우기 금지) |
 
 ## 5. 검사 규칙
 
@@ -199,7 +212,7 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | V3 | 쓰는 필드(조건·집계·지표·정렬·`fields`·`pass.to`)가 **그 범위에서 쓸 수 있는 이름**이다: 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`에 남은 장비 칸. 별칭·`tenant_id`·`site_id`는 거절. 화면의 `params`·`filter`는 공통 필드만 | 생성기 |
 | V4 | `const_ref`가 `constants.json`에 있다. 상수의 필드도 쓰는 위젯의 범위로 다시 본다 | 생성기 |
 | — | 조건의 리터럴 타입이 필드 타입과 맞다(IR README §4.3을 먼저) | 생성기 |
-| V5 | 그리는 법·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표) | 생성기 |
+| V5 | 그리는 법(`row_filter.column` 포함)·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표) | 생성기 |
 | V6 | v0 밖의 지표(S7 `min`·`max`·`avg` 등)는 `alias`를 적는다. 결과 칸 이름이 겹치지 않는다 | 생성기 |
 | V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
 | V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다 | 생성기 |
@@ -249,7 +262,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 
 | # | 질문 | 선택지 | 추천 |
 |---|---|---|---|
-| CT-Q1 | **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 |
+| CT-Q1 | **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 — 표기는 `row_filter`(§4.9) |
 | CT-Q2 | 콘텐츠 API 권한 문자열 | `content:board:read`(제안) / 화면 메뉴 권한과 묶기 | **`content:board:read`.** 위젯 데이터는 각 실행 API 권한이 따로 지킨다(§6) |
 
 ## 10. 검증
