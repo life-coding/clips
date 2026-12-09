@@ -79,9 +79,13 @@ class CollationTest {
         assertEquals(Optional.of(Normalization.UPPER_ASCII), FIELDS.find("src_country").orElseThrow().normalize());
         assertEquals(Collation.NOT_APPLICABLE, FIELDS.find("src_ip").orElseThrow().collation());
         assertEquals(Optional.empty(), FIELDS.find("action").orElseThrow().normalize());
-        // 같은 원래 이름이라도 질의 이름이 갈라지면 규칙도 따로다: 카테고리 attack_id는 식별자(cs), 장비 칸은 ci.
+        // 카테고리 attack_id는 식별자(cs).
         assertEquals(Collation.CASE_SENSITIVE, FIELDS.find("attack_id").orElseThrow().collation());
-        assertEquals(Collation.CASE_INSENSITIVE, FIELDS.find("dev.attack_id").orElseThrow().collation());
+        // 같은 원래 이름이라도 질의 이름이 갈라지면 규칙도 따로다: 공통 device_id는 정수(n/a), 장비 칸 dev.device_id는
+        // 문자열 ci. A12에서 dev.attack_id(dpxIps)가 threat_attack_id로 매핑되어 사라져서, cs 필드와 겹치는 ci 장비 칸이
+        // 더는 없다 — 남은 겹침 칸 중 문자열인 dev.device_id로 같은 규칙을 본다.
+        assertEquals(Collation.NOT_APPLICABLE, FIELDS.find("device_id").orElseThrow().collation());
+        assertEquals(Collation.CASE_INSENSITIVE, FIELDS.find("dev.device_id").orElseThrow().collation());
     }
 
     @Test
