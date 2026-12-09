@@ -15,7 +15,7 @@
     "fields": ["attack_id", "zone"],
     "metrics": [
       { "op": "min", "field": "event_time", "alias": "started_at" },
-      { "op": "max", "field": "event_time", "alias": "last_seen_at" },
+      { "op": "max", "field": "event_time", "alias": "last_seen" },
       { "op": "max", "field": "rate" }
     ],
     "sort": [{ "key": "started_at", "order": "desc" }],

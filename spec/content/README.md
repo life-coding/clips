@@ -181,7 +181,7 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 |---|---|---|
 | `stat` | `value`, `tone` | `warn_when_nonzero` = D3 경고색 |
 | `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
-| `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = direction`, 위 `inbound`, 아래 `outbound`, `series = proto` |
+| `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = stat_direction`(카운터의 방향 필드, spec/journal/expand.md), 위 `inbound`, 아래 `outbound`, `series = proto` |
 | `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1: `group_by(zone, attack_id)` + `min(event_time)`→`started_at`, `max(event_time)`→`last_seen`, `distinct_count(attack_phase)`→`phases`; `open_when: {column: phases, equals: 1}`(시작만 있다 = 진행 중). `min`·`max`는 S7 뒤 |
 | `top_table`·`list` | `columns[]`(`bar`, `unit`) | `list`: `highlight_new`, `hide_when_empty`(D12 띠), `tone` |
 | `matrix` | `x`, `y`, `value` | M-FW6 |
