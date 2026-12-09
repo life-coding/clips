@@ -606,10 +606,11 @@ func TestCounterReproducible(t *testing.T) {
 		}
 		return b.String()
 	}
-	if render(7) != render(7) {
+	first, second := render(7), render(7)
+	if first != second {
 		t.Error("같은 시드인데 출력이 다르다")
 	}
-	if render(7) == render(8) {
+	if first == render(8) {
 		t.Error("다른 시드인데 출력이 같다")
 	}
 }
@@ -708,9 +709,9 @@ func BenchmarkCounterAppendTick(b *testing.B) {
 	}
 	mods := make([]*logschema.Module, 0, len(CounterModules))
 	for _, k := range CounterModules {
-		m, err := reg.Module(k)
-		if err != nil {
-			b.Fatal(err)
+		m, merr := reg.Module(k)
+		if merr != nil {
+			b.Fatal(merr)
 		}
 		mods = append(mods, m)
 	}

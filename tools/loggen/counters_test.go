@@ -33,7 +33,7 @@ func TestRunCountersBackfill(t *testing.T) {
 		"--start", "2026-12-09T00:00:00Z", "--end", "2026-12-09T00:10:00Z",
 		"--out", out, "--json",
 	}
-	if err := runCounters(context.Background(), args, stdout, stderr); err != nil {
+	if err = runCounters(context.Background(), args, stdout, stderr); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := os.ReadFile(stdout.Name())
@@ -41,7 +41,7 @@ func TestRunCountersBackfill(t *testing.T) {
 		t.Fatal(err)
 	}
 	var sum counterSummary
-	if err := json.Unmarshal(raw, &sum); err != nil {
+	if err = json.Unmarshal(raw, &sum); err != nil {
 		t.Fatalf("요약 JSON: %v\n%s", err, raw)
 	}
 	if sum.Ticks != 60 {
