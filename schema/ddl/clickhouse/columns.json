@@ -880,6 +880,7 @@
         { "name": "module_id", "type": "UInt32", "source": "header", "field_id": 7 },
         { "name": "schema_version", "type": "UInt32", "source": "schema_version" },
         { "name": "flags", "type": "UInt32", "source": "flags" },
+        { "name": "expand_index", "type": "UInt8", "source": "expand_index" },
         { "name": "category", "type": "LowCardinality(String)", "source": "alias", "value": "traffic" },
         { "name": "action", "type": "LowCardinality(Nullable(String))", "source": "field", "field_id": 9 },
         { "name": "severity", "type": "Nullable(Int32)", "source": "field", "field_id": 10 },
@@ -965,6 +966,7 @@
         { "name": "module_id", "type": "UInt32", "source": "header", "field_id": 7 },
         { "name": "schema_version", "type": "UInt32", "source": "schema_version" },
         { "name": "flags", "type": "UInt32", "source": "flags" },
+        { "name": "expand_index", "type": "UInt8", "source": "expand_index" },
         { "name": "category", "type": "LowCardinality(String)", "source": "alias", "value": "threat" },
         { "name": "action", "type": "LowCardinality(Nullable(String))", "source": "field", "field_id": 9 },
         { "name": "severity", "type": "Nullable(Int32)", "source": "field", "field_id": 10 },
@@ -1039,6 +1041,7 @@
         { "name": "module_id", "type": "UInt32", "source": "header", "field_id": 7 },
         { "name": "schema_version", "type": "UInt32", "source": "schema_version" },
         { "name": "flags", "type": "UInt32", "source": "flags" },
+        { "name": "expand_index", "type": "UInt8", "source": "expand_index" },
         { "name": "category", "type": "LowCardinality(String)", "source": "alias", "value": "ddos" },
         { "name": "action", "type": "LowCardinality(Nullable(String))", "source": "field", "field_id": 9 },
         { "name": "severity", "type": "Nullable(Int32)", "source": "field", "field_id": 10 },
@@ -1091,7 +1094,7 @@
     {
       "name": "log_metrics",
       "category": "metrics",
-      "retention_days": 90,
+      "retention_days": 30,
       "columns": [
         { "name": "journal_stream", "type": "LowCardinality(String)", "source": "journal_stream" },
         { "name": "journal_generation", "type": "LowCardinality(String)", "source": "journal_generation" },
@@ -1105,6 +1108,7 @@
         { "name": "module_id", "type": "UInt32", "source": "header", "field_id": 7 },
         { "name": "schema_version", "type": "UInt32", "source": "schema_version" },
         { "name": "flags", "type": "UInt32", "source": "flags" },
+        { "name": "expand_index", "type": "UInt8", "source": "expand_index" },
         { "name": "category", "type": "LowCardinality(String)", "source": "alias", "value": "metrics" },
         { "name": "action", "type": "LowCardinality(Nullable(String))", "source": "field", "field_id": 9 },
         { "name": "severity", "type": "Nullable(Int32)", "source": "field", "field_id": 10 },
@@ -1182,6 +1186,7 @@
         { "name": "module_id", "type": "UInt32", "source": "header", "field_id": 7 },
         { "name": "schema_version", "type": "UInt32", "source": "schema_version" },
         { "name": "flags", "type": "UInt32", "source": "flags" },
+        { "name": "expand_index", "type": "UInt8", "source": "expand_index" },
         { "name": "category", "type": "LowCardinality(String)", "source": "alias", "value": "raw" },
         { "name": "action", "type": "LowCardinality(Nullable(String))", "source": "field", "field_id": 9 },
         { "name": "severity", "type": "Nullable(Int32)", "source": "field", "field_id": 10 },
@@ -1228,9 +1233,13 @@
     { "name": "rollup_stats_1m", "interval": "1m", "retention_days": 30, "sources": ["log_traffic", "log_threat", "log_ddos", "log_raw"], "dimensions": ["tenant_id", "bucket", "site_id", "category", "device_type", "device_id", "module_id", "action", "severity", "proto", "src_country", "dst_country", "action__key", "src_country__key", "dst_country__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
     { "name": "rollup_stats_1h", "interval": "1h", "retention_days": 400, "sources": ["log_traffic", "log_threat", "log_ddos", "log_raw"], "dimensions": ["tenant_id", "bucket", "site_id", "category", "device_type", "device_id", "module_id", "action", "severity", "proto", "src_country", "dst_country", "action__key", "src_country__key", "dst_country__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
     { "name": "rollup_stats_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_traffic", "log_threat", "log_ddos", "log_raw"], "dimensions": ["tenant_id", "bucket", "site_id", "category", "device_type", "device_id", "module_id", "action", "severity", "proto", "src_country", "dst_country", "action__key", "src_country__key", "dst_country__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
-    { "name": "rollup_threat_1m", "interval": "1m", "retention_days": 30, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
-    { "name": "rollup_threat_1h", "interval": "1h", "retention_days": 400, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
-    { "name": "rollup_threat_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
-    { "name": "rollup_device_types_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_traffic", "log_threat", "log_ddos", "log_raw"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id"], "metrics": ["event_count"] }
-  ]
+    { "name": "rollup_threat_1m", "interval": "1m", "retention_days": 30, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "threat_zone", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key", "threat_zone__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
+    { "name": "rollup_threat_1h", "interval": "1h", "retention_days": 400, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "threat_zone", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key", "threat_zone__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
+    { "name": "rollup_threat_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_threat"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "action", "severity", "src_country", "dst_country", "signature", "threat_category", "direction", "threat_zone", "action__key", "src_country__key", "dst_country__key", "signature__key", "threat_category__key", "direction__key", "threat_zone__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "distinct_src_ip", "distinct_dst_ip"] },
+    { "name": "rollup_device_types_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_traffic", "log_threat", "log_ddos", "log_raw"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id"], "metrics": ["event_count"] },
+    { "name": "rollup_counter_1m", "interval": "1m", "retention_days": 30, "sources": ["log_metrics"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "stat_zone", "stat_direction", "proto", "outcome", "summary", "stat_ip_version", "stat_zone__key", "stat_direction__key", "outcome__key", "stat_ip_version__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "min_cpu_usage", "min_memory_usage", "min_disk_usage", "min_session_count", "max_cpu_usage", "max_memory_usage", "max_disk_usage", "max_session_count", "max_cpu_usage_max", "max_memory_usage_max", "max_disk_usage_max", "sum_cpu_usage", "count_cpu_usage", "sum_memory_usage", "count_memory_usage", "sum_disk_usage", "count_disk_usage", "sum_session_count", "count_session_count"] },
+    { "name": "rollup_counter_1h", "interval": "1h", "retention_days": 400, "sources": ["log_metrics"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "stat_zone", "stat_direction", "proto", "outcome", "summary", "stat_ip_version", "stat_zone__key", "stat_direction__key", "outcome__key", "stat_ip_version__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "min_cpu_usage", "min_memory_usage", "min_disk_usage", "min_session_count", "max_cpu_usage", "max_memory_usage", "max_disk_usage", "max_session_count", "max_cpu_usage_max", "max_memory_usage_max", "max_disk_usage_max", "sum_cpu_usage", "count_cpu_usage", "sum_memory_usage", "count_memory_usage", "sum_disk_usage", "count_disk_usage", "sum_session_count", "count_session_count"] },
+    { "name": "rollup_counter_1d", "interval": "1d", "retention_days": 1830, "sources": ["log_metrics"], "dimensions": ["tenant_id", "bucket", "site_id", "device_type", "device_id", "module_id", "stat_zone", "stat_direction", "proto", "outcome", "summary", "stat_ip_version", "stat_zone__key", "stat_direction__key", "outcome__key", "stat_ip_version__key"], "metrics": ["event_count", "sum_bytes", "sum_pkts", "min_cpu_usage", "min_memory_usage", "min_disk_usage", "min_session_count", "max_cpu_usage", "max_memory_usage", "max_disk_usage", "max_session_count", "max_cpu_usage_max", "max_memory_usage_max", "max_disk_usage_max", "sum_cpu_usage", "count_cpu_usage", "sum_memory_usage", "count_memory_usage", "sum_disk_usage", "count_disk_usage", "sum_session_count", "count_session_count"] }
+  ],
+  "attack_state": { "table": "ddos_attack_state", "view": "ddos_attacks", "source": "log_ddos", "retention_days": 180, "keys": ["tenant_id", "site_id", "device_type", "device_id", "attack_id"], "view_columns": ["started_at", "last_seen", "zone", "peak_rate", "phase_bits", "events", "phases", "attack_state"] }
 }

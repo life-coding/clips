@@ -41,6 +41,7 @@ public final class StorageHints {
     private final List<String> intervals;
     private final Map<String, Integer> rollupRetentionDays;
     private final List<Rollup> rollups;
+    private final java.util.Optional<AttackState> attackState;
 
     /**
      * 롤업 하나의 선언.
@@ -52,15 +53,27 @@ public final class StorageHints {
      * @param distinct   근사 고유값 개수(uniq)를 둘 필드
      * @param intervals  이 롤업만의 간격({@code rollup.<name>.intervals}). 비면 전체 간격({@code rollup.intervals})을
      *                   모두 쓴다. 일 단위 요약처럼 한 간격만 필요한 롤업이 쓸모없는 1분·1시간 테이블을 만들지 않게 한다(A8)
+     * @param mins       최솟값 상태를 둘 수·시각 필드({@code rollup.<name>.min}, F11). IR {@code min}(spec/ir/README.md 3.29)
+     * @param maxes      최댓값 상태를 둘 필드({@code rollup.<name>.max}). IR {@code max}
+     * @param avgs       평균용 상태(합 + 값 있는 레코드 수)를 둘 수 필드({@code rollup.<name>.avg}). IR {@code avg} = 합 ÷ 수(3.29)
      */
     public record Rollup(String name, List<String> sources, List<String> dimensions, List<String> sums,
-            List<String> distinct, List<String> intervals) {
+            List<String> distinct, List<String> intervals, List<String> mins, List<String> maxes, List<String> avgs) {
         public Rollup {
             sources = List.copyOf(sources);
             dimensions = List.copyOf(dimensions);
             sums = List.copyOf(sums);
             distinct = List.copyOf(distinct);
             intervals = List.copyOf(intervals);
+            mins = List.copyOf(mins);
+            maxes = List.copyOf(maxes);
+            avgs = List.copyOf(avgs);
+        }
+
+        /** F11 이전 모양. 최솟값·최댓값·평균 상태가 없다. */
+        public Rollup(String name, List<String> sources, List<String> dimensions, List<String> sums,
+                List<String> distinct, List<String> intervals) {
+            this(name, sources, dimensions, sums, distinct, intervals, List.of(), List.of(), List.of());
         }
 
         /** A8 이전 모양. 전체 간격을 쓴다. */
@@ -72,6 +85,28 @@ public final class StorageHints {
         /** 이 롤업이 실제로 만들 간격. */
         public List<String> intervalsOr(List<String> allIntervals) {
             return intervals.isEmpty() ? allIntervals : intervals;
+        }
+    }
+
+    /**
+     * 공격 단위 상태 표 선언(F11, 보안 콘텐츠 SC-R8·CT-Q1). 원본 이벤트(시작·계속·끝 로그)를 공격 식별자마다 한 행으로 모은다.
+     * 테이블은 {@code <source>_attack_state}, 최종 값을 읽는 뷰는 {@code <source>_attacks}다(schema/ddl/clickhouse/README.md §7).
+     *
+     * @param source      원천 카테고리(원본 테이블 {@code log_<source>})
+     * @param key         공격 식별자 필드(string). 값이 없는 레코드는 모으지 않는다
+     * @param phase       단계 필드(string)
+     * @param phases      단계 값 목록. 순서대로 비트 하나씩을 준다. 스키마 enum(categories.json)과 같게 적는다 — 생성물(Java)에
+     *                    enum이 없어 생성기가 대조하지 못하므로 {@code StorageLayoutTest}가 저장된 값의 예와 대조한다
+     * @param closedPhase 이 단계가 한 번이라도 보이면 공격이 끝났다고 본다({@code attack_state = closed}). {@code phases} 안의 값
+     * @param attributes  공격의 속성 필드(string). 행마다 값이 같다고 보고 최댓값(사전순)을 남긴다 — 하나라도 값이 있으면 그 값
+     * @param peaks       최고치를 둘 수 필드
+     */
+    public record AttackState(String source, String key, String phase, List<String> phases, String closedPhase,
+            List<String> attributes, List<String> peaks) {
+        public AttackState {
+            phases = List.copyOf(phases);
+            attributes = List.copyOf(attributes);
+            peaks = List.copyOf(peaks);
         }
     }
 
@@ -118,9 +153,19 @@ public final class StorageHints {
                     names(p, prefix + "dimensions", false),
                     names(p, prefix + "sums", true),
                     names(p, prefix + "distinct", true),
-                    own));
+                    own,
+                    names(p, prefix + "min", true),
+                    names(p, prefix + "max", true),
+                    names(p, prefix + "avg", true)));
         }
         rollups = List.copyOf(parsedRollups);
+        if (p.getProperty("attack.source") == null) {
+            attackState = java.util.Optional.empty();
+        } else {
+            attackState = java.util.Optional.of(new AttackState(name(p, "attack.source"), name(p, "attack.key"),
+                    name(p, "attack.phase"), names(p, "attack.phases", false), name(p, "attack.closed_phase"), names(p, "attack.attributes", true),
+                    names(p, "attack.peaks", true)));
+        }
         rejectUnknownKeys(p);
     }
 
@@ -200,11 +245,17 @@ public final class StorageHints {
         return rollups;
     }
 
+    /** 공격 단위 상태 표 선언. {@code attack.source}가 없으면 빈 값(표를 만들지 않는다). */
+    public java.util.Optional<AttackState> attackState() {
+        return attackState;
+    }
+
     // 오타 난 키가 조용히 무시되면 인덱스·롤업이 빠진 DDL이 "성공"한다. 모르는 키는 거절한다.
     private static void rejectUnknownKeys(Properties p) {
         Set<String> known = new TreeSet<>(List.of("table.category_field", "table.categories", "low_cardinality",
                 "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names",
-                "retention_days." + StorageLayout.RAW_CATEGORY));
+                "retention_days." + StorageLayout.RAW_CATEGORY, "attack.source", "attack.key", "attack.phase",
+                "attack.phases", "attack.closed_phase", "attack.attributes", "attack.peaks"));
         for (String category : list(p, "table.categories", true)) {
             known.add("retention_days." + category);
         }
@@ -212,7 +263,7 @@ public final class StorageHints {
             known.add("rollup.retention_days." + interval);
         }
         for (String rollup : list(p, "rollup.names", true)) {
-            for (String part : List.of("sources", "dimensions", "sums", "distinct", "intervals")) {
+            for (String part : List.of("sources", "dimensions", "sums", "distinct", "intervals", "min", "max", "avg")) {
                 known.add("rollup." + rollup + "." + part);
             }
         }

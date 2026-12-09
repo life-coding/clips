@@ -60,12 +60,14 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 
 | 테이블 | 엔진 | 내용 |
 |---|---|---|
-| `log_traffic`, `log_threat`, `log_ddos` | MergeTree | 카테고리별 원본. 모듈의 카테고리(`Modules.Module.category`)가 테이블을 정한다 |
+| `log_traffic`, `log_threat`, `log_ddos`, `log_metrics` | MergeTree | 카테고리별 원본. 모듈의 카테고리(`Modules.Module.category`)가 테이블을 정한다. `log_metrics`는 카운터·상태 로그(A11, 펼친 레코드 — §4 `expand_index`) |
 | `log_raw` | MergeTree | **원문 테이블(F10)**: 카테고리가 없는 레코드(`module_id` 0 — 미등록 장비, 로그 유형 없는 장비, 파싱 실패). 아래 "원문 테이블" |
 | `rollup_stats_{1m,1h,1d}` | AggregatingMergeTree | 세 카테고리와 원문 테이블을 가로지르는 공통 통계 |
 | `rollup_threat_{1m,1h,1d}` | AggregatingMergeTree | 공격명 통계 (Q7·Q9) |
 | `rollup_device_types_1d` | AggregatingMergeTree | 장비 유형 일 단위 요약 (A8). 아래 "장비 유형 요약" |
-| `mv_<롤업>_<간격>_<카테고리>` | MaterializedView | 원본 → 롤업 (19개: 원문 테이블에서 `stats` 셋·`device_types` 하나) |
+| `rollup_counter_{1m,1h,1d}` | AggregatingMergeTree | 카운터·자원 통계 — 원천은 `log_metrics`만 (F11, §6) |
+| `ddos_attack_state` · `ddos_attacks` | AggregatingMergeTree · View | DDoS 공격 단위 행과 진행 상태 (F11, §7) |
+| `mv_<롤업>_<간격>_<카테고리>`, `mv_ddos_attack_state` | MaterializedView | 원본 → 롤업·상태 표 (23개) |
 
 원본 테이블 공통:
 
@@ -121,6 +123,7 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 | `journal_offset` | `journal_offset` | `StoredRecord.offset()` — 멱등 키 뒷부분 (W2) |
 | `header` | `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` | 레코드 헤더 그대로. 정수는 `record.proto`의 폭(UInt32·UInt64), 시각은 `DateTime64(6, 'UTC')`(epoch 마이크로초) |
 | `schema_version`, `flags` | 같은 이름 | 레코드 헤더 |
+| `expand_index` | `expand_index` (UInt8) | `JournalRecord.expand_index`(F11, spec/journal/expand.md §6). 펼치지 않은 레코드는 0. 소비자 런너가 X2(§4.4)를 이미 걸었다(순번 ≥ 크기·크기 > 64면 0). 모든 원본 테이블에 있다 |
 | `field` | 공통·카테고리 필드 | `field_id`가 같은 `Field`의 값. **없으면 NULL** (빈 값과 가른다 — IR §3.1·§3.3) |
 | `field_key` | `<필드>__key` (ci 문자열·country) | 그 필드 값의 **비교 키**. 키가 값과 다를 때만 넣고, 같거나 값이 없으면 NULL (아래 "비교 키") |
 | `alias` | `category` | 넣지 않는다. 테이블마다 상수 |
@@ -176,6 +179,19 @@ Go writer(D1, `services/ingest/go/internal/clickhouse`)는 같은 규칙을 Go�
 Go 이식의 한계: Java의 어말 시그마 규칙은 단어 경계를 BreakIterator로 찾는데, Go는 "글자·숫자·결합 문자가 아닌 글자"로
 근사한다. 문장부호가 단어 안에 든 그리스어에서만 다를 수 있다.
 
+**펼친 레코드의 원문 찾기 (F11).** 카운터 줄 하나는 레코드 N개(최대 64)로 펴지고 원문(`raw`)은 머리(`expand_index` = 0)에만
+있다(expand.md §3.1). 행의 원문은 **같은 `(journal_stream, journal_generation)`의 `journal_offset − expand_index`** 행에서 찾는다
+(§4.2 원문 줄 키). 저장소는 원문을 복사해 채우지 않는다(§6).
+
+```sql
+SELECT h.raw FROM log_metrics AS h
+WHERE h.journal_stream = {s:String} AND h.journal_generation = {g:String}
+  AND h.journal_offset = {offset:UInt64} - {expand_index:UInt8}
+```
+
+머리가 없을 수 있다(묶음은 원자적이지 않다 — 충돌·레코드 거절, expand.md §4.1·X1). 그때 "원문 없음"으로 보인다.
+`expand_index`가 들어오기 전 DB는 `create.sql`의 `ALTER TABLE … ADD COLUMN IF NOT EXISTS expand_index`가 칸을 더한다(옛 행은 0).
+
 **카테고리가 없는 레코드**(`module_id` 0)는 원문 테이블 `log_raw`에 넣는다(F10, §3 "원문 테이블"). 그 밖에 들어갈 테이블이
 없는 레코드(표에 없는 0 아닌 `module_id`)는 writer가 `PARTIAL` + `rejected`로 돌려준다(조용히 버리지 않는다, store-writer §5).
 
@@ -194,12 +210,62 @@ Go 이식의 한계: Java의 어말 시그마 규칙은 단어 경계를 BreakIt
 | 롤업 | 원천 | 차원 (+ `tenant_id`, `bucket`, `site_id`) | 지표 |
 |---|---|---|---|
 | `stats` | traffic, threat, ddos | category, device_type, device_id, module_id, action, severity, proto, src_country, dst_country | `event_count`, `sum_bytes`, `sum_pkts`, `distinct_src_ip`, `distinct_dst_ip` |
-| `threat` | threat | device_type, device_id, module_id, action, severity, src_country, dst_country, signature, threat_category, direction | 같음 |
+| `threat` | threat | device_type, device_id, module_id, action, severity, src_country, dst_country, signature, threat_category, direction, threat_zone | 같음 |
+| `counter` | metrics | device_type, device_id, module_id, stat_zone, stat_direction, proto, outcome, summary, stat_ip_version | `event_count`, `sum_bytes`, `sum_pkts`, 자원 `min_*`·`max_*`·`sum_*`+`count_*` (아래) |
 
 - `bucket`은 `event_time`을 UTC 기준으로 간격에 맞춰 내림한 값이다(IR §3.8). `recv_time` 축의 질의(Q11)는 원본에서 답한다.
 - `sum_*`은 없는 값을 0으로 더한다(`InMemoryQueryEngine`의 sum과 같다). `distinct_*`는 `uniq`(근사)라
   IR `approximate: true`에만 쓴다. 정확한 값은 원본에서 답한다.
-- 보관: 1m 30일, 1h 400일, 1d 1830일. 원본: traffic 90일, threat·ddos 180일. **PoC 기본값이다** — 바꾸려면
+- 보관: 1m 30일, 1h 400일, 1d 1830일. 원본: traffic 90일, threat·ddos 180일, metrics 30일(F11 — 아래). **PoC 기본값이다** — 바꾸려면
   `storage.properties`를 고치고 다시 생성한다.
 - IP Top-N(Q7 `src_ip`)은 IP를 차원으로 두면 롤업이 원본만큼 커지므로 v0 롤업에 넣지 않았다. 원본에서 답한다.
 - 코드값 Dictionary(`device_type`·`module_id`·`proto` 라벨)는 v0에서 만들지 않았다 — 라벨은 API가 준다(S1).
+
+### 카운터 롤업 — `rollup_counter_*` (F11)
+
+카운터·상태 로그(`metrics`, 펼친 레코드)를 모은다. **이벤트 롤업(`stats`·`threat`·`device_types`)의 원천에는 `metrics`가 없다** —
+카운터 레코드는 이벤트가 아니므로 이벤트 건수·히스토그램에 섞이지 않는다(expand.md §6). `event_count`는 레코드 수다.
+
+| 무엇 | 규칙 |
+|---|---|
+| 차원 | `stat_zone`·`stat_direction`·`proto`·`outcome`·`summary`·`stat_ip_version`: 위젯이 존·방향·프로토콜로 묶고 합계 행(SC-Q10 lead 잠정 (a))을 가른다. `device_type`: 위젯 범위. `module_id`: 같은 칸 조합을 내는 모듈(bridgePort·physicalPort)이 여럿이라 모듈로 갈라야 두 번 세지 않는다 |
+| 넣지 않은 차원 | `interface_name`(인터페이스 수만큼 행이 는다) — 인터페이스별 위젯이 생기면 측정 뒤 |
+| 합 | `sum_bytes`·`sum_pkts`(구간 증가량, IR 3.27). bps는 화면이 `sum_bytes × 8 ÷ 버킷 초` |
+| 자원 min·max | `min_<f>`·`max_<f>` = `SimpleAggregateFunction(min|max, Nullable(T))`. 값이 없는 레코드는 빼고, 그룹에 값이 없으면 NULL(IR 3.21·3.22) |
+| 자원 avg | `sum_<f>`(합)와 `count_<f>`(값 있는 레코드 수). 읽는 쪽은 **`sum(sum_<f>) ÷ sum(count_<f>)`** — 평균의 평균도, `event_count`로 나누기도 아니다(IR 3.29) |
+| NaN | `double` 필드의 NaN은 없는 값으로 본다(IR 3.24): MV가 NULL로 바꿔 min·max·합·수에서 뺀다 |
+| 대상 필드 | min·avg: `cpu_usage`·`memory_usage`·`disk_usage`·`session_count`. max: 그 넷 + 장비가 보낸 구간 최댓값 `*_max` 셋 |
+
+질의 엔진(H)은 지금 `count`·`sum`만 롤업에서 답한다. `min`·`max`·`avg`를 롤업에서 읽는 것은 IR 실행(H14)이 `MetricOp`를 더할 때
+이 열을 쓴다: `min(min_<f>)`, `max(max_<f>)`, `sum(sum_<f>) / sum(count_<f>)`(분모 0이면 NULL).
+
+**존별 합 = 합계 행 (종단 확인, 2026-12-09, `clips_f`).** `loggen counters`(bridgePort·physicalPort·dpxStatus·Attack_*, 2시간·10초,
+존 4개) → ingest-go → ClickHouse에서 모듈마다 `summary = false` 합 = `summary AND stat_ip_version = 'all'` 합 = 원본 합이고,
+`rollup_counter_1m`·`1d`의 `event_count` 합 = `log_metrics` 행 수였다(두 번 세지 않음). 결과 표는 docs/plan/tasks/F11.md.
+
+**보관 — metrics 원본 30일.** 장비·존마다 10초에 한 줄이 최대 30레코드로 펴져 이벤트 로그보다 레코드가 많다(장비 1대·존 4개면
+하루 약 140만 레코드). 화면은 롤업에서 답하므로 원본은 최근 구간을 원래 해상도로 보기와 원문 확인에 쓴다 — 1분 롤업(30일)과
+같게 두었다. 더 긴 추세는 1h(400일)·1d(1830일)가 답한다.
+
+## 7. 공격 단위 상태 표 — `ddos_attack_state` · `ddos_attacks` (F11)
+
+보안 콘텐츠 SC-R8(공격 단위 한 행)·CT-Q1("진행 중인 공격만")을 위한 표다. `storage.properties`의 `attack.*`가 정한다(원천 `ddos`,
+키 `attack_id`, 단계 `attack_phase`, 끝 단계 `end`, 속성 `zone`, 최고치 `rate`). 장비 이름으로 가르지 않는다(ADR-0009) — 원천 카테고리와
+필드 이름만 쓴다.
+
+| 객체 | 내용 |
+|---|---|
+| `ddos_attack_state` | AggregatingMergeTree. 키 `(tenant_id, site_id, device_type, device_id, attack_id)`. 상태: `min_event_time`·`max_event_time`, `max_zone`, `max_rate`, `phase_bits_state`(단계마다 비트 하나 — `attack.phases` 순서: start 1, continue 2, end 4, unknown 8), `event_count`. 파티션 없음(공격이 날 경계를 넘으면 행이 갈려 합쳐지지 않으므로), TTL = 마지막 시각 + ddos 보관(180일) |
+| `mv_ddos_attack_state` | `log_ddos` → 상태 표. `attack_id`가 없거나 빈 레코드는 모으지 않는다 |
+| `ddos_attacks` | 보통 뷰. 병합 전 행을 공격마다 합쳐 최종 값으로 보인다: `started_at`, `last_seen`, `zone`, `peak_rate`, `phase_bits`, `events`, `phases`(본 단계 수 = `bitCount`), **`attack_state`**(`end`를 봤으면 `closed`, 아니면 `open`) |
+
+- **진행 중 = `attack_state = 'open'`.** 위젯의 지금 규칙 `phases = 1`(A13b)은 시작·계속 로그가 함께 온 진행 중 공격(단계 2개)을 끝난 것으로
+  본다. 이 표는 끝 단계를 봤는지로 가른다.
+- **끝 로그를 잃은 공격**은 영원히 `open`이다. "응답 없음"(예: `last_seen`이 N분보다 오래된 open) 판정은 읽는 쪽이 한다 — 표에 `now()`를 넣지 않는다
+  (결과가 질의 시각에 따라 달라지면 재현·캐시가 어렵다).
+- 기간 조건: 공격이 범위 `[from, to)`와 겹치면 `started_at < to AND last_seen >= from`.
+- 읽기: 늘 `ddos_attacks` 뷰를 쓴다(상태 표를 직접 읽으면 병합 전 행이 여러 개다). 테넌트 조건은 실행 계층이 `tenant_id = …`로 붙인다.
+- **IR로 읽는 길은 아직 없다.** IR v0의 원천은 레코드(원본 테이블)와 그 롤업이고, 공격 행은 "레코드"가 아니다. 위젯이 이 표를 쓰려면
+  spec 변경이 필요하다 — 제안은 docs/plan/tasks/F11.md "결정 필요".
+- 기존 DB에 `create.sql`을 다시 돌리면 표·MV·뷰가 새로 생기지만 MV는 그 뒤에 들어오는 레코드만 모은다. 이미 쌓인 공격은
+  `INSERT INTO ddos_attack_state SELECT …(MV와 같은 SELECT) FROM log_ddos`로 한 번 채운다.

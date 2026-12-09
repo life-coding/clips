@@ -33,6 +33,11 @@ public record StoredColumn(String name, String type, Source source, int fieldId,
         SCHEMA_VERSION,
         /** {@code JournalRecord.flags}. */
         FLAGS,
+        /**
+         * {@code JournalRecord.expand_index}(spec/journal/expand.md §3.2, §6). 펼치지 않은 레코드는 0이다. 소비자 런너가 X2를
+         * 이미 걸었다. 머리(원문이 있는 레코드)의 offset = {@code journal_offset − expand_index}(§4.2).
+         */
+        EXPAND_INDEX,
         /** 공통·카테고리 필드({@code Field}). 값이 없으면 NULL. */
         FIELD,
         /** {@code fieldId} 문자열 필드의 비교 키({@link EqualityKeys}). 키가 값과 다를 때만 넣고, 같거나 값이 없으면 NULL. */

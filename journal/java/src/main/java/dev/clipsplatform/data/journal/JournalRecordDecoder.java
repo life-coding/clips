@@ -39,6 +39,8 @@ public final class JournalRecordDecoder {
     static final int RECORD_FLAGS = 9;
     static final int RECORD_RAW = 10;
     static final int RECORD_FIELDS = 11;
+    static final int RECORD_EXPAND_INDEX = 12;
+    static final int RECORD_EXPAND_COUNT = 13;
 
     // Field 필드 번호 (record.proto)
     static final int FIELD_FIELD_ID = 1;
@@ -97,6 +99,8 @@ public final class JournalRecordDecoder {
                 case RECORD_SCHEMA_VERSION ->
                         into.setSchemaVersion((int) readVarintField(tag, wireType));
                 case RECORD_FLAGS -> into.setFlags((int) readVarintField(tag, wireType));
+                case RECORD_EXPAND_INDEX -> into.setExpandIndex((int) readVarintField(tag, wireType));
+                case RECORD_EXPAND_COUNT -> into.setExpandCount((int) readVarintField(tag, wireType));
                 case RECORD_RAW -> {
                     if (wireType != ProtoWire.WIRETYPE_LENGTH_DELIMITED) {
                         wire.skipField(tag);

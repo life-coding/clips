@@ -54,6 +54,11 @@ public final class StorageLayout {
     public static final String SCHEMA_VERSION_COLUMN = "schema_version";
     /** {@code JournalRecord.flags}. */
     public static final String FLAGS_COLUMN = "flags";
+    /**
+     * {@code JournalRecord.expand_index}(F11, spec/journal/expand.md §6). 원문 찾기: 머리 행 = 같은
+     * {@code (journal_stream, journal_generation)}의 {@code journal_offset − expand_index}.
+     */
+    public static final String EXPAND_INDEX_COLUMN = "expand_index";
     /** {@code JournalRecord.raw}. */
     public static final String RAW_COLUMN = "raw";
     /** 롤업의 시간 버킷 컬럼. */
@@ -70,6 +75,7 @@ public final class StorageLayout {
     private final StorageHints hints;
     private final List<Table> tables;
     private final List<Rollup> rollups;
+    private final Optional<AttackStateTable> attackState;
 
     /**
      * 원본 테이블 하나.
@@ -117,7 +123,16 @@ public final class StorageLayout {
         /** 합계. 없는 값은 0으로 더한다(InMemoryQueryEngine의 sum과 같다). */
         SUM,
         /** 근사 고유값 개수. {@code AggregateFunction(uniq, T)}. IR {@code approximate: true}에만 쓸 수 있다. */
-        DISTINCT
+        DISTINCT,
+        /** 최솟값({@code min_<f>}, F11). 값이 없는 레코드는 빼고, 하나도 없으면 NULL(spec/ir/README.md 3.21·3.22). */
+        MIN,
+        /** 최댓값({@code max_<f>}, F11). {@link #MIN}과 같은 규칙. */
+        MAX,
+        /**
+         * 값 있는 레코드 수({@code count_<f>}, F11). {@code avg = sum(sum_<f>) ÷ sum(count_<f>)}(3.29) — 전체 건수로 나누지 않는다.
+         * NULL과 NaN(3.24)은 세지 않는다.
+         */
+        VALUE_COUNT
     }
 
     /**
@@ -156,6 +171,39 @@ public final class StorageLayout {
         }
     }
 
+    /**
+     * 공격 단위 상태 표(F11, SC-R8·CT-Q1). 원본 테이블의 이벤트를 공격 식별자마다 한 행으로 모은 AggregatingMergeTree와,
+     * 그 행을 최종 값으로 합쳐 {@code attack_state}(open·closed)를 붙인 보통 뷰다. README §7.
+     *
+     * @param table         상태 테이블 이름 ({@code <source>_attack_state})
+     * @param view          읽는 뷰 이름 ({@code <source>_attacks})
+     * @param mv            원본 → 상태 MV 이름
+     * @param source        원본 테이블 이름
+     * @param keyField      공격 식별자 필드
+     * @param keyColumns    키(tenant_id, site_id, device_type, device_id, 공격 식별자). ORDER BY다
+     * @param metricColumns 상태 컬럼(처음·마지막 시각, 속성 최댓값, 최고치, 단계 비트, 건수)
+     * @param phaseField    단계 필드
+     * @param phaseBits     단계 값 → 비트(enum 순서)
+     * @param closedBit     끝 단계의 비트
+     * @param retentionDays 보관 기간(일, 원천 카테고리와 같다). 마지막 시각 기준
+     */
+    public record AttackStateTable(String table, String view, String mv, String source, String keyField,
+            List<RollupColumn> keyColumns, List<RollupColumn> metricColumns, String phaseField,
+            Map<String, Integer> phaseBits, int closedBit, int retentionDays) {
+        public AttackStateTable {
+            keyColumns = List.copyOf(keyColumns);
+            metricColumns = List.copyOf(metricColumns);
+            phaseBits = Collections.unmodifiableMap(new LinkedHashMap<>(phaseBits));
+        }
+    }
+
+    /** 상태 표의 처음 시각 컬럼. */
+    public static final String ATTACK_FIRST_COLUMN = "min_event_time";
+    /** 상태 표의 마지막 시각 컬럼. */
+    public static final String ATTACK_LAST_COLUMN = "max_event_time";
+    /** 상태 표의 단계 비트 컬럼({@code groupBitOr}). */
+    public static final String ATTACK_PHASES_COLUMN = "phase_bits_state";
+
     private StorageLayout(StorageHints hints) {
         this.hints = hints;
         Map<String, FieldMeta> byName = modelFieldsByName();
@@ -177,6 +225,7 @@ public final class StorageLayout {
             }
         }
         this.rollups = List.copyOf(builtRollups);
+        this.attackState = hints.attackState().map(a -> buildAttackState(a, byName));
     }
 
     /**
@@ -205,6 +254,11 @@ public final class StorageLayout {
         return rollups;
     }
 
+    /** 공격 단위 상태 표. 힌트에 {@code attack.*}가 없으면 빈 값. */
+    public Optional<AttackStateTable> attackState() {
+        return attackState;
+    }
+
     /** 카테고리의 원본 테이블. */
     public Optional<Table> tableForCategory(String category) {
         return tables.stream().filter(t -> t.category().equals(category)).findFirst();
@@ -225,6 +279,9 @@ public final class StorageLayout {
         }
         columns.add(new StoredColumn(SCHEMA_VERSION_COLUMN, "UInt32", Source.SCHEMA_VERSION, 0, ""));
         columns.add(new StoredColumn(FLAGS_COLUMN, "UInt32", Source.FLAGS, 0, ""));
+        // 모든 원본 테이블에 둔다(expand.md §6은 log_metrics만 필수). 테이블마다 모양이 같아야 writer·질의가 한 길을 탄다.
+        // 펼치지 않은 행은 늘 0이라 압축 뒤 거의 공간을 쓰지 않는다. 값은 64 미만(§5)이라 UInt8이다.
+        columns.add(new StoredColumn(EXPAND_INDEX_COLUMN, "UInt8", Source.EXPAND_INDEX, 0, ""));
         for (FieldMeta field : FieldIds.MODEL_FIELDS) {
             if (field.inHeader() || !inTable(field, category)) {
                 continue;
@@ -410,8 +467,120 @@ public final class StorageLayout {
             metrics.add(new RollupColumn("distinct_" + field, "AggregateFunction(uniq, " + type + ")", field,
                     Optional.of(MetricKind.DISTINCT)));
         }
+        // F11: min·max·avg 상태(spec/ir/README.md 3.29). 값이 없는 레코드는 빼므로 Nullable 그대로 둔다 — 그룹에 값이 하나도
+        // 없으면 NULL로 남아 3.22(빈 입력은 null)를 지킨다.
+        for (String field : decl.mins()) {
+            metrics.add(new RollupColumn("min_" + field, "SimpleAggregateFunction(min, "
+                    + orderedType(sources, field, decl, "min") + ")", field, Optional.of(MetricKind.MIN)));
+        }
+        for (String field : decl.maxes()) {
+            metrics.add(new RollupColumn("max_" + field, "SimpleAggregateFunction(max, "
+                    + orderedType(sources, field, decl, "max") + ")", field, Optional.of(MetricKind.MAX)));
+        }
+        for (String field : decl.avgs()) {
+            String type = columnType(sources, field, decl);
+            String sumType = switch (type) {
+                case "Nullable(Int32)", "Nullable(Int64)" -> "Int64";
+                case "Nullable(Float64)" -> "Float64";
+                default -> throw new IllegalArgumentException("rollup." + decl.name() + ".avg: 숫자 필드가 아니다: "
+                        + field + " " + type);
+            };
+            // 평균의 분자는 합계와 같은 열이다. sums에 이미 있으면 다시 만들지 않는다.
+            if (!decl.sums().contains(field)) {
+                metrics.add(new RollupColumn("sum_" + field, "SimpleAggregateFunction(sum, " + sumType + ")", field,
+                        Optional.of(MetricKind.SUM)));
+            }
+            metrics.add(new RollupColumn("count_" + field, "SimpleAggregateFunction(sum, UInt64)", field,
+                    Optional.of(MetricKind.VALUE_COUNT)));
+        }
+        Set<String> metricNames = new TreeSet<>();
+        for (RollupColumn column : metrics) {
+            if (!metricNames.add(column.name())) {
+                throw new IllegalArgumentException("rollup." + decl.name() + ": 지표 컬럼이 겹친다: " + column.name());
+            }
+        }
         return new Rollup(ROLLUP_PREFIX + decl.name() + "_" + interval, decl.name(), interval,
                 sources.stream().map(Table::name).toList(), keys, metrics, hints.rollupRetentionDays(interval));
+    }
+
+    // min·max는 순서가 있는 수·시각 타입에만(spec/ir/README.md 3.20).
+    private static String orderedType(List<Table> sources, String field, StorageHints.Rollup decl, String op) {
+        String type = columnType(sources, field, decl);
+        return switch (type) {
+            case "Nullable(Int32)", "Nullable(Int64)", "Nullable(Float64)", "Nullable(" + TIMESTAMP_TYPE + ")" -> type;
+            default -> throw new IllegalArgumentException("rollup." + decl.name() + "." + op
+                    + ": 수·시각 필드가 아니다: " + field + " " + type);
+        };
+    }
+
+    // ---------------------------------------------------------------- 공격 단위 상태 표
+
+    private AttackStateTable buildAttackState(StorageHints.AttackState decl, Map<String, FieldMeta> byName) {
+        String where = "attack.";
+        Table source = tableForCategory(decl.source()).orElseThrow(() -> new IllegalArgumentException(
+                where + "source: 원본 테이블이 없는 카테고리: " + decl.source()));
+        FieldMeta key = requireField(byName, where + "key", decl.key());
+        if (key.type() != FieldType.STRING || source.column(decl.key()).isEmpty()) {
+            throw new IllegalArgumentException(where + "key: 원천의 string 필드여야 한다: " + decl.key());
+        }
+        FieldMeta phase = requireField(byName, where + "phase", decl.phase());
+        if (phase.type() != FieldType.STRING || source.column(decl.phase()).isEmpty()) {
+            throw new IllegalArgumentException(where + "phase: 원천의 string 필드여야 한다: " + decl.phase());
+        }
+        // 단계 값 하나에 비트 하나(attack.phases 순서). 값은 SQL 상수가 되므로 이름 꼴만 받는다(StorageHints가 검사했다).
+        // 목록에 없는 값은 비트가 없다(0) — 단계 수에 세지 않는다.
+        Map<String, Integer> bits = new LinkedHashMap<>();
+        for (String value : decl.phases()) {
+            if (!IDENTIFIER.matcher(value).matches()) {
+                throw new IllegalArgumentException(where + "phase: 이름 꼴이 아닌 단계 값: " + value);
+            }
+            bits.put(value, 1 << bits.size());
+        }
+        if (bits.size() > 8) {
+            throw new IllegalArgumentException(where + "phase: 단계가 8개를 넘는다(UInt8 비트): " + bits.keySet());
+        }
+        Integer closed = bits.get(decl.closedPhase());
+        if (closed == null) {
+            throw new IllegalArgumentException(where + "closed_phase: 단계 값이 아니다: " + decl.closedPhase());
+        }
+        String tenant = name(FieldIds.TENANT_ID);
+        String site = name(FieldIds.SITE_ID);
+        String deviceType = name(FieldIds.DEVICE_TYPE);
+        String deviceId = name(FieldIds.DEVICE_ID);
+        List<RollupColumn> keys = new ArrayList<>();
+        for (String header : List.of(tenant, site, deviceType, deviceId)) {
+            keys.add(new RollupColumn(header, source.column(header).orElseThrow().type(), header, Optional.empty()));
+        }
+        // 키는 NULL이 아니다: 식별자가 없는 레코드는 MV가 거른다(어느 공격인지 모른다).
+        keys.add(new RollupColumn(decl.key(), "String", decl.key(), Optional.empty()));
+
+        String eventTime = name(FieldIds.EVENT_TIME);
+        List<RollupColumn> metrics = new ArrayList<>();
+        metrics.add(new RollupColumn(ATTACK_FIRST_COLUMN, "SimpleAggregateFunction(min, " + TIMESTAMP_TYPE + ")",
+                eventTime, Optional.of(MetricKind.MIN)));
+        metrics.add(new RollupColumn(ATTACK_LAST_COLUMN, "SimpleAggregateFunction(max, " + TIMESTAMP_TYPE + ")",
+                eventTime, Optional.of(MetricKind.MAX)));
+        for (String attribute : decl.attributes()) {
+            FieldMeta field = requireField(byName, where + "attributes", attribute);
+            if (field.type() != FieldType.STRING || source.column(attribute).isEmpty()) {
+                throw new IllegalArgumentException(where + "attributes: 원천의 string 필드여야 한다: " + attribute);
+            }
+            metrics.add(new RollupColumn("max_" + attribute, "SimpleAggregateFunction(max, Nullable(String))",
+                    attribute, Optional.of(MetricKind.MAX)));
+        }
+        StorageHints.Rollup asRollup = new StorageHints.Rollup("attack", List.of(decl.source()), List.of(),
+                List.of(), List.of());
+        for (String peak : decl.peaks()) {
+            metrics.add(new RollupColumn("max_" + peak, "SimpleAggregateFunction(max, "
+                    + orderedType(List.of(source), peak, asRollup, "peaks") + ")", peak, Optional.of(MetricKind.MAX)));
+        }
+        metrics.add(new RollupColumn(ATTACK_PHASES_COLUMN, "SimpleAggregateFunction(groupBitOr, UInt8)",
+                decl.phase(), Optional.empty()));
+        metrics.add(new RollupColumn(COUNT_COLUMN, "SimpleAggregateFunction(sum, UInt64)", "",
+                Optional.of(MetricKind.COUNT)));
+        String table = decl.source() + "_attack_state";
+        return new AttackStateTable(table, decl.source() + "_attacks", VIEW_PREFIX + table, source.name(), decl.key(),
+                keys, metrics, decl.phase(), bits, closed, hints.retentionDays(decl.source()));
     }
 
     // 차원·지표 필드는 모든 원천 테이블에 같은 타입으로 있어야 한다. 하나라도 없으면 그 원천의 MV를 만들 수 없다.

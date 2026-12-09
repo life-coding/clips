@@ -25,8 +25,9 @@ import (
 	"github.com/life-coding/clips/journal/go/store"
 )
 
-// TestDatabase는 D 흐름의 통합 테스트 DB다 (AGENTS.md §6).
-const TestDatabase = "clips_d"
+// TestDatabase는 통합 테스트 DB다. 기본은 D 흐름의 DB이고, 다른 흐름이 이 패키지를 시험할 때는 CLIPS_CH_TEST_DB로 자기 DB를
+// 준다(F11은 clips_f) — 다른 흐름의 DB를 지우지 않는다(AGENTS.md §6).
+var TestDatabase = envOr("CLIPS_CH_TEST_DB", "clips_d")
 
 func envOr(k, def string) string {
 	if v := os.Getenv(k); v != "" {
@@ -295,5 +296,52 @@ func TestRawCleanerDeletesReprocessedRaw(t *testing.T) {
 	got := w.query(t, "SELECT groupArray(journal_offset) FROM (SELECT journal_offset FROM log_raw ORDER BY journal_offset)")
 	if got != "[2,3]" {
 		t.Fatalf("남은 원문 행 %s, 기대 [2,3]", got)
+	}
+}
+
+// TestWriteExpandIndex: 펼친 카운터 레코드(F11, spec/journal/expand.md §6)의 expand_index가 log_metrics에 들어가고,
+// journal_offset − expand_index로 머리(원문)를 찾으며, counter 롤업이 레코드를 한 번씩만 더한다.
+func TestWriteExpandIndex(t *testing.T) {
+	w := resetTestDatabase(t, repoRoot(t))
+	ctx := context.Background()
+	const bridgePort = 3014
+	var recs []store.StoredRecord
+	for line := uint64(0); line < 2; line++ {
+		for k := uint32(0); k < 3; k++ {
+			offset := line*3 + uint64(k)
+			rec := store.StoredRecord{
+				Offset: offset, EventTimeMicros: baseTimeUS, RecvTimeMicros: baseTimeUS, DeviceID: 9, DeviceType: 3,
+				ModuleID: bridgePort, SchemaVersion: 1, ExpandIndex: k, ExpandCount: 3,
+				Fields: []store.Field{
+					{ID: 8, Type: store.FieldString, Str: []byte("metrics")},              // category
+					{ID: 17, Type: store.FieldInt64, Int: 6},                              // proto
+					{ID: 20, Type: store.FieldInt64, Int: int64(100*line + 10*uint64(k))}, // bytes
+					{ID: 7005, Type: store.FieldString, Str: []byte("zone-a")},            // stat_zone
+					{ID: 7009, Type: store.FieldBool, Bool: false},                        // summary
+				},
+			}
+			if k == 0 {
+				rec.Raw = []byte("line-" + strconv.FormatUint(line, 10)) // 원문은 머리에만(expand.md §3.1)
+			}
+			recs = append(recs, rec)
+		}
+	}
+	res, err := w.Write(ctx, batchOf(0, recs...))
+	if err != nil || res.Status != store.WriteOK || res.Written != len(recs) {
+		t.Fatalf("쓰기: %+v %v", res, err)
+	}
+	if got := w.query(t, "SELECT groupArray(expand_index) FROM (SELECT expand_index FROM log_metrics ORDER BY journal_offset)"); got != "[0,1,2,0,1,2]" {
+		t.Fatalf("expand_index %s", got)
+	}
+	got := w.query(t, "SELECT groupArray(h.raw) FROM (SELECT * FROM log_metrics ORDER BY journal_offset) AS r "+
+		"JOIN log_metrics AS h ON h.journal_generation = r.journal_generation AND h.journal_offset = r.journal_offset - r.expand_index")
+	if got != "['line-0','line-0','line-0','line-1','line-1','line-1']" {
+		t.Fatalf("머리 원문 %s", got)
+	}
+	if got := w.query(t, "SELECT sum(event_count), sum(sum_bytes) FROM rollup_counter_1m FORMAT TSV"); got != "6\t360" {
+		t.Fatalf("counter 롤업 %q, 기대 6·360", got)
+	}
+	if got := w.query(t, "SELECT count() FROM rollup_stats_1m"); got != "0" {
+		t.Fatalf("이벤트 롤업에 카운터 레코드 %s건", got)
 	}
 }

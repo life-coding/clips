@@ -151,9 +151,10 @@ class RawTableTest {
         AggregationQuery byCategory = IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\"," + range()
                 + ",\"aggregation\":{\"kind\":\"group_by\",\"fields\":[\"category\"],\"metrics\":[{\"op\":\"count\","
                 + "\"alias\":\"n\"}],\"limit\":10}}"), "/ir");
-        boolean sawRaw = engine.aggregate(byCategory, ctx()).rows().stream()
+        List<List<Object>> categoryRows = engine.aggregate(byCategory, ctx()).rows();
+        boolean sawRaw = categoryRows.stream()
                 .anyMatch(r -> "raw".equals(r.get(0)) && ((Number) r.get(1)).longValue() == RAW);
-        assertTrue(sawRaw, "카테고리별 건수에 raw가 없다");
+        assertTrue(sawRaw, () -> "카테고리별 건수에 raw가 없다: " + categoryRows);
         // 장비 유형 일 요약(IC-D8): 원문 레코드도 장비 0·유형 0 행으로 들어간다.
         assertEquals(String.valueOf(RAW), connection.execute(
                 "SELECT sum(event_count) FROM `rollup_device_types_1d` WHERE device_id = 0").strip());

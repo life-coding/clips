@@ -58,9 +58,12 @@ class DdlIntegrationTest {
     @Test
     void tablesAndViewsExist() throws Exception {
         int views = layout.rollups().stream().mapToInt(r -> r.sources().size()).sum();
-        String expected = "AggregatingMergeTree\t" + layout.rollups().size() + "\n"
-                + "MaterializedView\t" + views + "\n"
-                + "MergeTree\t" + layout.tables().size() + "\n";
+        // 공격 단위 상태 표(F11): AggregatingMergeTree 하나 + MV 하나 + 읽는 뷰 하나.
+        int attack = layout.attackState().isPresent() ? 1 : 0;
+        String expected = "AggregatingMergeTree\t" + (layout.rollups().size() + attack) + "\n"
+                + "MaterializedView\t" + (views + attack) + "\n"
+                + "MergeTree\t" + layout.tables().size() + "\n"
+                + (attack == 1 ? "View\t1\n" : "");
         assertEquals(expected, query("SELECT engine, count() FROM system.tables WHERE database = currentDatabase() "
                 + "GROUP BY engine ORDER BY engine"));
     }

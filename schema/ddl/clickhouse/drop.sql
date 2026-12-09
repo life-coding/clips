@@ -1,6 +1,12 @@
 -- ClickHouse DDL 되돌리기 (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
 -- 접속의 기본 DB 안에서만 지운다. 다른 흐름의 DB에 돌리지 않는다.
 
+DROP VIEW IF EXISTS `ddos_attacks`;
+
+DROP VIEW IF EXISTS `mv_ddos_attack_state`;
+
+DROP TABLE IF EXISTS `ddos_attack_state`;
+
 DROP VIEW IF EXISTS `mv_stats_1m_traffic`;
 
 DROP VIEW IF EXISTS `mv_stats_1m_threat`;
@@ -39,6 +45,12 @@ DROP VIEW IF EXISTS `mv_device_types_1d_ddos`;
 
 DROP VIEW IF EXISTS `mv_device_types_1d_raw`;
 
+DROP VIEW IF EXISTS `mv_counter_1m_metrics`;
+
+DROP VIEW IF EXISTS `mv_counter_1h_metrics`;
+
+DROP VIEW IF EXISTS `mv_counter_1d_metrics`;
+
 DROP TABLE IF EXISTS `rollup_stats_1m`;
 
 DROP TABLE IF EXISTS `rollup_stats_1h`;
@@ -52,6 +64,12 @@ DROP TABLE IF EXISTS `rollup_threat_1h`;
 DROP TABLE IF EXISTS `rollup_threat_1d`;
 
 DROP TABLE IF EXISTS `rollup_device_types_1d`;
+
+DROP TABLE IF EXISTS `rollup_counter_1m`;
+
+DROP TABLE IF EXISTS `rollup_counter_1h`;
+
+DROP TABLE IF EXISTS `rollup_counter_1d`;
 
 DROP TABLE IF EXISTS `log_traffic`;
 

@@ -66,6 +66,12 @@ type StoredRecord struct {
 	Flags           uint32
 	Raw             []byte
 	Fields          []Field
+	// ExpandIndex·ExpandCount는 펼친 레코드의 묶음 안 순번과 묶음 크기다(record.proto 12·13,
+	// spec/journal/expand.md §3.2). 펼치지 않은 레코드는 둘 다 0이다. 디코더가 X2(§4.4)를 이미 걸었으므로
+	// 0이 아니면 언제나 ExpandIndex < ExpandCount ≤ 64다. 원문(Raw)은 ExpandIndex 0인 머리에만 있다 —
+	// 머리의 offset은 Offset − ExpandIndex다(§4.2). 묶음의 레코드가 모두 있다고 가정하지 않는다(X1).
+	ExpandIndex uint32
+	ExpandCount uint32
 
 	// 아래는 구현 전용이다(store-writer.md §3.1 "내보내지 않는 필드").
 
@@ -77,6 +83,8 @@ type StoredRecord struct {
 	seq uint64
 	// cur는 Cursor()가 돌려주는 커서다. 레코드마다 하나를 재사용한다(할당 없음).
 	cur recordCursor
+	// expandMalformed는 디코더가 X2 위반으로 펼치기 칸을 0으로 만들었다는 표시다. 런너가 세고 경고한다.
+	expandMalformed bool
 }
 
 // Field는 field_id 하나와 그 값이다. Type이 어느 칸이 유효한지 정한다.

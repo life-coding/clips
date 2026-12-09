@@ -80,6 +80,11 @@ final class BatchRecord implements StoredRecord {
         return owner.flags(index);
     }
 
+    @Override
+    public int expandIndex() {
+        return owner.expandIndex(index);
+    }
+
     /**
      * 원본 바이트의 <b>복사본</b>이다. 부를 때마다 할당한다.
      *

@@ -79,8 +79,62 @@ class RollupChoiceTest {
         assertEquals(List.of("log_metrics"), ENGINE.tableNamesFor(Optional.of(new FilterNode.And(List.of(
                 new FilterNode.Exists("bytes"),
                 new FilterNode.Compare(CompareOp.EQ, "category", Literal.ofString("metrics")))))));
-        // 이벤트 롤업의 원천에 metrics가 없다 — 원본(log_metrics)으로 답한다.
-        assertEquals(Optional.empty(), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+        // 이벤트 롤업의 원천에는 metrics가 없다 — 카운터 롤업(F11)이 답한다.
+        assertEquals(Optional.of("rollup_counter_1d"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
                 category("metrics"), new Aggregation.GroupBy(List.of("device_id"), List.of(Metric.count()), List.of(), 1000))));
+    }
+
+    private static Metric sum(String field) {
+        return new Metric(MetricOp.SUM, Optional.of(field), Optional.empty(), Optional.empty());
+    }
+
+    private static FilterNode eq(String field, Literal value) {
+        return new FilterNode.Compare(CompareOp.EQ, field, value);
+    }
+
+    @Test
+    void counterWidgetUsesTheCounterRollup() {
+        // M-DD5(ddos.traffic_inout): 범위(category·device_type) + 합계 행 거르기 + 방향 × 프로토콜 1분 시계열(F11).
+        TimeRange hour = TimeRange.of(Instant.parse("2026-12-05T01:00:00Z"), Instant.parse("2026-12-05T02:00:00Z"));
+        Optional<FilterNode> filter = Optional.of(new FilterNode.And(List.of(
+                eq("category", Literal.ofString("metrics")), eq("device_type", Literal.ofInt64(3)),
+                eq("summary", Literal.ofBool(true)), eq("stat_ip_version", Literal.ofString("all")),
+                eq("outcome", Literal.ofString("rx")))));
+        assertEquals(Optional.of("rollup_counter_1m"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), hour,
+                filter, new Aggregation.TimeSeries(dev.clipsplatform.data.query.ir.Interval.parse("1m"),
+                        List.of(sum("bytes"), sum("pkts")), List.of("stat_direction", "proto"), Optional.of(16)))));
+        // M-DD6: 존별(summary = false) 합. 모듈로 갈라도 롤업 차원이다.
+        assertEquals(Optional.of("rollup_counter_1h"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), hour,
+                Optional.of(new FilterNode.And(List.of(eq("category", Literal.ofString("metrics")),
+                        eq("summary", Literal.ofBool(false))))),
+                new Aggregation.GroupBy(List.of("stat_zone", "module_id"), List.of(sum("bytes")), List.of(), 100))));
+    }
+
+    @Test
+    void counterRollupDoesNotAnswerWhatItDoesNotKeep() {
+        // 인터페이스는 롤업 차원이 아니다(행 수, F11) — 원본에서 답한다.
+        assertEquals(Optional.empty(), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                category("metrics"), new Aggregation.GroupBy(List.of("interface_name"), List.of(sum("bytes")),
+                        List.of(), 100))));
+        // 카운터 롤업은 metrics만 원천이다. 카테고리를 고르지 않은 질의는 이벤트 롤업으로 간다.
+        assertEquals(Optional.of("rollup_stats_1d"), choose(DAYS, List.of("proto"), sum("bytes")));
+    }
+
+    @Test
+    void categoryQueriesNeverUseARollupWithoutCategory() {
+        // device_types(원천 넷, 카테고리 칸 없음)는 카테고리로 묶거나 거를 수 없다 — stats가 답한다.
+        assertEquals(Optional.of("rollup_stats_1d"), choose(DAYS, List.of("category"), Metric.count()));
+        // 카테고리 하나로 좁히면 그 카테고리만 원천인 작은 롤업(threat)이 답한다 — device_types는 원천이 넷이라 못 좁힌다.
+        assertEquals(Optional.of("rollup_threat_1d"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                category("threat"), new Aggregation.GroupBy(List.of("device_type"), List.of(Metric.count()), List.of(),
+                        1000))));
+    }
+
+    @Test
+    void threatZoneQueryUsesTheThreatRollup() {
+        // M-DD4 탐지 쪽(ddos.zone_detections, A12): group_by(threat_zone, action), category = threat.
+        assertEquals(Optional.of("rollup_threat_1d"), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                category("threat"), new Aggregation.GroupBy(List.of("threat_zone", "action"), List.of(Metric.count()),
+                        List.of(), 100))));
     }
 }

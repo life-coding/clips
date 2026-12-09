@@ -332,6 +332,9 @@ func (w *Writer) appendRow(b, stream, gen []byte, rec *store.StoredRecord, l *mo
 	b = putU32(b, rec.ModuleID)
 	b = putU32(b, rec.SchemaVersion)
 	b = putU32(b, rec.Flags)
+	// expand_index(UInt8, F11): 원문 찾기의 열쇠 — 머리 행 = journal_offset − expand_index(spec/journal/expand.md §4.2).
+	// 런너 디코더가 X2를 걸어 0..63이라 바이트 하나에 들어간다.
+	b = append(b, byte(rec.ExpandIndex))
 
 	// 필드는 Cursor()로 읽는다(Info.UsesFieldCursor). 아래는 field_id 오름차순 사본(w.fields)을 쓴다.
 	w.fields = w.fields[:0]
