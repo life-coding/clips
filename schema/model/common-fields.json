@@ -1,6 +1,6 @@
 {
-  "$comment": "공통 모델 1계층: 모든 로그가 가지는 필드 (docs/architecture.md §4.2). 선언 순서가 field_id 할당 순서다. 순서를 바꾸거나 중간에 끼워 넣지 않는다 — 추가는 항상 끝에 한다. flat_name이 저장·질의에서 쓰는 이름이고 ocsf_path는 OCSF 경로와의 대응이다(빈 값은 대응 없음, 생성기가 OCSF 스냅샷으로 검사한다). class_uid~disposition_id 7개는 OCSF 분류 필드다(작업 A6, ADR-0011 §3). 그 뒤 src_mac·dst_mac은 A18(version 3)에서 더했다 — 방화벽 트래픽·IPS 로그가 함께 주는 칸이라 카테고리가 아니라 공통에 둔다. journal이 header면 그 값은 JournalRecord 헤더에 있고 Field로 중복해서 담지 않는다.",
-  "version": 3,
+  "$comment": "공통 모델 1계층: 모든 로그가 가지는 필드 (docs/architecture.md §4.2). 선언 순서가 field_id 할당 순서다. 순서를 바꾸거나 중간에 끼워 넣지 않는다 — 추가는 항상 끝에 한다. flat_name이 저장·질의에서 쓰는 이름이고 ocsf_path는 OCSF 경로와의 대응이다(빈 값은 대응 없음, 생성기가 OCSF 스냅샷으로 검사한다). class_uid~disposition_id 7개는 OCSF 분류 필드다(작업 A6, ADR-0011 §3). 그 뒤 src_mac·dst_mac은 A18(version 3), threat_intel_type은 A18 PR 2(version 4)에서 더했다 — 방화벽 트래픽·IPS 로그가 함께 주는 칸이라 카테고리가 아니라 공통에 둔다. journal이 header면 그 값은 JournalRecord 헤더에 있고 Field로 중복해서 담지 않는다.",
+  "version": 4,
   "fields": [
     { "name": "event_time", "type": "timestamp", "journal": "header:event_time_us", "ocsf_path": "time", "required": true, "description": "장비가 기록한 이벤트 시각. 검색의 기본 시간 축" },
     { "name": "recv_time", "type": "timestamp", "journal": "header:recv_time_us", "ocsf_path": "metadata.processed_time", "required": true, "description": "ingest 수신 시각" },
@@ -32,6 +32,7 @@
     { "name": "action_id", "type": "int32", "journal": "field", "ocsf_path": "action_id", "required": false, "dictionary": "action_id", "description": "OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다" },
     { "name": "disposition_id", "type": "int32", "journal": "field", "ocsf_path": "disposition_id", "required": false, "dictionary": "disposition_id", "description": "OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다" },
     { "name": "src_mac", "type": "string", "journal": "field", "ocsf_path": "src_endpoint.mac", "required": false, "description": "출발지 MAC 주소 (장비가 주는 표기 그대로 — 대소문자·구분자가 장비마다 다르다). 같은 망 안의 단말을 IP가 바뀌어도 알아보는 데 쓴다 (A18)" },
-    { "name": "dst_mac", "type": "string", "journal": "field", "ocsf_path": "dst_endpoint.mac", "required": false, "description": "목적지 MAC 주소 (장비가 주는 표기 그대로) (A18)" }
+    { "name": "dst_mac", "type": "string", "journal": "field", "ocsf_path": "dst_endpoint.mac", "required": false, "description": "목적지 MAC 주소 (장비가 주는 표기 그대로) (A18)" },
+    { "name": "threat_intel_type", "type": "string", "journal": "field", "ocsf_path": "unmapped.threat_intel_type", "required": false, "enum": ["blacklist", "cnc", "malicious_site", "dns", "web_category", "unknown"], "description": "장비가 이미 하는 위협 정보·목록 일치의 종류. blacklist = 차단 목록(IP) 일치, cnc = C&C·봇넷 서버, malicious_site = 유해 사이트, dns = DNS 필터, web_category = 웹 분류 필터. 모듈이 정한다(const). 위험 점수의 '위협 정보 일치' 항목(RK1)과 일치 패널(WF3)이 이 칸으로 고른다 — 장비별 모듈 이름을 콘텐츠에 적지 않으려는 것이다. 차단 목록 로그가 traffic(XTG 2103)과 threat(AIPS) 두 카테고리에 있어 공통에 둔다 (A18)" }
   ]
 }

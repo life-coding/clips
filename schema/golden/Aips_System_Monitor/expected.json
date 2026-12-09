@@ -1,0 +1,338 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "Aips_System_Monitor",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1539581451656000,
+    "event_time_iso": "2018-10-15T05:30:51.656Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 5,
+    "module_id": 1000012,
+    "schema_version": 9,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "leefversion": "LEEF:2.0",
+    "vendor": "Clips",
+    "product": "AIPS",
+    "header.version": "1.0",
+    "eventid": "system_monitor",
+    "stime": "20181015T053051.656",
+    "cpu": "5",
+    "mem": "40",
+    "hdd": "12",
+    "data.version": "1.0.0.15(Build 15)",
+    "uptime": "6400",
+    "ha": "OFF",
+    "device_ip": "192.168.1.1;192.168.1.2",
+    "total_rx_bps": "100",
+    "total_rx_pps": "2000",
+    "total_tx_bps": "200",
+    "total_tx_pps": "24",
+    "session": "1000",
+    "device_model": "Octeon*8",
+    "cpu_type": "16G",
+    "mem_size": "2G",
+    "cf_size": "2T",
+    "hdd_size": "10T",
+    "power_status": "0",
+    "nif_status": "0",
+    "ha_status": "0",
+    "ha_nif_status": "0",
+    "heartbeat_status": "0",
+    "cpu_status": "0",
+    "mem_status": "0",
+    "disk_status": "0",
+    "inst_code": "기관코드",
+    "subnethost_cnt": "4",
+    "serial_number": "153201110007",
+    "host_name": "AIPS01",
+    "host_alias": "Inner01"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7000,
+      "name": "cpu_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 5.0
+    },
+    {
+      "field_id": 7001,
+      "name": "memory_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 40.0
+    },
+    {
+      "field_id": 7002,
+      "name": "disk_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 12.0
+    },
+    {
+      "field_id": 7003,
+      "name": "session_count",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 1000
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 7016,
+      "name": "uptime_s",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 6400
+    },
+    {
+      "field_id": 7017,
+      "name": "ha_state",
+      "layer": "category:metrics",
+      "type": "string",
+      "value": "OFF"
+    },
+    {
+      "field_id": 127000,
+      "name": "leefversion",
+      "layer": "device",
+      "type": "string",
+      "value": "LEEF:2.0"
+    },
+    {
+      "field_id": 127001,
+      "name": "vendor",
+      "layer": "device",
+      "type": "string",
+      "value": "Clips"
+    },
+    {
+      "field_id": 127002,
+      "name": "product",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 127003,
+      "name": "header.version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0"
+    },
+    {
+      "field_id": 127010,
+      "name": "data.version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0.0.15(Build 15)"
+    },
+    {
+      "field_id": 127013,
+      "name": "device_ip",
+      "layer": "device",
+      "type": "string",
+      "value": "192.168.1.1;192.168.1.2"
+    },
+    {
+      "field_id": 127014,
+      "name": "total_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 100
+    },
+    {
+      "field_id": 127015,
+      "name": "total_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 2000
+    },
+    {
+      "field_id": 127016,
+      "name": "total_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 200
+    },
+    {
+      "field_id": 127017,
+      "name": "total_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 24
+    },
+    {
+      "field_id": 127019,
+      "name": "device_model",
+      "layer": "device",
+      "type": "string",
+      "value": "Octeon*8"
+    },
+    {
+      "field_id": 127020,
+      "name": "cpu_type",
+      "layer": "device",
+      "type": "string",
+      "value": "16G"
+    },
+    {
+      "field_id": 127021,
+      "name": "mem_size",
+      "layer": "device",
+      "type": "string",
+      "value": "2G"
+    },
+    {
+      "field_id": 127022,
+      "name": "cf_size",
+      "layer": "device",
+      "type": "string",
+      "value": "2T"
+    },
+    {
+      "field_id": 127023,
+      "name": "hdd_size",
+      "layer": "device",
+      "type": "string",
+      "value": "10T"
+    },
+    {
+      "field_id": 127024,
+      "name": "power_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127025,
+      "name": "nif_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127026,
+      "name": "ha_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127027,
+      "name": "ha_nif_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127028,
+      "name": "heartbeat_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127029,
+      "name": "cpu_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127030,
+      "name": "mem_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127031,
+      "name": "disk_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 127032,
+      "name": "inst_code",
+      "layer": "device",
+      "type": "string",
+      "value": "기관코드"
+    },
+    {
+      "field_id": 127033,
+      "name": "subnethost_cnt",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 127034,
+      "name": "serial_number",
+      "layer": "device",
+      "type": "string",
+      "value": "153201110007"
+    },
+    {
+      "field_id": 127035,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS01"
+    },
+    {
+      "field_id": 127036,
+      "name": "host_alias",
+      "layer": "device",
+      "type": "string",
+      "value": "Inner01"
+    }
+  ]
+}

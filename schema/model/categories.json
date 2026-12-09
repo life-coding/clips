@@ -1,6 +1,6 @@
 {
-  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 5(A18): traffic에 src_hostname·dst_hostname·tcp_flag_history, threat에 취약점·킬 체인·시도 횟수·자산·사용자 필드 13개(목록 칸 cwe·capec·mitre_attack은 장비 고유 목록 필드로 남긴다 — 저장소의 목록 타입 경로를 덮는 유일한 칸이다), ddos에 attack_duration_ms·attack_ip_version, metrics에 link_speed_mbps를 끝에 더했다(v2 §9.2 유형 1). version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 4(A11): metrics에 stat_ip_version을 끝에 더했다(합계 행 셋을 가른다). version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
-  "version": 5,
+  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 6(A18 PR 2): threat에 query_hostname, metrics에 filter_status·uptime_s·ha_state·ha_link·stat_policy·stat_policy_uid·policy_hit_count·alarm_uid·alarm_message를 끝에 더했다(새 모듈 매핑). version 5(A18): traffic에 src_hostname·dst_hostname·tcp_flag_history, threat에 취약점·킬 체인·시도 횟수·자산·사용자 필드 13개(목록 칸 cwe·capec·mitre_attack은 장비 고유 목록 필드로 남긴다 — 저장소의 목록 타입 경로를 덮는 유일한 칸이다), ddos에 attack_duration_ms·attack_ip_version, metrics에 link_speed_mbps를 끝에 더했다(v2 §9.2 유형 1). version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 4(A11): metrics에 stat_ip_version을 끝에 더했다(합계 행 셋을 가른다). version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
+  "version": 6,
   "categories": [
     {
       "name": "traffic",
@@ -58,7 +58,8 @@
         { "name": "src_user_ou_name", "type": "string", "ocsf_path": "evidences.src_endpoint.owner.org.ou_name", "description": "출발지 사용자 부서 (Aips_Event suser_team) (A18)" },
         { "name": "dst_user_uid", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.uid", "description": "목적지 사용자 아이디 (Aips_Event duser_id) (A18)" },
         { "name": "dst_user_full_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.full_name", "description": "목적지 사용자 이름 (Aips_Event duser_name) (A18)" },
-        { "name": "dst_user_ou_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.org.ou_name", "description": "목적지 사용자 부서 (Aips_Event duser_team) (A18)" }
+        { "name": "dst_user_ou_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.org.ou_name", "description": "목적지 사용자 부서 (Aips_Event duser_team) (A18)" },
+        { "name": "query_hostname", "type": "string", "ocsf_path": "evidences.query.hostname", "description": "DNS 필터가 검사한 질의 도메인 (2204 domain) (A18)" }
       ]
     },
     {
@@ -137,7 +138,16 @@
         { "name": "memory_usage_max", "type": "double", "ocsf_path": "unmapped.memory_usage_max", "description": "장비가 구간 안에서 잰 메모리 사용률 최고치(%) (3501 mem_max) (S7)" },
         { "name": "disk_usage_max", "type": "double", "ocsf_path": "unmapped.disk_usage_max", "description": "장비가 구간 안에서 잰 디스크 사용률 최고치(%) (3501 hdd_max) (S7)" },
         { "name": "stat_ip_version", "type": "string", "enum": ["all", "ipv4", "ipv6"], "ocsf_path": "unmapped.stat_ip_version", "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)" },
-        { "name": "link_speed_mbps", "type": "int64", "ocsf_path": "unmapped.link_speed_mbps", "description": "포트의 링크 속도(Mbps) (3013 speed). 회선 용량선(M-DD8·DL2)의 장비 쪽 값이다 — 계약 용량은 장비가 모른다(CT-Q3). 링크 묶음(bond)일 때 값은 어플라이언스 확인(v2 §9.4 #15) (A18)" }
+        { "name": "link_speed_mbps", "type": "int64", "ocsf_path": "unmapped.link_speed_mbps", "description": "포트의 링크 속도(Mbps) (3013 speed). 회선 용량선(M-DD8·DL2)의 장비 쪽 값이다 — 계약 용량은 장비가 모른다(CT-Q3). 링크 묶음(bond)일 때 값은 어플라이언스 확인(v2 §9.4 #15) (A18)" },
+        { "name": "filter_status", "type": "string", "enum": ["off", "idle", "blocking", "mostly_blocking", "unknown"], "ocsf_path": "unmapped.filter_status", "description": "방어 기능(필터)의 상태 (DPX 33xx·34xx filter_status: 0 off = 꺼짐, 1 idle = 켜졌지만 차단 없음, 2 blocking = 차단 중, 3 mostly_blocking = 허용보다 차단이 많음). 방어 기능별 차단(DL5)의 '지금 일하는 방어'를 가린다. 펼친 레코드마다 같은 값이 붙는다 (A18)" },
+        { "name": "uptime_s", "type": "int64", "ocsf_path": "unmapped.uptime_s", "description": "장비 구동 시간(초) (2500 uptime, Aips_System_Monitor uptime '단위: 초'). 값이 줄면 재시작이다(DH1) (A18)" },
+        { "name": "ha_state", "type": "string", "ocsf_path": "unmapped.ha_state", "description": "이중화(HA) 상태 — 장비 표기 그대로 (Aips_System_Monitor ha: OFF / MASTER / SLAVE / SINGLE / DOWN …, 2500 ha) (A18)" },
+        { "name": "ha_link", "type": "string", "enum": ["ctsp", "divert"], "ocsf_path": "unmapped.ha_link", "description": "HA 동기화 트래픽의 링크 종류 (2505 stat_ha_traffic 펼치기 차원: ctsp = 세션 동기화, divert = 우회 전달) (A18)" },
+        { "name": "stat_policy", "type": "string", "ocsf_path": "unmapped.stat_policy", "description": "정책별 통계의 정책 이름 (2504 policy_name). traffic.policy와 뜻이 같지만 이름 공간이 하나라 metrics용 이름을 따로 둔다 (A18)" },
+        { "name": "stat_policy_uid", "type": "string", "collation": "cs", "ocsf_path": "unmapped.stat_policy_uid", "description": "정책별 통계의 정책 아이디 (2504 policy_id) (A18)" },
+        { "name": "policy_hit_count", "type": "int64", "ocsf_path": "unmapped.policy_hit_count", "description": "정책이 구간(1분) 동안 적중한 횟수 (2504 hit_count). 정책 효과(PE3·M-FW5)의 적중 수다 (A18)" },
+        { "name": "alarm_uid", "type": "string", "collation": "cs", "ocsf_path": "unmapped.alarm_uid", "description": "장비 경보 종류 코드 (3500 NMS_Alarm alert_id, 예 'A0001') (A18)" },
+        { "name": "alarm_message", "type": "string", "ocsf_path": "unmapped.alarm_message", "description": "장비 경보 문장 (3500 NMS_Alarm description, 예 'Change to Bypass mode') (A18)" }
       ]
     },
     { "name": "clips_event", "ocsf_classes": [], "ocsf_note": "범위 밖(단계 2, architecture.md §4.7). 후보: Detection Finding / Incident Finding / API Activity", "field_id_block": [8000, 8999], "fields": [] }
@@ -160,6 +170,28 @@
     "stat_system": "metrics",
     "Aips_Interface": "metrics",
     "Aips_Securityzone": "metrics",
-    "Aips_System_Resource": "metrics"
+    "Aips_System_Resource": "metrics",
+    "traffic_blacklist": "traffic",
+    "security_cnc": "threat",
+    "security_siteguard": "threat",
+    "security_dns": "threat",
+    "security_webfilter": "threat",
+    "Aips_Blacklist": "threat",
+    "stat_monitor": "metrics",
+    "Aips_System_Monitor": "metrics",
+    "stat_ha_traffic": "metrics",
+    "NMS_Alarm": "metrics",
+    "stat_policy_traffic": "metrics",
+    "GeoIP_Filter_Status": "metrics",
+    "Anti-Spoofing_Protection_DNS_Status": "metrics",
+    "Anti-Spoofing_Protection_DNS_NXDomain_Status": "metrics",
+    "Anti-Spoofing_Protection_UDP_Status": "metrics",
+    "TCP_Session_Limit": "metrics",
+    "Threshold-based_Protection_DDoS_Status": "metrics",
+    "Threshold-based_Protection_DoS_Status": "metrics",
+    "Threshold-based_Protection_Anomaly_Status": "metrics",
+    "Threshold-based_Protection_Scan_Status": "metrics",
+    "Signature-based_Protection_Status": "metrics",
+    "Threshold-based_Protection_DrDoS_Status": "metrics"
   }
 }

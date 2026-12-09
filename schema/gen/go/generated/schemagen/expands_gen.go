@@ -164,4 +164,221 @@ var ModuleExpands = map[ModuleID]Expand{
 			{SetInt: []int64{0}, SetString: []string{"allow"}, From: []int{23, 15}, RawFieldIDs: []FieldID{118053, 118045}},
 		},
 	},
+	ModuleStatHaTraffic: {
+		Dims: []ExpandField{
+			{Field: 7018, Name: "ha_link", Type: TypeString},
+			{Field: 7007, Name: "outcome", Type: TypeString},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 0}, SetString: []string{"ctsp", "rx"}, From: []int{8, 9}, RawFieldIDs: []FieldID{128032, 128033}},
+			{SetInt: []int64{0, 0}, SetString: []string{"ctsp", "tx"}, From: []int{10, 11}, RawFieldIDs: []FieldID{128034, 128035}},
+			{SetInt: []int64{0, 0}, SetString: []string{"divert", "rx"}, From: []int{12, 13}, RawFieldIDs: []FieldID{128036, 128037}},
+			{SetInt: []int64{0, 0}, SetString: []string{"divert", "tx"}, From: []int{14, 15}, RawFieldIDs: []FieldID{128038, 128039}},
+		},
+	},
+	ModuleGeoIPFilterStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{131049, 131048}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{131051, 131050}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{131053, 131052}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{131055, 131054}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{131057, 131056}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{28, 27}, RawFieldIDs: []FieldID{131067, 131066}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{30, 29}, RawFieldIDs: []FieldID{131069, 131068}},
+			{SetInt: []int64{0, 1}, SetString: []string{"allow", ""}, From: []int{32, 31}, RawFieldIDs: []FieldID{131071, 131070}},
+			{SetInt: []int64{0, 58}, SetString: []string{"allow", ""}, From: []int{34, 33}, RawFieldIDs: []FieldID{131073, 131072}},
+			{SetInt: []int64{0, -1}, SetString: []string{"allow", ""}, From: []int{36, 35}, RawFieldIDs: []FieldID{131075, 131074}},
+		},
+	},
+	ModuleAntiSpoofingProtectionDNSStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{9}, RawFieldIDs: []FieldID{132030}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{11}, RawFieldIDs: []FieldID{132032}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{10}, RawFieldIDs: []FieldID{132031}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{12}, RawFieldIDs: []FieldID{132033}},
+		},
+	},
+	ModuleAntiSpoofingProtectionDNSNXDomainStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{9}, RawFieldIDs: []FieldID{133030}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{11}, RawFieldIDs: []FieldID{133032}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{10}, RawFieldIDs: []FieldID{133031}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{12}, RawFieldIDs: []FieldID{133033}},
+		},
+	},
+	ModuleAntiSpoofingProtectionUDPStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{9}, RawFieldIDs: []FieldID{134026}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{10}, RawFieldIDs: []FieldID{134027}},
+		},
+	},
+	ModuleTCPSessionLimit: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{135029, 135028}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{135031, 135030}},
+		},
+	},
+	ModuleThresholdBasedProtectionDDoSStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{136037, 136036}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{136039, 136038}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{136041, 136040}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{136043, 136042}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{136045, 136044}},
+		},
+	},
+	ModuleThresholdBasedProtectionDoSStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{137049, 137048}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{137051, 137050}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{137053, 137052}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{137055, 137054}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{137057, 137056}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{22, 21}, RawFieldIDs: []FieldID{137061, 137060}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{24, 23}, RawFieldIDs: []FieldID{137063, 137062}},
+			{SetInt: []int64{0, 1}, SetString: []string{"allow", ""}, From: []int{26, 25}, RawFieldIDs: []FieldID{137065, 137064}},
+			{SetInt: []int64{0, 58}, SetString: []string{"allow", ""}, From: []int{28, 27}, RawFieldIDs: []FieldID{137067, 137066}},
+			{SetInt: []int64{0, -1}, SetString: []string{"allow", ""}, From: []int{30, 29}, RawFieldIDs: []FieldID{137069, 137068}},
+		},
+	},
+	ModuleThresholdBasedProtectionAnomalyStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{138049, 138048}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{138051, 138050}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{138053, 138052}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{138055, 138054}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{138057, 138056}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{22, 21}, RawFieldIDs: []FieldID{138061, 138060}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{24, 23}, RawFieldIDs: []FieldID{138063, 138062}},
+			{SetInt: []int64{0, 1}, SetString: []string{"allow", ""}, From: []int{26, 25}, RawFieldIDs: []FieldID{138065, 138064}},
+			{SetInt: []int64{0, 58}, SetString: []string{"allow", ""}, From: []int{28, 27}, RawFieldIDs: []FieldID{138067, 138066}},
+			{SetInt: []int64{0, -1}, SetString: []string{"allow", ""}, From: []int{30, 29}, RawFieldIDs: []FieldID{138069, 138068}},
+		},
+	},
+	ModuleThresholdBasedProtectionScanStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{139049, 139048}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{139051, 139050}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{139053, 139052}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{139055, 139054}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{139057, 139056}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{22, 21}, RawFieldIDs: []FieldID{139061, 139060}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{24, 23}, RawFieldIDs: []FieldID{139063, 139062}},
+			{SetInt: []int64{0, 1}, SetString: []string{"allow", ""}, From: []int{26, 25}, RawFieldIDs: []FieldID{139065, 139064}},
+			{SetInt: []int64{0, 58}, SetString: []string{"allow", ""}, From: []int{28, 27}, RawFieldIDs: []FieldID{139067, 139066}},
+			{SetInt: []int64{0, -1}, SetString: []string{"allow", ""}, From: []int{30, 29}, RawFieldIDs: []FieldID{139069, 139068}},
+		},
+	},
+	ModuleSignatureBasedProtectionStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{140037, 140036}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{140039, 140038}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{140041, 140040}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{140043, 140042}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{140045, 140044}},
+		},
+	},
+	ModuleThresholdBasedProtectionDrDoSStatus: {
+		Dims: []ExpandField{
+			{Field: 7007, Name: "outcome", Type: TypeString},
+			{Field: 17, Name: "proto", Type: TypeInt32},
+		},
+		Values: []ExpandField{
+			{Field: 20, Name: "bytes", Type: TypeInt64},
+			{Field: 21, Name: "pkts", Type: TypeInt64},
+		},
+		Rows: []ExpandRow{
+			{SetInt: []int64{0, 6}, SetString: []string{"drop", ""}, From: []int{10, 9}, RawFieldIDs: []FieldID{141049, 141048}},
+			{SetInt: []int64{0, 17}, SetString: []string{"drop", ""}, From: []int{12, 11}, RawFieldIDs: []FieldID{141051, 141050}},
+			{SetInt: []int64{0, 1}, SetString: []string{"drop", ""}, From: []int{14, 13}, RawFieldIDs: []FieldID{141053, 141052}},
+			{SetInt: []int64{0, 58}, SetString: []string{"drop", ""}, From: []int{16, 15}, RawFieldIDs: []FieldID{141055, 141054}},
+			{SetInt: []int64{0, -1}, SetString: []string{"drop", ""}, From: []int{18, 17}, RawFieldIDs: []FieldID{141057, 141056}},
+			{SetInt: []int64{0, 6}, SetString: []string{"allow", ""}, From: []int{22, 21}, RawFieldIDs: []FieldID{141061, 141060}},
+			{SetInt: []int64{0, 17}, SetString: []string{"allow", ""}, From: []int{24, 23}, RawFieldIDs: []FieldID{141063, 141062}},
+			{SetInt: []int64{0, 1}, SetString: []string{"allow", ""}, From: []int{26, 25}, RawFieldIDs: []FieldID{141065, 141064}},
+			{SetInt: []int64{0, 58}, SetString: []string{"allow", ""}, From: []int{28, 27}, RawFieldIDs: []FieldID{141067, 141066}},
+			{SetInt: []int64{0, -1}, SetString: []string{"allow", ""}, From: []int{30, 29}, RawFieldIDs: []FieldID{141069, 141068}},
+		},
+	},
 }

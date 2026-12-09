@@ -61,6 +61,20 @@ public final class Dicts {
                     Map.entry("3009", "deny"),
                     Map.entry("3010", "deny")
             ))),
+            Map.entry("xtg_content_action", new Dict("xtg_content_action", "action", false, Map.ofEntries(
+                    Map.entry("3001", "deny"),
+                    Map.entry("3002", "quarantine"),
+                    Map.entry("3003", "detect"),
+                    Map.entry("3005", "redirect"),
+                    Map.entry("3006", "reset"),
+                    Map.entry("3007", "rate_limit"),
+                    Map.entry("3009", "deny"),
+                    Map.entry("3010", "deny")
+            ))),
+            Map.entry("xtg_blacklist_action", new Dict("xtg_blacklist_action", "action", false, Map.ofEntries(
+                    Map.entry("1", "detect"),
+                    Map.entry("2", "deny")
+            ))),
             Map.entry("aips_block", new Dict("aips_block", "action", true, Map.ofEntries(
                     Map.entry("ALLOW", "detect"),
                     Map.entry("BLOCK", "deny")
@@ -82,6 +96,12 @@ public final class Dicts {
                     Map.entry("NONE", "unknown"),
                     Map.entry("INBOUND", "inbound"),
                     Map.entry("OUTBOUND", "outbound")
+            ))),
+            Map.entry("dpx_filter_status", new Dict("dpx_filter_status", "filter_status", false, Map.ofEntries(
+                    Map.entry("0", "off"),
+                    Map.entry("1", "idle"),
+                    Map.entry("2", "blocking"),
+                    Map.entry("3", "mostly_blocking")
             ))),
             Map.entry("proto_labels", new Dict("proto_labels", "proto", true, Map.ofEntries(
                     Map.entry("IP", "0"),
@@ -163,6 +183,26 @@ public final class Dicts {
                     Map.entry("3009", "2"),
                     Map.entry("3010", "2")
             ))),
+            Map.entry("xtg_content_action.action_id", new Dict("xtg_content_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "2"),
+                    Map.entry("3003", "3"),
+                    Map.entry("3005", "4"),
+                    Map.entry("3006", "2"),
+                    Map.entry("3007", "4"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
+            Map.entry("xtg_content_action.disposition_id", new Dict("xtg_content_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("3001", "2"),
+                    Map.entry("3002", "4"),
+                    Map.entry("3003", "15"),
+                    Map.entry("3005", "99"),
+                    Map.entry("3006", "21"),
+                    Map.entry("3007", "99"),
+                    Map.entry("3009", "2"),
+                    Map.entry("3010", "2")
+            ))),
             Map.entry("xtg_ips_action.action_id", new Dict("xtg_ips_action.action_id", "action_id", false, Map.ofEntries(
                     Map.entry("3001", "2"),
                     Map.entry("3002", "2"),
@@ -180,6 +220,14 @@ public final class Dicts {
                     Map.entry("3007", "99"),
                     Map.entry("3009", "2"),
                     Map.entry("3010", "2")
+            ))),
+            Map.entry("xtg_blacklist_action.action_id", new Dict("xtg_blacklist_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("1", "3"),
+                    Map.entry("2", "2")
+            ))),
+            Map.entry("xtg_blacklist_action.disposition_id", new Dict("xtg_blacklist_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("1", "15"),
+                    Map.entry("2", "2")
             )))
     );
 

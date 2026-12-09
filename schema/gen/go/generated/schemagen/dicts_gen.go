@@ -45,6 +45,20 @@ var StringDicts = map[string]StringDict{
 		"3009": "deny",
 		"3010": "deny",
 	}},
+	"xtg_content_action": {Name: "xtg_content_action", TargetField: "action", CaseInsensitive: false, Values: map[string]string{
+		"3001": "deny",
+		"3002": "quarantine",
+		"3003": "detect",
+		"3005": "redirect",
+		"3006": "reset",
+		"3007": "rate_limit",
+		"3009": "deny",
+		"3010": "deny",
+	}},
+	"xtg_blacklist_action": {Name: "xtg_blacklist_action", TargetField: "action", CaseInsensitive: false, Values: map[string]string{
+		"1": "detect",
+		"2": "deny",
+	}},
 	"aips_block": {Name: "aips_block", TargetField: "action", CaseInsensitive: true, Values: map[string]string{
 		"ALLOW": "detect",
 		"BLOCK": "deny",
@@ -66,6 +80,12 @@ var StringDicts = map[string]StringDict{
 		"NONE":     "unknown",
 		"INBOUND":  "inbound",
 		"OUTBOUND": "outbound",
+	}},
+	"dpx_filter_status": {Name: "dpx_filter_status", TargetField: "filter_status", CaseInsensitive: false, Values: map[string]string{
+		"0": "off",
+		"1": "idle",
+		"2": "blocking",
+		"3": "mostly_blocking",
 	}},
 	"xtg_fw_session": {Name: "xtg_fw_session", TargetField: "session_state", CaseInsensitive: false, Values: map[string]string{
 		"1": "created",
@@ -150,6 +170,26 @@ var IntDicts = map[string]IntDict{
 		"3009": 2,
 		"3010": 2,
 	}},
+	"xtg_content_action.action_id": {Name: "xtg_content_action.action_id", TargetField: "action_id", CaseInsensitive: false, Values: map[string]int64{
+		"3001": 2,
+		"3002": 2,
+		"3003": 3,
+		"3005": 4,
+		"3006": 2,
+		"3007": 4,
+		"3009": 2,
+		"3010": 2,
+	}},
+	"xtg_content_action.disposition_id": {Name: "xtg_content_action.disposition_id", TargetField: "disposition_id", CaseInsensitive: false, Values: map[string]int64{
+		"3001": 2,
+		"3002": 4,
+		"3003": 15,
+		"3005": 99,
+		"3006": 21,
+		"3007": 99,
+		"3009": 2,
+		"3010": 2,
+	}},
 	"xtg_ips_action.action_id": {Name: "xtg_ips_action.action_id", TargetField: "action_id", CaseInsensitive: false, Values: map[string]int64{
 		"3001": 2,
 		"3002": 2,
@@ -167,5 +207,13 @@ var IntDicts = map[string]IntDict{
 		"3007": 99,
 		"3009": 2,
 		"3010": 2,
+	}},
+	"xtg_blacklist_action.action_id": {Name: "xtg_blacklist_action.action_id", TargetField: "action_id", CaseInsensitive: false, Values: map[string]int64{
+		"1": 3,
+		"2": 2,
+	}},
+	"xtg_blacklist_action.disposition_id": {Name: "xtg_blacklist_action.disposition_id", TargetField: "disposition_id", CaseInsensitive: false, Values: map[string]int64{
+		"1": 15,
+		"2": 2,
 	}},
 }

@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 8
+const SchemaVersion uint32 = 9
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -31,37 +31,38 @@ const (
 
 // 공통 필드 (1계층). 모든 로그가 가진다.
 const (
-	FieldEventTime     FieldID = 1  // timestamp, header:event_time_us
-	FieldRecvTime      FieldID = 2  // timestamp, header:recv_time_us
-	FieldTenantID      FieldID = 3  // int32, header:tenant_id
-	FieldSiteID        FieldID = 4  // int32, header:site_id
-	FieldDeviceID      FieldID = 5  // int64, header:device_id
-	FieldDeviceType    FieldID = 6  // int32, header:device_type
-	FieldModuleID      FieldID = 7  // int32, header:module_id
-	FieldCategory      FieldID = 8  // string
-	FieldAction        FieldID = 9  // string
-	FieldSeverity      FieldID = 10 // int32
-	FieldSrcIP         FieldID = 11 // ip
-	FieldSrcPort       FieldID = 12 // int32
-	FieldSrcCountry    FieldID = 13 // country
-	FieldDstIP         FieldID = 14 // ip
-	FieldDstPort       FieldID = 15 // int32
-	FieldDstCountry    FieldID = 16 // country
-	FieldProto         FieldID = 17 // int32
-	FieldUser          FieldID = 18 // string
-	FieldRule          FieldID = 19 // string
-	FieldBytes         FieldID = 20 // int64
-	FieldPkts          FieldID = 21 // int64
-	FieldSessionID     FieldID = 22 // string
-	FieldClassUid      FieldID = 23 // int32
-	FieldCategoryUid   FieldID = 24 // int32
-	FieldActivityID    FieldID = 25 // int32
-	FieldTypeUid       FieldID = 26 // int64
-	FieldStatusID      FieldID = 27 // int32
-	FieldActionID      FieldID = 28 // int32
-	FieldDispositionID FieldID = 29 // int32
-	FieldSrcMac        FieldID = 30 // string
-	FieldDstMac        FieldID = 31 // string
+	FieldEventTime       FieldID = 1  // timestamp, header:event_time_us
+	FieldRecvTime        FieldID = 2  // timestamp, header:recv_time_us
+	FieldTenantID        FieldID = 3  // int32, header:tenant_id
+	FieldSiteID          FieldID = 4  // int32, header:site_id
+	FieldDeviceID        FieldID = 5  // int64, header:device_id
+	FieldDeviceType      FieldID = 6  // int32, header:device_type
+	FieldModuleID        FieldID = 7  // int32, header:module_id
+	FieldCategory        FieldID = 8  // string
+	FieldAction          FieldID = 9  // string
+	FieldSeverity        FieldID = 10 // int32
+	FieldSrcIP           FieldID = 11 // ip
+	FieldSrcPort         FieldID = 12 // int32
+	FieldSrcCountry      FieldID = 13 // country
+	FieldDstIP           FieldID = 14 // ip
+	FieldDstPort         FieldID = 15 // int32
+	FieldDstCountry      FieldID = 16 // country
+	FieldProto           FieldID = 17 // int32
+	FieldUser            FieldID = 18 // string
+	FieldRule            FieldID = 19 // string
+	FieldBytes           FieldID = 20 // int64
+	FieldPkts            FieldID = 21 // int64
+	FieldSessionID       FieldID = 22 // string
+	FieldClassUid        FieldID = 23 // int32
+	FieldCategoryUid     FieldID = 24 // int32
+	FieldActivityID      FieldID = 25 // int32
+	FieldTypeUid         FieldID = 26 // int64
+	FieldStatusID        FieldID = 27 // int32
+	FieldActionID        FieldID = 28 // int32
+	FieldDispositionID   FieldID = 29 // int32
+	FieldSrcMac          FieldID = 30 // string
+	FieldDstMac          FieldID = 31 // string
+	FieldThreatIntelType FieldID = 32 // string
 )
 
 // 카테고리 필드 (2계층): traffic
@@ -115,6 +116,7 @@ const (
 	FieldThreatDstUserUid            FieldID = 2021 // string
 	FieldThreatDstUserFullName       FieldID = 2022 // string
 	FieldThreatDstUserOuName         FieldID = 2023 // string
+	FieldThreatQueryHostname         FieldID = 2024 // string
 )
 
 // 카테고리 필드 (2계층): ddos
@@ -175,6 +177,15 @@ const (
 	FieldMetricsDiskUsageMax   FieldID = 7012 // double
 	FieldMetricsStatIPVersion  FieldID = 7013 // string
 	FieldMetricsLinkSpeedMbps  FieldID = 7014 // int64
+	FieldMetricsFilterStatus   FieldID = 7015 // string
+	FieldMetricsUptimeS        FieldID = 7016 // int64
+	FieldMetricsHaState        FieldID = 7017 // string
+	FieldMetricsHaLink         FieldID = 7018 // string
+	FieldMetricsStatPolicy     FieldID = 7019 // string
+	FieldMetricsStatPolicyUid  FieldID = 7020 // string
+	FieldMetricsPolicyHitCount FieldID = 7021 // int64
+	FieldMetricsAlarmUid       FieldID = 7022 // string
+	FieldMetricsAlarmMessage   FieldID = 7023 // string
 )
 
 // FieldMeta는 필드 하나의 뜻이다. 질의 계층이 이름과 타입을 확인하는 데 쓴다.
@@ -225,6 +236,7 @@ var ModelFields = []FieldMeta{
 	{ID: 29, Name: "disposition_id", Type: TypeInt32, Collation: "n/a", Layer: "common", Category: "", OCSFPath: "disposition_id", InHeader: false, Normalize: ""},
 	{ID: 30, Name: "src_mac", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "src_endpoint.mac", InHeader: false, Normalize: ""},
 	{ID: 31, Name: "dst_mac", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "dst_endpoint.mac", InHeader: false, Normalize: ""},
+	{ID: 32, Name: "threat_intel_type", Type: TypeString, Collation: "ci", Layer: "common", Category: "", OCSFPath: "unmapped.threat_intel_type", InHeader: false, Normalize: ""},
 	{ID: 1000, Name: "policy", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "firewall_rule.uid", InHeader: false, Normalize: ""},
 	{ID: 1001, Name: "src_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "src_endpoint.zone", InHeader: false, Normalize: ""},
 	{ID: 1002, Name: "dst_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "traffic", OCSFPath: "dst_endpoint.zone", InHeader: false, Normalize: ""},
@@ -270,6 +282,7 @@ var ModelFields = []FieldMeta{
 	{ID: 2021, Name: "dst_user_uid", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.uid", InHeader: false, Normalize: ""},
 	{ID: 2022, Name: "dst_user_full_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.full_name", InHeader: false, Normalize: ""},
 	{ID: 2023, Name: "dst_user_ou_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.dst_endpoint.owner.org.ou_name", InHeader: false, Normalize: ""},
+	{ID: 2024, Name: "query_hostname", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.query.hostname", InHeader: false, Normalize: ""},
 	{ID: 3000, Name: "attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "ddos", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_phase", InHeader: false, Normalize: ""},
 	{ID: 3002, Name: "zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
@@ -310,6 +323,15 @@ var ModelFields = []FieldMeta{
 	{ID: 7012, Name: "disk_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.disk_usage_max", InHeader: false, Normalize: ""},
 	{ID: 7013, Name: "stat_ip_version", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_ip_version", InHeader: false, Normalize: ""},
 	{ID: 7014, Name: "link_speed_mbps", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.link_speed_mbps", InHeader: false, Normalize: ""},
+	{ID: 7015, Name: "filter_status", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.filter_status", InHeader: false, Normalize: ""},
+	{ID: 7016, Name: "uptime_s", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.uptime_s", InHeader: false, Normalize: ""},
+	{ID: 7017, Name: "ha_state", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.ha_state", InHeader: false, Normalize: ""},
+	{ID: 7018, Name: "ha_link", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.ha_link", InHeader: false, Normalize: ""},
+	{ID: 7019, Name: "stat_policy", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_policy", InHeader: false, Normalize: ""},
+	{ID: 7020, Name: "stat_policy_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_policy_uid", InHeader: false, Normalize: ""},
+	{ID: 7021, Name: "policy_hit_count", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.policy_hit_count", InHeader: false, Normalize: ""},
+	{ID: 7022, Name: "alarm_uid", Type: TypeString, Collation: "cs", Layer: "category", Category: "metrics", OCSFPath: "unmapped.alarm_uid", InHeader: false, Normalize: ""},
+	{ID: 7023, Name: "alarm_message", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.alarm_message", InHeader: false, Normalize: ""},
 }
 
 // fieldByName은 이름·별칭 → 필드다. 장비 고유 필드는 모듈별 칸 표(ModuleColumns)에 있다.
@@ -345,6 +367,7 @@ var fieldByName = map[string]FieldID{
 	"disposition_id":                29,
 	"src_mac":                       30,
 	"dst_mac":                       31,
+	"threat_intel_type":             32,
 	"policy":                        1000,
 	"src_zone":                      1001,
 	"dst_zone":                      1002,
@@ -390,6 +413,7 @@ var fieldByName = map[string]FieldID{
 	"dst_user_uid":                  2021,
 	"dst_user_full_name":            2022,
 	"dst_user_ou_name":              2023,
+	"query_hostname":                2024,
 	"attack_id":                     3000,
 	"attack_phase":                  3001,
 	"zone":                          3002,
@@ -430,6 +454,15 @@ var fieldByName = map[string]FieldID{
 	"disk_usage_max":                7012,
 	"stat_ip_version":               7013,
 	"link_speed_mbps":               7014,
+	"filter_status":                 7015,
+	"uptime_s":                      7016,
+	"ha_state":                      7017,
+	"ha_link":                       7018,
+	"stat_policy":                   7019,
+	"stat_policy_uid":               7020,
+	"policy_hit_count":              7021,
+	"alarm_uid":                     7022,
+	"alarm_message":                 7023,
 	"source_ip_address":             11,
 	"sip":                           11,
 	"source_port":                   12,

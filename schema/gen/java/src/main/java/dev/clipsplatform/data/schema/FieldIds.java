@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class FieldIds {
 
     /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
-    public static final int SCHEMA_VERSION = 8;
+    public static final int SCHEMA_VERSION = 9;
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
@@ -81,6 +81,7 @@ public final class FieldIds {
     public static final int DISPOSITION_ID = 29; // int32
     public static final int SRC_MAC = 30; // string
     public static final int DST_MAC = 31; // string
+    public static final int THREAT_INTEL_TYPE = 32; // string
 
     // 카테고리 필드 (2계층): traffic
     public static final int TRAFFIC_POLICY = 1000; // string
@@ -130,6 +131,7 @@ public final class FieldIds {
     public static final int THREAT_DST_USER_UID = 2021; // string
     public static final int THREAT_DST_USER_FULL_NAME = 2022; // string
     public static final int THREAT_DST_USER_OU_NAME = 2023; // string
+    public static final int THREAT_QUERY_HOSTNAME = 2024; // string
 
     // 카테고리 필드 (2계층): ddos
     public static final int DDOS_ATTACK_ID = 3000; // string
@@ -180,6 +182,15 @@ public final class FieldIds {
     public static final int METRICS_DISK_USAGE_MAX = 7012; // double
     public static final int METRICS_STAT_IP_VERSION = 7013; // string
     public static final int METRICS_LINK_SPEED_MBPS = 7014; // int64
+    public static final int METRICS_FILTER_STATUS = 7015; // string
+    public static final int METRICS_UPTIME_S = 7016; // int64
+    public static final int METRICS_HA_STATE = 7017; // string
+    public static final int METRICS_HA_LINK = 7018; // string
+    public static final int METRICS_STAT_POLICY = 7019; // string
+    public static final int METRICS_STAT_POLICY_UID = 7020; // string
+    public static final int METRICS_POLICY_HIT_COUNT = 7021; // int64
+    public static final int METRICS_ALARM_UID = 7022; // string
+    public static final int METRICS_ALARM_MESSAGE = 7023; // string
 
     /**
      * 필드 하나의 뜻.
@@ -240,6 +251,7 @@ public final class FieldIds {
             new FieldMeta(29, "disposition_id", FieldType.INT32, "n/a", "common", "", "disposition_id", false, ""),
             new FieldMeta(30, "src_mac", FieldType.STRING, "ci", "common", "", "src_endpoint.mac", false, ""),
             new FieldMeta(31, "dst_mac", FieldType.STRING, "ci", "common", "", "dst_endpoint.mac", false, ""),
+            new FieldMeta(32, "threat_intel_type", FieldType.STRING, "ci", "common", "", "unmapped.threat_intel_type", false, ""),
             new FieldMeta(1000, "policy", FieldType.STRING, "ci", "category", "traffic", "firewall_rule.uid", false, ""),
             new FieldMeta(1001, "src_zone", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.zone", false, ""),
             new FieldMeta(1002, "dst_zone", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.zone", false, ""),
@@ -285,6 +297,7 @@ public final class FieldIds {
             new FieldMeta(2021, "dst_user_uid", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.uid", false, ""),
             new FieldMeta(2022, "dst_user_full_name", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.full_name", false, ""),
             new FieldMeta(2023, "dst_user_ou_name", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.org.ou_name", false, ""),
+            new FieldMeta(2024, "query_hostname", FieldType.STRING, "ci", "category", "threat", "evidences.query.hostname", false, ""),
             new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false, ""),
             new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "unmapped.attack_phase", false, ""),
             new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false, ""),
@@ -324,7 +337,16 @@ public final class FieldIds {
             new FieldMeta(7011, "memory_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.memory_usage_max", false, ""),
             new FieldMeta(7012, "disk_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.disk_usage_max", false, ""),
             new FieldMeta(7013, "stat_ip_version", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_ip_version", false, ""),
-            new FieldMeta(7014, "link_speed_mbps", FieldType.INT64, "n/a", "category", "metrics", "unmapped.link_speed_mbps", false, ""));
+            new FieldMeta(7014, "link_speed_mbps", FieldType.INT64, "n/a", "category", "metrics", "unmapped.link_speed_mbps", false, ""),
+            new FieldMeta(7015, "filter_status", FieldType.STRING, "ci", "category", "metrics", "unmapped.filter_status", false, ""),
+            new FieldMeta(7016, "uptime_s", FieldType.INT64, "n/a", "category", "metrics", "unmapped.uptime_s", false, ""),
+            new FieldMeta(7017, "ha_state", FieldType.STRING, "ci", "category", "metrics", "unmapped.ha_state", false, ""),
+            new FieldMeta(7018, "ha_link", FieldType.STRING, "ci", "category", "metrics", "unmapped.ha_link", false, ""),
+            new FieldMeta(7019, "stat_policy", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_policy", false, ""),
+            new FieldMeta(7020, "stat_policy_uid", FieldType.STRING, "cs", "category", "metrics", "unmapped.stat_policy_uid", false, ""),
+            new FieldMeta(7021, "policy_hit_count", FieldType.INT64, "n/a", "category", "metrics", "unmapped.policy_hit_count", false, ""),
+            new FieldMeta(7022, "alarm_uid", FieldType.STRING, "cs", "category", "metrics", "unmapped.alarm_uid", false, ""),
+            new FieldMeta(7023, "alarm_message", FieldType.STRING, "ci", "category", "metrics", "unmapped.alarm_message", false, ""));
 
     /** 이름·별칭 → field_id. */
     private static final Map<String, Integer> BY_NAME = Map.ofEntries(
@@ -359,6 +381,7 @@ public final class FieldIds {
             Map.entry("disposition_id", 29),
             Map.entry("src_mac", 30),
             Map.entry("dst_mac", 31),
+            Map.entry("threat_intel_type", 32),
             Map.entry("policy", 1000),
             Map.entry("src_zone", 1001),
             Map.entry("dst_zone", 1002),
@@ -404,6 +427,7 @@ public final class FieldIds {
             Map.entry("dst_user_uid", 2021),
             Map.entry("dst_user_full_name", 2022),
             Map.entry("dst_user_ou_name", 2023),
+            Map.entry("query_hostname", 2024),
             Map.entry("attack_id", 3000),
             Map.entry("attack_phase", 3001),
             Map.entry("zone", 3002),
@@ -444,6 +468,15 @@ public final class FieldIds {
             Map.entry("disk_usage_max", 7012),
             Map.entry("stat_ip_version", 7013),
             Map.entry("link_speed_mbps", 7014),
+            Map.entry("filter_status", 7015),
+            Map.entry("uptime_s", 7016),
+            Map.entry("ha_state", 7017),
+            Map.entry("ha_link", 7018),
+            Map.entry("stat_policy", 7019),
+            Map.entry("stat_policy_uid", 7020),
+            Map.entry("policy_hit_count", 7021),
+            Map.entry("alarm_uid", 7022),
+            Map.entry("alarm_message", 7023),
             Map.entry("source_ip_address", 11),
             Map.entry("sip", 11),
             Map.entry("source_port", 12),

@@ -1,8 +1,56 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 8,
+  "schema_version": 9,
   "names": [
+    {
+      "name": "accuracy",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "정확도(프로파일 설정) — accuracy_score_db / accuracy_score_user / accuracy_action_user / 정보로 UI에 보여줌",
+      "collation": "ci"
+    },
+    {
+      "name": "accuracy_action_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "정확도 처리 방법 — 0: 탐지 / 1: 차단",
+      "collation": "n/a"
+    },
+    {
+      "name": "accuracy_score_db",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "정확도 DB — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
+      "collation": "n/a"
+    },
+    {
+      "name": "accuracy_score_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "정확도 탐지 수준 — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
+      "collation": "n/a"
+    },
     {
       "name": "action",
       "kind": "common",
@@ -77,6 +125,30 @@
       "collation": "ci"
     },
     {
+      "name": "alarm_message",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "장비 경보 문장 (3500 NMS_Alarm description, 예 'Change to Bypass mode') (A18)",
+      "collation": "ci"
+    },
+    {
+      "name": "alarm_uid",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "장비 경보 종류 코드 (3500 NMS_Alarm alert_id, 예 'A0001') (A18)",
+      "collation": "cs"
+    },
+    {
       "name": "alert_id",
       "kind": "device",
       "types": [
@@ -113,6 +185,41 @@
       ],
       "description": "허용 PPS",
       "collation": "n/a"
+    },
+    {
+      "name": "allow_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "GeoIP_Filter_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Threshold-based_Protection_DrDoS_Status"
+      ],
+      "description": "허용 전체(bytes) — trueYellow2.1.1 국가기반 정책에 의해 허용된 바이트 누적값",
+      "collation": "n/a"
+    },
+    {
+      "name": "allow_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Threshold-based_Protection_DrDoS_Status"
+      ],
+      "description": "허용 전체(pkts) — trueYellow2.1.1 국가기반 정책에 의해 허용된 패킷 수 누적값",
+      "collation": "ci"
     },
     {
       "name": "app",
@@ -265,7 +372,12 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "연관 세션 아이디 — ftp 같이 데이터 통신을 위한 세션을 열어 통신하는 프로토콜의 경우 연관 세션 아이디가 기록 됨",
       "collation": "n/a"
@@ -370,13 +482,50 @@
       "collation": "n/a"
     },
     {
+      "name": "blacklist_block_function",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_blacklist"
+      ],
+      "description": "블랙리스트 차단 기능 — 블랙리스트 정책: 1, 블랙리스트 목록: 2, ACL: 3",
+      "collation": "n/a"
+    },
+    {
+      "name": "blacklist_block_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_blacklist"
+      ],
+      "description": "블랙리스트 차단 유형 — 1: 수동 : Manual / 2: API / 3: KT TI / 4: IPS / 5: YARA / 6: Clips TI / 7: SITE Intel / 8: NAT",
+      "collation": "n/a"
+    },
+    {
+      "name": "blacklist_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "traffic_blacklist"
+      ],
+      "description": "블랙리스트 차단 아이디",
+      "collation": "n/a"
+    },
+    {
       "name": "block_action",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "차단 방법 — 차단 방법 (PACKET / SIP / SIP_DIP /SIP_DIP_DPORT_PROTO / SIP_DPORT_PROTO / DIP_DPORT_PROTO / DIP / SINKHOLE_DNS)",
       "collation": "ci"
@@ -414,7 +563,8 @@
         "int64"
       ],
       "modules": [
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "차단 방법 — 3003-탐지/3001-패킷 차단/3002-시스템 격리/3006-세션 끊기/ 3007-사용량 제한/3009-네트워크 차단/3010-서비스 차단",
       "collation": "n/a"
@@ -426,7 +576,8 @@
         "int64"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "차단 시간 — 차단 시간 (초) (0",
       "collation": "n/a"
@@ -514,6 +665,19 @@
       "collation": "ci"
     },
     {
+      "name": "cf_size",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "CF 크기 — 단위 환산된 전체 크기",
+      "collation": "ci"
+    },
+    {
       "name": "class_uid",
       "kind": "common",
       "types": [
@@ -575,7 +739,19 @@
         "bridgePort",
         "physicalPort",
         "dpxStatus",
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "Data field에 모인 log의 개수 (미사용)",
       "collation": "ci"
@@ -1181,6 +1357,19 @@
       "collation": "n/a"
     },
     {
+      "name": "cpu_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "CPU 상태 — 임계치 초과",
+      "collation": "ci"
+    },
+    {
       "name": "cpu_temperature",
       "kind": "device",
       "types": [
@@ -1202,6 +1391,19 @@
         "stat_system"
       ],
       "description": "CPU 별 온도 — CPU 별 온도 (구분자 ;)",
+      "collation": "ci"
+    },
+    {
+      "name": "cpu_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "CPU 종류",
       "collation": "ci"
     },
     {
@@ -1273,7 +1475,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "stat_monitor"
       ],
       "description": "기관 코드 — 안전 센터 연동된 기관 코드",
       "collation": "ci"
@@ -1289,6 +1496,66 @@
       ],
       "description": "기관 이름 — trueBlue1.1.2.H3 안전 센터 연동 기관 명",
       "collation": "ci"
+    },
+    {
+      "name": "ctsp_interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "ctsp 인터페이스",
+      "collation": "ci"
+    },
+    {
+      "name": "ctsp_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 수신 bps(CTSP)",
+      "collation": "n/a"
+    },
+    {
+      "name": "ctsp_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 수신 pps(CTSP)",
+      "collation": "n/a"
+    },
+    {
+      "name": "ctsp_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 송신 bps(CTSP)",
+      "collation": "n/a"
+    },
+    {
+      "name": "ctsp_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 송신 pps(CTSP)",
+      "collation": "n/a"
     },
     {
       "name": "cve_uid",
@@ -1321,7 +1588,8 @@
         "string"
       ],
       "modules": [
-        "dpxStatus"
+        "dpxStatus",
+        "Aips_System_Monitor"
       ],
       "description": "버전 — 펌웨어 버전. 예) 1.6.5.1(Build 333) (최대 50 Bytes)",
       "collation": "ci"
@@ -1388,7 +1656,9 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "Aips_System_Monitor"
       ],
       "description": "구분 문자 — 구분자",
       "collation": "ci"
@@ -1402,7 +1672,11 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "설명 — reason - sub_reason 을 조합하여 문자열로 저장",
       "collation": "ci"
@@ -1428,7 +1702,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "목적지 클라우드 이름 — 목적지 클라우드 객체 이름",
       "collation": "ci"
@@ -1441,7 +1716,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "목적지 국가 타입 — trueBlue1.1.2.H3 사용자 정의 국가, 사전 정의 국가를 구분하기 위한 타입 (0: NONE /1: PREDEFINED + GEODB /2:NONE /3: CUSTOM)",
       "collation": "n/a"
@@ -1467,7 +1743,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "목적지 외부 피드 — trueBlue1.1.2.H3 목적지 외부 피드 객체 이름",
       "collation": "ci"
@@ -1480,7 +1757,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "목적지 외부 피드 아이디 — trueBlue1.1.2.H3 목적지 외부 피드 객체 아이디",
       "collation": "n/a"
@@ -1493,7 +1771,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "목적지 공인 IP",
       "collation": "n/a"
@@ -1547,7 +1826,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "DNAT 국가 — 변환후 목적지 국가",
       "collation": "ci"
@@ -1626,14 +1906,17 @@
       "name": "detect_information",
       "kind": "device",
       "types": [
-        "int64"
+        "int64",
+        "string"
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "security_siteguard",
+        "security_dns"
       ],
       "description": "보안 기능 — 세션에 수행된 보안 기능 순서를 표현, security",
-      "collation": "n/a"
+      "collation": "ci"
     },
     {
       "name": "detect_pkts",
@@ -1661,16 +1944,54 @@
       "collation": "n/a"
     },
     {
+      "name": "detect_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
+      ],
+      "description": "탐지 방법 — 탐지 방법 정의",
+      "collation": "n/a"
+    },
+    {
       "name": "detour",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "우회 방법 — 우회 기법 (NONE / SSL_ENCRYPTION / HTTP_ENCODING / TCP_REASSEMBLE / IP_FRAGMENT / TUNNEL_IP6IP6 / TUNNEL_IP6IP4 / TUNNEL_IP4IP6 / TUNNEL_IP4IP4 / TUNNEL_GRE)",
       "collation": "ci"
+    },
+    {
+      "name": "dev.attack_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
+      ],
+      "description": "공격 아이디 — 공격 시작/종료 로그 및 IPS 로그와 연계 조회할 때 사용하는 식별값",
+      "collation": "ci",
+      "source_name": "attack_id"
     },
     {
       "name": "dev.category",
@@ -1695,7 +2016,8 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist"
       ],
       "description": "장비 아이디 — 장비 Unique ID",
       "collation": "ci",
@@ -1709,7 +2031,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "방향 — 국가 기반 정책 매칭 방향 (1: 정방향 / 2: 역방향 / 3: 양방향)",
       "collation": "n/a",
@@ -1723,7 +2046,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "수신 데이터(byte)",
       "collation": "n/a",
@@ -1737,7 +2061,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "수신 패킷 갯수",
       "collation": "n/a",
@@ -1750,11 +2075,28 @@
         "string"
       ],
       "modules": [
-        "security_ips"
+        "security_ips",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "서비스 — 서비스 이름 출력",
       "collation": "ci",
       "source_name": "service"
+    },
+    {
+      "name": "dev.severity",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "NMS_Alarm"
+      ],
+      "description": "위험도",
+      "collation": "ci",
+      "source_name": "severity"
     },
     {
       "name": "dev.signature_id",
@@ -1764,7 +2106,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "규칙 아이디 — 규칙 아이디 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
       "collation": "n/a",
@@ -1791,7 +2134,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "송신 데이터(byte)",
       "collation": "n/a",
@@ -1805,7 +2149,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "송신 패킷 갯수",
       "collation": "n/a",
@@ -1836,7 +2181,8 @@
         "string"
       ],
       "modules": [
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm"
       ],
       "description": "장비 이름",
       "collation": "ci"
@@ -1851,13 +2197,40 @@
       "collation": "n/a"
     },
     {
+      "name": "device_ip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "장비 IP 주소 — ip:type 형식. 최대 32개 (type 종류: MANUAL-0)",
+      "collation": "ci"
+    },
+    {
+      "name": "device_location",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "NMS_Alarm"
+      ],
+      "description": "장비 위치",
+      "collation": "ci"
+    },
+    {
       "name": "device_model",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "dpxStatus"
+        "dpxStatus",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "장비 모델 — 장비 모델명. 예) UTM1000 (최대 20 Bytes) - Gen3/4 구분 없음",
       "collation": "ci"
@@ -1869,7 +2242,8 @@
         "string"
       ],
       "modules": [
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm"
       ],
       "description": "장비 번호",
       "collation": "ci"
@@ -1882,6 +2256,54 @@
       ],
       "description": "장비 종류 코드. 사전은 dictionaries/device-type.json",
       "label_dictionary": "device_type",
+      "collation": "n/a"
+    },
+    {
+      "name": "diffusion",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "확산도(프로파일 설정) — diffusion_score_db / diffusion_score_user / diffusion_action_user / 정보로 UI에 보여줌",
+      "collation": "ci"
+    },
+    {
+      "name": "diffusion_action_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "확산도 처리 방법 — 0: 탐지 / 1: 차단",
+      "collation": "n/a"
+    },
+    {
+      "name": "diffusion_score_db",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "확산도 DB — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
+      "collation": "n/a"
+    },
+    {
+      "name": "diffusion_score_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "확산도 탐지 수준 — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
       "collation": "n/a"
     },
     {
@@ -1938,6 +2360,19 @@
       "collation": "n/a"
     },
     {
+      "name": "disk_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "디스크 상태 — 임계치 초과",
+      "collation": "ci"
+    },
+    {
       "name": "disk_usage",
       "kind": "category",
       "types": [
@@ -1969,6 +2404,66 @@
       ],
       "description": "OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다",
       "label_dictionary": "disposition_id",
+      "collation": "n/a"
+    },
+    {
+      "name": "divert_interface",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "divert 인터페이스",
+      "collation": "ci"
+    },
+    {
+      "name": "divert_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 수신 bps(Divert)",
+      "collation": "n/a"
+    },
+    {
+      "name": "divert_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 수신 pps(Divert)",
+      "collation": "n/a"
+    },
+    {
+      "name": "divert_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 송신 bps(Divert)",
+      "collation": "n/a"
+    },
+    {
+      "name": "divert_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_ha_traffic"
+      ],
+      "description": "HA 송신 pps(Divert)",
       "collation": "n/a"
     },
     {
@@ -2074,6 +2569,69 @@
         "dpxStatus"
       ],
       "description": "라이선스 — 라이선스 구분 (0:없음, 1:inline, 2:guard, 3:detector, 4:monitor)",
+      "collation": "ci"
+    },
+    {
+      "name": "dr_ip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "DR IP — DR IP 주소. 현재 터널의 remote gateway ip address. / 최대 2개까지 입력되며 구분자로 ‘,’ 를 사용함",
+      "collation": "ci"
+    },
+    {
+      "name": "dr_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "DR 이름 — maincenter 또는 DR 이름. (최대 16 bytes)",
+      "collation": "ci"
+    },
+    {
+      "name": "drop_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "GeoIP_Filter_Status",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
+      ],
+      "description": "차단 전체(bytes) — 국가기반 정책에 의해 차단 바이트 누적값",
+      "collation": "n/a"
+    },
+    {
+      "name": "drop_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64",
+        "string"
+      ],
+      "modules": [
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
+      ],
+      "description": "차단 전체(pkts) — 국가기반 정책에 의해 차단된 패킷 수 누적값",
       "collation": "ci"
     },
     {
@@ -2241,7 +2799,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "목적지 서비스 — 서비스 목적지",
       "collation": "ci"
@@ -2315,7 +2874,22 @@
       ],
       "modules": [
         "security_ips",
-        "dpxIps"
+        "dpxIps",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "세션 유지 시간 — 보안 로그에서는 사용하지 않음",
       "collation": "ci"
@@ -2345,7 +2919,19 @@
         "bridgePort",
         "physicalPort",
         "dpxStatus",
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "0 : 암호화 안함, 0 이상 : 암호화 종류",
       "collation": "ci"
@@ -2359,7 +2945,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "세션 종료 시간",
       "collation": "n/a"
@@ -2446,7 +3037,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "이더타입 — 이더타입 (IPv4/IPv6/VLAN/NetBIOS/X.25 (0x8000 / 0x86DD) 등)",
       "collation": "ci"
@@ -2470,7 +3062,8 @@
         "timestamp"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "탐지 완료 시간 — 탐지 종료 시간 (yyyyMMdd'T'HHmmss.SSS (UTC+0))",
       "collation": "n/a"
@@ -2681,6 +3274,18 @@
       "collation": "ci"
     },
     {
+      "name": "filter_status",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "방어 기능(필터)의 상태 (DPX 33xx·34xx filter_status: 0 off = 꺼짐, 1 idle = 켜졌지만 차단 없음, 2 blocking = 차단 중, 3 mostly_blocking = 허용보다 차단이 많음). 방어 기능별 차단(DL5)의 '지금 일하는 방어'를 가린다. 펼친 레코드마다 같은 값이 붙는다 (A18)",
+      "collation": "ci"
+    },
+    {
       "name": "filter_type",
       "kind": "device",
       "types": [
@@ -2732,6 +3337,54 @@
       "collation": "ci"
     },
     {
+      "name": "fw_allow_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "방화벽 허용 트래픽(byte) — 방화벽 허용 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "fw_allow_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "방화벽 허용 트래픽(packet) — 방화벽 허용 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "fw_deny_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "방화벽 차단 트래픽(byte) — 방화벽 차단 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "fw_deny_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "방화벽 차단 트래픽(packet) — 방화벽 차단 트래픽",
+      "collation": "n/a"
+    },
+    {
       "name": "ha",
       "kind": "device",
       "types": [
@@ -2744,15 +3397,91 @@
       "collation": "ci"
     },
     {
+      "name": "ha_link",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "HA 동기화 트래픽의 링크 종류 (2505 stat_ha_traffic 펼치기 차원: ctsp = 세션 동기화, divert = 우회 전달) (A18)",
+      "collation": "ci"
+    },
+    {
+      "name": "ha_nif_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "HA 인터페이스 상태 — 장비 장애 상태",
+      "collation": "ci"
+    },
+    {
+      "name": "ha_state",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "이중화(HA) 상태 — 장비 표기 그대로 (Aips_System_Monitor ha: OFF / MASTER / SLAVE / SINGLE / DOWN …, 2500 ha) (A18)",
+      "collation": "ci"
+    },
+    {
+      "name": "ha_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "HA 장비 상태 — 장비 장애 상태",
+      "collation": "ci"
+    },
+    {
+      "name": "hcip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_webfilter"
+      ],
+      "description": "X-Forwarded-For — 프록시나 로드밸런서를 거치기 전 원래 클라이언트의 IP 주소",
+      "collation": "ci"
+    },
+    {
+      "name": "hdd_size",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "디스크 크기 — 단위 환산된 전체 크기",
+      "collation": "ci"
+    },
+    {
       "name": "header.version",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "dpxStatus"
+        "dpxStatus",
+        "Aips_System_Monitor"
       ],
-      "description": "Log Format version (현재 3 고정)",
+      "description": "제품 버전 — Log Format version (현재 3 고정)",
       "collation": "ci"
     },
     {
@@ -2766,6 +3495,19 @@
       ],
       "description": "헤더 길이 — 프로토콜 헤더의 길이. 페이로드 시작점까지의 오프셋",
       "collation": "n/a"
+    },
+    {
+      "name": "heartbeat_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "Heartbeat 수신 상태 — 서비스 장애 상태",
+      "collation": "ci"
     },
     {
       "name": "host",
@@ -2789,7 +3531,9 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "Aips_System_Monitor"
       ],
       "description": "호스트 별칭",
       "collation": "ci"
@@ -2806,7 +3550,15 @@
         "security_ips",
         "stat_interface",
         "stat_allow_deny_traffic",
-        "stat_system"
+        "stat_system",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "stat_monitor",
+        "stat_ha_traffic",
+        "stat_policy_traffic"
       ],
       "description": "장비 아이디 — 장비 uniqkey",
       "collation": "ci"
@@ -2827,7 +3579,17 @@
         "stat_system",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "Aips_Blacklist",
+        "stat_monitor",
+        "Aips_System_Monitor",
+        "stat_ha_traffic",
+        "stat_policy_traffic"
       ],
       "description": "장비이름 — 장비 호스트명",
       "collation": "ci"
@@ -2844,7 +3606,18 @@
         "Attack_End",
         "bridgePort",
         "physicalPort",
-        "dpxStatus"
+        "dpxStatus",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "호스트 이름",
       "collation": "ci"
@@ -2889,7 +3662,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "ICMP 코드 — icmp 패킷 코드",
       "collation": "ci"
@@ -2901,7 +3675,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "ICMP 수신 BPS",
       "collation": "n/a"
@@ -2913,7 +3688,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "ICMP 수신 PPS",
       "collation": "n/a"
@@ -2925,7 +3701,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "ICMP 송신 BPS",
       "collation": "n/a"
@@ -2937,7 +3714,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "ICMP 송신 PPS",
       "collation": "n/a"
@@ -2949,7 +3727,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "ICMP 유형 — icmp 패킷 타입",
       "collation": "ci"
@@ -2967,7 +3746,19 @@
         "bridgePort",
         "physicalPort",
         "dpxStatus",
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "장비 아이디 — 장비 ID",
       "collation": "ci"
@@ -3145,6 +3936,18 @@
       "collation": "ci"
     },
     {
+      "name": "inst_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Monitor"
+      ],
+      "description": "기관 코드",
+      "collation": "ci"
+    },
+    {
       "name": "institution_code",
       "kind": "device",
       "types": [
@@ -3165,7 +3968,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "인터페이스 — eth0 등 인터페이스 명",
       "collation": "ci"
@@ -3211,7 +4015,12 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "IP 버전 — IPv4 / IPv6IPv4:4, IPv6 : 6",
       "collation": "n/a"
@@ -3238,9 +4047,23 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "Aips_System_Monitor"
       ],
       "description": "LEEF 버전",
+      "collation": "ci"
+    },
+    {
+      "name": "line_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "회선 상태 — 서비스 장애 상태",
       "collation": "ci"
     },
     {
@@ -3262,7 +4085,8 @@
         "timestamp"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "장비 타임존 기준탐지 종료 시간 — 로컬 타임 존 기준 탐지 종료 시간 / 형식 : yyyyMMdd'T'HHmmss.SSS / syslog를 통한 외부 전송시에만 존재하는 필드",
       "collation": "n/a"
@@ -3274,7 +4098,8 @@
         "timestamp"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "장비 타임존 기준 탐지 시작 시간 — 로컬 타임 존 기준 탐지 시작 시간 형식 : yyyyMMdd'T'HHmmss.SSS / syslog를 통한 외부 전송시에만 존재하는 필드",
       "collation": "n/a"
@@ -3310,7 +4135,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "축약 — 로그 압축 수준 Lvl1~Lvl7",
       "collation": "ci"
@@ -3374,6 +4200,32 @@
       ],
       "description": "메모리 사용량 — 메모리 사용량(byte)",
       "collation": "n/a"
+    },
+    {
+      "name": "mem_size",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "메모리 크기 — 단위 환산된 전체 크기",
+      "collation": "ci"
+    },
+    {
+      "name": "mem_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "메모리 상태 — 임계치 초과",
+      "collation": "ci"
     },
     {
       "name": "memory_usage",
@@ -3466,7 +4318,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "방어 모듈 구분 — 모듈 구분 : IPS / Firewall / QoS / L2 Defence",
       "collation": "ci"
@@ -3526,7 +4379,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "NAT 아이디 — NAT 정책 아이디",
       "collation": "n/a"
@@ -3583,13 +4437,16 @@
       "name": "nif_status",
       "kind": "device",
       "types": [
-        "int32"
+        "int32",
+        "string"
       ],
       "modules": [
-        "physicalPort"
+        "physicalPort",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "인터페이스 상태 — phy nif link status ( 0 : link down, 1 : link on )",
-      "collation": "n/a"
+      "collation": "ci"
     },
     {
       "name": "nif_total",
@@ -3626,7 +4483,8 @@
         "string"
       ],
       "modules": [
-        "NMS_Performance_Data"
+        "NMS_Performance_Data",
+        "NMS_Alarm"
       ],
       "description": "고객사 아이디",
       "collation": "ci"
@@ -3650,7 +4508,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "기타 수신 BPS",
       "collation": "n/a"
@@ -3662,7 +4521,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "기타 수신 PPS",
       "collation": "n/a"
@@ -3674,7 +4534,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "기타 송신 BPS",
       "collation": "n/a"
@@ -3686,7 +4547,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "기타 송신 PPS",
       "collation": "n/a"
@@ -3992,7 +4854,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "Peer 수신 데이터(byte)",
       "collation": "n/a"
@@ -4005,7 +4868,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "Peer 수신 패킷 갯수",
       "collation": "n/a"
@@ -4018,7 +4882,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "Peer 송신 데이터(byte)",
       "collation": "n/a"
@@ -4031,7 +4896,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "Peer 송신 패킷 갯수",
       "collation": "n/a"
@@ -4067,7 +4933,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "패킷 아이디 — 패킷 ID",
       "collation": "ci"
@@ -4119,6 +4986,18 @@
       "collation": "ci"
     },
     {
+      "name": "policy_hit_count",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "정책이 구간(1분) 동안 적중한 횟수 (2504 hit_count). 정책 효과(PE3·M-FW5)의 적중 수다 (A18)",
+      "collation": "n/a"
+    },
+    {
       "name": "policy_id",
       "kind": "device",
       "types": [
@@ -4127,7 +5006,11 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "정책 아이디 — 정책 ID",
       "collation": "n/a"
@@ -4142,13 +5025,27 @@
       "collation": "ci"
     },
     {
+      "name": "policy_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_policy_traffic"
+      ],
+      "description": "정책 타입 — 4 : IPv4, 6 : IPv6",
+      "collation": "n/a"
+    },
+    {
       "name": "power_status",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "dpxStatus"
+        "dpxStatus",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "전원 장치 상태 — 전원 장치 이상 (0:정상, 1:이상) - 모든 전원이 정상인 경우만 정상",
       "collation": "ci"
@@ -4172,7 +5069,9 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "Aips_System_Monitor"
       ],
       "description": "제품 — 제품 - AIPS 고정",
       "collation": "ci"
@@ -4198,7 +5097,9 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "traffic_blacklist",
+        "security_cnc"
       ],
       "description": "프로파일 아이디 — 프로파일 아이디 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
       "collation": "n/a"
@@ -4211,7 +5112,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "프로파일 이름 — 프로파일 이름 (IPS/앱제어/DDoS 와 같은 프로파일을 사용하는 보안 기능인 경우)",
       "collation": "ci"
@@ -4234,6 +5136,31 @@
         "int32"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "protocol_type",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_siteguard",
+        "security_webfilter"
+      ],
+      "description": "프로토콜 타입 — 프로토콜 타입 정의",
+      "collation": "n/a"
+    },
+    {
+      "name": "proxy",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_dns"
+      ],
+      "description": "프록시 — 프록시 프로파일 명",
+      "collation": "ci"
     },
     {
       "name": "proxy0_core",
@@ -4296,6 +5223,18 @@
       "collation": "ci"
     },
     {
+      "name": "query_hostname",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "description": "DNS 필터가 검사한 질의 도메인 (2204 domain) (A18)",
+      "collation": "ci"
+    },
+    {
       "name": "rate",
       "kind": "category",
       "types": [
@@ -4332,7 +5271,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "웹 차단 방법 — 응답 방법 (NONE/ALERTPAGE/REDIRECT)",
       "collation": "ci"
@@ -4360,7 +5300,12 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips",
-        "dpxIps"
+        "dpxIps",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "차단 기능 — 탐지 category",
       "collation": "ci"
@@ -4421,6 +5366,54 @@
       ],
       "description": "Referer — 패킷의 HTTP 헤더의 Referer(미사용)",
       "collation": "ci"
+    },
+    {
+      "name": "risk",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "위험도(프로파일 설정) — risk_score_db / risk_score_user / risk_action_user / 정보로 UI에 보여줌",
+      "collation": "ci"
+    },
+    {
+      "name": "risk_action_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "위험도 처리방법 — 0: 탐지 / 1: 차단",
+      "collation": "n/a"
+    },
+    {
+      "name": "risk_score_db",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "위험도 DB — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
+      "collation": "n/a"
+    },
+    {
+      "name": "risk_score_user",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "security_cnc"
+      ],
+      "description": "위험도 탐지 수준 — 0: OFF / 1: LOW / 2: MID / 3: HIGH",
+      "collation": "n/a"
     },
     {
       "name": "rule",
@@ -4609,7 +5602,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "하위 카테고리 — 시그니처 카테고리 등 하위 카테고리",
       "collation": "ci"
@@ -4647,7 +5641,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "세그먼트 — 세그먼트명",
       "collation": "ci"
@@ -4669,6 +5664,19 @@
         "int64"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "serial_number",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor",
+        "Aips_System_Monitor"
+      ],
+      "description": "장비 일련번호 — 장비 일렬 번호 (32byte 문자열)",
+      "collation": "ci"
     },
     {
       "name": "service",
@@ -4713,7 +5721,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "세션 방향 — 세션 방향 (None",
       "collation": "ci"
@@ -4737,6 +5746,18 @@
         "traffic"
       ],
       "description": "로그를 남긴 시점의 세션 상태. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/session-state.json)",
+      "collation": "ci"
+    },
+    {
+      "name": "session_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "세션 상태 — 임계치 초과",
       "collation": "ci"
     },
     {
@@ -4929,7 +5950,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "출발지 클라우드 이름 — 출발지 클라우드 객체 이름",
       "collation": "ci"
@@ -4942,7 +5964,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "출발지 국가 타입 — trueBlue1.1.2.H3 사용자 정의 국가, 사전 정의 국가를 구분하기 위한 타입 (0: NONE /1: PREDEFINED + GEODB /2:NONE /3: CUSTOM)",
       "collation": "n/a"
@@ -4968,7 +5991,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "출발지 외부 피드 — trueBlue1.1.2.H3 출발지 외부 피드 객체 이름",
       "collation": "ci"
@@ -4981,7 +6005,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "출발지 외부 피드 아이디 — trueBlue1.1.2.H3 출발지 외부 피드 객체 아이디",
       "collation": "n/a"
@@ -4994,7 +6019,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "출발지 공인 IP — 출발지 공인 IP 정보",
       "collation": "n/a"
@@ -5048,7 +6074,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "SNAT 국가 — 변환후 출발지 국가",
       "collation": "ci"
@@ -5254,7 +6281,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "출발지 서비스 — real-ip에 대한 정보",
       "collation": "ci"
@@ -5314,7 +6342,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "SSL 트래픽 검사 — SSL 복호화 패킷 탐지 여부",
       "collation": "ci"
@@ -5354,7 +6383,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "세션 생성 시간 — 세션 시작 시간 / 종료 시간이 없는 로그 타입에서는 \"시간\" 으로 표현",
       "collation": "n/a"
@@ -5384,6 +6418,30 @@
       "collation": "ci"
     },
     {
+      "name": "stat_policy",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "정책별 통계의 정책 이름 (2504 policy_name). traffic.policy와 뜻이 같지만 이름 공간이 하나라 metrics용 이름을 따로 둔다 (A18)",
+      "collation": "ci"
+    },
+    {
+      "name": "stat_policy_uid",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "정책별 통계의 정책 아이디 (2504 policy_id) (A18)",
+      "collation": "cs"
+    },
+    {
       "name": "stat_zone",
       "kind": "category",
       "types": [
@@ -5403,7 +6461,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "종료 원인 — TCP 종료 원인",
       "collation": "ci"
@@ -5416,7 +6475,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "종료 상태 숫자 — TCP 종료 ID",
       "collation": "n/a"
@@ -5464,7 +6524,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter"
       ],
       "description": "차단 이유",
       "collation": "n/a"
@@ -5480,6 +6545,18 @@
       ],
       "description": "이벤트 상세 종류",
       "collation": "ci"
+    },
+    {
+      "name": "subnethost_cnt",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_System_Monitor"
+      ],
+      "description": "IP/MAC 개수 — IP/MAC으로 등록한 개수",
+      "collation": "n/a"
     },
     {
       "name": "summary",
@@ -5539,7 +6616,8 @@
       ],
       "modules": [
         "Aips_Event",
-        "Aips_Securityzone"
+        "Aips_Securityzone",
+        "Aips_Blacklist"
       ],
       "description": "SecurityZone 그룹 — 시큐리티존 ID",
       "collation": "ci"
@@ -5548,10 +6626,12 @@
       "name": "szone_id",
       "kind": "device",
       "types": [
-        "string"
+        "string",
+        "int64"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "SecurityZone 아이디 — 상위 시큐리티 그룹명",
       "collation": "ci"
@@ -5636,7 +6716,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "traffic_blacklist"
       ],
       "description": "TCP 상태 숫자 — 101: EXPIRE / 102: ALIVE / 103: DENY or ALLOW_STAT / 104: else",
       "collation": "n/a"
@@ -5648,7 +6729,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "TCP 수신 BPS",
       "collation": "n/a"
@@ -5660,7 +6742,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "TCP 수신 PPS",
       "collation": "n/a"
@@ -5672,7 +6755,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "TCP 송신 BPS",
       "collation": "n/a"
@@ -5684,7 +6768,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "TCP 송신 PPS",
       "collation": "n/a"
@@ -5732,6 +6817,15 @@
         "threat"
       ],
       "description": "장비가 분류한 위협 카테고리 이름",
+      "collation": "ci"
+    },
+    {
+      "name": "threat_intel_type",
+      "kind": "common",
+      "types": [
+        "string"
+      ],
+      "description": "장비가 이미 하는 위협 정보·목록 일치의 종류. blacklist = 차단 목록(IP) 일치, cnc = C&C·봇넷 서버, malicious_site = 유해 사이트, dns = DNS 필터, web_category = 웹 분류 필터. 모듈이 정한다(const). 위험 점수의 '위협 정보 일치' 항목(RK1)과 일치 패널(WF3)이 이 칸으로 고른다 — 장비별 모듈 이름을 콘텐츠에 적지 않으려는 것이다. 차단 목록 로그가 traffic(XTG 2103)과 threat(AIPS) 두 카테고리에 있어 공통에 둔다 (A18)",
       "collation": "ci"
     },
     {
@@ -5855,7 +6949,9 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "TOTAL 수신 BPS",
       "collation": "n/a"
@@ -5891,7 +6987,9 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "TOTAL 수신 PPS",
       "collation": "n/a"
@@ -5903,7 +7001,9 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "TOTAL 송신 BPS",
       "collation": "n/a"
@@ -5939,7 +7039,9 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor",
+        "Aips_System_Monitor"
       ],
       "description": "TOTAL 송신 PPS",
       "collation": "n/a"
@@ -6162,7 +7264,19 @@
         "physicalPort",
         "dpxStatus",
         "NMS_Performance_Data",
-        "stat_interface"
+        "stat_interface",
+        "NMS_Alarm",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "우선 순위 — 로그 Type",
       "collation": "ci"
@@ -6184,7 +7298,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "UDP 수신 BPS",
       "collation": "n/a"
@@ -6196,7 +7311,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "UDP 수신 PPS",
       "collation": "n/a"
@@ -6208,7 +7324,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "UDP 송신 BPS",
       "collation": "n/a"
@@ -6220,7 +7337,8 @@
         "int64"
       ],
       "modules": [
-        "stat_interface"
+        "stat_interface",
+        "stat_monitor"
       ],
       "description": "UDP 송신 PPS",
       "collation": "n/a"
@@ -6235,6 +7353,18 @@
         "dpxStatus"
       ],
       "description": "장비 가동 시간 — 장비 구동 시간 (단위: 초) (최대 10 Bytes)",
+      "collation": "n/a"
+    },
+    {
+      "name": "uptime_s",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "장비 구동 시간(초) (2500 uptime, Aips_System_Monitor uptime '단위: 초'). 값이 줄면 재시작이다(DH1) (A18)",
       "collation": "n/a"
     },
     {
@@ -6380,7 +7510,9 @@
         "Aips_Event",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "Aips_System_Monitor"
       ],
       "description": "회사 — 벤더 - Clips 고정",
       "collation": "ci"
@@ -6401,7 +7533,21 @@
         "NMS_Performance_Data",
         "Aips_Interface",
         "Aips_Securityzone",
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "Aips_Blacklist",
+        "stat_monitor",
+        "NMS_Alarm",
+        "GeoIP_Filter_Status",
+        "Anti-Spoofing_Protection_DNS_Status",
+        "Anti-Spoofing_Protection_DNS_NXDomain_Status",
+        "Anti-Spoofing_Protection_UDP_Status",
+        "TCP_Session_Limit",
+        "Threshold-based_Protection_DDoS_Status",
+        "Threshold-based_Protection_DoS_Status",
+        "Threshold-based_Protection_Anomaly_Status",
+        "Threshold-based_Protection_Scan_Status",
+        "Signature-based_Protection_Status",
+        "Threshold-based_Protection_DrDoS_Status"
       ],
       "description": "제품 버전 — Log Format version (현재 3 고정)",
       "collation": "ci"
@@ -6413,7 +7559,8 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Blacklist"
       ],
       "description": "가상 아이디 — 가상 아이디 (VLAN 및 VXLAN 에 대한 아이디 정보)",
       "collation": "ci"
@@ -6458,6 +7605,90 @@
       "collation": "ci"
     },
     {
+      "name": "vpn_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN RX 트래픽(Bps) — VPN RX 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "vpn_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN RX 트래픽(pps) — VPN RX 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "vpn_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN 상태 — 서비스 장애 상태",
+      "collation": "ci"
+    },
+    {
+      "name": "vpn_total_tunnel",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN 터널 수 — 설정된 터널의 수",
+      "collation": "ci"
+    },
+    {
+      "name": "vpn_tunnel",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN 터널 — 현재 연결된 VPN 터널 개수",
+      "collation": "n/a"
+    },
+    {
+      "name": "vpn_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN TX 트래픽(Bps) — VPN TX 트래픽",
+      "collation": "n/a"
+    },
+    {
+      "name": "vpn_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_monitor"
+      ],
+      "description": "VPN TX 트래픽(pps) — VPN TX 트래픽",
+      "collation": "n/a"
+    },
+    {
       "name": "vs_name",
       "kind": "device",
       "types": [
@@ -6469,7 +7700,15 @@
         "security_ips",
         "stat_interface",
         "stat_allow_deny_traffic",
-        "stat_system"
+        "stat_system",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "stat_monitor",
+        "stat_ha_traffic",
+        "stat_policy_traffic"
       ],
       "description": "가상 시스템 — VS 이름",
       "collation": "ci"
@@ -6486,7 +7725,15 @@
         "security_ips",
         "stat_interface",
         "stat_allow_deny_traffic",
-        "stat_system"
+        "stat_system",
+        "traffic_blacklist",
+        "security_cnc",
+        "security_siteguard",
+        "security_dns",
+        "security_webfilter",
+        "stat_monitor",
+        "stat_ha_traffic",
+        "stat_policy_traffic"
       ],
       "description": "가상 시스템 UID — VS UID",
       "collation": "n/a"

@@ -11,23 +11,45 @@ type ModuleID uint32
 
 // PoC 범위(10개 모듈)의 로그 종류.
 const (
-	ModuleTrafficAllow         ModuleID = 2101    // 허용 로그(Traffic_Allow)
-	ModuleTrafficDeny          ModuleID = 2102    // 차단 로그(Traffic_Deny)
-	ModuleSecurityIPS          ModuleID = 2201    // IPS 로그 (IPS)
-	ModuleDpxIPS               ModuleID = 3020    // IPS 로그
-	ModuleAttackStart          ModuleID = 3170    // 공격 시작 로그
-	ModuleAttackEnd            ModuleID = 3171    // 공격 종료 로그
-	ModuleAipsEvent            ModuleID = 1000004 // 탐지 로그
-	ModuleBridgePort           ModuleID = 3014    // 인터페이스(브리지) 통계 로그
-	ModulePhysicalPort         ModuleID = 3013    // 인터페이스(이더넷 포트) 통계 로그
-	ModuleDpxStatus            ModuleID = 3011    // 시스템 상태 로그
-	ModuleNMSPerformanceData   ModuleID = 3501    // NMS Performance 로그
-	ModuleStatInterface        ModuleID = 2503    // 인터페이스 사용량 로그 (Interface_Traffic)
-	ModuleStatAllowDenyTraffic ModuleID = 2506    // 허용/차단별 트래픽 (Allow_Deny_Traffic)
-	ModuleStatSystem           ModuleID = 2501    // 시스템 사용량 로그 (System_Usage)
-	ModuleAipsInterface        ModuleID = 1000006 // Interface 로그
-	ModuleAipsSecurityzone     ModuleID = 1000008 // Szone(SecurityZone) 로그
-	ModuleAipsSystemResource   ModuleID = 1000013 // 시스템 로그 (리소스)
+	ModuleTrafficAllow                            ModuleID = 2101    // 허용 로그(Traffic_Allow)
+	ModuleTrafficDeny                             ModuleID = 2102    // 차단 로그(Traffic_Deny)
+	ModuleSecurityIPS                             ModuleID = 2201    // IPS 로그 (IPS)
+	ModuleDpxIPS                                  ModuleID = 3020    // IPS 로그
+	ModuleAttackStart                             ModuleID = 3170    // 공격 시작 로그
+	ModuleAttackEnd                               ModuleID = 3171    // 공격 종료 로그
+	ModuleAipsEvent                               ModuleID = 1000004 // 탐지 로그
+	ModuleBridgePort                              ModuleID = 3014    // 인터페이스(브리지) 통계 로그
+	ModulePhysicalPort                            ModuleID = 3013    // 인터페이스(이더넷 포트) 통계 로그
+	ModuleDpxStatus                               ModuleID = 3011    // 시스템 상태 로그
+	ModuleNMSPerformanceData                      ModuleID = 3501    // NMS Performance 로그
+	ModuleStatInterface                           ModuleID = 2503    // 인터페이스 사용량 로그 (Interface_Traffic)
+	ModuleStatAllowDenyTraffic                    ModuleID = 2506    // 허용/차단별 트래픽 (Allow_Deny_Traffic)
+	ModuleStatSystem                              ModuleID = 2501    // 시스템 사용량 로그 (System_Usage)
+	ModuleAipsInterface                           ModuleID = 1000006 // Interface 로그
+	ModuleAipsSecurityzone                        ModuleID = 1000008 // Szone(SecurityZone) 로그
+	ModuleAipsSystemResource                      ModuleID = 1000013 // 시스템 로그 (리소스)
+	ModuleTrafficBlacklist                        ModuleID = 2103    // 블랙리스트 차단 로그(Blocklist)
+	ModuleSecurityCnc                             ModuleID = 2209    // C&C 연결 차단 로그 (C&C_Filter)
+	ModuleSecuritySiteguard                       ModuleID = 2208    // 유해 사이트 차단 로그 (Anti_MalSite_Filter)
+	ModuleSecurityDns                             ModuleID = 2204    // DNS 필터 로그 (DNS_Filter)
+	ModuleSecurityWebfilter                       ModuleID = 2207    // 웹 필터 로그 (Website_Filter)
+	ModuleAipsBlacklist                           ModuleID = 1000003 // 차단(블랙리스트) 로그
+	ModuleStatMonitor                             ModuleID = 2500    // 모니터링 상태 로그 (MONITORING STATE)
+	ModuleAipsSystemMonitor                       ModuleID = 1000012 // 모니터링 상태 로그
+	ModuleStatHaTraffic                           ModuleID = 2505    // HA 트래픽 현황 (HA_Traffic)
+	ModuleNMSAlarm                                ModuleID = 3500    // NMS Alarm 로그
+	ModuleStatPolicyTraffic                       ModuleID = 2504    // 정책별 트래픽 사용량 로그 (Policy_Traffic)
+	ModuleGeoIPFilterStatus                       ModuleID = 3300    // 국가기반 차단 통계 로그
+	ModuleAntiSpoofingProtectionDNSStatus         ModuleID = 3350    // Anti-Spoofing(DNS) 상태 로그
+	ModuleAntiSpoofingProtectionDNSNXDomainStatus ModuleID = 3460    // Anti-Spoofing (DNS NXDomain) 통계 로그
+	ModuleAntiSpoofingProtectionUDPStatus         ModuleID = 3470    // Anti-Spoofing(UDP) 상태 로그
+	ModuleTCPSessionLimit                         ModuleID = 3392    // TCP Connection Limit 로그
+	ModuleThresholdBasedProtectionDDoSStatus      ModuleID = 3400    // 행위규칙(DDoS) 상태 로그
+	ModuleThresholdBasedProtectionDoSStatus       ModuleID = 3410    // 행위규칙(DoS) 상태 로그
+	ModuleThresholdBasedProtectionAnomalyStatus   ModuleID = 3420    // 행위규칙(Anomaly) 상태 로그
+	ModuleThresholdBasedProtectionScanStatus      ModuleID = 3430    // 행위규칙(Scan) 상태 로그
+	ModuleSignatureBasedProtectionStatus          ModuleID = 3440    // 시그니처 규칙 탐지 상태 로그
+	ModuleThresholdBasedProtectionDrDoSStatus     ModuleID = 3480    // 행위규칙(DrDoS) 상태 로그
 )
 
 // Module은 로그 종류 하나의 뜻이다.
@@ -60,6 +82,28 @@ var Modules = []Module{
 	{ID: 1000006, Key: "Aips_Interface", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 37, SourceLogID: "interface"},
 	{ID: 1000008, Key: "Aips_Securityzone", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 30, SourceLogID: "securityzone"},
 	{ID: 1000013, Key: "Aips_System_Resource", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 79, SourceLogID: "system_resource"},
+	{ID: 2103, Key: "traffic_blacklist", Category: "traffic", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 77, SourceLogID: "2103"},
+	{ID: 2209, Key: "security_cnc", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 44, SourceLogID: "2209"},
+	{ID: 2208, Key: "security_siteguard", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 33, SourceLogID: "2208"},
+	{ID: 2204, Key: "security_dns", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 32, SourceLogID: "2204"},
+	{ID: 2207, Key: "security_webfilter", Category: "threat", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 34, SourceLogID: "2207"},
+	{ID: 1000003, Key: "Aips_Blacklist", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 64, SourceLogID: "blacklist"},
+	{ID: 2500, Key: "stat_monitor", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 64, SourceLogID: "2500"},
+	{ID: 1000012, Key: "Aips_System_Monitor", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 37, SourceLogID: "system_monitor"},
+	{ID: 2505, Key: "stat_ha_traffic", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 24, SourceLogID: "2505"},
+	{ID: 3500, Key: "NMS_Alarm", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 15, SourceLogID: "3500"},
+	{ID: 2504, Key: "stat_policy_traffic", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 14, SourceLogID: "2504"},
+	{ID: 3300, Key: "GeoIP_Filter_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3300"},
+	{ID: 3350, Key: "Anti-Spoofing_Protection_DNS_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 21, SourceLogID: "3350"},
+	{ID: 3460, Key: "Anti-Spoofing_Protection_DNS_NXDomain_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 21, SourceLogID: "3460"},
+	{ID: 3470, Key: "Anti-Spoofing_Protection_UDP_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 17, SourceLogID: "3470"},
+	{ID: 3392, Key: "TCP_Session_Limit", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 19, SourceLogID: "3392"},
+	{ID: 3400, Key: "Threshold-based_Protection_DDoS_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 27, SourceLogID: "3400"},
+	{ID: 3410, Key: "Threshold-based_Protection_DoS_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3410"},
+	{ID: 3420, Key: "Threshold-based_Protection_Anomaly_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3420"},
+	{ID: 3430, Key: "Threshold-based_Protection_Scan_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3430"},
+	{ID: 3440, Key: "Signature-based_Protection_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 27, SourceLogID: "3440"},
+	{ID: 3480, Key: "Threshold-based_Protection_DrDoS_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3480"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
@@ -107,6 +151,28 @@ var ModuleIDBySourceLogID = map[string]ModuleID{
 	"interface":       1000006,
 	"securityzone":    1000008,
 	"system_resource": 1000013,
+	"2103":            2103,
+	"2209":            2209,
+	"2208":            2208,
+	"2204":            2204,
+	"2207":            2207,
+	"blacklist":       1000003,
+	"2500":            2500,
+	"system_monitor":  1000012,
+	"2505":            2505,
+	"3500":            3500,
+	"2504":            2504,
+	"3300":            3300,
+	"3350":            3350,
+	"3460":            3460,
+	"3470":            3470,
+	"3392":            3392,
+	"3400":            3400,
+	"3410":            3410,
+	"3420":            3420,
+	"3430":            3430,
+	"3440":            3440,
+	"3480":            3480,
 }
 
 // ModuleByID는 로그 종류를 찾는다. 두 번째 반환값이 false면 PoC 범위 밖이다.

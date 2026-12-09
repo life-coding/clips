@@ -1,0 +1,26 @@
+{
+  "$comment": "DPX 3392 TCP Connection Limit 로그 → metrics. 방어 기능 하나가 구간 동안 막은·허용한 양을 결과 × 프로토콜로 펼친다(v2 DL5 방어 기능별 차단 — 기능은 module_id가 가른다). 합계 행·IP 버전 규칙은 bridgePort와 같다(summary·stat_ip_version). *_total_* 칸은 다른 칸의 합이라 펼치지 않는다. duration(누적 구간, 원천 TCP_Session_Limit '단위: µs')은 interval_ms와 단위가 달라 장비 고유 필드로 남는다. attack_id도 장비 고유 필드다.",
+  "module": "TCP_Session_Limit",
+  "module_label": "TCP Connection Limit 로그(TCP_Session_Limit)",
+  "parser": "dpx-csv-v3",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" }
+  ],
+  "category_fields": [
+    { "target": "stat_zone", "transform": "copy", "from": "zone_name" },
+    { "target": "summary", "transform": "dict", "from": "summary_type", "table": "summary_flag", "on_unknown": "keep_raw" },
+    { "target": "stat_ip_version", "transform": "dict", "from": "zone_type", "table": "dpx_zone_type", "on_unknown": "keep_raw" },
+    { "target": "filter_status", "transform": "dict", "from": "filter_status", "table": "dpx_filter_status", "on_unknown": "keep_raw" }
+  ],
+  "expand": {
+    "$comment": "결과 2 × 프로토콜 — etc는 proto -1(expand.md §2.2)",
+    "dimensions": ["outcome", "proto"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "outcome": "drop", "proto": 6 }, "from": { "bytes": "drop_tcp_bytes", "pkts": "drop_tcp_pkts" } },
+      { "set": { "outcome": "allow", "proto": 6 }, "from": { "bytes": "allow_tcp_bytes", "pkts": "allow_tcp_pkts" } }
+    ]
+  }
+}

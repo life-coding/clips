@@ -1,0 +1,163 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "NMS_Alarm",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1717752852000000,
+    "event_time_iso": "2024-06-07T09:34:12Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 4,
+    "module_id": 3500,
+    "schema_version": 9,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "version": "3",
+    "encrypt": "0",
+    "type": "2",
+    "count": "1",
+    "id": "4806bc",
+    "module_id": "3500",
+    "date": "20240607",
+    "time": "09:34:12",
+    "severity": "1",
+    "device_code": "BBS",
+    "device_sequence": "99",
+    "omc_id": "70",
+    "alert_id": "A0001",
+    "description": "Change to Bypass mode",
+    "device_location": "DEAJEON"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 7022,
+      "name": "alarm_uid",
+      "layer": "category:metrics",
+      "type": "string",
+      "value": "A0001"
+    },
+    {
+      "field_id": 7023,
+      "name": "alarm_message",
+      "layer": "category:metrics",
+      "type": "string",
+      "value": "Change to Bypass mode"
+    },
+    {
+      "field_id": 129000,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 129001,
+      "name": "encrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 129002,
+      "name": "type",
+      "layer": "device",
+      "type": "string",
+      "value": "2"
+    },
+    {
+      "field_id": 129003,
+      "name": "count",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 129004,
+      "name": "id",
+      "layer": "device",
+      "type": "string",
+      "value": "4806bc"
+    },
+    {
+      "field_id": 129008,
+      "name": "dev.severity",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 129009,
+      "name": "device_code",
+      "layer": "device",
+      "type": "string",
+      "value": "BBS"
+    },
+    {
+      "field_id": 129010,
+      "name": "device_sequence",
+      "layer": "device",
+      "type": "string",
+      "value": "99"
+    },
+    {
+      "field_id": 129011,
+      "name": "omc_id",
+      "layer": "device",
+      "type": "string",
+      "value": "70"
+    },
+    {
+      "field_id": 129014,
+      "name": "device_location",
+      "layer": "device",
+      "type": "string",
+      "value": "DEAJEON"
+    }
+  ]
+}

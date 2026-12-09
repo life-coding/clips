@@ -1,0 +1,522 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "stat_monitor",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1748797820000000,
+    "event_time_iso": "2025-06-01T17:10:20Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2500,
+    "schema_version": 9,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1748797820",
+    "host_id": "6a090c",
+    "host_name": "PEER",
+    "vs_uid": "0",
+    "module_flag": "2500",
+    "cpu": "6.80",
+    "mem": "34.66",
+    "hdd": "1.15",
+    "version": "1.0.2.6a090c(Build 34)",
+    "uptime": "380756",
+    "device_ip": "192.168.82.173|0;192.0.2.22|0;192.0.2.23|0;192.0.2.24|0",
+    "total_rx_bps": "72958",
+    "total_rx_pps": "98",
+    "total_tx_bps": "4120",
+    "total_tx_pps": "98",
+    "session": "9",
+    "vpn_rx_bps": "0",
+    "vpn_rx_pps": "0",
+    "vpn_tx_bps": "0",
+    "vpn_tx_pps": "0",
+    "vpn_tunnel": "0",
+    "fw_allow_bytes": "9140",
+    "fw_allow_pkts": "22",
+    "fw_deny_bytes": "3083",
+    "fw_deny_pkts": "30",
+    "device_model": "XTG5000",
+    "cpu_type": "INTEL*4",
+    "mem_size": "8G",
+    "cf_size": "64G",
+    "hdd_size": "500G",
+    "power_status": "0",
+    "nif_status": "0",
+    "ha_status": "0",
+    "ha_nif_status": "0",
+    "line_status": "0",
+    "vpn_status": "0",
+    "heartbeat_status": "0",
+    "cpu_status": "0",
+    "mem_status": "0",
+    "disk_status": "0",
+    "session_status": "0",
+    "vpn_total_tunnel": "0",
+    "serial_number": "N/A",
+    "tcp_rx_bps": "0",
+    "tcp_rx_pps": "0",
+    "tcp_tx_bps": "0",
+    "tcp_tx_pps": "0",
+    "udp_rx_bps": "0",
+    "udp_rx_pps": "0",
+    "udp_tx_bps": "0",
+    "udp_tx_pps": "0",
+    "icmp_rx_bps": "0",
+    "icmp_rx_pps": "0",
+    "icmp_tx_bps": "0",
+    "icmp_tx_pps": "0",
+    "other_rx_bps": "0",
+    "other_rx_pps": "0",
+    "other_tx_bps": "0",
+    "other_tx_pps": "0"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7000,
+      "name": "cpu_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 6.8
+    },
+    {
+      "field_id": 7001,
+      "name": "memory_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 34.66
+    },
+    {
+      "field_id": 7002,
+      "name": "disk_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 1.15
+    },
+    {
+      "field_id": 7003,
+      "name": "session_count",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 9
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 7016,
+      "name": "uptime_s",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 380756
+    },
+    {
+      "field_id": 126001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "6a090c"
+    },
+    {
+      "field_id": 126002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "PEER"
+    },
+    {
+      "field_id": 126003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126009,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0.2.6a090c(Build 34)"
+    },
+    {
+      "field_id": 126012,
+      "name": "device_ip",
+      "layer": "device",
+      "type": "string",
+      "value": "192.168.82.173|0;192.0.2.22|0;192.0.2.23|0;192.0.2.24|0"
+    },
+    {
+      "field_id": 126013,
+      "name": "total_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 72958
+    },
+    {
+      "field_id": 126014,
+      "name": "total_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 126015,
+      "name": "total_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 4120
+    },
+    {
+      "field_id": 126016,
+      "name": "total_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 126018,
+      "name": "vpn_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126019,
+      "name": "vpn_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126020,
+      "name": "vpn_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126021,
+      "name": "vpn_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126022,
+      "name": "vpn_tunnel",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126023,
+      "name": "fw_allow_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 9140
+    },
+    {
+      "field_id": 126024,
+      "name": "fw_allow_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 22
+    },
+    {
+      "field_id": 126025,
+      "name": "fw_deny_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 3083
+    },
+    {
+      "field_id": 126026,
+      "name": "fw_deny_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 30
+    },
+    {
+      "field_id": 126027,
+      "name": "device_model",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG5000"
+    },
+    {
+      "field_id": 126028,
+      "name": "cpu_type",
+      "layer": "device",
+      "type": "string",
+      "value": "INTEL*4"
+    },
+    {
+      "field_id": 126029,
+      "name": "mem_size",
+      "layer": "device",
+      "type": "string",
+      "value": "8G"
+    },
+    {
+      "field_id": 126030,
+      "name": "cf_size",
+      "layer": "device",
+      "type": "string",
+      "value": "64G"
+    },
+    {
+      "field_id": 126031,
+      "name": "hdd_size",
+      "layer": "device",
+      "type": "string",
+      "value": "500G"
+    },
+    {
+      "field_id": 126032,
+      "name": "power_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126033,
+      "name": "nif_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126034,
+      "name": "ha_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126035,
+      "name": "ha_nif_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126036,
+      "name": "line_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126037,
+      "name": "vpn_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126038,
+      "name": "heartbeat_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126039,
+      "name": "cpu_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126040,
+      "name": "mem_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126041,
+      "name": "disk_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126042,
+      "name": "session_status",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126046,
+      "name": "vpn_total_tunnel",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 126047,
+      "name": "serial_number",
+      "layer": "device",
+      "type": "string",
+      "value": "N/A"
+    },
+    {
+      "field_id": 126048,
+      "name": "tcp_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126049,
+      "name": "tcp_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126050,
+      "name": "tcp_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126051,
+      "name": "tcp_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126052,
+      "name": "udp_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126053,
+      "name": "udp_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126054,
+      "name": "udp_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126055,
+      "name": "udp_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126056,
+      "name": "icmp_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126057,
+      "name": "icmp_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126058,
+      "name": "icmp_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126059,
+      "name": "icmp_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126060,
+      "name": "other_rx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126061,
+      "name": "other_rx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126062,
+      "name": "other_tx_bps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 126063,
+      "name": "other_tx_pps",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    }
+  ]
+}

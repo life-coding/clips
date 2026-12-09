@@ -41,9 +41,16 @@ class GoldenTest {
     @Test
     @DisplayName("펼치기 골든: 예시값 한 줄이 모듈마다 정한 수의 레코드로 펼쳐지고, 머리만 원문·장비 고유 필드를 가진다")
     void expandedGoldenShape() {
-        Map<String, Integer> expectedCounts = Map.of(
-                "bridgePort", 30, "physicalPort", 2, "stat_interface", 8, "stat_allow_deny_traffic", 2,
-                "Aips_Interface", 5, "Aips_Securityzone", 4);
+        Map<String, Integer> expectedCounts = Map.ofEntries(
+                Map.entry("bridgePort", 30), Map.entry("physicalPort", 2), Map.entry("stat_interface", 8),
+                Map.entry("stat_allow_deny_traffic", 2), Map.entry("Aips_Interface", 5), Map.entry("Aips_Securityzone", 4),
+                // A18: HA 링크 2 × 결과 2, DDoS 방어 기능 상태(결과 × 원천에 있는 프로토콜)
+                Map.entry("stat_ha_traffic", 4), Map.entry("GeoIP_Filter_Status", 10),
+                Map.entry("Anti-Spoofing_Protection_DNS_Status", 4), Map.entry("Anti-Spoofing_Protection_DNS_NXDomain_Status", 4),
+                Map.entry("Anti-Spoofing_Protection_UDP_Status", 2), Map.entry("TCP_Session_Limit", 2),
+                Map.entry("Threshold-based_Protection_DDoS_Status", 5), Map.entry("Threshold-based_Protection_DoS_Status", 10),
+                Map.entry("Threshold-based_Protection_Anomaly_Status", 10), Map.entry("Threshold-based_Protection_Scan_Status", 10),
+                Map.entry("Signature-based_Protection_Status", 5), Map.entry("Threshold-based_Protection_DrDoS_Status", 10));
         Map<String, Integer> actual = new java.util.TreeMap<>();
         for (String moduleKey : registry.pocModules()) {
             if (registry.resolvedModule(moduleKey).mapping().expand() == null) {
@@ -65,7 +72,10 @@ class GoldenTest {
                 }
                 assertEquals(k == 0, device, moduleKey + "[" + k + "] 장비 고유 필드는 머리만");
                 assertTrue(hasField(record, "summary"), moduleKey + "[" + k + "] summary(E8)");
-                assertTrue(hasField(record, "bytes") && hasField(record, "pkts"), moduleKey + "[" + k + "] 값");
+                // 값 칸은 모듈이 정한다(expand.values) — Anti-Spoofing 상태 로그는 패킷 수만 준다(A18).
+                for (String value : registry.resolvedModule(moduleKey).mapping().expand().values()) {
+                    assertTrue(hasField(record, value), moduleKey + "[" + k + "] 값 " + value);
+                }
             }
         }
         assertEquals(new java.util.TreeMap<>(expectedCounts), actual);
@@ -81,12 +91,12 @@ class GoldenTest {
     }
 
     @Test
-    @DisplayName("PoC 17개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
+    @DisplayName("PoC 39개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
-        assertEquals(17, registry.pocModules().size(),
-                "PoC 모듈 수가 17개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개를 더했다)");
+        assertEquals(39, registry.pocModules().size(),
+                "PoC 모듈 수가 39개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개, A18에서 위협 정보·건강·정책·방어 기능 22개를 더했다)");
 
         for (String moduleKey : registry.pocModules()) {
             Path moduleDir = TestSchema.schemaDir().resolve("golden").resolve(moduleKey);

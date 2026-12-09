@@ -33,6 +33,28 @@ public final class Modules {
     public static final int MODULE_AIPS_INTERFACE = 1000006; // Interface 로그
     public static final int MODULE_AIPS_SECURITYZONE = 1000008; // Szone(SecurityZone) 로그
     public static final int MODULE_AIPS_SYSTEM_RESOURCE = 1000013; // 시스템 로그 (리소스)
+    public static final int MODULE_TRAFFIC_BLACKLIST = 2103; // 블랙리스트 차단 로그(Blocklist)
+    public static final int MODULE_SECURITY_CNC = 2209; // C&C 연결 차단 로그 (C&C_Filter)
+    public static final int MODULE_SECURITY_SITEGUARD = 2208; // 유해 사이트 차단 로그 (Anti_MalSite_Filter)
+    public static final int MODULE_SECURITY_DNS = 2204; // DNS 필터 로그 (DNS_Filter)
+    public static final int MODULE_SECURITY_WEBFILTER = 2207; // 웹 필터 로그 (Website_Filter)
+    public static final int MODULE_AIPS_BLACKLIST = 1000003; // 차단(블랙리스트) 로그
+    public static final int MODULE_STAT_MONITOR = 2500; // 모니터링 상태 로그 (MONITORING STATE)
+    public static final int MODULE_AIPS_SYSTEM_MONITOR = 1000012; // 모니터링 상태 로그
+    public static final int MODULE_STAT_HA_TRAFFIC = 2505; // HA 트래픽 현황 (HA_Traffic)
+    public static final int MODULE_NMS_ALARM = 3500; // NMS Alarm 로그
+    public static final int MODULE_STAT_POLICY_TRAFFIC = 2504; // 정책별 트래픽 사용량 로그 (Policy_Traffic)
+    public static final int MODULE_GEOIP_FILTER_STATUS = 3300; // 국가기반 차단 통계 로그
+    public static final int MODULE_ANTI_SPOOFING_PROTECTION_DNS_STATUS = 3350; // Anti-Spoofing(DNS) 상태 로그
+    public static final int MODULE_ANTI_SPOOFING_PROTECTION_DNS_NXDOMAIN_STATUS = 3460; // Anti-Spoofing (DNS NXDomain) 통계 로그
+    public static final int MODULE_ANTI_SPOOFING_PROTECTION_UDP_STATUS = 3470; // Anti-Spoofing(UDP) 상태 로그
+    public static final int MODULE_TCP_SESSION_LIMIT = 3392; // TCP Connection Limit 로그
+    public static final int MODULE_THRESHOLD_BASED_PROTECTION_DDOS_STATUS = 3400; // 행위규칙(DDoS) 상태 로그
+    public static final int MODULE_THRESHOLD_BASED_PROTECTION_DOS_STATUS = 3410; // 행위규칙(DoS) 상태 로그
+    public static final int MODULE_THRESHOLD_BASED_PROTECTION_ANOMALY_STATUS = 3420; // 행위규칙(Anomaly) 상태 로그
+    public static final int MODULE_THRESHOLD_BASED_PROTECTION_SCAN_STATUS = 3430; // 행위규칙(Scan) 상태 로그
+    public static final int MODULE_SIGNATURE_BASED_PROTECTION_STATUS = 3440; // 시그니처 규칙 탐지 상태 로그
+    public static final int MODULE_THRESHOLD_BASED_PROTECTION_DRDOS_STATUS = 3480; // 행위규칙(DrDoS) 상태 로그
 
     // 장비 종류 코드
     public static final int DEVICE_TYPE_NGFW = 1; // 방화벽
@@ -92,7 +114,29 @@ public final class Modules {
             new Module(2501, "stat_system", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 15, "2501"),
             new Module(1000006, "Aips_Interface", "metrics", "aips-leef2-v1", List.of("IPS"), 37, "interface"),
             new Module(1000008, "Aips_Securityzone", "metrics", "aips-leef2-v1", List.of("IPS"), 30, "securityzone"),
-            new Module(1000013, "Aips_System_Resource", "metrics", "aips-leef2-v1", List.of("IPS"), 79, "system_resource"));
+            new Module(1000013, "Aips_System_Resource", "metrics", "aips-leef2-v1", List.of("IPS"), 79, "system_resource"),
+            new Module(2103, "traffic_blacklist", "traffic", "xtg-syslog-csv-v1", List.of("NGFW"), 77, "2103"),
+            new Module(2209, "security_cnc", "threat", "xtg-syslog-csv-v1", List.of("NGFW"), 44, "2209"),
+            new Module(2208, "security_siteguard", "threat", "xtg-syslog-csv-v1", List.of("NGFW"), 33, "2208"),
+            new Module(2204, "security_dns", "threat", "xtg-syslog-csv-v1", List.of("NGFW"), 32, "2204"),
+            new Module(2207, "security_webfilter", "threat", "xtg-syslog-csv-v1", List.of("NGFW"), 34, "2207"),
+            new Module(1000003, "Aips_Blacklist", "threat", "aips-leef2-v1", List.of("IPS"), 64, "blacklist"),
+            new Module(2500, "stat_monitor", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 64, "2500"),
+            new Module(1000012, "Aips_System_Monitor", "metrics", "aips-leef2-v1", List.of("IPS"), 37, "system_monitor"),
+            new Module(2505, "stat_ha_traffic", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 24, "2505"),
+            new Module(3500, "NMS_Alarm", "metrics", "dpx-csv-v3", List.of("DDOS"), 15, "3500"),
+            new Module(2504, "stat_policy_traffic", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 14, "2504"),
+            new Module(3300, "GeoIP_Filter_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3300"),
+            new Module(3350, "Anti-Spoofing_Protection_DNS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 21, "3350"),
+            new Module(3460, "Anti-Spoofing_Protection_DNS_NXDomain_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 21, "3460"),
+            new Module(3470, "Anti-Spoofing_Protection_UDP_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 17, "3470"),
+            new Module(3392, "TCP_Session_Limit", "metrics", "dpx-csv-v3", List.of("DDOS"), 19, "3392"),
+            new Module(3400, "Threshold-based_Protection_DDoS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 27, "3400"),
+            new Module(3410, "Threshold-based_Protection_DoS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3410"),
+            new Module(3420, "Threshold-based_Protection_Anomaly_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3420"),
+            new Module(3430, "Threshold-based_Protection_Scan_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3430"),
+            new Module(3440, "Signature-based_Protection_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 27, "3440"),
+            new Module(3480, "Threshold-based_Protection_DrDoS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3480"));
 
     /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */
     private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(
@@ -121,7 +165,29 @@ public final class Modules {
             Map.entry("2501", 2501),
             Map.entry("interface", 1000006),
             Map.entry("securityzone", 1000008),
-            Map.entry("system_resource", 1000013));
+            Map.entry("system_resource", 1000013),
+            Map.entry("2103", 2103),
+            Map.entry("2209", 2209),
+            Map.entry("2208", 2208),
+            Map.entry("2204", 2204),
+            Map.entry("2207", 2207),
+            Map.entry("blacklist", 1000003),
+            Map.entry("2500", 2500),
+            Map.entry("system_monitor", 1000012),
+            Map.entry("2505", 2505),
+            Map.entry("3500", 3500),
+            Map.entry("2504", 2504),
+            Map.entry("3300", 3300),
+            Map.entry("3350", 3350),
+            Map.entry("3460", 3460),
+            Map.entry("3470", 3470),
+            Map.entry("3392", 3392),
+            Map.entry("3400", 3400),
+            Map.entry("3410", 3410),
+            Map.entry("3420", 3420),
+            Map.entry("3430", 3430),
+            Map.entry("3440", 3440),
+            Map.entry("3480", 3480));
 
     private Modules() {
     }

@@ -21,6 +21,7 @@
     "org": "",
     "os": "os",
     "owner": "user",
+    "query": "query",
     "session": "session",
     "src_endpoint": "src",
     "traffic": "",
