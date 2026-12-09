@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "D11. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 명세의 '숫자 타일'은 이 원천의 건수를 담을 부품이 없어 목록만 둔다(A15 남은 문제).",
+  "$comment": "D11 목록. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 숫자 타일 '끊긴 장비 N'은 dashboard.disconnected_count(row_count, S10).",
   "id": "dashboard.disconnected_devices",
   "spec_ref": "D11",
   "title": "수신이 끊긴 장비",

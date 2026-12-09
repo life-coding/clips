@@ -113,6 +113,27 @@ class ContentPackBundleTest {
     }
 
     @Test
+    @DisplayName("A16: 비율 타일·선은 blocked_action·drop을 분자로 백분율, D10은 장비 유형마다 그 Monitor 화면으로 간다")
+    void ratioWidgetsAndDeviceTypeRoutes() {
+        JsonNode widgets = real().toJson(0).get("widgets");
+        for (String id : List.of("fw.block_ratio", "ips.block_ratio")) {
+            JsonNode col = widgets.get(id).path("viz").path("derive").path("columns").get(0);
+            assertEquals("blocked_action", col.path("numerator").path("where").path("const_ref").asText(), id);
+            assertEquals(100, col.path("scale").asInt(), id);
+            assertEquals("percent", widgets.get(id).path("viz").path("value").path("unit").asText(), id);
+        }
+        JsonNode drop = widgets.get("ddos.drop_ratio").path("viz").path("derive");
+        assertEquals("drop", drop.path("columns").get(0).path("numerator").path("where").path("equals").asText());
+        // M-DD5·DD7과 같은 합계 행 규칙을 쓴다 — 통과 vs 차단 위젯과 질의가 같다.
+        assertEquals(widgets.get("ddos.pass_vs_drop").path("source"), widgets.get("ddos.drop_ratio").path("source"));
+        assertEquals("row_count", widgets.get("dashboard.disconnected_count").path("viz").path("value").path("column").asText());
+        Map<String, String> routes = new TreeMap<>();
+        widgets.get("dashboard.device_type_activity").path("drilldown").path("routes").path("cases")
+                .forEach(c -> routes.put(c.path("equals").asText(), c.path("target").path("board").asText()));
+        assertEquals(Map.of("NGFW", "monitor.firewall", "IPS", "monitor.ips", "DDOS", "monitor.ddos"), routes);
+    }
+
+    @Test
     @DisplayName("pack_version은 키 순서·들여쓰기와 무관하고 내용이 바뀌면 바뀐다")
     void packVersionIsCanonical() {
         Pack a = Pack.read();

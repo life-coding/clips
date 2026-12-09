@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5 V1~V13).
+ * 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5 V1~V15).
  *
  * <p>spec/content/examples가 통과하는지 보고, 예제를 한 곳씩 고쳐 규칙마다 거절되는지 본다.
  * 모양(JSON Schema) 검사는 spec/verify의 Go 테스트가 한다.
@@ -414,5 +414,86 @@ class ContentPackTest {
         assertDoesNotThrow(ok::build);
         assertTrue(rejected(p -> ((ObjectNode) p.widget("dashboard.disconnected_count").get("viz"))
                 .set("row_filter", json("{\"column\":\"zone\",\"equals\":\"a\"}"))).contains("V5"));
+    }
+
+    // ------------------------------------------------------------------ 기준선·값별 드릴다운 (A16)
+
+    private static ObjectNode refLine(Pack p) {
+        return (ObjectNode) p.widget("fw.block_ratio_trend").get("viz").get("ref_lines").get(0);
+    }
+
+    @Test
+    @DisplayName("A16 V14: 기준선 칸은 원천 결과 칸, measure는 그리는 값, side는 mirror_area에만")
+    void refLines() {
+        String msg = rejected(p -> {
+            refLine(p).remove("value");
+            refLine(p).put("column", "threshold");
+        });
+        assertTrue(msg.contains("V14"), msg);
+        // 계산한 칸은 질의 결과가 아니다 — 기준선은 장비가 보낸 값을 그대로 그린다.
+        msg = rejected(p -> {
+            refLine(p).remove("value");
+            refLine(p).put("column", "block_ratio");
+        });
+        assertTrue(msg.contains("V14"), msg);
+        msg = rejected(p -> refLine(p).put("measure", "count"));
+        assertTrue(msg.contains("V14") && msg.contains("measure"), msg);
+        msg = rejected(p -> refLine(p).put("side", "up"));
+        assertTrue(msg.contains("V14") && msg.contains("mirror_area"), msg);
+        Pack ok = pack();
+        refLine(ok).remove("value");
+        refLine(ok).put("column", "count").put("measure", "block_ratio");
+        assertDoesNotThrow(ok::build);
+    }
+
+    private static ObjectNode routes(Pack p) {
+        return (ObjectNode) p.widget("dashboard.device_type_activity").get("drilldown").get("routes");
+    }
+
+    private static ObjectNode routeCase(Pack p, int i) {
+        return (ObjectNode) routes(p).get("cases").get(i);
+    }
+
+    @Test
+    @DisplayName("A16 V15: routes 칸·값 겹침·경우마다 V7·장비 유형 이름·대상 화면 device_types")
+    void drilldownRoutes() {
+        String msg = rejected(p -> routes(p).put("column", "zone"));
+        assertTrue(msg.contains("V5"), msg);
+        msg = rejected(p -> routeCase(p, 1).put("equals", "NGFW"));
+        assertTrue(msg.contains("V15") && msg.contains("겹친다"), msg);
+        msg = rejected(p -> {
+            routeCase(p, 1).remove("equals");
+            routeCase(p, 1).set("in", json("[\"IPS\", \"NGFW\"]"));
+        });
+        assertTrue(msg.contains("V15") && msg.contains("겹친다"), msg);
+        msg = rejected(p -> routeCase(p, 0).put("equals", "XTG"));
+        assertTrue(msg.contains("V15") && msg.contains("XTG"), msg);
+        msg = rejected(p -> routeCase(p, 0).put("equals", 1));
+        assertTrue(msg.contains("V15"), msg);
+        // IPS는 monitor.firewall(device_types [NGFW])에서 늘 빈 화면이다.
+        msg = rejected(p -> routeCase(p, 1).set("target", json("{\"board\":\"monitor.firewall\"}")));
+        assertTrue(msg.contains("V15") && msg.contains("device_types"), msg);
+        // 경우마다 V7: 없는 화면, 화면에 없는 인자, 검색이 아닌데 filter, 필수 인자 빠짐.
+        assertTrue(rejected(p -> routeCase(p, 0).set("target", json("{\"board\":\"analysis.nowhere\"}"))).contains("V7"));
+        assertTrue(rejected(p -> routeCase(p, 0).set("pass", json("[{\"column\":\"action\",\"to\":\"action\"}]")))
+                .contains("V7"));
+        assertTrue(rejected(p -> routeCase(p, 0).set("filter", json("[{\"const_ref\":\"blocked_action\"}]")))
+                .contains("V7"));
+        msg = rejected(p -> routeCase(p, 0).set("target", json("{\"board\":\"analysis.target\"}")));
+        assertTrue(msg.contains("필수 인자"), msg);
+        // 경우의 pass 칸도 그린 표에 있어야 한다.
+        assertTrue(rejected(p -> {
+            routeCase(p, 0).set("target", json("{\"screen\":\"search\"}"));
+            routeCase(p, 0).set("pass", json("[{\"column\":\"zone\",\"to\":\"zone\"}]"));
+        }).contains("V5"));
+        // 장비 유형이 아닌 칸이면 사전 검사를 하지 않는다. 검색 대상의 경우는 자기 pass·filter를 쓴다.
+        Pack ok = pack();
+        routes(ok).put("column", "action");
+        routeCase(ok, 0).put("equals", "deny").set("target", json("{\"screen\":\"search\"}"));
+        routeCase(ok, 0).set("filter", json("[{\"const_ref\":\"blocked_action\"}]"));
+        routeCase(ok, 1).remove("equals");
+        routeCase(ok, 1).set("in", json("[\"allow\", \"drop\"]"));
+        routeCase(ok, 1).set("target", json("{\"screen\":\"monitor.devices\"}"));
+        assertDoesNotThrow(ok::build);
     }
 }

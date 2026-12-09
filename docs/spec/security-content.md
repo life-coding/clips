@@ -437,6 +437,8 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 
 **2차 콘텐츠 상태 (2026-12-09, A15):** 콘텐츠에 있음 — M-DD7, M-DD8(존별 최고 속도만, 임계값선 없음), M-DD9, A-IPS1(새 화면 `analysis.ips_block_detect`, D2에서 연다), M-FW2(타일 3 — 차단 비율 없음), M-FW4·FW5·FW8, M-IPS2(타일 3 — 차단율 없음)·IPS4·IPS5·IPS7·IPS8(+ IPS 장비 자원), D6·D9·D10·D11. 이미 있던 것: A-T1(A13), A-DD1·D12(A14), G2·G4 매핑(A12). 빠진 부분(비율 타일, 임계값선, D11 숫자 타일, D10 화면별 드릴다운)과 이유는 [A15.md](../plan/tasks/A15.md).
 
+**2차 콘텐츠 상태 (2026-12-09, S10·A16):** 형식(S10)으로 닫고 콘텐츠(A16)에 더함 — M-FW2 차단 비율 타일(`fw.block_ratio`), M-IPS2 차단율 타일(`ips.block_ratio`), M-DD7 차단 비율 선(`ddos.drop_ratio`, 방향별), D11 숫자 타일(`dashboard.disconnected_count`), D10 장비 유형별 Monitor 화면 드릴다운(`routes`). 생성기 V14·V15 검사. 남은 것: 자원 위젯 CPU 80% 기준선(제품 기준 미확정), M-DD8 임계값선(`threshold_*` 단위 미정, A14b), 회선 용량선(CT-Q3), M-DD7 방어 기능별(`*_Status` 매핑) — [A16.md](../plan/tasks/A16.md).
+
 ### 6.3 작업 (작업 문서로 만든다)
 
 > 쉬운 요약: 계약(spec)을 먼저 정하고, 매핑·엔진·화면이 그 뒤를 따른다. 화살표는 "끝나야 시작".

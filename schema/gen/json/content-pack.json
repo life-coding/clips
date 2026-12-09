@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 7,
-  "pack_version": "sha256:e09e978c9f3884e24a3e955ef7bb2800248b75af7906b9f9f92741cc2f1e8f19",
+  "pack_version": "sha256:48376e80a6aec230391772b699578b9dfbdcaf82c75e63c1404ff271d9391d82",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -506,7 +506,7 @@
     },
     "dashboard.device_type_activity": {
       "version": "v0",
-      "$comment": "D10. 명세의 드릴다운은 '누른 장비 유형의 Monitor 화면'이지만 드릴다운 대상은 위젯마다 화면 하나다(spec/content/README.md §4.4) — 값에 따라 화면을 고르는 칸이 없어 Search(device_type·action)로 간다. A15 남은 문제.",
+      "$comment": "D10. 막대를 누르면 그 장비 유형의 Monitor 화면으로 간다(drilldown.routes, S10 README §4.14): NGFW → Firewall, IPS → IPS, DDOS → DDoS. IPS 화면도 NGFW를 받지만 NGFW는 Firewall로 보낸다. 대응 표는 콘텐츠에만 있다(ADR-0009). 맞는 화면이 없는 유형(SYSTEM·ATP·EPP·사용자 정의)은 기본 대상 Search(device_type·action)로.",
       "id": "dashboard.device_type_activity",
       "spec_ref": "D10",
       "title": "장비 유형별 활동",
@@ -550,12 +550,63 @@
             "column": "action",
             "to": "action"
           }
-        ]
+        ],
+        "routes": {
+          "column": "device_type",
+          "cases": [
+            {
+              "equals": "NGFW",
+              "target": {
+                "board": "monitor.firewall"
+              }
+            },
+            {
+              "equals": "IPS",
+              "target": {
+                "board": "monitor.ips"
+              }
+            },
+            {
+              "equals": "DDOS",
+              "target": {
+                "board": "monitor.ddos"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "dashboard.disconnected_count": {
+      "version": "v0",
+      "$comment": "D11 숫자 타일 '끊긴 장비 N'(S10 §4.13). 장비 상태 원천에서 받은 행 수(row_count)를 센다. 옆의 목록(dashboard.disconnected_devices, limit 20)과 state는 같지만 limit이 달라 요청은 따로 간다 — 목록은 20줄만 그리고 타일은 1000(API 상한)까지 센다. 1000을 넘으면(page.has_more) '1000+'. 기간·장비 고르개를 적용하지 않는다(README §4.2).",
+      "id": "dashboard.disconnected_count",
+      "spec_ref": "D11",
+      "title": "끊긴 장비",
+      "question": "로그가 안 오는 장비가 몇 대인가?",
+      "source": {
+        "kind": "device_status",
+        "state": "stale",
+        "limit": 1000
+      },
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "row_count",
+          "label": "대",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "target": {
+          "screen": "monitor.devices"
+        }
       }
     },
     "dashboard.disconnected_devices": {
       "version": "v0",
-      "$comment": "D11. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 명세의 '숫자 타일'은 이 원천의 건수를 담을 부품이 없어 목록만 둔다(A15 남은 문제).",
+      "$comment": "D11 목록. IR이 아니라 장비 수신 상태 API(device-registry.yaml). 기간·장비 고르개를 적용하지 않는다(README §4.2). 숫자 타일 '끊긴 장비 N'은 dashboard.disconnected_count(row_count, S10).",
       "id": "dashboard.disconnected_devices",
       "spec_ref": "D11",
       "title": "수신이 끊긴 장비",
@@ -1724,9 +1775,158 @@
         }
       }
     },
+    "ddos.drop_ratio": {
+      "version": "v0",
+      "$comment": "M-DD7 '차단 비율' 선(S10 §4.12). ddos.pass_vs_drop(통과 vs 차단)과 같은 질의 — bridgePort 합계 행(summary = true AND stat_ip_version = all, M-DD5와 같은 규칙), outcome in (tx, drop), group_by(stat_direction, outcome). 화면이 버킷·방향마다(per bucket_start, stat_direction) 'drop 합 ÷ (tx + drop) 합 × 100'을 계산한다. 바이트·패킷 비율을 전환으로 둔다. 원천 칸과 계산한 칸을 한 그림에 섞지 않으므로 누적 영역과 위젯을 나눴다(README §4.12). tx = 통과는 A15와 같은 추정(X-Q3). requires store.category.metrics.",
+      "id": "ddos.drop_ratio",
+      "spec_ref": "M-DD7",
+      "title": "차단 비율",
+      "question": "들어온 양 중 몇 %를 막고 있나? 방향별로?",
+      "scope": {
+        "category": "metrics",
+        "module": "bridgePort",
+        "device_type": "DDOS"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "summary",
+            "value": {
+              "type": "bool",
+              "value": true
+            }
+          },
+          {
+            "op": "eq",
+            "field": "stat_ip_version",
+            "value": {
+              "type": "string",
+              "value": "all"
+            }
+          },
+          {
+            "op": "in",
+            "field": "outcome",
+            "values": [
+              {
+                "type": "string",
+                "value": "tx"
+              },
+              {
+                "type": "string",
+                "value": "drop"
+              }
+            ]
+          }
+        ],
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1m",
+          "metrics": [
+            {
+              "op": "sum",
+              "field": "bytes"
+            },
+            {
+              "op": "sum",
+              "field": "pkts"
+            }
+          ],
+          "group_by": [
+            "stat_direction",
+            "outcome"
+          ],
+          "limit": 8
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "derive": {
+          "per": [
+            "bucket_start",
+            "stat_direction"
+          ],
+          "columns": [
+            {
+              "name": "drop_ratio_bytes",
+              "op": "ratio",
+              "numerator": {
+                "column": "sum_bytes",
+                "where": {
+                  "column": "outcome",
+                  "equals": "drop"
+                }
+              },
+              "denominator": {
+                "column": "sum_bytes"
+              },
+              "scale": 100
+            },
+            {
+              "name": "drop_ratio_pkts",
+              "op": "ratio",
+              "numerator": {
+                "column": "sum_pkts",
+                "where": {
+                  "column": "outcome",
+                  "equals": "drop"
+                }
+              },
+              "denominator": {
+                "column": "sum_pkts"
+              },
+              "scale": 100
+            }
+          ]
+        },
+        "measures": [
+          {
+            "column": "drop_ratio_bytes",
+            "label": "바이트",
+            "unit": "percent"
+          },
+          {
+            "column": "drop_ratio_pkts",
+            "label": "패킷",
+            "unit": "percent"
+          }
+        ],
+        "series": "stat_direction"
+      },
+      "refresh_s": 10,
+      "drilldown": {
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "stat_direction",
+            "to": "stat_direction"
+          }
+        ],
+        "filter": [
+          {
+            "op": "eq",
+            "field": "outcome",
+            "value": {
+              "type": "string",
+              "value": "drop"
+            }
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
     "ddos.pass_vs_drop": {
       "version": "v0",
-      "$comment": "M-DD7 통과 vs 차단. bridgePort 펼친 카운터(outcome rx·tx·drop)에서 tx(장비가 내보낸 양 = 통과로 읽는다 — X-Q3 추정, 어플라이언스 확인)와 drop(막은 양). 장비 전체 그래프라 M-DD5와 같은 합계 행 규칙: 모듈 bridgePort AND summary = true AND stat_ip_version = all(SC-Q10 lead 잠정 (a), S8 q14). 위 = 인바운드, 아래 = 아웃바운드, 색 = 결과. 명세의 '차단 비율' 선은 두 값의 비율이라 그리지 않는다(화면이 두 계열로 읽는다). Threshold-based_*_Status(어느 방어 기능이 막았나)는 매핑 전이다. requires store.category.metrics.",
+      "$comment": "M-DD7 통과 vs 차단. bridgePort 펼친 카운터(outcome rx·tx·drop)에서 tx(장비가 내보낸 양 = 통과로 읽는다 — X-Q3 추정, 어플라이언스 확인)와 drop(막은 양). 장비 전체 그래프라 M-DD5와 같은 합계 행 규칙: 모듈 bridgePort AND summary = true AND stat_ip_version = all(SC-Q10 lead 잠정 (a), S8 q14). 위 = 인바운드, 아래 = 아웃바운드, 색 = 결과. 명세의 '차단 비율' 선은 같은 질의로 계산하는 별도 위젯 ddos.drop_ratio(S10 — 원천 칸과 계산한 칸을 한 그림에 섞지 않는다). Threshold-based_*_Status(어느 방어 기능이 막았나)는 매핑 전이다. requires store.category.metrics.",
       "id": "ddos.pass_vs_drop",
       "spec_ref": "M-DD7",
       "title": "통과 vs 차단",
@@ -2220,7 +2420,7 @@
     },
     "fw.block_eps": {
       "version": "v0",
-      "$comment": "M-FW2 타일 4개 중 하나. 기간 전체의 초당 건수(값 ÷ 화면 기간 초, common Measure.rate). 네 번째 '차단 비율'은 두 질의의 비율이라 한 원천·한 값인 stat으로 적을 수 없어 뺐다(A15 남은 문제).",
+      "$comment": "M-FW2 타일 4개 중 하나. 기간 전체의 초당 건수(값 ÷ 화면 기간 초, common Measure.rate). 네 번째 '차단 비율'은 fw.block_ratio(derive, S10).",
       "id": "fw.block_eps",
       "spec_ref": "M-FW2",
       "title": "차단 EPS",
@@ -2249,6 +2449,70 @@
           "rate": {
             "multiplier": 1
           }
+        }
+      },
+      "drilldown": {
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ]
+      }
+    },
+    "fw.block_ratio": {
+      "version": "v0",
+      "$comment": "M-FW2 네 번째 타일(S10 §4.12). 조치별 건수(group_by action)를 한 번 받아 화면이 '막은 조치 건수 합 ÷ 전체 건수 합 × 100'을 계산한다 — 질의 하나, IR 변경 없음. 분자 조건은 D1·차단 EPS와 같은 상수 blocked_action(server가 {column, in}으로 푼다). 조치 사전 크기보다 넉넉한 limit 64라 분모가 잘리지 않는다. 이전 기간과의 차이는 %p.",
+      "id": "fw.block_ratio",
+      "spec_ref": "M-FW2",
+      "title": "차단 비율",
+      "question": "들어온 연결 중 몇 %를 막았나? 이전 기간보다 튀었나?",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 64
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "derive": {
+          "columns": [
+            {
+              "name": "block_ratio",
+              "op": "ratio",
+              "numerator": {
+                "column": "count",
+                "where": {
+                  "const_ref": "blocked_action"
+                }
+              },
+              "denominator": {
+                "column": "count"
+              },
+              "scale": 100
+            }
+          ]
+        },
+        "value": {
+          "column": "block_ratio",
+          "label": "차단 비율",
+          "unit": "percent"
         }
       },
       "drilldown": {
@@ -2629,9 +2893,81 @@
         ]
       }
     },
+    "ips.block_ratio": {
+      "version": "v0",
+      "$comment": "M-IPS2 네 번째 타일 '차단율'(S10 §4.12). 탐지 로그를 조치별로(group_by action) 한 번 받아 '막은 조치 건수 합 ÷ 전체 탐지 건수 합 × 100'. 막은 조치 정의는 D1과 같은 상수 blocked_action — 탐지만 하고 통과시킨 것(allow 등)이 분모에만 들어간다. limit 64는 조치 사전보다 넉넉하다. 이전 기간과의 차이는 %p.",
+      "id": "ips.block_ratio",
+      "spec_ref": "M-IPS2",
+      "title": "차단율",
+      "question": "탐지한 공격 중 몇 %를 막았나? 이전 기간보다 떨어졌나?",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 64
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "derive": {
+          "columns": [
+            {
+              "name": "block_ratio",
+              "op": "ratio",
+              "numerator": {
+                "column": "count",
+                "where": {
+                  "const_ref": "blocked_action"
+                }
+              },
+              "denominator": {
+                "column": "count"
+              },
+              "scale": 100
+            }
+          ]
+        },
+        "value": {
+          "column": "block_ratio",
+          "label": "차단율",
+          "unit": "percent"
+        }
+      },
+      "drilldown": {
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      }
+    },
     "ips.detect_eps": {
       "version": "v0",
-      "$comment": "M-IPS2 타일. 탐지 수 ÷ 화면 기간 초. 명세의 '차단율'은 두 질의의 비율이라 stat으로 적을 수 없어 뺐다(A15 남은 문제).",
+      "$comment": "M-IPS2 타일. 탐지 수 ÷ 화면 기간 초. 명세의 '차단율'은 ips.block_ratio(derive, S10).",
       "id": "ips.detect_eps",
       "spec_ref": "M-IPS2",
       "title": "탐지 EPS",
@@ -3650,11 +3986,18 @@
             "h": 4
           },
           {
-            "widget": "dashboard.disconnected_devices",
+            "widget": "dashboard.disconnected_count",
             "x": 8,
             "y": 11,
             "w": 4,
-            "h": 4
+            "h": 1
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 12,
+            "w": 4,
+            "h": 3
           }
         ]
       }
@@ -3740,7 +4083,14 @@
             "widget": "ddos.pass_vs_drop",
             "x": 0,
             "y": 21,
-            "w": 12,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ddos.drop_ratio",
+            "x": 8,
+            "y": 21,
+            "w": 4,
             "h": 4
           },
           {
@@ -3791,21 +4141,28 @@
             "widget": "fw.allow_eps",
             "x": 0,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "fw.block_eps",
-            "x": 4,
+            "x": 3,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "fw.distinct_sources",
-            "x": 8,
+            "x": 6,
             "y": 0,
-            "w": 4,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_ratio",
+            "x": 9,
+            "y": 0,
+            "w": 3,
             "h": 2
           },
           {
@@ -3886,21 +4243,28 @@
             "widget": "ips.detect_eps",
             "x": 0,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "ips.high_severity_count",
-            "x": 4,
+            "x": 3,
             "y": 0,
-            "w": 4,
+            "w": 3,
             "h": 2
           },
           {
             "widget": "ips.distinct_attackers",
-            "x": 8,
+            "x": 6,
             "y": 0,
-            "w": 4,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "ips.block_ratio",
+            "x": 9,
+            "y": 0,
+            "w": 3,
             "h": 2
           },
           {
