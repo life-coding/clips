@@ -78,6 +78,11 @@ var StringDicts = map[string]StringDict{
 		"INBOUND":  "inbound",
 		"OUTBOUND": "outbound",
 	}},
+	"dpx_zone_type": {Name: "dpx_zone_type", TargetField: "stat_ip_version", CaseInsensitive: false, Values: map[string]string{
+		"0": "all",
+		"1": "ipv4",
+		"2": "ipv6",
+	}},
 	"summary_flag": {Name: "summary_flag", TargetField: "summary", CaseInsensitive: false, Values: map[string]string{
 		"0": "false",
 		"1": "true",

@@ -169,6 +169,13 @@
       "value": true
     },
     {
+      "field_id": 7013,
+      "name": "stat_ip_version",
+      "layer": "category:metrics",
+      "type": "string",
+      "value": "all"
+    },
+    {
       "field_id": 110000,
       "name": "version",
       "layer": "device",
@@ -712,13 +719,6 @@
       "name": "out_drop_total_pkts",
       "layer": "device",
       "type": "int64",
-      "value": 0
-    },
-    {
-      "field_id": 110084,
-      "name": "zone_type",
-      "layer": "device",
-      "type": "int32",
       "value": 0
     },
     {

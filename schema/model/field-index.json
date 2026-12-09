@@ -6292,6 +6292,18 @@
       "collation": "ci"
     },
     {
+      "name": "stat_ip_version",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)",
+      "collation": "ci"
+    },
+    {
       "name": "stat_zone",
       "kind": "category",
       "types": [
@@ -7560,15 +7572,12 @@
       "name": "zone_type",
       "kind": "device",
       "types": [
-        "string",
-        "int32"
+        "string"
       ],
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End",
-        "bridgePort",
-        "physicalPort"
+        "Attack_End"
       ],
       "description": "Zone 유형 — Total Zone (0), IPv4 Total/개별 Zone (1), IPv6 Total/개별 Zone (2)",
       "collation": "ci"

@@ -274,7 +274,8 @@ public final class Mappings {
                     new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(9), List.of(110096), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(110095), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(7008, "interval_ms", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(11), List.of(110098), 0L, "", "", TimeFormat.NONE, ""),
-                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(85), List.of(110172), 0L, "", "summary_flag", TimeFormat.NONE, "")
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(85), List.of(110172), 0L, "", "summary_flag", TimeFormat.NONE, ""),
+                    new Mapping(7013, "stat_ip_version", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(84), List.of(110171), 0L, "", "dpx_zone_type", TimeFormat.NONE, "")
             )),
             Map.entry(Modules.MODULE_PHYSICALPORT, List.of(
                     new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(111035, 111036), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
@@ -285,7 +286,8 @@ public final class Mappings {
                     new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(9), List.of(111038), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(111037), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(7008, "interval_ms", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(12), List.of(111041), 0L, "", "", TimeFormat.NONE, ""),
-                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(24), List.of(111053), 0L, "", "summary_flag", TimeFormat.NONE, "")
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(24), List.of(111053), 0L, "", "summary_flag", TimeFormat.NONE, ""),
+                    new Mapping(7013, "stat_ip_version", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(23), List.of(111052), 0L, "", "dpx_zone_type", TimeFormat.NONE, "")
             )),
             Map.entry(Modules.MODULE_DPXSTATUS, List.of(
                     new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(112044, 112045), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),

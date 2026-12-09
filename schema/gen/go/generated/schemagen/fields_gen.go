@@ -152,6 +152,7 @@ const (
 	FieldMetricsCpuUsageMax    FieldID = 7010 // double
 	FieldMetricsMemoryUsageMax FieldID = 7011 // double
 	FieldMetricsDiskUsageMax   FieldID = 7012 // double
+	FieldMetricsStatIPVersion  FieldID = 7013 // string
 )
 
 // FieldMeta는 필드 하나의 뜻이다. 질의 계층이 이름과 타입을 확인하는 데 쓴다.
@@ -264,6 +265,7 @@ var ModelFields = []FieldMeta{
 	{ID: 7010, Name: "cpu_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.cpu_usage_max", InHeader: false, Normalize: ""},
 	{ID: 7011, Name: "memory_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.memory_usage_max", InHeader: false, Normalize: ""},
 	{ID: 7012, Name: "disk_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.disk_usage_max", InHeader: false, Normalize: ""},
+	{ID: 7013, Name: "stat_ip_version", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_ip_version", InHeader: false, Normalize: ""},
 }
 
 // fieldByName은 이름·별칭 → 필드다. 장비 고유 필드는 모듈별 칸 표(ModuleColumns)에 있다.
@@ -361,6 +363,7 @@ var fieldByName = map[string]FieldID{
 	"cpu_usage_max":                 7010,
 	"memory_usage_max":              7011,
 	"disk_usage_max":                7012,
+	"stat_ip_version":               7013,
 	"source_ip_address":             11,
 	"sip":                           11,
 	"source_port":                   12,

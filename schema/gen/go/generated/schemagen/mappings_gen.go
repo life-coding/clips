@@ -244,6 +244,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7005, TargetName: "stat_zone", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{8}, RawFieldIDs: []FieldID{110095}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7008, TargetName: "interval_ms", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{11}, RawFieldIDs: []FieldID{110098}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{85}, RawFieldIDs: []FieldID{110172}, ConstInt: 0, ConstString: "", Dict: "summary_flag", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7013, TargetName: "stat_ip_version", TargetType: TypeString, InHeader: false, Transform: TransformDict, From: []int{84}, RawFieldIDs: []FieldID{110171}, ConstInt: 0, ConstString: "", Dict: "dpx_zone_type", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModulePhysicalPort: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{6, 7}, RawFieldIDs: []FieldID{111035, 111036}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatYYYYMMDDHHMMSS, TZ: "UTC"},
@@ -255,6 +256,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7005, TargetName: "stat_zone", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{8}, RawFieldIDs: []FieldID{111037}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7008, TargetName: "interval_ms", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{12}, RawFieldIDs: []FieldID{111041}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{24}, RawFieldIDs: []FieldID{111053}, ConstInt: 0, ConstString: "", Dict: "summary_flag", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7013, TargetName: "stat_ip_version", TargetType: TypeString, InHeader: false, Transform: TransformDict, From: []int{23}, RawFieldIDs: []FieldID{111052}, ConstInt: 0, ConstString: "", Dict: "dpx_zone_type", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleDpxStatus: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{6, 7}, RawFieldIDs: []FieldID{112044, 112045}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatYYYYMMDDHHMMSS, TZ: "UTC"},

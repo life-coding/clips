@@ -737,7 +737,7 @@ public final class Parsers {
                     new Column("out_drop_icmp6_pkts", 110081, 110168, FieldIds.FieldType.INT64, false, "", "out_drop_icmp6_pkts", "n/a", ""),
                     new Column("out_drop_etc_pkts", 110082, 110169, FieldIds.FieldType.INT64, false, "", "out_drop_etc_pkts", "n/a", ""),
                     new Column("out_drop_total_pkts", 110083, 110170, FieldIds.FieldType.INT64, false, "", "out_drop_total_pkts", "n/a", ""),
-                    new Column("zone_type", 110084, 110171, FieldIds.FieldType.INT32, false, "", "zone_type", "n/a", ""),
+                    new Column("zone_type", 110084, 110171, FieldIds.FieldType.INT32, true, "", "zone_type", "n/a", ""),
                     new Column("summary_type", 110085, 110172, FieldIds.FieldType.INT32, true, "", "summary_type", "n/a", ""),
                     new Column("hostname", 110086, 110173, FieldIds.FieldType.STRING, false, "", "hostname", "ci", "")
             )),
@@ -765,7 +765,7 @@ public final class Parsers {
                     new Column("tx_drop_pkts", 111020, 111049, FieldIds.FieldType.INT64, false, "", "tx_drop_pkts", "n/a", ""),
                     new Column("tx_error_pkts", 111021, 111050, FieldIds.FieldType.INT64, false, "", "tx_error_pkts", "n/a", ""),
                     new Column("tx_jumbo_pkts", 111022, 111051, FieldIds.FieldType.INT64, false, "", "tx_jumbo_pkts", "n/a", ""),
-                    new Column("zone_type", 111023, 111052, FieldIds.FieldType.STRING, false, "", "zone_type", "ci", ""),
+                    new Column("zone_type", 111023, 111052, FieldIds.FieldType.STRING, true, "", "zone_type", "ci", ""),
                     new Column("summary_type", 111024, 111053, FieldIds.FieldType.STRING, true, "", "summary_type", "ci", ""),
                     new Column("hostname", 111025, 111054, FieldIds.FieldType.STRING, false, "", "hostname", "ci", ""),
                     new Column("speed", 111026, 111055, FieldIds.FieldType.INT64, false, "", "speed", "n/a", ""),

@@ -22,10 +22,10 @@
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 653개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 654개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 3개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
-| `dictionaries/*.json` | 코드값 사전 9개(A11: `summary.json` — 값이 bool인 첫 사전, `stat-direction.json`) + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
+| `dictionaries/*.json` | 코드값 사전 10개(A11: `summary.json` — 값이 bool인 첫 사전, `stat-direction.json`, `stat-ip-version.json`) + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
 | `ocsf/1.10.0/` | OCSF 1.10.0 사전 스냅샷(`snapshot.json`) + 원본 `LICENSE`·`NOTICE`(Apache-2.0) (A6, §12) | **아니다 — `ocsfSnapshot` 도구로 만든 입력** |
 | `ocsf/extension/` | 자체 OCSF 확장(이름 임시, uid 내부 전용) — OCSF 확장 형식 (A6, §12) | 예 |
 | `dictionaries/display.json` | 표시용 사전 목록 — API로 내줄 사전과 원천 모양 (A3, §10) | 예 |
@@ -184,7 +184,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 **한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
 
-- 대장은 `model/field-ids.json`(생성물, 2,170개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+- 대장은 `model/field-ids.json`(생성물, 2,171개). 콘텐츠에서 사라진 키는 `retired`로 남겨
   번호를 묶어 둔다.
 - 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
   `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
@@ -391,7 +391,7 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 ### H (질의) · J (web)
 
 - `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(399개)다. `kind`로 가른다:
-  `common` 29, `category` 64, `alias` 106(손으로 쓴 65 + OCSF 경로 자동 별칭 41, §12), `device` 454.
+  `common` 29, `category` 65, `alias` 106(손으로 쓴 65 + OCSF 경로 자동 별칭 41, §12), `device` 454.
   (`device` 454는 **이름** 수다. 모듈마다 세면 1,038칸이고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
@@ -755,8 +755,8 @@ OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
 
 | 모듈 (logId) | 펼치기 | 레코드/줄 | `summary` |
 |---|---|---|---|
-| `bridgePort` (3014) | `stat_direction` × `outcome`(rx·tx·drop) × `proto`(6·17·1·58·-1) | 30 | `summary_type` → `summary_flag` |
-| `physicalPort` (3013) | `outcome`(rx·tx) | 2 | `summary_type` → `summary_flag` |
+| `bridgePort` (3014) | `stat_direction` × `outcome`(rx·tx·drop) × `proto`(6·17·1·58·-1) | 30 | `summary_type` → `summary_flag`, + `stat_ip_version` |
+| `physicalPort` (3013) | `outcome`(rx·tx) | 2 | `summary_type` → `summary_flag`, + `stat_ip_version` |
 | `stat_interface` (2503) | `outcome`(rx·tx) × `proto`(6·17·1·-1) | 8 | 없음 → false |
 | `stat_allow_deny_traffic` (2506) | `outcome`(allow·drop) | 2 | 없음 → false |
 | `Aips_Interface` | `outcome`(rx·detect·drop·allow·tx) | 5 | 없음 → false |
@@ -789,6 +789,19 @@ E8은 펼치기가 없는 metrics 모듈에도 건다(expand.md §3.4 "metrics �
 아직 `expand`를 모르기 때문이고, 펼치기를 모르는 엔진이 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 하는 효과도 있다.
 D5는 mapcompile에 `expand`(읽기·E1~E8·상한)를 넣으면서 생성기 `ModuleMapping.consumedColumns()`에 `expandColumns()`를 합쳐
 두 쪽을 함께 바꾼다. 그때 펼치기 모듈의 `expected.json`(펼치기 전 결과)은 `expanded.json`으로 대체된다.
+
+### 합계 행 규칙 — `summary` + `stat_ip_version` (lead 결정 2026-12-09)
+
+`bridgePort`·`physicalPort`의 `summary_type` = 1은 Total Zone·IPv4 Total·IPv6 Total **셋 모두**다. 그래서 `zone_type`을
+`stat_ip_version`(0 → `all`, 1 → `ipv4`, 2 → `ipv6`, 사전 `dpx_zone_type`)으로 함께 담는다.
+
+| 위젯 | 필터 | 왜 겹치지 않나 |
+|---|---|---|
+| 장비 전체 (M-DD5) | `summary = true` AND `stat_ip_version = all` | 전체 존 합계 행은 하나(`zone_type` 0은 Total Zone뿐) |
+| 존별 (M-DD6) | `summary = false` | 개별 존은 IP 버전 하나에 속한다(`zone_type` 1 또는 2) — IPv4 존과 IPv6 존을 더해도 같은 양을 두 번 세지 않는다 |
+| (IPv4·IPv6 합계) | `summary = true` AND `stat_ip_version = ipv4·ipv6` | 위 두 위젯 어디에도 섞이지 않는다 |
+
+합계 칸이 없는 모듈은 모두 `summary = false`이고 `stat_ip_version`을 담지 않는다.
 
 ### bool 사전과 `summary`
 

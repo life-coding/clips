@@ -595,6 +595,12 @@
       "type": "double"
     },
     {
+      "field_id": 7013,
+      "key": "metrics.stat_ip_version",
+      "layer": "category:metrics",
+      "type": "string"
+    },
+    {
       "field_id": 100000,
       "key": "traffic_allow.timestamp",
       "layer": "device:traffic_allow",

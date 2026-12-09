@@ -106,6 +106,13 @@
           "value": true
         },
         {
+          "field_id": 7013,
+          "name": "stat_ip_version",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "all"
+        },
+        {
           "field_id": 111000,
           "name": "version",
           "layer": "device",
@@ -195,13 +202,6 @@
           "layer": "device",
           "type": "int64",
           "value": 3000
-        },
-        {
-          "field_id": 111023,
-          "name": "zone_type",
-          "layer": "device",
-          "type": "string",
-          "value": "0"
         },
         {
           "field_id": 111025,
@@ -333,6 +333,13 @@
           "layer": "category:metrics",
           "type": "bool",
           "value": true
+        },
+        {
+          "field_id": 7013,
+          "name": "stat_ip_version",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "all"
         }
       ]
     }
