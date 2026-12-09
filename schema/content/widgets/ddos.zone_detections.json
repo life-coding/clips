@@ -1,0 +1,54 @@
+{
+  "version": "v0",
+  "$comment": "M-DD4의 탐지 쪽. DDoS 장비의 탐지 로그(threat)는 존을 threat_zone에 담는다 — ddos.zone과 뜻이 같지만 이름 공간이 하나라 카테고리마다 이름이 다르다(A12 결정 1). 공격 쪽(ddos.zone)은 ddos.attacks_by_zone을 같은 화면에 함께 둔다. 위젯 하나 = 원천 하나라 두 카테고리를 한 막대에 합치지 않는다. threat 롤업에 threat_zone 차원이 생기기 전(F11)에는 원본을 센다. 주의: dpxIps zone_name 예시값이 규칙 이름처럼 보인다(security-content.md G4) — 어플라이언스 확인.",
+  "id": "ddos.zone_detections",
+  "spec_ref": "M-DD4",
+  "title": "존별 탐지·차단",
+  "question": "어느 존에서 탐지가 많고 그중 얼마를 막았나?",
+  "scope": {
+    "category": "threat",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "threat_zone",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "bar",
+    "category": "threat_zone",
+    "value": {
+      "column": "count",
+      "label": "탐지",
+      "unit": "count"
+    },
+    "series": "action"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "threat_zone",
+        "to": "threat_zone"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

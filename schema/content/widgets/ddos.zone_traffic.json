@@ -1,18 +1,37 @@
 {
   "version": "v0",
-  "$comment": "자리표시(M-DD6). M-DD5와 같은 이유로 requires store.category.metrics. 최종 모양은 group_by(zone, direction) 존별 거울 차트 — metrics 카테고리에 zone·direction이 생기면(A11) 바꾼다. 지금은 있는 필드 interface_name(bridgePort nif_name 자리)으로 적었다.",
+  "$comment": "M-DD6. 존 × 방향 카운터(metrics). 존별 행만 쓴다(summary = false, SC-Q10 lead 잠정 (a)) — 'Total Zone' 같은 합계 행이 존 하나로 보이지 않게. 받은 양(outcome = rx). 명세의 존별 작은 거울 차트 묶음(small multiples)은 형식에 부품이 없어 거울 차트 하나에 존을 색으로 둔다(J14가 series별로 나눠 그릴 수 있다). 카운터 저장 전에는 requires로 자리표시.",
   "id": "ddos.zone_traffic",
   "spec_ref": "M-DD6",
   "title": "존별 트래픽",
   "question": "어느 존으로 얼마나 들어오고 나가나?",
   "scope": {
-    "category": "metrics"
+    "category": "metrics",
+    "device_type": "DDOS"
   },
   "requires": [
     "store.category.metrics"
   ],
   "source": {
     "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": false
+        }
+      },
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "rx"
+        }
+      }
+    ],
     "aggregation": {
       "kind": "time_series",
       "interval": "1m",
@@ -20,18 +39,23 @@
         {
           "op": "sum",
           "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
         }
       ],
       "group_by": [
-        "interface_name"
+        "stat_zone",
+        "stat_direction"
       ],
-      "limit": 16
+      "limit": 32
     },
     "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
-    "kind": "line",
+    "kind": "mirror_area",
     "measures": [
       {
         "column": "sum_bytes",
@@ -40,9 +64,22 @@
         "rate": {
           "multiplier": 8
         }
+      },
+      {
+        "column": "sum_pkts",
+        "label": "pps",
+        "unit": "pps",
+        "rate": {
+          "multiplier": 1
+        }
       }
     ],
-    "series": "interface_name"
+    "series": "stat_zone",
+    "split": {
+      "column": "stat_direction",
+      "up": "inbound",
+      "down": "outbound"
+    }
   },
   "drilldown": {
     "target": {
@@ -50,8 +87,12 @@
     },
     "pass": [
       {
-        "column": "interface_name",
-        "to": "interface_name"
+        "column": "stat_zone",
+        "to": "stat_zone"
+      },
+      {
+        "column": "stat_direction",
+        "to": "stat_direction"
       }
     ],
     "time": "clicked_bucket"
