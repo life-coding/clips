@@ -1,0 +1,38 @@
+{
+  "$comment": "D10(S10 예제). 막대를 누르면 그 장비 유형의 Monitor 화면으로 간다(routes, README §4.14). 대응 표는 콘텐츠에만 있다(ADR-0009). 맞는 화면이 없는 유형(사용자 정의 등)은 기본 대상(Search, device_type·action)으로.",
+  "version": "v0",
+  "id": "dashboard.device_type_activity",
+  "spec_ref": "D10",
+  "title": "장비 유형별 활동",
+  "question": "어느 장비군이 바쁜가? 무엇을 했나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": ["device_type", "action"],
+      "metrics": [{ "op": "count" }],
+      "limit": 64
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "bar",
+    "category": "device_type",
+    "value": { "column": "count", "unit": "count" },
+    "series": "action"
+  },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "pass": [
+      { "column": "device_type", "to": "device_type" },
+      { "column": "action", "to": "action" }
+    ],
+    "routes": {
+      "column": "device_type",
+      "cases": [
+        { "equals": "NGFW", "target": { "board": "monitor.firewall" } },
+        { "equals": "IPS", "target": { "board": "monitor.ips" } }
+      ]
+    }
+  }
+}
