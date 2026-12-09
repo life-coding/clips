@@ -130,7 +130,10 @@
           "description": "device-registry.yaml `DeviceReceiveState`. 생략하면 전부.",
           "enum": ["receiving", "stale", "never", "unknown"]
         },
-        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+        "limit": {
+          "description": "목록(`list`)은 1~100을 권한다. 숫자 타일(`stat` + `row_count`, S10)은 건수를 세므로 API 상한 1000까지 둔다 — 응답 `page.has_more`면 화면은 \"N+\"로 적는다(README §4.13).",
+          "type": "integer", "minimum": 1, "maximum": 1000
+        }
       }
     },
 
@@ -158,7 +161,7 @@
     },
 
     "Measures": {
-      "description": "첫 값이 기본이고 나머지는 화면의 전환 단추로 고른다(bps ↔ pps).",
+      "description": "첫 값이 기본이고 나머지는 화면의 전환 단추로 고른다(bps ↔ pps). 상한 4는 S10에서 유지했다(README §4.15) — 더 그릴 값이 있으면 위젯을 하나 더 둔다.",
       "type": "array",
       "minItems": 1,
       "maxItems": 4,
@@ -172,11 +175,19 @@
       "required": ["kind", "value"],
       "properties": {
         "kind": { "const": "stat" },
-        "value": { "$ref": "common.schema.json#/$defs/Measure" },
+        "value": {
+          "description": "`column`은 원천 결과 칸, `derive`가 있으면 계산한 칸(README §4.12), 장비 상태 원천이면 `row_count`(받은 행 수, README §4.13).",
+          "$ref": "common.schema.json#/$defs/Measure"
+        },
         "tone": {
-          "description": "`warn_when_nonzero`: 0이 아니면 경고색(D3 고위험).",
+          "description": "`warn_when_nonzero`: 0이 아니면 경고색(D3 고위험, D11 끊긴 장비 수).",
           "enum": ["neutral", "warn_when_nonzero"],
           "default": "neutral"
+        },
+        "derive": { "$ref": "#/$defs/Derive" },
+        "row_filter": {
+          "description": "장비 상태 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13). 뜻은 `RowFilter`와 같다.",
+          "$ref": "#/$defs/RowFilter"
         }
       }
     },
@@ -190,9 +201,11 @@
         "kind": { "const": "line" },
         "measures": { "$ref": "#/$defs/Measures" },
         "series": {
-          "description": "계열을 가르는 칸(`time_series.group_by`의 필드). 없으면 계열 하나.",
+          "description": "계열을 가르는 칸(`time_series.group_by`의 필드). 없으면 계열 하나. `derive`가 있으면 `derive.per`에 있어야 한다.",
           "$ref": "common.schema.json#/$defs/Column"
-        }
+        },
+        "derive": { "$ref": "#/$defs/Derive" },
+        "ref_lines": { "$ref": "#/$defs/RefLines" }
       }
     },
 
@@ -227,7 +240,8 @@
             "up": { "type": "string", "minLength": 1, "maxLength": 64 },
             "down": { "type": "string", "minLength": 1, "maxLength": 64 }
           }
-        }
+        },
+        "ref_lines": { "$ref": "#/$defs/RefLines" }
       }
     },
 
@@ -368,26 +382,7 @@
       "required": ["target"],
       "properties": {
         "target": { "$ref": "#/$defs/DrilldownTarget" },
-        "pass": {
-          "type": "array",
-          "minItems": 1,
-          "maxItems": 4,
-          "items": {
-            "type": "object",
-            "additionalProperties": false,
-            "required": ["column", "to"],
-            "properties": {
-              "column": { "$ref": "common.schema.json#/$defs/Column" },
-              "to": {
-                "description": "대상이 콘텐츠 화면이면 그 화면의 `params[].name`, 검색이면 필드 이름(`eq` 조건이 된다).",
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 128,
-                "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
-              }
-            }
-          }
-        },
+        "pass": { "$ref": "#/$defs/DrilldownPass" },
         "filter": {
           "description": "대상이 `search`일 때만. 늘 함께 들고 갈 조건(D1 → `action in …`).",
           "$ref": "common.schema.json#/$defs/ContentFilter"
@@ -396,8 +391,168 @@
           "description": "`board`: 지금 화면의 기간을 들고 간다. `clicked_bucket`: 누른 시계열 버킷 하나(`bucket_start` ~ + `interval`)로 좁힌다.",
           "enum": ["board", "clicked_bucket"],
           "default": "board"
+        },
+        "routes": { "$ref": "#/$defs/DrilldownRoutes" }
+      }
+    },
+
+    "DrilldownPass": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["column", "to"],
+        "properties": {
+          "column": { "$ref": "common.schema.json#/$defs/Column" },
+          "to": {
+            "description": "대상이 콘텐츠 화면이면 그 화면의 `params[].name`, 검색이면 필드 이름(`eq` 조건이 된다).",
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 128,
+            "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+          }
         }
       }
+    },
+
+    "DrilldownRoutes": {
+      "title": "값별 대상 (S10)",
+      "description": "누른 행의 `column` 값으로 대상을 고른다(D10: 장비 유형 → 그 유형의 Monitor 화면). 위에서부터 첫 번째로 맞는 `cases[]`의 대상으로 가고, 맞는 것이 없으면 드릴다운의 `target`·`pass`·`filter`(기본 대상)로 간다. 값과 화면의 대응은 **콘텐츠에만** 있다(ADR-0009). `column`이 `device_type`이면 값은 장비 유형 **이름**이고 server가 펼칠 때 코드로 푼다. README §4.14.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column", "cases"],
+      "properties": {
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "cases": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "items": { "$ref": "#/$defs/DrilldownCase" }
+        }
+      }
+    },
+
+    "DrilldownCase": {
+      "description": "값 하나(`equals`) 또는 여럿(`in`)과 그때의 대상. `pass`·`filter`는 기본 대상의 것을 물려받지 **않는다**(대상마다 인자 이름이 다르다). `time`은 드릴다운의 값을 쓴다. 비교 규칙은 `RowFilter`와 같다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target"],
+      "properties": {
+        "equals": { "type": ["string", "number"] },
+        "in": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "type": ["string", "number"] }
+        },
+        "target": { "$ref": "#/$defs/DrilldownTarget" },
+        "pass": { "$ref": "#/$defs/DrilldownPass" },
+        "filter": {
+          "description": "대상이 `search`일 때만(V7).",
+          "$ref": "common.schema.json#/$defs/ContentFilter"
+        }
+      },
+      "oneOf": [
+        { "required": ["equals"] },
+        { "required": ["in"] }
+      ]
+    },
+
+    "Derive": {
+      "title": "받은 행으로 계산한 칸 (S10)",
+      "description": "화면이 원천에서 받은 행으로 새 칸을 계산한다(M-FW2 차단 비율, M-IPS2 차단율, M-DD7 차단 비율 선). **질의는 바꾸지 않는다.** 행을 `per` 칸 값으로 묶고, 묶음마다 `columns[]`를 계산해 행 하나를 만든다. `derive`가 있으면 그리는 법의 칸(`value`·`measures`·`series`)과 드릴다운 `pass`는 이 계산 결과(`per` 칸 + 계산한 칸)를 가리킨다. README §4.12.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns"],
+      "properties": {
+        "per": {
+          "description": "묶는 칸. 생략하면 시계열 원천은 `[\"bucket_start\"]`, 그 밖에는 `[]`(행 전체가 묶음 하나). 시계열이면 `bucket_start`를 넣어야 한다(V13).",
+          "type": "array",
+          "minItems": 0,
+          "maxItems": 3,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Column" }
+        },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/DerivedColumn" }
+        }
+      }
+    },
+
+    "DerivedColumn": {
+      "title": "계산한 칸 하나",
+      "description": "`ratio`: 묶음 안에서 (`numerator.where`에 맞는 행의 `numerator.column` 합) ÷ (`denominator.where`에 맞는 행의 `denominator.column` 합) × `scale`. 분모 합이 0이거나 맞는 행이 없으면 `null`(타일은 \"–\", 선은 끊김) — 0이나 무한대로 그리지 않는다. 분자에 맞는 행이 없으면 분자는 0이다. 값이 `null`·수가 아닌 칸은 합에서 뺀다. 백분율은 `scale: 100` + `unit: percent`. README §4.12.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "op", "numerator", "denominator"],
+      "properties": {
+        "name": {
+          "description": "계산한 칸 이름. 원천 결과 칸·`per`와 겹치지 않는다(V13).",
+          "$ref": "common.schema.json#/$defs/Column"
+        },
+        "op": {
+          "description": "지금은 `ratio` 하나. 같은 버전에서 값을 **추가**할 수 있다(README §8).",
+          "enum": ["ratio"]
+        },
+        "numerator": { "$ref": "#/$defs/DeriveTerm" },
+        "denominator": { "$ref": "#/$defs/DeriveTerm" },
+        "scale": {
+          "description": "결과에 곱하는 수. 백분율은 100.",
+          "type": "number",
+          "exclusiveMinimum": 0,
+          "maximum": 1000000,
+          "default": 1
+        }
+      }
+    },
+
+    "DeriveTerm": {
+      "description": "합할 칸(`column`, 원천 결과의 수 칸)과 합에 넣을 행(`where`, 생략하면 묶음의 모든 행). `where`가 상수 참조면 그 상수는 `eq`·`in` 노드 하나여야 하고 그 필드가 원천 결과 칸이어야 한다 — server가 펼칠 때 `{column, in}`으로 바꿔 준다(V13, README §4.12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "where": {
+          "oneOf": [
+            { "$ref": "#/$defs/RowFilter" },
+            { "$ref": "common.schema.json#/$defs/ConstRef" }
+          ]
+        }
+      }
+    },
+
+    "RefLines": {
+      "title": "기준선 (S10)",
+      "description": "시계열 위에 겹쳐 그리는 가로선(M-DD8 임계값, 자원 80%). README §4.14.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/RefLine" }
+    },
+
+    "RefLine": {
+      "description": "`value`: 고정 값 — 그리는 값과 같은 단위(`rate`·`scale`을 거친 뒤의 단위, 백분율은 0~100). `column`: 같은 질의의 결과 칸 — 버킷마다 그 칸의 **가장 큰 값**(계열을 가리지 않는다)을 계단선으로, 값이 없는 버킷은 끊는다. `rate`를 적용하지 않는다. `measure`가 있으면 그 값(`measures[].column`)을 고를 때만 보인다. `side`는 `mirror_area`에만 — 생략하면 위·아래 둘 다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "value": { "type": "number" },
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "measure": { "$ref": "common.schema.json#/$defs/Column" },
+        "side": { "enum": ["up", "down"] }
+      },
+      "oneOf": [
+        { "required": ["value"] },
+        { "required": ["column"] }
+      ]
     },
 
     "DrilldownTarget": {

@@ -22,7 +22,7 @@ import java.util.stream.Stream;
  * 콘텐츠 팩(위젯·화면·상수, {@code schema/content/})의 **뜻** 검사 (작업 S6).
  *
  * <p>모양(JSON Schema, IR 포함)은 {@code spec/verify}의 Go 테스트가 본다. 여기서는 스키마 레지스트리를
- * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V12: 파일 이름 = id, 범위의 이름이 사전에 있다,
+ * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V13: 파일 이름 = id, 범위의 이름이 사전에 있다,
  * 쓰는 필드가 그 범위에서 쓸 수 있는 이름이다, 그리는 법·드릴다운이 가리키는 결과 칸이 있다,
  * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다 등.
  *
@@ -56,6 +56,9 @@ public final class ContentPack {
             "device_id", "name", "device_type_code", "state", "eps", "last_received_at", "last_received_date");
 
     private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area");
+
+    /** 장비 상태 원천을 숫자 타일로 그릴 때의 칸 = 받은 행 수(spec/content/README.md §4.13, S10). */
+    static final String ROW_COUNT = "row_count";
 
     /** 상수 파일 트리. 없으면 null. */
     private final JsonNode constants;
@@ -261,10 +264,12 @@ public final class ContentPack {
             };
             checkRequires(widget.get("requires"), where);
             JsonNode viz = Content.requireNode(widget, "viz", where);
-            checkViz(viz, source, kind, columns, where + " / viz");
+            // 그리는 법·드릴다운이 가리키는 칸은 화면이 계산한 뒤의 표다(S10: derive, row_count).
+            List<String> drawn = drawnColumns(viz, source, kind, columns, where + " / viz");
+            checkViz(viz, source, kind, drawn, where + " / viz");
             JsonNode drill = widget.get("drilldown");
             if (drill != null && !drill.isNull()) {
-                checkDrilldown(drill, source, kind, columns, allowed, boards, where + " / drilldown");
+                checkDrilldown(drill, source, kind, drawn, allowed, boards, where + " / drilldown");
             }
         }
 
@@ -568,6 +573,110 @@ public final class ContentPack {
             }
         }
 
+        /**
+         * 그리는 법이 보는 표의 칸(spec/content/README.md §4.12·§4.13, S10).
+         *
+         * <p>장비 상태 원천의 숫자 타일은 받은 행 수({@value #ROW_COUNT})를 그린다. {@code derive}가 있으면 화면이 행을
+         * {@code per}로 묶어 계산한 표({@code per} + 계산한 칸)를 그린다 — 그래서 V5는 원천 결과가 아니라 이 표로 본다(V13).
+         */
+        List<String> drawnColumns(JsonNode viz, JsonNode source, String sourceKind, List<String> columns, String where) {
+            String kind = viz.path("kind").asText();
+            if ("device_status".equals(sourceKind) && "stat".equals(kind)) {
+                if (!ROW_COUNT.equals(viz.path("value").path("column").asText())) {
+                    throw new IllegalStateException(where + ": 장비 상태 원천의 stat은 value.column = " + ROW_COUNT
+                            + "(받은 행 수)다(README §4.13, V10)");
+                }
+                List<String> out = new ArrayList<>(columns);
+                out.add(ROW_COUNT);
+                return out;
+            }
+            if (viz.has("row_filter") && "stat".equals(kind)) {
+                throw new IllegalStateException(where + ": stat의 row_filter는 장비 상태 원천에만 쓴다(README §4.13, V10)");
+            }
+            JsonNode derive = viz.get("derive");
+            if (derive == null || derive.isNull()) {
+                return columns;
+            }
+            String dWhere = where + " / derive";
+            String aggKind = source.path("aggregation").path("kind").asText();
+            if (!"stats".equals(sourceKind) || "top_n".equals(aggKind)) {
+                // top_n은 상위 N개만 돌려주므로 분모(전체)가 틀린다.
+                throw new IllegalStateException(dWhere + ": derive는 top_n이 아닌 stats 원천에만 쓴다(V13)");
+            }
+            boolean timeSeries = "time_series".equals(aggKind);
+            List<String> per = new ArrayList<>();
+            if (derive.has("per")) {
+                derive.get("per").forEach(c -> per.add(c.asText()));
+            } else if (timeSeries) {
+                per.add("bucket_start");
+            }
+            for (String c : per) {
+                column(c, columns, dWhere + " / per");
+            }
+            if (timeSeries && !per.contains("bucket_start")) {
+                throw new IllegalStateException(dWhere + " / per: 시계열 원천이면 bucket_start를 넣는다(V13)");
+            }
+            List<String> out = new ArrayList<>(per);
+            int i = 0;
+            for (JsonNode d : derive.path("columns")) {
+                String cWhere = dWhere + " / columns[" + i++ + "]";
+                String name = Content.requireText(d, "name", cWhere);
+                if (columns.contains(name) || out.contains(name)) {
+                    throw new IllegalStateException(cWhere + ": 계산한 칸 '" + name + "'이 원천 결과 칸·per·다른 계산한 칸과 겹친다(V13)");
+                }
+                for (String term : List.of("numerator", "denominator")) {
+                    checkDeriveTerm(d.path(term), columns, per, cWhere + " / " + term);
+                }
+                out.add(name);
+            }
+            for (JsonNode m : viz.path("measures")) {
+                if (m.has("rate") && !per.contains(m.path("column").asText())) {
+                    throw new IllegalStateException(where + ": 계산한 칸에는 rate를 쓰지 않는다(비율은 초당 값이 아니다, V13)");
+                }
+            }
+            if (viz.path("value").has("rate")) {
+                throw new IllegalStateException(where + ": 계산한 칸에는 rate를 쓰지 않는다(V13)");
+            }
+            return out;
+        }
+
+        /** V13: 합할 칸과 행 조건. 상수 조건은 결과 칸 하나의 {@code eq}·{@code in}이어야 server가 {@code {column, in}}으로 풀 수 있다. */
+        void checkDeriveTerm(JsonNode term, List<String> columns, List<String> per, String where) {
+            column(Content.requireText(term, "column", where), columns, where + " / column");
+            JsonNode cond = term.get("where");
+            if (cond == null || cond.isNull()) {
+                return;
+            }
+            String condColumn;
+            if (cond.has("const_ref")) {
+                JsonNode node = constant(cond.get("const_ref").asText(), where + " / where");
+                String op = node.path("op").asText();
+                if (!"eq".equals(op) && !"in".equals(op)) {
+                    throw new IllegalStateException(where + " / where: 상수 '" + cond.get("const_ref").asText()
+                            + "'은 eq·in 노드 하나가 아니다 — 행 조건으로 풀 수 없다(V13)");
+                }
+                List<JsonNode> literals = new ArrayList<>();
+                if (node.has("value")) {
+                    literals.add(node.get("value"));
+                }
+                node.path("values").forEach(literals::add);
+                for (JsonNode l : literals) {
+                    String type = l.path("type").asText();
+                    if (!Set.of("string", "int64", "double", "ip", "country").contains(type)) {
+                        throw new IllegalStateException(where + " / where: 상수의 리터럴 타입 " + type
+                                + "은 행 조건 값(문자열·수)이 될 수 없다(V13)");
+                    }
+                }
+                condColumn = node.path("field").asText();
+            } else {
+                condColumn = Content.requireText(cond, "column", where + " / where");
+            }
+            column(condColumn, columns, where + " / where");
+            if (per.contains(condColumn)) {
+                throw new IllegalStateException(where + " / where: '" + condColumn + "'은 per에 있어 묶음마다 값이 하나다 — 비율이 늘 0 또는 1이 된다(V13)");
+            }
+        }
+
         /** V5·V10: 그리는 법이 가리키는 칸이 있고, 시간 축 부품은 시계열 원천과만 쓴다. */
         void checkViz(JsonNode viz, JsonNode source, String sourceKind, List<String> columns, String where) {
             String kind = Content.requireText(viz, "kind", where);
@@ -577,8 +686,10 @@ public final class ContentPack {
                 throw new IllegalStateException(where + ": '" + kind + "'은 "
                         + (timeSeries ? "시계열 원천에 쓸 수 없다" : "time_series 원천에만 쓴다") + "(V10)");
             }
-            if (!"stats".equals(sourceKind) && !"list".equals(kind)) {
-                throw new IllegalStateException(where + ": " + sourceKind + " 원천은 list로만 그린다(V10)");
+            boolean statusTile = "device_status".equals(sourceKind) && "stat".equals(kind);
+            if (!"stats".equals(sourceKind) && !"list".equals(kind) && !statusTile) {
+                throw new IllegalStateException(where + ": " + sourceKind + " 원천은 list로만 그린다"
+                        + ("device_status".equals(sourceKind) ? "(숫자 타일은 stat + row_count)" : "") + "(V10)");
             }
             if ("previous_period".equals(source.path("compare").asText()) && !"stat".equals(kind)) {
                 throw new IllegalStateException(where + ": compare는 stat에만 쓴다(V10)");

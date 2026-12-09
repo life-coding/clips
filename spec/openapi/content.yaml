@@ -22,7 +22,8 @@ info:
     | 펼치기 | 원천(콘텐츠 파일) | 응답 |
     |---|---|---|
     | 이름 → 코드 | 장비 유형 `NGFW`, 모듈 키 | `device_type` 코드, `module_id` 코드 |
-    | 상수 | `{"const_ref": "high_severity"}` | IR 필터 노드 |
+    | 상수 | `{"const_ref": "high_severity"}` | IR 필터 노드. 그리는 법 `derive`의 `where`에 있으면 `{column, in}`(S10) |
+    | 값별 대상 | 드릴다운 `routes`(`column: device_type`이면 값 = 장비 유형 이름) | 값 = `device_type` 코드, 각 대상의 `filter`는 IR 노드(S10) |
     | 조건 합치기 | 화면 `device_types`·`filter` + 위젯 `scope`·`source.filter` | `source.request.filter` 하나(`and`) |
     | 사용 가능 여부 | 화면 `device_types`, 위젯 `requires`·질의 모양 | `enabled`, `availability` |
 
@@ -546,6 +547,9 @@ components:
           description: |
             콘텐츠의 `viz`를 **그대로** 준다. 모양은 `spec/content/widget.schema.json#/$defs/Viz`가 정한다
             (두 곳에 적지 않는다 — data-query.yaml의 IR 자리와 같은 방식).
+            하나만 바꾼다(S10): `derive.columns[].numerator.where`·`denominator.where`의 상수 참조는 그 상수(`eq`·`in` 노드 하나)를
+            `{"column": <필드>, "in": [<리터럴 값>…]}`로 풀어 준다 — 화면은 상수 파일을 모른다. 계산·기준선·`row_count`의 뜻은
+            spec/content/README.md §4.12~§4.14.
           type: object
           x-json-schema: ../content/widget.schema.json#/$defs/Viz
         drilldown:
@@ -696,6 +700,68 @@ components:
         time:
           type: string
           enum: [board, clicked_bucket]
+        routes:
+          description: |
+            값별 대상(S10, spec/content/README.md §4.14). 누른 행의 `column` 값이 처음 맞는 `cases[]`의 대상으로 가고,
+            맞는 것이 없으면 위의 `target`·`pass`·`filter`(기본 대상)로 간다. `column`이 `device_type`이면 `in`의 값은
+            장비 유형 **코드**(server가 이름을 푼 것)다. 콘텐츠에 값별 대상이 없거나 S10 이전 server면 빠진다 — 화면은 기본 대상만 쓴다.
+          type: object
+          additionalProperties: false
+          required: [column, cases]
+          properties:
+            column:
+              type: string
+              maxLength: 128
+            cases:
+              type: array
+              maxItems: 16
+              items:
+                type: object
+                additionalProperties: false
+                required: [in, target, pass, filter]
+                properties:
+                  in:
+                    description: 맞는 값들(콘텐츠의 `equals`는 한 개짜리 `in`으로 준다). 비교 규칙은 `row_filter`와 같다.
+                    type: array
+                    minItems: 1
+                    maxItems: 32
+                    items:
+                      type: [string, number]
+                  target:
+                    oneOf:
+                      - type: object
+                        additionalProperties: false
+                        required: [board]
+                        properties:
+                          board:
+                            $ref: '#/components/schemas/ContentId'
+                      - type: object
+                        additionalProperties: false
+                        required: [screen]
+                        properties:
+                          screen:
+                            type: string
+                            enum: [search, log_detail, monitor.devices]
+                  pass:
+                    type: array
+                    maxItems: 4
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required: [column, to]
+                      properties:
+                        column:
+                          type: string
+                          maxLength: 128
+                        to:
+                          type: string
+                          maxLength: 128
+                  filter:
+                    description: 대상이 `search`일 때 상수까지 풀어 `and`로 합친 IR 필터 노드. 없으면 `null`.
+                    oneOf:
+                      - type: object
+                        x-json-schema: ../ir/filter.schema.json
+                      - type: 'null'
 
   parameters:
     IfNoneMatch:

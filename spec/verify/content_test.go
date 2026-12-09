@@ -4,7 +4,7 @@ package verify
 //
 // 여기서는 **모양**만 본다: 예제와 schema/content/의 실제 콘텐츠 파일이 JSON Schema(IR 포함)를
 // 통과하는가. 필드 이름·결과 칸·드릴다운 대상이 실제로 있는지(뜻 검사)는 스키마 레지스트리를
-// 아는 생성기(schema/generator ContentPack)가 본다 — README §5의 V1~V12.
+// 아는 생성기(schema/generator ContentPack)가 본다 — README §5의 V1~V15(V14·V15는 A 후속).
 
 import (
 	"encoding/json"

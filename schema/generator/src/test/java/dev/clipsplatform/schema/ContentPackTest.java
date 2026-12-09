@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5 V1~V12).
+ * 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5 V1~V13).
  *
  * <p>spec/content/examples가 통과하는지 보고, 예제를 한 곳씩 고쳐 규칙마다 거절되는지 본다.
  * 모양(JSON Schema) 검사는 spec/verify의 Go 테스트가 한다.
@@ -87,7 +87,7 @@ class ContentPackTest {
     @DisplayName("spec/content/examples가 뜻 검사를 통과한다")
     void examplesAreValid() {
         ContentPack pack = assertDoesNotThrow(() -> ContentPack.load(examples(), TestSchema.registry(), index()));
-        assertEquals(10, pack.widgetCount());
+        assertEquals(14, pack.widgetCount());
         assertEquals(4, pack.boardCount());
     }
 
@@ -355,5 +355,64 @@ class ContentPackTest {
         ok.board("analysis.target").set("filter",
                 json("[{\"op\":\"eq\",\"field\":\"device_id\",\"value\":{\"type\":\"int64\",\"value\":7}}]"));
         assertDoesNotThrow(ok::build);
+    }
+
+    // ------------------------------------------------------------------ 계산한 칸·장비 상태 타일 (S10)
+
+    private static ObjectNode ratioTerm(Pack p, String widget, String term) {
+        return (ObjectNode) p.widget(widget).get("viz").get("derive").get("columns").get(0).get(term);
+    }
+
+    @Test
+    @DisplayName("S10 V13: derive가 가리키는 칸·상수, 계산한 칸 이름, per, rate")
+    void derive() {
+        // 그리는 법은 계산한 표(per + 계산한 칸)를 본다 — 원천 칸 action은 stat에서 보이지 않는다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio").get("viz").get("value"))
+                .put("column", "action")).contains("V5"));
+        assertTrue(rejected(p -> ratioTerm(p, "fw.block_ratio", "numerator").put("column", "sum_bytes")).contains("V5"));
+        assertTrue(rejected(p -> ratioTerm(p, "fw.block_ratio", "numerator")
+                .set("where", json("{\"column\":\"severity\",\"equals\":4}"))).contains("V5"));
+        assertTrue(rejected(p -> ratioTerm(p, "fw.block_ratio", "numerator")
+                .set("where", json("{\"const_ref\":\"no_such\"}"))).contains("V4"));
+        // 상수의 필드가 결과 칸이 아니다(high_severity = severity).
+        assertTrue(rejected(p -> ratioTerm(p, "fw.block_ratio", "numerator")
+                .set("where", json("{\"const_ref\":\"high_severity\"}"))).contains("severity"));
+        // 계산한 칸 이름이 원천 칸과 겹친다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio").get("viz").get("derive").get("columns").get(0))
+                .put("name", "count")).contains("V13"));
+        // 시계열인데 per에 bucket_start가 없다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio_trend").get("viz").get("derive"))
+                .putArray("per").add("action")).contains("bucket_start"));
+        // 조건 칸을 per에 두면 비율이 늘 0 또는 1이다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio_trend").get("viz").get("derive"))
+                .putArray("per").add("bucket_start").add("action")).contains("V13"));
+        // 비율에 rate를 쓰지 않는다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio_trend").get("viz").get("measures").get(0))
+                .putObject("rate").put("multiplier", 1)).contains("rate"));
+        // top_n은 분모가 틀린다.
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("fw.block_ratio").get("source")).set("aggregation",
+                json("{\"kind\":\"top_n\",\"field\":\"action\",\"limit\":10}"))).contains("top_n"));
+        // 조건 없는 칸 비율, 행 조건, 계열을 per에 둔 선은 된다.
+        Pack ok = pack();
+        ratioTerm(ok, "fw.block_ratio", "numerator").set("where", json("{\"column\":\"action\",\"in\":[\"deny\"]}"));
+        ObjectNode trend = (ObjectNode) ok.widget("fw.block_ratio_trend").get("viz");
+        ((ObjectNode) trend.get("derive")).set("per", json("[\"bucket_start\"]"));
+        assertDoesNotThrow(ok::build);
+    }
+
+    @Test
+    @DisplayName("S10 V10: 장비 상태 원천의 숫자 타일은 row_count, stat의 row_filter는 장비 상태 원천에만")
+    void deviceStatusTile() {
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("dashboard.disconnected_count").get("viz").get("value"))
+                .put("column", "eps")).contains("row_count"));
+        assertTrue(rejected(p -> p.widget("dashboard.blocked_count").set("viz",
+                json("{\"kind\":\"stat\",\"value\":{\"column\":\"count\"},\"row_filter\":{\"column\":\"count\",\"equals\":1}}")))
+                .contains("V10"));
+        Pack ok = pack();
+        ((ObjectNode) ok.widget("dashboard.disconnected_count").get("viz"))
+                .set("row_filter", json("{\"column\":\"state\",\"in\":[\"stale\",\"never\"]}"));
+        assertDoesNotThrow(ok::build);
+        assertTrue(rejected(p -> ((ObjectNode) p.widget("dashboard.disconnected_count").get("viz"))
+                .set("row_filter", json("{\"column\":\"zone\",\"equals\":\"a\"}"))).contains("V5"));
     }
 }

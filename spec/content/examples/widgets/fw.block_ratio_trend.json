@@ -1,0 +1,42 @@
+{
+  "$comment": "S10 예제: 시계열에서 버킷마다 차단 비율(derive.per 기본 = bucket_start)과 고정 기준선. M-DD7 '차단 비율' 선도 같은 모양이다(group_by outcome, 분자 where outcome = drop).",
+  "version": "v0",
+  "id": "fw.block_ratio_trend",
+  "spec_ref": "M-FW1",
+  "title": "차단 비율 추이",
+  "question": "차단 비율이 평소보다 튀었나?",
+  "scope": { "category": "traffic" },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [{ "op": "count" }],
+      "group_by": ["action"],
+      "limit": 64
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "derive": {
+      "columns": [
+        {
+          "name": "block_ratio",
+          "op": "ratio",
+          "numerator": { "column": "count", "where": { "const_ref": "blocked_action" } },
+          "denominator": { "column": "count" },
+          "scale": 100
+        }
+      ]
+    },
+    "measures": [{ "column": "block_ratio", "label": "차단 비율", "unit": "percent" }],
+    "ref_lines": [{ "label": "경보 기준", "value": 30 }]
+  },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "filter": [{ "const_ref": "blocked_action" }],
+    "time": "clicked_bucket"
+  }
+}

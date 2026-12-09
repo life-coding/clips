@@ -1,0 +1,16 @@
+{
+  "$comment": "D11 숫자 타일(S10 예제). 장비 상태 원천에서 받은 행 수(row_count)를 센다(README §4.13). 목록 위젯(dashboard.disconnected_devices)과 같은 state를 쓰지만 limit이 달라 요청은 따로 간다. 1000을 넘으면 '1000+'.",
+  "version": "v0",
+  "id": "dashboard.disconnected_count",
+  "spec_ref": "D11",
+  "title": "끊긴 장비",
+  "question": "로그가 안 오는 장비가 몇 대인가?",
+  "source": { "kind": "device_status", "state": "stale", "limit": 1000 },
+  "viz": {
+    "kind": "stat",
+    "value": { "column": "row_count", "label": "대", "unit": "count" },
+    "tone": "warn_when_nonzero"
+  },
+  "refresh_s": 10,
+  "drilldown": { "target": { "screen": "monitor.devices" } }
+}

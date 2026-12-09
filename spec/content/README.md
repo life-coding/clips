@@ -1,6 +1,6 @@
 # spec/content — 콘텐츠 팩 형식 v0
 
-> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09).
+> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09). 계산한 칸 `derive`(§4.12)·장비 상태 숫자 타일 `row_count`(§4.13)·기준선 `ref_lines`·값별 드릴다운 `routes`(§4.14) (S10, 2026-12-09).
 > 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
 > 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
 
@@ -13,7 +13,7 @@
 | 자리 | 무엇 | 누가 |
 |---|---|---|
 | `spec/content/*.schema.json` | 형식(JSON Schema 2020-12). 흐름 사이 계약이라 `spec/`에 둔다(AGENTS.md §5.4) | spec(S6) |
-| `spec/content/examples/` | 형식을 보이는 예제 한 벌(상수 1, 위젯 10, 화면 4). Go·Java 테스트가 예제를 검사한다 | spec |
+| `spec/content/examples/` | 형식을 보이는 예제 한 벌(상수 1, 위젯 14, 화면 4). Go·Java 테스트가 예제를 검사한다 | spec |
 | `schema/content/constants.json`, `widgets/<id>.json`, `boards/<id>.json` | **실제 콘텐츠**(SC-D1 a) | A13 |
 | `schema/gen/json/content-pack.json` | 묶음 생성물(§7) | A13이 생성기에 더한다 |
 
@@ -46,9 +46,9 @@
 | `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
 | `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
 | `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
-| `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` + 칸 묶기 | `line`, `series: action` |
+| `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` + 칸 묶기. 화면 계산 `derive`(§4.12), 기준선 `ref_lines`(§4.14) | `line`, `series: action` |
 | `refresh_s` | | 0(누를 때만) 또는 5~3600. 없으면 화면 값 | |
-| `drilldown` | | 대상(`board` 또는 내장 `screen`) + 넘길 값(`pass`) + 조건 + 기간 | `search`, `pass action→action` |
+| `drilldown` | | 대상(`board` 또는 내장 `screen`) + 넘길 값(`pass`) + 조건 + 기간 + 값별 대상(`routes`, §4.14) | `search`, `pass action→action` |
 
 원천별 칸:
 
@@ -56,7 +56,7 @@
 |---|---|---|
 | `stats` | `from`, `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare` | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
 | `search` | `from`, `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
-| `device_status` | `state`, `limit` 1~100 | device-registry.yaml `DeviceReceiveStatus` 속성 |
+| `device_status` | `state`, `limit` 1~1000(목록은 100 이하 권장) | device-registry.yaml `DeviceReceiveStatus` 속성. 숫자 타일이면 + `row_count`(§4.13) |
 
 ### 3.2 화면 (`boards/<id>.json`)
 
@@ -180,9 +180,9 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 
 | `kind` | 칸 | 메모 |
 |---|---|---|
-| `stat` | `value`, `tone` | `warn_when_nonzero` = D3 경고색 |
-| `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
-| `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = stat_direction`(카운터의 방향 필드, spec/journal/expand.md), 위 `inbound`, 아래 `outbound`, `series = proto` |
+| `stat` | `value`, `tone`, `derive`, `row_filter` | `warn_when_nonzero` = D3 경고색. `derive`로 비율 타일(§4.12), 장비 상태 원천이면 `value.column = row_count`(§4.13) |
+| `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series`. `line`만: `derive`, `ref_lines` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
+| `mirror_area` | + `split{column, up, down}`, `ref_lines`(`side`) | M-DD5: `split.column = stat_direction`(카운터의 방향 필드, spec/journal/expand.md), 위 `inbound`, 아래 `outbound`, `series = proto` |
 | `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1(S8 뒤): `from: attacks` + `group_by(zone, attack_id, attack_state)` + `min(attack_started_at)`→`started_at`, `max(attack_last_seen)`→`last_seen`; `open_when: {column: attack_state, equals: "open"}`(IR 예제 q17). S8 전 모양(원본 `min`·`max(event_time)` + `open_when phases = 1`)은 시작·계속 로그가 함께 온 진행 중 공격을 끝난 것으로 그린다 |
 | `top_table`·`list` | `columns[]`(`bar`, `unit`), `row_filter{column, equals 또는 in}` | `list`: `highlight_new`, `hide_when_empty`(D12 띠 — 거른 뒤 행 수로), `tone`. `row_filter`: 화면이 받은 행 중 그 칸 값이 맞는 행만 그린다(CT-Q1 (b), §4.9) |
 | `matrix` | `x`, `y`, `value` | M-FW6 |
@@ -263,6 +263,121 @@ server는 펼칠 때 `from`을 IR 루트 `source`로 옮긴다.
 S8 뒤 바꿀 위젯(A 후속): M-DD1 간트(`from: attacks`, q17 모양), M-DD2 진행 중 표(`row_filter` 지우고 원천 조건), D4 "진행 중 N"(`stat` + `count` + 원천 조건,
 q16 — `row_filter`로 못 하던 것), D12 띠(`list` + `from: attacks` 검색 + `hide_when_empty`, q18), A-DD3 공격 이력, A-DD1 머리 카드.
 
+### 4.12 계산한 칸 (`derive`, S10)
+
+> 쉬운 요약: "차단 비율" 타일은 질의를 하나 더 만들지 않는다. 조치별 건수(`group_by action`)를 한 번 받아 화면이
+> "막은 조치의 건수 합 ÷ 전체 건수 합"을 계산한다. 어떤 행이 "막은 조치"인지는 D1과 같은 상수(`blocked_action`)로 적는다.
+
+`stat`·`line`의 선택 칸. **질의는 바꾸지 않는다** — 화면이 받은 행으로 새 칸을 만든다.
+
+| 규칙 | 내용 |
+|---|---|
+| 묶기 | 받은 행을 `per` 칸 값으로 묶는다. 생략하면 시계열 원천은 `["bucket_start"]`(버킷마다), 그 밖에는 `[]`(전체가 묶음 하나 → 행 하나). `per`의 값이 `null`인 행은 `null`끼리 한 묶음 |
+| `ratio` | 묶음마다 `Σ(numerator.where에 맞는 행의 numerator.column) ÷ Σ(denominator.where에 맞는 행의 denominator.column) × scale`. `where`를 생략하면 묶음의 모든 행 |
+| 0으로 나누기 | 분모 합이 0이거나 분모에 맞는 행이 없으면 값은 `null` — 타일은 "–", 선은 그 버킷에서 끊는다. **0이나 무한대로 그리지 않는다** |
+| 빈 분자 | 분자에 맞는 행이 없으면 분자는 0(분모가 있으면 0%) |
+| 빈 칸 | 칸 값이 `null`이거나 수가 아니면 합에서 뺀다 |
+| 범위 | 결과를 자르지 않는다(100% 초과도 그대로 — 카운터 구간 어긋남 같은 데이터 문제를 숨기지 않는다) |
+| 그린 뒤 | `derive`가 있으면 그리는 법(`value`·`measures`·`series`)·드릴다운 `pass`는 **계산한 표**(`per` 칸 + 계산한 칸)를 가리킨다. 원천 칸과 계산한 칸을 한 그림에 섞지 않는다 — 섞어야 하면 위젯을 둘로 둔다(M-DD7 누적 영역 + 차단 비율 선) |
+| 행 조건 `where` | `{column, equals 또는 in}`(비교는 `row_filter`와 같다, §4.9) 또는 `{"const_ref": …}`. 상수는 결과 칸 하나에 대한 `eq`·`in` 노드여야 하고 server가 펼칠 때 `{"column": <필드>, "in": [<값>…]}`로 바꿔 준다(content.yaml `Widget.viz`). 화면은 상수 파일을 모른다 |
+| 단위 | 백분율은 `scale: 100` + `unit: percent`(0~100, 자원 % 위젯과 같은 눈금). 화면은 소수 한 자리까지 적는다(`12.3%`). `rate`는 쓰지 않는다(비율은 초당 값이 아니다, V13) |
+| 비교 | `compare: previous_period`면 두 기간에 각각 계산한다. `unit: percent`의 변화량은 **%p**(차이)로 적고, %의 %는 적지 않는다. 어느 한쪽이 `null`이면 "비교 불가" |
+| 잘림 주의 | 원천 `limit`·`time_series.limit`에 잘린 행은 분모에서 빠진다. 묶음 안의 값 종류(조치·결과 사전 크기)보다 `limit`을 넉넉히 둔다. `top_n` 원천에는 쓸 수 없다(V13) |
+
+예 (M-FW2 차단 비율 — 예제 [fw.block_ratio.json](examples/widgets/fw.block_ratio.json)):
+
+```json
+"source": { "kind": "stats", "aggregation": { "kind": "group_by", "fields": ["action"], "metrics": [{ "op": "count" }], "limit": 64 } },
+"viz": {
+  "kind": "stat",
+  "derive": { "columns": [{
+    "name": "block_ratio", "op": "ratio",
+    "numerator": { "column": "count", "where": { "const_ref": "blocked_action" } },
+    "denominator": { "column": "count" },
+    "scale": 100 }] },
+  "value": { "column": "block_ratio", "unit": "percent" }
+}
+```
+
+| 위젯 | 원천 | `derive` |
+|---|---|---|
+| M-FW2 차단 비율 | traffic `group_by(action)` `count` | 분자 `where const_ref blocked_action` |
+| M-IPS2 차단율 | threat `group_by(action)` `count` | 같음 |
+| M-DD7 차단 비율 선 | metrics·bridgePort `time_series group_by(stat_direction, outcome)` `sum(bytes)`, `outcome in (tx, drop)` | `per: [bucket_start, stat_direction]`, 분자 `where {column: outcome, equals: drop}`, `series: stat_direction` |
+
+**고른 이유 — 화면 계산(a) vs IR 계산 지표(b).**
+
+| 후보 | 판단 |
+|---|---|
+| (b) IR 지표에 조건(`count` + `filter` — SQL `countIf`)과 계산 지표 | 버렸다(지금은). 엔진 셋(기준 구현·ClickHouse·Lucene)과 롤업 재작성을 모두 고쳐야 하고, 질의 하나가 내는 값은 (a)와 같다 |
+| **(a) 화면이 받은 행으로 계산 (고름)** | 세 위젯 모두 "조치·결과별 행을 한 번 받아 나눈다"로 닫힌다. 엔진·IR·롤업 변경 없음. 행 수가 사전 크기(수십)라 화면 비용도 작다 |
+
+조건별 행이 너무 많아 (a)로 받을 수 없는 비율(예: 수천 개 값 가운데 일부)이 생기면 (b)를 IR에 **추가**한다 — 이 칸은 그대로 둔다.
+
+### 4.13 장비 상태 숫자 타일 (`row_count`, S10)
+
+D11 "끊긴 장비 N"은 장비 상태 원천(`GET /api/v1/devices/status`)을 `stat`으로 그린다.
+
+| 규칙 | 내용 |
+|---|---|
+| 값 | `value.column = "row_count"` = 받은 행 수. 장비 상태 원천에서만 있는 칸이다(V10) |
+| 조건 | 원천 `state`(server가 거른다) + 선택 `viz.row_filter`(화면이 받은 행에서 거른 뒤 센다 — 예: `state in [stale, never]`) |
+| 잘림 | 원천 `limit`은 1~1000(API 상한). 응답 `page.has_more`가 참이면 정확한 수가 아니므로 "N+"로 적는다. 다음 페이지는 읽지 않는다 |
+| 같이 쓰기 | 목록(D11 list)과 타일이 같은 `state`·`limit`이면 요청을 한 번만 보낸다(§4.7) |
+| 그 밖 | `compare`·`derive`·`rate`는 쓰지 않는다(V10). `tone: warn_when_nonzero`로 0이 아니면 경고색 |
+
+### 4.14 기준선(`ref_lines`)과 값별 드릴다운(`routes`) (S10)
+
+**기준선** — `line`·`mirror_area`의 선택 칸(1~4개). 시계열 위에 가로선을 겹쳐 그린다.
+
+| 모양 | 뜻 |
+|---|---|
+| `{"label": "CPU 경보", "value": 80}` | 고정 값. 그리는 값과 같은 단위(`rate`·`scale`을 거친 뒤, 백분율은 0~100). 자원 위젯의 80% 같은 **제품 기준**에 쓴다 |
+| `{"label": "임계값", "column": "threshold"}` | 같은 질의의 결과 칸. 버킷마다 그 칸의 **가장 큰 값**(계열을 가리지 않는다)을 계단선으로, 값이 없는 버킷은 끊는다. `rate`는 적용하지 않는다 — 장비가 보낸 임계값은 이미 그 단위다. M-DD8처럼 **장비가 로그에 담아 보내는 기준**에 쓴다(지표 `max(threshold_*)`을 같은 `time_series`에 더한다) |
+| `measure` | 그 값(`measures[].column`)을 고를 때만 보인다(bps 기준선은 pps로 바꾸면 숨긴다). 생략하면 늘 |
+| `side` | `mirror_area`에만. `up`·`down` 한쪽에만 그린다. 생략하면 위·아래 둘 다(거울) |
+
+다른 질의의 값(회선 용량 = `physicalPort.speed` 등)을 기준선으로 쓰는 일은 정하지 않았다(§9 CT-Q3) — 질의 둘을 한 위젯에 두면
+펼치기·동시 질의·사용 가능 여부가 모두 커진다. 그 값이 매핑되고 요구가 확정되면 기준선 모양에 `source`를 **추가**한다.
+
+**값별 드릴다운** — `drilldown.routes`. 누른 행의 `column` 값으로 대상을 고른다(D10: 장비 유형 → 그 유형의 Monitor 화면).
+
+```json
+"drilldown": {
+  "target": { "screen": "search" },
+  "pass": [{ "column": "device_type", "to": "device_type" }, { "column": "action", "to": "action" }],
+  "routes": {
+    "column": "device_type",
+    "cases": [
+      { "equals": "NGFW", "target": { "board": "monitor.firewall" } },
+      { "equals": "IPS",  "target": { "board": "monitor.ips" } },
+      { "equals": "DDOS", "target": { "board": "monitor.ddos" } }
+    ]
+  }
+}
+```
+
+| 규칙 | 내용 |
+|---|---|
+| 고르기 | `cases[]`를 위에서부터 보고 처음 맞는 대상으로 간다. 맞는 것이 없으면 드릴다운의 `target`·`pass`·`filter`(기본 대상) — 그래서 기본 대상은 늘 필수다 |
+| 값 | `equals` 하나 또는 `in` 여럿. 비교는 `row_filter`와 같다(§4.9). `column`이 `device_type`이면 **장비 유형 이름**을 적고 server가 펼칠 때 코드로 바꾼다(화면 `device_types`와 같은 규칙). 사용자 정의 유형(1000+)은 이름이 없으므로 기본 대상으로 간다 |
+| 넘길 값 | 경우마다 자기 `pass`·`filter`를 적는다. 기본 대상의 것을 물려받지 않는다 — 대상마다 인자 이름이 다르다. `time`은 드릴다운의 값 하나 |
+| 장비 중립 | 값 → 화면 대응은 콘텐츠 파일에만 있다. 화면(J)은 `routes`를 해석할 뿐 장비 유형을 모른다(ADR-0009) |
+| 펼친 모양 | content.yaml `WidgetDrilldown.routes`: 경우마다 `in`(코드로 푼 값), `target`, `pass`, `filter`(IR 노드 또는 `null`). 없으면 기본 대상만 |
+
+### 4.15 그릴 값 상한 (`measures` 4개) — 유지 (S10)
+
+A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5번째)를 뺐다. **상한 4를 그대로 둔다.**
+
+| 근거 | 내용 |
+|---|---|
+| 위젯 하나 = 질문 하나 | 세션 수는 "부하"가 아니라 "연결 규모"라는 다른 질문이고 단위도 다르다(%·건). 같은 전환 단추에 섞으면 눈금이 바뀌어 비교를 잘못 읽는다 |
+| 자리 | `measures`는 전환 단추다. Monitor 화면의 4~6칸 너비 위젯에서 단추 5개 이상은 제목 줄을 넘친다(콘솔 밀도 원칙) |
+| 대안이 싸다 | 위젯을 하나 더 두면 된다. 같은 원천이 아니어서 질의가 하나 늘지만 롤업 질의라 싸고, SC-N4 줄 세우기 안이다 |
+| 되돌리기 | 상한을 올리는 일은 같은 버전에서 할 수 있다(§8 — 기존 파일이 깨지지 않는다). 내리기는 못 한다. 그래서 작게 두고 요구가 오면 올린다 |
+
+`derive.columns`(4)·`ref_lines`(4)도 같은 이유로 4다.
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -273,13 +388,17 @@ q16 — `row_filter`로 못 하던 것), D12 띠(`list` + `from: attacks` 검색
 | V3 | 쓰는 필드(조건·집계·지표·정렬·`fields`·`pass.to`)가 **그 범위에서 쓸 수 있는 이름**이다: 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`에 남은 장비 칸. `from: attacks`면 spec/ir/sources.json `attacks.fields`이고 `scope.category`·`module`은 거절(§4.11). 별칭·`tenant_id`·`site_id`는 거절. 화면의 `filter`는 배치된 **모든** 위젯이 쓸 수 있는 이름만. 화면의 `params`는 §4.10(V8) | 생성기 |
 | V4 | `const_ref`가 `constants.json`에 있다. 상수의 필드도 쓰는 위젯의 범위로 다시 본다 | 생성기 |
 | — | 조건의 리터럴 타입이 필드 타입과 맞다(IR README §4.3을 먼저) | 생성기 |
-| V5 | 그리는 법(`row_filter.column` 포함)·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표) | 생성기 |
+| V5 | 그리는 법(`row_filter.column` 포함)·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표). `derive`가 있으면 계산한 표(`per` + 계산한 칸)에, 장비 상태 타일이면 + `row_count` | 생성기 |
 | V6 | v0 밖의 지표(S7 `min`·`max`·`avg` 등)는 `alias`를 적는다. 결과 칸 이름이 겹치지 않는다 | 생성기 |
 | V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
 | V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다. 인자 적용 범위(§4.10 ①~④): 필드마다 쓰는 위젯이 하나 이상, 적용 필드가 비는 자리는 `ignore_params`에 적는다, `ignore_params`는 화면 인자 이름 | 생성기 |
 | V9 | `requires`가 §4.5 목록에 있다 | 생성기 |
-| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색·장비 상태 원천은 `list`로만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from: attacks`는 `time_series`를 쓰지 않는다(§4.11) | 생성기 |
+| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색 원천은 `list`로만, 장비 상태 원천은 `list` 또는 `stat`(`value.column = row_count`, §4.13). `stat`의 `row_filter`는 장비 상태 원천에만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from: attacks`는 `time_series`를 쓰지 않는다(§4.11) | 생성기 |
 | V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
+| V12 | 상수의 필드가 색인에 있고 주입 필드가 아니다(범위는 쓰는 위젯에서 V4로 다시 본다) | 생성기 |
+| V13 | `derive`(§4.12): `stats` 원천이고 `top_n`이 아니다. `per`·`numerator`/`denominator.column`·`where.column`이 원천 결과 칸이다. 시계열이면 `per`에 `bucket_start`. 계산한 칸 이름이 원천 칸·`per`·서로와 겹치지 않는다. `where` 칸이 `per`에 없다. `where.const_ref` 상수는 `eq`·`in` 노드 하나이고 리터럴이 문자열·수(`string`·`int64`·`double`·`ip`·`country`)다. 계산한 칸에 `rate`를 쓰지 않는다 | 생성기 |
+| V14 | `ref_lines`(§4.14): `column`이 원천 결과 칸이다. `measure`가 `measures[].column` 중 하나다. `side`는 `mirror_area`에만 | 생성기(**A 후속**) |
+| V15 | `routes`(§4.14): `column`이 그린 표의 칸이다(V5와 같은 표). 값이 경우끼리 겹치지 않는다. 경우마다 V7(대상·`pass`·필수 인자·`filter`는 검색에만). `column`이 `device_type`이면 값이 사전의 장비 유형 이름이고, 대상이 `device_types`가 있는 화면이면 그 목록 안이다(밖이면 늘 빈 화면) | 생성기(**A 후속**) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
@@ -314,7 +433,8 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
-- 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값.
+- 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
+- 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
 - 화면(J14)은 모르는 `viz.kind`를 만나면 "이 콘솔이 그릴 수 없는 위젯"으로 자리만 그린다(새 부품이 콘솔보다 먼저 배포될 수 있다).
 - IR이 커지면(S7 `min`·`max`·`avg`) 이 형식은 바꾸지 않아도 된다 — `aggregation`이 IR을 그대로 `$ref`한다.
@@ -324,11 +444,12 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 | # | 질문 | 선택지 | 추천 |
 |---|---|---|---|
 | ~~CT-Q1~~ | **결정됨 (S8, 2026-12-09): (c)** — F11 공격 단위 표 + IR 원천 `attacks`(§4.11), 조건 `attack_state = open`. 아래는 원래 질문. **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 — 표기는 `row_filter`(§4.9) |
+| CT-Q3 | **다른 질의의 값을 기준선으로**(S10, §4.14). M-DD8 "회선 용량 대비"는 `physicalPort.speed`(metrics, 매핑 전)라 공격 속도 질의(threat)와 원천이 다르다 | (a) 기준선에 `source`(단일 값 집계)를 더해 위젯이 질의 둘을 갖게 한다 (b) 용량을 장비 등록 정보(device-registry)의 칸으로 두고 기준선 `device_attr`로 읽는다 (c) 용량 대비는 별도 위젯(포트 사용률 %)으로 | **(c) 먼저, 필요하면 (a).** `physicalPort` 매핑(A) 뒤 포트 사용률은 트래픽과 `speed`가 같은 레코드에 있어 질의 하나로 닿는다(계산 모양은 그때 정한다). (a)는 펼치기·동시 질의·사용 가능 여부가 모두 둘이 된다 |
 | CT-Q2 | 콘텐츠 API 권한 문자열 | `content:board:read`(제안) / 화면 메뉴 권한과 묶기 | **`content:board:read`.** 위젯 데이터는 각 실행 API 권한이 따로 지킨다(§6) |
 
 ## 10. 검증
 
 ```bash
 go test ./spec/verify/...                         # V0·V1·V11, 예제·실제 콘텐츠 모양, 거절 사례
-./gradlew :schema:generator:test                  # V1~V10 (ContentPackTest — 예제 + 규칙별 거절)
+./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14·V15는 A 후속
 ```

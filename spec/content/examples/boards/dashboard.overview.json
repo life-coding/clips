@@ -13,7 +13,9 @@
       { "widget": "dashboard.high_severity_count", "x": 3, "y": 0, "w": 3, "h": 2 },
       { "widget": "dashboard.disconnected_devices", "x": 6, "y": 0, "w": 6, "h": 2 },
       { "widget": "dashboard.event_trend", "x": 0, "y": 2, "w": 8, "h": 4 },
-      { "widget": "dashboard.top_attacks", "x": 8, "y": 2, "w": 4, "h": 4 }
+      { "widget": "dashboard.top_attacks", "x": 8, "y": 2, "w": 4, "h": 4 },
+      { "widget": "dashboard.disconnected_count", "x": 0, "y": 6, "w": 3, "h": 2 },
+      { "widget": "dashboard.device_type_activity", "x": 3, "y": 6, "w": 9, "h": 4 }
     ]
   }
 }
