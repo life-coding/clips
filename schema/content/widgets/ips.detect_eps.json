@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "M-IPS2 타일. 탐지 수 ÷ 화면 기간 초. 명세의 '차단율'은 두 질의의 비율이라 stat으로 적을 수 없어 뺐다(A15 남은 문제).",
+  "$comment": "M-IPS2 타일. 탐지 수 ÷ 화면 기간 초. 명세의 '차단율'은 ips.block_ratio(derive, S10).",
   "id": "ips.detect_eps",
   "spec_ref": "M-IPS2",
   "title": "탐지 EPS",

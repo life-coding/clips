@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "M-DD7 통과 vs 차단. bridgePort 펼친 카운터(outcome rx·tx·drop)에서 tx(장비가 내보낸 양 = 통과로 읽는다 — X-Q3 추정, 어플라이언스 확인)와 drop(막은 양). 장비 전체 그래프라 M-DD5와 같은 합계 행 규칙: 모듈 bridgePort AND summary = true AND stat_ip_version = all(SC-Q10 lead 잠정 (a), S8 q14). 위 = 인바운드, 아래 = 아웃바운드, 색 = 결과. 명세의 '차단 비율' 선은 두 값의 비율이라 그리지 않는다(화면이 두 계열로 읽는다). Threshold-based_*_Status(어느 방어 기능이 막았나)는 매핑 전이다. requires store.category.metrics.",
+  "$comment": "M-DD7 통과 vs 차단. bridgePort 펼친 카운터(outcome rx·tx·drop)에서 tx(장비가 내보낸 양 = 통과로 읽는다 — X-Q3 추정, 어플라이언스 확인)와 drop(막은 양). 장비 전체 그래프라 M-DD5와 같은 합계 행 규칙: 모듈 bridgePort AND summary = true AND stat_ip_version = all(SC-Q10 lead 잠정 (a), S8 q14). 위 = 인바운드, 아래 = 아웃바운드, 색 = 결과. 명세의 '차단 비율' 선은 같은 질의로 계산하는 별도 위젯 ddos.drop_ratio(S10 — 원천 칸과 계산한 칸을 한 그림에 섞지 않는다). Threshold-based_*_Status(어느 방어 기능이 막았나)는 매핑 전이다. requires store.category.metrics.",
   "id": "ddos.pass_vs_drop",
   "spec_ref": "M-DD7",
   "title": "통과 vs 차단",

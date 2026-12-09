@@ -1,0 +1,64 @@
+{
+  "version": "v0",
+  "$comment": "M-FW2 네 번째 타일(S10 §4.12). 조치별 건수(group_by action)를 한 번 받아 화면이 '막은 조치 건수 합 ÷ 전체 건수 합 × 100'을 계산한다 — 질의 하나, IR 변경 없음. 분자 조건은 D1·차단 EPS와 같은 상수 blocked_action(server가 {column, in}으로 푼다). 조치 사전 크기보다 넉넉한 limit 64라 분모가 잘리지 않는다. 이전 기간과의 차이는 %p.",
+  "id": "fw.block_ratio",
+  "spec_ref": "M-FW2",
+  "title": "차단 비율",
+  "question": "들어온 연결 중 몇 %를 막았나? 이전 기간보다 튀었나?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 64
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "derive": {
+      "columns": [
+        {
+          "name": "block_ratio",
+          "op": "ratio",
+          "numerator": {
+            "column": "count",
+            "where": {
+              "const_ref": "blocked_action"
+            }
+          },
+          "denominator": {
+            "column": "count"
+          },
+          "scale": 100
+        }
+      ]
+    },
+    "value": {
+      "column": "block_ratio",
+      "label": "차단 비율",
+      "unit": "percent"
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  }
+}

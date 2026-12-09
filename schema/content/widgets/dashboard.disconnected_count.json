@@ -1,0 +1,28 @@
+{
+  "version": "v0",
+  "$comment": "D11 숫자 타일 '끊긴 장비 N'(S10 §4.13). 장비 상태 원천에서 받은 행 수(row_count)를 센다. 옆의 목록(dashboard.disconnected_devices, limit 20)과 state는 같지만 limit이 달라 요청은 따로 간다 — 목록은 20줄만 그리고 타일은 1000(API 상한)까지 센다. 1000을 넘으면(page.has_more) '1000+'. 기간·장비 고르개를 적용하지 않는다(README §4.2).",
+  "id": "dashboard.disconnected_count",
+  "spec_ref": "D11",
+  "title": "끊긴 장비",
+  "question": "로그가 안 오는 장비가 몇 대인가?",
+  "source": {
+    "kind": "device_status",
+    "state": "stale",
+    "limit": 1000
+  },
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "row_count",
+      "label": "대",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

@@ -79,7 +79,14 @@
         "widget": "ddos.pass_vs_drop",
         "x": 0,
         "y": 21,
-        "w": 12,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ddos.drop_ratio",
+        "x": 8,
+        "y": 21,
+        "w": 4,
         "h": 4
       },
       {

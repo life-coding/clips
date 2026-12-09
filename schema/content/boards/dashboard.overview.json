@@ -105,11 +105,18 @@
         "h": 4
       },
       {
-        "widget": "dashboard.disconnected_devices",
+        "widget": "dashboard.disconnected_count",
         "x": 8,
         "y": 11,
         "w": 4,
-        "h": 4
+        "h": 1
+      },
+      {
+        "widget": "dashboard.disconnected_devices",
+        "x": 8,
+        "y": 12,
+        "w": 4,
+        "h": 3
       }
     ]
   }

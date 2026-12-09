@@ -1,0 +1,149 @@
+{
+  "version": "v0",
+  "$comment": "M-DD7 '차단 비율' 선(S10 §4.12). ddos.pass_vs_drop(통과 vs 차단)과 같은 질의 — bridgePort 합계 행(summary = true AND stat_ip_version = all, M-DD5와 같은 규칙), outcome in (tx, drop), group_by(stat_direction, outcome). 화면이 버킷·방향마다(per bucket_start, stat_direction) 'drop 합 ÷ (tx + drop) 합 × 100'을 계산한다. 바이트·패킷 비율을 전환으로 둔다. 원천 칸과 계산한 칸을 한 그림에 섞지 않으므로 누적 영역과 위젯을 나눴다(README §4.12). tx = 통과는 A15와 같은 추정(X-Q3). requires store.category.metrics.",
+  "id": "ddos.drop_ratio",
+  "spec_ref": "M-DD7",
+  "title": "차단 비율",
+  "question": "들어온 양 중 몇 %를 막고 있나? 방향별로?",
+  "scope": {
+    "category": "metrics",
+    "module": "bridgePort",
+    "device_type": "DDOS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      {
+        "op": "eq",
+        "field": "stat_ip_version",
+        "value": {
+          "type": "string",
+          "value": "all"
+        }
+      },
+      {
+        "op": "in",
+        "field": "outcome",
+        "values": [
+          {
+            "type": "string",
+            "value": "tx"
+          },
+          {
+            "type": "string",
+            "value": "drop"
+          }
+        ]
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
+        }
+      ],
+      "group_by": [
+        "stat_direction",
+        "outcome"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "derive": {
+      "per": [
+        "bucket_start",
+        "stat_direction"
+      ],
+      "columns": [
+        {
+          "name": "drop_ratio_bytes",
+          "op": "ratio",
+          "numerator": {
+            "column": "sum_bytes",
+            "where": {
+              "column": "outcome",
+              "equals": "drop"
+            }
+          },
+          "denominator": {
+            "column": "sum_bytes"
+          },
+          "scale": 100
+        },
+        {
+          "name": "drop_ratio_pkts",
+          "op": "ratio",
+          "numerator": {
+            "column": "sum_pkts",
+            "where": {
+              "column": "outcome",
+              "equals": "drop"
+            }
+          },
+          "denominator": {
+            "column": "sum_pkts"
+          },
+          "scale": 100
+        }
+      ]
+    },
+    "measures": [
+      {
+        "column": "drop_ratio_bytes",
+        "label": "바이트",
+        "unit": "percent"
+      },
+      {
+        "column": "drop_ratio_pkts",
+        "label": "패킷",
+        "unit": "percent"
+      }
+    ],
+    "series": "stat_direction"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "stat_direction",
+        "to": "stat_direction"
+      }
+    ],
+    "filter": [
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "drop"
+        }
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

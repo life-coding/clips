@@ -22,7 +22,7 @@ import java.util.stream.Stream;
  * 콘텐츠 팩(위젯·화면·상수, {@code schema/content/})의 **뜻** 검사 (작업 S6).
  *
  * <p>모양(JSON Schema, IR 포함)은 {@code spec/verify}의 Go 테스트가 본다. 여기서는 스키마 레지스트리를
- * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V13: 파일 이름 = id, 범위의 이름이 사전에 있다,
+ * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V15: 파일 이름 = id, 범위의 이름이 사전에 있다,
  * 쓰는 필드가 그 범위에서 쓸 수 있는 이름이다, 그리는 법·드릴다운이 가리키는 결과 칸이 있다,
  * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다 등.
  *
@@ -267,6 +267,7 @@ public final class ContentPack {
             // 그리는 법·드릴다운이 가리키는 칸은 화면이 계산한 뒤의 표다(S10: derive, row_count).
             List<String> drawn = drawnColumns(viz, source, kind, columns, where + " / viz");
             checkViz(viz, source, kind, drawn, where + " / viz");
+            checkRefLines(viz, columns, where + " / viz");
             JsonNode drill = widget.get("drilldown");
             if (drill != null && !drill.isNull()) {
                 checkDrilldown(drill, source, kind, drawn, allowed, boards, where + " / drilldown");
@@ -709,6 +710,39 @@ public final class ContentPack {
             }
         }
 
+        /**
+         * V14: 기준선(README §4.14). {@code column}은 같은 질의의 <b>원천</b> 결과 칸이다 — 장비가 보낸 임계값을 그대로
+         * 그리므로 계산한 표({@code derive})가 아니라 질의 결과를 본다. {@code measure}는 그리는 값 하나를 가리키고,
+         * {@code side}는 위·아래가 있는 {@code mirror_area}에만 뜻이 있다.
+         */
+        void checkRefLines(JsonNode viz, List<String> sourceColumns, String where) {
+            JsonNode refLines = viz.get("ref_lines");
+            if (refLines == null || refLines.isNull()) {
+                return;
+            }
+            String kind = viz.path("kind").asText();
+            Set<String> measures = new LinkedHashSet<>();
+            viz.path("measures").forEach(m -> measures.add(m.path("column").asText()));
+            int i = 0;
+            for (JsonNode ref : refLines) {
+                String rWhere = where + " / ref_lines[" + i++ + "]";
+                if (ref.has("column")) {
+                    String c = ref.get("column").asText();
+                    if (!sourceColumns.contains(c)) {
+                        throw new IllegalStateException(rWhere + " / column: 기준선 칸 '" + c + "'이 원천 결과에 없다. 있는 칸: "
+                                + sourceColumns + "(V14)");
+                    }
+                }
+                if (ref.has("measure") && !measures.contains(ref.get("measure").asText())) {
+                    throw new IllegalStateException(rWhere + " / measure: '" + ref.get("measure").asText()
+                            + "'은 measures[].column이 아니다. 있는 값: " + measures + "(V14)");
+                }
+                if (ref.has("side") && !"mirror_area".equals(kind)) {
+                    throw new IllegalStateException(rWhere + " / side: side는 mirror_area에만 쓴다(V14)");
+                }
+            }
+        }
+
         static void column(String name, List<String> columns, String where) {
             if (!columns.contains(name)) {
                 throw new IllegalStateException(where + ": 결과 칸 '" + name + "'이 원천 결과에 없다. 있는 칸: "
@@ -719,6 +753,7 @@ public final class ContentPack {
         /** V7: 드릴다운 대상·인자·조건. */
         void checkDrilldown(JsonNode drill, JsonNode source, String sourceKind, List<String> columns,
                             Allowed allowed, Map<String, JsonNode> boards, String where) {
+            checkRoutes(drill, source, sourceKind, columns, allowed, boards, where);
             JsonNode target = Content.requireNode(drill, "target", where);
             String board = Content.textOrEmpty(target, "board");
             String screen = Content.textOrEmpty(target, "screen");
@@ -779,6 +814,78 @@ public final class ContentPack {
                     }
                 }
                 default -> throw new IllegalStateException(where + ": 모르는 대상 '" + screen + "'");
+            }
+        }
+
+        /**
+         * V15: 값별 드릴다운(README §4.14). 경우마다 V7을 그대로 본다 — 경우는 기본 대상의 {@code pass}·{@code filter}를
+         * 물려받지 않고 {@code time}만 드릴다운의 것을 쓴다. 값이 경우끼리 겹치면 위의 것만 쓰이므로 실수다.
+         * {@code device_type} 값은 사전 이름이어야 server가 코드로 풀 수 있고, 대상 화면의 {@code device_types} 밖이면
+         * 그 화면은 그 유형에 대해 늘 비어 있다.
+         */
+        void checkRoutes(JsonNode drill, JsonNode source, String sourceKind, List<String> columns,
+                         Allowed allowed, Map<String, JsonNode> boards, String where) {
+            JsonNode routes = drill.get("routes");
+            if (routes == null || routes.isNull()) {
+                return;
+            }
+            String rWhere = where + " / routes";
+            String column = Content.requireText(routes, "column", rWhere);
+            column(column, columns, rWhere + " / column");
+            boolean deviceType = "device_type".equals(column);
+            Map<String, String> seen = new HashMap<>();
+            int i = 0;
+            for (JsonNode c : routes.path("cases")) {
+                String cWhere = rWhere + " / cases[" + i++ + "]";
+                List<JsonNode> values = new ArrayList<>();
+                if (c.has("equals")) {
+                    values.add(c.get("equals"));
+                }
+                c.path("in").forEach(values::add);
+                for (JsonNode v : values) {
+                    String other = seen.putIfAbsent(caseKey(v), cWhere);
+                    if (other != null) {
+                        throw new IllegalStateException(cWhere + ": 값 " + v + "이 " + other + "와 겹친다 — 위의 경우만 쓰인다(V15)");
+                    }
+                    if (deviceType) {
+                        checkRouteDeviceType(v, c.path("target"), boards, cWhere);
+                    }
+                }
+                // 경우의 대상·pass·filter를 드릴다운 하나로 보고 V7을 그대로 적용한다. time은 드릴다운의 값이다.
+                ObjectNode asDrill = Content.newObject();
+                asDrill.set("target", c.get("target"));
+                for (String key : List.of("pass", "filter")) {
+                    if (c.has(key)) {
+                        asDrill.set(key, c.get(key));
+                    }
+                }
+                if (drill.has("time")) {
+                    asDrill.set("time", drill.get("time"));
+                }
+                checkDrilldown(asDrill, source, sourceKind, columns, allowed, boards, cWhere);
+            }
+        }
+
+        /** 경우 값 비교 열쇠. 비교 규칙은 row_filter와 같다(README §4.9): 수는 수로({@code 1} = {@code 1.0}), 문자열은 그대로. */
+        static String caseKey(JsonNode v) {
+            return v.isNumber() ? "n:" + v.decimalValue().stripTrailingZeros().toPlainString() : "s:" + v.asText();
+        }
+
+        void checkRouteDeviceType(JsonNode v, JsonNode target, Map<String, JsonNode> boards, String where) {
+            String name = v.asText();
+            if (!v.isTextual() || registry.deviceTypes().byName(name).isEmpty()) {
+                throw new IllegalStateException(where + ": device_type 값 " + v + "이 dictionaries/device-type.json의 "
+                        + "장비 유형 이름이 아니다 — server가 코드로 풀 수 없다(V15)");
+            }
+            JsonNode board = boards.get(target.path("board").asText());
+            if (board == null || !board.has("device_types")) {
+                return;
+            }
+            List<String> allowedTypes = new ArrayList<>();
+            board.get("device_types").forEach(d -> allowedTypes.add(d.asText()));
+            if (!allowedTypes.contains(name)) {
+                throw new IllegalStateException(where + ": 장비 유형 '" + name + "'이 대상 화면 '" + target.path("board").asText()
+                        + "'의 device_types " + allowedTypes + "에 없다 — 늘 빈 화면이다(V15)");
             }
         }
 

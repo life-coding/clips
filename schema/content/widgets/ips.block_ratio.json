@@ -1,0 +1,72 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS2 네 번째 타일 '차단율'(S10 §4.12). 탐지 로그를 조치별로(group_by action) 한 번 받아 '막은 조치 건수 합 ÷ 전체 탐지 건수 합 × 100'. 막은 조치 정의는 D1과 같은 상수 blocked_action — 탐지만 하고 통과시킨 것(allow 등)이 분모에만 들어간다. limit 64는 조치 사전보다 넉넉하다. 이전 기간과의 차이는 %p.",
+  "id": "ips.block_ratio",
+  "spec_ref": "M-IPS2",
+  "title": "차단율",
+  "question": "탐지한 공격 중 몇 %를 막았나? 이전 기간보다 떨어졌나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 64
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "derive": {
+      "columns": [
+        {
+          "name": "block_ratio",
+          "op": "ratio",
+          "numerator": {
+            "column": "count",
+            "where": {
+              "const_ref": "blocked_action"
+            }
+          },
+          "denominator": {
+            "column": "count"
+          },
+          "scale": 100
+        }
+      ]
+    },
+    "value": {
+      "column": "block_ratio",
+      "label": "차단율",
+      "unit": "percent"
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      }
+    ]
+  }
+}
