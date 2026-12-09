@@ -17,7 +17,7 @@
         { "name": "zone", "type": "string", "collation": "ci", "reuse": "zone", "description": "방어 존. 공격의 레코드들이 가진 zone 값 중 코드 포인트 최대(값이 하나뿐인 것이 정상). 없으면 값 없음" },
         { "name": "attack_started_at", "type": "timestamp", "description": "처음 발생 시각 = 공격 레코드들의 min(event_time)" },
         { "name": "attack_last_seen", "type": "timestamp", "description": "마지막 발생 시각 = 공격 레코드들의 max(event_time)" },
-        { "name": "attack_peak_rate", "type": "int64", "description": "최고 공격 속도 = 공격 레코드들의 max(rate). rate가 있는 레코드가 없으면 값 없음. 단위는 ddos rate와 같다" },
+        { "name": "attack_peak_rate", "type": "int64", "description": "최고 공격 속도 = 다음 값 전체의 max: 공격 레코드들(ddos)의 rate, 그리고 같은 장비(device_type·device_id)에서 threat_attack_id가 이 attack_id와 같은 threat 레코드들의 threat_rate(S9). 둘 다 값이 없으면 값 없음. 단위는 ddos rate와 같다(threat_rate와 같은 뜻·단위). threat 레코드는 이 칸에만 쓰인다 — 행을 만들지 않고 다른 칸(시각·존·단계·레코드 수)에 들어가지 않는다" },
         { "name": "attack_phases", "type": "string[]", "collation": "ci", "enum": ["start", "continue", "end", "unknown"], "description": "본 단계(attack_phase) 목록. 중복 없이 enum 순서" },
         { "name": "attack_phase_count", "type": "int32", "description": "본 단계 수 = attack_phases의 원소 수(0~4)" },
         { "name": "attack_state", "type": "string", "collation": "ci", "enum": ["open", "closed"], "description": "end 단계를 봤으면 closed, 아니면 open(진행 중). 시간 초과 판정은 없다" },
