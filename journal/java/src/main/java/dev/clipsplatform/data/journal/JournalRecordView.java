@@ -27,6 +27,8 @@ public final class JournalRecordView {
     private int moduleId;
     private int schemaVersion;
     private int flags;
+    private int expandIndex;
+    private int expandCount;
 
     /** {@code raw}가 가리키는 원본 배열과 구간. */
     private byte[] rawBuf = new byte[0];
@@ -98,6 +100,20 @@ public final class JournalRecordView {
     /** 처리 지시와 상태 비트. 의미는 {@code record.proto}의 {@code Flag} 열거를 본다. */
     public int flags() {
         return flags;
+    }
+
+    /**
+     * 펼친 레코드의 묶음 안 순번({@code record.proto} 12, spec/journal/expand.md §3.2). 부호 없는 32비트다.
+     * 펼치지 않은 레코드는 0이다. <b>와이어 값 그대로다</b> — X2(§4.4: 순번 ≥ 크기이거나 크기 > 64면 둘 다 0으로 본다)는
+     * 이 값을 쓰는 소비자가 건다(저장 소비자는 {@code BatchBuffer}).
+     */
+    public int expandIndex() {
+        return expandIndex;
+    }
+
+    /** 펼친 레코드의 묶음 크기({@code record.proto} 13). 펼치지 않은 레코드는 0이다. 와이어 값 그대로다({@link #expandIndex}). */
+    public int expandCount() {
+        return expandCount;
     }
 
     /** {@code flags}에 {@code bit}가 세워져 있는지. */
@@ -193,6 +209,8 @@ public final class JournalRecordView {
         moduleId = 0;
         schemaVersion = 0;
         flags = 0;
+        expandIndex = 0;
+        expandCount = 0;
         rawOffset = 0;
         rawLength = 0;
         fieldCount = 0;
@@ -232,6 +250,14 @@ public final class JournalRecordView {
 
     void setFlags(int v) {
         flags = v;
+    }
+
+    void setExpandIndex(int v) {
+        expandIndex = v;
+    }
+
+    void setExpandCount(int v) {
+        expandCount = v;
     }
 
     void setRaw(byte[] buf, int offset, int length) {

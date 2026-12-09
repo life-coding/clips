@@ -16,6 +16,7 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     `module_id` UInt32,
     `schema_version` UInt32,
     `flags` UInt32,
+    `expand_index` UInt8,
     `category` LowCardinality(String) ALIAS 'traffic',
     `action` LowCardinality(Nullable(String)),
     `severity` Nullable(Int32),
@@ -111,6 +112,7 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `module_id` UInt32,
     `schema_version` UInt32,
     `flags` UInt32,
+    `expand_index` UInt8,
     `category` LowCardinality(String) ALIAS 'threat',
     `action` LowCardinality(Nullable(String)),
     `severity` Nullable(Int32),
@@ -195,6 +197,7 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     `module_id` UInt32,
     `schema_version` UInt32,
     `flags` UInt32,
+    `expand_index` UInt8,
     `category` LowCardinality(String) ALIAS 'ddos',
     `action` LowCardinality(Nullable(String)),
     `severity` Nullable(Int32),
@@ -270,6 +273,7 @@ CREATE TABLE IF NOT EXISTS `log_metrics`
     `module_id` UInt32,
     `schema_version` UInt32,
     `flags` UInt32,
+    `expand_index` UInt8,
     `category` LowCardinality(String) ALIAS 'metrics',
     `action` LowCardinality(Nullable(String)),
     `severity` Nullable(Int32),
@@ -338,7 +342,7 @@ CREATE TABLE IF NOT EXISTS `log_metrics`
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
-TTL toDateTime(`event_time`) + INTERVAL 90 DAY
+TTL toDateTime(`event_time`) + INTERVAL 30 DAY
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_raw`
@@ -355,6 +359,7 @@ CREATE TABLE IF NOT EXISTS `log_raw`
     `module_id` UInt32,
     `schema_version` UInt32,
     `flags` UInt32,
+    `expand_index` UInt8,
     `category` LowCardinality(String) ALIAS 'raw',
     `action` LowCardinality(Nullable(String)),
     `severity` Nullable(Int32),
@@ -416,6 +421,16 @@ ALTER TABLE `log_ddos` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinal
 ALTER TABLE `log_metrics` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
 
 ALTER TABLE `log_raw` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
+
+ALTER TABLE `log_traffic` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
+
+ALTER TABLE `log_threat` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
+
+ALTER TABLE `log_ddos` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
+
+ALTER TABLE `log_metrics` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
+
+ALTER TABLE `log_raw` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
 
 CREATE TABLE IF NOT EXISTS `rollup_stats_1m`
 (
@@ -519,12 +534,14 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1m`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `threat_zone` Nullable(String),
     `action__key` LowCardinality(Nullable(String)),
     `src_country__key` LowCardinality(Nullable(String)),
     `dst_country__key` LowCardinality(Nullable(String)),
     `signature__key` Nullable(String),
     `threat_category__key` LowCardinality(Nullable(String)),
     `direction__key` LowCardinality(Nullable(String)),
+    `threat_zone__key` Nullable(String),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -533,7 +550,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1m`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMMDD(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`)
 TTL `bucket` + INTERVAL 30 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -552,12 +569,14 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1h`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `threat_zone` Nullable(String),
     `action__key` LowCardinality(Nullable(String)),
     `src_country__key` LowCardinality(Nullable(String)),
     `dst_country__key` LowCardinality(Nullable(String)),
     `signature__key` Nullable(String),
     `threat_category__key` LowCardinality(Nullable(String)),
     `direction__key` LowCardinality(Nullable(String)),
+    `threat_zone__key` Nullable(String),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -566,7 +585,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1h`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYYYYMM(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`)
 TTL `bucket` + INTERVAL 400 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -585,12 +604,14 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1d`
     `signature` Nullable(String),
     `threat_category` LowCardinality(Nullable(String)),
     `direction` LowCardinality(Nullable(String)),
+    `threat_zone` Nullable(String),
     `action__key` LowCardinality(Nullable(String)),
     `src_country__key` LowCardinality(Nullable(String)),
     `dst_country__key` LowCardinality(Nullable(String)),
     `signature__key` Nullable(String),
     `threat_category__key` LowCardinality(Nullable(String)),
     `direction__key` LowCardinality(Nullable(String)),
+    `threat_zone__key` Nullable(String),
     `event_count` SimpleAggregateFunction(sum, UInt64),
     `sum_bytes` SimpleAggregateFunction(sum, Int64),
     `sum_pkts` SimpleAggregateFunction(sum, Int64),
@@ -599,7 +620,7 @@ CREATE TABLE IF NOT EXISTS `rollup_threat_1d`
 )
 ENGINE = AggregatingMergeTree
 PARTITION BY toYear(`bucket`)
-ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`)
 TTL `bucket` + INTERVAL 1830 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -615,6 +636,147 @@ CREATE TABLE IF NOT EXISTS `rollup_device_types_1d`
 ENGINE = AggregatingMergeTree
 PARTITION BY toYear(`bucket`)
 ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`)
+TTL `bucket` + INTERVAL 1830 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_counter_1m`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `stat_zone` Nullable(String),
+    `stat_direction` Nullable(String),
+    `proto` Nullable(Int32),
+    `outcome` Nullable(String),
+    `summary` Nullable(Bool),
+    `stat_ip_version` Nullable(String),
+    `stat_zone__key` Nullable(String),
+    `stat_direction__key` Nullable(String),
+    `outcome__key` Nullable(String),
+    `stat_ip_version__key` Nullable(String),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `min_cpu_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_memory_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_disk_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_session_count` SimpleAggregateFunction(min, Nullable(Int64)),
+    `max_cpu_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_session_count` SimpleAggregateFunction(max, Nullable(Int64)),
+    `max_cpu_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `sum_cpu_usage` SimpleAggregateFunction(sum, Float64),
+    `count_cpu_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_memory_usage` SimpleAggregateFunction(sum, Float64),
+    `count_memory_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_disk_usage` SimpleAggregateFunction(sum, Float64),
+    `count_disk_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_session_count` SimpleAggregateFunction(sum, Int64),
+    `count_session_count` SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`)
+TTL `bucket` + INTERVAL 30 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_counter_1h`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `stat_zone` Nullable(String),
+    `stat_direction` Nullable(String),
+    `proto` Nullable(Int32),
+    `outcome` Nullable(String),
+    `summary` Nullable(Bool),
+    `stat_ip_version` Nullable(String),
+    `stat_zone__key` Nullable(String),
+    `stat_direction__key` Nullable(String),
+    `outcome__key` Nullable(String),
+    `stat_ip_version__key` Nullable(String),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `min_cpu_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_memory_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_disk_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_session_count` SimpleAggregateFunction(min, Nullable(Int64)),
+    `max_cpu_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_session_count` SimpleAggregateFunction(max, Nullable(Int64)),
+    `max_cpu_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `sum_cpu_usage` SimpleAggregateFunction(sum, Float64),
+    `count_cpu_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_memory_usage` SimpleAggregateFunction(sum, Float64),
+    `count_memory_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_disk_usage` SimpleAggregateFunction(sum, Float64),
+    `count_disk_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_session_count` SimpleAggregateFunction(sum, Int64),
+    `count_session_count` SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMM(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`)
+TTL `bucket` + INTERVAL 400 DAY
+SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE TABLE IF NOT EXISTS `rollup_counter_1d`
+(
+    `tenant_id` UInt32,
+    `bucket` DateTime('UTC'),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `module_id` UInt32,
+    `stat_zone` Nullable(String),
+    `stat_direction` Nullable(String),
+    `proto` Nullable(Int32),
+    `outcome` Nullable(String),
+    `summary` Nullable(Bool),
+    `stat_ip_version` Nullable(String),
+    `stat_zone__key` Nullable(String),
+    `stat_direction__key` Nullable(String),
+    `outcome__key` Nullable(String),
+    `stat_ip_version__key` Nullable(String),
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `sum_bytes` SimpleAggregateFunction(sum, Int64),
+    `sum_pkts` SimpleAggregateFunction(sum, Int64),
+    `min_cpu_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_memory_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_disk_usage` SimpleAggregateFunction(min, Nullable(Float64)),
+    `min_session_count` SimpleAggregateFunction(min, Nullable(Int64)),
+    `max_cpu_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_session_count` SimpleAggregateFunction(max, Nullable(Int64)),
+    `max_cpu_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_memory_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `max_disk_usage_max` SimpleAggregateFunction(max, Nullable(Float64)),
+    `sum_cpu_usage` SimpleAggregateFunction(sum, Float64),
+    `count_cpu_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_memory_usage` SimpleAggregateFunction(sum, Float64),
+    `count_memory_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_disk_usage` SimpleAggregateFunction(sum, Float64),
+    `count_disk_usage` SimpleAggregateFunction(sum, UInt64),
+    `sum_session_count` SimpleAggregateFunction(sum, Int64),
+    `count_session_count` SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYear(`bucket`)
+ORDER BY (`tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`)
 TTL `bucket` + INTERVAL 1830 DAY
 SETTINGS allow_nullable_key = 1, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
@@ -933,19 +1095,21 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `threat_zone`,
     `action__key`,
     `src_country__key`,
     `dst_country__key`,
     `signature__key`,
     `threat_category__key`,
     `direction__key`,
+    `threat_zone__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1h_threat` TO `rollup_threat_1h` AS
 SELECT
@@ -962,19 +1126,21 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `threat_zone`,
     `action__key`,
     `src_country__key`,
     `dst_country__key`,
     `signature__key`,
     `threat_category__key`,
     `direction__key`,
+    `threat_zone__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_threat_1d_threat` TO `rollup_threat_1d` AS
 SELECT
@@ -991,19 +1157,21 @@ SELECT
     `signature`,
     `threat_category`,
     `direction`,
+    `threat_zone`,
     `action__key`,
     `src_country__key`,
     `dst_country__key`,
     `signature__key`,
     `threat_category__key`,
     `direction__key`,
+    `threat_zone__key`,
     count() AS `event_count`,
     sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
     sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_threat`
-GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`;
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `src_country`, `dst_country`, `signature`, `threat_category`, `direction`, `threat_zone`, `action__key`, `src_country__key`, `dst_country__key`, `signature__key`, `threat_category__key`, `direction__key`, `threat_zone__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_traffic` TO `rollup_device_types_1d` AS
 SELECT
@@ -1048,4 +1216,202 @@ SELECT
     count() AS `event_count`
 FROM `log_raw`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_counter_1m_metrics` TO `rollup_counter_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `stat_zone`,
+    `stat_direction`,
+    `proto`,
+    `outcome`,
+    `summary`,
+    `stat_ip_version`,
+    `stat_zone__key`,
+    `stat_direction__key`,
+    `outcome__key`,
+    `stat_ip_version__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    min(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `min_cpu_usage`,
+    min(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `min_memory_usage`,
+    min(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `min_disk_usage`,
+    min(`session_count`) AS `min_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `max_cpu_usage`,
+    max(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `max_memory_usage`,
+    max(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `max_disk_usage`,
+    max(`session_count`) AS `max_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage_max`, 0)), NULL, `cpu_usage_max`)) AS `max_cpu_usage_max`,
+    max(if(isNaN(ifNull(`memory_usage_max`, 0)), NULL, `memory_usage_max`)) AS `max_memory_usage_max`,
+    max(if(isNaN(ifNull(`disk_usage_max`, 0)), NULL, `disk_usage_max`)) AS `max_disk_usage_max`,
+    sum(ifNull(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`), 0)) AS `sum_cpu_usage`,
+    count(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `count_cpu_usage`,
+    sum(ifNull(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`), 0)) AS `sum_memory_usage`,
+    count(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `count_memory_usage`,
+    sum(ifNull(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`), 0)) AS `sum_disk_usage`,
+    count(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `count_disk_usage`,
+    sum(ifNull(`session_count`, 0)) AS `sum_session_count`,
+    count(`session_count`) AS `count_session_count`
+FROM `log_metrics`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_counter_1h_metrics` TO `rollup_counter_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `stat_zone`,
+    `stat_direction`,
+    `proto`,
+    `outcome`,
+    `summary`,
+    `stat_ip_version`,
+    `stat_zone__key`,
+    `stat_direction__key`,
+    `outcome__key`,
+    `stat_ip_version__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    min(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `min_cpu_usage`,
+    min(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `min_memory_usage`,
+    min(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `min_disk_usage`,
+    min(`session_count`) AS `min_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `max_cpu_usage`,
+    max(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `max_memory_usage`,
+    max(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `max_disk_usage`,
+    max(`session_count`) AS `max_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage_max`, 0)), NULL, `cpu_usage_max`)) AS `max_cpu_usage_max`,
+    max(if(isNaN(ifNull(`memory_usage_max`, 0)), NULL, `memory_usage_max`)) AS `max_memory_usage_max`,
+    max(if(isNaN(ifNull(`disk_usage_max`, 0)), NULL, `disk_usage_max`)) AS `max_disk_usage_max`,
+    sum(ifNull(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`), 0)) AS `sum_cpu_usage`,
+    count(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `count_cpu_usage`,
+    sum(ifNull(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`), 0)) AS `sum_memory_usage`,
+    count(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `count_memory_usage`,
+    sum(ifNull(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`), 0)) AS `sum_disk_usage`,
+    count(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `count_disk_usage`,
+    sum(ifNull(`session_count`, 0)) AS `sum_session_count`,
+    count(`session_count`) AS `count_session_count`
+FROM `log_metrics`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_counter_1d_metrics` TO `rollup_counter_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `stat_zone`,
+    `stat_direction`,
+    `proto`,
+    `outcome`,
+    `summary`,
+    `stat_ip_version`,
+    `stat_zone__key`,
+    `stat_direction__key`,
+    `outcome__key`,
+    `stat_ip_version__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    min(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `min_cpu_usage`,
+    min(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `min_memory_usage`,
+    min(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `min_disk_usage`,
+    min(`session_count`) AS `min_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `max_cpu_usage`,
+    max(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `max_memory_usage`,
+    max(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `max_disk_usage`,
+    max(`session_count`) AS `max_session_count`,
+    max(if(isNaN(ifNull(`cpu_usage_max`, 0)), NULL, `cpu_usage_max`)) AS `max_cpu_usage_max`,
+    max(if(isNaN(ifNull(`memory_usage_max`, 0)), NULL, `memory_usage_max`)) AS `max_memory_usage_max`,
+    max(if(isNaN(ifNull(`disk_usage_max`, 0)), NULL, `disk_usage_max`)) AS `max_disk_usage_max`,
+    sum(ifNull(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`), 0)) AS `sum_cpu_usage`,
+    count(if(isNaN(ifNull(`cpu_usage`, 0)), NULL, `cpu_usage`)) AS `count_cpu_usage`,
+    sum(ifNull(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`), 0)) AS `sum_memory_usage`,
+    count(if(isNaN(ifNull(`memory_usage`, 0)), NULL, `memory_usage`)) AS `count_memory_usage`,
+    sum(ifNull(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`), 0)) AS `sum_disk_usage`,
+    count(if(isNaN(ifNull(`disk_usage`, 0)), NULL, `disk_usage`)) AS `count_disk_usage`,
+    sum(ifNull(`session_count`, 0)) AS `sum_session_count`,
+    count(`session_count`) AS `count_session_count`
+FROM `log_metrics`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`, `module_id`, `stat_zone`, `stat_direction`, `proto`, `outcome`, `summary`, `stat_ip_version`, `stat_zone__key`, `stat_direction__key`, `outcome__key`, `stat_ip_version__key`;
+
+CREATE TABLE IF NOT EXISTS `ddos_attack_state`
+(
+    `tenant_id` UInt32,
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `attack_id` String,
+    `min_event_time` SimpleAggregateFunction(min, DateTime64(6, 'UTC')),
+    `max_event_time` SimpleAggregateFunction(max, DateTime64(6, 'UTC')),
+    `max_zone` SimpleAggregateFunction(max, Nullable(String)),
+    `max_rate` SimpleAggregateFunction(max, Nullable(Int64)),
+    `phase_bits_state` SimpleAggregateFunction(groupBitOr, UInt8),
+    `event_count` SimpleAggregateFunction(sum, UInt64)
+)
+ENGINE = AggregatingMergeTree
+ORDER BY (`tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`)
+TTL toDateTime(`max_event_time`) + INTERVAL 180 DAY
+SETTINGS non_replicated_deduplication_window = 1000;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_ddos_attack_state` TO `ddos_attack_state` AS
+SELECT
+    `tenant_id`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    assumeNotNull(`attack_id`) AS `attack_id`,
+    min(`event_time`) AS `min_event_time`,
+    max(`event_time`) AS `max_event_time`,
+    max(CAST(`zone`, 'Nullable(String)')) AS `max_zone`,
+    max(`rate`) AS `max_rate`,
+    groupBitOr(toUInt8(transform(ifNull(`attack_phase`, ''), ['start', 'continue', 'end', 'unknown'], [1, 2, 4, 8], 0))) AS `phase_bits_state`,
+    count() AS `event_count`
+FROM `log_ddos`
+WHERE `attack_id` IS NOT NULL AND `attack_id` != ''
+GROUP BY `tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`;
+
+CREATE VIEW IF NOT EXISTS `ddos_attacks` AS
+SELECT
+    `tenant_id`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `attack_id`,
+    `started_at`,
+    `last_seen`,
+    `zone`,
+    `peak_rate`,
+    `phase_bits`,
+    `events`,
+    toUInt8(bitCount(`phase_bits`)) AS `phases`,
+    if(bitAnd(`phase_bits`, 4) != 0, 'closed', 'open') AS `attack_state`
+FROM
+(
+    SELECT
+        `tenant_id`,
+        `site_id`,
+        `device_type`,
+        `device_id`,
+        `attack_id`,
+        min(`min_event_time`) AS `started_at`,
+        max(`max_event_time`) AS `last_seen`,
+        max(`max_zone`) AS `zone`,
+        max(`max_rate`) AS `peak_rate`,
+        groupBitOr(`phase_bits_state`) AS `phase_bits`,
+        sum(`event_count`) AS `events`
+    FROM `ddos_attack_state`
+    GROUP BY `tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`
+);
 

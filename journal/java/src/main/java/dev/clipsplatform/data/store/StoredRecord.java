@@ -39,6 +39,17 @@ public interface StoredRecord {
     /** 처리 지시와 상태 비트 (record.proto의 {@code Flag}). */
     int flags();
 
+    /**
+     * 펼친 레코드의 묶음 안 순번(spec/journal/expand.md §3.2, record.proto 12). 펼치지 않은 레코드는 0이다.
+     * 런너가 X2(§4.4)를 이미 걸었으므로 음수가 아니고 64 미만이다. 원문({@link #raw})은 순번 0인 머리에만 있고,
+     * 머리의 offset은 {@code offset() − expandIndex()}다(§4.2). 묶음의 다른 레코드가 배치에 있다고 가정하지 않는다(X1).
+     *
+     * <p>기본 구현은 0이다 — 펼치기를 모르는 시험용 구현이 그대로 컴파일되게 한다(X3: 모르면 보통 레코드로 저장).
+     */
+    default int expandIndex() {
+        return 0;
+    }
+
     /** 원본 바이트. 저장소가 원본을 보관하지 않으면 읽지 않는다. */
     byte[] raw();
 

@@ -106,6 +106,7 @@ final class BatchBuffer implements RecordBatch {
     private int[] recModule = new int[INITIAL_RECORDS];
     private int[] recSchemaVersion = new int[INITIAL_RECORDS];
     private int[] recFlags = new int[INITIAL_RECORDS];
+    private int[] recExpandIndex = new int[INITIAL_RECORDS];
 
     /** 레코드 슬롯. 처음 쓰일 때 만들고 배치를 거듭해도 재사용한다. */
     private BatchRecord[] slots = new BatchRecord[INITIAL_RECORDS];
@@ -240,6 +241,7 @@ final class BatchBuffer implements RecordBatch {
         recModule[index] = fieldsView.moduleId();
         recSchemaVersion[index] = fieldsView.schemaVersion();
         recFlags[index] = fieldsView.flags();
+        recExpandIndex[index] = expandIndexOf(fieldsView);
         sortFields();
         decodedIndex = index;
         size = index + 1;
@@ -349,6 +351,27 @@ final class BatchBuffer implements RecordBatch {
 
     int flags(int index) {
         return recFlags[index];
+    }
+
+    int expandIndex(int index) {
+        return recExpandIndex[index];
+    }
+
+    /** 펼치기 묶음 크기 상한(spec/journal/expand.md §5: rows 상한 64). 넘는 값은 형식 위반이다(X2). */
+    static final int EXPAND_MAX_COUNT = 64;
+
+    /**
+     * X2(spec/journal/expand.md §4.4)를 건 묶음 안 순번. 순번 ≥ 크기이거나 크기가 상한을 넘으면 0(펼치지 않은 레코드)으로
+     * 본다 — 저장소가 손상 값으로 원문 줄 키({@code offset − expand_index}, §4.2)를 엉뚱하게 만들지 않게. 레코드는 버리지
+     * 않는다(X1). 값은 부호 없는 32비트라 {@link Integer#compareUnsigned}로 비교한다. Go 런너(journal/go/store)와 같은 규칙이다.
+     */
+    static int expandIndexOf(JournalRecordView view) {
+        int index = view.expandIndex();
+        int count = view.expandCount();
+        if (Integer.compareUnsigned(count, EXPAND_MAX_COUNT) > 0 || Integer.compareUnsigned(index, count) >= 0) {
+            return 0;
+        }
+        return index;
     }
 
     /**
@@ -469,6 +492,7 @@ final class BatchBuffer implements RecordBatch {
         recModule = Arrays.copyOf(recModule, capacity);
         recSchemaVersion = Arrays.copyOf(recSchemaVersion, capacity);
         recFlags = Arrays.copyOf(recFlags, capacity);
+        recExpandIndex = Arrays.copyOf(recExpandIndex, capacity);
         slots = Arrays.copyOf(slots, capacity);
     }
 

@@ -65,6 +65,9 @@ type RunnerMetrics struct {
 	// DecodeErrors는 CRC는 통과했는데 protobuf로 풀 수 없어 건너뛴 레코드 수다.
 	// 0이 아니면 writer 쪽 결함이다. 건너뛴 레코드는 경고 로그에 offset이 남는다.
 	DecodeErrors uint64
+	// ExpandMalformed는 펼치기 칸(expand_index·expand_count)이 형식 위반이라 0으로 보고 저장한 레코드 수다
+	// (spec/journal/expand.md §4.4 X2). 레코드는 저장했다. 0이 아니면 writer(ingest) 결함이나 손상이다.
+	ExpandMalformed uint64
 
 	// Batches는 Write가 OK·PARTIAL로 받은 배치 수다(재시도는 세지 않는다).
 	Batches uint64

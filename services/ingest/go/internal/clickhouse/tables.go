@@ -35,10 +35,10 @@ type table struct {
 }
 
 // headerColumns는 레코드 헤더에서 오는 컬럼이다(columns.json source = journal_stream·journal_offset·
-// header·schema_version·flags). 쓰는 순서가 이것이다.
+// header·schema_version·flags·expand_index). 쓰는 순서가 이것이다.
 var headerColumns = []string{
 	"journal_stream", "journal_generation", "journal_offset", "event_time", "recv_time", "tenant_id", "site_id",
-	"device_id", "device_type", "module_id", "schema_version", "flags",
+	"device_id", "device_type", "module_id", "schema_version", "flags", "expand_index",
 }
 
 // deviceMapColumns는 장비 고유 필드의 타입별 Map이다(columns.json device_maps 순서).

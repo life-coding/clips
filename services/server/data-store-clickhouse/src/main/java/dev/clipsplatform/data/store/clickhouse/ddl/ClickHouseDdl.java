@@ -64,6 +64,11 @@ public final class ClickHouseDdl {
             statements.add("ALTER TABLE " + q(table.name()) + " ADD COLUMN IF NOT EXISTS " + q(StorageLayout.GENERATION_COLUMN)
                     + " LowCardinality(String) AFTER " + q(StorageLayout.STREAM_COLUMN));
         }
+        // 이행(F11): expand_index 칸이 생기기 전에 만든 테이블에 칸을 더한다. 옛 행은 0 = 펼치지 않은 레코드라 뜻이 맞다.
+        for (Table table : layout.tables()) {
+            statements.add("ALTER TABLE " + q(table.name()) + " ADD COLUMN IF NOT EXISTS "
+                    + q(StorageLayout.EXPAND_INDEX_COLUMN) + " UInt8 AFTER " + q(StorageLayout.FLAGS_COLUMN));
+        }
         for (Rollup rollup : layout.rollups()) {
             statements.add(createRollup(rollup));
         }
@@ -72,12 +77,22 @@ public final class ClickHouseDdl {
                 statements.add(createView(rollup, source));
             }
         }
+        layout.attackState().ifPresent(attack -> {
+            statements.add(createAttackState(attack));
+            statements.add(createAttackStateView(attack));
+            statements.add(createAttackView(attack));
+        });
         return List.copyOf(statements);
     }
 
     /** 지울 문. MV를 먼저 지운다(원본에 insert가 들어오는 중에 MV 대상이 사라지지 않게). */
     public List<String> dropStatements() {
         List<String> statements = new ArrayList<>();
+        layout.attackState().ifPresent(attack -> {
+            statements.add("DROP VIEW IF EXISTS " + q(attack.view()));
+            statements.add("DROP VIEW IF EXISTS " + q(attack.mv()));
+            statements.add("DROP TABLE IF EXISTS " + q(attack.table()));
+        });
         for (Rollup rollup : layout.rollups()) {
             for (String source : rollup.sources()) {
                 statements.add("DROP VIEW IF EXISTS " + q(rollup.viewName(source)));
@@ -203,12 +218,24 @@ public final class ClickHouseDdl {
             }
             groupBy.add(q(column.name()));
         }
+        // double 필드: 그 필드의 지표 열 중 하나라도 Float64면 원천이 double이다(건수 열 count_<f>는 UInt64라 따로 알 수 없다).
+        java.util.Set<String> doubles = new java.util.TreeSet<>();
+        for (RollupColumn column : rollup.metricColumns()) {
+            if (column.type().contains("Float64")) {
+                doubles.add(column.field());
+            }
+        }
         for (RollupColumn column : rollup.metricColumns()) {
             MetricKind kind = column.kind().orElseThrow();
+            String value = valueOf(column.field(), doubles.contains(column.field()));
             String expression = switch (kind) {
                 case COUNT -> "count()";
-                case SUM -> "sum(ifNull(" + q(column.field()) + ", 0))";
+                case SUM -> "sum(ifNull(" + value + ", 0))";
                 case DISTINCT -> "uniqState(" + q(column.field()) + ")";
+                case MIN -> "min(" + value + ")";
+                case MAX -> "max(" + value + ")";
+                // count(식)은 NULL을 세지 않는다. NaN은 valueOf가 NULL로 바꿨다.
+                case VALUE_COUNT -> "count(" + value + ")";
             };
             select.add("    " + expression + " AS " + q(column.name()));
         }
@@ -216,6 +243,141 @@ public final class ClickHouseDdl {
         sql.append("FROM ").append(q(source)).append('\n');
         sql.append("GROUP BY ").append(String.join(", ", groupBy));
         return sql.toString();
+    }
+
+    /**
+     * 지표의 입력 값 식. {@code double} 필드는 NaN을 NULL로 바꾼다 — spec/ir/README.md 3.24(NaN은 없는 값), 그리고 NaN 하나가
+     * 합을 NaN으로 만들지 않게. ingest가 NaN을 막지만(expand.md §3.3) 롤업은 원본과 같은 규칙이어야 한다. 정수·시각 필드는 그대로다.
+     */
+    private static String valueOf(String fieldName, boolean isDouble) {
+        if (fieldName.isEmpty()) {
+            return "";
+        }
+        String field = q(fieldName);
+        if (isDouble) {
+            return "if(isNaN(ifNull(" + field + ", 0)), NULL, " + field + ")";
+        }
+        return field;
+    }
+
+    // ---------------------------------------------------------------- 공격 단위 상태 표 (F11)
+
+    private static String createAttackState(StorageLayout.AttackStateTable attack) {
+        StringBuilder sql = new StringBuilder();
+        sql.append("CREATE TABLE IF NOT EXISTS ").append(q(attack.table())).append("\n(\n");
+        List<String> lines = new ArrayList<>();
+        for (RollupColumn column : attack.keyColumns()) {
+            lines.add("    " + q(column.name()) + " " + column.type());
+        }
+        for (RollupColumn column : attack.metricColumns()) {
+            lines.add("    " + q(column.name()) + " " + column.type());
+        }
+        sql.append(String.join(",\n", lines)).append("\n)\n");
+        sql.append("ENGINE = AggregatingMergeTree\n");
+        // 파티션을 두지 않는다: 공격 하나가 날·달 경계를 넘으면 행이 다른 파티션에 갈려 영원히 합쳐지지 않는다. 표는 공격 수만큼만
+        // 행이 있어 작다. 읽는 쪽(뷰)이 늘 GROUP BY로 합치므로 병합 전이어도 결과는 같다.
+        sql.append("ORDER BY (").append(attack.keyColumns().stream().map(c -> q(c.name()))
+                .collect(Collectors.joining(", "))).append(")\n");
+        // 보관: 마지막으로 보인 시각 + 원천 카테고리 보관 기간. 원본 로그가 지워진 공격은 표에서도 빠진다.
+        sql.append("TTL toDateTime(").append(q(StorageLayout.ATTACK_LAST_COLUMN)).append(") + INTERVAL ")
+                .append(attack.retentionDays()).append(" DAY\n");
+        sql.append("SETTINGS non_replicated_deduplication_window = ").append(StorageLayout.DEDUP_WINDOW_BLOCKS);
+        return sql.toString();
+    }
+
+    private static String createAttackStateView(StorageLayout.AttackStateTable attack) {
+        List<String> select = new ArrayList<>();
+        List<String> groupBy = new ArrayList<>();
+        for (RollupColumn column : attack.keyColumns()) {
+            String expression = column.name().equals(attack.keyField())
+                    ? "assumeNotNull(" + q(column.field()) + ") AS " + q(column.name()) : q(column.field());
+            select.add("    " + expression);
+            groupBy.add(q(column.name()));
+        }
+        for (RollupColumn column : attack.metricColumns()) {
+            String field = column.field().isEmpty() ? "" : q(column.field());
+            String expression;
+            if (column.name().equals(StorageLayout.ATTACK_PHASES_COLUMN)) {
+                List<String> labels = new ArrayList<>();
+                List<String> bits = new ArrayList<>();
+                attack.phaseBits().forEach((label, bit) -> {
+                    labels.add(literal(label));
+                    bits.add(Integer.toString(bit));
+                });
+                // 단계 값은 사전 라벨(소문자)로 저장된다. 목록에 없는 값·NULL은 0 = 비트 없음.
+                expression = "groupBitOr(toUInt8(transform(ifNull(" + field + ", ''), [" + String.join(", ", labels)
+                        + "], [" + String.join(", ", bits) + "], 0)))";
+            } else {
+                expression = switch (column.kind().orElseThrow()) {
+                    case COUNT -> "count()";
+                    case MIN -> "min(" + field + ")";
+                    case MAX -> column.type().contains("Nullable(String)")
+                            ? "max(CAST(" + field + ", 'Nullable(String)'))" : "max(" + field + ")";
+                    default -> throw new IllegalStateException("상태 표에 쓰지 않는 지표: " + column.name());
+                };
+            }
+            select.add("    " + expression + " AS " + q(column.name()));
+        }
+        String key = q(attack.keyField());
+        return "CREATE MATERIALIZED VIEW IF NOT EXISTS " + q(attack.mv()) + " TO " + q(attack.table()) + " AS\nSELECT\n"
+                + String.join(",\n", select) + "\nFROM " + q(attack.source())
+                // 식별자가 없으면 어느 공격인지 모른다. 빈 문자열도 같다.
+                + "\nWHERE " + key + " IS NOT NULL AND " + key + " != ''"
+                + "\nGROUP BY " + String.join(", ", groupBy);
+    }
+
+    /**
+     * 읽는 뷰: 병합 전 행을 공격마다 합쳐 최종 값으로 보인다. 출력 이름은 상태 컬럼과 겹치지 않게 짓는다 — ClickHouse는 SELECT의
+     * 별칭을 같은 SELECT의 집계 인자에서도 보므로 {@code max(x) AS x}가 집계 안의 집계가 된다.
+     */
+    private static String createAttackView(StorageLayout.AttackStateTable attack) {
+        List<String> inner = new ArrayList<>();
+        List<String> groupBy = new ArrayList<>();
+        for (RollupColumn column : attack.keyColumns()) {
+            inner.add("        " + q(column.name()));
+            groupBy.add(q(column.name()));
+        }
+        List<String> outer = new ArrayList<>();
+        for (RollupColumn column : attack.keyColumns()) {
+            outer.add("    " + q(column.name()));
+        }
+        for (RollupColumn column : attack.metricColumns()) {
+            String state = q(column.name());
+            String out = attackOutputName(attack, column);
+            String expression = switch (column.name()) {
+                case StorageLayout.ATTACK_PHASES_COLUMN -> "groupBitOr(" + state + ")";
+                case StorageLayout.COUNT_COLUMN -> "sum(" + state + ")";
+                default -> (column.kind().orElseThrow() == MetricKind.MIN ? "min(" : "max(") + state + ")";
+            };
+            inner.add("        " + expression + " AS " + q(out));
+            outer.add("    " + q(out));
+        }
+        String bits = q(attackOutputName(attack, attack.metricColumns().stream()
+                .filter(c -> c.name().equals(StorageLayout.ATTACK_PHASES_COLUMN)).findFirst().orElseThrow()));
+        outer.add("    toUInt8(bitCount(" + bits + ")) AS " + q("phases"));
+        outer.add("    if(bitAnd(" + bits + ", " + attack.closedBit() + ") != 0, 'closed', 'open') AS "
+                + q("attack_state"));
+        return "CREATE VIEW IF NOT EXISTS " + q(attack.view()) + " AS\nSELECT\n" + String.join(",\n", outer)
+                + "\nFROM\n(\n    SELECT\n" + String.join(",\n", inner) + "\n    FROM " + q(attack.table())
+                + "\n    GROUP BY " + String.join(", ", groupBy) + "\n)";
+    }
+
+    /**
+     * 뷰의 출력 이름. 콘텐츠 위젯(M-DD1·M-DD2·A-DD3)이 쓰는 별칭과 맞춘다: 시작 {@code started_at}, 마지막
+     * {@code last_seen}, 최고치 {@code peak_<f>}, 속성은 필드 이름 그대로, 단계 비트 {@code phase_bits}, 건수 {@code events}.
+     */
+    public static String attackOutputName(StorageLayout.AttackStateTable attack, RollupColumn column) {
+        return switch (column.name()) {
+            case StorageLayout.ATTACK_FIRST_COLUMN -> "started_at";
+            case StorageLayout.ATTACK_LAST_COLUMN -> "last_seen";
+            case StorageLayout.ATTACK_PHASES_COLUMN -> "phase_bits";
+            case StorageLayout.COUNT_COLUMN -> "events";
+            default -> {
+                String field = column.field();
+                boolean attribute = column.type().contains("Nullable(String)");
+                yield attribute ? field : "peak_" + field;
+            }
+        };
     }
 
     private String columnsJson() {
@@ -307,8 +469,20 @@ public final class ClickHouseDdl {
                     .append("] }");
             rollups.add(r.toString());
         }
-        out.append(String.join(",\n", rollups)).append("\n  ]\n");
-        out.append("}\n");
+        out.append(String.join(",\n", rollups)).append("\n  ]");
+        layout.attackState().ifPresent(attack -> {
+            out.append(",\n  \"attack_state\": { \"table\": ").append(json(attack.table()))
+                    .append(", \"view\": ").append(json(attack.view()))
+                    .append(", \"source\": ").append(json(attack.source()))
+                    .append(", \"retention_days\": ").append(attack.retentionDays())
+                    .append(", \"keys\": [")
+                    .append(attack.keyColumns().stream().map(c -> json(c.name())).collect(Collectors.joining(", ")))
+                    .append("], \"view_columns\": [")
+                    .append(attack.metricColumns().stream().map(c -> json(attackOutputName(attack, c)))
+                            .collect(Collectors.joining(", ")))
+                    .append(", \"phases\", \"attack_state\"] }");
+        });
+        out.append("\n}\n");
         return out.toString();
     }
 

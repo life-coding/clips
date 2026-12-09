@@ -172,4 +172,48 @@ class StorageLayoutTest {
         assertTrue(layout.rollups().stream().anyMatch(r -> r.name().equals("rollup_device_types_1d")), "A8 일 단위 장비 유형 요약");
         assertTrue(layout.rollups().stream().noneMatch(r -> r.name().equals("rollup_device_types_1m")), "요약은 1d만 만든다");
     }
+
+    @Test
+    void everyTableKeepsTheExpandIndex() {
+        // F11(spec/journal/expand.md §6): 펼친 레코드의 머리(원문)를 찾는 칸. 테이블마다 모양을 같게 모든 원본 테이블에 둔다.
+        for (Table table : layout.tables()) {
+            StoredColumn column = table.column(StorageLayout.EXPAND_INDEX_COLUMN).orElseThrow(() -> new AssertionError(table.name()));
+            assertEquals(Source.EXPAND_INDEX, column.source(), table.name());
+            assertEquals("UInt8", column.type(), table.name());
+        }
+    }
+
+    @Test
+    void counterRollupReadsOnlyMetricsAndKeepsMinMaxAvgStates() {
+        StorageLayout.Rollup counter = layout.rollups().stream().filter(r -> r.name().equals("rollup_counter_1m"))
+                .findFirst().orElseThrow();
+        assertEquals(java.util.List.of("log_metrics"), counter.sources());
+        Set<String> metrics = counter.metricColumns().stream().map(StorageLayout.RollupColumn::name)
+                .collect(Collectors.toSet());
+        // IR 3.29: avg는 합과 값 있는 수를 따로 둔다.
+        assertTrue(metrics.containsAll(Set.of("sum_bytes", "sum_pkts", "min_cpu_usage", "max_cpu_usage", "sum_cpu_usage",
+                "count_cpu_usage")), metrics.toString());
+        // 이벤트 롤업은 카운터 레코드를 세지 않는다(expand.md §6).
+        for (StorageLayout.Rollup rollup : layout.rollups()) {
+            if (!rollup.rollup().equals("counter")) {
+                assertFalse(rollup.sources().contains("log_metrics"), rollup.name());
+            }
+        }
+    }
+
+    @Test
+    void attackPhasesMatchTheSchemaEnum() throws java.io.IOException {
+        // 생성물(Java)에 enum이 없어 categories.json 글을 직접 읽어 대조한다. 비트 순서가 어긋나면 진행 상태가 틀린다.
+        java.nio.file.Path categories = java.nio.file.Path.of(System.getProperty("clips.ddlDir"))
+                .resolve("../../model/categories.json").normalize();
+        String text = java.nio.file.Files.readString(categories);
+        java.util.regex.Matcher m = java.util.regex.Pattern.compile(
+                "\"name\":\\s*\"attack_phase\"[^}]*?\"enum\":\\s*\\[([^\\]]*)\\]").matcher(text);
+        assertTrue(m.find(), "categories.json에 attack_phase enum이 없다");
+        java.util.List<String> values = java.util.Arrays.stream(m.group(1).split(","))
+                .map(v -> v.strip().replace("\"", "")).toList();
+        StorageLayout.AttackStateTable attack = layout.attackState().orElseThrow();
+        assertEquals(values, java.util.List.copyOf(attack.phaseBits().keySet()));
+        assertEquals(4, attack.closedBit(), "end = 세 번째 단계");
+    }
 }

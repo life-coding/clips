@@ -55,11 +55,7 @@ class RecordProtoFieldNumberTest {
      * <p>여기에 넣으려면 이유를 적는다. 이유 없이 넣으면 이 테스트가 막으려는 "조용한 누락"을
      * 손으로 허용하는 것이다.
      */
-    private static final Map<String, String> INTENTIONALLY_UNREAD = Map.of(
-            // S7 spec PR은 계약만 더한다. 디코더·뷰 반영은 C 흐름 몫이고, 그때 이 두 줄을 지운다.
-            // 읽지 않아도 안전하다: 펼친 레코드의 원문 연결 정보일 뿐 기존 칸의 뜻은 그대로다(expand.md §4.4 X3).
-            "JournalRecord.expand_index", "S7 펼치기 묶음 필드(spec/journal/expand.md). 디코더 반영 전 — C 흐름",
-            "JournalRecord.expand_count", "S7 펼치기 묶음 필드(spec/journal/expand.md). 디코더 반영 전 — C 흐름");
+    private static final Map<String, String> INTENTIONALLY_UNREAD = Map.of();
 
     /** 디코더 상수 접두어 → 그 상수가 가리키는 proto 메시지들. */
     private static final Map<String, List<String>> PREFIX_TO_MESSAGES = Map.of(
@@ -84,6 +80,8 @@ class RecordProtoFieldNumberTest {
             Map.entry("JournalRecord.module_id", v -> v.moduleId() == 1),
             Map.entry("JournalRecord.schema_version", v -> v.schemaVersion() == 1),
             Map.entry("JournalRecord.flags", v -> v.flags() == 1),
+            Map.entry("JournalRecord.expand_index", v -> v.expandIndex() == 1),
+            Map.entry("JournalRecord.expand_count", v -> v.expandCount() == 1),
             Map.entry("JournalRecord.raw", v -> v.rawLength() == 4),
             Map.entry("JournalRecord.fields", v -> v.fieldCount() == 1),
             Map.entry("Field.field_id", v -> v.field(0).fieldId() == 1),

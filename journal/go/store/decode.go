@@ -35,6 +35,8 @@ const (
 	recordFlags         = protowire.Number(9)
 	recordRaw           = protowire.Number(10)
 	recordFields        = protowire.Number(11)
+	recordExpandIndex   = protowire.Number(12)
+	recordExpandCount   = protowire.Number(13)
 
 	fieldFieldID = protowire.Number(1)
 	fieldStr     = protowire.Number(2)
@@ -49,6 +51,10 @@ const (
 	// listValues는 StringList.values와 Int64List.values의 번호다. 둘 다 1이다.
 	listValues = protowire.Number(1)
 )
+
+// expandMaxCount는 한 줄에서 나오는 레코드 수의 상한이다(spec/journal/expand.md §5: rows 상한 64).
+// 이보다 큰 expand_count는 형식 위반이다(X2).
+const expandMaxCount = 64
 
 // flagSkipStore는 record.proto의 FLAG_SKIP_STORE(0x0001)다. store 소비자는 이 레코드를
 // 건너뛴다 (streams.md §2, store-writer.md §1). 번호 대조는 TestFieldNumbersMatchDescriptor가 한다.
@@ -88,7 +94,8 @@ func decodeWire(buf []byte, rec *StoredRecord, fields []Field, keepFields bool) 
 			return fields, fmt.Errorf("%w: 태그: %w", errMalformed, protowire.ParseError(n))
 		}
 		buf = buf[n:]
-		if typ == protowire.VarintType && num >= recordEventTimeUS && num <= recordFlags {
+		if typ == protowire.VarintType && (num >= recordEventTimeUS && num <= recordFlags ||
+			num == recordExpandIndex || num == recordExpandCount) {
 			v, m := protowire.ConsumeVarint(buf)
 			if m < 0 {
 				return fields, fmt.Errorf("%w: 필드 %d: %w", errMalformed, num, protowire.ParseError(m))
@@ -127,7 +134,25 @@ func decodeWire(buf []byte, rec *StoredRecord, fields []Field, keepFields bool) 
 		}
 		buf = buf[m:]
 	}
+	normalizeExpand(rec)
 	return fields, nil
+}
+
+// normalizeExpand는 펼치기 칸에 expand.md §4.4 X2를 건다: expand_index ≥ expand_count이거나
+// expand_count > 64이면 두 값을 0(펼치지 않은 레코드)으로 본다. 레코드는 버리지 않는다(X1).
+//
+// 왜 디코더에서 하는가: 이 값으로 원문 줄 키(offset − expand_index, §4.2)를 만드는 저장소가 손상 값을 받으면
+// 엉뚱한 레코드를 머리로 가리킨다. 경계에서 한 번 막으면 writer마다 검사를 되풀이하지 않는다.
+// 둘 다 0이면 펼치지 않은 레코드라 위반이 아니다.
+func normalizeExpand(rec *StoredRecord) {
+	if rec.ExpandIndex == 0 && rec.ExpandCount == 0 {
+		return
+	}
+	if rec.ExpandCount > expandMaxCount || rec.ExpandIndex >= rec.ExpandCount {
+		rec.ExpandIndex = 0
+		rec.ExpandCount = 0
+		rec.expandMalformed = true
+	}
 }
 
 // sortFieldsByID는 Fields를 field_id 오름차순으로 맞춘다.
@@ -174,6 +199,10 @@ func setHeaderVarint(rec *StoredRecord, num protowire.Number, v uint64) {
 		rec.SchemaVersion = uint32(v)
 	case recordFlags:
 		rec.Flags = uint32(v)
+	case recordExpandIndex:
+		rec.ExpandIndex = uint32(v)
+	case recordExpandCount:
+		rec.ExpandCount = uint32(v)
 	}
 }
 
@@ -380,5 +409,8 @@ func resetHeader(rec *StoredRecord) {
 	rec.ModuleID = 0
 	rec.SchemaVersion = 0
 	rec.Flags = 0
+	rec.ExpandIndex = 0
+	rec.ExpandCount = 0
+	rec.expandMalformed = false
 	rec.Raw = nil
 }

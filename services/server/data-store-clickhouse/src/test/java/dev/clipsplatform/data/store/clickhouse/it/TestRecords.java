@@ -230,8 +230,11 @@ public final class TestRecords {
         List<Rec> out = new ArrayList<>();
         long span = (END.toEpochMilli() - START.toEpochMilli()) * 1000L;
         Set<Long> used = new TreeSet<>();
+        // 이벤트 모듈만 고른다. 카운터 모듈(metrics, A11)은 필드 모양이 달라(공통 이벤트 칸 없음) 이 생성기가 만들지 않는다 —
+        // 카운터 저장은 CounterRollupTest(F11)가 따로 본다.
+        List<Modules.Module> modules = Modules.MODULES.stream().filter(m -> !m.category().equals("metrics")).toList();
         for (int i = 0; i < count; i++) {
-            Modules.Module module = Modules.MODULES.get(random.nextInt(Modules.MODULES.size()));
+            Modules.Module module = modules.get(random.nextInt(modules.size()));
             // 절반은 마지막 하루에 몰아 1일 범위의 예제가 충분히 걸리게 한다. 시각은 겹치지 않게(정렬 동률 없음).
             long micros;
             do {

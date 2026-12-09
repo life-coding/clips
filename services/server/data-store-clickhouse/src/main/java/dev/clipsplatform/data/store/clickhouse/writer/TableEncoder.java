@@ -151,6 +151,8 @@ final class TableEncoder {
                 case HEADER -> writeHeader(column.fieldId(), record);
                 case SCHEMA_VERSION -> rows.writeInt32(record.schemaVersion());
                 case FLAGS -> rows.writeInt32(record.flags());
+                // UInt8: 런너가 X2(expand.md §4.4)로 0..63에 묶었다.
+                case EXPAND_INDEX -> rows.writeByte(record.expandIndex());
                 case FIELD -> {
                     int slot = slotByFieldId[column.fieldId()];
                     if (slotStart[slot] < 0) {

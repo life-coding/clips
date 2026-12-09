@@ -50,6 +50,7 @@ func assertSameRecord(t *testing.T, want *journalv1alpha1.JournalRecord, got *St
 		got.TenantID != want.TenantId || got.SiteID != want.SiteId || got.DeviceID != want.DeviceId ||
 		got.DeviceType != want.DeviceType || got.ModuleID != want.ModuleId ||
 		got.SchemaVersion != want.SchemaVersion || got.Flags != want.Flags ||
+		got.ExpandIndex != want.ExpandIndex || got.ExpandCount != want.ExpandCount ||
 		string(got.Raw) != string(want.Raw) {
 		t.Fatalf("offset %d 머리값이 다르다: %+v", got.Offset, got)
 	}
@@ -121,6 +122,8 @@ func TestFieldNumbersMatchDescriptor(t *testing.T) {
 		{record, "flags", recordFlags},
 		{record, "raw", recordRaw},
 		{record, "fields", recordFields},
+		{record, "expand_index", recordExpandIndex},
+		{record, "expand_count", recordExpandCount},
 		{field, "field_id", fieldFieldID},
 		{field, "str", fieldStr},
 		{field, "i64", fieldI64},
@@ -227,5 +230,49 @@ func TestBatchAddDoesNotAllocateAfterWarmup(t *testing.T) {
 	fill() // 가장 큰 배치만큼 키운다
 	if allocs := testing.AllocsPerRun(20, fill); allocs != 0 {
 		t.Errorf("배치 하나에 할당 %.1f번, 기대 0", allocs)
+	}
+}
+
+// TestDecodeExpandFields는 펼치기 칸(record.proto 12·13)을 풀고 X2(spec/journal/expand.md §4.4)를 거는지 본다.
+// 위반 레코드는 버리지 않고 두 값을 0으로 본다.
+func TestDecodeExpandFields(t *testing.T) {
+	cases := []struct {
+		name               string
+		index, count       uint32
+		wantIndex, wantCnt uint32
+		malformed          bool
+	}{
+		{"펼치지 않음", 0, 0, 0, 0, false},
+		{"머리", 0, 30, 0, 30, false},
+		{"마지막", 29, 30, 29, 30, false},
+		{"상한 그대로", 63, 64, 63, 64, false},
+		{"순번 = 크기", 30, 30, 0, 0, true},
+		{"크기 없는 순번", 3, 0, 0, 0, true},
+		{"상한 초과", 1, 65, 0, 0, true},
+		{"아주 큰 크기", 0, 1 << 31, 0, 0, true},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			buf, err := proto.Marshal(&journalv1alpha1.JournalRecord{
+				EventTimeUs: 1, ModuleId: 3014, Raw: []byte("x"),
+				ExpandIndex: c.index, ExpandCount: c.count,
+				Fields: []*journalv1alpha1.Field{{FieldId: 18, Value: &journalv1alpha1.Field_I64{I64: 7}}},
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			// 앞 레코드의 값이 남지 않는지도 본다: 같은 StoredRecord를 재사용한다.
+			rec := StoredRecord{ExpandIndex: 9, ExpandCount: 9, expandMalformed: !c.malformed}
+			if err := decodeRecord(buf, &rec); err != nil {
+				t.Fatal(err)
+			}
+			if rec.ExpandIndex != c.wantIndex || rec.ExpandCount != c.wantCnt || rec.expandMalformed != c.malformed {
+				t.Fatalf("(%d/%d) → (%d/%d, 위반 %v), 기대 (%d/%d, 위반 %v)", c.index, c.count,
+					rec.ExpandIndex, rec.ExpandCount, rec.expandMalformed, c.wantIndex, c.wantCnt, c.malformed)
+			}
+			if len(rec.Fields) != 1 || rec.Fields[0].Int != 7 || string(rec.Raw) != "x" {
+				t.Fatalf("위반이어도 레코드는 그대로 풀어야 한다: %+v", rec)
+			}
+		})
 	}
 }

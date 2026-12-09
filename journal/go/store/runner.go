@@ -283,12 +283,12 @@ func (r *Runner) fillBatch(ctx context.Context) error {
 	batchCtx, cancel := context.WithTimeout(ctx, r.cfg.MaxBatchWait)
 	defer cancel()
 
-	var read, skipped, decodeErrors uint64
+	var read, skipped, decodeErrors, expandMalformed uint64
 	defer func() {
 		if read > 0 {
 			r.lastReadAt = r.cfg.Now()
 		}
-		r.addReadCounters(read, skipped, decodeErrors)
+		r.addReadCounters(read, skipped, decodeErrors, expandMalformed)
 	}()
 	for r.batch.recordCount() < r.maxBatchRecords && r.batch.bytes() < r.cfg.MaxBatchBytes {
 		if _, err := r.src.Next(batchCtx); err != nil {
@@ -307,6 +307,11 @@ func (r *Runner) fillBatch(ctx context.Context) error {
 			decodeErrors++
 			r.log.Warn("레코드를 풀 수 없어 건너뛴다", "offset", offset, "error", err)
 			continue
+		}
+		if rec.expandMalformed {
+			// X2(expand.md §4.4): 경고하고 펼치지 않은 레코드로 저장한다. 한 건 때문에 멈추지 않는다.
+			expandMalformed++
+			r.log.Warn("펼치기 칸이 형식 위반이라 0으로 보고 저장한다", "offset", offset)
 		}
 		if rec.Flags&flagSkipStore != 0 {
 			r.batch.drop()
@@ -599,12 +604,13 @@ func (r *Runner) setState(state RunnerState, cause error) {
 	}
 }
 
-func (r *Runner) addReadCounters(read, skipped, decodeErrors uint64) {
+func (r *Runner) addReadCounters(read, skipped, decodeErrors, expandMalformed uint64) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.metrics.RecordsRead += read
 	r.metrics.RecordsSkipped += skipped
 	r.metrics.DecodeErrors += decodeErrors
+	r.metrics.ExpandMalformed += expandMalformed
 }
 
 func (r *Runner) recordBatchWritten(res WriteResult, records int) {

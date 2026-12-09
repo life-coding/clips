@@ -736,14 +736,21 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             }
             Set<String> metricColumns = new TreeSet<>();
             rollup.metricColumns().forEach(c -> metricColumns.add(c.name()));
-            boolean allSources = rollup.sources().size() == layout.tables().size();
-            if (!allSources) {
-                Set<String> sources = new TreeSet<>();
-                rollup.sources().forEach(s -> sources.add(s.substring(StorageLayout.TABLE_PREFIX.length())));
-                if (categories.isEmpty() || !sources.containsAll(categories)) {
+            // 원천이 질의의 카테고리 범위를 덮어야 한다. 카테고리 칸이 없는 롤업은 원천 하나면 상수로 붙이고(rollupTableExpr),
+            // 원천이 여럿이면 카테고리로 가를 수 없으므로 범위가 원천과 똑같을 때만(카테고리 조건·차원 없이) 쓴다.
+            // F11: A11이 metrics 테이블을 더한 뒤 "원천 = 모든 테이블"이 아니게 된 device_types(카테고리 칸 없음, 원천 넷)가
+            // 카테고리 상수 traffic으로 group_by(category)에 답하던 것을 막는다.
+            Set<String> sources = new TreeSet<>();
+            rollup.sources().forEach(s -> sources.add(s.substring(StorageLayout.TABLE_PREFIX.length())));
+            if (categories.isEmpty() || !sources.containsAll(categories)) {
+                continue;
+            }
+            if (!keys.contains("category")) {
+                if (sources.size() == 1) {
+                    keys.add("category");
+                } else if (!sources.equals(categories)) {
                     continue;
                 }
-                keys.add("category");
             }
             boolean ok = true;
             for (String field : filterFields) {
