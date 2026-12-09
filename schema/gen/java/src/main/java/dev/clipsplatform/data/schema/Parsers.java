@@ -500,7 +500,7 @@ public final class Parsers {
                     new Column("slice_seconds", 103027, 103081, FieldIds.FieldType.INT64, false, "", "slice_seconds", "n/a", ""),
                     new Column("threshold_packets", 103028, 103082, FieldIds.FieldType.INT64, false, "", "threshold_packets", "n/a", ""),
                     new Column("threshold_bytes", 103029, 103083, FieldIds.FieldType.STRING, false, "", "dev.threshold_bytes", "ci", ""),
-                    new Column("attack_rate", 103030, 103084, FieldIds.FieldType.INT64, false, "", "attack_rate", "n/a", ""),
+                    new Column("attack_rate", 103030, 103084, FieldIds.FieldType.INT64, true, "", "attack_rate", "n/a", ""),
                     new Column("zone_name", 103031, 103085, FieldIds.FieldType.STRING, true, "", "zone_name", "ci", ""),
                     new Column("attack_id", 103032, 103086, FieldIds.FieldType.STRING, true, "", "dev.attack_id", "ci", ""),
                     new Column("direction", 103033, 103087, FieldIds.FieldType.STRING, true, "", "dev.direction", "ci", ""),

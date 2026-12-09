@@ -372,6 +372,12 @@
       "type": "string"
     },
     {
+      "field_id": 2010,
+      "key": "threat.threat_rate",
+      "layer": "category:threat",
+      "type": "int64"
+    },
+    {
       "field_id": 3000,
       "key": "ddos.attack_id",
       "layer": "category:ddos",

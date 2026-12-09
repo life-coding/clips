@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
-  "schema_version": 6,
-  "pack_version": "sha256:5e238e4e62f2aac3ed58263bbf11b5a3a3d42c23b627b5ad4173c9f541e65024",
+  "schema_version": 7,
+  "pack_version": "sha256:a7513d6d3a9333085dab47fee3a6c4e42f42c17e91cbc8f552d4d4b7f89ca011",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -818,14 +818,14 @@
     },
     "ddos.attack_rate_trend": {
       "version": "v0",
-      "$comment": "A-DD1 공격 속도 추이 (A14). 공격 속도는 DDoS 장비의 탐지 로그(dpxIps 3020, threat)에만 있다(장비 칸 attack_rate — 공격 시작·종료 로그 3170·3171에는 속도 칸이 없다, log-schema.json). 그래서 범위를 모듈 dpxIps로 두고 화면 인자 attack이 threat_attack_id로 붙는다. 버킷마다 최고 속도(max)와 탐지 수. 단위는 장비 정의(attack_rate 설명).",
+      "$comment": "A-DD1 공격 속도 추이 (A14, A14b). 공격 속도는 DDoS 장비의 탐지 로그(dpxIps 3020, threat)에만 있다 — 공격 시작·종료 로그 3170·3171에는 속도 칸이 없다(log-schema.json). A14b에서 threat 필드 threat_rate로 올려 모듈 조건 없이 threat·DDOS 범위로 읽고, 화면 인자 attack이 threat_attack_id로 붙는다. 버킷마다 최고 속도(max)와 탐지 수. 단위는 장비 정의(threat_rate 설명).",
       "id": "ddos.attack_rate_trend",
       "spec_ref": "A-DD1",
       "title": "공격 속도 추이",
       "question": "공격이 얼마나 컸고 언제 가장 셌나?",
       "scope": {
         "category": "threat",
-        "module": "dpxIps"
+        "device_type": "DDOS"
       },
       "source": {
         "kind": "stats",
@@ -835,7 +835,7 @@
           "metrics": [
             {
               "op": "max",
-              "field": "attack_rate",
+              "field": "threat_rate",
               "alias": "peak_rate"
             },
             {

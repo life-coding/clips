@@ -215,7 +215,8 @@ public final class Mappings {
                     new Mapping(2003, "direction", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(33), List.of(103087), 0L, "", "dpx_direction", TimeFormat.NONE, ""),
                     new Mapping(2007, "url", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(45), List.of(103099), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2008, "threat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(31), List.of(103085), 0L, "", "", TimeFormat.NONE, ""),
-                    new Mapping(2009, "threat_attack_id", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(32), List.of(103086), 0L, "", "", TimeFormat.NONE, "")
+                    new Mapping(2009, "threat_attack_id", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(32), List.of(103086), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(2010, "threat_rate", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(30), List.of(103084), 0L, "", "", TimeFormat.NONE, "")
             )),
             Map.entry(Modules.MODULE_ATTACK_START, List.of(
                     new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(104020, 104021), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),

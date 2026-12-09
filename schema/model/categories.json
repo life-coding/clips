@@ -41,7 +41,8 @@
         { "name": "detect_bytes", "type": "int64", "ocsf_path": "unmapped.detect_bytes", "description": "탐지된 바이트" },
         { "name": "url", "type": "string", "ocsf_path": "evidences.http_request.url.path", "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)" },
         { "name": "threat_zone", "type": "string", "ocsf_path": "unmapped.zone_name", "description": "탐지한 장비가 묶은 보호 구역(존) 이름 (dpxIps zone_name, Aips_Event szone). 뜻은 ddos.zone과 같고 OCSF 경로도 같지만 필드 이름 공간이 하나라(field-index) threat용 이름을 따로 둔다 (A12, S7의 stat_zone과 같은 방식)" },
-        { "name": "threat_attack_id", "type": "string", "collation": "cs", "ocsf_path": "unmapped.attack_id", "description": "이 탐지가 속한 공격의 식별자 (dpxIps attack_id, UUID). ddos.attack_id와 같은 값이라 공격 시작·종료 로그와 탐지 로그를 잇는 키다. ddos.attack_id는 finding_info.uid지만 threat에서는 그 자리를 signature_id(탐지 규칙)가 쓰므로 unmapped에 둔다 (A12)" }
+        { "name": "threat_attack_id", "type": "string", "collation": "cs", "ocsf_path": "unmapped.attack_id", "description": "이 탐지가 속한 공격의 식별자 (dpxIps attack_id, UUID). ddos.attack_id와 같은 값이라 공격 시작·종료 로그와 탐지 로그를 잇는 키다. ddos.attack_id는 finding_info.uid지만 threat에서는 그 자리를 signature_id(탐지 규칙)가 쓰므로 unmapped에 둔다 (A12)" },
+        { "name": "threat_rate", "type": "int64", "ocsf_path": "unmapped.attack_rate", "description": "탐지 시점의 공격 트래픽 양 (dpxIps attack_rate). 뜻·단위는 ddos.rate와 같고 단위는 장비 정의를 따른다(원천에 적혀 있지 않다). 이름 공간이 하나라 threat용 이름을 따로 둔다 (A14b, threat_zone과 같은 방식). 공격 하나의 최고치는 같은 threat_attack_id의 max다" }
       ]
     },
     {

@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 6
+const SchemaVersion uint32 = 7
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -96,6 +96,7 @@ const (
 	FieldThreatURL            FieldID = 2007 // string
 	FieldThreatThreatZone     FieldID = 2008 // string
 	FieldThreatThreatAttackID FieldID = 2009 // string
+	FieldThreatThreatRate     FieldID = 2010 // int64
 )
 
 // 카테고리 필드 (2계층): ddos
@@ -229,6 +230,7 @@ var ModelFields = []FieldMeta{
 	{ID: 2007, Name: "url", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.http_request.url.path", InHeader: false, Normalize: ""},
 	{ID: 2008, Name: "threat_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
 	{ID: 2009, Name: "threat_attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "threat", OCSFPath: "unmapped.attack_id", InHeader: false, Normalize: ""},
+	{ID: 2010, Name: "threat_rate", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.attack_rate", InHeader: false, Normalize: ""},
 	{ID: 3000, Name: "attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "ddos", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_phase", InHeader: false, Normalize: ""},
 	{ID: 3002, Name: "zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
@@ -327,6 +329,7 @@ var fieldByName = map[string]FieldID{
 	"url":                           2007,
 	"threat_zone":                   2008,
 	"threat_attack_id":              2009,
+	"threat_rate":                   2010,
 	"attack_id":                     3000,
 	"attack_phase":                  3001,
 	"zone":                          3002,
