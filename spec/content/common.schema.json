@@ -1,0 +1,194 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/content/v0/common.schema.json",
+  "title": "콘텐츠 팩 공통 정의 v0",
+  "description": "widget / board / constants 스키마가 공유하는 정의. 이 파일 자체는 콘텐츠 파일이 아니다.\n뜻과 검사 규칙은 spec/content/README.md에 있다. 네임스페이스(clipsplatform.dev)는 임시값이다(AGENTS.md §2, spec/ir/README.md §2와 같다).",
+  "$defs": {
+    "Version": {
+      "title": "콘텐츠 형식 버전",
+      "description": "콘텐츠 팩 형식의 메이저 버전. IR 버전(spec/ir의 `v0`)과 따로 움직인다.",
+      "const": "v0"
+    },
+
+    "Comment": {
+      "description": "사람이 읽는 설명. 생성기·server·화면은 무시한다.",
+      "type": "string",
+      "maxLength": 2048
+    },
+
+    "WidgetId": {
+      "title": "위젯 ID",
+      "description": "`<묶음>.<이름>`. 점으로 나눈 2~4 조각, 소문자·숫자·밑줄. 파일 이름이 `<id>.json`이어야 한다(README §5 V1).\n장비 유형 이름을 묶음으로 쓸 수 있다(`ddos.attack_timeline`) — 이름은 콘텐츠의 이름일 뿐 엔진이 해석하지 않는다.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]{0,31}(\\.[a-z][a-z0-9_]{0,47}){1,3}$"
+    },
+
+    "BoardId": {
+      "title": "화면 ID",
+      "description": "`<메뉴 구역>.<이름>` 꼴을 권한다(`dashboard.overview`, `monitor.ddos`, `analysis.target`). 파일 이름이 `<id>.json`이어야 한다.",
+      "type": "string",
+      "minLength": 3,
+      "maxLength": 128,
+      "pattern": "^[a-z][a-z0-9_]{0,31}(\\.[a-z][a-z0-9_]{0,47}){1,3}$"
+    },
+
+    "ConstantName": {
+      "title": "상수 이름",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,63}$"
+    },
+
+    "ParamName": {
+      "title": "화면 인자 이름",
+      "description": "화면 주소에 `p.<이름>`으로 남는다(README §4.4).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+
+    "SpecRef": {
+      "title": "명세의 위젯·화면 번호",
+      "description": "docs/spec/security-content.md의 번호(`D1`, `M-FW1`, `A-T1`). 추적용이고 엔진은 쓰지 않는다.",
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$",
+      "maxLength": 16
+    },
+
+    "Title": {
+      "description": "기본 문구. 번역은 화면 쪽이 한다(security-content.md §4.6 규칙 5).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+
+    "CategoryName": {
+      "description": "카테고리 이름(schema/model/categories.json).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]*$",
+      "maxLength": 64
+    },
+
+    "DeviceTypeName": {
+      "description": "장비 유형 **이름**(schema/dictionaries/device-type.json의 `name`, 예: `NGFW`). 코드가 아니라 이름을 쓰는 이유: 콘텐츠는 사람이 읽고 고치는 파일이고, 코드로 바꾸는 일은 생성기·server가 한다(검색 프리셋과 같다).",
+      "type": "string",
+      "maxLength": 32,
+      "pattern": "^[A-Z][A-Z0-9]*(?:[-_][A-Z0-9]+)*$"
+    },
+
+    "ModuleKey": {
+      "description": "모듈 키(log-schema.json의 moduleId, dictionaries/module-id.json의 키).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+    },
+
+    "Scope": {
+      "title": "적용 범위",
+      "description": "위젯이 다루는 범위. 두 가지 뜻이 있다: ① **질의 조건** — 적힌 축마다 `eq` 조건이 질의에 더해진다(README §4.2). ② **쓸 수 있는 필드** — 카테고리 필드는 `category`를, 장비 칸(`dev.*`·장비 고유)은 `module`을 적어야 쓴다(README §5 V3). 축은 모두 선택이고 없으면 장비 전체·카테고리 전체다.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "category": { "$ref": "#/$defs/CategoryName" },
+        "device_type": { "$ref": "#/$defs/DeviceTypeName" },
+        "module": { "$ref": "#/$defs/ModuleKey" }
+      }
+    },
+
+    "ConstRef": {
+      "title": "상수 참조",
+      "description": "constants.json의 이름 있는 조건 하나를 그 자리에 넣는다(SC-D9 고위험 등). server가 펼친 뒤에는 IR 필터 노드가 된다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["const_ref"],
+      "properties": {
+        "const_ref": { "$ref": "#/$defs/ConstantName" }
+      }
+    },
+
+    "ContentFilter": {
+      "title": "콘텐츠 조건 목록",
+      "description": "**모두 참**(and)으로 묶이는 조건 목록. 항목은 IR 필터 노드(spec/ir/filter.schema.json) 그대로이거나 상수 참조다.\nIR 안에 자리표시자를 두지 않고 목록 한 칸으로 뺀 이유: IR을 고치지 않고 그대로 검증하기 위해서다(README §3.3).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "items": {
+        "oneOf": [
+          { "$ref": "#/$defs/ConstRef" },
+          { "$ref": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json" }
+        ]
+      }
+    },
+
+    "RelativeRange": {
+      "title": "상대 기간",
+      "description": "`<양수><단위>`, 단위 m(분)·h(시)·d(일). 화면이 지금 시각에서 풀어 IR의 절대 `time_range`로 바꾼다(IR 미결정 I2와 같은 방식).",
+      "type": "string",
+      "pattern": "^[1-9][0-9]{0,2}[mhd]$"
+    },
+
+    "RefreshSeconds": {
+      "title": "새로고침 간격(초)",
+      "description": "0이면 사용자가 누를 때만. 그 밖에는 5~3600초(SC-N3: Monitor 10, DDoS 트래픽 5, Dashboard 60). 화면이 숨겨지면 멈춘다.",
+      "type": "integer",
+      "minimum": 0,
+      "maximum": 3600,
+      "not": { "enum": [1, 2, 3, 4] }
+    },
+
+    "Column": {
+      "title": "결과 칸 이름",
+      "description": "데이터 원천이 돌려주는 표의 칸 이름. 통계는 spec/ir/README.md §5 규칙(차원 = 필드 이름, `bucket_start`, 지표 = alias 또는 기본 이름), 검색은 필드 이름, 장비 상태는 `DeviceReceiveStatus`의 속성 이름이다(README §5 V5).",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 128,
+      "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+    },
+
+    "Unit": {
+      "title": "값의 단위",
+      "description": "숫자를 어떻게 적을지. `bps`·`pps`·`eps`는 보통 `rate`와 함께 쓴다.",
+      "enum": ["count", "eps", "bytes", "bps", "pkts", "pps", "percent", "ms", "seconds", "timestamp", "text"]
+    },
+
+    "Measure": {
+      "title": "그릴 값 하나",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": { "$ref": "#/$defs/Column" },
+        "label": { "$ref": "#/$defs/Title" },
+        "unit": { "$ref": "#/$defs/Unit", "default": "count" },
+        "rate": {
+          "title": "초당 값으로 바꾸기",
+          "description": "값 × `multiplier` ÷ 구간 초. 구간 = 시계열이면 버킷 길이(`interval`), 아니면 화면 기간 길이. 바이트 합 → bps는 `multiplier: 8`. 장비가 보낸 구간 길이(`interval_ms`)에 기대지 않는다(security-content.md §5.3).",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["multiplier"],
+          "properties": {
+            "multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000 }
+          }
+        }
+      }
+    },
+
+    "TableColumn": {
+      "title": "표의 칸 하나",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["column"],
+      "properties": {
+        "column": { "$ref": "#/$defs/Column" },
+        "label": { "$ref": "#/$defs/Title" },
+        "unit": { "$ref": "#/$defs/Unit" },
+        "bar": {
+          "description": "칸 안에 값 크기만큼 막대를 그린다(순위 표의 건수).",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    }
+  }
+}

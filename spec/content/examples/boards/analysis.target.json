@@ -1,0 +1,18 @@
+{
+  "$comment": "SC-D7: Analysis 메뉴에 나오는 두 화면 중 하나. 드릴다운으로 IP를 들고 온다.",
+  "version": "v0",
+  "id": "analysis.target",
+  "spec_ref": "A-T1",
+  "title": "대상 조사",
+  "menu": { "section": "analysis", "order": 10 },
+  "time": { "default_range": "7d", "max_range": "90d" },
+  "params": [
+    { "name": "ip", "label": "IP", "type": "ip", "fields": ["src_ip", "dst_ip"], "required": true }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      { "widget": "analysis.target_activity", "x": 0, "y": 0, "w": 12, "h": 4 }
+    ]
+  }
+}

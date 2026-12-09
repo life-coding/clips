@@ -1,0 +1,260 @@
+# spec/content — 콘텐츠 팩 형식 v0
+
+> 상태: **v0** (작업 S6, 2026-12-09).
+> 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
+> 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
+
+> 쉬운 요약: "Monitor › DDoS 화면에 공격 타임라인이 있다" 같은 장비별 화면 지식을 **코드가 아니라 JSON 파일**로 둔다.
+> 위젯 파일 하나 = 질문 하나에 답하는 질의 하나 + 그리는 법 하나 + 눌렀을 때 갈 곳. 화면 파일 하나 = 메뉴 자리 + 위젯 배치.
+> 이 디렉터리는 그 파일의 **형식**(JSON Schema)과 규칙만 정한다. 실제 파일은 `schema/content/`(A 흐름)에 있다.
+
+## 1. 위치
+
+| 자리 | 무엇 | 누가 |
+|---|---|---|
+| `spec/content/*.schema.json` | 형식(JSON Schema 2020-12). 흐름 사이 계약이라 `spec/`에 둔다(AGENTS.md §5.4) | spec(S6) |
+| `spec/content/examples/` | 형식을 보이는 예제 한 벌(상수 1, 위젯 10, 화면 4). Go·Java 테스트가 예제를 검사한다 | spec |
+| `schema/content/constants.json`, `widgets/<id>.json`, `boards/<id>.json` | **실제 콘텐츠**(SC-D1 a) | A13 |
+| `schema/gen/json/content-pack.json` | 묶음 생성물(§7) | A13이 생성기에 더한다 |
+
+형식 파일을 `schema/content/`가 아니라 `spec/content/`에 둔 이유: 콘텐츠를 쓰는 쪽(A)·펼치는 쪽(H)·그리는 쪽(J)이 함께 보는
+계약이고, OpenAPI(`content.yaml`)가 `x-json-schema`로 이 파일을 가리킨다. IR(`spec/ir`)과 같은 자리 규칙이다.
+
+## 2. 파일
+
+| 파일 | 내용 | 콘텐츠 파일 |
+|---|---|---|
+| [common.schema.json](common.schema.json) | 공유 정의: ID·이름 규칙, `Scope`, `ContentFilter`(조건 목록), `ConstRef`, `RelativeRange`, `RefreshSeconds`, `Column`, `Measure`, `Unit` | 아니다 |
+| [widget.schema.json](widget.schema.json) | 위젯 하나 | `widgets/<id>.json` |
+| [board.schema.json](board.schema.json) | 화면 하나 | `boards/<id>.json` |
+| [constants.schema.json](constants.schema.json) | 이름 있는 조건(SC-D9 고위험) | `constants.json` |
+
+- `$id` 네임스페이스 `https://clipsplatform.dev/spec/content/v0/`는 **임시값**이다(spec/ir/README.md §2와 같다).
+- IR은 `$id`(`https://clipsplatform.dev/spec/ir/v0/...`)로 가리킨다. 콘텐츠의 질의 부분은 **IR 스키마 그대로** 검증된다 — 두 곳에 적지 않는다.
+
+## 3. 형식 요약
+
+### 3.1 위젯 (`widgets/<id>.json`)
+
+| 칸 | 필수 | 뜻 | 예 (M-FW1) |
+|---|---|---|---|
+| `version` | 예 | `"v0"` | |
+| `id` | 예 | `<묶음>.<이름>`, 파일 이름 = `<id>.json` | `fw.allow_deny_trend` |
+| `spec_ref` | | 명세 번호(추적용) | `M-FW1` |
+| `title`, `question` | 예 | 제목, 답하는 질문(ⓘ). 번역은 화면 몫 | |
+| `scope` | | `category`·`device_type`(이름)·`module`(키). **질의 조건**이자 **쓸 수 있는 필드의 범위**(§4.2, V3) | `{ "category": "traffic" }` |
+| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) | `stats` + `time_series` |
+| `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
+| `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
+| `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` + 칸 묶기 | `line`, `series: action` |
+| `refresh_s` | | 0(누를 때만) 또는 5~3600. 없으면 화면 값 | |
+| `drilldown` | | 대상(`board` 또는 내장 `screen`) + 넘길 값(`pass`) + 조건 + 기간 | `search`, `pass action→action` |
+
+원천별 칸:
+
+| `source.kind` | 칸 | 결과 칸(그리는 법이 가리키는 이름) |
+|---|---|---|
+| `stats` | `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare` | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
+| `search` | `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
+| `device_status` | `state`, `limit` 1~100 | device-registry.yaml `DeviceReceiveStatus` 속성 |
+
+### 3.2 화면 (`boards/<id>.json`)
+
+| 칸 | 필수 | 뜻 |
+|---|---|---|
+| `version`, `id`, `title`, `description`, `spec_ref` | id·title·version | |
+| `menu` | | `section`(dashboard·monitor·analysis·report) + `order` + `label`. **없으면 드릴다운 전용**(SC-D7) |
+| `device_types` | | 장비 유형 이름 목록. 질의 조건 + 장비 고르개 목록 + **흐리게 보이기**(SC-D4) |
+| `device_selector` | | 장비 고르개(전체 / 한 대, SC-R4). `device_types`가 있어야 한다 |
+| `time` | 예 | `default_range`(`24h`), `ranges`, `max_range`. 모든 위젯이 같은 기간(SC-R10) |
+| `refresh_s` | | 위젯 기본 새로고침 |
+| `params` | | 드릴다운 인자: `name`, `type`(IR 리터럴 타입), `fields`(여럿이면 `or`), `required` |
+| `filter` | | 모든 위젯에 더하는 조건 |
+| `layout` | 예 | 12칸 격자: `items[]` = `widget`, `x`, `y`, `w`, `h`, (`refresh_s`) |
+
+### 3.3 상수 (`constants.json`)
+
+`constants.<이름>` = `title`, `description`, `filter`(IR 필터 노드 하나). 위젯·화면의 조건 목록에서 `{"const_ref": "<이름>"}`로 쓴다.
+SC-D9의 고위험은 `high_severity` = `severity in [4,5,6]`이다(예제 [constants.json](examples/constants.json)).
+
+### 3.4 명세 초안(§4.6)에서 바뀐 것과 이유
+
+| 초안 | 이 형식 | 이유 |
+|---|---|---|
+| `query` = IR + 자리표시자(`$time_range`, `$devices`) | `source.filter`(조건 **목록**) + `source.aggregation`(IR 그대로). 기간·장비 고르개는 화면이 §4.2 규칙으로 더한다 | IR 안에 자리표시자를 두면 IR 스키마로 검증할 수 없다. 목록 한 칸으로 빼면 IR은 고치지 않고 그대로 검증된다 |
+| 상수 표기 없음 | `{"const_ref": "high_severity"}` | SC-D9 "콘텐츠의 상수로 둔다". 같은 이유로 IR 안이 아니라 조건 목록의 항목이다 |
+| `requires` = 필드·롤업·IR 기능 | 필드·IR 지표는 생성기·server가 **질의에서 뽑는다**. `requires`에는 뽑을 수 없는 것만(§4.5) | 두 번 적으면 어긋난다 |
+| `viz`에 `geo` | 1차 목록에서 뺐다. `bar`·`list` 추가 | 지도는 G10(3차). D6·D10은 막대, M-IPS6·D11·D12는 목록이 필요하다. 부품은 같은 버전에서 **추가**할 수 있다(§8) |
+| `drilldown.add_filter: "$clicked"` | `pass: [{column, to}]` | 누른 행의 **어느 칸**을 대상의 **어느 인자·필드**로 넘기는지 적어야 생성기가 양쪽이 있는지 검사할 수 있다(V7) |
+
+## 4. 뜻 규칙 (server·화면이 따른다)
+
+### 4.1 펼치기 (H14)
+
+server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/{id}`로 준다(content.yaml `Board`).
+
+1. 장비 유형 이름 → 코드, 모듈 키 → `module_id` 코드(사전). 사용자 정의 장비 유형(1000+)은 내장 화면 이름에 없으므로 자기 화면이 없다 — Dashboard만 받는다(§4.6 규칙 4).
+2. 상수 참조를 IR 노드로 바꾼다.
+3. §4.2의 **정적 부분**을 합쳐 `source.request.filter` 하나로 만든다.
+4. 사용 가능 여부를 계산한다(§4.5). 화면의 `enabled`는 테넌트 장비 대장에서 계산한다(SC-D4).
+
+### 4.2 질의 조립 순서
+
+최종 조건 = 아래 항목 중 **있는 것만** 이 순서대로 `and`로 묶은 것. 하나뿐이면 `and` 없이 그 노드, 하나도 없으면 `filter`를 뺀다.
+
+| # | 항목 | 만드는 쪽 | IR |
+|---|---|---|---|
+| 1 | 화면 `device_types` | server(정적) | `{"op":"in","field":"device_type","values":[int64 코드…]}` |
+| 2 | 화면 `filter` 항목들 | server | 상수를 푼 노드들 |
+| 3 | 위젯 `scope` | server | `category` → `eq` string, `device_type` → `eq` int64 코드, `module` → `eq` `module_id` int64 코드 |
+| 4 | 위젯 `source.filter` 항목들 | server | 상수를 푼 노드들 |
+| 5 | 장비 고르개에서 한 대 | 화면(동적) | `{"op":"eq","field":"device_id","value":{"type":"int64",…}}` |
+| 6 | 화면 인자 `p.<이름>`마다 | 화면 | `fields`가 하나면 `eq`, 여럿이면 `or` of `eq`. 리터럴 타입 = 인자 `type` |
+
+- 1~4가 `source.request.filter`(정적), 5~6은 화면이 `and(request.filter, 5, 6)`으로 더한다.
+- `time_range` = 화면 기간, `field: event_time`. 상대 기간은 화면이 지금 시각에서 풀어 절대 시각으로 보낸다(IR I2).
+- 테넌트·site는 넣지 않는다 — 실행 API가 주입한다(SC-N6). 콘텐츠에 `tenant_id`·`site_id`가 있으면 생성기가 거절한다(V3).
+- `device_status` 원천에는 1~6과 기간을 적용하지 않는다(그 API에 인자가 없다).
+
+### 4.3 시계열 간격과 비교
+
+**`auto_interval: true`** 이면 화면이 `interval`을 아래 사다리에서 **버킷 수가 360 이하가 되는 가장 작은 값**으로 바꾼다. 거짓이면 적힌 값 그대로.
+
+`1m → 5m → 15m → 1h → 6h → 1d`
+
+- 1m·1h·1d는 롤업 단위다(spec/ir common `Interval`: 엔진은 1m·5m·1h·1d를 반드시 지원). 15m·6h를 엔진이 거절하면(`unsupported-capability`) 화면은 다음 칸으로 올린다.
+- 예: 24시간 → 5m(288개), 7일 → 1h(168개), 30일 → 6h(120개; 거절되면 1d).
+
+**`compare: previous_period`**(stat 전용, V10)면 화면이 같은 요청을 `[from − (to − from), from)`으로 한 번 더 보낸다. 표시: 변화 건수·%; 비교 값이 0이거나 없으면 "비교 불가"(SC-R2).
+
+### 4.4 드릴다운과 주소
+
+| `target` | 넘기는 것 | 화면이 하는 일 |
+|---|---|---|
+| `{"board": "<id>"}` | `pass[].to` = 대상 화면의 `params[].name` | 그 화면을 연다. 인자는 주소 `p.<이름>`. 대상의 `required` 인자는 모두 넘겨야 한다(V7) |
+| `{"screen": "search"}` | `pass[].to` = 필드 이름 → `eq` 조건, + `drilldown.filter`(상수 풀림) | Search(`#/search?s=`)를 그 조건·기간으로 연다 |
+| `{"screen": "log_detail"}` | 없음 | 누른 로그 한 건(검색 원천에서만) |
+| `{"screen": "monitor.devices"}` | 없음 | Monitor › Devices |
+
+- `time: board`면 지금 화면 기간을, `clicked_bucket`이면 누른 버킷 `[bucket_start, bucket_start + interval)`을 들고 간다(시계열 원천에서만).
+- 누른 값의 리터럴 타입: 대상 인자의 `type`(화면 대상) 또는 필드 색인의 타입(검색 대상).
+- **화면 주소(SC-R10).** 콘텐츠 화면의 상태는 주소에 남긴다: `range=<상대 기간>` 또는 `from`·`to`(RFC 3339), `device=<device_id>`, `p.<인자>=<값>`. 경로 모양(`#/board/<id>` 등)은 J14가 J10 라우팅에 맞춰 정한다.
+
+### 4.5 사용 가능 여부와 `requires`
+
+server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 준다. `unavailable`이면 화면은 "데이터 없음(이유)"을 그리고 **질의하지 않는다**.
+
+| 판단 | 이유 코드 | 어디서 |
+|---|---|---|
+| 질의가 쓰는 IR 지표 연산(`min`·`max`·`avg` — S7)을 지금 엔진이 못 한다 | `capability_missing` | 질의에서 뽑는다 |
+| 질의·그리는 법이 쓰는 필드가 지금 레지스트리에 없다 | `field_missing` | 질의에서 뽑는다 |
+| `requires`의 값을 지금 못 한다 | `capability_missing` | 아래 표 |
+
+`requires` 값 목록(생성기가 이 밖의 값을 거절한다, V9). 값 추가는 이 표와 `ContentPack.KNOWN_CAPABILITIES`를 함께 고친다.
+
+| 값 | 뜻 | 쓰는 곳 |
+|---|---|---|
+| `ir.metric.min`, `ir.metric.max`, `ir.metric.avg` | 엔진이 그 지표를 실행한다(S7 → H14). 질의에서 뽑을 수 있으므로 보통 적지 않는다 — 화면에서 따로 계산하는 값이 그 지표를 전제할 때만 | M-DD1 |
+| `store.category.<카테고리>` | 그 카테고리의 원본 테이블이 있다(`table.categories`) — 카운터(`metrics`, F11)·G6 카테고리처럼 필드는 있어도 저장하지 않는 카테고리 | M-DD5·DD6(F11 전에는 "카운터 로그 저장 필요") |
+
+### 4.6 메뉴 섞기
+
+메뉴 = 내장 화면 + `GET /api/v1/content/boards`의 `menu`가 있는 화면. 같은 구역에서 `order` 오름차순. 내장 화면의 `order`는 아래로 고정한다(콘텐츠는 이 값을 피한다).
+
+| 구역 | 내장 화면(order) | 콘텐츠 화면 예(order) |
+|---|---|---|
+| dashboard | – | Overview(10) |
+| monitor | Devices(10), System(90) | Firewall(20), IPS(30), DDoS(40) — §4.7 순서 "Devices · Firewall · IPS · DDoS · System" |
+| analysis | Statistics(90) | 대상 조사(10), DDoS 공격 이력(20) — SC-D7 |
+| report | – | (3차) |
+
+`enabled: false` 화면은 흐리게 보이고, 열면 위젯 대신 "이 유형의 장비를 등록하면 보입니다 — System › Devices" 안내를 둔다(SC-D4).
+
+### 4.7 새로고침과 동시 질의
+
+- 자리의 새로고침 = `layout.items[].refresh_s` → 위젯 `refresh_s` → 화면 `refresh_s` → 0. server가 고른 값을 `LayoutItem.refresh_s`로 준다.
+- 화면이 보이지 않으면(탭 숨김) 멈춘다(SC-N3). 한 화면이 동시에 보내는 질의는 8개 이하로 줄 세운다(SC-N4). 같은 원천(`request`가 같은 위젯)은 한 번만 보낸다.
+
+### 4.8 그리는 법 메모
+
+| `kind` | 칸 | 메모 |
+|---|---|---|
+| `stat` | `value`, `tone` | `warn_when_nonzero` = D3 경고색 |
+| `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
+| `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = direction`, 위 `inbound`, 아래 `outbound`, `series = proto` |
+| `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1: `group_by(zone, attack_id)` + `min(event_time)`→`started_at`, `max(event_time)`→`last_seen`, `distinct_count(attack_phase)`→`phases`; `open_when: {column: phases, equals: 1}`(시작만 있다 = 진행 중). `min`·`max`는 S7 뒤 |
+| `top_table`·`list` | `columns[]`(`bar`, `unit`) | `list`: `highlight_new`, `hide_when_empty`(D12 띠), `tone` |
+| `matrix` | `x`, `y`, `value` | M-FW6 |
+| `bar` | `category`, `value`, `series`, `order`(`dictionary` = 사전 순서 고정, 위험도), `orientation` | D6·D10 |
+
+장비가 보낸 문자열(공격명·정책명 등)은 **글자로만** 그린다(SC-N5).
+
+## 5. 검사 규칙
+
+| # | 규칙 | 검사 |
+|---|---|---|
+| V0 | 모든 파일이 스키마를 통과한다(IR 부분 포함) | Go `spec/verify` `TestContentExamplesValidate`·`TestContentFilesValidate` |
+| V1 | 파일 이름 = `<id>.json`, id가 겹치지 않는다 | Go + 생성기 |
+| V2 | `scope`·`device_types`의 카테고리·장비 유형·모듈이 사전에 있다. `module`과 `category`가 함께 있으면 모듈의 카테고리와 같다 | 생성기 |
+| V3 | 쓰는 필드(조건·집계·지표·정렬·`fields`·`pass.to`)가 **그 범위에서 쓸 수 있는 이름**이다: 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`에 남은 장비 칸. 별칭·`tenant_id`·`site_id`는 거절. 화면의 `params`·`filter`는 공통 필드만 | 생성기 |
+| V4 | `const_ref`가 `constants.json`에 있다. 상수의 필드도 쓰는 위젯의 범위로 다시 본다 | 생성기 |
+| — | 조건의 리터럴 타입이 필드 타입과 맞다(IR README §4.3을 먼저) | 생성기 |
+| V5 | 그리는 법·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표) | 생성기 |
+| V6 | v0 밖의 지표(S7 `min`·`max`·`avg` 등)는 `alias`를 적는다. 결과 칸 이름이 겹치지 않는다 | 생성기 |
+| V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
+| V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다 | 생성기 |
+| V9 | `requires`가 §4.5 목록에 있다 | 생성기 |
+| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색·장비 상태 원천은 `list`로만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만 | 생성기 |
+| V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
+
+생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
+엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
+
+## 6. 결정: 위젯 데이터는 화면이 기존 API를 직접 부른다
+
+`/api/v1/content/widgets/{id}/data`를 **두지 않는다.** 화면은 펼친 `source.request`에 §4.2의 동적 부분을 더해
+`POST /api/v1/stats/query`·`POST /api/v1/logs/search`·`GET /api/v1/devices/status`를 부른다.
+
+| 근거 | 내용 |
+|---|---|
+| 사용자 결정 | SC-D6 "위젯마다 `/api/v1/stats/query`를 부른다. 묶음 실행은 측정에서 느릴 때만" |
+| 실행 경로 하나 | 권한·테넌트 주입·본문 상한·행 수 상한·`meta`(`took_ms`, `from_rollup`, 엔진)가 그대로 따라온다. 위젯 경로를 따로 두면 같은 검사를 두 번 구현한다 |
+| 권한상 얻는 것 없음 | 위젯 경로는 결국 `stats/query`를 감싼다. `stats/query` 권한이 있는 사용자는 어떤 IR이든 보낼 수 있으므로 "콘텐츠 질의만 허용"이 보안 경계가 되지 못한다 |
+| 측정 | 엔진 비교·롤업 적중을 위젯 단위로 그대로 본다(SC-N2 측정은 구현 작업) |
+| 대가 | 화면이 조립 규칙(§4.2)을 구현한다. 그래서 정적 부분은 server가 미리 합쳐 주고, 화면은 `and` 하나만 더한다 |
+
+느리면(SC-N4 8개 상한으로도 SC-N2를 못 맞추면) `POST /api/v1/stats/query:batch` 같은 묶음 실행을 **추가**한다 — 같은 IR 배열을 받으므로 이 형식은 바뀌지 않는다.
+
+## 7. 묶음 생성물 (A13이 더한다)
+
+server는 원천 파일 디렉터리를 읽지 않고 **생성물 하나**를 클래스패스 리소스로 읽는다(검색 프리셋 `gen/json/search-presets.json`과 같은 방식, schema/README.md §7).
+
+| 칸 | 내용 |
+|---|---|
+| `schema_version` | 레지스트리 버전 |
+| `pack_version` | 원천 파일 전체의 다이제스트(RFC 8785 정규화 + SHA-256, `sha256:<16진수>`). content.yaml `pack_version`·`ETag`의 원천 |
+| `constants`, `widgets`, `boards` | 원천 그대로(키 = id, 정렬). 이름 → 코드 풀이는 넣지 않는다 — 사용자 정의 장비 유형이 실행 중에 생기므로 server가 요청 때 푼다 |
+
+A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `GeneratedArtifactsUpToDateTest`), `SchemaResources`에 리소스 상수를 둔다.
+
+## 8. 버전과 변경 규칙
+
+- 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값.
+- **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- 화면(J14)은 모르는 `viz.kind`를 만나면 "이 콘솔이 그릴 수 없는 위젯"으로 자리만 그린다(새 부품이 콘솔보다 먼저 배포될 수 있다).
+- IR이 커지면(S7 `min`·`max`·`avg`) 이 형식은 바꾸지 않아도 된다 — `aggregation`이 IR을 그대로 `$ref`한다.
+
+## 9. 미결정
+
+| # | 질문 | 선택지 | 추천 |
+|---|---|---|---|
+| CT-Q1 | **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 |
+| CT-Q2 | 콘텐츠 API 권한 문자열 | `content:board:read`(제안) / 화면 메뉴 권한과 묶기 | **`content:board:read`.** 위젯 데이터는 각 실행 API 권한이 따로 지킨다(§6) |
+
+## 10. 검증
+
+```bash
+go test ./spec/verify/...                         # V0·V1·V11, 예제·실제 콘텐츠 모양, 거절 사례
+./gradlew :schema:generator:test                  # V1~V10 (ContentPackTest — 예제 + 규칙별 거절)
+```

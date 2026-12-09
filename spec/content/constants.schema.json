@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/content/v0/constants.schema.json",
+  "title": "콘텐츠 상수 v0",
+  "description": "여러 위젯이 같은 뜻으로 쓰는 **이름 있는 조건**(SC-D9 고위험 = 위험도 4·5·6). 위젯·화면의 조건 목록에서 `{\"const_ref\": \"<이름>\"}`로 가리킨다.\n파일 위치: schema/content/constants.json (하나). 뜻을 바꾸면 그 상수를 쓰는 모든 위젯이 함께 바뀐다 — 그래서 상수로 뺀다.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "constants"],
+  "properties": {
+    "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+    "constants": {
+      "type": "object",
+      "maxProperties": 128,
+      "propertyNames": { "$ref": "common.schema.json#/$defs/ConstantName" },
+      "additionalProperties": { "$ref": "#/$defs/Constant" }
+    }
+  },
+  "$defs": {
+    "Constant": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "filter"],
+      "properties": {
+        "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+        "title": { "$ref": "common.schema.json#/$defs/Title" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "filter": {
+          "description": "IR 필터 노드 하나. 상수 안에서 다른 상수를 가리키지 않는다(순환을 막는다).",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/filter.schema.json"
+        }
+      }
+    }
+  }
+}

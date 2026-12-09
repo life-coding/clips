@@ -1,0 +1,24 @@
+{
+  "version": "v0",
+  "id": "analysis.target_activity",
+  "spec_ref": "A-T1",
+  "title": "장비별 시간축",
+  "question": "이 대상이 언제, 어느 장비에서 보였나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [{ "op": "count" }],
+      "group_by": ["device_type"]
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": { "kind": "line", "measures": [{ "column": "count" }], "series": "device_type" },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "pass": [{ "column": "device_type", "to": "device_type" }],
+    "time": "clicked_bucket"
+  }
+}

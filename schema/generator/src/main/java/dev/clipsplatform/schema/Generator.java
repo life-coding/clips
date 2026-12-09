@@ -1,5 +1,6 @@
 package dev.clipsplatform.schema;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -51,6 +52,13 @@ public final class Generator {
         Path presetsFile = schemaDir.resolve(PRESETS_SOURCE);
         files.put(schemaDir.resolve(SEARCH_PRESETS), Content.toJsonText(
                 SearchPresets.build(Content.read(presetsFile), presetsFile.toString(), registry, fieldIndex).toJson()));
+
+        // 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5). 생성물은 아직 없다 — 묶음 생성물은 A13이 더한다.
+        // 디렉터리가 없으면(콘텐츠 전) 건너뛴다. 어기면 여기서 생성·빌드가 멈춘다.
+        Path contentDir = schemaDir.resolve(ContentPack.DIR);
+        if (Files.isDirectory(contentDir)) {
+            ContentPack.load(contentDir, registry, fieldIndex);
+        }
 
         Path goDir = schemaDir.resolve("gen/go");
         new GoEmitter(registry).emit().forEach((name, body) -> files.put(goDir.resolve(name), body));

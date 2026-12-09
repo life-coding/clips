@@ -1,0 +1,17 @@
+{
+  "$comment": "IPS 화면은 방화벽의 IPS 기능 로그도 다룬다(security-content.md §4.1 IPS 머리말). 그래서 장비 유형이 둘이다.",
+  "version": "v0",
+  "id": "monitor.ips",
+  "title": "IPS",
+  "menu": { "section": "monitor", "order": 30 },
+  "device_types": ["IPS", "NGFW"],
+  "device_selector": true,
+  "time": { "default_range": "1h", "max_range": "24h" },
+  "refresh_s": 10,
+  "layout": {
+    "columns": 12,
+    "items": [
+      { "widget": "ips.high_severity_feed", "x": 0, "y": 0, "w": 12, "h": 5 }
+    ]
+  }
+}
