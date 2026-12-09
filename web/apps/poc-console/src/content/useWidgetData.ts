@@ -1,0 +1,207 @@
+/**
+ * 위젯 하나의 데이터(J14). 위젯 원천(`source.kind`)에 맞는 실행 API를 **직접** 부른다(SC-D6, spec/content/README.md §6):
+ * `stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`, `device_status` → `GET /api/v1/devices/status`.
+ *
+ * - 질의는 화면의 줄(QueryQueue, 동시 8개·같은 질의 한 번)을 지난다(SC-N4).
+ * - `auto_interval`: 기간 길이로 간격을 고르고(§4.3), 엔진이 그 간격을 거절하면(`unsupported-capability`) 사다리의 다음 칸으로 다시 보낸다.
+ * - `compare: previous_period`: 같은 질의를 바로 앞 기간으로 한 번 더(§4.3). 비교 질의가 실패해도 지금 값은 보인다("비교 불가").
+ * - 새로고침: 자리의 `refresh_s`초마다. 0이면 사용자가 누를 때만. **탭이 숨겨지면 멈추고**(SC-N3) 다시 보이면 곧바로 새로 읽는다.
+ * - 막힌 위젯(화면 꺼짐·사용 불가·필수 인자 없음)은 질의하지 않는다(content.yaml "사용 가능 여부", SC-D4).
+ *
+ * 정리: 화면을 떠나거나 조건이 바뀌면 진행 중 요청을 끊고 타이머를 지운다.
+ */
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  ApiError,
+  PROBLEM_TYPES,
+  listDeviceReceiveStatus,
+  queryStats,
+  searchLogs,
+  type ContentBoard,
+  type ContentWidget,
+  type SearchMeta,
+  type StatsMeta,
+} from '@web/api-client';
+import {
+  buildSearchRequest,
+  buildStatsRequest,
+  intervalMs,
+  nextInterval,
+  pickInterval,
+  previousRange,
+  resolveRange,
+  sourceInterval,
+  statsRows,
+  type BoardUrlState,
+  type DynamicConditions,
+  type ResolvedRange,
+  type ResultRow,
+} from './model.ts';
+import { isAbortError, type QueryQueue } from './queue.ts';
+
+export interface WidgetData {
+  readonly rows: readonly ResultRow[];
+  /** 이전 기간 결과(`compare: previous_period`). 비교 질의가 실패했거나 비교하지 않으면 `null`. */
+  readonly previous: readonly ResultRow[] | null;
+  /** 실제로 쓴 시계열 간격. 시계열이 아니면 `null`. */
+  readonly interval: string | null;
+  /** 질의한 기간(상대 기간을 푼 값). 시계열 빈 버킷 채우기·초당 값·드릴다운이 쓴다. */
+  readonly range: ResolvedRange;
+  readonly meta: StatsMeta | SearchMeta | null;
+  readonly fetchedAt: number;
+}
+
+export interface WidgetLoad {
+  readonly data: WidgetData | null;
+  readonly error: unknown;
+  readonly loading: boolean;
+}
+
+interface Inputs {
+  readonly widget: ContentWidget;
+  readonly board: ContentBoard;
+  readonly state: BoardUrlState;
+  readonly conditions: DynamicConditions;
+  /** 질의하지 않는다(화면 꺼짐·사용 불가·필수 인자 없음). */
+  readonly blocked: boolean;
+  readonly refreshSeconds: number;
+  readonly queue: QueryQueue;
+  /** 바뀌면 곧바로 다시 읽는다(사용자의 "새로 고침"). */
+  readonly reloadToken: number;
+}
+
+/** 탭이 보이는가(`document.visibilityState`). */
+export function usePageVisible(): boolean {
+  return useSyncExternalStore(
+    (notify) => {
+      document.addEventListener('visibilitychange', notify);
+      return () => document.removeEventListener('visibilitychange', notify);
+    },
+    () => document.visibilityState !== 'hidden',
+    () => true,
+  );
+}
+
+function isUnsupported(error: unknown): boolean {
+  return error instanceof ApiError && error.problem?.type === PROBLEM_TYPES.unsupportedCapability;
+}
+
+/** 엔진이 거절한 간격을 건너뛰며 다시 보내는 횟수 상한. 사다리 길이(6)를 넘지 않는다(무한 루프 방지). */
+const MAX_INTERVAL_RETRIES = 5;
+
+async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const { widget, board, conditions, queue } = inputs;
+  if (widget.source.kind !== 'stats') throw new Error('집계 원천이 아니다');
+  const source = widget.source;
+  const written = sourceInterval(source);
+  const auto = source.auto_interval && written !== null;
+  const skip = new Set<string>();
+  let interval = auto ? pickInterval(range.toMs - range.fromMs) : written;
+
+  for (let attempt = 0; ; attempt += 1) {
+    const body = buildStatsRequest(source, board, conditions, range, interval);
+    try {
+      const response = await queue.run(JSON.stringify(body), (taskSignal) => queryStats(body, { signal: taskSignal }), signal);
+      let previous: ResultRow[] | null = null;
+      if (source.compare === 'previous_period') {
+        const before = buildStatsRequest(source, board, conditions, previousRange(range), interval);
+        try {
+          const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
+          previous = statsRows(old.result);
+        } catch (cause) {
+          if (isAbortError(cause)) throw cause;
+          // 비교 질의 실패는 지금 값을 막지 않는다. 화면은 "비교 불가"를 적는다(SC-R2).
+          previous = null;
+        }
+      }
+      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now() };
+    } catch (cause) {
+      const next = interval === null ? null : nextInterval(interval);
+      if (auto && isUnsupported(cause) && next !== null && attempt < MAX_INTERVAL_RETRIES && interval !== null) {
+        // README §4.3: 15m·6h를 엔진이 거절하면 다음 칸으로 올린다.
+        skip.add(interval);
+        interval = pickInterval(range.toMs - range.fromMs, skip);
+        if (skip.has(interval)) interval = next;
+        continue;
+      }
+      throw cause;
+    }
+  }
+}
+
+async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
+  const { widget, board, conditions, queue, state } = inputs;
+  const range = resolveRange(state.range, Date.now());
+  switch (widget.source.kind) {
+    case 'stats':
+      return fetchStats(inputs, range, signal);
+    case 'search': {
+      const body = buildSearchRequest(widget.source, board, conditions, range);
+      const response = await queue.run(JSON.stringify(body), (taskSignal) => searchLogs(body, { signal: taskSignal }), signal);
+      return { rows: response.rows.map((row) => row.fields), previous: null, interval: null, range, meta: response.meta, fetchedAt: Date.now() };
+    }
+    case 'device_status': {
+      // §4.2: 장비 상태 원천에는 기간·장비 고르개·인자를 적용하지 않는다(그 API에 인자가 없다).
+      const query = widget.source.query;
+      const key = `device_status:${JSON.stringify(query)}`;
+      const response = await queue.run(
+        key,
+        (taskSignal) => listDeviceReceiveStatus({ limit: query.limit, ...(query.state === undefined ? {} : { state: query.state }) }, { signal: taskSignal }),
+        signal,
+      );
+      return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now() };
+    }
+    default: {
+      const exhaustive: never = widget.source;
+      throw new Error(`모르는 원천: ${String(exhaustive)}`);
+    }
+  }
+}
+
+export function useWidgetData(inputs: Inputs): WidgetLoad {
+  const [load_, setLoad] = useState<WidgetLoad>({ data: null, error: null, loading: !inputs.blocked });
+  const visible = usePageVisible();
+  const latest = useRef(inputs);
+  latest.current = inputs;
+  const stateKey = JSON.stringify(inputs.state);
+
+  useEffect(() => {
+    if (inputs.blocked) {
+      setLoad({ data: null, error: null, loading: false });
+      return undefined;
+    }
+    // 탭이 숨겨져 있으면 아무것도 보내지 않는다(SC-N3). 다시 보이면 이 effect가 다시 돌아 곧바로 읽는다.
+    if (!visible) return undefined;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const tick = async (): Promise<void> => {
+      setLoad((current) => ({ ...current, loading: true }));
+      try {
+        const data = await load(latest.current, controller.signal);
+        if (controller.signal.aborted) return;
+        setLoad({ data, error: null, loading: false });
+      } catch (cause) {
+        if (controller.signal.aborted || isAbortError(cause)) return;
+        // 실패해도 앞서 받은 값은 지운다 — 끊긴 지표의 마지막 값을 계속 그리지 않는다(web/README.md §4).
+        setLoad({ data: null, error: cause, loading: false });
+      }
+      const seconds = latest.current.refreshSeconds;
+      if (seconds > 0 && !controller.signal.aborted) timer = setTimeout(() => void tick(), seconds * 1000);
+    };
+    void tick();
+
+    return () => {
+      controller.abort();
+      if (timer !== null) clearTimeout(timer);
+    };
+    // 조건(주소 상태)·위젯·새로 고침 요청·보임이 바뀔 때만 다시 시작한다. 나머지 입력은 latest로 읽는다.
+  }, [inputs.widget.id, inputs.board.id, stateKey, inputs.blocked, inputs.reloadToken, visible]);
+
+  return load_;
+}
+
+/** 시계열 버킷 길이(ms). 간격을 모르면 1분. */
+export function bucketSpan(data: WidgetData): number {
+  return intervalMs(data.interval ?? '1m');
+}

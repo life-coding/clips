@@ -1,0 +1,267 @@
+/*
+ * 콘텐츠 화면(J14). 12칸 격자에 위젯을 콘텐츠의 x·y·w·h 그대로 놓는다(spec/content board `layout`).
+ * 한 줄 높이·간격은 WidgetView.tsx의 GRID_ROW_PX·GRID_GAP_PX와 같아야 한다(차트 높이를 칸에 맞춘다).
+ * 촘촘하지만 정돈된 관제 화면(J4·J10 셸, J12 색). 색은 tokens.css 토큰만 쓴다.
+ */
+
+.cb-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  grid-auto-rows: 52px;
+  gap: 12px;
+}
+
+/* 꺼진 화면·필수 인자 없음: 자리만 옅게 보인다(무엇이 들어올지 알 수 있게). */
+.cb-grid--blocked {
+  opacity: 0.35;
+  pointer-events: none;
+}
+
+.cb-widget {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.cb-widget__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex: none;
+  height: var(--panel-head-height);
+  padding: 0 var(--panel-pad-x);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.cb-widget__title {
+  margin: 0;
+  font-size: var(--panel-title-size);
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cb-widget__tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  margin-left: auto;
+  flex: none;
+}
+
+.cb-widget__tools .ds-segmented__item {
+  height: 26px;
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.cb-widget__asof {
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-widget__ref,
+.cb-widget__hint {
+  color: var(--text-muted);
+}
+
+.cb-widget__body {
+  flex: 1;
+  min-height: 0;
+  padding: 10px var(--panel-pad-x);
+  overflow: auto;
+}
+
+/* 숫자 타일 위젯: 머리줄 없이 타일만 보이면 이웃 타일과 줄이 어긋나서, 머리줄은 두고 본문을 타일로 채운다. */
+.cb-widget--stat .cb-widget__body {
+  padding: 0;
+  overflow: hidden;
+}
+
+.cb-widget--stat .ds-tile {
+  height: 100%;
+  border: 0;
+  border-radius: 0;
+}
+
+/* SC-N1 "원본": 롤업이 아니라 원본 테이블을 훑는 위젯. 상태 색이 아니라 보조 표지(글자 + 테두리). */
+.cb-badge {
+  flex: none;
+  padding: 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-pill);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+}
+
+.cb-linkbutton {
+  height: 26px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.cb-linkbutton[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cb-placeholder {
+  display: grid;
+  place-items: center;
+  height: 100%;
+  min-height: 48px;
+  padding: var(--space-2);
+  color: var(--text-muted);
+  text-align: center;
+  font-size: var(--font-size-sm);
+}
+
+.cb-placeholder strong {
+  color: var(--text-secondary);
+}
+
+.cb-scroll {
+  height: 100%;
+  overflow: auto;
+}
+
+.cb-description {
+  margin: 0 0 var(--space-3);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.cb-notice {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-left: 3px solid var(--brand);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.cb-notice--disabled {
+  border-left-color: var(--text-muted);
+}
+
+.cb-notice__sub {
+  margin-top: var(--space-1);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.cb-notice a {
+  color: var(--accent);
+}
+
+.cb-status {
+  color: var(--status-critical);
+  font-size: var(--font-size-sm);
+}
+
+.cb-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.cb-tools .ds-segmented__item {
+  height: 28px;
+  padding: 0 var(--space-2);
+  font-size: var(--font-size-xs);
+}
+
+.cb-select select {
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+}
+
+.cb-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--brand);
+  border-radius: var(--radius-pill);
+  color: var(--text-primary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-pill button {
+  border: 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 14px;
+  cursor: pointer;
+}
+
+.cb-iconbutton {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  cursor: pointer;
+}
+
+.cb-iconbutton:hover {
+  background: var(--surface-hover);
+}
+
+.cb-params {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-3);
+}
+
+.cb-param {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.cb-param input {
+  width: 220px;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+}

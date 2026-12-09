@@ -172,16 +172,21 @@ function ScreenLink({
       </a>
     );
   }
+  const dimmed = screen.dimmed === true;
   return (
     <a
       href={`#${screen.path}`}
-      className="shell__lnbitem shell__lnbitem--sub"
-      data-label={screen.label}
+      className={dimmed ? 'shell__lnbitem shell__lnbitem--sub shell__lnbitem--dimmed' : 'shell__lnbitem shell__lnbitem--sub'}
+      data-label={screen.note === undefined ? screen.label : `${screen.label} — ${screen.note}`}
+      title={screen.note}
       aria-current={screen.path === current ? 'page' : undefined}
       onClick={(event) => routeClick(event, screen.path, onNavigate)}
     >
       <Icon name={screen.icon} />
-      <span className="shell__lnbtext">{screen.label}</span>
+      <span className="shell__lnbtext">
+        {screen.label}
+        {screen.note !== undefined && <span className="ds-sr-only"> ({screen.note})</span>}
+      </span>
     </a>
   );
 }

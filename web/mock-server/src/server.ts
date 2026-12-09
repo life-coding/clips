@@ -477,12 +477,14 @@ async function handle(
 
   // --- 검색·통계 (data-query.yaml) ---
   if (path === '/api/v1/logs/search' && method === 'POST') {
-    const outcome = runSearch(await readBody(request), state.events, requestId);
+    const body = await readBody(request);
+    const outcome = runSearch(body, state.eventsFor(body), requestId);
     sendJson(response, 200, outcome.response, requestId);
     return;
   }
   if (path === '/api/v1/stats/query' && method === 'POST') {
-    const outcome = runStats(await readBody(request), state.events, requestId);
+    const body = await readBody(request);
+    const outcome = runStats(body, state.eventsFor(body), requestId);
     sendJson(response, 200, outcome.response, requestId);
     return;
   }
@@ -591,6 +593,21 @@ async function handle(
   }
   if (path === '/api/v1/devices/status' && method === 'GET') {
     sendJson(response, 200, state.registry.status(url.searchParams, nowMs), requestId);
+    return;
+  }
+  // --- 보안 콘텐츠 (content.yaml, S6) ---
+  if (method === 'GET' && (path === '/api/v1/content/boards' || path.startsWith('/api/v1/content/boards/'))) {
+    const context = state.contentContext();
+    const etag = state.content.etag(context);
+    if (request.headers['if-none-match'] === etag) {
+      response.writeHead(304, { ETag: etag, 'X-Request-Id': requestId });
+      response.end();
+      return;
+    }
+    const id = path === '/api/v1/content/boards' ? null : decodeURIComponent(path.slice('/api/v1/content/boards/'.length));
+    const body = id === null ? state.content.list(url.searchParams.get('menu'), context) : state.content.get(id, context);
+    response.setHeader('ETag', etag);
+    sendJson(response, 200, body, requestId);
     return;
   }
   if (path === '/api/v1/device-types' && method === 'GET') {

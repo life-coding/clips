@@ -24,6 +24,7 @@ export const SPEC_FILES = [
   'log-onboarding.yaml',
   'device-registry.yaml',
   'ingest-config.yaml',
+  'content.yaml',
 ] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 

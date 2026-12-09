@@ -1,0 +1,240 @@
+/**
+ * 콘텐츠 위젯 부품(J14): 누르기(드릴다운), 접근성 이름, "데이터 없음"과 0 구분, 로그 값은 글자로만, 진행 중 막대, 비교 불가.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { CategoryBarChart } from '../viz/CategoryBarChart.tsx';
+import { GanttChart, assignLanes } from '../viz/GanttChart.tsx';
+import { HeatMatrix, matrixKey } from '../viz/HeatMatrix.tsx';
+import { RankTable } from '../viz/RankTable.tsx';
+import { StatCompare, describeChange, periodChange } from '../viz/StatCompare.tsx';
+import { TimeSeriesChart } from '../viz/TimeSeriesChart.tsx';
+import { OTHER_COLOR, assignSeriesColors, formatValue, niceTicks } from '../viz/shared.tsx';
+
+afterEach(cleanup);
+
+describe('공통 규칙', () => {
+  it('값 서식: null은 대시(0이 아니다), 단위별 짧은 표기', () => {
+    expect(formatValue(null)).toBe('–');
+    expect(formatValue(0)).toBe('0');
+    expect(formatValue(1234)).toBe('1,234');
+    expect(formatValue(2_500_000_000, 'bps')).toBe('2.5Gbps');
+    expect(formatValue(12.5, 'eps')).toBe('12.5/s');
+  });
+
+  it('계열 색은 상위 4개를 키 순서로, 나머지는 기타 색', () => {
+    const colors = assignSeriesColors(['deny', 'allow', 'drop', 'reset', 'detect']);
+    expect(colors.get('allow')).toBe('var(--series-1)');
+    expect(colors.get('deny')).toBe('var(--series-2)');
+    expect(colors.get('detect')).toBe(OTHER_COLOR);
+  });
+
+  it('눈금은 0부터 최대값을 덮는다', () => {
+    const ticks = niceTicks(87);
+    expect(ticks[0]).toBe(0);
+    expect(ticks.at(-1)).toBeGreaterThanOrEqual(87);
+  });
+});
+
+describe('TimeSeriesChart', () => {
+  const buckets = [0, 60_000, 120_000];
+
+  it('그림 요약을 접근성 이름으로 두고, 누적 막대 조각을 누르면 그 버킷·계열을 넘긴다', () => {
+    const onPick = vi.fn();
+    const { container } = render(
+      <TimeSeriesChart
+        mode="stacked"
+        bucketsMs={buckets}
+        bucketSpanMs={60_000}
+        series={[
+          { key: 'a', label: 'allow', color: 'var(--series-1)', values: [1, 2, 3] },
+          { key: 'd', label: 'deny', color: 'var(--series-2)', values: [3, 0, null] },
+        ]}
+        label="허용 / 차단"
+        onPick={onPick}
+      />,
+    );
+    expect(screen.getByRole('img').getAttribute('aria-label')).toContain('허용 / 차단');
+    const bars = container.querySelectorAll('.ds-viz__bar');
+    // 0과 null은 막대를 그리지 않는다.
+    expect(bars).toHaveLength(4);
+    fireEvent.click(bars[1] as Element);
+    expect(onPick).toHaveBeenCalledWith(0, 'd');
+    expect(screen.getByText('allow')).toBeTruthy();
+  });
+
+  it('선은 null에서 끊긴다(0으로 잇지 않는다)', () => {
+    const { container } = render(
+      <TimeSeriesChart
+        mode="line"
+        bucketsMs={[0, 1, 2, 3]}
+        bucketSpanMs={1}
+        series={[{ key: 'a', label: 'a', color: 'red', values: [1, null, 2, 3] }]}
+        label="선"
+      />,
+    );
+    const d = container.querySelector('.ds-viz__line')?.getAttribute('d') ?? '';
+    expect(d.match(/M/g)).toHaveLength(2);
+  });
+
+  it('거울: 위·아래 이름을 적고 영역을 그린다', () => {
+    const { container } = render(
+      <TimeSeriesChart
+        mode="mirror"
+        bucketsMs={buckets}
+        bucketSpanMs={60_000}
+        series={[
+          { key: 'u', label: 'TCP', color: 'var(--series-1)', values: [5, 6, 7], side: 'up' },
+          { key: 'd', label: 'TCP', color: 'var(--series-1)', values: [1, 2, 3], side: 'down' },
+        ]}
+        label="인/아웃바운드"
+        upLabel="inbound"
+        downLabel="outbound"
+      />,
+    );
+    expect(container.querySelectorAll('.ds-viz__area')).toHaveLength(2);
+    expect(screen.getByText(/inbound/)).toBeTruthy();
+    expect(screen.getByText(/outbound/)).toBeTruthy();
+  });
+
+  it('데이터가 없으면 "데이터 없음"', () => {
+    render(<TimeSeriesChart mode="line" bucketsMs={[]} bucketSpanMs={1} series={[]} label="빈" />);
+    expect(screen.getByText('데이터 없음')).toBeTruthy();
+  });
+});
+
+describe('GanttChart', () => {
+  const rows = [{ key: 'dmz', label: 'dmz' }];
+
+  it('진행 중 막대는 끝을 열고 "진행 중"을 적는다. 키보드로 누를 수 있다', () => {
+    const onPick = vi.fn();
+    render(
+      <GanttChart
+        rows={rows}
+        bars={[
+          { key: 'a', rowKey: 'dmz', label: 'atk-1', startMs: 1000, endMs: 2000 },
+          { key: 'b', rowKey: 'dmz', label: 'atk-2', startMs: 3000, endMs: null },
+        ]}
+        fromMs={0}
+        toMs={4000}
+        nowMs={4000}
+        label="공격 타임라인"
+        onPick={onPick}
+      />,
+    );
+    expect(screen.getByRole('group').getAttribute('aria-label')).toContain('진행 중 1개');
+    expect(screen.getByText('진행 중')).toBeTruthy();
+    const open = screen.getByRole('button', { name: /atk-2.*진행 중/ });
+    fireEvent.keyDown(open, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: 'b' }));
+  });
+
+  it('같은 행에서 겹치는 막대는 줄을 나눈다', () => {
+    const lanes = assignLanes(
+      [{ key: 'z', label: 'z' }, { key: 'y', label: 'y' }],
+      [
+        { key: '1', rowKey: 'z', label: '1', startMs: 0, endMs: 10 },
+        { key: '2', rowKey: 'z', label: '2', startMs: 5, endMs: null },
+        { key: '3', rowKey: 'z', label: '3', startMs: 12, endMs: 15 },
+        { key: '4', rowKey: 'y', label: '4', startMs: 0, endMs: 1 },
+      ],
+      20,
+    );
+    expect(lanes.laneOf.get('1')).toBe(0);
+    expect(lanes.laneOf.get('2')).toBe(1);
+    expect(lanes.laneOf.get('3')).toBe(0);
+    expect(lanes.laneOf.get('4')).toBe(2);
+    expect(lanes.rowStart).toEqual([0, 2, 3]);
+  });
+});
+
+describe('CategoryBarChart', () => {
+  it('범주 단추를 누르면 범주, 조각을 누르면 범주 + 계열', () => {
+    const onPick = vi.fn();
+    const { container } = render(
+      <CategoryBarChart
+        categories={[{ key: 'k1', label: 'SQL Injection', values: [3, 2] }]}
+        series={[
+          { key: 's1', label: 'TCP', color: 'var(--series-1)' },
+          { key: 's2', label: 'UDP', color: 'var(--series-2)' },
+        ]}
+        label="공격 유형"
+        onPick={onPick}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: /SQL Injection: 5 \(TCP 3, UDP 2\)/ }));
+    expect(onPick).toHaveBeenLastCalledWith('k1', null);
+    fireEvent.click(container.querySelectorAll('.ds-viz__barseg')[1] as Element);
+    expect(onPick).toHaveBeenLastCalledWith('k1', 's2');
+  });
+});
+
+describe('HeatMatrix', () => {
+  it('칸에 값을 적고(색만이 아니다), 빈 조합은 비우고, 칸을 누르면 x·y를 넘긴다', () => {
+    const onPick = vi.fn();
+    render(
+      <HeatMatrix
+        xs={[{ key: 'x1', label: 'dmz' }, { key: 'x2', label: 'trust' }]}
+        ys={[{ key: 'y1', label: 'untrust' }]}
+        values={new Map([[matrixKey('x1', 'y1'), 42]])}
+        xTitle="dst_zone"
+        yTitle="src_zone"
+        label="존 간 흐름"
+        onPick={onPick}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'untrust → dmz: 42' }));
+    expect(onPick).toHaveBeenCalledWith('x1', 'y1');
+    expect(screen.getAllByRole('button')).toHaveLength(1);
+  });
+});
+
+describe('RankTable', () => {
+  it('로그 값은 글자로만(HTML로 해석하지 않는다), 제어문자를 치운다, 새 행 표시, 행을 누른다', () => {
+    const onPick = vi.fn();
+    const { container } = render(
+      <RankTable
+        columns={[{ key: 'sig', label: '공격명' }, { key: 'n', label: '건수', numeric: true, bar: true }]}
+        rows={[
+          { key: '0', cells: [{ text: '<img src=x onerror=alert(1)>' }, { text: '5', value: 5 }], fresh: true },
+          { key: '1', cells: [{ text: 'svc-\u0007bell' }, { text: null }] },
+        ]}
+        label="상위 공격"
+        onPick={onPick}
+      />,
+    );
+    expect(container.querySelector('img')).toBeNull();
+    expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy();
+    expect(container.textContent).not.toContain('\u0007');
+    expect(screen.getByText('새')).toBeTruthy();
+    expect(screen.getByText('–')).toBeTruthy();
+    const rows = container.querySelectorAll('tbody tr');
+    fireEvent.keyDown(rows[1] as Element, { key: 'Enter' });
+    expect(onPick).toHaveBeenCalledWith('1');
+  });
+
+  it('행이 없으면 빈 상태', () => {
+    render(<RankTable columns={[{ key: 'a', label: 'a' }]} rows={[]} label="빈 표" />);
+    expect(screen.getByText('행이 없다')).toBeTruthy();
+  });
+});
+
+describe('StatCompare (SC-R2)', () => {
+  it('이전 값이 0이거나 없으면 비교 불가 — 0으로 나누지 않는다', () => {
+    expect(periodChange(10, 0)).toBeNull();
+    expect(periodChange(10, null)).toBeNull();
+    expect(describeChange(periodChange(120, 100), 'count')).toBe('이전 기간 대비 ▲ +20 (+20.0%)');
+    expect(describeChange(periodChange(80, 100), 'count')).toBe('이전 기간 대비 ▼ −20 (−20.0%)');
+    expect(describeChange(null, 'count')).toBe('이전 기간 대비: 비교 불가');
+  });
+
+  it('0이 아니면 경고(라벨 함께), 값 없음은 "데이터 없음"', () => {
+    render(<StatCompare label="고위험" value={3} previous={0} warnWhenNonzero />);
+    expect(screen.getByText('주의')).toBeTruthy();
+    expect(screen.getByText('이전 기간 대비: 비교 불가')).toBeTruthy();
+    cleanup();
+    render(<StatCompare label="고위험" value={null} warnWhenNonzero />);
+    expect(screen.getByText('데이터 없음')).toBeTruthy();
+    expect(screen.queryByText('주의')).toBeNull();
+  });
+});

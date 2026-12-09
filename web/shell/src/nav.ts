@@ -27,6 +27,12 @@ export interface NavScreen {
   readonly group?: string;
   /** 바깥 주소(`http(s)`). 있으면 새 탭으로 연다. 이 항목은 화면이 아니라서 경로 판별·기본 화면에서 빠진다. */
   readonly externalUrl?: string;
+  /**
+   * 흐리게 보인다(J14, SC-D4: 그 장비 유형의 등록 장비가 없는 콘텐츠 화면). 숨기지 않고 열 수 있다 — 열면 "장비 등록" 안내가 나온다.
+   * `note`가 그 이유를 말한다(툴팁·접근성 설명).
+   */
+  readonly dimmed?: boolean;
+  readonly note?: string;
 }
 
 export interface NavSection {
@@ -53,6 +59,26 @@ export const PATHS = {
   ingestionStatus: '/system/ingestion/status',
   devices: '/system/devices',
 } as const;
+
+/**
+ * 콘텐츠 화면(J14, spec/content/README.md §4.4 "경로 모양은 J14가 J10 라우팅에 맞춰 정한다")의 경로: `#/board/<화면 id>`.
+ * 메뉴 구역과 상관없이 한 모양이다 — 드릴다운 전용 화면(메뉴 없음)도 같은 경로로 열리고, 화면 상태는 `?` 뒤(`range`·`device`·`p.*`)다.
+ * 화면 목록은 서버에서 늦게 오므로, 목록이 오기 전에도 이 모양의 경로는 아는 경로로 본다(새로고침해도 기본 화면으로 튀지 않게).
+ */
+const CONTENT_BOARD_PREFIX = '/board/';
+/** content.yaml `ContentId`. */
+const CONTENT_ID = /^[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,47}){1,3}$/;
+
+export function contentBoardPath(boardId: string): string {
+  return `${CONTENT_BOARD_PREFIX}${boardId}`;
+}
+
+/** 콘텐츠 화면 경로면 화면 id, 아니면 `null`. id 규칙에 맞지 않으면 `null`(주소는 외부 입력이다). */
+export function contentBoardId(path: string): string | null {
+  if (!path.startsWith(CONTENT_BOARD_PREFIX)) return null;
+  const id = path.slice(CONTENT_BOARD_PREFIX.length);
+  return id.length <= 128 && CONTENT_ID.test(id) ? id : null;
+}
 
 /** 메뉴를 만들 때 바깥에서 받는 값. 빌드 설정에 따라 달라지는 항목만 둔다. */
 export interface NavOptions {
@@ -201,7 +227,7 @@ export function locate(path: string, sections: readonly NavSection[] = NAV_SECTI
 }
 
 export function isKnownPath(path: string, sections: readonly NavSection[] = NAV_SECTIONS): boolean {
-  return locate(path, sections) !== null;
+  return locate(path, sections) !== null || contentBoardId(path) !== null;
 }
 
 /**

@@ -361,6 +361,11 @@ export class DeviceRegistry {
     });
   }
 
+  /** 삭제되지 않은 장비의 유형 코드. 콘텐츠 화면의 `enabled`(SC-D4)가 쓴다. */
+  activeTypeCodes(): ReadonlySet<number> {
+    return new Set(this.active().map((device) => device.device_type_code));
+  }
+
   status(params: URLSearchParams, nowMs: number): DeviceStatusListResponse {
     const wanted = params.get('state');
     if (wanted !== null && !['receiving', 'stale', 'never', 'unknown'].includes(wanted)) {

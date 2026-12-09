@@ -33,6 +33,10 @@ export interface AppShellProps {
   readonly context?: ReactNode;
   /** 알림 벨에 넘길 목록. 없으면 벨을 그리지 않는다. */
   readonly alerts?: NotificationBellProps;
+  /**
+   * 메뉴에 없는 화면(드릴다운 전용 콘텐츠 화면, J14)의 제목. 메뉴에서 경로를 찾지 못했을 때만 쓴다.
+   */
+  readonly fallbackTitle?: string;
   readonly children: ReactNode;
 }
 
@@ -42,7 +46,7 @@ const SIDE_ID = 'console-side';
 /** 제품 이름(GNB 한 곳에만). 배포물 이름 Clips(ADR-0008 — 제품명은 배포물에만) + 이 빌드가 PoC 콘솔이라는 것. */
 export const PRODUCT_NAME = 'Clips PoC 콘솔';
 
-export function AppShell({ sections, current, onNavigate, context, alerts, children }: AppShellProps) {
+export function AppShell({ sections, current, onNavigate, context, alerts, fallbackTitle, children }: AppShellProps) {
   // 설정 한 곳(api-client/config.ts)이 정한 주소를 그대로 보여준다.
   // 목에 붙었는지 실제 서버에 붙었는지 화면에서 바로 알 수 있어야 한다.
   const target = apiConfig.baseUrl.length === 0 ? '같은 오리진 (개발 서버 프록시)' : apiConfig.baseUrl;
@@ -136,7 +140,7 @@ export function AppShell({ sections, current, onNavigate, context, alerts, child
               </span>
             ))}
           <h1 className="shell__title" ref={title} tabIndex={-1}>
-            {location?.screen.label ?? ''}
+            {location?.screen.label ?? fallbackTitle ?? ''}
           </h1>
         </nav>
         {/* 화면별 도구 자리(PageTools). */}

@@ -24,3 +24,5 @@ export * from './device-registry.js';
 export * from './ingest-config.js';
 export type { components as DeviceRegistryComponents } from './generated/device-registry.js';
 export type { components as IngestConfigComponents } from './generated/ingest-config.js';
+export * from './content.js';
+export type { components as ContentComponents } from './generated/content.js';
