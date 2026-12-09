@@ -1,0 +1,24 @@
+{
+  "$comment": "SC M-DD1 공격 타임라인 (S7) — attack_id·zone별 처음·마지막 발생 시각과 최고 공격 속도. min·max(event_time)는 롤업에 없어 원본(ddos)에서 답한다(README §3.2 3.29). 지속 시간(끝 − 시작)은 화면이 뺀다(3.28)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "category",
+    "value": { "type": "string", "value": "ddos" }
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["attack_id", "zone"],
+    "metrics": [
+      { "op": "min", "field": "event_time", "alias": "started_at" },
+      { "op": "max", "field": "event_time", "alias": "last_seen_at" },
+      { "op": "max", "field": "rate" }
+    ],
+    "sort": [{ "key": "started_at", "order": "desc" }],
+    "limit": 500
+  }
+}

@@ -378,7 +378,9 @@ public final class Registry {
      * 나머지 헤더(tenant_id, device_id …)는 공통 필드 이름과 같아서 따로 적지 않는다.
      */
     static final List<String> HEADER_ONLY_NAMES = List.of(
-            "event_time_us", "recv_time_us", "schema_version", "flags", "raw", "fields");
+            "event_time_us", "recv_time_us", "schema_version", "flags", "raw", "fields",
+            // S7 펼치기 묶음 필드(spec/journal/expand.md). 같은 이름의 장비 칸·모델 필드가 생기면 레코드에서 겹친다.
+            "expand_index", "expand_count");
 
     /**
      * 장비 고유 칸이 질의 이름으로 그대로 쓰면 안 되는 이름: 공통 필드, 모든 카테고리 필드, Journal 헤더 필드.

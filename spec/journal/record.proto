@@ -90,6 +90,26 @@ message JournalRecord {
   // 파싱·정규화된 필드. field_id 오름차순으로 담는 것을 권고한다(이진 탐색).
   // 같은 field_id를 두 번 담지 않는다. 다중 값은 StringList·Int64List를 쓴다.
   repeated Field fields = 11;
+
+  // --- 펼치기 묶음 (S7, expand.md) ----------------------------------------
+  //
+  // 원문 한 줄을 매핑 변환 expand로 여러 레코드로 펼쳤을 때 그 묶음 안의 자리.
+  // 펼치지 않은 레코드는 두 값 모두 0이다(proto3 기본값이라 직렬화되지 않는다 —
+  // 기존 레코드의 바이트는 바뀌지 않는다).
+  //
+  // 묶음의 레코드는 한 번의 AppendBatch로 이어서 쓴다. 그래서 같은 줄의 레코드
+  // offset은 빈틈없이 이어지고, 원문 줄의 식별자는
+  //   (stream, generation, offset - expand_index)
+  // 이다 — 묶음 머리(expand_index = 0)의 offset. 멱등 키는 레코드마다 그대로
+  // (stream, generation, offset)이다 (store-writer.md §4).
+
+  // 묶음 안 순번. 0부터 expand_count - 1까지. 0인 레코드(머리)만 raw를 담고,
+  // 나머지는 raw를 비운다 — 원문은 머리에서 찾는다.
+  uint32 expand_index = 12;
+
+  // 묶음의 레코드 수. 1 이상이면 펼친 레코드다. 상한은 expand.md §5(64).
+  // 소비자는 묶음의 레코드가 모두 있다고 가정하지 않는다(expand.md §4.4).
+  uint32 expand_count = 13;
 }
 
 // field_id 하나와 그 값.

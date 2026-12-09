@@ -22,6 +22,9 @@ var irSchemaFiles = []string{
 var irExampleDirs = map[string]string{
 	"search": "query.schema.json",
 	"stats":  "aggregation.schema.json",
+	// 엔진이 아직 실행하지 못하는 새 기능의 예제(S7 min·max·avg). 구현 테스트는 stats/만 읽으므로
+	// 여기 두어 스키마 검사만 받는다. 구현(H14)이 끝나면 stats/로 옮긴다(spec/ir/README.md §2).
+	"pending": "aggregation.schema.json",
 }
 
 // F4 완료 기준: IR 예제 8개 이상.
@@ -289,6 +292,39 @@ func TestIRSchemasRejectInvalid(t *testing.T) {
 			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
 			  "aggregation":{"kind":"top_n","field":"src_ip","limit":10,
 			                 "metric":{"op":"count","approximate":false}}}`,
+		},
+		// S7: min·max·avg (spec/ir/README.md §3.2). 필드 타입 검사(4.11)는 스키마가 아니라 엔진이 한다.
+		{
+			"지표: min에 field가 없다",
+			"aggregation.schema.json",
+			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
+			  "aggregation":{"kind":"group_by","fields":["attack_id"],"limit":10,"metrics":[{"op":"min"}]}}`,
+		},
+		{
+			"지표: max에 field가 없다",
+			"aggregation.schema.json",
+			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
+			  "aggregation":{"kind":"top_n","field":"zone","limit":10,"metric":{"op":"max"}}}`,
+		},
+		{
+			"지표: avg에 field가 없다",
+			"aggregation.schema.json",
+			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
+			  "aggregation":{"kind":"time_series","interval":"1m","metrics":[{"op":"avg"}]}}`,
+		},
+		{
+			"지표: avg에 approximate를 붙였다(min·max·avg는 정확한 값이다)",
+			"aggregation.schema.json",
+			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
+			  "aggregation":{"kind":"time_series","interval":"1m",
+			                 "metrics":[{"op":"avg","field":"cpu_usage","approximate":true}]}}`,
+		},
+		{
+			"지표: 모르는 op(median)",
+			"aggregation.schema.json",
+			`{"version":"v0","time_range":{"from":"2026-11-30T00:00:00Z","to":"2026-12-01T00:00:00Z"},
+			  "aggregation":{"kind":"time_series","interval":"1m",
+			                 "metrics":[{"op":"median","field":"cpu_usage"}]}}`,
 		},
 		{
 			"집계: time_series의 interval 형식이 틀렸다",

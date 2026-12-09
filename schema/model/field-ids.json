@@ -525,6 +525,54 @@
       "type": "string"
     },
     {
+      "field_id": 7005,
+      "key": "metrics.stat_zone",
+      "layer": "category:metrics",
+      "type": "string"
+    },
+    {
+      "field_id": 7006,
+      "key": "metrics.stat_direction",
+      "layer": "category:metrics",
+      "type": "string"
+    },
+    {
+      "field_id": 7007,
+      "key": "metrics.outcome",
+      "layer": "category:metrics",
+      "type": "string"
+    },
+    {
+      "field_id": 7008,
+      "key": "metrics.interval_ms",
+      "layer": "category:metrics",
+      "type": "int64"
+    },
+    {
+      "field_id": 7009,
+      "key": "metrics.summary",
+      "layer": "category:metrics",
+      "type": "bool"
+    },
+    {
+      "field_id": 7010,
+      "key": "metrics.cpu_usage_max",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
+      "field_id": 7011,
+      "key": "metrics.memory_usage_max",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
+      "field_id": 7012,
+      "key": "metrics.disk_usage_max",
+      "layer": "category:metrics",
+      "type": "double"
+    },
+    {
       "field_id": 100000,
       "key": "traffic_allow.timestamp",
       "layer": "device:traffic_allow",

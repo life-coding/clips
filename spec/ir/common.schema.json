@@ -141,8 +141,8 @@
 
     "MetricOp": {
       "title": "지표 연산",
-      "description": "v0 범위. 연산 추가는 같은 메이저 버전에서 허용한다(추가만, ADR-0008).",
-      "enum": ["count", "distinct_count", "sum"]
+      "description": "v0 범위. 연산 추가는 같은 메이저 버전에서 허용한다(추가만, ADR-0008).\nmin·max·avg는 S7에서 더했다(spec/ir/README.md §3.2). 필드 타입 규칙·빈 그룹·롤업 규칙은 README §3.2가 정한다.\n지원하지 않는 엔진은 capability 오류로 거절한다(README §4.10, spec/interfaces/query-engine.md §5).",
+      "enum": ["count", "distinct_count", "sum", "min", "max", "avg"]
     },
 
     "MetricAlias": {
@@ -173,10 +173,10 @@
           "then": { "not": { "required": ["field"] } }
         },
         {
-          "$comment": "distinct_count와 sum은 대상 필드가 필요하다.",
+          "$comment": "distinct_count·sum·min·max·avg는 대상 필드가 필요하다.",
           "if": {
             "required": ["op"],
-            "properties": { "op": { "enum": ["distinct_count", "sum"] } }
+            "properties": { "op": { "enum": ["distinct_count", "sum", "min", "max", "avg"] } }
           },
           "then": { "required": ["field"] }
         },
@@ -184,7 +184,7 @@
           "$comment": "approximate는 distinct_count에만 의미가 있다.",
           "if": {
             "required": ["op"],
-            "properties": { "op": { "enum": ["count", "sum"] } }
+            "properties": { "op": { "enum": ["count", "sum", "min", "max", "avg"] } }
           },
           "then": { "not": { "required": ["approximate"] } }
         }

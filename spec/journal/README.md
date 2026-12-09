@@ -12,6 +12,7 @@ reader가 읽으므로, 모든 값의 크기·순서·부호가 여기서 고정
 | [record.proto](record.proto) | 레코드 하나의 내용(헤더 + raw + 필드) |
 | [segment-format.md](segment-format.md) | 세그먼트·블록·`.idx`·`head`·소비자 offset 파일의 바이트 레이아웃, 복구 규칙 |
 | [streams.md](streams.md) | 스트림 이름, 소비자 이름, 삭제 조건 |
+| [expand.md](expand.md) | 원문 한 줄 → 레코드 여러 개(펼치기, S7): 매핑 `expand` 블록, 묶음 필드 `expand_index`·`expand_count`, 원문 연결, 부분 실패, 상한 |
 | [buf.yaml](buf.yaml) | proto lint·build 설정 |
 
 검증:
@@ -131,6 +132,12 @@ A1이 표준 타입을 확정하면 이 표가 양쪽을 잇는 유일한 기준
 
 ---
 
-## 4. 미결정
+## 4. 펼친 레코드 (S7)
+
+카운터 로그처럼 원문 한 줄을 여러 레코드로 펼치면 레코드마다 `expand_index`·`expand_count`(record.proto 12·13)가 선다.
+멱등 키는 레코드마다 그대로 `(stream, generation, offset)`이고, 원문 줄은 `(stream, generation, offset − expand_index)`로 찾는다.
+원문(`raw`)은 묶음 머리(`expand_index = 0`)에만 있다. 자세한 규칙은 [expand.md](expand.md).
+
+## 5. 미결정
 
 개별 미결정 항목은 [segment-format.md §11](segment-format.md), [streams.md §5](streams.md)에 있다.

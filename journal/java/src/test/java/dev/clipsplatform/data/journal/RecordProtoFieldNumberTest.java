@@ -52,10 +52,14 @@ class RecordProtoFieldNumberTest {
     /**
      * 디코더가 <b>일부러</b> 읽지 않는 proto 필드와 그 이유. {@code "메시지.필드" → 이유}.
      *
-     * <p>지금은 없다 — 모든 필드를 읽는다. 여기에 넣으려면 이유를 적는다. 이유 없이 넣으면
-     * 이 테스트가 막으려는 "조용한 누락"을 손으로 허용하는 것이다.
+     * <p>여기에 넣으려면 이유를 적는다. 이유 없이 넣으면 이 테스트가 막으려는 "조용한 누락"을
+     * 손으로 허용하는 것이다.
      */
-    private static final Map<String, String> INTENTIONALLY_UNREAD = Map.of();
+    private static final Map<String, String> INTENTIONALLY_UNREAD = Map.of(
+            // S7 spec PR은 계약만 더한다. 디코더·뷰 반영은 C 흐름 몫이고, 그때 이 두 줄을 지운다.
+            // 읽지 않아도 안전하다: 펼친 레코드의 원문 연결 정보일 뿐 기존 칸의 뜻은 그대로다(expand.md §4.4 X3).
+            "JournalRecord.expand_index", "S7 펼치기 묶음 필드(spec/journal/expand.md). 디코더 반영 전 — C 흐름",
+            "JournalRecord.expand_count", "S7 펼치기 묶음 필드(spec/journal/expand.md). 디코더 반영 전 — C 흐름");
 
     /** 디코더 상수 접두어 → 그 상수가 가리키는 proto 메시지들. */
     private static final Map<String, List<String>> PREFIX_TO_MESSAGES = Map.of(

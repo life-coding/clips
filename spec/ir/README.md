@@ -1,6 +1,6 @@
 # spec/ir — 필터·집계 IR v0
 
-> 상태: **v0** (작업 F4).
+> 상태: **v0** (작업 F4). S7(2026-12-09)에서 지표 `min`·`max`·`avg`를 더했다 — 추가만이라 버전은 그대로 `v0`다(§9).
 > 기준 문서: docs/architecture.md §5.2(Query Service 강제 사항), §6.2(S1 검색), §6.3(S2 통계), §13.1(Q1~Q12) · ADR-0008 · ADR-0009
 > 쓰는 쪽: H(DSL 파서·`QueryEngine`), F(ClickHouseEngine), G(LuceneEngine), I(bench), J(PoC 콘솔). 단계 2의 realtime·forwarder도 같은 IR을 쓴다.
 
@@ -35,6 +35,7 @@
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
 | [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 8개 | |
 | [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 8개 | |
+| [examples/pending/](examples/pending) | `aggregation.schema.json`에 맞는 예제 3개(q13~q15, S7의 `min`·`max`·`avg`와 카운터 레코드). **아직 엔진이 실행하지 못하는 기능의 예제**라 기준 구현·엔진 대조 테스트(`stats/`만 읽는다)에 넣지 않았다. 스키마·필드 이름 검사는 받는다. 구현 작업(H14)이 끝나면 `stats/`로 옮긴다 | |
 
 - JSON Schema **draft 2020-12**.
 - `$id` 네임스페이스(`https://clipsplatform.dev/spec/ir/v0/`)는 **임시값**이다. Java 패키지 루트와 함께 확정 후 일괄 변경한다(AGENTS.md §2). 파일 사이의 `$ref`는 상대 경로(`common.schema.json#/$defs/...`)이므로 네임스페이스가 바뀌어도 참조는 그대로다.
@@ -120,6 +121,41 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 세 엔진이 ASCII 범위에서는 같은 키를 만든다. ASCII 밖에서 소문자 접기 규칙이 엔진마다 다를 수 있는 문제
 (ClickHouse `lowerUTF8`와 Java `toLowerCase(Locale.ROOT)`)는 미결정 **I10**이다.
 
+### 3.2 지표 `min`·`max`·`avg` (S7)
+
+> 쉬운 요약: "가장 작은 값·가장 큰 값·평균"을 구하는 지표다. DDoS 공격의 시작·끝 시각(`min`·`max(event_time)`),
+> 공격 속도의 최고치(`max(rate)`), 장비 CPU 평균·최고(`avg`·`max(cpu_usage)`)에 쓴다
+> ([보안 콘텐츠 명세](../../docs/spec/security-content.md) §5.2 G3).
+
+| # | 규칙 |
+|---|---|
+| 3.20 | **필드 타입.** `min`·`max`는 순서가 있는 수·시각 타입에만 쓴다: `int32`·`int64`·`double`·`timestamp`. `avg`는 수 타입에만: `int32`·`int64`·`double`. 그 밖의 타입(`string`·`country`·`ip`·`bool`, 목록 `string[]`·`int64[]`)은 실행 전에 거절한다(§4 4.11). 문자열의 최소·최대가 필요하면 `top_n`의 `order: asc`나 검색 정렬을 쓴다 — 문자열 순서는 collation(3.15)이 끼어들어 엔진마다 값이 어긋나기 쉽다 |
+| 3.21 | **값이 없는 레코드는 빼고 계산한다.** 그 필드를 담지 않은 레코드(3.3)는 `min`·`max`·`avg`의 입력이 아니다. 0으로 보지 않는다. `avg` = (값이 있는 레코드의 합) ÷ (값이 있는 레코드 수) |
+| 3.22 | **입력 값이 하나도 없으면 `null`이다.** 결과 행(그룹·버킷)이 있어도 그 안에 필드 값이 하나도 없으면 `min`·`max`·`avg` 칸은 `null`이다. 0이 아니다(0은 "값이 0이었다"는 뜻이라 섞이면 차트가 거짓을 그린다). 비어 있는 시계열 버킷은 지금처럼 행 자체가 없다(3.8). `sum`의 빈 입력 규칙은 v0 그대로 두고 여기서 바꾸지 않는다 |
+| 3.23 | **결과 타입.** `min`·`max`는 필드의 선언 타입 그대로다(`int32`·`int64` → JSON 정수, `double` → JSON 수, `timestamp` → RFC 3339 UTC 문자열, 마이크로초까지). `avg`는 언제나 `double`이다(정수 필드여도). 결과 컬럼의 `type`(data-query.yaml `StatsColumn.type`)도 이대로 적는다 |
+| 3.24 | **`double`의 NaN은 없는 값으로 본다**(3.21). Journal에는 NaN이 들어오지 않는 것이 원칙이지만(ingest의 수 변환), 들어와도 엔진마다 NaN 순서 규칙이 달라 결과가 갈리므로 계약으로 막는다. ±무한대는 보통 값처럼 비교한다 |
+| 3.25 | **정밀도.** `min`·`max`는 정확한 값이다(근사 없음, `approximate`를 받지 않는다). `avg`는 부동소수 나눗셈이라 엔진마다 마지막 자리가 다를 수 있다 — 엔진 비교(`POST /api/v1/query/compare`)는 `avg` 칸을 상대 오차 1e-9 안에서 같다고 본다. 정수 합이 `int64`를 넘을 수 있으면 엔진은 넓은 정수나 `double`로 더한다(넘침으로 부호가 뒤집힌 평균을 돌려주지 않는다) |
+| 3.26 | **정렬과 `null`.** 지표로 정렬할 때(`top_n.metric`, `group_by.sort`, `time_series.limit`의 첫 지표) `null`인 행은 `asc`·`desc` 어느 쪽이든 **맨 뒤**다. 그래서 `top_n`의 `limit`은 값이 있는 그룹을 먼저 채운다 |
+| 3.27 | **레코드 최댓값과 "최고 속도"는 다르다.** `max(bytes)`는 레코드 한 건의 최댓값이다. 카운터 레코드(`metrics` 카테고리, 한 구간의 양)에서 "최고 bps"는 *버킷마다 `sum(bytes)`를 구한 뒤 그중 최대*인 2단 집계이고, IR v0에는 없다. 화면은 `time_series(sum(bytes))` 결과에서 최대 버킷을 고른다(bps = `sum_bytes × 8 ÷ 버킷 초`). 장비가 이미 계산해 보낸 순간 속도 칸(`rate` 등)에는 `max`를 바로 쓴다 |
+| 3.28 | **시각 지표.** `min(event_time)`·`max(event_time)`은 그룹 안 처음·마지막 발생 시각이다(예: `attack_id`별 공격 시작·끝 — 예제 q13). `recv_time`도 같다. 지속 시간(끝 − 시작)은 IR에 없다 — 화면이 두 칸을 뺀다 |
+
+**롤업과의 호환 (3.29).** Dashboard·Monitor 위젯은 롤업에서 답한다(보안 콘텐츠 SC-N1). 롤업은 미리 묶어 둔
+*상태*만 가지므로, 지표마다 필요한 상태가 롤업에 있을 때만 그 롤업으로 답할 수 있다.
+
+| 지표 | 롤업에 있어야 할 상태 | 더 굵은 버킷(1m → 1h)으로 합치는 법 | 비고 |
+|---|---|---|---|
+| `count` | 건수 | 더한다 | v0 그대로 |
+| `sum(f)` | `f`의 합 | 더한다 | v0 그대로(`rollup.<이름>.sums`) |
+| `distinct_count(f)` | `f`의 고유값 상태(HLL 등) | 상태를 합친다 | v0 그대로. ci 필드 주의는 §3.1 |
+| `min(f)` / `max(f)` | `f`의 최솟값 / 최댓값 상태 (ClickHouse `SimpleAggregateFunction(min, …)`·`SimpleAggregateFunction(max, …)`) | 최솟값들의 최소 / 최댓값들의 최대 | 정확하다. **새 상태** — F11이 `counter` 롤업 등에 더한다 |
+| `avg(f)` | `f`의 합 **과** `f`의 값 있는 레코드 수(`count(f)`, NULL 제외) — 또는 둘을 담은 `avgState` | 합끼리·수끼리 더한 뒤 나눈다 | **평균들의 평균을 내지 않는다**(버킷마다 레코드 수가 다르면 틀린다). **전체 건수로 나누지 않는다**(값이 없는 레코드가 평균을 낮춘다, 3.21). 그래서 `sums`만 있는 v0 롤업으로는 답할 수 없다 |
+| `min`/`max(event_time)`·`(recv_time)` | – | – | 롤업은 버킷 시작 시각만 가진다. 버킷 정밀도로 답하면 틀린 값이 되므로 **원본에서 답한다** |
+
+- 질의의 지표 중 **하나라도** 쓸 롤업에 상태가 없으면 엔진은 그 질의 전체를 **원본에서** 답한다(롤업 값으로 근사하지 않는다).
+  원본에서 답할 수 없는 설정이면 `unsupported-capability`로 거절한다. 어느 쪽인지는 응답 `meta.from_rollup`이 알린다.
+- 롤업 차원·상태 목록은 저장소 설정(`schema/ddl/clickhouse/storage.properties`, F 흐름)이 소유한다. IR은 "어떤 상태가 있어야 하는가"만 정한다.
+- 엔진의 기존 집계 규칙(필터·차원·버킷)은 그대로다. 위 표는 **지표 칸만** 바꾼다.
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -135,7 +171,8 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.7 | `time_range.from < time_range.to` | `urn:problem:data.query.invalid-time-range` |
 | 4.8 | 필터 트리 깊이와 노드 수가 엔진 상한 이내여야 한다 | `urn:problem:data.query.query-too-complex` |
 | 4.9 | `AggSortKey.key`가 차원 필드 이름이거나 지표 컬럼 이름이어야 한다 | `urn:problem:data.query.unknown-sort-key` |
-| 4.10 | 엔진이 지원하지 않는 기능(예: `approximate: false`, 흔하지 않은 `interval`)은 명확히 거절한다 | `urn:problem:data.query.unsupported-capability` (spec/interfaces/query-engine.md §5) |
+| 4.10 | 엔진이 지원하지 않는 기능(예: `approximate: false`, 흔하지 않은 `interval`, 아직 구현하지 않은 지표 `min`·`max`·`avg`)은 명확히 거절한다 | `urn:problem:data.query.unsupported-capability` (spec/interfaces/query-engine.md §5) |
+| 4.11 | `min`·`max`는 `int32`·`int64`·`double`·`timestamp` 필드에만, `avg`는 `int32`·`int64`·`double` 필드에만 쓴다(§3.2 3.20). 별칭은 가리키는 필드의 타입으로 본다. 모듈마다 타입이 다른 장비 칸은 query-engine.md §5.6 `unsupportedFieldUses`(쓰임 `metric`)로 미리 알린다 | `urn:problem:data.query.field-type-mismatch` |
 
 ## 5. 집계 결과의 컬럼 이름
 
@@ -154,6 +191,12 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | `{"op":"count"}` | `count` |
 | `{"op":"sum","field":"bytes"}` | `sum_bytes` |
 | `{"op":"distinct_count","field":"src_ip"}` | `distinct_src_ip` |
+| `{"op":"min","field":"event_time"}` | `min_event_time` |
+| `{"op":"max","field":"rate"}` | `max_rate` |
+| `{"op":"avg","field":"cpu_usage"}` | `avg_cpu_usage` |
+
+규칙: `count`는 `count`, `distinct_count`는 `distinct_<field>`, 나머지(`sum`·`min`·`max`·`avg`)는 `<op>_<field>`다.
+필드 이름에 점이 있으면(`dev.zone_name`) 기본 이름이 `MetricAlias` 모양(`^[a-z][a-z0-9_]{0,63}$`)을 벗어나므로 `alias`를 쓴다.
 
 `count`·`distinct_count` 집계(1행 1열)의 컬럼 이름은 각각 `count`, `distinct_<field>`다.
 `alias`가 차원 이름과 겹치면 엔진은 질의를 거절한다.
@@ -189,11 +232,14 @@ IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 이 �
 | Q10 | `stats/q10-distinct-count.json` | |
 | Q11 | `stats/q11-dashboard-widget.json` | **질의가 아니라 부하 시나리오다.** 이 질의와 Q7·Q8을 위젯 10개 × 사용자 5명으로 동시 반복하는 것이 Q11이다(bench, 흐름 I) |
 | Q12 | `search/q12-session-trace.json` | 필드 `session_id` 미결정(§6). 장비를 가로지르는 **결합**은 하지 않는다. 같은 `session_id`를 가진 레코드를 모아 시간순으로 보는 것까지가 v0다 |
+| SC M-DD1 | `pending/q13-attack-timeline.json` | S7. `attack_id`·`zone`별 `min`·`max(event_time)` + `max(rate)`. 원본(ddos)에서 답한다(3.29) |
+| SC M-DD5 | `pending/q14-counter-traffic.json` | S7. 카운터 레코드(`metrics`)를 방향(`stat_direction`) × 프로토콜로, 합계 행 제외(`summary` = false). 펼치기는 [spec/journal/expand.md](../journal/expand.md) |
+| SC M-DD9 | `pending/q15-device-resource.json` | S7. 장비별 `avg`·`max(cpu_usage)` |
 
 ## 8. 검증
 
 ```bash
-go test ./spec/verify/...     # 예제 16개가 해당 스키마를 통과하는지, 금지 질의가 거절되는지
+go test ./spec/verify/...     # 예제 19개가 해당 스키마를 통과하는지, 금지 질의가 거절되는지
 ```
 
 검증기는 **`format` 단정을 켠다**(`date-time`, `ipv4`, `ipv6`). 엔진도 같게 동작해야 한다.
@@ -205,6 +251,10 @@ go test ./spec/verify/...     # 예제 16개가 해당 스키마를 통과하는
 - 같은 메이저 버전에서 **금지**: 속성 이름·타입·의미 변경, 필수 속성 추가, 기본값 변경, `op`·`kind` 삭제, §3 의미 규칙 변경.
 - 루트 스키마는 `additionalProperties: false`다. 새 속성을 추가하면 **스키마와 검증기를 함께 올린다**(둘이 같은 저장소에 있다). 구현은 모르는 속성을 만나면 거절한다.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4, docs/plan.md §6.2).
+- 변경 기록:
+  - **S7 (2026-12-09):** `MetricOp`에 `min`·`max`·`avg`를 더했다(§3.2, §4 4.11, §5 기본 이름). 위 "허용" 목록의 "새 `MetricOp` 추가"라서
+    **`version`은 `"v0"` 그대로다** — 버전 상수를 올리면 지금 저장된 질의·프리셋·위젯이 모두 거절된다. 하위 호환: 기존 질의는 뜻이 바뀌지 않는다.
+    새 지표를 모르는 엔진은 `capabilities().metricOps`에 넣지 않고 실행 때 `unsupported-capability`로 거절한다(4.10) — 조용히 틀린 값을 내지 않는다.
 
 ## 10. 미결정
 
@@ -216,7 +266,7 @@ go test ./spec/verify/...     # 예제 16개가 해당 스키마를 통과하는
 | I4 | `url`, `session_id`를 공통·카테고리 필드로 올릴지 | A1 |
 | I5 | `action`·`proto`·`category`·`severity`의 값이 코드값인지 라벨인지 | A1 |
 | I6 | 필터 트리 깊이·노드 수 상한의 구체값 | H1 (엔진 상한으로 정하고 capability로 노출) |
-| I7 | `min`·`max`·`avg` 지표. v0는 `count`·`distinct_count`·`sum`만 | H1·J1에서 통계 화면 요구가 확인되면 추가(같은 버전에서 추가 가능) |
+| ~~I7~~ | **결정됨.** `min`·`max`·`avg`를 지표로 더했다(§3.2, S7). 보안 콘텐츠 명세 G3가 요구했다 | 닫힘 (S7 → H14·F11) |
 | I8 | 실시간 탐지 룰의 **윈도우·시퀀스 연산자**(docs/architecture.md §4.5). v0 범위 밖 | 단계 2 realtime 착수 시. 같은 `FilterNode`를 확장할지 별도 스키마로 둘지 함께 결정 |
 | I9 | 기간 비교(docs/architecture.md §6.3)를 IR 하나로 표현할지, 질의 두 번으로 둘지 | H1 |
 | I10 | `ci` 비교 키의 **ASCII 밖 소문자 접기 규칙.** 기준 구현·Lucene은 Java `toLowerCase(Locale.ROOT)`, ClickHouse는 `lowerUTF8`라 일부 글자(예: `İ` U+0130, 낱말 끝 시그마)에서 키가 갈릴 수 있다. ASCII 범위는 세 엔진이 같다. 한글은 대소문자가 없어 영향이 없다 | 대조 테스트나 실제 데이터에서 ASCII 밖 대소문자 차이가 확인되면. 후보: 코드 포인트별 단순 소문자 매핑(UnicodeData)으로 규칙을 좁히고 Java 쪽을 맞춘다 |

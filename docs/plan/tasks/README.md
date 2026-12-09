@@ -76,6 +76,7 @@ ID 접두어는 docs/plan.md의 흐름 기호를 따른다.
 | [J9](J9.md) | 검색 화면 장비 유형 필터: 기간 안에 로그가 있는 유형만 건수와 함께(H8 `GET /api/v1/logs/device-types`), 폐기 코드·미분류 표시, 실패 시 사전으로 | J. poc-console | 완료 | #131 |
 | [J12](J12.md) | 콘솔 색감 교체(참고 화면의 색만: 메인 파랑 #4673d2, 바탕·면 회색, 링크·구분선, 차트 계열 dataviz 검증), 'T' 표지(BrandMark)·파비콘 | J. poc-console | 완료 | #133 |
 | [J13](J13.md) | 콘솔 UI 다듬기: 검색 실행 단추가 취소로 바뀌던 버그, 반쪽 외톨이 패널, 표·타일 대문자 변환 제거, 단계 칸 줄바꿈, 타일 도움말 자리, 알림 배지 대비, 제목 "Clips PoC 콘솔" | J. poc-console | 검토 중 | #135 |
+| [S7](S7.md) | spec: IR 지표 `min`·`max`·`avg`, 카운터 펼치기(`expand`) 매핑 규칙과 Journal 한 줄 → 여러 레코드 계약, `metrics` 카테고리 필드 ([보안 콘텐츠 명세 v1](../../spec/security-content.md) G1·G3, SC-D2, SC-Q10 lead 잠정) | 기반(spec) (+schema/model) | 검토 대기 | – |
 
 기반(F1~F8), 단계 1의 1차(A·B·C·H·J), 저장·수신 경로(D1·E1·F9·G1·H4~H6·C6·J2)와 S4 후속(H7·F10·G2·D2·E2), J3(#96)이 `origin/develop`에 들어갔다. I1은 WSL 1차 측정을 마쳤고([wsl-2026-12-03](../../poc/wsl-2026-12-03.md)) 어플라이언스 측정이 남았다.
 

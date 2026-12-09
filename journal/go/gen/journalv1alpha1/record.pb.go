@@ -163,7 +163,13 @@ type JournalRecord struct {
 	Raw []byte `protobuf:"bytes,10,opt,name=raw,proto3" json:"raw,omitempty"`
 	// 파싱·정규화된 필드. field_id 오름차순으로 담는 것을 권고한다(이진 탐색).
 	// 같은 field_id를 두 번 담지 않는다. 다중 값은 StringList·Int64List를 쓴다.
-	Fields        []*Field `protobuf:"bytes,11,rep,name=fields,proto3" json:"fields,omitempty"`
+	Fields []*Field `protobuf:"bytes,11,rep,name=fields,proto3" json:"fields,omitempty"`
+	// 묶음 안 순번. 0부터 expand_count - 1까지. 0인 레코드(머리)만 raw를 담고,
+	// 나머지는 raw를 비운다 — 원문은 머리에서 찾는다.
+	ExpandIndex uint32 `protobuf:"varint,12,opt,name=expand_index,json=expandIndex,proto3" json:"expand_index,omitempty"`
+	// 묶음의 레코드 수. 1 이상이면 펼친 레코드다. 상한은 expand.md §5(64).
+	// 소비자는 묶음의 레코드가 모두 있다고 가정하지 않는다(expand.md §4.4).
+	ExpandCount   uint32 `protobuf:"varint,13,opt,name=expand_count,json=expandCount,proto3" json:"expand_count,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -273,6 +279,20 @@ func (x *JournalRecord) GetFields() []*Field {
 		return x.Fields
 	}
 	return nil
+}
+
+func (x *JournalRecord) GetExpandIndex() uint32 {
+	if x != nil {
+		return x.ExpandIndex
+	}
+	return 0
+}
+
+func (x *JournalRecord) GetExpandCount() uint32 {
+	if x != nil {
+		return x.ExpandCount
+	}
+	return 0
 }
 
 // field_id 하나와 그 값.
@@ -568,7 +588,7 @@ var File_record_proto protoreflect.FileDescriptor
 
 const file_record_proto_rawDesc = "" +
 	"\n" +
-	"\frecord.proto\x12\x15data.journal.v1alpha1\"\xeb\x02\n" +
+	"\frecord.proto\x12\x15data.journal.v1alpha1\"\xb1\x03\n" +
 	"\rJournalRecord\x12\"\n" +
 	"\revent_time_us\x18\x01 \x01(\x03R\veventTimeUs\x12 \n" +
 	"\frecv_time_us\x18\x02 \x01(\x03R\n" +
@@ -583,7 +603,9 @@ const file_record_proto_rawDesc = "" +
 	"\x05flags\x18\t \x01(\rR\x05flags\x12\x10\n" +
 	"\x03raw\x18\n" +
 	" \x01(\fR\x03raw\x124\n" +
-	"\x06fields\x18\v \x03(\v2\x1c.data.journal.v1alpha1.FieldR\x06fields\"\x9f\x02\n" +
+	"\x06fields\x18\v \x03(\v2\x1c.data.journal.v1alpha1.FieldR\x06fields\x12!\n" +
+	"\fexpand_index\x18\f \x01(\rR\vexpandIndex\x12!\n" +
+	"\fexpand_count\x18\r \x01(\rR\vexpandCount\"\x9f\x02\n" +
 	"\x05Field\x12\x19\n" +
 	"\bfield_id\x18\x01 \x01(\rR\afieldId\x12\x12\n" +
 	"\x03str\x18\x02 \x01(\tH\x00R\x03str\x12\x12\n" +

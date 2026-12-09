@@ -307,7 +307,10 @@ public record Capabilities(
         Set<String> filterOps,
         /** 지원하는 집계 kind ({@code "top_n"}, {@code "time_series"} ...). */
         Set<String> aggregationKinds,
-        /** 지원하는 지표 op ({@code "count"}, {@code "sum"}, {@code "distinct_count"}). */
+        /**
+         * 지원하는 지표 op ({@code "count"}, {@code "sum"}, {@code "distinct_count"}, S7부터 {@code "min"}, {@code "max"}, {@code "avg"}).
+         * S7 지표를 아직 구현하지 않은 엔진은 넣지 않는다 — 위 계층이 실행 전에 거절한다.
+         */
         Set<String> metricOps,
         /** 지원하는 시계열 간격 ({@code "1m"}, {@code "5m"}, {@code "1h"}, {@code "1d"} ...). */
         Set<String> intervals,
@@ -360,7 +363,7 @@ public enum FieldUse {
     SORT("sort"),
     /** {@code top_n.field}, {@code time_series.group_by[]}, {@code group_by.fields[]}. */
     DIMENSION("dimension"),
-    /** 지표의 {@code field}({@code sum}, {@code distinct_count}), {@code distinct_count.field}. */
+    /** 지표의 {@code field}({@code sum}, {@code distinct_count}, {@code min}, {@code max}, {@code avg}), {@code distinct_count.field}. */
     METRIC("metric");
 
     private final String irName;
@@ -403,13 +406,14 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 | 6.1 | `spec/ir/README.md` §3의 **의미 규칙의 기준**이다. ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 |
 | 6.2 | `spec/ir/examples/`의 모든 예제를 실행할 수 있어야 한다 (H1 완료 기준) |
 | 6.3 | 성능은 목표가 아니다. **정답을 내는 것**이 목표다 |
-| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다. 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다. `unsupportedFieldUses`는 빈 맵이다(다중 타입 칸은 실제 값의 타입으로 비교한다) |
+| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다(S7의 `min`·`max`·`avg` 포함 — H14가 기준 구현에 더한다). 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다. `unsupportedFieldUses`는 빈 맵이다(다중 타입 칸은 실제 값의 타입으로 비교한다) |
 
 ---
 
 ## 7. 버전과 변경 규칙
 
 - 버전: **v0**.
+- 변경 기록: **S7 (2026-12-09)** — IR에 지표 `min`·`max`·`avg`(spec/ir/README.md §3.2). 이 인터페이스의 모양은 그대로이고 `metricOps` 집합의 값과 `METRIC` 쓰임의 대상만 늘었다. 결과 컬럼 타입: `min`·`max`는 필드 타입, `avg`는 `DOUBLE`, 입력 값이 없으면 `null`(§3.2 3.22·3.23).
 - 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), `Capabilities`에 항목 추가, `Outcome` 레코드에 필드 추가, `FieldValueType` 값 추가.
 - 같은 메이저 버전에서 **금지**: 메서드 시그니처 변경, §3 강제 사항 삭제·완화, §4 스트리밍 규약 변경, `ExecutionContext`에 필수 항목 추가.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).
