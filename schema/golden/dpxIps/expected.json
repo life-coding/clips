@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 4,
     "module_id": 3020,
-    "schema_version": 3,
+    "schema_version": 4,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -187,6 +187,13 @@
       "value": "BlogHome.nhn?directoryNo=0&currentPage=1&groupId=0"
     },
     {
+      "field_id": 2008,
+      "name": "threat_zone",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Signature-based_Protection_Allow_ddos"
+    },
+    {
       "field_id": 103000,
       "name": "version",
       "layer": "device",
@@ -297,13 +304,6 @@
       "layer": "device",
       "type": "int64",
       "value": 0
-    },
-    {
-      "field_id": 103031,
-      "name": "zone_name",
-      "layer": "device",
-      "type": "string",
-      "value": "Signature-based_Protection_Allow_ddos"
     },
     {
       "field_id": 103034,

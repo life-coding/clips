@@ -24,7 +24,9 @@
     { "target": "signature", "transform": "copy", "from": "attackname" },
     { "target": "signature_id", "transform": "copy", "from": "sid" },
     { "target": "threat_category", "transform": "copy", "from": "cateid" },
+    { "target": "direction", "transform": "dict", "from": "pkt_dir", "table": "aips_pkt_dir", "on_unknown": "keep_raw" },
     { "target": "detect_pkts", "transform": "copy", "from": "detect_pkts" },
-    { "target": "detect_bytes", "transform": "copy", "from": "detect_bytes" }
+    { "target": "detect_bytes", "transform": "copy", "from": "detect_bytes" },
+    { "target": "threat_zone", "transform": "copy", "from": "szone" }
   ]
 }

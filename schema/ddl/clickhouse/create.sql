@@ -1,5 +1,5 @@
 -- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
--- 입력: :schema:model (schema_version 3) + schema/ddl/clickhouse/storage.properties
+-- 입력: :schema:model (schema_version 4) + schema/ddl/clickhouse/storage.properties
 -- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
 
 CREATE TABLE IF NOT EXISTS `log_traffic`
@@ -141,6 +141,8 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `detect_pkts` Nullable(Int64),
     `detect_bytes` Nullable(Int64),
     `url` Nullable(String),
+    `threat_zone` Nullable(String),
+    `threat_attack_id` Nullable(String),
     `action__key` LowCardinality(Nullable(String)),
     `src_country__key` LowCardinality(Nullable(String)),
     `dst_country__key` LowCardinality(Nullable(String)),
@@ -151,6 +153,7 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `direction__key` LowCardinality(Nullable(String)),
     `profile__key` LowCardinality(Nullable(String)),
     `url__key` Nullable(String),
+    `threat_zone__key` Nullable(String),
     `dev_str` Map(LowCardinality(String), String),
     `dev_i64` Map(LowCardinality(String), Int64),
     `dev_f64` Map(LowCardinality(String), Float64),

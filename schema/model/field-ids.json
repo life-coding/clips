@@ -350,6 +350,18 @@
       "type": "string"
     },
     {
+      "field_id": 2008,
+      "key": "threat.threat_zone",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
+      "field_id": 2009,
+      "key": "threat.threat_attack_id",
+      "layer": "category:threat",
+      "type": "string"
+    },
+    {
       "field_id": 3000,
       "key": "ddos.attack_id",
       "layer": "category:ddos",

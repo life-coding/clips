@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 3
+const SchemaVersion uint32 = 4
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -94,6 +94,8 @@ const (
 	FieldThreatDetectPkts     FieldID = 2005 // int64
 	FieldThreatDetectBytes    FieldID = 2006 // int64
 	FieldThreatURL            FieldID = 2007 // string
+	FieldThreatThreatZone     FieldID = 2008 // string
+	FieldThreatThreatAttackID FieldID = 2009 // string
 )
 
 // 카테고리 필드 (2계층): ddos
@@ -224,6 +226,8 @@ var ModelFields = []FieldMeta{
 	{ID: 2005, Name: "detect_pkts", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.detect_packets", InHeader: false, Normalize: ""},
 	{ID: 2006, Name: "detect_bytes", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "threat", OCSFPath: "unmapped.detect_bytes", InHeader: false, Normalize: ""},
 	{ID: 2007, Name: "url", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "evidences.http_request.url.path", InHeader: false, Normalize: ""},
+	{ID: 2008, Name: "threat_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "threat", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
+	{ID: 2009, Name: "threat_attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "threat", OCSFPath: "unmapped.attack_id", InHeader: false, Normalize: ""},
 	{ID: 3000, Name: "attack_id", Type: TypeString, Collation: "cs", Layer: "category", Category: "ddos", OCSFPath: "finding_info.uid", InHeader: false, Normalize: ""},
 	{ID: 3001, Name: "attack_phase", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.attack_phase", InHeader: false, Normalize: ""},
 	{ID: 3002, Name: "zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "ddos", OCSFPath: "unmapped.zone_name", InHeader: false, Normalize: ""},
@@ -319,6 +323,8 @@ var fieldByName = map[string]FieldID{
 	"detect_pkts":                   2005,
 	"detect_bytes":                  2006,
 	"url":                           2007,
+	"threat_zone":                   2008,
+	"threat_attack_id":              2009,
 	"attack_id":                     3000,
 	"attack_phase":                  3001,
 	"zone":                          3002,

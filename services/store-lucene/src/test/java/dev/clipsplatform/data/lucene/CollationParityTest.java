@@ -49,8 +49,10 @@ class CollationParityTest {
                 // 장비 고유 칸: 목록(string[], ci)과, 카테고리 필드와 겹쳐 dev.가 붙은 칸(ci).
                 .set("mitre_attack", techniques)
                 .set("attack_id", attackId)
-                // dev.attack_id는 여러 모듈의 칸이라 이름이 field_id 하나로 정해지지 않는다. 그중 하나로 넣는다.
-                .raw(firstId(c, "dev.attack_id"), FieldType.STRING, deviceAttackId)
+                // dev.* 장비 칸(ci 문자열). A12에서 dpxIps attack_id가 threat_attack_id로 매핑되어 dev.attack_id가 사라졌다.
+                // 남은 ci 문자열 dev.* 칸인 dev.device_id(AIPS 장비 아이디, 공통 device_id와 이름이 겹친다)를 쓴다.
+                // 이름이 field_id 하나로 정해지지 않을 수 있어 그중 하나로 넣는다.
+                .raw(firstId(c, "dev.device_id"), FieldType.STRING, deviceAttackId)
                 // 레지스트리에 없는 테스트 필드: 값 타입 기본 규칙(string[] → ci).
                 .set("tags", tags)
                 .build();
@@ -71,8 +73,8 @@ class CollationParityTest {
                 Map.entry(in("session_id", "string", "sess-a", "SESS-A"), 2),
                 Map.entry(ne("session_id", "string", "sess-a"), 3),
                 Map.entry(eq("attack_id", "string", "UUID-X"), 1),
-                // 같은 원래 이름의 장비 칸은 dev.attack_id이고 ci다.
-                Map.entry(eq("dev.attack_id", "string", "UUID-X"), 2),
+                // dev.* 장비 칸은 ci다.
+                Map.entry(eq("dev.device_id", "string", "UUID-X"), 2),
                 // country: 저장된 cn·Kr도 대문자 리터럴로 찾힌다
                 Map.entry(eq("src_country", "country", "CN"), 2),
                 Map.entry(eq("src_country", "country", "KR"), 1),
@@ -99,7 +101,7 @@ class CollationParityTest {
                 Map.entry(compare("lt", "src_country", "country", "CO"), 2),
                 Map.entry(range("src_country", "country", "CN", "KR", true), 3),
                 // dev.* 장비 칸(ci)
-                Map.entry(compare("lte", "dev.attack_id", "string", "UUID-X"), 3));
+                Map.entry(compare("lte", "dev.device_id", "string", "UUID-X"), 3));
         try (LuceneFixture fixture = new LuceneFixture(dir, catalog())) {
             List<TestRecord> records = records(fixture.catalog);
             fixture.write(records);

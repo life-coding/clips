@@ -40,7 +40,7 @@ import org.junit.jupiter.api.TestInstance;
 /**
  * 문자열 {@code eq}·{@code ne}·{@code in}의 collation(H5)을 ClickHouse가 기준 구현과 같게 따르는가. 공유 ClickHouse(clips_f).
  *
- * <p>대소문자 경계 데이터: ci(action·user·장비 칸 dev.attack_id), cs 식별자(session_id·카테고리 attack_id),
+ * <p>대소문자 경계 데이터: ci(action·user·장비 칸 dev.device_id), cs 식별자(session_id·카테고리 attack_id),
  * country(cs + 대문자 정규화, 저장 값이 소문자인 경우), 목록 원소(mitre_attack), 그리고 ClickHouse의 lowerUTF8과 Java
  * {@code toLowerCase(Locale.ROOT)}가 갈리는 글자(Kelvin 기호 U+212A, İ U+0130). store-lucene CollationParityTest와 같은 축이다.
  */
@@ -61,7 +61,6 @@ class CollationParityTest {
         connection = ClickHouseIt.connection();
         ClickHouseIt.recreate(connection);
         int aips = Modules.MODULE_AIPS_EVENT;
-        int dpx = Modules.MODULE_DPXIPS;
         int attack = Modules.MODULE_ATTACK_START;
         List<TestRecords.Rec> records = List.of(
                 rec(0, aips, "allow", "Sess-A", "cn", "Straße", fields(
@@ -69,8 +68,10 @@ class CollationParityTest {
                         List.of("T1190", "t1059"))),
                 rec(1, aips, "Allow", "sess-a", "CN", "STRASSE", fields(deviceId(aips, "mitre_attack"),
                         List.of("T1059"))),
-                rec(2, dpx, "ALLOW", "SESS-A", "Kr", "Kelvin", fields(deviceId(dpx, "dev.attack_id"), "UUID-X")),
-                rec(3, dpx, "deny", "other", "US", "kelvin", fields(deviceId(dpx, "dev.attack_id"), "uuid-x")),
+                // ci 장비 칸: A12에서 dpxIps attack_id가 threat_attack_id로 매핑되어 dev.attack_id가 사라졌다.
+                // 남은 ci 문자열 dev.* 칸인 AIPS dev.device_id를 쓴다(같은 log_threat 테이블).
+                rec(2, aips, "ALLOW", "SESS-A", "Kr", "Kelvin", fields(deviceId(aips, "dev.device_id"), "UUID-X")),
+                rec(3, aips, "deny", "other", "US", "kelvin", fields(deviceId(aips, "dev.device_id"), "uuid-x")),
                 rec(4, attack, "İptal", "x", "US", "İ", fields(FieldIds.DDOS_ATTACK_ID, "UUID-X")),
                 rec(5, attack, "iptal", "y", "us", "i", fields(FieldIds.DDOS_ATTACK_ID, "uuid-x")),
                 // 시계열 계열 대표값용: 같은 계열(allow)이 날마다 다른 철자. RANGE(11-20) 밖이라 위 경우에 섞이지 않는다.
@@ -105,9 +106,9 @@ class CollationParityTest {
         cases.put(eq("session_id", "string", "SESS-a"), 0);
         cases.put(in("session_id", "string", "sess-a", "SESS-A"), 2);
         cases.put(ne("session_id", "string", "sess-a"), 5);
-        // 카테고리 attack_id는 cs, 장비 칸 dev.attack_id는 ci다(이름마다 따로).
+        // 카테고리 attack_id는 cs, 장비 칸 dev.device_id는 ci다(이름마다 따로).
         cases.put(eq("attack_id", "string", "UUID-X"), 1);
-        cases.put(eq("dev.attack_id", "string", "UUID-X"), 2);
+        cases.put(eq("dev.device_id", "string", "UUID-X"), 2);
         cases.put(eq("src_country", "country", "CN"), 2);
         cases.put(eq("src_country", "country", "KR"), 1);
         cases.put(in("src_country", "country", "CN", "US"), 5);

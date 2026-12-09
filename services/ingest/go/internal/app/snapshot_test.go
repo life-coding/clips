@@ -19,6 +19,7 @@ import (
 	"time"
 
 	journalv1alpha1 "github.com/life-coding/clips/journal/go/gen/journalv1alpha1"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/confsync"
 	"github.com/life-coding/clips/services/ingest/go/internal/parse"
 )
@@ -148,7 +149,7 @@ func (m *mockServer) waitReport(rev uint64) map[string]any {
 // baseSnapshot은 시험 판이다: TCP·UDP·HTTP 리스너 셋, 장비 셋(NGFW 호스트 이름, DDOS IP, IPS 토큰).
 func baseSnapshot(rev int, ports [3]int) map[string]any {
 	return map[string]any{
-		"revision": rev, "content_schema_version": 3, "created_at": "2026-12-07T00:00:00Z",
+		"revision": rev, "content_schema_version": schemagen.SchemaVersion, "created_at": "2026-12-07T00:00:00Z",
 		"listeners": []any{
 			map[string]any{"id": "syslog-udp", "name": "syslog-udp", "protocol": "udp", "bind": "127.0.0.1", "port": ports[0], "enabled": true},
 			map[string]any{"id": "syslog-tcp", "name": "syslog-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": ports[1], "enabled": true},
@@ -377,7 +378,7 @@ func TestRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := startWithServer(t, m, dir, nil)
-	if st := c.Config(); st.Source != "seed" || st.AppliedRevision != 3 {
+	if st := c.Config(); st.Source != "seed" || st.AppliedRevision != uint64(schemagen.SchemaVersion) {
 		t.Fatalf("깨진 로컬 스냅샷으로 기동: %+v", st)
 	}
 	if got := strings.Join(c.listenerIDs(), ","); got != "seed-udp" {
