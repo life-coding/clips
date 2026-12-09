@@ -1,6 +1,7 @@
 package dev.clipsplatform.app.visibility.search;
 
-// GET /api/v1/content/boards{,/{boardId}}가 spec/openapi/content.yaml대로 동작하는지 본다 (H14).
+// GET /api/v1/content/boards{,/{boardId}}·/entities가 spec/openapi/content.yaml대로 동작하는지 본다 (H14, H16).
+// 옛 모양 = 실제 콘텐츠 팩, 새 모양(S11-IA 보기·누르기·개체 사전) = spec/content/examples를 묶은 팩.
 // 펼치기 규칙의 경우별 검증은 data-query의 ContentBoardsTest가 한다. 여기서는 HTTP 모양과 응답 스키마를 본다.
 // 화면·장비 이름을 테스트에 적지 않고 콘텐츠 팩에서 고른다.
 
@@ -22,6 +23,7 @@ import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.query.json.JsonWriter;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
 import java.util.List;
 import java.util.Map;
@@ -33,6 +35,7 @@ import org.junit.jupiter.api.Test;
 class ContentApiTest {
 
     private static final String BOARDS = "/api/v1/content/boards";
+    private static final String ENTITIES = "/api/v1/content/entities";
     private static final String BAD_REQUEST = "urn:problem:common.bad-request";
     private static final String NOT_FOUND = "urn:problem:common.not-found";
 
@@ -80,7 +83,13 @@ class ContentApiTest {
             assertEquals(200, response.status(), id + ": " + response.body());
             JsonObject body = ApiFixture.parse(response.body());
             assertEquals(List.of(), schema.violationsInContent("Board", body), id);
-            assertFalse(response.body().contains("const_ref"), id);
+            // 상수는 질의·드릴다운에서 풀린다. 위젯 interaction의 타일 conditions만 이름(const_ref)을 남긴다(content.yaml).
+            for (Json widget : ((JsonObject) body.find("widgets").orElseThrow()).members().values()) {
+                for (String part : List.of("source", "viz", "drilldown")) {
+                    assertFalse(write(((JsonObject) widget).find(part).orElseThrow()).contains("const_ref"),
+                            id + " " + part);
+                }
+            }
             assertFalse(response.body().contains("time_range"), id + ": 기간은 화면이 더한다");
         }
     }
@@ -138,14 +147,93 @@ class ContentApiTest {
         assertTrue(registeredList.body().contains("\"enabled\":true"));
     }
 
+    @Test
+    @DisplayName("S11-IA 새 모양(예제 팩): 모든 화면이 Board 모양(views·filter_fields·interaction 포함)이고 tabs·selector·drawer가 있다")
+    void newShapeBoardsMatchSchema() {
+        ContentPack examples = examplePack();
+        QueryApi api = apiWith(examples, RegisteredDeviceTypes.UNKNOWN);
+        Set<String> presentations = new java.util.HashSet<>();
+        for (String id : examples.boards().keySet()) {
+            ApiResponse response = get(api, BOARDS + "/" + id, Map.of(), Optional.empty());
+            assertEquals(200, response.status(), id + ": " + response.body());
+            JsonObject body = ApiFixture.parse(response.body());
+            assertEquals(List.of(), schema.violationsInContent("Board", body), id);
+            presentations.add(JsonAt.text(body, "/presentation"));
+            assertTrue(body.has("filter_fields"), id);
+        }
+        assertEquals(Set.of("page", "tabs", "selector", "drawer"), presentations);
+        JsonObject list = ApiFixture.parse(get(api, BOARDS, Map.of(), Optional.empty()).body());
+        assertEquals(List.of(), schema.violationsInContent("BoardListResponse", list));
+    }
+
+    @Test
+    @DisplayName("개체 사전: 200, ETag·304, EntityListResponse 모양. 옛 팩(entities 없음)은 빈 목록")
+    void entities() {
+        QueryApi api = apiWith(examplePack(), RegisteredDeviceTypes.UNKNOWN);
+        ApiResponse response = get(api, ENTITIES, Map.of(), Optional.empty());
+        assertEquals(200, response.status(), response.body());
+        JsonObject body = ApiFixture.parse(response.body());
+        assertEquals(List.of(), schema.violationsInContent("EntityListResponse", body));
+        assertEquals("ip", JsonAt.text(body, "/items/0/kind"));
+        String etag = response.headers().get(EntityTags.ETAG_HEADER);
+        assertEquals(304, get(api, ENTITIES, Map.of(), Optional.of(etag)).status());
+        JsonObject legacy = ApiFixture.parse(get(this.api, ENTITIES, Map.of(), Optional.empty()).body());
+        assertEquals(List.of(), schema.violationsInContent("EntityListResponse", legacy));
+        assertEquals(pack.packVersion(), JsonAt.text(legacy, "/pack_version"));
+    }
+
+    /** spec/content/examples를 묶음 모양으로(data-query ExampleContentPack과 같은 일 — 테스트 소스셋이 달라 둘이다). */
+    private static ContentPack examplePack() {
+        java.nio.file.Path root = java.nio.file.Path.of(System.getProperty("spec.dir")).resolve("content/examples");
+        JsonObject constants = readJson(root.resolve("constants.json"));
+        JsonObject pack = JsonObject.builder().put("schema_version", 1).put("pack_version", "sha256:examples")
+                .put("constants", constants.find("constants").orElseThrow())
+                .put("entities", constants.find("entities").orElseThrow())
+                .put("widgets", byId(root.resolve("widgets"))).put("boards", byId(root.resolve("boards"))).build();
+        StringBuilder out = new StringBuilder();
+        pack.writeTo(new JsonWriter(out));
+        return ContentPack.of(out.toString());
+    }
+
+    private static JsonObject byId(java.nio.file.Path dir) {
+        JsonObject.Builder out = JsonObject.builder();
+        try (java.util.stream.Stream<java.nio.file.Path> files = java.nio.file.Files.list(dir)) {
+            for (java.nio.file.Path file : files.sorted().toList()) {
+                JsonObject item = readJson(file);
+                out.put(JsonAt.text(item, "/id"), item);
+            }
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+        return out.build();
+    }
+
+    private static JsonObject readJson(java.nio.file.Path file) {
+        try {
+            return ApiFixture.parse(java.nio.file.Files.readString(file, java.nio.charset.StandardCharsets.UTF_8));
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    private static String write(Json json) {
+        StringBuilder out = new StringBuilder();
+        json.writeTo(new JsonWriter(out));
+        return out.toString();
+    }
+
     private static QueryApi apiWith(RegisteredDeviceTypes registered) {
+        return apiWith(ContentPack.load(), registered);
+    }
+
+    private static QueryApi apiWith(ContentPack contentPack, RegisteredDeviceTypes registered) {
         InMemoryQueryEngine engine = new InMemoryQueryEngine(ApiFixture.PRIMARY_ENGINE, ApiFixture.records());
         FieldRegistry fields = SchemaFieldRegistry.load();
         DisplayDictionaries dictionaries = DisplayDictionaries.load();
         QueryExecutor executor = new QueryExecutor(new QueryEngineRegistry(List.of(engine)), fields,
                 QueryLimits.defaults());
         return new QueryApi(executor, fields, RequestIdentity.development(), dictionaries,
-                SearchPresets.load(dictionaries, fields), new ContentBoards(ContentPack.load(), dictionaries, fields,
+                SearchPresets.load(dictionaries, fields), new ContentBoards(contentPack, dictionaries, fields,
                         engine.capabilities(), Optional.empty(), registered));
     }
 }

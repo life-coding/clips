@@ -75,7 +75,17 @@ public enum FieldType {
 
     /** 순서 비교를 쓸 수 있는가 (§4.4). */
     public boolean ordered() {
-        return literalType.ordered() && this != STRING_LIST && this != INT64_LIST;
+        return literalType.ordered() && !list();
+    }
+
+    /** 목록 타입({@code string[]}·{@code int64[]})인가. 목록은 필터·검색 투영에만 쓴다 (spec/ir/README.md §4 4.15). */
+    public boolean list() {
+        return this == STRING_LIST || this == INT64_LIST;
+    }
+
+    /** 이 타입의 값을 IR 리터럴로 적을 때의 타입. 목록은 원소 타입, {@code int32}는 {@code int64}. */
+    public LiteralType literalType() {
+        return literalType;
     }
 
     /** {@code sum} 지표를 쓸 수 있는가. */

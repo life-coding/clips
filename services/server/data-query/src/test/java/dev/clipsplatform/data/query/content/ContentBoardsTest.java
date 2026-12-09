@@ -62,7 +62,9 @@ class ContentBoardsTest {
         for (Json item : items) {
             String id = text(item, "id");
             JsonObject board = boards.board(id, TENANT).orElseThrow();
-            assertFalse(write(board).contains("const_ref"), id + ": 상수가 남았다");
+            // 상수는 질의·그리는 법·드릴다운에서 모두 풀린다. interaction의 타일 conditions만 const_ref를 이름으로 남긴다(content.yaml —
+            // 주소 f=@<상수>의 이름). 그 conditions도 풀린 filter를 함께 든다.
+            assertFalse(write(withoutInteractions(board)).contains("const_ref"), id + ": 상수가 남았다");
             for (Json widgetJson : ((JsonObject) board.find("widgets").orElseThrow()).members().values()) {
                 JsonObject source = (JsonObject) ((JsonObject) widgetJson).find("source").orElseThrow();
                 String kind = text(source, "kind");
@@ -462,6 +464,17 @@ class ContentBoardsTest {
         Map<String, Json> members = new LinkedHashMap<>(object.members());
         members.put(name, value);
         return new JsonObject(members);
+    }
+
+    /** 위젯의 {@code interaction}을 뺀 화면(상수 풀림 검사용). */
+    static JsonObject withoutInteractions(JsonObject board) {
+        JsonObject.Builder widgets = JsonObject.builder();
+        for (Map.Entry<String, Json> entry : ((JsonObject) board.find("widgets").orElseThrow()).members().entrySet()) {
+            Map<String, Json> members = new LinkedHashMap<>(((JsonObject) entry.getValue()).members());
+            members.remove("interaction");
+            widgets.put(entry.getKey(), new JsonObject(members));
+        }
+        return with(board, "widgets", widgets.build());
     }
 
     private static String write(Json json) {

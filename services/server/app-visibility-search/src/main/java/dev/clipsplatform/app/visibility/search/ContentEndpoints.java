@@ -1,6 +1,7 @@
 package dev.clipsplatform.app.visibility.search;
 
-// GET /api/v1/content/boards, GET /api/v1/content/boards/{boardId} (작업 H14). 출처: spec/openapi/content.yaml.
+// GET /api/v1/content/boards, GET /api/v1/content/boards/{boardId} (작업 H14), GET /api/v1/content/entities (H16, S11-IA).
+// 출처: spec/openapi/content.yaml.
 //
 // 펼치기(이름 → 코드, 상수, 조건 합치기, enabled·availability)는 data-query의 ContentBoards가 한다. 이 클래스는 HTTP 모양
 // (파라미터 검증, ETag/304, JSON)만 맡는다(ADR-0001). 위젯 데이터 경로는 두지 않는다 — 화면이 stats/query·logs/search·
@@ -34,6 +35,7 @@ final class ContentEndpoints {
 
     static final String BOARDS_PATH = "/api/v1/content/boards";
     static final String BOARD_PREFIX = BOARDS_PATH + "/";
+    static final String ENTITIES_PATH = "/api/v1/content/entities";
 
     /** 목록 질의 인자 이름(content.yaml {@code menu}). */
     static final String MENU = "menu";
@@ -75,6 +77,13 @@ final class ContentEndpoints {
         JsonObject body = boards.board(boardId, caller.tenantId()).orElseThrow(
                 () -> new IrException(ProblemTypes.NOT_FOUND, "boardId", "그런 화면이 없다: " + boardId));
         return respond(request, caller, body);
+    }
+
+    /**
+     * {@code GET /api/v1/content/entities}(README §4.19). 인자가 없다 — 테넌트와 무관한 콘텐츠 팩 값이다.
+     */
+    ApiResponse entities(ApiRequest request, QueryCaller caller) {
+        return respond(request, caller, boards.entities());
     }
 
     /**
