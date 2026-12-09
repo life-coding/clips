@@ -465,3 +465,139 @@
   border-left: 3px solid var(--status-critical);
   background: var(--status-critical-soft);
 }
+
+/* 같은 색을 나눠 쓰는 계열(J14-8: 차단 묶음의 deny·drop). 진하기와 무늬로 가른다 — 범례도 같다. */
+.ds-viz__line--muted {
+  stroke-dasharray: 5 3;
+}
+
+.ds-viz__bar--muted,
+.ds-viz__area--muted,
+.ds-viz__barseg--muted,
+.ds-viz__swatch--muted {
+  opacity: 0.55;
+}
+
+/* --- 숫자 타일 (§6 배치) --- */
+.ds-stat {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 2px;
+  height: 100%;
+  padding: 8px var(--panel-pad-x) 8px calc(var(--panel-pad-x) + 3px);
+}
+
+.ds-stat--warning {
+  box-shadow: inset 3px 0 0 var(--status-warning);
+}
+
+.ds-stat__value {
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-stat__value--nodata {
+  font-size: var(--font-size-md);
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.ds-stat__caption {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-xs);
+  color: var(--text-muted);
+}
+
+.ds-stat__status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.ds-stat__dot {
+  background: var(--status-warning);
+}
+
+.ds-stat__delta {
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.ds-stat__link {
+  position: absolute;
+  inset: 0;
+  font-size: 0;
+}
+
+.ds-stat__link:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
+/* --- 카드 ⋯ 메뉴 --- */
+.ds-cardmenu {
+  position: relative;
+  display: inline-flex;
+}
+
+.ds-cardmenu__button {
+  width: 28px;
+  height: 26px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ds-cardmenu__button:hover,
+.ds-cardmenu__button[aria-expanded='true'] {
+  border-color: var(--border-hairline);
+  background: var(--surface-hover);
+}
+
+.ds-cardmenu__list {
+  position: absolute;
+  top: calc(100% + 4px);
+  right: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  min-width: 140px;
+  padding: 4px;
+  background: var(--surface-raised);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-popover);
+}
+
+.ds-cardmenu__item {
+  padding: 6px var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ds-cardmenu__item:hover,
+.ds-cardmenu__item:focus-visible {
+  background: var(--surface-hover);
+  outline: none;
+}

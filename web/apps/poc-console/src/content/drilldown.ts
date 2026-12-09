@@ -122,7 +122,8 @@ export function searchHref(drilldown: ContentDrilldown, row: ResultRow, context:
   let dropped = false;
   const extra: unknown[] = [drilldown.filter, ...context.board.params.flatMap((param) => {
     const literal = context.conditions.params.get(param.name);
-    return literal === undefined ? [] : [paramNode(param, literal)];
+    const node = literal === undefined ? null : paramNode(param, literal);
+    return node === null ? [] : [node];
   })];
   for (const node of extra) {
     if (node === null || node === undefined) continue;
@@ -144,8 +145,9 @@ function boardRange(drilldown: ContentDrilldown, context: DrillContext): BoardRa
 /**
  * 누른 행 → 갈 곳. 드릴다운이 없거나, 대상 화면 인자로 넘길 값이 행에 없으면 `null`(누를 수 없게 그린다).
  */
-export function drillAction(drilldown: ContentDrilldown | null, row: ResultRow, context: DrillContext): DrillAction | null {
-  if (drilldown === null) return null;
+export function drillAction(chosen: ContentDrilldown | null, row: ResultRow, context: DrillContext): DrillAction | null {
+  if (chosen === null) return null;
+  const drilldown = routeFor(chosen, row);
   const target = drilldown.target;
   if ('board' in target) {
     const params: Record<string, string> = {};
@@ -169,6 +171,18 @@ export function drillAction(drilldown: ContentDrilldown | null, row: ResultRow, 
       return exhaustive;
     }
   }
+}
+
+/**
+ * 값별 대상(`routes`, README §4.14, S10): 누른 행의 `column` 값이 처음 맞는 `cases[]`의 대상·넘길 값·조건으로 바꾼다. 비교는
+ * `row_filter`와 같다(수는 수로, 글자는 그대로). 맞는 것이 없거나 `routes`가 없으면(S10 이전 server) 기본 대상 그대로.
+ */
+export function routeFor(drilldown: ContentDrilldown, row: ResultRow): ContentDrilldown {
+  const routes = drilldown.routes;
+  if (routes === undefined) return drilldown;
+  const value = row[routes.column];
+  const hit = routes.cases.find((entry) => entry.in.some((candidate) => (typeof candidate === 'number' ? value === candidate : typeof value === 'string' && value === candidate)));
+  return hit === undefined ? drilldown : { ...drilldown, target: hit.target, pass: hit.pass, filter: hit.filter };
 }
 
 /** 드릴다운 대상의 사람이 읽는 이름(툴팁·접근성). */

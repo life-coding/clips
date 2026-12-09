@@ -106,8 +106,10 @@ MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm mock
 
 - IR 지표 `min`·`max`·`avg`(S7): 값 없는 레코드는 빼고, 하나도 없으면 `null`, 시각의 `min`·`max`는 RFC 3339 문자열.
 - DDoS 공격 일정: 공격 단위로 시작 알림(10분마다 다시)과 끝난 공격의 종료 알림. 최근 1시간에 진행 중 공격 둘이 늘 있다.
-- 카운터(`metrics`) 레코드 최근 2일(분당 방향 × 프로토콜 합계 행, 존 × 방향 행). 조건이 `category = metrics`를 맨 위에서 고정할 때만
-  읽는다 — 다른 질의(대시보드 추이 등)에 섞이지 않는다.
+- 카운터(`metrics`) 레코드 최근 2일(A11 모듈: bridgePort 합계·존 행, 장비 자원, IPS 인터페이스). 조건이 `category = metrics`를 맨 위에서
+  고정할 때만 읽는다 — 다른 질의(대시보드 추이 등)에 섞이지 않는다.
+- IR 원천 `attacks`(S8): ddos 레코드를 공격 단위 행으로 묶는다(spec/ir/sources.json 필드, 기간과 겹치는 공격, S9 연결된 탐지 레코드 최고 속도).
+- 콘텐츠 펼치기는 S8·S10까지: `param_fields`(자리마다 인자 적용 필드), `routes`, `derive.where` 상수 풀기.
 - 로그는 **5분마다 지금 시각으로 다시 만든다**(같은 씨앗). 목을 오래 띄워도 "최근 1시간"이 비지 않는다. 그때 그전 검색 커서는 이어지지 않는다.
 - 장비 고르개가 결과를 내도록 방화벽·IPS·DDoS 로그의 `device_id`를 목 장비 대장의 씨앗 장비(1~4)에 맞췄다.
 

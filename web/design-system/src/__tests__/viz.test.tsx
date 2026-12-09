@@ -7,7 +7,8 @@ import { CategoryBarChart } from '../viz/CategoryBarChart.tsx';
 import { GanttChart, assignLanes } from '../viz/GanttChart.tsx';
 import { HeatMatrix, matrixKey } from '../viz/HeatMatrix.tsx';
 import { RankTable } from '../viz/RankTable.tsx';
-import { StatCompare, describeChange, periodChange } from '../viz/StatCompare.tsx';
+import { StatCompare, changeFor, describeChange, periodChange } from '../viz/StatCompare.tsx';
+import { CardMenu } from '../viz/CardMenu.tsx';
 import { TimeSeriesChart } from '../viz/TimeSeriesChart.tsx';
 import { OTHER_COLOR, assignSeriesColors, formatValue, niceTicks } from '../viz/shared.tsx';
 
@@ -226,15 +227,38 @@ describe('StatCompare (SC-R2)', () => {
     expect(describeChange(periodChange(120, 100), 'count')).toBe('이전 기간 대비 ▲ +20 (+20.0%)');
     expect(describeChange(periodChange(80, 100), 'count')).toBe('이전 기간 대비 ▼ −20 (−20.0%)');
     expect(describeChange(null, 'count')).toBe('이전 기간 대비: 비교 불가');
+    // 비율은 %p, 이전 값이 0이어도 차이를 낸다.
+    expect(describeChange(changeFor(12.5, 0, 'percent'), 'percent')).toBe('이전 기간 대비 ▲ +12.5%p');
+  });
+
+  it('잘린 장비 수는 N+', () => {
+    render(<StatCompare caption="대" value={1000} atLeast />);
+    expect(screen.getByText('1,000+')).toBeTruthy();
   });
 
   it('0이 아니면 경고(라벨 함께), 값 없음은 "데이터 없음"', () => {
-    render(<StatCompare label="고위험" value={3} previous={0} warnWhenNonzero />);
+    render(<StatCompare caption="건 · 지난 24h" value={3} previous={0} warnWhenNonzero />);
     expect(screen.getByText('주의')).toBeTruthy();
     expect(screen.getByText('이전 기간 대비: 비교 불가')).toBeTruthy();
     cleanup();
-    render(<StatCompare label="고위험" value={null} warnWhenNonzero />);
+    render(<StatCompare caption="건 · 지난 24h" value={null} warnWhenNonzero />);
     expect(screen.getByText('데이터 없음')).toBeTruthy();
     expect(screen.queryByText('주의')).toBeNull();
+  });
+});
+
+describe('CardMenu', () => {
+  it('⋯를 누르면 항목이 열리고, 고르면 닫히며 동작한다. Esc로도 닫힌다', () => {
+    const onSelect = vi.fn();
+    render(<CardMenu label="상위 공격 메뉴" items={[{ key: 'table', label: '표로 보기', onSelect }]} />);
+    const button = screen.getByRole('button', { name: '상위 공격 메뉴' });
+    fireEvent.click(button);
+    expect(button.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(screen.getByRole('menuitem', { name: '표로 보기' }));
+    expect(onSelect).toHaveBeenCalled();
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.click(button);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
   });
 });

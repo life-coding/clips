@@ -2,7 +2,7 @@
  * 콘텐츠 화면(J14) 그리기: 위젯이 실행 API를 직접 부르고(SC-D6) 동적 조건을 더하는지, "원본" 표시, 사용 불가 자리, 꺼진 화면,
  * 이전 기간 비교, row_filter, 탭 숨김 멈춤. fetch를 대역으로 둔다(AGENTS.md §6).
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentBoard, ContentWidget } from '@web/api-client';
 import { NAV_SECTIONS, SideNav, type NavSection } from '@web/shell';
@@ -94,6 +94,19 @@ function serve(board: ContentBoard, stats: (body: Record<string, unknown>) => un
         return json({ devices: [{ id: 3, name: 'hq-fw-01', device_type_code: 1 }], page: { has_more: false, next_cursor: null } });
       }
       if (url.pathname === '/api/v1/dictionaries') return json({ dictionaries: [] });
+      if (url.pathname === '/api/v1/devices/status') {
+        return json({
+          collected_at: '2026-12-09T00:00:00Z',
+          stale_after_seconds: 60,
+          history_available: true,
+          devices: [
+            { device_id: 1, name: 'a', device_type_code: 1, state: 'receiving', eps: 1, last_received_at: null, last_received_date: null },
+            { device_id: 2, name: 'b', device_type_code: 1, state: 'stale', eps: 0, last_received_at: null, last_received_date: null },
+            { device_id: 3, name: 'c', device_type_code: 4, state: 'never', eps: null, last_received_at: null, last_received_date: null },
+          ],
+          page: { has_more: true, next_cursor: 'x' },
+        });
+      }
       return json({ type: 'about:blank', title: 'nope', status: 404 }, 404);
     }),
   );
@@ -150,13 +163,16 @@ describe('콘텐츠 화면 그리기', () => {
     expect(screen.getByText('데이터 없음')).toBeTruthy();
   });
 
-  it('row_filter로 진행 중 행만, "원본" 표시, 이전 기간 대비 변화', async () => {
+  it('row_filter로 진행 중 행만, "원본"은 칩이 아니라 ⓘ 안, 카드마다 시각 없이 화면 위 기준 시각 하나, 이전 기간 대비 변화', async () => {
     serve(BOARD, statsAnswer);
     render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
     await screen.findByText('atk-open');
     expect(screen.getByText('atk-open-2')).toBeTruthy();
     expect(screen.queryByText('atk-closed')).toBeNull();
-    expect(screen.getAllByText('원본')).toHaveLength(1);
+    expect(screen.queryByText('원본')).toBeNull();
+    expect(screen.getAllByText(/원본 로그에서 계산한다/).length).toBeGreaterThan(0);
+    await screen.findByText(/^데이터 기준 /);
+    expect(screen.getAllByText(/^데이터 기준 /)).toHaveLength(1);
     await screen.findByText(/이전 기간 대비 ▲ \+20 \(\+20\.0%\)/);
   });
 
@@ -205,6 +221,47 @@ describe('콘텐츠 화면 그리기', () => {
     await screen.findByText(/를 넣으면 보인다/);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(calls.some((call) => call.path === '/api/v1/stats/query')).toBe(false);
+  });
+});
+
+describe('표 행 수와 장비 상태 타일', () => {
+  it('표는 정한 행 수(5)만 보이고 "N개 중 M개 · 더 보기 ›"로 전체를 연다 (J14-6)', async () => {
+    const answer = (body: Record<string, unknown>): unknown => {
+      void body;
+      return {
+        meta: META,
+        result: { columns: [{ name: 'attack_id', role: 'dimension' }, { name: 'phases', role: 'metric' }], rows: Array.from({ length: 7 }, (_, at) => [`atk-${at}`, 1]) },
+      };
+    };
+    serve({ ...BOARD, layout: { columns: 12, items: [{ widget: 'w.table', x: 0, y: 0, w: 6, h: 5, refresh_s: 0 }] } }, answer);
+    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    await screen.findByText('atk-0');
+    expect(screen.queryByText('atk-5')).toBeNull();
+    expect(screen.getByText('7개 중 5개')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '더 보기 ›' }));
+    await screen.findByText('atk-6');
+  });
+
+  it('장비 상태 row_count: row_filter로 거른 뒤 센다, 다음 페이지가 있으면 N+ (README §4.13)', async () => {
+    serve(
+      {
+        ...BOARD,
+        layout: { columns: 12, items: [{ widget: 'w.down', x: 0, y: 0, w: 3, h: 2, refresh_s: 0 }] },
+        widgets: {
+          'w.down': widget({
+            id: 'w.down',
+            title: '끊긴 장비',
+            basis: null,
+            source: { kind: 'device_status', query: { limit: 1000 } },
+            viz: { kind: 'stat', value: { column: 'row_count' }, row_filter: { column: 'state', in: ['stale', 'never'] }, tone: 'warn_when_nonzero' },
+          }),
+        },
+      },
+      statsAnswer,
+    );
+    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    await screen.findByText('2+');
+    expect(screen.getByText('주의')).toBeTruthy();
   });
 });
 

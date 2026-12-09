@@ -33,6 +33,8 @@ export interface TimeSeries {
   readonly values: readonly (number | null)[];
   /** 거울 모드에서 위·아래. 다른 모드는 무시한다. */
   readonly side?: 'up' | 'down';
+  /** 앞 계열과 같은 색을 나눠 쓴다(차단 묶음의 deny·drop) — 선은 점선, 막대·영역은 옅게. 색만으로 가르지 않게 범례에도 같은 표시. */
+  readonly muted?: boolean;
 }
 
 export interface TimeSeriesChartProps {
@@ -122,7 +124,7 @@ export function TimeSeriesChart({
 
   const x0 = (at: number): number => MARGIN.left + at * geometry.bucketW;
   const spanMs = (bucketsMs.at(-1) ?? 0) - (bucketsMs[0] ?? 0) + bucketSpanMs;
-  const legend: LegendItem[] = series.map((s) => ({ key: s.key, label: s.label, color: s.color }));
+  const legend: LegendItem[] = series.map((s) => ({ key: s.key, label: s.label, color: s.color, ...(s.muted === true ? { muted: true } : {}) }));
 
   const nearestLine = (index: number, pointerY: number): string | null => {
     let best: { key: string; distance: number } | null = null;
@@ -296,7 +298,7 @@ function Lines({ series, x0, geometry }: { readonly series: readonly TimeSeries[
           d += `${open ? 'L' : 'M'}${px.toFixed(1)},${geometry.y(value).toFixed(1)}`;
           open = true;
         });
-        return <path key={s.key} className="ds-viz__line" d={d} stroke={s.color} />;
+        return <path key={s.key} className={s.muted === true ? 'ds-viz__line ds-viz__line--muted' : 'ds-viz__line'} d={d} stroke={s.color} />;
       })}
     </>
   );
@@ -329,7 +331,7 @@ function Bars({
       marks.push(
         <rect
           key={`${at}:${s.key}`}
-          className="ds-viz__bar"
+          className={s.muted === true ? 'ds-viz__bar ds-viz__bar--muted' : 'ds-viz__bar'}
           x={x0(at) + gap / 2}
           y={top}
           width={barW}
@@ -376,7 +378,7 @@ function MirrorAreas({
       base[at] = to;
     }
     const d = `M${upper.join('L')}L${lower.reverse().join('L')}Z`;
-    return <path key={`${s.key}:${down ? 'd' : 'u'}`} className="ds-viz__area" d={d} fill={s.color} />;
+    return <path key={`${s.key}:${down ? 'd' : 'u'}`} className={s.muted === true ? 'ds-viz__area ds-viz__area--muted' : 'ds-viz__area'} d={d} fill={s.color} />;
   });
   return <g className="ds-viz__areas">{paths}</g>;
 }

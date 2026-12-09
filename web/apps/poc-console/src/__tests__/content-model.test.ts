@@ -5,10 +5,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ContentBoard, ContentBoardSummary, ContentDrilldown, ContentStatsSource, LineViz, MirrorAreaViz } from '@web/api-client';
 import { NAV_SECTIONS, PATHS } from '@web/shell';
-import { drillAction, irToDsl, searchHref } from '../content/drilldown.ts';
+import { drillAction, irToDsl, routeFor, searchHref } from '../content/drilldown.ts';
 import { DISABLED_NOTE, firstBoardPath, mergeContentMenu } from '../content/menu.ts';
 import {
+  applyDerive,
   applyRowFilter,
+  ignoredParams,
+  MAX_BAR_BUCKETS,
   buildSearchRequest,
   buildStatsRequest,
   composeFilter,
@@ -27,6 +30,9 @@ import {
 } from '../content/model.ts';
 import { MAX_CONCURRENT_QUERIES, QueryQueue, isAbortError } from '../content/queue.ts';
 import { PLAIN_LABELER, shapeTimeSeries } from '../content/shape.ts';
+import { palette } from '../content/colors.ts';
+import { operatorText } from '../content/BoardPage.tsx';
+import { OTHER_COLOR } from '@web/design-system';
 import { hashQuery, parseState } from '../search/state.ts';
 
 const H = 3_600_000;
@@ -366,11 +372,29 @@ describe('시계열 모양', () => {
     expect(eps.unit).toBe('eps');
   });
 
-  it('계열이 4개를 넘으면 많은 4개 + 기타', () => {
-    const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((action, at) => ({ bucket_start: new Date(0).toISOString(), action, count: 10 + at }));
+  it('값이 정해지지 않은 칸은 많은 3개 + 기타(§7.1)', () => {
+    const zones: LineViz = { ...line, series: 'zone' };
+    const rows = ['a', 'b', 'c', 'd', 'e', 'f'].map((zone, at) => ({ bucket_start: new Date(0).toISOString(), zone, count: 10 + at }));
+    const shaped = shapeTimeSeries(zones, rows, { fromMs: 0, toMs: 60_000 }, 60_000, 0, PLAIN_LABELER);
+    expect(shaped.series.map((s) => s.label)).toEqual(['d', 'e', 'f', '기타']);
+    expect(shaped.series.map((s) => s.color)).toEqual(['var(--series-1)', 'var(--series-2)', 'var(--series-3)', OTHER_COLOR]);
+    expect(shaped.series.at(-1)?.values).toEqual([33]);
+  });
+
+  it('조치 색은 뜻으로 고정: 허용 파랑·차단 묶음 주황(둘째부터 옅게)·탐지 호박, 허용이 먼저 쌓인다(§7.1)', () => {
+    const rows = [
+      ['deny', 50],
+      ['allow', 10],
+      ['drop', 30],
+      ['detect', 5],
+    ].map(([action, count]) => ({ bucket_start: new Date(0).toISOString(), action, count }));
     const shaped = shapeTimeSeries(line, rows, { fromMs: 0, toMs: 60_000 }, 60_000, 0, PLAIN_LABELER);
-    expect(shaped.series.map((s) => s.label)).toEqual(['c', 'd', 'e', 'f', '기타']);
-    expect(shaped.series.at(-1)?.values).toEqual([21]);
+    expect(shaped.series.map((s) => [s.label, s.color, s.muted === true])).toEqual([
+      ['allow', 'var(--series-1)', false],
+      ['deny', 'var(--series-2)', false],
+      ['drop', 'var(--series-2)', true],
+      ['detect', 'var(--series-4)', false],
+    ]);
   });
 
   it('거울: split 값으로 위·아래를 나누고, 모르는 방향 값은 버린다', () => {
@@ -390,5 +414,86 @@ describe('시계열 모양', () => {
       ['up', 100],
       ['down', 10],
     ]);
+  });
+});
+
+describe('S8·S10 계약', () => {
+  const PARAM_BOARD = { params: [{ name: 'attack', label: '공격 ID', type: 'string' as const, fields: ['attack_id', 'threat_attack_id'], required: true }] };
+  const conditions: DynamicConditions = { device: null, params: new Map([['attack', { type: 'string' as const, value: 'atk-1' }]]) };
+
+  it('param_fields: 자리마다 적용 필드로 조건, 빈 목록이면 붙이지 않고 "거르지 않음" 대상', () => {
+    expect(composeFilter(undefined, PARAM_BOARD, conditions, { attack: ['threat_attack_id'] })).toEqual({
+      op: 'eq',
+      field: 'threat_attack_id',
+      value: { type: 'string', value: 'atk-1' },
+    });
+    expect(composeFilter(undefined, PARAM_BOARD, conditions, { attack: [] })).toBeUndefined();
+    expect(ignoredParams(PARAM_BOARD, conditions, { attack: [] }).map((param) => param.name)).toEqual(['attack']);
+    // param_fields가 없는 옛 server: fields 전체(or).
+    expect(composeFilter(undefined, PARAM_BOARD, conditions)).toMatchObject({ op: 'or' });
+    expect(ignoredParams(PARAM_BOARD, conditions, undefined)).toEqual([]);
+  });
+
+  it('derive ratio: Σ분자 ÷ Σ분모 × scale, 분모 0이면 null, 분자 없으면 0 (README §4.12)', () => {
+    const derive = {
+      columns: [{ name: 'block_ratio', op: 'ratio' as const, numerator: { column: 'count', where: { column: 'action', in: ['deny', 'drop'] } }, denominator: { column: 'count' }, scale: 100 }],
+    };
+    const rows = [
+      { action: 'allow', count: 60 },
+      { action: 'deny', count: 30 },
+      { action: 'drop', count: 10 },
+    ];
+    expect(applyDerive(rows, derive, false)).toEqual([{ block_ratio: 40 }]);
+    expect(applyDerive([{ action: 'allow', count: 5 }], derive, false)).toEqual([{ block_ratio: 0 }]);
+    expect(applyDerive([], derive, false)).toEqual([{ block_ratio: null }]);
+    // 시계열은 버킷마다.
+    const series = applyDerive(
+      [
+        { bucket_start: 'a', action: 'deny', count: 1 },
+        { bucket_start: 'a', action: 'allow', count: 1 },
+        { bucket_start: 'b', action: 'allow', count: 2 },
+      ],
+      derive,
+      true,
+    );
+    expect(series).toEqual([
+      { bucket_start: 'a', block_ratio: 50 },
+      { bucket_start: 'b', block_ratio: 0 },
+    ]);
+  });
+
+  it('routes: 값이 맞는 첫 대상으로, 없으면 기본 대상 (README §4.14)', () => {
+    const drill: ContentDrilldown = {
+      target: { screen: 'search' },
+      pass: [{ column: 'device_type', to: 'device_type' }],
+      filter: null,
+      time: 'board',
+      routes: { column: 'device_type', cases: [{ in: [4], target: { board: 'monitor.ddos' }, pass: [], filter: null }] },
+    };
+    expect(routeFor(drill, { device_type: 4 }).target).toEqual({ board: 'monitor.ddos' });
+    expect(routeFor(drill, { device_type: 1 }).target).toEqual({ screen: 'search' });
+    expect(routeFor(drill, { device_type: '4' }).target).toEqual({ screen: 'search' });
+  });
+
+  it('막대 시계열은 96개 이하(24시간 → 15분), 선은 360개 이하(24시간 → 5분) (J14-10)', () => {
+    expect(pickInterval(24 * H, new Set(), MAX_BAR_BUCKETS)).toBe('15m');
+    expect(pickInterval(24 * H)).toBe('5m');
+  });
+
+  it('화면 설명에서 명세 번호를 뺀다 (J14-1)', () => {
+    expect(operatorText('장비를 가리지 않고 "지금 위험한가"에 답한다(SC-R1). 1차 위젯 D1~D5·D7·D8.')).toBe('장비를 가리지 않고 "지금 위험한가"에 답한다.');
+    expect(operatorText('방화벽 허용·차단, 존 간 흐름(M-FW1·FW3·FW6).')).toBe('방화벽 허용·차단, 존 간 흐름.');
+    expect(operatorText('IP 하나가 무엇을 했나(출발지·목적지 둘 다).')).toBe('IP 하나가 무엇을 했나(출발지·목적지 둘 다).');
+  });
+
+  it('색 표: 프로토콜 ICMP v4·v6 같은 색, 카테고리 뜻 고정', () => {
+    const paints = palette('proto', [
+      { key: 'p1', value: 1, total: 5 },
+      { key: 'p58', value: 58, total: 4 },
+      { key: 'p6', value: 6, total: 50 },
+    ]);
+    expect([...paints.keys()]).toEqual(['p6', 'p1', 'p58']);
+    expect(paints.get('p58')).toEqual({ color: 'var(--series-3)', muted: true });
+    expect(palette('category', [{ key: 'd', value: 'ddos', total: 1 }]).get('d')?.color).toBe('var(--series-3)');
   });
 });

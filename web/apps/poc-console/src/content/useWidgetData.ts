@@ -34,6 +34,7 @@ import {
   statsRows,
   type BoardUrlState,
   type DynamicConditions,
+  type ParamFields,
   type ResolvedRange,
   type ResultRow,
 } from './model.ts';
@@ -49,6 +50,8 @@ export interface WidgetData {
   readonly range: ResolvedRange;
   readonly meta: StatsMeta | SearchMeta | null;
   readonly fetchedAt: number;
+  /** 받은 행이 전부가 아니다(장비 상태 `page.has_more`, 실행 계층 `meta.truncated`). 숫자는 "N+"로, 표는 발에 적는다. */
+  readonly truncated: boolean;
 }
 
 export interface WidgetLoad {
@@ -68,6 +71,10 @@ interface Inputs {
   readonly queue: QueryQueue;
   /** 바뀌면 곧바로 다시 읽는다(사용자의 "새로 고침"). */
   readonly reloadToken: number;
+  /** 자리의 `param_fields`(S8). 없으면 인자 `fields` 전체. */
+  readonly paramFields: ParamFields;
+  /** 자동 간격이 고를 버킷 수 상한(막대는 96, 그 밖 360). */
+  readonly maxBuckets: number;
 }
 
 /** 탭이 보이는가(`document.visibilityState`). */
@@ -90,21 +97,21 @@ function isUnsupported(error: unknown): boolean {
 const MAX_INTERVAL_RETRIES = 5;
 
 async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
-  const { widget, board, conditions, queue } = inputs;
+  const { widget, board, conditions, queue, paramFields, maxBuckets } = inputs;
   if (widget.source.kind !== 'stats') throw new Error('집계 원천이 아니다');
   const source = widget.source;
   const written = sourceInterval(source);
   const auto = source.auto_interval && written !== null;
   const skip = new Set<string>();
-  let interval = auto ? pickInterval(range.toMs - range.fromMs) : written;
+  let interval = auto ? pickInterval(range.toMs - range.fromMs, new Set(), maxBuckets) : written;
 
   for (let attempt = 0; ; attempt += 1) {
-    const body = buildStatsRequest(source, board, conditions, range, interval);
+    const body = buildStatsRequest(source, board, conditions, range, interval, paramFields);
     try {
       const response = await queue.run(JSON.stringify(body), (taskSignal) => queryStats(body, { signal: taskSignal }), signal);
       let previous: ResultRow[] | null = null;
       if (source.compare === 'previous_period') {
-        const before = buildStatsRequest(source, board, conditions, previousRange(range), interval);
+        const before = buildStatsRequest(source, board, conditions, previousRange(range), interval, paramFields);
         try {
           const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
           previous = statsRows(old.result);
@@ -114,13 +121,13 @@ async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSig
           previous = null;
         }
       }
-      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now() };
+      return { rows: statsRows(response.result), previous, interval, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated };
     } catch (cause) {
       const next = interval === null ? null : nextInterval(interval);
       if (auto && isUnsupported(cause) && next !== null && attempt < MAX_INTERVAL_RETRIES && interval !== null) {
         // README §4.3: 15m·6h를 엔진이 거절하면 다음 칸으로 올린다.
         skip.add(interval);
-        interval = pickInterval(range.toMs - range.fromMs, skip);
+        interval = pickInterval(range.toMs - range.fromMs, skip, maxBuckets);
         if (skip.has(interval)) interval = next;
         continue;
       }
@@ -130,15 +137,15 @@ async function fetchStats(inputs: Inputs, range: ResolvedRange, signal: AbortSig
 }
 
 async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
-  const { widget, board, conditions, queue, state } = inputs;
+  const { widget, board, conditions, queue, state, paramFields } = inputs;
   const range = resolveRange(state.range, Date.now());
   switch (widget.source.kind) {
     case 'stats':
       return fetchStats(inputs, range, signal);
     case 'search': {
-      const body = buildSearchRequest(widget.source, board, conditions, range);
+      const body = buildSearchRequest(widget.source, board, conditions, range, paramFields);
       const response = await queue.run(JSON.stringify(body), (taskSignal) => searchLogs(body, { signal: taskSignal }), signal);
-      return { rows: response.rows.map((row) => row.fields), previous: null, interval: null, range, meta: response.meta, fetchedAt: Date.now() };
+      return { rows: response.rows.map((row) => row.fields), previous: null, interval: null, range, meta: response.meta, fetchedAt: Date.now(), truncated: response.meta.truncated };
     }
     case 'device_status': {
       // §4.2: 장비 상태 원천에는 기간·장비 고르개·인자를 적용하지 않는다(그 API에 인자가 없다).
@@ -149,7 +156,7 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
         (taskSignal) => listDeviceReceiveStatus({ limit: query.limit, ...(query.state === undefined ? {} : { state: query.state }) }, { signal: taskSignal }),
         signal,
       );
-      return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now() };
+      return { rows: response.devices, previous: null, interval: null, range, meta: null, fetchedAt: Date.now(), truncated: response.page.has_more };
     }
     default: {
       const exhaustive: never = widget.source;

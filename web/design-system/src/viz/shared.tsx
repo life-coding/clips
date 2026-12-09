@@ -146,6 +146,8 @@ export interface LegendItem {
   readonly key: string;
   readonly label: string;
   readonly color: string;
+  /** 같은 색을 나눠 쓰는 계열(옅은 사각형). */
+  readonly muted?: boolean;
 }
 
 /**
@@ -157,7 +159,7 @@ export function ChartLegend({ items }: { readonly items: readonly LegendItem[] }
     <ul className="ds-viz__legend" aria-label="범례">
       {items.map((item) => (
         <li key={item.key} className="ds-viz__legenditem">
-          <span className="ds-viz__swatch" style={{ background: item.color }} aria-hidden="true" />
+          <span className={item.muted === true ? 'ds-viz__swatch ds-viz__swatch--muted' : 'ds-viz__swatch'} style={{ background: item.color }} aria-hidden="true" />
           <span className="ds-viz__legendlabel" title={item.label}>
             {item.label}
           </span>

@@ -10,19 +10,20 @@
  * - 꺼진 화면(`enabled: false`, SC-D4): 위젯 대신 "이 유형의 장비를 등록하면 보입니다 — System › Devices".
  * - 질의 줄(QueryQueue)은 화면마다 하나 — 동시 8개(SC-N4). 화면을 떠나면 비운다.
  */
-import { useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore, type FormEvent } from 'react';
 import {
   getContentBoard,
   getDictionary,
   listDevices,
   listDictionaries,
+  listAllLogFields,
   type ContentBoard,
   type Device,
   type Dictionary,
 } from '@web/api-client';
-import { Icon, Page, ProblemView, RecordFlyout, SegmentedControl, Skeleton } from '@web/design-system';
+import { HelpTip, Icon, Page, ProblemView, RecordFlyout, SegmentedControl, Skeleton } from '@web/design-system';
 import { PATHS, PageTools } from '@web/shell';
-import { formatDateTimeShort } from '@web/api-client';
+import { formatDateTime, formatDateTimeShort } from '@web/api-client';
 import type { DrillAction } from './drilldown.ts';
 import {
   DEFAULT_RANGES,
@@ -35,7 +36,7 @@ import {
   type ResultRow,
 } from './model.ts';
 import { QueryQueue } from './queue.ts';
-import { PLAIN_LABELER, makeLabeler } from './shape.ts';
+import { PLAIN_LABELER, makeLabeler, shortTitle } from './shape.ts';
 import { WidgetView } from './WidgetView.tsx';
 import './board.css';
 
@@ -70,6 +71,40 @@ function loadDictionaries(): Promise<ReadonlyMap<string, Dictionary>> {
       return new Map<string, Dictionary>();
     });
   return dictionaryCache;
+}
+
+/**
+ * 필드 이름 → 짧은 사람 이름(필드 목록 `description`의 첫 마디, 예 `src_zone` → "출발지 Zone"). 행렬 축·표 머리에 쓴다(J14-5).
+ * 실패하면 필드 이름 그대로 그린다.
+ */
+let fieldTitleCache: Promise<ReadonlyMap<string, string>> | null = null;
+function loadFieldTitles(): Promise<ReadonlyMap<string, string>> {
+  fieldTitleCache ??= listAllLogFields()
+    .then((response) => {
+      const titles = new Map<string, string>();
+      for (const field of response.fields) {
+        const title = shortTitle(field.description);
+        if (title !== null) titles.set(field.name, title);
+      }
+      return titles;
+    })
+    .catch(() => {
+      fieldTitleCache = null;
+      return new Map<string, string>();
+    });
+  return fieldTitleCache;
+}
+
+/**
+ * 화면 설명에서 명세 번호를 뺀다(J14-1: 운영자에게 "SC-R1", "M-FW1·FW3" 같은 추적용 번호는 뜻이 없다). 번호만 든 괄호와
+ * "1차 위젯 D1~D5…" 같은 문장을 지운다. 콘텐츠 문구 자체를 고치는 일은 A 흐름 몫이다.
+ */
+export function operatorText(text: string): string {
+  return text
+    .replace(/\s*\((?:[A-Z]{1,3}(?:-[A-Z0-9]+)+|[A-Z]\d+)(?:[^()]*)\)/g, '')
+    .replace(/\s*\d차 위젯[^.]*\.?/g, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
 }
 
 export interface BoardPageProps {
@@ -123,8 +158,8 @@ function BoardBody({ board, boardTitles }: { readonly board: ContentBoard; reado
   useEffect(() => () => queue.clear(), [queue]);
   useEffect(() => {
     let alive = true;
-    void loadDictionaries().then((dictionaries) => {
-      if (alive) setLabeler(makeLabeler(dictionaries));
+    void Promise.all([loadDictionaries(), loadFieldTitles()]).then(([dictionaries, titles]) => {
+      if (alive) setLabeler(makeLabeler(dictionaries, titles));
     });
     return () => {
       alive = false;
@@ -141,6 +176,8 @@ function BoardBody({ board, boardTitles }: { readonly board: ContentBoard; reado
 
   const blocked = !board.enabled || missing.length > 0;
   const refresh = Math.min(...board.layout.items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
+  const asOf = useAsOf();
+  const description = board.description === null ? '' : operatorText(board.description);
 
   return (
     <Page
@@ -154,6 +191,8 @@ function BoardBody({ board, boardTitles }: { readonly board: ContentBoard; reado
       }
     >
       <PageTools>
+        {description.length > 0 && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
+        <AsOf at={asOf.oldest} refreshSeconds={Number.isFinite(refresh) ? refresh : 0} />
         <BoardTools board={board} state={state} onChange={go} />
         <button type="button" className="cb-iconbutton" onClick={() => setReloadToken((n) => n + 1)} title="모든 위젯을 지금 다시 읽는다">
           <Icon name="refresh-cw" size="sm" />
@@ -171,7 +210,6 @@ function BoardBody({ board, boardTitles }: { readonly board: ContentBoard; reado
           </div>
         </div>
       ) : null}
-      {board.description !== null && <p className="cb-description">{board.description}</p>}
       <div className={blocked ? 'cb-grid cb-grid--blocked' : 'cb-grid'} aria-hidden={blocked ? true : undefined}>
         {board.layout.items.map((item, at) => {
           const widget = board.widgets[item.widget];
@@ -190,12 +228,44 @@ function BoardBody({ board, boardTitles }: { readonly board: ContentBoard; reado
               boardTitles={boardTitles}
               reloadToken={reloadToken}
               onDrill={onDrill}
+              onFetched={asOf.report}
             />
           );
         })}
       </div>
       {logRow !== null && <RecordFlyout title="로그 상세" record={logRow} onClose={() => setLogRow(null)} />}
     </Page>
+  );
+}
+
+/**
+ * 화면의 "데이터 기준 시각"(§5: 카드마다 두지 않고 화면 위 한 곳, J14-3). 자리들이 받은 시각 가운데 **가장 오래된 것** —
+ * 화면 전체가 적어도 그 시각까지의 데이터라는 뜻이다. 자리가 떠나면 빠진다.
+ */
+function useAsOf(): { readonly oldest: number | null; readonly report: (slot: string, at: number | null) => void } {
+  const [slots, setSlots] = useState<ReadonlyMap<string, number>>(new Map());
+  const report = useCallback((slot: string, at: number | null) => {
+    setSlots((current) => {
+      if (at === null ? !current.has(slot) : current.get(slot) === at) return current;
+      const next = new Map(current);
+      if (at === null) next.delete(slot);
+      else next.set(slot, at);
+      return next;
+    });
+  }, []);
+  const oldest = slots.size === 0 ? null : Math.min(...slots.values());
+  return { oldest, report };
+}
+
+/** 오래됨: 기준 시각이 새로고침 간격의 2배 넘게 지났으면 주의 색 + 아이콘(§8 "오래됨"). 누를 때만 읽는 화면은 오래됨을 따지지 않는다. */
+function AsOf({ at, refreshSeconds }: { readonly at: number | null; readonly refreshSeconds: number }) {
+  if (at === null) return null;
+  const stale = refreshSeconds > 0 && Date.now() - at > refreshSeconds * 2000;
+  return (
+    <span className={stale ? 'cb-asof cb-asof--stale' : 'cb-asof'} title="화면의 위젯들이 받은 데이터 가운데 가장 오래된 것의 시각">
+      {stale && <Icon name="triangle-alert" size="sm" />}
+      데이터 기준 {formatDateTime(at)?.slice(11)}
+    </span>
   );
 }
 

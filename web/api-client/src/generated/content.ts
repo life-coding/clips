@@ -157,6 +157,15 @@ export interface components {
         FieldName: string;
         LayoutItem: {
             h: number;
+            /** @description 화면 인자마다 **이 자리의 위젯에 실제로 붙일 필드**(S8, `spec/content/README.md` §4.10). 키 = 인자 이름(`params[].name`),
+             *     값 = 그 인자의 `fields` 중 위젯 범위에서 쓸 수 있는 것(원래 순서). 빈 배열 = 이 자리에는 그 인자를 붙이지 않는다
+             *     (`ignore_params`) — 화면은 "<인자 이름>로 거르지 않음" 표시를 단다. 화면은 이 값으로 §4.2의 6번 조건을 만든다
+             *     (필드 하나면 `eq`, 여럿이면 `or` of `eq`). 장비 상태 원천의 자리와 화면에 인자가 없으면 빠진다.
+             *     **빠졌으면** 화면은 인자의 `fields` 전체를 붙인다(S8 이전 server — 그때는 인자가 공통 필드만 썼다).
+             *      */
+            param_fields?: {
+                [key: string]: components["schemas"]["FieldName"][];
+            };
             /** @description 이 자리의 **실제** 새로고침(자리 값 → 위젯 값 → 화면 값 순으로 고른 것). */
             refresh_s: components["schemas"]["RefreshSeconds"];
             w: number;
@@ -247,7 +256,8 @@ export interface components {
             kind: "search";
             /**
              * 검색 IR 틀
-             * @description `spec/ir/query.schema.json`에서 `time_range`·`page`가 빠진 객체(`version`·`filter`·`sort`·`limit`·`fields`).
+             * @description `spec/ir/query.schema.json`에서 `time_range`·`page`가 빠진 객체(`version`·`source`·`filter`·`sort`·`limit`·`fields`).
+             *     `source`는 `StatsWidgetSource.request`와 같다.
              *     `filter`를 만드는 규칙은 `StatsWidgetSource.request`와 같다. `POST /api/v1/logs/search`의 `ir`로 보낸다.
              *
              */
@@ -264,7 +274,8 @@ export interface components {
             kind: "stats";
             /**
              * 집계 IR 틀
-             * @description `spec/ir/aggregation.schema.json`에서 `time_range`만 빠진 객체(`version`·`filter`·`aggregation`).
+             * @description `spec/ir/aggregation.schema.json`에서 `time_range`만 빠진 객체(`version`·`source`·`filter`·`aggregation`).
+             *     위젯 `source.from`이 있으면 IR `source`로 옮긴다(S8, `attacks`면 공격 단위 행).
              *     `filter`는 화면 `device_types`·`filter` + 위젯 `scope`·`source.filter`를 상수까지 풀어 `and`로 합친 노드 하나이고,
              *     조건이 없으면 빠진다. 화면이 `time_range`와 동적 조건을 더해 `POST /api/v1/stats/query`의 `ir`로 보낸다.
              *
@@ -289,6 +300,9 @@ export interface components {
              * 그리는 법
              * @description 콘텐츠의 `viz`를 **그대로** 준다. 모양은 `spec/content/widget.schema.json#/$defs/Viz`가 정한다
              *     (두 곳에 적지 않는다 — data-query.yaml의 IR 자리와 같은 방식).
+             *     하나만 바꾼다(S10): `derive.columns[].numerator.where`·`denominator.where`의 상수 참조는 그 상수(`eq`·`in` 노드 하나)를
+             *     `{"column": <필드>, "in": [<리터럴 값>…]}`로 풀어 준다 — 화면은 상수 파일을 모른다. 계산·기준선·`row_count`의 뜻은
+             *     spec/content/README.md §4.12~§4.14.
              *
              */
             viz: Record<string, unknown>;
@@ -313,6 +327,29 @@ export interface components {
                 column: string;
                 to: string;
             }[];
+            /** @description 값별 대상(S10, spec/content/README.md §4.14). 누른 행의 `column` 값이 처음 맞는 `cases[]`의 대상으로 가고,
+             *     맞는 것이 없으면 위의 `target`·`pass`·`filter`(기본 대상)로 간다. `column`이 `device_type`이면 `in`의 값은
+             *     장비 유형 **코드**(server가 이름을 푼 것)다. 콘텐츠에 값별 대상이 없거나 S10 이전 server면 빠진다 — 화면은 기본 대상만 쓴다.
+             *      */
+            routes?: {
+                cases: {
+                    /** @description 대상이 `search`일 때 상수까지 풀어 `and`로 합친 IR 필터 노드. 없으면 `null`. */
+                    filter: Record<string, unknown> | null;
+                    /** @description 맞는 값들(콘텐츠의 `equals`는 한 개짜리 `in`으로 준다). 비교 규칙은 `row_filter`와 같다. */
+                    in: (string | number)[];
+                    pass: {
+                        column: string;
+                        to: string;
+                    }[];
+                    target: {
+                        board: components["schemas"]["ContentId"];
+                    } | {
+                        /** @enum {string} */
+                        screen: "search" | "log_detail" | "monitor.devices";
+                    };
+                }[];
+                column: string;
+            };
             target: {
                 board: components["schemas"]["ContentId"];
             } | {

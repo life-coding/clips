@@ -10,7 +10,7 @@ import addFormats from 'ajv-formats';
 import { describe, expect, it } from 'vitest';
 import { buildSpecValidators } from '../spec-schemas.ts';
 import { MockState } from '../state.ts';
-import { runStats } from '../query.ts';
+import { runSearch, runStats } from '../query.ts';
 import { ContentCatalog, andOf } from '../content.ts';
 
 const spec = buildSpecValidators();
@@ -141,6 +141,28 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     expect(board.widgets['ddos.attack_types']?.availability.state).toBe('available');
   });
 
+  it('S8: from → IR source, 자리마다 param_fields(범위 밖 필드는 빼고 ignore_params면 빈 목록)', () => {
+    const board = state.content.get('analysis.attack_detail', context);
+    const fields = Object.fromEntries(board.layout.items.map((item) => [item.widget, item.param_fields?.['attack']]));
+    expect(fields['ddos.attack_summary']).toEqual(['attack_id']);
+    expect(fields['ddos.attack_phase_log']).toEqual(['attack_id']);
+    expect(fields['ddos.attack_top_sources']).toEqual(['threat_attack_id']);
+    expect(fields['ddos.traffic_inout']).toEqual([]);
+    const summary = board.widgets['ddos.attack_summary'];
+    expect(summary?.source.kind !== 'device_status' && summary?.source.request['source']).toBe('attacks');
+    // 인자 없는 화면은 칸을 뺀다.
+    expect(state.content.get('monitor.firewall', context).layout.items.every((item) => item.param_fields === undefined)).toBe(true);
+  });
+
+  it('S10: routes의 장비 유형 이름 → 코드, derive where 상수 → {column, in}', () => {
+    const dashboard = state.content.get('dashboard.overview', context);
+    const routes = dashboard.widgets['dashboard.device_type_activity']?.drilldown?.routes;
+    expect(routes?.column).toBe('device_type');
+    expect(routes?.cases.map((entry) => [entry.in, entry.target])).toContainEqual([[4], { board: 'monitor.ddos' }]);
+    const ratio = state.content.get('monitor.firewall', context).widgets['fw.block_ratio']?.viz as { derive: { columns: { numerator: { where: unknown } }[] } };
+    expect(ratio.derive.columns[0]?.numerator.where).toEqual({ column: 'action', in: ['deny', 'reset', 'rate_limit', 'quarantine'] });
+  });
+
   it('모르는 화면은 404, 모르는 구역은 400', () => {
     expect(() => state.content.get('monitor.nothing', context)).toThrow();
     expect(() => state.content.list('nowhere', context)).toThrow();
@@ -197,7 +219,7 @@ describe('콘텐츠용 목 데이터', () => {
         ir: {
           version: 'v0',
           time_range: lastHour,
-          filter: metricsFilter,
+          filter: { op: 'and', nodes: [metricsFilter, { op: 'eq', field: 'summary', value: { type: 'bool', value: true } }] },
           aggregation: { kind: 'time_series', interval: '5m', metrics: [{ op: 'sum', field: 'bytes' }], group_by: ['stat_direction'], limit: 4 },
         },
       },
@@ -205,6 +227,32 @@ describe('콘텐츠용 목 데이터', () => {
       'req',
     );
     expect(new Set(outcome.response.result.rows.map((row) => row[1]))).toEqual(new Set(['inbound', 'outbound']));
+  });
+
+  it('attacks 원천: 공격 하나 = 행 하나, 진행 중은 attack_state = open, 최고 속도는 연결된 탐지 레코드까지(S8·S9)', () => {
+    const search = runSearch(
+      {
+        ir: {
+          version: 'v0',
+          source: 'attacks',
+          time_range: lastHour,
+          filter: { op: 'eq', field: 'attack_state', value: { type: 'string', value: 'open' } },
+          limit: 50,
+        },
+      },
+      state.events,
+      'req',
+    );
+    expect(search.response.rows.length).toBeGreaterThanOrEqual(2);
+    for (const row of search.response.rows) {
+      expect(row.fields['attack_state']).toBe('open');
+      expect(row.fields['attack_phases']).toEqual(['start']);
+    }
+    const started = search.response.rows.map((row) => String(row.fields['attack_started_at']));
+    expect([...started].sort().reverse()).toEqual(started);
+    expect(() =>
+      runStats({ ir: { version: 'v0', source: 'attacks', time_range: lastHour, aggregation: { kind: 'time_series', interval: '1m', metrics: [{ op: 'count' }] } } }, state.events, 'req'),
+    ).toThrow();
   });
 
   it('min·max는 값이 하나도 없으면 null이다(0이 아니다)', () => {

@@ -12,7 +12,6 @@ import { formatDateTime } from '@web/api-client';
 import {
   OTHER_COLOR,
   OTHER_KEY,
-  assignSeriesColors,
   formatValue,
   matrixKey,
   type BarCategory,
@@ -26,7 +25,7 @@ import {
   type RankRow,
   type TimeSeries,
 } from '@web/design-system';
-import { MAX_COLORED_SERIES } from '@web/design-system';
+import { palette, type SeriesPaint } from './colors.ts';
 import { bucketStarts, numeric, toRate, type ResolvedRange, type ResultRow } from './model.ts';
 
 /** 칸 이름 → (값 → 표시 이름, 사전 순서). */
@@ -36,6 +35,8 @@ export interface Labeler {
   readonly order: (column: string, value: unknown) => number | null;
   /** 순서형 값의 상태 색(위험도). 없으면 `undefined`. */
   readonly tone: (column: string, value: unknown) => CellTone | undefined;
+  /** 칸 이름 → 사람이 읽는 이름(필드 목록의 설명 첫 마디). 모르면 칸 이름 그대로. */
+  readonly title: (column: string) => string;
 }
 
 /** 표시할 글자. 객체·배열은 JSON으로(로그 값 목록), `null`·없음은 "–". */
@@ -43,6 +44,8 @@ export function plainText(value: unknown): string {
   if (value === null || value === undefined) return '–';
   if (typeof value === 'string') return value;
   if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  // 목록 값(attacks `attack_phases` 등)은 쉼표로 잇는다 — JSON 괄호·따옴표는 운영자에게 뜻이 없다.
+  if (Array.isArray(value)) return value.map((item) => plainText(item)).join(', ');
   return JSON.stringify(value) ?? '–';
 }
 
@@ -50,10 +53,21 @@ export function plainText(value: unknown): string {
  * 위험도 사전(SC-D9, schema/dictionaries/severity.json)의 상태 색. 사전 코드(OCSF 눈금)로 고른다: 3 medium = 주의, 4 high = 심각,
  * 5 critical·6 fatal = 위급. 색은 점에만 쓰고 이름 글자가 늘 함께 있다(색만으로 알리지 않는다). 장비와 무관한 공통 필드의 눈금이다.
  */
-const SEVERITY_TONES: Readonly<Record<number, CellTone>> = { 3: 'warning', 4: 'serious', 5: 'critical', 6: 'critical' };
+// docs/ui/security-boards-design.md §7.2: 0~3 회색(점 없음), 4 high = 주의, 5 critical·6 fatal = 위험, 99 other = 회색.
+const SEVERITY_TONES: Readonly<Record<number, CellTone>> = { 4: 'warning', 5: 'critical', 6: 'critical' };
 const TONED_DICTIONARIES = new Set(['severity']);
 
-export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>): Labeler {
+/** 필드 설명의 첫 마디(괄호·마침표 앞, 24자 상한). "출발지 Zone"처럼 짧은 이름만 쓴다. */
+export function shortTitle(description: string | null | undefined): string | null {
+  if (description === null || description === undefined) return null;
+  const head = description.split(/[(.\n。]/)[0]?.trim() ?? '';
+  return head.length === 0 || head.length > 24 ? null : head;
+}
+
+/** 값이 없는 묶음의 이름. */
+export const NO_VALUE = '값 없음';
+
+export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>, fieldTitles: ReadonlyMap<string, string> = new Map()): Labeler {
   const find = (column: string, value: unknown) => {
     const dictionary = dictionaries.get(column);
     if (dictionary === undefined || (typeof value !== 'number' && typeof value !== 'string')) return null;
@@ -61,6 +75,8 @@ export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>): Labe
   };
   return {
     label: (column, value) => {
+      // 범주·범례에서 값이 없는 묶음(그 필드가 없는 레코드)은 "값 없음"으로 적는다 — "–"는 0이나 모름처럼 읽힌다.
+      if (value === null || value === undefined) return NO_VALUE;
       const entry = find(column, value);
       return entry === null ? plainText(value) : (entry.display_name ?? entry.label);
     },
@@ -72,10 +88,11 @@ export function makeLabeler(dictionaries: ReadonlyMap<string, Dictionary>): Labe
       if (!TONED_DICTIONARIES.has(column) || typeof value !== 'number') return undefined;
       return SEVERITY_TONES[value] ?? 'neutral';
     },
+    title: (column) => fieldTitles.get(column) ?? column,
   };
 }
 
-export const PLAIN_LABELER: Labeler = { label: (_c, value) => plainText(value), order: () => null, tone: () => undefined };
+export const PLAIN_LABELER: Labeler = { label: (_c, value) => (value === null || value === undefined ? NO_VALUE : plainText(value)), order: () => null, tone: () => undefined, title: (column) => column };
 
 // --- 시계열 ------------------------------------------------------------------------------------------------
 
@@ -147,9 +164,8 @@ export function shapeTimeSeries(
     entry.total += acc.total;
     totals.set(key, entry);
   }
-  const ranked = [...totals.entries()].sort((a, b) => b[1].total - a[1].total);
-  const kept = ranked.slice(0, MAX_COLORED_SERIES).map(([key]) => key);
-  const colors = assignSeriesColors(kept);
+  const paints = palette(viz.series, [...totals.entries()].map(([key, entry]) => ({ key, value: entry.value, total: entry.total })));
+  const kept = [...paints.keys()];
 
   // 아직 끝나지 않은 마지막 버킷에 행이 하나도 없으면 "0"이 아니라 "아직 모른다"(null)다 — 수신·롤업 지연(SC-D5) 동안 선이 0으로
   // 꺼지는 거짓 그림을 막는다. 끝난 버킷의 빈 자리는 0으로 채운다(StatsResult 규칙).
@@ -165,8 +181,9 @@ export function shapeTimeSeries(
   const series: TimeSeries[] = [];
   const origins = new Map<string, SeriesOrigin>();
   const others = new Map<string, number[]>();
-  // 색 순서와 같은 순서로 쌓는다(범례·쌓는 순서가 키 순서로 고정).
-  const orderedGroups = [...groups.values()].sort((a, b) => valueKey(a.value).localeCompare(valueKey(b.value)));
+  // 색 표의 순서로 쌓는다(범례·쌓는 순서가 값의 뜻으로 고정 — 허용이 늘 아래, 차단이 그 위).
+  const order = new Map(kept.map((key, at) => [key, at]));
+  const orderedGroups = [...groups.values()].sort((a, b) => (order.get(valueKey(a.value)) ?? 99) - (order.get(valueKey(b.value)) ?? 99));
   for (const acc of orderedGroups) {
     const key = valueKey(acc.value);
     const sideTag = acc.side ?? '';
@@ -182,7 +199,8 @@ export function shapeTimeSeries(
     series.push({
       key: id,
       label: viz.series === undefined ? (measure?.label ?? measure?.column ?? '') : labeler.label(viz.series, acc.value),
-      color: colors.get(key) ?? OTHER_COLOR,
+      color: paints.get(key)?.color ?? OTHER_COLOR,
+      ...(paints.get(key)?.muted === true ? { muted: true } : {}),
       values: finish(acc.values),
       ...(acc.side === undefined ? {} : { side: acc.side }),
     });
@@ -239,15 +257,17 @@ export function shapeBars(viz: BarViz, rows: readonly ResultRow[], labeler: Labe
     st.total += value;
     seriesTotals.set(seriesKey, st);
   }
-  const rankedSeries = [...seriesTotals.entries()].sort((a, b) => b[1].total - a[1].total);
-  const kept = rankedSeries.slice(0, MAX_COLORED_SERIES).map(([key]) => key);
-  const colors = assignSeriesColors(kept);
-  const keptSorted = [...kept].sort((a, b) => a.localeCompare(b));
-  const hasOther = rankedSeries.length > kept.length;
-  const series: BarSeries[] = keptSorted.map((key) => ({
+  const paints: ReadonlyMap<string, SeriesPaint> =
+    viz.series === undefined
+      ? new Map([...seriesTotals.keys()].map((key) => [key, { color: 'var(--series-1)', muted: false }]))
+      : palette(viz.series, [...seriesTotals.entries()].map(([key, entry]) => ({ key, value: entry.value, total: entry.total })));
+  const kept = [...paints.keys()];
+  const hasOther = seriesTotals.size > kept.length;
+  const series: BarSeries[] = kept.map((key) => ({
     key,
     label: viz.series === undefined ? (viz.value.label ?? viz.value.column) : labeler.label(viz.series, seriesTotals.get(key)?.value),
-    color: viz.series === undefined ? 'var(--series-1)' : (colors.get(key) ?? OTHER_COLOR),
+    color: paints.get(key)?.color ?? OTHER_COLOR,
+    ...(paints.get(key)?.muted === true ? { muted: true } : {}),
   }));
   if (hasOther) series.push({ key: OTHER_KEY, label: '기타', color: OTHER_COLOR });
 

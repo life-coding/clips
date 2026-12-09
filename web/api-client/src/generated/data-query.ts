@@ -675,6 +675,9 @@ export interface components {
          *     `fields`에는 질의의 `time_range.field`가 **항상** 포함된다(투영에서 빠뜨려도
          *     엔진이 넣는다). 화면의 시간순 표시와 커서 페이징이 이 값을 쓴다.
          *
+         *     원천 `attacks`(S8, `spec/ir/README.md` §3.3)의 행은 공격 하나다. 그때 `fields`에는 `time_range.field` 대신
+         *     `attack_started_at`·`attack_last_seen`이 **항상** 들어 있고, `raw`는 `null`이다.
+         *
          */
         LogRow: {
             fields: {

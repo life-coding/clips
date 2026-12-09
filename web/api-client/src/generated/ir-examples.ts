@@ -614,5 +614,179 @@ export const IR_EXAMPLES: readonly IrExample[] = [
         "limit": 50
       }
     }
+  },
+  {
+    "id": "q13-attack-timeline",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q13-attack-timeline.json",
+    "comment": "SC M-DD1 공격 타임라인 (S7) — attack_id·zone별 처음·마지막 발생 시각과 최고 공격 속도. min·max(event_time)는 롤업에 없어 원본(ddos)에서 답한다(README §3.2 3.29). 지속 시간(끝 − 시작)은 화면이 뺀다(3.28)",
+    "querySetId": "Q13",
+    "ir": {
+      "$comment": "SC M-DD1 공격 타임라인 (S7) — attack_id·zone별 처음·마지막 발생 시각과 최고 공격 속도. min·max(event_time)는 롤업에 없어 원본(ddos)에서 답한다(README §3.2 3.29). 지속 시간(끝 − 시작)은 화면이 뺀다(3.28)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "ddos"
+        }
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "attack_id",
+          "zone"
+        ],
+        "metrics": [
+          {
+            "op": "min",
+            "field": "event_time",
+            "alias": "started_at"
+          },
+          {
+            "op": "max",
+            "field": "event_time",
+            "alias": "last_seen"
+          },
+          {
+            "op": "max",
+            "field": "rate"
+          }
+        ],
+        "sort": [
+          {
+            "key": "started_at",
+            "order": "desc"
+          }
+        ],
+        "limit": 500
+      }
+    }
+  },
+  {
+    "id": "q14-counter-traffic",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q14-counter-traffic.json",
+    "comment": "SC M-DD5 인바운드·아웃바운드 × 프로토콜 트래픽 (S7, S8에서 A11 규칙으로 맞춤) — 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 1분 버킷으로 더한다. 장비 전체 = 장비가 보낸 합계 행(summary = true AND stat_ip_version = all, A11). 모듈 하나(bridgePort, module_id 3014)로 좁힌다 — physicalPort도 같은 칸 조합의 합계 행을 내서 모듈 조건이 없으면 두 모듈을 더한다(F11). 콘텐츠 위젯은 scope.module로 적고 server가 코드로 푼다. bps = sum_bytes × 8 ÷ 60 은 화면이 계산한다(README §3.2 3.27)",
+    "querySetId": "Q14",
+    "ir": {
+      "$comment": "SC M-DD5 인바운드·아웃바운드 × 프로토콜 트래픽 (S7, S8에서 A11 규칙으로 맞춤) — 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 1분 버킷으로 더한다. 장비 전체 = 장비가 보낸 합계 행(summary = true AND stat_ip_version = all, A11). 모듈 하나(bridgePort, module_id 3014)로 좁힌다 — physicalPort도 같은 칸 조합의 합계 행을 내서 모듈 조건이 없으면 두 모듈을 더한다(F11). 콘텐츠 위젯은 scope.module로 적고 server가 코드로 푼다. bps = sum_bytes × 8 ÷ 60 은 화면이 계산한다(README §3.2 3.27)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-09T09:00:00Z",
+        "to": "2026-12-09T10:00:00Z"
+      },
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "metrics"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "module_id",
+            "value": {
+              "type": "int64",
+              "value": 3014
+            }
+          },
+          {
+            "op": "eq",
+            "field": "summary",
+            "value": {
+              "type": "bool",
+              "value": true
+            }
+          },
+          {
+            "op": "eq",
+            "field": "stat_ip_version",
+            "value": {
+              "type": "string",
+              "value": "all"
+            }
+          },
+          {
+            "op": "in",
+            "field": "outcome",
+            "values": [
+              {
+                "type": "string",
+                "value": "rx"
+              }
+            ]
+          }
+        ]
+      },
+      "aggregation": {
+        "kind": "time_series",
+        "interval": "1m",
+        "group_by": [
+          "stat_direction",
+          "proto"
+        ],
+        "metrics": [
+          {
+            "op": "sum",
+            "field": "bytes"
+          },
+          {
+            "op": "sum",
+            "field": "pkts"
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "q15-device-resource",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q15-device-resource.json",
+    "comment": "SC M-DD9·M-FW8 장비 자원 (S7) — 장비별 1분 평균·최고 CPU 사용률. 사용률은 비율이라 더하지 않는다(avg·max). 롤업으로 답하려면 cpu_usage의 합·값 있는 수·최댓값 상태가 있어야 한다(README §3.2 3.29, F11)",
+    "querySetId": "Q15",
+    "ir": {
+      "$comment": "SC M-DD9·M-FW8 장비 자원 (S7) — 장비별 1분 평균·최고 CPU 사용률. 사용률은 비율이라 더하지 않는다(avg·max). 롤업으로 답하려면 cpu_usage의 합·값 있는 수·최댓값 상태가 있어야 한다(README §3.2 3.29, F11)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-09T09:00:00Z",
+        "to": "2026-12-09T10:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "metrics"
+        }
+      },
+      "aggregation": {
+        "kind": "time_series",
+        "interval": "1m",
+        "group_by": [
+          "device_id"
+        ],
+        "metrics": [
+          {
+            "op": "avg",
+            "field": "cpu_usage"
+          },
+          {
+            "op": "max",
+            "field": "cpu_usage"
+          }
+        ],
+        "limit": 50
+      }
+    }
   }
 ] as const;

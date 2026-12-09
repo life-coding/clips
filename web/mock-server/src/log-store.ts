@@ -8,6 +8,7 @@
  * - 장비 유형·모듈·카테고리는 스키마 사전의 값이다. 레코드마다 그 카테고리의 필드만 있다(3계층).
  * - 난수는 씨앗 기반이라 같은 질의가 항상 같은 결과를 준다(커서 페이징·비교 모드 전제).
  */
+import { ATTACK_FIELDS } from './attacks.ts';
 import {
   CATALOG_FIELDS,
   FIELDS_BY_NAME,
@@ -205,6 +206,7 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   const events: MockEvent[] = [];
   const hostile = hostileModule();
   // ddos는 공격 일정(buildAttackEvents), metrics(카운터, A11)는 buildCounterEvents가 따로 만든다 — 무작위 로그에 섞지 않는다.
+  const attacks = attackSchedule(options);
   const randomModules = MAPPED_MODULES.filter((module) => module.category !== 'ddos' && module.category !== 'metrics');
 
   for (let i = 0; i < options.size; i += 1) {
@@ -238,6 +240,17 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
     };
     if (r() < 0.3) event['user'] = pick(USERS, r());
     categoryFields(module.category ?? '', r, event);
+    // DDoS 장비의 탐지 로그는 그때 걸린 공격을 가리킨다(A12 `threat_attack_id`, S9 `threat_rate`) — 공격 상세(A-DD1)의 탐지 쪽 위젯과
+    // 공격 행의 최고 속도가 목에서도 이어지게. 그 시각에 걸린 공격이 없으면 칸을 두지 않는다.
+    if (module.category === 'threat' && deviceType === DDOS_DEVICE_TYPE) {
+      const active = attacks.filter((candidate) => candidate.startMs <= eventMs && (candidate.endMs ?? options.nowMs) >= eventMs);
+      const attack = active.length === 0 ? undefined : pick(active, r());
+      if (attack !== undefined) {
+        event['threat_attack_id'] = attack.attackId;
+        event['threat_rate'] = Math.round(attack.peakRate * (0.5 + 0.5 * r()));
+        event['threat_zone'] = attack.zone;
+      }
+    }
     for (const field of deviceFieldsOf(module)) {
       if (r() < 0.8) event[field.descriptor.name] = deviceValue(field, r);
     }
@@ -261,7 +274,11 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
 }
 
 /** 목이 아는 필드 이름(별칭 제외). 원천은 `schema/model/field-index.json`이다(`catalog.ts`). */
-export const KNOWN_FIELDS: ReadonlySet<string> = new Set(FIELDS_BY_NAME.keys());
+/**
+ * 목이 아는 필드: 레코드 필드 + `attacks` 원천 필드(S8). 목은 질의의 원천마다 따로 검사하지 않는다 — 원천에 없는 필드를 쓰면
+ * 결과 칸이 비는 것으로 드러난다(실제 server는 원천별로 거절한다, IR 4.13).
+ */
+export const KNOWN_FIELDS: ReadonlySet<string> = new Set([...FIELDS_BY_NAME.keys(), ...ATTACK_FIELDS]);
 
 // --- DDoS 공격 일정과 카운터 레코드 (J14: 보안 콘텐츠 화면을 server·F11 전에 볼 수 있게) -------------------------
 
@@ -325,15 +342,17 @@ function buildAttackEvents(options: LogStoreOptions): MockEvent[] {
   for (const attack of attackSchedule(options)) {
     const until = attack.endMs ?? options.nowMs;
     for (let t = attack.startMs, k = 0; t < until && k < 24; t += ATTACK_REPORT_MS, k += 1) {
-      events.push(attackEvent(attack, 'start', t, module, r, k === 0 ? 0.5 : 0.6 + 0.4 * r()));
+      events.push(attackEvent(attack, 'start', t, module, r, k === 0 ? 0.5 : 0.6 + 0.4 * r(), k));
     }
-    if (attack.endMs !== null) events.push(attackEvent(attack, 'end', attack.endMs, module, r, 0.1));
+    if (attack.endMs !== null) events.push(attackEvent(attack, 'end', attack.endMs, module, r, 0.1, 99));
   }
   return events;
 }
 
-function attackEvent(attack: MockAttack, phase: string, atMs: number, module: ModuleInfo, r: () => number, rateShare: number): MockEvent {
+function attackEvent(attack: MockAttack, phase: string, atMs: number, module: ModuleInfo, r: () => number, rateShare: number, seq: number): MockEvent {
   return {
+    // 레코드마다 다른 세션 값 — 검색 페이징 검사가 세션으로 행을 가린다.
+    session_id: `${attack.attackId}-${seq}`,
     event_time: new Date(atMs).toISOString(),
     recv_time: new Date(atMs + 300).toISOString(),
     device_id: deviceIdFor(DDOS_DEVICE_TYPE, r),
@@ -359,17 +378,32 @@ const COUNTER_SPAN_MS = 2 * 86400_000;
 const COUNTER_PROTOS = [6, 17, 1, 58] as const;
 const DIRECTIONS = ['inbound', 'outbound'] as const;
 
+/** 모듈 라벨 → 사전의 모듈(코드·장비 유형). A11 카운터 모듈은 사전에서 찾는다 — 없으면(옛 사전) 그 레코드를 만들지 않는다. */
+function metricsModule(label: string): ModuleInfo | undefined {
+  return MODULES.find((candidate) => candidate.label === label && candidate.category === 'metrics');
+}
+
 /**
- * `metrics` 카테고리 카운터 레코드(S7 펼친 모양: 방향 × 프로토콜 합계 행 `summary = true`, 존 × 방향 행 `summary = false`).
- * F11 전에는 실제 저장이 없으므로 목만의 값이다. 진행 중 공격이 있는 존·시각에 인바운드가 튀게 해 그림이 공격과 맞게 한다.
+ * `metrics` 카테고리 카운터 레코드(A11 매핑·펼친 모양, spec/journal/expand.md). 최근 이틀, 1분마다.
+ *
+ * | 모듈 | 장비 | 행 |
+ * |---|---|---|
+ * | bridgePort | DDoS | 합계 행(`summary = true`, `stat_ip_version = all`): 방향 × 프로토콜 × 결과(rx·tx·drop). 존 행(`summary = false`): 존 × 방향(rx) |
+ * | dpxStatus · stat_system · Aips_System_Resource | DDoS · 방화벽 · IPS | 장비 자원(`cpu_usage`·`memory_usage`, %) |
+ * | Aips_Interface | IPS | 결과(rx·detect·drop)별 바이트·패킷 |
+ *
+ * F11 전에는 실제 저장이 없으므로 목만의 값이다. 진행 중 공격이 있는 존·시각에 인바운드·차단이 오른다.
  */
 export function buildCounterEvents(options: LogStoreOptions): readonly MockEvent[] {
   const r = makeRandom(options.seed ^ 0xc0ffee);
-  // A11 뒤로는 사전에 DDoS 장비의 metrics 모듈이 있다. 없으면(옛 사전) 카테고리 없는 DDoS 모듈 코드를 빌린다.
-  const module =
-    MODULES.find((candidate) => candidate.deviceTypes.includes(DDOS_DEVICE_TYPE) && candidate.category === 'metrics') ??
-    MODULES.find((candidate) => candidate.deviceTypes.includes(DDOS_DEVICE_TYPE) && candidate.category === null);
   const attacks = attackSchedule(options);
+  const bridge = metricsModule('bridgePort');
+  const resources = [
+    { module: metricsModule('dpxStatus'), deviceType: DDOS_DEVICE_TYPE },
+    { module: metricsModule('stat_system'), deviceType: 1 },
+    { module: metricsModule('Aips_System_Resource'), deviceType: 5 },
+  ];
+  const ipsInterface = metricsModule('Aips_Interface');
   const events: MockEvent[] = [];
   const end = Math.floor(options.nowMs / COUNTER_STEP_MS) * COUNTER_STEP_MS;
   for (let t = end - COUNTER_SPAN_MS; t < end; t += COUNTER_STEP_MS) {
@@ -379,26 +413,52 @@ export function buildCounterEvents(options: LogStoreOptions): readonly MockEvent
       const surge = direction === 'inbound' ? active.filter((attack) => zone === null || attack.zone === zone).length : 0;
       return daily * (direction === 'inbound' ? 1 : 0.55) * (1 + surge * 0.8) * (0.85 + 0.3 * r());
     };
-    const common = (extra: Record<string, FieldValue>): MockEvent => ({
+    const record = (module: ModuleInfo, deviceType: number, extra: Record<string, FieldValue>): MockEvent => ({
       event_time: new Date(t).toISOString(),
       recv_time: new Date(t + 500).toISOString(),
-      device_id: deviceIdFor(DDOS_DEVICE_TYPE, r),
-      device_type: DDOS_DEVICE_TYPE,
-      module_id: module?.code ?? 0,
+      device_id: deviceIdFor(deviceType, r),
+      device_type: deviceType,
+      module_id: module.code,
       category: 'metrics',
-      site_id: 1,
-      outcome: 'rx',
+      site_id: deviceType === DDOS_DEVICE_TYPE ? 1 : 0,
       ...extra,
     });
-    for (const direction of DIRECTIONS) {
-      COUNTER_PROTOS.forEach((proto, at) => {
-        const share = [0.62, 0.27, 0.08, 0.03][at] ?? 0.01;
-        const bytes = Math.round(base(direction, null) * share * 6.0e9);
-        events.push(common({ summary: true, stat_direction: direction, proto, bytes, pkts: Math.round(bytes / 720) }));
+    if (bridge !== undefined) {
+      for (const direction of DIRECTIONS) {
+        const dropShare = direction === 'inbound' ? Math.min(0.6, 0.05 + active.length * 0.18) : 0.01;
+        COUNTER_PROTOS.forEach((proto, at) => {
+          const share = [0.62, 0.27, 0.08, 0.03][at] ?? 0.01;
+          const rx = Math.round(base(direction, null) * share * 6.0e9);
+          const parts: readonly [string, number][] = [
+            ['rx', rx],
+            ['drop', Math.round(rx * dropShare)],
+            ['tx', Math.round(rx * (1 - dropShare))],
+          ];
+          for (const [outcome, bytes] of parts) {
+            events.push(record(bridge, DDOS_DEVICE_TYPE, { summary: true, stat_ip_version: 'all', outcome, stat_direction: direction, proto, bytes, pkts: Math.round(bytes / 720) }));
+          }
+        });
+        for (const zone of ZONES) {
+          const bytes = Math.round(base(direction, zone) * 2.0e9);
+          events.push(record(bridge, DDOS_DEVICE_TYPE, { summary: false, outcome: 'rx', stat_direction: direction, stat_zone: zone, bytes, pkts: Math.round(bytes / 720) }));
+        }
+      }
+    }
+    for (const { module, deviceType } of resources) {
+      if (module === undefined) continue;
+      const load = deviceType === DDOS_DEVICE_TYPE ? active.length * 12 : 0;
+      // 자원 레코드는 장비마다 1분에 한 줄이다(장비별 선이 끊기지 않게).
+      (SEEDED_DEVICE_IDS[deviceType] ?? []).forEach((deviceId, at) => {
+        events.push({
+          ...record(module, deviceType, { cpu_usage: Math.min(100, Math.round(25 + 15 * daily + load + at * 9 + 10 * r())), memory_usage: Math.round(48 + at * 6 + 8 * r()) }),
+          device_id: deviceId,
+        });
       });
-      for (const zone of ZONES) {
-        const bytes = Math.round(base(direction, zone) * 2.0e9);
-        events.push(common({ summary: false, stat_direction: direction, stat_zone: zone, bytes, pkts: Math.round(bytes / 720) }));
+    }
+    if (ipsInterface !== undefined) {
+      const rx = Math.round(daily * 1.5e9 * (0.85 + 0.3 * r()));
+      for (const [outcome, bytes] of [['rx', rx], ['detect', Math.round(rx * 0.004)], ['drop', Math.round(rx * 0.002)]] as const) {
+        events.push(record(ipsInterface, 5, { outcome, bytes, pkts: Math.round(bytes / 720) }));
       }
     }
   }

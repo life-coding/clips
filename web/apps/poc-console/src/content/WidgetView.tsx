@@ -1,8 +1,9 @@
 /**
- * 위젯 하나(J14): 머리줄(제목 · ⓘ 질문 · "원본" · 값 전환 · 표로 보기 · 데이터 기준 시각) + 그리는 법(`viz.kind`)에 맞는 부품.
+ * 위젯 하나(J14) — 카드 뼈대(docs/ui/security-boards-design.md §5): 머리(제목 · ⓘ · 범위 칩 · 값 전환 · ⋯) + 몸(그림 하나 또는 표 하나)
+ * + 발(있을 때만: 잘림 · "원본에서 계산 — 느릴 수 있음" · 더 보기). 데이터 기준 시각은 카드가 아니라 화면 위 한 곳(BoardPage)에 둔다.
  *
  * 그리지 않는 경우(질의도 하지 않는다):
- * - 사용 불가(`availability: unavailable`) → "데이터 없음 — <이유>"(README §4.5). 카운터 저장 전 M-DD5·DD6이 여기다.
+ * - 사용 불가(`availability: unavailable`) → "데이터 없음 — <이유>"(README §4.5).
  * - 모르는 `viz.kind` → "이 콘솔이 그릴 수 없는 위젯" 자리만(README §8).
  * - 화면이 꺼짐(SC-D4)·필수 인자 없음 → 화면(BoardPage)이 위젯 대신 안내를 둔다.
  */
@@ -18,7 +19,9 @@ import {
   type Viz,
 } from '@web/api-client';
 import {
+  CardMenu,
   CategoryBarChart,
+  Flyout,
   GanttChart,
   HeatMatrix,
   HelpTip,
@@ -33,7 +36,19 @@ import {
 } from '@web/design-system';
 import { formatDateTime } from '@web/api-client';
 import { drillAction, drillLabel, type DrillAction, type DrillContext } from './drilldown.ts';
-import { applyRowFilter, numeric, toRate, type BoardUrlState, type DynamicConditions, type ResultRow } from './model.ts';
+import {
+  MAX_BAR_BUCKETS,
+  MAX_BUCKETS,
+  applyDerive,
+  applyRowFilter,
+  ignoredParams,
+  numeric,
+  toRate,
+  type BoardUrlState,
+  type DeriveSpec,
+  type DynamicConditions,
+  type ResultRow,
+} from './model.ts';
 import type { QueryQueue } from './queue.ts';
 import {
   rowIdentity,
@@ -48,13 +63,21 @@ import {
 } from './shape.ts';
 import { bucketSpan, useWidgetData, type WidgetData } from './useWidgetData.ts';
 
-/** 격자 한 줄 높이·간격(px). board.css와 같은 값이어야 차트 높이가 칸에 맞는다. */
+/** 격자 한 줄 높이·간격(px). 차트 높이를 콘텐츠의 `h`에서 정하는 데 쓴다(board.css의 간격과 같다). */
 export const GRID_ROW_PX = 52;
 export const GRID_GAP_PX = 12;
 /** 위젯 머리줄 + 본문 안쪽 여백(px). */
 const FRAME_CHROME_PX = 40 + 20;
 /** 범례 한 줄 자리(px). */
 const LEGEND_PX = 26;
+/**
+ * 표 행 수(§9): 나눠 보기 카드 5행, 화면 폭 전체(12칸) 상세 카드 10행. 정한 수를 다 보이고 넘으면 "더 보기 ›"(J14-6).
+ * 카드 안 스크롤로 마지막 행이 반쯤 보이는 일을 없앤다.
+ */
+const TABLE_ROWS = 5;
+const WIDE_TABLE_ROWS = 10;
+/** 이보다 오래 걸린 원본 위젯만 발에 "느릴 수 있음"을 적는다(§5: "원본" 칩 대신, 느릴 때만). SC-N2 Dashboard 목표 1초. */
+const SLOW_RAW_MS = 1000;
 
 export interface WidgetViewProps {
   readonly widget: ContentWidget;
@@ -69,16 +92,24 @@ export interface WidgetViewProps {
   readonly boardTitles: ReadonlyMap<string, string>;
   readonly reloadToken: number;
   readonly onDrill: (action: DrillAction) => void;
+  /** 이 자리가 데이터를 받은 시각을 화면에 알린다(화면 위 "데이터 기준 시각"). */
+  readonly onFetched: (slot: string, fetchedAt: number | null) => void;
 }
 
 function frameHeight(h: number): number {
   return h * GRID_ROW_PX + (h - 1) * GRID_GAP_PX;
 }
 
+/** 시계열이면 화면이 그 원천의 결과에 `derive`를 적용한 행(README §4.12). 없으면 받은 행 그대로. */
+function deriveOf(viz: Viz): DeriveSpec | undefined {
+  return viz.kind === 'stat' || viz.kind === 'line' ? (viz.derive as DeriveSpec | undefined) : undefined;
+}
+
 export function WidgetView(props: WidgetViewProps) {
-  const { widget, item, board, state, conditions, blocked, queue, labeler, boardTitles, reloadToken, onDrill } = props;
+  const { widget, item, board, state, conditions, blocked, queue, labeler, boardTitles, reloadToken, onDrill, onFetched } = props;
   const viz = readViz(widget.viz);
   const unavailable = widget.availability.state === 'unavailable';
+  const slot = `${item.widget}@${item.x},${item.y}`;
   const load = useWidgetData({
     widget,
     board,
@@ -88,15 +119,26 @@ export function WidgetView(props: WidgetViewProps) {
     refreshSeconds: item.refresh_s,
     queue,
     reloadToken,
+    paramFields: item.param_fields,
+    maxBuckets: viz?.kind === 'stacked_bar' ? MAX_BAR_BUCKETS : MAX_BUCKETS,
   });
   const [measureIndex, setMeasureIndex] = useState(0);
   const [asTable, setAsTable] = useState(false);
   const measures = viz !== null && 'measures' in viz ? viz.measures : [];
   const chartish = viz !== null && ['line', 'stacked_bar', 'mirror_area', 'bar', 'gantt'].includes(viz.kind);
+  const fetchedAt = load.data?.fetchedAt ?? null;
+
+  useEffect(() => {
+    onFetched(slot, fetchedAt);
+  }, [onFetched, slot, fetchedAt]);
+  useEffect(() => () => onFetched(slot, null), [onFetched, slot]);
 
   const visibleRows = useMemo(() => {
     if (load.data === null || viz === null) return [];
-    return viz.kind === 'top_table' || viz.kind === 'list' ? applyRowFilter(load.data.rows, viz.row_filter) : load.data.rows;
+    const filtered =
+      viz.kind === 'top_table' || viz.kind === 'list' || viz.kind === 'stat' ? applyRowFilter(load.data.rows, viz.row_filter) : load.data.rows;
+    const derive = deriveOf(viz);
+    return derive === undefined ? filtered : applyDerive(filtered, derive, viz.kind === 'line');
   }, [load.data, viz]);
 
   // list `hide_when_empty`(D12 띠): 거른 뒤 행이 없으면 자리를 비운다(README §4.9).
@@ -111,35 +153,43 @@ export function WidgetView(props: WidgetViewProps) {
   };
   const target = drillLabel(widget.drilldown, boardTitles);
   const bodyHeight = frameHeight(item.h) - FRAME_CHROME_PX;
+  const notApplied = ignoredParams(board, conditions, item.param_fields);
+  const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
+  const intrinsic = viz !== null && ['gantt', 'top_table', 'list', 'matrix', 'bar', 'stat'].includes(viz.kind);
 
   return (
     <section
       className={`cb-widget${viz?.kind === 'stat' ? ' cb-widget--stat' : ''}`}
-      style={{ gridColumn: `${item.x + 1} / span ${item.w}`, gridRow: `${item.y + 1} / span ${item.h}` }}
-      aria-labelledby={`w-${widget.id}`}
+      style={{
+        gridColumn: `${item.x + 1} / span ${item.w}`,
+        gridRow: `${item.y + 1} / span ${item.h}`,
+        // 내용 높이로 서는 카드(간트·표·행렬·막대·숫자)는 높이를 강제하지 않는다 — 같은 줄의 카드끼리는 격자가 같은 높이로 맞춘다(§4).
+        ...(intrinsic ? {} : { minHeight: frameHeight(item.h) }),
+      }}
+      aria-labelledby={`w-${slot}`}
     >
       <header className="cb-widget__head">
-        <h2 className="cb-widget__title" id={`w-${widget.id}`}>
+        <h2 className="cb-widget__title" id={`w-${slot}`}>
           {widget.title}
         </h2>
         <HelpTip label={`${widget.title} 도움말`}>
           <span>{widget.question}</span>
-          {widget.spec_ref !== null && <span className="cb-widget__ref"> ({widget.spec_ref})</span>}
+          {widget.basis === 'raw' && <span className="cb-widget__hint"> 원본 로그에서 계산한다 — 기간이 길면 느릴 수 있다.</span>}
           {target !== null && <span className="cb-widget__hint"> 누르면 {target} 간다.</span>}
           {load.data?.meta !== null && load.data?.meta !== undefined && (
             <span className="cb-widget__hint">
               {' '}
-              {load.data.meta.engine} {load.data.meta.took_ms}ms
+              ({load.data.meta.took_ms}ms
               {'from_rollup' in load.data.meta && load.data.meta.from_rollup === true ? ' · 롤업' : ''}
-              {load.data.interval !== null ? ` · 간격 ${load.data.interval}` : ''}
+              {load.data.interval !== null ? ` · 간격 ${load.data.interval}` : ''})
             </span>
           )}
         </HelpTip>
-        {widget.basis === 'raw' && (
-          <span className="cb-badge" title="원본 테이블을 훑는 위젯이다(롤업이 아니다, SC-N1). 기간이 길면 느릴 수 있다.">
-            원본
+        {notApplied.map((param) => (
+          <span key={param.name} className="cb-scope" title="이 위젯은 화면 인자로 거르지 않는다(콘텐츠 ignore_params, README §4.10)">
+            {param.label}로 거르지 않음
           </span>
-        )}
+        ))}
         <span className="cb-widget__tools">
           {measures.length > 1 && (
             <SegmentedControl
@@ -149,16 +199,12 @@ export function WidgetView(props: WidgetViewProps) {
               onChange={(value) => setMeasureIndex(Number(value))}
             />
           )}
+          {load.loading && load.data !== null && <span className="cb-widget__refreshing" role="status" aria-label="다시 읽는 중" />}
           {chartish && load.data !== null && (
-            <button type="button" className="cb-linkbutton" aria-pressed={asTable} onClick={() => setAsTable((current) => !current)}>
-              {asTable ? '그림' : '표'}
-            </button>
-          )}
-          {load.data !== null && (
-            <span className="cb-widget__asof" title="이 위젯이 데이터를 받은 시각(데이터 기준 시각)">
-              {formatDateTime(load.data.fetchedAt)?.slice(11)}
-              {load.loading ? ' ⟳' : ''}
-            </span>
+            <CardMenu
+              label={`${widget.title} 메뉴`}
+              items={[{ key: 'table', label: asTable ? '그림으로 보기' : '표로 보기', onSelect: () => setAsTable((current) => !current) }]}
+            />
           )}
         </span>
       </header>
@@ -181,6 +227,7 @@ export function WidgetView(props: WidgetViewProps) {
           <VizBody
             viz={viz}
             widget={widget}
+            item={item}
             data={load.data}
             rows={visibleRows}
             labeler={labeler}
@@ -193,6 +240,7 @@ export function WidgetView(props: WidgetViewProps) {
           />
         )}
       </div>
+      {slowRaw && <footer className="cb-widget__foot">원본에서 계산 — 느릴 수 있음</footer>}
     </section>
   );
 }
@@ -200,6 +248,7 @@ export function WidgetView(props: WidgetViewProps) {
 interface VizBodyProps {
   readonly viz: Viz;
   readonly widget: ContentWidget;
+  readonly item: ContentLayoutItem;
   readonly data: WidgetData;
   readonly rows: readonly ResultRow[];
   readonly labeler: Labeler;
@@ -212,26 +261,34 @@ interface VizBodyProps {
 }
 
 function VizBody(props: VizBodyProps) {
-  const { viz, widget, data, rows, labeler, measureIndex, asTable, height, drillable, context, onDrill } = props;
+  const { viz, widget, item, data, rows, labeler, measureIndex, asTable, height, drillable, context, onDrill } = props;
   switch (viz.kind) {
     case 'stat': {
       const measure = viz.value;
       const spanMs = data.range.toMs - data.range.fromMs;
+      const derive = viz.derive as DeriveSpec | undefined;
+      // 장비 상태 원천의 `row_count` = (row_filter로 거른 뒤) 받은 행 수(README §4.13).
+      const countRows = widget.source.kind === 'device_status' && measure.column === 'row_count';
       const read = (source: readonly ResultRow[] | null): number | null => {
-        const value = source === null ? null : numeric(source[0]?.[measure.column]);
+        if (source === null) return null;
+        if (countRows) return source.length;
+        const value = numeric(source[0]?.[measure.column]);
         return measure.rate === undefined ? value : toRate(value, measure.rate.multiplier, spanMs);
       };
+      const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
       const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
-      const action = drillable && context !== null ? drillAction(widget.drilldown, data.rows[0] ?? {}, context) : null;
+      const action = drillable && context !== null ? drillAction(widget.drilldown, rows[0] ?? {}, context) : null;
+      const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
       return (
         <StatCompare
-          // 위젯 제목이 머리줄에 있으므로 타일 라벨은 "무엇을 · 어느 기간"만 적는다(같은 글자를 두 번 쓰지 않는다).
-          label={`${measure.label ?? '건수'} · ${context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간'}`}
-          value={read(data.rows)}
+          // 위젯 제목이 머리줄에 있으므로 값 아래에는 "단위 · 기간"만 적는다(§6).
+          caption={`${measure.label ?? unitWord(measure.unit, countRows)} · ${countRows ? '지금' : period}`}
+          value={read(rows)}
           unit={measure.unit ?? 'count'}
-          {...(comparing ? { previous: read(data.previous) } : {})}
+          atLeast={countRows && data.truncated}
+          {...(comparing ? { previous: read(previousRows) } : {})}
           warnWhenNonzero={viz.tone === 'warn_when_nonzero'}
-          {...(action?.kind === 'href' ? { href: action.href, hrefLabel: '근거 보기' } : {})}
+          {...(action?.kind === 'href' ? { href: action.href, hrefLabel: `${widget.title} 근거 보기` } : {})}
         />
       );
     }
@@ -290,7 +347,7 @@ function VizBody(props: VizBodyProps) {
         return (
           <ScrollTable
             label={`${widget.title} 표`}
-            columns={[{ key: 'c', label: viz.category }, ...shaped.series.map((s) => ({ key: s.key, label: s.label, numeric: true }))]}
+            columns={[{ key: 'c', label: labeler.title(viz.category) }, ...shaped.series.map((s) => ({ key: s.key, label: s.label, numeric: true }))]}
             rows={shaped.categories.map((category) => ({
               key: category.key,
               cells: [{ text: category.label }, ...category.values.map((value) => ({ text: formatValue(value, viz.value.unit ?? 'count') }))],
@@ -318,8 +375,8 @@ function VizBody(props: VizBodyProps) {
           ys={shaped.ys}
           values={shaped.values}
           unit={viz.value.unit ?? 'count'}
-          xTitle={viz.x}
-          yTitle={viz.y}
+          xTitle={labeler.title(viz.x)}
+          yTitle={labeler.title(viz.y)}
           label={widget.title}
           {...(drillable ? { onPick: (xKey: string, yKey: string) => onDrill({ [viz.x]: shaped.raw.get(xKey), [viz.y]: shaped.raw.get(yKey) }) } : {})}
         />
@@ -329,7 +386,18 @@ function VizBody(props: VizBodyProps) {
       return <GanttBody viz={viz} widget={widget} data={data} rows={rows} labeler={labeler} asTable={asTable} drillable={drillable} onDrill={onDrill} />;
     case 'top_table':
     case 'list':
-      return <TableBody viz={viz} widget={widget} rows={rows} labeler={labeler} drillable={drillable} onDrill={onDrill} />;
+      return (
+        <TableBody
+          viz={viz}
+          widget={widget}
+          rows={rows}
+          limit={item.w === 12 ? WIDE_TABLE_ROWS : TABLE_ROWS}
+          truncated={data.truncated}
+          labeler={labeler}
+          drillable={drillable}
+          onDrill={onDrill}
+        />
+      );
     default: {
       const exhaustive: never = viz;
       return <div className="cb-placeholder">{String(exhaustive)}</div>;
@@ -366,7 +434,7 @@ function GanttBody({
       <ScrollTable
         label={`${widget.title} 표`}
         columns={[
-          { key: 'r', label: viz.row },
+          { key: 'r', label: labeler.title(viz.row) },
           { key: 'b', label: viz.label ?? viz.bar },
           { key: 's', label: '시작' },
           { key: 'e', label: '끝' },
@@ -401,6 +469,8 @@ function TableBody({
   viz,
   widget,
   rows,
+  limit,
+  truncated,
   labeler,
   drillable,
   onDrill,
@@ -408,35 +478,79 @@ function TableBody({
   readonly viz: TopTableViz | ListViz;
   readonly widget: ContentWidget;
   readonly rows: readonly ResultRow[];
+  /** 카드에 보일 행 수. 넘는 행은 "더 보기 ›"(옆 패널)에서. */
+  readonly limit: number;
+  /** 원천이 잘린 결과다(실행 계층 상한). 발에 알린다. */
+  readonly truncated: boolean;
   readonly labeler: Labeler;
   readonly drillable: boolean;
   readonly onDrill: (row: ResultRow) => void;
 }) {
   // list `highlight_new`: 앞선 새로고침에 없던 행을 강조한다. 처음 받은 결과는 강조하지 않는다.
   const seen = useRef<Set<string> | null>(null);
+  const [more, setMore] = useState(false);
   const highlight = viz.kind === 'list' && viz.highlight_new === true;
   const previous = highlight ? seen.current : null;
   const shown: RankRow[] = tableRows(viz.columns, rows, labeler, previous);
   useEffect(() => {
     if (highlight) seen.current = new Set(rows.map((row) => rowIdentity(viz.columns, row)));
   }, [highlight, rows, viz.columns]);
+  const pick = drillable
+    ? {
+        onPick: (key: string) => {
+          const row = rows[Number(key)];
+          if (row === undefined) return;
+          setMore(false);
+          onDrill(row);
+        },
+      }
+    : {};
+  const columns = tableColumns(viz.columns);
   return (
-    <RankTable
-      columns={tableColumns(viz.columns)}
-      rows={shown}
-      label={widget.title}
-      tone={viz.kind === 'list' && viz.tone === 'alert' ? 'alert' : 'neutral'}
-      empty={<div className="cb-placeholder">{viz.row_filter === undefined ? '행이 없다' : '조건에 맞는 행이 없다'}</div>}
-      {...(drillable
-        ? {
-            onPick: (key: string) => {
-              const row = rows[Number(key)];
-              if (row !== undefined) onDrill(row);
-            },
-          }
-        : {})}
-    />
+    <>
+      <RankTable
+        columns={columns}
+        rows={shown.slice(0, limit)}
+        label={widget.title}
+        tone={viz.kind === 'list' && viz.tone === 'alert' ? 'alert' : 'neutral'}
+        empty={<div className="cb-placeholder">{viz.row_filter === undefined ? '이 기간에 해당 행이 없다' : '조건에 맞는 행이 없다'}</div>}
+        {...pick}
+      />
+      {(shown.length > limit || truncated) && (
+        <div className="cb-tablefoot">
+          <span>
+            {shown.length}개 중 {Math.min(limit, shown.length)}개{truncated ? ' · 원천 상한에서 잘림' : ''}
+          </span>
+          {shown.length > limit && (
+            <button type="button" className="cb-more" onClick={() => setMore(true)}>
+              더 보기 ›
+            </button>
+          )}
+        </div>
+      )}
+      {more && (
+        <Flyout title={widget.title} label={`${widget.title} 전체`} onClose={() => setMore(false)}>
+          <RankTable columns={columns} rows={shown} label={`${widget.title} 전체`} {...pick} />
+        </Flyout>
+      )}
+    </>
   );
+}
+
+/** 단위 낱말(숫자 타일의 값 아래). */
+function unitWord(unit: string | undefined, devices: boolean): string {
+  if (devices) return '대';
+  switch (unit) {
+    case 'percent':
+      return '비율';
+    case 'eps':
+      return '초당 건수';
+    case 'bps':
+    case 'pps':
+      return '속도';
+    default:
+      return '건';
+  }
 }
 
 function ScrollTable(props: {

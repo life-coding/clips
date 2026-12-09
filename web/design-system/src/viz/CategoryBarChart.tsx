@@ -18,6 +18,8 @@ export interface BarSeries {
   readonly key: string;
   readonly label: string;
   readonly color: string;
+  /** 앞 계열과 같은 색을 나눠 쓴다 — 옅게 그린다(TimeSeries `muted`와 같은 뜻). */
+  readonly muted?: boolean;
 }
 
 export interface CategoryBarChartProps {
@@ -36,7 +38,7 @@ function total(values: readonly (number | null)[]): number {
 export function CategoryBarChart({ categories, series, unit = 'count', orientation = 'horizontal', label, onPick }: CategoryBarChartProps) {
   if (categories.length === 0) return <VizEmpty />;
   const max = Math.max(1, ...categories.map((category) => total(category.values)));
-  const legend: LegendItem[] = series.map((s) => ({ key: s.key, label: s.label, color: s.color }));
+  const legend: LegendItem[] = series.map((s) => ({ key: s.key, label: s.label, color: s.color, ...(s.muted === true ? { muted: true } : {}) }));
   const vertical = orientation === 'vertical';
 
   return (
@@ -66,7 +68,7 @@ export function CategoryBarChart({ categories, series, unit = 'count', orientati
                     {parts.map((part) => (
                       <span
                         key={part.s.key}
-                        className="ds-viz__barseg"
+                        className={part.s.muted === true ? 'ds-viz__barseg ds-viz__barseg--muted' : 'ds-viz__barseg'}
                         style={{ background: part.s.color, flexGrow: part.value ?? 0 }}
                         onClick={
                           onPick === undefined || series.length < 2

@@ -64,28 +64,38 @@ for (const [spec, out] of [
 {
   const widget = JSON.parse(await readFile(resolve(specRoot, 'content/widget.schema.json'), 'utf8'));
   const common = JSON.parse(await readFile(resolve(specRoot, 'content/common.schema.json'), 'utf8'));
-  const fromWidget = ['Viz', 'Measures', 'StatViz', 'LineViz', 'StackedBarViz', 'MirrorAreaViz', 'GanttViz', 'TopTableViz', 'MatrixViz', 'BarViz', 'ListViz', 'RowFilter'];
-  const fromCommon = ['Column', 'Unit', 'Measure', 'Title', 'TableColumn'];
-  const rewrite = (node) => {
-    if (Array.isArray(node)) return node.map(rewrite);
+  // `Viz`에서 시작해 참조를 따라가며 필요한 정의만 모은다(S10의 `Derive`·`RefLines`처럼 정의가 늘어도 목록을 고치지 않게).
+  // 위젯 파일 안 참조(`#/$defs/X`)와 공통 파일 참조(`common.schema.json#/$defs/X`)만 따라간다. 그 밖(IR)을 쓰면 멈춘다.
+  const schemas = {};
+  const sourceOf = (ref) => {
+    if (ref.startsWith('#/$defs/')) return { doc: widget, name: ref.slice('#/$defs/'.length) };
+    if (ref.startsWith('common.schema.json#/$defs/')) return { doc: common, name: ref.slice('common.schema.json#/$defs/'.length) };
+    throw new Error(`그리는 법 타입이 모르는 참조를 쓴다: ${ref}`);
+  };
+  const rewrite = (node, from) => {
+    if (Array.isArray(node)) return node.map((child) => rewrite(child, from));
     if (node === null || typeof node !== 'object') return node;
     const out = {};
     for (const [key, value] of Object.entries(node)) {
       if (key === '$ref' && typeof value === 'string') {
-        const name = value.split('#/$defs/')[1];
-        if (name === undefined || (!fromWidget.includes(name) && !fromCommon.includes(name))) {
-          throw new Error(`그리는 법 타입이 모르는 참조를 쓴다: ${value}`);
-        }
-        out[key] = `#/components/schemas/${name}`;
+        // 공통 파일 안의 `#/$defs/X`는 공통 파일의 정의다.
+        const target = from === common && value.startsWith('#/$defs/') ? { doc: common, name: value.slice(8) } : sourceOf(value);
+        collect(target.doc, target.name);
+        out[key] = `#/components/schemas/${target.name}`;
       } else {
-        out[key] = rewrite(value);
+        out[key] = rewrite(value, from);
       }
     }
     return out;
   };
-  const schemas = {};
-  for (const name of fromWidget) schemas[name] = rewrite(widget.$defs[name]);
-  for (const name of fromCommon) schemas[name] = rewrite(common.$defs[name]);
+  const collect = (doc, name) => {
+    if (name in schemas) return;
+    const definition = doc.$defs[name];
+    if (definition === undefined) throw new Error(`정의가 없다: ${name}`);
+    schemas[name] = {};
+    schemas[name] = rewrite(definition, doc);
+  };
+  collect(widget, 'Viz');
   const doc = { openapi: '3.1.0', info: { title: 'content viz', version: '0' }, paths: {}, components: { schemas } };
   const ast = await openapiTS(doc, {
     additionalProperties: false,

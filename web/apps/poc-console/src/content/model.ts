@@ -147,6 +147,11 @@ export const INTERVAL_LADDER = ['1m', '5m', '15m', '1h', '6h', '1d'] as const;
 export type LadderInterval = (typeof INTERVAL_LADDER)[number];
 /** 버킷 수 상한(§4.3: 360 이하가 되는 가장 작은 값). */
 export const MAX_BUCKETS = 360;
+/**
+ * 막대 시계열(stacked_bar)의 버킷 수 상한. 360개 막대는 1440 폭에서 막대 하나가 3px 남짓이라 읽히지 않는다
+ * (docs/ui/security-boards-design.md J14-10: 막대는 96 이하 — 24시간이면 15분 막대). 선·영역은 360 그대로.
+ */
+export const MAX_BAR_BUCKETS = 96;
 
 export function intervalMs(interval: string): number {
   const match = /^([1-9][0-9]{0,4})([smhd])$/.exec(interval);
@@ -159,10 +164,10 @@ export function intervalMs(interval: string): number {
  * `auto_interval` 간격: 사다리에서 `spanMs`의 버킷 수가 360 이하가 되는 가장 작은 값. `skip`은 엔진이 거절해 건너뛸 간격.
  * 사다리 끝(1d)도 넘으면 1d.
  */
-export function pickInterval(spanMs: number, skip: ReadonlySet<string> = new Set()): LadderInterval {
+export function pickInterval(spanMs: number, skip: ReadonlySet<string> = new Set(), maxBuckets: number = MAX_BUCKETS): LadderInterval {
   for (const interval of INTERVAL_LADDER) {
     if (skip.has(interval)) continue;
-    if (Math.ceil(spanMs / intervalMs(interval)) <= MAX_BUCKETS) return interval;
+    if (Math.ceil(spanMs / intervalMs(interval)) <= maxBuckets) return interval;
   }
   return '1d';
 }
@@ -230,10 +235,23 @@ export function deviceNode(device: number | null): IrNode | null {
   return device === null ? null : { op: 'eq', field: 'device_id', value: { type: 'int64', value: device } };
 }
 
-/** 화면 인자 하나(§4.2 #6): `fields`가 하나면 `eq`, 여럿이면 `or` of `eq`. */
-export function paramNode(param: ContentBoardParam, literal: IrLiteral): IrNode {
-  const eqs = param.fields.map((field) => ({ op: 'eq', field, value: { type: literal.type, value: literal.value } }));
+/**
+ * 화면 인자 하나(§4.2 #6): 적용 필드가 하나면 `eq`, 여럿이면 `or` of `eq`, 없으면 `null`(붙이지 않는다, README §4.10).
+ * `fields`를 주지 않으면 인자의 `fields` 전체(S8 이전 server — `param_fields`가 없는 응답).
+ */
+export function paramNode(param: ContentBoardParam, literal: IrLiteral, fields: readonly string[] = param.fields): IrNode | null {
+  const eqs = fields.map((field) => ({ op: 'eq', field, value: { type: literal.type, value: literal.value } }));
+  if (eqs.length === 0) return null;
   return eqs.length === 1 ? (eqs[0] as IrNode) : { op: 'or', nodes: eqs };
+}
+
+/** 자리의 `param_fields`(content.yaml `LayoutItem`, S8). 없으면 `undefined` — 인자 `fields` 전체를 쓴다. */
+export type ParamFields = Readonly<Record<string, readonly string[]>> | undefined;
+
+/** 값이 있는데 이 자리에는 붙지 않는 인자(“‹라벨›로 거르지 않음” 표시, README §4.10). */
+export function ignoredParams(board: Pick<ContentBoard, 'params'>, conditions: DynamicConditions, paramFields: ParamFields): readonly ContentBoardParam[] {
+  if (paramFields === undefined) return [];
+  return board.params.filter((param) => conditions.params.has(param.name) && (paramFields[param.name] ?? param.fields).length === 0);
 }
 
 export interface DynamicConditions {
@@ -261,12 +279,19 @@ export function missingRequiredParams(board: Pick<ContentBoard, 'params'>, condi
   return board.params.filter((param) => param.required && !conditions.params.has(param.name));
 }
 
-/** 최종 조건 = `and(request.filter, 장비, 인자…)` (content.yaml "화면이 질의를 완성하는 규칙" 2). */
-export function composeFilter(staticFilter: unknown, board: Pick<ContentBoard, 'params'>, conditions: DynamicConditions): IrNode | undefined {
+/** 최종 조건 = `and(request.filter, 장비, 인자…)` (content.yaml "화면이 질의를 완성하는 규칙" 2). 인자 필드는 자리의 `param_fields`. */
+export function composeFilter(
+  staticFilter: unknown,
+  board: Pick<ContentBoard, 'params'>,
+  conditions: DynamicConditions,
+  paramFields?: ParamFields,
+): IrNode | undefined {
   const base = isNode(staticFilter) ? staticFilter : null;
   const params = board.params.flatMap((param) => {
     const literal = conditions.params.get(param.name);
-    return literal === undefined ? [] : [paramNode(param, literal)];
+    if (literal === undefined) return [];
+    const node = paramNode(param, literal, paramFields?.[param.name] ?? param.fields);
+    return node === null ? [] : [node];
   });
   return andNodes([base, deviceNode(conditions.device), ...params]);
 }
@@ -299,8 +324,9 @@ export function buildStatsRequest(
   conditions: DynamicConditions,
   range: ResolvedRange,
   interval: string | null,
+  paramFields?: ParamFields,
 ): StatsRequest {
-  const filter = composeFilter(source.request['filter'], board, conditions);
+  const filter = composeFilter(source.request['filter'], board, conditions, paramFields);
   const { filter: _ignored, aggregation, ...rest } = source.request;
   void _ignored;
   return {
@@ -319,8 +345,9 @@ export function buildSearchRequest(
   board: Pick<ContentBoard, 'params'>,
   conditions: DynamicConditions,
   range: ResolvedRange,
+  paramFields?: ParamFields,
 ): SearchRequest {
-  const filter = composeFilter(source.request['filter'], board, conditions);
+  const filter = composeFilter(source.request['filter'], board, conditions, paramFields);
   const { filter: _ignored, ...rest } = source.request;
   void _ignored;
   return { ir: { ...rest, time_range: timeRange(range), ...(filter === undefined ? {} : { filter }) } };
@@ -380,4 +407,63 @@ export function bucketStarts(range: ResolvedRange, stepMs: number): number[] {
   const starts: number[] = [];
   for (let at = first; at < range.toMs && starts.length <= MAX_BUCKETS * 4; at += stepMs) starts.push(at);
   return starts;
+}
+
+// --- 계산한 칸 (derive, README §4.12, S10) ------------------------------------------------------------------
+
+/** 펼친 `derive`(server가 `where`의 상수 참조를 `{column, in}`으로 풀어 준다). */
+export interface DeriveSpec {
+  readonly per?: readonly string[];
+  readonly columns: readonly {
+    readonly name: string;
+    readonly op: 'ratio';
+    readonly numerator: DeriveTermSpec;
+    readonly denominator: DeriveTermSpec;
+    readonly scale?: number;
+  }[];
+}
+
+export interface DeriveTermSpec {
+  readonly column: string;
+  readonly where?: { readonly column: string; readonly equals?: string | number; readonly in?: readonly (string | number)[] } | { readonly const_ref: string };
+}
+
+function termSum(rows: readonly ResultRow[], term: DeriveTermSpec): { readonly sum: number; readonly matched: number } {
+  const where = term.where;
+  // 상수 참조가 풀리지 않은 채 오면(펼치기 전 정의) 어떤 행이 맞는지 알 수 없다 — 맞는 행 없음으로 본다(값이 null이 된다).
+  const matching =
+    where === undefined ? rows : 'const_ref' in where ? [] : applyRowFilter(rows, { column: where.column, ...(where.in === undefined ? {} : { in: [...where.in] }), ...(where.equals === undefined ? {} : { equals: where.equals }) } as VizRowFilter);
+  let sum = 0;
+  for (const row of matching) {
+    const value = numeric(row[term.column]);
+    if (value !== null) sum += value;
+  }
+  return { sum, matched: matching.length };
+}
+
+/**
+ * 받은 행을 `per` 칸으로 묶어 계산한 칸을 만든다(README §4.12). 질의는 바꾸지 않는다.
+ * `ratio` = Σ분자 ÷ Σ분모 × scale. 분모 합이 0이거나 분모에 맞는 행이 없으면 `null`(0·무한대로 그리지 않는다). 분자에 맞는 행이 없으면 0.
+ * 결과 행 = `per` 칸 + 계산한 칸. 묶음 순서는 처음 나온 순서.
+ */
+export function applyDerive(rows: readonly ResultRow[], derive: DeriveSpec, timeSeries: boolean): ResultRow[] {
+  const per = derive.per ?? (timeSeries ? ['bucket_start'] : []);
+  const groups = new Map<string, ResultRow[]>();
+  for (const row of rows) {
+    const key = JSON.stringify(per.map((column) => row[column] ?? null));
+    const group = groups.get(key);
+    if (group === undefined) groups.set(key, [row]);
+    else group.push(row);
+  }
+  if (groups.size === 0 && per.length === 0) groups.set('[]', []);
+  return [...groups.values()].map((group) => {
+    const out: Record<string, unknown> = {};
+    for (const column of per) out[column] = group[0]?.[column] ?? null;
+    for (const column of derive.columns) {
+      const numerator = termSum(group, column.numerator);
+      const denominator = termSum(group, column.denominator);
+      out[column.name] = denominator.matched === 0 || denominator.sum === 0 ? null : (numerator.sum / denominator.sum) * (column.scale ?? 1);
+    }
+    return out;
+  });
 }

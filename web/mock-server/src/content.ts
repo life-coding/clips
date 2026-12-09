@@ -16,7 +16,8 @@ import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentComponents } from '@web/api-client';
-import { dictionary } from './catalog.ts';
+import { CATALOG_FIELDS, dictionary } from './catalog.ts';
+import { ATTACK_FIELDS } from './attacks.ts';
 import { KNOWN_FIELDS } from './log-store.ts';
 import { badRequest, notFound } from './problems.ts';
 
@@ -28,6 +29,7 @@ type WidgetSource = ContentComponents['schemas']['WidgetSource'];
 type WidgetDrilldown = ContentComponents['schemas']['WidgetDrilldown'];
 type DeviceTypeRef = ContentComponents['schemas']['DeviceTypeRef'];
 type MenuSection = ContentComponents['schemas']['MenuSection'];
+type DeviceStatusQuery = ContentComponents['schemas']['DeviceStatusWidgetSource']['query'];
 type AvailabilityReason = ContentComponents['schemas']['WidgetAvailability']['reasons'][number];
 
 type Json = Record<string, unknown>;
@@ -78,6 +80,32 @@ function deviceTypeRef(name: string): DeviceTypeRef | null {
 function moduleCode(key: string): number | null {
   const entry = dictionary('module_id')?.entries.find((candidate) => candidate.source_key === key || candidate.label === key);
   return entry === undefined ? null : Number(entry.code);
+}
+
+/** 위젯 `source.from`(S8). `records`·없음이면 `null`(IR `source`를 생략한다 = records). */
+function fromOf(source: Json): string | null {
+  const from = str(source['from']);
+  return from === null || from === 'records' ? null : from;
+}
+
+/**
+ * 위젯이 쓸 수 있는 필드(V3, README §4.10): `from: attacks`면 sources.json 목록, 아니면 공통 + `scope.category` 카테고리 필드 + `scope.module` 장비 칸.
+ */
+function usableFields(widget: Json): ReadonlySet<string> {
+  const source = isRecord(widget['source']) ? widget['source'] : {};
+  if (fromOf(source) === 'attacks') return ATTACK_FIELDS;
+  const scope = isRecord(widget['scope']) ? widget['scope'] : {};
+  const category = str(scope['category']);
+  const moduleKey = str(scope['module']);
+  const moduleLabel = moduleKey === null ? null : (dictionary('module_id')?.entries.find((entry) => entry.source_key === moduleKey || entry.label === moduleKey)?.label ?? null);
+  return new Set(
+    CATALOG_FIELDS.filter(
+      (field) =>
+        field.descriptor.tier === 'common' ||
+        (field.descriptor.tier === 'category' && category !== null && field.categories.includes(category)) ||
+        (field.descriptor.tier === 'device' && moduleLabel !== null && field.modules.includes(moduleLabel)),
+    ).map((field) => field.descriptor.name),
+  );
 }
 
 /** §4.2: 하나도 없으면 `null`, 하나면 그 노드, 여럿이면 `and`. */
@@ -181,7 +209,16 @@ export class ContentCatalog {
       if (widgets[widgetId] === undefined) widgets[widgetId] = this.widget(raw, board, context);
       const refresh =
         typeof item['refresh_s'] === 'number' ? item['refresh_s'] : typeof raw['refresh_s'] === 'number' ? raw['refresh_s'] : boardRefresh;
-      return { widget: widgetId, x: Number(item['x']), y: Number(item['y']), w: Number(item['w']), h: Number(item['h']), refresh_s: refresh };
+      const paramFields = this.paramFields(board, raw, item);
+      return {
+        widget: widgetId,
+        x: Number(item['x']),
+        y: Number(item['y']),
+        w: Number(item['w']),
+        h: Number(item['h']),
+        refresh_s: refresh,
+        ...(paramFields === null ? {} : { param_fields: paramFields }),
+      };
     });
     return {
       pack_version: this.pack.pack_version,
@@ -206,6 +243,24 @@ export class ContentCatalog {
       layout: { columns: 12, items },
       widgets,
     };
+  }
+
+  /**
+   * 자리마다 화면 인자를 붙일 필드(S8, README §4.10): 인자 `fields` 중 위젯 범위에서 쓸 수 있는 것(원래 순서), 자리의 `ignore_params`면 빈 목록.
+   * 장비 상태 원천이거나 화면에 인자가 없으면 `null`(칸을 뺀다).
+   */
+  private paramFields(board: Json, widget: Json, item: Json): Record<string, string[]> | null {
+    const params = list(board['params']).filter(isRecord);
+    const source = isRecord(widget['source']) ? widget['source'] : {};
+    if (params.length === 0 || source['kind'] === 'device_status') return null;
+    const ignored = new Set(list(item['ignore_params']).map(String));
+    const usable = usableFields(widget);
+    const out: Record<string, string[]> = {};
+    for (const param of params) {
+      const name = String(param['name']);
+      out[name] = ignored.has(name) ? [] : list(param['fields']).map(String).filter((field) => usable.has(field));
+    }
+    return out;
   }
 
   private summary(board: Json, context: ContentContext): BoardSummary {
@@ -260,6 +315,7 @@ export class ContentCatalog {
         kind: 'search',
         request: {
           version: 'v0',
+          ...(fromOf(source) === null ? {} : { source: fromOf(source) }),
           ...(staticFilter === null ? {} : { filter: staticFilter }),
           ...(source['sort'] === undefined ? {} : { sort: source['sort'] }),
           limit: source['limit'],
@@ -269,12 +325,20 @@ export class ContentCatalog {
     } else if (kind === 'device_status') {
       expanded = {
         kind: 'device_status',
-        query: { ...(typeof source['state'] === 'string' ? { state: source['state'] as 'stale' } : {}), limit: Number(source['limit']) },
+        query: {
+          ...(typeof source['state'] === 'string' ? { state: source['state'] as NonNullable<DeviceStatusQuery['state']> } : {}),
+          limit: Number(source['limit']),
+        },
       };
     } else {
       expanded = {
         kind: 'stats',
-        request: { version: 'v0', ...(staticFilter === null ? {} : { filter: staticFilter }), aggregation: source['aggregation'] },
+        request: {
+          version: 'v0',
+          ...(fromOf(source) === null ? {} : { source: fromOf(source) }),
+          ...(staticFilter === null ? {} : { filter: staticFilter }),
+          aggregation: source['aggregation'],
+        },
         auto_interval: source['auto_interval'] === true,
         compare: source['compare'] === 'previous_period' ? 'previous_period' : 'none',
       };
@@ -289,6 +353,7 @@ export class ContentCatalog {
             pass: list(drill['pass']).filter(isRecord).map((pass) => ({ column: String(pass['column']), to: String(pass['to']) })),
             filter: andOf(resolveConditions(drill['filter'], this.pack)),
             time: drill['time'] === 'clicked_bucket' ? 'clicked_bucket' : 'board',
+            ...(isRecord(drill['routes']) ? { routes: this.routes(drill['routes']) } : {}),
           };
 
     return {
@@ -299,9 +364,47 @@ export class ContentCatalog {
       basis: kind === 'device_status' ? null : raw['basis'] === 'raw' ? 'raw' : raw['basis'] === 'rollup' ? 'rollup' : null,
       availability: this.availability(raw, expanded, context),
       source: expanded,
-      viz: (isRecord(raw['viz']) ? raw['viz'] : {}) as Widget['viz'],
+      viz: this.viz(isRecord(raw['viz']) ? raw['viz'] : {}),
       drilldown,
     };
+  }
+
+  /**
+   * 값별 대상(S10, README §4.14): `equals`는 한 개짜리 `in`, `column: device_type`이면 값을 이름 → 코드로, 대상 `filter`는 상수를 풀어 `and`.
+   */
+  private routes(raw: Json): NonNullable<WidgetDrilldown['routes']> {
+    const column = String(raw['column']);
+    return {
+      column,
+      cases: list(raw['cases'])
+        .filter(isRecord)
+        .map((entry) => {
+          const values = list(entry['in'] ?? [entry['equals']]).filter((value): value is string | number => typeof value === 'string' || typeof value === 'number');
+          return {
+            in: column === 'device_type' ? values.map((value) => (typeof value === 'string' ? (deviceTypeRef(value)?.code ?? value) : value)) : values,
+            target: entry['target'] as WidgetDrilldown['target'],
+            pass: list(entry['pass']).filter(isRecord).map((pass) => ({ column: String(pass['column']), to: String(pass['to']) })),
+            filter: andOf(resolveConditions(entry['filter'], this.pack)),
+          };
+        }),
+    };
+  }
+
+  /** 그리는 법은 그대로 준다. 하나만 바꾼다: `derive`의 `where` 상수 참조 → `{column, in}`(content.yaml `Widget.viz`, S10). */
+  private viz(raw: Json): Widget['viz'] {
+    const derive = raw['derive'];
+    if (!isRecord(derive)) return raw as Widget['viz'];
+    const term = (value: unknown): unknown => {
+      if (!isRecord(value) || !isRecord(value['where'])) return value;
+      const ref = str(value['where']['const_ref']);
+      if (ref === null) return value;
+      const node = this.pack.constants[ref]?.filter;
+      if (node === undefined) return value;
+      const literals = node['op'] === 'eq' ? [node['value']] : list(node['values']);
+      return { ...value, where: { column: String(node['field']), in: literals.map((literal) => (isRecord(literal) ? literal['value'] : literal)) } };
+    };
+    const columns = list(derive['columns']).filter(isRecord).map((column) => ({ ...column, numerator: term(column['numerator']), denominator: term(column['denominator']) }));
+    return { ...raw, derive: { ...derive, columns } } as Widget['viz'];
   }
 
   private availability(raw: Json, source: WidgetSource, context: ContentContext): Widget['availability'] {
