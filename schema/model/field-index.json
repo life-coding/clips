@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 5,
+  "schema_version": 6,
   "names": [
     {
       "name": "action",
@@ -99,34 +99,6 @@
         "Aips_Securityzone"
       ],
       "description": "허용 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "allow_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_allow_deny_traffic",
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "허용 데이터",
-      "collation": "n/a"
-    },
-    {
-      "name": "allow_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_allow_deny_traffic",
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "허용 패킷 수",
       "collation": "n/a"
     },
     {
@@ -420,32 +392,6 @@
         "Aips_Securityzone"
       ],
       "description": "차단 트래픽(bps) — 차단 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "block_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "차단 트래픽(bytes) — 차단 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "block_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "차단 트래픽(pkts) — 차단 패킷수",
       "collation": "n/a"
     },
     {
@@ -1439,30 +1385,6 @@
       "collation": "ci"
     },
     {
-      "name": "deny_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_allow_deny_traffic"
-      ],
-      "description": "차단 데이터",
-      "collation": "n/a"
-    },
-    {
-      "name": "deny_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_allow_deny_traffic"
-      ],
-      "description": "차단 패킷",
-      "collation": "n/a"
-    },
-    {
       "name": "description",
       "kind": "device",
       "types": [
@@ -1781,34 +1703,6 @@
       "source_name": "category"
     },
     {
-      "name": "dev.detect_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "탐지 트래픽(bytes) — 탐지 바이트",
-      "collation": "n/a",
-      "source_name": "detect_bytes"
-    },
-    {
-      "name": "dev.detect_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "Aips_Interface",
-        "Aips_Securityzone"
-      ],
-      "description": "탐지 트래픽(pkts) — 탐지 패킷수",
-      "collation": "n/a",
-      "source_name": "detect_pkts"
-    },
-    {
       "name": "dev.device_id",
       "kind": "device",
       "types": [
@@ -1846,9 +1740,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "Aips_Interface",
-        "Aips_Securityzone"
+        "traffic_deny"
       ],
       "description": "수신 데이터(byte)",
       "collation": "n/a",
@@ -1862,9 +1754,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "Aips_Interface",
-        "Aips_Securityzone"
+        "traffic_deny"
       ],
       "description": "수신 패킷 갯수",
       "collation": "n/a",
@@ -1918,8 +1808,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "Aips_Interface"
+        "traffic_deny"
       ],
       "description": "송신 데이터(byte)",
       "collation": "n/a",
@@ -1933,8 +1822,7 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny",
-        "Aips_Interface"
+        "traffic_deny"
       ],
       "description": "송신 패킷 갯수",
       "collation": "n/a",
@@ -2987,30 +2875,6 @@
       "collation": "n/a"
     },
     {
-      "name": "icmp_rx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "ICMP 수신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "icmp_rx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "ICMP 수신 패킷",
-      "collation": "n/a"
-    },
-    {
       "name": "icmp_rx_pps",
       "kind": "device",
       "types": [
@@ -3032,30 +2896,6 @@
         "stat_interface"
       ],
       "description": "ICMP 송신 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "icmp_tx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "ICMP 송신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "icmp_tx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "ICMP 송신 패킷",
       "collation": "n/a"
     },
     {
@@ -3113,102 +2953,6 @@
       "collation": "n/a"
     },
     {
-      "name": "in_drop_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ETC(bytes) — 인바운드 DROP bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ETC(pkts) — 인바운드 DROP packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ICMP(bytes) — 인바운드 DROP bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ICMP(pkts) — 인바운드 DROP packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ICMPv6(bytes) — 인바운드 DROP bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_icmpv6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 ICMPv6(pkts) — 인바운드 DROP packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 TCP(bytes) — 인바운드 DROP bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 TCP(pkts) — 인바운드 DROP packets tcp",
-      "collation": "n/a"
-    },
-    {
       "name": "in_drop_total_bytes",
       "kind": "device",
       "types": [
@@ -3233,30 +2977,6 @@
       "collation": "n/a"
     },
     {
-      "name": "in_drop_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 UDP(bytes) — 인바운드 DROP bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_drop_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 차단 UDP(pkts) — 인바운드 DROP packets udp",
-      "collation": "n/a"
-    },
-    {
       "name": "in_nic",
       "kind": "alias",
       "alias_of": "src_iface",
@@ -3275,102 +2995,6 @@
         "dpxStatus"
       ],
       "description": "인바운드 패킷 — inbound packet (pps)",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ETC(bytes) — 인바운드 RX bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ETC(pkts) — 인바운드 RX packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ICMP(bytes) — 인바운드 RX bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ICMP(pkts) — 인바운드 RX packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ICMPv6(bytes) — 인바운드 RX bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_icmpv6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX ICMPv6(pkts) — 인바운드 RX packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX TCP(bytes) — 인바운드 RX bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX TCP(pkts) — 인바운드 RX packets tcp",
       "collation": "n/a"
     },
     {
@@ -3398,126 +3022,6 @@
       "collation": "n/a"
     },
     {
-      "name": "in_rx_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX UDP(bytes) — 인바운드 RX bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_rx_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 RX UDP(pkts) — 인바운드 RX packets udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ETC(bytes) — 인바운드 TX bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ETC(pkts) — 인바운드 TX packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ICMP(bytes) — 인바운드 TX bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ICMP(pkts) — 인바운드 TX packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ICMPv6(bytes) — 인바운드 TX bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_icmpv6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX ICMPv6(pkts) — 인바운드 TX packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX TCP(bytes) — 인바운드 TX bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX TCP(pkts) — 인바운드 TX packets tcp",
-      "collation": "n/a"
-    },
-    {
       "name": "in_tx_total_bytes",
       "kind": "device",
       "types": [
@@ -3539,30 +3043,6 @@
         "bridgePort"
       ],
       "description": "인바운드 TX 전체(pkts) — 인바운드 TX packets total",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX UDP(bytes) — 인바운드 TX bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "in_tx_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "인바운드 TX UDP(pkts) — 인바운드 TX packets udp",
       "collation": "n/a"
     },
     {
@@ -4144,30 +3624,6 @@
       "collation": "n/a"
     },
     {
-      "name": "other_rx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "기타 수신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "other_rx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "기타 수신 패킷",
-      "collation": "n/a"
-    },
-    {
       "name": "other_rx_pps",
       "kind": "device",
       "types": [
@@ -4189,30 +3645,6 @@
         "stat_interface"
       ],
       "description": "기타 송신 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "other_tx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "기타 송신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "other_tx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "기타 송신 패킷",
       "collation": "n/a"
     },
     {
@@ -4240,102 +3672,6 @@
       "collation": "n/a"
     },
     {
-      "name": "out_drop_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ETC(bytes) — 아웃바운드 DROP bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ETC(pkts) — 아웃바운드 DROP packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_icmp6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ICMPv6(pkts) — 아웃바운드 DROP packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ICMP(bytes) — 아웃바운드 DROP bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ICMP(pkts) — 아웃바운드 DROP packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 ICMPv6(bytes) — 아웃바운드 DROP bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 TCP(bytes) — 아웃바운드 DROP bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 TCP(pkts) — 아웃바운드 DROP packets tcp",
-      "collation": "n/a"
-    },
-    {
       "name": "out_drop_total_bytes",
       "kind": "device",
       "types": [
@@ -4360,30 +3696,6 @@
       "collation": "n/a"
     },
     {
-      "name": "out_drop_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 UDP(bytes) — 아웃바운드 DROP bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_drop_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 차단 UDP(pkts) — 아웃바운드 DROP packets udp",
-      "collation": "n/a"
-    },
-    {
       "name": "out_nic",
       "kind": "alias",
       "alias_of": "dst_iface",
@@ -4402,102 +3714,6 @@
         "dpxStatus"
       ],
       "description": "아웃바운드 패킷 — outbound packet (pps)",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ETC(bytes) — 아웃바운드 RX bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ETC(pkts) — 아웃바운드 RX packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ICMP(bytes) — 아웃바운드 RX bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ICMP(pkts) — 아웃바운드 RX packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ICMPv6(bytes) — 아웃바운드 RX bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_icmpv6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX ICMPv6(pkts) — 아웃바운드 RX packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX TCP(bytes) — 아웃바운드 RX bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX TCP(pkts) — 아웃바운드 RX packets tcp",
       "collation": "n/a"
     },
     {
@@ -4525,126 +3741,6 @@
       "collation": "n/a"
     },
     {
-      "name": "out_rx_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX UDP(bytes) — 아웃바운드 RX bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_rx_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 RX UDP(pkts) — 아웃바운드 RX packets udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_etc_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ETC(bytes) — 아웃바운드 TX bytes etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_etc_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ETC(pkts) — 아웃바운드 TX packets etc",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_icmp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ICMP(bytes) — 아웃바운드 TX bytes icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_icmp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ICMP(pkts) — 아웃바운드 TX packets icmp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_icmpv6_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ICMPv6(bytes) — 아웃바운드 TX bytes icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_icmpv6_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX ICMPv6(pkts) — 아웃바운드 TX packets icmpv6",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_tcp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX TCP(bytes) — 아웃바운드 TX bytes tcp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_tcp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX TCP(pkts) — 아웃바운드 TX packets tcp",
-      "collation": "n/a"
-    },
-    {
       "name": "out_tx_total_bytes",
       "kind": "device",
       "types": [
@@ -4666,30 +3762,6 @@
         "bridgePort"
       ],
       "description": "아웃바운드 TX 전체(pkts) — 아웃바운드 TX packets total",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_udp_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX UDP(bytes) — 아웃바운드 TX bytes udp",
-      "collation": "n/a"
-    },
-    {
-      "name": "out_tx_udp_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "bridgePort"
-      ],
-      "description": "아웃바운드 TX UDP(pkts) — 아웃바운드 TX packets udp",
       "collation": "n/a"
     },
     {
@@ -5466,30 +4538,6 @@
         "Aips_Securityzone"
       ],
       "description": "RX 트래픽(pps) — 유입 PPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "rx_total_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "physicalPort"
-      ],
-      "description": "전체 RX 트래픽(bytes) — RX total bytes",
-      "collation": "n/a"
-    },
-    {
-      "name": "rx_total_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "physicalPort"
-      ],
-      "description": "전체 RX 트래픽(pkts) — RX total packets",
       "collation": "n/a"
     },
     {
@@ -6599,30 +5647,6 @@
       "collation": "n/a"
     },
     {
-      "name": "tcp_rx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "TCP 수신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "tcp_rx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "TCP 수신 패킷",
-      "collation": "n/a"
-    },
-    {
       "name": "tcp_rx_pps",
       "kind": "device",
       "types": [
@@ -6644,30 +5668,6 @@
         "stat_interface"
       ],
       "description": "TCP 송신 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "tcp_tx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "TCP 송신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "tcp_tx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "TCP 송신 패킷",
       "collation": "n/a"
     },
     {
@@ -7088,30 +6088,6 @@
       "collation": "n/a"
     },
     {
-      "name": "tx_total_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "physicalPort"
-      ],
-      "description": "전체 TX 트래픽(bytes) — TX total bytes",
-      "collation": "n/a"
-    },
-    {
-      "name": "tx_total_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "physicalPort"
-      ],
-      "description": "전체 TX 트래픽(pkts) — TX total packets",
-      "collation": "n/a"
-    },
-    {
       "name": "txbyte",
       "kind": "alias",
       "alias_of": "tx_bytes",
@@ -7171,30 +6147,6 @@
       "collation": "n/a"
     },
     {
-      "name": "udp_rx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "UDP 수신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "udp_rx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "UDP 수신 패킷",
-      "collation": "n/a"
-    },
-    {
       "name": "udp_rx_pps",
       "kind": "device",
       "types": [
@@ -7216,30 +6168,6 @@
         "stat_interface"
       ],
       "description": "UDP 송신 BPS",
-      "collation": "n/a"
-    },
-    {
-      "name": "udp_tx_bytes",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "UDP 송신 바이트",
-      "collation": "n/a"
-    },
-    {
-      "name": "udp_tx_pkts",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "stat_interface"
-      ],
-      "description": "UDP 송신 패킷",
       "collation": "n/a"
     },
     {

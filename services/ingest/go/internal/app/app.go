@@ -144,6 +144,8 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 		Catalog: cat, Active: a.active, Unmatched: a.candidates, Quarantine: a.quarantine,
 		Writer: w, Metrics: reg, Workers: workers,
 		QueueBatches: cfg.Ingest.QueueBatches, MaxRawBytes: cfg.Ingest.MaxRawBytes, Logger: log,
+		// 레코드 기준 역압(expand.md §5): 펼치기가 없을 때 큐가 담는 양(배치 수 × 배치 줄 수)만큼의 레코드로 묶는다.
+		MaxQueuedRecords: cfg.Ingest.QueueBatches * cfg.Ingest.BatchMaxLines,
 	})
 	a.wireMetrics()
 

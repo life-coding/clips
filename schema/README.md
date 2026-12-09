@@ -757,11 +757,11 @@ OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
 |---|---|---|---|
 | `bridgePort` (3014) | `stat_direction` × `outcome`(rx·tx·drop) × `proto`(6·17·1·58·-1) | 30 | `summary_type` → `summary_flag`, + `stat_ip_version` |
 | `physicalPort` (3013) | `outcome`(rx·tx) | 2 | `summary_type` → `summary_flag`, + `stat_ip_version` |
-| `stat_interface` (2503) | `outcome`(rx·tx) × `proto`(6·17·1·-1) | 8 | 없음 → false |
-| `stat_allow_deny_traffic` (2506) | `outcome`(allow·drop) | 2 | 없음 → false |
-| `Aips_Interface` | `outcome`(rx·detect·drop·allow·tx) | 5 | 없음 → false |
-| `Aips_Securityzone` | `outcome`(rx·detect·drop·allow) | 4 | 없음 → false |
-| `dpxStatus` (3011), `NMS_Performance_Data` (3501), `stat_system` (2501), `Aips_System_Resource` | 펼치지 않는다(자원 칸 copy) | 1 | 없음 → false |
+| `stat_interface` (2503) | `outcome`(rx·tx) × `proto`(6·17·1·-1) | 8 | 없음 → `const false` |
+| `stat_allow_deny_traffic` (2506) | `outcome`(allow·drop) | 2 | 없음 → `const false` |
+| `Aips_Interface` | `outcome`(rx·detect·drop·allow·tx) | 5 | 없음 → `const false` |
+| `Aips_Securityzone` | `outcome`(rx·detect·drop·allow) | 4 | 없음 → `const false` |
+| `dpxStatus` (3011), `NMS_Performance_Data` (3501), `stat_system` (2501), `Aips_System_Resource` | 펼치지 않는다(자원 칸 copy) | 1 | 없음 → `const false` |
 
 ### 생성기 검사 (E1~E8)
 
@@ -779,16 +779,16 @@ E8은 펼치기가 없는 metrics 모듈에도 건다(expand.md §3.4 "metrics �
 `Expand{Dims, Values []ExpandField{Field, Name, Type}, Rows []ExpandRow}`. `ExpandRow`의 `SetInt`·`SetString`은 `Dims`와 같은 자리
 (정수·bool 차원은 `SetInt` — bool은 1·0, 문자열 차원은 `SetString`), `From`·`RawFieldIDs`는 `Values`와 같은 자리(칸 번호, 실패 때 원문을 담을 `raw.<칸>`).
 
-실행 순서(expand.md §3): ① 지금처럼 줄 단위 처리(바탕 필드) — **단 `Rows[].From`의 칸은 장비 고유 필드로 담지 않는다**
-② `Rows` 순서로 값 칸을 읽는다(0 이상 정수·유한 실수만. 빈 칸은 없음, 수가 아님·음수·NaN·무한대는 `raw.<칸>` + 그 레코드 PARTIAL)
-③ 값 칸이 모두 빈 줄은 내지 않는다 ④ 낸 줄마다 레코드: 공통·카테고리 바탕 필드 + 차원 + 값. 머리(0번)만 원문·장비 고유 필드·바탕 `raw.*`
-⑤ `expand_index`·`expand_count`, 한 `AppendBatch`로 연속 append ⑥ 낼 줄이 0개면 펼치지 않은 레코드 하나(원문 포함, PARTIAL, 0/0).
+실행 순서(expand.md §3, Go ingest `internal/parse/expand.go`): ① 지금처럼 줄 단위 처리(바탕 필드) — `Rows[].From`의 칸은
+`Column.Mapped`라 장비 고유 필드로 담지 않는다 ② `Rows` 순서로 값 칸을 읽는다(0 이상 정수·유한 실수만. 빈 칸은 없음, 수가 아님·음수·NaN·무한대는
+`raw.<칸>` + 그 레코드 PARTIAL) ③ 값 칸이 모두 빈 줄은 내지 않는다 ④ 낸 줄마다 레코드: 공통·카테고리 바탕 필드 + 차원 + 값. 머리(0번)만
+원문·장비 고유 필드·바탕 `raw.*`(`FLAG_RAW_TRUNCATED`도 머리에만) ⑤ `expand_index`·`expand_count`, 줄의 레코드를 끊지 않고 이어 append(연속 offset)
+⑥ 낼 줄이 0개면 펼치지 않은 레코드 하나(원문 포함, PARTIAL, 0/0).
 
-**과도기 규칙 (D5가 끝낼 것).** 지금 칸 표의 `Column.Mapped`(Go)·`mapped()`(Java)는 펼치기가 읽는 칸을 **포함하지 않는다**. 실행 중 매핑
-컴파일러(`services/ingest/go/internal/mapcompile`)가 생성물과 같은 칸 표를 내야 하는데(`TestContentMatchesGenerated`) 그 컴파일러가
-아직 `expand`를 모르기 때문이고, 펼치기를 모르는 엔진이 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 하는 효과도 있다.
-D5는 mapcompile에 `expand`(읽기·E1~E8·상한)를 넣으면서 생성기 `ModuleMapping.consumedColumns()`에 `expandColumns()`를 합쳐
-두 쪽을 함께 바꾼다. 그때 펼치기 모듈의 `expected.json`(펼치기 전 결과)은 `expanded.json`으로 대체된다.
+**칸 표.** 펼치기가 읽는 칸은 매핑된 칸이다 — `ModuleMapping.consumedColumns()`가 `expandColumns()`를 포함하고 생성물 `Column.Mapped`(Go)·
+`mapped()`(Java)가 true다(A11의 과도기 규칙을 D5에서 끝냈다). 실행 중 매핑 컴파일러(`mapcompile`)도 `expand`를 읽고 같은 검사(E1~E8, 상한
+`ExpandMax*` — 사용자 등록 묶음 포함)를 해서 생성물과 같은 칸 표·펼치기 표를 낸다(`TestContentMatchesGenerated`). 그래서 **펼치기를 모르는 엔진은
+펼치기 모듈의 값 칸을 잃는다** — Java ingest(스파이크, D4부터 Go만 진행)는 펼치기를 구현하지 않았고 골든에서 펼치기 모듈을 뺀다.
 
 ### 합계 행 규칙 — `summary` + `stat_ip_version` (lead 결정 2026-12-09)
 
@@ -806,12 +806,16 @@ D5는 mapcompile에 `expand`(읽기·E1~E8·상한)를 넣으면서 생성기 `M
 ### bool 사전과 `summary`
 
 `summary.json`이 값이 bool인 첫 사전이다. 생성물에는 문자열 사전으로 `"true"`/`"false"`를 담고, ingest가 대상 타입(bool)으로 바꾼다
-(Go·Java ingest가 이미 그렇게 한다). 합계 칸이 없는 모듈은 원래 `const false`를 써야 하지만 ingest catalog·mapcompile이 bool `const`를
-거절한다 — 그래서 로그 종류 칸을 `summary_none` 표(모든 값 false)로 찾는다. D5가 bool `const`를 지원하면 `const false`로 바꾸고 표를 지운다.
+(Go·Java ingest가 이미 그렇게 한다). 합계 칸이 없는 모듈은 `const false`다 — bool `const`는 생성물 `ConstInt` 1(true)·0(false)로 담는다(D5.
+그 전의 임시 표 `summary_none`은 지웠다).
+
+**대소문자 무시 사전의 키는 대문자로 적는다.** 엔진은 입력을 ASCII 대문자로 올려 찾으므로 소문자가 섞인 키는 어떤 줄과도 맞지 않는다
+(A12 `aips_pkt_dir`의 `Inbound` 사례). 생성기 `Dictionaries`와 `mapcompile`이 그런 키를 거절한다.
 
 ### 골든
 
-`golden/<모듈>/expanded.json`이 펼친 레코드 N개의 기대값이다(`ReferenceMapper.expand`가 만든다). 레코드마다 `journal_header`(+ `expand_index`·
+펼치기 모듈의 기대값은 `golden/<모듈>/expanded.json` **하나**다(`expected.json`은 D5에서 지웠다 — 값 칸이 빠진 레코드라 어느 엔진의 목표도
+아니다). `expanded.json`이 펼친 레코드 N개의 기대값이다(`ReferenceMapper.expand`가 만든다). 레코드마다 `journal_header`(+ `expand_index`·
 `expand_count`), `has_raw`(머리만 true), `fields`. `MappingTableTest`가 생성된 표(`Expands`)만으로 같은 결과를 내는지, 값 칸을 깨뜨린
 변형(수가 아님·음수·NaN·넘침·빈 칸·전부 빔)에서도 같은지 본다.
 
@@ -821,3 +825,9 @@ D5는 mapcompile에 `expand`(읽기·E1~E8·상한)를 넣으면서 생성기 `M
   `expand_index` 보관과 `counter` 롤업은 F11.
 - 카테고리를 고르지 않은 질의는 `metrics`를 보지 않는다(`data-query` `engine.DefaultScope` — 기준 구현·ClickHouse·Lucene 공통).
   카운터 위젯은 `category = "metrics"`를 필터에 적는다.
+
+### D5에서 바뀐 것 (`schema_version` 5 → 6)
+
+- 펼치기 칸을 칸 표의 매핑된 칸으로 합쳤다(위 "칸 표"), 펼치기 모듈의 `expected.json`을 지웠다.
+- bool `const`(합계 칸 없는 metrics 모듈 8개 `summary`), `summary_none` 삭제.
+- `direction.json` `aips_pkt_dir`의 `Inbound`·`Outbound` 키를 `INBOUND`·`OUTBOUND`로 고쳤다(A12 버그 — 낱말 방향이 늘 `raw.pkt_dir`로 떨어졌다).

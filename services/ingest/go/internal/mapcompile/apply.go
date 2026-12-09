@@ -27,6 +27,10 @@ func Merge(base catalog.Tables, revision uint32, compiled []*Compiled) (catalog.
 		Mappings:      make(map[schemagen.ModuleID][]schemagen.Mapping, len(base.Mappings)),
 		IntDicts:      make(map[string]schemagen.IntDict, len(base.IntDicts)),
 		StringDicts:   make(map[string]schemagen.StringDict, len(base.StringDicts)),
+		Expands:       make(map[schemagen.ModuleID]schemagen.Expand, len(base.Expands)),
+	}
+	for k, v := range base.Expands {
+		t.Expands[k] = v
 	}
 	for k, v := range base.Columns {
 		t.Columns[k] = v
@@ -61,6 +65,9 @@ func Merge(base catalog.Tables, revision uint32, compiled []*Compiled) (catalog.
 			moduleIDs[m.ID], moduleKeys[m.Key] = m.Key, true
 			t.Modules = append(t.Modules, m)
 			t.Columns[m.ID], t.Mappings[m.ID] = c.Columns[m.ID], c.Mappings[m.ID]
+			if e, ok := c.Expands[m.ID]; ok {
+				t.Expands[m.ID] = e
+			}
 		}
 		for id, key := range c.fieldIDs {
 			if owner, dup := fieldOwners[id]; dup {

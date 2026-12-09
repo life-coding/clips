@@ -1,4 +1,5 @@
-// 골든 테스트: schema/golden/<모듈>/input.txt → 기대 Journal 레코드(expected.json).
+// 골든 테스트: schema/golden/<모듈>/input.txt → 기대 Journal 레코드(expected.json, 펼치기 모듈은 레코드 N개의
+// expanded.json — spec/journal/expand.md §3, 작업 D5).
 //
 // 레코드는 직접 쓴 protobuf 바이트를 생성 코드(proto.Unmarshal)로 다시 읽어 대조한다.
 // 그래서 이 테스트가 "바이트가 record.proto와 같은 모양인가"도 함께 지킨다.
@@ -29,9 +30,20 @@ type goldenExpected struct {
 		ModuleID      uint32      `json:"module_id"`
 		SchemaVersion uint32      `json:"schema_version"`
 		Flags         []string    `json:"flags"`
+		ExpandIndex   uint32      `json:"expand_index"`
+		ExpandCount   uint32      `json:"expand_count"`
 	} `json:"journal_header"`
 	ParsedColumns map[string]any `json:"parsed_columns"`
 	Fields        []goldenField  `json:"fields"`
+	// HasRaw는 expanded.json 레코드에만 있다(머리만 true).
+	HasRaw bool `json:"has_raw"`
+}
+
+// goldenExpanded는 expanded.json 모양이다: 줄 하나를 펼친 레코드 N개.
+type goldenExpanded struct {
+	Module      string           `json:"module"`
+	ExpandCount int              `json:"expand_count"`
+	Records     []goldenExpected `json:"records"`
 }
 
 type goldenField struct {
@@ -111,6 +123,10 @@ func TestGolden(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			if _, serr := os.Stat(filepath.Join(dir, "expanded.json")); serr == nil {
+				checkExpandedGolden(t, cat, dir, bytes.TrimRight(input, "\r\n"))
+				return
+			}
 			raw, err := os.ReadFile(filepath.Join(dir, "expected.json"))
 			if err != nil {
 				t.Fatal(err)
@@ -141,6 +157,55 @@ func TestGolden(t *testing.T) {
 				t.Error("raw가 원문과 다르다")
 			}
 		})
+	}
+}
+
+// checkExpandedGolden은 펼치기 모듈의 줄 하나가 expanded.json의 레코드 N개와 같은지 본다: 순서, 헤더(expand_index·
+// expand_count 포함), 원문은 머리만, 필드 값·순서. 레코드는 dst에 이어 붙고 RecordEnds가 경계를 준다.
+func checkExpandedGolden(t *testing.T, cat *catalog.Catalog, dir string, line []byte) {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, "expanded.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want goldenExpanded
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(&want); err != nil {
+		t.Fatal(err)
+	}
+	mod := moduleByKey(t, cat, want.Module)
+	if mod.Expand == nil {
+		t.Fatalf("%s: expanded.json이 있는데 catalog 모듈에 펼치기 표가 없다", want.Module)
+	}
+	p := New(cat, 1<<20)
+	buf, out := p.AppendRecord(nil, line, sourceFor(t, cat, mod))
+	if out.Failed || out.Skipped {
+		t.Fatalf("거절됨: %+v", out)
+	}
+	if out.Records != len(want.Records) || len(p.RecordEnds()) != len(want.Records) {
+		t.Fatalf("레코드 %d개(경계 %d개), 기대 %d개", out.Records, len(p.RecordEnds()), len(want.Records))
+	}
+	from := 0
+	for k, end := range p.RecordEnds() {
+		var rec journalv1alpha1.JournalRecord
+		if err := proto.Unmarshal(buf[from:end], &rec); err != nil {
+			t.Fatalf("[%d] 생성 코드가 레코드를 읽지 못한다: %v", k, err)
+		}
+		from = end
+		w := &want.Records[k]
+		checkHeader(t, &rec, w)
+		if rec.GetExpandIndex() != w.JournalHeader.ExpandIndex || rec.GetExpandCount() != w.JournalHeader.ExpandCount {
+			t.Errorf("[%d] expand %d/%d, 기대 %d/%d", k, rec.GetExpandIndex(), rec.GetExpandCount(),
+				w.JournalHeader.ExpandIndex, w.JournalHeader.ExpandCount)
+		}
+		if hasRaw := len(rec.GetRaw()) > 0; hasRaw != w.HasRaw || (hasRaw && !bytes.Equal(rec.GetRaw(), line)) {
+			t.Errorf("[%d] 원문 있음 %v, 기대 %v (원문은 머리에만, 원문 그대로)", k, hasRaw, w.HasRaw)
+		}
+		checkFields(t, &rec, w.Fields)
+	}
+	if from != len(buf) {
+		t.Errorf("레코드 경계 끝 %d, 버퍼 %d", from, len(buf))
 	}
 }
 

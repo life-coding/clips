@@ -35,14 +35,21 @@ class GoldenTest {
     static Stream<String> goldenModules() throws IOException {
         try (Stream<Path> dirs = Files.list(ParseTestSupport.repoRoot().resolve("schema/golden"))) {
             // formats/는 모듈 골든이 아니라 형식 골든이다(작업 A10, FormatGoldenTest가 읽는다).
-            return dirs.filter(Files::isDirectory).map(p -> p.getFileName().toString())
+            // 펼치기 모듈(expanded.json만 있는 골든)은 뺀다: Java ingest는 펼치기를 구현하지 않았다(D5는 Go만 — Java는
+            // D4부터 언어 결정 전 스파이크로 멈춰 있다). 펼치기 칸은 매핑된 칸이라 이 엔진은 그 값을 담지 않는다.
+            return dirs.filter(Files::isDirectory).filter(p -> Files.exists(p.resolve("expected.json")))
+                    .map(p -> p.getFileName().toString())
                     .filter(name -> !name.equals("formats")).sorted().toList().stream();
         }
     }
 
     @Test
     void coversEveryModule() throws IOException {
-        assertEquals(CATALOG.modules().size(), goldenModules().count(), "골든 모듈 수와 생성물 모듈 수 — 모두 덮어야 한다");
+        long all;
+        try (Stream<Path> dirs = Files.list(ParseTestSupport.repoRoot().resolve("schema/golden"))) {
+            all = dirs.filter(Files::isDirectory).filter(p -> !p.getFileName().toString().equals("formats")).count();
+        }
+        assertEquals(CATALOG.modules().size(), all, "골든 모듈 수와 생성물 모듈 수 — 모두 덮어야 한다");
     }
 
     @ParameterizedTest

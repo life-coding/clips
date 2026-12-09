@@ -427,6 +427,12 @@ func dictTablesOf(file *dictFileJSON, where string, maxEntries int, ps *problems
 				ps.add(w, "키 %s: 키·값 길이 상한 %d를 넘는다", quote(k), MaxDictValueBytes)
 				continue
 			}
+			if tj.CaseInsensitive && k != asciiUpper(k) {
+				// 엔진은 입력을 ASCII 대문자로 올려 찾는다. 소문자가 섞인 키는 어떤 줄과도 맞지 않아 그 코드가 늘 raw.<칸>으로
+				// 떨어진다(A12 aips_pkt_dir 'Inbound' 사례, Java Dictionaries와 같은 검사).
+				ps.add(w, "case_insensitive 사전의 키 %s는 대문자로 적어야 한다(찾을 때 입력을 대문자로 올린다)", quote(k))
+				continue
+			}
 			t.values[k] = v
 		}
 		out = append(out, t)
@@ -684,4 +690,16 @@ func parseModuleLedger(raw []byte, where string, limit int, ps *problems) *modul
 		l.ids[m.Module], l.byID[id] = id, m.Module
 	}
 	return l
+}
+
+// asciiUpper는 ASCII 소문자만 대문자로 올린다. 엔진의 사전 조회(parse.lookup)와 같은 규칙이다 — strings.ToUpper는
+// 유니코드 규칙이라 엔진과 결과가 다를 수 있다.
+func asciiUpper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
 }

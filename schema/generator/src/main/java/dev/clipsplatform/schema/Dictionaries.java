@@ -58,16 +58,24 @@ public final class Dictionaries {
             String where = Content.fileNameOf(file) + " / 표 '" + tableName + "'";
             Map<String, String> values = new LinkedHashMap<>();
             JsonNode valuesNode = Content.requireNode(tableNode, "values", where);
+            boolean caseInsensitive = tableNode.path("case_insensitive").asBoolean(false);
             valuesNode.fieldNames().forEachRemaining(key -> {
-                if (!Content.isComment(key)) {
-                    values.put(key, valuesNode.get(key).asText());
+                if (Content.isComment(key)) {
+                    return;
                 }
+                if (caseInsensitive && !key.equals(key.toUpperCase(java.util.Locale.ROOT))) {
+                    // 엔진은 입력을 대문자로 올려 찾는다. 소문자가 섞인 키는 어떤 입력과도 맞지 않아 그 코드가 늘
+                    // raw.<칸>으로 떨어진다(A12 aips_pkt_dir 'Inbound' 사례, D5에서 고침).
+                    throw new IllegalStateException(where + ": case_insensitive 사전의 키 '" + key
+                            + "'은 대문자로 적어야 한다(찾을 때 입력을 대문자로 올린다)");
+                }
+                values.put(key, valuesNode.get(key).asText());
             });
             Table previous = into.put(tableName, new Table(
                     tableName,
                     targetField,
                     Content.requireText(tableNode, "key_type", where),
-                    tableNode.path("case_insensitive").asBoolean(false),
+                    caseInsensitive,
                     Content.ordered(values),
                     Content.textOrEmpty(tableNode, "source")));
             if (previous != null) {

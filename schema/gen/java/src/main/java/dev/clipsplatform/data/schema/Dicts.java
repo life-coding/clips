@@ -75,8 +75,8 @@ public final class Dicts {
                     Map.entry("IE", "outbound"),
                     Map.entry("II", "unknown"),
                     Map.entry("NONE", "unknown"),
-                    Map.entry("Inbound", "inbound"),
-                    Map.entry("Outbound", "outbound")
+                    Map.entry("INBOUND", "inbound"),
+                    Map.entry("OUTBOUND", "outbound")
             ))),
             Map.entry("proto_labels", new Dict("proto_labels", "proto", true, Map.ofEntries(
                     Map.entry("IP", "0"),
@@ -129,16 +129,6 @@ public final class Dicts {
             Map.entry("summary_flag", new Dict("summary_flag", "summary", false, Map.ofEntries(
                     Map.entry("0", "false"),
                     Map.entry("1", "true")
-            ))),
-            Map.entry("summary_none", new Dict("summary_none", "summary", false, Map.ofEntries(
-                    Map.entry("3011", "false"),
-                    Map.entry("3501", "false"),
-                    Map.entry("2501", "false"),
-                    Map.entry("2503", "false"),
-                    Map.entry("2506", "false"),
-                    Map.entry("interface", "false"),
-                    Map.entry("securityzone", "false"),
-                    Map.entry("system_resource", "false")
             ))),
             Map.entry("aips_block.action_id", new Dict("aips_block.action_id", "action_id", true, Map.ofEntries(
                     Map.entry("ALLOW", "3"),

@@ -125,7 +125,7 @@ final class ExpandRules {
         }
 
         // E4·E5·E6 — 줄마다.
-        Set<String> entryColumns = new LinkedHashSet<>(mapping.consumedColumns());
+        Set<String> entryColumns = new LinkedHashSet<>(mapping.entryColumns());
         Map<String, Integer> columnRow = new LinkedHashMap<>();
         Map<List<String>, Integer> combos = new LinkedHashMap<>();
         for (int i = 0; i < expand.rows().size(); i++) {

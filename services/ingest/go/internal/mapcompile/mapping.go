@@ -52,10 +52,25 @@ type mappingDoc struct {
 	status         *classSource
 	common         []entry
 	categoryFields []entry
+	expand         *expandDoc // nil이면 펼치지 않는다
 }
 
-// consumed는 매핑이 소비한 칸 이름이다. 나머지 칸이 장비 고유 필드가 된다.
+// consumed는 매핑이 소비한 칸 이름이다: common·category_fields와 펼치기가 읽는 칸. 나머지 칸이 장비 고유 필드가 된다.
+// 펼치기 칸도 매핑된 칸이다 — 그 값은 펼친 레코드에 있다(spec/journal/expand.md §2.3, Java ModuleMapping.consumedColumns).
 func (m *mappingDoc) consumed() map[string]bool {
+	out := m.entryColumns()
+	if m.expand != nil {
+		for _, r := range m.expand.rows {
+			for _, col := range r.from {
+				out[col] = true
+			}
+		}
+	}
+	return out
+}
+
+// entryColumns는 common·category_fields가 읽는 칸 이름이다(펼치기 칸 제외, Java ModuleMapping.entryColumns).
+func (m *mappingDoc) entryColumns() map[string]bool {
 	out := map[string]bool{}
 	for _, list := range [][]entry{m.common, m.categoryFields} {
 		for i := range list {
@@ -85,8 +100,9 @@ type mappingJSON struct {
 		Activity json.RawMessage `json:"activity_id"`
 		Status   json.RawMessage `json:"status_id"`
 	} `json:"ocsf"`
-	Common         []entryJSON `json:"common"`
-	CategoryFields []entryJSON `json:"category_fields"`
+	Common         []entryJSON     `json:"common"`
+	CategoryFields []entryJSON     `json:"category_fields"`
+	Expand         json.RawMessage `json:"expand"`
 }
 
 type entryJSON struct {
@@ -126,6 +142,9 @@ func readMapping(raw []byte, where string, limit int, user bool, ps *problems) *
 	}
 	m.common = readEntries(mj.Common, where+" / common", ps)
 	m.categoryFields = readEntries(mj.CategoryFields, where+" / category_fields", ps)
+	if len(mj.Expand) > 0 && string(mj.Expand) != "null" {
+		m.expand = readExpand(mj.Expand, where+" / expand", user, ps)
+	}
 	if len(ps.list) > before || ps.truncated {
 		return nil
 	}

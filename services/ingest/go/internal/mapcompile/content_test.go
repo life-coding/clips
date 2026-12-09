@@ -80,6 +80,15 @@ func TestContentMatchesGenerated(t *testing.T) {
 	if !reflect.DeepEqual(got.StringDicts, want.StringDicts) {
 		t.Errorf("문자열 사전이 다르다:\n받음 %v\n기대 %v", keysOf(got.StringDicts), keysOf(want.StringDicts))
 	}
+	// 펼치기 표도 생성물과 같아야 한다(D5). 칸 표의 Mapped(펼치기 칸 포함)는 위 칸 표 비교가 본다.
+	if len(got.Expands) != len(want.Expands) {
+		t.Errorf("펼치기 모듈 %d개, 생성물 %d개", len(got.Expands), len(want.Expands))
+	}
+	for id, w := range want.Expands {
+		if g, ok := got.Expands[id]; !ok || !reflect.DeepEqual(g, w) {
+			t.Errorf("펼치기 표 %d가 다르다\n받음 %+v\n기대 %+v", id, g, w)
+		}
+	}
 }
 
 func compareSlices[T any](t *testing.T, what string, got, want []T) {

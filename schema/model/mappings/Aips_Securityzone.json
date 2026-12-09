@@ -12,7 +12,7 @@
   "category_fields": [
     { "target": "stat_zone", "transform": "copy", "from": "szone" },
     { "target": "stat_direction", "transform": "dict", "from": "pkt_dir", "table": "aips_szone_pkt_dir", "on_unknown": "keep_raw" },
-    { "target": "summary", "transform": "dict", "from": "eventid", "table": "summary_none", "on_unknown": "keep_raw" }
+    { "target": "summary", "transform": "const", "value": false, "reason": "이 로그에는 합계 행 표시 칸이 없어 모든 줄이 개별 행이다(spec/journal/expand.md §3.4, E8)" }
   ],
   "expand": {
     "$comment": "결과 4줄(이 로그에는 tx 칸이 없다). block은 outcome drop",

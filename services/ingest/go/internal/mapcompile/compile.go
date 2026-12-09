@@ -71,7 +71,9 @@ type Compiled struct {
 	Mappings    map[schemagen.ModuleID][]schemagen.Mapping
 	IntDicts    map[string]schemagen.IntDict
 	StringDicts map[string]schemagen.StringDict
-	fieldIDs    map[schemagen.FieldID]string
+	// Expands는 펼치기가 있는 모듈의 표다(schemagen.ModuleExpands와 같은 모양, spec/journal/expand.md).
+	Expands  map[schemagen.ModuleID]schemagen.Expand
+	fieldIDs map[schemagen.FieldID]string
 }
 
 type compiler struct {
@@ -87,7 +89,8 @@ func (r *Reference) compile(u *unit, ps *problems) *Compiled {
 	c := &compiler{ref: r, u: u, ps: ps, user: u.origin == originUser,
 		out: &Compiled{Name: u.name, Columns: map[schemagen.ModuleID][]schemagen.Column{},
 			Mappings: map[schemagen.ModuleID][]schemagen.Mapping{}, IntDicts: map[string]schemagen.IntDict{},
-			StringDicts: map[string]schemagen.StringDict{}, fieldIDs: map[schemagen.FieldID]string{}},
+			StringDicts: map[string]schemagen.StringDict{}, Expands: map[schemagen.ModuleID]schemagen.Expand{},
+			fieldIDs: map[schemagen.FieldID]string{}},
 		cl: &classifier{ref: r, dicts: u.dicts, derived: map[string]*dictTable{}, ps: ps}}
 	// 분류 줄은 모든 매핑에 먼저 붙인다(Java Registry.load 순서). 이후 단계는 사람이 쓴 줄과 똑같이 다룬다.
 	for _, key := range dataKeys(u.mappings) {
@@ -162,6 +165,11 @@ func (c *compiler) resolveModule(key string) []schemagen.Column {
 	}
 	c.checkEntries(where, src, m.common, c.ref.commonByName, "공통")
 	c.checkEntries(where, src, m.categoryFields, category.fields, "카테고리 "+category.name)
+	c.checkSummary(where, m, category)
+	expand, okExpand := c.compileExpand(where, src, m, category, cols)
+	if !okExpand {
+		return nil
+	}
 	var rows []schemagen.Mapping
 	for i := range m.common {
 		rows = c.row(rows, where, src, cols, &m.common[i], c.ref.commonByName[m.common[i].target], parser)
@@ -174,6 +182,9 @@ func (c *compiler) resolveModule(key string) []schemagen.Column {
 		DeviceTypes: parser.DeviceTypes, ColumnCount: len(src.fields), SourceLogID: src.logID})
 	c.out.Columns[id] = cols
 	c.out.Mappings[id] = rows
+	if expand != nil {
+		c.out.Expands[id] = *expand
+	}
 	return cols
 }
 
@@ -413,6 +424,14 @@ func (c *compiler) dict(name string) *dictTable {
 
 // checkEnumValue는 사전·const가 담으려는 값이 대상의 타입과 닫힌 목록에 맞는지 본다.
 func (c *compiler) checkEnumValue(where string, target *modelField, value string) {
+	if target.typ == schemagen.TypeBool {
+		// bool 값 사전·const는 JSON true/false로 적는다. 다른 값은 ingest가 bool로 못 바꿔 모든 줄이 raw.<칸>으로 떨어진다
+		// (Java Registry.checkEnumValue와 같다).
+		if value != "true" && value != "false" {
+			c.ps.add(where, "bool 필드에 true/false가 아닌 값 %s를 담으려 한다", quote(value))
+		}
+		return
+	}
 	if target.typ == schemagen.TypeInt32 || target.typ == schemagen.TypeInt64 {
 		if _, err := strconv.ParseInt(value, 10, 64); err != nil {
 			c.ps.add(where, "정수 필드에 숫자가 아닌 값 %s를 담으려 한다", quote(value))
@@ -468,6 +487,14 @@ func (c *compiler) row(rows []schemagen.Mapping, where string, src *sourceModule
 				return rows
 			}
 			r.ConstInt = n
+		case schemagen.TypeBool:
+			// bool 상수는 1(true)·0(false)다(생성기 MappingTable과 같다). 값 모양은 checkEnumValue가 이미 봤다.
+			if e.value != "true" && e.value != "false" {
+				return rows
+			}
+			if e.value == "true" {
+				r.ConstInt = 1
+			}
 		case schemagen.TypeString:
 			r.ConstString = e.value
 		case schemagen.TypeCountry:

@@ -154,6 +154,9 @@ func parseOne(t testing.TB, cat *catalog.Catalog, parserID, line string) (*journ
 	}
 	p := parse.New(cat, 1<<20)
 	buf, out := p.AppendRecord(nil, []byte(line), &parse.Source{Parser: pd, RecvTimeUS: 7, DeviceType: pd.DeviceTypeCodes[0]})
+	if ends := p.RecordEnds(); len(ends) > 1 {
+		buf = buf[:ends[0]] // 펼친 줄은 머리 레코드만 본다(원문·장비 고유 필드를 가진 레코드)
+	}
 	var rec journalv1alpha1.JournalRecord
 	if err := proto.Unmarshal(buf, &rec); err != nil {
 		t.Fatalf("레코드를 읽지 못한다: %v", err)

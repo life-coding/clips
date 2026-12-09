@@ -52,7 +52,7 @@ final class MappingTable {
      * @param inHeader      true면 대상이 JournalRecord 헤더 칸이다(event_time → event_time_us)
      * @param from          원천 칸 번호(모듈 칸 표의 인덱스). {@code const}는 비어 있다
      * @param rawFieldIds   {@code from}과 같은 자리의 {@code raw.<칸>} field_id. 변환 실패 때 원래 값을 담는다
-     * @param constInt      {@code const}이고 대상이 정수·시각일 때의 값
+     * @param constInt      {@code const}이고 대상이 정수·시각일 때의 값. bool이면 1(true)·0(false)
      * @param constString   {@code const}이고 대상이 문자열일 때의 값
      * @param dict          {@code dict}가 쓰는 사전 이름
      * @param timezone      {@code time}의 타임존. 매핑에 없으면 파서 기본값으로 이미 채웠다
@@ -267,6 +267,11 @@ final class MappingTable {
                                 && (constInt < Integer.MIN_VALUE || constInt > Integer.MAX_VALUE)) {
                             throw new IllegalStateException(where + ": const 값이 int32 범위 밖이다");
                         }
+                    }
+                    case BOOL -> {
+                        // bool 상수는 정수 1(true)·0(false)로 담는다 — 펼치기 차원(ExpandRow.setInt)과 같은 표기다(D5).
+                        // 값이 true/false인지는 Registry.checkEnumValue가 이미 봤다.
+                        constInt = Boolean.parseBoolean(entry.constValue()) ? 1L : 0L;
                     }
                     case STRING -> constString = entry.constValue();
                     case COUNTRY -> constString = entry.constValue().toUpperCase(Locale.ROOT);

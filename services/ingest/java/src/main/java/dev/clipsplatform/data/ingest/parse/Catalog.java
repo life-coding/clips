@@ -401,6 +401,11 @@ public final class Catalog {
             case X_CONST -> {
                 if (type == T_STRING || type == T_COUNTRY) {
                     constStr = g.constString().getBytes(StandardCharsets.UTF_8);
+                } else if (type == T_BOOL) {
+                    // bool 상수는 1(true)·0(false)다(생성기 MappingTable, D5). 합계 칸이 없는 metrics 모듈의 summary = false.
+                    if (g.constInt() != 0 && g.constInt() != 1) {
+                        throw new IllegalStateException("bool const 값 %d는 0·1이어야 한다".formatted(g.constInt()));
+                    }
                 } else if (type != T_INT32 && type != T_INT64 && type != T_TIMESTAMP) {
                     throw new IllegalStateException("const가 지원하지 않는 타입 %s".formatted(g.targetType()));
                 }

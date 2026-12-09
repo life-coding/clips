@@ -21,7 +21,7 @@ func contentCatalog(t testing.TB) *catalog.Catalog {
 	}
 	cat, err := catalog.BuildFrom(catalog.Tables{SchemaVersion: ref.SchemaVersion, DeviceTypes: ref.deviceTypes,
 		Parsers: c.Parsers, Modules: c.Modules, Columns: c.Columns, Mappings: c.Mappings,
-		IntDicts: c.IntDicts, StringDicts: c.StringDicts})
+		IntDicts: c.IntDicts, StringDicts: c.StringDicts, Expands: c.Expands})
 	if err != nil {
 		t.Fatalf("BuildFrom: %v", err)
 	}
@@ -57,7 +57,11 @@ func goldenLines(t testing.TB) map[string][]byte {
 		var want struct {
 			Module string `json:"module"`
 		}
+		// 펼치기 모듈의 기대값은 expanded.json뿐이다(D5). 둘 다 최상위에 module이 있다.
 		raw, err := os.ReadFile(filepath.Join(dir, e.Name(), "expected.json"))
+		if os.IsNotExist(err) {
+			raw, err = os.ReadFile(filepath.Join(dir, e.Name(), "expanded.json"))
+		}
 		if err != nil {
 			t.Fatal(err)
 		}

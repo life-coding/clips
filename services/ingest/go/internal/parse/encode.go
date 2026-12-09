@@ -26,6 +26,8 @@ const (
 	recFlags         protowire.Number = 9
 	recRaw           protowire.Number = 10
 	recFields        protowire.Number = 11
+	recExpandIndex   protowire.Number = 12 // 펼친 레코드의 순번(spec/journal/expand.md §3.2)
+	recExpandCount   protowire.Number = 13 // 같은 줄에서 나온 레코드 수
 )
 
 // Field 필드 번호.
@@ -67,6 +69,8 @@ const (
 // outField는 레코드에 담을 필드 하나다. 값의 바이트는 줄(또는 정리 버퍼)이나 정적 표를
 // 가리키므로 복사하지 않는다. 파서가 레코드마다 재사용한다.
 type outField struct {
+	// head면 펼친 레코드 중 머리(expand_index 0)에만 담는다: 장비 고유 필드와 바탕 필드의 raw.<칸>(expand.md §3.1).
+	head bool
 	id   uint32
 	kind valueKind
 	b    []byte // str, strList, i64List의 원문. 정적 표·줄·정리 버퍼를 가리킨다
@@ -247,6 +251,9 @@ type header struct {
 	moduleID      uint32
 	schemaVersion uint32
 	flags         uint32
+	// expandIndex·expandCount는 펼친 레코드의 순번·묶음 크기다. 펼치지 않은 레코드는 둘 다 0이라 쓰지 않는다(proto3 기본값).
+	expandIndex uint32
+	expandCount uint32
 }
 
 // appendVarintField는 0이 아닌 정수 필드를 쓴다. proto3는 기본값(0)을 쓰지 않는다.
@@ -259,7 +266,7 @@ func appendVarintField(dst []byte, num protowire.Number, v uint64) []byte {
 }
 
 // appendRecord는 헤더, raw, 미리 인코딩한 fields 바이트를 이어 레코드 하나를 쓴다.
-// fields는 appendField로 쓴 원소들의 연결이다.
+// fields는 appendField로 쓴 원소들의 연결이다. 칸 번호 순서(…10 raw, 11 fields, 12·13 펼치기)로 쓴다.
 func appendRecord(dst []byte, h *header, raw, fields []byte) []byte {
 	dst = appendVarintField(dst, recEventTimeUS, uint64(h.eventTimeUS))
 	dst = appendVarintField(dst, recRecvTimeUS, uint64(h.recvTimeUS))
@@ -274,5 +281,7 @@ func appendRecord(dst []byte, h *header, raw, fields []byte) []byte {
 		dst = protowire.AppendTag(dst, recRaw, protowire.BytesType)
 		dst = protowire.AppendBytes(dst, raw)
 	}
-	return append(dst, fields...)
+	dst = append(dst, fields...)
+	dst = appendVarintField(dst, recExpandIndex, uint64(h.expandIndex))
+	return appendVarintField(dst, recExpandCount, uint64(h.expandCount))
 }

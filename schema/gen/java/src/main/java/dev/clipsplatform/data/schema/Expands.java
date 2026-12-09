@@ -12,9 +12,9 @@ import java.util.Optional;
  * 낼 줄 고르기, 부분 실패, expand_index·expand_count, 원문은 머리 레코드만)은 spec/journal/expand.md가
  * 규범이다. 요약은 schema/README.md §14.
  *
- * <p>지금(A11) {@link Parsers.Column#mapped()}는 펼치기가 읽는 칸을 포함하지 않는다 — 펼치기를 모르는 엔진이
- * 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 한다. 펼치기를 구현하는 엔진은 {@link Row#from()}의 칸을
- * 장비 고유 필드로 담지 않는다(expand.md §2.3).
+ * <p>{@link Row#from()}의 칸은 {@link Parsers.Column#mapped()}가 true다 — 그 값은 펼친 레코드에 있으므로
+ * 장비 고유 필드로 다시 담지 않는다(expand.md §2.3). 펼치기를 모르는 엔진은 그 칸의 값을 잃으므로, 펼치기
+ * 모듈을 받는 엔진은 이 표를 구현해야 한다(Go ingest D5).
  *
  * <p>Go 생성물(schemagen.ModuleExpands)과 같은 내용이다.
  *

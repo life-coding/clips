@@ -33,11 +33,14 @@ class MappingTableTest {
     private final ReferenceMapper mapper = new ReferenceMapper(registry);
 
     @Test
-    @DisplayName("표 기반 실행이 골든 17개 모듈 전부의 기대값과 일치한다")
+    @DisplayName("표 기반 실행이 골든 기대값(펼치기 없는 모듈 전부)과 일치한다")
     void tableReproducesEveryGolden() {
         assertEquals(17, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
+            if (registry.resolvedModule(moduleKey).mapping().expand() != null) {
+                continue; // 펼치기 모듈의 기대값은 expanded.json뿐이다 — expandTableMatchesReference가 본다
+            }
             JsonNode expected = Content.read(TestSchema.schemaDir().resolve("golden").resolve(moduleKey)
                     .resolve("expected.json"));
             int moduleId = expected.path("journal_header").path("module_id").asInt();
