@@ -113,6 +113,28 @@ public final class Dicts {
                     Map.entry("HIGH", "4"),
                     Map.entry("VERY_HIGH", "5")
             ))),
+            Map.entry("aips_szone_pkt_dir", new Dict("aips_szone_pkt_dir", "stat_direction", true, Map.ofEntries(
+                    Map.entry("EI", "inbound"),
+                    Map.entry("IE", "outbound"),
+                    Map.entry("II", "unknown"),
+                    Map.entry("NONE", "unknown"),
+                    Map.entry("INBOUND", "inbound"),
+                    Map.entry("OUTBOUND", "outbound")
+            ))),
+            Map.entry("summary_flag", new Dict("summary_flag", "summary", false, Map.ofEntries(
+                    Map.entry("0", "false"),
+                    Map.entry("1", "true")
+            ))),
+            Map.entry("summary_none", new Dict("summary_none", "summary", false, Map.ofEntries(
+                    Map.entry("3011", "false"),
+                    Map.entry("3501", "false"),
+                    Map.entry("2501", "false"),
+                    Map.entry("2503", "false"),
+                    Map.entry("2506", "false"),
+                    Map.entry("interface", "false"),
+                    Map.entry("securityzone", "false"),
+                    Map.entry("system_resource", "false")
+            ))),
             Map.entry("aips_block.action_id", new Dict("aips_block.action_id", "action_id", true, Map.ofEntries(
                     Map.entry("ALLOW", "3"),
                     Map.entry("BLOCK", "2")

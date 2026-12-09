@@ -20,6 +20,7 @@ import dev.clipsplatform.data.query.SearchOutcome;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.fields.StringEquality;
+import dev.clipsplatform.data.query.engine.DefaultScope;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
@@ -274,7 +275,8 @@ public final class InMemoryQueryEngine implements QueryEngine {
         if (micros < MemoryValue.toMicros(timeRange.from()) || micros >= MemoryValue.toMicros(timeRange.to())) {
             return false;
         }
-        return filter.isEmpty() || this.filter.matches(filter.get(), record);
+        // 카테고리를 고르지 않은 질의는 metrics(카운터 레코드)를 보지 않는다(DefaultScope, expand.md §6).
+        return this.filter.matches(DefaultScope.apply(filter).orElseThrow(), record);
     }
 
     /**

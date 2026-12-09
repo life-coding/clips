@@ -7,7 +7,7 @@ package schemagen
 
 // SchemaVersion은 이 표를 만든 콘텐츠의 버전이다.
 // ingest는 이 값을 JournalRecord.schema_version에 담는다 (ADR-0009 §4).
-const SchemaVersion uint32 = 4
+const SchemaVersion uint32 = 5
 
 // FieldID는 Journal 레코드의 Field.field_id다. 0은 "미지정"이라 쓰지 않는다.
 type FieldID uint32
@@ -409,16 +409,12 @@ var fieldByName = map[string]FieldID{
 	"destination_nat_port":          1009,
 	"dnat_port":                     1009,
 	"dnatport":                      1009,
-	"total_tx_bytes":                1014,
 	"sent_data":                     1014,
 	"txbyte":                        1014,
-	"total_rx_bytes":                1015,
 	"rcvd_data":                     1015,
 	"rxbyte":                        1015,
-	"total_tx_pkts":                 1016,
 	"sent_pk":                       1016,
 	"txpacket":                      1016,
-	"total_rx_pkts":                 1017,
 	"rcvd_pkt":                      1017,
 	"rxpacket":                      1017,
 	"priority":                      10,

@@ -264,6 +264,117 @@ public final class Mappings {
                     new Mapping(2005, "detect_pkts", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(28), List.of(109121), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2006, "detect_bytes", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(29), List.of(109122), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2008, "threat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(34), List.of(109127), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_BRIDGEPORT, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(110093, 110094), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(9), List.of(110096), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(110095), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7008, "interval_ms", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(11), List.of(110098), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(85), List.of(110172), 0L, "", "summary_flag", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_PHYSICALPORT, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(111035, 111036), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(9), List.of(111038), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(111037), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7008, "interval_ms", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(12), List.of(111041), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(24), List.of(111053), 0L, "", "summary_flag", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_DPXSTATUS, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(112044, 112045), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7000, "cpu_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(9), List.of(112047), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7001, "memory_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(10), List.of(112048), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7002, "disk_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(11), List.of(112049), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7003, "session_count", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(12), List.of(112050), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(5), List.of(112043), 0L, "", "summary_none", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_NMS_PERFORMANCE_DATA, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(113023, 113024), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7000, "cpu_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(12), List.of(113029), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7001, "memory_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(14), List.of(113031), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7002, "disk_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(16), List.of(113033), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(5), List.of(113022), 0L, "", "summary_none", TimeFormat.NONE, ""),
+                    new Mapping(7010, "cpu_usage_max", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(11), List.of(113028), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7011, "memory_usage_max", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(13), List.of(113030), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7012, "disk_usage_max", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(15), List.of(113032), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_STAT_INTERFACE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(114055), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(6), List.of(114061), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(5), List.of(114060), 0L, "", "summary_none", TimeFormat.NONE, ""),
+                    new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(7), List.of(114062), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_STAT_ALLOW_DENY_TRAFFIC, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(115011), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7003, "session_count", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(10), List.of(115021), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(5), List.of(115016), 0L, "", "summary_none", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_STAT_SYSTEM, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(116015), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7000, "cpu_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(6), List.of(116021), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7001, "memory_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(7), List.of(116022), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7002, "disk_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(8), List.of(116023), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7003, "session_count", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(9), List.of(116024), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(5), List.of(116020), 0L, "", "summary_none", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_AIPS_INTERFACE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(7), List.of(117044), 0L, "", "", TimeFormat.BASIC_ISO_MS, "UTC"),
+                    new Mapping(17, "proto", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(9), List.of(117046), 0L, "", "proto_labels", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7004, "interface_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(117045), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(4), List.of(117041), 0L, "", "summary_none", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_AIPS_SECURITYZONE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(7), List.of(118037), 0L, "", "", TimeFormat.BASIC_ISO_MS, "UTC"),
+                    new Mapping(17, "proto", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(11), List.of(118041), 0L, "", "proto_labels", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7005, "stat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(9), List.of(118039), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7006, "stat_direction", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(8), List.of(118038), 0L, "", "aips_szone_pkt_dir", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(4), List.of(118034), 0L, "", "summary_none", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_AIPS_SYSTEM_RESOURCE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(7), List.of(119086), 0L, "", "", TimeFormat.BASIC_ISO_MS, "UTC"),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5999L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 5L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 599901L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7000, "cpu_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(19), List.of(119098), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7001, "memory_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(22), List.of(119101), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7002, "disk_usage", FieldIds.FieldType.DOUBLE, false, Transform.COPY, List.of(25), List.of(119104), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(4), List.of(119083), 0L, "", "summary_none", TimeFormat.NONE, "")
             ))
     );
 

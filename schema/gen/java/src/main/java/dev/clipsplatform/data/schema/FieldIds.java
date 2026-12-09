@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class FieldIds {
 
     /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 5;
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
@@ -423,16 +423,12 @@ public final class FieldIds {
             Map.entry("destination_nat_port", 1009),
             Map.entry("dnat_port", 1009),
             Map.entry("dnatport", 1009),
-            Map.entry("total_tx_bytes", 1014),
             Map.entry("sent_data", 1014),
             Map.entry("txbyte", 1014),
-            Map.entry("total_rx_bytes", 1015),
             Map.entry("rcvd_data", 1015),
             Map.entry("rxbyte", 1015),
-            Map.entry("total_tx_pkts", 1016),
             Map.entry("sent_pk", 1016),
             Map.entry("txpacket", 1016),
-            Map.entry("total_rx_pkts", 1017),
             Map.entry("rcvd_pkt", 1017),
             Map.entry("rxpacket", 1017),
             Map.entry("priority", 10),

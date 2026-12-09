@@ -1,0 +1,17 @@
+{
+  "$comment": "AIPS system_resource 로그(LEEF 2.0) → metrics. 펼치지 않는다 — 자원 칸을 copy한다(보안 콘텐츠 명세 §5.3). 코어별 cpu0~cpu47은 장비 고유 필드(double, type-overrides.json)로 남는다. 주의: 줄에 프로세스(pname·pid)가 함께 오고 mem_usage 예시가 2109440이라 사용률(%)인지 어플라이언스에서 확인해야 한다(docs/plan/tasks/A11.md 남은 문제).",
+  "module": "Aips_System_Resource",
+  "module_label": "시스템 리소스(Aips_System_Resource)",
+  "parser": "aips-leef2-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" }
+  ],
+  "category_fields": [
+    { "target": "cpu_usage", "transform": "copy", "from": "cpu_usage" },
+    { "target": "memory_usage", "transform": "copy", "from": "mem_usage" },
+    { "target": "disk_usage", "transform": "copy", "from": "disk_usage" },
+    { "target": "summary", "transform": "dict", "from": "eventid", "table": "summary_none", "on_unknown": "keep_raw" }
+  ]
+}

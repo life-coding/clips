@@ -2,6 +2,7 @@ package dev.clipsplatform.schema;
 
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import dev.clipsplatform.data.schema.Dicts;
+import dev.clipsplatform.data.schema.Expands;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.Mappings;
 import dev.clipsplatform.data.schema.Modules;
@@ -93,6 +94,97 @@ final class TableMapper {
             fields.put(column.fieldId(), canonical(type, converted.get()));
         }
         return new Result(fields, eventTimeUs, flags);
+    }
+
+    /**
+     * 펼친 레코드 하나 (작업 A11).
+     *
+     * @param expandIndex 0부터. 펼치지 않은 레코드(낼 줄 0개)는 0
+     * @param expandCount 낸 줄 수 N. 펼치지 않은 레코드는 0
+     * @param hasRaw      원문을 담는가(머리만)
+     */
+    record Expanded(Map<Integer, String> fields, Set<String> flags, int expandIndex, int expandCount, boolean hasRaw) {
+    }
+
+    /**
+     * 생성된 펼치기 표({@link Expands})와 칸 표만으로 줄 하나를 펼친다(spec/journal/expand.md §3).
+     * {@link ReferenceMapper#expand}와 같은 결과여야 한다 — 그러면 엔진(D5)이 생성물만으로 펼칠 수 있다는 증명이다.
+     */
+    static List<Expanded> expand(int moduleId, String[] values, boolean partial) {
+        Expands.Expand table = Expands.of(moduleId).orElseThrow();
+        // 펼치기가 읽는 칸은 장비 고유 필드로 담지 않는다(expand.md §2.3). 지금 칸 표의 mapped는 그 칸을 포함하지 않는다.
+        String[] base = values.clone();
+        Set<Integer> expandColumns = new TreeSet<>();
+        table.rows().forEach(row -> expandColumns.addAll(row.from()));
+        expandColumns.forEach(i -> base[i] = null);
+        Result line = map(moduleId, base, partial);
+
+        Map<Integer, String> shared = new TreeMap<>();
+        Map<Integer, String> headOnly = new TreeMap<>();
+        // 장비 고유·보존(raw.*) field_id는 장비 블록에 있다(schema/README.md §4). 그 필드는 머리에만 담는다.
+        int deviceBlockFrom = FieldIdLedger.DEVICE_BLOCK_FROM;
+        line.fields().forEach((id, value) -> (id >= deviceBlockFrom ? headOnly : shared).put(id, value));
+
+        List<Map<Integer, String>> rows = new java.util.ArrayList<>();
+        List<Boolean> rowPartial = new java.util.ArrayList<>();
+        for (Expands.Row row : table.rows()) {
+            Map<Integer, String> fields = new TreeMap<>();
+            boolean any = false;
+            boolean failed = false;
+            for (int slot = 0; slot < table.values().size(); slot++) {
+                String raw = values[row.from().get(slot)];
+                if (raw == null) {
+                    continue;
+                }
+                any = true;
+                Expands.Field target = table.values().get(slot);
+                StandardType type = StandardType.valueOf(target.type().name());
+                Optional<Object> value = ReferenceMapper.expandValue(raw, type);
+                if (value.isEmpty()) {
+                    fields.put(row.rawFieldIds().get(slot), canonical(StandardType.STRING, raw));
+                    failed = true;
+                    continue;
+                }
+                fields.put(target.fieldId(), canonical(type, value.get()));
+            }
+            if (!any) {
+                continue;
+            }
+            for (int d = 0; d < table.dimensions().size(); d++) {
+                Expands.Field dimension = table.dimensions().get(d);
+                StandardType type = StandardType.valueOf(dimension.type().name());
+                Object value = switch (type) {
+                    case STRING -> row.setString().get(d);
+                    case BOOL -> row.setInt().get(d) != 0;
+                    default -> row.setInt().get(d);
+                };
+                fields.put(dimension.fieldId(), canonical(type, value));
+            }
+            rows.add(fields);
+            rowPartial.add(failed);
+        }
+
+        List<Expanded> out = new java.util.ArrayList<>();
+        if (rows.isEmpty()) {
+            Set<String> flags = new TreeSet<>(line.flags());
+            flags.add("FLAG_PARSE_PARTIAL");
+            Map<Integer, String> all = new TreeMap<>(line.fields());
+            out.add(new Expanded(all, flags, 0, 0, true));
+            return out;
+        }
+        for (int k = 0; k < rows.size(); k++) {
+            Set<String> flags = new TreeSet<>(line.flags());
+            if (rowPartial.get(k)) {
+                flags.add("FLAG_PARSE_PARTIAL");
+            }
+            Map<Integer, String> fields = new TreeMap<>(shared);
+            if (k == 0) {
+                fields.putAll(headOnly);
+            }
+            fields.putAll(rows.get(k));
+            out.add(new Expanded(fields, flags, k, rows.size(), k == 0));
+        }
+        return out;
     }
 
     /** 값을 골든 파일과 같은 JSON 모양으로 찍어 비교용 문자열로 만든다. */

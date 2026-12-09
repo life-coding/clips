@@ -1,0 +1,24 @@
+{
+  "$comment": "XTG 2506 허용/차단별 트래픽 → metrics. 허용·차단 양 2레코드로 펼친다(M-FW1을 바이트 기준으로). sessions는 구간의 세션 수라 session_count로 모든 레코드에 담는다 — 합하지 말고 avg·max로 읽는다.",
+  "module": "stat_allow_deny_traffic",
+  "module_label": "허용/차단별 트래픽(stat_allow_deny_traffic)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" }
+  ],
+  "category_fields": [
+    { "target": "session_count", "transform": "copy", "from": "sessions" },
+    { "target": "summary", "transform": "dict", "from": "module_flag", "table": "summary_none", "on_unknown": "keep_raw" }
+  ],
+  "expand": {
+    "$comment": "결과 2줄. deny는 outcome drop(차단·거부를 drop 하나로 둔다, metrics.outcome 설명)",
+    "dimensions": ["outcome"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "outcome": "allow" }, "from": { "bytes": "allow_bytes", "pkts": "allow_pkts" } },
+      { "set": { "outcome": "drop" }, "from": { "bytes": "deny_bytes", "pkts": "deny_pkts" } }
+    ]
+  }
+}

@@ -1,0 +1,130 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "stat_allow_deny_traffic",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1740732270000000,
+    "event_time_iso": "2025-02-28T08:44:30Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2506,
+    "schema_version": 5,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1740732270",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2506",
+    "allow_bytes": "29683",
+    "allow_pkts": "136",
+    "deny_bytes": "1472",
+    "deny_pkts": "16",
+    "sessions": "16"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7003,
+      "name": "session_count",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 16
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 115001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 115002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 115003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 115006,
+      "name": "allow_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 29683
+    },
+    {
+      "field_id": 115007,
+      "name": "allow_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 136
+    },
+    {
+      "field_id": 115008,
+      "name": "deny_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 1472
+    },
+    {
+      "field_id": 115009,
+      "name": "deny_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 16
+    }
+  ]
+}

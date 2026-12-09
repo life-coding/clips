@@ -129,6 +129,16 @@
     "dpxIps": "threat",
     "Aips_Event": "threat",
     "Attack_Start": "ddos",
-    "Attack_End": "ddos"
+    "Attack_End": "ddos",
+    "bridgePort": "metrics",
+    "physicalPort": "metrics",
+    "dpxStatus": "metrics",
+    "NMS_Performance_Data": "metrics",
+    "stat_interface": "metrics",
+    "stat_allow_deny_traffic": "metrics",
+    "stat_system": "metrics",
+    "Aips_Interface": "metrics",
+    "Aips_Securityzone": "metrics",
+    "Aips_System_Resource": "metrics"
   }
 }

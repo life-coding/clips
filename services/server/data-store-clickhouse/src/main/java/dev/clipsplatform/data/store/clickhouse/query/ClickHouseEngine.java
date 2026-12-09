@@ -13,6 +13,7 @@ import dev.clipsplatform.data.query.QueryTimeoutException;
 import dev.clipsplatform.data.query.ResultColumn;
 import dev.clipsplatform.data.query.RowSink;
 import dev.clipsplatform.data.query.SearchOutcome;
+import dev.clipsplatform.data.query.engine.DefaultScope;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
@@ -688,6 +689,11 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 .map(StorageLayout.Rollup::name);
     }
 
+    /** 테스트 전용 창: 원본 질의가 읽을 테이블 이름(기본 범위, {@link #categoryScope}). */
+    List<String> tableNamesFor(Optional<FilterNode> filter) {
+        return tablesFor(filter).stream().map(StorageLayout.Table::name).toList();
+    }
+
     /**
      * 롤업을 쓸 수 있으면 고른다(Q3: 엔진이 고르고 {@code from_rollup}으로 알린다). 큰 간격부터 본다.
      *
@@ -708,7 +714,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         }
         Set<String> filterFields = new TreeSet<>();
         query.filter().ifPresent(f -> collectFields(f, filterFields));
-        Set<String> categories = categoryConstraint(query.filter());
+        Set<String> categories = categoryScope(query.filter());
         List<StorageLayout.Rollup> candidates = new ArrayList<>(layout.rollups());
         candidates.sort(Comparator.comparingLong((StorageLayout.Rollup r) -> intervalMicros(r.interval())).reversed()
                 .thenComparingInt(r -> r.sources().size()).thenComparingInt(r -> r.keyColumns().size()));
@@ -798,12 +804,9 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return "[" + String.join(",", values) + "]";
     }
 
-    /** 필터가 category를 좁히면 그 카테고리의 테이블만, 아니면 전부. */
+    /** 필터가 category를 좁히면 그 카테고리의 테이블만, 아니면 기본 범위({@link #categoryScope})의 테이블. */
     private List<StorageLayout.Table> tablesFor(Optional<FilterNode> filter) {
-        Set<String> categories = categoryConstraint(filter);
-        if (categories.isEmpty()) {
-            return layout.tables();
-        }
+        Set<String> categories = categoryScope(filter);
         List<StorageLayout.Table> tables = new ArrayList<>();
         for (StorageLayout.Table table : layout.tables()) {
             if (categories.contains(table.category())) {
@@ -812,6 +815,25 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         }
         // 맞는 테이블이 없어도 빈 결과를 내야 한다. 가장 앞 테이블을 두면 category 조건이 상수 거짓이 되어 0행이다.
         return tables.isEmpty() ? List.of(layout.tables().get(0)) : tables;
+    }
+
+    /**
+     * 질의가 보는 카테고리. category 조건이 있으면 그것, 없으면 기본 범위 = 모든 테이블에서 {@link DefaultScope#EXCLUDED}
+     * (metrics)를 뺀 것. 카운터 레코드가 이벤트 건수에 섞이지 않고, 원천에 metrics가 없는 이벤트 롤업(stats 등)을
+     * 계속 고를 수 있게 한다(spec/journal/expand.md §6, F11 ④). 기준 구현·Lucene도 같은 규칙이다.
+     */
+    private Set<String> categoryScope(Optional<FilterNode> filter) {
+        Set<String> categories = categoryConstraint(filter);
+        if (!categories.isEmpty()) {
+            return categories;
+        }
+        Set<String> scope = new LinkedHashSet<>();
+        for (StorageLayout.Table table : layout.tables()) {
+            if (!DefaultScope.EXCLUDED.contains(table.category())) {
+                scope.add(table.category());
+            }
+        }
+        return scope;
     }
 
     /** 최상위 AND의 {@code category eq/in} 조건이 허용하는 카테고리. 조건이 없으면 빈 집합(= 전부). */

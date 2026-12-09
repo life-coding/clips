@@ -1696,7 +1696,7 @@
 
       {"section":"data","fieldName":"cpu47","displayName":"CPU47","searchIndex":"cpu47","type":"long","example":"0.32","description":""}, 
 
-      {"section":"data","fieldName":"dp_count","searchIndex":"","type":"string","example":"48","description":""}, 
+      {"section":"data","fieldName":"dp_count","displayName":"DP 개수","searchIndex":"","type":"string","example":"48","description":""}, 
 
       {"section":"data","fieldName":"host_name","displayName":"호스트 이름","searchIndex":"hostname","type":"string","example":"AIPS01","description":""}, 
 

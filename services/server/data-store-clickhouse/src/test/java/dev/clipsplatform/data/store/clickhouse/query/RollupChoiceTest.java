@@ -1,9 +1,14 @@
 package dev.clipsplatform.data.store.clickhouse.query;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.CompareOp;
+import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.MetricOp;
 import dev.clipsplatform.data.query.ir.TimeRange;
@@ -53,5 +58,29 @@ class RollupChoiceTest {
     void rangeOffTheDayBoundaryDoesNotUseTheDailySummary() {
         TimeRange hours = TimeRange.of(Instant.parse("2026-12-05T01:00:00Z"), Instant.parse("2026-12-05T05:00:00Z"));
         assertEquals(Optional.of("rollup_stats_1h"), choose(hours, List.of("device_type", "device_id"), Metric.count()));
+    }
+
+    private static Optional<FilterNode> category(String value) {
+        return Optional.of(new FilterNode.Compare(CompareOp.EQ, "category", Literal.ofString(value)));
+    }
+
+    @Test
+    void categoryLessQueriesSkipMetrics() {
+        // A11: 카운터 레코드(log_metrics)는 이벤트가 아니다. 카테고리를 고르지 않은 질의는 읽지 않는다(expand.md §6, F11 ④).
+        List<String> tables = ENGINE.tableNamesFor(Optional.empty());
+        assertFalse(tables.contains("log_metrics"), tables.toString());
+        assertTrue(tables.containsAll(List.of("log_traffic", "log_threat", "log_ddos", "log_raw")), tables.toString());
+        assertEquals(tables, ENGINE.tableNamesFor(Optional.of(new FilterNode.Exists("src_ip"))));
+    }
+
+    @Test
+    void explicitMetricsQueryReadsLogMetrics() {
+        assertEquals(List.of("log_metrics"), ENGINE.tableNamesFor(category("metrics")));
+        assertEquals(List.of("log_metrics"), ENGINE.tableNamesFor(Optional.of(new FilterNode.And(List.of(
+                new FilterNode.Exists("bytes"),
+                new FilterNode.Compare(CompareOp.EQ, "category", Literal.ofString("metrics")))))));
+        // 이벤트 롤업의 원천에 metrics가 없다 — 원본(log_metrics)으로 답한다.
+        assertEquals(Optional.empty(), ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS,
+                category("metrics"), new Aggregation.GroupBy(List.of("device_id"), List.of(Metric.count()), List.of(), 1000))));
     }
 }

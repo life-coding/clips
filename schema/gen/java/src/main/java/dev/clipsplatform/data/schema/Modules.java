@@ -23,6 +23,16 @@ public final class Modules {
     public static final int MODULE_ATTACK_START = 3170; // 공격 시작 로그
     public static final int MODULE_ATTACK_END = 3171; // 공격 종료 로그
     public static final int MODULE_AIPS_EVENT = 1000004; // 탐지 로그
+    public static final int MODULE_BRIDGEPORT = 3014; // 인터페이스(브리지) 통계 로그
+    public static final int MODULE_PHYSICALPORT = 3013; // 인터페이스(이더넷 포트) 통계 로그
+    public static final int MODULE_DPXSTATUS = 3011; // 시스템 상태 로그
+    public static final int MODULE_NMS_PERFORMANCE_DATA = 3501; // NMS Performance 로그
+    public static final int MODULE_STAT_INTERFACE = 2503; // 인터페이스 사용량 로그 (Interface_Traffic)
+    public static final int MODULE_STAT_ALLOW_DENY_TRAFFIC = 2506; // 허용/차단별 트래픽 (Allow_Deny_Traffic)
+    public static final int MODULE_STAT_SYSTEM = 2501; // 시스템 사용량 로그 (System_Usage)
+    public static final int MODULE_AIPS_INTERFACE = 1000006; // Interface 로그
+    public static final int MODULE_AIPS_SECURITYZONE = 1000008; // Szone(SecurityZone) 로그
+    public static final int MODULE_AIPS_SYSTEM_RESOURCE = 1000013; // 시스템 로그 (리소스)
 
     // 장비 종류 코드
     public static final int DEVICE_TYPE_NGFW = 1; // 방화벽
@@ -72,7 +82,17 @@ public final class Modules {
             new Module(3020, "dpxIps", "threat", "dpx-csv-v3", List.of("DDOS"), 54, "3020"),
             new Module(3170, "Attack_Start", "ddos", "dpx-csv-v3", List.of("DDOS"), 14, "3170"),
             new Module(3171, "Attack_End", "ddos", "dpx-csv-v3", List.of("DDOS"), 14, "3171"),
-            new Module(1000004, "Aips_Event", "threat", "aips-leef2-v1", List.of("IPS"), 93, "event"));
+            new Module(1000004, "Aips_Event", "threat", "aips-leef2-v1", List.of("IPS"), 93, "event"),
+            new Module(3014, "bridgePort", "metrics", "dpx-csv-v3", List.of("DDOS"), 87, "3014"),
+            new Module(3013, "physicalPort", "metrics", "dpx-csv-v3", List.of("DDOS"), 29, "3013"),
+            new Module(3011, "dpxStatus", "metrics", "dpx-csv-v3", List.of("DDOS"), 38, "3011"),
+            new Module(3501, "NMS_Performance_Data", "metrics", "dpx-csv-v3", List.of("DDOS"), 17, "3501"),
+            new Module(2503, "stat_interface", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 55, "2503"),
+            new Module(2506, "stat_allow_deny_traffic", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 11, "2506"),
+            new Module(2501, "stat_system", "metrics", "xtg-syslog-csv-v1", List.of("NGFW"), 15, "2501"),
+            new Module(1000006, "Aips_Interface", "metrics", "aips-leef2-v1", List.of("IPS"), 37, "interface"),
+            new Module(1000008, "Aips_Securityzone", "metrics", "aips-leef2-v1", List.of("IPS"), 30, "securityzone"),
+            new Module(1000013, "Aips_System_Resource", "metrics", "aips-leef2-v1", List.of("IPS"), 79, "system_resource"));
 
     /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */
     private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(
@@ -91,7 +111,17 @@ public final class Modules {
             Map.entry("3020", 3020),
             Map.entry("3170", 3170),
             Map.entry("3171", 3171),
-            Map.entry("event", 1000004));
+            Map.entry("event", 1000004),
+            Map.entry("3014", 3014),
+            Map.entry("3013", 3013),
+            Map.entry("3011", 3011),
+            Map.entry("3501", 3501),
+            Map.entry("2503", 2503),
+            Map.entry("2506", 2506),
+            Map.entry("2501", 2501),
+            Map.entry("interface", 1000006),
+            Map.entry("securityzone", 1000008),
+            Map.entry("system_resource", 1000013));
 
     private Modules() {
     }

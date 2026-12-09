@@ -286,6 +286,22 @@ class InMemoryQueryEngineTest {
     }
 
     @Test
+    @DisplayName("카테고리를 고르지 않은 질의는 metrics(카운터 레코드)를 세지 않고, category = metrics면 센다 (A11)")
+    void categoryLessQueriesSkipMetrics() throws QueryException {
+        List<MemoryRecord> records = new java.util.ArrayList<>(SampleRecords.all());
+        records.add(MemoryRecord.builder(SampleRecords.TENANT, 1, DAY_START.plusSeconds(60))
+                .string("category", "metrics").int64("bytes", 100).build());
+        InMemoryQueryEngine withMetrics = new InMemoryQueryEngine(records);
+        long events = engine.count(new CountQuery(Optional.empty(), dayRange(), Optional.empty()),
+                context(SampleRecords.TENANT)).count();
+        assertEquals(events, withMetrics.count(new CountQuery(Optional.empty(), dayRange(), Optional.empty()),
+                context(SampleRecords.TENANT)).count());
+        assertEquals(1, withMetrics.count(new CountQuery(Optional.empty(), dayRange(),
+                Optional.of(new FilterNode.Compare(CompareOp.EQ, "category", Literal.ofString("metrics")))),
+                context(SampleRecords.TENANT)).count());
+    }
+
+    @Test
     @DisplayName("count 집계는 1행 1열이고 컬럼 이름이 count다 (spec/ir/README.md §5)")
     void countAggregation() throws QueryException {
         AggregationOutcome outcome = aggregate(new Aggregation.Count());

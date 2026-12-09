@@ -11,13 +11,23 @@ type ModuleID uint32
 
 // PoC 범위(10개 모듈)의 로그 종류.
 const (
-	ModuleTrafficAllow ModuleID = 2101    // 허용 로그(Traffic_Allow)
-	ModuleTrafficDeny  ModuleID = 2102    // 차단 로그(Traffic_Deny)
-	ModuleSecurityIPS  ModuleID = 2201    // IPS 로그 (IPS)
-	ModuleDpxIPS       ModuleID = 3020    // IPS 로그
-	ModuleAttackStart  ModuleID = 3170    // 공격 시작 로그
-	ModuleAttackEnd    ModuleID = 3171    // 공격 종료 로그
-	ModuleAipsEvent    ModuleID = 1000004 // 탐지 로그
+	ModuleTrafficAllow         ModuleID = 2101    // 허용 로그(Traffic_Allow)
+	ModuleTrafficDeny          ModuleID = 2102    // 차단 로그(Traffic_Deny)
+	ModuleSecurityIPS          ModuleID = 2201    // IPS 로그 (IPS)
+	ModuleDpxIPS               ModuleID = 3020    // IPS 로그
+	ModuleAttackStart          ModuleID = 3170    // 공격 시작 로그
+	ModuleAttackEnd            ModuleID = 3171    // 공격 종료 로그
+	ModuleAipsEvent            ModuleID = 1000004 // 탐지 로그
+	ModuleBridgePort           ModuleID = 3014    // 인터페이스(브리지) 통계 로그
+	ModulePhysicalPort         ModuleID = 3013    // 인터페이스(이더넷 포트) 통계 로그
+	ModuleDpxStatus            ModuleID = 3011    // 시스템 상태 로그
+	ModuleNMSPerformanceData   ModuleID = 3501    // NMS Performance 로그
+	ModuleStatInterface        ModuleID = 2503    // 인터페이스 사용량 로그 (Interface_Traffic)
+	ModuleStatAllowDenyTraffic ModuleID = 2506    // 허용/차단별 트래픽 (Allow_Deny_Traffic)
+	ModuleStatSystem           ModuleID = 2501    // 시스템 사용량 로그 (System_Usage)
+	ModuleAipsInterface        ModuleID = 1000006 // Interface 로그
+	ModuleAipsSecurityzone     ModuleID = 1000008 // Szone(SecurityZone) 로그
+	ModuleAipsSystemResource   ModuleID = 1000013 // 시스템 로그 (리소스)
 )
 
 // Module은 로그 종류 하나의 뜻이다.
@@ -40,6 +50,16 @@ var Modules = []Module{
 	{ID: 3170, Key: "Attack_Start", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 14, SourceLogID: "3170"},
 	{ID: 3171, Key: "Attack_End", Category: "ddos", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 14, SourceLogID: "3171"},
 	{ID: 1000004, Key: "Aips_Event", Category: "threat", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 93, SourceLogID: "event"},
+	{ID: 3014, Key: "bridgePort", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 87, SourceLogID: "3014"},
+	{ID: 3013, Key: "physicalPort", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 29, SourceLogID: "3013"},
+	{ID: 3011, Key: "dpxStatus", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 38, SourceLogID: "3011"},
+	{ID: 3501, Key: "NMS_Performance_Data", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 17, SourceLogID: "3501"},
+	{ID: 2503, Key: "stat_interface", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 55, SourceLogID: "2503"},
+	{ID: 2506, Key: "stat_allow_deny_traffic", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 11, SourceLogID: "2506"},
+	{ID: 2501, Key: "stat_system", Category: "metrics", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 15, SourceLogID: "2501"},
+	{ID: 1000006, Key: "Aips_Interface", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 37, SourceLogID: "interface"},
+	{ID: 1000008, Key: "Aips_Securityzone", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 30, SourceLogID: "securityzone"},
+	{ID: 1000013, Key: "Aips_System_Resource", Category: "metrics", ParserID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, ColumnCount: 79, SourceLogID: "system_resource"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
@@ -70,13 +90,23 @@ var RetiredDeviceTypeCodes = []uint32{2, 3, 6}
 // ModuleIDBySourceLogID는 원천 logId 문자열 → 로그 종류다. LEEF는 헤더의 eventid 토막
 // (Parser.ModuleSource 자리)으로 모듈을 고른다. 표에 없으면 unknown_module로 거절한다.
 var ModuleIDBySourceLogID = map[string]ModuleID{
-	"2101":  2101,
-	"2102":  2102,
-	"2201":  2201,
-	"3020":  3020,
-	"3170":  3170,
-	"3171":  3171,
-	"event": 1000004,
+	"2101":            2101,
+	"2102":            2102,
+	"2201":            2201,
+	"3020":            3020,
+	"3170":            3170,
+	"3171":            3171,
+	"event":           1000004,
+	"3014":            3014,
+	"3013":            3013,
+	"3011":            3011,
+	"3501":            3501,
+	"2503":            2503,
+	"2506":            2506,
+	"2501":            2501,
+	"interface":       1000006,
+	"securityzone":    1000008,
+	"system_resource": 1000013,
 }
 
 // ModuleByID는 로그 종류를 찾는다. 두 번째 반환값이 false면 PoC 범위 밖이다.

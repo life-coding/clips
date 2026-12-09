@@ -1,0 +1,162 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "stat_system",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1740731720000000,
+    "event_time_iso": "2025-02-28T08:35:20Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2501,
+    "schema_version": 5,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1740731720",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2501",
+    "cpu_usage": "23.37",
+    "memory_usage": "43.02",
+    "disk_usage": "63.19",
+    "session_usage": "17",
+    "cpu_count": "4",
+    "cpu_temperature_per": "23.5;23.6;23.6;23.6",
+    "cpu_usage_per": "49.95;17.06;11.65;14.71",
+    "fan_count": "0",
+    "fan_rpm_per": "off"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7000,
+      "name": "cpu_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 23.37
+    },
+    {
+      "field_id": 7001,
+      "name": "memory_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 43.02
+    },
+    {
+      "field_id": 7002,
+      "name": "disk_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 63.19
+    },
+    {
+      "field_id": 7003,
+      "name": "session_count",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 17
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 116001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 116002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 116003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 116010,
+      "name": "cpu_count",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 116011,
+      "name": "cpu_temperature_per",
+      "layer": "device",
+      "type": "string",
+      "value": "23.5;23.6;23.6;23.6"
+    },
+    {
+      "field_id": 116012,
+      "name": "cpu_usage_per",
+      "layer": "device",
+      "type": "string",
+      "value": "49.95;17.06;11.65;14.71"
+    },
+    {
+      "field_id": 116013,
+      "name": "fan_count",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 116014,
+      "name": "fan_rpm_per",
+      "layer": "device",
+      "type": "string",
+      "value": "off"
+    }
+  ]
+}

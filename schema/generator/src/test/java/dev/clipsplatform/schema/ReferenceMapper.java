@@ -46,6 +46,160 @@ final class ReferenceMapper {
      * @return 사람이 읽을 수 있는 기대값 JSON. 골든 파일과 글자 단위로 비교한다
      */
     ObjectNode map(ReferenceParser.Outcome outcome) {
+        return mapLine(outcome, Set.of());
+    }
+
+    /**
+     * 줄 하나를 펼친다 (spec/journal/expand.md §3). 펼치기 엔진(D5)이 내야 하는 레코드 N개의 기준이다.
+     *
+     * <p>바탕 필드는 {@link #map}과 같은 줄 단위 처리지만, 펼치기가 읽는 칸은 장비 고유 필드로 담지 않는다
+     * (expand.md §2.3 — 그 값은 펼친 레코드에 있다). 공통·카테고리 바탕 필드는 모든 레코드에, 장비 고유 필드와
+     * 바탕 필드의 {@code raw.<칸>}·원문은 머리(expand_index 0)에만 담는다.
+     *
+     * @param outcome 거절되지 않은 파싱 결과. 모듈에 펼치기가 있어야 한다
+     * @return {@code records} 배열을 가진 기대값 JSON. 골든 {@code expanded.json}과 글자 단위로 비교한다
+     */
+    ObjectNode expand(ReferenceParser.Outcome outcome) {
+        Registry.ResolvedModule module = outcome.module();
+        ModuleMapping.Expand expand = module.mapping().expand();
+        if (expand == null) {
+            throw new IllegalArgumentException(module.moduleKey() + ": 펼치기가 없는 모듈이다");
+        }
+        ObjectNode base = mapLine(outcome, Set.copyOf(expand.columns()));
+        Set<String> lineFlags = new LinkedHashSet<>();
+        base.path("journal_header").path("flags").forEach(f -> lineFlags.add(f.asText()));
+        Map<Integer, ObjectNode> shared = new TreeMap<>();
+        Map<Integer, ObjectNode> headOnly = new TreeMap<>();
+        for (var field : base.path("fields")) {
+            String layer = field.path("layer").asText();
+            boolean device = layer.equals("device") || layer.equals("device_raw");
+            (device ? headOnly : shared).put(field.path("field_id").asInt(), (ObjectNode) field);
+        }
+
+        // 낼 줄을 고른다(expand.md §3.3). 값 칸이 모두 비면 내지 않고, 하나라도 값이 있거나 실패하면 낸다.
+        List<Map<Integer, ObjectNode>> rowFields = new ArrayList<>();
+        List<Boolean> rowPartial = new ArrayList<>();
+        for (ModuleMapping.Row row : expand.rows()) {
+            Map<Integer, ObjectNode> fields = new TreeMap<>();
+            boolean any = false;
+            boolean partial = false;
+            for (String valueName : expand.values()) {
+                String column = row.from().get(valueName);
+                String raw = outcome.columns().get(column);
+                if (raw == null) {
+                    continue;
+                }
+                any = true;
+                ExpandTarget target = expandTarget(module, valueName);
+                Optional<Object> value = expandValue(raw, target.field().type());
+                if (value.isEmpty()) {
+                    addRawField(fields, module, column, raw);
+                    partial = true;
+                    continue;
+                }
+                fields.put(target.fieldId(), fieldNode(target.fieldId(), valueName, target.layer(), target.field(), value.get()));
+            }
+            if (!any) {
+                continue;
+            }
+            for (String dimension : expand.dimensions()) {
+                ExpandTarget target = expandTarget(module, dimension);
+                ModuleMapping.SetValue set = row.set().get(dimension);
+                Object value = switch (target.field().type()) {
+                    case INT32, INT64 -> Long.parseLong(set.text());
+                    case BOOL -> Boolean.parseBoolean(set.text());
+                    default -> set.text();
+                };
+                fields.put(target.fieldId(), fieldNode(target.fieldId(), dimension, target.layer(), target.field(), value));
+            }
+            rowFields.add(fields);
+            rowPartial.add(partial);
+        }
+
+        ObjectNode root = Content.newObject();
+        root.put("$comment", "펼치기 골든 기대값 (작업 A11, spec/journal/expand.md §3). 생성물이 아니라 사람이 검토한 뒤 "
+                + "커밋한 파일이다. 같은 디렉터리의 input.txt 한 줄을 펼친 레코드 N개다. 펼치기 엔진(D5)이 같은 값을 내야 "
+                + "한다. has_raw는 레코드에 원문이 있는가(머리만 true). expected.json은 펼치기 전 엔진의 결과다.");
+        root.put("module", module.moduleKey());
+        root.put("category", module.category());
+        int count = rowFields.size();
+        root.put("expand_count", count);
+        ArrayNode records = root.putArray("records");
+        if (count == 0) {
+            // 낼 줄이 없다: 펼치지 않은 레코드 하나(바탕 필드 + 원문, PARTIAL). 원문을 잃지 않는다(expand.md §3.3).
+            Set<String> flags = new LinkedHashSet<>(lineFlags);
+            flags.add("FLAG_PARSE_PARTIAL");
+            Map<Integer, ObjectNode> all = new TreeMap<>(shared);
+            all.putAll(headOnly);
+            records.add(record(base, 0, 0, flags, true, all));
+            return root;
+        }
+        for (int k = 0; k < count; k++) {
+            Set<String> flags = new LinkedHashSet<>(lineFlags);
+            if (rowPartial.get(k)) {
+                flags.add("FLAG_PARSE_PARTIAL");
+            }
+            Map<Integer, ObjectNode> fields = new TreeMap<>(shared);
+            if (k == 0) {
+                fields.putAll(headOnly);
+            }
+            fields.putAll(rowFields.get(k));
+            records.add(record(base, k, count, flags, k == 0, fields));
+        }
+        return root;
+    }
+
+    private ObjectNode record(ObjectNode base, int index, int count, Set<String> flags, boolean hasRaw,
+                              Map<Integer, ObjectNode> fields) {
+        ObjectNode record = Content.newObject();
+        ObjectNode header = base.path("journal_header").deepCopy();
+        header.put("expand_index", index);
+        header.put("expand_count", count);
+        ArrayNode flagsNode = header.putArray("flags");
+        // 플래그 순서를 정해 둔다 — 골든 파일 비교가 글자 단위라서다.
+        new java.util.TreeSet<>(flags).forEach(flagsNode::add);
+        record.set("journal_header", header);
+        record.put("has_raw", hasRaw);
+        ArrayNode fieldArray = record.putArray("fields");
+        fields.values().forEach(fieldArray::add);
+        return record;
+    }
+
+    /** 펼치기 차원·값 필드 하나의 정의와 field_id. */
+    private record ExpandTarget(ModelField field, int fieldId, String layer) {
+    }
+
+    private ExpandTarget expandTarget(Registry.ResolvedModule module, String name) {
+        Optional<ModelField> common = registry.commonField(name);
+        if (common.isPresent()) {
+            return new ExpandTarget(common.get(), registry.commonFieldId(name), "common");
+        }
+        ModelField field = registry.model().category(module.category()).fields().stream()
+                .filter(f -> f.name().equals(name)).findFirst().orElseThrow();
+        return new ExpandTarget(field, registry.categoryFieldId(module.category(), name), "category:" + module.category());
+    }
+
+    /**
+     * 펼치기 값 칸을 읽는다(expand.md §3.3). 값은 구간 양이라 음수·NaN·무한대도 실패다 — 음수 하나가 sum을 조용히 깎는다.
+     *
+     * @return 빈 값이면 실패. 호출자가 원문을 raw.&lt;칸&gt;으로 담는다
+     */
+    static Optional<Object> expandValue(String raw, StandardType type) {
+        Optional<Object> parsed = convert(raw, type);
+        if (parsed.isEmpty()) {
+            return parsed;
+        }
+        if (type == StandardType.DOUBLE) {
+            double d = (double) parsed.get();
+            return Double.isFinite(d) && d >= 0 ? parsed : Optional.empty();
+        }
+        return (long) parsed.get() >= 0 ? parsed : Optional.empty();
+    }
+
+    /**
+     * 줄 단위 처리. {@code excludedDeviceColumns}의 칸은 장비 고유 필드로 담지 않는다(펼치기가 읽는 칸).
+     */
+    private ObjectNode mapLine(ReferenceParser.Outcome outcome, Set<String> excludedDeviceColumns) {
         Registry.ResolvedModule module = outcome.module();
         ModuleMapping mapping = module.mapping();
         Set<String> flags = new LinkedHashSet<>();
@@ -110,7 +264,7 @@ final class ReferenceMapper {
         // 매핑이 쓰지 않은 칸은 원래 이름을 유지한 장비 고유 필드가 된다 (3계층).
         for (Registry.ResolvedColumn column : module.columns()) {
             String name = column.source().uniqueName();
-            if (column.mapped() || consumed.contains(name)) {
+            if (column.mapped() || consumed.contains(name) || excludedDeviceColumns.contains(name)) {
                 continue;
             }
             String raw = outcome.columns().get(name);

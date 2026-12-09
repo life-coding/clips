@@ -1,6 +1,7 @@
 package dev.clipsplatform.schema;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import dev.clipsplatform.data.schema.Expands;
 import dev.clipsplatform.data.schema.Mappings;
 import dev.clipsplatform.data.schema.Modules;
 import dev.clipsplatform.data.schema.Parsers;
@@ -22,7 +23,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
  * 생성된 매핑 표가 정규화에 **충분한지** 본다 (작업 A4). 표만 쓰는 {@link TableMapper}가
- * 골든 7개 모듈 전부를 재현하고, 실패 경로(keep_raw)에서도 {@link ReferenceMapper}와 같은 결과를 내야 한다.
+ * 골든 모듈 전부를 재현하고, 실패 경로(keep_raw)에서도 {@link ReferenceMapper}와 같은 결과를 내야 한다.
  */
 class MappingTableTest {
 
@@ -32,9 +33,9 @@ class MappingTableTest {
     private final ReferenceMapper mapper = new ReferenceMapper(registry);
 
     @Test
-    @DisplayName("표 기반 실행이 골든 7개 모듈 전부의 기대값과 일치한다")
+    @DisplayName("표 기반 실행이 골든 17개 모듈 전부의 기대값과 일치한다")
     void tableReproducesEveryGolden() {
-        assertEquals(7, registry.pocModules().size());
+        assertEquals(17, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
             JsonNode expected = Content.read(TestSchema.schemaDir().resolve("golden").resolve(moduleKey)
@@ -91,6 +92,93 @@ class MappingTableTest {
         }
         assertTrue(cases > 200, "변형 사례가 너무 적다: " + cases);
         assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    @Test
+    @DisplayName("펼치기: 생성된 표(Expands)만으로 골든 expanded.json을 재현하고, 값 칸이 깨지거나 비어도 기준 구현과 같다")
+    void expandTableMatchesReference() {
+        List<String> failures = new ArrayList<>();
+        int cases = 0;
+        int modules = 0;
+        for (String moduleKey : registry.pocModules()) {
+            Registry.ResolvedModule module = registry.resolvedModule(moduleKey);
+            if (module.mapping().expand() == null) {
+                assertTrue(Expands.of(module.moduleId()).isEmpty(), moduleKey + ": 펼치기 없는 모듈에 표가 있다");
+                continue;
+            }
+            modules++;
+            ReferenceParser.Outcome golden = parser.parse(
+                    samples.buildLine(moduleKey).getBytes(StandardCharsets.UTF_8), module.parser());
+            assertFalse(golden.isRejected(), moduleKey);
+
+            // 1) 골든 그대로
+            JsonNode committed = Content.read(TestSchema.schemaDir().resolve("golden").resolve(moduleKey)
+                    .resolve(GoldenTest.EXPANDED));
+            failures.addAll(compareExpanded(module, golden.columns(), golden.partial(), committed, moduleKey + "/골든"));
+
+            // 2) 값 칸 하나씩: 수가 아님, 음수, NaN, 넘치는 수, 빈 칸. 3) 모든 값 칸이 빈 줄(낼 줄 0개)
+            List<Parsers.Column> columns = Parsers.columnsOf(module.moduleId());
+            Expands.Expand table = Expands.of(module.moduleId()).orElseThrow();
+            Map<String, String> allEmpty = new HashMap<>(golden.columns());
+            for (Expands.Row row : table.rows()) {
+                for (int column : row.from()) {
+                    String name = columns.get(column).name();
+                    allEmpty.remove(name);
+                    for (String broken : new String[] {"zz!bad", "-5", "NaN", "99999999999999999999", null}) {
+                        Map<String, String> mutated = new HashMap<>(golden.columns());
+                        if (broken == null) {
+                            mutated.remove(name);
+                        } else {
+                            mutated.put(name, broken);
+                        }
+                        cases++;
+                        failures.addAll(compareExpanded(module, mutated, golden.partial(), null,
+                                moduleKey + "/" + name + "=" + broken));
+                    }
+                }
+            }
+            cases++;
+            failures.addAll(compareExpanded(module, allEmpty, golden.partial(), null, moduleKey + "/값 칸 전부 빔"));
+        }
+        assertEquals(6, modules, "펼치기 모듈 수");
+        assertTrue(cases > 300, "변형 사례가 너무 적다: " + cases);
+        assertTrue(failures.isEmpty(), String.join("\n", failures));
+    }
+
+    /** 기준 구현과 표 실행을 비교한다. {@code committed}가 있으면 골든 파일과도 비교한다. */
+    private List<String> compareExpanded(Registry.ResolvedModule module, Map<String, String> columns, boolean partial,
+                                         JsonNode committed, String label) {
+        List<String> failures = new ArrayList<>();
+        ReferenceParser.Outcome outcome = ReferenceParser.Outcome.parsed(module, columns, partial, columns.size(), 0);
+        JsonNode expected = mapper.expand(outcome);
+        // JsonNode.equals는 수 노드 종류(int·long)까지 본다. 파일로 읽은 것과 만든 것은 글자로 비교한다.
+        if (committed != null && !Content.toJsonText(committed).equals(Content.toJsonText(expected))) {
+            failures.add(label + ": 골든 expanded.json이 기준 구현과 다르다");
+        }
+        String[] values = new String[module.columns().size()];
+        for (int i = 0; i < values.length; i++) {
+            values[i] = columns.get(module.columns().get(i).source().uniqueName());
+        }
+        List<TableMapper.Expanded> actual = TableMapper.expand(module.moduleId(), values, partial);
+        JsonNode records = expected.path("records");
+        if (records.size() != actual.size()) {
+            failures.add(label + ": 레코드 " + actual.size() + "개, 기준 " + records.size() + "개");
+            return failures;
+        }
+        for (int k = 0; k < actual.size(); k++) {
+            JsonNode want = records.get(k);
+            TableMapper.Expanded got = actual.get(k);
+            JsonNode header = want.path("journal_header");
+            if (!fieldsOf(want).equals(got.fields())
+                    || !flagsOf(header.path("flags")).equals(got.flags())
+                    || header.path("expand_index").asInt() != got.expandIndex()
+                    || header.path("expand_count").asInt() != got.expandCount()
+                    || want.path("has_raw").asBoolean() != got.hasRaw()) {
+                failures.add(label + "[" + k + "]: 기준 구현과 다르다\n  기대 " + fieldsOf(want) + " " + header
+                        + "\n  실제 " + got);
+            }
+        }
+        return failures;
     }
 
     @Test

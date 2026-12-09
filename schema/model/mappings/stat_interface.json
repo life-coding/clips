@@ -1,0 +1,31 @@
+{
+  "$comment": "XTG 2503 인터페이스 사용량 로그 → metrics. 인터페이스마다 프로토콜 × rx/tx 양을 보낸다. 방향(in/out)이 없고 rx/tx만 있어 stat_direction은 담지 않는다(보안 콘텐츠 명세 §5.3). *_bps·*_pps는 bytes에서 계산되는 비율이라, total_*는 합이라 펼치지 않는다.",
+  "module": "stat_interface",
+  "module_label": "인터페이스 사용량(stat_interface)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" }
+  ],
+  "category_fields": [
+    { "target": "interface_name", "transform": "copy", "from": "interface" },
+    { "target": "summary", "transform": "dict", "from": "module_flag", "table": "summary_none", "on_unknown": "keep_raw" },
+    { "target": "stat_zone", "transform": "copy", "from": "zone" }
+  ],
+  "expand": {
+    "$comment": "결과 2 × 프로토콜 4 = 8줄. other는 proto -1(expand.md §2.2)",
+    "dimensions": ["outcome", "proto"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "outcome": "rx", "proto": 6 }, "from": { "bytes": "tcp_rx_bytes", "pkts": "tcp_rx_pkts" } },
+      { "set": { "outcome": "rx", "proto": 17 }, "from": { "bytes": "udp_rx_bytes", "pkts": "udp_rx_pkts" } },
+      { "set": { "outcome": "rx", "proto": 1 }, "from": { "bytes": "icmp_rx_bytes", "pkts": "icmp_rx_pkts" } },
+      { "set": { "outcome": "rx", "proto": -1 }, "from": { "bytes": "other_rx_bytes", "pkts": "other_rx_pkts" } },
+      { "set": { "outcome": "tx", "proto": 6 }, "from": { "bytes": "tcp_tx_bytes", "pkts": "tcp_tx_pkts" } },
+      { "set": { "outcome": "tx", "proto": 17 }, "from": { "bytes": "udp_tx_bytes", "pkts": "udp_tx_pkts" } },
+      { "set": { "outcome": "tx", "proto": 1 }, "from": { "bytes": "icmp_tx_bytes", "pkts": "icmp_tx_pkts" } },
+      { "set": { "outcome": "tx", "proto": -1 }, "from": { "bytes": "other_tx_bytes", "pkts": "other_tx_pkts" } }
+    ]
+  }
+}

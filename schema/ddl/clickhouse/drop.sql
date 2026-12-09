@@ -59,5 +59,7 @@ DROP TABLE IF EXISTS `log_threat`;
 
 DROP TABLE IF EXISTS `log_ddos`;
 
+DROP TABLE IF EXISTS `log_metrics`;
+
 DROP TABLE IF EXISTS `log_raw`;
 

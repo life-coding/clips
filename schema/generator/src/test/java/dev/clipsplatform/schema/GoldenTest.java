@@ -11,14 +11,15 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
- * 골든 테스트 (A1 산출물 §5): PoC 7개 모듈의 샘플 원문 → 파싱 결과 → 공통 모델 매핑 결과를
- * 커밋된 기대값과 비교한다.
+ * 골든 테스트 (A1 산출물 §5): PoC 모듈의 샘플 원문 → 파싱 결과 → 공통 모델 매핑 결과를
+ * 커밋된 기대값과 비교한다. 펼치기가 있는 모듈은 펼친 레코드 N개({@code expanded.json}, 작업 A11)도 비교한다.
  *
  * <p>샘플은 원천 {@code log-schema.json}의 {@code example} 값에서 만든다. 실제 고객 로그를
  * 쓰지 않는다 (AGENTS.md §6, docs/coding-rules.md §3.5).
@@ -34,17 +35,64 @@ class GoldenTest {
     private final ReferenceParser parser = new ReferenceParser(registry);
     private final ReferenceMapper mapper = new ReferenceMapper(registry);
 
+    /** 펼친 레코드 기대값 파일 이름 (작업 A11). 펼치기 엔진(D5)이 대조한다. */
+    static final String EXPANDED = "expanded.json";
+
     @Test
-    @DisplayName("PoC 7개 모듈 전부에 골든 입력과 기대값이 있고 일치한다")
+    @DisplayName("펼치기 골든: 예시값 한 줄이 모듈마다 정한 수의 레코드로 펼쳐지고, 머리만 원문·장비 고유 필드를 가진다")
+    void expandedGoldenShape() {
+        Map<String, Integer> expectedCounts = Map.of(
+                "bridgePort", 30, "physicalPort", 2, "stat_interface", 8, "stat_allow_deny_traffic", 2,
+                "Aips_Interface", 5, "Aips_Securityzone", 4);
+        Map<String, Integer> actual = new java.util.TreeMap<>();
+        for (String moduleKey : registry.pocModules()) {
+            if (registry.resolvedModule(moduleKey).mapping().expand() == null) {
+                continue;
+            }
+            String line = samples.buildLine(moduleKey);
+            var json = mapper.expand(parser.parse(line.getBytes(StandardCharsets.UTF_8),
+                    registry.resolvedModule(moduleKey).parser()));
+            var records = json.path("records");
+            actual.put(moduleKey, records.size());
+            for (int k = 0; k < records.size(); k++) {
+                var record = records.get(k);
+                assertEquals(k, record.path("journal_header").path("expand_index").asInt(), moduleKey);
+                assertEquals(records.size(), record.path("journal_header").path("expand_count").asInt(), moduleKey);
+                assertEquals(k == 0, record.path("has_raw").asBoolean(), moduleKey + " 원문은 머리만");
+                boolean device = false;
+                for (var field : record.path("fields")) {
+                    device |= field.path("layer").asText().startsWith("device");
+                }
+                assertEquals(k == 0, device, moduleKey + "[" + k + "] 장비 고유 필드는 머리만");
+                assertTrue(hasField(record, "summary"), moduleKey + "[" + k + "] summary(E8)");
+                assertTrue(hasField(record, "bytes") && hasField(record, "pkts"), moduleKey + "[" + k + "] 값");
+            }
+        }
+        assertEquals(new java.util.TreeMap<>(expectedCounts), actual);
+    }
+
+    private static boolean hasField(com.fasterxml.jackson.databind.JsonNode record, String name) {
+        for (var field : record.path("fields")) {
+            if (field.path("name").asText().equals(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    @Test
+    @DisplayName("PoC 17개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json도)")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
-        assertEquals(7, registry.pocModules().size(), "PoC 모듈 수가 7개에서 바뀌었다(A8에서 TG 3개를 지웠다)");
+        assertEquals(17, registry.pocModules().size(),
+                "PoC 모듈 수가 17개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개를 더했다)");
 
         for (String moduleKey : registry.pocModules()) {
             Path moduleDir = TestSchema.schemaDir().resolve("golden").resolve(moduleKey);
             Path inputFile = moduleDir.resolve("input.txt");
             Path expectedFile = moduleDir.resolve("expected.json");
+            Path expandedFile = moduleDir.resolve(EXPANDED);
 
             String line = samples.buildLine(moduleKey);
             ReferenceParser.Outcome outcome = parser.parse(line.getBytes(StandardCharsets.UTF_8),
@@ -54,11 +102,25 @@ class GoldenTest {
             assertEquals(moduleKey, outcome.module().moduleKey(),
                     "모듈 칸으로 고른 모듈이 다르다: " + moduleKey);
             String expectedJson = Content.toJsonText(mapper.map(outcome));
+            boolean expands = registry.resolvedModule(moduleKey).mapping().expand() != null;
+            String expandedJson = expands ? Content.toJsonText(mapper.expand(outcome)) : null;
 
             if (write) {
                 Content.writeText(inputFile, line + "\n");
                 Content.writeText(expectedFile, expectedJson);
+                if (expands) {
+                    Content.writeText(expandedFile, expandedJson);
+                }
                 continue;
+            }
+            if (!expands) {
+                if (Files.exists(expandedFile)) {
+                    failures.add(moduleKey + ": 펼치기가 없는 모듈에 " + EXPANDED + "가 있다");
+                }
+            } else if (!Files.exists(expandedFile)) {
+                failures.add(moduleKey + ": 펼치기 골든이 없다 (" + expandedFile + ")");
+            } else if (!read(expandedFile).equals(expandedJson)) {
+                failures.add(moduleKey + ": 펼치기 기대값이 다르다 (" + expandedFile + ")");
             }
             assertTrue(Files.exists(inputFile), "골든 입력이 없다: " + inputFile);
             assertTrue(Files.exists(expectedFile), "골든 기대값이 없다: " + expectedFile);

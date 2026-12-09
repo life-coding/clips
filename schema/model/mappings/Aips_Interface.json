@@ -1,0 +1,28 @@
+{
+  "$comment": "AIPS interface 로그(LEEF 2.0) → metrics. 줄마다 프로토콜 하나(proto 라벨)의 결과별 양을 보낸다. 결과 5레코드로 펼친다(M-IPS8). block은 outcome drop이다. *_pps·*_bps는 비율이라, rx_drop·oversub·wq_drop은 패킷만 있거나 바이트와 짝이 맞지 않아 펼치지 않는다.",
+  "module": "Aips_Interface",
+  "module_label": "인터페이스 통계(Aips_Interface)",
+  "parser": "aips-leef2-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" },
+    { "target": "proto", "transform": "dict", "from": "proto", "table": "proto_labels", "on_unknown": "keep_raw" }
+  ],
+  "category_fields": [
+    { "target": "interface_name", "transform": "copy", "from": "interface" },
+    { "target": "summary", "transform": "dict", "from": "eventid", "table": "summary_none", "on_unknown": "keep_raw" }
+  ],
+  "expand": {
+    "$comment": "결과 5줄. 프로토콜은 줄마다 하나라 차원이 아니라 바탕 필드(proto)다",
+    "dimensions": ["outcome"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "outcome": "rx" }, "from": { "bytes": "rx_bytes", "pkts": "rx_pkts" } },
+      { "set": { "outcome": "detect" }, "from": { "bytes": "detect_bytes", "pkts": "detect_pkts" } },
+      { "set": { "outcome": "drop" }, "from": { "bytes": "block_bytes", "pkts": "block_pkts" } },
+      { "set": { "outcome": "allow" }, "from": { "bytes": "allow_bytes", "pkts": "allow_pkts" } },
+      { "set": { "outcome": "tx" }, "from": { "bytes": "tx_bytes", "pkts": "tx_pkts" } }
+    ]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "$comment": "DPX 3501 NMS 성능 로그 → metrics. 장비가 계산한 구간 평균·최고치를 copy한다. 평균은 cpu_usage 등에, 최고치는 *_max에 담는다(S7).",
+  "module": "NMS_Performance_Data",
+  "module_label": "NMS 성능(NMS_Performance_Data)",
+  "parser": "dpx-csv-v3",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" }
+  ],
+  "category_fields": [
+    { "target": "cpu_usage", "transform": "copy", "from": "cpu_avg" },
+    { "target": "memory_usage", "transform": "copy", "from": "mem_avg" },
+    { "target": "disk_usage", "transform": "copy", "from": "hdd_avg" },
+    { "target": "summary", "transform": "dict", "from": "module_id", "table": "summary_none", "on_unknown": "keep_raw" },
+    { "target": "cpu_usage_max", "transform": "copy", "from": "cpu_max" },
+    { "target": "memory_usage_max", "transform": "copy", "from": "mem_max" },
+    { "target": "disk_usage_max", "transform": "copy", "from": "hdd_max" }
+  ]
+}
