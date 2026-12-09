@@ -831,3 +831,9 @@ E8은 펼치기가 없는 metrics 모듈에도 건다(expand.md §3.4 "metrics �
 - 펼치기 칸을 칸 표의 매핑된 칸으로 합쳤다(위 "칸 표"), 펼치기 모듈의 `expected.json`을 지웠다.
 - bool `const`(합계 칸 없는 metrics 모듈 8개 `summary`), `summary_none` 삭제.
 - `direction.json` `aips_pkt_dir`의 `Inbound`·`Outbound` 키를 `INBOUND`·`OUTBOUND`로 고쳤다(A12 버그 — 낱말 방향이 늘 `raw.pkt_dir`로 떨어졌다).
+
+### A14b에서 바뀐 것 (`schema_version` 6 → 7)
+
+- threat 카테고리 필드 `threat_rate`(int64, field_id 2010, `unmapped.attack_rate`) — dpxIps `attack_rate`를 매핑한다. 장비 칸 `attack_rate`(질의 이름 `attack_rate`)는 없어졌다.
+  공격 시작·종료 로그(3170·3171)에는 속도 칸이 없어 ddos `rate`는 여전히 채우는 모듈이 없다. 공격 하나의 최고치는 같은 `threat_attack_id`의 `max(threat_rate)`다(공격 행 `attack_peak_rate`는 spec 후속).
+- dpxIps `threshold_packets`·`threshold_bytes`는 장비 칸 그대로 — 원천 설명에 기준 기간이 없어 ddos `threshold_*`와 같은 뜻인지 정할 수 없다.

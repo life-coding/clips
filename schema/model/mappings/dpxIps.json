@@ -1,5 +1,5 @@
 {
-  "$comment": "DPX 3020 IPS·DDoS 탐지 로그 → 공통 모델. 카테고리는 threat다(A1 작업 문서의 카테고리 표). 카테고리 필드는 그 카테고리 안에서만 쓰므로 존·공격 ID는 ddos.zone·attack_id가 아니라 threat_zone·threat_attack_id로 옮긴다(A12). attack_rate·threshold_*는 threat에 맞는 필드가 없어 장비 고유 필드로 남는다. zone_name 예시값(Signature-based_Protection_Allow_ddos)은 존 이름보다 규칙 이름처럼 보인다 — 어플라이언스 확인.",
+  "$comment": "DPX 3020 IPS·DDoS 탐지 로그 → 공통 모델. 카테고리는 threat다(A1 작업 문서의 카테고리 표). 카테고리 필드는 그 카테고리 안에서만 쓰므로 존·공격 ID는 ddos.zone·attack_id가 아니라 threat_zone·threat_attack_id로 옮긴다(A12). attack_rate는 threat_rate로 옮긴다(A14b — 공격 속도가 있는 유일한 로그다). threshold_packets·threshold_bytes는 장비 고유 필드로 남는다 — 원천 설명('탐지 기준 packet/bytes')에 기준 기간(초당인지 구간 합인지)이 없어 ddos.threshold_*와 같은 뜻인지 정할 수 없다. zone_name 예시값(Signature-based_Protection_Allow_ddos)은 존 이름보다 규칙 이름처럼 보인다 — 어플라이언스 확인.",
   "module": "dpxIps",
   "module_label": "IPS 로그(dpxIps)",
   "parser": "dpx-csv-v3",
@@ -24,6 +24,7 @@
     { "target": "direction", "transform": "dict", "from": "direction", "table": "dpx_direction", "on_unknown": "keep_raw" },
     { "target": "url", "transform": "copy", "from": "path" },
     { "target": "threat_zone", "transform": "copy", "from": "zone_name" },
-    { "target": "threat_attack_id", "transform": "copy", "from": "attack_id" }
+    { "target": "threat_attack_id", "transform": "copy", "from": "attack_id" },
+    { "target": "threat_rate", "transform": "copy", "from": "attack_rate" }
   ]
 }

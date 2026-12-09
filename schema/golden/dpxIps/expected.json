@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 4,
     "module_id": 3020,
-    "schema_version": 6,
+    "schema_version": 7,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -194,6 +194,13 @@
       "value": "Signature-based_Protection_Allow_ddos"
     },
     {
+      "field_id": 2010,
+      "name": "threat_rate",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 0
+    },
+    {
       "field_id": 103000,
       "name": "version",
       "layer": "device",
@@ -297,13 +304,6 @@
       "layer": "device",
       "type": "string",
       "value": "0"
-    },
-    {
-      "field_id": 103030,
-      "name": "attack_rate",
-      "layer": "device",
-      "type": "int64",
-      "value": 0
     },
     {
       "field_id": 103034,

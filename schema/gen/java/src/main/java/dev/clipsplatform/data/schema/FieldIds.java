@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class FieldIds {
 
     /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
-    public static final int SCHEMA_VERSION = 6;
+    public static final int SCHEMA_VERSION = 7;
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
@@ -111,6 +111,7 @@ public final class FieldIds {
     public static final int THREAT_URL = 2007; // string
     public static final int THREAT_THREAT_ZONE = 2008; // string
     public static final int THREAT_THREAT_ATTACK_ID = 2009; // string
+    public static final int THREAT_THREAT_RATE = 2010; // int64
 
     // 카테고리 필드 (2계층): ddos
     public static final int DDOS_ATTACK_ID = 3000; // string
@@ -244,6 +245,7 @@ public final class FieldIds {
             new FieldMeta(2007, "url", FieldType.STRING, "ci", "category", "threat", "evidences.http_request.url.path", false, ""),
             new FieldMeta(2008, "threat_zone", FieldType.STRING, "ci", "category", "threat", "unmapped.zone_name", false, ""),
             new FieldMeta(2009, "threat_attack_id", FieldType.STRING, "cs", "category", "threat", "unmapped.attack_id", false, ""),
+            new FieldMeta(2010, "threat_rate", FieldType.INT64, "n/a", "category", "threat", "unmapped.attack_rate", false, ""),
             new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false, ""),
             new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "unmapped.attack_phase", false, ""),
             new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false, ""),
@@ -341,6 +343,7 @@ public final class FieldIds {
             Map.entry("url", 2007),
             Map.entry("threat_zone", 2008),
             Map.entry("threat_attack_id", 2009),
+            Map.entry("threat_rate", 2010),
             Map.entry("attack_id", 3000),
             Map.entry("attack_phase", 3001),
             Map.entry("zone", 3002),

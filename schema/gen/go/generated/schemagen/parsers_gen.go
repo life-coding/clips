@@ -463,7 +463,7 @@ var ModuleColumns = map[ModuleID][]Column{
 		{Name: "slice_seconds", FieldID: 103027, RawFieldID: 103081, Type: TypeInt64, Mapped: false, TimeFormat: "", QueryName: "slice_seconds", Collation: "n/a", Normalize: ""},
 		{Name: "threshold_packets", FieldID: 103028, RawFieldID: 103082, Type: TypeInt64, Mapped: false, TimeFormat: "", QueryName: "threshold_packets", Collation: "n/a", Normalize: ""},
 		{Name: "threshold_bytes", FieldID: 103029, RawFieldID: 103083, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "dev.threshold_bytes", Collation: "ci", Normalize: ""},
-		{Name: "attack_rate", FieldID: 103030, RawFieldID: 103084, Type: TypeInt64, Mapped: false, TimeFormat: "", QueryName: "attack_rate", Collation: "n/a", Normalize: ""},
+		{Name: "attack_rate", FieldID: 103030, RawFieldID: 103084, Type: TypeInt64, Mapped: true, TimeFormat: "", QueryName: "attack_rate", Collation: "n/a", Normalize: ""},
 		{Name: "zone_name", FieldID: 103031, RawFieldID: 103085, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "zone_name", Collation: "ci", Normalize: ""},
 		{Name: "attack_id", FieldID: 103032, RawFieldID: 103086, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "dev.attack_id", Collation: "ci", Normalize: ""},
 		{Name: "direction", FieldID: 103033, RawFieldID: 103087, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "dev.direction", Collation: "ci", Normalize: ""},

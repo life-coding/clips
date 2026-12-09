@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 6,
+  "schema_version": 7,
   "names": [
     {
       "name": "action",
@@ -293,18 +293,6 @@
       ],
       "description": "공격 진행 단계",
       "collation": "ci"
-    },
-    {
-      "name": "attack_rate",
-      "kind": "device",
-      "types": [
-        "int64"
-      ],
-      "modules": [
-        "dpxIps"
-      ],
-      "description": "공격 트래픽 — 탐지 시점 공격 트래픽",
-      "collation": "n/a"
     },
     {
       "name": "attack_try_cnt",
@@ -5726,6 +5714,18 @@
       ],
       "description": "장비가 분류한 위협 카테고리 이름",
       "collation": "ci"
+    },
+    {
+      "name": "threat_rate",
+      "kind": "category",
+      "types": [
+        "int64"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "description": "탐지 시점의 공격 트래픽 양 (dpxIps attack_rate). 뜻·단위는 ddos.rate와 같고 단위는 장비 정의를 따른다(원천에 적혀 있지 않다). 이름 공간이 하나라 threat용 이름을 따로 둔다 (A14b, threat_zone과 같은 방식). 공격 하나의 최고치는 같은 threat_attack_id의 max다",
+      "collation": "n/a"
     },
     {
       "name": "threat_zone",

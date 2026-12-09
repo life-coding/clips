@@ -1,7 +1,7 @@
 {
   "$comment": "스키마 레지스트리 v0의 최상위 메타데이터. 콘텐츠(타입 표준화·공통 모델·파서 정의·매핑·사전·field_id 대장)가 바뀌면 schema_version을 1 올린다 (ADR-0009 §4). 이 값이 Journal 레코드의 schema_version에 들어간다. ocsf_version은 고정한 OCSF 버전이다(ADR-0011 §2) — schema/ocsf/<버전>/snapshot.json을 생성기가 읽어 모든 ocsf_path를 검사한다. 사용자 등록 매핑의 버전도 이 schema_version과 합친 하나의 전역 리비전으로 센다(ADR-0011 미결정 6의 결정).",
   "contract": "v0",
-  "schema_version": 6,
+  "schema_version": 7,
   "ocsf_version": "1.10.0",
   "poc_modules": [
     "traffic_allow",

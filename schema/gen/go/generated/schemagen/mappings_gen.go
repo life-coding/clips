@@ -185,6 +185,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 2007, TargetName: "url", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{45}, RawFieldIDs: []FieldID{103099}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 2008, TargetName: "threat_zone", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{31}, RawFieldIDs: []FieldID{103085}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 2009, TargetName: "threat_attack_id", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{32}, RawFieldIDs: []FieldID{103086}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 2010, TargetName: "threat_rate", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{30}, RawFieldIDs: []FieldID{103084}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleAttackStart: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{6, 7}, RawFieldIDs: []FieldID{104020, 104021}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatYYYYMMDDHHMMSS, TZ: "UTC"},
