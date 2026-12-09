@@ -120,6 +120,14 @@ public record FieldDefinition(
         return allNumeric || allTimestamp;
     }
 
+    /**
+     * 목록 타입이 하나라도 있는가 (spec/ir/README.md §4 4.15). 다중 타입 칸에 목록이 섞였으면 목록으로 본다 — 차원·정렬로
+     * 쓰면 그 타입의 행에서 뜻이 갈리기 때문이다.
+     */
+    public boolean list() {
+        return types.stream().anyMatch(FieldType::list);
+    }
+
     /** {@code avg}를 쓸 수 있는가 (3.20). 모든 타입이 수여야 한다 — 수가 아닌 값을 조용히 빼면 평균이 달라진다. */
     public boolean averageable() {
         return types.stream().allMatch(FieldType::numeric);

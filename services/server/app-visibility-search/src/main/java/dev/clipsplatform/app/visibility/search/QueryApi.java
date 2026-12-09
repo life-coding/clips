@@ -40,6 +40,7 @@ import java.util.Optional;
  *   <li>{@code GET /api/v1/logs/device-types} — 범위 안에 로그가 있는 장비 유형 (H8)</li>
  *   <li>{@code GET /api/v1/content/boards}, {@code GET /api/v1/content/boards/{boardId}} — 보안 콘텐츠 화면
  *       (H14, spec/openapi/content.yaml)</li>
+ *   <li>{@code GET /api/v1/content/entities} — 개체 사전(H16, spec/openapi/content.yaml)</li>
  * </ul>
  *
  * <p><b>테넌트는 {@link RequestIdentity}에서만 온다.</b> 질의(IR)에는 테넌트를 담을 수 없고
@@ -271,6 +272,8 @@ public final class QueryApi {
                 return Optional.of(catalog.list(request, requestId));
             case ContentEndpoints.BOARDS_PATH:
                 return Optional.of(content.list(request, caller));
+            case ContentEndpoints.ENTITIES_PATH:
+                return Optional.of(content.entities(request, caller));
             default:
                 break;
         }

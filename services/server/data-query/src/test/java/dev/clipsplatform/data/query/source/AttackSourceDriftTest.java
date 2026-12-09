@@ -10,6 +10,7 @@ import dev.clipsplatform.data.query.ir.SortKey;
 import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonBool;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
 import java.util.ArrayList;
@@ -32,18 +33,20 @@ class AttackSourceDriftTest {
     }
 
     @Test
-    @DisplayName("필드 이름·순서·타입·collation이 sources.json attacks.fields와 같다")
+    @DisplayName("필드 이름·순서·타입·collation·filter_only(IR 4.15 — 목록 타입이면 필터에만)가 sources.json attacks.fields와 같다")
     void fields() {
         List<String> expected = new ArrayList<>();
         for (Json item : ((JsonArray) SpecFiles.at(SOURCES, "/sources/attacks/fields")).items()) {
             JsonObject field = (JsonObject) item;
             String collation = field.find("collation").map(v -> ((JsonString) v).value()).orElse("n/a");
-            expected.add(text(field, "name") + ":" + text(field, "type") + ":" + collation);
+            boolean filterOnly = field.find("filter_only").map(v -> ((JsonBool) v).value()).orElse(false);
+            expected.add(text(field, "name") + ":" + text(field, "type") + ":" + collation + ":" + filterOnly);
         }
         List<String> actual = new ArrayList<>();
         for (String name : AttackSource.fieldNames()) {
             FieldDefinition definition = AttackSource.REGISTRY.find(name).orElseThrow();
-            actual.add(name + ":" + definition.type().wireName() + ":" + definition.collation().wireName());
+            actual.add(name + ":" + definition.type().wireName() + ":" + definition.collation().wireName() + ":"
+                    + definition.list());
         }
         assertEquals(expected, actual);
     }

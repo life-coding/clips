@@ -424,14 +424,32 @@ public final class QueryValidator {
      */
     private void requireFieldUse(String name, FieldUse use, Capabilities capabilities, String pointer)
             throws IrException {
-        if (source != Source.RECORDS) {
-            // §5.10: unsupportedFieldUses의 키는 records 원천의 필드만 가리킨다. 원천을 알린 엔진은 그 원천의 모든 쓰임을 한다.
-            return;
+        // §5.10: unsupportedFieldUses의 키는 records 원천의 필드만 가리킨다. 원천을 알린 엔진은 그 원천의 모든 쓰임을 한다.
+        if (source == Source.RECORDS) {
+            String canonical = fields.find(name).map(FieldDefinition::name).orElse(name);
+            if (!capabilities.supportsFieldUse(name, use) || !capabilities.supportsFieldUse(canonical, use)) {
+                throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer,
+                        "이 엔진은 필드 " + name + "을(를) " + use.irName() + "(으)로 쓰는 것을 지원하지 않는다");
+            }
         }
-        String canonical = fields.find(name).map(FieldDefinition::name).orElse(name);
-        if (!capabilities.supportsFieldUse(name, use) || !capabilities.supportsFieldUse(canonical, use)) {
-            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer,
-                    "이 엔진은 필드 " + name + "을(를) " + use.irName() + "(으)로 쓰는 것을 지원하지 않는다");
+        // 4.15는 엔진이 미리 알린 제약 다음에 본다. 목록 칸을 unsupportedFieldUses에 이미 적은 엔진(ClickHouse·Lucene — S3)은
+        // 지금처럼 unsupported-capability로, 적지 않은 엔진(기준 구현 등)은 field-type-mismatch로 — 어느 쪽이든 실행 전에 거절된다.
+        // 순서를 4.15 먼저로 바꾸면 store-lucene FieldUseCapabilityTest의 기대(목록 칸 = unsupported-capability)를 함께 고쳐야 한다(H16 남은 문제).
+        requireNotList(name, use, pointer);
+    }
+
+    /**
+     * spec/ir/README.md §4 4.15: 목록 필드({@code string[]}·{@code int64[]})는 차원·검색 정렬 키·지표 필드로 쓸 수 없다. 필터와
+     * 검색 {@code fields}에는 쓴다. 엔진 능력이 아니라 IR 규칙이라 원천·엔진과 무관하게 <b>이 한 곳</b>에서 거절한다 — 정렬·차원·지표의
+     * 모든 쓰임이 {@link #requireFieldUse}를 지나므로 여기서 부른다. 별칭은 가리키는 필드의 정의로 본다({@code find}가 푼다).
+     * 원천 attacks의 목록 칸은 spec/ir/sources.json {@code filter_only}이고 {@link AttackSource}가 같은 타입으로 옮겨 두었다.
+     */
+    private void requireNotList(String name, FieldUse use, String pointer) throws IrException {
+        Optional<FieldDefinition> field = fields.find(name);
+        if (field.isPresent() && field.get().list()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "목록 필드 " + name + "(" + field.get().typeLabel() + ")는 필터와 검색 fields에만 쓴다 — "
+                            + use.irName() + "(으)로 쓸 수 없다");
         }
     }
 

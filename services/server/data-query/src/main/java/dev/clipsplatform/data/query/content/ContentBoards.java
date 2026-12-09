@@ -2,7 +2,9 @@ package dev.clipsplatform.data.query.content;
 
 // 콘텐츠 화면 펼치기 (작업 H14). 계약: spec/openapi/content.yaml(BoardListResponse·Board·Widget),
 // 규칙: spec/content/README.md §4.1(펼치기)·§4.2(조립 순서)·§4.5(사용 가능 여부)·§4.7(새로고침),
-// S8 §4.10(인자 적용 필드 param_fields)·§4.11(원천 from → IR source), S10 §4.12(derive where 상수)·§4.14(routes).
+// S8 §4.10(인자 적용 필드 param_fields)·§4.11(원천 from → IR source), S10 §4.12(derive where 상수)·§4.14(routes),
+// S11-IA(H16) §4.16(보기 views·badge·global)·§4.17(group)·§4.18(interaction — WidgetInteractions)·§4.19(개체 사전 —
+// EntityDictionary)·§4.20(알약 필드 filter_fields).
 //
 // 왜 data 계층인가(ADR-0001): 콘텐츠 해석은 검색 프리셋·사전(catalog)과 같은 "스키마 콘텐츠를 질의 계약(IR)으로 바꾸는"
 // 데이터 플랫폼 일이다. 결과는 IR 틀이고 실행은 기존 실행 API가 한다(SC-D6). HTTP 모양(파라미터·ETag)만 app 계층
@@ -11,9 +13,21 @@ package dev.clipsplatform.data.query.content;
 // 장비 중립(ADR-0009): 이 클래스에는 장비 유형·카테고리·모듈 이름이 없다. 이름 → 코드는 표시용 사전(device_type,
 // module_id)으로만 푼다.
 
+import static dev.clipsplatform.data.query.content.ContentJson.array;
+import static dev.clipsplatform.data.query.content.ContentJson.collectFilterFields;
+import static dev.clipsplatform.data.query.content.ContentJson.number;
+import static dev.clipsplatform.data.query.content.ContentJson.object;
+import static dev.clipsplatform.data.query.content.ContentJson.optionalNumber;
+import static dev.clipsplatform.data.query.content.ContentJson.optionalText;
+import static dev.clipsplatform.data.query.content.ContentJson.requireAtMost;
+import static dev.clipsplatform.data.query.content.ContentJson.text;
+import static dev.clipsplatform.data.query.content.ContentJson.texts;
+import static dev.clipsplatform.data.query.content.ContentJson.with;
+
 import dev.clipsplatform.data.query.Capabilities;
 import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
 import dev.clipsplatform.data.query.catalog.DisplayDictionary;
+import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.Source;
@@ -35,6 +49,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.function.Function;
 
 /**
  * 콘텐츠 화면 목록과 화면 하나를 펼친다. 만든 뒤에는 불변이고, 요청마다 읽는 구성요소({@link FieldRegistry},
@@ -65,6 +80,27 @@ public final class ContentBoards {
     private static final String REQUIRES_METRIC = "ir.metric.";
     private static final String REQUIRES_STORE_CATEGORY = "store.category.";
 
+    /** content.yaml {@code Presentation}(S11-IA). 없으면 {@code page}. */
+    static final String PAGE = "page";
+    static final String TABS = "tabs";
+    static final String SELECTOR = "selector";
+    static final String DRAWER = "drawer";
+    private static final List<String> PRESENTATIONS = List.of(PAGE, TABS, SELECTOR, DRAWER);
+
+    /** board.schema.json {@code View.group}·widget.schema.json {@code group}(README §4.16·§4.17). */
+    private static final String GROUP_INTEGRATED = "integrated";
+    private static final String GROUP_DEVICE_TYPE = "device_type";
+    private static final String GROUP_ANY = "any";
+
+    /** content.yaml 응답 상한: {@code Board.views}·{@code widgets}·{@code filter_fields}, {@code Layout.items}. */
+    private static final int MAX_VIEWS = 16;
+    private static final int MAX_WIDGETS = 128;
+    private static final int MAX_FILTER_FIELDS = 64;
+    private static final int MAX_LAYOUT_ITEMS = 32;
+
+    /** board.schema.json {@code ViewBadge.refresh_s} 기본값(SC2-N5 — 머리 숫자는 30초마다). */
+    private static final long BADGE_REFRESH_DEFAULT = 30;
+
     /** IR 버전. 콘텐츠 팩 버전과 따로 움직인다(spec/content/README.md §8). */
     private static final String IR_VERSION = "v0";
 
@@ -80,6 +116,7 @@ public final class ContentBoards {
     private final Capabilities capabilities;
     private final Optional<Set<String>> storedCategories;
     private final RegisteredDeviceTypes registered;
+    private final EntityDictionary entities;
 
     /**
      * @param pack 콘텐츠 팩 묶음
@@ -88,7 +125,8 @@ public final class ContentBoards {
      * @param capabilities 화면이 위젯 질의를 보낼 기본 엔진의 capability. IR 지표 지원을 판단한다
      * @param storedCategories 기본 엔진이 원본을 저장하는 카테고리. 모르면 빈 값 — {@code store.category.*}를 막지 않는다
      * @param registered 테넌트의 등록 장비 유형
-     * @throws IllegalStateException 콘텐츠가 사전·상수와 어긋난다(없는 장비 유형·모듈·상수·위젯)
+     * @throws IllegalStateException 콘텐츠가 사전·상수와 어긋난다(없는 장비 유형·모듈·상수·위젯·개체 종류), 펼친 응답이
+     *     content.yaml 상한(보기 16, 위젯 128, 알약 필드 64, 배치 32)을 넘는다
      */
     public ContentBoards(ContentPack pack, DisplayDictionaries dictionaries, FieldRegistry fields,
             Capabilities capabilities, Optional<Set<String>> storedCategories, RegisteredDeviceTypes registered) {
@@ -97,7 +135,8 @@ public final class ContentBoards {
         this.capabilities = capabilities;
         this.storedCategories = storedCategories.map(Set::copyOf);
         this.registered = registered;
-        Expander expander = new Expander(pack, dictionaries, fields);
+        this.entities = EntityDictionary.of(pack.entities(), pack.boards());
+        Expander expander = new Expander(pack, dictionaries, fields, entities);
         List<Board> built = new ArrayList<>();
         for (JsonObject board : pack.boards().values()) {
             built.add(expander.board(board));
@@ -149,20 +188,37 @@ public final class ContentBoards {
         if (board == null) {
             return Optional.empty();
         }
+        Optional<Set<Long>> codes = registered.codes(tenantId);
         JsonObject.Builder out = JsonObject.builder().put("pack_version", packVersion).put("id", board.id())
                 .put("spec_ref", nullable(board.specRef()));
-        summaryAfterId(out, board, registered.codes(tenantId));
+        summaryAfterId(out, board, codes);
         out.put("device_selector", board.deviceSelector())
                 .put("time", board.time())
                 .put("refresh_s", board.refreshSeconds())
                 .put("params", board.params())
                 .put("layout", board.layout());
+        if (!board.views().isEmpty()) {
+            boolean boardEnabled = enabled(board, codes);
+            List<Json> views = new ArrayList<>();
+            for (View view : board.views()) {
+                views.add(view(view, boardEnabled, codes));
+            }
+            out.put("views", JsonArray.of(views));
+        }
+        out.put("filter_fields", board.filterFields());
         JsonObject.Builder widgets = JsonObject.builder();
         for (Widget widget : board.widgets()) {
             widgets.put(widget.id(), widget(widget));
         }
         out.put("widgets", widgets.build());
         return Optional.of(out.build());
+    }
+
+    /**
+     * {@code GET /api/v1/content/entities}의 본문({@code EntityListResponse}, README §4.19). 테넌트와 무관하다.
+     */
+    public JsonObject entities() {
+        return JsonObject.builder().put("pack_version", packVersion).put("items", entities.toJson()).build();
     }
 
     // ------------------------------------------------------------------ 요청마다
@@ -173,17 +229,22 @@ public final class ContentBoards {
     }
 
     private void summaryAfterId(JsonObject.Builder out, Board board, Optional<Set<Long>> codes) {
+        out.put("presentation", board.presentation());
         out.put("title", board.title()).put("description", nullable(board.description()));
         out.put("menu", board.menu().map(menu -> (Json) JsonObject.builder().put("section", menu.section())
                 .put("order", menu.order()).put("label", menu.label()).build()).orElse(JsonNull.INSTANCE));
+        out.put("device_types", deviceTypes(board.deviceTypes()));
+        boolean enabled = enabled(board, codes);
+        out.put("enabled", enabled).put("disabled_reason", enabled ? JsonNull.INSTANCE : Json.of(NO_REGISTERED_DEVICE));
+    }
+
+    private static JsonArray deviceTypes(List<DeviceTypeRef> refs) {
         List<Json> types = new ArrayList<>();
-        for (DeviceTypeRef type : board.deviceTypes()) {
+        for (DeviceTypeRef type : refs) {
             types.add(JsonObject.builder().put("code", type.code()).put("name", type.name())
                     .put("display_name", type.displayName()).build());
         }
-        out.put("device_types", JsonArray.of(types));
-        boolean enabled = enabled(board, codes);
-        out.put("enabled", enabled).put("disabled_reason", enabled ? JsonNull.INSTANCE : Json.of(NO_REGISTERED_DEVICE));
+        return JsonArray.of(types);
     }
 
     /**
@@ -191,10 +252,14 @@ public final class ContentBoards {
      * 화면(Dashboard)과 대장을 모르는 server는 늘 enabled다.
      */
     private static boolean enabled(Board board, Optional<Set<Long>> codes) {
-        if (board.deviceTypes().isEmpty() || codes.isEmpty()) {
+        return anyRegistered(board.deviceTypes(), codes);
+    }
+
+    private static boolean anyRegistered(List<DeviceTypeRef> types, Optional<Set<Long>> codes) {
+        if (types.isEmpty() || codes.isEmpty()) {
             return true;
         }
-        for (DeviceTypeRef type : board.deviceTypes()) {
+        for (DeviceTypeRef type : types) {
             if (codes.get().contains(type.code())) {
                 return true;
             }
@@ -202,11 +267,26 @@ public final class ContentBoards {
         return false;
     }
 
+    /**
+     * content.yaml {@code BoardView}. SC2-D16: 장비 유형 보기는 그 유형 목록 중 하나라도 등록 장비가 있으면 보이고, 통합 보기는
+     * 화면의 {@code enabled}를 따른다. 숨은 보기도 준다 — 화면이 "＋ 다른 장비 유형" 목록을 그린다.
+     */
+    private static JsonObject view(View view, boolean boardEnabled, Optional<Set<Long>> codes) {
+        boolean enabled = view.group().equals(GROUP_INTEGRATED) ? boardEnabled
+                : anyRegistered(view.deviceTypes(), codes);
+        return JsonObject.builder().put("id", view.id()).put("label", view.label()).put("group", view.group())
+                .put("device_types", deviceTypes(view.deviceTypes())).put("order", view.order())
+                .put("enabled", enabled).put("disabled_reason", enabled ? JsonNull.INSTANCE : Json.of(NO_REGISTERED_DEVICE))
+                .put("refresh_s", view.refreshSeconds()).put("badge", view.badge()).put("layout", view.layout())
+                .build();
+    }
+
     private JsonObject widget(Widget widget) {
         return JsonObject.builder().put("id", widget.id()).put("spec_ref", nullable(widget.specRef()))
                 .put("title", widget.title()).put("question", widget.question()).put("basis", nullable(widget.basis()))
                 .put("availability", availability(widget)).put("source", widget.source()).put("viz", widget.viz())
-                .put("drilldown", widget.drilldown()).build();
+                .put("drilldown", widget.drilldown()).put("group", widget.group())
+                .put("interaction", widget.interaction()).build();
     }
 
     /** spec/content/README.md §4.5. 순서: IR 지표 → requires → 필드. 같은 이유는 한 번만 적는다. */
@@ -282,10 +362,28 @@ public final class ContentBoards {
     private record DeviceTypeRef(long code, String name, String displayName) {
     }
 
-    /** 펼친 화면. JSON 값은 응답에 그대로 쓰는 부분이다. */
+    /**
+     * 펼친 화면. JSON 값은 응답에 그대로 쓰는 부분이다.
+     *
+     * @param layout {@code page}·{@code drawer}는 화면 배치, {@code tabs}·{@code selector}는 첫 보기(통합)의 배치(content.yaml
+     *     하위 호환 — 보기를 모르는 화면이 통합 보기를 그린다)
+     * @param views {@code tabs}·{@code selector}의 보기({@code order} 순). 그 밖은 비었다
+     * @param filterFields content.yaml {@code Board.filter_fields}
+     */
     private record Board(String id, Optional<String> specRef, String title, Optional<String> description,
-            Optional<Menu> menu, List<DeviceTypeRef> deviceTypes, boolean deviceSelector, JsonObject time,
-            long refreshSeconds, JsonArray params, JsonObject layout, List<Widget> widgets) {
+            String presentation, Optional<Menu> menu, List<DeviceTypeRef> deviceTypes, boolean deviceSelector,
+            JsonObject time, long refreshSeconds, JsonArray params, JsonObject layout, List<View> views,
+            JsonArray filterFields, List<Widget> widgets) {
+    }
+
+    /**
+     * 펼친 보기(README §4.16). {@code enabled}는 요청마다 테넌트 대장으로 계산한다.
+     *
+     * @param refreshSeconds 보기 값 → 화면 값
+     * @param badge content.yaml {@code ViewBadge} 또는 {@code null}
+     */
+    private record View(String id, String label, String group, List<DeviceTypeRef> deviceTypes, long order,
+            long refreshSeconds, Json badge, JsonObject layout) {
     }
 
     /**
@@ -293,10 +391,23 @@ public final class ContentBoards {
      *
      * @param metricOps 질의가 쓰는 IR 지표 연산(선 이름)
      * @param fields 질의가 쓰는 필드 이름(조건·집계·정렬·투영)
+     * @param group 갈래(§4.17). 콘텐츠에 없으면 {@code scope.device_type}으로 유도한 값
+     * @param interaction content.yaml {@code WidgetInteraction}
+     * @param pillFields 이 위젯 동작이 알약으로 만들 수 있는 필드(§4.20)
+     * @param vizKind 그리는 법({@code badge}는 {@code stat}만, V16)
      */
     private record Widget(String id, Optional<String> specRef, String title, String question, Optional<String> basis,
             JsonObject source, JsonObject viz, Json drilldown, List<String> requires, Set<String> metricOps,
-            Set<String> fields, Optional<String> from, Optional<Scope> scope) {
+            Set<String> fields, Optional<String> from, Optional<Scope> scope, String group, JsonObject interaction,
+            Set<String> pillFields, String vizKind) {
+    }
+
+    /** content.yaml {@code FilterField}. */
+    private record FilterField(String field, String type, Optional<String> entity) {
+    }
+
+    /** 원천 보기 하나(또는 {@code page}·{@code drawer} 화면의 배치 하나). 만들 때만 쓴다. */
+    private record ViewSource(Optional<JsonObject> view, JsonObject layout, Optional<Long> refreshSeconds) {
     }
 
     /**
@@ -317,10 +428,14 @@ public final class ContentBoards {
         private final Map<String, DeviceTypeRef> deviceTypes = new HashMap<>();
         private final Map<String, Long> modules = new HashMap<>();
         private final Map<String, String> moduleCategories = new HashMap<>();
+        private final EntityDictionary entities;
+        private final WidgetInteractions interactions;
 
-        Expander(ContentPack pack, DisplayDictionaries dictionaries, FieldRegistry registry) {
+        Expander(ContentPack pack, DisplayDictionaries dictionaries, FieldRegistry registry, EntityDictionary entities) {
             this.pack = pack;
             this.registry = registry;
+            this.entities = entities;
+            this.interactions = new WidgetInteractions(pack.constants(), entities);
             DisplayDictionary types = dictionaries.find(DEVICE_TYPE)
                     .orElseThrow(() -> new IllegalStateException("표시용 사전에 device_type이 없다"));
             for (Json item : types.entries().items()) {
@@ -380,32 +495,171 @@ public final class ContentBoards {
             boardConditions.addAll(conditions(source, "filter", where));
             long boardRefresh = optionalNumber(source, "refresh_s").orElse(0L);
 
-            JsonObject layoutSource = object(source.find("layout").orElse(null), where + ".layout");
-            List<Json> items = new ArrayList<>();
+            String presentation = optionalText(source, "presentation").orElse(PAGE);
+            if (!PRESENTATIONS.contains(presentation)) {
+                throw new IllegalStateException(where + ": 모르는 presentation " + presentation);
+            }
+            List<ViewSource> sources = viewSources(source, presentation, where);
+
+            // 위젯을 먼저 모두 펼친다 — 화면 filter_fields(모든 보기 위젯의 합집합)가 자리마다 filter_fields의 재료다.
             Map<String, Widget> widgets = new LinkedHashMap<>();
-            for (Json json : array(layoutSource, "items", where + ".layout")) {
+            for (ViewSource view : sources) {
+                for (Json json : array(view.layout(), "items", where + ".layout")) {
+                    String widgetId = text(object(json, where + ".layout.items"), "widget", where + ".layout.items");
+                    widgets.computeIfAbsent(widgetId, ignored -> widget(rawWidget(widgetId, where), boardConditions));
+                }
+                view.view().flatMap(v -> v.find("badge")).filter(JsonObject.class::isInstance).ifPresent(badge -> {
+                    String widgetId = text((JsonObject) badge, "widget", where + ".views.badge");
+                    Widget expanded = widgets.computeIfAbsent(widgetId,
+                            ignored -> widget(rawWidget(widgetId, where), boardConditions));
+                    if (!expanded.vizKind().equals("stat")) {
+                        // V16: 머리 숫자는 값 하나다. 표·추이를 숫자 하나로 줄이는 규칙이 없다.
+                        throw new IllegalStateException(where + ": badge 위젯 " + widgetId + "가 stat이 아니다");
+                    }
+                });
+            }
+            requireAtMost(widgets.size(), MAX_WIDGETS, where + "의 위젯");
+            List<FilterField> filterFields = filterFields(widgets.values(), where);
+
+            List<View> views = new ArrayList<>();
+            JsonObject firstLayout = null;
+            for (ViewSource view : sources) {
+                long viewRefresh = view.refreshSeconds().orElse(boardRefresh);
+                JsonObject layout = layout(view.layout(), viewRefresh, boardParams, widgets, filterFields, where);
+                if (firstLayout == null) {
+                    firstLayout = layout;
+                }
+                if (view.view().isPresent()) {
+                    views.add(view(view.view().get(), viewRefresh, layout, where));
+                }
+            }
+            List<Json> filterFieldJson = new ArrayList<>();
+            for (FilterField field : filterFields) {
+                filterFieldJson.add(JsonObject.builder().put("field", field.field()).put("type", field.type())
+                        .put("entity", field.entity().map(Json::of).orElse(JsonNull.INSTANCE)).build());
+            }
+            return new Board(id, optionalText(source, "spec_ref"), text(source, "title", where),
+                    optionalText(source, "description"), presentation, menu, List.copyOf(types),
+                    source.find("device_selector").filter(JsonBool.class::isInstance)
+                            .map(v -> ((JsonBool) v).value()).orElse(false),
+                    time(source, where), boardRefresh, params(source, where), firstLayout, List.copyOf(views),
+                    JsonArray.of(filterFieldJson), List.copyOf(widgets.values()));
+        }
+
+        /**
+         * 배치 원천들. {@code tabs}·{@code selector}는 보기마다({@code order} 순 — 첫 보기 = 통합 = 기본, README §4.16), 그 밖은 화면
+         * {@code layout} 하나.
+         */
+        private List<ViewSource> viewSources(JsonObject source, String presentation, String where) {
+            if (!presentation.equals(TABS) && !presentation.equals(SELECTOR)) {
+                return List.of(new ViewSource(Optional.empty(), object(source.find("layout").orElse(null),
+                        where + ".layout"), Optional.empty()));
+            }
+            List<JsonObject> views = new ArrayList<>();
+            for (Json json : array(source, "views", where)) {
+                views.add(object(json, where + ".views"));
+            }
+            if (views.isEmpty()) {
+                throw new IllegalStateException(where + ": " + presentation + " 화면에 보기가 없다");
+            }
+            requireAtMost(views.size(), MAX_VIEWS, where + "의 보기");
+            views.sort(Comparator.comparingLong(view -> number(view, "order", where + ".views")));
+            List<ViewSource> out = new ArrayList<>();
+            for (JsonObject view : views) {
+                out.add(new ViewSource(Optional.of(view), object(view.find("layout").orElse(null),
+                        where + ".views.layout"), optionalNumber(view, "refresh_s")));
+            }
+            return out;
+        }
+
+        private JsonObject rawWidget(String widgetId, String where) {
+            JsonObject widget = pack.widgets().get(widgetId);
+            if (widget == null) {
+                throw new IllegalStateException(where + ": 없는 위젯 " + widgetId);
+            }
+            return widget;
+        }
+
+        /** 보기 하나(content.yaml {@code BoardView}에서 {@code enabled}·{@code disabled_reason}을 뺀 것). */
+        private View view(JsonObject view, long refresh, JsonObject layout, String where) {
+            String viewWhere = where + ".views." + text(view, "id", where + ".views");
+            String group = text(view, "group", viewWhere);
+            List<DeviceTypeRef> types = new ArrayList<>();
+            for (String name : texts(view, "device_types", viewWhere)) {
+                DeviceTypeRef type = deviceTypes.get(name);
+                if (type == null) {
+                    throw new IllegalStateException(viewWhere + ": device_type 사전에 없는 장비 유형 " + name);
+                }
+                types.add(type);
+            }
+            if (group.equals(GROUP_DEVICE_TYPE) == types.isEmpty()) {
+                // board.schema.json View: 장비 유형 보기는 device_types가 있고 통합 보기는 없다. 숨김 판단(SC2-D16)이 기대는 모양이다.
+                throw new IllegalStateException(viewWhere + ": group " + group + "와 device_types가 맞지 않다");
+            }
+            Json badge = view.find("badge").filter(JsonObject.class::isInstance).map(json -> {
+                JsonObject b = (JsonObject) json;
+                return (Json) JsonObject.builder().put("widget", text(b, "widget", viewWhere + ".badge"))
+                        .put("tone", text(b, "tone", viewWhere + ".badge"))
+                        .put("range", optionalText(b, "range").map(Json::of).orElse(JsonNull.INSTANCE))
+                        .put("refresh_s", optionalNumber(b, "refresh_s").orElse(BADGE_REFRESH_DEFAULT)).build();
+            }).orElse(JsonNull.INSTANCE);
+            return new View(text(view, "id", viewWhere), text(view, "label", viewWhere), group, List.copyOf(types),
+                    number(view, "order", viewWhere), refresh, badge, layout);
+        }
+
+        /**
+         * 배치 하나를 펼친다. 자리마다: §4.7 새로고침(자리 → 위젯 → 보기 → 화면 → 0), {@code global}(§4.16), {@code filter_fields}
+         * (§4.20 — 화면 알약 필드 중 이 위젯 범위에서 쓸 수 있는 것), {@code param_fields}(§4.10).
+         *
+         * @param defaultRefresh 보기 값 → 화면 값
+         */
+        private JsonObject layout(JsonObject layoutSource, long defaultRefresh, List<JsonObject> boardParams,
+                Map<String, Widget> widgets, List<FilterField> filterFields, String where) {
+            List<Json> items = new ArrayList<>();
+            List<Json> sourceItems = array(layoutSource, "items", where + ".layout");
+            requireAtMost(sourceItems.size(), MAX_LAYOUT_ITEMS, where + "의 배치 자리");
+            for (Json json : sourceItems) {
                 JsonObject item = object(json, where + ".layout.items");
                 String widgetId = text(item, "widget", where + ".layout.items");
-                JsonObject widget = pack.widgets().get(widgetId);
-                if (widget == null) {
-                    throw new IllegalStateException(where + ": 없는 위젯 " + widgetId);
-                }
-                // §4.7: 자리 값 → 위젯 값 → 화면 값 → 0.
+                Widget expanded = widgets.get(widgetId);
                 long refresh = optionalNumber(item, "refresh_s")
-                        .or(() -> optionalNumber(widget, "refresh_s")).orElse(boardRefresh);
-                Widget expanded = widgets.computeIfAbsent(widgetId, ignored -> widget(widget, boardConditions));
+                        .or(() -> optionalNumber(rawWidget(widgetId, where), "refresh_s")).orElse(defaultRefresh);
+                List<Json> applied = new ArrayList<>();
+                for (FilterField field : filterFields) {
+                    if (usable(field.field(), expanded)) {
+                        applied.add(Json.of(field.field()));
+                    }
+                }
                 JsonObject.Builder out = JsonObject.builder().put("widget", widgetId).put("x", number(item, "x", where))
                         .put("y", number(item, "y", where)).put("w", number(item, "w", where))
-                        .put("h", number(item, "h", where)).put("refresh_s", refresh);
+                        .put("h", number(item, "h", where)).put("refresh_s", refresh)
+                        .put("global", item.find("global").filter(JsonBool.class::isInstance)
+                                .map(v -> ((JsonBool) v).value()).orElse(false))
+                        .put("filter_fields", JsonArray.of(applied));
                 paramFields(boardParams, item, expanded, where).ifPresent(map -> out.put("param_fields", map));
                 items.add(out.build());
             }
-            JsonObject layout = JsonObject.builder().put("columns", 12).put("items", JsonArray.of(items)).build();
-            return new Board(id, optionalText(source, "spec_ref"), text(source, "title", where),
-                    optionalText(source, "description"), menu, List.copyOf(types),
-                    source.find("device_selector").filter(JsonBool.class::isInstance)
-                            .map(v -> ((JsonBool) v).value()).orElse(false),
-                    time(source, where), boardRefresh, params(source, where), layout, List.copyOf(widgets.values()));
+            return JsonObject.builder().put("columns", 12).put("items", JsonArray.of(items)).build();
+        }
+
+        /**
+         * content.yaml {@code Board.filter_fields}: 위젯 동작이 알약으로 만들 수 있는 필드의 합집합(이름 순). 타입은 IR 리터럴
+         * 타입(목록은 원소, int32는 int64), 개체 종류는 개체 사전. 레코드·원천 attacks 어디에도 없는 이름은 알약 값을 만들 수
+         * 없어 뺀다(개체 사전의 필드가 아직 레지스트리에 없을 때 — 예: 매핑 전 필드).
+         */
+        private List<FilterField> filterFields(java.util.Collection<Widget> widgets, String where) {
+            Set<String> names = new TreeSet<>();
+            for (Widget widget : widgets) {
+                names.addAll(widget.pillFields());
+            }
+            List<FilterField> out = new ArrayList<>();
+            for (String name : names) {
+                Optional<FieldDefinition> definition = registry.find(name).or(() -> AttackSource.REGISTRY.find(name));
+                definition.ifPresent(field -> out.add(new FilterField(name, field.type().literalType().wireName(),
+                        entities.ofField(name).map(EntityDictionary.Entity::kind))));
+            }
+            requireAtMost(out.size(), MAX_FILTER_FIELDS, where + "의 filter_fields");
+            return out;
         }
 
         /**
@@ -439,6 +693,10 @@ public final class ContentBoards {
          * {@code attacks} 위젯은 그 원천의 닫힌 이름 공간(§4.11)이고, server가 모르는 원천이면 쓸 수 있는 필드가 없다.
          */
         private boolean usable(String field, Widget widget) {
+            if (widget.scope().isEmpty() && widget.from().isEmpty()) {
+                // 장비 상태 원천: 조건을 받지 않는다(§4.2).
+                return false;
+            }
             if (widget.from().isPresent()) {
                 return widget.from().get().equals(Source.ATTACKS.wireName())
                         && AttackSource.REGISTRY.find(field).isPresent();
@@ -547,11 +805,21 @@ public final class ContentBoards {
                 }
                 default -> throw new IllegalStateException(where + ": 모르는 원천 " + kind);
             }
+            JsonObject viz = object(source.find("viz").orElse(null), where + ".viz");
+            // §4.17: 갈래가 없으면 scope.device_type으로 읽는다(옛 위젯 그대로 유효).
+            String group = optionalText(source, "group").orElseGet(() -> source.find("scope")
+                    .filter(JsonObject.class::isInstance).flatMap(o -> optionalText((JsonObject) o, DEVICE_TYPE))
+                    .isPresent() ? GROUP_DEVICE_TYPE : GROUP_ANY);
+            Function<String, Optional<FieldDefinition>> lookup = from.isPresent()
+                    ? name -> from.get().equals(Source.ATTACKS.wireName()) ? AttackSource.REGISTRY.find(name)
+                            : Optional.empty()
+                    : registry::find;
+            WidgetInteractions.Interaction interaction = interactions.of(source, lookup);
             return new Widget(id, optionalText(source, "spec_ref"), text(source, "title", where),
-                    text(source, "question", where), basis, expanded,
-                    viz(object(source.find("viz").orElse(null), where + ".viz"), where), drilldown(source, where),
+                    text(source, "question", where), basis, expanded, viz(viz, where), drilldown(source, where),
                     source.find("requires").isPresent() ? texts(source, "requires", where) : List.of(),
-                    Set.copyOf(metricOps), Set.copyOf(usedFields), from, scope);
+                    Set.copyOf(metricOps), Set.copyOf(usedFields), from, scope, group, interaction.json(),
+                    interaction.pillFields(), optionalText(viz, "kind").orElse(""));
         }
 
         /** §4.2 3: category → eq string, device_type → eq int64 코드, module → eq module_id int64 코드. */
@@ -687,13 +955,6 @@ public final class ContentBoards {
                     .put("in", JsonArray.of(values)).build());
         }
 
-        /** 멤버 하나를 바꾼 사본(순서 유지). */
-        private static JsonObject with(JsonObject object, String name, Json value) {
-            Map<String, Json> members = new LinkedHashMap<>(object.members());
-            members.put(name, value);
-            return new JsonObject(members);
-        }
-
         /** 조건 목록(ContentFilter)의 항목을 IR 노드로. {@code const_ref}는 상수의 필터로 바꾼다(§4.1 2). */
         private List<Json> conditions(JsonObject parent, String name, String where) {
             List<Json> out = new ArrayList<>();
@@ -738,17 +999,6 @@ public final class ContentBoards {
             return JsonObject.builder().put("type", "int64").put("value", value).build();
         }
 
-        /** 필터 트리의 필드 이름. 모양은 IR(spec/ir/filter.schema.json)이다: {@code field}, {@code nodes}, {@code node}. */
-        private static void collectFilterFields(Json json, Set<String> out) {
-            if (!(json instanceof JsonObject node)) {
-                return;
-            }
-            optionalText(node, "field").ifPresent(out::add);
-            node.find("nodes").filter(JsonArray.class::isInstance)
-                    .ifPresent(nodes -> ((JsonArray) nodes).items().forEach(child -> collectFilterFields(child, out)));
-            node.find("node").ifPresent(child -> collectFilterFields(child, out));
-        }
-
         /** 집계의 필드와 지표 연산(spec/ir/aggregation.schema.json). */
         private static void collectAggregation(JsonObject aggregation, Set<String> fields, Set<String> ops) {
             optionalText(aggregation, "field").ifPresent(fields::add);
@@ -771,55 +1021,6 @@ public final class ContentBoards {
                     optionalText(metric, "field").ifPresent(fields::add);
                 }
             }
-        }
-
-        // --- 작은 읽기 도우미. 콘텐츠는 생성기가 검사한 빌드 산출물이라 어긋나면 기동 실패다.
-
-        private static JsonObject object(Json value, String what) {
-            if (value instanceof JsonObject object) {
-                return object;
-            }
-            throw new IllegalStateException(what + "은(는) 객체여야 한다");
-        }
-
-        private static List<Json> array(JsonObject parent, String name, String what) {
-            if (parent.find(name).orElse(null) instanceof JsonArray array) {
-                return array.items();
-            }
-            throw new IllegalStateException(what + "의 " + name + "은(는) 배열이어야 한다");
-        }
-
-        private static List<String> texts(JsonObject parent, String name, String what) {
-            List<String> out = new ArrayList<>();
-            if (parent.find(name).isEmpty()) {
-                return out;
-            }
-            for (Json item : array(parent, name, what)) {
-                if (!(item instanceof JsonString text)) {
-                    throw new IllegalStateException(what + "의 " + name + "은(는) 문자열 배열이어야 한다");
-                }
-                out.add(text.value());
-            }
-            return out;
-        }
-
-        private static String text(JsonObject parent, String name, String what) {
-            return optionalText(parent, name)
-                    .orElseThrow(() -> new IllegalStateException(what + "에 문자열 " + name + "이(가) 없다"));
-        }
-
-        private static Optional<String> optionalText(JsonObject parent, String name) {
-            return parent.find(name).filter(JsonString.class::isInstance).map(v -> ((JsonString) v).value());
-        }
-
-        private static long number(JsonObject parent, String name, String what) {
-            return optionalNumber(parent, name)
-                    .orElseThrow(() -> new IllegalStateException(what + "에 정수 " + name + "이(가) 없다"));
-        }
-
-        private static Optional<Long> optionalNumber(JsonObject parent, String name) {
-            return parent.find(name).filter(v -> v instanceof JsonNumber n && n.integral())
-                    .map(v -> ((JsonNumber) v).longValue());
         }
     }
 }
