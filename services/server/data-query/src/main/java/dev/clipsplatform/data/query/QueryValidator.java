@@ -16,7 +16,10 @@ import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.SearchQuery;
+import dev.clipsplatform.data.query.ir.Source;
+import dev.clipsplatform.data.query.ir.TimeField;
 import dev.clipsplatform.data.query.ir.TimeRange;
+import dev.clipsplatform.data.query.source.AttackSource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -38,14 +41,58 @@ public final class QueryValidator {
 
     private final FieldRegistry fields;
     private final QueryLimits limits;
+    /** 이 검사기가 보는 원천. 원천마다 이름 공간이 달라(4.12) 원천마다 검사기를 하나씩 둔다. */
+    private final Source source;
+    /** 원천 attacks 질의를 보는 검사기. 이 검사기가 그 원천이면 자기 자신이다. */
+    private final QueryValidator attacks;
 
     /**
-     * @param fields 유효한 필드 이름의 출처
+     * @param fields 유효한 필드 이름의 출처(원천 {@code records})
      * @param limits 필터 트리 상한 (미결정 I6)
      */
     public QueryValidator(FieldRegistry fields, QueryLimits limits) {
         this.fields = fields;
         this.limits = limits;
+        this.source = Source.RECORDS;
+        this.attacks = new QueryValidator(limits);
+    }
+
+    /** 원천 attacks 검사기. 이름 공간은 spec/ir/sources.json(4.12)이다. */
+    private QueryValidator(QueryLimits limits) {
+        this.fields = AttackSource.REGISTRY;
+        this.limits = limits;
+        this.source = Source.ATTACKS;
+        this.attacks = this;
+    }
+
+    /**
+     * 질의의 원천을 검사하고 그 원천의 검사기를 고른다 (spec/ir/README.md §4 4.12·4.14).
+     *
+     * <p>엔진이 원천을 못 하면 실행 전에 거절한다(4.14) — 엔진이 모르는 원천을 레코드로 조용히 읽지 않게. 원천 attacks의
+     * 시각 칸은 {@code event_time}에서 나오므로 {@code time_range.field}는 그것만 받는다(4.12).
+     */
+    private QueryValidator forSource(Source requested, TimeRange timeRange, Capabilities capabilities)
+            throws IrException {
+        if (!capabilities.supportsSource(requested)) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/source",
+                    "이 엔진은 원천 " + requested.wireName() + "을(를) 지원하지 않는다");
+        }
+        return switch (requested) {
+            case RECORDS -> {
+                if (this.source != Source.RECORDS) {
+                    // 원천 검사기는 그 원천의 질의만 넘겨받는다(아래 validate의 위임). 여기 오면 위임이 틀린 것이다.
+                    throw new IllegalStateException("원천 " + this.source.wireName() + " 검사기가 records 질의를 받았다");
+                }
+                yield this;
+            }
+            case ATTACKS -> {
+                if (timeRange.field() != TimeField.EVENT_TIME) {
+                    throw new IrException(ProblemTypes.INVALID_TIME_RANGE, "/time_range/field",
+                            "원천 attacks의 시간 축은 event_time뿐이다");
+                }
+                yield attacks;
+            }
+        };
     }
 
     /**
@@ -56,6 +103,11 @@ public final class QueryValidator {
      * @throws IrException 거절한다. {@code problemType}이 이유를 가리킨다
      */
     public void validate(SearchQuery query, Capabilities capabilities) throws IrException {
+        QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
+        if (chosen != this) {
+            chosen.validate(query, capabilities);
+            return;
+        }
         validateTimeRange(query.timeRange());
         validateFilter(query.filter(), capabilities);
         if (query.effectiveSort().size() > capabilities.maxSortKeys()) {
@@ -64,7 +116,8 @@ public final class QueryValidator {
         }
         for (int i = 0; i < query.effectiveSort().size(); i++) {
             String field = query.effectiveSort().get(i).field();
-            // sort를 생략하면 기본 정렬(event_time desc)이 쓰인다. 그때도 엔진이 그 필드로 정렬할 수 있어야 한다.
+            // sort를 생략하면 기본 정렬(event_time desc, attacks는 attack_started_at desc)이 쓰인다. 그때도 엔진이 그 필드로
+            // 정렬할 수 있어야 한다.
             String pointer = query.sort().isEmpty() ? "/sort" : "/sort/" + i;
             requireField(field, pointer);
             requireFieldUse(field, FieldUse.SORT, capabilities, pointer);
@@ -86,6 +139,11 @@ public final class QueryValidator {
      * @throws IrException 거절한다
      */
     public void validate(CountQuery query, Capabilities capabilities) throws IrException {
+        QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
+        if (chosen != this) {
+            chosen.validate(query, capabilities);
+            return;
+        }
         validateTimeRange(query.timeRange());
         validateFilter(query.filter(), capabilities);
     }
@@ -100,9 +158,19 @@ public final class QueryValidator {
      * @throws IrException 거절한다
      */
     public void validate(AggregationQuery query, Capabilities capabilities, long maxRows) throws IrException {
+        QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
+        if (chosen != this) {
+            chosen.validate(query, capabilities, maxRows);
+            return;
+        }
         validateTimeRange(query.timeRange());
         validateFilter(query.filter(), capabilities);
         Aggregation aggregation = query.aggregation();
+        if (source == Source.ATTACKS && aggregation instanceof Aggregation.TimeSeries) {
+            // 4.13: 버킷 축(시작 시각? 겹친 버킷마다?)이 정해지지 않았다. 엔진이 시계열을 해도 이 원천에는 거절한다.
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",
+                    "원천 attacks는 time_series를 지원하지 않는다");
+        }
         if (!capabilities.aggregationKinds().contains(aggregation.kind().wireName())) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",
                     "이 엔진은 집계 " + aggregation.kind().wireName() + "를 지원하지 않는다");
@@ -356,6 +424,10 @@ public final class QueryValidator {
      */
     private void requireFieldUse(String name, FieldUse use, Capabilities capabilities, String pointer)
             throws IrException {
+        if (source != Source.RECORDS) {
+            // §5.10: unsupportedFieldUses의 키는 records 원천의 필드만 가리킨다. 원천을 알린 엔진은 그 원천의 모든 쓰임을 한다.
+            return;
+        }
         String canonical = fields.find(name).map(FieldDefinition::name).orElse(name);
         if (!capabilities.supportsFieldUse(name, use) || !capabilities.supportsFieldUse(canonical, use)) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer,

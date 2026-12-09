@@ -336,7 +336,7 @@ public final class RemoteQueryEngine implements QueryEngine, AutoCloseable {
         long startNanos = System.nanoTime();
         // CountQuery는 SearchQuery에서 sort·page·limit·fields를 뺀 것이다. 그 모양으로 쓴다.
         SearchQuery asSearch = new SearchQuery(query.comment(), query.timeRange(), query.filter(), List.of(),
-                Optional.empty(), Optional.empty(), List.of());
+                Optional.empty(), Optional.empty(), List.of(), query.source());
         JsonObject body = readJsonBody(RemoteWire.PATH_COUNT, IrWriter.write(asSearch), ctx);
         try {
             return new CountOutcome(millisSince(startNanos), RemoteWire.optionalLong(body.find("scanned_rows")),

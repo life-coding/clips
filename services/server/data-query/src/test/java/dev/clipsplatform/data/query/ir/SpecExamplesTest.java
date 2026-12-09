@@ -79,7 +79,7 @@ class SpecExamplesTest {
     /** 같은 질의의 1페이지를 아주 작은 상한으로 돌려 실제 커서를 받는다. */
     private String firstPageCursor(SearchQuery example) throws QueryException {
         SearchQuery firstPage = new SearchQuery(example.comment(), example.timeRange(), example.filter(),
-                example.sort(), java.util.Optional.empty(), java.util.Optional.of(1), example.fields());
+                example.sort(), java.util.Optional.empty(), java.util.Optional.of(1), example.fields(), example.source());
         QueryExecutor narrow = new QueryExecutor(
                 new QueryEngineRegistry(List.of(new InMemoryQueryEngine(SampleRecords.all()))),
                 SchemaFieldRegistry.load(),
@@ -92,7 +92,7 @@ class SpecExamplesTest {
 
     private static SearchQuery withCursor(SearchQuery query, String cursor) {
         return new SearchQuery(query.comment(), query.timeRange(), query.filter(), query.sort(),
-                java.util.Optional.of(cursor), query.limit(), query.fields());
+                java.util.Optional.of(cursor), query.limit(), query.fields(), query.source());
     }
 
     @ParameterizedTest(name = "{0}")

@@ -191,7 +191,9 @@ class ClickHouseRoundTripTest {
         AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
         assertEquals(columns(expected.columns()), columns(actual.columns()), example.toString());
         assertEquals(rows(expected.rows()), rows(actual.rows()), example.toString());
-        assertTrue(actual.fromRollup().isPresent(), "롤업 사용 여부를 알려야 한다");
+        // 공격 행(원천 attacks)은 롤업 개념 밖이라 비운다(spec/ir §3.3). 레코드는 롤업 사용 여부를 알려야 한다.
+        assertEquals(query.source() == dev.clipsplatform.data.query.ir.Source.RECORDS, actual.fromRollup().isPresent(),
+                example.toString());
     }
 
     /**

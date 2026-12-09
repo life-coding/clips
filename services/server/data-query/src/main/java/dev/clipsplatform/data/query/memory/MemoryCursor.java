@@ -78,6 +78,8 @@ record MemoryCursor(String fingerprint, int lastOrdinal) {
      */
     static String fingerprint(SearchQuery query) {
         StringBuilder material = new StringBuilder();
+        // 원천이 다르면 서수가 가리키는 행 목록이 다르다(레코드 ↔ 공격 행). 다른 원천의 커서를 받지 않는다.
+        material.append(query.source().wireName());
         material.append(IrWriter.write(query.timeRange()).toJson());
         query.filter().ifPresent(filter -> material.append(IrWriter.write(filter).toJson()));
         for (SortKey key : query.effectiveSort()) {

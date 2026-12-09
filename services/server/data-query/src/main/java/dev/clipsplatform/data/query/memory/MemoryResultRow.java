@@ -24,19 +24,19 @@ final class MemoryResultRow implements ResultRow {
 
     private final Cursor cursor = new Cursor();
     private final Set<String> projection;
-    private final String timeFieldName;
+    private final Set<String> alwaysFields;
 
     private MemoryRecord record;
     private long timeMicros;
 
     /**
      * @param projection 돌려줄 필드. 비어 있으면 전부 돌려준다
-     * @param timeFieldName 질의의 시간 축 이름. 투영에서 빠뜨려도 넣는다
+     * @param alwaysFields 투영에서 빠뜨려도 넣는 칸: 질의의 시간 축, 공격 행이면 시작·마지막 시각
      *     (spec/openapi/data-query.yaml {@code LogRow})
      */
-    MemoryResultRow(List<String> projection, String timeFieldName) {
+    MemoryResultRow(List<String> projection, Set<String> alwaysFields) {
         this.projection = projection.isEmpty() ? Set.of() : Set.copyOf(projection);
-        this.timeFieldName = timeFieldName;
+        this.alwaysFields = Set.copyOf(alwaysFields);
     }
 
     void bind(MemoryRecord record, long timeMicros) {
@@ -70,7 +70,7 @@ final class MemoryResultRow implements ResultRow {
             entries.clear();
             for (Map.Entry<String, MemoryValue> entry : record.fields().entrySet()) {
                 if (projection.isEmpty() || projection.contains(entry.getKey())
-                        || entry.getKey().equals(timeFieldName)) {
+                        || alwaysFields.contains(entry.getKey())) {
                     entries.add(entry);
                 }
             }

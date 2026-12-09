@@ -274,9 +274,21 @@ public final class TestRecords {
                             "Login Brute Force"));
                     put(fields, "threat.url", pick(random, "/Login.php", "/index", "/user/login?x=1", "/LOGIN"));
                     put(fields, "threat.threat_category", pick(random, "web", "scan"));
+                    // 원천 attacks의 연결된 탐지 레코드(S9, H15). 난수를 쓰지 않는다 — 뒤 레코드의 난수열이 바뀌지 않게.
+                    // a-9는 ddos 레코드가 없는 공격 ID라 행을 만들지 않아야 한다.
+                    if (i % 4 == 0) {
+                        put(fields, "threat.threat_attack_id", i % 8 == 0 ? "a-1" : "a-9");
+                        put(fields, "threat.threat_rate", (long) i * 7L);
+                    }
                 }
                 case "ddos" -> {
-                    put(fields, "ddos.attack_id", pick(random, "a-1", "a-2"));
+                    String attackId = pick(random, "a-1", "a-2");
+                    put(fields, "ddos.attack_id", attackId);
+                    // 원천 attacks(H15)의 단계·존. 난수 없이: 끝 단계가 없는 공격(진행 중)과 있는 공격이 섞이고, a-1의 존은
+                    // 철자만 다른 두 값(ci 묶음, 행 값은 코드 포인트 최대)이다.
+                    put(fields, "ddos.attack_phase",
+                            i % 5 == 0 ? "end" : i % 7 == 3 ? "unknown" : i % 2 == 0 ? "start" : "continue");
+                    put(fields, "ddos.zone", attackId.equals("a-1") ? (i % 3 == 1 ? "Zone-A" : "zone-a") : "zone-b");
                     // S7 min·max·avg 대조용(H14). 난수를 쓰지 않는다 — 뒤 레코드의 난수열이 바뀌지 않게. 일부는 비워
                     // "값이 없는 레코드는 빼고 계산한다"(spec/ir 3.21)가 걸리게 한다.
                     if (i % 3 != 0) {

@@ -33,7 +33,9 @@ import dev.clipsplatform.data.query.ir.MetricOp;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.ir.SortKey;
 import dev.clipsplatform.data.query.ir.SortOrder;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeRange;
+import dev.clipsplatform.data.query.source.AttackSource;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -95,12 +97,19 @@ public final class InMemoryQueryEngine implements QueryEngine {
             true,
             false,
             true,
-            true);
+            true,
+            Map.of(),
+            // S8: 공격 단위 행(spec/ir/README.md §3.3). 기준 구현은 뜻의 기준이라 반드시 한다.
+            Set.of(Source.RECORDS.wireName(), Source.ATTACKS.wireName()));
 
     private final String name;
+    /** 이 엔진이 훑는 행. 원천 records면 레코드, attacks면 레코드에서 만든 공격 행이다. */
     private final List<MemoryRecord> records;
     private final MemoryFilter filter;
     private final FieldRegistry fields;
+    private final Source source;
+    /** 원천 attacks 질의를 받는 엔진(같은 레코드에서 만든 공격 행). 이 엔진이 그 원천이면 null. */
+    private final InMemoryQueryEngine attacks;
 
     /**
      * 스키마 레지스트리의 필드 규칙(collation)으로 만든다.
@@ -130,13 +139,31 @@ public final class InMemoryQueryEngine implements QueryEngine {
      *     스레드 안전해야 한다({@link FieldRegistry}의 계약)
      */
     public InMemoryQueryEngine(String name, List<MemoryRecord> records, FieldRegistry fields) {
+        this(name, List.copyOf(records), fields, Source.RECORDS);
+    }
+
+    /**
+     * @param source 이 엔진이 답하는 원천. {@code records}면 공격 행 엔진을 함께 만든다 — 레코드가 불변이라 공격 행을
+     *     만들 때 한 번 계산해 둔다(질의마다 다시 셀 필요가 없다)
+     */
+    private InMemoryQueryEngine(String name, List<MemoryRecord> rows, FieldRegistry fields, Source source) {
         if (!ENGINE_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("엔진 이름 규칙에 맞지 않는다: " + name);
         }
         this.name = name;
-        this.records = List.copyOf(records);
+        this.records = List.copyOf(rows);
         this.filter = new MemoryFilter(fields);
         this.fields = fields;
+        this.source = source;
+        this.attacks = source == Source.RECORDS
+                ? new InMemoryQueryEngine(name, MemoryAttacks.derive(this.records, fields), AttackSource.REGISTRY,
+                        Source.ATTACKS)
+                : null;
+    }
+
+    /** 질의의 원천에 답하는 엔진. 원천 attacks면 공격 행 엔진이다. */
+    private InMemoryQueryEngine forSource(Source requested) {
+        return requested == Source.ATTACKS && attacks != null ? attacks : this;
     }
 
     @Override
@@ -157,6 +184,10 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+        InMemoryQueryEngine target = forSource(query.source());
+        if (target != this) {
+            return target.search(query, ctx, sink);
+        }
         Watch watch = new Watch(ctx);
         String fingerprint = MemoryCursor.fingerprint(query);
         Optional<MemoryCursor> cursor = query.cursor().isPresent()
@@ -185,14 +216,17 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
         long requested = query.effectiveLimit();
         long limit = Math.min(requested, ctx.maxRows());
-        MemoryResultRow row = new MemoryResultRow(query.fields(), query.timeRange().field().wireName());
+        // 행의 fields에 늘 넣는 칸: 레코드는 질의의 시간 축, 공격 행은 시작·마지막 시각(data-query.yaml LogRow).
+        MemoryResultRow row = new MemoryResultRow(query.fields(), source == Source.ATTACKS
+                ? Set.of(AttackSource.STARTED_AT, AttackSource.LAST_SEEN)
+                : Set.of(query.timeRange().field().wireName()));
         long returned = 0;
         boolean stopped = false;
         int emittedOrdinal = -1;
         for (int i = start; i < matched.size() && returned < limit; i++) {
             int ordinal = matched.get(i);
             MemoryRecord record = records.get(ordinal);
-            row.bind(record, record.timeMicros(query.timeRange().field()).orElseThrow());
+            row.bind(record, rowTime(record, query.timeRange()));
             returned++;
             emittedOrdinal = ordinal;
             if (!sink.accept(row)) {
@@ -214,6 +248,10 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     @Override
     public CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException {
+        InMemoryQueryEngine target = forSource(query.source());
+        if (target != this) {
+            return target.count(query, ctx);
+        }
         Watch watch = new Watch(ctx);
         long count = 0;
         for (int ordinal = 0; ordinal < records.size(); ordinal++) {
@@ -229,8 +267,16 @@ public final class InMemoryQueryEngine implements QueryEngine {
     @Override
     public AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx)
             throws QueryException {
+        InMemoryQueryEngine target = forSource(query.source());
+        if (target != this) {
+            return target.aggregate(query, ctx);
+        }
         Watch watch = new Watch(ctx);
         Aggregation aggregation = query.aggregation();
+        if (source == Source.ATTACKS && aggregation instanceof Aggregation.TimeSeries) {
+            // spec/ir 4.13. 검증기가 먼저 거절하지만, 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
+            throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY, "원천 attacks는 time_series를 지원하지 않는다");
+        }
         List<MemoryRecord> matched = new ArrayList<>();
         for (int ordinal = 0; ordinal < records.size(); ordinal++) {
             watch.scanned(ordinal);
@@ -253,7 +299,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
         }
         return new AggregationOutcome(watch.tookMillis(), OptionalLong.of(watch.scanned()),
                 table.columns(), table.rows(),
-                // 롤업 개념이 없는 엔진이므로 비워 둔다. false가 아니다 (§3.9).
+                // 롤업 개념이 없는 엔진이므로 비워 둔다. false가 아니다 (§3.9). 공격 행도 롤업을 쓰지 않는다(§3.3).
                 Optional.empty(), Optional.empty(), false, warnings(query.filter()));
     }
 
@@ -266,6 +312,16 @@ public final class InMemoryQueryEngine implements QueryEngine {
         if (!ctx.siteIds().isEmpty() && !ctx.siteIds().contains(record.siteId())) {
             return false;
         }
+        if (source == Source.ATTACKS) {
+            // §3.3: 기간과 겹치는 공격 = attack_started_at < to AND attack_last_seen >= from. 행 값은 자르지 않는다.
+            // A11 기본 범위(metrics 제외)는 records에만 해당한다.
+            long started = record.value(AttackSource.STARTED_AT).orElseThrow().longValue();
+            long lastSeen = record.value(AttackSource.LAST_SEEN).orElseThrow().longValue();
+            if (started >= MemoryValue.toMicros(timeRange.to()) || lastSeen < MemoryValue.toMicros(timeRange.from())) {
+                return false;
+            }
+            return filter.isEmpty() || this.filter.matches(filter.get(), record);
+        }
         OptionalLong time = record.timeMicros(timeRange.field());
         if (time.isEmpty()) {
             // 그 시간 축의 값이 없는 레코드는 그 축의 범위에 들어가지 않는다 (§3.1).
@@ -277,6 +333,14 @@ public final class InMemoryQueryEngine implements QueryEngine {
         }
         // 카테고리를 고르지 않은 질의는 metrics(카운터 레코드)를 보지 않는다(DefaultScope, expand.md §6).
         return this.filter.matches(DefaultScope.apply(filter).orElseThrow(), record);
+    }
+
+    /** 결과 행의 시각({@code ResultRow.timeMicros}). 공격 행은 시작 시각이다. */
+    private long rowTime(MemoryRecord record, TimeRange timeRange) {
+        if (source == Source.ATTACKS) {
+            return record.value(AttackSource.STARTED_AT).orElseThrow().longValue();
+        }
+        return record.timeMicros(timeRange.field()).orElseThrow();
     }
 
     /**

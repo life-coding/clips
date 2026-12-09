@@ -17,6 +17,7 @@ import java.util.Optional;
  * @param cursor 이어 읽을 때의 커서
  * @param limit 한 페이지의 행 수. 생략하면 {@link IrSchema#DEFAULT_LIMIT}
  * @param fields 돌려받을 필드(투영). 비어 있으면 엔진의 기본 집합
+ * @param source 읽는 행의 종류(S8). 생략된 IR은 {@link Source#RECORDS}
  */
 public record SearchQuery(
         Optional<String> comment,
@@ -25,12 +26,20 @@ public record SearchQuery(
         List<SortKey> sort,
         Optional<String> cursor,
         Optional<Integer> limit,
-        List<String> fields) {
+        List<String> fields,
+        Source source) {
 
     public SearchQuery {
         Objects.requireNonNull(timeRange, "timeRange");
+        Objects.requireNonNull(source, "source");
         sort = List.copyOf(sort);
         fields = List.copyOf(fields);
+    }
+
+    /** 레코드 원천 질의. S8 이전 구성요소만 받는다 — 호출하는 코드가 바뀌지 않게 남긴다. */
+    public SearchQuery(Optional<String> comment, TimeRange timeRange, Optional<FilterNode> filter,
+            List<SortKey> sort, Optional<String> cursor, Optional<Integer> limit, List<String> fields) {
+        this(comment, timeRange, filter, sort, cursor, limit, fields, Source.DEFAULT);
     }
 
     /** 시간 범위와 필터만 있는 질의. */
@@ -39,9 +48,14 @@ public record SearchQuery(
                 Optional.empty(), List.of());
     }
 
-    /** 생략된 정렬을 채운 값 (spec/ir/README.md §3.9). */
+    /**
+     * 생략된 정렬을 채운 값 (spec/ir/README.md §3.9). 원천 {@code attacks}는 시작 시각 내림차순(§3.3).
+     */
     public List<SortKey> effectiveSort() {
-        return sort.isEmpty() ? List.of(SortKey.DEFAULT) : sort;
+        if (!sort.isEmpty()) {
+            return sort;
+        }
+        return source == Source.ATTACKS ? List.of(SortKey.ATTACKS_DEFAULT) : List.of(SortKey.DEFAULT);
     }
 
     /** 생략된 limit을 채운 값. */
@@ -51,6 +65,6 @@ public record SearchQuery(
 
     /** 같은 조건의 건수 질의. 정렬·페이징·투영을 뺀 것이다. */
     public CountQuery toCountQuery() {
-        return new CountQuery(comment, timeRange, filter);
+        return new CountQuery(comment, timeRange, filter, source);
     }
 }
