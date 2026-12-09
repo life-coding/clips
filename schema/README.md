@@ -145,7 +145,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 | 계층 | 수 | `field_id` 블록 | 이름 |
 |---|---|---|---|
 | 1. 공통 필드 | 29 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
-| 2. 카테고리 필드 | traffic 18, threat 8, ddos 6, auth_vpn 7, file_malware 6, system 4, metrics 5 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
+| 2. 카테고리 필드 | traffic 18, threat 10, ddos 6, auth_vpn 7, file_malware 6, system 4, metrics 13 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
 | 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
 - 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개.

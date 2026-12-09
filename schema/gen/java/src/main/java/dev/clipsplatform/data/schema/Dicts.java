@@ -70,6 +70,14 @@ public final class Dicts {
                     Map.entry("1", "inbound"),
                     Map.entry("2", "outbound")
             ))),
+            Map.entry("aips_pkt_dir", new Dict("aips_pkt_dir", "direction", true, Map.ofEntries(
+                    Map.entry("EI", "inbound"),
+                    Map.entry("IE", "outbound"),
+                    Map.entry("II", "unknown"),
+                    Map.entry("NONE", "unknown"),
+                    Map.entry("Inbound", "inbound"),
+                    Map.entry("Outbound", "outbound")
+            ))),
             Map.entry("proto_labels", new Dict("proto_labels", "proto", true, Map.ofEntries(
                     Map.entry("IP", "0"),
                     Map.entry("ICMP", "1"),

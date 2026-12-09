@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
 )
 
@@ -59,7 +60,7 @@ func TestDigestIgnoresDigestMember(t *testing.T) {
 
 func snapshotJSON(t *testing.T, mutate func(map[string]any)) []byte {
 	t.Helper()
-	s := map[string]any{"revision": 4, "content_schema_version": 3, "created_at": "2026-12-07T00:00:00Z",
+	s := map[string]any{"revision": 4, "content_schema_version": schemagen.SchemaVersion, "created_at": "2026-12-07T00:00:00Z",
 		"listeners": []any{}, "devices": []any{}, "device_types": []any{}, "log_types": []any{}}
 	if mutate != nil {
 		mutate(s)

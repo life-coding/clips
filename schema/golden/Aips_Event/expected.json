@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 5,
     "module_id": 1000004,
-    "schema_version": 3,
+    "schema_version": 4,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -266,6 +266,13 @@
       "value": "Anomaly Protocol"
     },
     {
+      "field_id": 2003,
+      "name": "direction",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "inbound"
+    },
+    {
       "field_id": 2005,
       "name": "detect_pkts",
       "layer": "category:threat",
@@ -278,6 +285,13 @@
       "layer": "category:threat",
       "type": "int64",
       "value": 571
+    },
+    {
+      "field_id": 2008,
+      "name": "threat_zone",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "default"
     },
     {
       "field_id": 109000,
@@ -400,13 +414,6 @@
       "value": "NONE"
     },
     {
-      "field_id": 109034,
-      "name": "szone",
-      "layer": "device",
-      "type": "string",
-      "value": "default"
-    },
-    {
       "field_id": 109035,
       "name": "szone_group",
       "layer": "device",
@@ -454,13 +461,6 @@
       "layer": "device",
       "type": "string",
       "value": "NONE"
-    },
-    {
-      "field_id": 109043,
-      "name": "pkt_dir",
-      "layer": "device",
-      "type": "string",
-      "value": "EI"
     },
     {
       "field_id": 109044,

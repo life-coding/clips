@@ -54,6 +54,14 @@ var StringDicts = map[string]StringDict{
 		"1": "inbound",
 		"2": "outbound",
 	}},
+	"aips_pkt_dir": {Name: "aips_pkt_dir", TargetField: "direction", CaseInsensitive: true, Values: map[string]string{
+		"EI":       "inbound",
+		"IE":       "outbound",
+		"II":       "unknown",
+		"NONE":     "unknown",
+		"Inbound":  "inbound",
+		"Outbound": "outbound",
+	}},
 	"xtg_fw_session": {Name: "xtg_fw_session", TargetField: "session_state", CaseInsensitive: false, Values: map[string]string{
 		"1": "created",
 		"2": "packet_denied",

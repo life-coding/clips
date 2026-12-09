@@ -1,16 +1,23 @@
 {
   "$comment": "장비 방향 코드 → threat.direction 라벨.",
-  "version": 1,
+  "version": 2,
   "target_field": "direction",
   "tables": {
     "dpx_direction": {
       "source": "log-schema.json dpxIps.direction.description: '( 0: Unknown, 1: Inbound, 2 : Outbound)'",
       "key_type": "int64",
       "values": { "0": "unknown", "1": "inbound", "2": "outbound" }
+    },
+    "aips_pkt_dir": {
+      "source": "log-schema.json Aips_Securityzone.description: 'EI: 외부→내부, IE: 내부→외부, II: 내부→내부', pkt_dir.detail 'EI/IE/II/NONE'. Aips_Event.pkt_dir(예시 EI)도 같은 코드로 본다 — 추정, 어플라이언스 확인 (A12). Aips_Securityzone.pkt_dir 예시는 'Inbound'라 코드 대신 낱말이 올 수도 있어 둘 다 받는다. II(내부→내부)는 threat.direction에 맞는 값이 없어 unknown으로 둔다.",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": { "EI": "inbound", "IE": "outbound", "II": "unknown", "NONE": "unknown", "Inbound": "inbound", "Outbound": "outbound" }
     }
   },
   "known_gaps": [
     "XTG 트래픽 로그의 direction은 '국가 기반 정책 매칭 방향(1 정방향/2 역방향/3 양방향)'이라 트래픽 방향이 아니다. 매핑하지 않고 장비 고유 필드로 남긴다.",
-    "Aips_Event.pkt_dir('EI')은 원천에 코드표가 없다. 매핑하지 않고 장비 고유 필드로 남긴다 (A1 결과 절의 남은 문제)."
+    "aips_pkt_dir의 EI=inbound·IE=outbound는 Aips_Securityzone 설명에서 가져왔지만 Aips_Event에도 같은 뜻인지, 코드와 낱말(Inbound) 중 무엇이 실제로 오는지는 추정이다 — 어플라이언스에서 확인한다 (A12).",
+    "II(내부→내부)는 unknown으로 접는다. OCSF connection_info.direction_id에는 Lateral(3)이 있으므로, 화면이 내부 간 이동을 따로 보려면 threat.direction enum에 lateral을 더하는 것을 검토한다 (A12 남은 문제)."
   ]
 }

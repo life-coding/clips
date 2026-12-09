@@ -213,7 +213,9 @@ public final class Mappings {
                     new Mapping(29, "disposition_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(15), List.of(103069), 0L, "", "dpx_action.disposition_id", TimeFormat.NONE, ""),
                     new Mapping(2000, "signature", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(26), List.of(103080), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2003, "direction", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(33), List.of(103087), 0L, "", "dpx_direction", TimeFormat.NONE, ""),
-                    new Mapping(2007, "url", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(45), List.of(103099), 0L, "", "", TimeFormat.NONE, "")
+                    new Mapping(2007, "url", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(45), List.of(103099), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(2008, "threat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(31), List.of(103085), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(2009, "threat_attack_id", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(32), List.of(103086), 0L, "", "", TimeFormat.NONE, "")
             )),
             Map.entry(Modules.MODULE_ATTACK_START, List.of(
                     new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(104020, 104021), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
@@ -258,8 +260,10 @@ public final class Mappings {
                     new Mapping(2000, "signature", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(11), List.of(109104), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2001, "signature_id", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(9), List.of(109102), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(2002, "threat_category", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(12), List.of(109105), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(2003, "direction", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(43), List.of(109136), 0L, "", "aips_pkt_dir", TimeFormat.NONE, ""),
                     new Mapping(2005, "detect_pkts", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(28), List.of(109121), 0L, "", "", TimeFormat.NONE, ""),
-                    new Mapping(2006, "detect_bytes", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(29), List.of(109122), 0L, "", "", TimeFormat.NONE, "")
+                    new Mapping(2006, "detect_bytes", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(29), List.of(109122), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(2008, "threat_zone", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(34), List.of(109127), 0L, "", "", TimeFormat.NONE, "")
             ))
     );
 

@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 3,
+  "schema_version": 4,
   "names": [
     {
       "name": "action",
@@ -883,19 +883,6 @@
       ],
       "description": "우회 방법 — 우회 기법 (NONE / SSL_ENCRYPTION / HTTP_ENCODING / TCP_REASSEMBLE / IP_FRAGMENT / TUNNEL_IP6IP6 / TUNNEL_IP6IP4 / TUNNEL_IP4IP6 / TUNNEL_IP4IP4 / TUNNEL_GRE)",
       "collation": "ci"
-    },
-    {
-      "name": "dev.attack_id",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "dpxIps"
-      ],
-      "description": "공격 아이디 — 공격 별 고유 ID (UUID)",
-      "collation": "ci",
-      "source_name": "attack_id"
     },
     {
       "name": "dev.device_id",
@@ -2556,18 +2543,6 @@
       "collation": "n/a"
     },
     {
-      "name": "pkt_dir",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "Aips_Event"
-      ],
-      "description": "패킷 방향 — 패킷 방향 (None",
-      "collation": "ci"
-    },
-    {
       "name": "pkt_len",
       "kind": "device",
       "types": [
@@ -3853,18 +3828,6 @@
       "collation": "ci"
     },
     {
-      "name": "szone",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "Aips_Event"
-      ],
-      "description": "SecurityZone — 시큐리티존 이름",
-      "collation": "ci"
-    },
-    {
       "name": "szone_group",
       "kind": "device",
       "types": [
@@ -3984,6 +3947,18 @@
       "collation": "n/a"
     },
     {
+      "name": "threat_attack_id",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "description": "이 탐지가 속한 공격의 식별자 (dpxIps attack_id, UUID). ddos.attack_id와 같은 값이라 공격 시작·종료 로그와 탐지 로그를 잇는 키다. ddos.attack_id는 finding_info.uid지만 threat에서는 그 자리를 signature_id(탐지 규칙)가 쓰므로 unmapped에 둔다 (A12)",
+      "collation": "cs"
+    },
+    {
       "name": "threat_category",
       "kind": "category",
       "types": [
@@ -3993,6 +3968,18 @@
         "threat"
       ],
       "description": "장비가 분류한 위협 카테고리 이름",
+      "collation": "ci"
+    },
+    {
+      "name": "threat_zone",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "threat"
+      ],
+      "description": "탐지한 장비가 묶은 보호 구역(존) 이름 (dpxIps zone_name, Aips_Event szone). 뜻은 ddos.zone과 같고 OCSF 경로도 같지만 필드 이름 공간이 하나라(field-index) threat용 이름을 따로 둔다 (A12, S7의 stat_zone과 같은 방식)",
       "collation": "ci"
     },
     {
@@ -4489,18 +4476,6 @@
         "ddos"
       ],
       "description": "방어 Zone 이름",
-      "collation": "ci"
-    },
-    {
-      "name": "zone_name",
-      "kind": "device",
-      "types": [
-        "string"
-      ],
-      "modules": [
-        "dpxIps"
-      ],
-      "description": "Zone 이름",
       "collation": "ci"
     },
     {

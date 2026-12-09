@@ -1,6 +1,6 @@
 {
-  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
-  "version": 3,
+  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
+  "version": 4,
   "categories": [
     {
       "name": "traffic",
@@ -39,7 +39,9 @@
         { "name": "profile", "type": "string", "ocsf_path": "unmapped.profile_name", "description": "적용된 보안 프로파일 이름" },
         { "name": "detect_pkts", "type": "int64", "ocsf_path": "unmapped.detect_packets", "description": "탐지된 패킷 수" },
         { "name": "detect_bytes", "type": "int64", "ocsf_path": "unmapped.detect_bytes", "description": "탐지된 바이트" },
-        { "name": "url", "type": "string", "ocsf_path": "evidences.http_request.url.path", "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)" }
+        { "name": "url", "type": "string", "ocsf_path": "evidences.http_request.url.path", "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)" },
+        { "name": "threat_zone", "type": "string", "ocsf_path": "unmapped.zone_name", "description": "탐지한 장비가 묶은 보호 구역(존) 이름 (dpxIps zone_name, Aips_Event szone). 뜻은 ddos.zone과 같고 OCSF 경로도 같지만 필드 이름 공간이 하나라(field-index) threat용 이름을 따로 둔다 (A12, S7의 stat_zone과 같은 방식)" },
+        { "name": "threat_attack_id", "type": "string", "collation": "cs", "ocsf_path": "unmapped.attack_id", "description": "이 탐지가 속한 공격의 식별자 (dpxIps attack_id, UUID). ddos.attack_id와 같은 값이라 공격 시작·종료 로그와 탐지 로그를 잇는 키다. ddos.attack_id는 finding_info.uid지만 threat에서는 그 자리를 signature_id(탐지 규칙)가 쓰므로 unmapped에 둔다 (A12)" }
       ]
     },
     {
