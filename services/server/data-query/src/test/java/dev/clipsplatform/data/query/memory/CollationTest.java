@@ -65,7 +65,7 @@ class CollationTest {
                 .put("mitre_attack", MemoryValue.ofStringList(techniques))
                 .string("dev.direction", deviceDirection)
                 .string("attack_id", attackId)
-                .string("dev.attack_id", deviceAttackId)
+                .string("dev.device_id", deviceAttackId)
                 .string("not_in_registry", action)
                 .build();
     }
@@ -107,8 +107,8 @@ class CollationTest {
                 List.of(Literal.ofString("sess-a"), Literal.ofString("SESS-A")))));
         assertEquals(3, count(compare(CompareOp.NE, "session_id", Literal.ofString("sess-a"))));
         assertEquals(1, count(eq("attack_id", Literal.ofString("UUID-X"))));
-        // 장비 칸 dev.attack_id는 string 기본(ci)이라 둘 다 잡힌다.
-        assertEquals(2, count(eq("dev.attack_id", Literal.ofString("UUID-X"))));
+        // 장비 칸 dev.device_id는 ci라 둘 다 잡힌다.
+        assertEquals(2, count(eq("dev.device_id", Literal.ofString("UUID-X"))));
     }
 
     @Test

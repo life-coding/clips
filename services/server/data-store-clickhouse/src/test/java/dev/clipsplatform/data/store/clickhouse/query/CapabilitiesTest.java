@@ -42,7 +42,7 @@ class CapabilitiesTest {
 
     @Test
     void ordinaryFieldsAreNotRestricted() {
-        for (String name : Set.of("src_ip", "action", "signature", "dev.attack_id", "bytes")) {
+        for (String name : Set.of("src_ip", "action", "signature", "dev.device_id", "bytes")) {
             for (FieldUse use : FieldUse.values()) {
                 assertTrue(CAPABILITIES.supportsFieldUse(name, use), name + " " + use);
             }

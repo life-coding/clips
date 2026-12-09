@@ -67,11 +67,12 @@ class FilterCompilerTest {
 
     @Test
     void ciDeviceStringUsesTheKeyMap() throws Exception {
+        // ci 문자열 장비 칸. A12에서 dev.attack_id(dpxIps)가 매핑되어 사라져 AIPS dev.device_id로 본다.
         Compiled c = compile("log_threat",
-                "{\"op\":\"eq\",\"field\":\"dev.attack_id\",\"value\":{\"type\":\"string\",\"value\":\"UUID-X\"}}");
+                "{\"op\":\"eq\",\"field\":\"dev.device_id\",\"value\":{\"type\":\"string\",\"value\":\"UUID-X\"}}");
         assertEquals("(ifNull(mapContains(`dev_str`, {p2:String}) AND if(mapContains(`dev_str_key`, {p0:String}), "
                 + "`dev_str_key`[{p0:String}], `dev_str`[{p0:String}]) = {p1:String}, 0))", c.sql());
-        assertEquals(Map.of("p0", "dev.attack_id", "p1", "uuid-x", "p2", "dev.attack_id"), c.params());
+        assertEquals(Map.of("p0", "dev.device_id", "p1", "uuid-x", "p2", "dev.device_id"), c.params());
     }
 
     @Test
