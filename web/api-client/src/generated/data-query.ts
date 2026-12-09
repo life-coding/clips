@@ -675,6 +675,9 @@ export interface components {
          *     `fields`에는 질의의 `time_range.field`가 **항상** 포함된다(투영에서 빠뜨려도
          *     엔진이 넣는다). 화면의 시간순 표시와 커서 페이징이 이 값을 쓴다.
          *
+         *     원천 `attacks`(S8, `spec/ir/README.md` §3.3)의 행은 공격 하나다. 그때 `fields`에는 `time_range.field` 대신
+         *     `attack_started_at`·`attack_last_seen`이 **항상** 들어 있고, `raw`는 `null`이다.
+         *
          */
         LogRow: {
             fields: {
@@ -930,7 +933,8 @@ export interface components {
          *
          *     - 차원 컬럼 이름 = 필드 이름
          *     - 시계열 버킷 컬럼 이름 = `bucket_start` (RFC 3339 UTC)
-         *     - 지표 컬럼 이름 = `metric.alias` 또는 기본 이름(`count`, `sum_bytes`, `distinct_src_ip`)
+         *     - 지표 컬럼 이름 = `metric.alias` 또는 기본 이름(`count`, `sum_bytes`, `distinct_src_ip`, S7부터 `min_event_time`, `max_rate`, `avg_cpu_usage`)
+         *     - `min`·`max`·`avg` 칸은 그룹 안에 필드 값이 하나도 없으면 `null`이다. `avg`의 `type`은 `double`, `min`·`max`는 필드 타입(`timestamp`는 RFC 3339 UTC 문자열) — `spec/ir/README.md` §3.2
          *
          *     **비어 있는 시계열 버킷은 행으로 오지 않는다.** 0으로 채우는 일은 화면이 한다.
          *

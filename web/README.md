@@ -89,6 +89,7 @@ System › Ingestion › Listeners 행의 "테스트 로그"(그 리스너로만
 | `MOCK_HOST` | `127.0.0.1` | 바인드 주소 |
 | `MOCK_DOWN` | – | 수집 실패 상황 재현. `<프로세스>[/<instance>][:<상태>]`를 쉼표로 이은 것 |
 | `MOCK_INGEST_INSTANCES` | – | ingest를 여럿 띄운 구성 재현(S4 언어 스파이크). 예: `go,java`. 비우면 ingest 하나(`instance` 생략) |
+| `MOCK_CONTENT_UNAVAILABLE` | – | 지금 못 하는 콘텐츠 기능(spec/content/README.md §4.5). 예: `store.category.metrics`(카운터 저장 전 = F11 전 실제 상태), `ir.metric.min,ir.metric.max`. 그 기능을 쓰는 위젯은 `availability: unavailable`로 나가고 화면은 "데이터 없음 — <이유>"를 그린다 |
 
 ```bash
 # Journal이 안 보이고 ClickHouse 저장이 늦는 상황
@@ -97,6 +98,20 @@ MOCK_DOWN=journal,store-clickhouse:stale pnpm mock
 # ingest-go·ingest-java를 함께 띄웠고 java 쪽 지표가 끊긴 상황 (S4)
 MOCK_INGEST_INSTANCES=go,java MOCK_DOWN=ingest/java pnpm mock
 ```
+
+**보안 콘텐츠(J14).** `GET /api/v1/content/boards[/{id}]`는 A13의 묶음 생성물 `schema/gen/json/content-pack.json`을 읽어 server(H14)와
+같은 규칙으로 **펼친다**(장비 유형 이름 → 코드, 상수 풀기, 화면 `device_types` → 화면 `filter` → 위젯 `scope` → 위젯 조건 순서로 `and`,
+`requires`·IR 지표로 사용 가능 여부, 목 장비 대장으로 `enabled`). 위젯 질의는 원래 API(`stats/query`·`logs/search`·`devices/status`)가 답한다.
+화면을 server·F11 전에 볼 수 있게 목 데이터에 다음을 더했다.
+
+- IR 지표 `min`·`max`·`avg`(S7): 값 없는 레코드는 빼고, 하나도 없으면 `null`, 시각의 `min`·`max`는 RFC 3339 문자열.
+- DDoS 공격 일정: 공격 단위로 시작 알림(10분마다 다시)과 끝난 공격의 종료 알림. 최근 1시간에 진행 중 공격 둘이 늘 있다.
+- 카운터(`metrics`) 레코드 최근 2일(A11 모듈: bridgePort 합계·존 행, 장비 자원, IPS 인터페이스). 조건이 `category = metrics`를 맨 위에서
+  고정할 때만 읽는다 — 다른 질의(대시보드 추이 등)에 섞이지 않는다.
+- IR 원천 `attacks`(S8): ddos 레코드를 공격 단위 행으로 묶는다(spec/ir/sources.json 필드, 기간과 겹치는 공격, S9 연결된 탐지 레코드 최고 속도).
+- 콘텐츠 펼치기는 S8·S10까지: `param_fields`(자리마다 인자 적용 필드), `routes`, `derive.where` 상수 풀기.
+- 로그는 **5분마다 지금 시각으로 다시 만든다**(같은 씨앗). 목을 오래 띄워도 "최근 1시간"이 비지 않는다. 그때 그전 검색 커서는 이어지지 않는다.
+- 장비 고르개가 결과를 내도록 방화벽·IPS·DDoS 로그의 `device_id`를 목 장비 대장의 씨앗 장비(1~4)에 맞췄다.
 
 운영 스냅샷의 장비 종류·모듈 분포는 검색 쪽과 같은 **스키마 사전**(`schema/gen/json/dictionaries.json`)에서
 고른다. ingest가 둘 이상이면 ingest의 행(프로세스 상태, 단계, 자원, 리스너)을 `instance`마다 따로 내고,
@@ -118,6 +133,8 @@ cd web && pnpm generate
 | `api-client/src/generated/data-query.ts` | `spec/openapi/data-query.yaml` |
 | `api-client/src/generated/ops-metrics.ts` | `spec/openapi/ops-metrics.yaml` |
 | `api-client/src/generated/ir-examples.ts` | `spec/ir/examples/*` (예제 질의 Q1~Q12) |
+| `api-client/src/generated/content.ts` | `spec/openapi/content.yaml` (보안 콘텐츠 화면 API) |
+| `api-client/src/generated/content-viz.ts` | `spec/content/widget.schema.json#/$defs/Viz`(+ common) — content.yaml이 `viz`를 `x-json-schema`로 맡겨 OpenAPI 생성물에서는 열린 객체라, 같은 JSON Schema에서 부품 타입을 만든다 |
 
 - 생성물은 **커밋한다.** 그래야 `spec/` 변경이 web 쪽 diff로 드러난다.
 - 생성은 `additionalProperties: false`로 한다. **명세에 없는 필드는 타입이 받지 않는다.**
@@ -183,6 +200,21 @@ cd web/mock-server && REAL_SERVER_URL=http://127.0.0.1:8080 npx vitest run real-
 | **O1** | 엔진 목록 조회(`GET /query/engines`)가 없고 `EngineName`이 닫힌 열거가 아니다 | PoC의 두 이름(`clickhouse`, `lucene`)을 안다고 가정한다 | `api-client/src/engines.ts` **한 곳** |
 | **O2** | 지표 **이력** 조회가 없다 | SSE 스냅샷을 메모리에 누적해 "최근 5분"을 그린다. **새로고침하면 사라지고, 화면이 그 사실을 알린다** | `api-client/src/history.ts` |
 
+## 6a. 보안 콘텐츠 화면 (J14)
+
+Dashboard·Monitor·Analysis의 장비별 화면은 **코드가 아니라 콘텐츠**에서 온다(ADR-0009, SC-D1). 콘솔은 server가 펼친 화면 정의
+(`GET /api/v1/content/boards/{id}`)를 그리기만 한다. 장비 유형 이름으로 분기하는 코드가 없다.
+
+| 무엇 | 어디 |
+|---|---|
+| 경로 | `#/board/<화면 id>?range=<상대 기간>` 또는 `from`·`to`, `device=<device_id>`, `p.<인자>=<값>`(spec/content/README.md §4.4) |
+| 메뉴 섞기 | `apps/poc-console/src/content/menu.ts` — 내장 화면 order 고정(Devices 10·System 90·Statistics 90), 콘텐츠는 `menu.order`. 장비가 없는 화면은 흐리게(SC-D4) |
+| 질의 조립·주소·간격·row_filter | `content/model.ts`(순수 함수, 테스트 `content-model.test.ts`) |
+| 드릴다운 | `content/drilldown.ts` — 화면(`p.<인자>`), Search(`?s=` 칩 + DSL), 로그 상세, Monitor › Devices |
+| 질의 줄 | `content/queue.ts` — 화면당 동시 8개, 같은 요청은 한 번(SC-N4) |
+| 위젯 데이터 | `content/useWidgetData.ts` — 실행 API 직접 호출(SC-D6), 자동 간격 사다리, 이전 기간 비교, 탭 숨김이면 멈춤(SC-N3) |
+| 부품 9종 | `design-system/src/viz/` — `StatCompare`·`TimeSeriesChart`(line·stacked·mirror)·`GanttChart`·`RankTable`(top_table·list)·`HeatMatrix`·`CategoryBarChart`. SVG·HTML로 직접 그린다(마크마다 누를 수 있고 키보드·화면 낭독기가 닿게). 차트는 "표" 단추로 같은 값을 표로 본다 |
+
 ## 7. 로그 값은 적대적 입력이다
 
 보안 장비 로그의 URL·사용자명·공격명·파일명은 공격자가 넣은 문자열일 수 있다
@@ -212,5 +244,5 @@ PoC에 필요한 최소만 둔다. 새로 더하면 PR에 이유와 라이선스
 
 ## 9. 범위 밖 (PoC에서 하지 않는 것)
 
-인증·로그인 화면, 대시보드 위젯, 저장 검색, 보고서, 알람, 장비별 분석 팩, Live Tail,
+인증·로그인 화면, 사용자가 고르는 대시보드 위젯(콘텐츠 화면은 J14에 있다), 저장 검색, 보고서, 알람, 장비별 분석 팩, Live Tail,
 자동완성·필드 설명 툴팁, 기존 web 프로젝트 이관. 디자인 완성도는 **읽기 쉬운 수준**까지다 (J1 범위 밖).

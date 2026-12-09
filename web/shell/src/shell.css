@@ -695,3 +695,12 @@
   --font-size-base: 14px;
   --font-size-sm: 13px;
 }
+
+/* J14 SC-D4: 등록 장비가 없는 콘텐츠 화면. 숨기지 않고 흐리게 둔다(열면 "장비 등록" 안내). 글자 대비는 --text-muted(3:1)까지만 내린다. */
+.shell__lnbitem--dimmed {
+  color: var(--text-muted);
+}
+
+.shell__lnbitem--dimmed .ds-icon {
+  opacity: 0.6;
+}

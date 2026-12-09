@@ -36,6 +36,7 @@ for (const [spec, out] of [
   ['log-onboarding.yaml', 'log-onboarding.ts'],
   ['device-registry.yaml', 'device-registry.ts'],
   ['ingest-config.yaml', 'ingest-config.ts'],
+  ['content.yaml', 'content.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {
@@ -53,6 +54,61 @@ for (const [spec, out] of [
     'utf8',
   );
   console.log(`generated src/generated/${out}  <-  spec/openapi/${spec}`);
+}
+
+// 1b. spec/content 위젯의 그리는 법(`Viz`) -> 타입
+//
+// content.yaml은 `viz`를 `x-json-schema`로 spec/content/widget.schema.json에 맡긴다(두 곳에 적지 않는다). 그래서 OpenAPI
+// 생성물에서는 열린 객체다. 화면이 부품을 고르려면 모양이 필요하므로 **같은 JSON Schema에서** 타입을 만든다 — 손으로 쓰지 않는다.
+// 그리는 법이 쓰는 정의만 OpenAPI `components.schemas`로 옮겨 openapi-typescript에 넘긴다(참조는 같은 이름으로 바꾼다).
+{
+  const widget = JSON.parse(await readFile(resolve(specRoot, 'content/widget.schema.json'), 'utf8'));
+  const common = JSON.parse(await readFile(resolve(specRoot, 'content/common.schema.json'), 'utf8'));
+  // `Viz`에서 시작해 참조를 따라가며 필요한 정의만 모은다(S10의 `Derive`·`RefLines`처럼 정의가 늘어도 목록을 고치지 않게).
+  // 위젯 파일 안 참조(`#/$defs/X`)와 공통 파일 참조(`common.schema.json#/$defs/X`)만 따라간다. 그 밖(IR)을 쓰면 멈춘다.
+  const schemas = {};
+  const sourceOf = (ref) => {
+    if (ref.startsWith('#/$defs/')) return { doc: widget, name: ref.slice('#/$defs/'.length) };
+    if (ref.startsWith('common.schema.json#/$defs/')) return { doc: common, name: ref.slice('common.schema.json#/$defs/'.length) };
+    throw new Error(`그리는 법 타입이 모르는 참조를 쓴다: ${ref}`);
+  };
+  const rewrite = (node, from) => {
+    if (Array.isArray(node)) return node.map((child) => rewrite(child, from));
+    if (node === null || typeof node !== 'object') return node;
+    const out = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (key === '$ref' && typeof value === 'string') {
+        // 공통 파일 안의 `#/$defs/X`는 공통 파일의 정의다.
+        const target = from === common && value.startsWith('#/$defs/') ? { doc: common, name: value.slice(8) } : sourceOf(value);
+        collect(target.doc, target.name);
+        out[key] = `#/components/schemas/${target.name}`;
+      } else {
+        out[key] = rewrite(value, from);
+      }
+    }
+    return out;
+  };
+  const collect = (doc, name) => {
+    if (name in schemas) return;
+    const definition = doc.$defs[name];
+    if (definition === undefined) throw new Error(`정의가 없다: ${name}`);
+    schemas[name] = {};
+    schemas[name] = rewrite(definition, doc);
+  };
+  collect(widget, 'Viz');
+  const doc = { openapi: '3.1.0', info: { title: 'content viz', version: '0' }, paths: {}, components: { schemas } };
+  const ast = await openapiTS(doc, {
+    additionalProperties: false,
+    alphabetize: true,
+    emptyObjectsUnknown: true,
+    defaultNonNullable: false,
+  });
+  await writeFile(
+    resolve(outDir, 'content-viz.ts'),
+    header('spec/content/widget.schema.json#/$defs/Viz (+ common.schema.json)', REGEN) + astToString(ast),
+    'utf8',
+  );
+  console.log('generated src/generated/content-viz.ts  <-  spec/content/widget.schema.json (Viz)');
 }
 
 // 2. spec/ir/examples -> 예제 질의 (화면의 Q1~Q12 버튼)

@@ -1206,6 +1206,11 @@ export interface components {
              *     | `journal_append` | Journal 블록 append |
              *     | `store_insert` | 저장소 배치 insert |
              *
+             *     **세는 단위(펼치기, spec/journal/expand.md §5).** `recv`·`parse`의 `events_total`·`eps`는 **받은 줄** 수이고,
+             *     `journal_append`·`store_insert`는 **Journal 레코드** 수다. 카운터 로그는 줄 하나가 레코드 여러 개(최대 64)로 펼쳐지므로
+             *     `journal_append`가 `parse`보다 클 수 있다 — 유실·증폭을 볼 때 두 단위를 섞어 나누지 않는다.
+             *     펼치기가 없는 줄은 레코드 하나라 두 수가 같다.
+             *
              * @enum {string}
              */
             stage: "recv" | "parse" | "journal_append" | "store_insert";

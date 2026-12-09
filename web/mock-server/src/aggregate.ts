@@ -15,8 +15,11 @@ type StatsColumn = DataQueryComponents['schemas']['StatsColumn'];
 /** 복합 키를 이을 때 쓰는 구분자. 필드 값에 나타날 수 없는 문자여야 한다. */
 const KEY_SEPARATOR = String.fromCharCode(0x1f);
 
+type MetricOp = 'count' | 'distinct_count' | 'sum' | 'min' | 'max' | 'avg';
+const METRIC_OPS: readonly MetricOp[] = ['count', 'distinct_count', 'sum', 'min', 'max', 'avg'];
+
 interface Metric {
-  readonly op: 'count' | 'distinct_count' | 'sum';
+  readonly op: MetricOp;
   readonly field?: string;
   readonly alias?: string;
   readonly approximate?: boolean;
@@ -31,6 +34,11 @@ function metricColumnName(metric: Metric): string {
       return metric.alias ?? `sum_${metric.field ?? ''}`;
     case 'distinct_count':
       return metric.alias ?? `distinct_${metric.field ?? ''}`;
+    case 'min':
+    case 'max':
+    case 'avg':
+      // S7: 나머지 지표의 기본 이름은 `<op>_<field>`다(spec/ir/README.md §5).
+      return metric.alias ?? `${metric.op}_${metric.field ?? ''}`;
     default: {
       const exhaustive: never = metric.op;
       throw unsupportedCapability(`모르는 지표 연산이다: ${String(exhaustive)}`);
@@ -43,9 +51,9 @@ function readMetric(raw: unknown): Metric {
     throw unsupportedCapability('지표는 객체여야 한다.');
   }
   const record = raw as Record<string, unknown>;
-  const op = record['op'];
-  if (op !== 'count' && op !== 'distinct_count' && op !== 'sum') {
-    throw unsupportedCapability(`v0의 지표 연산은 count·distinct_count·sum이다: ${String(op)}`);
+  const op = METRIC_OPS.find((candidate) => candidate === record['op']);
+  if (op === undefined) {
+    throw unsupportedCapability(`지표 연산은 ${METRIC_OPS.join('·')}이다: ${String(record['op'])}`);
   }
   const field = record['field'];
   if (field !== undefined && typeof field !== 'string') {
@@ -54,7 +62,7 @@ function readMetric(raw: unknown): Metric {
   if (field !== undefined && !KNOWN_FIELDS.has(field)) {
     throw unknownField(field, { reason: '목이 아는 필드가 아니다', field });
   }
-  if ((op === 'sum' || op === 'distinct_count') && field === undefined) {
+  if (op !== 'count' && field === undefined) {
     throw badRequest(`${op}에는 field가 필요하다 (spec/ir/common.schema.json Metric).`);
   }
   const alias = record['alias'];
@@ -90,7 +98,11 @@ function readFields(raw: unknown, what: string): readonly string[] {
   });
 }
 
-function computeMetric(metric: Metric, rows: readonly MockEvent[]): number {
+/**
+ * 지표 하나. `min`·`max`·`avg`는 값이 있는 레코드만 보고, 값이 하나도 없으면 `null`이다(spec/ir/README.md §3.2 3.21·3.22).
+ * 시각 필드의 `min`·`max`는 RFC 3339 문자열로 돌려준다(3.23). 목은 시각을 늘 `...Z` ISO 문자열로 두므로 글자 비교가 시간 순서와 같다.
+ */
+function computeMetric(metric: Metric, rows: readonly MockEvent[]): FieldValue {
   switch (metric.op) {
     case 'count':
       return rows.length;
@@ -110,11 +122,46 @@ function computeMetric(metric: Metric, rows: readonly MockEvent[]): number {
       }
       return seen.size;
     }
+    case 'min':
+    case 'max':
+      return extreme(metric.op, metric.field ?? '', rows);
+    case 'avg': {
+      const field = metric.field ?? '';
+      let total = 0;
+      let n = 0;
+      for (const row of rows) {
+        const value = row[field];
+        if (typeof value === 'number') {
+          total += value;
+          n += 1;
+        }
+      }
+      return n === 0 ? null : total / n;
+    }
     default: {
       const exhaustive: never = metric.op;
       throw unsupportedCapability(`모르는 지표 연산이다: ${String(exhaustive)}`);
     }
   }
+}
+
+function extreme(op: 'min' | 'max', field: string, rows: readonly MockEvent[]): FieldValue {
+  let best: number | string | null = null;
+  for (const row of rows) {
+    const value = row[field];
+    if (typeof value !== 'number' && typeof value !== 'string') continue;
+    if (typeof value === 'string' && Number.isNaN(Date.parse(value))) {
+      // 3.20: min·max는 수·시각에만. 목의 문자열 필드가 섞이면 실행 전에 거절해야 하는 질의다.
+      throw unsupportedCapability(`${op}는 수·시각 필드에만 쓴다: ${field}`);
+    }
+    if (best === null || (op === 'min' ? value < best : value > best)) best = value;
+  }
+  return best;
+}
+
+/** 순위·계열 상한을 고를 때의 첫 지표 값. 수가 아니면(시각·없음) 0으로 본다 — 순서만 정하는 데 쓴다. */
+function rankValue(value: FieldValue | undefined): number {
+  return typeof value === 'number' ? value : 0;
 }
 
 const INTERVAL_PATTERN = /^([1-9][0-9]{0,4})([smhd])$/;
@@ -203,7 +250,7 @@ export function runAggregation(aggregation: unknown, rows: readonly MockEvent[])
       }
       const ranked = [...buckets.entries()]
         .map(([key, bucketRows]) => [key, computeMetric(metric, bucketRows)] as const)
-        .sort((a, b) => (descending ? b[1] - a[1] : a[1] - b[1]))
+        .sort((a, b) => (descending ? rankValue(b[1]) - rankValue(a[1]) : rankValue(a[1]) - rankValue(b[1])))
         .slice(0, limit);
 
       return {
@@ -252,7 +299,7 @@ function timeSeries(spec: Record<string, unknown>, rows: readonly MockEvent[]): 
     const totals = new Map<string, number>();
     for (const entry of entries) {
       const key = entry.dimensions.join(KEY_SEPARATOR);
-      totals.set(key, (totals.get(key) ?? 0) + (entry.values[0] ?? 0));
+      totals.set(key, (totals.get(key) ?? 0) + rankValue(entry.values[0]));
     }
     const keep = new Set(
       [...totals.entries()]

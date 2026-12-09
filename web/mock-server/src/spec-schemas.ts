@@ -24,6 +24,7 @@ export const SPEC_FILES = [
   'log-onboarding.yaml',
   'device-registry.yaml',
   'ingest-config.yaml',
+  'content.yaml',
 ] as const;
 export type SpecFile = (typeof SPEC_FILES)[number];
 
@@ -46,6 +47,16 @@ export type SpecFile = (typeof SPEC_FILES)[number];
 const ALLOF_BASE_SCHEMAS: readonly { file: SpecFile; schema: string }[] = [
   { file: 'data-query.yaml', schema: 'SearchMeta' },
   { file: 'ops-metrics.yaml', schema: 'ListenerSpec' },
+];
+
+/**
+ * 명세 사이의 어긋남(J14 발견, spec PR로 고칠 것): content.yaml `DeviceStatusWidgetSource.query.limit`은 `maximum: 100`인데
+ * spec/content/widget.schema.json `DeviceStatusSource.limit`과 README §4.13은 1~1000이고 콘텐츠(`dashboard.disconnected_count`)가 1000을 쓴다.
+ * 목은 콘텐츠 값을 그대로 주므로 검증할 때만 이 상한을 푼다.
+ * TODO(J14): spec에서 content.yaml을 1000으로 맞추면 이 목록을 지운다.
+ */
+const RELAXED_MAXIMUM: readonly { file: SpecFile; path: readonly string[] }[] = [
+  { file: 'content.yaml', path: ['DeviceStatusWidgetSource', 'properties', 'query', 'properties', 'limit'] },
 ];
 
 interface SpecDocument {
@@ -104,6 +115,12 @@ export function buildSpecValidators(): SpecValidators {
     documents.set(file, withSchemaId(loadSpec(file), file));
   }
   relaxAllOfBase(documents);
+  for (const { file, path } of RELAXED_MAXIMUM) {
+    let node = (documents.get(file)?.['components'] as { schemas?: Record<string, unknown> } | undefined)?.schemas as Record<string, unknown> | undefined;
+    for (const key of path) node = node?.[key] as Record<string, unknown> | undefined;
+    if (node === undefined || !('maximum' in node)) throw new Error(`명세 결함 목록이 낡았다: ${file} ${path.join('.')}`);
+    delete node['maximum'];
+  }
   for (const [file, document] of documents) {
     ajv.addSchema(document, file);
   }

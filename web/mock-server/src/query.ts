@@ -9,6 +9,7 @@
  */
 import type { DataQueryComponents } from '@web/api-client';
 import { runAggregation } from './aggregate.ts';
+import { attackOverlaps, attackRows } from './attacks.ts';
 import { parseMockDsl } from './dsl.ts';
 import { evaluateFilter } from './ir-filter.ts';
 import { KNOWN_FIELDS, type MockEvent } from './log-store.ts';
@@ -19,6 +20,7 @@ import {
   invalidTimeRange,
   timeRangeRequired,
   unknownField,
+  unsupportedCapability,
 } from './problems.ts';
 
 type SearchResponse = DataQueryComponents['schemas']['SearchResponse'];
@@ -245,9 +247,12 @@ export function runSearch(
       ? (irPage as Record<string, unknown>)['cursor']
       : record['cursor'];
 
+  const attacks = hasIr && source['source'] === 'attacks';
+  const rows = attacks ? attackRows(events) : events;
   const matched = applySort(
-    events.filter((event) => inRange(event, timeRange) && (filter === null || evaluateFilter(filter, event))),
-    sort,
+    rows.filter((event) => (attacks ? attackOverlaps(event, timeRange) : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event))),
+    // attacks의 기본 정렬은 attack_started_at 내림차순(sources.json default_sort).
+    attacks && source['sort'] === undefined ? [{ field: 'attack_started_at', descending: true }] : sort,
   );
 
   const queryFingerprint = fingerprint({ timeRange, filter, sort, limit });
@@ -318,8 +323,14 @@ export function runStats(
       ? readEngine(record['engine'])
       : { engine: engineOverride, defaultUsed: false };
 
-  const matched = events.filter(
-    (event) => inRange(event, timeRange) && (filter === null || evaluateFilter(filter, event)),
+  const attacks = hasIr && source['source'] === 'attacks';
+  if (attacks && typeof aggregation === 'object' && aggregation !== null && (aggregation as Record<string, unknown>)['kind'] === 'time_series') {
+    // IR 4.13: attacks 원천은 time_series를 하지 않는다.
+    throw unsupportedCapability('attacks 원천은 time_series 집계를 하지 않는다 (spec/ir/README.md §3.3).');
+  }
+  const rows = attacks ? attackRows(events) : events;
+  const matched = rows.filter(
+    (event) => (attacks ? attackOverlaps(event, timeRange) : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event)),
   );
   const result = runAggregation(aggregation, matched);
   const { tookMs, scannedRows } = engineCost(engine, matched.length, result.rows.length, true);

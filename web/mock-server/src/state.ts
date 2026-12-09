@@ -7,9 +7,12 @@
 import type { OpsMetricsComponents } from '@web/api-client';
 import {
   DEFAULT_STORE_OPTIONS,
+  buildCounterEvents,
   buildEvents,
+  pinsCategory,
   type MockEvent,
 } from './log-store.ts';
+import { ContentCatalog, type ContentContext } from './content.ts';
 import { PipelineSimulator, SNAPSHOT_WINDOW_SECONDS, type PipelineInput } from './pipeline.ts';
 import { HttpProblem, badRequest, conflict, loadgenUnavailable, notFound } from './problems.ts';
 import { ConfigRevision, DEVICE_TYPES, DeviceRegistry } from './registry.ts';
@@ -46,6 +49,13 @@ export interface MockScenario {
    * 둘 이상이면 리스너 API가 `instance` 질의 인자를 요구한다(ops-metrics.yaml `ListenerInstance`).
    */
   readonly ingestInstances?: readonly string[];
+  /** `false`면 목 로그를 지금 시각으로 다시 만들지 않는다(테스트). 기본은 5분마다 다시 만든다. */
+  readonly refreshStore?: boolean;
+  /**
+   * 지금 못 하는 콘텐츠 기능(spec/content/README.md §4.5 `requires` 값·`ir.metric.<op>`). 그 기능을 쓰는 위젯은
+   * `availability: unavailable`로 나간다. 예: `store.category.metrics`(F11 전 실제 상태).
+   */
+  readonly contentUnavailable?: readonly string[];
 }
 
 export const DEFAULT_SCENARIO: MockScenario = { processStatusOverrides: {} };
@@ -67,8 +77,16 @@ interface ListenerRecord {
   testLogsUntilMs: number;
 }
 
+/**
+ * 목 로그를 다시 만드는 주기. 로그는 시작 시각 기준으로 만들어지므로 목을 오래 띄워 두면 "최근 1시간"이 빈다(콘텐츠 화면의
+ * Monitor는 1시간이 기본이다). 같은 씨앗으로 지금 시각에 다시 만든다 — 다시 만들면 그전 검색 커서는 이어지지 않는다(`invalid-cursor`).
+ */
+const STORE_REFRESH_MS = 5 * 60_000;
+
 export class MockState {
-  readonly events: readonly MockEvent[];
+  private store: { readonly builtAtMs: number; readonly events: readonly MockEvent[]; readonly counters: readonly MockEvent[] };
+  /** 테스트가 시각을 고정하려고 끈다. */
+  private readonly refreshStore: boolean;
   private readonly scenario: MockScenario;
   private readonly simulator: PipelineSimulator;
   private readonly listeners = new Map<string, ListenerRecord>();
@@ -82,10 +100,46 @@ export class MockState {
   /** 장비·리스너·로그 유형 공통 리비전(IC-D11). */
   readonly revision: ConfigRevision;
   readonly registry: DeviceRegistry;
+  /** 콘텐츠 팩(schema/gen/json/content-pack.json)과 펼치기. */
+  readonly content = new ContentCatalog();
 
   /**
    * @param knownLogType 사용자 로그 유형이 있는가(log-onboarding 목). 장비 등록의 `log_type_id` 검사에 쓴다.
    */
+  private static buildStore(nowMs: number): MockState['store'] {
+    const options = { ...DEFAULT_STORE_OPTIONS, nowMs };
+    return { builtAtMs: nowMs, events: buildEvents(options), counters: buildCounterEvents(options) };
+  }
+
+  private current(): MockState['store'] {
+    const nowMs = Date.now();
+    if (this.refreshStore && nowMs - this.store.builtAtMs > STORE_REFRESH_MS) this.store = MockState.buildStore(nowMs);
+    return this.store;
+  }
+
+  /** 목 로그(event_time 내림차순). 카운터(`metrics`)는 담지 않는다 — {@link eventsFor}. */
+  get events(): readonly MockEvent[] {
+    return this.current().events;
+  }
+
+  /**
+   * 요청 본문이 읽을 저장소. IR 조건이 `category = metrics`를 고정하면 카운터 레코드, 아니면 로그다(log-store.ts `pinsCategory`).
+   */
+  eventsFor(body: unknown): readonly MockEvent[] {
+    const ir = typeof body === 'object' && body !== null ? (body as Record<string, unknown>)['ir'] : undefined;
+    const filter = typeof ir === 'object' && ir !== null ? (ir as Record<string, unknown>)['filter'] : undefined;
+    const store = this.current();
+    return pinsCategory(filter, 'metrics') ? store.counters : store.events;
+  }
+
+  /** 콘텐츠 펼치기의 테넌트 사정(content.ts): 등록 장비 유형과 못 하는 기능. */
+  contentContext(): ContentContext {
+    return {
+      registeredTypeCodes: this.registry.activeTypeCodes(),
+      unavailable: new Set(this.scenario.contentUnavailable ?? []),
+    };
+  }
+
   constructor(
     scenario: MockScenario = DEFAULT_SCENARIO,
     nowMs: number = Date.now(),
@@ -97,7 +151,8 @@ export class MockState {
     this.ingestInstances = instances.length > 1 ? [...instances] : [];
     this.revision = new ConfigRevision(nowMs);
     this.registry = new DeviceRegistry(this.revision, knownLogType, nowMs);
-    this.events = buildEvents({ ...DEFAULT_STORE_OPTIONS, nowMs });
+    this.store = MockState.buildStore(nowMs);
+    this.refreshStore = scenario.refreshStore !== false;
     this.simulator = new PipelineSimulator(nowMs);
     this.loadgen = { state: 'stopped' };
 
