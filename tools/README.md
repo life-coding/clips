@@ -315,6 +315,45 @@ loggen run --scenario steps.json --data-dir ~/.config/loadgen --json   # 저장�
 device_id로 등록해 둔다(B3.md "어플라이언스 시험 안내"). 등록이 안 되어 셀 수 없으면 결과는 **`unverifiable`(셀 수 없음)이지
 `loss`가 아니다** — 화면이 등록 단계를 보여 준다.
 
+## loggen counters — 카운터·상태 로그를 주기적으로 (B5)
+
+장비가 주기적으로 보내는 통계(존·인터페이스별 바이트·패킷, 장비 자원)를 **장비·존마다 구간(`--interval`)마다 한 줄**씩
+만든다. 이벤트 생성처럼 EPS 비율로 섞지 않는다. Monitor의 DDoS·방화벽·IPS 화면(M-DD5~DD9, M-FW8, M-IPS8)을 장비 없이
+채우는 용도다(docs/spec/security-content.md §5.4). 작업 문서: [B5](../docs/plan/tasks/B5.md).
+
+```bash
+# 칸 모양 확인: 한 구간만 표준출력으로
+loggen counters --print-one --devices 1 --zones 2
+
+# 과거 하루를 기다리지 않고 파일로 (구간 끝 시각이 줄 시각이다)
+loggen counters --start 2026-12-08T00:00:00Z --end 2026-12-09T00:00:00Z --out counters.log
+
+# 실시간: 10초마다 장비 2대 × 존 4개, TCP로. DDOS는 송신 주소로 장비를 알아보므로 --source-ip
+loggen counters --devices 2 --zones 4 --proto tcp --addr 127.0.0.1:5514 --source-ip 127.0.0.2
+
+# DDoS만, 공격을 자주(평균 5분 간격, 1~3분)
+loggen counters --module Attack_Start,Attack_End,bridgePort,physicalPort,dpxStatus   --attack-every 5m --attack-min 1m --attack-max 3m
+```
+
+| 모듈 (장비) | 한 구간에 나오는 줄 |
+|---|---|
+| `Attack_Start`·`Attack_End` (DDOS) | 공격이 시작·끝난 구간에만. 끝 줄 `duration`은 ms |
+| `bridgePort` (DDOS) | 존마다 1 + 합계 행 1(`TotalZone`·`bridgeall`, `summary_type=1`) |
+| `physicalPort` (DDOS) | 포트(존)마다 1 + 합계 행 1 |
+| `dpxStatus`·`NMS_Performance_Data` (DDOS) | 장비마다 1 |
+| `stat_interface` (NGFW) | 인터페이스마다 1 |
+| `stat_allow_deny_traffic`·`stat_system` (NGFW) | 장비마다 1 |
+| `Aips_Interface` (IPS) | 인터페이스 × 프로토콜(TCP·UDP·ICMP·ETC) |
+| `Aips_Securityzone` (IPS) | 보안 존 × 방향(EI·IE) × 프로토콜 |
+| `Aips_System_Resource` (IPS) | 장비마다 1 |
+
+칸끼리 맞춘다: `total` = 프로토콜 합, rx = tx + drop(통과 = 받음 − 차단), 합계 행 = 존 행 합, IPS rx = allow + block·detect ≥ block,
+방화벽 허용 + 차단 = 인터페이스 수신 합, `*_bps`·`*_pps` = 구간 양 ÷ 구간 초. 공격 구간에는 그 존의 인바운드 트래픽이
+`--attack-factor`배로 늘고 대부분 drop으로 간다. `delta_time`은 기본 초(`--delta-unit ms`로 바꿀 수 있다 — 로그 정의 예시가
+서로 달라 어플라이언스에서 확인할 값). 같은 `--seed`·설정·구간이면 같은 바이트가 나온다.
+
+아직 웹 화면·시나리오 파일로는 못 돌린다(시나리오 형식 `spec/openapi/loadgen.yaml`에 카운터 칸이 없다 — B5 남은 문제).
+
 ---
 
 ## logsink
@@ -436,7 +475,7 @@ go test -run '^$' -bench . -benchmem ./tools/internal/gen/
 |---|---|
 | `loggen/`, `logsink/`, `bench/` | 명령 하나씩 |
 | `internal/logschema` | `log-schema.json`을 생성에 필요한 만큼만 읽는다. **흐름 A의 파서 정의가 나오면 교체한다** |
-| `internal/gen` | 줄 생성. 생성 계획을 미리 세우고 이벤트마다 할당하지 않는다 |
+| `internal/gen` | 줄 생성. 생성 계획을 미리 세우고 이벤트마다 할당하지 않는다. `counter*.go`는 카운터·상태 로그 구간 생성 (B5) |
 | `internal/send`, `internal/recv` | 전송·수신 (UDP/TCP/TLS/HTTP, 파일) |
 | `internal/loadgen` | 생성+전송을 묶어 목표 EPS로 돌린다. 제어 API도 여기 있다 |
 | `internal/opsapi` | `spec/openapi/ops-metrics.yaml`의 Loadgen* 스키마. **명세를 따라간다** |
