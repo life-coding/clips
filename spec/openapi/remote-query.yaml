@@ -854,7 +854,7 @@ components:
             |---|---|
             | `sort` | 검색 `sort[].field` |
             | `dimension` | `top_n.field`, `time_series.group_by[]`, `group_by.fields[]` |
-            | `metric` | 지표의 `field`(`sum`, `distinct_count`), `distinct_count.field` |
+            | `metric` | 지표의 `field`(`sum`, `distinct_count`, S7부터 `min`·`max`·`avg`), `distinct_count.field` |
 
             어댑터는 모르는 쓰임 값을 무시한다(쓰임 추가는 같은 메이저에서 허용). 상한 4096 필드 —
             필드 단위로 적는 것은 예외(다중 타입 칸, 목록 칸)뿐이라 이 크기에 한참 못 미친다.

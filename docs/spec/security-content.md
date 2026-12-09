@@ -2,7 +2,7 @@
 
 | 항목 | 값 |
 |---|---|
-| 상태 | **확정 v1** (2026-12-09) — §1~§7 전부 확정. §8의 새 질문(SC-Q10)이 가리키는 규칙 한 줄(카운터 합계 행)만 미확정 |
+| 상태 | **확정 v1** (2026-12-09) — §1~§7 전부 확정. §8의 새 질문(SC-Q10)이 가리키는 규칙 한 줄(카운터 합계 행)만 미확정 — S7이 lead 잠정 (a)로 계약에 적용했다(사용자 확인 전) |
 | 판 이력 | 초안 v0 (2026-12-07, 조사·명세 작업자) → **v1 (2026-12-09)**: SC-Q1~Q9 추천대로 결정(SC-D1~D9), §5 공백을 "로그 정의 매핑으로 닫히는 것 / 실제 엔진·계약 작업"으로 다시 가름, §6 순서·작업 ID 확정 |
 | 접두어 | `SC` (기능 `SC-R*`, 비기능 `SC-N*`, 미결정 `SC-Q*`, 결정 `SC-D*`) |
 | 틀 | [README.md](README.md) |
@@ -221,8 +221,8 @@
 | M-DD2 | 진행 중 공격 표 | 지금 무엇이 어디에 | `attack_id`, `zone`, `signature`, 시작 시각, 지속 | 원본(시작은 있고 종료 없음) | 표(존·유형·시작·지속·현재 속도) | 10초 | A-DD1 |
 | M-DD3 | 공격 유형 분포 | 어떤 유형인가 | `signature`(DDoS 탐지 규칙명), `proto`, `category`=threat·`device_type`=DDOS | `group_by(signature, proto)` / threat | 가로 막대(유형) + 프로토콜 색 | 10초 | S |
 | M-DD4 | 존별 공격·차단 | 어느 존이 맞나 | `zone`(ddos), `dev.zone_name`(탐지 로그) | `group_by(zone)` / 원본. 탐지 로그의 존은 장비 칸이라 롤업 불가 — 공백 G4 | 존별 막대(건수·차단량) | 10초 | M-DD1 필터 |
-| M-DD5 | **인바운드 / 아웃바운드 트래픽 (프로토콜별)** | 들어오고 나가는 양이 프로토콜별로 얼마 | 카운터: 방향 × 프로토콜(TCP·UDP·ICMP·ICMPv6·기타) × bps·pps | `–` **공백 G1**(카운터 로그 미저장). 메운 뒤: `time_series(1m, group_by direction, proto)` + `sum(bytes)` → bps | 위·아래 거울 영역 차트(위 = 인바운드, 아래 = 아웃바운드, 색 = 프로토콜), bps↔pps 전환 | 5~10초 | 구간 → A-DD2 |
-| M-DD6 | **존별 트래픽 (인·아웃바운드)** | 어느 존으로 얼마 | 카운터: 존 × 방향 × bps·pps | `–` 공백 G1. 메운 뒤 `group_by(zone, direction)` | 존별 작은 거울 차트 묶음(small multiples) | 10초 | A-DD2(존) |
+| M-DD5 | **인바운드 / 아웃바운드 트래픽 (프로토콜별)** | 들어오고 나가는 양이 프로토콜별로 얼마 | 카운터: 방향 × 프로토콜(TCP·UDP·ICMP·ICMPv6·기타) × bps·pps | `–` **공백 G1**(카운터 로그 미저장). 메운 뒤: `time_series(1m, group_by stat_direction, proto)` + `sum(bytes)` → bps, 필터 `summary = false`(S7, spec/ir 예제 q14) | 위·아래 거울 영역 차트(위 = 인바운드, 아래 = 아웃바운드, 색 = 프로토콜), bps↔pps 전환 | 5~10초 | 구간 → A-DD2 |
+| M-DD6 | **존별 트래픽 (인·아웃바운드)** | 어느 존으로 얼마 | 카운터: 존 × 방향 × bps·pps | `–` 공백 G1. 메운 뒤 `group_by(stat_zone, stat_direction)`, 필터 `summary = false`(S7) | 존별 작은 거울 차트 묶음(small multiples) | 10초 | A-DD2(존) |
 | M-DD7 | 통과 vs 차단 | 방어가 효과 있나 | 카운터: 방향 × 결과(수신·통과·차단) | `–` 공백 G1 | 누적 영역(통과·차단) + 차단 비율 | 10초 | A-DD2 |
 | M-DD8 | 임계값 대비 | 임계값·용량 대비 얼마 | `rate`, `threshold_pkts`, `threshold_bytes` + 카운터 | 부분: 공격 로그의 `rate`·임계값은 원본에 있다. 시계열 최고치는 `max` 필요(공백 G3) | 선 + 임계값 가로선 | 10초 | A-DD1 |
 | M-DD9 | 장비 자원 | 장비가 버티나 | CPU·메모리·세션·코어별 사용률 | `–` 공백 G1 | 작은 선 | 10초 | Monitor › Devices |
@@ -442,13 +442,13 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 | ID | 흐름 | 내용 | 입력(이 명세의 절) | 선행 |
 |---|---|---|---|---|
 | **S6** | spec | 콘텐츠 팩 형식(`schema/content/widgets`·`boards` JSON Schema, §4.6 칸·규칙), `/api/v1/content/boards`·`/boards/{id}` OpenAPI | §4.6, SC-D1·D4·D6 | – |
-| **S7** | spec | ① IR v0에 지표 `min`·`max`·`avg` ② 매핑 변환 `expand`(칸 명시 목록 → 키 필드 + `bytes`·`pkts`)와 **Journal 한 줄 → 여러 레코드 규칙**(같은 원문 위치·순번, 원문은 첫 레코드만 또는 공유 — S7에서 정한다) ③ `metrics` 카테고리 필드 확장(`zone`·`iface`·`direction`·`outcome`·`interval_ms`, 기존 `proto`·`bytes`·`pkts`는 공통) | §5.2 G1·G3, §5.3, SC-D2 | – |
+| **S7** | spec | ① IR v0에 지표 `min`·`max`·`avg` ② 매핑 변환 `expand`(칸 명시 목록 → 키 필드 + `bytes`·`pkts`)와 **Journal 한 줄 → 여러 레코드 규칙**(연속 offset + `expand_index`·`expand_count`, 원문은 머리 레코드만 — S7에서 정했다) ③ `metrics` 카테고리 필드 확장(`stat_zone`·`stat_direction`·`outcome`·`interval_ms`·`summary`, 인터페이스는 기존 `interface_name`, 기존 `proto`·`bytes`·`pkts`는 공통). 결과: [S7.md](../plan/tasks/S7.md), [spec/journal/expand.md](../../spec/journal/expand.md), [spec/ir/README.md](../../spec/ir/README.md) §3.2 | §5.2 G1·G3, §5.3, SC-D2 | – |
 | **B5** | B | loggen 카운터 모듈: 주기 송출, 칸 일관성(drop ≤ rx, total = 합), bps·pps·자원 칸 흔들기, 공격 구간 동조, 예시 없는 모듈 값 | §5.4 | – (S7과 함께 시작) |
 | **A12** | A | G4: threat에 `zone`·`attack_id` + `dpxIps` 매핑 수정. G2: `aips_pkt_dir` 사전(추정 표시) + `Aips_Event` 매핑 | §5.2 G2·G4 | – |
 | **A11** | A | `metrics` 카테고리 + 카운터 매핑: 1묶음 `bridgePort`·`physicalPort`·`dpxStatus`, 2묶음 `NMS_Performance_Data`·`Threshold-based_*_Status`·`stat_system`·`stat_monitor`·`Aips_Interface`·`Aips_System_*`. 골든 테스트는 예시값 | §5.3 | S7 |
 | **A13** | A | 1차 위젯 15개·화면 4개(Dashboard, Monitor Firewall·IPS·DDoS) 콘텐츠 파일 + 생성기 검사 | §4.2·§4.3·§6.1 | S6 (M-DD5·DD6 파일은 A11 뒤) |
 | **D5** | D | ingest 매핑 엔진에 `expand` 구현(줄 하나 → 레코드 N개, 배치 안에서 할당 없이) | S7 | S7 |
-| **F11** | F | `metrics` 원본 테이블(`table.categories`에 추가) + `counter` 롤업(차원 device_id·zone·direction·proto·outcome, 합 bytes·pkts, `max` 상태) + `threat` 롤업 `zone` 차원 | §5.2 G1·G3·G4 | A11, S7 |
+| **F11** | F | `metrics` 원본 테이블(`table.categories`에 추가, `expand_index` 보관) + `counter` 롤업(차원 device_id·`stat_zone`·`stat_direction`·proto·outcome·`summary`, 합 bytes·pkts, 자원 칸의 `min`·`max` 상태와 `avg`용 합·값 있는 수 — spec/ir/README.md §3.2 3.29) + `threat` 롤업 `zone` 차원. `metrics`는 `stats` 롤업 원천에 넣지 않는다(이벤트 건수에 섞이지 않게) | §5.2 G1·G3·G4 | A11, S7 |
 | **H14** | H | 콘텐츠 API(S6) + IR `min`·`max`·`avg` 실행(ClickHouse·기준 구현) | §4.6, G3 | S6, S7 |
 | **J14** | J | Dashboard·Monitor Firewall·IPS·DDoS 화면을 콘텐츠 API로 그리기, 공통 부품(stat·line·stacked_bar·mirror_area·gantt·top_table·matrix) | §4.2·§4.3·§4.7 | H14, A13 (부품은 S6 뒤 바로) |
 | (이후) | A·F·H·J·I | A7 묶음으로 G6 매핑 + `table.categories`, IC v2(내부 대역) → D·H, G7 가용성(H), G8 측정(I) | §6.2 | 2·3차 |
@@ -492,7 +492,7 @@ API 초안(경로와 동작만, 본문은 spec PR — AGENTS.md §5.4)
 
 | 번호 | 질문 | 선택지 | 추천 |
 |---|---|---|---|
-| SC-Q10 | 카운터 로그의 **합계 행**(`bridgePort` 등의 `summary_type`=1 "Total Zone", `zone_type`, `nif_total`)을 어떻게 다루나? 개별 존 행과 함께 오므로 그냥 더하면 두 번 센다 | (a) 합계 행도 저장하고, 레코드에 `summary`(합계 여부) 필드를 둔다. 존별 위젯은 개별 행만, 전체 위젯은 합계 행만 쓴다(콘텐츠의 `query` 필터) (b) 합계 행을 버리고 전체는 개별 행을 더해 만든다 (c) 개별 행을 버리고 합계 행만 | **(a).** 장비가 계산한 합계가 진짜 값이다(개별 존에 속하지 않는 트래픽도 합계에는 들어갈 수 있다 — **추정**). 필터는 콘텐츠에 적으므로 엔진 분기가 없다. S7에서 필드 이름을 정한다 |
+| SC-Q10 | **lead 잠정 (a) 적용 (2026-12-09, S7) — 사용자 확인 전.** 필드는 `metrics.summary`(bool), 규칙은 [spec/journal/expand.md](../../spec/journal/expand.md) §3.4. (b)·(c)로 바뀌면 ingest 규칙 한 줄만 바뀐다. 카운터 로그의 **합계 행**(`bridgePort` 등의 `summary_type`=1 "Total Zone", `zone_type`, `nif_total`)을 어떻게 다루나? 개별 존 행과 함께 오므로 그냥 더하면 두 번 센다 | (a) 합계 행도 저장하고, 레코드에 `summary`(합계 여부) 필드를 둔다. 존별 위젯은 개별 행만, 전체 위젯은 합계 행만 쓴다(콘텐츠의 `query` 필터) (b) 합계 행을 버리고 전체는 개별 행을 더해 만든다 (c) 개별 행을 버리고 합계 행만 | **(a).** 장비가 계산한 합계가 진짜 값이다(개별 존에 속하지 않는 트래픽도 합계에는 들어갈 수 있다 — **추정**). 필터는 콘텐츠에 적으므로 엔진 분기가 없다. S7에서 필드 이름을 정한다 |
 
 ---
 

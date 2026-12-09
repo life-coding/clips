@@ -137,11 +137,19 @@ const (
 
 // 카테고리 필드 (2계층): metrics
 const (
-	FieldMetricsCpuUsage      FieldID = 7000 // double
-	FieldMetricsMemoryUsage   FieldID = 7001 // double
-	FieldMetricsDiskUsage     FieldID = 7002 // double
-	FieldMetricsSessionCount  FieldID = 7003 // int64
-	FieldMetricsInterfaceName FieldID = 7004 // string
+	FieldMetricsCpuUsage       FieldID = 7000 // double
+	FieldMetricsMemoryUsage    FieldID = 7001 // double
+	FieldMetricsDiskUsage      FieldID = 7002 // double
+	FieldMetricsSessionCount   FieldID = 7003 // int64
+	FieldMetricsInterfaceName  FieldID = 7004 // string
+	FieldMetricsStatZone       FieldID = 7005 // string
+	FieldMetricsStatDirection  FieldID = 7006 // string
+	FieldMetricsOutcome        FieldID = 7007 // string
+	FieldMetricsIntervalMs     FieldID = 7008 // int64
+	FieldMetricsSummary        FieldID = 7009 // bool
+	FieldMetricsCpuUsageMax    FieldID = 7010 // double
+	FieldMetricsMemoryUsageMax FieldID = 7011 // double
+	FieldMetricsDiskUsageMax   FieldID = 7012 // double
 )
 
 // FieldMeta는 필드 하나의 뜻이다. 질의 계층이 이름과 타입을 확인하는 데 쓴다.
@@ -244,6 +252,14 @@ var ModelFields = []FieldMeta{
 	{ID: 7002, Name: "disk_usage", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "disk_usage", InHeader: false, Normalize: ""},
 	{ID: 7003, Name: "session_count", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "session_count", InHeader: false, Normalize: ""},
 	{ID: 7004, Name: "interface_name", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "interface_name", InHeader: false, Normalize: ""},
+	{ID: 7005, Name: "stat_zone", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_zone", InHeader: false, Normalize: ""},
+	{ID: 7006, Name: "stat_direction", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.stat_direction", InHeader: false, Normalize: ""},
+	{ID: 7007, Name: "outcome", Type: TypeString, Collation: "ci", Layer: "category", Category: "metrics", OCSFPath: "unmapped.outcome", InHeader: false, Normalize: ""},
+	{ID: 7008, Name: "interval_ms", Type: TypeInt64, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.interval_ms", InHeader: false, Normalize: ""},
+	{ID: 7009, Name: "summary", Type: TypeBool, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.summary", InHeader: false, Normalize: ""},
+	{ID: 7010, Name: "cpu_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.cpu_usage_max", InHeader: false, Normalize: ""},
+	{ID: 7011, Name: "memory_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.memory_usage_max", InHeader: false, Normalize: ""},
+	{ID: 7012, Name: "disk_usage_max", Type: TypeDouble, Collation: "n/a", Layer: "category", Category: "metrics", OCSFPath: "unmapped.disk_usage_max", InHeader: false, Normalize: ""},
 }
 
 // fieldByName은 이름·별칭 → 필드다. 장비 고유 필드는 모듈별 칸 표(ModuleColumns)에 있다.
@@ -331,6 +347,14 @@ var fieldByName = map[string]FieldID{
 	"disk_usage":                    7002,
 	"session_count":                 7003,
 	"interface_name":                7004,
+	"stat_zone":                     7005,
+	"stat_direction":                7006,
+	"outcome":                       7007,
+	"interval_ms":                   7008,
+	"summary":                       7009,
+	"cpu_usage_max":                 7010,
+	"memory_usage_max":              7011,
+	"disk_usage_max":                7012,
 	"source_ip_address":             11,
 	"sip":                           11,
 	"source_port":                   12,

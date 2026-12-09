@@ -52,7 +52,11 @@ class IrSchemaDriftTest {
     @Test
     @DisplayName("지표 op와 집계 kind 열거가 스키마와 같다")
     void aggregationEnums() {
-        assertEquals(SpecFiles.enumValues(COMMON, "/$defs/MetricOp/enum"),
+        // S7(spec PR)이 계약에 먼저 더한 지표. 구현은 H14가 한다 — 그때 이 목록을 비운다.
+        // 그 전에는 IrReader가 "모르는 지표 op"로 거절한다(조용히 틀린 값을 내지 않는다).
+        List<String> specAheadOfImplementation = List.of("min", "max", "avg");
+        assertEquals(SpecFiles.enumValues(COMMON, "/$defs/MetricOp/enum").stream()
+                        .filter(op -> !specAheadOfImplementation.contains(op)).toList(),
                 Stream.of(MetricOp.values()).map(MetricOp::wireName).toList());
         assertEquals(SpecFiles.enumValues(AGGREGATION, "/$defs/Aggregation/properties/kind/enum"),
                 Stream.of(AggregationKind.values()).map(AggregationKind::wireName).toList());

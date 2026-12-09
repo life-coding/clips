@@ -1,0 +1,39 @@
+{
+  "$comment": "SC M-DD5 인바운드·아웃바운드 × 프로토콜 트래픽 (S7) — 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 1분 버킷으로 더한다. 장비가 보낸 합계 행은 뺀다(summary = false, 보안 콘텐츠 SC-Q10 lead 잠정 (a)). bps = sum_bytes × 8 ÷ 60 은 화면이 계산한다(README §3.2 3.27)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-09T09:00:00Z",
+    "to": "2026-12-09T10:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      {
+        "op": "eq",
+        "field": "category",
+        "value": { "type": "string", "value": "metrics" }
+      },
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": { "type": "bool", "value": false }
+      },
+      {
+        "op": "in",
+        "field": "outcome",
+        "values": [
+          { "type": "string", "value": "rx" }
+        ]
+      }
+    ]
+  },
+  "aggregation": {
+    "kind": "time_series",
+    "interval": "1m",
+    "group_by": ["stat_direction", "proto"],
+    "metrics": [
+      { "op": "sum", "field": "bytes" },
+      { "op": "sum", "field": "pkts" }
+    ]
+  }
+}

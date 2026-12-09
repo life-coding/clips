@@ -147,6 +147,14 @@ public final class FieldIds {
     public static final int METRICS_DISK_USAGE = 7002; // double
     public static final int METRICS_SESSION_COUNT = 7003; // int64
     public static final int METRICS_INTERFACE_NAME = 7004; // string
+    public static final int METRICS_STAT_ZONE = 7005; // string
+    public static final int METRICS_STAT_DIRECTION = 7006; // string
+    public static final int METRICS_OUTCOME = 7007; // string
+    public static final int METRICS_INTERVAL_MS = 7008; // int64
+    public static final int METRICS_SUMMARY = 7009; // bool
+    public static final int METRICS_CPU_USAGE_MAX = 7010; // double
+    public static final int METRICS_MEMORY_USAGE_MAX = 7011; // double
+    public static final int METRICS_DISK_USAGE_MAX = 7012; // double
 
     /**
      * 필드 하나의 뜻.
@@ -258,7 +266,15 @@ public final class FieldIds {
             new FieldMeta(7001, "memory_usage", FieldType.DOUBLE, "n/a", "category", "metrics", "memory_usage", false, ""),
             new FieldMeta(7002, "disk_usage", FieldType.DOUBLE, "n/a", "category", "metrics", "disk_usage", false, ""),
             new FieldMeta(7003, "session_count", FieldType.INT64, "n/a", "category", "metrics", "session_count", false, ""),
-            new FieldMeta(7004, "interface_name", FieldType.STRING, "ci", "category", "metrics", "interface_name", false, ""));
+            new FieldMeta(7004, "interface_name", FieldType.STRING, "ci", "category", "metrics", "interface_name", false, ""),
+            new FieldMeta(7005, "stat_zone", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_zone", false, ""),
+            new FieldMeta(7006, "stat_direction", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_direction", false, ""),
+            new FieldMeta(7007, "outcome", FieldType.STRING, "ci", "category", "metrics", "unmapped.outcome", false, ""),
+            new FieldMeta(7008, "interval_ms", FieldType.INT64, "n/a", "category", "metrics", "unmapped.interval_ms", false, ""),
+            new FieldMeta(7009, "summary", FieldType.BOOL, "n/a", "category", "metrics", "unmapped.summary", false, ""),
+            new FieldMeta(7010, "cpu_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.cpu_usage_max", false, ""),
+            new FieldMeta(7011, "memory_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.memory_usage_max", false, ""),
+            new FieldMeta(7012, "disk_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.disk_usage_max", false, ""));
 
     /** 이름·별칭 → field_id. */
     private static final Map<String, Integer> BY_NAME = Map.ofEntries(
@@ -345,6 +361,14 @@ public final class FieldIds {
             Map.entry("disk_usage", 7002),
             Map.entry("session_count", 7003),
             Map.entry("interface_name", 7004),
+            Map.entry("stat_zone", 7005),
+            Map.entry("stat_direction", 7006),
+            Map.entry("outcome", 7007),
+            Map.entry("interval_ms", 7008),
+            Map.entry("summary", 7009),
+            Map.entry("cpu_usage_max", 7010),
+            Map.entry("memory_usage_max", 7011),
+            Map.entry("disk_usage_max", 7012),
             Map.entry("source_ip_address", 11),
             Map.entry("sip", 11),
             Map.entry("source_port", 12),
