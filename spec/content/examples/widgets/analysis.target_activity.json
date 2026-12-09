@@ -4,6 +4,7 @@
   "spec_ref": "A-T1",
   "title": "장비별 시간축",
   "question": "이 대상이 언제, 어느 장비에서 보였나?",
+  "group": "integrated",
   "source": {
     "kind": "stats",
     "aggregation": {
@@ -17,6 +18,11 @@
   "basis": "raw",
   "viz": { "kind": "line", "measures": [{ "column": "count" }], "series": "device_type" },
   "drilldown": {
+    "actions": [
+      { "kind": "time_zoom" },
+      { "kind": "filter", "columns": ["device_type"] },
+      { "kind": "search" }
+    ],
     "target": { "screen": "search" },
     "pass": [{ "column": "device_type", "to": "device_type" }],
     "time": "clicked_bucket"

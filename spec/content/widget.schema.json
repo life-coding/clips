@@ -19,6 +19,10 @@
       "maxLength": 256
     },
     "scope": { "$ref": "common.schema.json#/$defs/Scope" },
+    "group": {
+      "description": "갈래 꼬리표(S11-IA, SC2-R10, README §4.17). 없으면 `scope.device_type`이 있을 때 `device_type`, 없을 때 `any`로 읽는다. `scope.device_type`이 있으면 `device_type`이어야 한다(생성기 V17).",
+      "$ref": "common.schema.json#/$defs/WidgetGroup"
+    },
     "source": { "$ref": "#/$defs/Source" },
     "basis": {
       "title": "답하는 곳(작성자의 기대)",
@@ -375,12 +379,24 @@
     },
 
     "Drilldown": {
-      "title": "드릴다운",
-      "description": "행·막대·점을 누르면 `target`으로 간다. 누른 행의 `pass[].column` 값을 대상의 인자(화면) 또는 조건(검색)으로 들고 간다(SC-R5). 대상 규칙은 README §4.4.",
+      "title": "드릴다운 — 누르기 동작",
+      "description": "v1: 행·막대·점을 누르면 `target`으로 간다(SC-R5). **S11-IA(SC2-D19)부터 누르기는 화면을 떠나지 않는다**: 기본은 제자리 거르기(`filter`), 나머지는 메뉴의 동작(`actions`). `target`·`pass`·`filter`·`time`·`routes`는 이제 **이동 동작(`open` 또는 `search`)의 목적지**다 — 뜻은 README §4.4 그대로. `actions`가 없으면 옛 모양으로 읽는다(README §4.18 \"하위 호환\").",
       "type": "object",
       "additionalProperties": false,
       "required": ["target"],
       "properties": {
+        "default": {
+          "description": "값(칸·막대·조각·범례)을 그냥 눌렀을 때의 동작(S11-IA). 없으면 `filter`(거를 수 있는 칸일 때). `actions`에 있는 종류여야 한다(`actions`가 없으면 README §4.18의 묵시 동작 중 하나). 시계열 버킷·원본 행·숫자 타일의 기본은 README §4.18 표가 정한다. 예: 공격 간트 막대 = `peek`.",
+          "$ref": "#/$defs/ActionKind"
+        },
+        "actions": {
+          "title": "동작 목록 (S11-IA)",
+          "description": "메뉴(오른쪽 누르기·`⋯`·`Shift+F10`)에 보이는 동작, 이 순서대로. 있으면 **이것이 전부**다(묵시 동작을 더하지 않는다). 종류마다 하나까지. `open`·`search`는 이 드릴다운의 `target`을 쓴다 — `target`이 `search`면 `search`, 그 밖이면 `open`만 둘 수 있다(`search`는 `target`과 무관하게 지금 알약·기간·누른 행으로도 만들 수 있다, README §4.18). 새 탭은 동작 종류가 아니다 — 이동하는 동작(`open`·`search`·옆 패널의 전체 화면)은 모두 새 탭으로 열 수 있다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/Action" }
+        },
         "target": { "$ref": "#/$defs/DrilldownTarget" },
         "pass": { "$ref": "#/$defs/DrilldownPass" },
         "filter": {
@@ -555,13 +571,94 @@
       ]
     },
 
+    "ActionKind": {
+      "title": "누르기 동작 종류 (S11-IA, README §4.18)",
+      "description": "`filter` = 제자리 거르기(필터 알약 추가) · `exclude` = 이 값 빼기(≠ 알약) · `peek` = 오른쪽 옆 패널에 개체 요약 · `search` = Search에서 열기(화면 이동) · `open` = 다른 화면으로 이동(`target`, v1 드릴다운) · `time_zoom` = 누른 버킷으로 화면 기간 좁히기 · `expand` = 원본 행을 제자리에서 펼치기.",
+      "enum": ["filter", "exclude", "peek", "search", "open", "time_zoom", "expand"]
+    },
+
+    "Action": {
+      "title": "동작 하나 (S11-IA)",
+      "type": "object",
+      "required": ["kind"],
+      "properties": { "kind": { "$ref": "#/$defs/ActionKind" } },
+      "oneOf": [
+        { "$ref": "#/$defs/FilterAction" },
+        { "$ref": "#/$defs/PeekAction" },
+        { "$ref": "#/$defs/PlainAction" }
+      ]
+    },
+
+    "FilterAction": {
+      "title": "거르기·빼기",
+      "description": "누른 값으로 화면 필터 알약을 더한다(`filter` = `eq`, `exclude` = 그 값이 아닌 것 — IR `not`). 알약은 지금 보기에 붙고 📌로 모든 보기에 고정한다(SC2-D20, README §4.20).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["filter", "exclude"] },
+        "columns": {
+          "description": "알약이 될 수 있는 결과 칸(= 필드 이름인 칸: 집계 차원·검색 필드). 없으면 그린 표의 그런 칸 전부. 지표·`bucket_start`·계산한 칸은 될 수 없다(생성기 V18). 막대 조각처럼 칸 둘(분류·계열)을 함께 누르면 두 알약을 한 번에 더한다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Column" }
+        },
+        "conditions": {
+          "description": "`stat` 타일 전용: 타일을 누르면 더할 알약(예: 고위험 타일 → `{\"const_ref\": \"high_severity\"}` 상수 알약). 상수 참조 또는 `eq`·`in` IR 노드만(생성기 V18). 없으면 타일은 이 동작을 하지 않는다.",
+          "$ref": "common.schema.json#/$defs/ContentFilter"
+        }
+      }
+    },
+
+    "PeekAction": {
+      "title": "옆 패널",
+      "description": "누른 값의 개체 요약을 오른쪽 옆 패널(480px, 보던 화면 유지 — SC2-D21)에 연다. 패널 내용 = 개체 사전 `entities.<종류>.drawer` 화면 + 인자 하나(README §4.19).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "const": "peek" },
+        "column": {
+          "description": "개체 값이 있는 결과 칸. 없으면 누른 칸. 필드 이름인 칸이어야 한다.",
+          "$ref": "common.schema.json#/$defs/Column"
+        },
+        "entity": {
+          "description": "개체 종류. 없으면 개체 사전에서 그 칸(필드)의 종류를 찾는다. 사전에 없는 필드면 동작이 꺼진다.",
+          "$ref": "common.schema.json#/$defs/EntityName"
+        }
+      }
+    },
+
+    "PlainAction": {
+      "title": "선택 칸이 없는 동작",
+      "description": "`search`·`open`은 드릴다운의 `target`·`pass`·`filter`·`time`·`routes`를 쓴다. `time_zoom`은 `time_series` 원천에만, `expand`는 레코드 검색 원천에만(생성기 V18).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["search", "open", "time_zoom", "expand"] },
+        "label": {
+          "description": "메뉴 글자를 바꾼다(예: `open` → \"공격 상세 화면\"). 없으면 화면 기본 문구.",
+          "$ref": "common.schema.json#/$defs/Title"
+        }
+      }
+    },
+
     "DrilldownTarget": {
       "oneOf": [
         {
           "type": "object",
           "additionalProperties": false,
           "required": ["board"],
-          "properties": { "board": { "$ref": "common.schema.json#/$defs/BoardId" } }
+          "properties": {
+            "board": { "$ref": "common.schema.json#/$defs/BoardId" },
+            "view": {
+              "description": "대상이 `tabs`·`selector` 화면이면 열 보기(S11-IA). 없으면 기본 보기(통합). 예: D10 장비 유형 막대 → `{\"board\": \"monitor.security\", \"view\": \"firewall\"}`. 대상 화면의 `views[].id`여야 한다(생성기 V16).",
+              "$ref": "common.schema.json#/$defs/ViewId"
+            }
+          }
         },
         {
           "type": "object",

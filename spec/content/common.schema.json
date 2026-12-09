@@ -47,9 +47,29 @@
       "pattern": "^[a-z][a-z0-9_]{0,31}$"
     },
 
+    "ViewId": {
+      "title": "보기 ID (S11-IA)",
+      "description": "화면 안의 보기(Monitor 탭·Dashboard 보기) 이름. 화면 주소에 `tab=<id>`(탭) 또는 `view=<id>`(고르개)로 남는다(README §4.4). 화면 안에서 겹치지 않는다. 장비 유형 이름을 소문자로 쓰는 것은 콘텐츠의 이름일 뿐 엔진이 해석하지 않는다(ADR-0009).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+
+    "EntityName": {
+      "title": "개체 종류 이름 (S11-IA)",
+      "description": "개체 사전(constants.json `entities`)의 키. 예: `ip`, `zone`, `signature`, `attack`, `device`. 옆 패널 주소 `peek=<종류>:<값>`과 조사 화면 `entity=<종류>`에 쓴다(README §4.19). 종류 목록은 콘텐츠가 정한다 — 화면 코드에 없다.",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+
+    "WidgetGroup": {
+      "title": "위젯 갈래 꼬리표 (S11-IA, SC2-R10)",
+      "description": "`integrated` = 통합·연계(장비 유형 둘 이상을 함께 쓰거나 유형과 무관한 전체 값), `device_type` = 장비 유형별(한 유형만), `any` = 공통 틀(유형으로 걸러도 뜻이 같다). 어느 보기에 놓일 수 있는지와 보기의 유형 거르기를 받는지를 정한다(README §4.17).",
+      "enum": ["integrated", "device_type", "any"]
+    },
+
     "SpecRef": {
       "title": "명세의 위젯·화면 번호",
-      "description": "docs/spec/security-content.md의 번호(`D1`, `M-FW1`, `A-T1`). 추적용이고 엔진은 쓰지 않는다.",
+      "description": "docs/spec/security-content.md·security-content-v2.md의 번호(`D1`, `M-FW1`, `A-T1`, `EN1`). 추적용이고 엔진은 쓰지 않는다.",
       "type": "string",
       "pattern": "^[A-Z][A-Z0-9]*(-[A-Z0-9]+)*$",
       "maxLength": 16

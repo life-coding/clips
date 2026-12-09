@@ -88,7 +88,7 @@ class ContentPackTest {
     void examplesAreValid() {
         ContentPack pack = assertDoesNotThrow(() -> ContentPack.load(examples(), TestSchema.registry(), index()));
         assertEquals(14, pack.widgetCount());
-        assertEquals(4, pack.boardCount());
+        assertEquals(6, pack.boardCount()); // S11-IA: monitor.security(tabs)·entity.ip(drawer) 예제
     }
 
     @Test

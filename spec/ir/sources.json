@@ -1,5 +1,5 @@
 {
-  "$comment": "IR 원천(common.schema.json Source)마다 쓸 수 있는 필드와 집계. records는 스키마 레지스트리(schema/model, A 흐름)가 필드를 소유하므로 여기 적지 않는다. attacks의 뜻은 README.md §3.3이 정하고 이 파일은 기계가 읽는 목록이다(엔진·생성기·검증기가 같은 목록을 쓴다). 필드 추가만 같은 버전에서 허용한다(README §9). 이름 규칙: 레코드 필드와 뜻이 같은 칸은 그 이름 그대로(reuse = 그 레코드 필드 이름), 공격 단위에만 있는 칸은 attack_ 접두어 — 어떤 이름도 원천에 따라 뜻이 바뀌지 않게 한다.",
+  "$comment": "IR 원천(common.schema.json Source)마다 쓸 수 있는 필드와 집계. records는 스키마 레지스트리(schema/model, A 흐름)가 필드를 소유하므로 여기 적지 않는다. attacks의 뜻은 README.md §3.3이 정하고 이 파일은 기계가 읽는 목록이다(엔진·생성기·검증기가 같은 목록을 쓴다). 필드 추가만 같은 버전에서 허용한다(README §9). filter_only = 그 칸은 필터(와 검색 fields 투영)에만 쓴다 — 목록 타입(string[]·int64[]) 칸은 늘 참이다(README §4 4.15, S11-IA). 이름 규칙: 레코드 필드와 뜻이 같은 칸은 그 이름 그대로(reuse = 그 레코드 필드 이름), 공격 단위에만 있는 칸은 attack_ 접두어 — 어떤 이름도 원천에 따라 뜻이 바뀌지 않게 한다.",
   "version": "v0",
   "sources": {
     "attacks": {
@@ -18,7 +18,7 @@
         { "name": "attack_started_at", "type": "timestamp", "description": "처음 발생 시각 = 공격 레코드들의 min(event_time)" },
         { "name": "attack_last_seen", "type": "timestamp", "description": "마지막 발생 시각 = 공격 레코드들의 max(event_time)" },
         { "name": "attack_peak_rate", "type": "int64", "description": "최고 공격 속도 = 다음 값 전체의 max: 공격 레코드들(ddos)의 rate, 그리고 같은 장비(device_type·device_id)에서 threat_attack_id가 이 attack_id와 같은 threat 레코드들의 threat_rate(S9). 둘 다 값이 없으면 값 없음. 단위는 ddos rate와 같다(threat_rate와 같은 뜻·단위). threat 레코드는 이 칸에만 쓰인다 — 행을 만들지 않고 다른 칸(시각·존·단계·레코드 수)에 들어가지 않는다" },
-        { "name": "attack_phases", "type": "string[]", "collation": "ci", "enum": ["start", "continue", "end", "unknown"], "description": "본 단계(attack_phase) 목록. 중복 없이 enum 순서" },
+        { "name": "attack_phases", "type": "string[]", "collation": "ci", "enum": ["start", "continue", "end", "unknown"], "filter_only": true, "description": "본 단계(attack_phase) 목록. 중복 없이 enum 순서. 목록 칸이라 필터·검색 fields에만 쓴다 — 집계 차원·정렬 키·지표 필드는 4.15로 거절(S11-IA). 단계별 수는 attack_phase_count나 필터(attack_phases eq \"end\")로 센다" },
         { "name": "attack_phase_count", "type": "int32", "description": "본 단계 수 = attack_phases의 원소 수(0~4)" },
         { "name": "attack_state", "type": "string", "collation": "ci", "enum": ["open", "closed"], "description": "end 단계를 봤으면 closed, 아니면 open(진행 중). 시간 초과 판정은 없다" },
         { "name": "attack_events", "type": "int64", "description": "이 공격의 레코드 수" }

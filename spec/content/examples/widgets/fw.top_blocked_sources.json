@@ -4,6 +4,7 @@
   "spec_ref": "M-FW3",
   "title": "상위 차단 출발지",
   "question": "누가 가장 많이 막히나?",
+  "group": "device_type",
   "scope": { "category": "traffic" },
   "source": {
     "kind": "stats",
@@ -25,6 +26,14 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      { "kind": "filter" },
+      { "kind": "exclude" },
+      { "kind": "peek", "column": "src_ip" },
+      { "kind": "search" },
+      { "kind": "open", "label": "대상 조사 화면" }
+    ],
     "target": { "board": "analysis.target" },
     "pass": [{ "column": "src_ip", "to": "ip" }]
   }

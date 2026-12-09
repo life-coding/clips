@@ -1,6 +1,6 @@
 # spec/content — 콘텐츠 팩 형식 v0
 
-> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09). 계산한 칸 `derive`(§4.12)·장비 상태 숫자 타일 `row_count`(§4.13)·기준선 `ref_lines`·값별 드릴다운 `routes`(§4.14) (S10, 2026-12-09).
+> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09). 계산한 칸 `derive`(§4.12)·장비 상태 숫자 타일 `row_count`(§4.13)·기준선 `ref_lines`·값별 드릴다운 `routes`(§4.14) (S10, 2026-12-09). 화면 보기(탭·고르개)·위젯 갈래·누르기 동작·개체 사전과 옆 패널·필터 알약(§4.16~§4.20) (S11-IA, 2026-12-09 — [security-content-v2.md](../../docs/spec/security-content-v2.md) SC2-D15~D21).
 > 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
 > 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
 
@@ -110,8 +110,10 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 | 4 | 위젯 `source.filter` 항목들 | server | 상수를 푼 노드들 |
 | 5 | 장비 고르개에서 한 대 | 화면(동적) | `{"op":"eq","field":"device_id","value":{"type":"int64",…}}` |
 | 6 | 화면 인자 `p.<이름>`마다 | 화면 | 그 자리의 적용 필드(content.yaml `LayoutItem.param_fields`, §4.10)가 하나면 `eq`, 여럿이면 `or` of `eq`, 비었으면 붙이지 않는다. 리터럴 타입 = 인자 `type` |
+| 7 | 보기의 장비 유형 (S11-IA, §4.16) | 화면(동적) | 장비 유형 보기이고 자리가 `global`이 아니면 `{"op":"in","field":"device_type","values":[int64 코드…]}`(content.yaml `BoardView.device_types`). 통합 보기·`page`·`drawer` 화면은 없음 |
+| 8 | 필터 알약마다 (S11-IA, §4.20) | 화면(동적) | 켜진 알약 중 이 자리에 붙는 것(`LayoutItem.filter_fields`). 필드 알약 `=`: 값 하나 `eq`, 여럿 `in` / `≠`: `{"op":"not","node":<eq 또는 in>}`. 상수 알약: 상수 노드(반전이면 `not`) |
 
-- 1~4가 `source.request.filter`(정적), 5~6은 화면이 `and(request.filter, 5, 6)`으로 더한다.
+- 1~4가 `source.request.filter`(정적), 5~8은 화면이 `and(request.filter, 5, 6, 7, 8)`으로 더한다. 7·8은 S11-IA가 **끝에 더한** 것이라 1~6의 순서는 그대로다(§8).
 - `time_range` = 화면 기간, `field: event_time`. 상대 기간은 화면이 지금 시각에서 풀어 절대 시각으로 보낸다(IR I2).
 - 테넌트·site는 넣지 않는다 — 실행 API가 주입한다(SC-N6). 콘텐츠에 `tenant_id`·`site_id`가 있으면 생성기가 거절한다(V3).
 - `device_status` 원천에는 1~6과 기간을 적용하지 않는다(그 API에 인자가 없다).
@@ -139,6 +141,18 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 - `time: board`면 지금 화면 기간을, `clicked_bucket`이면 누른 버킷 `[bucket_start, bucket_start + interval)`을 들고 간다(시계열 원천에서만).
 - 누른 값의 리터럴 타입: 대상 인자의 `type`(화면 대상) 또는 필드 색인의 타입(검색 대상).
 - **화면 주소(SC-R10).** 콘텐츠 화면의 상태는 주소에 남긴다: `range=<상대 기간>` 또는 `from`·`to`(RFC 3339), `device=<device_id>`, `p.<인자>=<값>`. 경로 모양(`#/board/<id>` 등)은 J14가 J10 라우팅에 맞춰 정한다.
+- **S11-IA 주소 칸**(경로는 [navigation.md](../../docs/ui/navigation.md): `#/monitor/security`, `#/dashboard`, `#/analysis/investigate`).
+
+| 칸 | 값 | 규칙 |
+|---|---|---|
+| `tab` | 보기 ID (`tabs` 화면) | 없거나 모르는 ID·숨은 보기면 기본 보기(통합). 숨은 보기를 가리켰으면 "＋ 다른 장비 유형" 목록을 연다 |
+| `view` | 보기 ID (`selector` 화면) | 같음. 마지막에 고른 보기를 기억하지 않는다(SC2-D17) |
+| `device` | 지금 보기의 장비 한 대 | 보기마다 따로 기억하고 주소에는 지금 보기의 것만(§4.16) |
+| `f` | 알약 하나(여러 번 나온다) | `<필드>:<eq 또는 ne>:<값>[,<값>…][:<p, d 또는 pd>]` 또는 상수 `@<상수>:<eq 또는 ne>[:<플래그>]`. 값은 퍼센트 인코딩(RFC 3986 — `,` `:` `%`도 인코딩). `p` = 📌 모든 보기에 고정, `d` = 잠시 끔. 고정하지 않은 알약은 **그 보기의 것**이라 `tab`·`view`가 바뀌면 주소에서 빠지고 보기마다 기억된다 |
+| `peek` | `<개체 종류>:<값>`(값 퍼센트 인코딩) | 옆 패널. 스택은 마지막 것만 남긴다 |
+| `entity`·`v` | 조사 화면(`#/analysis/investigate`)의 개체 종류·값 | 개체 사전의 `page` 화면을 인자 = `v`로 그린다 |
+
+주소에서 읽은 값은 장비가 보낸 문자열일 수 있다(SC2-N7): 필드는 `Board.filter_fields`에 있는 것만, 상수는 콘텐츠 상수만, 값은 IR 리터럴로만 쓰고(질의 문자열에 꿰지 않는다), 값 256자·알약 20개를 넘으면 그 알약을 버린다. 개체 종류는 개체 사전의 것만.
 
 ### 4.5 사용 가능 여부와 `requires`
 
@@ -170,6 +184,10 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | report | – | (3차) |
 
 `enabled: false` 화면은 흐리게 보이고, 열면 위젯 대신 "이 유형의 장비를 등록하면 보입니다 — System › Devices" 안내를 둔다(SC-D4).
+
+**S11-IA (SC2-D15~D18).** Monitor의 장비 유형별 화면(Firewall·IPS·DDoS)은 `tabs` 화면 하나("보안 관제", 보기 = 통합·방화벽·IPS·DDoS)로 모이고,
+Dashboard는 `selector` 화면 하나, Analysis는 개체 중심(조사 = 내장 화면 + 개체 사전의 `page` 화면, §4.19)이다. 흐린 메뉴(SC-D4)는 보기 단위의 숨김(SC2-D16, §4.16)으로 바뀐다.
+`drawer`·개체 `page` 화면은 메뉴를 두지 않는다. 옛 주소(`#/board/monitor.firewall` 등)의 바꿔 보내기는 navigation.md가 정한다.
 
 ### 4.7 새로고침과 동시 질의
 
@@ -378,6 +396,101 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 
 `derive.columns`(4)·`ref_lines`(4)도 같은 이유로 4다.
 
+### 4.16 화면 보기 — 탭과 고르개 (S11-IA, SC2-D15~D17)
+
+> 쉬운 요약: Monitor는 화면 하나에 탭(통합 → 방화벽 → IPS → DDoS), Dashboard는 화면 하나에 보기 고르개(전체 · 방화벽 · IPS · DDoS).
+> 둘 다 콘텐츠에서는 "보기(`views[]`)마다 배치 하나"로 같고, 그리는 모양(`presentation`)만 다르다. 장비가 없는 유형의 보기는 숨는다.
+
+| 규칙 | 내용 |
+|---|---|
+| 모양 | `presentation: tabs`(Monitor) · `selector`(Dashboard). 둘 다 `views[]`(2~16)가 있고 화면 `layout`을 두지 않는다(보기마다 `layout`). `page`(기본)·`drawer`는 `layout` 하나 |
+| 통합 보기 | `group: integrated` 보기가 **하나**, `order`가 가장 작다 = 첫 탭·기본 보기. `device_types`를 두지 않는다 |
+| 장비 유형 보기 | `group: device_type` + `device_types`(이름, 화면 `device_types`가 있으면 그 안). 이름을 여럿 둘 수 있다(IPS 보기 = IPS + NGFW의 IPS 기능 로그, v1 monitor.ips와 같다) |
+| 순서 | `order` 오름차순(통합 → 방화벽 20 · IPS 30 · DDoS 40 · 2차 유형 …). 보기 ID·`order`는 화면 안에서 유일 |
+| 숨김 (SC2-D16) | 장비 유형 보기는 테넌트에 그 `device_types`의 등록(삭제되지 않은) 장비가 하나도 없으면 `enabled: false` — 화면은 탭·고르개에 그리지 않고, 줄 끝 흐린 "＋ 다른 장비 유형" 한 칸에 모아 누르면 숨은 보기 목록과 "System › Devices에서 등록" 안내를 보인다. 탭 순환(관제 모드)에도 넣지 않는다. 통합 보기의 `enabled` = 화면의 `enabled` |
+| 유형 거르기 | 장비 유형 보기의 자리에는 §4.2 7번(`device_type in (보기 코드)`)이 붙는다. **`global: true` 자리는 붙지 않는다**(늘 전체 — Dashboard 상태 띠, SC2-D17 (c)). `device_status` 원천은 원래 조건을 받지 않는다 |
+| 바뀌는 것 (SC2-D17) | 보기마다 배치가 따로라 숫자 띠·주 추이·유형 고유 카드는 보기마다 다른 위젯이다. 공통 틀 위젯(`group: any`)은 여러 보기의 **같은 자리**에 두고 보기의 유형으로 걸린다(작성 규칙 — 생성기는 자리까지 보지 않는다). 상태 띠는 `global` |
+| 기간·필터 | 화면 하나의 기간이라 보기 사이에 이어진다. 필터 알약은 기본이 지금 보기, 📌이면 모든 보기(§4.20) |
+| 장비 고르개 | 화면 `device_selector`가 참이면 보기마다: 장비 유형 보기 = 그 `device_types`의 장비, 통합 보기 = 화면 `device_types`의 장비(유형 묶음 목록). **보기마다 따로 기억**한다 — 방화벽 한 대를 고른 채 DDoS 탭으로 가면 DDoS는 "전체" |
+| 불러오기 | **보이는 보기만** 질의·새로고침한다. 처음 여는 보기는 그때 질의, 떠난 보기의 결과는 5분 기억(다시 오면 바로 그리고 뒤에서 다시 읽음). 브라우저 탭이 숨으면 멈춘다(SC-N3) |
+| 새로고침 | 자리 → 위젯 → **보기 `refresh_s`** → 화면 → 0 (§4.7에 보기 단계를 더함) |
+| 머리 숫자 `badge` | 보기의 `badge.widget`(`stat`)의 값을 탭 이름·고르개 항목 옆에 `tone` 아이콘(● critical · ▲ warning · · info)과 함께. 질의 = 그 위젯 + 보기 유형 거르기(7번) + 장비 고르개, 기간 = `badge.range`(없으면 화면 기간), `badge.refresh_s`(기본 30초). 값이 없거나 0이면 그리지 않는다. 숨은 보기는 읽지 않는다. 화면 동시 질의 8개(SC-N4)에 함께 센다(SC2-N5) |
+| 화면 인자 | 보기가 있는 화면은 보통 인자가 없다. 있으면 §4.10이 자리마다 적용된다 — `param_fields`는 보기의 자리마다(= 탭마다) 온다 |
+
+### 4.17 위젯 갈래 (`group`, S11-IA, SC2-R10)
+
+| 값 | 뜻 | 놓일 수 있는 곳 |
+|---|---|---|
+| `integrated` | 통합·연계: 장비 유형 둘 이상을 함께 쓰거나 유형과 무관한 전체 값(D10 장비 유형별 활동, D11 끊긴 장비, 위험 점수) | 통합 보기, `page`·`drawer` 화면. 장비 유형 보기에는 `global` 자리로만(유형으로 거르면 뜻이 없다) |
+| `device_type` | 장비 유형별: 한 유형의 로그·카운터만 | 장비 유형 보기, `page`·`drawer`. 통합 보기에는 두지 않는다 |
+| `any` | 공통 틀: 유형으로 걸러도 뜻이 같다(위험도 분포, 출발 국가, 요일×시간, 상위 공격) | 어디든. 장비 유형 보기에서는 그 유형으로 걸린다(`global`이면 안 걸린다) |
+
+- 없으면 `scope.device_type`이 있을 때 `device_type`, 없을 때 `any`로 읽는다(옛 위젯 그대로 유효). `scope.device_type`이 있으면 `device_type`이어야 한다.
+- 화면 표시(짝 문서 §1.5): 통합 위젯 카드 머리에 쓰는 장비 유형 칩, 공통 틀 위젯에는 "‹유형›으로 거름".
+
+### 4.18 누르기 동작 (`drilldown.default`·`actions`, S11-IA, SC2-D19)
+
+> 쉬운 요약: 값을 누르면 **다른 화면으로 가지 않고 그 자리에서 거른다**(위에 알약, 되돌리기). 빼기·옆 패널·검색·다른 화면은 메뉴에서 고른다.
+> v1의 `target`은 버리지 않는다 — 메뉴의 "이동"(`open`) 또는 "검색에서 열기"(`search`)의 목적지가 된다.
+
+| 종류 | 하는 일 | 쓰는 칸 | 쓸 수 있는 곳 |
+|---|---|---|---|
+| `filter` | 누른 값으로 알약 `필드 = 값`을 더한다(같은 필드 알약이 있으면 값을 더한다 = 또는) | `columns`(알약이 될 결과 칸, 없으면 그린 표의 필드 칸 전부), 타일은 `conditions` | 필드 칸이 있는 원천. 타일은 `conditions`가 있을 때 |
+| `exclude` | 알약 `필드 ≠ 값`(IR `not`) | `columns` | 같음 |
+| `peek` | 옆 패널(§4.19)에 개체 요약 | `column`(없으면 누른 칸), `entity`(없으면 개체 사전에서 칸의 필드로) | 개체 사전에 있는 필드 칸 |
+| `search` | Search(`#/search?s=`)를 연다: 이 자리에 붙는 알약 + 화면 기간 + 누른 행. 누른 행은 `target`이 `search`면 그 `pass`·`filter`, 아니면 누른 행의 필드 칸마다 `eq` | `label` | 어디든(레코드를 찾는다 — 공격 행은 같은 이름의 레코드 필드로, §4.11) |
+| `open` | `target`(+ `routes`, `pass`, `time`)으로 간다 — v1 드릴다운 그대로(§4.4·§4.14) | `label` | `target`이 `search`가 아니거나 `routes`가 있을 때 |
+| `time_zoom` | 누른 버킷 `[bucket_start, + interval)`(또는 끈 구간)으로 **화면 기간**을 바꾼다. 되돌리기에 쌓인다 | – | `time_series` 원천 |
+| `expand` | 검색 행을 제자리에서 펼친다(필드 전체·원본) | – | 레코드 `search` 원천 |
+
+- **필드 칸.** 알약·검색 조건이 될 수 있는 결과 칸 = 이름이 필드인 칸(집계 차원, 검색 `fields`). 지표·`bucket_start`·`derive` 칸·`row_count`는 아니다. 목록 필드는 차원이 될 수 없으므로(IR 4.15) 차원 칸으로는 나오지 않는다.
+- **새 탭은 종류가 아니다.** 이동하는 동작(`open`·`search`·옆 패널의 "전체 화면으로")은 모두 `Ctrl`/가운데 누르기와 메뉴 "새 탭에서 열기"로 새 탭에서 연다. 메뉴의 "값 복사"도 늘 있다(콘텐츠와 무관).
+- **메뉴** = `actions`의 순서(+ 새 탭·값 복사). 종류마다 하나까지. 마우스를 올리면 값 옆 아이콘 ＋(`filter`) · −(`exclude`) · ⓘ(`peek`)를 있는 것만.
+
+누르는 곳마다 기본 동작 (content.yaml `WidgetInteraction.defaults` — server가 계산해 준다)
+
+| 누르는 곳 | 기본 | 없으면 |
+|---|---|---|
+| 값(표 칸·막대·도넛 조각·행렬 칸·범례 항목·간트 막대) | `drilldown.default` | `filter`(누른 칸이 필드 칸일 때) → 아니면 `open`·`search` 중 있는 첫 것 → 없으면 메뉴만 |
+| 시계열 버킷·끌기 | `time_zoom`(있을 때) | 값과 같음 |
+| 숫자 타일 | `filter`(타일 `conditions`가 있을 때) | `open`·`search` 중 있는 첫 것 |
+| 검색 원천 행 | `expand`(있을 때) | 값과 같음 |
+
+공격 위젯(간트·진행 중 공격 행)은 `default: peek`으로 옆 패널을 연다(짝 문서 §2.3).
+
+**하위 호환 — `actions`가 없는 위젯(옛 모양·드릴다운 없음).** 묵시 동작을 쓴다: 필드 칸이 있으면 `filter`·`exclude`, 그 칸 중 개체 사전에 있는 필드가 있으면 `peek`,
+`time_series`면 `time_zoom`, 레코드 검색이면 `expand`, 그리고 `target`이 있으면 `search`(대상이 `search`)이거나 `open`(그 밖 — `log_detail`·`monitor.devices` 포함) 하나 —
+이 순서다. 숫자 타일의 `filter`는 옛 `drilldown.filter`가 상수 참조·`eq`·`in` 노드뿐일 때 그것을 `conditions`로 쓴다(D1·D3 타일). 그래서 **옛 콘텐츠도 누르면
+제자리에서 걸러지고**(SC2-R13), 옛 이동은 메뉴에 남는다. 옛 `target`의 뜻·`pass`·`routes` 규칙(V7·V15)은 그대로다. `actions`가 있으면 묵시 동작을 더하지 않는다.
+
+### 4.19 개체 사전과 옆 패널 (`entities`, `presentation: drawer`, S11-IA, SC2-D18·D21)
+
+`constants.json`의 `entities.<종류>` = `title`, `type`(IR 리터럴 타입), `fields`(이 종류의 값이 담기는 필드), `drawer`(옆 패널 화면), `page`(선택, 전체 화면), `order`.
+
+| 규칙 | 내용 |
+|---|---|
+| 개체 판정 | 칸의 필드가 어느 종류의 `fields`에 있으면 그 종류의 개체다. 필드 하나는 종류 하나에만. 화면 코드에 필드 목록이 없다(ADR-0009). 예(A18): ip = `src_ip`·`dst_ip`·`nat_src_ip`·`nat_dst_ip`, zone = `zone`·`threat_zone`·`src_zone`·`dst_zone`·`stat_zone`, signature = `signature`, attack = `attack_id`·`threat_attack_id`, device = `device_id`, policy = `policy` |
+| 옆 패널 화면 | `presentation: drawer`: 메뉴·장비 고르개·보기 없음, 인자 **하나**(필수, `type` = 개체 `type`, `fields` = 그 화면 위젯에 붙일 필드 — §4.10). 내용은 짝 문서 §2.4(머리 카드 · 사건 띠 · 관련 상위 · 최근 로그 10 · 동작 단추) |
+| 전체 화면 | `page`(없으면 `drawer` 화면을 전체 폭으로): `presentation: page`, 같은 타입의 필수 인자 하나. Analysis › 조사(`#/analysis/investigate?entity=<종류>&v=<값>`)와 옆 패널의 "전체 화면 ↗"이 연다. v1 대상 조사(`analysis.target`)는 ip의 `page`가 된다 |
+| 열기 | `peek` 동작 → 인자 값 = 누른 값. 오른쪽 겹침 480px(넓은 화면 최대 40%, 크기 조절), 보던 화면을 흐리게·막지 않는다. 주소 `peek=<종류>:<값>` |
+| 기간 | 보던 화면의 기간으로 연다. 옆 패널 화면의 `time.ranges`가 패널 안 빠른 전환(예: 24시간 / 7일) |
+| 패널 안 누르기 | 같은 규칙(§4.18)이되: 다른 개체(`peek`) → 패널 안에서 바뀌고 ‹ 뒤로(최대 5단), `filter`·`exclude` → 알약은 **보던 화면**에 더한다(보던 화면의 `filter_fields`에 없는 필드면 그 동작을 끈다), 이동 동작은 화면을 떠난다 |
+| 닫기 | ✕ · `Esc` · 같은 값 다시 누르기. 초점은 누른 자리로 돌아간다 |
+| API | 옆 패널·전체 화면도 `GET /api/v1/content/boards/{id}`로 읽는다. 종류 목록은 `GET /api/v1/content/entities`(조사 화면 고르개, 주소 `peek` 다시 열기) |
+
+### 4.20 필터 알약 (S11-IA, SC2-D19·D20)
+
+| 규칙 | 내용 |
+|---|---|
+| 모양 | 필드 알약 `{필드, = 또는 ≠, 값 1~32개}` 또는 상수 알약 `{상수, 반전}`. 둘 다 고정(📌)·끔 표시를 가진다 |
+| 만들기 | `filter`·`exclude` 동작, 숫자 타일의 `conditions`, 주소 `f=`(§4.4). 같은 필드·같은 연산의 알약이 있으면 값을 더한다(= 또는) |
+| 범위 (SC2-D20) | 기본은 **지금 보기에만**. 📌 고정이면 그 화면의 **모든 보기**. 기간·장비 고르개는 원래 화면 전체(§4.16). `page`·`drawer` 화면은 보기가 하나라 구분이 없다 |
+| 쓸 수 있는 필드 | 화면의 알약 필드 전체 = content.yaml `Board.filter_fields`(위젯 동작의 필드 칸 + 개체 필드, 타입 포함). 자리마다 붙는 필드 = `LayoutItem.filter_fields` = 그중 그 위젯 범위(V3)에서 쓸 수 있는 것 — **server가 계산한다**(§4.10 `param_fields`와 같은 계산, 원천 `attacks`면 sources.json 이름). 상수 알약은 상수의 필드가 모두 있을 때만 붙는다 |
+| 못 붙는 자리 | 알약을 붙이지 않고 카드 머리에 "‹필드 라벨›로 거르지 않음"(§4.10 표시와 같은 모양). 같은 개체의 다른 필드(`src_ip` 알약을 `dst_ip`에)로 넓히지 않는다 — 조용히 뜻을 바꾸지 않는다 |
+| 조건 | §4.2 8번. `≠`는 IR `not`(값이 없는 행도 남는다 — "이 값 빼기"의 뜻, IR 3.2) |
+| 되돌리기 | 알약 추가·삭제·바꾸기와 `time_zoom`의 마지막 10개. 브라우저 기록에는 쌓지 않는다(보기·옆 패널 열기는 쌓는다, 짝 문서 §2.5) |
+| 검색으로 | `search` 동작은 이 자리에 붙는 켜진 알약을 검색 조건으로 들고 간다 |
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -399,6 +512,12 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 | V13 | `derive`(§4.12): `stats` 원천이고 `top_n`이 아니다. `per`·`numerator`/`denominator.column`·`where.column`이 원천 결과 칸이다. 시계열이면 `per`에 `bucket_start`. 계산한 칸 이름이 원천 칸·`per`·서로와 겹치지 않는다. `where` 칸이 `per`에 없다. `where.const_ref` 상수는 `eq`·`in` 노드 하나이고 리터럴이 문자열·수(`string`·`int64`·`double`·`ip`·`country`)다. 계산한 칸에 `rate`를 쓰지 않는다 | 생성기 |
 | V14 | `ref_lines`(§4.14): `column`이 원천 결과 칸이다. `measure`가 `measures[].column` 중 하나다. `side`는 `mirror_area`에만 | 생성기(**A 후속**) |
 | V15 | `routes`(§4.14): `column`이 그린 표의 칸이다(V5와 같은 표). 값이 경우끼리 겹치지 않는다. 경우마다 V7(대상·`pass`·필수 인자·`filter`는 검색에만). `column`이 `device_type`이면 값이 사전의 장비 유형 이름이고, 대상이 `device_types`가 있는 화면이면 그 목록 안이다(밖이면 늘 빈 화면) | 생성기(**A 후속**) |
+
+| V16 | 보기(§4.16): `tabs`·`selector`에 `views`·`page`·`drawer`에 `layout`(스키마). 통합 보기 하나·가장 작은 `order`, 보기 ID·`order` 유일, 보기 `device_types` ⊆ 화면 `device_types`(있을 때)·사전에 있음, 보기마다 V8(배치·격자·겹침·위젯 유형 ⊆ 보기 유형), `badge.widget`이 있고 `stat`, 드릴다운 대상 `view`가 대상 화면의 보기 | Go(모양·예제) + 생성기(**A 후속**) |
+| V17 | 갈래(§4.17): `scope.device_type` ⇒ `group: device_type`. `integrated` 위젯은 장비 유형 보기에 `global` 자리로만, `device_type` 위젯은 통합 보기에 두지 않는다 | Go(예제) + 생성기(**A 후속**) |
+| V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(**A 후속**) |
+| V19 | 개체 사전(§4.19): 필드 하나는 종류 하나에, 필드가 색인(또는 sources.json)에 있고 타입이 `type`과 맞는다, `drawer` 화면이 `presentation: drawer`, `page`가 `page`, 둘 다 인자 하나(필수, 같은 타입) | Go(예제) + 생성기(**A 후속**) |
+| V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(**A 후속**) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
@@ -436,6 +555,10 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- **S11-IA (2026-12-09)** — 모두 선택 칸 추가라 **v0 그대로**: 화면 `presentation`·`views`·자리 `global`, 위젯 `group`, 드릴다운 `default`·`actions`, 대상 `view`, 상수 파일 `entities`, §4.2 7·8번(끝에 더함).
+  화면 `layout`은 `tabs`·`selector`에서는 두지 않는다 — 필수에서 "모양에 따라"로 **풀었을** 뿐 옛 파일은 모두 그대로 유효하다. 콘텐츠 팩은 server 안에 함께 배포되므로
+  보기 화면(A18)은 보기를 펼치는 server(H16)와 함께 나가야 한다(H16 → A18 순서). 옛 화면(J14)은 응답의 `layout`(= 기본 보기)과 `drilldown`으로 v1처럼 그린다.
+  v1에서 바뀐 뜻은 하나다: 드릴다운이 있는 위젯을 누르면 **이동하지 않고 거른다**(SC-R5 → SC2-R13, 사용자 결정). 이동은 메뉴의 `open`·`search`로 남는다.
 - 화면(J14)은 모르는 `viz.kind`를 만나면 "이 콘솔이 그릴 수 없는 위젯"으로 자리만 그린다(새 부품이 콘솔보다 먼저 배포될 수 있다).
 - IR이 커지면(S7 `min`·`max`·`avg`) 이 형식은 바꾸지 않아도 된다 — `aggregation`이 IR을 그대로 `$ref`한다.
 
@@ -451,5 +574,5 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 
 ```bash
 go test ./spec/verify/...                         # V0·V1·V11, 예제·실제 콘텐츠 모양, 거절 사례
-./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14·V15는 A 후속
+./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14~V20은 A 후속(Go s11ia_contract_test.go가 모양·예제 일치를 먼저 본다)
 ```
