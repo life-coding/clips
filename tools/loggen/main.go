@@ -28,7 +28,7 @@ func main() {
 
 // run은 main의 알맹이다. 테스트가 종료 코드 없이 부를 수 있게 분리한다.
 //
-// 첫 인자가 serve·run이면 B3의 서브명령이다. 그 밖(플래그로 시작)은 B1의 명령줄 그대로다 —
+// 첫 인자가 serve·run이면 B3의, counters면 B5의 서브명령이다. 그 밖(플래그로 시작)은 B1의 명령줄 그대로다 —
 // 기존 플래그와 스크립트가 계속 돈다.
 func run(args []string, stdout, stderr *os.File) error {
 	// SIGINT·SIGTERM으로 멈추면 요약을 출력한다. 측정 중 Ctrl+C로 끊어도
@@ -42,6 +42,8 @@ func run(args []string, stdout, stderr *os.File) error {
 			return runServe(ctx, args[1:], stderr)
 		case "run":
 			return runScenario(ctx, args[1:], stdout, stderr)
+		case "counters":
+			return runCounters(ctx, args[1:], stdout, stderr)
 		case "version":
 			_, err := fmt.Fprintln(stdout, "loggen", version)
 			return err
