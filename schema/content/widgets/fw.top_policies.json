@@ -1,0 +1,62 @@
+{
+  "version": "v0",
+  "$comment": "M-FW5. 롤업에 IP·포트·정책 차원이 없어 원본을 훑는다(G8). Dashboard·Monitor의 원본 위젯은 basis raw로 표시한다(SC-N1, A13 lead 잠정 — fw.top_blocked_sources와 같다). 정책 하나가 조치별로 행을 가진다(허용·차단 나란히).",
+  "id": "fw.top_policies",
+  "spec_ref": "M-FW5",
+  "title": "상위 정책",
+  "question": "어느 정책이 가장 많이 맞나? 허용인가 차단인가?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "policy",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "policy",
+        "label": "정책"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "policy",
+        "to": "policy"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

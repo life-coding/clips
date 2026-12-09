@@ -3,7 +3,7 @@
   "version": "v0",
   "id": "monitor.ddos",
   "title": "DDoS",
-  "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽(M-DD1~DD6).",
+  "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원(M-DD1~DD9).",
   "menu": {
     "section": "monitor",
     "order": 40
@@ -73,6 +73,27 @@
         "x": 0,
         "y": 17,
         "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.pass_vs_drop",
+        "x": 0,
+        "y": 21,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_rate_by_zone",
+        "x": 0,
+        "y": 25,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.device_resources",
+        "x": 6,
+        "y": 25,
+        "w": 6,
         "h": 4
       }
     ]

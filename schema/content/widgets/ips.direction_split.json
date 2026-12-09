@@ -1,0 +1,52 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS7. threat.direction(dpxIps 사전 dpx_direction, Aips_Event pkt_dir — A12 추정). 방향 값이 없는 장비·로그는 unknown이나 빈 값으로 보인다(공백 G2 — 내부 대역 방향은 IC v2 뒤). threat 롤업 차원에 direction이 있다.",
+  "id": "ips.direction_split",
+  "spec_ref": "M-IPS7",
+  "title": "방향별 탐지",
+  "question": "들어오는 공격인가, 안에서 나가는 공격인가?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "direction",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 32
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "bar",
+    "category": "direction",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "series": "action"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "direction",
+        "to": "direction"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

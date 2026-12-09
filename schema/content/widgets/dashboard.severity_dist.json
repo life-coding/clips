@@ -1,0 +1,43 @@
+{
+  "version": "v0",
+  "id": "dashboard.severity_dist",
+  "spec_ref": "D6",
+  "title": "위험도 분포",
+  "question": "위험한 것이 얼마나 섞였나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "severity"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 16
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "bar",
+    "category": "severity",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "order": "dictionary"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "severity",
+        "to": "severity"
+      }
+    ]
+  }
+}

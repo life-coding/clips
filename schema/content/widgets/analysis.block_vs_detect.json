@@ -1,0 +1,68 @@
+{
+  "version": "v0",
+  "$comment": "A-IPS1. 공격명 × 조치 × 위험도. 탐지만(detect) 행이 크고 위험도가 높은 공격명이 차단으로 바꿀 후보다. 한 공격명이 조치마다 행을 가진다. threat 롤업 차원(signature·action·severity)에서 답한다.",
+  "id": "analysis.block_vs_detect",
+  "spec_ref": "A-IPS1",
+  "title": "차단 vs 탐지만",
+  "question": "탐지만 하고 막지 않은 공격 중 차단으로 바꿀 후보는?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "action",
+        "severity"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 50
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "refresh_s": 0,
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

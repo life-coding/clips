@@ -3,7 +3,7 @@
   "version": "v0",
   "id": "monitor.ips",
   "title": "IPS",
-  "description": "공격 탐지 추이, 상위 공격명, 고위험 탐지 흐름(M-IPS1·IPS3·IPS6).",
+  "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원(M-IPS1~IPS8).",
   "menu": {
     "section": "monitor",
     "order": 30
@@ -28,25 +28,81 @@
     "columns": 12,
     "items": [
       {
-        "widget": "ips.detect_trend",
+        "widget": "ips.detect_eps",
         "x": 0,
         "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.high_severity_count",
+        "x": 4,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.distinct_attackers",
+        "x": 8,
+        "y": 0,
+        "w": 4,
+        "h": 2
+      },
+      {
+        "widget": "ips.detect_trend",
+        "x": 0,
+        "y": 2,
         "w": 12,
         "h": 4
       },
       {
         "widget": "ips.top_signatures",
         "x": 0,
-        "y": 4,
+        "y": 6,
         "w": 6,
         "h": 5
       },
       {
         "widget": "ips.high_severity_feed",
         "x": 6,
-        "y": 4,
+        "y": 6,
         "w": 6,
         "h": 5
+      },
+      {
+        "widget": "ips.top_attackers",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.top_targets",
+        "x": 6,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.direction_split",
+        "x": 0,
+        "y": 16,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ips.inspect_vs_detect",
+        "x": 4,
+        "y": 16,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ips.device_resources",
+        "x": 0,
+        "y": 20,
+        "w": 12,
+        "h": 4
       }
     ]
   }

@@ -1,0 +1,58 @@
+{
+  "version": "v0",
+  "$comment": "D9. 롤업에 IP·포트·정책 차원이 없어 원본을 훑는다(G8). Dashboard·Monitor의 원본 위젯은 basis raw로 표시한다(SC-N1, A13 lead 잠정 — fw.top_blocked_sources와 같다). 장비 유형을 가리지 않는 위협 탐지(threat) 출발지다. Monitor › IPS의 M-IPS4(ips.top_attackers)와 질의 모양이 같지만 화면 범위(장비 유형)가 달라 따로 둔다.",
+  "id": "dashboard.top_attack_sources",
+  "spec_ref": "D9",
+  "title": "상위 공격 출발지 IP",
+  "question": "누가 가장 많이 공격하나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

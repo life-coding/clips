@@ -1,0 +1,49 @@
+{
+  "version": "v0",
+  "$comment": "D10. 명세의 드릴다운은 '누른 장비 유형의 Monitor 화면'이지만 드릴다운 대상은 위젯마다 화면 하나다(spec/content/README.md §4.4) — 값에 따라 화면을 고르는 칸이 없어 Search(device_type·action)로 간다. A15 남은 문제.",
+  "id": "dashboard.device_type_activity",
+  "spec_ref": "D10",
+  "title": "장비 유형별 활동",
+  "question": "어느 장비군이 바쁜가? 무엇을 했나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_type",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 64
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "bar",
+    "category": "device_type",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "series": "action"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "device_type",
+        "to": "device_type"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

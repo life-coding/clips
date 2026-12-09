@@ -1,0 +1,55 @@
+{
+  "version": "v0",
+  "$comment": "M-DD8 임계값 대비 — 부분. 공격 속도는 탐지 로그 dpxIps의 threat_rate(A14b)에만 있어 존(threat_zone)별 버킷 최고 속도를 그린다. 임계값 가로선은 넣지 않았다: ① dpxIps threshold_packets·threshold_bytes는 기준 기간이 정의되지 않아 속도와 같은 단위인지 모른다(장비 칸으로 남김, A14b) ② ddos threshold_*을 채우는 모듈이 없다(A14) ③ 그리는 법에 기준선 칸이 없다. 회선 용량 대비(physicalPort speed)도 매핑 칸이 없다. A15 남은 문제. threat 롤업에 threat_rate 최고치가 없어 원본(basis raw).",
+  "id": "ddos.attack_rate_by_zone",
+  "spec_ref": "M-DD8",
+  "title": "존별 공격 속도",
+  "question": "공격 규모가 얼마나 큰가? 어느 존에서 가장 센가?",
+  "scope": {
+    "category": "threat",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "max",
+          "field": "threat_rate",
+          "alias": "peak_rate"
+        }
+      ],
+      "group_by": [
+        "threat_zone"
+      ],
+      "limit": 16
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "peak_rate",
+        "label": "최고 속도",
+        "unit": "count"
+      }
+    ],
+    "series": "threat_zone"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "threat_zone",
+        "to": "threat_zone"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

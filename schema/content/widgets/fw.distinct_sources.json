@@ -1,0 +1,31 @@
+{
+  "version": "v0",
+  "$comment": "M-FW2 고유 출발지. stats 롤업의 고유값 상태(distinct src_ip)에서 답한다.",
+  "id": "fw.distinct_sources",
+  "spec_ref": "M-FW2",
+  "title": "고유 출발지",
+  "question": "서로 다른 출발지가 몇 개인가?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "distinct_count",
+      "field": "src_ip"
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "distinct_src_ip",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    }
+  }
+}

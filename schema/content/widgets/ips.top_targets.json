@@ -1,0 +1,58 @@
+{
+  "version": "v0",
+  "$comment": "M-IPS5. 롤업에 IP·포트·정책 차원이 없어 원본을 훑는다(G8). Dashboard·Monitor의 원본 위젯은 basis raw로 표시한다(SC-N1, A13 lead 잠정 — fw.top_blocked_sources와 같다).",
+  "id": "ips.top_targets",
+  "spec_ref": "M-IPS5",
+  "title": "상위 표적",
+  "question": "누가 가장 많이 맞나? 어느 포트인가?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "dst_ip",
+        "dst_port"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "dst_ip",
+        "label": "표적"
+      },
+      {
+        "column": "dst_port",
+        "label": "포트"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "dst_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

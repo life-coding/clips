@@ -52,9 +52,11 @@ class ContentPackBundleTest {
             menus.put(e.getKey(), menu == null ? "-" : menu.get("section").asText() + "#" + menu.get("order").asInt());
         });
         // security-content.md §4.7·README §4.6: Monitor 순서 Devices(10) · Firewall · IPS · DDoS · System(90),
-        // Analysis는 대상 조사·DDoS 공격 이력 두 개만(SC-D7). 공격 상세(A-DD1, A14)는 드릴다운 전용이라 메뉴가 없다.
+        // Analysis는 대상 조사·DDoS 공격 이력 두 개만(SC-D7). 공격 상세(A-DD1, A14)·차단 vs 탐지만(A-IPS1, A15)은
+        // 드릴다운 전용이라 메뉴가 없다.
         assertEquals(Map.of(
                 "analysis.attack_detail", "-",
+                "analysis.ips_block_detect", "-",
                 "analysis.ddos_history", "analysis#20",
                 "analysis.target", "analysis#10",
                 "dashboard.overview", "dashboard#10",
