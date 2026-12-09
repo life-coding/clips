@@ -34,8 +34,8 @@
 | [query.schema.json](query.schema.json) | **검색 질의 전체.** `POST /api/v1/logs/search` 본문 | 그렇다 |
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
 | [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 8개 | |
-| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 8개 | |
-| [examples/pending/](examples/pending) | `aggregation.schema.json`에 맞는 예제 5개(q13~q15: S7의 `min`·`max`·`avg`와 카운터 레코드, q16~q17: S8 원천 `attacks`). **아직 엔진이 실행하지 못하는 기능의 예제**라 기준 구현·엔진 대조 테스트(`stats/`만 읽는다)에 넣지 않았다. 스키마·필드 이름 검사는 받는다. 구현 작업(H14, S8 후속 H)이 끝나면 `stats/`로 옮긴다 | |
+| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 11개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가 구현과 함께 `pending/`에서 옮김) | |
+| [examples/pending/](examples/pending) | `aggregation.schema.json`에 맞는 예제 2개(q16~q17: S8 원천 `attacks`). **아직 엔진이 실행하지 못하는 기능의 예제**라 기준 구현·엔진 대조 테스트(`stats/`만 읽는다)에 넣지 않았다. 스키마·필드 이름 검사는 받는다. 구현 작업(S8 후속 H)이 끝나면 `stats/`로 옮긴다 | |
 | [examples/pending-search/](examples/pending-search) | `query.schema.json`에 맞는 예제 1개(q18, S8 원천 `attacks` 검색). `pending/`과 같은 이유로 `search/` 밖에 둔다 | |
 | [sources.json](sources.json) | 원천(`source`)마다 쓸 수 있는 필드·집계 종류·시간 칸. 지금은 `attacks`만(§3.3). `records`의 필드는 스키마 레지스트리가 소유한다(§6) | 아니다 (목록) |
 
@@ -310,9 +310,9 @@ IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 원�
 | Q10 | `stats/q10-distinct-count.json` | |
 | Q11 | `stats/q11-dashboard-widget.json` | **질의가 아니라 부하 시나리오다.** 이 질의와 Q7·Q8을 위젯 10개 × 사용자 5명으로 동시 반복하는 것이 Q11이다(bench, 흐름 I) |
 | Q12 | `search/q12-session-trace.json` | 필드 `session_id` 미결정(§6). 장비를 가로지르는 **결합**은 하지 않는다. 같은 `session_id`를 가진 레코드를 모아 시간순으로 보는 것까지가 v0다 |
-| SC M-DD1 | `pending/q13-attack-timeline.json` | S7. `attack_id`·`zone`별 `min`·`max(event_time)` + `max(rate)`. 원본(ddos)에서 답한다(3.29) |
-| SC M-DD5 | `pending/q14-counter-traffic.json` | S7, S8에서 A11 규칙으로 맞춤. 카운터 레코드(`metrics`)를 방향(`stat_direction`) × 프로토콜로. **장비 전체 = 합계 행 `summary = true AND stat_ip_version = all`을 모듈 하나(`module_id`, 여기선 bridgePort 3014)에서** — 아래 규칙. 펼치기는 [spec/journal/expand.md](../journal/expand.md) |
-| SC M-DD9 | `pending/q15-device-resource.json` | S7. 장비별 `avg`·`max(cpu_usage)` |
+| SC M-DD1 | `stats/q13-attack-timeline.json` | S7. `attack_id`·`zone`별 `min`·`max(event_time)` + `max(rate)`. 원본(ddos)에서 답한다(3.29) |
+| SC M-DD5 | `stats/q14-counter-traffic.json` | S7, S8에서 A11 규칙으로 맞춤. 카운터 레코드(`metrics`)를 방향(`stat_direction`) × 프로토콜로. **장비 전체 = 합계 행 `summary = true AND stat_ip_version = all`을 모듈 하나(`module_id`, 여기선 bridgePort 3014)에서** — 아래 규칙. 펼치기는 [spec/journal/expand.md](../journal/expand.md) |
+| SC M-DD9 | `stats/q15-device-resource.json` | S7. 장비별 `avg`·`max(cpu_usage)` |
 | SC D4 | `pending/q16-attacks-open-count.json` | S8. 원천 `attacks`, `attack_state = open`인 공격 수("진행 중 N") |
 | SC M-DD1·A-DD3 | `pending/q17-attacks-by-zone.json` | S8. 원천 `attacks`, `group_by(zone, attack_id, attack_state)` + 시작·마지막·최고 속도. q13(원본)과 같은 질문 |
 | SC M-DD2·D12·A-DD1 | `pending-search/q18-attacks-open-list.json` | S8. 원천 `attacks` 검색, 진행 중만, 시작 시각 내림차순 |

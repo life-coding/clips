@@ -362,13 +362,8 @@ public final class IrReader {
         JsonObject node = object(json, pointer);
         allowOnly(node, pointer, Set.of("op", "field", "alias", "approximate"));
         String op = requiredString(node, "op", pointer);
-        MetricOp metricOp = switch (op) {
-            case "count" -> MetricOp.COUNT;
-            case "distinct_count" -> MetricOp.DISTINCT_COUNT;
-            case "sum" -> MetricOp.SUM;
-            default -> throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/op",
-                    "모르는 지표 op: " + SafeText.safe(op));
-        };
+        MetricOp metricOp = MetricOp.fromWireName(op).orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST,
+                pointer + "/op", "모르는 지표 op: " + SafeText.safe(op)));
         Optional<String> field = node.has("field")
                 ? Optional.of(requiredFieldName(node, "field", pointer))
                 : Optional.empty();

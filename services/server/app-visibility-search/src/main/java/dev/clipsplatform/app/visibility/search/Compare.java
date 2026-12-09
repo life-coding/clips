@@ -9,19 +9,26 @@ import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.QueryException;
 import dev.clipsplatform.data.query.QueryExecutor;
+import dev.clipsplatform.data.query.ResultColumn;
 import dev.clipsplatform.data.query.ResultFieldCursor;
 import dev.clipsplatform.data.query.ResultRow;
 import dev.clipsplatform.data.query.RowSink;
 import dev.clipsplatform.data.query.SafeText;
 import dev.clipsplatform.data.query.SearchExecution;
+import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.Metric;
+import dev.clipsplatform.data.query.ir.MetricOp;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonWriter;
+import java.math.BigDecimal;
+import java.math.MathContext;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Optional;
@@ -50,6 +57,9 @@ final class Compare {
     private static final int MIN_TIMEOUT_MS = 1;
     private static final int MAX_TIMEOUT_MS = 600_000;
     private static final int DEFAULT_TIMEOUT_MS = 60_000;
+
+    /** avg 칸 비교 자릿수. 유효숫자 10자리 = 상대 오차 약 5e-10(spec/ir/README.md 3.25의 1e-9 안). */
+    private static final int AVERAGE_DIGITS = 10;
 
     private static final Set<String> MEMBERS =
             Set.of("kind", "engines", "request", "compare_mode", "timeout_ms");
@@ -126,7 +136,7 @@ final class Compare {
             return EngineRun.ok(engine, execution.outcome().tookMillis(),
                     execution.outcome().scannedRows(), execution.outcome().rows().size(),
                     execution.outcome().truncated(), execution.outcome().fromRollup(),
-                    tableFingerprints(execution));
+                    tableFingerprints(execution, averageColumns(query)));
         } catch (QueryException e) {
             return EngineRun.failed(engine, e, caller.requestId());
         }
@@ -136,13 +146,45 @@ final class Compare {
         return ExecutionOptions.ofEngine(Optional.of(engine)).withTimeoutAtMost(timeout);
     }
 
-    private static List<String> tableFingerprints(AggregationExecution execution) {
+    /**
+     * {@code avg} 지표의 결과 칸 이름. spec/ir/README.md 3.25: 엔진 비교는 avg 칸을 상대 오차 1e-9 안에서 같다고 본다 —
+     * 부동소수 합의 순서가 엔진마다 달라 마지막 자리가 갈린다.
+     */
+    private static Set<String> averageColumns(AggregationQuery query) {
+        List<Metric> metrics = switch (query.aggregation()) {
+            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
+            case Aggregation.TimeSeries ts -> ts.metrics();
+            case Aggregation.GroupBy gb -> gb.metrics();
+            case Aggregation.Count ignored -> List.of();
+            case Aggregation.DistinctCount ignored -> List.of();
+        };
+        Set<String> names = new HashSet<>();
+        for (Metric metric : metrics) {
+            if (metric.op() == MetricOp.AVG) {
+                names.add(metric.columnName());
+            }
+        }
+        return names;
+    }
+
+    /**
+     * 행 지문. avg 칸은 유효숫자 {@value #AVERAGE_DIGITS}자리로 반올림해 적는다 — 상대 오차 1e-9 안의 차이를 같은
+     * 지문으로 만든다(3.25). 반올림 경계에 걸친 두 값은 다르다고 나올 수 있으나 그 확률은 무시할 만하고, 틀린 쪽은
+     * "다르다"(안전한 쪽)다.
+     */
+    private static List<String> tableFingerprints(AggregationExecution execution, Set<String> averageColumns) {
+        List<ResultColumn> columns = execution.outcome().columns();
         List<String> rows = new ArrayList<>(execution.outcome().rows().size());
         for (List<Object> row : execution.outcome().rows()) {
             StringBuilder out = new StringBuilder();
             JsonWriter writer = new JsonWriter(out);
             writer.beginArray();
-            for (Object value : row) {
+            for (int i = 0; i < row.size(); i++) {
+                Object value = row.get(i);
+                if (value instanceof Double number && Double.isFinite(number) && i < columns.size()
+                        && averageColumns.contains(columns.get(i).name())) {
+                    value = new BigDecimal(number).round(new MathContext(AVERAGE_DIGITS)).doubleValue();
+                }
                 ResultValues.writeScalar(writer, value);
             }
             writer.endArray();

@@ -85,7 +85,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                     "contains", "starts_with", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-            Set.of("count", "distinct_count", "sum"),
+            Set.of("count", "distinct_count", "sum", "min", "max", "avg"),
             // 엔진이 최소한 지원해야 하는 간격 (spec/ir/common.schema.json의 Interval 설명).
             Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
             IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
@@ -530,7 +530,19 @@ public final class InMemoryQueryEngine implements QueryEngine {
         rows.sort((left, right) -> {
             for (AggSortKey key : sort) {
                 int index = columnNames.indexOf(key.key());
-                int result = compareScalars(left.get(index), right.get(index));
+                Object leftValue = left.get(index);
+                Object rightValue = right.get(index);
+                boolean metric = index >= dimensions.size();
+                if (metric && (leftValue == null || rightValue == null)) {
+                    // spec/ir/README.md 3.26: 지표가 null(min·max·avg의 빈 입력)인 행은 asc·desc 모두 맨 뒤다.
+                    // 그래야 top_n의 limit이 값 있는 그룹을 먼저 채운다.
+                    int result = Boolean.compare(leftValue == null, rightValue == null);
+                    if (result != 0) {
+                        return result;
+                    }
+                    continue;
+                }
+                int result = compareScalars(leftValue, rightValue);
                 if (key.order() == SortOrder.DESC) {
                     result = -result;
                 }
@@ -588,14 +600,28 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return new ResultColumn(field, ColumnRole.DIMENSION, type, false);
     }
 
-    private static ResultColumn metricColumn(Metric metric, List<MemoryRecord> matched) {
-        FieldValueType type = metric.op() == MetricOp.SUM
-                ? observedType(metric.field().orElseThrow(), matched)
-                        .filter(observed -> observed == FieldValueType.DOUBLE)
-                        .orElse(FieldValueType.INT64)
-                : FieldValueType.INT64;
-        // 기준 구현은 distinct_count도 정확히 센다.
+    private ResultColumn metricColumn(Metric metric, List<MemoryRecord> matched) {
+        FieldValueType type = switch (metric.op()) {
+            case SUM -> observedType(metric.field().orElseThrow(), matched)
+                    .filter(observed -> observed == FieldValueType.DOUBLE)
+                    .orElse(FieldValueType.INT64);
+            // spec/ir/README.md 3.23: min·max는 필드의 선언 타입 그대로, avg는 언제나 double.
+            case MIN, MAX -> declaredType(metric.field().orElseThrow(), matched);
+            case AVG -> FieldValueType.DOUBLE;
+            // 기준 구현은 distinct_count도 정확히 센다.
+            case COUNT, DISTINCT_COUNT -> FieldValueType.INT64;
+        };
         return new ResultColumn(metric.columnName(), ColumnRole.METRIC, type, false);
+    }
+
+    /**
+     * 선언 타입. 레지스트리(별칭을 푼 정의)의 대표 타입을 먼저 쓴다 — 값이 하나도 없는 결과에서도 칸 타입이 흔들리지
+     * 않게(3.23). 레지스트리에 없는 이름(테스트의 임의 필드)은 본 값의 타입, 그것도 없으면 int64다.
+     */
+    private FieldValueType declaredType(String field, List<MemoryRecord> matched) {
+        return fields.find(field).map(definition -> definition.type().valueType())
+                .or(() -> observedType(field, matched))
+                .orElse(FieldValueType.INT64);
     }
 
     private static Optional<FieldValueType> observedType(String field, List<MemoryRecord> matched) {
@@ -642,14 +668,14 @@ public final class InMemoryQueryEngine implements QueryEngine {
      *
      * <p>{@code distinct_count}는 묶음 키를 모아서 센다(§3.18). 근사 알고리즘을 쓰지 않는다 — 기준 구현은 정답이
      * 목표다(§6.3). 그래서 {@code exactDistinctCount} capability가 true다.
+     *
+     * <p>상태는 <b>지표 칸마다</b> 따로 둔다(키 = 컬럼 이름, 검증기가 유일함을 보장한다). 같은 그룹에 {@code sum}이
+     * 둘이면(바이트·패킷) 합이 섞이면 안 된다.
      */
     private final class MetricAccumulator {
 
         private long count;
-        private long integerSum;
-        private double decimalSum;
-        private boolean decimal;
-        private final Map<String, Set<Object>> distinct = new LinkedHashMap<>();
+        private final Map<String, MetricState> states = new LinkedHashMap<>();
 
         void addAll(MemoryRecord record, List<Metric> metrics) {
             count++;
@@ -664,23 +690,59 @@ public final class InMemoryQueryEngine implements QueryEngine {
         }
 
         private void accumulate(MemoryRecord record, Metric metric) {
+            if (metric.op() == MetricOp.COUNT) {
+                // count는 레코드 수다. 위에서 이미 셌다.
+                return;
+            }
+            String field = metric.field().orElseThrow();
+            Optional<MemoryValue> value = record.value(field);
+            if (value.isEmpty()) {
+                // 값이 없는 레코드는 sum·min·max·avg·distinct_count의 입력이 아니다(3.21).
+                return;
+            }
+            MetricState state = states.computeIfAbsent(metric.columnName(), ignored -> new MetricState());
             switch (metric.op()) {
-                case COUNT -> {
-                    // count는 레코드 수다. 위에서 이미 셌다.
+                case SUM -> {
+                    if (value.get().numeric()) {
+                        state.addToSum(value.get());
+                    }
                 }
-                case SUM -> record.value(metric.field().orElseThrow())
-                        .filter(MemoryValue::numeric)
-                        .ifPresent(this::addToSum);
-                case DISTINCT_COUNT -> {
-                    String field = metric.field().orElseThrow();
-                    record.value(field).ifPresent(value ->
-                            distinct.computeIfAbsent(metric.columnName(), ignored -> new LinkedHashSet<>())
-                                    .add(groupKey(field, value)));
-                }
+                case DISTINCT_COUNT -> state.distinct().add(groupKey(field, value.get()));
+                case MIN -> state.offerExtreme(value.get(), -1);
+                case MAX -> state.offerExtreme(value.get(), 1);
+                case AVG -> state.addToAverage(value.get());
+                case COUNT -> throw new IllegalStateException("위에서 처리했다");
             }
         }
 
-        private void addToSum(MemoryValue value) {
+        Object value(Metric metric) {
+            MetricState state = states.get(metric.columnName());
+            return switch (metric.op()) {
+                case COUNT -> count;
+                case SUM -> state == null ? (Object) 0L : state.sum();
+                case DISTINCT_COUNT -> state == null ? 0L : (long) state.distinct().size();
+                // 3.22: 입력 값이 하나도 없으면 null이다. 0이 아니다.
+                case MIN, MAX -> state == null || state.extreme == null ? null : state.extreme.scalar();
+                case AVG -> state == null || state.valued == 0 ? null : state.average();
+            };
+        }
+    }
+
+    /** 지표 칸 하나의 상태. 요청 하나 안에서만 사는 가변 값이다. */
+    private static final class MetricState {
+
+        private long integerSum;
+        private double decimalSum;
+        private boolean decimal;
+        private Set<Object> distinct;
+        private MemoryValue extreme;
+        /** avg: 값 있는 레코드 수(3.21). 전체 레코드 수가 아니다. */
+        private long valued;
+        /** avg의 정수 합. int64를 넘을 수 있어 넓은 정수로 더한다(3.25). */
+        private java.math.BigInteger averageIntegerSum = java.math.BigInteger.ZERO;
+        private double averageDecimalSum;
+
+        void addToSum(MemoryValue value) {
             if (value.type() == FieldValueType.DOUBLE) {
                 decimal = true;
             }
@@ -688,13 +750,50 @@ public final class InMemoryQueryEngine implements QueryEngine {
             decimalSum += value.doubleValue();
         }
 
-        Object value(Metric metric) {
-            return switch (metric.op()) {
-                case COUNT -> count;
-                case SUM -> decimal ? (Object) decimalSum : (Object) integerSum;
-                case DISTINCT_COUNT -> (long) distinct
-                        .getOrDefault(metric.columnName(), Set.of()).size();
-            };
+        Object sum() {
+            return decimal ? (Object) decimalSum : (Object) integerSum;
+        }
+
+        Set<Object> distinct() {
+            if (distinct == null) {
+                distinct = new LinkedHashSet<>();
+            }
+            return distinct;
+        }
+
+        /**
+         * @param direction -1이면 더 작은 값, 1이면 더 큰 값을 남긴다
+         */
+        void offerExtreme(MemoryValue value, int direction) {
+            if (notANumber(value)) {
+                // 3.24: NaN은 없는 값이다. 엔진마다 NaN 순서 규칙이 달라 결과가 갈린다.
+                return;
+            }
+            if (extreme == null || Integer.signum(MemoryValue.compare(value, extreme)) == direction) {
+                extreme = value;
+            }
+        }
+
+        void addToAverage(MemoryValue value) {
+            if (!value.numeric() || notANumber(value)) {
+                return;
+            }
+            valued++;
+            if (value.type() == FieldValueType.DOUBLE) {
+                averageDecimalSum += value.doubleValue();
+            } else {
+                averageIntegerSum = averageIntegerSum.add(java.math.BigInteger.valueOf(value.longValue()));
+            }
+        }
+
+        /** 합 ÷ 값 있는 수. 평균들의 평균이 아니다(3.29). */
+        double average() {
+            double total = averageIntegerSum.doubleValue() + averageDecimalSum;
+            return total / valued;
+        }
+
+        private static boolean notANumber(MemoryValue value) {
+            return value.type() == FieldValueType.DOUBLE && Double.isNaN(value.doubleValue());
         }
     }
 

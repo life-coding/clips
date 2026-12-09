@@ -7,7 +7,7 @@ import java.util.Optional;
  * 지표. 집계 결과의 값 칸 하나다.
  *
  * @param op 지표 연산
- * @param field 대상 필드. {@code count}에는 없고 {@code distinct_count}·{@code sum}에는 있다
+ * @param field 대상 필드. {@code count}에는 없고 그 밖의 연산에는 있다
  * @param alias 컬럼 이름. 생략하면 기본 이름을 쓴다
  * @param approximate {@code distinct_count}에만 쓴다. 생략하면 true(근사 허용)
  */
@@ -37,8 +37,9 @@ public record Metric(MetricOp op, Optional<String> field, Optional<String> alias
     public String defaultName() {
         return switch (op) {
             case COUNT -> "count";
-            case SUM -> "sum_" + field.orElseThrow();
             case DISTINCT_COUNT -> "distinct_" + field.orElseThrow();
+            // spec/ir/README.md §5: sum·min·max·avg는 <op>_<field>.
+            case SUM, MIN, MAX, AVG -> op.wireName() + "_" + field.orElseThrow();
         };
     }
 

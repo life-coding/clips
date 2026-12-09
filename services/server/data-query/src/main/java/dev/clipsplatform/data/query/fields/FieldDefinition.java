@@ -109,4 +109,19 @@ public record FieldDefinition(
     public boolean numeric() {
         return types.stream().anyMatch(FieldType::numeric);
     }
+
+    /**
+     * {@code min}·{@code max}를 쓸 수 있는가 (spec/ir/README.md 3.20·4.11). {@code sum}과 달리 <b>모든</b> 타입이 맞아야
+     * 한다: 결과 타입이 필드의 선언 타입 그대로라(3.23) 수와 시각이 섞인 필드는 결과 칸 타입을 하나로 정할 수 없다.
+     */
+    public boolean extremable() {
+        boolean allNumeric = types.stream().allMatch(FieldType::numeric);
+        boolean allTimestamp = types.stream().allMatch(type -> type == FieldType.TIMESTAMP);
+        return allNumeric || allTimestamp;
+    }
+
+    /** {@code avg}를 쓸 수 있는가 (3.20). 모든 타입이 수여야 한다 — 수가 아닌 값을 조용히 빼면 평균이 달라진다. */
+    public boolean averageable() {
+        return types.stream().allMatch(FieldType::numeric);
+    }
 }

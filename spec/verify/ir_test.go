@@ -22,8 +22,8 @@ var irSchemaFiles = []string{
 var irExampleDirs = map[string]string{
 	"search": "query.schema.json",
 	"stats":  "aggregation.schema.json",
-	// 엔진이 아직 실행하지 못하는 새 기능의 예제(S7 min·max·avg). 구현 테스트는 stats/만 읽으므로
-	// 여기 두어 스키마 검사만 받는다. 구현(H14)이 끝나면 stats/로 옮긴다(spec/ir/README.md §2).
+	// 엔진이 아직 실행하지 못하는 새 기능의 예제(S8 원천 attacks). 구현 테스트는 stats/만 읽으므로
+	// 여기 두어 스키마 검사만 받는다. 구현이 끝나면 stats/로 옮긴다(spec/ir/README.md §2). S7 min·max·avg 예제는 H14가 옮겼다.
 	"pending": "aggregation.schema.json",
 	// pending과 같은 이유로 search/ 밖에 둔 검색 예제(S8 원천 attacks).
 	"pending-search": "query.schema.json",

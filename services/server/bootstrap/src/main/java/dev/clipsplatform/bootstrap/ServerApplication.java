@@ -7,9 +7,16 @@ import dev.clipsplatform.app.visibility.ops.OpsApi;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.app.visibility.search.RequestIdentity;
+import dev.clipsplatform.device.registry.Device;
 import dev.clipsplatform.data.query.QueryEngine;
 import dev.clipsplatform.data.query.QueryEngineRegistry;
 import dev.clipsplatform.data.query.QueryExecutor;
+import dev.clipsplatform.data.query.StoredCategories;
+import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
+import dev.clipsplatform.data.query.catalog.SearchPresets;
+import dev.clipsplatform.data.query.content.ContentBoards;
+import dev.clipsplatform.data.query.content.ContentPack;
+import dev.clipsplatform.data.query.content.RegisteredDeviceTypes;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
 import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
@@ -21,6 +28,8 @@ import java.time.Clock;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
 
 /**
  * 실행 중인 server 프로세스 하나.
@@ -102,8 +111,18 @@ final class ServerApplication implements AutoCloseable {
         }
         FieldRegistry fields = store.isPresent() ? new LayeredFieldRegistry(model, runtimeFields) : model;
         QueryExecutor executor = new QueryExecutor(registry, fields, config.limits());
+        // 보안 콘텐츠 화면(H14): 화면의 enabled는 장비 대장(삭제되지 않은 장비의 유형)에서, store.category.*는 기본 엔진의
+        // 저장 카테고리에서 판단한다. 설정 저장소가 없으면 대장을 모른다 — 화면을 흐리지 않는다(RegisteredDeviceTypes.UNKNOWN).
+        RegisteredDeviceTypes registeredTypes = store.map(ServerApplication::registeredTypes)
+                .orElse(RegisteredDeviceTypes.UNKNOWN);
+        Optional<Set<String>> storedCategories = engines.get(0) instanceof StoredCategories stored
+                ? Optional.of(stored.storedCategories()) : Optional.empty();
+        DisplayDictionaries dictionaries = DisplayDictionaries.load();
+        ContentBoards contentBoards = new ContentBoards(ContentPack.load(), dictionaries, fields,
+                registry.capabilities(registry.defaultEngineName()).orElseThrow(), storedCategories, registeredTypes);
         // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
-        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development());
+        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development(), dictionaries,
+                SearchPresets.load(dictionaries, fields), contentBoards);
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops;
         try {
@@ -119,6 +138,20 @@ final class ServerApplication implements AutoCloseable {
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;
+    }
+
+    /**
+     * 장비 대장 → 등록 장비 유형. 요청마다 대장을 읽는다(장비를 처음 등록하면 바로 enabled가 바뀌어야 한다, SC-D4).
+     * 장비 수 상한(기본 1만)이 작아 목록 한 번이 싸다.
+     */
+    private static RegisteredDeviceTypes registeredTypes(ConfigStore opened) {
+        return tenantId -> {
+            Set<Long> codes = new TreeSet<>();
+            for (Device device : opened.config().registry().liveDevices(tenantId)) {
+                codes.add(device.deviceTypeCode());
+            }
+            return Optional.of(codes);
+        };
     }
 
     /** 실제로 바인딩한 포트. */

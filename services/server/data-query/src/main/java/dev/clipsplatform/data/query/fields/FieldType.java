@@ -82,4 +82,12 @@ public enum FieldType {
     public boolean numeric() {
         return this == INT32 || this == INT64 || this == DOUBLE;
     }
+
+    /**
+     * {@code min}·{@code max} 지표를 쓸 수 있는가 (spec/ir/README.md §3.2 3.20). 수와 시각만이다 — 문자열의 최소·최대는
+     * collation이 끼어 엔진마다 갈리므로 받지 않는다.
+     */
+    public boolean extremum() {
+        return numeric() || this == TIMESTAMP;
+    }
 }

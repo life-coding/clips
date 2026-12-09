@@ -232,7 +232,7 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 | `n/a` 필드의 문자열 값, 레지스트리에 없는 이름 | 값 타입의 기본값: `string`·`string[]` → `ci`, `country` → `cs` + `upper_ascii` (schema/types.json) |
 
 현재 쓰이는 값: `string` 기본 `ci`, 식별자 `session_id`·`attack_id`(카테고리) `cs`, `country` `cs` + `upper_ascii`.
-**질의 이름마다 따로다** — 카테고리 `attack_id`는 `cs`지만 장비 칸 `dev.attack_id`는 `ci`다.
+**질의 이름마다 따로다** — 공통 `device_id`(int64)는 `n/a`지만 장비 칸 `dev.device_id`(장비가 보낸 문자열)는 `ci`다.
 
 엔진별로 주의할 점:
 
