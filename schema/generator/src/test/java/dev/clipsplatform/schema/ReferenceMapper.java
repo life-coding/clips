@@ -119,7 +119,7 @@ final class ReferenceMapper {
         ObjectNode root = Content.newObject();
         root.put("$comment", "펼치기 골든 기대값 (작업 A11, spec/journal/expand.md §3). 생성물이 아니라 사람이 검토한 뒤 "
                 + "커밋한 파일이다. 같은 디렉터리의 input.txt 한 줄을 펼친 레코드 N개다. 펼치기 엔진(D5)이 같은 값을 내야 "
-                + "한다. has_raw는 레코드에 원문이 있는가(머리만 true). expected.json은 펼치기 전 엔진의 결과다.");
+                + "한다. has_raw는 레코드에 원문이 있는가(머리만 true). 펼치기 모듈에는 expected.json이 없다(D5).");
         root.put("module", module.moduleKey());
         root.put("category", module.category());
         int count = rowFields.size();
@@ -479,6 +479,7 @@ final class ReferenceMapper {
         return switch (target.type()) {
             case INT32, INT64 -> Long.parseLong(value);
             case TIMESTAMP -> Long.parseLong(value);
+            case BOOL -> Boolean.parseBoolean(value);
             default -> value;
         };
     }

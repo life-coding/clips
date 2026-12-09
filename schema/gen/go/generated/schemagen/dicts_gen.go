@@ -59,8 +59,8 @@ var StringDicts = map[string]StringDict{
 		"IE":       "outbound",
 		"II":       "unknown",
 		"NONE":     "unknown",
-		"Inbound":  "inbound",
-		"Outbound": "outbound",
+		"INBOUND":  "inbound",
+		"OUTBOUND": "outbound",
 	}},
 	"xtg_fw_session": {Name: "xtg_fw_session", TargetField: "session_state", CaseInsensitive: false, Values: map[string]string{
 		"1": "created",
@@ -86,16 +86,6 @@ var StringDicts = map[string]StringDict{
 	"summary_flag": {Name: "summary_flag", TargetField: "summary", CaseInsensitive: false, Values: map[string]string{
 		"0": "false",
 		"1": "true",
-	}},
-	"summary_none": {Name: "summary_none", TargetField: "summary", CaseInsensitive: false, Values: map[string]string{
-		"3011":            "false",
-		"3501":            "false",
-		"2501":            "false",
-		"2503":            "false",
-		"2506":            "false",
-		"interface":       "false",
-		"securityzone":    "false",
-		"system_resource": "false",
 	}},
 }
 

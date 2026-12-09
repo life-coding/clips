@@ -1,6 +1,6 @@
 {
   "$comment": "ClickHouse 컬럼 대장 (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl writer(D1 Go, E1·F9 Java)가 Journal 레코드의 어디를 어느 컬럼에 넣는지 적는다. 규칙은 schema/ddl/clickhouse/README.md",
-  "schema_version": 5,
+  "schema_version": 6,
   "device_maps": [
     { "column": "dev_str", "value_type": "String", "field_types": ["STRING", "COUNTRY"] },
     { "column": "dev_i64", "value_type": "Int64", "field_types": ["INT32", "INT64"] },

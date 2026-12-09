@@ -53,6 +53,7 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 			continue
 		}
 		f.id = uint32(col.FieldID)
+		f.head = true
 		p.outs = append(p.outs, f)
 	}
 
@@ -62,7 +63,15 @@ func (p *Parser) normalize(mod *catalog.Module, h *header) {
 		if f.kind == kindCountry {
 			f.kind, f.b = kindStr, f.ip[:2]
 		}
-		p.fields = appendField(p.fields, f)
+	}
+	if mod.Expand != nil {
+		// 펼치기: 바탕 필드를 필드마다 따로 인코딩해 둔다. 레코드마다 차원·값과 field_id 순서로 엮어 바이트만 복사한다
+		// (바탕 필드를 레코드 N개마다 다시 변환하지 않는다 — 줄 단위 처리는 한 번, expand.md §3.1).
+		p.encodeBase()
+		return
+	}
+	for i := range p.outs {
+		p.fields = appendField(p.fields, &p.outs[i])
 	}
 }
 
@@ -85,6 +94,7 @@ func (p *Parser) addRaw(col int, rawID schemagen.FieldID) {
 	}
 	p.rawSet[col] = true
 	p.outs = append(p.outs, outField{
+		head: true,
 		id:   uint32(rawID),
 		kind: kindStr,
 		b:    p.at(p.vals[col]),
@@ -103,9 +113,12 @@ func (p *Parser) applyRule(r *catalog.Rule, h *header) {
 	f := outField{id: uint32(r.Target)}
 	switch r.Transform {
 	case schemagen.TransformConst:
-		if r.ConstStr != nil {
+		switch {
+		case r.ConstStr != nil:
 			f.kind, f.b = kindStr, r.ConstStr
-		} else {
+		case r.Type == schemagen.TypeBool:
+			f.kind, f.n = kindBool, r.ConstInt // 1·0 (catalog이 검사했다)
+		default:
 			f.kind, f.n = kindI64, r.ConstInt
 			if r.Type == schemagen.TypeTimestamp {
 				f.kind = kindTs

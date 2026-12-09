@@ -1,6 +1,6 @@
 {
   "$comment": "장비 방향 코드 → threat.direction 라벨.",
-  "version": 2,
+  "version": 3,
   "target_field": "direction",
   "tables": {
     "dpx_direction": {
@@ -9,10 +9,10 @@
       "values": { "0": "unknown", "1": "inbound", "2": "outbound" }
     },
     "aips_pkt_dir": {
-      "source": "log-schema.json Aips_Securityzone.description: 'EI: 외부→내부, IE: 내부→외부, II: 내부→내부', pkt_dir.detail 'EI/IE/II/NONE'. Aips_Event.pkt_dir(예시 EI)도 같은 코드로 본다 — 추정, 어플라이언스 확인 (A12). Aips_Securityzone.pkt_dir 예시는 'Inbound'라 코드 대신 낱말이 올 수도 있어 둘 다 받는다. II(내부→내부)는 threat.direction에 맞는 값이 없어 unknown으로 둔다.",
+      "source": "log-schema.json Aips_Securityzone.description: 'EI: 외부→내부, IE: 내부→외부, II: 내부→내부', pkt_dir.detail 'EI/IE/II/NONE'. Aips_Event.pkt_dir(예시 EI)도 같은 코드로 본다 — 추정, 어플라이언스 확인 (A12). Aips_Securityzone.pkt_dir 예시는 'Inbound'라 코드 대신 낱말이 올 수도 있어 둘 다 받는다(case_insensitive라 키는 대문자 INBOUND·OUTBOUND로 적는다 — D5에서 고침). II(내부→내부)는 threat.direction에 맞는 값이 없어 unknown으로 둔다.",
       "key_type": "string",
       "case_insensitive": true,
-      "values": { "EI": "inbound", "IE": "outbound", "II": "unknown", "NONE": "unknown", "Inbound": "inbound", "Outbound": "outbound" }
+      "values": { "EI": "inbound", "IE": "outbound", "II": "unknown", "NONE": "unknown", "INBOUND": "inbound", "OUTBOUND": "outbound" }
     }
   },
   "known_gaps": [

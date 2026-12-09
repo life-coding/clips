@@ -8,6 +8,8 @@
 //   - 단위는 이벤트가 아니라 배치다(AGENTS.md §5.6). 큐 하나를 지날 때 채널 연산이 배치당 한 번이다.
 //   - 큐는 길이가 정해져 있다. Journal이 막히면(ErrNoSpace) append 고루틴이 멈추고, 큐가 차고,
 //     Submit이 막혀 수신기가 소켓을 읽지 않는다 — 그것이 역압이다. 메모리에 무한히 쌓지 않는다.
+//   - append 앞은 배치 수뿐 아니라 **레코드 수**로도 묶는다(recordGate). 카운터 로그는 줄 하나가 레코드 최대 64개로
+//     펼쳐지므로(spec/journal/expand.md §5) 배치 수만 세면 같은 큐 길이에 64배의 레코드가 쌓인다.
 //
 // 배치 사이의 순서는 보장하지 않는다(파싱 일꾼이 여럿이다). 레코드 순서가 필요한 소비자는
 // event_time으로 정렬한다.
@@ -59,8 +61,11 @@ type Options struct {
 	Metrics      *metrics.Registry
 	Workers      int
 	QueueBatches int
-	MaxRawBytes  int
-	Logger       *slog.Logger
+	// MaxQueuedRecords는 파싱을 마치고 append를 기다리는 레코드 수의 상한이다(펼친 레코드를 센다, expand.md §5).
+	// 넘으면 파싱 일꾼이 기다리고 → 파싱 큐가 차고 → 수신이 멈춘다. 0이면 QueueBatches × 512(기본 배치 줄 수)다.
+	MaxQueuedRecords int
+	MaxRawBytes      int
+	Logger           *slog.Logger
 }
 
 // Pipeline은 배치 처리기다. 메서드는 여러 고루틴에서 동시에 불러도 안전하다.
@@ -76,6 +81,8 @@ type Pipeline struct {
 
 	workers  sync.WaitGroup
 	appender sync.WaitGroup
+
+	gate recordGate
 }
 
 // New는 파이프라인을 만들고 일꾼을 띄운다. 끝낼 때 Close를 부른다.
@@ -95,6 +102,9 @@ func New(opt Options) *Pipeline {
 	if opt.Devices == nil {
 		opt.Devices = tally.NewDevices(devtable.MaxDevices)
 	}
+	if opt.MaxQueuedRecords <= 0 {
+		opt.MaxQueuedRecords = opt.QueueBatches * defaultBatchLines
+	}
 	p := &Pipeline{
 		opt:     opt,
 		parseQ:  make(chan *Batch, opt.QueueBatches),
@@ -102,6 +112,7 @@ func New(opt Options) *Pipeline {
 		free:    make(chan *Batch, 2*opt.QueueBatches+opt.Workers),
 		stop:    make(chan struct{}),
 	}
+	p.gate.init(opt.MaxQueuedRecords)
 	m := opt.Metrics
 	m.Parse.Queue = func() (int, int) { return len(p.parseQ), cap(p.parseQ) }
 	m.Append.Queue = func() (int, int) { return len(p.appendQ), cap(p.appendQ) }
@@ -245,10 +256,18 @@ func (p *Pipeline) parseLoop() {
 		p.opt.Unmatched.Flush(acc.unmatched)
 		acc.tally.Flush(p.opt.Unregistered, p.opt.Devices)
 		m := &p.opt.Metrics.Parse
+		// parse 단계의 events는 **줄** 수다. 레코드 수(펼친 레코드 포함)는 journal_append 단계의 events다
+		// (ops-metrics.yaml StageMetrics — 펼치기가 줄 수와 레코드 수를 가른다, expand.md §5).
 		m.Events.Add(uint64(len(b.lines)))
 		m.Bytes.Add(uint64(len(b.buf)))
 		m.Batches.Add(1)
 		m.Observe(time.Since(start))
+		b.gated = len(b.recs)
+		if !p.gate.tryAcquire(b.gated) {
+			m.Backpressure.Store(true)
+			p.gate.acquire(b.gated)
+			m.Backpressure.Store(false)
+		}
 		p.appendQ <- b
 	}
 }
@@ -335,7 +354,13 @@ func (p *Pipeline) parseBatch(parser *parse.Parser, st *live.State, b *Batch, ac
 				continue
 			}
 		}
-		b.recs = append(b.recs, record{start: int32(start), end: int32(len(b.out)), eventTimeUS: oc.EventTimeUS, line: int32(i)})
+		// 한 줄의 레코드 N개(펼치기)는 이어서 넣는다. append 고루틴 하나가 b.recs를 순서대로, 다른 줄을 끼우지 않고 쓰므로
+		// 묶음의 offset은 o, o+1, …, o+N-1로 연속이다(expand.md §4.1).
+		from := start
+		for _, end := range parser.RecordEnds() {
+			b.recs = append(b.recs, record{start: int32(from), end: int32(end), eventTimeUS: oc.EventTimeUS, line: int32(i)})
+			from = end
+		}
 	}
 	if q := p.opt.Quarantine; q != nil {
 		if qb != nil {
@@ -353,6 +378,8 @@ func (p *Pipeline) appendLoop() {
 	for b := range p.appendQ {
 		start := time.Now()
 		n, bytes, err := p.appendBatch(b)
+		p.gate.release(b.gated)
+		b.gated = 0
 		m.Events.Add(uint64(n))
 		m.Bytes.Add(uint64(bytes))
 		m.Batches.Add(1)

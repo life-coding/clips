@@ -81,7 +81,7 @@ class GoldenTest {
     }
 
     @Test
-    @DisplayName("PoC 17개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json도)")
+    @DisplayName("PoC 17개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
@@ -105,33 +105,42 @@ class GoldenTest {
             boolean expands = registry.resolvedModule(moduleKey).mapping().expand() != null;
             String expandedJson = expands ? Content.toJsonText(mapper.expand(outcome)) : null;
 
+            // 펼치기 모듈의 기대값은 expanded.json 하나다. 펼치기 칸이 매핑된 칸(Column.Mapped)이 된 뒤로(D5) 펼치지 않은
+            // 결과(expected.json)는 값이 빠진 레코드라 어느 엔진의 목표도 아니다 — 남겨 두면 그것에 맞추는 엔진이 생긴다.
             if (write) {
                 Content.writeText(inputFile, line + "\n");
-                Content.writeText(expectedFile, expectedJson);
                 if (expands) {
                     Content.writeText(expandedFile, expandedJson);
+                    delete(expectedFile);
+                } else {
+                    Content.writeText(expectedFile, expectedJson);
                 }
                 continue;
             }
+            assertTrue(Files.exists(inputFile), "골든 입력이 없다: " + inputFile);
             if (!expands) {
                 if (Files.exists(expandedFile)) {
                     failures.add(moduleKey + ": 펼치기가 없는 모듈에 " + EXPANDED + "가 있다");
                 }
-            } else if (!Files.exists(expandedFile)) {
-                failures.add(moduleKey + ": 펼치기 골든이 없다 (" + expandedFile + ")");
-            } else if (!read(expandedFile).equals(expandedJson)) {
-                failures.add(moduleKey + ": 펼치기 기대값이 다르다 (" + expandedFile + ")");
+                if (!Files.exists(expectedFile)) {
+                    failures.add(moduleKey + ": 골든 기대값이 없다 (" + expectedFile + ")");
+                } else if (!read(expectedFile).equals(expectedJson)) {
+                    failures.add(moduleKey + ": 기대값이 다르다 (" + expectedFile + ")");
+                }
+            } else {
+                if (Files.exists(expectedFile)) {
+                    failures.add(moduleKey + ": 펼치기 모듈에 expected.json이 있다 — 기대값은 " + EXPANDED + "뿐이다");
+                }
+                if (!Files.exists(expandedFile)) {
+                    failures.add(moduleKey + ": 펼치기 골든이 없다 (" + expandedFile + ")");
+                } else if (!read(expandedFile).equals(expandedJson)) {
+                    failures.add(moduleKey + ": 펼치기 기대값이 다르다 (" + expandedFile + ")");
+                }
             }
-            assertTrue(Files.exists(inputFile), "골든 입력이 없다: " + inputFile);
-            assertTrue(Files.exists(expectedFile), "골든 기대값이 없다: " + expectedFile);
 
             String committedInput = read(inputFile);
             if (!committedInput.equals(line + "\n")) {
                 failures.add(moduleKey + ": 입력이 원천 example과 다르다 (" + inputFile + ")");
-            }
-            String committedExpected = read(expectedFile);
-            if (!committedExpected.equals(expectedJson)) {
-                failures.add(moduleKey + ": 기대값이 다르다 (" + expectedFile + ")");
             }
         }
 
@@ -170,6 +179,14 @@ class GoldenTest {
             }
         }
         return count;
+    }
+
+    private static void delete(Path file) {
+        try {
+            Files.deleteIfExists(file);
+        } catch (IOException e) {
+            throw new UncheckedIOException("골든 파일 지우기 실패: " + file, e);
+        }
     }
 
     private static String read(Path file) {

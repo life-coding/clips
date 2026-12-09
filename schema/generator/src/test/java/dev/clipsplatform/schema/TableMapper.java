@@ -112,7 +112,8 @@ final class TableMapper {
      */
     static List<Expanded> expand(int moduleId, String[] values, boolean partial) {
         Expands.Expand table = Expands.of(moduleId).orElseThrow();
-        // 펼치기가 읽는 칸은 장비 고유 필드로 담지 않는다(expand.md §2.3). 지금 칸 표의 mapped는 그 칸을 포함하지 않는다.
+        // 펼치기가 읽는 칸은 장비 고유 필드로 담지 않는다(expand.md §2.3). 칸 표의 mapped도 그 칸을 포함하지만(D5) 표 하나만
+        // 보고도 같은 결과가 나와야 하므로 여기서도 지운다.
         String[] base = values.clone();
         Set<Integer> expandColumns = new TreeSet<>();
         table.rows().forEach(row -> expandColumns.addAll(row.from()));
@@ -212,6 +213,7 @@ final class TableMapper {
             case CONST -> {
                 return Outcome.of(switch (targetType) {
                     case INT32, INT64, TIMESTAMP -> (Object) mapping.constInt();
+                    case BOOL -> (Object) (mapping.constInt() != 0);
                     default -> mapping.constString();
                 });
             }

@@ -501,7 +501,7 @@ public final class LineParser {
                     outKind[f] = K_STR;
                     setBytes(f, r.constStr, 0, r.constStr.length);
                 } else {
-                    outKind[f] = r.type == Catalog.T_TIMESTAMP ? K_TS : K_I64;
+                    outKind[f] = r.type == Catalog.T_TIMESTAMP ? K_TS : r.type == Catalog.T_BOOL ? K_BOOL : K_I64;
                     outN[f] = r.constInt;
                 }
             }

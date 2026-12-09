@@ -1,27 +1,12 @@
 {
-  "$comment": "장비의 합계 행 표시 → metrics.summary(bool) (S7 SC-Q10 lead 잠정 (a), spec/journal/expand.md §3.4, 작업 A11). 값이 bool인 첫 사전이다 — 생성물은 문자열 사전(StringDicts·Dicts)에 \"true\"/\"false\"로 담고, ingest가 대상 타입(bool)으로 바꾼다(copy·dict 결과를 TargetType으로 바꾸는 기존 규칙, schema/README.md §11). 그래서 엔진에 새 사전 종류가 필요 없다.",
-  "version": 1,
+  "$comment": "장비의 합계 행 표시 → metrics.summary(bool) (S7 SC-Q10 lead 잠정 (a), spec/journal/expand.md §3.4, 작업 A11). 값이 bool인 첫 사전이다 — 생성물은 문자열 사전(StringDicts·Dicts)에 \"true\"/\"false\"로 담고, ingest가 대상 타입(bool)으로 바꾼다(copy·dict 결과를 TargetType으로 바꾸는 기존 규칙, schema/README.md §11). 그래서 엔진에 새 사전 종류가 필요 없다. 합계 칸이 없는 모듈은 이 사전 대신 const false를 쓴다(D5).",
+  "version": 2,
   "target_field": "summary",
   "tables": {
     "summary_flag": {
       "source": "log-schema.json bridgePort·physicalPort summary_type.description: '개별 Zone (0), Total Zone (1), IPv4 Total(1), IPv6 Total(1)'",
       "key_type": "int64",
       "values": { "0": false, "1": true }
-    },
-    "summary_none": {
-      "$comment": "합계 표시 칸이 없는 카운터·상태 로그는 모든 줄이 개별 행이다(E8: metrics 매핑은 summary를 반드시 채운다). 원래는 'const false'로 쓸 자리지만, 지금 ingest(Go·Java catalog)와 실행 중 매핑 컴파일러(mapcompile)가 bool 대상의 const를 거절한다 — 그래서 그 로그의 로그 종류 칸(모든 줄에 같은 값이 있는 칸)을 이 표로 찾아 false를 담는다. D5가 bool const를 지원하면 매핑을 const false로 바꾸고 이 표를 지운다(docs/plan/tasks/A11.md 후속).",
-      "source": "로그 종류 값(logId): DPX 3011 dpxStatus·3501 NMS_Performance_Data, XTG 2501 stat_system·2503 stat_interface·2506 stat_allow_deny_traffic, AIPS interface·securityzone·system_resource. 이 로그들에는 합계 행 표시 칸이 없다(log-schema.json)",
-      "key_type": "string",
-      "values": {
-        "3011": false,
-        "3501": false,
-        "2501": false,
-        "2503": false,
-        "2506": false,
-        "interface": false,
-        "securityzone": false,
-        "system_resource": false
-      }
     }
   }
 }

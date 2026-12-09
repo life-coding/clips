@@ -350,13 +350,20 @@ public record ModuleMapping(
     }
 
     /**
-     * common·category_fields가 소비하는 원천 칸 이름 전체. 나머지가 장비 고유 필드가 된다.
+     * 매핑이 소비하는 원천 칸 이름 전체 — common·category_fields가 읽는 칸과 펼치기({@link #expand})가 읽는 칸.
+     * 나머지가 장비 고유 필드가 된다.
      *
-     * <p>펼치기({@link #expand})가 읽는 칸은 넣지 않는다 — 지금 생성물의 칸 표({@code Column.Mapped})를 ingest의
-     * 실행 중 매핑 컴파일러(mapcompile)와 같게 두려고 그렇게 한다. 계약상 그 칸도 "매핑된 칸"이고(expand.md §2.3),
-     * D5가 펼치기를 구현할 때 {@link #expandColumns()}를 여기에 합친다(docs/plan/tasks/A11.md).
+     * <p>펼치기 칸도 "매핑된 칸"이다(expand.md §2.3): 그 값은 펼친 레코드의 {@code values}에 있으므로 장비 고유
+     * 필드로 다시 담지 않는다. A11에서는 ingest가 펼치기를 몰라 빼 두었고, D5(ingest 펼치기)에서 합쳤다.
      */
     public List<String> consumedColumns() {
+        List<String> columns = new ArrayList<>(entryColumns());
+        columns.addAll(expandColumns());
+        return List.copyOf(columns);
+    }
+
+    /** common·category_fields가 읽는 원천 칸 이름(펼치기 칸 제외). 검사 E5가 펼치기 칸과의 겹침을 볼 때 쓴다. */
+    public List<String> entryColumns() {
         List<String> columns = new ArrayList<>();
         Stream.concat(common.stream(), categoryFields.stream())
                 .forEach(entry -> columns.addAll(entry.from()));

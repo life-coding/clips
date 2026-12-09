@@ -9,9 +9,9 @@ package schemagen
 // 낼 줄 고르기, 부분 실패, expand_index·expand_count, 원문은 머리 레코드만, 한 AppendBatch)은
 // spec/journal/expand.md §3·§4가 규범이다. 요약은 schema/README.md §14.
 //
-// 지금(A11) ModuleColumns의 Column.Mapped는 펼치기가 읽는 칸을 포함하지 않는다 — 펼치기를 모르는 엔진이
-// 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 한다. 펼치기를 구현하는 엔진(D5)은 Rows[].From의 칸을
-// 장비 고유 필드로 담지 않는다(expand.md §2.3). D5가 끝나면 생성기가 Mapped에 합친다.
+// Rows[].From의 칸은 ModuleColumns의 Column.Mapped = true다 — 그 값은 펼친 레코드에 있으므로 장비 고유
+// 필드로 다시 담지 않는다(expand.md §2.3). 그래서 펼치기를 모르는 엔진은 그 칸의 값을 잃는다: 펼치기 모듈을
+// 받는 엔진은 이 표를 구현해야 한다(Go ingest D5).
 
 // 펼치기 상한(transforms.json expand.limits, expand.md §5). 실행 중 등록 매핑(mapcompile)도 이 값으로 막는다.
 const (

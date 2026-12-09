@@ -11,6 +11,7 @@ package catalog
 
 import (
 	"fmt"
+	"math"
 	"sort"
 
 	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
@@ -26,7 +27,7 @@ type Rule struct {
 	From        []int               // 원천 칸 번호(Module.Columns의 인덱스)
 	RawFieldIDs []schemagen.FieldID // From과 같은 자리. 그 칸에서 실패하면 원래 값을 담는다
 	ConstStr    []byte              // 문자열 상수. nil이면 ConstInt
-	ConstInt    int64
+	ConstInt    int64               // 정수·시각 상수. bool 대상이면 1(true)·0(false)
 	Dict        *Dict
 	Time        schemagen.TimeFormat
 }
@@ -46,6 +47,8 @@ type Module struct {
 	Parser   *Parser
 	Columns  []Column
 	Rules    []Rule // Target 오름차순. event_time(헤더)이 맨 앞
+	// Expand는 줄 하나를 레코드 여러 개로 펴는 표다(spec/journal/expand.md). nil이면 줄 하나가 레코드 하나다.
+	Expand *Expand
 	// Index는 Catalog.Modules 안의 자리다. 모듈별 카운터를 배열로 두기 위해 쓴다.
 	Index int
 	// StaticCols는 파서의 정적 이름 번호(봉투 칸 + 헤더 칸, scan.Named.Static) → 칸 번호다. 칸이 없으면 -1.
@@ -89,6 +92,22 @@ type Parser struct {
 // 다른 파서의 모듈 토막은 찾지 않는다 — 선택 키는 (장비 종류, 포맷 버전, module_id)다.
 func (p *Parser) ModuleByToken(token []byte) *Module {
 	return p.byToken[string(token)]
+}
+
+// Expand는 컴파일된 펼치기 표다(schemagen.Expand). 차원의 문자열 고정값은 미리 []byte로 바꿔 두어 레코드마다 변환하지
+// 않는다. 상한(ExpandMax*)과 자리 맞춤은 BuildFrom이 검사했다 — 실행 중 등록 표(D3)도 같은 검사를 지난다.
+type Expand struct {
+	Dims   []schemagen.ExpandField
+	Values []schemagen.ExpandField
+	Rows   []ExpandRow
+}
+
+// ExpandRow는 펼칠 줄 하나다. SetInt·SetStr은 Expand.Dims와, From·RawFieldIDs는 Expand.Values와 같은 자리다.
+type ExpandRow struct {
+	SetInt      []int64  // 정수 차원의 값, bool 차원은 1·0
+	SetStr      [][]byte // 문자열 차원의 값. 문자열이 아닌 차원은 nil
+	From        []int    // 값 칸 번호(Module.Columns의 인덱스)
+	RawFieldIDs []schemagen.FieldID
 }
 
 // Dict는 컴파일된 코드값 사전이다. 문자열 값은 미리 []byte로 바꿔 두어 레코드마다 변환하지 않는다.
@@ -170,6 +189,8 @@ type Tables struct {
 	// (schema/README.md §11). 실행 중 등록(D3)은 콘텐츠 팩 사전에 등록 묶음의 사전과 파생 사전을 더해 넘긴다.
 	IntDicts    map[string]schemagen.IntDict
 	StringDicts map[string]schemagen.StringDict
+	// Expands는 펼치기가 있는 모듈의 표다(schemagen.ModuleExpands 모양). 없는 모듈은 줄 하나가 레코드 하나다.
+	Expands map[schemagen.ModuleID]schemagen.Expand
 }
 
 // Generated는 스키마 생성물의 표다.
@@ -183,6 +204,7 @@ func Generated() Tables {
 		Mappings:      schemagen.ModuleMappings,
 		IntDicts:      schemagen.IntDicts,
 		StringDicts:   schemagen.StringDicts,
+		Expands:       schemagen.ModuleExpands,
 	}
 }
 
@@ -349,7 +371,108 @@ func buildModule(gm schemagen.Module, p *Parser, t Tables) (*Module, error) {
 	// field_id 오름차순으로 담으면 레코드를 만들 때 정렬할 일이 줄어든다
 	// (spec/journal/README.md §2 권고). 같은 대상이 둘이면 표 순서를 지킨다.
 	sort.SliceStable(m.Rules, func(i, j int) bool { return m.Rules[i].Target < m.Rules[j].Target })
+	if ge, ok := t.Expands[gm.ID]; ok {
+		e, err := compileExpand(m, ge)
+		if err != nil {
+			return nil, fmt.Errorf("펼치기: %w", err)
+		}
+		m.Expand = e
+	}
 	return m, nil
+}
+
+// compileExpand는 펼치기 표를 검사하고 데이터 경로 모양으로 바꾼다.
+//
+// 생성기(E1~E8)와 mapcompile이 이미 본 것을 여기서 다시 보는 이유: 표가 어긋나면(칸 번호 밖, 같은 field_id 두 번)
+// 데이터 경로가 panic하거나 레코드에 같은 필드를 두 번 담는다. 기동·교체 때 한 번 보는 값싼 검사다. 상한은 적대적
+// 입력 방어다 — 레코드 수는 콘텐츠가 정하므로 줄 하나가 ExpandMaxRows를 넘는 레코드를 만들 수 없게 묶는다(expand.md §5).
+func compileExpand(m *Module, g schemagen.Expand) (*Expand, error) {
+	if n := len(g.Rows); n < 1 || n > schemagen.ExpandMaxRows {
+		return nil, fmt.Errorf("줄 %d개는 1~%d여야 한다", n, schemagen.ExpandMaxRows)
+	}
+	if n := len(g.Dims); n < 1 || n > schemagen.ExpandMaxDims {
+		return nil, fmt.Errorf("차원 %d개는 1~%d여야 한다", n, schemagen.ExpandMaxDims)
+	}
+	if n := len(g.Values); n < 1 || n > schemagen.ExpandMaxValues {
+		return nil, fmt.Errorf("값 %d개는 1~%d여야 한다", n, schemagen.ExpandMaxValues)
+	}
+	// 레코드 하나에 같은 field_id가 두 번 들어가면 안 된다(spec/journal/README.md §2). 바탕 필드(category, 규칙 대상)와
+	// 차원·값이 겹치지 않는지 본다.
+	used := map[schemagen.FieldID]bool{schemagen.FieldCategory: true}
+	for i := range m.Rules {
+		used[m.Rules[i].Target] = true
+	}
+	for _, d := range g.Dims {
+		switch d.Type {
+		case schemagen.TypeString, schemagen.TypeInt32, schemagen.TypeInt64, schemagen.TypeBool:
+		default:
+			return nil, fmt.Errorf("차원 %s의 타입 %d는 고정값으로 담을 수 없다", d.Name, d.Type)
+		}
+		if used[d.Field] {
+			return nil, fmt.Errorf("차원 %s(field_id %d)를 다른 매핑도 채운다", d.Name, d.Field)
+		}
+		used[d.Field] = true
+	}
+	for _, v := range g.Values {
+		if v.Type != schemagen.TypeInt64 && v.Type != schemagen.TypeDouble {
+			return nil, fmt.Errorf("값 %s의 타입은 int64 또는 double이어야 한다", v.Name)
+		}
+		if used[v.Field] {
+			return nil, fmt.Errorf("값 %s(field_id %d)를 다른 매핑도 채운다", v.Name, v.Field)
+		}
+		used[v.Field] = true
+	}
+	e := &Expand{Dims: g.Dims, Values: g.Values, Rows: make([]ExpandRow, len(g.Rows))}
+	read := make(map[int]bool, len(g.Rows)*len(g.Values))
+	for i, gr := range g.Rows {
+		if len(gr.SetInt) != len(g.Dims) || len(gr.SetString) != len(g.Dims) {
+			return nil, fmt.Errorf("줄 %d: 고정값 %d·%d개, 차원 %d개", i, len(gr.SetInt), len(gr.SetString), len(g.Dims))
+		}
+		if len(gr.From) != len(g.Values) || len(gr.RawFieldIDs) != len(g.Values) {
+			return nil, fmt.Errorf("줄 %d: 값 칸 %d·%d개, 값 %d개", i, len(gr.From), len(gr.RawFieldIDs), len(g.Values))
+		}
+		row := ExpandRow{SetInt: gr.SetInt, SetStr: make([][]byte, len(g.Dims)), From: gr.From, RawFieldIDs: gr.RawFieldIDs}
+		for k, d := range g.Dims {
+			switch d.Type {
+			case schemagen.TypeString:
+				row.SetStr[k] = []byte(gr.SetString[k])
+			case schemagen.TypeInt32:
+				if gr.SetInt[k] < math.MinInt32 || gr.SetInt[k] > math.MaxInt32 {
+					return nil, fmt.Errorf("줄 %d 차원 %s: int32 범위 밖", i, d.Name)
+				}
+			case schemagen.TypeBool:
+				if gr.SetInt[k] != 0 && gr.SetInt[k] != 1 {
+					return nil, fmt.Errorf("줄 %d 차원 %s: bool은 0·1이다", i, d.Name)
+				}
+			}
+		}
+		for k, col := range gr.From {
+			if col < 0 || col >= len(m.Columns) {
+				return nil, fmt.Errorf("줄 %d: 값 칸 번호 %d가 칸 표 밖이다", i, col)
+			}
+			if read[col] {
+				// 한 칸을 두 줄에서 읽으면 같은 양을 두 번 센다(E5).
+				return nil, fmt.Errorf("줄 %d: 칸 %s를 다른 줄도 읽는다", i, m.Columns[col].Name)
+			}
+			read[col] = true
+			if gr.RawFieldIDs[k] != m.Columns[col].RawFieldID {
+				return nil, fmt.Errorf("줄 %d: 칸 %s의 raw field_id가 칸 표와 다르다", i, m.Columns[col].Name)
+			}
+			// 펼치기가 읽는 칸은 매핑된 칸이다 — 장비 고유 필드로 다시 담지 않는다(expand.md §2.3). 표가 Mapped를 빠뜨렸어도
+			// 같은 값을 두 곳에 저장하지 않게 여기서 맞춘다.
+			m.Columns[col].Mapped = true
+		}
+		e.Rows[i] = row
+	}
+	for i := range m.Rules {
+		for _, col := range m.Rules[i].From {
+			if read[col] {
+				// 바탕 필드와 펼친 값이 같은 칸을 읽으면 같은 양이 두 필드에, 실패하면 raw.<칸>이 한 레코드에 두 번 담긴다(E5).
+				return nil, fmt.Errorf("칸 %s를 매핑 대상 %d와 펼치기가 함께 읽는다", m.Columns[col].Name, m.Rules[i].Target)
+			}
+		}
+	}
+	return e, nil
 }
 
 // timeFormatOf는 칸 표의 시각 형식 이름을 매핑 표와 같은 열거로 바꾼다.
@@ -403,6 +526,11 @@ func compileRule(m *Module, g schemagen.Mapping, t Tables) (Rule, error) {
 		case schemagen.TypeString, schemagen.TypeCountry:
 			r.ConstStr = []byte(g.ConstString)
 		case schemagen.TypeInt32, schemagen.TypeInt64, schemagen.TypeTimestamp:
+		case schemagen.TypeBool:
+			// bool 상수는 1·0이다(생성기 MappingTable). 다른 값이면 표가 깨진 것이다.
+			if g.ConstInt != 0 && g.ConstInt != 1 {
+				return Rule{}, fmt.Errorf("bool const 값 %d는 0·1이어야 한다", g.ConstInt)
+			}
 		default:
 			return Rule{}, fmt.Errorf("const가 지원하지 않는 타입 %d", g.TargetType)
 		}

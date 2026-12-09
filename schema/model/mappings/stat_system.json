@@ -13,6 +13,6 @@
     { "target": "memory_usage", "transform": "copy", "from": "memory_usage" },
     { "target": "disk_usage", "transform": "copy", "from": "disk_usage" },
     { "target": "session_count", "transform": "copy", "from": "session_usage" },
-    { "target": "summary", "transform": "dict", "from": "module_flag", "table": "summary_none", "on_unknown": "keep_raw" }
+    { "target": "summary", "transform": "const", "value": false, "reason": "이 로그에는 합계 행 표시 칸이 없어 모든 줄이 개별 행이다(spec/journal/expand.md §3.4, E8)" }
   ]
 }

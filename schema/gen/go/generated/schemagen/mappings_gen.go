@@ -45,7 +45,7 @@ type Mapping struct {
 	Transform   Transform
 	From        []int     // 원천 칸 번호 = ModuleColumns[모듈]의 인덱스
 	RawFieldIDs []FieldID // From과 같은 자리. 그 칸에서 변환이 실패하면 원래 값을 담을 raw.<칸>
-	ConstInt    int64     // TransformConst이고 대상이 정수·시각일 때
+	ConstInt    int64     // TransformConst이고 대상이 정수·시각일 때. bool이면 1(true)·0(false)
 	ConstString string    // TransformConst이고 대상이 문자열일 때
 	Dict        string    // TransformDict의 사전 이름
 	TimeFormat  TimeFormat
@@ -268,7 +268,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7001, TargetName: "memory_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{10}, RawFieldIDs: []FieldID{112048}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7002, TargetName: "disk_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{11}, RawFieldIDs: []FieldID{112049}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7003, TargetName: "session_count", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{12}, RawFieldIDs: []FieldID{112050}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{5}, RawFieldIDs: []FieldID{112043}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleNMSPerformanceData: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{6, 7}, RawFieldIDs: []FieldID{113023, 113024}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatYYYYMMDDHHMMSS, TZ: "UTC"},
@@ -279,7 +279,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7000, TargetName: "cpu_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{12}, RawFieldIDs: []FieldID{113029}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7001, TargetName: "memory_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{14}, RawFieldIDs: []FieldID{113031}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7002, TargetName: "disk_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{16}, RawFieldIDs: []FieldID{113033}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{5}, RawFieldIDs: []FieldID{113022}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7010, TargetName: "cpu_usage_max", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{11}, RawFieldIDs: []FieldID{113028}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7011, TargetName: "memory_usage_max", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{13}, RawFieldIDs: []FieldID{113030}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7012, TargetName: "disk_usage_max", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{15}, RawFieldIDs: []FieldID{113032}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
@@ -291,7 +291,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 25, TargetName: "activity_id", TargetType: TypeInt32, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 1, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 26, TargetName: "type_uid", TargetType: TypeInt64, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 599901, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7004, TargetName: "interface_name", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{6}, RawFieldIDs: []FieldID{114061}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{5}, RawFieldIDs: []FieldID{114060}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7005, TargetName: "stat_zone", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{7}, RawFieldIDs: []FieldID{114062}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleStatAllowDenyTraffic: {
@@ -301,7 +301,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 25, TargetName: "activity_id", TargetType: TypeInt32, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 1, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 26, TargetName: "type_uid", TargetType: TypeInt64, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 599901, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7003, TargetName: "session_count", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{10}, RawFieldIDs: []FieldID{115021}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{5}, RawFieldIDs: []FieldID{115016}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleStatSystem: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{0}, RawFieldIDs: []FieldID{116015}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatEpochS, TZ: "UTC"},
@@ -313,7 +313,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7001, TargetName: "memory_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{7}, RawFieldIDs: []FieldID{116022}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7002, TargetName: "disk_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{8}, RawFieldIDs: []FieldID{116023}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7003, TargetName: "session_count", TargetType: TypeInt64, InHeader: false, Transform: TransformCopy, From: []int{9}, RawFieldIDs: []FieldID{116024}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{5}, RawFieldIDs: []FieldID{116020}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleAipsInterface: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{7}, RawFieldIDs: []FieldID{117044}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatBasicISOMs, TZ: "UTC"},
@@ -323,7 +323,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 25, TargetName: "activity_id", TargetType: TypeInt32, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 1, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 26, TargetName: "type_uid", TargetType: TypeInt64, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 599901, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7004, TargetName: "interface_name", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{8}, RawFieldIDs: []FieldID{117045}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{4}, RawFieldIDs: []FieldID{117041}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleAipsSecurityzone: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{7}, RawFieldIDs: []FieldID{118037}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatBasicISOMs, TZ: "UTC"},
@@ -334,7 +334,7 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 26, TargetName: "type_uid", TargetType: TypeInt64, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 599901, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7005, TargetName: "stat_zone", TargetType: TypeString, InHeader: false, Transform: TransformCopy, From: []int{9}, RawFieldIDs: []FieldID{118039}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7006, TargetName: "stat_direction", TargetType: TypeString, InHeader: false, Transform: TransformDict, From: []int{8}, RawFieldIDs: []FieldID{118038}, ConstInt: 0, ConstString: "", Dict: "aips_szone_pkt_dir", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{4}, RawFieldIDs: []FieldID{118034}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 	ModuleAipsSystemResource: {
 		{Target: 1, TargetName: "event_time", TargetType: TypeTimestamp, InHeader: true, Transform: TransformTime, From: []int{7}, RawFieldIDs: []FieldID{119086}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatBasicISOMs, TZ: "UTC"},
@@ -345,6 +345,6 @@ var ModuleMappings = map[ModuleID][]Mapping{
 		{Target: 7000, TargetName: "cpu_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{19}, RawFieldIDs: []FieldID{119098}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7001, TargetName: "memory_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{22}, RawFieldIDs: []FieldID{119101}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 		{Target: 7002, TargetName: "disk_usage", TargetType: TypeDouble, InHeader: false, Transform: TransformCopy, From: []int{25}, RawFieldIDs: []FieldID{119104}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
-		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformDict, From: []int{4}, RawFieldIDs: []FieldID{119083}, ConstInt: 0, ConstString: "", Dict: "summary_none", TimeFormat: TimeFormatNone, TZ: ""},
+		{Target: 7009, TargetName: "summary", TargetType: TypeBool, InHeader: false, Transform: TransformConst, From: []int{}, RawFieldIDs: []FieldID{}, ConstInt: 0, ConstString: "", Dict: "", TimeFormat: TimeFormatNone, TZ: ""},
 	},
 }

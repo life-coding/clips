@@ -52,6 +52,8 @@ type Batch struct {
 	done     chan struct{}
 	appended int
 	err      error
+	// gated는 레코드 게이트(recordGate)에서 잡은 수다. append 고루틴이 끝낸 뒤 돌려준다.
+	gated int
 	// firstOffset은 이 배치의 첫 레코드가 받은 Journal offset이다. append 고루틴 하나가 배치를
 	// 끊지 않고 쓰므로 배치의 offset은 연속이다. Commit이 실패했을 때 지속된 앞부분을 셀 때 쓴다.
 	firstOffset uint64
@@ -59,7 +61,7 @@ type Batch struct {
 
 func (b *Batch) reset() {
 	b.buf, b.lines, b.out, b.recs = b.buf[:0], b.lines[:0], b.out[:0], b.recs[:0]
-	b.wait, b.done, b.appended, b.err, b.firstOffset, b.Listener = false, nil, 0, nil, 0, nil
+	b.wait, b.done, b.appended, b.err, b.firstOffset, b.Listener, b.gated = false, nil, 0, nil, 0, nil, 0
 	b.byDevice, b.reprocess, b.unmatched = false, false, b.unmatched[:0]
 }
 

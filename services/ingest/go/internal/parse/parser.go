@@ -52,9 +52,13 @@ type Outcome struct {
 	// Selected는 모듈을 고른 뒤 실패했을 때 그 모듈이다(모듈별 실패 지표, ops-metrics.yaml ModuleCounter). 성공이면
 	// Module과 같고, 모듈을 고르기 전에 실패했으면 nil이다.
 	Selected *catalog.Module
-	Flags    uint32
-	// EventTimeUS는 레코드의 event_time_us다. Writer.AppendRaw에 함께 넘긴다.
+	// Flags는 쓴 레코드들의 플래그 합이다(펼친 줄이면 레코드마다 다를 수 있다 — PARTIAL은 실패한 값 칸의 레코드에만).
+	Flags uint32
+	// EventTimeUS는 레코드의 event_time_us다(한 줄의 레코드는 모두 같다). Writer.AppendRaw에 함께 넘긴다.
 	EventTimeUS int64
+	// Records는 dst에 붙인 레코드 수다. 빈 줄이면 0, 펼치기가 없으면 1, 펼친 줄이면 N(≤ schemagen.ExpandMaxRows)이다.
+	// 레코드마다의 끝 위치는 Parser.RecordEnds가 준다.
+	Records int
 	// Sanitized는 값에서 지운 제어문자 수다.
 	Sanitized int
 }
@@ -79,6 +83,12 @@ type Parser struct {
 	rawSet []bool // 칸 번호 → raw.<칸>을 이미 담았는가
 	fields []byte // 인코딩한 Field들
 	upper  []byte // 대소문자 무시 사전 조회용
+
+	// 펼치기(expand.go) 작업 버퍼.
+	base    []byte    // 바탕 필드를 필드마다 인코딩한 바이트
+	segs    []baseSeg // base 안의 필드 위치
+	rowOuts []outField
+	ends    []int // 마지막 AppendRecord가 붙인 레코드마다의 끝 위치(dst 기준)
 
 	partial   bool
 	sanitized int
@@ -105,8 +115,16 @@ func New(cat *catalog.Catalog, maxRawBytes int) *Parser {
 		rawSet:      make([]bool, 0, 256),
 		fields:      make([]byte, 0, 16<<10),
 		upper:       make([]byte, 0, 64),
+		base:        make([]byte, 0, 4<<10),
+		segs:        make([]baseSeg, 0, 64),
+		rowOuts:     make([]outField, 0, 2*(schemagen.ExpandMaxDims+schemagen.ExpandMaxValues)),
+		ends:        make([]int, 0, schemagen.ExpandMaxRows),
 	}
 }
+
+// RecordEnds는 마지막 AppendRecord가 dst에 붙인 레코드마다의 끝 위치다(돌려준 dst 기준, Outcome.Records개). 첫 레코드는
+// AppendRecord를 부를 때의 len(dst)에서 시작하고, 다음 레코드는 앞 레코드 끝에서 시작한다. 다음 AppendRecord 전까지만 유효하다.
+func (p *Parser) RecordEnds() []int { return p.ends }
 
 // SetCatalog는 이후 줄을 처리할 표를 바꾼다. 실행 중 매핑 교체(작업 D3)에서 파싱 일꾼이 **배치 경계에서만** 부른다.
 // 작업 버퍼는 표와 무관하므로 그대로 쓴다. src.Parser는 같은 표의 파서여야 한다(pipeline이 배치마다 옮긴다).
@@ -122,11 +140,13 @@ func (p *Parser) UnknownModuleToken() []byte {
 	return p.at(p.unknownTok)
 }
 
-// AppendRecord는 line을 파싱해서 JournalRecord 하나를 dst 뒤에 붙인다.
+// AppendRecord는 line을 파싱해서 JournalRecord를 dst 뒤에 붙인다. 보통 하나이고, 모듈에 펼치기 표가 있으면 N개다
+// (spec/journal/expand.md §3 — 레코드들은 dst에 expand_index 순서로 이어 붙는다. 호출자는 이것을 끊지 않고 같은 순서로
+// append해서 offset을 연속으로 만든다, §4.1). 개수는 Outcome.Records, 경계는 RecordEnds다.
 //
 // line은 프레이밍(줄바꿈, octet-count)을 벗긴 메시지 하나다. 호출 중에만 읽고 보관하지
 // 않는다. 빈 줄이면 아무것도 붙이지 않고 Outcome.Skipped를 돌려준다. 그 밖의 거절은
-// raw만 담은 레코드를 쓴다.
+// raw만 담은 레코드를 쓴다(펼치지 않는다).
 func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	h := header{
 		recvTimeUS:    src.RecvTimeUS,
@@ -144,6 +164,7 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 	p.unknownTok = absent
 	p.tz = src.TZ
 	p.selected = nil
+	p.ends = p.ends[:0]
 
 	mod, reason, ok := p.parseLine(line, src.Parser)
 	out := Outcome{Sanitized: p.sanitized, Selected: p.selected}
@@ -170,13 +191,22 @@ func (p *Parser) AppendRecord(dst, line []byte, src *Source) ([]byte, Outcome) {
 		h.eventTimeUS = h.recvTimeUS
 	}
 	raw := line
+	var rawFlags uint32
 	if len(raw) > p.maxRawBytes {
 		raw = raw[:p.maxRawBytes]
-		h.flags |= FlagRawTruncated
+		rawFlags = FlagRawTruncated
 	}
-	out.Flags = h.flags
 	out.EventTimeUS = h.eventTimeUS
-	return appendRecord(dst, &h, raw, p.fields), out
+	if out.Module != nil && out.Module.Expand != nil {
+		dst, out.Records, out.Flags = p.appendExpanded(dst, &h, raw, rawFlags, out.Module.Expand)
+		return dst, out
+	}
+	h.flags |= rawFlags
+	out.Flags = h.flags
+	out.Records = 1
+	dst = appendRecord(dst, &h, raw, p.fields)
+	p.ends = append(p.ends, len(dst))
+	return dst, out
 }
 
 // parseLine은 줄을 가르고(scan) 모듈을 고른 뒤 모듈 칸에 값을 넣는다. 검사 순서는 기준 구현
