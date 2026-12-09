@@ -1,0 +1,97 @@
+{
+  "$comment": "A-DD1 공격 하나 상세 (A14, security-content.md §4.4). 메뉴가 없는 드릴다운 전용 화면(SC-D7) — M-DD1·M-DD2·A-DD3·D12에서 공격 ID를 들고 온다. 인자 attack은 위젯마다 범위에 있는 필드 하나로 붙는다(spec/content/README.md §4.10, S8): 공격 행·ddos 로그는 attack_id, 탐지 로그(threat)는 threat_attack_id. 장비 전체 트래픽(M-DD5 위젯)은 공격과 무관한 맥락이라 ignore_params로 거르지 않는다 — 화면이 '공격 ID로 거르지 않음'을 표시한다.",
+  "version": "v0",
+  "id": "analysis.attack_detail",
+  "spec_ref": "A-DD1",
+  "title": "공격 상세",
+  "description": "DDoS 공격 하나의 처음과 끝, 규모, 출발지·국가·포트, 그 시각 장비 전체 트래픽.",
+  "device_types": [
+    "DDOS"
+  ],
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "max_range": "90d"
+  },
+  "params": [
+    {
+      "name": "attack",
+      "label": "공격 ID",
+      "type": "string",
+      "fields": [
+        "attack_id",
+        "threat_attack_id"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_summary",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 2
+      },
+      {
+        "widget": "ddos.attack_rate_trend",
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_phase_log",
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_top_sources",
+        "x": 0,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_top_countries",
+        "x": 4,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_top_ports",
+        "x": 8,
+        "y": 6,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_types",
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.traffic_inout",
+        "x": 0,
+        "y": 14,
+        "w": 12,
+        "h": 4,
+        "ignore_params": [
+          "attack"
+        ]
+      }
+    ]
+  }
+}

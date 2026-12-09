@@ -1,0 +1,40 @@
+{
+  "version": "v0",
+  "$comment": "D4의 '진행 중 N' (A14) — IR 예제 q16. 공격 단위 행에서 attack_state = open인 공격 수. 집계 뒤 조건(CT-Q1)이 필요 없어졌다(S8). 끝 로그를 못 본 공격은 시간이 지나도 open이다(시간 초과 판정 없음, spec/ir/README.md §3.3).",
+  "id": "dashboard.ddos_open_count",
+  "spec_ref": "D4",
+  "title": "DDoS 공격(진행 중)",
+  "question": "지금 진행 중인 DDoS 공격이 몇 개인가?",
+  "source": {
+    "kind": "stats",
+    "from": "attacks",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "label": "진행 중",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "target": {
+      "board": "monitor.ddos"
+    }
+  }
+}

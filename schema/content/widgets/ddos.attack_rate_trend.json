@@ -1,0 +1,46 @@
+{
+  "version": "v0",
+  "$comment": "A-DD1 공격 속도 추이 (A14). 공격 속도는 DDoS 장비의 탐지 로그(dpxIps 3020, threat)에만 있다(장비 칸 attack_rate — 공격 시작·종료 로그 3170·3171에는 속도 칸이 없다, log-schema.json). 그래서 범위를 모듈 dpxIps로 두고 화면 인자 attack이 threat_attack_id로 붙는다. 버킷마다 최고 속도(max)와 탐지 수. 단위는 장비 정의(attack_rate 설명).",
+  "id": "ddos.attack_rate_trend",
+  "spec_ref": "A-DD1",
+  "title": "공격 속도 추이",
+  "question": "공격이 얼마나 컸고 언제 가장 셌나?",
+  "scope": {
+    "category": "threat",
+    "module": "dpxIps"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "max",
+          "field": "attack_rate",
+          "alias": "peak_rate"
+        },
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "peak_rate",
+        "label": "최고 속도",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "탐지",
+        "unit": "count"
+      }
+    ]
+  }
+}

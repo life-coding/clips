@@ -1,53 +1,49 @@
 {
   "version": "v0",
-  "$comment": "A-DD3 공격 목록. 시작·마지막 로그 시각과 최고 속도는 IR min·max(S7). 지속 시간은 화면이 last_seen − started_at으로 뺀다(spec/ir/README.md 3.28). 공격 단위 행(SC-R8)은 F11 뒤.",
+  "$comment": "A-DD3 공격 목록 (A14). 공격 단위 행(source attacks)을 존·공격·상태로 묶는다(q17 모양, 긴 기간이라 limit 1000). 지속 시간은 화면이 last_seen − started_at으로 뺀다. 진행 중인 공격도 목록에 남고 상태 칸으로 구분한다.",
   "id": "ddos.attack_history",
   "spec_ref": "A-DD3",
   "title": "공격 목록",
   "question": "이 기간에 어느 존에 어떤 공격이 있었나?",
-  "scope": {
-    "category": "ddos"
-  },
   "source": {
     "kind": "stats",
+    "from": "attacks",
     "aggregation": {
       "kind": "group_by",
       "fields": [
         "zone",
-        "attack_id"
+        "attack_id",
+        "attack_state"
       ],
       "metrics": [
         {
           "op": "min",
-          "field": "event_time",
+          "field": "attack_started_at",
           "alias": "started_at"
         },
         {
           "op": "max",
-          "field": "event_time",
+          "field": "attack_last_seen",
           "alias": "last_seen"
         },
         {
           "op": "max",
-          "field": "rate",
+          "field": "attack_peak_rate",
           "alias": "peak_rate"
         },
         {
-          "op": "distinct_count",
-          "field": "attack_phase",
-          "alias": "phases"
-        },
-        {
-          "op": "count"
+          "op": "sum",
+          "field": "attack_events",
+          "alias": "events"
         }
       ],
-      "limit": 1000,
       "sort": [
         {
           "key": "started_at",
           "order": "desc"
         }
-      ]
+      ],
+      "limit": 1000
     }
   },
   "basis": "raw",
@@ -61,6 +57,10 @@
       {
         "column": "attack_id",
         "label": "공격 ID"
+      },
+      {
+        "column": "attack_state",
+        "label": "상태"
       },
       {
         "column": "started_at",
@@ -78,7 +78,7 @@
         "unit": "count"
       },
       {
-        "column": "count",
+        "column": "events",
         "label": "로그",
         "unit": "count",
         "bar": true
@@ -87,12 +87,12 @@
   },
   "drilldown": {
     "target": {
-      "screen": "search"
+      "board": "analysis.attack_detail"
     },
     "pass": [
       {
         "column": "attack_id",
-        "to": "attack_id"
+        "to": "attack"
       }
     ]
   }

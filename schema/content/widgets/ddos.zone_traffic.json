@@ -1,12 +1,13 @@
 {
   "version": "v0",
-  "$comment": "M-DD6. 존 × 방향 카운터(metrics). 존별 행만 쓴다(summary = false, SC-Q10 lead 잠정 (a)) — 'Total Zone' 같은 합계 행이 존 하나로 보이지 않게. 받은 양(outcome = rx). 명세의 존별 작은 거울 차트 묶음(small multiples)은 형식에 부품이 없어 거울 차트 하나에 존을 색으로 둔다(J14가 series별로 나눠 그릴 수 있다). 카운터 저장 전에는 requires로 자리표시.",
+  "$comment": "M-DD6. 존 × 방향 카운터(metrics). 존별 행만 쓴다: 모듈 bridgePort(3014) AND summary = false (spec/ir/README.md §7 규칙, S8) — 'Total Zone' 같은 합계 행이 존 하나로 보이지 않게, 그리고 physicalPort 행이 섞이지 않게(F11). 개별 존은 IP 버전 하나에만 속해 겹치지 않는다(A11). SC-Q10 lead 잠정 (a). 받은 양(outcome = rx). 명세의 존별 작은 거울 차트 묶음(small multiples)은 형식에 부품이 없어 거울 차트 하나에 존을 색으로 둔다(J14가 series별로 나눠 그릴 수 있다). requires store.category.metrics: 카운터 원본 테이블이 없는 저장소에서는 '데이터 없음'.",
   "id": "ddos.zone_traffic",
   "spec_ref": "M-DD6",
   "title": "존별 트래픽",
   "question": "어느 존으로 얼마나 들어오고 나가나?",
   "scope": {
     "category": "metrics",
+    "module": "bridgePort",
     "device_type": "DDOS"
   },
   "requires": [

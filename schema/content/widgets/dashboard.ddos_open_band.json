@@ -1,0 +1,76 @@
+{
+  "version": "v0",
+  "$comment": "D12 진행 중 DDoS 띠 (A14) — IR 예제 q18 모양. 진행 중 공격(attack_state = open)이 있을 때만 화면 맨 위에 경고 띠로 보인다(hide_when_empty). 누르면 공격 상세(A-DD1).",
+  "id": "dashboard.ddos_open_band",
+  "spec_ref": "D12",
+  "title": "진행 중 DDoS 공격",
+  "question": "지금 맞고 있나?",
+  "source": {
+    "kind": "search",
+    "from": "attacks",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
+        }
+      }
+    ],
+    "sort": [
+      {
+        "field": "attack_started_at",
+        "order": "desc"
+      }
+    ],
+    "limit": 10,
+    "fields": [
+      "zone",
+      "attack_id",
+      "device_id",
+      "attack_started_at",
+      "attack_last_seen",
+      "attack_peak_rate"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attack_id",
+        "label": "공격 ID"
+      },
+      {
+        "column": "attack_started_at",
+        "label": "시작",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      }
+    ],
+    "highlight_new": true,
+    "hide_when_empty": true,
+    "tone": "alert"
+  },
+  "refresh_s": 10,
+  "drilldown": {
+    "target": {
+      "board": "analysis.attack_detail"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack"
+      }
+    ]
+  }
+}

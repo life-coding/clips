@@ -1,40 +1,34 @@
 {
   "version": "v0",
-  "$comment": "M-DD1. IR min·max(S7, spec/ir/examples/pending/q13)로 공격마다 처음·마지막 로그 시각을 낸다. 진행 중 판정은 README §4.8대로 phases = 1(시작 로그만 있다). 시작·계속(start·continue)만 있는 공격은 phases = 2라 닫힌 막대로 보인다 — 정확한 판정은 F11 공격 단위 행(attack_state, CT-Q1 (c)) 뒤에 바꾼다(A13b.md 남은 문제). 엔진이 min·max를 못 하면(H14 전) server가 capability_missing으로 내준다(README §4.5). A-DD1(공격 하나 상세) 화면은 아직 없어 검색으로 간다(A13b.md 결정 필요).",
+  "$comment": "M-DD1 (A14). 공격 단위 행(source attacks, spec/ir/README.md §3.3)을 존·공격·상태로 묶는다 — IR 예제 q17 모양. 공격 하나가 행 하나라 min·max가 그 공격의 값 그대로이고 원본을 훑지 않는다. 진행 중 = attack_state open(S8, CT-Q1 (c)): 끝(end) 로그를 못 본 공격이다. 시작·계속만 온 공격도 열린 막대로 보인다(A13b의 phases = 1 판정은 그것을 닫힌 막대로 그렸다). 기간과 겹치는 공격이 나온다(어제 시작해 지금 진행 중인 공격 포함). 최고 속도(attack_peak_rate)는 ddos rate가 채워질 때만 값이 있다 — A14.md 남은 문제. 엔진이 원천 attacks를 못 하면 server가 capability_missing으로 내준다.",
   "id": "ddos.attack_timeline",
   "spec_ref": "M-DD1",
   "title": "공격 타임라인",
   "question": "언제 시작했고 얼마나 지속됐나? 지금 진행 중인가?",
-  "scope": {
-    "category": "ddos"
-  },
   "source": {
     "kind": "stats",
+    "from": "attacks",
     "aggregation": {
       "kind": "group_by",
       "fields": [
         "zone",
-        "attack_id"
+        "attack_id",
+        "attack_state"
       ],
       "metrics": [
         {
           "op": "min",
-          "field": "event_time",
+          "field": "attack_started_at",
           "alias": "started_at"
         },
         {
           "op": "max",
-          "field": "event_time",
+          "field": "attack_last_seen",
           "alias": "last_seen"
         },
         {
-          "op": "distinct_count",
-          "field": "attack_phase",
-          "alias": "phases"
-        },
-        {
           "op": "max",
-          "field": "rate",
+          "field": "attack_peak_rate",
           "alias": "peak_rate"
         }
       ],
@@ -56,18 +50,18 @@
     "end": "last_seen",
     "label": "attack_id",
     "open_when": {
-      "column": "phases",
-      "equals": 1
+      "column": "attack_state",
+      "equals": "open"
     }
   },
   "drilldown": {
     "target": {
-      "screen": "search"
+      "board": "analysis.attack_detail"
     },
     "pass": [
       {
         "column": "attack_id",
-        "to": "attack_id"
+        "to": "attack"
       }
     ]
   }
