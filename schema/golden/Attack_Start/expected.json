@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 4,
     "module_id": 3170,
-    "schema_version": 7,
+    "schema_version": 8,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -80,6 +80,13 @@
       "value": "start"
     },
     {
+      "field_id": 3007,
+      "name": "attack_ip_version",
+      "layer": "category:ddos",
+      "type": "string",
+      "value": "ipv4"
+    },
+    {
       "field_id": 104000,
       "name": "version",
       "layer": "device",
@@ -113,13 +120,6 @@
       "layer": "device",
       "type": "string",
       "value": "4806bc"
-    },
-    {
-      "field_id": 104011,
-      "name": "zone_type",
-      "layer": "device",
-      "type": "string",
-      "value": "1"
     },
     {
       "field_id": 104012,

@@ -1,6 +1,6 @@
 {
-  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 4(A11): metrics에 stat_ip_version을 끝에 더했다(합계 행 셋을 가른다). version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
-  "version": 4,
+  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 5(A18): traffic에 src_hostname·dst_hostname·tcp_flag_history, threat에 취약점·킬 체인·시도 횟수·자산·사용자 필드 13개(목록 칸 cwe·capec·mitre_attack은 장비 고유 목록 필드로 남긴다 — 저장소의 목록 타입 경로를 덮는 유일한 칸이다), ddos에 attack_duration_ms·attack_ip_version, metrics에 link_speed_mbps를 끝에 더했다(v2 §9.2 유형 1). version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 4(A11): metrics에 stat_ip_version을 끝에 더했다(합계 행 셋을 가른다). version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
+  "version": 5,
   "categories": [
     {
       "name": "traffic",
@@ -24,7 +24,10 @@
         { "name": "tx_bytes", "type": "int64", "ocsf_path": "traffic.bytes_out", "description": "송신 바이트" },
         { "name": "rx_bytes", "type": "int64", "ocsf_path": "traffic.bytes_in", "description": "수신 바이트" },
         { "name": "tx_pkts", "type": "int64", "ocsf_path": "traffic.packets_out", "description": "송신 패킷 수" },
-        { "name": "rx_pkts", "type": "int64", "ocsf_path": "traffic.packets_in", "description": "수신 패킷 수" }
+        { "name": "rx_pkts", "type": "int64", "ocsf_path": "traffic.packets_in", "description": "수신 패킷 수" },
+        { "name": "src_hostname", "type": "string", "ocsf_path": "src_endpoint.hostname", "description": "출발지 호스트 이름 — 장비가 FQDN 객체로 알아본 이름 (2101·2102 source_domain_name). IP 한 장 보기(EN1)에서 IP 옆에 보인다 (A18)" },
+        { "name": "dst_hostname", "type": "string", "ocsf_path": "dst_endpoint.hostname", "description": "목적지 호스트 이름 — 장비가 FQDN 객체로 알아본 이름 (2101·2102 destination_domain_name) (A18)" },
+        { "name": "tcp_flag_history", "type": "string", "ocsf_path": "connection_info.flag_history", "description": "세션이 거친 TCP 연결·종료 상태와 플래그 문자열 (2101·2102 tcp_flag, 예 'ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)'). 장비 표기 그대로다 — SYN만 있고 응답이 없는 세션을 골라 스캔을 가린다(BH1). 이름이 규칙(flag_history)과 다른 이유는 model/ocsf-names.json (A18)" }
       ]
     },
     {
@@ -42,7 +45,20 @@
         { "name": "url", "type": "string", "ocsf_path": "evidences.http_request.url.path", "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)" },
         { "name": "threat_zone", "type": "string", "ocsf_path": "unmapped.zone_name", "description": "탐지한 장비가 묶은 보호 구역(존) 이름 (dpxIps zone_name, Aips_Event szone). 뜻은 ddos.zone과 같고 OCSF 경로도 같지만 필드 이름 공간이 하나라(field-index) threat용 이름을 따로 둔다 (A12, S7의 stat_zone과 같은 방식)" },
         { "name": "threat_attack_id", "type": "string", "collation": "cs", "ocsf_path": "unmapped.attack_id", "description": "이 탐지가 속한 공격의 식별자 (dpxIps attack_id, UUID). ddos.attack_id와 같은 값이라 공격 시작·종료 로그와 탐지 로그를 잇는 키다. ddos.attack_id는 finding_info.uid지만 threat에서는 그 자리를 signature_id(탐지 규칙)가 쓰므로 unmapped에 둔다 (A12)" },
-        { "name": "threat_rate", "type": "int64", "ocsf_path": "unmapped.attack_rate", "description": "탐지 시점의 공격 트래픽 양 (dpxIps attack_rate). 뜻·단위는 ddos.rate와 같고 단위는 장비 정의를 따른다(원천에 적혀 있지 않다). 이름 공간이 하나라 threat용 이름을 따로 둔다 (A14b, threat_zone과 같은 방식). 공격 하나의 최고치는 같은 threat_attack_id의 max다" }
+        { "name": "threat_rate", "type": "int64", "ocsf_path": "unmapped.attack_rate", "description": "탐지 시점의 공격 트래픽 양 (dpxIps attack_rate). 뜻·단위는 ddos.rate와 같고 단위는 장비 정의를 따른다(원천에 적혀 있지 않다). 이름 공간이 하나라 threat용 이름을 따로 둔다 (A14b, threat_zone과 같은 방식). 공격 하나의 최고치는 같은 threat_attack_id의 max다" },
+        { "name": "cve_uid", "type": "string", "collation": "cs", "ocsf_path": "vulnerabilities.cve.uid", "description": "탐지 규칙에 걸린 취약점의 CVE 번호 (Aips_Event cve, 예 'CVE-2017-12490'). 공격명 상세(M-IPS3·EN4)와 CVE 점수 연결(단계 2)의 키다 (A18)" },
+        { "name": "finding_kill_chain_phase", "type": "string", "ocsf_path": "finding_info.kill_chain.phase", "description": "킬 체인 단계 이름 (Aips_Event kill_chain, 예 'Exploitation'). 단계 잇기(CO1)의 순서 축이다 (A18)" },
+        { "name": "threat_try_count", "type": "int64", "ocsf_path": "count", "description": "한 탐지 줄이 묶은 공격 시도 횟수 (Aips_Event attack_try_cnt). 이름이 규칙(count)과 다른 이유는 model/ocsf-names.json (A18)" },
+        { "name": "threat_vuln_id", "type": "string", "collation": "cs", "ocsf_path": "unmapped.vulnerability_id", "description": "장비 자체 취약점 번호 (Aips_Event vulnerability_id). CVE가 아닌 장비 사전의 번호라 unmapped에 둔다 (A18)" },
+        { "name": "src_os_name", "type": "string", "ocsf_path": "evidences.src_endpoint.os.name", "description": "IPS가 알아본 출발지 운영체제 (Aips_Event src_asset_os) (A18)" },
+        { "name": "dst_os_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.os.name", "description": "IPS가 알아본 목적지(표적) 운영체제 (Aips_Event dst_asset_os). 표적 자산(M-IPS5·RK2) (A18)" },
+        { "name": "src_browser", "type": "string", "ocsf_path": "unmapped.src_browser", "description": "IPS가 알아본 출발지 브라우저·응용 (Aips_Event src_asset_app). OCSF 엔드포인트에 브라우저 자리가 없다 (A18)" },
+        { "name": "dst_browser", "type": "string", "ocsf_path": "unmapped.dst_browser", "description": "IPS가 알아본 목적지 브라우저·응용 (Aips_Event dst_asset_app) (A18)" },
+        { "name": "src_user_full_name", "type": "string", "ocsf_path": "evidences.src_endpoint.owner.full_name", "description": "출발지 사용자 이름 (Aips_Event suser_name). 사용자 아이디는 공통 필드 user다. 개인정보라 디버그 출력에 찍지 않는다 (A18)" },
+        { "name": "src_user_ou_name", "type": "string", "ocsf_path": "evidences.src_endpoint.owner.org.ou_name", "description": "출발지 사용자 부서 (Aips_Event suser_team) (A18)" },
+        { "name": "dst_user_uid", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.uid", "description": "목적지 사용자 아이디 (Aips_Event duser_id) (A18)" },
+        { "name": "dst_user_full_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.full_name", "description": "목적지 사용자 이름 (Aips_Event duser_name) (A18)" },
+        { "name": "dst_user_ou_name", "type": "string", "ocsf_path": "evidences.dst_endpoint.owner.org.ou_name", "description": "목적지 사용자 부서 (Aips_Event duser_team) (A18)" }
       ]
     },
     {
@@ -55,7 +71,9 @@
         { "name": "zone", "type": "string", "ocsf_path": "unmapped.zone_name", "description": "방어 Zone 이름" },
         { "name": "rate", "type": "int64", "ocsf_path": "unmapped.attack_rate", "description": "공격 트래픽 양. 단위는 장비 정의를 따른다" },
         { "name": "threshold_pkts", "type": "int64", "ocsf_path": "unmapped.threshold_packets", "description": "임계값(패킷)" },
-        { "name": "threshold_bytes", "type": "int64", "ocsf_path": "unmapped.threshold_bytes", "description": "임계값(바이트)" }
+        { "name": "threshold_bytes", "type": "int64", "ocsf_path": "unmapped.threshold_bytes", "description": "임계값(바이트)" },
+        { "name": "attack_duration_ms", "type": "int64", "ocsf_path": "duration", "description": "공격이 이어진 시간(밀리초) (3170·3171 duration, 예 1800000 = 30분). 원천에 단위가 없다 — OCSF duration의 단위(ms)와 예시값으로 밀리초로 본다(어플라이언스 확인, A18.md). 이름이 규칙(duration)과 다른 이유는 model/ocsf-names.json (A18)" },
+        { "name": "attack_ip_version", "type": "string", "enum": ["all", "ipv4", "ipv6"], "ocsf_path": "unmapped.attack_ip_version", "description": "공격이 걸린 존의 IP 버전 (3170·3171 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). metrics.stat_ip_version과 같은 라벨이다 — 이름 공간이 하나라 ddos용 이름을 따로 둔다 (A18)" }
       ]
     },
     {
@@ -118,7 +136,8 @@
         { "name": "cpu_usage_max", "type": "double", "ocsf_path": "unmapped.cpu_usage_max", "description": "장비가 구간 안에서 잰 CPU 사용률 최고치(%) (3501 cpu_max). 구간 평균은 cpu_usage에 담는다 (S7)" },
         { "name": "memory_usage_max", "type": "double", "ocsf_path": "unmapped.memory_usage_max", "description": "장비가 구간 안에서 잰 메모리 사용률 최고치(%) (3501 mem_max) (S7)" },
         { "name": "disk_usage_max", "type": "double", "ocsf_path": "unmapped.disk_usage_max", "description": "장비가 구간 안에서 잰 디스크 사용률 최고치(%) (3501 hdd_max) (S7)" },
-        { "name": "stat_ip_version", "type": "string", "enum": ["all", "ipv4", "ipv6"], "ocsf_path": "unmapped.stat_ip_version", "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)" }
+        { "name": "stat_ip_version", "type": "string", "enum": ["all", "ipv4", "ipv6"], "ocsf_path": "unmapped.stat_ip_version", "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)" },
+        { "name": "link_speed_mbps", "type": "int64", "ocsf_path": "unmapped.link_speed_mbps", "description": "포트의 링크 속도(Mbps) (3013 speed). 회선 용량선(M-DD8·DL2)의 장비 쪽 값이다 — 계약 용량은 장비가 모른다(CT-Q3). 링크 묶음(bond)일 때 값은 어플라이언스 확인(v2 §9.4 #15) (A18)" }
       ]
     },
     { "name": "clips_event", "ocsf_classes": [], "ocsf_note": "범위 밖(단계 2, architecture.md §4.7). 후보: Detection Finding / Incident Finding / API Activity", "field_id_block": [8000, 8999], "fields": [] }

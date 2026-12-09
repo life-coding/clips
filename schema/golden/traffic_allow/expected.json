@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 1,
     "module_id": 2101,
-    "schema_version": 7,
+    "schema_version": 8,
     "flags": [ ]
   },
   "parsed_columns": {
@@ -258,6 +258,20 @@
       "value": 1
     },
     {
+      "field_id": 30,
+      "name": "src_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "00:0C:29:BA:B1:ED"
+    },
+    {
+      "field_id": 31,
+      "name": "dst_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "00:0C:29:33:6E:CD"
+    },
+    {
       "field_id": 1000,
       "name": "policy",
       "layer": "category:traffic",
@@ -386,6 +400,27 @@
       "value": 0
     },
     {
+      "field_id": 1018,
+      "name": "src_hostname",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "example.com"
+    },
+    {
+      "field_id": 1019,
+      "name": "dst_hostname",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "naver"
+    },
+    {
+      "field_id": 1020,
+      "name": "tcp_flag_history",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)"
+    },
+    {
       "field_id": 100001,
       "name": "host_id",
       "layer": "device",
@@ -449,13 +484,6 @@
       "value": 2
     },
     {
-      "field_id": 100020,
-      "name": "source_mac",
-      "layer": "device",
-      "type": "string",
-      "value": "00:0C:29:BA:B1:ED"
-    },
-    {
       "field_id": 100023,
       "name": "source_floating_ip_address",
       "layer": "device",
@@ -471,25 +499,11 @@
       "value": "src_cloud"
     },
     {
-      "field_id": 100026,
-      "name": "source_domain_name",
-      "layer": "device",
-      "type": "string",
-      "value": "example.com"
-    },
-    {
       "field_id": 100028,
       "name": "source_nat_country_code",
       "layer": "device",
       "type": "string",
       "value": "US"
-    },
-    {
-      "field_id": 100033,
-      "name": "destination_mac",
-      "layer": "device",
-      "type": "string",
-      "value": "00:0C:29:33:6E:CD"
     },
     {
       "field_id": 100036,
@@ -505,13 +519,6 @@
       "layer": "device",
       "type": "string",
       "value": "dest_cloud"
-    },
-    {
-      "field_id": 100038,
-      "name": "destination_domain_name",
-      "layer": "device",
-      "type": "string",
-      "value": "naver"
     },
     {
       "field_id": 100040,
@@ -596,13 +603,6 @@
       "layer": "device",
       "type": "int64",
       "value": 101
-    },
-    {
-      "field_id": 100069,
-      "name": "tcp_flag",
-      "layer": "device",
-      "type": "string",
-      "value": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)"
     },
     {
       "field_id": 100070,

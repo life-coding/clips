@@ -49,6 +49,11 @@ var StringDicts = map[string]StringDict{
 		"ALLOW": "detect",
 		"BLOCK": "deny",
 	}},
+	"dpx_attack_zone_type": {Name: "dpx_attack_zone_type", TargetField: "attack_ip_version", CaseInsensitive: false, Values: map[string]string{
+		"0": "all",
+		"1": "ipv4",
+		"2": "ipv6",
+	}},
 	"dpx_direction": {Name: "dpx_direction", TargetField: "direction", CaseInsensitive: false, Values: map[string]string{
 		"0": "unknown",
 		"1": "inbound",

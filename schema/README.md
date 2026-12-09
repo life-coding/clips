@@ -15,14 +15,14 @@
 | `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 17개 목록(A11에서 카운터·상태 10개를 더했다) | 예 |
 | `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
 | `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
-| `model/common-fields.json` | 1계층: 공통 필드 29개 (끝의 7개가 OCSF 분류 필드, A6) | 예 |
+| `model/common-fields.json` | 1계층: 공통 필드 31개 (23~29가 OCSF 분류 필드(A6), 끝의 2개가 `src_mac`·`dst_mac`(A18)) | 예 |
 | `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
 | `model/aliases.json` | 손으로 쓴 별칭 65개(A11에서 `total_*` 4개를 뺐다 — `rejected_aliases`) (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 41개는 생성기가 더한다(§12) | 예 |
 | `model/ocsf-names.json` | 평탄화 이름 규칙: 객체 약어 표, 기존 이름 예외, 자동 별칭 제외 (A6, §12) | 예 |
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 654개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 571개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 3개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
 | `dictionaries/*.json` | 코드값 사전 10개(A11: `summary.json` — 값이 bool인 첫 사전, `stat-direction.json`, `stat-ip-version.json`) + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
@@ -144,11 +144,11 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 | 계층 | 수 | `field_id` 블록 | 이름 |
 |---|---|---|---|
-| 1. 공통 필드 | 29 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
-| 2. 카테고리 필드 | traffic 18, threat 10, ddos 6, auth_vpn 7, file_malware 6, system 4, metrics 13 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
+| 1. 공통 필드 | 31 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
+| 2. 카테고리 필드 | traffic 21, threat 24, ddos 8, auth_vpn 7, file_malware 6, system 4, metrics 15 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
 | 3. 장비 고유 필드 | 1,038 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
-- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개.
+- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개. A18에서 `src_mac`·`dst_mac`(30·31)을 끝에 더해 31개.
 - `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
   `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` 7개다.
 - OCSF 경로와 평탄화 컬럼명의 대응은 각 필드의 `ocsf_path`에 적혀 있다
@@ -184,7 +184,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 **한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
 
-- 대장은 `model/field-ids.json`(생성물, 2,171개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+- 대장은 `model/field-ids.json`(생성물, 2,193개). 콘텐츠에서 사라진 키는 `retired`로 남겨
   번호를 묶어 둔다.
 - 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
   `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
@@ -390,9 +390,9 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 ### H (질의) · J (web)
 
-- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(399개)다. `kind`로 가른다:
-  `common` 29, `category` 65, `alias` 106(손으로 쓴 65 + OCSF 경로 자동 별칭 41, §12), `device` 454.
-  (`device` 454는 **이름** 수다. 모듈마다 세면 1,038칸이고 같은 이름이 여러 모듈에 나온다.)
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(571개, A18 기준)다. `kind`로 가른다:
+  `common` 31, `category` 85, `alias` 111(손으로 쓴 별칭 + OCSF 경로 자동 별칭, §12), `device` 344.
+  (`device`는 **이름** 수다. 모듈마다 세면 더 많고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
 - `types`가 둘 이상이면 모듈마다 타입이 달라서, 질의 검증은 **그중 하나와 맞으면 통과**시켜야 한다.
@@ -541,10 +541,16 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 | `device_types` | `device-type.json`의 `device_types[]` | `code`, `label`=`name`, `display_name`, `sort_order`(G6 칩 순서, 필수) |
 | `modules` | module-id 대장 + `model/categories.json`의 `module_categories` + 원천 `device` | `code`, `label`=모듈 키, `display_name`=`log_name`, `category`(v0 범위 밖은 `null`), `device_types`, `source_key`=원천 logId |
 | `code_map` | `entries`가 가리키는 `"코드": "라벨"` 객체 (`severity.json`의 `scale`, `proto.json`의 `names`) | `code`, `label` |
+| `label_map` | `dictionaries/labels/<source>`의 `entries`가 가리키는 `"저장값": "표시 이름"` 객체 (A18 — `operator.json`의 `action`·`category`, `country.json`의 `names`) | `code`=`label`=저장값(문자열, `key_type: string`), `display_name`=한국어, `sort_order`=선언 순서. `values_of`가 있으면 키 집합이 그 필드의 값 집합(`category`는 카테고리 이름 전부)과 같아야 생성이 통과한다 |
 | `ocsf` | `source: "ocsf"`(예약어) — OCSF 스냅샷과 자체 확장. `entries`: `class_uid`·`category_uid`·`type_uid`·`status_id`·`action_id`·`disposition_id` (A6, §12) | `code`, `label`=기계 이름, `display_name`=OCSF caption. `version`은 `display.json`의 `version` |
 
-- 파서용 변환표(`tables`)는 내보내지 않는다. 화면은 저장된 값만 본다(S1 결정). 그래서 값이 라벨인
-  `action`·`direction`·`session_state`에는 표시용 사전이 없다.
+- 파서용 변환표(`tables`)는 내보내지 않는다. 화면은 저장된 값만 본다(S1 결정). 값이 라벨인 `action`·`category`와 국가
+  코드(`src_country`·`dst_country`)에는 A18에서 **운영자 말 사전**(`label_map`)을 더했다 — 화면(J14)이 칸 이름과 같은 이름의 사전을 찾아
+  `deny` → 차단, `traffic` → 트래픽, `KR` → 대한민국으로 보인다. 원천은 `dictionaries/labels/`에 둔다: 수집 쪽(생성기 `Dictionaries`,
+  ingest `mapcompile`)은 `dictionaries/` 바로 아래 파일만 변환표로 읽으므로 표시 전용 파일이 섞이지 않는다. 국가 이름은 Unicode CLDR 한국어
+  이름(JDK가 싣는 자료, Unicode License v3)에서 뽑았다(`country.json`의 `source`·`license`). 공통 필드의 `dictionary`(field-index
+  `label_dictionary`)는 달지 않았다 — 화면이 칸 이름으로 찾으므로 필요 없고, 다른 사전의 필드 계약을 바꾸지 않으려는 것이다.
+  `direction`·`session_state`에는 아직 사전이 없다.
 - 공통 모델 필드의 `dictionary`(severity는 `scale`)가 사전 이름이고, 그 값이 `field-index.json`의
   `label_dictionary`가 된다. 목록에 없는 사전을 가리키면 생성이 실패한다.
 - 원천 `device`는 장비 유형 `name`이다(A8부터. 전에는 `XTG, NGFW C` 같은 제품 표기였다). 쉼표로 여럿 적을 수 있고, 조각마다 공백을 `_`로 바꿔 맞춘다. 사전에 없는 이름이면 실패한다.
@@ -837,3 +843,25 @@ E8은 펼치기가 없는 metrics 모듈에도 건다(expand.md §3.4 "metrics �
 - threat 카테고리 필드 `threat_rate`(int64, field_id 2010, `unmapped.attack_rate`) — dpxIps `attack_rate`를 매핑한다. 장비 칸 `attack_rate`(질의 이름 `attack_rate`)는 없어졌다.
   공격 시작·종료 로그(3170·3171)에는 속도 칸이 없어 ddos `rate`는 여전히 채우는 모듈이 없다. 공격 하나의 최고치는 같은 `threat_attack_id`의 `max(threat_rate)`다(공격 행 `attack_peak_rate`는 spec 후속).
 - dpxIps `threshold_packets`·`threshold_bytes`는 장비 칸 그대로 — 원천 설명에 기준 기간이 없어 ddos `threshold_*`와 같은 뜻인지 정할 수 없다.
+
+### A18에서 바뀐 것 (`schema_version` 7 → 8)
+
+v2 §9.2 "유형 1 매핑만"(로그 정의에 칸·예시값이 있는데 매핑하지 않은 것)을 지금 PoC 모듈 범위에서 채웠다. 작업 문서 [A18](../docs/plan/tasks/A18.md).
+
+| 필드 | 계층 | OCSF | 원천 |
+|---|---|---|---|
+| `src_mac`·`dst_mac` | 공통(30·31) | `src_endpoint.mac`·`dst_endpoint.mac` | 2101·2102 `source_mac`·`destination_mac`, 2201 `source_mac`, 3020 `smac`, Aips_Event `src_mac` |
+| `src_hostname`·`dst_hostname`·`tcp_flag_history` | traffic | `*_endpoint.hostname`, `connection_info.flag_history` | 2101·2102 `source_domain_name`·`destination_domain_name`·`tcp_flag` |
+| `cve_uid`·`finding_kill_chain_phase`·`threat_try_count`·`threat_vuln_id` | threat | `vulnerabilities.cve.uid`, `finding_info.kill_chain.phase`, `count`, `unmapped.vulnerability_id` | Aips_Event `cve`·`kill_chain`·`attack_try_cnt`·`vulnerability_id` |
+| `src_os_name`·`dst_os_name`·`src_browser`·`dst_browser` | threat | `evidences.*_endpoint.os.name`, `unmapped.*_browser` | Aips_Event `src/dst_asset_os`·`src/dst_asset_app` |
+| `src_user_full_name`·`src_user_ou_name`·`dst_user_uid`·`dst_user_full_name`·`dst_user_ou_name` | threat | `evidences.*_endpoint.owner.{full_name,uid,org.ou_name}` | Aips_Event `suser_name`·`suser_team`·`duser_*` |
+| `attack_duration_ms`·`attack_ip_version` | ddos | `duration`, `unmapped.attack_ip_version` | 3170·3171 `duration`(밀리초로 봄 — 어플라이언스 확인)·`zone_type`(사전 `attack-ip-version.json`) |
+| `link_speed_mbps` | metrics | `unmapped.link_speed_mbps` | 3013 `speed`(펼친 rx·tx 두 레코드에 같은 값) |
+
+- **장비 칸 이름이 사라진 것.** 위 원천 칸은 이제 매핑된 칸이라 장비 고유 필드(`cve`, `src_mac`, `duration`(3170·3171), `speed` …)로 저장되지 않는다.
+  저장된 지난 레코드는 옛 이름으로 남는다. `duration`은 security_ips·dpxIps에 장비 칸으로 남는다.
+- **올리지 않은 것.** Aips_Event `cwe`·`capec`(수 목록)·`mitre_attack`(문자열 목록)은 장비 고유 목록 필드로 둔다 — 스키마에서 목록 타입인
+  유일한 칸이라 저장소(Lucene·ClickHouse)의 목록 경로 시험이 이 칸에 기대고, 이미 같은 이름으로 검색된다. `mitre_attack` 값 모양
+  (`1562003:5`)도 OCSF `attacks[].technique.uid`(`T1562.003`)와 달라 뜻 확인이 먼저다.
+- 이름 규칙 예외 3개(`tcp_flag_history`·`threat_try_count`·`attack_duration_ms`)와 자동 별칭 제외 `count`는 `model/ocsf-names.json`에 이유가 있다.
+  `duration` 자동 별칭 제외는 지웠다 — `duration_s`와 `attack_duration_ms`가 같은 경로라 별칭 후보가 아니다.

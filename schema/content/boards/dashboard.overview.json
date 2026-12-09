@@ -1,8 +1,9 @@
 {
+  "$comment": "SC-R1. D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15). 화면에 보이는 description에는 명세 번호를 두지 않는다(A18).",
   "version": "v0",
   "id": "dashboard.overview",
   "title": "Overview",
-  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다(SC-R1). D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15).",
+  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 진행 중인 DDoS 공격, 차단·위협 건수, 위험도·공격명·출발 국가, 장비 유형별 활동, 끊긴 장비.",
   "menu": {
     "section": "dashboard",
     "order": 10

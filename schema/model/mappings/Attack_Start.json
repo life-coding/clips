@@ -1,5 +1,5 @@
 {
-  "$comment": "DPX 3170 공격 시작 로그 → 공통 모델. 14칸짜리 상태 로그라서 공통 필드 중 시각·장비·종류만 채워진다. 공격 상세는 같은 attack_id를 가진 3020 로그에 있다.",
+  "$comment": "DPX 3170 공격 시작 로그 → 공통 모델. 14칸짜리 상태 로그라서 공통 필드 중 시각·장비·종류만 채워진다. 공격 상세는 같은 attack_id를 가진 3020 로그에 있다. A18: duration(밀리초로 봄, 시작 로그에는 대개 비어 있다)·zone_type을 올렸다.",
   "module": "Attack_Start",
   "module_label": "공격 시작(Attack_Start)",
   "parser": "dpx-csv-v3",
@@ -11,6 +11,8 @@
   "category_fields": [
     { "target": "attack_id", "transform": "copy", "from": "attack_id" },
     { "target": "attack_phase", "transform": "const", "value": "start", "reason": "모듈 자체가 공격 시작 로그다(logName '공격 시작')" },
-    { "target": "zone", "transform": "copy", "from": "zone_name" }
+    { "target": "zone", "transform": "copy", "from": "zone_name" },
+    { "target": "attack_duration_ms", "transform": "copy", "from": "duration" },
+    { "target": "attack_ip_version", "transform": "dict", "from": "zone_type", "table": "dpx_attack_zone_type", "on_unknown": "keep_raw" }
   ]
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "DPX 3013 인터페이스(이더넷 포트) 통계 로그 → metrics. summary·stat_ip_version 규칙은 bridgePort와 같다(장비 전체 = summary true AND stat_ip_version all). 받은 양·내보낸 양 2레코드로 펼친다. 드롭·오류·점보 패킷, 링크 상태(nif_status), 회선 속도(speed)는 바이트 칸이 없어 펼치지 않고 장비 고유 필드로 남는다(보안 콘텐츠 명세 §5.3: 결과 rx·tx 2레코드 + 상태 칸).",
+  "$comment": "DPX 3013 인터페이스(이더넷 포트) 통계 로그 → metrics. summary·stat_ip_version 규칙은 bridgePort와 같다(장비 전체 = summary true AND stat_ip_version all). 받은 양·내보낸 양 2레코드로 펼친다. 드롭·오류·점보 패킷, 링크 상태(nif_status)는 바이트 칸이 없어 펼치지 않고 장비 고유 필드로 남는다. 회선 속도(speed)는 metrics.link_speed_mbps로 올렸다(A18 — 펼친 두 레코드에 같은 값이 붙는다)(보안 콘텐츠 명세 §5.3: 결과 rx·tx 2레코드 + 상태 칸).",
   "module": "physicalPort",
   "module_label": "인터페이스(이더넷 포트) 통계(physicalPort)",
   "parser": "dpx-csv-v3",
@@ -13,7 +13,8 @@
     { "target": "stat_zone", "transform": "copy", "from": "zone_name" },
     { "target": "interval_ms", "transform": "copy", "from": "delta_time" },
     { "target": "summary", "transform": "dict", "from": "summary_type", "table": "summary_flag", "on_unknown": "keep_raw" },
-    { "target": "stat_ip_version", "transform": "dict", "from": "zone_type", "table": "dpx_zone_type", "on_unknown": "keep_raw" }
+    { "target": "stat_ip_version", "transform": "dict", "from": "zone_type", "table": "dpx_zone_type", "on_unknown": "keep_raw" },
+    { "target": "link_speed_mbps", "transform": "copy", "from": "speed" }
   ],
   "expand": {
     "$comment": "결과 2줄. 방향(in/out)이 없는 포트 통계라 stat_direction은 담지 않는다",

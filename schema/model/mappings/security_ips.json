@@ -17,7 +17,8 @@
     { "target": "dst_country", "transform": "copy", "from": "destination_ip_country_code" },
     { "target": "proto", "transform": "copy", "from": "protocol" },
     { "target": "rule", "transform": "copy", "from": "signature_name" },
-    { "target": "session_id", "transform": "copy", "from": "session_id" }
+    { "target": "session_id", "transform": "copy", "from": "session_id" },
+    { "target": "src_mac", "transform": "copy", "from": "source_mac" }
   ],
   "category_fields": [
     { "target": "signature", "transform": "copy", "from": "signature_name" },

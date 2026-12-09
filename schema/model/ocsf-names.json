@@ -1,9 +1,10 @@
 {
   "$comment": "평탄화 이름 규칙 (ADR-0011 §4, 작업 A6). 규칙: 분류 필드와 최상위 스칼라(class_uid, message …)는 OCSF 이름 그대로, 그 밖의 경로는 '객체 약어 + _ + 잎 이름'. 객체 약어가 빈 문자열이면 그 조각을 생략한다. 생성기는 ocsf_path가 있는(빈 값·unmapped.* 제외) 모든 공통·카테고리 필드에 규칙을 적용해, 이름이 규칙과 다르면 name_exceptions에 있어야 통과시킨다 — 규칙은 새 필드에만 강제되고 기존 이름은 바꾸지 않는다. 약어 표에 없는 객체를 지나는 경로도 실패한다(사람이 약어를 먼저 정한다). 자동 별칭: 1:1 대응인 ocsf_path(배열을 지나지 않고, 한 필드만 가리키고, 이름과 다른 것)를 별칭으로 등록한다. 손으로 쓴 별칭(aliases.json)·필드 이름과 겹치면 빌드 실패다. 남은 장비 고유 칸 이름과 겹치는 자동 별칭은 auto_alias_exclusions에 이유와 함께 적어야 통과한다.",
-  "version": 1,
+  "version": 2,
   "object_abbreviations": {
     "actor": "",
     "connection_info": "",
+    "cve": "cve",
     "device": "device",
     "dst_endpoint": "dst",
     "entity": "entity",
@@ -13,14 +14,19 @@
     "firewall_rule": "rule",
     "hashes": "",
     "http_request": "http",
+    "kill_chain": "kill_chain",
     "location": "",
     "malware": "malware",
     "metadata": "",
+    "org": "",
+    "os": "os",
+    "owner": "user",
     "session": "session",
     "src_endpoint": "src",
     "traffic": "",
     "url": "url",
-    "user": "user"
+    "user": "user",
+    "vulnerabilities": ""
   },
   "name_exceptions": {
     "event_time": "기존 이름(A1). 규칙이면 time",
@@ -55,9 +61,12 @@
     "attack_id": "기존 이름(A1). 규칙이면 finding_uid",
     "event_message": "A6. 규칙이면 message — PoC 장비 칸 message(Aips_Event)와 겹쳐 그 칸의 질의 이름이 dev.message로 바뀌므로(ClickHouse 장비 필드 대장과 어긋난다) 피한다",
     "target_file_md5": "A6. OCSF는 해시를 hashes[] 배열에 algorithm_id와 함께 둔다. 알고리즘별로 칸을 나눈다(규칙이면 target_file_value)",
-    "target_file_sha256": "A6. target_file_md5와 같은 이유"
+    "target_file_sha256": "A6. target_file_md5와 같은 이유",
+    "tcp_flag_history": "A18. 규칙이면 flag_history — TCP 플래그라는 것이 이름에 드러나지 않는다",
+    "threat_try_count": "A18. 규칙이면 count — PoC 장비 칸 count(DPX 공통 헤더 '모인 로그 개수')와 겹쳐 그 칸의 질의 이름이 dev.count로 바뀌므로 피한다",
+    "attack_duration_ms": "A18. 규칙이면 duration — PoC 장비 칸 duration(security_ips·dpxIps)과 겹치고, 단위(밀리초)를 이름에 드러낸다(duration_s와 같은 방식)"
   },
   "auto_alias_exclusions": {
-    "duration": "PoC 장비 칸 duration(security_ips·dpxIps·Attack_Start·Attack_End)이 남아 있다. 단위가 원천에 없어 duration_s로 올리지 않은 칸이라(A1), 별칭으로 duration_s를 가리키면 그 칸을 찾던 질의가 다른 값을 받는다"
+    "count": "PoC 장비 칸 count(DPX 공통 헤더, 모듈마다 무엇의 개수인지 다르다)가 남아 있다. 별칭으로 threat_try_count를 가리키면 그 칸을 찾던 질의가 다른 값을 받는다 (A18, aliases.json rejected_aliases와 같은 이유)"
   }
 }

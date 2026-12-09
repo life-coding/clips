@@ -70,7 +70,7 @@
   },
   "rejected_aliases": {
     "$comment": "일부러 넣지 않은 별칭과 이유. 넣으면 사용자가 엉뚱한 결과를 받는다.",
-    "duration": "dpxIps·Attack_End에는 매핑되지 않은 장비 고유 필드 duration이 그대로 남는다. duration_s의 별칭으로 만들면 그 모듈을 검색할 수 없게 된다",
+    "duration": "security_ips·dpxIps에는 매핑되지 않은 장비 고유 필드 duration이 그대로 남는다(3170·3171은 A18에서 ddos.attack_duration_ms로 올렸다). duration_s의 별칭으로 만들면 그 모듈을 검색할 수 없게 된다",
     "direction": "XTG 트래픽 로그의 direction은 '국가 정책 매칭 방향'이고 threat.direction은 트래픽 방향이다. 뜻이 달라 묶지 않는다",
     "msg": "dpxIps에서는 공격 정보지만 이름이 너무 일반적이다. 다른 모듈에서 다른 뜻으로 쓰일 수 있다",
     "message": "msg와 같은 이유로 넣지 않는다. 이름이 너무 일반적이라 모듈마다 뜻이 다를 수 있다",

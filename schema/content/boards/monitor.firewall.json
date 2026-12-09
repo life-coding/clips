@@ -1,8 +1,9 @@
 {
   "version": "v0",
   "id": "monitor.firewall",
+  "spec_ref": "M-FW",
   "title": "Firewall",
-  "description": "방화벽 허용·차단 타일과 추이, 차단 출발지, 존 간 흐름, 차단 목적지 포트, 상위 정책, 장비 자원(M-FW1~FW6·FW8).",
+  "description": "방화벽 허용·차단 타일과 추이, 차단 출발지, 존 간 흐름, 차단 목적지 포트, 상위 정책, 장비 자원.",
   "menu": {
     "section": "monitor",
     "order": 20

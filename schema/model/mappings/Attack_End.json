@@ -1,5 +1,5 @@
 {
-  "$comment": "DPX 3171 공격 종료 로그 → 공통 모델. duration 칸은 단위가 원천에 적혀 있지 않아(example '1800000') 공통 duration_s로 올리지 않고 장비 고유 필드로 남긴다 — A1 결과 절의 남은 문제.",
+  "$comment": "DPX 3171 공격 종료 로그 → 공통 모델. duration 칸은 단위가 원천에 적혀 있지 않다(example '1800000'). A18: OCSF duration 단위(ms)와 예시값(30분)으로 밀리초로 보고 ddos.attack_duration_ms로 올렸다 — 어플라이언스 확인 대상. zone_type은 ddos.attack_ip_version.",
   "module": "Attack_End",
   "module_label": "공격 종료(Attack_End)",
   "parser": "dpx-csv-v3",
@@ -32,6 +32,18 @@
       "target": "zone",
       "transform": "copy",
       "from": "zone_name"
+    },
+    {
+      "target": "attack_duration_ms",
+      "transform": "copy",
+      "from": "duration"
+    },
+    {
+      "target": "attack_ip_version",
+      "transform": "dict",
+      "from": "zone_type",
+      "table": "dpx_attack_zone_type",
+      "on_unknown": "keep_raw"
     }
   ]
 }

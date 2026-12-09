@@ -1,0 +1,24 @@
+{
+  "$comment": "저장값이 라벨 문자열인 공통 필드의 한국어 표시 이름 (작업 A18). 화면이 'deny' 대신 '차단', 'traffic' 대신 '트래픽'을 보이게 한다 — 화면 코드에 단어를 두지 않고 사전(GET /api/v1/dictionaries)으로 준다(ADR-0009). 키는 저장값 그대로이고, display.json의 values_of가 키 집합이 필드의 값 집합과 같은지 생성 때 검사한다(값을 더하면 여기도 더해야 생성이 통과한다). 선언 순서가 화면 순서다(sort_order).",
+  "version": 1,
+  "action": {
+    "allow": "허용",
+    "deny": "차단",
+    "detect": "탐지",
+    "quarantine": "격리",
+    "reset": "세션 끊기",
+    "rate_limit": "사용량 제한",
+    "redirect": "우회 응답",
+    "unknown": "알 수 없음"
+  },
+  "category": {
+    "traffic": "트래픽",
+    "threat": "위협",
+    "ddos": "DDoS",
+    "auth_vpn": "인증·VPN",
+    "file_malware": "파일·악성코드",
+    "system": "시스템 운영",
+    "metrics": "상태·통계",
+    "clips_event": "플랫폼 이벤트"
+  }
+}

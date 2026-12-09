@@ -1,11 +1,11 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
-  "schema_version": 7,
-  "pack_version": "sha256:48376e80a6aec230391772b699578b9dfbdcaf82c75e63c1404ff271d9391d82",
+  "schema_version": 8,
+  "pack_version": "sha256:07df5953752a015df80ab50fc5c46aff214a73f1430271b7692b86c2ea1e9351",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
-      "description": "막은 조치(D1·M-FW3): deny·reset·rate_limit·quarantine. 공통 필드 action의 정규 라벨이라 장비를 가리지 않는다",
+      "description": "막은 조치: deny·reset·rate_limit·quarantine. 공통 필드 action의 정규 라벨이라 장비를 가리지 않는다",
       "filter": {
         "op": "in",
         "field": "action",
@@ -31,7 +31,7 @@
     },
     "high_severity": {
       "title": "고위험",
-      "description": "SC-D9: 위험도 high(4)·critical(5)·fatal(6). 99 other는 넣지 않는다 — '>= 4'로 쓰면 섞인다(schema/dictionaries/severity.json)",
+      "description": "위험도 high(4)·critical(5)·fatal(6). 99 other는 넣지 않는다 — '>= 4'로 쓰면 섞인다(schema/dictionaries/severity.json)",
       "filter": {
         "op": "in",
         "field": "severity",
@@ -3880,10 +3880,11 @@
       }
     },
     "dashboard.overview": {
+      "$comment": "SC-R1. D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15). 화면에 보이는 description에는 명세 번호를 두지 않는다(A18).",
       "version": "v0",
       "id": "dashboard.overview",
       "title": "Overview",
-      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다(SC-R1). D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15).",
+      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 진행 중인 DDoS 공격, 차단·위협 건수, 위험도·공격명·출발 국가, 장비 유형별 활동, 끊긴 장비.",
       "menu": {
         "section": "dashboard",
         "order": 10
@@ -4006,8 +4007,9 @@
       "$comment": "M-DD1 타임라인을 맨 위에(security-content.md §6.1 순서 11). M-DD1·M-DD2·M-DD4 공격 쪽은 공격 단위 행(원천 attacks, S8 → A14)이고 누르면 공격 상세(analysis.attack_detail, A-DD1)로 간다. M-DD4는 공격(zone)과 탐지(threat_zone) 두 위젯. M-DD5·DD6은 카운터(bridgePort 모듈 조건, A14).",
       "version": "v0",
       "id": "monitor.ddos",
+      "spec_ref": "M-DD",
       "title": "DDoS",
-      "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원(M-DD1~DD9).",
+      "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원.",
       "menu": {
         "section": "monitor",
         "order": 40
@@ -4113,8 +4115,9 @@
     "monitor.firewall": {
       "version": "v0",
       "id": "monitor.firewall",
+      "spec_ref": "M-FW",
       "title": "Firewall",
-      "description": "방화벽 허용·차단 타일과 추이, 차단 출발지, 존 간 흐름, 차단 목적지 포트, 상위 정책, 장비 자원(M-FW1~FW6·FW8).",
+      "description": "방화벽 허용·차단 타일과 추이, 차단 출발지, 존 간 흐름, 차단 목적지 포트, 상위 정책, 장비 자원.",
       "menu": {
         "section": "monitor",
         "order": 20
@@ -4214,8 +4217,9 @@
       "$comment": "IPS 화면은 방화벽의 IPS 기능 로그도 다룬다(security-content.md §4.1 IPS 머리말). 그래서 장비 유형이 둘이다.",
       "version": "v0",
       "id": "monitor.ips",
+      "spec_ref": "M-IPS",
       "title": "IPS",
-      "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원(M-IPS1~IPS8).",
+      "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원.",
       "menu": {
         "section": "monitor",
         "order": 30

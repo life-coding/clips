@@ -17,7 +17,8 @@
     { "target": "dst_country", "transform": "copy", "from": "dst_country" },
     { "target": "proto", "transform": "copy", "from": "proto" },
     { "target": "user", "transform": "copy", "from": "user" },
-    { "target": "rule", "transform": "copy", "from": "ruleid" }
+    { "target": "rule", "transform": "copy", "from": "ruleid" },
+    { "target": "src_mac", "transform": "copy", "from": "smac" }
   ],
   "category_fields": [
     { "target": "signature", "transform": "copy", "from": "msg" },

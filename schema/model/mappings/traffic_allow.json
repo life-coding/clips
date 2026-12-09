@@ -19,7 +19,9 @@
     { "target": "rule", "transform": "copy", "from": "policy_name" },
     { "target": "bytes", "transform": "copy", "from": "bytes" },
     { "target": "pkts", "transform": "copy", "from": "pkts" },
-    { "target": "session_id", "transform": "copy", "from": "session_id" }
+    { "target": "session_id", "transform": "copy", "from": "session_id" },
+    { "target": "src_mac", "transform": "copy", "from": "source_mac" },
+    { "target": "dst_mac", "transform": "copy", "from": "destination_mac" }
   ],
   "category_fields": [
     { "target": "policy", "transform": "copy", "from": "policy_name" },
@@ -39,6 +41,9 @@
     { "target": "tx_bytes", "transform": "copy", "from": "total_tx_bytes" },
     { "target": "rx_bytes", "transform": "copy", "from": "total_rx_bytes" },
     { "target": "tx_pkts", "transform": "copy", "from": "total_tx_pkts" },
-    { "target": "rx_pkts", "transform": "copy", "from": "total_rx_pkts" }
+    { "target": "rx_pkts", "transform": "copy", "from": "total_rx_pkts" },
+    { "target": "src_hostname", "transform": "copy", "from": "source_domain_name" },
+    { "target": "dst_hostname", "transform": "copy", "from": "destination_domain_name" },
+    { "target": "tcp_flag_history", "transform": "copy", "from": "tcp_flag" }
   ]
 }

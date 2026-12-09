@@ -44,6 +44,8 @@ public final class CommonModel {
     public static final long BIT_STATUS_ID = 1L << 26;
     public static final long BIT_ACTION_ID = 1L << 27;
     public static final long BIT_DISPOSITION_ID = 1L << 28;
+    public static final long BIT_SRC_MAC = 1L << 29;
+    public static final long BIT_DST_MAC = 1L << 30;
 
     /** 장비가 기록한 이벤트 시각. 검색의 기본 시간 축 */
     public long eventTime;
@@ -103,6 +105,10 @@ public final class CommonModel {
     public int actionID;
     /** OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다 */
     public int dispositionID;
+    /** 출발지 MAC 주소 (장비가 주는 표기 그대로 — 대소문자·구분자가 장비마다 다르다). 같은 망 안의 단말을 IP가 바뀌어도 알아보는 데 쓴다 (A18) */
+    public String srcMac;
+    /** 목적지 MAC 주소 (장비가 주는 표기 그대로) (A18) */
+    public String dstMac;
 
     /** 값이 담긴 필드의 비트마스크. 비트 자리는 위의 BIT_* 상수다. */
     public long present;
@@ -139,6 +145,8 @@ public final class CommonModel {
         statusID = 0;
         actionID = 0;
         dispositionID = 0;
+        srcMac = null;
+        dstMac = null;
     }
 
     /** 그 필드에 값이 담겼는가. */

@@ -1,7 +1,7 @@
 {
   "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
-  "version": 2,
-  "schema_version": 7,
+  "version": 3,
+  "schema_version": 8,
   "dictionaries": [
     {
       "name": "device_type",
@@ -1453,7 +1453,7 @@
     },
     {
       "name": "class_uid",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 클래스 (자체 확장 클래스 포함)",
       "entries": [
@@ -1756,7 +1756,7 @@
     },
     {
       "name": "category_uid",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 카테고리",
       "entries": [
@@ -1804,7 +1804,7 @@
     },
     {
       "name": "type_uid",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 이벤트 종류 (클래스: 활동)",
       "entries": [
@@ -4227,7 +4227,7 @@
     },
     {
       "name": "status_id",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 결과 상태 (기본 값 집합)",
       "entries": [
@@ -4255,7 +4255,7 @@
     },
     {
       "name": "action_id",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 조치",
       "entries": [
@@ -4293,7 +4293,7 @@
     },
     {
       "name": "disposition_id",
-      "version": 2,
+      "version": 3,
       "key_type": "int64",
       "description": "OCSF 처리 결과",
       "entries": [
@@ -4441,6 +4441,3122 @@
           "code": 99,
           "label": "other",
           "display_name": "Other"
+        }
+      ]
+    },
+    {
+      "name": "action",
+      "version": 1,
+      "key_type": "string",
+      "description": "장비가 취한 조치 (운영자 말)",
+      "entries": [
+        {
+          "code": "allow",
+          "label": "allow",
+          "display_name": "허용",
+          "sort_order": 0
+        },
+        {
+          "code": "deny",
+          "label": "deny",
+          "display_name": "차단",
+          "sort_order": 1
+        },
+        {
+          "code": "detect",
+          "label": "detect",
+          "display_name": "탐지",
+          "sort_order": 2
+        },
+        {
+          "code": "quarantine",
+          "label": "quarantine",
+          "display_name": "격리",
+          "sort_order": 3
+        },
+        {
+          "code": "reset",
+          "label": "reset",
+          "display_name": "세션 끊기",
+          "sort_order": 4
+        },
+        {
+          "code": "rate_limit",
+          "label": "rate_limit",
+          "display_name": "사용량 제한",
+          "sort_order": 5
+        },
+        {
+          "code": "redirect",
+          "label": "redirect",
+          "display_name": "우회 응답",
+          "sort_order": 6
+        },
+        {
+          "code": "unknown",
+          "label": "unknown",
+          "display_name": "알 수 없음",
+          "sort_order": 7
+        }
+      ]
+    },
+    {
+      "name": "category",
+      "version": 1,
+      "key_type": "string",
+      "description": "로그 카테고리 (운영자 말)",
+      "entries": [
+        {
+          "code": "traffic",
+          "label": "traffic",
+          "display_name": "트래픽",
+          "sort_order": 0
+        },
+        {
+          "code": "threat",
+          "label": "threat",
+          "display_name": "위협",
+          "sort_order": 1
+        },
+        {
+          "code": "ddos",
+          "label": "ddos",
+          "display_name": "DDoS",
+          "sort_order": 2
+        },
+        {
+          "code": "auth_vpn",
+          "label": "auth_vpn",
+          "display_name": "인증·VPN",
+          "sort_order": 3
+        },
+        {
+          "code": "file_malware",
+          "label": "file_malware",
+          "display_name": "파일·악성코드",
+          "sort_order": 4
+        },
+        {
+          "code": "system",
+          "label": "system",
+          "display_name": "시스템 운영",
+          "sort_order": 5
+        },
+        {
+          "code": "metrics",
+          "label": "metrics",
+          "display_name": "상태·통계",
+          "sort_order": 6
+        },
+        {
+          "code": "clips_event",
+          "label": "clips_event",
+          "display_name": "플랫폼 이벤트",
+          "sort_order": 7
+        }
+      ]
+    },
+    {
+      "name": "src_country",
+      "version": 1,
+      "key_type": "string",
+      "description": "출발지 국가 이름 (ISO 3166-1 alpha-2 → 한국어, CLDR)",
+      "entries": [
+        {
+          "code": "AD",
+          "label": "AD",
+          "display_name": "안도라",
+          "sort_order": 0
+        },
+        {
+          "code": "AE",
+          "label": "AE",
+          "display_name": "아랍에미리트",
+          "sort_order": 1
+        },
+        {
+          "code": "AF",
+          "label": "AF",
+          "display_name": "아프가니스탄",
+          "sort_order": 2
+        },
+        {
+          "code": "AG",
+          "label": "AG",
+          "display_name": "앤티가 바부다",
+          "sort_order": 3
+        },
+        {
+          "code": "AI",
+          "label": "AI",
+          "display_name": "앵귈라",
+          "sort_order": 4
+        },
+        {
+          "code": "AL",
+          "label": "AL",
+          "display_name": "알바니아",
+          "sort_order": 5
+        },
+        {
+          "code": "AM",
+          "label": "AM",
+          "display_name": "아르메니아",
+          "sort_order": 6
+        },
+        {
+          "code": "AO",
+          "label": "AO",
+          "display_name": "앙골라",
+          "sort_order": 7
+        },
+        {
+          "code": "AQ",
+          "label": "AQ",
+          "display_name": "남극 대륙",
+          "sort_order": 8
+        },
+        {
+          "code": "AR",
+          "label": "AR",
+          "display_name": "아르헨티나",
+          "sort_order": 9
+        },
+        {
+          "code": "AS",
+          "label": "AS",
+          "display_name": "아메리칸 사모아",
+          "sort_order": 10
+        },
+        {
+          "code": "AT",
+          "label": "AT",
+          "display_name": "오스트리아",
+          "sort_order": 11
+        },
+        {
+          "code": "AU",
+          "label": "AU",
+          "display_name": "오스트레일리아",
+          "sort_order": 12
+        },
+        {
+          "code": "AW",
+          "label": "AW",
+          "display_name": "아루바",
+          "sort_order": 13
+        },
+        {
+          "code": "AX",
+          "label": "AX",
+          "display_name": "올란드 제도",
+          "sort_order": 14
+        },
+        {
+          "code": "AZ",
+          "label": "AZ",
+          "display_name": "아제르바이잔",
+          "sort_order": 15
+        },
+        {
+          "code": "BA",
+          "label": "BA",
+          "display_name": "보스니아 헤르체고비나",
+          "sort_order": 16
+        },
+        {
+          "code": "BB",
+          "label": "BB",
+          "display_name": "바베이도스",
+          "sort_order": 17
+        },
+        {
+          "code": "BD",
+          "label": "BD",
+          "display_name": "방글라데시",
+          "sort_order": 18
+        },
+        {
+          "code": "BE",
+          "label": "BE",
+          "display_name": "벨기에",
+          "sort_order": 19
+        },
+        {
+          "code": "BF",
+          "label": "BF",
+          "display_name": "부르키나파소",
+          "sort_order": 20
+        },
+        {
+          "code": "BG",
+          "label": "BG",
+          "display_name": "불가리아",
+          "sort_order": 21
+        },
+        {
+          "code": "BH",
+          "label": "BH",
+          "display_name": "바레인",
+          "sort_order": 22
+        },
+        {
+          "code": "BI",
+          "label": "BI",
+          "display_name": "부룬디",
+          "sort_order": 23
+        },
+        {
+          "code": "BJ",
+          "label": "BJ",
+          "display_name": "베냉",
+          "sort_order": 24
+        },
+        {
+          "code": "BL",
+          "label": "BL",
+          "display_name": "생바르텔레미",
+          "sort_order": 25
+        },
+        {
+          "code": "BM",
+          "label": "BM",
+          "display_name": "버뮤다",
+          "sort_order": 26
+        },
+        {
+          "code": "BN",
+          "label": "BN",
+          "display_name": "브루나이",
+          "sort_order": 27
+        },
+        {
+          "code": "BO",
+          "label": "BO",
+          "display_name": "볼리비아",
+          "sort_order": 28
+        },
+        {
+          "code": "BQ",
+          "label": "BQ",
+          "display_name": "네덜란드령 카리브",
+          "sort_order": 29
+        },
+        {
+          "code": "BR",
+          "label": "BR",
+          "display_name": "브라질",
+          "sort_order": 30
+        },
+        {
+          "code": "BS",
+          "label": "BS",
+          "display_name": "바하마",
+          "sort_order": 31
+        },
+        {
+          "code": "BT",
+          "label": "BT",
+          "display_name": "부탄",
+          "sort_order": 32
+        },
+        {
+          "code": "BV",
+          "label": "BV",
+          "display_name": "부베섬",
+          "sort_order": 33
+        },
+        {
+          "code": "BW",
+          "label": "BW",
+          "display_name": "보츠와나",
+          "sort_order": 34
+        },
+        {
+          "code": "BY",
+          "label": "BY",
+          "display_name": "벨라루스",
+          "sort_order": 35
+        },
+        {
+          "code": "BZ",
+          "label": "BZ",
+          "display_name": "벨리즈",
+          "sort_order": 36
+        },
+        {
+          "code": "CA",
+          "label": "CA",
+          "display_name": "캐나다",
+          "sort_order": 37
+        },
+        {
+          "code": "CC",
+          "label": "CC",
+          "display_name": "코코스 제도",
+          "sort_order": 38
+        },
+        {
+          "code": "CD",
+          "label": "CD",
+          "display_name": "콩고-킨샤사",
+          "sort_order": 39
+        },
+        {
+          "code": "CF",
+          "label": "CF",
+          "display_name": "중앙 아프리카 공화국",
+          "sort_order": 40
+        },
+        {
+          "code": "CG",
+          "label": "CG",
+          "display_name": "콩고-브라자빌",
+          "sort_order": 41
+        },
+        {
+          "code": "CH",
+          "label": "CH",
+          "display_name": "스위스",
+          "sort_order": 42
+        },
+        {
+          "code": "CI",
+          "label": "CI",
+          "display_name": "코트디부아르",
+          "sort_order": 43
+        },
+        {
+          "code": "CK",
+          "label": "CK",
+          "display_name": "쿡 제도",
+          "sort_order": 44
+        },
+        {
+          "code": "CL",
+          "label": "CL",
+          "display_name": "칠레",
+          "sort_order": 45
+        },
+        {
+          "code": "CM",
+          "label": "CM",
+          "display_name": "카메룬",
+          "sort_order": 46
+        },
+        {
+          "code": "CN",
+          "label": "CN",
+          "display_name": "중국",
+          "sort_order": 47
+        },
+        {
+          "code": "CO",
+          "label": "CO",
+          "display_name": "콜롬비아",
+          "sort_order": 48
+        },
+        {
+          "code": "CR",
+          "label": "CR",
+          "display_name": "코스타리카",
+          "sort_order": 49
+        },
+        {
+          "code": "CU",
+          "label": "CU",
+          "display_name": "쿠바",
+          "sort_order": 50
+        },
+        {
+          "code": "CV",
+          "label": "CV",
+          "display_name": "카보베르데",
+          "sort_order": 51
+        },
+        {
+          "code": "CW",
+          "label": "CW",
+          "display_name": "퀴라소",
+          "sort_order": 52
+        },
+        {
+          "code": "CX",
+          "label": "CX",
+          "display_name": "크리스마스섬",
+          "sort_order": 53
+        },
+        {
+          "code": "CY",
+          "label": "CY",
+          "display_name": "키프로스",
+          "sort_order": 54
+        },
+        {
+          "code": "CZ",
+          "label": "CZ",
+          "display_name": "체코",
+          "sort_order": 55
+        },
+        {
+          "code": "DE",
+          "label": "DE",
+          "display_name": "독일",
+          "sort_order": 56
+        },
+        {
+          "code": "DJ",
+          "label": "DJ",
+          "display_name": "지부티",
+          "sort_order": 57
+        },
+        {
+          "code": "DK",
+          "label": "DK",
+          "display_name": "덴마크",
+          "sort_order": 58
+        },
+        {
+          "code": "DM",
+          "label": "DM",
+          "display_name": "도미니카",
+          "sort_order": 59
+        },
+        {
+          "code": "DO",
+          "label": "DO",
+          "display_name": "도미니카 공화국",
+          "sort_order": 60
+        },
+        {
+          "code": "DZ",
+          "label": "DZ",
+          "display_name": "알제리",
+          "sort_order": 61
+        },
+        {
+          "code": "EC",
+          "label": "EC",
+          "display_name": "에콰도르",
+          "sort_order": 62
+        },
+        {
+          "code": "EE",
+          "label": "EE",
+          "display_name": "에스토니아",
+          "sort_order": 63
+        },
+        {
+          "code": "EG",
+          "label": "EG",
+          "display_name": "이집트",
+          "sort_order": 64
+        },
+        {
+          "code": "EH",
+          "label": "EH",
+          "display_name": "서사하라",
+          "sort_order": 65
+        },
+        {
+          "code": "ER",
+          "label": "ER",
+          "display_name": "에리트리아",
+          "sort_order": 66
+        },
+        {
+          "code": "ES",
+          "label": "ES",
+          "display_name": "스페인",
+          "sort_order": 67
+        },
+        {
+          "code": "ET",
+          "label": "ET",
+          "display_name": "에티오피아",
+          "sort_order": 68
+        },
+        {
+          "code": "FI",
+          "label": "FI",
+          "display_name": "핀란드",
+          "sort_order": 69
+        },
+        {
+          "code": "FJ",
+          "label": "FJ",
+          "display_name": "피지",
+          "sort_order": 70
+        },
+        {
+          "code": "FK",
+          "label": "FK",
+          "display_name": "포클랜드 제도",
+          "sort_order": 71
+        },
+        {
+          "code": "FM",
+          "label": "FM",
+          "display_name": "미크로네시아",
+          "sort_order": 72
+        },
+        {
+          "code": "FO",
+          "label": "FO",
+          "display_name": "페로 제도",
+          "sort_order": 73
+        },
+        {
+          "code": "FR",
+          "label": "FR",
+          "display_name": "프랑스",
+          "sort_order": 74
+        },
+        {
+          "code": "GA",
+          "label": "GA",
+          "display_name": "가봉",
+          "sort_order": 75
+        },
+        {
+          "code": "GB",
+          "label": "GB",
+          "display_name": "영국",
+          "sort_order": 76
+        },
+        {
+          "code": "GD",
+          "label": "GD",
+          "display_name": "그레나다",
+          "sort_order": 77
+        },
+        {
+          "code": "GE",
+          "label": "GE",
+          "display_name": "조지아",
+          "sort_order": 78
+        },
+        {
+          "code": "GF",
+          "label": "GF",
+          "display_name": "프랑스령 기아나",
+          "sort_order": 79
+        },
+        {
+          "code": "GG",
+          "label": "GG",
+          "display_name": "건지",
+          "sort_order": 80
+        },
+        {
+          "code": "GH",
+          "label": "GH",
+          "display_name": "가나",
+          "sort_order": 81
+        },
+        {
+          "code": "GI",
+          "label": "GI",
+          "display_name": "지브롤터",
+          "sort_order": 82
+        },
+        {
+          "code": "GL",
+          "label": "GL",
+          "display_name": "그린란드",
+          "sort_order": 83
+        },
+        {
+          "code": "GM",
+          "label": "GM",
+          "display_name": "감비아",
+          "sort_order": 84
+        },
+        {
+          "code": "GN",
+          "label": "GN",
+          "display_name": "기니",
+          "sort_order": 85
+        },
+        {
+          "code": "GP",
+          "label": "GP",
+          "display_name": "과들루프",
+          "sort_order": 86
+        },
+        {
+          "code": "GQ",
+          "label": "GQ",
+          "display_name": "적도 기니",
+          "sort_order": 87
+        },
+        {
+          "code": "GR",
+          "label": "GR",
+          "display_name": "그리스",
+          "sort_order": 88
+        },
+        {
+          "code": "GS",
+          "label": "GS",
+          "display_name": "사우스조지아 사우스샌드위치 제도",
+          "sort_order": 89
+        },
+        {
+          "code": "GT",
+          "label": "GT",
+          "display_name": "과테말라",
+          "sort_order": 90
+        },
+        {
+          "code": "GU",
+          "label": "GU",
+          "display_name": "괌",
+          "sort_order": 91
+        },
+        {
+          "code": "GW",
+          "label": "GW",
+          "display_name": "기니비사우",
+          "sort_order": 92
+        },
+        {
+          "code": "GY",
+          "label": "GY",
+          "display_name": "가이아나",
+          "sort_order": 93
+        },
+        {
+          "code": "HK",
+          "label": "HK",
+          "display_name": "홍콩(중국 특별행정구)",
+          "sort_order": 94
+        },
+        {
+          "code": "HM",
+          "label": "HM",
+          "display_name": "허드 맥도널드 제도",
+          "sort_order": 95
+        },
+        {
+          "code": "HN",
+          "label": "HN",
+          "display_name": "온두라스",
+          "sort_order": 96
+        },
+        {
+          "code": "HR",
+          "label": "HR",
+          "display_name": "크로아티아",
+          "sort_order": 97
+        },
+        {
+          "code": "HT",
+          "label": "HT",
+          "display_name": "아이티",
+          "sort_order": 98
+        },
+        {
+          "code": "HU",
+          "label": "HU",
+          "display_name": "헝가리",
+          "sort_order": 99
+        },
+        {
+          "code": "ID",
+          "label": "ID",
+          "display_name": "인도네시아",
+          "sort_order": 100
+        },
+        {
+          "code": "IE",
+          "label": "IE",
+          "display_name": "아일랜드",
+          "sort_order": 101
+        },
+        {
+          "code": "IL",
+          "label": "IL",
+          "display_name": "이스라엘",
+          "sort_order": 102
+        },
+        {
+          "code": "IM",
+          "label": "IM",
+          "display_name": "맨섬",
+          "sort_order": 103
+        },
+        {
+          "code": "IN",
+          "label": "IN",
+          "display_name": "인도",
+          "sort_order": 104
+        },
+        {
+          "code": "IO",
+          "label": "IO",
+          "display_name": "영국령 인도양 지역",
+          "sort_order": 105
+        },
+        {
+          "code": "IQ",
+          "label": "IQ",
+          "display_name": "이라크",
+          "sort_order": 106
+        },
+        {
+          "code": "IR",
+          "label": "IR",
+          "display_name": "이란",
+          "sort_order": 107
+        },
+        {
+          "code": "IS",
+          "label": "IS",
+          "display_name": "아이슬란드",
+          "sort_order": 108
+        },
+        {
+          "code": "IT",
+          "label": "IT",
+          "display_name": "이탈리아",
+          "sort_order": 109
+        },
+        {
+          "code": "JE",
+          "label": "JE",
+          "display_name": "저지",
+          "sort_order": 110
+        },
+        {
+          "code": "JM",
+          "label": "JM",
+          "display_name": "자메이카",
+          "sort_order": 111
+        },
+        {
+          "code": "JO",
+          "label": "JO",
+          "display_name": "요르단",
+          "sort_order": 112
+        },
+        {
+          "code": "JP",
+          "label": "JP",
+          "display_name": "일본",
+          "sort_order": 113
+        },
+        {
+          "code": "KE",
+          "label": "KE",
+          "display_name": "케냐",
+          "sort_order": 114
+        },
+        {
+          "code": "KG",
+          "label": "KG",
+          "display_name": "키르기스스탄",
+          "sort_order": 115
+        },
+        {
+          "code": "KH",
+          "label": "KH",
+          "display_name": "캄보디아",
+          "sort_order": 116
+        },
+        {
+          "code": "KI",
+          "label": "KI",
+          "display_name": "키리바시",
+          "sort_order": 117
+        },
+        {
+          "code": "KM",
+          "label": "KM",
+          "display_name": "코모로",
+          "sort_order": 118
+        },
+        {
+          "code": "KN",
+          "label": "KN",
+          "display_name": "세인트키츠 네비스",
+          "sort_order": 119
+        },
+        {
+          "code": "KP",
+          "label": "KP",
+          "display_name": "북한",
+          "sort_order": 120
+        },
+        {
+          "code": "KR",
+          "label": "KR",
+          "display_name": "대한민국",
+          "sort_order": 121
+        },
+        {
+          "code": "KW",
+          "label": "KW",
+          "display_name": "쿠웨이트",
+          "sort_order": 122
+        },
+        {
+          "code": "KY",
+          "label": "KY",
+          "display_name": "케이맨 제도",
+          "sort_order": 123
+        },
+        {
+          "code": "KZ",
+          "label": "KZ",
+          "display_name": "카자흐스탄",
+          "sort_order": 124
+        },
+        {
+          "code": "LA",
+          "label": "LA",
+          "display_name": "라오스",
+          "sort_order": 125
+        },
+        {
+          "code": "LB",
+          "label": "LB",
+          "display_name": "레바논",
+          "sort_order": 126
+        },
+        {
+          "code": "LC",
+          "label": "LC",
+          "display_name": "세인트루시아",
+          "sort_order": 127
+        },
+        {
+          "code": "LI",
+          "label": "LI",
+          "display_name": "리히텐슈타인",
+          "sort_order": 128
+        },
+        {
+          "code": "LK",
+          "label": "LK",
+          "display_name": "스리랑카",
+          "sort_order": 129
+        },
+        {
+          "code": "LR",
+          "label": "LR",
+          "display_name": "라이베리아",
+          "sort_order": 130
+        },
+        {
+          "code": "LS",
+          "label": "LS",
+          "display_name": "레소토",
+          "sort_order": 131
+        },
+        {
+          "code": "LT",
+          "label": "LT",
+          "display_name": "리투아니아",
+          "sort_order": 132
+        },
+        {
+          "code": "LU",
+          "label": "LU",
+          "display_name": "룩셈부르크",
+          "sort_order": 133
+        },
+        {
+          "code": "LV",
+          "label": "LV",
+          "display_name": "라트비아",
+          "sort_order": 134
+        },
+        {
+          "code": "LY",
+          "label": "LY",
+          "display_name": "리비아",
+          "sort_order": 135
+        },
+        {
+          "code": "MA",
+          "label": "MA",
+          "display_name": "모로코",
+          "sort_order": 136
+        },
+        {
+          "code": "MC",
+          "label": "MC",
+          "display_name": "모나코",
+          "sort_order": 137
+        },
+        {
+          "code": "MD",
+          "label": "MD",
+          "display_name": "몰도바",
+          "sort_order": 138
+        },
+        {
+          "code": "ME",
+          "label": "ME",
+          "display_name": "몬테네그로",
+          "sort_order": 139
+        },
+        {
+          "code": "MF",
+          "label": "MF",
+          "display_name": "생마르탱",
+          "sort_order": 140
+        },
+        {
+          "code": "MG",
+          "label": "MG",
+          "display_name": "마다가스카르",
+          "sort_order": 141
+        },
+        {
+          "code": "MH",
+          "label": "MH",
+          "display_name": "마셜 제도",
+          "sort_order": 142
+        },
+        {
+          "code": "MK",
+          "label": "MK",
+          "display_name": "북마케도니아",
+          "sort_order": 143
+        },
+        {
+          "code": "ML",
+          "label": "ML",
+          "display_name": "말리",
+          "sort_order": 144
+        },
+        {
+          "code": "MM",
+          "label": "MM",
+          "display_name": "미얀마",
+          "sort_order": 145
+        },
+        {
+          "code": "MN",
+          "label": "MN",
+          "display_name": "몽골",
+          "sort_order": 146
+        },
+        {
+          "code": "MO",
+          "label": "MO",
+          "display_name": "마카오(중국 특별행정구)",
+          "sort_order": 147
+        },
+        {
+          "code": "MP",
+          "label": "MP",
+          "display_name": "북마리아나제도",
+          "sort_order": 148
+        },
+        {
+          "code": "MQ",
+          "label": "MQ",
+          "display_name": "마르티니크",
+          "sort_order": 149
+        },
+        {
+          "code": "MR",
+          "label": "MR",
+          "display_name": "모리타니",
+          "sort_order": 150
+        },
+        {
+          "code": "MS",
+          "label": "MS",
+          "display_name": "몬트세라트",
+          "sort_order": 151
+        },
+        {
+          "code": "MT",
+          "label": "MT",
+          "display_name": "몰타",
+          "sort_order": 152
+        },
+        {
+          "code": "MU",
+          "label": "MU",
+          "display_name": "모리셔스",
+          "sort_order": 153
+        },
+        {
+          "code": "MV",
+          "label": "MV",
+          "display_name": "몰디브",
+          "sort_order": 154
+        },
+        {
+          "code": "MW",
+          "label": "MW",
+          "display_name": "말라위",
+          "sort_order": 155
+        },
+        {
+          "code": "MX",
+          "label": "MX",
+          "display_name": "멕시코",
+          "sort_order": 156
+        },
+        {
+          "code": "MY",
+          "label": "MY",
+          "display_name": "말레이시아",
+          "sort_order": 157
+        },
+        {
+          "code": "MZ",
+          "label": "MZ",
+          "display_name": "모잠비크",
+          "sort_order": 158
+        },
+        {
+          "code": "NA",
+          "label": "NA",
+          "display_name": "나미비아",
+          "sort_order": 159
+        },
+        {
+          "code": "NC",
+          "label": "NC",
+          "display_name": "뉴칼레도니아",
+          "sort_order": 160
+        },
+        {
+          "code": "NE",
+          "label": "NE",
+          "display_name": "니제르",
+          "sort_order": 161
+        },
+        {
+          "code": "NF",
+          "label": "NF",
+          "display_name": "노퍽섬",
+          "sort_order": 162
+        },
+        {
+          "code": "NG",
+          "label": "NG",
+          "display_name": "나이지리아",
+          "sort_order": 163
+        },
+        {
+          "code": "NI",
+          "label": "NI",
+          "display_name": "니카라과",
+          "sort_order": 164
+        },
+        {
+          "code": "NL",
+          "label": "NL",
+          "display_name": "네덜란드",
+          "sort_order": 165
+        },
+        {
+          "code": "NO",
+          "label": "NO",
+          "display_name": "노르웨이",
+          "sort_order": 166
+        },
+        {
+          "code": "NP",
+          "label": "NP",
+          "display_name": "네팔",
+          "sort_order": 167
+        },
+        {
+          "code": "NR",
+          "label": "NR",
+          "display_name": "나우루",
+          "sort_order": 168
+        },
+        {
+          "code": "NU",
+          "label": "NU",
+          "display_name": "니우에",
+          "sort_order": 169
+        },
+        {
+          "code": "NZ",
+          "label": "NZ",
+          "display_name": "뉴질랜드",
+          "sort_order": 170
+        },
+        {
+          "code": "OM",
+          "label": "OM",
+          "display_name": "오만",
+          "sort_order": 171
+        },
+        {
+          "code": "PA",
+          "label": "PA",
+          "display_name": "파나마",
+          "sort_order": 172
+        },
+        {
+          "code": "PE",
+          "label": "PE",
+          "display_name": "페루",
+          "sort_order": 173
+        },
+        {
+          "code": "PF",
+          "label": "PF",
+          "display_name": "프랑스령 폴리네시아",
+          "sort_order": 174
+        },
+        {
+          "code": "PG",
+          "label": "PG",
+          "display_name": "파푸아뉴기니",
+          "sort_order": 175
+        },
+        {
+          "code": "PH",
+          "label": "PH",
+          "display_name": "필리핀",
+          "sort_order": 176
+        },
+        {
+          "code": "PK",
+          "label": "PK",
+          "display_name": "파키스탄",
+          "sort_order": 177
+        },
+        {
+          "code": "PL",
+          "label": "PL",
+          "display_name": "폴란드",
+          "sort_order": 178
+        },
+        {
+          "code": "PM",
+          "label": "PM",
+          "display_name": "생피에르 미클롱",
+          "sort_order": 179
+        },
+        {
+          "code": "PN",
+          "label": "PN",
+          "display_name": "핏케언 제도",
+          "sort_order": 180
+        },
+        {
+          "code": "PR",
+          "label": "PR",
+          "display_name": "푸에르토리코",
+          "sort_order": 181
+        },
+        {
+          "code": "PS",
+          "label": "PS",
+          "display_name": "팔레스타인 지구",
+          "sort_order": 182
+        },
+        {
+          "code": "PT",
+          "label": "PT",
+          "display_name": "포르투갈",
+          "sort_order": 183
+        },
+        {
+          "code": "PW",
+          "label": "PW",
+          "display_name": "팔라우",
+          "sort_order": 184
+        },
+        {
+          "code": "PY",
+          "label": "PY",
+          "display_name": "파라과이",
+          "sort_order": 185
+        },
+        {
+          "code": "QA",
+          "label": "QA",
+          "display_name": "카타르",
+          "sort_order": 186
+        },
+        {
+          "code": "RE",
+          "label": "RE",
+          "display_name": "레위니옹",
+          "sort_order": 187
+        },
+        {
+          "code": "RO",
+          "label": "RO",
+          "display_name": "루마니아",
+          "sort_order": 188
+        },
+        {
+          "code": "RS",
+          "label": "RS",
+          "display_name": "세르비아",
+          "sort_order": 189
+        },
+        {
+          "code": "RU",
+          "label": "RU",
+          "display_name": "러시아",
+          "sort_order": 190
+        },
+        {
+          "code": "RW",
+          "label": "RW",
+          "display_name": "르완다",
+          "sort_order": 191
+        },
+        {
+          "code": "SA",
+          "label": "SA",
+          "display_name": "사우디아라비아",
+          "sort_order": 192
+        },
+        {
+          "code": "SB",
+          "label": "SB",
+          "display_name": "솔로몬 제도",
+          "sort_order": 193
+        },
+        {
+          "code": "SC",
+          "label": "SC",
+          "display_name": "세이셸",
+          "sort_order": 194
+        },
+        {
+          "code": "SD",
+          "label": "SD",
+          "display_name": "수단",
+          "sort_order": 195
+        },
+        {
+          "code": "SE",
+          "label": "SE",
+          "display_name": "스웨덴",
+          "sort_order": 196
+        },
+        {
+          "code": "SG",
+          "label": "SG",
+          "display_name": "싱가포르",
+          "sort_order": 197
+        },
+        {
+          "code": "SH",
+          "label": "SH",
+          "display_name": "세인트헬레나",
+          "sort_order": 198
+        },
+        {
+          "code": "SI",
+          "label": "SI",
+          "display_name": "슬로베니아",
+          "sort_order": 199
+        },
+        {
+          "code": "SJ",
+          "label": "SJ",
+          "display_name": "스발바르제도-얀마웬섬",
+          "sort_order": 200
+        },
+        {
+          "code": "SK",
+          "label": "SK",
+          "display_name": "슬로바키아",
+          "sort_order": 201
+        },
+        {
+          "code": "SL",
+          "label": "SL",
+          "display_name": "시에라리온",
+          "sort_order": 202
+        },
+        {
+          "code": "SM",
+          "label": "SM",
+          "display_name": "산마리노",
+          "sort_order": 203
+        },
+        {
+          "code": "SN",
+          "label": "SN",
+          "display_name": "세네갈",
+          "sort_order": 204
+        },
+        {
+          "code": "SO",
+          "label": "SO",
+          "display_name": "소말리아",
+          "sort_order": 205
+        },
+        {
+          "code": "SR",
+          "label": "SR",
+          "display_name": "수리남",
+          "sort_order": 206
+        },
+        {
+          "code": "SS",
+          "label": "SS",
+          "display_name": "남수단",
+          "sort_order": 207
+        },
+        {
+          "code": "ST",
+          "label": "ST",
+          "display_name": "상투메 프린시페",
+          "sort_order": 208
+        },
+        {
+          "code": "SV",
+          "label": "SV",
+          "display_name": "엘살바도르",
+          "sort_order": 209
+        },
+        {
+          "code": "SX",
+          "label": "SX",
+          "display_name": "신트마르턴",
+          "sort_order": 210
+        },
+        {
+          "code": "SY",
+          "label": "SY",
+          "display_name": "시리아",
+          "sort_order": 211
+        },
+        {
+          "code": "SZ",
+          "label": "SZ",
+          "display_name": "에스와티니",
+          "sort_order": 212
+        },
+        {
+          "code": "TC",
+          "label": "TC",
+          "display_name": "터크스 케이커스 제도",
+          "sort_order": 213
+        },
+        {
+          "code": "TD",
+          "label": "TD",
+          "display_name": "차드",
+          "sort_order": 214
+        },
+        {
+          "code": "TF",
+          "label": "TF",
+          "display_name": "프랑스령 남방 지역",
+          "sort_order": 215
+        },
+        {
+          "code": "TG",
+          "label": "TG",
+          "display_name": "토고",
+          "sort_order": 216
+        },
+        {
+          "code": "TH",
+          "label": "TH",
+          "display_name": "태국",
+          "sort_order": 217
+        },
+        {
+          "code": "TJ",
+          "label": "TJ",
+          "display_name": "타지키스탄",
+          "sort_order": 218
+        },
+        {
+          "code": "TK",
+          "label": "TK",
+          "display_name": "토켈라우",
+          "sort_order": 219
+        },
+        {
+          "code": "TL",
+          "label": "TL",
+          "display_name": "동티모르",
+          "sort_order": 220
+        },
+        {
+          "code": "TM",
+          "label": "TM",
+          "display_name": "투르크메니스탄",
+          "sort_order": 221
+        },
+        {
+          "code": "TN",
+          "label": "TN",
+          "display_name": "튀니지",
+          "sort_order": 222
+        },
+        {
+          "code": "TO",
+          "label": "TO",
+          "display_name": "통가",
+          "sort_order": 223
+        },
+        {
+          "code": "TR",
+          "label": "TR",
+          "display_name": "튀르키예",
+          "sort_order": 224
+        },
+        {
+          "code": "TT",
+          "label": "TT",
+          "display_name": "트리니다드 토바고",
+          "sort_order": 225
+        },
+        {
+          "code": "TV",
+          "label": "TV",
+          "display_name": "투발루",
+          "sort_order": 226
+        },
+        {
+          "code": "TW",
+          "label": "TW",
+          "display_name": "대만",
+          "sort_order": 227
+        },
+        {
+          "code": "TZ",
+          "label": "TZ",
+          "display_name": "탄자니아",
+          "sort_order": 228
+        },
+        {
+          "code": "UA",
+          "label": "UA",
+          "display_name": "우크라이나",
+          "sort_order": 229
+        },
+        {
+          "code": "UG",
+          "label": "UG",
+          "display_name": "우간다",
+          "sort_order": 230
+        },
+        {
+          "code": "UM",
+          "label": "UM",
+          "display_name": "미국령 해외 제도",
+          "sort_order": 231
+        },
+        {
+          "code": "US",
+          "label": "US",
+          "display_name": "미국",
+          "sort_order": 232
+        },
+        {
+          "code": "UY",
+          "label": "UY",
+          "display_name": "우루과이",
+          "sort_order": 233
+        },
+        {
+          "code": "UZ",
+          "label": "UZ",
+          "display_name": "우즈베키스탄",
+          "sort_order": 234
+        },
+        {
+          "code": "VA",
+          "label": "VA",
+          "display_name": "바티칸 시국",
+          "sort_order": 235
+        },
+        {
+          "code": "VC",
+          "label": "VC",
+          "display_name": "세인트빈센트그레나딘",
+          "sort_order": 236
+        },
+        {
+          "code": "VE",
+          "label": "VE",
+          "display_name": "베네수엘라",
+          "sort_order": 237
+        },
+        {
+          "code": "VG",
+          "label": "VG",
+          "display_name": "영국령 버진아일랜드",
+          "sort_order": 238
+        },
+        {
+          "code": "VI",
+          "label": "VI",
+          "display_name": "미국령 버진아일랜드",
+          "sort_order": 239
+        },
+        {
+          "code": "VN",
+          "label": "VN",
+          "display_name": "베트남",
+          "sort_order": 240
+        },
+        {
+          "code": "VU",
+          "label": "VU",
+          "display_name": "바누아투",
+          "sort_order": 241
+        },
+        {
+          "code": "WF",
+          "label": "WF",
+          "display_name": "왈리스-푸투나 제도",
+          "sort_order": 242
+        },
+        {
+          "code": "WS",
+          "label": "WS",
+          "display_name": "사모아",
+          "sort_order": 243
+        },
+        {
+          "code": "YE",
+          "label": "YE",
+          "display_name": "예멘",
+          "sort_order": 244
+        },
+        {
+          "code": "YT",
+          "label": "YT",
+          "display_name": "마요트",
+          "sort_order": 245
+        },
+        {
+          "code": "ZA",
+          "label": "ZA",
+          "display_name": "남아프리카",
+          "sort_order": 246
+        },
+        {
+          "code": "ZM",
+          "label": "ZM",
+          "display_name": "잠비아",
+          "sort_order": 247
+        },
+        {
+          "code": "ZW",
+          "label": "ZW",
+          "display_name": "짐바브웨",
+          "sort_order": 248
+        }
+      ]
+    },
+    {
+      "name": "dst_country",
+      "version": 1,
+      "key_type": "string",
+      "description": "목적지 국가 이름 (ISO 3166-1 alpha-2 → 한국어, CLDR). src_country와 같은 원천이다 — 화면이 칸 이름으로 사전을 찾아서 둘로 낸다",
+      "entries": [
+        {
+          "code": "AD",
+          "label": "AD",
+          "display_name": "안도라",
+          "sort_order": 0
+        },
+        {
+          "code": "AE",
+          "label": "AE",
+          "display_name": "아랍에미리트",
+          "sort_order": 1
+        },
+        {
+          "code": "AF",
+          "label": "AF",
+          "display_name": "아프가니스탄",
+          "sort_order": 2
+        },
+        {
+          "code": "AG",
+          "label": "AG",
+          "display_name": "앤티가 바부다",
+          "sort_order": 3
+        },
+        {
+          "code": "AI",
+          "label": "AI",
+          "display_name": "앵귈라",
+          "sort_order": 4
+        },
+        {
+          "code": "AL",
+          "label": "AL",
+          "display_name": "알바니아",
+          "sort_order": 5
+        },
+        {
+          "code": "AM",
+          "label": "AM",
+          "display_name": "아르메니아",
+          "sort_order": 6
+        },
+        {
+          "code": "AO",
+          "label": "AO",
+          "display_name": "앙골라",
+          "sort_order": 7
+        },
+        {
+          "code": "AQ",
+          "label": "AQ",
+          "display_name": "남극 대륙",
+          "sort_order": 8
+        },
+        {
+          "code": "AR",
+          "label": "AR",
+          "display_name": "아르헨티나",
+          "sort_order": 9
+        },
+        {
+          "code": "AS",
+          "label": "AS",
+          "display_name": "아메리칸 사모아",
+          "sort_order": 10
+        },
+        {
+          "code": "AT",
+          "label": "AT",
+          "display_name": "오스트리아",
+          "sort_order": 11
+        },
+        {
+          "code": "AU",
+          "label": "AU",
+          "display_name": "오스트레일리아",
+          "sort_order": 12
+        },
+        {
+          "code": "AW",
+          "label": "AW",
+          "display_name": "아루바",
+          "sort_order": 13
+        },
+        {
+          "code": "AX",
+          "label": "AX",
+          "display_name": "올란드 제도",
+          "sort_order": 14
+        },
+        {
+          "code": "AZ",
+          "label": "AZ",
+          "display_name": "아제르바이잔",
+          "sort_order": 15
+        },
+        {
+          "code": "BA",
+          "label": "BA",
+          "display_name": "보스니아 헤르체고비나",
+          "sort_order": 16
+        },
+        {
+          "code": "BB",
+          "label": "BB",
+          "display_name": "바베이도스",
+          "sort_order": 17
+        },
+        {
+          "code": "BD",
+          "label": "BD",
+          "display_name": "방글라데시",
+          "sort_order": 18
+        },
+        {
+          "code": "BE",
+          "label": "BE",
+          "display_name": "벨기에",
+          "sort_order": 19
+        },
+        {
+          "code": "BF",
+          "label": "BF",
+          "display_name": "부르키나파소",
+          "sort_order": 20
+        },
+        {
+          "code": "BG",
+          "label": "BG",
+          "display_name": "불가리아",
+          "sort_order": 21
+        },
+        {
+          "code": "BH",
+          "label": "BH",
+          "display_name": "바레인",
+          "sort_order": 22
+        },
+        {
+          "code": "BI",
+          "label": "BI",
+          "display_name": "부룬디",
+          "sort_order": 23
+        },
+        {
+          "code": "BJ",
+          "label": "BJ",
+          "display_name": "베냉",
+          "sort_order": 24
+        },
+        {
+          "code": "BL",
+          "label": "BL",
+          "display_name": "생바르텔레미",
+          "sort_order": 25
+        },
+        {
+          "code": "BM",
+          "label": "BM",
+          "display_name": "버뮤다",
+          "sort_order": 26
+        },
+        {
+          "code": "BN",
+          "label": "BN",
+          "display_name": "브루나이",
+          "sort_order": 27
+        },
+        {
+          "code": "BO",
+          "label": "BO",
+          "display_name": "볼리비아",
+          "sort_order": 28
+        },
+        {
+          "code": "BQ",
+          "label": "BQ",
+          "display_name": "네덜란드령 카리브",
+          "sort_order": 29
+        },
+        {
+          "code": "BR",
+          "label": "BR",
+          "display_name": "브라질",
+          "sort_order": 30
+        },
+        {
+          "code": "BS",
+          "label": "BS",
+          "display_name": "바하마",
+          "sort_order": 31
+        },
+        {
+          "code": "BT",
+          "label": "BT",
+          "display_name": "부탄",
+          "sort_order": 32
+        },
+        {
+          "code": "BV",
+          "label": "BV",
+          "display_name": "부베섬",
+          "sort_order": 33
+        },
+        {
+          "code": "BW",
+          "label": "BW",
+          "display_name": "보츠와나",
+          "sort_order": 34
+        },
+        {
+          "code": "BY",
+          "label": "BY",
+          "display_name": "벨라루스",
+          "sort_order": 35
+        },
+        {
+          "code": "BZ",
+          "label": "BZ",
+          "display_name": "벨리즈",
+          "sort_order": 36
+        },
+        {
+          "code": "CA",
+          "label": "CA",
+          "display_name": "캐나다",
+          "sort_order": 37
+        },
+        {
+          "code": "CC",
+          "label": "CC",
+          "display_name": "코코스 제도",
+          "sort_order": 38
+        },
+        {
+          "code": "CD",
+          "label": "CD",
+          "display_name": "콩고-킨샤사",
+          "sort_order": 39
+        },
+        {
+          "code": "CF",
+          "label": "CF",
+          "display_name": "중앙 아프리카 공화국",
+          "sort_order": 40
+        },
+        {
+          "code": "CG",
+          "label": "CG",
+          "display_name": "콩고-브라자빌",
+          "sort_order": 41
+        },
+        {
+          "code": "CH",
+          "label": "CH",
+          "display_name": "스위스",
+          "sort_order": 42
+        },
+        {
+          "code": "CI",
+          "label": "CI",
+          "display_name": "코트디부아르",
+          "sort_order": 43
+        },
+        {
+          "code": "CK",
+          "label": "CK",
+          "display_name": "쿡 제도",
+          "sort_order": 44
+        },
+        {
+          "code": "CL",
+          "label": "CL",
+          "display_name": "칠레",
+          "sort_order": 45
+        },
+        {
+          "code": "CM",
+          "label": "CM",
+          "display_name": "카메룬",
+          "sort_order": 46
+        },
+        {
+          "code": "CN",
+          "label": "CN",
+          "display_name": "중국",
+          "sort_order": 47
+        },
+        {
+          "code": "CO",
+          "label": "CO",
+          "display_name": "콜롬비아",
+          "sort_order": 48
+        },
+        {
+          "code": "CR",
+          "label": "CR",
+          "display_name": "코스타리카",
+          "sort_order": 49
+        },
+        {
+          "code": "CU",
+          "label": "CU",
+          "display_name": "쿠바",
+          "sort_order": 50
+        },
+        {
+          "code": "CV",
+          "label": "CV",
+          "display_name": "카보베르데",
+          "sort_order": 51
+        },
+        {
+          "code": "CW",
+          "label": "CW",
+          "display_name": "퀴라소",
+          "sort_order": 52
+        },
+        {
+          "code": "CX",
+          "label": "CX",
+          "display_name": "크리스마스섬",
+          "sort_order": 53
+        },
+        {
+          "code": "CY",
+          "label": "CY",
+          "display_name": "키프로스",
+          "sort_order": 54
+        },
+        {
+          "code": "CZ",
+          "label": "CZ",
+          "display_name": "체코",
+          "sort_order": 55
+        },
+        {
+          "code": "DE",
+          "label": "DE",
+          "display_name": "독일",
+          "sort_order": 56
+        },
+        {
+          "code": "DJ",
+          "label": "DJ",
+          "display_name": "지부티",
+          "sort_order": 57
+        },
+        {
+          "code": "DK",
+          "label": "DK",
+          "display_name": "덴마크",
+          "sort_order": 58
+        },
+        {
+          "code": "DM",
+          "label": "DM",
+          "display_name": "도미니카",
+          "sort_order": 59
+        },
+        {
+          "code": "DO",
+          "label": "DO",
+          "display_name": "도미니카 공화국",
+          "sort_order": 60
+        },
+        {
+          "code": "DZ",
+          "label": "DZ",
+          "display_name": "알제리",
+          "sort_order": 61
+        },
+        {
+          "code": "EC",
+          "label": "EC",
+          "display_name": "에콰도르",
+          "sort_order": 62
+        },
+        {
+          "code": "EE",
+          "label": "EE",
+          "display_name": "에스토니아",
+          "sort_order": 63
+        },
+        {
+          "code": "EG",
+          "label": "EG",
+          "display_name": "이집트",
+          "sort_order": 64
+        },
+        {
+          "code": "EH",
+          "label": "EH",
+          "display_name": "서사하라",
+          "sort_order": 65
+        },
+        {
+          "code": "ER",
+          "label": "ER",
+          "display_name": "에리트리아",
+          "sort_order": 66
+        },
+        {
+          "code": "ES",
+          "label": "ES",
+          "display_name": "스페인",
+          "sort_order": 67
+        },
+        {
+          "code": "ET",
+          "label": "ET",
+          "display_name": "에티오피아",
+          "sort_order": 68
+        },
+        {
+          "code": "FI",
+          "label": "FI",
+          "display_name": "핀란드",
+          "sort_order": 69
+        },
+        {
+          "code": "FJ",
+          "label": "FJ",
+          "display_name": "피지",
+          "sort_order": 70
+        },
+        {
+          "code": "FK",
+          "label": "FK",
+          "display_name": "포클랜드 제도",
+          "sort_order": 71
+        },
+        {
+          "code": "FM",
+          "label": "FM",
+          "display_name": "미크로네시아",
+          "sort_order": 72
+        },
+        {
+          "code": "FO",
+          "label": "FO",
+          "display_name": "페로 제도",
+          "sort_order": 73
+        },
+        {
+          "code": "FR",
+          "label": "FR",
+          "display_name": "프랑스",
+          "sort_order": 74
+        },
+        {
+          "code": "GA",
+          "label": "GA",
+          "display_name": "가봉",
+          "sort_order": 75
+        },
+        {
+          "code": "GB",
+          "label": "GB",
+          "display_name": "영국",
+          "sort_order": 76
+        },
+        {
+          "code": "GD",
+          "label": "GD",
+          "display_name": "그레나다",
+          "sort_order": 77
+        },
+        {
+          "code": "GE",
+          "label": "GE",
+          "display_name": "조지아",
+          "sort_order": 78
+        },
+        {
+          "code": "GF",
+          "label": "GF",
+          "display_name": "프랑스령 기아나",
+          "sort_order": 79
+        },
+        {
+          "code": "GG",
+          "label": "GG",
+          "display_name": "건지",
+          "sort_order": 80
+        },
+        {
+          "code": "GH",
+          "label": "GH",
+          "display_name": "가나",
+          "sort_order": 81
+        },
+        {
+          "code": "GI",
+          "label": "GI",
+          "display_name": "지브롤터",
+          "sort_order": 82
+        },
+        {
+          "code": "GL",
+          "label": "GL",
+          "display_name": "그린란드",
+          "sort_order": 83
+        },
+        {
+          "code": "GM",
+          "label": "GM",
+          "display_name": "감비아",
+          "sort_order": 84
+        },
+        {
+          "code": "GN",
+          "label": "GN",
+          "display_name": "기니",
+          "sort_order": 85
+        },
+        {
+          "code": "GP",
+          "label": "GP",
+          "display_name": "과들루프",
+          "sort_order": 86
+        },
+        {
+          "code": "GQ",
+          "label": "GQ",
+          "display_name": "적도 기니",
+          "sort_order": 87
+        },
+        {
+          "code": "GR",
+          "label": "GR",
+          "display_name": "그리스",
+          "sort_order": 88
+        },
+        {
+          "code": "GS",
+          "label": "GS",
+          "display_name": "사우스조지아 사우스샌드위치 제도",
+          "sort_order": 89
+        },
+        {
+          "code": "GT",
+          "label": "GT",
+          "display_name": "과테말라",
+          "sort_order": 90
+        },
+        {
+          "code": "GU",
+          "label": "GU",
+          "display_name": "괌",
+          "sort_order": 91
+        },
+        {
+          "code": "GW",
+          "label": "GW",
+          "display_name": "기니비사우",
+          "sort_order": 92
+        },
+        {
+          "code": "GY",
+          "label": "GY",
+          "display_name": "가이아나",
+          "sort_order": 93
+        },
+        {
+          "code": "HK",
+          "label": "HK",
+          "display_name": "홍콩(중국 특별행정구)",
+          "sort_order": 94
+        },
+        {
+          "code": "HM",
+          "label": "HM",
+          "display_name": "허드 맥도널드 제도",
+          "sort_order": 95
+        },
+        {
+          "code": "HN",
+          "label": "HN",
+          "display_name": "온두라스",
+          "sort_order": 96
+        },
+        {
+          "code": "HR",
+          "label": "HR",
+          "display_name": "크로아티아",
+          "sort_order": 97
+        },
+        {
+          "code": "HT",
+          "label": "HT",
+          "display_name": "아이티",
+          "sort_order": 98
+        },
+        {
+          "code": "HU",
+          "label": "HU",
+          "display_name": "헝가리",
+          "sort_order": 99
+        },
+        {
+          "code": "ID",
+          "label": "ID",
+          "display_name": "인도네시아",
+          "sort_order": 100
+        },
+        {
+          "code": "IE",
+          "label": "IE",
+          "display_name": "아일랜드",
+          "sort_order": 101
+        },
+        {
+          "code": "IL",
+          "label": "IL",
+          "display_name": "이스라엘",
+          "sort_order": 102
+        },
+        {
+          "code": "IM",
+          "label": "IM",
+          "display_name": "맨섬",
+          "sort_order": 103
+        },
+        {
+          "code": "IN",
+          "label": "IN",
+          "display_name": "인도",
+          "sort_order": 104
+        },
+        {
+          "code": "IO",
+          "label": "IO",
+          "display_name": "영국령 인도양 지역",
+          "sort_order": 105
+        },
+        {
+          "code": "IQ",
+          "label": "IQ",
+          "display_name": "이라크",
+          "sort_order": 106
+        },
+        {
+          "code": "IR",
+          "label": "IR",
+          "display_name": "이란",
+          "sort_order": 107
+        },
+        {
+          "code": "IS",
+          "label": "IS",
+          "display_name": "아이슬란드",
+          "sort_order": 108
+        },
+        {
+          "code": "IT",
+          "label": "IT",
+          "display_name": "이탈리아",
+          "sort_order": 109
+        },
+        {
+          "code": "JE",
+          "label": "JE",
+          "display_name": "저지",
+          "sort_order": 110
+        },
+        {
+          "code": "JM",
+          "label": "JM",
+          "display_name": "자메이카",
+          "sort_order": 111
+        },
+        {
+          "code": "JO",
+          "label": "JO",
+          "display_name": "요르단",
+          "sort_order": 112
+        },
+        {
+          "code": "JP",
+          "label": "JP",
+          "display_name": "일본",
+          "sort_order": 113
+        },
+        {
+          "code": "KE",
+          "label": "KE",
+          "display_name": "케냐",
+          "sort_order": 114
+        },
+        {
+          "code": "KG",
+          "label": "KG",
+          "display_name": "키르기스스탄",
+          "sort_order": 115
+        },
+        {
+          "code": "KH",
+          "label": "KH",
+          "display_name": "캄보디아",
+          "sort_order": 116
+        },
+        {
+          "code": "KI",
+          "label": "KI",
+          "display_name": "키리바시",
+          "sort_order": 117
+        },
+        {
+          "code": "KM",
+          "label": "KM",
+          "display_name": "코모로",
+          "sort_order": 118
+        },
+        {
+          "code": "KN",
+          "label": "KN",
+          "display_name": "세인트키츠 네비스",
+          "sort_order": 119
+        },
+        {
+          "code": "KP",
+          "label": "KP",
+          "display_name": "북한",
+          "sort_order": 120
+        },
+        {
+          "code": "KR",
+          "label": "KR",
+          "display_name": "대한민국",
+          "sort_order": 121
+        },
+        {
+          "code": "KW",
+          "label": "KW",
+          "display_name": "쿠웨이트",
+          "sort_order": 122
+        },
+        {
+          "code": "KY",
+          "label": "KY",
+          "display_name": "케이맨 제도",
+          "sort_order": 123
+        },
+        {
+          "code": "KZ",
+          "label": "KZ",
+          "display_name": "카자흐스탄",
+          "sort_order": 124
+        },
+        {
+          "code": "LA",
+          "label": "LA",
+          "display_name": "라오스",
+          "sort_order": 125
+        },
+        {
+          "code": "LB",
+          "label": "LB",
+          "display_name": "레바논",
+          "sort_order": 126
+        },
+        {
+          "code": "LC",
+          "label": "LC",
+          "display_name": "세인트루시아",
+          "sort_order": 127
+        },
+        {
+          "code": "LI",
+          "label": "LI",
+          "display_name": "리히텐슈타인",
+          "sort_order": 128
+        },
+        {
+          "code": "LK",
+          "label": "LK",
+          "display_name": "스리랑카",
+          "sort_order": 129
+        },
+        {
+          "code": "LR",
+          "label": "LR",
+          "display_name": "라이베리아",
+          "sort_order": 130
+        },
+        {
+          "code": "LS",
+          "label": "LS",
+          "display_name": "레소토",
+          "sort_order": 131
+        },
+        {
+          "code": "LT",
+          "label": "LT",
+          "display_name": "리투아니아",
+          "sort_order": 132
+        },
+        {
+          "code": "LU",
+          "label": "LU",
+          "display_name": "룩셈부르크",
+          "sort_order": 133
+        },
+        {
+          "code": "LV",
+          "label": "LV",
+          "display_name": "라트비아",
+          "sort_order": 134
+        },
+        {
+          "code": "LY",
+          "label": "LY",
+          "display_name": "리비아",
+          "sort_order": 135
+        },
+        {
+          "code": "MA",
+          "label": "MA",
+          "display_name": "모로코",
+          "sort_order": 136
+        },
+        {
+          "code": "MC",
+          "label": "MC",
+          "display_name": "모나코",
+          "sort_order": 137
+        },
+        {
+          "code": "MD",
+          "label": "MD",
+          "display_name": "몰도바",
+          "sort_order": 138
+        },
+        {
+          "code": "ME",
+          "label": "ME",
+          "display_name": "몬테네그로",
+          "sort_order": 139
+        },
+        {
+          "code": "MF",
+          "label": "MF",
+          "display_name": "생마르탱",
+          "sort_order": 140
+        },
+        {
+          "code": "MG",
+          "label": "MG",
+          "display_name": "마다가스카르",
+          "sort_order": 141
+        },
+        {
+          "code": "MH",
+          "label": "MH",
+          "display_name": "마셜 제도",
+          "sort_order": 142
+        },
+        {
+          "code": "MK",
+          "label": "MK",
+          "display_name": "북마케도니아",
+          "sort_order": 143
+        },
+        {
+          "code": "ML",
+          "label": "ML",
+          "display_name": "말리",
+          "sort_order": 144
+        },
+        {
+          "code": "MM",
+          "label": "MM",
+          "display_name": "미얀마",
+          "sort_order": 145
+        },
+        {
+          "code": "MN",
+          "label": "MN",
+          "display_name": "몽골",
+          "sort_order": 146
+        },
+        {
+          "code": "MO",
+          "label": "MO",
+          "display_name": "마카오(중국 특별행정구)",
+          "sort_order": 147
+        },
+        {
+          "code": "MP",
+          "label": "MP",
+          "display_name": "북마리아나제도",
+          "sort_order": 148
+        },
+        {
+          "code": "MQ",
+          "label": "MQ",
+          "display_name": "마르티니크",
+          "sort_order": 149
+        },
+        {
+          "code": "MR",
+          "label": "MR",
+          "display_name": "모리타니",
+          "sort_order": 150
+        },
+        {
+          "code": "MS",
+          "label": "MS",
+          "display_name": "몬트세라트",
+          "sort_order": 151
+        },
+        {
+          "code": "MT",
+          "label": "MT",
+          "display_name": "몰타",
+          "sort_order": 152
+        },
+        {
+          "code": "MU",
+          "label": "MU",
+          "display_name": "모리셔스",
+          "sort_order": 153
+        },
+        {
+          "code": "MV",
+          "label": "MV",
+          "display_name": "몰디브",
+          "sort_order": 154
+        },
+        {
+          "code": "MW",
+          "label": "MW",
+          "display_name": "말라위",
+          "sort_order": 155
+        },
+        {
+          "code": "MX",
+          "label": "MX",
+          "display_name": "멕시코",
+          "sort_order": 156
+        },
+        {
+          "code": "MY",
+          "label": "MY",
+          "display_name": "말레이시아",
+          "sort_order": 157
+        },
+        {
+          "code": "MZ",
+          "label": "MZ",
+          "display_name": "모잠비크",
+          "sort_order": 158
+        },
+        {
+          "code": "NA",
+          "label": "NA",
+          "display_name": "나미비아",
+          "sort_order": 159
+        },
+        {
+          "code": "NC",
+          "label": "NC",
+          "display_name": "뉴칼레도니아",
+          "sort_order": 160
+        },
+        {
+          "code": "NE",
+          "label": "NE",
+          "display_name": "니제르",
+          "sort_order": 161
+        },
+        {
+          "code": "NF",
+          "label": "NF",
+          "display_name": "노퍽섬",
+          "sort_order": 162
+        },
+        {
+          "code": "NG",
+          "label": "NG",
+          "display_name": "나이지리아",
+          "sort_order": 163
+        },
+        {
+          "code": "NI",
+          "label": "NI",
+          "display_name": "니카라과",
+          "sort_order": 164
+        },
+        {
+          "code": "NL",
+          "label": "NL",
+          "display_name": "네덜란드",
+          "sort_order": 165
+        },
+        {
+          "code": "NO",
+          "label": "NO",
+          "display_name": "노르웨이",
+          "sort_order": 166
+        },
+        {
+          "code": "NP",
+          "label": "NP",
+          "display_name": "네팔",
+          "sort_order": 167
+        },
+        {
+          "code": "NR",
+          "label": "NR",
+          "display_name": "나우루",
+          "sort_order": 168
+        },
+        {
+          "code": "NU",
+          "label": "NU",
+          "display_name": "니우에",
+          "sort_order": 169
+        },
+        {
+          "code": "NZ",
+          "label": "NZ",
+          "display_name": "뉴질랜드",
+          "sort_order": 170
+        },
+        {
+          "code": "OM",
+          "label": "OM",
+          "display_name": "오만",
+          "sort_order": 171
+        },
+        {
+          "code": "PA",
+          "label": "PA",
+          "display_name": "파나마",
+          "sort_order": 172
+        },
+        {
+          "code": "PE",
+          "label": "PE",
+          "display_name": "페루",
+          "sort_order": 173
+        },
+        {
+          "code": "PF",
+          "label": "PF",
+          "display_name": "프랑스령 폴리네시아",
+          "sort_order": 174
+        },
+        {
+          "code": "PG",
+          "label": "PG",
+          "display_name": "파푸아뉴기니",
+          "sort_order": 175
+        },
+        {
+          "code": "PH",
+          "label": "PH",
+          "display_name": "필리핀",
+          "sort_order": 176
+        },
+        {
+          "code": "PK",
+          "label": "PK",
+          "display_name": "파키스탄",
+          "sort_order": 177
+        },
+        {
+          "code": "PL",
+          "label": "PL",
+          "display_name": "폴란드",
+          "sort_order": 178
+        },
+        {
+          "code": "PM",
+          "label": "PM",
+          "display_name": "생피에르 미클롱",
+          "sort_order": 179
+        },
+        {
+          "code": "PN",
+          "label": "PN",
+          "display_name": "핏케언 제도",
+          "sort_order": 180
+        },
+        {
+          "code": "PR",
+          "label": "PR",
+          "display_name": "푸에르토리코",
+          "sort_order": 181
+        },
+        {
+          "code": "PS",
+          "label": "PS",
+          "display_name": "팔레스타인 지구",
+          "sort_order": 182
+        },
+        {
+          "code": "PT",
+          "label": "PT",
+          "display_name": "포르투갈",
+          "sort_order": 183
+        },
+        {
+          "code": "PW",
+          "label": "PW",
+          "display_name": "팔라우",
+          "sort_order": 184
+        },
+        {
+          "code": "PY",
+          "label": "PY",
+          "display_name": "파라과이",
+          "sort_order": 185
+        },
+        {
+          "code": "QA",
+          "label": "QA",
+          "display_name": "카타르",
+          "sort_order": 186
+        },
+        {
+          "code": "RE",
+          "label": "RE",
+          "display_name": "레위니옹",
+          "sort_order": 187
+        },
+        {
+          "code": "RO",
+          "label": "RO",
+          "display_name": "루마니아",
+          "sort_order": 188
+        },
+        {
+          "code": "RS",
+          "label": "RS",
+          "display_name": "세르비아",
+          "sort_order": 189
+        },
+        {
+          "code": "RU",
+          "label": "RU",
+          "display_name": "러시아",
+          "sort_order": 190
+        },
+        {
+          "code": "RW",
+          "label": "RW",
+          "display_name": "르완다",
+          "sort_order": 191
+        },
+        {
+          "code": "SA",
+          "label": "SA",
+          "display_name": "사우디아라비아",
+          "sort_order": 192
+        },
+        {
+          "code": "SB",
+          "label": "SB",
+          "display_name": "솔로몬 제도",
+          "sort_order": 193
+        },
+        {
+          "code": "SC",
+          "label": "SC",
+          "display_name": "세이셸",
+          "sort_order": 194
+        },
+        {
+          "code": "SD",
+          "label": "SD",
+          "display_name": "수단",
+          "sort_order": 195
+        },
+        {
+          "code": "SE",
+          "label": "SE",
+          "display_name": "스웨덴",
+          "sort_order": 196
+        },
+        {
+          "code": "SG",
+          "label": "SG",
+          "display_name": "싱가포르",
+          "sort_order": 197
+        },
+        {
+          "code": "SH",
+          "label": "SH",
+          "display_name": "세인트헬레나",
+          "sort_order": 198
+        },
+        {
+          "code": "SI",
+          "label": "SI",
+          "display_name": "슬로베니아",
+          "sort_order": 199
+        },
+        {
+          "code": "SJ",
+          "label": "SJ",
+          "display_name": "스발바르제도-얀마웬섬",
+          "sort_order": 200
+        },
+        {
+          "code": "SK",
+          "label": "SK",
+          "display_name": "슬로바키아",
+          "sort_order": 201
+        },
+        {
+          "code": "SL",
+          "label": "SL",
+          "display_name": "시에라리온",
+          "sort_order": 202
+        },
+        {
+          "code": "SM",
+          "label": "SM",
+          "display_name": "산마리노",
+          "sort_order": 203
+        },
+        {
+          "code": "SN",
+          "label": "SN",
+          "display_name": "세네갈",
+          "sort_order": 204
+        },
+        {
+          "code": "SO",
+          "label": "SO",
+          "display_name": "소말리아",
+          "sort_order": 205
+        },
+        {
+          "code": "SR",
+          "label": "SR",
+          "display_name": "수리남",
+          "sort_order": 206
+        },
+        {
+          "code": "SS",
+          "label": "SS",
+          "display_name": "남수단",
+          "sort_order": 207
+        },
+        {
+          "code": "ST",
+          "label": "ST",
+          "display_name": "상투메 프린시페",
+          "sort_order": 208
+        },
+        {
+          "code": "SV",
+          "label": "SV",
+          "display_name": "엘살바도르",
+          "sort_order": 209
+        },
+        {
+          "code": "SX",
+          "label": "SX",
+          "display_name": "신트마르턴",
+          "sort_order": 210
+        },
+        {
+          "code": "SY",
+          "label": "SY",
+          "display_name": "시리아",
+          "sort_order": 211
+        },
+        {
+          "code": "SZ",
+          "label": "SZ",
+          "display_name": "에스와티니",
+          "sort_order": 212
+        },
+        {
+          "code": "TC",
+          "label": "TC",
+          "display_name": "터크스 케이커스 제도",
+          "sort_order": 213
+        },
+        {
+          "code": "TD",
+          "label": "TD",
+          "display_name": "차드",
+          "sort_order": 214
+        },
+        {
+          "code": "TF",
+          "label": "TF",
+          "display_name": "프랑스령 남방 지역",
+          "sort_order": 215
+        },
+        {
+          "code": "TG",
+          "label": "TG",
+          "display_name": "토고",
+          "sort_order": 216
+        },
+        {
+          "code": "TH",
+          "label": "TH",
+          "display_name": "태국",
+          "sort_order": 217
+        },
+        {
+          "code": "TJ",
+          "label": "TJ",
+          "display_name": "타지키스탄",
+          "sort_order": 218
+        },
+        {
+          "code": "TK",
+          "label": "TK",
+          "display_name": "토켈라우",
+          "sort_order": 219
+        },
+        {
+          "code": "TL",
+          "label": "TL",
+          "display_name": "동티모르",
+          "sort_order": 220
+        },
+        {
+          "code": "TM",
+          "label": "TM",
+          "display_name": "투르크메니스탄",
+          "sort_order": 221
+        },
+        {
+          "code": "TN",
+          "label": "TN",
+          "display_name": "튀니지",
+          "sort_order": 222
+        },
+        {
+          "code": "TO",
+          "label": "TO",
+          "display_name": "통가",
+          "sort_order": 223
+        },
+        {
+          "code": "TR",
+          "label": "TR",
+          "display_name": "튀르키예",
+          "sort_order": 224
+        },
+        {
+          "code": "TT",
+          "label": "TT",
+          "display_name": "트리니다드 토바고",
+          "sort_order": 225
+        },
+        {
+          "code": "TV",
+          "label": "TV",
+          "display_name": "투발루",
+          "sort_order": 226
+        },
+        {
+          "code": "TW",
+          "label": "TW",
+          "display_name": "대만",
+          "sort_order": 227
+        },
+        {
+          "code": "TZ",
+          "label": "TZ",
+          "display_name": "탄자니아",
+          "sort_order": 228
+        },
+        {
+          "code": "UA",
+          "label": "UA",
+          "display_name": "우크라이나",
+          "sort_order": 229
+        },
+        {
+          "code": "UG",
+          "label": "UG",
+          "display_name": "우간다",
+          "sort_order": 230
+        },
+        {
+          "code": "UM",
+          "label": "UM",
+          "display_name": "미국령 해외 제도",
+          "sort_order": 231
+        },
+        {
+          "code": "US",
+          "label": "US",
+          "display_name": "미국",
+          "sort_order": 232
+        },
+        {
+          "code": "UY",
+          "label": "UY",
+          "display_name": "우루과이",
+          "sort_order": 233
+        },
+        {
+          "code": "UZ",
+          "label": "UZ",
+          "display_name": "우즈베키스탄",
+          "sort_order": 234
+        },
+        {
+          "code": "VA",
+          "label": "VA",
+          "display_name": "바티칸 시국",
+          "sort_order": 235
+        },
+        {
+          "code": "VC",
+          "label": "VC",
+          "display_name": "세인트빈센트그레나딘",
+          "sort_order": 236
+        },
+        {
+          "code": "VE",
+          "label": "VE",
+          "display_name": "베네수엘라",
+          "sort_order": 237
+        },
+        {
+          "code": "VG",
+          "label": "VG",
+          "display_name": "영국령 버진아일랜드",
+          "sort_order": 238
+        },
+        {
+          "code": "VI",
+          "label": "VI",
+          "display_name": "미국령 버진아일랜드",
+          "sort_order": 239
+        },
+        {
+          "code": "VN",
+          "label": "VN",
+          "display_name": "베트남",
+          "sort_order": 240
+        },
+        {
+          "code": "VU",
+          "label": "VU",
+          "display_name": "바누아투",
+          "sort_order": 241
+        },
+        {
+          "code": "WF",
+          "label": "WF",
+          "display_name": "왈리스-푸투나 제도",
+          "sort_order": 242
+        },
+        {
+          "code": "WS",
+          "label": "WS",
+          "display_name": "사모아",
+          "sort_order": 243
+        },
+        {
+          "code": "YE",
+          "label": "YE",
+          "display_name": "예멘",
+          "sort_order": 244
+        },
+        {
+          "code": "YT",
+          "label": "YT",
+          "display_name": "마요트",
+          "sort_order": 245
+        },
+        {
+          "code": "ZA",
+          "label": "ZA",
+          "display_name": "남아프리카",
+          "sort_order": 246
+        },
+        {
+          "code": "ZM",
+          "label": "ZM",
+          "display_name": "잠비아",
+          "sort_order": 247
+        },
+        {
+          "code": "ZW",
+          "label": "ZW",
+          "display_name": "짐바브웨",
+          "sort_order": 248
         }
       ]
     }

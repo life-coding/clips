@@ -65,6 +65,11 @@ public final class Dicts {
                     Map.entry("ALLOW", "detect"),
                     Map.entry("BLOCK", "deny")
             ))),
+            Map.entry("dpx_attack_zone_type", new Dict("dpx_attack_zone_type", "attack_ip_version", false, Map.ofEntries(
+                    Map.entry("0", "all"),
+                    Map.entry("1", "ipv4"),
+                    Map.entry("2", "ipv6")
+            ))),
             Map.entry("dpx_direction", new Dict("dpx_direction", "direction", false, Map.ofEntries(
                     Map.entry("0", "unknown"),
                     Map.entry("1", "inbound"),

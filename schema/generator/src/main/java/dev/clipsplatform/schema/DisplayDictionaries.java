@@ -30,6 +30,9 @@ public final class DisplayDictionaries {
     /** spec DictionaryEntry.label·display_name의 길이 상한. */
     private static final int MAX_LABEL_LENGTH = 256;
 
+    /** 표시 전용 사전(label_map)의 원천 디렉터리. {@code dictionaries/} 아래다. */
+    private static final String LABELS_DIR = "labels";
+
     private final int version;
     private final List<ObjectNode> dictionaries;
 
@@ -93,6 +96,21 @@ public final class DisplayDictionaries {
                     entries = codeMapEntries(Content.requireNode(root, entriesKey, itemWhere + " / " + entriesKey),
                             itemWhere + " / " + source + " " + entriesKey);
                 }
+                case "label_map" -> {
+                    // 표시 전용 원천은 dictionaries/labels/에 둔다. 수집 쪽(생성기 Dictionaries, ingest mapcompile)은
+                    // dictionaries/ 바로 아래 파일만 변환표로 읽으므로 하위 디렉터리는 수집 규칙에 섞이지 않는다.
+                    JsonNode root = Content.read(dictionariesDir.resolve(LABELS_DIR).resolve(source));
+                    JsonNode version = Content.requireNode(root, "version", itemWhere);
+                    if (!version.canConvertToInt() || version.asInt() < 0) {
+                        throw new IllegalStateException(itemWhere + ": 원천 version은 0 이상의 정수다: " + version);
+                    }
+                    dictionary.put("version", version.asInt());
+                    dictionary.put("key_type", "string");
+                    String entriesKey = Content.requireText(item, "entries", itemWhere);
+                    String entriesWhere = itemWhere + " / " + source + " " + entriesKey;
+                    entries = labelMapEntries(Content.requireNode(root, entriesKey, entriesWhere), entriesWhere);
+                    checkCoverage(registry, Content.textOrEmpty(item, "values_of"), entries, entriesWhere);
+                }
                 case "ocsf" -> {
                     if (!"ocsf".equals(source)) {
                         throw new IllegalStateException(itemWhere + ": shape ocsf의 source는 'ocsf'다");
@@ -103,7 +121,7 @@ public final class DisplayDictionaries {
                     entries = ocsfEntries(registry.ocsf(), Content.requireText(item, "entries", itemWhere), itemWhere);
                 }
                 default -> throw new IllegalStateException(itemWhere + ": 모르는 shape '" + shape
-                        + "' — device_types | modules | code_map | ocsf");
+                        + "' — device_types | modules | code_map | label_map | ocsf");
             }
             String description = Content.textOrEmpty(item, "description");
             if (description.isEmpty()) {
@@ -245,6 +263,66 @@ public final class DisplayDictionaries {
         return entries;
     }
 
+    /**
+     * {@code "저장값": "표시 이름"} 객체 (작업 A18). 저장값이 라벨 문자열인 필드(action·category)와 국가 코드처럼
+     * 코드가 문자열인 사전을 운영자 말로 보이려고 쓴다. {@code code}·{@code label}은 저장값, {@code display_name}은
+     * 표시 이름이다. 원천의 선언 순서를 화면 순서로 지키려고 {@code sort_order}를 단다(문자열 코드 정렬은 뜻이 없다).
+     */
+    static ArrayNode labelMapEntries(JsonNode map, String where) {
+        if (!map.isObject()) {
+            throw new IllegalStateException(where + ": '저장값 → 표시 이름' 객체가 아니다");
+        }
+        ArrayNode entries = Content.newObject().arrayNode();
+        int order = 0;
+        for (Map.Entry<String, JsonNode> e : map.properties()) {
+            if (Content.isComment(e.getKey())) {
+                continue;
+            }
+            if (e.getKey().isEmpty() || !e.getValue().isTextual() || e.getValue().asText().isBlank()) {
+                throw new IllegalStateException(where + ": 저장값 '" + e.getKey() + "'의 표시 이름이 빈 문자열이 아니어야 한다");
+            }
+            ObjectNode entry = entries.addObject();
+            entry.put("code", e.getKey());
+            entry.put("label", e.getKey());
+            entry.put("display_name", e.getValue().asText());
+            entry.put("sort_order", order++);
+        }
+        if (entries.isEmpty()) {
+            throw new IllegalStateException(where + ": 항목이 없다");
+        }
+        return entries;
+    }
+
+    /**
+     * {@code values_of}가 있으면 사전의 저장값 집합이 그 필드가 가질 수 있는 값 집합과 같아야 한다 — 라벨이 빠진 값이
+     * 화면에 원문으로 섞이거나, 없는 값에 라벨이 남는 일을 생성 때 막는다. {@code category}는 카테고리 이름 전부,
+     * 그 밖은 공통·카테고리 필드의 {@code enum}이다.
+     */
+    static void checkCoverage(Registry registry, String valuesOf, ArrayNode entries, String where) {
+        if (valuesOf.isEmpty()) {
+            return;
+        }
+        Set<String> expected = new java.util.TreeSet<>();
+        if ("category".equals(valuesOf)) {
+            registry.model().categories().forEach(c -> expected.add(c.name()));
+        } else {
+            ModelField field = registry.commonField(valuesOf)
+                    .or(() -> registry.model().categories().stream().flatMap(c -> c.fields().stream())
+                            .filter(f -> f.name().equals(valuesOf)).findFirst())
+                    .orElseThrow(() -> new IllegalStateException(where + ": values_of '" + valuesOf + "'는 공통·카테고리 필드가 아니다"));
+            if (field.enumValues().isEmpty()) {
+                throw new IllegalStateException(where + ": values_of '" + valuesOf + "'는 값 목록(enum)이 있는 필드여야 한다");
+            }
+            expected.addAll(field.enumValues());
+        }
+        Set<String> actual = new java.util.TreeSet<>();
+        entries.forEach(e -> actual.add(e.get("code").asText()));
+        if (!expected.equals(actual)) {
+            throw new IllegalStateException(where + ": 저장값이 '" + valuesOf + "'의 값 집합과 다르다. 기대 " + expected
+                    + ", 실제 " + actual);
+        }
+    }
+
     private static void putTextOrNull(ObjectNode node, String field, String value) {
         if (value.isEmpty()) {
             node.putNull(field);
@@ -264,9 +342,10 @@ public final class DisplayDictionaries {
 
     /** spec이 요구하는 항목 규칙: code 유일, label 1~256자, display_name 256자 이하. */
     private static void checkEntries(ArrayNode entries, String where) {
-        Set<Long> codes = new LinkedHashSet<>();
+        Set<String> codes = new LinkedHashSet<>();
         for (JsonNode entry : entries) {
-            long code = entry.get("code").asLong();
+            // 문자열 코드(label_map)와 정수 코드를 같은 규칙으로 본다 — 한 사전 안에서 key_type은 하나다.
+            String code = entry.get("code").asText();
             if (!codes.add(code)) {
                 throw new IllegalStateException(where + ": 코드 " + code + "가 겹친다");
             }

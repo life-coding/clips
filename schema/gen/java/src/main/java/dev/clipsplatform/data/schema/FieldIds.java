@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class FieldIds {
 
     /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
-    public static final int SCHEMA_VERSION = 7;
+    public static final int SCHEMA_VERSION = 8;
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
@@ -79,6 +79,8 @@ public final class FieldIds {
     public static final int STATUS_ID = 27; // int32
     public static final int ACTION_ID = 28; // int32
     public static final int DISPOSITION_ID = 29; // int32
+    public static final int SRC_MAC = 30; // string
+    public static final int DST_MAC = 31; // string
 
     // 카테고리 필드 (2계층): traffic
     public static final int TRAFFIC_POLICY = 1000; // string
@@ -99,6 +101,9 @@ public final class FieldIds {
     public static final int TRAFFIC_RX_BYTES = 1015; // int64
     public static final int TRAFFIC_TX_PKTS = 1016; // int64
     public static final int TRAFFIC_RX_PKTS = 1017; // int64
+    public static final int TRAFFIC_SRC_HOSTNAME = 1018; // string
+    public static final int TRAFFIC_DST_HOSTNAME = 1019; // string
+    public static final int TRAFFIC_TCP_FLAG_HISTORY = 1020; // string
 
     // 카테고리 필드 (2계층): threat
     public static final int THREAT_SIGNATURE = 2000; // string
@@ -112,6 +117,19 @@ public final class FieldIds {
     public static final int THREAT_THREAT_ZONE = 2008; // string
     public static final int THREAT_THREAT_ATTACK_ID = 2009; // string
     public static final int THREAT_THREAT_RATE = 2010; // int64
+    public static final int THREAT_CVE_UID = 2011; // string
+    public static final int THREAT_FINDING_KILL_CHAIN_PHASE = 2012; // string
+    public static final int THREAT_THREAT_TRY_COUNT = 2013; // int64
+    public static final int THREAT_THREAT_VULN_ID = 2014; // string
+    public static final int THREAT_SRC_OS_NAME = 2015; // string
+    public static final int THREAT_DST_OS_NAME = 2016; // string
+    public static final int THREAT_SRC_BROWSER = 2017; // string
+    public static final int THREAT_DST_BROWSER = 2018; // string
+    public static final int THREAT_SRC_USER_FULL_NAME = 2019; // string
+    public static final int THREAT_SRC_USER_OU_NAME = 2020; // string
+    public static final int THREAT_DST_USER_UID = 2021; // string
+    public static final int THREAT_DST_USER_FULL_NAME = 2022; // string
+    public static final int THREAT_DST_USER_OU_NAME = 2023; // string
 
     // 카테고리 필드 (2계층): ddos
     public static final int DDOS_ATTACK_ID = 3000; // string
@@ -120,6 +138,8 @@ public final class FieldIds {
     public static final int DDOS_RATE = 3003; // int64
     public static final int DDOS_THRESHOLD_PKTS = 3004; // int64
     public static final int DDOS_THRESHOLD_BYTES = 3005; // int64
+    public static final int DDOS_ATTACK_DURATION_MS = 3006; // int64
+    public static final int DDOS_ATTACK_IP_VERSION = 3007; // string
 
     // 카테고리 필드 (2계층): auth_vpn
     public static final int AUTH_VPN_USER_NAME = 4000; // string
@@ -159,6 +179,7 @@ public final class FieldIds {
     public static final int METRICS_MEMORY_USAGE_MAX = 7011; // double
     public static final int METRICS_DISK_USAGE_MAX = 7012; // double
     public static final int METRICS_STAT_IP_VERSION = 7013; // string
+    public static final int METRICS_LINK_SPEED_MBPS = 7014; // int64
 
     /**
      * 필드 하나의 뜻.
@@ -217,6 +238,8 @@ public final class FieldIds {
             new FieldMeta(27, "status_id", FieldType.INT32, "n/a", "common", "", "status_id", false, ""),
             new FieldMeta(28, "action_id", FieldType.INT32, "n/a", "common", "", "action_id", false, ""),
             new FieldMeta(29, "disposition_id", FieldType.INT32, "n/a", "common", "", "disposition_id", false, ""),
+            new FieldMeta(30, "src_mac", FieldType.STRING, "ci", "common", "", "src_endpoint.mac", false, ""),
+            new FieldMeta(31, "dst_mac", FieldType.STRING, "ci", "common", "", "dst_endpoint.mac", false, ""),
             new FieldMeta(1000, "policy", FieldType.STRING, "ci", "category", "traffic", "firewall_rule.uid", false, ""),
             new FieldMeta(1001, "src_zone", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.zone", false, ""),
             new FieldMeta(1002, "dst_zone", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.zone", false, ""),
@@ -235,6 +258,9 @@ public final class FieldIds {
             new FieldMeta(1015, "rx_bytes", FieldType.INT64, "n/a", "category", "traffic", "traffic.bytes_in", false, ""),
             new FieldMeta(1016, "tx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_out", false, ""),
             new FieldMeta(1017, "rx_pkts", FieldType.INT64, "n/a", "category", "traffic", "traffic.packets_in", false, ""),
+            new FieldMeta(1018, "src_hostname", FieldType.STRING, "ci", "category", "traffic", "src_endpoint.hostname", false, ""),
+            new FieldMeta(1019, "dst_hostname", FieldType.STRING, "ci", "category", "traffic", "dst_endpoint.hostname", false, ""),
+            new FieldMeta(1020, "tcp_flag_history", FieldType.STRING, "ci", "category", "traffic", "connection_info.flag_history", false, ""),
             new FieldMeta(2000, "signature", FieldType.STRING, "ci", "category", "threat", "finding_info.title", false, ""),
             new FieldMeta(2001, "signature_id", FieldType.INT64, "n/a", "category", "threat", "finding_info.uid", false, ""),
             new FieldMeta(2002, "threat_category", FieldType.STRING, "ci", "category", "threat", "finding_info.types", false, ""),
@@ -246,12 +272,27 @@ public final class FieldIds {
             new FieldMeta(2008, "threat_zone", FieldType.STRING, "ci", "category", "threat", "unmapped.zone_name", false, ""),
             new FieldMeta(2009, "threat_attack_id", FieldType.STRING, "cs", "category", "threat", "unmapped.attack_id", false, ""),
             new FieldMeta(2010, "threat_rate", FieldType.INT64, "n/a", "category", "threat", "unmapped.attack_rate", false, ""),
+            new FieldMeta(2011, "cve_uid", FieldType.STRING, "cs", "category", "threat", "vulnerabilities.cve.uid", false, ""),
+            new FieldMeta(2012, "finding_kill_chain_phase", FieldType.STRING, "ci", "category", "threat", "finding_info.kill_chain.phase", false, ""),
+            new FieldMeta(2013, "threat_try_count", FieldType.INT64, "n/a", "category", "threat", "count", false, ""),
+            new FieldMeta(2014, "threat_vuln_id", FieldType.STRING, "cs", "category", "threat", "unmapped.vulnerability_id", false, ""),
+            new FieldMeta(2015, "src_os_name", FieldType.STRING, "ci", "category", "threat", "evidences.src_endpoint.os.name", false, ""),
+            new FieldMeta(2016, "dst_os_name", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.os.name", false, ""),
+            new FieldMeta(2017, "src_browser", FieldType.STRING, "ci", "category", "threat", "unmapped.src_browser", false, ""),
+            new FieldMeta(2018, "dst_browser", FieldType.STRING, "ci", "category", "threat", "unmapped.dst_browser", false, ""),
+            new FieldMeta(2019, "src_user_full_name", FieldType.STRING, "ci", "category", "threat", "evidences.src_endpoint.owner.full_name", false, ""),
+            new FieldMeta(2020, "src_user_ou_name", FieldType.STRING, "ci", "category", "threat", "evidences.src_endpoint.owner.org.ou_name", false, ""),
+            new FieldMeta(2021, "dst_user_uid", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.uid", false, ""),
+            new FieldMeta(2022, "dst_user_full_name", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.full_name", false, ""),
+            new FieldMeta(2023, "dst_user_ou_name", FieldType.STRING, "ci", "category", "threat", "evidences.dst_endpoint.owner.org.ou_name", false, ""),
             new FieldMeta(3000, "attack_id", FieldType.STRING, "cs", "category", "ddos", "finding_info.uid", false, ""),
             new FieldMeta(3001, "attack_phase", FieldType.STRING, "ci", "category", "ddos", "unmapped.attack_phase", false, ""),
             new FieldMeta(3002, "zone", FieldType.STRING, "ci", "category", "ddos", "unmapped.zone_name", false, ""),
             new FieldMeta(3003, "rate", FieldType.INT64, "n/a", "category", "ddos", "unmapped.attack_rate", false, ""),
             new FieldMeta(3004, "threshold_pkts", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_packets", false, ""),
             new FieldMeta(3005, "threshold_bytes", FieldType.INT64, "n/a", "category", "ddos", "unmapped.threshold_bytes", false, ""),
+            new FieldMeta(3006, "attack_duration_ms", FieldType.INT64, "n/a", "category", "ddos", "duration", false, ""),
+            new FieldMeta(3007, "attack_ip_version", FieldType.STRING, "ci", "category", "ddos", "unmapped.attack_ip_version", false, ""),
             new FieldMeta(4000, "user_name", FieldType.STRING, "ci", "category", "auth_vpn", "user.name", false, ""),
             new FieldMeta(4001, "user_uid", FieldType.STRING, "cs", "category", "auth_vpn", "user.uid", false, ""),
             new FieldMeta(4002, "auth_protocol", FieldType.STRING, "ci", "category", "auth_vpn", "auth_protocol", false, ""),
@@ -282,7 +323,8 @@ public final class FieldIds {
             new FieldMeta(7010, "cpu_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.cpu_usage_max", false, ""),
             new FieldMeta(7011, "memory_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.memory_usage_max", false, ""),
             new FieldMeta(7012, "disk_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.disk_usage_max", false, ""),
-            new FieldMeta(7013, "stat_ip_version", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_ip_version", false, ""));
+            new FieldMeta(7013, "stat_ip_version", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_ip_version", false, ""),
+            new FieldMeta(7014, "link_speed_mbps", FieldType.INT64, "n/a", "category", "metrics", "unmapped.link_speed_mbps", false, ""));
 
     /** 이름·별칭 → field_id. */
     private static final Map<String, Integer> BY_NAME = Map.ofEntries(
@@ -315,6 +357,8 @@ public final class FieldIds {
             Map.entry("status_id", 27),
             Map.entry("action_id", 28),
             Map.entry("disposition_id", 29),
+            Map.entry("src_mac", 30),
+            Map.entry("dst_mac", 31),
             Map.entry("policy", 1000),
             Map.entry("src_zone", 1001),
             Map.entry("dst_zone", 1002),
@@ -333,6 +377,9 @@ public final class FieldIds {
             Map.entry("rx_bytes", 1015),
             Map.entry("tx_pkts", 1016),
             Map.entry("rx_pkts", 1017),
+            Map.entry("src_hostname", 1018),
+            Map.entry("dst_hostname", 1019),
+            Map.entry("tcp_flag_history", 1020),
             Map.entry("signature", 2000),
             Map.entry("signature_id", 2001),
             Map.entry("threat_category", 2002),
@@ -344,12 +391,27 @@ public final class FieldIds {
             Map.entry("threat_zone", 2008),
             Map.entry("threat_attack_id", 2009),
             Map.entry("threat_rate", 2010),
+            Map.entry("cve_uid", 2011),
+            Map.entry("finding_kill_chain_phase", 2012),
+            Map.entry("threat_try_count", 2013),
+            Map.entry("threat_vuln_id", 2014),
+            Map.entry("src_os_name", 2015),
+            Map.entry("dst_os_name", 2016),
+            Map.entry("src_browser", 2017),
+            Map.entry("dst_browser", 2018),
+            Map.entry("src_user_full_name", 2019),
+            Map.entry("src_user_ou_name", 2020),
+            Map.entry("dst_user_uid", 2021),
+            Map.entry("dst_user_full_name", 2022),
+            Map.entry("dst_user_ou_name", 2023),
             Map.entry("attack_id", 3000),
             Map.entry("attack_phase", 3001),
             Map.entry("zone", 3002),
             Map.entry("rate", 3003),
             Map.entry("threshold_pkts", 3004),
             Map.entry("threshold_bytes", 3005),
+            Map.entry("attack_duration_ms", 3006),
+            Map.entry("attack_ip_version", 3007),
             Map.entry("user_name", 4000),
             Map.entry("user_uid", 4001),
             Map.entry("auth_protocol", 4002),
@@ -381,6 +443,7 @@ public final class FieldIds {
             Map.entry("memory_usage_max", 7011),
             Map.entry("disk_usage_max", 7012),
             Map.entry("stat_ip_version", 7013),
+            Map.entry("link_speed_mbps", 7014),
             Map.entry("source_ip_address", 11),
             Map.entry("sip", 11),
             Map.entry("source_port", 12),
@@ -466,6 +529,8 @@ public final class FieldIds {
             Map.entry("traffic.bytes", 20),
             Map.entry("traffic.packets", 21),
             Map.entry("connection_info.session.uid", 22),
+            Map.entry("src_endpoint.mac", 30),
+            Map.entry("dst_endpoint.mac", 31),
             Map.entry("firewall_rule.uid", 1000),
             Map.entry("src_endpoint.zone", 1001),
             Map.entry("dst_endpoint.zone", 1002),
@@ -477,6 +542,9 @@ public final class FieldIds {
             Map.entry("traffic.bytes_in", 1015),
             Map.entry("traffic.packets_out", 1016),
             Map.entry("traffic.packets_in", 1017),
+            Map.entry("src_endpoint.hostname", 1018),
+            Map.entry("dst_endpoint.hostname", 1019),
+            Map.entry("connection_info.flag_history", 1020),
             Map.entry("finding_info.title", 2000),
             Map.entry("user.name", 4000),
             Map.entry("user.uid", 4001),
