@@ -52,8 +52,9 @@ class ContentPackBundleTest {
             menus.put(e.getKey(), menu == null ? "-" : menu.get("section").asText() + "#" + menu.get("order").asInt());
         });
         // security-content.md §4.7·README §4.6: Monitor 순서 Devices(10) · Firewall · IPS · DDoS · System(90),
-        // Analysis는 대상 조사·DDoS 공격 이력 두 개만(SC-D7).
+        // Analysis는 대상 조사·DDoS 공격 이력 두 개만(SC-D7). 공격 상세(A-DD1, A14)는 드릴다운 전용이라 메뉴가 없다.
         assertEquals(Map.of(
+                "analysis.attack_detail", "-",
                 "analysis.ddos_history", "analysis#20",
                 "analysis.target", "analysis#10",
                 "dashboard.overview", "dashboard#10",
@@ -70,6 +71,31 @@ class ContentPackBundleTest {
         for (String ref : List.of("D1", "D2", "D3", "D4", "D5", "D7", "D8", "M-FW1", "M-FW3", "M-FW6",
                 "M-IPS1", "M-IPS3", "M-IPS6", "M-DD1", "M-DD2", "M-DD3", "M-DD4", "M-DD5", "M-DD6", "A-T1", "A-DD3")) {
             assertTrue(refs.contains(ref), "위젯이 없다: " + ref + " — 있는 번호: " + refs);
+        }
+    }
+
+    @Test
+    @DisplayName("A14: 진행 중 판정은 공격 행 attack_state, row_filter는 남지 않는다, 공격 위젯은 공격 상세로 간다")
+    void attackWidgetsUseAttacksSource() {
+        JsonNode widgets = real().toJson(0).get("widgets");
+        for (String id : List.of("ddos.attack_timeline", "ddos.attack_table", "ddos.attack_history",
+                "dashboard.ddos_open_count", "dashboard.ddos_open_band", "ddos.attack_summary")) {
+            assertEquals("attacks", widgets.get(id).path("source").path("from").asText(), id);
+        }
+        widgets.forEach(w -> assertTrue(w.path("viz").path("row_filter").isMissingNode(),
+                w.path("id").asText() + ": row_filter phases = 1은 원천 조건 attack_state = open으로 옮겼다(S8)"));
+        assertEquals("attack_state", widgets.get("ddos.attack_timeline").path("viz").path("open_when").path("column").asText());
+        for (String id : List.of("ddos.attack_timeline", "ddos.attack_table", "ddos.attack_history", "dashboard.ddos_open_band")) {
+            assertEquals("analysis.attack_detail", widgets.get(id).path("drilldown").path("target").path("board").asText(), id);
+        }
+    }
+
+    @Test
+    @DisplayName("A14: M-DD5·DD6은 모듈 하나(bridgePort)의 카운터만 — 두 모듈의 합계 행을 더하지 않는다")
+    void counterWidgetsNarrowToOneModule() {
+        JsonNode widgets = real().toJson(0).get("widgets");
+        for (String id : List.of("ddos.traffic_inout", "ddos.zone_traffic")) {
+            assertEquals("bridgePort", widgets.get(id).path("scope").path("module").asText(), id);
         }
     }
 

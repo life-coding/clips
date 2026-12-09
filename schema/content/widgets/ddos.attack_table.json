@@ -1,57 +1,44 @@
 {
   "version": "v0",
-  "$comment": "M-DD2. '진행 중'(시작만 있고 끝이 없는 공격)만 남기는 집계 뒤 조건이 IR에 없어(CT-Q1) lead 잠정 (b)대로 화면이 받은 행을 거른다: row_filter phases = 1(README §4.9). limit에 잘리지 않게 phases 오름차순(진행 중 후보 먼저)으로 받고 limit 1000. 시작 시각·최고 속도는 IR min·max(S7). F11 공격 단위 행 테이블 뒤 attack_state 조건(원천 filter)으로 옮기고 row_filter를 지운다. A-DD1 화면이 없어 검색으로 간다(A13b.md).",
+  "$comment": "M-DD2 (A14). 공격 단위 행 검색 — IR 예제 q18 모양. 진행 중을 원천 조건 attack_state = open으로 거르므로 A13b의 화면 거르기(row_filter phases = 1)와 limit 1000이 필요 없다(잘린 행 문제도 없다). 지속 시간은 화면이 attack_last_seen − attack_started_at으로 뺀다. 응답 없는 진행 중 공격은 attack_last_seen의 나이로 보인다(판정은 엔진에 없다, S8 J 몫).",
   "id": "ddos.attack_table",
   "spec_ref": "M-DD2",
   "title": "진행 중 공격",
   "question": "지금 어느 존에 어떤 공격이 걸려 있나?",
-  "scope": {
-    "category": "ddos"
-  },
   "source": {
-    "kind": "stats",
-    "aggregation": {
-      "kind": "group_by",
-      "fields": [
-        "zone",
-        "attack_id"
-      ],
-      "metrics": [
-        {
-          "op": "distinct_count",
-          "field": "attack_phase",
-          "alias": "phases"
-        },
-        {
-          "op": "min",
-          "field": "event_time",
-          "alias": "started_at"
-        },
-        {
-          "op": "max",
-          "field": "rate",
-          "alias": "peak_rate"
-        },
-        {
-          "op": "count"
+    "kind": "search",
+    "from": "attacks",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
         }
-      ],
-      "sort": [
-        {
-          "key": "phases",
-          "order": "asc"
-        },
-        {
-          "key": "started_at",
-          "order": "desc"
-        }
-      ],
-      "limit": 1000
-    }
+      }
+    ],
+    "sort": [
+      {
+        "field": "attack_started_at",
+        "order": "desc"
+      }
+    ],
+    "limit": 100,
+    "fields": [
+      "zone",
+      "attack_id",
+      "device_id",
+      "attack_started_at",
+      "attack_last_seen",
+      "attack_peak_rate",
+      "attack_phases",
+      "attack_events"
+    ]
   },
   "basis": "raw",
   "viz": {
-    "kind": "top_table",
+    "kind": "list",
     "columns": [
       {
         "column": "zone",
@@ -62,35 +49,36 @@
         "label": "공격 ID"
       },
       {
-        "column": "started_at",
+        "column": "attack_started_at",
         "label": "시작",
         "unit": "timestamp"
       },
       {
-        "column": "peak_rate",
+        "column": "attack_last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_peak_rate",
         "label": "최고 속도",
         "unit": "count"
       },
       {
-        "column": "count",
+        "column": "attack_events",
         "label": "로그",
-        "unit": "count",
-        "bar": true
+        "unit": "count"
       }
     ],
-    "row_filter": {
-      "column": "phases",
-      "equals": 1
-    }
+    "highlight_new": true
   },
   "drilldown": {
     "target": {
-      "screen": "search"
+      "board": "analysis.attack_detail"
     },
     "pass": [
       {
         "column": "attack_id",
-        "to": "attack_id"
+        "to": "attack"
       }
     ]
   }

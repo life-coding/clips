@@ -1,18 +1,15 @@
 {
   "version": "v0",
-  "$comment": "D4의 '기간 내 공격 수'만 답한다. '진행 중 N'은 집계 뒤 조건이 필요해(CT-Q1) Monitor › DDoS의 공격 목록에서 본다. ddos 카테고리는 롤업이 없어 원본을 센다(공격 로그는 작다, SC-N1 원본 표시 허용 — A13 lead 잠정).",
+  "$comment": "D4의 '기간 내 M' (A14). 공격 단위 행(source attacks) 수 = 기간과 겹친 공격 수(q16에서 attack_state 조건을 뺀 것). '진행 중 N'은 같은 타일 자리의 dashboard.ddos_open_count다 — stat 부품이 값 하나라 위젯 둘로 나눴다.",
   "id": "dashboard.ddos_attack_count",
   "spec_ref": "D4",
-  "title": "DDoS 공격",
+  "title": "DDoS 공격(기간 내)",
   "question": "이 기간에 DDoS 공격이 몇 번 있었나?",
-  "scope": {
-    "category": "ddos"
-  },
   "source": {
     "kind": "stats",
+    "from": "attacks",
     "aggregation": {
-      "kind": "distinct_count",
-      "field": "attack_id"
+      "kind": "count"
     },
     "compare": "previous_period"
   },
@@ -20,15 +17,14 @@
   "viz": {
     "kind": "stat",
     "value": {
-      "column": "distinct_attack_id",
-      "label": "공격",
+      "column": "count",
+      "label": "기간 내 공격",
       "unit": "count"
-    },
-    "tone": "warn_when_nonzero"
+    }
   },
   "drilldown": {
     "target": {
-      "board": "monitor.ddos"
+      "board": "analysis.ddos_history"
     }
   }
 }

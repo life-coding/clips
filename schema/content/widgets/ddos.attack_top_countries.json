@@ -1,0 +1,47 @@
+{
+  "version": "v0",
+  "$comment": "A-DD1 상위 출발지 국가 (A14). 탐지 로그(threat)에서 이 공격(threat_attack_id)의 출발지 국가.",
+  "id": "ddos.attack_top_countries",
+  "spec_ref": "A-DD1",
+  "title": "상위 출발지 국가",
+  "question": "이 공격은 어느 나라에서 왔나?",
+  "scope": {
+    "category": "threat",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "top_n",
+      "field": "src_country",
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "탐지",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_country",
+        "to": "src_country"
+      }
+    ]
+  }
+}

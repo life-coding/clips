@@ -8,6 +8,7 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -169,7 +170,7 @@ public final class ContentPack {
      */
     static ContentPack build(JsonNode constants, Map<String, JsonNode> widgets, Map<String, JsonNode> boards,
                              Registry registry, FieldIndex index) {
-        Checker checker = new Checker(registry, index, constants);
+        Checker checker = new Checker(registry, index, constants, IrSources.forSchemaDir(registry.schemaDir()));
         Map<String, JsonNode> widgetById = checker.byId(widgets, "widgets");
         Map<String, JsonNode> boardById = checker.byId(boards, "boards");
         checker.checkConstants();
@@ -179,18 +180,44 @@ public final class ContentPack {
         return new ContentPack(constants, widgetById, boardById);
     }
 
+    /**
+     * 위젯 하나가 쓸 수 있는 필드(V3)와 그 타입.
+     *
+     * @param source           IR 원천 이름({@code records} 또는 spec/ir/sources.json의 원천)
+     * @param fields           이름 → 타입 목록(원래 순서). 검색의 {@code fields}를 생략하면 결과 칸이 이 순서다
+     * @param aggregationKinds 쓸 수 있는 집계 종류. {@code records}면 null(제한 없음 — IR 스키마가 본다)
+     */
+    record Allowed(String source, Map<String, List<String>> fields, Set<String> aggregationKinds) {
+        boolean contains(String name) {
+            return fields.containsKey(name);
+        }
+
+        boolean records() {
+            return IrSources.RECORDS.equals(source);
+        }
+    }
+
     /** 검사 상태. 레지스트리에서 만든 이름 집합을 한 번만 만든다. */
     private static final class Checker {
         private final Registry registry;
         private final FieldIndex index;
         private final JsonNode constants;
+        private final IrSources sources;
         private final Set<String> categories = new LinkedHashSet<>();
+        /** 레코드의 별칭이 아닌 모든 필드. 상수와 "레코드를 검색하는 대상"(공격 행 위젯의 검색 드릴다운)에 쓴다. */
+        private final Allowed anyRecordField;
 
-        Checker(Registry registry, FieldIndex index, JsonNode constants) {
+        Checker(Registry registry, FieldIndex index, JsonNode constants, IrSources sources) {
             this.registry = registry;
             this.index = index;
             this.constants = constants;
+            this.sources = sources;
             registry.model().categories().forEach(c -> categories.add(c.name()));
+            Map<String, List<String>> any = new LinkedHashMap<>();
+            index.entries().values().stream()
+                    .filter(entry -> entry.kind() != FieldIndex.Kind.ALIAS)
+                    .forEach(entry -> any.put(entry.name(), entry.types()));
+            this.anyRecordField = new Allowed(IrSources.RECORDS, any, null);
         }
 
         /** V1: 파일 이름 = {@code <id>.json}, id가 겹치지 않는다. */
@@ -213,13 +240,9 @@ public final class ContentPack {
                 return;
             }
             JsonNode all = Content.requireNode(constants, "constants", DIR + "/constants.json");
-            Set<String> any = new LinkedHashSet<>();
-            index.entries().values().stream()
-                    .filter(entry -> entry.kind() != FieldIndex.Kind.ALIAS)
-                    .forEach(entry -> any.add(entry.name()));
             for (Map.Entry<String, JsonNode> e : all.properties()) {
                 String where = DIR + "/constants.json / " + e.getKey();
-                checkFilterNode(Content.requireNode(e.getValue(), "filter", where), where + " / filter", any);
+                checkFilterNode(Content.requireNode(e.getValue(), "filter", where), where + " / filter", anyRecordField);
             }
         }
 
@@ -227,9 +250,9 @@ public final class ContentPack {
 
         void checkWidget(String id, JsonNode widget, Map<String, JsonNode> boards) {
             String where = DIR + "/widgets/" + id + ".json";
-            Set<String> allowed = allowedFields(widget.get("scope"), where);
             JsonNode source = Content.requireNode(widget, "source", where);
             String kind = Content.requireText(source, "kind", where + " / source");
+            Allowed allowed = allowedFor(widget, where);
             List<String> columns = switch (kind) {
                 case "stats" -> statsColumns(source, where + " / source", allowed);
                 case "search" -> searchColumns(source, where + " / source", allowed);
@@ -246,17 +269,47 @@ public final class ContentPack {
         }
 
         /**
-         * V2·V3: 위젯 범위에서 쓸 수 있는 필드. 공통 필드 + {@code category}의 카테고리 필드 + {@code module}에 남은
+         * V3: 위젯이 쓸 수 있는 필드. 원천({@code source.from}, 없으면 {@code records})에 따라 둘 중 하나다.
+         * {@code attacks} 같은 원천은 spec/ir/sources.json의 닫힌 목록이고, 공격 행에는 카테고리·모듈 칸이 없으므로
+         * {@code scope.category}·{@code module}을 거절한다(spec/content/README.md §4.11) — 적어 두면 server가 행에 없는
+         * 칸으로 조건을 만들어 엔진이 거절한다.
+         */
+        Allowed allowedFor(JsonNode widget, String where) {
+            JsonNode source = widget.path("source");
+            String from = source.path("from").asText(IrSources.RECORDS);
+            if (IrSources.RECORDS.equals(from)) {
+                return allowedFields(widget.get("scope"), where);
+            }
+            IrSources.Source s = sources.require(from, where + " / source / from");
+            JsonNode scope = widget.get("scope");
+            for (String key : List.of("category", "module")) {
+                if (scope != null && !Content.textOrEmpty(scope, key).isEmpty()) {
+                    throw new IllegalStateException(where + " / scope: 원천 '" + from + "'에는 " + key
+                            + "를 두지 않는다 — 행에 카테고리·모듈 칸이 없다(README §4.11, V3)");
+                }
+            }
+            String deviceType = scope == null ? "" : Content.textOrEmpty(scope, "device_type");
+            if (!deviceType.isEmpty() && registry.deviceTypes().byName(deviceType).isEmpty()) {
+                throw new IllegalStateException(where + " / scope: dictionaries/device-type.json에 없는 장비 유형 '"
+                        + deviceType + "'(V2)");
+            }
+            Map<String, List<String>> fields = new LinkedHashMap<>();
+            s.fields().keySet().forEach(name -> fields.put(name, s.types(name)));
+            return new Allowed(from, fields, s.aggregationKinds());
+        }
+
+        /**
+         * V2·V3: 레코드 위젯 범위에서 쓸 수 있는 필드. 공통 필드 + {@code category}의 카테고리 필드 + {@code module}에 남은
          * 장비 칸. 장비 칸을 장비 유형만으로 열지 않는 이유: 같은 이름의 칸이 모듈마다 뜻이 다를 수 있다
          * (security-content.md §4.6 규칙 3).
          */
-        Set<String> allowedFields(JsonNode scope, String where) {
-            Set<String> names = new LinkedHashSet<>();
+        Allowed allowedFields(JsonNode scope, String where) {
+            Map<String, List<String>> names = new LinkedHashMap<>();
             index.entries().values().stream()
                     .filter(e -> e.kind() == FieldIndex.Kind.COMMON)
-                    .forEach(e -> names.add(e.name()));
+                    .forEach(e -> names.put(e.name(), e.types()));
             if (scope == null || scope.isNull()) {
-                return names;
+                return new Allowed(IrSources.RECORDS, names, null);
             }
             String category = Content.textOrEmpty(scope, "category");
             String deviceType = Content.textOrEmpty(scope, "device_type");
@@ -285,14 +338,18 @@ public final class ContentPack {
             index.entries().values().stream()
                     .filter(e -> e.kind() == FieldIndex.Kind.CATEGORY && e.categories().contains(finalCategory)
                             || e.kind() == FieldIndex.Kind.DEVICE && !module.isEmpty() && e.modules().contains(module))
-                    .forEach(e -> names.add(e.name()));
-            return names;
+                    .forEach(e -> names.put(e.name(), e.types()));
+            return new Allowed(IrSources.RECORDS, names, null);
         }
 
         /** V3: 필드 이름 하나. 주입 필드·별칭·범위 밖 이름을 거절한다. 필드 타입 목록을 돌려준다. */
-        List<String> field(String name, String where, Set<String> allowed) {
+        List<String> field(String name, String where, Allowed allowed) {
             if (INJECTED_FIELDS.contains(name)) {
                 throw new IllegalStateException(where + ": '" + name + "'은 실행 계층이 주입한다. 콘텐츠에 쓰지 않는다(SC-N6, V3)");
+            }
+            if (!allowed.contains(name) && !allowed.records()) {
+                throw new IllegalStateException(where + ": '" + name + "'은 원천 '" + allowed.source() + "'의 필드가 아니다. 있는 필드: "
+                        + allowed.fields().keySet() + " (spec/ir/sources.json, V3)");
             }
             if (!allowed.contains(name)) {
                 String why = index.entry(name).map(e -> switch (e.kind()) {
@@ -303,11 +360,11 @@ public final class ContentPack {
                 }).orElse("field-index.json에 없는 이름이다");
                 throw new IllegalStateException(where + ": '" + name + "'은 이 범위에서 쓸 수 없다. " + why + "(V3)");
             }
-            return index.entry(name).map(FieldIndex.Entry::types).orElse(List.of());
+            return allowed.fields().get(name);
         }
 
         /** 조건 목록(ContentFilter). 상수 참조는 상수의 노드를 이 범위로 검사한다(V4). */
-        void checkContentFilter(JsonNode list, String where, Set<String> allowed) {
+        void checkContentFilter(JsonNode list, String where, Allowed allowed) {
             if (list == null || list.isNull()) {
                 return;
             }
@@ -332,7 +389,7 @@ public final class ContentPack {
         }
 
         /** IR 필터 노드를 따라가며 필드 이름과 리터럴 타입을 본다(IR README §4.3·§4.6을 생성 단계에서 먼저). */
-        void checkFilterNode(JsonNode node, String where, Set<String> allowed) {
+        void checkFilterNode(JsonNode node, String where, Allowed allowed) {
             if (node.has("nodes")) {
                 int i = 0;
                 for (JsonNode child : node.get("nodes")) {
@@ -376,11 +433,16 @@ public final class ContentPack {
         }
 
         /** V5·V6: 통계 원천의 결과 칸(spec/ir/README.md §5). */
-        List<String> statsColumns(JsonNode source, String where, Set<String> allowed) {
+        List<String> statsColumns(JsonNode source, String where, Allowed allowed) {
             checkContentFilter(source.get("filter"), where + " / filter", allowed);
             JsonNode agg = Content.requireNode(source, "aggregation", where);
             String aggWhere = where + " / aggregation";
             String kind = Content.requireText(agg, "kind", aggWhere);
+            if (allowed.aggregationKinds() != null && !allowed.aggregationKinds().contains(kind)) {
+                // 공격 행의 time_series는 버킷 축이 정해지지 않았다(spec/ir/README.md 4.13). 시간 축 부품도 함께 막힌다.
+                throw new IllegalStateException(aggWhere + ": 원천 '" + allowed.source() + "'은 집계 '" + kind
+                        + "'를 쓸 수 없다. 쓸 수 있는 집계: " + allowed.aggregationKinds() + "(README §4.11, V10)");
+            }
             List<String> columns = new ArrayList<>();
             switch (kind) {
                 case "count" -> columns.add("count");
@@ -428,7 +490,7 @@ public final class ContentPack {
             return columns;
         }
 
-        void fieldList(JsonNode list, String where, Set<String> allowed, List<String> columns) {
+        void fieldList(JsonNode list, String where, Allowed allowed, List<String> columns) {
             if (list == null) {
                 return;
             }
@@ -439,7 +501,7 @@ public final class ContentPack {
             }
         }
 
-        void metricList(JsonNode list, String where, Set<String> allowed, List<String> columns) {
+        void metricList(JsonNode list, String where, Allowed allowed, List<String> columns) {
             if (list == null || !list.isArray()) {
                 throw new IllegalStateException(where + ": 지표 목록이 없다");
             }
@@ -450,7 +512,7 @@ public final class ContentPack {
         }
 
         /** V6: 지표 칸 이름. v0 밖의 지표는 기본 이름이 이 형식에 정해져 있지 않아 alias를 요구한다. */
-        String metricColumn(JsonNode metric, String where, Set<String> allowed) {
+        String metricColumn(JsonNode metric, String where, Allowed allowed) {
             String op = Content.requireText(metric, "op", where);
             String f = Content.textOrEmpty(metric, "field");
             if (!f.isEmpty()) {
@@ -471,7 +533,7 @@ public final class ContentPack {
         }
 
         /** V5: 검색 원천의 결과 칸 = {@code fields}(없으면 범위의 모든 이름). */
-        List<String> searchColumns(JsonNode source, String where, Set<String> allowed) {
+        List<String> searchColumns(JsonNode source, String where, Allowed allowed) {
             checkContentFilter(source.get("filter"), where + " / filter", allowed);
             JsonNode sort = source.get("sort");
             if (sort != null) {
@@ -483,7 +545,7 @@ public final class ContentPack {
             List<String> columns = new ArrayList<>();
             JsonNode fields = source.get("fields");
             if (fields == null) {
-                columns.addAll(allowed);
+                columns.addAll(allowed.fields().keySet());
             } else {
                 fieldList(fields, where + " / fields", allowed, columns);
             }
@@ -545,7 +607,7 @@ public final class ContentPack {
 
         /** V7: 드릴다운 대상·인자·조건. */
         void checkDrilldown(JsonNode drill, JsonNode source, String sourceKind, List<String> columns,
-                            Set<String> allowed, Map<String, JsonNode> boards, String where) {
+                            Allowed allowed, Map<String, JsonNode> boards, String where) {
             JsonNode target = Content.requireNode(drill, "target", where);
             String board = Content.textOrEmpty(target, "board");
             String screen = Content.textOrEmpty(target, "screen");
@@ -588,14 +650,16 @@ public final class ContentPack {
             }
             switch (screen) {
                 case "search" -> {
+                    // Search는 언제나 레코드를 찾는다. 공격 행 위젯은 같은 뜻의 레코드 이름(attack_id·zone 등)으로 넘긴다.
+                    Allowed searchable = allowed.records() ? allowed : anyRecordField;
                     for (String to : passed) {
-                        field(to, where + " / pass", allowed);
+                        field(to, where + " / pass", searchable);
                     }
-                    checkContentFilter(drill.get("filter"), where + " / filter", allowed);
+                    checkContentFilter(drill.get("filter"), where + " / filter", searchable);
                 }
                 case "log_detail" -> {
-                    if (!"search".equals(sourceKind) || !passed.isEmpty()) {
-                        throw new IllegalStateException(where + ": log_detail은 검색 원천에서 pass 없이 쓴다(V7)");
+                    if (!"search".equals(sourceKind) || !passed.isEmpty() || !allowed.records()) {
+                        throw new IllegalStateException(where + ": log_detail은 레코드 검색 원천에서 pass 없이 쓴다(V7)");
                     }
                 }
                 case "monitor.devices" -> {
@@ -611,7 +675,6 @@ public final class ContentPack {
 
         void checkBoard(String id, JsonNode board, Map<String, JsonNode> widgets, Map<String, String> menuSlots) {
             String where = DIR + "/boards/" + id + ".json";
-            Set<String> common = allowedFields(null, where);
 
             List<String> deviceTypes = new ArrayList<>();
             board.path("device_types").forEach(d -> {
@@ -634,26 +697,10 @@ public final class ContentPack {
                 }
             }
 
-            Set<String> paramNames = new LinkedHashSet<>();
-            int pi = 0;
-            for (JsonNode param : board.path("params")) {
-                String pWhere = where + " / params[" + pi++ + "]";
-                String name = Content.requireText(param, "name", pWhere);
-                if (!paramNames.add(name)) {
-                    throw new IllegalStateException(pWhere + ": 인자 이름 '" + name + "'이 두 번 나온다(V8)");
-                }
-                String type = Content.requireText(param, "type", pWhere);
-                for (JsonNode f : param.path("fields")) {
-                    List<String> types = field(f.asText(), pWhere + " / fields", common);
-                    if (!compatible(type, types)) {
-                        throw new IllegalStateException(pWhere + ": 인자 타입 " + type + "이 필드 '" + f.asText() + "'(" + types
-                                + ")와 맞지 않는다(V8)");
-                    }
-                }
-            }
-            checkContentFilter(board.get("filter"), where + " / filter", common);
-
+            // 배치를 먼저 본다 — 화면의 filter·params는 "배치된 위젯이 무엇을 쓸 수 있나"로 검사한다(V3·V8).
+            // 장비 상태 원천은 조건을 받지 않으므로(README §4.2) 이 검사에서 뺀다.
             boolean[][] grid = new boolean[100 + 12][GRID_COLUMNS];
+            Map<String, Allowed> placed = new LinkedHashMap<>();
             int li = 0;
             for (JsonNode item : board.path("layout").path("items")) {
                 String iWhere = where + " / layout.items[" + li++ + "]";
@@ -668,7 +715,100 @@ public final class ContentPack {
                             + "'이 화면의 device_types " + deviceTypes + "에 없다 — 늘 빈 결과다(V8)");
                 }
                 place(grid, item, iWhere);
+                if (!"device_status".equals(widget.path("source").path("kind").asText())) {
+                    placed.put(iWhere, allowedFor(widget, iWhere));
+                }
             }
+
+            Map<String, JsonNode> params = new LinkedHashMap<>();
+            int pi = 0;
+            for (JsonNode param : board.path("params")) {
+                String pWhere = where + " / params[" + pi++ + "]";
+                String name = Content.requireText(param, "name", pWhere);
+                if (params.put(name, param) != null) {
+                    throw new IllegalStateException(pWhere + ": 인자 이름 '" + name + "'이 두 번 나온다(V8)");
+                }
+                checkParamFields(param, pWhere, placed.values());
+            }
+            checkContentFilter(board.get("filter"), where + " / filter", sharedFields(placed.values(), where));
+
+            li = 0;
+            for (JsonNode item : board.path("layout").path("items")) {
+                String iWhere = where + " / layout.items[" + li++ + "]";
+                Set<String> ignored = new LinkedHashSet<>();
+                for (JsonNode n : item.path("ignore_params")) {
+                    if (!params.containsKey(n.asText())) {
+                        throw new IllegalStateException(iWhere + " / ignore_params: 화면 인자가 아니다 '" + n.asText()
+                                + "'. 있는 인자: " + params.keySet() + "(README §4.10 ④, V8)");
+                    }
+                    ignored.add(n.asText());
+                }
+                Allowed allowed = placed.get(iWhere);
+                if (allowed == null) {
+                    continue;
+                }
+                params.forEach((name, param) -> {
+                    boolean applies = false;
+                    for (JsonNode f : param.path("fields")) {
+                        applies |= allowed.contains(f.asText());
+                    }
+                    if (!applies && !ignored.contains(name)) {
+                        // 조용히 빼면 오타·범위 실수가 "거르지 않은 위젯"이 되어, 보는 사람이 그 숫자를 인자 하나의 것으로 믿는다.
+                        throw new IllegalStateException(iWhere + ": 위젯 '" + item.path("widget").asText() + "'은 인자 '" + name
+                                + "'의 필드 " + Content.textList(param, "fields") + " 중 쓸 수 있는 것이 없다 — 맥락 위젯이면 "
+                                + "ignore_params에 '" + name + "'을 적는다(README §4.10 ③, V8)");
+                    }
+                });
+            }
+        }
+
+        /**
+         * V8 인자(README §4.10 ①②): 필드마다 배치된 위젯 하나 이상이 쓸 수 있고(아무도 못 쓰면 오타다), 쓸 수 있는 곳의
+         * 타입이 인자 타입과 맞는다.
+         */
+        void checkParamFields(JsonNode param, String pWhere, Collection<Allowed> placed) {
+            String type = Content.requireText(param, "type", pWhere);
+            for (JsonNode f : param.path("fields")) {
+                String name = f.asText();
+                if (INJECTED_FIELDS.contains(name)) {
+                    throw new IllegalStateException(pWhere + " / fields: '" + name + "'은 실행 계층이 주입한다(SC-N6, V3)");
+                }
+                boolean used = false;
+                for (Allowed a : placed) {
+                    if (!a.contains(name)) {
+                        continue;
+                    }
+                    used = true;
+                    List<String> types = a.fields().get(name);
+                    if (!compatible(type, types)) {
+                        throw new IllegalStateException(pWhere + ": 인자 타입 " + type + "이 필드 '" + name + "'(" + types
+                                + ")와 맞지 않는다(V8)");
+                    }
+                }
+                if (!used) {
+                    throw new IllegalStateException(pWhere + " / fields: '" + name + "'을 쓸 수 있는 위젯이 이 화면에 없다"
+                            + "(README §4.10 ②, V8)");
+                }
+            }
+        }
+
+        /** V3 화면 filter: 배치된 **모든** 위젯이 쓸 수 있는 이름(교집합). 배치된 위젯이 없으면 공통 필드. */
+        Allowed sharedFields(Collection<Allowed> placed, String where) {
+            Allowed common = allowedFields(null, where);
+            if (placed.isEmpty()) {
+                return common;
+            }
+            Map<String, List<String>> shared = null;
+            for (Allowed a : placed) {
+                if (shared == null) {
+                    shared = new LinkedHashMap<>(a.fields());
+                } else {
+                    shared.keySet().retainAll(a.fields().keySet());
+                }
+            }
+            // 레코드 위젯만이면 오류 문구(별칭·카테고리 안내)를 그대로 쓰도록 records로 둔다.
+            boolean allRecords = placed.stream().allMatch(Allowed::records);
+            return new Allowed(allRecords ? IrSources.RECORDS : "화면의 모든 위젯", shared, null);
         }
 
         /** V8: 격자 안, 겹치지 않음. */

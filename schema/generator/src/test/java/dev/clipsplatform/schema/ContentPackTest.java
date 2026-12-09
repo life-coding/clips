@@ -213,4 +213,147 @@ class ContentPackTest {
         assertTrue(rejected(p -> p.widget("ips.high_severity_feed").set("viz",
                 json("{\"kind\":\"stat\",\"value\":{\"column\":\"severity\"}}"))).contains("V10"));
     }
+
+    // ------------------------------------------------------------------ 원천 attacks (S8 → A14)
+
+    /** 예제 위젯 하나를 공격 행 위젯으로 바꾼다(dashboard.top_attacks 자리). */
+    private static void attacksWidget(Pack p, String source) {
+        ObjectNode w = p.widget("dashboard.top_attacks");
+        w.remove("scope");
+        w.set("source", json(source));
+        w.set("viz", json("{\"kind\":\"top_table\",\"columns\":[{\"column\":\"zone\"},{\"column\":\"count\"}]}"));
+        w.set("drilldown", json("{\"target\":{\"screen\":\"search\"},\"pass\":[{\"column\":\"zone\",\"to\":\"zone\"}]}"));
+    }
+
+    private static final String ATTACKS_BY_ZONE = "{\"kind\":\"stats\",\"from\":\"attacks\","
+            + "\"filter\":[{\"op\":\"eq\",\"field\":\"attack_state\",\"value\":{\"type\":\"string\",\"value\":\"open\"}}],"
+            + "\"aggregation\":{\"kind\":\"group_by\",\"fields\":[\"zone\"],\"metrics\":[{\"op\":\"count\"}],\"limit\":10}}";
+
+    @Test
+    @DisplayName("A14 V3: from attacks는 spec/ir/sources.json 필드만 쓰고, scope.category·module을 거절한다")
+    void attacksSourceFields() {
+        Pack ok = pack();
+        attacksWidget(ok, ATTACKS_BY_ZONE);
+        assertDoesNotThrow(ok::build);
+
+        // 레코드 필드(event_time·signature)는 공격 행에 없다.
+        String msg = rejected(p -> attacksWidget(p, ATTACKS_BY_ZONE.replace("[\"zone\"]", "[\"signature\"]")));
+        assertTrue(msg.contains("sources.json") && msg.contains("signature"), msg);
+        msg = rejected(p -> {
+            attacksWidget(p, ATTACKS_BY_ZONE);
+            p.widget("dashboard.top_attacks").putObject("scope").put("category", "ddos");
+        });
+        assertTrue(msg.contains("§4.11") && msg.contains("category"), msg);
+        msg = rejected(p -> {
+            attacksWidget(p, ATTACKS_BY_ZONE);
+            p.widget("dashboard.top_attacks").putObject("scope").put("module", "bridgePort");
+        });
+        assertTrue(msg.contains("module"), msg);
+        // device_type은 공격 행에 있으므로 된다.
+        Pack typed = pack();
+        attacksWidget(typed, ATTACKS_BY_ZONE);
+        typed.widget("dashboard.top_attacks").putObject("scope").put("device_type", "DDOS");
+        assertDoesNotThrow(typed::build);
+        // 리터럴 타입은 sources.json의 타입으로 본다(attack_events int64).
+        msg = rejected(p -> attacksWidget(p, ATTACKS_BY_ZONE.replace(
+                "\"field\":\"attack_state\",\"value\":{\"type\":\"string\"", "\"field\":\"attack_events\",\"value\":{\"type\":\"string\"")));
+        assertTrue(msg.contains("attack_events"), msg);
+        // 모르는 원천은 조용히 레코드로 읽지 않는다.
+        assertTrue(rejected(p -> attacksWidget(p, ATTACKS_BY_ZONE.replace("\"attacks\"", "\"sessions\""))).contains("sessions"));
+    }
+
+    @Test
+    @DisplayName("A14 V10: from attacks는 time_series를 쓸 수 없다")
+    void attacksSourceHasNoTimeSeries() {
+        String msg = rejected(p -> {
+            ObjectNode w = p.widget("fw.allow_deny_trend");
+            w.remove("scope");
+            ((ObjectNode) w.get("source")).put("from", "attacks");
+            ((ObjectNode) w.get("source").get("aggregation")).remove("group_by");
+        });
+        assertTrue(msg.contains("time_series") && msg.contains("V10"), msg);
+    }
+
+    @Test
+    @DisplayName("A14 V7: 공격 행 위젯의 검색 드릴다운은 레코드 이름으로, log_detail은 안 된다")
+    void attacksSourceDrilldown() {
+        assertTrue(rejected(p -> {
+            attacksWidget(p, ATTACKS_BY_ZONE);
+            ((ObjectNode) p.widget("dashboard.top_attacks").get("drilldown").get("pass").get(0)).put("to", "attack_state");
+        }).contains("attack_state"));
+        assertTrue(rejected(p -> {
+            attacksWidget(p, "{\"kind\":\"search\",\"from\":\"attacks\",\"limit\":5,\"fields\":[\"zone\",\"attack_id\"]}");
+            ObjectNode w = p.widget("dashboard.top_attacks");
+            w.set("viz", json("{\"kind\":\"list\",\"columns\":[{\"column\":\"zone\"}]}"));
+            w.set("drilldown", json("{\"target\":{\"screen\":\"log_detail\"}}"));
+        }).contains("log_detail"));
+    }
+
+    // ------------------------------------------------------------------ 화면 인자 범위 (S8 §4.10 → A14)
+
+    /** analysis.target 인자 ip의 필드를 바꾼다. */
+    private static void ipFields(Pack p, String... fields) {
+        ArrayNode list = ((ObjectNode) p.board("analysis.target").get("params").get(0)).putArray("fields");
+        for (String f : fields) {
+            list.add(f);
+        }
+    }
+
+    @Test
+    @DisplayName("A14 V8 ①②: 인자 필드는 어떤 위젯 하나 이상이 쓸 수 있고 타입이 맞아야 한다")
+    void paramFieldsMustBeUsable() {
+        String msg = rejected(p -> ipFields(p, "src_ip", "no_such_ip"));
+        assertTrue(msg.contains("no_such_ip") && msg.contains("§4.10 ②"), msg);
+        msg = rejected(p -> ipFields(p, "src_ip", "tenant_id"));
+        assertTrue(msg.contains("SC-N6"), msg);
+    }
+
+    @Test
+    @DisplayName("A14 V8 ③④: 적용 필드가 비는 자리는 ignore_params에 적어야 하고, 그 이름은 화면 인자다")
+    void paramScopeAndIgnoreParams() {
+        // 공격 행 위젯을 대상 조사 화면에 두면 인자 ip(src_ip·dst_ip)를 쓸 수 없다.
+        Consumer<Pack> place = p -> {
+            attacksWidget(p, ATTACKS_BY_ZONE);
+            ((ArrayNode) p.board("analysis.target").get("layout").get("items"))
+                    .add(json("{\"widget\":\"dashboard.top_attacks\",\"x\":0,\"y\":40,\"w\":12,\"h\":2}"));
+        };
+        String msg = rejected(place);
+        assertTrue(msg.contains("ignore_params") && msg.contains("§4.10 ③"), msg);
+
+        Pack ok = pack();
+        place.accept(ok);
+        ArrayNode items = (ArrayNode) ok.board("analysis.target").get("layout").get("items");
+        ((ObjectNode) items.get(items.size() - 1)).putArray("ignore_params").add("ip");
+        assertDoesNotThrow(ok::build);
+
+        msg = rejected(p -> {
+            place.accept(p);
+            ArrayNode it = (ArrayNode) p.board("analysis.target").get("layout").get("items");
+            ((ObjectNode) it.get(it.size() - 1)).putArray("ignore_params").add("addr");
+        });
+        assertTrue(msg.contains("§4.10 ④"), msg);
+    }
+
+    @Test
+    @DisplayName("A14 V3: 화면 filter는 배치된 모든 위젯이 쓸 수 있는 이름만")
+    void boardFilterMustSuitEveryWidget() {
+        Consumer<Pack> place = p -> {
+            attacksWidget(p, ATTACKS_BY_ZONE);
+            ArrayNode items = (ArrayNode) p.board("analysis.target").get("layout").get("items");
+            items.add(json("{\"widget\":\"dashboard.top_attacks\",\"x\":0,\"y\":40,\"w\":12,\"h\":2,\"ignore_params\":[\"ip\"]}"));
+        };
+        // action은 공통 필드지만 공격 행에는 없다.
+        String msg = rejected(p -> {
+            place.accept(p);
+            p.board("analysis.target").set("filter",
+                    json("[{\"op\":\"eq\",\"field\":\"action\",\"value\":{\"type\":\"string\",\"value\":\"deny\"}}]"));
+        });
+        assertTrue(msg.contains("action"), msg);
+        // device_id는 양쪽에 있다.
+        Pack ok = pack();
+        place.accept(ok);
+        ok.board("analysis.target").set("filter",
+                json("[{\"op\":\"eq\",\"field\":\"device_id\",\"value\":{\"type\":\"int64\",\"value\":7}}]"));
+        assertDoesNotThrow(ok::build);
+    }
 }

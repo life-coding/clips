@@ -1,0 +1,68 @@
+{
+  "version": "v0",
+  "$comment": "A-DD1 머리 카드 (A14). 공격 단위 행 검색, limit 1 — 화면 인자 attack이 attack_id로 붙는다(spec/content/README.md §4.10). 시작·마지막·상태·단계·로그 수·최고 속도. 지속 시간은 화면이 뺀다. 같은 attack_id가 장비 두 대에 있으면(키 = 장비 + attack_id) 최근 것 하나만 보인다 — DPX attack_id는 UUID라 겹치지 않는다고 본다.",
+  "id": "ddos.attack_summary",
+  "spec_ref": "A-DD1",
+  "title": "공격 요약",
+  "question": "이 공격은 언제 시작해 언제까지 갔고, 지금 진행 중인가?",
+  "source": {
+    "kind": "search",
+    "from": "attacks",
+    "sort": [
+      {
+        "field": "attack_started_at",
+        "order": "desc"
+      }
+    ],
+    "limit": 1,
+    "fields": [
+      "attack_id",
+      "zone",
+      "device_id",
+      "attack_state",
+      "attack_started_at",
+      "attack_last_seen",
+      "attack_peak_rate",
+      "attack_phases",
+      "attack_events"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attack_state",
+        "label": "상태"
+      },
+      {
+        "column": "attack_started_at",
+        "label": "시작",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_peak_rate",
+        "label": "최고 속도",
+        "unit": "count"
+      },
+      {
+        "column": "attack_phases",
+        "label": "본 단계"
+      },
+      {
+        "column": "attack_events",
+        "label": "로그",
+        "unit": "count"
+      }
+    ]
+  }
+}
