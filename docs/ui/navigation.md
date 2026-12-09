@@ -14,12 +14,15 @@
 
 ```
 Dashboard
-└─ Overview                    #/dashboard                   보안 장비 요약 (빈 상태 — 단계 2)
+└─ Overview                    #/dashboard?view=all|<유형>    보안 요약. 장비 유형 고르개(전체 · 방화벽 · IPS · DDoS …) — SC2-D17
 Search
 └─ Logs                        #/search                      로그 검색 (J8 Discover, 검색 탭)
 Analysis
+├─ 조사                        #/analysis/investigate?entity=ip|zone|signature|attack|device&v=…   개체 중심 조사 — SC2-D18
+├─ DDoS 공격 이력              #/board/analysis.ddos_history  (콘텐츠 화면, SC-D7)
 └─ Statistics                  #/analysis/stats              집계·엔진 비교
 Monitor
+├─ 보안 관제                   #/monitor/security?tab=overview|firewall|ips|ddos|…   화면 하나 + 탭(첫 탭 통합) — SC2-D15·D16
 ├─ Devices                     #/monitor/devices             보안 장비별 수신(로그가 들어오고 있나, 장비 단위 — J11)
 └─ System                      #/monitor/system              어플라이언스 상태(프로세스·CPU·메모리·디스크·DB) + 파이프라인 요약
 Report
@@ -33,6 +36,17 @@ System
 └─ Tools                       (조건부)
    └─ Log generator            새 탭: loggen serve           부하 생성 (B3 단독 도구)
 ```
+
+**보안 화면 정보 구조 (2026-12-09, 사용자 결정 — [security-content-v2.md](../spec/security-content-v2.md) SC2-D15~D21, 화면 규칙 [security-boards-design.md](security-boards-design.md) §1~§2)**
+
+| 항목 | 정한 것 |
+|---|---|
+| Monitor | 장비 유형별 하위 메뉴(Firewall·IPS·DDoS, J14·v1 SC-R3)를 **"보안 관제" 화면 하나 + 탭**으로 바꾼다. 첫 탭 "통합"(장비를 가로지르는 콘텐츠), 그다음 등록된 장비 유형마다 탭 하나(콘텐츠 `order`). 장비가 없는 유형은 탭을 숨기고 탭 줄 끝에 "＋ 다른 장비 유형" 한 칸(SC2-D16 — v1 SC-D4 흐린 메뉴를 대신함). 기간·화면 필터는 탭 사이에 이어지고 장비 고르개는 탭마다 따로, 보이는 탭만 질의 |
+| Dashboard | 화면 하나 + 장비 유형 고르개. 상태 띠는 늘 전체, 숫자 띠·주 추이·유형 고유 카드는 보기마다 바뀌고 공통 카드는 유형으로 걸러진다. 기본 "전체"(SC2-D17) |
+| Analysis | 장비 유형이 아니라 **조사 대상 중심**: 조사(IP·존·공격명·공격·장비) · DDoS 공격 이력 · Statistics. v1 "대상 조사"는 조사의 IP 보기가 된다(SC2-D18) |
+| 값 누르기 | 다른 화면으로 넘어가지 않는다. 기본 = 그 화면을 그 값으로 거르기(필터 알약 + 되돌리기), 메뉴로 빼기·옆 패널·검색·새 탭. 개체 상세는 오른쪽 옆 패널(SC2-D19~D21) |
+| 상태 주소 | Monitor `?tab=`, Dashboard `?view=`, 공통 `range`·`from`·`to`·`device`·`f`(필터 알약)·`peek`(옆 패널) |
+
 
 | 대메뉴 | 누구의 관점인가 | 내용의 근원 |
 |---|---|---|
@@ -57,7 +71,7 @@ System
 - 이상 신호는 범위로 나뉜다: 파이프라인(역압·큐·적체·유실·Journal 강제 삭제·미등록 장비) → Status, 시스템(프로세스·tmpfs·spill) → Monitor › System,
   지표 스트림 끊김은 둘 다. 전역 바 알림 벨은 전부 보이고 "더 보기"는 가장 나쁜 신호가 있는 화면으로 간다.
 - **Log generator**는 개발 빌드이거나 빌드 설정 `VITE_LOGGEN_URL`이 있을 때만 보인다. 제품 콘솔에서 부하 도구로 가는 길을 기본으로 열지 않는다.
-- 화면이 아직 없는 Dashboard·Report는 빈 상태(아이콘·제목·무엇이 들어올지 한 줄·지금 볼 수 있는 화면 링크)다.
+- 화면이 아직 없는 Report는 빈 상태(아이콘·제목·무엇이 들어올지 한 줄·지금 볼 수 있는 화면 링크)다. Dashboard는 보안 콘텐츠(J14 → 위 정보 구조)로 채운다.
 
 ### 1.1 셸 모양 (J10 셸 스타일 3차, 사용자 결정 2026-12-06)
 
@@ -91,8 +105,8 @@ System
 | 규칙 | 내용 |
 |---|---|
 | 모양 | `#/<대메뉴>/<묶음>/<화면>`. 대메뉴에 화면이 하나면 `#/<대메뉴>`(Search·Dashboard·Report) 또는 `#/<대메뉴>/<화면>` |
-| 화면 상태 | `?` 뒤(검색 `?s=`, Log types `?c=`·`?t=`·`?tab=`, Devices `?unregistered=1`, Status `?stage=`). 경로 판별에 섞지 않는다 |
-| 옛 경로 | `#/monitor` → `#/system/ingestion/status`, `#/system/health` → `#/monitor/system`(J10 PR 중에 잠깐 있던 경로), `#/stats` → `#/analysis/stats`, `#/ingest` → `#/system/ingestion/listeners`, `#/ingest/onboarding` → `#/system/ingestion/log-types`. `?` 뒤는 그대로 옮기고, 뒤로 가기에 옛 주소가 남지 않게 바꾼다(`location.replace`) |
+| 화면 상태 | `?` 뒤(검색 `?s=`, Log types `?c=`·`?t=`·`?tab=`, Devices `?unregistered=1`, Status `?stage=`, 보안 관제 `?tab=`, Dashboard `?view=`, 보안 화면 공통 `f`·`peek`). 경로 판별에 섞지 않는다 |
+| 옛 경로 | `#/monitor` → `#/system/ingestion/status`, `#/system/health` → `#/monitor/system`(J10 PR 중에 잠깐 있던 경로), `#/stats` → `#/analysis/stats`, `#/ingest` → `#/system/ingestion/listeners`, `#/ingest/onboarding` → `#/system/ingestion/log-types`, `#/board/monitor.firewall`·`monitor.ips`·`monitor.ddos` → `#/monitor/security?tab=<유형>`(SC2-D15), `#/board/dashboard.overview` → `#/dashboard`, `#/board/analysis.target` → `#/analysis/investigate?entity=ip`. `?` 뒤는 그대로 옮기고, 뒤로 가기에 옛 주소가 남지 않게 바꾼다(`location.replace`) |
 | 기본 화면 | `#/dashboard`(첫 대메뉴) |
 | 이름 | 경로·메뉴에 제품명을 쓰지 않는다(ADR-0008) |
 
