@@ -1,5 +1,5 @@
 {
-  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
+  "$comment": "공통 모델 2계층: 카테고리와 카테고리 필드 (docs/architecture.md §4.2). 카테고리는 module_id로 정해진다. v0는 PoC 10개 모듈이 쓰는 traffic·threat·ddos만 채운다. A6에서 auth_vpn·file_malware·system·metrics의 필드를 정의했다(대상 모듈의 전체 매핑은 A7). clips_event는 이름과 블록만 예약한다(단계 2). ocsf_classes는 이 카테고리의 모듈이 쓸 수 있는 OCSF class_uid 목록이다 — 생성기가 스냅샷으로 검사하고(없는 클래스·폐기 클래스는 실패), 모듈 매핑의 ocsf.class_uid는 이 목록 안에 있어야 한다. 카테고리별 선언 순서가 field_id 할당 순서다 — 순서를 바꾸지 않고 끝에만 추가한다. version 4(A12): threat에 threat_zone·threat_attack_id를 더했다. version 4(A11): metrics에 stat_ip_version을 끝에 더했다(합계 행 셋을 가른다). version 3(S7): metrics에 카운터 펼치기 필드(stat_zone·stat_direction·outcome·interval_ms·summary)와 자원 최고치 3개를 더했다 — 값 bytes·pkts·proto는 공통 필드를 쓴다(spec/journal/expand.md).",
   "version": 4,
   "categories": [
     {
@@ -116,7 +116,8 @@
         { "name": "summary", "type": "bool", "ocsf_path": "unmapped.summary", "description": "장비가 계산한 합계 행이면 true(3013·3014 summary_type = 1, Total Zone·IPv4·IPv6 Total), 개별 행이면 false. metrics 레코드는 모두 이 값을 가진다. 존별 위젯은 false만, 전체 위젯은 true만 쓴다 (S7, SC-Q10 lead 잠정 (a), 사용자 확인 전)" },
         { "name": "cpu_usage_max", "type": "double", "ocsf_path": "unmapped.cpu_usage_max", "description": "장비가 구간 안에서 잰 CPU 사용률 최고치(%) (3501 cpu_max). 구간 평균은 cpu_usage에 담는다 (S7)" },
         { "name": "memory_usage_max", "type": "double", "ocsf_path": "unmapped.memory_usage_max", "description": "장비가 구간 안에서 잰 메모리 사용률 최고치(%) (3501 mem_max) (S7)" },
-        { "name": "disk_usage_max", "type": "double", "ocsf_path": "unmapped.disk_usage_max", "description": "장비가 구간 안에서 잰 디스크 사용률 최고치(%) (3501 hdd_max) (S7)" }
+        { "name": "disk_usage_max", "type": "double", "ocsf_path": "unmapped.disk_usage_max", "description": "장비가 구간 안에서 잰 디스크 사용률 최고치(%) (3501 hdd_max) (S7)" },
+        { "name": "stat_ip_version", "type": "string", "enum": ["all", "ipv4", "ipv6"], "ocsf_path": "unmapped.stat_ip_version", "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)" }
       ]
     },
     { "name": "clips_event", "ocsf_classes": [], "ocsf_note": "범위 밖(단계 2, architecture.md §4.7). 후보: Detection Finding / Incident Finding / API Activity", "field_id_block": [8000, 8999], "fields": [] }
@@ -129,6 +130,16 @@
     "dpxIps": "threat",
     "Aips_Event": "threat",
     "Attack_Start": "ddos",
-    "Attack_End": "ddos"
+    "Attack_End": "ddos",
+    "bridgePort": "metrics",
+    "physicalPort": "metrics",
+    "dpxStatus": "metrics",
+    "NMS_Performance_Data": "metrics",
+    "stat_interface": "metrics",
+    "stat_allow_deny_traffic": "metrics",
+    "stat_system": "metrics",
+    "Aips_Interface": "metrics",
+    "Aips_Securityzone": "metrics",
+    "Aips_System_Resource": "metrics"
   }
 }

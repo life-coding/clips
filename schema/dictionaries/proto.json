@@ -1,6 +1,6 @@
 {
   "$comment": "프로토콜 → IANA 프로토콜 번호. 공통 모델 proto는 코드값(번호)이다. 번호를 주는 장비는 그대로 쓰고, 라벨을 주는 장비(AIPS)만 표로 바꾼다. 라벨→번호 표에 없는 값은 proto를 담지 않고 원래 값을 보존한다.",
-  "version": 1,
+  "version": 2,
   "target_field": "proto",
   "tables": {
     "proto_labels": {
@@ -24,7 +24,7 @@
     }
   },
   "names": {
-    "$comment": "번호 → 표시 라벨. web과 ClickHouse Dictionary가 이 방향을 쓴다 (ADR-0009 콘텐츠 표: 코드값 사전).",
+    "$comment": "번호 → 표시 라벨. web과 ClickHouse Dictionary가 이 방향을 쓴다 (ADR-0009 콘텐츠 표: 코드값 사전). -1은 IANA 번호가 아니라 카운터 펼치기의 '그 밖의 프로토콜' 묶음이다(spec/journal/expand.md §2.2, A11) — 펼치기 set에서만 나오고 장비가 칸으로 보낸 음수는 변환 실패다.",
     "0": "IP",
     "1": "ICMP",
     "2": "IGMP",
@@ -35,7 +35,8 @@
     "50": "ESP",
     "51": "AH",
     "58": "ICMPv6",
-    "132": "SCTP"
+    "132": "SCTP",
+    "-1": "Other"
   },
   "known_gaps": [
     "AIPS proto 설명은 'TCP/UDP 등'까지만 적혀 있다. 표에 없는 라벨(예: 'ETC')은 proto를 비우고 원래 값을 'raw.proto'로 보존한다."

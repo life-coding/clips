@@ -1,0 +1,339 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "dpxStatus",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1705058309000000,
+    "event_time_iso": "2024-01-12T11:18:29Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 4,
+    "module_id": 3011,
+    "schema_version": 5,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "header.version": "3",
+    "encrypt": "0",
+    "type": "2",
+    "count": "1",
+    "id": "9b8edd",
+    "module_id": "3011",
+    "date": "20240112",
+    "time": "11:18:29",
+    "module_name": "Status로그",
+    "cpu": "17.0",
+    "memory": "81.0",
+    "hdd": "5",
+    "session": "248",
+    "in_data": "30696",
+    "out_data": "1352",
+    "in_pkt": "52",
+    "out_pkt": "1",
+    "sync_mode": "0",
+    "data.version": "2.0.9.dev(Build 5357)",
+    "uptime": "90",
+    "device_model": "DPX5000B",
+    "dpx_mode": "1",
+    "power_status": "1",
+    "hostname": "dpx-01",
+    "dp0_core": "10.0",
+    "dp1_core": "20.0",
+    "cp_core": "30.0",
+    "cpu_temperature": "56",
+    "psu_upper": "0",
+    "psu_lower": "1",
+    "fan_left": "8181",
+    "fan_center": "8231",
+    "fan_right": "8385",
+    "fan_etc_0": "0",
+    "fan_count": "3",
+    "proxy0_core": "10",
+    "proxy1_core": "15"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7000,
+      "name": "cpu_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 17.0
+    },
+    {
+      "field_id": 7001,
+      "name": "memory_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 81.0
+    },
+    {
+      "field_id": 7002,
+      "name": "disk_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 5.0
+    },
+    {
+      "field_id": 7003,
+      "name": "session_count",
+      "layer": "category:metrics",
+      "type": "int64",
+      "value": 248
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 112000,
+      "name": "header.version",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 112001,
+      "name": "encrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 112002,
+      "name": "type",
+      "layer": "device",
+      "type": "string",
+      "value": "2"
+    },
+    {
+      "field_id": 112003,
+      "name": "count",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 112004,
+      "name": "id",
+      "layer": "device",
+      "type": "string",
+      "value": "9b8edd"
+    },
+    {
+      "field_id": 112008,
+      "name": "module_name",
+      "layer": "device",
+      "type": "string",
+      "value": "Status로그"
+    },
+    {
+      "field_id": 112013,
+      "name": "in_data",
+      "layer": "device",
+      "type": "int64",
+      "value": 30696
+    },
+    {
+      "field_id": 112014,
+      "name": "out_data",
+      "layer": "device",
+      "type": "int64",
+      "value": 1352
+    },
+    {
+      "field_id": 112015,
+      "name": "in_pkt",
+      "layer": "device",
+      "type": "int64",
+      "value": 52
+    },
+    {
+      "field_id": 112016,
+      "name": "out_pkt",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 112018,
+      "name": "sync_mode",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 112019,
+      "name": "data.version",
+      "layer": "device",
+      "type": "string",
+      "value": "2.0.9.dev(Build 5357)"
+    },
+    {
+      "field_id": 112020,
+      "name": "uptime",
+      "layer": "device",
+      "type": "int64",
+      "value": 90
+    },
+    {
+      "field_id": 112021,
+      "name": "device_model",
+      "layer": "device",
+      "type": "string",
+      "value": "DPX5000B"
+    },
+    {
+      "field_id": 112022,
+      "name": "dpx_mode",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 112023,
+      "name": "power_status",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 112024,
+      "name": "hostname",
+      "layer": "device",
+      "type": "string",
+      "value": "dpx-01"
+    },
+    {
+      "field_id": 112025,
+      "name": "dp0_core",
+      "layer": "device",
+      "type": "double",
+      "value": 10.0
+    },
+    {
+      "field_id": 112026,
+      "name": "dp1_core",
+      "layer": "device",
+      "type": "double",
+      "value": 20.0
+    },
+    {
+      "field_id": 112027,
+      "name": "cp_core",
+      "layer": "device",
+      "type": "double",
+      "value": 30.0
+    },
+    {
+      "field_id": 112028,
+      "name": "cpu_temperature",
+      "layer": "device",
+      "type": "int64",
+      "value": 56
+    },
+    {
+      "field_id": 112029,
+      "name": "psu_upper",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 112030,
+      "name": "psu_lower",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 112031,
+      "name": "fan_left",
+      "layer": "device",
+      "type": "int64",
+      "value": 8181
+    },
+    {
+      "field_id": 112032,
+      "name": "fan_center",
+      "layer": "device",
+      "type": "int64",
+      "value": 8231
+    },
+    {
+      "field_id": 112033,
+      "name": "fan_right",
+      "layer": "device",
+      "type": "int64",
+      "value": 8385
+    },
+    {
+      "field_id": 112034,
+      "name": "fan_etc_0",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 112035,
+      "name": "fan_count",
+      "layer": "device",
+      "type": "int64",
+      "value": 3
+    },
+    {
+      "field_id": 112036,
+      "name": "proxy0_core",
+      "layer": "device",
+      "type": "int64",
+      "value": 10
+    },
+    {
+      "field_id": 112037,
+      "name": "proxy1_core",
+      "layer": "device",
+      "type": "int64",
+      "value": 15
+    }
+  ]
+}

@@ -223,7 +223,7 @@ class OcsfConformanceTest {
 
     private static ModuleMapping withOcsf(ModuleMapping m, ModuleMapping.Ocsf ocsf) {
         return new ModuleMapping(m.moduleKey(), m.moduleLabel(), m.parserId(), m.category(), m.common(),
-                m.categoryFields(), ocsf);
+                m.categoryFields(), ocsf, m.expand());
     }
 
     @Test

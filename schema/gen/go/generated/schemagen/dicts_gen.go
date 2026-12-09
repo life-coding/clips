@@ -70,6 +70,33 @@ var StringDicts = map[string]StringDict{
 		"5": "packet_allowed",
 		"6": "app_closed",
 	}},
+	"aips_szone_pkt_dir": {Name: "aips_szone_pkt_dir", TargetField: "stat_direction", CaseInsensitive: true, Values: map[string]string{
+		"EI":       "inbound",
+		"IE":       "outbound",
+		"II":       "unknown",
+		"NONE":     "unknown",
+		"INBOUND":  "inbound",
+		"OUTBOUND": "outbound",
+	}},
+	"dpx_zone_type": {Name: "dpx_zone_type", TargetField: "stat_ip_version", CaseInsensitive: false, Values: map[string]string{
+		"0": "all",
+		"1": "ipv4",
+		"2": "ipv6",
+	}},
+	"summary_flag": {Name: "summary_flag", TargetField: "summary", CaseInsensitive: false, Values: map[string]string{
+		"0": "false",
+		"1": "true",
+	}},
+	"summary_none": {Name: "summary_none", TargetField: "summary", CaseInsensitive: false, Values: map[string]string{
+		"3011":            "false",
+		"3501":            "false",
+		"2501":            "false",
+		"2503":            "false",
+		"2506":            "false",
+		"interface":       "false",
+		"securityzone":    "false",
+		"system_resource": "false",
+	}},
 }
 
 var IntDicts = map[string]IntDict{

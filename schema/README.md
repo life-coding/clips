@@ -12,20 +12,20 @@
 | 경로 | 내용 | 손으로 고치는가 |
 |---|---|---|
 | `log-schema.json` | 장비별 로그 정의 **원본** (130개 모듈, 3,909개 칸. A8에서 TG 29개 모듈을 지웠다, §13) | 원칙적으로 아니다 (§3) |
-| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 7개 목록 | 예 |
+| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 17개 목록(A11에서 카운터·상태 10개를 더했다) | 예 |
 | `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
 | `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
 | `model/common-fields.json` | 1계층: 공통 필드 29개 (끝의 7개가 OCSF 분류 필드, A6) | 예 |
 | `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
-| `model/aliases.json` | 손으로 쓴 별칭 69개 (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 41개는 생성기가 더한다(§12) | 예 |
+| `model/aliases.json` | 손으로 쓴 별칭 65개(A11에서 `total_*` 4개를 뺐다 — `rejected_aliases`) (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 41개는 생성기가 더한다(§12) | 예 |
 | `model/ocsf-names.json` | 평탄화 이름 규칙: 객체 약어 표, 기존 이름 예외, 자동 별칭 제외 (A6, §12) | 예 |
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 399개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 654개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 3개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
-| `dictionaries/*.json` | 코드값 사전 7개 + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
+| `dictionaries/*.json` | 코드값 사전 10개(A11: `summary.json` — 값이 bool인 첫 사전, `stat-direction.json`, `stat-ip-version.json`) + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
 | `ocsf/1.10.0/` | OCSF 1.10.0 사전 스냅샷(`snapshot.json`) + 원본 `LICENSE`·`NOTICE`(Apache-2.0) (A6, §12) | **아니다 — `ocsfSnapshot` 도구로 만든 입력** |
 | `ocsf/extension/` | 자체 OCSF 확장(이름 임시, uid 내부 전용) — OCSF 확장 형식 (A6, §12) | 예 |
 | `dictionaries/display.json` | 표시용 사전 목록 — API로 내줄 사전과 원천 모양 (A3, §10) | 예 |
@@ -34,7 +34,7 @@
 | `gen/json/search-presets.json` | 검색 프리셋의 범위 키를 코드값으로 바꾼 것 | **아니다 — 생성물** |
 | `content/` | 보안 콘텐츠 팩 — 상수·위젯·화면 (A13, [spec/content](../spec/content/README.md), [content/README.md](content/README.md)) | 예 |
 | `gen/json/content-pack.json` | 콘텐츠 팩 묶음(원천 그대로 + `pack_version`) — 콘텐츠 API(H14)가 읽는다 | **아니다 — 생성물** |
-| `golden/<모듈>/` | 골든 테스트 입력·기대값 (7개 모듈) | **아니다 — 생성물** (§6) |
+| `golden/<모듈>/` | 골든 테스트 입력·기대값 (17개 모듈. 펼치기 모듈 6개는 `expanded.json`도, §14) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
 | `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`·`src/test`만 손으로 고친다) |
@@ -146,7 +146,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 |---|---|---|---|
 | 1. 공통 필드 | 29 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
 | 2. 카테고리 필드 | traffic 18, threat 10, ddos 6, auth_vpn 7, file_malware 6, system 4, metrics 13 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
-| 3. 장비 고유 필드 | 640 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
+| 3. 장비 고유 필드 | 1,038 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
 - 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개.
 - `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
@@ -184,7 +184,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 **한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
 
-- 대장은 `model/field-ids.json`(생성물, 1,364개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+- 대장은 `model/field-ids.json`(생성물, 2,171개). 콘텐츠에서 사라진 키는 `retired`로 남겨
   번호를 묶어 둔다.
 - 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
   `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
@@ -282,7 +282,7 @@ go test ./services/ingest/go/internal/parse/scan/ -run TestFormatGolden -update
 
 ### 모듈 골든
 
-PoC 7개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
+PoC 17개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
 `expected.json`(파싱 결과 + 공통 모델 매핑 결과)을 비교한다.
 
 샘플은 **원천 `log-schema.json`의 `example` 값에서 만든다.** 실제 고객 로그를 넣지 않는다
@@ -391,8 +391,8 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 ### H (질의) · J (web)
 
 - `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(399개)다. `kind`로 가른다:
-  `common` 29, `category` 54, `alias` 110(손으로 쓴 69 + OCSF 경로 자동 별칭 41, §12), `device` 206.
-  (`device` 242는 **이름** 수다. 모듈마다 세면 640칸이고 같은 이름이 여러 모듈에 나온다.)
+  `common` 29, `category` 65, `alias` 106(손으로 쓴 65 + OCSF 경로 자동 별칭 41, §12), `device` 454.
+  (`device` 454는 **이름** 수다. 모듈마다 세면 1,038칸이고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
 - `types`가 둘 이상이면 모듈마다 타입이 달라서, 질의 검증은 **그중 하나와 맞으면 통과**시켜야 한다.
@@ -599,7 +599,7 @@ ingest(Go·Java)는 `model/mappings/*.json`을 기동 시 해석하지 **않는�
 5. **장비 고유 필드.** `Column.Mapped`가 false이고 값이 있는 칸은 `Column.FieldID`로 담는다(timestamp는
    `Column.TimeFormat`). 바뀌지 않으면 `Column.RawFieldID`로 보존하고 `FLAG_PARSE_PARTIAL`.
 
-표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 7개를 그대로
+표가 충분하다는 증명은 `MappingTableTest`다. 생성된 Java 표만 쓰는 `TableMapper`(테스트 코드)가 골든 17개를 그대로
 재현하고, 매핑 칸을 깨거나 비운 변형 수백 건에서도 기준 구현(`ReferenceMapper`)과 같은 결과를 낸다.
 매핑 표는 기존 콘텐츠를 다른 모양으로 옮긴 것이라 레코드 해석 규칙이 바뀌지 않았다 — `schema_version`을 올리지 않았다.
 
@@ -747,3 +747,77 @@ OCSF로 내보내지 않거나 `unmapped`로 내보낸다(ADR-0011 §6).
   수집할 때 함께 채운다. 표는 장비 수 × 날짜만큼만 커진다.
 - 서버 구현은 H7, 화면은 J9(후보)다. 장비 관리(등록 장비)가 생기면 그 목록과 합친다(spec README §5 O10).
 
+---
+
+## 14. 카운터 펼치기 (A11, [spec/journal/expand.md](../spec/journal/expand.md))
+
+카운터·상태 로그 10개를 `metrics` 카테고리로 매핑했다. 줄 하나를 (방향, 결과, 프로토콜)마다 레코드 하나로 펴는 모듈이 6개다.
+
+| 모듈 (logId) | 펼치기 | 레코드/줄 | `summary` |
+|---|---|---|---|
+| `bridgePort` (3014) | `stat_direction` × `outcome`(rx·tx·drop) × `proto`(6·17·1·58·-1) | 30 | `summary_type` → `summary_flag`, + `stat_ip_version` |
+| `physicalPort` (3013) | `outcome`(rx·tx) | 2 | `summary_type` → `summary_flag`, + `stat_ip_version` |
+| `stat_interface` (2503) | `outcome`(rx·tx) × `proto`(6·17·1·-1) | 8 | 없음 → false |
+| `stat_allow_deny_traffic` (2506) | `outcome`(allow·drop) | 2 | 없음 → false |
+| `Aips_Interface` | `outcome`(rx·detect·drop·allow·tx) | 5 | 없음 → false |
+| `Aips_Securityzone` | `outcome`(rx·detect·drop·allow) | 4 | 없음 → false |
+| `dpxStatus` (3011), `NMS_Performance_Data` (3501), `stat_system` (2501), `Aips_System_Resource` | 펼치지 않는다(자원 칸 copy) | 1 | 없음 → false |
+
+### 생성기 검사 (E1~E8)
+
+`ExpandRules`가 expand.md §2.3의 E1~E8을 모두 본다. 어기면 `generate`가 실패한다(`ExpandRulesTest`가 규칙마다 실패 사례를 둔다).
+E5는 계약보다 하나 더 막는다 — 펼치기가 읽는 칸을 `common`·`category_fields`도 읽으면 실패(같은 양이 두 필드에 저장된다).
+E8은 펼치기가 없는 metrics 모듈에도 건다(expand.md §3.4 "metrics 레코드는 모두"). 상한은 `transforms.json` `expand.limits`에서 읽는다.
+
+### 생성물 — 엔진(D5)이 쓰는 것
+
+| 무엇 | Go (`schemagen`) | Java (`dev.clipsplatform.data.schema`) |
+|---|---|---|
+| 모듈별 펼치기 표 | `ModuleExpands[moduleID] Expand` (없으면 펼치지 않는다) | `Expands.of(moduleId)` |
+| 상한 | `ExpandMaxRows`·`ExpandMaxDims`·`ExpandMaxValues` | `Expands.MAX_ROWS`·`MAX_DIMENSIONS`·`MAX_VALUES` |
+
+`Expand{Dims, Values []ExpandField{Field, Name, Type}, Rows []ExpandRow}`. `ExpandRow`의 `SetInt`·`SetString`은 `Dims`와 같은 자리
+(정수·bool 차원은 `SetInt` — bool은 1·0, 문자열 차원은 `SetString`), `From`·`RawFieldIDs`는 `Values`와 같은 자리(칸 번호, 실패 때 원문을 담을 `raw.<칸>`).
+
+실행 순서(expand.md §3): ① 지금처럼 줄 단위 처리(바탕 필드) — **단 `Rows[].From`의 칸은 장비 고유 필드로 담지 않는다**
+② `Rows` 순서로 값 칸을 읽는다(0 이상 정수·유한 실수만. 빈 칸은 없음, 수가 아님·음수·NaN·무한대는 `raw.<칸>` + 그 레코드 PARTIAL)
+③ 값 칸이 모두 빈 줄은 내지 않는다 ④ 낸 줄마다 레코드: 공통·카테고리 바탕 필드 + 차원 + 값. 머리(0번)만 원문·장비 고유 필드·바탕 `raw.*`
+⑤ `expand_index`·`expand_count`, 한 `AppendBatch`로 연속 append ⑥ 낼 줄이 0개면 펼치지 않은 레코드 하나(원문 포함, PARTIAL, 0/0).
+
+**과도기 규칙 (D5가 끝낼 것).** 지금 칸 표의 `Column.Mapped`(Go)·`mapped()`(Java)는 펼치기가 읽는 칸을 **포함하지 않는다**. 실행 중 매핑
+컴파일러(`services/ingest/go/internal/mapcompile`)가 생성물과 같은 칸 표를 내야 하는데(`TestContentMatchesGenerated`) 그 컴파일러가
+아직 `expand`를 모르기 때문이고, 펼치기를 모르는 엔진이 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 하는 효과도 있다.
+D5는 mapcompile에 `expand`(읽기·E1~E8·상한)를 넣으면서 생성기 `ModuleMapping.consumedColumns()`에 `expandColumns()`를 합쳐
+두 쪽을 함께 바꾼다. 그때 펼치기 모듈의 `expected.json`(펼치기 전 결과)은 `expanded.json`으로 대체된다.
+
+### 합계 행 규칙 — `summary` + `stat_ip_version` (lead 결정 2026-12-09)
+
+`bridgePort`·`physicalPort`의 `summary_type` = 1은 Total Zone·IPv4 Total·IPv6 Total **셋 모두**다. 그래서 `zone_type`을
+`stat_ip_version`(0 → `all`, 1 → `ipv4`, 2 → `ipv6`, 사전 `dpx_zone_type`)으로 함께 담는다.
+
+| 위젯 | 필터 | 왜 겹치지 않나 |
+|---|---|---|
+| 장비 전체 (M-DD5) | `summary = true` AND `stat_ip_version = all` | 전체 존 합계 행은 하나(`zone_type` 0은 Total Zone뿐) |
+| 존별 (M-DD6) | `summary = false` | 개별 존은 IP 버전 하나에 속한다(`zone_type` 1 또는 2) — IPv4 존과 IPv6 존을 더해도 같은 양을 두 번 세지 않는다 |
+| (IPv4·IPv6 합계) | `summary = true` AND `stat_ip_version = ipv4·ipv6` | 위 두 위젯 어디에도 섞이지 않는다 |
+
+합계 칸이 없는 모듈은 모두 `summary = false`이고 `stat_ip_version`을 담지 않는다.
+
+### bool 사전과 `summary`
+
+`summary.json`이 값이 bool인 첫 사전이다. 생성물에는 문자열 사전으로 `"true"`/`"false"`를 담고, ingest가 대상 타입(bool)으로 바꾼다
+(Go·Java ingest가 이미 그렇게 한다). 합계 칸이 없는 모듈은 원래 `const false`를 써야 하지만 ingest catalog·mapcompile이 bool `const`를
+거절한다 — 그래서 로그 종류 칸을 `summary_none` 표(모든 값 false)로 찾는다. D5가 bool `const`를 지원하면 `const false`로 바꾸고 표를 지운다.
+
+### 골든
+
+`golden/<모듈>/expanded.json`이 펼친 레코드 N개의 기대값이다(`ReferenceMapper.expand`가 만든다). 레코드마다 `journal_header`(+ `expand_index`·
+`expand_count`), `has_raw`(머리만 true), `fields`. `MappingTableTest`가 생성된 표(`Expands`)만으로 같은 결과를 내는지, 값 칸을 깨뜨린
+변형(수가 아님·음수·NaN·넘침·빈 칸·전부 빔)에서도 같은지 본다.
+
+### 저장·질의 (lead 결정 2026-12-09)
+
+- `schema/ddl/clickhouse/storage.properties` `table.categories`에 `metrics`를 더했다(`log_metrics`, 보관 90일). 롤업 원천에는 넣지 않았다.
+  `expand_index` 보관과 `counter` 롤업은 F11.
+- 카테고리를 고르지 않은 질의는 `metrics`를 보지 않는다(`data-query` `engine.DefaultScope` — 기준 구현·ClickHouse·Lucene 공통).
+  카운터 위젯은 `category = "metrics"`를 필터에 적는다.

@@ -76,6 +76,7 @@ final class JavaEmitter {
         files.put(DIR + "/CommonModel.java", commonModel());
         files.put(DIR + "/SchemaResources.java", schemaResources());
         files.put(DIR + "/Mappings.java", mappings());
+        files.put(DIR + "/Expands.java", expands());
         return files;
     }
 
@@ -747,6 +748,140 @@ final class JavaEmitter {
                     }
                 }
                 """);
+        return out.toString();
+    }
+
+    /** 펼치기 표 (작업 A11). Go 생성물(schemagen.ModuleExpands)과 같은 내용이다. */
+    private String expands() {
+        ExpandRules.Limits limits = registry.expandLimits();
+        StringBuilder out = new StringBuilder(HEADER);
+        out.append("""
+
+                import java.util.List;
+                import java.util.Map;
+                import java.util.Optional;
+
+                /**
+                 * 펼치기 표 (작업 A11). 원천은 schema/model/mappings/&lt;모듈&gt;.json의 expand 블록이고, 실행 규칙(바탕 필드,
+                 * 낼 줄 고르기, 부분 실패, expand_index·expand_count, 원문은 머리 레코드만)은 spec/journal/expand.md가
+                 * 규범이다. 요약은 schema/README.md §14.
+                 *
+                 * <p>지금(A11) {@link Parsers.Column#mapped()}는 펼치기가 읽는 칸을 포함하지 않는다 — 펼치기를 모르는 엔진이
+                 * 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 한다. 펼치기를 구현하는 엔진은 {@link Row#from()}의 칸을
+                 * 장비 고유 필드로 담지 않는다(expand.md §2.3).
+                 *
+                 * <p>Go 생성물(schemagen.ModuleExpands)과 같은 내용이다.
+                 *
+                 * <p>스레드 안전: 전부 불변이다.
+                 */
+                public final class Expands {
+
+                    /** 줄 하나에서 나오는 레코드 수 상한 = rows 수 상한 (transforms.json expand.limits). */
+                    public static final int MAX_ROWS = %d;
+                    /** 차원 수 상한. */
+                    public static final int MAX_DIMENSIONS = %d;
+                    /** 값 수 상한. */
+                    public static final int MAX_VALUES = %d;
+
+                    /**
+                     * 차원·값 필드 하나.
+                     *
+                     * @param fieldId 대상 공통·카테고리 필드의 field_id
+                     * @param name    진단용 이름
+                     * @param type    대상의 표준 타입. 차원은 STRING·INT32·INT64·BOOL, 값은 INT64·DOUBLE
+                     */
+                    public record Field(int fieldId, String name, FieldIds.FieldType type) {
+                    }
+
+                    /**
+                     * 펼칠 줄 하나. setInt·setString은 {@link Expand#dimensions()}와, from·rawFieldIds는
+                     * {@link Expand#values()}와 같은 자리다.
+                     *
+                     * @param setInt      차원 대상이 INT32·INT64면 그 값, BOOL이면 1(true)·0(false). 문자열 차원은 0
+                     * @param setString   차원 대상이 STRING이면 그 값. 아니면 빈 문자열
+                     * @param from        값 칸 번호. {@link Parsers#columnsOf(int)}의 인덱스다
+                     * @param rawFieldIds from과 같은 자리. 값이 수가 아니거나 음수·NaN·무한대면 원문을 이 raw.&lt;칸&gt;에 담는다
+                     */
+                    public record Row(List<Long> setInt, List<String> setString, List<Integer> from, List<Integer> rawFieldIds) {
+
+                        // 표는 생성 시점에 정해지고 바뀌지 않는다. 방어적 복사로 불변을 구조로 보장한다 (docs/coding-rules.md §4 Java).
+                        public Row {
+                            setInt = List.copyOf(setInt);
+                            setString = List.copyOf(setString);
+                            from = List.copyOf(from);
+                            rawFieldIds = List.copyOf(rawFieldIds);
+                        }
+                    }
+
+                    /**
+                     * 모듈 하나의 펼치기 표.
+                     *
+                     * @param rows 콘텐츠의 rows 순서. 낸 줄에 이 순서대로 0부터 expand_index를 붙인다(expand.md §3.2)
+                     */
+                    public record Expand(List<Field> dimensions, List<Field> values, List<Row> rows) {
+
+                        public Expand {
+                            dimensions = List.copyOf(dimensions);
+                            values = List.copyOf(values);
+                            rows = List.copyOf(rows);
+                        }
+                    }
+
+                    private static final Map<Integer, Expand> EXPANDS_BY_MODULE = Map.ofEntries(
+                """.formatted(limits.rows(), limits.dimensions(), limits.values()));
+        List<Map.Entry<String, MappingTable.ExpandTable>> modules =
+                List.copyOf(MappingTable.buildExpands(registry).entrySet());
+        for (int i = 0; i < modules.size(); i++) {
+            MappingTable.ExpandTable table = modules.get(i).getValue();
+            out.append("            Map.entry(Modules.MODULE_").append(constant(modules.get(i).getKey()))
+                    .append(", new Expand(\n");
+            out.append("                    List.of(").append(javaExpandFields(table.dimensions())).append("),\n");
+            out.append("                    List.of(").append(javaExpandFields(table.values())).append("),\n");
+            out.append("                    List.of(\n");
+            for (int j = 0; j < table.rows().size(); j++) {
+                MappingTable.ExpandRow row = table.rows().get(j);
+                StringBuilder ints = new StringBuilder();
+                for (int k = 0; k < row.setInt().size(); k++) {
+                    ints.append(k == 0 ? "" : ", ").append(row.setInt().get(k)).append("L");
+                }
+                StringBuilder strings = new StringBuilder();
+                for (int k = 0; k < row.setString().size(); k++) {
+                    strings.append(k == 0 ? "" : ", ").append(Names.quote(row.setString().get(k)));
+                }
+                out.append("                            new Row(List.of(").append(ints)
+                        .append("), List.of(").append(strings)
+                        .append("), List.of(").append(joined(row.from()))
+                        .append("), List.of(").append(joined(row.rawFieldIds())).append("))")
+                        .append(j == table.rows().size() - 1 ? "\n" : ",\n");
+            }
+            out.append("                    )))").append(i == modules.size() - 1 ? "\n    );\n" : ",\n");
+        }
+        out.append("""
+
+                    private Expands() {
+                    }
+
+                    /**
+                     * 모듈의 펼치기 표.
+                     *
+                     * @return 펼치기가 없는 모듈이면 빈 값 — 줄 하나가 레코드 하나다
+                     */
+                    public static Optional<Expand> of(int moduleId) {
+                        return Optional.ofNullable(EXPANDS_BY_MODULE.get(moduleId));
+                    }
+                }
+                """);
+        return out.toString();
+    }
+
+    private static String javaExpandFields(List<MappingTable.ExpandField> fields) {
+        StringBuilder out = new StringBuilder();
+        for (int i = 0; i < fields.size(); i++) {
+            MappingTable.ExpandField field = fields.get(i);
+            out.append(i == 0 ? "" : ", ").append("new Field(").append(field.fieldId())
+                    .append(", ").append(Names.quote(field.name()))
+                    .append(", FieldIds.FieldType.").append(field.type().constantName()).append(")");
+        }
         return out.toString();
     }
 

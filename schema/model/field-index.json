@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 4,
+  "schema_version": 5,
   "names": [
     {
       "name": "action",
@@ -39,6 +39,108 @@
         "string"
       ],
       "collation": "ci"
+    },
+    {
+      "name": "admin_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "관리자 아이디 — 관리자 ID",
+      "collation": "ci"
+    },
+    {
+      "name": "admin_ip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "관리자 IP 주소 — 접속 IP",
+      "collation": "ci"
+    },
+    {
+      "name": "admin_level",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "관리자 권한 — 시스템 관리자 등급, 기본시스템관리자/시스템관리자/Zone관리자/읽기 관리자/SystemLevel",
+      "collation": "ci"
+    },
+    {
+      "name": "alert_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "이벤트 경보 아이디 — 경보 ID (1000~9999 4자리의 숫자) ※ 참조",
+      "collation": "ci"
+    },
+    {
+      "name": "allow_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "허용 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "allow_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_allow_deny_traffic",
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "허용 데이터",
+      "collation": "n/a"
+    },
+    {
+      "name": "allow_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_allow_deny_traffic",
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "허용 패킷 수",
+      "collation": "n/a"
+    },
+    {
+      "name": "allow_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "허용 PPS",
+      "collation": "n/a"
     },
     {
       "name": "app",
@@ -308,6 +410,58 @@
       "collation": "ci"
     },
     {
+      "name": "block_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "차단 트래픽(bps) — 차단 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "block_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "차단 트래픽(bytes) — 차단 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "block_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "차단 트래픽(pkts) — 차단 패킷수",
+      "collation": "n/a"
+    },
+    {
+      "name": "block_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "차단 트래픽(pps) — 차단 PPS",
+      "collation": "n/a"
+    },
+    {
       "name": "block_reason",
       "kind": "device",
       "types": [
@@ -330,6 +484,18 @@
       ],
       "description": "차단 시간 — 차단 시간 (초) (0",
       "collation": "n/a"
+    },
+    {
+      "name": "bypass",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "인터페이스 Bypass 상태 — trueYellow2.0.12 0 : Normal, 1 : Bypass",
+      "collation": "ci"
     },
     {
       "name": "bytes",
@@ -412,6 +578,18 @@
       "collation": "n/a"
     },
     {
+      "name": "collisions",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "충돌",
+      "collation": "n/a"
+    },
+    {
       "name": "connection_info.protocol_num",
       "kind": "alias",
       "alias_of": "proto",
@@ -438,9 +616,637 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End"
+        "Attack_End",
+        "bridgePort",
+        "physicalPort",
+        "dpxStatus",
+        "NMS_Performance_Data"
       ],
       "description": "Data field에 모인 log의 개수 (미사용)",
+      "collation": "ci"
+    },
+    {
+      "name": "cp_core",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "제어 처리 코어 사용률 — CP 코어 사용률 : Control Plane, 로그/통계/정책/내부 통신에 사용되는 Core / 소수점 1자리 trueYellow2.0.12",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu0",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU0",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu1",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU1",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu10",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU10",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu11",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU11",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu12",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU12",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu13",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU13",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu14",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU14",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu15",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU15",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu16",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU16",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu17",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU17",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu18",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU18",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu19",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU19",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu2",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU2",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu20",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU20",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu21",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU21",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu22",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU22",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu23",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU23",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu24",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU24",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu25",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU25",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu26",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU26",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu27",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU27",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu28",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU28",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu29",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU29",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu3",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU3",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu30",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU30",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu31",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU31",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu32",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU32",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu33",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU33",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu34",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU34",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu35",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU35",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu36",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU36",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu37",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU37",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu38",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU38",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu39",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU39",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu4",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU4",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu40",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU40",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu41",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU41",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu42",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU42",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu43",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU43",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu44",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU44",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu45",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU45",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu46",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU46",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu47",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU47",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu5",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU5",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu6",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU6",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu7",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU7",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu8",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU8",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu9",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "CPU9",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu_count",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_system"
+      ],
+      "description": "CPU 갯수",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu_temperature",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "CPU 온도 — 정수 (섭씨 온도 값) trueYellow2.0.12",
+      "collation": "n/a"
+    },
+    {
+      "name": "cpu_temperature_per",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_system"
+      ],
+      "description": "CPU 별 온도 — CPU 별 온도 (구분자 ;)",
       "collation": "ci"
     },
     {
@@ -466,6 +1272,18 @@
       ],
       "description": "장비가 구간 안에서 잰 CPU 사용률 최고치(%) (3501 cpu_max). 구간 평균은 cpu_usage에 담는다 (S7)",
       "collation": "n/a"
+    },
+    {
+      "name": "cpu_usage_per",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_system"
+      ],
+      "description": "CPU 별 사용량 — CPU 별 사용량 (구분자 ;)",
+      "collation": "ci"
     },
     {
       "name": "csc_equipment_code",
@@ -542,6 +1360,18 @@
       "collation": "n/a"
     },
     {
+      "name": "data.version",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "버전 — 펌웨어 버전. 예) 1.6.5.1(Build 333) (최대 50 Bytes)",
+      "collation": "ci"
+    },
+    {
       "name": "ddos_filter_id",
       "kind": "device",
       "types": [
@@ -600,10 +1430,37 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "구분 문자 — 구분자",
       "collation": "ci"
+    },
+    {
+      "name": "deny_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_allow_deny_traffic"
+      ],
+      "description": "차단 데이터",
+      "collation": "n/a"
+    },
+    {
+      "name": "deny_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_allow_deny_traffic"
+      ],
+      "description": "차단 패킷",
+      "collation": "n/a"
     },
     {
       "name": "description",
@@ -827,6 +1684,19 @@
       "collation": "ci"
     },
     {
+      "name": "detect_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "탐지 트래픽(bps) — 탐지 BPS",
+      "collation": "n/a"
+    },
+    {
       "name": "detect_bytes",
       "kind": "category",
       "types": [
@@ -873,6 +1743,19 @@
       "collation": "n/a"
     },
     {
+      "name": "detect_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "탐지 트래픽(pps) — 탐지 PPS",
+      "collation": "n/a"
+    },
+    {
       "name": "detour",
       "kind": "device",
       "types": [
@@ -885,13 +1768,57 @@
       "collation": "ci"
     },
     {
+      "name": "dev.category",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "이벤트 종류",
+      "collation": "ci",
+      "source_name": "category"
+    },
+    {
+      "name": "dev.detect_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "탐지 트래픽(bytes) — 탐지 바이트",
+      "collation": "n/a",
+      "source_name": "detect_bytes"
+    },
+    {
+      "name": "dev.detect_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "탐지 트래픽(pkts) — 탐지 패킷수",
+      "collation": "n/a",
+      "source_name": "detect_pkts"
+    },
+    {
       "name": "dev.device_id",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "장비 아이디 — 장비 Unique ID",
       "collation": "ci",
@@ -919,7 +1846,9 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "Aips_Interface",
+        "Aips_Securityzone"
       ],
       "description": "수신 데이터(byte)",
       "collation": "n/a",
@@ -933,7 +1862,9 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "Aips_Interface",
+        "Aips_Securityzone"
       ],
       "description": "수신 패킷 갯수",
       "collation": "n/a",
@@ -987,7 +1918,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "Aips_Interface"
       ],
       "description": "송신 데이터(byte)",
       "collation": "n/a",
@@ -1001,7 +1933,8 @@
       ],
       "modules": [
         "traffic_allow",
-        "traffic_deny"
+        "traffic_deny",
+        "Aips_Interface"
       ],
       "description": "송신 패킷 갯수",
       "collation": "n/a",
@@ -1026,6 +1959,18 @@
       "collation": "n/a"
     },
     {
+      "name": "device_code",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "NMS_Performance_Data"
+      ],
+      "description": "장비 이름",
+      "collation": "ci"
+    },
+    {
       "name": "device_id",
       "kind": "common",
       "types": [
@@ -1033,6 +1978,30 @@
       ],
       "description": "device-registry가 부여한 장비 ID. 미등록은 0",
       "collation": "n/a"
+    },
+    {
+      "name": "device_model",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "장비 모델 — 장비 모델명. 예) UTM1000 (최대 20 Bytes) - Gen3/4 구분 없음",
+      "collation": "ci"
+    },
+    {
+      "name": "device_sequence",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "NMS_Performance_Data"
+      ],
+      "description": "장비 번호",
+      "collation": "ci"
     },
     {
       "name": "device_type",
@@ -1084,6 +2053,18 @@
       ],
       "description": "트래픽 방향. 장비 코드값을 정규 라벨로 바꾼 것이다 (dictionaries/direction.json)",
       "collation": "ci"
+    },
+    {
+      "name": "disk_resource",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "디스크 용량 — 디스크 용량(byte)",
+      "collation": "n/a"
     },
     {
       "name": "disk_usage",
@@ -1156,6 +2137,54 @@
       "collation": "n/a"
     },
     {
+      "name": "dp0_core",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "패킷 처리 코어 0 — 패킷 처리 코어 0 사용률 : Dual-CPU 중 첫번째 CPU (Left 위치) / 소수점 1자리 trueYellow2.0.12",
+      "collation": "n/a"
+    },
+    {
+      "name": "dp1_core",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "패킷 처리 코어 1 — 패킷 처리 코어 1 사용률 : Dual-CPU 중 두번째 CPU (Right 위치) / 소수점 1자리 trueYellow2.0.12",
+      "collation": "n/a"
+    },
+    {
+      "name": "dp_count",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "DP 개수",
+      "collation": "ci"
+    },
+    {
+      "name": "dp_usage",
+      "kind": "device",
+      "types": [
+        "double"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "DP 사용률 — worker thread cpu 사용률",
+      "collation": "n/a"
+    },
+    {
       "name": "dport",
       "kind": "alias",
       "alias_of": "dst_port",
@@ -1163,6 +2192,18 @@
         "int32"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "dpx_mode",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "라이선스 — 라이선스 구분 (0:없음, 1:inline, 2:guard, 3:detector, 4:monitor)",
+      "collation": "ci"
     },
     {
       "name": "dst_asset_app",
@@ -1392,7 +2433,11 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End"
+        "Attack_End",
+        "bridgePort",
+        "physicalPort",
+        "dpxStatus",
+        "NMS_Performance_Data"
       ],
       "description": "0 : 암호화 안함, 0 이상 : 암호화 종류",
       "collation": "ci"
@@ -1523,6 +2568,30 @@
       "collation": "n/a"
     },
     {
+      "name": "event_detail",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "설명 — 이벤트 상세",
+      "collation": "ci"
+    },
+    {
+      "name": "event_level",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "위험도 — 이벤트 레벨, critical/error/warnig/information/debugging",
+      "collation": "ci"
+    },
+    {
       "name": "event_message",
       "kind": "category",
       "types": [
@@ -1535,6 +2604,18 @@
       "collation": "ci"
     },
     {
+      "name": "event_subject",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "작업 — 이벤트 발생 내역",
+      "collation": "ci"
+    },
+    {
       "name": "event_time",
       "kind": "common",
       "types": [
@@ -1542,6 +2623,79 @@
       ],
       "description": "장비가 기록한 이벤트 시각. 검색의 기본 시간 축",
       "collation": "n/a"
+    },
+    {
+      "name": "fan_center",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "중앙 Fan RPM — trueYellow2.0.12 장비 모델별로 제공되는 팬 정보 개수와 의미가 다를 수 있으며, 일부 값은 0 또는 공란일 수 있다.",
+      "collation": "n/a"
+    },
+    {
+      "name": "fan_count",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus",
+        "stat_system"
+      ],
+      "description": "후면 Fan 갯수 — trueYellow2.1.2 후면 Fan 갯수",
+      "collation": "n/a"
+    },
+    {
+      "name": "fan_etc_0",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "추가 Fan RPM — trueYellow2.1.2 장비 모델별로 제공되는 팬 정보 개수와 의미가 다를 수 있으며, 일부 값은 0 또는 공란일 수 있다.",
+      "collation": "n/a"
+    },
+    {
+      "name": "fan_left",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "좌측 Fan RPM — trueYellow2.0.12 장비 모델별로 제공되는 팬 정보 개수와 의미가 다를 수 있으며, 일부 값은 0 또는 공란일 수 있다.",
+      "collation": "n/a"
+    },
+    {
+      "name": "fan_right",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "우측 Fan RPM — trueYellow2.0.12 장비 모델별로 제공되는 팬 정보 개수와 의미가 다를 수 있으며, 일부 값은 0 또는 공란일 수 있다.",
+      "collation": "n/a"
+    },
+    {
+      "name": "fan_rpm_per",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "stat_system"
+      ],
+      "description": "FAN 속도 — FAN 별 RPM 수치 (구분자 ;), 없는 경우 off",
+      "collation": "ci"
     },
     {
       "name": "file.name",
@@ -1658,6 +2812,30 @@
       "collation": "ci"
     },
     {
+      "name": "ha",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "HA — ha 상태(현재 미사용)",
+      "collation": "ci"
+    },
+    {
+      "name": "header.version",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "Log Format version (현재 3 고정)",
+      "collation": "ci"
+    },
+    {
       "name": "header_size",
       "kind": "device",
       "types": [
@@ -1688,7 +2866,10 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "호스트 별칭",
       "collation": "ci"
@@ -1702,7 +2883,10 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "stat_interface",
+        "stat_allow_deny_traffic",
+        "stat_system"
       ],
       "description": "장비 아이디 — 장비 uniqkey",
       "collation": "ci"
@@ -1717,7 +2901,13 @@
         "traffic_allow",
         "traffic_deny",
         "security_ips",
-        "Aips_Event"
+        "Aips_Event",
+        "stat_interface",
+        "stat_allow_deny_traffic",
+        "stat_system",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "장비이름 — 장비 호스트명",
       "collation": "ci"
@@ -1731,7 +2921,10 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End"
+        "Attack_End",
+        "bridgePort",
+        "physicalPort",
+        "dpxStatus"
       ],
       "description": "호스트 이름",
       "collation": "ci"
@@ -1782,6 +2975,102 @@
       "collation": "ci"
     },
     {
+      "name": "icmp_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 수신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 수신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 수신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 수신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 송신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 송신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 송신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "icmp_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "ICMP 송신 PPS",
+      "collation": "n/a"
+    },
+    {
       "name": "icmp_type",
       "kind": "device",
       "types": [
@@ -1802,10 +3091,170 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End"
+        "Attack_End",
+        "bridgePort",
+        "physicalPort",
+        "dpxStatus",
+        "NMS_Performance_Data"
       ],
       "description": "장비 아이디 — 장비 ID",
       "collation": "ci"
+    },
+    {
+      "name": "in_data",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "인바운드 트래픽(Bps) — inboud data (bps)",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ETC(bytes) — 인바운드 DROP bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ETC(pkts) — 인바운드 DROP packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ICMP(bytes) — 인바운드 DROP bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ICMP(pkts) — 인바운드 DROP packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ICMPv6(bytes) — 인바운드 DROP bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_icmpv6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 ICMPv6(pkts) — 인바운드 DROP packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 TCP(bytes) — 인바운드 DROP bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 TCP(pkts) — 인바운드 DROP packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 전체(bytes) — 인바운드 DROP bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 전체(pkts) — 인바운드 DROP packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 UDP(bytes) — 인바운드 DROP bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_drop_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 차단 UDP(pkts) — 인바운드 DROP packets udp",
+      "collation": "n/a"
     },
     {
       "name": "in_nic",
@@ -1815,6 +3264,306 @@
         "string"
       ],
       "collation": "ci"
+    },
+    {
+      "name": "in_pkt",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "인바운드 패킷 — inbound packet (pps)",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ETC(bytes) — 인바운드 RX bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ETC(pkts) — 인바운드 RX packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ICMP(bytes) — 인바운드 RX bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ICMP(pkts) — 인바운드 RX packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ICMPv6(bytes) — 인바운드 RX bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_icmpv6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX ICMPv6(pkts) — 인바운드 RX packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX TCP(bytes) — 인바운드 RX bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX TCP(pkts) — 인바운드 RX packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX 전체(bytes) — 인바운드 RX bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX 전체(pkts) — 인바운드 RX packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX UDP(bytes) — 인바운드 RX bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_rx_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 RX UDP(pkts) — 인바운드 RX packets udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ETC(bytes) — 인바운드 TX bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ETC(pkts) — 인바운드 TX packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ICMP(bytes) — 인바운드 TX bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ICMP(pkts) — 인바운드 TX packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ICMPv6(bytes) — 인바운드 TX bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_icmpv6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX ICMPv6(pkts) — 인바운드 TX packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX TCP(bytes) — 인바운드 TX bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX TCP(pkts) — 인바운드 TX packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX 전체(bytes) — 인바운드 TX bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX 전체(pkts) — 인바운드 TX packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX UDP(bytes) — 인바운드 TX bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "in_tx_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "인바운드 TX UDP(pkts) — 인바운드 TX packets udp",
+      "collation": "n/a"
     },
     {
       "name": "in_zone",
@@ -1986,7 +3735,10 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "LEEF 버전",
       "collation": "ci"
@@ -2085,6 +3837,30 @@
         "Aips_Event"
       ],
       "description": "최대 지연 시간 — trueYellow1.1.11최대 매칭 시간",
+      "collation": "n/a"
+    },
+    {
+      "name": "mem_byte_resource",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "메모리 용량 — 메모리 용량(byte)",
+      "collation": "n/a"
+    },
+    {
+      "name": "mem_byte_used",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "메모리 사용량 — 메모리 사용량(byte)",
       "collation": "n/a"
     },
     {
@@ -2200,7 +3976,8 @@
         "string"
       ],
       "modules": [
-        "dpxIps"
+        "dpxIps",
+        "dpxStatus"
       ],
       "description": "필터 이름 — 'DPX' 고정값 (Rakeen 인경우 'DDoS' 고정값)",
       "collation": "ci"
@@ -2291,6 +4068,31 @@
       "collation": "ci"
     },
     {
+      "name": "nif_status",
+      "kind": "device",
+      "types": [
+        "int32"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "인터페이스 상태 — phy nif link status ( 0 : link down, 1 : link on )",
+      "collation": "n/a"
+    },
+    {
+      "name": "nif_total",
+      "kind": "device",
+      "types": [
+        "int32"
+      ],
+      "modules": [
+        "bridgePort",
+        "physicalPort"
+      ],
+      "description": "인터페이스 전체 — bridge nif 전체 여부 ( 0 bridge 전체 )",
+      "collation": "n/a"
+    },
+    {
       "name": "offset",
       "kind": "device",
       "types": [
@@ -2306,6 +4108,18 @@
       "collation": "ci"
     },
     {
+      "name": "omc_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "NMS_Performance_Data"
+      ],
+      "description": "고객사 아이디",
+      "collation": "ci"
+    },
+    {
       "name": "origin_filename",
       "kind": "device",
       "types": [
@@ -2318,6 +4132,258 @@
       "collation": "ci"
     },
     {
+      "name": "other_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 수신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 수신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 수신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 수신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 송신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 송신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 송신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "other_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "기타 송신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_data",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "아웃바운드 트래픽(Bps) — outbound data(bps)",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ETC(bytes) — 아웃바운드 DROP bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ETC(pkts) — 아웃바운드 DROP packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_icmp6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ICMPv6(pkts) — 아웃바운드 DROP packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ICMP(bytes) — 아웃바운드 DROP bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ICMP(pkts) — 아웃바운드 DROP packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 ICMPv6(bytes) — 아웃바운드 DROP bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 TCP(bytes) — 아웃바운드 DROP bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 TCP(pkts) — 아웃바운드 DROP packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 전체(bytes) — 아웃바운드 DROP bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 전체(pkts) — 아웃바운드 DROP packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 UDP(bytes) — 아웃바운드 DROP bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_drop_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 차단 UDP(pkts) — 아웃바운드 DROP packets udp",
+      "collation": "n/a"
+    },
+    {
       "name": "out_nic",
       "kind": "alias",
       "alias_of": "dst_iface",
@@ -2325,6 +4391,306 @@
         "string"
       ],
       "collation": "ci"
+    },
+    {
+      "name": "out_pkt",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "아웃바운드 패킷 — outbound packet (pps)",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ETC(bytes) — 아웃바운드 RX bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ETC(pkts) — 아웃바운드 RX packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ICMP(bytes) — 아웃바운드 RX bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ICMP(pkts) — 아웃바운드 RX packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ICMPv6(bytes) — 아웃바운드 RX bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_icmpv6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX ICMPv6(pkts) — 아웃바운드 RX packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX TCP(bytes) — 아웃바운드 RX bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX TCP(pkts) — 아웃바운드 RX packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX 전체(bytes) — 아웃바운드 RX bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX 전체(pkts) — 아웃바운드 RX packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX UDP(bytes) — 아웃바운드 RX bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_rx_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 RX UDP(pkts) — 아웃바운드 RX packets udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_etc_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ETC(bytes) — 아웃바운드 TX bytes etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_etc_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ETC(pkts) — 아웃바운드 TX packets etc",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_icmp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ICMP(bytes) — 아웃바운드 TX bytes icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_icmp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ICMP(pkts) — 아웃바운드 TX packets icmp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_icmpv6_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ICMPv6(bytes) — 아웃바운드 TX bytes icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_icmpv6_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX ICMPv6(pkts) — 아웃바운드 TX packets icmpv6",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_tcp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX TCP(bytes) — 아웃바운드 TX bytes tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_tcp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX TCP(pkts) — 아웃바운드 TX packets tcp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX 전체(bytes) — 아웃바운드 TX bytes total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX 전체(pkts) — 아웃바운드 TX packets total",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_udp_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX UDP(bytes) — 아웃바운드 TX bytes udp",
+      "collation": "n/a"
+    },
+    {
+      "name": "out_tx_udp_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "bridgePort"
+      ],
+      "description": "아웃바운드 TX UDP(pkts) — 아웃바운드 TX packets udp",
+      "collation": "n/a"
     },
     {
       "name": "out_zone",
@@ -2412,6 +4778,30 @@
         "Aips_Event"
       ],
       "description": "규칙 탐지 비율 — trueYellow1.1.11탐지 비율",
+      "collation": "n/a"
+    },
+    {
+      "name": "oversub_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "Oversubscription drop 바이트 — logtype: interface , proto=N\\A 인 경우에 출력되는 필드.Oversubscription으로 drop된 바이트 수",
+      "collation": "n/a"
+    },
+    {
+      "name": "oversub_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "Oversubscription drop 패킷 — logtype: interface , proto=N\\A 인 경우에 출력되는 필드. / Oversubscription으로 drop된 패킷 수",
       "collation": "n/a"
     },
     {
@@ -2543,6 +4933,18 @@
       "collation": "n/a"
     },
     {
+      "name": "pid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "PID — process id",
+      "collation": "ci"
+    },
+    {
       "name": "pkt_len",
       "kind": "device",
       "types": [
@@ -2574,6 +4976,18 @@
       ],
       "description": "전체 패킷 수",
       "collation": "n/a"
+    },
+    {
+      "name": "pname",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "프로세스 이름 — 프로세스명",
+      "collation": "ci"
     },
     {
       "name": "pol_reverse",
@@ -2624,6 +5038,18 @@
       "collation": "ci"
     },
     {
+      "name": "power_status",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "전원 장치 상태 — 전원 장치 이상 (0:정상, 1:이상) - 모든 전원이 정상인 경우만 정상",
+      "collation": "ci"
+    },
+    {
       "name": "priority",
       "kind": "alias",
       "alias_of": "severity",
@@ -2639,7 +5065,10 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "제품 — 제품 - AIPS 고정",
       "collation": "ci"
@@ -2703,6 +5132,30 @@
       "collation": "n/a"
     },
     {
+      "name": "proxy0_core",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "proxy0 core 사용률 — trueYellow2.1.3 프록시 코어 사용 상태를 나타내는 보조 필드로, 장비 환경에 따라 의미 있는 값이 출력된다.",
+      "collation": "n/a"
+    },
+    {
+      "name": "proxy1_core",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "proxy1 core 사용률 — trueYellow2.1.3 proxy0_core와 함께 프록시 코어 사용 상태를 해석하는 필드로, 모델 및 동작 모드에 따라 값이 달라질 수 있다.",
+      "collation": "n/a"
+    },
+    {
       "name": "proxy_session_type",
       "kind": "device",
       "types": [
@@ -2713,6 +5166,30 @@
       ],
       "description": "프록시 세션 타입 — 0: 프록시 세션 아님1: 클라이언트 세션2: 서버 세션",
       "collation": "n/a"
+    },
+    {
+      "name": "psu_lower",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "전원 장치(아래) 상태 — 0 : 정상, 1 : 이상 trueYellow2.0.12",
+      "collation": "ci"
+    },
+    {
+      "name": "psu_upper",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "전원 장치(위) 상태 — 0 : 정상, 1 : 이상 trueYellow2.0.12",
+      "collation": "ci"
     },
     {
       "name": "rate",
@@ -2869,6 +5346,19 @@
       "collation": "ci"
     },
     {
+      "name": "rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "RX 트래픽(bps) — 유입 BPS",
+      "collation": "n/a"
+    },
+    {
       "name": "rx_bytes",
       "kind": "category",
       "types": [
@@ -2878,6 +5368,55 @@
         "traffic"
       ],
       "description": "수신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_drop_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort",
+        "Aips_Interface"
+      ],
+      "description": "RX 차단 트래픽(pkts) — RX drop packets",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_dropped",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "수신 DROP",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_error_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "RX Error(pkts) — RX error packets",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_errors",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "수신 ERROR",
       "collation": "n/a"
     },
     {
@@ -2893,6 +5432,18 @@
       "collation": "ci"
     },
     {
+      "name": "rx_jumbo_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "RX Jumbo(pkts) — RX jumbo packets",
+      "collation": "n/a"
+    },
+    {
       "name": "rx_pkts",
       "kind": "category",
       "types": [
@@ -2902,6 +5453,43 @@
         "traffic"
       ],
       "description": "수신 패킷 수",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface",
+        "Aips_Securityzone"
+      ],
+      "description": "RX 트래픽(pps) — 유입 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "전체 RX 트래픽(bytes) — RX total bytes",
+      "collation": "n/a"
+    },
+    {
+      "name": "rx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "전체 RX 트래픽(pkts) — RX total packets",
       "collation": "n/a"
     },
     {
@@ -3461,6 +6049,18 @@
       "collation": "ci"
     },
     {
+      "name": "speed",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "인터페이스 Speed — trueYellow2.0.12 단위 : Mbps",
+      "collation": "n/a"
+    },
+    {
       "name": "sport",
       "kind": "alias",
       "alias_of": "src_port",
@@ -3692,6 +6292,18 @@
       "collation": "ci"
     },
     {
+      "name": "stat_ip_version",
+      "kind": "category",
+      "types": [
+        "string"
+      ],
+      "categories": [
+        "metrics"
+      ],
+      "description": "카운터 행이 덮는 IP 버전 (3013·3014 zone_type: 0 = Total Zone → all, 1 → ipv4, 2 → ipv6). summary_type = 1(합계)이 전체·IPv4·IPv6 합계를 가르지 못해서 둔다 — 장비 전체 위젯은 summary = true AND stat_ip_version = all, 존별 위젯은 summary = false (A11, lead 결정 2026-12-09)",
+      "collation": "ci"
+    },
+    {
       "name": "stat_zone",
       "kind": "category",
       "types": [
@@ -3778,6 +6390,18 @@
       "collation": "n/a"
     },
     {
+      "name": "subcategory",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "이벤트 상세 종류",
+      "collation": "ci"
+    },
+    {
       "name": "summary",
       "kind": "category",
       "types": [
@@ -3828,13 +6452,38 @@
       "collation": "ci"
     },
     {
+      "name": "sync_mode",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "Zone 동기화 모드 — zone동기화 운용 모드 (0:OFF, 1:MASTER, 2:SLAVE)",
+      "collation": "ci"
+    },
+    {
+      "name": "system_ip",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "시스템 IP — 접속 장비 IP",
+      "collation": "n/a"
+    },
+    {
       "name": "szone_group",
       "kind": "device",
       "types": [
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Securityzone"
       ],
       "description": "SecurityZone 그룹 — 시큐리티존 ID",
       "collation": "ci"
@@ -3938,12 +6587,120 @@
       "collation": "n/a"
     },
     {
+      "name": "tcp_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 수신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 수신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 수신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 수신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 송신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 송신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 송신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "tcp_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TCP 송신 PPS",
+      "collation": "n/a"
+    },
+    {
       "name": "tenant_id",
       "kind": "common",
       "types": [
         "int32"
       ],
       "description": "데이터 격리 단위. 온프레미스는 0 (ADR-0002)",
+      "collation": "n/a"
+    },
+    {
+      "name": "thread_count",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_System_Resource"
+      ],
+      "description": "스레드 개수 — 쓰레드 개수",
       "collation": "n/a"
     },
     {
@@ -4049,39 +6806,99 @@
       "collation": "n/a"
     },
     {
-      "name": "total_rx_bytes",
-      "kind": "alias",
-      "alias_of": "rx_bytes",
+      "name": "total_rx_bps",
+      "kind": "device",
       "types": [
         "int64"
       ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 수신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "total_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 수신 바이트",
       "collation": "n/a"
     },
     {
       "name": "total_rx_pkts",
-      "kind": "alias",
-      "alias_of": "rx_pkts",
+      "kind": "device",
       "types": [
         "int64"
       ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 수신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "total_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 수신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "total_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 송신 BPS",
       "collation": "n/a"
     },
     {
       "name": "total_tx_bytes",
-      "kind": "alias",
-      "alias_of": "tx_bytes",
+      "kind": "device",
       "types": [
         "int64"
       ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 송신 바이트",
       "collation": "n/a"
     },
     {
       "name": "total_tx_pkts",
-      "kind": "alias",
-      "alias_of": "tx_pkts",
+      "kind": "device",
       "types": [
         "int64"
       ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 송신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "total_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "TOTAL 송신 PPS",
       "collation": "n/a"
     },
     {
@@ -4151,6 +6968,18 @@
       "collation": "ci"
     },
     {
+      "name": "tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "TX 트래픽(bps) — TX BPS",
+      "collation": "n/a"
+    },
+    {
       "name": "tx_bytes",
       "kind": "category",
       "types": [
@@ -4160,6 +6989,54 @@
         "traffic"
       ],
       "description": "송신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_drop_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "TX Drop(pkts) — TX drop packets",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_dropped",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "송신 DROP",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_error_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "TX Error(pkts) — TX error packets",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_errors",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "송신 ERROR",
       "collation": "n/a"
     },
     {
@@ -4175,6 +7052,18 @@
       "collation": "ci"
     },
     {
+      "name": "tx_jumbo_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "TX Jumbo(pkts) — TX jumbo packets",
+      "collation": "n/a"
+    },
+    {
       "name": "tx_pkts",
       "kind": "category",
       "types": [
@@ -4184,6 +7073,42 @@
         "traffic"
       ],
       "description": "송신 패킷 수",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "TX 트래픽(pps) — TX PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_total_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "전체 TX 트래픽(bytes) — TX total bytes",
+      "collation": "n/a"
+    },
+    {
+      "name": "tx_total_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "전체 TX 트래픽(pkts) — TX total packets",
       "collation": "n/a"
     },
     {
@@ -4213,7 +7138,12 @@
       "modules": [
         "dpxIps",
         "Attack_Start",
-        "Attack_End"
+        "Attack_End",
+        "bridgePort",
+        "physicalPort",
+        "dpxStatus",
+        "NMS_Performance_Data",
+        "stat_interface"
       ],
       "description": "우선 순위 — 로그 Type",
       "collation": "ci"
@@ -4229,6 +7159,114 @@
       "collation": "n/a"
     },
     {
+      "name": "udp_rx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 수신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_rx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 수신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_rx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 수신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_rx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 수신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_tx_bps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 송신 BPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_tx_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 송신 바이트",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_tx_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 송신 패킷",
+      "collation": "n/a"
+    },
+    {
+      "name": "udp_tx_pps",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "stat_interface"
+      ],
+      "description": "UDP 송신 PPS",
+      "collation": "n/a"
+    },
+    {
+      "name": "uptime",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "dpxStatus"
+      ],
+      "description": "장비 가동 시간 — 장비 구동 시간 (단위: 초) (최대 10 Bytes)",
+      "collation": "n/a"
+    },
+    {
       "name": "url",
       "kind": "category",
       "types": [
@@ -4238,6 +7276,18 @@
         "threat"
       ],
       "description": "요청 URL. v0에서는 호스트를 뺀 경로+쿼리다. 절대 URL 승격은 웹필터 모듈을 매핑할 때 다시 정한다 (미결정 I4의 결정: threat 카테고리 필드로 올린다)",
+      "collation": "ci"
+    },
+    {
+      "name": "use",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "physicalPort"
+      ],
+      "description": "인터페이스 사용 설정 — trueYellow2.0.12 0 : OFF, 1 : ON",
       "collation": "ci"
     },
     {
@@ -4356,7 +7406,10 @@
         "string"
       ],
       "modules": [
-        "Aips_Event"
+        "Aips_Event",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "회사 — 벤더 - Clips 고정",
       "collation": "ci"
@@ -4371,7 +7424,13 @@
         "dpxIps",
         "Attack_Start",
         "Attack_End",
-        "Aips_Event"
+        "Aips_Event",
+        "bridgePort",
+        "physicalPort",
+        "NMS_Performance_Data",
+        "Aips_Interface",
+        "Aips_Securityzone",
+        "Aips_System_Resource"
       ],
       "description": "제품 버전 — Log Format version (현재 3 고정)",
       "collation": "ci"
@@ -4409,7 +7468,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "stat_interface"
       ],
       "description": "VLAN 아이디",
       "collation": "n/a"
@@ -4435,9 +7495,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "stat_interface",
+        "stat_allow_deny_traffic",
+        "stat_system"
       ],
-      "description": "가상 시스템",
+      "description": "가상 시스템 — VS 이름",
       "collation": "ci"
     },
     {
@@ -4449,9 +7512,12 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "stat_interface",
+        "stat_allow_deny_traffic",
+        "stat_system"
       ],
-      "description": "가상 시스템 UID",
+      "description": "가상 시스템 UID — VS UID",
       "collation": "n/a"
     },
     {
@@ -4465,6 +7531,30 @@
       ],
       "description": "취약점 정보 — 탐지된 취약점 ID",
       "collation": "ci"
+    },
+    {
+      "name": "wq_drop_bytes",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "Work Queue drop 바이트 — logtype: interface , proto=N\\A 인 경우에 출력되는 필드.Work Queue에서 drop된 바이트 수",
+      "collation": "n/a"
+    },
+    {
+      "name": "wq_drop_pkts",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "Aips_Interface"
+      ],
+      "description": "Work Queue drop 패킷 — logtype: interface , proto=N\\A 인 경우에 출력되는 필드.Work Queue에서 drop된 패킷 수",
+      "collation": "n/a"
     },
     {
       "name": "zone",

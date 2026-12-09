@@ -1,0 +1,18 @@
+{
+  "$comment": "XTG 2501 시스템 사용량 로그 → metrics. 펼치지 않는다 — 자원 칸을 copy한다(보안 콘텐츠 명세 §5.3 M-FW8). 원천 표기는 '숫자'라 장비 고유로는 int64지만 대상 필드가 double이라 소수(23.37)를 그대로 받는다.",
+  "module": "stat_system",
+  "module_label": "시스템 사용량(stat_system)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" }
+  ],
+  "category_fields": [
+    { "target": "cpu_usage", "transform": "copy", "from": "cpu_usage" },
+    { "target": "memory_usage", "transform": "copy", "from": "memory_usage" },
+    { "target": "disk_usage", "transform": "copy", "from": "disk_usage" },
+    { "target": "session_count", "transform": "copy", "from": "session_usage" },
+    { "target": "summary", "transform": "dict", "from": "module_flag", "table": "summary_none", "on_unknown": "keep_raw" }
+  ]
+}

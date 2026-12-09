@@ -1,0 +1,643 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "Aips_System_Resource",
+  "category": "metrics",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1539581451656000,
+    "event_time_iso": "2018-10-15T05:30:51.656Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 5,
+    "module_id": 1000013,
+    "schema_version": 5,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "leefversion": "LEEF:2.0",
+    "vendor": "Clips",
+    "product": "AIPS",
+    "version": "1.0",
+    "eventid": "system_resource",
+    "device_id": "70b1de",
+    "stime": "20181015T053051.656",
+    "event_level": "information",
+    "admin_level": "System Admin",
+    "system_ip": "192.168.48.120",
+    "category": "SYSTEM_RESOURCE",
+    "subcategory": "PROCESS",
+    "pname": "nips_history_manager",
+    "pid": "2545",
+    "cpu_usage": "0",
+    "dp_usage": "0",
+    "mem_byte_resource": "0",
+    "mem_usage": "2109440",
+    "mem_byte_used": "0",
+    "disk_resource": "0",
+    "disk_usage": "0",
+    "thread_count": "2",
+    "alert_id": "105",
+    "cpu0": "0.32",
+    "cpu1": "0.32",
+    "cpu2": "0.32",
+    "cpu3": "0.32",
+    "cpu4": "0.32",
+    "cpu5": "0.32",
+    "cpu6": "0.32",
+    "cpu7": "0.32",
+    "cpu8": "0.32",
+    "cpu9": "0.32",
+    "cpu10": "0.32",
+    "cpu11": "0.32",
+    "cpu12": "0.32",
+    "cpu13": "0.32",
+    "cpu14": "0.32",
+    "cpu15": "0.32",
+    "cpu16": "0.32",
+    "cpu17": "0.32",
+    "cpu18": "0.32",
+    "cpu19": "0.32",
+    "cpu20": "0.32",
+    "cpu21": "0.32",
+    "cpu22": "0.32",
+    "cpu23": "0.32",
+    "cpu24": "0.32",
+    "cpu25": "0.32",
+    "cpu26": "0.32",
+    "cpu27": "0.32",
+    "cpu28": "0.32",
+    "cpu29": "0.32",
+    "cpu30": "0.32",
+    "cpu31": "0.32",
+    "cpu32": "0.32",
+    "cpu33": "0.32",
+    "cpu34": "0.32",
+    "cpu35": "0.32",
+    "cpu36": "0.32",
+    "cpu37": "0.32",
+    "cpu38": "0.32",
+    "cpu39": "0.32",
+    "cpu40": "0.32",
+    "cpu41": "0.32",
+    "cpu42": "0.32",
+    "cpu43": "0.32",
+    "cpu44": "0.32",
+    "cpu45": "0.32",
+    "cpu46": "0.32",
+    "cpu47": "0.32",
+    "dp_count": "48",
+    "host_name": "AIPS01",
+    "host_alias": "Inner01"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "metrics"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5999
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 5
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 599901
+    },
+    {
+      "field_id": 7000,
+      "name": "cpu_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 0.0
+    },
+    {
+      "field_id": 7001,
+      "name": "memory_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 2109440.0
+    },
+    {
+      "field_id": 7002,
+      "name": "disk_usage",
+      "layer": "category:metrics",
+      "type": "double",
+      "value": 0.0
+    },
+    {
+      "field_id": 7009,
+      "name": "summary",
+      "layer": "category:metrics",
+      "type": "bool",
+      "value": false
+    },
+    {
+      "field_id": 119000,
+      "name": "leefversion",
+      "layer": "device",
+      "type": "string",
+      "value": "LEEF:2.0"
+    },
+    {
+      "field_id": 119001,
+      "name": "vendor",
+      "layer": "device",
+      "type": "string",
+      "value": "Clips"
+    },
+    {
+      "field_id": 119002,
+      "name": "product",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 119003,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0"
+    },
+    {
+      "field_id": 119006,
+      "name": "dev.device_id",
+      "layer": "device",
+      "type": "string",
+      "value": "70b1de"
+    },
+    {
+      "field_id": 119008,
+      "name": "event_level",
+      "layer": "device",
+      "type": "string",
+      "value": "information"
+    },
+    {
+      "field_id": 119011,
+      "name": "admin_level",
+      "layer": "device",
+      "type": "string",
+      "value": "System Admin"
+    },
+    {
+      "field_id": 119012,
+      "name": "system_ip",
+      "layer": "device",
+      "type": "ip",
+      "value": "192.168.48.120",
+      "byte_length": 4
+    },
+    {
+      "field_id": 119013,
+      "name": "dev.category",
+      "layer": "device",
+      "type": "string",
+      "value": "SYSTEM_RESOURCE"
+    },
+    {
+      "field_id": 119014,
+      "name": "subcategory",
+      "layer": "device",
+      "type": "string",
+      "value": "PROCESS"
+    },
+    {
+      "field_id": 119017,
+      "name": "pname",
+      "layer": "device",
+      "type": "string",
+      "value": "nips_history_manager"
+    },
+    {
+      "field_id": 119018,
+      "name": "pid",
+      "layer": "device",
+      "type": "string",
+      "value": "2545"
+    },
+    {
+      "field_id": 119020,
+      "name": "dp_usage",
+      "layer": "device",
+      "type": "double",
+      "value": 0.0
+    },
+    {
+      "field_id": 119021,
+      "name": "mem_byte_resource",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 119023,
+      "name": "mem_byte_used",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 119024,
+      "name": "disk_resource",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 119026,
+      "name": "thread_count",
+      "layer": "device",
+      "type": "int64",
+      "value": 2
+    },
+    {
+      "field_id": 119027,
+      "name": "alert_id",
+      "layer": "device",
+      "type": "string",
+      "value": "105"
+    },
+    {
+      "field_id": 119028,
+      "name": "cpu0",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119029,
+      "name": "cpu1",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119030,
+      "name": "cpu2",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119031,
+      "name": "cpu3",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119032,
+      "name": "cpu4",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119033,
+      "name": "cpu5",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119034,
+      "name": "cpu6",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119035,
+      "name": "cpu7",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119036,
+      "name": "cpu8",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119037,
+      "name": "cpu9",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119038,
+      "name": "cpu10",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119039,
+      "name": "cpu11",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119040,
+      "name": "cpu12",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119041,
+      "name": "cpu13",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119042,
+      "name": "cpu14",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119043,
+      "name": "cpu15",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119044,
+      "name": "cpu16",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119045,
+      "name": "cpu17",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119046,
+      "name": "cpu18",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119047,
+      "name": "cpu19",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119048,
+      "name": "cpu20",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119049,
+      "name": "cpu21",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119050,
+      "name": "cpu22",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119051,
+      "name": "cpu23",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119052,
+      "name": "cpu24",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119053,
+      "name": "cpu25",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119054,
+      "name": "cpu26",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119055,
+      "name": "cpu27",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119056,
+      "name": "cpu28",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119057,
+      "name": "cpu29",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119058,
+      "name": "cpu30",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119059,
+      "name": "cpu31",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119060,
+      "name": "cpu32",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119061,
+      "name": "cpu33",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119062,
+      "name": "cpu34",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119063,
+      "name": "cpu35",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119064,
+      "name": "cpu36",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119065,
+      "name": "cpu37",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119066,
+      "name": "cpu38",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119067,
+      "name": "cpu39",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119068,
+      "name": "cpu40",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119069,
+      "name": "cpu41",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119070,
+      "name": "cpu42",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119071,
+      "name": "cpu43",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119072,
+      "name": "cpu44",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119073,
+      "name": "cpu45",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119074,
+      "name": "cpu46",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119075,
+      "name": "cpu47",
+      "layer": "device",
+      "type": "double",
+      "value": 0.32
+    },
+    {
+      "field_id": 119076,
+      "name": "dp_count",
+      "layer": "device",
+      "type": "string",
+      "value": "48"
+    },
+    {
+      "field_id": 119077,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS01"
+    },
+    {
+      "field_id": 119078,
+      "name": "host_alias",
+      "layer": "device",
+      "type": "string",
+      "value": "Inner01"
+    }
+  ]
+}

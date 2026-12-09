@@ -46,6 +46,7 @@ final class GoEmitter {
         files.put(GO_PKG_DIR + "dicts_gen.go", dicts());
         files.put(GO_PKG_DIR + "model_gen.go", commonModel());
         files.put(GO_PKG_DIR + "mappings_gen.go", mappings());
+        files.put(GO_PKG_DIR + "expands_gen.go", expands());
         return files;
     }
 
@@ -709,6 +710,91 @@ final class GoEmitter {
         });
         out.append("}\n");
         return out.toString();
+    }
+
+    /**
+     * 펼치기 표 (작업 A11, spec/journal/expand.md). 매핑 표(ModuleMappings)와 따로 둔다 — 줄 → 레코드 여러 개라
+     * 칸 → 필드 한 줄인 Mapping과 모양이 다르고, 펼치기를 모르는 엔진은 이 표를 읽지 않으면 지금과 같게 돈다.
+     */
+    private String expands() {
+        ExpandRules.Limits limits = registry.expandLimits();
+        StringBuilder out = new StringBuilder(HEADER);
+        out.append("""
+
+                // 펼치기 표 (작업 A11). 원천은 schema/model/mappings/<모듈>.json의 expand 블록이고, 실행 규칙(바탕 필드,
+                // 낼 줄 고르기, 부분 실패, expand_index·expand_count, 원문은 머리 레코드만, 한 AppendBatch)은
+                // spec/journal/expand.md §3·§4가 규범이다. 요약은 schema/README.md §14.
+                //
+                // 지금(A11) ModuleColumns의 Column.Mapped는 펼치기가 읽는 칸을 포함하지 않는다 — 펼치기를 모르는 엔진이
+                // 그 칸을 장비 고유 필드로 남겨 값을 잃지 않게 한다. 펼치기를 구현하는 엔진(D5)은 Rows[].From의 칸을
+                // 장비 고유 필드로 담지 않는다(expand.md §2.3). D5가 끝나면 생성기가 Mapped에 합친다.
+
+                // 펼치기 상한(transforms.json expand.limits, expand.md §5). 실행 중 등록 매핑(mapcompile)도 이 값으로 막는다.
+                const (
+                """);
+        GoRows limitRows = new GoRows();
+        limitRows.add("줄 하나에서 나오는 레코드 수 상한 = Rows 수 상한", "ExpandMaxRows", "= " + limits.rows());
+        limitRows.add("차원 수 상한", "ExpandMaxDims", "= " + limits.dimensions());
+        limitRows.add("값 수 상한", "ExpandMaxValues", "= " + limits.values());
+        out.append(limitRows.render("\t")).append(")\n");
+        out.append("""
+
+                // ExpandField는 펼치기의 차원·값 필드 하나다.
+                type ExpandField struct {
+                	Field FieldID   // 대상 공통·카테고리 필드
+                	Name  string    // 진단용. 데이터 경로에서 쓰지 않는다
+                	Type  FieldType // 대상의 표준 타입. 차원은 string·int32·int64·bool, 값은 int64·double
+                }
+
+                // ExpandRow는 펼칠 줄 하나다. SetInt·SetString은 Expand.Dims와, From·RawFieldIDs는 Expand.Values와 같은 자리다.
+                type ExpandRow struct {
+                	SetInt      []int64   // 차원 대상이 int32·int64면 그 값, bool이면 1(true)·0(false). 문자열 차원은 0
+                	SetString   []string  // 차원 대상이 string이면 그 값. 아니면 빈 문자열
+                	From        []int     // 값 칸 번호 = ModuleColumns[모듈]의 인덱스
+                	RawFieldIDs []FieldID // From과 같은 자리. 값이 수가 아니거나 음수·NaN·무한대면 원문을 이 raw.<칸>에 담는다
+                }
+
+                // Expand는 모듈 하나의 펼치기 표다. Rows 순서대로 낼 줄을 골라 0부터 expand_index를 붙인다(expand.md §3.2).
+                type Expand struct {
+                	Dims   []ExpandField
+                	Values []ExpandField
+                	Rows   []ExpandRow
+                }
+
+                // ModuleExpands는 펼치기가 있는 모듈의 표다. 없는 모듈은 줄 하나가 레코드 하나다.
+                var ModuleExpands = map[ModuleID]Expand{
+                """);
+        MappingTable.buildExpands(registry).forEach((moduleKey, table) -> {
+            out.append("\tModule").append(Names.camel(moduleKey)).append(": {\n");
+            out.append("\t\tDims: []ExpandField{\n");
+            table.dimensions().forEach(f -> out.append("\t\t\t").append(goExpandField(f)).append(",\n"));
+            out.append("\t\t},\n\t\tValues: []ExpandField{\n");
+            table.values().forEach(f -> out.append("\t\t\t").append(goExpandField(f)).append(",\n"));
+            out.append("\t\t},\n\t\tRows: []ExpandRow{\n");
+            for (MappingTable.ExpandRow row : table.rows()) {
+                StringBuilder strings = new StringBuilder();
+                for (int i = 0; i < row.setString().size(); i++) {
+                    strings.append(i == 0 ? "" : ", ").append(Names.quote(row.setString().get(i)));
+                }
+                StringBuilder ints = new StringBuilder();
+                for (int i = 0; i < row.setInt().size(); i++) {
+                    ints.append(i == 0 ? "" : ", ").append(row.setInt().get(i));
+                }
+                out.append("\t\t\t{SetInt: []int64{").append(ints)
+                        .append("}, SetString: []string{").append(strings)
+                        .append("}, From: []int{").append(joined(row.from()))
+                        .append("}, RawFieldIDs: []FieldID{").append(joined(row.rawFieldIds()))
+                        .append("}},\n");
+            }
+            out.append("\t\t},\n\t},\n");
+        });
+        out.append("}\n");
+        return out.toString();
+    }
+
+    private static String goExpandField(MappingTable.ExpandField field) {
+        return "{Field: " + field.fieldId() + ", Name: " + Names.quote(field.name()) + ", Type: Type"
+                + goTypeName(field.type()) + "}";
     }
 
     private static String joined(java.util.List<Integer> values) {

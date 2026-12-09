@@ -16,6 +16,7 @@ import dev.clipsplatform.data.query.QueryTimeoutException;
 import dev.clipsplatform.data.query.RowSink;
 import dev.clipsplatform.data.query.SearchOutcome;
 import dev.clipsplatform.data.query.engine.remote.RemoteWire;
+import dev.clipsplatform.data.query.engine.DefaultScope;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.FilterNode;
@@ -495,7 +496,9 @@ public final class LuceneEngine implements QueryEngine {
         String timeField = LuceneFields.typed(FieldValueType.TIMESTAMP, timeRange.field().wireName());
         builder.add(LuceneQueries.longRange(timeField, Optional.of(LuceneQueries.micros(timeRange.from())), true,
                 Optional.of(LuceneQueries.micros(timeRange.to())), false), BooleanClause.Occur.FILTER);
-        filter.ifPresent(node -> builder.add(filters.translate(node), BooleanClause.Occur.FILTER));
+        // 카테고리를 고르지 않은 질의는 metrics(카운터 레코드)를 보지 않는다 — 기준 구현·ClickHouse와 같은 규칙
+        // (DefaultScope, spec/journal/expand.md §6).
+        builder.add(filters.translate(DefaultScope.apply(filter).orElseThrow()), BooleanClause.Occur.FILTER);
         return builder.build();
     }
 

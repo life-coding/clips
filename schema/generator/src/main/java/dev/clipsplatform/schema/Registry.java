@@ -37,6 +37,7 @@ public final class Registry {
     private final ModuleIdLedger moduleIds;
     private final FieldIdLedger fieldIds;
     private final Set<String> timeFormats;
+    private final ExpandRules.Limits expandLimits;
     private final List<ResolvedModule> resolvedModules;
 
     private Registry(Path schemaDir,
@@ -52,7 +53,8 @@ public final class Registry {
                      Map<String, ModuleMapping> mappings,
                      ModuleIdLedger moduleIds,
                      FieldIdLedger fieldIds,
-                     Set<String> timeFormats) {
+                     Set<String> timeFormats,
+                     ExpandRules.Limits expandLimits) {
         this.schemaDir = schemaDir;
         this.schemaVersion = schemaVersion;
         this.ocsf = ocsf;
@@ -71,6 +73,7 @@ public final class Registry {
         this.moduleIds = moduleIds;
         this.fieldIds = fieldIds;
         this.timeFormats = timeFormats;
+        this.expandLimits = expandLimits;
         this.resolvedModules = resolve();
     }
 
@@ -117,7 +120,8 @@ public final class Registry {
                 });
 
         return new Registry(schemaDir, registryJson.path("schema_version").asInt(), ocsf, pocModules, source, types,
-                model, dictionaries, deviceTypes, parsers, mappings, moduleIds, fieldIds, Set.copyOf(timeFormats));
+                model, dictionaries, deviceTypes, parsers, mappings, moduleIds, fieldIds, Set.copyOf(timeFormats),
+                ExpandRules.Limits.load(schemaDir.resolve("model/transforms.json")));
     }
 
     /**
@@ -214,6 +218,8 @@ public final class Registry {
         }
 
         checkMappingEntries(moduleKey, sourceModule, mapping, category);
+        // 펼치기 E1~E8 (spec/journal/expand.md §2.3). E8(metrics의 summary)은 펼치기가 없어도 본다.
+        ExpandRules.check(moduleKey, mapping, model, category, sourceModule, expandLimits);
 
         return new ResolvedModule(
                 moduleKey,
@@ -356,6 +362,14 @@ public final class Registry {
 
     /** 사전·const가 담으려는 값이 대상 필드의 타입과 닫힌 목록에 맞는지 본다. */
     private void checkEnumValue(String where, ModelField target, String value) {
+        if (target.type() == StandardType.BOOL) {
+            // bool 값 사전(A11 summary_flag)은 JSON true/false로 적는다. "yes" 같은 값은 ingest가 bool로 못 바꿔
+            // 모든 줄이 raw.<칸>으로 떨어진다 — 생성 시점에 막는다.
+            if (!"true".equals(value) && !"false".equals(value)) {
+                throw new IllegalStateException(where + ": bool 필드에 true/false가 아닌 값 '" + value + "'을 담으려 한다");
+            }
+            return;
+        }
         if (target.type() == StandardType.INT32 || target.type() == StandardType.INT64) {
             try {
                 Long.parseLong(value);
@@ -486,6 +500,11 @@ public final class Registry {
 
     public FieldIdLedger fieldIds() {
         return fieldIds;
+    }
+
+    /** 펼치기 상한 (transforms.json expand.limits, spec/journal/expand.md §5). */
+    ExpandRules.Limits expandLimits() {
+        return expandLimits;
     }
 
     /** PoC 모듈을 registry.json 순서로. */

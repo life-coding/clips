@@ -1,0 +1,18 @@
+{
+  "$comment": "DPX 3011 시스템 상태 로그 → metrics. 펼치지 않는다 — 자원 칸을 copy한다(보안 콘텐츠 명세 §5.3). in_data·out_data(bps)·in_pkt·out_pkt(pps)는 비율이라 bytes·pkts(구간 양)에 넣지 않고 장비 고유 필드로 남는다.",
+  "module": "dpxStatus",
+  "module_label": "시스템 상태(dpxStatus)",
+  "parser": "dpx-csv-v3",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" }
+  ],
+  "category_fields": [
+    { "target": "cpu_usage", "transform": "copy", "from": "cpu" },
+    { "target": "memory_usage", "transform": "copy", "from": "memory" },
+    { "target": "disk_usage", "transform": "copy", "from": "hdd" },
+    { "target": "session_count", "transform": "copy", "from": "session" },
+    { "target": "summary", "transform": "dict", "from": "module_id", "table": "summary_none", "on_unknown": "keep_raw" }
+  ]
+}

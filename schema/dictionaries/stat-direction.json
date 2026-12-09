@@ -1,0 +1,21 @@
+{
+  "$comment": "장비 패킷 방향 → metrics.stat_direction 라벨(threat.direction과 같은 라벨 집합, S7). 사전 파일 하나는 대상 필드 하나라서 direction.json과 따로 둔다(작업 A11).",
+  "version": 1,
+  "target_field": "stat_direction",
+  "tables": {
+    "aips_szone_pkt_dir": {
+      "$comment": "추정: EI = External → Internal(인바운드), IE = Internal → External(아웃바운드). 원천 모듈 설명은 'EI: 외부→내부, IE: 내부→외부, II: 내부→내부'이고 예시는 'Inbound'다 — 두 표기를 모두 받는다. II(내부→내부)는 맞는 라벨이 없어 unknown. 어플라이언스 시험에서 확인한다(보안 콘텐츠 명세 §5.2 G2, direction.json aips_pkt_dir(A12)과 같은 해석. 키는 대문자로 적는다 — case_insensitive 표는 입력을 대문자로 올려 찾는다).",
+      "source": "log-schema.json Aips_Securityzone.pkt_dir.description: '패킷 방향 (EI / IE)', example 'Inbound'",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "EI": "inbound",
+        "IE": "outbound",
+        "II": "unknown",
+        "NONE": "unknown",
+        "INBOUND": "inbound",
+        "OUTBOUND": "outbound"
+      }
+    }
+  }
+}

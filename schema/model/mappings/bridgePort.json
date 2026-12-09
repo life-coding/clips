@@ -1,0 +1,55 @@
+{
+  "$comment": "DPX 3014 인터페이스(브리지) 통계 로그 → metrics. 존·인터페이스마다 구간(delta_time) 동안 쌓인 양을 방향 × 결과 × 프로토콜 72칸으로 보낸다. 줄 하나를 (방향, 결과, 프로토콜)마다 레코드 하나로 펼친다(spec/journal/expand.md, SC-D2). 합계 행(summary_type = 1)도 저장하고 summary로 가른다(SC-Q10 lead 잠정 (a)). summary_type = 1은 전체·IPv4·IPv6 합계 셋을 다 가리키므로 zone_type → stat_ip_version으로 가른다: 장비 전체 = summary true AND stat_ip_version all, 존별 = summary false(A11). nif_total은 원천 설명과 예시가 어긋나 매핑하지 않는다(expand.md §3.4).",
+  "module": "bridgePort",
+  "module_label": "인터페이스(브리지) 통계(bridgePort)",
+  "parser": "dpx-csv-v3",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["date", "time"], "format": "yyyymmdd_hhmmss" }
+  ],
+  "category_fields": [
+    { "target": "interface_name", "transform": "copy", "from": "nif_name" },
+    { "target": "stat_zone", "transform": "copy", "from": "zone_name" },
+    { "target": "interval_ms", "transform": "copy", "from": "delta_time" },
+    { "target": "summary", "transform": "dict", "from": "summary_type", "table": "summary_flag", "on_unknown": "keep_raw" },
+    { "target": "stat_ip_version", "transform": "dict", "from": "zone_type", "table": "dpx_zone_type", "on_unknown": "keep_raw" }
+  ],
+  "expand": {
+    "$comment": "방향 2 × 결과 3 × 프로토콜 5 = 30줄. *_total_* 칸은 다른 칸의 합이라 펼치지 않는다(두 번 센다) — 장비 고유 필드로 남는다. out_drop_icmp6_pkts만 칸 이름이 icmpv6가 아니다(원천 그대로). tx = 장비가 내보낸 양이고 '통과'로 읽을지는 위젯이 정한다(X-Q3). etc는 proto -1(expand.md §2.2)",
+    "dimensions": ["stat_direction", "outcome", "proto"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "stat_direction": "inbound", "outcome": "rx", "proto": 6 }, "from": { "bytes": "in_rx_tcp_bytes", "pkts": "in_rx_tcp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "rx", "proto": 17 }, "from": { "bytes": "in_rx_udp_bytes", "pkts": "in_rx_udp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "rx", "proto": 1 }, "from": { "bytes": "in_rx_icmp_bytes", "pkts": "in_rx_icmp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "rx", "proto": 58 }, "from": { "bytes": "in_rx_icmpv6_bytes", "pkts": "in_rx_icmpv6_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "rx", "proto": -1 }, "from": { "bytes": "in_rx_etc_bytes", "pkts": "in_rx_etc_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "tx", "proto": 6 }, "from": { "bytes": "in_tx_tcp_bytes", "pkts": "in_tx_tcp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "tx", "proto": 17 }, "from": { "bytes": "in_tx_udp_bytes", "pkts": "in_tx_udp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "tx", "proto": 1 }, "from": { "bytes": "in_tx_icmp_bytes", "pkts": "in_tx_icmp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "tx", "proto": 58 }, "from": { "bytes": "in_tx_icmpv6_bytes", "pkts": "in_tx_icmpv6_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "tx", "proto": -1 }, "from": { "bytes": "in_tx_etc_bytes", "pkts": "in_tx_etc_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "drop", "proto": 6 }, "from": { "bytes": "in_drop_tcp_bytes", "pkts": "in_drop_tcp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "drop", "proto": 17 }, "from": { "bytes": "in_drop_udp_bytes", "pkts": "in_drop_udp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "drop", "proto": 1 }, "from": { "bytes": "in_drop_icmp_bytes", "pkts": "in_drop_icmp_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "drop", "proto": 58 }, "from": { "bytes": "in_drop_icmpv6_bytes", "pkts": "in_drop_icmpv6_pkts" } },
+      { "set": { "stat_direction": "inbound", "outcome": "drop", "proto": -1 }, "from": { "bytes": "in_drop_etc_bytes", "pkts": "in_drop_etc_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "rx", "proto": 6 }, "from": { "bytes": "out_rx_tcp_bytes", "pkts": "out_rx_tcp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "rx", "proto": 17 }, "from": { "bytes": "out_rx_udp_bytes", "pkts": "out_rx_udp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "rx", "proto": 1 }, "from": { "bytes": "out_rx_icmp_bytes", "pkts": "out_rx_icmp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "rx", "proto": 58 }, "from": { "bytes": "out_rx_icmpv6_bytes", "pkts": "out_rx_icmpv6_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "rx", "proto": -1 }, "from": { "bytes": "out_rx_etc_bytes", "pkts": "out_rx_etc_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "tx", "proto": 6 }, "from": { "bytes": "out_tx_tcp_bytes", "pkts": "out_tx_tcp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "tx", "proto": 17 }, "from": { "bytes": "out_tx_udp_bytes", "pkts": "out_tx_udp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "tx", "proto": 1 }, "from": { "bytes": "out_tx_icmp_bytes", "pkts": "out_tx_icmp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "tx", "proto": 58 }, "from": { "bytes": "out_tx_icmpv6_bytes", "pkts": "out_tx_icmpv6_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "tx", "proto": -1 }, "from": { "bytes": "out_tx_etc_bytes", "pkts": "out_tx_etc_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "drop", "proto": 6 }, "from": { "bytes": "out_drop_tcp_bytes", "pkts": "out_drop_tcp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "drop", "proto": 17 }, "from": { "bytes": "out_drop_udp_bytes", "pkts": "out_drop_udp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "drop", "proto": 1 }, "from": { "bytes": "out_drop_icmp_bytes", "pkts": "out_drop_icmp_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "drop", "proto": 58 }, "from": { "bytes": "out_drop_icmpv6_bytes", "pkts": "out_drop_icmp6_pkts" } },
+      { "set": { "stat_direction": "outbound", "outcome": "drop", "proto": -1 }, "from": { "bytes": "out_drop_etc_bytes", "pkts": "out_drop_etc_pkts" } }
+    ]
+  }
+}

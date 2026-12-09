@@ -1,6 +1,6 @@
 {
   "$comment": "표기만으로 표준 타입을 정할 수 없는 (모듈, 필드)의 개별 결정. 원천 log-schema.json을 고치지 않고 정규화 단계에서 결정을 덮어쓰는 유일한 자리다. 근거(reason)를 반드시 적는다.",
-  "version": 1,
+  "version": 2,
   "overrides": [
     {
       "module": "ipsec_vpn_state",
@@ -19,6 +19,294 @@
       "field": "szone_id",
       "type": "string",
       "reason": "원천 표기는 long인데 example이 'defaultGroup'이다(바로 앞 szone_group의 example은 '1'이라 두 칸의 example이 뒤바뀐 것으로 보인다). 표기와 값이 어긋나므로 값 모양을 믿고 string으로 둔다. 장비 문서로 확인해야 한다 — A1 결과 절의 남은 문제"
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu0",
+      "type": "double",
+      "reason": "원천 표기는 long인데 example이 '0.32'이고 displayName이 코어별 CPU 사용률이다. 정수로 두면 모든 값이 변환 실패(raw.cpuN)가 된다. 카운터 모듈을 처음 매핑할 때(A11) field_id를 받기 전에 정한다 — 받은 뒤에는 타입을 바꿀 수 없다"
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu1",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu2",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu3",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu4",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu5",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu6",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu7",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu8",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu9",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu10",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu11",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu12",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu13",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu14",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu15",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu16",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu17",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu18",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu19",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu20",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu21",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu22",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu23",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu24",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu25",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu26",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu27",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu28",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu29",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu30",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu31",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu32",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu33",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu34",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu35",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu36",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu37",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu38",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu39",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu40",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu41",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu42",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu43",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu44",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu45",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu46",
+      "type": "double",
+      "reason": "같음(cpu0)."
+    },
+    {
+      "module": "Aips_System_Resource",
+      "field": "cpu47",
+      "type": "double",
+      "reason": "같음(cpu0)."
     }
   ]
 }

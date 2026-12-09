@@ -50,16 +50,12 @@
     "destination_nat_port": "nat_dst_port",
     "dnat_port": "nat_dst_port",
     "dnatport": "nat_dst_port",
-    "total_tx_bytes": "tx_bytes",
     "sent_data": "tx_bytes",
     "txbyte": "tx_bytes",
-    "total_rx_bytes": "rx_bytes",
     "rcvd_data": "rx_bytes",
     "rxbyte": "rx_bytes",
-    "total_tx_pkts": "tx_pkts",
     "sent_pk": "tx_pkts",
     "txpacket": "tx_pkts",
-    "total_rx_pkts": "rx_pkts",
     "rcvd_pkt": "rx_pkts",
     "rxpacket": "rx_pkts",
     "priority": "severity",
@@ -87,6 +83,10 @@
     "threshold_packets": "dpxIps(threat 카테고리)에 같은 이름의 칸이 매핑되지 않고 남는다. ddos 카테고리 필드의 별칭으로 만들면 dpxIps를 그 이름으로 검색할 수 없게 된다. ddos 이름(3170·3171)과 장비 이름(3020)을 각각 쓴다",
     "threshold_bytes": "dpxIps(threat 카테고리)에 같은 이름의 칸이 매핑되지 않고 남는다. ddos 카테고리 필드의 별칭으로 만들면 dpxIps를 그 이름으로 검색할 수 없게 된다. ddos 이름(3170·3171)과 장비 이름(3020)을 각각 쓴다",
     "signature_name": "트래픽 로그(2101·2102)에도 signature_name 칸이 있고 traffic 카테고리에는 signature 필드가 없어서 그대로 남는다. 별칭으로 묶으면 그 모듈을 이 이름으로 검색할 수 없다. 카테고리를 넘나드는 규칙 이름 검색은 공통 필드 rule로 한다",
-    "profile_name": "위와 같은 이유. 트래픽 로그에도 profile_name 칸이 남는다"
+    "profile_name": "위와 같은 이유. 트래픽 로그에도 profile_name 칸이 남는다",
+    "total_tx_bytes": "이 이름의 칸이 XTG 2503 stat_interface(metrics, A11)에 매핑되지 않고 남는다 — 거기서는 인터페이스 전체 합계(다른 칸의 합이라 펼치지 않는다)라 세션의 송수신 양(traffic.tx_bytes 등)과 뜻이 다르다. 별칭으로 묶으면 stat_interface를 이 이름으로 검색할 수 없다. 트래픽 로그는 원래 칸 이름(sent_data·rcvd_data 등)이나 필드 이름으로 찾는다",
+    "total_rx_bytes": "total_tx_bytes와 같은 이유",
+    "total_tx_pkts": "total_tx_bytes와 같은 이유",
+    "total_rx_pkts": "total_tx_bytes와 같은 이유"
   }
 }

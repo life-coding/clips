@@ -1,0 +1,28 @@
+{
+  "$comment": "AIPS securityzone 로그(LEEF 2.0) → metrics. 보안 존·방향·프로토콜마다 결과별 양을 보낸다. 결과 4레코드로 펼친다(M-IPS7·IPS8). pkt_dir은 추정 사전으로 stat_direction에 담는다(dictionaries/stat-direction.json).",
+  "module": "Aips_Securityzone",
+  "module_label": "보안 존 통계(Aips_Securityzone)",
+  "parser": "aips-leef2-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" },
+    { "target": "proto", "transform": "dict", "from": "proto", "table": "proto_labels", "on_unknown": "keep_raw" }
+  ],
+  "category_fields": [
+    { "target": "stat_zone", "transform": "copy", "from": "szone" },
+    { "target": "stat_direction", "transform": "dict", "from": "pkt_dir", "table": "aips_szone_pkt_dir", "on_unknown": "keep_raw" },
+    { "target": "summary", "transform": "dict", "from": "eventid", "table": "summary_none", "on_unknown": "keep_raw" }
+  ],
+  "expand": {
+    "$comment": "결과 4줄(이 로그에는 tx 칸이 없다). block은 outcome drop",
+    "dimensions": ["outcome"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "outcome": "rx" }, "from": { "bytes": "rx_bytes", "pkts": "rx_pkts" } },
+      { "set": { "outcome": "detect" }, "from": { "bytes": "detect_bytes", "pkts": "detect_pkts" } },
+      { "set": { "outcome": "drop" }, "from": { "bytes": "block_bytes", "pkts": "block_pkts" } },
+      { "set": { "outcome": "allow" }, "from": { "bytes": "allow_bytes", "pkts": "allow_pkts" } }
+    ]
+  }
+}

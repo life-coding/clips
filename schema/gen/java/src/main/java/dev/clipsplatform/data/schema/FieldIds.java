@@ -15,7 +15,7 @@ import java.util.Optional;
 public final class FieldIds {
 
     /** 이 표를 만든 콘텐츠 버전. JournalRecord.schema_version에 담는다 (ADR-0009 §4). */
-    public static final int SCHEMA_VERSION = 4;
+    public static final int SCHEMA_VERSION = 5;
 
     /** 표준 타입. Journal Field의 oneof 칸과 1:1로 대응한다 (spec/journal/README.md §2). */
     public enum FieldType {
@@ -157,6 +157,7 @@ public final class FieldIds {
     public static final int METRICS_CPU_USAGE_MAX = 7010; // double
     public static final int METRICS_MEMORY_USAGE_MAX = 7011; // double
     public static final int METRICS_DISK_USAGE_MAX = 7012; // double
+    public static final int METRICS_STAT_IP_VERSION = 7013; // string
 
     /**
      * 필드 하나의 뜻.
@@ -278,7 +279,8 @@ public final class FieldIds {
             new FieldMeta(7009, "summary", FieldType.BOOL, "n/a", "category", "metrics", "unmapped.summary", false, ""),
             new FieldMeta(7010, "cpu_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.cpu_usage_max", false, ""),
             new FieldMeta(7011, "memory_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.memory_usage_max", false, ""),
-            new FieldMeta(7012, "disk_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.disk_usage_max", false, ""));
+            new FieldMeta(7012, "disk_usage_max", FieldType.DOUBLE, "n/a", "category", "metrics", "unmapped.disk_usage_max", false, ""),
+            new FieldMeta(7013, "stat_ip_version", FieldType.STRING, "ci", "category", "metrics", "unmapped.stat_ip_version", false, ""));
 
     /** 이름·별칭 → field_id. */
     private static final Map<String, Integer> BY_NAME = Map.ofEntries(
@@ -375,6 +377,7 @@ public final class FieldIds {
             Map.entry("cpu_usage_max", 7010),
             Map.entry("memory_usage_max", 7011),
             Map.entry("disk_usage_max", 7012),
+            Map.entry("stat_ip_version", 7013),
             Map.entry("source_ip_address", 11),
             Map.entry("sip", 11),
             Map.entry("source_port", 12),
@@ -423,16 +426,12 @@ public final class FieldIds {
             Map.entry("destination_nat_port", 1009),
             Map.entry("dnat_port", 1009),
             Map.entry("dnatport", 1009),
-            Map.entry("total_tx_bytes", 1014),
             Map.entry("sent_data", 1014),
             Map.entry("txbyte", 1014),
-            Map.entry("total_rx_bytes", 1015),
             Map.entry("rcvd_data", 1015),
             Map.entry("rxbyte", 1015),
-            Map.entry("total_tx_pkts", 1016),
             Map.entry("sent_pk", 1016),
             Map.entry("txpacket", 1016),
-            Map.entry("total_rx_pkts", 1017),
             Map.entry("rcvd_pkt", 1017),
             Map.entry("rxpacket", 1017),
             Map.entry("priority", 10),
