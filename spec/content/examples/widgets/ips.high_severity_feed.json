@@ -4,6 +4,7 @@
   "spec_ref": "M-IPS6",
   "title": "고위험 탐지 흐름",
   "question": "지금 들어오는 위험한 탐지는 무엇인가?",
+  "group": "device_type",
   "scope": { "category": "threat" },
   "source": {
     "kind": "search",
@@ -25,5 +26,14 @@
     ],
     "highlight_new": true
   },
-  "drilldown": { "target": { "screen": "log_detail" } }
+  "drilldown": {
+    "actions": [
+      { "kind": "expand" },
+      { "kind": "filter", "columns": ["signature", "src_ip", "dst_ip"] },
+      { "kind": "exclude", "columns": ["signature", "src_ip", "dst_ip"] },
+      { "kind": "peek", "column": "src_ip", "entity": "ip" },
+      { "kind": "open", "label": "로그 한 건 화면" }
+    ],
+    "target": { "screen": "log_detail" }
+  }
 }

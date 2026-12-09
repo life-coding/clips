@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://clipsplatform.dev/spec/content/v0/constants.schema.json",
   "title": "콘텐츠 상수 v0",
-  "description": "여러 위젯이 같은 뜻으로 쓰는 **이름 있는 조건**(SC-D9 고위험 = 위험도 4·5·6). 위젯·화면의 조건 목록에서 `{\"const_ref\": \"<이름>\"}`로 가리킨다.\n파일 위치: schema/content/constants.json (하나). 뜻을 바꾸면 그 상수를 쓰는 모든 위젯이 함께 바뀐다 — 그래서 상수로 뺀다.",
+  "description": "여러 위젯이 같은 뜻으로 쓰는 **이름 있는 조건**(SC-D9 고위험 = 위험도 4·5·6). 위젯·화면의 조건 목록에서 `{\"const_ref\": \"<이름>\"}`로 가리킨다. S11-IA부터 개체 사전(`entities`, README §4.19)도 이 파일에 둔다.\n파일 위치: schema/content/constants.json (하나). 뜻을 바꾸면 그 상수를 쓰는 모든 위젯이 함께 바뀐다 — 그래서 상수로 뺀다.",
   "type": "object",
   "additionalProperties": false,
   "required": ["version", "constants"],
@@ -14,9 +14,52 @@
       "maxProperties": 128,
       "propertyNames": { "$ref": "common.schema.json#/$defs/ConstantName" },
       "additionalProperties": { "$ref": "#/$defs/Constant" }
+    },
+    "entities": {
+      "title": "개체 사전 (S11-IA, README §4.19)",
+      "description": "필드 → 개체 종류(IP·존·공격명·공격·장비 …)와 종류마다 옆 패널·전체 화면. 어떤 값이 \"개체\"인지(옆 패널 ⓘ, `peek`)는 이 사전만 정한다 — 화면 코드에 필드 이름 목록이 없다. 필드 하나는 종류 하나에만 속한다(생성기 V19). 보이는 순서(조사 화면의 종류 고르개) = `order` 오름차순.",
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "$ref": "common.schema.json#/$defs/EntityName" },
+      "additionalProperties": { "$ref": "#/$defs/Entity" }
     }
   },
   "$defs": {
+    "Entity": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "type", "fields", "drawer", "order"],
+      "properties": {
+        "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+        "title": { "$ref": "common.schema.json#/$defs/Title" },
+        "type": {
+          "description": "값의 IR 리터럴 타입. `fields`의 타입과 옆 패널·전체 화면 인자의 `type`이 이것과 같아야 한다(생성기 V19).",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/LiteralType"
+        },
+        "fields": {
+          "description": "이 종류의 값이 담기는 필드(레코드 필드 또는 원천 `attacks` 칸). 예: ip = `src_ip`·`dst_ip`·`nat_src_ip`·`nat_dst_ip`, attack = `attack_id`·`threat_attack_id`.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+        },
+        "drawer": {
+          "description": "옆 패널 내용 화면(`presentation: drawer`, 필수 인자 하나).",
+          "$ref": "common.schema.json#/$defs/BoardId"
+        },
+        "page": {
+          "description": "\"전체 화면으로\"와 Analysis › 조사(`#/analysis/investigate?entity=<종류>&v=<값>`, SC2-D18)가 여는 화면(`presentation: page`, 필수 인자 하나). 없으면 `drawer` 화면을 전체 폭으로 그린다.",
+          "$ref": "common.schema.json#/$defs/BoardId"
+        },
+        "order": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        }
+      }
+    },
+
     "Constant": {
       "type": "object",
       "additionalProperties": false,

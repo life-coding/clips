@@ -5,6 +5,7 @@
   "spec_ref": "D11",
   "title": "끊긴 장비",
   "question": "로그가 안 오는 장비가 몇 대인가?",
+  "group": "integrated",
   "source": { "kind": "device_status", "state": "stale", "limit": 1000 },
   "viz": {
     "kind": "stat",

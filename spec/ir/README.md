@@ -62,7 +62,7 @@
 | 3.13 | **비교 키.** 문자열 계열 값(`string`, `string[]`의 원소, `country`)은 비교 키 `k(v)`로 비교한다. `k(v)` = 필드에 `normalize`가 있으면 먼저 적용(`upper_ascii`), 그다음 collation이 `ci`면 소문자로 접는다. `cs`면 접지 않는다. 리터럴에도 같은 `k`를 적용한다. collation·normalize의 원천은 스키마 field-index(`collation`, `normalize`)이고, 레지스트리에 없는 이름이나 `n/a` 필드에 온 문자열 값은 타입 기본값(`string` → `ci`, `country` → `cs` + `upper_ascii`)을 쓴다 |
 | 3.14 | `eq`·`ne`·`in`: `k(저장 값) = k(리터럴)`이면 같다. 목록 필드는 원소마다 같은 규칙이다 |
 | 3.15 | **순서 비교**(`lt`·`lte`·`gt`·`gte`, `range`)도 비교 키로 한다: `k(저장 값)`과 `k(리터럴)`을 **유니코드 코드 포인트 순서**(= UTF-8 바이트 순서)로 비교한다. UTF-16 코드 단위 순서(Java `String.compareTo`)가 아니다 |
-| 3.16 | **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`)은 비교 키가 같은 값을 **한 그룹으로 묶는다.** `ci` 필드에서 `Allow`·`allow`·`ALLOW`는 한 행이다. 지표는 묶인 그룹 전체로 계산한다. 목록 필드는 원소마다 묶는다. 묶기는 `limit`·정렬을 적용하기 **전에** 끝나야 한다 |
+| 3.16 | **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`)은 비교 키가 같은 값을 **한 그룹으로 묶는다.** `ci` 필드에서 `Allow`·`allow`·`ALLOW`는 한 행이다. 지표는 묶인 그룹 전체로 계산한다. 목록 필드(`string[]`·`int64[]`)는 차원이 될 수 없다(4.15, S11-IA — 전에는 "원소마다 묶는다"였다). 묶기는 `limit`·정렬을 적용하기 **전에** 끝나야 한다 |
 | 3.17 | 묶인 그룹의 **대표값**(결과 행의 차원 칸에 돌려주는 값)은 그룹에 속한 값들에 `normalize`를 적용한 것 중 **코드 포인트 순서로 가장 작은 값**이다. `Allow`·`allow`가 섞였으면 `Allow`. 대표값은 항상 데이터에 실제로 있던 철자(정규화 필드는 정규화된 철자)다. 집계 결과를 차원으로 정렬하면 대표값의 코드 포인트 순서다 |
 | 3.18 | `distinct_count`는 문자열 계열 필드에서 **서로 다른 비교 키의 수**를 센다. `ci` 필드의 `Allow`·`allow`는 하나다. 근사(`approximate`)여도 키 위에서 근사한다 |
 | 3.19 | 검색의 `sort`는 collation을 따르지 않는다. 문자열 필드는 **저장된 원래 값의 코드 포인트 순서**로 정렬한다. 커서도 원래 값 기준이다 |
@@ -210,7 +210,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 | 항목 | 규칙 |
 |---|---|
-| 필터 | 모든 `op`. §3 3.1~3.19 그대로(값 없는 필드 비교는 거짓, collation은 위 표). `attack_phases`는 목록 필드 규칙(원소마다) |
+| 필터 | 모든 `op`. §3 3.1~3.19 그대로(값 없는 필드 비교는 거짓, collation은 위 표). `attack_phases`는 목록 필드 규칙(원소마다). **`attack_phases`는 필터와 검색 `fields`에만** 쓴다 — 차원·정렬 키·지표 필드는 4.15로 거절(sources.json `filter_only`) |
 | 집계 `kind` | `count`·`distinct_count`·`top_n`·`group_by`. **`time_series`는 4.13으로 거절** — 버킷 축(시작 시각? 겹친 버킷마다?)이 정해지지 않았다. 필요해지면 같은 버전에서 뜻을 더한다 |
 | 지표 | `count`·`distinct_count`·`sum`·`min`·`max`·`avg`를 필드 타입 규칙(3.20) 그대로. 공격 하나가 행 하나라 `count` = 공격 수다 |
 | 검색 | `sort`·`fields`·커서 그대로. `sort`를 생략하면 `[{"field":"attack_started_at","order":"desc"}]`(3.9 대신). 커서가 결정적이도록 엔진은 키(`device_type`·`device_id`·`attack_id`)를 tiebreaker로 붙인다. 행의 `fields`에는 투영과 무관하게 `attack_started_at`·`attack_last_seen`이 늘 들어 있고(data-query.yaml `LogRow`), `raw`는 `null`이다 |
@@ -249,6 +249,20 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.12 | `source: "attacks"`(§3.3)에서는 필드 이름이 [sources.json](sources.json) `attacks.fields`에 있어야 한다(레코드 필드·별칭·장비 칸은 쓸 수 없다 — 4.6의 이름 공간 대신). `time_range.field`는 생략하거나 `event_time` | `urn:problem:data.query.unknown-field` / `urn:problem:data.query.invalid-time-range` |
 | 4.13 | `source: "attacks"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만. `time_series`는 거절한다 | `urn:problem:data.query.unsupported-capability` |
 | 4.14 | 엔진이 `capabilities().sources`에 없는 원천을 받으면 거절한다(4.10의 한 경우). `records`만 아는 옛 엔진은 `source` 속성 자체를 모르는 속성으로 거절한다(§9) | `urn:problem:data.query.unsupported-capability` |
+| 4.15 | **목록 필드는 필터에만** (S11-IA). 타입이 목록(`string[]`·`int64[]` — 레코드는 스키마 field-index, 원천 `attacks`는 [sources.json](sources.json) `filter_only`)인 필드는 **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`), **검색 정렬 키**(`sort[].field`), **지표 필드**(`distinct_count`·`sum`·`min`·`max`·`avg`의 `field`)로 쓸 수 없다. 필터(원소마다 비교, 3.14)와 검색 `fields`(투영 — 목록 그대로 돌려준다)에는 쓴다. 별칭은 가리키는 필드의 타입으로 본다. 모든 엔진·원천에 같다 — 엔진 능력이 아니라 IR 규칙이다 | `urn:problem:data.query.field-type-mismatch` |
+
+**4.15를 고른 이유 (H15 남은 문제 1, lead 결정 (a), 2026-12-09).** 원천 `attacks`의 `attack_phases`를 차원으로 쓰면 ClickHouse는 거절하고
+기준 구현은 실행해(목록 값 전체 또는 원소마다) 엔진이 갈렸다. 레코드 원천의 목록 칸(`capec`·`cwe`·`mitre_attack`)도 ClickHouse는
+query-engine.md §5.6 `unsupportedFieldUses`로 거절하고 기준 구현은 3.16 "원소마다 묶는다"로 실행했다.
+
+| 후보 | 판단 |
+|---|---|
+| (a) **목록 필드는 필터에만 — IR 규칙 (고름)** | 뜻이 엔진마다 갈리지 않는다. 원소마다 묶으면 그룹 합이 전체 건수보다 커져(레코드 하나가 여러 행에 들어감) 비율·합계 위젯이 조용히 틀린다. 쓰는 곳이 없다 — 콘텐츠·예제·검색 프리셋 어디도 목록 칸을 차원·정렬로 쓰지 않는다(`spec/verify` S11-IA 검사가 지킨다). 단계별 공격 수는 `attack_phase_count`나 필터(`attack_phases eq "end"`)로 센다 |
+| (b) `unsupportedFieldUses`를 원천마다 넓혀 엔진이 알린다 | 버렸다. query-engine.md §5.10("원천을 알리면 모든 쓰임을 한다")을 깨고, 같은 질의의 답이 엔진마다 "된다/안 된다"로 갈리는 일을 계약으로 굳힌다 |
+
+**버전.** §3 3.16의 뜻을 줄이는 변경이지만 **`version`은 `"v0"` 그대로다.** ① 목록 칸을 차원·정렬로 쓰는 저장된 질의·콘텐츠·프리셋·예제가 없다
+② ClickHouse(기본 엔진)는 이미 거절하고 있었다 — 바뀌는 것은 기준 구현·Lucene이 "실행"에서 "거절"로 바뀌는 것뿐이고, 그 실행 결과는 엔진 대조에서
+어긋나던 값이다. 실행 계층(H)이 4.15를 검사기 한 곳(`QueryValidator`)에서 원천과 무관하게 지킨다(H16 후속). query-engine.md §5.6의 목록 칸 예는 이 규칙으로 넘어갔다.
 
 ## 5. 집계 결과의 컬럼 이름
 
@@ -351,6 +365,8 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     §3 의미 변경이지만 **`version`은 `"v0"` 그대로다.** 이유: ① 이 칸을 계산하는 엔진이 아직 없다(기준 구현·ClickHouse 엔진은 H 후속,
     F11 상태 표는 ddos `rate`만 모았는데 DPX ddos 로그에는 속도 칸이 없어 **늘 값 없음**이었다) ② 지금 데이터에서 바뀌는 것은 "값 없음 → 값"이다.
     ddos `rate`가 있는 장비라면 최댓값의 후보가 늘어 값이 커질 수는 있어도 작아지지 않는다. 저장된 질의의 모양·이름·타입은 바뀌지 않는다.
+  - **S11-IA (2026-12-09):** 목록 필드(`string[]`·`int64[]`)는 필터와 검색 `fields`에만 쓴다(§4 4.15, §3 3.16 고침, sources.json `filter_only`).
+    H15 남은 문제 1의 lead 결정 (a). **`version`은 `"v0"` 그대로다** — 이유는 §4 4.15 아래 "버전"(쓰는 질의가 없고 기본 엔진은 이미 거절했다).
 
 ## 10. 미결정
 

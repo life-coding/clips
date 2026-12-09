@@ -5,7 +5,7 @@
   "description": "화면 하나 = 메뉴 자리 + 적용 장비 유형 + 공통 기간·장비 고르개·인자 + 위젯 배치(docs/spec/security-content.md §4.6·§4.7).\n파일 위치: schema/content/boards/<id>.json. 뜻·조립 규칙·생성기 검사는 spec/content/README.md.\n**Monitor › DDoS 화면이 있는 이유는 이 파일이 있기 때문이다** — 엔진·화면 코드에 장비 유형 분기가 없다(ADR-0009).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["version", "id", "title", "time", "layout"],
+  "required": ["version", "id", "title", "time"],
   "properties": {
     "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
     "version": { "$ref": "common.schema.json#/$defs/Version" },
@@ -13,6 +13,22 @@
     "spec_ref": { "$ref": "common.schema.json#/$defs/SpecRef" },
     "title": { "$ref": "common.schema.json#/$defs/Title" },
     "description": { "type": "string", "minLength": 1, "maxLength": 256 },
+
+    "presentation": {
+      "title": "화면 모양 (S11-IA)",
+      "description": "`page`(기본) = 배치 하나(v1 화면, Analysis 개체 화면). `tabs` = 보기마다 탭 하나(Monitor 보안 관제, SC2-D15) — 탭 머리에 상태 숫자(`badge`). `selector` = 화면 제목 옆 보기 고르개(Dashboard, SC2-D17). `drawer` = 개체 옆 패널 내용(SC2-D21): 메뉴가 없고 필수 인자 하나만 받는다. `tabs`·`selector`는 `views`가 있어야 하고 화면 `layout`을 두지 않는다. 그 밖은 `layout`이 있어야 하고 `views`를 두지 않는다. 뜻은 README §4.16·§4.19.",
+      "enum": ["page", "tabs", "selector", "drawer"],
+      "default": "page"
+    },
+
+    "views": {
+      "title": "보기 목록 (S11-IA)",
+      "description": "`tabs`·`selector` 화면의 보기. 통합 보기(`group: integrated`)가 **하나만** 있고 `order`가 가장 작다(첫 탭·기본 보기). 장비 유형 보기는 등록 장비가 없으면 숨는다(SC2-D16, README §4.16). 보이는 순서 = `order` 오름차순.",
+      "type": "array",
+      "minItems": 2,
+      "maxItems": 16,
+      "items": { "$ref": "#/$defs/View" }
+    },
 
     "menu": {
       "title": "메뉴 자리",
@@ -37,7 +53,7 @@
 
     "device_types": {
       "title": "적용 장비 유형",
-      "description": "이 화면이 다루는 장비 유형 **이름**. 있으면 ① 모든 위젯 질의에 `device_type in (…)` 조건이 더해지고 ② 장비 고르개가 이 유형의 장비만 보이며 ③ 테넌트에 이 유형의 등록 장비가 하나도 없으면 메뉴에 흐리게 보이고 \"장비 등록\" 안내를 둔다(SC-D4). 없으면 장비 유형을 가리지 않는다(Dashboard).",
+      "description": "이 화면이 다루는 장비 유형 **이름**. 있으면 ① 모든 위젯 질의에 `device_type in (…)` 조건이 더해지고 ② 장비 고르개가 이 유형의 장비만 보이며 ③ 테넌트에 이 유형의 등록 장비가 하나도 없으면 메뉴에 흐리게 보이고 \"장비 등록\" 안내를 둔다(SC-D4). 없으면 장비 유형을 가리지 않는다(Dashboard). 보기가 있는 화면(`tabs`·`selector`)에서는 보기마다 `views[].device_types`로 숨기고(SC2-D16) 이 칸은 ①②만 한다(README §4.16).",
       "type": "array",
       "minItems": 1,
       "maxItems": 16,
@@ -95,6 +111,35 @@
 
     "layout": {
       "title": "위젯 배치",
+      "description": "`page`·`drawer` 화면의 배치. `tabs`·`selector` 화면은 보기마다 `views[].layout`에 둔다.",
+      "$ref": "#/$defs/Layout"
+    }
+  },
+
+  "allOf": [
+    {
+      "$comment": "tabs·selector는 보기마다 배치, 그 밖은 화면 배치 하나(README §4.16).",
+      "if": { "required": ["presentation"], "properties": { "presentation": { "enum": ["tabs", "selector"] } } },
+      "then": { "required": ["views"], "not": { "required": ["layout"] } },
+      "else": { "required": ["layout"], "not": { "required": ["views"] } }
+    },
+    {
+      "$comment": "drawer = 개체 옆 패널 내용: 메뉴 없음, 장비 고르개 없음, 필수 인자 하나(README §4.19).",
+      "if": { "required": ["presentation"], "properties": { "presentation": { "const": "drawer" } } },
+      "then": {
+        "required": ["params"],
+        "properties": {
+          "menu": false,
+          "device_selector": { "const": false },
+          "params": { "maxItems": 1, "items": { "required": ["required"], "properties": { "required": { "const": true } } } }
+        }
+      }
+    }
+  ],
+
+  "$defs": {
+    "Layout": {
+      "title": "위젯 배치",
       "description": "12칸 격자. 칸(x, w)은 열, 줄(y, h)은 행 단위다. 화면 폭이 좁으면 화면이 y·x 순서로 한 줄씩 쌓는다. 겹치면 생성기가 거절한다.",
       "type": "object",
       "additionalProperties": false,
@@ -108,10 +153,76 @@
           "items": { "$ref": "#/$defs/LayoutItem" }
         }
       }
-    }
-  },
+    },
 
-  "$defs": {
+    "View": {
+      "title": "보기 하나 (S11-IA)",
+      "description": "Monitor 탭 하나 또는 Dashboard 보기 하나. 통합 보기는 장비를 가로지르는 위젯을, 장비 유형 보기는 그 유형의 위젯과 그 유형으로 걸리는 공통 틀 위젯을 둔다(README §4.16·§4.17).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "group", "order", "layout"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/ViewId" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "group": {
+          "description": "`integrated` = 통합 보기(화면에 하나, 첫 자리). `device_type` = 장비 유형 보기(`device_types` 필수).",
+          "enum": ["integrated", "device_type"]
+        },
+        "device_types": {
+          "description": "장비 유형 보기가 다루는 유형 **이름**(1~16). 보기의 위젯 질의에 `device_type in (…)`이 더해지고(README §4.2 7번, `global` 자리 제외), 장비 고르개가 이 유형의 장비만 보이며, 테넌트에 이 유형의 등록 장비가 하나도 없으면 보기를 숨긴다(SC2-D16). 화면에 `device_types`가 있으면 그 안이어야 한다. 예: IPS 보기 = `[\"IPS\", \"NGFW\"]`(방화벽의 IPS 기능 로그도 다룬다 — v1 monitor.ips와 같다).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 16,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/DeviceTypeName" }
+        },
+        "order": {
+          "description": "보기 순서(작을수록 앞). 통합 보기가 가장 작아야 한다. 화면 안에서 겹치지 않는다(생성기 V16).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "refresh_s": {
+          "description": "이 보기 위젯의 기본 새로고침(탭마다 다른 간격 — SC2-N5: 통합 30, 방화벽·IPS 10, DDoS 5). 없으면 화면 `refresh_s`.",
+          "$ref": "common.schema.json#/$defs/RefreshSeconds"
+        },
+        "badge": { "$ref": "#/$defs/ViewBadge" },
+        "layout": { "$ref": "#/$defs/Layout" }
+      },
+      "if": { "properties": { "group": { "const": "device_type" } } },
+      "then": { "required": ["device_types"] },
+      "else": { "not": { "required": ["device_types"] } }
+    },
+
+    "ViewBadge": {
+      "title": "보기 머리 상태 숫자 (S11-IA, SC2-R11·N5)",
+      "description": "탭 이름(고르개 항목) 옆의 작은 숫자 + 아이콘. 다른 탭을 열지 않고 \"어디가 급한가\"를 보인다(예: DDoS \"● 2\" 진행 중 공격). 값 = `stat` 위젯 하나의 값. 값이 없거나 0이면 숫자를 그리지 않는다. 보기가 숨었으면(SC2-D16) 질의하지 않는다(README §4.16).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widget", "tone"],
+      "properties": {
+        "widget": {
+          "description": "값을 낼 위젯. `viz.kind`가 `stat`이어야 한다(생성기 V16). 보기의 유형 거르기를 그대로 받는다(`global`이 아닌 자리처럼).",
+          "$ref": "common.schema.json#/$defs/WidgetId"
+        },
+        "tone": {
+          "description": "상태색·아이콘(J12 상태색, 짝 문서 §7.2). `critical` ●, `warning` ▲, `info` ·. 색만으로 뜻을 전하지 않도록 화면은 아이콘과 화면 읽기 문구를 함께 단다.",
+          "enum": ["critical", "warning", "info"]
+        },
+        "range": {
+          "description": "상태 숫자의 기간(예: 최근 15분 고위험 `15m`). 없으면 화면의 지금 기간.",
+          "$ref": "common.schema.json#/$defs/RelativeRange"
+        },
+        "refresh_s": {
+          "description": "상태 숫자의 새로고침. 없으면 30초(SC2-N5). 0은 쓰지 않는다 — 머리 숫자는 늘 살아 있어야 한다.",
+          "type": "integer",
+          "minimum": 5,
+          "maximum": 3600,
+          "default": 30
+        }
+      }
+    },
+
     "Param": {
       "type": "object",
       "additionalProperties": false,
@@ -152,6 +263,12 @@
         "refresh_s": {
           "description": "이 자리에서만 위젯의 새로고침을 바꾼다.",
           "$ref": "common.schema.json#/$defs/RefreshSeconds"
+        },
+        "global": {
+          "title": "보기와 무관하게 늘 전체 (S11-IA)",
+          "description": "참이면 장비 유형 보기에서도 이 자리에 보기의 `device_type in (…)` 조건을 붙이지 않는다(README §4.2 7번). Dashboard 상태 띠(0층)처럼 \"급한 것은 숨기지 않는다\"(SC2-D17 (c)). 통합 보기·`page` 화면에서는 뜻이 없다. 화면은 이 자리에 \"전체\" 표시를 단다.",
+          "type": "boolean",
+          "default": false
         },
         "ignore_params": {
           "title": "적용하지 않을 화면 인자",

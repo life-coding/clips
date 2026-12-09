@@ -4,6 +4,7 @@
   "spec_ref": "D1",
   "title": "차단 건수",
   "question": "얼마나 막았나? 같은 길이의 이전 기간보다 늘었나?",
+  "group": "any",
   "source": {
     "kind": "stats",
     "filter": [{ "const_ref": "blocked_action" }],

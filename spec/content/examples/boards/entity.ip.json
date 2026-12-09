@@ -1,0 +1,18 @@
+{
+  "$comment": "S11-IA 예제: IP 옆 패널(SC2-R14·D21). 개체 사전 entities.ip.drawer가 가리킨다. 메뉴 없음, 필수 인자 하나. 전체 화면은 analysis.target(entities.ip.page).",
+  "version": "v0",
+  "id": "entity.ip",
+  "spec_ref": "EN1",
+  "title": "IP 요약",
+  "presentation": "drawer",
+  "time": { "default_range": "24h", "ranges": ["24h", "7d"], "max_range": "7d" },
+  "params": [
+    { "name": "ip", "label": "IP", "type": "ip", "fields": ["src_ip", "dst_ip"], "required": true }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      { "widget": "analysis.target_activity", "x": 0, "y": 0, "w": 12, "h": 3 }
+    ]
+  }
+}

@@ -1,10 +1,11 @@
 {
-  "$comment": "D10(S10 예제). 막대를 누르면 그 장비 유형의 Monitor 화면으로 간다(routes, README §4.14). 대응 표는 콘텐츠에만 있다(ADR-0009). 맞는 화면이 없는 유형(사용자 정의 등)은 기본 대상(Search, device_type·action)으로.",
+  "$comment": "D10(S10 예제). 막대를 누르면 제자리에서 거른다(S11-IA 기본 filter). 메뉴의 open이 그 장비 유형의 보안 관제 탭으로 간다(routes + view, README §4.14·§4.18). 대응 표는 콘텐츠에만 있다(ADR-0009). 맞는 화면이 없는 유형(사용자 정의 등)은 기본 대상(Search, device_type·action)으로.",
   "version": "v0",
   "id": "dashboard.device_type_activity",
   "spec_ref": "D10",
   "title": "장비 유형별 활동",
   "question": "어느 장비군이 바쁜가? 무엇을 했나?",
+  "group": "integrated",
   "source": {
     "kind": "stats",
     "aggregation": {
@@ -22,6 +23,13 @@
     "series": "action"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      { "kind": "filter", "columns": ["device_type", "action"] },
+      { "kind": "exclude", "columns": ["device_type", "action"] },
+      { "kind": "open", "label": "그 장비 유형 탭" },
+      { "kind": "search" }
+    ],
     "target": { "screen": "search" },
     "pass": [
       { "column": "device_type", "to": "device_type" },
@@ -30,8 +38,8 @@
     "routes": {
       "column": "device_type",
       "cases": [
-        { "equals": "NGFW", "target": { "board": "monitor.firewall" } },
-        { "equals": "IPS", "target": { "board": "monitor.ips" } }
+        { "equals": "NGFW", "target": { "board": "monitor.security", "view": "firewall" } },
+        { "equals": "IPS", "target": { "board": "monitor.security", "view": "ips" } }
       ]
     }
   }

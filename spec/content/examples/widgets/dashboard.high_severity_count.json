@@ -4,6 +4,7 @@
   "spec_ref": "D3",
   "title": "고위험 탐지",
   "question": "지금 바로 봐야 할 고위험 탐지가 있나?",
+  "group": "any",
   "source": {
     "kind": "stats",
     "filter": [{ "const_ref": "high_severity" }],
@@ -13,6 +14,11 @@
   "basis": "rollup",
   "viz": { "kind": "stat", "value": { "column": "count" }, "tone": "warn_when_nonzero" },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      { "kind": "filter", "conditions": [{ "const_ref": "high_severity" }] },
+      { "kind": "search" }
+    ],
     "target": { "screen": "search" },
     "filter": [{ "const_ref": "high_severity" }]
   }

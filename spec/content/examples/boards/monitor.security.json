@@ -1,0 +1,60 @@
+{
+  "$comment": "S11-IA 예제: Monitor › 보안 관제 = 화면 하나 + 탭(SC2-D15). 첫 탭 통합, 그다음 장비 유형 탭. 장비가 없는 유형의 탭은 숨는다(SC2-D16). 예제라 탭 셋·위젯 몇 개만 둔다 — 실제 화면은 A18이 monitor.firewall·ips·ddos를 옮겨 만든다.",
+  "version": "v0",
+  "id": "monitor.security",
+  "title": "보안 관제",
+  "presentation": "tabs",
+  "menu": { "section": "monitor", "order": 15 },
+  "device_types": ["NGFW", "IPS"],
+  "device_selector": true,
+  "time": { "default_range": "1h", "ranges": ["15m", "1h", "6h", "24h"], "max_range": "24h" },
+  "refresh_s": 10,
+  "views": [
+    {
+      "id": "overview",
+      "label": "통합",
+      "group": "integrated",
+      "order": 10,
+      "refresh_s": 30,
+      "layout": {
+        "columns": 12,
+        "items": [
+          { "widget": "dashboard.high_severity_count", "x": 0, "y": 0, "w": 3, "h": 2 },
+          { "widget": "dashboard.disconnected_count", "x": 3, "y": 0, "w": 3, "h": 2 },
+          { "widget": "dashboard.device_type_activity", "x": 0, "y": 2, "w": 12, "h": 4 }
+        ]
+      }
+    },
+    {
+      "id": "firewall",
+      "label": "방화벽",
+      "group": "device_type",
+      "device_types": ["NGFW"],
+      "order": 20,
+      "layout": {
+        "columns": 12,
+        "items": [
+          { "widget": "fw.block_ratio", "x": 0, "y": 0, "w": 3, "h": 2 },
+          { "widget": "fw.allow_deny_trend", "x": 0, "y": 2, "w": 12, "h": 4 },
+          { "widget": "fw.top_blocked_sources", "x": 0, "y": 6, "w": 6, "h": 4 },
+          { "widget": "fw.zone_flows", "x": 6, "y": 6, "w": 6, "h": 4 }
+        ]
+      }
+    },
+    {
+      "id": "ips",
+      "label": "IPS",
+      "group": "device_type",
+      "device_types": ["IPS", "NGFW"],
+      "order": 30,
+      "badge": { "widget": "dashboard.high_severity_count", "tone": "warning", "range": "15m" },
+      "layout": {
+        "columns": 12,
+        "items": [
+          { "widget": "dashboard.high_severity_count", "x": 0, "y": 0, "w": 3, "h": 2 },
+          { "widget": "ips.high_severity_feed", "x": 0, "y": 2, "w": 12, "h": 5 }
+        ]
+      }
+    }
+  ]
+}

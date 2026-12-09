@@ -5,6 +5,8 @@
 # 명세: docs/spec/security-content.md §4.6·§4.7 (확정 v1), 결정 SC-D1·D4·D6·D7·D9.
 #
 # 구현: H14 (server). 쓰는 쪽: J14 (콘솔 Dashboard·Monitor·Analysis 화면).
+# S11-IA (2026-12-09): 화면 보기(탭·고르개)·개체 옆 패널·누르기 동작·필터 알약 적용 — security-content-v2.md SC2-D15~D21.
+#   모두 선택 속성 추가다(옛 server 응답·옛 화면 모두 그대로 유효). 펼치기 구현 H16, 화면 J16.
 # 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
 openapi: 3.1.0
 
@@ -76,6 +78,22 @@ info:
 
     `ETag`는 콘텐츠 팩 버전(`pack_version`)과 그 테넌트의 등록 장비 유형 집합에서 나온다 — 장비를
     처음 등록하면 `enabled`가 바뀌므로. 클라이언트는 해석하지 않고 `If-None-Match`로 돌려보낸다.
+
+    # 보기·누르기·옆 패널 (S11-IA)
+
+    spec/content/README.md §4.16~§4.20이 원본이다. 요약:
+
+    | 무엇 | 응답 칸 | 화면이 하는 일 |
+    |---|---|---|
+    | 화면 모양 | `Board.presentation` (`page`·`tabs`·`selector`·`drawer`) | `tabs` = Monitor 탭(`?tab=`), `selector` = Dashboard 보기 고르개(`?view=`) |
+    | 보기 | `Board.views[]` — 보기마다 `layout`, `enabled`, `badge` | `enabled: false` 보기는 숨기고 "＋ 다른 장비 유형"에 모은다(SC2-D16). **보이는 보기만** 질의한다 |
+    | 보기의 유형 거르기 | `BoardView.device_types`, `LayoutItem.global` | `global`이 아닌 자리에 `device_type in (…)`을 더한다(README §4.2 7번) |
+    | 필터 알약 | `Board.filter_fields`(알약이 될 수 있는 필드·타입), `LayoutItem.filter_fields`(이 자리에 붙는 필드) | 알약 조건을 붙이고(§4.2 8번), 못 붙는 자리는 "‹필터›로 거르지 않음" |
+    | 누르기 | `Widget.interaction`(누르는 곳마다 기본 동작 + 메뉴 동작) | 기본 = 제자리 거르기. 이동은 고른 때만(SC2-D19) |
+    | 옆 패널 | `interaction.actions[kind=peek].drawer`, `GET /api/v1/content/entities` | `?peek=<종류>:<값>` — 옆 패널 화면을 같은 API로 읽어 그린다 |
+
+    **하위 호환.** 새 칸은 모두 선택이다. `tabs`·`selector` 화면의 `layout`(필수, 옛 칸)은 **기본 보기(통합)의 배치**를 그대로 담는다 —
+    보기를 모르는 화면도 통합 보기 하나를 그린다. `Widget.drilldown`(옛 칸)은 그대로 두고 이동 동작의 목적지로 읽는다.
 
     # 권한·테넌트
 
@@ -264,6 +282,50 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
+  /api/v1/content/entities:
+    get:
+      tags: [content]
+      operationId: listContentEntities
+      summary: 개체 사전 (옆 패널·조사 화면, S11-IA)
+      description: |
+        콘텐츠 팩의 개체 종류 목록이다(spec/content/README.md §4.19, constants.json `entities`). Analysis › 조사
+        (`#/analysis/investigate?entity=<종류>&v=<값>`, SC2-D18)의 종류 고르개와, 주소 `peek=<종류>:<값>`을 다시 열 때 쓴다.
+        화면 안의 값 → 개체 판정은 이 목록이 아니라 위젯의 `interaction`(server가 푼 것)으로 한다.
+
+        정렬: `order` → 종류 이름. 수가 작아(최대 16) 페이징하지 않는다. 옆 패널·전체 화면 화면은 `GET /api/v1/content/boards/{boardId}`로 읽는다.
+      x-permission: 'content:board:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 개체 종류 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EntityListResponse'
+              examples:
+                entities:
+                  summary: IP·공격 두 종류
+                  value:
+                    pack_version: 'sha256:5f1c0a…'
+                    items:
+                      - { kind: ip, title: IP, type: ip, fields: [src_ip, dst_ip, nat_src_ip, nat_dst_ip], drawer: entity.ip, page: analysis.investigate_ip, order: 10 }
+                      - { kind: attack, title: 공격, type: string, fields: [attack_id, threat_attack_id], drawer: entity.attack, page: analysis.attack_detail, order: 40 }
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
 components:
   securitySchemes:
     sessionCookie:
@@ -335,6 +397,9 @@ components:
       additionalProperties: false
       required: [id, title, description, menu, device_types, enabled, disabled_reason]
       properties:
+        presentation:
+          description: 화면 모양(S11-IA). 빠졌으면 `page`(S11-IA 이전 server).
+          $ref: '#/components/schemas/Presentation'
         id:
           $ref: '#/components/schemas/ContentId'
         title:
@@ -372,6 +437,14 @@ components:
           items:
             $ref: '#/components/schemas/BoardSummary'
 
+    Presentation:
+      title: 화면 모양 (S11-IA)
+      description: |
+        spec/content/board.schema.json `presentation`. `page` = 배치 하나, `tabs` = Monitor 탭(`?tab=`), `selector` = Dashboard 보기
+        고르개(`?view=`), `drawer` = 개체 옆 패널 내용(필수 인자 하나, 메뉴 없음).
+      type: string
+      enum: [page, tabs, selector, drawer]
+
     Board:
       title: 화면 하나(펼친 것)
       type: object
@@ -379,6 +452,28 @@ components:
       required: [pack_version, id, spec_ref, title, description, menu, device_types, enabled, disabled_reason,
                  device_selector, time, refresh_s, params, layout, widgets]
       properties:
+        presentation:
+          description: 빠졌으면 `page`(S11-IA 이전 server).
+          $ref: '#/components/schemas/Presentation'
+        views:
+          title: 보기 (S11-IA)
+          description: |
+            `tabs`·`selector` 화면의 보기, `order` 순. 첫 보기가 통합 보기(기본 — 주소에 `tab`·`view`가 없거나 숨은 보기를 가리킬 때).
+            `page`·`drawer` 화면과 S11-IA 이전 server에서는 빠진다. 숨은 보기(`enabled: false`)도 준다 — "＋ 다른 장비 유형" 목록을 그리려고.
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/BoardView'
+        filter_fields:
+          title: 필터 알약이 될 수 있는 필드 (S11-IA)
+          description: |
+            이 화면에서 알약이 될 수 있는 필드 전체(위젯 `interaction`의 `filter`·`exclude` 칸과 `peek` 개체 필드의 합집합, 이름 순).
+            주소 `f=`에서 읽은 알약의 필드가 여기 없으면 버린다(SC2-N7). `type`은 알약 값을 IR 리터럴로 만들 때 쓴다.
+            빠졌으면(S11-IA 이전 server) 화면은 알약을 만들지 않는다.
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/FilterField'
         pack_version:
           $ref: '#/components/schemas/PackVersion'
         id:
@@ -433,22 +528,13 @@ components:
           items:
             $ref: '#/components/schemas/BoardParam'
         layout:
-          type: object
-          additionalProperties: false
-          required: [columns, items]
-          properties:
-            columns:
-              const: 12
-            items:
-              type: array
-              minItems: 1
-              maxItems: 32
-              items:
-                $ref: '#/components/schemas/LayoutItem'
+          description: |
+            배치. `tabs`·`selector` 화면이면 **기본 보기(첫 보기)의 배치와 같다**(S11-IA — 보기를 모르는 화면을 위한 옛 칸).
+          $ref: '#/components/schemas/Layout'
         widgets:
-          description: 배치에 쓰인 위젯. 키 = 위젯 ID.
+          description: 배치(모든 보기)와 보기 머리 숫자(`badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿).
           type: object
-          maxProperties: 32
+          maxProperties: 128
           additionalProperties:
             $ref: '#/components/schemas/Widget'
 
@@ -462,6 +548,152 @@ components:
       type: integer
       minimum: 0
       maximum: 3600
+
+    Layout:
+      type: object
+      additionalProperties: false
+      required: [columns, items]
+      properties:
+        columns:
+          const: 12
+        items:
+          type: array
+          minItems: 1
+          maxItems: 32
+          items:
+            $ref: '#/components/schemas/LayoutItem'
+
+    BoardView:
+      title: 보기 하나(펼친 것, S11-IA)
+      type: object
+      additionalProperties: false
+      required: [id, label, group, device_types, order, enabled, disabled_reason, refresh_s, badge, layout]
+      properties:
+        id:
+          description: 주소 `tab=`(탭)·`view=`(고르개)의 값.
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+        label:
+          type: string
+          maxLength: 64
+        group:
+          type: string
+          enum: [integrated, device_type]
+        device_types:
+          description: |
+            장비 유형 보기의 유형(코드로 푼 것). `global`이 아닌 자리의 위젯 질의에 `device_type in (코드…)`를 더하고(spec/content/README.md §4.2 7번),
+            장비 고르개 목록을 이 유형으로 좁힌다. 통합 보기는 빈 배열(고르개 목록 = 화면 `device_types`, 없으면 전체).
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/DeviceTypeRef'
+        order:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        enabled:
+          description: |
+            장비 유형 보기: 테넌트에 이 유형의 등록(삭제되지 않은) 장비가 있으면 참. 통합 보기: 화면 `enabled`와 같다.
+            거짓이면 화면은 그 보기를 탭·고르개에 그리지 않고 "＋ 다른 장비 유형" 목록에 등록 안내와 함께 둔다(SC2-D16). 질의·상태 숫자도 보내지 않는다.
+          type: boolean
+        disabled_reason:
+          $ref: '#/components/schemas/DisabledReason'
+        refresh_s:
+          description: 이 보기 자리들의 기본 새로고침(보기 값 → 화면 값). 실제 값은 자리마다 `LayoutItem.refresh_s`.
+          $ref: '#/components/schemas/RefreshSeconds'
+        badge:
+          description: 보기 머리 상태 숫자. 없으면 `null`.
+          oneOf:
+            - $ref: '#/components/schemas/ViewBadge'
+            - type: 'null'
+        layout:
+          $ref: '#/components/schemas/Layout'
+
+    ViewBadge:
+      title: 보기 머리 상태 숫자 (S11-IA)
+      description: |
+        `widget`(`stat`, `widgets`에 든다)의 값을 탭 이름 옆에 그린다. 질의는 그 위젯의 `source.request` + 이 보기의 유형 조건 + 장비 고르개,
+        기간은 `range`(없으면 화면 기간). 값이 없거나 0이면 숫자를 그리지 않는다. 위젯이 `unavailable`이면 그리지 않는다.
+        `refresh_s`마다 다시 읽고, 숨은 보기는 읽지 않는다. 화면 동시 질의 상한(SC-N4 8개)에 함께 센다(SC2-N5).
+      type: object
+      additionalProperties: false
+      required: [widget, tone, range, refresh_s]
+      properties:
+        widget:
+          $ref: '#/components/schemas/ContentId'
+        tone:
+          type: string
+          enum: [critical, warning, info]
+        range:
+          oneOf:
+            - $ref: '#/components/schemas/RelativeRange'
+            - type: 'null'
+        refresh_s:
+          type: integer
+          minimum: 5
+          maximum: 3600
+
+    FilterField:
+      title: 알약이 될 수 있는 필드 (S11-IA)
+      type: object
+      additionalProperties: false
+      required: [field, type, entity]
+      properties:
+        field:
+          $ref: 'common.yaml#/components/schemas/FieldName'
+        type:
+          description: 알약 값의 IR 리터럴 타입(spec/ir/common.schema.json `LiteralType`). 목록 필드는 원소 타입이다.
+          type: string
+          enum: [string, int64, double, bool, ip, country, timestamp]
+        entity:
+          description: 개체 사전의 종류(옆 패널 ⓘ를 달 값). 개체가 아니면 `null`.
+          type: ['string', 'null']
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+
+    EntityListResponse:
+      type: object
+      additionalProperties: false
+      required: [pack_version, items]
+      properties:
+        pack_version:
+          $ref: '#/components/schemas/PackVersion'
+        items:
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/Entity'
+
+    Entity:
+      title: 개체 종류 하나 (S11-IA)
+      type: object
+      additionalProperties: false
+      required: [kind, title, type, fields, drawer, page, order]
+      properties:
+        kind:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+        title:
+          type: string
+          maxLength: 64
+        type:
+          type: string
+          enum: [string, int64, double, bool, ip, country, timestamp]
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+        drawer:
+          description: '옆 패널 내용 화면(`presentation: drawer`).'
+          $ref: '#/components/schemas/ContentId'
+        page:
+          description: "\"전체 화면으로\"·조사 화면이 여는 화면. 콘텐츠에 없으면 `drawer`와 같은 값."
+          $ref: '#/components/schemas/ContentId'
+        order:
+          type: integer
+          minimum: 0
+          maximum: 1000
 
     BoardParam:
       type: object
@@ -501,6 +733,21 @@ components:
         refresh_s:
           description: 이 자리의 **실제** 새로고침(자리 값 → 위젯 값 → 화면 값 순으로 고른 것).
           $ref: '#/components/schemas/RefreshSeconds'
+        global:
+          description: |
+            참이면 장비 유형 보기에서도 보기의 `device_type in (…)`을 붙이지 않는다(늘 전체 — Dashboard 상태 띠, SC2-D17). 화면은 "전체" 표시를 단다.
+            빠졌으면 거짓(S11-IA).
+          type: boolean
+        filter_fields:
+          description: |
+            필터 알약 중 **이 자리의 위젯에 붙일 수 있는 필드**(S11-IA, spec/content/README.md §4.20). `Board.filter_fields` 중 이 위젯 범위(V3)에서
+            쓸 수 있는 것. 알약의 필드가 여기 없으면 그 알약을 이 자리에 붙이지 않고 "‹필드 라벨›로 거르지 않음"을 단다(상수 알약은 상수의 필드가 모두 있어야 붙는다).
+            장비 상태 원천의 자리는 빈 배열. 빠졌으면(S11-IA 이전 server) 알약을 붙이지 않는다.
+          type: array
+          maxItems: 64
+          uniqueItems: true
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
         param_fields:
           description: |
             화면 인자마다 **이 자리의 위젯에 실제로 붙일 필드**(S8, `spec/content/README.md` §4.10). 키 = 인자 이름(`params[].name`),
@@ -553,9 +800,120 @@ components:
           type: object
           x-json-schema: ../content/widget.schema.json#/$defs/Viz
         drilldown:
+          description: |
+            이동 동작(`open`·`search`)의 목적지(v1 드릴다운). S11-IA부터 누르기의 기본은 `interaction`이 정한다 —
+            `interaction`을 아는 화면은 이 칸을 이동 동작을 고른 때만 쓴다.
           oneOf:
             - $ref: '#/components/schemas/WidgetDrilldown'
             - type: 'null'
+        group:
+          description: 갈래 꼬리표(S11-IA, SC2-R10). 콘텐츠에 없으면 server가 `scope.device_type`으로 채운다(있으면 `device_type`, 없으면 `any`). 빠졌으면 S11-IA 이전 server.
+          type: string
+          enum: [integrated, device_type, any]
+        interaction:
+          $ref: '#/components/schemas/WidgetInteraction'
+
+    WidgetInteraction:
+      title: 누르기 (S11-IA, spec/content/README.md §4.18)
+      description: |
+        server가 콘텐츠의 `drilldown.default`·`actions`(없으면 묵시 동작 + 옛 `target`)를 풀어 준다. 화면은 이것만 보고 누르기를 그린다 —
+        필드 이름·개체 종류·장비 유형을 화면 코드가 알 필요가 없다(ADR-0009). 빠졌으면(S11-IA 이전 server) 화면은 v1처럼 `drilldown`으로 이동한다.
+      type: object
+      additionalProperties: false
+      required: [defaults, actions]
+      properties:
+        defaults:
+          title: 누르는 곳마다 기본 동작
+          description: |
+            `value` = 표 칸·막대·조각·범례 항목, `bucket` = 시계열 버킷(끌기 포함), `tile` = 숫자 타일, `row` = 검색 원천 행.
+            값은 `actions`에 있는 종류이거나 `null`(그냥 누르면 아무것도 하지 않고 메뉴만).
+          type: object
+          additionalProperties: false
+          required: [value, bucket, tile, row]
+          properties:
+            value:
+              $ref: '#/components/schemas/ActionKindOrNull'
+            bucket:
+              $ref: '#/components/schemas/ActionKindOrNull'
+            tile:
+              $ref: '#/components/schemas/ActionKindOrNull'
+            row:
+              $ref: '#/components/schemas/ActionKindOrNull'
+        actions:
+          description: 메뉴에 보이는 동작, 이 순서대로. 종류마다 하나까지.
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/WidgetAction'
+
+    ActionKindOrNull:
+      type: ['string', 'null']
+      enum: [filter, exclude, peek, search, open, time_zoom, expand, null]
+
+    WidgetAction:
+      title: 동작 하나(펼친 것)
+      description: |
+        | `kind` | 하는 일 | 쓰는 칸 |
+        |---|---|---|
+        | `filter` · `exclude` | 누른 값으로 알약(`=` / `≠`)을 더한다. 지금 보기에 붙고 📌로 모든 보기에(SC2-D20) | `columns`(알약이 될 결과 칸), 타일이면 `conditions` |
+        | `peek` | 옆 패널(`drawer` 화면 + 인자 하나 = 누른 값). 주소 `peek=<entity>:<값>` | `column`(없으면 누른 칸), `entity`, `drawer` |
+        | `search` | Search를 연다: 지금 알약 중 이 자리에 붙는 것 + 기간 + 누른 행(대상이 `search`면 `drilldown.pass`·`filter`, 아니면 `columns`의 값) | `columns` |
+        | `open` | `drilldown`(`routes` 포함)의 대상으로 간다 | – |
+        | `time_zoom` | 누른 버킷 `[bucket_start, + interval)`으로 화면 기간을 바꾼다(되돌리기) | – |
+        | `expand` | 검색 행을 제자리에서 펼친다 | – |
+
+        이동하는 동작(`search`·`open`·옆 패널의 "전체 화면")은 `Ctrl`/가운데 누르기·메뉴 "새 탭에서 열기"로 새 탭에서도 연다 — 새 탭은 동작 종류가 아니다.
+      type: object
+      additionalProperties: false
+      required: [kind, label, columns, column, entity, drawer, conditions]
+      properties:
+        kind:
+          type: string
+          enum: [filter, exclude, peek, search, open, time_zoom, expand]
+        label:
+          description: 콘텐츠의 메뉴 글자. 없으면 `null`(화면 기본 문구).
+          type: ['string', 'null']
+          maxLength: 64
+        columns:
+          description: '`filter`·`exclude`·`search`: 알약·조건이 될 수 있는 결과 칸(= 필드 이름). 그 밖은 빈 배열.'
+          type: array
+          maxItems: 8
+          items:
+            type: string
+            maxLength: 128
+        column:
+          description: '`peek`: 개체 값이 있는 결과 칸. `null`이면 누른 칸. 그 밖은 `null`.'
+          type: ['string', 'null']
+          maxLength: 128
+        entity:
+          description: '`peek`: 개체 종류. 누른 칸에 따라 정해지면(`column`이 `null`) 칸마다 `Board.filter_fields[].entity`를 본다. 그 밖은 `null`.'
+          type: ['string', 'null']
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+        drawer:
+          description: '`peek`이고 `entity`가 정해졌으면 그 옆 패널 화면 ID. 그 밖은 `null`(칸마다 정해지면 `GET /api/v1/content/entities`로).'
+          oneOf:
+            - $ref: '#/components/schemas/ContentId'
+            - type: 'null'
+        conditions:
+          description: |
+            숫자 타일의 `filter`: 더할 알약. 상수 알약은 `const_ref`(주소 `f=@<이름>`)·`title`과 풀린 IR 노드를, 필드 알약은 `const_ref: null`과
+            `eq`·`in` 노드를 담는다. 그 밖은 빈 배열.
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [const_ref, title, filter]
+            properties:
+              const_ref:
+                type: ['string', 'null']
+                maxLength: 64
+              title:
+                type: ['string', 'null']
+                maxLength: 64
+              filter:
+                type: object
+                x-json-schema: ../ir/filter.schema.json
 
     WidgetAvailability:
       type: object
@@ -652,9 +1010,10 @@ components:
               type: string
               enum: [receiving, stale, never, unknown]
             limit:
+              description: 1~1000(device-registry.yaml 상한, spec/content/README.md §4.13 — 숫자 타일이 건수를 센다). 목록은 100 이하를 권한다. S11-IA에서 100 → 1000으로 콘텐츠 형식과 맞췄다(J14가 찾은 어긋남).
               type: integer
               minimum: 1
-              maximum: 100
+              maximum: 1000
 
     WidgetDrilldown:
       type: object
@@ -669,6 +1028,10 @@ components:
               properties:
                 board:
                   $ref: '#/components/schemas/ContentId'
+                view:
+                  description: '`tabs`·`selector` 화면의 보기 ID(S11-IA). 빠졌으면 기본 보기.'
+                  type: string
+                  pattern: '^[a-z][a-z0-9_]{0,31}$'
             - type: object
               additionalProperties: false
               required: [screen]
@@ -735,6 +1098,9 @@ components:
                         properties:
                           board:
                             $ref: '#/components/schemas/ContentId'
+                          view:
+                            type: string
+                            pattern: '^[a-z][a-z0-9_]{0,31}$'
                       - type: object
                         additionalProperties: false
                         required: [screen]

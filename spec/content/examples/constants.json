@@ -1,5 +1,5 @@
 {
-  "$comment": "예제 상수. 실제 상수는 schema/content/constants.json(A13)이다. SC-D9: 고위험 = 위험도 사전 high·critical·fatal(4·5·6). 99 other는 넣지 않는다(>= 4로 쓰면 섞인다).",
+  "$comment": "예제 상수. 실제 상수는 schema/content/constants.json(A13)이다. SC-D9: 고위험 = 위험도 사전 high·critical·fatal(4·5·6). 99 other는 넣지 않는다(>= 4로 쓰면 섞인다). S11-IA: 개체 사전(entities) 예 — IP 하나. 옆 패널은 entity.ip, 전체 화면은 analysis.target(README §4.19).",
   "version": "v0",
   "constants": {
     "high_severity": {
@@ -28,6 +28,16 @@
           { "type": "string", "value": "quarantine" }
         ]
       }
+    }
+  },
+  "entities": {
+    "ip": {
+      "title": "IP",
+      "type": "ip",
+      "fields": ["src_ip", "dst_ip", "nat_src_ip", "nat_dst_ip"],
+      "drawer": "entity.ip",
+      "page": "analysis.target",
+      "order": 10
     }
   }
 }
