@@ -1359,12 +1359,20 @@ CREATE TABLE IF NOT EXISTS `ddos_attack_state`
     `max_zone` SimpleAggregateFunction(max, Nullable(String)),
     `max_rate` SimpleAggregateFunction(max, Nullable(Int64)),
     `phase_bits_state` SimpleAggregateFunction(groupBitOr, UInt8),
-    `event_count` SimpleAggregateFunction(sum, UInt64)
+    `event_count` SimpleAggregateFunction(sum, UInt64),
+    `linked_max_rate` SimpleAggregateFunction(max, Nullable(Int64)),
+    `linked_max_event_time` SimpleAggregateFunction(max, DateTime64(6, 'UTC'))
 )
 ENGINE = AggregatingMergeTree
 ORDER BY (`tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`)
-TTL toDateTime(`max_event_time`) + INTERVAL 180 DAY
+TTL toDateTime(greatest(`max_event_time`, `linked_max_event_time`)) + INTERVAL 180 DAY
 SETTINGS non_replicated_deduplication_window = 1000;
+
+ALTER TABLE `ddos_attack_state` ADD COLUMN IF NOT EXISTS `linked_max_rate` SimpleAggregateFunction(max, Nullable(Int64));
+
+ALTER TABLE `ddos_attack_state` ADD COLUMN IF NOT EXISTS `linked_max_event_time` SimpleAggregateFunction(max, DateTime64(6, 'UTC'));
+
+ALTER TABLE `ddos_attack_state` MODIFY TTL toDateTime(greatest(`max_event_time`, `linked_max_event_time`)) + INTERVAL 180 DAY;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_ddos_attack_state` TO `ddos_attack_state` AS
 SELECT
@@ -1383,7 +1391,26 @@ FROM `log_ddos`
 WHERE `attack_id` IS NOT NULL AND `attack_id` != ''
 GROUP BY `tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`;
 
-CREATE VIEW IF NOT EXISTS `ddos_attacks` AS
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_ddos_attack_state_threat` TO `ddos_attack_state` AS
+SELECT
+    `tenant_id`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    assumeNotNull(`threat_attack_id`) AS `attack_id`,
+    toDateTime64('2299-12-31 23:59:59.999999', 6, 'UTC') AS `min_event_time`,
+    toDateTime64(0, 6, 'UTC') AS `max_event_time`,
+    CAST(NULL, 'Nullable(String)') AS `max_zone`,
+    CAST(NULL, 'Nullable(Int64)') AS `max_rate`,
+    toUInt8(0) AS `phase_bits_state`,
+    toUInt64(0) AS `event_count`,
+    max(`threat_rate`) AS `linked_max_rate`,
+    max(`event_time`) AS `linked_max_event_time`
+FROM `log_threat`
+WHERE `threat_attack_id` IS NOT NULL AND `threat_attack_id` != ''
+GROUP BY `tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`;
+
+CREATE OR REPLACE VIEW `ddos_attacks` AS
 SELECT
     `tenant_id`,
     `site_id`,
@@ -1393,7 +1420,7 @@ SELECT
     `started_at`,
     `last_seen`,
     `zone`,
-    `peak_rate`,
+    greatest(coalesce(`own_peak_rate`, `linked_peak_rate`), coalesce(`linked_peak_rate`, `own_peak_rate`)) AS `peak_rate`,
     `phase_bits`,
     `events`,
     toUInt8(bitCount(`phase_bits`)) AS `phases`,
@@ -1409,10 +1436,12 @@ FROM
         min(`min_event_time`) AS `started_at`,
         max(`max_event_time`) AS `last_seen`,
         max(`max_zone`) AS `zone`,
-        max(`max_rate`) AS `peak_rate`,
+        max(`max_rate`) AS `own_peak_rate`,
+        max(`linked_max_rate`) AS `linked_peak_rate`,
         groupBitOr(`phase_bits_state`) AS `phase_bits`,
         sum(`event_count`) AS `events`
     FROM `ddos_attack_state`
     GROUP BY `tenant_id`, `site_id`, `device_type`, `device_id`, `attack_id`
+    HAVING `events` > 0
 );
 

@@ -186,16 +186,38 @@ public final class StorageLayout {
      * @param phaseBits     단계 값 → 비트(enum 순서)
      * @param closedBit     끝 단계의 비트
      * @param retentionDays 보관 기간(일, 원천 카테고리와 같다). 마지막 시각 기준
+     * @param link          연결된 레코드 → 같은 표(S9). 없으면 빈 값
      */
     public record AttackStateTable(String table, String view, String mv, String source, String keyField,
             List<RollupColumn> keyColumns, List<RollupColumn> metricColumns, String phaseField,
-            Map<String, Integer> phaseBits, int closedBit, int retentionDays) {
+            Map<String, Integer> phaseBits, int closedBit, int retentionDays, Optional<AttackLinkView> link) {
         public AttackStateTable {
             keyColumns = List.copyOf(keyColumns);
             metricColumns = List.copyOf(metricColumns);
             phaseBits = Collections.unmodifiableMap(new LinkedHashMap<>(phaseBits));
         }
     }
+
+    /**
+     * 연결된 레코드가 공격 상태 표에 더하는 것(S9). 연결된 레코드는 자기 칸({@code linked_max_<f>}, 마지막 시각)만 채우고 원천 칸은
+     * 중립값(처음 시각 = 표현 가능한 가장 늦은 시각, 마지막 시각 = 0, 단계 0, 건수 0)으로 둔다 — 원천 행과 합쳐져도 값을 바꾸지 않는다.
+     * 읽는 뷰는 건수 0인 키(원천 레코드가 없는 공격)를 거른다.
+     *
+     * @param mv          연결 원본 → 상태 MV 이름
+     * @param source      연결 원본 테이블 이름
+     * @param keyField    연결 원본의 공격 식별자 필드
+     * @param peaks       원천 최고치 컬럼 이름({@code max_<f>}) → 연결 최고치 컬럼({@code linked_max_<f>}, 필드는 연결 원본의 필드)
+     * @param lastColumn  연결 레코드의 마지막 시각 컬럼. 보관(TTL)이 원천 행 없이 먼저 들어온 연결 행을 바로 지우지 않게 둔다
+     */
+    public record AttackLinkView(String mv, String source, String keyField, Map<String, RollupColumn> peaks,
+            RollupColumn lastColumn) {
+        public AttackLinkView {
+            peaks = Collections.unmodifiableMap(new LinkedHashMap<>(peaks));
+        }
+    }
+
+    /** 상태 표의 연결 레코드 마지막 시각 컬럼(S9). */
+    public static final String ATTACK_LINKED_LAST_COLUMN = "linked_max_event_time";
 
     /** 상태 표의 처음 시각 컬럼. */
     public static final String ATTACK_FIRST_COLUMN = "min_event_time";
@@ -579,8 +601,43 @@ public final class StorageLayout {
         metrics.add(new RollupColumn(COUNT_COLUMN, "SimpleAggregateFunction(sum, UInt64)", "",
                 Optional.of(MetricKind.COUNT)));
         String table = decl.source() + "_attack_state";
+        Optional<AttackLinkView> link = decl.link().map(l -> buildAttackLink(l, decl, source, byName, table, eventTime));
         return new AttackStateTable(table, decl.source() + "_attacks", VIEW_PREFIX + table, source.name(), decl.key(),
-                keys, metrics, decl.phase(), bits, closed, hints.retentionDays(decl.source()));
+                keys, metrics, decl.phase(), bits, closed, hints.retentionDays(decl.source()), link);
+    }
+
+    private AttackLinkView buildAttackLink(StorageHints.AttackLink decl, StorageHints.AttackState attack, Table own,
+            Map<String, FieldMeta> byName, String table, String eventTime) {
+        String where = "attack.link.";
+        if (decl.source().equals(attack.source())) {
+            throw new IllegalArgumentException(where + "source: 원천과 같은 카테고리다: " + decl.source());
+        }
+        Table linked = tableForCategory(decl.source()).orElseThrow(() -> new IllegalArgumentException(
+                where + "source: 원본 테이블이 없는 카테고리: " + decl.source()));
+        FieldMeta key = requireField(byName, where + "key", decl.key());
+        if (key.type() != FieldType.STRING || linked.column(decl.key()).isEmpty()) {
+            throw new IllegalArgumentException(where + "key: 연결 원본의 string 필드여야 한다: " + decl.key());
+        }
+        StorageHints.Rollup ownRollup = new StorageHints.Rollup("attack", List.of(attack.source()), List.of(),
+                List.of(), List.of());
+        StorageHints.Rollup linkedRollup = new StorageHints.Rollup("attack.link", List.of(decl.source()), List.of(),
+                List.of(), List.of());
+        Map<String, RollupColumn> peaks = new LinkedHashMap<>();
+        decl.peaks().forEach((peak, field) -> {
+            requireField(byName, where + "peak." + peak, field);
+            String ownType = orderedType(List.of(own), peak, ownRollup, "peaks");
+            String linkedType = orderedType(List.of(linked), field, linkedRollup, "peak." + peak);
+            // 뷰가 두 값의 greatest를 낸다. 타입이 다르면 결과 타입이 원천 칸과 달라져 읽는 쪽(H) 계약이 흔들린다.
+            if (!ownType.equals(linkedType)) {
+                throw new IllegalArgumentException(where + "peak." + peak + ": 타입이 원천과 다르다: " + ownType + " vs "
+                        + linkedType);
+            }
+            peaks.put("max_" + peak, new RollupColumn("linked_max_" + peak, "SimpleAggregateFunction(max, " + linkedType
+                    + ")", field, Optional.of(MetricKind.MAX)));
+        });
+        RollupColumn last = new RollupColumn(ATTACK_LINKED_LAST_COLUMN, "SimpleAggregateFunction(max, " + TIMESTAMP_TYPE
+                + ")", eventTime, Optional.of(MetricKind.MAX));
+        return new AttackLinkView(VIEW_PREFIX + table + "_" + decl.source(), linked.name(), decl.key(), peaks, last);
     }
 
     // 차원·지표 필드는 모든 원천 테이블에 같은 타입으로 있어야 한다. 하나라도 없으면 그 원천의 MV를 만들 수 없다.

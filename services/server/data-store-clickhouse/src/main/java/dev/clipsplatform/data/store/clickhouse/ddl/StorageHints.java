@@ -100,13 +100,28 @@ public final class StorageHints {
      * @param closedPhase 이 단계가 한 번이라도 보이면 공격이 끝났다고 본다({@code attack_state = closed}). {@code phases} 안의 값
      * @param attributes  공격의 속성 필드(string). 행마다 값이 같다고 보고 최댓값(사전순)을 남긴다 — 하나라도 값이 있으면 그 값
      * @param peaks       최고치를 둘 수 필드
+     * @param link        연결된 레코드(S9). 없으면 빈 값
      */
     public record AttackState(String source, String key, String phase, List<String> phases, String closedPhase,
-            List<String> attributes, List<String> peaks) {
+            List<String> attributes, List<String> peaks, java.util.Optional<AttackLink> link) {
         public AttackState {
             phases = List.copyOf(phases);
             attributes = List.copyOf(attributes);
             peaks = List.copyOf(peaks);
+        }
+    }
+
+    /**
+     * 공격 행의 최고치를 넓히는 연결된 레코드(S9, spec/ir/README.md §3.3 "연결된 탐지 레코드"). 다른 카테고리의 레코드가 같은
+     * 장비·같은 공격 식별자를 가지면 그 레코드의 값도 최고치에 넣는다. 행의 존재·시각·속성·단계·건수는 바꾸지 않는다.
+     *
+     * @param source 연결된 레코드의 카테고리(원본 테이블 {@code log_<source>})
+     * @param key    그 레코드의 공격 식별자 필드(string). 원천의 {@code attack.key}와 같은 값을 갖는다
+     * @param peaks  원천 최고치 필드 → 연결된 레코드의 필드({@code attack.link.peak.<원천 필드> = <필드>})
+     */
+    public record AttackLink(String source, String key, Map<String, String> peaks) {
+        public AttackLink {
+            peaks = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(peaks));
         }
     }
 
@@ -162,9 +177,10 @@ public final class StorageHints {
         if (p.getProperty("attack.source") == null) {
             attackState = java.util.Optional.empty();
         } else {
+            List<String> peaks = names(p, "attack.peaks", true);
             attackState = java.util.Optional.of(new AttackState(name(p, "attack.source"), name(p, "attack.key"),
                     name(p, "attack.phase"), names(p, "attack.phases", false), name(p, "attack.closed_phase"), names(p, "attack.attributes", true),
-                    names(p, "attack.peaks", true)));
+                    peaks, attackLink(p, peaks)));
         }
         rejectUnknownKeys(p);
     }
@@ -245,6 +261,24 @@ public final class StorageHints {
         return rollups;
     }
 
+    // attack.link.*: source가 없으면 연결 없음. 최고치 짝은 원천 최고치마다 하나까지(없으면 그 최고치는 원천 값만 본다).
+    private static java.util.Optional<AttackLink> attackLink(Properties p, List<String> peaks) {
+        if (p.getProperty("attack.link.source") == null) {
+            return java.util.Optional.empty();
+        }
+        Map<String, String> pairs = new LinkedHashMap<>();
+        for (String peak : peaks) {
+            String key = "attack.link.peak." + peak;
+            if (p.getProperty(key) != null) {
+                pairs.put(peak, name(p, key));
+            }
+        }
+        if (pairs.isEmpty()) {
+            throw new IllegalArgumentException("attack.link: 넓힐 최고치(attack.link.peak.<필드>)가 없다");
+        }
+        return java.util.Optional.of(new AttackLink(name(p, "attack.link.source"), name(p, "attack.link.key"), pairs));
+    }
+
     /** 공격 단위 상태 표 선언. {@code attack.source}가 없으면 빈 값(표를 만들지 않는다). */
     public java.util.Optional<AttackState> attackState() {
         return attackState;
@@ -255,7 +289,11 @@ public final class StorageHints {
         Set<String> known = new TreeSet<>(List.of("table.category_field", "table.categories", "low_cardinality",
                 "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names",
                 "retention_days." + StorageLayout.RAW_CATEGORY, "attack.source", "attack.key", "attack.phase",
-                "attack.phases", "attack.closed_phase", "attack.attributes", "attack.peaks"));
+                "attack.phases", "attack.closed_phase", "attack.attributes", "attack.peaks", "attack.link.source",
+                "attack.link.key"));
+        for (String peak : list(p, "attack.peaks", true)) {
+            known.add("attack.link.peak." + peak);
+        }
         for (String category : list(p, "table.categories", true)) {
             known.add("retention_days." + category);
         }
