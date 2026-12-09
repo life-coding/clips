@@ -18,8 +18,11 @@ import dev.clipsplatform.data.query.QueryValidator;
 import dev.clipsplatform.data.query.engine.remote.RemoteEngineConfig;
 import dev.clipsplatform.data.query.engine.remote.RemoteQueryEngine;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
+import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.IrReader;
+import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
@@ -86,6 +89,18 @@ class InMemoryParityTest {
         }
     }
 
+    /** 질의가 이 엔진이 알리지 않은 지표 연산을 쓰는가(S7 min·max·avg). */
+    private boolean usesUnsupportedMetric(AggregationQuery query) {
+        List<Metric> metrics = switch (query.aggregation()) {
+            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
+            case Aggregation.TimeSeries ts -> ts.metrics();
+            case Aggregation.GroupBy gb -> gb.metrics();
+            case Aggregation.Count ignored -> List.of();
+            case Aggregation.DistinctCount ignored -> List.of();
+        };
+        return metrics.stream().anyMatch(m -> !fixture.engine.capabilities().metricOps().contains(m.op().wireName()));
+    }
+
     private static Json read(Path path) throws Exception {
         return Json.parse(Files.readString(path, StandardCharsets.UTF_8));
     }
@@ -122,6 +137,15 @@ class InMemoryParityTest {
     @DisplayName("통계 예제: 기준 구현과 표가 같다 (직접·원격)")
     void statsExample(Path path) throws Exception {
         AggregationQuery query = IrReader.readAggregationQuery(read(path), "/ir");
+        if (usesUnsupportedMetric(query)) {
+            // S7 min·max·avg는 이 엔진이 아직 하지 않는다. 틀린 값 대신 실행 전에 unsupported-capability로
+            // 거절하는지 본다(spec/ir/README.md 4.10). 원격 경로도 같은 capability를 알린다.
+            IrException e = assertThrows(IrException.class,
+                    () -> validator.validate(query, fixture.engine.capabilities(), 100_000));
+            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+            assertThrows(IrException.class, () -> validator.validate(query, remote.capabilities(), 100_000));
+            return;
+        }
         validator.validate(query, fixture.engine.capabilities(), 100_000);
         ExecutionContext ctx = Results.context(Dataset.TENANT);
         Results.Table expected = Results.Table.of(memory.aggregate(query, ctx));

@@ -291,6 +291,20 @@ public final class QueryValidator {
                         requireDistinctCountSupported(metric.approximateAllowed(), capabilities,
                                 metricPointer + "/approximate");
                     }
+                    // spec/ir/README.md 4.11: 별칭은 가리키는 필드의 타입으로 본다 — requireAggregatable이 별칭을 푼 정의를 준다.
+                    case MIN, MAX -> {
+                        if (!field.extremable()) {
+                            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, metricPointer + "/field",
+                                    metric.op().wireName() + "은(는) int32·int64·double·timestamp 필드에만 쓴다: "
+                                            + field.typeLabel());
+                        }
+                    }
+                    case AVG -> {
+                        if (!field.averageable()) {
+                            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, metricPointer + "/field",
+                                    "avg는 int32·int64·double 필드에만 쓴다: " + field.typeLabel());
+                        }
+                    }
                     case COUNT -> throw new IrException(ProblemTypes.BAD_REQUEST, metricPointer,
                             "count에는 field를 쓰지 않는다");
                 }

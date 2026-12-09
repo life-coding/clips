@@ -2,6 +2,7 @@ package dev.clipsplatform.data.store.clickhouse.query;
 
 import dev.clipsplatform.data.query.AggregationOutcome;
 import dev.clipsplatform.data.query.Capabilities;
+import dev.clipsplatform.data.query.StoredCategories;
 import dev.clipsplatform.data.query.ColumnRole;
 import dev.clipsplatform.data.query.CountOutcome;
 import dev.clipsplatform.data.query.ExecutionContext;
@@ -90,7 +91,7 @@ import java.util.UUID;
  *
  * <p>스레드 안전하다(상태가 불변이고 질의마다 새 객체를 쓴다).
  */
-public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.Aware {
+public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.Aware, StoredCategories {
 
     /** 엔진 이름. {@code StoreWriterInfo.name}과 같다. */
     public static final String NAME = "clickhouse";
@@ -156,7 +157,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                         "contains", "starts_with", "exists"),
                 Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-                Set.of("count", "distinct_count", "sum"),
+                Set.of("count", "distinct_count", "sum", "min", "max", "avg"),
                 Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
                 IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
                 IrSchema.SORT_MAX_ITEMS,
@@ -194,6 +195,15 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
     @Override
     public Capabilities capabilities() {
         return capabilities;
+    }
+
+    /**
+     * 원본 테이블이 있는 카테고리(storage.properties {@code table.categories}). 콘텐츠 {@code requires}
+     * "store.category.*"를 판단한다(H14). 매핑되지 않은 레코드의 원문 테이블 카테고리(raw)도 든다.
+     */
+    @Override
+    public Set<String> storedCategories() {
+        return Set.copyOf(tablesByCategory.keySet());
     }
 
     @Override
@@ -395,10 +405,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         List<ResultColumn> metricColumns = new ArrayList<>();
         for (int i = 0; i < metrics.size(); i++) {
             Metric metric = metrics.get(i);
-            metricOut.add("toString(" + metricExpr(metric, i, source) + ")");
-            metricColumns.add(new ResultColumn(metric.columnName(), ColumnRole.METRIC,
-                    metric.op() == MetricOp.SUM && source.metricTypes().get(i) == FieldValueType.DOUBLE
-                            ? FieldValueType.DOUBLE : FieldValueType.INT64,
+            metricOut.add(metricOutput(metric, i, source));
+            metricColumns.add(new ResultColumn(metric.columnName(), ColumnRole.METRIC, metricType(metric, i, source),
                     metric.op() == MetricOp.DISTINCT_COUNT && (source.rollup() || metric.approximateAllowed())));
         }
         String from = "(" + source.sql() + ")";
@@ -451,14 +459,20 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             case Aggregation.TopN topN -> sql = "SELECT " + String.join(", ", dimOut) + ", "
                     + String.join(", ", metricOut) + " FROM " + from + groupBy + " ORDER BY "
                     + metricExpr(metrics.get(0), 0, source) + (topN.effectiveOrder() == SortOrder.DESC ? " DESC" : " ASC")
-                    + ", " + rep(0) + " ASC NULLS FIRST LIMIT " + topN.limit();
+                    // spec/ir 3.26: 지표가 null(min·max·avg의 빈 입력)인 행은 asc·desc 모두 맨 뒤 — limit이 값 있는 그룹을 먼저 채운다.
+                    + " NULLS LAST, " + rep(0) + " ASC NULLS FIRST LIMIT " + topN.limit();
             case Aggregation.GroupBy gb -> {
                 List<String> order = new ArrayList<>();
                 for (AggSortKey key : gb.effectiveSort()) {
                     int dim = dimensions.indexOf(key.key());
-                    String expr = dim >= 0 ? rep(dim) : metricExpr(metrics.get(metricIndex(metrics, key.key())),
-                            metricIndex(metrics, key.key()), source);
-                    order.add(expr + (key.order() == SortOrder.DESC ? " DESC NULLS LAST" : " ASC NULLS FIRST"));
+                    if (dim >= 0) {
+                        order.add(rep(dim) + (key.order() == SortOrder.DESC ? " DESC NULLS LAST" : " ASC NULLS FIRST"));
+                    } else {
+                        int m = metricIndex(metrics, key.key());
+                        // spec/ir 3.26: 지표 정렬에서 null은 방향과 무관하게 맨 뒤다.
+                        order.add(metricExpr(metrics.get(m), m, source)
+                                + (key.order() == SortOrder.DESC ? " DESC" : " ASC") + " NULLS LAST");
+                    }
                 }
                 for (int i = 0; i < dimensions.size(); i++) {
                     order.add(rep(i) + " ASC NULLS FIRST");
@@ -486,8 +500,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 row.add(isNull ? null : scalar(text, source.dimTypes().get(i)));
             }
             for (int i = 0; i < metrics.size(); i++) {
-                row.add(metricColumns.get(i).type() == FieldValueType.DOUBLE ? (Object) Double.parseDouble(line[col++])
-                        : (Object) Long.parseLong(line[col++]));
+                row.add(metricValue(metrics.get(i), metricColumns.get(i).type(), line[col++]));
             }
             rows.add(java.util.Collections.unmodifiableList(row));
         }
@@ -501,8 +514,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             columns.add(new ResultColumn(dimensions.get(i), ColumnRole.DIMENSION,
                     rows.isEmpty() ? FieldValueType.STRING : source.dimTypes().get(i), false));
         }
-        for (ResultColumn metric : metricColumns) {
-            columns.add(rows.isEmpty() && metric.type() == FieldValueType.DOUBLE
+        for (int i = 0; i < metricColumns.size(); i++) {
+            ResultColumn metric = metricColumns.get(i);
+            // 기준 구현처럼 sum은 본 값이 없으면 정수로 둔다. min·max·avg는 결과와 무관하게 선언 타입·double이다(3.23).
+            columns.add(rows.isEmpty() && metrics.get(i).op() == MetricOp.SUM && metric.type() == FieldValueType.DOUBLE
                     ? new ResultColumn(metric.name(), metric.role(), FieldValueType.INT64, metric.approximate())
                     : metric);
         }
@@ -520,7 +535,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      * distinct_count는 비교 키).
      */
     private record Source(String sql, List<FieldValueType> dimTypes, List<FieldValueType> metricTypes,
-            boolean rollup, boolean scannedMatch) {
+            List<FieldValueType> declaredMetricTypes, boolean rollup, boolean scannedMatch) {
     }
 
     private Source rawSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
@@ -535,8 +550,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             dimTypes.add(type);
         }
         List<FieldValueType> metricTypes = new ArrayList<>();
+        List<FieldValueType> declaredMetricTypes = new ArrayList<>();
         for (Metric metric : metrics) {
             metricTypes.add(metric.field().isPresent() ? unifiedType(tables, metric.field().get(), "지표") : null);
+            declaredMetricTypes.add(metric.field().isPresent() ? declaredType(tables, metric.field().get()) : null);
         }
         boolean scanned = false;
         List<String> parts = new ArrayList<>();
@@ -554,6 +571,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     String m = metrics.get(i).op() == MetricOp.DISTINCT_COUNT
                             ? keyExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter)
                             : valueExpr(table, metrics.get(i).field().get(), metricTypes.get(i), filter);
+                    if (extremeOrAverage(metrics.get(i)) && metricTypes.get(i) == FieldValueType.DOUBLE) {
+                        // spec/ir 3.24: NaN은 없는 값이다. 입력에서 NULL로 바꾸면 min·max·avg가 NULL처럼 건너뛴다.
+                        m = "if(isNaN(" + m + "), NULL, " + m + ")";
+                    }
                     select.add(m + " AS m" + i);
                 }
             }
@@ -561,7 +582,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     + where(table.name(), query.timeRange(), query.filter(), ctx, filter));
             scanned |= filter.scannedMatch();
         }
-        return new Source(String.join(" UNION ALL ", parts), dimTypes, metricTypes, false, scanned);
+        return new Source(String.join(" UNION ALL ", parts), dimTypes, metricTypes, declaredMetricTypes, false,
+                scanned);
     }
 
     private Source rollupSource(StorageLayout.Rollup rollup, AggregationQuery query, List<String> dimensions,
@@ -584,9 +606,12 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             select.add(key + " AS g" + i);
         }
         List<FieldValueType> metricTypes = new ArrayList<>();
+        List<FieldValueType> declaredMetricTypes = new ArrayList<>();
         for (Metric metric : metrics) {
             metricTypes.add(metric.field().map(f -> columns.get(locator.canonical(f)) == null ? FieldValueType.INT64
                     : widen(sourceType(rollup, locator.canonical(f)))).orElse(null));
+            // min·max 결과 칸은 원천 필드의 선언 타입 그대로다(3.23). 지표 필드는 롤업 키 칸이 아니라 원천에서 찾는다.
+            declaredMetricTypes.add(metric.field().map(f -> sourceType(rollup, locator.canonical(f))).orElse(null));
         }
         select.add("*");
         String table = rollupTableExpr(rollup);
@@ -601,7 +626,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 Long.toString(query.timeRange().to().getEpochSecond()))).append(", 'UTC')");
         query.filter().ifPresent(f -> where.append(" AND ").append(filter.compile(f)));
         String sql = "SELECT " + String.join(", ", select) + " FROM " + table + " WHERE " + where;
-        return new Source(sql, dimTypes, metricTypes, true, filter.scannedMatch());
+        return new Source(sql, dimTypes, metricTypes, declaredMetricTypes, true, filter.scannedMatch());
     }
 
     /** 롤업에 category 컬럼이 없으면(원천이 한 카테고리) 상수로 붙인다. */
@@ -645,16 +670,91 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 case SUM -> (source.metricTypes().get(index) == FieldValueType.DOUBLE ? "toFloat64" : "toInt64")
                         + "(sum(`sum_" + metric.field().orElseThrow() + "`))";
                 case DISTINCT_COUNT -> "toInt64(uniqMerge(`distinct_" + metric.field().orElseThrow() + "`))";
+                // spec/ir 3.29: 최솟값들의 최소·최댓값들의 최대(빈 그룹은 NULL), 평균 = 합끼리 ÷ 값 있는 수끼리.
+                case MIN -> "min(`min_" + metric.field().orElseThrow() + "`)";
+                case MAX -> "max(`max_" + metric.field().orElseThrow() + "`)";
+                case AVG -> "if(sum(`count_" + metric.field().orElseThrow() + "`) = 0, NULL, toFloat64(sum(`sum_"
+                        + metric.field().orElseThrow() + "`)) / sum(`count_" + metric.field().orElseThrow() + "`))";
             };
         }
+        String m = "m" + index;
         return switch (metric.op()) {
             case COUNT -> "toInt64(count())";
             case SUM -> source.metricTypes().get(index) == FieldValueType.DOUBLE
-                    ? "toFloat64(ifNull(sum(m" + index + "), 0))"
-                    : "toInt64(ifNull(sum(m" + index + "), 0))";
-            case DISTINCT_COUNT -> (metric.approximateAllowed() ? "toInt64(uniq(m" : "toInt64(uniqExact(m")
-                    + index + "))";
+                    ? "toFloat64(ifNull(sum(" + m + "), 0))"
+                    : "toInt64(ifNull(sum(" + m + "), 0))";
+            case DISTINCT_COUNT -> (metric.approximateAllowed() ? "toInt64(uniq(" : "toInt64(uniqExact(")
+                    + m + "))";
+            // Nullable 입력의 min·max는 NULL을 건너뛰고, 값이 하나도 없으면 NULL이다(spec/ir 3.21·3.22).
+            case MIN -> "min(" + m + ")";
+            case MAX -> "max(" + m + ")";
+            // spec/ir 3.21·3.25: 값 있는 레코드의 합 ÷ 값 있는 레코드 수(count(m)은 NULL을 세지 않는다). 정수 합은
+            // Int128로 더해 넘침으로 부호가 뒤집힌 평균을 내지 않는다. 값이 없으면 NULL.
+            case AVG -> "if(count(" + m + ") = 0, NULL, "
+                    + (source.metricTypes().get(index) == FieldValueType.DOUBLE
+                            ? "sum(" + m + ")" : "toFloat64(sum(toInt128(" + m + ")))")
+                    + " / count(" + m + "))";
         };
+    }
+
+    private String canonicalField(Metric metric) {
+        return locator.canonical(metric.field().orElseThrow());
+    }
+
+    /** 시간 축 필드(spec/ir 3.28). 롤업은 버킷 시작 시각만 가져 그 min·max를 정확히 답할 수 없다(3.29). */
+    private boolean timeAxis(Metric metric) {
+        String field = canonicalField(metric);
+        return field.equals(TimeField.EVENT_TIME.wireName()) || field.equals(TimeField.RECV_TIME.wireName());
+    }
+
+    /** min·max·avg: 값이 없으면 null이 되는 지표(3.22). */
+    private static boolean extremeOrAverage(Metric metric) {
+        return metric.op() == MetricOp.MIN || metric.op() == MetricOp.MAX || metric.op() == MetricOp.AVG;
+    }
+
+    /**
+     * 지표 칸의 TSV 출력 식. null이 될 수 있는 지표는 값 앞에 {@code v}를 붙이고 null은 빈 글자로 낸다 — TSV의
+     * {@code \N}을 따로 풀지 않고, 문자열 지표가 없으므로 빈 글자와 값이 겹치지 않는다. 시각은 epoch 마이크로초다.
+     */
+    private static String metricOutput(Metric metric, int index, Source source) {
+        String expr = metricExpr(metric, index, source);
+        if (!extremeOrAverage(metric)) {
+            return "toString(" + expr + ")";
+        }
+        String text = metric.op() != MetricOp.AVG && source.metricTypes().get(index) == FieldValueType.TIMESTAMP
+                ? "toString(toUnixTimestamp64Micro(assumeNotNull(" + expr + ")))"
+                : "toString(assumeNotNull(" + expr + "))";
+        return "if(isNull(" + expr + "), '', concat('v', " + text + "))";
+    }
+
+    /** 지표 칸의 결과 타입(spec/ir 3.23): sum은 본 타입, min·max는 필드 타입 그대로, avg는 언제나 double. */
+    private static FieldValueType metricType(Metric metric, int index, Source source) {
+        return switch (metric.op()) {
+            case SUM -> source.metricTypes().get(index) == FieldValueType.DOUBLE
+                    ? FieldValueType.DOUBLE : FieldValueType.INT64;
+            case MIN, MAX -> source.declaredMetricTypes().get(index);
+            case AVG -> FieldValueType.DOUBLE;
+            case COUNT, DISTINCT_COUNT -> FieldValueType.INT64;
+        };
+    }
+
+    private static Object metricValue(Metric metric, FieldValueType type, String text) {
+        if (!extremeOrAverage(metric)) {
+            return type == FieldValueType.DOUBLE ? (Object) Double.parseDouble(text) : (Object) Long.parseLong(text);
+        }
+        if (text.isEmpty()) {
+            return null;
+        }
+        String value = text.substring(1);
+        if (type == FieldValueType.DOUBLE) {
+            // ClickHouse는 무한대를 inf·-inf로 쓴다(3.24: ±무한대는 보통 값처럼 비교한다). NaN은 입력에서 이미 뺐다.
+            return switch (value) {
+                case "inf", "+inf" -> Double.POSITIVE_INFINITY;
+                case "-inf" -> Double.NEGATIVE_INFINITY;
+                default -> Double.parseDouble(value);
+            };
+        }
+        return scalar(value, type);
     }
 
     private static List<String> dimensionsOf(Aggregation aggregation) {
@@ -769,6 +869,13 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                             && metricColumns.contains("distinct_" + locator.canonical(metric.field().orElseThrow()))
                             && locator.locate(rollup.sources().get(0), metric.field().orElseThrow()).stream()
                                     .allMatch(loc -> loc.keyColumn() == null);
+                    // spec/ir 3.29: min·max는 최솟값·최댓값 상태(min_<f>·max_<f>), avg는 합 + 값 있는 수 상태(sum_<f>·count_<f>,
+                    // F11)가 롤업에 있어야 한다. 없으면 원본에서 답한다 — 롤업 값으로 근사하지 않는다(평균의 평균, 전체 건수
+                    // 나누기 금지). 시각 축(event_time·recv_time)의 min·max는 버킷 정밀도라 롤업으로 답하지 않는다.
+                    case MIN -> !timeAxis(metric) && metricColumns.contains("min_" + canonicalField(metric));
+                    case MAX -> !timeAxis(metric) && metricColumns.contains("max_" + canonicalField(metric));
+                    case AVG -> metricColumns.contains("sum_" + canonicalField(metric))
+                            && metricColumns.contains("count_" + canonicalField(metric));
                 };
             }
             if (ok) {
@@ -906,6 +1013,20 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return type == null ? FieldValueType.STRING : type;
     }
 
+    /**
+     * 필드의 선언 타입(넓히지 않은 것). min·max 결과 칸 타입이다(3.23 — int32 필드는 int32). 값은 넓힌 Int64로
+     * 계산해도 범위가 같다. 어느 테이블에도 자리가 없으면 int64로 둔다(값은 늘 null이다).
+     */
+    private FieldValueType declaredType(List<StorageLayout.Table> tables, String field) {
+        for (StorageLayout.Table table : tables) {
+            List<Location> locations = locator.locate(table.name(), field);
+            if (!locations.isEmpty()) {
+                return locations.get(0).type();
+            }
+        }
+        return FieldValueType.INT64;
+    }
+
     private static FieldValueType widen(FieldValueType type) {
         return type == FieldValueType.INT32 ? FieldValueType.INT64 : type;
     }
@@ -1009,8 +1130,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     row -> row.get(0), ClickHouseEngine::compareScalars).thenComparing(byDims));
             case Aggregation.TopN topN -> {
                 Comparator<List<Object>> byMetric = (l, r) -> compareScalars(l.get(1), r.get(1));
-                rows.sort((topN.effectiveOrder() == SortOrder.DESC ? byMetric.reversed() : byMetric)
-                        .thenComparing(byDims));
+                Comparator<List<Object>> ordered = topN.effectiveOrder() == SortOrder.DESC ? byMetric.reversed() : byMetric;
+                rows.sort(nullMetricsLast(1).thenComparing(ordered).thenComparing(byDims));
             }
             case Aggregation.GroupBy gb -> {
                 List<String> names = new ArrayList<>(dimensions);
@@ -1018,6 +1139,14 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 rows.sort((l, r) -> {
                     for (AggSortKey key : gb.effectiveSort()) {
                         int i = names.indexOf(key.key());
+                        if (i >= dimensions.size() && (l.get(i) == null || r.get(i) == null)) {
+                            // spec/ir 3.26: 지표 null은 방향과 무관하게 맨 뒤.
+                            int c = Boolean.compare(l.get(i) == null, r.get(i) == null);
+                            if (c != 0) {
+                                return c;
+                            }
+                            continue;
+                        }
                         int c = compareScalars(l.get(i), r.get(i));
                         if (key.order() == SortOrder.DESC) {
                             c = -c;
@@ -1033,6 +1162,11 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 // 한 행이다.
             }
         }
+    }
+
+    /** 지표 칸 {@code column}이 null인 행을 뒤로 보낸다(spec/ir 3.26). null끼리·값끼리는 같다고 본다. */
+    private static Comparator<List<Object>> nullMetricsLast(int column) {
+        return (l, r) -> Boolean.compare(l.get(column) == null, r.get(column) == null);
     }
 
     /** {@code InMemoryQueryEngine.compareScalars}와 같다: null이 가장 작고, 수는 수로, 나머지는 글자로. */

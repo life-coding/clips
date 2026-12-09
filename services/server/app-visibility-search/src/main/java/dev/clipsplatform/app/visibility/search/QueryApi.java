@@ -9,10 +9,14 @@ import dev.clipsplatform.data.query.ExecutionOptions;
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.QueryCaller;
 import dev.clipsplatform.data.query.QueryException;
+import dev.clipsplatform.data.query.QueryEngineRegistry;
 import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.SearchExecution;
 import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
 import dev.clipsplatform.data.query.catalog.SearchPresets;
+import dev.clipsplatform.data.query.content.ContentBoards;
+import dev.clipsplatform.data.query.content.ContentPack;
+import dev.clipsplatform.data.query.content.RegisteredDeviceTypes;
 import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.json.JsonObject;
@@ -34,6 +38,8 @@ import java.util.Optional;
  *   <li>{@code GET /api/v1/logs/presets} — 범위별 검색 프리셋 (H3)</li>
  *   <li>{@code GET /api/v1/dictionaries}, {@code GET /api/v1/dictionaries/{name}} — 코드값 사전 (H3)</li>
  *   <li>{@code GET /api/v1/logs/device-types} — 범위 안에 로그가 있는 장비 유형 (H8)</li>
+ *   <li>{@code GET /api/v1/content/boards}, {@code GET /api/v1/content/boards/{boardId}} — 보안 콘텐츠 화면
+ *       (H14, spec/openapi/content.yaml)</li>
  * </ul>
  *
  * <p><b>테넌트는 {@link RequestIdentity}에서만 온다.</b> 질의(IR)에는 테넌트를 담을 수 없고
@@ -67,6 +73,7 @@ public final class QueryApi {
     private final FieldList fieldList;
     private final CatalogEndpoints catalog;
     private final DeviceTypesEndpoint deviceTypes;
+    private final ContentEndpoints content;
 
     /**
      * 사전·프리셋을 {@code :schema:model}의 생성물에서 읽어 조립한다. 생성물은 프로세스에서 한 번만 읽는다.
@@ -90,6 +97,19 @@ public final class QueryApi {
      */
     public QueryApi(QueryExecutor executor, FieldRegistry fields, RequestIdentity identity,
             DisplayDictionaries dictionaries, SearchPresets presets) {
+        this(executor, fields, identity, dictionaries, presets, defaultContent(executor, fields, dictionaries));
+    }
+
+    /**
+     * @param executor 질의를 실행하는 유일한 경로. 테넌트·상한이 여기서 주입된다
+     * @param fields 필드 이름과 타입의 출처 (A 흐름이 소유). DSL 파서와 필드 목록이 함께 쓴다
+     * @param identity 인증 주체 → 테넌트·사이트. v0는 {@link RequestIdentity#development()}
+     * @param dictionaries 표시용 코드값 사전 (A3 생성물)
+     * @param presets 검색 프리셋 (A3 생성물). {@code fields}로 거른 것이어야 한다
+     * @param contentBoards 콘텐츠 화면(H14). 장비 대장·저장 카테고리를 아는 조립(bootstrap)이 만든다
+     */
+    public QueryApi(QueryExecutor executor, FieldRegistry fields, RequestIdentity identity,
+            DisplayDictionaries dictionaries, SearchPresets presets, ContentBoards contentBoards) {
         this.executor = executor;
         this.identity = identity;
         DslParser parser = new DslParser(fields, executor.limits());
@@ -99,6 +119,19 @@ public final class QueryApi {
         this.fieldList = new FieldList(fields);
         this.catalog = new CatalogEndpoints(dictionaries, presets);
         this.deviceTypes = new DeviceTypesEndpoint(new DeviceTypePresence(executor, dictionaries));
+        this.content = new ContentEndpoints(contentBoards);
+    }
+
+    /**
+     * 장비 대장·저장 카테고리를 모를 때의 콘텐츠 화면: 모든 화면이 enabled이고 {@code store.category.*}를 막지 않는다.
+     * 기본 엔진의 capability로 IR 지표 지원을 본다(화면은 엔진을 고르지 않고 stats/query를 부른다).
+     */
+    private static ContentBoards defaultContent(QueryExecutor executor, FieldRegistry fields,
+            DisplayDictionaries dictionaries) {
+        QueryEngineRegistry registry = executor.registry();
+        return new ContentBoards(ContentPack.load(), dictionaries, fields,
+                registry.capabilities(registry.defaultEngineName()).orElseThrow(), Optional.empty(),
+                RegisteredDeviceTypes.UNKNOWN);
     }
 
     /**
@@ -236,8 +269,14 @@ public final class QueryApi {
                 return Optional.of(catalog.preset(request, requestId));
             case DICTIONARIES_PATH:
                 return Optional.of(catalog.list(request, requestId));
+            case ContentEndpoints.BOARDS_PATH:
+                return Optional.of(content.list(request, caller));
             default:
                 break;
+        }
+        if (path.startsWith(ContentEndpoints.BOARD_PREFIX)) {
+            // ID 검증(ContentId 규칙)은 ContentEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.
+            return Optional.of(content.board(request, path.substring(ContentEndpoints.BOARD_PREFIX.length()), caller));
         }
         if (path.startsWith(DICTIONARY_PREFIX)) {
             // 이름 검증(DictionaryName 규칙)은 CatalogEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.

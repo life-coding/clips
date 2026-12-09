@@ -34,6 +34,7 @@ final class OpenApiSchema {
 
     private static final String DATA_QUERY = "data-query.yaml";
     private static final String COMMON = "common.yaml";
+    private static final String CONTENT = "content.yaml";
 
     /** {@code $ref} 사슬의 최대 길이. 순환 참조에서 멈추기 위한 것이다. */
     private static final int MAX_REF_HOPS = 16;
@@ -43,6 +44,7 @@ final class OpenApiSchema {
     OpenApiSchema() {
         documents.put(DATA_QUERY, load("openapi/" + DATA_QUERY));
         documents.put(COMMON, load("openapi/" + COMMON));
+        documents.put(CONTENT, load("openapi/" + CONTENT));
     }
 
     /**
@@ -63,6 +65,15 @@ final class OpenApiSchema {
      */
     List<String> violationsInCommon(String schemaName, Json value) {
         return violationsIn(COMMON, schemaName, value);
+    }
+
+    /**
+     * 같은 일을 {@code content.yaml}의 스키마로 한다(H14).
+     *
+     * @param schemaName {@code content.yaml}의 {@code components.schemas} 이름 (예: {@code Board})
+     */
+    List<String> violationsInContent(String schemaName, Json value) {
+        return violationsIn(CONTENT, schemaName, value);
     }
 
     private List<String> violationsIn(String document, String schemaName, Json value) {

@@ -323,6 +323,42 @@ class CounterRollupTest {
                 + "WHERE module_id = " + BRIDGE_PORT));
     }
 
+    /**
+     * H14: 엔진이 IR min·max·avg를 롤업 상태(min_·max_·sum_·count_, F11)로 답하고, 원본으로 답한 값과 같다(3.29).
+     * 범위를 1초 어긋나게 하면 롤업을 고를 수 없어 원본으로 간다 — 그 결과가 기준이다.
+     */
+    @Test
+    void engineAnswersMinMaxAvgFromRollupLikeRaw() throws Exception {
+        String filter = "{\"op\":\"and\",\"nodes\":[" + eq("category", "string", "\"metrics\"") + ","
+                + eq("module_id", "int64", String.valueOf(DPX_STATUS)) + "]}";
+        String aggregation = ",\"filter\":" + filter + ",\"aggregation\":{\"kind\":\"group_by\",\"fields\":"
+                + "[\"device_id\"],\"metrics\":[{\"op\":\"min\",\"field\":\"cpu_usage\"},{\"op\":\"max\",\"field\":"
+                + "\"cpu_usage\"},{\"op\":\"avg\",\"field\":\"cpu_usage\"},{\"op\":\"max\",\"field\":\"session_count\"}],"
+                + "\"limit\":10}}";
+        AggregationQuery rollup = IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\"," + range()
+                + aggregation), "/ir");
+        AggregationOutcome fromRollup = engine.aggregate(rollup, ctx());
+        assertEquals(java.util.Optional.of(true), fromRollup.fromRollup());
+        // 값 있는 분(6개)만: min 10, max 80, avg = 270 ÷ 6 = 45(평균의 평균·전체 10분 나누기가 아니다).
+        assertEquals(List.of(List.of(DEVICE, 10.0, 80.0, 45.0, 109L)), fromRollup.rows());
+        String shifted = "\"time_range\":{\"from\":\"" + start.minusSeconds(1) + "\",\"to\":\""
+                + start.plus(Duration.ofHours(1)) + "\"}";
+        AggregationOutcome raw = engine.aggregate(IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\","
+                + shifted + aggregation), "/ir"), ctx());
+        assertEquals(java.util.Optional.of(false), raw.fromRollup());
+        assertEquals(fromRollup.rows(), raw.rows());
+        assertEquals(fromRollup.columns(), raw.columns());
+        // 값이 하나도 없는 그룹은 null이다(3.22): bridgePort 행에는 cpu가 없다.
+        String bridge = "{\"op\":\"and\",\"nodes\":[" + eq("category", "string", "\"metrics\"") + ","
+                + eq("module_id", "int64", String.valueOf(BRIDGE_PORT)) + "]}";
+        AggregationOutcome empty = engine.aggregate(IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\","
+                + range() + ",\"filter\":" + bridge + ",\"aggregation\":{\"kind\":\"top_n\",\"field\":\"device_id\","
+                + "\"metric\":{\"op\":\"avg\",\"field\":\"cpu_usage\"},\"limit\":5}}"), "/ir"), ctx());
+        assertEquals(java.util.Optional.of(true), empty.fromRollup());
+        assertEquals(1, empty.rows().size());
+        assertEquals(null, empty.rows().get(0).get(1));
+    }
+
     @Test
     void attackStateViewSeparatesOpenAndClosedAttacks() throws Exception {
         String rows = sql("SELECT attack_id, zone, phases, attack_state, peak_rate, events, "

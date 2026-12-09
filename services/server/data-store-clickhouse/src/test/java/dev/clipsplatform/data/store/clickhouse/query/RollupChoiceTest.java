@@ -60,6 +60,29 @@ class RollupChoiceTest {
         assertEquals(Optional.of("rollup_stats_1h"), choose(hours, List.of("device_type", "device_id"), Metric.count()));
     }
 
+    private static Optional<String> chooseFiltered(Optional<FilterNode> filter, List<String> dimensions, Metric metric) {
+        return ENGINE.rollupTableFor(new AggregationQuery(Optional.empty(), DAYS, filter,
+                new Aggregation.GroupBy(dimensions, List.of(metric), List.of(), 1000)));
+    }
+
+    private static Metric metric(MetricOp op, String field) {
+        return new Metric(op, Optional.of(field), Optional.of(op.wireName() + "_x"), Optional.empty());
+    }
+
+    @Test
+    void minMaxAvgUseRollupStatesOnlyWhenPresent() {
+        // H14 + F11: 카운터 롤업에 min_·max_·sum_·count_ 상태가 있는 자원 칸은 롤업으로(spec/ir 3.29).
+        for (MetricOp op : List.of(MetricOp.MIN, MetricOp.MAX, MetricOp.AVG)) {
+            assertEquals(Optional.of("rollup_counter_1d"),
+                    chooseFiltered(category("metrics"), List.of("device_id"), metric(op, "cpu_usage")), op.wireName());
+        }
+        // 상태가 없는 필드(bytes의 min·max — 합만 있다)는 원본으로. avg(bytes)는 count_bytes가 없으면 원본.
+        assertEquals(Optional.empty(), choose(DAYS, List.of("device_type"), metric(MetricOp.MAX, "bytes")));
+        assertEquals(Optional.empty(), choose(DAYS, List.of("device_type"), metric(MetricOp.MIN, "severity")));
+        // 시각 축의 min·max는 버킷 정밀도라 롤업으로 답하지 않는다.
+        assertEquals(Optional.empty(), choose(DAYS, List.of("device_type"), metric(MetricOp.MIN, "event_time")));
+    }
+
     private static Optional<FilterNode> category(String value) {
         return Optional.of(new FilterNode.Compare(CompareOp.EQ, "category", Literal.ofString(value)));
     }

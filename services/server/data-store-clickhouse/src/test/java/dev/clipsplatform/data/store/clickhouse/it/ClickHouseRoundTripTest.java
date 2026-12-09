@@ -194,6 +194,51 @@ class ClickHouseRoundTripTest {
         assertTrue(actual.fromRollup().isPresent(), "롤업 사용 여부를 알려야 한다");
     }
 
+    /**
+     * S7 지표 min·max·avg(H14): 기준 구현과 같은 표. 범위 = 데이터 전체(11월), 원본에서 답한다(롤업에 상태가 없다, 3.29).
+     * 값이 없는 그룹(null, 3.22)·null 정렬(3.26)·int32 결과 타입(3.23)·시각 지표(3.28)를 덮는다.
+     */
+    @ParameterizedTest
+    @MethodSource("extremeAndAverageQueries")
+    void extremeAndAverageMatchInMemory(String json) throws Exception {
+        AggregationQuery query = IrReader.readAggregationQuery(Json.parse(TestRecords.shift(json)), "/ir");
+        AggregationOutcome expected = memory.aggregate(query, ctx(TENANT));
+        AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
+        assertTrue(!expected.rows().isEmpty(), "데이터가 질의를 덮어야 대조가 뜻이 있다: " + json);
+        assertEquals(columns(expected.columns()), columns(actual.columns()), json);
+        assertEquals(rows(expected.rows()), rows(actual.rows()), json);
+        assertEquals(Optional.of(false), actual.fromRollup(), "min·max·avg는 원본에서 답한다");
+    }
+
+    static Stream<String> extremeAndAverageQueries() {
+        String range = "\"time_range\":{\"from\":\"2026-11-01T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"}";
+        return Stream.of(
+                // q13 모양: 공격별 처음·마지막 시각과 최고 속도
+                "{\"version\":\"v0\"," + range + ",\"filter\":{\"op\":\"eq\",\"field\":\"category\",\"value\":"
+                        + "{\"type\":\"string\",\"value\":\"ddos\"}},\"aggregation\":{\"kind\":\"group_by\","
+                        + "\"fields\":[\"attack_id\"],\"metrics\":[{\"op\":\"min\",\"field\":\"event_time\","
+                        + "\"alias\":\"started_at\"},{\"op\":\"max\",\"field\":\"event_time\",\"alias\":\"last_seen\"},"
+                        + "{\"op\":\"max\",\"field\":\"rate\"},{\"op\":\"avg\",\"field\":\"rate\"}],"
+                        + "\"sort\":[{\"key\":\"started_at\",\"order\":\"desc\"}],\"limit\":50}}",
+                // rate는 ddos에만 있다: traffic·threat 그룹은 null이고 asc·desc 모두 맨 뒤다
+                "{\"version\":\"v0\"," + range + ",\"aggregation\":{\"kind\":\"group_by\",\"fields\":[\"category\"],"
+                        + "\"metrics\":[{\"op\":\"count\"},{\"op\":\"max\",\"field\":\"rate\"}],"
+                        + "\"sort\":[{\"key\":\"max_rate\",\"order\":\"asc\"}],\"limit\":10}}",
+                "{\"version\":\"v0\"," + range + ",\"aggregation\":{\"kind\":\"top_n\",\"field\":\"category\","
+                        + "\"metric\":{\"op\":\"avg\",\"field\":\"rate\"},\"order\":\"desc\",\"limit\":10}}",
+                // int32 필드의 min·max는 int32 칸이다. avg는 double이다
+                "{\"version\":\"v0\"," + range + ",\"aggregation\":{\"kind\":\"top_n\",\"field\":\"src_country\","
+                        + "\"metric\":{\"op\":\"avg\",\"field\":\"bytes\"},\"order\":\"asc\",\"limit\":5}}",
+                "{\"version\":\"v0\"," + range + ",\"aggregation\":{\"kind\":\"time_series\",\"interval\":\"1d\","
+                        + "\"group_by\":[\"action\"],\"metrics\":[{\"op\":\"avg\",\"field\":\"severity\"},"
+                        + "{\"op\":\"min\",\"field\":\"severity\"},{\"op\":\"max\",\"field\":\"device_type\"},"
+                        + "{\"op\":\"sum\",\"field\":\"bytes\"},{\"op\":\"sum\",\"field\":\"pkts\"}],\"limit\":3}}",
+                // 1분 간격 + 정렬된 범위: 롤업을 고를 수 있는 모양이어도 min·max·avg가 있으면 원본으로 간다
+                "{\"version\":\"v0\"," + range + ",\"aggregation\":{\"kind\":\"group_by\",\"fields\":[\"src_country\"],"
+                        + "\"metrics\":[{\"op\":\"count\"},{\"op\":\"avg\",\"field\":\"pkts\"},"
+                        + "{\"op\":\"min\",\"field\":\"recv_time\"}],\"limit\":20}}");
+    }
+
     @ParameterizedTest
     @MethodSource("listFilters")
     void listFieldsAreStoredAndFilterLikeInMemory(String filter) throws Exception {

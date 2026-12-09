@@ -275,7 +275,14 @@ public final class TestRecords {
                     put(fields, "threat.url", pick(random, "/Login.php", "/index", "/user/login?x=1", "/LOGIN"));
                     put(fields, "threat.threat_category", pick(random, "web", "scan"));
                 }
-                case "ddos" -> put(fields, "ddos.attack_id", pick(random, "a-1", "a-2"));
+                case "ddos" -> {
+                    put(fields, "ddos.attack_id", pick(random, "a-1", "a-2"));
+                    // S7 min·max·avg 대조용(H14). 난수를 쓰지 않는다 — 뒤 레코드의 난수열이 바뀌지 않게. 일부는 비워
+                    // "값이 없는 레코드는 빼고 계산한다"(spec/ir 3.21)가 걸리게 한다.
+                    if (i % 3 != 0) {
+                        put(fields, "ddos.rate", (long) (i % 7) * 1000L);
+                    }
+                }
                 default -> throw new IllegalStateException(module.category());
             }
             addDeviceFields(fields, module, random);
