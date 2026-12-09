@@ -10,6 +10,13 @@
       "const": "v0"
     },
 
+    "Source": {
+      "title": "질의 원천",
+      "description": "질의가 읽는 행의 종류(S8). 생략하면 `records`다.\n- `records`: 로그 레코드(Journal 레코드 하나 = 행 하나)와 그 롤업. v0의 원래 뜻이다.\n- `attacks`: 공격 단위 행(공격 하나 = 행 하나, 보안 콘텐츠 SC-R8). 필드 목록은 sources.json, 뜻은 README.md §3.3.\n원천마다 쓸 수 있는 필드·집계·시간 뜻이 다르다. 엔진이 못 하는 원천은 `unsupported-capability`로 거절한다(§4 4.10).",
+      "enum": ["records", "attacks"],
+      "default": "records"
+    },
+
     "FieldName": {
       "title": "필드 이름",
       "description": "공통 모델 필드 이름(A 흐름, schema/model). 장비 고유 필드와 별칭도 같은 이름 공간에서 쓴다.\n여기서는 **문자 규칙만** 정한다. 어떤 이름이 유효한지는 스키마 레지스트리(A1)가 소유하고, 엔진이 해석 시점에 검사한다.",

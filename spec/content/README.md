@@ -1,6 +1,6 @@
 # spec/content — 콘텐츠 팩 형식 v0
 
-> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09).
+> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09).
 > 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
 > 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
 
@@ -43,7 +43,7 @@
 | `spec_ref` | | 명세 번호(추적용) | `M-FW1` |
 | `title`, `question` | 예 | 제목, 답하는 질문(ⓘ). 번역은 화면 몫 | |
 | `scope` | | `category`·`device_type`(이름)·`module`(키). **질의 조건**이자 **쓸 수 있는 필드의 범위**(§4.2, V3) | `{ "category": "traffic" }` |
-| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태) | `stats` + `time_series` |
+| `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
 | `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
 | `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
 | `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` + 칸 묶기 | `line`, `series: action` |
@@ -54,8 +54,8 @@
 
 | `source.kind` | 칸 | 결과 칸(그리는 법이 가리키는 이름) |
 |---|---|---|
-| `stats` | `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare` | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
-| `search` | `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
+| `stats` | `from`, `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare` | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
+| `search` | `from`, `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
 | `device_status` | `state`, `limit` 1~100 | device-registry.yaml `DeviceReceiveStatus` 속성 |
 
 ### 3.2 화면 (`boards/<id>.json`)
@@ -68,9 +68,9 @@
 | `device_selector` | | 장비 고르개(전체 / 한 대, SC-R4). `device_types`가 있어야 한다 |
 | `time` | 예 | `default_range`(`24h`), `ranges`, `max_range`. 모든 위젯이 같은 기간(SC-R10) |
 | `refresh_s` | | 위젯 기본 새로고침 |
-| `params` | | 드릴다운 인자: `name`, `type`(IR 리터럴 타입), `fields`(여럿이면 `or`), `required` |
+| `params` | | 드릴다운 인자: `name`, `type`(IR 리터럴 타입), `fields`(위젯마다 범위에 있는 것만, 여럿이면 `or` — §4.10), `required` |
 | `filter` | | 모든 위젯에 더하는 조건 |
-| `layout` | 예 | 12칸 격자: `items[]` = `widget`, `x`, `y`, `w`, `h`, (`refresh_s`) |
+| `layout` | 예 | 12칸 격자: `items[]` = `widget`, `x`, `y`, `w`, `h`, (`refresh_s`), (`ignore_params` — 이 자리에 붙이지 않을 인자, §4.10) |
 
 ### 3.3 상수 (`constants.json`)
 
@@ -106,10 +106,10 @@ server는 원천 파일을 읽어 아래를 한 뒤 `GET /api/v1/content/boards/
 |---|---|---|---|
 | 1 | 화면 `device_types` | server(정적) | `{"op":"in","field":"device_type","values":[int64 코드…]}` |
 | 2 | 화면 `filter` 항목들 | server | 상수를 푼 노드들 |
-| 3 | 위젯 `scope` | server | `category` → `eq` string, `device_type` → `eq` int64 코드, `module` → `eq` `module_id` int64 코드 |
+| 3 | 위젯 `scope` | server | `category` → `eq` string, `device_type` → `eq` int64 코드, `module` → `eq` `module_id` int64 코드. `from: attacks`면 `device_type`만 있을 수 있다(§4.11) |
 | 4 | 위젯 `source.filter` 항목들 | server | 상수를 푼 노드들 |
 | 5 | 장비 고르개에서 한 대 | 화면(동적) | `{"op":"eq","field":"device_id","value":{"type":"int64",…}}` |
-| 6 | 화면 인자 `p.<이름>`마다 | 화면 | `fields`가 하나면 `eq`, 여럿이면 `or` of `eq`. 리터럴 타입 = 인자 `type` |
+| 6 | 화면 인자 `p.<이름>`마다 | 화면 | 그 자리의 적용 필드(content.yaml `LayoutItem.param_fields`, §4.10)가 하나면 `eq`, 여럿이면 `or` of `eq`, 비었으면 붙이지 않는다. 리터럴 타입 = 인자 `type` |
 
 - 1~4가 `source.request.filter`(정적), 5~6은 화면이 `and(request.filter, 5, 6)`으로 더한다.
 - `time_range` = 화면 기간, `field: event_time`. 상대 기간은 화면이 지금 시각에서 풀어 절대 시각으로 보낸다(IR I2).
@@ -147,6 +147,7 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | 판단 | 이유 코드 | 어디서 |
 |---|---|---|
 | 질의가 쓰는 IR 지표 연산(`min`·`max`·`avg` — S7)을 지금 엔진이 못 한다 | `capability_missing` | 질의에서 뽑는다 |
+| 질의의 IR 원천(`from: attacks` — S8)을 지금 엔진이 못 한다(`capabilities().sources`) | `capability_missing` | 질의에서 뽑는다 |
 | 질의·그리는 법이 쓰는 필드가 지금 레지스트리에 없다 | `field_missing` | 질의에서 뽑는다 |
 | `requires`의 값을 지금 못 한다 | `capability_missing` | 아래 표 |
 
@@ -182,7 +183,7 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | `stat` | `value`, `tone` | `warn_when_nonzero` = D3 경고색 |
 | `line`·`stacked_bar` | `measures`(1~4, 첫 값 기본·나머지 전환), `series` | `rate.multiplier`: 값 × 배수 ÷ 버킷 초. 바이트 합 → bps는 8 |
 | `mirror_area` | + `split{column, up, down}` | M-DD5: `split.column = stat_direction`(카운터의 방향 필드, spec/journal/expand.md), 위 `inbound`, 아래 `outbound`, `series = proto` |
-| `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1: `group_by(zone, attack_id)` + `min(event_time)`→`started_at`, `max(event_time)`→`last_seen`, `distinct_count(attack_phase)`→`phases`; `open_when: {column: phases, equals: 1}`(시작만 있다 = 진행 중). `min`·`max`는 S7 뒤 |
+| `gantt` | `row`, `bar`, `start`, `end`, `label`, `open_when{column, equals}` | M-DD1(S8 뒤): `from: attacks` + `group_by(zone, attack_id, attack_state)` + `min(attack_started_at)`→`started_at`, `max(attack_last_seen)`→`last_seen`; `open_when: {column: attack_state, equals: "open"}`(IR 예제 q17). S8 전 모양(원본 `min`·`max(event_time)` + `open_when phases = 1`)은 시작·계속 로그가 함께 온 진행 중 공격을 끝난 것으로 그린다 |
 | `top_table`·`list` | `columns[]`(`bar`, `unit`), `row_filter{column, equals 또는 in}` | `list`: `highlight_new`, `hide_when_empty`(D12 띠 — 거른 뒤 행 수로), `tone`. `row_filter`: 화면이 받은 행 중 그 칸 값이 맞는 행만 그린다(CT-Q1 (b), §4.9) |
 | `matrix` | `x`, `y`, `value` | M-FW6 |
 | `bar` | `category`, `value`, `series`, `order`(`dictionary` = 사전 순서 고정, 위험도), `orientation` | D6·D10 |
@@ -200,7 +201,67 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | 질의 | 바꾸지 않는다. 화면이 받은 행에서 거른다 — 그래서 원천 `limit`에 잘린 행은 볼 수 없다. 원천은 `limit`을 넉넉히(CT-Q1 추천의 1,000) 두고 진행 중 후보가 먼저 오게 정렬한다 |
 | 순서·빈 결과 | 거른 뒤에도 원천 순서를 지킨다. `hide_when_empty`는 거른 뒤 행 수로 판단한다 |
 | 검사 | `column`이 원천 결과 칸에 있다(V5) |
-| 바뀔 때 | F11 공격 단위 행(SC-R8) 또는 IR `having`(CT-Q1 (c)·(a))이 생기면 콘텐츠는 그 조건을 원천 `filter`로 옮기고 `row_filter`를 지운다. 칸 자체는 형식에 남는다(§8 — 지우기 금지) |
+| 바뀔 때 | **공격 단위 행이 생겼다(S8, §4.11).** "진행 중"을 거르던 `row_filter phases = 1`은 `from: attacks` + 원천 `filter` `attack_state eq "open"`으로 옮기고 지운다(A 후속). 칸 자체는 형식에 남는다(§8 — 지우기 금지). 공격이 아닌 다른 "집계 뒤 조건"은 여전히 이 칸이나 IR `having`(CT-Q1 (a), 미정)으로 |
+
+### 4.10 화면 인자의 적용 범위 (S8)
+
+> 쉬운 요약: 공격 상세 화면(A-DD1)은 "공격 ID" 인자 하나로 DDoS 공격 로그(`attack_id`)와 탐지 로그(`threat_attack_id`)를
+> 함께 거른다. 인자에 두 이름을 적으면, 위젯마다 **자기가 아는 이름 하나**만 골라 조건을 붙인다.
+
+| 규칙 | 내용 |
+|---|---|
+| 쓸 수 있는 필드 | 위젯의 범위에서 쓸 수 있는 이름(V3): 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`의 장비 칸. `from: attacks`면 spec/ir/sources.json `attacks.fields` |
+| 적용 필드 | 자리마다 `applied(p, 자리)` = `p.fields` 중 그 위젯이 쓸 수 있는 것(원래 순서). 자리의 `ignore_params`에 `p.name`이 있으면 빈 목록 |
+| 조건 | 적용 필드가 하나면 `eq`, 여럿이면 `or` of `eq`(A-T1 `src_ip`·`dst_ip`처럼 범위 안에 둘 다 있으면 지금처럼 `or`). 비었으면 **붙이지 않는다** |
+| 누가 계산하나 | server가 펼칠 때 계산해 `LayoutItem.param_fields`로 준다(content.yaml). 화면은 레지스트리를 모르므로 다시 계산하지 않는다 |
+| 생성기 (V8) | ① `p.fields`의 모든 필드가 인자 `type`과 맞는 타입이다 ② 모든 필드가 이 화면의 **어떤 위젯 하나 이상**에서 쓸 수 있다(아무도 못 쓰는 이름은 오타다) ③ 적용 필드가 비는 자리(장비 상태 원천 제외)는 `ignore_params`에 `p.name`을 적어야 한다 — 안 적으면 거절 ④ `ignore_params`의 이름은 화면 인자다 |
+| 화면 표시 | `param_fields[p]`가 빈 자리에는 값이 있을 때 "‹인자 라벨›로 거르지 않음" 표시를 단다(사용자가 그 위젯이 공격 하나만 보인다고 오해하지 않게) |
+| 드릴다운 | 그대로다. `pass.to`는 대상 화면의 인자 이름이다. 대상 화면의 위젯마다 위 규칙으로 적용된다 |
+
+예 (A-DD1 공격 상세, A 후속):
+
+```json
+"params": [{ "name": "attack", "label": "공격 ID", "type": "string",
+             "fields": ["attack_id", "threat_attack_id"], "required": true }]
+```
+
+| 자리의 위젯 | 범위 | 적용 필드 | 붙는 조건 |
+|---|---|---|---|
+| 머리 카드(`from: attacks` 검색, limit 1) | 공격 행 | `attack_id` | `attack_id eq <값>` |
+| 공격 속도 추이(ddos 원본) | `category: ddos` | `attack_id` | `attack_id eq <값>` |
+| 상위 출발지(threat·DDOS) | `category: threat` | `threat_attack_id` | `threat_attack_id eq <값>` |
+| 장비 전체 트래픽(metrics, `ignore_params: ["attack"]`) | `category: metrics` | 없음 | 없음 + "공격 ID로 거르지 않음" |
+
+**고른 이유.** 적용 필드가 없는 위젯을 어떻게 할지 세 후보가 있었다.
+
+| 후보 | 판단 |
+|---|---|
+| 생성기가 무조건 거절(A13b 선택지 (a) 원안) | 버렸다. 공격 상세에 "그 시각 장비 전체 트래픽" 같은 맥락 위젯을 둘 수 없다 |
+| 조용히 붙이지 않는다 | 버렸다. 오타나 범위 실수(카테고리를 빠뜨린 위젯)가 "거르지 않은 위젯"으로 조용히 바뀐다. 사용자는 그 숫자가 공격 하나의 것이라고 믿는다 |
+| **명시적으로만 뺀다(`ignore_params`) + 화면 표시 (고름)** | 작성자가 뜻을 적어야 하고(생성기가 지킨다), 보는 사람에게도 드러난다 |
+
+**하위 호환.** S8 전에는 `params[].fields`가 공통 필드만이어서 모든 위젯이 모든 필드를 쓸 수 있었다 — 그 화면들에서는 적용 필드 = `fields`
+전체이고 조건이 그대로다. 그래서 형식 버전을 올리지 않는다(§4.2 조립 **순서**는 그대로이고 6번의 필드 고르기만 넓혔다). `param_fields`가 없는
+옛 server의 응답에서 화면은 `fields` 전체를 붙인다.
+
+### 4.11 원천 `attacks` — 공격 단위 행 (S8)
+
+`source.from: "attacks"`(`stats`·`search`)면 위젯은 로그 레코드가 아니라 **공격 하나 = 행 하나**를 읽는다(spec/ir/README.md §3.3).
+server는 펼칠 때 `from`을 IR 루트 `source`로 옮긴다.
+
+| 항목 | 규칙 |
+|---|---|
+| `scope` | `category`·`module`을 두지 않는다(생성기 거절) — 공격 행에는 카테고리·모듈 칸이 없다. `device_type`은 된다 |
+| 쓸 수 있는 필드(V3) | spec/ir/sources.json `attacks.fields`(`attack_id`, `zone`, `device_id`, `device_type`, `attack_started_at`, `attack_last_seen`, `attack_peak_rate`, `attack_phases`, `attack_phase_count`, `attack_state`, `attack_events`) |
+| 화면 쪽 조건(§4.2) | 화면 `device_types`·장비 고르개는 그대로 붙는다(공격 행에 `device_type`·`device_id`가 있다). 화면 `filter`의 필드도 이 목록에 있어야 한다(V3) |
+| 집계 | `count`·`distinct_count`·`top_n`·`group_by`. `time_series`는 안 된다(IR 4.13) — 그래서 `line`·`stacked_bar`·`mirror_area`는 `from: attacks`와 함께 쓸 수 없다(V10) |
+| 기간 | 화면 기간과 **겹치는** 공격(`attack_started_at < to AND attack_last_seen >= from`) |
+| **진행 중** | 원천 `filter`에 `{"op":"eq","field":"attack_state","value":{"type":"string","value":"open"}}`. 간트는 `open_when: {column: attack_state, equals: "open"}`(차원에 `attack_state`를 넣는다) |
+| `basis` | `raw`로 둔다(롤업이 아니다). 응답 `meta.from_rollup`은 비어 있다 |
+| 사용 가능 여부 | 엔진이 `attacks`를 못 하면 `capability_missing`(§4.5). `requires`에 따로 적지 않는다 — 질의에서 뽑는다 |
+
+S8 뒤 바꿀 위젯(A 후속): M-DD1 간트(`from: attacks`, q17 모양), M-DD2 진행 중 표(`row_filter` 지우고 원천 조건), D4 "진행 중 N"(`stat` + `count` + 원천 조건,
+q16 — `row_filter`로 못 하던 것), D12 띠(`list` + `from: attacks` 검색 + `hide_when_empty`, q18), A-DD3 공격 이력, A-DD1 머리 카드.
 
 ## 5. 검사 규칙
 
@@ -209,15 +270,15 @@ server는 위젯마다 지금 실행할 수 있는지 보고 `availability`를 �
 | V0 | 모든 파일이 스키마를 통과한다(IR 부분 포함) | Go `spec/verify` `TestContentExamplesValidate`·`TestContentFilesValidate` |
 | V1 | 파일 이름 = `<id>.json`, id가 겹치지 않는다 | Go + 생성기 |
 | V2 | `scope`·`device_types`의 카테고리·장비 유형·모듈이 사전에 있다. `module`과 `category`가 함께 있으면 모듈의 카테고리와 같다 | 생성기 |
-| V3 | 쓰는 필드(조건·집계·지표·정렬·`fields`·`pass.to`)가 **그 범위에서 쓸 수 있는 이름**이다: 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`에 남은 장비 칸. 별칭·`tenant_id`·`site_id`는 거절. 화면의 `params`·`filter`는 공통 필드만 | 생성기 |
+| V3 | 쓰는 필드(조건·집계·지표·정렬·`fields`·`pass.to`)가 **그 범위에서 쓸 수 있는 이름**이다: 공통 필드 + `scope.category`의 카테고리 필드 + `scope.module`에 남은 장비 칸. `from: attacks`면 spec/ir/sources.json `attacks.fields`이고 `scope.category`·`module`은 거절(§4.11). 별칭·`tenant_id`·`site_id`는 거절. 화면의 `filter`는 배치된 **모든** 위젯이 쓸 수 있는 이름만. 화면의 `params`는 §4.10(V8) | 생성기 |
 | V4 | `const_ref`가 `constants.json`에 있다. 상수의 필드도 쓰는 위젯의 범위로 다시 본다 | 생성기 |
 | — | 조건의 리터럴 타입이 필드 타입과 맞다(IR README §4.3을 먼저) | 생성기 |
 | V5 | 그리는 법(`row_filter.column` 포함)·드릴다운 `pass.column`이 원천의 결과 칸에 있다(§3.1 표) | 생성기 |
 | V6 | v0 밖의 지표(S7 `min`·`max`·`avg` 등)는 `alias`를 적는다. 결과 칸 이름이 겹치지 않는다 | 생성기 |
 | V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
-| V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다 | 생성기 |
+| V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다. 인자 적용 범위(§4.10 ①~④): 필드마다 쓰는 위젯이 하나 이상, 적용 필드가 비는 자리는 `ignore_params`에 적는다, `ignore_params`는 화면 인자 이름 | 생성기 |
 | V9 | `requires`가 §4.5 목록에 있다 | 생성기 |
-| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색·장비 상태 원천은 `list`로만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만 | 생성기 |
+| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색·장비 상태 원천은 `list`로만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from: attacks`는 `time_series`를 쓰지 않는다(§4.11) | 생성기 |
 | V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
@@ -262,7 +323,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 
 | # | 질문 | 선택지 | 추천 |
 |---|---|---|---|
-| CT-Q1 | **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 — 표기는 `row_filter`(§4.9) |
+| ~~CT-Q1~~ | **결정됨 (S8, 2026-12-09): (c)** — F11 공격 단위 표 + IR 원천 `attacks`(§4.11), 조건 `attack_state = open`. 아래는 원래 질문. **"진행 중인 공격만" 고르기.** M-DD2(진행 중 공격 표)·D4("진행 중 N")·D12(띠)는 "시작은 있고 끝이 없는 `attack_id`"만 남겨야 한다. 집계 **뒤** 조건(SQL `HAVING`, 예: `distinct_count(attack_phase) = 1`)이 IR v0·S7에 없다. M-DD1(간트)은 모든 공격을 그리므로 `open_when`(§4.8)으로 된다 | (a) IR `group_by`에 집계 뒤 조건 `having`(지표 칸 비교)을 추가(spec 후속, 엔진 3개 구현) (b) 화면이 받은 행을 걸러낸다 — `limit`에 잘린 행 때문에 틀릴 수 있다 (c) F11에서 공격 단위 행 테이블(SC-R8)을 두고 `attack_state` 필드로 거른다 | **(c) 뒤 (a).** SC-R8이 이미 "공격 단위 한 행"을 요구하고, 공격 수는 작아 원본 두 번(시작·종료)보다 싸다. 그전까지 (b)를 `limit` 1,000으로 임시 사용 — 표기는 `row_filter`(§4.9) |
 | CT-Q2 | 콘텐츠 API 권한 문자열 | `content:board:read`(제안) / 화면 메뉴 권한과 묶기 | **`content:board:read`.** 위젯 데이터는 각 실행 API 권한이 따로 지킨다(§6) |
 
 ## 10. 검증

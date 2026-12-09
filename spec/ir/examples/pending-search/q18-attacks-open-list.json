@@ -1,0 +1,19 @@
+{
+  "$comment": "SC M-DD2 진행 중 공격 표·D12 띠 (S8) — 공격 단위 행 검색. attack_state = open을 원천 조건으로 걸므로 화면 거르기(row_filter phases = 1)가 필요 없고 limit에 잘린 행 문제도 없다. 행의 fields에는 attack_started_at·attack_last_seen이 늘 들어 있다(README §3.3). A-DD1 머리 카드는 같은 모양에 attack_id eq, limit 1",
+  "version": "v0",
+  "source": "attacks",
+  "time_range": {
+    "from": "2026-12-08T10:00:00Z",
+    "to": "2026-12-09T10:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "attack_state",
+    "value": { "type": "string", "value": "open" }
+  },
+  "sort": [
+    { "field": "attack_started_at", "order": "desc" }
+  ],
+  "limit": 100,
+  "fields": ["attack_id", "zone", "device_id", "attack_started_at", "attack_last_seen", "attack_peak_rate", "attack_phases", "attack_events"]
+}

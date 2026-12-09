@@ -1,6 +1,6 @@
 # spec/ir — 필터·집계 IR v0
 
-> 상태: **v0** (작업 F4). S7(2026-12-09)에서 지표 `min`·`max`·`avg`를 더했다 — 추가만이라 버전은 그대로 `v0`다(§9).
+> 상태: **v0** (작업 F4). S7(2026-12-09)에서 지표 `min`·`max`·`avg`를, S8(2026-12-09)에서 원천 `source: "attacks"`(§3.3)를 더했다 — 추가만이라 버전은 그대로 `v0`다(§9).
 > 기준 문서: docs/architecture.md §5.2(Query Service 강제 사항), §6.2(S1 검색), §6.3(S2 통계), §13.1(Q1~Q12) · ADR-0008 · ADR-0009
 > 쓰는 쪽: H(DSL 파서·`QueryEngine`), F(ClickHouseEngine), G(LuceneEngine), I(bench), J(PoC 콘솔). 단계 2의 realtime·forwarder도 같은 IR을 쓴다.
 
@@ -35,7 +35,9 @@
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
 | [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 8개 | |
 | [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 8개 | |
-| [examples/pending/](examples/pending) | `aggregation.schema.json`에 맞는 예제 3개(q13~q15, S7의 `min`·`max`·`avg`와 카운터 레코드). **아직 엔진이 실행하지 못하는 기능의 예제**라 기준 구현·엔진 대조 테스트(`stats/`만 읽는다)에 넣지 않았다. 스키마·필드 이름 검사는 받는다. 구현 작업(H14)이 끝나면 `stats/`로 옮긴다 | |
+| [examples/pending/](examples/pending) | `aggregation.schema.json`에 맞는 예제 5개(q13~q15: S7의 `min`·`max`·`avg`와 카운터 레코드, q16~q17: S8 원천 `attacks`). **아직 엔진이 실행하지 못하는 기능의 예제**라 기준 구현·엔진 대조 테스트(`stats/`만 읽는다)에 넣지 않았다. 스키마·필드 이름 검사는 받는다. 구현 작업(H14, S8 후속 H)이 끝나면 `stats/`로 옮긴다 | |
+| [examples/pending-search/](examples/pending-search) | `query.schema.json`에 맞는 예제 1개(q18, S8 원천 `attacks` 검색). `pending/`과 같은 이유로 `search/` 밖에 둔다 | |
+| [sources.json](sources.json) | 원천(`source`)마다 쓸 수 있는 필드·집계 종류·시간 칸. 지금은 `attacks`만(§3.3). `records`의 필드는 스키마 레지스트리가 소유한다(§6) | 아니다 (목록) |
 
 - JSON Schema **draft 2020-12**.
 - `$id` 네임스페이스(`https://clipsplatform.dev/spec/ir/v0/`)는 **임시값**이다. Java 패키지 루트와 함께 확정 후 일괄 변경한다(AGENTS.md §2). 파일 사이의 `$ref`는 상대 경로(`common.schema.json#/$defs/...`)이므로 네임스페이스가 바뀌어도 참조는 그대로다.
@@ -156,6 +158,68 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 - 롤업 차원·상태 목록은 저장소 설정(`schema/ddl/clickhouse/storage.properties`, F 흐름)이 소유한다. IR은 "어떤 상태가 있어야 하는가"만 정한다.
 - 엔진의 기존 집계 규칙(필터·차원·버킷)은 그대로다. 위 표는 **지표 칸만** 바꾼다.
 
+### 3.3 원천 `attacks` — 공격 단위 행 (S8)
+
+> 쉬운 요약: DDoS 공격은 시작·계속·끝 로그가 따로 온다. `source: "attacks"`로 질의하면 로그 대신 **공격 하나 = 행 하나**
+> (처음·마지막 시각, 존, 최고 속도, 본 단계, 진행 중인지)를 읽는다. "진행 중인 공격만"은 `attack_state = open` 조건 하나다.
+> 보안 콘텐츠 SC-R8(공격 단위 한 행)·CT-Q1(진행 중 고르기)의 IR 쪽 답이다(F11 결정 필요 1, lead 결정 (a)).
+
+루트 속성 `source`(`common.schema.json` `Source`)가 질의가 읽는 행의 종류를 정한다. 생략하면 `records`(v0 그대로)다.
+
+**행과 필드.** 행 하나 = 장비 하나 안의 `attack_id` 하나(키 `device_type`·`device_id`·`attack_id`, 테넌트·site는 실행 계층이
+주입한다). 원천 레코드는 `ddos` 카테고리에서 `attack_id`가 비어 있지 않은 레코드다. 필드 목록은 [sources.json](sources.json)이 기계가
+읽는 원본이다.
+
+| 필드 | 타입 | 뜻 (공격의 모든 원천 레코드에 대해) | 레코드 필드와의 관계 |
+|---|---|---|---|
+| `device_type` | int32 | 장비 유형 코드 | 공통 필드 그대로 |
+| `device_id` | int64 | 장비 ID | 공통 필드 그대로 |
+| `attack_id` | string (`cs`) | 공격 식별자 | ddos `attack_id` 그대로 |
+| `zone` | string (`ci`) | 방어 존. 레코드들의 `zone` 값 중 코드 포인트 최대(보통 값이 하나다). 없으면 값 없음 | ddos `zone` 그대로 |
+| `attack_started_at` | timestamp | `min(event_time)` | 새 이름 |
+| `attack_last_seen` | timestamp | `max(event_time)` | 새 이름 |
+| `attack_peak_rate` | int64 | `max(rate)`, `rate`가 있는 레코드가 없으면 값 없음 | 새 이름 (ddos `rate`의 최고치) |
+| `attack_phases` | string[] | 본 `attack_phase` 라벨(`start`·`continue`·`end`·`unknown`), 중복 없이 enum 순서. 라벨과 정확히 같은 값만 센다 | 새 이름 |
+| `attack_phase_count` | int32 | `attack_phases`의 원소 수(0~4) | 새 이름 |
+| `attack_state` | string (`ci`) | `end`를 봤으면 `closed`, 아니면 `open` | 새 이름 |
+| `attack_events` | int64 | 원천 레코드 수 | 새 이름 |
+
+**이름 규칙 — 뜻이 같으면 그 이름, 아니면 `attack_` 접두어.** 고른 이유:
+
+| 후보 | 판단 |
+|---|---|
+| 모든 칸에 접두어(`attack.zone` 등) | 버렸다. 공격 행의 `attack_id`·`zone`·`device_id`는 레코드의 같은 이름 필드와 **값과 뜻이 같다.** 같은 이름이면 드릴다운(`pass` `attack_id → attack_id`)·화면 인자·장비 고르개(`device_id`)·화면 `device_types`가 원천을 가리지 않고 그대로 붙는다. 이름을 바꾸면 콘텐츠가 원천마다 다른 이름을 적어야 한다 |
+| 모든 칸을 뷰 칸 이름 그대로(`started_at`, `phases`, `peak_rate`) | 버렸다. 짧은 일반 이름은 레코드 필드 이름 공간과 겹칠 수 있고(레지스트리는 A가 키운다), 그러면 한 이름이 원천에 따라 다른 뜻이 된다. 저장소 칸 이름이 IR에 새는 것이기도 하다(§1 "저장소 개념을 담지 않는다") |
+| **같은 뜻은 같은 이름, 공격 단위에만 있는 칸은 `attack_` + 이름 (고름)** | 어떤 이름도 원천에 따라 뜻이 바뀌지 않는다 — 검사기는 이름 하나로 타입을 안다. `attack_` 이름은 지금 레지스트리에 없고, 검증기(`spec/verify` S8)가 **레지스트리에 없음**과 재사용 칸의 **타입 일치**를 지킨다. 레지스트리가 나중에 `attack_` 이름을 쓰려면 이 검사에 걸린다 |
+
+**시간 뜻 — 기간과 겹치는 공격.** `time_range [from, to)`는 `attack_started_at < to AND attack_last_seen >= from`이다. 기간 안에
+레코드가 하나도 없어도 기간을 가로지른 공격은 나온다(예: 어제 시작해 지금 진행 중인 공격이 "지난 1시간"에 나온다). 행의 값(`attack_started_at`
+등)은 **기간으로 자르지 않은** 공격 전체의 값이다. `time_range.field`는 생략하거나 `event_time`이어야 한다(`recv_time`은 4.12로 거절) — 두 칸이
+`event_time`에서 나오기 때문이다.
+
+**쓸 수 있는 연산.**
+
+| 항목 | 규칙 |
+|---|---|
+| 필터 | 모든 `op`. §3 3.1~3.19 그대로(값 없는 필드 비교는 거짓, collation은 위 표). `attack_phases`는 목록 필드 규칙(원소마다) |
+| 집계 `kind` | `count`·`distinct_count`·`top_n`·`group_by`. **`time_series`는 4.13으로 거절** — 버킷 축(시작 시각? 겹친 버킷마다?)이 정해지지 않았다. 필요해지면 같은 버전에서 뜻을 더한다 |
+| 지표 | `count`·`distinct_count`·`sum`·`min`·`max`·`avg`를 필드 타입 규칙(3.20) 그대로. 공격 하나가 행 하나라 `count` = 공격 수다 |
+| 검색 | `sort`·`fields`·커서 그대로. `sort`를 생략하면 `[{"field":"attack_started_at","order":"desc"}]`(3.9 대신). 커서가 결정적이도록 엔진은 키(`device_type`·`device_id`·`attack_id`)를 tiebreaker로 붙인다. 행의 `fields`에는 투영과 무관하게 `attack_started_at`·`attack_last_seen`이 늘 들어 있고(data-query.yaml `LogRow`), `raw`는 `null`이다 |
+| 롤업 | 쓰지 않는다. 응답 `meta.from_rollup`은 비어 있다(공격 행 자체가 이미 모은 값이다) |
+| 기본 범위 | A11의 기본 범위(카테고리 조건이 없으면 `metrics` 제외)는 `records`에만 해당한다 |
+
+**엔진.**
+
+| 엔진 | 지원 | 구현 메모 |
+|---|---|---|
+| 기준 구현 InMemory (H) | **반드시.** 뜻의 기준이다(query-engine.md §6.1) | 가진 레코드 전체(기간으로 자르지 않음)에서 키별로 위 표를 계산한 뒤 시간 겹침·필터·집계를 적용한다 |
+| ClickHouse (H, `data-store-clickhouse`) | **반드시** | F11의 뷰 `ddos_attacks`를 읽는다: `started_at`→`attack_started_at`, `last_seen`→`attack_last_seen`, `peak_rate`→`attack_peak_rate`, `phases`→`attack_phase_count`, `phase_bits`→`attack_phases`(비트 1·2·4·8 = enum 순서), `events`→`attack_events`. 칸 대응은 엔진 안에 두고 IR에 내보내지 않는다 |
+| Lucene (G) | 선택. 못 하면 `capabilities().sources`에 `attacks`를 넣지 않고 실행 때 `unsupported-capability`로 거절한다(4.10) | 엔진 비교(`POST /api/v1/query/compare`)는 두 엔진이 모두 지원할 때만 의미가 있다 |
+
+- 상태가 저장소에서 언제 생기는지(보관 기간, 기존 DB 채우기)는 저장소가 정한다(schema/ddl/clickhouse/README.md §7). 공격의 보관은
+  마지막 레코드 시각 기준이라 원본(ddos)보다 오래 남을 수 있다 — 같은 시각 범위에서 원본 레코드가 지워진 뒤에도 공격 행은 남아 있을 수 있다.
+- "응답 없음"(끝 로그를 잃은 공격) 판정은 하지 않는다. 화면이 `attack_last_seen`의 나이로 보인다(F11 결정 — 결과가 질의 시각에 따라 달라지지 않게).
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -173,6 +237,9 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.9 | `AggSortKey.key`가 차원 필드 이름이거나 지표 컬럼 이름이어야 한다 | `urn:problem:data.query.unknown-sort-key` |
 | 4.10 | 엔진이 지원하지 않는 기능(예: `approximate: false`, 흔하지 않은 `interval`, 아직 구현하지 않은 지표 `min`·`max`·`avg`)은 명확히 거절한다 | `urn:problem:data.query.unsupported-capability` (spec/interfaces/query-engine.md §5) |
 | 4.11 | `min`·`max`는 `int32`·`int64`·`double`·`timestamp` 필드에만, `avg`는 `int32`·`int64`·`double` 필드에만 쓴다(§3.2 3.20). 별칭은 가리키는 필드의 타입으로 본다. 모듈마다 타입이 다른 장비 칸은 query-engine.md §5.6 `unsupportedFieldUses`(쓰임 `metric`)로 미리 알린다 | `urn:problem:data.query.field-type-mismatch` |
+| 4.12 | `source: "attacks"`(§3.3)에서는 필드 이름이 [sources.json](sources.json) `attacks.fields`에 있어야 한다(레코드 필드·별칭·장비 칸은 쓸 수 없다 — 4.6의 이름 공간 대신). `time_range.field`는 생략하거나 `event_time` | `urn:problem:data.query.unknown-field` / `urn:problem:data.query.invalid-time-range` |
+| 4.13 | `source: "attacks"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만. `time_series`는 거절한다 | `urn:problem:data.query.unsupported-capability` |
+| 4.14 | 엔진이 `capabilities().sources`에 없는 원천을 받으면 거절한다(4.10의 한 경우). `records`만 아는 옛 엔진은 `source` 속성 자체를 모르는 속성으로 거절한다(§9) | `urn:problem:data.query.unsupported-capability` |
 
 ## 5. 집계 결과의 컬럼 이름
 
@@ -203,7 +270,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 ## 6. 필드 이름은 A 흐름이 소유한다
 
-IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 이 스키마는 **문자 규칙만** 정하고(`^[A-Za-z_][A-Za-z0-9_.-]*$`), 어떤 이름이 유효한지는 스키마 레지스트리가 정한다. 장비 고유 필드와 별칭도 같은 이름 공간을 쓴다(A1 §2 별칭 표).
+IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 원천 `attacks`(§3.3)는 예외로 [sources.json](sources.json)의 닫힌 목록을 쓴다. 이 스키마는 **문자 규칙만** 정하고(`^[A-Za-z_][A-Za-z0-9_.-]*$`), 어떤 이름이 유효한지는 스키마 레지스트리가 정한다. 장비 고유 필드와 별칭도 같은 이름 공간을 쓴다(A1 §2 별칭 표).
 
 예제가 쓰는 필드의 확정 상태:
 
@@ -233,13 +300,25 @@ IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 이 �
 | Q11 | `stats/q11-dashboard-widget.json` | **질의가 아니라 부하 시나리오다.** 이 질의와 Q7·Q8을 위젯 10개 × 사용자 5명으로 동시 반복하는 것이 Q11이다(bench, 흐름 I) |
 | Q12 | `search/q12-session-trace.json` | 필드 `session_id` 미결정(§6). 장비를 가로지르는 **결합**은 하지 않는다. 같은 `session_id`를 가진 레코드를 모아 시간순으로 보는 것까지가 v0다 |
 | SC M-DD1 | `pending/q13-attack-timeline.json` | S7. `attack_id`·`zone`별 `min`·`max(event_time)` + `max(rate)`. 원본(ddos)에서 답한다(3.29) |
-| SC M-DD5 | `pending/q14-counter-traffic.json` | S7. 카운터 레코드(`metrics`)를 방향(`stat_direction`) × 프로토콜로, 합계 행 제외(`summary` = false). 펼치기는 [spec/journal/expand.md](../journal/expand.md) |
+| SC M-DD5 | `pending/q14-counter-traffic.json` | S7, S8에서 A11 규칙으로 맞춤. 카운터 레코드(`metrics`)를 방향(`stat_direction`) × 프로토콜로. **장비 전체 = 합계 행 `summary = true AND stat_ip_version = all`을 모듈 하나(`module_id`, 여기선 bridgePort 3014)에서** — 아래 규칙. 펼치기는 [spec/journal/expand.md](../journal/expand.md) |
 | SC M-DD9 | `pending/q15-device-resource.json` | S7. 장비별 `avg`·`max(cpu_usage)` |
+| SC D4 | `pending/q16-attacks-open-count.json` | S8. 원천 `attacks`, `attack_state = open`인 공격 수("진행 중 N") |
+| SC M-DD1·A-DD3 | `pending/q17-attacks-by-zone.json` | S8. 원천 `attacks`, `group_by(zone, attack_id, attack_state)` + 시작·마지막·최고 속도. q13(원본)과 같은 질문 |
+| SC M-DD2·D12·A-DD1 | `pending-search/q18-attacks-open-list.json` | S8. 원천 `attacks` 검색, 진행 중만, 시작 시각 내림차순 |
+
+**카운터 합계 행 규칙 (S8, A11·F11 정리).** 카운터 위젯이 "장비 전체" 양을 구할 때:
+
+| 위젯 | 조건 | 이유 |
+|---|---|---|
+| 장비 전체 (M-DD5) | `category = metrics` **AND `module_id` = 모듈 하나** AND `summary = true` AND `stat_ip_version = all` | `summary = true`만으로는 Total Zone·IPv4 Total·IPv6 Total이 함께 잡힌다(A11) → `stat_ip_version = all`. 또 bridgePort·physicalPort가 **같은 칸 조합의 합계 행을 따로** 내서 모듈 조건이 없으면 두 모듈의 합이 더해진다(F11 종단 확인: 두 모듈의 합계가 각각 7.9e11·7.2e11) → 모듈 하나로 좁힌다. 콘텐츠는 `scope.module`로 적는다 |
+| 존별 (M-DD6) | `category = metrics` AND `module_id` = 모듈 하나 AND `summary = false` | 개별 존은 IP 버전 하나에만 속해 겹치지 않는다(A11). 모듈 조건은 같은 이유 |
+
+q14는 S7 때 `summary = false`(존 합)로 장비 전체를 구했다. 그 방식은 어느 존에도 속하지 않는 트래픽을 빠뜨리고 모듈 조건도 없어서, 위젯(A13b M-DD5)과 같은 위 규칙으로 바꿨다.
 
 ## 8. 검증
 
 ```bash
-go test ./spec/verify/...     # 예제 19개가 해당 스키마를 통과하는지, 금지 질의가 거절되는지
+go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는지, 금지 질의가 거절되는지, sources.json이 레지스트리와 맞는지(S8)
 ```
 
 검증기는 **`format` 단정을 켠다**(`date-time`, `ipv4`, `ipv6`). 엔진도 같게 동작해야 한다.
@@ -255,6 +334,10 @@ go test ./spec/verify/...     # 예제 19개가 해당 스키마를 통과하는
   - **S7 (2026-12-09):** `MetricOp`에 `min`·`max`·`avg`를 더했다(§3.2, §4 4.11, §5 기본 이름). 위 "허용" 목록의 "새 `MetricOp` 추가"라서
     **`version`은 `"v0"` 그대로다** — 버전 상수를 올리면 지금 저장된 질의·프리셋·위젯이 모두 거절된다. 하위 호환: 기존 질의는 뜻이 바뀌지 않는다.
     새 지표를 모르는 엔진은 `capabilities().metricOps`에 넣지 않고 실행 때 `unsupported-capability`로 거절한다(4.10) — 조용히 틀린 값을 내지 않는다.
+  - **S8 (2026-12-09):** 루트에 선택 속성 `source`(`records` 기본 · `attacks`)를 더했다(§3.3, §4 4.12~4.14, [sources.json](sources.json)).
+    위 "허용" 목록의 "새 선택 속성 추가"라 **`version`은 `"v0"` 그대로다.** `source`를 생략한 질의는 뜻이 그대로다(기본 `records`).
+    `source`를 모르는 엔진은 루트 `additionalProperties: false`로 거절하고, 아는 엔진은 `capabilities().sources`로 알린다(query-engine.md §5).
+    같은 PR에서 예제 q14를 A11 합계 행 규칙에 맞췄다(§7) — 예제만 바뀌고 §3 의미 규칙은 그대로다.
 
 ## 10. 미결정
 
@@ -269,4 +352,5 @@ go test ./spec/verify/...     # 예제 19개가 해당 스키마를 통과하는
 | ~~I7~~ | **결정됨.** `min`·`max`·`avg`를 지표로 더했다(§3.2, S7). 보안 콘텐츠 명세 G3가 요구했다 | 닫힘 (S7 → H14·F11) |
 | I8 | 실시간 탐지 룰의 **윈도우·시퀀스 연산자**(docs/architecture.md §4.5). v0 범위 밖 | 단계 2 realtime 착수 시. 같은 `FilterNode`를 확장할지 별도 스키마로 둘지 함께 결정 |
 | I9 | 기간 비교(docs/architecture.md §6.3)를 IR 하나로 표현할지, 질의 두 번으로 둘지 | H1 |
+| ~~I11~~ | **결정됨.** 공격 단위 행을 IR로 읽는 길 — 원천 `source: "attacks"`(§3.3). 대안이던 IR `having`(CT-Q1 (a))은 "진행 중"을 표현할 지표가 없어 결국 새 지표가 필요했고, 전용 엔드포인트는 엔진 중립·엔진 비교에서 벗어났다(F11 결정 필요 1) | 닫힘 (S8 → H·A·J 후속, S8.md) |
 | I10 | `ci` 비교 키의 **ASCII 밖 소문자 접기 규칙.** 기준 구현·Lucene은 Java `toLowerCase(Locale.ROOT)`, ClickHouse는 `lowerUTF8`라 일부 글자(예: `İ` U+0130, 낱말 끝 시그마)에서 키가 갈릴 수 있다. ASCII 범위는 세 엔진이 같다. 한글은 대소문자가 없어 영향이 없다 | 대조 테스트나 실제 데이터에서 ASCII 밖 대소문자 차이가 확인되면. 후보: 코드 포인트별 단순 소문자 매핑(UnicodeData)으로 규칙을 좁히고 Java 쪽을 맞춘다 |

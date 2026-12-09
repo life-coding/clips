@@ -1,5 +1,5 @@
 {
-  "$comment": "SC M-DD5 인바운드·아웃바운드 × 프로토콜 트래픽 (S7) — 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 1분 버킷으로 더한다. 장비가 보낸 합계 행은 뺀다(summary = false, 보안 콘텐츠 SC-Q10 lead 잠정 (a)). bps = sum_bytes × 8 ÷ 60 은 화면이 계산한다(README §3.2 3.27)",
+  "$comment": "SC M-DD5 인바운드·아웃바운드 × 프로토콜 트래픽 (S7, S8에서 A11 규칙으로 맞춤) — 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 1분 버킷으로 더한다. 장비 전체 = 장비가 보낸 합계 행(summary = true AND stat_ip_version = all, A11). 모듈 하나(bridgePort, module_id 3014)로 좁힌다 — physicalPort도 같은 칸 조합의 합계 행을 내서 모듈 조건이 없으면 두 모듈을 더한다(F11). 콘텐츠 위젯은 scope.module로 적고 server가 코드로 푼다. bps = sum_bytes × 8 ÷ 60 은 화면이 계산한다(README §3.2 3.27)",
   "version": "v0",
   "time_range": {
     "from": "2026-12-09T09:00:00Z",
@@ -15,8 +15,18 @@
       },
       {
         "op": "eq",
+        "field": "module_id",
+        "value": { "type": "int64", "value": 3014 }
+      },
+      {
+        "op": "eq",
         "field": "summary",
-        "value": { "type": "bool", "value": false }
+        "value": { "type": "bool", "value": true }
+      },
+      {
+        "op": "eq",
+        "field": "stat_ip_version",
+        "value": { "type": "string", "value": "all" }
       },
       {
         "op": "in",

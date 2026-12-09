@@ -120,10 +120,16 @@ class IrExampleFieldNamesTest {
         return names;
     }
 
+    /**
+     * 레코드 원천 예제. 원천 {@code attacks}(spec/ir/README.md §3.3, S8)의 예제는 레지스트리가 아니라
+     * spec/ir/sources.json의 닫힌 필드 목록을 쓰므로 여기서 빼고 spec/verify(S8)가 그 목록으로 검사한다.
+     */
     private static List<Path> exampleFiles() {
         Path examplesDir = TestSchema.specDir().resolve("ir/examples");
         try (Stream<Path> files = Files.walk(examplesDir)) {
-            return files.filter(path -> path.getFileName().toString().endsWith(".json")).sorted().toList();
+            return files.filter(path -> path.getFileName().toString().endsWith(".json"))
+                    .filter(path -> !"attacks".equals(Content.read(path).path("source").asText()))
+                    .sorted().toList();
         } catch (IOException e) {
             throw new UncheckedIOException("IR 예제 디렉터리 읽기 실패: " + examplesDir, e);
         }

@@ -335,7 +335,24 @@ public record Capabilities(
          * 이름({@code "sort"}, {@code "dimension"}, {@code "metric"})의 집합.
          * 키가 없는 필드는 필드 단위 제약이 없다. 빈 맵 = 필드 단위 제약을 알리지 않는다.
          */
-        Map<String, Set<String>> unsupportedFieldUses) {
+        Map<String, Set<String>> unsupportedFieldUses,
+        /**
+         * 읽을 수 있는 IR 원천 (S8 추가, spec/ir/common.schema.json {@code Source}). 언제나 {@code "records"}를 담는다.
+         * 공격 단위 행(spec/ir/README.md §3.3)을 읽으면 {@code "attacks"}도. 없는 원천의 질의는 위 계층이 실행 전에 거절한다.
+         */
+        Set<String> sources) {
+
+    /**
+     * S8 이전의 구성요소만 받는 생성자. {@code sources}는 {@code {"records"}}다 — 옛 엔진은 레코드만 읽는다.
+     */
+    public Capabilities(Set<String> filterOps, Set<String> aggregationKinds, Set<String> metricOps,
+            Set<String> intervals, int maxGroupByFields, int maxSortKeys, boolean exactDistinctCount,
+            boolean caseSensitiveMatch, boolean reportsScannedRows, boolean hasRollups,
+            boolean storesRaw, boolean cursorPaging, Map<String, Set<String>> unsupportedFieldUses) {
+        this(filterOps, aggregationKinds, metricOps, intervals, maxGroupByFields, maxSortKeys,
+                exactDistinctCount, caseSensitiveMatch, reportsScannedRows, hasRollups,
+                storesRaw, cursorPaging, unsupportedFieldUses, Set.of("records"));
+    }
 
     /**
      * S3 이전의 구성요소만 받는 생성자. {@code unsupportedFieldUses}는 빈 맵이다.
@@ -347,7 +364,7 @@ public record Capabilities(
             boolean storesRaw, boolean cursorPaging) {
         this(filterOps, aggregationKinds, metricOps, intervals, maxGroupByFields, maxSortKeys,
                 exactDistinctCount, caseSensitiveMatch, reportsScannedRows, hasRollups,
-                storesRaw, cursorPaging, Map.of());
+                storesRaw, cursorPaging, Map.of(), Set.of("records"));
     }
 
     /** 이 필드를 이 쓰임으로 쓸 수 있으면 true. 필드 단위 제약만 본다(다른 항목은 따로 본다). */
@@ -383,6 +400,7 @@ public enum FieldUse {
 | 5.7 | 맵에 없는 필드라도 실행 중에 못 하게 되면 엔진은 여전히 `unsupported-capability`로 거절한다(위 두 번째 단계). 맵은 "미리 알릴 수 있는 것"이고 모든 경우의 보장이 아니다. 반대로 맵에 적은 쓰임을 엔진이 다른 방법으로 바꿔 실행하지 않는다(예: 다중 타입 칸을 문자열로 바꿔 정렬) — §5 첫 문단의 이유 |
 | 5.8 | 키는 IR이 쓰는 필드 이름 그대로다(`dev.<이름>` 포함, schema A5). 별칭이나 내부 컬럼 이름을 쓰지 않는다. 필드 단위로 적는 것은 예외뿐이므로 크기가 작다(원격 상한 4096 필드) |
 | 5.9 | 하위 호환: S3 이전 생성자는 빈 맵을 채운다. 빈 맵은 "필드별 제약을 알리지 않음"이며 S3 이전과 똑같이 실행 시점에만 거절된다. 이 항목만은 "없으면 못 한다"로 읽지 않는다(제약 목록이므로, remote-query.yaml `RemoteCapabilities`) |
+| 5.10 | **원천 (S8).** `sources`에 없는 원천(`source: "attacks"` 등, spec/ir/README.md §3.3)의 질의는 위 계층(data-query)이 실행 **전에** `unsupported-capability`(422)로 거절한다. 원천마다 필드 이름 공간이 다르므로 §5.6 `unsupportedFieldUses`의 키는 **`records` 원천의 필드**만 가리킨다. 원천 `attacks`를 지원하는 엔진은 그 원천의 모든 필드·연산(README §3.3 표)을 지원해야 한다 — 일부만 하는 상태를 알릴 칸은 두지 않는다(못 하면 원천 전체를 빼고 알린다) |
 
 ### Q1~Q12 지원 여부
 
@@ -406,7 +424,7 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 | 6.1 | `spec/ir/README.md` §3의 **의미 규칙의 기준**이다. ClickHouse·Lucene 구현이 여기와 다른 결과를 내면 그 구현이 틀린 것이다 |
 | 6.2 | `spec/ir/examples/`의 모든 예제를 실행할 수 있어야 한다 (H1 완료 기준) |
 | 6.3 | 성능은 목표가 아니다. **정답을 내는 것**이 목표다 |
-| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다(S7의 `min`·`max`·`avg` 포함 — H14가 기준 구현에 더한다). 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다. `unsupportedFieldUses`는 빈 맵이다(다중 타입 칸은 실제 값의 타입으로 비교한다) |
+| 6.4 | `capabilities()`에서 v0의 모든 연산을 지원한다고 알린다(S7의 `min`·`max`·`avg` 포함 — H14가 기준 구현에 더한다. S8의 원천 `attacks` 포함 — `sources` = `{records, attacks}`, S8 후속 H). 지원하지 못하는 항목이 생기면 그것은 IR 설계 문제다. `unsupportedFieldUses`는 빈 맵이다(다중 타입 칸은 실제 값의 타입으로 비교한다) |
 
 ---
 
@@ -414,6 +432,7 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 
 - 버전: **v0**.
 - 변경 기록: **S7 (2026-12-09)** — IR에 지표 `min`·`max`·`avg`(spec/ir/README.md §3.2). 이 인터페이스의 모양은 그대로이고 `metricOps` 집합의 값과 `METRIC` 쓰임의 대상만 늘었다. 결과 컬럼 타입: `min`·`max`는 필드 타입, `avg`는 `DOUBLE`, 입력 값이 없으면 `null`(§3.2 3.22·3.23).
+- 변경 기록: **S8 (2026-12-09)** — `Capabilities`에 구성요소 `sources`(§5.10)를 끝에 더했다. S8 이전 생성자 두 개는 `{"records"}`를 채운다. 원격 저장소는 remote-query.yaml `RemoteCapabilities.sources`(선택, 없으면 `["records"]`).
 - 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), `Capabilities`에 항목 추가, `Outcome` 레코드에 필드 추가, `FieldValueType` 값 추가.
 - 같은 메이저 버전에서 **금지**: 메서드 시그니처 변경, §3 강제 사항 삭제·완화, §4 스트리밍 규약 변경, `ExecutionContext`에 필수 항목 추가.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).
