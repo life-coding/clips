@@ -1,0 +1,31 @@
+{
+  "version": "v0",
+  "id": "fw.top_blocked_sources",
+  "spec_ref": "M-FW3",
+  "title": "상위 차단 출발지",
+  "question": "누가 가장 많이 막히나?",
+  "scope": { "category": "traffic" },
+  "source": {
+    "kind": "stats",
+    "filter": [{ "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } }],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": ["src_ip", "src_country"],
+      "metrics": [{ "op": "count" }],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      { "column": "src_ip", "label": "출발지" },
+      { "column": "src_country", "label": "국가" },
+      { "column": "count", "label": "건수", "bar": true }
+    ]
+  },
+  "drilldown": {
+    "target": { "board": "analysis.target" },
+    "pass": [{ "column": "src_ip", "to": "ip" }]
+  }
+}

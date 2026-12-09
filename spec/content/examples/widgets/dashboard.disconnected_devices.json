@@ -1,0 +1,18 @@
+{
+  "version": "v0",
+  "id": "dashboard.disconnected_devices",
+  "spec_ref": "D11",
+  "title": "수신이 끊긴 장비",
+  "question": "로그가 안 오는 장비가 있나?",
+  "source": { "kind": "device_status", "state": "stale", "limit": 20 },
+  "viz": {
+    "kind": "list",
+    "columns": [
+      { "column": "name", "label": "장비" },
+      { "column": "last_received_at", "label": "마지막 수신", "unit": "timestamp" }
+    ],
+    "tone": "alert"
+  },
+  "refresh_s": 10,
+  "drilldown": { "target": { "screen": "monitor.devices" } }
+}

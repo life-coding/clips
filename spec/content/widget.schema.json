@@ -1,0 +1,392 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/content/v0/widget.schema.json",
+  "title": "위젯 정의 v0",
+  "description": "질문 하나에 답하는 화면 조각 하나 = 데이터 원천 하나 + 그리는 법 하나 + 드릴다운(docs/spec/security-content.md §4.6).\n파일 위치: schema/content/widgets/<id>.json. 뜻·조립 규칙·생성기 검사는 spec/content/README.md.\n**장비 분기 없음:** 엔진은 `source`를 그대로 실행하고 화면은 `viz.kind`로 공통 부품을 고른다(ADR-0009).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "title", "question", "source", "viz"],
+  "properties": {
+    "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+    "id": { "$ref": "common.schema.json#/$defs/WidgetId" },
+    "spec_ref": { "$ref": "common.schema.json#/$defs/SpecRef" },
+    "title": { "$ref": "common.schema.json#/$defs/Title" },
+    "question": {
+      "description": "이 위젯이 답하는 질문. 화면은 도움말(ⓘ)로 보인다.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
+    "scope": { "$ref": "common.schema.json#/$defs/Scope" },
+    "source": { "$ref": "#/$defs/Source" },
+    "basis": {
+      "title": "답하는 곳(작성자의 기대)",
+      "description": "`rollup` = 롤업에서 답할 것으로 본다, `raw` = 원본을 훑는다(SC-N1 \"원본\" 표시). 실제로 어디서 답했는지는 응답 `meta.from_rollup`이 말한다. 화면은 `raw` 위젯에 \"원본\" 표시를 단다. 장비 상태 원천에는 쓰지 않는다.",
+      "enum": ["rollup", "raw"]
+    },
+    "requires": {
+      "title": "필요한 기능",
+      "description": "질의 모양만으로 알 수 없는 전제. 서버가 지금 이 기능을 못 하면 위젯을 \"데이터 없음(이유)\"으로 내주고 화면은 질의하지 않는다(README §4.5). 값 목록은 README §4.5 표가 정한다 — 생성기가 모르는 값을 거절한다.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z][a-z0-9_]*(\\.[a-z0-9_]+)+$"
+      }
+    },
+    "viz": { "$ref": "#/$defs/Viz" },
+    "refresh_s": {
+      "description": "생략하면 화면의 `refresh_s`를 따른다.",
+      "$ref": "common.schema.json#/$defs/RefreshSeconds"
+    },
+    "drilldown": { "$ref": "#/$defs/Drilldown" }
+  },
+
+  "$defs": {
+    "Source": {
+      "title": "데이터 원천",
+      "description": "`kind`가 어느 API를 부르는지 정한다. 화면이 그 API를 **직접** 부른다(README §6 결정, SC-D6).",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["stats", "search", "device_status"] }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/StatsSource" },
+        { "$ref": "#/$defs/SearchSource" },
+        { "$ref": "#/$defs/DeviceStatusSource" }
+      ]
+    },
+
+    "StatsSource": {
+      "title": "집계 질의 — POST /api/v1/stats/query",
+      "description": "IR 집계(spec/ir/aggregation.schema.json)에서 `version`·`time_range`를 뺀 틀. `aggregation`은 IR 그대로다 — S7이 더하는 지표(`min`·`max`·`avg`)도 IR에 들어오면 여기서 바로 쓸 수 있다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "aggregation"],
+      "properties": {
+        "kind": { "const": "stats" },
+        "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
+        "aggregation": { "$ref": "https://clipsplatform.dev/spec/ir/v0/aggregation.schema.json#/$defs/Aggregation" },
+        "auto_interval": {
+          "description": "`time_series`에만. 참이면 화면이 기간 길이에 맞춰 `interval`을 바꾼다(README §4.3 사다리). 거짓이면 적힌 `interval` 그대로.",
+          "type": "boolean",
+          "default": false
+        },
+        "compare": {
+          "description": "`previous_period`면 같은 길이의 바로 앞 기간으로 한 번 더 질의해 변화량을 보인다(SC-R2). 비교 기간에 값이 없으면 \"비교 불가\"(0으로 나누지 않는다).",
+          "enum": ["none", "previous_period"],
+          "default": "none"
+        }
+      }
+    },
+
+    "SearchSource": {
+      "title": "검색 — POST /api/v1/logs/search",
+      "description": "IR 검색(spec/ir/query.schema.json)에서 `version`·`time_range`·`page`를 뺀 틀. 첫 페이지만 읽는다(최신 N건 목록, M-IPS6).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "limit"],
+      "properties": {
+        "kind": { "const": "search" },
+        "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
+        "sort": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/query.schema.json#/$defs/SortKey" }
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+        }
+      }
+    },
+
+    "DeviceStatusSource": {
+      "title": "장비 수신 상태 — GET /api/v1/devices/status",
+      "description": "IR이 아니다(D11 \"수신이 끊긴 장비\"). 결과 칸은 device-registry.yaml `DeviceReceiveStatus`의 속성이다. 화면의 장비 고르개·기간은 적용하지 않는다(그 API에 그런 인자가 없다).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "limit"],
+      "properties": {
+        "kind": { "const": "device_status" },
+        "state": {
+          "description": "device-registry.yaml `DeviceReceiveState`. 생략하면 전부.",
+          "enum": ["receiving", "stale", "never", "unknown"]
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 }
+      }
+    },
+
+    "Viz": {
+      "title": "그리는 법",
+      "description": "`kind`는 공통 부품 이름이다(J14). 목록 밖의 부품은 형식 버전을 올리지 않고 **추가만** 할 수 있다(README §8).",
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["stat", "line", "stacked_bar", "mirror_area", "gantt", "top_table", "matrix", "bar", "list"]
+        }
+      },
+      "oneOf": [
+        { "$ref": "#/$defs/StatViz" },
+        { "$ref": "#/$defs/LineViz" },
+        { "$ref": "#/$defs/StackedBarViz" },
+        { "$ref": "#/$defs/MirrorAreaViz" },
+        { "$ref": "#/$defs/GanttViz" },
+        { "$ref": "#/$defs/TopTableViz" },
+        { "$ref": "#/$defs/MatrixViz" },
+        { "$ref": "#/$defs/BarViz" },
+        { "$ref": "#/$defs/ListViz" }
+      ]
+    },
+
+    "Measures": {
+      "description": "첫 값이 기본이고 나머지는 화면의 전환 단추로 고른다(bps ↔ pps).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "common.schema.json#/$defs/Measure" }
+    },
+
+    "StatViz": {
+      "title": "숫자 타일",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": { "const": "stat" },
+        "value": { "$ref": "common.schema.json#/$defs/Measure" },
+        "tone": {
+          "description": "`warn_when_nonzero`: 0이 아니면 경고색(D3 고위험).",
+          "enum": ["neutral", "warn_when_nonzero"],
+          "default": "neutral"
+        }
+      }
+    },
+
+    "LineViz": {
+      "title": "선 시계열",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "measures"],
+      "properties": {
+        "kind": { "const": "line" },
+        "measures": { "$ref": "#/$defs/Measures" },
+        "series": {
+          "description": "계열을 가르는 칸(`time_series.group_by`의 필드). 없으면 계열 하나.",
+          "$ref": "common.schema.json#/$defs/Column"
+        }
+      }
+    },
+
+    "StackedBarViz": {
+      "title": "누적 막대 시계열",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "measures"],
+      "properties": {
+        "kind": { "const": "stacked_bar" },
+        "measures": { "$ref": "#/$defs/Measures" },
+        "series": { "$ref": "common.schema.json#/$defs/Column" }
+      }
+    },
+
+    "MirrorAreaViz": {
+      "title": "위·아래 거울 영역 시계열",
+      "description": "`split.column` 값이 `up`이면 위, `down`이면 아래로 그린다(M-DD5: 위 = inbound, 아래 = outbound). 색은 `series`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "measures", "split"],
+      "properties": {
+        "kind": { "const": "mirror_area" },
+        "measures": { "$ref": "#/$defs/Measures" },
+        "series": { "$ref": "common.schema.json#/$defs/Column" },
+        "split": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["column", "up", "down"],
+          "properties": {
+            "column": { "$ref": "common.schema.json#/$defs/Column" },
+            "up": { "type": "string", "minLength": 1, "maxLength": 64 },
+            "down": { "type": "string", "minLength": 1, "maxLength": 64 }
+          }
+        }
+      }
+    },
+
+    "GanttViz": {
+      "title": "간트형 가로 막대",
+      "description": "행 = `row`, 막대 하나 = `bar` 값 하나, 막대 길이 = `start`~`end`. `end` 칸이 `null`이거나 없으면 **진행 중**(오른쪽 끝을 열어 둔다, M-DD1).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "row", "bar", "start", "end"],
+      "properties": {
+        "kind": { "const": "gantt" },
+        "row": { "$ref": "common.schema.json#/$defs/Column" },
+        "bar": { "$ref": "common.schema.json#/$defs/Column" },
+        "start": { "$ref": "common.schema.json#/$defs/Column" },
+        "end": { "$ref": "common.schema.json#/$defs/Column" },
+        "label": { "$ref": "common.schema.json#/$defs/Column" },
+        "open_when": {
+          "title": "진행 중 판정",
+          "description": "행의 `column` 값이 `equals`와 같으면 `end`를 무시하고 진행 중으로 그린다. 예(M-DD1): `group_by(attack_id, zone)` + `distinct_count(attack_phase)`가 1이면 시작만 있고 끝이 없다. README §4.8.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["column", "equals"],
+          "properties": {
+            "column": { "$ref": "common.schema.json#/$defs/Column" },
+            "equals": { "type": ["string", "number"] }
+          }
+        }
+      }
+    },
+
+    "TopTableViz": {
+      "title": "순위 표",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "columns"],
+      "properties": {
+        "kind": { "const": "top_table" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "common.schema.json#/$defs/TableColumn" }
+        }
+      }
+    },
+
+    "MatrixViz": {
+      "title": "행렬(히트맵)",
+      "description": "`x` × `y` 칸의 색 = `value`(M-FW6 출발 존 × 도착 존).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "x", "y", "value"],
+      "properties": {
+        "kind": { "const": "matrix" },
+        "x": { "$ref": "common.schema.json#/$defs/Column" },
+        "y": { "$ref": "common.schema.json#/$defs/Column" },
+        "value": { "$ref": "common.schema.json#/$defs/Measure" }
+      }
+    },
+
+    "BarViz": {
+      "title": "막대(분포)",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "category", "value"],
+      "properties": {
+        "kind": { "const": "bar" },
+        "category": { "$ref": "common.schema.json#/$defs/Column" },
+        "value": { "$ref": "common.schema.json#/$defs/Measure" },
+        "series": { "$ref": "common.schema.json#/$defs/Column" },
+        "order": {
+          "description": "`dictionary`: 그 칸의 사전 순서(위험도 낮음→높음 고정, security-content.md §4.7). `value_desc`: 값 큰 순.",
+          "enum": ["value_desc", "dictionary"],
+          "default": "value_desc"
+        },
+        "orientation": { "enum": ["horizontal", "vertical"], "default": "horizontal" }
+      }
+    },
+
+    "ListViz": {
+      "title": "목록",
+      "description": "행을 그대로 나열한다(M-IPS6 최신 고위험 탐지, D11 끊긴 장비, D12 진행 중 공격 띠).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "columns"],
+      "properties": {
+        "kind": { "const": "list" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": { "$ref": "common.schema.json#/$defs/TableColumn" }
+        },
+        "highlight_new": {
+          "description": "새로고침 때 새로 나타난 행을 강조한다.",
+          "type": "boolean",
+          "default": false
+        },
+        "hide_when_empty": {
+          "description": "행이 없으면 위젯 자리를 비운다(D12 경고 띠는 공격이 있을 때만).",
+          "type": "boolean",
+          "default": false
+        },
+        "tone": { "enum": ["neutral", "alert"], "default": "neutral" }
+      }
+    },
+
+    "Drilldown": {
+      "title": "드릴다운",
+      "description": "행·막대·점을 누르면 `target`으로 간다. 누른 행의 `pass[].column` 값을 대상의 인자(화면) 또는 조건(검색)으로 들고 간다(SC-R5). 대상 규칙은 README §4.4.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["target"],
+      "properties": {
+        "target": { "$ref": "#/$defs/DrilldownTarget" },
+        "pass": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["column", "to"],
+            "properties": {
+              "column": { "$ref": "common.schema.json#/$defs/Column" },
+              "to": {
+                "description": "대상이 콘텐츠 화면이면 그 화면의 `params[].name`, 검색이면 필드 이름(`eq` 조건이 된다).",
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 128,
+                "pattern": "^[A-Za-z_][A-Za-z0-9_.-]*$"
+              }
+            }
+          }
+        },
+        "filter": {
+          "description": "대상이 `search`일 때만. 늘 함께 들고 갈 조건(D1 → `action in …`).",
+          "$ref": "common.schema.json#/$defs/ContentFilter"
+        },
+        "time": {
+          "description": "`board`: 지금 화면의 기간을 들고 간다. `clicked_bucket`: 누른 시계열 버킷 하나(`bucket_start` ~ + `interval`)로 좁힌다.",
+          "enum": ["board", "clicked_bucket"],
+          "default": "board"
+        }
+      }
+    },
+
+    "DrilldownTarget": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["board"],
+          "properties": { "board": { "$ref": "common.schema.json#/$defs/BoardId" } }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["screen"],
+          "properties": {
+            "screen": {
+              "description": "콘텐츠가 아닌 내장 화면. `search` = Search(`#/search?s=`), `log_detail` = 누른 로그 한 건(검색 원천에서만), `monitor.devices` = Monitor › Devices.",
+              "enum": ["search", "log_detail", "monitor.devices"]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

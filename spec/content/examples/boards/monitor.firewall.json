@@ -1,0 +1,18 @@
+{
+  "version": "v0",
+  "id": "monitor.firewall",
+  "title": "Firewall",
+  "menu": { "section": "monitor", "order": 20 },
+  "device_types": ["NGFW"],
+  "device_selector": true,
+  "time": { "default_range": "1h", "ranges": ["15m", "1h", "6h"], "max_range": "24h" },
+  "refresh_s": 10,
+  "layout": {
+    "columns": 12,
+    "items": [
+      { "widget": "fw.allow_deny_trend", "x": 0, "y": 0, "w": 12, "h": 4 },
+      { "widget": "fw.top_blocked_sources", "x": 0, "y": 4, "w": 6, "h": 4 },
+      { "widget": "fw.zone_flows", "x": 6, "y": 4, "w": 6, "h": 4 }
+    ]
+  }
+}

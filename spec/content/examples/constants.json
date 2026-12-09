@@ -1,0 +1,33 @@
+{
+  "$comment": "예제 상수. 실제 상수는 schema/content/constants.json(A13)이다. SC-D9: 고위험 = 위험도 사전 high·critical·fatal(4·5·6). 99 other는 넣지 않는다(>= 4로 쓰면 섞인다).",
+  "version": "v0",
+  "constants": {
+    "high_severity": {
+      "title": "고위험",
+      "description": "위험도 high(4)·critical(5)·fatal(6). schema/dictionaries/severity.json",
+      "filter": {
+        "op": "in",
+        "field": "severity",
+        "values": [
+          { "type": "int64", "value": 4 },
+          { "type": "int64", "value": 5 },
+          { "type": "int64", "value": 6 }
+        ]
+      }
+    },
+    "blocked_action": {
+      "title": "차단 조치",
+      "description": "막은 조치(D1): deny·reset·rate_limit·quarantine",
+      "filter": {
+        "op": "in",
+        "field": "action",
+        "values": [
+          { "type": "string", "value": "deny" },
+          { "type": "string", "value": "reset" },
+          { "type": "string", "value": "rate_limit" },
+          { "type": "string", "value": "quarantine" }
+        ]
+      }
+    }
+  }
+}

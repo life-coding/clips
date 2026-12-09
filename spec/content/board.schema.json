@@ -1,0 +1,159 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clipsplatform.dev/spec/content/v0/board.schema.json",
+  "title": "화면(보드) 정의 v0",
+  "description": "화면 하나 = 메뉴 자리 + 적용 장비 유형 + 공통 기간·장비 고르개·인자 + 위젯 배치(docs/spec/security-content.md §4.6·§4.7).\n파일 위치: schema/content/boards/<id>.json. 뜻·조립 규칙·생성기 검사는 spec/content/README.md.\n**Monitor › DDoS 화면이 있는 이유는 이 파일이 있기 때문이다** — 엔진·화면 코드에 장비 유형 분기가 없다(ADR-0009).",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["version", "id", "title", "time", "layout"],
+  "properties": {
+    "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+    "version": { "$ref": "common.schema.json#/$defs/Version" },
+    "id": { "$ref": "common.schema.json#/$defs/BoardId" },
+    "spec_ref": { "$ref": "common.schema.json#/$defs/SpecRef" },
+    "title": { "$ref": "common.schema.json#/$defs/Title" },
+    "description": { "type": "string", "minLength": 1, "maxLength": 256 },
+
+    "menu": {
+      "title": "메뉴 자리",
+      "description": "없으면 메뉴에 나오지 않고 드릴다운으로만 연다(SC-D7: Analysis 메뉴에는 대상 조사·DDoS 공격 이력 두 개만). 내장 화면과 섞는 순서는 README §4.6.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["section", "order"],
+      "properties": {
+        "section": { "enum": ["dashboard", "monitor", "analysis", "report"] },
+        "order": {
+          "description": "구역 안의 순서(작을수록 위). 같은 구역에서 겹치면 생성기가 거절한다.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000
+        },
+        "label": {
+          "description": "메뉴 글자. 없으면 `title`.",
+          "$ref": "common.schema.json#/$defs/Title"
+        }
+      }
+    },
+
+    "device_types": {
+      "title": "적용 장비 유형",
+      "description": "이 화면이 다루는 장비 유형 **이름**. 있으면 ① 모든 위젯 질의에 `device_type in (…)` 조건이 더해지고 ② 장비 고르개가 이 유형의 장비만 보이며 ③ 테넌트에 이 유형의 등록 장비가 하나도 없으면 메뉴에 흐리게 보이고 \"장비 등록\" 안내를 둔다(SC-D4). 없으면 장비 유형을 가리지 않는다(Dashboard).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/DeviceTypeName" }
+    },
+
+    "device_selector": {
+      "description": "참이면 화면 위에 장비 고르개(그 유형의 장비 전체 / 한 대, SC-R4)를 둔다. `device_types`가 있어야 한다.",
+      "type": "boolean",
+      "default": false
+    },
+
+    "time": {
+      "title": "화면 공통 기간",
+      "description": "모든 위젯이 같은 기간을 쓴다(SC-R10). 사용자가 바꾼 값은 주소에 남는다(README §4.4).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["default_range"],
+      "properties": {
+        "default_range": { "$ref": "common.schema.json#/$defs/RelativeRange" },
+        "ranges": {
+          "description": "기간 고르개의 빠른 선택지. 없으면 화면 기본 목록.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/RelativeRange" }
+        },
+        "max_range": {
+          "description": "고를 수 있는 가장 긴 기간(Monitor를 30일로 늘려 원본을 훑는 일을 막는다). 실행 계층의 기간 상한(SC-N4)과 별개다.",
+          "$ref": "common.schema.json#/$defs/RelativeRange"
+        }
+      }
+    },
+
+    "refresh_s": {
+      "description": "위젯의 기본 새로고침. 없으면 0(사용자가 누를 때만).",
+      "$ref": "common.schema.json#/$defs/RefreshSeconds"
+    },
+
+    "params": {
+      "title": "화면 인자",
+      "description": "드릴다운으로 들고 오는 값(A-T1의 IP 하나). 값이 있으면 그 화면의 모든 위젯 질의에 `fields` 중 하나라도 같다(`or` of `eq`) 조건이 더해진다.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": { "$ref": "#/$defs/Param" }
+    },
+
+    "filter": {
+      "description": "이 화면의 모든 위젯에 늘 더하는 조건.",
+      "$ref": "common.schema.json#/$defs/ContentFilter"
+    },
+
+    "layout": {
+      "title": "위젯 배치",
+      "description": "12칸 격자. 칸(x, w)은 열, 줄(y, h)은 행 단위다. 화면 폭이 좁으면 화면이 y·x 순서로 한 줄씩 쌓는다. 겹치면 생성기가 거절한다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["columns", "items"],
+      "properties": {
+        "columns": { "const": 12 },
+        "items": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "items": { "$ref": "#/$defs/LayoutItem" }
+        }
+      }
+    }
+  },
+
+  "$defs": {
+    "Param": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "fields"],
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/ParamName" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "type": {
+          "description": "값의 IR 리터럴 타입. `fields`의 타입과 맞아야 한다(생성기 검사).",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/LiteralType"
+        },
+        "fields": {
+          "description": "값을 비교할 필드들. 여럿이면 `or`(A-T1: `src_ip` 또는 `dst_ip`).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "uniqueItems": true,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+        },
+        "required": {
+          "description": "참이면 값 없이 이 화면을 열 수 없다(화면이 값을 묻는다).",
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+
+    "LayoutItem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["widget", "x", "y", "w", "h"],
+      "properties": {
+        "widget": { "$ref": "common.schema.json#/$defs/WidgetId" },
+        "x": { "type": "integer", "minimum": 0, "maximum": 11 },
+        "y": { "type": "integer", "minimum": 0, "maximum": 99 },
+        "w": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "h": { "type": "integer", "minimum": 1, "maximum": 12 },
+        "refresh_s": {
+          "description": "이 자리에서만 위젯의 새로고침을 바꾼다.",
+          "$ref": "common.schema.json#/$defs/RefreshSeconds"
+        }
+      }
+    }
+  }
+}

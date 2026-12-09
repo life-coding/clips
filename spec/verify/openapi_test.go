@@ -27,6 +27,8 @@ var openapiFiles = []string{
 	// S5: 장비 대장, 수신 설정 스냅샷·리비전·격리 보관 (docs/spec/ingest-config.md §4.8)
 	"device-registry.yaml",
 	"ingest-config.yaml",
+	// S6: 보안 콘텐츠 화면·위젯 정의 (docs/spec/security-content.md §4.6)
+	"content.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -93,6 +95,10 @@ var requiredPaths = map[string][]string{
 		"/api/v1/loadgen/runs/current",
 		"/api/v1/loadgen/runs/{runId}/report",
 		"/api/v1/loadgen/runs/{runId}/verify",
+	},
+	"content.yaml": {
+		"/api/v1/content/boards",
+		"/api/v1/content/boards/{boardId}",
 	},
 	"ops-metrics.yaml": {
 		"/internal/metrics",

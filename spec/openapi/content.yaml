@@ -1,0 +1,709 @@
+# 콘텐츠 API v0 (작업 S6)
+#
+# 화면(보드)과 위젯 정의를 내준다. 콘텐츠 팩 형식(원천 파일)은 spec/content/가 정하고,
+# 이 파일은 server가 그것을 **펼쳐서** 화면에 주는 모양만 정한다.
+# 명세: docs/spec/security-content.md §4.6·§4.7 (확정 v1), 결정 SC-D1·D4·D6·D7·D9.
+#
+# 구현: H14 (server). 쓰는 쪽: J14 (콘솔 Dashboard·Monitor·Analysis 화면).
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 데이터 플랫폼 — 보안 콘텐츠(화면·위젯 정의)
+  version: 0.0.0
+  summary: 메뉴에 놓일 화면 목록, 화면 하나의 배치와 펼친 위젯 정의
+  description: |
+    # 무엇을 하나
+
+    콘텐츠 팩(`schema/content/` — 위젯·화면·상수 파일)은 **장비별 지식을 코드가 아니라 파일로** 둔 것이다
+    (ADR-0009, SC-D1). server는 그 파일을 읽어 테넌트 사정(등록 장비, 실행 가능한 기능)을 더하고
+    **펼친** 정의를 내준다. 화면은 받은 정의로 그리기만 한다.
+
+    | 펼치기 | 원천(콘텐츠 파일) | 응답 |
+    |---|---|---|
+    | 이름 → 코드 | 장비 유형 `NGFW`, 모듈 키 | `device_type` 코드, `module_id` 코드 |
+    | 상수 | `{"const_ref": "high_severity"}` | IR 필터 노드 |
+    | 조건 합치기 | 화면 `device_types`·`filter` + 위젯 `scope`·`source.filter` | `source.request.filter` 하나(`and`) |
+    | 사용 가능 여부 | 화면 `device_types`, 위젯 `requires`·질의 모양 | `enabled`, `availability` |
+
+    # 위젯 데이터는 화면이 원래 API로 직접 부른다 (SC-D6)
+
+    **`/api/v1/content/widgets/{id}/data` 같은 실행 경로를 두지 않는다.** 화면은 위젯의
+    `source.kind`에 따라 이미 있는 API를 부른다.
+
+    | `source.kind` | 부르는 API |
+    |---|---|
+    | `stats` | `POST /api/v1/stats/query` (data-query.yaml) |
+    | `search` | `POST /api/v1/logs/search` (data-query.yaml) |
+    | `device_status` | `GET /api/v1/devices/status` (device-registry.yaml) |
+
+    이유는 spec/content/README.md §6에 있다. 요약: 사용자 결정 SC-D6, 실행 경로가 하나라서 권한·상한·측정값
+    (`meta.took_ms`·`from_rollup`)·엔진 비교가 그대로 따라온다, 위젯 실행 경로는 결국 `stats/query`를
+    감싸는 것이라 권한상 얻는 것이 없다. 묶음 실행이 필요하면(측정에서 느릴 때) 그때 추가한다.
+
+    # 화면이 질의를 완성하는 규칙
+
+    `source.request`는 IR에서 **화면만 아는 부분을 뺀** 틀이다. 화면은 아래를 더해 보낸다
+    (spec/content/README.md §4.2·§4.3이 원본이다).
+
+    1. `time_range` = 화면 공통 기간(`event_time`, 절대 시각으로 풀어서).
+    2. 조건 = `and(request.filter, 장비 고르개, 화면 인자)` — 없는 것은 빼고, 하나뿐이면 그 노드 그대로.
+       - 장비 고르개(`device_selector`)로 한 대를 골랐으면 `{"op":"eq","field":"device_id",...}`.
+       - 화면 인자 `p.<이름>`마다 `fields`가 하나면 `eq`, 여럿이면 `or` of `eq`.
+    3. `auto_interval`이 참인 `time_series`는 `interval`을 사다리(README §4.3)에서 다시 고른다.
+    4. `compare: previous_period`면 같은 요청을 `[from − 길이, from)`으로 한 번 더 보낸다.
+
+    `device_status` 원천에는 기간·장비 고르개·인자를 적용하지 않는다.
+
+    # 장비가 없는 화면 (SC-D4)
+
+    화면에 `device_types`가 있고 테넌트에 그 유형의 **삭제되지 않은 등록 장비**가 하나도 없으면
+    `enabled: false`, `disabled_reason: no_registered_device`다. 화면은 메뉴에 흐리게 보이고
+    "장비 등록"(System › Devices) 안내를 두며 위젯 질의를 보내지 않는다. 화면 하나 조회는 그래도 `200`이다.
+
+    # 사용 가능 여부 (위젯)
+
+    server는 위젯마다 지금 실행할 수 있는지 본다. 못 하면 `availability.state: unavailable`과 이유를 주고,
+    화면은 그 위젯을 "데이터 없음(이유)"으로 그리며 **질의하지 않는다**.
+
+    | 이유 `code` | 언제 |
+    |---|---|
+    | `capability_missing` | `requires`의 기능, 또는 질의가 쓰는 IR 연산(S7의 `min`·`max`·`avg` 등)을 지금 엔진이 못 한다 |
+    | `field_missing` | 질의·그리는 법이 쓰는 필드가 지금 스키마 레지스트리에 없다(콘텐츠와 server 배포가 어긋남) |
+
+    # 캐시
+
+    `ETag`는 콘텐츠 팩 버전(`pack_version`)과 그 테넌트의 등록 장비 유형 집합에서 나온다 — 장비를
+    처음 등록하면 `enabled`가 바뀌므로. 클라이언트는 해석하지 않고 `If-None-Match`로 돌려보낸다.
+
+    # 권한·테넌트
+
+    `x-permission`은 ADR-0003 형식의 **제안**이다(common.yaml §5). 콘텐츠 자체는 테넌트와 무관하지만
+    `enabled`는 호출자 테넌트의 장비 대장에서 계산한다. 위젯 질의의 테넌트·site 범위는 각 실행 API가 주입한다(SC-N6).
+
+servers:
+  - url: /
+    description: server
+
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+
+tags:
+  - name: content
+    description: 보안 콘텐츠(화면·위젯 정의)
+
+paths:
+
+  /api/v1/content/boards:
+    get:
+      tags: [content]
+      operationId: listContentBoards
+      summary: 화면 목록 (메뉴 만들기)
+      description: |
+        콘텐츠 팩의 화면 목록이다. 메뉴는 이 목록의 `menu`로 만든다(security-content.md §4.6 규칙 2).
+        `menu` 인자를 주면 그 구역의 메뉴 화면만, 없으면 메뉴에 없는(드릴다운 전용) 화면까지 전부 준다.
+
+        정렬: `menu.section`(dashboard → monitor → analysis → report) → `menu.order` → `id`. 메뉴 없는 화면은 맨 뒤, `id` 순.
+        화면 수는 콘텐츠가 정하는 작은 수(최대 64)라 **페이징하지 않는다.**
+
+        내장 화면(Monitor › Devices·System, Analysis › Statistics 등)은 이 목록에 없다. 화면이 콘텐츠 화면과
+        섞는 순서는 spec/content/README.md §4.6이다.
+      x-permission: 'content:board:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: menu
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/MenuSection'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 화면 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BoardListResponse'
+              examples:
+                monitor:
+                  summary: Monitor 구역 — DDoS 장비가 아직 없는 테넌트
+                  value:
+                    pack_version: 'sha256:5f1c0a…'
+                    items:
+                      - id: monitor.firewall
+                        title: Firewall
+                        description: null
+                        menu: { section: monitor, order: 20, label: Firewall }
+                        device_types: [{ code: 1, name: NGFW, display_name: 방화벽 }]
+                        enabled: true
+                        disabled_reason: null
+                      - id: monitor.ddos
+                        title: DDoS
+                        description: null
+                        menu: { section: monitor, order: 40, label: DDoS }
+                        device_types: [{ code: 4, name: DDOS, display_name: DDoS 방어 }]
+                        enabled: false
+                        disabled_reason: no_registered_device
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+  /api/v1/content/boards/{boardId}:
+    get:
+      tags: [content]
+      operationId: getContentBoard
+      summary: 화면 하나 — 배치와 펼친 위젯 정의
+      description: |
+        화면 하나를 그리는 데 필요한 전부다: 공통 기간·장비 고르개·인자, 12칸 격자 배치, 배치에 쓰인 위젯의
+        **펼친** 정의(상수 풀림, 이름 → 코드, 조건 합침, 사용 가능 여부). 같은 위젯을 두 자리에 놓아도
+        `widgets`에는 한 번만 든다.
+
+        모르는 `boardId`는 `404`다. `enabled: false`인 화면도 `200`으로 준다(장비 등록 안내를 그리려고).
+      x-permission: 'content:board:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: boardId
+          in: path
+          required: true
+          schema:
+            $ref: '#/components/schemas/ContentId'
+        - $ref: '#/components/parameters/IfNoneMatch'
+      responses:
+        '200':
+          description: 화면 하나
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Board'
+              examples:
+                firewall:
+                  summary: Monitor › Firewall (위젯 하나만 보인 예)
+                  value:
+                    pack_version: 'sha256:5f1c0a…'
+                    id: monitor.firewall
+                    spec_ref: null
+                    title: Firewall
+                    description: null
+                    menu: { section: monitor, order: 20, label: Firewall }
+                    device_types: [{ code: 1, name: NGFW, display_name: 방화벽 }]
+                    enabled: true
+                    disabled_reason: null
+                    device_selector: true
+                    time: { default_range: 1h, ranges: [15m, 1h, 6h], max_range: 24h }
+                    refresh_s: 10
+                    params: []
+                    layout:
+                      columns: 12
+                      items:
+                        - { widget: fw.allow_deny_trend, x: 0, y: 0, w: 12, h: 4, refresh_s: 10 }
+                    widgets:
+                      fw.allow_deny_trend:
+                        id: fw.allow_deny_trend
+                        spec_ref: M-FW1
+                        title: 허용 / 차단 추이
+                        question: 허용·차단이 평소와 같은가? 차단이 튀었나?
+                        basis: rollup
+                        availability: { state: available, reasons: [] }
+                        source:
+                          kind: stats
+                          request:
+                            version: v0
+                            filter:
+                              op: and
+                              nodes:
+                                - { op: in, field: device_type, values: [{ type: int64, value: 1 }] }
+                                - { op: eq, field: category, value: { type: string, value: traffic } }
+                            aggregation:
+                              kind: time_series
+                              interval: 1m
+                              metrics: [{ op: count }]
+                              group_by: [action]
+                              limit: 8
+                          auto_interval: false
+                          compare: none
+                        viz:
+                          kind: line
+                          measures:
+                            - { column: count, label: EPS, unit: eps, rate: { multiplier: 1 } }
+                            - { column: count, label: 건수, unit: count }
+                          series: action
+                        drilldown:
+                          target: { screen: search }
+                          pass: [{ column: action, to: action }]
+                          filter: null
+                          time: clicked_bucket
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+    bearerAuth:
+      $ref: 'common.yaml#/components/securitySchemes/bearerAuth'
+
+  schemas:
+
+    ContentId:
+      title: 화면·위젯 ID
+      description: spec/content/common.schema.json `BoardId`·`WidgetId`와 같은 규칙.
+      type: string
+      minLength: 3
+      maxLength: 128
+      pattern: '^[a-z][a-z0-9_]{0,31}(\.[a-z][a-z0-9_]{0,47}){1,3}$'
+
+    PackVersion:
+      title: 콘텐츠 팩 버전
+      description: 콘텐츠 팩 묶음(`schema/gen/json/content-pack.json`)의 다이제스트. 불투명 값이다 — 같으면 같은 콘텐츠.
+      type: string
+      minLength: 1
+      maxLength: 128
+
+    MenuSection:
+      type: string
+      enum: [dashboard, monitor, analysis, report]
+
+    Menu:
+      type: object
+      additionalProperties: false
+      required: [section, order, label]
+      properties:
+        section:
+          $ref: '#/components/schemas/MenuSection'
+        order:
+          type: integer
+          minimum: 0
+          maximum: 1000
+        label:
+          description: 콘텐츠의 `menu.label`, 없으면 `title`.
+          type: string
+          minLength: 1
+          maxLength: 64
+
+    DeviceTypeRef:
+      title: 장비 유형(코드로 푼 것)
+      type: object
+      additionalProperties: false
+      required: [code, name, display_name]
+      properties:
+        code:
+          type: integer
+          minimum: 1
+        name:
+          type: string
+          maxLength: 32
+        display_name:
+          type: string
+          maxLength: 32
+
+    DisabledReason:
+      description: '`no_registered_device`: 이 화면의 장비 유형으로 등록된(삭제되지 않은) 장비가 테넌트에 없다(SC-D4).'
+      type: ['string', 'null']
+      enum: [no_registered_device, null]
+
+    BoardSummary:
+      type: object
+      additionalProperties: false
+      required: [id, title, description, menu, device_types, enabled, disabled_reason]
+      properties:
+        id:
+          $ref: '#/components/schemas/ContentId'
+        title:
+          type: string
+          maxLength: 64
+        description:
+          type: ['string', 'null']
+          maxLength: 256
+        menu:
+          description: '`null`이면 메뉴에 없고 드릴다운으로만 연다(SC-D7).'
+          oneOf:
+            - $ref: '#/components/schemas/Menu'
+            - type: 'null'
+        device_types:
+          description: 빈 배열이면 장비 유형을 가리지 않는다(Dashboard).
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/DeviceTypeRef'
+        enabled:
+          type: boolean
+        disabled_reason:
+          $ref: '#/components/schemas/DisabledReason'
+
+    BoardListResponse:
+      type: object
+      additionalProperties: false
+      required: [pack_version, items]
+      properties:
+        pack_version:
+          $ref: '#/components/schemas/PackVersion'
+        items:
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/BoardSummary'
+
+    Board:
+      title: 화면 하나(펼친 것)
+      type: object
+      additionalProperties: false
+      required: [pack_version, id, spec_ref, title, description, menu, device_types, enabled, disabled_reason,
+                 device_selector, time, refresh_s, params, layout, widgets]
+      properties:
+        pack_version:
+          $ref: '#/components/schemas/PackVersion'
+        id:
+          $ref: '#/components/schemas/ContentId'
+        spec_ref:
+          type: ['string', 'null']
+          maxLength: 16
+        title:
+          type: string
+          maxLength: 64
+        description:
+          type: ['string', 'null']
+          maxLength: 256
+        menu:
+          oneOf:
+            - $ref: '#/components/schemas/Menu'
+            - type: 'null'
+        device_types:
+          type: array
+          maxItems: 16
+          items:
+            $ref: '#/components/schemas/DeviceTypeRef'
+        enabled:
+          type: boolean
+        disabled_reason:
+          $ref: '#/components/schemas/DisabledReason'
+        device_selector:
+          description: 참이면 장비 고르개를 둔다. 장비 목록은 `GET /api/v1/devices?device_type_code=`(device-registry.yaml)로 `device_types`마다 읽는다.
+          type: boolean
+        time:
+          type: object
+          additionalProperties: false
+          required: [default_range, ranges, max_range]
+          properties:
+            default_range:
+              $ref: '#/components/schemas/RelativeRange'
+            ranges:
+              description: 빈 배열이면 화면 기본 목록.
+              type: array
+              maxItems: 8
+              items:
+                $ref: '#/components/schemas/RelativeRange'
+            max_range:
+              oneOf:
+                - $ref: '#/components/schemas/RelativeRange'
+                - type: 'null'
+        refresh_s:
+          $ref: '#/components/schemas/RefreshSeconds'
+        params:
+          type: array
+          maxItems: 8
+          items:
+            $ref: '#/components/schemas/BoardParam'
+        layout:
+          type: object
+          additionalProperties: false
+          required: [columns, items]
+          properties:
+            columns:
+              const: 12
+            items:
+              type: array
+              minItems: 1
+              maxItems: 32
+              items:
+                $ref: '#/components/schemas/LayoutItem'
+        widgets:
+          description: 배치에 쓰인 위젯. 키 = 위젯 ID.
+          type: object
+          maxProperties: 32
+          additionalProperties:
+            $ref: '#/components/schemas/Widget'
+
+    RelativeRange:
+      description: spec/content/common.schema.json `RelativeRange`.
+      type: string
+      pattern: '^[1-9][0-9]{0,2}[mhd]$'
+
+    RefreshSeconds:
+      description: 0이면 사용자가 누를 때만, 그 밖에는 5~3600초.
+      type: integer
+      minimum: 0
+      maximum: 3600
+
+    BoardParam:
+      type: object
+      additionalProperties: false
+      required: [name, label, type, fields, required]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_]{0,31}$'
+        label:
+          type: string
+          maxLength: 64
+        type:
+          description: IR 리터럴 타입(spec/ir/common.schema.json `LiteralType`).
+          type: string
+          enum: [string, int64, double, bool, ip, country, timestamp]
+        fields:
+          type: array
+          minItems: 1
+          maxItems: 4
+          items:
+            $ref: 'common.yaml#/components/schemas/FieldName'
+        required:
+          type: boolean
+
+    LayoutItem:
+      type: object
+      additionalProperties: false
+      required: [widget, x, y, w, h, refresh_s]
+      properties:
+        widget:
+          $ref: '#/components/schemas/ContentId'
+        x: { type: integer, minimum: 0, maximum: 11 }
+        y: { type: integer, minimum: 0, maximum: 99 }
+        w: { type: integer, minimum: 1, maximum: 12 }
+        h: { type: integer, minimum: 1, maximum: 12 }
+        refresh_s:
+          description: 이 자리의 **실제** 새로고침(자리 값 → 위젯 값 → 화면 값 순으로 고른 것).
+          $ref: '#/components/schemas/RefreshSeconds'
+
+    Widget:
+      title: 위젯 하나(펼친 것)
+      type: object
+      additionalProperties: false
+      required: [id, spec_ref, title, question, basis, availability, source, viz, drilldown]
+      properties:
+        id:
+          $ref: '#/components/schemas/ContentId'
+        spec_ref:
+          type: ['string', 'null']
+          maxLength: 16
+        title:
+          type: string
+          maxLength: 64
+        question:
+          type: string
+          maxLength: 256
+        basis:
+          description: '`raw`면 화면이 "원본" 표시를 단다(SC-N1). 장비 상태 원천은 `null`.'
+          type: ['string', 'null']
+          enum: [rollup, raw, null]
+        availability:
+          $ref: '#/components/schemas/WidgetAvailability'
+        source:
+          $ref: '#/components/schemas/WidgetSource'
+        viz:
+          title: 그리는 법
+          description: |
+            콘텐츠의 `viz`를 **그대로** 준다. 모양은 `spec/content/widget.schema.json#/$defs/Viz`가 정한다
+            (두 곳에 적지 않는다 — data-query.yaml의 IR 자리와 같은 방식).
+          type: object
+          x-json-schema: ../content/widget.schema.json#/$defs/Viz
+        drilldown:
+          oneOf:
+            - $ref: '#/components/schemas/WidgetDrilldown'
+            - type: 'null'
+
+    WidgetAvailability:
+      type: object
+      additionalProperties: false
+      required: [state, reasons]
+      properties:
+        state:
+          type: string
+          enum: [available, unavailable]
+        reasons:
+          type: array
+          maxItems: 16
+          items:
+            type: object
+            additionalProperties: false
+            required: [code, detail]
+            properties:
+              code:
+                type: string
+                enum: [capability_missing, field_missing]
+              detail:
+                description: 사람이 읽는 설명(예 "IR 지표 max를 지금 엔진이 실행하지 못한다"). 화면은 ⓘ로 보인다.
+                type: string
+                maxLength: 256
+
+    WidgetSource:
+      title: 데이터 원천(펼친 것)
+      oneOf:
+        - $ref: '#/components/schemas/StatsWidgetSource'
+        - $ref: '#/components/schemas/SearchWidgetSource'
+        - $ref: '#/components/schemas/DeviceStatusWidgetSource'
+      discriminator:
+        propertyName: kind
+        mapping:
+          stats: '#/components/schemas/StatsWidgetSource'
+          search: '#/components/schemas/SearchWidgetSource'
+          device_status: '#/components/schemas/DeviceStatusWidgetSource'
+
+    StatsWidgetSource:
+      type: object
+      additionalProperties: false
+      required: [kind, request, auto_interval, compare]
+      properties:
+        kind:
+          type: string
+          const: stats
+        request:
+          title: 집계 IR 틀
+          description: |
+            `spec/ir/aggregation.schema.json`에서 `time_range`만 빠진 객체(`version`·`filter`·`aggregation`).
+            `filter`는 화면 `device_types`·`filter` + 위젯 `scope`·`source.filter`를 상수까지 풀어 `and`로 합친 노드 하나이고,
+            조건이 없으면 빠진다. 화면이 `time_range`와 동적 조건을 더해 `POST /api/v1/stats/query`의 `ir`로 보낸다.
+          type: object
+          x-json-schema: ../ir/aggregation.schema.json
+        auto_interval:
+          type: boolean
+        compare:
+          type: string
+          enum: [none, previous_period]
+
+    SearchWidgetSource:
+      type: object
+      additionalProperties: false
+      required: [kind, request]
+      properties:
+        kind:
+          type: string
+          const: search
+        request:
+          title: 검색 IR 틀
+          description: |
+            `spec/ir/query.schema.json`에서 `time_range`·`page`가 빠진 객체(`version`·`filter`·`sort`·`limit`·`fields`).
+            `filter`를 만드는 규칙은 `StatsWidgetSource.request`와 같다. `POST /api/v1/logs/search`의 `ir`로 보낸다.
+          type: object
+          x-json-schema: ../ir/query.schema.json
+
+    DeviceStatusWidgetSource:
+      type: object
+      additionalProperties: false
+      required: [kind, query]
+      properties:
+        kind:
+          type: string
+          const: device_status
+        query:
+          description: '`GET /api/v1/devices/status`의 질의 인자.'
+          type: object
+          additionalProperties: false
+          required: [limit]
+          properties:
+            state:
+              type: string
+              enum: [receiving, stale, never, unknown]
+            limit:
+              type: integer
+              minimum: 1
+              maximum: 100
+
+    WidgetDrilldown:
+      type: object
+      additionalProperties: false
+      required: [target, pass, filter, time]
+      properties:
+        target:
+          oneOf:
+            - type: object
+              additionalProperties: false
+              required: [board]
+              properties:
+                board:
+                  $ref: '#/components/schemas/ContentId'
+            - type: object
+              additionalProperties: false
+              required: [screen]
+              properties:
+                screen:
+                  type: string
+                  enum: [search, log_detail, monitor.devices]
+        pass:
+          type: array
+          maxItems: 4
+          items:
+            type: object
+            additionalProperties: false
+            required: [column, to]
+            properties:
+              column:
+                type: string
+                maxLength: 128
+              to:
+                type: string
+                maxLength: 128
+        filter:
+          title: 함께 들고 갈 조건(펼친 것)
+          description: 대상이 `search`일 때 상수까지 풀어 `and`로 합친 IR 필터 노드. 없으면 `null`.
+          oneOf:
+            - type: object
+              x-json-schema: ../ir/filter.schema.json
+            - type: 'null'
+        time:
+          type: string
+          enum: [board, clicked_bucket]
+
+  parameters:
+    IfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2).
+      schema:
+        type: string
+        maxLength: 256
+
+  headers:
+    ETag:
+      description: |
+        콘텐츠 팩 버전 + 테넌트의 등록 장비 유형 집합에서 나온 불투명 값 (RFC 9110 §8.8.3).
+      required: false
+      schema:
+        type: string
+        maxLength: 256
+
+  responses:
+    NotModified:
+      description: '`If-None-Match`가 현재 `ETag`와 같다. 본문이 없다'
+      headers:
+        X-Request-Id:
+          $ref: 'common.yaml#/components/headers/XRequestId'
+        ETag:
+          $ref: '#/components/headers/ETag'
