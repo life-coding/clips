@@ -204,6 +204,54 @@ func TestContentRejects(t *testing.T) {
 			w["scope"] = map[string]any{"device_type": 1}
 		}},
 	}
+	// row_filter(README §4.9)는 표·목록 위젯에만 있다. 거절 사례는 순위 표 예제를 고친다.
+	table := func() map[string]any {
+		return loadJSON(t, filepath.Join(contentDir(), "examples", "widgets", "fw.top_blocked_sources.json")).(map[string]any)
+	}
+	viz := func(w map[string]any) map[string]any { return w["viz"].(map[string]any) }
+	tableCases := []struct {
+		name   string
+		mutate func(w map[string]any)
+	}{
+		{"row_filter에 equals와 in을 함께 쓸 수 없다", func(w map[string]any) {
+			viz(w)["row_filter"] = map[string]any{"column": "src_country", "equals": "KR", "in": []any{"US"}}
+		}},
+		{"row_filter에 equals도 in도 없다", func(w map[string]any) {
+			viz(w)["row_filter"] = map[string]any{"column": "src_country"}
+		}},
+		{"row_filter in이 비었다", func(w map[string]any) {
+			viz(w)["row_filter"] = map[string]any{"column": "src_country", "in": []any{}}
+		}},
+		{"row_filter 값은 문자열·수만", func(w map[string]any) {
+			viz(w)["row_filter"] = map[string]any{"column": "src_country", "equals": map[string]any{"type": "string"}}
+		}},
+		{"row_filter는 막대 그리는 법에 없다", func(w map[string]any) {
+			w["viz"] = map[string]any{"kind": "bar", "category": "src_ip", "value": map[string]any{"column": "count"},
+				"row_filter": map[string]any{"column": "src_ip", "equals": "10.0.0.1"}}
+		}},
+	}
+	for _, tc := range tableCases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := table()
+			tc.mutate(w)
+			if err := widget.Validate(w); err == nil {
+				t.Errorf("통과했다. 거절해야 한다")
+			}
+		})
+	}
+	t.Run("row_filter 바른 모양은 통과한다", func(t *testing.T) {
+		for _, rf := range []map[string]any{
+			{"column": "src_country", "equals": "KR"},
+			{"column": "count", "in": []any{1, 2}},
+		} {
+			w := table()
+			viz(w)["row_filter"] = rf
+			if err := widget.Validate(w); err != nil {
+				t.Errorf("%v: 거절됐다: %v", rf, err)
+			}
+		}
+	})
+
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			w := base()

@@ -522,7 +522,7 @@ public final class ContentPack {
                 throw new IllegalStateException(where + ": compare는 stat에만 쓴다(V10)");
             }
             for (String path : List.of("value/column", "series", "row", "bar", "start", "end", "label", "x", "y",
-                    "category", "split/column", "open_when/column")) {
+                    "category", "split/column", "open_when/column", "row_filter/column")) {
                 JsonNode c = viz.at("/" + path);
                 if (c.isTextual()) {
                     column(c.asText(), columns, where + " / " + path);
