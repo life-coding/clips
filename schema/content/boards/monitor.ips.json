@@ -1,0 +1,53 @@
+{
+  "$comment": "IPS 화면은 방화벽의 IPS 기능 로그도 다룬다(security-content.md §4.1 IPS 머리말). 그래서 장비 유형이 둘이다.",
+  "version": "v0",
+  "id": "monitor.ips",
+  "title": "IPS",
+  "description": "공격 탐지 추이, 상위 공격명, 고위험 탐지 흐름(M-IPS1·IPS3·IPS6).",
+  "menu": {
+    "section": "monitor",
+    "order": 30
+  },
+  "device_types": [
+    "IPS",
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 10,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ips.detect_trend",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ips.top_signatures",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "ips.high_severity_feed",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 5
+      }
+    ]
+  }
+}

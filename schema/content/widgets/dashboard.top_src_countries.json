@@ -1,0 +1,43 @@
+{
+  "version": "v0",
+  "$comment": "1차는 표만 둔다(지도는 G10, 3차). 대상 조사 화면의 인자는 IP 하나라 국가는 검색으로 간다.",
+  "id": "dashboard.top_src_countries",
+  "spec_ref": "D8",
+  "title": "상위 출발지 국가",
+  "question": "어디서 많이 오나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "top_n",
+      "field": "src_country",
+      "limit": 10
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_country",
+        "to": "src_country"
+      }
+    ]
+  }
+}

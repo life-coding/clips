@@ -1,0 +1,74 @@
+{
+  "version": "v0",
+  "id": "dashboard.overview",
+  "title": "Overview",
+  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다(SC-R1). 1차 위젯 D1~D5·D7·D8.",
+  "menu": {
+    "section": "dashboard",
+    "order": 10
+  },
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "refresh_s": 60,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "dashboard.blocked_count",
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.threat_count",
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.high_severity_count",
+        "x": 6,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.ddos_attack_count",
+        "x": 9,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "dashboard.event_trend",
+        "x": 0,
+        "y": 2,
+        "w": 8,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_src_countries",
+        "x": 8,
+        "y": 2,
+        "w": 4,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_attacks",
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

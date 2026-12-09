@@ -1,0 +1,48 @@
+{
+  "version": "v0",
+  "id": "ddos.attacks_by_zone",
+  "spec_ref": "A-DD3",
+  "title": "존별 공격 수",
+  "question": "어느 존이 가장 많이 공격받았나?",
+  "scope": {
+    "category": "ddos"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "attack_id",
+          "alias": "attacks"
+        }
+      ],
+      "limit": 50
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "bar",
+    "category": "zone",
+    "value": {
+      "column": "attacks",
+      "label": "공격",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "zone",
+        "to": "zone"
+      }
+    ]
+  }
+}

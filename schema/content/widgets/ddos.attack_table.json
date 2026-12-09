@@ -1,0 +1,78 @@
+{
+  "version": "v0",
+  "$comment": "M-DD2. '진행 중'(시작만 있고 끝이 없는 공격)만 남기는 집계 뒤 조건이 IR v0에 없다(CT-Q1). lead 잠정: 화면이 행을 거른다 — phases = 1이 진행 중 후보다. 그 거르기를 적을 칸이 형식에 아직 없어(A13.md 남은 문제) 지금은 phases 오름차순(진행 중 먼저)으로 모두 보인다. limit 1000은 CT-Q1 추천 (b)의 임시값. F11 공격 단위 행 테이블 뒤 attack_state 조건으로 바꾼다.",
+  "id": "ddos.attack_table",
+  "spec_ref": "M-DD2",
+  "title": "공격 목록(진행 중 먼저)",
+  "question": "지금 어느 존에 어떤 공격이 걸려 있나?",
+  "scope": {
+    "category": "ddos"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone",
+        "attack_id"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "attack_phase",
+          "alias": "phases"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "phases",
+          "order": "asc"
+        },
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 1000
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attack_id",
+        "label": "공격 ID"
+      },
+      {
+        "column": "phases",
+        "label": "단계 수(1 = 진행 중)",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "로그",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack_id"
+      }
+    ]
+  }
+}

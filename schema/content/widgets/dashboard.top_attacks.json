@@ -1,0 +1,57 @@
+{
+  "version": "v0",
+  "id": "dashboard.top_attacks",
+  "spec_ref": "D7",
+  "title": "상위 공격",
+  "question": "무엇이 가장 많이 왔나?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "threat_category"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "threat_category",
+        "label": "분류"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  }
+}

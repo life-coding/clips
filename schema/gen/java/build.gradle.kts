@@ -25,6 +25,7 @@ tasks.named<ProcessResources>("processResources") {
                 "dictionaries/device-type.json",
                 "gen/json/dictionaries.json",
                 "gen/json/search-presets.json",
+                "gen/json/content-pack.json",
             )
         }
     }

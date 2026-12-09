@@ -1,6 +1,7 @@
 package dev.clipsplatform.schema;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
@@ -24,7 +25,8 @@ import java.util.stream.Stream;
  * 쓰는 필드가 그 범위에서 쓸 수 있는 이름이다, 그리는 법·드릴다운이 가리키는 결과 칸이 있다,
  * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다 등.
  *
- * <p>생성물은 만들지 않는다. 묶음 생성물({@code gen/json/content-pack.json})은 A13이 더한다(README §7).
+ * <p>검사를 통과한 원천은 묶음 생성물 {@code gen/json/content-pack.json} 하나로 낸다(작업 A13, README §7) — server는
+ * 원천 디렉터리를 읽지 않고 이 생성물을 클래스패스 리소스로 읽는다.
  * 검사가 실패하면 {@link IllegalStateException}을 던져 생성·빌드를 멈춘다 — 매핑·프리셋과 같은 방식이다.
  */
 public final class ContentPack {
@@ -54,22 +56,80 @@ public final class ContentPack {
 
     private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area");
 
-    private final int widgets;
-    private final int boards;
+    /** 상수 파일 트리. 없으면 null. */
+    private final JsonNode constants;
+    /** id 순(TreeMap)으로 정렬된 위젯·화면 트리. 생성물의 키 순서가 실행마다 같도록 정렬해 둔다. */
+    private final Map<String, JsonNode> widgets;
+    private final Map<String, JsonNode> boards;
 
-    private ContentPack(int widgets, int boards) {
+    private ContentPack(JsonNode constants, Map<String, JsonNode> widgets, Map<String, JsonNode> boards) {
+        this.constants = constants;
         this.widgets = widgets;
         this.boards = boards;
     }
 
     /** 검사한 위젯 수. */
     public int widgetCount() {
-        return widgets;
+        return widgets.size();
     }
 
     /** 검사한 화면 수. */
     public int boardCount() {
-        return boards;
+        return boards.size();
+    }
+
+    /**
+     * 묶음 생성물(README §7). 원천을 그대로 담는다 — 이름 → 코드 풀이는 넣지 않는다(사용자 정의 장비 유형이 실행 중에
+     * 생기므로 server가 요청 때 푼다).
+     *
+     * <p>{@code pack_version}은 {@link #packVersion()}이다.
+     *
+     * @param schemaVersion 레지스트리 버전({@code registry.json})
+     */
+    public ObjectNode toJson(int schemaVersion) {
+        ObjectNode out = Content.newObject();
+        out.put("$comment", "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. "
+                + "원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 "
+                + "그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. "
+                + "pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.");
+        out.put("schema_version", schemaVersion);
+        out.put("pack_version", packVersion());
+        out.set("constants", constantsMap().deepCopy());
+        out.set("widgets", asObject(widgets).deepCopy());
+        out.set("boards", asObject(boards).deepCopy());
+        return out;
+    }
+
+    /**
+     * 원천 전체의 다이제스트 {@code sha256:<16진수>}(README §7, content.yaml {@code pack_version}·{@code ETag}의 원천).
+     *
+     * <p>대상은 {@code {"boards": {id: 원천}, "constants": constants.json 전체, "widgets": {id: 원천}}} 객체다.
+     * {@code $comment}도 넣는다 — 설명만 바뀌어도 판이 바뀌지만, 무엇을 뺄지 규칙을 두는 것보다 단순하고 틀릴 일이 없다.
+     */
+    public String packVersion() {
+        ObjectNode all = Content.newObject();
+        all.set("boards", asObject(boards));
+        all.set("constants", constants == null ? Content.newObject() : constants);
+        all.set("widgets", asObject(widgets));
+        return "sha256:" + CanonicalJson.sha256(CanonicalJson.write(all));
+    }
+
+    /** 생성물의 {@code constants} 칸: 상수 이름 → 정의(이름 순). 상수 파일이 없으면 빈 객체. */
+    private ObjectNode constantsMap() {
+        ObjectNode out = Content.newObject();
+        if (constants == null) {
+            return out;
+        }
+        Map<String, JsonNode> sorted = new TreeMap<>();
+        constants.path("constants").properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        sorted.forEach(out::set);
+        return out;
+    }
+
+    private static ObjectNode asObject(Map<String, JsonNode> byId) {
+        ObjectNode out = Content.newObject();
+        byId.forEach(out::set);
+        return out;
     }
 
     /**
@@ -116,7 +176,7 @@ public final class ContentPack {
         widgetById.forEach((id, widget) -> checker.checkWidget(id, widget, boardById));
         Map<String, String> menuSlots = new HashMap<>();
         boardById.forEach((id, board) -> checker.checkBoard(id, board, widgetById, menuSlots));
-        return new ContentPack(widgetById.size(), boardById.size());
+        return new ContentPack(constants, widgetById, boardById);
     }
 
     /** 검사 상태. 레지스트리에서 만든 이름 집합을 한 번만 만든다. */

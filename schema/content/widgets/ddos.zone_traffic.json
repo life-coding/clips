@@ -1,0 +1,59 @@
+{
+  "version": "v0",
+  "$comment": "자리표시(M-DD6). M-DD5와 같은 이유로 requires store.category.metrics. 최종 모양은 group_by(zone, direction) 존별 거울 차트 — metrics 카테고리에 zone·direction이 생기면(A11) 바꾼다. 지금은 있는 필드 interface_name(bridgePort nif_name 자리)으로 적었다.",
+  "id": "ddos.zone_traffic",
+  "spec_ref": "M-DD6",
+  "title": "존별 트래픽",
+  "question": "어느 존으로 얼마나 들어오고 나가나?",
+  "scope": {
+    "category": "metrics"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        }
+      ],
+      "group_by": [
+        "interface_name"
+      ],
+      "limit": 16
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      }
+    ],
+    "series": "interface_name"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "interface_name",
+        "to": "interface_name"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

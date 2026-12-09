@@ -1,0 +1,63 @@
+{
+  "version": "v0",
+  "$comment": "롤업에 IP 차원이 없어 원본을 훑는다(G8). Monitor에 원본 위젯은 basis raw 표시로 허용한다(SC-N1, A13 lead 잠정).",
+  "id": "fw.top_blocked_sources",
+  "spec_ref": "M-FW3",
+  "title": "상위 차단 출발지",
+  "question": "누가 가장 많이 막히나?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

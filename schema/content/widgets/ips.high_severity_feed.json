@@ -1,0 +1,71 @@
+{
+  "version": "v0",
+  "id": "ips.high_severity_feed",
+  "spec_ref": "M-IPS6",
+  "title": "고위험 탐지 흐름",
+  "question": "지금 들어오는 위험한 탐지는 무엇인가?",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "search",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 20,
+    "fields": [
+      "event_time",
+      "device_id",
+      "src_ip",
+      "dst_ip",
+      "signature",
+      "severity",
+      "action"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "event_time",
+        "label": "시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "dst_ip",
+        "label": "목적지"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      }
+    ],
+    "highlight_new": true
+  },
+  "drilldown": {
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

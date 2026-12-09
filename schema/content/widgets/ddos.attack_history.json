@@ -1,0 +1,68 @@
+{
+  "version": "v0",
+  "$comment": "A-DD3 공격 목록. 시작·끝·지속·최고치는 IR min·max(S7 → H14)가 들어오면 started_at·last_seen 지표를 더한다. 그전엔 공격마다 단계 수·로그 수만 보인다.",
+  "id": "ddos.attack_history",
+  "spec_ref": "A-DD3",
+  "title": "공격 목록",
+  "question": "이 기간에 어느 존에 어떤 공격이 있었나?",
+  "scope": {
+    "category": "ddos"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone",
+        "attack_id"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "attack_phase",
+          "alias": "phases"
+        }
+      ],
+      "limit": 1000
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attack_id",
+        "label": "공격 ID"
+      },
+      {
+        "column": "phases",
+        "label": "단계 수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "로그",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack_id"
+      }
+    ]
+  }
+}

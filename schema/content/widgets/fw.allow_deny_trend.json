@@ -1,0 +1,59 @@
+{
+  "version": "v0",
+  "id": "fw.allow_deny_trend",
+  "spec_ref": "M-FW1",
+  "title": "허용 / 차단 추이",
+  "question": "허용·차단이 평소와 같은가? 차단이 튀었나?",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "action"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "EPS",
+        "unit": "eps",
+        "rate": {
+          "multiplier": 1
+        }
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "action"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

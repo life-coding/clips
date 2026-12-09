@@ -32,6 +32,8 @@
 | `presets/search-presets.json` | 검색 프리셋 — 범위별 기본 컬럼·자주 쓰는 필드·히스토그램 분할 (A3, §10) | 예 |
 | `gen/json/dictionaries.json` | 표시용 사전을 spec `Dictionary` 모양으로 편 것 | **아니다 — 생성물** |
 | `gen/json/search-presets.json` | 검색 프리셋의 범위 키를 코드값으로 바꾼 것 | **아니다 — 생성물** |
+| `content/` | 보안 콘텐츠 팩 — 상수·위젯·화면 (A13, [spec/content](../spec/content/README.md), [content/README.md](content/README.md)) | 예 |
+| `gen/json/content-pack.json` | 콘텐츠 팩 묶음(원천 그대로 + `pack_version`) — 콘텐츠 API(H14)가 읽는다 | **아니다 — 생성물** |
 | `golden/<모듈>/` | 골든 테스트 입력·기대값 (7개 모듈) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
@@ -353,7 +355,7 @@ import dev.clipsplatform.data.schema.CommonModel;
 
 #### 클래스패스 리소스 (`field-index.json` 등)
 
-`:schema:model` jar에는 콘텐츠 JSON 5개가 **클래스패스 리소스**로 들어 있다. 경로 상수는
+`:schema:model` jar에는 콘텐츠 JSON 6개가 **클래스패스 리소스**로 들어 있다. 경로 상수는
 `SchemaResources` 한 곳에 있다(생성물. 목록의 출처는 생성기의 `JavaEmitter.CLASSPATH_RESOURCES`).
 
 | 상수 | 클래스패스 경로 | 원본 |
@@ -363,6 +365,7 @@ import dev.clipsplatform.data.schema.CommonModel;
 | `SchemaResources.DEVICE_TYPE` | `schema/dictionaries/device-type.json` | `schema/dictionaries/device-type.json` |
 | `SchemaResources.DISPLAY_DICTIONARIES` | `schema/gen/json/dictionaries.json` | 같은 경로 (생성물, A3) |
 | `SchemaResources.SEARCH_PRESETS` | `schema/gen/json/search-presets.json` | 같은 경로 (생성물, A3) |
+| `SchemaResources.CONTENT_PACK` | `schema/gen/json/content-pack.json` | 같은 경로 (생성물, A13) |
 
 ```java
 try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {

@@ -18,6 +18,7 @@ public final class Generator {
     static final String DISPLAY_DICTIONARIES = "gen/json/dictionaries.json";
     static final String SEARCH_PRESETS = "gen/json/search-presets.json";
     static final String PRESETS_SOURCE = "presets/search-presets.json";
+    static final String CONTENT_PACK = "gen/json/content-pack.json";
 
     private final Registry registry;
 
@@ -53,11 +54,12 @@ public final class Generator {
         files.put(schemaDir.resolve(SEARCH_PRESETS), Content.toJsonText(
                 SearchPresets.build(Content.read(presetsFile), presetsFile.toString(), registry, fieldIndex).toJson()));
 
-        // 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5). 생성물은 아직 없다 — 묶음 생성물은 A13이 더한다.
-        // 디렉터리가 없으면(콘텐츠 전) 건너뛴다. 어기면 여기서 생성·빌드가 멈춘다.
+        // 콘텐츠 팩 뜻 검사 (작업 S6, spec/content/README.md §5)와 묶음 생성물 (작업 A13, §7). server(H14)는 원천
+        // 디렉터리가 아니라 이 생성물을 클래스패스 리소스로 읽는다. 디렉터리가 없으면 건너뛴다. 어기면 생성·빌드가 멈춘다.
         Path contentDir = schemaDir.resolve(ContentPack.DIR);
         if (Files.isDirectory(contentDir)) {
-            ContentPack.load(contentDir, registry, fieldIndex);
+            ContentPack pack = ContentPack.load(contentDir, registry, fieldIndex);
+            files.put(schemaDir.resolve(CONTENT_PACK), Content.toJsonText(pack.toJson(registry.schemaVersion())));
         }
 
         Path goDir = schemaDir.resolve("gen/go");

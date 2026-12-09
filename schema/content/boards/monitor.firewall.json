@@ -1,0 +1,51 @@
+{
+  "version": "v0",
+  "id": "monitor.firewall",
+  "title": "Firewall",
+  "description": "방화벽 허용·차단, 차단 출발지, 존 간 흐름(M-FW1·FW3·FW6).",
+  "menu": {
+    "section": "monitor",
+    "order": 20
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "1h",
+    "ranges": [
+      "15m",
+      "1h",
+      "6h",
+      "24h"
+    ],
+    "max_range": "24h"
+  },
+  "refresh_s": 10,
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "fw.allow_deny_trend",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "fw.top_blocked_sources",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "fw.zone_flows",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 5
+      }
+    ]
+  }
+}

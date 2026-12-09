@@ -1,0 +1,52 @@
+{
+  "version": "v0",
+  "id": "dashboard.event_trend",
+  "spec_ref": "D5",
+  "title": "이벤트 추이",
+  "question": "언제 늘었나? 어느 카테고리·조치가 늘었나?",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "category",
+        "action"
+      ],
+      "limit": 20
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "unit": "count"
+      }
+    ],
+    "series": "category"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "category",
+        "to": "category"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

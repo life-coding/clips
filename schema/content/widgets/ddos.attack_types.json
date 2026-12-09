@@ -1,0 +1,53 @@
+{
+  "version": "v0",
+  "$comment": "DDoS 장비의 탐지 로그(threat)를 공격명·프로토콜로 나눈다. 장비 유형 조건은 콘텐츠의 범위일 뿐 엔진 분기가 아니다(ADR-0009).",
+  "id": "ddos.attack_types",
+  "spec_ref": "M-DD3",
+  "title": "공격 유형 분포",
+  "question": "어떤 유형의 공격인가? 어느 프로토콜인가?",
+  "scope": {
+    "category": "threat",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "proto"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "bar",
+    "category": "signature",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "series": "proto"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      },
+      {
+        "column": "proto",
+        "to": "proto"
+      }
+    ]
+  }
+}

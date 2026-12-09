@@ -1,0 +1,38 @@
+{
+  "version": "v0",
+  "id": "dashboard.high_severity_count",
+  "spec_ref": "D3",
+  "title": "고위험 탐지",
+  "question": "지금 바로 봐야 할 고위험 탐지가 있나?",
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "high_severity"
+      }
+    ]
+  }
+}
