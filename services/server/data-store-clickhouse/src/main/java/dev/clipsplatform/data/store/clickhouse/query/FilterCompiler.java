@@ -8,6 +8,8 @@ import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
 import dev.clipsplatform.data.store.clickhouse.query.FieldLocator.Location;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -157,7 +159,7 @@ final class FilterCompiler {
      * 간다(SQL에 이어 붙이지 않는다 — {@link #quote}가 따옴표·역슬래시를 이스케이프한다).
      *
      * <p>매개변수 하나의 값에도 상한이 있다(ClickHouse {@code http_max_field_value_size}, 기본 128 KiB) — IR 상한 4,096개의 IPv6면
-     * 넘는다. 그래서 배열을 {@link #ARRAY_PARAM_CHARS}씩 잘라 매개변수 몇 개로 나누고 OR로 잇는다(칸 수는 값 수가 아니라 크기에
+     * 넘는다. 그래서 배열을 {@link #ARRAY_PARAM_ENCODED}씩 잘라 매개변수 몇 개로 나누고 OR로 잇는다(칸 수는 값 수가 아니라 크기에
      * 비례 — 수 개).
      *
      * @return 묶을 수 없는 조합(불리언·시각, 타입이 맞지 않는 칸, 타입이 섞인 목록)이면 빈 값 — 호출자가 값마다의 같음으로 푼다
@@ -215,22 +217,28 @@ final class FilterCompiler {
         boolean list = type == FieldValueType.STRING_LIST || type == FieldValueType.INT64_LIST;
         List<String> terms = new ArrayList<>();
         StringBuilder chunk = new StringBuilder();
+        int encoded = 0;
         for (String item : items) {
-            if (chunk.length() > 0 && chunk.length() + item.length() + 2 > ARRAY_PARAM_CHARS) {
+            // 상한은 URL 인코딩한 길이에 걸린다(따옴표·콜론·한글이 3~9배로 는다) — 인코딩한 길이로 센다. 구분자 ","·"]"는 %2C·%5D.
+            int cost = URLEncoder.encode(item, StandardCharsets.UTF_8).length() + 3;
+            if (chunk.length() > 0 && encoded + cost + 3 > ARRAY_PARAM_ENCODED) {
                 terms.add(member(list, left, params.add(arrayType, chunk.append(']').toString())));
                 chunk.setLength(0);
+                encoded = 0;
             }
             chunk.append(chunk.length() == 0 ? '[' : ',').append(item);
+            encoded += cost;
         }
         terms.add(member(list, left, params.add(arrayType, chunk.append(']').toString())));
         return Optional.of(terms.size() == 1 ? terms.get(0) : "(" + String.join(" OR ", terms) + ")");
     }
 
     /**
-     * 배열 매개변수 하나의 글자 수 상한. ClickHouse HTTP가 칸 값 하나를 128 KiB로 막는데(URL 인코딩을 푼 뒤 기준), 여유를 두어 절반.
-     * 값 하나가 이보다 길면 그 값만으로 한 칸이 된다 — 그래도 넘으면 저장소가 거절하고 {@code ClickHouseEngine}이 4xx로 돌려준다.
+     * 배열 매개변수 하나의 URL 인코딩한 길이 상한. ClickHouse HTTP가 칸 값 하나를 128 KiB로 막는데 인코딩한 길이로 잰다(실측:
+     * 푼 길이 108 KB·인코딩 160 KB인 IPv6 3,000개가 "Field value too long"), 여유를 두어 절반. 값 하나가 이보다 길면 그 값만으로 한
+     * 칸이 된다 — 그래도 넘으면 저장소가 거절하고 {@code ClickHouseEngine}이 4xx로 돌려준다.
      */
-    static final int ARRAY_PARAM_CHARS = 64 * 1024;
+    static final int ARRAY_PARAM_ENCODED = 64 * 1024;
 
     /** 목록 칸은 원소 중 하나라도 목록에 있으면 참(3.14) — hasAny. 스칼라는 IN. */
     private static String member(boolean list, String left, String param) {

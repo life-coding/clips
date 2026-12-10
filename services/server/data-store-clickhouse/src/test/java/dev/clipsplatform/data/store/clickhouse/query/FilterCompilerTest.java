@@ -7,6 +7,8 @@ import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrReader;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import org.junit.jupiter.api.Test;
 
@@ -177,7 +179,8 @@ class FilterCompilerTest {
         assertTrue(c.params().size() >= 3, c.params().keySet().toString());
         int elements = 0;
         for (String array : c.params().values()) {
-            assertTrue(array.length() <= FilterCompiler.ARRAY_PARAM_CHARS, Integer.toString(array.length()));
+            int encoded = URLEncoder.encode(array, StandardCharsets.UTF_8).length();
+            assertTrue(encoded <= FilterCompiler.ARRAY_PARAM_ENCODED, Integer.toString(encoded));
             elements += array.split(",").length;
         }
         assertEquals(4096, elements);
@@ -202,6 +205,21 @@ class FilterCompilerTest {
         assertEquals("(ifNull(mapContains(`dev_i64_list`, {p2:String}) AND hasAny(`dev_i64_list`[{p0:String}], "
                 + "{p1:Array(Int64)}), 0))", c.sql());
         assertEquals("[89,79]", c.params().get("p1"));
+    }
+
+    @Test
+    void sameListInSeveralTablesIsSentOnce() {
+        // 원천 records는 카테고리 테이블마다 같은 필터를 다시 컴파일한다 — 큰 배열은 한 번만 싣는다(URL 상한).
+        SqlParams params = new SqlParams();
+        String first = params.add("Array(IPv6)", "['::1']");
+        assertEquals(first, params.add("Array(IPv6)", "['::1']"));
+        assertEquals("{p1:Array(IPv6)}", params.add("Array(IPv6)", "['::2']"));
+        assertEquals("{p2:Array(String)}", params.add("Array(String)", "['::1']"));
+        assertEquals(3, params.values().size());
+        // 스칼라는 전처럼 매번 새 자리표.
+        assertEquals("{p3:String}", params.add("String", "x"));
+        assertEquals("{p4:String}", params.copy().add("String", "x"));
+        assertEquals(first, params.copy().add("Array(IPv6)", "['::1']"));
     }
 
     @Test

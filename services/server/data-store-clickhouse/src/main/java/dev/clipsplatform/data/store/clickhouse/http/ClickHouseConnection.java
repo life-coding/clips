@@ -157,7 +157,8 @@ public final class ClickHouseConnection {
         return "ClickHouseConnection[" + base + ", database=" + database + ", user=" + user + "]";
     }
 
-    private URI uri(Map<String, String> params, Map<String, String> settings, String queryId) {
+    private URI uri(Map<String, String> params, Map<String, String> settings, String queryId)
+            throws ClickHouseException {
         StringBuilder query = new StringBuilder("database=").append(encode(database));
         if (queryId != null) {
             query.append("&query_id=").append(encode(queryId));
@@ -172,8 +173,18 @@ public final class ClickHouseConnection {
             query.append("&param_").append(param.getKey()).append('=').append(encode(param.getValue()));
         }
         String root = base.toString().endsWith("/") ? base.toString() : base + "/";
+        if (root.length() + 1 + query.length() > MAX_URI_CHARS) {
+            throw new ClickHouseException(ClickHouseException.REQUEST_TOO_LARGE, 0,
+                    "요청 URL이 " + MAX_URI_CHARS + "자를 넘는다(매개변수가 너무 크다)");
+        }
         return URI.create(root + "?" + query);
     }
+
+    /**
+     * 보낼 URL 길이 상한. ClickHouse 기본 {@code http_max_uri_size}가 1 MiB이고 넘으면 연결을 끊는다(오류 본문 없이 — 연결 실패로
+     * 보인다). 요청 줄의 나머지("POST ", " HTTP/1.1")를 위해 여유를 둔다.
+     */
+    static final int MAX_URI_CHARS = 1_000_000;
 
     private HttpRequest post(URI uri, String sql, Duration timeout) {
         return builder(uri, timeout).POST(HttpRequest.BodyPublishers.ofString(sql, StandardCharsets.UTF_8)).build();

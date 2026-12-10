@@ -2026,7 +2026,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     "ClickHouse에 연결할 수 없다", e);
             // 질의가 ClickHouse의 크기 상한(HTTP 폼 칸 수, max_query_size, 나무 깊이·크기)을 넘었다 — 요청을 줄여야 하는 4xx다.
             // 500으로 두면 화면은 서버 고장으로 읽는다(H20: IN 값 수백 개가 500이었다).
-            case ClickHouseException.TOO_DEEP_AST, ClickHouseException.TOO_BIG_AST ->
+            case ClickHouseException.TOO_DEEP_AST, ClickHouseException.TOO_BIG_AST, ClickHouseException.REQUEST_TOO_LARGE ->
                     new QueryException(ProblemTypes.QUERY_TOO_COMPLEX, TOO_BIG_MESSAGE, e);
             case ClickHouseException.SYNTAX_ERROR, ClickHouseException.POCO_EXCEPTION -> overLimit(e)
                     ? new QueryException(ProblemTypes.QUERY_TOO_COMPLEX, TOO_BIG_MESSAGE, e)

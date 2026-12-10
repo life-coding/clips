@@ -153,8 +153,12 @@ class LargeInListTest {
     void irMaximumOfValuesStillRuns() throws Exception {
         // IR 스키마의 in 상한(4,096) — 콘텐츠 밖의 API 호출도 500 없이 답한다.
         List<String> out = new ArrayList<>();
+        // 뒤 3,096개는 줄이지 않은 긴 IPv6 — 인코딩하면 값마다 50자 남짓이라 배열이 여러 매개변수로 나뉜다. 질의는 카테고리 테이블을
+        // 모두 훑으므로 같은 배열이 테이블마다 다시 들어온다(한 번만 실어야 URL 상한 1 MiB 안이다 — 실제 스택에서 503이었다).
         for (int i = 0; i < 4096; i++) {
-            out.add("{\"type\":\"ip\",\"value\":\"" + value(i) + "\"}");
+            String ip = i < 1000 ? value(i)
+                    : "2001:db8:ffff:ffff:ffff:ffff:" + Integer.toHexString(i / 65536) + ":" + Integer.toHexString(i % 65536);
+            out.add("{\"type\":\"ip\",\"value\":\"" + ip + "\"}");
         }
         SearchQuery query = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\"," + range()
                 + ",\"filter\":{\"op\":\"in\",\"field\":\"src_ip\",\"values\":[" + String.join(",", out)

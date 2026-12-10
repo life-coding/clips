@@ -28,6 +28,11 @@ public final class ClickHouseException extends IOException {
     public static final int TOO_BIG_AST = 168;
     /** HTTP 층(Poco) 예외. 매개변수·폼 칸이 상한을 넘을 때 등. 질의를 시작하기 전이라 query_log에 남지 않는다(H20). */
     public static final int POCO_EXCEPTION = 1000;
+    /**
+     * 이 클라이언트가 보내기 전에 막은 요청: URL이 ClickHouse의 상한({@code http_max_uri_size}, 기본 1 MiB)을 넘는다. 보내면 서버가
+     * 연결을 끊어 "연결할 수 없다"(503)처럼 보이므로 미리 막는다. ClickHouse 오류 코드와 겹치지 않는 음수(H20).
+     */
+    public static final int REQUEST_TOO_LARGE = -2;
 
     /** 서버 오류 본문 끝의 오류 이름. {@code ... (TOO_MANY_PARTS) (version ...)}. */
     private static final java.util.regex.Pattern ERROR_NAME = java.util.regex.Pattern.compile("\\(([A-Z][A-Z0-9_]{2,63})\\)");
