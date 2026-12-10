@@ -331,17 +331,23 @@ export function runStats(
       : { engine: engineOverride, defaultUsed: false };
 
   const attacks = hasIr && source['source'] === 'attacks';
-  if (attacks && typeof aggregation === 'object' && aggregation !== null && (aggregation as Record<string, unknown>)['kind'] === 'time_series') {
-    // IR 4.13: attacks 원천은 time_series를 하지 않는다.
-    throw unsupportedCapability('attacks 원천은 time_series 집계를 하지 않는다 (spec/ir/README.md §3.3).');
-  }
+  // S13 §3.3 시계열: 원천 attacks의 time_series는 공격을 **시작 시각이 든 버킷 하나**에만 넣는다 — 버킷 합 = 기간에 시작한 공격 수.
+  const attackSeries = attacks && typeof aggregation === 'object' && aggregation !== null && (aggregation as Record<string, unknown>)['kind'] === 'time_series';
   const entities = hasIr && source['source'] === 'entities';
   if (entities && typeof aggregation === 'object' && aggregation !== null && (aggregation as Record<string, unknown>)['kind'] === 'time_series') {
     throw unsupportedCapability('entities 원천은 time_series 집계를 하지 않는다 (spec/ir/README.md §3.4).');
   }
-  const rows = attacks ? attackRows(events) : entities ? entityRows(events, timeRange) : events;
+  const rows = attackSeries
+    ? attackRows(events).map((row) => ({ ...row, event_time: row['attack_started_at'] ?? null }))
+    : attacks
+      ? attackRows(events)
+      : entities
+        ? entityRows(events, timeRange)
+        : events;
   const matched = rows.filter(
-    (event) => (attacks ? attackOverlaps(event, timeRange) : entities ? true : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event)),
+    (event) =>
+      (attackSeries ? inRange(event, timeRange) : attacks ? attackOverlaps(event, timeRange) : entities ? true : inRange(event, timeRange)) &&
+      (filter === null || evaluateFilter(filter, event)),
   );
   const result = runAggregation(aggregation, matched);
   const { tookMs, scannedRows } = engineCost(engine, matched.length, result.rows.length, true);

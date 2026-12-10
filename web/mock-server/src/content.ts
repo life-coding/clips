@@ -61,7 +61,15 @@ interface ContentPack {
 }
 
 /** 팩 + S11-IA 새 모양 예제(content-ia.ts — A18 전까지 목이 새 모양을 보이려고). */
+/** 읽은 팩 기억 — 파일·예제를 상태마다 다시 읽지 않는다(J20). 펼친 팩은 읽기만 한다. */
+let packCache: ContentPack | null = null;
+
 function loadPack(): ContentPack {
+  packCache ??= readPack();
+  return packCache;
+}
+
+function readPack(): ContentPack {
   const raw = JSON.parse(readFileSync(PACK_PATH, 'utf8')) as Json;
   const overlaid = overlayExamples({
     constants: (raw['constants'] ?? {}) as ContentPack['constants'],

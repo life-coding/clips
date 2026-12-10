@@ -83,6 +83,10 @@ interface ListenerRecord {
  */
 const STORE_REFRESH_MS = 5 * 60_000;
 
+/** 만든 자료 기억(시각 → 자료). {@link MockState.buildStore}. */
+const STORE_CACHE = new Map<number, { readonly builtAtMs: number; readonly events: readonly MockEvent[]; readonly counters: readonly MockEvent[] }>();
+const STORE_CACHE_MAX = 4;
+
 export class MockState {
   private store: { readonly builtAtMs: number; readonly events: readonly MockEvent[]; readonly counters: readonly MockEvent[] };
   /** 테스트가 시각을 고정하려고 끈다. */
@@ -107,13 +111,31 @@ export class MockState {
    * @param knownLogType 사용자 로그 유형이 있는가(log-onboarding 목). 장비 등록의 `log_type_id` 검사에 쓴다.
    */
   private static buildStore(nowMs: number): MockState['store'] {
+    // 같은 시각·같은 씨앗이면 같은 자료다(결정적) — 이미 만든 것을 나눠 쓴다. 로그·카운터는 읽기만 하므로 공유해도 된다.
+    // 테스트가 상태를 여러 번 만들 때 매번 수만 행을 다시 만들지 않게 한다(J20 — CI에서 5초를 넘긴 시험).
+    const cached = STORE_CACHE.get(nowMs);
+    if (cached !== undefined) return cached;
     const options = { ...DEFAULT_STORE_OPTIONS, nowMs };
-    return { builtAtMs: nowMs, events: buildEvents(options), counters: buildCounterEvents(options) };
+    const store = { builtAtMs: nowMs, events: buildEvents(options), counters: buildCounterEvents(options) };
+    STORE_CACHE.set(nowMs, store);
+    // 오래 띄운 목은 5분마다 새 시각으로 만든다 — 몇 개만 남긴다.
+    while (STORE_CACHE.size > STORE_CACHE_MAX) {
+      const oldest = STORE_CACHE.keys().next().value;
+      if (oldest === undefined) break;
+      STORE_CACHE.delete(oldest);
+    }
+    return store;
+  }
+
+  /** 새로 만드는 시각 = 5분 격자. */
+  private static refreshTime(nowMs: number): number {
+    return Math.floor(nowMs / STORE_REFRESH_MS) * STORE_REFRESH_MS;
   }
 
   private current(): MockState['store'] {
     const nowMs = Date.now();
-    if (this.refreshStore && nowMs - this.store.builtAtMs > STORE_REFRESH_MS) this.store = MockState.buildStore(nowMs);
+    // 새로 만드는 시각을 5분 격자에 맞춘다 — 같은 5분 안의 상태(테스트의 여러 MockState)가 같은 자료를 함께 쓴다(J20: ms마다 다른 시각이면 기억에 걸리지 않아 상태마다 수 초씩 다시 만들었다).
+    if (this.refreshStore && nowMs - this.store.builtAtMs > STORE_REFRESH_MS) this.store = MockState.buildStore(MockState.refreshTime(nowMs));
     return this.store;
   }
 
@@ -151,8 +173,9 @@ export class MockState {
     this.ingestInstances = instances.length > 1 ? [...instances] : [];
     this.revision = new ConfigRevision(nowMs);
     this.registry = new DeviceRegistry(this.revision, knownLogType, nowMs);
-    this.store = MockState.buildStore(nowMs);
     this.refreshStore = scenario.refreshStore !== false;
+    // 첫 읽기에서 곧 다시 만들 자료라면(시각이 5분 넘게 지났고 새로 만들기가 켜짐) 처음부터 그 시각으로 만든다 — 같은 자료를 두 번 만들지 않는다.
+    this.store = MockState.buildStore(this.refreshStore && Date.now() - nowMs > STORE_REFRESH_MS ? MockState.refreshTime(Date.now()) : nowMs);
     this.simulator = new PipelineSimulator(nowMs);
     this.loadgen = { state: 'stopped' };
 

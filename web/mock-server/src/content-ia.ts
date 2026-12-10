@@ -79,8 +79,7 @@ function appendSlot(boards: Record<string, Json>, widgets: Record<string, Json>,
 }
 
 /**
- * S12 목 예제(J19): 팩에 아직 없는 S12 모양(A 후속)을 화면에서 보려고 명세 예제를 자리 끝에 놓는다 — 되돌아보기·within_range(처음 나온 공격명),
- * 꼬리표(스캔·훑기 출발지), 사건 띠(IP 옆 패널·조사), 원천 entities(처음 본 출발지 — README §4.30 예, `mock.new_sources`).
+ * S12 목 예제(J19 → J20): 팩에 아직 없는 원천 entities 위젯(처음 본 출발지 — README §4.30 예, `mock.new_sources`)만 자리 끝에 놓는다.
  */
 function s12Examples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
   widgets['mock.new_sources'] = {
@@ -123,11 +122,9 @@ function s12Examples(widgets: Record<string, Json>, boards: Record<string, Json>
     },
     drilldown: { target: { screen: 'search' }, pass: [] },
   };
+  // A19(#186)부터 팩이 되돌아보기(ips.new_signatures)·꼬리표(fw.scan_sources)·사건 띠(entity.ip_event_strip)를 놓는다 — 목은 팩에 아직 없는
+  // 원천 entities 예제만 놓는다(H가 원천을 실행한 뒤 A가 넣는다, README §4.30).
   appendSlot(boards, widgets, 'dashboard.overview', 'all', 'mock.new_sources', 12, 5);
-  appendSlot(boards, widgets, 'dashboard.overview', 'ips', 'ips.first_seen_signatures', 12, 5);
-  appendSlot(boards, widgets, 'monitor.security', 'firewall', 'fw.scan_sources', 12, 5);
-  appendSlot(boards, widgets, 'entity.ip', null, 'entity.ip_event_strip', 12, 3);
-  appendSlot(boards, widgets, 'analysis.target', null, 'entity.ip_event_strip', 12, 3);
 }
 
 function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
