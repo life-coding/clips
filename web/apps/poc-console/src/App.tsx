@@ -10,10 +10,9 @@ import { BoardPage } from './content/BoardPage.tsx';
 import { ContentEnvContext, useContentEnvLoader } from './content/environment.tsx';
 import { mergeContentMenu } from './content/menu.ts';
 import { entityOfPage, rewriteBoardHref } from './content/routes.ts';
-import { DashboardScreen, InvestigateScreen, SecurityMonitorScreen } from './content/screens.tsx';
+import { DashboardScreen, InvestigateScreen, ReportScreen, SecurityMonitorScreen } from './content/screens.tsx';
 import { describeContext, readContext, subscribeContext } from './context/console-context.ts';
 import { useAlerts } from './monitor/useAlerts.ts';
-import { ReportPage } from './pages/PlaceholderPage.tsx';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
 import { ListenersPage } from './pages/ListenersPage.tsx';
@@ -53,7 +52,7 @@ function Route({ path }: { readonly path: string }) {
     case PATHS.monitorSystem:
       return <MonitorSystemPage />;
     case PATHS.report:
-      return <ReportPage />;
+      return <ReportScreen />;
     case PATHS.listeners:
       return <ListenersPage />;
     case PATHS.logTypes:

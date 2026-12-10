@@ -1126,3 +1126,110 @@ tr:focus .cb-cellacts,
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
 }
+
+/* J24 보고서 머리: 화면 제목·기간·비교·생성 시각. 인쇄에도 남는다. */
+.cb-report {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--space-2) var(--space-4);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+}
+
+.cb-report__title {
+  margin: 0;
+  font-size: var(--panel-title-size);
+  font-weight: 600;
+}
+
+.cb-report__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1) var(--space-4);
+  margin: 0;
+  font-size: var(--font-size-sm);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-report__meta div {
+  display: flex;
+  gap: 6px;
+}
+
+.cb-report__meta dt {
+  color: var(--text-secondary);
+}
+
+.cb-report__meta dd {
+  margin: 0;
+}
+
+/*
+ * J24 인쇄(보고서): 셸(막대·메뉴·화면 도구)·알약 줄·누르기 도구·옆 패널·메뉴·알림은 숨기고, 카드는 테두리만(그림자·배경 없음),
+ * 카드가 페이지 사이에서 잘리지 않게. 색은 인쇄할 때 라이트로 바뀐다(BoardPage beforeprint). 보고서가 아닌 화면 인쇄는 건드리지 않는다.
+ */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 12mm;
+  }
+
+  :root[data-report='on'] .shell__skip,
+  :root[data-report='on'] .shell__gnb,
+  :root[data-report='on'] .shell__pagehead,
+  :root[data-report='on'] .shell__side,
+  :root[data-report='on'] .cb-pillbar,
+  :root[data-report='on'] .cb-drawer,
+  :root[data-report='on'] .cb-toast,
+  :root[data-report='on'] [role='menu'],
+  :root[data-report='on'] .cb-cellact,
+  :root[data-report='on'] .cb-widget__tools,
+  :root[data-report='on'] .ds-help,
+  :root[data-report='on'] .cb-more {
+    display: none !important;
+  }
+
+  :root[data-report='on'] .shell {
+    display: block;
+    min-height: 0;
+  }
+
+  :root[data-report='on'] .shell__main {
+    max-width: none;
+    padding: 0;
+    overflow: visible;
+  }
+
+  :root[data-report='on'] .cb-screen--peek {
+    margin-right: 0;
+  }
+
+  :root[data-report='on'] .cb-widget {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    box-shadow: none;
+    overflow: visible;
+  }
+
+  :root[data-report='on'] .cb-report {
+    break-after: avoid;
+  }
+
+  /* 화면에서 가로로 넘치던 표는 인쇄에서 스크롤 막대 없이 줄바꿈한다(종이에는 스크롤이 없다). */
+  :root[data-report='on'] .cb-widget__body {
+    overflow: visible;
+  }
+
+  :root[data-report='on'] .cb-widget table {
+    width: 100%;
+    table-layout: auto;
+  }
+
+  :root[data-report='on'] .cb-widget td,
+  :root[data-report='on'] .cb-widget th {
+    white-space: normal;
+  }
+}

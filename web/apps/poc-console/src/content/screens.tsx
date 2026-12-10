@@ -14,7 +14,8 @@ import { BoardPage, useHashSearch } from './BoardPage.tsx';
 import { useContentEnv } from './environment.tsx';
 import { toLiteral } from './model.ts';
 import { compatMonitorTabs, dashboardBoard, investigateHref, securityBoard, singleParam } from './routes.ts';
-import { DashboardPage } from '../pages/PlaceholderPage.tsx';
+import { DashboardPage, ReportPage } from '../pages/PlaceholderPage.tsx';
+import { firstBoardPath } from './menu.ts';
 
 export function SecurityMonitorScreen() {
   const env = useContentEnv();
@@ -92,6 +93,26 @@ export function DashboardScreen() {
       <Skeleton label="화면 목록 불러오는 중" lines={4} />
     </Page>
   );
+}
+
+/**
+ * Report 빈 자리(`#/report`, J24): 보고서 콘텐츠 화면(메뉴 구역 report)이 있으면 첫 화면으로 바꿔 보낸다(replace — 빈 자리를 기록에 남기지 않는다).
+ * 없을 때만 빈 상태 화면(A22 "빈 상태 화면은 콘텐츠가 없을 때만").
+ */
+export function ReportScreen() {
+  const env = useContentEnv();
+  const target = firstBoardPath(env.boards, 'report');
+  useEffect(() => {
+    if (target !== null) globalThis.location.replace(`#${target}`);
+  }, [target]);
+  if (target !== null || !env.listed) {
+    return (
+      <Page>
+        <Skeleton label="보고서 불러오는 중" lines={4} />
+      </Page>
+    );
+  }
+  return <ReportPage />;
 }
 
 function EmptyNotice({ text }: { readonly text: string }) {
