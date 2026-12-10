@@ -2024,8 +2024,24 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             }
             case ClickHouseException.UNKNOWN -> new QueryException(ProblemTypes.ENGINE_UNAVAILABLE,
                     "ClickHouse에 연결할 수 없다", e);
+            // 질의가 ClickHouse의 크기 상한(HTTP 폼 칸 수, max_query_size, 나무 깊이·크기)을 넘었다 — 요청을 줄여야 하는 4xx다.
+            // 500으로 두면 화면은 서버 고장으로 읽는다(H20: IN 값 수백 개가 500이었다).
+            case ClickHouseException.TOO_DEEP_AST, ClickHouseException.TOO_BIG_AST, ClickHouseException.REQUEST_TOO_LARGE ->
+                    new QueryException(ProblemTypes.QUERY_TOO_COMPLEX, TOO_BIG_MESSAGE, e);
+            case ClickHouseException.SYNTAX_ERROR, ClickHouseException.POCO_EXCEPTION -> overLimit(e)
+                    ? new QueryException(ProblemTypes.QUERY_TOO_COMPLEX, TOO_BIG_MESSAGE, e)
+                    : new QueryException(ProblemTypes.INTERNAL_ERROR, "ClickHouse가 질의를 실행하지 못했다", e);
             default -> new QueryException(ProblemTypes.INTERNAL_ERROR, "ClickHouse가 질의를 실행하지 못했다", e);
         };
+    }
+
+    private static final String TOO_BIG_MESSAGE = "질의가 저장소의 크기 상한을 넘었다 — 조건(목록 값 수 등)을 줄인다";
+
+    /** SYNTAX_ERROR·Poco 예외 가운데 크기 상한 때문인 것. 메시지 문구로만 가를 수 있다(코드가 다른 원인과 같다). */
+    private static boolean overLimit(ClickHouseException e) {
+        String message = String.valueOf(e.getMessage());
+        return message.contains("Max query size exceeded") || message.contains("Too many form fields")
+                || message.contains("Field value too long") || message.contains("Field name too long");
     }
 
     private static void checkTimeRange(TimeRange range) throws QueryException {
