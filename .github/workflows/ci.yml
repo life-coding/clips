@@ -313,6 +313,15 @@ jobs:
           docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 180
           docker compose -f deploy/compose/docker-compose.yml ps
 
+      # 수신 통합 테스트(loggen → ingest, UDP 20,000 eps)는 UDP 수신 버퍼를 16 MiB로 청한다. 리눅스는 net.core.rmem_max(기본 약 208 KiB)로
+      # 깎아 순간 몰림에 패킷을 버린다 — ingest-java LoggenRoundTripTest가 CI에서만 "append: 시간 초과"로 실패했다(Windows 로컬은 통과).
+      # 수신 장비도 같은 값을 올린다(운영 조정과 같다).
+      - name: UDP 수신 버퍼 상한 올리기
+        if: steps.probe.outputs.run == 'true'
+        run: |
+          sudo sysctl -w net.core.rmem_max=33554432
+          sudo sysctl -w net.core.rmem_default=8388608
+
       # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9).
       # --no-parallel: 같은 DB를 지우고 만드는 테스트끼리 겹치지 않게 — 겹치면 서로의 테이블을 지운다(H20에서 한 번 봤다).
       - name: Java 통합 테스트
