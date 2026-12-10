@@ -354,7 +354,8 @@ describe('S11 펼치기 (J15 목 — README §4.21~§4.28)', () => {
     expect(categoryOnly).toBeDefined();
     const codes = categoryOnly?.device_types?.items.map((item) => item.code) ?? [];
     // 사전 순서(코드 순서가 아니다 — 사전 항목 순).
-    expect(codes).toEqual([1, 5, 4].filter((code) => codes.includes(code)));
+    // D6: vmCallback(ATP)이 threat 카테고리에 들어와 ATP(8)도 범위에 있다.
+    expect(codes).toEqual([1, 5, 4, 8].filter((code) => codes.includes(code)));
   });
 
   it('점수 모델 per 항목은 min 기본 1(server ScoreModels.resolveFactor)', () => {
