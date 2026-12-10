@@ -32,6 +32,8 @@ export const MAX_DRAWER_STACK = 5;
 export interface DrawerEntry extends PeekRef {
   /** 누른 칸의 필드(“이 값만 보기”에 쓴다). 주소에서 다시 열면 모른다. */
   readonly field?: string;
+  /** 표의 `↑` `↓`로 넘어온 개체(J17) — 초점은 표에 남긴다(패널 제목으로 옮기면 다음 `↓`가 표에 닿지 않는다). */
+  readonly stepped?: boolean;
 }
 
 export interface EntityDrawerProps {
@@ -86,8 +88,8 @@ export function EntityDrawer(props: EntityDrawerProps) {
   }, [entity.drawer]);
 
   useEffect(() => {
-    heading.current?.focus();
-  }, [entry.entity, entry.value]);
+    if (entry.stepped !== true) heading.current?.focus();
+  }, [entry.entity, entry.value, entry.stepped]);
 
   const startResize = (event: ReactPointerEvent<HTMLDivElement>): void => {
     event.preventDefault();

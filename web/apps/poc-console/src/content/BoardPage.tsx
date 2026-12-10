@@ -351,6 +351,24 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
     write({ peek: { entity: previous.entity, value: previous.value } }, 'replace');
   }, [stack, write]);
 
+  /**
+   * 표 `↑` `↓`(J17, 짝 문서 §2.4 "표에서 이전·다음"): 옆 패널이 열려 있으면 맨 위 개체를 그 행의 개체로 바꾼다. 스택을 쌓지 않고
+   * 주소도 바꿔 쓴다(replace) — 훑어보기는 기록이 아니다. 패널이 닫혀 있거나 그 행에 개체가 없으면 아무것도 하지 않는다.
+   */
+  const stepPeek = useCallback(
+    (plans: readonly PlannedAction[]): void => {
+      if (stack.length === 0) return;
+      const plan = plans.find((candidate) => candidate.kind === 'peek');
+      if (plan === undefined || plan.kind !== 'peek') return;
+      const last = stack.at(-1);
+      if (last !== undefined && last.entity === plan.entity && last.value === plan.value) return;
+      setStack([...stack.slice(0, -1), { entity: plan.entity, value: plan.value, field: plan.field, stepped: true }]);
+      write({ peek: { entity: plan.entity, value: plan.value } }, 'replace');
+      say(`옆 패널: ${entities.get(plan.entity)?.title ?? plan.entity} ${plan.value}`);
+    },
+    [stack, write, say, entities],
+  );
+
   const addPills = useCallback(
     (drafts: readonly Draft[], op: 'eq' | 'ne'): void => {
       let next: Pill[] = [...pills];
@@ -461,9 +479,10 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
           else openMenu(plans, target, slot, pick, widget.title);
         },
         quick: (target): QuickActions => quickOf(hoverPlans(planActions(target, context)), (plan) => run(plan, slot, null)),
+        follow: (target) => stepPeek(planActions(target, context)),
       };
     },
-    [fields, entities, rewrite, openMenu, run],
+    [fields, entities, rewrite, openMenu, run, stepPeek],
   );
 
   /** 옆 패널 안 위젯의 누르기: 거르기·빼기는 보던 화면(쓸 수 있는 필드만), 개체는 패널 안, 기간 좁히기는 패널 기간. */
@@ -502,6 +521,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             else openMenu(plans, target, slot, pick, widget.title, runHere);
           },
           quick: (target): QuickActions => quickOf(hoverPlans(usable(planActions(target, context))), (plan) => runHere(plan, slot, null)),
+          follow: () => undefined,
         };
       },
     [entities, rewrite, fields, constants, run, openMenu],

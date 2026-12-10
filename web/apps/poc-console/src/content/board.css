@@ -898,3 +898,49 @@ tr:focus .cb-cellacts,
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* --- J17: 좁은 숫자 타일(옆 패널이 열렸을 때 등)은 자르지 않고 흘린다 ------------------------------------------------
+   머리는 줄을 넘겨 제목(두 줄까지) → 범위 칩 순으로 쌓고, 값 글자는 카드 폭에 맞춰 줄인다. 전체 제목은 제목의 title(마우스 올리기)에. */
+.cb-widget--stat {
+  container-type: inline-size;
+}
+
+.cb-widget--stat .cb-widget__head {
+  flex-wrap: wrap;
+  height: auto;
+  min-height: var(--panel-head-height);
+  padding-top: 6px;
+  padding-bottom: 6px;
+  row-gap: 4px;
+}
+
+.cb-widget--stat .cb-widget__title {
+  flex: 1 1 auto;
+  min-width: 0;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  line-height: 1.25;
+}
+
+.cb-widget--stat .cb-widget__head .cb-scope {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+
+@container (max-width: 240px) {
+  .cb-widget--stat .cb-widget__title {
+    font-size: var(--font-size-base);
+  }
+
+  .cb-widget--stat .ds-stat__value {
+    font-size: 22px;
+  }
+
+  .cb-widget--stat .ds-stat__caption,
+  .cb-widget--stat .ds-stat__delta {
+    font-size: var(--font-size-xs);
+  }
+}

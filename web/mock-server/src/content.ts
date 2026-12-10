@@ -251,7 +251,7 @@ export class ContentCatalog {
           w: Number(item['w']),
           h: Number(item['h']),
           refresh_s: refresh,
-          ...(item['global'] === true ? { global: true } : {}),
+          global: item['global'] === true,
           ...(paramFields === null ? {} : { param_fields: paramFields }),
         };
       });
@@ -293,7 +293,10 @@ export class ContentCatalog {
 
     // 알약 필드(README §4.20): 화면 전체 = 위젯 동작 칸 + 개체 필드, 자리마다 = 그중 위젯 범위에서 쓸 수 있는 것.
     const filterFields = boardFilterFields(
-      [...rawUsed.entries()].map(([widgetId, raw]) => ({ widget: raw, interaction: widgets[widgetId]?.interaction ?? { defaults: { value: null, bucket: null, tile: null, row: null }, actions: [] } })),
+      [...rawUsed.keys()].flatMap((widgetId) => {
+        const interaction = widgets[widgetId]?.interaction;
+        return interaction === undefined ? [] : [interaction];
+      }),
       this.defs,
     );
     const withFields = (item: LayoutItem): LayoutItem => {

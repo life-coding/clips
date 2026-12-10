@@ -52,9 +52,14 @@ export interface RankTableProps {
   readonly onCellPick?: (rowKey: string, columnKey: string | null, pick: PickIntent) => void;
   /** 칸 안 끝에 붙일 것(마우스를 올리거나 초점이 오면 보이는 ＋ − ⓘ 아이콘). */
   readonly cellExtra?: (rowKey: string, columnKey: string) => ReactNode;
+  /**
+   * 행 초점에서 `↑` `↓`로 옆 행으로 옮겼다(J17, 짝 문서 §2.6 "표 행 사이 이동, 옆 패널이 열려 있으면 패널도 따라감").
+   * 초점은 부품이 옮기고, 부르는 쪽은 그 행을 받는다.
+   */
+  readonly onRowStep?: (rowKey: string) => void;
 }
 
-export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPick, onCellPick, cellExtra }: RankTableProps) {
+export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPick, onCellPick, cellExtra, onRowStep }: RankTableProps) {
   if (rows.length === 0) return <>{empty ?? <VizEmpty text="행이 없다" />}</>;
   const maxima = columns.map((column, at) =>
     column.bar === true ? Math.max(0, ...rows.map((row) => row.cells[at]?.value ?? 0)) : 0,
@@ -82,6 +87,16 @@ export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPic
                 onCellPick !== undefined
                   ? (event) => {
                       if (event.target !== event.currentTarget) return;
+                      if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+                        const sibling = (event.key === 'ArrowDown' ? event.currentTarget.nextElementSibling : event.currentTarget.previousElementSibling) as HTMLElement | null;
+                        const at = rows.findIndex((candidate) => candidate.key === row.key) + (event.key === 'ArrowDown' ? 1 : -1);
+                        const next = rows[at];
+                        if (sibling === null || next === undefined) return;
+                        event.preventDefault();
+                        sibling.focus();
+                        onRowStep?.(next.key);
+                        return;
+                      }
                       const pick = pickFromKey(event);
                       if (pick === null) return;
                       event.preventDefault();

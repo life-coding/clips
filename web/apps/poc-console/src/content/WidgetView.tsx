@@ -122,6 +122,8 @@ export interface QuickActions {
 export interface Interactor {
   readonly act: (target: ClickTarget, pick: PickIntent) => void;
   readonly quick: (target: ClickTarget) => QuickActions;
+  /** 표에서 `↑` `↓`로 옮긴 행: 옆 패널이 열려 있으면 그 행의 개체로 바꾼다(J17). */
+  readonly follow: (target: ClickTarget) => void;
 }
 
 /** 부품이 알린 누르기 → 누른 자리. */
@@ -206,6 +208,7 @@ export function WidgetView(props: WidgetViewProps) {
     interactor === null
       ? undefined
       : (row: ResultRow, column: string): QuickActions => interactor.quick({ place: widget.source.kind === 'search' ? 'row' : 'value', row, column });
+  const follow = interactor === null ? undefined : (row: ResultRow): void => interactor.follow({ place: 'value', row, column: null });
   const target = interactor === null ? drillLabel(widget.drilldown, boardTitles) : null;
   const bodyHeight = frameHeight(item.h) - FRAME_CHROME_PX;
   const notApplied = ignoredParams(board, conditions, item.param_fields);
@@ -224,7 +227,7 @@ export function WidgetView(props: WidgetViewProps) {
       aria-labelledby={`w-${slot}`}
     >
       <header className="cb-widget__head">
-        <h2 className="cb-widget__title" id={`w-${slot}`}>
+        <h2 className="cb-widget__title" id={`w-${slot}`} title={widget.title}>
           {widget.title}
         </h2>
         <HelpTip label={`${widget.title} 도움말`}>
@@ -302,6 +305,7 @@ export function WidgetView(props: WidgetViewProps) {
             context={context}
             onDrill={drill}
             {...(quick === undefined ? {} : { quick })}
+            {...(follow === undefined ? {} : { follow })}
             expandedRow={props.expandedRow ?? null}
             {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
           />
@@ -328,6 +332,7 @@ interface VizBodyProps {
   readonly context: DrillContext | null;
   readonly onDrill: (row: ResultRow, info: PickInfo, pick?: PickIntent) => void;
   readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly follow?: (row: ResultRow) => void;
   readonly expandedRow: ResultRow | null;
   readonly onCollapse?: () => void;
 }
@@ -483,6 +488,7 @@ function VizBody(props: VizBodyProps) {
           drillable={drillable}
           onDrill={(row, column, pick) => onDrill(row, { place: widget.source.kind === 'search' ? 'row' : 'value', column }, pick)}
           {...(props.quick === undefined ? {} : { quick: props.quick })}
+          {...(props.follow === undefined ? {} : { follow: props.follow })}
           expandedRow={props.expandedRow}
           {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
         />
@@ -564,6 +570,7 @@ function TableBody({
   drillable,
   onDrill,
   quick,
+  follow,
   expandedRow,
   onCollapse,
 }: {
@@ -578,6 +585,7 @@ function TableBody({
   readonly drillable: boolean;
   readonly onDrill: (row: ResultRow, column: string | null, pick?: PickIntent) => void;
   readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly follow?: (row: ResultRow) => void;
   readonly expandedRow: ResultRow | null;
   readonly onCollapse?: () => void;
 }) {
@@ -598,6 +606,10 @@ function TableBody({
             const row = rows[Number(key)];
             if (row === undefined) return;
             onDrill(row, column, intent);
+          },
+          onRowStep: (key: string) => {
+            const row = rows[Number(key)];
+            if (row !== undefined) follow?.(row);
           },
           cellExtra: (key: string, column: string) => {
             const row = rows[Number(key)];

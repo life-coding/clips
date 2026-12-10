@@ -37,6 +37,30 @@ describe('공통 규칙', () => {
   });
 });
 
+describe('RankTable 행 이동 (J17)', () => {
+  it('행 초점에서 ↓ ↑는 옆 행으로 초점을 옮기고 onRowStep에 그 행을 알린다. 끝에서는 멈춘다', () => {
+    const onRowStep = vi.fn();
+    render(
+      <RankTable
+        columns={[{ key: 'a', label: 'A' }]}
+        rows={[{ key: 'r0', cells: [{ text: 'x' }] }, { key: 'r1', cells: [{ text: 'y' }] }]}
+        label="표"
+        onCellPick={() => undefined}
+        onRowStep={onRowStep}
+      />,
+    );
+    const [first, second] = screen.getAllByRole('row').slice(1);
+    first?.focus();
+    fireEvent.keyDown(first as HTMLElement, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(second);
+    expect(onRowStep).toHaveBeenLastCalledWith('r1');
+    fireEvent.keyDown(second as HTMLElement, { key: 'ArrowDown' });
+    expect(onRowStep).toHaveBeenCalledTimes(1);
+    fireEvent.keyDown(second as HTMLElement, { key: 'ArrowUp' });
+    expect(onRowStep).toHaveBeenLastCalledWith('r0');
+  });
+});
+
 describe('누르기의 뜻 (J16 PickIntent)', () => {
   it('오른쪽 누르기 = 메뉴, Ctrl·가운데 = 새 탭, Shift+F10·메뉴 키 = 메뉴, - = 빼기, i = 옆 패널', () => {
     const onPick = vi.fn();
