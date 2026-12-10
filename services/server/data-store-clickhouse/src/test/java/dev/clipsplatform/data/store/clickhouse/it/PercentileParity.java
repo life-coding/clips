@@ -40,7 +40,7 @@ final class PercentileParity {
 
     /**
      * 1. 근사 percentile을 정확으로 바꾼 질의는 두 엔진이 같은 표다(정확 경로 대조).
-     * 2. 원래 질의의 저장소 엔진 표는 기준 구현(정확)과 같은 그룹·같은 다른 칸이고, 근사 칸은 순위 오차 1%(+표본 하나, MemoryPercentile.withinRankError) 안이다.
+     * 2. 원래 질의의 저장소 엔진 표는 기준 구현(정확)과 같은 그룹·같은 다른 칸이고, 근사 칸은 순위 오차 max(1%, 1/n)(spec 3.33, S14 — MemoryPercentile.withinRankError) 안이다.
      *
      * @return 대조한 근사 칸 수(시험이 대조가 비지 않았음을 확인한다)
      */
@@ -81,7 +81,7 @@ final class PercentileParity {
                 }
                 double got = ((Number) value).doubleValue();
                 assertTrue(MemoryPercentile.withinRankError(values, metric.percentile().getAsInt(), got),
-                        metric.columnName() + " " + group + ": " + got + " — 순위 오차 1%(+표본 하나) 밖, 3.33");
+                        metric.columnName() + " " + group + ": " + got + " — 순위 오차 max(1%, 1/n) 밖, 3.33");
                 checked++;
             }
         }

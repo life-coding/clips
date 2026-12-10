@@ -306,12 +306,16 @@ func (b *builder) buildFieldPlan(logID string, f logschema.Field, delim byte, de
 
 	case roleEpochSeconds:
 		p.append = func(dst []byte, c *evctx) []byte { return strconv.AppendInt(dst, c.time.Unix(), 10) }
+	// 시간대가 없는 시각 칸(날짜·시각·압축 시각)은 언제나 UTC로 쓴다(B7). 전에는 이벤트 시각의 Location 그대로라
+	// 실시간(time.Now — 현지 시간대)과 과거 구간(--start — UTC)이 다른 벽시계로 써졌고, 장비 시간대가 UTC(기본)인
+	// ingest는 실시간 IPS·DDOS 로그를 9시간 미래(KST PC)로 저장했다. 현지 시각으로 보내는 장비를 흉내 내려면 ingest 장비
+	// 대장의 시간대를 함께 맞춰야 하므로, 생성기는 하나로 고정한다.
 	case roleDateYMD:
-		p.append = func(dst []byte, c *evctx) []byte { return c.time.AppendFormat(dst, layoutDateYMD) }
+		p.append = func(dst []byte, c *evctx) []byte { return c.time.UTC().AppendFormat(dst, layoutDateYMD) }
 	case roleTimeHMS:
-		p.append = func(dst []byte, c *evctx) []byte { return c.time.AppendFormat(dst, layoutTimeHMS) }
+		p.append = func(dst []byte, c *evctx) []byte { return c.time.UTC().AppendFormat(dst, layoutTimeHMS) }
 	case roleCompactDateTime:
-		p.append = func(dst []byte, c *evctx) []byte { return c.time.AppendFormat(dst, layoutCompactMillis) }
+		p.append = func(dst []byte, c *evctx) []byte { return c.time.UTC().AppendFormat(dst, layoutCompactMillis) }
 
 	case roleSrcIP:
 		p.append = func(dst []byte, c *evctx) []byte { return append(dst, pools.srcIP.values[c.srcIdx]...) }

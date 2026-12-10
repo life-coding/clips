@@ -348,11 +348,13 @@ class ClickHouseRoundTripTest {
     @Test
     void timeoutCancelsTheQueryOnTheServer() throws Exception {
         // 무거운 행을 다른 테넌트로 넣는다(이 테스트만 본다). 100만 행이면 부분 일치 훑기가 10ms를 넘는다.
-        connection.execute(TestRecords.shift("INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
+        // 10만 행씩 나눠 넣는다 — 한 문장이면 MV들이 dev 상한 1 GiB를 넘는다(ClickHouseIt.insertInBatches).
+        ClickHouseIt.insertInBatches(connection, TestRecords.shift("INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time, tenant_id, "
                 + "site_id, device_id, device_type, module_id, schema_version, flags, dev_str, raw) "
                 + "SELECT 'bulk', number, toDateTime64('2026-11-30 12:00:00', 6, 'UTC') + number / 1000, "
                 + "toDateTime64('2026-11-30 12:00:00', 6, 'UTC'), 99, 0, 1, 1, 2101, 1, 0, "
-                + "map('host_name', concat('host-', toString(number))), '' FROM numbers(1000000) SETTINGS max_block_size = 65536, max_insert_block_size = 65536"));
+                + "map('host_name', concat('host-', toString(number))), '' FROM %NUMBERS% SETTINGS max_block_size = 65536, max_insert_block_size = 65536"),
+                1_000_000, 100_000);
         SearchQuery heavy = IrReader.readSearchQuery(Json.parse(TestRecords.shift("{\"version\":\"v0\",\"time_range\":{\"from\":"
                 + "\"2026-11-30T00:00:00Z\",\"to\":\"2026-12-01T00:00:00Z\"},\"filter\":{\"op\":\"contains\","
                 + "\"field\":\"host_name\",\"value\":\"Ü-no-such\"},\"limit\":10}")), "/ir");

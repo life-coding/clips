@@ -289,6 +289,7 @@ func (o *options) sendConfig() (send.Config, error) {
 	}
 	cfg := send.Config{
 		Kind:          kind,
+		LocalAddr:     o.sourceIP,
 		FilePath:      o.outPath,
 		Framing:       send.Framing(o.tcpFraming),
 		TLSCAFile:     o.tlsCAFile,

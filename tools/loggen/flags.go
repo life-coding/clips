@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -31,6 +32,10 @@ type options struct {
 	count    int64
 	start    string
 	end      string
+
+	// sourceIP는 보내는 쪽 IP다(B7). ingest는 장비를 송신 주소로 알아보므로 한 PC에서 여러 장비를 흉내 내려면
+	// 장비마다 다른 루프백 주소(127.0.0.x)로 보낸다. counters는 자기 --source-ip를 쓴다.
+	sourceIP string
 
 	proto      string
 	addr       string
@@ -124,6 +129,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.DurationVar(&o.progress, "progress", 0, "진행 상황을 이 주기로 표준오류에 쓴다 (예: 1s)")
 	fs.BoolVar(&o.jsonOutput, "json", false, "종료 요약을 JSON으로 표준출력에 쓴다")
 	fs.BoolVar(&o.printOne, "print-one", false, "모듈마다 한 줄만 만들어 표준출력에 쓰고 끝낸다 (포맷 확인용)")
+	fs.StringVar(&o.sourceIP, "source-ip", "", "보내는 쪽 IP (비우면 운영체제가 고른다). ingest는 장비를 송신 주소로 알아본다")
 
 	fs.Usage = func() {
 		cli.Logf(stderr, "loggen — 스키마 기반 로그 생성기 (작업 B1)\n\n사용법:\n  loggen [옵션]\n\nPoC 대상 모듈:\n  %s\n\n옵션:\n",
@@ -135,6 +141,9 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	}
 	if fs.NArg() > 0 {
 		return nil, fmt.Errorf("남는 인자가 있다: %v", fs.Args())
+	}
+	if o.sourceIP != "" && net.ParseIP(o.sourceIP) == nil {
+		return nil, fmt.Errorf("--source-ip %q가 IP 주소가 아니다", o.sourceIP)
 	}
 	return o, nil
 }

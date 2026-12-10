@@ -143,7 +143,7 @@ class HavingPercentileTest {
     }
 
     @Test
-    @DisplayName("근사 계약 검사(엔진 대조용): 순위 ±1% + 표본 하나 안이면 같다")
+    @DisplayName("근사 계약 검사(엔진 대조용, S14): 순위 오차 max(1%, 1/n) 안이면 같다")
     void rankErrorCheck() {
         List<Double> values = new ArrayList<>();
         for (int i = 0; i < 30; i++) {
@@ -153,6 +153,13 @@ class HavingPercentileTest {
         assertEquals(true, MemoryPercentile.withinRankError(values, 50, 14000.0));
         assertEquals(true, MemoryPercentile.withinRankError(values, 50, 15000.0));
         assertEquals(false, MemoryPercentile.withinRankError(values, 50, 13000.0));
+        // 값이 많으면 1%가 창이다: 1,000개(0~999)의 p50 = 499.5, 창 [489.51, 509.49].
+        List<Double> many = new ArrayList<>();
+        for (int i = 0; i < 1000; i++) {
+            many.add((double) i);
+        }
+        assertEquals(true, MemoryPercentile.withinRankError(many, 50, 509.0));
+        assertEquals(false, MemoryPercentile.withinRankError(many, 50, 511.0));
     }
 
     // ------------------------------------------------------------------ 도우미

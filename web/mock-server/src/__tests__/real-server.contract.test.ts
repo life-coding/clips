@@ -161,7 +161,8 @@ describe.skipIf(BASE === '')('실제 server 대조 (J3)', () => {
         await expectSchema(example.querySetId, 'POST', '/api/v1/stats/query', 'data-query.yaml', 'StatsResponse', { ir });
       }
     }
-  });
+    // 실제 데이터가 있는 server에서는 예제 20여 개가 기본 5초를 넘는다(B7) — 콘텐츠 스모크처럼 넉넉히 둔다.
+  }, 120_000);
 
   it('콘텐츠 스모크 (J21): 화면 목록·화면마다 Board, 쓸 수 있는 위젯의 원천 질의가 그대로 실행된다', async () => {
     const list = (await expectSchema('콘텐츠 화면 목록', 'GET', '/api/v1/content/boards', 'content.yaml', 'BoardListResponse')) as {
