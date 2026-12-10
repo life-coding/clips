@@ -1,0 +1,127 @@
+{
+  "$comment": "NW3: 이 기간에 처음 본 traffic 로그의 앱(entity_value = 앱 이름 글자 그대로). 원천 entities(README §4.30) — 처음의 지평은 보관 기간이라 lookback 없이 within_range만. 원본 30일을 훑지 않아 Dashboard에 둔다(날 단위라 Monitor에는 두지 않는다, SC-N1·A19 결정). A20.",
+  "version": "v0",
+  "id": "fw.new_apps",
+  "spec_ref": "NW3",
+  "title": "처음 본 앱",
+  "question": "보관 기간(90일) 동안 없던 앱이 이 기간에 보였나?",
+  "group": "device_type",
+  "source": {
+    "kind": "stats",
+    "from": "entities",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "entity_kind",
+        "value": {
+          "type": "string",
+          "value": "app"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "traffic"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "entity_value"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "entity_first_seen",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "entity_last_seen",
+          "alias": "last_seen"
+        },
+        {
+          "op": "sum",
+          "field": "entity_events"
+        },
+        {
+          "op": "distinct_count",
+          "field": "device_id",
+          "alias": "devices"
+        }
+      ],
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "desc"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "entity_value",
+        "label": "앱"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음 본 시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "sum_entity_events",
+        "label": "건수(날 단위)",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "devices",
+        "label": "장비",
+        "unit": "count"
+      }
+    ],
+    "row_filter": {
+      "column": "first_seen",
+      "within_range": true
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "entity_value"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "entity_value"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "entity_value",
+        "to": "app"
+      }
+    ]
+  }
+}

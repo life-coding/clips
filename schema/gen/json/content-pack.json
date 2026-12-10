@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 9,
-  "pack_version": "sha256:799a62d1e440a44ba937d6c8bde7a62904490c470683e1d2e90fb4297a0a0c98",
+  "pack_version": "sha256:9abcc312c393af3006c8f99c369d0a57dac662fb82eefb95f23e9cb36088045a",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -81,7 +81,8 @@
         "src_ip",
         "dst_ip",
         "nat_src_ip",
-        "nat_dst_ip"
+        "nat_dst_ip",
+        "entity_ip"
       ],
       "drawer": "entity.ip",
       "page": "analysis.target",
@@ -4446,6 +4447,105 @@
         "time": "clicked_bucket"
       }
     },
+    "entity.ip_first_seen": {
+      "$comment": "EN1 머리 카드 '처음 본 날': 이 IP를 카테고리·자리(출발지·목적지)마다 보관 기간(기본 90일) 안에서 처음 본 시각. 원천 entities(README §4.30) — entity_first_seen은 화면 기간 시작으로 자르지 않아 '처음·마지막 본 시각'(entity.ip_seen, 화면 기간 안의 min·max)과 달리 화면 기간 앞도 본다. 인자 ip는 이 위젯에서 entity_ip로 붙는다(H18 param_fields). 마지막·건수는 화면 기간과 겹친 날(날 단위). A20.",
+      "version": "v0",
+      "id": "entity.ip_first_seen",
+      "spec_ref": "EN1",
+      "title": "처음 본 날",
+      "question": "이 IP를 언제 처음 봤나(보관 90일 안)? 출발지로였나 목적지로였나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "from": "entities",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "category",
+            "entity_kind"
+          ],
+          "metrics": [
+            {
+              "op": "min",
+              "field": "entity_first_seen",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "entity_last_seen",
+              "alias": "last_seen"
+            },
+            {
+              "op": "sum",
+              "field": "entity_events"
+            }
+          ],
+          "sort": [
+            {
+              "key": "first_seen",
+              "order": "asc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "requires": [
+        "ir.metric.min",
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "category",
+            "label": "카테고리"
+          },
+          {
+            "column": "entity_kind",
+            "label": "자리(필드)"
+          },
+          {
+            "column": "first_seen",
+            "label": "처음 본 날(90일 안)",
+            "unit": "timestamp"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          },
+          {
+            "column": "sum_entity_events",
+            "label": "건수(날 단위)",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "category",
+            "to": "category"
+          }
+        ]
+      }
+    },
     "entity.ip_hosts": {
       "version": "v0",
       "$comment": "개체 IP 옆 패널·조사 화면(EN1 머리 카드 보강) — A18 PR 1의 방화벽 호스트 이름(src_hostname, traffic)과 MAC(src_mac, 공통). 인자 ip가 src_ip·dst_ip에 or로 붙으므로 이 IP가 목적지였던 줄의 출발지(상대)도 나온다 — 첫 칸이 이 IP인 줄이 이 IP의 이름이다. 이름·MAC을 보내지 않는 장비의 줄은 빈 칸이다.",
@@ -5644,6 +5744,260 @@
         "target": {
           "screen": "search"
         }
+      }
+    },
+    "fw.new_allowed_ports": {
+      "$comment": "NW3: 이 기간에 처음 본 허용 연결의 목적지 포트(저장소 entity.kinds 기본: traffic dst_port는 action allow만 모은다). 원천 entities(README §4.30) — 처음의 지평은 보관 기간이라 lookback 없이 within_range만. 원본 30일을 훑지 않아 Dashboard에 둔다(날 단위라 Monitor에는 두지 않는다, SC-N1·A19 결정). A20.",
+      "version": "v0",
+      "id": "fw.new_allowed_ports",
+      "spec_ref": "NW3",
+      "title": "처음 허용된 목적지 포트",
+      "question": "보관 기간(90일) 동안 허용한 적 없던 목적지 포트가 이 기간에 열렸나?",
+      "group": "device_type",
+      "source": {
+        "kind": "stats",
+        "from": "entities",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "entity_kind",
+            "value": {
+              "type": "string",
+              "value": "dst_port"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "entity_port"
+          ],
+          "metrics": [
+            {
+              "op": "min",
+              "field": "entity_first_seen",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "entity_last_seen",
+              "alias": "last_seen"
+            },
+            {
+              "op": "sum",
+              "field": "entity_events"
+            },
+            {
+              "op": "distinct_count",
+              "field": "device_id",
+              "alias": "devices"
+            }
+          ],
+          "sort": [
+            {
+              "key": "first_seen",
+              "order": "desc"
+            }
+          ],
+          "limit": 100
+        }
+      },
+      "requires": [
+        "ir.metric.min",
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "entity_port",
+            "label": "목적지 포트"
+          },
+          {
+            "column": "first_seen",
+            "label": "처음 본 시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "sum_entity_events",
+            "label": "건수(날 단위)",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "devices",
+            "label": "장비",
+            "unit": "count"
+          }
+        ],
+        "row_filter": {
+          "column": "first_seen",
+          "within_range": true
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "entity_port"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "entity_port"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "entity_port",
+            "to": "dst_port"
+          }
+        ]
+      }
+    },
+    "fw.new_apps": {
+      "$comment": "NW3: 이 기간에 처음 본 traffic 로그의 앱(entity_value = 앱 이름 글자 그대로). 원천 entities(README §4.30) — 처음의 지평은 보관 기간이라 lookback 없이 within_range만. 원본 30일을 훑지 않아 Dashboard에 둔다(날 단위라 Monitor에는 두지 않는다, SC-N1·A19 결정). A20.",
+      "version": "v0",
+      "id": "fw.new_apps",
+      "spec_ref": "NW3",
+      "title": "처음 본 앱",
+      "question": "보관 기간(90일) 동안 없던 앱이 이 기간에 보였나?",
+      "group": "device_type",
+      "source": {
+        "kind": "stats",
+        "from": "entities",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "entity_kind",
+            "value": {
+              "type": "string",
+              "value": "app"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "traffic"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "entity_value"
+          ],
+          "metrics": [
+            {
+              "op": "min",
+              "field": "entity_first_seen",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "entity_last_seen",
+              "alias": "last_seen"
+            },
+            {
+              "op": "sum",
+              "field": "entity_events"
+            },
+            {
+              "op": "distinct_count",
+              "field": "device_id",
+              "alias": "devices"
+            }
+          ],
+          "sort": [
+            {
+              "key": "first_seen",
+              "order": "desc"
+            }
+          ],
+          "limit": 100
+        }
+      },
+      "requires": [
+        "ir.metric.min",
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "entity_value",
+            "label": "앱"
+          },
+          {
+            "column": "first_seen",
+            "label": "처음 본 시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "sum_entity_events",
+            "label": "건수(날 단위)",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "devices",
+            "label": "장비",
+            "unit": "count"
+          }
+        ],
+        "row_filter": {
+          "column": "first_seen",
+          "within_range": true
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "entity_value"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "entity_value"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "entity_value",
+            "to": "app"
+          }
+        ]
       }
     },
     "fw.new_zone_flows": {
@@ -7850,6 +8204,132 @@
         "DDOS"
       ]
     },
+    "security.new_threat_sources": {
+      "$comment": "NW4: 이 기간에 처음 본 위협 출발지 IP. 원천 entities(개체 상태 표, README §4.30·IR q19)에서 장비를 가로질러 min(entity_first_seen)을 늦은 순으로 받고, 화면이 처음 본 시각이 화면 기간 안인 행만 남긴다(within_range). '처음'의 지평은 보관 기간(entity.retention_days, 기본 90일)이라 time.lookback이 필요 없다 — 원본 30일을 훑지 않는다. 필터에 entity_first_seen을 쓰지 않는다(장비별 행에 걸려 다른 장비가 먼저 본 IP도 '처음'이 된다). 날 단위(UTC)라 Monitor(1시간)에 두지 않는다(SC-N1, A19 결정). 개체 행에는 심각도가 없어 '고위험'으로 좁히지 않는다 — 고위험은 먼저 볼 출발지(RK1)가 본다. A20.",
+      "version": "v0",
+      "id": "security.new_threat_sources",
+      "spec_ref": "NW4",
+      "title": "처음 본 위협 출발지",
+      "question": "보관 기간(90일) 동안 없던 공격 출발지 IP가 이 기간에 나왔나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "from": "entities",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "entity_kind",
+            "value": {
+              "type": "string",
+              "value": "src_ip"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "entity_ip"
+          ],
+          "metrics": [
+            {
+              "op": "min",
+              "field": "entity_first_seen",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "entity_last_seen",
+              "alias": "last_seen"
+            },
+            {
+              "op": "sum",
+              "field": "entity_events"
+            },
+            {
+              "op": "distinct_count",
+              "field": "device_type",
+              "alias": "device_types"
+            }
+          ],
+          "sort": [
+            {
+              "key": "first_seen",
+              "order": "desc"
+            }
+          ],
+          "limit": 100
+        }
+      },
+      "requires": [
+        "ir.metric.min",
+        "ir.metric.max"
+      ],
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "entity_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "first_seen",
+            "label": "처음 본 시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "sum_entity_events",
+            "label": "건수(날 단위)",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "device_types",
+            "label": "장비 유형",
+            "unit": "count"
+          }
+        ],
+        "row_filter": {
+          "column": "first_seen",
+          "within_range": true
+        }
+      },
+      "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "entity_ip"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "entity_ip"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "대상 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "entity_ip",
+            "to": "ip"
+          }
+        ]
+      }
+    },
     "security.threat_intel_matches": {
       "version": "v0",
       "$comment": "통합 탭 — 장비가 이미 하는 위협 정보 일치(C&C·블랙리스트·사이트 가드·DNS·웹 필터, A18 PR 2의 공통 필드 threat_intel_type). 일치 종류 × 장비 유형 × 조치. 목록 일치는 traffic(traffic_blacklist)과 threat 두 카테고리에 있어 범위를 두지 않는다. 일치 종류 이름은 사전 값(enum) 그대로다.",
@@ -8382,9 +8862,16 @@
                 "h": 5
               },
               {
-                "widget": "dashboard.week_heatmap",
+                "widget": "security.new_threat_sources",
                 "x": 0,
                 "y": 25,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.week_heatmap",
+                "x": 0,
+                "y": 29,
                 "w": 12,
                 "h": 4
               }
@@ -8497,9 +8984,23 @@
                 "refresh_s": 300
               },
               {
-                "widget": "dashboard.week_heatmap",
+                "widget": "fw.new_allowed_ports",
                 "x": 0,
                 "y": 20,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "fw.new_apps",
+                "x": 6,
+                "y": 20,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "dashboard.week_heatmap",
+                "x": 0,
+                "y": 25,
                 "w": 12,
                 "h": 4
               }
@@ -8608,8 +9109,15 @@
                 "widget": "ips.new_signatures",
                 "x": 0,
                 "y": 16,
-                "w": 12,
-                "h": 4
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "security.new_threat_sources",
+                "x": 6,
+                "y": 16,
+                "w": 6,
+                "h": 5
               }
             ]
           }
@@ -8876,7 +9384,8 @@
           "type": "ip",
           "fields": [
             "src_ip",
-            "dst_ip"
+            "dst_ip",
+            "entity_ip"
           ],
           "required": true
         }
@@ -8892,9 +9401,16 @@
             "h": 3
           },
           {
-            "widget": "entity.ip_chain",
+            "widget": "entity.ip_first_seen",
             "x": 0,
             "y": 3,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.ip_chain",
+            "x": 0,
+            "y": 6,
             "w": 12,
             "h": 4,
             "ignore_params": [
@@ -8904,42 +9420,42 @@
           {
             "widget": "entity.ip_event_strip",
             "x": 0,
-            "y": 7,
+            "y": 10,
             "w": 12,
             "h": 3
           },
           {
             "widget": "analysis.target_breakdown",
             "x": 0,
-            "y": 10,
+            "y": 13,
             "w": 12,
             "h": 3
           },
           {
             "widget": "entity.ip_hosts",
             "x": 0,
-            "y": 13,
+            "y": 16,
             "w": 12,
             "h": 3
           },
           {
             "widget": "entity.ip_peers",
             "x": 0,
-            "y": 16,
+            "y": 19,
             "w": 6,
             "h": 4
           },
           {
             "widget": "analysis.target_signatures",
             "x": 6,
-            "y": 16,
+            "y": 19,
             "w": 6,
             "h": 4
           },
           {
             "widget": "entity.recent_logs",
             "x": 0,
-            "y": 20,
+            "y": 23,
             "w": 12,
             "h": 4
           }

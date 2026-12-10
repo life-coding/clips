@@ -78,60 +78,10 @@ function appendSlot(boards: Record<string, Json>, widgets: Record<string, Json>,
       : { ...board, views: list(board['views']).filter(isRecord).map((view) => (view['id'] === viewId ? { ...view, layout: append(view['layout']) } : view)) };
 }
 
-/**
- * S12 목 예제(J19 → J20): 팩에 아직 없는 원천 entities 위젯(처음 본 출발지 — README §4.30 예, `mock.new_sources`)만 자리 끝에 놓는다.
- */
-function s12Examples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
-  widgets['mock.new_sources'] = {
-    version: 'v0',
-    id: 'mock.new_sources',
-    spec_ref: 'NW4',
-    title: '처음 본 출발지(목 예제)',
-    question: '이 기간에 처음 본 출발지 IP는? (개체 상태 표, 날 단위)',
-    group: 'integrated',
-    device_types: ['NGFW', 'IPS'],
-    source: {
-      kind: 'stats',
-      from: 'entities',
-      filter: [
-        { op: 'eq', field: 'entity_kind', value: { type: 'string', value: 'src_ip' } },
-        { op: 'eq', field: 'category', value: { type: 'string', value: 'threat' } },
-      ],
-      aggregation: {
-        kind: 'group_by',
-        fields: ['entity_ip'],
-        metrics: [
-          { op: 'min', field: 'entity_first_seen', alias: 'first_seen' },
-          { op: 'sum', field: 'entity_events' },
-          { op: 'distinct_count', field: 'device_type', alias: 'device_types' },
-        ],
-        sort: [{ key: 'first_seen', order: 'desc' }],
-        limit: 100,
-      },
-    },
-    basis: 'rollup',
-    viz: {
-      kind: 'top_table',
-      columns: [
-        { column: 'entity_ip', label: '출발지' },
-        { column: 'first_seen', label: '처음 본 시각', unit: 'timestamp' },
-        { column: 'sum_entity_events', label: '건수', unit: 'count', bar: true },
-        { column: 'device_types', label: '장비 유형 수', unit: 'count' },
-      ],
-      row_filter: { column: 'first_seen', within_range: true },
-    },
-    drilldown: { target: { screen: 'search' }, pass: [] },
-  };
-  // A19(#186)부터 팩이 되돌아보기(ips.new_signatures)·꼬리표(fw.scan_sources)·사건 띠(entity.ip_event_strip)를 놓는다 — 목은 팩에 아직 없는
-  // 원천 entities 예제만 놓는다(H가 원천을 실행한 뒤 A가 넣는다, README §4.30).
-  appendSlot(boards, widgets, 'dashboard.overview', 'all', 'mock.new_sources', 12, 5);
-}
-
 function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
-  s12Examples(widgets, boards);
+  // S12 목 예제(mock.new_sources)는 뺐다 — A20부터 팩이 원천 entities 위젯(security.new_threat_sources 등)을 놓는다.
   const base = widgets['ddos.traffic_inout'];
-  const board = boards['monitor.security'];
-  if (base === undefined || board === undefined) return;
+  if (base === undefined) return;
   const id = 'mock.traffic_inout_baseline';
   const viz = isRecord(base['viz']) ? base['viz'] : {};
   widgets[id] = {
@@ -140,15 +90,7 @@ function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json
     title: '인/아웃바운드 트래픽 — 평소 범위(목 예제)',
     viz: { ...viz, delta_polarity: 'neutral', baseline: { weeks: 4, k: 3, last_week: true } },
   };
-  boards['monitor.security'] = {
-    ...board,
-    views: list(board['views']).filter(isRecord).map((view) => {
-      if (view['id'] !== 'ddos' || !isRecord(view['layout'])) return view;
-      const items = list(view['layout']['items']).filter(isRecord);
-      const bottom = Math.max(0, ...items.map((item) => Number(item['y']) + Number(item['h'])));
-      return { ...view, layout: { ...view['layout'], items: [...items, { widget: id, x: 0, y: bottom, w: 12, h: 5 }] } };
-    }),
-  };
+  appendSlot(boards, widgets, 'monitor.security', 'ddos', id, 12, 5);
 }
 
 /** 팩 + S11 예제(위 머리말 규칙). */

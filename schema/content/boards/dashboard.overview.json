@@ -151,9 +151,16 @@
             "h": 5
           },
           {
-            "widget": "dashboard.week_heatmap",
+            "widget": "security.new_threat_sources",
             "x": 0,
             "y": 25,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.week_heatmap",
+            "x": 0,
+            "y": 29,
             "w": 12,
             "h": 4
           }
@@ -266,9 +273,23 @@
             "refresh_s": 300
           },
           {
-            "widget": "dashboard.week_heatmap",
+            "widget": "fw.new_allowed_ports",
             "x": 0,
             "y": 20,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "fw.new_apps",
+            "x": 6,
+            "y": 20,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "dashboard.week_heatmap",
+            "x": 0,
+            "y": 25,
             "w": 12,
             "h": 4
           }
@@ -377,8 +398,15 @@
             "widget": "ips.new_signatures",
             "x": 0,
             "y": 16,
-            "w": 12,
-            "h": 4
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "security.new_threat_sources",
+            "x": 6,
+            "y": 16,
+            "w": 6,
+            "h": 5
           }
         ]
       }
