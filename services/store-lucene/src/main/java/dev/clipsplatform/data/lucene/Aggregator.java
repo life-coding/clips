@@ -101,8 +101,9 @@ final class Aggregator {
         for (String field : fields) {
             FieldValueType type = scalarType(catalog, field);
             if (type == FieldValueType.STRING_LIST || type == FieldValueType.INT64_LIST) {
-                throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
-                        "목록 필드로는 집계하지 않는다: " + field);
+                // IR 4.15(S13): 목록 칸을 차원·지표로 쓰는 것은 엔진 능력이 아니라 IR 규칙 위반이다 — 어느 엔진이든 같은 오류.
+                throw new QueryException(ProblemTypes.FIELD_TYPE_MISMATCH,
+                        "목록 필드는 필터와 검색 fields에만 쓴다 — 집계할 수 없다: " + field);
             }
             if (type == FieldValueType.STRING || type == FieldValueType.COUNTRY) {
                 textRules.put(field, catalog.equality(field));

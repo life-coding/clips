@@ -187,17 +187,19 @@ class EnforcementTest {
     // --- 3.8 미지원 ------------------------------------------------------------
 
     @Test
-    @DisplayName("3.8 목록 필드·타입이 여럿인 이름의 정렬·집계는 비슷한 것으로 바꾸지 않고 거절한다")
+    @DisplayName("3.8 목록 필드·타입이 여럿인 이름의 정렬·집계는 비슷한 것으로 바꾸지 않고 거절한다 — 목록은 IR 4.15(field-type-mismatch), 다중 타입은 엔진 능력")
     void unsupportedRejects() throws Exception {
         for (String field : List.of("tags", "codes", "dual")) {
+            // S13 검사 순서: 목록 칸(tags·codes)은 IR 규칙이라 엔진과 무관하게 field-type-mismatch.
+            String expected = field.equals("dual") ? ProblemTypes.UNSUPPORTED_CAPABILITY : ProblemTypes.FIELD_TYPE_MISMATCH;
             QueryException sort = assertThrows(QueryException.class, () -> fixture.engine.search(
                     search(",\"sort\":[{\"field\":\"" + field + "\",\"order\":\"asc\"}]"),
                     Results.context(Dataset.TENANT), row -> true));
-            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, sort.problemType(), field);
+            assertEquals(expected, sort.problemType(), field);
             QueryException group = assertThrows(QueryException.class, () -> fixture.engine.aggregate(
                     aggregation("{\"kind\":\"top_n\",\"field\":\"" + field + "\",\"limit\":5}"),
                     Results.context(Dataset.TENANT)));
-            assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, group.problemType(), field);
+            assertEquals(expected, group.problemType(), field);
         }
         assertFalse(fixture.engine.capabilities().hasRollups());
         assertTrue(fixture.engine.capabilities().exactDistinctCount());

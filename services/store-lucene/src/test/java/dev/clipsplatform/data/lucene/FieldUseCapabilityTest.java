@@ -45,8 +45,17 @@ class FieldUseCapabilityTest {
     @TempDir
     Path dir;
 
-    /** field-index.json에서 타입이 둘 이상인 이름과 목록 이름. 목록을 여기 적지 않고 생성물에서 센다. */
+    /** field-index.json에서 타입이 둘 이상인 이름. 목록을 여기 적지 않고 생성물에서 센다. */
     private static Set<String> expectedFromFieldIndex() throws Exception {
+        return fromFieldIndex(false);
+    }
+
+    /** field-index.json에서 목록 타입({@code []})인 이름. */
+    private static Set<String> listFieldsFromFieldIndex() throws Exception {
+        return fromFieldIndex(true);
+    }
+
+    private static Set<String> fromFieldIndex(boolean lists) throws Exception {
         Path index = Path.of(System.getProperty("clips.schemaFile")).resolveSibling("model/field-index.json");
         JsonObject root = (JsonObject) Json.parse(Files.readString(index, StandardCharsets.UTF_8));
         Set<String> out = new HashSet<>();
@@ -54,7 +63,7 @@ class FieldUseCapabilityTest {
             JsonObject name = (JsonObject) item;
             JsonArray types = (JsonArray) name.find("types").orElseThrow();
             String first = ((JsonString) types.get(0)).value();
-            if (types.size() > 1 || first.endsWith("[]")) {
+            if (lists ? first.endsWith("[]") && types.size() == 1 : types.size() > 1) {
                 out.add(((JsonString) name.find("name").orElseThrow()).value());
             }
         }
@@ -62,7 +71,7 @@ class FieldUseCapabilityTest {
     }
 
     @Test
-    @DisplayName("스키마의 다중 타입 칸·목록 칸 전부를 정렬·차원·지표 불가로 신고한다 (그 밖은 신고하지 않는다)")
+    @DisplayName("스키마의 다중 타입 칸 전부를 정렬·차원·지표 불가로 신고한다 — 목록 칸은 IR 4.15라 신고하지 않는다 (S13)")
     void reportsSchemaFields() throws Exception {
         try (LuceneFixture fixture = new LuceneFixture(dir, FieldCatalog.fromSchema())) {
             Capabilities caps = fixture.engine.capabilities();
@@ -74,13 +83,18 @@ class FieldUseCapabilityTest {
                     assertFalse(caps.supportsFieldUse(field, use), field + " " + use);
                 }
             }
+            Set<String> lists = listFieldsFromFieldIndex();
+            assertFalse(lists.isEmpty());
+            for (String field : lists) {
+                assertFalse(caps.unsupportedFieldUses().containsKey(field), field + "는 IR 규칙(4.15)이 거절한다");
+            }
             assertTrue(caps.supportsFieldUse("src_ip", FieldUse.DIMENSION));
             assertTrue(caps.supportsFieldUse("event_time", FieldUse.SORT));
         }
     }
 
     @Test
-    @DisplayName("실행 전 거절: 원격 어댑터가 받은 capability로 data-query 검증기가 422 unsupported-capability")
+    @DisplayName("실행 전 거절: 다중 타입 칸은 422 unsupported-capability(엔진 능력), 목록 칸은 422 field-type-mismatch(IR 4.15) — 위 계층·원격 모두")
     void rejectsBeforeExecution() throws Exception {
         String multi = expectedFromFieldIndex().stream().filter(n -> !n.equals("cwe") && !n.equals("capec")
                 && !n.equals("mitre_attack")).sorted().findFirst().orElseThrow();
@@ -93,23 +107,26 @@ class FieldUseCapabilityTest {
                 assertEquals(fixture.engine.capabilities(), remote.capabilities(), "원격으로 그대로 전달된다");
                 QueryValidator validator = new QueryValidator(SchemaFieldRegistry.load(), QueryLimits.defaults());
                 for (String field : List.of(multi, "cwe")) {
+                    // S13 검사 순서: 목록 칸은 IR 규칙(4.15) — 엔진과 무관하게 field-type-mismatch.
+                    String expected = field.equals("cwe") ? ProblemTypes.FIELD_TYPE_MISMATCH
+                            : ProblemTypes.UNSUPPORTED_CAPABILITY;
                     SearchQuery sort = IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\"," + RANGE
                             + ",\"sort\":[{\"field\":\"" + field + "\",\"order\":\"asc\"}]}"), "/ir");
-                    assertUnsupported(() -> validator.validate(sort, remote.capabilities()));
+                    assertProblem(expected, () -> validator.validate(sort, remote.capabilities()));
                     // 위 계층을 건너뛰어도 원격 쪽이 같은 검증으로 실행 전에 거절한다.
-                    assertUnsupported(() -> remote.search(sort, Results.context(0), row -> true));
+                    assertProblem(expected, () -> remote.search(sort, Results.context(0), row -> true));
                     AggregationQuery topN = IrReader.readAggregationQuery(Json.parse("{\"version\":\"v0\","
                             + RANGE + ",\"aggregation\":{\"kind\":\"top_n\",\"field\":\"" + field
                             + "\",\"limit\":5}}"), "/ir");
-                    assertUnsupported(() -> validator.validate(topN, remote.capabilities(), 1000));
-                    assertUnsupported(() -> remote.aggregate(topN, Results.context(0)));
+                    assertProblem(expected, () -> validator.validate(topN, remote.capabilities(), 1000));
+                    assertProblem(expected, () -> remote.aggregate(topN, Results.context(0)));
                 }
             }
         }
     }
 
-    private static void assertUnsupported(org.junit.jupiter.api.function.Executable call) {
+    private static void assertProblem(String expected, org.junit.jupiter.api.function.Executable call) {
         QueryException e = assertThrows(QueryException.class, call);
-        assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType(), e.getMessage());
+        assertEquals(expected, e.problemType(), e.getMessage());
     }
 }
