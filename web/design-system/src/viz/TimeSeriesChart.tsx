@@ -56,6 +56,44 @@ export interface TimeSeriesChartProps {
   readonly downLabel?: string;
   /** `pick`(J16): 어떻게 눌렀는지(그냥·Ctrl·오른쪽 누르기). */
   readonly onPick?: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) => void;
+  /**
+   * 기준선 띠(J15, README §4.22): 버킷마다 [low, high]. 본문 글자색 옅은 띠로 데이터 뒤에. 거울 모드는 `side`(위·아래)마다 하나.
+   */
+  readonly bands?: readonly ChartBand[];
+  /** 지난주 같은 시각 흐린 선(J15). */
+  readonly ghosts?: readonly ChartGhost[];
+  /** 띠 밖 버킷 점(J15): 나쁜 쪽 = 주황, 그 밖 = 파랑. 화면 읽기 문구는 그림 요약에 센다. */
+  readonly marks?: readonly ChartMark[];
+  /** 음영 구간(J15 `layers.shade` — 공격 시간): 상태 "위험" 색 옅게, 모든 계열 뒤. 위에 작은 글자. */
+  readonly shades?: readonly ChartShade[];
+  /** x축 눈금을 그리지 않는다(겹쳐 그린 층의 위쪽 층). */
+  readonly hideTimeAxis?: boolean;
+}
+
+export interface ChartBand {
+  readonly side?: 'up' | 'down';
+  readonly low: readonly (number | null)[];
+  readonly high: readonly (number | null)[];
+}
+
+export interface ChartGhost {
+  readonly label: string;
+  readonly side?: 'up' | 'down';
+  readonly values: readonly (number | null)[];
+}
+
+export interface ChartMark {
+  readonly index: number;
+  readonly value: number;
+  readonly side?: 'up' | 'down';
+  readonly tone: 'bad' | 'low';
+  readonly direction: 'above' | 'below';
+}
+
+export interface ChartShade {
+  readonly fromMs: number;
+  readonly toMs: number;
+  readonly label?: string;
 }
 
 const MARGIN = { left: 60, right: 10, top: 10, bottom: 22 } as const;
@@ -95,6 +133,11 @@ export function TimeSeriesChart({
   upLabel,
   downLabel,
   onPick,
+  bands = [],
+  ghosts = [],
+  marks = [],
+  shades = [],
+  hideTimeAxis = false,
 }: TimeSeriesChartProps) {
   const holder = useRef<HTMLDivElement | null>(null);
   const width = useElementWidth(holder);
@@ -112,6 +155,9 @@ export function TimeSeriesChart({
     } else {
       max = Math.max(0, ...stackTotals(series, n, 'up'), ...stackTotals(series, n, 'down'));
     }
+    // 띠·지난주 선도 눈금 안에 든다(잘리면 "평소보다 많음"을 잘못 읽는다).
+    for (const band of bands) for (const v of band.high) if (v !== null && v > max) max = v;
+    for (const ghost of ghosts) for (const v of ghost.values) if (v !== null && v > max) max = v;
     const ticks = niceTicks(max, mode === 'mirror' ? 2 : 4);
     const top = ticks.at(-1) ?? 1;
     if (mode === 'mirror') {
@@ -121,7 +167,7 @@ export function TimeSeriesChart({
     }
     const zeroY = MARGIN.top + plotH;
     return { width, plotW, plotH, bucketW: plotW / Math.max(1, n), ticks, zeroY, y: (v) => zeroY - (v / top) * plotH };
-  }, [width, height, mode, series, n]);
+  }, [width, height, mode, series, n, bands, ghosts]);
 
   if (n === 0 || series.length === 0) return <VizEmpty />;
 
@@ -145,7 +191,15 @@ export function TimeSeriesChart({
     setHover({ index, x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) });
   };
 
-  const summary = `${label}: ${formatDateTime(bucketsMs[0] ?? 0) ?? ''}부터 버킷 ${n}개, 계열 ${series.map((s) => s.label).join(', ')}`;
+  const above = marks.filter((mark) => mark.direction === 'above').length;
+  const below = marks.length - above;
+  const summary = `${label}: ${formatDateTime(bucketsMs[0] ?? 0) ?? ''}부터 버킷 ${n}개, 계열 ${series.map((s) => s.label).join(', ')}${
+    bands.length > 0 ? `. 평소 범위 띠, 평소보다 많음 ${above}개·적음 ${below}개` : ''
+  }${shades.length > 0 ? `. 음영 구간 ${shades.length}개` : ''}`;
+  const sideY = (value: number, side?: 'up' | 'down'): number => (mode === 'mirror' && side === 'down' ? 2 * geometry.zeroY - geometry.y(value) : geometry.y(value));
+  const startMs = bucketsMs[0] ?? 0;
+  const endMs = (bucketsMs.at(-1) ?? 0) + bucketSpanMs;
+  const xOfTime = (ms: number): number => MARGIN.left + ((Math.min(Math.max(ms, startMs), endMs) - startMs) / Math.max(1, endMs - startMs)) * geometry.plotW;
 
   return (
     <div className="ds-viz ds-viz--timeseries" ref={holder}>
@@ -185,15 +239,61 @@ export function TimeSeriesChart({
             ▼ {downLabel}
           </text>
         )}
-        {timeTickIndexes(n).map((at) => (
+        {(hideTimeAxis ? [] : timeTickIndexes(n)).map((at) => (
           <text key={`x${at}`} className="ds-viz__axis" x={x0(at) + geometry.bucketW / 2} y={height - 6} textAnchor="middle">
             {formatTick(bucketsMs[at] ?? 0, spanMs)}
           </text>
         ))}
 
+        {shades.map((shade, at) => {
+          if (shade.toMs <= startMs || shade.fromMs >= endMs) return null;
+          const left = xOfTime(shade.fromMs);
+          const right = Math.max(left + 2, xOfTime(shade.toMs));
+          return (
+            <g key={`s${at}`} className="ds-viz__shade">
+              <rect x={left} y={MARGIN.top} width={right - left} height={geometry.plotH} />
+              {shade.label !== undefined && (
+                <text className="ds-viz__shadelabel" x={left + 3} y={MARGIN.top + 10}>
+                  {shade.label}
+                </text>
+              )}
+            </g>
+          );
+        })}
+        {bands.map((band, at) => {
+          const upper: string[] = [];
+          const lower: string[] = [];
+          for (let i = 0; i < n; i += 1) {
+            const low = band.low[i];
+            const high = band.high[i];
+            if (low === null || low === undefined || high === null || high === undefined) continue;
+            const px = x0(i) + geometry.bucketW / 2;
+            upper.push(`${px.toFixed(1)},${sideY(high, band.side).toFixed(1)}`);
+            lower.push(`${px.toFixed(1)},${sideY(low, band.side).toFixed(1)}`);
+          }
+          if (upper.length === 0) return null;
+          return <path key={`b${at}`} className="ds-viz__band" d={`M${upper.join('L')}L${lower.reverse().join('L')}Z`} />;
+        })}
         {mode === 'line' && <Lines series={series} x0={x0} geometry={geometry} />}
         {mode === 'stacked' && <Bars series={series} x0={x0} geometry={geometry} n={n} onPick={onPick} />}
         {mode === 'mirror' && <MirrorAreas series={series} x0={x0} geometry={geometry} n={knownLength(series, n)} />}
+        {ghosts.map((ghost, at) => {
+          const points: string[] = [];
+          ghost.values.forEach((value, i) => {
+            if (value === null || value === undefined) return;
+            points.push(`${(x0(i) + geometry.bucketW / 2).toFixed(1)},${sideY(value, ghost.side).toFixed(1)}`);
+          });
+          return points.length < 2 ? null : <path key={`g${at}`} className="ds-viz__ghost" d={`M${points.join('L')}`} />;
+        })}
+        {marks.map((mark) => (
+          <circle
+            key={`m${mark.index}:${mark.side ?? ''}`}
+            className={mark.tone === 'bad' ? 'ds-viz__mark ds-viz__mark--bad' : 'ds-viz__mark ds-viz__mark--low'}
+            cx={x0(mark.index) + geometry.bucketW / 2}
+            cy={sideY(mark.value, mark.side)}
+            r={3}
+          />
+        ))}
 
         {hover !== null && (
           <line
@@ -250,6 +350,25 @@ export function TimeSeriesChart({
                 {s.label}
               </span>
               <span className="ds-viz__tipvalue">{formatValue(s.values[hover.index] ?? null, unit)}</span>
+            </div>
+          ))}
+          {bands.map((band, at) => {
+            const low = band.low[hover.index];
+            const high = band.high[hover.index];
+            if (low === null || low === undefined || high === null || high === undefined) return null;
+            return (
+              <div key={`tb${at}`} className="ds-viz__tiprow ds-viz__tiprow--muted">
+                <span className="ds-viz__tiplabel">{band.side === 'down' ? '▼ ' : band.side === 'up' ? '▲ ' : ''}평소</span>
+                <span className="ds-viz__tipvalue">
+                  {formatValue(low, unit)}~{formatValue(high, unit)}
+                </span>
+              </div>
+            );
+          })}
+          {ghosts.map((ghost, at) => (
+            <div key={`tg${at}`} className="ds-viz__tiprow ds-viz__tiprow--muted">
+              <span className="ds-viz__tiplabel">{ghost.label}</span>
+              <span className="ds-viz__tipvalue">{formatValue(ghost.values[hover.index] ?? null, unit)}</span>
             </div>
           ))}
         </ChartTooltip>

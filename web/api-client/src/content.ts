@@ -52,6 +52,24 @@ export type VizMeasure = VizComponents['schemas']['Measure'];
 export type VizTableColumn = VizComponents['schemas']['TableColumn'];
 export type VizRowFilter = VizComponents['schemas']['RowFilter'];
 export type VizUnit = VizComponents['schemas']['Unit'];
+/** S11 그림(J15, spec/content/README.md §4.21~§4.28). */
+export type HeatmapWeekViz = VizComponents['schemas']['HeatmapWeekViz'];
+export type ChainViz = VizComponents['schemas']['ChainViz'];
+export type ChainStage = VizComponents['schemas']['ChainStage'];
+export type PhaseCompareViz = VizComponents['schemas']['PhaseCompareViz'];
+export type PhaseRow = VizComponents['schemas']['PhaseRow'];
+export type LayersViz = VizComponents['schemas']['LayersViz'];
+export type VizLayer = VizComponents['schemas']['Layer'];
+export type VizShade = VizComponents['schemas']['Shade'];
+export type VizBaseline = VizComponents['schemas']['Baseline'];
+export type DeltaPolarity = VizComponents['schemas']['DeltaPolarity'];
+export type VizRowConditions = VizComponents['schemas']['RowConditions'];
+export type VizRowTrend = VizComponents['schemas']['RowTrend'];
+export type VizScore = VizComponents['schemas']['Score'];
+export type VizScoreFactor = VizComponents['schemas']['ScoreFactor'];
+export type VizDeriveTerm = VizComponents['schemas']['DeriveTerm'];
+export type ContentWidgetInput = Schemas['WidgetInput'];
+export type ContentWidgetDeviceTypes = Schemas['WidgetDeviceTypes'];
 
 /** 이 콘솔이 그릴 줄 아는 부품(spec/content/README.md §4.8). 목록 밖은 "그릴 수 없는 위젯" 자리만 그린다(§8). */
 export const KNOWN_VIZ_KINDS: readonly VizKind[] = [
@@ -64,6 +82,10 @@ export const KNOWN_VIZ_KINDS: readonly VizKind[] = [
   'matrix',
   'bar',
   'list',
+  'heatmap_week',
+  'chain',
+  'phase_compare',
+  'layers',
 ];
 
 /**

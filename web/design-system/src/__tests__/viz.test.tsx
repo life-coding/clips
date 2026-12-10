@@ -10,6 +10,7 @@ import { RankTable } from '../viz/RankTable.tsx';
 import { StatCompare, changeFor, describeChange, periodChange } from '../viz/StatCompare.tsx';
 import { CardMenu } from '../viz/CardMenu.tsx';
 import { TimeSeriesChart } from '../viz/TimeSeriesChart.tsx';
+import { Sparkline } from '../viz/Sparkline.tsx';
 import { OTHER_COLOR, assignSeriesColors, formatValue, niceTicks } from '../viz/shared.tsx';
 
 afterEach(cleanup);
@@ -34,6 +35,36 @@ describe('공통 규칙', () => {
     const ticks = niceTicks(87);
     expect(ticks[0]).toBe(0);
     expect(ticks.at(-1)).toBeGreaterThanOrEqual(87);
+  });
+});
+
+describe('기준선 띠·지난주 선·음영·작은 추이 (J15)', () => {
+  it('띠·흐린 선·벗어난 점·음영을 그리고, 그림 요약에 평소보다 많음·적음 수와 음영 수를 적는다', () => {
+    const { container } = render(
+      <TimeSeriesChart
+        mode="line"
+        bucketsMs={[0, 60_000, 120_000]}
+        bucketSpanMs={60_000}
+        series={[{ key: 'a', label: 'A', color: 'red', values: [1, 9, 1] }]}
+        label="추이"
+        bands={[{ low: [0, 0, 0], high: [2, 2, 2] }]}
+        ghosts={[{ label: '지난주', values: [1, 1, 1] }]}
+        marks={[{ index: 1, value: 9, tone: 'bad', direction: 'above' }]}
+        shades={[{ fromMs: 60_000, toMs: 120_000, label: 'dmz' }]}
+      />,
+    );
+    expect(container.querySelectorAll('.ds-viz__band')).toHaveLength(1);
+    expect(container.querySelectorAll('.ds-viz__ghost')).toHaveLength(1);
+    expect(container.querySelectorAll('.ds-viz__mark--bad')).toHaveLength(1);
+    expect(container.querySelector('.ds-viz__shade text')?.textContent).toBe('dmz');
+    expect(screen.getByRole('img', { name: /평소보다 많음 1개·적음 0개\. 음영 구간 1개/ })).toBeTruthy();
+  });
+
+  it('작은 추이는 값이 모두 없으면 그리지 않는다(빈 칸 — 0선이 아니다)', () => {
+    const { container } = render(<Sparkline values={[null, null]} label="추이" />);
+    expect(container.querySelector('svg')).toBeNull();
+    render(<Sparkline values={[1, 3, null]} label="추이 2" />);
+    expect(screen.getByRole('img', { name: '추이 2' })).toBeTruthy();
   });
 });
 

@@ -39,6 +39,10 @@ import {
   type ResultRow,
 } from './model.ts';
 import { isAbortError, type QueryQueue } from './queue.ts';
+import { loadBaseline, runWithInterval, type BaselineData, type QueryResult } from './execute.ts';
+import type { AnchorWindow } from './compute/phase.ts';
+import { readViz } from '@web/api-client';
+import type { IrNode } from './model.ts';
 
 export interface WidgetData {
   readonly rows: readonly ResultRow[];
@@ -52,6 +56,24 @@ export interface WidgetData {
   readonly fetchedAt: number;
   /** 받은 행이 전부가 아니다(장비 상태 `page.has_more`, 실행 계층 `meta.truncated`). 숫자는 "N+"로, 표는 발에 적는다. */
   readonly truncated: boolean;
+  /** S11 보조 질의 결과(id → 결과). 없으면 빈 표. */
+  readonly aux?: ReadonlyMap<string, QueryResult>;
+  /** S11 기준 행 구간(`time.anchor`). 기준 행이 없으면 `null`, 기준 시각이 없는 위젯이면 `undefined`. */
+  readonly anchor?: AnchorWindow | null;
+  /** S11 기준선·지난주·데이터 시작. 기준선 없는 위젯이면 `null`. */
+  readonly baseline?: BaselineData | null;
+  /** S11 "상위 N개만 계산"(then 상한·앞 결과 잘림). */
+  readonly limitedTo?: number | null;
+}
+
+/** 자리 조건 중 S11 보조 질의에 쓰는 것(BoardGrid가 만든다, README §4.21). */
+export interface SlotQueryParts {
+  /** §4.2 7번(보기 유형). `global` 자리·통합 보기면 `null`. */
+  readonly typeNode: IrNode | null;
+  /** 보조 질의마다 붙는 알약 조건(`input_fields[id].filter_fields`로 고른 것). */
+  readonly inputPills: Readonly<Record<string, readonly IrNode[]>>;
+  /** 보조 질의마다 인자 필드(`input_fields[id].param_fields`). 없으면 인자를 붙이지 않는다. */
+  readonly inputParamFields: Readonly<Record<string, ParamFields>>;
 }
 
 export interface WidgetLoad {
@@ -75,6 +97,70 @@ interface Inputs {
   readonly paramFields: ParamFields;
   /** 자동 간격이 고를 버킷 수 상한(막대는 96, 그 밖 360). */
   readonly maxBuckets: number;
+  /** S11 보조 질의·기준선용 자리 조건. 없으면 보기 유형 없음·보조 질의에 알약 없음. */
+  readonly slot?: SlotQueryParts;
+}
+
+/** S11 여러 질의 경로를 써야 하는 위젯(보조 질의·then·bind·기준 시각·기준선). */
+export function needsMulti(widget: ContentWidget): boolean {
+  const source = widget.source;
+  if (source.kind !== 'stats') return false;
+  const viz = readViz(widget.viz);
+  return (
+    (source.inputs?.length ?? 0) > 0 ||
+    (source.then?.length ?? 0) > 0 ||
+    (source.bind?.length ?? 0) > 0 ||
+    (source.time ?? null) !== null ||
+    (viz !== null && 'baseline' in viz && viz.baseline !== undefined)
+  );
+}
+
+async function fetchMulti(inputs: Inputs, range: ResolvedRange, signal: AbortSignal): Promise<WidgetData> {
+  const { widget, board, conditions, queue, paramFields, maxBuckets, state } = inputs;
+  const source = widget.source;
+  if (source.kind !== 'stats') throw new Error('집계 원천이 아니다');
+  const viz = readViz(widget.viz);
+  const rowTrendInput = viz !== null && viz.kind === 'top_table' ? (viz.row_trend?.input ?? null) : null;
+  const multi = {
+    widget,
+    board,
+    conditions,
+    paramFields,
+    queue,
+    range,
+    maxBuckets,
+    typeNode: inputs.slot?.typeNode ?? null,
+    inputPills: inputs.slot?.inputPills ?? {},
+    inputParamFields: inputs.slot?.inputParamFields ?? {},
+    nowMs: Date.now(),
+    cacheKey: `${board.id}|${widget.id}|${JSON.stringify(state)}|${JSON.stringify(conditions.extra ?? [])}`,
+  };
+  const result = await runWithInterval(multi, signal, rowTrendInput);
+  const baseline = viz === null ? null : await loadBaseline(multi, viz, result.main.interval, signal);
+  let previous: ResultRow[] | null = null;
+  if (source.compare === 'previous_period' && result.main.rows !== null && (source.then?.length ?? 0) === 0 && (source.bind?.length ?? 0) === 0) {
+    const before = buildStatsRequest(source, board, conditions, previousRange(range), result.main.interval, paramFields);
+    try {
+      const old = await queue.run(JSON.stringify(before), (taskSignal) => queryStats(before, { signal: taskSignal }), signal);
+      previous = statsRows(old.result);
+    } catch (cause) {
+      if (isAbortError(cause)) throw cause;
+      previous = null;
+    }
+  }
+  return {
+    rows: result.main.rows ?? [],
+    previous,
+    interval: result.main.interval,
+    range: result.main.range,
+    meta: null,
+    fetchedAt: Date.now(),
+    truncated: result.main.truncated,
+    aux: result.inputs,
+    anchor: result.anchor,
+    baseline,
+    limitedTo: result.limitedTo,
+  };
 }
 
 /** 탭이 보이는가(`document.visibilityState`). */
@@ -141,7 +227,7 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
   const range = resolveRange(state.range, Date.now());
   switch (widget.source.kind) {
     case 'stats':
-      return fetchStats(inputs, range, signal);
+      return needsMulti(widget) ? fetchMulti(inputs, range, signal) : fetchStats(inputs, range, signal);
     case 'search': {
       const body = buildSearchRequest(widget.source, board, conditions, range, paramFields);
       const response = await queue.run(JSON.stringify(body), (taskSignal) => searchLogs(body, { signal: taskSignal }), signal);

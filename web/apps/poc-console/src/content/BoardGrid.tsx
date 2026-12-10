@@ -132,6 +132,13 @@ export function BoardGrid(props: BoardGridProps) {
         const typeNode = viewTypeNode(view, item);
         const { nodes, skipped } = slotPills(pills, item.filter_fields, fields, constants);
         const extra: IrNode[] = [...(typeNode === null ? [] : [typeNode]), ...nodes];
+        // S11 보조 질의(§4.21): 질의마다 자기 알약 필드(input_fields[id]). 없으면(S11 전 server) 알약·인자를 붙이지 않는다.
+        const inputPills: Record<string, readonly IrNode[]> = {};
+        const inputParamFields: Record<string, Readonly<Record<string, readonly string[]>>> = {};
+        for (const [id, fieldsOf] of Object.entries(item.input_fields ?? {})) {
+          inputPills[id] = slotPills(pills, fieldsOf.filter_fields, fields, constants).nodes;
+          inputParamFields[id] = fieldsOf.param_fields;
+        }
         const notes: string[] = [];
         if (typeNames !== null && item.global === true) notes.push('전체');
         else if (typeNames !== null && widget.group === 'any') notes.push(`${typeNames}으로 거름`);
@@ -150,6 +157,7 @@ export function BoardGrid(props: BoardGridProps) {
             state={props.state}
             conditions={conditions}
             extra={extra}
+            slot={{ typeNode, inputPills, inputParamFields }}
             scopeNotes={notes}
             blocked={blocked}
             queue={props.queue}

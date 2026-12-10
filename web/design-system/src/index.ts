@@ -30,3 +30,4 @@ export * from './viz/HeatMatrix.tsx';
 export * from './viz/RankTable.tsx';
 export * from './viz/StatCompare.tsx';
 export * from './viz/CardMenu.tsx';
+export * from './viz/Sparkline.tsx';
