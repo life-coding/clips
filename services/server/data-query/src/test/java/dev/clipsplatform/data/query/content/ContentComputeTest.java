@@ -302,11 +302,14 @@ class ContentComputeTest {
     // ------------------------------------------------------------------ 하위 호환
 
     @Test
-    @DisplayName("옛 모양(실제 팩, scores 없음): 모두 펼쳐지고 inputs·input_fields가 없으며 위젯마다 device_types가 있다")
+    @DisplayName("옛 모양(실제 팩에서 보조 질의 위젯·scores를 뺀 것): 모두 펼쳐지고 inputs·input_fields가 없으며 위젯마다 device_types가 있다")
     void legacyPackStillExpands() {
-        ContentBoards boards = new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
+        // A17b부터 실제 팩에 보조 질의 위젯(RK1·CO1·DL1·DH1·VA4)이 있다 — 옛 모양은 그 위젯과 자리, scores를 뺀 팩으로 본다.
+        ContentPack legacy = ContentPack.of(legacyPackJson());
+        ContentBoards boards = new ContentBoards(legacy, dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
-        for (String id : ContentPack.load().boards().keySet()) {
+        assertTrue(legacy.scores().isEmpty());
+        for (String id : legacy.boards().keySet()) {
             JsonObject board = boards.board(id, TENANT).orElseThrow();
             String text = write(board);
             assertFalse(text.contains("\"input_fields\"") || text.contains("\"inputs\""), id);
@@ -315,6 +318,61 @@ class ContentComputeTest {
                         .contains(text(at(widget, "device_types"), "source")), id);
             }
         }
+    }
+
+    @Test
+    @DisplayName("실제 팩의 S11 위젯(A17b): 보조 질의·기준 행·then이 펼쳐지고, 점수 모델이 풀리며, 방화벽 탭 머리 \"!\"가 나간다")
+    void realPackComputeWidgetsExpand() {
+        ContentBoards boards = new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
+                Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
+        assertFalse(ContentPack.load().scores().isEmpty(), "실제 팩에 scores가 있다");
+        JsonObject ip = boards.board("entity.ip", TENANT).orElseThrow();
+        assertEquals(List.of("attempts", "allowed"), items((JsonObject) at(widget(ip, "entity.ip_chain"), "source"), "inputs")
+                .stream().map(i -> text(i, "id")).toList());
+        JsonObject attack = boards.board("analysis.attack_detail", TENANT).orElseThrow();
+        JsonObject dl1 = (JsonObject) at(widget(attack, "ddos.attack_phase_compare"), "source");
+        assertEquals("attack", text(at(dl1, "time", "anchor"), "input"));
+        assertEquals("device_id", text(((JsonArray) at(dl1, "then")).get(0), "field"));
+        // RK1은 Dashboard 전체 보기에 있다 — 점수 모델이 항목마다 풀려 라벨을 갖는다.
+        String dashboard = write(boards.board("dashboard.overview", TENANT).orElseThrow());
+        assertTrue(dashboard.contains("\"model\":\"source_risk\""), "RK1이 펼쳐진다");
+        assertTrue(dashboard.contains("\"label\":\"고위험 탐지\""), "점수 항목 라벨이 풀린다");
+        assertTrue(write(boards.board("monitor.security", TENANT).orElseThrow()).contains("\"outside_baseline\""),
+                "방화벽 탭 머리 \"!\"");
+    }
+
+    /** 실제 팩에서 보조 질의가 있는 위젯과 그 자리, scores를 뺀 옛 모양 팩. */
+    private static String legacyPackJson() {
+        ContentPack real = ContentPack.load();
+        Set<String> computed = new LinkedHashSet<>();
+        JsonObject.Builder widgets = JsonObject.builder();
+        real.widgets().forEach((id, w) -> {
+            if (((JsonObject) at(w, "source")).has("inputs")) {
+                computed.add(id);
+            } else {
+                widgets.put(id, w);
+            }
+        });
+        JsonObject.Builder boards = JsonObject.builder();
+        real.boards().forEach((id, b) -> boards.put(id, withoutItems(b, computed)));
+        return write(JsonObject.builder().put("schema_version", 1).put("pack_version", "sha256:legacy")
+                .put("constants", map(real.constants())).put("entities", map(real.entities()))
+                .put("widgets", widgets.build()).put("boards", boards.build()).build());
+    }
+
+    /** 화면(또는 보기)의 배치에서 {@code drop} 위젯의 자리를 뺀다. */
+    private static JsonObject withoutItems(JsonObject board, Set<String> drop) {
+        JsonObject out = board;
+        if (board.has("layout")) {
+            JsonObject layout = (JsonObject) at(board, "layout");
+            List<Json> kept = items(layout, "items").stream().filter(i -> !drop.contains(text(i, "widget"))).toList();
+            out = ContentJson.with(out, "layout", ContentJson.with(layout, "items", JsonArray.of(kept)));
+        }
+        if (board.has("views")) {
+            List<Json> views = items(board, "views").stream().map(v -> (Json) withoutItems((JsonObject) v, drop)).toList();
+            out = ContentJson.with(out, "views", JsonArray.of(views));
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ 기동 실패 (§4.21·§4.23·§4.28)
