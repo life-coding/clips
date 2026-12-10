@@ -211,18 +211,10 @@
             "h": 4
           },
           {
-            "widget": "fw.port_scan_sources",
+            "widget": "fw.scan_sources",
             "x": 0,
             "y": 21,
-            "w": 6,
-            "h": 5,
-            "refresh_s": 60
-          },
-          {
-            "widget": "fw.host_sweep_sources",
-            "x": 6,
-            "y": 21,
-            "w": 6,
+            "w": 12,
             "h": 5,
             "refresh_s": 60
           }

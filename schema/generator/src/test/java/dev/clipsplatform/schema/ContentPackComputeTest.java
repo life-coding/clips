@@ -271,4 +271,105 @@ class ContentPackComputeTest {
         lastWeekOff.source("fw.deny_count_baseline").put("compare", "previous_period");
         assertDoesNotThrow(lastWeekOff::build);
     }
+
+    @Test
+    @DisplayName("V29: lookback은 시계열·비교·기준선과 쓰지 않고 90일까지, within_range 칸은 시각(시각 필드 또는 그 min·max)")
+    void lookback() {
+        Pack ok = pack();
+        assertDoesNotThrow(ok::build);
+        rejects("V29", "시계열", p -> p.source("dashboard.week_heatmap").set("time", json("{\"lookback\":\"30d\"}")));
+        // 순위 변화(rank_change)가 있는 표라 비교 자체는 되지만 되돌아보기와 함께는 안 된다.
+        rejects("V29", "compare", p -> {
+            p.source("ips.first_seen_signatures").put("compare", "previous_period");
+            p.viz("ips.first_seen_signatures").put("rank_change", true);
+        });
+        // 건수 타일(시계열 아님)에 기준선 + 되돌아보기.
+        rejects("V29", "기준선", p -> {
+            p.source("dashboard.blocked_count").remove("compare");
+            p.source("dashboard.blocked_count").set("time", json("{\"lookback\":\"30d\"}"));
+            p.viz("dashboard.blocked_count").set("baseline", json("{}"));
+        });
+        rejects("V29", "90일", p -> p.source("ips.first_seen_signatures").set("time", json("{\"lookback\":\"120d\"}")));
+        // 보조 질의의 lookback도 본다(시계열 보조 질의).
+        rejects("V29", "시계열", p -> p.input("ips.top_signatures_trend", 0).set("time", json("{\"lookback\":\"30d\"}")));
+        rejects("V29", "시각이 아니다", p -> ((ObjectNode) p.viz("ips.first_seen_signatures").get("row_filter")).put("column", "count"));
+        // 시각 필드의 min이 아니라 수 필드의 max면 거절.
+        rejects("V29", "시각이 아니다", p -> {
+            ((ObjectNode) p.source("ips.first_seen_signatures").get("aggregation").get("metrics").get(0)).put("field", "severity");
+        });
+    }
+
+    @Test
+    @DisplayName("V30: 원천 entities는 sources.json 이름만, scope는 device_type만, time_series 없음(V3·V10을 원천 목록으로)")
+    void entitiesSource() {
+        Pack ok = pack();
+        ObjectNode src = ok.source("ips.first_seen_signatures");
+        src.put("from", "entities");
+        ok.widget("ips.first_seen_signatures").remove("scope");
+        ((ObjectNode) src.get("aggregation")).set("fields", json("[\"entity_value\"]"));
+        ((ObjectNode) src.get("aggregation").get("metrics").get(0)).put("field", "entity_first_seen");
+        ((ObjectNode) src.get("aggregation").get("metrics").get(1)).put("field", "entity_last_seen");
+        ok.widget("ips.first_seen_signatures").set("drilldown", json("{\"actions\":[{\"kind\":\"search\"}],\"target\":{\"screen\":\"search\"}}"));
+        ((ArrayNode) ok.viz("ips.first_seen_signatures").get("columns")).remove(0);
+        assertDoesNotThrow(ok::build);
+        rejects("V3", "signature", p -> {
+            p.source("ips.first_seen_signatures").put("from", "entities");
+            p.widget("ips.first_seen_signatures").remove("scope");
+        });
+        rejects("V3", "category", p -> {
+            p.source("ips.first_seen_signatures").put("from", "entities");
+            ((ObjectNode) p.source("ips.first_seen_signatures").get("aggregation")).set("fields", json("[\"entity_value\"]"));
+        });
+        rejects("V10", "time_series", p -> {
+            p.source("dashboard.week_heatmap").put("from", "entities");
+            p.widget("dashboard.week_heatmap").remove("scope");
+        });
+    }
+
+    @Test
+    @DisplayName("V31: 사건 띠 = 시계열 + group_by에 lane + limit ≤ 8, where 칸, 구간 막대 = 검색 질의와 그 칸")
+    void eventStrip() {
+        rejects("V31", "limit", p -> ((ObjectNode) p.source("entity.ip_event_strip").get("aggregation")).put("limit", 20));
+        rejects("V31", "limit", p -> ((ObjectNode) p.source("entity.ip_event_strip").get("aggregation")).remove("limit"));
+        rejects("V31", "group_by", p -> p.viz("entity.ip_event_strip").put("lane", "bucket_start"));
+        rejects("V31", "결과 칸", p -> p.viz("entity.ip_event_strip").set("where",
+                json("[{\"column\":\"action\",\"equals\":\"deny\"}]")));
+        rejects("V21", "없는 질의", p -> p.viz("entity.ip_event_strip").set("spans", json(SPANS)));
+        Pack ok = pack();
+        addAttackSpans(ok);
+        assertDoesNotThrow(ok::build);
+        rejects("V31", "검색 원천", p -> {
+            addAttackSpans(p);
+            ((ObjectNode) p.viz("entity.ip_event_strip").get("spans")).put("input", "main");
+        });
+        rejects("V5", "attack_name", p -> {
+            addAttackSpans(p);
+            ((ObjectNode) p.viz("entity.ip_event_strip").get("spans")).put("label", "attack_name");
+        });
+    }
+
+    private static final String SPANS = "{\"input\":\"attacks\",\"start\":\"attack_started_at\",\"end\":\"attack_last_seen\","
+            + "\"open_when\":{\"column\":\"attack_state\",\"equals\":\"open\"},\"label\":\"zone\",\"lane_label\":\"DDoS 공격\"}";
+
+    private static void addAttackSpans(Pack p) {
+        p.source("entity.ip_event_strip").set("inputs", json("[{\"id\":\"attacks\",\"kind\":\"search\",\"from\":\"attacks\","
+                + "\"scope\":{\"device_type\":\"DDOS\"},\"fields\":[\"attack_id\",\"zone\",\"attack_started_at\","
+                + "\"attack_last_seen\",\"attack_state\"],\"limit\":50}]"));
+        p.viz("entity.ip_event_strip").set("spans", json(SPANS));
+    }
+
+    @Test
+    @DisplayName("V32: 꼬리표 이름이 표 칸과 겹치지 않고, when 칸이 꼬리표 전의 표에 있고, 같은 값은 같은 label·tone")
+    void tags() {
+        rejects("V32", "겹친다", p -> ((ObjectNode) p.viz("fw.scan_sources").get("tags")).put("name", "count"));
+        rejects("V32", "결과 칸", p -> ((ObjectNode) p.viz("fw.scan_sources").get("tags").get("rules").get(0).get("when").get(0))
+                .put("column", "scan_kind"));
+        rejects("V32", "label", p -> ((ObjectNode) p.viz("fw.scan_sources").get("tags").get("rules").get(3))
+                .put("label", "넓게"));
+        rejects("V32", "label", p -> ((ObjectNode) p.viz("fw.scan_sources").get("tags").get("rules").get(3))
+                .put("tone", "warning"));
+        // 꼬리표 칸은 필드 칸이 아니다 — 알약이 되지 않는다(V18).
+        rejects("V18", "필드 칸", p -> ((ObjectNode) p.widget("fw.scan_sources").get("drilldown").get("actions").get(0))
+                .set("columns", json("[\"scan_kind\"]")));
+    }
 }

@@ -47,7 +47,7 @@
         ]
       },
       {
-        "widget": "analysis.target_activity",
+        "widget": "entity.ip_event_strip",
         "x": 0,
         "y": 7,
         "w": 12,
