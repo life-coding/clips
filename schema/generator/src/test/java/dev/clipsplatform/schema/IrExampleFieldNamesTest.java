@@ -162,6 +162,7 @@ class IrExampleFieldNamesTest {
             case "count" -> "count";
             case "sum" -> "sum_" + field;
             case "distinct_count" -> "distinct_" + field;
+            case "percentile" -> "p" + metric.path("p").asInt() + "_" + field;
             default -> op + "_" + field;
         };
     }

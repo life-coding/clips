@@ -141,7 +141,27 @@
           "maxItems": 4,
           "items": { "$ref": "#/$defs/AggSortKey" }
         },
+        "having": {
+          "description": "S13: 집계 **뒤** 조건(SQL HAVING). 그룹을 묶고 지표를 계산한 다음, 정렬·limit **앞에** 모든 조건(and)에 맞는 그룹만 남긴다 — 그래서 limit은 조건에 맞는 그룹 가운데 상위다(예: 건수 순위와 무관하게 고유 포트 ≥ 20인 출발지). 차원 조건은 filter로 쓴다. README §3.6, §4 4.16.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/HavingCondition" }
+        },
         "limit": { "type": "integer", "minimum": 1, "maximum": 100000 }
+      }
+    },
+
+    "HavingCondition": {
+      "title": "집계 뒤 조건 하나 (S13)",
+      "description": "`key` 지표 칸 값 `op` `value`. key는 지표 칸 이름(alias 또는 §5 기본 이름)만 — 차원은 거절(4.16). 칸 값이 null이면 거짓.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "op", "value"],
+      "properties": {
+        "key": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "op": { "enum": ["eq", "ne", "gt", "gte", "lt", "lte"] },
+        "value": { "$ref": "common.schema.json#/$defs/Literal" }
       }
     },
 

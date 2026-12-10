@@ -220,7 +220,8 @@ func TestS8AttacksFieldsAgreeWithRegistry(t *testing.T) {
 	}
 }
 
-// TestS8AttacksAggregationKinds는 공격 원천의 집계 종류가 IR enum의 부분 집합이고 time_series가 없는지 본다(§4 4.13).
+// TestS8AttacksAggregationKinds는 공격 원천의 집계 종류가 IR enum의 부분 집합인지 본다. time_series는 S13부터 받는다
+// (버킷 = 공격 시작 시각, README §3.3) — 집계 종류 다섯이 모두 있어야 한다.
 func TestS8AttacksAggregationKinds(t *testing.T) {
 	src := loadS8Attacks(t)
 	var agg struct {
@@ -241,9 +242,9 @@ func TestS8AttacksAggregationKinds(t *testing.T) {
 		if !all[k] {
 			t.Errorf("모르는 집계 종류 %q", k)
 		}
-		if k == "time_series" {
-			t.Errorf("attacks는 time_series를 받지 않는다(README §4 4.13)")
-		}
+	}
+	if len(src.AggregationKinds) != len(all) {
+		t.Errorf("attacks 집계 종류 %v — S13부터 IR 집계 종류 전부(%d개)", src.AggregationKinds, len(all))
 	}
 }
 
@@ -271,9 +272,6 @@ func TestS8AttacksExamplesUseAttackFields(t *testing.T) {
 		seen++
 		results := map[string]bool{"count": true}
 		if a, ok := doc["aggregation"].(map[string]any); ok {
-			if a["kind"] == "time_series" {
-				t.Errorf("%s: attacks에 time_series", path)
-			}
 			if ms, ok := a["metrics"].([]any); ok {
 				for _, m := range ms {
 					mm := m.(map[string]any)

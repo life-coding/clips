@@ -9,7 +9,7 @@
       "key": ["device_type", "device_id", "attack_id"],
       "time": { "start": "attack_started_at", "end": "attack_last_seen" },
       "default_sort": [{ "field": "attack_started_at", "order": "desc" }],
-      "aggregation_kinds": ["count", "distinct_count", "top_n", "group_by"],
+      "aggregation_kinds": ["count", "distinct_count", "top_n", "group_by", "time_series"],
       "fields": [
         { "name": "device_type", "type": "int32", "reuse": "device_type", "description": "장비 유형 코드. 키의 일부" },
         { "name": "device_id", "type": "int64", "reuse": "device_id", "description": "장비 ID. 키의 일부" },

@@ -282,13 +282,22 @@ class ContentPackTest {
     }
 
     @Test
-    @DisplayName("A14 V10: from attacks는 time_series를 쓸 수 없다")
-    void attacksSourceHasNoTimeSeries() {
+    @DisplayName("V10: 원천의 aggregation_kinds(sources.json)를 따른다 — attacks는 S13부터 time_series를 받고, entities는 받지 않는다")
+    void sourceTimeSeriesFollowsSourcesJson() {
+        Pack ok = pack();
+        ObjectNode w = ok.widget("fw.allow_deny_trend");
+        w.remove("scope");
+        ((ObjectNode) w.get("source")).put("from", "attacks");
+        ((ObjectNode) w.get("source").get("aggregation")).remove("group_by");
+        ((ObjectNode) w.get("source").get("aggregation")).remove("limit");
+        ((ObjectNode) w.get("viz")).remove("series");
+        w.set("drilldown", json("{\"actions\":[{\"kind\":\"time_zoom\"}],\"target\":{\"screen\":\"search\"}}"));
+        assertDoesNotThrow(ok::build);
         String msg = rejected(p -> {
-            ObjectNode w = p.widget("fw.allow_deny_trend");
-            w.remove("scope");
-            ((ObjectNode) w.get("source")).put("from", "attacks");
-            ((ObjectNode) w.get("source").get("aggregation")).remove("group_by");
+            ObjectNode e = p.widget("fw.allow_deny_trend");
+            e.remove("scope");
+            ((ObjectNode) e.get("source")).put("from", "entities");
+            ((ObjectNode) e.get("source").get("aggregation")).remove("group_by");
         });
         assertTrue(msg.contains("time_series") && msg.contains("V10"), msg);
     }

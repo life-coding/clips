@@ -1,0 +1,19 @@
+{
+  "$comment": "S13 DL6 — 날마다 시작한 공격 수와 그 공격들의 최고 속도(존별). 원천 attacks의 time_series는 공격 시작 시각(attack_started_at)이 든 버킷 하나에만 공격을 넣는다 — 버킷 합 = 기간에 시작한 공격 수(README §3.3 '시계열'). 실행은 H 후속이라 pending/",
+  "version": "v0",
+  "source": "attacks",
+  "time_range": {
+    "from": "2026-11-09T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "time_series",
+    "interval": "1d",
+    "metrics": [
+      { "op": "count" },
+      { "op": "max", "field": "attack_peak_rate", "alias": "peak_rate" }
+    ],
+    "group_by": ["zone"],
+    "limit": 20
+  }
+}

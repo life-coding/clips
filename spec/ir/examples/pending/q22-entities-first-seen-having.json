@@ -1,0 +1,27 @@
+{
+  "$comment": "S13 NW4 — 장비를 가로질러 이 기간(2026-12-08)에 처음 본 위협 출발지 IP를 엔진에서 고른다: min(entity_first_seen) ≥ 기간 시작(having). q19는 받은 쪽(within_range)이 골라 limit에 잘릴 수 있었다(README §3.4·§3.6). pending/",
+  "version": "v0",
+  "source": "entities",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "entity_kind", "value": { "type": "string", "value": "src_ip" } },
+      { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } }
+    ]
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["entity_ip"],
+    "metrics": [
+      { "op": "min", "field": "entity_first_seen", "alias": "first_seen" },
+      { "op": "sum", "field": "entity_events" }
+    ],
+    "having": [{ "key": "first_seen", "op": "gte", "value": { "type": "timestamp", "value": "2026-12-08T00:00:00Z" } }],
+    "sort": [{ "key": "first_seen", "order": "desc" }],
+    "limit": 100
+  }
+}
