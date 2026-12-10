@@ -229,6 +229,71 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
   마지막 레코드 시각 기준이라 원본(ddos)보다 오래 남을 수 있다 — 같은 시각 범위에서 원본 레코드가 지워진 뒤에도 공격 행은 남아 있을 수 있다.
 - "응답 없음"(끝 로그를 잃은 공격) 판정은 하지 않는다. 화면이 `attack_last_seen`의 나이로 보인다(F11 결정 — 결과가 질의 시각에 따라 달라지지 않게).
 
+### 3.4 원천 `entities` — 개체 단위 행 (S12)
+
+> 쉬운 요약: "지난 30일에 한 번도 없던 출발지 IP가 오늘 나왔다"를 원본 30일을 매번 훑지 않고 답한다. 저장소가 IP·포트·앱 같은 값마다
+> **날마다 건수와 처음·마지막 시각**을 모아 두고(F13), `source: "entities"`로 질의하면 **개체 하나 = 행 하나**를 읽는다.
+> 값 종류가 적은 필드(공격명·존 쌍·국가)는 이 원천 없이 레코드 집계 `min(event_time)` + 되돌아보기 기간으로 된다(spec/content/README.md §4.29) —
+> security-content-v2 SC2-D4 (c).
+
+**행과 키.** 행 하나 = 장비 하나 안의 (카테고리, 개체 종류, 값) 하나. 키 `device_type`·`device_id`·`category`·`entity_kind`·`entity_value`
+(테넌트·site는 실행 계층이 주입). 필드 목록은 [sources.json](sources.json) `entities`가 기계가 읽는 원본이다.
+
+| 필드 | 타입 | 뜻 |
+|---|---|---|
+| `device_type`·`device_id`·`category` | 레코드 필드 그대로 | 키의 일부 |
+| `entity_kind` | string (`cs`) | **값을 읽은 레코드 필드 이름**(`src_ip`·`dst_ip`·`dst_port`·`app`·`signature` …). 장비 이름·모듈이 아니라 필드 이름이라 장비 분기가 없다(ADR-0009) |
+| `entity_value` | string (`cs`) | 값의 정규 글자 표현 — IP 정규 표기(IPv4 점 십진, IPv6 RFC 5952 소문자), 수 10진, 문자열은 레코드 값 그대로(`ci` 필드도 접지 않는다) |
+| `entity_ip` | ip | 레코드 필드 타입이 `ip`인 종류면 그 IP, 아니면 값 없음 — IP 조건(`eq`·`in`)·드릴다운·개체 사전(spec/content §4.19)에 쓴다 |
+| `entity_port` | int32 | 필드 이름이 `_port`로 끝나고 타입이 `int32`인 종류면 그 값, 아니면 값 없음 |
+| `entity_first_seen` | timestamp | 보관 중인 날 가운데 **기간 끝(`to`)보다 이른 날들**의 `min(event_time)` — 기간 시작으로 자르지 않는다 |
+| `entity_last_seen` | timestamp | 기간과 겹친 날들의 `max(event_time)` |
+| `entity_events` | int64 | 기간과 겹친 날들의 레코드 수 합 |
+| `entity_days` | int32 | 기간과 겹친 날 가운데 레코드가 있던 날 수 |
+
+**시간 뜻 — 날 단위.** 저장 단위가 UTC 하루라서 `time_range [from, to)`는 **날 단위로 넓혀** 읽는다: 행은 [⌊from⌋날, ⌈to⌉날)과 겹친 날에
+레코드가 하나라도 있는 개체다. `entity_events`·`entity_days`·`entity_last_seen`은 그 날들로 계산하고, `entity_first_seen`만 `to` 이전의 보관된
+모든 날로 계산한다. 그래서:
+
+| 질문 | 질의 |
+|---|---|
+| 이 기간에 **처음** 본 출발지 IP | `entity_kind eq "src_ip"`, `group_by(entity_ip)` + `min(entity_first_seen)` 늦은 순 → 그 값 ≥ `from`인 행([예제 q19](examples/pending/q19-entities-new-sources.json)). 화면은 받은 행 조건 `within_range`로 고른다(spec/content §4.29). **필터에 `entity_first_seen gte from`을 넣지 않는다** — 필터는 장비별 행에 걸려, 다른 장비가 먼저 본 IP도 "처음"이 된다(장비 하나만 보는 화면이면 필터로 써도 된다) |
+| 지난 30일 동안 **드물게**(이틀 이하) 본 IP | 기간 30일 + `entity_days lte 2` |
+| 개체 하나의 처음·마지막(옆 패널 머리 카드) | `entity_value eq …` 또는 `entity_ip eq …`, `group_by(device_type)` + `min(entity_first_seen)`·`max(entity_last_seen)` |
+
+- 날 경계 때문에 `entity_events`는 기간 경계의 날 전체를 센다(예: "지난 1시간"이 오늘 하루 전체가 된다). 건수가 기간에 정확해야 하는 카드는 레코드 원천을 쓴다. `meta`에 넓힌 기간을 돌려준다(아래 엔진).
+- `time_range.field`는 생략하거나 `event_time`(4.12와 같은 규칙).
+- "처음 본 것"의 지평은 **보관 기간**이다(저장소 설정 `entity.retention_days`, 기본 90일). 그보다 오래전에 마지막으로 본 값은 다시 "처음"이 된다. 화면 ⓘ에 "지난 N일 안에서 처음"이라고 적는다.
+
+**쓸 수 있는 연산.** 필터는 모든 `op`. 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`(`time_series` 거절 — 4.13). 지표는 필드 타입 규칙(3.20) 그대로
+— 장비를 가로지른 처음 본 시각은 `group_by(entity_kind, entity_value)` + `min(entity_first_seen)`. 검색 기본 정렬은 `entity_first_seen desc`, 커서 tiebreaker는 키.
+롤업은 쓰지 않는다(`meta.from_rollup` 비어 있음).
+
+**무엇을 모으나 (저장소 설정 — 콘텐츠·IR이 아니다).** 모든 필드를 모으면 값 종류가 폭발한다. 저장소 설정 `entity.kinds`가 (카테고리, 필드[, `action` 값 목록]) 쌍을 정한다.
+기본(F13 제안): `threat`: `src_ip`·`dst_ip`·`signature`, `traffic`: `src_ip`(막은 조치 — 콘텐츠 상수 `blocked_action`과 같은 값)·`dst_port`(`allow`)·`app`. 목록에 없는
+종류를 조건으로 쓰면 행이 없을 뿐 오류가 아니다(빈 결과). 그래서 콘텐츠는 기본 목록의 종류만 쓴다 — 목록을 바꾸는 저장소 설정과 콘텐츠는 F·A가 함께 고친다. 원천 `entities`를 지원하는 엔진은 query-engine.md §5.10대로 그 원천의 모든 필드·연산을 지원한다.
+
+**이름 규칙.** 공격 원천과 같다 — 레코드 필드와 뜻이 같은 칸은 그 이름(`device_type`·`device_id`·`category`), 개체 단위에만 있는 칸은 `entity_` 접두어.
+레코드 필드 이름 `src_ip`를 값 칸으로 재사용하지 **않는** 이유: 개체 행의 IP는 출발지일 수도 목적지일 수도 있어(`entity_kind`가 정한다) 같은 이름이면 뜻이 원천마다 달라진다.
+
+**엔진.**
+
+| 엔진 | 지원 | 구현 메모 |
+|---|---|---|
+| 기준 구현 InMemory (H) | **반드시.** 뜻의 기준 | 가진 레코드에서 `entity.kinds`대로 (키, UTC 날)별 건수·min·max를 만든 뒤 위 표를 계산한다 |
+| ClickHouse (H, `data-store-clickhouse`) | **반드시** | F13 상태 표 `entity_seen_daily`(아래)를 읽는다. `entity_first_seen`은 같은 키의 `day < ⌈to⌉날` 행들의 `min(first_time)` |
+| Lucene (G) | 선택(`capabilities().sources`에 없으면 4.14로 거절) | |
+
+**F13이 저장할 것 (상태 표).**
+
+| 항목 | 내용 |
+|---|---|
+| 표 | `entity_seen_daily` — 키 (`tenant_id`, `site_id`, `device_type`, `device_id`, `category`, `entity_kind`, `entity_value`, `day`(UTC Date)), 값 `events`(합), `first_time`(min `event_time`), `last_time`(max), `entity_ip`(IP 종류면)·`entity_port`(포트 종류면). AggregatingMergeTree(공격 상태 표 `ddos_attack_state`와 같은 방식, 로그 표 MV) |
+| 무엇을 | 위 `entity.kinds`(저장소 설정). 값이 비었거나(`null`·빈 문자열) 0.0.0.0이면 넣지 않는다 |
+| 보관 | `entity.retention_days`(기본 90, 최소 35 — 30일 되돌아보기 + 여유). `day` 기준 TTL. 원본 로그 보관(threat 1년, traffic 90일)과 따로 — 원본이 지워져도 "처음 본 것"이 남는다 |
+| 크기 | 행 수 ≈ 장비 × 종류 × 하루 고유 값 × 보관 일. 막은 출발지 IP가 가장 크다 — I가 20k EPS 측정 데이터로 잰다(SC2-N3). 넘치면 종류를 줄이는 것은 저장소 설정이다(콘텐츠·IR 변경 없음) |
+| 채우기 | 기존 DB는 원본 보관 범위만큼 한 번 채운다(공격 상태 표와 같은 절차, schema/ddl/clickhouse/README.md §7) |
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -246,8 +311,8 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.9 | `AggSortKey.key`가 차원 필드 이름이거나 지표 컬럼 이름이어야 한다 | `urn:problem:data.query.unknown-sort-key` |
 | 4.10 | 엔진이 지원하지 않는 기능(예: `approximate: false`, 흔하지 않은 `interval`, 아직 구현하지 않은 지표 `min`·`max`·`avg`)은 명확히 거절한다 | `urn:problem:data.query.unsupported-capability` (spec/interfaces/query-engine.md §5) |
 | 4.11 | `min`·`max`는 `int32`·`int64`·`double`·`timestamp` 필드에만, `avg`는 `int32`·`int64`·`double` 필드에만 쓴다(§3.2 3.20). 별칭은 가리키는 필드의 타입으로 본다. 모듈마다 타입이 다른 장비 칸은 query-engine.md §5.6 `unsupportedFieldUses`(쓰임 `metric`)로 미리 알린다 | `urn:problem:data.query.field-type-mismatch` |
-| 4.12 | `source: "attacks"`(§3.3)에서는 필드 이름이 [sources.json](sources.json) `attacks.fields`에 있어야 한다(레코드 필드·별칭·장비 칸은 쓸 수 없다 — 4.6의 이름 공간 대신). `time_range.field`는 생략하거나 `event_time` | `urn:problem:data.query.unknown-field` / `urn:problem:data.query.invalid-time-range` |
-| 4.13 | `source: "attacks"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만. `time_series`는 거절한다 | `urn:problem:data.query.unsupported-capability` |
+| 4.12 | `source: "attacks"`(§3.3)·`"entities"`(§3.4)에서는 필드 이름이 [sources.json](sources.json) 그 원천의 `fields`에 있어야 한다(레코드 필드·별칭·장비 칸은 쓸 수 없다 — 4.6의 이름 공간 대신). `time_range.field`는 생략하거나 `event_time` | `urn:problem:data.query.unknown-field` / `urn:problem:data.query.invalid-time-range` |
+| 4.13 | `source: "attacks"`·`"entities"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만. `time_series`는 거절한다 | `urn:problem:data.query.unsupported-capability` |
 | 4.14 | 엔진이 `capabilities().sources`에 없는 원천을 받으면 거절한다(4.10의 한 경우). `records`만 아는 옛 엔진은 `source` 속성 자체를 모르는 속성으로 거절한다(§9) | `urn:problem:data.query.unsupported-capability` |
 | 4.15 | **목록 필드는 필터에만** (S11-IA). 타입이 목록(`string[]`·`int64[]` — 레코드는 스키마 field-index, 원천 `attacks`는 [sources.json](sources.json) `filter_only`)인 필드는 **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`), **검색 정렬 키**(`sort[].field`), **지표 필드**(`distinct_count`·`sum`·`min`·`max`·`avg`의 `field`)로 쓸 수 없다. 필터(원소마다 비교, 3.14)와 검색 `fields`(투영 — 목록 그대로 돌려준다)에는 쓴다. 별칭은 가리키는 필드의 타입으로 본다. 모든 엔진·원천에 같다 — 엔진 능력이 아니라 IR 규칙이다 | `urn:problem:data.query.field-type-mismatch` |
 
@@ -365,6 +430,9 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     §3 의미 변경이지만 **`version`은 `"v0"` 그대로다.** 이유: ① 이 칸을 계산하는 엔진이 아직 없다(기준 구현·ClickHouse 엔진은 H 후속,
     F11 상태 표는 ddos `rate`만 모았는데 DPX ddos 로그에는 속도 칸이 없어 **늘 값 없음**이었다) ② 지금 데이터에서 바뀌는 것은 "값 없음 → 값"이다.
     ddos `rate`가 있는 장비라면 최댓값의 후보가 늘어 값이 커질 수는 있어도 작아지지 않는다. 저장된 질의의 모양·이름·타입은 바뀌지 않는다.
+  - **S12 (2026-12-10):** 원천 enum에 `entities`(개체 단위 행, §3.4, [sources.json](sources.json))를 더했다. "새 `enum` 값 추가"라
+    **`version`은 `"v0"` 그대로다.** `source`를 생략하거나 `records`·`attacks`인 질의의 뜻은 그대로다. 4.12·4.13이 `entities`에도 같다.
+    모르는 엔진은 `capabilities().sources`에 넣지 않고 4.14로 거절한다.
   - **S11-IA (2026-12-09):** 목록 필드(`string[]`·`int64[]`)는 필터와 검색 `fields`에만 쓴다(§4 4.15, §3 3.16 고침, sources.json `filter_only`).
     H15 남은 문제 1의 lead 결정 (a). **`version`은 `"v0"` 그대로다** — 이유는 §4 4.15 아래 "버전"(쓰는 질의가 없고 기본 엔진은 이미 거절했다).
 

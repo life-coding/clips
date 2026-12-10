@@ -92,6 +92,9 @@ public final class QueryValidator {
                 }
                 yield attacks;
             }
+            // S12: 검사기(sources.json entities)는 H 후속. 지금은 어느 엔진도 이 원천을 알리지 않아 위의 4.14에서 먼저 거절된다.
+            case ENTITIES -> throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/source",
+                    "원천 entities는 아직 실행하지 않는다");
         };
     }
 

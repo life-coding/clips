@@ -16,7 +16,7 @@
     "version": { "$ref": "common.schema.json#/$defs/Version" },
 
     "source": {
-      "description": "읽는 행의 종류(S8). 생략하면 `records`(로그 레코드와 롤업). `attacks`면 공격 단위 행을 집계한다 — 쓸 수 있는 집계 종류와 시간 뜻은 README.md §3.3.",
+      "description": "읽는 행의 종류(S8). 생략하면 `records`(로그 레코드와 롤업). `attacks`면 공격 단위 행을 집계한다 — 쓸 수 있는 집계 종류와 시간 뜻은 README.md §3.3. `entities`면 개체 단위 행(S12, §3.4).",
       "$ref": "common.schema.json#/$defs/Source"
     },
 

@@ -12,8 +12,8 @@
 
     "Source": {
       "title": "질의 원천",
-      "description": "질의가 읽는 행의 종류(S8). 생략하면 `records`다.\n- `records`: 로그 레코드(Journal 레코드 하나 = 행 하나)와 그 롤업. v0의 원래 뜻이다.\n- `attacks`: 공격 단위 행(공격 하나 = 행 하나, 보안 콘텐츠 SC-R8). 필드 목록은 sources.json, 뜻은 README.md §3.3.\n원천마다 쓸 수 있는 필드·집계·시간 뜻이 다르다. 엔진이 못 하는 원천은 `unsupported-capability`로 거절한다(§4 4.10).",
-      "enum": ["records", "attacks"],
+      "description": "질의가 읽는 행의 종류(S8). 생략하면 `records`다.\n- `records`: 로그 레코드(Journal 레코드 하나 = 행 하나)와 그 롤업. v0의 원래 뜻이다.\n- `attacks`: 공격 단위 행(공격 하나 = 행 하나, 보안 콘텐츠 SC-R8). 필드 목록은 sources.json, 뜻은 README.md §3.3.\n- `entities`: 개체 단위 행(장비·카테고리·개체 종류·값 하나 = 행 하나, S12 — 처음 본 것·드문 것). 뜻은 README.md §3.4.\n원천마다 쓸 수 있는 필드·집계·시간 뜻이 다르다. 엔진이 못 하는 원천은 `unsupported-capability`로 거절한다(§4 4.10).",
+      "enum": ["records", "attacks", "entities"],
       "default": "records"
     },
 

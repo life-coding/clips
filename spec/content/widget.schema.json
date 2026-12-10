@@ -176,7 +176,7 @@
       "properties": {
         "kind": {
           "enum": ["stat", "line", "stacked_bar", "mirror_area", "gantt", "top_table", "matrix", "bar", "list",
-                   "heatmap_week", "chain", "phase_compare", "layers"]
+                   "heatmap_week", "chain", "phase_compare", "layers", "event_strip"]
         }
       },
       "oneOf": [
@@ -192,7 +192,8 @@
         { "$ref": "#/$defs/HeatmapWeekViz" },
         { "$ref": "#/$defs/ChainViz" },
         { "$ref": "#/$defs/PhaseCompareViz" },
-        { "$ref": "#/$defs/LayersViz" }
+        { "$ref": "#/$defs/LayersViz" },
+        { "$ref": "#/$defs/EventStripViz" }
       ]
     },
 
@@ -339,6 +340,7 @@
         "row_filter": { "$ref": "#/$defs/RowFilter" },
         "score": { "$ref": "#/$defs/Score" },
         "row_trend": { "$ref": "#/$defs/RowTrend" },
+        "tags": { "$ref": "#/$defs/Tags" },
         "rank_change": {
           "description": "S11(VA4): 행마다 지난 기간 대비 순위 변화(↑3 · ↓2 · 신규 · =)를 \"변화\" 칸으로 그린다. 원천의 `compare: previous_period` 질의를 쓴다 — 원천에 그것이 있어야 한다(V26). README §4.26.",
           "type": "boolean",
@@ -405,7 +407,8 @@
           "default": false
         },
         "tone": { "enum": ["neutral", "alert"], "default": "neutral" },
-        "row_filter": { "$ref": "#/$defs/RowFilter" }
+        "row_filter": { "$ref": "#/$defs/RowFilter" },
+        "tags": { "$ref": "#/$defs/Tags" }
       }
     },
 
@@ -428,9 +431,14 @@
         "gt": { "description": "S11: 수 비교(칸 값 > 이 값). 칸 값이 수가 아니거나 `null`이면 거짓.", "type": "number" },
         "gte": { "description": "S11: 칸 값 ≥ 이 값.", "type": "number" },
         "lt": { "description": "S11: 칸 값 < 이 값.", "type": "number" },
-        "lte": { "description": "S11: 칸 값 ≤ 이 값.", "type": "number" }
+        "lte": { "description": "S11: 칸 값 ≤ 이 값.", "type": "number" },
+        "within_range": {
+          "description": "S12: 칸 값(시각)이 **화면 기간** [from, to) 안이다. 되돌아보기 기간(`time.lookback`)으로 읽은 처음 본 시각에서 '이 기간에 처음 본 것'만 남긴다(NW1·NW4, README §4.29). 칸 값이 시각이 아니거나 `null`이면 거짓.",
+          "const": true
+        }
       },
       "oneOf": [
+        { "required": ["within_range"] },
         { "required": ["equals"] },
         { "required": ["in"] },
         { "required": ["gt"] },
@@ -660,14 +668,22 @@
     },
 
     "QueryTime": {
-      "title": "질의 기간 (S11)",
-      "description": "생략하면 화면 기간. `anchor`면 다른 질의(보조 질의)가 돌려준 **행 하나의 시각 칸**으로 기간을 정한다 — DDoS 공격 전·중·후(DL1·DH1, README §4.25).",
+      "title": "질의 기간 (S11·S12)",
+      "description": "생략하면 화면 기간. `anchor`면 다른 질의(보조 질의)가 돌려준 **행 하나의 시각 칸**으로 기간을 정한다 — DDoS 공격 전·중·후(DL1·DH1, README §4.25). S12 `lookback`이면 화면 기간 끝에서 그만큼 **되돌아본** 기간으로 읽는다 — 처음 본 것·드문 것(NW1·NW2, README §4.29). 둘 중 하나만.",
       "type": "object",
       "additionalProperties": false,
-      "required": ["anchor"],
       "properties": {
-        "anchor": { "$ref": "#/$defs/Anchor" }
-      }
+        "anchor": { "$ref": "#/$defs/Anchor" },
+        "lookback": {
+          "description": "S12: 질의 기간 = [to − max(`lookback`, 화면 기간 길이), to). 화면 기간보다 짧아지지 않는다. 1일~90일. `time_series` 질의·비교(`compare`)·기준선 위젯에는 쓰지 않는다(V29).",
+          "type": "string",
+          "pattern": "^([1-9]|[1-8][0-9]|90)d$"
+        }
+      },
+      "oneOf": [
+        { "required": ["anchor"] },
+        { "required": ["lookback"] }
+      ]
     },
 
     "Anchor": {
@@ -1043,6 +1059,70 @@
             { "$ref": "#/$defs/StackedBarViz" },
             { "$ref": "#/$defs/MirrorAreaViz" }
           ]
+        }
+      }
+    },
+
+    "Tags": {
+      "title": "행 꼬리표 (S12)",
+      "description": "행마다 조건으로 붙이는 꼬리표 칸(예: BH1 '포트 스캔'·'훑기'). `rules`를 차례로 보고 **처음 맞는 규칙의 `value`**가 그 행의 `name` 칸 값이 된다(없으면 `null`). 표 `columns`가 `name`을 가리키면 그 칸에 `label` 칩(`tone` 색 + 글자)을 그리고, `row_filter`도 `name`을 볼 수 있다(꼬리표 → 행 거르기 순서). 질의는 바꾸지 않는다. README §4.32.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "rules"],
+      "properties": {
+        "name": { "$ref": "common.schema.json#/$defs/Column" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "rules": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 6,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["value", "label", "when"],
+            "properties": {
+              "value": { "type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$" },
+              "label": { "$ref": "common.schema.json#/$defs/Title" },
+              "tone": { "enum": ["neutral", "info", "warning", "critical"], "default": "neutral" },
+              "when": { "$ref": "#/$defs/RowConditions" }
+            }
+          }
+        }
+      }
+    },
+
+    "EventStripViz": {
+      "title": "사건 띠 (S12, EN1)",
+      "description": "개체 하나(IP·존·장비 …)의 **장비를 가로지른 시간축**. 줄(`lane` 칸 값, 보통 `device_type`) 하나에 버킷마다 점(크기 3단계 = 값의 세 구간), 같은 x축에 공격 구간 막대(`spans`). 원천은 `time_series` + `group_by`에 `lane`(V31). README §4.31.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "lane", "value"],
+      "properties": {
+        "kind": { "const": "event_strip" },
+        "lane": { "$ref": "common.schema.json#/$defs/Column" },
+        "value": { "$ref": "common.schema.json#/$defs/Measure" },
+        "where": { "$ref": "#/$defs/RowConditions" },
+        "spans": {
+          "description": "구간 막대 줄. `input`(검색 보조 질의, 보통 `from: attacks`)의 행마다 [`start`, `end` 또는 지금) 막대를 `lane_label` 줄에 그린다. `label` 칸 값을 막대 위 작은 글자로.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["input", "start", "end", "lane_label"],
+          "properties": {
+            "input": { "$ref": "common.schema.json#/$defs/QueryId" },
+            "start": { "$ref": "common.schema.json#/$defs/Column" },
+            "end": { "$ref": "common.schema.json#/$defs/Column" },
+            "open_when": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["column", "equals"],
+              "properties": {
+                "column": { "$ref": "common.schema.json#/$defs/Column" },
+                "equals": { "type": ["string", "number"] }
+              }
+            },
+            "label": { "$ref": "common.schema.json#/$defs/Column" },
+            "lane_label": { "$ref": "common.schema.json#/$defs/Title" }
+          }
         }
       }
     },

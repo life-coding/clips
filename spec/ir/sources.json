@@ -1,5 +1,5 @@
 {
-  "$comment": "IR 원천(common.schema.json Source)마다 쓸 수 있는 필드와 집계. records는 스키마 레지스트리(schema/model, A 흐름)가 필드를 소유하므로 여기 적지 않는다. attacks의 뜻은 README.md §3.3이 정하고 이 파일은 기계가 읽는 목록이다(엔진·생성기·검증기가 같은 목록을 쓴다). 필드 추가만 같은 버전에서 허용한다(README §9). filter_only = 그 칸은 필터(와 검색 fields 투영)에만 쓴다 — 목록 타입(string[]·int64[]) 칸은 늘 참이다(README §4 4.15, S11-IA). 이름 규칙: 레코드 필드와 뜻이 같은 칸은 그 이름 그대로(reuse = 그 레코드 필드 이름), 공격 단위에만 있는 칸은 attack_ 접두어 — 어떤 이름도 원천에 따라 뜻이 바뀌지 않게 한다.",
+  "$comment": "IR 원천(common.schema.json Source)마다 쓸 수 있는 필드와 집계. records는 스키마 레지스트리(schema/model, A 흐름)가 필드를 소유하므로 여기 적지 않는다. attacks의 뜻은 README.md §3.3이 정하고 이 파일은 기계가 읽는 목록이다(엔진·생성기·검증기가 같은 목록을 쓴다). 필드 추가만 같은 버전에서 허용한다(README §9). filter_only = 그 칸은 필터(와 검색 fields 투영)에만 쓴다 — 목록 타입(string[]·int64[]) 칸은 늘 참이다(README §4 4.15, S11-IA). 이름 규칙: 레코드 필드와 뜻이 같은 칸은 그 이름 그대로(reuse = 그 레코드 필드 이름), 공격 단위에만 있는 칸은 attack_ 접두어, 개체 단위에만 있는 칸은 entity_ 접두어(S12) — 어떤 이름도 원천에 따라 뜻이 바뀌지 않게 한다.",
   "version": "v0",
   "sources": {
     "attacks": {
@@ -22,6 +22,27 @@
         { "name": "attack_phase_count", "type": "int32", "description": "본 단계 수 = attack_phases의 원소 수(0~4)" },
         { "name": "attack_state", "type": "string", "collation": "ci", "enum": ["open", "closed"], "description": "end 단계를 봤으면 closed, 아니면 open(진행 중). 시간 초과 판정은 없다" },
         { "name": "attack_events", "type": "int64", "description": "이 공격의 레코드 수" }
+      ]
+    },
+    "entities": {
+      "title": "개체 단위 행",
+      "description": "개체 하나(장비 하나 안의 카테고리·개체 종류·값 하나) = 행 하나(S12). 값 종류가 많은 필드(IP·포트·앱)의 '처음 본 것·드문 것'을 원본 30일을 훑지 않고 읽는다(security-content-v2 SC2-D4 (c)). 원천 레코드는 저장소 설정 entity.kinds에 적힌 (카테고리, 필드[, 조치]) 쌍의 레코드이고, 저장소는 UTC 하루 단위로 모아 둔다(F13 상태 표, README.md §3.4).",
+      "key": ["device_type", "device_id", "category", "entity_kind", "entity_value"],
+      "time": { "start": "entity_first_seen", "end": "entity_last_seen", "granularity": "1d" },
+      "default_sort": [{ "field": "entity_first_seen", "order": "desc" }],
+      "aggregation_kinds": ["count", "distinct_count", "top_n", "group_by"],
+      "fields": [
+        { "name": "device_type", "type": "int32", "reuse": "device_type", "description": "장비 유형 코드. 키의 일부" },
+        { "name": "device_id", "type": "int64", "reuse": "device_id", "description": "장비 ID. 키의 일부" },
+        { "name": "category", "type": "string", "collation": "ci", "reuse": "category", "description": "원천 레코드의 카테고리(threat·traffic …). 키의 일부" },
+        { "name": "entity_kind", "type": "string", "collation": "cs", "description": "개체 종류 = 값을 읽은 레코드 필드 이름(src_ip·dst_ip·dst_port·app·signature …). 장비 분기 없이 필드 이름만 쓴다(ADR-0009). 키의 일부" },
+        { "name": "entity_value", "type": "string", "collation": "cs", "description": "값의 정규 글자 표현: IP는 정규 표기(IPv4 점 십진, IPv6 RFC 5952 소문자), 수는 10진, 문자열은 레코드 값 그대로(ci 필드도 접지 않는다). 키의 일부" },
+        { "name": "entity_ip", "type": "ip", "description": "레코드 필드 타입이 ip인 종류면 그 IP, 아니면 값 없음. IP 조건·드릴다운·개체 사전용" },
+        { "name": "entity_port", "type": "int32", "description": "레코드 필드 이름이 _port로 끝나고 타입이 int32인 종류면 그 값, 아니면 값 없음" },
+        { "name": "entity_first_seen", "type": "timestamp", "description": "보관 중인 날 가운데 기간 끝(to)보다 이른 날들의 min(event_time) — 기간 시작으로 자르지 않는다. '이 기간에 처음 본 것' = entity_first_seen ≥ from" },
+        { "name": "entity_last_seen", "type": "timestamp", "description": "기간과 겹친 날들의 max(event_time)" },
+        { "name": "entity_events", "type": "int64", "description": "기간과 겹친 날들의 레코드 수 합(날 단위 — 경계 날은 그날 전체)" },
+        { "name": "entity_days", "type": "int32", "description": "기간과 겹친 날 가운데 레코드가 있던 날(UTC) 수. '드문 것' 판정용" }
       ]
     }
   }

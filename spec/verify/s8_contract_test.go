@@ -100,7 +100,7 @@ func loadS8Model(t *testing.T) (fields map[string]s8ModelField, aliases map[stri
 	return fields, aliases
 }
 
-// TestS8SourceEnum은 IR 원천 enum이 records(기본)·attacks이고, 두 루트 스키마가 선택 속성으로 가리키는지 본다.
+// TestS8SourceEnum은 IR 원천 enum이 records(기본)·attacks(S8)·entities(S12)이고, 두 루트 스키마가 선택 속성으로 가리키는지 본다.
 // 같은 메이저 버전에서는 추가만 허용한다(spec/ir/README.md §9) — 기본값이 records여야 옛 질의의 뜻이 그대로다.
 func TestS8SourceEnum(t *testing.T) {
 	var common struct {
@@ -113,8 +113,8 @@ func TestS8SourceEnum(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := common.Defs["Source"]
-	if !reflect.DeepEqual(src.Enum, []string{"records", "attacks"}) || src.Default != "records" {
-		t.Errorf("Source = %v default %q, want [records attacks] default records", src.Enum, src.Default)
+	if !reflect.DeepEqual(src.Enum, []string{"records", "attacks", "entities"}) || src.Default != "records" {
+		t.Errorf("Source = %v default %q, want [records attacks entities] default records", src.Enum, src.Default)
 	}
 	for _, name := range []string{"query.schema.json", "aggregation.schema.json"} {
 		var root struct {
@@ -361,7 +361,7 @@ func TestS8SchemaShapes(t *testing.T) {
 		{"집계: source records", true, `{"version":"v0","source":"records",` + tr + `,"aggregation":{"kind":"count"}}`, "agg"},
 		{"집계: source attacks", true, `{"version":"v0","source":"attacks",` + tr + `,"aggregation":{"kind":"count"}}`, "agg"},
 		{"검색: source attacks", true, `{"version":"v0","source":"attacks",` + tr + `}`, "query"},
-		{"집계: 모르는 원천", false, `{"version":"v0","source":"entities",` + tr + `,"aggregation":{"kind":"count"}}`, "agg"},
+		{"집계: 모르는 원천", false, `{"version":"v0","source":"sessions",` + tr + `,"aggregation":{"kind":"count"}}`, "agg"},
 		{"검색: 원천이 객체", false, `{"version":"v0","source":{"kind":"attacks"},` + tr + `}`, "query"},
 	}
 	for _, tc := range irCases {

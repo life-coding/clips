@@ -720,6 +720,85 @@ DH1 예([ddos.health_layers.json](examples/widgets/ddos.health_layers.json)): �
 | 사용 불가 | 어느 질의든 실행 불가면 위젯 전체 `unavailable`(§4.21) |
 | 기준선 쌓는 중 | §4.22 — 띠·"!" 없이 "기준선 쌓는 중(N일)" |
 
+### 4.29 되돌아보기 기간 (`time.lookback`)·기간 안 조건 (`within_range`) (S12, NW1·NW2·NW3, SC2-D4 (c))
+
+> 쉬운 요약: "지난 30일에 한 번도 없던 공격명이 오늘 나왔다"를 보려면 화면 기간(24시간)보다 **긴 기간**을 읽어야 한다. 질의에 되돌아볼 길이를 적으면
+> 화면이 그만큼 앞에서부터 읽고, 받은 행 가운데 처음 본 시각이 **화면 기간 안**인 것만 남긴다. 값 종류가 적은 필드(공격명·존 쌍·국가)에 쓴다.
+> 종류가 많은 필드(IP·포트·앱)는 원본 30일을 훑게 되므로 원천 `entities`(§4.30)를 쓴다.
+
+| 칸 | 자리 | 뜻 |
+|---|---|---|
+| `time.lookback` | 원천·보조 질의 | 질의 기간 = [to − max(`lookback`, 화면 기간 길이), to). 1d~90d. `anchor`와 함께 쓰지 않는다(스키마) |
+| `row_filter.within_range: true` | `top_table`·`list` | 칸 값(시각)이 **화면 기간** [from, to) 안인 행만. 시각이 아니거나 `null`이면 거짓 |
+
+| 규칙 | 내용 |
+|---|---|
+| 쓰는 곳 | `group_by`·`top_n`·`count`·`distinct_count` 질의와 검색. **`time_series`에는 쓰지 않는다** — x축이 화면 기간과 어긋난다. 비교(`compare`)·기준선 위젯에도 쓰지 않는다(둘 다 기간을 따로 옮긴다) (V29) |
+| 정렬 | "처음 본 것"은 `min(event_time)` 늦은 순(`sort first_seen desc`)으로 받는다 — `limit`에 잘려도 화면 기간 안의 행은 앞에 있다. 잘렸으면 발에 "상위 N개만"(§4.28) |
+| 비용 | 롤업으로 답할 수 있는 필드만(`basis: rollup`, 레코드 원천). 30일 × 1d 롤업이면 가볍다. 원본(`basis: raw`)에 `lookback`을 쓰면 원본 30일을 훑는다 — 생성기는 막지 않지만 Dashboard·Monitor에는 두지 않는다(SC-N1) |
+| 장비 고르개·알약 | 그대로 모든 날에 붙는다(기간만 길어진다) |
+| 화면 기간 칩 | 카드 머리 범위 칩에 "지난 30일 중 처음"(§4.25 기준 시각 칩과 같은 자리) |
+| 누르기 | 드릴다운·검색의 기간은 **화면 기간**이다(되돌아본 기간이 아니다) — 누른 것은 "이 기간에 나온 그것"이다 |
+
+예 — NW1([ips.first_seen_signatures.json](examples/widgets/ips.first_seen_signatures.json)): `group_by(signature)` + `min`·`max(event_time)`·`count`, `time.lookback: 30d`, `row_filter {first_seen, within_range}`.
+
+### 4.30 원천 `entities` — 개체 단위 행 (S12, NW4·RK "처음 봄"·EN1 머리 카드, spec/ir/README.md §3.4)
+
+IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘텐츠는 `source.from: "entities"`로 읽는다. 규칙은 원천 `attacks`(§4.11)와 같다.
+
+| 규칙 | 내용 |
+|---|---|
+| 범위 | `scope`에는 `device_type`만(행에 카테고리·모듈 칸 범위가 없다 — `category`는 행의 **칸**이라 조건 `category eq …`으로 쓴다). 쓸 수 있는 이름 = sources.json `entities.fields`(V3) |
+| 시간 | 날 단위(UTC)로 넓혀 읽는다(IR §3.4) — "지난 1시간" 화면에서 `entity_events`는 오늘 하루 전체다. 그래서 **개체 원천 위젯은 Monitor(1시간 기본)에 두지 않고** Dashboard(24시간·7일)·Analysis·옆 패널에 둔다. 카드 ⓘ에 "날 단위" |
+| 처음 본 것 | `group_by(entity_ip)`(또는 `entity_value`) + `min(entity_first_seen)` 늦은 순 + `row_filter within_range`. 원천 필터에 `entity_first_seen gte` 를 쓰지 않는다(IR §3.4 — 장비별 행에 걸린다) |
+| 드문 것 | 화면 기간(예 30일) 동안 `entity_days ≤ N` — 행 조건(`row_filter lte`) 또는 원천 필터(`entity_days lte`; 장비별 행이라 "그 장비에서 드문 것") |
+| 개체 사전 | `entity_ip`를 개체 `ip`의 필드에 더하면 표의 IP 칸에서 옆 패널(`peek`)이 열린다(V19는 원천 칸을 받는다). `entity_value`는 종류가 섞여 개체로 두지 않는다 |
+| 사용 가능 | 엔진이 `capabilities().sources`에 `entities`를 알리지 않으면 위젯은 `unavailable`(§4.5, 이유 "개체 상태 표 없음") |
+| 위험 점수 "처음 봄" | RK1 모델에 항목 `first_seen`(+10)을 더하고 보조 질의 하나(`from: entities`, `then entity_ip ← main src_ip`)로 읽는다 — 질의 예산이 3이라 RK1은 보조 질의 하나를 이것으로 바꾸거나 "허용 연결"을 단계 잇기(CO1)로 넘긴다(A 결정) |
+
+예(NW4, H가 원천을 실행한 뒤 A가 넣는다 — 지금 예제에 두지 않는 이유: 예제 팩은 server가 기동 때 펼친다):
+
+```json
+{ "kind": "stats", "from": "entities",
+  "filter": [{ "op": "eq", "field": "entity_kind", "value": { "type": "string", "value": "src_ip" } },
+             { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } }],
+  "aggregation": { "kind": "group_by", "fields": ["entity_ip"],
+    "metrics": [{ "op": "min", "field": "entity_first_seen", "alias": "first_seen" }, { "op": "sum", "field": "entity_events" },
+                { "op": "distinct_count", "field": "device_type", "alias": "device_types" }],
+    "sort": [{ "key": "first_seen", "order": "desc" }], "limit": 100 } }
+```
++ `viz.row_filter {"column": "first_seen", "within_range": true}` — IR 예제 [q19](../ir/examples/pending/q19-entities-new-sources.json).
+
+### 4.31 사건 띠 (`viz.kind: event_strip`) (S12, EN1·EN2, 짝 문서 §7 표)
+
+> 쉬운 요약: 개체 하나가 **어느 장비에서 언제** 보였는지를 장비 유형마다 한 줄로, 같은 시간축에 점으로 그린다. 공격 구간이 있으면 같은 축에 막대 줄을 더한다.
+
+| 규칙 | 내용 |
+|---|---|
+| 원천 | `time_series` + `group_by`에 `lane`(보통 `device_type`), 계열 `limit` ≤ 8 = 줄 ≤ 8 (V31). `where`가 있으면 그 행만 |
+| 줄 | `lane` 칸 값마다 한 줄. 순서 = 장비 유형 사전 `order`(lane이 `device_type`일 때), 아니면 값 합 큰 순. 줄 이름은 사전 라벨 |
+| 점 | 버킷 값 > 0이면 점 하나. 크기 3단계 = 위젯 안 0 아닌 값의 세 구간(⅓·⅔ 분위). 겹치는 점은 묶어 숫자. 말풍선: 줄·버킷 시각·값 |
+| 구간 막대(`spans`) | `input`(검색 보조 질의, 보통 `from: attacks` + `bind`)의 행마다 [`start`, `end` 또는 지금) 막대를 맨 아래 줄 `lane_label`에. 화면 기간 밖은 자른다, 앞에서 50행까지. `label` 칸 값을 막대 위 작은 글자로 — `layers`의 `shade`(§4.25)와 같은 계산 |
+| 누르기 | 점 = `time_zoom`(그 버킷) · `filter`(줄 값) · `search`. 막대 = 공격 `peek` |
+| 쓰는 곳 | IP·존·장비 옆 패널과 조사 화면(SC2-N3 원본). 줄 = 장비 유형이라 위젯 갈래는 보통 `integrated` |
+
+예 — EN1([entity.ip_event_strip.json](examples/widgets/entity.ip_event_strip.json)): `time_series(1h, group_by device_type, limit 8)` + 인자 `ip`(src_ip·dst_ip `or`).
+
+### 4.32 행 꼬리표 (`viz.tags`) (S12, BH1·BH3, A17b 남은 문제 5)
+
+> 쉬운 요약: 표의 행마다 조건으로 이름표("포트 스캔"·"호스트 훑기")를 붙인다. 두 표로 나누던 것을 한 표로 보이고, 이름표로 거를 수도 있다.
+
+| 규칙 | 내용 |
+|---|---|
+| 자리 | `top_table`·`list` |
+| 값 | `rules`를 차례로 보고 `when`(모두 참, §4.9 비교 + 수 비교)이 맞는 **첫 규칙의 `value`**가 `name` 칸 값. 맞는 규칙이 없으면 `null`. 같은 `value`를 여러 규칙에 써서 "또는"을 만든다 |
+| 순서 | ① 원천(·점수·계산한 칸) 표 → ② 꼬리표 → ③ `row_filter`(꼬리표 칸을 볼 수 있다) → ④ 그리기. `when`은 ①의 칸만 본다(V32) |
+| 그리기 | `columns`가 `name`을 가리키면 그 칸에 `label` 칩(`tone` 색 + 글자, 색만으로 알리지 않는다). `null`은 빈 칸. 칸 머리말 = `tags.label` |
+| 누르기 | 꼬리표 칸은 필드 칸이 아니다 — 알약이 되지 않는다(§4.18) |
+| 경계 | 꼬리표는 받은 행에만 붙는다. 질의 `limit`에 잘린 행은 판정하지 못한다 — 발에 "상위 N 출발지 중"(§4.28) |
+
+예 — BH1([fw.scan_sources.json](examples/widgets/fw.scan_sources.json)): 고유 포트 ≥ 20 + 고유 목적지 ≤ 3 = 포트 스캔, 반대 = 호스트 훑기, 둘 중 하나만 ≥ 20 = 넓게 두드림 + `row_filter scan_kind in [...]`.
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -739,22 +818,26 @@ DH1 예([ddos.health_layers.json](examples/widgets/ddos.health_layers.json)): �
 | V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
 | V12 | 상수의 필드가 색인에 있고 주입 필드가 아니다(범위는 쓰는 위젯에서 V4로 다시 본다) | 생성기 |
 | V13 | `derive`(§4.12): `stats` 원천이고 `top_n`이 아니다. `per`·`numerator`/`denominator.column`·`where.column`이 원천 결과 칸이다. 시계열이면 `per`에 `bucket_start`. 계산한 칸 이름이 원천 칸·`per`·서로와 겹치지 않는다. `where` 칸이 `per`에 없다. `where.const_ref` 상수는 `eq`·`in` 노드 하나이고 리터럴이 문자열·수(`string`·`int64`·`double`·`ip`·`country`)다. 계산한 칸에 `rate`를 쓰지 않는다 | 생성기 |
-| V14 | `ref_lines`(§4.14): `column`이 원천 결과 칸이다. `measure`가 `measures[].column` 중 하나다. `side`는 `mirror_area`에만 | 생성기(**A 후속**) |
-| V15 | `routes`(§4.14): `column`이 그린 표의 칸이다(V5와 같은 표). 값이 경우끼리 겹치지 않는다. 경우마다 V7(대상·`pass`·필수 인자·`filter`는 검색에만). `column`이 `device_type`이면 값이 사전의 장비 유형 이름이고, 대상이 `device_types`가 있는 화면이면 그 목록 안이다(밖이면 늘 빈 화면) | 생성기(**A 후속**) |
+| V14 | `ref_lines`(§4.14): `column`이 원천 결과 칸이다. `measure`가 `measures[].column` 중 하나다. `side`는 `mirror_area`에만 | 생성기(A17) |
+| V15 | `routes`(§4.14): `column`이 그린 표의 칸이다(V5와 같은 표). 값이 경우끼리 겹치지 않는다. 경우마다 V7(대상·`pass`·필수 인자·`filter`는 검색에만). `column`이 `device_type`이면 값이 사전의 장비 유형 이름이고, 대상이 `device_types`가 있는 화면이면 그 목록 안이다(밖이면 늘 빈 화면) | 생성기(A17) |
 
-| V16 | 보기(§4.16): `tabs`·`selector`에 `views`·`page`·`drawer`에 `layout`(스키마). 통합 보기 하나·가장 작은 `order`, 보기 ID·`order` 유일, 보기 `device_types` ⊆ 화면 `device_types`(있을 때)·사전에 있음, 보기마다 V8(배치·격자·겹침·위젯 유형 ⊆ 보기 유형), `badge.widget`이 있고 `stat`, 드릴다운 대상 `view`가 대상 화면의 보기 | Go(모양·예제) + 생성기(**A 후속**) |
-| V17 | 갈래(§4.17): `scope.device_type` ⇒ `group: device_type`. `integrated` 위젯은 장비 유형 보기에 `global` 자리로만, `device_type` 위젯은 통합 보기에 두지 않는다 | Go(예제) + 생성기(**A 후속**) |
-| V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(**A 후속**) |
-| V19 | 개체 사전(§4.19): 필드 하나는 종류 하나에, 필드가 색인(또는 sources.json)에 있고 타입이 `type`과 맞는다, `drawer` 화면이 `presentation: drawer`, `page`가 `page`, 둘 다 인자 하나(필수, 같은 타입) | Go(예제) + 생성기(**A 후속**) |
-| V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(**A 후속**) |
-| V21 | 보조 질의(§4.21): `id`가 위젯 안에서 유일하고 `main`이 아니다. `then.input`·`anchor.input`·`score.columns[].input`·`stages[].input`·`layers[].input`·`row_trend.input`·`shade.input`은 `main` 또는 있는 `id`. 의존 순환 없음·깊이 ≤ 2. 질의마다 V2~V4·V6·V10(그 질의의 `scope`로 — 없으면 위젯 `scope`). `then.column`이 가리키는 질의의 결과 칸, `then.field`가 그 질의 범위의 필드이고 타입이 `then.type`과 맞다. `bind.param`이 놓인 화면의 인자이고 필드 타입이 인자 `type`과 맞으며, 놓인 자리가 그 인자를 `ignore_params`에 적었다. `anchor.input`은 검색 질의이고 `start`·`end`·`open_when.column`이 그 결과 칸 | Go(모양·예제 일치) + 생성기(**A 후속**) |
-| V22 | 기준선(§4.22): `stat`·`line`·`mirror_area`에만, 원천 `stats` + `from: records`. `measure`가 그리는 값, `where.column`이 결과 칸. 시계열 원천의 `stat`은 `reduce` 필수(아니면 두지 않음), `reduce: sum`은 `distinct_count` 지표와 쓰지 않는다. `badge.when: outside_baseline`의 위젯은 `baseline`이 있는 `stat`. 기준선 계열 × 점 ≤ 20,000(§4.28) | Go(모양·예제) + 생성기(**A 후속**) |
-| V23 | 위험 점수(§4.23): `model`이 `constants.json` `scores`에 있고 `factors[].factor`가 그 모델에 있다. `key`가 원천 결과 칸이자 `columns[].input` 질의의 결과 칸, `columns[].column`·`where.column`이 그 질의 결과 칸, 이은 칸 이름이 서로·원천 칸과 겹치지 않는다, 항목 값의 칸이 이은 칸, `name`·`reasons`가 겹치지 않는다. `top_table`에만. 항목 `device_types`가 사전에 있다 | Go(모양·예제) + 생성기(**A 후속** — 지금은 표 칸 확인용으로 `name`·`reasons`·이은 칸을 결과 칸에 더하기만 한다) |
-| V24 | 단계 잇기(§4.24): 단계 `id` 유일, 단계 칸(`first`·`last`·`count`·`where.column`)이 그 질의 결과 칸, `per_key`가 참이면 `key`가 그 결과 칸, `window` ≤ 7일 | Go(모양·예제) + 생성기(**A 후속**) |
-| V25 | 전중후·겹치기(§4.25): `phase_compare`는 `time_series` 원천 + `time.anchor`(`part: span`), 줄·비율 칸이 결과 칸. `layers` 층의 질의는 `time_series`, 층 그림은 V5·V10·V14를 그 질의로, 층에 `baseline` 없음. `shade.input`은 검색 질의 | Go(모양·예제) + 생성기(**A 후속**) |
-| V26 | 히트맵·행 추이(§4.26): `heatmap_week` 원천 = `time_series` `interval: 1h` + `auto_interval` 거짓. `row_trend.input`은 `time_series`이고 `group_by`에 `key`, `then`이 `key ← main`. `rank_change`면 원천 `compare: previous_period`(V10의 "compare는 stat에만"에 순위 표 + `rank_change`를 더한다) | Go(모양·예제) + 생성기(V10 완화는 이 PR, 나머지 **A 후속**) |
-| V27 | 장비 유형 칩(§4.27): 위젯 `device_types`가 사전에 있고, `scope.device_type`이 있으면 그 하나와 같다 | 생성기(**A 후속**) |
-| V28 | 질의 예산(§4.28): 원천 + `inputs` + 비교 + 기준선(+ 지난주) ≤ 3. `baseline.last_week`와 `compare: previous_period`를 함께 쓰지 않는다. 기준선 위젯에 `inputs` 없음 | Go(예제) + 생성기(**A 후속**) |
+| V16 | 보기(§4.16): `tabs`·`selector`에 `views`·`page`·`drawer`에 `layout`(스키마). 통합 보기 하나·가장 작은 `order`, 보기 ID·`order` 유일, 보기 `device_types` ⊆ 화면 `device_types`(있을 때)·사전에 있음, 보기마다 V8(배치·격자·겹침·위젯 유형 ⊆ 보기 유형), `badge.widget`이 있고 `stat`, 드릴다운 대상 `view`가 대상 화면의 보기 | Go(모양·예제) + 생성기(A17) |
+| V17 | 갈래(§4.17): `scope.device_type` ⇒ `group: device_type`. `integrated` 위젯은 장비 유형 보기에 `global` 자리로만, `device_type` 위젯은 통합 보기에 두지 않는다 | Go(예제) + 생성기(A17) |
+| V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(A17) |
+| V19 | 개체 사전(§4.19): 필드 하나는 종류 하나에, 필드가 색인(또는 sources.json)에 있고 타입이 `type`과 맞는다, `drawer` 화면이 `presentation: drawer`, `page`가 `page`, 둘 다 인자 하나(필수, 같은 타입) | Go(예제) + 생성기(A17) |
+| V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(A17) |
+| V21 | 보조 질의(§4.21): `id`가 위젯 안에서 유일하고 `main`이 아니다. `then.input`·`anchor.input`·`score.columns[].input`·`stages[].input`·`layers[].input`·`row_trend.input`·`shade.input`은 `main` 또는 있는 `id`. 의존 순환 없음·깊이 ≤ 2. 질의마다 V2~V4·V6·V10(그 질의의 `scope`로 — 없으면 위젯 `scope`). `then.column`이 가리키는 질의의 결과 칸, `then.field`가 그 질의 범위의 필드이고 타입이 `then.type`과 맞다. `bind.param`이 놓인 화면의 인자이고 필드 타입이 인자 `type`과 맞으며, 놓인 자리가 그 인자를 `ignore_params`에 적었다. `anchor.input`은 검색 질의이고 `start`·`end`·`open_when.column`이 그 결과 칸 | Go(모양·예제 일치) + 생성기(A17b) |
+| V22 | 기준선(§4.22): `stat`·`line`·`mirror_area`에만, 원천 `stats` + `from: records`. `measure`가 그리는 값, `where.column`이 결과 칸. 시계열 원천의 `stat`은 `reduce` 필수(아니면 두지 않음), `reduce: sum`은 `distinct_count` 지표와 쓰지 않는다. `badge.when: outside_baseline`의 위젯은 `baseline`이 있는 `stat`. 기준선 계열 × 점 ≤ 20,000(§4.28) | Go(모양·예제) + 생성기(A17b) |
+| V23 | 위험 점수(§4.23): `model`이 `constants.json` `scores`에 있고 `factors[].factor`가 그 모델에 있다. `key`가 원천 결과 칸이자 `columns[].input` 질의의 결과 칸, `columns[].column`·`where.column`이 그 질의 결과 칸, 이은 칸 이름이 서로·원천 칸과 겹치지 않는다, 항목 값의 칸이 이은 칸, `name`·`reasons`가 겹치지 않는다. `top_table`에만. 항목 `device_types`가 사전에 있다 | Go(모양·예제) + 생성기(A17b) |
+| V24 | 단계 잇기(§4.24): 단계 `id` 유일, 단계 칸(`first`·`last`·`count`·`where.column`)이 그 질의 결과 칸, `per_key`가 참이면 `key`가 그 결과 칸, `window` ≤ 7일 | Go(모양·예제) + 생성기(A17b) |
+| V25 | 전중후·겹치기(§4.25): `phase_compare`는 `time_series` 원천 + `time.anchor`(`part: span`), 줄·비율 칸이 결과 칸. `layers` 층의 질의는 `time_series`, 층 그림은 V5·V10·V14를 그 질의로, 층에 `baseline` 없음. `shade.input`은 검색 질의 | Go(모양·예제) + 생성기(A17b) |
+| V26 | 히트맵·행 추이(§4.26): `heatmap_week` 원천 = `time_series` `interval: 1h` + `auto_interval` 거짓. `row_trend.input`은 `time_series`이고 `group_by`에 `key`, `then`이 `key ← main`. `rank_change`면 원천 `compare: previous_period`(V10의 "compare는 stat에만"에 순위 표 + `rank_change`를 더한다) | Go(모양·예제) + 생성기(A17b) |
+| V27 | 장비 유형 칩(§4.27): 위젯 `device_types`가 사전에 있고, `scope.device_type`이 있으면 그 하나와 같다 | 생성기(A17b) |
+| V28 | 질의 예산(§4.28): 원천 + `inputs` + 비교 + 기준선(+ 지난주) ≤ 3. `baseline.last_week`와 `compare: previous_period`를 함께 쓰지 않는다. 기준선 위젯에 `inputs` 없음 | Go(예제) + 생성기(A17b) |
+| V29 | 되돌아보기(§4.29): `time.lookback`은 `time_series`·`compare`·기준선 위젯에 쓰지 않는다. `within_range`의 칸이 시각(timestamp 필드 또는 `min`·`max` 시각 지표)이다 | Go(모양·예제) + 생성기(**A 후속**) |
+| V30 | 원천 `entities`(§4.30): 이름은 sources.json `entities.fields`, `scope`는 `device_type`만, `time_series` 없음 — V3·V10의 `attacks` 규칙을 그대로 | 생성기(V3·V10이 sources.json으로 이미 본다) |
+| V31 | 사건 띠(§4.31): 원천 `time_series` + `group_by`에 `lane`, 계열 `limit` ≤ 8, `value.column`·`where` 칸이 결과 칸, `spans.input`이 검색 질의이고 칸이 그 결과에 있다 | Go(모양·예제) + 생성기(시간 축 부품·`lane` 칸은 이 PR, 나머지 **A 후속**) |
+| V32 | 행 꼬리표(§4.32): `name`이 원천·계산한 칸과 겹치지 않는다, `when` 칸이 꼬리표 전의 표에 있다, `value`가 규칙끼리 같은 `label`·`tone`을 쓴다 | Go(모양·예제) + 생성기(`when` 칸·표에 더하기는 이 PR, 나머지 **A 후속**) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
@@ -794,6 +877,9 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- **S12 (2026-12-10)** — 모두 선택 칸·`enum` 값 추가라 **v0 그대로**: 질의 `time.lookback`(`time`은 `anchor` 또는 `lookback` 하나 — `required: [anchor]`를 "둘 중 하나"로 **풀었을** 뿐 옛 파일은 그대로 유효),
+  `RowFilter.within_range`, `viz.kind` `event_strip`, `top_table`·`list`의 `tags`, IR 원천 `entities`(spec/ir §3.4)를 `from`으로. 화면은 모르는 칸을 만나면 — `tags`는 꼬리표 칸을 비우고,
+  `within_range`·`lookback`·`event_strip`·`from: entities`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로 둔다(거르지 않은 행·짧은 기간으로 "처음"을 잘못 보이지 않게).
 - **S11 (2026-12-10)** — 모두 선택 칸·`enum` 값 추가라 **v0 그대로**: 위젯 `device_types`, 원천 `inputs`·`then`·`bind`·`time`, `viz.kind` 4개(`heatmap_week`·`chain`·`phase_compare`·`layers`),
   `stat`의 `reduce`·`spark`, `stat`·`line`·`mirror_area`의 `baseline`·`delta_polarity`, `top_table`의 `score`·`row_trend`·`rank_change`, `RowFilter`의 `gt`·`gte`·`lt`·`lte`, 보기 `badge.when`, 상수 파일 `scores`.
   뜻이 넓어진 옛 규칙 둘: V10에 "시계열 원천의 `stat`(+`reduce`)"과 "`compare`를 쓰는 순위 표(+`rank_change`)"를 더했다(옛 파일은 그대로 유효). 화면은 모르는 칸을 만나면 — `baseline`·`spark`·`delta_polarity`·`row_trend`·`rank_change`는 없이 그리고,
@@ -817,5 +903,5 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 
 ```bash
 go test ./spec/verify/...                         # V0·V1·V11, 예제·실제 콘텐츠 모양, 거절 사례
-./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14~V28은 A 후속(Go s11ia_contract_test.go·s11_contract_test.go가 모양·예제 일치를 먼저 본다)
+./gradlew :schema:generator:test                  # V1~V28 (ContentPackTest·ContentPackComputeTest — 예제 + 규칙별 거절, A17·A17b). V29~V32 일부는 A 후속(Go s12_contract_test.go가 모양·예제 일치를 먼저 본다)
 ```

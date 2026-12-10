@@ -1,0 +1,27 @@
+{
+  "$comment": "S12 NW4 — 이 기간(2026-12-08)에 처음 본 위협 출발지 IP. 원천 entities(개체 단위 행, README §3.4): 장비를 가로질러 min(entity_first_seen)을 구해 늦은 순으로 받고, 기간 시작 이후인 행만 남기는 것은 받은 쪽(화면 within_range)이 한다 — 필터에 entity_first_seen ≥ from을 넣으면 다른 장비가 먼저 본 IP도 '처음'이 된다(필터는 장비별 행에 걸린다). 기간 끝 이전의 보관된 모든 날(기본 90일)에서 처음이므로 원본 30일을 훑지 않는다. 엔진이 아직 실행하지 못해 pending/(스키마 검사만, H 후속에서 stats/로 옮긴다)",
+  "version": "v0",
+  "source": "entities",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "entity_kind", "value": { "type": "string", "value": "src_ip" } },
+      { "op": "eq", "field": "category", "value": { "type": "string", "value": "threat" } }
+    ]
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["entity_ip"],
+    "metrics": [
+      { "op": "min", "field": "entity_first_seen", "alias": "first_seen" },
+      { "op": "sum", "field": "entity_events" },
+      { "op": "distinct_count", "field": "device_type", "alias": "device_types" }
+    ],
+    "sort": [{ "key": "first_seen", "order": "desc" }],
+    "limit": 100
+  }
+}
