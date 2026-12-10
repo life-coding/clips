@@ -565,3 +565,46 @@ func TestCatalogReportTwoEngines(t *testing.T) {
 		}
 	}
 }
+
+// TestCatalogReportMatrix는 검색 종류 행렬(I3): 결과 확인(맞음·어긋남·미지원 예상), 엔진 건수 일치, gap 줄을 본다.
+func TestCatalogReportMatrix(t *testing.T) {
+	h := strings.Join(catalogCSVHeader, ",") + "\n"
+	row := func(engine, scn, variant, part, client, rows, count, errText string) string {
+		return "2026-12-10T00:00:00Z,live," + engine + ",100,," + scn + "," + variant + ",1,1," + part + "," + client +
+			",,," + rows + "," + count + ",,warm," + errText + "\n"
+	}
+	csvText := h +
+		row("clickhouse", "M.attacks", "24h", "screen", "12", "3", "", "") +
+		row("clickhouse", "M.attacks", "24h", "table", "12", "3", "", "") +
+		row("lucene", "M.attacks", "24h", "screen", "5", "", "", "HTTP 422 urn:problem:data.query.unsupported-capability") +
+		row("lucene", "M.attacks", "24h", "table", "5", "", "", "HTTP 422 urn:problem:data.query.unsupported-capability") +
+		row("clickhouse", "M.in", "1h", "screen", "20", "", "", "") +
+		row("clickhouse", "M.in", "1h", "count", "8", "", "40", "") +
+		row("lucene", "M.in", "1h", "screen", "30", "", "", "") +
+		row("lucene", "M.in", "1h", "count", "9", "", "41", "") +
+		row("clickhouse", "M.cidr", "1h", "screen", "7", "", "", "") +
+		row("clickhouse", "M.cidr", "1h", "count", "7", "", "0", "")
+	rows, err := parseCatalogCSV(strings.NewReader(csvText), "t")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var b bytes.Buffer
+	if err := writeCatalogReport(&b, rows, mustCatalog(t), []string{"t.csv"}); err != nil {
+		t.Fatal(err)
+	}
+	md := b.String()
+	for _, want := range []string{
+		"## 검색 종류 행렬 — 환경 live",
+		"| 공격 단위 원천 |", // 지원 종류 줄
+		"미지원(예상)",      // lucene이 원천 attacks를 못 한다고 알린 것은 실패가 아니다
+		"맞음(rows 3 ≥ 1)",
+		"⚠️ 어긋남(건수 0 < 1)",           // CIDR이 0건 — 시간을 믿지 않는다
+		"⚠️ 0/1",                     // IN 목록: 두 엔진 건수 40 ≠ 41
+		"IR v0에 없음 — IR v0에 정규식이 없다", // gap 줄
+		"| 결과 확인 |",
+	} {
+		if !strings.Contains(md, want) {
+			t.Errorf("리포트에 %q가 없다", want)
+		}
+	}
+}

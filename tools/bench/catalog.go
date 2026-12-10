@@ -48,12 +48,36 @@ var runtimePlaceholders = map[string]bool{
 // Catalog는 queries.json이다. 새 칸을 더하면 DisallowUnknownFields 때문에 여기에도 더해야 한다 —
 // 모르는 칸을 조용히 무시하면 측정 조건이 빠진 줄 모르고 돈다.
 type Catalog struct {
-	Comment   string            `json:"$comment"`
-	Version   int               `json:"version"`
-	Periods   []CatalogPeriod   `json:"periods"`
-	Volumes   []CatalogVolume   `json:"volumes"`
-	Picks     []CatalogPick     `json:"picks"`
-	Scenarios []CatalogScenario `json:"scenarios"`
+	Comment string          `json:"$comment"`
+	Version int             `json:"version"`
+	Periods []CatalogPeriod `json:"periods"`
+	Volumes []CatalogVolume `json:"volumes"`
+	Picks   []CatalogPick   `json:"picks"`
+	// SearchTypes는 검색 종류 행렬의 줄이다(I3, 사용자 요청 "검색 종류마다 엔진 비교"). 시나리오가 types로 가리킨다.
+	// status가 gap이면 IR v0으로 쓸 수 없는 종류다 — 시나리오 없이 리포트 행렬에 "IR에 없음"으로 남는다.
+	SearchTypes []CatalogSearchType `json:"search_types"`
+	Scenarios   []CatalogScenario   `json:"scenarios"`
+}
+
+// CatalogSearchType은 검색 종류 하나다(행렬의 줄). Meaning·Reads는 리포트의 뜻·읽는 법 칸이다.
+type CatalogSearchType struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Meaning string `json:"meaning"`
+	Reads   string `json:"reads"`
+	Status  string `json:"status"` // supported: 시나리오가 잰다, gap: IR v0에 없다
+	Gap     string `json:"gap,omitempty"`
+}
+
+// CatalogExpect는 결과 확인이다(I3). 측정한 시간만 보면 빈 결과로 빠르게 끝난 엔진이 이겨 보인다 — 결과가 맞는지도 본다.
+type CatalogExpect struct {
+	// Part의 rows(목록·표 행 수) 또는 count(건수)가 Min 이상이어야 한다. Field가 count면 건수, 아니면 rows.
+	Part  string `json:"part"`
+	Field string `json:"field"`
+	Min   int64  `json:"min"`
+	// Unsupported는 이 시나리오를 할 수 없다고 알리는 엔진이다(예: 원천 attacks를 알리지 않는 lucene).
+	// 그 엔진의 unsupported-capability 오류는 실패가 아니라 "미지원(예상)"으로 적는다.
+	Unsupported []string `json:"unsupported,omitempty"`
 }
 
 // CatalogPeriod는 기간 축의 값이다. Seconds가 0이면 적재한 전체 구간이다.
@@ -85,20 +109,24 @@ type CatalogPickField struct {
 	Type    string          `json:"type"`
 	Default json.RawMessage `json:"default"`
 	// Transform이 middle이면 고른 문자열의 가운데 일부(앞 1글자를 빼고 최대 8글자)를 쓴다(부분 일치용).
+	// prefix면 앞에서 최대 6글자다(시작 일치용, I3).
 	Transform string `json:"transform,omitempty"`
 }
 
 // CatalogScenario는 화면 시나리오 하나다.
 type CatalogScenario struct {
-	ID       string        `json:"id"`
-	QueryRef string        `json:"query_ref"`
-	Name     string        `json:"name"`
-	Purpose  string        `json:"purpose"`
-	Reads    string        `json:"reads"`
-	Screen   string        `json:"screen"` // single: 호출 하나, concurrent: 호출들을 같은 때에 보낸다
-	Users    int           `json:"users,omitempty"`
-	Axes     CatalogAxes   `json:"axes"`
-	Calls    []CatalogCall `json:"calls"`
+	ID       string      `json:"id"`
+	QueryRef string      `json:"query_ref"`
+	Name     string      `json:"name"`
+	Purpose  string      `json:"purpose"`
+	Reads    string      `json:"reads"`
+	Screen   string      `json:"screen"` // single: 호출 하나, concurrent: 호출들을 같은 때에 보낸다
+	Users    int         `json:"users,omitempty"`
+	Axes     CatalogAxes `json:"axes"`
+	// Types는 이 시나리오가 재는 검색 종류(search_types의 id)다. 하나 이상.
+	Types  []string       `json:"types"`
+	Expect *CatalogExpect `json:"expect,omitempty"`
+	Calls  []CatalogCall  `json:"calls"`
 }
 
 // CatalogAxes는 변형 축이다. 빈 축은 펼치지 않는다.
@@ -171,15 +199,89 @@ func (c *Catalog) Validate() error {
 	if err != nil {
 		return err
 	}
+	types, err := c.validateSearchTypes()
+	if err != nil {
+		return err
+	}
 	if _, err := uniqueIDs("시나리오", len(c.Scenarios), func(i int) string { return c.Scenarios[i].ID }); err != nil {
 		return err
 	}
+	used := map[string]bool{}
 	for i := range c.Scenarios {
-		if err := c.Scenarios[i].validate(periods, volumes, picks); err != nil {
-			return fmt.Errorf("시나리오 %s: %w", c.Scenarios[i].ID, err)
+		s := &c.Scenarios[i]
+		if err := s.validate(periods, volumes, picks); err != nil {
+			return fmt.Errorf("시나리오 %s: %w", s.ID, err)
+		}
+		if err := s.validateTypes(types); err != nil {
+			return fmt.Errorf("시나리오 %s: %w", s.ID, err)
+		}
+		for _, t := range s.Types {
+			used[t] = true
+		}
+	}
+	// 행렬에 잴 수 있다고 적은 종류는 시나리오가 있어야 한다 — 빈 줄이 "쟀다"로 읽히지 않게.
+	for _, t := range c.SearchTypes {
+		if t.Status == "supported" && !used[t.ID] {
+			return fmt.Errorf("검색 종류 %s: supported인데 재는 시나리오가 없다", t.ID)
 		}
 	}
 	return nil
+}
+
+// validateSearchTypes는 행렬 줄을 본다. 돌려주는 값은 id → status다.
+func (c *Catalog) validateSearchTypes() (map[string]string, error) {
+	out := map[string]string{}
+	for _, t := range c.SearchTypes {
+		// id는 리포트 표의 칸에 쓰는 짧은 이름이다(소문자·숫자·_ — 시나리오 ID와 모양이 달라 따로 본다).
+		if !partPattern.MatchString(t.ID) || t.Name == "" || t.Meaning == "" || t.Reads == "" {
+			return nil, fmt.Errorf("검색 종류 %q: id는 소문자·숫자·_, name·meaning·reads는 필수다", t.ID)
+		}
+		if _, dup := out[t.ID]; dup {
+			return nil, fmt.Errorf("검색 종류 %s가 겹친다", t.ID)
+		}
+		switch t.Status {
+		case "supported":
+		case "gap":
+			if t.Gap == "" {
+				return nil, fmt.Errorf("검색 종류 %s: gap이면 이유(gap)를 적는다", t.ID)
+			}
+		default:
+			return nil, fmt.Errorf("검색 종류 %s: status %q를 모른다(supported, gap)", t.ID, t.Status)
+		}
+		out[t.ID] = t.Status
+	}
+	return out, nil
+}
+
+// validateTypes는 시나리오의 types·expect를 본다.
+func (s *CatalogScenario) validateTypes(types map[string]string) error {
+	if len(s.Types) == 0 {
+		return errors.New("types(검색 종류)가 하나 이상 있어야 한다")
+	}
+	for _, t := range s.Types {
+		switch types[t] {
+		case "supported":
+		case "gap":
+			return fmt.Errorf("검색 종류 %s는 gap이다 — 시나리오가 잴 수 없다", t)
+		default:
+			return fmt.Errorf("모르는 검색 종류 %q", t)
+		}
+	}
+	if s.Expect == nil {
+		return nil
+	}
+	if s.Expect.Field != "rows" && s.Expect.Field != "count" {
+		return fmt.Errorf("expect.field %q를 모른다(rows, count)", s.Expect.Field)
+	}
+	if s.Expect.Min < 0 {
+		return errors.New("expect.min은 0 이상이다")
+	}
+	for _, call := range s.Calls {
+		if call.Part == s.Expect.Part {
+			return nil
+		}
+	}
+	return fmt.Errorf("expect.part %q가 호출에 없다", s.Expect.Part)
 }
 
 func uniqueIDs(what string, n int, id func(int) string) (map[string]bool, error) {
@@ -221,8 +323,8 @@ func (c *Catalog) validatePicks() (map[string]bool, error) {
 			default:
 				return nil, fmt.Errorf("고르기 %s.%s: 타입 %q를 모른다", p.ID, f.Name, f.Type)
 			}
-			if f.Transform != "" && (f.Transform != "middle" || f.Type != "string") {
-				return nil, fmt.Errorf("고르기 %s.%s: transform은 문자열의 middle만 된다", p.ID, f.Name)
+			if f.Transform != "" && ((f.Transform != "middle" && f.Transform != "prefix") || f.Type != "string") {
+				return nil, fmt.Errorf("고르기 %s.%s: transform은 문자열의 middle·prefix만 된다", p.ID, f.Name)
 			}
 			if err := checkDefault(f); err != nil {
 				return nil, fmt.Errorf("고르기 %s.%s: %w", p.ID, f.Name, err)

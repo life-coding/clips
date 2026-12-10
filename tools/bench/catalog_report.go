@@ -152,6 +152,8 @@ var catalogMetricHelp = [][3]string{
 	{"부분별 p50", "화면을 이루는 호출(list 목록, count 건수, histogram 막대그래프, scope 범위 트리, w1.. 위젯) 하나씩의 시간(ms)", "화면 시간을 누가 잡아먹는지 본다"},
 	{"빈 결과", "측정 회차 중 0건이 나온 횟수", "0건 결과로 잰 시간은 엔진이 일을 덜 해서 빠르게 보인다. 엔진 비교에 쓰지 않는다"},
 	{"오류", "실패한 회차 수와 마지막 오류", "오류가 있으면 그 줄의 시간은 성공한 회차만의 값이다"},
+	{"결과 확인", "목록의 expect(그 호출의 행 수·건수가 최소 몇 이상) — 맞음/어긋남, 또는 그 엔진이 할 수 없다고 알린 원천의 미지원(예상)", "어긋난 변형의 시간은 믿지 않는다(빈 결과·틀린 결과로 빨리 끝났을 수 있다)"},
+	{"엔진 건수 일치", "같은 변형에서 엔진들이 낸 건수(또는 행 수)가 같은 변형 수 / 둘 다 값을 낸 변형 수", "다르면 한쪽이 틀린 답을 낸 것이다 — 근사 지표(고유 수·근사 백분위)는 조금 다를 수 있다"},
 }
 
 // writeCatalogReport는 결과를 마크다운으로 쓴다. cat이 있으면 시나리오 이름·목적을 함께 적는다.
@@ -171,6 +173,11 @@ func writeCatalogReport(w io.Writer, rows []catalogRow, cat *Catalog, sources []
 
 	envs := distinct(rows, func(r catalogRow) string { return r.Env })
 	writeCatalogSummary(&b, gs, envs)
+	if cat != nil {
+		for _, env := range envs {
+			writeCatalogMatrix(&b, gs, filterRows(rows, func(r catalogRow) bool { return r.Env == env }), env, cat)
+		}
+	}
 	b.WriteString("## 지표 설명\n\n| 칸 | 뜻 | 읽는 법 |\n|---|---|---|\n")
 	for _, h := range catalogMetricHelp {
 		fmt.Fprintf(&b, "| %s | %s | %s |\n", h[0], h[1], h[2])
@@ -273,12 +280,13 @@ func writeCatalogConditions(b *strings.Builder, rows []catalogRow) {
 
 func writeCatalogScenario(b *strings.Builder, gs map[groupKey]*catalogGroup, rows []catalogRow, env, id string, s *CatalogScenario) {
 	if s != nil {
-		fmt.Fprintf(b, "### %s — %s\n\n%s 읽는 법: %s\n\n", mdCell(id), mdCell(s.Name), mdCell(s.Purpose), mdCell(s.Reads))
+		fmt.Fprintf(b, "### %s — %s\n\n%s 읽는 법: %s 검색 종류: %s.\n\n", mdCell(id), mdCell(s.Name), mdCell(s.Purpose),
+			mdCell(s.Reads), mdCell(strings.Join(s.Types, ", ")))
 	} else {
 		fmt.Fprintf(b, "### %s\n\n(지금 목록에 없는 시나리오다)\n\n", mdCell(id))
 	}
-	b.WriteString("| 변형 | 엔진 | 화면 p50 / p95 | 첫 실행 | took p50 | store p50 | rows | 건수 | 부분별 p50 | 빈 결과 | 오류 |\n")
-	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| 변형 | 엔진 | 화면 p50 / p95 | 첫 실행 | took p50 | store p50 | rows | 건수 | 부분별 p50 | 빈 결과 | 오류 | 결과 확인 |\n")
+	b.WriteString("|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	sr := filterRows(rows, func(r catalogRow) bool { return r.Scenario == id })
 	for _, v := range distinct(sr, func(r catalogRow) string { return r.Variant }) {
 		vr := filterRows(sr, func(r catalogRow) bool { return r.Variant == v })
@@ -309,10 +317,10 @@ func writeCatalogScenario(b *strings.Builder, gs map[groupKey]*catalogGroup, row
 			if g.empty > 0 {
 				emptyCell = fmt.Sprintf("⚠️ %d/%d", g.empty, g.runs)
 			}
-			fmt.Fprintf(b, "| %s | %s | %s / %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
+			fmt.Fprintf(b, "| %s | %s | %s / %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |\n",
 				mdCell(v), mdCell(e), fmtMS(quantile(g.client, 0.5)), fmtMS(quantile(g.client, 0.95)), mdCell(first),
 				fmtMS(quantile(g.took, 0.5)), fmtMS(quantile(g.store, 0.5)), fmtCount(g.rows), fmtCount(g.count),
-				mdCell(strings.Join(ps, " · ")), emptyCell, mdCell(errCell))
+				mdCell(strings.Join(ps, " · ")), emptyCell, mdCell(errCell), mdCell(expectCell(gs, env, e, id, v, s).text))
 		}
 	}
 	b.WriteString("\n")
@@ -368,4 +376,155 @@ func sortedKeys(m map[string]bool) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// expectResult는 변형 하나·엔진 하나의 결과 확인이다.
+type expectResult struct {
+	text  string
+	state string // ok, bad, unsupported, none
+	value *float64
+}
+
+// expectCell은 시나리오의 expect를 결과에 대 본다(I3). 목록에 expect가 없거나 그 호출을 재지 않았으면 "–"다.
+func expectCell(gs map[groupKey]*catalogGroup, env, engine, id, variant string, s *CatalogScenario) expectResult {
+	if s == nil || s.Expect == nil {
+		return expectResult{"–", "none", nil}
+	}
+	x := s.Expect
+	g := gs[groupKey{env, engine, id, variant, x.Part}]
+	if g == nil {
+		return expectResult{"–", "none", nil}
+	}
+	for _, u := range x.Unsupported {
+		if u == engine && g.errs > 0 && strings.Contains(g.lastErr, "unsupported-capability") {
+			return expectResult{"미지원(예상)", "unsupported", nil}
+		}
+	}
+	if g.errs > 0 && g.errs == g.runs {
+		return expectResult{"⚠️ 오류", "bad", nil}
+	}
+	v := g.rows
+	what := "rows"
+	if x.Field == "count" {
+		v, what = g.count, "건수"
+	}
+	if v == nil {
+		return expectResult{"–", "none", nil}
+	}
+	if *v >= float64(x.Min) {
+		return expectResult{fmt.Sprintf("맞음(%s %s ≥ %d)", what, fmtCount(v), x.Min), "ok", v}
+	}
+	return expectResult{fmt.Sprintf("⚠️ 어긋남(%s %s < %d)", what, fmtCount(v), x.Min), "bad", v}
+}
+
+// writeCatalogMatrix는 검색 종류 행렬이다(I3, 사용자 요청 "검색 종류마다 두 엔진"). 줄 = 검색 종류, 칸 = 뜻·읽는 법·시나리오·
+// 엔진마다 화면 p50의 가운데 값·결과 확인·엔진 건수 일치. gap 종류는 "IR v0에 없음"으로 남겨 비교에서 빠진 것을 숨기지 않는다.
+func writeCatalogMatrix(b *strings.Builder, gs map[groupKey]*catalogGroup, rows []catalogRow, env string, cat *Catalog) {
+	engines := distinct(rows, func(r catalogRow) string { return r.Engine })
+	sort.Strings(engines)
+	fmt.Fprintf(b, "## 검색 종류 행렬 — 환경 %s\n\n", mdCell(env))
+	b.WriteString("한 줄이 검색 종류 하나다. 엔진 칸은 그 종류를 재는 변형들의 화면 p50(ms)의 가운데 값과 변형 수다(빈 결과·오류 변형은 뺐다).\n\n")
+	b.WriteString("| 검색 종류 | 뜻 | 읽는 법 | 시나리오 |")
+	for _, e := range engines {
+		fmt.Fprintf(b, " %s 화면 p50 |", mdCell(e))
+	}
+	b.WriteString(" 결과 확인 | 엔진 건수 일치 |\n|---|---|---|---|")
+	for range engines {
+		b.WriteString("---|")
+	}
+	b.WriteString("---|---|\n")
+	byType := map[string][]*CatalogScenario{}
+	for i := range cat.Scenarios {
+		for _, t := range cat.Scenarios[i].Types {
+			byType[t] = append(byType[t], &cat.Scenarios[i])
+		}
+	}
+	variants := map[string][]string{}
+	for _, r := range rows {
+		if !containsString(variants[r.Scenario], r.Variant) {
+			variants[r.Scenario] = append(variants[r.Scenario], r.Variant)
+		}
+	}
+	for _, t := range cat.SearchTypes {
+		if t.Status == "gap" {
+			fmt.Fprintf(b, "| %s | %s | IR v0에 없음 — %s | – |", mdCell(t.Name), mdCell(t.Meaning), mdCell(t.Gap))
+			for range engines {
+				b.WriteString(" – |")
+			}
+			b.WriteString(" – | – |\n")
+			continue
+		}
+		var ids []string
+		p50s := map[string][]float64{}
+		ok, checked, agree, both := 0, 0, 0, 0
+		for _, s := range byType[t.ID] {
+			if len(variants[s.ID]) == 0 {
+				continue
+			}
+			ids = append(ids, s.ID)
+			for _, v := range variants[s.ID] {
+				var vals []float64
+				for _, e := range engines {
+					g := gs[groupKey{env, e, s.ID, v, "screen"}]
+					if g != nil && g.empty == 0 && g.errs == 0 {
+						if p := quantile(g.client, 0.5); p != nil {
+							p50s[e] = append(p50s[e], *p)
+						}
+					}
+					x := expectCell(gs, env, e, s.ID, v, s)
+					switch x.state {
+					case "ok", "unsupported":
+						ok++
+						checked++
+					case "bad":
+						checked++
+					}
+					if x.value != nil {
+						vals = append(vals, *x.value)
+					}
+				}
+				if len(vals) >= 2 {
+					both++
+					if vals[0] == vals[len(vals)-1] {
+						agree++
+					}
+				}
+			}
+		}
+		if len(ids) == 0 {
+			ids = []string{"(이 결과에 없음)"}
+		}
+		fmt.Fprintf(b, "| %s | %s | %s | %s |", mdCell(t.Name), mdCell(t.Meaning), mdCell(t.Reads), mdCell(strings.Join(ids, ", ")))
+		for _, e := range engines {
+			if p := quantile(p50s[e], 0.5); p != nil {
+				fmt.Fprintf(b, " %s (%d) |", fmtMS(p), len(p50s[e]))
+			} else {
+				b.WriteString(" – |")
+			}
+		}
+		check, same := "–", "–"
+		if checked > 0 {
+			check = fmt.Sprintf("%d/%d 맞음", ok, checked)
+			if ok < checked {
+				check = "⚠️ " + check
+			}
+		}
+		if both > 0 {
+			same = fmt.Sprintf("%d/%d", agree, both)
+			if agree < both {
+				same = "⚠️ " + same
+			}
+		}
+		fmt.Fprintf(b, " %s | %s |\n", check, same)
+	}
+	b.WriteString("\n")
+}
+
+func containsString(list []string, v string) bool {
+	for _, x := range list {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

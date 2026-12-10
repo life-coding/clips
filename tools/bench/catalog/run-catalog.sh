@@ -366,7 +366,7 @@ period_range() {
 # 많은 순, 드문 값은 적은 순)으로 첫 줄. 고르지 못하면 목록의 기본값을 쓰고 notes 파일에 남긴다.
 declare -A PICKED=()
 resolve_pick() { # $1=고르기 id $2=기간 $3=결과량. 결과: PICKED[id.field|기간|결과량]
-  local pick=$1 per=$2 vol=$3 order body tokens=() f i=0 tok typ ok=1 why=""
+  local pick=$1 per=$2 vol=$3 order body tokens=() f i=0 tok typ transform ok=1 why=""
   [ -n "${PICKED[$pick.${PICK_FIELDS[$pick]%% *}|$per|$vol]+x}" ] && return 0
   order=${VOLUME_ORDER[$vol]:-}
   [ -n "$order" ] || die "결과량 $vol 정의가 없다"
@@ -390,12 +390,18 @@ resolve_pick() { # $1=고르기 id $2=기간 $3=결과량. 결과: PICKED[id.fie
       [[ $tok =~ ^-?[0-9]+$ ]] || { ok=0; break; }
     else
       [[ $tok == \"*\" ]] || tok="\"$tok\""
-      if [ "${PICK_TRANSFORM[$pick.$f]}" = middle ]; then
+      transform=${PICK_TRANSFORM[$pick.$f]}
+      if [ "$transform" = middle ] || [ "$transform" = prefix ]; then
         tok=${tok:1:${#tok}-2}
         # 이스케이프나 ASCII 밖 글자가 든 값은 글자 단위로 자르면 JSON·UTF-8이 깨질 수 있어 기본값을 쓴다.
         [[ $tok == *\\* ]] && { ok=0; break; }
         [ -z "$(printf '%s' "$tok" | LC_ALL=C tr -d ' -~')" ] || { ok=0; break; }
-        [ ${#tok} -gt 3 ] && tok=${tok:1:8}
+        if [ "$transform" = middle ]; then
+          [ ${#tok} -gt 3 ] && tok=${tok:1:8}
+        else
+          # prefix(I3): 앞에서 최대 6글자 — 시작 일치(starts_with)용.
+          tok=${tok:0:6}
+        fi
         tok="\"$tok\""
       fi
     fi
