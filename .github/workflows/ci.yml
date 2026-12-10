@@ -68,15 +68,14 @@ jobs:
       - name: JAVA_HOME 설정
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      - name: Gradle 캐시
-        uses: actions/cache@v6
+      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
+      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
+      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
+      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
+      - name: Gradle 준비 (캐시)
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       - name: 버전 출력
         run: |
@@ -199,15 +198,14 @@ jobs:
       - name: JAVA_HOME 설정
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      - name: Gradle 캐시
-        uses: actions/cache@v6
+      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
+      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
+      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
+      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
+      - name: Gradle 준비 (캐시)
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       # 계층 의존(ADR-0001)과 패키지 이름(ADR-0008) 규칙. services/server/architecture-test/README.md 참고.
       - name: 아키텍처 테스트
@@ -270,16 +268,15 @@ jobs:
         if: steps.probe.outputs.run == 'true'
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      - name: Gradle 캐시
+      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
+      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
+      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
+      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
+      - name: Gradle 준비 (캐시)
         if: steps.probe.outputs.run == 'true'
-        uses: actions/cache@v6
+        uses: gradle/actions/setup-gradle@v6
         with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
-          restore-keys: |
-            gradle-${{ runner.os }}-
+          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
 
       - name: Go 캐시
         if: steps.probe.outputs.run == 'true'
