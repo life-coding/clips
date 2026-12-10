@@ -59,7 +59,8 @@
         "src_ip",
         "dst_ip",
         "nat_src_ip",
-        "nat_dst_ip"
+        "nat_dst_ip",
+        "entity_ip"
       ],
       "drawer": "entity.ip",
       "page": "analysis.target",

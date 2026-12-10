@@ -21,7 +21,8 @@
       "type": "ip",
       "fields": [
         "src_ip",
-        "dst_ip"
+        "dst_ip",
+        "entity_ip"
       ],
       "required": true
     }
@@ -37,9 +38,16 @@
         "h": 3
       },
       {
-        "widget": "entity.ip_chain",
+        "widget": "entity.ip_first_seen",
         "x": 0,
         "y": 3,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.ip_chain",
+        "x": 0,
+        "y": 6,
         "w": 12,
         "h": 4,
         "ignore_params": [
@@ -49,42 +57,42 @@
       {
         "widget": "entity.ip_event_strip",
         "x": 0,
-        "y": 7,
+        "y": 10,
         "w": 12,
         "h": 3
       },
       {
         "widget": "analysis.target_breakdown",
         "x": 0,
-        "y": 10,
+        "y": 13,
         "w": 12,
         "h": 3
       },
       {
         "widget": "entity.ip_hosts",
         "x": 0,
-        "y": 13,
+        "y": 16,
         "w": 12,
         "h": 3
       },
       {
         "widget": "entity.ip_peers",
         "x": 0,
-        "y": 16,
+        "y": 19,
         "w": 6,
         "h": 4
       },
       {
         "widget": "analysis.target_signatures",
         "x": 6,
-        "y": 16,
+        "y": 19,
         "w": 6,
         "h": 4
       },
       {
         "widget": "entity.recent_logs",
         "x": 0,
-        "y": 20,
+        "y": 23,
         "w": 12,
         "h": 4
       }

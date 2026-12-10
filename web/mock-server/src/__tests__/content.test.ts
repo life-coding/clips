@@ -396,15 +396,17 @@ describe('S12 원천 entities·예제 (J19 목 — IR §3.4, README §4.29~§4.3
     const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
     const dashboard = state.content.get('dashboard.overview', state.contentContext());
     check('Board', dashboard);
-    expect(dashboard.views?.[0]?.layout.items.some((item) => item.widget === 'mock.new_sources')).toBe(true);
-    expect(dashboard.widgets['mock.new_sources']?.availability.state).toBe('available');
+    // A20부터 원천 entities 위젯은 팩이 놓는다 — 목 전용 mock.new_sources는 없다.
+    expect(dashboard.widgets['mock.new_sources']).toBeUndefined();
+    expect(dashboard.views?.[0]?.layout.items.some((item) => item.widget === 'security.new_threat_sources')).toBe(true);
+    expect(dashboard.widgets['security.new_threat_sources']?.availability.state).toBe('available');
     // S12 모양은 팩(A19)이 놓는다 — 목은 같은 위젯을 다시 놓지 않는다(한 번만 나온다).
     const ipsItems = dashboard.views?.find((view) => view.id === 'ips')?.layout.items ?? [];
     expect(ipsItems.some((item) => item.widget === 'ips.first_seen_signatures')).toBe(false);
     const entityIp = state.content.get('entity.ip', state.contentContext());
     expect(entityIp.layout.items.filter((item) => item.widget === 'entity.ip_event_strip')).toHaveLength(1);
     const local = new MockState({ processStatusOverrides: {}, refreshStore: false, contentUnavailable: ['source.entities'] }, NOW_MS);
-    const off = local.content.get('dashboard.overview', local.contentContext()).widgets['mock.new_sources'];
+    const off = local.content.get('dashboard.overview', local.contentContext()).widgets['security.new_threat_sources'];
     expect(off?.availability).toMatchObject({ state: 'unavailable', reasons: [{ code: 'capability_missing' }] });
   });
 });

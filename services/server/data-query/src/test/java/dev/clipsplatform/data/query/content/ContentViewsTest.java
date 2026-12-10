@@ -25,6 +25,7 @@ import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.data.query.memory.InMemoryQueryEngine;
 import dev.clipsplatform.data.query.source.AttackSource;
+import dev.clipsplatform.data.query.source.EntitySource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -296,7 +297,9 @@ class ContentViewsTest {
             for (Json field : ((JsonArray) board.find("filter_fields").orElseThrow()).items()) {
                 String name = text(field, "field");
                 boardFields.add(name);
-                assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent(), name);
+                // 원천 칸(공격·개체 — A20부터 개체 사전에 entity_ip)도 알약 필드가 된다.
+                assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent()
+                        || EntitySource.REGISTRY.find(name).isPresent(), name);
             }
             List<Json> layouts = new ArrayList<>();
             layouts.add(at(board, "layout"));
