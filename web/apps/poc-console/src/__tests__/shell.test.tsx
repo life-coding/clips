@@ -82,16 +82,17 @@ describe('메뉴 구조(nav.ts, J10)', () => {
     expect(NAV_SECTIONS.map((section) => sectionPath(section))).toEqual([
       '/dashboard',
       '/search',
-      '/analysis/stats',
-      '/monitor/devices',
+      '/analysis/investigate',
+      '/monitor/security',
       '/report',
       '/system/ingestion/listeners',
     ]);
   });
 
-  it('Monitor는 Devices · System, System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
+  it('Monitor는 보안 관제 · Devices · System(J16), System은 Ingestion 묶음(Listeners·Log types·Status) · Devices다(Health 없음)', () => {
     const monitor = NAV_SECTIONS.find((section) => section.id === 'monitor');
     expect(monitor?.screens.map((screen) => [screen.label, screen.path])).toEqual([
+      ['보안 관제', '/monitor/security'],
       ['Devices', '/monitor/devices'],
       ['System', '/monitor/system'],
     ]);
@@ -161,7 +162,8 @@ describe('AppShell — 전역 바와 좌측 메뉴', () => {
     act(() => {
       gnb.getByRole('link', { name: 'Analysis' }).click();
     });
-    expect(onNavigate).toHaveBeenCalledWith('/analysis/stats');
+    // Analysis의 첫 화면은 조사(J16, SC2-D18).
+    expect(onNavigate).toHaveBeenCalledWith('/analysis/investigate');
     // 화면 이름이 대메뉴 이름과 다르면 머리말에 대메뉴를 앞에 적는다.
     expect(screen.getByRole('heading', { level: 1 }).textContent).toBe('Logs');
     expect([...document.querySelectorAll('.shell__crumb')].map((crumb) => crumb.textContent)).toEqual(['Search']);

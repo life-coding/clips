@@ -165,12 +165,52 @@ async function load(inputs: Inputs, signal: AbortSignal): Promise<WidgetData> {
   }
 }
 
+/**
+ * 떠난 보기의 결과 기억(J16, README §4.16 "떠난 보기의 결과는 5분 기억 — 다시 오면 바로 그리고 뒤에서 다시 읽음").
+ * 열쇠 = 화면·위젯·주소 상태·자리 조건. 크기 상한을 둬 오래 켜 둔 관제 화면에서 자라지 않게 한다.
+ */
+const REMEMBER_MS = 5 * 60_000;
+const REMEMBER_MAX = 256;
+const remembered = new Map<string, { readonly data: WidgetData; readonly at: number }>();
+
+function recall(key: string): WidgetData | null {
+  const entry = remembered.get(key);
+  if (entry === undefined) return null;
+  if (Date.now() - entry.at > REMEMBER_MS) {
+    remembered.delete(key);
+    return null;
+  }
+  return entry.data;
+}
+
+function remember(key: string, data: WidgetData): void {
+  remembered.delete(key);
+  remembered.set(key, { data, at: Date.now() });
+  // Map은 넣은 순서를 지킨다 — 가장 오래된 것부터 버린다.
+  while (remembered.size > REMEMBER_MAX) {
+    const oldest = remembered.keys().next().value;
+    if (oldest === undefined) break;
+    remembered.delete(oldest);
+  }
+}
+
+/** 테스트용: 기억을 비운다. */
+export function forgetWidgetData(): void {
+  remembered.clear();
+}
+
 export function useWidgetData(inputs: Inputs): WidgetLoad {
-  const [load_, setLoad] = useState<WidgetLoad>({ data: null, error: null, loading: !inputs.blocked });
+  const stateKey = JSON.stringify(inputs.state);
+  // 자리 조건(보기 유형·알약, J16)이 바뀌면 다시 읽는다.
+  const extraKey = JSON.stringify(inputs.conditions.extra ?? []);
+  const memoryKey = `${inputs.board.id}|${inputs.widget.id}|${stateKey}|${extraKey}`;
+  const [load_, setLoad] = useState<WidgetLoad>(() => {
+    const cached = inputs.blocked ? null : recall(memoryKey);
+    return { data: cached, error: null, loading: !inputs.blocked };
+  });
   const visible = usePageVisible();
   const latest = useRef(inputs);
   latest.current = inputs;
-  const stateKey = JSON.stringify(inputs.state);
 
   useEffect(() => {
     if (inputs.blocked) {
@@ -187,6 +227,7 @@ export function useWidgetData(inputs: Inputs): WidgetLoad {
       try {
         const data = await load(latest.current, controller.signal);
         if (controller.signal.aborted) return;
+        remember(memoryKey, data);
         setLoad({ data, error: null, loading: false });
       } catch (cause) {
         if (controller.signal.aborted || isAbortError(cause)) return;
@@ -203,7 +244,7 @@ export function useWidgetData(inputs: Inputs): WidgetLoad {
       if (timer !== null) clearTimeout(timer);
     };
     // 조건(주소 상태)·위젯·새로 고침 요청·보임이 바뀔 때만 다시 시작한다. 나머지 입력은 latest로 읽는다.
-  }, [inputs.widget.id, inputs.board.id, stateKey, inputs.blocked, inputs.reloadToken, visible]);
+  }, [inputs.widget.id, inputs.board.id, stateKey, extraKey, memoryKey, inputs.blocked, inputs.reloadToken, visible]);
 
   return load_;
 }

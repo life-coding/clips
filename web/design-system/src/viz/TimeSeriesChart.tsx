@@ -17,9 +17,11 @@ import {
   formatValue,
   niceTicks,
   timeTickIndexes,
+  pickFromPointer,
   useElementWidth,
   VizEmpty,
   type LegendItem,
+  type PickIntent,
   type ValueUnit,
 } from './shared.tsx';
 
@@ -52,7 +54,8 @@ export interface TimeSeriesChartProps {
   /** 거울 모드의 위·아래 이름(예: 인바운드·아웃바운드). */
   readonly upLabel?: string;
   readonly downLabel?: string;
-  readonly onPick?: (bucketIndex: number, seriesKey: string | null) => void;
+  /** `pick`(J16): 어떻게 눌렀는지(그냥·Ctrl·오른쪽 누르기). */
+  readonly onPick?: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) => void;
 }
 
 const MARGIN = { left: 60, right: 10, top: 10, bottom: 22 } as const;
@@ -217,7 +220,17 @@ export function TimeSeriesChart({
                 : (event) => {
                     const box = holder.current?.getBoundingClientRect();
                     const pointerY = event.clientY - (box?.top ?? 0);
-                    onPick(at, mode === 'line' ? nearestLine(at, pointerY) : mirrorSide(pointerY, geometry, series, at));
+                    onPick(at, mode === 'line' ? nearestLine(at, pointerY) : mirrorSide(pointerY, geometry, series, at), pickFromPointer(event));
+                  }
+            }
+            onContextMenu={
+              onPick === undefined
+                ? undefined
+                : (event) => {
+                    event.preventDefault();
+                    const box = holder.current?.getBoundingClientRect();
+                    const pointerY = event.clientY - (box?.top ?? 0);
+                    onPick(at, mode === 'line' ? nearestLine(at, pointerY) : mirrorSide(pointerY, geometry, series, at), pickFromPointer(event, true));
                   }
             }
             style={onPick === undefined ? undefined : { cursor: 'pointer' }}
@@ -315,7 +328,8 @@ function Bars({
   readonly x0: (at: number) => number;
   readonly geometry: Geometry;
   readonly n: number;
-  readonly onPick?: (bucketIndex: number, seriesKey: string | null) => void;
+  /** `pick`(J16): 어떻게 눌렀는지(그냥·Ctrl·오른쪽 누르기). */
+  readonly onPick?: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) => void;
 }) {
   const gap = geometry.bucketW > 6 ? BAR_GAP : 0;
   const barW = Math.max(1, geometry.bucketW - gap);
@@ -340,7 +354,12 @@ function Bars({
           onClick={onPick === undefined ? undefined : (event) => {
             // 칸 전체(hit)보다 조각이 먼저: 누른 계열을 그대로 넘긴다.
             event.stopPropagation();
-            onPick(at, s.key);
+            onPick(at, s.key, pickFromPointer(event));
+          }}
+          onContextMenu={onPick === undefined ? undefined : (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            onPick(at, s.key, pickFromPointer(event, true));
           }}
         />,
       );

@@ -5,13 +5,15 @@
  * 정리 함수에서 닫는다 (usePipelineStream 계약). 전역 바의 알림 벨은 앱 수준 구독 하나를 쓴다(useAlerts).
  */
 import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
-import { listContentBoards, type ContentBoardSummary } from '@web/api-client';
 import { AppShell, PATHS, buildNavSections, contentBoardId, useHashRoute } from '@web/shell';
 import { BoardPage } from './content/BoardPage.tsx';
-import { firstBoardPath, mergeContentMenu } from './content/menu.ts';
+import { ContentEnvContext, useContentEnvLoader } from './content/environment.tsx';
+import { mergeContentMenu } from './content/menu.ts';
+import { entityOfPage, rewriteBoardHref } from './content/routes.ts';
+import { DashboardScreen, InvestigateScreen, SecurityMonitorScreen } from './content/screens.tsx';
 import { describeContext, readContext, subscribeContext } from './context/console-context.ts';
 import { useAlerts } from './monitor/useAlerts.ts';
-import { DashboardPage, ReportPage } from './pages/PlaceholderPage.tsx';
+import { ReportPage } from './pages/PlaceholderPage.tsx';
 import { DevicesPage } from './pages/DevicesPage.tsx';
 import { IngestionStatusPage } from './pages/IngestionStatusPage.tsx';
 import { ListenersPage } from './pages/ListenersPage.tsx';
@@ -26,15 +28,22 @@ import { bundleToolsEnv, resolveLoggenUrl } from './tools.ts';
 /** 메뉴 트리(J10). Log generator 바로가기는 빌드 설정이 정한다 — 번들 안에서 바뀌지 않으므로 한 번만 만든다. */
 const SECTIONS = buildNavSections({ loggenUrl: resolveLoggenUrl(bundleToolsEnv()) });
 
+/** 콘텐츠를 그리는 내장 화면(J16). 자기 기간을 화면 도구에 둔다 — 검색·통계의 공유 조건 알약을 숨긴다. */
+const CONTENT_SCREENS: ReadonlySet<string> = new Set([PATHS.dashboard, PATHS.monitorSecurity, PATHS.investigate]);
+
 /** 알림을 보여 주는 시간(ms). */
 const TOAST_MS = 4000;
 
-function Route({ path, boardTitles }: { readonly path: string; readonly boardTitles: ReadonlyMap<string, string> }) {
+function Route({ path }: { readonly path: string }) {
   const boardId = contentBoardId(path);
-  if (boardId !== null) return <BoardPage boardId={boardId} boardTitles={boardTitles} />;
+  if (boardId !== null) return <BoardPage boardId={boardId} />;
   switch (path) {
     case PATHS.dashboard:
-      return <DashboardPage />;
+      return <DashboardScreen />;
+    case PATHS.monitorSecurity:
+      return <SecurityMonitorScreen />;
+    case PATHS.investigate:
+      return <InvestigateScreen />;
     case PATHS.search:
       return <SearchPage />;
     case PATHS.stats:
@@ -55,40 +64,27 @@ function Route({ path, boardTitles }: { readonly path: string; readonly boardTit
       return <DevicesPage />;
     default:
       // useHashRoute가 모르는 경로를 기본 경로로 바꾸므로 여기 오지 않는다. 그래도 조용히 빈 화면을 보여주지 않는다.
-      return <DashboardPage />;
+      return <DashboardScreen />;
   }
-}
-
-/**
- * 콘텐츠 화면 목록(J14, content.yaml `listContentBoards`). 메뉴 섞기에 쓴다. 화면을 옮길 때마다 다시 읽는다 — 장비를 처음 등록하면
- * 흐린 메뉴가 켜져야 한다(SC-D4). 못 읽으면 내장 메뉴만 보인다(콘텐츠 화면 주소는 그래도 열린다).
- */
-function useContentBoards(path: string): readonly ContentBoardSummary[] {
-  const [boards, setBoards] = useState<readonly ContentBoardSummary[]>([]);
-  useEffect(() => {
-    const controller = new AbortController();
-    listContentBoards(undefined, { signal: controller.signal }).then(
-      (response) => setBoards(response.items),
-      () => {
-        // 목록 실패는 메뉴만 줄인다. 화면 자체의 오류는 BoardPage가 보인다. 앞서 받은 목록은 그대로 둔다.
-      },
-    );
-    return () => controller.abort();
-  }, [path]);
-  return boards;
 }
 
 export function App() {
   const { path, navigate } = useHashRoute();
-  const boards = useContentBoards(path);
-  const sections = useMemo(() => mergeContentMenu(SECTIONS, boards), [boards]);
-  const boardTitles = useMemo(() => new Map(boards.map((board) => [board.id, board.title])), [boards]);
-  const dashboardBoard = firstBoardPath(boards, 'dashboard');
+  const env = useContentEnvLoader(path);
+  const { boards, entities, boardTitles, pageParams } = env;
+  const sections = useMemo(() => mergeContentMenu(SECTIONS, boards, entities), [boards, entities]);
 
   useEffect(() => {
-    // Dashboard의 빈 자리(#/dashboard, 기본 화면)는 콘텐츠 Dashboard 화면이 오면 그 화면으로 옮긴다. 뒤로 가기에 빈 자리가 남지 않게 replace.
-    if (path === PATHS.dashboard && dashboardBoard !== null) globalThis.location.replace(`#${dashboardBoard}`);
-  }, [path, dashboardBoard]);
+    // 새 정보 구조로 옮겨 간 콘텐츠 화면 주소(J16): 탭 화면 → 보안 관제, Dashboard 화면 → #/dashboard, 개체 전체 화면(v1 대상 조사) → 조사.
+    // 개체 사전·화면 목록을 알아야 해서 shell의 고정 옛 경로 표가 아니라 여기서 한다. 뒤로 가기에 옛 주소가 남지 않게 replace.
+    const id = contentBoardId(path);
+    if (id === null) return;
+    const known = boards.some((board) => board.id === id) || entityOfPage(id, entities) !== null;
+    if (!known) return;
+    const hash = globalThis.location.hash;
+    const next = rewriteBoardHref(hash, boards, entities, (board) => pageParams.get(board) ?? null);
+    if (next !== hash) globalThis.location.replace(next);
+  }, [path, boards, entities, pageParams]);
   // 검색·통계가 고른 기간·범위(P1). 전역 바에 보여 주어 화면을 옮겨도 같은 조건이라는 것을 알린다.
   const context = useSyncExternalStore(subscribeContext, readContext);
   const alerts = useAlerts();
@@ -117,7 +113,7 @@ export function App() {
       onNavigate={navigate}
       {...(contentBoardId(path) === null ? {} : { fallbackTitle: boardTitles.get(contentBoardId(path) ?? '') ?? '' })}
       // 콘텐츠 화면은 자기 기간을 화면 도구에 둔다(SC-R10). 검색·통계의 공유 조건 알약은 그 화면과 무관해 숨긴다.
-      {...(contentBoardId(path) !== null
+      {...(contentBoardId(path) !== null || CONTENT_SCREENS.has(path)
         ? {}
         : { context: <span title="검색·통계 화면이 함께 쓰는 기간과 범위">공유 조건: {describeContext(context)}</span> })}
       alerts={{
@@ -130,7 +126,9 @@ export function App() {
           : { moreHref: `#${PATHS.ingestionStatus}`, moreLabel: 'Ingestion › Status에서 보기' }),
       }}
     >
-      <Route path={path} boardTitles={boardTitles} />
+      <ContentEnvContext.Provider value={env}>
+        <Route path={path} />
+      </ContentEnvContext.Provider>
       {toast !== null && (
         <div className="ds-toast" role="status">
           {toast}

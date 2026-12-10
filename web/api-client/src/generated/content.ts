@@ -58,10 +58,37 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/content/entities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 개체 사전 (옆 패널·조사 화면, S11-IA)
+         * @description 콘텐츠 팩의 개체 종류 목록이다(spec/content/README.md §4.19, constants.json `entities`). Analysis › 조사
+         *     (`#/analysis/investigate?entity=<종류>&v=<값>`, SC2-D18)의 종류 고르개와, 주소 `peek=<종류>:<값>`을 다시 열 때 쓴다.
+         *     화면 안의 값 → 개체 판정은 이 목록이 아니라 위젯의 `interaction`(server가 푼 것)으로 한다.
+         *
+         *     정렬: `order` → 종류 이름. 수가 작아(최대 16) 페이징하지 않는다. 옆 패널·전체 화면 화면은 `GET /api/v1/content/boards/{boardId}`로 읽는다.
+         *
+         */
+        get: operations["listContentEntities"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** @enum {string|null} */
+        ActionKindOrNull: "filter" | "exclude" | "peek" | "search" | "open" | "time_zoom" | "expand" | null;
         /** 화면 하나(펼친 것) */
         Board: {
             description: string | null;
@@ -70,15 +97,23 @@ export interface components {
             device_types: components["schemas"]["DeviceTypeRef"][];
             disabled_reason: components["schemas"]["DisabledReason"];
             enabled: boolean;
+            /**
+             * 필터 알약이 될 수 있는 필드 (S11-IA)
+             * @description 이 화면에서 알약이 될 수 있는 필드 전체(위젯 `interaction`의 `filter`·`exclude` 칸과 `peek` 개체 필드의 합집합, 이름 순).
+             *     주소 `f=`에서 읽은 알약의 필드가 여기 없으면 버린다(SC2-N7). `type`은 알약 값을 IR 리터럴로 만들 때 쓴다.
+             *     빠졌으면(S11-IA 이전 server) 화면은 알약을 만들지 않는다.
+             *
+             */
+            filter_fields?: components["schemas"]["FilterField"][];
             id: components["schemas"]["ContentId"];
-            layout: {
-                /** @constant */
-                columns: 12;
-                items: components["schemas"]["LayoutItem"][];
-            };
+            /** @description 배치. `tabs`·`selector` 화면이면 **기본 보기(첫 보기)의 배치와 같다**(S11-IA — 보기를 모르는 화면을 위한 옛 칸).
+             *      */
+            layout: components["schemas"]["Layout"];
             menu: components["schemas"]["Menu"] | null;
             pack_version: components["schemas"]["PackVersion"];
             params: components["schemas"]["BoardParam"][];
+            /** @description 빠졌으면 `page`(S11-IA 이전 server). */
+            presentation?: components["schemas"]["Presentation"];
             refresh_s: components["schemas"]["RefreshSeconds"];
             spec_ref: string | null;
             time: {
@@ -88,7 +123,14 @@ export interface components {
                 ranges: components["schemas"]["RelativeRange"][];
             };
             title: string;
-            /** @description 배치에 쓰인 위젯. 키 = 위젯 ID. */
+            /**
+             * 보기 (S11-IA)
+             * @description `tabs`·`selector` 화면의 보기, `order` 순. 첫 보기가 통합 보기(기본 — 주소에 `tab`·`view`가 없거나 숨은 보기를 가리킬 때).
+             *     `page`·`drawer` 화면과 S11-IA 이전 server에서는 빠진다. 숨은 보기(`enabled: false`)도 준다 — "＋ 다른 장비 유형" 목록을 그리려고.
+             *
+             */
+            views?: components["schemas"]["BoardView"][];
+            /** @description 배치(모든 보기)와 보기 머리 숫자(`badge`)에 쓰인 위젯. 키 = 위젯 ID. S11-IA에서 상한을 32 → 128로 올렸다(보기 여럿). */
             widgets: {
                 [key: string]: components["schemas"]["Widget"];
             };
@@ -117,7 +159,32 @@ export interface components {
             id: components["schemas"]["ContentId"];
             /** @description `null`이면 메뉴에 없고 드릴다운으로만 연다(SC-D7). */
             menu: components["schemas"]["Menu"] | null;
+            /** @description 화면 모양(S11-IA). 빠졌으면 `page`(S11-IA 이전 server). */
+            presentation?: components["schemas"]["Presentation"];
             title: string;
+        };
+        /** 보기 하나(펼친 것, S11-IA) */
+        BoardView: {
+            /** @description 보기 머리 상태 숫자. 없으면 `null`. */
+            badge: components["schemas"]["ViewBadge"] | null;
+            /** @description 장비 유형 보기의 유형(코드로 푼 것). `global`이 아닌 자리의 위젯 질의에 `device_type in (코드…)`를 더하고(spec/content/README.md §4.2 7번),
+             *     장비 고르개 목록을 이 유형으로 좁힌다. 통합 보기는 빈 배열(고르개 목록 = 화면 `device_types`, 없으면 전체).
+             *      */
+            device_types: components["schemas"]["DeviceTypeRef"][];
+            disabled_reason: components["schemas"]["DisabledReason"];
+            /** @description 장비 유형 보기: 테넌트에 이 유형의 등록(삭제되지 않은) 장비가 있으면 참. 통합 보기: 화면 `enabled`와 같다.
+             *     거짓이면 화면은 그 보기를 탭·고르개에 그리지 않고 "＋ 다른 장비 유형" 목록에 등록 안내와 함께 둔다(SC2-D16). 질의·상태 숫자도 보내지 않는다.
+             *      */
+            enabled: boolean;
+            /** @enum {string} */
+            group: "integrated" | "device_type";
+            /** @description 주소 `tab=`(탭)·`view=`(고르개)의 값. */
+            id: string;
+            label: string;
+            layout: components["schemas"]["Layout"];
+            order: number;
+            /** @description 이 보기 자리들의 기본 새로고침(보기 값 → 화면 값). 실제 값은 자리마다 `LayoutItem.refresh_s`. */
+            refresh_s: components["schemas"]["RefreshSeconds"];
         };
         /**
          * 화면·위젯 ID
@@ -132,6 +199,7 @@ export interface components {
             kind: "device_status";
             /** @description `GET /api/v1/devices/status`의 질의 인자. */
             query: {
+                /** @description 1~1000(device-registry.yaml 상한, spec/content/README.md §4.13 — 숫자 타일이 건수를 센다). 목록은 100 이하를 권한다. S11-IA에서 100 → 1000으로 콘텐츠 형식과 맞췄다(J14가 찾은 어긋남). */
                 limit: number;
                 /** @enum {string} */
                 state?: "receiving" | "stale" | "never" | "unknown";
@@ -148,6 +216,23 @@ export interface components {
          * @enum {string|null}
          */
         DisabledReason: "no_registered_device" | null;
+        /** 개체 종류 하나 (S11-IA) */
+        Entity: {
+            /** @description 옆 패널 내용 화면(`presentation: drawer`). */
+            drawer: components["schemas"]["ContentId"];
+            fields: components["schemas"]["FieldName"][];
+            kind: string;
+            order: number;
+            /** @description "전체 화면으로"·조사 화면이 여는 화면. 콘텐츠에 없으면 `drawer`와 같은 값. */
+            page: components["schemas"]["ContentId"];
+            title: string;
+            /** @enum {string} */
+            type: "string" | "int64" | "double" | "bool" | "ip" | "country" | "timestamp";
+        };
+        EntityListResponse: {
+            items: components["schemas"]["Entity"][];
+            pack_version: components["schemas"]["PackVersion"];
+        };
         /**
          * 필드 이름
          * @description 공통 모델 필드 이름 (A 흐름, schema/model). 유효한 이름 집합은 스키마 레지스트리가
@@ -155,7 +240,32 @@ export interface components {
          *
          */
         FieldName: string;
+        /** 알약이 될 수 있는 필드 (S11-IA) */
+        FilterField: {
+            /** @description 개체 사전의 종류(옆 패널 ⓘ를 달 값). 개체가 아니면 `null`. */
+            entity: string | null;
+            field: components["schemas"]["FieldName"];
+            /**
+             * @description 알약 값의 IR 리터럴 타입(spec/ir/common.schema.json `LiteralType`). 목록 필드는 원소 타입이다.
+             * @enum {string}
+             */
+            type: "string" | "int64" | "double" | "bool" | "ip" | "country" | "timestamp";
+        };
+        Layout: {
+            /** @constant */
+            columns: 12;
+            items: components["schemas"]["LayoutItem"][];
+        };
         LayoutItem: {
+            /** @description 필터 알약 중 **이 자리의 위젯에 붙일 수 있는 필드**(S11-IA, spec/content/README.md §4.20). `Board.filter_fields` 중 이 위젯 범위(V3)에서
+             *     쓸 수 있는 것. 알약의 필드가 여기 없으면 그 알약을 이 자리에 붙이지 않고 "‹필드 라벨›로 거르지 않음"을 단다(상수 알약은 상수의 필드가 모두 있어야 붙는다).
+             *     장비 상태 원천의 자리는 빈 배열. 빠졌으면(S11-IA 이전 server) 알약을 붙이지 않는다.
+             *      */
+            filter_fields?: components["schemas"]["FieldName"][];
+            /** @description 참이면 장비 유형 보기에서도 보기의 `device_type in (…)`을 붙이지 않는다(늘 전체 — Dashboard 상태 띠, SC2-D17). 화면은 "전체" 표시를 단다.
+             *     빠졌으면 거짓(S11-IA).
+             *      */
+            global?: boolean;
             h: number;
             /** @description 화면 인자마다 **이 자리의 위젯에 실제로 붙일 필드**(S8, `spec/content/README.md` §4.10). 키 = 인자 이름(`params[].name`),
              *     값 = 그 인자의 `fields` 중 위젯 범위에서 쓸 수 있는 것(원래 순서). 빈 배열 = 이 자리에는 그 인자를 붙이지 않는다
@@ -186,6 +296,14 @@ export interface components {
          * @description 콘텐츠 팩 묶음(`schema/gen/json/content-pack.json`)의 다이제스트. 불투명 값이다 — 같으면 같은 콘텐츠.
          */
         PackVersion: string;
+        /**
+         * 화면 모양 (S11-IA)
+         * @description spec/content/board.schema.json `presentation`. `page` = 배치 하나, `tabs` = Monitor 탭(`?tab=`), `selector` = Dashboard 보기
+         *     고르개(`?view=`), `drawer` = 개체 옆 패널 내용(필수 인자 하나, 메뉴 없음).
+         *
+         * @enum {string}
+         */
+        Presentation: "page" | "tabs" | "selector" | "drawer";
         /**
          * 오류 (RFC 9457)
          * @description `application/problem+json` 본문. RFC 9457은 확장 멤버를 허용하므로
@@ -282,6 +400,20 @@ export interface components {
              */
             request: Record<string, unknown>;
         };
+        /**
+         * 보기 머리 상태 숫자 (S11-IA)
+         * @description `widget`(`stat`, `widgets`에 든다)의 값을 탭 이름 옆에 그린다. 질의는 그 위젯의 `source.request` + 이 보기의 유형 조건 + 장비 고르개,
+         *     기간은 `range`(없으면 화면 기간). 값이 없거나 0이면 숫자를 그리지 않는다. 위젯이 `unavailable`이면 그리지 않는다.
+         *     `refresh_s`마다 다시 읽고, 숨은 보기는 읽지 않는다. 화면 동시 질의 상한(SC-N4 8개)에 함께 센다(SC2-N5).
+         *
+         */
+        ViewBadge: {
+            range: components["schemas"]["RelativeRange"] | null;
+            refresh_s: number;
+            /** @enum {string} */
+            tone: "critical" | "warning" | "info";
+            widget: components["schemas"]["ContentId"];
+        };
         /** 위젯 하나(펼친 것) */
         Widget: {
             availability: components["schemas"]["WidgetAvailability"];
@@ -290,8 +422,17 @@ export interface components {
              * @enum {string|null}
              */
             basis: "rollup" | "raw" | null;
+            /** @description 이동 동작(`open`·`search`)의 목적지(v1 드릴다운). S11-IA부터 누르기의 기본은 `interaction`이 정한다 —
+             *     `interaction`을 아는 화면은 이 칸을 이동 동작을 고른 때만 쓴다.
+             *      */
             drilldown: components["schemas"]["WidgetDrilldown"] | null;
+            /**
+             * @description 갈래 꼬리표(S11-IA, SC2-R10). 콘텐츠에 없으면 server가 `scope.device_type`으로 채운다(있으면 `device_type`, 없으면 `any`). 빠졌으면 S11-IA 이전 server.
+             * @enum {string}
+             */
+            group?: "integrated" | "device_type" | "any";
             id: components["schemas"]["ContentId"];
+            interaction?: components["schemas"]["WidgetInteraction"];
             question: string;
             source: components["schemas"]["WidgetSource"];
             spec_ref: string | null;
@@ -306,6 +447,42 @@ export interface components {
              *
              */
             viz: Record<string, unknown>;
+        };
+        /**
+         * 동작 하나(펼친 것)
+         * @description | `kind` | 하는 일 | 쓰는 칸 |
+         *     |---|---|---|
+         *     | `filter` · `exclude` | 누른 값으로 알약(`=` / `≠`)을 더한다. 지금 보기에 붙고 📌로 모든 보기에(SC2-D20) | `columns`(알약이 될 결과 칸), 타일이면 `conditions` |
+         *     | `peek` | 옆 패널(`drawer` 화면 + 인자 하나 = 누른 값). 주소 `peek=<entity>:<값>` | `column`(없으면 누른 칸), `entity`, `drawer` |
+         *     | `search` | Search를 연다: 지금 알약 중 이 자리에 붙는 것 + 기간 + 누른 행(대상이 `search`면 `drilldown.pass`·`filter`, 아니면 `columns`의 값) | `columns` |
+         *     | `open` | `drilldown`(`routes` 포함)의 대상으로 간다 | – |
+         *     | `time_zoom` | 누른 버킷 `[bucket_start, + interval)`으로 화면 기간을 바꾼다(되돌리기) | – |
+         *     | `expand` | 검색 행을 제자리에서 펼친다 | – |
+         *
+         *     이동하는 동작(`search`·`open`·옆 패널의 "전체 화면")은 `Ctrl`/가운데 누르기·메뉴 "새 탭에서 열기"로 새 탭에서도 연다 — 새 탭은 동작 종류가 아니다.
+         *
+         */
+        WidgetAction: {
+            /** @description `peek`: 개체 값이 있는 결과 칸. `null`이면 누른 칸. 그 밖은 `null`. */
+            column: string | null;
+            /** @description `filter`·`exclude`·`search`: 알약·조건이 될 수 있는 결과 칸(= 필드 이름). 그 밖은 빈 배열. */
+            columns: string[];
+            /** @description 숫자 타일의 `filter`: 더할 알약. 상수 알약은 `const_ref`(주소 `f=@<이름>`)·`title`과 풀린 IR 노드를, 필드 알약은 `const_ref: null`과
+             *     `eq`·`in` 노드를 담는다. 그 밖은 빈 배열.
+             *      */
+            conditions: {
+                const_ref: string | null;
+                filter: Record<string, unknown>;
+                title: string | null;
+            }[];
+            /** @description `peek`이고 `entity`가 정해졌으면 그 옆 패널 화면 ID. 그 밖은 `null`(칸마다 정해지면 `GET /api/v1/content/entities`로). */
+            drawer: components["schemas"]["ContentId"] | null;
+            /** @description `peek`: 개체 종류. 누른 칸에 따라 정해지면(`column`이 `null`) 칸마다 `Board.filter_fields[].entity`를 본다. 그 밖은 `null`. */
+            entity: string | null;
+            /** @enum {string} */
+            kind: "filter" | "exclude" | "peek" | "search" | "open" | "time_zoom" | "expand";
+            /** @description 콘텐츠의 메뉴 글자. 없으면 `null`(화면 기본 문구). */
+            label: string | null;
         };
         WidgetAvailability: {
             reasons: {
@@ -343,6 +520,7 @@ export interface components {
                     }[];
                     target: {
                         board: components["schemas"]["ContentId"];
+                        view?: string;
                     } | {
                         /** @enum {string} */
                         screen: "search" | "log_detail" | "monitor.devices";
@@ -352,12 +530,36 @@ export interface components {
             };
             target: {
                 board: components["schemas"]["ContentId"];
+                /** @description `tabs`·`selector` 화면의 보기 ID(S11-IA). 빠졌으면 기본 보기. */
+                view?: string;
             } | {
                 /** @enum {string} */
                 screen: "search" | "log_detail" | "monitor.devices";
             };
             /** @enum {string} */
             time: "board" | "clicked_bucket";
+        };
+        /**
+         * 누르기 (S11-IA, spec/content/README.md §4.18)
+         * @description server가 콘텐츠의 `drilldown.default`·`actions`(없으면 묵시 동작 + 옛 `target`)를 풀어 준다. 화면은 이것만 보고 누르기를 그린다 —
+         *     필드 이름·개체 종류·장비 유형을 화면 코드가 알 필요가 없다(ADR-0009). 빠졌으면(S11-IA 이전 server) 화면은 v1처럼 `drilldown`으로 이동한다.
+         *
+         */
+        WidgetInteraction: {
+            /** @description 메뉴에 보이는 동작, 이 순서대로. 종류마다 하나까지. */
+            actions: components["schemas"]["WidgetAction"][];
+            /**
+             * 누르는 곳마다 기본 동작
+             * @description `value` = 표 칸·막대·조각·범례 항목, `bucket` = 시계열 버킷(끌기 포함), `tile` = 숫자 타일, `row` = 검색 원천 행.
+             *     값은 `actions`에 있는 종류이거나 `null`(그냥 누르면 아무것도 하지 않고 메뉴만).
+             *
+             */
+            defaults: {
+                bucket: components["schemas"]["ActionKindOrNull"];
+                row: components["schemas"]["ActionKindOrNull"];
+                tile: components["schemas"]["ActionKindOrNull"];
+                value: components["schemas"]["ActionKindOrNull"];
+            };
         };
         /** 데이터 원천(펼친 것) */
         WidgetSource: components["schemas"]["StatsWidgetSource"] | components["schemas"]["SearchWidgetSource"] | components["schemas"]["DeviceStatusWidgetSource"];
@@ -507,6 +709,37 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            500: components["responses"]["InternalError"];
+        };
+    };
+    listContentEntities: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 앞서 받은 `ETag`. 같으면 서버는 본문 없이 `304`를 준다 (RFC 9110 §13.1.2). */
+                "If-None-Match"?: components["parameters"]["IfNoneMatch"];
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 개체 종류 목록 */
+            200: {
+                headers: {
+                    ETag: components["headers"]["ETag"];
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EntityListResponse"];
+                };
+            };
+            304: components["responses"]["NotModified"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             500: components["responses"]["InternalError"];
         };
     };

@@ -26,6 +26,16 @@ export type ContentMenuSection = Schemas['MenuSection'];
 export type ContentMenu = Schemas['Menu'];
 export type ContentDeviceTypeRef = Schemas['DeviceTypeRef'];
 export type ContentAvailability = Schemas['WidgetAvailability'];
+/** S11-IA: 화면 모양·보기·알약 필드·누르기·개체 사전. 모두 선택 칸이라 S11-IA 이전 server 응답에는 없다. */
+export type ContentPresentation = Schemas['Presentation'];
+export type ContentBoardView = Schemas['BoardView'];
+export type ContentViewBadge = Schemas['ViewBadge'];
+export type ContentFilterField = Schemas['FilterField'];
+export type ContentInteraction = Schemas['WidgetInteraction'];
+export type ContentAction = Schemas['WidgetAction'];
+export type ContentActionKind = ContentAction['kind'];
+export type ContentEntity = Schemas['Entity'];
+export type ContentEntityList = Schemas['EntityListResponse'];
 
 export type Viz = VizComponents['schemas']['Viz'];
 export type VizKind = Viz['kind'];
@@ -97,4 +107,13 @@ export function getContentBoard(boardId: string, options?: RequestOptions): Prom
     return Promise.reject(new Error(`화면 id가 명세 규칙에 맞지 않는다: ${boardId.slice(0, 128)}`));
   }
   return getJson(`/api/v1/content/boards/${boardId}`, options);
+}
+
+/**
+ * 개체 사전(S11-IA, README §4.19) — Analysis › 조사의 종류 고르개와 주소 `peek`을 다시 열 때 쓴다.
+ *
+ * @throws ApiError 서버 오류. S11-IA 이전 server는 `404`다(화면은 화면 목록에서 개체를 짐작한다).
+ */
+export function listContentEntities(options?: RequestOptions): Promise<ContentEntityList> {
+  return getJson('/api/v1/content/entities', options);
 }

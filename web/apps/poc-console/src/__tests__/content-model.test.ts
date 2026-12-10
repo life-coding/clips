@@ -334,19 +334,32 @@ describe('메뉴 섞기 (README §4.6)', () => {
     summary('analysis.detail', null),
   ];
 
-  it('Monitor: Devices · Firewall · IPS · DDoS · System (내장 order 고정)', () => {
+  it('J16: Monitor = 보안 관제 · Devices · System — 유형 화면은 메뉴가 아니라 탭이다. 탭이 될 화면이 모두 꺼졌을 때만 흐리게', () => {
     const merged = mergeContentMenu(NAV_SECTIONS, boards);
     const monitor = merged.find((section) => section.id === 'monitor');
-    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['Devices', 'Firewall', 'IPS', 'DDoS', 'System']);
-    const ddos = monitor?.screens.find((screen) => screen.label === 'DDoS');
-    expect(ddos?.dimmed).toBe(true);
-    expect(ddos?.note).toBe(DISABLED_NOTE);
-    expect(merged.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['대상 조사', 'Statistics']);
+    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['보안 관제', 'Devices', 'System']);
+    expect(monitor?.screens[0]?.path).toBe(PATHS.monitorSecurity);
+    expect(monitor?.screens[0]?.dimmed).toBeUndefined();
+    const allOff = boards.map((board) => (board.menu?.section === 'monitor' ? { ...board, enabled: false } : board));
+    const dimmed = mergeContentMenu(NAV_SECTIONS, allOff).find((section) => section.id === 'monitor')?.screens[0];
+    expect(dimmed?.dimmed).toBe(true);
+    expect(dimmed?.note).toBe(DISABLED_NOTE);
+    // 탭 화면이 있으면 그 화면의 enabled를 따른다.
+    const tabs = [...boards, { ...summary('monitor.security', { section: 'monitor', order: 15, label: '보안 관제' }, false), presentation: 'tabs' as const }];
+    expect(mergeContentMenu(NAV_SECTIONS, tabs).find((section) => section.id === 'monitor')?.screens[0]?.dimmed).toBe(true);
   });
 
-  it('Dashboard 빈 자리는 콘텐츠가 대신하고, 메뉴 없는 화면은 메뉴에 없다', () => {
+  it('J16: Analysis = 조사 · 콘텐츠 화면 · Statistics, 개체 전체 화면(v1 대상 조사)은 조사가 그리므로 뺀다', () => {
+    const merged = mergeContentMenu(NAV_SECTIONS, [...boards, summary('analysis.ddos_history', { section: 'analysis', order: 20, label: 'DDoS 공격 이력' })]);
+    expect(merged.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', '대상 조사', 'DDoS 공격 이력', 'Statistics']);
+    const entities = [{ kind: 'ip', title: 'IP', type: 'ip' as const, fields: ['src_ip'], drawer: 'entity.ip', page: 'analysis.target', order: 10 }];
+    const withEntities = mergeContentMenu(NAV_SECTIONS, boards, entities);
+    expect(withEntities.find((section) => section.id === 'analysis')?.screens.map((screen) => screen.label)).toEqual(['조사', 'Statistics']);
+  });
+
+  it('J16: Dashboard는 내장 Overview(#/dashboard) 하나 — 그 화면이 콘텐츠를 그린다. 메뉴 없는 화면은 메뉴에 없다', () => {
     const merged = mergeContentMenu(NAV_SECTIONS, boards);
-    expect(merged.find((section) => section.id === 'dashboard')?.screens.map((screen) => screen.path)).toEqual(['/board/dashboard.overview']);
+    expect(merged.find((section) => section.id === 'dashboard')?.screens.map((screen) => screen.path)).toEqual([PATHS.dashboard]);
     expect(merged.flatMap((section) => section.screens).some((screen) => screen.path.includes('analysis.detail'))).toBe(false);
     expect(firstBoardPath(boards, 'dashboard')).toBe('/board/dashboard.overview');
     expect(firstBoardPath(boards, 'report')).toBeNull();

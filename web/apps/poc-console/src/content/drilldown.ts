@@ -94,7 +94,7 @@ function chip(field: string, value: Scalar): ConditionChip {
   return { id: newChipId(), field, value, exclude: false, enabled: true };
 }
 
-function searchRange(drilldown: ContentDrilldown, context: DrillContext): { state: SearchState } {
+function searchRange(drilldown: Pick<ContentDrilldown, 'time'>, context: DrillContext): { state: SearchState } {
   if (drilldown.time === 'clicked_bucket' && context.bucket !== undefined) {
     const from = new Date(context.bucket.startMs).toISOString();
     const to = new Date(context.bucket.startMs + context.bucket.spanMs).toISOString();
@@ -109,8 +109,16 @@ function searchRange(drilldown: ContentDrilldown, context: DrillContext): { stat
   };
 }
 
-/** Search 주소. 들고 갈 조건을 옮기지 못하면 `dropped`가 참이다(화면이 알린다). */
-export function searchHref(drilldown: ContentDrilldown, row: ResultRow, context: DrillContext): { readonly href: string; readonly dropped: boolean } {
+/**
+ * Search 주소. 들고 갈 조건을 옮기지 못하면 `dropped`가 참이다(화면이 알린다).
+ * `extra`는 이 자리에 붙는 필터 알약 조건(J16, README §4.18 `search`: "이 자리에 붙는 알약 + 화면 기간 + 누른 행").
+ */
+export function searchHref(
+  drilldown: Pick<ContentDrilldown, 'pass' | 'filter' | 'time'>,
+  row: ResultRow,
+  context: DrillContext,
+  extra: readonly unknown[] = [],
+): { readonly href: string; readonly dropped: boolean } {
   const { state } = searchRange(drilldown, context);
   const chips: ConditionChip[] = [];
   for (const pass of drilldown.pass) {
@@ -120,12 +128,12 @@ export function searchHref(drilldown: ContentDrilldown, row: ResultRow, context:
   if (context.conditions.device !== null) chips.push(chip('device_id', context.conditions.device));
   const fragments: string[] = [];
   let dropped = false;
-  const extra: unknown[] = [drilldown.filter, ...context.board.params.flatMap((param) => {
+  const nodes: unknown[] = [drilldown.filter, ...context.board.params.flatMap((param) => {
     const literal = context.conditions.params.get(param.name);
     const node = literal === undefined ? null : paramNode(param, literal);
     return node === null ? [] : [node];
-  })];
-  for (const node of extra) {
+  }), ...extra];
+  for (const node of nodes) {
     if (node === null || node === undefined) continue;
     const dsl = irToDsl(node);
     if (dsl === null) dropped = true;
@@ -157,7 +165,9 @@ export function drillAction(chosen: ContentDrilldown | null, row: ResultRow, con
       params[pass.to] = String(value);
     }
     // 대상 화면의 장비는 고르지 않는다 — 장비 유형이 다를 수 있다. 기간만 들고 간다.
-    return { kind: 'href', href: boardHref(target.board, { range: boardRange(drilldown, context), device: null, params }) };
+    // 대상이 보기 있는 화면이면(S11-IA `target.view`) 보기를 `view=`로 적는다 — 화면 경로가 탭(`tab=`)·고르개(`view=`)로 바꾼다.
+    const href = boardHref(target.board, { range: boardRange(drilldown, context), device: null, params });
+    return { kind: 'href', href: target.view === undefined ? href : `${href}&view=${encodeURIComponent(target.view)}` };
   }
   switch (target.screen) {
     case 'search':

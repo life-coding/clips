@@ -5,7 +5,7 @@
  * 범주 순서는 부르는 쪽이 정한다(값 큰 순 또는 사전 순서 — `order: dictionary`, 위험도 낮음→높음 고정).
  * 값 글자는 막대 끝 바깥에 본문 잉크로 적는다(색 글자를 쓰지 않는다).
  */
-import { ChartLegend, formatValue, VizEmpty, type LegendItem, type ValueUnit } from './shared.tsx';
+import { ChartLegend, formatValue, pickFromPointer, pickHandlers, VizEmpty, type LegendItem, type PickIntent, type ValueUnit } from './shared.tsx';
 
 export interface BarCategory {
   readonly key: string;
@@ -28,7 +28,8 @@ export interface CategoryBarChartProps {
   readonly unit?: ValueUnit;
   readonly orientation?: 'horizontal' | 'vertical';
   readonly label: string;
-  readonly onPick?: (categoryKey: string, seriesKey: string | null) => void;
+  /** `pick`(J16): 어떻게 눌렀는지(그냥·Ctrl·오른쪽·키). 옛 부르는 쪽은 무시한다. */
+  readonly onPick?: (categoryKey: string, seriesKey: string | null, pick?: PickIntent) => void;
 }
 
 function total(values: readonly (number | null)[]): number {
@@ -60,7 +61,7 @@ export function CategoryBarChart({ categories, series, unit = 'count', orientati
                 aria-label={name}
                 title={name}
                 disabled={onPick === undefined}
-                onClick={() => onPick?.(category.key, null)}
+                {...pickHandlers(onPick === undefined ? undefined : (pick) => onPick(category.key, null, pick), false)}
               >
                 <span className="ds-viz__barlabel">{category.label}</span>
                 <span className="ds-viz__bartrack">
@@ -76,7 +77,16 @@ export function CategoryBarChart({ categories, series, unit = 'count', orientati
                             : (event) => {
                                 // 조각을 누르면 그 계열까지 넘긴다(범주 + 계열 조건).
                                 event.stopPropagation();
-                                onPick(category.key, part.s.key);
+                                onPick(category.key, part.s.key, pickFromPointer(event));
+                              }
+                        }
+                        onContextMenu={
+                          onPick === undefined || series.length < 2
+                            ? undefined
+                            : (event) => {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onPick(category.key, part.s.key, pickFromPointer(event, true));
                               }
                         }
                       />

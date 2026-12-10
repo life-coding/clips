@@ -198,3 +198,82 @@ export function VizEmpty({ text = '데이터 없음' }: { readonly text?: string
 export function useHolder(): RefObject<HTMLDivElement | null> {
   return useRef<HTMLDivElement | null>(null);
 }
+
+/**
+ * 누르기의 뜻(J16, docs/ui/security-boards-design.md §2.3·§2.6). 부품은 무엇을 할지 모르고 **어떻게 눌렀는지**만 알린다 —
+ * 그냥 누르기(`default`), 전체 메뉴(오른쪽 누르기·`Shift+F10`·메뉴 키·`Shift+Enter`), 빼기(`-`), 옆 패널(`i`).
+ * `newTab`은 `Ctrl`·`⌘`·가운데 누르기(이동하는 동작을 새 탭에서). 메뉴 자리는 누른 곳(`x`·`y`) 또는 초점 요소(`anchor`).
+ */
+export interface PickIntent {
+  readonly intent: 'default' | 'menu' | 'exclude' | 'peek';
+  readonly newTab: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly anchor: HTMLElement | null;
+}
+
+interface PointerLike {
+  readonly clientX?: number;
+  readonly clientY?: number;
+  readonly ctrlKey?: boolean;
+  readonly metaKey?: boolean;
+  readonly button?: number;
+  readonly currentTarget: EventTarget | null;
+}
+
+/** 마우스 사건 → 누르기. */
+export function pickFromPointer(event: PointerLike, menu = false): PickIntent {
+  const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  return {
+    intent: menu ? 'menu' : 'default',
+    newTab: event.ctrlKey === true || event.metaKey === true || event.button === 1,
+    x: event.clientX ?? 0,
+    y: event.clientY ?? 0,
+    anchor,
+  };
+}
+
+/** 키 → 누르기. 누르기 키가 아니면 `null`(부르는 쪽이 사건을 그대로 둔다). */
+export function pickFromKey(event: { readonly key: string; readonly shiftKey: boolean; readonly ctrlKey?: boolean; readonly metaKey?: boolean; readonly currentTarget: EventTarget | null }): PickIntent | null {
+  const anchor = event.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+  const rect = anchor?.getBoundingClientRect();
+  const at = { x: rect === undefined ? 0 : rect.left, y: rect === undefined ? 0 : rect.bottom, anchor };
+  const newTab = event.ctrlKey === true || event.metaKey === true;
+  if ((event.key === 'F10' && event.shiftKey) || event.key === 'ContextMenu' || (event.key === 'Enter' && event.shiftKey)) {
+    return { intent: 'menu', newTab: false, ...at };
+  }
+  if (event.key === 'Enter' || event.key === ' ') return { intent: 'default', newTab, ...at };
+  if (event.key === '-') return { intent: 'exclude', newTab: false, ...at };
+  if (event.key === 'i') return { intent: 'peek', newTab: false, ...at };
+  return null;
+}
+
+/**
+ * 누를 수 있는 요소에 붙일 처리기 묶음: 누르기·가운데 누르기·오른쪽 누르기·키. `handler`가 없으면 빈 묶음(누를 수 없는 그림).
+ * `withKeys`가 거짓이면 키 처리는 붙이지 않는다(단추는 Enter를 브라우저가 click으로 바꾼다 — 두 번 불리지 않게 click만 쓴다).
+ */
+export function pickHandlers(handler: ((pick: PickIntent) => void) | undefined, withKeys = true) {
+  if (handler === undefined) return {};
+  return {
+    onClick: (event: { clientX: number; clientY: number; ctrlKey: boolean; metaKey: boolean; button: number; currentTarget: EventTarget | null; detail?: number; stopPropagation?: () => void }) => {
+      // 키보드 Enter로 생긴 click(detail 0)은 초점 요소 자리에 메뉴를 놓도록 좌표 없이 넘긴다.
+      handler(pickFromPointer(event));
+    },
+    onAuxClick: (event: { clientX: number; clientY: number; ctrlKey: boolean; metaKey: boolean; button: number; currentTarget: EventTarget | null }) => {
+      if (event.button === 1) handler(pickFromPointer(event));
+    },
+    onContextMenu: (event: { clientX: number; clientY: number; ctrlKey: boolean; metaKey: boolean; button: number; currentTarget: EventTarget | null; preventDefault: () => void; stopPropagation: () => void }) => {
+      event.preventDefault();
+      event.stopPropagation();
+      handler(pickFromPointer(event, true));
+    },
+    onKeyDown: (event: { key: string; shiftKey: boolean; ctrlKey: boolean; metaKey: boolean; currentTarget: EventTarget | null; preventDefault: () => void; stopPropagation: () => void }) => {
+      const pick = pickFromKey(event);
+      if (pick === null) return;
+      if (!withKeys && pick.intent === 'default') return;
+      event.preventDefault();
+      event.stopPropagation();
+      handler(pick);
+    },
+  };
+}

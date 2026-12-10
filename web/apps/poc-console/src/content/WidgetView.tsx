@@ -32,10 +32,12 @@ import {
   StatCompare,
   TimeSeriesChart,
   formatValue,
+  type PickIntent,
   type RankRow,
 } from '@web/design-system';
 import { formatDateTime } from '@web/api-client';
 import { drillAction, drillLabel, type DrillAction, type DrillContext } from './drilldown.ts';
+import { ACTION_TEXT, type ClickTarget, type Place } from './interaction.ts';
 import {
   MAX_BAR_BUCKETS,
   MAX_BUCKETS,
@@ -47,6 +49,7 @@ import {
   type BoardUrlState,
   type DeriveSpec,
   type DynamicConditions,
+  type IrNode,
   type ResultRow,
 } from './model.ts';
 import type { QueryQueue } from './queue.ts';
@@ -94,7 +97,41 @@ export interface WidgetViewProps {
   readonly onDrill: (action: DrillAction) => void;
   /** 이 자리가 데이터를 받은 시각을 화면에 알린다(화면 위 "데이터 기준 시각"). */
   readonly onFetched: (slot: string, fetchedAt: number | null) => void;
+  /** S11-IA 자리 조건(§4.2 7·8번: 보기 유형, 이 자리에 붙는 알약). */
+  readonly extra?: readonly IrNode[];
+  /** 카드 머리 범위 칩(“출발 국가로 거르지 않음”, “전체”, “방화벽으로 거름”). */
+  readonly scopeNotes?: readonly string[];
+  /**
+   * 새 누르기 모델(J16). 위젯에 `interaction`이 있으면 화면이 준다 — 값 누르기는 이동이 아니라 제자리 거르기·메뉴·옆 패널.
+   * 없거나 `null`을 돌려주면 v1처럼 `drilldown`으로 이동한다.
+   */
+  readonly makeInteractor?: (widget: ContentWidget, item: ContentLayoutItem, drill: DrillContext | null, pillNodes: readonly IrNode[]) => Interactor | null;
+  /** `expand` 동작으로 펼친 행(이 자리의 것). */
+  readonly expandedRow?: ResultRow | null;
+  readonly onCollapse?: () => void;
 }
+
+/** 칸 끝 아이콘(＋ − ⓘ)이 부를 동작. 쓸 수 없는 것은 빠진다. */
+export interface QuickActions {
+  readonly filter?: () => void;
+  readonly exclude?: () => void;
+  readonly peek?: () => void;
+}
+
+/** 위젯 하나의 누르기 처리(화면이 만든다). */
+export interface Interactor {
+  readonly act: (target: ClickTarget, pick: PickIntent) => void;
+  readonly quick: (target: ClickTarget) => QuickActions;
+}
+
+/** 부품이 알린 누르기 → 누른 자리. */
+export interface PickInfo {
+  readonly place: Place;
+  readonly column: string | null;
+  readonly bucket?: { readonly startMs: number; readonly spanMs: number };
+}
+
+const DEFAULT_PICK: PickIntent = { intent: 'default', newTab: false, x: 0, y: 0, anchor: null };
 
 function frameHeight(h: number): number {
   return h * GRID_ROW_PX + (h - 1) * GRID_GAP_PX;
@@ -106,7 +143,15 @@ function deriveOf(viz: Viz): DeriveSpec | undefined {
 }
 
 export function WidgetView(props: WidgetViewProps) {
-  const { widget, item, board, state, conditions, blocked, queue, labeler, boardTitles, reloadToken, onDrill, onFetched } = props;
+  const { widget, item, board, state, blocked, queue, labeler, boardTitles, reloadToken, onDrill, onFetched } = props;
+  const extra = props.extra;
+  const extraKey = JSON.stringify(extra ?? []);
+  const conditions = useMemo<DynamicConditions>(
+    () => (extra === undefined || extra.length === 0 ? props.conditions : { ...props.conditions, extra }),
+    // extraKey가 extra의 내용이다 — 같은 조건이면 새 배열이라도 같은 객체를 쓴다(질의를 다시 보내지 않게).
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [props.conditions, extraKey],
+  );
   const viz = readViz(widget.viz);
   const unavailable = widget.availability.state === 'unavailable';
   const slot = `${item.widget}@${item.x},${item.y}`;
@@ -146,12 +191,22 @@ export function WidgetView(props: WidgetViewProps) {
 
   const context: DrillContext | null =
     load.data === null ? null : { board, state, range: load.data.range, conditions };
-  const drill = (row: ResultRow, bucket?: { startMs: number; spanMs: number }): void => {
-    if (context === null) return;
-    const action = drillAction(widget.drilldown, row, bucket === undefined ? context : { ...context, bucket });
+  const interactor = widget.interaction === undefined ? null : (props.makeInteractor?.(widget, item, context, conditions.extra ?? []) ?? null);
+  const drill = (row: ResultRow, info: PickInfo, pick: PickIntent = DEFAULT_PICK): void => {
+    if (interactor !== null) {
+      interactor.act({ place: info.place, row, column: info.column, ...(info.bucket === undefined ? {} : { bucket: info.bucket }) }, pick);
+      return;
+    }
+    // v1(S11-IA 이전 server): 누르면 드릴다운 대상으로 간다. 메뉴·빼기 키는 뜻이 없다.
+    if (context === null || pick.intent === 'menu' || pick.intent === 'exclude' || pick.intent === 'peek') return;
+    const action = drillAction(widget.drilldown, row, info.bucket === undefined ? context : { ...context, bucket: info.bucket });
     if (action !== null) onDrill(action);
   };
-  const target = drillLabel(widget.drilldown, boardTitles);
+  const quick =
+    interactor === null
+      ? undefined
+      : (row: ResultRow, column: string): QuickActions => interactor.quick({ place: widget.source.kind === 'search' ? 'row' : 'value', row, column });
+  const target = interactor === null ? drillLabel(widget.drilldown, boardTitles) : null;
   const bodyHeight = frameHeight(item.h) - FRAME_CHROME_PX;
   const notApplied = ignoredParams(board, conditions, item.param_fields);
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
@@ -176,6 +231,9 @@ export function WidgetView(props: WidgetViewProps) {
           <span>{widget.question}</span>
           {widget.basis === 'raw' && <span className="cb-widget__hint"> 원본 로그에서 계산한다 — 기간이 길면 느릴 수 있다.</span>}
           {target !== null && <span className="cb-widget__hint"> 누르면 {target} 간다.</span>}
+          {interactor !== null && (
+            <span className="cb-widget__hint"> 값을 누르면 이 화면을 그 값으로 거른다(되돌리기 Ctrl+Z). 오른쪽 누르기·Shift+F10 = 동작 메뉴.</span>
+          )}
           {load.data?.meta !== null && load.data?.meta !== undefined && (
             <span className="cb-widget__hint">
               {' '}
@@ -188,6 +246,11 @@ export function WidgetView(props: WidgetViewProps) {
         {notApplied.map((param) => (
           <span key={param.name} className="cb-scope" title="이 위젯은 화면 인자로 거르지 않는다(콘텐츠 ignore_params, README §4.10)">
             {param.label}로 거르지 않음
+          </span>
+        ))}
+        {(props.scopeNotes ?? []).map((note) => (
+          <span key={note} className="cb-scope" title="이 카드에 붙는 화면 조건">
+            {note}
           </span>
         ))}
         <span className="cb-widget__tools">
@@ -234,9 +297,13 @@ export function WidgetView(props: WidgetViewProps) {
             measureIndex={Math.min(measureIndex, Math.max(0, measures.length - 1))}
             asTable={asTable}
             height={Math.max(80, bodyHeight)}
-            drillable={widget.drilldown !== null}
+            drillable={widget.drilldown !== null || interactor !== null}
+            interactive={interactor !== null}
             context={context}
             onDrill={drill}
+            {...(quick === undefined ? {} : { quick })}
+            expandedRow={props.expandedRow ?? null}
+            {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
           />
         )}
       </div>
@@ -256,12 +323,17 @@ interface VizBodyProps {
   readonly asTable: boolean;
   readonly height: number;
   readonly drillable: boolean;
+  /** 새 누르기 모델(타일이 단추가 된다). */
+  readonly interactive: boolean;
   readonly context: DrillContext | null;
-  readonly onDrill: (row: ResultRow, bucket?: { startMs: number; spanMs: number }) => void;
+  readonly onDrill: (row: ResultRow, info: PickInfo, pick?: PickIntent) => void;
+  readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly expandedRow: ResultRow | null;
+  readonly onCollapse?: () => void;
 }
 
 function VizBody(props: VizBodyProps) {
-  const { viz, widget, item, data, rows, labeler, measureIndex, asTable, height, drillable, context, onDrill } = props;
+  const { viz, widget, item, data, rows, labeler, measureIndex, asTable, height, drillable, interactive, context, onDrill } = props;
   switch (viz.kind) {
     case 'stat': {
       const measure = viz.value;
@@ -277,7 +349,7 @@ function VizBody(props: VizBodyProps) {
       };
       const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
       const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
-      const action = drillable && context !== null ? drillAction(widget.drilldown, rows[0] ?? {}, context) : null;
+      const action = drillable && !interactive && context !== null ? drillAction(widget.drilldown, rows[0] ?? {}, context) : null;
       const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
       return (
         <StatCompare
@@ -289,6 +361,9 @@ function VizBody(props: VizBodyProps) {
           {...(comparing ? { previous: read(previousRows) } : {})}
           warnWhenNonzero={viz.tone === 'warn_when_nonzero'}
           {...(action?.kind === 'href' ? { href: action.href, hrefLabel: `${widget.title} 근거 보기` } : {})}
+          {...(interactive
+            ? { onPick: (pick: PickIntent) => onDrill(rows[0] ?? {}, { place: 'tile', column: null }, pick), pickLabel: `${widget.title}: 이 숫자의 조건으로 거르기` }
+            : {})}
         />
       );
     }
@@ -311,7 +386,7 @@ function VizBody(props: VizBodyProps) {
             }))}
             {...(drillable ? { onPick: (key: string) => {
               const at = shaped.bucketsMs.indexOf(Number(key));
-              onDrill(timeSeriesPickRow(viz, shaped, at, null), { startMs: Number(key), spanMs });
+              onDrill(timeSeriesPickRow(viz, shaped, at, null), { place: 'bucket', column: null, bucket: { startMs: Number(key), spanMs } });
             } } : {})}
           />
         );
@@ -329,8 +404,12 @@ function VizBody(props: VizBodyProps) {
           {...(viz.kind === 'mirror_area' ? { upLabel: labeler.label(viz.split.column, viz.split.up), downLabel: labeler.label(viz.split.column, viz.split.down) } : {})}
           {...(drillable
             ? {
-                onPick: (bucketIndex: number, seriesKey: string | null) =>
-                  onDrill(timeSeriesPickRow(viz, shaped, bucketIndex, seriesKey), { startMs: shaped.bucketsMs[bucketIndex] ?? 0, spanMs }),
+                onPick: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) =>
+                  onDrill(
+                    timeSeriesPickRow(viz, shaped, bucketIndex, seriesKey),
+                    { place: 'bucket', column: null, bucket: { startMs: shaped.bucketsMs[bucketIndex] ?? 0, spanMs } },
+                    pick,
+                  ),
               }
             : {})}
         />
@@ -338,10 +417,12 @@ function VizBody(props: VizBodyProps) {
     }
     case 'bar': {
       const shaped = shapeBars(viz, rows, labeler);
-      const pick = (categoryKey: string, seriesKey: string | null): void => {
+      const pick = (categoryKey: string, seriesKey: string | null, intent?: PickIntent): void => {
         const row: Record<string, unknown> = { [viz.category]: shaped.categoryValues.get(categoryKey) };
-        if (viz.series !== undefined && seriesKey !== null && shaped.seriesValues.has(seriesKey)) row[viz.series] = shaped.seriesValues.get(seriesKey);
-        onDrill(row);
+        const withSeries = viz.series !== undefined && seriesKey !== null && shaped.seriesValues.has(seriesKey);
+        if (withSeries && viz.series !== undefined) row[viz.series] = shaped.seriesValues.get(seriesKey ?? '');
+        // 막대 하나 = 범주 값, 조각 = 범주 + 계열(두 값 함께, 짝 문서 §2.3).
+        onDrill(row, { place: 'value', column: withSeries ? null : viz.category }, intent);
       };
       if (asTable) {
         return (
@@ -378,12 +459,17 @@ function VizBody(props: VizBodyProps) {
           xTitle={labeler.title(viz.x)}
           yTitle={labeler.title(viz.y)}
           label={widget.title}
-          {...(drillable ? { onPick: (xKey: string, yKey: string) => onDrill({ [viz.x]: shaped.raw.get(xKey), [viz.y]: shaped.raw.get(yKey) }) } : {})}
+          {...(drillable
+            ? {
+                onPick: (xKey: string, yKey: string, intent?: PickIntent) =>
+                  onDrill({ [viz.x]: shaped.raw.get(xKey), [viz.y]: shaped.raw.get(yKey) }, { place: 'value', column: null }, intent),
+              }
+            : {})}
         />
       );
     }
     case 'gantt':
-      return <GanttBody viz={viz} widget={widget} data={data} rows={rows} labeler={labeler} asTable={asTable} drillable={drillable} onDrill={onDrill} />;
+      return <GanttBody viz={viz} widget={widget} data={data} rows={rows} labeler={labeler} asTable={asTable} drillable={drillable} onDrill={(row, pick) => onDrill(row, { place: 'value', column: null }, pick)} />;
     case 'top_table':
     case 'list':
       return (
@@ -395,7 +481,10 @@ function VizBody(props: VizBodyProps) {
           truncated={data.truncated}
           labeler={labeler}
           drillable={drillable}
-          onDrill={onDrill}
+          onDrill={(row, column, pick) => onDrill(row, { place: widget.source.kind === 'search' ? 'row' : 'value', column }, pick)}
+          {...(props.quick === undefined ? {} : { quick: props.quick })}
+          expandedRow={props.expandedRow}
+          {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
         />
       );
     default: {
@@ -422,12 +511,12 @@ function GanttBody({
   readonly labeler: Labeler;
   readonly asTable: boolean;
   readonly drillable: boolean;
-  readonly onDrill: (row: ResultRow) => void;
+  readonly onDrill: (row: ResultRow, pick?: PickIntent) => void;
 }) {
   const shaped = shapeGantt(viz, rows, labeler, () => undefined);
-  const pickBar = (key: string): void => {
+  const pickBar = (key: string, pick?: PickIntent): void => {
     const row = shaped.source.get(key);
-    if (row !== undefined) onDrill(row);
+    if (row !== undefined) onDrill(row, pick);
   };
   if (asTable) {
     return (
@@ -460,7 +549,7 @@ function GanttBody({
       toMs={data.range.toMs}
       nowMs={data.range.toMs}
       label={widget.title}
-      {...(drillable ? { onPick: (bar: { key: string }) => pickBar(bar.key) } : {})}
+      {...(drillable ? { onPick: (bar: { key: string }, pick?: PickIntent) => pickBar(bar.key, pick) } : {})}
     />
   );
 }
@@ -474,6 +563,9 @@ function TableBody({
   labeler,
   drillable,
   onDrill,
+  quick,
+  expandedRow,
+  onCollapse,
 }: {
   readonly viz: TopTableViz | ListViz;
   readonly widget: ContentWidget;
@@ -484,7 +576,10 @@ function TableBody({
   readonly truncated: boolean;
   readonly labeler: Labeler;
   readonly drillable: boolean;
-  readonly onDrill: (row: ResultRow) => void;
+  readonly onDrill: (row: ResultRow, column: string | null, pick?: PickIntent) => void;
+  readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly expandedRow: ResultRow | null;
+  readonly onCollapse?: () => void;
 }) {
   // list `highlight_new`: 앞선 새로고침에 없던 행을 강조한다. 처음 받은 결과는 강조하지 않는다.
   const seen = useRef<Set<string> | null>(null);
@@ -496,14 +591,28 @@ function TableBody({
     if (highlight) seen.current = new Set(rows.map((row) => rowIdentity(viz.columns, row)));
   }, [highlight, rows, viz.columns]);
   const pick = drillable
-    ? {
-        onPick: (key: string) => {
-          const row = rows[Number(key)];
-          if (row === undefined) return;
-          setMore(false);
-          onDrill(row);
-        },
-      }
+    ? quick !== undefined
+      ? {
+          // 새 누르기 모델: 칸마다 누르고(그 칸의 값), 행 초점에서 키, 칸 끝 ＋ − ⓘ.
+          onCellPick: (key: string, column: string | null, intent: PickIntent) => {
+            const row = rows[Number(key)];
+            if (row === undefined) return;
+            onDrill(row, column, intent);
+          },
+          cellExtra: (key: string, column: string) => {
+            const row = rows[Number(key)];
+            if (row === undefined) return null;
+            return <CellActions actions={quick(row, column)} value={labeler.label(column, row[column])} />;
+          },
+        }
+      : {
+          onPick: (key: string) => {
+            const row = rows[Number(key)];
+            if (row === undefined) return;
+            setMore(false);
+            onDrill(row, null);
+          },
+        }
     : {};
   const columns = tableColumns(viz.columns);
   return (
@@ -528,12 +637,67 @@ function TableBody({
           )}
         </div>
       )}
+      {expandedRow !== null && rows.includes(expandedRow) && <ExpandedRow row={expandedRow} labeler={labeler} {...(onCollapse === undefined ? {} : { onCollapse })} />}
       {more && (
         <Flyout title={widget.title} label={`${widget.title} 전체`} onClose={() => setMore(false)}>
           <RankTable columns={columns} rows={shown} label={`${widget.title} 전체`} {...pick} />
         </Flyout>
       )}
     </>
+  );
+}
+
+/** 칸 끝 아이콘(짝 문서 §2.3: 마우스를 올리거나 초점이 오면 보인다): ＋ 이 값만 · − 빼기 · ⓘ 옆 패널. */
+function CellActions({ actions, value }: { readonly actions: QuickActions; readonly value: string }) {
+  if (actions.filter === undefined && actions.exclude === undefined && actions.peek === undefined) return null;
+  const button = (label: string, glyph: string, run: (() => void) | undefined) =>
+    run === undefined ? null : (
+      <button
+        type="button"
+        className="cb-cellact"
+        aria-label={`${label}: ${value}`}
+        title={label}
+        onClick={(event) => {
+          event.stopPropagation();
+          run();
+        }}
+        onContextMenu={(event) => event.stopPropagation()}
+        onKeyDown={(event) => event.stopPropagation()}
+      >
+        {glyph}
+      </button>
+    );
+  return (
+    <span className="cb-cellacts">
+      {button(ACTION_TEXT.filter, '＋', actions.filter)}
+      {button(ACTION_TEXT.exclude, '−', actions.exclude)}
+      {button(ACTION_TEXT.peek, 'ⓘ', actions.peek)}
+    </span>
+  );
+}
+
+/** `expand`(README §4.18): 검색 행을 제자리에서 펼친다 — 필드 전체. 값은 글자로만 그린다. */
+function ExpandedRow({ row, labeler, onCollapse }: { readonly row: ResultRow; readonly labeler: Labeler; readonly onCollapse?: () => void }) {
+  const entries = Object.entries(row).filter(([, value]) => value !== null && value !== undefined && value !== '');
+  return (
+    <div className="cb-expanded" role="region" aria-label="펼친 행">
+      <div className="cb-expanded__head">
+        <strong>행 상세</strong>
+        {onCollapse !== undefined && (
+          <button type="button" className="cb-linkbutton" onClick={onCollapse}>
+            접기
+          </button>
+        )}
+      </div>
+      <dl>
+        {entries.slice(0, 64).map(([name, value]) => (
+          <div key={name} className="cb-expanded__row">
+            <dt>{labeler.title(name)}</dt>
+            <dd>{labeler.label(name, value)}</dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
