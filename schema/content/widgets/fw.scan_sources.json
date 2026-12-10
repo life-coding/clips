@@ -1,10 +1,10 @@
 {
-  "$comment": "S12 예제(BH1 한 표): 출발지별 고유 목적지 포트·IP 수에 꼬리표(tags)를 붙여 포트 스캔·호스트 훑기·넓게 두드림을 한 표로 보인다. 처음 맞는 규칙이 꼬리표이고, row_filter가 꼬리표 있는 행만 남긴다. 후보 = 건수 상위 200 출발지(원본 traffic) — 건수가 적은 느린 스캔은 빠질 수 있다(카드 ⓘ). 실제 배치: Monitor 방화벽 탭(자리 60초)·Dashboard 방화벽 보기(300초). A17b의 두 표(port_scan·host_sweep)를 바꿨다(A19).",
+  "$comment": "BH1 포트 스캔(A21): 출발지별 고유 목적지 포트 ≥ 20인 출발지를 엔진이 limit 전에 고른다(having, IR §3.6) — 건수 순위 밖의 느린 스캔도 후보다(A19 결정 4 해결). 꼬리표: 고유 목적지 ≤ 3 = 포트 스캔, 그 밖 = 넓게 두드림. 호스트 훑기는 fw.sweep_sources(having은 and만이라 '포트 ≥ 20 또는 목적지 ≥ 20'을 질의 하나로 못 쓴다). 고유 수는 근사(HLL) — 경계 20 근처는 엔진마다 들고 날 수 있다(IR 3.39).",
   "version": "v0",
   "id": "fw.scan_sources",
   "spec_ref": "BH1",
-  "title": "스캔·훑기 출발지",
-  "question": "포트를 넓게 두드리거나 여러 호스트를 훑은 출발지는?",
+  "title": "포트 스캔 출발지",
+  "question": "한 출발지가 많은 포트를 두드렸나? (건수와 무관하게)",
   "group": "device_type",
   "scope": {
     "category": "traffic"
@@ -19,23 +19,35 @@
       "metrics": [
         {
           "op": "distinct_count",
-          "field": "dst_port"
+          "field": "dst_port",
+          "alias": "ports"
         },
         {
           "op": "distinct_count",
-          "field": "dst_ip"
+          "field": "dst_ip",
+          "alias": "targets"
         },
         {
           "op": "count"
         }
       ],
+      "having": [
+        {
+          "key": "ports",
+          "op": "gte",
+          "value": {
+            "type": "int64",
+            "value": 20
+          }
+        }
+      ],
       "sort": [
         {
-          "key": "count",
+          "key": "ports",
           "order": "desc"
         }
       ],
-      "limit": 200
+      "limit": 50
     }
   },
   "basis": "raw",
@@ -51,20 +63,20 @@
         "label": "유형"
       },
       {
-        "column": "distinct_dst_port",
+        "column": "ports",
         "label": "고유 포트",
-        "unit": "count"
+        "unit": "count",
+        "bar": true
       },
       {
-        "column": "distinct_dst_ip",
+        "column": "targets",
         "label": "고유 목적지",
         "unit": "count"
       },
       {
         "column": "count",
         "label": "건수",
-        "unit": "count",
-        "bar": true
+        "unit": "count"
       }
     ],
     "tags": {
@@ -77,26 +89,7 @@
           "tone": "warning",
           "when": [
             {
-              "column": "distinct_dst_port",
-              "gte": 20
-            },
-            {
-              "column": "distinct_dst_ip",
-              "lte": 3
-            }
-          ]
-        },
-        {
-          "value": "host_sweep",
-          "label": "호스트 훑기",
-          "tone": "warning",
-          "when": [
-            {
-              "column": "distinct_dst_ip",
-              "gte": 20
-            },
-            {
-              "column": "distinct_dst_port",
+              "column": "targets",
               "lte": 3
             }
           ]
@@ -107,30 +100,11 @@
           "tone": "info",
           "when": [
             {
-              "column": "distinct_dst_port",
-              "gte": 20
-            }
-          ]
-        },
-        {
-          "value": "wide_probe",
-          "label": "넓게 두드림",
-          "tone": "info",
-          "when": [
-            {
-              "column": "distinct_dst_ip",
+              "column": "ports",
               "gte": 20
             }
           ]
         }
-      ]
-    },
-    "row_filter": {
-      "column": "scan_kind",
-      "in": [
-        "port_scan",
-        "host_sweep",
-        "wide_probe"
       ]
     }
   },

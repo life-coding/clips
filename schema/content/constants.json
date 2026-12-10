@@ -114,7 +114,7 @@
   "scores": {
     "source_risk": {
       "title": "출발지 위험 점수",
-      "description": "RK1 초안 가중치(security-content-v2.md §4.4). 운영하며 이 값만 고친다. '처음 봄'(+10)은 개체 상태 표(S12·F13) 뒤에 더한다.",
+      "description": "RK1 가중치(security-content-v2.md §4.4). 운영하며 이 값만 고친다. S14: '처음 봄'(+10, 원천 entities)을 더하고 '허용 연결 있음'(+25)은 뺐다 — 질의 예산 3(SC2-N2). 허용 연결은 IP 옆 패널 단계 잇기(CO1)가 보인다. 항목 최고점 합 = 100(상한과 같다).",
       "max": 100,
       "factors": {
         "high_severity": {
@@ -153,12 +153,12 @@
             }
           ]
         },
-        "allowed_after": {
-          "label": "허용 연결 있음",
+        "first_seen": {
+          "label": "처음 봄",
           "tiers": [
             {
               "gte": 1,
-              "points": 25
+              "points": 10
             }
           ]
         },

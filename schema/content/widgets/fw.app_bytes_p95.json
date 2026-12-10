@@ -1,0 +1,106 @@
+{
+  "$comment": "세션 바이트 백분위(앱별): 가운데값·p95. 평균은 큰 전송 몇 개에 끌려가므로 '보통'과 '큰 쪽'을 함께 본다(IR §3.5). 근사(순위 오차 ≤ max(1%, 1/n)) — 칸 머리에 '근사'. 백분위는 롤업으로 답할 수 없어 원본(traffic)을 읽는다 — Dashboard 방화벽 보기, 자리 새로고침 300초(스캔 표와 같은 예외, SC-N1).",
+  "version": "v0",
+  "id": "fw.app_bytes_p95",
+  "spec_ref": "BH2",
+  "title": "앱별 세션 바이트(가운데값·p95)",
+  "question": "어느 앱이 큰 전송을 하나? 보통은 얼마나 보내나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "app"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "app"
+      ],
+      "metrics": [
+        {
+          "op": "percentile",
+          "field": "bytes",
+          "p": 50,
+          "alias": "bytes_p50"
+        },
+        {
+          "op": "percentile",
+          "field": "bytes",
+          "p": 95,
+          "alias": "bytes_p95"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "bytes_p95",
+          "order": "desc"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "app",
+        "label": "앱"
+      },
+      {
+        "column": "bytes_p95",
+        "label": "p95(근사)",
+        "unit": "bytes",
+        "bar": true
+      },
+      {
+        "column": "bytes_p50",
+        "label": "가운데값(근사)",
+        "unit": "bytes"
+      },
+      {
+        "column": "count",
+        "label": "세션",
+        "unit": "count"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "app"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "app"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "app",
+        "to": "app"
+      }
+    ]
+  }
+}

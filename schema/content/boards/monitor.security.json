@@ -214,7 +214,15 @@
             "widget": "fw.scan_sources",
             "x": 0,
             "y": 21,
-            "w": 12,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 60
+          },
+          {
+            "widget": "fw.sweep_sources",
+            "x": 6,
+            "y": 21,
+            "w": 6,
             "h": 5,
             "refresh_s": 60
           }

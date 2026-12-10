@@ -268,7 +268,15 @@
             "widget": "fw.scan_sources",
             "x": 0,
             "y": 15,
-            "w": 12,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 300
+          },
+          {
+            "widget": "fw.sweep_sources",
+            "x": 6,
+            "y": 15,
+            "w": 6,
             "h": 5,
             "refresh_s": 300
           },
@@ -292,6 +300,14 @@
             "y": 25,
             "w": 12,
             "h": 4
+          },
+          {
+            "widget": "fw.app_bytes_p95",
+            "x": 0,
+            "y": 29,
+            "w": 12,
+            "h": 4,
+            "refresh_s": 300
           }
         ]
       }
@@ -502,6 +518,13 @@
             "widget": "dashboard.week_heatmap",
             "x": 0,
             "y": 16,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_starts_trend",
+            "x": 0,
+            "y": 20,
             "w": 12,
             "h": 4
           }

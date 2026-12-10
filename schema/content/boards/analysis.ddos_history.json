@@ -25,24 +25,38 @@
     "columns": 12,
     "items": [
       {
-        "widget": "ddos.attack_history",
+        "widget": "ddos.attack_starts_trend",
         "x": 0,
         "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_history",
+        "x": 0,
+        "y": 4,
         "w": 12,
         "h": 5
       },
       {
         "widget": "ddos.attacks_by_zone",
         "x": 0,
-        "y": 5,
+        "y": 9,
         "w": 6,
         "h": 4
       },
       {
         "widget": "ddos.attack_types",
         "x": 6,
-        "y": 5,
+        "y": 9,
         "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_duration_p95",
+        "x": 0,
+        "y": 13,
+        "w": 12,
         "h": 4
       }
     ]
