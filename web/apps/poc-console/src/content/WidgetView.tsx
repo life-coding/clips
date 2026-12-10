@@ -36,6 +36,7 @@ import {
   type RankRow,
 } from '@web/design-system';
 import { formatDateTime } from '@web/api-client';
+import { APPROX_TITLE, hasApproximate, relabelViz, widgetQueryFacts } from './approx.ts';
 import { drillAction, drillLabel, type DrillAction, type DrillContext } from './drilldown.ts';
 import { ACTION_TEXT, type ClickTarget, type Place } from './interaction.ts';
 import {
@@ -170,7 +171,13 @@ export function WidgetView(props: WidgetViewProps) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [props.conditions, extraKey],
   );
-  const viz = readViz(widget.viz);
+  // S13: 근사 백분위 칸 " (근사)"·공격 시계열 "시작한 공격 수"(approx.ts). widget이 같으면 같은 객체.
+  const facts = useMemo(() => widgetQueryFacts(widget), [widget]);
+  const viz = useMemo(() => {
+    const raw = readViz(widget.viz);
+    return raw === null ? null : relabelViz(raw, facts);
+  }, [widget.viz, facts]);
+  const approximate = hasApproximate(facts);
   const unavailable = widget.availability.state === 'unavailable';
   const slot = `${item.widget}@${item.x},${item.y}`;
   const load = useWidgetData({
@@ -303,6 +310,11 @@ export function WidgetView(props: WidgetViewProps) {
         {lookbackNote !== null && (
           <span className="cb-scope" title="질의는 이 기간을 되돌아보고, 표에는 처음 본 시각이 화면 기간 안인 것만 남긴다(README §4.29)">
             {lookbackNote}
+          </span>
+        )}
+        {approximate && (
+          <span className="cb-scope" title={`${APPROX_TITLE} — 백분위는 근사로 계산한다(IR §3.2)`}>
+            근사
           </span>
         )}
         {anchorNote !== null && (

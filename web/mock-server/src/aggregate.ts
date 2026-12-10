@@ -15,14 +15,16 @@ type StatsColumn = DataQueryComponents['schemas']['StatsColumn'];
 /** 복합 키를 이을 때 쓰는 구분자. 필드 값에 나타날 수 없는 문자여야 한다. */
 const KEY_SEPARATOR = String.fromCharCode(0x1f);
 
-type MetricOp = 'count' | 'distinct_count' | 'sum' | 'min' | 'max' | 'avg';
-const METRIC_OPS: readonly MetricOp[] = ['count', 'distinct_count', 'sum', 'min', 'max', 'avg'];
+type MetricOp = 'count' | 'distinct_count' | 'sum' | 'min' | 'max' | 'avg' | 'percentile';
+const METRIC_OPS: readonly MetricOp[] = ['count', 'distinct_count', 'sum', 'min', 'max', 'avg', 'percentile'];
 
 interface Metric {
   readonly op: MetricOp;
   readonly field?: string;
   readonly alias?: string;
   readonly approximate?: boolean;
+  /** S13 percentile의 p(1~99 정수). */
+  readonly p?: number;
 }
 
 /** 지표 기본 이름 (spec/ir/README.md §5). */
@@ -39,6 +41,9 @@ function metricColumnName(metric: Metric): string {
     case 'avg':
       // S7: 나머지 지표의 기본 이름은 `<op>_<field>`다(spec/ir/README.md §5).
       return metric.alias ?? `${metric.op}_${metric.field ?? ''}`;
+    case 'percentile':
+      // S13: 기본 이름 `p<p>_<field>`(spec/ir/README.md §5).
+      return metric.alias ?? `p${metric.p ?? 0}_${metric.field ?? ''}`;
     default: {
       const exhaustive: never = metric.op;
       throw unsupportedCapability(`모르는 지표 연산이다: ${String(exhaustive)}`);
@@ -66,8 +71,13 @@ function readMetric(raw: unknown): Metric {
     throw badRequest(`${op}에는 field가 필요하다 (spec/ir/common.schema.json Metric).`);
   }
   const alias = record['alias'];
+  const p = record['p'];
+  if (op === 'percentile' && (typeof p !== 'number' || !Number.isInteger(p) || p < 1 || p > 99)) {
+    throw badRequest('percentile의 p는 1~99 정수다 (spec/ir/common.schema.json PercentileMetric).');
+  }
   return {
     op,
+    ...(op === 'percentile' ? { p: p as number } : {}),
     ...(field === undefined ? {} : { field }),
     ...(typeof alias === 'string' ? { alias } : {}),
     ...(typeof record['approximate'] === 'boolean'
@@ -138,6 +148,16 @@ function computeMetric(metric: Metric, rows: readonly MockEvent[]): FieldValue {
       }
       return n === 0 ? null : total / n;
     }
+    case 'percentile': {
+      // S13 §3.5: 정확 = 선형 보간(Hyndman–Fan 7). 근사를 허용해도 목은 정확한 값을 준다(순위 오차 0 — 계약 안).
+      const field = metric.field ?? '';
+      const values = rows.map((row) => row[field]).filter((value): value is number => typeof value === 'number').sort((a, b) => a - b);
+      if (values.length === 0) return null;
+      const h = ((values.length - 1) * (metric.p ?? 50)) / 100;
+      const low = Math.floor(h);
+      const high = Math.ceil(h);
+      return (values[low] ?? 0) + (h - low) * ((values[high] ?? 0) - (values[low] ?? 0));
+    }
     default: {
       const exhaustive: never = metric.op;
       throw unsupportedCapability(`모르는 지표 연산이다: ${String(exhaustive)}`);
@@ -195,7 +215,7 @@ function metricColumns(metrics: readonly Metric[]): StatsColumn[] {
     name: metricColumnName(metric),
     role: 'metric' as const,
     // distinct_count는 기본이 근사값이다 (spec/ir/common.schema.json Metric.approximate).
-    ...(metric.op === 'distinct_count' && metric.approximate !== false
+    ...((metric.op === 'distinct_count' || metric.op === 'percentile') && metric.approximate !== false
       ? { approximate: true }
       : {}),
   }));
@@ -346,6 +366,9 @@ function groupBy(spec: Record<string, unknown>, rows: readonly MockEvent[]): Sta
     ...metrics.map((metric) => computeMetric(metric, bucketRows)),
   ]);
 
+  // S13 having(§3.6): 묶기 → 지표 → having → 정렬 → limit. key = 지표 칸, 조건끼리 and. 값이 null이면 거짓.
+  const having = readHaving(spec['having'], names.slice(fields.length));
+  const kept = having.length === 0 ? result : result.filter((row) => having.every((condition) => condition(row[names.indexOf(condition.key)] ?? null)));
   const sort = spec['sort'];
   // 생략하면 첫 metric 내림차순이다 (aggregation.schema.json GroupBy.sort).
   const sortKeys =
@@ -353,7 +376,48 @@ function groupBy(spec: Record<string, unknown>, rows: readonly MockEvent[]): Sta
       ? sort
       : [{ key: names[fields.length] ?? 'count', order: 'desc' }];
 
-  return { columns, rows: sortRows(result, names, sortKeys).slice(0, limit) };
+  return { columns, rows: sortRows(kept, names, sortKeys).slice(0, limit) };
+}
+
+type HavingCheck = ((value: FieldValue) => boolean) & { readonly key: string };
+
+function readHaving(raw: unknown, metricNames: readonly string[]): HavingCheck[] {
+  if (raw === undefined) return [];
+  if (!Array.isArray(raw) || raw.length === 0 || raw.length > 4) throw badRequest('having은 1~4개다 (aggregation.schema.json HavingCondition).');
+  return raw.map((item) => {
+    const record = (typeof item === 'object' && item !== null ? item : {}) as Record<string, unknown>;
+    const key = String(record['key']);
+    if (!metricNames.includes(key)) throw badRequest(`having.key는 지표 칸이다: ${key} (spec/ir/README.md 4.16)`);
+    const literal = (record['value'] ?? {}) as Record<string, unknown>;
+    const target = literal['value'];
+    const op = String(record['op']);
+    const compare = (value: FieldValue): number | null => {
+      if (value === null || target === null || target === undefined) return null;
+      if (typeof value === 'number' && typeof target === 'number') return value - target;
+      return String(value) < String(target) ? -1 : String(value) > String(target) ? 1 : 0;
+    };
+    const check = ((value: FieldValue) => {
+      const diff = compare(value);
+      if (diff === null) return false;
+      switch (op) {
+        case 'eq':
+          return diff === 0;
+        case 'ne':
+          return diff !== 0;
+        case 'gt':
+          return diff > 0;
+        case 'gte':
+          return diff >= 0;
+        case 'lt':
+          return diff < 0;
+        case 'lte':
+          return diff <= 0;
+        default:
+          throw badRequest(`having.op을 모른다: ${op}`);
+      }
+    }) as HavingCheck;
+    return Object.assign(check, { key });
+  });
 }
 
 function sortRows(

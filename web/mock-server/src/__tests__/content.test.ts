@@ -92,13 +92,17 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     }
   });
 
-  it('펼친 질의를 목이 그대로 실행한다(min·max 포함)', () => {
-    const board = state.content.get('monitor.security', context);
-    for (const widget of Object.values(board.widgets)) {
-      if (widget.source.kind !== 'stats' || widget.id.startsWith('ddos.') === false) continue;
-      const outcome = runStats({ ir: { ...widget.source.request, time_range: TIME_RANGE } }, state.eventsFor({ ir: widget.source.request }), 'req');
-      expect(outcome.response.result.columns.length).toBeGreaterThan(0);
-    }
+  // 위젯마다 테스트 하나(J20): 카운터 레코드 위 집계가 위젯당 ~0.2초라 한 테스트에 몰면 느린 CI에서 5초 제한에 닿는다.
+  const ddosWidgets = Object.values(state.content.get('monitor.security', context).widgets).filter(
+    (widget) => widget.source.kind === 'stats' && widget.id.startsWith('ddos.'),
+  );
+  it('ddos 위젯이 있다', () => {
+    expect(ddosWidgets.length).toBeGreaterThan(0);
+  });
+  it.each(ddosWidgets.map((widget) => [widget.id, widget] as const))('펼친 질의를 목이 그대로 실행한다(min·max 포함) — %s', (_id, widget) => {
+    if (widget.source.kind !== 'stats') return;
+    const outcome = runStats({ ir: { ...widget.source.request, time_range: TIME_RANGE } }, state.eventsFor({ ir: widget.source.request }), 'req');
+    expect(outcome.response.result.columns.length).toBeGreaterThan(0);
   });
 
   it('§4.2 조립 순서: 화면 장비 유형 → 위젯 scope → 위젯 조건(상수 풀림)', () => {
@@ -388,13 +392,17 @@ describe('S12 원천 entities·예제 (J19 목 — IR §3.4, README §4.29~§4.3
   });
 
   it('목 예제 자리와 사용 가능 여부(원천 entities 없음 → unavailable)', () => {
+    // 같은 시각의 상태는 자료를 나눠 쓴다(state.ts STORE_CACHE) — 상태를 둘 만들어도 수만 행을 다시 만들지 않는다.
     const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
     const dashboard = state.content.get('dashboard.overview', state.contentContext());
     check('Board', dashboard);
     expect(dashboard.views?.[0]?.layout.items.some((item) => item.widget === 'mock.new_sources')).toBe(true);
     expect(dashboard.widgets['mock.new_sources']?.availability.state).toBe('available');
-    expect(dashboard.views?.find((view) => view.id === 'ips')?.layout.items.some((item) => item.widget === 'ips.first_seen_signatures')).toBe(true);
-    expect(state.content.get('entity.ip', state.contentContext()).layout.items.some((item) => item.widget === 'entity.ip_event_strip')).toBe(true);
+    // S12 모양은 팩(A19)이 놓는다 — 목은 같은 위젯을 다시 놓지 않는다(한 번만 나온다).
+    const ipsItems = dashboard.views?.find((view) => view.id === 'ips')?.layout.items ?? [];
+    expect(ipsItems.some((item) => item.widget === 'ips.first_seen_signatures')).toBe(false);
+    const entityIp = state.content.get('entity.ip', state.contentContext());
+    expect(entityIp.layout.items.filter((item) => item.widget === 'entity.ip_event_strip')).toHaveLength(1);
     const local = new MockState({ processStatusOverrides: {}, refreshStore: false, contentUnavailable: ['source.entities'] }, NOW_MS);
     const off = local.content.get('dashboard.overview', local.contentContext()).widgets['mock.new_sources'];
     expect(off?.availability).toMatchObject({ state: 'unavailable', reasons: [{ code: 'capability_missing' }] });
@@ -475,9 +483,59 @@ describe('콘텐츠용 목 데이터', () => {
     }
     const started = search.response.rows.map((row) => String(row.fields['attack_started_at']));
     expect([...started].sort().reverse()).toEqual(started);
+    // S13 §3.3: attacks의 time_series는 시작 시각이 든 버킷 하나에만 — 버킷 합 = 기간에 시작한 공격 수.
+    const series = runStats({ ir: { version: 'v0', source: 'attacks', time_range: lastHour, aggregation: { kind: 'time_series', interval: '1m', metrics: [{ op: 'count' }] } } }, state.events, 'req');
+    const total = series.response.result.rows.reduce((sum, row) => sum + Number(row[1]), 0);
+    const startedInRange = runStats(
+      {
+        ir: {
+          version: 'v0',
+          source: 'attacks',
+          time_range: lastHour,
+          filter: { op: 'gte', field: 'attack_started_at', value: { type: 'timestamp', value: lastHour.from } },
+          aggregation: { kind: 'count' },
+        },
+      },
+      state.events,
+      'req',
+    );
+    expect(total).toBe(Number(startedInRange.response.result.rows[0]?.[0]));
+  });
+
+  it('S13: percentile(기본 이름 p<p>_<field>, 선형 보간, 근사 표시)·having(지표 칸, and) — pending 예제 q20·q23', () => {
+    const range = { from: '2026-11-30T00:00:00Z', to: '2026-12-01T00:00:00Z', field: 'event_time' };
+    const p = runStats(
+      { ir: { version: 'v0', time_range: range, aggregation: { kind: 'group_by', fields: ['category'], metrics: [{ op: 'percentile', field: 'bytes', p: 95 }, { op: 'percentile', field: 'bytes', p: 50, approximate: false }], limit: 5 } } },
+      state.events,
+      'req',
+    );
+    expect(p.response.result.columns.map((column) => [column.name, column.approximate ?? false])).toEqual([
+      ['category', false],
+      ['p95_bytes', true],
+      ['p50_bytes', false],
+    ]);
+    for (const row of p.response.result.rows) expect(Number(row[1])).toBeGreaterThanOrEqual(Number(row[2]));
+    const having = runStats(
+      {
+        ir: {
+          version: 'v0',
+          time_range: range,
+          aggregation: { kind: 'group_by', fields: ['src_ip'], metrics: [{ op: 'count' }], having: [{ key: 'count', op: 'gte', value: { type: 'int64', value: 3 } }], limit: 100 },
+        },
+      },
+      state.events,
+      'req',
+    );
+    expect(having.response.result.rows.length).toBeGreaterThan(0);
+    for (const row of having.response.result.rows) expect(Number(row[1])).toBeGreaterThanOrEqual(3);
     expect(() =>
-      runStats({ ir: { version: 'v0', source: 'attacks', time_range: lastHour, aggregation: { kind: 'time_series', interval: '1m', metrics: [{ op: 'count' }] } } }, state.events, 'req'),
+      runStats({ ir: { version: 'v0', time_range: range, aggregation: { kind: 'group_by', fields: ['src_ip'], metrics: [{ op: 'count' }], having: [{ key: 'src_ip', op: 'eq', value: { type: 'ip', value: '1.1.1.1' } }], limit: 5 } } }, state.events, 'req'),
     ).toThrow();
+    for (const name of ['q20-slow-scan-having', 'q21-attacks-daily-starts', 'q23-percentile-session-bytes']) {
+      const ir = JSON.parse(readFileSync(resolve(SPEC_ROOT, 'ir/examples/pending', `${name}.json`), 'utf8')) as Record<string, unknown>;
+      delete ir['$comment'];
+      expect(runStats({ ir }, state.eventsFor({ ir }), 'req').response.result.columns.length, name).toBeGreaterThan(0);
+    }
   });
 
   it('min·max는 값이 하나도 없으면 null이다(0이 아니다)', () => {
