@@ -96,6 +96,100 @@ public final class TextPattern {
         return out.append(")$").toString();
     }
 
+    /**
+     * Lucene {@code RegExp}(구문 플래그 {@code NONE} — 확장 연산 끔)에 줄 무늬(G22). Lucene 정규식은 원래 말 전체에 맞추므로(3.43)
+     * 앞뒤 고정 표시가 없다. {@code .}은 줄바꿈을 포함한 코드 포인트 하나다(3.46). 글자는 영숫자가 아니면 모두 {@code \}로
+     * 이스케이프한다(Lucene은 {@code \} 뒤의 아무 글자를 글자 그대로 읽는다 — {@code @}·{@code "}·{@code <} 같은 연산 글자 포함).
+     * 대소문자 무시는 Lucene의 ASCII 플래그 대신 ASCII 글자를 {@code [aA]}로 펼친다(3.47) — 클래스 범위·부정 클래스까지 RE2 번역과
+     * 같은 뜻이 되게.
+     */
+    public String toLuceneRegExp(boolean caseSensitive) {
+        StringBuilder out = new StringBuilder();
+        renderLucene(root, caseSensitive, out);
+        return out.toString();
+    }
+
+    private static void renderLucene(Node node, boolean caseSensitive, StringBuilder out) {
+        switch (node) {
+            case Lit lit -> {
+                if (!caseSensitive && isAsciiLetter(lit.cp())) {
+                    out.append('[').appendCodePoint(lit.cp()).appendCodePoint(swapCase(lit.cp())).append(']');
+                } else {
+                    luceneChar(lit.cp(), out);
+                }
+            }
+            case Any any -> out.append('.');
+            case CharClass cls -> {
+                out.append('[');
+                if (cls.negated()) {
+                    out.append('^');
+                }
+                int[] r = cls.ranges();
+                for (int k = 0; k < r.length; k += 2) {
+                    luceneRange(r[k], r[k + 1], out);
+                    if (!caseSensitive) {
+                        int a = Math.max(r[k], 'a');
+                        int b = Math.min(r[k + 1], 'z');
+                        if (a <= b) {
+                            luceneRange(a - 32, b - 32, out);
+                        }
+                        a = Math.max(r[k], 'A');
+                        b = Math.min(r[k + 1], 'Z');
+                        if (a <= b) {
+                            luceneRange(a + 32, b + 32, out);
+                        }
+                    }
+                }
+                out.append(']');
+            }
+            case Concat concat -> {
+                for (Node part : concat.parts()) {
+                    renderLucene(part, caseSensitive, out);
+                }
+            }
+            case Alt alt -> {
+                out.append('(');
+                for (int k = 0; k < alt.branches().size(); k++) {
+                    if (k > 0) {
+                        out.append('|');
+                    }
+                    renderLucene(alt.branches().get(k), caseSensitive, out);
+                }
+                out.append(')');
+            }
+            case Repeat repeat -> {
+                out.append('(');
+                renderLucene(repeat.node(), caseSensitive, out);
+                out.append(')');
+                if (repeat.max() < 0) {
+                    out.append(repeat.min() == 0 ? "*" : repeat.min() == 1 ? "+" : "{" + repeat.min() + ",}");
+                } else if (repeat.min() == 0 && repeat.max() == 1) {
+                    out.append('?');
+                } else if (repeat.min() == repeat.max()) {
+                    out.append('{').append(repeat.min()).append('}');
+                } else {
+                    out.append('{').append(repeat.min()).append(',').append(repeat.max()).append('}');
+                }
+            }
+        }
+    }
+
+    private static void luceneRange(int lo, int hi, StringBuilder out) {
+        luceneChar(lo, out);
+        if (hi != lo) {
+            out.append('-');
+            luceneChar(hi, out);
+        }
+    }
+
+    /** 영숫자가 아닌 글자는 모두 {@code \}로(클래스 안·밖 같다). 한글 등 비ASCII 영숫자는 그대로. */
+    private static void luceneChar(int cp, StringBuilder out) {
+        if (!Character.isLetterOrDigit(cp)) {
+            out.append('\\');
+        }
+        out.appendCodePoint(cp);
+    }
+
     // --- 구문 트리 -------------------------------------------------------------------------------------------------
 
     private sealed interface Node permits Lit, Any, CharClass, Concat, Alt, Repeat {

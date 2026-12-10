@@ -89,7 +89,8 @@ public final class LuceneEngine implements QueryEngine {
     /** 필드와 무관한 capability. 필드별 제약은 필드 표에서 만들어 {@link #capabilities}가 더한다. */
     private static final Capabilities BASE_CAPABILITIES = new Capabilities(
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
-                    "contains", "starts_with", "exists"),
+                    // S15 무늬 연산(G22): 말 사전 위 자동자(RegexpQuery·WildcardQuery).
+                    "contains", "starts_with", "ends_with", "wildcard", "regex", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
             // S13 percentile: 정확 계산만(값을 모두 들고 선형 보간, 메모리 상한 안) — 근사 질의도 정확으로 답한다(3.33). G21.
             Set.of("count", "distinct_count", "sum", "percentile"),
@@ -515,7 +516,12 @@ public final class LuceneEngine implements QueryEngine {
                 Optional.of(LuceneQueries.micros(timeRange.to())), false), BooleanClause.Occur.FILTER);
         // 카테고리를 고르지 않은 질의는 metrics(카운터 레코드)를 보지 않는다 — 기준 구현·ClickHouse와 같은 규칙
         // (DefaultScope, spec/journal/expand.md §6).
-        builder.add(filters.translate(DefaultScope.apply(filter).orElseThrow()), BooleanClause.Occur.FILTER);
+        // 무늬 자동자는 RegexpQuery를 만들 때 결정화된다 — 한도 초과는 실행 전 여기서 4.19 query-too-complex.
+        try {
+            builder.add(filters.translate(DefaultScope.apply(filter).orElseThrow()), BooleanClause.Occur.FILTER);
+        } catch (FilterTranslator.PatternTooComplexException e) {
+            throw new QueryException(ProblemTypes.QUERY_TOO_COMPLEX, e.getMessage());
+        }
         return builder.build();
     }
 

@@ -10,8 +10,10 @@ package dev.clipsplatform.data.lucene;
 import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.MatchOp;
+import dev.clipsplatform.data.query.ir.TextPattern;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -28,11 +30,15 @@ import org.apache.lucene.search.MatchAllDocsQuery;
 import org.apache.lucene.search.MatchNoDocsQuery;
 import org.apache.lucene.search.PrefixQuery;
 import org.apache.lucene.search.Query;
+import org.apache.lucene.search.RegexpQuery;
 import org.apache.lucene.search.TermInSetQuery;
 import org.apache.lucene.search.TermQuery;
 import org.apache.lucene.search.TermRangeQuery;
 import org.apache.lucene.search.WildcardQuery;
 import org.apache.lucene.util.BytesRef;
+import org.apache.lucene.util.automaton.Operations;
+import org.apache.lucene.util.automaton.RegExp;
+import org.apache.lucene.util.automaton.TooComplexToDeterminizeException;
 
 /** 필터 번역기. 상태가 없고 스레드 안전하다. */
 final class FilterTranslator {
@@ -57,9 +63,7 @@ final class FilterTranslator {
             case FilterNode.Range range -> range(range.field(), range.from(), range.includeFrom(), range.to(),
                     range.includeTo());
             case FilterNode.Match match -> match(match);
-            // S15 무늬(wildcard·regex)는 이 엔진이 filterOps에 알리지 않아 위 계층(QueryValidator)이 먼저 거절한다(4.10). G가 구현한다.
-            case FilterNode.Pattern pattern -> throw new IllegalStateException(
-                    "Lucene 엔진은 무늬 일치(" + pattern.op() + ")를 아직 알리지 않는다 — 검증기를 건너뛴 호출");
+            case FilterNode.Pattern pattern -> pattern(pattern);
         };
     }
 
@@ -426,9 +430,46 @@ final class FilterTranslator {
         return switch (op) {
             case STARTS_WITH -> new PrefixQuery(new Term(field, needle));
             case CONTAINS -> new WildcardQuery(new Term(field, "*" + escapeWildcard(needle) + "*"));
-            // S15. 이 엔진은 ends_with를 아직 알리지 않는다(G 후속) — 알리면 이 식이 쓰인다(말 사전 전체를 훑는다, 경고).
+            // S15. 앞이 *라 말 사전 전체를 훑는다 — 경고(hasContains). 역순 말 필드는 측정 뒤(S15 G 목록).
             case ENDS_WITH -> new WildcardQuery(new Term(field, "*" + escapeWildcard(needle)));
         };
+    }
+
+    /**
+     * 무늬 일치(S15, spec/ir/README.md §3.7, G22). wildcard·regex 모두 기준 구현과 같은 구문 트리({@link TextPattern})에서 만든 Lucene
+     * {@code RegExp}(확장 연산 끔)로 원래 값 필드의 말 전체에 맞춘다(3.43). 대소문자 무시는 ASCII 글자 펼치기(3.47) — 접은 키 필드
+     * ({@code lower})는 유니코드 소문자라 3.47과 뜻이 다르다. 자동자가 결정화 한도를 넘으면 {@link PatternTooComplexException}(4.19).
+     */
+    private Query pattern(FilterNode.Pattern node) {
+        Set<FieldValueType> types = catalog.types(node.field());
+        String regexp;
+        try {
+            regexp = TextPattern.compile(node.patternOp(), node.pattern(), "/filter").toLuceneRegExp(node.caseSensitive());
+        } catch (IrException e) {
+            // 검증기(4.18·4.19)를 거친 무늬만 온다.
+            throw new IllegalArgumentException("검증하지 않은 무늬: " + e.getMessage(), e);
+        }
+        List<Query> options = new ArrayList<>();
+        for (FieldValueType type : List.of(FieldValueType.STRING, FieldValueType.COUNTRY, FieldValueType.STRING_LIST)) {
+            if (types.contains(type)) {
+                try {
+                    options.add(new RegexpQuery(new Term(LuceneFields.typed(type, node.field()), regexp), RegExp.NONE, 0,
+                            Operations.DEFAULT_DETERMINIZE_WORK_LIMIT));
+                } catch (TooComplexToDeterminizeException e) {
+                    throw new PatternTooComplexException(e);
+                }
+            }
+        }
+        return options.isEmpty() ? new MatchNoDocsQuery("문자열 필드가 아니다") : anyOf(options);
+    }
+
+    /** 무늬 자동자가 Lucene 결정화 한도를 넘었다(spec/ir 4.19 "엔진 자동자 한도") — 엔진이 {@code query-too-complex}로 바꾼다. */
+    static final class PatternTooComplexException extends RuntimeException {
+        private static final long serialVersionUID = 1L;
+
+        PatternTooComplexException(Throwable cause) {
+            super("무늬 자동자가 Lucene 결정화 한도를 넘는다", cause);
+        }
     }
 
     private static String escapeWildcard(String value) {

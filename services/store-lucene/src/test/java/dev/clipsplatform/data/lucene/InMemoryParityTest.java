@@ -104,7 +104,7 @@ class InMemoryParityTest {
         return metrics.stream().anyMatch(m -> !fixture.engine.capabilities().metricOps().contains(m.op().wireName()));
     }
 
-    /** 필터에 이 엔진이 알리지 않은 op가 있는가(S15 ends_with·wildcard·regex — G 후속). */
+    /** 필터에 이 엔진이 알리지 않은 op가 있는가. 지금 Lucene은 S15까지 모두 알린다(G22) — 새 op가 spec에 먼저 들어올 때를 위한 자리. */
     private boolean usesUnsupportedFilterOp(Optional<FilterNode> filter) {
         return filter.isPresent() && unsupported(filter.get(), fixture.engine.capabilities().filterOps());
     }
@@ -152,7 +152,7 @@ class InMemoryParityTest {
             return;
         }
         if (usesUnsupportedFilterOp(example.filter())) {
-            // S15 무늬 연산은 이 엔진이 아직 알리지 않는다 — 실행 전에 unsupported-capability(4.10). 원격도 같다.
+            // 이 엔진이 아직 알리지 않는 필터 op — 실행 전에 unsupported-capability(4.10). 원격도 같다.
             assertUnsupportedSource(() -> validator.validate(example, fixture.engine.capabilities()),
                     () -> validator.validate(example, remote.capabilities()));
             return;
