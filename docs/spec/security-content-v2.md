@@ -544,6 +544,11 @@ v1 위젯과 v2 제안 나누기(대표)
 | 18 | `stat_monitor`(NGFW)의 `uptime` 단위 — 원천에 단위가 없다 | 초(AIPS `Aips_System_Monitor`와 같다고 봄, `uptime_s`) | 장비 건강 요약의 "가동 시간"·재시작 판단 | A18 PR 2 |
 | 19 | `GeoIP_Filter_Status` 값 — 설명은 "누적값"인데 다른 상태·카운터 모듈은 구간 증가량으로 봄(#3) | 구간 증가량(`sum`) | 누적이면 기간 합이 부풀려진다 — 차분 필요(매핑·롤업 변경) | A18 PR 2 |
 | 20 | 예시값이 정의와 어긋나는 칸 — `Aips_Blacklist`의 `block`('1024')·`priority`('Very High')·`block_time`('Packet'), `traffic_blacklist`의 `sub_reason`('aaaaa') | 정의를 믿고 예시는 `raw.*`로 보존 | 그 칸 매핑 | A18 PR 2 |
+| 21 | ATP `vmCallback.severity` 값 목록 — 원천에는 예시 `low`뿐 | `low`·`medium`·`high`·`critical` → 2~5(사전 `mds_severity_level`) | 다른 값은 `raw.severity`로 남고 PARTIAL — 심각도 위젯에서 빠짐(사전 한 줄) | D6 |
+| 22 | ATP 콜백 로그(vm_callback)의 봉투 — 줄이 `LEEF:`로 바로 시작하는지 syslog 머리가 붙는지 | 둘 다 받음(형식 묶음 `mds`: 앞 512바이트 안에 `LEEF:`) | 봉투 없음이 확인되면 `starts_with: "LEEF:"`로 좁힌다 — 지금은 CSV 탐지 줄 앞 512바이트 안에 값으로 `LEEF:`가 나오면 LEEF로 잘못 고를 수 있다 | S16 결정 6, D6 |
+| 23 | `vmCallback`에 시각 칸이 정말 없는지(LEEF 속성 `devTime` 등) | 없음 — event_time = 수신 시각 | 시각 칸이 있으면 매핑에 `time` 한 줄, 골든 시각 예외(`NO_TIME_COLUMN`) 제거 | D6 |
+| 24 | ATP 탐지 로그 1001의 `module_id` 칸 값 — 원천 예시는 1020(logId 1001과 다름) | 칸으로 고르지 않고 `const:1001` | 한 정의에 로그 종류가 더 오면 `column:5`로 바꾸고 칸 값 ↔ 모듈 표 필요 | A23 PR 2 |
+| 25 | EPP 줄 모양 — `syslog_type`이 JSON 본문 안의 키인지, JSON 앞 토큰인지 | (매핑 전) | JSON 안이면 `key:` 모듈 자리(묶음 없음), 앞 토큰이면 별도 spec(앞 토큰 + JSON) | S16, D6 |
 
 ---
 

@@ -190,7 +190,10 @@ class PipelineCollectorTest {
         Instant now = Instant.now();
         String java = OpsFixture.ingest(now, "syslog-tcp", 6514).replace("\"journal_write_bytes_per_sec\":2000",
                 "\"journal_write_bytes_per_sec\":3000").replace("\"runtime\":\"go\"", "\"runtime\":\"jvm\"");
-        try (FakeProcess go = FakeProcess.metrics(OpsFixture.ingest(now, "syslog-udp", 5514));
+        // 형식 묶음 거절 수(S16)는 Go ingest만 낸다 — 합은 낸 원천의 값이다.
+        String goIngest = OpsFixture.ingest(now, "syslog-udp", 5514).replace("\"parse_failed_total\":3,",
+                "\"parse_failed_total\":3,\"shape_unmatched_total\":2,");
+        try (FakeProcess go = FakeProcess.metrics(goIngest);
                 FakeProcess jvm = FakeProcess.metrics(java);
                 OpsApi api = OpsFixture.api(List.of(target("ingest", "go", go.baseUrl()),
                         target("ingest", "java", jvm.baseUrl())), Optional.empty())) {
@@ -203,6 +206,7 @@ class PipelineCollectorTest {
             assertEquals("null", json(snapshot, "/ingest/by_device_type/1/label"));
             assertEquals("6", json(snapshot, "/ingest/parse_failed_total"));
             assertEquals("null", json(snapshot, "/ingest/parse_partial_total"));
+            assertEquals("2", json(snapshot, "/ingest/shape_unmatched_total"));
             assertEquals("4", json(snapshot, "/io/spill_events_total"));
             assertEquals("null", json(snapshot, "/io/journal_write_bytes_per_sec"));
             assertEquals("20", json(snapshot, "/ingest/top_n_limit"));

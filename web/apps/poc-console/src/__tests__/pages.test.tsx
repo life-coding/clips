@@ -304,6 +304,8 @@ describe('J10 — System › Ingestion › Status 단계 상세', () => {
     act(() => screen.getByRole('button', { name: /^파싱 단계 상세/ }).click());
     expect(screen.getByRole('heading', { name: '상세 · 파싱' })).toBeTruthy();
     expect(screen.getByText('파싱 실패(누적)')).toBeTruthy();
+    // S16: 형식 불일치는 옛 ingest(필드 없음)면 0이다.
+    expect(screen.getByText('형식 불일치(누적)')).toBeTruthy();
     expect(screen.getByText('모듈별')).toBeTruthy();
     // 고른 단계는 링크에 남는다(공유·새로 고침).
     expect(globalThis.location.hash).toBe('#/system/ingestion/status?stage=parse');
