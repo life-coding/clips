@@ -32,7 +32,7 @@
 
 - 트리거: `pull_request`(대상 `develop`, `main`), `push`(`develop`)
 - 같은 PR의 이전 실행은 취소한다(`concurrency`, `cancel-in-progress`)
-- Gradle을 쓰는 잡(`java`·`arch`·`integration`)은 `gradle/actions/setup-gradle`로 캐시한다. **develop push만 쓰고 PR은 읽기만** 한다 — PR 캐시가 저장소 한도(10 GB)를 채워 develop 캐시를 밀어내지 않게. 의존성 내려받기 재시도는 `gradle.properties`(Maven Central 429 대비)
+- Gradle을 쓰는 잡(`java`·`arch`·`integration`)은 잡마다 따로 Gradle 캐시를 둔다(`actions/cache/restore`·`save`, 키에 잡 이름). **develop push만 쓰고 PR은 읽기만** 한다 — PR 캐시가 저장소 한도(10 GB)를 채워 develop 캐시를 밀어내지 않게. 의존성 내려받기 재시도는 `gradle.properties`(Maven Central 429 대비)
 - `java`·`go` 잡은 **단위 테스트만** 돈다. ClickHouse·PostgreSQL이 필요한 테스트는 `integration` 잡이 따로 돈다(B9):
   - 인프라는 `deploy/compose`를 그대로 띄운다(같은 이미지·설정·초기 DB). 서비스 컨테이너는 checkout 전에 떠서 저장소의 설정 파일을 마운트할 수 없다
   - 비밀번호는 실행마다 `openssl rand`로 만들고 로그에서 가린다(`add-mask`). 저장소에 두지 않는다

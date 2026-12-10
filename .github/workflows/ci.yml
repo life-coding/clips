@@ -68,14 +68,20 @@ jobs:
       - name: JAVA_HOME 설정
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
-      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
-      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
-      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
-      - name: Gradle 준비 (캐시)
-        uses: gradle/actions/setup-gradle@v6
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
+        uses: actions/cache/restore@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
 
       - name: 버전 출력
         run: |
@@ -85,6 +91,16 @@ jobs:
       # 단위 테스트까지 돈다. 네트워크·외부 서비스가 필요한 테스트는 두지 않는다(AGENTS.md §6).
       - name: 빌드와 단위 테스트
         run: ./gradlew build
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
 
       - name: 테스트 리포트 올리기
         if: ${{ !cancelled() }}
@@ -198,18 +214,34 @@ jobs:
       - name: JAVA_HOME 설정
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
-      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
-      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
-      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
-      - name: Gradle 준비 (캐시)
-        uses: gradle/actions/setup-gradle@v6
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
+        uses: actions/cache/restore@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
 
       # 계층 의존(ADR-0001)과 패키지 이름(ADR-0008) 규칙. services/server/architecture-test/README.md 참고.
       - name: 아키텍처 테스트
         run: ./gradlew :services:server:architecture-test:test
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
 
       - name: 테스트 리포트 올리기
         if: ${{ !cancelled() }}
@@ -268,15 +300,21 @@ jobs:
         if: steps.probe.outputs.run == 'true'
         run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
 
-      # Gradle 캐시(의존성·wrapper·빌드 캐시). setup-gradle이 잡마다 따로 저장하고 공통 항목(의존성·wrapper)은 나눠 쓴다.
-      # 전에는 actions/cache 한 키를 세 잡(java·arch·integration)이 나눠 써서, 먼저 끝나는 arch 잡이 자기 의존성만 든 캐시를
-      # 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았다 — 나머지 잡은 매번 Maven Central에서 받아 429로 실패했다(CI 안정성).
-      # 쓰기는 develop push에서만, PR은 읽기만 — PR마다 160 MB씩 쌓여 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게.
-      - name: Gradle 준비 (캐시)
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
         if: steps.probe.outputs.run == 'true'
-        uses: gradle/actions/setup-gradle@v6
+        uses: actions/cache/restore@v6
         with:
-          cache-read-only: ${{ github.ref != 'refs/heads/develop' }}
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
 
       - name: Go 캐시
         if: steps.probe.outputs.run == 'true'
@@ -331,6 +369,16 @@ jobs:
           :services:server:data-ingest-config:integrationTest
           :services:server:app-visibility-ops:integrationTest
           :services:ingest:java:integrationTest
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true' && steps.probe.outputs.run == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
 
       # -p 1: clickhouse·app 패키지의 통합 테스트가 같은 clips_d 테이블을 비우고 쓴다(writer_integration_test.go).
       # 경로 목록은 go 잡과 같다(check-tool-versions.sh 검사 5) — 새 모듈에 integration 태그 테스트가 생겨도 빠지지 않는다.
