@@ -1,5 +1,5 @@
 {
-  "$comment": "EN1 머리 카드: 이 IP를 본 장비 유형·카테고리마다 처음·마지막 본 시각(IR min·max)과 건수. 사건 띠(event_strip)는 형식에 아직 없어(S11 결정 11) 장비별 시간축(analysis.target_activity)이 대신한다.",
+  "$comment": "EN1 머리 카드: 이 IP를 본 장비 유형·카테고리마다 처음·마지막 본 시각(IR min·max)과 건수. 사건 띠는 entity.ip_event_strip(A19).",
   "version": "v0",
   "id": "entity.ip_seen",
   "spec_ref": "EN1",

@@ -1,0 +1,174 @@
+{
+  "$comment": "S12 예제(BH1 한 표): 출발지별 고유 목적지 포트·IP 수에 꼬리표(tags)를 붙여 포트 스캔·호스트 훑기·넓게 두드림을 한 표로 보인다. 처음 맞는 규칙이 꼬리표이고, row_filter가 꼬리표 있는 행만 남긴다. 후보 = 건수 상위 200 출발지(원본 traffic) — 건수가 적은 느린 스캔은 빠질 수 있다(카드 ⓘ). 실제 배치: Monitor 방화벽 탭(자리 60초)·Dashboard 방화벽 보기(300초). A17b의 두 표(port_scan·host_sweep)를 바꿨다(A19).",
+  "version": "v0",
+  "id": "fw.scan_sources",
+  "spec_ref": "BH1",
+  "title": "스캔·훑기 출발지",
+  "question": "포트를 넓게 두드리거나 여러 호스트를 훑은 출발지는?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "dst_port"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_ip"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 200
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "scan_kind",
+        "label": "유형"
+      },
+      {
+        "column": "distinct_dst_port",
+        "label": "고유 포트",
+        "unit": "count"
+      },
+      {
+        "column": "distinct_dst_ip",
+        "label": "고유 목적지",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "tags": {
+      "name": "scan_kind",
+      "label": "유형",
+      "rules": [
+        {
+          "value": "port_scan",
+          "label": "포트 스캔",
+          "tone": "warning",
+          "when": [
+            {
+              "column": "distinct_dst_port",
+              "gte": 20
+            },
+            {
+              "column": "distinct_dst_ip",
+              "lte": 3
+            }
+          ]
+        },
+        {
+          "value": "host_sweep",
+          "label": "호스트 훑기",
+          "tone": "warning",
+          "when": [
+            {
+              "column": "distinct_dst_ip",
+              "gte": 20
+            },
+            {
+              "column": "distinct_dst_port",
+              "lte": 3
+            }
+          ]
+        },
+        {
+          "value": "wide_probe",
+          "label": "넓게 두드림",
+          "tone": "info",
+          "when": [
+            {
+              "column": "distinct_dst_port",
+              "gte": 20
+            }
+          ]
+        },
+        {
+          "value": "wide_probe",
+          "label": "넓게 두드림",
+          "tone": "info",
+          "when": [
+            {
+              "column": "distinct_dst_ip",
+              "gte": 20
+            }
+          ]
+        }
+      ]
+    },
+    "row_filter": {
+      "column": "scan_kind",
+      "in": [
+        "port_scan",
+        "host_sweep",
+        "wide_probe"
+      ]
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

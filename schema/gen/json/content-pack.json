@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 9,
-  "pack_version": "sha256:62669f9a6f75e5b024b5beb077d6da2309b3b4e42c701e2d4830bc8cfafc7b5e",
+  "pack_version": "sha256:799a62d1e440a44ba937d6c8bde7a62904490c470683e1d2e90fb4297a0a0c98",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -520,74 +520,6 @@
         ]
       },
       "refresh_s": 300
-    },
-    "analysis.target_activity": {
-      "version": "v0",
-      "id": "analysis.target_activity",
-      "spec_ref": "A-T1",
-      "title": "장비별 시간축",
-      "question": "이 대상이 언제, 어느 장비에서 보였나?",
-      "group": "integrated",
-      "source": {
-        "kind": "stats",
-        "aggregation": {
-          "kind": "time_series",
-          "interval": "1h",
-          "metrics": [
-            {
-              "op": "count"
-            }
-          ],
-          "group_by": [
-            "device_type"
-          ]
-        },
-        "auto_interval": true
-      },
-      "basis": "raw",
-      "viz": {
-        "kind": "line",
-        "measures": [
-          {
-            "column": "count",
-            "unit": "count"
-          }
-        ],
-        "series": "device_type"
-      },
-      "drilldown": {
-        "default": "filter",
-        "actions": [
-          {
-            "kind": "time_zoom"
-          },
-          {
-            "kind": "filter",
-            "columns": [
-              "device_type"
-            ]
-          },
-          {
-            "kind": "exclude",
-            "columns": [
-              "device_type"
-            ]
-          },
-          {
-            "kind": "search"
-          }
-        ],
-        "target": {
-          "screen": "search"
-        },
-        "pass": [
-          {
-            "column": "device_type",
-            "to": "device_type"
-          }
-        ],
-        "time": "clicked_bucket"
-      }
     },
     "analysis.target_breakdown": {
       "version": "v0",
@@ -4377,6 +4309,143 @@
         }
       }
     },
+    "entity.ip_event_strip": {
+      "$comment": "EN1 사건 띠: IP 옆 패널·조사 화면의 장비를 가로지른 시간축(README §4.31). 줄 = 장비 유형, 점 = 버킷 건수. 공격 구간 막대: 이 IP가 나온 DDoS 탐지 로그의 공격 ID(보조 질의 ip_attacks — 화면 인자 ip가 src_ip·dst_ip에 붙는다)로 공격 행을 읽어(then attack_id) 같은 x축 맨 아래 줄에 그린다. 질의 3. 장비별 시간축(analysis.target_activity)을 바꿨다(A19).",
+      "version": "v0",
+      "id": "entity.ip_event_strip",
+      "spec_ref": "EN1",
+      "title": "사건 띠",
+      "question": "이 IP가 언제 어느 장비에서 보였나?",
+      "group": "integrated",
+      "device_types": [
+        "NGFW",
+        "IPS",
+        "DDOS"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "device_type"
+          ],
+          "limit": 8
+        },
+        "auto_interval": true,
+        "inputs": [
+          {
+            "id": "ip_attacks",
+            "kind": "stats",
+            "scope": {
+              "category": "threat"
+            },
+            "filter": [
+              {
+                "op": "exists",
+                "field": "threat_attack_id"
+              }
+            ],
+            "aggregation": {
+              "kind": "group_by",
+              "fields": [
+                "threat_attack_id"
+              ],
+              "metrics": [
+                {
+                  "op": "count"
+                }
+              ],
+              "limit": 50
+            }
+          },
+          {
+            "id": "attacks",
+            "kind": "search",
+            "from": "attacks",
+            "scope": {
+              "device_type": "DDOS"
+            },
+            "then": [
+              {
+                "input": "ip_attacks",
+                "column": "threat_attack_id",
+                "field": "attack_id",
+                "type": "string",
+                "limit": 50
+              }
+            ],
+            "fields": [
+              "attack_id",
+              "zone",
+              "attack_started_at",
+              "attack_last_seen",
+              "attack_state"
+            ],
+            "sort": [
+              {
+                "field": "attack_started_at",
+                "order": "desc"
+              }
+            ],
+            "limit": 50
+          }
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "event_strip",
+        "lane": "device_type",
+        "value": {
+          "column": "count",
+          "label": "건수",
+          "unit": "count"
+        },
+        "spans": {
+          "input": "attacks",
+          "start": "attack_started_at",
+          "end": "attack_last_seen",
+          "open_when": {
+            "column": "attack_state",
+            "equals": "open"
+          },
+          "label": "zone",
+          "lane_label": "DDoS 공격"
+        }
+      },
+      "drilldown": {
+        "default": "time_zoom",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "device_type",
+            "to": "device_type"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
     "entity.ip_hosts": {
       "version": "v0",
       "$comment": "개체 IP 옆 패널·조사 화면(EN1 머리 카드 보강) — A18 PR 1의 방화벽 호스트 이름(src_hostname, traffic)과 MAC(src_mac, 공통). 인자 ip가 src_ip·dst_ip에 or로 붙으므로 이 IP가 목적지였던 줄의 출발지(상대)도 나온다 — 첫 칸이 이 IP인 줄이 이 IP의 이름이다. 이름·MAC을 보내지 않는 장비의 줄은 빈 칸이다.",
@@ -4566,7 +4635,7 @@
       }
     },
     "entity.ip_seen": {
-      "$comment": "EN1 머리 카드: 이 IP를 본 장비 유형·카테고리마다 처음·마지막 본 시각(IR min·max)과 건수. 사건 띠(event_strip)는 형식에 아직 없어(S11 결정 11) 장비별 시간축(analysis.target_activity)이 대신한다.",
+      "$comment": "EN1 머리 카드: 이 IP를 본 장비 유형·카테고리마다 처음·마지막 본 시각(IR min·max)과 건수. 사건 띠는 entity.ip_event_strip(A19).",
       "version": "v0",
       "id": "entity.ip_seen",
       "spec_ref": "EN1",
@@ -5577,122 +5646,13 @@
         }
       }
     },
-    "fw.host_sweep_sources": {
-      "$comment": "BH1 호스트 훑기: 출발지별 고유 목적지 IP 수가 큰 순, 20개 이상만. 고유 포트가 작으면 한 서비스를 찾는 훑기다.",
-      "version": "v0",
-      "id": "fw.host_sweep_sources",
-      "spec_ref": "BH1",
-      "title": "여러 호스트를 훑은 출발지",
-      "question": "한 출발지가 많은 목적지를 훑었나? (호스트 훑기)",
-      "group": "device_type",
-      "scope": {
-        "category": "traffic"
-      },
-      "source": {
-        "kind": "stats",
-        "aggregation": {
-          "kind": "group_by",
-          "fields": [
-            "src_ip"
-          ],
-          "metrics": [
-            {
-              "op": "distinct_count",
-              "field": "dst_port"
-            },
-            {
-              "op": "distinct_count",
-              "field": "dst_ip"
-            },
-            {
-              "op": "count"
-            }
-          ],
-          "sort": [
-            {
-              "key": "distinct_dst_ip",
-              "order": "desc"
-            }
-          ],
-          "limit": 20
-        }
-      },
-      "basis": "raw",
-      "viz": {
-        "kind": "top_table",
-        "columns": [
-          {
-            "column": "src_ip",
-            "label": "출발지"
-          },
-          {
-            "column": "distinct_dst_port",
-            "label": "고유 포트",
-            "unit": "count",
-            "bar": false
-          },
-          {
-            "column": "distinct_dst_ip",
-            "label": "고유 목적지",
-            "unit": "count",
-            "bar": true
-          },
-          {
-            "column": "count",
-            "label": "건수",
-            "unit": "count"
-          }
-        ],
-        "row_filter": {
-          "column": "distinct_dst_ip",
-          "gte": 20
-        }
-      },
-      "drilldown": {
-        "default": "filter",
-        "actions": [
-          {
-            "kind": "filter",
-            "columns": [
-              "src_ip"
-            ]
-          },
-          {
-            "kind": "exclude",
-            "columns": [
-              "src_ip"
-            ]
-          },
-          {
-            "kind": "peek",
-            "column": "src_ip"
-          },
-          {
-            "kind": "search"
-          },
-          {
-            "kind": "open",
-            "label": "IP 조사 화면"
-          }
-        ],
-        "target": {
-          "board": "analysis.target"
-        },
-        "pass": [
-          {
-            "column": "src_ip",
-            "to": "ip"
-          }
-        ]
-      }
-    },
     "fw.new_zone_flows": {
-      "$comment": "NW2(임시 모양): 존 → 존 흐름(조치별)마다 이 기간의 처음·마지막 본 시각, 처음 본 시각이 늦은 순. 존 쌍은 수십 개라 원본 group_by도 가볍다(명세 §4.2). 30일 되돌아보기는 NW1과 같은 후속.",
+      "$comment": "NW2: 이 기간에 처음 생긴 존 → 존 흐름(조치별). 30일 되돌아보기 + within_range(README §4.29). 원본 traffic 30일을 훑으므로 (traffic 롤업 F, v1 G8 전) Dashboard가 아니라 존 옆 패널에 둔다(SC-N1·SC2-N3) — 인자 zone이 src_zone·dst_zone에 or로 붙어 '이 존이 낀 새 흐름'이 된다. A17b 임시 모양을 바꿨다(A19).",
       "version": "v0",
       "id": "fw.new_zone_flows",
       "spec_ref": "NW2",
-      "title": "늦게 처음 보인 존 흐름",
-      "question": "평소에 없던 존 → 존 흐름이 이 기간에 생겼나?",
+      "title": "처음 생긴 존 흐름",
+      "question": "지난 30일에 없던 존 → 존 흐름이 이 기간에 생겼나?",
       "group": "device_type",
       "scope": {
         "category": "traffic"
@@ -5728,6 +5688,9 @@
             }
           ],
           "limit": 20
+        },
+        "time": {
+          "lookback": "30d"
         }
       },
       "basis": "raw",
@@ -5762,11 +5725,15 @@
           },
           {
             "column": "count",
-            "label": "건수",
+            "label": "30일 건수",
             "unit": "count",
             "bar": true
           }
-        ]
+        ],
+        "row_filter": {
+          "column": "first_seen",
+          "within_range": true
+        }
       },
       "drilldown": {
         "default": "filter",
@@ -5814,13 +5781,13 @@
         ]
       }
     },
-    "fw.port_scan_sources": {
-      "$comment": "BH1 포트 스캔: 출발지별 고유 목적지 포트 수가 큰 순, 20개 이상만(row_filter gte). 고유 목적지 IP가 작으면 한 호스트의 포트 스캔, 크면 넓은 훑기다 — 두 칸을 함께 보인다. 원본 traffic group_by라 자리 새로고침을 60초로 늦춘다.",
+    "fw.scan_sources": {
+      "$comment": "S12 예제(BH1 한 표): 출발지별 고유 목적지 포트·IP 수에 꼬리표(tags)를 붙여 포트 스캔·호스트 훑기·넓게 두드림을 한 표로 보인다. 처음 맞는 규칙이 꼬리표이고, row_filter가 꼬리표 있는 행만 남긴다. 후보 = 건수 상위 200 출발지(원본 traffic) — 건수가 적은 느린 스캔은 빠질 수 있다(카드 ⓘ). 실제 배치: Monitor 방화벽 탭(자리 60초)·Dashboard 방화벽 보기(300초). A17b의 두 표(port_scan·host_sweep)를 바꿨다(A19).",
       "version": "v0",
-      "id": "fw.port_scan_sources",
+      "id": "fw.scan_sources",
       "spec_ref": "BH1",
-      "title": "포트를 넓게 두드린 출발지",
-      "question": "한 출발지가 많은 포트를 두드렸나? (포트 스캔)",
+      "title": "스캔·훑기 출발지",
+      "question": "포트를 넓게 두드리거나 여러 호스트를 훑은 출발지는?",
       "group": "device_type",
       "scope": {
         "category": "traffic"
@@ -5847,11 +5814,11 @@
           ],
           "sort": [
             {
-              "key": "distinct_dst_port",
+              "key": "count",
               "order": "desc"
             }
           ],
-          "limit": 20
+          "limit": 200
         }
       },
       "basis": "raw",
@@ -5863,26 +5830,91 @@
             "label": "출발지"
           },
           {
+            "column": "scan_kind",
+            "label": "유형"
+          },
+          {
             "column": "distinct_dst_port",
             "label": "고유 포트",
-            "unit": "count",
-            "bar": true
+            "unit": "count"
           },
           {
             "column": "distinct_dst_ip",
             "label": "고유 목적지",
-            "unit": "count",
-            "bar": false
+            "unit": "count"
           },
           {
             "column": "count",
             "label": "건수",
-            "unit": "count"
+            "unit": "count",
+            "bar": true
           }
         ],
+        "tags": {
+          "name": "scan_kind",
+          "label": "유형",
+          "rules": [
+            {
+              "value": "port_scan",
+              "label": "포트 스캔",
+              "tone": "warning",
+              "when": [
+                {
+                  "column": "distinct_dst_port",
+                  "gte": 20
+                },
+                {
+                  "column": "distinct_dst_ip",
+                  "lte": 3
+                }
+              ]
+            },
+            {
+              "value": "host_sweep",
+              "label": "호스트 훑기",
+              "tone": "warning",
+              "when": [
+                {
+                  "column": "distinct_dst_ip",
+                  "gte": 20
+                },
+                {
+                  "column": "distinct_dst_port",
+                  "lte": 3
+                }
+              ]
+            },
+            {
+              "value": "wide_probe",
+              "label": "넓게 두드림",
+              "tone": "info",
+              "when": [
+                {
+                  "column": "distinct_dst_port",
+                  "gte": 20
+                }
+              ]
+            },
+            {
+              "value": "wide_probe",
+              "label": "넓게 두드림",
+              "tone": "info",
+              "when": [
+                {
+                  "column": "distinct_dst_ip",
+                  "gte": 20
+                }
+              ]
+            }
+          ]
+        },
         "row_filter": {
-          "column": "distinct_dst_port",
-          "gte": 20
+          "column": "scan_kind",
+          "in": [
+            "port_scan",
+            "host_sweep",
+            "wide_probe"
+          ]
         }
       },
       "drilldown": {
@@ -7142,12 +7174,12 @@
       }
     },
     "ips.new_signatures": {
-      "$comment": "NW1(임시 모양, 명세 §4.2 ◎): 공격명마다 이 화면 기간 안의 처음·마지막 본 시각(IR min·max) — 처음 본 시각이 늦은 순. '지난 30일에 없던 것'을 가르려면 되돌아보기 기간과 '기간 시작 이후' 행 조건이 필요하다(S11 결정 11, S 후속). 그때까지는 Dashboard 기간(24시간·7일)에서 '늦게 나타난 공격명'으로 읽는다 — ⓘ에 적는다.",
+      "$comment": "NW1: 이 기간에 처음 나온 공격명. 질의는 화면 기간 끝에서 30일을 되돌아보고(time.lookback, README §4.29) 공격명마다 처음·마지막 본 시각을 읽는다. 화면은 처음 본 시각이 화면 기간 안인 행만 남긴다(row_filter within_range). 처음 본 시각 늦은 순이라 limit에 잘려도 '처음'인 행은 앞에 있다. 공격명은 값 종류가 적어 롤업(1d)으로 답한다(SC2-D4 (c)). A17b 임시 모양을 바꿨다(A19).",
       "version": "v0",
       "id": "ips.new_signatures",
       "spec_ref": "NW1",
-      "title": "늦게 처음 보인 공격명",
-      "question": "이 기간에 새로 나타나기 시작한 공격명은? (기간 안에서 처음 본 시각이 늦은 순)",
+      "title": "처음 나온 공격명",
+      "question": "지난 30일에 없던 공격명이 이 기간에 나왔나?",
       "group": "any",
       "scope": {
         "category": "threat"
@@ -7180,7 +7212,10 @@
               "order": "desc"
             }
           ],
-          "limit": 10
+          "limit": 50
+        },
+        "time": {
+          "lookback": "30d"
         }
       },
       "basis": "rollup",
@@ -7207,11 +7242,15 @@
           },
           {
             "column": "count",
-            "label": "건수",
+            "label": "30일 건수",
             "unit": "count",
             "bar": true
           }
-        ]
+        ],
+        "row_filter": {
+          "column": "first_seen",
+          "within_range": true
+        }
       },
       "drilldown": {
         "default": "filter",
@@ -8139,7 +8178,7 @@
             ]
           },
           {
-            "widget": "analysis.target_activity",
+            "widget": "entity.ip_event_strip",
             "x": 0,
             "y": 7,
             "w": 12,
@@ -8450,26 +8489,10 @@
                 "h": 4
               },
               {
-                "widget": "fw.port_scan_sources",
+                "widget": "fw.scan_sources",
                 "x": 0,
                 "y": 15,
-                "w": 4,
-                "h": 5,
-                "refresh_s": 300
-              },
-              {
-                "widget": "fw.host_sweep_sources",
-                "x": 4,
-                "y": 15,
-                "w": 4,
-                "h": 5,
-                "refresh_s": 300
-              },
-              {
-                "widget": "fw.new_zone_flows",
-                "x": 8,
-                "y": 15,
-                "w": 4,
+                "w": 12,
                 "h": 5,
                 "refresh_s": 300
               },
@@ -8879,7 +8902,7 @@
             ]
           },
           {
-            "widget": "analysis.target_activity",
+            "widget": "entity.ip_event_strip",
             "x": 0,
             "y": 7,
             "w": 12,
@@ -9064,6 +9087,13 @@
             "x": 6,
             "y": 8,
             "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "fw.new_zone_flows",
+            "x": 0,
+            "y": 12,
+            "w": 12,
             "h": 4
           }
         ]
@@ -9282,18 +9312,10 @@
                 "h": 4
               },
               {
-                "widget": "fw.port_scan_sources",
+                "widget": "fw.scan_sources",
                 "x": 0,
                 "y": 21,
-                "w": 6,
-                "h": 5,
-                "refresh_s": 60
-              },
-              {
-                "widget": "fw.host_sweep_sources",
-                "x": 6,
-                "y": 21,
-                "w": 6,
+                "w": 12,
                 "h": 5,
                 "refresh_s": 60
               }

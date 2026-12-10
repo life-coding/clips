@@ -981,13 +981,28 @@ public final class ContentPack {
                 return drawn;
             }
             // S12 행 꼬리표(README §4.32): 화면이 규칙으로 꼬리표 칸을 더한다. 규칙 조건은 꼬리표 전의 표를 본다.
-            // 뜻 검사(이름 겹침·규칙 칸, V32)는 A 후속 — 여기서는 칸을 표에 더하고 조건 칸만 본다.
+            // V32: 이름이 표의 칸과 겹치면 어느 값을 그릴지 모른다. 같은 꼬리표 값이 규칙마다 다른 글자·색이면 같은 행 종류가
+            // 두 모양으로 보인다(같은 값을 여러 규칙에 두는 것은 "또는"을 쓰는 방법이다).
+            String tWhere = where + " / tags";
+            String name = Content.requireText(tags, "name", tWhere);
+            if (drawn.contains(name)) {
+                throw new IllegalStateException(tWhere + " / name: '" + name + "'이 표의 칸과 겹친다(V32)");
+            }
+            Map<String, String> looks = new HashMap<>();
             int i = 0;
             for (JsonNode rule : tags.path("rules")) {
-                rowConditions(rule.get("when"), drawn, where + " / tags / rules[" + i++ + "] / when", "V32");
+                String rWhere = tWhere + " / rules[" + i++ + "]";
+                rowConditions(rule.get("when"), drawn, rWhere + " / when", "V32");
+                String value = Content.requireText(rule, "value", rWhere);
+                String look = rule.path("label").asText() + " / " + rule.path("tone").asText("neutral");
+                String other = looks.putIfAbsent(value, look);
+                if (other != null && !other.equals(look)) {
+                    throw new IllegalStateException(rWhere + ": 꼬리표 값 '" + value + "'의 label·tone이 앞 규칙(" + other
+                            + ")과 다르다(V32)");
+                }
             }
             List<String> out = new ArrayList<>(drawn);
-            out.add(Content.requireText(tags, "name", where + " / tags"));
+            out.add(name);
             return out;
         }
 
@@ -1476,6 +1491,106 @@ public final class ContentPack {
             checkHeatmapAndTrend(viz, queries, vWhere);
             checkDeviceTypes(widget, where);
             checkBudget(widget, viz, where);
+            checkLookback(viz, queries, where);
+            checkEventStrip(viz, queries, vWhere);
+        }
+
+        /** 되돌아보기 상한(README §4.29, 스키마 패턴과 같다). */
+        static final long LOOKBACK_MAX_S = 90L * 86_400;
+
+        /**
+         * V29 되돌아보기(README §4.29): {@code time.lookback}은 시계열 질의에 쓰지 않는다(x축이 화면 기간과 어긋난다), 비교·기준선
+         * 위젯에도 쓰지 않는다(둘 다 기간을 따로 옮긴다 — 어느 기간을 옮기는지 모호하다). {@code within_range}의 칸은 시각이다 —
+         * 시각 필드 칸 또는 시각 필드의 {@code min}·{@code max} 지표. 수 칸이면 늘 거짓이라 표가 늘 빈다.
+         */
+        void checkLookback(JsonNode viz, Map<String, Query> queries, String where) {
+            Query main = queries.get(MAIN);
+            boolean compare = "previous_period".equals(main.node().path("compare").asText());
+            JsonNode baseline = viz.get("baseline");
+            for (Query q : queries.values()) {
+                String lookback = q.node().path("time").path("lookback").asText("");
+                if (lookback.isEmpty()) {
+                    continue;
+                }
+                String qWhere = where + (MAIN.equals(q.id()) ? " / source" : " / source / inputs." + q.id())
+                        + " / time / lookback";
+                if (rangeSeconds(lookback) > LOOKBACK_MAX_S) {
+                    throw new IllegalStateException(qWhere + ": 90일까지(V29)");
+                }
+                if (q.timeSeries()) {
+                    throw new IllegalStateException(qWhere + ": 시계열 질의에는 쓰지 않는다 — x축이 화면 기간과 어긋난다(V29)");
+                }
+                if (compare || baseline != null && !baseline.isNull()) {
+                    throw new IllegalStateException(qWhere + ": 비교(compare)·기준선 위젯에는 쓰지 않는다 — 옮길 기간이 모호하다(V29)");
+                }
+            }
+            JsonNode rowFilter = viz.get("row_filter");
+            if (rowFilter != null && rowFilter.path("within_range").asBoolean(false)) {
+                String column = rowFilter.path("column").asText();
+                if (!timestampColumn(main, column)) {
+                    throw new IllegalStateException(where + " / viz / row_filter: within_range의 칸 '" + column
+                            + "'이 시각이 아니다 — 시각 필드 칸이나 시각 필드의 min·max 지표여야 한다(V29)");
+                }
+            }
+        }
+
+        /** 원천 결과 칸이 시각인가: 시각 필드 칸(차원·검색 칸) 또는 시각 필드의 {@code min}·{@code max} 지표. */
+        static boolean timestampColumn(Query q, String column) {
+            if (!q.columns().contains(column)) {
+                return false;
+            }
+            String op = metricOp(q.node(), column);
+            if (op.isEmpty()) {
+                // 지표가 아니면 필드 칸(차원·검색 칸)이다.
+                return q.allowed().fields().getOrDefault(column, List.of()).contains("timestamp");
+            }
+            if (!"min".equals(op) && !"max".equals(op)) {
+                return false;
+            }
+            for (JsonNode m : q.node().path("aggregation").path("metrics")) {
+                if (column.equals(Content.textOrEmpty(m, "alias"))) {
+                    return q.allowed().fields().getOrDefault(m.path("field").asText(), List.of()).contains("timestamp");
+                }
+            }
+            return false;
+        }
+
+        /** 사건 띠 줄 상한(README §4.31). */
+        static final int EVENT_STRIP_MAX_LANES = 8;
+
+        /**
+         * V31 사건 띠(README §4.31): 원천 시계열 + {@code group_by}에 {@code lane} + 계열 상한 ≤ 8(줄 수), 행 조건 칸, 구간 막대는
+         * 검색 질의이고 칸이 그 결과에 있다. 계열 상한이 없으면 줄이 몇 개 올지 몰라 띠가 넘친다.
+         */
+        void checkEventStrip(JsonNode viz, Map<String, Query> queries, String where) {
+            if (!"event_strip".equals(viz.path("kind").asText())) {
+                return;
+            }
+            Query main = queries.get(MAIN);
+            String lane = Content.requireText(viz, "lane", where);
+            List<String> groupBy = new ArrayList<>();
+            main.node().path("aggregation").path("group_by").forEach(g -> groupBy.add(g.asText()));
+            long limit = main.node().path("aggregation").path("limit").asLong(0);
+            if (!main.timeSeries() || !groupBy.contains(lane) || limit < 1 || limit > EVENT_STRIP_MAX_LANES) {
+                throw new IllegalStateException(where + ": event_strip 원천은 time_series + group_by에 '" + lane + "' + limit ≤ "
+                        + EVENT_STRIP_MAX_LANES + "(줄 수)다(V31)");
+            }
+            rowConditions(viz.get("where"), main.columns(), where + " / where", "V31");
+            JsonNode spans = viz.get("spans");
+            if (spans == null || spans.isNull()) {
+                return;
+            }
+            String sWhere = where + " / spans";
+            Query q = query(queries, Content.requireText(spans, "input", sWhere), sWhere + " / input");
+            if (!"search".equals(q.kind())) {
+                throw new IllegalStateException(sWhere + ": 구간 막대 질의 '" + q.id() + "'는 검색 원천이어야 한다 — 행마다 막대 하나(V31)");
+            }
+            for (String path : List.of("start", "end", "label", "open_when/column")) {
+                JsonNode c = spans.at("/" + path);
+                if (c.isTextual()) {
+                    column(c.asText(), q.columns(), sWhere + " / " + path);
+                }
+            }
         }
 
         /**

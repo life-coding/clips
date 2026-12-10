@@ -1,10 +1,10 @@
 {
-  "$comment": "NW2(임시 모양): 존 → 존 흐름(조치별)마다 이 기간의 처음·마지막 본 시각, 처음 본 시각이 늦은 순. 존 쌍은 수십 개라 원본 group_by도 가볍다(명세 §4.2). 30일 되돌아보기는 NW1과 같은 후속.",
+  "$comment": "NW2: 이 기간에 처음 생긴 존 → 존 흐름(조치별). 30일 되돌아보기 + within_range(README §4.29). 원본 traffic 30일을 훑으므로 (traffic 롤업 F, v1 G8 전) Dashboard가 아니라 존 옆 패널에 둔다(SC-N1·SC2-N3) — 인자 zone이 src_zone·dst_zone에 or로 붙어 '이 존이 낀 새 흐름'이 된다. A17b 임시 모양을 바꿨다(A19).",
   "version": "v0",
   "id": "fw.new_zone_flows",
   "spec_ref": "NW2",
-  "title": "늦게 처음 보인 존 흐름",
-  "question": "평소에 없던 존 → 존 흐름이 이 기간에 생겼나?",
+  "title": "처음 생긴 존 흐름",
+  "question": "지난 30일에 없던 존 → 존 흐름이 이 기간에 생겼나?",
   "group": "device_type",
   "scope": {
     "category": "traffic"
@@ -40,6 +40,9 @@
         }
       ],
       "limit": 20
+    },
+    "time": {
+      "lookback": "30d"
     }
   },
   "basis": "raw",
@@ -74,11 +77,15 @@
       },
       {
         "column": "count",
-        "label": "건수",
+        "label": "30일 건수",
         "unit": "count",
         "bar": true
       }
-    ]
+    ],
+    "row_filter": {
+      "column": "first_seen",
+      "within_range": true
+    }
   },
   "drilldown": {
     "default": "filter",

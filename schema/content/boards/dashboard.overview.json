@@ -258,26 +258,10 @@
             "h": 4
           },
           {
-            "widget": "fw.port_scan_sources",
+            "widget": "fw.scan_sources",
             "x": 0,
             "y": 15,
-            "w": 4,
-            "h": 5,
-            "refresh_s": 300
-          },
-          {
-            "widget": "fw.host_sweep_sources",
-            "x": 4,
-            "y": 15,
-            "w": 4,
-            "h": 5,
-            "refresh_s": 300
-          },
-          {
-            "widget": "fw.new_zone_flows",
-            "x": 8,
-            "y": 15,
-            "w": 4,
+            "w": 12,
             "h": 5,
             "refresh_s": 300
           },

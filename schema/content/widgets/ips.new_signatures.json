@@ -1,10 +1,10 @@
 {
-  "$comment": "NW1(임시 모양, 명세 §4.2 ◎): 공격명마다 이 화면 기간 안의 처음·마지막 본 시각(IR min·max) — 처음 본 시각이 늦은 순. '지난 30일에 없던 것'을 가르려면 되돌아보기 기간과 '기간 시작 이후' 행 조건이 필요하다(S11 결정 11, S 후속). 그때까지는 Dashboard 기간(24시간·7일)에서 '늦게 나타난 공격명'으로 읽는다 — ⓘ에 적는다.",
+  "$comment": "NW1: 이 기간에 처음 나온 공격명. 질의는 화면 기간 끝에서 30일을 되돌아보고(time.lookback, README §4.29) 공격명마다 처음·마지막 본 시각을 읽는다. 화면은 처음 본 시각이 화면 기간 안인 행만 남긴다(row_filter within_range). 처음 본 시각 늦은 순이라 limit에 잘려도 '처음'인 행은 앞에 있다. 공격명은 값 종류가 적어 롤업(1d)으로 답한다(SC2-D4 (c)). A17b 임시 모양을 바꿨다(A19).",
   "version": "v0",
   "id": "ips.new_signatures",
   "spec_ref": "NW1",
-  "title": "늦게 처음 보인 공격명",
-  "question": "이 기간에 새로 나타나기 시작한 공격명은? (기간 안에서 처음 본 시각이 늦은 순)",
+  "title": "처음 나온 공격명",
+  "question": "지난 30일에 없던 공격명이 이 기간에 나왔나?",
   "group": "any",
   "scope": {
     "category": "threat"
@@ -37,7 +37,10 @@
           "order": "desc"
         }
       ],
-      "limit": 10
+      "limit": 50
+    },
+    "time": {
+      "lookback": "30d"
     }
   },
   "basis": "rollup",
@@ -64,11 +67,15 @@
       },
       {
         "column": "count",
-        "label": "건수",
+        "label": "30일 건수",
         "unit": "count",
         "bar": true
       }
-    ]
+    ],
+    "row_filter": {
+      "column": "first_seen",
+      "within_range": true
+    }
   },
   "drilldown": {
     "default": "filter",
