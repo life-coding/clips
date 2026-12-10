@@ -1,0 +1,85 @@
+{
+  "$comment": "주간 보고 R-W2: 상위 10 + 지난 기간 대비 순위 변화(↑n·↓n·신규, rank_change — compare previous_period). 질의 2(원천·비교). IP 차원은 롤업에 없어 원본(threat)에서 답한다(v1 §4.5 'IP는 원본').",
+  "version": "v0",
+  "id": "report.top_attackers",
+  "spec_ref": "R-W2",
+  "title": "상위 공격자",
+  "question": "누가 반복해서 공격하나? 지난 기간보다 순위가 올랐나?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    },
+    "compare": "previous_period"
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "rank_change": true
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "src_ip"
+      }
+    ]
+  }
+}
