@@ -5,6 +5,8 @@ package dev.clipsplatform.data.query.content;
 // S8 §4.10(인자 적용 필드 param_fields)·§4.11(원천 from → IR source), S10 §4.12(derive where 상수)·§4.14(routes),
 // S11-IA(H16) §4.16(보기 views·badge·global)·§4.17(group)·§4.18(interaction — WidgetInteractions)·§4.19(개체 사전 —
 // EntityDictionary)·§4.20(알약 필드 filter_fields).
+// S11(H17) §4.21(보조 질의 inputs → WidgetInput, then·bind·time 옮기기, 자리 input_fields, 사용 가능 여부 = 모든 질의)·
+// §4.22(badge when)·§4.23(점수 모델 — ScoreModels)·§4.27(카드 장비 유형 칩 device_types)·§4.28(질의 예산 — QueryBudget).
 //
 // 왜 data 계층인가(ADR-0001): 콘텐츠 해석은 검색 프리셋·사전(catalog)과 같은 "스키마 콘텐츠를 질의 계약(IR)으로 바꾸는"
 // 데이터 플랫폼 일이다. 결과는 IR 틀이고 실행은 기존 실행 API가 한다(SC-D6). HTTP 모양(파라미터·ETag)만 app 계층
@@ -101,6 +103,17 @@ public final class ContentBoards {
     /** board.schema.json {@code ViewBadge.refresh_s} 기본값(SC2-N5 — 머리 숫자는 30초마다). */
     private static final long BADGE_REFRESH_DEFAULT = 30;
 
+    /** board.schema.json {@code ViewBadge.when}(S11, README §4.22). 없으면 {@code nonzero}. */
+    private static final String BADGE_NONZERO = "nonzero";
+    private static final String BADGE_OUTSIDE_BASELINE = "outside_baseline";
+
+    /** content.yaml {@code WidgetDeviceTypes.source}(README §4.27)·{@code items.maxItems}. */
+    private static final String CHIPS_DECLARED = "declared";
+    private static final String CHIPS_QUERY = "query";
+    private static final String CHIPS_CATEGORY = "category";
+    private static final String CHIPS_NONE = "none";
+    private static final int MAX_CHIPS = 16;
+
     /** IR 버전. 콘텐츠 팩 버전과 따로 움직인다(spec/content/README.md §8). */
     private static final String IR_VERSION = "v0";
 
@@ -125,8 +138,9 @@ public final class ContentBoards {
      * @param capabilities 화면이 위젯 질의를 보낼 기본 엔진의 capability. IR 지표 지원을 판단한다
      * @param storedCategories 기본 엔진이 원본을 저장하는 카테고리. 모르면 빈 값 — {@code store.category.*}를 막지 않는다
      * @param registered 테넌트의 등록 장비 유형
-     * @throws IllegalStateException 콘텐츠가 사전·상수와 어긋난다(없는 장비 유형·모듈·상수·위젯·개체 종류), 펼친 응답이
-     *     content.yaml 상한(보기 16, 위젯 128, 알약 필드 64, 배치 32)을 넘는다
+     * @throws IllegalStateException 콘텐츠가 사전·상수와 어긋난다(없는 장비 유형·모듈·상수·위젯·개체 종류·점수 모델·항목), 펼친
+     *     응답이 content.yaml 상한(보기 16, 위젯 128, 알약 필드 64, 배치 32, 칩 16)을 넘는다, 위젯이 질의 예산(README §4.28)을
+     *     넘거나 보조 질의 잇기가 어긋난다, {@code badge.when: outside_baseline} 위젯에 기준선이 없다
      */
     public ContentBoards(ContentPack pack, DisplayDictionaries dictionaries, FieldRegistry fields,
             Capabilities capabilities, Optional<Set<String>> storedCategories, RegisteredDeviceTypes registered) {
@@ -208,7 +222,7 @@ public final class ContentBoards {
         out.put("filter_fields", board.filterFields());
         JsonObject.Builder widgets = JsonObject.builder();
         for (Widget widget : board.widgets()) {
-            widgets.put(widget.id(), widget(widget));
+            widgets.put(widget.id(), widget(widget, codes));
         }
         out.put("widgets", widgets.build());
         return Optional.of(out.build());
@@ -281,26 +295,48 @@ public final class ContentBoards {
                 .build();
     }
 
-    private JsonObject widget(Widget widget) {
+    private JsonObject widget(Widget widget, Optional<Set<Long>> codes) {
         return JsonObject.builder().put("id", widget.id()).put("spec_ref", nullable(widget.specRef()))
                 .put("title", widget.title()).put("question", widget.question()).put("basis", nullable(widget.basis()))
-                .put("availability", availability(widget)).put("source", widget.source()).put("viz", widget.viz())
-                .put("drilldown", widget.drilldown()).put("group", widget.group())
+                .put("availability", availability(widget)).put("source", widget.source())
+                .put("viz", widget.viz().forTenant(codes)).put("drilldown", widget.drilldown())
+                .put("group", widget.group()).put("device_types", chips(widget.chips(), codes))
                 .put("interaction", widget.interaction()).build();
     }
 
-    /** spec/content/README.md §4.5. 순서: IR 지표 → requires → 필드. 같은 이유는 한 번만 적는다. */
+    /**
+     * content.yaml {@code WidgetDeviceTypes}(README §4.27). {@code registered} = 테넌트에 그 유형의 등록 장비가 있다. 대장을
+     * 모르면 참 — 화면 {@code enabled}와 같은 방침(모른다 ≠ 없다)이라 칩이 사라지지 않는다.
+     */
+    private static JsonObject chips(DeviceTypeChips chips, Optional<Set<Long>> codes) {
+        List<Json> items = new ArrayList<>();
+        for (DeviceTypeRef type : chips.items()) {
+            items.add(JsonObject.builder().put("code", type.code()).put("name", type.name())
+                    .put("display_name", type.displayName())
+                    .put("registered", codes.map(set -> set.contains(type.code())).orElse(true)).build());
+        }
+        return JsonObject.builder().put("source", chips.source()).put("items", JsonArray.of(items)).build();
+    }
+
+    /**
+     * spec/content/README.md §4.5. 순서: IR 지표 → requires → 필드. 같은 이유는 한 번만 적는다. S11(§4.21): 원천과 보조 질의
+     * <b>모두</b>를 본다 — 하나라도 실행할 수 없으면 위젯 전체가 {@code unavailable}이다(점수 항목이 조용히 빠지지 않게).
+     * 보조 질의의 이유는 앞에 질의 ID를 단다. 원천의 문구는 S11 전과 같다.
+     */
     private JsonObject availability(Widget widget) {
         Set<String> capabilityReasons = new LinkedHashSet<>();
-        widget.from().ifPresent(from -> {
-            // §4.5·§4.11: 원천(S8)을 엔진이 못 하면(query-engine.md §5.10 sources) 막는다 — 틀린 원천으로 조용히 읽지 않게.
-            if (!capabilities.sources().contains(from)) {
-                capabilityReasons.add("IR 원천 " + from + "을(를) 지금 엔진이 실행하지 못한다");
-            }
-        });
-        for (String op : widget.metricOps()) {
-            if (!capabilities.metricOps().contains(op)) {
-                capabilityReasons.add("IR 지표 " + op + "를 지금 엔진이 실행하지 못한다");
+        for (Query query : widget.queries()) {
+            String prefix = query.main() ? "" : "보조 질의 " + query.id() + ": ";
+            query.from().ifPresent(from -> {
+                // §4.5·§4.11: 원천(S8)을 엔진이 못 하면(query-engine.md §5.10 sources) 막는다 — 틀린 원천으로 조용히 읽지 않게.
+                if (!capabilities.sources().contains(from)) {
+                    capabilityReasons.add(prefix + "IR 원천 " + from + "을(를) 지금 엔진이 실행하지 못한다");
+                }
+            });
+            for (String op : query.metricOps()) {
+                if (!capabilities.metricOps().contains(op)) {
+                    capabilityReasons.add(prefix + "IR 지표 " + op + "를 지금 엔진이 실행하지 못한다");
+                }
             }
         }
         for (String requirement : widget.requires()) {
@@ -310,15 +346,22 @@ public final class ContentBoards {
         for (String detail : capabilityReasons) {
             reasons.add(reason(CAPABILITY_MISSING, detail));
         }
-        for (String field : widget.fields()) {
-            // 원천 attacks의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다). 그 목록은
-            // server가 코드로 들고 있어(AttackSource) 실행 중 바뀌지 않는다 — 레지스트리만 요청마다 본다.
-            if (widget.from().isEmpty() && fields.find(field).isEmpty()) {
-                reasons.add(reason(FIELD_MISSING, "필드 " + field + "가 지금 스키마 레지스트리에 없다"));
-            } else if (widget.from().filter(Source.ATTACKS.wireName()::equals).isPresent()
-                    && AttackSource.REGISTRY.find(field).isEmpty()) {
-                reasons.add(reason(FIELD_MISSING, "필드 " + field + "가 원천 attacks에 없다"));
+        Set<String> fieldReasons = new LinkedHashSet<>();
+        for (Query query : widget.queries()) {
+            String prefix = query.main() ? "" : "보조 질의 " + query.id() + ": ";
+            for (String field : query.fields()) {
+                // 원천 attacks의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다). 그 목록은
+                // server가 코드로 들고 있어(AttackSource) 실행 중 바뀌지 않는다 — 레지스트리만 요청마다 본다.
+                if (query.from().isEmpty() && fields.find(field).isEmpty()) {
+                    fieldReasons.add(prefix + "필드 " + field + "가 지금 스키마 레지스트리에 없다");
+                } else if (query.from().filter(Source.ATTACKS.wireName()::equals).isPresent()
+                        && AttackSource.REGISTRY.find(field).isEmpty()) {
+                    fieldReasons.add(prefix + "필드 " + field + "가 원천 attacks에 없다");
+                }
             }
+        }
+        for (String detail : fieldReasons) {
+            reasons.add(reason(FIELD_MISSING, detail));
         }
         List<Json> shown = reasons.size() > MAX_REASONS ? reasons.subList(0, MAX_REASONS) : reasons;
         return JsonObject.builder().put("state", reasons.isEmpty() ? "available" : "unavailable")
@@ -389,17 +432,59 @@ public final class ContentBoards {
     /**
      * 펼친 위젯(한 화면 맥락). 같은 위젯도 화면마다 조건(§4.2 1·2)이 달라 화면마다 따로 만든다.
      *
-     * @param metricOps 질의가 쓰는 IR 지표 연산(선 이름)
-     * @param fields 질의가 쓰는 필드 이름(조건·집계·정렬·투영)
+     * @param viz 점수 모델을 푼 그리는 법. 숨는 점수 항목은 요청마다 뺀다(§4.23)
+     * @param main 원천 질의(§4.21 {@code main})
+     * @param inputs 보조 질의(콘텐츠 순서). 없으면 비었다
      * @param group 갈래(§4.17). 콘텐츠에 없으면 {@code scope.device_type}으로 유도한 값
      * @param interaction content.yaml {@code WidgetInteraction}
      * @param pillFields 이 위젯 동작이 알약으로 만들 수 있는 필드(§4.20)
      * @param vizKind 그리는 법({@code badge}는 {@code stat}만, V16)
+     * @param baseline {@code viz.baseline}이 있다({@code badge.when: outside_baseline}은 이것만, V22)
+     * @param chips 카드 장비 유형 칩(§4.27)
      */
     private record Widget(String id, Optional<String> specRef, String title, String question, Optional<String> basis,
-            JsonObject source, JsonObject viz, Json drilldown, List<String> requires, Set<String> metricOps,
-            Set<String> fields, Optional<String> from, Optional<Scope> scope, String group, JsonObject interaction,
-            Set<String> pillFields, String vizKind) {
+            JsonObject source, ScoreModels.Resolved viz, Json drilldown, List<String> requires, Query main,
+            List<Query> inputs, String group, JsonObject interaction, Set<String> pillFields, String vizKind,
+            boolean baseline, DeviceTypeChips chips) {
+
+        /** 원천과 보조 질의(원천 먼저). */
+        List<Query> queries() {
+            List<Query> out = new ArrayList<>(1 + inputs.size());
+            out.add(main);
+            out.addAll(inputs);
+            return out;
+        }
+    }
+
+    /**
+     * 펼친 질의 하나(README §4.21 — 원천 {@code main} 또는 보조 질의). 장비 상태 원천은 조건·필드가 없는 {@code main} 하나다.
+     *
+     * @param metricOps 질의가 쓰는 IR 지표 연산
+     * @param fields 질의가 쓰는 필드(조건·집계·정렬·투영, {@code then}·{@code bind}가 붙일 조건의 필드)
+     * @param from IR 원천(S8). 없으면 records
+     * @param scope 필드 범위(V3). 장비 상태·원천 {@code attacks}는 비었다
+     * @param queryTypes §4.27 2번: 펼친 정적 조건의 {@code device_type} {@code eq}·{@code in} 코드(범위의 장비 유형 포함)
+     * @param categoryTypes §4.27 3번: 범위 모듈(없으면 카테고리)을 매핑한 장비 유형 코드(레지스트리 사전)
+     */
+    private record Query(String id, Set<String> metricOps, Set<String> fields, Optional<String> from,
+            Optional<Scope> scope, Set<Long> queryTypes, Set<Long> categoryTypes) {
+
+        static Query deviceStatus() {
+            return new Query(QueryBudget.MAIN, Set.of(), Set.of(), Optional.empty(), Optional.empty(), Set.of(),
+                    Set.of());
+        }
+
+        boolean main() {
+            return id.equals(QueryBudget.MAIN);
+        }
+    }
+
+    /** IR 틀과 질의 요약. 만들 때만 쓴다. */
+    private record BuiltQuery(JsonObject request, Query query) {
+    }
+
+    /** 카드 장비 유형 칩(README §4.27). {@code registered}는 요청마다 붙인다. */
+    private record DeviceTypeChips(String source, List<DeviceTypeRef> items) {
     }
 
     /** content.yaml {@code FilterField}. */
@@ -428,14 +513,21 @@ public final class ContentBoards {
         private final Map<String, DeviceTypeRef> deviceTypes = new HashMap<>();
         private final Map<String, Long> modules = new HashMap<>();
         private final Map<String, String> moduleCategories = new HashMap<>();
+        /** 사전 순서(sort_order)의 장비 유형. 칩 순서다(§4.27). */
+        private final List<DeviceTypeRef> typeOrder = new ArrayList<>();
+        /** §4.27 3번: 모듈 키 → 장비 유형 코드, 카테고리 → 그 카테고리 모듈들의 장비 유형 코드 합집합. */
+        private final Map<String, Set<Long>> moduleTypes = new HashMap<>();
+        private final Map<String, Set<Long>> categoryTypes = new HashMap<>();
         private final EntityDictionary entities;
         private final WidgetInteractions interactions;
+        private final ScoreModels scores;
 
         Expander(ContentPack pack, DisplayDictionaries dictionaries, FieldRegistry registry, EntityDictionary entities) {
             this.pack = pack;
             this.registry = registry;
             this.entities = entities;
             this.interactions = new WidgetInteractions(pack.constants(), entities);
+            this.scores = new ScoreModels(pack.scores());
             DisplayDictionary types = dictionaries.find(DEVICE_TYPE)
                     .orElseThrow(() -> new IllegalStateException("표시용 사전에 device_type이 없다"));
             for (Json item : types.entries().items()) {
@@ -443,16 +535,38 @@ public final class ContentBoards {
                 long code = number(entry, "code", "device_type 사전");
                 String label = text(entry, "label", "device_type 사전");
                 String display = optionalText(entry, "display_name").orElse(label);
-                deviceTypes.put(label, new DeviceTypeRef(code, label, display));
+                DeviceTypeRef ref = new DeviceTypeRef(code, label, display);
+                deviceTypes.put(label, ref);
+                typeOrder.add(ref);
             }
             dictionaries.find(MODULE_ID).ifPresent(dictionary -> {
                 for (Json item : dictionary.entries().items()) {
                     JsonObject entry = (JsonObject) item;
                     String key = text(entry, "label", "module_id 사전");
                     modules.put(key, number(entry, "code", "module_id 사전"));
-                    optionalText(entry, "category").ifPresent(category -> moduleCategories.put(key, category));
+                    Optional<String> category = optionalText(entry, "category");
+                    category.ifPresent(name -> moduleCategories.put(key, name));
+                    Set<Long> codes = new LinkedHashSet<>();
+                    entry.find("device_types").filter(JsonArray.class::isInstance).ifPresent(list -> {
+                        for (Json code : ((JsonArray) list).items()) {
+                            if (code instanceof JsonNumber number && number.integral()) {
+                                codes.add(number.longValue());
+                            }
+                        }
+                    });
+                    moduleTypes.put(key, codes);
+                    category.ifPresent(name -> categoryTypes.computeIfAbsent(name, ignored -> new LinkedHashSet<>())
+                            .addAll(codes));
                 }
             });
+        }
+
+        private DeviceTypeRef deviceType(String name, String where) {
+            DeviceTypeRef type = deviceTypes.get(name);
+            if (type == null) {
+                throw new IllegalStateException(where + ": device_type 사전에 없는 장비 유형 " + name);
+            }
+            return type;
         }
 
         Board board(JsonObject source) {
@@ -500,21 +614,30 @@ public final class ContentBoards {
                 throw new IllegalStateException(where + ": 모르는 presentation " + presentation);
             }
             List<ViewSource> sources = viewSources(source, presentation, where);
+            // §4.28: 기준선 점 상한은 놓인 화면의 최대 기간으로 센다.
+            Optional<String> maxRange = source.find("time").filter(JsonObject.class::isInstance)
+                    .flatMap(time -> optionalText((JsonObject) time, "max_range"));
 
             // 위젯을 먼저 모두 펼친다 — 화면 filter_fields(모든 보기 위젯의 합집합)가 자리마다 filter_fields의 재료다.
             Map<String, Widget> widgets = new LinkedHashMap<>();
             for (ViewSource view : sources) {
                 for (Json json : array(view.layout(), "items", where + ".layout")) {
                     String widgetId = text(object(json, where + ".layout.items"), "widget", where + ".layout.items");
-                    widgets.computeIfAbsent(widgetId, ignored -> widget(rawWidget(widgetId, where), boardConditions));
+                    widgets.computeIfAbsent(widgetId,
+                            ignored -> widget(rawWidget(widgetId, where), boardConditions, maxRange));
                 }
                 view.view().flatMap(v -> v.find("badge")).filter(JsonObject.class::isInstance).ifPresent(badge -> {
                     String widgetId = text((JsonObject) badge, "widget", where + ".views.badge");
                     Widget expanded = widgets.computeIfAbsent(widgetId,
-                            ignored -> widget(rawWidget(widgetId, where), boardConditions));
+                            ignored -> widget(rawWidget(widgetId, where), boardConditions, maxRange));
                     if (!expanded.vizKind().equals("stat")) {
                         // V16: 머리 숫자는 값 하나다. 표·추이를 숫자 하나로 줄이는 규칙이 없다.
                         throw new IllegalStateException(where + ": badge 위젯 " + widgetId + "가 stat이 아니다");
+                    }
+                    if (badgeWhen((JsonObject) badge, where).equals(BADGE_OUTSIDE_BASELINE) && !expanded.baseline()) {
+                        // V22: "!"는 기준선 띠를 벗어났다는 뜻이다. 띠가 없는 타일이면 화면이 판단할 수 없다.
+                        throw new IllegalStateException(where + ": badge when outside_baseline 위젯 " + widgetId
+                                + "에 viz.baseline이 없다");
                     }
                 });
             }
@@ -601,15 +724,26 @@ public final class ContentBoards {
                 return (Json) JsonObject.builder().put("widget", text(b, "widget", viewWhere + ".badge"))
                         .put("tone", text(b, "tone", viewWhere + ".badge"))
                         .put("range", optionalText(b, "range").map(Json::of).orElse(JsonNull.INSTANCE))
-                        .put("refresh_s", optionalNumber(b, "refresh_s").orElse(BADGE_REFRESH_DEFAULT)).build();
+                        .put("refresh_s", optionalNumber(b, "refresh_s").orElse(BADGE_REFRESH_DEFAULT))
+                        .put("when", badgeWhen(b, viewWhere)).build();
             }).orElse(JsonNull.INSTANCE);
             return new View(text(view, "id", viewWhere), text(view, "label", viewWhere), group, List.copyOf(types),
                     number(view, "order", viewWhere), refresh, badge, layout);
         }
 
+        /** board.schema.json {@code ViewBadge.when}(S11). 없으면 {@code nonzero}. 모르는 값은 기동 실패. */
+        private static String badgeWhen(JsonObject badge, String where) {
+            String when = optionalText(badge, "when").orElse(BADGE_NONZERO);
+            if (!when.equals(BADGE_NONZERO) && !when.equals(BADGE_OUTSIDE_BASELINE)) {
+                throw new IllegalStateException(where + ": 모르는 badge when " + when);
+            }
+            return when;
+        }
+
         /**
          * 배치 하나를 펼친다. 자리마다: §4.7 새로고침(자리 → 위젯 → 보기 → 화면 → 0), {@code global}(§4.16), {@code filter_fields}
-         * (§4.20 — 화면 알약 필드 중 이 위젯 범위에서 쓸 수 있는 것), {@code param_fields}(§4.10).
+         * (§4.20 — 화면 알약 필드 중 이 위젯 범위에서 쓸 수 있는 것), {@code param_fields}(§4.10). S11: 보조 질의가 있는 위젯은
+         * {@code input_fields}(§4.21 — 같은 계산을 그 질의의 범위로, {@code ignore_params}는 모든 질의에 같다).
          *
          * @param defaultRefresh 보기 값 → 화면 값
          */
@@ -624,22 +758,38 @@ public final class ContentBoards {
                 Widget expanded = widgets.get(widgetId);
                 long refresh = optionalNumber(item, "refresh_s")
                         .or(() -> optionalNumber(rawWidget(widgetId, where), "refresh_s")).orElse(defaultRefresh);
-                List<Json> applied = new ArrayList<>();
-                for (FilterField field : filterFields) {
-                    if (usable(field.field(), expanded)) {
-                        applied.add(Json.of(field.field()));
-                    }
-                }
                 JsonObject.Builder out = JsonObject.builder().put("widget", widgetId).put("x", number(item, "x", where))
                         .put("y", number(item, "y", where)).put("w", number(item, "w", where))
                         .put("h", number(item, "h", where)).put("refresh_s", refresh)
                         .put("global", item.find("global").filter(JsonBool.class::isInstance)
                                 .map(v -> ((JsonBool) v).value()).orElse(false))
-                        .put("filter_fields", JsonArray.of(applied));
-                paramFields(boardParams, item, expanded, where).ifPresent(map -> out.put("param_fields", map));
+                        .put("filter_fields", appliedFilterFields(filterFields, expanded.main()));
+                if (!expanded.inputs().isEmpty()) {
+                    JsonObject.Builder inputFields = JsonObject.builder();
+                    for (Query input : expanded.inputs()) {
+                        inputFields.put(input.id(), JsonObject.builder()
+                                .put("filter_fields", appliedFilterFields(filterFields, input))
+                                .put("param_fields", paramFields(boardParams, item, input, where)
+                                        .orElseGet(() -> JsonObject.builder().build()))
+                                .build());
+                    }
+                    out.put("input_fields", inputFields.build());
+                }
+                paramFields(boardParams, item, expanded.main(), where).ifPresent(map -> out.put("param_fields", map));
                 items.add(out.build());
             }
             return JsonObject.builder().put("columns", 12).put("items", JsonArray.of(items)).build();
+        }
+
+        /** 화면 알약 필드 중 이 질의 범위(V3)에서 쓸 수 있는 것(화면 순서 = 이름 순). */
+        private JsonArray appliedFilterFields(List<FilterField> filterFields, Query query) {
+            List<Json> applied = new ArrayList<>();
+            for (FilterField field : filterFields) {
+                if (usable(field.field(), query)) {
+                    applied.add(Json.of(field.field()));
+                }
+            }
+            return JsonArray.of(applied);
         }
 
         /**
@@ -667,8 +817,8 @@ public final class ContentBoards {
          * 빈 목록. 화면에 인자가 없거나 장비 상태 원천이면 빠진다. 원천 {@code attacks} 위젯은 spec/ir/sources.json
          * {@code attacks.fields}(AttackSource)가 범위다.
          */
-        private Optional<JsonObject> paramFields(List<JsonObject> params, JsonObject item, Widget widget, String where) {
-            if (params.isEmpty() || (widget.scope().isEmpty() && widget.from().isEmpty())) {
+        private Optional<JsonObject> paramFields(List<JsonObject> params, JsonObject item, Query query, String where) {
+            if (params.isEmpty() || (query.scope().isEmpty() && query.from().isEmpty())) {
                 return Optional.empty();
             }
             Set<String> ignored = new LinkedHashSet<>(texts(item, "ignore_params", where + ".layout.items"));
@@ -678,7 +828,7 @@ public final class ContentBoards {
                 List<Json> applied = new ArrayList<>();
                 if (!ignored.contains(name)) {
                     for (String field : texts(param, "fields", where + ".params." + name)) {
-                        if (usable(field, widget)) {
+                        if (usable(field, query)) {
                             applied.add(Json.of(field));
                         }
                     }
@@ -692,16 +842,16 @@ public final class ContentBoards {
          * V3: 공통 필드 + 범위 카테고리의 카테고리 필드 + 범위 모듈의 장비 칸. 레지스트리에 없는 이름은 쓸 수 없다. 원천
          * {@code attacks} 위젯은 그 원천의 닫힌 이름 공간(§4.11)이고, server가 모르는 원천이면 쓸 수 있는 필드가 없다.
          */
-        private boolean usable(String field, Widget widget) {
-            if (widget.scope().isEmpty() && widget.from().isEmpty()) {
+        private boolean usable(String field, Query query) {
+            if (query.scope().isEmpty() && query.from().isEmpty()) {
                 // 장비 상태 원천: 조건을 받지 않는다(§4.2).
                 return false;
             }
-            if (widget.from().isPresent()) {
-                return widget.from().get().equals(Source.ATTACKS.wireName())
+            if (query.from().isPresent()) {
+                return query.from().get().equals(Source.ATTACKS.wireName())
                         && AttackSource.REGISTRY.find(field).isPresent();
             }
-            Scope scope = widget.scope().orElseThrow();
+            Scope scope = query.scope().orElseThrow();
             Optional<dev.clipsplatform.data.query.fields.FieldDefinition> found = registry.find(field);
             if (found.isEmpty()) {
                 return false;
@@ -738,88 +888,236 @@ public final class ContentBoards {
             return JsonArray.of(out);
         }
 
-        private Widget widget(JsonObject source, List<Json> boardConditions) {
+        private Widget widget(JsonObject source, List<Json> boardConditions, Optional<String> maxRange) {
             String id = text(source, "id", "위젯");
             String where = "위젯 " + id;
+            // §4.28·§4.21: 질의 예산·보조 질의 잇기를 먼저 본다(생성기 V21·V22·V28 전 server가 마지막 방어선).
+            QueryBudget.check(source, maxRange, where);
             JsonObject src = object(source.find("source").orElse(null), where + ".source");
             String kind = text(src, "kind", where + ".source");
-            // §4.2 3·4: 위젯 범위, 위젯 조건. 1~4를 이 순서로 and로 묶는다.
+            Optional<JsonObject> widgetScope = source.find("scope").filter(JsonObject.class::isInstance)
+                    .map(JsonObject.class::cast);
+            Optional<String> basis = optionalText(source, "basis");
+            JsonObject expanded;
+            Query main;
+            List<Query> inputs = new ArrayList<>();
+            if (kind.equals("device_status")) {
+                // §4.2: 장비 상태 원천에는 조건·기간을 적용하지 않는다(그 API에 인자가 없다).
+                JsonObject.Builder query = JsonObject.builder();
+                src.find("state").ifPresent(state -> query.put("state", state));
+                query.put("limit", number(src, "limit", where + ".source"));
+                expanded = JsonObject.builder().put("kind", kind).put("query", query.build()).build();
+                basis = Optional.empty();
+                main = Query.deviceStatus();
+            } else {
+                BuiltQuery built = query(QueryBudget.MAIN, kind, src, widgetScope, boardConditions, where + ".source");
+                main = built.query();
+                JsonObject.Builder out = JsonObject.builder().put("kind", kind).put("request", built.request());
+                if (kind.equals("stats")) {
+                    out.put("auto_interval", src.find("auto_interval").orElse(JsonBool.of(false)))
+                            .put("compare", src.find("compare").orElse(Json.of("none")));
+                    // §4.21: then·bind·time은 그대로 옮긴다. 없으면 S11 전 응답과 같게 칸을 두지 않는다.
+                    src.find("then").ifPresent(value -> out.put("then", value));
+                    src.find("bind").ifPresent(value -> out.put("bind", value));
+                    src.find("time").ifPresent(value -> out.put("time", value));
+                    if (src.find("inputs").isPresent()) {
+                        List<Json> expandedInputs = new ArrayList<>();
+                        for (Json json : array(src, "inputs", where + ".source")) {
+                            JsonObject input = object(json, where + ".source.inputs");
+                            String inputId = text(input, "id", where + ".source.inputs");
+                            BuiltQuery inputQuery = input(input, inputId, widgetScope, boardConditions,
+                                    where + ".source.inputs." + inputId);
+                            inputs.add(inputQuery.query());
+                            expandedInputs.add(inputQuery.request());
+                        }
+                        out.put("inputs", JsonArray.of(expandedInputs));
+                    }
+                } else {
+                    src.find("bind").ifPresent(value -> out.put("bind", value));
+                }
+                expanded = out.build();
+            }
+            JsonObject vizSource = object(source.find("viz").orElse(null), where + ".viz");
+            ScoreModels.Resolved viz = scores.resolve(viz(vizSource, where),
+                    name -> deviceType(name, where + ".viz.score.factors").code(), where);
+            // §4.17: 갈래가 없으면 scope.device_type으로 읽는다(옛 위젯 그대로 유효).
+            String group = optionalText(source, "group").orElseGet(() -> widgetScope
+                    .flatMap(o -> optionalText(o, DEVICE_TYPE)).isPresent() ? GROUP_DEVICE_TYPE : GROUP_ANY);
+            Optional<String> from = main.from();
+            Function<String, Optional<FieldDefinition>> lookup = from.isPresent()
+                    ? name -> from.get().equals(Source.ATTACKS.wireName()) ? AttackSource.REGISTRY.find(name)
+                            : Optional.empty()
+                    : registry::find;
+            WidgetInteractions.Interaction interaction = interactions.of(source, lookup);
+            List<Query> queries = new ArrayList<>(inputs);
+            queries.add(0, main);
+            return new Widget(id, optionalText(source, "spec_ref"), text(source, "title", where),
+                    text(source, "question", where), basis, expanded, viz, drilldown(source, where),
+                    source.find("requires").isPresent() ? texts(source, "requires", where) : List.of(),
+                    main, List.copyOf(inputs), group, interaction.json(), interaction.pillFields(),
+                    optionalText(vizSource, "kind").orElse(""), vizSource.find("baseline").isPresent(),
+                    chips(source, queries, where));
+        }
+
+        /**
+         * 보조 질의 하나(§4.21)를 content.yaml {@code WidgetInput}으로. 범위는 그 질의의 {@code scope}, 없으면 위젯 {@code scope}.
+         * {@code then}·{@code bind}·{@code time}은 그대로 옮기고, 없으면 빈 배열·{@code null}(content.yaml 필수 칸).
+         */
+        private BuiltQuery input(JsonObject input, String inputId, Optional<JsonObject> widgetScope,
+                List<Json> boardConditions, String where) {
+            String kind = text(input, "kind", where);
+            if (!kind.equals("stats") && !kind.equals("search")) {
+                throw new IllegalStateException(where + ": 보조 질의는 stats·search다: " + kind);
+            }
+            Optional<JsonObject> scope = input.find("scope").filter(JsonObject.class::isInstance)
+                    .map(JsonObject.class::cast).or(() -> widgetScope);
+            BuiltQuery built = query(inputId, kind, input, scope, boardConditions, where);
+            JsonObject expanded = JsonObject.builder().put("id", inputId).put("kind", kind)
+                    .put("request", built.request())
+                    .put("auto_interval", input.find("auto_interval").orElse(JsonBool.of(false)))
+                    .put("then", input.find("then").orElse(JsonArray.of(List.of())))
+                    .put("bind", input.find("bind").orElse(JsonArray.of(List.of())))
+                    .put("time", input.find("time").orElse(JsonNull.INSTANCE)).build();
+            return new BuiltQuery(expanded, built.query());
+        }
+
+        /**
+         * 질의 하나(원천 또는 보조)의 IR 틀: §4.1 펼치기 + §4.2 1~4(화면 장비 유형·조건, 이 질의의 범위·조건)를 {@code and}로.
+         *
+         * @param scopeObject 이 질의의 {@code scope}(보조 질의는 이미 위젯 범위로 채웠다)
+         */
+        private BuiltQuery query(String queryId, String kind, JsonObject src, Optional<JsonObject> scopeObject,
+                List<Json> boardConditions, String where) {
             List<Json> conditions = new ArrayList<>(boardConditions);
-            source.find("scope").filter(JsonObject.class::isInstance)
-                    .ifPresent(scope -> conditions.addAll(scope((JsonObject) scope, where)));
-            conditions.addAll(conditions(src, "filter", where + ".source"));
+            scopeObject.ifPresent(scope -> conditions.addAll(scope(scope, where)));
+            conditions.addAll(conditions(src, "filter", where));
             Optional<Json> filter = combine(conditions, where);
             Set<String> metricOps = new TreeSet<>();
             Set<String> usedFields = new LinkedHashSet<>();
             filter.ifPresent(node -> collectFilterFields(node, usedFields));
-            JsonObject expanded;
-            Optional<String> basis = optionalText(source, "basis");
-            // S8 §4.11: 위젯 source.from → IR 루트 source. 없으면 records(생략).
+            // S8 §4.11: source.from → IR 루트 source. 없으면 records(생략).
             Optional<String> from = optionalText(src, "from");
             Optional<Scope> scope = Optional.empty();
-            if (!kind.equals("device_status") && from.isEmpty()) {
-                Optional<JsonObject> scopeObject = source.find("scope").filter(JsonObject.class::isInstance)
-                        .map(JsonObject.class::cast);
+            if (from.isEmpty()) {
                 Optional<String> module = scopeObject.flatMap(o -> optionalText(o, "module"));
                 Optional<String> category = scopeObject.flatMap(o -> optionalText(o, CATEGORY))
                         .or(() -> module.map(moduleCategories::get));
                 scope = Optional.of(new Scope(category, module));
             }
+            JsonObject.Builder request = JsonObject.builder().put("version", IR_VERSION);
+            from.ifPresent(name -> request.put("source", name));
+            filter.ifPresent(node -> request.put("filter", node));
             switch (kind) {
                 case "stats" -> {
-                    JsonObject aggregation = object(src.find("aggregation").orElse(null), where + ".source.aggregation");
+                    JsonObject aggregation = object(src.find("aggregation").orElse(null), where + ".aggregation");
                     collectAggregation(aggregation, usedFields, metricOps);
-                    JsonObject.Builder request = JsonObject.builder().put("version", IR_VERSION);
-                    from.ifPresent(name -> request.put("source", name));
-                    filter.ifPresent(node -> request.put("filter", node));
                     request.put("aggregation", aggregation);
-                    expanded = JsonObject.builder().put("kind", kind).put("request", request.build())
-                            .put("auto_interval", src.find("auto_interval").orElse(JsonBool.of(false)))
-                            .put("compare", src.find("compare").orElse(Json.of("none"))).build();
                 }
                 case "search" -> {
-                    JsonObject.Builder request = JsonObject.builder().put("version", IR_VERSION);
-                    from.ifPresent(name -> request.put("source", name));
-                    filter.ifPresent(node -> request.put("filter", node));
                     src.find("sort").ifPresent(sort -> {
                         request.put("sort", sort);
                         for (Json key : ((JsonArray) sort).items()) {
                             optionalText((JsonObject) key, "field").ifPresent(usedFields::add);
                         }
                     });
-                    request.put("limit", number(src, "limit", where + ".source"));
+                    request.put("limit", number(src, "limit", where));
                     src.find("fields").ifPresent(list -> {
                         request.put("fields", list);
                         usedFields.addAll(texts(src, "fields", where));
                     });
-                    expanded = JsonObject.builder().put("kind", kind).put("request", request.build()).build();
-                }
-                case "device_status" -> {
-                    // §4.2: 장비 상태 원천에는 조건·기간을 적용하지 않는다(그 API에 인자가 없다).
-                    usedFields.clear();
-                    JsonObject.Builder query = JsonObject.builder();
-                    src.find("state").ifPresent(state -> query.put("state", state));
-                    query.put("limit", number(src, "limit", where + ".source"));
-                    expanded = JsonObject.builder().put("kind", kind).put("query", query.build()).build();
-                    basis = Optional.empty();
                 }
                 default -> throw new IllegalStateException(where + ": 모르는 원천 " + kind);
             }
-            JsonObject viz = object(source.find("viz").orElse(null), where + ".viz");
-            // §4.17: 갈래가 없으면 scope.device_type으로 읽는다(옛 위젯 그대로 유효).
-            String group = optionalText(source, "group").orElseGet(() -> source.find("scope")
-                    .filter(JsonObject.class::isInstance).flatMap(o -> optionalText((JsonObject) o, DEVICE_TYPE))
-                    .isPresent() ? GROUP_DEVICE_TYPE : GROUP_ANY);
-            Function<String, Optional<FieldDefinition>> lookup = from.isPresent()
-                    ? name -> from.get().equals(Source.ATTACKS.wireName()) ? AttackSource.REGISTRY.find(name)
-                            : Optional.empty()
-                    : registry::find;
-            WidgetInteractions.Interaction interaction = interactions.of(source, lookup);
-            return new Widget(id, optionalText(source, "spec_ref"), text(source, "title", where),
-                    text(source, "question", where), basis, expanded, viz(viz, where), drilldown(source, where),
-                    source.find("requires").isPresent() ? texts(source, "requires", where) : List.of(),
-                    Set.copyOf(metricOps), Set.copyOf(usedFields), from, scope, group, interaction.json(),
-                    interaction.pillFields(), optionalText(viz, "kind").orElse(""));
+            // §4.21: then·bind가 화면에서 붙일 조건의 필드도 이 질의가 쓰는 필드다 — 레지스트리에 없으면 사용 불가로 알린다.
+            for (String list : List.of("then", "bind")) {
+                if (src.find(list).isPresent()) {
+                    for (Json json : array(src, list, where)) {
+                        optionalText(object(json, where + "." + list), "field").ifPresent(usedFields::add);
+                    }
+                }
+            }
+            Set<Long> categoryCodes = scopeObject.flatMap(o -> optionalText(o, "module")).map(moduleTypes::get)
+                    .or(() -> scopeObject.flatMap(o -> optionalText(o, CATEGORY)).map(categoryTypes::get))
+                    .orElse(Set.of());
+            return new BuiltQuery(request.build(), new Query(queryId, Set.copyOf(metricOps), Set.copyOf(usedFields),
+                    from, scope, deviceTypeCodes(filter), Set.copyOf(categoryCodes)));
+        }
+
+        /**
+         * §4.27 2번: 펼친 정적 조건에서 {@code device_type}의 {@code eq}·{@code in} 코드. 맨 위 노드와 맨 위 {@code and}의 자식만
+         * 본다 — {@code or}·{@code not} 아래의 값은 "이 질의가 읽는 유형"이 아니다.
+         */
+        private static Set<Long> deviceTypeCodes(Optional<Json> filter) {
+            Set<Long> out = new LinkedHashSet<>();
+            if (filter.isEmpty() || !(filter.get() instanceof JsonObject root)) {
+                return out;
+            }
+            List<Json> nodes = optionalText(root, "op").filter("and"::equals).isPresent()
+                    ? root.find("nodes").filter(JsonArray.class::isInstance).map(n -> ((JsonArray) n).items())
+                            .orElse(List.of())
+                    : List.of(root);
+            for (Json json : nodes) {
+                if (!(json instanceof JsonObject node)
+                        || !optionalText(node, "field").filter(DEVICE_TYPE::equals).isPresent()) {
+                    continue;
+                }
+                String op = optionalText(node, "op").orElse("");
+                List<Json> literals = op.equals("eq") ? node.find("value").map(List::of).orElse(List.of())
+                        : op.equals("in") ? node.find("values").filter(JsonArray.class::isInstance)
+                                .map(v -> ((JsonArray) v).items()).orElse(List.of())
+                        : List.of();
+                for (Json literal : literals) {
+                    if (literal instanceof JsonObject value && value.find("value").orElse(null) instanceof JsonNumber n
+                            && n.integral()) {
+                        out.add(n.longValue());
+                    }
+                }
+            }
+            return out;
+        }
+
+        /**
+         * §4.27 카드 칩: {@code declared}(위젯 {@code device_types}) → {@code query}(모든 질의의 정적 조건) → {@code category}
+         * (모든 질의의 범위 모듈·카테고리 → 레지스트리 장비 유형) → {@code none}. 사전에 없는 코드(사용자 정의 유형)는 빠지고,
+         * 그래서 비면 다음 단계로 간다. 순서는 선언 순서, 그 밖은 사전 순서.
+         */
+        private DeviceTypeChips chips(JsonObject widget, List<Query> queries, String where) {
+            List<String> declared = texts(widget, "device_types", where);
+            if (!declared.isEmpty()) {
+                List<DeviceTypeRef> refs = new ArrayList<>();
+                for (String name : declared) {
+                    refs.add(deviceType(name, where + ".device_types"));
+                }
+                requireAtMost(refs.size(), MAX_CHIPS, where + "의 device_types");
+                return new DeviceTypeChips(CHIPS_DECLARED, List.copyOf(refs));
+            }
+            Set<Long> queryCodes = new LinkedHashSet<>();
+            Set<Long> categoryCodes = new LinkedHashSet<>();
+            for (Query query : queries) {
+                queryCodes.addAll(query.queryTypes());
+                categoryCodes.addAll(query.categoryTypes());
+            }
+            List<DeviceTypeRef> fromQuery = known(queryCodes);
+            if (!fromQuery.isEmpty()) {
+                return new DeviceTypeChips(CHIPS_QUERY, fromQuery);
+            }
+            List<DeviceTypeRef> fromCategory = known(categoryCodes);
+            if (!fromCategory.isEmpty()) {
+                return new DeviceTypeChips(CHIPS_CATEGORY, fromCategory);
+            }
+            return new DeviceTypeChips(CHIPS_NONE, List.of());
+        }
+
+        /** 사전 순서로 고른 유형. 사전 크기가 칩 상한을 넘을 수 없으므로(사전 = 내장 유형) 자르지 않는다. */
+        private List<DeviceTypeRef> known(Set<Long> codes) {
+            List<DeviceTypeRef> out = new ArrayList<>();
+            for (DeviceTypeRef type : typeOrder) {
+                if (codes.contains(type.code())) {
+                    out.add(type);
+                }
+            }
+            requireAtMost(out.size(), MAX_CHIPS, "카드 장비 유형 칩");
+            return List.copyOf(out);
         }
 
         /** §4.2 3: category → eq string, device_type → eq int64 코드, module → eq module_id int64 코드. */
