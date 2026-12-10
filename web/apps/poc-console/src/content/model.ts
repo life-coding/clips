@@ -384,14 +384,30 @@ function sameScalar(left: unknown, right: string | number): boolean {
  * README §4.9 `row_filter`: 칸 값이 `equals`와 같거나 `in` 중 하나와 같은 행만 남긴다. 순서는 원천 그대로.
  * 수는 수로(1 = 1.0), 문자열은 글자 그대로(대소문자 구분). 값이 `null`이거나 칸이 없는 행은 남기지 않는다. 질의는 바꾸지 않는다.
  */
-export function applyRowFilter(rows: readonly ResultRow[], filter: VizRowFilter | undefined): readonly ResultRow[] {
+export function applyRowFilter(rows: readonly ResultRow[], filter: VizRowFilter | undefined, screenRange?: ResolvedRange): readonly ResultRow[] {
   if (filter === undefined) return rows;
   const wanted: readonly (string | number)[] = filter.in ?? (filter.equals === undefined ? [] : [filter.equals]);
-  if (wanted.length === 0) return rows;
+  const numberChecks = [filter.gt, filter.gte, filter.lt, filter.lte].some((bound) => bound !== undefined);
+  const within = filter.within_range === true;
+  if (wanted.length === 0 && !numberChecks && !within) return rows;
   return rows.filter((row) => {
     const value = row[filter.column];
     if (value === null || value === undefined) return false;
-    return wanted.some((candidate) => sameScalar(value, candidate));
+    if (wanted.length > 0 && !wanted.some((candidate) => sameScalar(value, candidate))) return false;
+    // S11 수 비교: 칸 값이 수가 아니면 거짓.
+    if (numberChecks) {
+      if (typeof value !== 'number') return false;
+      if (filter.gt !== undefined && !(value > filter.gt)) return false;
+      if (filter.gte !== undefined && !(value >= filter.gte)) return false;
+      if (filter.lt !== undefined && !(value < filter.lt)) return false;
+      if (filter.lte !== undefined && !(value <= filter.lte)) return false;
+    }
+    // S12 within_range(README §4.29): 칸 값(시각)이 **화면 기간** [from, to) 안. 시각이 아니면 거짓.
+    if (within) {
+      const at = typeof value === 'string' ? Date.parse(value) : typeof value === 'number' ? value : NaN;
+      if (!Number.isFinite(at) || screenRange === undefined || at < screenRange.fromMs || at >= screenRange.toMs) return false;
+    }
+    return true;
   });
 }
 

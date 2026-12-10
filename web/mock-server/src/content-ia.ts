@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 import type { ContentComponents } from '@web/api-client';
 import { FIELDS_BY_NAME } from './catalog.ts';
 import { ATTACK_FIELD_TYPES } from './attacks.ts';
+import { ENTITY_FIELD_TYPES } from './entities.ts';
 
 type Json = Record<string, unknown>;
 type IrNode = Json;
@@ -60,7 +61,77 @@ export interface PackParts {
  * - `mock.traffic_inout_baseline`: 기준선이 있는 거울 차트(README §4.22 "mirror_area는 위·아래 띠 하나씩") — 팩 `ddos.traffic_inout`에 `baseline`을 단 것.
  *   보안 관제 DDoS 탭 맨 아래에 놓는다.
  */
+/** 화면(보기가 있으면 그 보기) 배치 맨 아래에 자리를 더한다(목 전용). 화면·위젯이 없으면 아무것도 하지 않는다. */
+function appendSlot(boards: Record<string, Json>, widgets: Record<string, Json>, boardId: string, viewId: string | null, widget: string, w: number, h: number): void {
+  const board = boards[boardId];
+  if (board === undefined || widgets[widget] === undefined) return;
+  const append = (layout: unknown): unknown => {
+    if (!isRecord(layout)) return layout;
+    const items = list(layout['items']).filter(isRecord);
+    if (items.some((item) => item['widget'] === widget)) return layout;
+    const bottom = Math.max(0, ...items.map((item) => Number(item['y']) + Number(item['h'])));
+    return { ...layout, items: [...items, { widget, x: 0, y: bottom, w, h }] };
+  };
+  boards[boardId] =
+    viewId === null
+      ? { ...board, layout: append(board['layout']) }
+      : { ...board, views: list(board['views']).filter(isRecord).map((view) => (view['id'] === viewId ? { ...view, layout: append(view['layout']) } : view)) };
+}
+
+/**
+ * S12 목 예제(J19): 팩에 아직 없는 S12 모양(A 후속)을 화면에서 보려고 명세 예제를 자리 끝에 놓는다 — 되돌아보기·within_range(처음 나온 공격명),
+ * 꼬리표(스캔·훑기 출발지), 사건 띠(IP 옆 패널·조사), 원천 entities(처음 본 출발지 — README §4.30 예, `mock.new_sources`).
+ */
+function s12Examples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
+  widgets['mock.new_sources'] = {
+    version: 'v0',
+    id: 'mock.new_sources',
+    spec_ref: 'NW4',
+    title: '처음 본 출발지(목 예제)',
+    question: '이 기간에 처음 본 출발지 IP는? (개체 상태 표, 날 단위)',
+    group: 'integrated',
+    device_types: ['NGFW', 'IPS'],
+    source: {
+      kind: 'stats',
+      from: 'entities',
+      filter: [
+        { op: 'eq', field: 'entity_kind', value: { type: 'string', value: 'src_ip' } },
+        { op: 'eq', field: 'category', value: { type: 'string', value: 'threat' } },
+      ],
+      aggregation: {
+        kind: 'group_by',
+        fields: ['entity_ip'],
+        metrics: [
+          { op: 'min', field: 'entity_first_seen', alias: 'first_seen' },
+          { op: 'sum', field: 'entity_events' },
+          { op: 'distinct_count', field: 'device_type', alias: 'device_types' },
+        ],
+        sort: [{ key: 'first_seen', order: 'desc' }],
+        limit: 100,
+      },
+    },
+    basis: 'rollup',
+    viz: {
+      kind: 'top_table',
+      columns: [
+        { column: 'entity_ip', label: '출발지' },
+        { column: 'first_seen', label: '처음 본 시각', unit: 'timestamp' },
+        { column: 'sum_entity_events', label: '건수', unit: 'count', bar: true },
+        { column: 'device_types', label: '장비 유형 수', unit: 'count' },
+      ],
+      row_filter: { column: 'first_seen', within_range: true },
+    },
+    drilldown: { target: { screen: 'search' }, pass: [] },
+  };
+  appendSlot(boards, widgets, 'dashboard.overview', 'all', 'mock.new_sources', 12, 5);
+  appendSlot(boards, widgets, 'dashboard.overview', 'ips', 'ips.first_seen_signatures', 12, 5);
+  appendSlot(boards, widgets, 'monitor.security', 'firewall', 'fw.scan_sources', 12, 5);
+  appendSlot(boards, widgets, 'entity.ip', null, 'entity.ip_event_strip', 12, 3);
+  appendSlot(boards, widgets, 'analysis.target', null, 'entity.ip_event_strip', 12, 3);
+}
+
 function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
+  s12Examples(widgets, boards);
   const base = widgets['ddos.traffic_inout'];
   const board = boards['monitor.security'];
   if (base === undefined || board === undefined) return;
@@ -110,7 +181,7 @@ export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & {
 
 /** 필드의 원래 타입: 레코드 레지스트리 → 원천 attacks 순(server `registry.find(name).or(AttackSource)`와 같다). */
 function rawTypeOf(field: string): string | null {
-  return FIELDS_BY_NAME.get(field)?.descriptor.type ?? ATTACK_FIELD_TYPES.get(field) ?? null;
+  return FIELDS_BY_NAME.get(field)?.descriptor.type ?? ATTACK_FIELD_TYPES.get(field) ?? ENTITY_FIELD_TYPES.get(field) ?? null;
 }
 
 /** 필드 타입 → 알약 리터럴 타입(목록은 원소 타입, int32는 int64). 모르는 필드는 `null`. */
@@ -123,8 +194,10 @@ export function literalTypeOf(field: string): LiteralType | null {
 }
 
 /** 위젯 원천의 이름 공간: `from: attacks`면 원천 attacks만, 아니면 레코드 레지스트리만. */
-function lookupType(field: string, attacks: boolean): string | null {
-  return attacks ? (ATTACK_FIELD_TYPES.get(field) ?? null) : (FIELDS_BY_NAME.get(field)?.descriptor.type ?? null);
+function lookupType(field: string, from: unknown): string | null {
+  if (from === 'attacks') return ATTACK_FIELD_TYPES.get(field) ?? null;
+  if (from === 'entities') return ENTITY_FIELD_TYPES.get(field) ?? null;
+  return FIELDS_BY_NAME.get(field)?.descriptor.type ?? null;
 }
 
 /** content.yaml `WidgetAction.columns.maxItems`. */
@@ -139,7 +212,7 @@ export function fieldColumns(widget: Json): string[] {
   const source = isRecord(widget['source']) ? widget['source'] : {};
   const viz = isRecord(widget['viz']) ? widget['viz'] : {};
   if (viz['kind'] === 'stat') return [];
-  const attacks = source['from'] === 'attacks';
+  const from = source['from'];
   let names: string[] = [];
   if (source['kind'] === 'stats') {
     const aggregation = isRecord(source['aggregation']) ? source['aggregation'] : {};
@@ -156,7 +229,7 @@ export function fieldColumns(widget: Json): string[] {
   const out: string[] = [];
   for (const name of names) {
     if (name === 'bucket_start' || out.includes(name)) continue;
-    const type = lookupType(name, attacks);
+    const type = lookupType(name, from);
     if (type === null || type.endsWith('[]') || type === 'timestamp') continue;
     out.push(name);
   }

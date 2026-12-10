@@ -64,6 +64,8 @@ export interface WidgetData {
   readonly baseline?: BaselineData | null;
   /** S11 "상위 N개만 계산"(then 상한·앞 결과 잘림). */
   readonly limitedTo?: number | null;
+  /** S12 화면 기간(되돌아보기로 `range`가 길어졌을 때 `within_range`가 쓴다). 없으면 `range`. */
+  readonly screenRange?: ResolvedRange;
 }
 
 /** 자리 조건 중 S11 보조 질의에 쓰는 것(BoardGrid가 만든다, README §4.21). */
@@ -160,6 +162,7 @@ async function fetchMulti(inputs: Inputs, range: ResolvedRange, signal: AbortSig
     anchor: result.anchor,
     baseline,
     limitedTo: result.limitedTo,
+    screenRange: range,
   };
 }
 

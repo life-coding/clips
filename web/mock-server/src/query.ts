@@ -10,6 +10,7 @@
 import type { DataQueryComponents } from '@web/api-client';
 import { runAggregation } from './aggregate.ts';
 import { attackOverlaps, attackRows } from './attacks.ts';
+import { entityRows } from './entities.ts';
 import { parseMockDsl } from './dsl.ts';
 import { evaluateFilter } from './ir-filter.ts';
 import { KNOWN_FIELDS, type MockEvent } from './log-store.ts';
@@ -248,11 +249,17 @@ export function runSearch(
       : record['cursor'];
 
   const attacks = hasIr && source['source'] === 'attacks';
-  const rows = attacks ? attackRows(events) : events;
+  // S12 원천 entities(IR §3.4): 날 단위로 이미 골라진 개체 행 — 기간 조건을 다시 걸지 않는다.
+  const entities = hasIr && source['source'] === 'entities';
+  const rows = attacks ? attackRows(events) : entities ? entityRows(events, timeRange) : events;
   const matched = applySort(
-    rows.filter((event) => (attacks ? attackOverlaps(event, timeRange) : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event))),
-    // attacks의 기본 정렬은 attack_started_at 내림차순(sources.json default_sort).
-    attacks && source['sort'] === undefined ? [{ field: 'attack_started_at', descending: true }] : sort,
+    rows.filter((event) => (attacks ? attackOverlaps(event, timeRange) : entities ? true : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event))),
+    // attacks의 기본 정렬은 attack_started_at 내림차순, entities는 entity_first_seen 내림차순(sources.json default_sort).
+    attacks && source['sort'] === undefined
+      ? [{ field: 'attack_started_at', descending: true }]
+      : entities && source['sort'] === undefined
+        ? [{ field: 'entity_first_seen', descending: true }]
+        : sort,
   );
 
   const queryFingerprint = fingerprint({ timeRange, filter, sort, limit });
@@ -328,9 +335,13 @@ export function runStats(
     // IR 4.13: attacks 원천은 time_series를 하지 않는다.
     throw unsupportedCapability('attacks 원천은 time_series 집계를 하지 않는다 (spec/ir/README.md §3.3).');
   }
-  const rows = attacks ? attackRows(events) : events;
+  const entities = hasIr && source['source'] === 'entities';
+  if (entities && typeof aggregation === 'object' && aggregation !== null && (aggregation as Record<string, unknown>)['kind'] === 'time_series') {
+    throw unsupportedCapability('entities 원천은 time_series 집계를 하지 않는다 (spec/ir/README.md §3.4).');
+  }
+  const rows = attacks ? attackRows(events) : entities ? entityRows(events, timeRange) : events;
   const matched = rows.filter(
-    (event) => (attacks ? attackOverlaps(event, timeRange) : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event)),
+    (event) => (attacks ? attackOverlaps(event, timeRange) : entities ? true : inRange(event, timeRange)) && (filter === null || evaluateFilter(filter, event)),
   );
   const result = runAggregation(aggregation, matched);
   const { tookMs, scannedRows } = engineCost(engine, matched.length, result.rows.length, true);

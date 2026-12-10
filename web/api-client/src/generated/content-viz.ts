@@ -154,6 +154,29 @@ export interface components {
         /** @description 장비 유형 **이름**(schema/dictionaries/device-type.json의 `name`, 예: `NGFW`). 코드가 아니라 이름을 쓰는 이유: 콘텐츠는 사람이 읽고 고치는 파일이고, 코드로 바꾸는 일은 생성기·server가 한다(검색 프리셋과 같다). */
         DeviceTypeName: string;
         /**
+         * 사건 띠 (S12, EN1)
+         * @description 개체 하나(IP·존·장비 …)의 **장비를 가로지른 시간축**. 줄(`lane` 칸 값, 보통 `device_type`) 하나에 버킷마다 점(크기 3단계 = 값의 세 구간), 같은 x축에 공격 구간 막대(`spans`). 원천은 `time_series` + `group_by`에 `lane`(V31). README §4.31.
+         */
+        EventStripViz: {
+            /** @constant */
+            kind: "event_strip";
+            lane: components["schemas"]["Column"];
+            /** @description 구간 막대 줄. `input`(검색 보조 질의, 보통 `from: attacks`)의 행마다 [`start`, `end` 또는 지금) 막대를 `lane_label` 줄에 그린다. `label` 칸 값을 막대 위 작은 글자로. */
+            spans?: {
+                end: components["schemas"]["Column"];
+                input: components["schemas"]["QueryId"];
+                label?: components["schemas"]["Column"];
+                lane_label: components["schemas"]["Title"];
+                open_when?: {
+                    column: components["schemas"]["Column"];
+                    equals: string | number;
+                };
+                start: components["schemas"]["Column"];
+            };
+            value: components["schemas"]["Measure"];
+            where?: components["schemas"]["RowConditions"];
+        };
+        /**
          * 간트형 가로 막대
          * @description 행 = `row`, 막대 하나 = `bar` 값 하나, 막대 길이 = `start`~`end`. `end` 칸이 `null`이거나 없으면 **진행 중**(오른쪽 끝을 열어 둔다, M-DD1).
          */
@@ -248,6 +271,7 @@ export interface components {
             /** @constant */
             kind: "list";
             row_filter?: components["schemas"]["RowFilter"];
+            tags?: components["schemas"]["Tags"];
             /**
              * @default neutral
              * @enum {unknown}
@@ -383,7 +407,12 @@ export interface components {
             lt?: number;
             /** @description S11: 칸 값 ≤ 이 값. */
             lte?: number;
-        } & (unknown | unknown | unknown | unknown | unknown | unknown);
+            /**
+             * @description S12: 칸 값(시각)이 **화면 기간** [from, to) 안이다. 되돌아보기 기간(`time.lookback`)으로 읽은 처음 본 시각에서 '이 기간에 처음 본 것'만 남긴다(NW1·NW4, README §4.29). 칸 값이 시각이 아니거나 `null`이면 거짓.
+             * @constant
+             */
+            within_range?: true;
+        } & (unknown | unknown | unknown | unknown | unknown | unknown | unknown);
         /**
          * 행 추이 스파크라인 (S11, VA4)
          * @description 순위 표의 행마다 작은 추이를 "추이" 칸(폭 96px)에 그린다. `input` = `time_series` 보조 질의(`group_by`에 `key`, `then`으로 원천의 `key` 값만). 행의 키와 같은 계열의 `column`을 버킷마다 그린다. 빈 버킷은 0. README §4.26.
@@ -503,6 +532,24 @@ export interface components {
             label?: components["schemas"]["Title"];
             unit?: components["schemas"]["Unit"];
         };
+        /**
+         * 행 꼬리표 (S12)
+         * @description 행마다 조건으로 붙이는 꼬리표 칸(예: BH1 '포트 스캔'·'훑기'). `rules`를 차례로 보고 **처음 맞는 규칙의 `value`**가 그 행의 `name` 칸 값이 된다(없으면 `null`). 표 `columns`가 `name`을 가리키면 그 칸에 `label` 칩(`tone` 색 + 글자)을 그리고, `row_filter`도 `name`을 볼 수 있다(꼬리표 → 행 거르기 순서). 질의는 바꾸지 않는다. README §4.32.
+         */
+        Tags: {
+            label?: components["schemas"]["Title"];
+            name: components["schemas"]["Column"];
+            rules: {
+                label: components["schemas"]["Title"];
+                /**
+                 * @default neutral
+                 * @enum {unknown}
+                 */
+                tone?: "neutral" | "info" | "warning" | "critical";
+                value: string;
+                when: components["schemas"]["RowConditions"];
+            }[];
+        };
         /** @description 기본 문구. 번역은 화면 쪽이 한다(security-content.md §4.6 규칙 5). */
         Title: string;
         /** 순위 표 */
@@ -518,6 +565,7 @@ export interface components {
             row_filter?: components["schemas"]["RowFilter"];
             row_trend?: components["schemas"]["RowTrend"];
             score?: components["schemas"]["Score"];
+            tags?: components["schemas"]["Tags"];
         };
         /**
          * 값의 단위
@@ -531,8 +579,8 @@ export interface components {
          */
         Viz: {
             /** @enum {unknown} */
-            kind: "stat" | "line" | "stacked_bar" | "mirror_area" | "gantt" | "top_table" | "matrix" | "bar" | "list" | "heatmap_week" | "chain" | "phase_compare" | "layers";
-        } & (components["schemas"]["StatViz"] | components["schemas"]["LineViz"] | components["schemas"]["StackedBarViz"] | components["schemas"]["MirrorAreaViz"] | components["schemas"]["GanttViz"] | components["schemas"]["TopTableViz"] | components["schemas"]["MatrixViz"] | components["schemas"]["BarViz"] | components["schemas"]["ListViz"] | components["schemas"]["HeatmapWeekViz"] | components["schemas"]["ChainViz"] | components["schemas"]["PhaseCompareViz"] | components["schemas"]["LayersViz"]);
+            kind: "stat" | "line" | "stacked_bar" | "mirror_area" | "gantt" | "top_table" | "matrix" | "bar" | "list" | "heatmap_week" | "chain" | "phase_compare" | "layers" | "event_strip";
+        } & (components["schemas"]["StatViz"] | components["schemas"]["LineViz"] | components["schemas"]["StackedBarViz"] | components["schemas"]["MirrorAreaViz"] | components["schemas"]["GanttViz"] | components["schemas"]["TopTableViz"] | components["schemas"]["MatrixViz"] | components["schemas"]["BarViz"] | components["schemas"]["ListViz"] | components["schemas"]["HeatmapWeekViz"] | components["schemas"]["ChainViz"] | components["schemas"]["PhaseCompareViz"] | components["schemas"]["LayersViz"] | components["schemas"]["EventStripViz"]);
     };
     responses: never;
     parameters: never;

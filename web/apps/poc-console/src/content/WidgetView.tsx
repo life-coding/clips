@@ -65,7 +65,7 @@ import {
   type Labeler,
 } from './shape.ts';
 import { bucketSpan, useWidgetData, type SlotQueryParts, type WidgetData } from './useWidgetData.ts';
-import { ChainBody, HeatmapWeekBody, LayersBody, PhaseBody, deltaBadge, reduceTile, seriesOverlay, tableExtras, tileBaseline, tileSpark, type TableExtras } from './S11Views.tsx';
+import { ChainBody, EventStripBody, HeatmapWeekBody, LayersBody, PhaseBody, deltaBadge, filtersAfterExtras, needsTableExtras, reduceTile, seriesOverlay, tableExtras, tileBaseline, tileSpark, type TableExtras } from './S11Views.tsx';
 
 /** 격자 한 줄 높이·간격(px). 차트 높이를 콘텐츠의 `h`에서 정하는 데 쓴다(board.css의 간격과 같다). */
 export const GRID_ROW_PX = 52;
@@ -100,6 +100,11 @@ export interface WidgetViewProps {
   readonly onFetched: (slot: string, fetchedAt: number | null) => void;
   /** S11-IA 자리 조건(§4.2 7·8번: 보기 유형, 이 자리에 붙는 알약). */
   readonly extra?: readonly IrNode[];
+  /**
+   * 지금 보기의 장비 유형 코드(유형 보기일 때). 카드 칩이 이것과 같으면 숨긴다 — 유형 탭에서는 탭이 말해 준다(lead 결정 2026-12-10).
+   * 통합 보기·보기 없는 화면은 `undefined`(칩을 그린다).
+   */
+  readonly viewTypeCodes?: readonly number[];
   /** 카드 머리 범위 칩(“출발 국가로 거르지 않음”, “전체”, “방화벽으로 거름”). */
   readonly scopeNotes?: readonly string[];
   /**
@@ -112,6 +117,14 @@ export interface WidgetViewProps {
   /** S11 보조 질의·기준선용 자리 조건(BoardGrid가 만든다). */
   readonly slot?: SlotQueryParts;
   readonly onCollapse?: () => void;
+}
+
+/** 카드 칩 유형 = 지금 보기 유형(등록된 것만 견준다). 보기 유형이 없으면 거짓. */
+export function sameTypes(items: readonly { readonly code: number; readonly registered: boolean }[], viewCodes: readonly number[] | undefined): boolean {
+  if (viewCodes === undefined || viewCodes.length === 0) return false;
+  const chips = new Set(items.filter((item) => item.registered).map((item) => item.code));
+  const view = new Set(viewCodes);
+  return chips.size === view.size && [...chips].every((code) => view.has(code));
 }
 
 /** 칸 끝 아이콘(＋ − ⓘ)이 부를 동작. 쓸 수 없는 것은 빠진다. */
@@ -186,8 +199,11 @@ export function WidgetView(props: WidgetViewProps) {
 
   const visibleRows = useMemo(() => {
     if (load.data === null || viz === null) return [];
+    const screen = load.data.screenRange ?? load.data.range;
+    // 점수·꼬리표가 있는 표는 행 조건을 그 뒤에 건다(§4.32 순서 — tableExtras).
+    const later = (viz.kind === 'top_table' || viz.kind === 'list') && filtersAfterExtras(viz);
     const filtered =
-      viz.kind === 'top_table' || viz.kind === 'list' || viz.kind === 'stat' ? applyRowFilter(load.data.rows, viz.row_filter) : load.data.rows;
+      (viz.kind === 'top_table' || viz.kind === 'list' || viz.kind === 'stat') && !later ? applyRowFilter(load.data.rows, viz.row_filter, screen) : load.data.rows;
     const derive = deriveOf(viz);
     return derive === undefined ? filtered : applyDerive(filtered, derive, viz.kind === 'line');
   }, [load.data, viz]);
@@ -196,7 +212,8 @@ export function WidgetView(props: WidgetViewProps) {
   if (viz?.kind === 'list' && viz.hide_when_empty === true && load.data !== null && visibleRows.length === 0) return null;
 
   const context: DrillContext | null =
-    load.data === null ? null : { board, state, range: load.data.range, conditions };
+    // 드릴다운·검색 기간은 화면 기간이다(되돌아본 기간이 아니다, §4.29).
+    load.data === null ? null : { board, state, range: load.data.screenRange ?? load.data.range, conditions };
   const interactor = widget.interaction === undefined ? null : (props.makeInteractor?.(widget, item, context, conditions.extra ?? []) ?? null);
   const drill = (row: ResultRow, info: PickInfo, pick: PickIntent = DEFAULT_PICK): void => {
     if (interactor !== null) {
@@ -224,6 +241,14 @@ export function WidgetView(props: WidgetViewProps) {
   const notApplied = ignoredParams(board, conditions, item.param_fields).filter((param) => !bound.has(param.name));
   // 기준 시각 위젯은 화면 기간 고르개와 무관하다(§4.25) — 머리 범위 칩에 "공격 기준 ±30분".
   const anchorSpec = widget.source.kind === 'stats' ? (widget.source.time as { anchor?: { pad?: string } } | null | undefined)?.anchor : undefined;
+  // S12 되돌아보기(§4.29): "지난 30일 중 처음" — 행 조건 within_range가 있을 때 "처음", 없으면 "지난 30일".
+  const lookback = widget.source.kind === 'stats' ? (widget.source.time as { lookback?: string } | null | undefined)?.lookback : undefined;
+  const lookbackNote =
+    lookback === undefined
+      ? null
+      : `지난 ${lookback.replace(/d$/, '일')}${viz !== null && 'row_filter' in viz && viz.row_filter?.within_range === true ? ' 중 처음' : ''}`;
+  // S12 원천 entities(§4.30): 날 단위로 넓혀 읽는다 — ⓘ에 적는다.
+  const daily = widget.source.kind !== 'device_status' && widget.source.request['source'] === 'entities';
   const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
   const intrinsic = viz !== null && ['gantt', 'top_table', 'list', 'matrix', 'bar', 'stat'].includes(viz.kind);
@@ -246,6 +271,7 @@ export function WidgetView(props: WidgetViewProps) {
         <HelpTip label={`${widget.title} 도움말`}>
           <span>{widget.question}</span>
           {widget.basis === 'raw' && <span className="cb-widget__hint"> 원본 로그에서 계산한다 — 기간이 길면 느릴 수 있다.</span>}
+          {daily && <span className="cb-widget__hint"> 개체 상태 표에서 날 단위로 읽는다 — 짧은 기간도 그날 전체를 센다.</span>}
           {target !== null && <span className="cb-widget__hint"> 누르면 {target} 간다.</span>}
           {interactor !== null && (
             <span className="cb-widget__hint"> 값을 누르면 이 화면을 그 값으로 거른다(되돌리기 Ctrl+Z). 오른쪽 누르기·Shift+F10 = 동작 메뉴.</span>
@@ -265,6 +291,7 @@ export function WidgetView(props: WidgetViewProps) {
           </span>
         ))}
         {widget.group === 'integrated' &&
+          !sameTypes(widget.device_types?.items ?? [], props.viewTypeCodes) &&
           (widget.device_types?.items ?? [])
             .filter((type) => type.registered)
             .map((type) => (
@@ -273,6 +300,11 @@ export function WidgetView(props: WidgetViewProps) {
                 {type.display_name}
               </span>
             ))}
+        {lookbackNote !== null && (
+          <span className="cb-scope" title="질의는 이 기간을 되돌아보고, 표에는 처음 본 시각이 화면 기간 안인 것만 남긴다(README §4.29)">
+            {lookbackNote}
+          </span>
+        )}
         {anchorNote !== null && (
           <span className="cb-scope" title="이 카드는 화면 기간이 아니라 고른 공격의 시작·끝으로 기간을 정한다(README §4.25)">
             {anchorNote}
@@ -524,7 +556,7 @@ function VizBody(props: VizBodyProps) {
       return <GanttBody viz={viz} widget={widget} data={data} rows={rows} labeler={labeler} asTable={asTable} drillable={drillable} onDrill={(row, pick) => onDrill(row, { place: 'value', column: null }, pick)} />;
     case 'top_table':
     case 'list': {
-      const extras = viz.kind === 'top_table' && (viz.score !== undefined || viz.row_trend !== undefined || viz.rank_change === true) ? tableExtras(viz, data, rows) : null;
+      const extras = needsTableExtras(viz) ? tableExtras(viz, data, rows) : null;
       if (extras?.error != null) return <div className="cb-placeholder" role="alert">{extras.error}</div>;
       return (
         <TableBody
@@ -551,6 +583,22 @@ function VizBody(props: VizBodyProps) {
       return <PhaseBody viz={viz} data={data} label={widget.title} />;
     case 'layers':
       return <LayersBody viz={viz} data={data} labeler={labeler} height={height} label={widget.title} />;
+    case 'event_strip':
+      return (
+        <EventStripBody
+          viz={viz}
+          data={data}
+          labeler={labeler}
+          label={widget.title}
+          {...(drillable
+            ? {
+                // 점 = 버킷(기본 time_zoom, 메뉴에 줄 값 거르기·검색), 막대 = 그 행(공격 — 기본 peek, §4.31).
+                onPickDot: (row: ResultRow, bucket: { startMs: number; spanMs: number }, pick?: PickIntent) => onDrill(row, { place: 'bucket', column: null, bucket }, pick),
+                onPickSpan: (row: ResultRow, pick?: PickIntent) => onDrill(row, { place: 'value', column: null }, pick),
+              }
+            : {})}
+        />
+      );
     case 'heatmap_week':
       return (
         <HeatmapWeekBody

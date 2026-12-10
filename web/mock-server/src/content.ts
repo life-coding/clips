@@ -18,6 +18,7 @@ import { fileURLToPath } from 'node:url';
 import type { ContentComponents } from '@web/api-client';
 import { CATALOG_FIELDS, MAPPED_MODULES, dictionary } from './catalog.ts';
 import { ATTACK_FIELDS } from './attacks.ts';
+import { ENTITY_FIELDS } from './entities.ts';
 import { KNOWN_FIELDS } from './log-store.ts';
 import { badRequest, notFound } from './problems.ts';
 import { boardFilterFields, entityDefs, interactionOf, overlayExamples, type EntityDef } from './content-ia.ts';
@@ -108,6 +109,7 @@ function fromOf(source: Json): string | null {
 function usableFields(widget: Json, query?: Json): ReadonlySet<string> {
   const source = query ?? (isRecord(widget['source']) ? widget['source'] : {});
   if (fromOf(source) === 'attacks') return ATTACK_FIELDS;
+  if (fromOf(source) === 'entities') return ENTITY_FIELDS;
   // 보조 질의는 자기 scope(없으면 위젯 scope, README §4.21).
   const scope = query !== undefined && isRecord(query['scope']) ? query['scope'] : isRecord(widget['scope']) ? widget['scope'] : {};
   const category = str(scope['category']);
@@ -691,7 +693,7 @@ export class ContentCatalog {
         const inputFields = new Set<string>();
         collectUses(input.request, inputFields, ops);
         for (const field of inputFields) {
-          const known = input.request['source'] === 'attacks' ? ATTACK_FIELDS.has(field) : KNOWN_FIELDS.has(field);
+          const known = input.request['source'] === 'attacks' ? ATTACK_FIELDS.has(field) : input.request['source'] === 'entities' ? ENTITY_FIELDS.has(field) : KNOWN_FIELDS.has(field);
           if (!known) reasons.push({ code: 'field_missing', detail: `보조 질의 ${input.id}: 필드 ${field}가 지금 스키마 레지스트리에 없다` });
         }
       }
@@ -702,8 +704,13 @@ export class ContentCatalog {
       }
     }
     // 레코드 필드만 본다. 집계 정렬 키(`sort[].key`)는 결과 칸 이름이라 모으지 않는다.
+    // S12 원천 entities(§4.30): 엔진이 원천을 알리지 않으면 사용 불가 — 목 시나리오 `source.entities`.
+    const mainFrom = source.kind === 'device_status' ? null : source.request['source'];
+    if (mainFrom === 'entities' && context.unavailable.has('source.entities')) {
+      reasons.push({ code: 'capability_missing', detail: '개체 상태 표 없음 (원천 entities, F13)' });
+    }
     for (const field of fields) {
-      if (!KNOWN_FIELDS.has(field)) {
+      if (mainFrom === 'entities' ? !ENTITY_FIELDS.has(field) : !KNOWN_FIELDS.has(field)) {
         reasons.push({ code: 'field_missing', detail: `필드 ${field}가 지금 스키마 레지스트리에 없다` });
       }
     }

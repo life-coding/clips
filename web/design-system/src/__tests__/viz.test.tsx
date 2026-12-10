@@ -11,6 +11,7 @@ import { StatCompare, changeFor, describeChange, periodChange } from '../viz/Sta
 import { CardMenu } from '../viz/CardMenu.tsx';
 import { TimeSeriesChart } from '../viz/TimeSeriesChart.tsx';
 import { Sparkline } from '../viz/Sparkline.tsx';
+import { EventStrip } from '../viz/EventStrip.tsx';
 import { OTHER_COLOR, assignSeriesColors, formatValue, niceTicks } from '../viz/shared.tsx';
 
 afterEach(cleanup);
@@ -240,6 +241,37 @@ describe('CategoryBarChart', () => {
     expect(onPick).toHaveBeenLastCalledWith('k1', null, expect.objectContaining({ intent: 'default' }));
     fireEvent.click(container.querySelectorAll('.ds-viz__barseg')[1] as Element);
     expect(onPick).toHaveBeenLastCalledWith('k1', 's2', expect.objectContaining({ intent: 'default' }));
+  });
+});
+
+describe('사건 띠 (J19)', () => {
+  it('줄마다 점(이름에 줄·시각·값), 구간 막대(진행 중 표시)를 누르면 그 구간을, 기간 밖 구간은 그리지 않는다', () => {
+    const onPick = vi.fn();
+    const onPickSpan = vi.fn();
+    render(
+      <EventStrip
+        lanes={[{ key: '1', label: '방화벽', values: [0, 3, null, 9] }]}
+        bucketsMs={[0, 3_600_000, 7_200_000, 10_800_000]}
+        bucketSpanMs={3_600_000}
+        spans={[
+          { key: 'a', fromMs: 3_600_000, toMs: 14_400_000, label: 'dmz', open: true },
+          { key: 'b', fromMs: 99_000_000, toMs: 99_500_000, open: false },
+        ]}
+        spanLaneLabel="공격"
+        label="사건 띠"
+        onPick={onPick}
+        onPickSpan={onPickSpan}
+      />,
+    );
+    const dots = screen.getAllByRole('button', { name: /^방화벽 · / });
+    expect(dots).toHaveLength(2);
+    fireEvent.click(dots[1] as HTMLElement);
+    expect(onPick).toHaveBeenLastCalledWith('1', 3, expect.objectContaining({ intent: 'default' }));
+    const spans = screen.getAllByRole('button', { name: /^공격/ });
+    expect(spans).toHaveLength(1);
+    expect(spans[0]?.getAttribute('aria-label')).toContain('진행 중');
+    fireEvent.click(spans[0] as HTMLElement);
+    expect(onPickSpan).toHaveBeenLastCalledWith('a', expect.objectContaining({ intent: 'default' }));
   });
 });
 

@@ -8,6 +8,7 @@
  * - 장비 유형·모듈·카테고리는 스키마 사전의 값이다. 레코드마다 그 카테고리의 필드만 있다(3계층).
  * - 난수는 씨앗 기반이라 같은 질의가 항상 같은 결과를 준다(커서 페이징·비교 모드 전제).
  */
+import { ENTITY_FIELDS } from './entities.ts';
 import { ATTACK_FIELDS } from './attacks.ts';
 import {
   CATALOG_FIELDS,
@@ -266,6 +267,7 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   }
 
   events.push(...buildAttackEvents(options));
+  events.push(...plantNewcomers(events, options));
 
   // event_time 내림차순. 기본 정렬이 최신순이다 (data-query.yaml SearchRequestDsl.sort).
   return events.sort(
@@ -273,12 +275,37 @@ export function buildEvents(options: LogStoreOptions): readonly MockEvent[] {
   );
 }
 
+/**
+ * S12 화면(J19)을 목에서 볼 수 있게 심는 "새로 나타난" 출발지 둘 — 최근 3시간에만 있다(그 전 30일에는 없다).
+ * - `PLANTED_NEW.scanner`: 방화벽 차단 로그로 목적지 2곳·포트 30개(포트 스캔), 위협 로그에 처음 보는 공격명(`PLANTED_NEW.signature`).
+ * - `PLANTED_NEW.sweeper`: 목적지 30곳·포트 1개(호스트 훑기).
+ * 목 IP·포트 묶음이 작아(문서용 대역 3개, 포트 6개) 그대로는 "처음 본 것"·스캔 꼬리표가 늘 비기 때문이다. 다른 위젯의 수는 거의 바뀌지 않는다(80건).
+ */
+export const PLANTED_NEW = { scanner: '198.18.0.66', sweeper: '198.18.0.77', signature: 'MOCK New Exploit Kit' } as const;
+
+function plantNewcomers(events: readonly MockEvent[], options: LogStoreOptions): MockEvent[] {
+  const traffic = events.find((event) => event['category'] === 'traffic');
+  const threat = events.find((event) => event['category'] === 'threat');
+  if (traffic === undefined || threat === undefined) return [];
+  const out: MockEvent[] = [];
+  const at = (index: number): string => new Date(options.nowMs - 3 * 3_600_000 + index * 4 * 60_000).toISOString();
+  for (let index = 0; index < 30; index += 1) {
+    out.push({ ...traffic, event_time: at(index), recv_time: at(index), src_ip: PLANTED_NEW.scanner, dst_ip: `192.0.2.${index % 2 === 0 ? 10 : 11}`, dst_port: 1000 + index, action: 'deny' });
+    out.push({ ...traffic, event_time: at(index), recv_time: at(index), src_ip: PLANTED_NEW.sweeper, dst_ip: `192.0.2.${100 + index}`, dst_port: 445, action: 'deny' });
+  }
+  for (let index = 0; index < 20; index += 1) {
+    out.push({ ...threat, event_time: at(index), recv_time: at(index), src_ip: PLANTED_NEW.scanner, signature: PLANTED_NEW.signature, severity: 5, action: 'detect' });
+  }
+  return out;
+}
+
 /** 목이 아는 필드 이름(별칭 제외). 원천은 `schema/model/field-index.json`이다(`catalog.ts`). */
 /**
  * 목이 아는 필드: 레코드 필드 + `attacks` 원천 필드(S8). 목은 질의의 원천마다 따로 검사하지 않는다 — 원천에 없는 필드를 쓰면
  * 결과 칸이 비는 것으로 드러난다(실제 server는 원천별로 거절한다, IR 4.13).
  */
-export const KNOWN_FIELDS: ReadonlySet<string> = new Set([...FIELDS_BY_NAME.keys(), ...ATTACK_FIELDS]);
+// 원천 attacks(S8)·entities(S12)의 칸도 목 집계가 안다(sources.json).
+export const KNOWN_FIELDS: ReadonlySet<string> = new Set([...FIELDS_BY_NAME.keys(), ...ATTACK_FIELDS, ...ENTITY_FIELDS]);
 
 // --- DDoS 공격 일정과 카운터 레코드 (J14: 보안 콘텐츠 화면을 server·F11 전에 볼 수 있게) -------------------------
 
