@@ -84,10 +84,13 @@ class ConfigStoreIT {
             HttpResponse<String> first = send(HttpRequest.newBuilder(uri(internal,
                     "/internal/config/snapshot?process=ingest&instance=go")).build());
             assertEquals(200, first.statusCode());
-            assertEquals("\"4\"", first.headers().firstValue("ETag").orElseThrow());
+            // 시작 리비전은 콘텐츠 schema_version(바닥) 위에서 시작한다(H9 뒤 콘텐츠 팩이 바닥을 올렸다 — 고정값 4는 낡았다, B9).
+            String etag = first.headers().firstValue("ETag").orElseThrow();
+            int start = Integer.parseInt(etag.substring(1, etag.length() - 1));
+            assertTrue(start >= 1, etag);
 
             CompletableFuture<HttpResponse<String>> waiting = http.sendAsync(HttpRequest.newBuilder(uri(internal,
-                    "/internal/config/snapshot?since=4&wait=20&process=ingest&instance=go")).build(),
+                    "/internal/config/snapshot?since=" + start + "&wait=20&process=ingest&instance=go")).build(),
                     HttpResponse.BodyHandlers.ofString());
             Thread.sleep(300);
             HttpResponse<String> created = send(HttpRequest.newBuilder(uri(server.port(), "/api/v1/ops/listeners"))
@@ -96,12 +99,13 @@ class ConfigStoreIT {
             assertEquals(201, created.statusCode(), created.body());
             HttpResponse<String> woken = waiting.get(5, TimeUnit.SECONDS);
             assertEquals(200, woken.statusCode());
-            assertTrue(woken.body().contains("\"revision\":5"), woken.body());
+            assertTrue(woken.body().contains("\"revision\":" + (start + 1)), woken.body());
             assertTrue(woken.body().contains("\"id\":\"udp-5514\""), woken.body());
 
             HttpResponse<String> applied = send(HttpRequest.newBuilder(uri(internal, "/internal/config/applied"))
                     .POST(HttpRequest.BodyPublishers.ofString("{\"process\":\"ingest\",\"instance\":\"go\","
-                            + "\"result\":\"applied\",\"attempted_revision\":5,\"applied_revision\":5,"
+                            + "\"result\":\"applied\",\"attempted_revision\":" + (start + 1) + ",\"applied_revision\":"
+                            + (start + 1) + ","
                             + "\"source\":\"server\",\"reported_at\":\"" + Instant.now() + "\"}")).build());
             assertEquals(204, applied.statusCode(), applied.body());
             HttpResponse<String> revision = send(HttpRequest.newBuilder(uri(server.port(),
