@@ -1,5 +1,5 @@
 -- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
--- 입력: :schema:model (schema_version 10) + schema/ddl/clickhouse/storage.properties
+-- 입력: :schema:model (schema_version 11) + schema/ddl/clickhouse/storage.properties
 -- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
 
 CREATE TABLE IF NOT EXISTS `log_traffic`
@@ -584,6 +584,90 @@ ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
 SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
+CREATE TABLE IF NOT EXISTS `log_file_malware`
+(
+    `journal_stream` LowCardinality(String),
+    `journal_generation` LowCardinality(String),
+    `journal_offset` UInt64,
+    `event_time` DateTime64(6, 'UTC'),
+    `recv_time` DateTime64(6, 'UTC'),
+    `tenant_id` UInt32,
+    `site_id` UInt32,
+    `device_id` UInt64,
+    `device_type` UInt32,
+    `module_id` UInt32,
+    `schema_version` UInt32,
+    `flags` UInt32,
+    `expand_index` UInt8,
+    `category` LowCardinality(String) ALIAS 'file_malware',
+    `action` LowCardinality(Nullable(String)),
+    `severity` Nullable(Int32),
+    `src_ip` Nullable(IPv6),
+    `src_port` Nullable(Int32),
+    `src_country` LowCardinality(Nullable(String)),
+    `dst_ip` Nullable(IPv6),
+    `dst_port` Nullable(Int32),
+    `dst_country` LowCardinality(Nullable(String)),
+    `proto` Nullable(Int32),
+    `user` Nullable(String),
+    `rule` Nullable(String),
+    `bytes` Nullable(Int64),
+    `pkts` Nullable(Int64),
+    `session_id` Nullable(String),
+    `class_uid` Nullable(Int32),
+    `category_uid` Nullable(Int32),
+    `activity_id` Nullable(Int32),
+    `type_uid` Nullable(Int64),
+    `status_id` Nullable(Int32),
+    `action_id` Nullable(Int32),
+    `disposition_id` Nullable(Int32),
+    `src_mac` Nullable(String),
+    `dst_mac` Nullable(String),
+    `threat_intel_type` Nullable(String),
+    `target_file_name` Nullable(String),
+    `target_file_type` Nullable(String),
+    `target_file_size` Nullable(Int64),
+    `target_file_md5` Nullable(String),
+    `target_file_sha256` Nullable(String),
+    `malware_name` Nullable(String),
+    `action__key` LowCardinality(Nullable(String)),
+    `src_country__key` LowCardinality(Nullable(String)),
+    `dst_country__key` LowCardinality(Nullable(String)),
+    `user__key` Nullable(String),
+    `rule__key` Nullable(String),
+    `src_mac__key` Nullable(String),
+    `dst_mac__key` Nullable(String),
+    `threat_intel_type__key` Nullable(String),
+    `target_file_name__key` Nullable(String),
+    `target_file_type__key` Nullable(String),
+    `target_file_md5__key` Nullable(String),
+    `target_file_sha256__key` Nullable(String),
+    `malware_name__key` Nullable(String),
+    `dev_str` Map(LowCardinality(String), String),
+    `dev_i64` Map(LowCardinality(String), Int64),
+    `dev_f64` Map(LowCardinality(String), Float64),
+    `dev_bool` Map(LowCardinality(String), Bool),
+    `dev_ip` Map(LowCardinality(String), IPv6),
+    `dev_ts` Map(LowCardinality(String), DateTime64(6, 'UTC')),
+    `dev_str_list` Map(LowCardinality(String), Array(String)),
+    `dev_i64_list` Map(LowCardinality(String), Array(Int64)),
+    `dev_str_key` Map(LowCardinality(String), String),
+    `dev_str_list_key` Map(LowCardinality(String), Array(String)),
+    `dev_raw` Map(LowCardinality(String), String),
+    `raw` String CODEC(ZSTD(3)),
+    INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+)
+ENGINE = MergeTree
+PARTITION BY toYYYYMMDD(`event_time`)
+ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
+TTL toDateTime(`event_time`) + INTERVAL 180 DAY
+SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
 CREATE TABLE IF NOT EXISTS `log_raw`
 (
     `journal_stream` LowCardinality(String),
@@ -669,6 +753,8 @@ ALTER TABLE `log_auth_vpn` ADD COLUMN IF NOT EXISTS `journal_generation` LowCard
 
 ALTER TABLE `log_system` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
 
+ALTER TABLE `log_file_malware` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
+
 ALTER TABLE `log_raw` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
 
 ALTER TABLE `log_traffic` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
@@ -682,6 +768,8 @@ ALTER TABLE `log_metrics` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `f
 ALTER TABLE `log_auth_vpn` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
 
 ALTER TABLE `log_system` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
+
+ALTER TABLE `log_file_malware` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
 
 ALTER TABLE `log_raw` ADD COLUMN IF NOT EXISTS `expand_index` UInt8 AFTER `flags`;
 
@@ -1158,6 +1246,31 @@ SELECT
 FROM `log_system`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_file_malware` TO `rollup_stats_1m` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 MINUTE) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_file_malware`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1m_raw` TO `rollup_stats_1m` AS
 SELECT
     `tenant_id`,
@@ -1308,6 +1421,31 @@ SELECT
 FROM `log_system`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_file_malware` TO `rollup_stats_1h` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 HOUR) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_file_malware`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
+
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1h_raw` TO `rollup_stats_1h` AS
 SELECT
     `tenant_id`,
@@ -1456,6 +1594,31 @@ SELECT
     uniqState(`src_ip`) AS `distinct_src_ip`,
     uniqState(`dst_ip`) AS `distinct_dst_ip`
 FROM `log_system`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_file_malware` TO `rollup_stats_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `category`,
+    `device_type`,
+    `device_id`,
+    `module_id`,
+    `action`,
+    `severity`,
+    `proto`,
+    `src_country`,
+    `dst_country`,
+    `action__key`,
+    `src_country__key`,
+    `dst_country__key`,
+    count() AS `event_count`,
+    sum(ifNull(`bytes`, 0)) AS `sum_bytes`,
+    sum(ifNull(`pkts`, 0)) AS `sum_pkts`,
+    uniqState(`src_ip`) AS `distinct_src_ip`,
+    uniqState(`dst_ip`) AS `distinct_dst_ip`
+FROM `log_file_malware`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `category`, `device_type`, `device_id`, `module_id`, `action`, `severity`, `proto`, `src_country`, `dst_country`, `action__key`, `src_country__key`, `dst_country__key`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_stats_1d_raw` TO `rollup_stats_1d` AS
@@ -1629,6 +1792,17 @@ SELECT
     `device_id`,
     count() AS `event_count`
 FROM `log_system`
+GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_file_malware` TO `rollup_device_types_1d` AS
+SELECT
+    `tenant_id`,
+    toStartOfInterval(toDateTime(`event_time`, 'UTC'), INTERVAL 1 DAY) AS `bucket`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    count() AS `event_count`
+FROM `log_file_malware`
 GROUP BY `tenant_id`, `bucket`, `site_id`, `device_type`, `device_id`;
 
 CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_device_types_1d_raw` TO `rollup_device_types_1d` AS

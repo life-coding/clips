@@ -7,6 +7,7 @@
     "device_block_size": 1000
   },
   "module_device_blocks": {
+    "1001": 148000,
     "Aips_Blacklist": 125000,
     "Aips_Event": 109000,
     "Aips_Interface": 117000,
@@ -24136,6 +24137,774 @@
       "field_id": 147037,
       "key": "system_info.raw.institution_code",
       "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 148000,
+      "key": "1001.version",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148001,
+      "key": "1001.encrypt",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148002,
+      "key": "1001.type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148003,
+      "key": "1001.count",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148004,
+      "key": "1001.id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148005,
+      "key": "1001.module_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148006,
+      "key": "1001.date",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148007,
+      "key": "1001.time",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148008,
+      "key": "1001.device_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148009,
+      "key": "1001.attacker_ip",
+      "layer": "device:1001",
+      "type": "ip"
+    },
+    {
+      "field_id": 148010,
+      "key": "1001.event_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148011,
+      "key": "1001.severity",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148012,
+      "key": "1001.sensor_event_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148013,
+      "key": "1001.obj_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148014,
+      "key": "1001.my_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148015,
+      "key": "1001.parent_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148016,
+      "key": "1001.detect_time",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148017,
+      "key": "1001.event_time",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148018,
+      "key": "1001.unknown",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148019,
+      "key": "1001.obj_name",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148020,
+      "key": "1001.md5",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148021,
+      "key": "1001.file_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148022,
+      "key": "1001.phase",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148023,
+      "key": "1001.vm_cnc_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148024,
+      "key": "1001.detect_name",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148025,
+      "key": "1001.vt",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148026,
+      "key": "1001.target",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148027,
+      "key": "1001.proto",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148028,
+      "key": "1001.collect_method",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148029,
+      "key": "1001.attacker",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148030,
+      "key": "1001.direction",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148031,
+      "key": "1001.analysis_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148032,
+      "key": "1001.file_category",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148033,
+      "key": "1001.action",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148034,
+      "key": "1001.total_anal_time",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148035,
+      "key": "1001.session",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148036,
+      "key": "1001.service_port",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148037,
+      "key": "1001.proxy_ip",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148038,
+      "key": "1001.source_ip",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148039,
+      "key": "1001.file_size",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148040,
+      "key": "1001.pe_sign",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148041,
+      "key": "1001.crc64",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148042,
+      "key": "1001.attacker_domain",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148043,
+      "key": "1001.info_path",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148044,
+      "key": "1001.detect_category",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148045,
+      "key": "1001.snort_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148046,
+      "key": "1001.cnc_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148047,
+      "key": "1001.auto_action",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148048,
+      "key": "1001.vm_used",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148049,
+      "key": "1001.ql_score",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148050,
+      "key": "1001.anal_from",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148051,
+      "key": "1001.anal_hostname",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148052,
+      "key": "1001.flow_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148053,
+      "key": "1001.max_severity",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148054,
+      "key": "1001.malsite_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148055,
+      "key": "1001.related_event_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148056,
+      "key": "1001.related_obj_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148057,
+      "key": "1001.mail_msg_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148058,
+      "key": "1001.mail_hdr_from",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148059,
+      "key": "1001.mail_hdr_to",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148060,
+      "key": "1001.api_type",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148061,
+      "key": "1001.client_id",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148062,
+      "key": "1001.vm_detect_name",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148063,
+      "key": "1001.vm_detect_user",
+      "layer": "device:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148064,
+      "key": "1001.raw.version",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148065,
+      "key": "1001.raw.encrypt",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148066,
+      "key": "1001.raw.type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148067,
+      "key": "1001.raw.count",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148068,
+      "key": "1001.raw.id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148069,
+      "key": "1001.raw.module_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148070,
+      "key": "1001.raw.date",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148071,
+      "key": "1001.raw.time",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148072,
+      "key": "1001.raw.device_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148073,
+      "key": "1001.raw.attacker_ip",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148074,
+      "key": "1001.raw.event_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148075,
+      "key": "1001.raw.severity",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148076,
+      "key": "1001.raw.sensor_event_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148077,
+      "key": "1001.raw.obj_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148078,
+      "key": "1001.raw.my_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148079,
+      "key": "1001.raw.parent_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148080,
+      "key": "1001.raw.detect_time",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148081,
+      "key": "1001.raw.event_time",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148082,
+      "key": "1001.raw.unknown",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148083,
+      "key": "1001.raw.obj_name",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148084,
+      "key": "1001.raw.md5",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148085,
+      "key": "1001.raw.file_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148086,
+      "key": "1001.raw.phase",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148087,
+      "key": "1001.raw.vm_cnc_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148088,
+      "key": "1001.raw.detect_name",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148089,
+      "key": "1001.raw.vt",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148090,
+      "key": "1001.raw.target",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148091,
+      "key": "1001.raw.proto",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148092,
+      "key": "1001.raw.collect_method",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148093,
+      "key": "1001.raw.attacker",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148094,
+      "key": "1001.raw.direction",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148095,
+      "key": "1001.raw.analysis_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148096,
+      "key": "1001.raw.file_category",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148097,
+      "key": "1001.raw.action",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148098,
+      "key": "1001.raw.total_anal_time",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148099,
+      "key": "1001.raw.session",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148100,
+      "key": "1001.raw.service_port",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148101,
+      "key": "1001.raw.proxy_ip",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148102,
+      "key": "1001.raw.source_ip",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148103,
+      "key": "1001.raw.file_size",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148104,
+      "key": "1001.raw.pe_sign",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148105,
+      "key": "1001.raw.crc64",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148106,
+      "key": "1001.raw.attacker_domain",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148107,
+      "key": "1001.raw.info_path",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148108,
+      "key": "1001.raw.detect_category",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148109,
+      "key": "1001.raw.snort_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148110,
+      "key": "1001.raw.cnc_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148111,
+      "key": "1001.raw.auto_action",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148112,
+      "key": "1001.raw.vm_used",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148113,
+      "key": "1001.raw.ql_score",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148114,
+      "key": "1001.raw.anal_from",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148115,
+      "key": "1001.raw.anal_hostname",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148116,
+      "key": "1001.raw.flow_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148117,
+      "key": "1001.raw.max_severity",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148118,
+      "key": "1001.raw.malsite_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148119,
+      "key": "1001.raw.related_event_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148120,
+      "key": "1001.raw.related_obj_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148121,
+      "key": "1001.raw.mail_msg_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148122,
+      "key": "1001.raw.mail_hdr_from",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148123,
+      "key": "1001.raw.mail_hdr_to",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148124,
+      "key": "1001.raw.api_type",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148125,
+      "key": "1001.raw.client_id",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148126,
+      "key": "1001.raw.vm_detect_name",
+      "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 148127,
+      "key": "1001.raw.vm_detect_user",
+      "layer": "device_raw:1001",
       "type": "string"
     }
   ]

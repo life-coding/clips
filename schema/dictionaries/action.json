@@ -3,6 +3,18 @@
   "version": 1,
   "target_field": "action",
   "tables": {
+    "mds_action": {
+      "source": "log-schema.json 1001.action.description: '-1: transfer fail, 0: allow, 1: block, 2: release, 3: timeout pass, 4: error pass'. release(격리 해제)·timeout pass·error pass는 결국 통과라 allow, transfer fail은 unknown (작업 A23)",
+      "key_type": "int64",
+      "values": {
+        "-1": "unknown",
+        "0": "allow",
+        "1": "deny",
+        "2": "allow",
+        "3": "allow",
+        "4": "allow"
+      }
+    },
     "xtg_ips_action": {
       "source": "log-schema.json security_ips.action.description: '3003-탐지/3001-패킷 차단/3002-시스템 격리/3006-세션 끊기/3007-사용량 제한/3009-호스트 차단/3010-서비스 차단'",
       "key_type": "int64",

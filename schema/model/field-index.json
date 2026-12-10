@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 10,
+  "schema_version": 11,
   "names": [
     {
       "name": "account_locked",
@@ -261,6 +261,54 @@
       "collation": "ci"
     },
     {
+      "name": "anal_from",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "분석 클라우드 정보 — (0,1,2) : 분석 클라우드 정보(Keyword)",
+      "collation": "ci"
+    },
+    {
+      "name": "anal_hostname",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "분석 호스트 이름 — 분석 호스트 이름(String)",
+      "collation": "ci"
+    },
+    {
+      "name": "analysis_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "검사 종류 — 분석(검사) 방식 number 1 \"0: N/A, 1: static, 2: dynamic, 3: blacklist\"",
+      "collation": "ci"
+    },
+    {
+      "name": "api_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "3rd Party 구분, keyword(1) 예시) 0: 3rd Party 아님, 1: remote_api, 2: TrusGuard",
+      "collation": "ci"
+    },
+    {
       "name": "app",
       "kind": "category",
       "types": [
@@ -470,6 +518,30 @@
       "collation": "ci"
     },
     {
+      "name": "attacker",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "공격자 — 상세 경로 string 1024 / http: / www.example.com/1.htm",
+      "collation": "ci"
+    },
+    {
+      "name": "attacker_domain",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "공격자 도메인 — 공격지 도메인",
+      "collation": "ci"
+    },
+    {
       "name": "attackid",
       "kind": "alias",
       "alias_of": "attack_id",
@@ -518,6 +590,18 @@
         "auth_vpn"
       ],
       "description": "인증 방식 이름 (1090 loginType 등, 장비가 주는 문자열 그대로)",
+      "collation": "ci"
+    },
+    {
+      "name": "auto_action",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "자동 대응 — 자동 제거 여부",
       "collation": "ci"
     },
     {
@@ -751,6 +835,42 @@
       "collation": "n/a"
     },
     {
+      "name": "client_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "에이전트 아이디 — MDS agent ID, string(40)",
+      "collation": "ci"
+    },
+    {
+      "name": "cnc_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "C&C 종류 — cnc 서버 유형",
+      "collation": "ci"
+    },
+    {
+      "name": "collect_method",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "수집 방법 — 수집 방식 string 32 \"\", MTA, BCC, ICAP, mirroring, SFolder_classification, SFolder_scan, agent, agent_scan, API,PinPoint\"",
+      "collation": "ci"
+    },
+    {
       "name": "collisions",
       "kind": "device",
       "types": [
@@ -814,7 +934,8 @@
         "Threshold-based_Protection_Anomaly_Status",
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
-        "Threshold-based_Protection_DrDoS_Status"
+        "Threshold-based_Protection_DrDoS_Status",
+        "1001"
       ],
       "description": "Data field에 모인 log의 개수 (미사용)",
       "collation": "ci"
@@ -1506,6 +1627,18 @@
       "collation": "ci"
     },
     {
+      "name": "crc64",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "CRC64 — crc 해시값",
+      "collation": "ci"
+    },
+    {
       "name": "csc_equipment_code",
       "kind": "device",
       "types": [
@@ -1983,6 +2116,18 @@
       "collation": "n/a"
     },
     {
+      "name": "detect_category",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "악성 카테고리",
+      "collation": "ci"
+    },
+    {
       "name": "detect_count",
       "kind": "alias",
       "alias_of": "detect_pkts",
@@ -2031,6 +2176,18 @@
       ],
       "description": "탐지 트래픽(pps) — 탐지 PPS",
       "collation": "n/a"
+    },
+    {
+      "name": "detect_time",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "탐지 시간 — 탐지 시각 string 19 2017-05-10 07:13:44",
+      "collation": "ci"
     },
     {
       "name": "detect_type",
@@ -2120,7 +2277,8 @@
         "Aips_Interface",
         "Aips_Securityzone",
         "Aips_System_Resource",
-        "Aips_Blacklist"
+        "Aips_Blacklist",
+        "1001"
       ],
       "description": "장비 아이디 — 장비 Unique ID",
       "collation": "ci",
@@ -2130,16 +2288,57 @@
       "name": "dev.direction",
       "kind": "device",
       "types": [
-        "int64"
+        "int64",
+        "string"
       ],
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "traffic_blacklist"
+        "traffic_blacklist",
+        "1001"
       ],
       "description": "방향 — 국가 기반 정책 매칭 방향 (1: 정방향 / 2: 역방향 / 3: 양방향)",
-      "collation": "n/a",
+      "collation": "ci",
       "source_name": "direction"
+    },
+    {
+      "name": "dev.event_time",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "유입 시간 — 유입 시간 string 19 2017-05-10 07:13:44",
+      "collation": "ci",
+      "source_name": "event_time"
+    },
+    {
+      "name": "dev.module_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "로그 상세 종류 — 로그 종류, 로그별 unique값",
+      "collation": "ci",
+      "source_name": "module_id"
+    },
+    {
+      "name": "dev.proto",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "프로토콜 — 수집 경로 string 10 \"\", HTTP, HTTPS, FTP, SMB, SMTP, POP3, IMAP, NNTP\"",
+      "collation": "ci",
+      "source_name": "proto"
     },
     {
       "name": "dev.rx_bytes",
@@ -3073,7 +3272,8 @@
         "Threshold-based_Protection_Anomaly_Status",
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
-        "Threshold-based_Protection_DrDoS_Status"
+        "Threshold-based_Protection_DrDoS_Status",
+        "1001"
       ],
       "description": "0 : 암호화 안함, 0 이상 : 암호화 종류",
       "collation": "ci"
@@ -3223,6 +3423,18 @@
       "collation": "ci"
     },
     {
+      "name": "event_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "이벤트 아이디 — 이벤트 ID string 24 170530-11000",
+      "collation": "ci"
+    },
+    {
       "name": "event_level",
       "kind": "device",
       "types": [
@@ -3368,6 +3580,18 @@
       "collation": "ci"
     },
     {
+      "name": "file_category",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "파일 카테고리 — 파일 대분류 string 16 \"PE ,DOC, ETC, ARC\"",
+      "collation": "ci"
+    },
+    {
       "name": "file_content",
       "kind": "device",
       "types": [
@@ -3476,6 +3700,18 @@
       "types": [
         "string"
       ],
+      "collation": "ci"
+    },
+    {
+      "name": "flow_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "유입 경로 구분, keyword (1), 예시) 0: 웹 1: 공유폴더 2: 파일 서버 3: 메일 4: 3rd Party 5: 의심파일수집 6: 파일실행보류 7: 핀포인트 8: 기타",
       "collation": "ci"
     },
     {
@@ -3912,7 +4148,8 @@
         "Threshold-based_Protection_Anomaly_Status",
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
-        "Threshold-based_Protection_DrDoS_Status"
+        "Threshold-based_Protection_DrDoS_Status",
+        "1001"
       ],
       "description": "장비 아이디 — 장비 ID",
       "collation": "ci"
@@ -4042,6 +4279,18 @@
         "traffic_deny"
       ],
       "description": "인바운드 SPI(VPN) — IPSec VPN 정책 이름",
+      "collation": "ci"
+    },
+    {
+      "name": "info_path",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "유입 경로 — HTTP 헤더 정보 파일 경로",
       "collation": "ci"
     },
     {
@@ -4349,6 +4598,54 @@
       "collation": "ci"
     },
     {
+      "name": "mail_hdr_from",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "메일 헤더 송신자 주소, string(1024)예시) user5@example.com",
+      "collation": "ci"
+    },
+    {
+      "name": "mail_hdr_to",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "메일 헤더 수신자 주소, string(1024)예시) user5@example.com;user8@example.com",
+      "collation": "ci"
+    },
+    {
+      "name": "mail_msg_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "메일 메시지 ID, string(128)",
+      "collation": "ci"
+    },
+    {
+      "name": "malsite_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "유해 사이트 유형 — 악성 사이트 유형, keyword(64),예시) malware / PUS / phishing / Malware downloaded",
+      "collation": "ci"
+    },
+    {
       "name": "malware_name",
       "kind": "category",
       "types": [
@@ -4371,6 +4668,18 @@
       ],
       "description": "최대 지연 시간 — trueYellow1.1.11최대 매칭 시간",
       "collation": "n/a"
+    },
+    {
+      "name": "max_severity",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "최대 심각도 레벨(하위 오브젝트), keyword (1),예시) 0~6",
+      "collation": "ci"
     },
     {
       "name": "mem_byte_resource",
@@ -4543,6 +4852,18 @@
       "collation": "ci"
     },
     {
+      "name": "my_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "본 장비 우선순위 — 검사 객체 ID number 4 0",
+      "collation": "ci"
+    },
+    {
       "name": "nat_dst_ip",
       "kind": "category",
       "types": [
@@ -4655,6 +4976,18 @@
       ],
       "description": "인터페이스 전체 — bridge nif 전체 여부 ( 0 bridge 전체 )",
       "collation": "n/a"
+    },
+    {
+      "name": "obj_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "객체 종류 — 검사 객체 유형 string 32 \"file, msg ,archive, url, callback\"",
+      "collation": "ci"
     },
     {
       "name": "offset",
@@ -5003,6 +5336,18 @@
       "collation": "n/a"
     },
     {
+      "name": "parent_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "상위 객체 아이디 — 객체 부모 ID number 4 0",
+      "collation": "ci"
+    },
+    {
       "name": "parent_ruleid",
       "kind": "device",
       "types": [
@@ -5052,6 +5397,18 @@
         "Aips_Event"
       ],
       "description": "패킷 데이터 — rawdata pcap 파일 base64 인코딩",
+      "collation": "ci"
+    },
+    {
+      "name": "pe_sign",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "Pesign — PE 서명자",
       "collation": "ci"
     },
     {
@@ -5109,6 +5466,18 @@
       ],
       "description": "Peer 송신 패킷 갯수",
       "collation": "n/a"
+    },
+    {
+      "name": "phase",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "공격 단계 — 공격 단계 keyword (1) \"0: \"\", 1: 공격시도, 2: 공격유입, 3: C&C ,4: 정보유출\"",
+      "collation": "ci"
     },
     {
       "name": "pid",
@@ -5397,6 +5766,18 @@
       "collation": "n/a"
     },
     {
+      "name": "proxy_ip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "프록시 IP (HTTP)",
+      "collation": "ci"
+    },
+    {
       "name": "proxy_session_type",
       "kind": "device",
       "types": [
@@ -5430,6 +5811,18 @@
         "dpxStatus"
       ],
       "description": "전원 장치(위) 상태 — 0 : 정상, 1 : 이상 trueYellow2.0.12",
+      "collation": "ci"
+    },
+    {
+      "name": "ql_score",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "QL 진단 점수 — (0~ 100) : QL 평가 점수(Number)",
       "collation": "ci"
     },
     {
@@ -5575,6 +5968,30 @@
         "dpxIps"
       ],
       "description": "Referer — 패킷의 HTTP 헤더의 Referer(미사용)",
+      "collation": "ci"
+    },
+    {
+      "name": "related_event_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "관련 이벤트 sensor_event_id, string(40),예시) 12345678-1234-5678-abcd-1234567890ab",
+      "collation": "ci"
+    },
+    {
+      "name": "related_obj_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "관련 이벤트 obj_id(my_id), number(4),예시) 11",
       "collation": "ci"
     },
     {
@@ -5882,6 +6299,18 @@
       "collation": "ci"
     },
     {
+      "name": "sensor_event_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "장비 이벤트 아이디 — 센서 이벤트 ID string 128 3657fb8c-99e6-4611-8306-d29923048340",
+      "collation": "ci"
+    },
+    {
       "name": "sent_data",
       "kind": "alias",
       "alias_of": "tx_bytes",
@@ -5922,6 +6351,18 @@
         "traffic"
       ],
       "description": "서비스 이름",
+      "collation": "ci"
+    },
+    {
+      "name": "session",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "세션 정보",
       "collation": "ci"
     },
     {
@@ -6164,6 +6605,18 @@
       "collation": "n/a"
     },
     {
+      "name": "snort_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "Snort 규칙 아이디 — snort 룰 ID",
+      "collation": "ci"
+    },
+    {
       "name": "source_cloud_id",
       "kind": "device",
       "types": [
@@ -6279,6 +6732,18 @@
       "types": [
         "string"
       ],
+      "collation": "ci"
+    },
+    {
+      "name": "source_ip",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "수집 데이터 제공 시스템 IP",
       "collation": "ci"
     },
     {
@@ -6883,6 +7348,18 @@
       "collation": "ci"
     },
     {
+      "name": "target",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "공격 대상 — 공격 대상 string 1024 \"10.10.2.10 / user5@example.com;user6@example.com\"",
+      "collation": "ci"
+    },
+    {
       "name": "target_file_md5",
       "kind": "category",
       "types": [
@@ -7187,6 +7664,18 @@
         "timestamp"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "total_anal_time",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "전체 분석 시간 — 총 분석 시간(초)",
+      "collation": "ci"
     },
     {
       "name": "total_rx_bps",
@@ -7549,7 +8038,8 @@
         "Signature-based_Protection_Status",
         "Threshold-based_Protection_DrDoS_Status",
         "ipsec_vpn_state",
-        "lw_vpn_state"
+        "lw_vpn_state",
+        "1001"
       ],
       "description": "우선 순위 — 로그 Type",
       "collation": "ci"
@@ -7615,6 +8105,18 @@
       ],
       "description": "UDP 송신 PPS",
       "collation": "n/a"
+    },
+    {
+      "name": "unknown",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "알 수 없음 — U/K number 1 \"0: known, 1: unknown\"",
+      "collation": "ci"
     },
     {
       "name": "uptime",
@@ -7844,7 +8346,8 @@
         "Threshold-based_Protection_Anomaly_Status",
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
-        "Threshold-based_Protection_DrDoS_Status"
+        "Threshold-based_Protection_DrDoS_Status",
+        "1001"
       ],
       "description": "제품 버전 — Log Format version (현재 3 고정)",
       "collation": "ci"
@@ -7899,6 +8402,54 @@
         "dpxIps"
       ],
       "description": "VLAN 아이디 — VLAN tag",
+      "collation": "ci"
+    },
+    {
+      "name": "vm_cnc_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "C&C 종류 — C&C, 정보유출 keyword (1) \"0: \"\", 1: callback, 2: infosteal\"",
+      "collation": "ci"
+    },
+    {
+      "name": "vm_detect_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "동적 분석 진단명 — 동적 분석 진단명, string(64)",
+      "collation": "ci"
+    },
+    {
+      "name": "vm_detect_user",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "사용자 정의 분석 진단명 — 사용자 정의 행위 룰 진단명, string(64)",
+      "collation": "ci"
+    },
+    {
+      "name": "vm_used",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "VM 자원 사용 — 검사 시 VM 자원 사용 여부",
       "collation": "ci"
     },
     {
@@ -8046,6 +8597,18 @@
       ],
       "description": "가상 시스템 UID — VS UID",
       "collation": "n/a"
+    },
+    {
+      "name": "vt",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "1001"
+      ],
+      "description": "진단 내역 — 백신 진단 내역 string 128 FAIL;0/0/0/;Trojan/Win32.Tepfer",
+      "collation": "ci"
     },
     {
       "name": "wq_drop_bytes",

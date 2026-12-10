@@ -146,3 +146,24 @@ description = """
 스캐너가 자기 설정을 비밀정보로 읽는다.
 """
 paths = ['''^\.gitleaks\.toml$''']
+
+[[allowlists]]
+description = """
+필드 번호 대장(schema/model/field-ids.json)의 생성된 키다. 비밀값이 아니다(작업 A23 PR 2, lead 허락 2026-12-10).
+ATP(MDS) 탐지 로그의 원천 모듈 키가 숫자 "1001"이라 "<모듈>.<칸>" 꼴의 대장 키가 generic-api-key에 걸린다.
+모듈 키는 원천(log-schema.json)이 정하고 대장은 생성물이라 값을 바꿀 수 없다(위 오탐 처리 순서 2 불가) — 규칙 3대로 값 그대로 적는다.
+경로와 값이 **둘 다** 맞을 때만 통과한다(condition AND).
+"""
+condition = "AND"
+paths = ['''(^|/)schema/model/field-ids\.json$''']
+regexTarget = "secret"
+regexes = [
+  '''^1001\.parent_id$''',
+  '''^1001\.max_severity$''',
+  '''^1001\.raw\.attacker_ip$''',
+  '''^1001\.raw\.parent_id$''',
+  '''^1001\.raw\.direction$''',
+  '''^1001\.raw\.pe_sign$''',
+  '''^1001\.raw\.snort_id$''',
+  '''^1001\.raw\.max_severity$''',
+]
