@@ -163,8 +163,9 @@ describe('ProblemView', () => {
     const { container } = render(<ProblemView error={error} dsl={dsl} />);
     const caret = container.querySelector('.ds-problem__caret')?.textContent ?? '';
     expect(caret.split('\n')[0]).toBe(dsl);
-    // 1-base 18번째 열 → 앞에 공백 17개 뒤 캐럿.
-    expect(caret.split('\n')[1]).toBe(`${' '.repeat(17)}^`);
+    // 1-base 18번째 열 → 앞 17글자(UTF-16)를 보이지 않게 깔고 그 뒤 캐럿(J28 — 폭이 다른 글자도 맞게).
+    expect(caret.split('\n')[1]).toBe(`${dsl.slice(0, 17)}^`);
+    expect(container.querySelector('.ds-problem__caret-pad')?.textContent).toBe(dsl.slice(0, 17));
     expect(screen.getByText(/18번째 열/)).toBeTruthy();
   });
 

@@ -1227,6 +1227,12 @@ a {
   color: var(--status-critical);
 }
 
+/* 오류 열 앞 글자: 자리만 차지하고 보이지 않는다(폭이 다른 글자도 ^가 그 아래에 오게). */
+.ds-problem__caret-pad {
+  visibility: hidden;
+  user-select: none;
+}
+
 .ds-problem__meta {
   margin-top: var(--space-2);
   font-size: var(--font-size-xs);

@@ -182,9 +182,12 @@ export function evaluateFilter(node: Json, event: MockEvent, depth = 0): boolean
       if (actual === null) return false;
       const from = record['from'] === undefined ? null : literalValue(record['from']);
       const to = record['to'] === undefined ? null : literalValue(record['to']);
-      // 반열린 구간 [from, to) — 시간 범위와 같은 규약이다 (spec/ir/README.md §3.4).
-      if (from !== null && compare(actual, from) < 0) return false;
-      if (to !== null && compare(actual, to) >= 0) return false;
+      // 기본은 반열린 구간 [from, to) — 시간 범위와 같은 규약이다(spec/ir/README.md §3.4). include_from·include_to로 바꾼다
+      // (DSL `[a TO b]`·`{a TO b}`, spec/dsl §1).
+      const includeFrom = record['include_from'] !== false;
+      const includeTo = record['include_to'] === true;
+      if (from !== null && (includeFrom ? compare(actual, from) < 0 : compare(actual, from) <= 0)) return false;
+      if (to !== null && (includeTo ? compare(actual, to) > 0 : compare(actual, to) >= 0)) return false;
       return true;
     }
     case 'lt':

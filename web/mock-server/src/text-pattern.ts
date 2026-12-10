@@ -48,15 +48,31 @@ export const queryTooComplex = (pointer: string, reason: string): HttpProblem =>
     { reason, pointer },
   ]);
 
-const tooComplexAt = (pointer: string, position: number, reason: string): HttpProblem =>
-  queryTooComplex(`${pointer}/pattern`, `위치 ${position}: ${reason}`);
+/**
+ * 무늬 안의 오류. `position`은 무늬의 코드 포인트 번호(0부터, IR 4.18 — 서버 `TextPattern`과 같은 자리).
+ * `atEnd`는 무늬 끝에서야 아는 오류(닫히지 않은 `(`·`[`)다 — DSL은 이것을 "마지막 글자 바로 뒤" 열로 옮긴다(spec/dsl §6).
+ */
+export class PatternFault extends Error {
+  constructor(
+    readonly kind: 'invalid' | 'too-complex',
+    readonly position: number,
+    readonly reason: string,
+    readonly atEnd = false,
+  ) {
+    super(`위치 ${position}: ${reason}`);
+    this.name = 'PatternFault';
+  }
+}
+
+const fault = (kind: PatternFault['kind'], position: number, reason: string, atEnd = false): PatternFault =>
+  new PatternFault(kind, position, reason, atEnd);
 
 const isMeta = (cp: number): boolean => cp < 0x10000 && REGEX_META.includes(String.fromCodePoint(cp));
 const isAsciiLetter = (cp: number): boolean => (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122);
 const swapCase = (cp: number): number => cp ^ 0x20;
 const ch = (s: string): number => s.codePointAt(0) ?? -1;
 
-function parseWildcard(cps: number[], pointer: string): Node {
+function parseWildcard(cps: number[]): Node {
   const parts: Node[] = [];
   let stars = 0;
   for (let i = 0; i < cps.length; i++) {
@@ -64,12 +80,12 @@ function parseWildcard(cps: number[], pointer: string): Node {
     if (c === ch('\\')) {
       const next = cps[i + 1];
       if (next !== ch('*') && next !== ch('?') && next !== ch('\\')) {
-        throw invalidPattern(pointer, i, '와일드카드 이스케이프는 \\* \\? \\\\ 뿐이다');
+        throw fault('invalid', i, '와일드카드 이스케이프는 \\* \\? \\\\ 뿐이다');
       }
       parts.push({ k: 'lit', cp: next });
       i++;
     } else if (c === ch('*')) {
-      if (++stars > MAX_STARS) throw tooComplexAt(pointer, i, `\`*\`가 ${MAX_STARS}개를 넘는다`);
+      if (++stars > MAX_STARS) throw fault('too-complex', i, `\`*\`가 ${MAX_STARS}개를 넘는다`);
       parts.push({ k: 'rep', node: { k: 'any' }, min: 0, max: -1 });
     } else if (c === ch('?')) {
       parts.push({ k: 'any' });
@@ -89,12 +105,11 @@ class RegexParser {
 
   constructor(
     private readonly cps: number[],
-    private readonly pointer: string,
   ) {}
 
   parse(): Node {
     const node = this.alt();
-    if (this.i !== this.cps.length) throw invalidPattern(this.pointer, this.i, '짝 없는 `)`');
+    if (this.i !== this.cps.length) throw fault('invalid', this.i, '짝 없는 `)`');
     return node;
   }
 
@@ -112,7 +127,7 @@ class RegexParser {
       branches.push(this.concat());
       if (!this.at('|')) return branches.length === 1 ? branches[0]! : { k: 'alt', branches };
       if (++this.bars > MAX_BARS) {
-        throw tooComplexAt(this.pointer, this.i, `가지가 ${MAX_BARS + 1}개를 넘는다`);
+        throw fault('too-complex', this.i, `가지가 ${MAX_BARS + 1}개를 넘는다`);
       }
       this.i++;
     }
@@ -123,7 +138,7 @@ class RegexParser {
     while (this.more() && !this.at('|') && !this.at(')')) {
       parts.push(this.quantifier(this.atom()));
     }
-    if (parts.length === 0) throw invalidPattern(this.pointer, this.i, '빈 가지');
+    if (parts.length === 0) throw fault('invalid', this.i, '빈 가지');
     return parts.length === 1 ? parts[0]! : { k: 'cat', parts };
   }
 
@@ -132,14 +147,14 @@ class RegexParser {
     const c = this.cps[this.i]!;
     if (c === ch('(')) {
       if (this.cps[this.i + 1] === ch('?')) {
-        throw invalidPattern(this.pointer, start, '`(?` 묶음(플래그·이름·둘러보기)은 받지 않는다');
+        throw fault('invalid', start, '`(?` 묶음(플래그·이름·둘러보기)은 받지 않는다');
       }
       if (++this.depth > MAX_DEPTH) {
-        throw tooComplexAt(this.pointer, start, `묶음 깊이가 ${MAX_DEPTH}을 넘는다`);
+        throw fault('too-complex', start, `묶음 깊이가 ${MAX_DEPTH}을 넘는다`);
       }
       this.i++;
       const inner = this.alt();
-      if (!this.at(')')) throw invalidPattern(this.pointer, this.i, '닫히지 않은 `(`');
+      if (!this.at(')')) throw fault('invalid', this.i, '닫히지 않은 `(`');
       this.i++;
       this.depth--;
       return inner;
@@ -152,8 +167,8 @@ class RegexParser {
     if (c === ch('\\')) {
       const next = this.cps[this.i + 1];
       if (next === undefined || !isMeta(next)) {
-        throw invalidPattern(
-          this.pointer,
+        throw fault(
+          'invalid',
           start,
           '\\ 뒤에는 메타 글자만 온다(줄임 클래스 \\d \\w \\s \\b·역참조는 받지 않는다)',
         );
@@ -162,7 +177,7 @@ class RegexParser {
       return { k: 'lit', cp: next };
     }
     if (isMeta(c)) {
-      throw invalidPattern(this.pointer, start, `이스케이프하지 않은 메타 글자 '${String.fromCodePoint(c)}'`);
+      throw fault('invalid', start, `이스케이프하지 않은 메타 글자 '${String.fromCodePoint(c)}'`);
     }
     this.i++;
     return { k: 'lit', cp: c };
@@ -173,13 +188,13 @@ class RegexParser {
     if (c === ch('\\')) {
       const next = this.cps[this.i + 1];
       if (next === undefined || next >= 0x10000 || !CLASS_ESCAPABLE.includes(String.fromCodePoint(next))) {
-        throw invalidPattern(this.pointer, this.i, '클래스 안 이스케이프는 \\\\ \\] \\[ \\^ \\- 뿐이다');
+        throw fault('invalid', this.i, '클래스 안 이스케이프는 \\\\ \\] \\[ \\^ \\- 뿐이다');
       }
       this.i += 2;
       return next;
     }
     if (c === ch('[') || c === ch(']') || c === ch('-')) {
-      throw invalidPattern(this.pointer, this.i, `클래스 안의 '${String.fromCodePoint(c)}'는 이스케이프한다`);
+      throw fault('invalid', this.i, `클래스 안의 '${String.fromCodePoint(c)}'는 이스케이프한다`);
     }
     this.i++;
     return c;
@@ -195,9 +210,9 @@ class RegexParser {
     }
     const ranges: number[] = [];
     for (;;) {
-      if (!this.more()) throw invalidPattern(this.pointer, start, '닫히지 않은 `[`');
+      if (!this.more()) throw fault('invalid', start, '닫히지 않은 `[`', true);
       if (this.at(']')) {
-        if (ranges.length === 0) throw invalidPattern(this.pointer, start, '빈 클래스');
+        if (ranges.length === 0) throw fault('invalid', start, '빈 클래스');
         this.i++;
         return { k: 'cls', negated, ranges };
       }
@@ -205,9 +220,9 @@ class RegexParser {
       let hi = lo;
       if (this.at('-')) {
         this.i++;
-        if (!this.more()) throw invalidPattern(this.pointer, start, '닫히지 않은 `[`');
+        if (!this.more()) throw fault('invalid', start, '닫히지 않은 `[`', true);
         hi = this.classChar();
-        if (lo > hi) throw invalidPattern(this.pointer, this.i, '범위의 앞이 뒤보다 크다');
+        if (lo > hi) throw fault('invalid', this.i, '범위의 앞이 뒤보다 크다');
       }
       ranges.push(lo, hi);
     }
@@ -230,7 +245,7 @@ class RegexParser {
     } else if (this.at('{')) {
       this.i++;
       const n = this.number();
-      if (n < 0) throw invalidPattern(this.pointer, start, '`{` 뒤에 수가 없다(`{,m}`은 받지 않는다)');
+      if (n < 0) throw fault('invalid', start, '`{` 뒤에 수가 없다(`{,m}`은 받지 않는다)');
       let m = n;
       if (this.at(',')) {
         this.i++;
@@ -238,24 +253,24 @@ class RegexParser {
           m = -1;
         } else {
           m = this.number();
-          if (m < 0) throw invalidPattern(this.pointer, this.i, '`{n,m}`의 m이 수가 아니다');
+          if (m < 0) throw fault('invalid', this.i, '`{n,m}`의 m이 수가 아니다');
         }
       }
-      if (!this.at('}')) throw invalidPattern(this.pointer, this.i, '닫히지 않은 `{`');
+      if (!this.at('}')) throw fault('invalid', this.i, '닫히지 않은 `{`');
       this.i++;
-      if (m >= 0 && n > m) throw invalidPattern(this.pointer, start, '`{n,m}`에서 n > m');
+      if (m >= 0 && n > m) throw fault('invalid', start, '`{n,m}`에서 n > m');
       if (n > MAX_REPEAT || m > MAX_REPEAT) {
-        throw tooComplexAt(this.pointer, start, `반복 상한 ${MAX_REPEAT}을 넘는다`);
+        throw fault('too-complex', start, `반복 상한 ${MAX_REPEAT}을 넘는다`);
       }
       [min, max] = [n, m];
     } else {
       return atom;
     }
     if (++this.quantifiers > MAX_QUANTIFIERS) {
-      throw tooComplexAt(this.pointer, start, `수량자가 ${MAX_QUANTIFIERS}개를 넘는다`);
+      throw fault('too-complex', start, `수량자가 ${MAX_QUANTIFIERS}개를 넘는다`);
     }
     if (this.at('*') || this.at('+') || this.at('?') || this.at('{')) {
-      throw invalidPattern(this.pointer, this.i, '겹친 수량자(게으른·소유 수량자 포함)는 받지 않는다');
+      throw fault('invalid', this.i, '겹친 수량자(게으른·소유 수량자 포함)는 받지 않는다');
     }
     return { k: 'rep', node: atom, min, max };
   }
@@ -284,11 +299,9 @@ class Nfa {
   readonly tests: Test[] = [];
   private start = 0;
 
-  constructor(private readonly pointer: string) {}
-
   private add(kind: number, out1: number, out2: number): number {
     if (this.kind.length >= MAX_STATES) {
-      throw tooComplexAt(this.pointer, 0, `무늬를 펼친 자동자가 ${MAX_STATES} 상태를 넘는다`);
+      throw fault('too-complex', 0, `무늬를 펼친 자동자가 ${MAX_STATES} 상태를 넘는다`);
     }
     this.kind.push(kind);
     this.out1.push(out1);
@@ -393,19 +406,38 @@ export interface CompiledPattern {
 }
 
 /**
- * 무늬를 검사하고 만든다.
+ * 무늬를 검사하고 만든다 — 오류를 무늬 안 위치로 던진다(DSL 파서가 열로 옮긴다).
+ * @throws PatternFault 문법(`invalid`)·상한(`too-complex`). 길이(1~256)는 부르는 쪽이 먼저 본다
+ */
+export function buildPattern(op: PatternOp, pattern: string): CompiledPattern {
+  const cps = Array.from(pattern, (c) => c.codePointAt(0)!);
+  const root = op === 'wildcard' ? parseWildcard(cps) : new RegexParser(cps).parse();
+  const nfa = new Nfa();
+  nfa.compile(root);
+  return nfa;
+}
+
+/** 무늬 길이(코드 포인트). */
+export const patternLength = (pattern: string): number => Array.from(pattern).length;
+
+/**
+ * IR 노드의 무늬를 검사하고 만든다.
  * @param pointer 오류에 적을 노드의 JSON Pointer
  * @throws HttpProblem 길이(`bad-request`), 문법(`invalid-pattern`), 상한(`query-too-complex`)
  */
 export function compilePattern(op: PatternOp, pattern: string, pointer: string): CompiledPattern {
-  const cps = Array.from(pattern, (c) => c.codePointAt(0)!);
-  if (cps.length === 0 || cps.length > MAX_LENGTH) {
-    throw new HttpProblem(400, 'urn:problem:common.bad-request', '요청 모양이 명세와 다르다', `무늬의 길이는 1~${MAX_LENGTH} 코드 포인트다`, [
-      { reason: `무늬의 길이는 1~${MAX_LENGTH} 코드 포인트다`, pointer: `${pointer}/pattern` },
+  const length = patternLength(pattern);
+  if (length === 0 || length > MAX_LENGTH) {
+    const reason = `무늬의 길이는 1~${MAX_LENGTH} 코드 포인트다`;
+    throw new HttpProblem(400, 'urn:problem:common.bad-request', '요청 모양이 명세와 다르다', reason, [
+      { reason, pointer: `${pointer}/pattern` },
     ]);
   }
-  const root = op === 'wildcard' ? parseWildcard(cps, pointer) : new RegexParser(cps, pointer).parse();
-  const nfa = new Nfa(pointer);
-  nfa.compile(root);
-  return nfa;
+  try {
+    return buildPattern(op, pattern);
+  } catch (e) {
+    if (!(e instanceof PatternFault)) throw e;
+    if (e.kind === 'invalid') throw invalidPattern(pointer, e.position, e.reason);
+    throw queryTooComplex(`${pointer}/pattern`, `위치 ${e.position}: ${e.reason}`);
+  }
 }

@@ -17,15 +17,18 @@ export interface ProblemViewProps {
   readonly dsl?: string;
 }
 
-function caretLine(dsl: string, item: ProblemItem): string | null {
+/**
+ * 오류 자리를 가리키는 두 줄: 입력 한 줄과 그 아래 `^`. `column`은 줄 안의 UTF-16 코드 단위(1부터, spec/dsl §6)라
+ * 문자열 색인으로 바로 자른다. 앞 글자를 공백 개수로 바꾸지 않고 **보이지 않게 그대로** 깔아 `^`를 민다 — 한글·이모지처럼
+ * 고정폭 글꼴에서도 폭이 다른 글자가 앞에 있어도 `^`가 그 글자 아래에 온다.
+ */
+function caretLine(dsl: string, item: ProblemItem): { readonly source: string; readonly prefix: string } | null {
   if (item.column === undefined) return null;
-  // column은 1부터 센다 (common.yaml ProblemItem.column).
   const line = item.line ?? 1;
-  const lines = dsl.split('\n');
-  const source = lines[line - 1];
+  const source = dsl.split('\n')[line - 1];
   if (source === undefined) return null;
-  const sanitized = sanitizeCell(source) ?? '';
-  return `${sanitized}\n${' '.repeat(Math.max(0, item.column - 1))}^`;
+  const prefix = source.slice(0, Math.max(0, Math.min(source.length, item.column - 1)));
+  return { source: sanitizeCell(source) ?? '', prefix: sanitizeCell(prefix) ?? '' };
 }
 
 export function ProblemView({ error, dsl }: ProblemViewProps) {
@@ -65,7 +68,13 @@ export function ProblemView({ error, dsl }: ProblemViewProps) {
               <li className="ds-problem__item" key={`${item.reason}-${at}`}>
                 {where.length > 0 && <span>{where}: </span>}
                 {sanitizeCell(item.reason)}
-                {caret !== null && <code className="ds-problem__caret">{caret}</code>}
+                {caret !== null && (
+                  <code className="ds-problem__caret">
+                    {caret.source}
+                    {'\n'}
+                    <span className="ds-problem__caret-pad">{caret.prefix}</span>^
+                  </code>
+                )}
                 {caret === null && item.snippet !== undefined && (
                   <code className="ds-problem__caret">{sanitizeCell(item.snippet)}</code>
                 )}

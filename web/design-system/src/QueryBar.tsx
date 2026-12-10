@@ -6,7 +6,7 @@
  *
  * 질의 글자는 사용자 입력이다. 그대로 서버에 보내고 화면에는 React가 이스케이프한 글자로만 보인다.
  */
-import type { ReactNode, Ref } from 'react';
+import { useRef, type ReactNode, type Ref } from 'react';
 import { Icon } from './icons.tsx';
 import { MenuList, Popover, usePopover, type MenuItem } from './Popover.tsx';
 
@@ -44,31 +44,69 @@ export interface QueryInputProps {
   readonly inputRef?: Ref<HTMLTextAreaElement>;
   /** 입력 앞 작은 표식(질의 언어 이름 등). */
   readonly language?: string;
+  /**
+   * 글자 강조(J28). 받은 글자를 조각(span)으로 나눠 돌려준다 — 입력 칸 뒤에 같은 글꼴·같은 자리로 겹쳐 그린다.
+   * 조각의 글자를 이어 붙이면 `value`와 같아야 한다(자리가 어긋나지 않게). 강조는 보기만이고 입력은 textarea 그대로다.
+   */
+  readonly highlight?: (value: string) => ReactNode;
+  /** 언어 표식 옆의 도움말 자리(문법 표 등). */
+  readonly help?: ReactNode;
 }
 
 /**
  * 한 줄로 시작해 내용만큼 늘어나는 질의 칸(최대 몇 줄은 CSS가 묶는다). 긴 DSL도 잘리지 않고, 평소에는 한 줄이다.
  */
-export function QueryInput({ value, onChange, onSubmit, placeholder, label, maxLength, inputRef, language }: QueryInputProps) {
+export function QueryInput({
+  value,
+  onChange,
+  onSubmit,
+  placeholder,
+  label,
+  maxLength,
+  inputRef,
+  language,
+  highlight,
+  help,
+}: QueryInputProps) {
+  const backdrop = useRef<HTMLPreElement | null>(null);
+  const field = (
+    <textarea
+      ref={inputRef}
+      className={highlight === undefined ? 'ds-queryinput__field' : 'ds-queryinput__field ds-queryinput__field--overlay'}
+      rows={1}
+      value={value}
+      spellCheck={false}
+      maxLength={maxLength}
+      placeholder={placeholder}
+      aria-label={label}
+      onChange={(event) => onChange(event.target.value)}
+      onScroll={(event) => {
+        // 내용이 칸보다 길면 textarea가 스크롤한다 — 뒤의 강조도 같이 움직인다.
+        if (backdrop.current !== null) backdrop.current.scrollTop = event.currentTarget.scrollTop;
+      }}
+      onKeyDown={(event) => {
+        if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
+        event.preventDefault();
+        onSubmit();
+      }}
+    />
+  );
   return (
     <div className="ds-queryinput">
       <Icon name="search" size="sm" className="ds-queryinput__icon" />
-      <textarea
-        ref={inputRef}
-        className="ds-queryinput__field"
-        rows={1}
-        value={value}
-        spellCheck={false}
-        maxLength={maxLength}
-        placeholder={placeholder}
-        aria-label={label}
-        onChange={(event) => onChange(event.target.value)}
-        onKeyDown={(event) => {
-          if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing) return;
-          event.preventDefault();
-          onSubmit();
-        }}
-      />
+      {highlight === undefined ? (
+        field
+      ) : (
+        <div className="ds-queryinput__editor">
+          {/* 끝의 빈 줄 하나: textarea가 마지막 줄바꿈 뒤 빈 줄까지 높이를 잡는 것과 맞춘다. */}
+          <pre ref={backdrop} className="ds-queryinput__highlight" aria-hidden="true">
+            {highlight(value)}
+            {'\n'}
+          </pre>
+          {field}
+        </div>
+      )}
+      {help !== undefined && <span className="ds-queryinput__help">{help}</span>}
       {language !== undefined && <span className="ds-queryinput__lang">{language}</span>}
     </div>
   );

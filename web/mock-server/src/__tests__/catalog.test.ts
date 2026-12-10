@@ -163,8 +163,8 @@ describe('DSL 부분집합 (H1 문법)', () => {
     }
   });
 
-  it('접미어 와일드카드는 거절한다 (H1 §1.3)', () => {
-    expect(() => parseMockDsl('signature : *scan')).toThrowError(/와일드카드/);
+  it('접미어 짧은 표기는 v1부터 ends_with다 (spec/dsl §7)', () => {
+    expect(parseMockDsl('signature : *scan')).toEqual({ op: 'ends_with', field: 'signature', value: 'scan', case_sensitive: false });
   });
 
   it('범위 트리 건수(group_by 3차원)가 명세를 지킨다', () => {

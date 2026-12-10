@@ -20,6 +20,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ApiError,
   ENGINE_SELECTIONS,
   KNOWN_ENGINES,
   compareEngines,
@@ -80,6 +81,8 @@ import {
   type ScopeCounts,
 } from './catalog.ts';
 import { ConditionChips } from './ConditionChips.tsx';
+import { DslHelp, renderDsl } from './DslSyntax.tsx';
+import { userErrorOffset } from './dsl-syntax.ts';
 import { FieldPanel, type OpenField } from './FieldPanel.tsx';
 import { FieldValuePopover, TOP_VALUES, type PopoverCache } from './FieldValuePopover.tsx';
 import { HistogramCard } from './HistogramCard.tsx';
@@ -560,6 +563,12 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
   const rows = search.data?.rows ?? null;
   const selected = selectedRow === null || rows === null ? undefined : rows[selectedRow];
   const dirty = example === null && dslDraft !== state.dsl;
+  // 서버가 준 오류 자리를 입력 위에 밑줄로 — 보낸 뒤 고치지 않은 동안만(고치면 자리가 맞지 않는다).
+  const dslError = search.error instanceof ApiError ? search.error.items.find((item) => item.column !== undefined) : undefined;
+  const errorAt =
+    dslError === undefined || dirty || source.kind !== 'dsl'
+      ? null
+      : userErrorOffset(source.dsl, state.dsl, dslError.line, dslError.column);
 
   return (
     <div className="disc" hidden={!active}>
@@ -629,6 +638,8 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
                 label="검색 DSL"
                 placeholder="action = deny AND dst_port = 445"
                 language="DSL"
+                highlight={(value) => renderDsl(value, errorAt)}
+                help={<DslHelp />}
               />
             )
           }

@@ -54,6 +54,7 @@ import {
   type TableColumn,
   type TableRow,
 } from '@web/design-system';
+import { DslHelp, renderDsl } from '../search/DslSyntax.tsx';
 import { PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import { drilldownHash, readContext, writeContext } from '../context/console-context.ts';
@@ -259,6 +260,8 @@ export function StatsPage() {
                   label="조건 DSL"
                   placeholder="category = threat"
                   language="DSL"
+                  highlight={(value) => renderDsl(value, null)}
+                  help={<DslHelp />}
                 />
               )
             }
