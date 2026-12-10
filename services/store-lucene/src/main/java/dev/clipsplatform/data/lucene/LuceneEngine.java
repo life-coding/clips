@@ -91,7 +91,8 @@ public final class LuceneEngine implements QueryEngine {
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                     "contains", "starts_with", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-            Set.of("count", "distinct_count", "sum"),
+            // S13 percentile: 정확 계산만(값을 모두 들고 선형 보간, 메모리 상한 안) — 근사 질의도 정확으로 답한다(3.33). G21.
+            Set.of("count", "distinct_count", "sum", "percentile"),
             // 엔진이 최소한 지원해야 하는 간격 (spec/ir/common.schema.json Interval 설명). 버킷을 내림으로 만들므로
             // 다른 간격도 할 수 있지만, 기준 구현과 같은 집합만 신고해 비교 조건을 맞춘다.
             Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
