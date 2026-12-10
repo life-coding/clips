@@ -156,6 +156,27 @@ class EntitySourceTest {
     }
 
     @Test
+    @DisplayName("meta.covered: 날 단위로 넓혀 읽은 구간 — 날 경계에 맞으면 없음, 지평에 잘리면 지평부터, 전부 지평 앞이면 빈 구간")
+    void covered() throws Exception {
+        ExecutionContext ctx = context(TENANT);
+        String hour = "\"time_range\":{\"from\":\"2026-12-08T10:00:00Z\",\"to\":\"2026-12-08T10:30:00Z\"}";
+        assertEquals(Optional.of(dev.clipsplatform.data.query.ir.TimeRange.of(Instant.parse("2026-12-08T00:00:00Z"),
+                Instant.parse("2026-12-09T00:00:00Z"))), engine.search(search(hour, ""), ctx, row -> true).covered());
+        assertEquals(Optional.empty(), engine.aggregate(aggregation("{\"kind\":\"count\"}"), ctx).covered(),
+                "날 경계에 맞은 기간은 그대로 읽었다");
+        String old = "\"time_range\":{\"from\":\"2026-08-01T00:00:00Z\",\"to\":\"2026-12-09T00:00:00Z\"}";
+        assertEquals(Instant.parse("2026-09-11T00:00:00Z"),
+                engine.search(search(old, ""), ctx, row -> true).covered().orElseThrow().from(), "지평(오늘 − 90일)부터");
+        String beyond = "\"time_range\":{\"from\":\"2026-08-01T00:00:00Z\",\"to\":\"2026-08-02T00:00:00Z\"}";
+        dev.clipsplatform.data.query.ir.TimeRange empty = engine.search(search(beyond, ""), ctx, row -> true).covered()
+                .orElseThrow();
+        assertEquals(empty.from(), empty.to());
+        // 다른 원천은 요청 범위 그대로다.
+        assertEquals(Optional.empty(), engine.search(IrReader.readSearchQuery(Json.parse("{\"version\":\"v0\"," + hour
+                + "}"), "/ir"), ctx, row -> true).covered());
+    }
+
+    @Test
     @DisplayName("보관 지평: 지평 밖 날은 행도 처음 본 날도 만들지 않는다")
     void retentionHorizon() throws Exception {
         assertEquals(0, searchAll("\"time_range\":{\"from\":\"2026-08-01T00:00:00Z\","

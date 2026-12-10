@@ -190,7 +190,12 @@ class ClickHouseRoundTripTest {
         AggregationOutcome expected = memory.aggregate(query, ctx(TENANT));
         AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
         assertEquals(columns(expected.columns()), columns(actual.columns()), example.toString());
-        assertEquals(rows(expected.rows()), rows(actual.rows()), example.toString());
+        if (PercentileParity.applies(query)) {
+            // S13 근사 백분위(q23): 값이 아니라 순위 오차 ≤ 1%로 같다(3.33).
+            PercentileParity.assertWithinRankError(memory, engine, query, ctx(TENANT));
+        } else {
+            assertEquals(rows(expected.rows()), rows(actual.rows()), example.toString());
+        }
         // 공격 행(원천 attacks)은 롤업 개념 밖이라 비운다(spec/ir §3.3). 레코드는 롤업 사용 여부를 알려야 한다.
         assertEquals(query.source() == dev.clipsplatform.data.query.ir.Source.RECORDS, actual.fromRollup().isPresent(),
                 example.toString());

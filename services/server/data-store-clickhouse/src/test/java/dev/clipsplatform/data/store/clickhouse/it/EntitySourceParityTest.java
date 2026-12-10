@@ -164,16 +164,27 @@ class EntitySourceParityTest {
                         + "\"field\":\"entity_days\"}],\"limit\":10}"},
                 new String[] {"고유 값 수", "D-5", "D+1", null, "{\"kind\":\"distinct_count\",\"field\":\"entity_value\","
                         + "\"approximate\":false}"},
-                new String[] {"보관 지평 밖", "D-100", "D-99", null, "{\"kind\":\"count\"}"});
+                new String[] {"보관 지평 밖", "D-100", "D-99", null, "{\"kind\":\"count\"}"},
+                new String[] {"q22 처음 본 것을 엔진에서(having 시각)", "D-2", "D-1", "{\"op\":\"and\",\"nodes\":["
+                        + kindSrc + "," + threat + "]}", "{\"kind\":\"group_by\",\"fields\":[\"entity_ip\"],"
+                        + "\"metrics\":[{\"op\":\"min\",\"field\":\"entity_first_seen\",\"alias\":\"first_seen\"},"
+                        + "{\"op\":\"sum\",\"field\":\"entity_events\"}],\"having\":[{\"key\":\"first_seen\","
+                        + "\"op\":\"gte\",\"value\":{\"type\":\"timestamp\",\"value\":\"%D-2%\"}}],"
+                        + "\"sort\":[{\"key\":\"first_seen\",\"order\":\"desc\"}],\"limit\":100}"},
+                new String[] {"백분위(정확)·having 수", "D-5", "D+1", null, "{\"kind\":\"group_by\",\"fields\":["
+                        + "\"entity_kind\"],\"metrics\":[{\"op\":\"percentile\",\"field\":\"entity_events\",\"p\":50,"
+                        + "\"approximate\":false},{\"op\":\"count\"}],\"having\":[{\"key\":\"count\",\"op\":\"gte\","
+                        + "\"value\":{\"type\":\"int64\",\"value\":2}}],\"limit\":10}"});
     }
 
     @ParameterizedTest(name = "{0}")
     @MethodSource("aggregations")
     void aggregationMatchesInMemory(String name, String from, String to, String filter, String aggregation)
             throws Exception {
-        AggregationQuery query = aggregation(from, to, filter, aggregation);
+        AggregationQuery query = aggregation(from, to, filter, aggregation.replace("%D-2%", at("D-2").toString()));
         AggregationOutcome expected = memory.aggregate(query, ctx(TENANT));
         AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
+        assertEquals(expected.covered(), actual.covered(), name + ": meta.covered");
         assertEquals(columns(expected.columns()), columns(actual.columns()), name);
         assertEquals(rows(expected.rows()), rows(actual.rows()), name);
         assertTrue(actual.fromRollup().isEmpty(), "개체 행은 롤업을 쓰지 않는다 — from_rollup을 비운다");

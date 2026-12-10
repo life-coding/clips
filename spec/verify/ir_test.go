@@ -22,10 +22,8 @@ var irSchemaFiles = []string{
 var irExampleDirs = map[string]string{
 	"search": "query.schema.json",
 	"stats":  "aggregation.schema.json",
-	// S13 예제(q20~q23: having·percentile·원천 attacks time_series): 엔진(H)이 실행하기 전까지 스키마 검사만.
-	"pending": "aggregation.schema.json",
 	// 엔진이 아직 실행하지 못하는 새 기능의 예제는 pending/(집계)·pending-search/(검색)에 두고 여기 항목을 더해
-	// 스키마 검사만 받게 한다(구현 테스트는 stats/·search/만 읽는다). S7 예제는 H14가, S8 원천 attacks 예제는 H15가, S12 원천 entities 예제(q19)는 H18이 옮겼다.
+	// 스키마 검사만 받게 한다(구현 테스트는 stats/·search/만 읽는다). S7 예제는 H14가, S8 원천 attacks 예제는 H15가, S12 원천 entities 예제(q19)는 H18이, S13 예제(q20~q23)는 H19가 옮겼다.
 }
 
 // F4 완료 기준: IR 예제 8개 이상.

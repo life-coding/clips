@@ -136,7 +136,7 @@ final class Compare {
             return EngineRun.ok(engine, execution.outcome().tookMillis(),
                     execution.outcome().scannedRows(), execution.outcome().rows().size(),
                     execution.outcome().truncated(), execution.outcome().fromRollup(),
-                    tableFingerprints(execution, averageColumns(query)));
+                    tableFingerprints(execution, averageColumns(query), approximatePercentileColumns(query)));
         } catch (QueryException e) {
             return EngineRun.failed(engine, e, caller.requestId());
         }
@@ -151,16 +151,10 @@ final class Compare {
      * 부동소수 합의 순서가 엔진마다 달라 마지막 자리가 갈린다.
      */
     private static Set<String> averageColumns(AggregationQuery query) {
-        List<Metric> metrics = switch (query.aggregation()) {
-            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
-            case Aggregation.TimeSeries ts -> ts.metrics();
-            case Aggregation.GroupBy gb -> gb.metrics();
-            case Aggregation.Count ignored -> List.of();
-            case Aggregation.DistinctCount ignored -> List.of();
-        };
         Set<String> names = new HashSet<>();
-        for (Metric metric : metrics) {
-            if (metric.op() == MetricOp.AVG) {
+        for (Metric metric : metricsOf(query)) {
+            // 정확 백분위도 선형 보간이라 부동소수 순서에 따라 마지막 자리가 갈린다 — avg와 같이 본다.
+            if (metric.op() == MetricOp.AVG || (metric.op() == MetricOp.PERCENTILE && !metric.approximateAllowed())) {
                 names.add(metric.columnName());
             }
         }
@@ -168,11 +162,36 @@ final class Compare {
     }
 
     /**
+     * 근사 백분위(spec/ir/README.md 3.33) 칸 이름. 계약은 "순위 오차 ≤ 1%"인데, 그것을 보려면 입력 값이 있어야 한다 — 비교
+     * 엔드포인트는 두 엔진의 결과 표만 가지므로 이 칸의 값은 지문에서 뺀다(다른 칸·행 수·그룹은 그대로 비교한다).
+     */
+    private static Set<String> approximatePercentileColumns(AggregationQuery query) {
+        Set<String> names = new HashSet<>();
+        for (Metric metric : metricsOf(query)) {
+            if (metric.op() == MetricOp.PERCENTILE && metric.approximateAllowed()) {
+                names.add(metric.columnName());
+            }
+        }
+        return names;
+    }
+
+    private static List<Metric> metricsOf(AggregationQuery query) {
+        return switch (query.aggregation()) {
+            case Aggregation.TopN topN -> List.of(topN.effectiveMetric());
+            case Aggregation.TimeSeries ts -> ts.metrics();
+            case Aggregation.GroupBy gb -> gb.metrics();
+            case Aggregation.Count ignored -> List.of();
+            case Aggregation.DistinctCount ignored -> List.of();
+        };
+    }
+
+    /**
      * 행 지문. avg 칸은 유효숫자 {@value #AVERAGE_DIGITS}자리로 반올림해 적는다 — 상대 오차 1e-9 안의 차이를 같은
      * 지문으로 만든다(3.25). 반올림 경계에 걸친 두 값은 다르다고 나올 수 있으나 그 확률은 무시할 만하고, 틀린 쪽은
      * "다르다"(안전한 쪽)다.
      */
-    private static List<String> tableFingerprints(AggregationExecution execution, Set<String> averageColumns) {
+    private static List<String> tableFingerprints(AggregationExecution execution, Set<String> averageColumns,
+            Set<String> approximatePercentiles) {
         List<ResultColumn> columns = execution.outcome().columns();
         List<String> rows = new ArrayList<>(execution.outcome().rows().size());
         for (List<Object> row : execution.outcome().rows()) {
@@ -181,7 +200,10 @@ final class Compare {
             writer.beginArray();
             for (int i = 0; i < row.size(); i++) {
                 Object value = row.get(i);
-                if (value instanceof Double number && Double.isFinite(number) && i < columns.size()
+                if (i < columns.size() && approximatePercentiles.contains(columns.get(i).name())) {
+                    // 값 대신 있음/없음만 비교한다(위 approximatePercentileColumns).
+                    value = value == null ? null : "~";
+                } else if (value instanceof Double number && Double.isFinite(number) && i < columns.size()
                         && averageColumns.contains(columns.get(i).name())) {
                     value = new BigDecimal(number).round(new MathContext(AVERAGE_DIGITS)).doubleValue();
                 }

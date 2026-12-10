@@ -7,11 +7,13 @@ package dev.clipsplatform.data.query.source;
 import dev.clipsplatform.data.query.fields.Collation;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.FieldType;
+import dev.clipsplatform.data.query.ir.TimeRange;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Objects;
+import java.util.Optional;
 
 /**
  * 원천 {@code entities}의 이름 공간(spec/ir/README.md §3.4, §4 4.12)과 날 범위 계산.
@@ -134,5 +136,29 @@ public final class EntitySource {
      */
     public static LocalDate horizonDay(LocalDate todayUtc, int retentionDays) {
         return todayUtc.minusDays(retentionDays);
+    }
+
+    /**
+     * 실제로 읽는 구간(응답 {@code meta.covered}, spec/ir/README.md §3.4): [max(⌊from⌋, 지평)날 0시, ⌈to⌉날 0시). 기간 전체가 지평
+     * 앞이면 {@code from} = {@code to}인 빈 구간.
+     *
+     * @return 요청 범위와 같으면(날 경계에 맞고 지평 안) 빈 값 — 그때는 응답에 싣지 않는다
+     */
+    public static Optional<TimeRange> covered(TimeRange range, LocalDate todayUtc, int retentionDays) {
+        LocalDate to = toDay(range.to());
+        LocalDate from = fromDay(range.from());
+        LocalDate horizon = horizonDay(todayUtc, retentionDays);
+        if (from.isBefore(horizon)) {
+            from = horizon;
+        }
+        if (from.isAfter(to)) {
+            from = to;
+        }
+        Instant start = from.atStartOfDay(ZoneOffset.UTC).toInstant();
+        Instant end = to.atStartOfDay(ZoneOffset.UTC).toInstant();
+        if (start.equals(range.from()) && end.equals(range.to())) {
+            return Optional.empty();
+        }
+        return Optional.of(new TimeRange(range.field(), start, end));
     }
 }

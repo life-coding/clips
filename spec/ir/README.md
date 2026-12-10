@@ -34,7 +34,7 @@
 | [query.schema.json](query.schema.json) | **검색 질의 전체.** `POST /api/v1/logs/search` 본문 | 그렇다 |
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
 | [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 9개(q18: S8 원천 `attacks` 검색 — H15가 구현과 함께 `pending-search/`에서 옮김) | |
-| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 14개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가, q19: S12 원천 `entities` — H18이 구현과 함께 `pending/`에서 옮김) | |
+| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 18개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가, q19: S12 원천 `entities` — H18이, q20~q23: S13 `having`·`percentile`·공격 시계열 — H19가 구현과 함께 `pending/`에서 옮김) | |
 | [sources.json](sources.json) | 원천(`source`)마다 쓸 수 있는 필드·집계 종류·시간 칸. 지금은 `attacks`만(§3.3). `records`의 필드는 스키마 레지스트리가 소유한다(§6) | 아니다 (목록) |
 
 - JSON Schema **draft 2020-12**.
@@ -338,7 +338,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 3.40 | **롤업·원천.** `having`은 롤업 선택(3.29)을 바꾸지 않는다. 모든 원천(`records`·`attacks`·`entities`)에 같다. 원천 `entities`의 "장비를 가로지른 처음 본 것"은 `group_by(entity_ip)` + `min(entity_first_seen)` + `having first_seen gte <from>`으로 엔진에서 고른다(§3.4 — 받은 쪽 `within_range`가 limit에 잘리는 문제가 없다) |
 | 3.41 | **엔진.** `group_by`를 지원하는 엔진은 `having`도 지원한다(별도 capability 없음 — query-engine.md §5.11). ClickHouse `HAVING`, 기준 구현·Lucene은 그룹 표를 만든 뒤 거른다 |
 
-예제: [q20](examples/pending/q20-slow-scan-having.json)(느린 포트 스캔 — 고유 포트 ≥ 20, 건수와 무관), [q22](examples/pending/q22-entities-first-seen-having.json)(장비를 가로지른 처음 본 IP).
+예제: [q20](examples/stats/q20-slow-scan-having.json)(느린 포트 스캔 — 고유 포트 ≥ 20, 건수와 무관), [q22](examples/stats/q22-entities-first-seen-having.json)(장비를 가로지른 처음 본 IP).
 
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 

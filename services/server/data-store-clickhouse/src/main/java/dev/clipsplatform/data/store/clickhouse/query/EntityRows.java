@@ -137,6 +137,11 @@ final class EntityRows implements SourceRows {
         return "e1";
     }
 
+    /** 실제로 읽는 구간(응답 {@code meta.covered}). {@link #rows}와 같은 시계·같은 날 계산이다. */
+    Optional<TimeRange> covered(TimeRange range) {
+        return EntitySource.covered(range, LocalDate.ofInstant(clock.instant(), ZoneOffset.UTC), table.retentionDays());
+    }
+
     /**
      * 테넌트·site·넓힌 날 범위·보관 지평을 건 개체 행(spec/ir/README.md §3.4 표). 칸: {@code e_<필드>}, {@code e_site}.
      */

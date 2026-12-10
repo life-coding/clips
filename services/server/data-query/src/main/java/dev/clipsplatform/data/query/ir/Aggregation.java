@@ -88,14 +88,21 @@ public sealed interface Aggregation {
      * @param metrics 지표
      * @param sort 정렬. 비어 있으면 첫 지표 내림차순
      * @param limit 행 수
+     * @param having 집계 뒤 조건(S13, 0~4개, 모두 참). 비어 있으면 조건 없음
      */
-    record GroupBy(List<String> fields, List<Metric> metrics, List<AggSortKey> sort, int limit)
-            implements Aggregation {
+    record GroupBy(List<String> fields, List<Metric> metrics, List<AggSortKey> sort, int limit,
+            List<HavingCondition> having) implements Aggregation {
 
         public GroupBy {
             fields = List.copyOf(fields);
             metrics = List.copyOf(metrics);
             sort = List.copyOf(sort);
+            having = List.copyOf(having);
+        }
+
+        /** 집계 뒤 조건이 없는 묶기(S13 전 모양). */
+        public GroupBy(List<String> fields, List<Metric> metrics, List<AggSortKey> sort, int limit) {
+            this(fields, metrics, sort, limit, List.of());
         }
 
         @Override

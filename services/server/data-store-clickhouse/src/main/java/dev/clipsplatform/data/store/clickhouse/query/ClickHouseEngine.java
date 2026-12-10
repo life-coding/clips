@@ -20,6 +20,8 @@ import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.HavingCondition;
+import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.IrWriter;
 import dev.clipsplatform.data.query.ir.LiteralType;
@@ -178,7 +180,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                         "contains", "starts_with", "exists"),
                 Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-                Set.of("count", "distinct_count", "sum", "min", "max", "avg"),
+                Set.of("count", "distinct_count", "sum", "min", "max", "avg", "percentile"),
                 Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
                 IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
                 IrSchema.SORT_MAX_ITEMS,
@@ -423,7 +425,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         List<String> dimensions = dimensionsOf(aggregation);
         List<Metric> metrics = metricsOf(aggregation);
         boolean sourceQuery = query.source() != Source.RECORDS;
-        if (sourceQuery && aggregation instanceof Aggregation.TimeSeries) {
+        if (query.source() == Source.ENTITIES && aggregation instanceof Aggregation.TimeSeries) {
             // spec/ir 4.13. 검증기가 먼저 거절한다 — 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
             throw unsupported("원천 " + query.source().wireName() + "는 time_series를 지원하지 않는다");
         }
@@ -520,7 +522,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     order.add(rep(i) + " ASC NULLS FIRST");
                 }
                 sql = "SELECT " + String.join(", ", dimOut) + ", " + String.join(", ", metricOut) + " FROM " + from
-                        + groupBy + " ORDER BY " + String.join(", ", order) + " LIMIT " + gb.limit();
+                        + groupBy + having(gb, metrics, source, params) + " ORDER BY " + String.join(", ", order)
+                        + " LIMIT " + gb.limit();
             }
             default -> sql = "SELECT " + String.join(", ", metricOut) + " FROM " + from;
         }
@@ -567,7 +570,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         // 공격·개체 행은 롤업 개념 밖이라 from_rollup을 비운다(spec/ir §3.3·§3.4 "롤업").
         return new AggregationOutcome(millis(started), result.scannedRows(), columns, rows,
                 sourceQuery ? Optional.empty() : Optional.of(rollup.isPresent()),
-                rollup.map(StorageLayout.Rollup::interval), false, warnings, result.storeTookMillis());
+                rollup.map(StorageLayout.Rollup::interval), false, warnings, result.storeTookMillis())
+                .withCovered(sourceQuery ? sourceCovered(sourceRows(query.source()), query.timeRange()) : Optional.empty());
     }
 
     // ------------------------------------------------------------------ 원천 attacks (S8)·entities (S12)
@@ -618,8 +622,21 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             select.add(cast(m, loc.type()) + " AS m" + i);
         }
         String where = query.filter().map(filter::compile).orElse("1");
+        if (query.aggregation() instanceof Aggregation.TimeSeries) {
+            // spec/ir §3.3 "시계열"(S13): 버킷 = 행 시각(공격 시작)이고, 행은 기간과 겹친 공격이 아니라 기간 안에 시작한 공격이다.
+            String time = "`" + sourceLocation(rows, rows.rowTimeField()).column() + "`";
+            where = "(" + where + ") AND " + time + " >= fromUnixTimestamp64Micro("
+                    + params.add("Int64", Long.toString(micros(query.timeRange().from()))) + ", 'UTC') AND " + time
+                    + " < fromUnixTimestamp64Micro(" + params.add("Int64", Long.toString(micros(query.timeRange().to())))
+                    + ", 'UTC')";
+        }
         String sql = "SELECT " + String.join(", ", select) + " FROM (" + inner + ") WHERE " + where;
         return new RowSet(sql, dimTypes, metricTypes, metricTypes, false, filter.scannedMatch());
+    }
+
+    /** 응답 {@code meta.covered}: 원천 entities만 날 단위로 넓혀 읽는다(spec/ir/README.md §3.4). */
+    private static Optional<TimeRange> sourceCovered(SourceRows rows, TimeRange range) {
+        return rows instanceof EntityRows entityRows ? entityRows.covered(range) : Optional.empty();
     }
 
     private static Location sourceLocation(SourceRows rows, String field) throws QueryException {
@@ -744,7 +761,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         Optional<String> next = more && last != null ? Optional.of(last.encode(sortTypes)) : Optional.empty();
         boolean truncated = stopped || (more && limit < requested);
         List<String> warnings = filter.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
-        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings, storeTook);
+        return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings, storeTook)
+                .withCovered(sourceCovered(rows, query.timeRange()));
     }
 
     /** 원천 칸 하나를 RowBinary에서 읽는다. 값이 없으면 null(행에 넣지 않는다). */
@@ -953,6 +971,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 case MAX -> "max(`max_" + metric.field().orElseThrow() + "`)";
                 case AVG -> "if(sum(`count_" + metric.field().orElseThrow() + "`) = 0, NULL, toFloat64(sum(`sum_"
                         + metric.field().orElseThrow() + "`)) / sum(`count_" + metric.field().orElseThrow() + "`))";
+                // chooseRollup이 percentile 질의에 롤업을 고르지 않는다(3.34).
+                case PERCENTILE -> throw new IllegalStateException("percentile은 롤업으로 답하지 않는다");
             };
         }
         String m = "m" + index;
@@ -972,7 +992,55 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     + (source.metricTypes().get(index) == FieldValueType.DOUBLE
                             ? "sum(" + m + ")" : "toFloat64(sum(toInt128(" + m + ")))")
                     + " / count(" + m + "))";
+            case PERCENTILE -> percentileExpr(metric, m);
         };
+    }
+
+    /**
+     * 백분위(spec/ir 3.30~3.33). 입력은 값 있는·NaN 아닌 값만(3.31), 하나도 없으면 NULL. 정확은 {@code quantileExactInclusive}
+     * (선형 보간 Hyndman–Fan 7 = 3.32와 같은 식), 근사는 {@code quantileTDigest}(순위 오차 ≤ 1% 계약 — 엔진 대조 시험이 잰다).
+     * {@code p}는 IR에서 1~99 정수로 검사된 값이라 SQL 상수로 써도 안전하다.
+     */
+    private static String percentileExpr(Metric metric, String m) {
+        String value = "toFloat64(" + m + ")";
+        String valued = m + " IS NOT NULL AND NOT isNaN(" + value + ")";
+        String level = String.format(java.util.Locale.ROOT, "%.2f", metric.percentile().getAsInt() / 100.0);
+        String function = metric.approximateAllowed() ? "quantileTDigestIf" : "quantileExactInclusiveIf";
+        return "if(countIf(" + valued + ") = 0, NULL, toFloat64(" + function + "(" + level + ")(" + value + ", "
+                + valued + ")))";
+    }
+
+    /**
+     * 집계 뒤 조건(spec/ir §3.6)을 SQL {@code HAVING}으로. 지표 식과 매개변수 리터럴을 비교한다 — 지표가 NULL이면 비교가 NULL이라
+     * 그룹이 빠진다(3.38: null이면 모든 op이 거짓). 시각 지표는 마이크로초로 만든 DateTime64와 비교한다. ClickHouse는 HAVING을
+     * ORDER BY·LIMIT 앞에서 적용한다(3.36).
+     */
+    private static String having(Aggregation.GroupBy groupBy, List<Metric> metrics, RowSet source, SqlParams params) {
+        if (groupBy.having().isEmpty()) {
+            return "";
+        }
+        List<String> conditions = new ArrayList<>();
+        for (HavingCondition condition : groupBy.having()) {
+            int index = metricIndex(metrics, condition.key());
+            Literal literal = condition.value();
+            String value = switch (literal.type()) {
+                case INT64 -> params.add("Int64", Long.toString(literal.longValue()));
+                case DOUBLE -> params.add("Float64", Double.toString(literal.doubleValue()));
+                case TIMESTAMP -> "fromUnixTimestamp64Micro(" + params.add("Int64",
+                        Long.toString(micros(literal.timestampValue()))) + ", 'UTC')";
+                default -> throw new IllegalStateException("having 리터럴 타입은 검사기가 거절했다: " + literal.type());
+            };
+            String op = switch (condition.op()) {
+                case EQ -> " = ";
+                case NE -> " != ";
+                case LT -> " < ";
+                case LTE -> " <= ";
+                case GT -> " > ";
+                case GTE -> " >= ";
+            };
+            conditions.add("(" + metricExpr(metrics.get(index), index, source) + ")" + op + value);
+        }
+        return " HAVING " + String.join(" AND ", conditions);
     }
 
     private String canonicalField(Metric metric) {
@@ -985,9 +1053,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return field.equals(TimeField.EVENT_TIME.wireName()) || field.equals(TimeField.RECV_TIME.wireName());
     }
 
-    /** min·max·avg: 값이 없으면 null이 되는 지표(3.22). */
+    /** min·max·avg·percentile: 값이 없으면 null이 되는 지표(3.22·3.31). */
     private static boolean extremeOrAverage(Metric metric) {
-        return metric.op() == MetricOp.MIN || metric.op() == MetricOp.MAX || metric.op() == MetricOp.AVG;
+        return metric.op() == MetricOp.MIN || metric.op() == MetricOp.MAX || metric.op() == MetricOp.AVG
+                || metric.op() == MetricOp.PERCENTILE;
     }
 
     /**
@@ -999,7 +1068,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         if (!extremeOrAverage(metric)) {
             return "toString(" + expr + ")";
         }
-        String text = metric.op() != MetricOp.AVG && source.metricTypes().get(index) == FieldValueType.TIMESTAMP
+        String text = metric.op() != MetricOp.AVG && metric.op() != MetricOp.PERCENTILE && source.metricTypes().get(index) == FieldValueType.TIMESTAMP
                 ? "toString(toUnixTimestamp64Micro(assumeNotNull(" + expr + ")))"
                 : "toString(assumeNotNull(" + expr + "))";
         return "if(isNull(" + expr + "), '', concat('v', " + text + "))";
@@ -1011,7 +1080,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             case SUM -> source.metricTypes().get(index) == FieldValueType.DOUBLE
                     ? FieldValueType.DOUBLE : FieldValueType.INT64;
             case MIN, MAX -> source.declaredMetricTypes().get(index);
-            case AVG -> FieldValueType.DOUBLE;
+            case AVG, PERCENTILE -> FieldValueType.DOUBLE;
             case COUNT, DISTINCT_COUNT -> FieldValueType.INT64;
         };
     }
@@ -1154,6 +1223,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     case MAX -> !timeAxis(metric) && metricColumns.contains("max_" + canonicalField(metric));
                     case AVG -> metricColumns.contains("sum_" + canonicalField(metric))
                             && metricColumns.contains("count_" + canonicalField(metric));
+                    // 3.34: 합칠 수 있는 백분위 상태가 롤업에 없다 — 원본에서 답한다.
+                    case PERCENTILE -> false;
                 };
             }
             if (ok) {

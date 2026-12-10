@@ -168,6 +168,14 @@ public final class IrWriter {
                     out.put("sort", new JsonArray(keys));
                 }
                 out.put("limit", groupBy.limit());
+                if (!groupBy.having().isEmpty()) {
+                    List<Json> conditions = new ArrayList<>(groupBy.having().size());
+                    for (HavingCondition condition : groupBy.having()) {
+                        conditions.add(JsonObject.builder().put("key", condition.key())
+                                .put("op", condition.op().wireName()).put("value", write(condition.value())).build());
+                    }
+                    out.put("having", new JsonArray(conditions));
+                }
             }
         }
         return out.build();
@@ -176,6 +184,7 @@ public final class IrWriter {
     public static JsonObject write(Metric metric) {
         JsonObject.Builder out = JsonObject.builder().put("op", metric.op().wireName());
         metric.field().ifPresent(field -> out.put("field", field));
+        metric.percentile().ifPresent(p -> out.put("p", p));
         metric.alias().ifPresent(alias -> out.put("alias", alias));
         metric.approximate().ifPresent(approximate -> out.put("approximate", approximate));
         return out.build();

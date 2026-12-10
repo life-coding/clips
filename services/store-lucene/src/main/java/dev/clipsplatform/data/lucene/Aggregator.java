@@ -481,7 +481,7 @@ final class Aggregator {
                         }
                     }
                 }
-                case MIN, MAX, AVG -> throw new IllegalStateException(
+                case MIN, MAX, AVG, PERCENTILE -> throw new IllegalStateException(
                         "지원하지 않는 지표다(capability 검사를 거치지 않았다): " + metric.op().wireName());
             }
         }
@@ -494,7 +494,7 @@ final class Aggregator {
                         : (long) distinct.getOrDefault(metric.columnName(), Set.of()).size();
                 // S7 지표는 이 엔진의 capabilities.metricOps에 없다. 실행 계층(QueryValidator)이 실행 전에
                 // unsupported-capability로 거절하므로 여기 닿으면 검증을 건너뛴 호출이다 — 틀린 값을 내지 않고 멈춘다.
-                case MIN, MAX, AVG -> throw new IllegalStateException(
+                case MIN, MAX, AVG, PERCENTILE -> throw new IllegalStateException(
                         "지원하지 않는 지표다(capability 검사를 거치지 않았다): " + metric.op().wireName());
             };
         }

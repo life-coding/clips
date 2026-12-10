@@ -6,15 +6,19 @@ package dev.clipsplatform.data.query;
 
 import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.FieldType;
 import dev.clipsplatform.data.query.ir.AggSortKey;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.HavingCondition;
 import dev.clipsplatform.data.query.ir.IrException;
+import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.query.ir.Metric;
+import dev.clipsplatform.data.query.ir.MetricOp;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeField;
@@ -24,6 +28,7 @@ import dev.clipsplatform.data.query.source.EntitySource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 
@@ -112,9 +117,17 @@ public final class QueryValidator {
      * @throws IrException 거절한다. {@code problemType}이 이유를 가리킨다
      */
     public void validate(SearchQuery query, Capabilities capabilities) throws IrException {
+        // S13 검사 순서(spec/ir/README.md §4 4.15 아래): IR 규칙을 엔진 능력보다 먼저 — 능력을 모두 연 첫 번째 검사가 IR 규칙만
+        // 거절하고, 두 번째 검사가 실제 능력을 본다. 그래서 같은 질의의 오류 종류가 엔진마다 갈리지 않는다(예: 목록 칸 = 늘
+        // field-type-mismatch, 엔진이 그 칸을 unsupportedFieldUses에 적었어도).
+        check(query, permissive(capabilities, Optional.empty()));
+        check(query, capabilities);
+    }
+
+    private void check(SearchQuery query, Capabilities capabilities) throws IrException {
         QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
         if (chosen != this) {
-            chosen.validate(query, capabilities);
+            chosen.check(query, capabilities);
             return;
         }
         validateTimeRange(query.timeRange());
@@ -148,9 +161,14 @@ public final class QueryValidator {
      * @throws IrException 거절한다
      */
     public void validate(CountQuery query, Capabilities capabilities) throws IrException {
+        check(query, permissive(capabilities, Optional.empty()));
+        check(query, capabilities);
+    }
+
+    private void check(CountQuery query, Capabilities capabilities) throws IrException {
         QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
         if (chosen != this) {
-            chosen.validate(query, capabilities);
+            chosen.check(query, capabilities);
             return;
         }
         validateTimeRange(query.timeRange());
@@ -167,17 +185,55 @@ public final class QueryValidator {
      * @throws IrException 거절한다
      */
     public void validate(AggregationQuery query, Capabilities capabilities, long maxRows) throws IrException {
+        Optional<String> interval = query.aggregation() instanceof Aggregation.TimeSeries timeSeries
+                ? Optional.of(timeSeries.interval().wireName()) : Optional.empty();
+        check(query, permissive(capabilities, interval), maxRows);
+        check(query, capabilities, maxRows);
+    }
+
+    /**
+     * IR 규칙만 보는 첫 검사의 능력: 모든 연산·원천을 하고 필드별 제약이 없는 엔진. 상한(차원·정렬 키 수)은 IR 스키마 상한이다.
+     * 질의의 간격 하나만 더하면 간격 검사도 IR 규칙(형식)만 남는다.
+     */
+    private static Capabilities permissive(Capabilities actual, Optional<String> interval) {
+        Set<String> intervals = new HashSet<>(actual.intervals());
+        interval.ifPresent(intervals::add);
+        Set<String> sources = new HashSet<>();
+        for (Source source : Source.values()) {
+            sources.add(source.wireName());
+        }
+        return new Capabilities(ALL_FILTER_OPS, ALL_AGGREGATION_KINDS, ALL_METRIC_OPS, Set.copyOf(intervals),
+                IrSchema.GROUP_BY_FIELDS_MAX_ITEMS, Math.max(IrSchema.SORT_MAX_ITEMS, IrSchema.AGG_SORT_MAX_ITEMS),
+                true, true, actual.reportsScannedRows(), actual.hasRollups(), actual.storesRaw(), true, Map.of(),
+                Set.copyOf(sources));
+    }
+
+    private static final Set<String> ALL_FILTER_OPS = Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte",
+            "in", "range", "contains", "starts_with", "exists");
+    private static final Set<String> ALL_AGGREGATION_KINDS = Set.of("count", "distinct_count", "top_n", "time_series",
+            "group_by");
+    private static final Set<String> ALL_METRIC_OPS = allMetricOps();
+
+    private static Set<String> allMetricOps() {
+        Set<String> out = new HashSet<>();
+        for (MetricOp op : MetricOp.values()) {
+            out.add(op.wireName());
+        }
+        return Set.copyOf(out);
+    }
+
+    private void check(AggregationQuery query, Capabilities capabilities, long maxRows) throws IrException {
         QueryValidator chosen = forSource(query.source(), query.timeRange(), capabilities);
         if (chosen != this) {
-            chosen.validate(query, capabilities, maxRows);
+            chosen.check(query, capabilities, maxRows);
             return;
         }
         validateTimeRange(query.timeRange());
         validateFilter(query.filter(), capabilities);
         Aggregation aggregation = query.aggregation();
-        if (source != Source.RECORDS && aggregation instanceof Aggregation.TimeSeries) {
-            // 4.13: 원천 행의 버킷 축이 정해지지 않았다(공격: 시작 시각? 겹친 버킷마다? 개체: 행이 이미 날을 모은 값이다).
-            // 엔진이 시계열을 해도 이 원천들에는 거절한다.
+        if (source == Source.ENTITIES && aggregation instanceof Aggregation.TimeSeries) {
+            // 4.13: 개체 행은 이미 날을 모은 값이라 버킷 축이 없다(sources.json entities.aggregation_kinds). 원천 attacks는
+            // S13부터 시작 시각 버킷으로 받는다(§3.3 "시계열").
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",
                     "원천 " + source.wireName() + "는 time_series를 지원하지 않는다");
         }
@@ -230,6 +286,7 @@ public final class QueryValidator {
                 }
                 validateMetrics(groupBy.metrics(), capabilities, "/aggregation/metrics");
                 requireNoAliasClash(groupBy.fields(), groupBy.metrics());
+                validateHaving(groupBy);
                 validateAggSort(groupBy, capabilities);
                 requireRowBudget(groupBy.limit(), maxRows, "/aggregation/limit");
             }
@@ -377,10 +434,11 @@ public final class QueryValidator {
                                             + field.typeLabel());
                         }
                     }
-                    case AVG -> {
+                    // 4.17: percentile도 avg와 같은 수 타입만(3.30).
+                    case AVG, PERCENTILE -> {
                         if (!field.averageable()) {
                             throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, metricPointer + "/field",
-                                    "avg는 int32·int64·double 필드에만 쓴다: " + field.typeLabel());
+                                    metric.op().wireName() + "는 int32·int64·double 필드에만 쓴다: " + field.typeLabel());
                         }
                     }
                     case COUNT -> throw new IrException(ProblemTypes.BAD_REQUEST, metricPointer,
@@ -390,6 +448,35 @@ public final class QueryValidator {
             if (!columns.add(metric.columnName())) {
                 throw new IrException(ProblemTypes.BAD_REQUEST, metricPointer,
                         "지표 컬럼 이름이 겹친다: " + metric.columnName());
+            }
+        }
+    }
+
+    /**
+     * 집계 뒤 조건(spec/ir/README.md §3.6, 4.16): key는 지표 칸 이름(차원·없는 이름은 {@code unknown-sort-key}), 리터럴은 지표
+     * 결과 타입에 맞게 — 수 지표(count·distinct_count·sum·avg·percentile, 수 필드의 min·max)는 int64·double, 시각 필드의 min·max는
+     * timestamp(3.38). 그 밖(문자열·IP 필드의 min·max는 4.11로 이미 거절된다)은 {@code field-type-mismatch}.
+     */
+    private void validateHaving(Aggregation.GroupBy groupBy) throws IrException {
+        for (int i = 0; i < groupBy.having().size(); i++) {
+            HavingCondition condition = groupBy.having().get(i);
+            String pointer = "/aggregation/having/" + i;
+            Optional<Metric> metric = groupBy.metrics().stream()
+                    .filter(m -> m.columnName().equals(condition.key())).findFirst();
+            if (metric.isEmpty()) {
+                throw new IrException(ProblemTypes.UNKNOWN_SORT_KEY, pointer + "/key",
+                        "having 키는 지표 칸이어야 한다(차원 조건은 filter): " + SafeText.safe(condition.key()));
+            }
+            boolean timestamp = (metric.get().op() == MetricOp.MIN || metric.get().op() == MetricOp.MAX)
+                    && fields.find(metric.get().field().orElseThrow())
+                            .map(field -> field.type() == FieldType.TIMESTAMP).orElse(false);
+            LiteralType type = condition.value().type();
+            boolean fits = timestamp ? type == LiteralType.TIMESTAMP
+                    : type == LiteralType.INT64 || type == LiteralType.DOUBLE;
+            if (!fits) {
+                throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer + "/value",
+                        "having " + condition.key() + "에는 " + (timestamp ? "timestamp" : "int64·double")
+                                + " 리터럴을 쓴다: " + type.wireName());
             }
         }
     }
@@ -442,9 +529,8 @@ public final class QueryValidator {
                         "이 엔진은 필드 " + name + "을(를) " + use.irName() + "(으)로 쓰는 것을 지원하지 않는다");
             }
         }
-        // 4.15는 엔진이 미리 알린 제약 다음에 본다. 목록 칸을 unsupportedFieldUses에 이미 적은 엔진(ClickHouse·Lucene — S3)은
-        // 지금처럼 unsupported-capability로, 적지 않은 엔진(기준 구현 등)은 field-type-mismatch로 — 어느 쪽이든 실행 전에 거절된다.
-        // 순서를 4.15 먼저로 바꾸면 store-lucene FieldUseCapabilityTest의 기대(목록 칸 = unsupported-capability)를 함께 고쳐야 한다(H16 남은 문제).
+        // 4.15는 IR 규칙이다. validate의 첫 검사(능력을 모두 연 검사)에서 여기가 먼저 걸리므로, 엔진이 목록 칸을
+        // unsupportedFieldUses에 적었어도 오류는 늘 field-type-mismatch다(S13 검사 순서).
         requireNotList(name, use, pointer);
     }
 

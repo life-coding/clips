@@ -1,5 +1,5 @@
 {
-  "$comment": "S13 NW4 — 장비를 가로질러 이 기간(2026-12-08)에 처음 본 위협 출발지 IP를 엔진에서 고른다: min(entity_first_seen) ≥ 기간 시작(having). q19는 받은 쪽(within_range)이 골라 limit에 잘릴 수 있었다(README §3.4·§3.6). pending/",
+  "$comment": "S13 NW4 — 장비를 가로질러 이 기간(2026-12-08)에 처음 본 위협 출발지 IP를 엔진에서 고른다: min(entity_first_seen) ≥ 기간 시작(having). q19는 받은 쪽(within_range)이 골라 limit에 잘릴 수 있었다(README §3.4·§3.6). H19가 실행한다(pending/에서 옮김)",
   "version": "v0",
   "source": "entities",
   "time_range": {

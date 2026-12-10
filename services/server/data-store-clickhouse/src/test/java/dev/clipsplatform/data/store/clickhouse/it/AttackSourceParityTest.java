@@ -194,10 +194,20 @@ class AttackSourceParityTest {
         assertEquals(memory.count(all.toCountQuery(), ctx(TENANT)).count(),
                 engine.count(all.toCountQuery(), ctx(TENANT)).count());
         assertEquals(4, engine.count(all.toCountQuery(), ctx(TENANT)).count());
-        QueryException e = assertThrows(QueryException.class, () -> engine.aggregate(aggregation(null,
-                "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"}]}"), ctx(TENANT)));
-        assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
         assertTrue(engine.capabilities().supportsSource(Source.ATTACKS));
+        // S13 시계열: 버킷 = 공격 시작 시각, 기간 안에 시작한 공격만(§3.3). 기간 앞에서 시작한 A-2는 없다.
+        for (String series : List.of(
+                "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"},"
+                        + "{\"op\":\"max\",\"field\":\"attack_peak_rate\",\"alias\":\"peak\"}]}",
+                "{\"kind\":\"time_series\",\"interval\":\"1d\",\"group_by\":[\"zone\"],\"limit\":5,"
+                        + "\"metrics\":[{\"op\":\"count\"},{\"op\":\"sum\",\"field\":\"attack_events\"}]}")) {
+            AggregationQuery query = aggregation(null, series);
+            AggregationOutcome expected = memory.aggregate(query, ctx(TENANT));
+            AggregationOutcome actual = engine.aggregate(query, ctx(TENANT));
+            assertEquals(columns(expected.columns()), columns(actual.columns()), series);
+            assertEquals(rows(expected.rows()), rows(actual.rows()), series);
+            assertTrue(!actual.rows().isEmpty(), series);
+        }
     }
 
     // ------------------------------------------------------------------ 검색
