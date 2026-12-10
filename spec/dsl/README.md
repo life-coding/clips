@@ -166,8 +166,10 @@ RFC 9457 Problem. `errors[]` 한 항목 = `{ line, column, reason, snippet }`(sn
 예 (화살표 = `column`):
 
 ```
+signature ~ /ET (SCAN
+            ^ 13: 정규식 글이 닫히지 않았다           (dsl-parse-error, 여는 '/' 13열)
 signature ~ /ET (SCAN/
-            ^ 13: 정규식 글이 닫히지 않았다           (dsl-parse-error, '/' 13열)
+                     ^ 22: 무늬 끝: 닫히지 않은 `(`      (invalid-pattern — 글은 닫혔고 무늬가 틀렸다. 닫는 '/' 자리)
 signature ~ /ET (SCAN|POLICY/
                             ^ 29: 무늬 끝: 닫히지 않은 `(`      (invalid-pattern — 무늬 끝에서 안 오류는 마지막 글자 바로 뒤)
 signature ~ /ET \d+/
