@@ -90,6 +90,9 @@ type Input struct {
 	Grace          time.Duration
 	ByModule       bool
 	UDP            bool // UDP 대상이 있으면 유실을 판정하지 않고 비율만 낸다
+	// ExcludeModuleIDs는 세지 않을 module_id다 — 시나리오 카운터 모듈(B6). 카운터 한 줄은 수신에서 여러 레코드로
+	// 펼쳐져 보낸 줄 수와 맞지 않으므로, 이벤트(mix)만 맞춰 본다.
+	ExcludeModuleIDs []int64
 }
 
 // Client는 질의 server 호출 설정이다.
@@ -124,7 +127,7 @@ func Run(ctx context.Context, c Client, in Input, now time.Time) (*Result, error
 		return unverifiable(res, in, ReasonNoDeviceIDs), nil
 	}
 	started := time.Now()
-	stored, byModule, err := c.count(ctx, tr, deviceFilter(in.DeviceIDs), in.ByModule)
+	stored, byModule, err := c.count(ctx, tr, runFilter(in.DeviceIDs, in.ExcludeModuleIDs), in.ByModule)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +136,7 @@ func Run(ctx context.Context, c Client, in Input, now time.Time) (*Result, error
 	res.Stored = &stored
 
 	if stored == 0 && in.Sent > 0 {
-		unreg, _, err := c.count(ctx, tr, deviceFilter([]int64{0}), false)
+		unreg, _, err := c.count(ctx, tr, runFilter([]int64{0}, in.ExcludeModuleIDs), false)
 		if err != nil {
 			return nil, err
 		}
@@ -231,6 +234,20 @@ func deviceFilter(ids []int64) map[string]any {
 		return map[string]any{"op": "eq", "field": "device_id", "value": vals[0]}
 	}
 	return map[string]any{"op": "in", "field": "device_id", "values": vals}
+}
+
+// runFilter는 장비 조건에 뺄 모듈 조건을 더한다. 뺄 모듈이 없으면 장비 조건 그대로다(옛 질의와 같다).
+func runFilter(deviceIDs, excludeModules []int64) map[string]any {
+	f := deviceFilter(deviceIDs)
+	if len(excludeModules) == 0 {
+		return f
+	}
+	vals := make([]map[string]any, len(excludeModules))
+	for i, id := range excludeModules {
+		vals[i] = map[string]any{"type": "int64", "value": id}
+	}
+	not := map[string]any{"op": "not", "node": map[string]any{"op": "in", "field": "module_id", "values": vals}}
+	return map[string]any{"op": "and", "nodes": []map[string]any{f, not}}
 }
 
 // count는 건수(byModule이면 module_id별도)를 센다.

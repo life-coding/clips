@@ -65,6 +65,7 @@ func (s *Server) verifyRun(w http.ResponseWriter, r *http.Request) {
 	for _, m := range rec.Modules {
 		in.Modules = append(in.Modules, verify.ModuleCount{Template: m.Template, ModuleID: m.ModuleID, Sent: deref64(m.SentEvents)})
 	}
+	in.ExcludeModuleIDs = s.counterModuleIDs(rec)
 	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
 	defer cancel()
 	res, err := verify.Run(ctx, client, in, s.cfg.Now())
@@ -199,4 +200,22 @@ func (s *Server) queryClient(ctx context.Context, spec *scenario.VerifySpec) (ve
 		Proxy: nil,
 	}
 	return verify.Client{BaseURL: u.Scheme + "://" + u.Host, Engine: engine, Token: token, HTTP: &http.Client{Transport: tr, Timeout: 30 * time.Second}}, 0, ""
+}
+
+// counterModuleIDs는 실행이 보낸 카운터 모듈의 module_id다(B6 — 대조에서 뺀다). 카운터가 없으면 nil.
+func (s *Server) counterModuleIDs(rec *runctl.RunRecord) []int64 {
+	if rec.Scenario == nil || rec.Scenario.Counters == nil {
+		return nil
+	}
+	keys := rec.Scenario.Counters.Modules
+	if keys == nil {
+		keys = s.cfg.Lib.CounterKeys()
+	}
+	var ids []int64
+	for _, k := range keys {
+		if _, id, ok := s.cfg.Lib.CounterModule(k); ok && id != nil {
+			ids = append(ids, *id)
+		}
+	}
+	return ids
 }

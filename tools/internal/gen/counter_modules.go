@@ -932,3 +932,9 @@ func (m *counterModule) appendRow(dst []byte, c *evctx) []byte {
 	}
 	return dst
 }
+
+// IsCounterAttackModule은 key가 공격 일정의 시작·끝 줄 모듈(Attack_Start·Attack_End)인가다(화면 카탈로그, B6).
+func IsCounterAttackModule(key string) bool {
+	k, ok := counterProfiles[key]
+	return ok && (k == kindAttackStart || k == kindAttackEnd)
+}

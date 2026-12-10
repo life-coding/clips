@@ -38,6 +38,24 @@ type Library struct {
 	Source   string
 	builtins map[string]*tmpl.Template
 	order    []string
+	// counters는 카운터 모듈(B5·B6) 키 → 원천 모듈·module_id다. 원천에 없는 카운터 모듈은 뺀다.
+	counters    map[string]counterModule
+	counterKeys []string
+}
+
+type counterModule struct {
+	mod   *logschema.Module
+	id    *int64
+	label string
+}
+
+// CounterInfo는 화면 카탈로그의 카운터 모듈 한 줄이다(spec Catalog.counter_modules).
+type CounterInfo struct {
+	Key        string `json:"key"`
+	Label      string `json:"label,omitempty"`
+	DeviceType string `json:"device_type"`
+	ModuleID   *int64 `json:"module_id"`
+	Attack     bool   `json:"attack"`
 }
 
 // Load는 내장 원천을 읽는다. schemaPath가 비어 있으면 바이너리 사본 → 상위 디렉터리 순으로 찾는다.
@@ -73,7 +91,21 @@ func Load(schemaPath string, st *store.Store) (*Library, error) {
 		return nil, err
 	}
 	ledger := readLedger(dictFS)
-	l := &Library{Store: st, Dicts: dicts, Source: source, builtins: map[string]*tmpl.Template{}}
+	l := &Library{Store: st, Dicts: dicts, Source: source, builtins: map[string]*tmpl.Template{},
+		counters: map[string]counterModule{}}
+	for _, key := range gen.CounterModules {
+		m, err := reg.Module(key)
+		if err != nil {
+			continue // 원천에 없는 카운터 모듈(다른 판의 log-schema)은 목록에서 뺀다
+		}
+		cm := counterModule{mod: m}
+		if le, ok := ledger[key]; ok {
+			id := le.id
+			cm.id, cm.label = &id, le.logName
+		}
+		l.counters[key] = cm
+		l.counterKeys = append(l.counterKeys, key)
+	}
 	active := map[string]bool{}
 	for _, dt := range dicts.DeviceTypes() {
 		active[dt.Name] = true
@@ -269,3 +301,26 @@ func (l *Library) Target(id string) (*scenario.Target, bool) {
 
 // IsNotFound는 err가 "없다"인지 본다.
 func IsNotFound(err error) bool { return errors.Is(err, store.ErrNotFound) }
+
+// CounterModule은 카운터 모듈 키의 원천 모듈과 module_id다(scenario.CounterCatalog).
+func (l *Library) CounterModule(key string) (*logschema.Module, *int64, bool) {
+	cm, ok := l.counters[key]
+	return cm.mod, cm.id, ok
+}
+
+// CounterKeys는 쓸 수 있는 카운터 모듈 키다(gen.CounterModules 순서).
+func (l *Library) CounterKeys() []string { return l.counterKeys }
+
+// CounterInfos는 카운터 모듈 목록이다(화면 카탈로그).
+func (l *Library) CounterInfos() []CounterInfo {
+	out := make([]CounterInfo, 0, len(l.counterKeys))
+	for _, k := range l.counterKeys {
+		cm := l.counters[k]
+		dt := ""
+		if types := cm.mod.DeviceTypes(); len(types) > 0 {
+			dt = types[0]
+		}
+		out = append(out, CounterInfo{Key: k, Label: cm.label, DeviceType: dt, ModuleID: cm.id, Attack: gen.IsCounterAttackModule(k)})
+	}
+	return out
+}

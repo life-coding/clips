@@ -15,10 +15,10 @@ import (
 	"net/netip"
 	"os"
 	"strings"
-	"sync/atomic"
 	"time"
 
 	"github.com/life-coding/clips/tools/internal/cli"
+	"github.com/life-coding/clips/tools/internal/counterrun"
 	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/logschema"
 	"github.com/life-coding/clips/tools/internal/send"
@@ -123,19 +123,6 @@ type counterSummary struct {
 	HTTP            *send.DeliveryStats `json:"http"`
 }
 
-// counterRun은 실행 하나의 상태다. 버퍼는 구간마다 다시 쓴다.
-type counterRun struct {
-	g      *gen.CounterGenerator
-	sink   send.Sink
-	buf    []byte
-	offs   []int
-	frames [][]byte
-	sum    counterSummary
-
-	// 진행 표시용. 보내는 goroutine만 쓰고 진행 표시 goroutine이 읽는다.
-	progressTicks, progressAttacks atomic.Int64
-}
-
 func runCounters(ctx context.Context, args []string, stdout, stderr *os.File) error {
 	o, co, err := parseCounterFlags(args, stderr)
 	if err != nil {
@@ -179,37 +166,45 @@ func runCounters(ctx context.Context, args []string, stdout, stderr *os.File) er
 	if err != nil {
 		return err
 	}
-	r := &counterRun{
-		g:      g,
-		sink:   sink,
-		offs:   make([]int, 0, g.MaxLinesPerTick()),
-		frames: make([][]byte, 0, g.MaxLinesPerTick()),
-	}
-	r.sum.IntervalSeconds = g.Interval().Seconds()
+	r := counterrun.New(g, sink)
 	began := time.Now()
 	if o.progress > 0 {
 		go reportCounterProgress(ctx, r, stderr, o.progress)
 	}
 
 	if start.IsZero() {
-		err = r.realtime(ctx, o.duration)
+		err = r.Realtime(ctx, o.duration)
 	} else {
-		err = r.backfill(ctx, start, end)
+		err = r.Backfill(ctx, start, end)
 	}
-	closeErr := r.close(stderr)
-	r.sum.ElapsedSeconds = time.Since(began).Seconds()
-	r.sum.AttacksStarted = g.AttacksStarted()
+	flushErr, closeErr := r.Close()
+	if flushErr != nil {
+		cli.Logf(stderr, "남은 줄 보내기: %v\n", flushErr)
+	}
+	sum := summaryOf(r.Stats(), g.Interval())
+	sum.ElapsedSeconds = time.Since(began).Seconds()
 	if target.Kind == send.KindHTTP {
 		h := delivery.Snapshot()
-		r.sum.HTTP = &h
+		sum.HTTP = &h
 	}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		return err
 	}
 	if closeErr != nil {
-		return closeErr
+		return fmt.Errorf("전송 닫기: %w", closeErr)
 	}
-	return writeCounterSummary(r.sum, o.jsonOutput, stdout, stderr)
+	return writeCounterSummary(sum, o.jsonOutput, stdout, stderr)
+}
+
+// summaryOf는 실행기 누적을 --json 요약으로 옮긴다.
+func summaryOf(st counterrun.Stats, interval time.Duration) counterSummary {
+	sum := counterSummary{Ticks: st.Ticks, Lines: st.Lines, Bytes: st.Bytes, SendErrors: st.SendErrors,
+		AttacksStarted: st.AttacksStarted, IntervalSeconds: interval.Seconds()}
+	if !st.FirstTick.IsZero() {
+		f, l := st.FirstTick.UTC().Format(time.RFC3339), st.LastTick.UTC().Format(time.RFC3339)
+		sum.FirstTickTime, sum.LastTickTime = &f, &l
+	}
+	return sum
 }
 
 // printCounterTick은 구간 하나를 표준출력에 쓴다. at이 비면 지금 시각을 구간 경계로 내린 값이다.
@@ -230,92 +225,8 @@ func printCounterTick(g *gen.CounterGenerator, at time.Time, stdout io.Writer) e
 	return nil
 }
 
-// realtime은 구간 경계(벽시계)마다 한 구간을 보낸다. 줄의 시각은 그 경계다.
-func (r *counterRun) realtime(ctx context.Context, limit time.Duration) error {
-	interval := r.g.Interval()
-	next := time.Now().Truncate(interval).Add(interval)
-	var deadline time.Time
-	if limit > 0 {
-		deadline = time.Now().Add(limit)
-	}
-	timer := time.NewTimer(time.Until(next))
-	defer timer.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-timer.C:
-		}
-		if !deadline.IsZero() && next.After(deadline) {
-			return nil
-		}
-		r.emit(ctx, next)
-		next = next.Add(interval)
-		timer.Reset(time.Until(next))
-	}
-}
-
-// backfill은 (start, end] 구간을 기다리지 않고 채운다. 줄의 시각은 각 구간의 끝이다.
-func (r *counterRun) backfill(ctx context.Context, start, end time.Time) error {
-	interval := r.g.Interval()
-	for t := start.Add(interval); !t.After(end); t = t.Add(interval) {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		r.emit(ctx, t)
-	}
-	return nil
-}
-
-// emit은 구간 하나를 만들어 한 배치로 보낸다.
-func (r *counterRun) emit(ctx context.Context, at time.Time) {
-	r.buf, r.offs = r.g.AppendTick(r.buf[:0], r.offs[:0], at)
-	r.progressTicks.Store(r.g.Ticks())
-	r.progressAttacks.Store(r.g.AttacksStarted())
-	// 프레임은 생성이 끝난 뒤에 자른다. 생성 중 buf가 늘면 먼저 자른 조각이 옛 배열을 가리킨다.
-	r.frames = r.frames[:0]
-	for i, off := range r.offs {
-		end := len(r.buf)
-		if i+1 < len(r.offs) {
-			end = r.offs[i+1]
-		}
-		r.frames = append(r.frames, r.buf[off:end])
-	}
-	n, b, err := r.sink.SendBatch(ctx, r.frames)
-	r.sum.Ticks++
-	r.sum.Lines += int64(n)
-	r.sum.Bytes += b
-	if err != nil && ctx.Err() == nil {
-		// 전송 실패는 치명적이지 않다. 다음 구간을 계속 보내고 수를 요약에 남긴다(B1과 같다).
-		r.sum.SendErrors++
-	}
-	ts := at.UTC().Format(time.RFC3339)
-	if r.sum.FirstTickTime == nil {
-		r.sum.FirstTickTime = &ts
-	}
-	r.sum.LastTickTime = &ts
-}
-
-// close는 HTTP 재시도 버퍼를 비우고 Sink를 닫는다.
-func (r *counterRun) close(stderr io.Writer) error {
-	if f, ok := r.sink.(send.Flusher); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), f.DrainTimeout())
-		n, b, err := f.Flush(ctx)
-		cancel()
-		r.sum.Lines += int64(n)
-		r.sum.Bytes += b
-		if err != nil {
-			cli.Logf(stderr, "남은 줄 보내기: %v\n", err)
-		}
-	}
-	if err := r.sink.Close(); err != nil {
-		return fmt.Errorf("전송 닫기: %w", err)
-	}
-	return nil
-}
-
 // reportCounterProgress는 진행 상황을 알린다. ctx가 끝나면 돌아온다.
-func reportCounterProgress(ctx context.Context, r *counterRun, stderr io.Writer, every time.Duration) {
+func reportCounterProgress(ctx context.Context, r *counterrun.Runner, stderr io.Writer, every time.Duration) {
 	ticker := time.NewTicker(every)
 	defer ticker.Stop()
 	for {
@@ -323,7 +234,8 @@ func reportCounterProgress(ctx context.Context, r *counterRun, stderr io.Writer,
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			cli.Logf(stderr, "[counters] 구간=%d 공격=%d\n", r.progressTicks.Load(), r.progressAttacks.Load())
+			st := r.Stats()
+			cli.Logf(stderr, "[counters] 구간=%d 공격=%d\n", st.Ticks, st.AttacksStarted)
 		}
 	}
 }
