@@ -376,6 +376,31 @@ describe('S12 원천 entities·예제 (J19 목 — IR §3.4, README §4.29~§4.3
     expect(entityRows(events, { from: '2026-11-10T00:00:00Z', to: '2026-11-11T00:00:00Z' })).toEqual([]);
   });
 
+  it('개체 종류 = 저장소 기본 entity.kinds(columns.json): 앱을 모으고, 목적지 포트는 허용만·traffic 출발지는 막은 조치만, 대소문자 무시, 포트 0 포함 (J21)', async () => {
+    const { entityRows, ENTITY_KINDS } = await import('../entities.ts');
+    const columns = JSON.parse(readFileSync(resolve(SPEC_ROOT, '../schema/ddl/clickhouse/columns.json'), 'utf8')) as {
+      entity_seen: { kinds: { category: string; entity_kind: string; actions: string[] }[] };
+    };
+    expect(ENTITY_KINDS.map((kind) => `${kind.category}.${kind.field}`)).toEqual(columns.entity_seen.kinds.map((kind) => `${kind.category}.${kind.entity_kind}`));
+    const base = { event_time: '2026-12-01T01:00:00Z', device_type: 1, device_id: 3, category: 'traffic', src_ip: '10.0.0.9', app: 'ssh' };
+    const rows = entityRows(
+      [
+        { ...base, action: 'allow', dst_port: 22 },
+        { ...base, action: 'Deny', dst_port: 23 },
+        { ...base, action: 'allow', dst_port: 0, src_ip: '::' },
+      ],
+      { from: '2026-12-01T00:00:00Z', to: '2026-12-02T00:00:00Z' },
+    );
+    const kinds = (kind: string) => rows.filter((row) => row['entity_kind'] === kind).map((row) => row['entity_value']).sort();
+    expect(kinds('dst_port')).toEqual(['0', '22']);
+    expect(rows.find((row) => row['entity_kind'] === 'dst_port' && row['entity_value'] === '22')).toMatchObject({ entity_port: 22, entity_ip: null, category: 'traffic' });
+    // traffic 출발지는 막은 조치(Deny — 대소문자 무시)일 때만, '::'은 값이 아니다.
+    expect(kinds('src_ip')).toEqual(['10.0.0.9']);
+    expect(rows.filter((row) => row['entity_kind'] === 'src_ip')[0]?.['entity_events']).toBe(1);
+    expect(kinds('app')).toEqual(['ssh']);
+    expect(kinds('dst_ip')).toEqual([]);
+  });
+
   it('IR source entities로 집계하고 time_series는 거절한다', () => {
     const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
     const ir = {

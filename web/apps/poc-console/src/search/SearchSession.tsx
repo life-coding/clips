@@ -18,7 +18,7 @@
  *
  * 검색 상태는 URL 하나에 담긴다(`#/search?s=...`). 새로고침·링크 공유가 그대로 된다.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ENGINE_SELECTIONS,
   KNOWN_ENGINES,
@@ -176,7 +176,7 @@ export interface SearchSessionProps {
   readonly onStatus: (status: TabStatus) => void;
 }
 
-export function SearchSession({ active, initial, onChange, onStatus }: SearchSessionProps) {
+function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessionProps) {
   const catalog = useCatalog();
   // 상대 기간은 탭을 열 때(세션이 마운트될 때)마다 그때의 "지금"으로 다시 푼다(J8 결정 2026-12-06).
   // 다시 풀면 기간이 옮겨지므로 저장된 쪽 커서·열린 문서는 쓸 수 없다(커서는 옛 기간에 묶인다). 절대 기간 탭만 돌아간다.
@@ -1117,3 +1117,10 @@ function CompareView({ response }: { readonly response: CompareResponse | null }
   }
   return <CompareResult response={response} />;
 }
+
+/**
+ * 탭 패널(J21): `active`가 같으면 다시 그리지 않는다. 부모(SearchPage)는 탭 모델이 바뀔 때마다(새 탭·다른 탭의 상태 표시·저장) 모든 패널에
+ * 새 콜백·`initial` 객체를 넘기는데, `initial`은 마운트할 때만 읽고 콜백은 ref로 최신 것을 쓰므로 그 렌더는 하는 일이 없다 —
+ * 열린 탭 수만큼 결과 표·히스토그램을 다시 만드는 비용만 든다.
+ */
+export const SearchSession = memo(SearchSessionView, (before, after) => before.active === after.active);
