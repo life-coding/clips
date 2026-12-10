@@ -770,11 +770,39 @@ public final class TextPattern {
         return cp >= 'a' && cp <= 'z' ? cp - 32 : cp >= 'A' && cp <= 'Z' ? cp + 32 : cp;
     }
 
+    /** {@link #syntax}·{@link #tooComplex}가 이유 앞에 붙이는 위치 머리. */
+    private static final String POSITION_PREFIX = "위치 ";
+
+    /**
+     * {@link #compile}이 던진 무늬 오류의 위치 — 무늬 안 코드 포인트 번호(0부터). DSL 파서가 검색창의 열로 되짚는 데 쓴다(spec/dsl §6).
+     *
+     * @return 위치. 위치가 없는 오류(길이 등)면 -1
+     */
+    public static int errorPosition(IrException e) {
+        String reason = e.errors().isEmpty() ? "" : e.errors().get(0).reason();
+        int colon = reason.indexOf(':');
+        if (!reason.startsWith(POSITION_PREFIX) || colon < 0) {
+            return -1;
+        }
+        try {
+            return Integer.parseInt(reason.substring(POSITION_PREFIX.length(), colon));
+        } catch (NumberFormatException ignored) {
+            return -1;
+        }
+    }
+
+    /** 무늬 오류의 이유에서 위치 머리를 뗀 글. */
+    public static String errorReason(IrException e) {
+        String reason = e.errors().isEmpty() ? e.getMessage() : e.errors().get(0).reason();
+        int colon = reason.indexOf(": ");
+        return reason.startsWith(POSITION_PREFIX) && colon >= 0 ? reason.substring(colon + 2) : reason;
+    }
+
     private static IrException syntax(String pointer, int position, String reason) {
-        return new IrException(ProblemTypes.INVALID_PATTERN, pointer + "/pattern", "위치 " + position + ": " + reason);
+        return new IrException(ProblemTypes.INVALID_PATTERN, pointer + "/pattern", POSITION_PREFIX + position + ": " + reason);
     }
 
     private static IrException tooComplex(String pointer, int position, String reason) {
-        return new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer + "/pattern", "위치 " + position + ": " + reason);
+        return new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer + "/pattern", POSITION_PREFIX + position + ": " + reason);
     }
 }

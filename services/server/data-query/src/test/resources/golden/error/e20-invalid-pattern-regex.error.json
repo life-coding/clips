@@ -1,0 +1,7 @@
+{
+  "$comment": "무늬 끝에서 알게 된 오류(닫히지 않은 묶음)는 마지막 글자 바로 뒤 — 닫는 / 자리(spec/dsl §6 예)",
+  "type": "urn:problem:data.query.invalid-pattern",
+  "line": 1,
+  "column": 29,
+  "reason_contains": "무늬 끝"
+}

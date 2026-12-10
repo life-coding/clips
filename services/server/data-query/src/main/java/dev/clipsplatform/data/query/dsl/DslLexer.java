@@ -1,11 +1,12 @@
 package dev.clipsplatform.data.query.dsl;
 
 // DSL 문자열 → 토큰. 신뢰 경계의 첫 단계다(사용자 입력이 직접 들어온다).
-// 문법은 server/data-query/README.md에 적는다.
+// 문법은 spec/dsl/README.md(v1, S17)가 정한다.
 
 import dev.clipsplatform.data.query.ProblemTypes;
 import dev.clipsplatform.data.query.SafeText;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 
 /**
@@ -17,6 +18,9 @@ final class DslLexer {
 
     /** 따옴표 안에서 이스케이프를 시작하는 문자. */
     private static final char ESCAPE = '\\';
+
+    /** 정규식 글의 구분자 {@code /…/}. */
+    private static final char REGEX_DELIMITER = '/';
 
     private final String input;
     private int position;
@@ -64,6 +68,14 @@ final class DslLexer {
                         ? pair(DslTokenType.GREATER_OR_EQUAL)
                         : single(DslTokenType.GREATER));
                 case '"', '\'' -> tokens.add(readQuoted(c));
+                case '~' -> {
+                    tokens.add(single(DslTokenType.TILDE));
+                    // 정규식 글은 '~' 바로 뒤에서만 읽는다 — 다른 자리의 '/'는 v0부터 맨 낱말 글자다(URL 경로, spec/dsl §3.3).
+                    skipWhitespace();
+                    if (position < input.length() && input.charAt(position) == REGEX_DELIMITER) {
+                        tokens.add(readRegex());
+                    }
+                }
                 case ESCAPE -> throw error("역슬래시는 따옴표 안에서만 쓴다", "\\");
                 default -> tokens.add(readTerm());
             }
@@ -86,25 +98,76 @@ final class DslLexer {
         DslToken start = token(DslTokenType.QUOTED, "");
         position++;
         StringBuilder value = new StringBuilder();
+        IntList columns = new IntList();
         while (true) {
             if (position >= input.length()) {
                 throw errorAt(start, "따옴표가 닫히지 않았다", String.valueOf(quote));
             }
+            int column = position - lineStart + 1;
             char c = input.charAt(position++);
             if (c == quote) {
-                return new DslToken(DslTokenType.QUOTED, value.toString(), start.line(), start.column());
+                return new DslToken(DslTokenType.QUOTED, value.toString(), start.line(), start.column(), columns.toArray());
             }
             if (c == ESCAPE) {
                 if (position >= input.length()) {
                     throw errorAt(start, "이스케이프가 끊겼다", "\\");
                 }
-                // 따옴표 안에서는 다음 한 글자를 그대로 넣는다. 와일드카드도 글자로 본다.
+                // 따옴표 안에서는 다음 한 글자를 그대로 넣는다. 와일드카드도 글자로 본다. 푼 글자의 열은 역슬래시 자리다.
                 value.append(input.charAt(position++));
+                columns.add(column);
             } else if (c == '\n') {
                 throw errorAt(start, "따옴표 안에 줄바꿈을 넣지 않는다", "\\n");
             } else {
                 value.append(c);
+                columns.add(column);
             }
+        }
+    }
+
+    /**
+     * {@code /…/} 정규식 글. 역슬래시를 풀지 않는다 — 역슬래시 + {@code /}만 {@code /} 하나가 되고, 그 밖의 역슬래시 + 글자는 두 글자
+     * 그대로 무늬에 들어간다(무늬 문법이 판단한다, spec/dsl/README.md §4.3).
+     */
+    private DslToken readRegex() throws DslParseException {
+        DslToken start = token(DslTokenType.REGEX, "");
+        position++;
+        StringBuilder value = new StringBuilder();
+        IntList columns = new IntList();
+        while (true) {
+            if (position >= input.length()) {
+                throw errorAt(start, "정규식 글이 닫히지 않았다. '/'로 닫는다", "/");
+            }
+            int column = position - lineStart + 1;
+            char c = input.charAt(position++);
+            if (c == REGEX_DELIMITER) {
+                return new DslToken(DslTokenType.REGEX, value.toString(), start.line(), start.column(), columns.toArray());
+            }
+            if (c == '\n') {
+                throw errorAt(start, "정규식 글 안에 줄바꿈을 넣지 않는다", "\\n");
+            }
+            if (c == ESCAPE && position < input.length() && input.charAt(position) == REGEX_DELIMITER) {
+                c = REGEX_DELIMITER;
+                position++;
+            }
+            value.append(c);
+            columns.add(column);
+        }
+    }
+
+    /** 늘어나는 int 목록(글자마다 원문 열). 박싱하지 않는다. */
+    private static final class IntList {
+        private int[] values = new int[16];
+        private int size;
+
+        void add(int v) {
+            if (size == values.length) {
+                values = Arrays.copyOf(values, size * 2);
+            }
+            values[size++] = v;
+        }
+
+        int[] toArray() {
+            return Arrays.copyOf(values, size);
         }
     }
 
@@ -140,7 +203,8 @@ final class DslLexer {
         if (Character.isWhitespace(c)) {
             return false;
         }
-        return "()[]{}:,=<>!\"'\\".indexOf(c) < 0;
+        // '~'는 정규식 연산자다(S17) — 값에 쓰려면 따옴표로 감싼다.
+        return "()[]{}:,=<>!\"'\\~".indexOf(c) < 0;
     }
 
     private void skipWhitespace() {

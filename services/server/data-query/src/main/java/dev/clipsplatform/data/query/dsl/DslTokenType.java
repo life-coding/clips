@@ -9,7 +9,7 @@ package dev.clipsplatform.data.query.dsl;
  */
 enum DslTokenType {
 
-    /** 따옴표 없는 낱말. 와일드카드 {@code *}를 포함할 수 있다. */
+    /** 따옴표 없는 낱말. 와일드카드 {@code *}·{@code ?}를 포함할 수 있다(뜻은 자리가 정한다). */
     TERM,
     /** 따옴표로 감싼 문자열. 와일드카드를 해석하지 않는다. */
     QUOTED,
@@ -31,6 +31,10 @@ enum DslTokenType {
     GREATER,
     GREATER_OR_EQUAL,
     COMMA,
+    /** 정규식 연산자 {@code ~} (S17, spec/dsl/README.md §3.2). */
+    TILDE,
+    /** {@code ~} 뒤의 정규식 글 {@code /…/}. 값은 {@code \/}만 푼 무늬다. */
+    REGEX,
     /** 입력의 끝. */
     END
 }

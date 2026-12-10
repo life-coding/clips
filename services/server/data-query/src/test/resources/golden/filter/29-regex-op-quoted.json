@@ -1,0 +1,1 @@
+{"op": "regex", "field": "host", "pattern": "web[0-9]+\\.lab"}

@@ -1,0 +1,7 @@
+{
+  "$comment": "'~' 뒤에는 /…/만 온다(spec/dsl §3.2)",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 10,
+  "reason_contains": "정규식 글"
+}

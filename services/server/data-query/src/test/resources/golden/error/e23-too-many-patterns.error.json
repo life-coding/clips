@@ -1,0 +1,7 @@
+{
+  "$comment": "무늬 노드는 질의 하나에 8개까지(spec/ir 4.19)",
+  "type": "urn:problem:data.query.query-too-complex",
+  "line": 1,
+  "column": 111,
+  "reason_contains": "8개까지"
+}

@@ -1,1 +1,1 @@
-action ~ deny
+action like deny

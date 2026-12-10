@@ -1,7 +1,0 @@
-{
-  "$comment": "접미 일치는 IR v0에 없다. 왜 거절하는지 메시지에 적는다",
-  "type": "urn:problem:data.query.dsl-parse-error",
-  "line": 1,
-  "column": 7,
-  "reason_contains": "접미 일치"
-}
