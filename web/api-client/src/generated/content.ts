@@ -267,6 +267,18 @@ export interface components {
              *      */
             global?: boolean;
             h: number;
+            /** @description S11: 보조 질의(`Widget.source.inputs[].id`)마다 이 자리에서 붙일 알약·인자 필드(spec/content/README.md §4.21). 계산은 원천의
+             *     `filter_fields`·`param_fields`와 같고 범위만 그 질의의 `scope`다(`ignore_params`는 모든 질의에 같다). 보조 질의가 없으면 빠진다.
+             *     빠졌으면(S11 이전 server) 화면은 보조 질의에 알약·인자를 붙이지 않는다(§4.2 5·7번 — 장비 한 대·보기 유형 — 은 붙인다).
+             *      */
+            input_fields?: {
+                [key: string]: {
+                    filter_fields: components["schemas"]["FieldName"][];
+                    param_fields: {
+                        [key: string]: components["schemas"]["FieldName"][];
+                    };
+                };
+            };
             /** @description 화면 인자마다 **이 자리의 위젯에 실제로 붙일 필드**(S8, `spec/content/README.md` §4.10). 키 = 인자 이름(`params[].name`),
              *     값 = 그 인자의 `fields` 중 위젯 범위에서 쓸 수 있는 것(원래 순서). 빈 배열 = 이 자리에는 그 인자를 붙이지 않는다
              *     (`ignore_params`) — 화면은 "<인자 이름>로 거르지 않음" 표시를 단다. 화면은 이 값으로 §4.2의 6번 조건을 만든다
@@ -362,11 +374,22 @@ export interface components {
             /** @description 문제가 된 부분의 짧은 발췌. */
             snippet?: string;
         };
+        /** @description 화면 인자를 묶을 필드(spec/content/widget.schema.json `Bind` 항목 그대로). 없으면 빈 배열. */
+        QueryBindList: {
+            field: components["schemas"]["FieldName"];
+            param: string;
+        }[];
+        /** @description 앞 결과의 값으로 더할 `in` 조건(spec/content/widget.schema.json `Then` 그대로). 없으면 빈 배열. */
+        QueryThenList: Record<string, unknown>[];
+        /** @description 기준 행으로 정하는 기간(spec/content/widget.schema.json `QueryTime` 그대로). 화면 기간이면 `null`. */
+        QueryTimeOrNull: Record<string, unknown> | null;
         /** @description 0이면 사용자가 누를 때만, 그 밖에는 5~3600초. */
         RefreshSeconds: number;
         /** @description spec/content/common.schema.json `RelativeRange`. */
         RelativeRange: string;
         SearchWidgetSource: {
+            /** @description S11. 빠졌으면 빈 배열과 같다. */
+            bind?: components["schemas"]["QueryBindList"];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -383,8 +406,12 @@ export interface components {
         };
         StatsWidgetSource: {
             auto_interval: boolean;
+            /** @description S11. 빠졌으면 빈 배열과 같다. */
+            bind?: components["schemas"]["QueryBindList"];
             /** @enum {string} */
             compare: "none" | "previous_period";
+            /** @description S11 보조 질의(spec/content/README.md §4.21). 빠졌으면 없음. */
+            inputs?: components["schemas"]["WidgetInput"][];
             /**
              * @description discriminator enum property added by openapi-typescript
              * @enum {string}
@@ -399,6 +426,10 @@ export interface components {
              *
              */
             request: Record<string, unknown>;
+            /** @description S11. 빠졌으면 빈 배열과 같다. */
+            then?: components["schemas"]["QueryThenList"];
+            /** @description S11. 빠졌으면 화면 기간. */
+            time?: components["schemas"]["QueryTimeOrNull"];
         };
         /**
          * 보기 머리 상태 숫자 (S11-IA)
@@ -412,6 +443,13 @@ export interface components {
             refresh_s: number;
             /** @enum {string} */
             tone: "critical" | "warning" | "info";
+            /**
+             * @description S11: `nonzero` = 값이 0이 아니면 숫자. `outside_baseline` = 위젯(`viz.baseline`이 있는 `stat`) 값이 기준선 띠를 나쁜 쪽
+             *     (`viz.delta_polarity`)으로 벗어나면 숫자 없이 "!"(spec/content/README.md §4.22). 빠졌으면 `nonzero`(S11 이전 server).
+             *
+             * @enum {string}
+             */
+            when?: "nonzero" | "outside_baseline";
             widget: components["schemas"]["ContentId"];
         };
         /** 위젯 하나(펼친 것) */
@@ -422,6 +460,7 @@ export interface components {
              * @enum {string|null}
              */
             basis: "rollup" | "raw" | null;
+            device_types?: components["schemas"]["WidgetDeviceTypes"];
             /** @description 이동 동작(`open`·`search`)의 목적지(v1 드릴다운). S11-IA부터 누르기의 기본은 `interaction`이 정한다 —
              *     `interaction`을 아는 화면은 이 칸을 이동 동작을 고른 때만 쓴다.
              *      */
@@ -441,9 +480,11 @@ export interface components {
              * 그리는 법
              * @description 콘텐츠의 `viz`를 **그대로** 준다. 모양은 `spec/content/widget.schema.json#/$defs/Viz`가 정한다
              *     (두 곳에 적지 않는다 — data-query.yaml의 IR 자리와 같은 방식).
-             *     하나만 바꾼다(S10): `derive.columns[].numerator.where`·`denominator.where`의 상수 참조는 그 상수(`eq`·`in` 노드 하나)를
-             *     `{"column": <필드>, "in": [<리터럴 값>…]}`로 풀어 준다 — 화면은 상수 파일을 모른다. 계산·기준선·`row_count`의 뜻은
-             *     spec/content/README.md §4.12~§4.14.
+             *     두 곳만 바꾼다. (S10) `derive.columns[].numerator.where`·`denominator.where`(S11: `phase_compare.ratios[]`의 것도)의 상수 참조는
+             *     그 상수(`eq`·`in` 노드 하나)를 `{"column": <필드>, "in": [<리터럴 값>…]}`로 풀어 준다. (S11) `score.model`을 `constants.json`
+             *     `scores`에서 풀어 `score.max`(모델 상한)와 `score.factors[]`마다 `label`·`tiers` 또는 `per`·`max_points`·`min`을 넣고, 항목
+             *     `device_types`의 유형이 테넌트에 하나도 없으면 그 항목을 뺀다(spec/content/README.md §4.23). 화면은 상수 파일을 모른다.
+             *     계산·기준선·`row_count`·S11 그림의 뜻은 spec/content/README.md §4.12~§4.14·§4.21~§4.28.
              *
              */
             viz: Record<string, unknown>;
@@ -484,6 +525,7 @@ export interface components {
             /** @description 콘텐츠의 메뉴 글자. 없으면 `null`(화면 기본 문구). */
             label: string | null;
         };
+        /** @description S11부터 원천과 보조 질의(`source.inputs`) **모두**를 본다 — 어느 하나라도 실행할 수 없으면 `unavailable`(이유 `detail`에 질의 `id`, spec/content/README.md §4.21). */
         WidgetAvailability: {
             reasons: {
                 /** @enum {string} */
@@ -493,6 +535,24 @@ export interface components {
             }[];
             /** @enum {string} */
             state: "available" | "unavailable";
+        };
+        /**
+         * 카드 장비 유형 칩 (S11, spec/content/README.md §4.27)
+         * @description 이 위젯이 쓰는 장비 유형. 화면은 `group: integrated` 카드 머리에 `registered`인 것만 칩으로 그린다(짝 문서 §1.5). 질의 조건이 아니다.
+         *     `source`: `declared` = 콘텐츠 위젯 `device_types`, `query` = 질의의 `scope.device_type`·`device_type` 조건, `category` = 질의 카테고리를 매핑한
+         *     장비 유형(레지스트리), `none` = 알 수 없음(빈 목록 — 칩 없음). 빠졌으면(S11 이전 server) 칩을 그리지 않는다.
+         *
+         */
+        WidgetDeviceTypes: {
+            items: {
+                code: number;
+                display_name: string;
+                name: string;
+                /** @description 테넌트에 이 유형의 등록(삭제되지 않은) 장비가 있다. */
+                registered: boolean;
+            }[];
+            /** @enum {string} */
+            source: "declared" | "query" | "category" | "none";
         };
         WidgetDrilldown: {
             /**
@@ -538,6 +598,24 @@ export interface components {
             };
             /** @enum {string} */
             time: "board" | "clicked_bucket";
+        };
+        /**
+         * 보조 질의(펼친 것, S11)
+         * @description 위젯의 `source.inputs[]` 하나를 원천과 같은 규칙으로 펼친 것(spec/content/README.md §4.21). `request`는 그 질의의 `scope`(없으면 위젯 `scope`)와
+         *     `filter`로 §4.2 1~4번을 합친 IR 틀이다. 화면은 `then`·`bind`·`time`과 §4.2 5~8번(6·8번은 `LayoutItem.input_fields[id]`)을 더해
+         *     `kind`에 맞는 API(`stats` → `POST /api/v1/stats/query`, `search` → `POST /api/v1/logs/search`)로 보낸다. 결과는 위젯 `viz`가 `id`로 가리킨다.
+         *
+         */
+        WidgetInput: {
+            auto_interval: boolean;
+            bind: components["schemas"]["QueryBindList"];
+            id: string;
+            /** @enum {string} */
+            kind: "stats" | "search";
+            /** @description `stats`면 `spec/ir/aggregation.schema.json`, `search`면 `spec/ir/query.schema.json`에서 `time_range`(·`page`)를 뺀 틀. */
+            request: Record<string, unknown>;
+            then: components["schemas"]["QueryThenList"];
+            time: components["schemas"]["QueryTimeOrNull"];
         };
         /**
          * 누르기 (S11-IA, spec/content/README.md §4.18)

@@ -64,7 +64,8 @@ import {
   timeSeriesPickRow,
   type Labeler,
 } from './shape.ts';
-import { bucketSpan, useWidgetData, type WidgetData } from './useWidgetData.ts';
+import { bucketSpan, useWidgetData, type SlotQueryParts, type WidgetData } from './useWidgetData.ts';
+import { ChainBody, HeatmapWeekBody, LayersBody, PhaseBody, deltaBadge, reduceTile, seriesOverlay, tableExtras, tileBaseline, tileSpark, type TableExtras } from './S11Views.tsx';
 
 /** 격자 한 줄 높이·간격(px). 차트 높이를 콘텐츠의 `h`에서 정하는 데 쓴다(board.css의 간격과 같다). */
 export const GRID_ROW_PX = 52;
@@ -108,6 +109,8 @@ export interface WidgetViewProps {
   readonly makeInteractor?: (widget: ContentWidget, item: ContentLayoutItem, drill: DrillContext | null, pillNodes: readonly IrNode[]) => Interactor | null;
   /** `expand` 동작으로 펼친 행(이 자리의 것). */
   readonly expandedRow?: ResultRow | null;
+  /** S11 보조 질의·기준선용 자리 조건(BoardGrid가 만든다). */
+  readonly slot?: SlotQueryParts;
   readonly onCollapse?: () => void;
 }
 
@@ -168,6 +171,7 @@ export function WidgetView(props: WidgetViewProps) {
     reloadToken,
     paramFields: item.param_fields,
     maxBuckets: viz?.kind === 'stacked_bar' ? MAX_BAR_BUCKETS : MAX_BUCKETS,
+    ...(props.slot === undefined ? {} : { slot: props.slot }),
   });
   const [measureIndex, setMeasureIndex] = useState(0);
   const [asTable, setAsTable] = useState(false);
@@ -211,7 +215,16 @@ export function WidgetView(props: WidgetViewProps) {
   const follow = interactor === null ? undefined : (row: ResultRow): void => interactor.follow({ place: 'value', row, column: null });
   const target = interactor === null ? drillLabel(widget.drilldown, boardTitles) : null;
   const bodyHeight = frameHeight(item.h) - FRAME_CHROME_PX;
-  const notApplied = ignoredParams(board, conditions, item.param_fields);
+  // S11: `bind`로 인자를 묶은 질의는 그 인자로 걸린다(§4.21 — 놓는 자리는 ignore_params에 적는다). "거르지 않음"으로 보이지 않게 뺀다.
+  const bound = new Set(
+    widget.source.kind === 'stats'
+      ? [...(widget.source.bind ?? []), ...(widget.source.inputs ?? []).flatMap((input) => input.bind)].map((entry) => entry.param)
+      : [],
+  );
+  const notApplied = ignoredParams(board, conditions, item.param_fields).filter((param) => !bound.has(param.name));
+  // 기준 시각 위젯은 화면 기간 고르개와 무관하다(§4.25) — 머리 범위 칩에 "공격 기준 ±30분".
+  const anchorSpec = widget.source.kind === 'stats' ? (widget.source.time as { anchor?: { pad?: string } } | null | undefined)?.anchor : undefined;
+  const anchorNote = anchorSpec === undefined ? null : `기준 구간 ±${anchorSpec.pad ?? '30m'}`.replace(/m$/, '분').replace(/h$/, '시간');
   const slowRaw = widget.basis === 'raw' && (load.data?.meta?.took_ms ?? 0) >= SLOW_RAW_MS;
   const intrinsic = viz !== null && ['gantt', 'top_table', 'list', 'matrix', 'bar', 'stat'].includes(viz.kind);
 
@@ -251,6 +264,20 @@ export function WidgetView(props: WidgetViewProps) {
             {param.label}로 거르지 않음
           </span>
         ))}
+        {widget.group === 'integrated' &&
+          (widget.device_types?.items ?? [])
+            .filter((type) => type.registered)
+            .map((type) => (
+              // 카드 장비 유형 칩(§4.27): 통합 위젯만, 등록된 유형만. 질의 조건이 아니다.
+              <span key={type.code} className="cb-typechip" title="이 카드가 쓰는 장비 유형">
+                {type.display_name}
+              </span>
+            ))}
+        {anchorNote !== null && (
+          <span className="cb-scope" title="이 카드는 화면 기간이 아니라 고른 공격의 시작·끝으로 기간을 정한다(README §4.25)">
+            {anchorNote}
+          </span>
+        )}
         {(props.scopeNotes ?? []).map((note) => (
           <span key={note} className="cb-scope" title="이 카드에 붙는 화면 조건">
             {note}
@@ -312,6 +339,7 @@ export function WidgetView(props: WidgetViewProps) {
         )}
       </div>
       {slowRaw && <footer className="cb-widget__foot">원본에서 계산 — 느릴 수 있음</footer>}
+      {(load.data?.limitedTo ?? null) !== null && <footer className="cb-widget__foot">상위 {load.data?.limitedTo}개만 계산</footer>}
     </section>
   );
 }
@@ -349,27 +377,40 @@ function VizBody(props: VizBodyProps) {
       const read = (source: readonly ResultRow[] | null): number | null => {
         if (source === null) return null;
         if (countRows) return source.length;
-        const value = numeric(source[0]?.[measure.column]);
+        // 시계열 원천 타일은 `reduce`로 버킷을 모은다(§4.22 "타일과 시계열 원천").
+        const value = source.some((row) => row['bucket_start'] !== undefined) ? reduceTile(source, measure.column, viz.reduce) : numeric(source[0]?.[measure.column]);
         return measure.rate === undefined ? value : toRate(value, measure.rate.multiplier, spanMs);
       };
+      const current = read(rows);
+      const tile = tileBaseline(viz, data, current, Date.now());
+      const spark = viz.spark === true ? tileSpark(data, measure.column) : null;
+      const unit = measure.unit ?? 'count';
       const previousRows = data.previous === null ? null : derive === undefined ? data.previous : applyDerive(data.previous, derive, false);
       const comparing = widget.source.kind === 'stats' && widget.source.compare === 'previous_period';
       const action = drillable && !interactive && context !== null ? drillAction(widget.drilldown, rows[0] ?? {}, context) : null;
       const period = context?.state.range.kind === 'relative' ? `지난 ${context.state.range.text}` : '고른 기간';
+      // 변화 배지: 기준선이 있으면 지난주 같은 시각 대비, 없으면 이전 기간 대비 — 좋고 나쁨 색은 delta_polarity(§4.22).
+      const delta = tile.delta ?? (comparing && viz.delta_polarity !== undefined ? deltaBadge(current, read(previousRows), unit, viz.delta_polarity, '이전 기간 대비') : null);
       return (
+        <>
         <StatCompare
           // 위젯 제목이 머리줄에 있으므로 값 아래에는 "단위 · 기간"만 적는다(§6).
           caption={`${measure.label ?? unitWord(measure.unit, countRows)} · ${countRows ? '지금' : period}`}
-          value={read(rows)}
-          unit={measure.unit ?? 'count'}
+          value={current}
+          unit={unit}
           atLeast={countRows && data.truncated}
-          {...(comparing ? { previous: read(previousRows) } : {})}
+          {...(comparing && delta === null ? { previous: read(previousRows) } : {})}
+          delta={delta}
+          baseline={tile.baseline}
+          spark={spark}
           warnWhenNonzero={viz.tone === 'warn_when_nonzero'}
           {...(action?.kind === 'href' ? { href: action.href, hrefLabel: `${widget.title} 근거 보기` } : {})}
           {...(interactive
             ? { onPick: (pick: PickIntent) => onDrill(rows[0] ?? {}, { place: 'tile', column: null }, pick), pickLabel: `${widget.title}: 이 숫자의 조건으로 거르기` }
             : {})}
         />
+        {tile.foot !== null && <div className="cb-tablefoot">{tile.foot}</div>}
+        </>
       );
     }
     case 'line':
@@ -397,8 +438,12 @@ function VizBody(props: VizBodyProps) {
         );
       }
       const legendRoom = shaped.series.length > 1 ? LEGEND_PX : 0;
+      const overlay = viz.kind === 'stacked_bar' ? null : seriesOverlay(viz, data, shaped.bucketsMs, spanMs, measureIndex, Date.now());
       return (
+        <>
+        {overlay?.note != null && <div className="cb-usual">{overlay.note}</div>}
         <TimeSeriesChart
+          {...(overlay === null ? {} : { bands: overlay.bands, ghosts: overlay.ghosts, marks: overlay.marks })}
           mode={viz.kind === 'line' ? 'line' : viz.kind === 'stacked_bar' ? 'stacked' : 'mirror'}
           bucketsMs={shaped.bucketsMs}
           bucketSpanMs={spanMs}
@@ -418,6 +463,8 @@ function VizBody(props: VizBodyProps) {
               }
             : {})}
         />
+        {overlay?.foot != null && <div className="cb-tablefoot">{overlay.foot}</div>}
+        </>
       );
     }
     case 'bar': {
@@ -476,9 +523,12 @@ function VizBody(props: VizBodyProps) {
     case 'gantt':
       return <GanttBody viz={viz} widget={widget} data={data} rows={rows} labeler={labeler} asTable={asTable} drillable={drillable} onDrill={(row, pick) => onDrill(row, { place: 'value', column: null }, pick)} />;
     case 'top_table':
-    case 'list':
+    case 'list': {
+      const extras = viz.kind === 'top_table' && (viz.score !== undefined || viz.row_trend !== undefined || viz.rank_change === true) ? tableExtras(viz, data, rows) : null;
+      if (extras?.error != null) return <div className="cb-placeholder" role="alert">{extras.error}</div>;
       return (
         <TableBody
+          {...(extras === null ? {} : { extras })}
           viz={viz}
           widget={widget}
           rows={rows}
@@ -491,6 +541,32 @@ function VizBody(props: VizBodyProps) {
           {...(props.follow === undefined ? {} : { follow: props.follow })}
           expandedRow={props.expandedRow}
           {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
+        />
+      );
+    }
+    case 'chain':
+      if (data.aux === undefined && rows.length === 0) return <div className="cb-placeholder">값을 넣으면 보인다</div>;
+      return <ChainBody viz={viz} data={data} labeler={labeler} />;
+    case 'phase_compare':
+      return <PhaseBody viz={viz} data={data} label={widget.title} />;
+    case 'layers':
+      return <LayersBody viz={viz} data={data} labeler={labeler} height={height} label={widget.title} />;
+    case 'heatmap_week':
+      return (
+        <HeatmapWeekBody
+          viz={viz}
+          data={data}
+          label={widget.title}
+          {...(drillable
+            ? {
+                // 칸 = 그 (요일, 시)의 버킷들 — 거르기가 아니라 검색·이동(§4.26). 그냥 누르면 메뉴로 고르게 한다(가장 최근 버킷).
+                onPick: (bucketMs: number, pick?: PickIntent) =>
+                  onDrill({ bucket_start: new Date(bucketMs).toISOString() }, { place: 'bucket', column: null, bucket: { startMs: bucketMs, spanMs: 3_600_000 } }, {
+                    ...(pick ?? { newTab: false, x: 0, y: 0, anchor: null }),
+                    intent: 'menu',
+                  }),
+              }
+            : {})}
         />
       );
     default: {
@@ -573,7 +649,10 @@ function TableBody({
   follow,
   expandedRow,
   onCollapse,
+  extras,
 }: {
+  /** S11 점수·행 추이·순위 변화(그린 행·칸을 바꾼다). */
+  readonly extras?: TableExtras;
   readonly viz: TopTableViz | ListViz;
   readonly widget: ContentWidget;
   readonly rows: readonly ResultRow[];
@@ -594,7 +673,8 @@ function TableBody({
   const [more, setMore] = useState(false);
   const highlight = viz.kind === 'list' && viz.highlight_new === true;
   const previous = highlight ? seen.current : null;
-  const shown: RankRow[] = tableRows(viz.columns, rows, labeler, previous);
+  const shownRows = extras?.rows ?? rows;
+  const shown: RankRow[] = extras === undefined ? tableRows(viz.columns, rows, labeler, previous) : extras.rankRows(labeler, previous);
   useEffect(() => {
     if (highlight) seen.current = new Set(rows.map((row) => rowIdentity(viz.columns, row)));
   }, [highlight, rows, viz.columns]);
@@ -603,30 +683,30 @@ function TableBody({
       ? {
           // 새 누르기 모델: 칸마다 누르고(그 칸의 값), 행 초점에서 키, 칸 끝 ＋ − ⓘ.
           onCellPick: (key: string, column: string | null, intent: PickIntent) => {
-            const row = rows[Number(key)];
+            const row = shownRows[Number(key)];
             if (row === undefined) return;
             onDrill(row, column, intent);
           },
           onRowStep: (key: string) => {
-            const row = rows[Number(key)];
+            const row = shownRows[Number(key)];
             if (row !== undefined) follow?.(row);
           },
           cellExtra: (key: string, column: string) => {
-            const row = rows[Number(key)];
+            const row = shownRows[Number(key)];
             if (row === undefined) return null;
             return <CellActions actions={quick(row, column)} value={labeler.label(column, row[column])} />;
           },
         }
       : {
           onPick: (key: string) => {
-            const row = rows[Number(key)];
+            const row = shownRows[Number(key)];
             if (row === undefined) return;
             setMore(false);
             onDrill(row, null);
           },
         }
     : {};
-  const columns = tableColumns(viz.columns);
+  const columns = extras?.columns ?? tableColumns(viz.columns);
   return (
     <>
       <RankTable

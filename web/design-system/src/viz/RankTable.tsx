@@ -10,6 +10,7 @@
 import type { ReactNode } from 'react';
 import { sanitizeCell } from '../sanitize.ts';
 import { onActivate, pickFromKey, pickHandlers, VizEmpty, type PickIntent } from './shared.tsx';
+import { Sparkline } from './Sparkline.tsx';
 
 export interface RankColumn {
   readonly key: string;
@@ -28,6 +29,10 @@ export interface RankCell {
   /** 막대·정렬용 수. */
   readonly value?: number | null;
   readonly tone?: CellTone;
+  /** J15: 글자 대신 칩(위험 점수 이유 "고위험 3 +30"). */
+  readonly chips?: readonly string[];
+  /** J15: 행 추이 작은 선(96×20). 값이 없으면 빈 칸. */
+  readonly spark?: readonly (number | null)[] | null;
 }
 
 export interface RankRow {
@@ -121,7 +126,19 @@ export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPic
                     {cell.tone !== undefined && cell.tone !== 'neutral' && (
                       <span className={`ds-badge__dot ds-viz__dot ds-viz__dot--${cell.tone}`} aria-hidden="true" />
                     )}
-                    <span className="ds-viz__celltext">{text ?? '–'}</span>
+                    {cell.chips !== undefined ? (
+                      <span className="ds-viz__chips">
+                        {cell.chips.map((chip) => (
+                          <span key={chip} className="ds-viz__chip">
+                            {sanitizeCell(chip)}
+                          </span>
+                        ))}
+                      </span>
+                    ) : cell.spark !== undefined ? (
+                      cell.spark === null ? null : <Sparkline values={cell.spark} label={`${column.label} 추이`} />
+                    ) : (
+                      <span className="ds-viz__celltext">{text ?? '–'}</span>
+                    )}
                     {cellExtra?.(row.key, column.key)}
                   </td>
                 );

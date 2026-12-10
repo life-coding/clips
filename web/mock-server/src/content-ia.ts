@@ -1,16 +1,13 @@
 /**
- * S11-IA 목(J16): 콘텐츠 팩에 **새 모양**(보기·누르기·개체 사전)을 얹고, server(H16)가 할 펼치기 규칙을 같은 뜻으로 한다.
+ * 콘텐츠 목(J16 → J15): 콘텐츠 팩에 S11 새 모양 예제를 얹고, server(H16·H17)가 할 펼치기 규칙을 같은 뜻으로 한다.
  *
- * 원천: 실제 팩(`schema/gen/json/content-pack.json`, A18 전이라 옛 모양) + 명세 예제(`spec/content/examples/` — S11-IA 새 모양).
- * - 예제 위젯: 팩에 같은 ID가 있으면 `group`과 `drilldown.default`·`actions`만 얹는다(질의·그리는 법은 팩 것 — 실제 데이터와 맞게). 없으면 통째로 더한다.
- * - 예제 화면 `dashboard.overview`(selector)·`entity.ip`(drawer)는 그대로 쓴다.
- * - 예제 화면 `monitor.security`(tabs)는 **A18 옮기기 미리보기**로 넓힌다: 통합 보기는 예제 것, 장비 유형 보기는 팩의 구역 monitor 화면마다 하나
- *   (보기 ID = 화면 ID 끝 마디, 배치·장비 유형 = 그 화면, 이름·머리 숫자는 예제 보기에 있으면 그것). 예제에 없는 DDoS 보기의 머리 숫자는
- *   팩의 "진행 중 DDoS" 숫자 위젯(`dashboard.ddos_open_count`)이 있으면 그것(critical). 목 전용 — 실제 화면은 A18이 만든다.
- * - 개체 사전: 예제 `constants.json`의 `entities`.
+ * 원천: 실제 팩(`schema/gen/json/content-pack.json`, A17부터 보기·개체 사전이 든 새 정보 구조) + 명세 예제(`spec/content/examples/`).
+ * - 팩이 원본이다. 예제 위젯은 팩에 **없는 것만** 더하고(S11 기준선·점수·잇기·전중후·겹치기·히트맵·행 추이 — A17b 전이라 팩에 없다),
+ *   예제 상수의 `scores`(위험 점수 모델)를 더한다. 팩에 탭·고르개 화면이 없으면(옛 팩) 예제 화면을 쓴다.
+ * - **S11 미리보기(목 전용)**: 새 위젯이 화면에 보이도록 팩 화면의 정한 자리를 예제 위젯으로 바꾼다(`SHOWCASE`). 실제 배치는 A17b가 정한다.
  *
- * 펼치기 규칙(spec/content/README.md §4.16~§4.20, content.yaml): 보기(`enabled`·`refresh_s`·`badge` 기본값), 자리 `global`·`filter_fields`,
- * 화면 `filter_fields`, 위젯 `group`·`interaction`(명시 동작 또는 묵시 동작, 누르는 곳마다 기본 동작).
+ * 펼치기 규칙(spec/content/README.md §4.16~§4.28, content.yaml): 보기(`enabled`·`refresh_s`·`badge` 기본값·`when`), 자리 `global`·`filter_fields`·
+ * `input_fields`, 화면 `filter_fields`, 위젯 `group`·`interaction`·`device_types`·보조 질의(`inputs`)·점수 모델 풀기.
  */
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -54,68 +51,92 @@ export interface PackParts {
   readonly widgets: Readonly<Record<string, Json>>;
   readonly boards: Readonly<Record<string, Json>>;
   readonly entities: Readonly<Record<string, Json>>;
+  /** 위험 점수 모델(constants.json `scores`, §4.23). */
+  readonly scores: Readonly<Record<string, Json>>;
 }
 
-/** 팩 + S11-IA 예제(위 머리말 규칙). */
-export function overlayExamples(pack: Omit<PackParts, 'entities'>): PackParts {
+/**
+ * S11 미리보기(목 전용): 팩 화면의 자리 하나를 예제 위젯으로 바꾼다. `view`가 없으면 화면 배치. `w`·`h`가 있으면 그 크기로.
+ * 자리를 바꾸기만 하고 다른 자리를 밀지 않는다(같은 줄 높이를 맞춘 곳만 고른다).
+ */
+const SHOWCASE: readonly { readonly board: string; readonly view?: string; readonly replace: string; readonly widget: string; readonly w?: number; readonly h?: number }[] = [
+  { board: 'monitor.security', view: 'firewall', replace: 'fw.block_eps', widget: 'fw.deny_count_baseline' },
+  { board: 'monitor.security', view: 'ips', replace: 'ips.detect_trend', widget: 'ips.detect_trend_baseline' },
+  { board: 'monitor.security', view: 'ips', replace: 'ips.top_signatures', widget: 'ips.top_signatures_trend' },
+  { board: 'monitor.security', view: 'ddos', replace: 'ddos.traffic_inout', widget: 'ddos.health_layers', h: 6 },
+  { board: 'monitor.security', view: 'overview', replace: 'security.multi_device_sources', widget: 'analysis.source_risk', w: 8 },
+  { board: 'dashboard.overview', view: 'all', replace: 'security.multi_device_sources', widget: 'dashboard.week_heatmap', w: 8 },
+  { board: 'entity.ip', replace: 'analysis.target_signatures', widget: 'entity.ip_chain', w: 12 },
+  { board: 'analysis.target', replace: 'analysis.target_signatures', widget: 'entity.ip_chain', w: 12 },
+  { board: 'analysis.attack_detail', replace: 'ddos.attack_types', widget: 'ddos.attack_phase_compare', w: 12 },
+];
+
+/** 방화벽 탭 머리 "!" 미리보기(예제 monitor.security 그대로, §4.22). */
+const SHOWCASE_BADGES: readonly { readonly board: string; readonly view: string; readonly badge: Json }[] = [
+  { board: 'monitor.security', view: 'firewall', badge: { widget: 'fw.deny_count_baseline', tone: 'warning', range: '1h', when: 'outside_baseline' } },
+];
+
+function replaceSlot(layout: unknown, replace: string, widget: string, w?: number, h?: number): Json | null {
+  if (!isRecord(layout)) return null;
+  const items = list(layout['items']).filter(isRecord);
+  // 다른 자리가 그 칸을 이미 차지하면(넓힌 폭이 겹침) 겹친 자리를 뺀다.
+  const at = items.findIndex((item) => item['widget'] === replace);
+  if (at < 0) return null;
+  const old = items[at] as Json;
+  const next: Json = { ...old, widget, ...(w === undefined ? {} : { w }), ...(h === undefined ? {} : { h }) };
+  const x0 = Number(next['x']);
+  const x1 = x0 + Number(next['w']);
+  const y0 = Number(next['y']);
+  const y1 = y0 + Number(next['h']);
+  const kept = items.filter((item, index) => {
+    if (index === at) return false;
+    const ix = Number(item['x']);
+    const iy = Number(item['y']);
+    const overlap = ix < x1 && ix + Number(item['w']) > x0 && iy < y1 && iy + Number(item['h']) > y0;
+    return !overlap;
+  });
+  return { ...layout, items: [...kept.slice(0, at), next, ...kept.slice(at)] };
+}
+
+/** 팩 + S11 예제(위 머리말 규칙). */
+export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & { readonly entities?: Readonly<Record<string, Json>> }): PackParts {
   const widgets: Record<string, Json> = { ...pack.widgets };
   for (const example of readDir('widgets')) {
     const id = String(example['id']);
-    const base = widgets[id];
-    if (base === undefined) {
-      widgets[id] = example;
-      continue;
-    }
-    const drill = isRecord(example['drilldown']) ? example['drilldown'] : null;
-    const baseDrill = isRecord(base['drilldown']) ? base['drilldown'] : null;
-    widgets[id] = {
-      ...base,
-      ...(example['group'] === undefined ? {} : { group: example['group'] }),
-      ...(drill !== null && baseDrill !== null && (drill['actions'] !== undefined || drill['default'] !== undefined)
-        ? { drilldown: { ...baseDrill, ...(drill['default'] === undefined ? {} : { default: drill['default'] }), ...(drill['actions'] === undefined ? {} : { actions: drill['actions'] }) } }
-        : {}),
-    };
+    if (widgets[id] === undefined) widgets[id] = example;
   }
   const boards: Record<string, Json> = { ...pack.boards };
   for (const example of readDir('boards')) {
     const presentation = str(example['presentation']);
     if (presentation === null || presentation === 'page') continue;
-    boards[String(example['id'])] = presentation === 'tabs' ? widenTabs(example, pack.boards, widgets) : example;
+    if (boards[String(example['id'])] === undefined || str(boards[String(example['id'])]?.['presentation']) !== presentation) boards[String(example['id'])] = example;
+  }
+  for (const entry of SHOWCASE) {
+    const board = boards[entry.board];
+    if (board === undefined || widgets[entry.widget] === undefined) continue;
+    if (entry.view === undefined) {
+      const layout = replaceSlot(board['layout'], entry.replace, entry.widget, entry.w, entry.h);
+      if (layout !== null) boards[entry.board] = { ...board, layout };
+      continue;
+    }
+    boards[entry.board] = {
+      ...board,
+      views: list(board['views']).filter(isRecord).map((view) => {
+        if (view['id'] !== entry.view) return view;
+        const layout = replaceSlot(view['layout'], entry.replace, entry.widget, entry.w, entry.h);
+        return layout === null ? view : { ...view, layout };
+      }),
+    };
+  }
+  for (const entry of SHOWCASE_BADGES) {
+    const board = boards[entry.board];
+    if (board === undefined) continue;
+    boards[entry.board] = { ...board, views: list(board['views']).filter(isRecord).map((view) => (view['id'] === entry.view ? { ...view, badge: entry.badge } : view)) };
   }
   const constants = JSON.parse(readFileSync(resolve(EXAMPLES, 'constants.json'), 'utf8')) as Json;
-  const entities = isRecord(constants['entities']) ? (constants['entities'] as Record<string, Json>) : {};
-  return { constants: pack.constants, widgets, boards, entities };
-}
-
-/** 예제 탭 화면을 팩의 구역 monitor 화면들로 넓힌다(A18 옮기기 미리보기 — 목 전용). */
-function widenTabs(example: Json, packBoards: Readonly<Record<string, Json>>, widgets: Readonly<Record<string, Json>>): Json {
-  const exampleViews = list(example['views']).filter(isRecord);
-  const integrated = exampleViews.filter((view) => view['group'] === 'integrated');
-  const monitor = Object.values(packBoards)
-    .filter((board) => isRecord(board['menu']) && board['menu']['section'] === 'monitor' && str(board['presentation']) !== 'tabs')
-    .sort((a, b) => Number((a['menu'] as Json)['order']) - Number((b['menu'] as Json)['order']));
-  const typeViews = monitor.map((board) => {
-    const id = String(board['id']);
-    const viewId = id.slice(id.lastIndexOf('.') + 1);
-    const known = exampleViews.find((view) => view['id'] === viewId);
-    const badge = isRecord(known?.['badge'])
-      ? known['badge']
-      : viewId === 'ddos' && widgets['dashboard.ddos_open_count'] !== undefined
-        ? { widget: 'dashboard.ddos_open_count', tone: 'critical' }
-        : undefined;
-    return {
-      id: viewId,
-      label: str(known?.['label']) ?? String(board['title']),
-      group: 'device_type',
-      device_types: list(board['device_types']),
-      order: Number((board['menu'] as Json)['order']),
-      ...(typeof board['refresh_s'] === 'number' ? { refresh_s: board['refresh_s'] } : {}),
-      ...(badge === undefined ? {} : { badge }),
-      layout: board['layout'],
-    };
-  });
-  const deviceTypes = [...new Set(monitor.flatMap((board) => list(board['device_types']).map(String)))];
-  return { ...example, device_types: deviceTypes, views: [...integrated, ...typeViews] };
+  const entities = pack.entities ?? (isRecord(constants['entities']) ? (constants['entities'] as Record<string, Json>) : {});
+  const scores = isRecord(constants['scores']) ? (constants['scores'] as Record<string, Json>) : {};
+  return { constants: pack.constants, widgets, boards, entities, scores };
 }
 
 // --- 펼치기 ---------------------------------------------------------------------------------------------------

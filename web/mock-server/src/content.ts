@@ -16,7 +16,7 @@ import { createHash } from 'node:crypto';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { ContentComponents } from '@web/api-client';
-import { CATALOG_FIELDS, dictionary } from './catalog.ts';
+import { CATALOG_FIELDS, MAPPED_MODULES, dictionary } from './catalog.ts';
 import { ATTACK_FIELDS } from './attacks.ts';
 import { KNOWN_FIELDS } from './log-store.ts';
 import { badRequest, notFound } from './problems.ts';
@@ -36,6 +36,8 @@ type LayoutItem = ContentComponents['schemas']['LayoutItem'];
 type BoardView = ContentComponents['schemas']['BoardView'];
 type EntityListResponse = ContentComponents['schemas']['EntityListResponse'];
 type Presentation = ContentComponents['schemas']['Presentation'];
+type WidgetInput = ContentComponents['schemas']['WidgetInput'];
+type WidgetDeviceTypes = ContentComponents['schemas']['WidgetDeviceTypes'];
 
 type Json = Record<string, unknown>;
 type IrNode = Json;
@@ -53,6 +55,8 @@ interface ContentPack {
   readonly boards: Readonly<Record<string, Json>>;
   /** 개체 사전(S11-IA, constants.json `entities`). 없으면 빈 사전. */
   readonly entities?: Readonly<Record<string, Json>>;
+  /** 위험 점수 모델(S11, constants.json `scores`). */
+  readonly scores?: Readonly<Record<string, Json>>;
 }
 
 /** 팩 + S11-IA 새 모양 예제(content-ia.ts — A18 전까지 목이 새 모양을 보이려고). */
@@ -62,6 +66,7 @@ function loadPack(): ContentPack {
     constants: (raw['constants'] ?? {}) as ContentPack['constants'],
     widgets: (raw['widgets'] ?? {}) as ContentPack['widgets'],
     boards: (raw['boards'] ?? {}) as ContentPack['boards'],
+    ...(isRecord(raw['entities']) ? { entities: raw['entities'] as Record<string, Json> } : {}),
   });
   return { pack_version: String(raw['pack_version']), ...overlaid };
 }
@@ -99,10 +104,11 @@ function fromOf(source: Json): string | null {
 /**
  * 위젯이 쓸 수 있는 필드(V3, README §4.10): `from: attacks`면 sources.json 목록, 아니면 공통 + `scope.category` 카테고리 필드 + `scope.module` 장비 칸.
  */
-function usableFields(widget: Json): ReadonlySet<string> {
-  const source = isRecord(widget['source']) ? widget['source'] : {};
+function usableFields(widget: Json, query?: Json): ReadonlySet<string> {
+  const source = query ?? (isRecord(widget['source']) ? widget['source'] : {});
   if (fromOf(source) === 'attacks') return ATTACK_FIELDS;
-  const scope = isRecord(widget['scope']) ? widget['scope'] : {};
+  // 보조 질의는 자기 scope(없으면 위젯 scope, README §4.21).
+  const scope = query !== undefined && isRecord(query['scope']) ? query['scope'] : isRecord(widget['scope']) ? widget['scope'] : {};
   const category = str(scope['category']);
   const moduleKey = str(scope['module']);
   const moduleLabel = moduleKey === null ? null : (dictionary('module_id')?.entries.find((entry) => entry.source_key === moduleKey || entry.label === moduleKey)?.label ?? null);
@@ -285,6 +291,7 @@ export class ContentCatalog {
                 tone: badge['tone'] as NonNullable<BoardView['badge']>['tone'],
                 range: str(badge['range']),
                 refresh_s: typeof badge['refresh_s'] === 'number' ? badge['refresh_s'] : 30,
+                when: badge['when'] === 'outside_baseline' ? 'outside_baseline' : 'nonzero',
               },
         layout: { columns: 12, items: expandItems(view['layout'], refresh) },
       };
@@ -303,7 +310,30 @@ export class ContentCatalog {
       const raw = rawUsed.get(item.widget) ?? {};
       const source = isRecord(raw['source']) ? raw['source'] : {};
       const usable = usableFields(raw);
-      return { ...item, filter_fields: source['kind'] === 'device_status' ? [] : filterFields.map((entry) => entry.field).filter((field) => usable.has(field)) };
+      const names = filterFields.map((entry) => entry.field);
+      // S11 보조 질의마다 알약·인자 필드(README §4.21, content.yaml `LayoutItem.input_fields`): 범위만 그 질의의 scope.
+      const inputs = list(source['inputs']).filter(isRecord);
+      // `ignore_params`는 모든 질의에 같다(§4.21). 펼친 자리에는 원래 칸이 없어 원천의 빈 param_fields로 읽는다(목 어림).
+      const ignored = new Set(Object.entries(item.param_fields ?? {}).filter(([, fields]) => fields.length === 0).map(([name]) => name));
+      const inputFields =
+        inputs.length === 0
+          ? null
+          : Object.fromEntries(
+              inputs.map((input) => {
+                const scoped = usableFields(raw, input);
+                const params = Object.fromEntries(
+                  list(board['params'])
+                    .filter(isRecord)
+                    .map((param) => [String(param['name']), ignored.has(String(param['name'])) ? [] : list(param['fields']).map(String).filter((field) => scoped.has(field))]),
+                );
+                return [String(input['id']), { filter_fields: names.filter((field) => scoped.has(field)), param_fields: params }];
+              }),
+            );
+      return {
+        ...item,
+        filter_fields: source['kind'] === 'device_status' ? [] : names.filter((field) => usable.has(field)),
+        ...(inputFields === null ? {} : { input_fields: inputFields }),
+      };
     };
     const viewsOut = views.map((view) => ({ ...view, layout: { columns: 12 as const, items: view.layout.items.map(withFields) } }));
 
@@ -379,6 +409,100 @@ export class ContentCatalog {
     };
   }
 
+  /** §4.2 1~4번(화면 유형 → 화면 조건 → 질의 scope → 질의 조건)을 합친 정적 조건. 보조 질의도 같은 규칙(§4.21). */
+  private staticFilter(board: Json, scope: unknown, filter: unknown): IrNode | null {
+    return andOf([
+      ...(list(board['device_types']).length > 0
+        ? [
+            {
+              op: 'in',
+              field: 'device_type',
+              values: list(board['device_types'])
+                .map((name) => (typeof name === 'string' ? deviceTypeRef(name) : null))
+                .filter((ref): ref is DeviceTypeRef => ref !== null)
+                .map((ref) => ({ type: 'int64', value: ref.code })),
+            },
+          ]
+        : []),
+      ...resolveConditions(board['filter'], this.pack),
+      ...scopeConditions(scope),
+      ...resolveConditions(filter, this.pack),
+    ]);
+  }
+
+  /** 보조 질의 펼치기(content.yaml `WidgetInput`, README §4.21). */
+  private inputs(raw: Json, board: Json): WidgetInput[] {
+    const source = isRecord(raw['source']) ? raw['source'] : {};
+    return list(source['inputs'])
+      .filter(isRecord)
+      .map((input) => {
+        const scope = isRecord(input['scope']) ? input['scope'] : raw['scope'];
+        const filter = this.staticFilter(board, scope, input['filter']);
+        const from = fromOf(input);
+        const kind = input['kind'] === 'search' ? 'search' : 'stats';
+        const request: Json =
+          kind === 'search'
+            ? {
+                version: 'v0',
+                ...(from === null ? {} : { source: from }),
+                ...(filter === null ? {} : { filter }),
+                ...(input['sort'] === undefined ? {} : { sort: input['sort'] }),
+                limit: input['limit'],
+                ...(input['fields'] === undefined ? {} : { fields: input['fields'] }),
+              }
+            : { version: 'v0', ...(from === null ? {} : { source: from }), ...(filter === null ? {} : { filter }), aggregation: input['aggregation'] };
+        return {
+          id: String(input['id']),
+          kind,
+          request,
+          auto_interval: input['auto_interval'] === true,
+          then: list(input['then']).filter(isRecord) as WidgetInput['then'],
+          bind: list(input['bind']).filter(isRecord).map((bind) => ({ param: String(bind['param']), field: String(bind['field']) })),
+          time: isRecord(input['time']) ? (input['time'] as NonNullable<WidgetInput['time']>) : null,
+        };
+      });
+  }
+
+  /**
+   * 카드 장비 유형 칩(README §4.27): 선언 → 질의(scope.device_type·위젯 조건의 device_type) → 카테고리(그 카테고리를 매핑한 장비 유형) → 없음.
+   * 화면 `device_types` 조건(§4.2 1번)은 화면의 것이라 위젯 칩에 넣지 않는다.
+   */
+  private deviceTypes(raw: Json, context: ContentContext): WidgetDeviceTypes {
+    const source = isRecord(raw['source']) ? raw['source'] : {};
+    const queries: Json[] = [{ ...source, scope: raw['scope'] }, ...list(source['inputs']).filter(isRecord).map((input) => ({ ...input, scope: input['scope'] ?? raw['scope'] }))];
+    const refs = (codes: Iterable<number>): WidgetDeviceTypes['items'] =>
+      [...new Set(codes)].flatMap((code) => {
+        const entry = dictionary('device_type')?.entries.find((candidate) => Number(candidate.code) === code);
+        return entry === undefined ? [] : [{ code, name: entry.label, display_name: entry.display_name ?? entry.label, registered: context.registeredTypeCodes.has(code) }];
+      });
+    const declared = list(raw['device_types']).flatMap((name) => {
+      const ref = typeof name === 'string' ? deviceTypeRef(name) : null;
+      return ref === null ? [] : [ref.code];
+    });
+    if (declared.length > 0) return { source: 'declared', items: refs(declared) };
+    const fromQuery: number[] = [];
+    for (const query of queries) {
+      const scope = isRecord(query['scope']) ? query['scope'] : {};
+      const named = str(scope['device_type']);
+      const ref = named === null ? null : deviceTypeRef(named);
+      if (ref !== null) fromQuery.push(ref.code);
+      for (const node of resolveConditions(query['filter'], this.pack)) {
+        if (node['field'] !== 'device_type') continue;
+        for (const literal of node['op'] === 'eq' ? [node['value']] : list(node['values'])) {
+          const value = isRecord(literal) ? Number(literal['value']) : NaN;
+          if (Number.isInteger(value)) fromQuery.push(value);
+        }
+      }
+    }
+    if (fromQuery.length > 0) return { source: 'query', items: refs(fromQuery) };
+    const categories = new Set(queries.flatMap((query) => (isRecord(query['scope']) && typeof query['scope']['category'] === 'string' ? [query['scope']['category']] : [])));
+    if (categories.size > 0) {
+      const codes = MAPPED_MODULES.filter((module) => module.category !== null && categories.has(module.category)).flatMap((module) => module.deviceTypes);
+      return { source: 'category', items: refs(codes.sort((a, b) => a - b)) };
+    }
+    return { source: 'none', items: [] };
+  }
+
   private widget(raw: Json, board: Json, context: ContentContext): Widget {
     const source = isRecord(raw['source']) ? raw['source'] : {};
     const kind = str(source['kind']);
@@ -434,6 +558,15 @@ export class ContentCatalog {
         compare: source['compare'] === 'previous_period' ? 'previous_period' : 'none',
       };
     }
+    // S11 보조 질의·then·bind·time(README §4.21) — 있을 때만(옛 위젯 응답을 바꾸지 않는다).
+    if (expanded.kind !== 'device_status') {
+      const extra: Json = {};
+      if (Array.isArray(source['then'])) extra['then'] = source['then'];
+      if (Array.isArray(source['bind'])) extra['bind'] = source['bind'];
+      if (isRecord(source['time'])) extra['time'] = source['time'];
+      if (expanded.kind === 'stats' && Array.isArray(source['inputs'])) extra['inputs'] = this.inputs(raw, board);
+      expanded = { ...expanded, ...extra } as WidgetSource;
+    }
 
     const drill = isRecord(raw['drilldown']) ? raw['drilldown'] : null;
     const drilldown: WidgetDrilldown | null =
@@ -455,11 +588,12 @@ export class ContentCatalog {
       basis: kind === 'device_status' ? null : raw['basis'] === 'raw' ? 'raw' : raw['basis'] === 'rollup' ? 'rollup' : null,
       availability: this.availability(raw, expanded, context),
       source: expanded,
-      viz: this.viz(isRecord(raw['viz']) ? raw['viz'] : {}),
+      viz: this.viz(isRecord(raw['viz']) ? raw['viz'] : {}, context),
       drilldown,
       // S11-IA: 갈래(없으면 scope.device_type으로 유도)와 누르기(README §4.17·§4.18).
       group: (str(raw['group']) ?? (isRecord(raw['scope']) && typeof raw['scope']['device_type'] === 'string' ? 'device_type' : 'any')) as NonNullable<Widget['group']>,
       interaction: interactionOf(raw, this.pack.constants, this.defs),
+      device_types: this.deviceTypes(raw, context),
     };
   }
 
@@ -485,9 +619,7 @@ export class ContentCatalog {
   }
 
   /** 그리는 법은 그대로 준다. 하나만 바꾼다: `derive`의 `where` 상수 참조 → `{column, in}`(content.yaml `Widget.viz`, S10). */
-  private viz(raw: Json): Widget['viz'] {
-    const derive = raw['derive'];
-    if (!isRecord(derive)) return raw as Widget['viz'];
+  private viz(raw: Json, context: ContentContext): Widget['viz'] {
     const term = (value: unknown): unknown => {
       if (!isRecord(value) || !isRecord(value['where'])) return value;
       const ref = str(value['where']['const_ref']);
@@ -497,8 +629,37 @@ export class ContentCatalog {
       const literals = node['op'] === 'eq' ? [node['value']] : list(node['values']);
       return { ...value, where: { column: String(node['field']), in: literals.map((literal) => (isRecord(literal) ? literal['value'] : literal)) } };
     };
-    const columns = list(derive['columns']).filter(isRecord).map((column) => ({ ...column, numerator: term(column['numerator']), denominator: term(column['denominator']) }));
-    return { ...raw, derive: { ...derive, columns } } as Widget['viz'];
+    let out: Json = raw;
+    const derive = raw['derive'];
+    if (isRecord(derive)) {
+      const columns = list(derive['columns']).filter(isRecord).map((column) => ({ ...column, numerator: term(column['numerator']), denominator: term(column['denominator']) }));
+      out = { ...out, derive: { ...derive, columns } };
+    }
+    // S11 phase_compare.ratios의 where 상수도 같은 모양으로 푼다.
+    if (Array.isArray(raw['ratios'])) {
+      out = { ...out, ratios: raw['ratios'].filter(isRecord).map((ratio) => ({ ...ratio, numerator: term(ratio['numerator']), denominator: term(ratio['denominator']) })) };
+    }
+    // S11 점수 모델 풀기(README §4.23): 항목마다 label·tiers 또는 per·max_points·min, score.max. 유형이 하나도 없는 항목은 뺀다.
+    if (isRecord(raw['score'])) {
+      const score = raw['score'];
+      const model = this.pack.scores?.[String(score['model'])];
+      const modelFactors = isRecord(model?.['factors']) ? model['factors'] : {};
+      const factors = list(score['factors'])
+        .filter(isRecord)
+        .filter((factor) => {
+          const types = list(factor['device_types']);
+          return types.length === 0 || types.some((name) => {
+            const ref = typeof name === 'string' ? deviceTypeRef(name) : null;
+            return ref !== null && context.registeredTypeCodes.has(ref.code);
+          });
+        })
+        .map((factor) => {
+          const definition = modelFactors[String(factor['factor'])];
+          return isRecord(definition) ? { ...factor, ...Object.fromEntries(Object.entries(definition).filter(([key]) => ['label', 'tiers', 'per', 'max_points', 'min'].includes(key))) } : factor;
+        });
+      out = { ...out, score: { ...score, factors, max: typeof model?.['max'] === 'number' ? model['max'] : 100 } };
+    }
+    return out as Widget['viz'];
   }
 
   private availability(raw: Json, source: WidgetSource, context: ContentContext): Widget['availability'] {
@@ -511,6 +672,17 @@ export class ContentCatalog {
     const fields = new Set<string>();
     const ops = new Set<string>();
     if (source.kind !== 'device_status') collectUses(source.request, fields, ops);
+    // S11: 보조 질의도 본다(README §4.21 — 하나라도 못 하면 위젯 전체). 원천 attacks 질의는 sources.json 이름.
+    if (source.kind === 'stats') {
+      for (const input of source.inputs ?? []) {
+        const inputFields = new Set<string>();
+        collectUses(input.request, inputFields, ops);
+        for (const field of inputFields) {
+          const known = input.request['source'] === 'attacks' ? ATTACK_FIELDS.has(field) : KNOWN_FIELDS.has(field);
+          if (!known) reasons.push({ code: 'field_missing', detail: `보조 질의 ${input.id}: 필드 ${field}가 지금 스키마 레지스트리에 없다` });
+        }
+      }
+    }
     for (const op of ops) {
       if (context.unavailable.has(`ir.metric.${op}`)) {
         reasons.push({ code: 'capability_missing', detail: `IR 지표 ${op}를 지금 엔진이 실행하지 못한다` });

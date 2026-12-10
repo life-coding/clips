@@ -6,6 +6,29 @@
  * - 증감의 좋고 나쁨은 위젯마다 다르므로(차단 증가는 좋을 수도) 증감에 색을 입히지 않는다. 기호(▲▼)와 부호만.
  */
 import { formatValue, pickHandlers, type PickIntent, type ValueUnit } from './shared.tsx';
+import { Sparkline } from './Sparkline.tsx';
+
+/**
+ * 좋고 나쁨이 있는 변화 배지(J15, README §4.22 `delta_polarity`): 나쁨 = 위험 상태색, 좋음 = 성공 상태색, 중립 = 보조 글자색.
+ * 색만으로 알리지 않는다 — ▲▼ + 문구 + 화면 읽기 문구.
+ */
+export interface DeltaBadge {
+  readonly text: string;
+  readonly tone: 'bad' | 'good' | 'neutral';
+  /** 화면 읽기 문구(예 "지난주 같은 시각보다 많음 — 나쁨"). */
+  readonly spoken: string;
+}
+
+/** 기준선(J15): 평소 범위·벗어남·쌓는 중. */
+export interface StatBaseline {
+  /** "평소 900~1,400". */
+  readonly rangeText: string | null;
+  /** 띠 밖이면 "평소의 ×2.1"과 나쁨 여부. */
+  readonly deviation: { readonly text: string; readonly tone: 'bad' | 'low'; readonly direction: 'above' | 'below' } | null;
+  /** "기준선 쌓는 중(5일)" 같은 안내(띠 없음). */
+  readonly note: string | null;
+  readonly band: { readonly low: number; readonly high: number } | null;
+}
 
 export interface PeriodChange {
   readonly delta: number;
@@ -56,14 +79,21 @@ export interface StatCompareProps {
    */
   readonly onPick?: (pick: PickIntent) => void;
   readonly pickLabel?: string;
+  /** J15: 지난주 같은 시각 대비 변화(기준선이 있으면 이전 기간 비교 대신). */
+  readonly delta?: DeltaBadge | null;
+  /** J15: 평소 범위. */
+  readonly baseline?: StatBaseline | null;
+  /** J15: 작은 추이(버킷 값). */
+  readonly spark?: readonly (number | null)[] | null;
 }
 
 /**
  * 숫자 타일(docs/ui/security-boards-design.md §6 배치): 값(크게) → 단위·기간 → 변화 줄. 상태가 있으면 왼쪽 3px 막대 + "● 주의" 라벨
  * (색만으로 알리지 않는다). 변화 배지의 좋고 나쁨 색·작은 추이·평소 범위는 콘텐츠 `delta_polarity`·`spark`(S11) 뒤 J15에서.
  */
-export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel }: StatCompareProps) {
-  const warn = warnWhenNonzero && value !== null && value !== 0;
+export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel, delta = null, baseline = null, spark = null }: StatCompareProps) {
+  // 상태 테두리: 주의 라벨(warn_when_nonzero) 또는 나쁜 쪽 벗어남(§6 "상태가 있을 때만 왼쪽 3px 막대 + 아이콘 + 라벨").
+  const warn = (warnWhenNonzero && value !== null && value !== 0) || baseline?.deviation?.tone === 'bad';
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   const shown = value === null ? null : `${formatValue(value, unit)}${atLeast ? '+' : ''}`;
   return (
@@ -84,7 +114,30 @@ export function StatCompare({ caption, value, unit = 'count', previous, warnWhen
           </span>
         )}
       </span>
-      {previous !== undefined && shown !== null && <span className="ds-stat__delta">{describeChange(changeFor(value, previous, unit), unit)}</span>}
+      {delta !== null && shown !== null ? (
+        <span className={`ds-stat__delta ds-stat__delta--${delta.tone}`}>
+          <span aria-hidden="true">{delta.text}</span>
+          <span className="ds-sr-only">{delta.spoken}</span>
+        </span>
+      ) : (
+        previous !== undefined && shown !== null && <span className="ds-stat__delta">{describeChange(changeFor(value, previous, unit), unit)}</span>
+      )}
+      {spark !== null && spark.length > 1 && (
+        <span className="ds-stat__spark">
+          <Sparkline values={spark} width={160} height={24} label="작은 추이" band={null} />
+        </span>
+      )}
+      {baseline !== null && (baseline.rangeText !== null || baseline.note !== null) && (
+        <span className="ds-stat__usual">
+          {baseline.note ?? baseline.rangeText}
+          {baseline.deviation !== null && (
+            <span className={`ds-stat__dev ds-stat__dev--${baseline.deviation.tone}`}>
+              {' '}
+              {baseline.deviation.direction === 'above' ? '▲' : '▼'} {baseline.deviation.text}
+            </span>
+          )}
+        </span>
+      )}
       {link !== undefined && onPick === undefined && (
         <a className="ds-stat__link" href={link}>
           {hrefLabel ?? '근거 보기'}

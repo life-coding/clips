@@ -10,7 +10,8 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { readViz, type ContentBoard, type ContentBoardView } from '@web/api-client';
 import { Popover, formatValue } from '@web/design-system';
 import { PATHS } from '@web/shell';
-import { numeric, type BoardUrlState } from './model.ts';
+import { toRate, type BoardUrlState } from './model.ts';
+import { reduceTile, tileBaseline } from './S11Views.tsx';
 import type { QueryQueue } from './queue.ts';
 import { useWidgetData } from './useWidgetData.ts';
 import type { ViewChoice } from './views.ts';
@@ -169,6 +170,7 @@ function ViewBadgeCount({
     board,
     state: { ...state, range: badge?.range == null ? state.range : { kind: 'relative', text: badge.range }, params: {} },
     conditions: { device: state.device, params: new Map(), extra: typeNode === null ? [] : [typeNode] },
+    slot: { typeNode, inputPills: {}, inputParamFields: {} },
     blocked: !usable,
     refreshSeconds: badge?.refresh_s ?? 30,
     queue,
@@ -177,9 +179,20 @@ function ViewBadgeCount({
     maxBuckets: 360,
   });
   if (!usable || viz?.kind !== 'stat' || load.data === null) return null;
-  const value = numeric(load.data.rows[0]?.[viz.value.column]);
-  if (value === null || value === 0) return null;
   const tone = badge?.tone ?? 'info';
+  const raw = reduceTile(load.data.rows, viz.value.column, viz.reduce);
+  const value = viz.value.rate === undefined ? raw : toRate(raw, viz.value.rate.multiplier, load.data.range.toMs - load.data.range.fromMs);
+  if (badge?.when === 'outside_baseline') {
+    // §4.22 탭 머리 "!": 나쁜 쪽으로 벗어나면 숫자 없이 "!" — 쌓는 중·기준선 실패면 그리지 않는다.
+    if (!tileBaseline(viz, load.data, value, Date.now()).badOutside) return null;
+    return (
+      <span className={`cb-badge cb-badge--${tone}`}>
+        <span aria-hidden="true">!</span>
+        <span className="ds-sr-only"> — {widget?.title} 평소 범위 벗어남</span>
+      </span>
+    );
+  }
+  if (value === null || value === 0) return null;
   return (
     <span className={`cb-badge cb-badge--${tone}`}>
       <span aria-hidden="true">{TONE_ICON[tone]} </span>

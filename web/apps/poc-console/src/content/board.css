@@ -944,3 +944,114 @@ tr:focus .cb-cellacts,
     font-size: var(--font-size-xs);
   }
 }
+
+/* ===== J15: S11 그림 — 카드 장비 유형 칩, 단계 잇기, 겹쳐 그리기, 평소 범위 안내 ===================================== */
+.cb-typechip {
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-sunken);
+  color: var(--text-secondary);
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.cb-usual {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+.cb-chain {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cb-chain__row {
+  display: grid;
+  grid-template-columns: minmax(110px, auto) 1fr auto;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 6px var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+}
+
+.cb-chain__row--complete {
+  box-shadow: inset 3px 0 0 var(--status-critical);
+}
+
+.cb-chain__key {
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.cb-chain__stages {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.cb-chain__stage {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.cb-chain__stage > .cb-chain__label,
+.cb-chain__stage > .cb-chain__detail {
+  padding: 2px 6px;
+}
+
+.cb-chain__label {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm) 0 0 var(--radius-sm);
+  font-size: var(--font-size-sm);
+}
+
+.cb-chain__detail {
+  border: 1px solid var(--border-strong);
+  border-left: 0;
+  border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+}
+
+.cb-chain__stage--linked .cb-chain__label {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* 단계 없음 = 점선 칸(짝 문서 §11). */
+.cb-chain__stage--none .cb-chain__label,
+.cb-chain__stage--none .cb-chain__detail {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.cb-chain__arrow {
+  color: var(--text-muted);
+}
+
+.cb-chain__verdict {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.cb-layers {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.cb-layers__label {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+}
