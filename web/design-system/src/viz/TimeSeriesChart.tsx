@@ -6,9 +6,12 @@
  * - 거울: `side: 'up'` 계열은 0 위로, `'down'` 계열은 0 아래로 쌓는다. 축은 하나(위·아래 같은 눈금, 아래는 부호만 뒤집어 적는다).
  * - 마우스: 버킷 칸 전체가 누를 자리다(마크보다 크게). 올리면 세로선과 그 버킷의 계열 값 풍선, 누르면 `onPick(버킷, 계열)`.
  *   누적 막대·거울은 누른 조각의 계열, 선은 포인터에 가장 가까운 선의 계열을 넘긴다.
+ * - 십자선 맞추기(J23): `CrosshairProvider` 아래면 올린 시각을 알리고, 다른 그림이 알린 시각에 옅은 세로선을 긋는다.
+ * - 끌어서 고르기(J23): `onRange`가 있으면 버킷 칸을 누른 채 끌어 구간을 고른다(놓은 버킷까지 포함). 같은 칸에서 놓으면 그냥 누르기다.
  * 키보드·화면 낭독기는 위젯 틀의 "표로 보기"가 같은 값을 표로 준다(그림은 `role="img"` + 요약).
  */
-import { useMemo, useRef, useState, type MouseEvent } from 'react';
+import { useEffect, useId, useMemo, useRef, useState, type MouseEvent } from 'react';
+import { bucketOf, useCrosshair } from './crosshair.tsx';
 import { formatDateTime } from '@web/api-client';
 import {
   ChartLegend,
@@ -56,6 +59,8 @@ export interface TimeSeriesChartProps {
   readonly downLabel?: string;
   /** `pick`(J16): 어떻게 눌렀는지(그냥·Ctrl·오른쪽 누르기). */
   readonly onPick?: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) => void;
+  /** 끌어서 고른 버킷 구간(J23, 양 끝 포함, from ≤ to, 둘이 다름). 없으면 끌기를 받지 않는다. */
+  readonly onRange?: (fromIndex: number, toIndex: number) => void;
   /**
    * 기준선 띠(J15, README §4.22): 버킷마다 [low, high]. 본문 글자색 옅은 띠로 데이터 뒤에. 거울 모드는 `side`(위·아래)마다 하나.
    */
@@ -133,6 +138,7 @@ export function TimeSeriesChart({
   upLabel,
   downLabel,
   onPick,
+  onRange,
   bands = [],
   ghosts = [],
   marks = [],
@@ -143,6 +149,33 @@ export function TimeSeriesChart({
   const width = useElementWidth(holder);
   const [hover, setHover] = useState<{ readonly index: number; readonly x: number; readonly y: number } | null>(null);
   const n = bucketsMs.length;
+  const chartId = useId();
+  const shared = useCrosshair();
+  // 끌기: 누른·지금 버킷은 ref가 원본이다 — 빠른 끌기는 React가 그리기 전에 놓기까지 끝난다. 상태(brush)는 그리기용.
+  const dragFrom = useRef<number | null>(null);
+  const dragTo = useRef<number | null>(null);
+  const dragged = useRef(false);
+  const [brush, setBrush] = useState<{ readonly from: number; readonly to: number } | null>(null);
+  useEffect(() => {
+    if (onRange === undefined) return undefined;
+    // 그림 밖에서 놓아도 끝낸다.
+    const onUp = (): void => {
+      const from = dragFrom.current;
+      const to = dragTo.current;
+      dragFrom.current = null;
+      dragTo.current = null;
+      if (from === null) return;
+      setBrush(null);
+      if (to !== null && from !== to) {
+        dragged.current = true;
+        onRange(Math.min(from, to), Math.max(from, to));
+      }
+    };
+    globalThis.addEventListener('mouseup', onUp);
+    return () => globalThis.removeEventListener('mouseup', onUp);
+  }, [onRange]);
+  const leaveShared = shared?.leave;
+  useEffect(() => () => leaveShared?.(chartId), [leaveShared, chartId]);
 
   const geometry = useMemo<Geometry>(() => {
     const plotW = Math.max(40, width - MARGIN.left - MARGIN.right);
@@ -189,7 +222,15 @@ export function TimeSeriesChart({
   const onMove = (event: MouseEvent<SVGRectElement>, index: number): void => {
     const box = holder.current?.getBoundingClientRect();
     setHover({ index, x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) });
+    const at = bucketsMs[index];
+    if (at !== undefined) shared?.point(at, chartId);
+    if (dragFrom.current !== null && dragTo.current !== index) {
+      dragTo.current = index;
+      setBrush({ from: dragFrom.current, to: index });
+    }
   };
+  const echoIndex =
+    hover === null && shared !== null && shared.state.timeMs !== null && shared.state.source !== chartId ? bucketOf(bucketsMs, bucketSpanMs, shared.state.timeMs) : -1;
 
   const above = marks.filter((mark) => mark.direction === 'above').length;
   const below = marks.length - above;
@@ -209,7 +250,10 @@ export function TimeSeriesChart({
         height={height}
         role="img"
         aria-label={summary}
-        onMouseLeave={() => setHover(null)}
+        onMouseLeave={() => {
+          setHover(null);
+          shared?.leave(chartId);
+        }}
       >
         {/* 격자·축은 뒤로 물린다. */}
         {geometry.ticks.map((tick) => (
@@ -295,6 +339,26 @@ export function TimeSeriesChart({
           />
         ))}
 
+        {brush !== null && brush.from !== brush.to && (
+          <rect
+            className="ds-viz__brush"
+            data-testid="chart-brush"
+            x={x0(Math.min(brush.from, brush.to))}
+            y={MARGIN.top}
+            width={(Math.abs(brush.to - brush.from) + 1) * geometry.bucketW}
+            height={geometry.plotH}
+          />
+        )}
+        {echoIndex >= 0 && (
+          <line
+            className="ds-viz__crosshair ds-viz__crosshair--echo"
+            data-testid="crosshair-echo"
+            x1={x0(echoIndex) + geometry.bucketW / 2}
+            x2={x0(echoIndex) + geometry.bucketW / 2}
+            y1={MARGIN.top}
+            y2={MARGIN.top + geometry.plotH}
+          />
+        )}
         {hover !== null && (
           <line
             className="ds-viz__crosshair"
@@ -314,10 +378,28 @@ export function TimeSeriesChart({
             width={geometry.bucketW}
             height={geometry.plotH}
             onMouseMove={(event) => onMove(event, at)}
+            onMouseDown={
+              onRange === undefined
+                ? undefined
+                : (event) => {
+                    // 왼쪽 단추만, 고치개 없이(Ctrl·Shift 누르기는 메뉴·새 탭 뜻이 있다).
+                    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    dragFrom.current = at;
+                    dragTo.current = at;
+                    dragged.current = false;
+                    setBrush({ from: at, to: at });
+                  }
+            }
             onClick={
               onPick === undefined
                 ? undefined
                 : (event) => {
+                    // 끌기를 마친 놓기에서 생긴 누르기는 버린다.
+                    if (dragged.current) {
+                      dragged.current = false;
+                      return;
+                    }
                     const box = holder.current?.getBoundingClientRect();
                     const pointerY = event.clientY - (box?.top ?? 0);
                     onPick(at, mode === 'line' ? nearestLine(at, pointerY) : mirrorSide(pointerY, geometry, series, at), pickFromPointer(event));

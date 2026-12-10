@@ -24,6 +24,7 @@ export * from './StackedHistogram.tsx';
 export * from './BrandMark.tsx';
 export * from './viz/shared.tsx';
 export * from './viz/TimeSeriesChart.tsx';
+export * from './viz/crosshair.tsx';
 export * from './viz/GanttChart.tsx';
 export * from './viz/CategoryBarChart.tsx';
 export * from './viz/HeatMatrix.tsx';

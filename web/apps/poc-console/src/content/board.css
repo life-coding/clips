@@ -753,6 +753,22 @@ tr:focus .cb-cellacts,
   border-bottom: 1px solid var(--border-hairline);
 }
 
+/* J23: 패널 안 표에서 연 개체의 앞뒤 행. */
+.cb-drawer__step {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.cb-drawer__stepcount {
+  min-width: 3em;
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
 .cb-drawer__title {
   flex: 1;
   min-width: 0;
@@ -1044,6 +1060,41 @@ tr:focus .cb-cellacts,
   white-space: nowrap;
 }
 
+/* J23 단계 근거: 단계 칸 옆 "근거" 단추와 그 아래 행 표. */
+.cb-chain__why {
+  font-size: var(--font-size-xs);
+}
+
+.cb-chain__evidence {
+  grid-column: 1 / -1;
+  margin-top: 2px;
+  padding: 4px 6px;
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  overflow-x: auto;
+}
+
+.cb-mini {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-mini th,
+.cb-mini td {
+  padding: 2px 6px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--grid-line);
+}
+
+.cb-mini th {
+  color: var(--text-secondary);
+  font-weight: 600;
+}
+
 .cb-layers {
   display: flex;
   flex-direction: column;
@@ -1054,4 +1105,24 @@ tr:focus .cb-cellacts,
   color: var(--text-secondary);
   font-size: var(--font-size-xs);
   font-weight: 600;
+}
+
+/* J23 관제 화면 탭 순환 단추. */
+.cb-rotate {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.cb-rotate .cb-iconbutton[aria-pressed='true'] {
+  color: var(--accent);
+}
+
+.cb-rotate__seconds {
+  font-size: var(--font-size-xs);
+}
+
+.cb-rotate__paused {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
 }

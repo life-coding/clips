@@ -22,6 +22,8 @@ export interface ClickTarget {
   readonly column: string | null;
   /** 시계열 버킷(누른 칸 `[start, start + span)`). */
   readonly bucket?: { readonly startMs: number; readonly spanMs: number };
+  /** 표의 보이는 행(J23) — 옆 패널 안 표에서 연 개체를 `↑` `↓`로 앞뒤 행의 개체로 넘길 때. */
+  readonly siblings?: readonly ResultRow[];
 }
 
 /** 알약 하나(필드 = 값). 상수 알약은 `ref`. */

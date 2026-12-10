@@ -15,6 +15,7 @@ import {
   type ContentLayoutItem,
   type Dictionary,
 } from '@web/api-client';
+import { CrosshairProvider } from '@web/design-system';
 import type { DrillAction } from './drilldown.ts';
 import type { DynamicConditions, BoardUrlState, IrNode, ResultRow } from './model.ts';
 import { slotPills, type ConstTable, type Pill } from './pills.ts';
@@ -124,7 +125,9 @@ export function slotKey(item: Pick<ContentLayoutItem, 'widget' | 'x' | 'y'>): st
 export function BoardGrid(props: BoardGridProps) {
   const { board, items, view, conditions, pills, fields, constants, describeField, blocked } = props;
   const typeNames = view?.group === 'device_type' ? view.label : null;
+  // J23: 같은 격자의 시계열은 십자선을 맞춘다(한 그림에 올리면 다른 그림도 같은 시각에 옅은 선).
   return (
+    <CrosshairProvider>
     <div className={blocked ? 'cb-grid cb-grid--blocked' : 'cb-grid'} aria-hidden={blocked ? true : undefined}>
       {items.map((item, at) => {
         const widget = board.widgets[item.widget];
@@ -174,5 +177,6 @@ export function BoardGrid(props: BoardGridProps) {
         );
       })}
     </div>
+    </CrosshairProvider>
   );
 }

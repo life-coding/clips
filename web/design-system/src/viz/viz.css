@@ -789,3 +789,17 @@
 .ds-viz__stripspan[role='button'] {
   cursor: pointer;
 }
+
+/* J23: 다른 그림이 가리킨 시각(십자선 맞추기) — 자기 십자선보다 옅게. */
+.ds-viz__crosshair--echo {
+  stroke: var(--accent);
+  opacity: 0.55;
+}
+
+/* J23: 끌어서 고른 구간. */
+.ds-viz__brush {
+  fill: var(--accent-soft);
+  stroke: var(--accent);
+  stroke-width: 1;
+  pointer-events: none;
+}
