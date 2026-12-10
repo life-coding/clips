@@ -458,7 +458,8 @@ export function HeatmapWeekBody({
   readonly onPick?: (bucketMs: number, pick?: PickIntent) => void;
 }): ReactNode {
   const folded = foldWeek(viz, data.rows, data.range.fromMs, data.range.toMs);
-  const xs = Array.from({ length: 24 }, (_value, hour) => ({ key: String(hour), label: String(hour) }));
+  // 24칸은 반 폭 카드에서 머리 글자가 말줄임된다 — 3시간마다만 적는다(J18). 칸 이름(말풍선·낭독)은 늘 "N시".
+  const xs = Array.from({ length: 24 }, (_value, hour) => ({ key: String(hour), label: `${hour}시`, short: hour % 3 === 0 ? String(hour) : '' }));
   const ys = folded.days.map((day) => ({ key: String(day), label: WEEKDAY_LABELS[day] ?? String(day) }));
   const values = new Map<string, number>();
   folded.days.forEach((day, row) =>

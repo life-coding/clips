@@ -9,7 +9,13 @@ import { formatValue, pickHandlers, VizEmpty, type PickIntent, type ValueUnit } 
 
 export interface MatrixAxisItem {
   readonly key: string;
+  /** 화면 낭독·말풍선 이름(예 "9시"). */
   readonly label: string;
+  /**
+   * 머리에 보일 짧은 글자(J18). 없으면 `label`. 빈 글자면 머리를 비운다 — 칸이 좁은 축(요일 × 24시)은 몇 칸마다만 적어 말줄임을 없앤다.
+   * 화면 낭독기는 머리 칸의 `aria-label`로 늘 `label`을 읽는다.
+   */
+  readonly short?: string;
 }
 
 export interface HeatMatrixProps {
@@ -49,8 +55,8 @@ export function HeatMatrix({ xs, ys, values, unit = 'count', xTitle, yTitle, lab
               <span>{yTitle}</span> ↓ · <span>{xTitle}</span> →
             </th>
             {xs.map((x) => (
-              <th key={x.key} scope="col" title={x.label}>
-                {x.label}
+              <th key={x.key} scope="col" title={x.label} aria-label={x.label}>
+                {x.short ?? x.label}
               </th>
             ))}
           </tr>

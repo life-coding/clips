@@ -376,6 +376,11 @@ const COUNTER_STEP_MS = 60_000;
 /** 카운터는 최근 이틀만 만든다. DDoS 화면의 최대 기간이 24시간이고(monitor.ddos), 행 수가 빨리 커진다(분당 14행). */
 const COUNTER_SPAN_MS = 2 * 86400_000;
 const COUNTER_PROTOS = [6, 17, 1, 58] as const;
+/** 기준선용 카운터 이력(J18): 최근 이틀 앞 8일은 1분, 그 앞 4주는 1시간 간격. */
+const COUNTER_HISTORY_SPAN_MS = 28 * 86400_000;
+/** 최근 이틀 앞 1분 간격 이력(지난주 선이 1분 화면과 맞게). */
+const COUNTER_FINE_HISTORY_MS = 8 * 86400_000;
+const COUNTER_HISTORY_STEP_MS = 3_600_000;
 const DIRECTIONS = ['inbound', 'outbound'] as const;
 
 /** 모듈 라벨 → 사전의 모듈(코드·장비 유형). A11 카운터 모듈은 사전에서 찾는다 — 없으면(옛 사전) 그 레코드를 만들지 않는다. */
@@ -459,6 +464,40 @@ export function buildCounterEvents(options: LogStoreOptions): readonly MockEvent
       const rx = Math.round(daily * 1.5e9 * (0.85 + 0.3 * r()));
       for (const [outcome, bytes] of [['rx', rx], ['detect', Math.round(rx * 0.004)], ['drop', Math.round(rx * 0.002)]] as const) {
         events.push(record(ipsInterface, 5, { outcome, bytes, pkts: Math.round(bytes / 720) }));
+      }
+    }
+  }
+  // J18: 그보다 앞은 합계 행만(1분 값 × 간격 분) — 기준선(지난 4주 같은 요일·시, README §4.22)이 카운터 위젯에도
+  // 표본을 갖게. 1분 행으로 만들면 행 수가 너무 커진다. 존·자원·IPS 행은 만들지 않는다(최근 이틀 화면만 쓴다).
+  // 지난주 같은 시각(지난주 선)은 1분 화면과 견주므로, 최근 이틀 앞 8일은 1분 간격으로 만든다 — 시 칸만 있으면 지난주 선이 60분마다 솟는다.
+  if (bridge !== undefined) {
+    const minuteStart = end - COUNTER_SPAN_MS - COUNTER_FINE_HISTORY_MS;
+    const hourEnd = Math.floor(minuteStart / COUNTER_HISTORY_STEP_MS) * COUNTER_HISTORY_STEP_MS;
+    const steps: [number, number][] = [];
+    for (let t = hourEnd - COUNTER_HISTORY_SPAN_MS; t < hourEnd; t += COUNTER_HISTORY_STEP_MS) steps.push([t, 60]);
+    for (let t = hourEnd; t < end - COUNTER_SPAN_MS; t += COUNTER_STEP_MS) steps.push([t, 1]);
+    for (const [t, minutes] of steps) {
+      const daily = 1 + 0.35 * Math.sin((t / 86400_000) * 2 * Math.PI);
+      for (const direction of DIRECTIONS) {
+        const rx = Math.round(daily * (direction === 'inbound' ? 1 : 0.55) * (0.85 + 0.3 * r()) * 6.0e9 * minutes);
+        for (const [outcome, bytes] of [['rx', rx], ['drop', Math.round(rx * 0.05)], ['tx', Math.round(rx * 0.95)]] as const) {
+          events.push({
+            event_time: new Date(t).toISOString(),
+            recv_time: new Date(t + 500).toISOString(),
+            device_id: deviceIdFor(DDOS_DEVICE_TYPE, r),
+            device_type: DDOS_DEVICE_TYPE,
+            module_id: bridge.code,
+            category: 'metrics',
+            site_id: 1,
+            summary: true,
+            stat_ip_version: 'all',
+            outcome,
+            stat_direction: direction,
+            proto: 6,
+            bytes,
+            pkts: Math.round(bytes / 720),
+          });
+        }
       }
     }
   }
