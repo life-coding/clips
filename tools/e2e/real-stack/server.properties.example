@@ -1,0 +1,12 @@
+# B7 실제 스택 — server. 비밀번호는 환경 변수(DATA_STORE_CLICKHOUSE_PASSWORD, PLATFORM_DB_POSTGRESQL_PASSWORD)로만.
+platform.http.host=127.0.0.1
+platform.http.port=8080
+platform.http.internal_port=8081
+data.query.engines=clickhouse
+data.store.clickhouse.url=http://127.0.0.1:18123
+data.store.clickhouse.database=clips_b
+data.store.clickhouse.user=clips_dev
+platform.db.postgresql.url=jdbc:postgresql://127.0.0.1:15432/clips_b
+platform.db.postgresql.user=clips_dev
+data.ingest.config.seed_file=C:/Users/<사용자>/clips-e2e/seed.json
+app.visibility.ops.targets=ingest/go=http://127.0.0.1:9101

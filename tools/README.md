@@ -156,6 +156,18 @@ loggen --ip-cardinality 50000 --zipf-s 1.2 \
 도메인은 `*.example.com`(RFC 2606). `log-schema.json`의 `example`에 섞여 있는
 공인 IP와 실제 도메인은 생성 시작 때 한 번 걷어낸다 (docs/coding-rules.md §3.5).
 
+### 장비 여럿 흉내 — `--source-ip` (B7)
+
+ingest는 장비를 **송신 주소**로 알아본다. 한 PC에서 장비 여럿을 흉내 내려면 장비마다 다른 루프백 주소로 보낸다(Windows·Linux 모두
+127.0.0.0/8 어느 주소로든 묶을 수 있다). `counters`에도 같은 플래그가 있다. 실제 스택에 붙여 보는 절차는
+[`e2e/real-stack/`](e2e/real-stack/)·[B7](../docs/plan/tasks/B7.md).
+
+```bash
+loggen --proto tcp --addr 127.0.0.1:5515 --source-ip 127.0.0.11 --mix traffic_allow=6,traffic_deny=3,security_ips=1 --eps 40
+```
+
+시간대가 없는 시각 칸(IPS `stime`, DPX 날짜·시각)은 **UTC 벽시계**로 쓴다 — 실시간과 과거 구간이 같고, ingest 장비 시간대 기본(UTC)과 맞는다.
+
 ### 과거 구간 채우기 (30일·90일 데이터셋)
 
 `--start`/`--end` 구간에 `--count`건을 시간순으로 고르게 편다.

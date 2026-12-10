@@ -1,0 +1,12 @@
+{
+  "listeners": [
+    { "id": "udp-5514", "protocol": "udp", "port": 5514 },
+    { "id": "tcp-5515", "protocol": "tcp", "port": 5515 }
+  ],
+  "devices": [
+    { "device_id": 11, "name": "ngfw-hq", "device_type": "NGFW", "site_id": 1, "tenant_id": 0, "addr": "127.0.0.11" },
+    { "device_id": 21, "name": "ngfw-branch", "device_type": "NGFW", "site_id": 1, "tenant_id": 0, "addr": "127.0.0.21" },
+    { "device_id": 12, "name": "ips-core", "device_type": "IPS", "site_id": 1, "tenant_id": 0, "addr": "127.0.0.12" },
+    { "device_id": 13, "name": "ddos-edge", "device_type": "DDOS", "site_id": 1, "tenant_id": 0, "addr": "127.0.0.13" }
+  ]
+}

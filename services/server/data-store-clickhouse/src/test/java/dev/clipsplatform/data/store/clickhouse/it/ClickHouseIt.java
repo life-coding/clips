@@ -63,6 +63,21 @@ final class ClickHouseIt {
         }
     }
 
+    /**
+     * {@code INSERT … SELECT … FROM %NUMBERS%}를 {@code numbers(시작, 개수)} 묶음으로 나눠 돌린다. 한 문장으로 수십만 행을 넣으면 로그
+     * 표에 붙은 MV(롤업·공격·개체 상태)가 블록을 모아 처리해 dev 프로필의 질의 하나 메모리 상한(1 GiB, deploy/compose)을 넘는다 —
+     * 문장마다 상한이 따로라 묶음으로 나누면 넘지 않는다(B7).
+     *
+     * @param template {@code %NUMBERS%} 자리가 하나 있는 INSERT … SELECT
+     */
+    static void insertInBatches(ClickHouseConnection connection, String template, long total, long batch)
+            throws IOException {
+        for (long start = 0; start < total; start += batch) {
+            connection.execute(template.replace("%NUMBERS%", "numbers(" + start + ", " + Math.min(batch, total - start)
+                    + ")"));
+        }
+    }
+
     static void drop(ClickHouseConnection connection) throws IOException {
         for (String statement : new ClickHouseDdl(StorageLayout.load()).dropStatements()) {
             connection.execute(statement);

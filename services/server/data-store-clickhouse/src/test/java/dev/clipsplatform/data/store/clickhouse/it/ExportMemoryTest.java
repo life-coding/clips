@@ -47,7 +47,8 @@ class ExportMemoryTest {
         ClickHouseIt.recreate(connection);
         // 테스트 데이터는 ClickHouse 안에서 만든다(12만 건을 writer로 보내면 느리다). 행 id = journal_offset = bytes.
         // 장비 50대, 하루에 고르게. 원문은 무작위 글자라 압축이 안 되어 실제보다 넓다.
-        connection.execute("INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time,"
+        // 2만 행씩 나눠 넣는다 — 한 문장이면 MV들이 dev 상한 1 GiB를 넘는다(ClickHouseIt.insertInBatches).
+        ClickHouseIt.insertInBatches(connection, "INSERT INTO log_traffic (journal_stream, journal_offset, event_time, recv_time,"
                 + " tenant_id, site_id, device_id, action, src_ip, src_port, dst_ip, dst_port, proto, bytes, pkts,"
                 + " dev_str, raw)"
                 + " SELECT 'export-it', number,"
@@ -55,8 +56,9 @@ class ExportMemoryTest {
                 + ROWS + ")), now64(6), 0, 1, number % 50, 'allow', toIPv6('10.0.0.1'), number % 65535,"
                 + " toIPv6('10.0.0.2'), 443, 6, number, 3, map('k', randomPrintableASCII(100)),"
                 + " randomPrintableASCII(600)"
-                + " FROM numbers(" + ROWS + ")"
-                + " SETTINGS max_block_size = 20000, max_insert_block_size = 20000, min_insert_block_size_rows = 20000");
+                + " FROM %NUMBERS%"
+                + " SETTINGS max_block_size = 20000, max_insert_block_size = 20000, min_insert_block_size_rows = 20000",
+                ROWS, 20_000);
     }
 
     @AfterAll

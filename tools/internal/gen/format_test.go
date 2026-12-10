@@ -302,3 +302,22 @@ func head(b []byte) string {
 	}
 	return string(b[:max]) + "..."
 }
+
+// TestZonelessTimeFieldsAreUTC는 시간대 없는 시각 칸(Aips_Event의 stime 등)이 이벤트 시각의 Location과 무관하게
+// UTC 벽시계로 써지는지 본다(B7). 실시간(현지 시간대)과 과거 구간(UTC)이 같은 글자를 내야 ingest가 같은 시각으로 읽는다.
+func TestZonelessTimeFieldsAreUTC(t *testing.T) {
+	reg := loadRegistry(t)
+	m, err := reg.Module("Aips_Event")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seoul := time.FixedZone("KST", 9*3600)
+	utcLine := newGenerator(t, m, nil).Append(nil, 1, fixedTime)
+	localLine := newGenerator(t, m, nil).Append(nil, 1, fixedTime.In(seoul))
+	if !bytes.Equal(utcLine, localLine) {
+		t.Fatalf("같은 순간인데 시간대에 따라 줄이 다르다:\n%q\n%q", utcLine, localLine)
+	}
+	if !bytes.Contains(utcLine, []byte("stime=20261201T093412.123")) {
+		t.Fatalf("stime이 UTC 벽시계가 아니다: %q", utcLine)
+	}
+}

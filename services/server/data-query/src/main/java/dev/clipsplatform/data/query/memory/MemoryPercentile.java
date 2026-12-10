@@ -47,14 +47,13 @@ public final class MemoryPercentile {
     }
 
     /**
-     * 3.33 계약 검사(엔진 대조 시험용): {@code value}가 수준 [(p − 1)/100 − 1/n, (p + 1)/100 + 1/n]의 정확 백분위 사이인가.
-     * 1/n(표본 하나의 순위)을 더 여는 이유: 표본 수가 적으면 ±1% 창이 두 표본 사이에 들어가, 표본 값을 돌려주는 스케치(t-digest 등)는
-     * 창에 닿을 수 없다 — 순위 오차의 보통 정의(εn 순위 안)도 표본 하나의 단위를 갖는다.
+     * 3.33 계약 검사(엔진 대조 시험용, S14): 순위 오차 ≤ max(1%, 1/n) — {@code value}가 정확 백분위 [p − e, p + e] 사이인가,
+     * e = max(1, 100 ÷ n) 백분율 포인트(n = 값 수). 1/n은 값이 적을 때 이웃 표본 하나까지 허용하는 몫이다.
      */
     public static boolean withinRankError(List<Double> values, int p, double value) {
-        double slack = 1.0 / values.size();
-        double lower = atLevel(values, Math.max(0, (p - 1) / 100.0 - slack));
-        double upper = atLevel(values, Math.min(1, (p + 1) / 100.0 + slack));
+        double e = Math.max(0.01, 1.0 / values.size());
+        double lower = atLevel(values, Math.max(0, p / 100.0 - e));
+        double upper = atLevel(values, Math.min(1, p / 100.0 + e));
         return value >= lower && value <= upper;
     }
 }
