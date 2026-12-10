@@ -127,6 +127,19 @@ final class Dataset {
                 .set("category", "traffic").set("action", "Deny").set("severity", 5)
                 .set("src_ip", "10.0.0.1").set("src_country", "KR").set("dst_port", 445).set("proto", 6)
                 .set("user", "Alice").set("bytes", 7L).set("score", 1.5).build());
+        // S15 예제 q27(정규식 top_n, 2026-12-08): 값 전체가 맞는 공격명 둘과, 부분만 맞아 빠져야 하는 하나(공백).
+        records.add(TestRecord.builder(c, offset++, TENANT, SITE_HQ, "2026-12-08T03:00:00Z")
+                .recvTime("2026-12-08T03:00:01Z").device(11)
+                .set("category", "threat").set("action", "drop").set("severity", 8)
+                .set("src_ip", "203.0.113.66").set("signature", "Trojan/Win32.SmartFortress2012").build());
+        records.add(TestRecord.builder(c, offset++, TENANT, SITE_HQ, "2026-12-08T03:05:00Z")
+                .recvTime("2026-12-08T03:05:01Z").device(11)
+                .set("category", "threat").set("action", "drop").set("severity", 8)
+                .set("src_ip", "203.0.113.67").set("signature", "Win32/Agent.x_1").build());
+        records.add(TestRecord.builder(c, offset++, TENANT, SITE_HQ, "2026-12-08T03:10:00Z")
+                .recvTime("2026-12-08T03:10:01Z").device(11)
+                .set("category", "threat").set("action", "drop").set("severity", 8)
+                .set("src_ip", "203.0.113.68").set("signature", "Trojan/Win32 dropper").build());
         // 다른 테넌트. 어떤 질의에도 섞여 나오면 안 된다 (ADR-0002).
         records.add(TestRecord.builder(c, offset++, OTHER_TENANT, SITE_HQ, "2026-11-30T23:15:00Z")
                 .recvTime("2026-11-30T23:15:01Z").device(11)
