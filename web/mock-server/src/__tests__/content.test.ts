@@ -534,7 +534,7 @@ describe('콘텐츠용 목 데이터', () => {
       runStats({ ir: { version: 'v0', time_range: range, aggregation: { kind: 'group_by', fields: ['src_ip'], metrics: [{ op: 'count' }], having: [{ key: 'src_ip', op: 'eq', value: { type: 'ip', value: '1.1.1.1' } }], limit: 5 } } }, state.events, 'req'),
     ).toThrow();
     for (const name of ['q20-slow-scan-having', 'q21-attacks-daily-starts', 'q23-percentile-session-bytes']) {
-      const ir = JSON.parse(readFileSync(resolve(SPEC_ROOT, 'ir/examples/pending', `${name}.json`), 'utf8')) as Record<string, unknown>;
+      const ir = JSON.parse(readFileSync(resolve(SPEC_ROOT, 'ir/examples/stats', `${name}.json`), 'utf8')) as Record<string, unknown>;
       delete ir['$comment'];
       expect(runStats({ ir }, state.eventsFor({ ir }), 'req').response.result.columns.length, name).toBeGreaterThan(0);
     }
