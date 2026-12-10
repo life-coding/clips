@@ -1,0 +1,263 @@
+{
+  "$comment": "펼치기 골든 기대값 (작업 A11, spec/journal/expand.md §3). 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. 같은 디렉터리의 input.txt 한 줄을 펼친 레코드 N개다. 펼치기 엔진(D5)이 같은 값을 내야 한다. has_raw는 레코드에 원문이 있는가(머리만 true). 펼치기 모듈에는 expected.json이 없다(D5).",
+  "module": "Anti-Spoofing_Protection_UDP_Status",
+  "category": "metrics",
+  "expand_count": 2,
+  "records": [
+    {
+      "journal_header": {
+        "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+        "event_time_us": 1717752852000000,
+        "event_time_iso": "2024-06-07T09:34:12Z",
+        "tenant_id": 0,
+        "site_id": 0,
+        "device_id": 0,
+        "device_type": 4,
+        "module_id": 3470,
+        "schema_version": 9,
+        "flags": [ ],
+        "expand_index": 0,
+        "expand_count": 2
+      },
+      "has_raw": true,
+      "fields": [
+        {
+          "field_id": 8,
+          "name": "category",
+          "layer": "common",
+          "type": "string",
+          "value": "metrics"
+        },
+        {
+          "field_id": 17,
+          "name": "proto",
+          "layer": "common",
+          "type": "int32",
+          "value": 17
+        },
+        {
+          "field_id": 21,
+          "name": "pkts",
+          "layer": "common",
+          "type": "int64",
+          "value": 0
+        },
+        {
+          "field_id": 23,
+          "name": "class_uid",
+          "layer": "common",
+          "type": "int32",
+          "value": 5999
+        },
+        {
+          "field_id": 24,
+          "name": "category_uid",
+          "layer": "common",
+          "type": "int32",
+          "value": 5
+        },
+        {
+          "field_id": 25,
+          "name": "activity_id",
+          "layer": "common",
+          "type": "int32",
+          "value": 1
+        },
+        {
+          "field_id": 26,
+          "name": "type_uid",
+          "layer": "common",
+          "type": "int64",
+          "value": 599901
+        },
+        {
+          "field_id": 7005,
+          "name": "stat_zone",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "TotalZone"
+        },
+        {
+          "field_id": 7007,
+          "name": "outcome",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "drop"
+        },
+        {
+          "field_id": 7009,
+          "name": "summary",
+          "layer": "category:metrics",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "field_id": 7013,
+          "name": "stat_ip_version",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "all"
+        },
+        {
+          "field_id": 7015,
+          "name": "filter_status",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "off"
+        },
+        {
+          "field_id": 134000,
+          "name": "version",
+          "layer": "device",
+          "type": "string",
+          "value": "3"
+        },
+        {
+          "field_id": 134001,
+          "name": "encrypt",
+          "layer": "device",
+          "type": "string",
+          "value": "0"
+        },
+        {
+          "field_id": 134002,
+          "name": "type",
+          "layer": "device",
+          "type": "string",
+          "value": "2"
+        },
+        {
+          "field_id": 134003,
+          "name": "count",
+          "layer": "device",
+          "type": "string",
+          "value": "1"
+        },
+        {
+          "field_id": 134004,
+          "name": "id",
+          "layer": "device",
+          "type": "string",
+          "value": "4806bc"
+        },
+        {
+          "field_id": 134008,
+          "name": "duration",
+          "layer": "device",
+          "type": "string",
+          "value": "10000665"
+        },
+        {
+          "field_id": 134016,
+          "name": "hostname",
+          "layer": "device",
+          "type": "string",
+          "value": "DPX"
+        }
+      ]
+    },
+    {
+      "journal_header": {
+        "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+        "event_time_us": 1717752852000000,
+        "event_time_iso": "2024-06-07T09:34:12Z",
+        "tenant_id": 0,
+        "site_id": 0,
+        "device_id": 0,
+        "device_type": 4,
+        "module_id": 3470,
+        "schema_version": 9,
+        "flags": [ ],
+        "expand_index": 1,
+        "expand_count": 2
+      },
+      "has_raw": false,
+      "fields": [
+        {
+          "field_id": 8,
+          "name": "category",
+          "layer": "common",
+          "type": "string",
+          "value": "metrics"
+        },
+        {
+          "field_id": 17,
+          "name": "proto",
+          "layer": "common",
+          "type": "int32",
+          "value": 17
+        },
+        {
+          "field_id": 21,
+          "name": "pkts",
+          "layer": "common",
+          "type": "int64",
+          "value": 0
+        },
+        {
+          "field_id": 23,
+          "name": "class_uid",
+          "layer": "common",
+          "type": "int32",
+          "value": 5999
+        },
+        {
+          "field_id": 24,
+          "name": "category_uid",
+          "layer": "common",
+          "type": "int32",
+          "value": 5
+        },
+        {
+          "field_id": 25,
+          "name": "activity_id",
+          "layer": "common",
+          "type": "int32",
+          "value": 1
+        },
+        {
+          "field_id": 26,
+          "name": "type_uid",
+          "layer": "common",
+          "type": "int64",
+          "value": 599901
+        },
+        {
+          "field_id": 7005,
+          "name": "stat_zone",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "TotalZone"
+        },
+        {
+          "field_id": 7007,
+          "name": "outcome",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "allow"
+        },
+        {
+          "field_id": 7009,
+          "name": "summary",
+          "layer": "category:metrics",
+          "type": "bool",
+          "value": true
+        },
+        {
+          "field_id": 7013,
+          "name": "stat_ip_version",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "all"
+        },
+        {
+          "field_id": 7015,
+          "name": "filter_status",
+          "layer": "category:metrics",
+          "type": "string",
+          "value": "off"
+        }
+      ]
+    }
+  ]
+}

@@ -1,0 +1,572 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "Aips_Blacklist",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1559042040671000,
+    "event_time_iso": "2019-05-28T11:14:00.671Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 5,
+    "module_id": 1000003,
+    "schema_version": 9,
+    "flags": [
+      "FLAG_PARSE_PARTIAL"
+    ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "leefversion": "LEEF:2.0",
+    "vendor": "Clips",
+    "product": "AIPS",
+    "version": "1.0",
+    "eventid": "blacklist",
+    "device_id": "70b1de",
+    "stime": "20190528T111400.671",
+    "etime": "20190528T111401.571",
+    "sid": "200040401",
+    "attackname": "Win32/Bagz.worm.155140-zip-MIME-AHN",
+    "cateid": "Signature",
+    "scateid": "MassMailer",
+    "module": "IPS",
+    "priority": "Very High",
+    "ether_type": "IPv4",
+    "src_ip": "192.168.34.0",
+    "src_country": "AU",
+    "src_mac": "08:00:27:a8:2e:3e",
+    "dst_ip": "192.168.34.0",
+    "dst_country": "KO",
+    "src_service": "192.0.2.3",
+    "dst_service": "user1@example.com",
+    "src_port": "30213",
+    "dst_port": "80",
+    "proto": "UDP",
+    "attack_try_cnt": "6",
+    "detect_pkts": "1",
+    "detect_bytes": "1",
+    "block": "1024",
+    "block_action": "Block",
+    "block_time": "Packet",
+    "reaction": "0",
+    "szone": "None",
+    "szone_group": "Internal_Server",
+    "szone_id": "Server_G",
+    "interface": "eth5",
+    "segment": "SEG0",
+    "sessionid": "323123588771",
+    "pktid": "172342123531",
+    "detour": "Defragment",
+    "ssl_decrypt": "SSL_Decrypt",
+    "pkt_dir": "EI",
+    "session_dir": "IE",
+    "logcompress": "Lvl2",
+    "host_name": "AIPS01",
+    "host_alias": "Inner01",
+    "vulnerability_id": "1241",
+    "suser_id": "user9",
+    "suser_name": "장안랩",
+    "suser_team": "AIPS",
+    "duser_id": "user10",
+    "duser_name": "김철수",
+    "duser_team": "TMS",
+    "src_asset_os": "Windows 10",
+    "src_asset_app": "Chrome",
+    "dst_asset_os": "Linux",
+    "dst_asset_app": "Firefox",
+    "icmp_type": "100",
+    "icmp_code": "30",
+    "cve": "CVE-200-0138",
+    "virtual_id": "100",
+    "localstime": "20190528T111400.671",
+    "localetime": "20190528T111400.671"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.168.34.0",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 30213
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "AU"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.168.34.0",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 80
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "KO"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 17
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "user9"
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "Win32/Bagz.worm.155140-zip-MIME-AHN"
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "323123588771"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2004
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 200401
+    },
+    {
+      "field_id": 30,
+      "name": "src_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "08:00:27:a8:2e:3e"
+    },
+    {
+      "field_id": 32,
+      "name": "threat_intel_type",
+      "layer": "common",
+      "type": "string",
+      "value": "blacklist"
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Win32/Bagz.worm.155140-zip-MIME-AHN"
+    },
+    {
+      "field_id": 2001,
+      "name": "signature_id",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 200040401
+    },
+    {
+      "field_id": 2002,
+      "name": "threat_category",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Signature"
+    },
+    {
+      "field_id": 2003,
+      "name": "direction",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "inbound"
+    },
+    {
+      "field_id": 2005,
+      "name": "detect_pkts",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 2006,
+      "name": "detect_bytes",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 2008,
+      "name": "threat_zone",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "None"
+    },
+    {
+      "field_id": 2011,
+      "name": "cve_uid",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "CVE-200-0138"
+    },
+    {
+      "field_id": 2013,
+      "name": "threat_try_count",
+      "layer": "category:threat",
+      "type": "int64",
+      "value": 6
+    },
+    {
+      "field_id": 2014,
+      "name": "threat_vuln_id",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "1241"
+    },
+    {
+      "field_id": 2015,
+      "name": "src_os_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Windows 10"
+    },
+    {
+      "field_id": 2016,
+      "name": "dst_os_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Linux"
+    },
+    {
+      "field_id": 2017,
+      "name": "src_browser",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Chrome"
+    },
+    {
+      "field_id": 2018,
+      "name": "dst_browser",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Firefox"
+    },
+    {
+      "field_id": 2019,
+      "name": "src_user_full_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "장안랩"
+    },
+    {
+      "field_id": 2020,
+      "name": "src_user_ou_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 2021,
+      "name": "dst_user_uid",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "user10"
+    },
+    {
+      "field_id": 2022,
+      "name": "dst_user_full_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "김철수"
+    },
+    {
+      "field_id": 2023,
+      "name": "dst_user_ou_name",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "TMS"
+    },
+    {
+      "field_id": 125000,
+      "name": "leefversion",
+      "layer": "device",
+      "type": "string",
+      "value": "LEEF:2.0"
+    },
+    {
+      "field_id": 125001,
+      "name": "vendor",
+      "layer": "device",
+      "type": "string",
+      "value": "Clips"
+    },
+    {
+      "field_id": 125002,
+      "name": "product",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS"
+    },
+    {
+      "field_id": 125003,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "1.0"
+    },
+    {
+      "field_id": 125006,
+      "name": "dev.device_id",
+      "layer": "device",
+      "type": "string",
+      "value": "70b1de"
+    },
+    {
+      "field_id": 125008,
+      "name": "etime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042041571000,
+      "value_iso": "2019-05-28T11:14:01.571Z"
+    },
+    {
+      "field_id": 125012,
+      "name": "scateid",
+      "layer": "device",
+      "type": "string",
+      "value": "MassMailer"
+    },
+    {
+      "field_id": 125013,
+      "name": "module",
+      "layer": "device",
+      "type": "string",
+      "value": "IPS"
+    },
+    {
+      "field_id": 125015,
+      "name": "ether_type",
+      "layer": "device",
+      "type": "string",
+      "value": "IPv4"
+    },
+    {
+      "field_id": 125021,
+      "name": "src_service",
+      "layer": "device",
+      "type": "string",
+      "value": "192.0.2.3"
+    },
+    {
+      "field_id": 125022,
+      "name": "dst_service",
+      "layer": "device",
+      "type": "string",
+      "value": "user1@example.com"
+    },
+    {
+      "field_id": 125030,
+      "name": "block_action",
+      "layer": "device",
+      "type": "string",
+      "value": "Block"
+    },
+    {
+      "field_id": 125032,
+      "name": "reaction",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 125034,
+      "name": "szone_group",
+      "layer": "device",
+      "type": "string",
+      "value": "Internal_Server"
+    },
+    {
+      "field_id": 125036,
+      "name": "interface",
+      "layer": "device",
+      "type": "string",
+      "value": "eth5"
+    },
+    {
+      "field_id": 125037,
+      "name": "segment",
+      "layer": "device",
+      "type": "string",
+      "value": "SEG0"
+    },
+    {
+      "field_id": 125039,
+      "name": "pktid",
+      "layer": "device",
+      "type": "string",
+      "value": "172342123531"
+    },
+    {
+      "field_id": 125040,
+      "name": "detour",
+      "layer": "device",
+      "type": "string",
+      "value": "Defragment"
+    },
+    {
+      "field_id": 125041,
+      "name": "ssl_decrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "SSL_Decrypt"
+    },
+    {
+      "field_id": 125043,
+      "name": "session_dir",
+      "layer": "device",
+      "type": "string",
+      "value": "IE"
+    },
+    {
+      "field_id": 125044,
+      "name": "logcompress",
+      "layer": "device",
+      "type": "string",
+      "value": "Lvl2"
+    },
+    {
+      "field_id": 125045,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "AIPS01"
+    },
+    {
+      "field_id": 125046,
+      "name": "host_alias",
+      "layer": "device",
+      "type": "string",
+      "value": "Inner01"
+    },
+    {
+      "field_id": 125058,
+      "name": "icmp_type",
+      "layer": "device",
+      "type": "string",
+      "value": "100"
+    },
+    {
+      "field_id": 125059,
+      "name": "icmp_code",
+      "layer": "device",
+      "type": "string",
+      "value": "30"
+    },
+    {
+      "field_id": 125061,
+      "name": "virtual_id",
+      "layer": "device",
+      "type": "string",
+      "value": "100"
+    },
+    {
+      "field_id": 125062,
+      "name": "localstime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042040671000,
+      "value_iso": "2019-05-28T11:14:00.671Z"
+    },
+    {
+      "field_id": 125063,
+      "name": "localetime",
+      "layer": "device",
+      "type": "timestamp",
+      "value_us": 1559042040671000,
+      "value_iso": "2019-05-28T11:14:00.671Z"
+    },
+    {
+      "field_id": 125078,
+      "name": "raw.priority",
+      "layer": "device_raw",
+      "type": "string",
+      "value": "Very High",
+      "$comment": "변환 또는 사전 조회 실패. 원래 값을 보존하고 FLAG_PARSE_PARTIAL을 세웠다"
+    },
+    {
+      "field_id": 125093,
+      "name": "raw.block",
+      "layer": "device_raw",
+      "type": "string",
+      "value": "1024",
+      "$comment": "변환 또는 사전 조회 실패. 원래 값을 보존하고 FLAG_PARSE_PARTIAL을 세웠다"
+    },
+    {
+      "field_id": 125095,
+      "name": "raw.block_time",
+      "layer": "device_raw",
+      "type": "string",
+      "value": "Packet",
+      "$comment": "변환 또는 사전 조회 실패. 원래 값을 보존하고 FLAG_PARSE_PARTIAL을 세웠다"
+    },
+    {
+      "field_id": 125099,
+      "name": "raw.szone_id",
+      "layer": "device_raw",
+      "type": "string",
+      "value": "Server_G",
+      "$comment": "변환 또는 사전 조회 실패. 원래 값을 보존하고 FLAG_PARSE_PARTIAL을 세웠다"
+    }
+  ]
+}

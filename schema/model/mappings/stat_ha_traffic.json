@@ -1,0 +1,25 @@
+{
+  "$comment": "XTG 2505 HA 트래픽 현황 → metrics. 링크(ctsp·divert) × 결과(rx·tx) 4레코드로 펼친다. 인터페이스 이름(ctsp_interface·divert_interface)은 줄마다 다른 칸이라 펼치기 차원으로 담지 못해 장비 고유 필드로 남는다. bps·pps(비율) 칸도 장비 고유 필드다.",
+  "module": "stat_ha_traffic",
+  "module_label": "HA 트래픽 현황 (HA_Traffic)(stat_ha_traffic)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" }
+  ],
+  "category_fields": [
+    { "target": "summary", "transform": "const", "value": false, "reason": "이 로그에는 합계 행 표시 칸이 없어 모든 줄이 개별 행이다(spec/journal/expand.md §3.4, E8)" }
+  ],
+  "expand": {
+    "$comment": "링크 2 × 결과 2 = 4줄",
+    "dimensions": ["ha_link", "outcome"],
+    "values": ["bytes", "pkts"],
+    "rows": [
+      { "set": { "ha_link": "ctsp", "outcome": "rx" }, "from": { "bytes": "ctsp_rx_bytes", "pkts": "ctsp_rx_pkts" } },
+      { "set": { "ha_link": "ctsp", "outcome": "tx" }, "from": { "bytes": "ctsp_tx_bytes", "pkts": "ctsp_tx_pkts" } },
+      { "set": { "ha_link": "divert", "outcome": "rx" }, "from": { "bytes": "divert_rx_bytes", "pkts": "divert_rx_pkts" } },
+      { "set": { "ha_link": "divert", "outcome": "tx" }, "from": { "bytes": "divert_tx_bytes", "pkts": "divert_tx_pkts" } }
+    ]
+  }
+}

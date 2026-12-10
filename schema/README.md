@@ -12,17 +12,17 @@
 | 경로 | 내용 | 손으로 고치는가 |
 |---|---|---|
 | `log-schema.json` | 장비별 로그 정의 **원본** (130개 모듈, 3,909개 칸. A8에서 TG 29개 모듈을 지웠다, §13) | 원칙적으로 아니다 (§3) |
-| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 17개 목록(A11에서 카운터·상태 10개를 더했다) | 예 |
+| `registry.json` | 최상위 메타데이터. `schema_version`, PoC 모듈 39개 목록(A11에서 카운터·상태 10개, A18에서 22개를 더했다) | 예 |
 | `types.json` | 표준 타입 집합 + 원천 타입 표기 → 표준 타입 매핑표 | 예 |
 | `type-overrides.json` | 표기만으로 타입을 정할 수 없는 (모듈, 필드)의 개별 결정 | 예 |
-| `model/common-fields.json` | 1계층: 공통 필드 31개 (23~29가 OCSF 분류 필드(A6), 끝의 2개가 `src_mac`·`dst_mac`(A18)) | 예 |
+| `model/common-fields.json` | 1계층: 공통 필드 32개 (23~29가 OCSF 분류 필드(A6), 30~32가 `src_mac`·`dst_mac`·`threat_intel_type`(A18)) | 예 |
 | `model/categories.json` | 2계층: 카테고리와 카테고리 필드 | 예 |
 | `model/aliases.json` | 손으로 쓴 별칭 65개(A11에서 `total_*` 4개를 뺐다 — `rejected_aliases`) (`sip` → `src_ip` 등). OCSF 경로 자동 별칭 41개는 생성기가 더한다(§12) | 예 |
 | `model/ocsf-names.json` | 평탄화 이름 규칙: 객체 약어 표, 기존 이름 예외, 자동 별칭 제외 (A6, §12) | 예 |
 | `model/transforms.json` | 변환 종류 정의 (copy, time, dict, ip, …) | 예 |
 | `model/mappings/<모듈>.json` | 모듈별 칸 → 공통·카테고리 필드 매핑 | 예 |
 | `model/field-ids.json` | **field_id 할당 대장** | **아니다 — 생성물** |
-| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 571개 | **아니다 — 생성물** |
+| `model/field-index.json` | 질의에 쓸 수 있는 이름 색인 648개 | **아니다 — 생성물** |
 | `parsers/<파서>.json` | 파서 정의 3개 (선택 키, 구분자, 칸 순서, 상한) | 예 |
 | `parsers/parse-rules.json` | 파서 공통 규칙 (상한 기본값, 제어문자, 거절 이유) | 예 |
 | `dictionaries/*.json` | 코드값 사전 10개(A11: `summary.json` — 값이 bool인 첫 사전, `stat-direction.json`, `stat-ip-version.json`) + `action-ocsf.json`(action → OCSF `action_id`·`disposition_id` 대응표 초안, A6) | 예 (`module-id.json`은 생성물) |
@@ -34,7 +34,7 @@
 | `gen/json/search-presets.json` | 검색 프리셋의 범위 키를 코드값으로 바꾼 것 | **아니다 — 생성물** |
 | `content/` | 보안 콘텐츠 팩 — 상수·위젯·화면 (A13, [spec/content](../spec/content/README.md), [content/README.md](content/README.md)) | 예 |
 | `gen/json/content-pack.json` | 콘텐츠 팩 묶음(원천 그대로 + `pack_version`) — 콘텐츠 API(H14)가 읽는다 | **아니다 — 생성물** |
-| `golden/<모듈>/` | 골든 테스트 입력·기대값 (17개 모듈. 펼치기 모듈 6개는 `expanded.json`도, §14) | **아니다 — 생성물** (§6) |
+| `golden/<모듈>/` | 골든 테스트 입력·기대값 (39개 모듈. 펼치기 모듈 18개는 `expanded.json`만, §14) | **아니다 — 생성물** (§6) |
 | `generator/` | 코드 생성기 (Java) | 예 |
 | `gen/go/` | **생성된 Go 코드** | **아니다 — 생성물** |
 | `gen/java/` | **생성된 Java 코드** — Gradle 모듈 `:schema:model` (외부 의존성 0) | **아니다 — 생성물** (`build.gradle.kts`·`spotbugs-exclude.xml`·`src/test`만 손으로 고친다) |
@@ -144,11 +144,11 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 | 계층 | 수 | `field_id` 블록 | 이름 |
 |---|---|---|---|
-| 1. 공통 필드 | 31 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
-| 2. 카테고리 필드 | traffic 21, threat 24, ddos 8, auth_vpn 7, file_malware 6, system 4, metrics 15 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
+| 1. 공통 필드 | 32 | 1 ~ 999 | 고정 이름 (`src_ip`, `dst_port`, …) |
+| 2. 카테고리 필드 | traffic 21, threat 25, ddos 8, auth_vpn 7, file_malware 6, system 4, metrics 24 | 1000 ~ 99999 (카테고리마다 블록) | 고정 이름 |
 | 3. 장비 고유 필드 | 1,038 | 100000 + 모듈마다 1000칸 | **원래 칸 이름 유지** (겹치면 `dev.<이름>`, 아래) |
 
-- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개. A18에서 `src_mac`·`dst_mac`(30·31)을 끝에 더해 31개.
+- 공통 필드는 `docs/architecture.md` §4.2의 21개 + `session_id`(미결정 I4의 결정) = 22개, 여기에 A6의 OCSF 분류 필드 7개(`class_uid`, `category_uid`, `activity_id`, `type_uid`, `status_id`, `action_id`, `disposition_id`, field_id 23~29)를 끝에 더해 29개. A18에서 `src_mac`·`dst_mac`·`threat_intel_type`(30~32)을 끝에 더해 32개.
 - `journal: header:<칸>`인 공통 필드는 `JournalRecord` **헤더에 있고 `Field`로 중복 저장하지 않는다.**
   `event_time`, `recv_time`, `tenant_id`, `site_id`, `device_id`, `device_type`, `module_id` 7개다.
 - OCSF 경로와 평탄화 컬럼명의 대응은 각 필드의 `ocsf_path`에 적혀 있다
@@ -184,7 +184,7 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 
 **한 번 부여한 번호는 재사용·변경하지 않는다. 추가는 항상 끝에.**
 
-- 대장은 `model/field-ids.json`(생성물, 2,193개). 콘텐츠에서 사라진 키는 `retired`로 남겨
+- 대장은 `model/field-ids.json`(생성물, 3,734개). 콘텐츠에서 사라진 키는 `retired`로 남겨
   번호를 묶어 둔다.
 - 콘텐츠 선언 순서가 번호 순서다. **중간에 끼워 넣으면 뒤의 번호가 전부 밀린다** —
   `FieldIdLedgerTest`가 커밋된 대장과 비교해서 그 자리에서 실패시킨다.
@@ -282,7 +282,7 @@ go test ./services/ingest/go/internal/parse/scan/ -run TestFormatGolden -update
 
 ### 모듈 골든
 
-PoC 17개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
+PoC 39개 모듈 전부를 덮는다. `golden/<모듈>/input.txt`(샘플 원문)와
 `expected.json`(파싱 결과 + 공통 모델 매핑 결과)을 비교한다.
 
 샘플은 **원천 `log-schema.json`의 `example` 값에서 만든다.** 실제 고객 로그를 넣지 않는다
@@ -390,8 +390,8 @@ try (InputStream in = SchemaResources.open(SchemaResources.FIELD_INDEX)) {
 
 ### H (질의) · J (web)
 
-- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(571개, A18 기준)다. `kind`로 가른다:
-  `common` 31, `category` 85, `alias` 111(손으로 쓴 별칭 + OCSF 경로 자동 별칭, §12), `device` 344.
+- `model/field-index.json`이 **질의에 쓸 수 있는 이름 전체**(648개, A18 기준)다. `kind`로 가른다:
+  `common` 32, `category` 95, `alias` 111(손으로 쓴 별칭 + OCSF 경로 자동 별칭, §12), `device` 410.
   (`device`는 **이름** 수다. 모듈마다 세면 더 많고 같은 이름이 여러 모듈에 나온다.)
   IR 규칙 4.6("이 이름이 존재하는가")과 4.3("리터럴 타입이 맞는가")의 근거다.
 - 이름 해석 순서: **공통·카테고리 필드 > 별칭 > 장비 고유 필드.**
@@ -865,3 +865,23 @@ v2 §9.2 "유형 1 매핑만"(로그 정의에 칸·예시값이 있는데 매�
   (`1562003:5`)도 OCSF `attacks[].technique.uid`(`T1562.003`)와 달라 뜻 확인이 먼저다.
 - 이름 규칙 예외 3개(`tcp_flag_history`·`threat_try_count`·`attack_duration_ms`)와 자동 별칭 제외 `count`는 `model/ocsf-names.json`에 이유가 있다.
   `duration` 자동 별칭 제외는 지웠다 — `duration_s`와 `attack_duration_ms`가 같은 경로라 별칭 후보가 아니다.
+
+### A18 PR 2에서 바뀐 것 (`schema_version` 8 → 9) — 새 모듈 22개
+
+| 묶음 | 모듈 | 카테고리 · 매핑 |
+|---|---|---|
+| 위협 정보·목록 일치 (v2 RK1·WF3) | `security_cnc`(2209)·`security_siteguard`(2208)·`security_dns`(2204)·`security_webfilter`(2207) | threat, Detection Finding. 조치 사전 `xtg_content_action`(xtg_ips_action + 3005 redirect). 공통 `threat_intel_type` = cnc·malicious_site·dns·web_category. DNS 도메인은 threat `query_hostname`(`evidences.query.hostname`) |
+| | `traffic_blacklist`(2103) | **traffic**(Network Activity) — 칸이 차단 로그(2102)와 같은 세션 로그다. threat로 두면 트래픽 별칭(`source_zone` 등)이 장비 칸과 겹친다. 조치는 `blacklist_action`(사전 `xtg_blacklist_action`), `threat_intel_type` = blacklist |
+| | `Aips_Blacklist` | threat — Aips_Event와 같은 매핑 + `threat_intel_type` = blacklist |
+| 장비 건강 (v2 D10·DH1·DH2·R-W4) | `stat_monitor`(2500)·`Aips_System_Monitor` | metrics, 펼치지 않음: 자원·세션 + `uptime_s`·`ha_state` |
+| | `stat_ha_traffic`(2505) | metrics, `ha_link`(ctsp·divert) × `outcome`(rx·tx) 4레코드 |
+| | `NMS_Alarm`(3500) | metrics: `alarm_uid`·`alarm_message`. 원천 severity는 눈금 정의가 없어 장비 칸 |
+| 정책 (v2 PE3·M-FW5) | `stat_policy_traffic`(2504) | metrics, 펼치지 않음(적중 수가 복제되면 합이 두 배): `stat_policy`·`stat_policy_uid`·`policy_hit_count`, `bytes`·`pkts` = 송신+수신 `sum` |
+| DDoS 방어 기능 상태 (v2 DL5) | `GeoIP_Filter_Status`, `Threshold-based_Protection_{DDoS,DoS,Anomaly,Scan,DrDoS}_Status`, `Signature-based_Protection_Status`, `TCP_Session_Limit`, `Anti-Spoofing_Protection_{DNS,DNS_NXDomain,UDP}_Status` | metrics, `outcome`(drop·allow) × `proto` 펼치기(값은 원천에 있는 것만 — Anti-Spoofing은 `pkts`만), `stat_zone`·`summary`·`stat_ip_version`(bridgePort 규칙)·`filter_status`(사전 `dpx_filter_status`). 기능은 `module_id`가 가른다 |
+
+- **넣지 않은 것.** `Anti-Spoofing_Protection_TCP_Status`·`HTTP_Access_Authentication_Status`(세션 수 `block_session`·`allow_session` — 바이트·패킷 카운터가 아니라
+  `counter` 롤업의 합과 뜻이 다르다), `*_Block`·`*_Accept` 개별 이벤트 모듈(이벤트라 threat 매핑을 따로 정해야 한다).
+- **`duration`(방어 기능 상태)** 은 원천 TCP_Session_Limit 설명이 µs라 `interval_ms`(ms)에 넣지 않고 장비 칸으로 둔다.
+- GeoIP_Filter_Status 원천 설명은 카운터를 "누적값"이라 한다 — 지금 규칙(구간 증가량, v2 §9.4 #3)과 다를 수 있다. 어플라이언스 확인.
+- `filter_status`·`ha_link`·`threat_intel_type`은 롤업 차원에 넣지 않았다(`storage.properties`는 그대로) — 위젯이 정해지면 측정 뒤 F가 정한다.
+

@@ -35,7 +35,7 @@ class MappingTableTest {
     @Test
     @DisplayName("표 기반 실행이 골든 기대값(펼치기 없는 모듈 전부)과 일치한다")
     void tableReproducesEveryGolden() {
-        assertEquals(17, registry.pocModules().size());
+        assertEquals(39, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
             if (registry.resolvedModule(moduleKey).mapping().expand() != null) {
@@ -143,7 +143,7 @@ class MappingTableTest {
             cases++;
             failures.addAll(compareExpanded(module, allEmpty, golden.partial(), null, moduleKey + "/값 칸 전부 빔"));
         }
-        assertEquals(6, modules, "펼치기 모듈 수");
+        assertEquals(18, modules, "펼치기 모듈 수 (A11 6 + A18 12)");
         assertTrue(cases > 300, "변형 사례가 너무 적다: " + cases);
         assertTrue(failures.isEmpty(), String.join("\n", failures));
     }

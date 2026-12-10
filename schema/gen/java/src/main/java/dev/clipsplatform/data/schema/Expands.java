@@ -154,6 +154,142 @@ public final class Expands {
                             new Row(List.of(0L), List.of("detect"), List.of(21, 13), List.of(118051, 118043)),
                             new Row(List.of(0L), List.of("drop"), List.of(22, 14), List.of(118052, 118044)),
                             new Row(List.of(0L), List.of("allow"), List.of(23, 15), List.of(118053, 118045))
+                    ))),
+            Map.entry(Modules.MODULE_STAT_HA_TRAFFIC, new Expand(
+                    List.of(new Field(7018, "ha_link", FieldIds.FieldType.STRING), new Field(7007, "outcome", FieldIds.FieldType.STRING)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 0L), List.of("ctsp", "rx"), List.of(8, 9), List.of(128032, 128033)),
+                            new Row(List.of(0L, 0L), List.of("ctsp", "tx"), List.of(10, 11), List.of(128034, 128035)),
+                            new Row(List.of(0L, 0L), List.of("divert", "rx"), List.of(12, 13), List.of(128036, 128037)),
+                            new Row(List.of(0L, 0L), List.of("divert", "tx"), List.of(14, 15), List.of(128038, 128039))
+                    ))),
+            Map.entry(Modules.MODULE_GEOIP_FILTER_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(131049, 131048)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(131051, 131050)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(131053, 131052)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(131055, 131054)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(131057, 131056)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(28, 27), List.of(131067, 131066)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(30, 29), List.of(131069, 131068)),
+                            new Row(List.of(0L, 1L), List.of("allow", ""), List.of(32, 31), List.of(131071, 131070)),
+                            new Row(List.of(0L, 58L), List.of("allow", ""), List.of(34, 33), List.of(131073, 131072)),
+                            new Row(List.of(0L, -1L), List.of("allow", ""), List.of(36, 35), List.of(131075, 131074))
+                    ))),
+            Map.entry(Modules.MODULE_ANTI_SPOOFING_PROTECTION_DNS_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(9), List.of(132030)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(11), List.of(132032)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(10), List.of(132031)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(12), List.of(132033))
+                    ))),
+            Map.entry(Modules.MODULE_ANTI_SPOOFING_PROTECTION_DNS_NXDOMAIN_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(9), List.of(133030)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(11), List.of(133032)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(10), List.of(133031)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(12), List.of(133033))
+                    ))),
+            Map.entry(Modules.MODULE_ANTI_SPOOFING_PROTECTION_UDP_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(9), List.of(134026)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(10), List.of(134027))
+                    ))),
+            Map.entry(Modules.MODULE_TCP_SESSION_LIMIT, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(135029, 135028)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(12, 11), List.of(135031, 135030))
+                    ))),
+            Map.entry(Modules.MODULE_THRESHOLD_BASED_PROTECTION_DDOS_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(136037, 136036)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(136039, 136038)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(136041, 136040)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(136043, 136042)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(136045, 136044))
+                    ))),
+            Map.entry(Modules.MODULE_THRESHOLD_BASED_PROTECTION_DOS_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(137049, 137048)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(137051, 137050)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(137053, 137052)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(137055, 137054)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(137057, 137056)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(22, 21), List.of(137061, 137060)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(24, 23), List.of(137063, 137062)),
+                            new Row(List.of(0L, 1L), List.of("allow", ""), List.of(26, 25), List.of(137065, 137064)),
+                            new Row(List.of(0L, 58L), List.of("allow", ""), List.of(28, 27), List.of(137067, 137066)),
+                            new Row(List.of(0L, -1L), List.of("allow", ""), List.of(30, 29), List.of(137069, 137068))
+                    ))),
+            Map.entry(Modules.MODULE_THRESHOLD_BASED_PROTECTION_ANOMALY_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(138049, 138048)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(138051, 138050)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(138053, 138052)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(138055, 138054)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(138057, 138056)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(22, 21), List.of(138061, 138060)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(24, 23), List.of(138063, 138062)),
+                            new Row(List.of(0L, 1L), List.of("allow", ""), List.of(26, 25), List.of(138065, 138064)),
+                            new Row(List.of(0L, 58L), List.of("allow", ""), List.of(28, 27), List.of(138067, 138066)),
+                            new Row(List.of(0L, -1L), List.of("allow", ""), List.of(30, 29), List.of(138069, 138068))
+                    ))),
+            Map.entry(Modules.MODULE_THRESHOLD_BASED_PROTECTION_SCAN_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(139049, 139048)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(139051, 139050)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(139053, 139052)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(139055, 139054)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(139057, 139056)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(22, 21), List.of(139061, 139060)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(24, 23), List.of(139063, 139062)),
+                            new Row(List.of(0L, 1L), List.of("allow", ""), List.of(26, 25), List.of(139065, 139064)),
+                            new Row(List.of(0L, 58L), List.of("allow", ""), List.of(28, 27), List.of(139067, 139066)),
+                            new Row(List.of(0L, -1L), List.of("allow", ""), List.of(30, 29), List.of(139069, 139068))
+                    ))),
+            Map.entry(Modules.MODULE_SIGNATURE_BASED_PROTECTION_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(140037, 140036)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(140039, 140038)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(140041, 140040)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(140043, 140042)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(140045, 140044))
+                    ))),
+            Map.entry(Modules.MODULE_THRESHOLD_BASED_PROTECTION_DRDOS_STATUS, new Expand(
+                    List.of(new Field(7007, "outcome", FieldIds.FieldType.STRING), new Field(17, "proto", FieldIds.FieldType.INT32)),
+                    List.of(new Field(20, "bytes", FieldIds.FieldType.INT64), new Field(21, "pkts", FieldIds.FieldType.INT64)),
+                    List.of(
+                            new Row(List.of(0L, 6L), List.of("drop", ""), List.of(10, 9), List.of(141049, 141048)),
+                            new Row(List.of(0L, 17L), List.of("drop", ""), List.of(12, 11), List.of(141051, 141050)),
+                            new Row(List.of(0L, 1L), List.of("drop", ""), List.of(14, 13), List.of(141053, 141052)),
+                            new Row(List.of(0L, 58L), List.of("drop", ""), List.of(16, 15), List.of(141055, 141054)),
+                            new Row(List.of(0L, -1L), List.of("drop", ""), List.of(18, 17), List.of(141057, 141056)),
+                            new Row(List.of(0L, 6L), List.of("allow", ""), List.of(22, 21), List.of(141061, 141060)),
+                            new Row(List.of(0L, 17L), List.of("allow", ""), List.of(24, 23), List.of(141063, 141062)),
+                            new Row(List.of(0L, 1L), List.of("allow", ""), List.of(26, 25), List.of(141065, 141064)),
+                            new Row(List.of(0L, 58L), List.of("allow", ""), List.of(28, 27), List.of(141067, 141066)),
+                            new Row(List.of(0L, -1L), List.of("allow", ""), List.of(30, 29), List.of(141069, 141068))
                     )))
     );
 

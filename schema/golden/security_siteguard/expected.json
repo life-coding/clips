@@ -1,0 +1,282 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "security_siteguard",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741078539000000,
+    "event_time_iso": "2025-03-04T08:55:39Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2208,
+    "schema_version": 9,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741078539",
+    "host_id": "447c31",
+    "host_name": "OvO",
+    "vs_uid": "0",
+    "module_flag": "2208",
+    "end_time": "1741078539",
+    "action": "3001",
+    "ip_address_version": "4",
+    "policy_id": "8",
+    "policy_name": "250227101912989",
+    "session_id": "21720",
+    "association_session_id": "958548",
+    "source_ip_country_code": "AU",
+    "source_ip_address": "192.0.2.16",
+    "source_port": "51156",
+    "destination_ip_country_code": "BG",
+    "destination_ip_address": "192.0.2.19",
+    "destination_port": "443",
+    "protocol": "6",
+    "service": "https",
+    "detect_information": "위험도 5",
+    "detect_type": "501",
+    "severity": "2",
+    "profile_name": "default",
+    "url": "example.com/30634/shttps_mg.exe",
+    "csc_institution_code": "csc_code",
+    "description": "악성코드가 포함된 웹페이지"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "deny"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 4
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.16",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 51156
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "AU"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.19",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 443
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "BG"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 6
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "250227101912989"
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "21720"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2004
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 200401
+    },
+    {
+      "field_id": 28,
+      "name": "action_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 29,
+      "name": "disposition_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 32,
+      "name": "threat_intel_type",
+      "layer": "common",
+      "type": "string",
+      "value": "malicious_site"
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "악성코드가 포함된 웹페이지"
+    },
+    {
+      "field_id": 2004,
+      "name": "profile",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 2007,
+      "name": "url",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "example.com/30634/shttps_mg.exe"
+    },
+    {
+      "field_id": 122001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "447c31"
+    },
+    {
+      "field_id": 122002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "OvO"
+    },
+    {
+      "field_id": 122003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 122007,
+      "name": "end_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1741078539
+    },
+    {
+      "field_id": 122010,
+      "name": "ip_address_version",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 122011,
+      "name": "policy_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 8
+    },
+    {
+      "field_id": 122014,
+      "name": "association_session_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 958548
+    },
+    {
+      "field_id": 122022,
+      "name": "dev.service",
+      "layer": "device",
+      "type": "string",
+      "value": "https"
+    },
+    {
+      "field_id": 122023,
+      "name": "detect_information",
+      "layer": "device",
+      "type": "string",
+      "value": "위험도 5"
+    },
+    {
+      "field_id": 122024,
+      "name": "detect_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 501
+    },
+    {
+      "field_id": 122029,
+      "name": "csc_institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "csc_code"
+    }
+  ]
+}

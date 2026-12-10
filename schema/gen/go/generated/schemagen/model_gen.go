@@ -13,74 +13,76 @@ package schemagen
 //
 // 시각은 epoch 마이크로초(UTC)다 (spec/journal/README.md §2.1).
 type CommonModel struct {
-	EventTime     int64  // 장비가 기록한 이벤트 시각. 검색의 기본 시간 축
-	RecvTime      int64  // ingest 수신 시각
-	TenantID      int32  // 데이터 격리 단위. 온프레미스는 0 (ADR-0002)
-	SiteID        int32  // 장비 소속 사이트. 모르면 0
-	DeviceID      int64  // device-registry가 부여한 장비 ID. 미등록은 0
-	DeviceType    int32  // 장비 종류 코드. 사전은 dictionaries/device-type.json
-	ModuleID      int32  // 로그 종류 코드. 사전은 dictionaries/module-id.json
-	Category      string // 카테고리. module_id로 정해지며 ingest가 채운다. clips의 저장 단위라 OCSF 대응이 없다 — OCSF 분류는 class_uid가 맡는다 (ADR-0011 §3)
-	Action        string // 장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨). OCSF로는 이 라벨에서 유도한 action_id·disposition_id가 나간다 (dictionaries/action-ocsf.json, ADR-0011 §3)
-	Severity      int32  // 위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json
-	SrcIP         []byte // 출발지 주소
-	SrcPort       int32  // 출발지 포트
-	SrcCountry    string // 출발지 국가 (ISO 3166-1 alpha-2 대문자)
-	DstIP         []byte // 목적지 주소
-	DstPort       int32  // 목적지 포트
-	DstCountry    string // 목적지 국가
-	Proto         int32  // IP 프로토콜 번호(IANA). 6=TCP, 17=UDP, 1=ICMP (미결정 I5의 결정: 코드값)
-	User          string // 사용자 식별자
-	Rule          string // 이벤트를 만든 규칙(정책 또는 시그니처)의 이름. 카테고리 필드 policy·signature와 값이 겹칠 수 있다. 장비를 가로지르는 검색용이다
-	Bytes         int64  // 전체 바이트(송신+수신)
-	Pkts          int64  // 전체 패킷 수
-	SessionID     string // 세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다)
-	ClassUid      int32  // OCSF 클래스 번호(category_uid * 1000 + 클래스 번호). 모듈 매핑의 ocsf.class_uid 고정값이다. 자체 확장 클래스는 내부 전용 값이다 (ADR-0011 §3·§6)
-	CategoryUid   int32  // OCSF 카테고리 번호. 생성기가 class_uid에서 계산해 매핑 표에 넣는다(콘텐츠에 쓰지 않는다). clips의 category(저장 단위)와 다르다
-	ActivityID    int32  // OCSF 활동 번호. 값의 뜻은 클래스마다 다르다 — 라벨은 type_uid 사전으로 본다. 0 Unknown, 99 Other는 공통
-	TypeUid       int64  // OCSF 이벤트 종류 = class_uid * 100 + activity_id. 생성기가 매핑 표의 상수·사전으로 미리 계산한다(콘텐츠에 쓰지 않는다)
-	StatusID      int32  // OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다)
-	ActionID      int32  // OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
-	DispositionID int32  // OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
-	SrcMac        string // 출발지 MAC 주소 (장비가 주는 표기 그대로 — 대소문자·구분자가 장비마다 다르다). 같은 망 안의 단말을 IP가 바뀌어도 알아보는 데 쓴다 (A18)
-	DstMac        string // 목적지 MAC 주소 (장비가 주는 표기 그대로) (A18)
+	EventTime       int64  // 장비가 기록한 이벤트 시각. 검색의 기본 시간 축
+	RecvTime        int64  // ingest 수신 시각
+	TenantID        int32  // 데이터 격리 단위. 온프레미스는 0 (ADR-0002)
+	SiteID          int32  // 장비 소속 사이트. 모르면 0
+	DeviceID        int64  // device-registry가 부여한 장비 ID. 미등록은 0
+	DeviceType      int32  // 장비 종류 코드. 사전은 dictionaries/device-type.json
+	ModuleID        int32  // 로그 종류 코드. 사전은 dictionaries/module-id.json
+	Category        string // 카테고리. module_id로 정해지며 ingest가 채운다. clips의 저장 단위라 OCSF 대응이 없다 — OCSF 분류는 class_uid가 맡는다 (ADR-0011 §3)
+	Action          string // 장비가 취한 조치의 정규 라벨 (미결정 I5의 결정: 라벨). OCSF로는 이 라벨에서 유도한 action_id·disposition_id가 나간다 (dictionaries/action-ocsf.json, ADR-0011 §3)
+	Severity        int32  // 위험도 코드값 0~6 (미결정 I5의 결정: 코드값). 사전은 dictionaries/severity.json
+	SrcIP           []byte // 출발지 주소
+	SrcPort         int32  // 출발지 포트
+	SrcCountry      string // 출발지 국가 (ISO 3166-1 alpha-2 대문자)
+	DstIP           []byte // 목적지 주소
+	DstPort         int32  // 목적지 포트
+	DstCountry      string // 목적지 국가
+	Proto           int32  // IP 프로토콜 번호(IANA). 6=TCP, 17=UDP, 1=ICMP (미결정 I5의 결정: 코드값)
+	User            string // 사용자 식별자
+	Rule            string // 이벤트를 만든 규칙(정책 또는 시그니처)의 이름. 카테고리 필드 policy·signature와 값이 겹칠 수 있다. 장비를 가로지르는 검색용이다
+	Bytes           int64  // 전체 바이트(송신+수신)
+	Pkts            int64  // 전체 패킷 수
+	SessionID       string // 세션 식별자. 장비마다 정수(XTG·TG·AIPS) 또는 UUID(DPX 공격 로그)라서 string으로 통일한다 (미결정 I4의 결정: 공통 필드로 올린다)
+	ClassUid        int32  // OCSF 클래스 번호(category_uid * 1000 + 클래스 번호). 모듈 매핑의 ocsf.class_uid 고정값이다. 자체 확장 클래스는 내부 전용 값이다 (ADR-0011 §3·§6)
+	CategoryUid     int32  // OCSF 카테고리 번호. 생성기가 class_uid에서 계산해 매핑 표에 넣는다(콘텐츠에 쓰지 않는다). clips의 category(저장 단위)와 다르다
+	ActivityID      int32  // OCSF 활동 번호. 값의 뜻은 클래스마다 다르다 — 라벨은 type_uid 사전으로 본다. 0 Unknown, 99 Other는 공통
+	TypeUid         int64  // OCSF 이벤트 종류 = class_uid * 100 + activity_id. 생성기가 매핑 표의 상수·사전으로 미리 계산한다(콘텐츠에 쓰지 않는다)
+	StatusID        int32  // OCSF 결과 상태(0 Unknown, 1 Success, 2 Failure, 99 Other). Finding 클래스처럼 값 집합이 다른 클래스에는 아직 채우지 않는다(생성기가 막는다)
+	ActionID        int32  // OCSF 조치(0 Unknown, 1 Allowed, 2 Denied, 3 Observed, 4 Modified, 99 Other). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
+	DispositionID   int32  // OCSF 처리 결과(1 Allowed, 2 Blocked, 15 Detected …). action 라벨에서 dictionaries/action-ocsf.json으로 유도한다
+	SrcMac          string // 출발지 MAC 주소 (장비가 주는 표기 그대로 — 대소문자·구분자가 장비마다 다르다). 같은 망 안의 단말을 IP가 바뀌어도 알아보는 데 쓴다 (A18)
+	DstMac          string // 목적지 MAC 주소 (장비가 주는 표기 그대로) (A18)
+	ThreatIntelType string // 장비가 이미 하는 위협 정보·목록 일치의 종류. blacklist = 차단 목록(IP) 일치, cnc = C&C·봇넷 서버, malicious_site = 유해 사이트, dns = DNS 필터, web_category = 웹 분류 필터. 모듈이 정한다(const). 위험 점수의 '위협 정보 일치' 항목(RK1)과 일치 패널(WF3)이 이 칸으로 고른다 — 장비별 모듈 이름을 콘텐츠에 적지 않으려는 것이다. 차단 목록 로그가 traffic(XTG 2103)과 threat(AIPS) 두 카테고리에 있어 공통에 둔다 (A18)
 
 	// Present는 값이 담긴 필드의 비트마스크다. 비트 자리는 아래 Bit* 상수다.
 	Present uint64
 }
 
 const (
-	BitEventTime     uint64 = 1 << 0
-	BitRecvTime      uint64 = 1 << 1
-	BitTenantID      uint64 = 1 << 2
-	BitSiteID        uint64 = 1 << 3
-	BitDeviceID      uint64 = 1 << 4
-	BitDeviceType    uint64 = 1 << 5
-	BitModuleID      uint64 = 1 << 6
-	BitCategory      uint64 = 1 << 7
-	BitAction        uint64 = 1 << 8
-	BitSeverity      uint64 = 1 << 9
-	BitSrcIP         uint64 = 1 << 10
-	BitSrcPort       uint64 = 1 << 11
-	BitSrcCountry    uint64 = 1 << 12
-	BitDstIP         uint64 = 1 << 13
-	BitDstPort       uint64 = 1 << 14
-	BitDstCountry    uint64 = 1 << 15
-	BitProto         uint64 = 1 << 16
-	BitUser          uint64 = 1 << 17
-	BitRule          uint64 = 1 << 18
-	BitBytes         uint64 = 1 << 19
-	BitPkts          uint64 = 1 << 20
-	BitSessionID     uint64 = 1 << 21
-	BitClassUid      uint64 = 1 << 22
-	BitCategoryUid   uint64 = 1 << 23
-	BitActivityID    uint64 = 1 << 24
-	BitTypeUid       uint64 = 1 << 25
-	BitStatusID      uint64 = 1 << 26
-	BitActionID      uint64 = 1 << 27
-	BitDispositionID uint64 = 1 << 28
-	BitSrcMac        uint64 = 1 << 29
-	BitDstMac        uint64 = 1 << 30
+	BitEventTime       uint64 = 1 << 0
+	BitRecvTime        uint64 = 1 << 1
+	BitTenantID        uint64 = 1 << 2
+	BitSiteID          uint64 = 1 << 3
+	BitDeviceID        uint64 = 1 << 4
+	BitDeviceType      uint64 = 1 << 5
+	BitModuleID        uint64 = 1 << 6
+	BitCategory        uint64 = 1 << 7
+	BitAction          uint64 = 1 << 8
+	BitSeverity        uint64 = 1 << 9
+	BitSrcIP           uint64 = 1 << 10
+	BitSrcPort         uint64 = 1 << 11
+	BitSrcCountry      uint64 = 1 << 12
+	BitDstIP           uint64 = 1 << 13
+	BitDstPort         uint64 = 1 << 14
+	BitDstCountry      uint64 = 1 << 15
+	BitProto           uint64 = 1 << 16
+	BitUser            uint64 = 1 << 17
+	BitRule            uint64 = 1 << 18
+	BitBytes           uint64 = 1 << 19
+	BitPkts            uint64 = 1 << 20
+	BitSessionID       uint64 = 1 << 21
+	BitClassUid        uint64 = 1 << 22
+	BitCategoryUid     uint64 = 1 << 23
+	BitActivityID      uint64 = 1 << 24
+	BitTypeUid         uint64 = 1 << 25
+	BitStatusID        uint64 = 1 << 26
+	BitActionID        uint64 = 1 << 27
+	BitDispositionID   uint64 = 1 << 28
+	BitSrcMac          uint64 = 1 << 29
+	BitDstMac          uint64 = 1 << 30
+	BitThreatIntelType uint64 = 1 << 31
 )
 
 // Reset은 구조체를 재사용할 수 있게 비운다.

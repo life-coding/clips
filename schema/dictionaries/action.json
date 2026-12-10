@@ -30,6 +30,28 @@
         "3010": "deny"
       }
     },
+    "xtg_content_action": {
+      "source": "log-schema.json security_cnc·security_siteguard·security_webfilter.action.description: '3003-탐지/3001-패킷 차단', security_dns.action.description: '3001-패킷 차단 / 3003-탐지 / 3005-리디렉트'. 같은 장비의 처리 방법 코드(xtg_ips_action)에 리디렉트를 더한 것이다 (A18)",
+      "key_type": "int64",
+      "values": {
+        "3001": "deny",
+        "3002": "quarantine",
+        "3003": "detect",
+        "3005": "redirect",
+        "3006": "reset",
+        "3007": "rate_limit",
+        "3009": "deny",
+        "3010": "deny"
+      }
+    },
+    "xtg_blacklist_action": {
+      "source": "log-schema.json traffic_blacklist.blacklist_action.description: '탐지: 1 차단: 2'. 이 로그의 action 칸은 세션 상태라 조치는 blacklist_action에서 읽는다 (A18)",
+      "key_type": "int64",
+      "values": {
+        "1": "detect",
+        "2": "deny"
+      }
+    },
     "aips_block": {
       "source": "log-schema.json Aips_Event.block.description: '대응 (ALLOW - 탐지/ BLOCK - 차단)'. ALLOW는 '통과시켰다'가 아니라 '탐지만 했다'는 뜻이라 detect로 옮긴다.",
       "key_type": "string",

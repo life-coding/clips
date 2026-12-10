@@ -46,6 +46,7 @@ public final class CommonModel {
     public static final long BIT_DISPOSITION_ID = 1L << 28;
     public static final long BIT_SRC_MAC = 1L << 29;
     public static final long BIT_DST_MAC = 1L << 30;
+    public static final long BIT_THREAT_INTEL_TYPE = 1L << 31;
 
     /** 장비가 기록한 이벤트 시각. 검색의 기본 시간 축 */
     public long eventTime;
@@ -109,6 +110,8 @@ public final class CommonModel {
     public String srcMac;
     /** 목적지 MAC 주소 (장비가 주는 표기 그대로) (A18) */
     public String dstMac;
+    /** 장비가 이미 하는 위협 정보·목록 일치의 종류. blacklist = 차단 목록(IP) 일치, cnc = C&C·봇넷 서버, malicious_site = 유해 사이트, dns = DNS 필터, web_category = 웹 분류 필터. 모듈이 정한다(const). 위험 점수의 '위협 정보 일치' 항목(RK1)과 일치 패널(WF3)이 이 칸으로 고른다 — 장비별 모듈 이름을 콘텐츠에 적지 않으려는 것이다. 차단 목록 로그가 traffic(XTG 2103)과 threat(AIPS) 두 카테고리에 있어 공통에 둔다 (A18) */
+    public String threatIntelType;
 
     /** 값이 담긴 필드의 비트마스크. 비트 자리는 위의 BIT_* 상수다. */
     public long present;
@@ -147,6 +150,7 @@ public final class CommonModel {
         dispositionID = 0;
         srcMac = null;
         dstMac = null;
+        threatIntelType = null;
     }
 
     /** 그 필드에 값이 담겼는가. */

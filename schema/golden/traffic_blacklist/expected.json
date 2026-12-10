@@ -1,0 +1,617 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "traffic_blacklist",
+  "category": "traffic",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741145796000000,
+    "event_time_iso": "2025-03-05T03:36:36Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2103,
+    "schema_version": 9,
+    "flags": [
+      "FLAG_PARSE_PARTIAL"
+    ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741145796",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2103",
+    "action": "2",
+    "ip_address_version": "4",
+    "session_id": "18446744073709551615",
+    "association_session_id": "958548",
+    "source_zone": "INT",
+    "source_interface": "eth1",
+    "source_mac": "00:0C:29:70:A0:1F",
+    "source_ip_country_code": "CA",
+    "source_ip_address": "192.0.2.21",
+    "source_floating_ip_address": "192.0.2.2",
+    "source_cloud_name": "src_cloud",
+    "user_id": "user",
+    "source_port": "8",
+    "destination_zone": "NONE",
+    "destination_interface": "none",
+    "destination_mac": "00:0C:29:33:6E:CD",
+    "destination_ip_country_code": "US",
+    "destination_ip_address": "192.0.2.14",
+    "destination_floating_ip_address": "192.0.2.27",
+    "destination_cloud_name": "dst_cloud",
+    "destination_port": "0",
+    "protocol": "1",
+    "service": "FTP",
+    "pkts": "1",
+    "bytes": "98",
+    "tx_pkts": "1",
+    "rx_pkts": "0",
+    "peer_tx_pkts": "0",
+    "peer_rx_pkts": "0",
+    "tx_bytes": "98",
+    "rx_bytes": "0",
+    "peer_tx_bytes": "0",
+    "peer_rx_bytes": "0",
+    "total_tx_pkts": "1",
+    "total_rx_pkts": "0",
+    "total_tx_bytes": "98",
+    "total_rx_bytes": "0",
+    "direction": "0",
+    "tcp_flag_id": "101",
+    "tcp_flag": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)",
+    "state_id": "31",
+    "state": "Closing FIN Close",
+    "blacklist_block_function": "3",
+    "blacklist_block_type": "4",
+    "blacklist_id": "1",
+    "blacklist_action": "2",
+    "profile_name": "default",
+    "reason": "1028019157",
+    "sub_reason": "aaaaa",
+    "nat_id": "1",
+    "nat_type": "PBNAT",
+    "source_nat_country_code": "CA",
+    "source_nat_ip_address": "192.0.2.10",
+    "source_nat_port": "3234",
+    "destination_nat_country_code": "US",
+    "destination_nat_ip_address": "192.0.2.27",
+    "destination_nat_port": "5432",
+    "source_country_type": "1",
+    "destination_country_type": "3",
+    "source_external_feed": "src_ext",
+    "destination_external_feed": "dst_ext",
+    "source_external_feed_id": "3",
+    "destination_external_feed_id": "4"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "traffic"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "deny"
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.21",
+      "byte_length": 4
+    },
+    {
+      "field_id": 12,
+      "name": "src_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 8
+    },
+    {
+      "field_id": 13,
+      "name": "src_country",
+      "layer": "common",
+      "type": "country",
+      "value": "CA"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.14",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 0
+    },
+    {
+      "field_id": 16,
+      "name": "dst_country",
+      "layer": "common",
+      "type": "country",
+      "value": "US"
+    },
+    {
+      "field_id": 17,
+      "name": "proto",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "user"
+    },
+    {
+      "field_id": 20,
+      "name": "bytes",
+      "layer": "common",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 21,
+      "name": "pkts",
+      "layer": "common",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 22,
+      "name": "session_id",
+      "layer": "common",
+      "type": "string",
+      "value": "18446744073709551615"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 4001
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 4
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 6
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 400106
+    },
+    {
+      "field_id": 28,
+      "name": "action_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 29,
+      "name": "disposition_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 30,
+      "name": "src_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "00:0C:29:70:A0:1F"
+    },
+    {
+      "field_id": 31,
+      "name": "dst_mac",
+      "layer": "common",
+      "type": "string",
+      "value": "00:0C:29:33:6E:CD"
+    },
+    {
+      "field_id": 32,
+      "name": "threat_intel_type",
+      "layer": "common",
+      "type": "string",
+      "value": "blacklist"
+    },
+    {
+      "field_id": 1001,
+      "name": "src_zone",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "INT"
+    },
+    {
+      "field_id": 1002,
+      "name": "dst_zone",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "NONE"
+    },
+    {
+      "field_id": 1003,
+      "name": "src_iface",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "eth1"
+    },
+    {
+      "field_id": 1004,
+      "name": "dst_iface",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "none"
+    },
+    {
+      "field_id": 1005,
+      "name": "nat_type",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "PBNAT"
+    },
+    {
+      "field_id": 1006,
+      "name": "nat_src_ip",
+      "layer": "category:traffic",
+      "type": "ip",
+      "value": "192.0.2.10",
+      "byte_length": 4
+    },
+    {
+      "field_id": 1007,
+      "name": "nat_src_port",
+      "layer": "category:traffic",
+      "type": "int32",
+      "value": 3234
+    },
+    {
+      "field_id": 1008,
+      "name": "nat_dst_ip",
+      "layer": "category:traffic",
+      "type": "ip",
+      "value": "192.0.2.27",
+      "byte_length": 4
+    },
+    {
+      "field_id": 1009,
+      "name": "nat_dst_port",
+      "layer": "category:traffic",
+      "type": "int32",
+      "value": 5432
+    },
+    {
+      "field_id": 1011,
+      "name": "service",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "FTP"
+    },
+    {
+      "field_id": 1012,
+      "name": "session_state",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "packet_denied"
+    },
+    {
+      "field_id": 1014,
+      "name": "tx_bytes",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 1015,
+      "name": "rx_bytes",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 1016,
+      "name": "tx_pkts",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 1017,
+      "name": "rx_pkts",
+      "layer": "category:traffic",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 1020,
+      "name": "tcp_flag_history",
+      "layer": "category:traffic",
+      "type": "string",
+      "value": "ESTABLISHED(S sa A) / FIN2_CLOSE(FA fa A)"
+    },
+    {
+      "field_id": 120001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 120002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 120003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120010,
+      "name": "ip_address_version",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 120012,
+      "name": "association_session_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 958548
+    },
+    {
+      "field_id": 120018,
+      "name": "source_floating_ip_address",
+      "layer": "device",
+      "type": "ip",
+      "value": "192.0.2.2",
+      "byte_length": 4
+    },
+    {
+      "field_id": 120019,
+      "name": "source_cloud_name",
+      "layer": "device",
+      "type": "string",
+      "value": "src_cloud"
+    },
+    {
+      "field_id": 120027,
+      "name": "destination_floating_ip_address",
+      "layer": "device",
+      "type": "ip",
+      "value": "192.0.2.27",
+      "byte_length": 4
+    },
+    {
+      "field_id": 120028,
+      "name": "destination_cloud_name",
+      "layer": "device",
+      "type": "string",
+      "value": "dst_cloud"
+    },
+    {
+      "field_id": 120034,
+      "name": "dev.tx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 120035,
+      "name": "dev.rx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120036,
+      "name": "peer_tx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120037,
+      "name": "peer_rx_pkts",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120038,
+      "name": "dev.tx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 98
+    },
+    {
+      "field_id": 120039,
+      "name": "dev.rx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120040,
+      "name": "peer_tx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120041,
+      "name": "peer_rx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120046,
+      "name": "dev.direction",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 120047,
+      "name": "tcp_flag_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 101
+    },
+    {
+      "field_id": 120049,
+      "name": "state_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 31
+    },
+    {
+      "field_id": 120050,
+      "name": "state",
+      "layer": "device",
+      "type": "string",
+      "value": "Closing FIN Close"
+    },
+    {
+      "field_id": 120051,
+      "name": "blacklist_block_function",
+      "layer": "device",
+      "type": "int64",
+      "value": 3
+    },
+    {
+      "field_id": 120052,
+      "name": "blacklist_block_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 120053,
+      "name": "blacklist_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 120055,
+      "name": "profile_name",
+      "layer": "device",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 120059,
+      "name": "reason",
+      "layer": "device",
+      "type": "int64",
+      "value": 1028019157
+    },
+    {
+      "field_id": 120063,
+      "name": "nat_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 120065,
+      "name": "source_nat_country_code",
+      "layer": "device",
+      "type": "string",
+      "value": "CA"
+    },
+    {
+      "field_id": 120068,
+      "name": "destination_nat_country_code",
+      "layer": "device",
+      "type": "string",
+      "value": "US"
+    },
+    {
+      "field_id": 120071,
+      "name": "source_country_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 120072,
+      "name": "destination_country_type",
+      "layer": "device",
+      "type": "int64",
+      "value": 3
+    },
+    {
+      "field_id": 120073,
+      "name": "source_external_feed",
+      "layer": "device",
+      "type": "string",
+      "value": "src_ext"
+    },
+    {
+      "field_id": 120074,
+      "name": "destination_external_feed",
+      "layer": "device",
+      "type": "string",
+      "value": "dst_ext"
+    },
+    {
+      "field_id": 120075,
+      "name": "source_external_feed_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 3
+    },
+    {
+      "field_id": 120076,
+      "name": "destination_external_feed_id",
+      "layer": "device",
+      "type": "int64",
+      "value": 4
+    },
+    {
+      "field_id": 120137,
+      "name": "raw.sub_reason",
+      "layer": "device_raw",
+      "type": "string",
+      "value": "aaaaa",
+      "$comment": "변환 또는 사전 조회 실패. 원래 값을 보존하고 FLAG_PARSE_PARTIAL을 세웠다"
+    }
+  ]
+}
