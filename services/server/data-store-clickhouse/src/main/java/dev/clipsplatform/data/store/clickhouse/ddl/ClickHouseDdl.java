@@ -32,6 +32,13 @@ public final class ClickHouseDdl {
     public static final String COLUMNS_FILE = "columns.json";
     /** 비교 키 시험 벡터. Go writer(D1)가 같은 키를 만드는지 이 파일로 대조한다. */
     public static final String KEYS_FILE = "equality-keys.json";
+    /** 개체 상태 표 채우기(F13). 이미 쌓인 원본을 한 번 옮긴다. README §8. */
+    public static final String ENTITY_BACKFILL_FILE = "entity-backfill.sql";
+    /** 채우기 문의 매개변수: 이 시각보다 먼저 받은 레코드만 옮긴다(MV가 센 레코드를 두 번 세지 않게). */
+    public static final String BACKFILL_BEFORE_PARAM = "before";
+    /** 읽는 뷰의 매개변수: 넓힌 날 범위 [from_day, to_day). spec/ir/README.md §3.4 "시간 뜻 — 날 단위". */
+    public static final String ENTITY_FROM_DAY_PARAM = "from_day";
+    public static final String ENTITY_TO_DAY_PARAM = "to_day";
 
     private static final String GENERATED_NOTE = "생성물이다. 손으로 고치지 않는다. "
             + "./gradlew :services:server:data-store-clickhouse:generateDdl";
@@ -49,6 +56,7 @@ public final class ClickHouseDdl {
         files.put(DROP_FILE, dropScript());
         files.put(COLUMNS_FILE, columnsJson());
         files.put(KEYS_FILE, keysJson());
+        layout.entitySeen().ifPresent(entity -> files.put(ENTITY_BACKFILL_FILE, entityBackfillScript(entity)));
         return files;
     }
 
@@ -94,12 +102,27 @@ public final class ClickHouseDdl {
             attack.link().ifPresent(link -> statements.add(createAttackLinkView(attack, link)));
             statements.add(createAttackView(attack));
         });
+        layout.entitySeen().ifPresent(entity -> {
+            statements.add(createEntityTable(entity));
+            for (StorageLayout.EntityKindView kind : entity.kinds()) {
+                statements.add("CREATE MATERIALIZED VIEW IF NOT EXISTS " + q(kind.mv()) + " TO " + q(entity.table())
+                        + " AS\n" + entitySelect(entity, kind, ""));
+            }
+            statements.add(createEntityView(entity));
+        });
         return List.copyOf(statements);
     }
 
     /** 지울 문. MV를 먼저 지운다(원본에 insert가 들어오는 중에 MV 대상이 사라지지 않게). */
     public List<String> dropStatements() {
         List<String> statements = new ArrayList<>();
+        layout.entitySeen().ifPresent(entity -> {
+            statements.add("DROP VIEW IF EXISTS " + q(entity.view()));
+            for (StorageLayout.EntityKindView kind : entity.kinds()) {
+                statements.add("DROP VIEW IF EXISTS " + q(kind.mv()));
+            }
+            statements.add("DROP TABLE IF EXISTS " + q(entity.table()));
+        });
         layout.attackState().ifPresent(attack -> {
             statements.add("DROP VIEW IF EXISTS " + q(attack.view()));
             attack.link().ifPresent(link -> statements.add("DROP VIEW IF EXISTS " + q(link.mv())));
@@ -474,6 +497,152 @@ public final class ClickHouseDdl {
         };
     }
 
+    // ---------------------------------------------------------------- 개체 상태 표 (F13)
+
+    private static String createEntityTable(StorageLayout.EntitySeenTable entity) {
+        List<String> lines = new ArrayList<>();
+        for (RollupColumn column : entity.keyColumns()) {
+            lines.add("    " + q(column.name()) + " " + column.type());
+        }
+        for (RollupColumn column : entity.valueColumns()) {
+            lines.add("    " + q(column.name()) + " " + column.type());
+        }
+        String day = q(StorageLayout.ENTITY_DAY_COLUMN);
+        // 날이 키라 다른 날의 행은 어차피 합쳐지지 않는다. 날 파티션이면 보관 삭제가 파트 단위로 떨어진다(ttl_only_drop_parts) —
+        // 원본 테이블과 같은 방식. 보관 90일이면 파티션 90개다.
+        return "CREATE TABLE IF NOT EXISTS " + q(entity.table()) + "\n(\n" + String.join(",\n", lines) + "\n)\n"
+                + "ENGINE = AggregatingMergeTree\n"
+                + "PARTITION BY toYYYYMMDD(" + day + ")\n"
+                + "ORDER BY (" + entity.keyColumns().stream().map(c -> q(c.name())).collect(Collectors.joining(", "))
+                + ")\n"
+                + "TTL " + day + " + INTERVAL " + entity.retentionDays() + " DAY\n"
+                + "SETTINGS ttl_only_drop_parts = 1, non_replicated_deduplication_window = "
+                + StorageLayout.DEDUP_WINDOW_BLOCKS;
+    }
+
+    /**
+     * 종류 하나의 SELECT(MV 본문, 채우기 문). 값이 없거나(NULL·빈 문자열) 지정되지 않은 주소(0.0.0.0, {@code ::})면 모으지 않는다
+     * (spec/ir/README.md §3.4 "무엇을"). {@code extraWhere}는 채우기 문이 더하는 조건이다(MV는 빈 문자열).
+     */
+    private static String entitySelect(StorageLayout.EntitySeenTable entity, StorageLayout.EntityKindView kind,
+            String extraWhere) {
+        String field = q(kind.field());
+        String text = "toString(assumeNotNull(" + field + "))";
+        String value = switch (kind.shape()) {
+            // IPv4는 IPv4-mapped로 저장된다(README §4). 글자는 점 십진으로 되돌린다 — toString은 ::ffff:a.b.c.d를 낸다.
+            case IP -> "if(startsWith(" + text + ", '::ffff:') AND position(" + text + ", '.') > 0, substring(" + text
+                    + ", 8), " + text + ")";
+            case PORT, INTEGER, TEXT -> text;
+        };
+        String present = switch (kind.shape()) {
+            case IP -> field + " IS NOT NULL AND " + field + " NOT IN (toIPv6('::ffff:0.0.0.0'), toIPv6('::'))";
+            case PORT, INTEGER -> field + " IS NOT NULL";
+            case TEXT -> field + " IS NOT NULL AND " + field + " != ''";
+        };
+        String eventTime = q(name(FieldIds.EVENT_TIME));
+        List<String> select = new ArrayList<>();
+        List<String> groupBy = new ArrayList<>();
+        for (RollupColumn column : entity.keyColumns()) {
+            String expression = switch (column.name()) {
+                case StorageLayout.ENTITY_KIND_COLUMN -> literal(kind.field());
+                case StorageLayout.ENTITY_VALUE_COLUMN -> value;
+                // spec/ir/README.md §3.4: 날은 UTC.
+                case StorageLayout.ENTITY_DAY_COLUMN -> "toDate(" + eventTime + ", 'UTC')";
+                // 헤더 칸은 그대로 옮기고, 옮길 칸이 없는 카테고리 칸(field 빈 값)은 종류의 카테고리 상수다.
+                default -> column.field().isEmpty() ? literal(kind.category()) : "";
+            };
+            select.add("    " + (expression.isEmpty() ? q(column.name()) : expression + " AS " + q(column.name())));
+            groupBy.add(q(column.name()));
+        }
+        select.add("    " + (kind.shape() == StorageLayout.EntityValueShape.IP ? field : "CAST(NULL, 'Nullable(IPv6)')")
+                + " AS " + q(StorageLayout.ENTITY_IP_COLUMN));
+        select.add("    " + (kind.shape() == StorageLayout.EntityValueShape.PORT ? field : "CAST(NULL, 'Nullable(Int32)')")
+                + " AS " + q(StorageLayout.ENTITY_PORT_COLUMN));
+        groupBy.add(q(StorageLayout.ENTITY_IP_COLUMN));
+        groupBy.add(q(StorageLayout.ENTITY_PORT_COLUMN));
+        select.add("    count() AS " + q(StorageLayout.ENTITY_EVENTS_COLUMN));
+        select.add("    min(" + eventTime + ") AS " + q(StorageLayout.ENTITY_FIRST_COLUMN));
+        select.add("    max(" + eventTime + ") AS " + q(StorageLayout.ENTITY_LAST_COLUMN));
+        String where = present;
+        if (!kind.actions().isEmpty()) {
+            where += " AND " + kind.actionValue() + " IN ("
+                    + kind.actions().stream().map(ClickHouseDdl::literal).collect(Collectors.joining(", ")) + ")";
+        }
+        return "SELECT\n" + String.join(",\n", select) + "\nFROM " + q(kind.source()) + "\nWHERE " + where + extraWhere
+                + "\nGROUP BY " + String.join(", ", groupBy);
+    }
+
+    /**
+     * 읽는 매개변수 뷰: 날 범위 [{@code from_day}, {@code to_day})를 받아 spec/ir/README.md §3.4의 행(개체 하나 = 행 하나)을 낸다.
+     * {@code entity_first_seen}만 {@code from_day}로 자르지 않는다(기간 끝 이전의 보관된 모든 날). 범위 안 날에 레코드가 없는 개체는
+     * 행이 없다. 테넌트 조건은 읽는 쪽이 바깥 WHERE로 붙인다(키 칸이라 안으로 내려간다).
+     */
+    private static String createEntityView(StorageLayout.EntitySeenTable entity) {
+        String day = q(StorageLayout.ENTITY_DAY_COLUMN);
+        String from = "{" + ENTITY_FROM_DAY_PARAM + ":Date}";
+        String to = "{" + ENTITY_TO_DAY_PARAM + ":Date}";
+        String inRange = day + " >= " + from;
+        List<String> keys = new ArrayList<>();
+        for (RollupColumn column : entity.keyColumns()) {
+            if (!column.name().equals(StorageLayout.ENTITY_DAY_COLUMN)) {
+                keys.add(q(column.name()));
+            }
+        }
+        // 타입 칸은 키의 함수다. 묶음 키에 넣으면 집계 함수 없이 그대로 나온다.
+        keys.add(q(StorageLayout.ENTITY_IP_COLUMN));
+        keys.add(q(StorageLayout.ENTITY_PORT_COLUMN));
+        List<String> select = new ArrayList<>();
+        for (String key : keys) {
+            select.add("    " + key);
+        }
+        // 출력 이름(entity_*)은 상태 칸 이름과 다르다 — 같으면 ClickHouse가 별칭을 집계 인자에서도 봐 집계 안의 집계가 된다.
+        select.add("    min(" + q(StorageLayout.ENTITY_FIRST_COLUMN) + ") AS " + q("entity_first_seen"));
+        select.add("    maxIf(" + q(StorageLayout.ENTITY_LAST_COLUMN) + ", " + inRange + ") AS " + q("entity_last_seen"));
+        select.add("    toInt64(sumIf(" + q(StorageLayout.ENTITY_EVENTS_COLUMN) + ", " + inRange + ")) AS "
+                + q("entity_events"));
+        select.add("    toInt32(uniqExactIf(" + day + ", " + inRange + ")) AS " + q("entity_days"));
+        return "CREATE OR REPLACE VIEW " + q(entity.view()) + " AS\nSELECT\n" + String.join(",\n", select)
+                + "\nFROM " + q(entity.table()) + "\nWHERE " + day + " < " + to
+                + "\nGROUP BY " + String.join(", ", keys)
+                + "\nHAVING " + q("entity_events") + " > 0";
+    }
+
+    /** 읽는 뷰의 출력 칸(spec/ir/sources.json {@code entities}의 칸 + {@code tenant_id}·{@code site_id}). */
+    public static List<String> entityViewColumns(StorageLayout.EntitySeenTable entity) {
+        List<String> columns = new ArrayList<>();
+        for (RollupColumn column : entity.keyColumns()) {
+            if (!column.name().equals(StorageLayout.ENTITY_DAY_COLUMN)) {
+                columns.add(column.name());
+            }
+        }
+        columns.addAll(List.of(StorageLayout.ENTITY_IP_COLUMN, StorageLayout.ENTITY_PORT_COLUMN, "entity_first_seen",
+                "entity_last_seen", "entity_events", "entity_days"));
+        return List.copyOf(columns);
+    }
+
+    /**
+     * 채우기 문(README §8). 종류마다 MV와 같은 SELECT를 원본에서 돌려 넣는다. {@code before}(받은 시각)보다 먼저 받은 레코드만 —
+     * MV를 만든 뒤 들어온 레코드는 MV가 이미 셌다. 보관 기간 밖의 날은 넣자마자 TTL이 지우므로 옮기지 않는다.
+     * <b>한 번만 돌린다</b> — 다시 돌리면 건수가 두 번 더해진다(처음·마지막 시각은 그대로).
+     */
+    private String entityBackfillScript(StorageLayout.EntitySeenTable entity) {
+        String recvTime = q(name(FieldIds.RECV_TIME));
+        String eventTime = q(name(FieldIds.EVENT_TIME));
+        String extra = "\n    AND " + recvTime + " < {" + BACKFILL_BEFORE_PARAM + ":DateTime64(6, 'UTC')}"
+                + "\n    AND toDate(" + eventTime + ", 'UTC') > today() - " + entity.retentionDays();
+        List<String> statements = new ArrayList<>();
+        for (StorageLayout.EntityKindView kind : entity.kinds()) {
+            statements.add("INSERT INTO " + q(entity.table()) + "\n" + entitySelect(entity, kind, extra));
+        }
+        StringBuilder out = new StringBuilder();
+        out.append("-- 개체 상태 표 채우기 (작업 F13). ").append(GENERATED_NOTE).append('\n');
+        out.append("-- 이미 쌓인 원본을 entity_seen_daily에 한 번 옮긴다. 절차·주의: README.md §8. 다시 돌리면 건수가 두 번 더해진다.\n");
+        out.append("-- 매개변수 ").append(BACKFILL_BEFORE_PARAM)
+                .append(": 이 시각보다 먼저 받은(recv_time) 레코드만. 예: clickhouse-client --param_before='2026-12-10 00:00:00'\n\n");
+        appendStatements(out, statements);
+        return out.toString();
+    }
+
     private String columnsJson() {
         StringBuilder out = new StringBuilder();
         out.append("{\n");
@@ -583,6 +752,28 @@ public final class ClickHouseDdl {
                             .collect(Collectors.joining(", ")))
                     .append(" } }"));
             out.append(" }");
+        });
+        layout.entitySeen().ifPresent(entity -> {
+            out.append(",\n  \"entity_seen\": { \"table\": ").append(json(entity.table()))
+                    .append(", \"view\": ").append(json(entity.view()))
+                    .append(", \"view_params\": [").append(json(ENTITY_FROM_DAY_PARAM)).append(", ")
+                    .append(json(ENTITY_TO_DAY_PARAM)).append("]")
+                    .append(", \"retention_days\": ").append(entity.retentionDays())
+                    .append(", \"keys\": [")
+                    .append(entity.keyColumns().stream().map(c -> json(c.name())).collect(Collectors.joining(", ")))
+                    .append("], \"values\": [")
+                    .append(entity.valueColumns().stream().map(c -> json(c.name())).collect(Collectors.joining(", ")))
+                    .append("], \"view_columns\": [")
+                    .append(entityViewColumns(entity).stream().map(ClickHouseDdl::json).collect(Collectors.joining(", ")))
+                    .append("],\n    \"kinds\": [\n");
+            List<String> kinds = new ArrayList<>();
+            for (StorageLayout.EntityKindView kind : entity.kinds()) {
+                kinds.add("      { \"category\": " + json(kind.category()) + ", \"entity_kind\": " + json(kind.field())
+                        + ", \"shape\": " + json(kind.shape().name().toLowerCase(java.util.Locale.ROOT))
+                        + ", \"actions\": [" + kind.actions().stream().map(ClickHouseDdl::json)
+                                .collect(Collectors.joining(", ")) + "] }");
+            }
+            out.append(String.join(",\n", kinds)).append("\n    ] }");
         });
         out.append("\n}\n");
         return out.toString();

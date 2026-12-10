@@ -1,6 +1,22 @@
 -- ClickHouse DDL 되돌리기 (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
 -- 접속의 기본 DB 안에서만 지운다. 다른 흐름의 DB에 돌리지 않는다.
 
+DROP VIEW IF EXISTS `entity_seen`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_threat_src_ip`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_threat_dst_ip`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_threat_signature`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_traffic_src_ip`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_traffic_dst_port`;
+
+DROP VIEW IF EXISTS `mv_entity_seen_daily_traffic_app`;
+
+DROP TABLE IF EXISTS `entity_seen_daily`;
+
 DROP VIEW IF EXISTS `ddos_attacks`;
 
 DROP VIEW IF EXISTS `mv_ddos_attack_state_threat`;
