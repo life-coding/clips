@@ -42,13 +42,13 @@ find "$P/java" -name '*.bat' -delete
 cp schema/log-schema.json "$P/schema/"
 cp schema/ddl/clickhouse/create.sql "$P/schema/ddl/clickhouse/"
 cp -r spec/ir/examples "$P/spec/ir/"
-cp tools/bench/package/run-bench.sh tools/bench/package/bench.conf "$P/"
+cp tools/bench/package/run-bench.sh tools/bench/package/bench.conf tools/bench/package/i4-hook.sh "$P/"
 cp docs/poc/appliance-guide.md "$P/README.md"
 # 질의 목록(사람이 직접 돌리는 검색·통계 측정, docs/poc/query-catalog.md). bash·curl·awk만으로 돈다.
 mkdir -p "$P/catalog"
 cp tools/bench/catalog/run-catalog.sh tools/bench/catalog/queries.tsv tools/bench/catalog/queries.json "$P/catalog/"
 cp docs/poc/query-catalog.md "$P/catalog/README.md"
-chmod +x "$P/run-bench.sh" "$P/catalog/run-catalog.sh" "$P"/bin/* "$P"/java/*/bin/*
+chmod +x "$P/run-bench.sh" "$P/i4-hook.sh" "$P/catalog/run-catalog.sh" "$P"/bin/* "$P"/java/*/bin/*
 
 if [ "$CH" = docker ]; then
   img=$(grep -o "clickhouse/clickhouse-server:[0-9.]*" "$ROOT/deploy/compose/docker-compose.yml" | head -1)
