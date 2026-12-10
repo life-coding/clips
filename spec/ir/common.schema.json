@@ -159,7 +159,39 @@
 
     "Metric": {
       "title": "지표",
-      "description": "집계 결과의 값 칸 하나. alias를 생략하면 기본 이름을 쓴다 (spec/ir/README.md §5).",
+      "description": "집계 결과의 값 칸 하나. alias를 생략하면 기본 이름을 쓴다 (spec/ir/README.md §5). 인자가 더 있는 지표(S13 `percentile`의 `p`)는 모양을 따로 둔다 — `MetricOp`는 인자 없는 지표의 목록이다.",
+      "oneOf": [
+        { "$ref": "#/$defs/BasicMetric" },
+        { "$ref": "#/$defs/PercentileMetric" }
+      ]
+    },
+
+    "PercentileMetric": {
+      "title": "백분위 지표 (S13)",
+      "description": "필드 값의 p 백분위(p50 가운데값·p95·p99). 수 필드(int32·int64·double)에만. 결과는 double, 입력 값이 없으면 null. `approximate`(기본 참)면 엔진이 근사(순위 오차 ≤ 1%)를 쓸 수 있고, 거짓이면 정확한 값(선형 보간, README §3.5). 롤업 상태로 합칠 수 없어 원본에서 답한다(3.34). 기본 이름 `p<p>_<field>`.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field", "p"],
+      "properties": {
+        "op": { "const": "percentile" },
+        "field": { "$ref": "#/$defs/FieldName" },
+        "p": {
+          "description": "백분위. 1~99 정수(50 = 가운데값).",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 99
+        },
+        "alias": { "$ref": "#/$defs/MetricAlias" },
+        "approximate": {
+          "description": "참(기본)이면 근사 허용(순위 오차 ≤ 1%). 거짓(정확)을 못 하는 엔진은 capability 오류로 거절한다(4.10).",
+          "type": "boolean",
+          "default": true
+        }
+      }
+    },
+
+    "BasicMetric": {
+      "title": "지표(인자 없음)",
       "type": "object",
       "additionalProperties": false,
       "required": ["op"],

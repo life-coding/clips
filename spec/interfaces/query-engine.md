@@ -401,6 +401,7 @@ public enum FieldUse {
 | 5.8 | 키는 IR이 쓰는 필드 이름 그대로다(`dev.<이름>` 포함, schema A5). 별칭이나 내부 컬럼 이름을 쓰지 않는다. 필드 단위로 적는 것은 예외뿐이므로 크기가 작다(원격 상한 4096 필드) |
 | 5.9 | 하위 호환: S3 이전 생성자는 빈 맵을 채운다. 빈 맵은 "필드별 제약을 알리지 않음"이며 S3 이전과 똑같이 실행 시점에만 거절된다. 이 항목만은 "없으면 못 한다"로 읽지 않는다(제약 목록이므로, remote-query.yaml `RemoteCapabilities`) |
 | 5.10 | **원천 (S8).** `sources`에 없는 원천(`source: "attacks"` 등, spec/ir/README.md §3.3)의 질의는 위 계층(data-query)이 실행 **전에** `unsupported-capability`(422)로 거절한다. 원천마다 필드 이름 공간이 다르므로 §5.6 `unsupportedFieldUses`의 키는 **`records` 원천의 필드**만 가리킨다. 원천 `attacks`를 지원하는 엔진은 그 원천의 모든 필드·연산(README §3.3 표)을 지원해야 한다 — 일부만 하는 상태를 알릴 칸은 두지 않는다(못 하면 원천 전체를 빼고 알린다) |
+| 5.11 | **집계 뒤 조건·백분위·공격 시계열 (S13).** `group_by`를 지원하는 엔진은 `having`(spec/ir/README.md §3.6)도 지원해야 한다 — 따로 알리는 칸이 없다(그룹 표를 만든 뒤 거르는 일이라 어느 엔진이든 된다). `percentile`은 `metricOps`에 `"percentile"`을 넣어 알리고, 정확 계산(`approximate: false`)을 못 하면 그 질의를 4.10으로 거절한다. 원천 `attacks`의 `time_series`(버킷 = 시작 시각)는 `sources`에 `attacks`를 알린 엔진이 해야 한다(§5.10 "그 원천의 모든 연산") — 구현 전까지 위 계층이 거절한다 |
 
 ### Q1~Q12 지원 여부
 

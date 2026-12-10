@@ -279,7 +279,7 @@ server는 펼칠 때 `from`을 IR 루트 `source`로 옮긴다.
 | `scope` | `category`·`module`을 두지 않는다(생성기 거절) — 공격 행에는 카테고리·모듈 칸이 없다. `device_type`은 된다 |
 | 쓸 수 있는 필드(V3) | spec/ir/sources.json `attacks.fields`(`attack_id`, `zone`, `device_id`, `device_type`, `attack_started_at`, `attack_last_seen`, `attack_peak_rate`, `attack_phases`, `attack_phase_count`, `attack_state`, `attack_events`) |
 | 화면 쪽 조건(§4.2) | 화면 `device_types`·장비 고르개는 그대로 붙는다(공격 행에 `device_type`·`device_id`가 있다). 화면 `filter`의 필드도 이 목록에 있어야 한다(V3) |
-| 집계 | `count`·`distinct_count`·`top_n`·`group_by`. `time_series`는 안 된다(IR 4.13) — 그래서 `line`·`stacked_bar`·`mirror_area`는 `from: attacks`와 함께 쓸 수 없다(V10) |
+| 집계 | `count`·`distinct_count`·`top_n`·`group_by`, **S13부터 `time_series`**(버킷 = 공격 시작 시각 — 버킷 합 = 시작한 공격 수, IR §3.3 "시계열"). 진행 중이던 공격 수가 아니다 — 진행 중 숫자·띠는 지금처럼 `count`·검색(겹침 뜻). 실행은 H 후속(그전에는 `unavailable`) |
 | 기간 | 화면 기간과 **겹치는** 공격(`attack_started_at < to AND attack_last_seen >= from`) |
 | **진행 중** | 원천 `filter`에 `{"op":"eq","field":"attack_state","value":{"type":"string","value":"open"}}`. 간트는 `open_when: {column: attack_state, equals: "open"}`(차원에 `attack_state`를 넣는다) |
 | `basis` | `raw`로 둔다(롤업이 아니다). 응답 `meta.from_rollup`은 비어 있다 |
@@ -814,7 +814,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | V7 | 드릴다운: 대상 화면이 있다, `pass.to`가 대상 인자(화면) 또는 범위 안 필드(검색)다, 대상의 필수 인자를 모두 넘긴다, `filter`는 검색 대상에만, `clicked_bucket`은 시계열에만, `log_detail`은 검색 원천에만 | 생성기 |
 | V8 | 화면: 배치 위젯이 있다, 격자 안·겹치지 않음, `device_selector`는 `device_types`와, 메뉴 자리(`section`+`order`) 유일, 위젯 `scope.device_type`이 화면 `device_types` 안(밖이면 늘 빈 결과), 인자 이름 유일·타입이 필드와 맞다. 인자 적용 범위(§4.10 ①~④): 필드마다 쓰는 위젯이 하나 이상, 적용 필드가 비는 자리는 `ignore_params`에 적는다, `ignore_params`는 화면 인자 이름 | 생성기 |
 | V9 | `requires`가 §4.5 목록에 있다 | 생성기 |
-| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색 원천은 `list`로만, 장비 상태 원천은 `list` 또는 `stat`(`value.column = row_count`, §4.13). `stat`의 `row_filter`는 장비 상태 원천에만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from: attacks`는 `time_series`를 쓰지 않는다(§4.11) | 생성기 |
+| V10 | `line`·`stacked_bar`·`mirror_area` ⇔ `time_series` 원천. 검색 원천은 `list`로만, 장비 상태 원천은 `list` 또는 `stat`(`value.column = row_count`, §4.13). `stat`의 `row_filter`는 장비 상태 원천에만. `compare`는 `stat`에만. `auto_interval`은 `time_series`에만. `from`이 `records` 밖이면 그 원천의 `aggregation_kinds`(spec/ir/sources.json)만 — `attacks`는 S13부터 `time_series`(버킷 = 공격 시작 시각, spec/ir §3.3), `entities`는 `time_series` 없음(§4.11·§4.30) | 생성기 |
 | V11 | 형식 키·값에 제품명이 없다(ADR-0008) | Go `TestContentSchemasHaveNoProductName` |
 | V12 | 상수의 필드가 색인에 있고 주입 필드가 아니다(범위는 쓰는 위젯에서 V4로 다시 본다) | 생성기 |
 | V13 | `derive`(§4.12): `stats` 원천이고 `top_n`이 아니다. `per`·`numerator`/`denominator.column`·`where.column`이 원천 결과 칸이다. 시계열이면 `per`에 `bucket_start`. 계산한 칸 이름이 원천 칸·`per`·서로와 겹치지 않는다. `where` 칸이 `per`에 없다. `where.const_ref` 상수는 `eq`·`in` 노드 하나이고 리터럴이 문자열·수(`string`·`int64`·`double`·`ip`·`country`)다. 계산한 칸에 `rate`를 쓰지 않는다 | 생성기 |
@@ -877,6 +877,9 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- **S13 (2026-12-10)** — 콘텐츠 형식은 바뀌지 않는다. `source.aggregation`이 IR을 그대로 `$ref`하므로 IR S13 추가(`group_by.having`, 지표 `percentile`, 원천 `attacks`의 `time_series`)를
+  콘텐츠가 바로 쓸 수 있다(server·엔진이 실행한 뒤 — H). 규칙: `percentile`도 V6대로 `alias`를 적는다. 받은 행 조건(`row_filter`, §4.9)은 limit에 잘린 뒤의 거르기라
+  "조건에 맞는 것 전부가 후보"여야 하면 `having`을 쓴다(느린 스캔, 장비를 가로지른 처음 본 것 — spec/ir §3.6). 생성기는 `having.key`가 지표 칸인지(4.16) 본다(A 후속).
 - **S12 (2026-12-10)** — 모두 선택 칸·`enum` 값 추가라 **v0 그대로**: 질의 `time.lookback`(`time`은 `anchor` 또는 `lookback` 하나 — `required: [anchor]`를 "둘 중 하나"로 **풀었을** 뿐 옛 파일은 그대로 유효),
   `RowFilter.within_range`, `viz.kind` `event_strip`, `top_table`·`list`의 `tags`, IR 원천 `entities`(spec/ir §3.4)를 `from`으로. 화면은 모르는 칸을 만나면 — `tags`는 꼬리표 칸을 비우고,
   `within_range`·`lookback`·`event_strip`·`from: entities`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로 둔다(거르지 않은 행·짧은 기간으로 "처음"을 잘못 보이지 않게).

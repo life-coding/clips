@@ -1,0 +1,21 @@
+{
+  "$comment": "S13 BH1 느린 스캔 — 출발지마다 고유 목적지 포트를 세고, 집계 뒤 조건(having)으로 20개 이상인 출발지만 남긴 다음 고유 포트 많은 순 상위 100. 건수 순위와 무관하게 조건에 맞는 출발지가 모두 후보다(README §3.6). 엔진(H)이 having을 실행하기 전이라 pending/",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": { "op": "eq", "field": "category", "value": { "type": "string", "value": "traffic" } },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["src_ip"],
+    "metrics": [
+      { "op": "distinct_count", "field": "dst_port", "alias": "ports", "approximate": false },
+      { "op": "distinct_count", "field": "dst_ip", "alias": "targets" },
+      { "op": "count" }
+    ],
+    "having": [{ "key": "ports", "op": "gte", "value": { "type": "int64", "value": 20 } }],
+    "sort": [{ "key": "ports", "order": "desc" }],
+    "limit": 100
+  }
+}

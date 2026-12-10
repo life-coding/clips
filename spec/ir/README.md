@@ -211,11 +211,22 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 항목 | 규칙 |
 |---|---|
 | 필터 | 모든 `op`. §3 3.1~3.19 그대로(값 없는 필드 비교는 거짓, collation은 위 표). `attack_phases`는 목록 필드 규칙(원소마다). **`attack_phases`는 필터와 검색 `fields`에만** 쓴다 — 차원·정렬 키·지표 필드는 4.15로 거절(sources.json `filter_only`) |
-| 집계 `kind` | `count`·`distinct_count`·`top_n`·`group_by`. **`time_series`는 4.13으로 거절** — 버킷 축(시작 시각? 겹친 버킷마다?)이 정해지지 않았다. 필요해지면 같은 버전에서 뜻을 더한다 |
+| 집계 `kind` | `count`·`distinct_count`·`top_n`·`group_by`·**`time_series`(S13 — 아래 "시계열")** |
 | 지표 | `count`·`distinct_count`·`sum`·`min`·`max`·`avg`를 필드 타입 규칙(3.20) 그대로. 공격 하나가 행 하나라 `count` = 공격 수다 |
 | 검색 | `sort`·`fields`·커서 그대로. `sort`를 생략하면 `[{"field":"attack_started_at","order":"desc"}]`(3.9 대신). 커서가 결정적이도록 엔진은 키(`device_type`·`device_id`·`attack_id`)를 tiebreaker로 붙인다. 행의 `fields`에는 투영과 무관하게 `attack_started_at`·`attack_last_seen`이 늘 들어 있고(data-query.yaml `LogRow`), `raw`는 `null`이다 |
 | 롤업 | 쓰지 않는다. 응답 `meta.from_rollup`은 비어 있다(공격 행 자체가 이미 모은 값이다) |
 | 기본 범위 | A11의 기본 범위(카테고리 조건이 없으면 `metrics` 제외)는 `records`에만 해당한다 |
+
+**시계열 (S13) — 버킷 = 공격 시작 시각.** `time_series`에서 공격 행은 `attack_started_at`이 든 버킷 **하나에만** 들어간다.
+그래서 시계열의 기간 뜻만 다르다: 행은 `attack_started_at ∈ [from, to)`인 공격이다(겹침이 아니라 **시작**). 버킷 값 = 그 버킷에 시작한 공격들의
+지표(`count` = 시작한 공격 수, `max(attack_peak_rate)` = 그 공격들의 최고 속도). `group_by`·`limit`·빈 버킷 규칙(3.8)은 레코드 시계열과 같다.
+
+| 후보 | 판단 |
+|---|---|
+| **(a) 시작 시각 버킷 (고름)** | 공격 하나가 행 하나·버킷 하나라 버킷 합 = 기간의 시작 공격 수 — `sum`·`count`가 기간 값과 맞는다(기준선·`reduce`와도 맞는다). DL6 "월별 공격 추세"·VA1 히트맵(공격 시작 요일×시)이 바로 쓴다 |
+| (b) 겹친 버킷마다(진행 중이던 공격 수) | 뒤로 미룸. 한 공격이 여러 버킷에 들어가 버킷 합 ≠ 공격 수, `max(attack_peak_rate)`가 공격 전체 값이라 버킷마다 같은 최고치가 반복된다(그 버킷의 속도가 아니다). "동시 진행 공격 수"가 필요해지면 `time_series`에 선택 속성(예: `bucket_by: overlap`)으로 **추가**한다 |
+
+화면 주의: 시작 시각 시계열에서는 "지난 1시간" 화면에 어제 시작해 진행 중인 공격이 **없다** — 진행 중 숫자·띠는 지금처럼 `count`/검색(겹침 뜻)을 쓴다.
 
 **엔진.**
 
@@ -294,6 +305,41 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 크기 | 행 수 ≈ 장비 × 종류 × 하루 고유 값 × 보관 일. 막은 출발지 IP가 가장 크다 — I가 20k EPS 측정 데이터로 잰다(SC2-N3). 넘치면 종류를 줄이는 것은 저장소 설정이다(콘텐츠·IR 변경 없음) |
 | 채우기 | 기존 DB는 원본 보관 범위만큼 한 번 채운다(공격 상태 표와 같은 절차, schema/ddl/clickhouse/README.md §7) |
 
+### 3.5 지표 `percentile` (S13)
+
+> 쉬운 요약: "보통은 얼마고, 나쁠 때(상위 5%)는 얼마인가". 평균은 튀는 값 하나에 끌려가지만 p50(가운데값)·p95·p99는 그렇지 않다.
+> 세션 바이트 p99, 공격 최고 속도 p95, 장비 CPU p95 같은 칸에 쓴다.
+
+모양: `{"op": "percentile", "field": <수 필드>, "p": 1~99, "approximate": true(기본), "alias": …}` — common.schema.json `PercentileMetric`.
+인자 `p`가 있어 `MetricOp`(인자 없는 지표 목록)에 넣지 않고 모양을 따로 둔다(구현의 지표 열거는 H가 이 모양을 받을 때 늘린다).
+
+| # | 규칙 |
+|---|---|
+| 3.30 | **필드 타입.** `int32`·`int64`·`double`만(3.20의 `avg`와 같다). 시각·문자열·목록은 4.11로 거절 |
+| 3.31 | **값 없음.** 값이 없는 레코드는 뺀다(3.21). 입력 값이 하나도 없으면 `null`(3.22). NaN은 없는 값(3.24) |
+| 3.32 | **정확(`approximate: false`).** 그룹의 값 n개를 오름차순 x₀…xₙ₋₁로 두고 h = (n − 1) × p ÷ 100, 결과 = x⌊h⌋ + (h − ⌊h⌋) × (x⌈h⌉ − x⌊h⌋) — 선형 보간(Hyndman–Fan 7, ClickHouse `quantileExactInclusive`, NumPy 기본). n = 1이면 그 값 |
+| 3.33 | **근사(`approximate: true`, 기본).** 엔진이 스케치(t-digest 등)를 쓸 수 있다. 계약: 결과 값의 **순위 오차 ≤ 1%**(결과가 정확 계산에서 [p − 1, p + 1] 백분위 사이의 값). 엔진 비교(`POST /api/v1/query/compare`)는 근사 백분위 칸을 이 범위로 같다고 본다. 정확을 못 하는 엔진은 `approximate: false`를 4.10으로 거절한다 |
+| 3.34 | **롤업.** 백분위는 합·건수 상태로 합칠 수 없다. 지금 롤업(`sums`·HLL·min·max)으로는 답하지 않고 **원본에서** 답한다(3.29 "하나라도 상태가 없으면 원본"). 저장소가 합칠 수 있는 근사 상태(ClickHouse `quantileTDigestState`)를 롤업에 더하면 그 롤업은 `approximate: true` 질의만 답할 수 있다(F 후속, 측정 뒤) |
+| 3.35 | **결과 타입** `double`(정수 필드여도). 기본 이름 `p<p>_<field>`(예 `p95_bytes`) |
+
+### 3.6 집계 뒤 조건 `having` (S13)
+
+> 쉬운 요약: "고유 포트가 20개 이상인 출발지"처럼 **지표 값**으로 그룹을 고른다. 지금은 화면이 받은 상위 N행에서 거르므로, 건수 순위 밖의
+> 느린 스캔이 빠졌다(A19 결정 4). `having`은 엔진이 limit **전에** 거르므로 조건에 맞는 그룹이 모두 후보가 된다.
+
+모양: `group_by.having` = 조건 1~4개(모두 참) `{"key": <지표 칸 이름>, "op": eq·ne·gt·gte·lt·lte, "value": <리터럴>}` — aggregation.schema.json `HavingCondition`.
+
+| # | 규칙 |
+|---|---|
+| 3.36 | **순서.** 필터 → 묶기 → 지표 계산 → **having** → 정렬 → limit. limit은 조건에 맞는 그룹 가운데 상위다. `group_by`에만(`top_n`·`time_series`에는 없다 — 시계열 버킷을 지우면 빈 버킷과 구분되지 않는다) |
+| 3.37 | **key는 지표 칸만**(alias 또는 §5 기본 이름). 차원 조건은 `filter`로 쓴다(묶기 전에 걸러야 비용이 준다). 같은 지표를 조건에만 쓰고 결과에서 숨기는 방법은 없다 — 조건에 쓴 지표는 결과 칸에도 나온다 |
+| 3.38 | **비교.** 지표 결과 타입(3.23·3.35, `count`·`distinct_count`·`sum` = int64)과 리터럴: 수 지표에는 `int64`·`double` 리터럴을 수로 비교하고, 시각 지표(`min`·`max`의 timestamp)에는 `timestamp` 리터럴. 그 밖은 4.16으로 거절. 칸 값이 `null`이면 모든 `op`이 거짓(3.3과 같다 — `ne`도 거짓) |
+| 3.39 | **근사 지표.** `distinct_count`(`approximate: true`)·근사 `percentile`에 걸면 경계 근처 그룹은 엔진마다 들고 날 수 있다. 경계가 중요하면 `approximate: false`(못 하는 엔진은 4.10) |
+| 3.40 | **롤업·원천.** `having`은 롤업 선택(3.29)을 바꾸지 않는다. 모든 원천(`records`·`attacks`·`entities`)에 같다. 원천 `entities`의 "장비를 가로지른 처음 본 것"은 `group_by(entity_ip)` + `min(entity_first_seen)` + `having first_seen gte <from>`으로 엔진에서 고른다(§3.4 — 받은 쪽 `within_range`가 limit에 잘리는 문제가 없다) |
+| 3.41 | **엔진.** `group_by`를 지원하는 엔진은 `having`도 지원한다(별도 capability 없음 — query-engine.md §5.11). ClickHouse `HAVING`, 기준 구현·Lucene은 그룹 표를 만든 뒤 거른다 |
+
+예제: [q20](examples/pending/q20-slow-scan-having.json)(느린 포트 스캔 — 고유 포트 ≥ 20, 건수와 무관), [q22](examples/pending/q22-entities-first-seen-having.json)(장비를 가로지른 처음 본 IP).
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -312,9 +358,11 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.10 | 엔진이 지원하지 않는 기능(예: `approximate: false`, 흔하지 않은 `interval`, 아직 구현하지 않은 지표 `min`·`max`·`avg`)은 명확히 거절한다 | `urn:problem:data.query.unsupported-capability` (spec/interfaces/query-engine.md §5) |
 | 4.11 | `min`·`max`는 `int32`·`int64`·`double`·`timestamp` 필드에만, `avg`는 `int32`·`int64`·`double` 필드에만 쓴다(§3.2 3.20). 별칭은 가리키는 필드의 타입으로 본다. 모듈마다 타입이 다른 장비 칸은 query-engine.md §5.6 `unsupportedFieldUses`(쓰임 `metric`)로 미리 알린다 | `urn:problem:data.query.field-type-mismatch` |
 | 4.12 | `source: "attacks"`(§3.3)·`"entities"`(§3.4)에서는 필드 이름이 [sources.json](sources.json) 그 원천의 `fields`에 있어야 한다(레코드 필드·별칭·장비 칸은 쓸 수 없다 — 4.6의 이름 공간 대신). `time_range.field`는 생략하거나 `event_time` | `urn:problem:data.query.unknown-field` / `urn:problem:data.query.invalid-time-range` |
-| 4.13 | `source: "attacks"`·`"entities"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만. `time_series`는 거절한다 | `urn:problem:data.query.unsupported-capability` |
+| 4.13 | `source: "entities"`의 집계 `kind`는 `count`·`distinct_count`·`top_n`·`group_by`만(`time_series` 거절). `source: "attacks"`는 S13부터 `time_series`도 받는다(§3.3 "시계열") — 원천의 `aggregation_kinds`([sources.json](sources.json))가 기준이다 | `urn:problem:data.query.unsupported-capability` |
 | 4.14 | 엔진이 `capabilities().sources`에 없는 원천을 받으면 거절한다(4.10의 한 경우). `records`만 아는 옛 엔진은 `source` 속성 자체를 모르는 속성으로 거절한다(§9) | `urn:problem:data.query.unsupported-capability` |
 | 4.15 | **목록 필드는 필터에만** (S11-IA). 타입이 목록(`string[]`·`int64[]` — 레코드는 스키마 field-index, 원천 `attacks`는 [sources.json](sources.json) `filter_only`)인 필드는 **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`), **검색 정렬 키**(`sort[].field`), **지표 필드**(`distinct_count`·`sum`·`min`·`max`·`avg`의 `field`)로 쓸 수 없다. 필터(원소마다 비교, 3.14)와 검색 `fields`(투영 — 목록 그대로 돌려준다)에는 쓴다. 별칭은 가리키는 필드의 타입으로 본다. 모든 엔진·원천에 같다 — 엔진 능력이 아니라 IR 규칙이다 | `urn:problem:data.query.field-type-mismatch` |
+| 4.16 | `having`(§3.6): `key`가 지표 칸 이름이어야 한다(차원·없는 이름 거절). 리터럴 타입이 지표 결과 타입과 맞아야 한다(3.38) | `urn:problem:data.query.unknown-sort-key`(이름) / `urn:problem:data.query.field-type-mismatch`(타입) |
+| 4.17 | `percentile`(§3.5): 필드가 `int32`·`int64`·`double`(3.30). 엔진이 `capabilities().metricOps`에 `percentile`을 알리지 않으면 4.10, `approximate: false`를 못 하면 4.10 | `urn:problem:data.query.field-type-mismatch` / `urn:problem:data.query.unsupported-capability` |
 
 **4.15를 고른 이유 (H15 남은 문제 1, lead 결정 (a), 2026-12-09).** 원천 `attacks`의 `attack_phases`를 차원으로 쓰면 ClickHouse는 거절하고
 기준 구현은 실행해(목록 값 전체 또는 원소마다) 엔진이 갈렸다. 레코드 원천의 목록 칸(`capec`·`cwe`·`mitre_attack`)도 ClickHouse는
@@ -328,6 +376,18 @@ query-engine.md §5.6 `unsupportedFieldUses`로 거절하고 기준 구현은 3.
 **버전.** §3 3.16의 뜻을 줄이는 변경이지만 **`version`은 `"v0"` 그대로다.** ① 목록 칸을 차원·정렬로 쓰는 저장된 질의·콘텐츠·프리셋·예제가 없다
 ② ClickHouse(기본 엔진)는 이미 거절하고 있었다 — 바뀌는 것은 기준 구현·Lucene이 "실행"에서 "거절"로 바뀌는 것뿐이고, 그 실행 결과는 엔진 대조에서
 어긋나던 값이다. 실행 계층(H)이 4.15를 검사기 한 곳(`QueryValidator`)에서 원천과 무관하게 지킨다(H16 후속). query-engine.md §5.6의 목록 칸 예는 이 규칙으로 넘어갔다.
+
+**검사 순서와 오류 종류 하나로 (S13, H16 남은 문제).** 한 질의가 여러 규칙에 걸리면 **IR 규칙을 엔진 능력보다 먼저** 본다:
+① 모양(스키마) → ② IR 규칙(4.1~4.9, 4.11~4.13, **4.15**·4.16·4.17의 타입·이름) → ③ 엔진 능력(4.10·4.14, query-engine.md §5.6 `unsupportedFieldUses`).
+그래서 **목록 필드를 차원·정렬·지표로 쓰면 어느 엔진이든 `field-type-mismatch`다.** 지금 구현은 엔진이 목록 칸을 `unsupportedFieldUses`에 미리 적었으면
+`unsupported-capability`를 먼저 돌려준다(ClickHouse·Lucene — store-lucene `FieldUseCapabilityTest`가 그것을 기대한다). 이유:
+
+| 후보 | 판단 |
+|---|---|
+| **(a) IR 규칙 먼저 — 목록 칸은 늘 `field-type-mismatch` (고름)** | 같은 질의의 오류가 엔진마다 갈리지 않는다(엔진 비교·원격 어댑터가 같은 문제 유형을 본다). 4.15는 엔진 능력이 아니라 IR 규칙이라는 S11-IA 결정과 맞는다. 고칠 곳은 검사 순서 한 곳(H)과 시험 기대 하나(G) |
+| (b) 엔진 능력 먼저 — 지금 동작을 계약으로 | 버렸다. 목록 칸을 적은 엔진과 안 적은 엔진(기준 구현)의 오류가 다르다 — 화면 문구·재시도 판단이 엔진에 따라 바뀐다 |
+
+다중 타입 장비 칸(모듈마다 타입이 다른 칸, §5.6)은 IR 규칙이 아니라 엔진 능력이라 지금처럼 `unsupported-capability`다.
 
 ## 5. 집계 결과의 컬럼 이름
 
@@ -349,8 +409,9 @@ query-engine.md §5.6 `unsupportedFieldUses`로 거절하고 기준 구현은 3.
 | `{"op":"min","field":"event_time"}` | `min_event_time` |
 | `{"op":"max","field":"rate"}` | `max_rate` |
 | `{"op":"avg","field":"cpu_usage"}` | `avg_cpu_usage` |
+| `{"op":"percentile","field":"bytes","p":95}` | `p95_bytes` (S13) |
 
-규칙: `count`는 `count`, `distinct_count`는 `distinct_<field>`, 나머지(`sum`·`min`·`max`·`avg`)는 `<op>_<field>`다.
+규칙: `count`는 `count`, `distinct_count`는 `distinct_<field>`, `percentile`은 `p<p>_<field>`, 나머지(`sum`·`min`·`max`·`avg`)는 `<op>_<field>`다.
 필드 이름에 점이 있으면(`dev.zone_name`) 기본 이름이 `MetricAlias` 모양(`^[a-z][a-z0-9_]{0,63}$`)을 벗어나므로 `alias`를 쓴다.
 
 `count`·`distinct_count` 집계(1행 1열)의 컬럼 이름은 각각 `count`, `distinct_<field>`다.
@@ -430,6 +491,10 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     §3 의미 변경이지만 **`version`은 `"v0"` 그대로다.** 이유: ① 이 칸을 계산하는 엔진이 아직 없다(기준 구현·ClickHouse 엔진은 H 후속,
     F11 상태 표는 ddos `rate`만 모았는데 DPX ddos 로그에는 속도 칸이 없어 **늘 값 없음**이었다) ② 지금 데이터에서 바뀌는 것은 "값 없음 → 값"이다.
     ddos `rate`가 있는 장비라면 최댓값의 후보가 늘어 값이 커질 수는 있어도 작아지지 않는다. 저장된 질의의 모양·이름·타입은 바뀌지 않는다.
+  - **S13 (2026-12-10):** 모두 추가라 **`version`은 `"v0"` 그대로다.** ① `group_by.having`(새 선택 속성, §3.6, 4.16) ② 지표 `percentile`(`Metric`을
+    `BasicMetric`(옛 모양 그대로) | `PercentileMetric`으로 나눴다 — 옛 지표는 모두 그대로 유효, §3.5, 4.17) ③ 원천 `attacks`의 `time_series`(4.13에서 풀었다,
+    버킷 = 시작 시각, §3.3). ③은 "거절 → 실행"이라 저장된 질의의 뜻은 바뀌지 않는다. ④ 검사 순서(IR 규칙 → 엔진 능력, §4 4.15 아래) — 목록 칸의 오류 종류가
+    `unsupported-capability`에서 `field-type-mismatch`로 바뀌는 엔진이 있다(둘 다 실행 전 422 거절이라 저장된 질의의 결과는 같다).
   - **S12 (2026-12-10):** 원천 enum에 `entities`(개체 단위 행, §3.4, [sources.json](sources.json))를 더했다. "새 `enum` 값 추가"라
     **`version`은 `"v0"` 그대로다.** `source`를 생략하거나 `records`·`attacks`인 질의의 뜻은 그대로다. 4.12·4.13이 `entities`에도 같다.
     모르는 엔진은 `capabilities().sources`에 넣지 않고 4.14로 거절한다.

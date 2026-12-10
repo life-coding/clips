@@ -67,8 +67,11 @@ public final class AttackSource {
     public static final String STATE_OPEN = "open";
     public static final String STATE_CLOSED = "closed";
 
-    /** 이 원천이 받는 집계 kind(sources.json {@code aggregation_kinds}). {@code time_series}는 없다(4.13). */
-    public static final List<String> AGGREGATION_KINDS = List.of("count", "distinct_count", "top_n", "group_by");
+    /**
+     * 이 원천이 받는 집계 kind(sources.json {@code aggregation_kinds}). {@code time_series}는 S13 계약(버킷 = 시작 시각)이지만
+     * 실행은 H 후속이라 {@code QueryValidator}가 아직 거절한다.
+     */
+    public static final List<String> AGGREGATION_KINDS = List.of("count", "distinct_count", "top_n", "group_by", "time_series");
 
     /** 이름 → 정의. sources.json 순서. */
     private static final Map<String, FieldDefinition> FIELDS = build();
