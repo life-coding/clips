@@ -2559,7 +2559,7 @@ components:
           description: 템플릿 표본 평균 크기로 어림한 값
           $ref: '#/components/schemas/Bytes'
         counter_lines_per_tick:
-          description: '`counters`가 있으면 구간 하나의 카운터 줄 수(공격 시작·끝 줄 제외). 없으면 `null`'
+          description: '`counters`가 있으면 구간 하나의 최대 카운터 줄 수(공격 시작·끝 줄 포함 — 평소 구간은 그보다 적다). 없으면 `null`'
           type: ['integer', 'null']
           minimum: 0
         seed:
