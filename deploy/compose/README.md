@@ -217,6 +217,28 @@ docker exec clips-dev-postgres psql -v ON_ERROR_STOP=1 -U clips_dev -d postgres 
 
 실제 호스트 경로는 `docker volume inspect clips-dev_clickhouse-data`로 본다.
 
+### 스키마가 바뀐 빌드로 바꿀 때 — ClickHouse DDL 다시 적용 (B9)
+
+스키마에 **카테고리·칸**이 더해진 빌드(예: A23의 `log_auth_vpn`·`log_system`·`file_malware`)로 server·ingest를 바꾸면, 이미 쓰던 DB에는
+새 테이블·칸이 없다. 그대로 띄우면 질의가 모두 500이 되거나(그 테이블을 함께 훑는다 — H20에서 실제 스택이 그랬다) 저장이 RETRY를 되풀이한다.
+**바꾼 빌드를 띄우기 전에(또는 띄우면서) `create.sql`을 다시 적용한다.** 모든 문이 `IF NOT EXISTS`라 몇 번 돌려도 되고, 있는 테이블과 데이터는 건드리지 않는다.
+
+| 방법 | 어떻게 | 언제 |
+|---|---|---|
+| server·ingest-java가 기동할 때 | 설정 `data.store.clickhouse.apply-ddl=true`(기본 false). 그 빌드가 가진 스키마로 만든 `create.sql`을 연결을 만들 때 한 번 돌린다 — 파일이 필요 없고 빌드와 어긋날 수 없다. 문 하나라도 실패하면 기동이 멈춘다 | 개발 스택·PoC 장비. 권장 |
+| ingest-go가 기동할 때 | 설정 `data.store.clickhouse.create_ddl=<create.sql 경로>`(D1부터 있음) | ingest-go를 쓸 때 |
+| 손으로 | 아래 명령. DB 이름은 접속의 기본 DB로 준다(문에 DB 이름이 없다) | 기동 설정을 바꿀 수 없을 때 |
+
+```bash
+# 생성물을 쓴 빌드와 같은 커밋의 schema/ddl/clickhouse/create.sql을 쓴다. <db>는 그 스택의 DB(예: clips_b).
+docker exec -i clips-dev-clickhouse clickhouse-client --user clips_dev --password "$CLICKHOUSE_PASSWORD" \
+  --database <db> --multiquery < schema/ddl/clickhouse/create.sql
+```
+
+**다시 적용으로 안 되는 것:** 이미 있는 테이블의 정렬 키·타입 변경, MV 본문 변경은 `IF NOT EXISTS`가 건너뛴다. 이런 변경은 생성물 README의
+"DDL이 바뀌었을 때 — 기존 데이터는 다시 만든다"([schema/ddl/clickhouse/README.md](../../schema/ddl/clickhouse/README.md) §2)를 따른다.
+칸 추가는 생성물에 `ALTER TABLE … ADD COLUMN IF NOT EXISTS`가 들어 있어 다시 적용으로 따라온다.
+
 ---
 
 ## 6. 버전 고정

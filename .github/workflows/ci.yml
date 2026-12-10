@@ -222,6 +222,128 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # B9: 공유 ClickHouse·PostgreSQL이 필요한 통합 테스트. 단위 테스트 잡(java·go)과 따로 둔다 — 인프라를 띄우는 데 시간이 들고,
+  # 실패했을 때 "코드가 틀렸다"와 "통합이 틀렸다"를 잡 이름으로 가를 수 있게.
+  # 왜 생겼나: 통합 테스트가 CI에 없어서, 스키마에 카테고리가 더해질 때(A23 #207·#210) data-store-clickhouse 통합 테스트가
+  # 초기화에서 멈춘 것이 두 번 드러나지 않았다(H20).
+  # 인프라는 deploy/compose 그대로 띄운다(서비스 컨테이너가 아니라) — 같은 이미지·설정 파일(메모리 상한·dev 프로필)·초기 DB를 쓰려면
+  # 저장소 파일을 마운트해야 하는데, 서비스 컨테이너는 checkout 전에 떠서 마운트할 수 없다.
+  integration:
+    name: 통합 테스트 (ClickHouse·PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR에서 바뀐 경로를 보려면 base까지의 히스토리가 있어야 한다.
+          fetch-depth: 0
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # 저장·조회·수신·스키마·계약·인프라를 건드린 PR만 돈다(잡 시간 예산). develop push는 늘 돈다.
+      - name: 돌릴지 판단 (바뀐 경로)
+        id: probe
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pattern='^(services/server/|services/ingest/|schema/|journal/|spec/|deploy/compose/|tools/|\.github/workflows/ci\.yml$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle/|go\.work)'
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=통합 테스트를 건너뛴다::저장·조회·수신·스키마·인프라 경로가 바뀌지 않았다."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Java·Go 설치 (mise.toml)
+        if: steps.probe.outputs.run == 'true'
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java go
+
+      - name: JAVA_HOME 설정
+        if: steps.probe.outputs.run == 'true'
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      - name: Gradle 캐시
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ runner.os }}-
+
+      - name: Go 캐시
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      # 비밀번호는 실행마다 새로 만든다 — 저장소·로그에 남지 않는다(add-mask). 이 실행의 컨테이너에만 쓰인다.
+      - name: 인프라 띄우기 (deploy/compose)
+        if: steps.probe.outputs.run == 'true'
+        run: |
+          ch_password="$(openssl rand -hex 16)"
+          pg_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$ch_password"
+          echo "::add-mask::$pg_password"
+          {
+            echo "CLICKHOUSE_USER=clips_dev"
+            echo "CLICKHOUSE_PASSWORD=$ch_password"
+            echo "POSTGRES_USER=clips_dev"
+            echo "POSTGRES_PASSWORD=$pg_password"
+            echo "CLIPS_CH_USER=clips_dev"
+            echo "CLIPS_CH_PASSWORD=$ch_password"
+          } >> "$GITHUB_ENV"
+          CLICKHOUSE_PASSWORD="$ch_password" POSTGRES_PASSWORD="$pg_password" \
+            docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 180
+          docker compose -f deploy/compose/docker-compose.yml ps
+
+      # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9).
+      # --no-parallel: 같은 DB를 지우고 만드는 테스트끼리 겹치지 않게 — 겹치면 서로의 테이블을 지운다(H20에서 한 번 봤다).
+      - name: Java 통합 테스트
+        if: steps.probe.outputs.run == 'true'
+        run: >-
+          ./gradlew --no-parallel
+          :services:server:data-store-clickhouse:integrationTest
+          :services:server:bootstrap:integrationTest
+          :services:server:data-ingest-config:integrationTest
+          :services:server:app-visibility-ops:integrationTest
+          :services:ingest:java:integrationTest
+
+      # -p 1: clickhouse·app 패키지의 통합 테스트가 같은 clips_d 테이블을 비우고 쓴다(writer_integration_test.go).
+      # 경로 목록은 go 잡과 같다(check-tool-versions.sh 검사 5) — 새 모듈에 integration 태그 테스트가 생겨도 빠지지 않는다.
+      # 단위 테스트도 함께 돌지만 -race가 없어 짧다.
+      - name: Go 통합 테스트
+        if: steps.probe.outputs.run == 'true'
+        run: go test -tags integration -p 1 ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+      - name: 인프라 로그 (실패 때)
+        if: failure() && steps.probe.outputs.run == 'true'
+        run: docker compose -f deploy/compose/docker-compose.yml logs --tail 200
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() && steps.probe.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-test-reports
+          path: '**/build/reports/tests/integrationTest/**'
+          if-no-files-found: ignore
+          retention-days: 7
+
   workflows:
     name: 워크플로·셸 스크립트 검사
     runs-on: ubuntu-latest
