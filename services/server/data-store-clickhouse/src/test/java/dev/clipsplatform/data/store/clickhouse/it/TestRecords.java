@@ -295,6 +295,10 @@ public final class TestRecords {
                         put(fields, "ddos.rate", (long) (i % 7) * 1000L);
                     }
                 }
+                case "auth_vpn", "system" -> {
+                    // A23(#207)의 VPN·관리자 감사 표. 카테고리 칸 없이 공통·장비 칸만 — 난수를 쓰지 않아 다른 카테고리의
+                    // 난수열이 바뀌지 않는다.
+                }
                 default -> throw new IllegalStateException(module.category());
             }
             addDeviceFields(fields, module, random);

@@ -21,6 +21,13 @@ public final class ClickHouseException extends IOException {
     public static final int MEMORY_LIMIT_EXCEEDED = 241;
     /** {@code QUERY_WAS_CANCELLED}. */
     public static final int QUERY_WAS_CANCELLED = 394;
+    /** 질의 글자가 max_query_size를 넘었다(SYNTAX_ERROR와 같은 코드 — 메시지로 가른다). */
+    public static final int SYNTAX_ERROR = 62;
+    /** 질의 나무가 너무 깊다·크다. */
+    public static final int TOO_DEEP_AST = 167;
+    public static final int TOO_BIG_AST = 168;
+    /** HTTP 층(Poco) 예외. 매개변수·폼 칸이 상한을 넘을 때 등. 질의를 시작하기 전이라 query_log에 남지 않는다(H20). */
+    public static final int POCO_EXCEPTION = 1000;
 
     /** 서버 오류 본문 끝의 오류 이름. {@code ... (TOO_MANY_PARTS) (version ...)}. */
     private static final java.util.regex.Pattern ERROR_NAME = java.util.regex.Pattern.compile("\\(([A-Z][A-Z0-9_]{2,63})\\)");
