@@ -8,6 +8,7 @@
 |---|---|---|
 | [`journal/`](journal/README.md) | Journal 레코드(protobuf), 세그먼트·블록·offset 파일 형식, 스트림·소비자 | ingest, journal, realtime, forwarder, store-* |
 | [`ir/`](ir/README.md) | 필터·집계 IR(JSON Schema). 검색 DSL, 탐지 룰, 전송 필터가 공유 | server, realtime, forwarder |
+| [`dsl/`](dsl/README.md) | 검색 DSL 문법(검색창 글 → 필터 IR), 오류 위치 규칙 (S17) | server(H), web 목·검색창(J) |
 | [`content/`](content/README.md) | 보안 콘텐츠 팩 형식(위젯·화면·상수 JSON Schema, IR을 그대로 품는다), 조립·검사 규칙 (S6) | schema/content(A), server(H), web(J) |
 | [`openapi/`](openapi/README.md) | 외부·화면 API 명세 (ADR-0008), 프로세스 간 내부 API(`/internal/...`) | server, web, worker, bench, 외부 연동, store-* |
 | [`interfaces/`](interfaces/README.md) | `StoreWriter`·`QueryEngine` 시그니처와 규약 | services/server/data-query, store-clickhouse, store-lucene |
@@ -24,6 +25,7 @@
 |---|---|---|
 | `journal/` | [README.md §1](journal/README.md) (레코드·세그먼트·콘텐츠 버전을 구분한다) | segment-format.md §11 (J1~J4), streams.md §5 (S1~S4) |
 | `ir/` | [README.md §9](ir/README.md) | README.md §10 (I1~I10) |
+| `dsl/` | [README.md §10](dsl/README.md) | README.md §10 |
 | `content/` | [README.md §8](content/README.md) | README.md §9 (CT-Q1~Q2) |
 | `openapi/` | [README.md §2](openapi/README.md) | README.md §5 (O1~O9) |
 | `interfaces/` | store-writer.md §8, query-engine.md §7 | store-writer.md §9 (W1~W5), query-engine.md §8 (Q1~Q6) |
