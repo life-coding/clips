@@ -1,0 +1,34 @@
+{
+  "$comment": "S11 예제(BL2): 조치별 탐지 추이 + '탐지만(detect)' 계열에만 기준선 띠(where) + 지난주 같은 구간 흐린 선. 띠 밖 버킷은 점, 색은 delta_polarity(늘면 나쁨)로.",
+  "version": "v0",
+  "id": "ips.detect_trend_baseline",
+  "spec_ref": "BL2",
+  "title": "조치별 탐지 추이",
+  "question": "막지 못한 탐지(탐지만)가 평소 띠를 벗어났나?",
+  "group": "any",
+  "scope": { "category": "threat" },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [{ "op": "count" }],
+      "group_by": ["action"],
+      "limit": 16
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [{ "column": "count", "unit": "count" }],
+    "series": "action",
+    "delta_polarity": "up_bad",
+    "baseline": { "where": [{ "column": "action", "equals": "detect" }] }
+  },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "pass": [{ "column": "action", "to": "action" }],
+    "time": "clicked_bucket"
+  }
+}

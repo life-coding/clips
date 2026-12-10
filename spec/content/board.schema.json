@@ -213,6 +213,11 @@
           "description": "상태 숫자의 기간(예: 최근 15분 고위험 `15m`). 없으면 화면의 지금 기간.",
           "$ref": "common.schema.json#/$defs/RelativeRange"
         },
+        "when": {
+          "description": "S11: 무엇을 보일지. `nonzero`(기본) = 위젯 값이 0이 아니면 숫자. `outside_baseline` = 위젯 값이 기준선 띠(`viz.baseline`)를 **나쁜 쪽**(`delta_polarity`: `up_bad` 위, `up_good` 아래, `neutral` 양쪽)으로 벗어나면 숫자 없이 \"!\" 아이콘(짝 문서 §1.2 방화벽 \"!\"). 기준선 쌓는 중·기준선 실패면 그리지 않는다. 위젯은 `baseline`이 있는 `stat`이어야 한다(생성기 V22). README §4.22.",
+          "enum": ["nonzero", "outside_baseline"],
+          "default": "nonzero"
+        },
         "refresh_s": {
           "description": "상태 숫자의 새로고침. 없으면 30초(SC2-N5). 0은 쓰지 않는다 — 머리 숫자는 늘 살아 있어야 한다.",
           "type": "integer",

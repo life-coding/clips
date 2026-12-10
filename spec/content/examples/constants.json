@@ -1,5 +1,5 @@
 {
-  "$comment": "예제 상수. 실제 상수는 schema/content/constants.json(A13)이다. SC-D9: 고위험 = 위험도 사전 high·critical·fatal(4·5·6). 99 other는 넣지 않는다(>= 4로 쓰면 섞인다). S11-IA: 개체 사전(entities) 예 — IP 하나. 옆 패널은 entity.ip, 전체 화면은 analysis.target(README §4.19).",
+  "$comment": "예제 상수. 실제 상수는 schema/content/constants.json(A13)이다. SC-D9: 고위험 = 위험도 사전 high·critical·fatal(4·5·6). 99 other는 넣지 않는다(>= 4로 쓰면 섞인다). S11-IA: 개체 사전(entities) 예 — IP 하나. 옆 패널은 entity.ip, 전체 화면은 analysis.target(README §4.19). S11: 위험 점수 모델(scores) 예 — RK1 source_risk(README §4.23).",
   "version": "v0",
   "constants": {
     "high_severity": {
@@ -27,6 +27,21 @@
           { "type": "string", "value": "rate_limit" },
           { "type": "string", "value": "quarantine" }
         ]
+      }
+    }
+  },
+  "scores": {
+    "source_risk": {
+      "title": "출발지 위험 점수",
+      "description": "RK1 초안 가중치(security-content-v2.md §4.4). 운영하며 이 값만 고친다. '처음 봄'(+10)은 개체 상태 표(S12·F13) 뒤에 더한다.",
+      "max": 100,
+      "factors": {
+        "high_severity": { "label": "고위험 탐지", "per": 10, "max_points": 30 },
+        "not_blocked": { "label": "막지 못함(탐지만)", "tiers": [{ "gte": 0.5, "points": 15 }] },
+        "multi_device": { "label": "여러 장비", "tiers": [{ "gte": 2, "points": 15 }, { "gte": 3, "points": 25 }] },
+        "wide_probe": { "label": "넓게 두드림", "tiers": [{ "gte": 20, "points": 15 }] },
+        "allowed_after": { "label": "허용 연결 있음", "tiers": [{ "gte": 1, "points": 25 }] },
+        "ddos_party": { "label": "DDoS 관여", "tiers": [{ "gte": 1, "points": 5 }] }
       }
     }
   },

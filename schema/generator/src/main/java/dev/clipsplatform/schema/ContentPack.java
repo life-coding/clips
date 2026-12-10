@@ -56,7 +56,12 @@ public final class ContentPack {
     static final List<String> DEVICE_STATUS_COLUMNS = List.of(
             "device_id", "name", "device_type_code", "state", "eps", "last_received_at", "last_received_date");
 
-    private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area");
+    /**
+     * 시간 축 부품. S11의 히트맵·전중후 비교·겹쳐 그리기도 시계열 원천만 받는다(spec/content/README.md §4.25·§4.26).
+     * S11 칸의 뜻 검사(V21~V28)는 A 후속이다 — 여기서는 새 부품이 옛 규칙에 걸려 거절되지 않게만 한다.
+     */
+    private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area",
+            "heatmap_week", "phase_compare", "layers");
 
     /** 장비 상태 원천을 숫자 타일로 그릴 때의 칸 = 받은 행 수(spec/content/README.md §4.13, S10). */
     static final String ROW_COUNT = "row_count";
@@ -934,6 +939,15 @@ public final class ContentPack {
             if (viz.has("row_filter") && "stat".equals(kind)) {
                 throw new IllegalStateException(where + ": stat의 row_filter는 장비 상태 원천에만 쓴다(README §4.13, V10)");
             }
+            JsonNode score = viz.get("score");
+            if (score != null && !score.isNull()) {
+                // S11 위험 점수(README §4.23): 화면이 키마다 이은 칸 + 점수 + 이유 칸을 표에 더한다.
+                List<String> out = new ArrayList<>(columns);
+                score.path("columns").forEach(c -> out.add(c.path("name").asText()));
+                out.add(score.path("name").asText());
+                out.add(score.path("reasons").asText());
+                return out;
+            }
             JsonNode derive = viz.get("derive");
             if (derive == null || derive.isNull()) {
                 return columns;
@@ -1023,7 +1037,9 @@ public final class ContentPack {
             String kind = Content.requireText(viz, "kind", where);
             boolean timeSeries = "stats".equals(sourceKind)
                     && "time_series".equals(source.path("aggregation").path("kind").asText());
-            if (TIME_VIZ.contains(kind) != timeSeries && !"list".equals(kind)) {
+            // S11: 시계열 원천의 숫자 타일은 reduce로 버킷을 모은다(README §4.22).
+            boolean reducedTile = "stat".equals(kind) && viz.has("reduce");
+            if (TIME_VIZ.contains(kind) != timeSeries && !"list".equals(kind) && !(reducedTile && timeSeries)) {
                 throw new IllegalStateException(where + ": '" + kind + "'은 "
                         + (timeSeries ? "시계열 원천에 쓸 수 없다" : "time_series 원천에만 쓴다") + "(V10)");
             }
@@ -1032,7 +1048,9 @@ public final class ContentPack {
                 throw new IllegalStateException(where + ": " + sourceKind + " 원천은 list로만 그린다"
                         + ("device_status".equals(sourceKind) ? "(숫자 타일은 stat + row_count)" : "") + "(V10)");
             }
-            if ("previous_period".equals(source.path("compare").asText()) && !"stat".equals(kind)) {
+            // S11: 순위 표의 순위 변화(rank_change, README §4.26)도 비교 질의를 쓴다.
+            boolean rankChange = "top_table".equals(kind) && viz.path("rank_change").asBoolean(false);
+            if ("previous_period".equals(source.path("compare").asText()) && !"stat".equals(kind) && !rankChange) {
                 throw new IllegalStateException(where + ": compare는 stat에만 쓴다(V10)");
             }
             for (String path : List.of("value/column", "series", "row", "bar", "start", "end", "label", "x", "y",

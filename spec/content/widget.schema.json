@@ -23,6 +23,15 @@
       "description": "갈래 꼬리표(S11-IA, SC2-R10, README §4.17). 없으면 `scope.device_type`이 있을 때 `device_type`, 없을 때 `any`로 읽는다. `scope.device_type`이 있으면 `device_type`이어야 한다(생성기 V17).",
       "$ref": "common.schema.json#/$defs/WidgetGroup"
     },
+    "device_types": {
+      "title": "이 카드가 쓰는 장비 유형 (S11, J16 남은 문제 2)",
+      "description": "통합·연계 카드 머리의 장비 유형 칩(짝 문서 §1.5)에 쓸 유형 **이름**. 질의 조건이 아니다 — 질의는 바꾸지 않는다. 질의에서 유형을 알 수 없는 통합 위젯(예: 카테고리 `threat` 전체 = NGFW·IPS·DDoS 탐지)에 적는다. 없으면 server가 질의 조건·카테고리에서 끌어낸다(README §4.27). `scope.device_type`이 있으면 그 하나와 같아야 한다(생성기 V27).",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 16,
+      "uniqueItems": true,
+      "items": { "$ref": "common.schema.json#/$defs/DeviceTypeName" }
+    },
     "source": { "$ref": "#/$defs/Source" },
     "basis": {
       "title": "답하는 곳(작성자의 기대)",
@@ -85,9 +94,26 @@
           "default": false
         },
         "compare": {
-          "description": "`previous_period`면 같은 길이의 바로 앞 기간으로 한 번 더 질의해 변화량을 보인다(SC-R2). 비교 기간에 값이 없으면 \"비교 불가\"(0으로 나누지 않는다).",
+          "description": "`previous_period`면 같은 길이의 바로 앞 기간으로 한 번 더 질의해 변화량을 보인다(SC-R2). 비교 기간에 값이 없으면 \"비교 불가\"(0으로 나누지 않는다). S11: 순위 표의 `rank_change`(README §4.26)도 이 질의를 쓴다. 기준선의 `last_week`와 함께 쓰지 않는다(질의 예산, V28).",
           "enum": ["none", "previous_period"],
           "default": "none"
+        },
+        "bind": { "$ref": "#/$defs/Bind" },
+        "then": {
+          "description": "S11: 보조 질의 결과의 값으로 이 질의에 `in` 조건을 더한다(README §4.21). 예: DL1 — 공격 행의 `zone`으로 카운터 `stat_zone`을 거른다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/Then" }
+        },
+        "time": { "$ref": "#/$defs/QueryTime" },
+        "inputs": {
+          "title": "보조 질의 (S11)",
+          "description": "위젯이 원천 말고 더 보내는 질의(위험 점수의 입력, 단계 잇기의 단계, 행 추이, 겹쳐 그리기의 층, 기준 시각을 주는 행). 결과는 화면이 이름(`id`)으로 잇는다 — 엔진은 하나씩 따로 실행한다(README §4.21). 위젯 하나의 질의 수(원천 + 보조 + 비교·기준선)는 3 이하(SC2-N2, V28).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/Input" }
         }
       }
     },
@@ -118,7 +144,8 @@
           "maxItems": 32,
           "uniqueItems": true,
           "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
-        }
+        },
+        "bind": { "$ref": "#/$defs/Bind" }
       }
     },
 
@@ -148,7 +175,8 @@
       "required": ["kind"],
       "properties": {
         "kind": {
-          "enum": ["stat", "line", "stacked_bar", "mirror_area", "gantt", "top_table", "matrix", "bar", "list"]
+          "enum": ["stat", "line", "stacked_bar", "mirror_area", "gantt", "top_table", "matrix", "bar", "list",
+                   "heatmap_week", "chain", "phase_compare", "layers"]
         }
       },
       "oneOf": [
@@ -160,7 +188,11 @@
         { "$ref": "#/$defs/TopTableViz" },
         { "$ref": "#/$defs/MatrixViz" },
         { "$ref": "#/$defs/BarViz" },
-        { "$ref": "#/$defs/ListViz" }
+        { "$ref": "#/$defs/ListViz" },
+        { "$ref": "#/$defs/HeatmapWeekViz" },
+        { "$ref": "#/$defs/ChainViz" },
+        { "$ref": "#/$defs/PhaseCompareViz" },
+        { "$ref": "#/$defs/LayersViz" }
       ]
     },
 
@@ -192,7 +224,18 @@
         "row_filter": {
           "description": "장비 상태 원천(`row_count`)에만(V10). 받은 행 가운데 맞는 행만 센다(README §4.13). 뜻은 `RowFilter`와 같다.",
           "$ref": "#/$defs/RowFilter"
-        }
+        },
+        "reduce": {
+          "description": "S11: 원천이 `time_series`일 때 타일 값을 버킷에서 만드는 법(README §4.22). `sum` = 버킷 합(건수·합계는 기간 전체 값과 같다), `max` = 가장 큰 버킷, `last` = 마지막 버킷. 시계열 원천의 `stat`에는 필수, 그 밖에는 두지 않는다(V22). `distinct_count`는 버킷 합이 기간 값과 다르므로 `sum`을 쓰지 않는다(V22).",
+          "enum": ["sum", "max", "last"]
+        },
+        "spark": {
+          "description": "S11: 타일 아래 작은 추이(짝 문서 §6). 시계열 원천(`reduce`)의 버킷을 그대로 그린다 — 질의를 더하지 않는다.",
+          "type": "boolean",
+          "default": false
+        },
+        "delta_polarity": { "$ref": "common.schema.json#/$defs/DeltaPolarity" },
+        "baseline": { "$ref": "#/$defs/Baseline" }
       }
     },
 
@@ -209,7 +252,9 @@
           "$ref": "common.schema.json#/$defs/Column"
         },
         "derive": { "$ref": "#/$defs/Derive" },
-        "ref_lines": { "$ref": "#/$defs/RefLines" }
+        "ref_lines": { "$ref": "#/$defs/RefLines" },
+        "delta_polarity": { "$ref": "common.schema.json#/$defs/DeltaPolarity" },
+        "baseline": { "$ref": "#/$defs/Baseline" }
       }
     },
 
@@ -245,7 +290,9 @@
             "down": { "type": "string", "minLength": 1, "maxLength": 64 }
           }
         },
-        "ref_lines": { "$ref": "#/$defs/RefLines" }
+        "ref_lines": { "$ref": "#/$defs/RefLines" },
+        "delta_polarity": { "$ref": "common.schema.json#/$defs/DeltaPolarity" },
+        "baseline": { "$ref": "#/$defs/Baseline" }
       }
     },
 
@@ -289,7 +336,14 @@
           "maxItems": 8,
           "items": { "$ref": "common.schema.json#/$defs/TableColumn" }
         },
-        "row_filter": { "$ref": "#/$defs/RowFilter" }
+        "row_filter": { "$ref": "#/$defs/RowFilter" },
+        "score": { "$ref": "#/$defs/Score" },
+        "row_trend": { "$ref": "#/$defs/RowTrend" },
+        "rank_change": {
+          "description": "S11(VA4): 행마다 지난 기간 대비 순위 변화(↑3 · ↓2 · 신규 · =)를 \"변화\" 칸으로 그린다. 원천의 `compare: previous_period` 질의를 쓴다 — 원천에 그것이 있어야 한다(V26). README §4.26.",
+          "type": "boolean",
+          "default": false
+        }
       }
     },
 
@@ -370,11 +424,19 @@
           "maxItems": 32,
           "uniqueItems": true,
           "items": { "type": ["string", "number"] }
-        }
+        },
+        "gt": { "description": "S11: 수 비교(칸 값 > 이 값). 칸 값이 수가 아니거나 `null`이면 거짓.", "type": "number" },
+        "gte": { "description": "S11: 칸 값 ≥ 이 값.", "type": "number" },
+        "lt": { "description": "S11: 칸 값 < 이 값.", "type": "number" },
+        "lte": { "description": "S11: 칸 값 ≤ 이 값.", "type": "number" }
       },
       "oneOf": [
         { "required": ["equals"] },
-        { "required": ["in"] }
+        { "required": ["in"] },
+        { "required": ["gt"] },
+        { "required": ["gte"] },
+        { "required": ["lt"] },
+        { "required": ["lte"] }
       ]
     },
 
@@ -569,6 +631,443 @@
         { "required": ["value"] },
         { "required": ["column"] }
       ]
+    },
+
+    "RowConditions": {
+      "title": "행 조건 목록 (S11)",
+      "description": "모두 참(and)인 `RowFilter` 목록. 받은 행 가운데 고를 행을 정한다(기준선 `where`, 점수 칸 `where`, 단계 `where`, 전중후 줄 `where`). 비교 규칙은 README §4.9.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 4,
+      "items": { "$ref": "#/$defs/RowFilter" }
+    },
+
+    "Bind": {
+      "title": "화면 인자를 정한 필드에 묶기 (S11)",
+      "description": "화면 인자(`params[].name`) 값을 **이 질의의 이 필드**에 `eq`로 붙인다(README §4.21). 인자의 `fields` 전체에 `or`로 붙는 일반 규칙(§4.10)과 달리 방향이 있는 질의(단계 잇기의 \"이 IP가 **출발지**인 로그\")에 쓴다. 자리에 그 인자가 일반 규칙으로도 붙으면 뜻이 겹치므로 자리의 `ignore_params`에 그 인자를 적는다(생성기 V21). 인자 값이 없으면 이 질의를 보내지 않는다.",
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 2,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["param", "field"],
+        "properties": {
+          "param": { "$ref": "common.schema.json#/$defs/ParamName" },
+          "field": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+        }
+      }
+    },
+
+    "QueryTime": {
+      "title": "질의 기간 (S11)",
+      "description": "생략하면 화면 기간. `anchor`면 다른 질의(보조 질의)가 돌려준 **행 하나의 시각 칸**으로 기간을 정한다 — DDoS 공격 전·중·후(DL1·DH1, README §4.25).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["anchor"],
+      "properties": {
+        "anchor": { "$ref": "#/$defs/Anchor" }
+      }
+    },
+
+    "Anchor": {
+      "title": "기준 시각 행",
+      "description": "`input`(검색 원천 보조 질의)의 **첫 행**에서 `start`·`end` 칸을 읽는다. `open_when`이 맞거나 `end`가 `null`이면 끝 = 지금(진행 중). `part`로 질의 기간을 고른다: `span` = [시작 − `pad`, 끝 + `pad`), `pre` = [시작 − `pad`, 시작), `during` = [시작, 끝), `post` = [끝, 끝 + `pad`) — 지금보다 뒤는 지금에서 자른다. 행이 없으면 이 질의를 보내지 않고 카드는 \"기준 행을 찾지 못함\"(README §4.25).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "start", "end"],
+      "properties": {
+        "input": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "start": { "$ref": "common.schema.json#/$defs/Column" },
+        "end": { "$ref": "common.schema.json#/$defs/Column" },
+        "open_when": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["column", "equals"],
+          "properties": {
+            "column": { "$ref": "common.schema.json#/$defs/Column" },
+            "equals": { "type": ["string", "number"] }
+          }
+        },
+        "part": { "enum": ["span", "pre", "during", "post"], "default": "span" },
+        "pad": {
+          "description": "앞뒤 여유. 기본 30분(DL1). 1m~24h.",
+          "$ref": "common.schema.json#/$defs/RelativeRange",
+          "default": "30m"
+        }
+      }
+    },
+
+    "Then": {
+      "title": "앞 결과의 값으로 조건 만들기 (S11 `then`)",
+      "description": "`input` 질의 결과의 `column` 값(중복 없이, 결과 순서대로, 앞에서 `limit`개)으로 이 질의에 `{\"op\":\"in\",\"field\":<field>,\"values\":[{type, value}…]}`를 더한다(README §4.21). 값은 **앞 결과에서 온 것만** IR 리터럴로 쓴다(SC2-N4). 값이 하나도 없으면 이 질의를 보내지 않고 결과를 빈 표로 본다. 값이 `limit`보다 많거나 앞 결과가 잘렸으면 카드 발에 \"상위 N개만\"(SC2-R9).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "column", "field", "type"],
+      "properties": {
+        "input": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "field": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" },
+        "type": {
+          "description": "값의 IR 리터럴 타입. `field`의 타입과 맞아야 한다(생성기 V21). 화면은 필드 타입을 모르므로 적는다.",
+          "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/LiteralType"
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 1000 }
+      }
+    },
+
+    "Input": {
+      "title": "보조 질의 하나 (S11)",
+      "description": "원천 하나(`stats` 또는 `search`)와 같은 모양 + 이름(`id`) + 앞 결과 잇기(`then`) + 기간(`time`). `scope`가 없으면 위젯의 `scope`를 쓴다 — 원천과 다른 카테고리(예: 위험 점수의 `traffic` 허용 연결)를 읽으면 적는다. 화면 조건(§4.2 5·7번 — 장비 고르개·보기 유형)은 모든 질의에 붙고, 6·8번(인자·알약)은 server가 이 질의마다 계산한 `LayoutItem.input_fields`로 붙는다(README §4.21).",
+      "type": "object",
+      "required": ["id", "kind"],
+      "properties": { "kind": { "enum": ["stats", "search"] } },
+      "oneOf": [
+        { "$ref": "#/$defs/StatsInput" },
+        { "$ref": "#/$defs/SearchInput" }
+      ]
+    },
+
+    "StatsInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "aggregation"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "kind": { "const": "stats" },
+        "scope": { "$ref": "common.schema.json#/$defs/Scope" },
+        "from": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/Source" },
+        "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
+        "aggregation": { "$ref": "https://clipsplatform.dev/spec/ir/v0/aggregation.schema.json#/$defs/Aggregation" },
+        "auto_interval": {
+          "description": "`time_series`에만. 위젯 안 시계열 질의는 모두 **같은 간격**을 쓴다(겹쳐 그리기, README §4.25). 행 추이(`row_trend`)는 버킷 48개 이하 사다리(README §4.26).",
+          "type": "boolean",
+          "default": false
+        },
+        "bind": { "$ref": "#/$defs/Bind" },
+        "then": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/Then" }
+        },
+        "time": { "$ref": "#/$defs/QueryTime" }
+      }
+    },
+
+    "SearchInput": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "limit"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "kind": { "const": "search" },
+        "scope": { "$ref": "common.schema.json#/$defs/Scope" },
+        "from": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/Source" },
+        "filter": { "$ref": "common.schema.json#/$defs/ContentFilter" },
+        "sort": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/query.schema.json#/$defs/SortKey" }
+        },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": { "$ref": "https://clipsplatform.dev/spec/ir/v0/common.schema.json#/$defs/FieldName" }
+        },
+        "bind": { "$ref": "#/$defs/Bind" },
+        "then": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 2,
+          "items": { "$ref": "#/$defs/Then" }
+        },
+        "time": { "$ref": "#/$defs/QueryTime" }
+      }
+    },
+
+    "Baseline": {
+      "title": "기준선 띠 (S11, BL1·BL2, SC2-D2)",
+      "description": "\"같은 요일·같은 시각의 평소\"를 띠로 그린다. 화면이 원천 요청을 **1시간 간격 시계열**로 바꿔 지난 `weeks`주를 한 번 읽고, 버킷(또는 타일 기간)마다 지난 주들의 같은 시각 값의 가운데값 ± `k` × (MAD × 1.4826)를 계산한다(README §4.22). `last_week`면 7일 앞의 같은 구간을 한 번 더 읽어 흐린 선(시계열) 또는 변화 배지의 비교 값(타일)으로 쓴다. 쌓인 데이터가 1주 미만이면 띠를 그리지 않고 \"기준선 쌓는 중(N일)\".",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "weeks": { "description": "지난 몇 주(기본 4, SC2-D2).", "type": "integer", "minimum": 1, "maximum": 8, "default": 4 },
+        "k": { "description": "띠 반폭 = k × MAD × 1.4826(기본 3).", "type": "number", "minimum": 1, "maximum": 6, "default": 3 },
+        "min_width": {
+          "description": "반폭의 아래 한계 = max(`abs`, 가운데값 × `rel`). 늘 0인 칸에서 1건만 와도 벗어남으로 뜨는 잡음을 막는다(기본 1건·10%).",
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "abs": { "type": "number", "minimum": 0, "maximum": 1000000000, "default": 1 },
+            "rel": { "type": "number", "minimum": 0, "maximum": 1, "default": 0.1 }
+          }
+        },
+        "last_week": { "description": "지난주 같은 구간(7일 앞) 질의를 하나 더 보낸다(기본 참). 원천 `compare: previous_period`와 함께 쓰지 않는다(V28).", "type": "boolean", "default": true },
+        "measure": {
+          "description": "띠를 그릴 값(`measures[].column` 또는 타일 `value.column`). 생략하면 첫 값. 다른 값을 고르면 띠를 숨긴다.",
+          "$ref": "common.schema.json#/$defs/Column"
+        },
+        "where": {
+          "description": "계열이 여럿인 시계열에서 띠를 그릴 행(예: `action = deny`). 맞는 행의 값을 버킷마다 더해 **한 줄**의 띠를 만든다. 생략하면 모든 행의 합. `mirror_area`는 위·아래(`split`)마다 띠 하나씩.",
+          "$ref": "#/$defs/RowConditions"
+        }
+      }
+    },
+
+    "Score": {
+      "title": "위험 점수 (S11, RK1·RK2, SC2-D3·R5)",
+      "description": "원천(후보)과 보조 질의의 행을 `key`로 이어 키마다 점수 0~100과 **항목별 기여(이유 칩)**를 계산해 `name`·`reasons` 칸을 표에 더한다(README §4.23). 가중치는 `constants.json` `scores.<model>`에 있고 server가 펼칠 때 항목마다 풀어 준다 — 화면은 상수 파일을 모른다. 기계 학습이 아니다.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["model", "key", "columns", "factors", "name", "reasons"],
+      "properties": {
+        "model": { "description": "`constants.json` `scores`의 이름.", "$ref": "common.schema.json#/$defs/ConstantName" },
+        "key": { "description": "개체 칸(예: `src_ip`). 원천 결과 칸이고, `columns[].input`의 결과에도 같은 이름으로 있다. 키 = 원천 행의 값(후보). 보조 질의에만 있는 키는 버린다.", "$ref": "common.schema.json#/$defs/Column" },
+        "columns": {
+          "description": "키마다 이은 칸. `input`(기본 `main`)의 행 중 키가 같고 `where`에 맞는 행의 `column`을 `agg`(기본 `sum`)로 모은다. 맞는 행이 없으면 0(`sum`) 또는 `null`(`max`).",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 12,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "column"],
+            "properties": {
+              "name": { "$ref": "common.schema.json#/$defs/Column" },
+              "input": { "$ref": "common.schema.json#/$defs/QueryId", "default": "main" },
+              "column": { "$ref": "common.schema.json#/$defs/Column" },
+              "where": { "$ref": "#/$defs/RowConditions" },
+              "agg": { "enum": ["sum", "max"], "default": "sum" }
+            }
+          }
+        },
+        "factors": {
+          "description": "점수 항목. 값 = 이은 칸 하나(`column`), 여럿 중 큰 것(`max`), 두 칸의 비(`ratio` — 분모 0·`null`이면 항목 0점). 점수 규칙(구간·단위 점수)은 모델 상수에 있다.",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/ScoreFactor" }
+        },
+        "name": { "description": "점수 칸 이름(정수 0~100).", "$ref": "common.schema.json#/$defs/Column" },
+        "reasons": { "description": "이유 칸 이름. 값 = 0점보다 큰 항목 목록(라벨·값·점수, 점수 큰 순). 화면은 칩으로 그린다.", "$ref": "common.schema.json#/$defs/Column" },
+        "top": { "description": "그릴 행 수(점수 큰 순, 같으면 원천 순서). 기본 10.", "type": "integer", "minimum": 1, "maximum": 100, "default": 10 },
+        "min_score": { "description": "이 점수보다 작은 키는 그리지 않는다(기본 1 — 0점은 \"먼저 볼 것\"이 아니다).", "type": "integer", "minimum": 0, "maximum": 100, "default": 1 }
+      }
+    },
+
+    "ScoreFactor": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["factor"],
+      "properties": {
+        "factor": { "description": "모델 상수의 항목 이름.", "$ref": "common.schema.json#/$defs/ConstantName" },
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "max": {
+          "type": "array", "minItems": 2, "maxItems": 4, "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/Column" }
+        },
+        "ratio": {
+          "description": "[분자 칸, 분모 칸].",
+          "type": "array", "minItems": 2, "maxItems": 2,
+          "items": { "$ref": "common.schema.json#/$defs/Column" }
+        },
+        "device_types": {
+          "description": "이 항목이 뜻을 갖는 장비 유형 이름. 테넌트에 이 유형의 등록 장비가 하나도 없으면 server가 항목을 뺀다(§4.13 \"DDoS 장비가 없으면 DDoS 관여는 빠진다\").",
+          "type": "array", "minItems": 1, "maxItems": 16, "uniqueItems": true,
+          "items": { "$ref": "common.schema.json#/$defs/DeviceTypeName" }
+        }
+      },
+      "oneOf": [
+        { "required": ["column"] },
+        { "required": ["max"] },
+        { "required": ["ratio"] }
+      ]
+    },
+
+    "RowTrend": {
+      "title": "행 추이 스파크라인 (S11, VA4)",
+      "description": "순위 표의 행마다 작은 추이를 \"추이\" 칸(폭 96px)에 그린다. `input` = `time_series` 보조 질의(`group_by`에 `key`, `then`으로 원천의 `key` 값만). 행의 키와 같은 계열의 `column`을 버킷마다 그린다. 빈 버킷은 0. README §4.26.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "key", "column"],
+      "properties": {
+        "input": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "key": { "$ref": "common.schema.json#/$defs/Column" },
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" }
+      }
+    },
+
+    "HeatmapWeekViz": {
+      "title": "요일 × 시간 히트맵 (S11, VA1)",
+      "description": "7행(요일) × 24열(시). 원천은 `time_series` 간격 `1h`(`auto_interval` 거짓). 버킷 시작을 **보는 사람 브라우저 시간대**(SC2-D10)의 요일·시로 접고, 기간 안에 그 칸이 나온 횟수로 나눈다(`fold: avg`, 기본) 또는 더한다(`sum`). 빈 버킷은 0, 기간 밖 칸(7일 미만)은 \"없음\" 무늬. 색 = 계열 1 한 색 5단계(짝 문서 §7.2). README §4.26.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "value"],
+      "properties": {
+        "kind": { "const": "heatmap_week" },
+        "value": { "$ref": "common.schema.json#/$defs/Measure" },
+        "where": { "description": "계열이 여럿이면 더할 행. 생략하면 모든 행의 합.", "$ref": "#/$defs/RowConditions" },
+        "fold": { "enum": ["avg", "sum"], "default": "avg" },
+        "week_start": { "enum": ["mon", "sun"], "default": "mon" }
+      }
+    },
+
+    "ChainViz": {
+      "title": "단계 잇기 (S11, CO1·CO2, SC2-R6)",
+      "description": "단계(2~4)마다 질의 결과의 행을 고르고(`where`), 키(`key`)마다 단계의 처음·마지막 시각과 건수를 모은 뒤 **순서대로 이어지는지**를 화면이 본다(README §4.24). `tolerance_s` = 장비 사이 시각 어긋남 허용(기본 ±60초). 키가 하나면 단계 칸 셋(짝 문서 §11), 여럿이면 키마다 한 줄(`rows`개).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "stages"],
+      "properties": {
+        "kind": { "const": "chain" },
+        "key": { "description": "단계를 잇는 개체 칸(예: 표적 `dst_ip`, 여러 출발지면 `src_ip`). 생략하면 모든 행이 한 키(화면 인자로 이미 개체 하나를 골랐을 때).", "$ref": "common.schema.json#/$defs/Column" },
+        "stages": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 4,
+          "items": { "$ref": "#/$defs/ChainStage" }
+        },
+        "tolerance_s": { "type": "integer", "minimum": 0, "maximum": 3600, "default": 60 },
+        "window": { "description": "첫 단계에서 마지막 단계까지 허용하는 길이. 생략하면 화면 기간. 7일 이하.", "$ref": "common.schema.json#/$defs/RelativeRange" },
+        "rows": { "description": "키가 여럿일 때 그릴 줄 수(이은 단계 수 큰 순, 같으면 첫 시각 이른 순).", "type": "integer", "minimum": 1, "maximum": 100, "default": 10 }
+      }
+    },
+
+    "ChainStage": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "label", "first", "last", "count"],
+      "properties": {
+        "id": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "input": { "$ref": "common.schema.json#/$defs/QueryId", "default": "main" },
+        "where": { "$ref": "#/$defs/RowConditions" },
+        "per_key": { "description": "거짓이면 키와 무관한 공통 단계(행에 `key` 칸이 없다 — 예: 출발지 하나의 정찰은 표적마다 나뉘지 않는다). 기본 참.", "type": "boolean", "default": true },
+        "first": { "description": "처음 시각 칸(`min(event_time)`).", "$ref": "common.schema.json#/$defs/Column" },
+        "last": { "description": "마지막 시각 칸(`max(event_time)`).", "$ref": "common.schema.json#/$defs/Column" },
+        "count": { "description": "건수 칸. 고른 행의 합이 1 이상이면 그 단계가 있다.", "$ref": "common.schema.json#/$defs/Column" }
+      }
+    },
+
+    "PhaseCompareViz": {
+      "title": "공격 전·중·후 비교 (S11, DL1·DL4, SC2-R7)",
+      "description": "원천 = `time_series` + `time.anchor`(`part: span`). 버킷을 시작 시각(`bucket_start`)으로 전(< 시작)·중(시작 ≤ · < 끝)·후(≥ 끝) 세 구간에 나눠 줄마다 모은다(README §4.25). 진행 중이면 후 구간은 \"진행 중\". 구간 경계는 버킷 단위라 간격만큼 어긋날 수 있다(카드 발에 적는다).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "rows"],
+      "properties": {
+        "kind": { "const": "phase_compare" },
+        "rows": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 8,
+          "items": { "$ref": "#/$defs/PhaseRow" }
+        },
+        "ratios": {
+          "description": "구간마다 계산하는 비율 줄(차단 비율). 뜻은 `derive` `ratio`와 같다(분모 0이면 \"–\").",
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["label", "numerator", "denominator"],
+            "properties": {
+              "label": { "$ref": "common.schema.json#/$defs/Title" },
+              "numerator": { "$ref": "#/$defs/DeriveTerm" },
+              "denominator": { "$ref": "#/$defs/DeriveTerm" },
+              "scale": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "default": 100 },
+              "unit": { "$ref": "common.schema.json#/$defs/Unit", "default": "percent" },
+              "delta_polarity": { "$ref": "common.schema.json#/$defs/DeltaPolarity" }
+            }
+          }
+        }
+      }
+    },
+
+    "PhaseRow": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "column", "reduce"],
+      "properties": {
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "column": { "$ref": "common.schema.json#/$defs/Column" },
+        "where": { "$ref": "#/$defs/RowConditions" },
+        "reduce": {
+          "description": "`sum` = 구간 합, `avg_rate` = 구간 합 ÷ 구간 초 × `multiplier`(평균 bps), `max_rate` = 가장 큰 버킷의 초당 값(최고 bps), `max` = 가장 큰 버킷 값.",
+          "enum": ["sum", "avg_rate", "max_rate", "max"]
+        },
+        "multiplier": { "type": "number", "exclusiveMinimum": 0, "maximum": 1000000, "default": 1 },
+        "unit": { "$ref": "common.schema.json#/$defs/Unit" },
+        "vs_pre": { "description": "참이면 \"공격 전 대비\" 칸 = 중 ÷ 전 × 100(DL4 정상 유지율 — 통과 트래픽이면 100%에 가까울수록 좋다). 전이 0이면 \"–\".", "type": "boolean", "default": false },
+        "delta_polarity": { "$ref": "common.schema.json#/$defs/DeltaPolarity" }
+      }
+    },
+
+    "LayersViz": {
+      "title": "위아래로 쌓은 그림 — 보조축 없음 (S11, DH1·DL1)",
+      "description": "층(2~3)마다 작은 시계열 그림 하나를 위아래로 쌓고 x축(시간)·십자선을 함께 쓴다. **축은 층마다 하나** — 한 그림에 단위가 다른 두 축을 두지 않는다(짝 문서 §11). 층의 원천은 `time_series` 질의(원천 또는 보조)이고 위젯 안에서 같은 간격이다. `shade` = 기간 음영(공격 구간). README §4.25.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "layers"],
+      "properties": {
+        "kind": { "const": "layers" },
+        "layers": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 3,
+          "items": { "$ref": "#/$defs/Layer" }
+        },
+        "shade": { "$ref": "#/$defs/Shade" }
+      }
+    },
+
+    "Layer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["chart"],
+      "properties": {
+        "input": { "$ref": "common.schema.json#/$defs/QueryId", "default": "main" },
+        "label": { "$ref": "common.schema.json#/$defs/Title" },
+        "weight": { "description": "높이 비율(1~3, 기본 1).", "type": "integer", "minimum": 1, "maximum": 3, "default": 1 },
+        "chart": {
+          "description": "그 층의 그림. `line`·`stacked_bar`·`mirror_area` 모양 그대로(`baseline`은 두지 않는다 — 질의 예산, V25).",
+          "oneOf": [
+            { "$ref": "#/$defs/LineViz" },
+            { "$ref": "#/$defs/StackedBarViz" },
+            { "$ref": "#/$defs/MirrorAreaViz" }
+          ]
+        }
+      }
+    },
+
+    "Shade": {
+      "title": "기간 음영",
+      "description": "`input`(검색 원천 질의, 보통 `from: attacks`)의 행마다 [`start`, `end`)를 모든 층 뒤에 상태 \"위험\" 색 6~8%로 칠한다(짝 문서 §7.2). `end`가 `null`이거나 `open_when`이 맞으면 지금까지. 화면 기간 밖은 자른다. 행은 앞에서 50개까지.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input", "start", "end"],
+      "properties": {
+        "input": { "$ref": "common.schema.json#/$defs/QueryId" },
+        "start": { "$ref": "common.schema.json#/$defs/Column" },
+        "end": { "$ref": "common.schema.json#/$defs/Column" },
+        "open_when": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["column", "equals"],
+          "properties": {
+            "column": { "$ref": "common.schema.json#/$defs/Column" },
+            "equals": { "type": ["string", "number"] }
+          }
+        },
+        "label": { "$ref": "common.schema.json#/$defs/Column" }
+      }
     },
 
     "ActionKind": {
