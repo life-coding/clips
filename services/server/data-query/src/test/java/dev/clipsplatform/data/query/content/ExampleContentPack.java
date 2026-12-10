@@ -1,7 +1,7 @@
 package dev.clipsplatform.data.query.content;
 
 // spec/content/examples(새 모양 — monitor.security tabs, dashboard.overview selector, entity.ip drawer, 개체 사전)를
-// 콘텐츠 팩 묶음(README §7 + H16 entities 멤버) 모양으로 모은다. 생성기(A18)가 새 칸을 묶기 전에 server가 새 모양을
+// 콘텐츠 팩 묶음(README §7 + H16 entities·H17 scores 멤버) 모양으로 모은다. 생성기(A18)가 새 칸을 묶기 전에 server가 새 모양을
 // 펼칠 수 있는지 보는 테스트 자료다.
 
 import dev.clipsplatform.data.query.SpecFiles;
@@ -26,6 +26,7 @@ final class ExampleContentPack {
         JsonObject root = JsonObject.builder().put("schema_version", 1).put("pack_version", "sha256:examples")
                 .put("constants", constants.find("constants").orElseThrow())
                 .put("entities", constants.find("entities").orElseThrow())
+                .put("scores", constants.find("scores").orElseThrow())
                 .put("widgets", byId("widgets")).put("boards", byId("boards")).build();
         StringBuilder out = new StringBuilder();
         root.writeTo(new JsonWriter(out));

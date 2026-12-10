@@ -1,6 +1,6 @@
 package dev.clipsplatform.app.visibility.search;
 
-// GET /api/v1/content/boards{,/{boardId}}·/entities가 spec/openapi/content.yaml대로 동작하는지 본다 (H14, H16).
+// GET /api/v1/content/boards{,/{boardId}}·/entities가 spec/openapi/content.yaml대로 동작하는지 본다 (H14, H16, H17).
 // 옛 모양 = 실제 콘텐츠 팩, 새 모양(S11-IA 보기·누르기·개체 사전) = spec/content/examples를 묶은 팩.
 // 펼치기 규칙의 경우별 검증은 data-query의 ContentBoardsTest가 한다. 여기서는 HTTP 모양과 응답 스키마를 본다.
 // 화면·장비 이름을 테스트에 적지 않고 콘텐츠 팩에서 고른다.
@@ -148,7 +148,7 @@ class ContentApiTest {
     }
 
     @Test
-    @DisplayName("S11-IA 새 모양(예제 팩): 모든 화면이 Board 모양(views·filter_fields·interaction 포함)이고 tabs·selector·drawer가 있다")
+    @DisplayName("S11-IA·S11 새 모양(예제 팩): 모든 화면이 Board 모양(views·filter_fields·interaction·inputs·input_fields·device_types 포함)이고 tabs·selector·drawer가 있다")
     void newShapeBoardsMatchSchema() {
         ContentPack examples = examplePack();
         QueryApi api = apiWith(examples, RegisteredDeviceTypes.UNKNOWN);
@@ -162,6 +162,13 @@ class ContentApiTest {
             assertTrue(body.has("filter_fields"), id);
         }
         assertEquals(Set.of("page", "tabs", "selector", "drawer"), presentations);
+        // S11: 보조 질의(WidgetInput)·자리 input_fields·Widget.device_types·badge when이 응답에 있다(위 Board 모양 검사가 본다).
+        String s11 = get(api, BOARDS + "/test.s11", Map.of(), Optional.empty()).body();
+        for (String member : List.of("\"inputs\"", "\"input_fields\"", "\"device_types\"", "\"registered\"")) {
+            assertTrue(s11.contains(member), member);
+        }
+        assertTrue(get(api, BOARDS + "/monitor.security", Map.of(), Optional.empty()).body()
+                .contains("\"when\":\"outside_baseline\""));
         JsonObject list = ApiFixture.parse(get(api, BOARDS, Map.of(), Optional.empty()).body());
         assertEquals(List.of(), schema.violationsInContent("BoardListResponse", list));
     }
@@ -182,14 +189,39 @@ class ContentApiTest {
         assertEquals(pack.packVersion(), JsonAt.text(legacy, "/pack_version"));
     }
 
+    /**
+     * S11 예제 위젯(BL1·BL2·RK1·CO1·DL1·DH1·VA1·VA4)을 모은 테스트 화면(data-query ContentComputeTest와 같은 화면). 예제 화면에는
+     * 이 위젯들이 다 놓여 있지 않아, 보조 질의·input_fields·device_types 응답 모양을 보려고 더한다.
+     */
+    private static final String S11_TEST_BOARD = """
+            {"version":"v0","id":"test.s11","title":"S11 예제 위젯","time":{"default_range":"24h","max_range":"30d"},
+             "params":[{"name":"ip","type":"ip","fields":["src_ip","dst_ip"]},
+                       {"name":"attack","type":"string","fields":["attack_id"]}],
+             "layout":{"columns":12,"items":[
+               {"widget":"fw.deny_count_baseline","x":0,"y":0,"w":3,"h":2},
+               {"widget":"ips.detect_trend_baseline","x":3,"y":0,"w":9,"h":3},
+               {"widget":"analysis.source_risk","x":0,"y":3,"w":12,"h":4},
+               {"widget":"entity.ip_chain","x":0,"y":7,"w":12,"h":3,"ignore_params":["ip"]},
+               {"widget":"ddos.attack_phase_compare","x":0,"y":10,"w":12,"h":3,"ignore_params":["attack"]},
+               {"widget":"ddos.health_layers","x":0,"y":13,"w":12,"h":4},
+               {"widget":"dashboard.week_heatmap","x":0,"y":17,"w":6,"h":3},
+               {"widget":"ips.top_signatures_trend","x":6,"y":17,"w":6,"h":3}
+             ]}}
+            """;
+
     /** spec/content/examples를 묶음 모양으로(data-query ExampleContentPack과 같은 일 — 테스트 소스셋이 달라 둘이다). */
     private static ContentPack examplePack() {
         java.nio.file.Path root = java.nio.file.Path.of(System.getProperty("spec.dir")).resolve("content/examples");
         JsonObject constants = readJson(root.resolve("constants.json"));
+        JsonObject boards = byId(root.resolve("boards"));
+        JsonObject.Builder withTestBoard = JsonObject.builder();
+        boards.members().forEach(withTestBoard::put);
+        withTestBoard.put("test.s11", ApiFixture.parse(S11_TEST_BOARD));
         JsonObject pack = JsonObject.builder().put("schema_version", 1).put("pack_version", "sha256:examples")
                 .put("constants", constants.find("constants").orElseThrow())
                 .put("entities", constants.find("entities").orElseThrow())
-                .put("widgets", byId(root.resolve("widgets"))).put("boards", byId(root.resolve("boards"))).build();
+                .put("scores", constants.find("scores").orElseThrow())
+                .put("widgets", byId(root.resolve("widgets"))).put("boards", withTestBoard.build()).build();
         StringBuilder out = new StringBuilder();
         pack.writeTo(new JsonWriter(out));
         return ContentPack.of(out.toString());

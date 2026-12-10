@@ -4,6 +4,8 @@ package dev.clipsplatform.data.query.content;
 // 모양: spec/content/README.md §7 — schema_version, pack_version, constants, widgets, boards(키 = id, 원천 그대로).
 // S11-IA(H16): 선택 멤버 entities(constants.json의 entities 그대로, 키 = 개체 종류). README §7은 아직 이 칸을 적지 않았다 —
 // 생성기(A18)가 개체 사전을 묶음에 넣을 자리로 server가 먼저 받는다(없으면 빈 사전).
+// S11(H17): 선택 멤버 scores(constants.json의 scores 그대로, 키 = 점수 모델 이름, README §4.23). 없으면 빈 모델 목록 —
+// 그때 viz.score를 쓰는 위젯이 있으면 ContentBoards가 기동을 막는다. 생성기가 아직 이 멤버를 내지 않는다(A17b).
 //
 // 생성물은 생성기가 spec/content 스키마와 뜻 규칙(V0~V11)으로 이미 검사했다. 여기서는 이 코드가 기대는 모양만 다시 보고,
 // 다르면 기동 때 실패한다 — 콘텐츠가 빠진 채로 server가 뜨면 화면이 조용히 비기 때문이다(catalog.ContentReader와 같은 방침).
@@ -44,19 +46,22 @@ public final class ContentPack {
     static final int MAX_BOARDS = 64;
 
     private static final Set<String> MEMBERS =
-            Set.of("$comment", "schema_version", "pack_version", "constants", "entities", "widgets", "boards");
+            Set.of("$comment", "schema_version", "pack_version", "constants", "entities", "scores", "widgets",
+                    "boards");
 
     private final String packVersion;
     private final Map<String, JsonObject> constants;
     private final Map<String, JsonObject> widgets;
     private final Map<String, JsonObject> boards;
     private final Map<String, JsonObject> entities;
+    private final Map<String, JsonObject> scores;
 
     private ContentPack(String packVersion, Map<String, JsonObject> constants, Map<String, JsonObject> entities,
-            Map<String, JsonObject> widgets, Map<String, JsonObject> boards) {
+            Map<String, JsonObject> scores, Map<String, JsonObject> widgets, Map<String, JsonObject> boards) {
         this.packVersion = packVersion;
         this.constants = Collections.unmodifiableMap(constants);
         this.entities = Collections.unmodifiableMap(entities);
+        this.scores = Collections.unmodifiableMap(scores);
         this.widgets = Collections.unmodifiableMap(widgets);
         this.boards = Collections.unmodifiableMap(boards);
     }
@@ -100,12 +105,13 @@ public final class ContentPack {
         }
         Map<String, JsonObject> constants = members(root, "constants", false);
         Map<String, JsonObject> entities = root.has("entities") ? members(root, "entities", false) : new TreeMap<>();
+        Map<String, JsonObject> scores = root.has("scores") ? members(root, "scores", false) : new TreeMap<>();
         Map<String, JsonObject> widgets = members(root, "widgets", true);
         Map<String, JsonObject> boards = members(root, "boards", true);
         if (boards.size() > MAX_BOARDS) {
             throw new IllegalStateException("화면이 " + MAX_BOARDS + "개를 넘는다: " + boards.size());
         }
-        return new ContentPack(version, constants, entities, widgets, boards);
+        return new ContentPack(version, constants, entities, scores, widgets, boards);
     }
 
     /** 콘텐츠 팩 버전(불투명 값). content.yaml {@code pack_version}. */
@@ -121,6 +127,11 @@ public final class ContentPack {
     /** 개체 종류 → 원천 객체(README §4.19). 종류 순. 묶음에 {@code entities}가 없으면 비었다. */
     public Map<String, JsonObject> entities() {
         return entities;
+    }
+
+    /** 점수 모델 이름 → 원천 객체(README §4.23 — {@code title}, {@code max}, {@code factors}). 이름 순. 없으면 비었다. */
+    public Map<String, JsonObject> scores() {
+        return scores;
     }
 
     /** 위젯 ID → 원천 객체. ID 순. */
