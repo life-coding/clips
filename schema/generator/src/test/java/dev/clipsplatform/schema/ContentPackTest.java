@@ -87,7 +87,7 @@ class ContentPackTest {
     @DisplayName("spec/content/examples가 뜻 검사를 통과한다")
     void examplesAreValid() {
         ContentPack pack = assertDoesNotThrow(() -> ContentPack.load(examples(), TestSchema.registry(), index()));
-        assertEquals(14, pack.widgetCount());
+        assertEquals(22, pack.widgetCount()); // S11: 기준선·점수·잇기·전중후·겹치기·히트맵·행 추이 예제 8개
         assertEquals(6, pack.boardCount()); // S11-IA: monitor.security(tabs)·entity.ip(drawer) 예제
     }
 

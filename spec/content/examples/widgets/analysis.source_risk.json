@@ -1,0 +1,97 @@
+{
+  "$comment": "S11 예제(RK1): 위험 점수 상위 출발지. 후보 = 원천(탐지 출발지 상위 1,000), 보조 질의 둘(고위험 조치별, 허용 연결)을 src_ip로 이어 화면이 점수·이유 칩을 계산한다. 가중치는 constants.json scores.source_risk. 허용 연결 항목은 '그 출발지의 허용 연결이 있다'(목적지 무관) — 같은 표적인지는 단계 잇기(CO1)가 본다. 원본을 훑으므로 Analysis·옆 패널에 둔다(SC2-N3).",
+  "version": "v0",
+  "id": "analysis.source_risk",
+  "spec_ref": "RK1",
+  "title": "먼저 볼 출발지",
+  "question": "지금 가장 먼저 볼 출발지 IP는? 왜?",
+  "group": "integrated",
+  "device_types": ["NGFW", "IPS", "DDOS"],
+  "scope": { "category": "threat" },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": ["src_ip"],
+      "metrics": [
+        { "op": "count" },
+        { "op": "distinct_count", "field": "dst_ip" },
+        { "op": "distinct_count", "field": "dst_port" },
+        { "op": "distinct_count", "field": "device_type" },
+        { "op": "distinct_count", "field": "threat_attack_id" }
+      ],
+      "limit": 1000
+    },
+    "inputs": [
+      {
+        "id": "high",
+        "kind": "stats",
+        "filter": [{ "const_ref": "high_severity" }],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": ["src_ip", "action"],
+          "metrics": [{ "op": "count" }],
+          "limit": 8000
+        },
+        "then": [{ "input": "main", "column": "src_ip", "field": "src_ip", "type": "ip" }]
+      },
+      {
+        "id": "allowed",
+        "kind": "stats",
+        "scope": { "category": "traffic" },
+        "filter": [{ "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } }],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": ["src_ip"],
+          "metrics": [{ "op": "count" }],
+          "limit": 1000
+        },
+        "then": [{ "input": "main", "column": "src_ip", "field": "src_ip", "type": "ip" }]
+      }
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      { "column": "src_ip", "label": "출발지" },
+      { "column": "risk_score", "label": "점수", "bar": true },
+      { "column": "risk_reasons", "label": "이유" },
+      { "column": "count", "label": "탐지", "unit": "count" }
+    ],
+    "score": {
+      "model": "source_risk",
+      "key": "src_ip",
+      "columns": [
+        { "name": "targets", "column": "distinct_dst_ip" },
+        { "name": "ports", "column": "distinct_dst_port" },
+        { "name": "kinds", "column": "distinct_device_type" },
+        { "name": "attacks", "column": "distinct_threat_attack_id" },
+        { "name": "high", "input": "high", "column": "count" },
+        { "name": "high_detect", "input": "high", "column": "count", "where": [{ "column": "action", "equals": "detect" }] },
+        { "name": "allowed", "input": "allowed", "column": "count" }
+      ],
+      "factors": [
+        { "factor": "high_severity", "column": "high" },
+        { "factor": "not_blocked", "ratio": ["high_detect", "high"] },
+        { "factor": "multi_device", "column": "kinds" },
+        { "factor": "wide_probe", "max": ["targets", "ports"] },
+        { "factor": "allowed_after", "column": "allowed" },
+        { "factor": "ddos_party", "column": "attacks", "device_types": ["DDOS"] }
+      ],
+      "name": "risk_score",
+      "reasons": "risk_reasons",
+      "top": 10
+    }
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      { "kind": "peek", "column": "src_ip" },
+      { "kind": "filter", "columns": ["src_ip"] },
+      { "kind": "open", "label": "대상 조사 화면" }
+    ],
+    "target": { "board": "analysis.target" },
+    "pass": [{ "column": "src_ip", "to": "ip" }]
+  }
+}

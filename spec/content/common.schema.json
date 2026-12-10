@@ -67,6 +67,19 @@
       "enum": ["integrated", "device_type", "any"]
     },
 
+    "QueryId": {
+      "title": "위젯 안 질의 이름 (S11)",
+      "description": "한 위젯의 질의를 가리키는 이름. `main` = 위젯의 원천(`source`) 자체, 그 밖은 보조 질의 `source.inputs[].id`(README §4.21). 위젯 안에서 겹치지 않는다. 보조 질의 ID로 `main`은 쓸 수 없다(생성기 V21).",
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9_]{0,31}$"
+    },
+
+    "DeltaPolarity": {
+      "title": "늘면 좋은가 나쁜가 (S11, SC2-R2)",
+      "description": "변화 배지·기준선 벗어남의 색과 탭 머리 \"!\"의 방향(README §4.22). `up_bad` = 늘면 나쁨(차단·탐지·고위험 — 늘 때 위험 상태색, 띠 **위**로 벗어나면 경보). `up_good` = 늘면 좋음 = **줄면 나쁨**(정상 통과 트래픽·정상 유지율 — 띠 **아래**로 벗어나면 경보). `neutral` = 방향 없음(보조 글자색, 띠 양쪽 모두 \"평소와 다름\"). 없으면 `neutral`.",
+      "enum": ["up_bad", "up_good", "neutral"]
+    },
+
     "SpecRef": {
       "title": "명세의 위젯·화면 번호",
       "description": "docs/spec/security-content.md·security-content-v2.md의 번호(`D1`, `M-FW1`, `A-T1`, `EN1`). 추적용이고 엔진은 쓰지 않는다.",

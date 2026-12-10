@@ -1,0 +1,80 @@
+{
+  "$comment": "S11 예제(DH1): 장비 자원(위) × 트래픽(아래, 거울) × 공격 구간(음영). 층마다 축 하나 — 보조축 없음. 질의 3개(자원 시계열, 트래픽 시계열, 공격 행).",
+  "version": "v0",
+  "id": "ddos.health_layers",
+  "spec_ref": "DH1",
+  "title": "자원 · 트래픽 · 공격",
+  "question": "자원 급증이 트래픽·공격과 함께 움직였나?",
+  "group": "device_type",
+  "scope": { "device_type": "DDOS", "category": "metrics" },
+  "requires": ["store.category.metrics"],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        { "op": "avg", "field": "cpu_usage", "alias": "cpu" },
+        { "op": "max", "field": "session_count", "alias": "sessions" }
+      ]
+    },
+    "auto_interval": true,
+    "inputs": [
+      {
+        "id": "traffic",
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1m",
+          "metrics": [{ "op": "sum", "field": "bytes" }],
+          "group_by": ["stat_direction"],
+          "limit": 4
+        },
+        "auto_interval": true
+      },
+      {
+        "id": "attacks",
+        "kind": "search",
+        "from": "attacks",
+        "scope": { "device_type": "DDOS" },
+        "fields": ["attack_id", "zone", "attack_started_at", "attack_last_seen", "attack_state"],
+        "sort": [{ "field": "attack_started_at", "order": "desc" }],
+        "limit": 50
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "layers",
+    "layers": [
+      {
+        "label": "자원",
+        "chart": {
+          "kind": "line",
+          "measures": [
+            { "column": "cpu", "label": "CPU", "unit": "percent" },
+            { "column": "sessions", "label": "세션", "unit": "count" }
+          ],
+          "ref_lines": [{ "label": "CPU 경보", "value": 80, "measure": "cpu" }]
+        }
+      },
+      {
+        "input": "traffic",
+        "label": "트래픽",
+        "weight": 2,
+        "chart": {
+          "kind": "mirror_area",
+          "measures": [{ "column": "sum_bytes", "label": "bps", "unit": "bps", "rate": { "multiplier": 8 } }],
+          "split": { "column": "stat_direction", "up": "inbound", "down": "outbound" }
+        }
+      }
+    ],
+    "shade": {
+      "input": "attacks",
+      "start": "attack_started_at",
+      "end": "attack_last_seen",
+      "open_when": { "column": "attack_state", "equals": "open" },
+      "label": "zone"
+    }
+  }
+}

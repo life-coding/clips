@@ -1,6 +1,6 @@
 # spec/content — 콘텐츠 팩 형식 v0
 
-> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09). 계산한 칸 `derive`(§4.12)·장비 상태 숫자 타일 `row_count`(§4.13)·기준선 `ref_lines`·값별 드릴다운 `routes`(§4.14) (S10, 2026-12-09). 화면 보기(탭·고르개)·위젯 갈래·누르기 동작·개체 사전과 옆 패널·필터 알약(§4.16~§4.20) (S11-IA, 2026-12-09 — [security-content-v2.md](../../docs/spec/security-content-v2.md) SC2-D15~D21).
+> 상태: **v0** (작업 S6, 2026-12-09). 같은 버전 추가: `row_filter`(§4.9, A13b, 2026-12-09), 원천 `from: attacks`(§4.11)·화면 인자 범위 적용과 `ignore_params`(§4.10) (S8, 2026-12-09). 계산한 칸 `derive`(§4.12)·장비 상태 숫자 타일 `row_count`(§4.13)·기준선 `ref_lines`·값별 드릴다운 `routes`(§4.14) (S10, 2026-12-09). 화면 보기(탭·고르개)·위젯 갈래·누르기 동작·개체 사전과 옆 패널·필터 알약(§4.16~§4.20) (S11-IA, 2026-12-09 — [security-content-v2.md](../../docs/spec/security-content-v2.md) SC2-D15~D21). 보조 질의·기준선 띠·좋고 나쁨 방향·위험 점수·단계 잇기·전중후 비교·겹쳐 그리기·히트맵·행 추이·카드 장비 유형 칩·질의 예산(§4.21~§4.28) (S11, 2026-12-10 — SC2-D2·D3·D10, SC2-R1·R2·R5~R7·R9, SC2-N1·N2).
 > 기준 문서: [docs/spec/security-content.md](../../docs/spec/security-content.md) 확정 v1 — §4.6(위젯 정의를 콘텐츠로), §4.7(화면 연결), 결정 SC-D1·D4·D6·D7·D9 · ADR-0008 · ADR-0009
 > 쓰는 쪽: A13(콘텐츠 파일 작성), H14(콘텐츠 API·펼치기), J14(화면·공통 부품). API는 [openapi/content.yaml](../openapi/content.yaml).
 
@@ -13,7 +13,7 @@
 | 자리 | 무엇 | 누가 |
 |---|---|---|
 | `spec/content/*.schema.json` | 형식(JSON Schema 2020-12). 흐름 사이 계약이라 `spec/`에 둔다(AGENTS.md §5.4) | spec(S6) |
-| `spec/content/examples/` | 형식을 보이는 예제 한 벌(상수 1, 위젯 14, 화면 4). Go·Java 테스트가 예제를 검사한다 | spec |
+| `spec/content/examples/` | 형식을 보이는 예제 한 벌(상수 1, 위젯 22, 화면 6). Go·Java 테스트가 예제를 검사한다 | spec |
 | `schema/content/constants.json`, `widgets/<id>.json`, `boards/<id>.json` | **실제 콘텐츠**(SC-D1 a) | A13 |
 | `schema/gen/json/content-pack.json` | 묶음 생성물(§7) | A13이 생성기에 더한다 |
 
@@ -46,7 +46,8 @@
 | `source` | 예 | 데이터 원천. `kind` = `stats`(IR 집계) · `search`(IR 검색) · `device_status`(장비 수신 상태). IR 원천은 `from`(`records` 기본 · `attacks` = 공격 단위 행, §4.11) | `stats` + `time_series` |
 | `basis` | | `rollup` / `raw`. 작성자의 기대(SC-N1 "원본" 표시). 실제는 응답 `meta.from_rollup` | `rollup` |
 | `requires` | | 질의 모양으로 알 수 없는 전제 기능(§4.5) | `["store.category.metrics"]` |
-| `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` + 칸 묶기. 화면 계산 `derive`(§4.12), 기준선 `ref_lines`(§4.14) | `line`, `series: action` |
+| `viz` | 예 | 그리는 법 `kind` = `stat`·`line`·`stacked_bar`·`mirror_area`·`gantt`·`top_table`·`matrix`·`bar`·`list` · S11 `heatmap_week`·`chain`·`phase_compare`·`layers` + 칸 묶기. 화면 계산 `derive`(§4.12), 기준선 `ref_lines`(§4.14), S11 기준선 띠 `baseline`·`delta_polarity`(§4.22), 점수 `score`(§4.23), 행 추이 `row_trend`·`rank_change`(§4.26) | `line`, `series: action` |
+| `device_types` | | S11: 카드 머리 장비 유형 칩에 쓸 유형 이름(질의 조건 아님, §4.27) | `["NGFW", "IPS"]` |
 | `refresh_s` | | 0(누를 때만) 또는 5~3600. 없으면 화면 값 | |
 | `drilldown` | | 대상(`board` 또는 내장 `screen`) + 넘길 값(`pass`) + 조건 + 기간 + 값별 대상(`routes`, §4.14) | `search`, `pass action→action` |
 
@@ -54,7 +55,7 @@
 
 | `source.kind` | 칸 | 결과 칸(그리는 법이 가리키는 이름) |
 |---|---|---|
-| `stats` | `from`, `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare` | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
+| `stats` | `from`, `filter`(조건 목록), `aggregation`(**IR `Aggregation` 그대로**), `auto_interval`, `compare`. S11: `inputs`(보조 질의 ≤ 2), `then`, `bind`, `time.anchor`(§4.21) | spec/ir/README.md §5: 차원 = 필드 이름, `bucket_start`, 지표 = `alias` 또는 기본 이름(`count`, `sum_<필드>`, `distinct_<필드>`) |
 | `search` | `from`, `filter`, `sort`(IR `SortKey`), `limit` 1~100, `fields` | `fields`(없으면 범위의 모든 이름) |
 | `device_status` | `state`, `limit` 1~1000(목록은 100 이하 권장) | device-registry.yaml `DeviceReceiveStatus` 속성. 숫자 타일이면 + `row_count`(§4.13) |
 
@@ -205,6 +206,12 @@ Dashboard는 `selector` 화면 하나, Analysis는 개체 중심(조사 = 내장
 | `top_table`·`list` | `columns[]`(`bar`, `unit`), `row_filter{column, equals 또는 in}` | `list`: `highlight_new`, `hide_when_empty`(D12 띠 — 거른 뒤 행 수로), `tone`. `row_filter`: 화면이 받은 행 중 그 칸 값이 맞는 행만 그린다(CT-Q1 (b), §4.9) |
 | `matrix` | `x`, `y`, `value` | M-FW6 |
 | `bar` | `category`, `value`, `series`, `order`(`dictionary` = 사전 순서 고정, 위험도), `orientation` | D6·D10 |
+| `heatmap_week` (S11) | `value`, `where`, `fold`, `week_start` | VA1. 원천 `time_series` `1h`(§4.26) |
+| `chain` (S11) | `key`, `stages[]`(`input`, `where`, `per_key`, `first`, `last`, `count`), `tolerance_s`, `window`, `rows` | CO1·CO2(§4.24) |
+| `phase_compare` (S11) | `rows[]`(`column`, `where`, `reduce`, `multiplier`, `vs_pre`, `delta_polarity`), `ratios[]` | DL1·DL4. 원천 `time_series` + `time.anchor`(§4.25) |
+| `layers` (S11) | `layers[]`(`input`, `chart` = `line`·`stacked_bar`·`mirror_area`, `weight`), `shade` | DH1. 보조축 대신 쌓기(§4.25) |
+| `stat` (S11 추가) | `reduce`(시계열 원천), `spark`, `delta_polarity`, `baseline` | BL1(§4.22) |
+| `top_table` (S11 추가) | `score`, `row_trend`, `rank_change` | RK1·VA4(§4.23·§4.26) |
 
 장비가 보낸 문자열(공격명·정책명 등)은 **글자로만** 그린다(SC-N5).
 
@@ -491,6 +498,228 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 | 되돌리기 | 알약 추가·삭제·바꾸기와 `time_zoom`의 마지막 10개. 브라우저 기록에는 쌓지 않는다(보기·옆 패널 열기는 쌓는다, 짝 문서 §2.5) |
 | 검색으로 | `search` 동작은 이 자리에 붙는 켜진 알약을 검색 조건으로 들고 간다 |
 
+### 4.21 보조 질의 (`source.inputs`·`then`·`bind`·`time.anchor`, S11)
+
+> 쉬운 요약: 위험 점수·단계 잇기·행 추이·전중후 비교는 질의 하나로 답이 나오지 않는다. 위젯이 **질의를 몇 개 더** 이름 붙여 적고,
+> 화면이 결과를 그 이름으로 잇는다. 엔진은 지금처럼 질의를 하나씩 실행할 뿐이다(IR·엔진 변경 없음, SC2-D3).
+
+| 칸 | 자리 | 뜻 |
+|---|---|---|
+| `inputs[]` | `stats` 원천 | 보조 질의 1~2개. 모양 = 원천(`stats`·`search`) + `id`(위젯 안 이름, `main` = 원천 자신) + 선택 `scope`(없으면 위젯 `scope`) |
+| `then[]` | 원천·보조 질의 | 앞 결과의 칸 값으로 `in` 조건: `{input, column, field, type, limit(≤1000, 기본 1000)}` |
+| `bind[]` | 원천·보조 질의 | 화면 인자를 정한 필드에 `eq`로: `{param, field}` |
+| `time.anchor` | 원천·보조 질의 | 다른 질의(검색) 첫 행의 시각 칸으로 질의 기간을 정한다(§4.25) |
+
+| 규칙 | 내용 |
+|---|---|
+| 펼치기(server) | 보조 질의마다 원천과 같은 §4.1 펼치기(이름 → 코드, 상수, §4.2 1~4번 = 화면 `device_types`·`filter` + **그 질의의** `scope`·`filter`)를 해서 content.yaml `WidgetInput.request`로 준다. `then`·`bind`·`time`은 그대로 옮긴다 |
+| 화면 조건 | §4.2 5번(장비 한 대)·7번(보기 유형)은 **모든 질의**에 붙는다(`global` 자리면 7번 없음). 6번(인자)·8번(알약)은 server가 질의마다 계산한 `LayoutItem.input_fields[<id>]`(`param_fields`·`filter_fields`)로 붙인다 — 원천은 지금처럼 자리의 `param_fields`·`filter_fields`. `input_fields`가 없으면(S11 전 server) 보조 질의에는 6·8번을 붙이지 않는다(조용히 넓히지 않고, 알약 표시는 원천 기준) |
+| 순서 | `then`·`anchor`가 가리키는 질의를 먼저 보내고, 서로 기대지 않는 질의는 함께 보낸다. 순환 금지, 깊이 2까지(V21) |
+| `then` 값 | 앞 결과의 `column` 값을 결과 순서대로, 중복·`null`을 빼고 앞에서 `limit`개. 리터럴 타입 = `type`. **앞 결과에서 온 값만** 쓴다(SC2-N4 — 사용자 입력·주소를 조건으로 꿰지 않는다) |
+| `then` 빈 값 | 값이 0개면 그 질의를 **보내지 않고** 결과를 빈 표로 본다(IR `in`은 값 1개 이상) |
+| `then` 잘림 | 값이 `limit`보다 많았거나 앞 결과가 잘렸으면(`meta.truncated`, 또는 행 수 = 앞 질의 `limit`) 카드 발에 "상위 N개만 계산"(SC2-R9) |
+| `bind` | 인자 값이 있으면 `{"op":"eq","field":<field>,"value":{type = 인자 type}}`. 값이 없으면 그 질의를 보내지 않는다. 같은 인자가 §4.10 규칙으로도 붙으면(`or` of 필드) 뜻이 겹치므로 놓는 자리는 그 인자를 `ignore_params`에 적는다(V21). 방향이 있는 질의(이 IP가 **출발지**)에 쓴다 |
+| 사용 가능 여부 | §4.5를 **모든 질의**로 본다. 어느 하나라도 실행할 수 없으면 위젯 전체가 `unavailable`(이유에 질의 `id`) — 일부만 그려 뜻이 바뀌는 일(점수 항목이 조용히 빠짐)을 막는다 |
+| 기간 | 모든 질의가 화면 기간(`time.anchor`가 있으면 그 기간). 위젯 안 `time_series` 질의는 **같은 간격**: `auto_interval` 질의가 하나라도 있으면 원천 기준 사다리(§4.3)로 고른 값을 모두에 쓴다. 행 추이 질의만 따로(§4.26) |
+
+### 4.22 기준선 띠 (`viz.baseline`)·좋고 나쁨 방향 (`delta_polarity`)·탭 머리 "!" (S11, BL1·BL2, SC2-D2·D10·R1·R2)
+
+> 쉬운 요약: "어제보다 +133%" 대신 "**같은 요일·같은 시각의 지난 4주**와 견주어 평소 범위 안인가"를 띠로 보인다.
+> 화면이 원천 질의를 1시간 간격으로 바꿔 한 번 더 읽고 가운데값·MAD로 띠를 계산한다. 엔진은 바꾸지 않는다.
+
+쓸 수 있는 곳: `stat`, `line`, `mirror_area`(위·아래 띠 하나씩). 원천 = `stats`이고 `from`이 `records`(`attacks`는 시계열이 없다).
+
+**질의** (화면이 원천 요청에서 만든다 — 콘텐츠에 질의를 따로 적지 않는다)
+
+| 질의 | 모양 | 기간 |
+|---|---|---|
+| 기준선 | 원천 요청 그대로 + 집계를 `time_series` `interval: 1h`로(원천이 `time_series`면 `group_by`·`limit`·지표 그대로 간격만, 아니면 원천 지표를 `count`/`sum`… 그대로 둔 1시간 시계열 — `distinct_count` 타일은 쓸 수 없다, V22) | [⌊from⌋ₕ − `weeks`×7일, ⌈to⌉ₕ − 7일) |
+| 지난주(`last_week`, 기본 참) | 원천 요청 그대로 | [from − 7일, to − 7일) |
+| 데이터 시작(보기마다 하나, 위젯 질의 아님) | `time_series` `interval: 1d` + `count`, 조건 = §4.2 1·7번만(화면·보기 장비 유형) | [오늘 0시 − 8×7일, 지금) |
+
+- 7일 앞 = **브라우저 시간대의 달력으로 7일**(SC2-D10). 서머타임이 있는 시간대에서도 같은 벽시계 시각을 잇는다.
+- 데이터 시작 = 데이터 시작 질의에서 건수 > 0인 가장 이른 날. 쓸 주 수 = min(`weeks`, ⌊(from − 데이터 시작) ÷ 7일⌋). **0이면 "기준선 쌓는 중(N일)"**(N = 지금 − 데이터 시작, 일) — 띠·벗어남·탭 "!"를 그리지 않는다. 1 이상 `weeks` 미만이면 있는 주만 쓰고 발에 "평소 = 지난 N주". 조용한 지표(고위험 0건)가 늘 "쌓는 중"으로 보이지 않게 위젯 질의가 아니라 보기 전체로 본다.
+
+**계산** (§4.1 계산 규칙 초안의 확정)
+
+| 단계 | 규칙 |
+|---|---|
+| 값 고르기 | `measure`(없으면 첫 값)의 칸. 행이 여럿이면 `where`(없으면 모든 행)에 맞는 행을 버킷마다 더한다. `mirror_area`는 `split.up`·`down` 값마다 따로 |
+| 빈 버킷 | 0(조용한 시각의 0도 평소다, IR 3.8 — 화면이 채운다) |
+| 시계열 띠 | 버킷 시작 t마다 표본 = 주 w = 1…W의 "t − w×7일이 든 1시간 칸" 값 × (버킷 초 ÷ 3600). 1분·5분 화면은 시 칸을 버킷 길이로 나눠 쓴다 |
+| 타일 띠 | 표본 = 주 w마다 [⌊from⌋ₕ − w×7일, ⌈to⌉ₕ − w×7일)의 1시간 칸 합 × ((to − from) ÷ (⌈to⌉ₕ − ⌊from⌋ₕ)) — 시 단위로 맞춘 구간을 기간 길이로 고친 값(짧은 기간은 어림, 발 ⓘ에 적는다) |
+| 가운데·폭 | c = 가운데값(표본), MAD = 가운데값(|표본 − c|), 반폭 h = max(`k` × 1.4826 × MAD, `min_width.abs`, c × `min_width.rel`) |
+| 띠 | [max(0, c − h), c + h]. `rate`·`scale`이 있으면 그리는 값과 같은 단위로 바꾼 뒤 그린다 |
+| 벗어남 | 값 > c + h = 위, 값 < c − h = 아래. 정도 = 값 ÷ c("평소의 ×2.1", c ≥ 1일 때) 또는 값 − c("평소보다 +37건", c < 1) |
+| 그리기 | 띠 = 본문 글자색 8~10%(짝 문서 §7.2), 지난주 = 흐린 선, 띠 밖 버킷 = 점(색은 아래 방향 규칙). 타일 = "평소 900~1,400" + 벗어나면 "평소의 ×2.1", 변화 배지는 **지난주 같은 시각** 대비 |
+
+**`delta_polarity`** (`stat`·`line`·`mirror_area`·`phase_compare` 줄·비율)
+
+| 값 | 변화 배지 색 | 띠 벗어남 색 | 탭 머리 "!" |
+|---|---|---|---|
+| `up_bad` | 늘면 위험 상태색, 줄면 보조 글자색 | 위 = 주황(나쁨), 아래 = 파랑(평소보다 적음) | 위로 벗어날 때만 |
+| `up_good` (= **줄면 나쁨**) | 줄면 위험 상태색, 늘면 성공 상태색 | 아래 = 주황(나쁨), 위 = 파랑 | 아래로 벗어날 때만 |
+| `neutral`(기본) | 보조 글자색 | 양쪽 파랑·주황(갈라지는 두 색, 짝 문서 §7.2) | 양쪽 |
+
+색만으로 알리지 않는다 — 점·배지에 ▲▼ 아이콘과 화면 읽기 문구("평소보다 많음")를 함께 단다.
+
+**탭 머리 "!"** (S11-IA 남은 문제 1) — 보기 `badge.when: outside_baseline`. 위젯은 `baseline`이 있는 `stat`(V22). 값 = `badge.range`(없으면 화면 기간) 동안의 타일 값, 띠 = 같은 기간의 타일 띠. 나쁜 쪽(위 표)으로 벗어나면 숫자 없이 `tone` 아이콘 "!" + 화면 읽기 문구 "‹위젯 제목› 평소 범위 벗어남". 쌓는 중·기준선 실패·위젯 `unavailable`이면 그리지 않는다. 숨은 보기는 읽지 않는다(§4.16).
+
+**타일과 시계열 원천.** `stat`의 원천이 `time_series`면 `reduce`(`sum`·`max`·`last`)로 버킷을 모아 값을 만든다 — 작은 추이(`spark`)·기준선이 같은 결과를 쓰게 해 질의를 하나 줄인다. `count`·`sum` 지표의 버킷 합은 기간 값과 같다. `distinct_count`의 버킷 합은 기간 값이 아니므로 `reduce: sum`과 함께 쓰지 않는다(V22).
+
+### 4.23 위험 점수 (`viz.score`, `constants.json` `scores`, S11, RK1·RK2, SC2-D3·R5)
+
+> 쉬운 요약: 건수 순위 대신 "먼저 볼 것" 순위. 출발지마다 정해진 사실(고위험이 있었나, 막지 못했나, 여러 장비에서 보였나 …)에
+> **상수에 적힌 점수**를 더한다. 어떤 항목이 몇 점을 보탰는지(이유 칩)를 늘 함께 보인다. 기계 학습이 아니다.
+
+| 단계 | 규칙 |
+|---|---|
+| 후보 | 원천(`main`) 결과의 `key` 값(원천 순서). 보조 질의에만 있는 키는 버린다. 후보 상한 = 원천 `limit`(≤ 1,000 권장 — 보조 질의 `then` 상한) |
+| 이은 칸 | `columns[]`마다 키가 같고 `where`에 맞는 `input` 행의 `column`을 `agg`(`sum` 기본 · `max`)로. 맞는 행이 없으면 `sum` = 0, `max` = `null` |
+| 항목 값 | `column` = 이은 칸 하나, `max` = 여럿 중 큰 것(`null` 뺌), `ratio` = 분자 ÷ 분모(분모 0·`null`이면 `null`) |
+| 항목 점수 | 모델 상수 `scores.<model>.factors.<factor>`: `tiers` = 값 ≥ `gte`인 구간 중 가장 높은 것의 `points`, `per` = min(값 × `per`, `max_points`)(값 < `min`(기본 1)이면 0). 값 `null` = 0점 |
+| 점수 | round(min(Σ 항목 점수, 모델 `max`(기본 100))) — **0~100 정수**(SC2-R5). 반올림은 0.5 올림 |
+| 이유 | `reasons` 칸 = 점수 > 0인 항목 `{factor, label, value, points}`를 점수 큰 순(같으면 `factors` 순서). 화면은 "고위험 3 +30" 칩으로 그린다 |
+| 행 | 점수 ≥ `min_score`(기본 1)인 키를 점수 큰 순(같으면 원천 순서) `top`개. 표 `columns`는 `key`·이은 칸·`name`·`reasons`·원천 칸을 가리킨다 |
+| 숨는 항목 | 항목 `device_types`의 유형이 테넌트에 하나도 등록되지 않았으면 server가 그 항목을 뺀다(§4.13 "DDoS 장비가 없으면 DDoS 관여는 빠진다") |
+| 펼치기(server) | `score.model`을 풀어 `factors[]`마다 `label`·`tiers` 또는 `per`·`max_points`·`min`을 넣고 `score.max`를 둔다(content.yaml `Widget.viz` 설명). 화면은 상수 파일을 모른다(§4.12 `where`와 같은 방식). 모델에 없는 항목은 생성기가 거절(V23) |
+| 실패 | 보조 질의 하나라도 실패하면 점수를 그리지 않고 카드 오류(§4.28) — 일부 항목만으로 순위를 매기면 "먼저 볼 것"의 뜻이 바뀐다 |
+
+경계 (단계 2로 넘기는 것): 점수를 **저장하지 않는다**(새로 고치면 다시 계산), 시간에 따른 쌓임·식음(RK3)·여러 기간 누적 없음, 점수로 경보·알림을 만들지 않는다, 경보 큐·담당·처리 상태 없음(WF2), 학습한 가중치 없음. "처음 봄"(+10)은 개체 상태 원천(S12 `entities`·F13)이 생기면 보조 질의 하나로 더한다(지금 모델에 없다).
+
+예 — RK1([analysis.source_risk.json](examples/widgets/analysis.source_risk.json), 질의 3개): 원천 = 탐지 `group_by(src_ip)` `count`·고유 목적지·포트·장비 유형·공격 ID, `high` = 고위험 `group_by(src_ip, action)`(`then src_ip`), `allowed` = traffic 허용 `group_by(src_ip)`(`then src_ip`). 항목: 고위험 건수(×10, 최대 30), 막지 못함(고위험 중 탐지만 비율 ≥ 0.5 → 15), 여러 장비(2종 15 · 3종 25), 넓게 두드림(고유 목적지·포트 중 큰 값 ≥ 20 → 15), 허용 연결 있음(25 — 출발지의 허용 연결, 목적지 일치는 CO1), DDoS 관여(5, DDOS 장비가 있을 때만).
+
+### 4.24 단계 잇기 (`viz.kind: chain`, S11, CO1·CO2, SC2-R6)
+
+> 쉬운 요약: 따로 보면 평범한 세 줄(스캔 차단, 공격 탐지, 허용 연결)이 **이 순서로** 나오면 침투 시도다. 단계마다 질의 결과의 처음·마지막 시각을 모아
+> 화면이 순서를 확인한다. 실시간 경보가 아니라 지난 기간을 보는 조사 화면용이다(실시간 룰은 단계 2).
+
+| 단계 | 규칙 |
+|---|---|
+| 단계 행 | 단계마다 `input`(기본 `main`) 결과 중 `where`(모두 참, §4.9 비교 + 수 비교 `gt`·`gte`·`lt`·`lte`)에 맞는 행 |
+| 키 | `key`가 있으면 단계 행을 키 값으로 나눈다. `per_key: false` 단계는 키와 무관한 공통 단계(행에 키 칸이 없다 — 출발지 하나의 정찰은 표적마다 나뉘지 않는다) — 모든 키에 같은 값. `key`가 없으면 모든 행이 한 키 |
+| 단계 값 | 키마다 n = Σ`count`, 처음 = min(`first`), 마지막 = max(`last`). n ≥ 1이면 그 단계가 **있다** |
+| 순서 판정 | t₁ = 단계 1의 처음. 단계 i(≥2): 처음ᵢ ≥ tᵢ₋₁ − `tolerance_s`이면 tᵢ = 처음ᵢ, 아니고 마지막ᵢ ≥ tᵢ₋₁ − `tolerance_s`이면 tᵢ = 마지막ᵢ("이후에도 있었다"), 둘 다 아니면 거기서 끊긴다. 모든 단계가 이어지고 t_마지막 − t₁ ≤ `window`(없으면 화면 기간)면 **성립** |
+| 결과 | 성립 · 일부(앞에서부터 k단계까지 이어짐 — "①→② 이어짐, ③ 없음") · 없음. 이어진 단계도 tᵢ가 처음이 아니라 마지막이면 "이후에도 있음"으로 적는다. **판단 근거**(단계마다 tᵢ·n)를 늘 함께 그린다(SC2-R6) |
+| 정확도 | 처음·마지막 두 시각만으로 본 **순서 후보**다(사이 사건의 정확한 짝을 찾지 않는다). 카드 ⓘ에 "처음·마지막 시각으로 본 순서" |
+| 그리기 | 키 하나 = 단계 칸 2~4개를 화살표로(짝 문서 §11), 단계 없음은 점선 칸. 키 여럿 = 키마다 한 줄(이어진 단계 수 큰 순, 같으면 t₁ 이른 순) `rows`개 |
+| 근거로 가기 | 단계 칸의 "근거 보기" = Search: 그 단계 질의의 펼친 조건 + 키 값(`key` 칸이 필드면 `eq`) + 기간 [처음ᵢ, 마지막ᵢ] |
+| 상한 | 단계 2~4, 키 ≤ 1,000(`then` 상한), 단계 질의 행 ≤ IR `group_by.limit`(원천 상한 그대로), `tolerance_s` 0~3,600(기본 60 — 장비 사이 시계 어긋남), `window` ≤ 7일 |
+| 시각 어긋남 | 장비 시각은 수신 설정 시간대로 맞춰졌다고 본다(security-content-v2 §4.5 추정). 그보다 큰 어긋남은 `tolerance_s`를 올려 덮지 않는다 — 카드에 "장비 시각 차이가 크면 순서가 틀릴 수 있음" |
+
+예 — CO1([entity.ip_chain.json](examples/widgets/entity.ip_chain.json), 질의 3개): 원천 = 이 IP가 **출발지**(`bind ip → src_ip`)인 로그 `group_by(category, action)` + 처음·마지막·고유 포트 → 정찰(공통, traffic 차단 + 포트 ≥ 20), `attempts` = 탐지 `group_by(dst_ip)` → 공격 시도(표적별), `allowed` = 허용 traffic `group_by(dst_ip)` + `then dst_ip ← attempts` → 같은 표적 허용(표적별). `key = dst_ip`. CO2(여러 출발지)는 같은 모양에 `key = src_ip`, 단계 질의마다 `group_by(src_ip)`(목적지 일치는 보지 않는다 — 카드에 적는다).
+
+### 4.25 공격 전·중·후 (`phase_compare`)·겹쳐 그리기 (`layers`) (S11, DL1·DL4·DH1, SC2-R7)
+
+**기준 시각 (`time.anchor`)** — 질의 기간을 화면 기간이 아니라 **다른 질의의 행 하나**에서 정한다.
+
+| 규칙 | 내용 |
+|---|---|
+| 기준 행 | `input`(검색 원천, 보통 `from: attacks` + `bind attack → attack_id`, `limit: 1`)의 첫 행 |
+| 시작·끝 | `start`·`end` 칸. 끝이 `null`이거나 `open_when`이 맞으면 끝 = 지금(진행 중) |
+| 구간 | `part`: `span` [시작 − `pad`, 끝 + `pad`) · `pre` [시작 − `pad`, 시작) · `during` [시작, 끝) · `post` [끝, 끝 + `pad`). 지금보다 뒤는 지금에서 자른다. `pad` 기본 30분, 1분~24시간 |
+| 행 없음 | 기준 질의가 빈 결과면 다른 질의를 보내지 않고 카드에 "공격을 찾지 못했습니다(보관 기간이 지났을 수 있음)" |
+| 화면 기간 | 이 위젯은 화면 기간 고르개와 무관하다 — 카드 머리 범위 칩에 "공격 기준 ±30분" |
+
+**`phase_compare`** — 원천 = `time_series` + `time.anchor`(`part: span`). 간격은 §4.3 사다리로 [시작 − pad, 끝 + pad)에서 고른다.
+
+| 규칙 | 내용 |
+|---|---|
+| 구간 나누기 | 버킷을 `bucket_start`로: 전 = < 시작, 중 = 시작 ≤ · < 끝, 후 = ≥ 끝. 버킷 단위라 경계가 간격만큼 어긋날 수 있다 — 발에 "구간 경계 ±‹간격›" |
+| 줄(`rows`) | 행을 `where`로 골라 구간마다: `sum` = 합, `max` = 가장 큰 버킷, `avg_rate` = 합 × `multiplier` ÷ 구간 초(구간 초 = 그 구간 버킷 수 × 간격, 빈 버킷 포함), `max_rate` = max(버킷 합) × `multiplier` ÷ 간격 초 |
+| 비율(`ratios`) | 구간마다 `derive` `ratio`와 같은 계산(§4.12: 분모 0이면 "–") |
+| 공격 전 대비(`vs_pre`) | 중 ÷ 전 × 100. DL4 "정상 유지율"은 통과(tx) 줄에 — 공격 트래픽이 통과에 섞였는지는 가릴 수 없다(추정치라고 ⓘ에 적는다) |
+| 진행 중 | 후 구간은 "진행 중"(값 없음). 중 구간은 지금까지 |
+| 색 | 줄·비율의 `delta_polarity`로 전 → 중 변화를 칠한다(§4.22 표) |
+
+**`layers`** — 층 2~3개를 위아래로 쌓은 작은 시계열(x축·십자선 공유, **층마다 축 하나 — 보조축 금지**, 짝 문서 §11).
+
+| 규칙 | 내용 |
+|---|---|
+| 층 | `input`(기본 `main`)의 `time_series` 결과를 `chart`(`line`·`stacked_bar`·`mirror_area` 모양 그대로)로. `weight` = 높이 비율 |
+| 간격 | 위젯 안 시계열 질의는 같은 간격(§4.21) — 층의 버킷이 맞는다 |
+| 음영(`shade`) | `input`(검색, 보통 `from: attacks`)의 행마다 [`start`, `end` 또는 지금)을 모든 층 뒤에 상태 "위험" 색 6~8%. 화면 기간 밖은 자른다, 앞에서 50행까지. `label` 칸 값을 음영 위 작은 글자(공격 존)로 |
+| 쓰지 않는 것 | 층에 `baseline`(질의 예산)·`derive`의 섞인 칸. 층 안 `ref_lines`는 된다 |
+| 옛 위젯 | v1 M-FW1의 "차단 비율 보조축", M-IPS8 "두 축 선"은 이 모양으로 옮긴다(A 후속) |
+
+DH1 예([ddos.health_layers.json](examples/widgets/ddos.health_layers.json)): 원천 = 자원(`avg(cpu_usage)`·`max(session_count)`), `traffic` = 방향별 바이트(거울), `attacks` = 공격 행(음영). DL1 예([ddos.attack_phase_compare.json](examples/widgets/ddos.attack_phase_compare.json)): 기준 `attack` 행 + 원천 = 카운터 바이트 `group_by(outcome, stat_direction)`, `then zone → stat_zone`(공격 존의 카운터만 — DDoS 존과 카운터 존 이름이 같다는 것은 추정, security-content-v2 §4.7).
+
+### 4.26 요일 × 시간 히트맵 (`heatmap_week`)·행 추이 (`row_trend`)·순위 변화 (`rank_change`) (S11, VA1·VA4)
+
+**`heatmap_week`**
+
+| 규칙 | 내용 |
+|---|---|
+| 원천 | `time_series` `interval: 1h`, `auto_interval` 거짓(V26). `group_by`가 있으면 `where`(없으면 모든 행)의 값을 시마다 더한다 |
+| 접기 | 버킷 시작을 **보는 사람 브라우저 시간대**(SC2-D10)의 (요일, 시)로. `fold: avg`(기본) = 칸 합 ÷ 기간 안에 그 칸이 나온 횟수(빈 버킷 0 포함), `sum` = 칸 합 |
+| 빈 칸 | 기간 안에 한 번도 나오지 않은 칸(기간 < 7일) = "없음" 무늬. 0과 구분한다 |
+| 기간 | 7일·28일을 권한다. 28일 = 672점(롤업 1h) |
+| 그리기 | 7행 × 24열, `week_start`(기본 월) 행이 위. 색 = 계열 1 한 색 5단계(짝 문서 §7.2), 칸 말풍선(요일·시·값·평균에 쓴 주 수) |
+| 누르기 | 칸 = 그 (요일, 시)의 버킷들 — 거르기가 아니라 `search`/`open`(대상이 `clicked_bucket`이면 그 칸의 **가장 최근** 버킷) |
+
+**`row_trend`** (순위 표·목록의 "추이" 칸, 폭 96px·높이 20px)
+
+| 규칙 | 내용 |
+|---|---|
+| 질의 | `input` = `time_series` 보조 질의: `group_by`에 `key`, `then: key ← main`, `limit` = 원천 행 수 이상. 간격 = 사다리(§4.3)에서 **버킷 48개 이하**가 되는 가장 작은 값(§4.21의 "같은 간격"에서 빠진다) |
+| 그리기 | 행의 키와 같은 계열의 `column`을 버킷마다(빈 버킷 0). 축·눈금 없음, 마지막 점만. 계열이 없는 행은 빈 칸(0선이 아니다 — 잘렸을 수 있다) |
+
+**`rank_change`** — 원천의 `compare: previous_period` 결과로 행마다 이전 순위를 찾는다(같은 정렬). "변화" 칸: ↑n · ↓n · = · 신규(이전 결과에 없음). 이전 결과가 원천 `limit`에 잘렸으면 "신규"는 "이전 상위 N 밖"의 뜻이다 — 칸 ⓘ에 적는다.
+
+### 4.27 카드 장비 유형 칩 (`device_types`, S11, J16 남은 문제 2)
+
+통합·연계 위젯 카드 머리의 장비 유형 칩(짝 문서 §1.5)을 그리려면 위젯이 쓰는 유형 목록이 응답에 있어야 한다. server가 위젯마다 계산해 content.yaml `Widget.device_types`로 준다.
+
+| 순서 | 출처(`source`) | 규칙 |
+|---|---|---|
+| 1 | `declared` | 위젯 `device_types`(이름)가 있으면 그것 |
+| 2 | `query` | 없으면 질의 조건: 원천·보조 질의의 `scope.device_type`과 펼친 정적 조건의 `device_type` `eq`·`in` 값의 합집합 |
+| 3 | `category` | 그것도 없으면 질의 `scope.category`마다 레지스트리에서 그 카테고리 매핑이 있는 장비 유형의 합집합(module → 장비 유형은 레지스트리 사전) |
+| 4 | `none` | 셋 다 없으면 빈 목록 — 화면은 칩을 그리지 않는다("전체") |
+
+- 항목 = `DeviceTypeRef` + `registered`(테넌트에 그 유형의 등록 장비가 있나). 화면은 `registered`인 것만 칩으로 그린다(SC2-D16과 같은 뜻 — 없는 유형을 보이지 않는다).
+- 칩은 `group: integrated` 위젯에만 그린다. `device_type`·`any` 위젯은 탭·"‹유형›으로 거름"이 말해 준다(§4.17).
+- 질의는 바꾸지 않는다 — 칩은 표시일 뿐이다. 선언한 유형이 질의와 어긋나면(유형을 적었는데 질의가 그 유형 로그를 못 읽음) 생성기가 잡지 못한다(작성 규칙).
+
+### 4.28 질의 예산·캐시·실패 (S11, SC2-N1·N2·N5)
+
+**위젯 하나의 질의 수 ≤ 3**(SC2-N2, 생성기 V28):
+
+| 셈 | 질의 |
+|---|---|
+| 원천 | 1 |
+| 보조 질의 | `inputs` 수(≤ 2) |
+| 비교 | `compare: previous_period` 1(`rank_change`도 이것) |
+| 기준선 | `baseline` 1 + `last_week`(기본 참) 1 |
+
+- `baseline.last_week`와 `compare: previous_period`는 함께 쓰지 않는다(타일 변화 배지는 기준선이 있으면 지난주 대비). 기준선 위젯에 보조 질의를 두지 않는다(타일 작은 추이는 `reduce`로 원천을 쓴다).
+- 기준선 계열 × 점 ≤ 20,000(SC2-N1): 점 = (`weeks` − 1) × 168 + ⌈최대 기간⌉ₕ, 계열 = 원천 `time_series.limit`(없으면 1). 최대 기간 = 놓인 화면의 `time.max_range`(없으면 30일). 넘으면 생성기가 거절(V22).
+- 화면 전체: 보이는 보기의 질의는 동시에 8개까지 줄을 선다(SC-N4) — 위젯 안 여러 질의·탭 머리 질의·데이터 시작 질의가 모두 이 줄에 선다. 같은 요청(펼친 IR + 기간이 같다)은 한 번만 보낸다(§4.7).
+
+**캐시** (화면 메모리, 탭·사용자마다)
+
+| 결과 | 다시 읽는 때 | 이유 |
+|---|---|---|
+| 기준선 | 기간 끝이 다음 시(時)로 넘어갈 때(최대 1시간 기억) | 7일 이상 지난 1시간 칸은 바뀌지 않는다(롤업 지연은 몇 분) |
+| 데이터 시작 | 1시간 | 하루 단위 값 |
+| 지난주 | 위젯 새로고침마다, 단 최소 300초 | 지난주 구간도 지금과 함께 움직인다 |
+| 원천·보조·비교 | 자리 `refresh_s`(§4.7) | 지금 값 |
+| 떠난 보기 | 5분(§4.16) | – |
+
+**실패와 일부 결과** (짝 문서 §8에 더한다)
+
+| 상황 | 그리는 법 |
+|---|---|
+| 원천 실패 | 카드 오류(§8 그대로). 다른 질의 결과도 그리지 않는다 |
+| 기준선·데이터 시작 실패 | 값은 그리고 띠 없이, 발에 "평소 범위를 읽지 못했습니다 · 다시 시도". 탭 "!" 없음 |
+| 지난주 실패 | 지난주 선·배지 없이 그린다(발 문구 없음 — 덜 중요) |
+| 보조 질의 실패(점수·잇기·전중후·겹치기·행 추이) | 점수·잇기·전중후 = 카드 오류("일부 질의 실패 — 다시 시도"; 일부로 판정하면 뜻이 바뀐다). 겹치기 = 실패한 층만 "이 층을 읽지 못함", 음영 실패는 음영 없이. 행 추이 = 추이 칸만 비움 |
+| `then` 빈 값 | 질의를 보내지 않고 빈 결과 — 점수 항목 0, 잇기 단계 "없음"(**"확인 못함"이 아니다**) |
+| `then`·원천 잘림 | 발에 "상위 N개만 계산"(SC2-R9) |
+| 기준 행 없음 | "공격을 찾지 못했습니다" |
+| 사용 불가 | 어느 질의든 실행 불가면 위젯 전체 `unavailable`(§4.21) |
+| 기준선 쌓는 중 | §4.22 — 띠·"!" 없이 "기준선 쌓는 중(N일)" |
+
 ## 5. 검사 규칙
 
 | # | 규칙 | 검사 |
@@ -518,6 +747,14 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 | V18 | 동작(§4.18): 종류마다 하나, `default` ∈ 동작(묵시 포함), `filter`·`exclude`의 `columns`·`peek.column`은 그린 표의 필드 칸, `conditions`는 `stat`에만·상수 참조와 `eq`·`in`만, `peek`은 개체를 정할 수 있다(`entity`가 사전에 있거나 칸의 필드가 사전에 있다), `open`은 `target`이 `search`가 아니거나 `routes`가 있을 때, `time_zoom`은 `time_series`에만, `expand`는 레코드 검색에만 | Go(모양·예제) + 생성기(**A 후속**) |
 | V19 | 개체 사전(§4.19): 필드 하나는 종류 하나에, 필드가 색인(또는 sources.json)에 있고 타입이 `type`과 맞는다, `drawer` 화면이 `presentation: drawer`, `page`가 `page`, 둘 다 인자 하나(필수, 같은 타입) | Go(예제) + 생성기(**A 후속**) |
 | V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(**A 후속**) |
+| V21 | 보조 질의(§4.21): `id`가 위젯 안에서 유일하고 `main`이 아니다. `then.input`·`anchor.input`·`score.columns[].input`·`stages[].input`·`layers[].input`·`row_trend.input`·`shade.input`은 `main` 또는 있는 `id`. 의존 순환 없음·깊이 ≤ 2. 질의마다 V2~V4·V6·V10(그 질의의 `scope`로 — 없으면 위젯 `scope`). `then.column`이 가리키는 질의의 결과 칸, `then.field`가 그 질의 범위의 필드이고 타입이 `then.type`과 맞다. `bind.param`이 놓인 화면의 인자이고 필드 타입이 인자 `type`과 맞으며, 놓인 자리가 그 인자를 `ignore_params`에 적었다. `anchor.input`은 검색 질의이고 `start`·`end`·`open_when.column`이 그 결과 칸 | Go(모양·예제 일치) + 생성기(**A 후속**) |
+| V22 | 기준선(§4.22): `stat`·`line`·`mirror_area`에만, 원천 `stats` + `from: records`. `measure`가 그리는 값, `where.column`이 결과 칸. 시계열 원천의 `stat`은 `reduce` 필수(아니면 두지 않음), `reduce: sum`은 `distinct_count` 지표와 쓰지 않는다. `badge.when: outside_baseline`의 위젯은 `baseline`이 있는 `stat`. 기준선 계열 × 점 ≤ 20,000(§4.28) | Go(모양·예제) + 생성기(**A 후속**) |
+| V23 | 위험 점수(§4.23): `model`이 `constants.json` `scores`에 있고 `factors[].factor`가 그 모델에 있다. `key`가 원천 결과 칸이자 `columns[].input` 질의의 결과 칸, `columns[].column`·`where.column`이 그 질의 결과 칸, 이은 칸 이름이 서로·원천 칸과 겹치지 않는다, 항목 값의 칸이 이은 칸, `name`·`reasons`가 겹치지 않는다. `top_table`에만. 항목 `device_types`가 사전에 있다 | Go(모양·예제) + 생성기(**A 후속** — 지금은 표 칸 확인용으로 `name`·`reasons`·이은 칸을 결과 칸에 더하기만 한다) |
+| V24 | 단계 잇기(§4.24): 단계 `id` 유일, 단계 칸(`first`·`last`·`count`·`where.column`)이 그 질의 결과 칸, `per_key`가 참이면 `key`가 그 결과 칸, `window` ≤ 7일 | Go(모양·예제) + 생성기(**A 후속**) |
+| V25 | 전중후·겹치기(§4.25): `phase_compare`는 `time_series` 원천 + `time.anchor`(`part: span`), 줄·비율 칸이 결과 칸. `layers` 층의 질의는 `time_series`, 층 그림은 V5·V10·V14를 그 질의로, 층에 `baseline` 없음. `shade.input`은 검색 질의 | Go(모양·예제) + 생성기(**A 후속**) |
+| V26 | 히트맵·행 추이(§4.26): `heatmap_week` 원천 = `time_series` `interval: 1h` + `auto_interval` 거짓. `row_trend.input`은 `time_series`이고 `group_by`에 `key`, `then`이 `key ← main`. `rank_change`면 원천 `compare: previous_period`(V10의 "compare는 stat에만"에 순위 표 + `rank_change`를 더한다) | Go(모양·예제) + 생성기(V10 완화는 이 PR, 나머지 **A 후속**) |
+| V27 | 장비 유형 칩(§4.27): 위젯 `device_types`가 사전에 있고, `scope.device_type`이 있으면 그 하나와 같다 | 생성기(**A 후속**) |
+| V28 | 질의 예산(§4.28): 원천 + `inputs` + 비교 + 기준선(+ 지난주) ≤ 3. `baseline.last_week`와 `compare: previous_period`를 함께 쓰지 않는다. 기준선 위젯에 `inputs` 없음 | Go(예제) + 생성기(**A 후속**) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
@@ -556,6 +793,10 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- **S11 (2026-12-10)** — 모두 선택 칸·`enum` 값 추가라 **v0 그대로**: 위젯 `device_types`, 원천 `inputs`·`then`·`bind`·`time`, `viz.kind` 4개(`heatmap_week`·`chain`·`phase_compare`·`layers`),
+  `stat`의 `reduce`·`spark`, `stat`·`line`·`mirror_area`의 `baseline`·`delta_polarity`, `top_table`의 `score`·`row_trend`·`rank_change`, `RowFilter`의 `gt`·`gte`·`lt`·`lte`, 보기 `badge.when`, 상수 파일 `scores`.
+  뜻이 넓어진 옛 규칙 둘: V10에 "시계열 원천의 `stat`(+`reduce`)"과 "`compare`를 쓰는 순위 표(+`rank_change`)"를 더했다(옛 파일은 그대로 유효). 화면은 모르는 칸을 만나면 — `baseline`·`spark`·`delta_polarity`·`row_trend`·`rank_change`는 없이 그리고,
+  `score`·`reduce`·`inputs`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로 둔다(값이 틀리게 보이는 것보다 낫다). server(H)는 `inputs`·`score` 모델·`device_types`·`input_fields`를 펼치기 전까지 이 칸을 모른다 — 그동안 S11 위젯을 실제 콘텐츠(A)에 넣지 않는다(H → A 순서).
 - **S11-IA (2026-12-09)** — 모두 선택 칸 추가라 **v0 그대로**: 화면 `presentation`·`views`·자리 `global`, 위젯 `group`, 드릴다운 `default`·`actions`, 대상 `view`, 상수 파일 `entities`, §4.2 7·8번(끝에 더함).
   화면 `layout`은 `tabs`·`selector`에서는 두지 않는다 — 필수에서 "모양에 따라"로 **풀었을** 뿐 옛 파일은 모두 그대로 유효하다. 콘텐츠 팩은 server 안에 함께 배포되므로
   보기 화면(A18)은 보기를 펼치는 server(H16)와 함께 나가야 한다(H16 → A18 순서). 옛 화면(J14)은 응답의 `layout`(= 기본 보기)과 `drilldown`으로 v1처럼 그린다.
@@ -575,5 +816,5 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 
 ```bash
 go test ./spec/verify/...                         # V0·V1·V11, 예제·실제 콘텐츠 모양, 거절 사례
-./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14~V20은 A 후속(Go s11ia_contract_test.go가 모양·예제 일치를 먼저 본다)
+./gradlew :schema:generator:test                  # V1~V10·V12·V13 (ContentPackTest — 예제 + 규칙별 거절). V14~V28은 A 후속(Go s11ia_contract_test.go·s11_contract_test.go가 모양·예제 일치를 먼저 본다)
 ```

@@ -22,9 +22,69 @@
       "maxProperties": 16,
       "propertyNames": { "$ref": "common.schema.json#/$defs/EntityName" },
       "additionalProperties": { "$ref": "#/$defs/Entity" }
+    },
+    "scores": {
+      "title": "위험 점수 모델 (S11, README §4.23, SC2-D3·R5)",
+      "description": "점수 항목의 **가중치**. 위젯(`viz.score`)은 항목의 값을 어디서 읽는지만 적고, 몇 점인지는 여기서만 정한다 — 운영하며 이 파일만 고친다(코드에 가중치가 없다). server가 펼칠 때 위젯의 항목마다 풀어 준다.",
+      "type": "object",
+      "maxProperties": 16,
+      "propertyNames": { "$ref": "common.schema.json#/$defs/ConstantName" },
+      "additionalProperties": { "$ref": "#/$defs/ScoreModel" }
     }
   },
   "$defs": {
+    "ScoreModel": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["title", "factors"],
+      "properties": {
+        "$comment": { "$ref": "common.schema.json#/$defs/Comment" },
+        "title": { "$ref": "common.schema.json#/$defs/Title" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 512 },
+        "max": { "description": "점수 상한(합이 넘으면 자른다). 기본 100, 0~100 정수 점수(SC2-R5).", "type": "integer", "minimum": 1, "maximum": 100, "default": 100 },
+        "factors": {
+          "type": "object",
+          "minProperties": 1,
+          "maxProperties": 16,
+          "propertyNames": { "$ref": "common.schema.json#/$defs/ConstantName" },
+          "additionalProperties": { "$ref": "#/$defs/ScoreFactorRule" }
+        }
+      }
+    },
+
+    "ScoreFactorRule": {
+      "title": "점수 항목 하나",
+      "description": "`tiers` = 값이 `gte` 이상인 구간 중 **가장 높은 구간**의 점수(예: 장비 유형 2종 +15, 3종 +25). `per` = 값 × `per`점, `max_points`에서 자름(예: 고위험 건수 × 10, 최대 30), 값이 `min`보다 작으면 0점. 값이 `null`이면 0점.",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label"],
+      "properties": {
+        "label": { "description": "이유 칩 글자(운영자 말).", "$ref": "common.schema.json#/$defs/Title" },
+        "description": { "type": "string", "minLength": 1, "maxLength": 256 },
+        "tiers": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["gte", "points"],
+            "properties": {
+              "gte": { "type": "number" },
+              "points": { "type": "integer", "minimum": 1, "maximum": 100 }
+            }
+          }
+        },
+        "per": { "type": "number", "exclusiveMinimum": 0, "maximum": 100 },
+        "max_points": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "min": { "type": "number", "default": 1 }
+      },
+      "oneOf": [
+        { "required": ["tiers"], "not": { "anyOf": [{ "required": ["per"] }, { "required": ["max_points"] }] } },
+        { "required": ["per", "max_points"], "not": { "required": ["tiers"] } }
+      ]
+    },
+
     "Entity": {
       "type": "object",
       "additionalProperties": false,

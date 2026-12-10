@@ -1,5 +1,5 @@
 {
-  "$comment": "S11-IA 예제: Monitor › 보안 관제 = 화면 하나 + 탭(SC2-D15). 첫 탭 통합, 그다음 장비 유형 탭. 장비가 없는 유형의 탭은 숨는다(SC2-D16). 예제라 탭 셋·위젯 몇 개만 둔다 — 실제 화면은 A18이 monitor.firewall·ips·ddos를 옮겨 만든다.",
+  "$comment": "S11-IA 예제: Monitor › 보안 관제 = 화면 하나 + 탭(SC2-D15). 첫 탭 통합, 그다음 장비 유형 탭. 장비가 없는 유형의 탭은 숨는다(SC2-D16). S11: 방화벽 탭 머리 \"!\" = 차단 건수가 기준선 띠를 위로 벗어남(badge when outside_baseline). 예제라 탭 셋·위젯 몇 개만 둔다 — 실제 화면은 A18이 monitor.firewall·ips·ddos를 옮겨 만든다.",
   "version": "v0",
   "id": "monitor.security",
   "title": "보안 관제",
@@ -31,13 +31,15 @@
       "group": "device_type",
       "device_types": ["NGFW"],
       "order": 20,
+      "badge": { "widget": "fw.deny_count_baseline", "tone": "warning", "range": "1h", "when": "outside_baseline" },
       "layout": {
         "columns": 12,
         "items": [
           { "widget": "fw.block_ratio", "x": 0, "y": 0, "w": 3, "h": 2 },
           { "widget": "fw.allow_deny_trend", "x": 0, "y": 2, "w": 12, "h": 4 },
           { "widget": "fw.top_blocked_sources", "x": 0, "y": 6, "w": 6, "h": 4 },
-          { "widget": "fw.zone_flows", "x": 6, "y": 6, "w": 6, "h": 4 }
+          { "widget": "fw.zone_flows", "x": 6, "y": 6, "w": 6, "h": 4 },
+          { "widget": "fw.deny_count_baseline", "x": 3, "y": 0, "w": 3, "h": 2 }
         ]
       }
     },
