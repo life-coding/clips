@@ -78,6 +78,11 @@ info:
     | `no_records` | 실행 device_id로 0건이고 미등록 레코드도 없다. 전부 유실인지 등록·주소 문제인지 구분할 수 없다 |
     UDP는 유실이 정상 동작이라 유실률만 보고 판정하지 않는다.
 
+    **카운터 줄(`Scenario.counters`, B6)은 대조에서 뺀다.** 카운터 모듈은 수신에서 한 줄이 여러 레코드로 펼쳐지므로(S7 `expand`)
+    보낸 줄 수와 저장 레코드 수가 맞지 않는다. 그래서 시나리오에 `counters`가 있으면 대조 질의 조건에
+    `not (module_id in [카운터 모듈의 module_id])`를 더하고, `sent`는 이벤트(mix) 수만이다. 카운터는 `RunStatus.counters`·
+    `RunRecord.counters`에 따로 센다.
+
     # 오류
 
     common.yaml의 RFC 9457 Problem을 쓴다. 이 파일이 더하는 `type`:
@@ -1176,6 +1181,31 @@ components:
                     label:
                       type: string
                       maxLength: 256
+        counter_modules:
+          description: '`Scenario.counters.modules`에 쓸 수 있는 카운터·상태 모듈(B6). 없으면 카운터를 모르는 도구다'
+          type: array
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [key, device_type]
+            properties:
+              key:
+                type: string
+                maxLength: 128
+              label:
+                type: string
+                maxLength: 128
+              device_type:
+                description: 장비 유형 이름(`device_types[].name`)
+                type: string
+                maxLength: 32
+              module_id:
+                type: ['integer', 'null']
+                minimum: 0
+              attack:
+                description: 공격 일정의 시작·끝 줄 모듈(`Attack_Start`·`Attack_End`)이면 참
+                type: boolean
         device_types:
           description: A8 이후 장비 유형(NGFW·IPS·DDOS·ATP·EPP·SYSTEM). 내장 템플릿의 모듈 목록도 이 유형만 담는다
           type: array
@@ -2045,6 +2075,8 @@ components:
               $ref: 'common.yaml#/components/schemas/Timestamp'
             end:
               $ref: 'common.yaml#/components/schemas/Timestamp'
+        counters:
+          $ref: '#/components/schemas/CounterPlan'
         options:
           $ref: '#/components/schemas/RunOptions'
         verify:
@@ -2163,6 +2195,107 @@ components:
       properties:
         mode:
           const: unlimited
+
+    CounterPlan:
+      title: 카운터·상태 로그 (B6)
+      description: |
+        `loggen counters`(B5)와 같은 생성기를 시나리오 안에서 돌린다. 장비 유형마다 `devices`대, 장비마다 존(인터페이스)
+        `zones`개의 카운터·상태 줄을 **구간(`interval_seconds`)마다 한 묶음**으로 만든다. 칸끼리 맞고(합계 = 합, 받음 = 통과 + 차단),
+        공격 구간(`attacks`)에는 그 존의 인바운드와 차단이 솟는다.
+
+        | 실행 | 동작 |
+        |---|---|
+        | 실시간(`time_range` 없음) | 벽시계 구간 경계마다 한 구간을 보낸다. 실행이 끝나면(정지·`stop`·마지막 단계) 함께 멈춘다 |
+        | 과거 구간(`time_range`) | 실행을 시작할 때 `(start, end]`의 구간 전부를 기다리지 않고 보낸다. 이벤트 송신과 따로 돈다 |
+
+        - 카운터 줄은 이벤트 속도(`rate`)·`stop.count`에 들지 않는다. 이벤트 부하 경로(워커·토큰 버킷)와 **따로 연결 하나**로
+          보낸다 — 카운터를 켜도 이벤트 부하의 EPS가 바뀌지 않는다.
+        - 보낼 곳은 `targets[target_index]`다(그 대상의 `source_ip`로 보낸다 — ingest는 DDOS 장비를 송신 주소로 알아본다).
+          `target_by_ref`면 저장한 대상을 쓴다.
+        - 장비 이름은 `<유형>-01`부터(B4 씨앗 장비와 같다). 모듈이 정하는 장비 유형만 만든다.
+        - 생략한 칸은 `loggen counters`의 기본값이다. 공격은 `attacks`가 있을 때만 만든다(없거나 `null`이면 공격 없음).
+      type: ['object', 'null']
+      additionalProperties: false
+      properties:
+        target_index:
+          description: 카운터 줄을 보낼 `targets[]`의 번호(0부터). 목록 밖이면 점검 오류
+          type: integer
+          minimum: 0
+          maximum: 15
+          default: 0
+        modules:
+          description: 카운터 모듈 키(`Catalog.counter_modules[].key`). 생략하면 전부
+          type: array
+          minItems: 1
+          maxItems: 32
+          uniqueItems: true
+          items:
+            type: string
+            maxLength: 128
+        devices:
+          description: 장비 유형마다 만들 장비 수
+          type: integer
+          minimum: 1
+          maximum: 64
+          default: 1
+        zones:
+          description: 장비 하나의 존(DDOS)·인터페이스(NGFW·IPS) 수
+          type: integer
+          minimum: 1
+          maximum: 32
+          default: 4
+        interval_seconds:
+          description: 송출 주기이자 카운터 한 줄이 덮는 구간. security-content.md §5.4의 "10초에 한 줄"
+          type: integer
+          minimum: 1
+          maximum: 3600
+          default: 10
+        delta_unit:
+          description: '`delta_time` 칸의 단위(로그 정의의 설명과 예시가 달라 어플라이언스에서 확인할 값, B5 결정 5)'
+          type: string
+          enum: [s, ms]
+          default: s
+        base_bps:
+          description: 존 하나의 평상시 인바운드 bit/s. 존·장비·시각마다 흔든다
+          type: integer
+          minimum: 1000
+          maximum: 100000000000
+          default: 200000000
+        attacks:
+          $ref: '#/components/schemas/AttackPlan'
+
+    AttackPlan:
+      title: 공격 일정
+      description: |
+        `Attack_Start`·`Attack_End` 모듈이 있는 장비 유형(DDOS)에만 생긴다. 장비마다 한 번에 하나, 시작 간격은 평균
+        `every_seconds`(지수 분포), 길이는 `min_seconds`~`max_seconds`. 공격 중 존 하나·프로토콜 하나의 인바운드가 `factor`배가
+        되고 대부분 차단된다. 같은 `seed`면 같은 일정이다.
+      type: ['object', 'null']
+      additionalProperties: false
+      required: [every_seconds]
+      properties:
+        every_seconds:
+          description: 장비 하나의 평균 공격 간격
+          type: integer
+          minimum: 1
+          maximum: 604800
+        min_seconds:
+          type: integer
+          minimum: 1
+          maximum: 86400
+          default: 120
+        max_seconds:
+          description: '`min_seconds` 이상'
+          type: integer
+          minimum: 1
+          maximum: 86400
+          default: 360
+        factor:
+          description: 공격 중 그 존 인바운드 트래픽의 배수
+          type: number
+          minimum: 1
+          maximum: 100
+          default: 8
 
     StopCondition:
       description: 먼저 닿는 쪽에서 멈춘다. `rate.mode`가 `steps`면 생략해도 된다
@@ -2425,6 +2558,10 @@ components:
         planned_bytes:
           description: 템플릿 표본 평균 크기로 어림한 값
           $ref: '#/components/schemas/Bytes'
+        counter_lines_per_tick:
+          description: '`counters`가 있으면 구간 하나의 카운터 줄 수(공격 시작·끝 줄 제외). 없으면 `null`'
+          type: ['integer', 'null']
+          minimum: 0
         seed:
           description: 시나리오에 없으면 이번 점검이 고른 값(실행 때 다시 고른다)
           type: integer
@@ -2519,6 +2656,8 @@ components:
           maxItems: 64
           items:
             $ref: '#/components/schemas/ModuleStatus'
+        counters:
+          $ref: '#/components/schemas/CounterStatus'
         samples:
           description: 1초 표본(최근 300개까지, `since_seq` 뒤의 것만)
           type: array
@@ -2528,6 +2667,35 @@ components:
         error:
           type: ['string', 'null']
           maxLength: 512
+
+    CounterStatus:
+      title: 카운터 줄 송신 (B6)
+      description: '`Scenario.counters`가 있을 때만. 없으면 `null`. 이벤트 수치(`totals`)와 따로 센다'
+      type: ['object', 'null']
+      additionalProperties: false
+      required: [ticks, sent_lines, sent_bytes, send_errors, attacks_started]
+      properties:
+        ticks:
+          description: 보낸 구간 수
+          $ref: '#/components/schemas/Count'
+        sent_lines:
+          $ref: '#/components/schemas/Count'
+        sent_bytes:
+          $ref: '#/components/schemas/Bytes'
+        send_errors:
+          description: 보내지 못한 구간(배치) 수
+          $ref: '#/components/schemas/Count'
+        attacks_started:
+          $ref: '#/components/schemas/Count'
+        last_tick_at:
+          description: 마지막으로 보낸 구간의 시각(줄에 적힌 시각)
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        target:
+          description: 보낸 대상 이름
+          type: ['string', 'null']
+          maxLength: 128
 
     RunCounters:
       description: 누적값. 실행 시작부터
@@ -2716,6 +2884,8 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ModuleStatus'
+        counters:
+          $ref: '#/components/schemas/CounterStatus'
         steps:
           description: 단계 부하의 단계별 결과
           type: array
