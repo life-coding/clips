@@ -11,6 +11,7 @@
  *   REAL_SERVER_URL=http://127.0.0.1:8080 pnpm --filter @web/mock-server test real-server
  *
  * 대상 server의 저장소에는 **최근 2시간 안의** 데이터가 조금 있어야 한다. 부하를 걸지 않는다.
+ * 콘텐츠 스모크만 돌리려면 `-t 콘텐츠`(J21 — 위젯 원천 질의를 하나씩 순서대로 보낸다).
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { IR_EXAMPLES } from '@web/api-client';
@@ -161,6 +162,29 @@ describe.skipIf(BASE === '')('실제 server 대조 (J3)', () => {
       }
     }
   });
+
+  it('콘텐츠 스모크 (J21): 화면 목록·화면마다 Board, 쓸 수 있는 위젯의 원천 질의가 그대로 실행된다', async () => {
+    const list = (await expectSchema('콘텐츠 화면 목록', 'GET', '/api/v1/content/boards', 'content.yaml', 'BoardListResponse')) as {
+      items?: { id: string }[];
+    };
+    expect.soft(list.items?.length ?? 0, '팩이 화면을 내야 한다').toBeGreaterThan(0);
+    for (const { id } of list.items ?? []) {
+      const board = (await expectSchema(`화면 ${id}`, 'GET', `/api/v1/content/boards/${encodeURIComponent(id)}`, 'content.yaml', 'Board')) as {
+        widgets?: Record<string, { availability?: { state?: string }; source?: { kind?: string; request?: Record<string, unknown> } }>;
+      };
+      // 원천 질의만(보조 질의·인자·then은 화면이 붙인다). 쓸 수 없다고 한 위젯은 보내지 않는다 — 그 판단이 맞는지는 server 시험이 본다.
+      for (const [widgetId, widget] of Object.entries(board.widgets ?? {})) {
+        const source = widget.source;
+        if (widget.availability?.state === 'unavailable' || source?.request === undefined) continue;
+        const ir = { ...source.request, time_range: TIME_RANGE };
+        if (source.kind === 'stats') {
+          await expectSchema(`위젯 ${widgetId}`, 'POST', '/api/v1/stats/query', 'data-query.yaml', 'StatsResponse', { ir });
+        } else if (source.kind === 'search') {
+          await expectSchema(`위젯 ${widgetId}`, 'POST', '/api/v1/logs/search', 'data-query.yaml', 'SearchResponse', { ir });
+        }
+      }
+    }
+  }, 120_000);
 
   it('양쪽 비교', async () => {
     await expectSchema('비교(통계)', 'POST', '/api/v1/query/compare', 'data-query.yaml', 'CompareResponse', {
