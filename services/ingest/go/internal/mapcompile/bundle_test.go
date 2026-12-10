@@ -340,6 +340,28 @@ func TestRejects(t *testing.T) {
 			f.parser["select"].(map[string]any)["format_version"] = "1"
 		}, "선택 키"},
 		{"없는 장비 종류", func(f *fixture) { f.parser["select"].(map[string]any)["device_types"] = []any{"TOASTER"} }, "device_types"},
+		// 형식 묶음(S16·D6): 정의 하나 안의 규칙은 읽을 때, 묶음끼리의 규칙은 표 조립(catalog)에서 거절한다.
+		{"형식 묶음에 order 없음", func(f *fixture) { f.selectShape(map[string]any{"group": "acme"}) }, "group과 order"},
+		{"형식 묶음 when이 starts_with·contains 둘 다", func(f *fixture) {
+			f.selectShape(map[string]any{"group": "acme", "order": 1,
+				"when": []any{map[string]any{"starts_with": "<", "contains": "x", "within": 8}}})
+		}, "starts_with 하나"},
+		{"형식 묶음 when이 빈 목록", func(f *fixture) {
+			f.selectShape(map[string]any{"group": "acme", "order": 1, "when": []any{}})
+		}, "1개 이상"},
+		{"형식 묶음에 정의 하나뿐", func(f *fixture) { f.selectShape(map[string]any{"group": "acme", "order": 1}) }, "형식 묶음 acme"},
+		{"형식 묶음 비교 바이트 상한", func(f *fixture) {
+			f.selectShape(map[string]any{"group": "acme", "order": 1,
+				"when": []any{map[string]any{"starts_with": strings.Repeat("a", 33)}}})
+		}, "비교 바이트"},
+		{"장비 종류가 다른 콘텐츠 묶음에 들어감", func(f *fixture) {
+			f.selectShape(map[string]any{"group": "mds", "order": 5, "when": []any{map[string]any{"starts_with": "<134>"}}})
+		}, "장비 종류"},
+		{"콘텐츠 묶음에 두 번째 기본", func(f *fixture) {
+			sel := f.parser["select"].(map[string]any)
+			sel["device_types"], sel["format_version"] = []any{"ATP"}, "3"
+			f.selectShape(map[string]any{"group": "mds", "order": 5})
+		}, "기본 정의"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -359,6 +381,33 @@ func TestRejects(t *testing.T) {
 				t.Fatal("거절했는데 활성 표나 리비전이 바뀌었다")
 			}
 		})
+	}
+}
+
+// selectShape는 파서 정의의 select.shape를 바꾼다.
+func (f *fixture) selectShape(shape map[string]any) {
+	f.parser["select"].(map[string]any)["shape"] = shape
+}
+
+// TestUserParserJoinsContentShapeGroup은 사용자 파서가 콘텐츠 팩의 형식 묶음(mds)에 조건 있는 정의로 들어가면, 같은 장비 종류·
+// 포맷 버전이어도 선택 키 충돌이 아니고, 묶음이 줄마다 사용자 정의와 콘텐츠 정의를 고르는지 본다(S16 IC-R21).
+func TestUserParserJoinsContentShapeGroup(t *testing.T) {
+	ap, _ := newApplier(t)
+	f := newFixture(t)
+	sel := f.parser["select"].(map[string]any)
+	sel["device_types"], sel["format_version"] = []any{"ATP"}, "3"
+	f.selectShape(map[string]any{"group": "mds", "order": 5, "when": []any{map[string]any{"starts_with": "<134>"}}})
+	cat, err := ap.Apply(testRef(t).SchemaVersion+1, []*Bundle{f.bundle(t)})
+	if err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	// 장비의 로그 유형은 콘텐츠 정의(mds-csv-v3)를 가리킨다 — 묶음이 줄 머리로 고른다.
+	for line, want := range map[string]string{acmeLine: acmeModuleKey, string(goldenLines(t)["1001"]): "1001",
+		string(goldenLines(t)["vmCallback"]): "vmCallback"} {
+		_, out := parseOne(t, cat, "mds-csv-v3", line)
+		if out.Failed || out.Module == nil || out.Module.Key != want {
+			t.Errorf("%.20q: %+v, 기대 모듈 %s", line, out, want)
+		}
 	}
 }
 

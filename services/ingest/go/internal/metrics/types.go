@@ -42,7 +42,9 @@ type ingestMetrics struct {
 	Quarantine             *QuarantineUsage    `json:"quarantine,omitempty"`
 	QuarantinedEventsTotal *uint64             `json:"quarantined_events_total"`
 	ParseFailedTotal       *uint64             `json:"parse_failed_total"`
-	ParsePartialTotal      *uint64             `json:"parse_partial_total"`
+	// ShapeUnmatchedTotal은 형식 묶음의 어떤 정의에도 맞지 않아 거절한 줄(S16, ops-metrics.yaml IngestMetrics.shape_unmatched_total).
+	ShapeUnmatchedTotal *uint64 `json:"shape_unmatched_total,omitempty"`
+	ParsePartialTotal   *uint64 `json:"parse_partial_total"`
 }
 
 // DeviceCounter는 ops-metrics.yaml DeviceCounter다.

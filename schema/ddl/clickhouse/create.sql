@@ -1,5 +1,5 @@
 -- ClickHouse DDL (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl
--- 입력: :schema:model (schema_version 11) + schema/ddl/clickhouse/storage.properties
+-- 입력: :schema:model (schema_version 12) + schema/ddl/clickhouse/storage.properties
 -- DB 이름이 없다. 적용할 DB를 접속의 기본 DB로 정하고 돌린다 (README.md).
 
 CREATE TABLE IF NOT EXISTS `log_traffic`

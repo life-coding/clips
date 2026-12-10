@@ -1,7 +1,7 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 11,
+  "schema_version": 12,
   "names": [
     {
       "name": "account_locked",
@@ -291,7 +291,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "검사 종류 — 분석(검사) 방식 number 1 \"0: N/A, 1: static, 2: dynamic, 3: blacklist\"",
       "collation": "ci"
@@ -536,7 +537,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "공격자 도메인 — 공격지 도메인",
       "collation": "ci"
@@ -853,7 +855,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "C&C 종류 — cnc 서버 유형",
       "collation": "ci"
@@ -1880,7 +1883,8 @@
         "Aips_Securityzone",
         "Aips_System_Resource",
         "Aips_Blacklist",
-        "Aips_System_Monitor"
+        "Aips_System_Monitor",
+        "vmCallback"
       ],
       "description": "구분 문자 — 구분자",
       "collation": "ci"
@@ -2278,7 +2282,8 @@
         "Aips_Securityzone",
         "Aips_System_Resource",
         "Aips_Blacklist",
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "장비 아이디 — 장비 Unique ID",
       "collation": "ci",
@@ -2334,7 +2339,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "프로토콜 — 수집 경로 string 10 \"\", HTTP, HTTPS, FTP, SMB, SMTP, POP3, IMAP, NNTP\"",
       "collation": "ci",
@@ -4288,7 +4294,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "유입 경로 — HTTP 헤더 정보 파일 경로",
       "collation": "ci"
@@ -4481,7 +4488,8 @@
         "Aips_Securityzone",
         "Aips_System_Resource",
         "Aips_Blacklist",
-        "Aips_System_Monitor"
+        "Aips_System_Monitor",
+        "vmCallback"
       ],
       "description": "LEEF 버전",
       "collation": "ci"
@@ -4976,6 +4984,18 @@
       ],
       "description": "인터페이스 전체 — bridge nif 전체 여부 ( 0 bridge 전체 )",
       "collation": "n/a"
+    },
+    {
+      "name": "obj_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "vmCallback"
+      ],
+      "description": "scan table 에서 정의",
+      "collation": "ci"
     },
     {
       "name": "obj_type",
@@ -5650,7 +5670,8 @@
         "Aips_Securityzone",
         "Aips_System_Resource",
         "Aips_Blacklist",
-        "Aips_System_Monitor"
+        "Aips_System_Monitor",
+        "vmCallback"
       ],
       "description": "제품 — 제품 - AIPS 고정",
       "collation": "ci"
@@ -6305,7 +6326,8 @@
         "string"
       ],
       "modules": [
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "장비 이벤트 아이디 — 센서 이벤트 ID string 128 3657fb8c-99e6-4611-8306-d29923048340",
       "collation": "ci"
@@ -6462,6 +6484,18 @@
         "int32"
       ],
       "collation": "n/a"
+    },
+    {
+      "name": "sid",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "vmCallback"
+      ],
+      "description": "규 칙 아이디 — snort 룰 ID",
+      "collation": "ci"
     },
     {
       "name": "signature",
@@ -8311,7 +8345,8 @@
         "Aips_Securityzone",
         "Aips_System_Resource",
         "Aips_Blacklist",
-        "Aips_System_Monitor"
+        "Aips_System_Monitor",
+        "vmCallback"
       ],
       "description": "회사 — 벤더 - Clips 고정",
       "collation": "ci"
@@ -8347,7 +8382,8 @@
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
         "Threshold-based_Protection_DrDoS_Status",
-        "1001"
+        "1001",
+        "vmCallback"
       ],
       "description": "제품 버전 — Log Format version (현재 3 고정)",
       "collation": "ci"
@@ -8426,6 +8462,18 @@
         "1001"
       ],
       "description": "동적 분석 진단명 — 동적 분석 진단명, string(64)",
+      "collation": "ci"
+    },
+    {
+      "name": "vm_detect_type",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "vmCallback"
+      ],
+      "description": "탐지 종류 — C&C, 정보유출",
       "collation": "ci"
     },
     {

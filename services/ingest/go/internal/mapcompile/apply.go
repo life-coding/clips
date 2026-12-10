@@ -106,6 +106,10 @@ func mergeParser(t *catalog.Tables, p schemagen.Parser, name string, ps *problem
 		if q.FormatVersion != p.FormatVersion {
 			continue
 		}
+		if p.ShapeGroup != "" && q.ShapeGroup == p.ShapeGroup {
+			// 같은 형식 묶음의 정의는 선택 키가 같아도 된다 — 줄마다 묶음이 고른다(S16). 묶음 규칙은 catalog가 본다.
+			continue
+		}
 		for _, a := range q.DeviceTypes {
 			if contains(p.DeviceTypes, a) {
 				// 선택 키(장비 종류, 포맷 버전)가 같으면 수신기가 파서를 하나로 고를 수 없다(catalog.ParserFor).

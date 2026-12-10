@@ -42,6 +42,10 @@ public final class Dicts {
     }
 
     private static final Map<String, Dict> DICTS = Map.ofEntries(
+            Map.entry("mds_callback_action", new Dict("mds_callback_action", "action", true, Map.ofEntries(
+                    Map.entry("BLOCK", "deny"),
+                    Map.entry("ALLOW", "allow")
+            ))),
             Map.entry("mds_action", new Dict("mds_action", "action", false, Map.ofEntries(
                     Map.entry("-1", "unknown"),
                     Map.entry("0", "allow"),
@@ -145,6 +149,12 @@ public final class Dicts {
                     Map.entry("MEDIUM", "3"),
                     Map.entry("HIGH", "4"),
                     Map.entry("VERY_HIGH", "5")
+            ))),
+            Map.entry("mds_severity_level", new Dict("mds_severity_level", "severity", true, Map.ofEntries(
+                    Map.entry("LOW", "2"),
+                    Map.entry("MEDIUM", "3"),
+                    Map.entry("HIGH", "4"),
+                    Map.entry("CRITICAL", "5")
             ))),
             Map.entry("mds_severity", new Dict("mds_severity", "severity", false, Map.ofEntries(
                     Map.entry("0", "1"),
@@ -301,6 +311,14 @@ public final class Dicts {
             Map.entry("xtg_blacklist_action.disposition_id", new Dict("xtg_blacklist_action.disposition_id", "disposition_id", false, Map.ofEntries(
                     Map.entry("1", "15"),
                     Map.entry("2", "2")
+            ))),
+            Map.entry("mds_callback_action.action_id", new Dict("mds_callback_action.action_id", "action_id", true, Map.ofEntries(
+                    Map.entry("BLOCK", "2"),
+                    Map.entry("ALLOW", "1")
+            ))),
+            Map.entry("mds_callback_action.disposition_id", new Dict("mds_callback_action.disposition_id", "disposition_id", true, Map.ofEntries(
+                    Map.entry("BLOCK", "2"),
+                    Map.entry("ALLOW", "1")
             )))
     );
 

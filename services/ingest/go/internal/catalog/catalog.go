@@ -85,7 +85,10 @@ type Parser struct {
 	ModuleKey []byte
 	// ConstModule은 ModuleSourceConst일 때 그 하나뿐인 모듈이다.
 	ConstModule *Module
-	byToken     map[string]*Module
+	// Shape는 이 정의가 든 형식 묶음이다(S16). 묶음에 들지 않으면 nil. 장비의 로그 유형이 이 정의를 가리키면 줄마다
+	// Shape.Select로 묶음 안의 정의를 고른다(ingest-config.md §4.3.1).
+	Shape   *ShapeGroup
+	byToken map[string]*Module
 }
 
 // ModuleByToken은 줄 안의 모듈 토막(원천 logId)으로 모듈을 찾는다. 없으면 nil.
@@ -164,6 +167,10 @@ func (c *Catalog) ParserFor(deviceType uint32, formatVersion string) (*Parser, e
 				continue
 			}
 			if found != nil {
+				// 같은 형식 묶음의 정의들은 하나로 본다 — 줄마다 Shape.Select가 고른다(S16).
+				if found.Shape != nil && found.Shape == p.Shape {
+					continue
+				}
 				return nil, fmt.Errorf("장비 종류 %d를 다루는 파서가 둘 이상이다(%s, %s). 포맷 버전을 지정한다",
 					deviceType, found.ID, p.ID)
 			}
@@ -234,6 +241,9 @@ func BuildFrom(t Tables) (*Catalog, error) {
 		parsersByID[p.ID] = p
 	}
 	c.parsersByID = parsersByID
+	if err := linkShapes(c.Parsers); err != nil {
+		return nil, err
+	}
 
 	for i := range t.Modules {
 		gm := t.Modules[i]
@@ -284,6 +294,9 @@ func buildParser(g schemagen.Parser, index int, deviceTypes map[string]uint32) (
 	}
 	p.StaticNames = append(append([]string{}, schemagen.EnvelopeFields...), p.Header...)
 	if err := checkParser(p); err != nil {
+		return nil, fmt.Errorf("파서 %s: %w", p.ID, err)
+	}
+	if err := checkShapeOne(&p.Parser); err != nil {
 		return nil, fmt.Errorf("파서 %s: %w", p.ID, err)
 	}
 	switch p.ModuleSource {

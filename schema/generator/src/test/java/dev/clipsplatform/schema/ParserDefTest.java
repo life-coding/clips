@@ -121,4 +121,75 @@ class ParserDefTest {
         assertThrows(IllegalStateException.class,
                 () -> parse("{\"kind\": \"kv\", \"module_id_source\": \"key:a\", \"min_fields\": 1}", "{\"kind\": \"gelf\"}"));
     }
+
+    // --- S16 형식 묶음 (docs/spec/ingest-config.md §4.3.1) ---------------------------------------------------
+
+    private static final String KV_BODY = "{\"kind\": \"kv\", \"module_id_source\": \"key:a\", \"min_fields\": 1}";
+
+    private static ParserDef shaped(String id, String deviceType, String shape) {
+        String text = """
+                {"id": "%s", "select": {"device_types": ["%s"], "format_version": "1", "shape": %s},
+                 "framing": {"kind": "none"}, "body": %s,
+                 "limits": {"max_line_bytes": 65536, "max_fields": 512, "max_field_bytes": 8192}}
+                """.formatted(id, deviceType, shape, KV_BODY);
+        try {
+            return ParserDef.read(JSON.readTree(text), id + ".json");
+        } catch (java.io.IOException e) {
+            throw new java.io.UncheckedIOException(e);
+        }
+    }
+
+    @Test
+    void readsShape() {
+        ParserDef leef = shaped("a", "ATP", "{\"group\": \"mds\", \"order\": 10, \"when\": [{\"contains\": \"LEEF:\", \"within\": 512}]}");
+        assertEquals("mds", leef.shape().group());
+        assertEquals(10, leef.shape().order());
+        assertEquals(new ParserDef.Check("LEEF:", 512), leef.shape().when().get(0));
+        ParserDef csv = shaped("b", "ATP", "{\"group\": \"mds\", \"order\": 20}");
+        assertTrue(csv.shape().isDefault());
+        ParserDef.checkShapeGroups(java.util.List.of(leef, csv));
+        assertEquals(null, parse(KV_BODY).shape());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"group\": \"MDS\", \"order\": 1}",                                           // 이름 모양
+            "{\"group\": \"mds\", \"order\": 1001}",                                        // order 상한
+            "{\"group\": \"mds\"}",                                                         // order 없음
+            "{\"group\": \"mds\", \"order\": 1, \"when\": []}",                             // 빈 when(기본이면 빼낸다)
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"\"}]}",      // 빈 바이트
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"0123456789012345678901234567890123\"}]}", // 32바이트 초과
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"LEEF\u007f\"}]}", // ASCII 0x7F(DEL) — 출력 가능한 글자 밖
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"한\"}]}",     // ASCII 밖
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"contains\": \"LEEF:\"}]}",    // within 없음
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"contains\": \"LEEF:\", \"within\": 2000}]}", // within 상한
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"contains\": \"LEEF:\", \"within\": 3}]}",    // within < 길이
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"L\", \"within\": 8}]}",    // within은 contains에만
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"L\", \"contains\": \"E\", \"within\": 8}]}", // 둘 다
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"regex\": \"^L\"}]}",          // 정규식 없음
+            "{\"group\": \"mds\", \"order\": 1, \"when\": [{\"starts_with\": \"a\"}, {\"starts_with\": \"b\"}, {\"starts_with\": \"c\"}, {\"starts_with\": \"d\"}, {\"starts_with\": \"e\"}]}" // 5개
+    })
+    void rejectsInvalidShape(String shape) {
+        assertThrows(IllegalStateException.class, () -> shaped("a", "ATP", shape));
+    }
+
+    @Test
+    void rejectsInvalidShapeGroups() {
+        ParserDef a = shaped("a", "ATP", "{\"group\": \"g\", \"order\": 1, \"when\": [{\"starts_with\": \"L\"}]}");
+        ParserDef def1 = shaped("b", "ATP", "{\"group\": \"g\", \"order\": 2}");
+        ParserDef def2 = shaped("c", "ATP", "{\"group\": \"g\", \"order\": 3}");
+        ParserDef sameOrder = shaped("d", "ATP", "{\"group\": \"g\", \"order\": 1, \"when\": [{\"starts_with\": \"C\"}]}");
+        ParserDef otherType = shaped("e", "IPS", "{\"group\": \"g\", \"order\": 5, \"when\": [{\"starts_with\": \"C\"}]}");
+        // 하나뿐인 묶음
+        assertThrows(IllegalStateException.class, () -> ParserDef.checkShapeGroups(java.util.List.of(a)));
+        // 기본 둘
+        assertThrows(IllegalStateException.class, () -> ParserDef.checkShapeGroups(java.util.List.of(a, def1, def2)));
+        // order 겹침
+        assertThrows(IllegalStateException.class, () -> ParserDef.checkShapeGroups(java.util.List.of(a, sameOrder)));
+        // 장비 유형이 다르다
+        assertThrows(IllegalStateException.class, () -> ParserDef.checkShapeGroups(java.util.List.of(a, otherType)));
+        // 기본이 없는 묶음은 된다(맞지 않는 줄은 거절)
+        ParserDef.checkShapeGroups(java.util.List.of(a, sameOrder.shape() == null ? a
+                : shaped("f", "ATP", "{\"group\": \"g\", \"order\": 7, \"when\": [{\"starts_with\": \"C\"}]}")));
+    }
 }

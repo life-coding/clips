@@ -490,6 +490,19 @@ final class GoEmitter {
 
                 	Arrays   ArrayMode // json
                 	MaxDepth int       // json: 중첩 상한
+
+                	// 형식 묶음(S16, docs/spec/ingest-config.md §4.3.1). ShapeGroup이 빈 문자열이면 묶음에 들지 않는다.
+                	// 같은 묶음의 정의들 가운데 ShapeOrder 순으로 ShapeWhen이 모두 맞는 첫 정의를 고르고, ShapeWhen이 빈 정의가 기본이다.
+                	ShapeGroup string
+                	ShapeOrder int
+                	ShapeWhen  []ShapeCheck
+                }
+
+                // ShapeCheck는 줄 머리 비교 하나다(S16). Within이 0이면 starts_with(0번째 바이트부터 같다), 양수면 contains
+                // (앞 Within 바이트 안에서 시작해 끝난다). 정규식이 아니라 정해진 바이트 비교다.
+                type ShapeCheck struct {
+                	Bytes  string
+                	Within int
                 }
 
                 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
@@ -524,8 +537,21 @@ final class GoEmitter {
                     .append(", QuoteChars: ").append(Names.quote(parser.quoteChars()))
                     .append(", BackslashEscape: ").append(parser.backslashEscape())
                     .append(", Arrays: ").append(parser.arrays() == ParserDef.ArrayMode.SKIP ? "ArraysSkip" : "ArraysIndex")
-                    .append(", MaxDepth: ").append(parser.maxDepth())
-                    .append("},\n");
+                    .append(", MaxDepth: ").append(parser.maxDepth());
+            if (parser.shape() != null) {
+                out.append(", ShapeGroup: ").append(Names.quote(parser.shape().group()))
+                        .append(", ShapeOrder: ").append(parser.shape().order());
+                if (!parser.shape().when().isEmpty()) {
+                    out.append(", ShapeWhen: []ShapeCheck{");
+                    for (int i = 0; i < parser.shape().when().size(); i++) {
+                        ParserDef.Check c = parser.shape().when().get(i);
+                        out.append(i == 0 ? "" : ", ").append("{Bytes: ").append(Names.quote(c.bytes()))
+                                .append(", Within: ").append(c.within()).append("}");
+                    }
+                    out.append("}");
+                }
+            }
+            out.append("},\n");
         }
         out.append("}\n");
 

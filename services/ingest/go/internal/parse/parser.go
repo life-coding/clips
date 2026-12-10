@@ -221,6 +221,15 @@ func (p *Parser) parseLine(line []byte, pd *catalog.Parser) (*catalog.Module, sc
 		}
 		return nil, schemagen.RejectUnknownModule, false
 	}
+	if pd.Shape != nil {
+		// 형식 묶음(S16): 줄 머리 바이트 비교로 묶음 안의 정의를 고른다. 할당 없음, 비교 길이 상한(catalog.ShapeGroup.Select).
+		if pd = pd.Shape.Select(line); pd == nil {
+			if len(line) == 0 {
+				return nil, schemagen.RejectEmptyLine, false
+			}
+			return nil, schemagen.RejectShapeUnmatched, false
+		}
+	}
 	sc := p.sc
 	if reason, ok := sc.Scan(line, &pd.Spec); !ok {
 		return nil, reason, false

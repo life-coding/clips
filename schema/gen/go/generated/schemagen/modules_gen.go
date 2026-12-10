@@ -57,6 +57,7 @@ const (
 	ModuleSystemAdmin                             ModuleID = 2301    // 관리자 로그 (Admin)
 	ModuleSystemInfo                              ModuleID = 2302    // 이벤트 로그 (Event)
 	Module1001                                    ModuleID = 1001    // 탐지 로그
+	ModuleVmCallback                              ModuleID = 1000028 // VM_Callback 로그
 )
 
 // Module은 로그 종류 하나의 뜻이다.
@@ -118,6 +119,7 @@ var Modules = []Module{
 	{ID: 2301, Key: "system_admin", Category: "system", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 19, SourceLogID: "2301"},
 	{ID: 2302, Key: "system_info", Category: "system", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 19, SourceLogID: "2302"},
 	{ID: 1001, Key: "1001", Category: "file_malware", ParserID: "mds-csv-v3", DeviceTypes: []string{"ATP"}, ColumnCount: 64, SourceLogID: "1001"},
+	{ID: 1000028, Key: "vmCallback", Category: "threat", ParserID: "mds-leef2-v1", DeviceTypes: []string{"ATP"}, ColumnCount: 23, SourceLogID: "vm_callback"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
@@ -194,6 +196,7 @@ var ModuleIDBySourceLogID = map[string]ModuleID{
 	"2301":            2301,
 	"2302":            2302,
 	"1001":            1001,
+	"vm_callback":     1000028,
 }
 
 // ModuleByID는 로그 종류를 찾는다. 두 번째 반환값이 false면 PoC 범위 밖이다.

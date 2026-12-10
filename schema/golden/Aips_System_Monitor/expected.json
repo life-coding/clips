@@ -11,7 +11,7 @@
     "device_id": 0,
     "device_type": 5,
     "module_id": 1000012,
-    "schema_version": 11,
+    "schema_version": 12,
     "flags": [ ]
   },
   "parsed_columns": {

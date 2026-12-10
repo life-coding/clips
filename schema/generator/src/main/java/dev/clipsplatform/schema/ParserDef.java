@@ -36,6 +36,7 @@ import java.util.stream.Stream;
  * @param backslashEscape kv 따옴표 값 안의 백슬래시 이스케이프를 푼다
  * @param arrays          json 배열을 펴는 방법
  * @param maxDepth        json 중첩 상한
+ * @param shape           형식 묶음(S16, docs/spec/ingest-config.md §4.3.1). 묶음에 들지 않으면 null
  */
 public record ParserDef(
         String id,
@@ -57,7 +58,48 @@ public record ParserDef(
         String quoteChars,
         boolean backslashEscape,
         ArrayMode arrays,
-        int maxDepth) {
+        int maxDepth,
+        Shape shape) {
+
+    /** 형식 묶음 이름 모양(ingest-config.md §4.3.1). */
+    static final java.util.regex.Pattern SHAPE_GROUP = java.util.regex.Pattern.compile("^[a-z][a-z0-9_-]{0,31}$");
+    static final int SHAPE_ORDER_MAX = 1000;
+    static final int SHAPE_WHEN_MAX = 4;
+    static final int SHAPE_BYTES_MAX = 32;
+    static final int SHAPE_WITHIN_MAX = 1024;
+    static final int SHAPE_GROUP_MIN = 2;
+    static final int SHAPE_GROUP_MAX = 8;
+
+    /**
+     * 형식 묶음의 멤버 정보(S16). 같은 {@code group}의 정의들이 한 묶음이고, ingest가 줄 머리 바이트 비교로 고른다.
+     *
+     * @param group 묶음 이름
+     * @param order 묶음 안의 순서(작은 것부터)
+     * @param when  모두 맞아야 이 정의다. 비었으면 묶음의 기본 정의(맨 마지막)
+     */
+    public record Shape(String group, int order, List<Check> when) {
+        public Shape {
+            when = List.copyOf(when);
+        }
+
+        /** 기본 정의인가(조건 없음). */
+        public boolean isDefault() {
+            return when.isEmpty();
+        }
+    }
+
+    /**
+     * 줄 머리 비교 하나(S16). 정규식이 아니라 정해진 바이트 비교다.
+     *
+     * @param bytes  비교할 바이트열(출력 가능한 ASCII 1~32바이트)
+     * @param within 0이면 {@code starts_with}(0번째 바이트부터 같다), 양수면 {@code contains}(앞 within 바이트 안에서 시작해 끝난다)
+     */
+    public record Check(String bytes, int within) {
+        /** starts_with인가. */
+        public boolean prefix() {
+            return within == 0;
+        }
+    }
 
     /**
      * 봉투가 내놓는 이름 있는 칸. 순서가 곧 정적 번호(0부터)다 — ingest Go·Java의 형식 스캐너가 같은 번호를 쓴다.
@@ -192,7 +234,117 @@ public record ParserDef(
         } catch (IOException e) {
             throw new UncheckedIOException("파서 정의 디렉터리 읽기 실패: " + parsersDir, e);
         }
+        checkShapeGroups(loaded.values());
         return Content.ordered(loaded);
+    }
+
+    /**
+     * 형식 묶음끼리의 규칙(ingest-config.md §4.3.1 "검증"): 묶음 크기 2~8, 묶음 안 {@code device_types} 같음, {@code order} 유일,
+     * 기본 정의 0~1개. ingest의 사용자 묶음 컴파일(mapcompile)이 같은 규칙을 지킨다.
+     *
+     * @throws IllegalStateException 규칙 위반
+     */
+    static void checkShapeGroups(java.util.Collection<ParserDef> defs) {
+        Map<String, List<ParserDef>> groups = new java.util.TreeMap<>();
+        for (ParserDef d : defs) {
+            if (d.shape() != null) {
+                groups.computeIfAbsent(d.shape().group(), g -> new java.util.ArrayList<>()).add(d);
+            }
+        }
+        groups.forEach((group, members) -> {
+            String where = "형식 묶음 '" + group + "'";
+            if (members.size() < SHAPE_GROUP_MIN || members.size() > SHAPE_GROUP_MAX) {
+                throw new IllegalStateException(where + ": 정의가 " + members.size() + "개다 — "
+                        + SHAPE_GROUP_MIN + "~" + SHAPE_GROUP_MAX + "개여야 한다(하나뿐이면 묶음이 필요 없다)");
+            }
+            java.util.Set<String> types = new java.util.TreeSet<>(members.get(0).deviceTypes());
+            java.util.Set<Integer> orders = new java.util.HashSet<>();
+            int defaults = 0;
+            for (ParserDef m : members) {
+                if (!types.equals(new java.util.TreeSet<>(m.deviceTypes()))) {
+                    throw new IllegalStateException(where + ": 정의 '" + m.id() + "'의 device_types가 묶음의 다른 정의와 다르다");
+                }
+                if (!orders.add(m.shape().order())) {
+                    throw new IllegalStateException(where + ": order " + m.shape().order() + "가 두 번 나온다");
+                }
+                if (m.shape().isDefault()) {
+                    defaults++;
+                }
+            }
+            if (defaults > 1) {
+                throw new IllegalStateException(where + ": 기본 정의(when 없음)가 " + defaults + "개다 — 0~1개");
+            }
+        });
+    }
+
+    /** {@code select.shape}를 읽고 정의 하나 안의 규칙을 본다. 없으면 null. */
+    static Shape readShape(JsonNode select, String where) {
+        JsonNode node = select.get("shape");
+        if (node == null || node.isNull()) {
+            return null;
+        }
+        String w = where + " / select.shape";
+        String group = Content.requireText(node, "group", w);
+        if (!SHAPE_GROUP.matcher(group).matches()) {
+            throw new IllegalStateException(w + ": group '" + group + "'은 ^[a-z][a-z0-9_-]{0,31}$ 꼴이어야 한다");
+        }
+        JsonNode orderNode = Content.requireNode(node, "order", w);
+        if (!orderNode.isIntegralNumber() || orderNode.asInt() < 0 || orderNode.asInt() > SHAPE_ORDER_MAX) {
+            throw new IllegalStateException(w + ": order는 0~" + SHAPE_ORDER_MAX + " 정수다");
+        }
+        List<Check> checks = new java.util.ArrayList<>();
+        JsonNode when = node.get("when");
+        if (when != null && !when.isNull()) {
+            if (!when.isArray() || when.isEmpty() || when.size() > SHAPE_WHEN_MAX) {
+                throw new IllegalStateException(w + ": when은 1~" + SHAPE_WHEN_MAX + "개 배열이다(기본 정의면 when을 빼낸다)");
+            }
+            int i = 0;
+            for (JsonNode c : when) {
+                String cw = w + " / when[" + i++ + "]";
+                boolean prefix = c.has("starts_with");
+                boolean contains = c.has("contains");
+                if (prefix == contains) {
+                    throw new IllegalStateException(cw + ": starts_with와 contains 중 하나만 적는다");
+                }
+                String bytes = c.path(prefix ? "starts_with" : "contains").asText("");
+                checkShapeBytes(bytes, cw);
+                int within = 0;
+                if (contains) {
+                    JsonNode wn = c.get("within");
+                    if (wn == null || !wn.isIntegralNumber() || wn.asInt() < 1 || wn.asInt() > SHAPE_WITHIN_MAX) {
+                        throw new IllegalStateException(cw + ": contains에는 within 1~" + SHAPE_WITHIN_MAX + "이 있어야 한다");
+                    }
+                    within = wn.asInt();
+                    if (within < bytes.length()) {
+                        throw new IllegalStateException(cw + ": within(" + within + ")이 contains 길이보다 짧다 — 늘 거짓이다");
+                    }
+                } else if (c.has("within")) {
+                    throw new IllegalStateException(cw + ": within은 contains에만 쓴다");
+                }
+                java.util.Iterator<String> names = c.fieldNames();
+                while (names.hasNext()) {
+                    String n = names.next();
+                    if (!n.equals("starts_with") && !n.equals("contains") && !n.equals("within") && !Content.isComment(n)) {
+                        throw new IllegalStateException(cw + ": 모르는 칸 '" + n + "'");
+                    }
+                }
+                checks.add(new Check(bytes, within));
+            }
+        }
+        return new Shape(group, orderNode.asInt(), checks);
+    }
+
+    /** 비교 바이트: 출력 가능한 ASCII(0x20~0x7E) 1~32바이트. 바이트 단위 비교만 하므로 다중 바이트 글자를 받지 않는다. */
+    private static void checkShapeBytes(String bytes, String where) {
+        if (bytes.isEmpty() || bytes.length() > SHAPE_BYTES_MAX) {
+            throw new IllegalStateException(where + ": 비교 바이트는 1~" + SHAPE_BYTES_MAX + "바이트다");
+        }
+        for (int i = 0; i < bytes.length(); i++) {
+            char c = bytes.charAt(i);
+            if (c < 0x20 || c > 0x7E) {
+                throw new IllegalStateException(where + ": 비교 바이트는 출력 가능한 ASCII만 쓴다(0x20~0x7E)");
+            }
+        }
     }
 
     /**
@@ -312,7 +464,8 @@ public record ParserDef(
                 quoteChars,
                 backslash,
                 arrays,
-                maxDepth);
+                maxDepth,
+                readShape(select, where));
     }
 
     private static Header readHeader(JsonNode body, String where) {

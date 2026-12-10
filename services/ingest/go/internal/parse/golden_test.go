@@ -228,6 +228,9 @@ func checkParsedColumns(t *testing.T, p *Parser, mod *catalog.Module, want map[s
 	}
 }
 
+// noTimeColumn은 원천 log-schema.json에 시각 칸이 없는 모듈이다(생성기 GoldenTest.NO_TIME_COLUMN과 같다, D6).
+var noTimeColumn = map[string]bool{"vmCallback": true}
+
 func checkHeader(t *testing.T, rec *journalv1alpha1.JournalRecord, want *goldenExpected) {
 	t.Helper()
 	h := want.JournalHeader
@@ -245,7 +248,15 @@ func checkHeader(t *testing.T, rec *journalv1alpha1.JournalRecord, want *goldenE
 	if rec.GetFlags() != wantFlags {
 		t.Errorf("flags=%#x, 기대 %#x", rec.GetFlags(), wantFlags)
 	}
-	if w, _ := h.EventTimeUS.Int64(); rec.GetEventTimeUs() != w {
+	w, _ := h.EventTimeUS.Int64()
+	if noTimeColumn[want.Module] {
+		// 원천에 시각 칸이 없는 모듈: 참조 매퍼는 0을 적고 ingest는 수신 시각으로 채운다(parse 규칙, 생성기 GoldenTest.NO_TIME_COLUMN).
+		if w != 0 {
+			t.Errorf("시각 칸 없는 모듈의 골든 event_time_us=%d, 기대 0", w)
+		}
+		w = rec.GetRecvTimeUs()
+	}
+	if rec.GetEventTimeUs() != w {
 		t.Errorf("event_time_us=%d, 기대 %d", rec.GetEventTimeUs(), w)
 	}
 }

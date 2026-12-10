@@ -1,12 +1,17 @@
 {
-  "$comment": "ATP(MDS) 탐지 로그 1001: 백틱 구분 CSV(작업 A23 PR 2). 앞 8칸이 DPX와 같은 공통 헤더(version, encrypt, type, count, id, module_id, date, time)다. 원천 logFormat: 'CSV / 구분자: `(backtick)'. 이 정의는 1001 하나만 다룬다 — MDS의 다른 로그(vm_callback)는 LEEF라 장비 하나가 두 형식을 보내는데, ingest는 장비마다 (장비 종류, 포맷 버전)으로 파서 하나만 고른다. 두 형식을 함께 받으려면 ingest가 줄 모양으로 파서를 고르는 기능이 필요하다(D·spec 후속).",
+  "$comment": "ATP(MDS) 탐지 로그 1001: 백틱 구분 CSV(작업 A23 PR 2). 앞 8칸이 DPX와 같은 공통 헤더(version, encrypt, type, count, id, module_id, date, time)다. 원천 logFormat: 'CSV / 구분자: `(backtick)'. MDS는 콜백 로그(vm_callback)를 LEEF로 보내 한 장비가 두 형식이다 — 형식 묶음 mds(S16, docs/spec/ingest-config.md §4.3.1)로 mds-leef2-v1과 묶고, 이 정의가 묶음의 기본이다. ATP 장비의 로그 유형은 이 정의 하나다.",
   "id": "mds-csv-v3",
   "version": 1,
   "select": {
     "device_types": [
       "ATP"
     ],
-    "format_version": "3"
+    "format_version": "3",
+    "shape": {
+      "group": "mds",
+      "order": 20,
+      "$comment": "묶음 mds의 기본 정의(when 없음) — LEEF 머리가 아닌 줄은 탐지 로그 CSV로 읽는다(S16)."
+    }
   },
   "framing": {
     "kind": "none",

@@ -69,20 +69,21 @@ var EnvelopeFields = []string{"syslog.pri", "syslog.facility", "syslog.severity"
 type RejectReason uint8
 
 const (
-	RejectEmptyLine      RejectReason = 0 // empty_line
-	RejectLineTooLong    RejectReason = 1 // line_too_long
-	RejectTooFewFields   RejectReason = 2 // too_few_fields
-	RejectTooManyFields  RejectReason = 3 // too_many_fields
-	RejectFieldTooLong   RejectReason = 4 // field_too_long
-	RejectFramingInvalid RejectReason = 5 // framing_invalid
-	RejectUnknownModule  RejectReason = 6 // unknown_module
-	RejectSyntaxInvalid  RejectReason = 7 // syntax_invalid
-	RejectNestingTooDeep RejectReason = 8 // nesting_too_deep
-	RejectDuplicateKey   RejectReason = 9 // duplicate_key
+	RejectEmptyLine      RejectReason = 0  // empty_line
+	RejectLineTooLong    RejectReason = 1  // line_too_long
+	RejectTooFewFields   RejectReason = 2  // too_few_fields
+	RejectTooManyFields  RejectReason = 3  // too_many_fields
+	RejectFieldTooLong   RejectReason = 4  // field_too_long
+	RejectFramingInvalid RejectReason = 5  // framing_invalid
+	RejectUnknownModule  RejectReason = 6  // unknown_module
+	RejectSyntaxInvalid  RejectReason = 7  // syntax_invalid
+	RejectNestingTooDeep RejectReason = 8  // nesting_too_deep
+	RejectDuplicateKey   RejectReason = 9  // duplicate_key
+	RejectShapeUnmatched RejectReason = 10 // shape_unmatched
 )
 
 // RejectReasonNames는 거절 이유 번호의 이름이다(parse-rules.json의 reject_reasons, 지표·로그용).
-var RejectReasonNames = [...]string{"empty_line", "line_too_long", "too_few_fields", "too_many_fields", "field_too_long", "framing_invalid", "unknown_module", "syntax_invalid", "nesting_too_deep", "duplicate_key"}
+var RejectReasonNames = [...]string{"empty_line", "line_too_long", "too_few_fields", "too_many_fields", "field_too_long", "framing_invalid", "unknown_module", "syntax_invalid", "nesting_too_deep", "duplicate_key", "shape_unmatched"}
 
 // Limits는 한 줄·한 칸의 상한이다. 상한을 넘으면 거절한다(자원 고갈 방지).
 type Limits struct {
@@ -121,13 +122,27 @@ type Parser struct {
 
 	Arrays   ArrayMode // json
 	MaxDepth int       // json: 중첩 상한
+
+	// 형식 묶음(S16, docs/spec/ingest-config.md §4.3.1). ShapeGroup이 빈 문자열이면 묶음에 들지 않는다.
+	// 같은 묶음의 정의들 가운데 ShapeOrder 순으로 ShapeWhen이 모두 맞는 첫 정의를 고르고, ShapeWhen이 빈 정의가 기본이다.
+	ShapeGroup string
+	ShapeOrder int
+	ShapeWhen  []ShapeCheck
+}
+
+// ShapeCheck는 줄 머리 비교 하나다(S16). Within이 0이면 starts_with(0번째 바이트부터 같다), 양수면 contains
+// (앞 Within 바이트 안에서 시작해 끝난다). 정규식이 아니라 정해진 바이트 비교다.
+type ShapeCheck struct {
+	Bytes  string
+	Within int
 }
 
 // Parsers는 파서 정의 전체다. 선택 키는 (DeviceTypes, FormatVersion, 모듈)이다.
 var Parsers = []Parser{
 	{ID: "aips-leef2-v1", DeviceTypes: []string{"IPS"}, FormatVersion: "2.0", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF, ModuleSource: ModuleSourceHeader, ModuleColumn: -1, ModuleName: "eventid", MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x00, Quote: 0x00, Header: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, HeaderSep: 0x7c, PairSepHeader: 5, PairSep: 0x09, KVSep: 0x3d, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
 	{ID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, ModuleSource: ModuleSourceColumn, ModuleColumn: 5, ModuleName: "", MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
-	{ID: "mds-csv-v3", DeviceTypes: []string{"ATP"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, ModuleSource: ModuleSourceConst, ModuleColumn: -1, ModuleName: "1001", MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
+	{ID: "mds-csv-v3", DeviceTypes: []string{"ATP"}, FormatVersion: "3", Framing: FramingNone, FramingRequired: false, Body: BodyDelimited, ModuleSource: ModuleSourceConst, ModuleColumn: -1, ModuleName: "1001", MinFields: 8, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0, ShapeGroup: "mds", ShapeOrder: 20},
+	{ID: "mds-leef2-v1", DeviceTypes: []string{"ATP"}, FormatVersion: "3", Framing: FramingSyslogRFC5424, FramingRequired: false, Body: BodyLEEF, ModuleSource: ModuleSourceHeader, ModuleColumn: -1, ModuleName: "eventid", MinFields: 5, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x00, Quote: 0x00, Header: []string{"leefversion", "vendor", "product", "version", "eventid", "delimiter"}, HeaderSep: 0x7c, PairSepHeader: 5, PairSep: 0x09, KVSep: 0x3d, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0, ShapeGroup: "mds", ShapeOrder: 10, ShapeWhen: []ShapeCheck{{Bytes: "LEEF:", Within: 512}}},
 	{ID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, FormatVersion: "1", Framing: FramingSyslogRFC5424, FramingRequired: true, Body: BodyDelimited, ModuleSource: ModuleSourceColumn, ModuleColumn: 5, ModuleName: "", MinFields: 6, Limits: Limits{MaxLineBytes: 65536, MaxFields: 512, MaxFieldBytes: 8192}, DefaultTimezone: "UTC", DuplicateKey: DuplicateLast, Delimiter: 0x60, Quote: 0x00, PairSepHeader: -1, PairSep: 0x00, KVSep: 0x00, QuoteChars: "", BackslashEscape: false, Arrays: ArraysIndex, MaxDepth: 0},
 }
 
@@ -2028,5 +2043,30 @@ var ModuleColumns = map[ModuleID][]Column{
 		{Name: "client_id", FieldID: 148061, RawFieldID: 148125, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "client_id", Collation: "ci", Normalize: ""},
 		{Name: "vm_detect_name", FieldID: 148062, RawFieldID: 148126, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "vm_detect_name", Collation: "ci", Normalize: ""},
 		{Name: "vm_detect_user", FieldID: 148063, RawFieldID: 148127, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "vm_detect_user", Collation: "ci", Normalize: ""},
+	},
+	ModuleVmCallback: {
+		{Name: "leefversion", FieldID: 149000, RawFieldID: 149023, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "leefversion", Collation: "ci", Normalize: ""},
+		{Name: "vendor", FieldID: 149001, RawFieldID: 149024, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "vendor", Collation: "ci", Normalize: ""},
+		{Name: "product", FieldID: 149002, RawFieldID: 149025, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "product", Collation: "ci", Normalize: ""},
+		{Name: "version", FieldID: 149003, RawFieldID: 149026, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "version", Collation: "ci", Normalize: ""},
+		{Name: "eventid", FieldID: 149004, RawFieldID: 149027, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "eventid", Collation: "ci", Normalize: ""},
+		{Name: "delimiter", FieldID: 149005, RawFieldID: 149028, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "delimiter", Collation: "ci", Normalize: ""},
+		{Name: "device_id", FieldID: 149006, RawFieldID: 149029, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "dev.device_id", Collation: "ci", Normalize: ""},
+		{Name: "sensor_event_id", FieldID: 149007, RawFieldID: 149030, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "sensor_event_id", Collation: "ci", Normalize: ""},
+		{Name: "obj_id", FieldID: 149008, RawFieldID: 149031, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "obj_id", Collation: "ci", Normalize: ""},
+		{Name: "attacker", FieldID: 149009, RawFieldID: 149032, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "attacker", Collation: "ci", Normalize: ""},
+		{Name: "attacker_domain", FieldID: 149010, RawFieldID: 149033, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "attacker_domain", Collation: "ci", Normalize: ""},
+		{Name: "attacker_ip", FieldID: 149011, RawFieldID: 149034, Type: TypeIP, Mapped: true, TimeFormat: "", QueryName: "attacker_ip", Collation: "n/a", Normalize: ""},
+		{Name: "service_port", FieldID: 149012, RawFieldID: 149035, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "service_port", Collation: "ci", Normalize: ""},
+		{Name: "proto", FieldID: 149013, RawFieldID: 149036, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "dev.proto", Collation: "ci", Normalize: ""},
+		{Name: "severity", FieldID: 149014, RawFieldID: 149037, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "dev.severity", Collation: "ci", Normalize: ""},
+		{Name: "vm_detect_type", FieldID: 149015, RawFieldID: 149038, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "vm_detect_type", Collation: "ci", Normalize: ""},
+		{Name: "detect_name", FieldID: 149016, RawFieldID: 149039, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "detect_name", Collation: "ci", Normalize: ""},
+		{Name: "detect_category", FieldID: 149017, RawFieldID: 149040, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "detect_category", Collation: "ci", Normalize: ""},
+		{Name: "analysis_type", FieldID: 149018, RawFieldID: 149041, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "analysis_type", Collation: "ci", Normalize: ""},
+		{Name: "sid", FieldID: 149019, RawFieldID: 149042, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "sid", Collation: "ci", Normalize: ""},
+		{Name: "cnc_type", FieldID: 149020, RawFieldID: 149043, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "cnc_type", Collation: "ci", Normalize: ""},
+		{Name: "action", FieldID: 149021, RawFieldID: 149044, Type: TypeString, Mapped: true, TimeFormat: "", QueryName: "dev.action", Collation: "ci", Normalize: ""},
+		{Name: "info_path", FieldID: 149022, RawFieldID: 149045, Type: TypeString, Mapped: false, TimeFormat: "", QueryName: "info_path", Collation: "ci", Normalize: ""},
 	},
 }

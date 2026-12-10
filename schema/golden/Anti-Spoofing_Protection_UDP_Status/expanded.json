@@ -14,7 +14,7 @@
         "device_id": 0,
         "device_type": 4,
         "module_id": 3470,
-        "schema_version": 11,
+        "schema_version": 12,
         "flags": [ ],
         "expand_index": 0,
         "expand_count": 2
@@ -166,7 +166,7 @@
         "device_id": 0,
         "device_type": 4,
         "module_id": 3470,
-        "schema_version": 11,
+        "schema_version": 12,
         "flags": [ ],
         "expand_index": 1,
         "expand_count": 2

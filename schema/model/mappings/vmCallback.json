@@ -1,0 +1,55 @@
+{
+  "$comment": "MDS(ATP) VM 콜백 로그(vm_callback) → threat(작업 D6). 동적 분석 VM이 관찰한 C&C 콜백·정보 유출 신호. 공격지(attacker_ip — 분석 VM이 접속한 C&C)를 목적지로 둔다(콜백은 안에서 밖으로 나가는 연결이다). 진단명 → signature, 탐지 카테고리 → threat_category, 공격지 URL → url. 원천에 시각 칸이 없어 event_time은 수신 시각으로 채운다(parse 규칙). 심각도 값 목록은 추정(사전 mds_severity_level).",
+  "module": "vmCallback",
+  "module_label": "VM_Callback 로그(vmCallback)",
+  "parser": "mds-leef2-v1",
+  "category": "threat",
+  "ocsf": {
+    "$comment": "Detection Finding / Create(1)",
+    "class_uid": 2004,
+    "activity_id": 1
+  },
+  "common": [
+    {
+      "target": "action",
+      "transform": "dict",
+      "from": "action",
+      "table": "mds_callback_action",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "severity",
+      "transform": "dict",
+      "from": "severity",
+      "table": "mds_severity_level",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "dst_ip",
+      "transform": "copy",
+      "from": "attacker_ip"
+    },
+    {
+      "target": "dst_port",
+      "transform": "copy",
+      "from": "service_port"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "signature",
+      "transform": "copy",
+      "from": "detect_name"
+    },
+    {
+      "target": "threat_category",
+      "transform": "copy",
+      "from": "detect_category"
+    },
+    {
+      "target": "url",
+      "transform": "copy",
+      "from": "attacker"
+    }
+  ]
+}

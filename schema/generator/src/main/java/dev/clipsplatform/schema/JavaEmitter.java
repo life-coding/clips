@@ -591,6 +591,41 @@ final class JavaEmitter {
                     .append(")").append(i == parserDefs.size() - 1 ? ");\n" : ",\n");
         }
 
+        // S16 형식 묶음: Parser 레코드는 그대로 두고(직접 만드는 코드가 있다) 파서 id → 묶음 정보 표를 따로 낸다.
+        out.append("""
+
+                    /**
+                     * 줄 머리 비교 하나(S16, docs/spec/ingest-config.md §4.3.1). within이 0이면 starts_with, 양수면 contains(앞 within 바이트 안).
+                     */
+                    public record ShapeCheck(String bytes, int within) {
+                    }
+
+                    /**
+                     * 형식 묶음의 멤버 정보(S16). 같은 group의 정의들 가운데 order 순으로 when이 모두 맞는 첫 정의를 고르고, when이 빈 정의가 기본이다.
+                     */
+                    public record Shape(String group, int order, List<ShapeCheck> when) {
+                        public Shape {
+                            when = List.copyOf(when);
+                        }
+                    }
+
+                    /** 파서 id → 형식 묶음 정보. 묶음에 들지 않는 정의는 없다. */
+                    public static final Map<String, Shape> SHAPES = Map.ofEntries(
+                """);
+        List<ParserDef> shaped = parserDefs.stream().filter(d -> d.shape() != null).toList();
+        for (int i = 0; i < shaped.size(); i++) {
+            ParserDef d = shaped.get(i);
+            out.append("            Map.entry(").append(Names.quote(d.id())).append(", new Shape(")
+                    .append(Names.quote(d.shape().group())).append(", ").append(d.shape().order()).append(", List.of(");
+            for (int j = 0; j < d.shape().when().size(); j++) {
+                ParserDef.Check c = d.shape().when().get(j);
+                out.append(j == 0 ? "" : ", ").append("new ShapeCheck(").append(Names.quote(c.bytes())).append(", ")
+                        .append(c.within()).append(")");
+            }
+            out.append(")))").append(i == shaped.size() - 1 ? "" : ",").append("\n");
+        }
+        out.append("            );\n");
+
         out.append("""
 
                     /**

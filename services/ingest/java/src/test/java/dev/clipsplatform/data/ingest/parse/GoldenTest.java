@@ -32,6 +32,9 @@ import org.junit.jupiter.params.provider.MethodSource;
  */
 class GoldenTest {
 
+    /** 원천 log-schema.json에 시각 칸이 없는 모듈(생성기 GoldenTest.NO_TIME_COLUMN과 같다, 작업 D6). */
+    private static final java.util.Set<String> NO_TIME_COLUMN = java.util.Set.of("vmCallback");
+
     static Stream<String> goldenModules() throws IOException {
         try (Stream<Path> dirs = Files.list(ParseTestSupport.repoRoot().resolve("schema/golden"))) {
             // formats/는 모듈 골든이 아니라 형식 골든이다(작업 A10, FormatGoldenTest가 읽는다).
@@ -67,7 +70,7 @@ class GoldenTest {
         checkParsedColumns(parsed.parser(), mod, (Map<String, Object>) want.get("parsed_columns"));
 
         JournalRecordView rec = parsed.record();
-        checkHeader(rec, (Map<String, Object>) want.get("journal_header"));
+        checkHeader(rec, (Map<String, Object>) want.get("journal_header"), NO_TIME_COLUMN.contains((String) want.get("module")));
         checkFields(rec, (List<Object>) want.get("fields"));
         assertArrayEquals(line, rec.rawBytes(), "raw가 원문과 다르다");
     }
@@ -89,7 +92,7 @@ class GoldenTest {
     }
 
     @SuppressWarnings("unchecked")
-    private static void checkHeader(JournalRecordView rec, Map<String, Object> h) {
+    private static void checkHeader(JournalRecordView rec, Map<String, Object> h, boolean noTimeColumn) {
         assertEquals(num(h.get("module_id")), rec.moduleId(), "module_id");
         assertEquals(num(h.get("device_type")), rec.deviceType(), "device_type");
         assertEquals(num(h.get("schema_version")), rec.schemaVersion(), "schema_version");
@@ -108,7 +111,13 @@ class GoldenTest {
             };
         }
         assertEquals(flags, rec.flags(), "flags");
-        assertEquals(((BigDecimal) h.get("event_time_us")).longValueExact(), rec.eventTimeUs(), "event_time_us");
+        long wantTime = ((BigDecimal) h.get("event_time_us")).longValueExact();
+        if (noTimeColumn) {
+            // 원천에 시각 칸이 없는 모듈: 참조 매퍼는 0을 적고 ingest는 수신 시각으로 채운다(parse 규칙).
+            assertEquals(0, wantTime, "시각 칸 없는 모듈의 골든 event_time_us");
+            wantTime = rec.recvTimeUs();
+        }
+        assertEquals(wantTime, rec.eventTimeUs(), "event_time_us");
     }
 
     private static int num(Object o) {

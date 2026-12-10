@@ -202,6 +202,13 @@ example로 로그를 만들고 description·detail도 저장소에 남으므로,
 | `xtg-syslog-csv-v1` | NGFW (제품 XTG) | Syslog(RFC 5424) 헤더 + 백틱 CSV |
 | `dpx-csv-v3` | DDOS (제품 DPX) | 백틱 CSV |
 | `aips-leef2-v1` | IPS (제품 AIPS) | LEEF 2.0, Tab 구분 `key=value` |
+| `mds-csv-v3` | ATP (제품 MDS) | 백틱 CSV(탐지 1001) — 형식 묶음 `mds`의 기본 |
+| `mds-leef2-v1` | ATP (제품 MDS) | LEEF 2.0(VM 콜백) — 형식 묶음 `mds`, 앞 512바이트 안에 `LEEF:` |
+
+**형식 묶음 `select.shape`** (S16·D6, [ingest-config.md §4.3.1](../docs/spec/ingest-config.md)): 한 장비가 형식 여럿을 보내면 같은 장비 유형의 정의들을
+`group`으로 묶는다. ingest는 장비의 로그 유형이 가리키는 정의가 묶음이면, 원문 줄 머리를 `order` 순으로 `when`(`starts_with` 1~32바이트 ·
+`contains` + `within` ≤ 1024, 모두 AND)과 비교해 첫 맞는 정의를, 없으면 `when` 없는 기본 정의를 고른다. 기본도 없으면 거절 `shape_unmatched`.
+생성기(`ParserDef.readShape`·`checkShapeGroups`)와 ingest `mapcompile`이 같은 규칙(묶음 2~8개, 같은 `device_types`, `order` 유일, 기본 ≤ 1)으로 거절한다.
 
 파서 id에는 제품 포맷 이름이 남아 있다 — 포맷은 제품이 정하는 장비 지식이라 콘텐츠 안에서는 괜찮다(ADR-0009). `tg-csv-v3`는 A8에서 지웠다.
 

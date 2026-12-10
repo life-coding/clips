@@ -62,6 +62,7 @@ public final class Modules {
     public static final int MODULE_SYSTEM_ADMIN = 2301; // 관리자 로그 (Admin)
     public static final int MODULE_SYSTEM_INFO = 2302; // 이벤트 로그 (Event)
     public static final int MODULE_1001 = 1001; // 탐지 로그
+    public static final int MODULE_VMCALLBACK = 1000028; // VM_Callback 로그
 
     // 장비 종류 코드
     public static final int DEVICE_TYPE_NGFW = 1; // 방화벽
@@ -150,7 +151,8 @@ public final class Modules {
             new Module(2404, "lw_vpn_state", "auth_vpn", "xtg-syslog-csv-v1", List.of("NGFW"), 12, "2404"),
             new Module(2301, "system_admin", "system", "xtg-syslog-csv-v1", List.of("NGFW"), 19, "2301"),
             new Module(2302, "system_info", "system", "xtg-syslog-csv-v1", List.of("NGFW"), 19, "2302"),
-            new Module(1001, "1001", "file_malware", "mds-csv-v3", List.of("ATP"), 64, "1001"));
+            new Module(1001, "1001", "file_malware", "mds-csv-v3", List.of("ATP"), 64, "1001"),
+            new Module(1000028, "vmCallback", "threat", "mds-leef2-v1", List.of("ATP"), 23, "vm_callback"));
 
     /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */
     private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(
@@ -208,7 +210,8 @@ public final class Modules {
             Map.entry("2404", 2404),
             Map.entry("2301", 2301),
             Map.entry("2302", 2302),
-            Map.entry("1001", 1001));
+            Map.entry("1001", 1001),
+            Map.entry("vm_callback", 1000028));
 
     private Modules() {
     }
