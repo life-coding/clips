@@ -166,7 +166,12 @@ ingest는 장비를 **송신 주소**로 알아본다. 한 PC에서 장비 여�
 loggen --proto tcp --addr 127.0.0.1:5515 --source-ip 127.0.0.11 --mix traffic_allow=6,traffic_deny=3,security_ips=1 --eps 40
 ```
 
-시간대가 없는 시각 칸(IPS `stime`, DPX 날짜·시각)은 **UTC 벽시계**로 쓴다 — 실시간과 과거 구간이 같고, ingest 장비 시간대 기본(UTC)과 맞는다.
+시간대가 없는 시각 칸(IPS `stime`, DPX 날짜·시각)은 기본으로 **UTC 벽시계**로 쓴다 — 실시간과 과거 구간이 같고, ingest 장비 시간대 기본(UTC)과 맞는다.
+현지 시각으로 보내는 장비를 흉내 내려면 `--device-tz Asia/Seoul`(IANA 이름, `counters`에도 있다)을 주고 **ingest 장비 대장의 그 장비 시간대도 같게** 둔다(B8).
+RFC 5424 헤더 시각은 시간대(`Z`)를 담으므로 늘 UTC다.
+
+위협 정보 일치(콘텐츠 `security.threat_intel_matches`, 공통 칸 `threat_intel_type`)는 모듈이 정한다 — `security_cnc`(cnc)·`traffic_blacklist`·
+`Aips_Blacklist`(blacklist)·`security_siteguard`(malicious_site)·`security_dns`(dns)·`security_webfilter`(web_category)를 `--mix`에 넣는다.
 
 ### 과거 구간 채우기 (30일·90일 데이터셋)
 

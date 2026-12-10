@@ -63,6 +63,19 @@ type Options struct {
 	// ProbeTrailer는 줄 끝에 " #clipsgen seq=.. ts=.."를 붙인다. logsink가
 	// 유실·지연을 세기 위한 표시이고, 실제 장비 로그에는 없다. 기본은 꺼짐이다.
 	ProbeTrailer bool
+
+	// DeviceTZ는 시간대 없는 시각 칸(IPS stime, DPX 날짜·시각)을 쓸 벽시계의 시간대다. nil이면 UTC(B7).
+	// 현지 시각으로 보내는 장비를 흉내 낼 때 준다 — 그때는 ingest 장비 대장의 시간대도 같게 둔다(B8).
+	// RFC 5424 헤더는 시간대를 담으므로(Z) 이 값과 무관하게 UTC다.
+	DeviceTZ *time.Location
+}
+
+// wallZone은 시간대 없는 시각 칸의 시간대다.
+func (o Options) wallZone() *time.Location {
+	if o.DeviceTZ == nil {
+		return time.UTC
+	}
+	return o.DeviceTZ
 }
 
 // syslog 기본값. facility 16 = local0, severity 6 = informational (RFC 5424 §6.2.1).
@@ -355,6 +368,7 @@ func (g *Generator) Append(dst []byte, seq uint64, t time.Time) []byte {
 
 	c := &g.ctx
 	c.time = t
+	c.wall = t.In(g.opt.wallZone())
 	c.seq = seq
 	c.devIdx = c.rng.IntN(len(p.devNames))
 	c.srcIdx = g.pools.srcIP.pickIndex(c.rng.Float64())

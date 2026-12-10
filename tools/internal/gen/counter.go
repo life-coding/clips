@@ -210,7 +210,8 @@ type counterGroup struct {
 // 끝까지 순서대로 쓴다. 같은 Seed·같은 설정·같은 시각 열이면 같은 바이트가 나온다.
 type CounterGenerator struct {
 	cfg      CounterConfig
-	secs     float64 // Interval(초)
+	secs     float64        // Interval(초)
+	wallZone *time.Location // 시간대 없는 시각 칸의 시간대(Options.DeviceTZ)
 	rng      *rand.Rand
 	ctx      evctx
 	pools    *pools
@@ -231,7 +232,7 @@ func NewCounter(mods []*logschema.Module, cfg CounterConfig, opt Options) (*Coun
 	if err := cfg.validate(); err != nil {
 		return nil, fmt.Errorf("카운터 설정: %w", err)
 	}
-	g := &CounterGenerator{cfg: cfg, secs: cfg.Interval.Seconds()}
+	g := &CounterGenerator{cfg: cfg, secs: cfg.Interval.Seconds(), wallZone: opt.wallZone()}
 
 	// 장비 유형별 무리를 먼저 정해야 장비 ID 풀의 크기를 안다.
 	byType := map[string]*counterGroup{}
@@ -325,6 +326,7 @@ func (g *CounterGenerator) AppendTick(dst []byte, offs []int, t time.Time) ([]by
 	g.computeTraffic(t)
 	c := &g.ctx
 	c.time = t
+	c.wall = t.In(g.wallZone)
 	c.seq = uint64(g.tick)
 	for _, m := range g.modules {
 		for dev := 0; dev < g.cfg.Devices; dev++ {

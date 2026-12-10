@@ -269,8 +269,8 @@ public final class DeviceRegistry {
      */
     public void insertSeed(Connection tx, SeedDevice seed, long revision) throws SQLException, RegistryRejection {
         DeviceSpec spec = new DeviceSpec(seed.name(), seed.deviceTypeCode(), seed.siteId(), IdentMode.IP,
-                new MatchKeys(List.of(seed.sourceIp()), List.of(), List.of(), List.of()), Optional.empty(),
-                Optional.empty(), true);
+                new MatchKeys(seed.sourceIps(), List.of(), List.of(), List.of()), Optional.empty(),
+                seed.timezone(), true);
         NormalizedSpec normalized = NormalizedSpec.of(spec);
         normalized.checkReferences(references.view(tx), seed.tenantId());
         checkConflicts(tx, seed.tenantId(), normalized, seed.id());

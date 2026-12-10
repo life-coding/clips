@@ -12,6 +12,8 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	// --device-tz(IANA 시간대)를 Go가 깔리지 않은 PC(Windows 어플라이언스 등)에서도 읽게 시간대 자료를 실행 파일에 넣는다(약 450 KB).
+	_ "time/tzdata"
 
 	"github.com/life-coding/clips/tools/internal/cli"
 )

@@ -36,6 +36,8 @@ type options struct {
 	// sourceIP는 보내는 쪽 IP다(B7). ingest는 장비를 송신 주소로 알아보므로 한 PC에서 여러 장비를 흉내 내려면
 	// 장비마다 다른 루프백 주소(127.0.0.x)로 보낸다. counters는 자기 --source-ip를 쓴다.
 	sourceIP string
+	// deviceTZ는 시간대 없는 시각 칸을 쓸 장비 시간대(IANA 이름)다. 비면 UTC(B8).
+	deviceTZ string
 
 	proto      string
 	addr       string
@@ -130,6 +132,7 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 	fs.BoolVar(&o.jsonOutput, "json", false, "종료 요약을 JSON으로 표준출력에 쓴다")
 	fs.BoolVar(&o.printOne, "print-one", false, "모듈마다 한 줄만 만들어 표준출력에 쓰고 끝낸다 (포맷 확인용)")
 	fs.StringVar(&o.sourceIP, "source-ip", "", "보내는 쪽 IP (비우면 운영체제가 고른다). ingest는 장비를 송신 주소로 알아본다")
+	registerDeviceTZFlag(fs, o)
 
 	fs.Usage = func() {
 		cli.Logf(stderr, "loggen — 스키마 기반 로그 생성기 (작업 B1)\n\n사용법:\n  loggen [옵션]\n\nPoC 대상 모듈:\n  %s\n\n옵션:\n",
@@ -149,6 +152,24 @@ func parseFlags(args []string, stderr io.Writer) (*options, error) {
 }
 
 // registerTransportFlags는 전송 플래그를 등록한다. 이벤트 생성(B1)과 카운터 생성(B5, loggen counters)이 함께 쓴다.
+// registerDeviceTZFlag는 이벤트·카운터 명령이 함께 쓰는 --device-tz다.
+func registerDeviceTZFlag(fs *flag.FlagSet, o *options) {
+	fs.StringVar(&o.deviceTZ, "device-tz", "", "시간대 없는 시각 칸(IPS stime, DPX 날짜·시각)을 쓸 장비 시간대 (IANA 이름, 예: Asia/Seoul).\n"+
+		"비우면 UTC. 현지 시각으로 보내는 장비를 흉내 낼 때 — ingest 장비 대장의 시간대도 같게 둔다")
+}
+
+// deviceZone은 --device-tz를 읽는다. 비면 nil(UTC).
+func (o *options) deviceZone() (*time.Location, error) {
+	if o.deviceTZ == "" {
+		return nil, nil
+	}
+	loc, err := time.LoadLocation(o.deviceTZ)
+	if err != nil {
+		return nil, fmt.Errorf("--device-tz %q를 읽지 못했다: %w", o.deviceTZ, err)
+	}
+	return loc, nil
+}
+
 func registerTransportFlags(fs *flag.FlagSet, o *options) {
 	fs.StringVar(&o.proto, "proto", string(send.KindUDP), fmt.Sprintf("전송 방식 %v", send.Kinds))
 	fs.StringVar(&o.addr, "addr", "127.0.0.1:5514", "대상 host:port")
