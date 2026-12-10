@@ -9,6 +9,8 @@
 #   모두 선택 속성 추가다(옛 server 응답·옛 화면 모두 그대로 유효). 펼치기 구현 H16, 화면 J16.
 # S11 (2026-12-10): 보조 질의(inputs·then·bind·time.anchor)·위험 점수 모델 풀기·카드 장비 유형 칩·탭 머리 "!"(badge.when)·
 #   보조 질의별 알약·인자 필드(input_fields) — spec/content/README.md §4.21~§4.28. 모두 선택 속성 추가다. 펼치기 H 후속, 화면 J15.
+# S12 (2026-12-10): 질의 time.lookback(되돌아보기)·행 조건 within_range·사건 띠(event_strip)·행 꼬리표(tags)·원천 entities —
+#   spec/content/README.md §4.29~§4.32. 응답 모양은 그대로다(viz·time·source는 콘텐츠 그대로 옮긴다).
 # 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
 openapi: 3.1.0
 
@@ -939,7 +941,7 @@ components:
             $ref: 'common.yaml#/components/schemas/FieldName'
 
     QueryTimeOrNull:
-      description: 기준 행으로 정하는 기간(spec/content/widget.schema.json `QueryTime` 그대로). 화면 기간이면 `null`.
+      description: 질의 기간(spec/content/widget.schema.json `QueryTime` 그대로) — 기준 행(`anchor`, S11) 또는 되돌아보기(`lookback`, S12 — 화면이 [to − max(lookback, 화면 기간), to)로 푼다). 화면 기간이면 `null`.
       oneOf:
         - type: object
           x-json-schema: ../content/widget.schema.json#/$defs/QueryTime

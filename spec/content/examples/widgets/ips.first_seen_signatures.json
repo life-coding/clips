@@ -1,0 +1,47 @@
+{
+  "$comment": "S12 예제(NW1): 이 기간에 처음 나온 공격명. 질의는 화면 기간 끝에서 30일을 되돌아본 기간(time.lookback)으로 공격명마다 처음·마지막 본 시각을 읽고, 화면은 처음 본 시각이 화면 기간 안인 행만 남긴다(row_filter within_range). 공격명은 값 종류가 적어 레코드 집계(롤업 1d)로 된다(SC2-D4 (c)). 처음 본 시각 늦은 순이라 limit에 잘려도 '처음'인 행은 앞에 있다.",
+  "version": "v0",
+  "id": "ips.first_seen_signatures",
+  "spec_ref": "NW1",
+  "title": "처음 나온 공격명",
+  "question": "지난 30일에 없던 공격명이 이 기간에 나왔나?",
+  "group": "any",
+  "scope": { "category": "threat" },
+  "requires": ["ir.metric.min", "ir.metric.max"],
+  "source": {
+    "kind": "stats",
+    "time": { "lookback": "30d" },
+    "aggregation": {
+      "kind": "group_by",
+      "fields": ["signature"],
+      "metrics": [
+        { "op": "min", "field": "event_time", "alias": "first_seen" },
+        { "op": "max", "field": "event_time", "alias": "last_seen" },
+        { "op": "count" }
+      ],
+      "sort": [{ "key": "first_seen", "order": "desc" }],
+      "limit": 50
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      { "column": "signature", "label": "공격명" },
+      { "column": "first_seen", "label": "처음 본 시각", "unit": "timestamp" },
+      { "column": "last_seen", "label": "마지막", "unit": "timestamp" },
+      { "column": "count", "label": "30일 건수", "unit": "count", "bar": true }
+    ],
+    "row_filter": { "column": "first_seen", "within_range": true }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      { "kind": "filter", "columns": ["signature"] },
+      { "kind": "exclude", "columns": ["signature"] },
+      { "kind": "search" }
+    ],
+    "target": { "screen": "search" },
+    "pass": [{ "column": "signature", "to": "signature" }]
+  }
+}

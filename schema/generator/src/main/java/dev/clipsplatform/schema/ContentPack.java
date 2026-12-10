@@ -62,7 +62,7 @@ public final class ContentPack {
      * S11 칸의 뜻 검사(V21~V28)는 {@code Checker.queries}·{@code checkComputed}·{@code checkPlacedComputed}가 한다.
      */
     private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area",
-            "heatmap_week", "phase_compare", "layers");
+            "heatmap_week", "phase_compare", "layers", "event_strip");
 
     /** 위젯 원천 자신의 질의 이름(README §4.21). 보조 질의 ID로 쓸 수 없다. */
     static final String MAIN = "main";
@@ -975,6 +975,24 @@ public final class ContentPack {
          * {@code per}로 묶어 계산한 표({@code per} + 계산한 칸)를 그린다 — 그래서 V5는 원천 결과가 아니라 이 표로 본다(V13).
          */
         List<String> drawnColumns(JsonNode viz, JsonNode source, String sourceKind, List<String> columns, String where) {
+            List<String> drawn = drawnBeforeTags(viz, source, sourceKind, columns, where);
+            JsonNode tags = viz.get("tags");
+            if (tags == null || tags.isNull()) {
+                return drawn;
+            }
+            // S12 행 꼬리표(README §4.32): 화면이 규칙으로 꼬리표 칸을 더한다. 규칙 조건은 꼬리표 전의 표를 본다.
+            // 뜻 검사(이름 겹침·규칙 칸, V32)는 A 후속 — 여기서는 칸을 표에 더하고 조건 칸만 본다.
+            int i = 0;
+            for (JsonNode rule : tags.path("rules")) {
+                rowConditions(rule.get("when"), drawn, where + " / tags / rules[" + i++ + "] / when", "V32");
+            }
+            List<String> out = new ArrayList<>(drawn);
+            out.add(Content.requireText(tags, "name", where + " / tags"));
+            return out;
+        }
+
+        /** 꼬리표를 더하기 전의 표(S10 derive·row_count, S11 점수). */
+        List<String> drawnBeforeTags(JsonNode viz, JsonNode source, String sourceKind, List<String> columns, String where) {
             String kind = viz.path("kind").asText();
             if ("device_status".equals(sourceKind) && "stat".equals(kind)) {
                 if (!ROW_COUNT.equals(viz.path("value").path("column").asText())) {
@@ -1102,7 +1120,7 @@ public final class ContentPack {
             if ("previous_period".equals(source.path("compare").asText()) && !"stat".equals(kind) && !rankChange) {
                 throw new IllegalStateException(where + ": compare는 stat에만 쓴다(V10)");
             }
-            for (String path : List.of("value/column", "series", "row", "bar", "start", "end", "label", "x", "y",
+            for (String path : List.of("value/column", "series", "row", "bar", "start", "end", "label", "x", "y", "lane",
                     "category", "split/column", "open_when/column", "row_filter/column")) {
                 JsonNode c = viz.at("/" + path);
                 if (c.isTextual()) {
