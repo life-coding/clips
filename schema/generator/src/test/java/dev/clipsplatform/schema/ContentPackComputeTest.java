@@ -116,20 +116,20 @@ class ContentPackComputeTest {
         rejects("V21", "없는 질의", p -> ((ObjectNode) p.input("analysis.source_risk", 0).get("then").get(0)).put("input", "nope"));
         rejects("V21", "결과 칸", p -> ((ObjectNode) p.input("analysis.source_risk", 0).get("then").get(0)).put("column", "dst_ip"));
         rejects("V21", "type", p -> ((ObjectNode) p.input("analysis.source_risk", 0).get("then").get(0)).put("type", "string"));
-        // 필드는 그 질의(보조 질의 scope traffic)의 범위로 본다 — threat 칸은 거절.
+        // 필드는 그 질의(보조 질의 seen = 원천 entities)의 범위로 본다 — 레코드 칸은 거절.
         rejects("V3", "signature", p -> ((ObjectNode) p.input("analysis.source_risk", 1).get("then").get(0))
                 .put("field", "signature").put("type", "string"));
-        // 순환: high → allowed → high.
+        // 순환: high → seen → high.
         rejects("V21", "순환", p -> {
-            ((ObjectNode) p.input("analysis.source_risk", 0).get("then").get(0)).put("input", "allowed");
+            ((ObjectNode) p.input("analysis.source_risk", 0).get("then").get(0)).put("input", "seen").put("column", "entity_ip");
             ((ObjectNode) p.input("analysis.source_risk", 1).get("then").get(0)).put("input", "high");
         });
-        // 깊이 3: z → allowed → high → main(보조 질의 셋은 스키마가 막지만 뜻 검사도 깊이를 본다).
+        // 깊이 3: z → seen → high → main(보조 질의 셋은 스키마가 막지만 뜻 검사도 깊이를 본다).
         rejects("V21", "깊이", p -> {
             ((ObjectNode) p.input("analysis.source_risk", 1).get("then").get(0)).put("input", "high");
             ((ArrayNode) p.source("analysis.source_risk").get("inputs")).add(json("{\"id\":\"z\",\"kind\":\"stats\","
                     + "\"scope\":{\"category\":\"traffic\"},\"aggregation\":{\"kind\":\"count\"},"
-                    + "\"then\":[{\"input\":\"allowed\",\"column\":\"src_ip\",\"field\":\"src_ip\",\"type\":\"ip\"}]}"));
+                    + "\"then\":[{\"input\":\"seen\",\"column\":\"entity_ip\",\"field\":\"src_ip\",\"type\":\"ip\"}]}"));
         });
         rejects("V21", "검색 원천", p -> ((ObjectNode) p.source("ddos.attack_phase_compare").get("time").get("anchor"))
                 .put("input", "main"));
@@ -187,7 +187,7 @@ class ContentPackComputeTest {
     void score() {
         rejects("V23", "모델", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score")).put("model", "nope"));
         rejects("V23", "항목", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score").get("factors").get(0))
-                .put("factor", "first_seen"));
+                .put("factor", "allowed_after"));
         rejects("V5", "dst_ip", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score")).put("key", "dst_ip"));
         rejects("V5", "sum_bytes", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score").get("columns").get(4))
                 .put("column", "sum_bytes"));
@@ -203,8 +203,11 @@ class ContentPackComputeTest {
                 .put("column", "count"));
         rejects("V23", "FIREWALL", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score").get("factors").get(5))
                 .set("device_types", json("[\"FIREWALL\"]")));
-        rejects("V23", "키", p -> ((ObjectNode) p.input("analysis.source_risk", 1).get("aggregation"))
-                .set("fields", json("[\"dst_ip\"]")));
+        // S14: 입력의 키 칸(columns[].key)이 그 질의 결과 칸이어야 한다. 빼면 score.key(src_ip)로 찾는데 개체 원천에는 없다.
+        rejects("V23", "키 칸", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score").get("columns").get(6))
+                .put("key", "entity_value"));
+        rejects("V23", "columns[].key", p -> ((ObjectNode) p.viz("analysis.source_risk").get("score").get("columns").get(6))
+                .remove("key"));
     }
 
     @Test

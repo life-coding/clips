@@ -73,7 +73,7 @@ class ContentComputeTest {
         JsonObject widget = widget(board(RegisteredDeviceTypes.UNKNOWN), "analysis.source_risk");
         JsonObject source = (JsonObject) at(widget, "source");
         List<Json> inputs = items(source, "inputs");
-        assertEquals(List.of("high", "allowed"), inputs.stream().map(i -> text(i, "id")).toList());
+        assertEquals(List.of("high", "seen"), inputs.stream().map(i -> text(i, "id")).toList());
         for (Json input : inputs) {
             assertEquals(Set.of("id", "kind", "request", "auto_interval", "then", "bind", "time"),
                     ((JsonObject) input).names(), "content.yaml WidgetInput 필수 칸");
@@ -82,14 +82,16 @@ class ContentComputeTest {
             assertEquals(0, ((JsonArray) at(input, "bind")).size());
             assertEquals("main", text(((JsonArray) at(input, "then")).get(0), "input"));
         }
-        // high: 위젯 범위(threat) + 상수(고위험)를 푼 노드. allowed: 자기 범위(traffic) + action = allow.
+        // high: 위젯 범위(threat) + 상수(고위험)를 푼 노드. seen(S14): 원천 entities, 자기 범위 {}(위젯의 threat 범위를 받지 않는다) + 개체 종류 조건.
         String high = write(at(inputs.get(0), "request", "filter"));
         assertTrue(high.contains("\"value\":\"threat\""), high);
         assertTrue(high.contains("\"field\":\"severity\""), high);
         assertFalse(high.contains("const_ref"), high);
-        String allowed = write(at(inputs.get(1), "request", "filter"));
-        assertTrue(allowed.contains("\"value\":\"traffic\"") && !allowed.contains("\"value\":\"threat\""), allowed);
-        assertTrue(allowed.contains("\"value\":\"allow\""), allowed);
+        assertEquals("entities", text(at(inputs.get(1), "request"), "source"));
+        String seen = write(at(inputs.get(1), "request", "filter"));
+        assertTrue(seen.contains("\"field\":\"entity_kind\"") && seen.contains("\"value\":\"src_ip\""), seen);
+        // category = threat은 개체 행의 칸 조건으로 적은 것 하나뿐이다(위젯 범위에서 온 조건이 겹치지 않는다).
+        assertEquals(1, seen.split("\"field\":\"category\"", -1).length - 1, seen);
         // 원천에 S11 칸이 없으면 응답에도 없다(옛 화면이 보는 모양 그대로).
         assertFalse(source.has("then") || source.has("bind") || source.has("time"));
     }
@@ -129,8 +131,12 @@ class ContentComputeTest {
         Map<String, JsonObject> slots = slots(board);
         JsonObject risk = slots.get("analysis.source_risk");
         JsonObject inputFields = (JsonObject) at(risk, "input_fields");
-        assertEquals(Set.of("high", "allowed"), inputFields.names());
-        for (String id : inputFields.names()) {
+        assertEquals(Set.of("high", "seen"), inputFields.names());
+        // seen(S14)은 원천 entities — 레코드 칸 src_ip·dst_ip가 없어 인자 ip·알약 src_ip가 붙지 않는다(행은 then으로 좁혀진다).
+        JsonObject seenEntry = (JsonObject) at(inputFields, "seen");
+        assertEquals(List.of(), names(at(seenEntry, "param_fields", "ip")));
+        assertFalse(names(at(seenEntry, "filter_fields")).contains("src_ip"));
+        for (String id : List.of("high")) {
             JsonObject entry = (JsonObject) at(inputFields, id);
             assertEquals(Set.of("filter_fields", "param_fields"), entry.names());
             // 공통 필드 src_ip·dst_ip는 어느 범위에서나 붙는다. attack_id는 레코드 범위에 없다.
@@ -187,8 +193,8 @@ class ContentComputeTest {
         ContentBoards boards = build(pack(w -> w.equals("analysis.source_risk"), widget -> {
             JsonObject source = (JsonObject) widget.find("source").orElseThrow();
             List<Json> inputs = new ArrayList<>(((JsonArray) source.find("inputs").orElseThrow()).items());
-            JsonObject allowed = (JsonObject) inputs.get(1);
-            inputs.set(1, ContentJson.with(allowed, "filter", json(
+            JsonObject seen = (JsonObject) inputs.get(1);
+            inputs.set(1, ContentJson.with(seen, "filter", json(
                     "[{\"op\":\"eq\",\"field\":\"no_such_field\",\"value\":{\"type\":\"string\",\"value\":\"x\"}}]")));
             return ContentJson.with(widget, "source", ContentJson.with(source, "inputs", JsonArray.of(inputs)));
         }), RegisteredDeviceTypes.UNKNOWN);
@@ -196,7 +202,7 @@ class ContentComputeTest {
                 "analysis.source_risk"), "availability");
         assertEquals("unavailable", text(availability, "state"));
         String reasons = write(availability);
-        assertTrue(reasons.contains("field_missing") && reasons.contains("보조 질의 allowed")
+        assertTrue(reasons.contains("field_missing") && reasons.contains("보조 질의 seen")
                 && reasons.contains("no_such_field"), reasons);
     }
 
@@ -399,9 +405,9 @@ class ContentComputeTest {
         assertFails("analysis.source_risk", w -> inputs(w, list -> replaceMember(list, 0, "id", Json.of("main"))));
         assertFails("analysis.source_risk", w -> inputs(w, list -> replaceMember(list, 0, "then", json(
                 "[{\"input\":\"nowhere\",\"column\":\"src_ip\",\"field\":\"src_ip\",\"type\":\"ip\"}]"))));
-        // high ← allowed ← high: 순환.
+        // high ← seen ← high: 순환.
         assertFails("analysis.source_risk", w -> inputs(w, list -> replaceMember(
-                replaceMember(list, 0, "then", json(then("allowed"))), 1, "then", json(then("high")))));
+                replaceMember(list, 0, "then", json(then("seen"))), 1, "then", json(then("high")))));
         // DL1 원천이 자기를 기준 행으로.
         assertFails("ddos.attack_phase_compare", w -> source(w, s -> ContentJson.with(s, "time", json(
                 "{\"anchor\":{\"input\":\"main\",\"start\":\"a\",\"end\":\"b\"}}"))));
