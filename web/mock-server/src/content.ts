@@ -67,6 +67,7 @@ function loadPack(): ContentPack {
     widgets: (raw['widgets'] ?? {}) as ContentPack['widgets'],
     boards: (raw['boards'] ?? {}) as ContentPack['boards'],
     ...(isRecord(raw['entities']) ? { entities: raw['entities'] as Record<string, Json> } : {}),
+    ...(isRecord(raw['scores']) ? { scores: raw['scores'] as Record<string, Json> } : {}),
   });
   return { pack_version: String(raw['pack_version']), ...overlaid };
 }
@@ -464,42 +465,50 @@ export class ContentCatalog {
   }
 
   /**
-   * 카드 장비 유형 칩(README §4.27): 선언 → 질의(scope.device_type·위젯 조건의 device_type) → 카테고리(그 카테고리를 매핑한 장비 유형) → 없음.
-   * 화면 `device_types` 조건(§4.2 1번)은 화면의 것이라 위젯 칩에 넣지 않는다.
+   * 카드 장비 유형 칩(README §4.27, server H17 `chips`와 같은 규칙): 선언(선언 순서) → 질의(모든 질의의 **펼친 정적 조건** — 화면 `device_types`
+   * 포함 — 맨 위 노드와 맨 위 `and` 자식의 `device_type` `eq`·`in`) → 범위(모듈이 있으면 그 모듈의 장비 유형, 없으면 카테고리를 매핑한
+   * 장비 유형) → 없음. 질의·범위 단계는 사전 순서. 사전에 없는 코드는 빠지고, 그래서 비면 다음 단계.
    */
-  private deviceTypes(raw: Json, context: ContentContext): WidgetDeviceTypes {
+  private deviceTypes(raw: Json, board: Json, context: ContentContext): WidgetDeviceTypes {
     const source = isRecord(raw['source']) ? raw['source'] : {};
     const queries: Json[] = [{ ...source, scope: raw['scope'] }, ...list(source['inputs']).filter(isRecord).map((input) => ({ ...input, scope: input['scope'] ?? raw['scope'] }))];
-    const refs = (codes: Iterable<number>): WidgetDeviceTypes['items'] =>
-      [...new Set(codes)].flatMap((code) => {
-        const entry = dictionary('device_type')?.entries.find((candidate) => Number(candidate.code) === code);
-        return entry === undefined ? [] : [{ code, name: entry.label, display_name: entry.display_name ?? entry.label, registered: context.registeredTypeCodes.has(code) }];
-      });
+    const entries = dictionary('device_type')?.entries ?? [];
+    const item = (code: number): WidgetDeviceTypes['items'][number] | null => {
+      const entry = entries.find((candidate) => Number(candidate.code) === code);
+      return entry === undefined ? null : { code, name: entry.label, display_name: entry.display_name ?? entry.label, registered: context.registeredTypeCodes.has(code) };
+    };
+    // 사전 순서로 고른다(server `known`).
+    const known = (codes: ReadonlySet<number>): WidgetDeviceTypes['items'] =>
+      entries.flatMap((entry) => (codes.has(Number(entry.code)) ? [item(Number(entry.code))].filter((value): value is NonNullable<typeof value> => value !== null) : []));
     const declared = list(raw['device_types']).flatMap((name) => {
       const ref = typeof name === 'string' ? deviceTypeRef(name) : null;
-      return ref === null ? [] : [ref.code];
+      const chip = ref === null ? null : item(ref.code);
+      return chip === null ? [] : [chip];
     });
-    if (declared.length > 0) return { source: 'declared', items: refs(declared) };
-    const fromQuery: number[] = [];
+    if (declared.length > 0) return { source: 'declared', items: declared };
+    const queryCodes = new Set<number>();
+    const categoryCodes = new Set<number>();
     for (const query of queries) {
-      const scope = isRecord(query['scope']) ? query['scope'] : {};
-      const named = str(scope['device_type']);
-      const ref = named === null ? null : deviceTypeRef(named);
-      if (ref !== null) fromQuery.push(ref.code);
-      for (const node of resolveConditions(query['filter'], this.pack)) {
-        if (node['field'] !== 'device_type') continue;
+      const filter = this.staticFilter(board, query['scope'], query['filter']);
+      const nodes = filter === null ? [] : filter['op'] === 'and' ? list(filter['nodes']).filter(isRecord) : [filter];
+      for (const node of nodes) {
+        if (node['field'] !== 'device_type' || (node['op'] !== 'eq' && node['op'] !== 'in')) continue;
         for (const literal of node['op'] === 'eq' ? [node['value']] : list(node['values'])) {
           const value = isRecord(literal) ? Number(literal['value']) : NaN;
-          if (Number.isInteger(value)) fromQuery.push(value);
+          if (Number.isInteger(value)) queryCodes.add(value);
         }
       }
+      if (fromOf(query) !== null) continue;
+      const scope = isRecord(query['scope']) ? query['scope'] : {};
+      const moduleKey = str(scope['module']);
+      const module = moduleKey === null ? undefined : MAPPED_MODULES.find((candidate) => candidate.code === moduleCode(moduleKey));
+      const codes = module !== undefined ? module.deviceTypes : typeof scope['category'] === 'string' ? MAPPED_MODULES.filter((candidate) => candidate.category === scope['category']).flatMap((candidate) => candidate.deviceTypes) : [];
+      for (const code of codes) categoryCodes.add(code);
     }
-    if (fromQuery.length > 0) return { source: 'query', items: refs(fromQuery) };
-    const categories = new Set(queries.flatMap((query) => (isRecord(query['scope']) && typeof query['scope']['category'] === 'string' ? [query['scope']['category']] : [])));
-    if (categories.size > 0) {
-      const codes = MAPPED_MODULES.filter((module) => module.category !== null && categories.has(module.category)).flatMap((module) => module.deviceTypes);
-      return { source: 'category', items: refs(codes.sort((a, b) => a - b)) };
-    }
+    const fromQuery = known(queryCodes);
+    if (fromQuery.length > 0) return { source: 'query', items: fromQuery };
+    const fromCategory = known(categoryCodes);
+    if (fromCategory.length > 0) return { source: 'category', items: fromCategory };
     return { source: 'none', items: [] };
   }
 
@@ -593,7 +602,7 @@ export class ContentCatalog {
       // S11-IA: 갈래(없으면 scope.device_type으로 유도)와 누르기(README §4.17·§4.18).
       group: (str(raw['group']) ?? (isRecord(raw['scope']) && typeof raw['scope']['device_type'] === 'string' ? 'device_type' : 'any')) as NonNullable<Widget['group']>,
       interaction: interactionOf(raw, this.pack.constants, this.defs),
-      device_types: this.deviceTypes(raw, context),
+      device_types: this.deviceTypes(raw, board, context),
     };
   }
 
@@ -655,7 +664,11 @@ export class ContentCatalog {
         })
         .map((factor) => {
           const definition = modelFactors[String(factor['factor'])];
-          return isRecord(definition) ? { ...factor, ...Object.fromEntries(Object.entries(definition).filter(([key]) => ['label', 'tiers', 'per', 'max_points', 'min'].includes(key))) } : factor;
+          if (!isRecord(definition)) return factor;
+          // server ScoreModels.resolveFactor: label + (tiers | per·max_points·min — min 기본 1).
+          return Array.isArray(definition['tiers'])
+            ? { ...factor, label: definition['label'], tiers: definition['tiers'] }
+            : { ...factor, label: definition['label'], per: definition['per'], max_points: definition['max_points'], min: typeof definition['min'] === 'number' ? definition['min'] : 1 };
         });
       out = { ...out, score: { ...score, factors, max: typeof model?.['max'] === 'number' ? model['max'] : 100 } };
     }

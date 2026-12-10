@@ -243,6 +243,25 @@ describe('CategoryBarChart', () => {
   });
 });
 
+describe('HeatMatrix 짧은 머리 (J18)', () => {
+  it('short가 있으면 머리에 짧은 글자(빈 글자면 비움), 낭독·말풍선은 label', () => {
+    render(
+      <HeatMatrix
+        xs={[{ key: '0', label: '0시', short: '0' }, { key: '1', label: '1시', short: '' }]}
+        ys={[{ key: 'm', label: '월' }]}
+        values={new Map([[matrixKey('1', 'm'), 4]])}
+        xTitle="시"
+        yTitle="요일"
+        label="히트맵"
+      />,
+    );
+    const headers = screen.getAllByRole('columnheader').slice(1);
+    expect(headers.map((header) => header.textContent)).toEqual(['0', '']);
+    expect(headers[1]?.getAttribute('aria-label')).toBe('1시');
+    expect(screen.getByRole('button', { name: '월 → 1시: 4' })).toBeTruthy();
+  });
+});
+
 describe('HeatMatrix', () => {
   it('칸에 값을 적고(색만이 아니다), 빈 조합은 비우고, 칸을 누르면 x·y를 넘긴다', () => {
     const onPick = vi.fn();

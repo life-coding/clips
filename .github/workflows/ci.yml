@@ -325,29 +325,14 @@ jobs:
         run: pnpm -r run --if-present typecheck
         working-directory: web
 
-  # 자리: web 빌드·단위 테스트 잡 (흐름 J, 단계 1)
-  #
-  # 위 web-lint는 **정적 분석만** 한다(F8). 빌드와 단위 테스트는 흐름 J가 넣는다.
-  # 둘 다 pnpm install이 필요하므로, J1이 들어올 때 하나의 web 잡으로 합치는 것을 권한다.
-  #
-  #   web:
-  #     name: Web 빌드·단위 테스트
-  #     runs-on: ubuntu-latest
-  #     steps:
-  #       - uses: actions/checkout@v7
-  #       - name: 도구 버전 일치 확인
-  #         run: .github/scripts/check-tool-versions.sh
-  #       - name: Node·pnpm 설치 (mise.toml)
-  #         uses: jdx/mise-action@v5
-  #         with:
-  #           install_args: node pnpm
-  #       - run: pnpm install --frozen-lockfile
-  #         working-directory: web
-  #       - run: pnpm -r test --run && pnpm -r build
-  #         working-directory: web
-  #
-  # 함께 할 일:
-  #   1. mise.toml [tools]에 node·pnpm 버전을 넣는다(버전의 단일 출처는 mise.toml이다).
-  #      넣으면 위 web-lint 잡이 자동으로 돌기 시작한다.
-  #   2. check-tool-versions.sh에 web 쪽 버전 검사(package.json packageManager 등)를 추가한다.
-  #   3. .github/README.md의 잡 표를 갱신한다.
+      # J18: 단위 테스트. 이 잡에 붙인다 — 같은 pnpm install을 다시 하지 않고(잡 시간 예산), 잡 이름(브랜치 보호의 필수 검사)을 바꾸지 않는다.
+      # 테스트가 CI에 없어서 콘텐츠 팩 변경(A17 #178)으로 깨진 목 테스트 10개가 드러나지 않았던 일을 막는다.
+      # 네트워크·외부 서비스에 의존하지 않는다(AGENTS.md §6). 실서버 대조 테스트는 REAL_SERVER_URL이 없으면 건너뛴다.
+      - name: 단위 테스트
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present test
+        working-directory: web
+        timeout-minutes: 10
+
+  # web 단위 테스트는 위 web-lint 잡의 "단위 테스트" 단계가 돌린다(J18 — pnpm install을 한 번만 하려고 한 잡에 합쳤다).
+  # 빌드(vite build)는 아직 CI에 없다 — 타입 검사가 같은 오류를 대부분 잡고, 잡 시간 예산을 지키려고 넣지 않았다.

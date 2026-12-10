@@ -4,7 +4,7 @@
  * 원천: 실제 팩(`schema/gen/json/content-pack.json`, A17부터 보기·개체 사전이 든 새 정보 구조) + 명세 예제(`spec/content/examples/`).
  * - 팩이 원본이다. 예제 위젯은 팩에 **없는 것만** 더하고(S11 기준선·점수·잇기·전중후·겹치기·히트맵·행 추이 — A17b 전이라 팩에 없다),
  *   예제 상수의 `scores`(위험 점수 모델)를 더한다. 팩에 탭·고르개 화면이 없으면(옛 팩) 예제 화면을 쓴다.
- * - **S11 미리보기(목 전용)**: 새 위젯이 화면에 보이도록 팩 화면의 정한 자리를 예제 위젯으로 바꾼다(`SHOWCASE`). 실제 배치는 A17b가 정한다.
+ * - A17b(#182)부터 팩에 S11 위젯·점수 모델이 있어 팩 배치를 그대로 쓴다. 목 전용 예제는 `mockExamples`(팩에 없는 모양 확인용)뿐이다.
  *
  * 펼치기 규칙(spec/content/README.md §4.16~§4.28, content.yaml): 보기(`enabled`·`refresh_s`·`badge` 기본값·`when`), 자리 `global`·`filter_fields`·
  * `input_fields`, 화면 `filter_fields`, 위젯 `group`·`interaction`·`device_types`·보조 질의(`inputs`)·점수 모델 풀기.
@@ -56,50 +56,35 @@ export interface PackParts {
 }
 
 /**
- * S11 미리보기(목 전용): 팩 화면의 자리 하나를 예제 위젯으로 바꾼다. `view`가 없으면 화면 배치. `w`·`h`가 있으면 그 크기로.
- * 자리를 바꾸기만 하고 다른 자리를 밀지 않는다(같은 줄 높이를 맞춘 곳만 고른다).
+ * 목 전용 예제(J18): 팩에 아직 없는 모양을 화면에서 확인하려고 더하는 위젯. 실제 콘텐츠가 아니다.
+ * - `mock.traffic_inout_baseline`: 기준선이 있는 거울 차트(README §4.22 "mirror_area는 위·아래 띠 하나씩") — 팩 `ddos.traffic_inout`에 `baseline`을 단 것.
+ *   보안 관제 DDoS 탭 맨 아래에 놓는다.
  */
-const SHOWCASE: readonly { readonly board: string; readonly view?: string; readonly replace: string; readonly widget: string; readonly w?: number; readonly h?: number }[] = [
-  { board: 'monitor.security', view: 'firewall', replace: 'fw.block_eps', widget: 'fw.deny_count_baseline' },
-  { board: 'monitor.security', view: 'ips', replace: 'ips.detect_trend', widget: 'ips.detect_trend_baseline' },
-  { board: 'monitor.security', view: 'ips', replace: 'ips.top_signatures', widget: 'ips.top_signatures_trend' },
-  { board: 'monitor.security', view: 'ddos', replace: 'ddos.traffic_inout', widget: 'ddos.health_layers', h: 6 },
-  { board: 'monitor.security', view: 'overview', replace: 'security.multi_device_sources', widget: 'analysis.source_risk', w: 8 },
-  { board: 'dashboard.overview', view: 'all', replace: 'security.multi_device_sources', widget: 'dashboard.week_heatmap', w: 8 },
-  { board: 'entity.ip', replace: 'analysis.target_signatures', widget: 'entity.ip_chain', w: 12 },
-  { board: 'analysis.target', replace: 'analysis.target_signatures', widget: 'entity.ip_chain', w: 12 },
-  { board: 'analysis.attack_detail', replace: 'ddos.attack_types', widget: 'ddos.attack_phase_compare', w: 12 },
-];
-
-/** 방화벽 탭 머리 "!" 미리보기(예제 monitor.security 그대로, §4.22). */
-const SHOWCASE_BADGES: readonly { readonly board: string; readonly view: string; readonly badge: Json }[] = [
-  { board: 'monitor.security', view: 'firewall', badge: { widget: 'fw.deny_count_baseline', tone: 'warning', range: '1h', when: 'outside_baseline' } },
-];
-
-function replaceSlot(layout: unknown, replace: string, widget: string, w?: number, h?: number): Json | null {
-  if (!isRecord(layout)) return null;
-  const items = list(layout['items']).filter(isRecord);
-  // 다른 자리가 그 칸을 이미 차지하면(넓힌 폭이 겹침) 겹친 자리를 뺀다.
-  const at = items.findIndex((item) => item['widget'] === replace);
-  if (at < 0) return null;
-  const old = items[at] as Json;
-  const next: Json = { ...old, widget, ...(w === undefined ? {} : { w }), ...(h === undefined ? {} : { h }) };
-  const x0 = Number(next['x']);
-  const x1 = x0 + Number(next['w']);
-  const y0 = Number(next['y']);
-  const y1 = y0 + Number(next['h']);
-  const kept = items.filter((item, index) => {
-    if (index === at) return false;
-    const ix = Number(item['x']);
-    const iy = Number(item['y']);
-    const overlap = ix < x1 && ix + Number(item['w']) > x0 && iy < y1 && iy + Number(item['h']) > y0;
-    return !overlap;
-  });
-  return { ...layout, items: [...kept.slice(0, at), next, ...kept.slice(at)] };
+function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json>): void {
+  const base = widgets['ddos.traffic_inout'];
+  const board = boards['monitor.security'];
+  if (base === undefined || board === undefined) return;
+  const id = 'mock.traffic_inout_baseline';
+  const viz = isRecord(base['viz']) ? base['viz'] : {};
+  widgets[id] = {
+    ...base,
+    id,
+    title: '인/아웃바운드 트래픽 — 평소 범위(목 예제)',
+    viz: { ...viz, delta_polarity: 'neutral', baseline: { weeks: 4, k: 3, last_week: true } },
+  };
+  boards['monitor.security'] = {
+    ...board,
+    views: list(board['views']).filter(isRecord).map((view) => {
+      if (view['id'] !== 'ddos' || !isRecord(view['layout'])) return view;
+      const items = list(view['layout']['items']).filter(isRecord);
+      const bottom = Math.max(0, ...items.map((item) => Number(item['y']) + Number(item['h'])));
+      return { ...view, layout: { ...view['layout'], items: [...items, { widget: id, x: 0, y: bottom, w: 12, h: 5 }] } };
+    }),
+  };
 }
 
 /** 팩 + S11 예제(위 머리말 규칙). */
-export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & { readonly entities?: Readonly<Record<string, Json>> }): PackParts {
+export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & { readonly entities?: Readonly<Record<string, Json>>; readonly scores?: Readonly<Record<string, Json>> }): PackParts {
   const widgets: Record<string, Json> = { ...pack.widgets };
   for (const example of readDir('widgets')) {
     const id = String(example['id']);
@@ -111,31 +96,11 @@ export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & {
     if (presentation === null || presentation === 'page') continue;
     if (boards[String(example['id'])] === undefined || str(boards[String(example['id'])]?.['presentation']) !== presentation) boards[String(example['id'])] = example;
   }
-  for (const entry of SHOWCASE) {
-    const board = boards[entry.board];
-    if (board === undefined || widgets[entry.widget] === undefined) continue;
-    if (entry.view === undefined) {
-      const layout = replaceSlot(board['layout'], entry.replace, entry.widget, entry.w, entry.h);
-      if (layout !== null) boards[entry.board] = { ...board, layout };
-      continue;
-    }
-    boards[entry.board] = {
-      ...board,
-      views: list(board['views']).filter(isRecord).map((view) => {
-        if (view['id'] !== entry.view) return view;
-        const layout = replaceSlot(view['layout'], entry.replace, entry.widget, entry.w, entry.h);
-        return layout === null ? view : { ...view, layout };
-      }),
-    };
-  }
-  for (const entry of SHOWCASE_BADGES) {
-    const board = boards[entry.board];
-    if (board === undefined) continue;
-    boards[entry.board] = { ...board, views: list(board['views']).filter(isRecord).map((view) => (view['id'] === entry.view ? { ...view, badge: entry.badge } : view)) };
-  }
+  mockExamples(widgets, boards);
   const constants = JSON.parse(readFileSync(resolve(EXAMPLES, 'constants.json'), 'utf8')) as Json;
   const entities = pack.entities ?? (isRecord(constants['entities']) ? (constants['entities'] as Record<string, Json>) : {});
-  const scores = isRecord(constants['scores']) ? (constants['scores'] as Record<string, Json>) : {};
+  // 점수 모델: 팩(A17b부터 `scores`)이 원본, 없으면(옛 팩) 예제.
+  const scores = pack.scores ?? (isRecord(constants['scores']) ? (constants['scores'] as Record<string, Json>) : {});
   return { constants: pack.constants, widgets, boards, entities, scores };
 }
 

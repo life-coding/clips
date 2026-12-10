@@ -27,7 +27,7 @@
 | `go-lint` | `golangci-lint run` | 같음 |
 | `arch` | `./gradlew :services:server:architecture-test:test` | 계층 의존·패키지 이름 규칙 ([services/server/architecture-test](../services/server/architecture-test/README.md)) |
 | `workflows` | `actionlint` / `shellcheck` | `.github/workflows/*.yml`, `.github/scripts/*.sh` |
-| `web-lint` | `pnpm -r run --if-present lint`/`typecheck` | `web/` (**조건부** — 아래 참고) |
+| `web-lint` | `pnpm -r run --if-present lint`/`typecheck`/`test`(단위 테스트, J18) | `web/` (**조건부** — 아래 참고) |
 
 - 트리거: `pull_request`(대상 `develop`, `main`), `push`(`develop`)
 - 같은 PR의 이전 실행은 취소한다(`concurrency`, `cancel-in-progress`)
@@ -171,7 +171,7 @@ docker run --rm -v "$(pwd):/repo" --workdir /repo rhysd/actionlint:latest -color
 
 ### 아직 없는 잡
 
-- **`web` 빌드·단위 테스트 (흐름 J):** 위 "J1 병합 후 할 일" 참고
+- **`web` 빌드 (흐름 J):** 단위 테스트는 J18부터 `web-lint` 잡의 단계로 돈다. 빌드(vite build)는 아직 없다
 - **통합·E2E·성능 테스트, 릴리스·패키징, 컨테이너 이미지:** 단계 2 qa·deploy 흐름에서 한다
 - **커버리지 기준:** 별도 작업으로 제안한다
 

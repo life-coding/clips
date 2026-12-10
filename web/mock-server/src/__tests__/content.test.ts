@@ -209,8 +209,8 @@ describe('S11-IA 펼치기 (J16 목 — README §4.16~§4.20)', () => {
     expect(views[0]?.device_types).toEqual([]);
     expect(views.find((view) => view.id === 'ips')?.device_types.map((type) => type.name)).toEqual(['IPS', 'NGFW']);
     expect(views.find((view) => view.id === 'ips')?.badge).toEqual({ widget: 'ips.high_severity_count', tone: 'warning', range: '15m', refresh_s: 30, when: 'nonzero' });
-    // S11 미리보기: 방화벽 탭 머리 "!"(badge.when outside_baseline, §4.22).
-    expect(views.find((view) => view.id === 'firewall')?.badge).toMatchObject({ widget: 'fw.deny_count_baseline', when: 'outside_baseline' });
+    // A17b 팩: 방화벽 탭 머리 "!"(badge.when outside_baseline, §4.22).
+    expect(views.find((view) => view.id === 'firewall')?.badge).toMatchObject({ widget: 'fw.block_eps', when: 'outside_baseline' });
     expect(views.find((view) => view.id === 'ddos')?.badge?.tone).toBe('critical');
     expect(board.layout.items).toEqual(views[0]?.layout.items);
     // 머리 숫자 위젯도 widgets에 든다.
@@ -300,7 +300,7 @@ describe('S11 펼치기 (J15 목 — README §4.21~§4.28)', () => {
   const context = state.contentContext();
 
   it('보조 질의: 질의마다 정적 조건(자기 scope), then·bind·time 그대로, 자리마다 input_fields', () => {
-    const board = state.content.get('monitor.security', context);
+    const board = state.content.get('dashboard.overview', context);
     const risk = board.widgets['analysis.source_risk'];
     check('Widget', risk);
     const source = risk?.source;
@@ -310,30 +310,51 @@ describe('S11 펼치기 (J15 목 — README §4.21~§4.28)', () => {
     const allowed = inputs[1];
     expect(JSON.stringify(allowed?.request['filter'])).toContain('"value":"traffic"');
     expect(allowed?.then[0]).toMatchObject({ input: 'main', column: 'src_ip', field: 'src_ip' });
-    const slot = board.views?.[0]?.layout.items.find((item) => item.widget === 'analysis.source_risk');
+    const slot = (board.views ?? []).flatMap((view) => view.layout.items).find((item) => item.widget === 'analysis.source_risk');
     expect(Object.keys(slot?.input_fields ?? {})).toEqual(['high', 'allowed']);
     const validate = ajv.getSchema(AGGREGATION_IR);
     for (const input of inputs) expect(validate?.({ ...input.request, time_range: TIME_RANGE }), JSON.stringify(validate?.errors)).toBe(true);
   });
 
   it('점수 모델을 풀고(label·tiers·per, max), 장비 유형이 없는 항목은 뺀다', () => {
-    const viz = state.content.get('monitor.security', context).widgets['analysis.source_risk']?.viz as { score: { max: number; factors: { factor: string; label?: string; per?: number; tiers?: unknown[] }[] } };
+    const viz = state.content.get('dashboard.overview', context).widgets['analysis.source_risk']?.viz as { score: { max: number; factors: { factor: string; label?: string; per?: number; tiers?: unknown[] }[] } };
     expect(viz.score.max).toBe(100);
     expect(viz.score.factors.find((factor) => factor.factor === 'high_severity')).toMatchObject({ label: '고위험 탐지', per: 10, max_points: 30 });
     expect(viz.score.factors.some((factor) => factor.factor === 'ddos_party')).toBe(true);
     const local = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
     for (const device of local.registry.list(new URLSearchParams()).devices.filter((entry) => entry.device_type_code === 4)) local.registry.remove(device.id, NOW_MS);
-    const without = local.content.get('monitor.security', local.contentContext()).widgets['analysis.source_risk']?.viz as typeof viz;
+    const without = local.content.get('dashboard.overview', local.contentContext()).widgets['analysis.source_risk']?.viz as typeof viz;
     expect(without.score.factors.some((factor) => factor.factor === 'ddos_party')).toBe(false);
   });
 
-  it('카드 장비 유형 칩: 선언 → 질의 → 카테고리, registered', () => {
-    const board = state.content.get('monitor.security', context);
-    expect(board.widgets['analysis.source_risk']?.device_types).toMatchObject({ source: 'declared' });
-    expect(board.widgets['analysis.source_risk']?.device_types?.items.map((item) => item.name)).toEqual(['NGFW', 'IPS', 'DDOS']);
-    expect(board.widgets['analysis.source_risk']?.device_types?.items.every((item) => item.registered)).toBe(true);
-    expect(board.widgets['ddos.health_layers']?.device_types).toMatchObject({ source: 'query', items: [{ name: 'DDOS' }] });
-    expect(board.widgets['fw.top_blocked_sources']?.device_types?.source).toBe('category');
+  it('카드 장비 유형 칩(server H17 규칙): 선언(선언 순서) → 질의(화면 device_types 포함 정적 조건, 사전 순서) → 범위, registered', () => {
+    const dashboard = state.content.get('dashboard.overview', context);
+    expect(dashboard.widgets['analysis.source_risk']?.device_types).toMatchObject({ source: 'declared' });
+    expect(dashboard.widgets['analysis.source_risk']?.device_types?.items.map((item) => item.name)).toEqual(['NGFW', 'IPS', 'DDOS']);
+    expect(dashboard.widgets['analysis.source_risk']?.device_types?.items.every((item) => item.registered)).toBe(true);
+    const security = state.content.get('monitor.security', context);
+    // 화면 device_types(§4.2 1번)도 질의 조건이다 — 탭 화면 위젯은 화면 유형을 칩 출처로 갖는다(J15 결정 5를 server에 맞춰 되돌림).
+    expect(security.widgets['fw.top_blocked_sources']?.device_types?.source).toBe('query');
+    // 화면 유형이 없는 Dashboard의 범위만 있는 위젯은 카테고리(범위)에서.
+    const categoryOnly = Object.values(dashboard.widgets).find((widget) => widget.device_types?.source === 'category');
+    expect(categoryOnly).toBeDefined();
+    const codes = categoryOnly?.device_types?.items.map((item) => item.code) ?? [];
+    // 사전 순서(코드 순서가 아니다 — 사전 항목 순).
+    expect(codes).toEqual([1, 5, 4].filter((code) => codes.includes(code)));
+  });
+
+  it('점수 모델 per 항목은 min 기본 1(server ScoreModels.resolveFactor)', () => {
+    const viz = state.content.get('dashboard.overview', context).widgets['analysis.source_risk']?.viz as { score: { factors: { factor: string; min?: number; per?: number }[] } };
+    for (const factor of viz.score.factors.filter((entry) => entry.per !== undefined)) expect(factor.min).toBe(1);
+  });
+
+  it('목 예제: 기준선 거울 차트가 보안 관제 DDoS 탭 맨 아래에 있다(J18)', () => {
+    const security = state.content.get('monitor.security', context);
+    const ddos = security.views?.find((view) => view.id === 'ddos');
+    expect(ddos?.layout.items.at(-1)?.widget).toBe('mock.traffic_inout_baseline');
+    const viz = security.widgets['mock.traffic_inout_baseline']?.viz as { kind: string; baseline?: unknown };
+    expect(viz.kind).toBe('mirror_area');
+    expect(viz.baseline).toBeDefined();
   });
 });
 
