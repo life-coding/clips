@@ -22,6 +22,8 @@ import java.util.TreeSet;
  *   <tr><td>{@code data.store.clickhouse.max-batch-records}</td><td>10000</td><td>배치 하나의 최대 레코드</td></tr>
  *   <tr><td>{@code data.store.clickhouse.max-future-skew}</td><td>1d</td><td>event_time이 recv_time보다 이만큼 넘게 앞서면 거절</td></tr>
  *   <tr><td>{@code data.store.clickhouse.retry-after}</td><td>1s</td><td>RETRY 때 런너에 알릴 대기 시간</td></tr>
+ *   <tr><td>{@code data.store.clickhouse.apply-ddl}</td><td>false</td><td>연결을 만들 때 이 빌드의 {@code create.sql}(모두 {@code IF NOT EXISTS})을
+ *   돌린다 — 스키마에 카테고리·칸이 더해진 빌드로 바꿔도 테이블이 따라온다. 있는 테이블의 정의는 바꾸지 않는다</td></tr>
  *   <tr><td>{@code data.store.runner.max-retries}</td><td>20</td><td>같은 배치 재시도 상한. 넘으면 런너가 멈춘다</td></tr>
  *   <tr><td>{@code data.store.runner.retry-backoff-initial}</td><td>100ms</td><td>지수 백오프 시작</td></tr>
  *   <tr><td>{@code data.store.runner.retry-backoff-max}</td><td>30s</td><td>지수 백오프 상한</td></tr>
@@ -47,7 +49,8 @@ public record ClickHouseStoreSettings(
         Duration requestTimeout,
         int maxBatchRecords,
         Duration maxFutureSkew,
-        Duration retryAfter) {
+        Duration retryAfter,
+        boolean applyDdl) {
 
     /** 설정 키 접두어. */
     public static final String PREFIX = "data.store.clickhouse.";
@@ -55,7 +58,7 @@ public record ClickHouseStoreSettings(
     public static final String RUNNER_PREFIX = "data.store.runner.";
 
     private static final Set<String> KEYS = Set.of("url", "database", "user", "password", "connect-timeout",
-            "request-timeout", "max-batch-records", "max-future-skew", "retry-after");
+            "request-timeout", "max-batch-records", "max-future-skew", "retry-after", "apply-ddl");
     private static final Set<String> RUNNER_KEYS = Set.of("max-retries", "retry-backoff-initial",
             "retry-backoff-max", "max-batch-wait", "flush-interval", "commit-interval", "retention-interval");
 
@@ -92,7 +95,8 @@ public record ClickHouseStoreSettings(
                 duration(properties, PREFIX + "request-timeout", Duration.ofSeconds(60)),
                 integer(properties, PREFIX + "max-batch-records", 10_000),
                 duration(properties, PREFIX + "max-future-skew", Duration.ofDays(1)),
-                duration(properties, PREFIX + "retry-after", Duration.ofSeconds(1)));
+                duration(properties, PREFIX + "retry-after", Duration.ofSeconds(1)),
+                bool(properties, PREFIX + "apply-ddl"));
     }
 
     /** 런너 설정({@code data.store.runner.*}). 없는 키는 C3 기본값이다. */
@@ -118,7 +122,7 @@ public record ClickHouseStoreSettings(
         return "ClickHouseStoreSettings[url=" + url + ", database=" + database + ", user=" + user
                 + ", password=***, connectTimeout=" + connectTimeout + ", requestTimeout=" + requestTimeout
                 + ", maxBatchRecords=" + maxBatchRecords + ", maxFutureSkew=" + maxFutureSkew
-                + ", retryAfter=" + retryAfter + "]";
+                + ", retryAfter=" + retryAfter + ", applyDdl=" + applyDdl + "]";
     }
 
     private static void rejectUnknown(Map<String, String> properties) {
@@ -133,6 +137,18 @@ public record ClickHouseStoreSettings(
         if (!unknown.isEmpty()) {
             throw new IllegalArgumentException("모르는 설정 키: " + unknown);
         }
+    }
+
+    private static boolean bool(Map<String, String> properties, String key) {
+        String raw = properties.get(key);
+        if (raw == null) {
+            return false;
+        }
+        return switch (raw.strip()) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + ": true 또는 false여야 한다: " + raw);
+        };
     }
 
     private static int integer(Map<String, String> properties, String key, int fallback) {

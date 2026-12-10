@@ -35,6 +35,7 @@ import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
+import dev.clipsplatform.data.store.clickhouse.ddl.DdlApply;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
 import dev.clipsplatform.data.store.clickhouse.ddl.EqualityKeys;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
@@ -207,8 +208,13 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      */
     public static ClickHouseEngine create(Map<String, String> properties) {
         ClickHouseStoreSettings s = ClickHouseStoreSettings.from(properties);
-        return new ClickHouseEngine(new ClickHouseConnection(s.url(), s.database(), s.user(), s.password(),
-                s.connectTimeout(), s.requestTimeout()), StorageLayout.load());
+        ClickHouseConnection connection = new ClickHouseConnection(s.url(), s.database(), s.user(), s.password(),
+                s.connectTimeout(), s.requestTimeout());
+        StorageLayout layout = StorageLayout.load();
+        if (s.applyDdl()) {
+            DdlApply.applyOnce(s.url() + "/" + s.database(), connection, layout);
+        }
+        return new ClickHouseEngine(connection, layout);
     }
 
     @Override

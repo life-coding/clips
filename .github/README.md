@@ -28,10 +28,16 @@
 | `arch` | `./gradlew :services:server:architecture-test:test` | 계층 의존·패키지 이름 규칙 ([services/server/architecture-test](../services/server/architecture-test/README.md)) |
 | `workflows` | `actionlint` / `shellcheck` | `.github/workflows/*.yml`, `.github/scripts/*.sh` |
 | `web-lint` | `pnpm -r run --if-present lint`/`typecheck`/`test`(단위 테스트, J18) | `web/` (**조건부** — 아래 참고) |
+| `integration` | `docker compose up`(deploy/compose) → Gradle `integrationTest`(data-store-clickhouse·bootstrap·data-ingest-config·app-visibility-ops·ingest-java) → `go test -tags integration -p 1` | 공유 ClickHouse·PostgreSQL이 필요한 통합 테스트 (**조건부** — 아래 참고, B9) |
 
 - 트리거: `pull_request`(대상 `develop`, `main`), `push`(`develop`)
 - 같은 PR의 이전 실행은 취소한다(`concurrency`, `cancel-in-progress`)
-- **단위 테스트만** 돈다. 네트워크·외부 서비스(ClickHouse, PostgreSQL)가 필요한 테스트는 돌리지 않는다(AGENTS.md §6)
+- `java`·`go` 잡은 **단위 테스트만** 돈다. ClickHouse·PostgreSQL이 필요한 테스트는 `integration` 잡이 따로 돈다(B9):
+  - 인프라는 `deploy/compose`를 그대로 띄운다(같은 이미지·설정·초기 DB). 서비스 컨테이너는 checkout 전에 떠서 저장소의 설정 파일을 마운트할 수 없다
+  - 비밀번호는 실행마다 `openssl rand`로 만들고 로그에서 가린다(`add-mask`). 저장소에 두지 않는다
+  - PR은 `services/server/`·`services/ingest/`·`schema/`·`journal/`·`spec/`·`deploy/compose/`·`tools/`·빌드 파일·`ci.yml`이 바뀌었을 때만 돈다. `develop` push는 늘 돈다
+  - 모듈마다 자기 흐름의 DB를 쓰고 `--no-parallel`·`-p 1`로 겹치지 않게 돈다(같은 DB를 지우고 만드는 테스트가 있다)
+  - 로컬에서 같은 것: `docker compose -f deploy/compose/docker-compose.yml up -d --wait` 뒤 잡의 두 명령
 - Go 경로 목록(`./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...`)은 `go`·`go-lint`
   두 잡이 **같은 값**을 쓴다. 모듈을 추가하면 `go.work`와 두 잡을 함께 고친다.
   어긋나면 `scripts/check-tool-versions.sh`가 실패한다

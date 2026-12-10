@@ -10,6 +10,7 @@ import dev.clipsplatform.data.store.StoreWriterInfo;
 import dev.clipsplatform.data.store.StoredRecord;
 import dev.clipsplatform.data.store.WriteResult;
 import dev.clipsplatform.data.store.WriteStatus;
+import dev.clipsplatform.data.store.clickhouse.ddl.DdlApply;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseConnection;
 import dev.clipsplatform.data.store.clickhouse.http.ClickHouseException;
@@ -125,7 +126,11 @@ public final class ClickHouseStoreWriter implements StoreWriter {
         ClickHouseStoreSettings settings = ClickHouseStoreSettings.from(properties);
         ClickHouseConnection connection = new ClickHouseConnection(settings.url(), settings.database(),
                 settings.user(), settings.password(), settings.connectTimeout(), settings.requestTimeout());
-        return new ClickHouseStoreWriter(connection, settings, StorageLayout.load(), Clock.systemUTC());
+        StorageLayout layout = StorageLayout.load();
+        if (settings.applyDdl()) {
+            DdlApply.applyOnce(settings.url() + "/" + settings.database(), connection, layout);
+        }
+        return new ClickHouseStoreWriter(connection, settings, layout, Clock.systemUTC());
     }
 
     @Override
