@@ -131,6 +131,9 @@ final class MetricsShape {
             .optional("top_n_limit", COUNT).optional("unregistered_devices", COUNT)
             .optional("quarantined_events_total", COUNT).optional("parse_failed_total", COUNT)
             .optional("parse_partial_total", COUNT)
+            // S16·D6: 형식 묶음에서 어떤 줄 모양에도 맞지 않은 줄(parse_failed_total에도 들어 있다). 선택 — 옛 ingest·Java
+            // 스파이크는 내놓지 않고, 합칠 때는 내놓은 원천만 더한다(없으면 0으로 본다).
+            .optional("shape_unmatched_total", COUNT)
             .object("unregistered", COUNTER_TABLE).object("candidates", COUNTER_TABLE)
             .object("quarantine", QUARANTINE_USAGE);
 

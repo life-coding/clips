@@ -587,6 +587,11 @@ export interface components {
              *     격리하지 않고 저장하므로 여기에 세지 않는다(IC-R5). 격리 쓰기가 밀려 버린 줄은 `quarantine.dropped_total`이다.
              *      */
             quarantined_events_total?: components["schemas"]["Count"];
+            /** @description 형식 묶음(ingest-config.md §4.3.1, S16)에서 어떤 정의의 줄 모양 조건에도 맞지 않고 기본 정의도 없어 거절한 누적 줄 수
+             *     (거절 이유 `shape_unmatched`). 이 줄은 `parse_failed_total`에도 센다. 격리하지 않는다. **선택 항목** — 형식 묶음을 모르는
+             *     ingest(S16 전)는 내놓지 않는다. 읽는 쪽은 없으면 0으로 본다.
+             *      */
+            shape_unmatched_total?: components["schemas"]["Count"];
             /** @description `by_device_type`·`by_module`에 담은 상위 개수. 분포가 잘렸는지 알기 위해 함께 준다. */
             top_n_limit?: components["schemas"]["Count"];
             /** @description 미등록 출발지 표(S5, IC-R5·IC-D5). ingest가 상한 있는 표로 세고 server가 ingest 여럿을 합친다. */

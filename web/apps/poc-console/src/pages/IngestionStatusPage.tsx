@@ -281,6 +281,13 @@ function StageDetail({ stage, snapshot }: { readonly stage: StageName; readonly 
                   ...((ingest?.parse_failed_total ?? 0) > 0 ? { tone: 'warning' as const, toneLabel: '실패' } : {}),
                 },
                 { label: '일부만 매핑(누적)', value: known(formatNumber(ingest?.parse_partial_total)) },
+                {
+                  // S16: 옛 ingest는 내놓지 않는다 — 명세대로 없으면 0. 수신 지표가 아예 없을 때만 '모름'.
+                  label: '형식 불일치(누적)',
+                  value: known(formatNumber(ingest ? (ingest.shape_unmatched_total ?? 0) : undefined)),
+                  hint: '한 장비가 여러 형식(CSV·LEEF 등)을 보낼 때 어느 형식의 줄 모양에도 맞지 않은 줄. 파싱 실패에도 들어 있다',
+                  ...((ingest?.shape_unmatched_total ?? 0) > 0 ? { tone: 'warning' as const, toneLabel: '불일치' } : {}),
+                },
                 { label: '격리(누적)', value: known(formatNumber(ingest?.quarantined_events_total)), hint: '등록 장비가 보낸 처음 보는 로그 종류(원본을 7일 보관)' },
               ]}
             />
