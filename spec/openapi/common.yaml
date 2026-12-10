@@ -51,7 +51,8 @@ info:
     | `urn:problem:data.query.field-type-mismatch` | 400 | 연산·리터럴이 필드 타입과 맞지 않는다 |
     | `urn:problem:data.query.literal-type-mismatch` | 400 | `in`·`range`의 리터럴 타입이 섞였다 |
     | `urn:problem:data.query.unknown-sort-key` | 400 | 정렬 키가 차원·지표 어느 쪽도 아니다 |
-    | `urn:problem:data.query.query-too-complex` | 400 | 필터 깊이·노드 수 상한 초과 |
+    | `urn:problem:data.query.query-too-complex` | 400 | 필터 깊이·노드 수 상한 초과(S15부터 무늬 상한·엔진 자동자 한도 초과도 — spec/ir/README.md §4 4.19) |
+    | `urn:problem:data.query.invalid-pattern` | 400 | `wildcard`·`regex` 무늬가 문법에 맞지 않는다(S15, spec/ir/README.md §3.7·§4 4.18). `detail`에 어긋난 위치(코드 포인트 번호) |
     | `urn:problem:data.query.invalid-cursor` | 400 | 커서가 손상되었거나 질의가 바뀌었다 |
     | `urn:problem:data.query.limit-exceeded` | 422 | 실행 계층의 행 수·메모리 상한 초과 |
     | `urn:problem:data.query.unsupported-capability` | 422 | 엔진이 지원하지 않는 기능 (spec/interfaces/query-engine.md §5) |

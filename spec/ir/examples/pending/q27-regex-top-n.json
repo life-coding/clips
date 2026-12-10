@@ -1,0 +1,23 @@
+{
+  "$comment": "S15 정규식 + 집계 — 'Trojan/…'·'Win32/…' 꼴 악성코드 공격명(예: Trojan/Win32.SmartFortress2012)을 낸 출발지 상위 10. 값 전체가 맞아야 한다(3.43). 클래스 안의 점은 글자, 빼기는 \\-로 이스케이프(3.45). 슬래시는 메타가 아니다",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "regex",
+    "field": "signature",
+    "pattern": "(Trojan|Win32)/[A-Za-z0-9_.\\-]+"
+  },
+  "aggregation": {
+    "kind": "top_n",
+    "field": "src_ip",
+    "metric": {
+      "op": "count",
+      "alias": "events"
+    },
+    "order": "desc",
+    "limit": 10
+  }
+}
