@@ -20,6 +20,7 @@ import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeField;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.source.AttackSource;
+import dev.clipsplatform.data.query.source.EntitySource;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -45,6 +46,8 @@ public final class QueryValidator {
     private final Source source;
     /** 원천 attacks 질의를 보는 검사기. 이 검사기가 그 원천이면 자기 자신이다. */
     private final QueryValidator attacks;
+    /** 원천 entities 질의를 보는 검사기. 이 검사기가 그 원천이면 자기 자신이다. */
+    private final QueryValidator entities;
 
     /**
      * @param fields 유효한 필드 이름의 출처(원천 {@code records})
@@ -54,21 +57,23 @@ public final class QueryValidator {
         this.fields = fields;
         this.limits = limits;
         this.source = Source.RECORDS;
-        this.attacks = new QueryValidator(limits);
+        this.attacks = new QueryValidator(limits, Source.ATTACKS, AttackSource.REGISTRY);
+        this.entities = new QueryValidator(limits, Source.ENTITIES, EntitySource.REGISTRY);
     }
 
-    /** 원천 attacks 검사기. 이름 공간은 spec/ir/sources.json(4.12)이다. */
-    private QueryValidator(QueryLimits limits) {
-        this.fields = AttackSource.REGISTRY;
+    /** 원천 검사기. 이름 공간은 spec/ir/sources.json의 그 원천(4.12)이다. */
+    private QueryValidator(QueryLimits limits, Source source, FieldRegistry fields) {
+        this.fields = fields;
         this.limits = limits;
-        this.source = Source.ATTACKS;
-        this.attacks = this;
+        this.source = source;
+        this.attacks = source == Source.ATTACKS ? this : null;
+        this.entities = source == Source.ENTITIES ? this : null;
     }
 
     /**
      * 질의의 원천을 검사하고 그 원천의 검사기를 고른다 (spec/ir/README.md §4 4.12·4.14).
      *
-     * <p>엔진이 원천을 못 하면 실행 전에 거절한다(4.14) — 엔진이 모르는 원천을 레코드로 조용히 읽지 않게. 원천 attacks의
+     * <p>엔진이 원천을 못 하면 실행 전에 거절한다(4.14) — 엔진이 모르는 원천을 레코드로 조용히 읽지 않게. 원천 attacks·entities의
      * 시각 칸은 {@code event_time}에서 나오므로 {@code time_range.field}는 그것만 받는다(4.12).
      */
     private QueryValidator forSource(Source requested, TimeRange timeRange, Capabilities capabilities)
@@ -85,16 +90,17 @@ public final class QueryValidator {
                 }
                 yield this;
             }
-            case ATTACKS -> {
+            case ATTACKS, ENTITIES -> {
                 if (timeRange.field() != TimeField.EVENT_TIME) {
                     throw new IrException(ProblemTypes.INVALID_TIME_RANGE, "/time_range/field",
-                            "원천 attacks의 시간 축은 event_time뿐이다");
+                            "원천 " + requested.wireName() + "의 시간 축은 event_time뿐이다");
                 }
-                yield attacks;
+                if (this.source != Source.RECORDS && this.source != requested) {
+                    throw new IllegalStateException("원천 " + this.source.wireName() + " 검사기가 "
+                            + requested.wireName() + " 질의를 받았다");
+                }
+                yield requested == Source.ATTACKS ? attacks : entities;
             }
-            // S12: 검사기(sources.json entities)는 H 후속. 지금은 어느 엔진도 이 원천을 알리지 않아 위의 4.14에서 먼저 거절된다.
-            case ENTITIES -> throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/source",
-                    "원천 entities는 아직 실행하지 않는다");
         };
     }
 
@@ -119,7 +125,7 @@ public final class QueryValidator {
         }
         for (int i = 0; i < query.effectiveSort().size(); i++) {
             String field = query.effectiveSort().get(i).field();
-            // sort를 생략하면 기본 정렬(event_time desc, attacks는 attack_started_at desc)이 쓰인다. 그때도 엔진이 그 필드로
+            // sort를 생략하면 기본 정렬(event_time desc, attacks는 attack_started_at desc, entities는 entity_first_seen desc)이 쓰인다. 그때도 엔진이 그 필드로
             // 정렬할 수 있어야 한다.
             String pointer = query.sort().isEmpty() ? "/sort" : "/sort/" + i;
             requireField(field, pointer);
@@ -169,10 +175,11 @@ public final class QueryValidator {
         validateTimeRange(query.timeRange());
         validateFilter(query.filter(), capabilities);
         Aggregation aggregation = query.aggregation();
-        if (source == Source.ATTACKS && aggregation instanceof Aggregation.TimeSeries) {
-            // 4.13: 버킷 축(시작 시각? 겹친 버킷마다?)이 정해지지 않았다. 엔진이 시계열을 해도 이 원천에는 거절한다.
+        if (source != Source.RECORDS && aggregation instanceof Aggregation.TimeSeries) {
+            // 4.13: 원천 행의 버킷 축이 정해지지 않았다(공격: 시작 시각? 겹친 버킷마다? 개체: 행이 이미 날을 모은 값이다).
+            // 엔진이 시계열을 해도 이 원천들에는 거절한다.
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",
-                    "원천 attacks는 time_series를 지원하지 않는다");
+                    "원천 " + source.wireName() + "는 time_series를 지원하지 않는다");
         }
         if (!capabilities.aggregationKinds().contains(aggregation.kind().wireName())) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, "/aggregation/kind",

@@ -41,6 +41,8 @@ import dev.clipsplatform.data.query.json.JsonNumber;
 import dev.clipsplatform.data.query.json.JsonObject;
 import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.data.query.source.AttackSource;
+import dev.clipsplatform.data.query.source.EntitySource;
+import dev.clipsplatform.data.query.source.SourceFields;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -350,13 +352,13 @@ public final class ContentBoards {
         for (Query query : widget.queries()) {
             String prefix = query.main() ? "" : "보조 질의 " + query.id() + ": ";
             for (String field : query.fields()) {
-                // 원천 attacks의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다). 그 목록은
-                // server가 코드로 들고 있어(AttackSource) 실행 중 바뀌지 않는다 — 레지스트리만 요청마다 본다.
+                // 원천 attacks·entities의 칸은 필드 레지스트리가 아니라 spec/ir/sources.json이 정한다(생성기 V3가 검사했다). 그
+                // 목록은 server가 코드로 들고 있어(SourceFields) 실행 중 바뀌지 않는다 — 레지스트리만 요청마다 본다.
                 if (query.from().isEmpty() && fields.find(field).isEmpty()) {
                     fieldReasons.add(prefix + "필드 " + field + "가 지금 스키마 레지스트리에 없다");
-                } else if (query.from().filter(Source.ATTACKS.wireName()::equals).isPresent()
-                        && AttackSource.REGISTRY.find(field).isEmpty()) {
-                    fieldReasons.add(prefix + "필드 " + field + "가 원천 attacks에 없다");
+                } else if (query.from().isPresent() && SourceFields.of(query.from().get())
+                        .flatMap(registry -> registry.find(field)).isEmpty()) {
+                    fieldReasons.add(prefix + "필드 " + field + "가 원천 " + query.from().get() + "에 없다");
                 }
             }
         }
@@ -497,7 +499,7 @@ public final class ContentBoards {
 
     /**
      * 위젯이 쓸 수 있는 필드의 범위(V3, §4.10). 원천 레코드 위젯만 있다 — 장비 상태 원천은 인자를 받지 않고, 원천
-     * {@code attacks}의 칸은 레지스트리 밖(AttackSource)이다.
+     * {@code attacks}·{@code entities}의 칸은 레지스트리 밖(SourceFields)이다.
      *
      * @param category {@code scope.category}, 없으면 {@code scope.module}의 카테고리
      * @param module {@code scope.module}
@@ -794,7 +796,7 @@ public final class ContentBoards {
 
         /**
          * content.yaml {@code Board.filter_fields}: 위젯 동작이 알약으로 만들 수 있는 필드의 합집합(이름 순). 타입은 IR 리터럴
-         * 타입(목록은 원소, int32는 int64), 개체 종류는 개체 사전. 레코드·원천 attacks 어디에도 없는 이름은 알약 값을 만들 수
+         * 타입(목록은 원소, int32는 int64), 개체 종류는 개체 사전. 레코드·원천 attacks·entities 어디에도 없는 이름은 알약 값을 만들 수
          * 없어 뺀다(개체 사전의 필드가 아직 레지스트리에 없을 때 — 예: 매핑 전 필드).
          */
         private List<FilterField> filterFields(java.util.Collection<Widget> widgets, String where) {
@@ -804,7 +806,8 @@ public final class ContentBoards {
             }
             List<FilterField> out = new ArrayList<>();
             for (String name : names) {
-                Optional<FieldDefinition> definition = registry.find(name).or(() -> AttackSource.REGISTRY.find(name));
+                Optional<FieldDefinition> definition = registry.find(name).or(() -> AttackSource.REGISTRY.find(name))
+                        .or(() -> EntitySource.REGISTRY.find(name));
                 definition.ifPresent(field -> out.add(new FilterField(name, field.type().literalType().wireName(),
                         entities.ofField(name).map(EntityDictionary.Entity::kind))));
             }
@@ -814,8 +817,8 @@ public final class ContentBoards {
 
         /**
          * §4.10: 자리마다 인자별 적용 필드 = {@code p.fields} 중 그 위젯 범위에서 쓸 수 있는 것(원래 순서), {@code ignore_params}면
-         * 빈 목록. 화면에 인자가 없거나 장비 상태 원천이면 빠진다. 원천 {@code attacks} 위젯은 spec/ir/sources.json
-         * {@code attacks.fields}(AttackSource)가 범위다.
+         * 빈 목록. 화면에 인자가 없거나 장비 상태 원천이면 빠진다. 원천 {@code attacks}·{@code entities} 위젯은
+         * spec/ir/sources.json의 그 원천 {@code fields}(SourceFields)가 범위다.
          */
         private Optional<JsonObject> paramFields(List<JsonObject> params, JsonObject item, Query query, String where) {
             if (params.isEmpty() || (query.scope().isEmpty() && query.from().isEmpty())) {
@@ -840,7 +843,7 @@ public final class ContentBoards {
 
         /**
          * V3: 공통 필드 + 범위 카테고리의 카테고리 필드 + 범위 모듈의 장비 칸. 레지스트리에 없는 이름은 쓸 수 없다. 원천
-         * {@code attacks} 위젯은 그 원천의 닫힌 이름 공간(§4.11)이고, server가 모르는 원천이면 쓸 수 있는 필드가 없다.
+         * {@code attacks}·{@code entities} 위젯은 그 원천의 닫힌 이름 공간(§4.11·§4.30)이고, server가 모르는 원천이면 쓸 수 있는 필드가 없다.
          */
         private boolean usable(String field, Query query) {
             if (query.scope().isEmpty() && query.from().isEmpty()) {
@@ -848,8 +851,7 @@ public final class ContentBoards {
                 return false;
             }
             if (query.from().isPresent()) {
-                return query.from().get().equals(Source.ATTACKS.wireName())
-                        && AttackSource.REGISTRY.find(field).isPresent();
+                return SourceFields.of(query.from().get()).flatMap(registry -> registry.find(field)).isPresent();
             }
             Scope scope = query.scope().orElseThrow();
             Optional<dev.clipsplatform.data.query.fields.FieldDefinition> found = registry.find(field);
@@ -945,8 +947,7 @@ public final class ContentBoards {
                     .flatMap(o -> optionalText(o, DEVICE_TYPE)).isPresent() ? GROUP_DEVICE_TYPE : GROUP_ANY);
             Optional<String> from = main.from();
             Function<String, Optional<FieldDefinition>> lookup = from.isPresent()
-                    ? name -> from.get().equals(Source.ATTACKS.wireName()) ? AttackSource.REGISTRY.find(name)
-                            : Optional.empty()
+                    ? name -> SourceFields.of(from.get()).flatMap(registry -> registry.find(name))
                     : registry::find;
             WidgetInteractions.Interaction interaction = interactions.of(source, lookup);
             List<Query> queries = new ArrayList<>(inputs);

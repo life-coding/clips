@@ -34,7 +34,7 @@
 | [query.schema.json](query.schema.json) | **검색 질의 전체.** `POST /api/v1/logs/search` 본문 | 그렇다 |
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
 | [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 9개(q18: S8 원천 `attacks` 검색 — H15가 구현과 함께 `pending-search/`에서 옮김) | |
-| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 13개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가 구현과 함께 `pending/`에서 옮김) | |
+| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 14개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가, q19: S12 원천 `entities` — H18이 구현과 함께 `pending/`에서 옮김) | |
 | [sources.json](sources.json) | 원천(`source`)마다 쓸 수 있는 필드·집계 종류·시간 칸. 지금은 `attacks`만(§3.3). `records`의 필드는 스키마 레지스트리가 소유한다(§6) | 아니다 (목록) |
 
 - JSON Schema **draft 2020-12**.
@@ -268,7 +268,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 | 질문 | 질의 |
 |---|---|
-| 이 기간에 **처음** 본 출발지 IP | `entity_kind eq "src_ip"`, `group_by(entity_ip)` + `min(entity_first_seen)` 늦은 순 → 그 값 ≥ `from`인 행([예제 q19](examples/pending/q19-entities-new-sources.json)). 화면은 받은 행 조건 `within_range`로 고른다(spec/content §4.29). **필터에 `entity_first_seen gte from`을 넣지 않는다** — 필터는 장비별 행에 걸려, 다른 장비가 먼저 본 IP도 "처음"이 된다(장비 하나만 보는 화면이면 필터로 써도 된다) |
+| 이 기간에 **처음** 본 출발지 IP | `entity_kind eq "src_ip"`, `group_by(entity_ip)` + `min(entity_first_seen)` 늦은 순 → 그 값 ≥ `from`인 행([예제 q19](examples/stats/q19-entities-new-sources.json)). 화면은 받은 행 조건 `within_range`로 고른다(spec/content §4.29). **필터에 `entity_first_seen gte from`을 넣지 않는다** — 필터는 장비별 행에 걸려, 다른 장비가 먼저 본 IP도 "처음"이 된다(장비 하나만 보는 화면이면 필터로 써도 된다) |
 | 지난 30일 동안 **드물게**(이틀 이하) 본 IP | 기간 30일 + `entity_days lte 2` |
 | 개체 하나의 처음·마지막(옆 패널 머리 카드) | `entity_value eq …` 또는 `entity_ip eq …`, `group_by(device_type)` + `min(entity_first_seen)`·`max(entity_last_seen)` |
 

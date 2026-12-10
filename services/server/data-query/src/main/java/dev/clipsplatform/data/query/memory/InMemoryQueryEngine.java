@@ -36,6 +36,10 @@ import dev.clipsplatform.data.query.ir.SortOrder;
 import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.source.AttackSource;
+import dev.clipsplatform.data.query.source.EntitySource;
+import java.time.Clock;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -99,8 +103,29 @@ public final class InMemoryQueryEngine implements QueryEngine {
             true,
             true,
             Map.of(),
-            // S8: 공격 단위 행(spec/ir/README.md §3.3). 기준 구현은 뜻의 기준이라 반드시 한다.
-            Set.of(Source.RECORDS.wireName(), Source.ATTACKS.wireName()));
+            // S8·S12: 공격·개체 단위 행(spec/ir/README.md §3.3·§3.4). 기준 구현은 뜻의 기준이라 반드시 한다.
+            Set.of(Source.RECORDS.wireName(), Source.ATTACKS.wireName(), Source.ENTITIES.wireName()));
+
+    /**
+     * 원천 {@code entities}의 설정(spec/ir/README.md §3.4 "무엇을 모으나"). 저장소 엔진과 대조하려면 그 저장소 설정과 같아야 한다.
+     *
+     * @param kinds 모으는 종류(storage.properties {@code entity.kinds})
+     * @param retentionDays 보관 지평(일, {@code entity.retention_days})
+     * @param clock 지평의 "오늘"(UTC). 시험이 고정할 수 있게 주입한다
+     */
+    public record EntityOptions(List<EntitySource.Kind> kinds, int retentionDays, Clock clock) {
+        /** 기본 종류·90일·시스템 시계. */
+        public static final EntityOptions DEFAULT = new EntityOptions(EntitySource.DEFAULT_KINDS,
+                EntitySource.DEFAULT_RETENTION_DAYS, Clock.systemUTC());
+
+        public EntityOptions {
+            kinds = List.copyOf(kinds);
+            java.util.Objects.requireNonNull(clock, "clock");
+            if (retentionDays < 1) {
+                throw new IllegalArgumentException("보관 일은 1 이상이어야 한다: " + retentionDays);
+            }
+        }
+    }
 
     private final String name;
     /** 이 엔진이 훑는 행. 원천 records면 레코드, attacks면 레코드에서 만든 공격 행이다. */
@@ -110,6 +135,9 @@ public final class InMemoryQueryEngine implements QueryEngine {
     private final Source source;
     /** 원천 attacks 질의를 받는 엔진(같은 레코드에서 만든 공격 행). 이 엔진이 그 원천이면 null. */
     private final InMemoryQueryEngine attacks;
+    /** 원천 entities의 날별 상태(같은 레코드에서 만든 것). 원천 records 엔진에만 있다. */
+    private final MemoryEntities entities;
+    private final EntityOptions entityOptions;
 
     /**
      * 스키마 레지스트리의 필드 규칙(collation)으로 만든다.
@@ -139,14 +167,25 @@ public final class InMemoryQueryEngine implements QueryEngine {
      *     스레드 안전해야 한다({@link FieldRegistry}의 계약)
      */
     public InMemoryQueryEngine(String name, List<MemoryRecord> records, FieldRegistry fields) {
-        this(name, List.copyOf(records), fields, Source.RECORDS);
+        this(name, records, fields, EntityOptions.DEFAULT);
     }
 
     /**
-     * @param source 이 엔진이 답하는 원천. {@code records}면 공격 행 엔진을 함께 만든다 — 레코드가 불변이라 공격 행을
-     *     만들 때 한 번 계산해 둔다(질의마다 다시 셀 필요가 없다)
+     * @param name 엔진 이름
+     * @param records 질의 대상
+     * @param fields 위 생성자와 같다
+     * @param entities 원천 {@code entities}의 종류·보관 지평·시계
      */
-    private InMemoryQueryEngine(String name, List<MemoryRecord> rows, FieldRegistry fields, Source source) {
+    public InMemoryQueryEngine(String name, List<MemoryRecord> records, FieldRegistry fields, EntityOptions entities) {
+        this(name, List.copyOf(records), fields, Source.RECORDS, entities);
+    }
+
+    /**
+     * @param source 이 엔진이 답하는 원천. {@code records}면 공격 행 엔진과 개체 날별 상태를 함께 만든다 — 레코드가 불변이라
+     *     만들 때 한 번 계산해 둔다(질의마다 다시 셀 필요가 없다). 개체 행은 기간마다 달라 질의 때 만든다
+     */
+    private InMemoryQueryEngine(String name, List<MemoryRecord> rows, FieldRegistry fields, Source source,
+            EntityOptions entityOptions) {
         if (!ENGINE_NAME.matcher(name).matches()) {
             throw new IllegalArgumentException("엔진 이름 규칙에 맞지 않는다: " + name);
         }
@@ -155,14 +194,27 @@ public final class InMemoryQueryEngine implements QueryEngine {
         this.filter = new MemoryFilter(fields);
         this.fields = fields;
         this.source = source;
+        this.entityOptions = entityOptions;
         this.attacks = source == Source.RECORDS
                 ? new InMemoryQueryEngine(name, MemoryAttacks.derive(this.records, fields), AttackSource.REGISTRY,
-                        Source.ATTACKS)
+                        Source.ATTACKS, entityOptions)
+                : null;
+        this.entities = source == Source.RECORDS
+                ? MemoryEntities.of(this.records, fields, entityOptions.kinds())
                 : null;
     }
 
-    /** 질의의 원천에 답하는 엔진. 원천 attacks면 공격 행 엔진이다. */
-    private InMemoryQueryEngine forSource(Source requested) {
+    /**
+     * 질의의 원천에 답하는 엔진. 원천 attacks면 공격 행 엔진, entities면 이 기간의 개체 행으로 만든 엔진이다(개체 행은 기간에
+     * 따라 값이 달라 질의마다 만든다 — 기준 구현은 성능이 목표가 아니다).
+     */
+    private InMemoryQueryEngine forSource(Source requested, TimeRange range) {
+        if (entities != null && requested == Source.ENTITIES) {
+            LocalDate today = LocalDate.ofInstant(entityOptions.clock().instant(), ZoneOffset.UTC);
+            return new InMemoryQueryEngine(name, entities.rows(range,
+                    EntitySource.horizonDay(today, entityOptions.retentionDays())), EntitySource.REGISTRY,
+                    Source.ENTITIES, entityOptions);
+        }
         return requested == Source.ATTACKS && attacks != null ? attacks : this;
     }
 
@@ -184,7 +236,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
-        InMemoryQueryEngine target = forSource(query.source());
+        InMemoryQueryEngine target = forSource(query.source(), query.timeRange());
         if (target != this) {
             return target.search(query, ctx, sink);
         }
@@ -217,9 +269,11 @@ public final class InMemoryQueryEngine implements QueryEngine {
         long requested = query.effectiveLimit();
         long limit = Math.min(requested, ctx.maxRows());
         // 행의 fields에 늘 넣는 칸: 레코드는 질의의 시간 축, 공격 행은 시작·마지막 시각(data-query.yaml LogRow).
-        MemoryResultRow row = new MemoryResultRow(query.fields(), source == Source.ATTACKS
-                ? Set.of(AttackSource.STARTED_AT, AttackSource.LAST_SEEN)
-                : Set.of(query.timeRange().field().wireName()));
+        MemoryResultRow row = new MemoryResultRow(query.fields(), switch (source) {
+            case ATTACKS -> Set.of(AttackSource.STARTED_AT, AttackSource.LAST_SEEN);
+            case ENTITIES -> Set.of(EntitySource.FIRST_SEEN, EntitySource.LAST_SEEN);
+            case RECORDS -> Set.of(query.timeRange().field().wireName());
+        });
         long returned = 0;
         boolean stopped = false;
         int emittedOrdinal = -1;
@@ -248,7 +302,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
 
     @Override
     public CountOutcome count(CountQuery query, ExecutionContext ctx) throws QueryException {
-        InMemoryQueryEngine target = forSource(query.source());
+        InMemoryQueryEngine target = forSource(query.source(), query.timeRange());
         if (target != this) {
             return target.count(query, ctx);
         }
@@ -267,15 +321,16 @@ public final class InMemoryQueryEngine implements QueryEngine {
     @Override
     public AggregationOutcome aggregate(AggregationQuery query, ExecutionContext ctx)
             throws QueryException {
-        InMemoryQueryEngine target = forSource(query.source());
+        InMemoryQueryEngine target = forSource(query.source(), query.timeRange());
         if (target != this) {
             return target.aggregate(query, ctx);
         }
         Watch watch = new Watch(ctx);
         Aggregation aggregation = query.aggregation();
-        if (source == Source.ATTACKS && aggregation instanceof Aggregation.TimeSeries) {
+        if (source != Source.RECORDS && aggregation instanceof Aggregation.TimeSeries) {
             // spec/ir 4.13. 검증기가 먼저 거절하지만, 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
-            throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY, "원천 attacks는 time_series를 지원하지 않는다");
+            throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
+                    "원천 " + source.wireName() + "는 time_series를 지원하지 않는다");
         }
         List<MemoryRecord> matched = new ArrayList<>();
         for (int ordinal = 0; ordinal < records.size(); ordinal++) {
@@ -322,6 +377,10 @@ public final class InMemoryQueryEngine implements QueryEngine {
             }
             return filter.isEmpty() || this.filter.matches(filter.get(), record);
         }
+        if (source == Source.ENTITIES) {
+            // §3.4: 기간(날 단위로 넓힌 것)은 행을 만들 때 이미 걸었다(MemoryEntities.rows).
+            return filter.isEmpty() || this.filter.matches(filter.get(), record);
+        }
         OptionalLong time = record.timeMicros(timeRange.field());
         if (time.isEmpty()) {
             // 그 시간 축의 값이 없는 레코드는 그 축의 범위에 들어가지 않는다 (§3.1).
@@ -335,12 +394,13 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return this.filter.matches(DefaultScope.apply(filter).orElseThrow(), record);
     }
 
-    /** 결과 행의 시각({@code ResultRow.timeMicros}). 공격 행은 시작 시각이다. */
+    /** 결과 행의 시각({@code ResultRow.timeMicros}). 공격 행은 시작 시각, 개체 행은 처음 본 시각이다. */
     private long rowTime(MemoryRecord record, TimeRange timeRange) {
-        if (source == Source.ATTACKS) {
-            return record.value(AttackSource.STARTED_AT).orElseThrow().longValue();
-        }
-        return record.timeMicros(timeRange.field()).orElseThrow();
+        return switch (source) {
+            case ATTACKS -> record.value(AttackSource.STARTED_AT).orElseThrow().longValue();
+            case ENTITIES -> record.value(EntitySource.FIRST_SEEN).orElseThrow().longValue();
+            case RECORDS -> record.timeMicros(timeRange.field()).orElseThrow();
+        };
     }
 
     /**

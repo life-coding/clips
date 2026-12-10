@@ -11,6 +11,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import dev.clipsplatform.data.query.Capabilities;
 import dev.clipsplatform.data.query.source.AttackSource;
+import dev.clipsplatform.data.query.source.EntitySource;
 import dev.clipsplatform.data.query.QueryLimits;
 import dev.clipsplatform.data.query.QueryValidator;
 import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
@@ -74,7 +75,7 @@ class ContentBoardsTest {
                 JsonObject request = (JsonObject) source.find("request").orElseThrow();
                 assertFalse(request.has("time_range"), "기간은 화면이 더한다");
                 if (request.has("source")) {
-                    // S8 원천(attacks): 기준 구현은 원천을 한다(H15) — 사용 가능하고 그 원천의 이름 공간으로 검증된다.
+                    // S8·S12 원천(attacks·entities): 기준 구현은 원천을 한다(H15·H18) — 그 원천의 이름 공간으로 검증된다.
                     attackWidgets++;
                 }
                 JsonObject withRange = with(request, "time_range", Json.parse(RANGE));
@@ -246,8 +247,8 @@ class ContentBoardsTest {
                     for (Json applied : ((JsonObject) map).members().values()) {
                         for (Json field : ((JsonArray) applied).items()) {
                             String name = ((JsonString) field).value();
-                            assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent(),
-                                    boardId);
+                            assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent()
+                                    || EntitySource.REGISTRY.find(name).isPresent(), boardId);
                         }
                     }
                 });

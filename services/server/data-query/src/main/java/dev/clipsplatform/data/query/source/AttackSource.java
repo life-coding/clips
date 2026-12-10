@@ -4,17 +4,9 @@ package dev.clipsplatform.data.query.source;
 // 옮긴 것이다 — 어긋나면 AttackSourceDriftTest가 실패한다. 뜻은 spec/ir/README.md §3.3.
 
 import dev.clipsplatform.data.query.fields.Collation;
-import dev.clipsplatform.data.query.fields.FieldDefinition;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
-import dev.clipsplatform.data.query.fields.FieldScope;
-import dev.clipsplatform.data.query.fields.FieldTier;
 import dev.clipsplatform.data.query.fields.FieldType;
-import java.util.ArrayList;
-import java.util.Comparator;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
-import java.util.Optional;
 
 /**
  * 원천 {@code attacks}의 이름 공간(spec/ir/README.md §3.3, §4 4.12).
@@ -73,67 +65,29 @@ public final class AttackSource {
      */
     public static final List<String> AGGREGATION_KINDS = List.of("count", "distinct_count", "top_n", "group_by", "time_series");
 
-    /** 이름 → 정의. sources.json 순서. */
-    private static final Map<String, FieldDefinition> FIELDS = build();
+    /** 필드 정의(sources.json 순서). */
+    private static final ClosedFieldRegistry FIELDS = new ClosedFieldRegistry.Builder()
+            .add(DEVICE_TYPE, FieldType.INT32, Collation.NOT_APPLICABLE, "장비 유형 코드. 키의 일부")
+            .add(DEVICE_ID, FieldType.INT64, Collation.NOT_APPLICABLE, "장비 ID. 키의 일부")
+            .add(ATTACK_ID, FieldType.STRING, Collation.CASE_SENSITIVE, "공격 식별자. 키의 일부")
+            .add(ZONE, FieldType.STRING, Collation.CASE_INSENSITIVE, "방어 존")
+            .add(STARTED_AT, FieldType.TIMESTAMP, Collation.NOT_APPLICABLE, "처음 발생 시각")
+            .add(LAST_SEEN, FieldType.TIMESTAMP, Collation.NOT_APPLICABLE, "마지막 발생 시각")
+            .add(PEAK_RATE, FieldType.INT64, Collation.NOT_APPLICABLE, "최고 공격 속도")
+            .add(PHASES, FieldType.STRING_LIST, Collation.CASE_INSENSITIVE, "본 단계 목록")
+            .add(PHASE_COUNT, FieldType.INT32, Collation.NOT_APPLICABLE, "본 단계 수")
+            .add(STATE, FieldType.STRING, Collation.CASE_INSENSITIVE, "open 또는 closed")
+            .add(EVENTS, FieldType.INT64, Collation.NOT_APPLICABLE, "이 공격의 레코드 수")
+            .build();
 
     /** 이 원천의 필드 레지스트리. 별칭이 없고 범위 필터를 모른다(모든 필드가 한 행에 있다). */
-    public static final FieldRegistry REGISTRY = new Registry();
+    public static final FieldRegistry REGISTRY = FIELDS;
 
     private AttackSource() {
     }
 
     /** sources.json 순서의 필드 이름. */
     public static List<String> fieldNames() {
-        return List.copyOf(FIELDS.keySet());
-    }
-
-    private static Map<String, FieldDefinition> build() {
-        Map<String, FieldDefinition> out = new LinkedHashMap<>();
-        put(out, DEVICE_TYPE, FieldType.INT32, Collation.NOT_APPLICABLE, "장비 유형 코드. 키의 일부");
-        put(out, DEVICE_ID, FieldType.INT64, Collation.NOT_APPLICABLE, "장비 ID. 키의 일부");
-        put(out, ATTACK_ID, FieldType.STRING, Collation.CASE_SENSITIVE, "공격 식별자. 키의 일부");
-        put(out, ZONE, FieldType.STRING, Collation.CASE_INSENSITIVE, "방어 존");
-        put(out, STARTED_AT, FieldType.TIMESTAMP, Collation.NOT_APPLICABLE, "처음 발생 시각");
-        put(out, LAST_SEEN, FieldType.TIMESTAMP, Collation.NOT_APPLICABLE, "마지막 발생 시각");
-        put(out, PEAK_RATE, FieldType.INT64, Collation.NOT_APPLICABLE, "최고 공격 속도");
-        put(out, PHASES, FieldType.STRING_LIST, Collation.CASE_INSENSITIVE, "본 단계 목록");
-        put(out, PHASE_COUNT, FieldType.INT32, Collation.NOT_APPLICABLE, "본 단계 수");
-        put(out, STATE, FieldType.STRING, Collation.CASE_INSENSITIVE, "open 또는 closed");
-        put(out, EVENTS, FieldType.INT64, Collation.NOT_APPLICABLE, "이 공격의 레코드 수");
-        return java.util.Collections.unmodifiableMap(out);
-    }
-
-    private static void put(Map<String, FieldDefinition> out, String name, FieldType type, Collation collation,
-            String description) {
-        // 공통 계층으로 둔다: 공격 행의 모든 칸은 모든 행에 있고 범위(카테고리·모듈)가 없다.
-        out.put(name, new FieldDefinition(name, List.of(type), FieldTier.COMMON, List.of(), Optional.empty(),
-                List.of(), List.of(), collation, Optional.empty(), true, true, Optional.of(description),
-                Optional.empty()));
-    }
-
-    private static final class Registry implements FieldRegistry {
-
-        @Override
-        public Optional<FieldDefinition> find(String nameOrAlias) {
-            return Optional.ofNullable(FIELDS.get(nameOrAlias));
-        }
-
-        @Override
-        public List<FieldDefinition> all() {
-            List<FieldDefinition> all = new ArrayList<>(FIELDS.values());
-            all.sort(Comparator.comparing(FieldDefinition::name));
-            return List.copyOf(all);
-        }
-
-        @Override
-        public Optional<Integer> schemaVersion() {
-            // 이 목록은 스키마 레지스트리가 아니라 IR 계약(sources.json)이 소유한다.
-            return Optional.empty();
-        }
-
-        @Override
-        public FieldScope scope(Optional<String> category, Optional<Long> deviceType, Optional<Long> moduleId) {
-            return FieldScope.everything();
-        }
+        return FIELDS.names();
     }
 }
