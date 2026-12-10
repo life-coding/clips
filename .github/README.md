@@ -28,7 +28,7 @@
 | `arch` | `./gradlew :services:server:architecture-test:test` | 계층 의존·패키지 이름 규칙 ([services/server/architecture-test](../services/server/architecture-test/README.md)) |
 | `workflows` | `actionlint` / `shellcheck` | `.github/workflows/*.yml`, `.github/scripts/*.sh` |
 | `web-lint` | `pnpm -r run --if-present lint`/`typecheck`/`test`(단위 테스트, J18) | `web/` (**조건부** — 아래 참고) |
-| `integration` | `docker compose up`(deploy/compose) → Gradle `integrationTest`(data-store-clickhouse·bootstrap·data-ingest-config·app-visibility-ops·ingest-java) → `go test -tags integration -p 1` | 공유 ClickHouse·PostgreSQL이 필요한 통합 테스트 (**조건부** — 아래 참고, B9) |
+| `integration` | `docker compose up`(deploy/compose) → Gradle `integrationTest`(data-store-clickhouse·bootstrap·data-ingest-config·app-visibility-ops·ingest-java) + bootstrap `postgresIntegrationTest` → `go test -tags integration -p 1` | 공유 ClickHouse·PostgreSQL이 필요한 통합 테스트 (**조건부** — 아래 참고, B9) |
 
 - 트리거: `pull_request`(대상 `develop`, `main`), `push`(`develop`)
 - 같은 PR의 이전 실행은 취소한다(`concurrency`, `cancel-in-progress`)

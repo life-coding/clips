@@ -330,6 +330,7 @@ jobs:
           ./gradlew --no-parallel
           :services:server:data-store-clickhouse:integrationTest
           :services:server:bootstrap:integrationTest
+          :services:server:bootstrap:postgresIntegrationTest
           :services:server:data-ingest-config:integrationTest
           :services:server:app-visibility-ops:integrationTest
           :services:ingest:java:integrationTest
