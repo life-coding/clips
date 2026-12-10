@@ -256,7 +256,9 @@ export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRo
     if ([...needed].some((id) => aux.get(id)?.error != null)) error = '일부 질의 실패 — 다시 시도';
     else {
       const inputs = new Map([...needed].map((id) => [id, aux.get(id)?.rows ?? []] as const));
-      rows = computeScores(score, baseRows, inputs);
+      // S14: 점수 칸 within_range는 화면 기간으로(되돌아보기로 질의 기간이 길어져도).
+      const screen = data.screenRange ?? data.range;
+      rows = computeScores(score, baseRows, inputs, { fromMs: screen.fromMs, toMs: screen.toMs });
     }
   }
   // ② 꼬리표 → ③ 행 조건(꼬리표 칸을 볼 수 있다, §4.32).

@@ -310,12 +310,22 @@ describe('S11 펼치기 (J15 목 — README §4.21~§4.28)', () => {
     const source = risk?.source;
     expect(source?.kind).toBe('stats');
     const inputs = source?.kind === 'stats' ? (source.inputs ?? []) : [];
-    expect(inputs.map((input) => input.id)).toEqual(['high', 'allowed']);
-    const allowed = inputs[1];
-    expect(JSON.stringify(allowed?.request['filter'])).toContain('"value":"traffic"');
-    expect(allowed?.then[0]).toMatchObject({ input: 'main', column: 'src_ip', field: 'src_ip' });
+    // S14 예제 모양(J22 목): 고위험 + 처음 봄(원천 entities, scope {} — 위젯 category 범위를 받지 않는다).
+    expect(inputs.map((input) => input.id)).toEqual(['high', 'seen']);
+    const seen = inputs[1];
+    expect(seen?.request['source']).toBe('entities');
+    expect(JSON.stringify(seen?.request['filter'])).toContain('"field":"entity_kind"');
+    expect(seen?.then[0]).toMatchObject({ input: 'main', column: 'src_ip', field: 'entity_ip' });
     const slot = (board.views ?? []).flatMap((view) => view.layout.items).find((item) => item.widget === 'analysis.source_risk');
-    expect(Object.keys(slot?.input_fields ?? {})).toEqual(['high', 'allowed']);
+    expect(Object.keys(slot?.input_fields ?? {})).toEqual(['high', 'seen']);
+    const viz = risk?.viz as { score: { columns: { name: string; key?: string; where?: unknown }[]; factors: { factor: string }[] } };
+    expect(viz.score.columns.find((column) => column.name === 'seen_new')).toMatchObject({ key: 'entity_ip', where: [{ column: 'first_seen', within_range: true }] });
+    expect(viz.score.factors.map((factor) => factor.factor)).toContain('first_seen');
+    expect(viz.score.factors.map((factor) => factor.factor)).not.toContain('allowed_after');
+    // 처음 봄 질의가 목에서 돈다(then은 화면이 붙인다 — 여기서는 틀 그대로).
+    const seenIr = { ...seen?.request, time_range: TIME_RANGE };
+    const outcome = runStats({ ir: seenIr }, state.eventsFor({ ir: seenIr }), 'req');
+    expect(outcome.response.result.columns.map((column) => column.name)).toEqual(['entity_ip', 'first_seen', 'count']);
     const validate = ajv.getSchema(AGGREGATION_IR);
     for (const input of inputs) expect(validate?.({ ...input.request, time_range: TIME_RANGE }), JSON.stringify(validate?.errors)).toBe(true);
   });

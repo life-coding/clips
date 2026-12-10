@@ -171,6 +171,34 @@ describe('위험 점수 (§4.23)', () => {
     expect(reasonText({ factor: 'x', label: '막지 못함', value: 0.667, points: 15 })).toBe('막지 못함 67% +15');
   });
 
+  it('S14: 점수 칸 key(입력의 키 칸 — entity_ip를 src_ip에 잇는다)·where within_range = 화면 기간, 기간이 없으면 거짓', () => {
+    const score: ExpandedScore = {
+      ...SCORE,
+      columns: [{ name: 'seen_new', input: 'seen', key: 'entity_ip', column: 'count', where: [{ column: 'first_seen', within_range: true }] }],
+      factors: [{ factor: 'first_seen', column: 'seen_new', label: '처음 봄', tiers: [{ gte: 1, points: 10 }] }],
+    };
+    const main = [{ src_ip: '10.0.0.1' }, { src_ip: '10.0.0.2' }, { src_ip: '10.0.0.3' }];
+    const inputs = new Map([
+      [
+        'seen',
+        [
+          { entity_ip: '10.0.0.1', first_seen: '2026-12-10T05:00:00Z', count: 2 },
+          { entity_ip: '10.0.0.2', first_seen: '2026-11-01T00:00:00Z', count: 1 },
+          // 키 칸이 src_ip가 아니다 — 옛 규칙(score.key)으로 읽으면 잇지 못한다.
+          { src_ip: '10.0.0.3', first_seen: '2026-12-10T05:00:00Z', count: 1 },
+        ],
+      ],
+    ]);
+    const range = { fromMs: Date.parse('2026-12-10T00:00:00Z'), toMs: Date.parse('2026-12-11T00:00:00Z') };
+    const rows = computeScores(score, main, inputs, range);
+    expect(rows.map((row) => [row['src_ip'], row['risk_score'], row['seen_new']])).toEqual([['10.0.0.1', 10, 2]]);
+    expect((rows[0]?.['risk_reasons'] as { label: string }[])[0]?.label).toBe('처음 봄');
+    // 화면 기간 끝은 빠진다([from, to)).
+    expect(computeScores(score, main, inputs, { fromMs: range.fromMs, toMs: Date.parse('2026-12-10T05:00:00Z') })).toEqual([]);
+    // 기간을 모르면 "모두 처음"으로 세지 않는다.
+    expect(computeScores(score, main, inputs)).toEqual([]);
+  });
+
   it('합은 모델 max에서 자르고 0.5 올림', () => {
     const rows = computeScores({ ...SCORE, max: 40, factors: [{ factor: 'f', column: 'kinds', label: 'x', per: 12.25 }] }, [{ src_ip: 'a', distinct_device_type: 3 }], new Map());
     expect(rows[0]?.['risk_score']).toBe(37);

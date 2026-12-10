@@ -589,6 +589,12 @@ export interface components {
          *
          */
         ExecutionMetaBase: {
+            /** @description 엔진이 **실제로 읽은 구간**이 요청 `time_range`와 다를 때만 있다(선택, 이후 추가). 원천 `entities`는 날 단위 상태 표라
+             *     요청 범위를 UTC 날짜 경계로 넓혀 읽는다(spec/ir/README.md §3.4) — 예: 요청 [10:00, 10:30) → covered [그날 0시, 다음 날 0시).
+             *     보관 지평으로 시작이 잘리면 그 날부터다(기간 전체가 지평 앞이면 `from` = `to`인 빈 구간). 없으면 요청 범위 그대로 읽었다는 뜻이다. 화면은 "날 단위" 안내에 쓴다.
+             *     원격 엔진(remote-query.yaml)은 아직 이 값을 나르지 않는다 — 원천 `entities`를 원격으로 실행하는 엔진이 생기면 더한다.
+             *      */
+            covered?: components["schemas"]["TimeRange"];
             /** @description 실제로 실행한 엔진. */
             engine: components["schemas"]["EngineName"];
             /**

@@ -904,5 +904,295 @@ export const IR_EXAMPLES: readonly IrExample[] = [
         "limit": 500
       }
     }
+  },
+  {
+    "id": "q19-entities-new-sources",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q19-entities-new-sources.json",
+    "comment": "S12 NW4 — 이 기간(2026-12-08)에 처음 본 위협 출발지 IP. 원천 entities(개체 단위 행, README §3.4): 장비를 가로질러 min(entity_first_seen)을 구해 늦은 순으로 받고, 기간 시작 이후인 행만 남기는 것은 받은 쪽(화면 within_range)이 한다 — 필터에 entity_first_seen ≥ from을 넣으면 다른 장비가 먼저 본 IP도 '처음'이 된다(필터는 장비별 행에 걸린다). 기간 끝 이전의 보관된 모든 날(기본 90일)에서 처음이므로 원본 30일을 훑지 않는다. 기준 구현·ClickHouse가 실행한다(H18이 pending/에서 옮김)",
+    "querySetId": "Q19",
+    "ir": {
+      "$comment": "S12 NW4 — 이 기간(2026-12-08)에 처음 본 위협 출발지 IP. 원천 entities(개체 단위 행, README §3.4): 장비를 가로질러 min(entity_first_seen)을 구해 늦은 순으로 받고, 기간 시작 이후인 행만 남기는 것은 받은 쪽(화면 within_range)이 한다 — 필터에 entity_first_seen ≥ from을 넣으면 다른 장비가 먼저 본 IP도 '처음'이 된다(필터는 장비별 행에 걸린다). 기간 끝 이전의 보관된 모든 날(기본 90일)에서 처음이므로 원본 30일을 훑지 않는다. 기준 구현·ClickHouse가 실행한다(H18이 pending/에서 옮김)",
+      "version": "v0",
+      "source": "entities",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "entity_kind",
+            "value": {
+              "type": "string",
+              "value": "src_ip"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "entity_ip"
+        ],
+        "metrics": [
+          {
+            "op": "min",
+            "field": "entity_first_seen",
+            "alias": "first_seen"
+          },
+          {
+            "op": "sum",
+            "field": "entity_events"
+          },
+          {
+            "op": "distinct_count",
+            "field": "device_type",
+            "alias": "device_types"
+          }
+        ],
+        "sort": [
+          {
+            "key": "first_seen",
+            "order": "desc"
+          }
+        ],
+        "limit": 100
+      }
+    }
+  },
+  {
+    "id": "q20-slow-scan-having",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q20-slow-scan-having.json",
+    "comment": "S13 BH1 느린 스캔 — 출발지마다 고유 목적지 포트를 세고, 집계 뒤 조건(having)으로 20개 이상인 출발지만 남긴 다음 고유 포트 많은 순 상위 100. 건수 순위와 무관하게 조건에 맞는 출발지가 모두 후보다(README §3.6). H19가 실행한다(pending/에서 옮김)",
+    "querySetId": "Q20",
+    "ir": {
+      "$comment": "S13 BH1 느린 스캔 — 출발지마다 고유 목적지 포트를 세고, 집계 뒤 조건(having)으로 20개 이상인 출발지만 남긴 다음 고유 포트 많은 순 상위 100. 건수 순위와 무관하게 조건에 맞는 출발지가 모두 후보다(README §3.6). H19가 실행한다(pending/에서 옮김)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "traffic"
+        }
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "src_ip"
+        ],
+        "metrics": [
+          {
+            "op": "distinct_count",
+            "field": "dst_port",
+            "alias": "ports",
+            "approximate": false
+          },
+          {
+            "op": "distinct_count",
+            "field": "dst_ip",
+            "alias": "targets"
+          },
+          {
+            "op": "count"
+          }
+        ],
+        "having": [
+          {
+            "key": "ports",
+            "op": "gte",
+            "value": {
+              "type": "int64",
+              "value": 20
+            }
+          }
+        ],
+        "sort": [
+          {
+            "key": "ports",
+            "order": "desc"
+          }
+        ],
+        "limit": 100
+      }
+    }
+  },
+  {
+    "id": "q21-attacks-daily-starts",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q21-attacks-daily-starts.json",
+    "comment": "S13 DL6 — 날마다 시작한 공격 수와 그 공격들의 최고 속도(존별). 원천 attacks의 time_series는 공격 시작 시각(attack_started_at)이 든 버킷 하나에만 공격을 넣는다 — 버킷 합 = 기간에 시작한 공격 수(README §3.3 '시계열'). H19가 실행한다(pending/에서 옮김)",
+    "querySetId": "Q21",
+    "ir": {
+      "$comment": "S13 DL6 — 날마다 시작한 공격 수와 그 공격들의 최고 속도(존별). 원천 attacks의 time_series는 공격 시작 시각(attack_started_at)이 든 버킷 하나에만 공격을 넣는다 — 버킷 합 = 기간에 시작한 공격 수(README §3.3 '시계열'). H19가 실행한다(pending/에서 옮김)",
+      "version": "v0",
+      "source": "attacks",
+      "time_range": {
+        "from": "2026-11-09T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "aggregation": {
+        "kind": "time_series",
+        "interval": "1d",
+        "metrics": [
+          {
+            "op": "count"
+          },
+          {
+            "op": "max",
+            "field": "attack_peak_rate",
+            "alias": "peak_rate"
+          }
+        ],
+        "group_by": [
+          "zone"
+        ],
+        "limit": 20
+      }
+    }
+  },
+  {
+    "id": "q22-entities-first-seen-having",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q22-entities-first-seen-having.json",
+    "comment": "S13 NW4 — 장비를 가로질러 이 기간(2026-12-08)에 처음 본 위협 출발지 IP를 엔진에서 고른다: min(entity_first_seen) ≥ 기간 시작(having). q19는 받은 쪽(within_range)이 골라 limit에 잘릴 수 있었다(README §3.4·§3.6). H19가 실행한다(pending/에서 옮김)",
+    "querySetId": "Q22",
+    "ir": {
+      "$comment": "S13 NW4 — 장비를 가로질러 이 기간(2026-12-08)에 처음 본 위협 출발지 IP를 엔진에서 고른다: min(entity_first_seen) ≥ 기간 시작(having). q19는 받은 쪽(within_range)이 골라 limit에 잘릴 수 있었다(README §3.4·§3.6). H19가 실행한다(pending/에서 옮김)",
+      "version": "v0",
+      "source": "entities",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "entity_kind",
+            "value": {
+              "type": "string",
+              "value": "src_ip"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "entity_ip"
+        ],
+        "metrics": [
+          {
+            "op": "min",
+            "field": "entity_first_seen",
+            "alias": "first_seen"
+          },
+          {
+            "op": "sum",
+            "field": "entity_events"
+          }
+        ],
+        "having": [
+          {
+            "key": "first_seen",
+            "op": "gte",
+            "value": {
+              "type": "timestamp",
+              "value": "2026-12-08T00:00:00Z"
+            }
+          }
+        ],
+        "sort": [
+          {
+            "key": "first_seen",
+            "order": "desc"
+          }
+        ],
+        "limit": 100
+      }
+    }
+  },
+  {
+    "id": "q23-percentile-session-bytes",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q23-percentile-session-bytes.json",
+    "comment": "S13 — 앱별 세션 바이트의 가운데값·p95·p99(근사, 순위 오차 ≤ max(1%, 1/n)). 평균은 큰 전송 몇 개에 끌려가므로 백분위로 '보통'과 '나쁠 때'를 본다(README §3.5). 롤업 상태로 합칠 수 없어 원본에서 답한다(3.34). H19가 실행한다(pending/에서 옮김)",
+    "querySetId": "Q23",
+    "ir": {
+      "$comment": "S13 — 앱별 세션 바이트의 가운데값·p95·p99(근사, 순위 오차 ≤ max(1%, 1/n)). 평균은 큰 전송 몇 개에 끌려가므로 백분위로 '보통'과 '나쁠 때'를 본다(README §3.5). 롤업 상태로 합칠 수 없어 원본에서 답한다(3.34). H19가 실행한다(pending/에서 옮김)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "traffic"
+        }
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "app"
+        ],
+        "metrics": [
+          {
+            "op": "percentile",
+            "field": "bytes",
+            "p": 50
+          },
+          {
+            "op": "percentile",
+            "field": "bytes",
+            "p": 95
+          },
+          {
+            "op": "percentile",
+            "field": "bytes",
+            "p": 99,
+            "approximate": false
+          },
+          {
+            "op": "count"
+          }
+        ],
+        "sort": [
+          {
+            "key": "p95_bytes",
+            "order": "desc"
+          }
+        ],
+        "limit": 20
+      }
+    }
   }
 ] as const;

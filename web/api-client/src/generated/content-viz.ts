@@ -428,7 +428,7 @@ export interface components {
          * @description 원천(후보)과 보조 질의의 행을 `key`로 이어 키마다 점수 0~100과 **항목별 기여(이유 칩)**를 계산해 `name`·`reasons` 칸을 표에 더한다(README §4.23). 가중치는 `constants.json` `scores.<model>`에 있고 server가 펼칠 때 항목마다 풀어 준다 — 화면은 상수 파일을 모른다. 기계 학습이 아니다.
          */
         Score: {
-            /** @description 키마다 이은 칸. `input`(기본 `main`)의 행 중 키가 같고 `where`에 맞는 행의 `column`을 `agg`(기본 `sum`)로 모은다. 맞는 행이 없으면 0(`sum`) 또는 `null`(`max`). */
+            /** @description 키마다 이은 칸. `input`(기본 `main`)의 행 중 키(`key` 칸, 기본 `score.key`)가 같고 `where`에 맞는 행의 `column`을 `agg`(기본 `sum`)로 모은다. 맞는 행이 없으면 0(`sum`) 또는 `null`(`max`). `where`의 `within_range`는 화면 기간으로 읽는다(S14, README §4.23). */
             columns: {
                 /**
                  * @default sum
@@ -438,12 +438,14 @@ export interface components {
                 column: components["schemas"]["Column"];
                 /** @default main */
                 input?: components["schemas"]["QueryId"];
+                /** @description S14: 이 입력 행에서 키 값을 읽을 칸(기본 `score.key`). 보조 질의가 같은 개체를 다른 칸 이름으로 돌려줄 때 — 원천 `entities`의 `entity_ip`를 `src_ip` 키에 잇는다. 값은 같은 타입으로 비교한다(IP는 정규 표기). */
+                key?: components["schemas"]["Column"];
                 name: components["schemas"]["Column"];
                 where?: components["schemas"]["RowConditions"];
             }[];
             /** @description 점수 항목. 값 = 이은 칸 하나(`column`), 여럿 중 큰 것(`max`), 두 칸의 비(`ratio` — 분모 0·`null`이면 항목 0점). 점수 규칙(구간·단위 점수)은 모델 상수에 있다. */
             factors: components["schemas"]["ScoreFactor"][];
-            /** @description 개체 칸(예: `src_ip`). 원천 결과 칸이고, `columns[].input`의 결과에도 같은 이름으로 있다. 키 = 원천 행의 값(후보). 보조 질의에만 있는 키는 버린다. */
+            /** @description 개체 칸(예: `src_ip`). 원천 결과 칸이다. 키 = 원천 행의 값(후보). 보조 질의 행은 그 질의의 키 칸(`columns[].key`, 기본 이 이름) 값이 같으면 잇는다. 보조 질의에만 있는 키는 버린다. */
             key: components["schemas"]["Column"];
             /**
              * @description 이 점수보다 작은 키는 그리지 않는다(기본 1 — 0점은 "먼저 볼 것"이 아니다).
