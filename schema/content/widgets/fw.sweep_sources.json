@@ -1,0 +1,148 @@
+{
+  "$comment": "BH1 호스트 훑기(A21): 출발지별 고유 목적지 IP ≥ 20(having). 꼬리표: 고유 포트 ≤ 3 = 호스트 훑기(한 서비스 찾기), 그 밖 = 넓게 두드림. 포트 스캔은 fw.scan_sources.",
+  "version": "v0",
+  "id": "fw.sweep_sources",
+  "spec_ref": "BH1",
+  "title": "호스트 훑기 출발지",
+  "question": "한 출발지가 많은 목적지를 훑었나? (건수와 무관하게)",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "dst_port",
+          "alias": "ports"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_ip",
+          "alias": "targets"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "having": [
+        {
+          "key": "targets",
+          "op": "gte",
+          "value": {
+            "type": "int64",
+            "value": 20
+          }
+        }
+      ],
+      "sort": [
+        {
+          "key": "targets",
+          "order": "desc"
+        }
+      ],
+      "limit": 50
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "scan_kind",
+        "label": "유형"
+      },
+      {
+        "column": "targets",
+        "label": "고유 목적지",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "ports",
+        "label": "고유 포트",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "tags": {
+      "name": "scan_kind",
+      "label": "유형",
+      "rules": [
+        {
+          "value": "host_sweep",
+          "label": "호스트 훑기",
+          "tone": "warning",
+          "when": [
+            {
+              "column": "ports",
+              "lte": 3
+            }
+          ]
+        },
+        {
+          "value": "wide_probe",
+          "label": "넓게 두드림",
+          "tone": "info",
+          "when": [
+            {
+              "column": "targets",
+              "gte": 20
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

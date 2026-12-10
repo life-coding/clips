@@ -1,5 +1,5 @@
 {
-  "$comment": "S11 예제(RK1): 위험 점수 상위 출발지. 후보 = 원천(탐지 출발지 상위 1,000), 보조 질의 둘(고위험 조치별, 허용 연결)을 src_ip로 이어 화면이 점수·이유 칩을 계산한다. 가중치는 constants.json scores.source_risk. 허용 연결 항목은 '그 출발지의 허용 연결이 있다'(목적지 무관) — 같은 표적인지는 단계 잇기(CO1)가 본다. 원본을 훑으므로 Analysis·옆 패널에 둔다(SC2-N3). 실제 배치: Dashboard 전체 보기(자리 새로고침 300초 — 원본 질의 3개, SC2-N3 측정 전). 가중치는 constants.json scores.source_risk.",
+  "$comment": "RK1(S14 모양): 위험 점수 상위 출발지. 후보 = 탐지 출발지 상위 1,000(원천), 보조 질의 둘 — 고위험 조치별(high), 처음 봄(seen: 원천 entities, scope {}, 키 칸 entity_ip를 columns[].key로 src_ip에 잇는다, where within_range = 화면 기간에 처음). 질의 3(SC2-N2). '허용 연결 있음'은 점수에서 뺐다 — 같은 표적 허용은 IP 옆 패널 단계 잇기(CO1). 가중치 constants.json scores.source_risk(최고점 합 100). Dashboard 전체 보기, 자리 새로고침 300초(원본 질의). 화면이 columns[].key를 읽어야 처음 봄이 0점이 아니다 — J22 뒤에 합친다(A21).",
   "version": "v0",
   "id": "analysis.source_risk",
   "spec_ref": "RK1",
@@ -76,27 +76,39 @@
         ]
       },
       {
-        "id": "allowed",
+        "id": "seen",
         "kind": "stats",
-        "scope": {
-          "category": "traffic"
-        },
+        "from": "entities",
+        "scope": {},
         "filter": [
           {
             "op": "eq",
-            "field": "action",
+            "field": "entity_kind",
             "value": {
               "type": "string",
-              "value": "allow"
+              "value": "src_ip"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
             }
           }
         ],
         "aggregation": {
           "kind": "group_by",
           "fields": [
-            "src_ip"
+            "entity_ip"
           ],
           "metrics": [
+            {
+              "op": "min",
+              "field": "entity_first_seen",
+              "alias": "first_seen"
+            },
             {
               "op": "count"
             }
@@ -107,7 +119,7 @@
           {
             "input": "main",
             "column": "src_ip",
-            "field": "src_ip",
+            "field": "entity_ip",
             "type": "ip"
           }
         ]
@@ -174,9 +186,16 @@
           ]
         },
         {
-          "name": "allowed",
-          "input": "allowed",
-          "column": "count"
+          "name": "seen_new",
+          "input": "seen",
+          "key": "entity_ip",
+          "column": "count",
+          "where": [
+            {
+              "column": "first_seen",
+              "within_range": true
+            }
+          ]
         }
       ],
       "factors": [
@@ -203,8 +222,8 @@
           ]
         },
         {
-          "factor": "allowed_after",
-          "column": "allowed"
+          "factor": "first_seen",
+          "column": "seen_new"
         },
         {
           "factor": "ddos_party",
