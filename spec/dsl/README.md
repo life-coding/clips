@@ -159,8 +159,9 @@ RFC 9457 Problem. `errors[]` 한 항목 = `{ line, column, reason, snippet }`(sn
 | 문법 오류 (빠진 연산자·값, 괄호, 따옴표·`/…/` 안 닫힘, `~` 뒤에 `/` 없음, `**`) | `data.query.dsl-parse-error` | 그 토큰(닫힘 오류는 여는 글자) |
 | 모르는 필드 | `data.query.unknown-field` | 필드 이름 |
 | 연산·값이 필드 타입과 안 맞음 (문자열 아닌 필드에 무늬 등) | `data.query.field-type-mismatch` | 연산자 또는 값 |
-| 무늬 문법 (IR 3.44·3.45 — 짝 없는 `(`·`[`, 3.45 밖 문법 `\d`·`(?=`, 와일드카드의 다른 이스케이프 등) | `data.query.invalid-pattern` | 어긋난 글자 |
-| 깊이·노드 수·무늬 상한 | `data.query.query-too-complex` | 넘긴 토큰 |
+| 무늬 문법 (IR 3.44·3.45 — 짝 없는 `(`·`[`, 3.45 밖 문법 `\d`·`(?=`, 와일드카드의 다른 이스케이프 등) | `data.query.invalid-pattern` | 어긋난 글자. 무늬 끝에서야 아는 오류(닫히지 않은 `(`·`[`)는 마지막 글자 바로 뒤 |
+| 깊이·노드 수 상한, 무늬 노드 9개째 | `data.query.query-too-complex` | 넘긴 토큰 |
+| 무늬 안 상한(반복·묶음 깊이·가지·수량자·`*`) | `data.query.query-too-complex` | 넘긴 글자(무늬 오류와 같은 규칙) |
 
 예 (화살표 = `column`):
 
@@ -168,11 +169,13 @@ RFC 9457 Problem. `errors[]` 한 항목 = `{ line, column, reason, snippet }`(sn
 signature ~ /ET (SCAN/
             ^ 13: 정규식 글이 닫히지 않았다           (dsl-parse-error, '/' 13열)
 signature ~ /ET (SCAN|POLICY/
-                ^ 17: 무늬 4번째 글자 '(' 짝이 없다     (invalid-pattern)
+                            ^ 29: 무늬 끝: 닫히지 않은 `(`      (invalid-pattern — 무늬 끝에서 안 오류는 마지막 글자 바로 뒤)
+signature ~ /ET \d+/
+                ^ 17: 무늬 4번째 글자: \ 뒤에는 메타 글자만 온다   (invalid-pattern)
 file_name : **
             ^ 13: 와일드카드만으로는 조건이 아니다. 존재는 'file_name : *'
 dst_port ends_with 45
-         ^ 10: dst_port은(는) int64 필드다. 부분 일치는 문자열 필드에만   (field-type-mismatch)
+         ^ 10: dst_port은(는) int32 필드다. 부분 일치는 문자열 필드에만   (field-type-mismatch)
 ```
 
 ## 7. v0에서 바뀐 것
