@@ -58,10 +58,23 @@ function literalDsl(raw: unknown): string | null {
 
 const COMPARE: Readonly<Record<string, string>> = { eq: '=', ne: '!=', lt: '<', lte: '<=', gt: '>', gte: '>=' };
 
+const TEXT_OPS = new Set(['contains', 'starts_with', 'ends_with']);
+const PATTERN_OPS = new Set(['wildcard', 'regex']);
+
 /**
- * 펼친 IR 필터 노드 → 검색 DSL 조각(services/server/data-query/README.md §1 문법, 검색 화면이 칩을 적는 것과 같은 따옴표 규칙).
- * 콘텐츠가 쓰는 연산(`eq`·`ne`·`in`·비교·`and`·`or`·`not`·`exists`)만 옮긴다. 옮기지 못하는 노드가 하나라도 있으면 `null` —
- * 조건 일부만 들고 가면 화면과 다른 결과를 "같은 조건"이라고 보이게 된다.
+ * 문자열 연산 노드 → 연산자 표기(spec/dsl §9: `field contains "…"`, `field wildcard "…"`). 짧은 표기(`f : *x*`)·`/…/`는 쓰지 않는다 —
+ * 값이 구조를 바꾸지 않게 늘 따옴표 글이다. 무늬의 `\`·`"`는 따옴표 규칙(§4.2)대로 앞에 `\`를 붙여, 서버가 따옴표를 풀면 원래 무늬가 된다.
+ * DSL은 대소문자를 가리는 표기가 없고(§3, D1) 따옴표 안에 줄바꿈을 넣을 수 없어 그런 노드는 `null`이다.
+ */
+function textDsl(field: string, op: string, text: unknown, caseSensitive: unknown): string | null {
+  if (typeof text !== 'string' || text.length === 0 || text.includes('\n') || caseSensitive === true) return null;
+  return `${field} ${op} ${quoteDslValue(text)}`;
+}
+
+/**
+ * 펼친 IR 필터 노드 → 검색 DSL v1 조각(spec/dsl/README.md, 검색 화면이 칩을 적는 것과 같은 따옴표 규칙).
+ * 비교·`in`·`exists`·묶음과 문자열 연산(`contains`·`starts_with`·`ends_with`·`wildcard`·`regex` — 연산자 표기)을 옮긴다.
+ * 옮기지 못하는 노드가 하나라도 있으면 `null` — 조건 일부만 들고 가면 화면과 다른 결과를 "같은 조건"이라고 보이게 된다.
  */
 export function irToDsl(node: unknown, depth = 0): string | null {
   if (depth > 16 || typeof node !== 'object' || node === null) return null;
@@ -85,6 +98,8 @@ export function irToDsl(node: unknown, depth = 0): string | null {
     if (values.length === 0 || values.some((value) => value === null)) return null;
     return `${field} IN (${values.join(', ')})`;
   }
+  if (TEXT_OPS.has(op)) return textDsl(field, op, record['value'], record['case_sensitive']);
+  if (PATTERN_OPS.has(op)) return textDsl(field, op, record['pattern'], record['case_sensitive']);
   const symbol = COMPARE[op];
   const value = literalDsl(record['value']);
   return symbol === undefined || value === null ? null : `${field} ${symbol} ${value}`;

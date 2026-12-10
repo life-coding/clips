@@ -445,6 +445,52 @@
   color: var(--text-muted);
 }
 
+/* 강조(J28): 입력 칸과 그 뒤의 강조 글을 한 칸(grid)에 겹친다. 둘의 글꼴·여백·줄 바꿈 규칙이 같아야 글자가 겹친다. */
+.ds-queryinput__editor {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+}
+
+.ds-queryinput__editor > * {
+  grid-area: 1 / 1;
+}
+
+.ds-queryinput__highlight {
+  min-width: 0;
+  max-height: 140px;
+  margin: 0;
+  padding: 6px var(--space-2);
+  overflow: hidden;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-md);
+  line-height: 18px;
+  white-space: pre-wrap;
+  overflow-wrap: break-word;
+  pointer-events: none;
+}
+
+.ds-queryinput__field--overlay {
+  overflow-wrap: break-word;
+  color: transparent;
+  caret-color: var(--text-primary);
+  resize: none;
+}
+
+.ds-queryinput__field--overlay::selection {
+  background: var(--accent-soft);
+  color: transparent;
+}
+
+.ds-queryinput__help {
+  flex: none;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  border-left: 1px solid var(--border-hairline);
+}
+
 .ds-queryinput__lang {
   flex: none;
   align-self: stretch;

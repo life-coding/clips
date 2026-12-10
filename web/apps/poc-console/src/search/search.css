@@ -970,3 +970,77 @@ td.disc-doc__actions {
   font-family: var(--font-mono);
   font-size: var(--font-size-xs);
 }
+
+/* --- 검색 DSL 강조(J28, spec/dsl §9) --------------------------------------------------------------
+ * 색만으로 뜻을 전하지 않는다 — 키워드·연산자는 굵기, 무늬는 기울임도 함께 쓴다. 글자 폭은 바꾸지 않는다(겹친 입력 칸과 어긋나지 않게:
+ * 굵기·기울임이 고정폭 글꼴의 폭을 바꾸지 않는다). */
+.dsl-tok--keyword {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.dsl-tok--operator {
+  color: var(--series-3);
+  font-weight: 700;
+}
+
+.dsl-tok--field {
+  color: var(--series-1);
+}
+
+.dsl-tok--string {
+  color: var(--status-good);
+}
+
+.dsl-tok--pattern {
+  color: var(--series-2);
+  font-style: italic;
+}
+
+.dsl-tok--bracket {
+  color: var(--series-4);
+  font-weight: 700;
+}
+
+.dsl-tok--error {
+  text-decoration: underline wavy var(--status-critical);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+
+/* 무늬·괄호가 끝에서 닫히지 않은 오류: 입력 끝 바로 뒤에 표식. 폭이 없어 줄 바꿈을 바꾸지 않는다. */
+.dsl-tok--error-end {
+  display: inline-block;
+  width: 0;
+  height: 14px;
+  vertical-align: text-bottom;
+  box-shadow: 0 0 0 1px var(--status-critical);
+}
+
+.dsl-help {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.dsl-help__lead,
+.dsl-help__note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.dsl-help__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dsl-help__table td {
+  padding: 3px var(--space-2) 3px 0;
+  border-top: 1px solid var(--border-hairline);
+  vertical-align: top;
+}
+
+.dsl-help code {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}
