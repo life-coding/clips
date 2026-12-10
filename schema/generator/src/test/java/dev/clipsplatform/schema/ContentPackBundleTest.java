@@ -65,7 +65,11 @@ class ContentPackBundleTest {
                 Map.entry("entity.ip", "-"),
                 Map.entry("entity.signature", "-"),
                 Map.entry("entity.zone", "-"),
-                Map.entry("monitor.security", "monitor#5"))), menus);
+                Map.entry("monitor.security", "monitor#5"),
+                // A22: Report = 일일 요약(10) · 주간 보고(20) · 월간 보고(30) — security-content v1 §4.5.
+                Map.entry("report.daily", "report#10"),
+                Map.entry("report.weekly", "report#20"),
+                Map.entry("report.monthly", "report#30"))), menus);
     }
 
     @Test

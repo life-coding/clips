@@ -1,0 +1,76 @@
+{
+  "$comment": "주간 보고 R-W1: 날마다 카테고리별 건수 + 지난 4주 같은 요일·시각 평소 띠 + 지난주 흐린 선(baseline, last_week). '이번 주가 지난주보다 나쁜가'를 선 하나로. 계열 8 × 점(3×168 + 주간 보고서 최대 기간 14일 336) = 6,720 ≤ 20,000(SC2-N1). 질의 3(원천·기준선·지난주).",
+  "version": "v0",
+  "id": "report.event_trend_week",
+  "spec_ref": "R-W1",
+  "title": "날마다 이벤트(지난주·평소 대비)",
+  "question": "이번 주가 지난주·평소보다 나쁜가? 어느 카테고리가 늘었나?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1d",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "category"
+      ],
+      "limit": 8
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "category",
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3,
+      "last_week": true
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "category",
+        "to": "category"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

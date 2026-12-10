@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 9,
-  "pack_version": "sha256:4fad605dd809d1da6eb10eece9dca6ec5c83afc6e85df8172b655f8a314a557b",
+  "pack_version": "sha256:83b90a1b482585a38164d92238ef1ec06d0a9feb06363ea0f4cba5468bd7bbb1",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -8368,6 +8368,728 @@
         ]
       }
     },
+    "report.blocked_count": {
+      "$comment": "Report 공통 숫자 타일: 보고 기간 값 + **이전 같은 길이 기간** 대비(compare previous_period). 일일 보고서면 전날, 주간이면 지난주, 월간이면 지난달이다(화면 기간 그대로). 롤업(1h·1d)으로 답한다. Dashboard 타일(기준선 띠)과 달리 보고서는 '지난 기간 대비'를 보인다(v1 §4.5).",
+      "version": "v0",
+      "id": "report.blocked_count",
+      "spec_ref": "R-D1",
+      "title": "차단",
+      "question": "이 기간에 얼마나 막았나? 이전 기간보다 늘었나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period",
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ]
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ]
+      }
+    },
+    "report.ddos_zone_stats": {
+      "$comment": "월간 보고 R-M2: 존별 공격 수·가장 큰 최고 속도·공격 레코드 수(원천 attacks — 공격 단위 행, 원본을 훑지 않는다). 총 지속 시간은 IR이 끝 − 시작을 계산하지 않아 없다(지속 시간 분포는 Analysis의 공격 지속 시간 p95).",
+      "version": "v0",
+      "id": "report.ddos_zone_stats",
+      "spec_ref": "R-M2",
+      "title": "존별 DDoS 통계",
+      "question": "어느 존에 몇 번, 얼마나 큰 공격이 왔나?",
+      "group": "device_type",
+      "scope": {
+        "device_type": "DDOS"
+      },
+      "source": {
+        "kind": "stats",
+        "from": "attacks",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "zone"
+          ],
+          "metrics": [
+            {
+              "op": "count",
+              "alias": "attacks"
+            },
+            {
+              "op": "max",
+              "field": "attack_peak_rate",
+              "alias": "peak_rate"
+            },
+            {
+              "op": "sum",
+              "field": "attack_events",
+              "alias": "events"
+            }
+          ],
+          "sort": [
+            {
+              "key": "attacks",
+              "order": "desc"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "zone",
+            "label": "존"
+          },
+          {
+            "column": "attacks",
+            "label": "공격 수",
+            "unit": "count",
+            "bar": true
+          },
+          {
+            "column": "peak_rate",
+            "label": "최고 속도",
+            "unit": "pps"
+          },
+          {
+            "column": "events",
+            "label": "공격 레코드",
+            "unit": "count"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "zone",
+            "to": "zone"
+          }
+        ]
+      }
+    },
+    "report.device_daily_logs": {
+      "$comment": "주간 보고 R-W4: 장비별 날마다 로그 수(롤업 1d). 0인 날 = 그 장비 로그가 끊긴 날 — 화면은 빈 버킷을 0으로 채운다(IR 3.8). 끊긴 시간(시 단위)은 수신 상태 이력(v1 G7)이 필요하다 — 이번에는 날 단위. 장비 20대까지.",
+      "version": "v0",
+      "id": "report.device_daily_logs",
+      "spec_ref": "R-W4",
+      "title": "장비별 날마다 로그 수",
+      "question": "로그가 끊긴 장비·날이 있었나?",
+      "group": "integrated",
+      "device_types": [
+        "NGFW",
+        "IPS",
+        "DDOS"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1d",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "device_id"
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "count",
+            "label": "로그",
+            "unit": "count"
+          }
+        ],
+        "series": "device_id"
+      },
+      "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
+    "report.event_trend_quarter": {
+      "$comment": "월간 보고 R-M1: 석 달 동안 날마다 카테고리별 건수(롤업 1d). 기준선은 두지 않는다 — 90일 화면에서 계열 × 점이 SC2-N1을 넘는다.",
+      "version": "v0",
+      "id": "report.event_trend_quarter",
+      "spec_ref": "R-M1",
+      "title": "석 달 추세",
+      "question": "석 달 동안 늘고 있나 줄고 있나? 어느 카테고리가?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1d",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "category"
+          ],
+          "limit": 8
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "category"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "category",
+            "to": "category"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
+    "report.event_trend_week": {
+      "$comment": "주간 보고 R-W1: 날마다 카테고리별 건수 + 지난 4주 같은 요일·시각 평소 띠 + 지난주 흐린 선(baseline, last_week). '이번 주가 지난주보다 나쁜가'를 선 하나로. 계열 8 × 점(3×168 + 주간 보고서 최대 기간 14일 336) = 6,720 ≤ 20,000(SC2-N1). 질의 3(원천·기준선·지난주).",
+      "version": "v0",
+      "id": "report.event_trend_week",
+      "spec_ref": "R-W1",
+      "title": "날마다 이벤트(지난주·평소 대비)",
+      "question": "이번 주가 지난주·평소보다 나쁜가? 어느 카테고리가 늘었나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1d",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "category"
+          ],
+          "limit": 8
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "category",
+        "delta_polarity": "up_bad",
+        "baseline": {
+          "weeks": 4,
+          "k": 3,
+          "last_week": true
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "category",
+            "to": "category"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
+    "report.high_severity_count": {
+      "$comment": "Report 공통 숫자 타일: 보고 기간 값 + **이전 같은 길이 기간** 대비(compare previous_period). 일일 보고서면 전날, 주간이면 지난주, 월간이면 지난달이다(화면 기간 그대로). 롤업(1h·1d)으로 답한다. Dashboard 타일(기준선 띠)과 달리 보고서는 '지난 기간 대비'를 보인다(v1 §4.5).",
+      "version": "v0",
+      "id": "report.high_severity_count",
+      "spec_ref": "R-D1",
+      "title": "고위험 탐지",
+      "question": "이 기간의 고위험 탐지는? 이전 기간보다 늘었나?",
+      "group": "any",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period",
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          }
+        ]
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "high_severity"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "const_ref": "high_severity"
+          }
+        ]
+      }
+    },
+    "report.threat_count": {
+      "$comment": "Report 공통 숫자 타일: 보고 기간 값 + **이전 같은 길이 기간** 대비(compare previous_period). 일일 보고서면 전날, 주간이면 지난주, 월간이면 지난달이다(화면 기간 그대로). 롤업(1h·1d)으로 답한다. Dashboard 타일(기준선 띠)과 달리 보고서는 '지난 기간 대비'를 보인다(v1 §4.5).",
+      "version": "v0",
+      "id": "report.threat_count",
+      "spec_ref": "R-D1",
+      "title": "위협 탐지",
+      "question": "이 기간에 공격 탐지가 얼마나 있었나? 이전 기간보다 늘었나?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      }
+    },
+    "report.top_attackers": {
+      "$comment": "주간 보고 R-W2: 상위 10 + 지난 기간 대비 순위 변화(↑n·↓n·신규, rank_change — compare previous_period). 질의 2(원천·비교). IP 차원은 롤업에 없어 원본(threat)에서 답한다(v1 §4.5 'IP는 원본').",
+      "version": "v0",
+      "id": "report.top_attackers",
+      "spec_ref": "R-W2",
+      "title": "상위 공격자",
+      "question": "누가 반복해서 공격하나? 지난 기간보다 순위가 올랐나?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "src_country"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "src_country",
+            "label": "국가"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ],
+        "rank_change": true
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "src_ip"
+          }
+        ]
+      }
+    },
+    "report.top_countries": {
+      "$comment": "주간 보고 R-W2: 상위 10 + 지난 기간 대비 순위 변화(↑n·↓n·신규, rank_change — compare previous_period). 질의 2(원천·비교). 국가는 롤업(threat).",
+      "version": "v0",
+      "id": "report.top_countries",
+      "spec_ref": "R-W2",
+      "title": "상위 공격 국가",
+      "question": "공격이 어느 나라에서 오나? 순위가 바뀌었나?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_country"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        },
+        "compare": "previous_period"
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_country",
+            "label": "국가"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ],
+        "rank_change": true
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "src_country",
+            "to": "src_country"
+          }
+        ]
+      }
+    },
+    "report.top_targets": {
+      "$comment": "주간 보고 R-W2: 상위 10 + 지난 기간 대비 순위 변화(↑n·↓n·신규, rank_change — compare previous_period). 질의 2(원천·비교). IP 차원은 원본(threat).",
+      "version": "v0",
+      "id": "report.top_targets",
+      "spec_ref": "R-W2",
+      "title": "상위 표적",
+      "question": "어느 자산이 반복해서 노려지나?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "dst_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "dst_ip",
+            "label": "표적"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ],
+        "rank_change": true
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "dst_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "dst_ip",
+            "to": "dst_ip"
+          }
+        ]
+      }
+    },
     "security.device_health": {
       "version": "v0",
       "$comment": "통합 탭 — 장비 건강 요약(v2 DH, A18 PR 2: 방화벽 stat_monitor·IPS Aips_System_Monitor, 기존 stat_system·dpxStatus·Aips_System_Resource). 장비마다 한 줄: 기간 중 최고 CPU·메모리·세션 수와 가장 짧은 가동 시간(재시작하면 작아진다). 모듈을 고르지 않는다 — 자원 칸(cpu_usage·memory_usage·session_count·uptime_s)은 metrics 카테고리 필드라 모듈 이름 없이 모든 장비 유형을 함께 본다(ADR-0009). 단위 가정: uptime은 초(v2 §9.4), Aips memory_usage는 %인지 확인 중(§9.4 #10). requires store.category.metrics: 카운터 원본이 없는 저장소에서는 '데이터 없음'.",
@@ -10546,6 +11268,303 @@
           }
         }
       ]
+    },
+    "report.daily": {
+      "$comment": "Report(security-content v1 §4.5·SC-R6): 읽기 전용, 정해진 기간을 이전 같은 길이 기간과 비교한다. 1h·1d 롤업으로 답한다(IP 차원 표만 원본). 화면 기간 고르개는 보고서 묶음 기간(어제·지난주·지난달 — 달력 경계)을 J가 프리셋으로 준다. 예약·PDF는 단계 2. 새로고침은 누를 때만(SC-N3, refresh_s 0). 일일 보안 요약 R-D1.",
+      "version": "v0",
+      "id": "report.daily",
+      "spec_ref": "R-D1",
+      "title": "일일 보안 요약",
+      "description": "하루 동안의 차단·탐지·고위험·DDoS를 전날과 비교한다.",
+      "menu": {
+        "section": "report",
+        "order": 10,
+        "label": "일일 요약"
+      },
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "24h"
+        ],
+        "max_range": "7d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "report.blocked_count",
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.threat_count",
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.high_severity_count",
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 9,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.event_trend",
+            "x": 0,
+            "y": 2,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attacks",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_attackers",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_countries",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attack_history",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          }
+        ]
+      }
+    },
+    "report.monthly": {
+      "$comment": "Report(security-content v1 §4.5·SC-R6): 읽기 전용, 정해진 기간을 이전 같은 길이 기간과 비교한다. 1h·1d 롤업으로 답한다(IP 차원 표만 원본). 화면 기간 고르개는 보고서 묶음 기간(어제·지난주·지난달 — 달력 경계)을 J가 프리셋으로 준다. 예약·PDF는 단계 2. 새로고침은 누를 때만(SC-N3, refresh_s 0). 월간 보고 R-M1·R-M2. R-M3(정책 위생)은 정책 대장이 없어(v1 G5) 넣지 않았다.",
+      "version": "v0",
+      "id": "report.monthly",
+      "spec_ref": "R-M1",
+      "title": "월간 보안 보고",
+      "description": "이번 달을 지난달과 비교하고 석 달 추세와 DDoS 통계를 본다.",
+      "menu": {
+        "section": "report",
+        "order": 30,
+        "label": "월간 보고"
+      },
+      "time": {
+        "default_range": "30d",
+        "ranges": [
+          "30d",
+          "90d"
+        ],
+        "max_range": "90d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "report.blocked_count",
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.threat_count",
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.high_severity_count",
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 9,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.event_trend_quarter",
+            "x": 0,
+            "y": 2,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attacks",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_countries",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attack_starts_trend",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "report.ddos_zone_stats",
+            "x": 0,
+            "y": 15,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attacks_by_zone",
+            "x": 6,
+            "y": 15,
+            "w": 6,
+            "h": 5
+          }
+        ]
+      }
+    },
+    "report.weekly": {
+      "$comment": "Report(security-content v1 §4.5·SC-R6): 읽기 전용, 정해진 기간을 이전 같은 길이 기간과 비교한다. 1h·1d 롤업으로 답한다(IP 차원 표만 원본). 화면 기간 고르개는 보고서 묶음 기간(어제·지난주·지난달 — 달력 경계)을 J가 프리셋으로 준다. 예약·PDF는 단계 2. 새로고침은 누를 때만(SC-N3, refresh_s 0). 주간 보고 R-W1~R-W4.",
+      "version": "v0",
+      "id": "report.weekly",
+      "spec_ref": "R-W1",
+      "title": "주간 보안 보고",
+      "description": "이번 주를 지난주와 비교한다 — 건수·추이, 상위 공격·공격자·국가·표적과 순위 변화, DDoS 공격 목록, 장비 가용성.",
+      "menu": {
+        "section": "report",
+        "order": 20,
+        "label": "주간 보고"
+      },
+      "time": {
+        "default_range": "7d",
+        "ranges": [
+          "7d"
+        ],
+        "max_range": "14d"
+      },
+      "refresh_s": 0,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "report.blocked_count",
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.threat_count",
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.high_severity_count",
+            "x": 6,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 9,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "report.event_trend_week",
+            "x": 0,
+            "y": 2,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attacks",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_attackers",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_countries",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "report.top_targets",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "ddos.attack_history",
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 5
+          },
+          {
+            "widget": "report.device_daily_logs",
+            "x": 0,
+            "y": 21,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 21,
+            "w": 4,
+            "h": 4,
+            "refresh_s": 0
+          }
+        ]
+      }
     }
   }
 }
