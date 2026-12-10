@@ -257,6 +257,11 @@ func formatReasons(h send.DeliveryStats) string {
 func (o *options) genOptions() (gen.Options, error) {
 	opts := gen.DefaultOptions()
 	opts.Seed = o.seed
+	zone, err := o.deviceZone()
+	if err != nil {
+		return opts, err
+	}
+	opts.DeviceTZ = zone
 	opts.IPCardinality = o.ipCardinality
 	opts.ZipfS = o.zipfS
 	opts.UserCardinality = o.userCardinality
@@ -268,7 +273,6 @@ func (o *options) genOptions() (gen.Options, error) {
 	opts.SyslogAppName = o.syslogAppName
 	opts.ProbeTrailer = o.probeTrailer
 
-	var err error
 	if opts.Ports, err = cli.ParseWeighted(o.ports); err != nil {
 		return opts, fmt.Errorf("--ports: %w", err)
 	}

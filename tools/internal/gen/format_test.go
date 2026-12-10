@@ -321,3 +321,17 @@ func TestZonelessTimeFieldsAreUTC(t *testing.T) {
 		t.Fatalf("stime이 UTC 벽시계가 아니다: %q", utcLine)
 	}
 }
+
+// TestDeviceTZWritesLocalWallClock은 DeviceTZ를 주면 시간대 없는 시각 칸이 그 시간대 벽시계로 써지는지 본다(B8 --device-tz).
+func TestDeviceTZWritesLocalWallClock(t *testing.T) {
+	reg := loadRegistry(t)
+	m, err := reg.Module("Aips_Event")
+	if err != nil {
+		t.Fatal(err)
+	}
+	seoul := time.FixedZone("KST", 9*3600)
+	line := newGenerator(t, m, func(o *Options) { o.DeviceTZ = seoul }).Append(nil, 1, fixedTime)
+	if !bytes.Contains(line, []byte("stime=20261201T183412.123")) {
+		t.Fatalf("stime이 장비 시간대(KST) 벽시계가 아니다: %q", line)
+	}
+}

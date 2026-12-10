@@ -46,6 +46,7 @@ func parseCounterFlags(args []string, stderr io.Writer) (*options, *counterOptio
 
 	registerTransportFlags(fs, o)
 	fs.StringVar(&co.sourceIP, "source-ip", "", "보내는 쪽 IP (비우면 운영체제가 고른다). ingest는 DDOS 장비를 송신 주소로 알아본다")
+	registerDeviceTZFlag(fs, o)
 
 	fs.Uint64Var(&o.seed, "seed", 1, "난수 시드. 같은 시드·설정·구간이면 같은 데이터가 나온다")
 	fs.StringVar(&o.syslogHeader, "syslog-header", string(gen.HeaderAuto), fmt.Sprintf("RFC 5424 헤더 %v", gen.HeaderModes))
@@ -150,6 +151,9 @@ func runCounters(ctx context.Context, args []string, stdout, stderr *os.File) er
 	}
 	opts := gen.DefaultOptions()
 	opts.Seed = o.seed
+	if opts.DeviceTZ, err = o.deviceZone(); err != nil {
+		return err
+	}
 	opts.SyslogHeader = gen.HeaderMode(o.syslogHeader)
 	opts.SyslogAppName = o.syslogAppName
 	g, err := gen.NewCounter(mods, co.cfg, opts)

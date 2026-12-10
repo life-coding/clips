@@ -2,7 +2,8 @@ package dev.clipsplatform.data.ingestconfig;
 
 // 첫 기동 씨앗 (docs/spec/ingest-config.md IC-D10, §4.7 5단계): ingest 설정 파일의 listeners·devices를 DB가 비었을 때 한 번 넣는다.
 //
-// 형식은 ingest 설정 파일 그대로다(services/ingest/go/ingest.example.json, config.go File). 옛 칸(리스너의 device_type·
+// 형식은 ingest 설정 파일 그대로다(services/ingest/go/ingest.example.json, config.go File) — 장비 칸은 id·source_ips(B8 전에는
+// 옛 칸 device_id·addr만 읽어 예 파일의 장비가 모두 빠졌다. 지금은 둘 다 받는다). 옛 칸(리스너의 device_type·
 // format_version)은 리스너에는 쓰지 않고(IC-R1), 장비 유형을 적지 않은 장비의 유형을 짐작하는 데만 쓴다.
 // 파일은 운영자가 둔 것이지만 형식이 틀릴 수 있다 — 틀린 행은 건너뛰고 경고하며 server 기동은 멈추지 않는다.
 
@@ -101,12 +102,14 @@ public record SeedFile(List<SeedListener> listeners, List<SeedDevice> devices) {
         List<SeedDevice> devices = new ArrayList<>();
         List<JsonObject> deviceRows = objects(root, "devices");
         for (int i = 0; i < deviceRows.size(); i++) {
-            Optional<SeedDevice> device = device(deviceRows.get(i), sharedType, content);
-            if (device.isEmpty()) {
-                LOG.log(System.Logger.Level.WARNING, "씨앗 devices[{0}]의 모양·장비 유형이 맞지 않아 건너뛴다", i);
+            Result device = device(deviceRows.get(i), sharedType, content);
+            if (device.device().isEmpty()) {
+                // 조용히 빠지면 장비 로그가 모두 미등록(device_id 0)으로 저장된다 — 무엇이 빠졌는지 적는다(B8).
+                LOG.log(System.Logger.Level.WARNING, "씨앗 devices[{0}]를 넣지 않는다: {1}. 이 장비의 로그는 미등록으로 "
+                        + "저장된다 — 씨앗 파일을 고치거나 화면에서 등록한다", i, device.reason());
                 continue;
             }
-            devices.add(device.get());
+            devices.add(device.device().get());
         }
         return new SeedFile(listeners, devices);
     }
@@ -171,20 +174,51 @@ public record SeedFile(List<SeedListener> listeners, List<SeedDevice> devices) {
         return Optional.of(new SeedListener(text(row, "id").orElse(""), spec));
     }
 
-    private static Optional<SeedDevice> device(JsonObject row, Optional<String> sharedType, ContentPack content) {
-        Optional<String> address = text(row, "addr");
-        Optional<Long> id = number(row, "device_id").filter(v -> v >= 1);
+    /**
+     * 장비 한 행. 칸 이름은 계약(device-registry.yaml {@code DeviceSpec}, ingest config.go {@code Device})의 {@code id}·{@code source_ips}다.
+     * S4까지의 옛 칸 {@code device_id}·{@code addr}도 같은 뜻으로 받는다 — ingest도 둘 다 읽는다(config.go). 둘 다 있으면 IP는 합친다.
+     *
+     * @return 장비, 또는 건너뛸 이유(경고에 그대로 쓴다 — 무엇이 빠졌는지 알려야 운영자가 고친다, B8)
+     */
+    static Result device(JsonObject row, Optional<String> sharedType, ContentPack content) {
+        Optional<Long> id = number(row, "id").or(() -> number(row, "device_id"));
+        List<String> addresses = new ArrayList<>();
+        row.find("source_ips").filter(JsonArray.class::isInstance).map(JsonArray.class::cast).ifPresent(array -> {
+            for (Json item : array.items()) {
+                if (item instanceof JsonString ip && !ip.value().isEmpty() && !addresses.contains(ip.value())) {
+                    addresses.add(ip.value());
+                }
+            }
+        });
+        text(row, "addr").filter(a -> !a.isEmpty() && !addresses.contains(a)).ifPresent(addresses::add);
         Optional<String> typeName = text(row, "device_type").filter(name -> !name.isEmpty()).or(() -> sharedType);
         Optional<Long> typeCode = typeName.flatMap(name -> content.deviceTypes().values().stream()
                 .filter(type -> !type.retired() && type.name().equals(name)).map(DeviceType::code).findFirst());
-        if (address.isEmpty() || id.isEmpty() || typeCode.isEmpty()) {
-            return Optional.empty();
+        if (id.isEmpty() || id.get() < 1) {
+            return Result.skip("장비 번호 id(정수 ≥ 1)가 없다");
+        }
+        if (addresses.isEmpty()) {
+            return Result.skip("출발지 IP source_ips가 없다");
+        }
+        if (typeCode.isEmpty()) {
+            return Result.skip(typeName.isEmpty() ? "장비 유형 device_type이 없다"
+                    : "모르는 장비 유형이다(장비 유형 사전의 name이어야 한다)");
         }
         long tenant = number(row, "tenant_id").orElse(0L);
         long site = number(row, "site_id").orElse(0L);
-        // 파일에는 이름 칸이 없다. 장비 번호로 겹치지 않는 이름을 짓는다 — 화면에서 고친다.
+        // 이름이 없으면 장비 번호로 겹치지 않는 이름을 짓는다 — 화면에서 고친다.
         String name = text(row, "name").filter(n -> !n.isBlank()).orElse("seed-device-" + id.get());
-        return Optional.of(new SeedDevice(id.get(), tenant, site, name, typeCode.get(), address.get()));
+        // 시간대 이름은 대장이 넣을 때 검사한다(checkReferences — 모르는 이름이면 그 장비만 경고와 함께 빠진다).
+        Optional<String> timezone = text(row, "timezone").filter(tz -> !tz.isBlank() && tz.length() <= 64);
+        return new Result(Optional.of(new SeedDevice(id.get(), tenant, site, name, typeCode.get(), addresses, timezone)),
+                "");
+    }
+
+    /** 장비 한 행을 읽은 결과: 장비 또는 건너뛴 이유. */
+    record Result(Optional<SeedDevice> device, String reason) {
+        static Result skip(String reason) {
+            return new Result(Optional.empty(), reason);
+        }
     }
 
     private static List<JsonObject> objects(JsonObject root, String name) {
