@@ -143,7 +143,9 @@ class ContentPackBundleTest {
                 "dashboard.ddos_open_count", "dashboard.ddos_open_band", "ddos.attack_summary")) {
             assertEquals("attacks", widgets.get(id).path("source").path("from").asText(), id);
         }
-        widgets.forEach(w -> assertTrue(w.path("viz").path("row_filter").isMissingNode(),
+        // 공격 행 위젯만 본다 — S11부터 다른 표는 row_filter 수 비교(BH1 고유 포트 ≥ 20 등)를 쓴다.
+        widgets.forEach(w -> assertTrue(!"attacks".equals(w.path("source").path("from").asText())
+                        || w.path("viz").path("row_filter").isMissingNode(),
                 w.path("id").asText() + ": row_filter phases = 1은 원천 조건 attack_state = open으로 옮겼다(S8)"));
         assertEquals("attack_state", widgets.get("ddos.attack_timeline").path("viz").path("open_when").path("column").asText());
         for (String id : List.of("ddos.attack_timeline", "ddos.attack_table", "ddos.attack_history", "dashboard.ddos_open_band")) {

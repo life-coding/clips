@@ -1,10 +1,10 @@
 {
   "version": "v0",
-  "$comment": "개체 공격명 옆 패널(EN4 '탐지 장비') — 어느 장비가 이 공격을 탐지했나. 같은 공격명이 방화벽 IPS 기능·IPS·DDoS에서 함께 보이면 여러 줄이다.",
+  "$comment": "EN4: 공격명 옆 패널 — 장비·조치마다 처음·마지막 본 시각(IR min·max, 처음 본 순)과 건수. 언제부터·누가·막았나를 한 표로.",
   "id": "entity.signature_devices",
   "spec_ref": "EN4",
-  "title": "탐지한 장비",
-  "question": "어느 장비가 이것을 탐지했나?",
+  "title": "탐지한 장비 · 처음·마지막",
+  "question": "어느 장비가 언제부터 언제까지 이것을 탐지했나? 막았나?",
   "group": "any",
   "scope": {
     "category": "threat"
@@ -20,10 +20,26 @@
       ],
       "metrics": [
         {
+          "op": "min",
+          "field": "event_time",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
           "op": "count"
         }
       ],
-      "limit": 20
+      "limit": 20,
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "asc"
+        }
+      ]
     }
   },
   "basis": "rollup",
@@ -41,6 +57,16 @@
       {
         "column": "action",
         "label": "조치"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음",
+        "unit": "timestamp"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
       },
       {
         "column": "count",
@@ -90,5 +116,9 @@
         "to": "action"
       }
     ]
-  }
+  },
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ]
 }

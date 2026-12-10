@@ -1,0 +1,193 @@
+{
+  "$comment": "DL1·DL4: 공격 상세(인자 attack)의 전·중·후 비교. 보조 질의 attack(공격 행 하나)이 기준 시각과 장비를 주고, 원천(bridgePort 요약 카운터)은 그 시각 ± 30분을 **그 공격의 장비 전체**(then device_id)로 읽는다. 공격 존 = 카운터 존은 추정이라(S11 남은 문제 3, security-content-v2 §9.4) 존 조건을 두지 않았다 — 어플라이언스에서 확인되면 then zone → stat_zone을 더하고 summary 조건을 뺀다. 놓는 자리는 ignore_params: [attack]. 질의 2.",
+  "version": "v0",
+  "id": "ddos.attack_phase_compare",
+  "spec_ref": "DL1",
+  "title": "공격 전·중·후",
+  "question": "공격 전·중·후 트래픽과 차단은 어떻게 달랐나? 정상 트래픽은 살았나?",
+  "group": "device_type",
+  "scope": {
+    "device_type": "DDOS",
+    "category": "metrics",
+    "module": "bridgePort"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "time": {
+      "anchor": {
+        "input": "attack",
+        "start": "attack_started_at",
+        "end": "attack_last_seen",
+        "open_when": {
+          "column": "attack_state",
+          "equals": "open"
+        },
+        "part": "span",
+        "pad": "30m"
+      }
+    },
+    "then": [
+      {
+        "input": "attack",
+        "column": "device_id",
+        "field": "device_id",
+        "type": "int64"
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        }
+      ],
+      "group_by": [
+        "outcome",
+        "stat_direction"
+      ],
+      "limit": 16
+    },
+    "auto_interval": true,
+    "inputs": [
+      {
+        "id": "attack",
+        "kind": "search",
+        "from": "attacks",
+        "scope": {
+          "device_type": "DDOS"
+        },
+        "bind": [
+          {
+            "param": "attack",
+            "field": "attack_id"
+          }
+        ],
+        "fields": [
+          "attack_id",
+          "device_id",
+          "zone",
+          "attack_started_at",
+          "attack_last_seen",
+          "attack_state"
+        ],
+        "limit": 1
+      }
+    ],
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      {
+        "op": "eq",
+        "field": "stat_ip_version",
+        "value": {
+          "type": "string",
+          "value": "all"
+        }
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "phase_compare",
+    "rows": [
+      {
+        "label": "인바운드 평균",
+        "column": "sum_bytes",
+        "where": [
+          {
+            "column": "stat_direction",
+            "equals": "inbound"
+          },
+          {
+            "column": "outcome",
+            "equals": "rx"
+          }
+        ],
+        "reduce": "avg_rate",
+        "multiplier": 8,
+        "unit": "bps",
+        "delta_polarity": "neutral"
+      },
+      {
+        "label": "인바운드 최고",
+        "column": "sum_bytes",
+        "where": [
+          {
+            "column": "stat_direction",
+            "equals": "inbound"
+          },
+          {
+            "column": "outcome",
+            "equals": "rx"
+          }
+        ],
+        "reduce": "max_rate",
+        "multiplier": 8,
+        "unit": "bps"
+      },
+      {
+        "label": "통과(정상 유지)",
+        "column": "sum_bytes",
+        "where": [
+          {
+            "column": "stat_direction",
+            "equals": "inbound"
+          },
+          {
+            "column": "outcome",
+            "equals": "tx"
+          }
+        ],
+        "reduce": "avg_rate",
+        "multiplier": 8,
+        "unit": "bps",
+        "vs_pre": true,
+        "delta_polarity": "up_good"
+      }
+    ],
+    "ratios": [
+      {
+        "label": "차단 비율",
+        "numerator": {
+          "column": "sum_bytes",
+          "where": {
+            "column": "outcome",
+            "equals": "drop"
+          }
+        },
+        "denominator": {
+          "column": "sum_bytes",
+          "where": {
+            "column": "outcome",
+            "in": [
+              "tx",
+              "drop"
+            ]
+          }
+        },
+        "delta_polarity": "up_good"
+      }
+    ]
+  },
+  "drilldown": {
+    "actions": [
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    }
+  }
+}

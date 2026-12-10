@@ -1,0 +1,199 @@
+{
+  "$comment": "S11 예제(CO1): IP 옆 패널·조사 화면의 단계 잇기. 화면 인자 ip를 bind로 '출발지'에만 묶는다(놓는 자리는 ignore_params: [ip]). 정찰(원천, 표적과 무관한 공통 단계) → 공격 시도(표적별) → 같은 표적으로 허용된 연결(then: 공격 시도 표적만). 질의 3개. 실제 배치: IP 옆 패널·IP 조사 화면(자리 ignore_params: [ip]). 근거 보기는 단계 칸의 Search(README §4.24).",
+  "version": "v0",
+  "id": "entity.ip_chain",
+  "spec_ref": "CO1",
+  "title": "단계 잇기",
+  "question": "이 출발지가 정찰 → 공격 시도 → 허용된 연결 순서를 밟았나?",
+  "group": "integrated",
+  "device_types": [
+    "NGFW",
+    "IPS"
+  ],
+  "source": {
+    "kind": "stats",
+    "bind": [
+      {
+        "param": "ip",
+        "field": "src_ip"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "category",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "min",
+          "field": "event_time",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_port"
+        }
+      ],
+      "limit": 64
+    },
+    "inputs": [
+      {
+        "id": "attempts",
+        "kind": "stats",
+        "scope": {
+          "category": "threat"
+        },
+        "bind": [
+          {
+            "param": "ip",
+            "field": "src_ip"
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "dst_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "min",
+              "field": "event_time",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 1000
+        }
+      },
+      {
+        "id": "allowed",
+        "kind": "stats",
+        "scope": {
+          "category": "traffic"
+        },
+        "bind": [
+          {
+            "param": "ip",
+            "field": "src_ip"
+          }
+        ],
+        "filter": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "dst_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "min",
+              "field": "event_time",
+              "alias": "first_seen"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 1000
+        },
+        "then": [
+          {
+            "input": "attempts",
+            "column": "dst_ip",
+            "field": "dst_ip",
+            "type": "ip"
+          }
+        ]
+      }
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "chain",
+    "key": "dst_ip",
+    "stages": [
+      {
+        "id": "recon",
+        "label": "정찰",
+        "per_key": false,
+        "where": [
+          {
+            "column": "category",
+            "equals": "traffic"
+          },
+          {
+            "column": "action",
+            "in": [
+              "deny",
+              "reset"
+            ]
+          },
+          {
+            "column": "distinct_dst_port",
+            "gte": 20
+          }
+        ],
+        "first": "first_seen",
+        "last": "last_seen",
+        "count": "count"
+      },
+      {
+        "id": "attempt",
+        "label": "공격 시도",
+        "input": "attempts",
+        "first": "first_seen",
+        "last": "last_seen",
+        "count": "count"
+      },
+      {
+        "id": "allowed",
+        "label": "허용 연결",
+        "input": "allowed",
+        "first": "first_seen",
+        "last": "last_seen",
+        "count": "count"
+      }
+    ],
+    "tolerance_s": 60,
+    "rows": 5
+  },
+  "drilldown": {
+    "actions": [
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    }
+  }
+}

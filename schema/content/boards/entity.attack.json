@@ -56,6 +56,16 @@
         "y": 5,
         "w": 6,
         "h": 4
+      },
+      {
+        "widget": "ddos.attack_phase_compare",
+        "x": 0,
+        "y": 9,
+        "w": 12,
+        "h": 4,
+        "ignore_params": [
+          "attack"
+        ]
       }
     ]
   }

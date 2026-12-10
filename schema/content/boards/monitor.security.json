@@ -209,8 +209,29 @@
             "y": 17,
             "w": 12,
             "h": 4
+          },
+          {
+            "widget": "fw.port_scan_sources",
+            "x": 0,
+            "y": 21,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 60
+          },
+          {
+            "widget": "fw.host_sweep_sources",
+            "x": 6,
+            "y": 21,
+            "w": 6,
+            "h": 5,
+            "refresh_s": 60
           }
         ]
+      },
+      "badge": {
+        "widget": "fw.block_eps",
+        "tone": "warning",
+        "when": "outside_baseline"
       }
     },
     {
@@ -267,7 +288,7 @@
             "h": 2
           },
           {
-            "widget": "ips.detect_trend",
+            "widget": "ips.detect_trend_baseline",
             "x": 0,
             "y": 3,
             "w": 12,
@@ -425,6 +446,13 @@
             "y": 26,
             "w": 6,
             "h": 4
+          },
+          {
+            "widget": "ddos.health_layers",
+            "x": 0,
+            "y": 30,
+            "w": 12,
+            "h": 5
           }
         ]
       }

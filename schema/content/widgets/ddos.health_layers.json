@@ -1,0 +1,194 @@
+{
+  "$comment": "DH1: DDoS 장비 자원(dpxStatus CPU·세션, 위) × 받은 트래픽(bridgePort 요약 rx, 아래 거울) × 공격 구간(음영). 층마다 축 하나 — 보조축 없음. 질의 3. Monitor DDoS 탭.",
+  "version": "v0",
+  "id": "ddos.health_layers",
+  "spec_ref": "DH1",
+  "title": "자원 · 트래픽 · 공격",
+  "question": "자원 급증이 트래픽·공격과 함께 움직였나?",
+  "group": "device_type",
+  "scope": {
+    "device_type": "DDOS",
+    "category": "metrics",
+    "module": "dpxStatus"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "avg",
+          "field": "cpu_usage",
+          "alias": "cpu"
+        },
+        {
+          "op": "max",
+          "field": "session_count",
+          "alias": "sessions"
+        }
+      ]
+    },
+    "auto_interval": true,
+    "inputs": [
+      {
+        "id": "traffic",
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1m",
+          "metrics": [
+            {
+              "op": "sum",
+              "field": "bytes"
+            }
+          ],
+          "group_by": [
+            "stat_direction"
+          ],
+          "limit": 4
+        },
+        "auto_interval": true,
+        "scope": {
+          "device_type": "DDOS",
+          "category": "metrics",
+          "module": "bridgePort"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "summary",
+            "value": {
+              "type": "bool",
+              "value": true
+            }
+          },
+          {
+            "op": "eq",
+            "field": "stat_ip_version",
+            "value": {
+              "type": "string",
+              "value": "all"
+            }
+          },
+          {
+            "op": "eq",
+            "field": "outcome",
+            "value": {
+              "type": "string",
+              "value": "rx"
+            }
+          }
+        ]
+      },
+      {
+        "id": "attacks",
+        "kind": "search",
+        "from": "attacks",
+        "scope": {
+          "device_type": "DDOS"
+        },
+        "fields": [
+          "attack_id",
+          "zone",
+          "attack_started_at",
+          "attack_last_seen",
+          "attack_state"
+        ],
+        "sort": [
+          {
+            "field": "attack_started_at",
+            "order": "desc"
+          }
+        ],
+        "limit": 50
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "layers",
+    "layers": [
+      {
+        "label": "자원",
+        "chart": {
+          "kind": "line",
+          "measures": [
+            {
+              "column": "cpu",
+              "label": "CPU",
+              "unit": "percent"
+            },
+            {
+              "column": "sessions",
+              "label": "세션",
+              "unit": "count"
+            }
+          ],
+          "ref_lines": [
+            {
+              "label": "CPU 경보",
+              "value": 80,
+              "measure": "cpu"
+            }
+          ]
+        }
+      },
+      {
+        "input": "traffic",
+        "label": "트래픽",
+        "weight": 2,
+        "chart": {
+          "kind": "mirror_area",
+          "measures": [
+            {
+              "column": "sum_bytes",
+              "label": "bps",
+              "unit": "bps",
+              "rate": {
+                "multiplier": 8
+              }
+            }
+          ],
+          "split": {
+            "column": "stat_direction",
+            "up": "inbound",
+            "down": "outbound"
+          }
+        }
+      }
+    ],
+    "shade": {
+      "input": "attacks",
+      "start": "attack_started_at",
+      "end": "attack_last_seen",
+      "open_when": {
+        "column": "attack_state",
+        "equals": "open"
+      },
+      "label": "zone"
+    }
+  },
+  "device_types": [
+    "DDOS"
+  ],
+  "refresh_s": 10,
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "time": "clicked_bucket"
+  }
+}

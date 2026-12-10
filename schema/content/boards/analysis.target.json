@@ -30,51 +30,68 @@
     "columns": 12,
     "items": [
       {
-        "widget": "analysis.target_activity",
+        "widget": "entity.ip_seen",
         "x": 0,
         "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.ip_chain",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 4,
+        "ignore_params": [
+          "ip"
+        ]
+      },
+      {
+        "widget": "analysis.target_activity",
+        "x": 0,
+        "y": 7,
         "w": 12,
         "h": 4
       },
       {
         "widget": "analysis.target_breakdown",
         "x": 0,
-        "y": 4,
+        "y": 11,
         "w": 12,
         "h": 4
       },
       {
         "widget": "entity.ip_hosts",
         "x": 0,
-        "y": 8,
+        "y": 15,
         "w": 6,
         "h": 4
       },
       {
         "widget": "entity.ip_peers",
         "x": 6,
-        "y": 8,
+        "y": 15,
         "w": 6,
         "h": 4
       },
       {
         "widget": "analysis.target_signatures",
         "x": 0,
-        "y": 12,
+        "y": 19,
         "w": 6,
         "h": 4
       },
       {
         "widget": "analysis.target_ports",
         "x": 6,
-        "y": 12,
+        "y": 19,
         "w": 6,
         "h": 4
       },
       {
         "widget": "entity.recent_logs",
         "x": 0,
-        "y": 16,
+        "y": 23,
         "w": 12,
         "h": 4
       }

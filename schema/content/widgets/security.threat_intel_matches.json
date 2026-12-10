@@ -76,5 +76,9 @@
         "to": "action"
       }
     ]
-  }
+  },
+  "device_types": [
+    "NGFW",
+    "IPS"
+  ]
 }

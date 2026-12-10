@@ -1,0 +1,109 @@
+{
+  "$comment": "BH1 호스트 훑기: 출발지별 고유 목적지 IP 수가 큰 순, 20개 이상만. 고유 포트가 작으면 한 서비스를 찾는 훑기다.",
+  "version": "v0",
+  "id": "fw.host_sweep_sources",
+  "spec_ref": "BH1",
+  "title": "여러 호스트를 훑은 출발지",
+  "question": "한 출발지가 많은 목적지를 훑었나? (호스트 훑기)",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "dst_port"
+        },
+        {
+          "op": "distinct_count",
+          "field": "dst_ip"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "distinct_dst_ip",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "distinct_dst_port",
+        "label": "고유 포트",
+        "unit": "count",
+        "bar": false
+      },
+      {
+        "column": "distinct_dst_ip",
+        "label": "고유 목적지",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "row_filter": {
+      "column": "distinct_dst_ip",
+      "gte": 20
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

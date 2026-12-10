@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "M-FW2 타일 4개 중 하나. 기간 전체의 초당 건수(값 ÷ 화면 기간 초, common Measure.rate). 네 번째 '차단 비율'은 fw.block_ratio(derive, S10).",
+  "$comment": "BL1: 차단 EPS + 4주 기준선 띠 + 지난주 배지 + 작은 추이. 원천 1분 시계열 + reduce sum + rate(기간 초)로 EPS를 만든다. Monitor 방화벽 탭 머리 \"!\"(badge when outside_baseline, 짝 문서 §1.2)의 값이다 — 위로 벗어나면(up_bad) \"!\".",
   "id": "fw.block_eps",
   "spec_ref": "M-FW2",
   "title": "차단 EPS",
@@ -17,8 +17,15 @@
       }
     ],
     "aggregation": {
-      "kind": "count"
-    }
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
@@ -30,6 +37,13 @@
       "rate": {
         "multiplier": 1
       }
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
     }
   },
   "drilldown": {
