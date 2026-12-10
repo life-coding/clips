@@ -1715,9 +1715,11 @@ public final class ContentPack {
             for (JsonNode c : score.path("columns")) {
                 String cWhere = sWhere + " / columns[" + i++ + "]";
                 Query q = inputOf(c, queries, cWhere);
-                if (!q.columns().contains(key)) {
-                    throw new IllegalStateException(cWhere + ": 키 '" + key + "'이 질의 '" + q.id()
-                            + "'의 결과 칸이 아니다 — 행을 이을 수 없다(V23)");
+                // S14: 입력마다 키 칸 이름이 다를 수 있다(원천 entities의 entity_ip를 src_ip 키에 잇는다). 기본은 score.key.
+                String inputKey = c.path("key").asText(key);
+                if (!q.columns().contains(inputKey)) {
+                    throw new IllegalStateException(cWhere + ": 키 칸 '" + inputKey + "'이 질의 '" + q.id()
+                            + "'의 결과 칸이 아니다 — 행을 이을 수 없다. 다른 이름이면 columns[].key에 적는다(V23)");
                 }
                 column(Content.requireText(c, "column", cWhere), q.columns(), cWhere + " / column");
                 rowConditions(c.get("where"), q.columns(), cWhere + " / where", "V23");

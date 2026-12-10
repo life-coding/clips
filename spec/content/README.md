@@ -576,6 +576,8 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 |---|---|
 | 후보 | 원천(`main`) 결과의 `key` 값(원천 순서). 보조 질의에만 있는 키는 버린다. 후보 상한 = 원천 `limit`(≤ 1,000 권장 — 보조 질의 `then` 상한) |
 | 이은 칸 | `columns[]`마다 키가 같고 `where`에 맞는 `input` 행의 `column`을 `agg`(`sum` 기본 · `max`)로. 맞는 행이 없으면 `sum` = 0, `max` = `null` |
+| 입력의 키 칸 (S14) | 입력 행의 키 값은 `columns[].key` 칸에서 읽는다(기본 `score.key`). 같은 개체를 다른 이름으로 돌려주는 입력 — 원천 `entities`의 `entity_ip` — 을 `src_ip` 키에 잇는다. 값은 같은 타입으로 비교한다(IP 정규 표기, 문자열은 그대로). 키 칸이 `null`인 행은 잇지 않는다 |
+| 점수 칸 `where`의 `within_range` (S14) | §4.29와 같은 뜻 — 칸 값(시각)이 **화면 기간** [from, to) 안인 행만 그 이은 칸에 모은다. "이 기간에 처음 본 출발지"(`min(entity_first_seen)`)를 점수 항목으로 쓴다. 화면이 계산한다(질의는 그대로) |
 | 항목 값 | `column` = 이은 칸 하나, `max` = 여럿 중 큰 것(`null` 뺌), `ratio` = 분자 ÷ 분모(분모 0·`null`이면 `null`) |
 | 항목 점수 | 모델 상수 `scores.<model>.factors.<factor>`: `tiers` = 값 ≥ `gte`인 구간 중 가장 높은 것의 `points`, `per` = min(값 × `per`, `max_points`)(값 < `min`(기본 1)이면 0). 값 `null` = 0점 |
 | 점수 | round(min(Σ 항목 점수, 모델 `max`(기본 100))) — **0~100 정수**(SC2-R5). 반올림은 0.5 올림 |
@@ -587,7 +589,16 @@ A15는 자원 위젯에 CPU·메모리 `avg`·`max` 4개를 넣고 세션 수(5�
 
 경계 (단계 2로 넘기는 것): 점수를 **저장하지 않는다**(새로 고치면 다시 계산), 시간에 따른 쌓임·식음(RK3)·여러 기간 누적 없음, 점수로 경보·알림을 만들지 않는다, 경보 큐·담당·처리 상태 없음(WF2), 학습한 가중치 없음. "처음 봄"(+10)은 개체 상태 원천(S12 `entities`·F13)이 생기면 보조 질의 하나로 더한다(지금 모델에 없다).
 
-예 — RK1([analysis.source_risk.json](examples/widgets/analysis.source_risk.json), 질의 3개): 원천 = 탐지 `group_by(src_ip)` `count`·고유 목적지·포트·장비 유형·공격 ID, `high` = 고위험 `group_by(src_ip, action)`(`then src_ip`), `allowed` = traffic 허용 `group_by(src_ip)`(`then src_ip`). 항목: 고위험 건수(×10, 최대 30), 막지 못함(고위험 중 탐지만 비율 ≥ 0.5 → 15), 여러 장비(2종 15 · 3종 25), 넓게 두드림(고유 목적지·포트 중 큰 값 ≥ 20 → 15), 허용 연결 있음(25 — 출발지의 허용 연결, 목적지 일치는 CO1), DDoS 관여(5, DDOS 장비가 있을 때만).
+예 — RK1([analysis.source_risk.json](examples/widgets/analysis.source_risk.json), 질의 3개): 원천 = 탐지 `group_by(src_ip)` `count`·고유 목적지·포트·장비 유형·공격 ID, `high` = 고위험 `group_by(src_ip, action)`(`then src_ip`), **`seen` = 원천 `entities`(`scope: {}`) `entity_kind = src_ip`·`category = threat` `group_by(entity_ip)` + `min(entity_first_seen)`·`count`(`then entity_ip ← main src_ip`) — 점수 칸 `{input: seen, key: entity_ip, column: count, where: [{first_seen, within_range}]}`**(S14). 항목: 고위험 건수(×10, 최대 30), 막지 못함(고위험 중 탐지만 비율 ≥ 0.5 → 15), 여러 장비(2종 15 · 3종 25), 넓게 두드림(고유 목적지·포트 중 큰 값 ≥ 20 → 15), **처음 봄(10)**, DDoS 관여(5, DDOS 장비가 있을 때만) — 최고점 합 100.
+
+**S14 — "허용 연결 있음"(+25)을 뺀 이유.** 질의 예산 3(SC2-N2)에 원천·고위험·처음 봄이 들어가 자리가 없다. 후보:
+
+| 후보 | 판단 |
+|---|---|
+| **(a) 허용 연결 항목을 빼고 단계 잇기(CO1)에 맡김 (고름)** | 그 항목은 "출발지의 허용 연결이 하나라도 있다"(목적지 무관 — S11 결정 5)라 침투 근거로 약했다. 같은 표적으로 허용됐는지는 IP 옆 패널 CO1이 처음·마지막 시각과 함께 보인다. 점수표를 열고 IP를 누르면 바로 보인다. 항목 최고점 합이 100이 되어 상한에 잘리는 일도 없어진다 |
+| (b) 고위험 보조 질의를 원천에 합침 | 버렸다. IR에 조건 붙은 건수(`count where severity ≥ 4`)가 없어 원천 하나로 고위험 수·탐지만 비율을 함께 셀 수 없다 |
+| (c) 예산을 4로 | 버렸다. SC2-N2(위젯 질의 ≤ 3)는 화면 전체 동시 8 예산의 전제다 |
+| (d) "처음 봄"을 넣지 않음 | 버렸다. 새 공격자는 운영자가 가장 먼저 묻는 것이고(v2 §4.4), 개체 상태 표(F13·H18)가 생겨 싸게 읽는다 |
 
 ### 4.24 단계 잇기 (`viz.kind: chain`, S11, CO1·CO2, SC2-R6)
 
@@ -729,7 +740,7 @@ DH1 예([ddos.health_layers.json](examples/widgets/ddos.health_layers.json)): �
 | 칸 | 자리 | 뜻 |
 |---|---|---|
 | `time.lookback` | 원천·보조 질의 | 질의 기간 = [to − max(`lookback`, 화면 기간 길이), to). 1d~90d. `anchor`와 함께 쓰지 않는다(스키마) |
-| `row_filter.within_range: true` | `top_table`·`list` | 칸 값(시각)이 **화면 기간** [from, to) 안인 행만. 시각이 아니거나 `null`이면 거짓 |
+| `row_filter.within_range: true` | `top_table`·`list`, S14부터 점수 칸 `score.columns[].where`(§4.23) | 칸 값(시각)이 **화면 기간** [from, to) 안인 행만. 시각이 아니거나 `null`이면 거짓 |
 
 | 규칙 | 내용 |
 |---|---|
@@ -754,7 +765,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | 드문 것 | 화면 기간(예 30일) 동안 `entity_days ≤ N` — 행 조건(`row_filter lte`) 또는 원천 필터(`entity_days lte`; 장비별 행이라 "그 장비에서 드문 것") |
 | 개체 사전 | `entity_ip`를 개체 `ip`의 필드에 더하면 표의 IP 칸에서 옆 패널(`peek`)이 열린다(V19는 원천 칸을 받는다). `entity_value`는 종류가 섞여 개체로 두지 않는다 |
 | 사용 가능 | 엔진이 `capabilities().sources`에 `entities`를 알리지 않으면 위젯은 `unavailable`(§4.5, 이유 "개체 상태 표 없음") |
-| 위험 점수 "처음 봄" | RK1 모델에 항목 `first_seen`(+10)을 더하고 보조 질의 하나(`from: entities`, `then entity_ip ← main src_ip`)로 읽는다 — 질의 예산이 3이라 RK1은 보조 질의 하나를 이것으로 바꾸거나 "허용 연결"을 단계 잇기(CO1)로 넘긴다(A 결정) |
+| 위험 점수 "처음 봄" | RK1 모델에 항목 `first_seen`(+10), 보조 질의 `from: entities`(`scope: {}` — 위젯의 `category` 범위를 받지 않게), `then entity_ip ← main src_ip`, 점수 칸 `key: entity_ip` + `where within_range`(S14, §4.23). "허용 연결" 항목은 뺐다 — 단계 잇기(CO1)가 본다 |
 
 예(NW4, H가 원천을 실행한 뒤 A가 넣는다 — 지금 예제에 두지 않는 이유: 예제 팩은 server가 기동 때 펼친다):
 
@@ -828,7 +839,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | V20 | `drawer` 화면(§4.19): 메뉴·장비 고르개·보기 없음, 인자 하나 필수(스키마). 다른 위젯의 `open` 대상이 되지 않는다(옆 패널로만 연다) | Go(스키마) + 생성기(A17) |
 | V21 | 보조 질의(§4.21): `id`가 위젯 안에서 유일하고 `main`이 아니다. `then.input`·`anchor.input`·`score.columns[].input`·`stages[].input`·`layers[].input`·`row_trend.input`·`shade.input`은 `main` 또는 있는 `id`. 의존 순환 없음·깊이 ≤ 2. 질의마다 V2~V4·V6·V10(그 질의의 `scope`로 — 없으면 위젯 `scope`). `then.column`이 가리키는 질의의 결과 칸, `then.field`가 그 질의 범위의 필드이고 타입이 `then.type`과 맞다. `bind.param`이 놓인 화면의 인자이고 필드 타입이 인자 `type`과 맞으며, 놓인 자리가 그 인자를 `ignore_params`에 적었다. `anchor.input`은 검색 질의이고 `start`·`end`·`open_when.column`이 그 결과 칸 | Go(모양·예제 일치) + 생성기(A17b) |
 | V22 | 기준선(§4.22): `stat`·`line`·`mirror_area`에만, 원천 `stats` + `from: records`. `measure`가 그리는 값, `where.column`이 결과 칸. 시계열 원천의 `stat`은 `reduce` 필수(아니면 두지 않음), `reduce: sum`은 `distinct_count` 지표와 쓰지 않는다. `badge.when: outside_baseline`의 위젯은 `baseline`이 있는 `stat`. 기준선 계열 × 점 ≤ 20,000(§4.28) | Go(모양·예제) + 생성기(A17b) |
-| V23 | 위험 점수(§4.23): `model`이 `constants.json` `scores`에 있고 `factors[].factor`가 그 모델에 있다. `key`가 원천 결과 칸이자 `columns[].input` 질의의 결과 칸, `columns[].column`·`where.column`이 그 질의 결과 칸, 이은 칸 이름이 서로·원천 칸과 겹치지 않는다, 항목 값의 칸이 이은 칸, `name`·`reasons`가 겹치지 않는다. `top_table`에만. 항목 `device_types`가 사전에 있다 | Go(모양·예제) + 생성기(A17b) |
+| V23 | 위험 점수(§4.23): `model`이 `constants.json` `scores`에 있고 `factors[].factor`가 그 모델에 있다. `key`가 원천 결과 칸, 입력의 키 칸(`columns[].key`, 기본 `key` — S14)이 `columns[].input` 질의의 결과 칸, `columns[].column`·`where.column`이 그 질의 결과 칸, 이은 칸 이름이 서로·원천 칸과 겹치지 않는다, 항목 값의 칸이 이은 칸, `name`·`reasons`가 겹치지 않는다. `top_table`에만. 항목 `device_types`가 사전에 있다 | Go(모양·예제) + 생성기(A17b) |
 | V24 | 단계 잇기(§4.24): 단계 `id` 유일, 단계 칸(`first`·`last`·`count`·`where.column`)이 그 질의 결과 칸, `per_key`가 참이면 `key`가 그 결과 칸, `window` ≤ 7일 | Go(모양·예제) + 생성기(A17b) |
 | V25 | 전중후·겹치기(§4.25): `phase_compare`는 `time_series` 원천 + `time.anchor`(`part: span`), 줄·비율 칸이 결과 칸. `layers` 층의 질의는 `time_series`, 층 그림은 V5·V10·V14를 그 질의로, 층에 `baseline` 없음. `shade.input`은 검색 질의 | Go(모양·예제) + 생성기(A17b) |
 | V26 | 히트맵·행 추이(§4.26): `heatmap_week` 원천 = `time_series` `interval: 1h` + `auto_interval` 거짓. `row_trend.input`은 `time_series`이고 `group_by`에 `key`, `then`이 `key ← main`. `rank_change`면 원천 `compare: previous_period`(V10의 "compare는 stat에만"에 순위 표 + `rank_change`를 더한다) | Go(모양·예제) + 생성기(A17b) |
@@ -877,6 +888,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
 - **금지**: 칸 이름·뜻 바꾸기, 필수 칸 추가, `enum` 값 지우기, §4.2 조립 순서 바꾸기.
+- **S14 (2026-12-10)** — 선택 칸 하나 추가라 **v0 그대로**: 점수 칸 `score.columns[].key`(입력의 키 칸, 기본 `score.key`), 점수 칸 `where`에서 `within_range`를 화면 기간으로 읽기(§4.23). 예제 RK1의 "허용 연결" 보조 질의 → "처음 봄"(원천 `entities`). 화면이 `key`를 모르면 키 칸을 `score.key`로 찾아 그 항목이 늘 0점이 된다 — 그래서 `key`를 쓰는 점수 위젯은 J(화면)가 `key`·`within_range`를 읽은 뒤 실제 콘텐츠에 넣는다(H는 `viz`를 그대로 옮긴다).
 - **S13 (2026-12-10)** — 콘텐츠 형식은 바뀌지 않는다. `source.aggregation`이 IR을 그대로 `$ref`하므로 IR S13 추가(`group_by.having`, 지표 `percentile`, 원천 `attacks`의 `time_series`)를
   콘텐츠가 바로 쓸 수 있다(server·엔진이 실행한 뒤 — H). 규칙: `percentile`도 V6대로 `alias`를 적는다. 받은 행 조건(`row_filter`, §4.9)은 limit에 잘린 뒤의 거르기라
   "조건에 맞는 것 전부가 후보"여야 하면 `having`을 쓴다(느린 스캔, 장비를 가로지른 처음 본 것 — spec/ir §3.6). 생성기는 `having.key`가 지표 칸인지(4.16) 본다(A 후속).

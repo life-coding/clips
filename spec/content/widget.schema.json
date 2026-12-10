@@ -843,9 +843,9 @@
       "required": ["model", "key", "columns", "factors", "name", "reasons"],
       "properties": {
         "model": { "description": "`constants.json` `scores`의 이름.", "$ref": "common.schema.json#/$defs/ConstantName" },
-        "key": { "description": "개체 칸(예: `src_ip`). 원천 결과 칸이고, `columns[].input`의 결과에도 같은 이름으로 있다. 키 = 원천 행의 값(후보). 보조 질의에만 있는 키는 버린다.", "$ref": "common.schema.json#/$defs/Column" },
+        "key": { "description": "개체 칸(예: `src_ip`). 원천 결과 칸이다. 키 = 원천 행의 값(후보). 보조 질의 행은 그 질의의 키 칸(`columns[].key`, 기본 이 이름) 값이 같으면 잇는다. 보조 질의에만 있는 키는 버린다.", "$ref": "common.schema.json#/$defs/Column" },
         "columns": {
-          "description": "키마다 이은 칸. `input`(기본 `main`)의 행 중 키가 같고 `where`에 맞는 행의 `column`을 `agg`(기본 `sum`)로 모은다. 맞는 행이 없으면 0(`sum`) 또는 `null`(`max`).",
+          "description": "키마다 이은 칸. `input`(기본 `main`)의 행 중 키(`key` 칸, 기본 `score.key`)가 같고 `where`에 맞는 행의 `column`을 `agg`(기본 `sum`)로 모은다. 맞는 행이 없으면 0(`sum`) 또는 `null`(`max`). `where`의 `within_range`는 화면 기간으로 읽는다(S14, README §4.23).",
           "type": "array",
           "minItems": 1,
           "maxItems": 12,
@@ -856,6 +856,10 @@
             "properties": {
               "name": { "$ref": "common.schema.json#/$defs/Column" },
               "input": { "$ref": "common.schema.json#/$defs/QueryId", "default": "main" },
+              "key": {
+                "description": "S14: 이 입력 행에서 키 값을 읽을 칸(기본 `score.key`). 보조 질의가 같은 개체를 다른 칸 이름으로 돌려줄 때 — 원천 `entities`의 `entity_ip`를 `src_ip` 키에 잇는다. 값은 같은 타입으로 비교한다(IP는 정규 표기).",
+                "$ref": "common.schema.json#/$defs/Column"
+              },
               "column": { "$ref": "common.schema.json#/$defs/Column" },
               "where": { "$ref": "#/$defs/RowConditions" },
               "agg": { "enum": ["sum", "max"], "default": "sum" }

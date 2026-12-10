@@ -168,7 +168,7 @@
 
     "PercentileMetric": {
       "title": "백분위 지표 (S13)",
-      "description": "필드 값의 p 백분위(p50 가운데값·p95·p99). 수 필드(int32·int64·double)에만. 결과는 double, 입력 값이 없으면 null. `approximate`(기본 참)면 엔진이 근사(순위 오차 ≤ 1%)를 쓸 수 있고, 거짓이면 정확한 값(선형 보간, README §3.5). 롤업 상태로 합칠 수 없어 원본에서 답한다(3.34). 기본 이름 `p<p>_<field>`.",
+      "description": "필드 값의 p 백분위(p50 가운데값·p95·p99). 수 필드(int32·int64·double)에만. 결과는 double, 입력 값이 없으면 null. `approximate`(기본 참)면 엔진이 근사(순위 오차 ≤ max(1%, 1/n), n = 값 수)를 쓸 수 있고, 거짓이면 정확한 값(선형 보간, README §3.5). 롤업 상태로 합칠 수 없어 원본에서 답한다(3.34). 기본 이름 `p<p>_<field>`.",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "field", "p"],
@@ -183,7 +183,7 @@
         },
         "alias": { "$ref": "#/$defs/MetricAlias" },
         "approximate": {
-          "description": "참(기본)이면 근사 허용(순위 오차 ≤ 1%). 거짓(정확)을 못 하는 엔진은 capability 오류로 거절한다(4.10).",
+          "description": "참(기본)이면 근사 허용(순위 오차 ≤ max(1%, 1/n), n = 그룹의 값 수 — README §3.5 3.33). 거짓(정확)을 못 하는 엔진은 capability 오류로 거절한다(4.10).",
           "type": "boolean",
           "default": true
         }
