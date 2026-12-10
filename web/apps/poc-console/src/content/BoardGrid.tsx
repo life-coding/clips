@@ -115,6 +115,8 @@ export interface BoardGridProps {
   readonly makeInteractor?: WidgetViewProps['makeInteractor'];
   readonly expanded: { readonly slot: string; readonly row: ResultRow } | null;
   readonly onCollapse: () => void;
+  /** 보고서(J24): 표를 "더 보기" 없이 모두 펼친다(인쇄에 상위 N 전부). */
+  readonly expandTables?: boolean;
 }
 
 /** 자리 열쇠(같은 위젯이 두 자리에 있을 수 있다). */
@@ -173,6 +175,7 @@ export function BoardGrid(props: BoardGridProps) {
             {...(props.makeInteractor === undefined ? {} : { makeInteractor: props.makeInteractor })}
             expandedRow={props.expanded?.slot === slot ? props.expanded.row : null}
             onCollapse={props.onCollapse}
+            {...(props.expandTables === true ? { expandTables: true } : {})}
           />
         );
       })}

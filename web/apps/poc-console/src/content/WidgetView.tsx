@@ -80,6 +80,8 @@ const LEGEND_PX = 26;
  * 카드 안 스크롤로 마지막 행이 반쯤 보이는 일을 없앤다.
  */
 const TABLE_ROWS = 5;
+/** 보고서 표 상한(J24) — 원천 limit이 이보다 작다(상위 10). 너무 긴 표가 인쇄를 끝없이 늘리지 않게. */
+const EXPANDED_TABLE_ROWS = 100;
 const WIDE_TABLE_ROWS = 10;
 /** 이보다 오래 걸린 원본 위젯만 발에 "느릴 수 있음"을 적는다(§5: "원본" 칩 대신, 느릴 때만). SC-N2 Dashboard 목표 1초. */
 const SLOW_RAW_MS = 1000;
@@ -118,6 +120,8 @@ export interface WidgetViewProps {
   /** S11 보조 질의·기준선용 자리 조건(BoardGrid가 만든다). */
   readonly slot?: SlotQueryParts;
   readonly onCollapse?: () => void;
+  /** 보고서(J24): 표를 모두 펼친다. */
+  readonly expandTables?: boolean;
 }
 
 /** 카드 칩 유형 = 지금 보기 유형(등록된 것만 견준다). 보기 유형이 없으면 거짓. */
@@ -393,6 +397,7 @@ export function WidgetView(props: WidgetViewProps) {
             {...(follow === undefined ? {} : { follow })}
             {...(interactor?.zoom === undefined ? {} : { onZoomRange: interactor.zoom })}
             expandedRow={props.expandedRow ?? null}
+            {...(props.expandTables === true ? { expandTables: true } : {})}
             {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
           />
         )}
@@ -424,6 +429,8 @@ interface VizBodyProps {
   readonly onCollapse?: () => void;
   /** 끌어 고른 구간(J23). 새 누르기 모델에서만. */
   readonly onZoomRange?: (fromMs: number, toMs: number) => void;
+  /** 보고서(J24): 표를 모두 펼친다(인쇄에 상위 N 전부). */
+  readonly expandTables?: boolean;
 }
 
 function VizBody(props: VizBodyProps) {
@@ -596,7 +603,7 @@ function VizBody(props: VizBodyProps) {
           viz={viz}
           widget={widget}
           rows={rows}
-          limit={item.w === 12 ? WIDE_TABLE_ROWS : TABLE_ROWS}
+          limit={props.expandTables === true ? EXPANDED_TABLE_ROWS : item.w === 12 ? WIDE_TABLE_ROWS : TABLE_ROWS}
           truncated={data.truncated}
           labeler={labeler}
           drillable={drillable}

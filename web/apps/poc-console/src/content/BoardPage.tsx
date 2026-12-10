@@ -55,6 +55,7 @@ import {
   type Pill,
 } from './pills.ts';
 import { QueryQueue } from './queue.ts';
+import { PRESET_LABEL, comparisonRange, describeRange, isPreset, isReportBoard, presetRange, reportPreset, type ReportPreset } from './report.ts';
 import { rewriteBoardHref } from './routes.ts';
 import { ValueMenu, type ValueMenuItem } from './ValueMenu.tsx';
 import { ViewBar } from './ViewBar.tsx';
@@ -296,6 +297,37 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   }, [undo, write, state, say]);
 
   const go = (next: BoardUrlState): void => write({ state: next }, 'push');
+
+  // J24 보고서: 주소에 기간이 없으면 달력 프리셋(어제·지난주·지난달)을 절대 from·to로 적는다(replace — 처음 연 것이라 기록 하나).
+  const report = isReportBoard(board);
+  const preset: ReportPreset | null = report ? reportPreset(board) : null;
+  const presetPending = preset !== null && query.get('range') === null && query.get('from') === null;
+  useEffect(() => {
+    if (!presetPending || preset === null) return;
+    write({ state: { ...state, range: { kind: 'absolute', ...presetRange(preset, Date.now()) } } }, 'replace');
+  }, [presetPending, preset, state, write]);
+  // 인쇄(J24): 보고서가 떠 있는 동안 표시를 달고(인쇄 CSS가 셸을 숨긴다), 인쇄할 때만 라이트 색으로 바꿨다가 되돌린다.
+  useEffect(() => {
+    if (!report) return undefined;
+    const root = document.documentElement;
+    root.dataset['report'] = 'on';
+    let saved: string | undefined;
+    const before = (): void => {
+      saved = root.dataset['theme'];
+      root.dataset['theme'] = 'light';
+    };
+    const after = (): void => {
+      if (saved === undefined) delete root.dataset['theme'];
+      else root.dataset['theme'] = saved;
+    };
+    globalThis.addEventListener('beforeprint', before);
+    globalThis.addEventListener('afterprint', after);
+    return () => {
+      delete root.dataset['report'];
+      globalThis.removeEventListener('beforeprint', before);
+      globalThis.removeEventListener('afterprint', after);
+    };
+  }, [report]);
   const rewrite = useCallback(
     (href: string) => rewriteBoardHref(href, env.boards, env.entities, (id) => env.pageParams.get(id) ?? null),
     [env],
@@ -643,7 +675,8 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
     return () => document.removeEventListener('keydown', onKey);
   }, [menu, help, undo, doUndo, stack, closePeek, pills, changePills, choice.shown, selectView, state, board, conditions, pillNodesAll]);
 
-  const blocked = !board.enabled || missing.length > 0;
+  // 보고서가 프리셋 기간을 적기 전에는 질의하지 않는다(굴러가는 기본 기간으로 한 번 더 읽지 않게).
+  const blocked = !board.enabled || missing.length > 0 || presetPending;
   const items = layoutOf(board, view);
   const refresh = Math.min(...items.map((item) => item.refresh_s).filter((s) => s > 0), Infinity);
   const description = board.description === null ? '' : operatorText(board.description);
@@ -671,11 +704,17 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
         )}
         {description.length > 0 && <HelpTip label={`${board.title} 화면 설명`}>{description}</HelpTip>}
         <AsOf at={asOf.oldest} refreshSeconds={Number.isFinite(refresh) ? refresh : 0} />
-        <BoardTools board={board} state={state} onChange={go} deviceTypes={deviceTypes} />
+        <BoardTools board={board} state={state} onChange={go} deviceTypes={deviceTypes} {...(preset === null ? {} : { preset })} />
         <button type="button" className="cb-iconbutton" onClick={() => setReloadToken((n) => n + 1)} title="모든 위젯을 지금 다시 읽는다">
           <Icon name="refresh-cw" size="sm" />
           <span>{Number.isFinite(refresh) ? `${refresh}초` : '수동'}</span>
         </button>
+        {report && (
+          <button type="button" className="cb-iconbutton" onClick={() => globalThis.print()} title="인쇄(브라우저 인쇄 → PDF로 저장)">
+            <Icon name="file-text" size="sm" />
+            <span>인쇄</span>
+          </button>
+        )}
         {presentation === 'tabs' && choice.shown.length > 1 && (
           <RotateControl setting={rotate} onChange={setRotate} pausedUntil={pausedUntil} />
         )}
@@ -685,6 +724,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       </PageTools>
       <div className={top === undefined ? 'cb-screen' : 'cb-screen cb-screen--peek'}>
         {route.header}
+        {report && !presetPending && <ReportHead title={board.title} range={resolveRange(state.range, Date.now())} generatedAt={asOf.oldest} />}
         {presentation === 'tabs' && view !== null && (
           <ViewBar board={board} choice={choice} mode="tabs" state={state} queue={queue} reloadToken={reloadToken} onSelect={selectView} panelId={panelId} />
         )}
@@ -728,6 +768,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             constants={constants}
             describeField={(field) => labeler.title(field)}
             blocked={blocked}
+            {...(report ? { expandTables: true } : {})}
             queue={queue}
             labeler={labeler}
             boardTitles={env.boardTitles}
@@ -884,6 +925,32 @@ function RotateControl({ setting, onChange, pausedUntil }: { readonly setting: R
   );
 }
 
+/**
+ * 보고서 머리(J24): 화면 제목·기간·비교 기간·생성 시각. 인쇄에도 남는 유일한 머리다(셸은 인쇄에서 숨는다).
+ * 생성 시각 = 위젯들이 가장 먼저 받은 시각(다시 읽으면 바뀐다) — 아직 없으면 "읽는 중".
+ */
+function ReportHead({ title, range, generatedAt }: { readonly title: string; readonly range: { readonly fromMs: number; readonly toMs: number }; readonly generatedAt: number | null }) {
+  return (
+    <header className="cb-report" aria-label="보고서 머리">
+      <h2 className="cb-report__title">{title}</h2>
+      <dl className="cb-report__meta">
+        <div>
+          <dt>기간</dt>
+          <dd>{describeRange(range)}</dd>
+        </div>
+        <div>
+          <dt>비교</dt>
+          <dd>{describeRange(comparisonRange(range))}</dd>
+        </div>
+        <div>
+          <dt>생성</dt>
+          <dd>{generatedAt === null ? '읽는 중' : formatDateTime(generatedAt)}</dd>
+        </div>
+      </dl>
+    </header>
+  );
+}
+
 function AsOf({ at, refreshSeconds }: { readonly at: number | null; readonly refreshSeconds: number }) {
   if (at === null) return null;
   const stale = refreshSeconds > 0 && Date.now() - at > refreshSeconds * 2000;
@@ -921,10 +988,13 @@ function BoardTools({
   state,
   onChange,
   deviceTypes,
+  preset,
 }: {
   readonly board: ContentBoard;
   readonly state: BoardUrlState;
   readonly onChange: (next: BoardUrlState) => void;
+  /** 보고서의 달력 프리셋(J24). 있으면 기간 단추 맨 앞에 둔다. */
+  readonly preset?: ReportPreset;
   /** 장비 고르개 목록의 유형(보기마다 — 유형 보기는 그 유형, 통합 보기는 화면 유형, README §4.16). */
   readonly deviceTypes: ContentBoard['device_types'];
 }) {
@@ -955,13 +1025,34 @@ function BoardTools({
   }, [board.device_selector, typeKey]);
 
   const ranges = rangeOptions(board);
+  const now = Date.now();
+  const onPreset = preset !== undefined && state.range.kind === 'absolute' && isPreset(preset, state.range, now);
   return (
     <span className="cb-tools">
-      {state.range.kind === 'absolute' ? (
+      {preset !== undefined && (onPreset || state.range.kind === 'relative') ? (
+        <SegmentedControl
+          ariaLabel="보고 기간"
+          value={onPreset ? 'preset' : state.range.kind === 'relative' ? state.range.text : ''}
+          options={[{ value: 'preset', label: PRESET_LABEL[preset] }, ...ranges.map((text) => ({ value: text, label: `지난 ${text}` }))]}
+          onChange={(value) =>
+            onChange({ ...state, range: value === 'preset' ? { kind: 'absolute', ...presetRange(preset, Date.now()) } : { kind: 'relative', text: value } })
+          }
+        />
+      ) : state.range.kind === 'absolute' ? (
         <span className="cb-pill" title="드릴다운으로 들고 온 기간">
           <Icon name="clock" size="sm" />
           {formatDateTimeShort(state.range.fromMs)} ~ {formatDateTimeShort(state.range.toMs)}
-          <button type="button" aria-label="기간 해제" onClick={() => onChange({ ...state, range: { kind: 'relative', text: board.time.default_range } })}>
+          <button
+            type="button"
+            aria-label="기간 해제"
+            onClick={() =>
+              onChange({
+                ...state,
+                // 보고서는 프리셋으로, 다른 화면은 기본 굴러가는 기간으로 돌아간다.
+                range: preset === undefined ? { kind: 'relative', text: board.time.default_range } : { kind: 'absolute', ...presetRange(preset, Date.now()) },
+              })
+            }
+          >
             ×
           </button>
         </span>
