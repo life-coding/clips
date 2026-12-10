@@ -13,9 +13,15 @@
       }
     ],
     "aggregation": {
-      "kind": "count"
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
     },
-    "compare": "previous_period"
+    "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
@@ -23,6 +29,13 @@
     "value": {
       "column": "count",
       "unit": "count"
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
     }
   },
   "drilldown": {
@@ -48,5 +61,6 @@
         "const_ref": "blocked_action"
       }
     ]
-  }
+  },
+  "$comment": "BL1: 차단 건수 + 같은 요일·시각 4주 기준선 띠 + 지난주 같은 시각(변화 배지) + 작은 추이. 원천을 5분 시계열로 두고 reduce: sum으로 타일 값을 만든다 — 질의 = 원천 + 지난주 + 기준선 = 3(SC2-N2). 이전 기간 비교(compare)는 뺐다(V28: 지난주 배지와 함께 쓰지 않는다)."
 }

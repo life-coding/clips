@@ -96,5 +96,10 @@
         }
       ]
     }
-  }
+  },
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ]
 }

@@ -784,6 +784,7 @@ server는 원천 파일 디렉터리를 읽지 않고 **생성물 하나**를 �
 | `pack_version` | 원천 파일 전체의 다이제스트(RFC 8785 정규화 + SHA-256, `sha256:<16진수>`). content.yaml `pack_version`·`ETag`의 원천 |
 | `constants`, `widgets`, `boards` | 원천 그대로(키 = id, 정렬). 이름 → 코드 풀이는 넣지 않는다 — 사용자 정의 장비 유형이 실행 중에 생기므로 server가 요청 때 푼다 |
 | `entities` | `constants.json`의 개체 사전(§4.19) 그대로(키 = 종류, 정렬). 사전이 없으면 빈 객체. server는 없는 묶음(옛 팩)도 빈 사전으로 읽는다 (A17·H16) |
+| `scores` | `constants.json`의 위험 점수 모델(§4.23) 그대로(키 = 모델 이름, 정렬). 모델이 없으면 빈 객체. server가 위젯 `viz.score.model`을 풀 때 읽는다 (A17b·H17) |
 
 A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `GeneratedArtifactsUpToDateTest`), `SchemaResources`에 리소스 상수를 둔다.
 

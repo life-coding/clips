@@ -91,6 +91,16 @@
         "ignore_params": [
           "attack"
         ]
+      },
+      {
+        "widget": "ddos.attack_phase_compare",
+        "x": 0,
+        "y": 18,
+        "w": 12,
+        "h": 4,
+        "ignore_params": [
+          "attack"
+        ]
       }
     ]
   }

@@ -13,9 +13,15 @@
       }
     ],
     "aggregation": {
-      "kind": "count"
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
     },
-    "compare": "previous_period"
+    "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
@@ -24,7 +30,14 @@
       "column": "count",
       "unit": "count"
     },
-    "tone": "warn_when_nonzero"
+    "tone": "warn_when_nonzero",
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
+    }
   },
   "drilldown": {
     "default": "filter",
@@ -49,5 +62,6 @@
         "const_ref": "high_severity"
       }
     ]
-  }
+  },
+  "$comment": "BL1: 고위험 탐지 + 4주 기준선 + 지난주 배지 + 작은 추이(질의 3). 늘 0에 가까운 지표라 띠 최소 폭(1건·10%)이 잡음을 막는다. Monitor IPS 탭 머리 숫자는 ips.high_severity_count(15분) 그대로."
 }

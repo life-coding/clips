@@ -137,5 +137,10 @@
         "to": "ip"
       }
     ]
-  }
+  },
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ]
 }

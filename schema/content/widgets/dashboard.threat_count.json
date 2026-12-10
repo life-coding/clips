@@ -11,9 +11,15 @@
   "source": {
     "kind": "stats",
     "aggregation": {
-      "kind": "count"
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
     },
-    "compare": "previous_period"
+    "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
@@ -21,6 +27,13 @@
     "value": {
       "column": "count",
       "unit": "count"
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
     }
   },
   "drilldown": {
@@ -50,5 +63,6 @@
     "target": {
       "board": "analysis.ips_block_detect"
     }
-  }
+  },
+  "$comment": "BL1: 위협 탐지 건수 + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3). 이전 기간 비교는 지난주 배지로 바뀌었다(V28)."
 }

@@ -115,5 +115,10 @@
     "target": {
       "screen": "monitor.devices"
     }
-  }
+  },
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ]
 }

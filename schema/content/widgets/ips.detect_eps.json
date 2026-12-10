@@ -1,6 +1,6 @@
 {
   "version": "v0",
-  "$comment": "M-IPS2 타일. 탐지 수 ÷ 화면 기간 초. 명세의 '차단율'은 ips.block_ratio(derive, S10).",
+  "$comment": "BL1: 탐지 EPS + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3).",
   "id": "ips.detect_eps",
   "spec_ref": "M-IPS2",
   "title": "탐지 EPS",
@@ -12,8 +12,15 @@
   "source": {
     "kind": "stats",
     "aggregation": {
-      "kind": "count"
-    }
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
   },
   "basis": "rollup",
   "viz": {
@@ -25,6 +32,13 @@
       "rate": {
         "multiplier": 1
       }
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
     }
   },
   "drilldown": {

@@ -23,9 +23,10 @@ import java.util.stream.Stream;
  * 콘텐츠 팩(위젯·화면·상수, {@code schema/content/})의 **뜻** 검사 (작업 S6).
  *
  * <p>모양(JSON Schema, IR 포함)은 {@code spec/verify}의 Go 테스트가 본다. 여기서는 스키마 레지스트리를
- * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V20: 파일 이름 = id, 범위의 이름이 사전에 있다,
+ * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V28: 파일 이름 = id, 범위의 이름이 사전에 있다,
  * 쓰는 필드가 그 범위에서 쓸 수 있는 이름이다, 그리는 법·드릴다운이 가리키는 결과 칸이 있다,
- * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다, 보기·갈래·누르기 동작·개체 사전(S11-IA, A17) 등.
+ * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다, 보기·갈래·누르기 동작·개체 사전(S11-IA, A17),
+ * 보조 질의·기준선·위험 점수·단계 잇기·전중후·겹치기·히트맵·행 추이·카드 칩·질의 예산(S11, A17b) 등.
  *
  * <p>검사를 통과한 원천은 묶음 생성물 {@code gen/json/content-pack.json} 하나로 낸다(작업 A13, README §7) — server는
  * 원천 디렉터리를 읽지 않고 이 생성물을 클래스패스 리소스로 읽는다.
@@ -58,10 +59,31 @@ public final class ContentPack {
 
     /**
      * 시간 축 부품. S11의 히트맵·전중후 비교·겹쳐 그리기도 시계열 원천만 받는다(spec/content/README.md §4.25·§4.26).
-     * S11 칸의 뜻 검사(V21~V28)는 A 후속이다 — 여기서는 새 부품이 옛 규칙에 걸려 거절되지 않게만 한다.
+     * S11 칸의 뜻 검사(V21~V28)는 {@code Checker.queries}·{@code checkComputed}·{@code checkPlacedComputed}가 한다.
      */
     private static final Set<String> TIME_VIZ = Set.of("line", "stacked_bar", "mirror_area",
             "heatmap_week", "phase_compare", "layers");
+
+    /** 위젯 원천 자신의 질의 이름(README §4.21). 보조 질의 ID로 쓸 수 없다. */
+    static final String MAIN = "main";
+
+    /** 위젯 하나의 질의 수 상한(SC2-N2, README §4.28 V28). */
+    static final int QUERY_BUDGET = 3;
+
+    /** 보조 질의 의존 깊이 상한(README §4.21 V21). */
+    static final int MAX_QUERY_DEPTH = 2;
+
+    /** 기준선 계열 × 점 상한(SC2-N1, README §4.28 V22). */
+    static final int BASELINE_POINT_LIMIT = 20_000;
+
+    /** 화면 {@code time.max_range}가 없을 때 기준선 점 계산에 쓰는 기간(README §4.28). */
+    static final String DEFAULT_MAX_RANGE = "30d";
+
+    /** 단계 잇기 {@code window} 상한(README §4.24 V24). */
+    static final long CHAIN_WINDOW_MAX_S = 7L * 24 * 3600;
+
+    /** 기준선을 그릴 수 있는 그림(README §4.22 V22). */
+    private static final Set<String> BASELINE_VIZ = Set.of("stat", "line", "mirror_area");
 
     /** 장비 상태 원천을 숫자 타일로 그릴 때의 칸 = 받은 행 수(spec/content/README.md §4.13, S10). */
     static final String ROW_COUNT = "row_count";
@@ -99,8 +121,9 @@ public final class ContentPack {
     public ObjectNode toJson(int schemaVersion) {
         ObjectNode out = Content.newObject();
         out.put("$comment", "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. "
-                + "원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V20)를 통과한 원천을 "
-                + "그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19). "
+                + "원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 "
+                + "그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), "
+                + "scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). "
                 + "장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. "
                 + "pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.");
         out.put("schema_version", schemaVersion);
@@ -108,6 +131,8 @@ public final class ContentPack {
         out.set("constants", constantsMap().deepCopy());
         // H16 server가 묶음의 최상위 entities를 개체 사전으로 읽는다(README §7). 상수 파일의 entities 그대로, 종류 순.
         out.set("entities", entitiesMap().deepCopy());
+        // S11 위험 점수 모델(README §4.23): server(H17)가 viz.score.model을 풀어 항목마다 라벨·점수 규칙을 넣는다. 모델 이름 순.
+        out.set("scores", sortedMember("scores").deepCopy());
         out.set("widgets", asObject(widgets).deepCopy());
         out.set("boards", asObject(boards).deepCopy());
         return out;
@@ -141,12 +166,17 @@ public final class ContentPack {
 
     /** 생성물의 {@code entities} 칸: 개체 종류 → 정의(종류 순, README §4.19). 상수 파일이나 사전이 없으면 빈 객체. */
     private ObjectNode entitiesMap() {
+        return sortedMember("entities");
+    }
+
+    /** 상수 파일의 객체 칸 하나를 키 순으로. 상수 파일이나 그 칸이 없으면 빈 객체. */
+    private ObjectNode sortedMember(String name) {
         ObjectNode out = Content.newObject();
         if (constants == null) {
             return out;
         }
         Map<String, JsonNode> sorted = new TreeMap<>();
-        constants.path("entities").properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        constants.path(name).properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
         sorted.forEach(out::set);
         return out;
     }
@@ -224,6 +254,19 @@ public final class ContentPack {
 
     /** 배치의 자리 하나. {@code allowed}는 장비 상태 원천이면 null(조건을 받지 않는다, README §4.2). */
     record Placement(String where, JsonNode item, Allowed allowed) {
+    }
+
+    /**
+     * 위젯 안 질의 하나(README §4.21): 원천({@value #MAIN}) 또는 보조 질의.
+     *
+     * @param kind    {@code stats}·{@code search}·{@code device_status}
+     * @param allowed 그 질의 범위에서 쓸 수 있는 필드(보조 질의는 자기 {@code scope}, 없으면 위젯 {@code scope})
+     * @param columns 결과 칸
+     */
+    record Query(String id, JsonNode node, String kind, Allowed allowed, List<String> columns) {
+        boolean timeSeries() {
+            return "stats".equals(kind) && "time_series".equals(node.path("aggregation").path("kind").asText());
+        }
     }
 
     /** 개체 종류 하나(README §4.19). {@code page}가 없으면 빈 문자열. {@code where}는 오류 문구용 자리. */
@@ -411,6 +454,9 @@ public final class ContentPack {
             List<String> drawn = drawnColumns(viz, source, kind, columns, where + " / viz");
             checkViz(viz, source, kind, drawn, where + " / viz");
             checkRefLines(viz, columns, where + " / viz");
+            // S11(README §4.21~§4.28): 보조 질의와 화면 계산 칸. 원천 결과 칸은 위에서 본 그대로다.
+            Map<String, Query> queries = queries(widget, source, kind, allowed, columns, where);
+            checkComputed(widget, viz, queries, where);
             checkGroup(widget, where);
             JsonNode drill = widget.get("drilldown");
             if (drill != null && !drill.isNull()) {
@@ -626,13 +672,16 @@ public final class ContentPack {
          * 칸으로 조건을 만들어 엔진이 거절한다.
          */
         Allowed allowedFor(JsonNode widget, String where) {
-            JsonNode source = widget.path("source");
-            String from = source.path("from").asText(IrSources.RECORDS);
+            return allowedFor(widget.path("source"), widget.get("scope"), where);
+        }
+
+        /** 질의 하나({@code source} 또는 보조 질의)의 범위. {@code scope}는 그 질의의 것(보조 질의에 없으면 위젯 것). */
+        Allowed allowedFor(JsonNode query, JsonNode scope, String where) {
+            String from = query.path("from").asText(IrSources.RECORDS);
             if (IrSources.RECORDS.equals(from)) {
-                return allowedFields(widget.get("scope"), where);
+                return allowedFields(scope, where);
             }
             IrSources.Source s = sources.require(from, where + " / source / from");
-            JsonNode scope = widget.get("scope");
             for (String key : List.of("category", "module")) {
                 if (scope != null && !Content.textOrEmpty(scope, key).isEmpty()) {
                     throw new IllegalStateException(where + " / scope: 원천 '" + from + "'에는 " + key
@@ -1277,6 +1326,571 @@ public final class ContentPack {
             return null;
         }
 
+        // ------------------------------------------------------------------ S11 화면 계산 (V21~V28)
+
+        /**
+         * V21 보조 질의(README §4.21): 원천 + {@code inputs}를 이름 → 질의로 모으고, 질의마다 V2~V4·V6·V10을 그 질의의 범위로 본다.
+         * {@code then}·{@code time.anchor}·{@code bind}가 가리키는 질의·칸·필드가 있고, 의존에 순환이 없고 깊이가 2 이하다 —
+         * 화면은 기대는 질의를 먼저 보내므로 순환이면 보낼 수 없고, 깊으면 카드 하나가 줄줄이 기다린다.
+         */
+        Map<String, Query> queries(JsonNode widget, JsonNode source, String kind, Allowed allowed, List<String> columns,
+                                   String where) {
+            Map<String, Query> out = new LinkedHashMap<>();
+            out.put(MAIN, new Query(MAIN, source, kind, allowed, columns));
+            int i = 0;
+            for (JsonNode in : source.path("inputs")) {
+                String iWhere = where + " / source / inputs[" + i++ + "]";
+                if (!"stats".equals(kind)) {
+                    throw new IllegalStateException(iWhere + ": 보조 질의는 stats 원천에만 둔다(V21)");
+                }
+                String id = Content.requireText(in, "id", iWhere);
+                if (MAIN.equals(id)) {
+                    throw new IllegalStateException(iWhere + ": 보조 질의 ID로 '" + MAIN + "'를 쓸 수 없다 — 원천 자신의 이름이다(V21)");
+                }
+                String qKind = Content.requireText(in, "kind", iWhere);
+                // 보조 질의의 scope가 없으면 위젯 scope — server 펼치기와 같은 규칙(README §4.21).
+                Allowed a = allowedFor(in, scopeOf(widget, in), iWhere);
+                List<String> cols = switch (qKind) {
+                    case "stats" -> statsColumns(in, iWhere, a);
+                    case "search" -> searchColumns(in, iWhere, a);
+                    default -> throw new IllegalStateException(iWhere + ": 모르는 보조 질의 종류 '" + qKind + "'(V21)");
+                };
+                if (out.put(id, new Query(id, in, qKind, a, cols)) != null) {
+                    throw new IllegalStateException(iWhere + ": 보조 질의 ID '" + id + "'가 두 번 나온다(V21)");
+                }
+            }
+            Map<String, List<String>> deps = new LinkedHashMap<>();
+            for (Query q : out.values()) {
+                String qWhere = where + (MAIN.equals(q.id()) ? " / source" : " / source / inputs." + q.id());
+                List<String> on = new ArrayList<>();
+                int ti = 0;
+                for (JsonNode th : q.node().path("then")) {
+                    String tWhere = qWhere + " / then[" + ti++ + "]";
+                    Query from = query(out, Content.requireText(th, "input", tWhere), tWhere + " / input");
+                    String col = Content.requireText(th, "column", tWhere);
+                    if (!from.columns().contains(col)) {
+                        throw new IllegalStateException(tWhere + " / column: '" + col + "'이 질의 '" + from.id()
+                                + "'의 결과 칸이 아니다. 있는 칸: " + from.columns() + "(V21)");
+                    }
+                    String f = Content.requireText(th, "field", tWhere);
+                    List<String> types = field(f, tWhere + " / field", q.allowed());
+                    String type = Content.requireText(th, "type", tWhere);
+                    if (!compatible(type, types)) {
+                        throw new IllegalStateException(tWhere + " / type: '" + f + "'(타입 " + types + ")에 " + type
+                                + " 값을 넣을 수 없다(V21)");
+                    }
+                    on.add(from.id());
+                }
+                JsonNode anchor = q.node().path("time").get("anchor");
+                if (anchor != null && !anchor.isNull()) {
+                    String aWhere = qWhere + " / time / anchor";
+                    Query row = query(out, Content.requireText(anchor, "input", aWhere), aWhere + " / input");
+                    if (!"search".equals(row.kind())) {
+                        throw new IllegalStateException(aWhere + ": 기준 행 질의 '" + row.id()
+                                + "'는 검색 원천이어야 한다 — 첫 행의 시각을 읽는다(V21)");
+                    }
+                    for (String path : List.of("start", "end", "open_when/column")) {
+                        JsonNode c = anchor.at("/" + path);
+                        if (c.isTextual()) {
+                            column(c.asText(), row.columns(), aWhere + " / " + path);
+                        }
+                    }
+                    on.add(row.id());
+                }
+                int bi = 0;
+                for (JsonNode b : q.node().path("bind")) {
+                    String bWhere = qWhere + " / bind[" + bi++ + "]";
+                    field(Content.requireText(b, "field", bWhere), bWhere + " / field", q.allowed());
+                }
+                deps.put(q.id(), on);
+            }
+            for (String id : out.keySet()) {
+                int depth = depth(id, deps, new LinkedHashSet<>(), where);
+                if (depth > MAX_QUERY_DEPTH) {
+                    throw new IllegalStateException(where + " / source: 질의 '" + id + "'의 의존 깊이 " + depth + " — "
+                            + MAX_QUERY_DEPTH + "까지(V21)");
+                }
+            }
+            return out;
+        }
+
+        /** 질의의 범위: 보조 질의는 자기 {@code scope}, 없으면(그리고 원천은 늘) 위젯 {@code scope}. */
+        static JsonNode scopeOf(JsonNode widget, JsonNode query) {
+            return query != widget.path("source") && query.has("scope") ? query.get("scope") : widget.get("scope");
+        }
+
+        /** 이름으로 질의 하나. 없으면 V21 오류. */
+        static Query query(Map<String, Query> queries, String id, String where) {
+            Query q = queries.get(id);
+            if (q == null) {
+                throw new IllegalStateException(where + ": 없는 질의 '" + id + "'. 있는 질의: " + queries.keySet() + "(V21)");
+            }
+            return q;
+        }
+
+        /** 칸의 {@code input}(없으면 원천) 질의. */
+        static Query inputOf(JsonNode node, Map<String, Query> queries, String where) {
+            return query(queries, node.path("input").asText(MAIN), where + " / input");
+        }
+
+        /** 질의 의존 깊이(기대는 것이 없으면 0). 순환이면 V21 오류. */
+        static int depth(String id, Map<String, List<String>> deps, Set<String> path, String where) {
+            if (!path.add(id)) {
+                throw new IllegalStateException(where + " / source: 질의 의존이 순환한다 " + path + " → " + id + "(V21)");
+            }
+            int d = 0;
+            for (String dep : deps.getOrDefault(id, List.of())) {
+                d = Math.max(d, depth(dep, deps, path, where) + 1);
+            }
+            path.remove(id);
+            return d;
+        }
+
+        /** S11 화면 계산 칸(V22~V28). 원천 결과 칸·보조 질의는 {@link #queries}가 이미 봤다. */
+        void checkComputed(JsonNode widget, JsonNode viz, Map<String, Query> queries, String where) {
+            String vWhere = where + " / viz";
+            Query main = queries.get(MAIN);
+            checkBaseline(viz, main, vWhere);
+            checkScore(viz, queries, vWhere);
+            checkChain(viz, queries, vWhere);
+            checkPhaseCompare(viz, main, vWhere);
+            checkLayers(viz, queries, vWhere);
+            checkHeatmapAndTrend(viz, queries, vWhere);
+            checkDeviceTypes(widget, where);
+            checkBudget(widget, viz, where);
+        }
+
+        /**
+         * V22 기준선(README §4.22): {@code stat}·{@code line}·{@code mirror_area}에만, 원천은 레코드 집계(공격 행에는 시계열이 없다).
+         * 띠를 그릴 값과 행 조건 칸이 결과에 있다. 시계열 원천의 타일은 {@code reduce}로 값을 만들고, 고유 수 타일은 버킷 합이
+         * 기간 값이 아니므로 {@code reduce: sum}·기준선을 쓰지 않는다 — 띠가 다른 값을 그린다.
+         */
+        void checkBaseline(JsonNode viz, Query main, String where) {
+            String kind = viz.path("kind").asText();
+            boolean stat = "stat".equals(kind);
+            if (stat && "stats".equals(main.kind())) {
+                boolean hasReduce = viz.has("reduce") && !viz.get("reduce").isNull();
+                if (main.timeSeries() != hasReduce) {
+                    throw new IllegalStateException(where + ": " + (main.timeSeries()
+                            ? "시계열 원천의 stat은 reduce로 버킷을 모은다" : "reduce는 시계열 원천의 stat에만 쓴다") + "(V22)");
+                }
+                if ("sum".equals(viz.path("reduce").asText()) && "distinct_count".equals(metricOp(main.node(),
+                        viz.path("value").path("column").asText()))) {
+                    throw new IllegalStateException(where + " / reduce: 고유 수(distinct_count)의 버킷 합은 기간 고유 수가 아니다(V22)");
+                }
+            }
+            JsonNode baseline = viz.get("baseline");
+            if (baseline == null || baseline.isNull()) {
+                return;
+            }
+            String bWhere = where + " / baseline";
+            if (!BASELINE_VIZ.contains(kind)) {
+                throw new IllegalStateException(bWhere + ": 기준선은 stat·line·mirror_area에만(V22)");
+            }
+            if (!"stats".equals(main.kind()) || !main.allowed().records()) {
+                throw new IllegalStateException(bWhere + ": 기준선은 레코드 stats 원천에만 — 1시간 시계열로 바꿔 읽는다(V22)");
+            }
+            List<String> values = new ArrayList<>();
+            if (stat) {
+                values.add(viz.path("value").path("column").asText());
+            } else {
+                viz.path("measures").forEach(m -> values.add(m.path("column").asText()));
+            }
+            String measure = Content.textOrEmpty(baseline, "measure");
+            if (!measure.isEmpty() && !values.contains(measure)) {
+                throw new IllegalStateException(bWhere + " / measure: '" + measure + "'은 그리는 값이 아니다. 있는 값: "
+                        + values + "(V22)");
+            }
+            String value = measure.isEmpty() ? values.get(0) : measure;
+            if ("distinct_count".equals(metricOp(main.node(), value))) {
+                throw new IllegalStateException(bWhere + ": 고유 수(distinct_count)는 시 칸을 더할 수 없어 기준선을 그릴 수 없다(V22)");
+            }
+            rowConditions(baseline.get("where"), main.columns(), bWhere + " / where", "V22");
+        }
+
+        /** 결과 칸 {@code column}을 만든 지표의 {@code op}. 차원·모르는 칸이면 빈 문자열. */
+        static String metricOp(JsonNode query, String column) {
+            JsonNode agg = query.path("aggregation");
+            String aggKind = agg.path("kind").asText();
+            if ("distinct_count".equals(aggKind)) {
+                return ("distinct_" + agg.path("field").asText()).equals(column) ? "distinct_count" : "";
+            }
+            if ("count".equals(aggKind)) {
+                return "count".equals(column) ? "count" : "";
+            }
+            List<JsonNode> metrics = new ArrayList<>();
+            agg.path("metrics").forEach(metrics::add);
+            if (agg.has("metric")) {
+                metrics.add(agg.get("metric"));
+            }
+            for (JsonNode m : metrics) {
+                String op = m.path("op").asText();
+                String alias = Content.textOrEmpty(m, "alias");
+                String name = !alias.isEmpty() ? alias : switch (op) {
+                    case "count" -> "count";
+                    case "sum" -> "sum_" + m.path("field").asText();
+                    case "distinct_count" -> "distinct_" + m.path("field").asText();
+                    default -> "";
+                };
+                if (name.equals(column)) {
+                    return op;
+                }
+            }
+            return "";
+        }
+
+        /** 받은 행 조건(README §4.9, S11 수 비교)의 칸이 결과에 있다. */
+        static void rowConditions(JsonNode conditions, List<String> columns, String where, String rule) {
+            if (conditions == null || conditions.isNull()) {
+                return;
+            }
+            int i = 0;
+            for (JsonNode c : conditions) {
+                String cWhere = where + "[" + i++ + "]";
+                String name = Content.requireText(c, "column", cWhere);
+                if (!columns.contains(name)) {
+                    throw new IllegalStateException(cWhere + " / column: '" + name + "'이 결과 칸이 아니다. 있는 칸: " + columns
+                            + "(" + rule + ")");
+                }
+            }
+        }
+
+        /**
+         * V23 위험 점수(README §4.23): 모델·항목이 상수에 있고, 키와 이은 칸이 각 질의의 결과 칸이며, 이은 칸·점수·이유 칸 이름이
+         * 원천 칸과 겹치지 않고, 항목이 이은 칸만 읽는다. 모델에 없는 항목은 server가 풀 수 없고, 겹치는 이름은 표가 어느 값을
+         * 그릴지 모른다.
+         */
+        void checkScore(JsonNode viz, Map<String, Query> queries, String where) {
+            JsonNode score = viz.get("score");
+            if (score == null || score.isNull()) {
+                return;
+            }
+            String sWhere = where + " / score";
+            if (!"top_table".equals(viz.path("kind").asText())) {
+                throw new IllegalStateException(sWhere + ": 점수는 top_table에만(V23)");
+            }
+            String model = Content.requireText(score, "model", sWhere);
+            JsonNode rules = constants == null ? null : constants.path("scores").path(model).get("factors");
+            if (rules == null || rules.isNull()) {
+                throw new IllegalStateException(sWhere + " / model: constants.json scores에 없는 모델 '" + model + "'(V23)");
+            }
+            Query main = queries.get(MAIN);
+            String key = Content.requireText(score, "key", sWhere);
+            column(key, main.columns(), sWhere + " / key");
+            Set<String> names = new LinkedHashSet<>();
+            int i = 0;
+            for (JsonNode c : score.path("columns")) {
+                String cWhere = sWhere + " / columns[" + i++ + "]";
+                Query q = inputOf(c, queries, cWhere);
+                if (!q.columns().contains(key)) {
+                    throw new IllegalStateException(cWhere + ": 키 '" + key + "'이 질의 '" + q.id()
+                            + "'의 결과 칸이 아니다 — 행을 이을 수 없다(V23)");
+                }
+                column(Content.requireText(c, "column", cWhere), q.columns(), cWhere + " / column");
+                rowConditions(c.get("where"), q.columns(), cWhere + " / where", "V23");
+                String name = Content.requireText(c, "name", cWhere);
+                if (main.columns().contains(name) || !names.add(name)) {
+                    throw new IllegalStateException(cWhere + " / name: 이은 칸 '" + name + "'이 원천 칸·다른 이은 칸과 겹친다(V23)");
+                }
+            }
+            Set<String> joined = new LinkedHashSet<>(names);
+            for (String out : List.of("name", "reasons")) {
+                String n = Content.requireText(score, out, sWhere);
+                if (main.columns().contains(n) || !names.add(n)) {
+                    throw new IllegalStateException(sWhere + " / " + out + ": '" + n + "'이 원천 칸·이은 칸·점수·이유 칸과 겹친다(V23)");
+                }
+            }
+            i = 0;
+            for (JsonNode f : score.path("factors")) {
+                String fWhere = sWhere + " / factors[" + i++ + "]";
+                String factor = Content.requireText(f, "factor", fWhere);
+                if (!rules.has(factor)) {
+                    List<String> known = new ArrayList<>();
+                    rules.fieldNames().forEachRemaining(known::add);
+                    throw new IllegalStateException(fWhere + ": 항목 '" + factor + "'이 모델 '" + model + "'에 없다. 있는 항목: "
+                            + known + "(V23)");
+                }
+                List<String> cols = new ArrayList<>();
+                if (f.has("column")) {
+                    cols.add(f.get("column").asText());
+                }
+                f.path("max").forEach(c -> cols.add(c.asText()));
+                f.path("ratio").forEach(c -> cols.add(c.asText()));
+                for (String c : cols) {
+                    if (!joined.contains(c)) {
+                        throw new IllegalStateException(fWhere + ": 항목 값의 칸 '" + c + "'이 이은 칸(score.columns[].name)이 아니다. "
+                                + "이은 칸: " + joined + "(V23)");
+                    }
+                }
+                deviceTypeNames(f.get("device_types"), fWhere + " / device_types", "V23");
+            }
+        }
+
+        /** 장비 유형 이름 목록이 사전에 있다. */
+        List<String> deviceTypeNames(JsonNode list, String where, String rule) {
+            List<String> out = new ArrayList<>();
+            if (list == null || list.isNull()) {
+                return out;
+            }
+            for (JsonNode d : list) {
+                if (registry.deviceTypes().byName(d.asText()).isEmpty()) {
+                    throw new IllegalStateException(where + ": dictionaries/device-type.json에 없는 장비 유형 '" + d.asText()
+                            + "'(" + rule + ")");
+                }
+                out.add(d.asText());
+            }
+            return out;
+        }
+
+        /**
+         * V24 단계 잇기(README §4.24): 단계 ID 유일, 단계 칸이 그 질의 결과 칸, 키로 나누는 단계의 질의에 키 칸이 있다,
+         * {@code window} ≤ 7일. 키 칸이 없는 질의를 키로 나누면 모든 단계가 "없음"이 된다.
+         */
+        void checkChain(JsonNode viz, Map<String, Query> queries, String where) {
+            if (!"chain".equals(viz.path("kind").asText())) {
+                return;
+            }
+            String key = Content.textOrEmpty(viz, "key");
+            Set<String> ids = new HashSet<>();
+            int i = 0;
+            for (JsonNode st : viz.path("stages")) {
+                String sWhere = where + " / stages[" + i++ + "]";
+                String id = Content.requireText(st, "id", sWhere);
+                if (!ids.add(id)) {
+                    throw new IllegalStateException(sWhere + ": 단계 ID '" + id + "'가 두 번 나온다(V24)");
+                }
+                Query q = inputOf(st, queries, sWhere);
+                for (String c : List.of("first", "last", "count")) {
+                    column(Content.requireText(st, c, sWhere), q.columns(), sWhere + " / " + c);
+                }
+                rowConditions(st.get("where"), q.columns(), sWhere + " / where", "V24");
+                if (!key.isEmpty() && st.path("per_key").asBoolean(true) && !q.columns().contains(key)) {
+                    throw new IllegalStateException(sWhere + ": 키 '" + key + "'이 질의 '" + q.id() + "'의 결과 칸이 아니다 — "
+                            + "키와 무관한 공통 단계면 per_key: false(V24)");
+                }
+            }
+            if (viz.has("window") && rangeSeconds(viz.get("window").asText()) > CHAIN_WINDOW_MAX_S) {
+                throw new IllegalStateException(where + " / window: 7일까지(V24)");
+            }
+        }
+
+        /** V25 전중후(README §4.25): 시계열 원천 + 기준 행 {@code time.anchor}(구간 span), 줄·비율 칸이 원천 결과 칸. */
+        void checkPhaseCompare(JsonNode viz, Query main, String where) {
+            if (!"phase_compare".equals(viz.path("kind").asText())) {
+                return;
+            }
+            JsonNode anchor = main.node().path("time").get("anchor");
+            if (!main.timeSeries() || anchor == null || !"span".equals(anchor.path("part").asText("span"))) {
+                throw new IllegalStateException(where + ": phase_compare는 time_series 원천 + time.anchor(part span)다 — "
+                        + "전·중·후 세 구간을 한 결과에서 나눈다(V25)");
+            }
+            int i = 0;
+            for (JsonNode r : viz.path("rows")) {
+                String rWhere = where + " / rows[" + i++ + "]";
+                column(Content.requireText(r, "column", rWhere), main.columns(), rWhere + " / column");
+                rowConditions(r.get("where"), main.columns(), rWhere + " / where", "V25");
+            }
+            i = 0;
+            for (JsonNode r : viz.path("ratios")) {
+                String rWhere = where + " / ratios[" + i++ + "]";
+                for (String term : List.of("numerator", "denominator")) {
+                    JsonNode t = r.path(term);
+                    String tWhere = rWhere + " / " + term;
+                    column(Content.requireText(t, "column", tWhere), main.columns(), tWhere + " / column");
+                    JsonNode w = t.get("where");
+                    if (w != null && !w.isNull() && !w.has("const_ref")) {
+                        column(Content.requireText(w, "column", tWhere + " / where"), main.columns(), tWhere + " / where");
+                    }
+                }
+            }
+        }
+
+        /**
+         * V25 겹치기(README §4.25): 층마다 시계열 질의, 층 그림은 그 질의로 V5·V10·V14, 층에 기준선·계산한 칸 없음(질의 예산·
+         * 섞인 칸), 음영은 검색 질의이고 시각·라벨 칸이 그 결과에 있다.
+         */
+        void checkLayers(JsonNode viz, Map<String, Query> queries, String where) {
+            JsonNode shade = viz.get("shade");
+            if (shade != null && !shade.isNull()) {
+                String sWhere = where + " / shade";
+                Query q = query(queries, Content.requireText(shade, "input", sWhere), sWhere + " / input");
+                if (!"search".equals(q.kind())) {
+                    throw new IllegalStateException(sWhere + ": 음영 질의 '" + q.id() + "'는 검색 원천이어야 한다 — 행마다 구간 하나(V25)");
+                }
+                for (String path : List.of("start", "end", "label", "open_when/column")) {
+                    JsonNode c = shade.at("/" + path);
+                    if (c.isTextual()) {
+                        column(c.asText(), q.columns(), sWhere + " / " + path);
+                    }
+                }
+            }
+            if (!"layers".equals(viz.path("kind").asText())) {
+                return;
+            }
+            int i = 0;
+            for (JsonNode layer : viz.path("layers")) {
+                String lWhere = where + " / layers[" + i++ + "]";
+                Query q = inputOf(layer, queries, lWhere);
+                if (!q.timeSeries()) {
+                    throw new IllegalStateException(lWhere + ": 층의 질의 '" + q.id()
+                            + "'가 time_series가 아니다 — 층은 x축을 나눠 쓴다(V25)");
+                }
+                JsonNode chart = Content.requireNode(layer, "chart", lWhere);
+                for (String banned : List.of("baseline", "derive")) {
+                    if (chart.has(banned)) {
+                        throw new IllegalStateException(lWhere + " / chart / " + banned + ": 층에는 " + banned + "를 두지 않는다(V25)");
+                    }
+                }
+                checkViz(chart, q.node(), q.kind(), q.columns(), lWhere + " / chart");
+                checkRefLines(chart, q.columns(), lWhere + " / chart");
+            }
+        }
+
+        /**
+         * V26(README §4.26): 히트맵은 1시간 고정 시계열(요일·시 칸으로 접는다 — 간격이 바뀌면 칸이 틀린다), 행 추이는 키로 묶은
+         * 시계열 + {@code then key ← main}(표의 행만 읽는다), 순위 변화는 비교 질의가 있어야 한다.
+         */
+        void checkHeatmapAndTrend(JsonNode viz, Map<String, Query> queries, String where) {
+            Query main = queries.get(MAIN);
+            if ("heatmap_week".equals(viz.path("kind").asText())) {
+                if (!main.timeSeries() || !"1h".equals(main.node().path("aggregation").path("interval").asText())
+                        || main.node().path("auto_interval").asBoolean(false)) {
+                    throw new IllegalStateException(where + ": heatmap_week 원천은 time_series interval 1h, auto_interval 거짓(V26)");
+                }
+                rowConditions(viz.get("where"), main.columns(), where + " / where", "V26");
+            }
+            JsonNode trend = viz.get("row_trend");
+            if (trend != null && !trend.isNull()) {
+                String tWhere = where + " / row_trend";
+                Query q = query(queries, Content.requireText(trend, "input", tWhere), tWhere + " / input");
+                String key = Content.requireText(trend, "key", tWhere);
+                column(key, main.columns(), tWhere + " / key");
+                List<String> groupBy = new ArrayList<>();
+                q.node().path("aggregation").path("group_by").forEach(g -> groupBy.add(g.asText()));
+                if (!q.timeSeries() || !groupBy.contains(key)) {
+                    throw new IllegalStateException(tWhere + ": 행 추이 질의 '" + q.id() + "'는 group_by에 '" + key
+                            + "'가 있는 time_series다(V26)");
+                }
+                column(Content.requireText(trend, "column", tWhere), q.columns(), tWhere + " / column");
+                boolean keyed = false;
+                for (JsonNode th : q.node().path("then")) {
+                    keyed |= MAIN.equals(th.path("input").asText()) && key.equals(th.path("column").asText());
+                }
+                if (!keyed) {
+                    throw new IllegalStateException(tWhere + ": 행 추이 질의 '" + q.id() + "'에 then " + key + " ← main이 없다 — "
+                            + "표에 없는 행까지 읽는다(V26)");
+                }
+            }
+            if (viz.path("rank_change").asBoolean(false)
+                    && !"previous_period".equals(main.node().path("compare").asText())) {
+                throw new IllegalStateException(where + " / rank_change: 원천에 compare: previous_period가 있어야 한다(V26)");
+            }
+        }
+
+        /**
+         * V27 카드 장비 유형 칩(README §4.27): 이름이 사전에 있고, 한 유형으로 좁힌 위젯이면 그 하나다 — 칩이 질의와 다른 유형을
+         * 보이면 보는 사람이 다른 장비의 값으로 읽는다.
+         */
+        void checkDeviceTypes(JsonNode widget, String where) {
+            List<String> types = deviceTypeNames(widget.get("device_types"), where + " / device_types", "V27");
+            String scoped = widget.path("scope").path("device_type").asText("");
+            if (!types.isEmpty() && !scoped.isEmpty() && !(types.size() == 1 && types.get(0).equals(scoped))) {
+                throw new IllegalStateException(where + " / device_types: scope.device_type '" + scoped + "'이 있으면 그 하나다(V27)");
+            }
+        }
+
+        /**
+         * V28 질의 예산(SC2-N2, README §4.28): 원천 + 보조 질의 + 비교 + 기준선(+ 지난주) ≤ 3. 기준선 타일의 변화 배지는
+         * 지난주 대비라 이전 기간 비교와 함께 쓰지 않고, 기준선 위젯에는 보조 질의를 두지 않는다.
+         */
+        void checkBudget(JsonNode widget, JsonNode viz, String where) {
+            JsonNode source = widget.path("source");
+            int inputs = source.path("inputs").size();
+            boolean compare = "previous_period".equals(source.path("compare").asText());
+            JsonNode baseline = viz.get("baseline");
+            boolean hasBaseline = baseline != null && !baseline.isNull();
+            boolean lastWeek = hasBaseline && baseline.path("last_week").asBoolean(true);
+            if (lastWeek && compare) {
+                throw new IllegalStateException(where + ": baseline.last_week와 compare: previous_period를 함께 쓰지 않는다 — "
+                        + "변화 배지는 지난주 같은 시각 대비다(V28)");
+            }
+            if (hasBaseline && inputs > 0) {
+                throw new IllegalStateException(where + ": 기준선 위젯에는 보조 질의를 두지 않는다 — 작은 추이는 reduce로 원천을 쓴다(V28)");
+            }
+            int n = 1 + inputs + (compare ? 1 : 0) + (hasBaseline ? 1 : 0) + (lastWeek ? 1 : 0);
+            if (n > QUERY_BUDGET) {
+                throw new IllegalStateException(where + ": 질의 " + n + "개 — 위젯 하나는 " + QUERY_BUDGET + "개까지(SC2-N2, V28)");
+            }
+        }
+
+        /** 상대 기간({@code <양수><m|h|d>}, common.schema.json RelativeRange)의 초. */
+        static long rangeSeconds(String range) {
+            if (range.length() < 2) {
+                throw new IllegalStateException("상대 기간이 아니다: '" + range + "'");
+            }
+            long n = Long.parseLong(range.substring(0, range.length() - 1));
+            return switch (range.charAt(range.length() - 1)) {
+                case 'm' -> n * 60;
+                case 'h' -> n * 3600;
+                case 'd' -> n * 86_400;
+                default -> throw new IllegalStateException("상대 기간이 아니다: '" + range + "'");
+            };
+        }
+
+        /**
+         * V21 자리 쪽·V22 점 상한(README §4.21·§4.28): 놓인 위젯의 {@code bind}가 이 화면 인자를 가리키고 필드 타입이 인자와 맞으며,
+         * 자리가 그 인자를 {@code ignore_params}에 적었다(같은 인자가 §4.10 {@code or}로도 붙으면 방향이 사라진다).
+         * 기준선 계열 × 점이 상한 안이다 — 점 = (주 − 1) × 168 + 이 화면 최대 기간(시).
+         */
+        void checkPlacedComputed(JsonNode board, Placement pl, JsonNode widget, Map<String, JsonNode> params,
+                                 Set<String> ignored) {
+            String where = pl.where();
+            String widgetId = widget.path("id").asText();
+            List<JsonNode> nodes = new ArrayList<>();
+            nodes.add(widget.path("source"));
+            widget.path("source").path("inputs").forEach(nodes::add);
+            for (JsonNode q : nodes) {
+                if (!q.has("bind")) {
+                    continue;
+                }
+                Allowed a = allowedFor(q, scopeOf(widget, q), where);
+                for (JsonNode b : q.path("bind")) {
+                    String name = b.path("param").asText();
+                    JsonNode param = params.get(name);
+                    if (param == null) {
+                        throw new IllegalStateException(where + ": 위젯 '" + widgetId + "'의 bind 인자 '" + name
+                                + "'이 이 화면에 없다. 있는 인자: " + params.keySet() + "(V21)");
+                    }
+                    String f = b.path("field").asText();
+                    if (!compatible(param.path("type").asText(), a.fields().getOrDefault(f, List.of("?")))) {
+                        throw new IllegalStateException(where + ": 위젯 '" + widgetId + "'의 bind '" + name + "' → '" + f
+                                + "'의 타입이 인자 타입 " + param.path("type").asText() + "과 맞지 않다(V21)");
+                    }
+                    if (!ignored.contains(name)) {
+                        throw new IllegalStateException(where + ": 위젯 '" + widgetId + "'은 인자 '" + name
+                                + "'을 bind로 묶는다 — 자리의 ignore_params에 '" + name + "'을 적는다(README §4.21, V21)");
+                    }
+                }
+            }
+            JsonNode baseline = widget.path("viz").get("baseline");
+            if (baseline == null || baseline.isNull()) {
+                return;
+            }
+            JsonNode agg = widget.path("source").path("aggregation");
+            long series = 1;
+            if ("time_series".equals(agg.path("kind").asText()) && !agg.path("group_by").isEmpty()) {
+                // 계열 상한이 없으면 IR 상한(1,000)까지 올 수 있다.
+                series = agg.path("limit").asLong(1000);
+            }
+            long hours = (rangeSeconds(board.path("time").path("max_range").asText(DEFAULT_MAX_RANGE)) + 3599) / 3600;
+            long points = (baseline.path("weeks").asLong(4) - 1) * 168 + hours;
+            if (series * points > BASELINE_POINT_LIMIT) {
+                throw new IllegalStateException(where + ": 위젯 '" + widgetId + "'의 기준선 계열 " + series + " × 점 " + points
+                        + " = " + series * points + " — " + BASELINE_POINT_LIMIT + "까지(SC2-N1, V22). 계열 limit·weeks를 줄이거나 "
+                        + "최대 기간이 짧은 화면에 둔다");
+            }
+        }
+
         // ------------------------------------------------------------------ 화면
 
         void checkBoard(String id, JsonNode board, Map<String, JsonNode> widgets, Map<String, String> menuSlots) {
@@ -1350,6 +1964,7 @@ public final class ContentPack {
                     }
                     ignored.add(n.asText());
                 }
+                checkPlacedComputed(board, pl, widgets.get(item.path("widget").asText()), params, ignored);
                 Allowed allowed = pl.allowed();
                 if (allowed == null) {
                     continue;
@@ -1445,6 +2060,12 @@ public final class ContentPack {
                     }
                     if (!"stat".equals(w.path("viz").path("kind").asText())) {
                         throw new IllegalStateException(vWhere + " / badge: 위젯 '" + badgeWidget + "'이 stat이 아니다 — 머리 숫자는 값 하나다(V16)");
+                    }
+                    JsonNode badgeBaseline = w.path("viz").get("baseline");
+                    if ("outside_baseline".equals(badge.path("when").asText())
+                            && (badgeBaseline == null || badgeBaseline.isNull())) {
+                        throw new IllegalStateException(vWhere + " / badge: when outside_baseline의 위젯 '" + badgeWidget
+                                + "'에 viz.baseline이 없다 — 벗어남을 판정할 띠가 없다(V22)");
                     }
                     String badgeScope = w.path("scope").path("device_type").asText("");
                     List<String> badgeTypes = viewTypes.isEmpty() ? boardTypes : viewTypes;
