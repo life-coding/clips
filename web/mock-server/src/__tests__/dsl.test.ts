@@ -128,8 +128,8 @@ describe('콘솔 irToDsl 출력(J28 poc-console j28.test.tsx와 같은 글)을 �
   it.each([
     ['url contains "a* OR b"', { op: 'contains', field: 'url', value: 'a* OR b', ...CI }],
     ['file_name ends_with ".exe"', { op: 'ends_with', field: 'file_name', value: '.exe', ...CI }],
-    ['file_name wildcard "a\\*b\\""', { op: 'wildcard', field: 'file_name', pattern: 'a\*b"', ...CI }],
-    ['host regex "web[0-9]+\\.lab"', { op: 'regex', field: 'host', pattern: 'web[0-9]+\.lab', ...CI }],
+    ['file_name wildcard "a\\\\*b\\""', { op: 'wildcard', field: 'file_name', pattern: 'a\\*b"', ...CI }],
+    ['host regex "web[0-9]+\\\\.lab"', { op: 'regex', field: 'host', pattern: 'web[0-9]+\\.lab', ...CI }],
     ['NOT (host wildcard "web-??")', { op: 'not', node: { op: 'wildcard', field: 'host', pattern: 'web-??', ...CI } }],
   ])('%s', (dsl, expected) => {
     expect(parseMockDsl(dsl)).toEqual(expected);
