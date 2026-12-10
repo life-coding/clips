@@ -284,7 +284,7 @@ class IrReaderRejectionTest {
                 {
                   "version": "v0",
                   "time_range": { "from": "2026-11-30T00:00:00Z", "to": "2026-12-01T00:00:00Z" },
-                  "filter": { "op": "regex", "field": "url", "value": "x" }
+                  "filter": { "op": "fuzzy", "field": "url", "value": "x" }
                 }"""));
         assertEquals("/ir/filter/op", e.errors().get(0).pointer());
     }

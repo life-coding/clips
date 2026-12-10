@@ -112,6 +112,12 @@ public final class IrWriter {
                     out.put("case_sensitive", true);
                 }
             }
+            case FilterNode.Pattern pattern -> {
+                out.put("field", pattern.field()).put("pattern", pattern.pattern());
+                if (pattern.caseSensitive()) {
+                    out.put("case_sensitive", true);
+                }
+            }
             case FilterNode.Exists exists -> out.put("field", exists.field());
         }
         return out.build();

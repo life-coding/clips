@@ -57,13 +57,17 @@ final class FilterTranslator {
             case FilterNode.Range range -> range(range.field(), range.from(), range.includeFrom(), range.to(),
                     range.includeTo());
             case FilterNode.Match match -> match(match);
+            // S15 무늬(wildcard·regex)는 이 엔진이 filterOps에 알리지 않아 위 계층(QueryValidator)이 먼저 거절한다(4.10). G가 구현한다.
+            case FilterNode.Pattern pattern -> throw new IllegalStateException(
+                    "Lucene 엔진은 무늬 일치(" + pattern.op() + ")를 아직 알리지 않는다 — 검증기를 건너뛴 호출");
         };
     }
 
     /** 필터에 {@code contains}가 있는가. 용어 사전 전체를 훑으므로 경고를 남긴다(query-engine.md §5.2). */
     static boolean hasContains(FilterNode node) {
         return switch (node) {
-            case FilterNode.Match match -> match.matchOp() == MatchOp.CONTAINS;
+            case FilterNode.Match match -> match.matchOp() == MatchOp.CONTAINS || match.matchOp() == MatchOp.ENDS_WITH;
+            case FilterNode.Pattern ignored -> true;
             case FilterNode.And and -> and.nodes().stream().anyMatch(FilterTranslator::hasContains);
             case FilterNode.Or or -> or.nodes().stream().anyMatch(FilterTranslator::hasContains);
             case FilterNode.Not not -> hasContains(not.node());
@@ -422,6 +426,8 @@ final class FilterTranslator {
         return switch (op) {
             case STARTS_WITH -> new PrefixQuery(new Term(field, needle));
             case CONTAINS -> new WildcardQuery(new Term(field, "*" + escapeWildcard(needle) + "*"));
+            // S15. 이 엔진은 ends_with를 아직 알리지 않는다(G 후속) — 알리면 이 식이 쓰인다(말 사전 전체를 훑는다, 경고).
+            case ENDS_WITH -> new WildcardQuery(new Term(field, "*" + escapeWildcard(needle)));
         };
     }
 

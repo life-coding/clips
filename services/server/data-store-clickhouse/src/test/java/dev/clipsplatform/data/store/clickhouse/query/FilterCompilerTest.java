@@ -129,6 +129,28 @@ class FilterCompilerTest {
     }
 
     @Test
+    void endsWithUsesTheIndexExpressionOrEndsWith() throws Exception {
+        // S15: 대소문자 무시 + ASCII 바늘은 contains와 같은 색인 식(앞 %만), 그 밖은 endsWith(UTF-8 바이트 끝 = 코드 포인트 끝).
+        Compiled ci = compile("log_threat", "{\"op\":\"ends_with\",\"field\":\"url\",\"value\":\"RCE\"}");
+        assertEquals("(ifNull(isNotNull(`url`) AND lower(assumeNotNull(`url`)) LIKE {p0:String}, 0))", ci.sql());
+        assertEquals(Map.of("p0", "%rce"), ci.params());
+        Compiled cs = compile("log_threat",
+                "{\"op\":\"ends_with\",\"field\":\"url\",\"value\":\"가c\",\"case_sensitive\":true}");
+        assertEquals("(ifNull(isNotNull(`url`) AND endsWith(`url`, {p0:String}), 0))", cs.sql());
+    }
+
+    @Test
+    void patternIsOneRe2MatchAnchoredWithAsciiFolding() throws Exception {
+        // S15: wildcard·regex 모두 RE2 match 하나(LIKE 아님), 앞뒤 고정 + (?s), 대소문자 무시는 [aA] 펼치기(3.47).
+        Compiled w = compile("log_threat", "{\"op\":\"wildcard\",\"field\":\"url\",\"pattern\":\"a?c*\"}");
+        assertEquals("(ifNull(isNotNull(`url`) AND match(`url`, {p0:String}), 0))", w.sql());
+        assertEquals(Map.of("p0", "(?s)^(?:[aA].[cC](?:.)*)$"), w.params());
+        Compiled r = compile("log_threat",
+                "{\"op\":\"regex\",\"field\":\"url\",\"pattern\":\"(x|y)+\",\"case_sensitive\":true}");
+        assertEquals(Map.of("p0", "(?s)^(?:(?:(?:x|y))+)$"), r.params());
+    }
+
+    @Test
     void nonAsciiMatchLowersBothSidesInUtf8() throws Exception {
         Compiled c = compile("log_threat",
                 "{\"op\":\"starts_with\",\"field\":\"url\",\"value\":\"Ü\",\"case_sensitive\":false}");

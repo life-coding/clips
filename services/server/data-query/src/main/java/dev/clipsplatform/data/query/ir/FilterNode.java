@@ -123,6 +123,22 @@ public sealed interface FilterNode {
         }
     }
 
+    /**
+     * 무늬 일치(S15, spec/ir/README.md §3.7). 문자열 필드의 <b>값 전체</b>가 무늬에 맞으면 참이다.
+     *
+     * @param patternOp wildcard 또는 regex
+     * @param field 필드 이름
+     * @param pattern 무늬 원문. 문법·상한은 {@link TextPattern}이 본다(검증기 4.18·4.19)
+     * @param caseSensitive 대소문자를 구분하는가 (기본 false — ASCII 글자만 접는다, 3.47)
+     */
+    record Pattern(PatternOp patternOp, String field, String pattern, boolean caseSensitive) implements FilterNode {
+
+        @Override
+        public String op() {
+            return patternOp.wireName();
+        }
+    }
+
     /** 필드 존재. 레코드에 그 필드의 값이 있으면 참이다. */
     record Exists(String field) implements FilterNode {
 

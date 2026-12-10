@@ -578,10 +578,10 @@ func s15Patterns(node any, out *[]map[string]any) {
 func TestS15Examples(t *testing.T) {
 	root := irDir()
 	files := map[string]string{
-		"q24-ends-with.json":   "pending-search",
-		"q25-wildcard.json":    "pending-search",
-		"q26-regex.json":       "pending-search",
-		"q27-regex-top-n.json": "pending",
+		"q24-ends-with.json":   "search",
+		"q25-wildcard.json":    "search",
+		"q26-regex.json":       "search",
+		"q27-regex-top-n.json": "stats",
 	}
 	readme, err := os.ReadFile(filepath.Join(root, "README.md"))
 	if err != nil {

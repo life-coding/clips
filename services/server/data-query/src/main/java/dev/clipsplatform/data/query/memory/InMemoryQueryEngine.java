@@ -91,7 +91,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     /** v0의 모든 연산을 지원한다 (§6.4). 못 하는 것이 생기면 그것은 IR 설계 문제다. */
     private static final Capabilities CAPABILITIES = new Capabilities(
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
-                    "contains", "starts_with", "exists"),
+                    "contains", "starts_with", "ends_with", "wildcard", "regex", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
             Set.of("count", "distinct_count", "sum", "min", "max", "avg", "percentile"),
             // 엔진이 최소한 지원해야 하는 간격 (spec/ir/common.schema.json의 Interval 설명).
@@ -460,6 +460,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     private static boolean containsMatch(FilterNode node) {
         return switch (node) {
             case FilterNode.Match ignored -> true;
+            case FilterNode.Pattern ignored -> true;
             case FilterNode.And and -> and.nodes().stream().anyMatch(InMemoryQueryEngine::containsMatch);
             case FilterNode.Or or -> or.nodes().stream().anyMatch(InMemoryQueryEngine::containsMatch);
             case FilterNode.Not not -> containsMatch(not.node());

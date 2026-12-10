@@ -32,6 +32,8 @@ public final class ProblemTypes {
     public static final String UNKNOWN_SORT_KEY = "urn:problem:data.query.unknown-sort-key";
     /** 필터 깊이·노드 수 상한 초과. */
     public static final String QUERY_TOO_COMPLEX = "urn:problem:data.query.query-too-complex";
+    /** {@code wildcard}·{@code regex} 무늬가 문법에 맞지 않는다(S15, spec/ir/README.md §4 4.18). */
+    public static final String INVALID_PATTERN = "urn:problem:data.query.invalid-pattern";
     /** 커서가 손상되었거나 질의가 바뀌었다. */
     public static final String INVALID_CURSOR = "urn:problem:data.query.invalid-cursor";
     /** 실행 계층의 행 수·메모리 상한 초과. */

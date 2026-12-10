@@ -409,7 +409,8 @@ class InMemoryQueryEngineTest {
     @Test
     @DisplayName("v0의 모든 연산을 지원한다고 알린다 (§6.4)")
     void capabilitiesCoverV0() {
-        assertEquals(14, engine.capabilities().filterOps().size());
+        // S15부터 ends_with·wildcard·regex를 더해 17개(spec/ir/filter.schema.json FilterNode.op 열거 전부).
+        assertEquals(17, engine.capabilities().filterOps().size());
         assertTrue(engine.capabilities().aggregationKinds().containsAll(
                 Set.of("count", "distinct_count", "top_n", "time_series", "group_by")));
         assertTrue(engine.capabilities().exactDistinctCount());

@@ -25,16 +25,10 @@ class IrSchemaDriftTest {
     private static final JsonObject QUERY = SpecFiles.readJson("ir/query.schema.json");
     private static final JsonObject AGGREGATION = SpecFiles.readJson("ir/aggregation.schema.json");
 
-    /** S15 무늬 연산 — 스키마에는 있고 구현 전(H 후속). */
-    private static final List<String> S15_PENDING = List.of("ends_with", "wildcard", "regex");
-
     @Test
     @DisplayName("필터 op 열거가 스키마와 같다")
     void filterOps() {
-        // S15(spec/ir/README.md §3.7)가 더한 무늬 연산은 H 후속이 구현하며 이 제외를 지운다 — 그때까지 위 계층이 4.10으로 거절한다.
-        List<String> expected = SpecFiles.enumValues(FILTER, "/$defs/FilterNode/properties/op/enum").stream()
-                .filter(op -> !S15_PENDING.contains(op))
-                .toList();
+        List<String> expected = SpecFiles.enumValues(FILTER, "/$defs/FilterNode/properties/op/enum");
         List<String> actual = Stream.concat(
                         Stream.of("and", "or", "not"),
                         Stream.concat(
@@ -43,9 +37,16 @@ class IrSchemaDriftTest {
                                         Stream.of("in", "range")),
                                 Stream.concat(
                                         Stream.of(MatchOp.values()).map(MatchOp::wireName),
-                                        Stream.of("exists"))))
+                                        Stream.concat(
+                                                Stream.of(PatternOp.values()).map(PatternOp::wireName),
+                                                Stream.of("exists")))))
                 .toList();
         assertEquals(expected, actual);
+        // 노드 모양별 op도 같다(S15: Match = contains·starts_with·ends_with, Pattern = wildcard·regex).
+        assertEquals(SpecFiles.enumValues(FILTER, "/$defs/Match/properties/op/enum"),
+                Stream.of(MatchOp.values()).map(MatchOp::wireName).toList());
+        assertEquals(SpecFiles.enumValues(FILTER, "/$defs/Pattern/properties/op/enum"),
+                Stream.of(PatternOp.values()).map(PatternOp::wireName).toList());
     }
 
     @Test
