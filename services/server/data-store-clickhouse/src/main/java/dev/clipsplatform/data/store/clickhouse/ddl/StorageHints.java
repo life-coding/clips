@@ -42,6 +42,7 @@ public final class StorageHints {
     private final Map<String, Integer> rollupRetentionDays;
     private final List<Rollup> rollups;
     private final java.util.Optional<AttackState> attackState;
+    private final java.util.Optional<EntitySeen> entitySeen;
 
     /**
      * 롤업 하나의 선언.
@@ -125,6 +126,42 @@ public final class StorageHints {
         }
     }
 
+    /**
+     * 개체 상태 표에 모을 종류 하나(F13, spec/ir/README.md §3.4). 종류 이름 = 값을 읽은 레코드 필드 이름이라 장비 분기가 없다(ADR-0009).
+     *
+     * @param category 원천 카테고리(원본 테이블 {@code log_<category>})
+     * @param field    값을 읽을 공통·카테고리 필드. {@code entity_kind}가 이 이름이다
+     * @param actions  비면 모든 레코드. 있으면 공통 필드 {@code action}의 비교 키가 이 값 가운데 하나인 레코드만
+     *                 ({@code entity.action.<category>.<field>}). 막은 출발지처럼 행 수가 큰 종류를 좁힌다
+     */
+    public record EntityKind(String category, String field, List<String> actions) {
+        public EntityKind {
+            actions = List.copyOf(actions);
+        }
+
+        /** 설정 이름 꼴 {@code <category>.<field>}. MV 이름에도 쓴다. */
+        public String id() {
+            return category + "." + field;
+        }
+    }
+
+    /**
+     * 개체 상태 표 선언(F13). 표 {@code entity_seen_daily}와 읽는 뷰 {@code entity_seen}을 만든다(README §8).
+     *
+     * @param kinds         모을 종류. 순서대로 MV를 만든다
+     * @param retentionDays 보관 기간(일, {@code day} 기준). "처음 본 것"의 지평이다. {@link #MIN_ENTITY_RETENTION_DAYS} 이상
+     */
+    public record EntitySeen(List<EntityKind> kinds, int retentionDays) {
+        public EntitySeen {
+            kinds = List.copyOf(kinds);
+        }
+    }
+
+    /** 개체 상태 표 기본 보관(일). spec/ir/README.md §3.4 "F13이 저장할 것". */
+    public static final int DEFAULT_ENTITY_RETENTION_DAYS = 90;
+    /** 최소 보관(일): 콘텐츠 되돌아보기 최대 30일(spec/content §4.29) + 날 단위로 넓히는 여유. */
+    public static final int MIN_ENTITY_RETENTION_DAYS = 35;
+
     private StorageHints(Properties p) {
         categoryField = name(p, "table.category_field");
         categories = List.copyOf(names(p, "table.categories", false));
@@ -182,6 +219,7 @@ public final class StorageHints {
                     name(p, "attack.phase"), names(p, "attack.phases", false), name(p, "attack.closed_phase"), names(p, "attack.attributes", true),
                     peaks, attackLink(p, peaks)));
         }
+        entitySeen = entitySeen(p);
         rejectUnknownKeys(p);
     }
 
@@ -279,6 +317,46 @@ public final class StorageHints {
         return java.util.Optional.of(new AttackLink(name(p, "attack.link.source"), name(p, "attack.link.key"), pairs));
     }
 
+    // entity.kinds가 없으면 표를 만들지 않는다. 항목은 <카테고리>.<필드>이고 조치 조건은 entity.action.<카테고리>.<필드>.
+    private static java.util.Optional<EntitySeen> entitySeen(Properties p) {
+        if (p.getProperty("entity.kinds") == null) {
+            if (p.getProperty("entity.retention_days") != null) {
+                throw new IllegalArgumentException("entity.retention_days: entity.kinds 없이 적었다");
+            }
+            return java.util.Optional.empty();
+        }
+        List<EntityKind> kinds = new ArrayList<>();
+        Set<String> seen = new TreeSet<>();
+        for (String item : list(p, "entity.kinds", false)) {
+            int dot = item.indexOf('.');
+            if (dot < 0) {
+                throw new IllegalArgumentException("entity.kinds: <카테고리>.<필드> 꼴이 아니다: " + item);
+            }
+            String category = item.substring(0, dot);
+            String field = item.substring(dot + 1);
+            checkName("entity.kinds", category);
+            checkName("entity.kinds", field);
+            if (!seen.add(item)) {
+                throw new IllegalArgumentException("entity.kinds: 같은 종류가 두 번 있다: " + item);
+            }
+            String actionKey = "entity.action." + item;
+            List<String> actions = p.getProperty(actionKey) == null ? List.of() : names(p, actionKey, false);
+            kinds.add(new EntityKind(category, field, actions));
+        }
+        int retention = p.getProperty("entity.retention_days") == null ? DEFAULT_ENTITY_RETENTION_DAYS
+                : days(p, "entity.retention_days");
+        if (retention < MIN_ENTITY_RETENTION_DAYS) {
+            throw new IllegalArgumentException("entity.retention_days: " + MIN_ENTITY_RETENTION_DAYS
+                    + "일보다 짧다(30일 되돌아보기 + 여유): " + retention);
+        }
+        return java.util.Optional.of(new EntitySeen(kinds, retention));
+    }
+
+    /** 개체 상태 표 선언(F13). {@code entity.kinds}가 없으면 빈 값(표를 만들지 않는다). */
+    public java.util.Optional<EntitySeen> entitySeen() {
+        return entitySeen;
+    }
+
     /** 공격 단위 상태 표 선언. {@code attack.source}가 없으면 빈 값(표를 만들지 않는다). */
     public java.util.Optional<AttackState> attackState() {
         return attackState;
@@ -290,7 +368,10 @@ public final class StorageHints {
                 "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names",
                 "retention_days." + StorageLayout.RAW_CATEGORY, "attack.source", "attack.key", "attack.phase",
                 "attack.phases", "attack.closed_phase", "attack.attributes", "attack.peaks", "attack.link.source",
-                "attack.link.key"));
+                "attack.link.key", "entity.kinds", "entity.retention_days"));
+        for (String item : list(p, "entity.kinds", true)) {
+            known.add("entity.action." + item);
+        }
         for (String peak : list(p, "attack.peaks", true)) {
             known.add("attack.link.peak." + peak);
         }

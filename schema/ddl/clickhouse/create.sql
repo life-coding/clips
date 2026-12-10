@@ -1524,3 +1524,159 @@ FROM
     HAVING `events` > 0
 );
 
+CREATE TABLE IF NOT EXISTS `entity_seen_daily`
+(
+    `tenant_id` UInt32,
+    `entity_kind` LowCardinality(String),
+    `entity_value` String,
+    `category` LowCardinality(String),
+    `site_id` UInt32,
+    `device_type` UInt32,
+    `device_id` UInt64,
+    `day` Date,
+    `entity_ip` SimpleAggregateFunction(max, Nullable(IPv6)),
+    `entity_port` SimpleAggregateFunction(max, Nullable(Int32)),
+    `events` SimpleAggregateFunction(sum, UInt64),
+    `first_time` SimpleAggregateFunction(min, DateTime64(6, 'UTC')),
+    `last_time` SimpleAggregateFunction(max, DateTime64(6, 'UTC'))
+)
+ENGINE = AggregatingMergeTree
+PARTITION BY toYYYYMMDD(`day`)
+ORDER BY (`tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`)
+TTL `day` + INTERVAL 90 DAY
+SETTINGS ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_threat_src_ip` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'src_ip' AS `entity_kind`,
+    if(startsWith(toString(assumeNotNull(`src_ip`)), '::ffff:') AND position(toString(assumeNotNull(`src_ip`)), '.') > 0, substring(toString(assumeNotNull(`src_ip`)), 8), toString(assumeNotNull(`src_ip`))) AS `entity_value`,
+    'threat' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    `src_ip` AS `entity_ip`,
+    CAST(NULL, 'Nullable(Int32)') AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_threat`
+WHERE `src_ip` IS NOT NULL AND `src_ip` NOT IN (toIPv6('::ffff:0.0.0.0'), toIPv6('::'))
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_threat_dst_ip` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'dst_ip' AS `entity_kind`,
+    if(startsWith(toString(assumeNotNull(`dst_ip`)), '::ffff:') AND position(toString(assumeNotNull(`dst_ip`)), '.') > 0, substring(toString(assumeNotNull(`dst_ip`)), 8), toString(assumeNotNull(`dst_ip`))) AS `entity_value`,
+    'threat' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    `dst_ip` AS `entity_ip`,
+    CAST(NULL, 'Nullable(Int32)') AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_threat`
+WHERE `dst_ip` IS NOT NULL AND `dst_ip` NOT IN (toIPv6('::ffff:0.0.0.0'), toIPv6('::'))
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_threat_signature` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'signature' AS `entity_kind`,
+    toString(assumeNotNull(`signature`)) AS `entity_value`,
+    'threat' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    CAST(NULL, 'Nullable(IPv6)') AS `entity_ip`,
+    CAST(NULL, 'Nullable(Int32)') AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_threat`
+WHERE `signature` IS NOT NULL AND `signature` != ''
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_traffic_src_ip` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'src_ip' AS `entity_kind`,
+    if(startsWith(toString(assumeNotNull(`src_ip`)), '::ffff:') AND position(toString(assumeNotNull(`src_ip`)), '.') > 0, substring(toString(assumeNotNull(`src_ip`)), 8), toString(assumeNotNull(`src_ip`))) AS `entity_value`,
+    'traffic' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    `src_ip` AS `entity_ip`,
+    CAST(NULL, 'Nullable(Int32)') AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_traffic`
+WHERE `src_ip` IS NOT NULL AND `src_ip` NOT IN (toIPv6('::ffff:0.0.0.0'), toIPv6('::')) AND ifNull(`action__key`, `action`) IN ('deny', 'reset', 'rate_limit', 'quarantine')
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_traffic_dst_port` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'dst_port' AS `entity_kind`,
+    toString(assumeNotNull(`dst_port`)) AS `entity_value`,
+    'traffic' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    CAST(NULL, 'Nullable(IPv6)') AS `entity_ip`,
+    `dst_port` AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_traffic`
+WHERE `dst_port` IS NOT NULL AND ifNull(`action__key`, `action`) IN ('allow')
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE MATERIALIZED VIEW IF NOT EXISTS `mv_entity_seen_daily_traffic_app` TO `entity_seen_daily` AS
+SELECT
+    `tenant_id`,
+    'app' AS `entity_kind`,
+    toString(assumeNotNull(`app`)) AS `entity_value`,
+    'traffic' AS `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    toDate(`event_time`, 'UTC') AS `day`,
+    CAST(NULL, 'Nullable(IPv6)') AS `entity_ip`,
+    CAST(NULL, 'Nullable(Int32)') AS `entity_port`,
+    count() AS `events`,
+    min(`event_time`) AS `first_time`,
+    max(`event_time`) AS `last_time`
+FROM `log_traffic`
+WHERE `app` IS NOT NULL AND `app` != ''
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `day`, `entity_ip`, `entity_port`;
+
+CREATE OR REPLACE VIEW `entity_seen` AS
+SELECT
+    `tenant_id`,
+    `entity_kind`,
+    `entity_value`,
+    `category`,
+    `site_id`,
+    `device_type`,
+    `device_id`,
+    `entity_ip`,
+    `entity_port`,
+    min(`first_time`) AS `entity_first_seen`,
+    maxIf(`last_time`, `day` >= {from_day:Date}) AS `entity_last_seen`,
+    toInt64(sumIf(`events`, `day` >= {from_day:Date})) AS `entity_events`,
+    toInt32(uniqExactIf(`day`, `day` >= {from_day:Date})) AS `entity_days`
+FROM `entity_seen_daily`
+WHERE `day` < {to_day:Date}
+GROUP BY `tenant_id`, `entity_kind`, `entity_value`, `category`, `site_id`, `device_type`, `device_id`, `entity_ip`, `entity_port`
+HAVING `entity_events` > 0;
+

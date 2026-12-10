@@ -129,4 +129,55 @@ class StorageHintsTest {
             assertTrue(statement.indexOf(';') < 0, statement);
         }
     }
+
+    @Test
+    void entityKindsAreChecked() throws IOException {
+        // F13: 종류는 원천 테이블의 공통·카테고리 필드여야 한다. signature는 threat에만 있다.
+        assertRejected(committed().replace("traffic.app", "traffic.signature"), "traffic.signature");
+        assertRejected(committed().replace("traffic.app", "traffic.no_such_field"), "no_such_field");
+        // 헤더 칸·실수는 개체가 아니다.
+        assertRejected(committed().replace("traffic.app", "traffic.device_id"), "공통·카테고리 필드가 아니다");
+        assertRejected(committed().replace("traffic.app", "metrics.cpu_usage"), "개체로 모을 수 없는 타입");
+        assertRejected(committed().replace("traffic.app", "trafic.app"), "원본 테이블이 없는 카테고리");
+        assertRejected(committed().replace("traffic.app", "traffic_app"), "<카테고리>.<필드>");
+        assertRejected(committed().replace("traffic.app", "traffic.app, traffic.app"), "두 번");
+    }
+
+    @Test
+    void entityActionsAndRetentionAreChecked() throws IOException {
+        // 조치 값은 SQL 상수가 되므로 이름 꼴(소문자)만 받는다 — 비교 키 꼴이 아니면 조건이 조용히 아무것도 고르지 않는다.
+        assertRejected(committed().replace("entity.action.traffic.dst_port = allow",
+                "entity.action.traffic.dst_port = Allow"), "이름 꼴");
+        // 목록에 없는 종류의 조치 조건은 모르는 키다(오타가 조용히 무시되지 않게).
+        assertRejected(committed().replace("entity.action.traffic.dst_port", "entity.action.traffic.dst_ip"), "모르는 키");
+        assertRejected(committed().replace("entity.retention_days = 90", "entity.retention_days = 30"), "35일");
+        // 없으면 기본 90일.
+        org.junit.jupiter.api.Assertions.assertEquals(StorageHints.DEFAULT_ENTITY_RETENTION_DAYS,
+                layoutOf(committed().replace("entity.retention_days = 90", "")).entitySeen().orElseThrow()
+                        .retentionDays());
+    }
+
+    @Test
+    void entityKindsDeclareShapeAndActionCondition() throws IOException {
+        StorageLayout.EntitySeenTable entity = layoutOf(committed()).entitySeen().orElseThrow();
+        org.junit.jupiter.api.Assertions.assertEquals("entity_seen_daily", entity.table());
+        java.util.Map<String, StorageLayout.EntityKindView> kinds = new java.util.LinkedHashMap<>();
+        entity.kinds().forEach(k -> kinds.put(k.category() + "." + k.field(), k));
+        org.junit.jupiter.api.Assertions.assertEquals(StorageLayout.EntityValueShape.IP,
+                kinds.get("traffic.src_ip").shape());
+        org.junit.jupiter.api.Assertions.assertEquals(StorageLayout.EntityValueShape.PORT,
+                kinds.get("traffic.dst_port").shape());
+        org.junit.jupiter.api.Assertions.assertEquals(StorageLayout.EntityValueShape.TEXT,
+                kinds.get("traffic.app").shape());
+        // action은 ci라 비교 키 칸이 있다 — 대문자 라벨(Deny)도 같은 값으로 고른다.
+        org.junit.jupiter.api.Assertions.assertEquals("ifNull(`action__key`, `action`)",
+                kinds.get("traffic.src_ip").actionValue());
+        org.junit.jupiter.api.Assertions.assertEquals("", kinds.get("threat.src_ip").actionValue());
+        // entity.kinds가 없으면 표를 만들지 않는다.
+        String without = committed().replace("entity.kinds = threat.src_ip, threat.dst_ip, threat.signature, "
+                + "traffic.src_ip, traffic.dst_port, traffic.app", "")
+                .replace("entity.action.traffic.src_ip = deny, reset, rate_limit, quarantine", "")
+                .replace("entity.action.traffic.dst_port = allow", "").replace("entity.retention_days = 90", "");
+        assertTrue(layoutOf(without).entitySeen().isEmpty());
+    }
 }

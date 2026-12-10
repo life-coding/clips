@@ -76,6 +76,7 @@ public final class StorageLayout {
     private final List<Table> tables;
     private final List<Rollup> rollups;
     private final Optional<AttackStateTable> attackState;
+    private final Optional<EntitySeenTable> entitySeen;
 
     /**
      * 원본 테이블 하나.
@@ -216,6 +217,72 @@ public final class StorageLayout {
         }
     }
 
+    /** 개체 값의 모양(F13). 값 칸 {@code entity_value}의 글자 표현과 타입 칸({@code entity_ip}·{@code entity_port})을 정한다. */
+    public enum EntityValueShape {
+        /** ip 필드. {@code entity_ip}에 값, 글자는 정규 표기(IPv4 점 십진, IPv6 소문자 축약). */
+        IP,
+        /** {@code _port}로 끝나는 int32 필드. {@code entity_port}에 값, 글자는 10진. */
+        PORT,
+        /** 그 밖의 정수 필드. 글자는 10진. */
+        INTEGER,
+        /** 문자열(string·country). 글자는 레코드 값 그대로 — ci 필드도 접지 않는다(spec/ir/README.md §3.4). */
+        TEXT
+    }
+
+    /**
+     * 개체 종류 하나의 MV(F13).
+     *
+     * @param mv          MV 이름 ({@code mv_entity_seen_daily_<category>_<field>})
+     * @param category    원천 카테고리. 표의 {@code category} 값
+     * @param source      원본 테이블 이름
+     * @param field       값을 읽는 필드 = {@code entity_kind} 값
+     * @param shape       값 모양
+     * @param actions     비면 조건 없음. 있으면 {@code action}의 비교 키가 이 값 가운데 하나인 레코드만
+     * @param actionValue {@code action}의 비교 값 식(비교 키 칸이 있으면 {@code ifNull(action__key, action)}). 조건이 없으면 빈 문자열
+     */
+    public record EntityKindView(String mv, String category, String source, String field, EntityValueShape shape,
+            List<String> actions, String actionValue) {
+        public EntityKindView {
+            actions = List.copyOf(actions);
+        }
+    }
+
+    /**
+     * 개체 상태 표(F13, spec/ir/README.md §3.4). (장비, 카테고리, 종류, 값, UTC 날)마다 건수·처음·마지막 시각을 모은
+     * AggregatingMergeTree와, 날 범위를 받아 §3.4 행으로 합치는 매개변수 뷰다. README §8.
+     *
+     * @param table         상태 표 이름 ({@code entity_seen_daily})
+     * @param view          읽는 매개변수 뷰 이름 ({@code entity_seen})
+     * @param keyColumns    키 = ORDER BY 순서(합쳐지는 단위)
+     * @param valueColumns  값 칸(타입 칸 둘 + 건수·처음·마지막)
+     * @param kinds         종류별 MV
+     * @param retentionDays 보관(일, {@code day} 기준)
+     */
+    public record EntitySeenTable(String table, String view, List<RollupColumn> keyColumns,
+            List<RollupColumn> valueColumns, List<EntityKindView> kinds, int retentionDays) {
+        public EntitySeenTable {
+            keyColumns = List.copyOf(keyColumns);
+            valueColumns = List.copyOf(valueColumns);
+            kinds = List.copyOf(kinds);
+        }
+    }
+
+    /** 개체 상태 표 이름. spec/ir/README.md §3.4가 정한 이름이다. */
+    public static final String ENTITY_TABLE = "entity_seen_daily";
+    /** 개체 상태 표를 읽는 매개변수 뷰 이름. */
+    public static final String ENTITY_VIEW = "entity_seen";
+    /** 개체 상태 표 칸 이름. 읽는 쪽(H)이 쓴다. */
+    public static final String ENTITY_KIND_COLUMN = "entity_kind";
+    public static final String ENTITY_VALUE_COLUMN = "entity_value";
+    public static final String ENTITY_DAY_COLUMN = "day";
+    public static final String ENTITY_IP_COLUMN = "entity_ip";
+    public static final String ENTITY_PORT_COLUMN = "entity_port";
+    public static final String ENTITY_EVENTS_COLUMN = "events";
+    public static final String ENTITY_FIRST_COLUMN = "first_time";
+    public static final String ENTITY_LAST_COLUMN = "last_time";
+    /** 조치 조건(entity.action.*)이 보는 공통 필드. spec/ir/README.md §3.4 "(카테고리, 필드[, action 값 목록])". */
+    public static final String ENTITY_ACTION_FIELD = "action";
+
     /** 상태 표의 연결 레코드 마지막 시각 컬럼(S9). */
     public static final String ATTACK_LINKED_LAST_COLUMN = "linked_max_event_time";
 
@@ -248,6 +315,7 @@ public final class StorageLayout {
         }
         this.rollups = List.copyOf(builtRollups);
         this.attackState = hints.attackState().map(a -> buildAttackState(a, byName));
+        this.entitySeen = hints.entitySeen().map(e -> buildEntitySeen(e, byName));
     }
 
     /**
@@ -279,6 +347,11 @@ public final class StorageLayout {
     /** 공격 단위 상태 표. 힌트에 {@code attack.*}가 없으면 빈 값. */
     public Optional<AttackStateTable> attackState() {
         return attackState;
+    }
+
+    /** 개체 상태 표(F13). 힌트에 {@code entity.kinds}가 없으면 빈 값. */
+    public Optional<EntitySeenTable> entitySeen() {
+        return entitySeen;
     }
 
     /** 카테고리의 원본 테이블. */
@@ -638,6 +711,93 @@ public final class StorageLayout {
         RollupColumn last = new RollupColumn(ATTACK_LINKED_LAST_COLUMN, "SimpleAggregateFunction(max, " + TIMESTAMP_TYPE
                 + ")", eventTime, Optional.of(MetricKind.MAX));
         return new AttackLinkView(VIEW_PREFIX + table + "_" + decl.source(), linked.name(), decl.key(), peaks, last);
+    }
+
+    // ---------------------------------------------------------------- 개체 상태 표 (F13)
+
+    private EntitySeenTable buildEntitySeen(StorageHints.EntitySeen decl, Map<String, FieldMeta> byName) {
+        String tenant = name(FieldIds.TENANT_ID);
+        String site = name(FieldIds.SITE_ID);
+        String deviceType = name(FieldIds.DEVICE_TYPE);
+        String deviceId = name(FieldIds.DEVICE_ID);
+        Table any = tables.get(0);
+        List<RollupColumn> keys = new ArrayList<>();
+        // 키 순서 = 정렬 키. 테넌트 선두(docs/architecture.md §5.1), 그다음 종류·값: 콘텐츠 질의는 늘 종류를 고르고(§4.30),
+        // 개체 하나 찾기(옆 패널)는 값으로 찾는다. 날은 끝 — "처음 본 날"은 기간 끝 이전의 모든 날을 읽으므로 날로 좁히는 이득이 적다.
+        keys.add(new RollupColumn(tenant, any.column(tenant).orElseThrow().type(), tenant, Optional.empty()));
+        keys.add(new RollupColumn(ENTITY_KIND_COLUMN, "LowCardinality(String)", "", Optional.empty()));
+        keys.add(new RollupColumn(ENTITY_VALUE_COLUMN, "String", "", Optional.empty()));
+        // 원본 테이블에서는 상수(ALIAS)라 옮길 칸이 없다 — field를 비워 두고 MV가 종류의 카테고리 상수를 넣는다.
+        keys.add(new RollupColumn(hints.categoryField(), "LowCardinality(String)", "", Optional.empty()));
+        for (String header : List.of(site, deviceType, deviceId)) {
+            keys.add(new RollupColumn(header, any.column(header).orElseThrow().type(), header, Optional.empty()));
+        }
+        keys.add(new RollupColumn(ENTITY_DAY_COLUMN, "Date", "", Optional.empty()));
+
+        String eventTime = name(FieldIds.EVENT_TIME);
+        List<RollupColumn> values = List.of(
+                // 타입 칸은 키(종류·값)의 함수라 같은 키의 행은 늘 같은 값이다. 그래도 정렬 키 밖의 칸은 집계 함수여야 한다
+                // (26.10이 거절한다 — 병합이 아무 값이나 남기므로). max는 같은 값끼리면 그 값이고 NULL은 NULL로 남는다.
+                new RollupColumn(ENTITY_IP_COLUMN, "SimpleAggregateFunction(max, Nullable(IPv6))", "",
+                        Optional.of(MetricKind.MAX)),
+                new RollupColumn(ENTITY_PORT_COLUMN, "SimpleAggregateFunction(max, Nullable(Int32))", "",
+                        Optional.of(MetricKind.MAX)),
+                new RollupColumn(ENTITY_EVENTS_COLUMN, "SimpleAggregateFunction(sum, UInt64)", "",
+                        Optional.of(MetricKind.COUNT)),
+                new RollupColumn(ENTITY_FIRST_COLUMN, "SimpleAggregateFunction(min, " + TIMESTAMP_TYPE + ")", eventTime,
+                        Optional.of(MetricKind.MIN)),
+                new RollupColumn(ENTITY_LAST_COLUMN, "SimpleAggregateFunction(max, " + TIMESTAMP_TYPE + ")", eventTime,
+                        Optional.of(MetricKind.MAX)));
+
+        List<EntityKindView> kinds = new ArrayList<>();
+        for (StorageHints.EntityKind kind : decl.kinds()) {
+            kinds.add(buildEntityKind(kind, byName));
+        }
+        return new EntitySeenTable(ENTITY_TABLE, ENTITY_VIEW, keys, values, kinds, decl.retentionDays());
+    }
+
+    private EntityKindView buildEntityKind(StorageHints.EntityKind kind, Map<String, FieldMeta> byName) {
+        String where = "entity.kinds: " + kind.id() + ": ";
+        if (kind.category().equals(RAW_CATEGORY)) {
+            throw new IllegalArgumentException(where + "원문 테이블에는 필드 값이 없다");
+        }
+        Table source = tableForCategory(kind.category()).orElseThrow(() -> new IllegalArgumentException(
+                where + "원본 테이블이 없는 카테고리"));
+        FieldMeta field = requireField(byName, "entity.kinds", kind.field());
+        // 헤더 칸(장비·테넌트·시각)은 이미 키이거나 개체가 아니다. 카테고리 칸은 테이블 상수다.
+        if (field.inHeader() || field.name().equals(hints.categoryField())
+                || source.column(kind.field()).filter(c -> c.source() == Source.FIELD).isEmpty()) {
+            throw new IllegalArgumentException(where + "원천 테이블의 공통·카테고리 필드가 아니다");
+        }
+        EntityValueShape shape = switch (field.type()) {
+            case IP -> EntityValueShape.IP;
+            // spec/ir/README.md §3.4: 이름이 _port로 끝나는 int32만 entity_port에 둔다.
+            case INT32 -> kind.field().endsWith("_port") ? EntityValueShape.PORT : EntityValueShape.INTEGER;
+            case INT64 -> EntityValueShape.INTEGER;
+            case STRING, COUNTRY -> EntityValueShape.TEXT;
+            // 실수·참거짓·시각은 "처음 본 값"이 뜻이 없고, 목록은 원소마다 펴야 해서 행 수를 예측할 수 없다.
+            case DOUBLE, BOOL, TIMESTAMP, STRING_LIST, INT64_LIST -> throw new IllegalArgumentException(
+                    where + "개체로 모을 수 없는 타입: " + field.type());
+        };
+        String actionValue = "";
+        if (!kind.actions().isEmpty()) {
+            StoredColumn action = source.column(ENTITY_ACTION_FIELD).orElseThrow(() -> new IllegalArgumentException(
+                    where + "원천에 " + ENTITY_ACTION_FIELD + " 칸이 없다"));
+            // 값은 SQL 상수가 된다(StorageHints가 이름 꼴만 받았다). 엔진은 리터럴을 비교 키로 접어 비교하므로(H5) 설정 값이 이미
+            // 비교 키 꼴이어야 같은 레코드를 고른다 — 아니면 조건이 조용히 아무것도 고르지 않는다.
+            for (String value : kind.actions()) {
+                String key = EqualityKeys.rule(ENTITY_ACTION_FIELD).key(
+                        dev.clipsplatform.data.query.FieldValueType.STRING, value);
+                if (!key.equals(value)) {
+                    throw new IllegalArgumentException(where + "조치 값이 비교 키 꼴(" + key + ")이 아니다: " + value);
+                }
+            }
+            actionValue = source.keyColumn(action.name())
+                    .map(k -> "ifNull(" + ClickHouseDdl.q(k.name()) + ", " + ClickHouseDdl.q(action.name()) + ")")
+                    .orElse(ClickHouseDdl.q(action.name()));
+        }
+        return new EntityKindView(VIEW_PREFIX + ENTITY_TABLE + "_" + kind.category() + "_" + kind.field(),
+                kind.category(), source.name(), kind.field(), shape, kind.actions(), actionValue);
     }
 
     // 차원·지표 필드는 모든 원천 테이블에 같은 타입으로 있어야 한다. 하나라도 없으면 그 원천의 MV를 만들 수 없다.

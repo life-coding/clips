@@ -8,6 +8,7 @@ D1(Go)·E1(Java)·F9(Java)의 writer가 **같은 테이블**에 넣는다.
 | `storage.properties` | 저장소 쪽 선택: LowCardinality, 보조 인덱스, 롤업 차원·지표, 보관 기간 | 예 |
 | `create.sql` | 만들기. 원본 테이블 → 롤업 테이블 → MV 순서 | **아니다 — 생성물** |
 | `drop.sql` | 지우기. MV → 롤업 → 원본 순서 | **아니다 — 생성물** |
+| `entity-backfill.sql` | 개체 상태 표 채우기(기존 DB에 한 번, §8) | **아니다 — 생성물** |
 | `columns.json` | 컬럼 대장: 컬럼마다 Journal 레코드의 어디에서 오는지, 장비 칸의 질의 이름·비교 키 방식 | **아니다 — 생성물** |
 | `equality-keys.json` | 비교 키 시험 벡터(Java `StringEquality`가 만든 [입력, 키]). 다른 언어 writer가 같은 키를 만드는지 대조한다 | **아니다 — 생성물** |
 
@@ -67,7 +68,8 @@ F9 후속 2(collation·`dev.*`)에서 바뀐 것: `<필드>__key`·`dev_str_key`
 | `rollup_device_types_1d` | AggregatingMergeTree | 장비 유형 일 단위 요약 (A8). 아래 "장비 유형 요약" |
 | `rollup_counter_{1m,1h,1d}` | AggregatingMergeTree | 카운터·자원 통계 — 원천은 `log_metrics`만 (F11, §6) |
 | `ddos_attack_state` · `ddos_attacks` | AggregatingMergeTree · View | DDoS 공격 단위 행과 진행 상태 (F11, §7). 최고 속도는 연결된 탐지 레코드까지 (F12) |
-| `mv_<롤업>_<간격>_<카테고리>`, `mv_ddos_attack_state`, `mv_ddos_attack_state_threat` | MaterializedView | 원본 → 롤업·상태 표 (24개) |
+| `entity_seen_daily` · `entity_seen` | AggregatingMergeTree · 매개변수 View | 개체(IP·포트·앱·공격명)의 날별 건수·처음·마지막 시각과 읽는 뷰 (F13, §8) |
+| `mv_<롤업>_<간격>_<카테고리>`, `mv_ddos_attack_state`, `mv_ddos_attack_state_threat`, `mv_entity_seen_daily_<카테고리>_<필드>` | MaterializedView | 원본 → 롤업·상태 표 (30개) |
 
 원본 테이블 공통:
 
@@ -277,3 +279,67 @@ WHERE h.journal_stream = {s:String} AND h.journal_generation = {g:String}
   않는다 — 채우지 않는다(docs/plan/tasks/F12.md).
 - **TTL은 `greatest(max_event_time, linked_max_event_time)`를 본다.** 탐지 행의 원천 마지막 시각은 중립값 0이라, 탐지 로그가 시작
   로그보다 먼저 와서 원천 행과 합쳐지기 전에 TTL 병합이 돌면 바로 지워진다. 연결 마지막 시각을 같이 봐서 막는다.
+
+## 8. 개체 상태 표 — `entity_seen_daily` · `entity_seen` (F13)
+
+IR 원천 `entities`(spec/ir/README.md §3.4, S12)의 저장이다. "지난 30일 동안 처음 본 출발지 IP"를 원본 30일을 훑지 않고 답한다.
+`storage.properties`의 `entity.*`가 정한다. 종류(`entity_kind`) = 값을 읽은 **레코드 필드 이름**이라 장비로 가르지 않는다(ADR-0009).
+
+| 객체 | 내용 |
+|---|---|
+| `entity_seen_daily` | AggregatingMergeTree. 키 = 정렬 키 `(tenant_id, entity_kind, entity_value, category, site_id, device_type, device_id, day)`. 값: `entity_ip`(ip 종류면, 아니면 NULL)·`entity_port`(`_port`로 끝나는 int32 종류면)·`events`(sum)·`first_time`(min `event_time`)·`last_time`(max). `day`는 UTC 날짜. 날 파티션, `TTL day + entity.retention_days`(기본 90, 최소 35) |
+| `mv_entity_seen_daily_<카테고리>_<필드>` | 종류마다 하나: `log_<카테고리>` → 상태 표. 값이 NULL·빈 문자열이거나 지정되지 않은 주소(`0.0.0.0`, `::`)면 넣지 않는다. `entity.action.<카테고리>.<필드>`가 있으면 `action`의 비교 키(`ifNull(action__key, action)`)가 그 값 가운데 하나인 레코드만 |
+| `entity_seen` | **매개변수 뷰** `entity_seen(from_day = …, to_day = …)`: 넓힌 날 범위 `[from_day, to_day)`를 받아 개체 하나 = 행 하나(§3.4의 칸)를 낸다 |
+
+**모으는 종류 (기본).** threat `src_ip`·`dst_ip`·`signature`, traffic `src_ip`(막은 조치 — 콘텐츠 상수 `blocked_action`과 같은 값)·`dst_port`(`allow`)·`app`.
+목록에 없는 종류를 질의하면 빈 결과다(오류 아님). 목록은 콘텐츠(A)와 함께 고친다.
+
+**값의 글자 표현(`entity_value`).** IP는 IPv4면 점 십진(`10.0.0.1` — 저장은 IPv4-mapped라 `::ffff:` 앞머리를 뗀다), IPv6면 ClickHouse
+`toString(IPv6)`(소문자 축약, `2001:db8::1`). 수는 10진. 문자열은 레코드 값 그대로 — `ci` 필드(`app`)도 접지 않아 `HTTP`와 `http`는 다른 개체다.
+
+**뷰의 칸** (`columns.json` `entity_seen.view_columns`):
+
+| 칸 | 식 | 뜻 |
+|---|---|---|
+| 키 `tenant_id`·`site_id`·`device_type`·`device_id`·`category`·`entity_kind`·`entity_value`, `entity_ip`·`entity_port` | 그대로 | 테넌트 조건은 읽는 쪽이 바깥 `WHERE tenant_id = …`로 붙인다(키라 안으로 내려간다) |
+| `entity_first_seen` | `day < to_day`인 **모든** 행의 `min(first_time)` | 기간 시작으로 자르지 않는다 — "이 기간에 처음" = 값 ≥ 기간 시작 |
+| `entity_last_seen` | `from_day ≤ day < to_day`의 `max(last_time)` | |
+| `entity_events` (Int64) | 같은 날들의 `sum(events)` | 경계 날은 그날 전체 |
+| `entity_days` (Int32) | 같은 날들 가운데 행이 있는 날 수 | "드문 것" |
+| (행의 존재) | `HAVING entity_events > 0` | 범위 안 날에 레코드가 없는 개체는 행이 없다 |
+
+```sql
+-- 지난 30일(오늘 포함)에 처음 본 threat 출발지 IP. 매개변수는 HTTP param_f·param_t로 보낸다.
+SELECT entity_ip, min(entity_first_seen) AS first_seen
+FROM entity_seen(from_day = {f:Date}, to_day = {t:Date})
+WHERE tenant_id = 0 AND category = 'threat' AND entity_kind = 'src_ip'
+GROUP BY entity_ip HAVING first_seen >= {from:DateTime64(6, 'UTC')} ORDER BY first_seen DESC LIMIT 100
+```
+
+- 읽기: 늘 뷰(또는 같은 GROUP BY)를 쓴다. 상태 표를 직접 읽으면 병합 전 행이 (키, 날)마다 여럿이다.
+- **보관은 느슨하다.** 날 파티션이 지워지는 것은 TTL 병합 때다(`ttl_only_drop_parts`). 보관 기간보다 며칠 오래된 날이 남아 있을 수 있어,
+  지평을 정확히 하려면 읽는 쪽이 `day >= today() - entity.retention_days`를 더한다(F13.md "H가 읽을 것").
+- **원본 보관과 따로다.** traffic 원본(90일)이 지워져도 개체 표의 처음 본 날은 남는다(보관이 같으면 거의 같이 지워진다).
+
+### 기존 DB 채우기 (한 번)
+
+`create.sql`을 기존 DB에 돌리면 표·MV·뷰가 새로 생기지만 **MV는 그 뒤에 들어오는 레코드만** 모은다. 이미 쌓인 원본은 생성물
+`entity-backfill.sql`로 한 번 옮긴다 — 종류마다 MV와 같은 SELECT에 두 조건을 더한 `INSERT … SELECT`다:
+`recv_time < {before}`(MV가 이미 센 레코드를 두 번 세지 않게)와 `toDate(event_time) > today() − 보관일`(넣자마자 TTL이 지울 날은 옮기지 않는다).
+
+**정확한 절차 (권장).** 저장 소비자를 멈추면 그동안 원본에 들어오는 행이 없어 경계가 정확하다(Journal이 쌓아 두므로 잃는 것이 없다).
+
+1. store 소비자(ingest의 ClickHouse writer, 또는 server 소비자)를 멈춘다.
+2. `create.sql`을 돌린다(개체 표·MV·뷰가 생긴다).
+3. `entity-backfill.sql`을 `before` = 지금(UTC)으로 돌린다:
+   `clickhouse-client --database clips_x --multiquery --param_before='2026-12-10 09:00:00' < schema/ddl/clickhouse/entity-backfill.sql`
+   (HTTP는 문 하나씩, `param_before=` URL 매개변수.)
+4. 소비자를 다시 시작한다.
+
+**멈추지 않는 절차.** `before` = MV를 만든 시각(`SELECT metadata_modification_time FROM system.tables WHERE name = 'mv_entity_seen_daily_threat_src_ip'`).
+그 시각 전에 받았지만 저장이 늦어 MV를 만든 뒤 들어간 레코드(그 순간의 소비자 지연분)는 두 번 센다 — 처음·마지막 시각은 그대로고 건수만 조금 많다.
+
+- **다시 돌리지 않는다.** 건수가 두 번 더해진다. 잘못 돌렸으면 `TRUNCATE TABLE entity_seen_daily` 뒤 소비자를 멈추고 위 절차를 다시 한다.
+- 비용: 원본 보관 범위(최대 90일)를 종류마다 한 번 훑는다(6번). 20k EPS 데이터에서 시간은 I가 잰다. 큰 DB면 종류·달마다 나눠 돌려도 된다
+  (`AND event_time < …` 조건을 더해 겹치지 않게).
+- 확인: `SELECT entity_kind, sum(events) FROM entity_seen_daily GROUP BY entity_kind`가 원본 건수(같은 조건)와 같다.

@@ -62,10 +62,13 @@ class DdlIntegrationTest {
         int attack = layout.attackState().isPresent() ? 1 : 0;
         // 연결된 레코드(F12, S9)의 MV 하나.
         int link = layout.attackState().flatMap(StorageLayout.AttackStateTable::link).isPresent() ? 1 : 0;
-        String expected = "AggregatingMergeTree\t" + (layout.rollups().size() + attack) + "\n"
-                + "MaterializedView\t" + (views + attack + link) + "\n"
+        // 개체 상태 표(F13): AggregatingMergeTree 하나 + 종류마다 MV 하나 + 읽는 매개변수 뷰 하나.
+        int entity = layout.entitySeen().isPresent() ? 1 : 0;
+        int entityKinds = layout.entitySeen().map(e -> e.kinds().size()).orElse(0);
+        String expected = "AggregatingMergeTree\t" + (layout.rollups().size() + attack + entity) + "\n"
+                + "MaterializedView\t" + (views + attack + link + entityKinds) + "\n"
                 + "MergeTree\t" + layout.tables().size() + "\n"
-                + (attack == 1 ? "View\t1\n" : "");
+                + (attack + entity > 0 ? "View\t" + (attack + entity) + "\n" : "");
         assertEquals(expected, query("SELECT engine, count() FROM system.tables WHERE database = currentDatabase() "
                 + "GROUP BY engine ORDER BY engine"));
     }
