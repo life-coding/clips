@@ -1,6 +1,7 @@
 package dev.clipsplatform.data.store.clickhouse.http;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 import java.time.Duration;
@@ -25,10 +26,11 @@ class ClickHouseConnectionLimitTest {
 
     @Test
     void urlUnderTheLimitIsSent() {
-        // 닫힌 포트라 연결 실패(UNKNOWN)여야 한다 — 상한 검사에 걸리지 않았다는 뜻.
+        // 닫힌 포트라 보내기는 실패한다. 실패 모양은 환경마다 다르다 — 거절(UNKNOWN)이거나, 방화벽이 버리면 연결 시간 상한
+        // (TIMEOUT_EXCEEDED, CI 러너에서 그랬다). 여기서 보는 것은 "상한 검사에 걸리지 않고 보내러 갔다"뿐이다.
         ClickHouseException e = assertThrows(ClickHouseException.class,
                 () -> connection.execute("SELECT {p0:String}", Map.of("p0", "x".repeat(1000)), Map.of(),
                         Duration.ofSeconds(1)));
-        assertEquals(ClickHouseException.UNKNOWN, e.code());
+        assertNotEquals(ClickHouseException.REQUEST_TOO_LARGE, e.code());
     }
 }
