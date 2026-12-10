@@ -107,7 +107,9 @@ data-query 검증기가 실행 **전에** 422로 거절한다. 실행 시점 거
 |---|---|
 | filter_ops | 14개 전부 |
 | aggregation_kinds | 5개 전부 |
-| metric_ops | count, sum, distinct_count |
+| metric_ops | count, sum, distinct_count, percentile(G21 — 정확 계산만: 값을 모두 들고 선형 보간. 근사 질의도 정확으로 답한다 — spec/ir 3.33 안. 값 32개 = 메모리 항목 하나로 세어 상한을 넘으면 `limit-exceeded`/`max_bytes`) |
+| having (S13) | `group_by` 표를 만든 뒤 정렬·limit 앞에서 거른다(별도 capability 없음, query-engine.md §5.11) |
+| sources | records만(attacks·entities, attacks 시계열은 4.14로 거절) |
 | intervals | 기준 구현과 같은 14개 |
 | exact_distinct_count | **true** (HashSet. 메모리 상한을 넘으면 근사로 바꾸지 않고 `limit-exceeded`/`max_bytes`) |
 | case_sensitive_match | true |

@@ -35,9 +35,13 @@ import java.util.Set;
  * 집계 하나의 누적기. 스레드 안전하지 않다(검색 한 번에 하나, 순차 수집).
  *
  * <p>메모리: 그룹·고유값 수의 합을 세어 {@code maxEntries}를 넘으면 {@code limit-exceeded}({@code max_bytes})로
- * 거절한다. 부분 결과를 돌려주지 않는다(§3.5와 같은 이유).
+ * 거절한다. 백분위 입력 값은 {@value #PERCENTILE_VALUES_PER_ENTRY}개를 항목 하나로 센다(값 하나 8바이트, 항목 하나
+ * {@link LuceneEngine#BYTES_PER_AGG_ENTRY}바이트). 부분 결과를 돌려주지 않는다(§3.5와 같은 이유).
  */
 final class Aggregator {
+
+    /** 백분위 입력 값 몇 개를 메모리 항목 하나로 셀지: 항목 크기 ÷ double 크기. */
+    static final int PERCENTILE_VALUES_PER_ENTRY = (int) (LuceneEngine.BYTES_PER_AGG_ENTRY / Double.BYTES);
 
     /** 문서 하나의 값. 집계에 필요한 이름만 읽는다. */
     interface Doc {
@@ -328,7 +332,10 @@ final class Aggregator {
             for (Metric metric : metrics) {
                 row.add(group.getValue().value(metric));
             }
-            rows.add(row(row));
+            // spec/ir §3.36: 지표 계산 뒤·정렬과 limit 앞에서 거른다 — limit은 조건에 맞는 그룹 가운데 상위다.
+            if (Having.matches(row, groupBy)) {
+                rows.add(row(row));
+            }
         }
         sortRows(rows, groupBy.effectiveSort(), groupBy.fields(), metrics);
         if (rows.size() > groupBy.limit()) {
@@ -354,6 +361,15 @@ final class Aggregator {
         rows.sort((left, right) -> {
             for (AggSortKey key : sort) {
                 int index = columnNames.indexOf(key.key());
+                boolean metric = index >= dimensions.size();
+                if (metric && (left.get(index) == null || right.get(index) == null)) {
+                    // spec/ir 3.26: 지표가 null(percentile의 빈 입력)인 행은 asc·desc 모두 맨 뒤다 — 기준 구현과 같다.
+                    int result = Boolean.compare(left.get(index) == null, right.get(index) == null);
+                    if (result != 0) {
+                        return result;
+                    }
+                    continue;
+                }
                 int result = compareScalars(left.get(index), right.get(index));
                 if (key.order() == SortOrder.DESC) {
                     result = -result;
@@ -401,8 +417,11 @@ final class Aggregator {
         return new ResultColumn(field, ColumnRole.DIMENSION, type, false);
     }
 
-    /** 지표 컬럼 타입: double 값을 더했으면 double, 아니면 int64. distinct_count는 정확히 센다. */
+    /** 지표 컬럼 타입: double 값을 더했으면 double, 아니면 int64. distinct_count는 정확히 센다. percentile은 double(3.35). */
     private ResultColumn metricColumn(Metric metric) {
+        if (metric.op() == MetricOp.PERCENTILE) {
+            return new ResultColumn(metric.columnName(), ColumnRole.METRIC, FieldValueType.DOUBLE, false);
+        }
         FieldValueType type = FieldValueType.INT64;
         if (metric.op() == MetricOp.SUM && observed.contains(metric.field().orElseThrow())
                 && catalog.primaryType(metric.field().orElseThrow()).orElse(null) == FieldValueType.DOUBLE) {
@@ -423,6 +442,8 @@ final class Aggregator {
         private double decimalSum;
         private boolean decimal;
         private Map<String, Set<Object>> distinct;
+        /** percentile 칸마다 입력 값(정확 계산 — 값을 모두 든다). 키 = 칸 이름. */
+        private Map<String, Percentile.Values> percentiles;
 
         Accumulator(long firstOffset, Aggregator owner, Object[] first) {
             this.firstOffset = firstOffset;
@@ -481,7 +502,23 @@ final class Aggregator {
                         }
                     }
                 }
-                case MIN, MAX, AVG, PERCENTILE -> throw new IllegalStateException(
+                case PERCENTILE -> {
+                    Object value = doc.scalar(metric.field().orElseThrow());
+                    // 3.31: 값이 없거나 NaN이면 입력이 아니다. 수 필드만(4.17은 검사기가 지켰다).
+                    if (value instanceof Number number && !Double.isNaN(number.doubleValue())) {
+                        if (percentiles == null) {
+                            percentiles = new HashMap<>();
+                        }
+                        Percentile.Values values = percentiles.computeIfAbsent(metric.columnName(),
+                                ignored -> new Percentile.Values());
+                        values.add(number.doubleValue());
+                        if (values.size() % PERCENTILE_VALUES_PER_ENTRY == 1) {
+                            // 값 묶음 하나(항목 하나 크기)를 새로 쓰기 시작했다.
+                            owner.grow();
+                        }
+                    }
+                }
+                case MIN, MAX, AVG -> throw new IllegalStateException(
                         "지원하지 않는 지표다(capability 검사를 거치지 않았다): " + metric.op().wireName());
             }
         }
@@ -494,7 +531,12 @@ final class Aggregator {
                         : (long) distinct.getOrDefault(metric.columnName(), Set.of()).size();
                 // S7 지표는 이 엔진의 capabilities.metricOps에 없다. 실행 계층(QueryValidator)이 실행 전에
                 // unsupported-capability로 거절하므로 여기 닿으면 검증을 건너뛴 호출이다 — 틀린 값을 내지 않고 멈춘다.
-                case MIN, MAX, AVG, PERCENTILE -> throw new IllegalStateException(
+                // 근사(approximate: true)도 정확으로 답한다 — 정확은 순위 오차 0이라 3.33 계약 안이다. 입력이 없으면 null(3.31).
+                case PERCENTILE -> {
+                    Percentile.Values values = percentiles == null ? null : percentiles.get(metric.columnName());
+                    yield values == null ? null : values.exact(metric.percentile().getAsInt());
+                }
+                case MIN, MAX, AVG -> throw new IllegalStateException(
                         "지원하지 않는 지표다(capability 검사를 거치지 않았다): " + metric.op().wireName());
             };
         }
