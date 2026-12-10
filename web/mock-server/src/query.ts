@@ -12,7 +12,7 @@ import { runAggregation } from './aggregate.ts';
 import { attackOverlaps, attackRows } from './attacks.ts';
 import { entityRows } from './entities.ts';
 import { parseMockDsl } from './dsl.ts';
-import { evaluateFilter } from './ir-filter.ts';
+import { checkFilterPatterns, evaluateFilter } from './ir-filter.ts';
 import { KNOWN_FIELDS, type MockEvent } from './log-store.ts';
 import {
   badRequest,
@@ -227,6 +227,7 @@ export function runSearch(
   const source = hasIr ? (record['ir'] as Record<string, unknown>) : record;
   const timeRange = readTimeRange(source['time_range']);
   const filter = hasIr ? (source['filter'] ?? null) : parseMockDsl(String(record['dsl'] ?? ''));
+  if (filter !== null) checkFilterPatterns(filter, hasIr ? '/ir/filter' : '/dsl');
   const sort = readSort(source['sort']);
   const requestedLimit = source['limit'];
   const limit =
@@ -322,6 +323,7 @@ export function runStats(
   const source = hasIr ? (record['ir'] as Record<string, unknown>) : record;
   const timeRange = readTimeRange(source['time_range']);
   const filter = hasIr ? (source['filter'] ?? null) : parseMockDsl(String(record['dsl'] ?? ''));
+  if (filter !== null) checkFilterPatterns(filter, hasIr ? '/ir/filter' : '/dsl');
   const aggregation = source['aggregation'];
   if (aggregation === undefined) throw badRequest('aggregation이 없다.');
 

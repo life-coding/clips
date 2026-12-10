@@ -388,6 +388,101 @@ export const IR_EXAMPLES: readonly IrExample[] = [
     }
   },
   {
+    "id": "q24-ends-with",
+    "kind": "search",
+    "file": "spec/ir/examples/search/q24-ends-with.json",
+    "comment": "S15 끝 일치(I3 검색 종류 suffix) — 공격명이 RCE로 끝나는 위협 로그. 글자를 해석하지 않는다(README §3.7, 3.5). 대소문자 무시(기본)",
+    "querySetId": "Q24",
+    "ir": {
+      "$comment": "S15 끝 일치(I3 검색 종류 suffix) — 공격명이 RCE로 끝나는 위협 로그. 글자를 해석하지 않는다(README §3.7, 3.5). 대소문자 무시(기본)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "and",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          },
+          {
+            "op": "ends_with",
+            "field": "signature",
+            "value": "RCE"
+          }
+        ]
+      },
+      "sort": [
+        {
+          "field": "event_time",
+          "order": "desc"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  {
+    "id": "q25-wildcard",
+    "kind": "search",
+    "file": "spec/ir/examples/search/q25-wildcard.json",
+    "comment": "S15 와일드카드(I3 wildcard) — 공격명이 EXPLOIT로 시작해 어딘가에 SMB가 든 것. 값 전체에 맞춘다(앞뒤 고정, 3.43) — 그래서 끝에 *. 글자 그대로의 별표는 \\* (3.44)",
+    "querySetId": "Q25",
+    "ir": {
+      "$comment": "S15 와일드카드(I3 wildcard) — 공격명이 EXPLOIT로 시작해 어딘가에 SMB가 든 것. 값 전체에 맞춘다(앞뒤 고정, 3.43) — 그래서 끝에 *. 글자 그대로의 별표는 \\* (3.44)",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "wildcard",
+        "field": "signature",
+        "pattern": "EXPLOIT*SMB*"
+      },
+      "sort": [
+        {
+          "field": "event_time",
+          "order": "desc"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  {
+    "id": "q26-regex",
+    "kind": "search",
+    "file": "spec/ir/examples/search/q26-regex.json",
+    "comment": "S15 정규식(I3 regex) — 'ET SCAN …'·'ET POLICY …' 공격명. 부분 문법(3.45): 앞뒤 고정이라 ^·$ 없이, 끝의 .*로 나머지. 대소문자 구분",
+    "querySetId": "Q26",
+    "ir": {
+      "$comment": "S15 정규식(I3 regex) — 'ET SCAN …'·'ET POLICY …' 공격명. 부분 문법(3.45): 앞뒤 고정이라 ^·$ 없이, 끝의 .*로 나머지. 대소문자 구분",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "regex",
+        "field": "signature",
+        "pattern": "ET (SCAN|POLICY) .*",
+        "case_sensitive": true
+      },
+      "sort": [
+        {
+          "field": "event_time",
+          "order": "desc"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  {
     "id": "q02-count",
     "kind": "stats",
     "file": "spec/ir/examples/stats/q02-count.json",
@@ -1192,6 +1287,36 @@ export const IR_EXAMPLES: readonly IrExample[] = [
           }
         ],
         "limit": 20
+      }
+    }
+  },
+  {
+    "id": "q27-regex-top-n",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q27-regex-top-n.json",
+    "comment": "S15 정규식 + 집계 — 'Trojan/…'·'Win32/…' 꼴 악성코드 공격명(예: Trojan/Win32.SmartFortress2012)을 낸 출발지 상위 10. 값 전체가 맞아야 한다(3.43). 클래스 안의 점은 글자, 빼기는 \\-로 이스케이프(3.45). 슬래시는 메타가 아니다",
+    "querySetId": "Q27",
+    "ir": {
+      "$comment": "S15 정규식 + 집계 — 'Trojan/…'·'Win32/…' 꼴 악성코드 공격명(예: Trojan/Win32.SmartFortress2012)을 낸 출발지 상위 10. 값 전체가 맞아야 한다(3.43). 클래스 안의 점은 글자, 빼기는 \\-로 이스케이프(3.45). 슬래시는 메타가 아니다",
+      "version": "v0",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "filter": {
+        "op": "regex",
+        "field": "signature",
+        "pattern": "(Trojan|Win32)/[A-Za-z0-9_.\\-]+"
+      },
+      "aggregation": {
+        "kind": "top_n",
+        "field": "src_ip",
+        "metric": {
+          "op": "count",
+          "alias": "events"
+        },
+        "order": "desc",
+        "limit": 10
       }
     }
   }
