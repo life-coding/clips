@@ -7,7 +7,7 @@
  * - 모르는 `viz.kind` → "이 콘솔이 그릴 수 없는 위젯" 자리만(README §8).
  * - 화면이 꺼짐(SC-D4)·필수 인자 없음 → 화면(BoardPage)이 위젯 대신 안내를 둔다.
  */
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   readViz,
   type ContentBoard,
@@ -66,6 +66,7 @@ import {
   type Labeler,
 } from './shape.ts';
 import { bucketSpan, useWidgetData, type SlotQueryParts, type WidgetData } from './useWidgetData.ts';
+import { AuxFailure, CardRetryContext } from './CardFailure.tsx';
 import { ChainBody, EventStripBody, HeatmapWeekBody, LayersBody, PhaseBody, deltaBadge, filtersAfterExtras, needsTableExtras, reduceTile, seriesOverlay, tableExtras, tileBaseline, tileSpark, type TableExtras } from './S11Views.tsx';
 
 /** 격자 한 줄 높이·간격(px). 차트 높이를 콘텐츠의 `h`에서 정하는 데 쓴다(board.css의 간격과 같다). */
@@ -181,6 +182,9 @@ export function WidgetView(props: WidgetViewProps) {
   );
   // S13: 근사 백분위 칸 " (근사)"·공격 시계열 "시작한 공격 수"(approx.ts). widget이 같으면 같은 객체.
   const facts = useMemo(() => widgetQueryFacts(widget), [widget]);
+  // J26: 이 카드만 다시 읽기(보조 질의·원천 실패의 "다시 시도").
+  const [retry, setRetry] = useState(0);
+  const retryCard = useCallback(() => setRetry((count) => count + 1), []);
   const viz = useMemo(() => {
     const raw = readViz(widget.viz);
     return raw === null ? null : relabelViz(raw, facts);
@@ -197,6 +201,7 @@ export function WidgetView(props: WidgetViewProps) {
     refreshSeconds: item.refresh_s,
     queue,
     reloadToken,
+    retryToken: retry,
     paramFields: item.param_fields,
     maxBuckets: viz?.kind === 'stacked_bar' ? MAX_BAR_BUCKETS : MAX_BUCKETS,
     ...(props.slot === undefined ? {} : { slot: props.slot }),
@@ -279,6 +284,7 @@ export function WidgetView(props: WidgetViewProps) {
   const intrinsic = viz !== null && ['gantt', 'top_table', 'list', 'matrix', 'bar', 'stat'].includes(viz.kind);
 
   return (
+    <CardRetryContext.Provider value={retryCard}>
     <section
       className={`cb-widget${viz?.kind === 'stat' ? ' cb-widget--stat' : ''}`}
       style={{
@@ -375,7 +381,12 @@ export function WidgetView(props: WidgetViewProps) {
         ) : blocked ? (
           <div className="cb-placeholder">–</div>
         ) : load.error !== null ? (
-          <ProblemView error={load.error} />
+          <div className="cb-cardfail">
+            <ProblemView error={load.error} />
+            <button type="button" className="cb-linkbutton" onClick={retryCard}>
+              다시 시도
+            </button>
+          </div>
         ) : load.data === null ? (
           <Skeleton label={`${widget.title} 불러오는 중`} block={viz.kind !== 'stat'} lines={1} />
         ) : (
@@ -405,6 +416,7 @@ export function WidgetView(props: WidgetViewProps) {
       {slowRaw && <footer className="cb-widget__foot">원본에서 계산 — 느릴 수 있음</footer>}
       {(load.data?.limitedTo ?? null) !== null && <footer className="cb-widget__foot">상위 {load.data?.limitedTo}개만 계산</footer>}
     </section>
+    </CardRetryContext.Provider>
   );
 }
 
@@ -596,7 +608,7 @@ function VizBody(props: VizBodyProps) {
     case 'top_table':
     case 'list': {
       const extras = needsTableExtras(viz) ? tableExtras(viz, data, rows) : null;
-      if (extras?.error != null) return <div className="cb-placeholder" role="alert">{extras.error}</div>;
+      if (extras?.error != null) return <AuxFailure failed={extras.failed} />;
       return (
         <TableBody
           {...(extras === null ? {} : { extras })}

@@ -2,7 +2,7 @@
  * J15 화면: 보조 질의(then 빈 값이면 보내지 않음, 실패면 카드 오류), 위험 점수 이유 칩, 기준선(쌓는 중·평소 범위·지난주 배지),
  * 탭 머리 "!"(badge.when outside_baseline), 카드 장비 유형 칩. fetch 대역(AGENTS.md §6).
  */
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ContentBoard, ContentWidget } from '@web/api-client';
 import { BoardPage } from '../content/BoardPage.tsx';
@@ -208,10 +208,16 @@ describe('위험 점수·보조 질의 (§4.21·§4.23·§4.28)', () => {
     expect(within(card).queryByText('DDoS 방어')).toBeNull();
   });
 
-  it('보조 질의가 실패하면 점수를 그리지 않고 카드 오류', async () => {
-    serve(board([RISK], null), { highFails: true });
+  it('보조 질의가 실패하면 점수를 그리지 않고 카드 오류 — 어느 질의가 왜(J26), "다시 시도"는 그 카드만 다시 읽는다', async () => {
+    const calls = serve(board([RISK], null), { highFails: true });
     renderBoard();
-    expect(await screen.findByText('일부 질의 실패 — 다시 시도')).toBeTruthy();
+    const alert = await screen.findByRole('alert');
+    expect(within(alert).getByText('일부 질의 실패')).toBeTruthy();
+    expect(within(alert).getByText('high')).toBeTruthy();
+    expect(alert.textContent).toContain('HTTP 500 boom');
+    const before = calls.length;
+    fireEvent.click(within(alert).getByRole('button', { name: '다시 시도' }));
+    await waitFor(() => expect(calls.length).toBeGreaterThan(before));
   });
 
   it('then 값이 0개면 그 질의를 보내지 않는다(빈 결과 — 점수 항목 0)', async () => {

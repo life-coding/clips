@@ -53,6 +53,7 @@ import {
   withDefaults,
   type Band,
 } from './compute/baseline.ts';
+import { AuxFailure, failedInputs, type FailedInput } from './CardFailure.tsx';
 import { evaluateChain, stageEvidence, verdictText, type ChainRow } from './compute/chain.ts';
 import { searchHref, type DrillContext } from './drilldown.ts';
 import { phaseRatio, phaseRow, type PhaseCells } from './compute/phase.ts';
@@ -235,6 +236,8 @@ export interface TableExtras {
   readonly rankRows: (labeler: Labeler, seen: ReadonlySet<string> | null) => RankRow[];
   readonly columns: ReturnType<typeof tableColumns>;
   readonly error: string | null;
+  /** 실패한 보조 질의(J26) — 카드가 이름·사유·다시 시도를 그린다. */
+  readonly failed: readonly FailedInput[];
 }
 
 /** 순위 표의 S11 계산(점수·행 추이·순위 변화). 점수 보조 질의가 하나라도 실패하면 오류(§4.28 — 일부로 판정하면 뜻이 바뀐다). */
@@ -252,10 +255,12 @@ export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRo
   const aux = data.aux ?? new Map();
   let rows = baseRows;
   let error: string | null = null;
+  let failed: FailedInput[] = [];
   if (viz.kind === 'top_table' && viz.score !== undefined) {
     const score = viz.score as unknown as ExpandedScore;
     const needed = new Set(score.columns.map((column) => column.input ?? 'main').filter((id) => id !== 'main'));
-    if ([...needed].some((id) => aux.get(id)?.error != null)) error = '일부 질의 실패 — 다시 시도';
+    failed = failedInputs(aux, needed);
+    if (failed.length > 0) error = '일부 질의 실패 — 다시 시도';
     else {
       const inputs = new Map([...needed].map((id) => [id, aux.get(id)?.rows ?? []] as const));
       // S14: 점수 칸 within_range는 화면 기간으로(되돌아보기로 질의 기간이 길어져도).
@@ -286,6 +291,7 @@ export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRo
     rows,
     columns,
     error,
+    failed,
     rankRows: (labeler, seen) =>
       tableRows(viz.columns, rows, labeler, seen).map((row, at) => {
         const source = rows[at] ?? {};
@@ -374,7 +380,8 @@ export function ChainBody({
   const [open, setOpen] = useState<{ readonly row: string; readonly stage: number } | null>(null);
   const aux = data.aux ?? new Map();
   const needed = new Set(viz.stages.map((stage) => stage.input ?? 'main').filter((id) => id !== 'main'));
-  if ([...needed].some((id) => aux.get(id)?.error != null)) return <div className="cb-placeholder" role="alert">일부 질의 실패 — 다시 시도</div>;
+  const failed = failedInputs(aux, needed);
+  if (failed.length > 0) return <AuxFailure failed={failed} />;
   const results = new Map<string, readonly ResultRow[]>([['main', data.rows], ...[...aux].map(([id, result]) => [id, result.rows ?? []] as const)]);
   const rows: ChainRow[] = evaluateChain(viz, results, data.range.toMs - data.range.fromMs);
   if (rows.length === 0 || rows.every((row) => row.verdict === 'none' && row.stages.every((stage) => stage.count === 0))) {
@@ -572,7 +579,9 @@ export function LayersBody({
           <section key={at} className="cb-layers__layer" aria-label={layer.label ?? `층 ${at + 1}`}>
             {layer.label !== undefined && <div className="cb-layers__label">{layer.label}</div>}
             {result === undefined || result.rows === null || result.error != null ? (
-              <div className="cb-placeholder" style={{ height: layerHeight }}>이 층을 읽지 못함</div>
+              <div style={{ minHeight: layerHeight }}>
+                <AuxFailure failed={result?.error != null ? failedInputs(aux, [input]) : [{ id: input, reason: '결과 없음' }]} message="이 층을 읽지 못함" />
+              </div>
             ) : (
               (() => {
                 const shaped = shapeTimeSeries(layer.chart, result.rows, data.range, step, 0, labeler);

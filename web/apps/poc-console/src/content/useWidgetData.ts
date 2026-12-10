@@ -95,6 +95,8 @@ interface Inputs {
   readonly queue: QueryQueue;
   /** 바뀌면 곧바로 다시 읽는다(사용자의 "새로 고침"). */
   readonly reloadToken: number;
+  /** 카드 하나만 다시 읽기(J26 "다시 시도"). 화면 전체 새로고침(`reloadToken`)과 따로. */
+  readonly retryToken?: number;
   /** 자리의 `param_fields`(S8). 없으면 인자 `fields` 전체. */
   readonly paramFields: ParamFields;
   /** 자동 간격이 고를 버킷 수 상한(막대는 96, 그 밖 360). */
@@ -333,7 +335,7 @@ export function useWidgetData(inputs: Inputs): WidgetLoad {
       if (timer !== null) clearTimeout(timer);
     };
     // 조건(주소 상태)·위젯·새로 고침 요청·보임이 바뀔 때만 다시 시작한다. 나머지 입력은 latest로 읽는다.
-  }, [inputs.widget.id, inputs.board.id, stateKey, extraKey, memoryKey, inputs.blocked, inputs.reloadToken, visible]);
+  }, [inputs.widget.id, inputs.board.id, stateKey, extraKey, memoryKey, inputs.blocked, inputs.reloadToken, inputs.retryToken, visible]);
 
   return load_;
 }

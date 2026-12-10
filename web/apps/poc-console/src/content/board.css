@@ -1233,3 +1233,22 @@ tr:focus .cb-cellacts,
     white-space: normal;
   }
 }
+
+/* J26 보조 질의 실패: 어느 질의가 왜 실패했는지 + 다시 시도. */
+.cb-auxfail {
+  text-align: left;
+}
+
+.cb-auxfail__list {
+  margin: 4px 0;
+  padding-left: 18px;
+  font-size: var(--font-size-xs);
+  color: var(--text-secondary);
+}
+
+.cb-cardfail {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+}
