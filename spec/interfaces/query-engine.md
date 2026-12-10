@@ -402,6 +402,7 @@ public enum FieldUse {
 | 5.9 | 하위 호환: S3 이전 생성자는 빈 맵을 채운다. 빈 맵은 "필드별 제약을 알리지 않음"이며 S3 이전과 똑같이 실행 시점에만 거절된다. 이 항목만은 "없으면 못 한다"로 읽지 않는다(제약 목록이므로, remote-query.yaml `RemoteCapabilities`) |
 | 5.10 | **원천 (S8).** `sources`에 없는 원천(`source: "attacks"` 등, spec/ir/README.md §3.3)의 질의는 위 계층(data-query)이 실행 **전에** `unsupported-capability`(422)로 거절한다. 원천마다 필드 이름 공간이 다르므로 §5.6 `unsupportedFieldUses`의 키는 **`records` 원천의 필드**만 가리킨다. 원천 `attacks`를 지원하는 엔진은 그 원천의 모든 필드·연산(README §3.3 표)을 지원해야 한다 — 일부만 하는 상태를 알릴 칸은 두지 않는다(못 하면 원천 전체를 빼고 알린다) |
 | 5.11 | **집계 뒤 조건·백분위·공격 시계열 (S13).** `group_by`를 지원하는 엔진은 `having`(spec/ir/README.md §3.6)도 지원해야 한다 — 따로 알리는 칸이 없다(그룹 표를 만든 뒤 거르는 일이라 어느 엔진이든 된다). `percentile`은 `metricOps`에 `"percentile"`을 넣어 알리고, 정확 계산(`approximate: false`)을 못 하면 그 질의를 4.10으로 거절한다. 원천 `attacks`의 `time_series`(버킷 = 시작 시각)는 `sources`에 `attacks`를 알린 엔진이 해야 한다(§5.10 "그 원천의 모든 연산") — 구현 전까지 위 계층이 거절한다 |
+| 5.12 | **끝 일치·와일드카드·정규식 (S15).** `ends_with`·`wildcard`·`regex`(spec/ir/README.md §3.7)는 `filterOps`에 그 이름을 넣어 알린다. 알리지 않은 연산을 쓴 질의는 위 계층이 실행 **전에** `unsupported-capability`(422)로 거절한다(4.10). 무늬 문법·상한(4.18 `invalid-pattern`·4.19 `query-too-complex`)은 엔진 능력이 아니라 IR 규칙이라 위 계층이 엔진보다 먼저 본다 — 엔진은 검사를 통과한 무늬만 받는다. 엔진은 **선형 시간 실행기**만 쓴다(RE2·RE2/J·자동자 — 역추적 `java.util.regex`·PCRE 금지). 자동자가 엔진 한도를 넘으면 그 질의를 `query-too-complex`로 거절한다. 색인 없이 훑어도 미지원이 아니다(5.2) — 앞이 `*`·`.*`인 무늬처럼 비싼 질의는 `warnings`에 적는다 |
 
 ### Q1~Q12 지원 여부
 
@@ -434,6 +435,7 @@ H1이 만드는 테스트용 구현이다. 작은 레코드 목록에 IR을 그�
 - 버전: **v0**.
 - 변경 기록: **S7 (2026-12-09)** — IR에 지표 `min`·`max`·`avg`(spec/ir/README.md §3.2). 이 인터페이스의 모양은 그대로이고 `metricOps` 집합의 값과 `METRIC` 쓰임의 대상만 늘었다. 결과 컬럼 타입: `min`·`max`는 필드 타입, `avg`는 `DOUBLE`, 입력 값이 없으면 `null`(§3.2 3.22·3.23).
 - 변경 기록: **S8 (2026-12-09)** — `Capabilities`에 구성요소 `sources`(§5.10)를 끝에 더했다. S8 이전 생성자 두 개는 `{"records"}`를 채운다. 원격 저장소는 remote-query.yaml `RemoteCapabilities.sources`(선택, 없으면 `["records"]`).
+- 변경 기록: **S15 (2026-12-10)** — `filterOps`의 값에 `ends_with`·`wildcard`·`regex`가 더해졌다(§5.12). 인터페이스 모양은 그대로다. 기준 구현(§6.4 "v0의 모든 연산")은 H가 S15 후속으로 셋을 더하고, 그때까지 위 계층이 4.10으로 거절한다.
 - 같은 메이저 버전에서 **허용**: 새 메서드 추가(기본 구현을 함께 제공), `Capabilities`에 항목 추가, `Outcome` 레코드에 필드 추가, `FieldValueType` 값 추가.
 - 같은 메이저 버전에서 **금지**: 메서드 시그니처 변경, §3 강제 사항 삭제·완화, §4 스트리밍 규약 변경, `ExecutionContext`에 필수 항목 추가.
 - 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다(AGENTS.md §5.4).

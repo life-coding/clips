@@ -47,7 +47,7 @@
 
 | # | 규칙 |
 |---|---|
-| 3.1 | **값이 없는 필드에 대한 모든 비교는 거짓이다.** `eq`, `ne`, `lt`, `in`, `range`, `contains`, `starts_with` 모두 그렇다. 3값 논리(NULL)를 쓰지 않는다 |
+| 3.1 | **값이 없는 필드에 대한 모든 비교는 거짓이다.** `eq`, `ne`, `lt`, `in`, `range`, `contains`, `starts_with`, `ends_with`, `wildcard`, `regex` 모두 그렇다. 3값 논리(NULL)를 쓰지 않는다 |
 | 3.2 | 따라서 "없거나 다르다"는 `{"op":"not","node":{"op":"eq",...}}`로, "있고 다르다"는 `ne`로 표현한다. **`ne`와 `not`+`eq`는 다르다** |
 | 3.3 | `exists`는 Journal 레코드에 그 `Field`가 담겼는지와 같은 뜻이다(spec/journal/README.md §2: 값이 없는 필드는 담지 않는다) |
 | 3.4 | 시간 범위는 **반열린 구간 `[from, to)`** 다. `range`의 기본 경계도 같다(`include_from: true`, `include_to: false`) |
@@ -340,6 +340,59 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 예제: [q20](examples/stats/q20-slow-scan-having.json)(느린 포트 스캔 — 고유 포트 ≥ 20, 건수와 무관), [q22](examples/stats/q22-entities-first-seen-having.json)(장비를 가로지른 처음 본 IP).
 
+### 3.7 끝 일치·와일드카드·정규식 (S15)
+
+> 쉬운 요약: "공격명이 `RCE`로 끝나는 로그"(끝 일치), "`EXPLOIT*SMB*` 무늬의 공격명"(와일드카드), "`ET (SCAN|POLICY) .*`에 맞는 공격명"(정규식)을 찾는다.
+> I3(#206) 검색 종류 표에서 IR에 없던 넷 가운데 셋이다. **원문 전체에서 낱말 찾기(자유 검색)는 넣지 않았다** — 원문에 전문 색인이 필요하다(§10 I12).
+
+| 연산 | 노드 | 뜻 |
+|---|---|---|
+| `ends_with` | `Match`(`contains`·`starts_with`와 같은 모양: `value`, `case_sensitive`) | 값이 `value`로 끝난다. 글자를 해석하지 않는다(3.5) |
+| `wildcard` | `Pattern`(`pattern`, `case_sensitive`) | **값 전체**가 무늬에 맞는다. `*` = 코드 포인트 0개 이상, `?` = 코드 포인트 하나 |
+| `regex` | `Pattern` | **값 전체**가 아래 정규식 부분 문법에 맞는다 |
+
+| # | 규칙 |
+|---|---|
+| 3.42 | **문자열 타입 필드에만**(`string`, `string[]`의 원소, `country`). 값이 없으면 거짓(3.1), 목록 필드는 원소 하나라도 맞으면 참(3.14와 같다). `ip`·수·시각 필드는 거절(4.5) — IP 글자 무늬가 필요하면 범위(CIDR, I3 목록 `cidr`)를 쓴다 |
+| 3.43 | **앞뒤 고정(anchored).** `wildcard`·`regex`는 값 전체가 맞아야 참이다. 부분 일치는 무늬에 적는다(`*RCE*`, `.*RCE.*`). 고른 이유: Lucene의 `WildcardQuery`·`RegexpQuery`가 색인된 말(term) 전체에 맞추고, ClickHouse·기준 구현은 앞뒤를 붙이기(`^(?:…)$`)만 하면 같아진다. 반대(부분 일치 기본)로 하면 Lucene이 모든 무늬 앞뒤에 `.*`를 붙여 말 사전 전체를 훑는다 |
+| 3.44 | **와일드카드 이스케이프.** `\*`·`\?`·`\\`만 글자 그대로다. 그 밖의 `\` 뒤 글자는 문법 오류(4.18). 그 밖의 모든 글자(`.`·`[`·`%`·`_` 포함)는 글자 그대로다 — SQL `LIKE`의 `%`·`_`는 엔진이 번역할 때 이스케이프한다 |
+| 3.45 | **정규식 부분 문법** — RE2(ClickHouse)·Lucene `RegExp`·선형 자동자(기준 구현)가 **같은 뜻**으로 읽는 것만 받는다. 아래 문법 밖은 문법 오류(4.18) |
+| 3.46 | **`.`은 줄바꿈을 포함한 아무 코드 포인트 하나다**(RE2 `(?s)`). `?`(와일드카드)·`.`(정규식)·문자 클래스는 바이트·UTF-16 단위가 아니라 **코드 포인트** 하나에 맞는다 |
+| 3.47 | **대소문자.** `case_sensitive`가 거짓(기본)이면 **ASCII 글자(`A`~`Z` ↔ `a`~`z`)만** 접는다 — 값과 무늬 모두. ASCII 밖 글자는 그대로 비교한다. `ends_with`는 `contains`·`starts_with`와 같은 3.6 규칙(노드의 `case_sensitive`) 그대로다. 무늬 연산만 ASCII로 좁힌 이유: Lucene `RegExp`의 대소문자 무시 플래그가 ASCII 전용이고, RE2 `(?i)`는 유니코드 접기라 엔진마다 답이 갈린다(I10과 같은 문제를 처음부터 막는다). RE2 엔진은 `(?i)`를 쓰지 않고 ASCII 글자를 `[aA]`로 펼쳐 번역한다 |
+| 3.48 | **필드의 `collation`·`normalize`를 쓰지 않는다** — 무늬 연산의 대소문자는 3.47만 본다(3.6과 같은 결정). `country`는 저장 전에 정규화되어(`upper_ascii`) 있으므로 그 값에 맞춘다 |
+| 3.49 | **비용.** 무늬 연산은 색인을 못 쓰면 전체를 훑는다 — 느린 것은 미지원이 아니다(query-engine.md §5.2). 앞이 `*`·`.*`인 무늬는 Lucene에서 말 사전 전체를 훑는다. 엔진은 그런 질의에 `warnings`를 적을 수 있다. 실행 계층 상한(시간·행)은 그대로 적용된다 |
+
+**정규식 부분 문법 (3.45).** 메타 글자는 `. * + ? ( ) [ ] { } | \ ^ $`와 **Lucene 전용 연산 글자 `@ & ~ < > # "`**다. 메타 글자를 글자 그대로 쓰려면 `\`를 앞에 붙인다(`\.`, `\@`). Lucene 전용 글자를 메타로 둔 이유: 이스케이프하지 않으면 Lucene은 연산(`@` = 아무 문자열, `<1-5>` = 수 범위 …)으로, RE2는 글자로 읽어 답이 갈린다 — IR에서는 둘 다 이스케이프해야만 쓸 수 있게 해서 뜻을 하나로 만든다.
+
+```
+무늬     = 가지 ( "|" 가지 )*                     가지는 비어 있을 수 없다
+가지     = 조각+
+조각     = 원자 수량자?                           수량자는 겹치지 않는다(a**, a+? 금지 — 게으른·소유 수량자 없음)
+수량자   = "*" | "+" | "?" | "{" n "}" | "{" n ",}" | "{" n "," m "}"      0 ≤ n ≤ m ≤ 100, "{,m}" 금지
+원자     = 글자 | "\" 메타 | "." | 클래스 | "(" 무늬 ")"                 "(?"로 시작하는 묶음 금지(플래그·이름·둘러보기)
+클래스   = "[" "^"? 항목+ "]"                    항목 = 클래스글자 | 클래스글자 "-" 클래스글자 (앞 ≤ 뒤, 코드 포인트)
+클래스글자 = "\" ( "\" | "]" | "[" | "^" | "-" ) | 그 밖의 글자(줄바꿈 포함, 단 "[" "]" "\" "-" 제외 — "-"는 범위에만)
+글자     = 메타가 아닌 코드 포인트
+```
+
+이 문법을 그대로 옮긴 검사기와 받는·거절하는 무늬의 예는 [spec/verify/s15_contract_test.go](../verify/s15_contract_test.go)(`s15CheckRegex`·`s15CheckWildcard`, 받는 무늬는 RE2로 컴파일되는지도 본다)에 있다 — 구현(H·G)은 같은 예를 시험에 쓴다.
+
+받지 않는 것(엔진마다 뜻이 달라서): `^`·`$`(3.43이 이미 고정), `\d`·`\w`·`\s`·`\b`·`\p{…}`(클래스로 적는다: `[0-9]`), 역참조, `(?i)` 등 플래그, `{,m}`, 빈 가지(`a|`), 빈 클래스(`[]`).
+
+**상한 (적대적 입력 방어 — 4.19).** 무늬 길이 1~256 코드 포인트(스키마). 수량자 `{n,m}`의 m ≤ 100. 묶음 깊이 ≤ 8. `|` ≤ 31(가지 32개). 수량자 수 ≤ 32. 질의 하나의 `wildcard`·`regex` 노드 ≤ 8. 와일드카드의 `*` ≤ 16. 이 상한 안이어도 엔진의 자동자가 엔진 한도를 넘으면(Lucene `determinizeWorkLimit` 등) 그 질의는 `query-too-complex`다. **역추적 정규식 실행기(Java `java.util.regex`, PCRE)는 쓰지 않는다** — 선형 시간 실행기(RE2·RE2/J·자동자)만 쓴다(같은 입력에 지수 시간이 걸리는 무늬가 있다).
+
+**엔진별 기대.**
+
+| 엔진 | `ends_with` | `wildcard` | `regex` | 색인 메모 |
+|---|---|---|---|---|
+| 기준 구현 InMemory (H) | 코드 포인트로 끝 비교(대소문자 3.6) | 코드 포인트 위 선형 무늬 맞추기(`*` 탐욕 + 되돌아가기 한 칸, O(값 × 무늬)) | 문법(3.45)을 자체 파서로 검사한 뒤 **자동자**(Lucene `RegExp` → `CharacterRunAutomaton`, 또는 RE2/J)로. `java.util.regex` 금지 | 없음 |
+| ClickHouse (H) | `endsWith(col, v)`(UTF-8은 바이트 끝 비교 = 코드 포인트 끝 비교) · 대소문자 무시면 `endsWith(lowerUTF8(col), k(v))` | `like`/`ilike`로 번역할 때 `%`·`_`·`\`를 이스케이프. **`_`가 코드 포인트 하나인지 대조 시험으로 확인**하고, 아니면(바이트) `match`(RE2)로 번역. ASCII 접기(3.47)는 `ilike`가 아니라 무늬 펼치기로 | `match(col, '(?s)^(?:p)$')` — RE2라 선형. 대소문자 무시는 `[aA]` 펼치기(3.47) | `ngrambf_v1` 건너뛰기 색인은 `like`·`match`의 고정 조각(n글자 이상)으로 그래뉼을 건너뛴다. `tokenbf_v1`은 낱말 전체만. 지금 칸에는 색인이 없다 — 필요하면 F가 측정 후 둔다 |
+| Lucene (G) | 말 끝 비교 — 역순 말 필드가 없으면 `WildcardQuery("*v")`(말 사전 전체를 훑음 → `warnings`) | `WildcardQuery`(이스케이프는 Lucene 규칙으로 다시) | `RegexpQuery(new RegExp(p, RegExp.NONE))` — 확장 연산 끔, 대소문자 무시는 `RegExp.ASCII_CASE_INSENSITIVE`, `determinizeWorkLimit`을 넘으면 4.19 | 앞이 고정 글자인 무늬만 말 사전을 좁힌다 |
+
+**능력 알림.** 세 연산은 `capabilities().filterOps`에 `"ends_with"`·`"wildcard"`·`"regex"`로 알린다. 알리지 않은 엔진의 질의는 위 계층이 실행 전에 거절한다(4.10, query-engine.md §5.12). 문법·상한 검사(4.18·4.19)는 **엔진과 무관한 IR 규칙**이라 위 계층(H `QueryValidator`) 한 곳이 먼저 본다(§4 검사 순서 ②).
+
+예제: [q24](examples/pending-search/q24-ends-with.json)(끝 일치), [q25](examples/pending-search/q25-wildcard.json)(와일드카드), [q26](examples/pending-search/q26-regex.json)(정규식), [q27](examples/pending/q27-regex-top-n.json)(정규식으로 거른 상위 출발지).
+
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
 이 조건을 어긴 질의는 **스키마 검증을 통과하지만 실행에서 거절**되어야 한다. 오류는 RFC 9457 형식으로 돌려준다(spec/openapi/common.yaml).
@@ -350,7 +403,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.2 | `range.from`과 `range.to`가 둘 다 있으면 같은 `type`이어야 한다 | 같음 |
 | 4.3 | 리터럴 타입이 필드의 선언 타입과 호환되어야 한다(필드 타입은 A1이 소유) | `urn:problem:data.query.field-type-mismatch` |
 | 4.4 | `lt`·`lte`·`gt`·`gte`는 순서가 있는 타입에만. `bool`에는 쓸 수 없다 | 같음 |
-| 4.5 | `contains`·`starts_with`는 문자열 타입 필드에만 | 같음 |
+| 4.5 | `contains`·`starts_with`·`ends_with`·`wildcard`·`regex`는 문자열 타입 필드에만(§3.7 3.42) | 같음 |
 | 4.6 | 쓰인 필드 이름이 실제로 존재해야 한다(공통 모델·카테고리·장비 고유·별칭 중 하나) | `urn:problem:data.query.unknown-field` |
 | 4.7 | `time_range.from < time_range.to` | `urn:problem:data.query.invalid-time-range` |
 | 4.8 | 필터 트리 깊이와 노드 수가 엔진 상한 이내여야 한다 | `urn:problem:data.query.query-too-complex` |
@@ -362,6 +415,8 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 4.14 | 엔진이 `capabilities().sources`에 없는 원천을 받으면 거절한다(4.10의 한 경우). `records`만 아는 옛 엔진은 `source` 속성 자체를 모르는 속성으로 거절한다(§9) | `urn:problem:data.query.unsupported-capability` |
 | 4.15 | **목록 필드는 필터에만** (S11-IA). 타입이 목록(`string[]`·`int64[]` — 레코드는 스키마 field-index, 원천 `attacks`는 [sources.json](sources.json) `filter_only`)인 필드는 **집계 차원**(`top_n.field`, `group_by.fields`, `time_series.group_by`), **검색 정렬 키**(`sort[].field`), **지표 필드**(`distinct_count`·`sum`·`min`·`max`·`avg`의 `field`)로 쓸 수 없다. 필터(원소마다 비교, 3.14)와 검색 `fields`(투영 — 목록 그대로 돌려준다)에는 쓴다. 별칭은 가리키는 필드의 타입으로 본다. 모든 엔진·원천에 같다 — 엔진 능력이 아니라 IR 규칙이다 | `urn:problem:data.query.field-type-mismatch` |
 | 4.16 | `having`(§3.6): `key`가 지표 칸 이름이어야 한다(차원·없는 이름 거절). 리터럴 타입이 지표 결과 타입과 맞아야 한다(3.38) | `urn:problem:data.query.unknown-sort-key`(이름) / `urn:problem:data.query.field-type-mismatch`(타입) |
+| 4.18 | `wildcard`·`regex`의 `pattern`이 §3.7 문법(3.44 이스케이프, 3.45 정규식 부분 문법)에 맞아야 한다. `detail`에 어긋난 위치(코드 포인트 번호)를 적는다 | `urn:problem:data.query.invalid-pattern` |
+| 4.19 | 무늬 상한(§3.7 "상한"): `{n,m}`의 m ≤ 100, 묶음 깊이 ≤ 8, 가지 ≤ 32, 수량자 ≤ 32, 와일드카드 `*` ≤ 16, 질의 하나의 무늬 노드 ≤ 8. 엔진 자동자 한도 초과도 같다 | `urn:problem:data.query.query-too-complex` |
 | 4.17 | `percentile`(§3.5): 필드가 `int32`·`int64`·`double`(3.30). 엔진이 `capabilities().metricOps`에 `percentile`을 알리지 않으면 4.10, `approximate: false`를 못 하면 4.10 | `urn:problem:data.query.field-type-mismatch` / `urn:problem:data.query.unsupported-capability` |
 
 **4.15를 고른 이유 (H15 남은 문제 1, lead 결정 (a), 2026-12-09).** 원천 `attacks`의 `attack_phases`를 차원으로 쓰면 ClickHouse는 거절하고
@@ -378,7 +433,7 @@ query-engine.md §5.6 `unsupportedFieldUses`로 거절하고 기준 구현은 3.
 어긋나던 값이다. 실행 계층(H)이 4.15를 검사기 한 곳(`QueryValidator`)에서 원천과 무관하게 지킨다(H16 후속). query-engine.md §5.6의 목록 칸 예는 이 규칙으로 넘어갔다.
 
 **검사 순서와 오류 종류 하나로 (S13, H16 남은 문제).** 한 질의가 여러 규칙에 걸리면 **IR 규칙을 엔진 능력보다 먼저** 본다:
-① 모양(스키마) → ② IR 규칙(4.1~4.9, 4.11~4.13, **4.15**·4.16·4.17의 타입·이름) → ③ 엔진 능력(4.10·4.14, query-engine.md §5.6 `unsupportedFieldUses`).
+① 모양(스키마) → ② IR 규칙(4.1~4.9, 4.11~4.13, **4.15**·4.16·4.17의 타입·이름, 4.18·4.19 무늬 문법·상한) → ③ 엔진 능력(4.10·4.14, query-engine.md §5.6 `unsupportedFieldUses`).
 그래서 **목록 필드를 차원·정렬·지표로 쓰면 어느 엔진이든 `field-type-mismatch`다.** 지금 구현은 엔진이 목록 칸을 `unsupportedFieldUses`에 미리 적었으면
 `unsupported-capability`를 먼저 돌려준다(ClickHouse·Lucene — store-lucene `FieldUseCapabilityTest`가 그것을 기대한다). 이유:
 
@@ -454,6 +509,10 @@ IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 원�
 | SC D4 | `stats/q16-attacks-open-count.json` | S8. 원천 `attacks`, `attack_state = open`인 공격 수("진행 중 N") |
 | SC M-DD1·A-DD3 | `stats/q17-attacks-by-zone.json` | S8. 원천 `attacks`, `group_by(zone, attack_id, attack_state)` + 시작·마지막·최고 속도. q13(원본)과 같은 질문 |
 | SC M-DD2·D12·A-DD1 | `search/q18-attacks-open-list.json` | S8. 원천 `attacks` 검색, 진행 중만, 시작 시각 내림차순 |
+| I3 끝 일치 | `pending-search/q24-ends-with.json` | S15. 공격명이 `RCE`로 끝남 |
+| I3 와일드카드 | `pending-search/q25-wildcard.json` | S15. `EXPLOIT*SMB*`(앞뒤 고정 — 3.43) |
+| I3 정규식 | `pending-search/q26-regex.json` | S15. `ET (SCAN\|POLICY) .*` |
+| I3 정규식 + 집계 | `pending/q27-regex-top-n.json` | S15. 정규식으로 거른 위협의 출발지 상위 10 |
 
 **카운터 합계 행 규칙 (S8, A11·F11 정리).** 카운터 위젯이 "장비 전체" 양을 구할 때:
 
@@ -497,6 +556,9 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     `BasicMetric`(옛 모양 그대로) | `PercentileMetric`으로 나눴다 — 옛 지표는 모두 그대로 유효, §3.5, 4.17) ③ 원천 `attacks`의 `time_series`(4.13에서 풀었다,
     버킷 = 시작 시각, §3.3). ③은 "거절 → 실행"이라 저장된 질의의 뜻은 바뀌지 않는다. ④ 검사 순서(IR 규칙 → 엔진 능력, §4 4.15 아래) — 목록 칸의 오류 종류가
     `unsupported-capability`에서 `field-type-mismatch`로 바뀌는 엔진이 있다(둘 다 실행 전 422 거절이라 저장된 질의의 결과는 같다).
+  - **S15 (2026-12-10):** 필터 `op`에 `ends_with`(모양은 `Match`)·`wildcard`·`regex`(새 노드 `Pattern`)를 더했다(§3.7, §4 4.5·4.18·4.19).
+    "새 필터 `op` 추가"라 **`version`은 `"v0"` 그대로다.** 기존 질의의 뜻은 바뀌지 않는다(3.1·4.5는 대상 연산만 늘었다). 모르는 엔진은
+    `capabilities().filterOps`에 넣지 않고 4.10으로 거절한다(query-engine.md §5.12). 새 문제 유형 `urn:problem:data.query.invalid-pattern`(common.yaml)도 추가다.
   - **S12 (2026-12-10):** 원천 enum에 `entities`(개체 단위 행, §3.4, [sources.json](sources.json))를 더했다. "새 `enum` 값 추가"라
     **`version`은 `"v0"` 그대로다.** `source`를 생략하거나 `records`·`attacks`인 질의의 뜻은 그대로다. 4.12·4.13이 `entities`에도 같다.
     모르는 엔진은 `capabilities().sources`에 넣지 않고 4.14로 거절한다.
@@ -517,4 +579,5 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
 | I8 | 실시간 탐지 룰의 **윈도우·시퀀스 연산자**(docs/architecture.md §4.5). v0 범위 밖 | 단계 2 realtime 착수 시. 같은 `FilterNode`를 확장할지 별도 스키마로 둘지 함께 결정 |
 | I9 | 기간 비교(docs/architecture.md §6.3)를 IR 하나로 표현할지, 질의 두 번으로 둘지 | H1 |
 | ~~I11~~ | **결정됨.** 공격 단위 행을 IR로 읽는 길 — 원천 `source: "attacks"`(§3.3). 대안이던 IR `having`(CT-Q1 (a))은 "진행 중"을 표현할 지표가 없어 결국 새 지표가 필요했고, 전용 엔드포인트는 엔진 중립·엔진 비교에서 벗어났다(F11 결정 필요 1) | 닫힘 (S8 → H·A·J 후속, S8.md) |
+| I12 | **원문 자유 검색**(필드를 고르지 않고 원문 `raw` 전체에서 낱말 찾기 — I3 검색 종류 `free_text`). S15에 넣지 않았다: 원문에 전문 색인이 없어 지금 하면 원문 전체를 훑는다(F10 남은 문제 4). 하려면 저장 쪽 색인(ClickHouse 원문 칸 `tokenbf_v1`·`ngrambf_v1`·전문 색인, Lucene 분석 필드)과 그 **저장 비용·적재 속도 손실·질의 시간**을 먼저 재야 한다(I) | I가 원문 색인 후보별 크기·적재·질의 비용을 잰 뒤. 그다음 IR에 `text_match`(낱말, 원문 대상) 같은 연산을 더할지 결정 |
 | I10 | `ci` 비교 키의 **ASCII 밖 소문자 접기 규칙.** 기준 구현·Lucene은 Java `toLowerCase(Locale.ROOT)`, ClickHouse는 `lowerUTF8`라 일부 글자(예: `İ` U+0130, 낱말 끝 시그마)에서 키가 갈릴 수 있다. ASCII 범위는 세 엔진이 같다. 한글은 대소문자가 없어 영향이 없다 | 대조 테스트나 실제 데이터에서 ASCII 밖 대소문자 차이가 확인되면. 후보: 코드 포인트별 단순 소문자 매핑(UnicodeData)으로 규칙을 좁히고 Java 쪽을 맞춘다 |

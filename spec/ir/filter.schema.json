@@ -17,7 +17,8 @@
             "and", "or", "not",
             "eq", "ne", "lt", "lte", "gt", "gte",
             "in", "range",
-            "contains", "starts_with",
+            "contains", "starts_with", "ends_with",
+            "wildcard", "regex",
             "exists"
           ]
         }
@@ -30,6 +31,7 @@
         { "$ref": "#/$defs/In" },
         { "$ref": "#/$defs/Range" },
         { "$ref": "#/$defs/Match" },
+        { "$ref": "#/$defs/Pattern" },
         { "$ref": "#/$defs/Exists" }
       ]
     },
@@ -126,14 +128,33 @@
 
     "Match": {
       "title": "부분 일치",
-      "description": "문자열 타입 필드에만 쓴다. 와일드카드 문자를 해석하지 않는다(값 그대로 찾는다).\n사용자가 입력한 `*`를 contains·starts_with로 바꾸는 일은 DSL 파서(H)가 한다.",
+      "description": "문자열 타입 필드에만 쓴다. 와일드카드 문자를 해석하지 않는다(값 그대로 찾는다).\n사용자가 입력한 `*`를 contains·starts_with·ends_with로 바꾸는 일은 DSL 파서(H)가 한다. `ends_with`는 S15(README §3.7).",
       "type": "object",
       "additionalProperties": false,
       "required": ["op", "field", "value"],
       "properties": {
-        "op": { "enum": ["contains", "starts_with"] },
+        "op": { "enum": ["contains", "starts_with", "ends_with"] },
         "field": { "$ref": "common.schema.json#/$defs/FieldName" },
         "value": { "type": "string", "minLength": 1, "maxLength": 1024 },
+        "case_sensitive": { "type": "boolean", "default": false }
+      }
+    },
+
+    "Pattern": {
+      "title": "무늬 일치 (S15)",
+      "description": "문자열 타입 필드의 **값 전체**가 무늬에 맞으면 참이다(앞뒤 고정 — 부분 일치는 무늬 앞뒤에 `*`·`.*`를 쓴다). `wildcard`는 `*`(0개 이상 코드 포인트)·`?`(코드 포인트 하나), `regex`는 README §3.7의 정규식 부분 문법(RE2·Lucene 공통 — `^`·`$`·줄임 클래스(\\d 등)·`(?`·역참조 없음). 대소문자는 `case_sensitive`(기본 거짓 = **ASCII 글자만** 접는다). 문법·상한을 어기면 `invalid-pattern`·`query-too-complex`(README §4 4.18·4.19). 엔진은 `capabilities().filterOps`에 `wildcard`·`regex`를 알린다(query-engine.md §5.12).",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["op", "field", "pattern"],
+      "properties": {
+        "op": { "enum": ["wildcard", "regex"] },
+        "field": { "$ref": "common.schema.json#/$defs/FieldName" },
+        "pattern": {
+          "description": "무늬. 길이는 코드 포인트 수로 1~256(적대적 입력 방어 — 무늬가 길수록 엔진의 자동자가 커진다).",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
         "case_sensitive": { "type": "boolean", "default": false }
       }
     },
