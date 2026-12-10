@@ -28,6 +28,8 @@ type Env struct {
 	Allow    *allow.List
 	// SkipResolve는 이름 풀기·허용 검사를 건너뛴다(저장만 할 때, 다른 기계에서 가져온 시나리오).
 	SkipResolve bool
+	// Counters는 카운터 모듈 목록이다(B6). nil이면 counters가 있는 시나리오를 거절한다.
+	Counters CounterCatalog
 }
 
 // ResolvedTarget은 이름을 풀고 허용 검사를 통과한 대상이다.
@@ -50,6 +52,8 @@ type Plan struct {
 	Count          int64
 	TimeStart      time.Time
 	TimeEnd        time.Time
+	// Counters는 카운터 설정이다(B6). 시나리오에 counters가 없으면 nil.
+	Counters *CounterSetup
 }
 
 // Validation은 점검 결과다 (spec ScenarioValidation).
@@ -60,7 +64,9 @@ type Validation struct {
 	Timeline      []TimelineRow `json:"timeline,omitempty"`
 	PlannedEvents *int64        `json:"planned_events"`
 	PlannedBytes  *int64        `json:"planned_bytes"`
-	Seed          uint64        `json:"seed"`
+	// CounterLinesPerTick은 카운터 구간 하나의 최대 줄 수다(공격 시작·끝 줄 포함). counters가 없으면 nil.
+	CounterLinesPerTick *int64 `json:"counter_lines_per_tick"`
+	Seed                uint64 `json:"seed"`
 	// NotAllowed는 허용 목록 때문에 실패한 대상이 있다는 뜻이다(API가 403으로 낸다).
 	NotAllowed bool `json:"-"`
 }
@@ -127,6 +133,7 @@ func Build(ctx context.Context, s *Scenario, env Env) (*Plan, *Validation) {
 	planMix(s, env, inline, p, v)
 	planTargets(ctx, s, env, p, v)
 	checkVerify(s, p, v)
+	planCounters(s, env, p, v)
 	if s.Options != nil && s.Options.ProbeTrailer {
 		v.warn("probe_trailer가 켜져 있다: 줄 끝 꼬리표가 마지막 필드 값에 섞인다. 파서를 시험할 때는 끈다")
 	}

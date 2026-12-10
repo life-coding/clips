@@ -138,6 +138,8 @@ func (s *Server) getCatalog(w http.ResponseWriter, _ *http.Request) {
 		"headers":      []string{tmpl.HeaderNone, tmpl.HeaderRFC5424, tmpl.HeaderRFC3164},
 		"dictionaries": dicts,
 		"device_types": types,
+		// B6: 시나리오 counters.modules에 쓸 수 있는 카운터 모듈.
+		"counter_modules": s.cfg.Lib.CounterInfos(),
 	})
 }
 
@@ -635,7 +637,7 @@ type scenarioSummary struct {
 }
 
 func (s *Server) env(skipResolve bool) scenario.Env {
-	return scenario.Env{Resolver: s.cfg.Lib, Dicts: s.cfg.Lib.Dicts, Allow: s.cfg.Allow, SkipResolve: skipResolve}
+	return scenario.Env{Resolver: s.cfg.Lib, Dicts: s.cfg.Lib.Dicts, Allow: s.cfg.Allow, SkipResolve: skipResolve, Counters: s.cfg.Lib}
 }
 
 func (s *Server) listScenarios(w http.ResponseWriter, _ *http.Request) {

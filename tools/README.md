@@ -369,7 +369,24 @@ loggen counters --module Attack_Start,Attack_End,bridgePort,physicalPort,dpxStat
 `--attack-factor`배로 늘고 대부분 drop으로 간다. `delta_time`은 기본 초(`--delta-unit ms`로 바꿀 수 있다 — 로그 정의 예시가
 서로 달라 어플라이언스에서 확인할 값). 같은 `--seed`·설정·구간이면 같은 바이트가 나온다.
 
-아직 웹 화면·시나리오 파일로는 못 돌린다(시나리오 형식 `spec/openapi/loadgen.yaml`에 카운터 칸이 없다 — B5 남은 문제).
+### 시나리오·웹 화면에서 (B6)
+
+시나리오 파일의 `counters`(spec `CounterPlan`)로 같은 생성기를 실행 안에서 돌린다. 화면은 시나리오 › "카운터·상태 로그" 카드.
+
+```json
+"counters": {
+  "target_index": 0,
+  "modules": ["bridgePort", "dpxStatus", "Attack_Start", "Attack_End"],
+  "devices": 1, "zones": 4, "interval_seconds": 10,
+  "attacks": { "every_seconds": 900, "min_seconds": 120, "max_seconds": 360, "factor": 8 }
+}
+```
+
+- 생략한 칸은 위 CLI 기본값이다. 공격은 `attacks`를 적어야 생긴다(CLI는 기본 15분).
+- 이벤트 부하와 **따로 연결 하나**로 `targets[target_index]`에 보낸다 — 목표 EPS·보낸 수(`totals`)에 들지 않고 `RunStatus.counters`에 따로 센다.
+  100k+ EPS 이벤트 경로는 그대로다.
+- 실시간이면 벽시계 구간 경계마다, 과거 구간(`time_range`)이면 시작할 때 그 구간의 카운터를 한 번에 보낸다.
+- 저장 건수 대조는 카운터 모듈을 뺀다(카운터 한 줄은 수신에서 여러 레코드로 펼쳐진다).
 
 ---
 

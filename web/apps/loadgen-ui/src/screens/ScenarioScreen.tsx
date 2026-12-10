@@ -11,6 +11,7 @@ import { useApp } from '../App.tsx';
 import { bytes, duration, num } from '../format.ts';
 import { ErrorBanner, Flyout, NumberInput, Page, Select, TextInput, pickJSONFile, useLoad } from '../ui.tsx';
 import { TargetForm, emptyTarget } from './TargetsScreen.tsx';
+import { CountersCard } from './CountersCard.tsx';
 
 type TargetEntry = Scenario['targets'][number];
 type RateMode = 'constant' | 'steps' | 'unlimited';
@@ -218,6 +219,7 @@ function ValidationView({ v }: { readonly v: ScenarioValidation }) {
         <div className="lg-callout" role="status">
           점검 통과 · 예상 {num(v.planned_events)}건 · 약 {bytes(v.planned_bytes)} · seed <span className="lg-mono">{v.seed}</span>
           {v.timeline !== undefined && v.timeline.length > 1 && ` · 단계 ${v.timeline.length}개`}
+          {v.counter_lines_per_tick != null && ` · 카운터 구간당 최대 ${num(v.counter_lines_per_tick)}줄(이벤트 수와 따로)`}
         </div>
       )}
       {v.warnings.length > 0 && (
@@ -243,6 +245,7 @@ interface EditorProps {
 }
 
 function Editor({ s, update, templateIds, savedTargets, onDelete }: EditorProps) {
+  const { catalog } = useApp();
   const [editTarget, setEditTarget] = useState<{ index: number; t: Target } | null>(null);
   const mode = s.rate.mode as RateMode;
   const totalWeight = s.mix.reduce((a, m) => a + m.weight, 0);
@@ -480,6 +483,13 @@ function Editor({ s, update, templateIds, savedTargets, onDelete }: EditorProps)
           </Field>
         </div>
       </Card>
+
+      <CountersCard
+        s={s}
+        update={update}
+        modules={catalog.counter_modules ?? []}
+        targetNames={s.targets.map((t) => (isRef(t) ? t.target_id : t.name))}
+      />
 
       <Card
         title="저장 건수 대조"

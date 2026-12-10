@@ -363,7 +363,7 @@ func runScenario(ctx context.Context, args []string, stdout, stderr io.Writer) e
 	if err != nil {
 		return err
 	}
-	plan, v := scenario.Build(ctx, sc, scenario.Env{Resolver: lib, Dicts: lib.Dicts, Allow: al})
+	plan, v := scenario.Build(ctx, sc, scenario.Env{Resolver: lib, Dicts: lib.Dicts, Allow: al, Counters: lib})
 	for _, w := range v.Warnings {
 		cli.Logf(stderr, "경고: %s\n", w)
 	}

@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/life-coding/clips/tools/internal/counterrun"
+	"github.com/life-coding/clips/tools/internal/gen"
 	"github.com/life-coding/clips/tools/internal/loadgen"
 	"github.com/life-coding/clips/tools/internal/scenario"
 	"github.com/life-coding/clips/tools/internal/send"
@@ -108,6 +110,16 @@ type run struct {
 	stopOnce sync.Once
 	done     chan struct{}
 	record   *RunRecord
+
+	counters *counterJob // 시나리오에 counters가 있을 때만(B6)
+}
+
+// counterJob은 카운터 실행기 하나다. 이벤트 실행기와 따로 연결 하나·goroutine 하나로 돈다(B6 결정 1).
+type counterJob struct {
+	runner *counterrun.Runner
+	target string
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // Start는 계획을 실행한다. 즉시 돌아온다. 이미 실행 중이면 ErrRunActive.
@@ -212,10 +224,71 @@ func (c *Controller) launch(r *run) error {
 		r.targets = append(r.targets, tr)
 		c.mu.Unlock()
 	}
+	if p.Counters != nil {
+		if err := c.startCounters(r); err != nil {
+			c.stopRunners(r)
+			return err
+		}
+	}
 	c.mu.Lock()
 	r.state = StateRunning
 	c.mu.Unlock()
 	return nil
+}
+
+// startCounters는 카운터 실행기를 띄운다. 과거 구간이면 (start, end]를 한 번 채우고 끝나고, 아니면 실행이 멈출 때까지
+// 벽시계 구간 경계마다 보낸다. 실패해도 실행을 끝내지 않는다(전송 실패는 CounterStatus.send_errors로 센다).
+func (c *Controller) startCounters(r *run) error {
+	p := r.plan
+	cs := p.Counters
+	t := p.Targets[cs.TargetIndex]
+	opts := gen.DefaultOptions()
+	opts.Seed = p.Seed
+	g, err := gen.NewCounter(cs.Modules, cs.Config, opts)
+	if err != nil {
+		return fmt.Errorf("카운터: %w", err)
+	}
+	cfg, err := c.sendConfig(t)
+	if err != nil {
+		return err
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	sink, err := send.Open(ctx, cfg)
+	if err != nil {
+		cancel()
+		return fmt.Errorf("카운터 대상 %s: %w", t.Name, err)
+	}
+	job := &counterJob{runner: counterrun.New(g, sink), target: t.Name, cancel: cancel, done: make(chan struct{})}
+	c.mu.Lock()
+	r.counters = job
+	c.mu.Unlock()
+	go func() {
+		defer close(job.done)
+		if !p.TimeStart.IsZero() {
+			_ = job.runner.Backfill(ctx, p.TimeStart, p.TimeEnd) //nolint:errcheck // 취소만 돌려준다
+		} else {
+			_ = job.runner.Realtime(ctx, 0) //nolint:errcheck // 취소만 돌려준다
+		}
+		_, _ = job.runner.Close() //nolint:errcheck // 닫기 실패는 다음 실행과 무관하다. 보낸 수는 Stats에 남는다
+	}()
+	return nil
+}
+
+// counterStatus는 카운터 누적이다. 잠금 아래에서 부른다.
+func counterStatus(r *run) *CounterStatus {
+	if r.counters == nil {
+		return nil
+	}
+	st := r.counters.runner.Stats()
+	out := &CounterStatus{Ticks: st.Ticks, SentLines: st.Lines, SentBytes: st.Bytes, SendErrors: st.SendErrors,
+		AttacksStarted: st.AttacksStarted}
+	if !st.LastTick.IsZero() {
+		at := st.LastTick.UTC().Format(time.RFC3339)
+		out.LastTickAt = &at
+	}
+	name := r.counters.target
+	out.Target = &name
+	return out
 }
 
 func maxInt(a, b int) int {
@@ -307,6 +380,16 @@ func (c *Controller) sendConfig(t scenario.ResolvedTarget) (send.Config, error) 
 func (c *Controller) stopRunners(r *run) {
 	ctx, cancel := context.WithTimeout(context.Background(), stopTimeout)
 	defer cancel()
+	c.mu.Lock()
+	job := r.counters
+	c.mu.Unlock()
+	if job != nil {
+		job.cancel()
+		select {
+		case <-job.done:
+		case <-ctx.Done():
+		}
+	}
 	var wg sync.WaitGroup
 	for _, t := range r.targets {
 		wg.Add(1)
@@ -743,6 +826,7 @@ func (c *Controller) buildRecord(r *run) *RunRecord {
 		rec.Targets = append(rec.Targets, t.status)
 	}
 	rec.Modules = append(rec.Modules, r.modules...)
+	rec.Counters = counterStatus(r)
 	if r.err != "" {
 		e := r.err
 		rec.Error = &e
@@ -825,6 +909,7 @@ func (c *Controller) Status(sinceSeq int64) *RunStatus {
 		st.Targets = append(st.Targets, t.status)
 	}
 	st.Modules = append([]ModuleStatus(nil), r.modules...)
+	st.Counters = counterStatus(r)
 	for _, s := range r.ring {
 		if s.Seq > sinceSeq {
 			st.Samples = append(st.Samples, s)

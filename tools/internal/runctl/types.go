@@ -55,7 +55,19 @@ type RunStatus struct {
 	Targets        []TargetStatus `json:"targets,omitempty"`
 	Modules        []ModuleStatus `json:"modules,omitempty"`
 	Samples        []RunSample    `json:"samples,omitempty"`
+	Counters       *CounterStatus `json:"counters,omitempty"`
 	Error          *string        `json:"error"`
+}
+
+// CounterStatus는 카운터 줄 송신 누적이다(B6, spec CounterStatus). 이벤트 수치와 따로 센다.
+type CounterStatus struct {
+	Ticks          int64   `json:"ticks"`
+	SentLines      int64   `json:"sent_lines"`
+	SentBytes      int64   `json:"sent_bytes"`
+	SendErrors     int64   `json:"send_errors"`
+	AttacksStarted int64   `json:"attacks_started"`
+	LastTickAt     *string `json:"last_tick_at"`
+	Target         *string `json:"target"`
 }
 
 // StepStatus는 단계 부하의 지금 단계다.
@@ -171,6 +183,7 @@ type RunRecord struct {
 	Steps       []StepResult       `json:"steps,omitempty"`
 	RateChanges []RateChange       `json:"rate_changes,omitempty"`
 	Samples     []RunSample        `json:"samples,omitempty"`
+	Counters    *CounterStatus     `json:"counters,omitempty"`
 	Stored      *verify.Result     `json:"stored"`
 	Error       *string            `json:"error"`
 }

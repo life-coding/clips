@@ -39,6 +39,7 @@ type Scenario struct {
 	Rate          RatePlan        `json:"rate"`
 	Stop          *StopCondition  `json:"stop,omitempty"`
 	TimeRange     *TimeRange      `json:"time_range,omitempty"`
+	Counters      *CounterPlan    `json:"counters,omitempty"`
 	Options       *RunOptions     `json:"options,omitempty"`
 	Verify        *VerifySpec     `json:"verify,omitempty"`
 	Templates     []tmpl.Template `json:"templates,omitempty"`
