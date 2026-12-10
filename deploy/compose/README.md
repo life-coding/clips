@@ -108,6 +108,7 @@ docker exec -it clips-dev-postgres psql -U clips_dev -d clips_h
 | F. store-ch | `feat/store-ch-*` | `clips_f` | `services/server/data-*`, `schema/ddl` |
 | G. store-lucene | `feat/store-lucene-*` | `clips_g` | `services/store-lucene/` |
 | H. server-query | `feat/server-query-*` | `clips_h` | `services/server/data-query`, `services/server/app-visibility-search` |
+| H9. 수신 설정 (PostgreSQL만) | `feat/server-*` | `clips_h9` | `services/server/data-ingest-config`, `services/server/app-visibility-ops` — 통합 테스트가 스키마를 지우고 만들어 `clips_h`와 나눴다(H9). B9에서 init에 더했다 |
 | I. bench | `feat/bench-*` | `clips_i` | `tools/bench`, `docs/poc/` |
 
 > B(tools)와 J(poc-console)는 DB를 직접 쓰지 않으므로 DB가 없다.

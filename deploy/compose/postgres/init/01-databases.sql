@@ -20,6 +20,7 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
     ('clips_f'),  -- F. store-ch
     ('clips_g'),  -- G. store-lucene
     ('clips_h'),  -- H. server-query
+    ('clips_h9'), -- H9. 수신 설정(data-ingest-config·app-visibility-ops 통합 테스트가 스키마를 지우고 만든다 — clips_h와 따로)
     ('clips_i')   -- I. bench
   ) AS t(d)
  WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = t.d)
@@ -41,6 +42,8 @@ SELECT format('CREATE DATABASE %I OWNER %I', d, current_user)
 \connect clips_g
 \i /opt/clips/sql/schemas.sql
 \connect clips_h
+\i /opt/clips/sql/schemas.sql
+\connect clips_h9
 \i /opt/clips/sql/schemas.sql
 \connect clips_i
 \i /opt/clips/sql/schemas.sql
