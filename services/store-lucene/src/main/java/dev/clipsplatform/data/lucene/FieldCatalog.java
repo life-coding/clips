@@ -185,9 +185,13 @@ final class FieldCatalog {
     /**
      * 정렬·차원·지표로 쓸 수 없는 이름 (query-engine.md §5.6, {@code Capabilities.unsupportedFieldUses}).
      *
-     * <p>{@link #primaryType}이 정해지지 않는 이름(모듈마다 타입이 다른 칸)과 목록 칸이다. 이 엔진은 그 이름을 정렬·집계할
+     * <p>{@link #primaryType}이 정해지지 않는 이름(모듈마다 타입이 다른 칸)이다. 이 엔진은 그 이름을 정렬·집계할
      * 때 실행 시점에도 거절한다(LuceneEngine·Aggregator). 미리 알려 위 계층이 실행 전에 거절하게 한다. 다른 타입으로
      * 바꿔 실행하지 않는다(§5.7).
+     *
+     * <p>목록 칸({@code string[]}·{@code int64[]})은 넣지 않는다 — 차원·정렬·지표로 못 쓰는 것은 엔진 능력이 아니라 IR 규칙
+     * 4.15이고, 검증기가 엔진과 무관하게 {@code field-type-mismatch}로 거절한다(spec/ir/README.md §4 "검사 순서", S13). 여기 적으면
+     * 능력 검사가 먼저 걸려 이 엔진만 {@code unsupported-capability}를 돌려준다.
      *
      * @return 이름 → 못 하는 쓰임({@code FieldUse.irName()}). 매번 새로 만든다 — 호출자가 한 번 만들어 들고 있는다
      */
@@ -199,8 +203,7 @@ final class FieldCatalog {
         Map<String, Set<String>> out = new HashMap<>();
         for (String name : typesByName.keySet()) {
             Optional<FieldValueType> type = primaryType(name);
-            if (type.isEmpty() || type.get() == FieldValueType.STRING_LIST
-                    || type.get() == FieldValueType.INT64_LIST) {
+            if (type.isEmpty()) {
                 out.put(name, all);
             }
         }

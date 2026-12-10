@@ -247,8 +247,9 @@ public final class LuceneEngine implements QueryEngine {
                         LongField.newSortField(field, reverse, SortedNumericSelector.Type.MIN, Long.MIN_VALUE);
                 case DOUBLE -> DoubleField.newSortField(field, reverse, SortedNumericSelector.Type.MIN,
                         Double.NEGATIVE_INFINITY);
-                case STRING_LIST, INT64_LIST -> throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
-                        "목록 필드로는 정렬하지 않는다: " + key.field());
+                // IR 4.15(S13): 위 계층을 건너뛰어 와도 오류 종류는 검증기와 같다.
+                case STRING_LIST, INT64_LIST -> throw new QueryException(ProblemTypes.FIELD_TYPE_MISMATCH,
+                        "목록 필드는 필터와 검색 fields에만 쓴다 — 정렬할 수 없다: " + key.field());
             });
         }
         fields.add(new SortField(LuceneFields.SEQ, SortField.Type.LONG));
