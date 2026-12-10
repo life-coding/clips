@@ -41,8 +41,8 @@ func (c *shapeCheck) match(line []byte) bool {
 	if len(head) > c.within {
 		head = head[:c.within]
 	}
-	// bytes.Index는 head 안에서 시작해 끝나는 경우만 찾는다 — within 경계를 넘어 걸친 바이트열은 맞지 않는다.
-	return bytes.Index(head, c.bytes) >= 0
+	// bytes.Contains는 head 안에서 시작해 끝나는 경우만 찾는다 — within 경계를 넘어 걸친 바이트열은 맞지 않는다.
+	return bytes.Contains(head, c.bytes)
 }
 
 // shapeMember는 묶음의 조건 있는 정의 하나다.
