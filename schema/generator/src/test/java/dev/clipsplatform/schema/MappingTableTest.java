@@ -35,7 +35,7 @@ class MappingTableTest {
     @Test
     @DisplayName("표 기반 실행이 골든 기대값(펼치기 없는 모듈 전부)과 일치한다")
     void tableReproducesEveryGolden() {
-        assertEquals(39, registry.pocModules().size());
+        assertEquals(45, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
             if (registry.resolvedModule(moduleKey).mapping().expand() != null) {

@@ -1,0 +1,244 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "ssl_vpn_authentication",
+  "category": "auth_vpn",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741050279000000,
+    "event_time_iso": "2025-03-04T01:04:39Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2402,
+    "schema_version": 10,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741050279",
+    "host_id": "2e47e4",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2402",
+    "user_id": "user02",
+    "virtual_ip4_address": "172.20.0.3",
+    "user_ip_address": "192.168.56.1",
+    "device_name": "DESKTOP-ILTP89F",
+    "os": "0",
+    "account_locked": "0",
+    "login_state": "1",
+    "last_login_logout_time": "1741050279",
+    "description": "사용자가 로그인하지 못했습니다(ID: user01(비밀번호 사용자 인증에 실패했습니다.))",
+    "sslvpn_policy_name": "policy01",
+    "static_enable": "1",
+    "allow_login_schedule_object": "always",
+    "auth_profile": "default",
+    "user_profile": "default",
+    "user_edit_enable": "1",
+    "device_information_collect_enable": "0",
+    "auto_logout_enable": "0",
+    "tunnel_type_enable": "0",
+    "allow_concurrent_login_enable": "0"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "auth_vpn"
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.168.56.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "user02"
+    },
+    {
+      "field_id": 19,
+      "name": "rule",
+      "layer": "common",
+      "type": "string",
+      "value": "policy01"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3002
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 300201
+    },
+    {
+      "field_id": 27,
+      "name": "status_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 4001,
+      "name": "user_uid",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "user02"
+    },
+    {
+      "field_id": 4004,
+      "name": "status_detail",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "사용자가 로그인하지 못했습니다(ID: user01(비밀번호 사용자 인증에 실패했습니다.))"
+    },
+    {
+      "field_id": 4005,
+      "name": "virtual_ip",
+      "layer": "category:auth_vpn",
+      "type": "ip",
+      "value": "172.20.0.3",
+      "byte_length": 4
+    },
+    {
+      "field_id": 142001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "2e47e4"
+    },
+    {
+      "field_id": 142002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 142003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142010,
+      "name": "device_name",
+      "layer": "device",
+      "type": "string",
+      "value": "DESKTOP-ILTP89F"
+    },
+    {
+      "field_id": 142011,
+      "name": "os",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142012,
+      "name": "account_locked",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142014,
+      "name": "last_login_logout_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1741050279
+    },
+    {
+      "field_id": 142017,
+      "name": "static_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 142018,
+      "name": "allow_login_schedule_object",
+      "layer": "device",
+      "type": "string",
+      "value": "always"
+    },
+    {
+      "field_id": 142019,
+      "name": "auth_profile",
+      "layer": "device",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 142020,
+      "name": "user_profile",
+      "layer": "device",
+      "type": "string",
+      "value": "default"
+    },
+    {
+      "field_id": 142021,
+      "name": "user_edit_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 1
+    },
+    {
+      "field_id": 142022,
+      "name": "device_information_collect_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142024,
+      "name": "auto_logout_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142025,
+      "name": "tunnel_type_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 142026,
+      "name": "allow_concurrent_login_enable",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    }
+  ]
+}

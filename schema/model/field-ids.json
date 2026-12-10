@@ -31,18 +31,24 @@
     "bridgePort": 110000,
     "dpxIps": 103000,
     "dpxStatus": 112000,
+    "ipsec_vpn_state": 144000,
+    "lw_vpn_state": 145000,
     "physicalPort": 111000,
     "security_cnc": 121000,
     "security_dns": 123000,
     "security_ips": 102000,
     "security_siteguard": 122000,
     "security_webfilter": 124000,
+    "ssl_vpn_authentication": 142000,
+    "ssl_vpn_connection": 143000,
     "stat_allow_deny_traffic": 115000,
     "stat_ha_traffic": 128000,
     "stat_interface": 114000,
     "stat_monitor": 126000,
     "stat_policy_traffic": 130000,
     "stat_system": 116000,
+    "system_admin": 146000,
+    "system_info": 147000,
     "tgFirewallAllow": 106000,
     "tgFirewallBlock": 107000,
     "tgIps": 108000,
@@ -22834,6 +22840,1302 @@
       "field_id": 141077,
       "key": "Threshold-based_Protection_DrDoS_Status.raw.hostname",
       "layer": "device_raw:Threshold-based_Protection_DrDoS_Status",
+      "type": "string"
+    },
+    {
+      "field_id": 142000,
+      "key": "ssl_vpn_authentication.timestamp",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142001,
+      "key": "ssl_vpn_authentication.host_id",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142002,
+      "key": "ssl_vpn_authentication.host_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142003,
+      "key": "ssl_vpn_authentication.vs_uid",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142004,
+      "key": "ssl_vpn_authentication.vs_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142005,
+      "key": "ssl_vpn_authentication.module_flag",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142006,
+      "key": "ssl_vpn_authentication.user_id",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142007,
+      "key": "ssl_vpn_authentication.user_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142008,
+      "key": "ssl_vpn_authentication.virtual_ip4_address",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "ip"
+    },
+    {
+      "field_id": 142009,
+      "key": "ssl_vpn_authentication.user_ip_address",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "ip"
+    },
+    {
+      "field_id": 142010,
+      "key": "ssl_vpn_authentication.device_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142011,
+      "key": "ssl_vpn_authentication.os",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142012,
+      "key": "ssl_vpn_authentication.account_locked",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142013,
+      "key": "ssl_vpn_authentication.login_state",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142014,
+      "key": "ssl_vpn_authentication.last_login_logout_time",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142015,
+      "key": "ssl_vpn_authentication.description",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142016,
+      "key": "ssl_vpn_authentication.sslvpn_policy_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142017,
+      "key": "ssl_vpn_authentication.static_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142018,
+      "key": "ssl_vpn_authentication.allow_login_schedule_object",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142019,
+      "key": "ssl_vpn_authentication.auth_profile",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142020,
+      "key": "ssl_vpn_authentication.user_profile",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142021,
+      "key": "ssl_vpn_authentication.user_edit_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142022,
+      "key": "ssl_vpn_authentication.device_information_collect_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142023,
+      "key": "ssl_vpn_authentication.device_profile_name",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142024,
+      "key": "ssl_vpn_authentication.auto_logout_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142025,
+      "key": "ssl_vpn_authentication.tunnel_type_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142026,
+      "key": "ssl_vpn_authentication.allow_concurrent_login_enable",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "int64"
+    },
+    {
+      "field_id": 142027,
+      "key": "ssl_vpn_authentication.location_profile",
+      "layer": "device:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142028,
+      "key": "ssl_vpn_authentication.raw.timestamp",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142029,
+      "key": "ssl_vpn_authentication.raw.host_id",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142030,
+      "key": "ssl_vpn_authentication.raw.host_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142031,
+      "key": "ssl_vpn_authentication.raw.vs_uid",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142032,
+      "key": "ssl_vpn_authentication.raw.vs_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142033,
+      "key": "ssl_vpn_authentication.raw.module_flag",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142034,
+      "key": "ssl_vpn_authentication.raw.user_id",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142035,
+      "key": "ssl_vpn_authentication.raw.user_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142036,
+      "key": "ssl_vpn_authentication.raw.virtual_ip4_address",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142037,
+      "key": "ssl_vpn_authentication.raw.user_ip_address",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142038,
+      "key": "ssl_vpn_authentication.raw.device_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142039,
+      "key": "ssl_vpn_authentication.raw.os",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142040,
+      "key": "ssl_vpn_authentication.raw.account_locked",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142041,
+      "key": "ssl_vpn_authentication.raw.login_state",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142042,
+      "key": "ssl_vpn_authentication.raw.last_login_logout_time",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142043,
+      "key": "ssl_vpn_authentication.raw.description",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142044,
+      "key": "ssl_vpn_authentication.raw.sslvpn_policy_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142045,
+      "key": "ssl_vpn_authentication.raw.static_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142046,
+      "key": "ssl_vpn_authentication.raw.allow_login_schedule_object",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142047,
+      "key": "ssl_vpn_authentication.raw.auth_profile",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142048,
+      "key": "ssl_vpn_authentication.raw.user_profile",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142049,
+      "key": "ssl_vpn_authentication.raw.user_edit_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142050,
+      "key": "ssl_vpn_authentication.raw.device_information_collect_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142051,
+      "key": "ssl_vpn_authentication.raw.device_profile_name",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142052,
+      "key": "ssl_vpn_authentication.raw.auto_logout_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142053,
+      "key": "ssl_vpn_authentication.raw.tunnel_type_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142054,
+      "key": "ssl_vpn_authentication.raw.allow_concurrent_login_enable",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 142055,
+      "key": "ssl_vpn_authentication.raw.location_profile",
+      "layer": "device_raw:ssl_vpn_authentication",
+      "type": "string"
+    },
+    {
+      "field_id": 143000,
+      "key": "ssl_vpn_connection.timestamp",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143001,
+      "key": "ssl_vpn_connection.host_id",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143002,
+      "key": "ssl_vpn_connection.host_name",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143003,
+      "key": "ssl_vpn_connection.vs_uid",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143004,
+      "key": "ssl_vpn_connection.vs_name",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143005,
+      "key": "ssl_vpn_connection.module_flag",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143006,
+      "key": "ssl_vpn_connection.user_id",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143007,
+      "key": "ssl_vpn_connection.user_name",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143008,
+      "key": "ssl_vpn_connection.virtual_ip4_address",
+      "layer": "device:ssl_vpn_connection",
+      "type": "ip"
+    },
+    {
+      "field_id": 143009,
+      "key": "ssl_vpn_connection.user_ip_address",
+      "layer": "device:ssl_vpn_connection",
+      "type": "ip"
+    },
+    {
+      "field_id": 143010,
+      "key": "ssl_vpn_connection.device_name",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143011,
+      "key": "ssl_vpn_connection.os",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143012,
+      "key": "ssl_vpn_connection.rx_bytes",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143013,
+      "key": "ssl_vpn_connection.tx_bytes",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143014,
+      "key": "ssl_vpn_connection.tunnel_name",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143015,
+      "key": "ssl_vpn_connection.tunnel_ip_address",
+      "layer": "device:ssl_vpn_connection",
+      "type": "ip"
+    },
+    {
+      "field_id": 143016,
+      "key": "ssl_vpn_connection.login_state",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143017,
+      "key": "ssl_vpn_connection.last_login_logout_time",
+      "layer": "device:ssl_vpn_connection",
+      "type": "int64"
+    },
+    {
+      "field_id": 143018,
+      "key": "ssl_vpn_connection.description",
+      "layer": "device:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143019,
+      "key": "ssl_vpn_connection.raw.timestamp",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143020,
+      "key": "ssl_vpn_connection.raw.host_id",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143021,
+      "key": "ssl_vpn_connection.raw.host_name",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143022,
+      "key": "ssl_vpn_connection.raw.vs_uid",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143023,
+      "key": "ssl_vpn_connection.raw.vs_name",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143024,
+      "key": "ssl_vpn_connection.raw.module_flag",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143025,
+      "key": "ssl_vpn_connection.raw.user_id",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143026,
+      "key": "ssl_vpn_connection.raw.user_name",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143027,
+      "key": "ssl_vpn_connection.raw.virtual_ip4_address",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143028,
+      "key": "ssl_vpn_connection.raw.user_ip_address",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143029,
+      "key": "ssl_vpn_connection.raw.device_name",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143030,
+      "key": "ssl_vpn_connection.raw.os",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143031,
+      "key": "ssl_vpn_connection.raw.rx_bytes",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143032,
+      "key": "ssl_vpn_connection.raw.tx_bytes",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143033,
+      "key": "ssl_vpn_connection.raw.tunnel_name",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143034,
+      "key": "ssl_vpn_connection.raw.tunnel_ip_address",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143035,
+      "key": "ssl_vpn_connection.raw.login_state",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143036,
+      "key": "ssl_vpn_connection.raw.last_login_logout_time",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 143037,
+      "key": "ssl_vpn_connection.raw.description",
+      "layer": "device_raw:ssl_vpn_connection",
+      "type": "string"
+    },
+    {
+      "field_id": 144000,
+      "key": "ipsec_vpn_state.timestamp",
+      "layer": "device:ipsec_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 144001,
+      "key": "ipsec_vpn_state.host_id",
+      "layer": "device:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144002,
+      "key": "ipsec_vpn_state.host_name",
+      "layer": "device:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144003,
+      "key": "ipsec_vpn_state.vs_uid",
+      "layer": "device:ipsec_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 144004,
+      "key": "ipsec_vpn_state.vs_name",
+      "layer": "device:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144005,
+      "key": "ipsec_vpn_state.module_flag",
+      "layer": "device:ipsec_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 144006,
+      "key": "ipsec_vpn_state.type",
+      "layer": "device:ipsec_vpn_state",
+      "type": "int32"
+    },
+    {
+      "field_id": 144007,
+      "key": "ipsec_vpn_state.result",
+      "layer": "device:ipsec_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 144008,
+      "key": "ipsec_vpn_state.remote_id",
+      "layer": "device:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144009,
+      "key": "ipsec_vpn_state.remote_ip_address",
+      "layer": "device:ipsec_vpn_state",
+      "type": "ip"
+    },
+    {
+      "field_id": 144010,
+      "key": "ipsec_vpn_state.description",
+      "layer": "device:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144011,
+      "key": "ipsec_vpn_state.raw.timestamp",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144012,
+      "key": "ipsec_vpn_state.raw.host_id",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144013,
+      "key": "ipsec_vpn_state.raw.host_name",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144014,
+      "key": "ipsec_vpn_state.raw.vs_uid",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144015,
+      "key": "ipsec_vpn_state.raw.vs_name",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144016,
+      "key": "ipsec_vpn_state.raw.module_flag",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144017,
+      "key": "ipsec_vpn_state.raw.type",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144018,
+      "key": "ipsec_vpn_state.raw.result",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144019,
+      "key": "ipsec_vpn_state.raw.remote_id",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144020,
+      "key": "ipsec_vpn_state.raw.remote_ip_address",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 144021,
+      "key": "ipsec_vpn_state.raw.description",
+      "layer": "device_raw:ipsec_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145000,
+      "key": "lw_vpn_state.timestamp",
+      "layer": "device:lw_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 145001,
+      "key": "lw_vpn_state.host_id",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145002,
+      "key": "lw_vpn_state.host_name",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145003,
+      "key": "lw_vpn_state.vs_uid",
+      "layer": "device:lw_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 145004,
+      "key": "lw_vpn_state.vs_name",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145005,
+      "key": "lw_vpn_state.module_flag",
+      "layer": "device:lw_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 145006,
+      "key": "lw_vpn_state.type",
+      "layer": "device:lw_vpn_state",
+      "type": "int32"
+    },
+    {
+      "field_id": 145007,
+      "key": "lw_vpn_state.result",
+      "layer": "device:lw_vpn_state",
+      "type": "int64"
+    },
+    {
+      "field_id": 145008,
+      "key": "lw_vpn_state.initiator_id",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145009,
+      "key": "lw_vpn_state.responder_id",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145010,
+      "key": "lw_vpn_state.remote_ip_address",
+      "layer": "device:lw_vpn_state",
+      "type": "ip"
+    },
+    {
+      "field_id": 145011,
+      "key": "lw_vpn_state.description",
+      "layer": "device:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145012,
+      "key": "lw_vpn_state.raw.timestamp",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145013,
+      "key": "lw_vpn_state.raw.host_id",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145014,
+      "key": "lw_vpn_state.raw.host_name",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145015,
+      "key": "lw_vpn_state.raw.vs_uid",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145016,
+      "key": "lw_vpn_state.raw.vs_name",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145017,
+      "key": "lw_vpn_state.raw.module_flag",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145018,
+      "key": "lw_vpn_state.raw.type",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145019,
+      "key": "lw_vpn_state.raw.result",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145020,
+      "key": "lw_vpn_state.raw.initiator_id",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145021,
+      "key": "lw_vpn_state.raw.responder_id",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145022,
+      "key": "lw_vpn_state.raw.remote_ip_address",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 145023,
+      "key": "lw_vpn_state.raw.description",
+      "layer": "device_raw:lw_vpn_state",
+      "type": "string"
+    },
+    {
+      "field_id": 146000,
+      "key": "system_admin.timestamp",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146001,
+      "key": "system_admin.host_id",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146002,
+      "key": "system_admin.host_name",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146003,
+      "key": "system_admin.vs_uid",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146004,
+      "key": "system_admin.vs_name",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146005,
+      "key": "system_admin.module_flag",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146006,
+      "key": "system_admin.action",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146007,
+      "key": "system_admin.event_log_level",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146008,
+      "key": "system_admin.admin_id",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146009,
+      "key": "system_admin.admin_ip_address",
+      "layer": "device:system_admin",
+      "type": "ip"
+    },
+    {
+      "field_id": 146010,
+      "key": "system_admin.alert_id",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146011,
+      "key": "system_admin.policy_id",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146012,
+      "key": "system_admin.policy_name",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146013,
+      "key": "system_admin.db_id",
+      "layer": "device:system_admin",
+      "type": "int64"
+    },
+    {
+      "field_id": 146014,
+      "key": "system_admin.db_name",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146015,
+      "key": "system_admin.interface",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146016,
+      "key": "system_admin.description",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146017,
+      "key": "system_admin.csc_institution_code",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146018,
+      "key": "system_admin.institution_code",
+      "layer": "device:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146019,
+      "key": "system_admin.raw.timestamp",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146020,
+      "key": "system_admin.raw.host_id",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146021,
+      "key": "system_admin.raw.host_name",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146022,
+      "key": "system_admin.raw.vs_uid",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146023,
+      "key": "system_admin.raw.vs_name",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146024,
+      "key": "system_admin.raw.module_flag",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146025,
+      "key": "system_admin.raw.action",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146026,
+      "key": "system_admin.raw.event_log_level",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146027,
+      "key": "system_admin.raw.admin_id",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146028,
+      "key": "system_admin.raw.admin_ip_address",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146029,
+      "key": "system_admin.raw.alert_id",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146030,
+      "key": "system_admin.raw.policy_id",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146031,
+      "key": "system_admin.raw.policy_name",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146032,
+      "key": "system_admin.raw.db_id",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146033,
+      "key": "system_admin.raw.db_name",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146034,
+      "key": "system_admin.raw.interface",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146035,
+      "key": "system_admin.raw.description",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146036,
+      "key": "system_admin.raw.csc_institution_code",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 146037,
+      "key": "system_admin.raw.institution_code",
+      "layer": "device_raw:system_admin",
+      "type": "string"
+    },
+    {
+      "field_id": 147000,
+      "key": "system_info.timestamp",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147001,
+      "key": "system_info.host_id",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147002,
+      "key": "system_info.host_name",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147003,
+      "key": "system_info.vs_uid",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147004,
+      "key": "system_info.vs_name",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147005,
+      "key": "system_info.module_flag",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147006,
+      "key": "system_info.action",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147007,
+      "key": "system_info.event_log_level",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147008,
+      "key": "system_info.admin_id",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147009,
+      "key": "system_info.admin_ip_address",
+      "layer": "device:system_info",
+      "type": "ip"
+    },
+    {
+      "field_id": 147010,
+      "key": "system_info.alert_id",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147011,
+      "key": "system_info.policy_id",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147012,
+      "key": "system_info.policy_name",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147013,
+      "key": "system_info.db_id",
+      "layer": "device:system_info",
+      "type": "int64"
+    },
+    {
+      "field_id": 147014,
+      "key": "system_info.db_name",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147015,
+      "key": "system_info.interface",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147016,
+      "key": "system_info.description",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147017,
+      "key": "system_info.csc_institution_code",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147018,
+      "key": "system_info.institution_code",
+      "layer": "device:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147019,
+      "key": "system_info.raw.timestamp",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147020,
+      "key": "system_info.raw.host_id",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147021,
+      "key": "system_info.raw.host_name",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147022,
+      "key": "system_info.raw.vs_uid",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147023,
+      "key": "system_info.raw.vs_name",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147024,
+      "key": "system_info.raw.module_flag",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147025,
+      "key": "system_info.raw.action",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147026,
+      "key": "system_info.raw.event_log_level",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147027,
+      "key": "system_info.raw.admin_id",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147028,
+      "key": "system_info.raw.admin_ip_address",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147029,
+      "key": "system_info.raw.alert_id",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147030,
+      "key": "system_info.raw.policy_id",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147031,
+      "key": "system_info.raw.policy_name",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147032,
+      "key": "system_info.raw.db_id",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147033,
+      "key": "system_info.raw.db_name",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147034,
+      "key": "system_info.raw.interface",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147035,
+      "key": "system_info.raw.description",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147036,
+      "key": "system_info.raw.csc_institution_code",
+      "layer": "device_raw:system_info",
+      "type": "string"
+    },
+    {
+      "field_id": 147037,
+      "key": "system_info.raw.institution_code",
+      "layer": "device_raw:system_info",
       "type": "string"
     }
   ]

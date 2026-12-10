@@ -55,6 +55,12 @@ public final class Modules {
     public static final int MODULE_THRESHOLD_BASED_PROTECTION_SCAN_STATUS = 3430; // 행위규칙(Scan) 상태 로그
     public static final int MODULE_SIGNATURE_BASED_PROTECTION_STATUS = 3440; // 시그니처 규칙 탐지 상태 로그
     public static final int MODULE_THRESHOLD_BASED_PROTECTION_DRDOS_STATUS = 3480; // 행위규칙(DrDoS) 상태 로그
+    public static final int MODULE_SSL_VPN_AUTHENTICATION = 2402; // 사용자 인증 로그 (SSL_VPN_Authentication)
+    public static final int MODULE_SSL_VPN_CONNECTION = 2403; // 사용자 접속 로그 (SSL_VPN_Connection)
+    public static final int MODULE_IPSEC_VPN_STATE = 2401; // IPSec VPN 상태 로그 (IPSec_VPN_State)
+    public static final int MODULE_LW_VPN_STATE = 2404; // LW VPN 상태 로그 (LW_VPN_STATE)
+    public static final int MODULE_SYSTEM_ADMIN = 2301; // 관리자 로그 (Admin)
+    public static final int MODULE_SYSTEM_INFO = 2302; // 이벤트 로그 (Event)
 
     // 장비 종류 코드
     public static final int DEVICE_TYPE_NGFW = 1; // 방화벽
@@ -136,7 +142,13 @@ public final class Modules {
             new Module(3420, "Threshold-based_Protection_Anomaly_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3420"),
             new Module(3430, "Threshold-based_Protection_Scan_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3430"),
             new Module(3440, "Signature-based_Protection_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 27, "3440"),
-            new Module(3480, "Threshold-based_Protection_DrDoS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3480"));
+            new Module(3480, "Threshold-based_Protection_DrDoS_Status", "metrics", "dpx-csv-v3", List.of("DDOS"), 39, "3480"),
+            new Module(2402, "ssl_vpn_authentication", "auth_vpn", "xtg-syslog-csv-v1", List.of("NGFW"), 28, "2402"),
+            new Module(2403, "ssl_vpn_connection", "auth_vpn", "xtg-syslog-csv-v1", List.of("NGFW"), 19, "2403"),
+            new Module(2401, "ipsec_vpn_state", "auth_vpn", "xtg-syslog-csv-v1", List.of("NGFW"), 11, "2401"),
+            new Module(2404, "lw_vpn_state", "auth_vpn", "xtg-syslog-csv-v1", List.of("NGFW"), 12, "2404"),
+            new Module(2301, "system_admin", "system", "xtg-syslog-csv-v1", List.of("NGFW"), 19, "2301"),
+            new Module(2302, "system_info", "system", "xtg-syslog-csv-v1", List.of("NGFW"), 19, "2302"));
 
     /** 장비 종류 이름(Module·Parser의 deviceTypes 값) → 코드 (schema/dictionaries/device-type.json). */
     private static final Map<String, Integer> DEVICE_TYPE_BY_NAME = Map.ofEntries(
@@ -187,7 +199,13 @@ public final class Modules {
             Map.entry("3420", 3420),
             Map.entry("3430", 3430),
             Map.entry("3440", 3440),
-            Map.entry("3480", 3480));
+            Map.entry("3480", 3480),
+            Map.entry("2402", 2402),
+            Map.entry("2403", 2403),
+            Map.entry("2401", 2401),
+            Map.entry("2404", 2404),
+            Map.entry("2301", 2301),
+            Map.entry("2302", 2302));
 
     private Modules() {
     }

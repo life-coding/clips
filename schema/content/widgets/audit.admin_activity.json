@@ -1,0 +1,97 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 관리자 접속·설정 변경 모두(system 카테고리).",
+  "version": "v0",
+  "id": "audit.admin_activity",
+  "spec_ref": "G6",
+  "title": "관리자별 활동",
+  "question": "누가 접속하고 설정을 바꿨나?",
+  "group": "any",
+  "scope": {
+    "category": "system"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "user",
+        "src_ip"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "user",
+        "label": "관리자"
+      },
+      {
+        "column": "src_ip",
+        "label": "접속 IP"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "user",
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "user",
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "user",
+        "to": "user"
+      },
+      {
+        "column": "src_ip",
+        "to": "src_ip"
+      }
+    ]
+  }
+}

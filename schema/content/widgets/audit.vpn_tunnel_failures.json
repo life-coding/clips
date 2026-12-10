@@ -1,0 +1,104 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. IPSec·LW VPN 상태 로그. 결과 코드의 뜻(1 성공·2 실패)은 추정 — 어플라이언스 확인.",
+  "version": "v0",
+  "id": "audit.vpn_tunnel_failures",
+  "spec_ref": "G6",
+  "title": "VPN 터널 협상 실패",
+  "question": "어느 원격 게이트웨이와 터널이 맺어지지 않나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 99
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "dst_ip"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "dst_ip",
+        "label": "원격 게이트웨이"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "dst_ip"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "dst_ip",
+        "to": "dst_ip"
+      }
+    ]
+  }
+}

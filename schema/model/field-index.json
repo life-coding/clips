@@ -1,8 +1,20 @@
 {
   "$comment": "질의에서 쓸 수 있는 이름 색인. 생성물이다 — 손으로 고치지 않는다. kind: common(공통 필드) | category(카테고리 필드) | alias(별칭) | device(장비 고유 필드). device 이름은 PoC 10개 모듈에서 매핑되지 않고 남은 칸이다. types가 둘 이상이면 모듈마다 타입이 달라서 질의 검증은 그중 하나와 맞으면 통과시켜야 한다. description은 화면 툴팁용 설명(공통·카테고리는 모델의 description, 장비 고유는 원천의 displayName — description), label_dictionary는 코드값 → 라벨 사전 이름(gen/json/dictionaries.json)이다. 둘 다 없으면 키를 두지 않는다. 별칭에는 두지 않는다 — 원 필드의 것을 쓴다. 장비 칸 이름이 공통·카테고리 필드·Journal 헤더 이름과 겹치면 질의 이름을 dev.<원래 이름>으로 바꾸고 source_name에 원래 이름을 적는다(schema/README.md §4).",
   "version": 1,
-  "schema_version": 9,
+  "schema_version": 10,
   "names": [
+    {
+      "name": "account_locked",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "잠금 상태 — 0 : 정상 / 1 : 잠금 / 2 : 휴면 / 3 : 최대 인증 실패 횟수 초과 / 4 : 계정 만료 / 5 : 외부 인증 서버에서 사용자 삭제",
+      "collation": "n/a"
+    },
     {
       "name": "accuracy",
       "kind": "device",
@@ -152,10 +164,13 @@
       "name": "alert_id",
       "kind": "device",
       "types": [
-        "string"
+        "string",
+        "int64"
       ],
       "modules": [
-        "Aips_System_Resource"
+        "Aips_System_Resource",
+        "system_admin",
+        "system_info"
       ],
       "description": "이벤트 경보 아이디 — 경보 ID (1000~9999 4자리의 숫자) ※ 참조",
       "collation": "ci"
@@ -172,6 +187,30 @@
       ],
       "description": "허용 BPS",
       "collation": "n/a"
+    },
+    {
+      "name": "allow_concurrent_login_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "중복 로그인 — 0 : 불가 / 1 : 허용",
+      "collation": "n/a"
+    },
+    {
+      "name": "allow_login_schedule_object",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "로그인 허용 시간 — 로그인 허용 시간 객체",
+      "collation": "ci"
     },
     {
       "name": "allow_pps",
@@ -458,6 +497,18 @@
       "collation": "n/a"
     },
     {
+      "name": "auth_profile",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "인증 프로파일 이름 — 인증 프로파일",
+      "collation": "ci"
+    },
+    {
       "name": "auth_protocol",
       "kind": "category",
       "types": [
@@ -468,6 +519,18 @@
       ],
       "description": "인증 방식 이름 (1090 loginType 등, 장비가 주는 문자열 그대로)",
       "collation": "ci"
+    },
+    {
+      "name": "auto_logout_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "자동 로그 아웃 — 0 : 사용 안 함 / 1 : 사용",
+      "collation": "n/a"
     },
     {
       "name": "avg_latency",
@@ -1480,7 +1543,9 @@
         "security_siteguard",
         "security_dns",
         "security_webfilter",
-        "stat_monitor"
+        "stat_monitor",
+        "system_admin",
+        "system_info"
       ],
       "description": "기관 코드 — 안전 센터 연동된 기관 코드",
       "collation": "ci"
@@ -1592,6 +1657,30 @@
         "Aips_System_Monitor"
       ],
       "description": "버전 — 펌웨어 버전. 예) 1.6.5.1(Build 333) (최대 50 Bytes)",
+      "collation": "ci"
+    },
+    {
+      "name": "db_id",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "system_admin"
+      ],
+      "description": "DB 아이디 — 관리자 로그에서는 사용하지 않음",
+      "collation": "n/a"
+    },
+    {
+      "name": "db_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "system_admin"
+      ],
+      "description": "DB 이름 — 관리자 로그에서는 사용하지 않음",
       "collation": "ci"
     },
     {
@@ -1971,6 +2060,20 @@
       "collation": "ci"
     },
     {
+      "name": "dev.action",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "system_admin",
+        "system_info"
+      ],
+      "description": "이벤트 로그 타입 — 다국어 처리를 위한 msg_id",
+      "collation": "n/a",
+      "source_name": "action"
+    },
+    {
       "name": "dev.attack_id",
       "kind": "device",
       "types": [
@@ -2047,7 +2150,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "traffic_blacklist"
+        "traffic_blacklist",
+        "ssl_vpn_connection"
       ],
       "description": "수신 데이터(byte)",
       "collation": "n/a",
@@ -2135,7 +2239,8 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "traffic_blacklist"
+        "traffic_blacklist",
+        "ssl_vpn_connection"
       ],
       "description": "송신 데이터(byte)",
       "collation": "n/a",
@@ -2197,6 +2302,18 @@
       "collation": "n/a"
     },
     {
+      "name": "device_information_collect_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "디바이스 정보 수집 — 0 : 미수집 / 1 : 수집",
+      "collation": "n/a"
+    },
+    {
       "name": "device_ip",
       "kind": "device",
       "types": [
@@ -2233,6 +2350,31 @@
         "Aips_System_Monitor"
       ],
       "description": "장비 모델 — 장비 모델명. 예) UTM1000 (최대 20 Bytes) - Gen3/4 구분 없음",
+      "collation": "ci"
+    },
+    {
+      "name": "device_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection"
+      ],
+      "description": "디바이스 이름 — SSL VPN 에 접속한 디바이스 이름",
+      "collation": "ci"
+    },
+    {
+      "name": "device_profile_name",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "디바이스 프로파일 이름 — default ( 디바이스 프로파일 명)",
       "collation": "ci"
     },
     {
@@ -3558,7 +3700,13 @@
         "security_webfilter",
         "stat_monitor",
         "stat_ha_traffic",
-        "stat_policy_traffic"
+        "stat_policy_traffic",
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection",
+        "ipsec_vpn_state",
+        "lw_vpn_state",
+        "system_admin",
+        "system_info"
       ],
       "description": "장비 아이디 — 장비 uniqkey",
       "collation": "ci"
@@ -3589,7 +3737,13 @@
         "stat_monitor",
         "Aips_System_Monitor",
         "stat_ha_traffic",
-        "stat_policy_traffic"
+        "stat_policy_traffic",
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection",
+        "ipsec_vpn_state",
+        "lw_vpn_state",
+        "system_admin",
+        "system_info"
       ],
       "description": "장비이름 — 장비 호스트명",
       "collation": "ci"
@@ -3891,6 +4045,18 @@
       "collation": "ci"
     },
     {
+      "name": "initiator_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "lw_vpn_state"
+      ],
+      "description": "initiator 아이디 — initiator ID",
+      "collation": "ci"
+    },
+    {
       "name": "inner_dport",
       "kind": "device",
       "types": [
@@ -3956,7 +4122,9 @@
       "modules": [
         "traffic_allow",
         "traffic_deny",
-        "security_ips"
+        "security_ips",
+        "system_admin",
+        "system_info"
       ],
       "description": "기관 코드 — trueBlue1.1.2.H3 1.1.2에서 사용하던 기관 코드를 마이그레이션 하기 위해 사용(TG의 호스트 별칭과 동일한 데이터)",
       "collation": "ci"
@@ -3969,7 +4137,9 @@
       ],
       "modules": [
         "Aips_Event",
-        "Aips_Blacklist"
+        "Aips_Blacklist",
+        "system_admin",
+        "system_info"
       ],
       "description": "인터페이스 — eth0 등 인터페이스 명",
       "collation": "ci"
@@ -4038,6 +4208,19 @@
       "collation": "n/a"
     },
     {
+      "name": "last_login_logout_time",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection"
+      ],
+      "description": "로그인 / 로그아웃 시간 — 타임 스탬프",
+      "collation": "n/a"
+    },
+    {
       "name": "leefversion",
       "kind": "device",
       "types": [
@@ -4103,6 +4286,18 @@
       ],
       "description": "장비 타임존 기준 탐지 시작 시간 — 로컬 타임 존 기준 탐지 시작 시간 형식 : yyyyMMdd'T'HHmmss.SSS / syslog를 통한 외부 전송시에만 존재하는 필드",
       "collation": "n/a"
+    },
+    {
+      "name": "location_profile",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "위치 프로파일 — trueYellow1.1.1",
+      "collation": "ci"
     },
     {
       "name": "log_id",
@@ -4500,6 +4695,19 @@
       ],
       "description": "파일 이름",
       "collation": "ci"
+    },
+    {
+      "name": "os",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection"
+      ],
+      "description": "os 종류 — 0: Windows / 1: Linux / 2: macOS / 3: Android / 4: iOS / 5: Embedded Linux",
+      "collation": "n/a"
     },
     {
       "name": "other_rx_bps",
@@ -5010,7 +5218,9 @@
         "security_cnc",
         "security_siteguard",
         "security_dns",
-        "security_webfilter"
+        "security_webfilter",
+        "system_admin",
+        "system_info"
       ],
       "description": "정책 아이디 — 정책 ID",
       "collation": "n/a"
@@ -5365,6 +5575,30 @@
         "dpxIps"
       ],
       "description": "Referer — 패킷의 HTTP 헤더의 Referer(미사용)",
+      "collation": "ci"
+    },
+    {
+      "name": "remote_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ipsec_vpn_state"
+      ],
+      "description": "원격 게이트웨이 아이디 — 원격 게이트웨이 ID",
+      "collation": "ci"
+    },
+    {
+      "name": "responder_id",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "lw_vpn_state"
+      ],
+      "description": "responder 아이디 — responder ID",
       "collation": "ci"
     },
     {
@@ -6482,6 +6716,18 @@
       "collation": "n/a"
     },
     {
+      "name": "static_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "가상 IP 할당 방식 — 0 : 고정 할당 / 1 : 유동 할당",
+      "collation": "n/a"
+    },
+    {
       "name": "status",
       "kind": "device",
       "types": [
@@ -7101,6 +7347,18 @@
       "collation": "n/a"
     },
     {
+      "name": "tunnel_ip_address",
+      "kind": "device",
+      "types": [
+        "ip"
+      ],
+      "modules": [
+        "ssl_vpn_connection"
+      ],
+      "description": "가상 인터페이스 IP 주소",
+      "collation": "n/a"
+    },
+    {
       "name": "tunnel_name",
       "kind": "category",
       "types": [
@@ -7111,6 +7369,18 @@
       ],
       "description": "VPN 터널 이름 (2403 tunnel_name). OCSF Authentication에 같은 뜻의 속성이 없다",
       "collation": "ci"
+    },
+    {
+      "name": "tunnel_type_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "클라이언트 연결 모드 — 0 : 인터넷 연결(Split) / 1 : 인터넷 연결(Non-Split) / 2 : 인터넷 제한",
+      "collation": "n/a"
     },
     {
       "name": "tx_bps",
@@ -7254,7 +7524,8 @@
       "name": "type",
       "kind": "device",
       "types": [
-        "string"
+        "string",
+        "int32"
       ],
       "modules": [
         "dpxIps",
@@ -7276,7 +7547,9 @@
         "Threshold-based_Protection_Anomaly_Status",
         "Threshold-based_Protection_Scan_Status",
         "Signature-based_Protection_Status",
-        "Threshold-based_Protection_DrDoS_Status"
+        "Threshold-based_Protection_DrDoS_Status",
+        "ipsec_vpn_state",
+        "lw_vpn_state"
       ],
       "description": "우선 순위 — 로그 Type",
       "collation": "ci"
@@ -7431,6 +7704,18 @@
       "collation": "ci"
     },
     {
+      "name": "user_edit_enable",
+      "kind": "device",
+      "types": [
+        "int64"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "사용자 정보 편집 — 0 : 불가능 / 1 : 가능",
+      "collation": "n/a"
+    },
+    {
       "name": "user_id",
       "kind": "alias",
       "alias_of": "user",
@@ -7463,6 +7748,18 @@
       ],
       "description": "사용자 객체 아이디",
       "collation": "n/a"
+    },
+    {
+      "name": "user_profile",
+      "kind": "device",
+      "types": [
+        "string"
+      ],
+      "modules": [
+        "ssl_vpn_authentication"
+      ],
+      "description": "사용자 템플릿 이름 — 사용자 템플릿",
+      "collation": "ci"
     },
     {
       "name": "user_sid",
@@ -7708,7 +8005,13 @@
         "security_webfilter",
         "stat_monitor",
         "stat_ha_traffic",
-        "stat_policy_traffic"
+        "stat_policy_traffic",
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection",
+        "ipsec_vpn_state",
+        "lw_vpn_state",
+        "system_admin",
+        "system_info"
       ],
       "description": "가상 시스템 — VS 이름",
       "collation": "ci"
@@ -7733,7 +8036,13 @@
         "security_webfilter",
         "stat_monitor",
         "stat_ha_traffic",
-        "stat_policy_traffic"
+        "stat_policy_traffic",
+        "ssl_vpn_authentication",
+        "ssl_vpn_connection",
+        "ipsec_vpn_state",
+        "lw_vpn_state",
+        "system_admin",
+        "system_info"
       ],
       "description": "가상 시스템 UID — VS UID",
       "collation": "n/a"

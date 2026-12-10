@@ -1,0 +1,140 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "system_admin",
+  "category": "system",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1740731367000000,
+    "event_time_iso": "2025-02-28T08:29:27Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2301,
+    "schema_version": 10,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1740731367",
+    "host_id": "336ec3",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2301",
+    "action": "950",
+    "event_log_level": "2",
+    "admin_id": "admin",
+    "admin_ip_address": "172.20.32.79",
+    "description": "관리자가 로그아웃했습니다(ID: admin, IP 주소: 172.20.32.79).",
+    "csc_institution_code": "csc_code",
+    "institution_code": "inst_code"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "system"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "172.20.32.79",
+      "byte_length": 4
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "admin"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3002
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 99
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 300299
+    },
+    {
+      "field_id": 6004,
+      "name": "event_message",
+      "layer": "category:system",
+      "type": "string",
+      "value": "관리자가 로그아웃했습니다(ID: admin, IP 주소: 172.20.32.79)."
+    },
+    {
+      "field_id": 146001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "336ec3"
+    },
+    {
+      "field_id": 146002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 146003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 146006,
+      "name": "dev.action",
+      "layer": "device",
+      "type": "int64",
+      "value": 950
+    },
+    {
+      "field_id": 146017,
+      "name": "csc_institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "csc_code"
+    },
+    {
+      "field_id": 146018,
+      "name": "institution_code",
+      "layer": "device",
+      "type": "string",
+      "value": "inst_code"
+    }
+  ]
+}

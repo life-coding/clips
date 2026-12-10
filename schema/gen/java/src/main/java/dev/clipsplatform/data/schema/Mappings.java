@@ -767,6 +767,82 @@ public final class Mappings {
                     new Mapping(7009, "summary", FieldIds.FieldType.BOOL, false, Transform.DICT, List.of(37), List.of(141076), 0L, "", "summary_flag", TimeFormat.NONE, ""),
                     new Mapping(7013, "stat_ip_version", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(36), List.of(141075), 0L, "", "dpx_zone_type", TimeFormat.NONE, ""),
                     new Mapping(7015, "filter_status", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(34), List.of(141073), 0L, "", "dpx_filter_status", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_SSL_VPN_AUTHENTICATION, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(142028), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(18, "user", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(6), List.of(142034), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(11, "src_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(142037), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(19, "rule", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(16), List.of(142044), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3002L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(13), List.of(142041), 0L, "", "xtg_vpn_login_activity", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.DICT, List.of(13), List.of(142041), 0L, "", "xtg_vpn_login_activity.type_uid", TimeFormat.NONE, ""),
+                    new Mapping(27, "status_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(13), List.of(142041), 0L, "", "xtg_vpn_login_status", TimeFormat.NONE, ""),
+                    new Mapping(4001, "user_uid", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(6), List.of(142034), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4000, "user_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(7), List.of(142035), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4005, "virtual_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(8), List.of(142036), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4004, "status_detail", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(15), List.of(142043), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_SSL_VPN_CONNECTION, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(143019), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(18, "user", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(6), List.of(143025), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(11, "src_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(143028), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3002L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(16), List.of(143035), 0L, "", "xtg_vpn_login_activity", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.DICT, List.of(16), List.of(143035), 0L, "", "xtg_vpn_login_activity.type_uid", TimeFormat.NONE, ""),
+                    new Mapping(27, "status_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(16), List.of(143035), 0L, "", "xtg_vpn_login_status", TimeFormat.NONE, ""),
+                    new Mapping(4001, "user_uid", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(6), List.of(143025), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4000, "user_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(7), List.of(143026), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4005, "virtual_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(8), List.of(143027), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4004, "status_detail", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(18), List.of(143037), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(4006, "tunnel_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(14), List.of(143033), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_IPSEC_VPN_STATE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(144011), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(14, "dst_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(144020), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3002L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 99L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 300299L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(27, "status_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(7), List.of(144018), 0L, "", "xtg_vpn_tunnel_result", TimeFormat.NONE, ""),
+                    new Mapping(4004, "status_detail", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(10), List.of(144021), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_LW_VPN_STATE, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(145012), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(14, "dst_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(10), List.of(145022), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3002L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 99L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 300299L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(27, "status_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(7), List.of(145019), 0L, "", "xtg_vpn_tunnel_result", TimeFormat.NONE, ""),
+                    new Mapping(4004, "status_detail", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(11), List.of(145023), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_SYSTEM_ADMIN, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(146019), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(10, "severity", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(7), List.of(146026), 0L, "", "xtg_event_log_level", TimeFormat.NONE, ""),
+                    new Mapping(18, "user", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(146027), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(11, "src_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(146028), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3002L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 99L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 300299L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6000, "entity_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(12), List.of(146031), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6004, "event_message", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(16), List.of(146035), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_SYSTEM_INFO, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(0), List.of(147019), 0L, "", "", TimeFormat.EPOCH_S, "UTC"),
+                    new Mapping(10, "severity", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(7), List.of(147026), 0L, "", "xtg_event_log_level", TimeFormat.NONE, ""),
+                    new Mapping(18, "user", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(8), List.of(147027), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(11, "src_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(147028), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3004L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 3L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 99L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 300499L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6000, "entity_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(12), List.of(147031), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6001, "entity_type", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(14), List.of(147033), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6002, "entity_uid", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(13), List.of(147032), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(6004, "event_message", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(16), List.of(147035), 0L, "", "", TimeFormat.NONE, "")
             ))
     );
 
