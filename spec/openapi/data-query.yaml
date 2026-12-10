@@ -30,6 +30,7 @@ info:
     | 요청 | `engine` (선택). 없으면 서버가 기본 엔진을 고르고 `meta.engine_default_used`를 세운다 |
     | 검색 응답 `meta` | `engine`, `took_ms`, `scanned_rows`, `returned_rows`, `truncated`, (선택) `store_took_ms` |
     | 통계 응답 `meta` | 위 + `from_rollup`, `rollup_interval` |
+    | (선택) 둘 다 | `covered` — 실제로 읽은 구간이 요청과 다를 때(원천 `entities`의 날 단위 넓힘, spec/ir/README.md §3.4) |
 
     `scanned_rows`가 `null`이면 **엔진이 그 값을 알 수 없다**는 뜻이고 0이 아니다
     (common.yaml §6).
@@ -947,6 +948,13 @@ components:
             type: string
         request_id:
           type: string
+        covered:
+          description: |
+            엔진이 **실제로 읽은 구간**이 요청 `time_range`와 다를 때만 있다(선택, 이후 추가). 원천 `entities`는 날 단위 상태 표라
+            요청 범위를 UTC 날짜 경계로 넓혀 읽는다(spec/ir/README.md §3.4) — 예: 요청 [10:00, 10:30) → covered [그날 0시, 다음 날 0시).
+            보관 지평으로 시작이 잘리면 그 날부터다(기간 전체가 지평 앞이면 `from` = `to`인 빈 구간). 없으면 요청 범위 그대로 읽었다는 뜻이다. 화면은 "날 단위" 안내에 쓴다.
+            원격 엔진(remote-query.yaml)은 아직 이 값을 나르지 않는다 — 원천 `entities`를 원격으로 실행하는 엔진이 생기면 더한다.
+          $ref: 'common.yaml#/components/schemas/TimeRange'
 
     # --- 통계 ---------------------------------------------------------------
 

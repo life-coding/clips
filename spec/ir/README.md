@@ -272,7 +272,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 | 지난 30일 동안 **드물게**(이틀 이하) 본 IP | 기간 30일 + `entity_days lte 2` |
 | 개체 하나의 처음·마지막(옆 패널 머리 카드) | `entity_value eq …` 또는 `entity_ip eq …`, `group_by(device_type)` + `min(entity_first_seen)`·`max(entity_last_seen)` |
 
-- 날 경계 때문에 `entity_events`는 기간 경계의 날 전체를 센다(예: "지난 1시간"이 오늘 하루 전체가 된다). 건수가 기간에 정확해야 하는 카드는 레코드 원천을 쓴다. `meta`에 넓힌 기간을 돌려준다(아래 엔진).
+- 날 경계 때문에 `entity_events`는 기간 경계의 날 전체를 센다(예: "지난 1시간"이 오늘 하루 전체가 된다). 건수가 기간에 정확해야 하는 카드는 레코드 원천을 쓴다. 엔진은 넓혀 실제로 읽은 기간을 응답 `meta.covered`(spec/openapi/data-query.yaml `ExecutionMetaBase.covered`)로 돌려준다 — [⌊from⌋날 0시, ⌈to⌉날 0시), 보관 지평으로 잘리면 지평의 날부터(기간 전체가 지평 앞이면 `from` = `to`인 빈 구간).
 - `time_range.field`는 생략하거나 `event_time`(4.12와 같은 규칙).
 - "처음 본 것"의 지평은 **보관 기간**이다(저장소 설정 `entity.retention_days`, 기본 90일). 그보다 오래전에 마지막으로 본 값은 다시 "처음"이 된다. 화면 ⓘ에 "지난 N일 안에서 처음"이라고 적는다.
 
@@ -491,6 +491,7 @@ go test ./spec/verify/...     # 예제 22개가 해당 스키마를 통과하는
     §3 의미 변경이지만 **`version`은 `"v0"` 그대로다.** 이유: ① 이 칸을 계산하는 엔진이 아직 없다(기준 구현·ClickHouse 엔진은 H 후속,
     F11 상태 표는 ddos `rate`만 모았는데 DPX ddos 로그에는 속도 칸이 없어 **늘 값 없음**이었다) ② 지금 데이터에서 바뀌는 것은 "값 없음 → 값"이다.
     ddos `rate`가 있는 장비라면 최댓값의 후보가 늘어 값이 커질 수는 있어도 작아지지 않는다. 저장된 질의의 모양·이름·타입은 바뀌지 않는다.
+  - **meta.covered (2026-12-10, H18 남은 문제 1):** 응답 `meta`에 선택 칸 `covered`(실제로 읽은 구간)를 더했다(spec/openapi/data-query.yaml). 원천 `entities`가 §3.4 날 단위 넓힘을 알린다. 추가라 `version`은 그대로다.
   - **S13 (2026-12-10):** 모두 추가라 **`version`은 `"v0"` 그대로다.** ① `group_by.having`(새 선택 속성, §3.6, 4.16) ② 지표 `percentile`(`Metric`을
     `BasicMetric`(옛 모양 그대로) | `PercentileMetric`으로 나눴다 — 옛 지표는 모두 그대로 유효, §3.5, 4.17) ③ 원천 `attacks`의 `time_series`(4.13에서 풀었다,
     버킷 = 시작 시각, §3.3). ③은 "거절 → 실행"이라 저장된 질의의 뜻은 바뀌지 않는다. ④ 검사 순서(IR 규칙 → 엔진 능력, §4 4.15 아래) — 목록 칸의 오류 종류가
