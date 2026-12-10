@@ -381,7 +381,7 @@ export interface components {
         }[];
         /** @description 앞 결과의 값으로 더할 `in` 조건(spec/content/widget.schema.json `Then` 그대로). 없으면 빈 배열. */
         QueryThenList: Record<string, unknown>[];
-        /** @description 기준 행으로 정하는 기간(spec/content/widget.schema.json `QueryTime` 그대로). 화면 기간이면 `null`. */
+        /** @description 질의 기간(spec/content/widget.schema.json `QueryTime` 그대로) — 기준 행(`anchor`, S11) 또는 되돌아보기(`lookback`, S12 — 화면이 [to − max(lookback, 화면 기간), to)로 푼다). 화면 기간이면 `null`. */
         QueryTimeOrNull: Record<string, unknown> | null;
         /** @description 0이면 사용자가 누를 때만, 그 밖에는 5~3600초. */
         RefreshSeconds: number;

@@ -31,6 +31,8 @@ export interface RankCell {
   readonly tone?: CellTone;
   /** J15: 글자 대신 칩(위험 점수 이유 "고위험 3 +30"). */
   readonly chips?: readonly string[];
+  /** J19: 칩마다 색(행 꼬리표 `tone`). 글자가 뜻을 주고 색은 덧붙인다. 없으면 중립. */
+  readonly chipTones?: readonly ('neutral' | 'info' | 'warning' | 'critical')[];
   /** J15: 행 추이 작은 선(96×20). 값이 없으면 빈 칸. */
   readonly spark?: readonly (number | null)[] | null;
 }
@@ -128,8 +130,8 @@ export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPic
                     )}
                     {cell.chips !== undefined ? (
                       <span className="ds-viz__chips">
-                        {cell.chips.map((chip) => (
-                          <span key={chip} className="ds-viz__chip">
+                        {cell.chips.map((chip, chipAt) => (
+                          <span key={chip} className={`ds-viz__chip ds-viz__chip--${cell.chipTones?.[chipAt] ?? 'neutral'}`}>
                             {sanitizeCell(chip)}
                           </span>
                         ))}

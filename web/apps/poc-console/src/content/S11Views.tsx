@@ -6,18 +6,21 @@
 import type { ReactNode } from 'react';
 import type {
   ChainViz,
+  EventStripViz,
   DeltaPolarity,
   HeatmapWeekViz,
   LayersViz,
   LineViz,
   MirrorAreaViz,
   PhaseCompareViz,
+  ListViz,
   StatViz,
   TopTableViz,
   VizBaseline,
 } from '@web/api-client';
 import { formatDateTime } from '@web/api-client';
 import {
+  EventStrip,
   HeatMatrix,
   RankTable,
   TimeSeriesChart,
@@ -54,7 +57,8 @@ import { phaseRatio, phaseRow, type PhaseCells } from './compute/phase.ts';
 import { isReasonList, reasonText, computeScores, type ExpandedScore } from './compute/score.ts';
 import { matchesAll, timeMs } from './compute/rows.ts';
 import { WEEKDAY_LABELS, foldWeek, rankChangeText, rankChanges, rowTrends } from './compute/week.ts';
-import { bucketStarts, intervalMs, numeric, toRate, type ResultRow } from './model.ts';
+import { applyTags, tagLabels } from './compute/tags.ts';
+import { applyRowFilter, bucketStarts, intervalMs, numeric, toRate, type ResultRow } from './model.ts';
 import { shapeTimeSeries, tableColumns, tableRows, type Labeler } from './shape.ts';
 import type { WidgetData } from './useWidgetData.ts';
 
@@ -232,11 +236,21 @@ export interface TableExtras {
 }
 
 /** 순위 표의 S11 계산(점수·행 추이·순위 변화). 점수 보조 질의가 하나라도 실패하면 오류(§4.28 — 일부로 판정하면 뜻이 바뀐다). */
-export function tableExtras(viz: TopTableViz, data: WidgetData, baseRows: readonly ResultRow[]): TableExtras {
+/** 표에 S11·S12 계산이 있는가(점수·행 추이·순위 변화·꼬리표). */
+export function needsTableExtras(viz: TopTableViz | ListViz): boolean {
+  return viz.tags !== undefined || (viz.kind === 'top_table' && (viz.score !== undefined || viz.row_trend !== undefined || viz.rank_change === true));
+}
+
+/** 점수·꼬리표가 있으면 `row_filter`를 그 뒤에 건다(§4.32 순서) — 화면은 원천 행을 거르지 않고 넘긴다. */
+export function filtersAfterExtras(viz: TopTableViz | ListViz): boolean {
+  return viz.tags !== undefined || (viz.kind === 'top_table' && viz.score !== undefined);
+}
+
+export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRows: readonly ResultRow[]): TableExtras {
   const aux = data.aux ?? new Map();
   let rows = baseRows;
   let error: string | null = null;
-  if (viz.score !== undefined) {
+  if (viz.kind === 'top_table' && viz.score !== undefined) {
     const score = viz.score as unknown as ExpandedScore;
     const needed = new Set(score.columns.map((column) => column.input ?? 'main').filter((id) => id !== 'main'));
     if ([...needed].some((id) => aux.get(id)?.error != null)) error = '일부 질의 실패 — 다시 시도';
@@ -245,20 +259,25 @@ export function tableExtras(viz: TopTableViz, data: WidgetData, baseRows: readon
       rows = computeScores(score, baseRows, inputs);
     }
   }
+  // ② 꼬리표 → ③ 행 조건(꼬리표 칸을 볼 수 있다, §4.32).
+  if (viz.tags !== undefined) rows = applyTags(rows, viz.tags);
+  if (filtersAfterExtras(viz)) rows = [...applyRowFilter(rows, viz.row_filter, data.screenRange ?? data.range)];
+  const labels = viz.tags === undefined ? null : tagLabels(viz.tags);
   const columns = tableColumns(viz.columns);
-  const trendKey = viz.row_trend?.key;
+  const rowTrend = viz.kind === 'top_table' ? viz.row_trend : undefined;
+  const trendKey = rowTrend?.key;
   let trends: Map<string, (number | null)[]> | null = null;
-  if (viz.row_trend !== undefined) {
-    const trend = aux.get(viz.row_trend.input);
+  if (rowTrend !== undefined) {
+    const trend = aux.get(rowTrend.input);
     if (trend?.rows != null && trend.interval !== null) {
-      trends = rowTrends(trend.rows, viz.row_trend.key, viz.row_trend.column, bucketStarts(trend.range, intervalMs(trend.interval)));
+      trends = rowTrends(trend.rows, rowTrend.key, rowTrend.column, bucketStarts(trend.range, intervalMs(trend.interval)));
     }
-    columns.push({ key: '__trend', label: viz.row_trend.label ?? '추이' });
+    columns.push({ key: '__trend', label: rowTrend.label ?? '추이' });
   }
   const rankKey = viz.columns[0]?.column;
-  const changes = viz.rank_change === true && rankKey !== undefined ? rankChanges(rows, data.previous, rankKey) : null;
+  const changes = viz.kind === 'top_table' && viz.rank_change === true && rankKey !== undefined ? rankChanges(rows, data.previous, rankKey) : null;
   if (changes !== null) columns.push({ key: '__rank', label: '변화' });
-  const reasonsColumn = viz.score?.reasons;
+  const reasonsColumn = viz.kind === 'top_table' ? viz.score?.reasons : undefined;
   return {
     rows,
     columns,
@@ -272,9 +291,15 @@ export function tableExtras(viz: TopTableViz, data: WidgetData, baseRows: readon
             const reasons = source[column];
             return { text: null, chips: isReasonList(reasons) ? reasons.map(reasonText) : [] };
           }
+          // 꼬리표 칸: 라벨 칩(색 + 글자, 색만으로 알리지 않는다). 값 없음은 빈 칸.
+          if (labels !== null && column !== undefined && column === viz.tags?.name) {
+            const tag = source[column];
+            const found = typeof tag === 'string' ? labels.get(tag) : undefined;
+            return found === undefined ? { text: null, chips: [] } : { text: null, chips: [found.label], chipTones: [found.tone] };
+          }
           return cell;
         });
-        if (viz.row_trend !== undefined) {
+        if (rowTrend !== undefined) {
           const id = trendKey === undefined ? null : source[trendKey];
           const values = trends === null || id === null || id === undefined ? null : (trends.get(typeof id === 'string' ? id : JSON.stringify(id)) ?? null);
           cells.push({ text: null, spark: values });
@@ -441,6 +466,95 @@ export function LayersBody({ viz, data, labeler, height, label }: { readonly viz
       })}
       {viz.shade !== undefined && aux.get(viz.shade.input)?.error != null && <div className="cb-tablefoot">공격 구간을 읽지 못해 음영 없이 그렸다</div>}
     </div>
+  );
+}
+
+// --- 사건 띠 (S12 §4.31) -----------------------------------------------------------------------------------------------
+
+export function EventStripBody({
+  viz,
+  data,
+  labeler,
+  label,
+  onPickDot,
+  onPickSpan,
+}: {
+  readonly viz: EventStripViz;
+  readonly data: WidgetData;
+  readonly labeler: Labeler;
+  readonly label: string;
+  readonly onPickDot?: (row: ResultRow, bucket: { startMs: number; spanMs: number }, pick?: PickIntent) => void;
+  readonly onPickSpan?: (row: ResultRow, pick?: PickIntent) => void;
+}): ReactNode {
+  const step = intervalMs(data.interval ?? '1h');
+  const buckets = bucketStarts(data.range, step);
+  const index = new Map(buckets.map((bucket, at) => [bucket, at]));
+  // 줄 = lane 칸 값. 순서 = 사전 순서(장비 유형 등 사전이 있는 칸), 없으면 값 합 큰 순(§4.31).
+  const lanes = new Map<string, { value: unknown; values: number[]; total: number }>();
+  for (const row of data.rows) {
+    if (!matchesAll(row, viz.where)) continue;
+    const at = index.get(timeMs(row['bucket_start']) ?? NaN);
+    const value = numeric(row[viz.value.column]);
+    if (at === undefined || value === null) continue;
+    const laneValue = row[viz.lane];
+    const key = typeof laneValue === 'string' ? laneValue : JSON.stringify(laneValue ?? null);
+    let lane = lanes.get(key);
+    if (lane === undefined) {
+      lane = { value: laneValue, values: new Array<number>(buckets.length).fill(0), total: 0 };
+      lanes.set(key, lane);
+    }
+    lane.values[at] = (lane.values[at] ?? 0) + value;
+    lane.total += value;
+  }
+  const ordered = [...lanes.entries()].sort(([, a], [, b]) => {
+    const orderA = labeler.order(viz.lane, a.value);
+    const orderB = labeler.order(viz.lane, b.value);
+    if (orderA !== null && orderB !== null && orderA !== orderB) return orderA - orderB;
+    return b.total - a.total;
+  });
+  const spanRows: ResultRow[] = [];
+  const spans = [];
+  if (viz.spans !== undefined) {
+    const result = data.aux?.get(viz.spans.input);
+    for (const row of (result?.rows ?? []).slice(0, 50)) {
+      const fromMs = timeMs(row[viz.spans.start]);
+      if (fromMs === null) continue;
+      const open = viz.spans.open_when !== undefined && row[viz.spans.open_when.column] === viz.spans.open_when.equals;
+      const toMs = open ? data.range.toMs : (timeMs(row[viz.spans.end]) ?? data.range.toMs);
+      const name = viz.spans.label === undefined ? undefined : row[viz.spans.label];
+      spans.push({ key: String(spanRows.length), fromMs, toMs, open, ...(name === undefined || name === null ? {} : { label: labeler.label(viz.spans.label ?? '', name) }) });
+      spanRows.push(row);
+    }
+  }
+  if (ordered.length === 0 && spans.length === 0) return <div className="cb-placeholder">이 기간에 보인 곳이 없다</div>;
+  return (
+    <>
+      <EventStrip
+        lanes={ordered.map(([key, lane]) => ({ key, label: labeler.label(viz.lane, lane.value), values: lane.values }))}
+        bucketsMs={buckets}
+        bucketSpanMs={step}
+        spans={spans}
+        {...(viz.spans === undefined ? {} : { spanLaneLabel: viz.spans.lane_label })}
+        unit={(viz.value.unit ?? 'count') as ValueUnit}
+        label={label}
+        {...(onPickDot === undefined
+          ? {}
+          : {
+              onPick: (laneKey: string, bucketIndex: number, pick?: PickIntent) => {
+                const lane = lanes.get(laneKey);
+                const bucket = buckets[bucketIndex] ?? 0;
+                onPickDot({ [viz.lane]: lane?.value, bucket_start: new Date(bucket).toISOString() }, { startMs: bucket, spanMs: step }, pick);
+              },
+            })}
+        {...(onPickSpan === undefined ? {} : { onPickSpan: (key: string, pick?: PickIntent) => {
+          const row = spanRows[Number(key)];
+          if (row !== undefined) onPickSpan(row, pick);
+        } })}
+      />
+      <div className="cb-tablefoot">
+        <span>점 크기 = 이 카드 안 값의 세 구간 · 가까운 점은 묶어 수를 적는다</span>
+      </div>
+    </>
   );
 }
 

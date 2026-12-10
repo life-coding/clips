@@ -358,6 +358,49 @@ describe('S11 펼치기 (J15 목 — README §4.21~§4.28)', () => {
   });
 });
 
+describe('S12 원천 entities·예제 (J19 목 — IR §3.4, README §4.29~§4.32)', () => {
+  it('개체 행: 날 단위, first_seen은 기간 시작으로 자르지 않는다, events·days는 기간과 겹친 날만', async () => {
+    const { entityRows } = await import('../entities.ts');
+    const at = (iso: string) => ({ event_time: iso, device_type: 1, device_id: 3, category: 'threat', src_ip: '10.0.0.1', signature: 'X' });
+    const events = [at('2026-11-01T05:00:00Z'), at('2026-11-30T23:00:00Z'), at('2026-12-01T01:00:00Z'), at('2026-12-01T02:00:00Z')];
+    const rows = entityRows(events, { from: '2026-12-01T01:30:00Z', to: '2026-12-01T02:30:00Z' });
+    const ip = rows.find((row) => row['entity_kind'] === 'src_ip');
+    expect(ip).toMatchObject({ entity_value: '10.0.0.1', entity_ip: '10.0.0.1', entity_first_seen: '2026-11-01T05:00:00.000Z', entity_events: 2, entity_days: 1 });
+    expect(ip?.['entity_last_seen']).toBe('2026-12-01T02:00:00.000Z');
+    expect(rows.some((row) => row['entity_kind'] === 'signature' && row['entity_value'] === 'X')).toBe(true);
+    // 다른 날만 있는 기간은 행이 없다.
+    expect(entityRows(events, { from: '2026-11-10T00:00:00Z', to: '2026-11-11T00:00:00Z' })).toEqual([]);
+  });
+
+  it('IR source entities로 집계하고 time_series는 거절한다', () => {
+    const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
+    const ir = {
+      version: 'v0',
+      source: 'entities',
+      time_range: TIME_RANGE,
+      filter: { op: 'eq', field: 'entity_kind', value: { type: 'string', value: 'src_ip' } },
+      aggregation: { kind: 'group_by', fields: ['entity_ip'], metrics: [{ op: 'min', field: 'entity_first_seen', alias: 'first_seen' }], limit: 5 },
+    };
+    const outcome = runStats({ ir }, state.eventsFor({ ir }), 'req');
+    expect(outcome.response.result.columns.map((column) => column.name)).toEqual(['entity_ip', 'first_seen']);
+    expect(outcome.response.result.rows.length).toBeGreaterThan(0);
+    expect(() => runStats({ ir: { ...ir, aggregation: { kind: 'time_series', interval: '1h', metrics: [{ op: 'count' }] } } }, state.eventsFor({ ir }), 'req')).toThrow();
+  });
+
+  it('목 예제 자리와 사용 가능 여부(원천 entities 없음 → unavailable)', () => {
+    const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
+    const dashboard = state.content.get('dashboard.overview', state.contentContext());
+    check('Board', dashboard);
+    expect(dashboard.views?.[0]?.layout.items.some((item) => item.widget === 'mock.new_sources')).toBe(true);
+    expect(dashboard.widgets['mock.new_sources']?.availability.state).toBe('available');
+    expect(dashboard.views?.find((view) => view.id === 'ips')?.layout.items.some((item) => item.widget === 'ips.first_seen_signatures')).toBe(true);
+    expect(state.content.get('entity.ip', state.contentContext()).layout.items.some((item) => item.widget === 'entity.ip_event_strip')).toBe(true);
+    const local = new MockState({ processStatusOverrides: {}, refreshStore: false, contentUnavailable: ['source.entities'] }, NOW_MS);
+    const off = local.content.get('dashboard.overview', local.contentContext()).widgets['mock.new_sources'];
+    expect(off?.availability).toMatchObject({ state: 'unavailable', reasons: [{ code: 'capability_missing' }] });
+  });
+});
+
 describe('콘텐츠용 목 데이터', () => {
   const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
   const lastHour = { from: '2026-11-30T23:00:00Z', to: '2026-12-01T00:00:00Z' };

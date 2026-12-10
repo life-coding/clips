@@ -158,6 +158,7 @@ export function BoardGrid(props: BoardGridProps) {
             conditions={conditions}
             extra={extra}
             slot={{ typeNode, inputPills, inputParamFields }}
+            {...(view?.group === 'device_type' ? { viewTypeCodes: view.device_types.map((type) => type.code) } : {})}
             scopeNotes={notes}
             blocked={blocked}
             queue={props.queue}

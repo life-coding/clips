@@ -81,6 +81,8 @@ interface QuerySpec {
   readonly then: readonly ThenSpec[];
   readonly bind: readonly { readonly param: string; readonly field: string }[];
   readonly anchor: AnchorSpec | null;
+  /** S12 되돌아보기(ms, README §4.29): 질의 기간 = [to − max(lookback, 화면 기간), to). 없으면 `null`. */
+  readonly lookbackMs: number | null;
 }
 
 interface ThenSpec {
@@ -89,6 +91,14 @@ interface ThenSpec {
   readonly field: string;
   readonly type: 'string' | 'int64' | 'double' | 'bool' | 'ip' | 'country' | 'timestamp';
   readonly limit?: number;
+}
+
+/** `time.lookback`(1d~90d) → ms. 모양이 아니면 `null`. */
+export function lookbackOf(time: unknown): number | null {
+  if (typeof time !== 'object' || time === null) return null;
+  const lookback = (time as Record<string, unknown>)['lookback'];
+  const match = typeof lookback === 'string' ? /^([1-9][0-9]?)d$/.exec(lookback) : null;
+  return match === null ? null : Number(match[1]) * 86_400_000;
 }
 
 function anchorOf(time: unknown): AnchorSpec | null {
@@ -107,6 +117,7 @@ export function querySpecs(source: ContentStatsSource): QuerySpec[] {
     then: (source.then ?? []) as unknown as ThenSpec[],
     bind: source.bind ?? [],
     anchor: anchorOf(source.time),
+    lookbackMs: lookbackOf(source.time),
   };
   const inputs = (source.inputs ?? []).map(
     (input: ContentWidgetInput): QuerySpec => ({
@@ -117,6 +128,7 @@ export function querySpecs(source: ContentStatsSource): QuerySpec[] {
       then: input.then as unknown as ThenSpec[],
       bind: input.bind,
       anchor: anchorOf(input.time),
+      lookbackMs: lookbackOf(input.time),
     }),
   );
   return [main, ...inputs];
@@ -240,6 +252,10 @@ export async function runQueries(inputs: MultiInputs, signal: AbortSignal, inter
         return;
       }
       range = anchorRange(window, spec.anchor.part, inputs.nowMs);
+    }
+    // S12 되돌아보기: 시계열이 아닌 질의만(시계열은 x축이 화면 기간과 어긋난다 — V29).
+    if (spec.lookbackMs !== null && timeSeriesOf(spec.request) === null) {
+      range = { fromMs: range.toMs - Math.max(spec.lookbackMs, range.toMs - range.fromMs), toMs: range.toMs };
     }
     const extra: IrNode[] = [];
     let truncated = false;

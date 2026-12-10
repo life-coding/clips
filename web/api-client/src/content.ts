@@ -69,6 +69,9 @@ export type VizScore = VizComponents['schemas']['Score'];
 export type VizScoreFactor = VizComponents['schemas']['ScoreFactor'];
 export type VizDeriveTerm = VizComponents['schemas']['DeriveTerm'];
 export type ContentWidgetInput = Schemas['WidgetInput'];
+/** S12 그림(J19, spec/content/README.md §4.29~§4.32). */
+export type EventStripViz = VizComponents['schemas']['EventStripViz'];
+export type VizTags = VizComponents['schemas']['Tags'];
 export type ContentWidgetDeviceTypes = Schemas['WidgetDeviceTypes'];
 
 /** 이 콘솔이 그릴 줄 아는 부품(spec/content/README.md §4.8). 목록 밖은 "그릴 수 없는 위젯" 자리만 그린다(§8). */
@@ -86,6 +89,7 @@ export const KNOWN_VIZ_KINDS: readonly VizKind[] = [
   'chain',
   'phase_compare',
   'layers',
+  'event_strip',
 ];
 
 /**

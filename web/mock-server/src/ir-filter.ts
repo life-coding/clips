@@ -6,6 +6,7 @@
  * `unsupported-capability`로 거절한다 (docs/coding-rules.md §2-2).
  */
 import { ATTACK_FIELDS } from './attacks.ts';
+import { ENTITY_FIELDS } from './entities.ts';
 import { FIELDS_BY_NAME, resolveFieldName } from './catalog.ts';
 import type { FieldValue, MockEvent } from './log-store.ts';
 import { unknownField, unsupportedCapability } from './problems.ts';
@@ -36,8 +37,8 @@ function requireField(node: Record<string, Json>): string {
   const field = node['field'];
   if (typeof field !== 'string') throw unsupportedCapability('필터 노드에 field가 없다.');
   // 별칭으로 써도 원 필드를 본다(FieldDescriptor.aliases).
-  // attacks 원천의 칸(S8, sources.json)도 받는다 — 목은 원천마다 따로 검사하지 않는다(log-store.ts KNOWN_FIELDS).
-  const name = resolveFieldName(field) ?? (ATTACK_FIELDS.has(field) ? field : null);
+  // attacks(S8)·entities(S12) 원천의 칸(sources.json)도 받는다 — 목은 원천마다 따로 검사하지 않는다(log-store.ts KNOWN_FIELDS).
+  const name = resolveFieldName(field) ?? (ATTACK_FIELDS.has(field) || ENTITY_FIELDS.has(field) ? field : null);
   if (name === null) throw unknownField(field, { reason: '스키마에 없는 필드다', field });
   return name;
 }
