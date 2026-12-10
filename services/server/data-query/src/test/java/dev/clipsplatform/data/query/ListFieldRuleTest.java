@@ -89,8 +89,8 @@ class ListFieldRuleTest {
     }
 
     @Test
-    @DisplayName("엔진이 목록 칸을 unsupportedFieldUses에 이미 적었으면(S3 — ClickHouse·Lucene) 그 신고가 먼저: unsupported-capability")
-    void declaredEngineConstraintComesFirst() {
+    @DisplayName("S13 검사 순서: 엔진이 목록 칸을 unsupportedFieldUses에 적었어도 IR 규칙(4.15)이 먼저 — field-type-mismatch")
+    void irRuleComesBeforeDeclaredEngineConstraint() {
         String list = recordListField();
         Capabilities declared = new Capabilities(capabilities.filterOps(), capabilities.aggregationKinds(),
                 capabilities.metricOps(), capabilities.intervals(), capabilities.maxGroupByFields(),
@@ -102,7 +102,7 @@ class ListFieldRuleTest {
                 + "\",\"order\":\"asc\"}],\"limit\":10," + RANGE + "}");
         IrException error = assertThrows(IrException.class,
                 () -> validator.validate(IrReader.readSearchQuery(json, ""), declared));
-        assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, error.problemType());
+        assertEquals(ProblemTypes.FIELD_TYPE_MISMATCH, error.problemType());
     }
 
     private void aggregation(String prefix, String aggregation) throws IrException {

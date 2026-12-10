@@ -10,6 +10,8 @@ import dev.clipsplatform.data.query.AggregationOutcome;
 import dev.clipsplatform.data.query.SearchExecution;
 import dev.clipsplatform.data.query.SearchOutcome;
 import dev.clipsplatform.data.query.json.JsonWriter;
+import dev.clipsplatform.data.query.ir.TimeRange;
+import dev.clipsplatform.data.query.ir.IrWriter;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -31,6 +33,8 @@ import java.util.OptionalLong;
  * @param requestId 응답 헤더 {@code X-Request-Id}와 같은 값
  * @param storeTookMillis 저장소 프로세스 안에서 잰 실행 시간. 원격 엔진만 안다. 모르면 비어 있고 응답에서
  *     생략한다 (spec/openapi/data-query.yaml {@code store_took_ms}: "null이거나 생략")
+ * @param covered 실제로 읽은 구간이 요청과 다를 때만(원천 entities의 날 단위 넓힘). 없으면 응답에서 생략한다
+ *     (data-query.yaml {@code ExecutionMetaBase.covered})
  */
 record ResponseMeta(
         String engine,
@@ -42,7 +46,8 @@ record ResponseMeta(
         OptionalLong limitApplied,
         List<String> warnings,
         String requestId,
-        OptionalLong storeTookMillis) {
+        OptionalLong storeTookMillis,
+        Optional<TimeRange> covered) {
 
     ResponseMeta {
         warnings = List.copyOf(warnings);
@@ -58,7 +63,7 @@ record ResponseMeta(
         return new ResponseMeta(execution.engine(), execution.engineDefaultUsed(), outcome.tookMillis(),
                 outcome.scannedRows(), returnedRows, outcome.truncated(),
                 OptionalLong.of(execution.limitApplied()), outcome.warnings(), requestId,
-                outcome.storeTookMillis());
+                outcome.storeTookMillis(), outcome.covered());
     }
 
     /** 집계 실행의 meta. 집계는 표 하나를 돌려주므로 행 수 상한이 뜻이 없다. */
@@ -66,7 +71,7 @@ record ResponseMeta(
         AggregationOutcome outcome = execution.outcome();
         return new ResponseMeta(execution.engine(), execution.engineDefaultUsed(), outcome.tookMillis(),
                 outcome.scannedRows(), outcome.rows().size(), outcome.truncated(), OptionalLong.empty(),
-                outcome.warnings(), requestId, outcome.storeTookMillis());
+                outcome.warnings(), requestId, outcome.storeTookMillis(), outcome.covered());
     }
 
     /** {@code SearchMeta}로 쓴다. */
@@ -117,6 +122,12 @@ record ResponseMeta(
         }
         writer.endArray();
         writer.name("request_id").writeString(requestId);
+        if (covered.isPresent()) {
+            writer.name("covered").beginObject();
+            writer.name("from").writeString(IrWriter.format(covered.get().from()));
+            writer.name("to").writeString(IrWriter.format(covered.get().to()));
+            writer.endObject();
+        }
     }
 
     private static void writeOptional(JsonWriter writer, String name, OptionalLong value) {

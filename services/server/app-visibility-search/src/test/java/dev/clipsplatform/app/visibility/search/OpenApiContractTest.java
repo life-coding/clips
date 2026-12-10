@@ -62,6 +62,25 @@ class OpenApiContractTest {
     }
 
     @Test
+    @DisplayName("원천 entities 응답의 meta.covered(날 단위로 넓혀 읽은 구간)가 StatsResponse·SearchResponse와 맞는다")
+    void coveredMeta() {
+        String range = "{\"from\":\"2026-11-30T10:00:00Z\",\"to\":\"2026-11-30T11:00:00Z\"}";
+        JsonObject stats = ApiFixture.post(api, "/api/v1/stats/query", "{\"ir\":{\"version\":\"v0\",\"source\":"
+                + "\"entities\",\"time_range\":" + range + ",\"aggregation\":{\"kind\":\"count\"}}}");
+        assertConforms("StatsResponse", stats);
+        JsonObject covered = (JsonObject) ((JsonObject) stats.find("meta").orElseThrow()).find("covered").orElseThrow();
+        assertEquals("2026-11-30T00:00:00Z", ((JsonString) covered.find("from").orElseThrow()).value());
+        assertEquals("2026-12-01T00:00:00Z", ((JsonString) covered.find("to").orElseThrow()).value());
+        JsonObject search = ApiFixture.post(api, "/api/v1/logs/search", "{\"ir\":{\"version\":\"v0\",\"source\":"
+                + "\"entities\",\"time_range\":" + range + "}}");
+        assertConforms("SearchResponse", search);
+        // 레코드 질의는 요청 범위 그대로 읽어 covered가 없다.
+        JsonObject records = ApiFixture.post(api, "/api/v1/stats/query", "{\"time_range\":" + range
+                + ",\"aggregation\":{\"kind\":\"count\"}}");
+        assertEquals(false, ((JsonObject) records.find("meta").orElseThrow()).find("covered").isPresent());
+    }
+
+    @Test
     @DisplayName("비교 응답이 CompareResponse와 맞는다 (성공·미등록 둘 다)")
     void compareResponses() {
         String body = "{\"kind\":\"search\",\"engines\":[\"" + ApiFixture.PRIMARY_ENGINE + "\",\""

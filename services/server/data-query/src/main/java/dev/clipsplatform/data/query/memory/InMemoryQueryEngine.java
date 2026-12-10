@@ -26,6 +26,8 @@ import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
 import dev.clipsplatform.data.query.ir.CountQuery;
 import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.HavingCondition;
+import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.Interval;
 import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.Metric;
@@ -91,7 +93,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
             Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                     "contains", "starts_with", "exists"),
             Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
-            Set.of("count", "distinct_count", "sum", "min", "max", "avg"),
+            Set.of("count", "distinct_count", "sum", "min", "max", "avg", "percentile"),
             // 엔진이 최소한 지원해야 하는 간격 (spec/ir/common.schema.json의 Interval 설명).
             Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
             IrSchema.GROUP_BY_FIELDS_MAX_ITEMS,
@@ -218,6 +220,15 @@ public final class InMemoryQueryEngine implements QueryEngine {
         return requested == Source.ATTACKS && attacks != null ? attacks : this;
     }
 
+    /** 응답 {@code meta.covered}: 원천 entities만 날 단위로 넓혀 읽는다(spec/ir/README.md §3.4). */
+    private Optional<TimeRange> covered(Source requested, TimeRange range) {
+        if (requested != Source.ENTITIES) {
+            return Optional.empty();
+        }
+        return EntitySource.covered(range, LocalDate.ofInstant(entityOptions.clock().instant(), ZoneOffset.UTC),
+                entityOptions.retentionDays());
+    }
+
     @Override
     public String name() {
         return name;
@@ -238,7 +249,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
         InMemoryQueryEngine target = forSource(query.source(), query.timeRange());
         if (target != this) {
-            return target.search(query, ctx, sink);
+            return target.search(query, ctx, sink).withCovered(covered(query.source(), query.timeRange()));
         }
         Watch watch = new Watch(ctx);
         String fingerprint = MemoryCursor.fingerprint(query);
@@ -323,20 +334,23 @@ public final class InMemoryQueryEngine implements QueryEngine {
             throws QueryException {
         InMemoryQueryEngine target = forSource(query.source(), query.timeRange());
         if (target != this) {
-            return target.aggregate(query, ctx);
+            return target.aggregate(query, ctx).withCovered(covered(query.source(), query.timeRange()));
         }
         Watch watch = new Watch(ctx);
         Aggregation aggregation = query.aggregation();
-        if (source != Source.RECORDS && aggregation instanceof Aggregation.TimeSeries) {
+        if (source == Source.ENTITIES && aggregation instanceof Aggregation.TimeSeries) {
             // spec/ir 4.13. 검증기가 먼저 거절하지만, 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
             throw new QueryException(ProblemTypes.UNSUPPORTED_CAPABILITY,
                     "원천 " + source.wireName() + "는 time_series를 지원하지 않는다");
         }
+        // §3.3 "시계열"(S13): 공격 시계열의 행은 기간과 겹친 공격이 아니라 기간 안에 시작한 공격이다.
+        boolean attackStarts = source == Source.ATTACKS && aggregation instanceof Aggregation.TimeSeries;
         List<MemoryRecord> matched = new ArrayList<>();
         for (int ordinal = 0; ordinal < records.size(); ordinal++) {
             watch.scanned(ordinal);
             MemoryRecord record = records.get(ordinal);
-            if (visible(record, ctx, query.timeRange(), query.filter())) {
+            if (visible(record, ctx, query.timeRange(), query.filter())
+                    && (!attackStarts || startedWithin(record, query.timeRange()))) {
                 matched.add(record);
             }
         }
@@ -356,6 +370,12 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 table.columns(), table.rows(),
                 // 롤업 개념이 없는 엔진이므로 비워 둔다. false가 아니다 (§3.9). 공격 행도 롤업을 쓰지 않는다(§3.3).
                 Optional.empty(), Optional.empty(), false, warnings(query.filter()));
+    }
+
+    /** 공격 시작 시각이 [from, to) 안인가(§3.3 시계열 — 겹침 조건보다 좁다). */
+    private static boolean startedWithin(MemoryRecord attack, TimeRange range) {
+        long started = attack.value(AttackSource.STARTED_AT).orElseThrow().longValue();
+        return started >= MemoryValue.toMicros(range.from()) && started < MemoryValue.toMicros(range.to());
     }
 
     /** 테넌트·사이트·시간 범위·필터를 모두 통과하는가. 순서가 중요하다: 테넌트가 가장 먼저다. */
@@ -502,7 +522,8 @@ public final class InMemoryQueryEngine implements QueryEngine {
         Map<List<Object>, Group> buckets = new LinkedHashMap<>();
         Map<List<Object>, Group> seriesTotals = new LinkedHashMap<>();
         for (MemoryRecord record : matched) {
-            long micros = record.timeMicros(timeRange.field()).orElseThrow();
+            // 공격 행의 버킷은 시작 시각이다(§3.3 시계열). 레코드는 질의의 시간 축.
+            long micros = rowTime(record, timeRange);
             // 버킷 경계는 UTC 기준으로 interval에 맞춰 내림한다 (§3.8).
             long bucket = Math.floorDiv(micros, interval.micros()) * interval.micros();
             group(buckets, List.of(bucket), record, aggregation.groupBy()).accumulator.addAll(record, metrics);
@@ -551,7 +572,11 @@ public final class InMemoryQueryEngine implements QueryEngine {
             for (Metric metric : metrics) {
                 row.add(group.accumulator.value(metric));
             }
-            rows.add(row(row));
+            List<Object> values = row(row);
+            // §3.36: 지표 계산 뒤·정렬과 limit 앞에서 거른다 — limit은 조건에 맞는 그룹 가운데 상위다.
+            if (havingMatches(values, aggregation)) {
+                rows.add(values);
+            }
         }
         sortRows(rows, aggregation.effectiveSort(), aggregation.fields(), metrics);
         if (rows.size() > aggregation.limit()) {
@@ -718,6 +743,46 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 Math.floorMod(micros, 1_000_000L) * 1_000L).toString();
     }
 
+    /**
+     * 집계 뒤 조건(§3.6)을 모두 만족하는가. 칸 값이 {@code null}이면 모든 op이 거짓이다(3.38 — {@code ne}도). 수 지표는 수로,
+     * 시각 지표(행 값은 RFC 3339 글자)는 시각으로 비교한다. 리터럴 타입은 검사기가 4.16으로 이미 맞췄다.
+     */
+    private static boolean havingMatches(List<Object> row, Aggregation.GroupBy aggregation) {
+        for (HavingCondition condition : aggregation.having()) {
+            int index = aggregation.fields().size();
+            for (Metric metric : aggregation.metrics()) {
+                if (metric.columnName().equals(condition.key())) {
+                    break;
+                }
+                index++;
+            }
+            Object value = row.get(index);
+            if (value == null) {
+                return false;
+            }
+            Literal literal = condition.value();
+            int compared = switch (literal.type()) {
+                case TIMESTAMP -> Instant.parse(value.toString()).compareTo(literal.timestampValue());
+                case INT64 -> value instanceof Long whole ? Long.compare(whole, literal.longValue())
+                        : Double.compare(((Number) value).doubleValue(), literal.longValue());
+                case DOUBLE -> Double.compare(((Number) value).doubleValue(), literal.doubleValue());
+                default -> throw new IllegalStateException("having 리터럴 타입은 검사기가 거절했다: " + literal.type());
+            };
+            boolean holds = switch (condition.op()) {
+                case EQ -> compared == 0;
+                case NE -> compared != 0;
+                case LT -> compared < 0;
+                case LTE -> compared <= 0;
+                case GT -> compared > 0;
+                case GTE -> compared >= 0;
+            };
+            if (!holds) {
+                return false;
+            }
+        }
+        return true;
+    }
+
     /** 차원 컬럼의 타입. 레코드에서 실제로 본 타입을 쓰고, 한 건도 없으면 문자열로 둔다. */
     private static ResultColumn dimensionColumn(String field, List<MemoryRecord> matched) {
         FieldValueType type = observedType(field, matched).orElse(FieldValueType.STRING);
@@ -731,7 +796,8 @@ public final class InMemoryQueryEngine implements QueryEngine {
                     .orElse(FieldValueType.INT64);
             // spec/ir/README.md 3.23: min·max는 필드의 선언 타입 그대로, avg는 언제나 double.
             case MIN, MAX -> declaredType(metric.field().orElseThrow(), matched);
-            case AVG -> FieldValueType.DOUBLE;
+            // 3.35: percentile은 언제나 double.
+            case AVG, PERCENTILE -> FieldValueType.DOUBLE;
             // 기준 구현은 distinct_count도 정확히 센다.
             case COUNT, DISTINCT_COUNT -> FieldValueType.INT64;
         };
@@ -835,6 +901,7 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 case MIN -> state.offerExtreme(value.get(), -1);
                 case MAX -> state.offerExtreme(value.get(), 1);
                 case AVG -> state.addToAverage(value.get());
+                case PERCENTILE -> state.addToPercentile(value.get());
                 case COUNT -> throw new IllegalStateException("위에서 처리했다");
             }
         }
@@ -848,6 +915,9 @@ public final class InMemoryQueryEngine implements QueryEngine {
                 // 3.22: 입력 값이 하나도 없으면 null이다. 0이 아니다.
                 case MIN, MAX -> state == null || state.extreme == null ? null : state.extreme.scalar();
                 case AVG -> state == null || state.valued == 0 ? null : state.average();
+                // 기준 구현은 근사도 정확으로 답한다(정확은 순위 오차 0 — 3.33 계약 안).
+                case PERCENTILE -> state == null || state.percentileValues == null ? null
+                        : state.percentile(metric.percentile().getAsInt());
             };
         }
     }
@@ -908,6 +978,25 @@ public final class InMemoryQueryEngine implements QueryEngine {
             } else {
                 averageIntegerSum = averageIntegerSum.add(java.math.BigInteger.valueOf(value.longValue()));
             }
+        }
+
+        /** percentile 입력 값. 정확 계산은 값을 모두 든다 — 기준 구현은 정답이 목표다(§6.3). */
+        private List<Double> percentileValues;
+
+        void addToPercentile(MemoryValue value) {
+            if (!value.numeric() || notANumber(value)) {
+                // 3.31: NaN은 없는 값이다.
+                return;
+            }
+            if (percentileValues == null) {
+                percentileValues = new ArrayList<>();
+            }
+            percentileValues.add(value.doubleValue());
+        }
+
+        /** 3.32 선형 보간(Hyndman–Fan 7): h = (n − 1) × p ÷ 100, x⌊h⌋ + (h − ⌊h⌋)(x⌈h⌉ − x⌊h⌋). */
+        double percentile(int p) {
+            return MemoryPercentile.exact(percentileValues, p);
         }
 
         /** 합 ÷ 값 있는 수. 평균들의 평균이 아니다(3.29). */

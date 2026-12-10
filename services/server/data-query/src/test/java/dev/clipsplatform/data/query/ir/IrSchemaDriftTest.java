@@ -52,8 +52,11 @@ class IrSchemaDriftTest {
     @Test
     @DisplayName("지표 op와 집계 kind 열거가 스키마와 같다")
     void aggregationEnums() {
+        // S13: percentile은 MetricOp(인자 없는 지표) 목록이 아니라 PercentileMetric 모양이다. 구현 열거는 끝에 하나로 더했다.
         assertEquals(SpecFiles.enumValues(COMMON, "/$defs/MetricOp/enum"),
-                Stream.of(MetricOp.values()).map(MetricOp::wireName).toList());
+                Stream.of(MetricOp.values()).filter(op -> op != MetricOp.PERCENTILE).map(MetricOp::wireName).toList());
+        assertEquals(MetricOp.PERCENTILE.wireName(),
+                SpecFiles.text(COMMON, "/$defs/PercentileMetric/properties/op/const"));
         assertEquals(SpecFiles.enumValues(AGGREGATION, "/$defs/Aggregation/properties/kind/enum"),
                 Stream.of(AggregationKind.values()).map(AggregationKind::wireName).toList());
     }

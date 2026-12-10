@@ -73,6 +73,9 @@ public final class IrSchema {
     /** 집계 정렬 키 개수. */
     public static final int AGG_SORT_MAX_ITEMS = 4;
 
+    /** aggregation.schema.json {@code GroupBy.having.maxItems} (S13). */
+    public static final int HAVING_MAX_ITEMS = 4;
+
     /** 시계열 버킷 컬럼 이름 (spec/ir/README.md §5). */
     public static final String BUCKET_COLUMN = "bucket_start";
 

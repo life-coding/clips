@@ -326,7 +326,7 @@ public final class IrReader {
     }
 
     private static Aggregation readGroupBy(JsonObject node, String pointer) throws IrException {
-        allowOnly(node, pointer, Set.of("kind", "fields", "metrics", "sort", "limit"));
+        allowOnly(node, pointer, Set.of("kind", "fields", "metrics", "sort", "limit", "having"));
         Json fieldsValue = node.find("fields")
                 .orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST, pointer, "fields가 없다"));
         JsonArray fieldsArray = array(fieldsValue, pointer + "/fields", 1, IrSchema.GROUP_BY_FIELDS_MAX_ITEMS);
@@ -342,10 +342,35 @@ public final class IrReader {
                 sort.add(readAggSortKey(array.get(i), pointer + "/sort/" + i));
             }
         }
+        List<HavingCondition> having = new ArrayList<>();
+        if (node.has("having")) {
+            JsonArray array = array(node.members().get("having"), pointer + "/having", 1, IrSchema.HAVING_MAX_ITEMS);
+            for (int i = 0; i < array.size(); i++) {
+                having.add(readHaving(array.get(i), pointer + "/having/" + i));
+            }
+        }
         Json limit = node.find("limit")
                 .orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST, pointer, "limit이 없다"));
         return new Aggregation.GroupBy(fields, metrics, sort,
-                integer(limit, pointer + "/limit", 1, IrSchema.GROUP_BY_LIMIT_MAX));
+                integer(limit, pointer + "/limit", 1, IrSchema.GROUP_BY_LIMIT_MAX), having);
+    }
+
+    /** aggregation.schema.json {@code HavingCondition}: key·op(비교 여섯)·타입 있는 리터럴 (S13, §3.6). */
+    private static HavingCondition readHaving(Json json, String pointer) throws IrException {
+        JsonObject node = object(json, pointer);
+        allowOnly(node, pointer, Set.of("key", "op", "value"));
+        String key = requiredString(node, "key", pointer);
+        if (key.isEmpty() || key.length() > IrSchema.FIELD_NAME_MAX_LENGTH) {
+            throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/key",
+                    "having 키의 길이는 1~" + IrSchema.FIELD_NAME_MAX_LENGTH + "자다");
+        }
+        String op = requiredString(node, "op", pointer);
+        if (!Set.of("eq", "ne", "gt", "gte", "lt", "lte").contains(op)) {
+            throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/op", "모르는 having op: " + SafeText.safe(op));
+        }
+        Json value = node.find("value")
+                .orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST, pointer, "value가 없다"));
+        return new HavingCondition(key, compareOp(op), readLiteral(value, pointer + "/value"));
     }
 
     private static List<Metric> readMetrics(JsonObject node, String pointer) throws IrException {
@@ -361,8 +386,11 @@ public final class IrReader {
 
     private static Metric readMetric(Json json, String pointer) throws IrException {
         JsonObject node = object(json, pointer);
-        allowOnly(node, pointer, Set.of("op", "field", "alias", "approximate"));
         String op = requiredString(node, "op", pointer);
+        // S13: percentile은 인자 p가 있는 따로 된 모양(common.schema.json PercentileMetric)이다.
+        allowOnly(node, pointer, op.equals(MetricOp.PERCENTILE.wireName())
+                ? Set.of("op", "field", "alias", "approximate", "p")
+                : Set.of("op", "field", "alias", "approximate"));
         MetricOp metricOp = MetricOp.fromWireName(op).orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST,
                 pointer + "/op", "모르는 지표 op: " + SafeText.safe(op)));
         Optional<String> field = node.has("field")
@@ -384,9 +412,15 @@ public final class IrReader {
             alias = Optional.of(text);
         }
         Optional<Boolean> approximate = optionalBool(node, "approximate", pointer);
-        if (approximate.isPresent() && metricOp != MetricOp.DISTINCT_COUNT) {
+        if (approximate.isPresent() && metricOp != MetricOp.DISTINCT_COUNT && metricOp != MetricOp.PERCENTILE) {
             throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/approximate",
-                    "approximate는 distinct_count에만 쓴다");
+                    "approximate는 distinct_count·percentile에만 쓴다");
+        }
+        if (metricOp == MetricOp.PERCENTILE) {
+            Json p = node.find("p").orElseThrow(() -> new IrException(ProblemTypes.BAD_REQUEST, pointer,
+                    "percentile에는 p가 필요하다"));
+            return Metric.percentile(field.orElseThrow(), integer(p, pointer + "/p", Metric.PERCENTILE_MIN,
+                    Metric.PERCENTILE_MAX), alias, approximate);
         }
         return new Metric(metricOp, field, alias, approximate);
     }

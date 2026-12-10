@@ -183,7 +183,7 @@ class AttackSourceTest {
     }
 
     @Test
-    @DisplayName("4.12: 레코드 필드·별칭은 모르는 필드, recv_time 축은 거절. 4.13: time_series 거절. 4.14: 원천을 모르는 엔진은 거절")
+    @DisplayName("4.12: 레코드 필드·별칭은 모르는 필드, recv_time 축은 거절. 4.14: 원천을 모르는 엔진은 거절")
     void validation() throws Exception {
         for (String field : List.of("event_time", "src_ip", "rate", "category")) {
             IrException e = assertThrows(IrException.class, () -> validator.validate(aggregation(
@@ -195,9 +195,6 @@ class AttackSourceTest {
                 + "\"aggregation\":{\"kind\":\"count\"}}"), "/ir");
         assertEquals(ProblemTypes.INVALID_TIME_RANGE, assertThrows(IrException.class,
                 () -> validator.validate(recv, engine.capabilities(), 1000)).problemType());
-        IrException series = assertThrows(IrException.class, () -> validator.validate(aggregation(
-                "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"}]}", null), engine.capabilities(), 1000));
-        assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, series.problemType());
         Capabilities base = engine.capabilities();
         Capabilities recordsOnly = new Capabilities(base.filterOps(), base.aggregationKinds(), base.metricOps(),
                 base.intervals(), base.maxGroupByFields(), base.maxSortKeys(), base.exactDistinctCount(),
@@ -209,11 +206,20 @@ class AttackSourceTest {
         assertEquals("/source", unsupported.errors().get(0).pointer());
         assertFalse(recordsOnly.supportsSource(Source.ATTACKS));
         assertTrue(base.supportsSource(Source.ATTACKS));
-        // 엔진도 검증을 건너뛴 time_series를 표로 내지 않는다.
-        QueryException engineSide = assertThrows(QueryException.class, () -> engine.aggregate(aggregation(
-                "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"}]}", null), new dev.clipsplatform.data.query
-                .ExecutionContext(TENANT, Set.of(), 100, 0, 0, java.time.Duration.ofSeconds(5), "t")));
-        assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, engineSide.problemType());
+    }
+
+    @Test
+    @DisplayName("S13 시계열: 공격은 시작 시각 버킷 하나에만, 기간 안에 시작한 공격만(겹침이 아니다)")
+    void timeSeriesByStart() throws Exception {
+        String series = "{\"kind\":\"time_series\",\"interval\":\"1h\",\"metrics\":[{\"op\":\"count\"},"
+                + "{\"op\":\"max\",\"field\":\"attack_peak_rate\",\"alias\":\"peak\"}]}";
+        validator.validate(aggregation(series, null), engine.capabilities(), 1000);
+        // 12-07 23:00에 시작한 A-2는 기간과 겹치지만 시작이 기간 밖이라 없다. A-1(장비 21)은 09:30 레코드가 있어도 09시 버킷 하나.
+        assertEquals(List.of(java.util.Arrays.asList("2026-12-08T05:00:00Z", 1L, null), List.of("2026-12-08T09:00:00Z", 1L, 300L),
+                List.of("2026-12-08T10:00:00Z", 1L, 10L)), rows(aggregate(series, null).outcome().rows()));
+        String daily = "{\"kind\":\"time_series\",\"interval\":\"1d\",\"metrics\":[{\"op\":\"count\"}]}";
+        assertEquals(List.of(List.of("2026-12-08T00:00:00Z", 3L)), rows(aggregate(daily, null).outcome().rows()),
+                "버킷 합 = 기간에 시작한 공격 수 — 겹침 건수(4)가 아니다");
     }
 
     @Test
@@ -244,6 +250,15 @@ class AttackSourceTest {
     }
 
     // ------------------------------------------------------------------ 도우미
+
+    /** null 칸을 허용하는 비교용 복사(List.of는 null을 받지 않는다). */
+    private static List<List<Object>> rows(List<List<Object>> rows) {
+        List<List<Object>> out = new ArrayList<>();
+        for (List<Object> row : rows) {
+            out.add(new ArrayList<>(row));
+        }
+        return out;
+    }
 
     private AggregationExecution aggregate(String aggregation, String filter) throws Exception {
         return executor.aggregate(aggregation(aggregation, filter), CALLER, ExecutionOptions.defaults());

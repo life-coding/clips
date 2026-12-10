@@ -1,5 +1,6 @@
 package dev.clipsplatform.data.query;
 
+import dev.clipsplatform.data.query.ir.TimeRange;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -21,6 +22,8 @@ import java.util.OptionalLong;
  * @param warnings 알려야 하는 사항
  * @param storeTookMillis 저장소 프로세스 안에서 잰 실행 시간(ms). 네트워크 제외. 모르면 비어 있다
  *     (spec/interfaces/query-engine.md §9.3)
+ * @param covered 실제로 읽은 구간이 요청 범위와 다를 때만 있다 — 원천 entities의 날 단위 넓힘(spec/ir/README.md §3.4,
+ *     data-query.yaml {@code ExecutionMetaBase.covered}). 요청 범위 그대로 읽었으면 비어 있다
  */
 public record AggregationOutcome(
         long tookMillis,
@@ -31,12 +34,27 @@ public record AggregationOutcome(
         Optional<String> rollupInterval,
         boolean truncated,
         List<String> warnings,
-        OptionalLong storeTookMillis) {
+        OptionalLong storeTookMillis,
+        Optional<TimeRange> covered) {
 
     public AggregationOutcome {
         columns = List.copyOf(columns);
         rows = Collections.unmodifiableList(rows.stream().map(AggregationOutcome::copyRow).toList());
         warnings = List.copyOf(warnings);
+    }
+
+    /** 요청 범위 그대로 읽은 결과(covered 없음). H19 전 생성자를 남긴다. */
+    public AggregationOutcome(long tookMillis, OptionalLong scannedRows, List<ResultColumn> columns,
+            List<List<Object>> rows, Optional<Boolean> fromRollup, Optional<String> rollupInterval,
+            boolean truncated, List<String> warnings, OptionalLong storeTookMillis) {
+        this(tookMillis, scannedRows, columns, rows, fromRollup, rollupInterval, truncated, warnings, storeTookMillis,
+                Optional.empty());
+    }
+
+    /** 같은 결과에 읽은 구간을 붙인다. */
+    public AggregationOutcome withCovered(Optional<TimeRange> range) {
+        return new AggregationOutcome(tookMillis, scannedRows, columns, rows, fromRollup, rollupInterval, truncated,
+                warnings, storeTookMillis, range);
     }
 
     /** 저장소 안 실행 시간을 모르는 엔진이 쓰는 생성자. §9.3: 기존 생성자를 남긴다. */

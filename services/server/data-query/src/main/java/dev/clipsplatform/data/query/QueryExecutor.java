@@ -73,7 +73,7 @@ public final class QueryExecutor {
         if (limited.stopped() && !outcome.truncated()) {
             // 엔진이 상한에 걸린 것을 알리지 않았다. 사실을 응답에 반영한다 (§3.4: 조용히 자르지 않는다).
             outcome = new SearchOutcome(outcome.tookMillis(), outcome.scannedRows(), outcome.returnedRows(),
-                    true, outcome.nextCursor(), outcome.warnings(), outcome.storeTookMillis());
+                    true, outcome.nextCursor(), outcome.warnings(), outcome.storeTookMillis(), outcome.covered());
         }
         return new SearchExecution(selection.name(), selection.defaultUsed(), rowLimit, outcome);
     }
