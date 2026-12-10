@@ -843,6 +843,24 @@ public final class Mappings {
                     new Mapping(6001, "entity_type", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(14), List.of(147033), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(6002, "entity_uid", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(13), List.of(147032), 0L, "", "", TimeFormat.NONE, ""),
                     new Mapping(6004, "event_message", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(16), List.of(147035), 0L, "", "", TimeFormat.NONE, "")
+            )),
+            Map.entry(Modules.MODULE_1001, List.of(
+                    new Mapping(1, "event_time", FieldIds.FieldType.TIMESTAMP, true, Transform.TIME, List.of(6, 7), List.of(148070, 148071), 0L, "", "", TimeFormat.YYYYMMDD_HHMMSS, "UTC"),
+                    new Mapping(9, "action", FieldIds.FieldType.STRING, false, Transform.DICT, List.of(33), List.of(148097), 0L, "", "mds_action", TimeFormat.NONE, ""),
+                    new Mapping(10, "severity", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(11), List.of(148075), 0L, "", "mds_severity", TimeFormat.NONE, ""),
+                    new Mapping(11, "src_ip", FieldIds.FieldType.IP, false, Transform.COPY, List.of(9), List.of(148073), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(15, "dst_port", FieldIds.FieldType.INT32, false, Transform.COPY, List.of(36), List.of(148100), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(23, "class_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 2004L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(24, "category_uid", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 2L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(25, "activity_id", FieldIds.FieldType.INT32, false, Transform.CONST, List.of(), List.of(), 1L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(26, "type_uid", FieldIds.FieldType.INT64, false, Transform.CONST, List.of(), List.of(), 200401L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(28, "action_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(33), List.of(148097), 0L, "", "mds_action.action_id", TimeFormat.NONE, ""),
+                    new Mapping(29, "disposition_id", FieldIds.FieldType.INT32, false, Transform.DICT, List.of(33), List.of(148097), 0L, "", "mds_action.disposition_id", TimeFormat.NONE, ""),
+                    new Mapping(5000, "target_file_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(19), List.of(148083), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(5001, "target_file_type", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(21), List.of(148085), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(5002, "target_file_size", FieldIds.FieldType.INT64, false, Transform.COPY, List.of(39), List.of(148103), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(5003, "target_file_md5", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(20), List.of(148084), 0L, "", "", TimeFormat.NONE, ""),
+                    new Mapping(5005, "malware_name", FieldIds.FieldType.STRING, false, Transform.COPY, List.of(24), List.of(148088), 0L, "", "", TimeFormat.NONE, "")
             ))
     );
 

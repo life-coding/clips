@@ -174,7 +174,10 @@ final class ReferenceParser {
             return Outcome.rejected("too_few_fields");
         }
 
-        String moduleIdValue = columns.get(parser.moduleIdColumn());
+        // const:<logId>(A23 — 로그가 하나뿐인 정의)면 줄에서 읽지 않는다.
+        String moduleIdValue = parser.moduleSource().kind() == ParserDef.ModuleSource.Kind.CONST
+                ? parser.moduleSource().name()
+                : columns.get(parser.moduleIdColumn());
         Optional<Registry.ResolvedModule> module = moduleByLogId(parser, moduleIdValue);
         if (module.isEmpty()) {
             return Outcome.rejected("unknown_module");

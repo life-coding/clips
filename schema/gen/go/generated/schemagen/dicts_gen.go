@@ -26,6 +26,14 @@ type IntDict struct {
 }
 
 var StringDicts = map[string]StringDict{
+	"mds_action": {Name: "mds_action", TargetField: "action", CaseInsensitive: false, Values: map[string]string{
+		"-1": "unknown",
+		"0":  "allow",
+		"1":  "deny",
+		"2":  "allow",
+		"3":  "allow",
+		"4":  "allow",
+	}},
 	"xtg_ips_action": {Name: "xtg_ips_action", TargetField: "action", CaseInsensitive: false, Values: map[string]string{
 		"3001": "deny",
 		"3002": "quarantine",
@@ -142,6 +150,17 @@ var IntDicts = map[string]IntDict{
 		"HIGH":      4,
 		"VERY_HIGH": 5,
 	}},
+	"mds_severity": {Name: "mds_severity", TargetField: "severity", CaseInsensitive: false, Values: map[string]int64{
+		"0": 1,
+		"1": 1,
+		"2": 2,
+		"3": 3,
+		"4": 2,
+		"5": 3,
+		"6": 4,
+		"7": 5,
+		"8": 5,
+	}},
 	"xtg_event_log_level": {Name: "xtg_event_log_level", TargetField: "severity", CaseInsensitive: false, Values: map[string]int64{
 		"1": 1,
 		"2": 1,
@@ -170,6 +189,22 @@ var IntDicts = map[string]IntDict{
 	"xtg_vpn_tunnel_result": {Name: "xtg_vpn_tunnel_result", TargetField: "status_id", CaseInsensitive: false, Values: map[string]int64{
 		"1": 1,
 		"2": 2,
+	}},
+	"mds_action.action_id": {Name: "mds_action.action_id", TargetField: "action_id", CaseInsensitive: false, Values: map[string]int64{
+		"-1": 0,
+		"0":  1,
+		"1":  2,
+		"2":  1,
+		"3":  1,
+		"4":  1,
+	}},
+	"mds_action.disposition_id": {Name: "mds_action.disposition_id", TargetField: "disposition_id", CaseInsensitive: false, Values: map[string]int64{
+		"-1": 0,
+		"0":  1,
+		"1":  2,
+		"2":  1,
+		"3":  1,
+		"4":  1,
 	}},
 	"aips_block.action_id": {Name: "aips_block.action_id", TargetField: "action_id", CaseInsensitive: true, Values: map[string]int64{
 		"ALLOW": 3,

@@ -42,6 +42,14 @@ public final class Dicts {
     }
 
     private static final Map<String, Dict> DICTS = Map.ofEntries(
+            Map.entry("mds_action", new Dict("mds_action", "action", false, Map.ofEntries(
+                    Map.entry("-1", "unknown"),
+                    Map.entry("0", "allow"),
+                    Map.entry("1", "deny"),
+                    Map.entry("2", "allow"),
+                    Map.entry("3", "allow"),
+                    Map.entry("4", "allow")
+            ))),
             Map.entry("xtg_ips_action", new Dict("xtg_ips_action", "action", false, Map.ofEntries(
                     Map.entry("3001", "deny"),
                     Map.entry("3002", "quarantine"),
@@ -138,6 +146,17 @@ public final class Dicts {
                     Map.entry("HIGH", "4"),
                     Map.entry("VERY_HIGH", "5")
             ))),
+            Map.entry("mds_severity", new Dict("mds_severity", "severity", false, Map.ofEntries(
+                    Map.entry("0", "1"),
+                    Map.entry("1", "1"),
+                    Map.entry("2", "2"),
+                    Map.entry("3", "3"),
+                    Map.entry("4", "2"),
+                    Map.entry("5", "3"),
+                    Map.entry("6", "4"),
+                    Map.entry("7", "5"),
+                    Map.entry("8", "5")
+            ))),
             Map.entry("xtg_event_log_level", new Dict("xtg_event_log_level", "severity", false, Map.ofEntries(
                     Map.entry("1", "1"),
                     Map.entry("2", "1"),
@@ -183,6 +202,22 @@ public final class Dicts {
             Map.entry("xtg_vpn_tunnel_result", new Dict("xtg_vpn_tunnel_result", "status_id", false, Map.ofEntries(
                     Map.entry("1", "1"),
                     Map.entry("2", "2")
+            ))),
+            Map.entry("mds_action.action_id", new Dict("mds_action.action_id", "action_id", false, Map.ofEntries(
+                    Map.entry("-1", "0"),
+                    Map.entry("0", "1"),
+                    Map.entry("1", "2"),
+                    Map.entry("2", "1"),
+                    Map.entry("3", "1"),
+                    Map.entry("4", "1")
+            ))),
+            Map.entry("mds_action.disposition_id", new Dict("mds_action.disposition_id", "disposition_id", false, Map.ofEntries(
+                    Map.entry("-1", "0"),
+                    Map.entry("0", "1"),
+                    Map.entry("1", "2"),
+                    Map.entry("2", "1"),
+                    Map.entry("3", "1"),
+                    Map.entry("4", "1")
             ))),
             Map.entry("aips_block.action_id", new Dict("aips_block.action_id", "action_id", true, Map.ofEntries(
                     Map.entry("ALLOW", "3"),

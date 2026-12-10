@@ -1,7 +1,7 @@
 {
   "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
   "version": 3,
-  "schema_version": 10,
+  "schema_version": 11,
   "dictionaries": [
     {
       "name": "device_type",
@@ -57,7 +57,7 @@
           "code": 1001,
           "label": "1001",
           "display_name": "탐지 로그",
-          "category": null,
+          "category": "file_malware",
           "device_types": [
             8
           ],

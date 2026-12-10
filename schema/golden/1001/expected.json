@@ -1,0 +1,450 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "1001",
+  "category": "file_malware",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1717752852000000,
+    "event_time_iso": "2024-06-07T09:34:12Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 8,
+    "module_id": 1001,
+    "schema_version": 11,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "version": "3",
+    "encrypt": "0",
+    "type": "2",
+    "count": "1",
+    "id": "4806bc",
+    "module_id": "1020",
+    "date": "20240607",
+    "time": "09:34:12",
+    "device_id": "cc883a",
+    "attacker_ip": "192.0.2.50",
+    "event_id": "190214-95147",
+    "severity": "1",
+    "sensor_event_id": "ec3e73a6-596b-419b-bd59-0c6c15dd8e00",
+    "obj_type": "file",
+    "my_id": "3",
+    "parent_id": "0",
+    "detect_time": "2019-02-14 01:18:43",
+    "event_time": "2019-02-14 01:18:43",
+    "unknown": "0",
+    "obj_name": "Fwd: 브이엠솔루션 유지보수 검수확인서",
+    "md5": "b5a519637435c11569a32d308ee1d0b3",
+    "file_type": "mailheader",
+    "phase": "0",
+    "vm_cnc_type": "0",
+    "vt": "FAIL;0/0/0 / 0;;;",
+    "target": "user4@example.com",
+    "proto": "SMTP",
+    "collect_method": "mirroring",
+    "attacker": "user7@example.com",
+    "analysis_type": "1",
+    "file_category": "ETC",
+    "action": "0",
+    "total_anal_time": "0",
+    "session": "TCP/192.0.2.50:19914->192.0.2.51:25",
+    "service_port": "25",
+    "file_size": "1011",
+    "crc64": "cce3eebd78e84b8e",
+    "anal_hostname": "0",
+    "flow_type": "1",
+    "max_severity": "3",
+    "malsite_type": "malware",
+    "related_event_id": "12345678-1234-5678-abcd-1234567890ab",
+    "related_obj_id": "11",
+    "mail_hdr_from": "user5@example.com",
+    "mail_hdr_to": "user5@example.com;user8@example.com",
+    "api_type": "1",
+    "client_id": "348E21DC1F874FEBAF967AD2C8F72B5E",
+    "vm_detect_name": "Malware/MDP.Download",
+    "vm_detect_user": "USER/MDP.Download"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "file_malware"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "allow"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.50",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 25
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2004
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 200401
+    },
+    {
+      "field_id": 28,
+      "name": "action_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 29,
+      "name": "disposition_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 5000,
+      "name": "target_file_name",
+      "layer": "category:file_malware",
+      "type": "string",
+      "value": "Fwd: 브이엠솔루션 유지보수 검수확인서"
+    },
+    {
+      "field_id": 5001,
+      "name": "target_file_type",
+      "layer": "category:file_malware",
+      "type": "string",
+      "value": "mailheader"
+    },
+    {
+      "field_id": 5002,
+      "name": "target_file_size",
+      "layer": "category:file_malware",
+      "type": "int64",
+      "value": 1011
+    },
+    {
+      "field_id": 5003,
+      "name": "target_file_md5",
+      "layer": "category:file_malware",
+      "type": "string",
+      "value": "b5a519637435c11569a32d308ee1d0b3"
+    },
+    {
+      "field_id": 148000,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 148001,
+      "name": "encrypt",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148002,
+      "name": "type",
+      "layer": "device",
+      "type": "string",
+      "value": "2"
+    },
+    {
+      "field_id": 148003,
+      "name": "count",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 148004,
+      "name": "id",
+      "layer": "device",
+      "type": "string",
+      "value": "4806bc"
+    },
+    {
+      "field_id": 148005,
+      "name": "dev.module_id",
+      "layer": "device",
+      "type": "string",
+      "value": "1020"
+    },
+    {
+      "field_id": 148008,
+      "name": "dev.device_id",
+      "layer": "device",
+      "type": "string",
+      "value": "cc883a"
+    },
+    {
+      "field_id": 148010,
+      "name": "event_id",
+      "layer": "device",
+      "type": "string",
+      "value": "190214-95147"
+    },
+    {
+      "field_id": 148012,
+      "name": "sensor_event_id",
+      "layer": "device",
+      "type": "string",
+      "value": "ec3e73a6-596b-419b-bd59-0c6c15dd8e00"
+    },
+    {
+      "field_id": 148013,
+      "name": "obj_type",
+      "layer": "device",
+      "type": "string",
+      "value": "file"
+    },
+    {
+      "field_id": 148014,
+      "name": "my_id",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 148015,
+      "name": "parent_id",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148016,
+      "name": "detect_time",
+      "layer": "device",
+      "type": "string",
+      "value": "2019-02-14 01:18:43"
+    },
+    {
+      "field_id": 148017,
+      "name": "dev.event_time",
+      "layer": "device",
+      "type": "string",
+      "value": "2019-02-14 01:18:43"
+    },
+    {
+      "field_id": 148018,
+      "name": "unknown",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148022,
+      "name": "phase",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148023,
+      "name": "vm_cnc_type",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148025,
+      "name": "vt",
+      "layer": "device",
+      "type": "string",
+      "value": "FAIL;0/0/0 / 0;;;"
+    },
+    {
+      "field_id": 148026,
+      "name": "target",
+      "layer": "device",
+      "type": "string",
+      "value": "user4@example.com"
+    },
+    {
+      "field_id": 148027,
+      "name": "dev.proto",
+      "layer": "device",
+      "type": "string",
+      "value": "SMTP"
+    },
+    {
+      "field_id": 148028,
+      "name": "collect_method",
+      "layer": "device",
+      "type": "string",
+      "value": "mirroring"
+    },
+    {
+      "field_id": 148029,
+      "name": "attacker",
+      "layer": "device",
+      "type": "string",
+      "value": "user7@example.com"
+    },
+    {
+      "field_id": 148031,
+      "name": "analysis_type",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 148032,
+      "name": "file_category",
+      "layer": "device",
+      "type": "string",
+      "value": "ETC"
+    },
+    {
+      "field_id": 148034,
+      "name": "total_anal_time",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148035,
+      "name": "session",
+      "layer": "device",
+      "type": "string",
+      "value": "TCP/192.0.2.50:19914->192.0.2.51:25"
+    },
+    {
+      "field_id": 148041,
+      "name": "crc64",
+      "layer": "device",
+      "type": "string",
+      "value": "cce3eebd78e84b8e"
+    },
+    {
+      "field_id": 148051,
+      "name": "anal_hostname",
+      "layer": "device",
+      "type": "string",
+      "value": "0"
+    },
+    {
+      "field_id": 148052,
+      "name": "flow_type",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 148053,
+      "name": "max_severity",
+      "layer": "device",
+      "type": "string",
+      "value": "3"
+    },
+    {
+      "field_id": 148054,
+      "name": "malsite_type",
+      "layer": "device",
+      "type": "string",
+      "value": "malware"
+    },
+    {
+      "field_id": 148055,
+      "name": "related_event_id",
+      "layer": "device",
+      "type": "string",
+      "value": "12345678-1234-5678-abcd-1234567890ab"
+    },
+    {
+      "field_id": 148056,
+      "name": "related_obj_id",
+      "layer": "device",
+      "type": "string",
+      "value": "11"
+    },
+    {
+      "field_id": 148058,
+      "name": "mail_hdr_from",
+      "layer": "device",
+      "type": "string",
+      "value": "user5@example.com"
+    },
+    {
+      "field_id": 148059,
+      "name": "mail_hdr_to",
+      "layer": "device",
+      "type": "string",
+      "value": "user5@example.com;user8@example.com"
+    },
+    {
+      "field_id": 148060,
+      "name": "api_type",
+      "layer": "device",
+      "type": "string",
+      "value": "1"
+    },
+    {
+      "field_id": 148061,
+      "name": "client_id",
+      "layer": "device",
+      "type": "string",
+      "value": "348E21DC1F874FEBAF967AD2C8F72B5E"
+    },
+    {
+      "field_id": 148062,
+      "name": "vm_detect_name",
+      "layer": "device",
+      "type": "string",
+      "value": "Malware/MDP.Download"
+    },
+    {
+      "field_id": 148063,
+      "name": "vm_detect_user",
+      "layer": "device",
+      "type": "string",
+      "value": "USER/MDP.Download"
+    }
+  ]
+}

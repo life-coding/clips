@@ -35,7 +35,7 @@ class MappingTableTest {
     @Test
     @DisplayName("표 기반 실행이 골든 기대값(펼치기 없는 모듈 전부)과 일치한다")
     void tableReproducesEveryGolden() {
-        assertEquals(45, registry.pocModules().size());
+        assertEquals(46, registry.pocModules().size());
         List<String> failures = new ArrayList<>();
         for (String moduleKey : registry.pocModules()) {
             if (registry.resolvedModule(moduleKey).mapping().expand() != null) {
@@ -207,6 +207,10 @@ class MappingTableTest {
                 assertEquals(Parsers.ModuleSource.HEADER, generated.moduleSource());
                 assertTrue(generated.header().contains(generated.moduleName()), generated.id());
                 assertEquals("delimiter", generated.header().get(generated.pairSepHeader()));
+            } else if (generated.moduleSource() == Parsers.ModuleSource.CONST) {
+                // A23: 로그가 하나뿐인 delimited 정의(mds-csv-v3)는 로그 종류를 줄에서 읽지 않는다.
+                assertEquals(-1, generated.moduleColumn(), generated.id());
+                assertEquals(-1, generated.pairSepHeader());
             } else {
                 assertEquals(Parsers.ModuleSource.COLUMN, generated.moduleSource());
                 assertTrue(generated.moduleColumn() >= 0, generated.id());

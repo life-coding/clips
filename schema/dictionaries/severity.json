@@ -36,6 +36,21 @@
         "VERY_HIGH": 5
       }
     },
+    "mds_severity": {
+      "source": "log-schema.json 1001.severity.description: '0: normal 1: likely 2: gray1 3: gray2 4: low 5: medium 6: high 7: malicious email / 8: malicious archive' / 정상=0,1 악성=2이상. normal·likely = informational(1), gray1·low = low(2), gray2·medium = medium(3), high = high(4), 악성 메일·압축 = critical(5) (작업 A23)",
+      "key_type": "int64",
+      "values": {
+        "0": 1,
+        "1": 1,
+        "2": 2,
+        "3": 3,
+        "4": 2,
+        "5": 3,
+        "6": 4,
+        "7": 5,
+        "8": 5
+      }
+    },
     "xtg_event_log_level": {
       "source": "log-schema.json system_admin·system_info.event_log_level.description: '1: DEBUG / 2: information / 3: WARNING / 4: ERROR / 5: CRITICAL'. DEBUG·information = informational(1), WARNING = medium(3), ERROR = high(4), CRITICAL = critical(5) (작업 A23)",
       "key_type": "int64",

@@ -24,6 +24,24 @@
       "default_columns": ["event_time", "device_id", "attack_phase", "attack_id", "zone", "severity"],
       "popular_fields": ["attack_id", "attack_phase", "zone", "severity"],
       "histogram_split": "attack_phase"
+    },
+    "auth_vpn": {
+      "$comment": "VPN 사용자 인증·접속·터널 상태(작업 A23). 누가 어디서 들어왔나와 결과(status_id 1 성공·2 실패)를 먼저 본다. 분할 status_id",
+      "default_columns": ["event_time", "device_id", "user", "src_ip", "virtual_ip", "status_id", "status_detail"],
+      "popular_fields": ["user", "src_ip", "status_id", "activity_id", "dst_ip"],
+      "histogram_split": "status_id"
+    },
+    "system": {
+      "$comment": "관리자 접속·설정 변경(작업 A23). 누가 어디서 무엇을 바꿨나. 분할 class_uid(3002 접속 · 3004 설정 변경)",
+      "default_columns": ["event_time", "device_id", "user", "src_ip", "severity", "entity_name", "event_message"],
+      "popular_fields": ["user", "src_ip", "severity", "class_uid", "entity_type"],
+      "histogram_split": "class_uid"
+    },
+    "file_malware": {
+      "$comment": "악성코드·파일 탐지(작업 A23 PR 2, ATP 1001). 어떤 파일이 어디서 들어왔고 무엇으로 진단됐나. 분할 severity",
+      "default_columns": ["event_time", "device_id", "src_ip", "target_file_name", "malware_name", "severity", "action"],
+      "popular_fields": ["malware_name", "target_file_type", "target_file_md5", "src_ip", "severity", "action"],
+      "histogram_split": "severity"
     }
   },
   "device_types": {},
