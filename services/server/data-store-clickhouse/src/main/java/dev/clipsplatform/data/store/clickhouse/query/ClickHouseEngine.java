@@ -31,7 +31,6 @@ import dev.clipsplatform.data.query.ir.SortOrder;
 import dev.clipsplatform.data.query.ir.TimeField;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.ir.Source;
-import dev.clipsplatform.data.query.source.AttackSource;
 import dev.clipsplatform.data.schema.FieldIds;
 import dev.clipsplatform.data.schema.FieldIds.FieldMeta;
 import dev.clipsplatform.data.store.clickhouse.ddl.DeviceMap;
@@ -51,6 +50,7 @@ import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -128,6 +128,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
     private final Capabilities capabilities;
     /** 원천 attacks(S8)의 행. 저장소에 공격 상태 표(storage.properties {@code attack.*})가 없으면 빈 값 — 원천을 알리지 않는다. */
     private final Optional<AttackRows> attacks;
+    /** 원천 entities(S12)의 행. 저장소에 개체 상태 표(storage.properties {@code entity.*})가 없으면 빈 값 — 원천을 알리지 않는다. */
+    private final Optional<EntityRows> entities;
     private final int searchPageRows;
     private volatile long pingCheckedNanos;
     private volatile boolean pingOk;
@@ -143,9 +145,19 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
      * @param searchPageRows 검색 질의 하나가 ClickHouse에 묻는 최대 행 수. 1 이상 {@link #MAX_SEARCH_PAGE_ROWS} 이하
      * @throws IllegalArgumentException 범위 밖
      */
+    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout, int searchPageRows) {
+        this(connection, layout, searchPageRows, Clock.systemUTC());
+    }
+
+    /**
+     * 시계까지 정해 만든다. 원천 entities의 보관 지평("오늘", spec/ir/README.md §3.4)을 시험이 기준 구현과 같게 고정할 때 쓴다.
+     *
+     * @param clock 지평의 "오늘"(UTC)을 읽는 시계
+     * @throws IllegalArgumentException 검색 페이지 크기가 범위 밖
+     */
     @SuppressFBWarnings(value = "EI_EXPOSE_REP2",
             justification = "연결은 스레드 안전한 공유 자원이다(HTTP 연결 풀). 엔진과 writer가 같은 연결을 나눠 쓴다")
-    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout, int searchPageRows) {
+    public ClickHouseEngine(ClickHouseConnection connection, StorageLayout layout, int searchPageRows, Clock clock) {
         if (searchPageRows < 1 || searchPageRows > MAX_SEARCH_PAGE_ROWS) {
             throw new IllegalArgumentException("searchPageRows는 1~" + MAX_SEARCH_PAGE_ROWS + "이어야 한다: "
                     + searchPageRows);
@@ -158,9 +170,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             tablesByCategory.put(table.category(), table);
         }
         this.attacks = layout.attackState().map(AttackRows::new);
-        Set<String> sources = attacks.isPresent()
-                ? Set.of(Source.RECORDS.wireName(), Source.ATTACKS.wireName())
-                : Capabilities.RECORDS_ONLY;
+        this.entities = layout.entitySeen().map(table -> new EntityRows(table, clock));
+        Set<String> sources = new TreeSet<>(Capabilities.RECORDS_ONLY);
+        attacks.ifPresent(rows -> sources.add(Source.ATTACKS.wireName()));
+        entities.ifPresent(rows -> sources.add(Source.ENTITIES.wireName()));
         this.capabilities = new Capabilities(
                 Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
                         "contains", "starts_with", "exists"),
@@ -176,7 +189,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 true,
                 true,
                 locator.unsupportedFieldUses(),
-                sources);
+                Set.copyOf(sources));
     }
 
     /** 실행 중 등록한 사용자 로그 유형의 장비 칸을 검색에 쓴다(H13). */
@@ -229,8 +242,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
 
     @Override
     public SearchOutcome search(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
-        if (query.source() == Source.ATTACKS) {
-            return searchAttacks(query, ctx, sink);
+        if (query.source() != Source.RECORDS) {
+            return searchSourceRows(query, ctx, sink);
         }
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
@@ -380,8 +393,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
         SqlParams params = new SqlParams();
-        if (query.source() == Source.ATTACKS) {
-            AttackRows rows = attackRows();
+        if (query.source() != Source.RECORDS) {
+            SourceRows rows = sourceRows(query.source());
             FilterCompiler filter = rows.compiler(params);
             String inner = rows.rows(query.timeRange(), ctx, params);
             String condition = query.filter().map(filter::compile).orElse("1");
@@ -409,15 +422,15 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         Aggregation aggregation = query.aggregation();
         List<String> dimensions = dimensionsOf(aggregation);
         List<Metric> metrics = metricsOf(aggregation);
-        boolean attackQuery = query.source() == Source.ATTACKS;
-        if (attackQuery && aggregation instanceof Aggregation.TimeSeries) {
+        boolean sourceQuery = query.source() != Source.RECORDS;
+        if (sourceQuery && aggregation instanceof Aggregation.TimeSeries) {
             // spec/ir 4.13. 검증기가 먼저 거절한다 — 검증을 건너뛴 호출에도 뜻 없는 표를 내지 않는다.
-            throw unsupported("원천 attacks는 time_series를 지원하지 않는다");
+            throw unsupported("원천 " + query.source().wireName() + "는 time_series를 지원하지 않는다");
         }
-        // 공격 행은 이미 모은 값이라 롤업을 쓰지 않는다(spec/ir §3.3).
-        Optional<StorageLayout.Rollup> rollup = attackQuery ? Optional.empty() : chooseRollup(query, dimensions, metrics);
+        // 공격·개체 행은 이미 모은 값이라 롤업을 쓰지 않는다(spec/ir §3.3·§3.4).
+        Optional<StorageLayout.Rollup> rollup = sourceQuery ? Optional.empty() : chooseRollup(query, dimensions, metrics);
         SqlParams params = new SqlParams();
-        RowSet source = attackQuery ? attackSource(query, dimensions, metrics, ctx, params)
+        RowSet source = sourceQuery ? sourceRowSet(sourceRows(query.source()), query, dimensions, metrics, ctx, params)
                 : rollup.isPresent()
                 ? rollupSource(rollup.get(), query, dimensions, metrics, ctx, params)
                 : rawSource(query, dimensions, metrics, ctx, params);
@@ -551,33 +564,36 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     : metric);
         }
         List<String> warnings = source.scannedMatch() ? List.of("일부 부분 일치를 인덱스 없이 훑었다") : List.of();
-        // 공격 행은 롤업 개념 밖이라 from_rollup을 비운다(spec/ir §3.3 "롤업").
+        // 공격·개체 행은 롤업 개념 밖이라 from_rollup을 비운다(spec/ir §3.3·§3.4 "롤업").
         return new AggregationOutcome(millis(started), result.scannedRows(), columns, rows,
-                attackQuery ? Optional.empty() : Optional.of(rollup.isPresent()),
+                sourceQuery ? Optional.empty() : Optional.of(rollup.isPresent()),
                 rollup.map(StorageLayout.Rollup::interval), false, warnings, result.storeTookMillis());
     }
 
-    // ------------------------------------------------------------------ 원천 attacks (S8)
+    // ------------------------------------------------------------------ 원천 attacks (S8)·entities (S12)
 
-    private AttackRows attackRows() throws QueryException {
-        return attacks.orElseThrow(() -> unsupported("이 저장소에는 공격 상태 표가 없다"));
+    /** 레코드가 아닌 원천의 행 집합. 저장소에 그 상태 표가 없으면 거절한다(검증기가 4.14로 먼저 거절한다). */
+    private SourceRows sourceRows(Source source) throws QueryException {
+        return switch (source) {
+            case ATTACKS -> attacks.orElseThrow(() -> unsupported("이 저장소에는 공격 상태 표가 없다"));
+            case ENTITIES -> entities.orElseThrow(() -> unsupported("이 저장소에는 개체 상태 표가 없다"));
+            case RECORDS -> throw new IllegalStateException("레코드 원천은 원천 행 집합이 아니다");
+        };
     }
 
     /**
-     * 공격 행 집계 원천. 칸 모양은 {@link #rawSource}와 같다({@code __t}, {@code d/g/m}) — 그래야 아래 집계·정렬·출력이 그대로
+     * 원천 행 집계 원천. 칸 모양은 {@link #rawSource}와 같다({@code __t}, {@code d/g/m}) — 그래야 아래 집계·정렬·출력이 그대로
      * 쓰인다. 타입은 sources.json의 선언 타입 그대로다(int32를 넓히지 않는다 — 기준 구현과 같은 표).
      */
-    private RowSet attackSource(AggregationQuery query, List<String> dimensions, List<Metric> metrics,
+    private RowSet sourceRowSet(SourceRows rows, AggregationQuery query, List<String> dimensions, List<Metric> metrics,
             ExecutionContext ctx, SqlParams params) throws QueryException {
-        AttackRows rows = attackRows();
         String inner = rows.rows(query.timeRange(), ctx, params);
         FilterCompiler filter = rows.compiler(params);
         List<String> select = new ArrayList<>();
-        select.add("toUnixTimestamp64Micro(`a_" + AttackSource.STARTED_AT
-                + "`) AS __t");
+        select.add("toUnixTimestamp64Micro(`" + sourceLocation(rows, rows.rowTimeField()).column() + "`) AS __t");
         List<FieldValueType> dimTypes = new ArrayList<>();
         for (int i = 0; i < dimensions.size(); i++) {
-            Location loc = attackLocation(rows, dimensions.get(i));
+            Location loc = sourceLocation(rows, dimensions.get(i));
             if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
                 throw unsupported("목록 필드는 차원이 될 수 없다: " + dimensions.get(i));
             }
@@ -592,7 +608,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 metricTypes.add(null);
                 continue;
             }
-            Location loc = attackLocation(rows, metric.field().get());
+            Location loc = sourceLocation(rows, metric.field().get());
             if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
                 throw unsupported("목록 필드는 지표가 될 수 없다: " + metric.field().get());
             }
@@ -606,24 +622,25 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return new RowSet(sql, dimTypes, metricTypes, metricTypes, false, filter.scannedMatch());
     }
 
-    private static Location attackLocation(AttackRows rows, String field) throws QueryException {
+    private static Location sourceLocation(SourceRows rows, String field) throws QueryException {
         // 검증기가 4.12로 이미 거절했다. 여기 오면 검증을 건너뛴 호출이다.
         return rows.locate(field).orElseThrow(() -> new QueryException(ProblemTypes.UNKNOWN_FIELD,
-                "원천 attacks에 없는 필드다: " + field));
+                "원천 " + rows.source().wireName() + "에 없는 필드다: " + field));
     }
 
     /**
-     * 공격 행 검색. 공격 수는 작아(장비 × 공격) 페이지로 나누지 않고 한 번에 {@code limit + 1}행을 묻는다. 정렬 뒤 tiebreaker는
-     * 공격 키({@link AttackRows#KEY_EXPRESSION}) — 기준 구현의 행 순서와 같다. 행의 fields에는 투영과 무관하게 시작·마지막
-     * 시각이 있고 raw는 없다(data-query.yaml {@code LogRow}).
+     * 원천 행 검색. 공격 수(장비 × 공격)·개체 수(장비 × 종류 × 값)는 레코드보다 작아 페이지로 나누지 않고 한 번에
+     * {@code limit + 1}행을 묻는다. 정렬 뒤 tiebreaker는 행 키({@link SourceRows#keyExpression}) — 기준 구현의 행 순서와 같다.
+     * 행의 fields에는 투영과 무관하게 {@link SourceRows#alwaysFields}가 있고 raw는 없다(data-query.yaml {@code LogRow}).
      */
-    private SearchOutcome searchAttacks(SearchQuery query, ExecutionContext ctx, RowSink sink) throws QueryException {
+    private SearchOutcome searchSourceRows(SearchQuery query, ExecutionContext ctx, RowSink sink)
+            throws QueryException {
         long started = System.nanoTime();
         checkTimeRange(query.timeRange());
-        AttackRows rows = attackRows();
+        SourceRows rows = sourceRows(query.source());
         String fingerprint = fingerprint(query);
-        Optional<AttackCursor> cursor = query.cursor().isPresent()
-                ? Optional.of(AttackCursor.decode(query.cursor().get(), fingerprint))
+        Optional<SourceCursor> cursor = query.cursor().isPresent()
+                ? Optional.of(SourceCursor.decode(query.cursor().get(), fingerprint, rows.cursorFormat()))
                 : Optional.empty();
         List<SortKey> sort = query.effectiveSort();
         if (cursor.isPresent() && cursor.get().values().size() != sort.size()) {
@@ -635,17 +652,17 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         List<FieldValueType> sortTypes = new ArrayList<>();
         List<String> body = new ArrayList<>();
         for (int i = 0; i < sort.size(); i++) {
-            Location loc = attackLocation(rows, sort.get(i).field());
+            Location loc = sourceLocation(rows, sort.get(i).field());
             if (loc.type() == FieldValueType.STRING_LIST || loc.type() == FieldValueType.INT64_LIST) {
                 throw unsupported("목록 필드로 정렬할 수 없다: " + sort.get(i).field());
             }
             sortTypes.add(loc.type());
             body.add(cast("`" + loc.column() + "`", loc.type()) + " AS __s" + i);
         }
-        body.add(AttackRows.KEY_EXPRESSION + " AS " + AttackRows.KEY);
+        body.add(rows.keyExpression() + " AS " + SourceRows.KEY);
         List<String> fields = rows.fields();
         for (String field : fields) {
-            body.add("`" + attackLocation(rows, field).column() + "`");
+            body.add("`" + sourceLocation(rows, field).column() + "`");
         }
         String where = query.filter().map(filter::compile).orElse("1");
         StringBuilder sql = new StringBuilder("SELECT * FROM (SELECT ").append(String.join(", ", body))
@@ -653,27 +670,26 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         if (cursor.isPresent()) {
             String key = params.add("String", cursor.get().key());
             sql.append(" WHERE ").append(after(cursor.get().values(), sort, sortTypes, params,
-                    AttackRows.KEY + " > " + key));
+                    SourceRows.KEY + " > " + key));
         }
         List<String> order = new ArrayList<>();
         for (int i = 0; i < sort.size(); i++) {
             order.add(sort.get(i).order() == SortOrder.DESC ? "__s" + i + " DESC NULLS LAST"
                     : "__s" + i + " ASC NULLS FIRST");
         }
-        order.add(AttackRows.KEY + " ASC");
+        order.add(SourceRows.KEY + " ASC");
         long requested = query.effectiveLimit();
         long limit = Math.min(requested, ctx.maxRows());
         sql.append(" ORDER BY ").append(String.join(", ", order)).append(" LIMIT ").append(limit + 1)
                 .append(" FORMAT RowBinary");
 
         Set<String> projection = query.fields().isEmpty() ? Set.of() : new TreeSet<>(query.fields());
-        Set<String> always = Set.of(AttackSource.STARTED_AT,
-                AttackSource.LAST_SEEN);
+        Set<String> always = rows.alwaysFields();
         ClickHouseResultRow row = new ClickHouseResultRow();
         long returned = 0;
         boolean stopped = false;
         boolean more = false;
-        AttackCursor last = null;
+        SourceCursor last = null;
         String queryId = queryId(ctx);
         OptionalLong scannedRows;
         OptionalLong storeTook;
@@ -695,16 +711,16 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     }
                     String key = reader.readString();
                     List<Object[]> values = new ArrayList<>(fields.size());
-                    long startedAt = 0;
+                    long rowTime = 0;
                     for (String field : fields) {
-                        Location loc = attackLocation(rows, field);
-                        Object value = readAttackValue(reader, loc);
+                        Location loc = sourceLocation(rows, field);
+                        Object value = readSourceValue(reader, loc);
                         values.add(new Object[] {field, loc.type(), value});
-                        if (field.equals(AttackSource.STARTED_AT)) {
-                            startedAt = (Long) value;
+                        if (field.equals(rows.rowTimeField())) {
+                            rowTime = (Long) value;
                         }
                     }
-                    row.reset(startedAt);
+                    row.reset(rowTime);
                     for (Object[] value : values) {
                         String name = (String) value[0];
                         if (value[2] != null && (projection.isEmpty() || projection.contains(name)
@@ -713,7 +729,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                         }
                     }
                     returned++;
-                    last = new AttackCursor(fingerprint, sortValues, key);
+                    last = new SourceCursor(rows.cursorFormat(), fingerprint, sortValues, key);
                     if (!sink.accept(row)) {
                         stopped = true;
                         break;
@@ -731,8 +747,8 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return new SearchOutcome(millis(started), scannedRows, returned, truncated, next, warnings, storeTook);
     }
 
-    /** 공격 칸 하나를 RowBinary에서 읽는다. 값이 없으면 null(행에 넣지 않는다). */
-    private static Object readAttackValue(RowBinaryReader in, Location loc) throws IOException {
+    /** 원천 칸 하나를 RowBinary에서 읽는다. 값이 없으면 null(행에 넣지 않는다). */
+    private static Object readSourceValue(RowBinaryReader in, Location loc) throws IOException {
         if (loc.nullable() && in.readIsNull()) {
             return null;
         }
@@ -747,13 +763,14 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         return readValue(in, loc.type());
     }
 
-    /** 공격 행 검색 커서: 지문, 마지막 행의 정렬 값, 공격 키. 레코드 커서와 형식 머리가 달라 서로 받지 않는다. */
-    private record AttackCursor(String fingerprint, List<Object> values, String key) {
-
-        private static final String FORMAT = "a1";
+    /**
+     * 원천 행 검색 커서: 형식 머리(원천마다 — {@link SourceRows#cursorFormat}), 지문, 마지막 행의 정렬 값, 행 키. 레코드 커서·다른
+     * 원천의 커서와 형식 머리가 달라 서로 받지 않는다.
+     */
+    private record SourceCursor(String format, String fingerprint, List<Object> values, String key) {
 
         String encode(List<FieldValueType> types) {
-            StringBuilder payload = new StringBuilder(FORMAT).append('\n').append(fingerprint).append('\n')
+            StringBuilder payload = new StringBuilder(format).append('\n').append(fingerprint).append('\n')
                     .append(CursorState.b64(key));
             for (int i = 0; i < values.size(); i++) {
                 Object v = values.get(i);
@@ -763,11 +780,11 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                     .encodeToString(payload.toString().getBytes(StandardCharsets.UTF_8));
         }
 
-        static AttackCursor decode(String encoded, String expectedFingerprint) throws QueryException {
+        static SourceCursor decode(String encoded, String expectedFingerprint, String format) throws QueryException {
             try {
                 String[] parts = new String(Base64.getUrlDecoder().decode(encoded), StandardCharsets.UTF_8)
                         .split("\n", -1);
-                if (parts.length < 3 || !FORMAT.equals(parts[0])) {
+                if (parts.length < 3 || !format.equals(parts[0])) {
                     throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
                 }
                 if (!expectedFingerprint.equals(parts[1])) {
@@ -781,7 +798,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                             .decode(parts[i].substring(1)), StandardCharsets.UTF_8));
                 }
                 String key = new String(Base64.getUrlDecoder().decode(parts[2]), StandardCharsets.UTF_8);
-                return new AttackCursor(parts[1], values, key);
+                return new SourceCursor(format, parts[1], values, key);
             } catch (IllegalArgumentException e) {
                 throw new QueryException(ProblemTypes.INVALID_CURSOR, "커서를 읽을 수 없다");
             }

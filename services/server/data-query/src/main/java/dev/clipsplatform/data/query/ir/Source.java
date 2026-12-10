@@ -15,10 +15,7 @@ public enum Source {
     RECORDS("records"),
     /** 공격 단위 행(공격 하나 = 행 하나). 필드는 spec/ir/sources.json {@code attacks}. */
     ATTACKS("attacks"),
-    /**
-     * 개체 단위 행(S12, spec/ir/README.md §3.4). 필드는 spec/ir/sources.json {@code entities}. 아직 어느 엔진도 알리지 않아
-     * 실행 전에 4.14로 거절된다 — 실행은 H 후속.
-     */
+    /** 개체 단위 행(S12, spec/ir/README.md §3.4 — 날 단위). 필드는 spec/ir/sources.json {@code entities}. */
     ENTITIES("entities");
 
     /** 기본값. spec/ir/common.schema.json {@code Source.default}. */

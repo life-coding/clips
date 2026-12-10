@@ -13,4 +13,7 @@ public record SortKey(String field, SortOrder order) {
 
     /** 원천 {@code attacks}의 검색 기본 정렬: 시작 시각 내림차순 (spec/ir/README.md §3.3, sources.json {@code default_sort}). */
     public static final SortKey ATTACKS_DEFAULT = new SortKey("attack_started_at", SortOrder.DESC);
+
+    /** 원천 {@code entities}의 검색 기본 정렬: 처음 본 시각 내림차순 (spec/ir/README.md §3.4, sources.json {@code default_sort}). */
+    public static final SortKey ENTITIES_DEFAULT = new SortKey("entity_first_seen", SortOrder.DESC);
 }

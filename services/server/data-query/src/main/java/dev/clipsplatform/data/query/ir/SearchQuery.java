@@ -49,13 +49,18 @@ public record SearchQuery(
     }
 
     /**
-     * 생략된 정렬을 채운 값 (spec/ir/README.md §3.9). 원천 {@code attacks}는 시작 시각 내림차순(§3.3).
+     * 생략된 정렬을 채운 값 (spec/ir/README.md §3.9). 원천 {@code attacks}는 시작 시각 내림차순(§3.3), {@code entities}는
+     * 처음 본 시각 내림차순(§3.4).
      */
     public List<SortKey> effectiveSort() {
         if (!sort.isEmpty()) {
             return sort;
         }
-        return source == Source.ATTACKS ? List.of(SortKey.ATTACKS_DEFAULT) : List.of(SortKey.DEFAULT);
+        return switch (source) {
+            case ATTACKS -> List.of(SortKey.ATTACKS_DEFAULT);
+            case ENTITIES -> List.of(SortKey.ENTITIES_DEFAULT);
+            case RECORDS -> List.of(SortKey.DEFAULT);
+        };
     }
 
     /** 생략된 limit을 채운 값. */

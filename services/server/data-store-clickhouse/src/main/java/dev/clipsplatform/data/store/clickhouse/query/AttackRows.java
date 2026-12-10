@@ -6,6 +6,7 @@ package dev.clipsplatform.data.store.clickhouse.query;
 import dev.clipsplatform.data.query.ExecutionContext;
 import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.fields.StringEquality;
+import dev.clipsplatform.data.query.ir.Source;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.source.AttackSource;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeSet;
 
 /**
@@ -28,14 +30,12 @@ import java.util.TreeSet;
  *
  * <p>불변이고 스레드 안전하다.
  */
-final class AttackRows {
+final class AttackRows implements SourceRows {
 
     /** 칸 이름 접두어. */
     private static final String PREFIX = "a_";
     /** 존의 비교 키 칸(ci). 기록 경로가 키를 저장하지 않는 뷰라 질의 때 만든다. */
     private static final String ZONE_KEY = PREFIX + "zone__k";
-    /** 행의 tiebreaker 칸(검색 정렬·커서). 아래 {@link #KEY_EXPRESSION}. */
-    static final String KEY = "__k";
 
     /**
      * 공격 키를 한 글자열로: 고정 폭 숫자(device_type 10자, device_id 20자, site 10자) + attack_id. 코드 포인트 순서가 곧
@@ -94,8 +94,33 @@ final class AttackRows {
         this.locations = java.util.Collections.unmodifiableMap(out);
     }
 
-    /** 이 원천의 IR 필드 이름(sources.json 순서). */
-    List<String> fields() {
+    @Override
+    public Source source() {
+        return Source.ATTACKS;
+    }
+
+    @Override
+    public String keyExpression() {
+        return KEY_EXPRESSION;
+    }
+
+    @Override
+    public String rowTimeField() {
+        return AttackSource.STARTED_AT;
+    }
+
+    @Override
+    public Set<String> alwaysFields() {
+        return Set.of(AttackSource.STARTED_AT, AttackSource.LAST_SEEN);
+    }
+
+    @Override
+    public String cursorFormat() {
+        return "a1";
+    }
+
+    @Override
+    public List<String> fields() {
         List<String> out = new ArrayList<>();
         for (Column column : columns) {
             out.add(column.field());
@@ -103,13 +128,13 @@ final class AttackRows {
         return out;
     }
 
-    /** IR 필드 → 칸. 모르는 이름이면 빈 값(검증기가 이미 4.12로 거절했다). */
-    Optional<Location> locate(String field) {
+    @Override
+    public Optional<Location> locate(String field) {
         return Optional.ofNullable(locations.get(field));
     }
 
-    /** 필터 컴파일러. 이름은 이 원천의 칸으로만 푼다. */
-    FilterCompiler compiler(SqlParams params) {
+    @Override
+    public FilterCompiler compiler(SqlParams params) {
         return new FilterCompiler(name -> locations.containsKey(name) ? List.of(locations.get(name)) : List.of(),
                 params);
     }
@@ -117,7 +142,8 @@ final class AttackRows {
     /**
      * 테넌트·site·기간 겹침을 건 공격 행. 칸: {@code a_<필드>}, {@code a_zone__k}(존 비교 키), {@code a_site}.
      */
-    String rows(TimeRange range, ExecutionContext ctx, SqlParams params) {
+    @Override
+    public String rows(TimeRange range, ExecutionContext ctx, SqlParams params) {
         List<String> select = new ArrayList<>();
         for (Column column : columns) {
             select.add(column.expression() + " AS `" + column.alias() + "`");

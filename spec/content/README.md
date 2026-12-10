@@ -767,7 +767,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
                 { "op": "distinct_count", "field": "device_type", "alias": "device_types" }],
     "sort": [{ "key": "first_seen", "order": "desc" }], "limit": 100 } }
 ```
-+ `viz.row_filter {"column": "first_seen", "within_range": true}` — IR 예제 [q19](../ir/examples/pending/q19-entities-new-sources.json).
++ `viz.row_filter {"column": "first_seen", "within_range": true}` — IR 예제 [q19](../ir/examples/stats/q19-entities-new-sources.json).
 
 ### 4.31 사건 띠 (`viz.kind: event_strip`) (S12, EN1·EN2, 짝 문서 §7 표)
 
