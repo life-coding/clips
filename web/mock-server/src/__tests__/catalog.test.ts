@@ -109,7 +109,8 @@ describe('필드 목록 범위 좁히기 (H2 규칙)', () => {
   });
 
   it('매핑 없는 모듈은 422, 사전에 없는 모듈은 400이다', async () => {
-    const unmapped = await getJson('/api/v1/logs/fields?module_id=1001');
+    // 2405(ssl_vpn_event)는 모듈 사전에 있지만 매핑이 없다(예시값 없음, A23). 이 예는 늘 '매핑 없는 모듈'이어야 한다 — 매핑하면 바꾼다.
+    const unmapped = await getJson('/api/v1/logs/fields?module_id=2405');
     expect(unmapped.status).toBe(422);
     expect((unmapped.body as { type: string }).type).toBe('urn:problem:data.query.unsupported-capability');
     expect((await getJson('/api/v1/logs/fields?module_id=12345')).status).toBe(400);
