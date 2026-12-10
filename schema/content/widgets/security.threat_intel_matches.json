@@ -1,0 +1,80 @@
+{
+  "version": "v0",
+  "$comment": "통합 탭 — 장비가 이미 하는 위협 정보 일치(C&C·블랙리스트·사이트 가드·DNS·웹 필터, A18 PR 2의 공통 필드 threat_intel_type). 일치 종류 × 장비 유형 × 조치. 목록 일치는 traffic(traffic_blacklist)과 threat 두 카테고리에 있어 범위를 두지 않는다. 일치 종류 이름은 사전 값(enum) 그대로다.",
+  "id": "security.threat_intel_matches",
+  "spec_ref": "WF3",
+  "title": "위협 정보 일치",
+  "question": "알려진 악성 목록(C&C·블랙리스트 등)에 걸린 접속이 있나? 막았나?",
+  "group": "integrated",
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "threat_intel_type"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "threat_intel_type",
+        "device_type",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 64
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "bar",
+    "category": "threat_intel_type",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "series": "action",
+    "orientation": "horizontal"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_intel_type",
+          "device_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_intel_type",
+          "device_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "threat_intel_type",
+        "to": "threat_intel_type"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

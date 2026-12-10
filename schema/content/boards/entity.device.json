@@ -1,0 +1,68 @@
+{
+  "$comment": "개체 장비 옆 패널(EN3 요약판): 로그 양 추이(끊긴 구간), 자원(A18 건강 로그 포함), 상위 공격명·공격 출발지, 최근 로그 10. 수신 상태 자체는 Monitor › Devices.",
+  "version": "v0",
+  "id": "entity.device",
+  "spec_ref": "EN3",
+  "title": "장비 요약",
+  "presentation": "drawer",
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "params": [
+    {
+      "name": "device",
+      "label": "장비",
+      "type": "int64",
+      "fields": [
+        "device_id"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "entity.device_activity",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.device_health",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "analysis.target_signatures",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "dashboard.top_attack_sources",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "entity.recent_logs",
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

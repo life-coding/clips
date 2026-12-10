@@ -4,6 +4,7 @@
   "spec_ref": "M-IPS2",
   "title": "고위험 탐지",
   "question": "위험도 높은 탐지가 지금 있나?",
+  "group": "device_type",
   "scope": {
     "category": "threat"
   },
@@ -28,6 +29,28 @@
     "tone": "warn_when_nonzero"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          },
+          {
+            "const_ref": "high_severity"
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

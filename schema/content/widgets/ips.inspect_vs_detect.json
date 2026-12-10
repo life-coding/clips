@@ -5,6 +5,7 @@
   "spec_ref": "M-IPS8",
   "title": "검사 트래픽 대비 탐지",
   "question": "부하가 늘었나, 공격이 늘었나?",
+  "group": "device_type",
   "scope": {
     "category": "metrics",
     "module": "Aips_Interface",
@@ -79,6 +80,27 @@
     "series": "outcome"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "outcome"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "outcome"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

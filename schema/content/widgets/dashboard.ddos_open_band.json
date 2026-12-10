@@ -5,6 +5,7 @@
   "spec_ref": "D12",
   "title": "진행 중 DDoS 공격",
   "question": "지금 맞고 있나?",
+  "group": "integrated",
   "source": {
     "kind": "search",
     "from": "attacks",
@@ -63,6 +64,32 @@
   },
   "refresh_s": 10,
   "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "attack_id"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "공격 상세 화면"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "board": "analysis.attack_detail"
     },

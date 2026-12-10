@@ -219,7 +219,7 @@ class ContentBoardsTest {
         assertTrue(checked > 0, "카운터 위젯(store.category.metrics)이 콘텐츠에 있어야 한다");
         // 저장 카테고리를 모르면 막지 않는다.
         ContentBoards unknown = real(Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
-        for (Json json : ((JsonObject) unknown.board("monitor.ddos", TENANT).orElseThrow().find("widgets")
+        for (Json json : ((JsonObject) unknown.board("monitor.security", TENANT).orElseThrow().find("widgets")
                 .orElseThrow()).members().values()) {
             assertFalse(reasonCodes((JsonObject) json).contains("field_missing"), text(json, "id"));
         }

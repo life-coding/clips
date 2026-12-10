@@ -42,7 +42,7 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("실제 콘텐츠가 뜻 검사를 통과하고 1차 화면 6개(메뉴 자리 포함)를 갖는다")
+    @DisplayName("실제 콘텐츠가 뜻 검사를 통과하고 S11-IA 정보 구조(보안 관제 탭·Dashboard 고르개·개체 옆 패널)의 메뉴 자리를 갖는다")
     void realPackCoversFirstRound() {
         ContentPack pack = real();
         JsonNode bundle = pack.toJson(TestSchema.registry().schemaVersion());
@@ -51,18 +51,77 @@ class ContentPackBundleTest {
             JsonNode menu = e.getValue().get("menu");
             menus.put(e.getKey(), menu == null ? "-" : menu.get("section").asText() + "#" + menu.get("order").asInt());
         });
-        // security-content.md §4.7·README §4.6: Monitor 순서 Devices(10) · Firewall · IPS · DDoS · System(90),
-        // Analysis는 대상 조사·DDoS 공격 이력 두 개만(SC-D7). 공격 상세(A-DD1, A14)·차단 vs 탐지만(A-IPS1, A15)은
-        // 드릴다운 전용이라 메뉴가 없다.
-        assertEquals(Map.of(
-                "analysis.attack_detail", "-",
-                "analysis.ips_block_detect", "-",
-                "analysis.ddos_history", "analysis#20",
-                "analysis.target", "analysis#10",
-                "dashboard.overview", "dashboard#10",
-                "monitor.ddos", "monitor#40",
-                "monitor.firewall", "monitor#20",
-                "monitor.ips", "monitor#30"), menus);
+        // navigation.md (SC2-D15·D18): Monitor = 보안 관제(5) · Devices(10, 내장) · System(90, 내장). Analysis = 조사(내장) ·
+        // DDoS 공격 이력(20) · Statistics(90, 내장) — 대상 조사(analysis.target)는 개체 ip의 전체 화면이라 메뉴가 없다.
+        // 공격 상세·차단 vs 탐지만은 이동 전용, entity.*는 옆 패널이라 메뉴가 없다(V20).
+        assertEquals(new TreeMap<>(Map.ofEntries(
+                Map.entry("analysis.attack_detail", "-"),
+                Map.entry("analysis.ips_block_detect", "-"),
+                Map.entry("analysis.ddos_history", "analysis#20"),
+                Map.entry("analysis.target", "-"),
+                Map.entry("dashboard.overview", "dashboard#10"),
+                Map.entry("entity.attack", "-"),
+                Map.entry("entity.device", "-"),
+                Map.entry("entity.ip", "-"),
+                Map.entry("entity.signature", "-"),
+                Map.entry("entity.zone", "-"),
+                Map.entry("monitor.security", "monitor#5"))), menus);
+    }
+
+    @Test
+    @DisplayName("A17: 보안 관제 탭 = 통합·방화벽·IPS·DDoS, Dashboard 보기 = 전체·방화벽·IPS·DDoS, 상태 띠 global, 공통 틀 같은 자리")
+    void realPackViews() {
+        JsonNode boards = real().toJson(0).get("boards");
+        JsonNode security = boards.get("monitor.security");
+        assertEquals("tabs", security.path("presentation").asText());
+        assertEquals(List.of("overview:integrated", "firewall:device_type", "ips:device_type", "ddos:device_type"), views(security));
+        assertEquals("selector", boards.get("dashboard.overview").path("presentation").asText());
+        assertEquals(List.of("all:integrated", "firewall:device_type", "ips:device_type", "ddos:device_type"),
+                views(boards.get("dashboard.overview")));
+        // 탭 머리 숫자: IPS 최근 15분 고위험, DDoS 진행 중 공격.
+        assertEquals("ips.high_severity_count", security.path("views").get(2).path("badge").path("widget").asText());
+        assertEquals("15m", security.path("views").get(2).path("badge").path("range").asText());
+        assertEquals("dashboard.ddos_open_count", security.path("views").get(3).path("badge").path("widget").asText());
+        for (JsonNode board : List.of(security, boards.get("dashboard.overview"))) {
+            for (JsonNode view : board.path("views")) {
+                // 진행 중 DDoS 띠는 모든 보기의 맨 위, 유형으로 거르지 않는다(SC2-D17 (c)).
+                JsonNode first = view.path("layout").path("items").get(0);
+                assertEquals("dashboard.ddos_open_band", first.path("widget").asText(), view.path("id").asText());
+                assertTrue(first.path("global").asBoolean(), view.path("id").asText());
+            }
+        }
+        // 공통 틀(출발 국가)은 Dashboard 모든 보기의 같은 자리에 남는다.
+        Set<String> slots = new TreeSet<>();
+        boards.get("dashboard.overview").path("views").forEach(v -> v.path("layout").path("items").forEach(i -> {
+            if ("dashboard.top_src_countries".equals(i.path("widget").asText())) {
+                slots.add(i.path("x").asInt() + "," + i.path("y").asInt() + "," + i.path("w").asInt());
+            }
+        }));
+        assertEquals(Set.of("0,7,4"), slots);
+    }
+
+    private static List<String> views(JsonNode board) {
+        List<String> out = new ArrayList<>();
+        board.path("views").forEach(v -> out.add(v.path("id").asText() + ":" + v.path("group").asText()));
+        return out;
+    }
+
+    @Test
+    @DisplayName("A17: 모든 위젯에 갈래(group)와 누르기 동작(actions)이 적혀 있고, 개체 사전 다섯 종류가 묶음 entities로 나간다")
+    void realPackTagsAndEntities() {
+        JsonNode bundle = real().toJson(0);
+        bundle.get("widgets").forEach(w -> {
+            String id = w.path("id").asText();
+            assertTrue(w.has("group"), id + ": group");
+            assertTrue(w.path("drilldown").has("actions"), id + ": drilldown.actions");
+        });
+        List<String> kinds = new ArrayList<>();
+        bundle.get("entities").fieldNames().forEachRemaining(kinds::add);
+        assertEquals(List.of("attack", "device", "ip", "signature", "zone"), kinds);
+        bundle.get("entities").forEach(e -> assertEquals("drawer",
+                bundle.get("boards").get(e.path("drawer").asText()).path("presentation").asText()));
+        assertEquals("analysis.target", bundle.path("entities").path("ip").path("page").asText());
+        assertEquals("analysis.attack_detail", bundle.path("entities").path("attack").path("page").asText());
     }
 
     @Test
@@ -113,7 +172,7 @@ class ContentPackBundleTest {
     }
 
     @Test
-    @DisplayName("A16: 비율 타일·선은 blocked_action·drop을 분자로 백분율, D10은 장비 유형마다 그 Monitor 화면으로 간다")
+    @DisplayName("A16: 비율 타일·선은 blocked_action·drop을 분자로 백분율, D10은 장비 유형마다 보안 관제의 그 탭으로 간다(A17)")
     void ratioWidgetsAndDeviceTypeRoutes() {
         JsonNode widgets = real().toJson(0).get("widgets");
         for (String id : List.of("fw.block_ratio", "ips.block_ratio")) {
@@ -130,7 +189,11 @@ class ContentPackBundleTest {
         Map<String, String> routes = new TreeMap<>();
         widgets.get("dashboard.device_type_activity").path("drilldown").path("routes").path("cases")
                 .forEach(c -> routes.put(c.path("equals").asText(), c.path("target").path("board").asText()));
-        assertEquals(Map.of("NGFW", "monitor.firewall", "IPS", "monitor.ips", "DDOS", "monitor.ddos"), routes);
+        assertEquals(Map.of("NGFW", "monitor.security", "IPS", "monitor.security", "DDOS", "monitor.security"), routes);
+        Map<String, String> views = new TreeMap<>();
+        widgets.get("dashboard.device_type_activity").path("drilldown").path("routes").path("cases")
+                .forEach(c -> views.put(c.path("equals").asText(), c.path("target").path("view").asText()));
+        assertEquals(Map.of("NGFW", "firewall", "IPS", "ips", "DDOS", "ddos"), views);
     }
 
     @Test

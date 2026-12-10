@@ -5,6 +5,7 @@
   "spec_ref": "M-DD2",
   "title": "진행 중 공격",
   "question": "지금 어느 존에 어떤 공격이 걸려 있나?",
+  "group": "device_type",
   "source": {
     "kind": "search",
     "from": "attacks",
@@ -72,6 +73,32 @@
     "highlight_new": true
   },
   "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "attack_id"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "공격 상세 화면"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "board": "analysis.attack_detail"
     },

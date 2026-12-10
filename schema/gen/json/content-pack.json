@@ -1,7 +1,7 @@
 {
-  "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
+  "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V20)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
   "schema_version": 9,
-  "pack_version": "sha256:07df5953752a015df80ab50fc5c46aff214a73f1430271b7692b86c2ea1e9351",
+  "pack_version": "sha256:8a8261a3a0a2ede216086717633d149cb37d4d1056edd18e0ba5962d12299fd7",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -52,6 +52,65 @@
       }
     }
   },
+  "entities": {
+    "attack": {
+      "$comment": "DDoS 공격 하나. 공격 행·ddos 로그는 attack_id, 탐지 로그는 threat_attack_id.",
+      "title": "공격",
+      "type": "string",
+      "fields": [
+        "attack_id",
+        "threat_attack_id"
+      ],
+      "drawer": "entity.attack",
+      "page": "analysis.attack_detail",
+      "order": 40
+    },
+    "device": {
+      "title": "장비",
+      "type": "int64",
+      "fields": [
+        "device_id"
+      ],
+      "drawer": "entity.device",
+      "order": 50
+    },
+    "ip": {
+      "title": "IP",
+      "type": "ip",
+      "fields": [
+        "src_ip",
+        "dst_ip",
+        "nat_src_ip",
+        "nat_dst_ip"
+      ],
+      "drawer": "entity.ip",
+      "page": "analysis.target",
+      "order": 10
+    },
+    "signature": {
+      "title": "공격명",
+      "type": "string",
+      "fields": [
+        "signature"
+      ],
+      "drawer": "entity.signature",
+      "order": 30
+    },
+    "zone": {
+      "$comment": "DDoS 존(공격 행·ddos 로그 zone, 탐지 threat_zone, 카운터 stat_zone)과 방화벽 존(src_zone·dst_zone). 장비마다 따로 정한 이름이다(v2 EN2 주의).",
+      "title": "존",
+      "type": "string",
+      "fields": [
+        "zone",
+        "threat_zone",
+        "src_zone",
+        "dst_zone",
+        "stat_zone"
+      ],
+      "drawer": "entity.zone",
+      "order": 20
+    }
+  },
   "widgets": {
     "analysis.block_vs_detect": {
       "version": "v0",
@@ -60,6 +119,7 @@
       "spec_ref": "A-IPS1",
       "title": "차단 vs 탐지만",
       "question": "탐지만 하고 막지 않은 공격 중 차단으로 바꿀 후보는?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -106,6 +166,32 @@
       },
       "refresh_s": 0,
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "action",
+              "severity"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "action",
+              "severity"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -127,6 +213,7 @@
       "spec_ref": "A-T1",
       "title": "장비별 시간축",
       "question": "이 대상이 언제, 어느 장비에서 보였나?",
+      "group": "integrated",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -155,6 +242,27 @@
         "series": "device_type"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -173,6 +281,7 @@
       "spec_ref": "A-T1",
       "title": "장비·카테고리·조치",
       "question": "이 대상이 어느 장비에서 어떤 로그로, 어떤 조치를 받았나?",
+      "group": "integrated",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -215,6 +324,28 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type",
+              "category",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type",
+              "category",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -240,6 +371,7 @@
       "spec_ref": "A-T1",
       "title": "목적지 포트",
       "question": "이 대상이 어느 포트로 오갔나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -265,6 +397,24 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -282,6 +432,7 @@
       "spec_ref": "A-T1",
       "title": "공격명",
       "question": "이 대상과 관련된 공격은 무엇인가?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -310,6 +461,28 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -327,6 +500,7 @@
       "spec_ref": "D1",
       "title": "차단 건수",
       "question": "얼마나 막았나? 같은 길이의 이전 기간보다 늘었나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "filter": [
@@ -348,6 +522,20 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -365,6 +553,7 @@
       "spec_ref": "D4",
       "title": "DDoS 공격(기간 내)",
       "question": "이 기간에 DDoS 공격이 몇 번 있었나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "from": "attacks",
@@ -383,6 +572,13 @@
         }
       },
       "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "DDoS 공격 이력"
+          }
+        ],
         "target": {
           "board": "analysis.ddos_history"
         }
@@ -395,6 +591,7 @@
       "spec_ref": "D12",
       "title": "진행 중 DDoS 공격",
       "question": "지금 맞고 있나?",
+      "group": "integrated",
       "source": {
         "kind": "search",
         "from": "attacks",
@@ -453,6 +650,32 @@
       },
       "refresh_s": 10,
       "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "attack_id"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "공격 상세 화면"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "board": "analysis.attack_detail"
         },
@@ -471,6 +694,7 @@
       "spec_ref": "D4",
       "title": "DDoS 공격(진행 중)",
       "question": "지금 진행 중인 DDoS 공격이 몇 개인가?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "from": "attacks",
@@ -499,8 +723,16 @@
         "tone": "warn_when_nonzero"
       },
       "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "DDoS 탭"
+          }
+        ],
         "target": {
-          "board": "monitor.ddos"
+          "board": "monitor.security",
+          "view": "ddos"
         }
       }
     },
@@ -511,6 +743,7 @@
       "spec_ref": "D10",
       "title": "장비 유형별 활동",
       "question": "어느 장비군이 바쁜가? 무엇을 했나?",
+      "group": "integrated",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -538,6 +771,30 @@
         "series": "action"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "그 장비 유형 탭"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -557,19 +814,22 @@
             {
               "equals": "NGFW",
               "target": {
-                "board": "monitor.firewall"
+                "board": "monitor.security",
+                "view": "firewall"
               }
             },
             {
               "equals": "IPS",
               "target": {
-                "board": "monitor.ips"
+                "board": "monitor.security",
+                "view": "ips"
               }
             },
             {
               "equals": "DDOS",
               "target": {
-                "board": "monitor.ddos"
+                "board": "monitor.security",
+                "view": "ddos"
               }
             }
           ]
@@ -583,6 +843,7 @@
       "spec_ref": "D11",
       "title": "끊긴 장비",
       "question": "로그가 안 오는 장비가 몇 대인가?",
+      "group": "integrated",
       "source": {
         "kind": "device_status",
         "state": "stale",
@@ -599,6 +860,13 @@
       },
       "refresh_s": 10,
       "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
         "target": {
           "screen": "monitor.devices"
         }
@@ -611,6 +879,7 @@
       "spec_ref": "D11",
       "title": "수신이 끊긴 장비",
       "question": "로그가 안 오는 장비가 있나?",
+      "group": "integrated",
       "source": {
         "kind": "device_status",
         "state": "stale",
@@ -633,6 +902,13 @@
       },
       "refresh_s": 10,
       "drilldown": {
+        "default": "open",
+        "actions": [
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
         "target": {
           "screen": "monitor.devices"
         }
@@ -644,6 +920,7 @@
       "spec_ref": "D5",
       "title": "이벤트 추이",
       "question": "언제 늘었나? 어느 카테고리·조치가 늘었나?",
+      "group": "integrated",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -674,6 +951,29 @@
         "series": "category"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "category",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "category",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -696,6 +996,7 @@
       "spec_ref": "D3",
       "title": "고위험 탐지",
       "question": "지금 바로 봐야 할 고위험 탐지가 있나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "filter": [
@@ -718,6 +1019,20 @@
         "tone": "warn_when_nonzero"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "high_severity"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -734,6 +1049,7 @@
       "spec_ref": "D6",
       "title": "위험도 분포",
       "question": "위험한 것이 얼마나 섞였나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -760,6 +1076,24 @@
         "order": "dictionary"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "severity"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "severity"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -777,6 +1111,7 @@
       "spec_ref": "D2",
       "title": "위협 탐지 건수",
       "question": "공격 탐지가 얼마나 있었나? 이전 기간보다 늘었나?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -796,6 +1131,29 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "차단 vs 탐지만 화면"
+          }
+        ],
         "target": {
           "board": "analysis.ips_block_detect"
         }
@@ -808,6 +1166,7 @@
       "spec_ref": "D9",
       "title": "상위 공격 출발지 IP",
       "question": "누가 가장 많이 공격하나?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -848,6 +1207,34 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
         "target": {
           "board": "analysis.target"
         },
@@ -865,6 +1252,7 @@
       "spec_ref": "D7",
       "title": "상위 공격",
       "question": "무엇이 가장 많이 왔나?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -905,6 +1293,30 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "threat_category"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "threat_category"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -923,6 +1335,7 @@
       "spec_ref": "D8",
       "title": "상위 출발지 국가",
       "question": "어디서 많이 오나?",
+      "group": "any",
       "source": {
         "kind": "stats",
         "aggregation": {
@@ -948,6 +1361,24 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -966,6 +1397,7 @@
       "spec_ref": "A-DD3",
       "title": "공격 목록",
       "question": "이 기간에 어느 존에 어떤 공격이 있었나?",
+      "group": "device_type",
       "source": {
         "kind": "stats",
         "from": "attacks",
@@ -1047,6 +1479,32 @@
         ]
       },
       "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "attack_id"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "공격 상세 화면"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "board": "analysis.attack_detail"
         },
@@ -1065,6 +1523,7 @@
       "spec_ref": "A-DD1",
       "title": "공격 단계",
       "question": "이 공격의 시작·종료 로그는 언제 왔나?",
+      "group": "device_type",
       "scope": {
         "category": "ddos"
       },
@@ -1104,6 +1563,34 @@
         ]
       },
       "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "attack_phase",
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "attack_phase",
+              "zone"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "zone"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
         "target": {
           "screen": "log_detail"
         }
@@ -1116,6 +1603,7 @@
       "spec_ref": "M-DD8",
       "title": "존별 공격 속도",
       "question": "공격 규모가 얼마나 큰가? 어느 존에서 가장 센가?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1152,6 +1640,31 @@
         "series": "threat_zone"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_zone"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "threat_zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1171,6 +1684,7 @@
       "spec_ref": "A-DD1",
       "title": "공격 속도 추이",
       "question": "공격이 얼마나 컸고 언제 가장 셌나?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1208,6 +1722,21 @@
             "unit": "count"
           }
         ]
+      },
+      "drilldown": {
+        "default": "time_zoom",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "time": "clicked_bucket"
       }
     },
     "ddos.attack_summary": {
@@ -1217,6 +1746,7 @@
       "spec_ref": "A-DD1",
       "title": "공격 요약",
       "question": "이 공격은 언제 시작해 언제까지 갔고, 지금 진행 중인가?",
+      "group": "device_type",
       "source": {
         "kind": "search",
         "from": "attacks",
@@ -1276,6 +1806,27 @@
             "unit": "count"
           }
         ]
+      },
+      "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "attack_id",
+            "to": "attack_id"
+          }
+        ]
       }
     },
     "ddos.attack_table": {
@@ -1285,6 +1836,7 @@
       "spec_ref": "M-DD2",
       "title": "진행 중 공격",
       "question": "지금 어느 존에 어떤 공격이 걸려 있나?",
+      "group": "device_type",
       "source": {
         "kind": "search",
         "from": "attacks",
@@ -1352,6 +1904,32 @@
         "highlight_new": true
       },
       "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "attack_id"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "공격 상세 화면"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "board": "analysis.attack_detail"
         },
@@ -1370,6 +1948,7 @@
       "spec_ref": "M-DD1",
       "title": "공격 타임라인",
       "question": "언제 시작했고 얼마나 지속됐나? 지금 진행 중인가?",
+      "group": "device_type",
       "source": {
         "kind": "stats",
         "from": "attacks",
@@ -1420,6 +1999,32 @@
         }
       },
       "drilldown": {
+        "default": "peek",
+        "actions": [
+          {
+            "kind": "peek",
+            "column": "attack_id"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "open",
+            "label": "공격 상세 화면"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "board": "analysis.attack_detail"
         },
@@ -1438,6 +2043,7 @@
       "spec_ref": "A-DD1",
       "title": "상위 출발지 국가",
       "question": "이 공격은 어느 나라에서 왔나?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1467,6 +2073,24 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_country"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1485,6 +2109,7 @@
       "spec_ref": "A-DD1",
       "title": "상위 목적지 포트",
       "question": "이 공격은 어느 포트를 노렸나?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1532,6 +2157,26 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_port",
+              "proto"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_port",
+              "proto"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1554,6 +2199,7 @@
       "spec_ref": "A-DD1",
       "title": "상위 출발지",
       "question": "이 공격은 어디서 왔나?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1583,6 +2229,32 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
         "target": {
           "board": "analysis.target"
         },
@@ -1601,6 +2273,7 @@
       "spec_ref": "M-DD3",
       "title": "공격 유형 분포",
       "question": "어떤 유형의 공격인가? 어느 프로토콜인가?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -1632,6 +2305,30 @@
         "series": "proto"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "proto"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "proto"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1654,6 +2351,7 @@
       "spec_ref": "A-DD3",
       "title": "존별 공격 수",
       "question": "어느 존이 가장 많이 공격받았나?",
+      "group": "device_type",
       "source": {
         "kind": "stats",
         "from": "attacks",
@@ -1682,6 +2380,28 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "zone"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1700,6 +2420,7 @@
       "spec_ref": "M-DD9",
       "title": "장비 자원",
       "question": "장비가 버티고 있나? CPU·메모리가 얼마나 찼나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "dpxStatus",
@@ -1770,6 +2491,32 @@
         "series": "device_id"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
         "target": {
           "screen": "monitor.devices"
         }
@@ -1782,6 +2529,7 @@
       "spec_ref": "M-DD7",
       "title": "차단 비율",
       "question": "들어온 양 중 몇 %를 막고 있나? 방향별로?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "bridgePort",
@@ -1902,6 +2650,27 @@
       },
       "refresh_s": 10,
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "stat_direction"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "stat_direction"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -1931,6 +2700,7 @@
       "spec_ref": "M-DD7",
       "title": "통과 vs 차단",
       "question": "들어온 것 중 얼마를 막고 얼마를 통과시켰나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "bridgePort",
@@ -2024,6 +2794,29 @@
       },
       "refresh_s": 10,
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "stat_direction",
+              "outcome"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "stat_direction",
+              "outcome"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2047,6 +2840,7 @@
       "spec_ref": "M-DD5",
       "title": "인/아웃바운드 트래픽(프로토콜별)",
       "question": "들어오고 나가는 트래픽이 프로토콜별로 얼마인가?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "bridgePort",
@@ -2134,6 +2928,29 @@
       },
       "refresh_s": 5,
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "stat_direction",
+              "proto"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "stat_direction",
+              "proto"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2157,6 +2974,7 @@
       "spec_ref": "M-DD4",
       "title": "존별 탐지·차단",
       "question": "어느 존에서 탐지가 많고 그중 얼마를 막았나?",
+      "group": "device_type",
       "scope": {
         "category": "threat",
         "device_type": "DDOS"
@@ -2189,6 +3007,30 @@
         "series": "action"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_zone",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_zone",
+              "action"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "threat_zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2211,6 +3053,7 @@
       "spec_ref": "M-DD6",
       "title": "존별 트래픽",
       "question": "어느 존으로 얼마나 들어오고 나가나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "bridgePort",
@@ -2289,6 +3132,33 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "stat_zone",
+              "stat_direction"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "stat_zone",
+              "stat_direction"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "stat_zone"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2305,12 +3175,753 @@
         "time": "clicked_bucket"
       }
     },
+    "entity.device_activity": {
+      "version": "v0",
+      "$comment": "개체 장비 옆 패널(EN3) — 이 장비의 로그 양을 카테고리별로. 끊긴 구간은 선이 0으로 떨어지는 곳이다.",
+      "id": "entity.device_activity",
+      "spec_ref": "EN3",
+      "title": "로그 양 추이",
+      "question": "이 장비는 무엇을 얼마나 보내고 있나? 끊긴 적이 있나?",
+      "group": "integrated",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "5m",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "category"
+          ],
+          "limit": 16
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "count",
+            "label": "EPS",
+            "unit": "eps",
+            "rate": {
+              "multiplier": 1
+            }
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count"
+          }
+        ],
+        "series": "category"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "category"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "category",
+            "to": "category"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
+    "entity.device_health": {
+      "version": "v0",
+      "$comment": "개체 장비 옆 패널(EN3) — 자원 추이. 모듈을 고르지 않는다: 자원 칸은 metrics 카테고리 필드라 방화벽·IPS·DDoS 어느 장비든 같은 이름이다(A18 PR 2 건강 로그 포함). requires store.category.metrics.",
+      "id": "entity.device_health",
+      "spec_ref": "EN3",
+      "title": "자원 추이",
+      "question": "이 장비의 CPU·메모리·세션이 버티고 있나?",
+      "group": "any",
+      "scope": {
+        "category": "metrics"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1m",
+          "metrics": [
+            {
+              "op": "max",
+              "field": "cpu_usage",
+              "alias": "cpu_max"
+            },
+            {
+              "op": "max",
+              "field": "memory_usage",
+              "alias": "memory_max"
+            },
+            {
+              "op": "max",
+              "field": "session_count",
+              "alias": "sessions_max"
+            }
+          ]
+        },
+        "auto_interval": true
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "line",
+        "measures": [
+          {
+            "column": "cpu_max",
+            "label": "CPU 최고",
+            "unit": "percent"
+          },
+          {
+            "column": "memory_max",
+            "label": "메모리 최고",
+            "unit": "percent"
+          },
+          {
+            "column": "sessions_max",
+            "label": "세션 최고",
+            "unit": "count"
+          }
+        ],
+        "ref_lines": [
+          {
+            "label": "경보",
+            "value": 80,
+            "measure": "cpu_max"
+          },
+          {
+            "label": "경보",
+            "value": 80,
+            "measure": "memory_max"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "time_zoom",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
+    "entity.ip_hosts": {
+      "version": "v0",
+      "$comment": "개체 IP 옆 패널·조사 화면(EN1 머리 카드 보강) — A18 PR 1의 방화벽 호스트 이름(src_hostname, traffic)과 MAC(src_mac, 공통). 인자 ip가 src_ip·dst_ip에 or로 붙으므로 이 IP가 목적지였던 줄의 출발지(상대)도 나온다 — 첫 칸이 이 IP인 줄이 이 IP의 이름이다. 이름·MAC을 보내지 않는 장비의 줄은 빈 칸이다.",
+      "id": "entity.ip_hosts",
+      "spec_ref": "EN1",
+      "title": "호스트 이름·MAC",
+      "question": "이 IP(또는 상대)는 어떤 장치인가?",
+      "group": "device_type",
+      "scope": {
+        "category": "traffic"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "or",
+            "nodes": [
+              {
+                "op": "exists",
+                "field": "src_hostname"
+              },
+              {
+                "op": "exists",
+                "field": "src_mac"
+              }
+            ]
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "src_hostname",
+            "src_mac"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "IP"
+          },
+          {
+            "column": "src_hostname",
+            "label": "호스트 이름"
+          },
+          {
+            "column": "src_mac",
+            "label": "MAC"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_hostname",
+              "src_mac"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_hostname",
+              "src_mac"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "src_ip"
+          }
+        ]
+      }
+    },
+    "entity.ip_peers": {
+      "version": "v0",
+      "$comment": "개체 IP 옆 패널·조사 화면(EN1 ④ 상대 IP). 인자 ip가 src_ip·dst_ip 둘 다에 붙으므로(or) 이 IP가 출발지였던 줄과 목적지였던 줄이 함께 나온다. 범위가 없어 모든 장비의 로그다.",
+      "id": "entity.ip_peers",
+      "spec_ref": "EN1",
+      "title": "주고받은 상대",
+      "question": "이 IP는 누구와 오갔나?",
+      "group": "integrated",
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "dst_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "dst_ip",
+            "label": "목적지"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "src_ip"
+          },
+          {
+            "column": "dst_ip",
+            "to": "dst_ip"
+          }
+        ]
+      }
+    },
+    "entity.recent_logs": {
+      "version": "v0",
+      "$comment": "개체 옆 패널의 '최근 로그 10'(짝 문서 §2.4). 공통 필드만 — 범위를 두지 않아 모든 카테고리의 레코드다. 개체 인자가 공통 필드(src_ip·dst_ip·device_id)일 때만 붙는다. 행을 누르면 제자리에서 펼친다.",
+      "id": "entity.recent_logs",
+      "spec_ref": "EN1",
+      "title": "최근 로그",
+      "question": "가장 최근에 무엇이 기록됐나?",
+      "group": "integrated",
+      "source": {
+        "kind": "search",
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 10,
+        "fields": [
+          "event_time",
+          "device_type",
+          "device_id",
+          "category",
+          "action",
+          "severity",
+          "src_ip",
+          "dst_ip",
+          "dst_port"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "event_time",
+            "unit": "timestamp"
+          },
+          {
+            "column": "device_type"
+          },
+          {
+            "column": "category"
+          },
+          {
+            "column": "action"
+          },
+          {
+            "column": "severity"
+          },
+          {
+            "column": "src_ip"
+          },
+          {
+            "column": "dst_ip"
+          },
+          {
+            "column": "dst_port"
+          }
+        ],
+        "highlight_new": true
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type",
+              "category",
+              "action",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type",
+              "category",
+              "action",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
+    "entity.signature_devices": {
+      "version": "v0",
+      "$comment": "개체 공격명 옆 패널(EN4 '탐지 장비') — 어느 장비가 이 공격을 탐지했나. 같은 공격명이 방화벽 IPS 기능·IPS·DDoS에서 함께 보이면 여러 줄이다.",
+      "id": "entity.signature_devices",
+      "spec_ref": "EN4",
+      "title": "탐지한 장비",
+      "question": "어느 장비가 이것을 탐지했나?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "device_type",
+            "device_id",
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 20
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "device_id",
+            "label": "장비"
+          },
+          {
+            "column": "device_type",
+            "label": "유형"
+          },
+          {
+            "column": "action",
+            "label": "조치"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type",
+              "device_id",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type",
+              "device_id",
+              "action"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "device_id",
+            "to": "device_id"
+          },
+          {
+            "column": "action",
+            "to": "action"
+          }
+        ]
+      }
+    },
+    "entity.signature_info": {
+      "version": "v0",
+      "$comment": "개체 공격명 옆 패널(EN4) — A18 PR 1의 취약점·공격 단계(cve_uid, finding_kill_chain_phase)와 분류·위험도. IPS(Aips_Event)만 CVE·단계를 보낸다 — 방화벽 IPS 기능 로그는 빈 칸(v2 §9.2 M-IPS3).",
+      "id": "entity.signature_info",
+      "spec_ref": "EN4",
+      "title": "분류·취약점",
+      "question": "이 공격명은 무엇을 노리나? 알려진 취약점인가?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "threat_category",
+            "cve_uid",
+            "finding_kill_chain_phase",
+            "severity"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "threat_category",
+            "label": "분류"
+          },
+          {
+            "column": "cve_uid",
+            "label": "CVE"
+          },
+          {
+            "column": "finding_kill_chain_phase",
+            "label": "공격 단계"
+          },
+          {
+            "column": "severity",
+            "label": "위험도"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_category",
+              "cve_uid",
+              "finding_kill_chain_phase",
+              "severity"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_category",
+              "cve_uid",
+              "finding_kill_chain_phase",
+              "severity"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "cve_uid",
+            "to": "cve_uid"
+          }
+        ]
+      }
+    },
+    "entity.signature_recent": {
+      "version": "v0",
+      "$comment": "개체 공격명 옆 패널의 '최근 로그 10'(짝 문서 §2.4) — 위협 로그만(공격명이 위협 카테고리 필드라서).",
+      "id": "entity.signature_recent",
+      "spec_ref": "EN4",
+      "title": "최근 탐지",
+      "question": "가장 최근 탐지는 언제, 누가, 누구에게?",
+      "group": "any",
+      "scope": {
+        "category": "threat"
+      },
+      "source": {
+        "kind": "search",
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 10,
+        "fields": [
+          "event_time",
+          "device_id",
+          "severity",
+          "action",
+          "src_ip",
+          "dst_ip",
+          "dst_port",
+          "signature",
+          "cve_uid"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "event_time",
+            "unit": "timestamp"
+          },
+          {
+            "column": "severity"
+          },
+          {
+            "column": "action"
+          },
+          {
+            "column": "src_ip"
+          },
+          {
+            "column": "dst_ip"
+          },
+          {
+            "column": "dst_port"
+          },
+          {
+            "column": "cve_uid"
+          }
+        ],
+        "highlight_new": true
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "action",
+              "src_ip",
+              "dst_ip",
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "action",
+              "src_ip",
+              "dst_ip",
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
     "fw.allow_deny_trend": {
       "version": "v0",
       "id": "fw.allow_deny_trend",
       "spec_ref": "M-FW1",
       "title": "허용 / 차단 추이",
       "question": "허용·차단이 평소와 같은가? 차단이 튀었나?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2352,6 +3963,27 @@
         "series": "action"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2371,6 +4003,7 @@
       "spec_ref": "M-FW2",
       "title": "허용 EPS",
       "question": "허용이 초당 몇 건인가?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2403,6 +4036,25 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "action",
+                "value": {
+                  "type": "string",
+                  "value": "allow"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2425,6 +4077,7 @@
       "spec_ref": "M-FW2",
       "title": "차단 EPS",
       "question": "차단이 초당 몇 건인가?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2452,6 +4105,20 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2469,6 +4136,7 @@
       "spec_ref": "M-FW2",
       "title": "차단 비율",
       "question": "들어온 연결 중 몇 %를 막았나? 이전 기간보다 튀었나?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2516,6 +4184,20 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2533,6 +4215,7 @@
       "spec_ref": "M-FW8",
       "title": "장비 자원",
       "question": "장비가 버티고 있나? CPU·메모리가 얼마나 찼나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "stat_system",
@@ -2603,6 +4286,32 @@
         "series": "device_id"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
         "target": {
           "screen": "monitor.devices"
         }
@@ -2615,6 +4324,7 @@
       "spec_ref": "M-FW2",
       "title": "고유 출발지",
       "question": "서로 다른 출발지가 몇 개인가?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2634,6 +4344,11 @@
         }
       },
       "drilldown": {
+        "actions": [
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         }
@@ -2646,6 +4361,7 @@
       "spec_ref": "M-FW4",
       "title": "상위 차단 목적지 포트·서비스",
       "question": "무엇을 가장 많이 두드리나?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2696,6 +4412,28 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_port",
+              "proto",
+              "service"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_port",
+              "proto",
+              "service"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2723,6 +4461,7 @@
       "spec_ref": "M-FW3",
       "title": "상위 차단 출발지",
       "question": "누가 가장 많이 막히나?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2768,6 +4507,34 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
         "target": {
           "board": "analysis.target"
         },
@@ -2786,6 +4553,7 @@
       "spec_ref": "M-FW5",
       "title": "상위 정책",
       "question": "어느 정책이 가장 많이 맞나? 허용인가 차단인가?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2826,6 +4594,26 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "policy",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "policy",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2848,6 +4636,7 @@
       "spec_ref": "M-FW6",
       "title": "존 간 흐름",
       "question": "어느 존에서 어느 존으로 많이 가나? 평소에 없던 흐름이 있나?",
+      "group": "device_type",
       "scope": {
         "category": "traffic"
       },
@@ -2878,6 +4667,29 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_zone",
+              "dst_zone"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_zone",
+              "dst_zone"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2900,6 +4712,7 @@
       "spec_ref": "M-IPS2",
       "title": "차단율",
       "question": "탐지한 공격 중 몇 %를 막았나? 이전 기간보다 떨어졌나?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -2947,6 +4760,28 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "const_ref": "blocked_action"
+              },
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -2972,6 +4807,7 @@
       "spec_ref": "M-IPS2",
       "title": "탐지 EPS",
       "question": "공격 탐지가 초당 몇 건인가?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -2994,6 +4830,25 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3015,6 +4870,7 @@
       "spec_ref": "M-IPS1",
       "title": "탐지 추이(조치별)",
       "question": "막은 탐지와 탐지만 한 것이 각각 얼마나 되나?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3056,6 +4912,27 @@
         "series": "action"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3075,6 +4952,7 @@
       "spec_ref": "M-IPS8",
       "title": "장비 자원",
       "question": "장비가 버티고 있나? CPU·메모리가 얼마나 찼나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "Aips_System_Resource",
@@ -3145,6 +5023,32 @@
         "series": "device_id"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
         "target": {
           "screen": "monitor.devices"
         }
@@ -3157,6 +5061,7 @@
       "spec_ref": "M-IPS7",
       "title": "방향별 탐지",
       "question": "들어오는 공격인가, 안에서 나가는 공격인가?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3187,6 +5092,26 @@
         "series": "action"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "direction",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "direction",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3209,6 +5134,7 @@
       "spec_ref": "M-IPS2",
       "title": "고유 공격자",
       "question": "서로 다른 공격 출발지가 몇 개인가?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3228,6 +5154,25 @@
         }
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3249,6 +5194,7 @@
       "spec_ref": "M-IPS2",
       "title": "고위험 탐지",
       "question": "위험도 높은 탐지가 지금 있나?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3273,6 +5219,28 @@
         "tone": "warn_when_nonzero"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              },
+              {
+                "const_ref": "high_severity"
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3297,6 +5265,7 @@
       "spec_ref": "M-IPS6",
       "title": "고위험 탐지 흐름",
       "question": "지금 들어오는 위험한 탐지는 무엇인가?",
+      "group": "any",
       "scope": {
         "category": "threat"
       },
@@ -3357,6 +5326,35 @@
         "highlight_new": true
       },
       "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "src_ip",
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
         "target": {
           "screen": "log_detail"
         }
@@ -3369,6 +5367,7 @@
       "spec_ref": "M-IPS8",
       "title": "검사 트래픽 대비 탐지",
       "question": "부하가 늘었나, 공격이 늘었나?",
+      "group": "device_type",
       "scope": {
         "category": "metrics",
         "module": "Aips_Interface",
@@ -3443,6 +5442,27 @@
         "series": "outcome"
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "outcome"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "outcome"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3462,6 +5482,7 @@
       "spec_ref": "M-IPS4",
       "title": "상위 공격자",
       "question": "누가 가장 많이 공격하나?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3502,6 +5523,34 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
         "target": {
           "board": "analysis.target"
         },
@@ -3519,6 +5568,7 @@
       "spec_ref": "M-IPS3",
       "title": "상위 공격명",
       "question": "어떤 공격이 가장 많이 오나? 위험도는?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3559,6 +5609,30 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "signature",
+              "severity"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "signature",
+              "severity"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "signature"
+          },
+          {
+            "kind": "search"
+          }
+        ],
         "target": {
           "screen": "search"
         },
@@ -3577,6 +5651,7 @@
       "spec_ref": "M-IPS5",
       "title": "상위 표적",
       "question": "누가 가장 많이 맞나? 어느 포트인가?",
+      "group": "device_type",
       "scope": {
         "category": "threat"
       },
@@ -3617,6 +5692,34 @@
         ]
       },
       "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_ip",
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_ip",
+              "dst_port"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "dst_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
         "target": {
           "board": "analysis.target"
         },
@@ -3627,11 +5730,351 @@
           }
         ]
       }
+    },
+    "security.device_health": {
+      "version": "v0",
+      "$comment": "통합 탭 — 장비 건강 요약(v2 DH, A18 PR 2: 방화벽 stat_monitor·IPS Aips_System_Monitor, 기존 stat_system·dpxStatus·Aips_System_Resource). 장비마다 한 줄: 기간 중 최고 CPU·메모리·세션 수와 가장 짧은 가동 시간(재시작하면 작아진다). 모듈을 고르지 않는다 — 자원 칸(cpu_usage·memory_usage·session_count·uptime_s)은 metrics 카테고리 필드라 모듈 이름 없이 모든 장비 유형을 함께 본다(ADR-0009). 단위 가정: uptime은 초(v2 §9.4), Aips memory_usage는 %인지 확인 중(§9.4 #10). requires store.category.metrics: 카운터 원본이 없는 저장소에서는 '데이터 없음'.",
+      "id": "security.device_health",
+      "spec_ref": "DH1",
+      "title": "장비 건강 요약",
+      "question": "버거운 장비가 있나? 최근 재시작한 장비는?",
+      "group": "integrated",
+      "scope": {
+        "category": "metrics"
+      },
+      "requires": [
+        "store.category.metrics"
+      ],
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "device_type",
+            "device_id"
+          ],
+          "metrics": [
+            {
+              "op": "max",
+              "field": "cpu_usage",
+              "alias": "cpu_max"
+            },
+            {
+              "op": "max",
+              "field": "memory_usage",
+              "alias": "memory_max"
+            },
+            {
+              "op": "max",
+              "field": "session_count",
+              "alias": "sessions_max"
+            },
+            {
+              "op": "min",
+              "field": "uptime_s",
+              "alias": "uptime_min"
+            }
+          ],
+          "sort": [
+            {
+              "key": "cpu_max",
+              "order": "desc"
+            }
+          ],
+          "limit": 50
+        }
+      },
+      "basis": "rollup",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "device_id",
+            "label": "장비"
+          },
+          {
+            "column": "device_type",
+            "label": "유형"
+          },
+          {
+            "column": "cpu_max",
+            "label": "CPU 최고",
+            "unit": "percent",
+            "bar": true
+          },
+          {
+            "column": "memory_max",
+            "label": "메모리 최고",
+            "unit": "percent"
+          },
+          {
+            "column": "sessions_max",
+            "label": "세션 최고",
+            "unit": "count"
+          },
+          {
+            "column": "uptime_min",
+            "label": "가동 시간",
+            "unit": "seconds"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "device_type",
+              "device_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "device_type",
+              "device_id"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "device_id"
+          },
+          {
+            "kind": "open",
+            "label": "장비 수신 상태(Devices)"
+          }
+        ],
+        "target": {
+          "screen": "monitor.devices"
+        }
+      }
+    },
+    "security.multi_device_sources": {
+      "version": "v0",
+      "$comment": "통합 탭(SC2-D15) 연계 위젯 — 같은 출발지가 방화벽 차단·IPS 탐지·DDoS 탐지 중 몇 종류의 장비에서 보였나(v2 §4.13 '여러 장비에서 보인 출발지', RK1 위험 점수의 '장비 여러 종' 항목의 재료). 위협 로그(category threat)는 IPS·방화벽 IPS 기능·DDoS 탐지가 모두 내고, 방화벽 차단은 traffic의 막은 조치(blocked_action과 같은 값)다. 상수 참조는 조건 목록의 맨 위에서만 쓸 수 있어 or 안에 값을 그대로 적었다 — blocked_action을 바꾸면 여기도 바꾼다. 장비 유형 수 내림차순.",
+      "id": "security.multi_device_sources",
+      "spec_ref": "RK1",
+      "title": "여러 장비에서 보인 출발지",
+      "question": "막히거나 탐지된 출발지 중 여러 종류의 장비에 걸린 것은?",
+      "group": "integrated",
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "or",
+            "nodes": [
+              {
+                "op": "eq",
+                "field": "category",
+                "value": {
+                  "type": "string",
+                  "value": "threat"
+                }
+              },
+              {
+                "op": "in",
+                "field": "action",
+                "values": [
+                  {
+                    "type": "string",
+                    "value": "deny"
+                  },
+                  {
+                    "type": "string",
+                    "value": "reset"
+                  },
+                  {
+                    "type": "string",
+                    "value": "rate_limit"
+                  },
+                  {
+                    "type": "string",
+                    "value": "quarantine"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "src_country"
+          ],
+          "metrics": [
+            {
+              "op": "distinct_count",
+              "field": "device_type",
+              "alias": "device_types"
+            },
+            {
+              "op": "count"
+            }
+          ],
+          "sort": [
+            {
+              "key": "device_types",
+              "order": "desc"
+            },
+            {
+              "key": "count",
+              "order": "desc"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "src_country",
+            "label": "국가"
+          },
+          {
+            "column": "device_types",
+            "label": "장비 유형 수",
+            "unit": "count"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          },
+          {
+            "kind": "open",
+            "label": "IP 조사 화면"
+          }
+        ],
+        "target": {
+          "board": "analysis.target"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "ip"
+          }
+        ]
+      }
+    },
+    "security.threat_intel_matches": {
+      "version": "v0",
+      "$comment": "통합 탭 — 장비가 이미 하는 위협 정보 일치(C&C·블랙리스트·사이트 가드·DNS·웹 필터, A18 PR 2의 공통 필드 threat_intel_type). 일치 종류 × 장비 유형 × 조치. 목록 일치는 traffic(traffic_blacklist)과 threat 두 카테고리에 있어 범위를 두지 않는다. 일치 종류 이름은 사전 값(enum) 그대로다.",
+      "id": "security.threat_intel_matches",
+      "spec_ref": "WF3",
+      "title": "위협 정보 일치",
+      "question": "알려진 악성 목록(C&C·블랙리스트 등)에 걸린 접속이 있나? 막았나?",
+      "group": "integrated",
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "exists",
+            "field": "threat_intel_type"
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "threat_intel_type",
+            "device_type",
+            "action"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 64
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "bar",
+        "category": "threat_intel_type",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "series": "action",
+        "orientation": "horizontal"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "threat_intel_type",
+              "device_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "threat_intel_type",
+              "device_type",
+              "action"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "threat_intel_type",
+            "to": "threat_intel_type"
+          },
+          {
+            "column": "action",
+            "to": "action"
+          }
+        ]
+      }
     }
   },
   "boards": {
     "analysis.attack_detail": {
-      "$comment": "A-DD1 공격 하나 상세 (A14, security-content.md §4.4). 메뉴가 없는 드릴다운 전용 화면(SC-D7) — M-DD1·M-DD2·A-DD3·D12에서 공격 ID를 들고 온다. 인자 attack은 위젯마다 범위에 있는 필드 하나로 붙는다(spec/content/README.md §4.10, S8): 공격 행·ddos 로그는 attack_id, 탐지 로그(threat)는 threat_attack_id. 장비 전체 트래픽(M-DD5 위젯)은 공격과 무관한 맥락이라 ignore_params로 거르지 않는다 — 화면이 '공격 ID로 거르지 않음'을 표시한다.",
+      "$comment": "A-DD1 공격 하나 상세 (A14, security-content.md §4.4). 메뉴가 없는 화면 — 개체 attack의 전체 화면(entities.attack.page, A17)이고, 공격 위젯의 '공격 상세 화면'(open)이 공격 ID를 들고 온다. 인자 attack은 위젯마다 범위에 있는 필드 하나로 붙는다(spec/content/README.md §4.10, S8): 공격 행·ddos 로그는 attack_id, 탐지 로그(threat)는 threat_attack_id. 장비 전체 트래픽(M-DD5 위젯)은 공격과 무관한 맥락이라 ignore_params로 거르지 않는다 — 화면이 '공격 ID로 거르지 않음'을 표시한다.",
       "version": "v0",
       "id": "analysis.attack_detail",
       "spec_ref": "A-DD1",
@@ -3814,16 +6257,12 @@
       }
     },
     "analysis.target": {
-      "$comment": "SC-D7: Analysis 메뉴에 나오는 두 화면 중 하나. 드릴다운으로 IP를 들고 온다. 원본을 훑으므로 사용자가 누를 때만 읽는다.",
+      "$comment": "개체 ip의 전체 화면(entities.ip.page, SC2-D18, A17). 메뉴에서 빠졌다 — Analysis › 조사(내장, #/analysis/investigate?entity=ip&v=…)와 옆 패널의 '전체 화면 ↗'이 이 화면을 연다. 옛 주소 #/board/analysis.target은 조사로 바꿔 보낸다(navigation.md). 원본을 훑으므로 열 때만 읽는다.",
       "version": "v0",
       "id": "analysis.target",
       "spec_ref": "A-T1",
       "title": "대상 조사",
       "description": "IP 하나가 우리 장비들에 무엇을 했나(출발지·목적지 둘 다).",
-      "menu": {
-        "section": "analysis",
-        "order": 10
-      },
       "time": {
         "default_range": "7d",
         "ranges": [
@@ -3863,28 +6302,50 @@
             "h": 4
           },
           {
-            "widget": "analysis.target_signatures",
+            "widget": "entity.ip_hosts",
             "x": 0,
             "y": 8,
             "w": 6,
             "h": 4
           },
           {
-            "widget": "analysis.target_ports",
+            "widget": "entity.ip_peers",
             "x": 6,
             "y": 8,
             "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "analysis.target_signatures",
+            "x": 0,
+            "y": 12,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "analysis.target_ports",
+            "x": 6,
+            "y": 12,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "entity.recent_logs",
+            "x": 0,
+            "y": 16,
+            "w": 12,
             "h": 4
           }
         ]
       }
     },
     "dashboard.overview": {
-      "$comment": "SC-R1. D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15). 화면에 보이는 description에는 명세 번호를 두지 않는다(A18).",
+      "$comment": "Dashboard › Overview — 화면 하나 + 장비 유형 고르개(SC2-D17 (c), 짝 문서 §1.3, A17). 0층 상태 띠(진행 중 DDoS·끊긴 장비)는 global이라 어느 보기에서든 늘 전체다. 숫자 띠·주 추이·유형 고유 카드는 보기마다 다르고, 공통 틀 카드(출발 국가 x0·y7, 위험도 분포 x4·y7)는 같은 자리에 남아 보기의 유형으로 걸린다. 기본 보기 = 전체, 주소 ?view=. 첫 보기(전체)의 배치가 옛 화면(J14)이 그리는 layout이다(H16).",
       "version": "v0",
       "id": "dashboard.overview",
       "title": "Overview",
-      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 진행 중인 DDoS 공격, 차단·위협 건수, 위험도·공격명·출발 국가, 장비 유형별 활동, 끊긴 장비.",
+      "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 유형을 고르면 그 장비의 숫자·추이·주요 카드로 바뀌고, 출발 국가·위험도는 같은 자리에서 그 유형으로 걸린다.",
+      "presentation": "selector",
       "menu": {
         "section": "dashboard",
         "order": 10
@@ -3899,122 +6360,784 @@
         "max_range": "30d"
       },
       "refresh_s": 60,
+      "views": [
+        {
+          "id": "all",
+          "label": "전체",
+          "group": "integrated",
+          "order": 10,
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.disconnected_devices",
+                "x": 8,
+                "y": 0,
+                "w": 4,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.blocked_count",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.threat_count",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.high_severity_count",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.ddos_open_count",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 1
+              },
+              {
+                "widget": "dashboard.ddos_attack_count",
+                "x": 9,
+                "y": 2,
+                "w": 3,
+                "h": 1
+              },
+              {
+                "widget": "dashboard.event_trend",
+                "x": 0,
+                "y": 3,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_attacks",
+                "x": 8,
+                "y": 3,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_src_countries",
+                "x": 0,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.severity_dist",
+                "x": 4,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_attack_sources",
+                "x": 8,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.device_type_activity",
+                "x": 0,
+                "y": 11,
+                "w": 6,
+                "h": 4
+              },
+              {
+                "widget": "security.multi_device_sources",
+                "x": 6,
+                "y": 11,
+                "w": 6,
+                "h": 4
+              },
+              {
+                "widget": "ips.high_severity_feed",
+                "x": 0,
+                "y": 15,
+                "w": 12,
+                "h": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "firewall",
+          "label": "방화벽",
+          "group": "device_type",
+          "device_types": [
+            "NGFW"
+          ],
+          "order": 20,
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.disconnected_devices",
+                "x": 8,
+                "y": 0,
+                "w": 4,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "fw.allow_eps",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.block_eps",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.block_ratio",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.distinct_sources",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.allow_deny_trend",
+                "x": 0,
+                "y": 3,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "fw.top_blocked_sources",
+                "x": 8,
+                "y": 3,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_src_countries",
+                "x": 0,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "fw.zone_flows",
+                "x": 4,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "fw.top_policies",
+                "x": 8,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "fw.top_blocked_ports",
+                "x": 0,
+                "y": 11,
+                "w": 12,
+                "h": 4
+              }
+            ]
+          }
+        },
+        {
+          "id": "ips",
+          "label": "IPS",
+          "group": "device_type",
+          "device_types": [
+            "IPS",
+            "NGFW"
+          ],
+          "order": 30,
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.disconnected_devices",
+                "x": 8,
+                "y": 0,
+                "w": 4,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "ips.detect_eps",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.high_severity_count",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.block_ratio",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.distinct_attackers",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.detect_trend",
+                "x": 0,
+                "y": 3,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "ips.top_signatures",
+                "x": 8,
+                "y": 3,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_src_countries",
+                "x": 0,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.severity_dist",
+                "x": 4,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ips.top_attackers",
+                "x": 8,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ips.high_severity_feed",
+                "x": 0,
+                "y": 11,
+                "w": 12,
+                "h": 5
+              }
+            ]
+          }
+        },
+        {
+          "id": "ddos",
+          "label": "DDoS",
+          "group": "device_type",
+          "device_types": [
+            "DDOS"
+          ],
+          "order": 40,
+          "badge": {
+            "widget": "dashboard.ddos_open_count",
+            "tone": "critical"
+          },
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 8,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.disconnected_devices",
+                "x": 8,
+                "y": 0,
+                "w": 4,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.ddos_attack_count",
+                "x": 0,
+                "y": 1,
+                "w": 6,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.ddos_open_count",
+                "x": 6,
+                "y": 1,
+                "w": 6,
+                "h": 2
+              },
+              {
+                "widget": "ddos.traffic_inout",
+                "x": 0,
+                "y": 3,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attack_types",
+                "x": 8,
+                "y": 3,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "dashboard.top_src_countries",
+                "x": 0,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attacks_by_zone",
+                "x": 4,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attack_top_ports",
+                "x": 8,
+                "y": 7,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attack_history",
+                "x": 0,
+                "y": 11,
+                "w": 12,
+                "h": 5
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "entity.attack": {
+      "$comment": "개체 공격(DDoS 공격 하나) 옆 패널(EN5 요약판). 전체 화면은 analysis.attack_detail(entities.attack.page). 인자 attack은 공격 행·ddos 로그에는 attack_id, 탐지 로그에는 threat_attack_id로 붙는다(README §4.10).",
+      "version": "v0",
+      "id": "entity.attack",
+      "spec_ref": "EN5",
+      "title": "공격 요약",
+      "presentation": "drawer",
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "params": [
+        {
+          "name": "attack",
+          "label": "공격 ID",
+          "type": "string",
+          "fields": [
+            "attack_id",
+            "threat_attack_id"
+          ],
+          "required": true
+        }
+      ],
       "layout": {
         "columns": 12,
         "items": [
           {
-            "widget": "dashboard.ddos_open_band",
+            "widget": "ddos.attack_summary",
             "x": 0,
             "y": 0,
             "w": 12,
-            "h": 1
+            "h": 2
           },
           {
-            "widget": "dashboard.blocked_count",
+            "widget": "ddos.attack_rate_trend",
             "x": 0,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.threat_count",
-            "x": 3,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.high_severity_count",
-            "x": 6,
-            "y": 1,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "dashboard.ddos_open_count",
-            "x": 9,
-            "y": 1,
-            "w": 3,
-            "h": 1
-          },
-          {
-            "widget": "dashboard.ddos_attack_count",
-            "x": 9,
             "y": 2,
-            "w": 3,
-            "h": 1
-          },
-          {
-            "widget": "dashboard.event_trend",
-            "x": 0,
-            "y": 3,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_src_countries",
-            "x": 8,
-            "y": 3,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_attacks",
-            "x": 0,
-            "y": 7,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.severity_dist",
-            "x": 8,
-            "y": 7,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.top_attack_sources",
-            "x": 0,
-            "y": 11,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.device_type_activity",
-            "x": 4,
-            "y": 11,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "dashboard.disconnected_count",
-            "x": 8,
-            "y": 11,
-            "w": 4,
-            "h": 1
-          },
-          {
-            "widget": "dashboard.disconnected_devices",
-            "x": 8,
-            "y": 12,
-            "w": 4,
+            "w": 12,
             "h": 3
+          },
+          {
+            "widget": "ddos.attack_top_sources",
+            "x": 0,
+            "y": 5,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_phase_log",
+            "x": 6,
+            "y": 5,
+            "w": 6,
+            "h": 4
           }
         ]
       }
     },
-    "monitor.ddos": {
-      "$comment": "M-DD1 타임라인을 맨 위에(security-content.md §6.1 순서 11). M-DD1·M-DD2·M-DD4 공격 쪽은 공격 단위 행(원천 attacks, S8 → A14)이고 누르면 공격 상세(analysis.attack_detail, A-DD1)로 간다. M-DD4는 공격(zone)과 탐지(threat_zone) 두 위젯. M-DD5·DD6은 카운터(bridgePort 모듈 조건, A14).",
+    "entity.device": {
+      "$comment": "개체 장비 옆 패널(EN3 요약판): 로그 양 추이(끊긴 구간), 자원(A18 건강 로그 포함), 상위 공격명·공격 출발지, 최근 로그 10. 수신 상태 자체는 Monitor › Devices.",
       "version": "v0",
-      "id": "monitor.ddos",
-      "spec_ref": "M-DD",
-      "title": "DDoS",
-      "description": "공격 타임라인, 진행 중 공격, 공격 유형, 존별 공격·탐지, 인/아웃바운드·존별 트래픽, 통과 vs 차단, 존별 공격 속도, 장비 자원.",
+      "id": "entity.device",
+      "spec_ref": "EN3",
+      "title": "장비 요약",
+      "presentation": "drawer",
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "params": [
+        {
+          "name": "device",
+          "label": "장비",
+          "type": "int64",
+          "fields": [
+            "device_id"
+          ],
+          "required": true
+        }
+      ],
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "entity.device_activity",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.device_health",
+            "x": 0,
+            "y": 3,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "analysis.target_signatures",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attack_sources",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "entity.recent_logs",
+            "x": 0,
+            "y": 10,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "entity.ip": {
+      "$comment": "개체 IP 옆 패널(SC2-R14·D21, 짝 문서 §2.4, EN1 요약판). 개체 사전 entities.ip.drawer. 전체 화면은 analysis.target(entities.ip.page). 인자 ip는 src_ip·dst_ip 둘 다에 or로 붙는다.",
+      "version": "v0",
+      "id": "entity.ip",
+      "spec_ref": "EN1",
+      "title": "IP 요약",
+      "presentation": "drawer",
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "params": [
+        {
+          "name": "ip",
+          "label": "IP",
+          "type": "ip",
+          "fields": [
+            "src_ip",
+            "dst_ip"
+          ],
+          "required": true
+        }
+      ],
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "analysis.target_activity",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "analysis.target_breakdown",
+            "x": 0,
+            "y": 3,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.ip_hosts",
+            "x": 0,
+            "y": 6,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.ip_peers",
+            "x": 0,
+            "y": 9,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "analysis.target_signatures",
+            "x": 6,
+            "y": 9,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "entity.recent_logs",
+            "x": 0,
+            "y": 13,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "entity.signature": {
+      "$comment": "개체 공격명 옆 패널(EN4 요약판): 조치별 추이, 분류·CVE·공격 단계(A18), 공격자·표적, 탐지 장비, 최근 탐지 10.",
+      "version": "v0",
+      "id": "entity.signature",
+      "spec_ref": "EN4",
+      "title": "공격명 요약",
+      "presentation": "drawer",
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "params": [
+        {
+          "name": "signature",
+          "label": "공격명",
+          "type": "string",
+          "fields": [
+            "signature"
+          ],
+          "required": true
+        }
+      ],
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ips.detect_trend",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.signature_info",
+            "x": 0,
+            "y": 3,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "ips.top_attackers",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ips.top_targets",
+            "x": 6,
+            "y": 6,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "entity.signature_devices",
+            "x": 0,
+            "y": 10,
+            "w": 12,
+            "h": 3
+          },
+          {
+            "widget": "entity.signature_recent",
+            "x": 0,
+            "y": 13,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "entity.zone": {
+      "$comment": "개체 존 옆 패널(EN2 요약판). 존 이름은 장비마다 따로 정한 이름이다 — DDoS 존(zone·threat_zone)과 방화벽 존(src_zone·dst_zone)이 같은 이름이어도 같은 구역이 아닐 수 있어(v2 EN2 주의) 위젯 제목에 장비 쪽을 드러냈다. 카운터 존(stat_zone)은 인자 fields 상한(4)에 걸려 이 패널에 붙이지 않았다 — 존 트래픽은 보안 관제 DDoS 탭에서 본다.",
+      "version": "v0",
+      "id": "entity.zone",
+      "spec_ref": "EN2",
+      "title": "존 요약",
+      "presentation": "drawer",
+      "time": {
+        "default_range": "24h",
+        "ranges": [
+          "1h",
+          "24h",
+          "7d"
+        ],
+        "max_range": "30d"
+      },
+      "params": [
+        {
+          "name": "zone",
+          "label": "존",
+          "type": "string",
+          "fields": [
+            "zone",
+            "threat_zone",
+            "src_zone",
+            "dst_zone"
+          ],
+          "required": true
+        }
+      ],
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "ddos.attack_history",
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 4
+          },
+          {
+            "widget": "ddos.zone_detections",
+            "x": 0,
+            "y": 4,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "analysis.target_signatures",
+            "x": 6,
+            "y": 4,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "fw.zone_flows",
+            "x": 0,
+            "y": 8,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_blocked_sources",
+            "x": 6,
+            "y": 8,
+            "w": 6,
+            "h": 4
+          }
+        ]
+      }
+    },
+    "monitor.security": {
+      "$comment": "Monitor › 보안 관제 — 화면 하나 + 탭(SC2-D15, 짝 문서 §1.2). 옛 monitor.firewall·monitor.ips·monitor.ddos 세 화면을 보기 넷(통합 → 방화벽 → IPS → DDoS)으로 모았다(A17). 옛 주소는 navigation.md 규칙으로 ?tab=에 바꿔 보낸다(J16). 탭마다 위젯 배치는 v1 세 화면 그대로이고, 맨 위 진행 중 DDoS 띠는 global(유형으로 거르지 않음)이라 어느 탭에서든 보인다. 통합 탭 = 장비를 가로지르는 숫자·연계 위젯(같은 출발지의 여러 장비 출현, 위협 정보 일치, 장비 건강). IPS 보기는 v1처럼 방화벽 IPS 기능 로그도 다룬다(device_types IPS·NGFW). 탭 머리 숫자(badge): 통합 = 끊긴 장비, IPS = 최근 15분 고위험, DDoS = 진행 중 공격. 방화벽 '!'(기준선 벗어남)는 badge가 숫자만이라 기준선(S11 ②) 뒤.",
+      "version": "v0",
+      "id": "monitor.security",
+      "title": "보안 관제",
+      "description": "통합 → 방화벽 → IPS → DDoS 탭. 지금 위험한 것과 장비 유형별 흐름을 한 화면에서 본다.",
+      "presentation": "tabs",
       "menu": {
         "section": "monitor",
-        "order": 40
+        "order": 5
       },
       "device_types": [
+        "NGFW",
+        "IPS",
         "DDOS"
       ],
       "device_selector": true,
@@ -4029,306 +7152,410 @@
         "max_range": "24h"
       },
       "refresh_s": 10,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "ddos.attack_timeline",
-            "x": 0,
-            "y": 0,
-            "w": 12,
-            "h": 4
+      "views": [
+        {
+          "id": "overview",
+          "label": "통합",
+          "group": "integrated",
+          "order": 10,
+          "refresh_s": 30,
+          "badge": {
+            "widget": "dashboard.disconnected_count",
+            "tone": "warning"
           },
-          {
-            "widget": "ddos.attack_table",
-            "x": 0,
-            "y": 4,
-            "w": 7,
-            "h": 5
-          },
-          {
-            "widget": "ddos.attack_types",
-            "x": 7,
-            "y": 4,
-            "w": 5,
-            "h": 5
-          },
-          {
-            "widget": "ddos.attacks_by_zone",
-            "x": 0,
-            "y": 9,
-            "w": 6,
-            "h": 4
-          },
-          {
-            "widget": "ddos.zone_detections",
-            "x": 6,
-            "y": 9,
-            "w": 6,
-            "h": 4
-          },
-          {
-            "widget": "ddos.traffic_inout",
-            "x": 0,
-            "y": 13,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "ddos.zone_traffic",
-            "x": 0,
-            "y": 17,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "ddos.pass_vs_drop",
-            "x": 0,
-            "y": 21,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "ddos.drop_ratio",
-            "x": 8,
-            "y": 21,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "ddos.attack_rate_by_zone",
-            "x": 0,
-            "y": 25,
-            "w": 6,
-            "h": 4
-          },
-          {
-            "widget": "ddos.device_resources",
-            "x": 6,
-            "y": 25,
-            "w": 6,
-            "h": 4
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 12,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "dashboard.blocked_count",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.threat_count",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.high_severity_count",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.ddos_open_count",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "dashboard.device_type_activity",
+                "x": 0,
+                "y": 3,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "security.multi_device_sources",
+                "x": 0,
+                "y": 7,
+                "w": 4,
+                "h": 5
+              },
+              {
+                "widget": "security.threat_intel_matches",
+                "x": 4,
+                "y": 7,
+                "w": 4,
+                "h": 5
+              },
+              {
+                "widget": "dashboard.top_attack_sources",
+                "x": 8,
+                "y": 7,
+                "w": 4,
+                "h": 5
+              },
+              {
+                "widget": "ips.high_severity_feed",
+                "x": 0,
+                "y": 12,
+                "w": 8,
+                "h": 5
+              },
+              {
+                "widget": "security.device_health",
+                "x": 8,
+                "y": 12,
+                "w": 4,
+                "h": 5
+              }
+            ]
           }
-        ]
-      }
-    },
-    "monitor.firewall": {
-      "version": "v0",
-      "id": "monitor.firewall",
-      "spec_ref": "M-FW",
-      "title": "Firewall",
-      "description": "방화벽 허용·차단 타일과 추이, 차단 출발지, 존 간 흐름, 차단 목적지 포트, 상위 정책, 장비 자원.",
-      "menu": {
-        "section": "monitor",
-        "order": 20
-      },
-      "device_types": [
-        "NGFW"
-      ],
-      "device_selector": true,
-      "time": {
-        "default_range": "1h",
-        "ranges": [
-          "15m",
-          "1h",
-          "6h",
-          "24h"
-        ],
-        "max_range": "24h"
-      },
-      "refresh_s": 10,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "fw.allow_eps",
-            "x": 0,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "fw.block_eps",
-            "x": 3,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "fw.distinct_sources",
-            "x": 6,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "fw.block_ratio",
-            "x": 9,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "fw.allow_deny_trend",
-            "x": 0,
-            "y": 2,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "fw.top_blocked_sources",
-            "x": 0,
-            "y": 6,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "fw.zone_flows",
-            "x": 6,
-            "y": 6,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "fw.top_blocked_ports",
-            "x": 0,
-            "y": 11,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "fw.top_policies",
-            "x": 6,
-            "y": 11,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "fw.device_resources",
-            "x": 0,
-            "y": 16,
-            "w": 12,
-            "h": 4
+        },
+        {
+          "id": "firewall",
+          "label": "방화벽",
+          "group": "device_type",
+          "device_types": [
+            "NGFW"
+          ],
+          "order": 20,
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 12,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "fw.allow_eps",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.block_eps",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.distinct_sources",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.block_ratio",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "fw.allow_deny_trend",
+                "x": 0,
+                "y": 3,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "fw.top_blocked_sources",
+                "x": 0,
+                "y": 7,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "fw.zone_flows",
+                "x": 6,
+                "y": 7,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "fw.top_blocked_ports",
+                "x": 0,
+                "y": 12,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "fw.top_policies",
+                "x": 6,
+                "y": 12,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "fw.device_resources",
+                "x": 0,
+                "y": 17,
+                "w": 12,
+                "h": 4
+              }
+            ]
           }
-        ]
-      }
-    },
-    "monitor.ips": {
-      "$comment": "IPS 화면은 방화벽의 IPS 기능 로그도 다룬다(security-content.md §4.1 IPS 머리말). 그래서 장비 유형이 둘이다.",
-      "version": "v0",
-      "id": "monitor.ips",
-      "spec_ref": "M-IPS",
-      "title": "IPS",
-      "description": "탐지 타일과 추이, 상위 공격명, 고위험 탐지 흐름, 상위 공격자·표적, 방향별 탐지, 검사 트래픽 대비 탐지, 장비 자원.",
-      "menu": {
-        "section": "monitor",
-        "order": 30
-      },
-      "device_types": [
-        "IPS",
-        "NGFW"
-      ],
-      "device_selector": true,
-      "time": {
-        "default_range": "1h",
-        "ranges": [
-          "15m",
-          "1h",
-          "6h",
-          "24h"
-        ],
-        "max_range": "24h"
-      },
-      "refresh_s": 10,
-      "layout": {
-        "columns": 12,
-        "items": [
-          {
-            "widget": "ips.detect_eps",
-            "x": 0,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
+        },
+        {
+          "id": "ips",
+          "label": "IPS",
+          "group": "device_type",
+          "device_types": [
+            "IPS",
+            "NGFW"
+          ],
+          "order": 30,
+          "badge": {
             "widget": "ips.high_severity_count",
-            "x": 3,
-            "y": 0,
-            "w": 3,
-            "h": 2
+            "tone": "warning",
+            "range": "15m"
           },
-          {
-            "widget": "ips.distinct_attackers",
-            "x": 6,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "ips.block_ratio",
-            "x": 9,
-            "y": 0,
-            "w": 3,
-            "h": 2
-          },
-          {
-            "widget": "ips.detect_trend",
-            "x": 0,
-            "y": 2,
-            "w": 12,
-            "h": 4
-          },
-          {
-            "widget": "ips.top_signatures",
-            "x": 0,
-            "y": 6,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "ips.high_severity_feed",
-            "x": 6,
-            "y": 6,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "ips.top_attackers",
-            "x": 0,
-            "y": 11,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "ips.top_targets",
-            "x": 6,
-            "y": 11,
-            "w": 6,
-            "h": 5
-          },
-          {
-            "widget": "ips.direction_split",
-            "x": 0,
-            "y": 16,
-            "w": 4,
-            "h": 4
-          },
-          {
-            "widget": "ips.inspect_vs_detect",
-            "x": 4,
-            "y": 16,
-            "w": 8,
-            "h": 4
-          },
-          {
-            "widget": "ips.device_resources",
-            "x": 0,
-            "y": 20,
-            "w": 12,
-            "h": 4
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 12,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "ips.detect_eps",
+                "x": 0,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.high_severity_count",
+                "x": 3,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.distinct_attackers",
+                "x": 6,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.block_ratio",
+                "x": 9,
+                "y": 1,
+                "w": 3,
+                "h": 2
+              },
+              {
+                "widget": "ips.detect_trend",
+                "x": 0,
+                "y": 3,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "ips.top_signatures",
+                "x": 0,
+                "y": 7,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "ips.high_severity_feed",
+                "x": 6,
+                "y": 7,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "ips.top_attackers",
+                "x": 0,
+                "y": 12,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "ips.top_targets",
+                "x": 6,
+                "y": 12,
+                "w": 6,
+                "h": 5
+              },
+              {
+                "widget": "ips.direction_split",
+                "x": 0,
+                "y": 17,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ips.inspect_vs_detect",
+                "x": 4,
+                "y": 17,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "ips.device_resources",
+                "x": 0,
+                "y": 21,
+                "w": 12,
+                "h": 4
+              }
+            ]
           }
-        ]
-      }
+        },
+        {
+          "id": "ddos",
+          "label": "DDoS",
+          "group": "device_type",
+          "device_types": [
+            "DDOS"
+          ],
+          "order": 40,
+          "refresh_s": 5,
+          "badge": {
+            "widget": "dashboard.ddos_open_count",
+            "tone": "critical"
+          },
+          "layout": {
+            "columns": 12,
+            "items": [
+              {
+                "widget": "dashboard.ddos_open_band",
+                "x": 0,
+                "y": 0,
+                "w": 12,
+                "h": 1,
+                "global": true
+              },
+              {
+                "widget": "ddos.attack_timeline",
+                "x": 0,
+                "y": 1,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attack_table",
+                "x": 0,
+                "y": 5,
+                "w": 7,
+                "h": 5
+              },
+              {
+                "widget": "ddos.attack_types",
+                "x": 7,
+                "y": 5,
+                "w": 5,
+                "h": 5
+              },
+              {
+                "widget": "ddos.attacks_by_zone",
+                "x": 0,
+                "y": 10,
+                "w": 6,
+                "h": 4
+              },
+              {
+                "widget": "ddos.zone_detections",
+                "x": 6,
+                "y": 10,
+                "w": 6,
+                "h": 4
+              },
+              {
+                "widget": "ddos.traffic_inout",
+                "x": 0,
+                "y": 14,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "ddos.zone_traffic",
+                "x": 0,
+                "y": 18,
+                "w": 12,
+                "h": 4
+              },
+              {
+                "widget": "ddos.pass_vs_drop",
+                "x": 0,
+                "y": 22,
+                "w": 8,
+                "h": 4
+              },
+              {
+                "widget": "ddos.drop_ratio",
+                "x": 8,
+                "y": 22,
+                "w": 4,
+                "h": 4
+              },
+              {
+                "widget": "ddos.attack_rate_by_zone",
+                "x": 0,
+                "y": 26,
+                "w": 6,
+                "h": 4
+              },
+              {
+                "widget": "ddos.device_resources",
+                "x": 6,
+                "y": 26,
+                "w": 6,
+                "h": 4
+              }
+            ]
+          }
+        }
+      ]
     }
   }
 }

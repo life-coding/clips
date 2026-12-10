@@ -5,6 +5,7 @@
   "spec_ref": "M-FW6",
   "title": "존 간 흐름",
   "question": "어느 존에서 어느 존으로 많이 가나? 평소에 없던 흐름이 있나?",
+  "group": "device_type",
   "scope": {
     "category": "traffic"
   },
@@ -35,6 +36,29 @@
     }
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_zone",
+          "dst_zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_zone",
+          "dst_zone"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

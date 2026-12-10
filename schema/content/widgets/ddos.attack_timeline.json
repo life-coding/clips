@@ -5,6 +5,7 @@
   "spec_ref": "M-DD1",
   "title": "공격 타임라인",
   "question": "언제 시작했고 얼마나 지속됐나? 지금 진행 중인가?",
+  "group": "device_type",
   "source": {
     "kind": "stats",
     "from": "attacks",
@@ -55,6 +56,32 @@
     }
   },
   "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "attack_id"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "공격 상세 화면"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "board": "analysis.attack_detail"
     },

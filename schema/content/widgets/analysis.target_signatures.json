@@ -4,6 +4,7 @@
   "spec_ref": "A-T1",
   "title": "공격명",
   "question": "이 대상과 관련된 공격은 무엇인가?",
+  "group": "any",
   "scope": {
     "category": "threat"
   },
@@ -32,6 +33,28 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

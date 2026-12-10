@@ -1,0 +1,98 @@
+{
+  "version": "v0",
+  "$comment": "개체 공격명 옆 패널의 '최근 로그 10'(짝 문서 §2.4) — 위협 로그만(공격명이 위협 카테고리 필드라서).",
+  "id": "entity.signature_recent",
+  "spec_ref": "EN4",
+  "title": "최근 탐지",
+  "question": "가장 최근 탐지는 언제, 누가, 누구에게?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "search",
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 10,
+    "fields": [
+      "event_time",
+      "device_id",
+      "severity",
+      "action",
+      "src_ip",
+      "dst_ip",
+      "dst_port",
+      "signature",
+      "cve_uid"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "event_time",
+        "unit": "timestamp"
+      },
+      {
+        "column": "severity"
+      },
+      {
+        "column": "action"
+      },
+      {
+        "column": "src_ip"
+      },
+      {
+        "column": "dst_ip"
+      },
+      {
+        "column": "dst_port"
+      },
+      {
+        "column": "cve_uid"
+      }
+    ],
+    "highlight_new": true
+  },
+  "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "action",
+          "src_ip",
+          "dst_ip",
+          "dst_port"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "action",
+          "src_ip",
+          "dst_ip",
+          "dst_port"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

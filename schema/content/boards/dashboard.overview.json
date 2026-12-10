@@ -1,9 +1,10 @@
 {
-  "$comment": "SC-R1. D12 진행 중 DDoS 띠(공격 있을 때만), D1~D11. D4는 '진행 중 N'과 '기간 내 M' 두 타일을 한 자리에 위아래로 둔다(A14). D6·D9·D10·D11은 2차(A15). 화면에 보이는 description에는 명세 번호를 두지 않는다(A18).",
+  "$comment": "Dashboard › Overview — 화면 하나 + 장비 유형 고르개(SC2-D17 (c), 짝 문서 §1.3, A17). 0층 상태 띠(진행 중 DDoS·끊긴 장비)는 global이라 어느 보기에서든 늘 전체다. 숫자 띠·주 추이·유형 고유 카드는 보기마다 다르고, 공통 틀 카드(출발 국가 x0·y7, 위험도 분포 x4·y7)는 같은 자리에 남아 보기의 유형으로 걸린다. 기본 보기 = 전체, 주소 ?view=. 첫 보기(전체)의 배치가 옛 화면(J14)이 그리는 layout이다(H16).",
   "version": "v0",
   "id": "dashboard.overview",
   "title": "Overview",
-  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 진행 중인 DDoS 공격, 차단·위협 건수, 위험도·공격명·출발 국가, 장비 유형별 활동, 끊긴 장비.",
+  "description": "장비를 가리지 않고 \"지금 위험한가\"에 답한다. 유형을 고르면 그 장비의 숫자·추이·주요 카드로 바뀌고, 출발 국가·위험도는 같은 자리에서 그 유형으로 걸린다.",
+  "presentation": "selector",
   "menu": {
     "section": "dashboard",
     "order": 10
@@ -18,107 +19,415 @@
     "max_range": "30d"
   },
   "refresh_s": 60,
-  "layout": {
-    "columns": 12,
-    "items": [
-      {
-        "widget": "dashboard.ddos_open_band",
-        "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 1
-      },
-      {
-        "widget": "dashboard.blocked_count",
-        "x": 0,
-        "y": 1,
-        "w": 3,
-        "h": 2
-      },
-      {
-        "widget": "dashboard.threat_count",
-        "x": 3,
-        "y": 1,
-        "w": 3,
-        "h": 2
-      },
-      {
-        "widget": "dashboard.high_severity_count",
-        "x": 6,
-        "y": 1,
-        "w": 3,
-        "h": 2
-      },
-      {
-        "widget": "dashboard.ddos_open_count",
-        "x": 9,
-        "y": 1,
-        "w": 3,
-        "h": 1
-      },
-      {
-        "widget": "dashboard.ddos_attack_count",
-        "x": 9,
-        "y": 2,
-        "w": 3,
-        "h": 1
-      },
-      {
-        "widget": "dashboard.event_trend",
-        "x": 0,
-        "y": 3,
-        "w": 8,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.top_src_countries",
-        "x": 8,
-        "y": 3,
-        "w": 4,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.top_attacks",
-        "x": 0,
-        "y": 7,
-        "w": 8,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.severity_dist",
-        "x": 8,
-        "y": 7,
-        "w": 4,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.top_attack_sources",
-        "x": 0,
-        "y": 11,
-        "w": 4,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.device_type_activity",
-        "x": 4,
-        "y": 11,
-        "w": 4,
-        "h": 4
-      },
-      {
-        "widget": "dashboard.disconnected_count",
-        "x": 8,
-        "y": 11,
-        "w": 4,
-        "h": 1
-      },
-      {
-        "widget": "dashboard.disconnected_devices",
-        "x": 8,
-        "y": 12,
-        "w": 4,
-        "h": 3
+  "views": [
+    {
+      "id": "all",
+      "label": "전체",
+      "group": "integrated",
+      "order": 10,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.ddos_open_band",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.blocked_count",
+            "x": 0,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.threat_count",
+            "x": 3,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.high_severity_count",
+            "x": 6,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.ddos_open_count",
+            "x": 9,
+            "y": 1,
+            "w": 3,
+            "h": 1
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 9,
+            "y": 2,
+            "w": 3,
+            "h": 1
+          },
+          {
+            "widget": "dashboard.event_trend",
+            "x": 0,
+            "y": 3,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attacks",
+            "x": 8,
+            "y": 3,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.severity_dist",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_attack_sources",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.device_type_activity",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "security.multi_device_sources",
+            "x": 6,
+            "y": 11,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "ips.high_severity_feed",
+            "x": 0,
+            "y": 15,
+            "w": 12,
+            "h": 5
+          }
+        ]
       }
-    ]
-  }
+    },
+    {
+      "id": "firewall",
+      "label": "방화벽",
+      "group": "device_type",
+      "device_types": [
+        "NGFW"
+      ],
+      "order": 20,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.ddos_open_band",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "fw.allow_eps",
+            "x": 0,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_eps",
+            "x": 3,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "fw.block_ratio",
+            "x": 6,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "fw.distinct_sources",
+            "x": 9,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "fw.allow_deny_trend",
+            "x": 0,
+            "y": 3,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_blocked_sources",
+            "x": 8,
+            "y": 3,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "fw.zone_flows",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_policies",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "fw.top_blocked_ports",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 4
+          }
+        ]
+      }
+    },
+    {
+      "id": "ips",
+      "label": "IPS",
+      "group": "device_type",
+      "device_types": [
+        "IPS",
+        "NGFW"
+      ],
+      "order": 30,
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.ddos_open_band",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "ips.detect_eps",
+            "x": 0,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "ips.high_severity_count",
+            "x": 3,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "ips.block_ratio",
+            "x": 6,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "ips.distinct_attackers",
+            "x": 9,
+            "y": 1,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "ips.detect_trend",
+            "x": 0,
+            "y": 3,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ips.top_signatures",
+            "x": 8,
+            "y": 3,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.severity_dist",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ips.top_attackers",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ips.high_severity_feed",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 5
+          }
+        ]
+      }
+    },
+    {
+      "id": "ddos",
+      "label": "DDoS",
+      "group": "device_type",
+      "device_types": [
+        "DDOS"
+      ],
+      "order": 40,
+      "badge": {
+        "widget": "dashboard.ddos_open_count",
+        "tone": "critical"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "dashboard.ddos_open_band",
+            "x": 0,
+            "y": 0,
+            "w": 8,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.disconnected_devices",
+            "x": 8,
+            "y": 0,
+            "w": 4,
+            "h": 1,
+            "global": true
+          },
+          {
+            "widget": "dashboard.ddos_attack_count",
+            "x": 0,
+            "y": 1,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "dashboard.ddos_open_count",
+            "x": 6,
+            "y": 1,
+            "w": 6,
+            "h": 2
+          },
+          {
+            "widget": "ddos.traffic_inout",
+            "x": 0,
+            "y": 3,
+            "w": 8,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_types",
+            "x": 8,
+            "y": 3,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "dashboard.top_src_countries",
+            "x": 0,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attacks_by_zone",
+            "x": 4,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_top_ports",
+            "x": 8,
+            "y": 7,
+            "w": 4,
+            "h": 4
+          },
+          {
+            "widget": "ddos.attack_history",
+            "x": 0,
+            "y": 11,
+            "w": 12,
+            "h": 5
+          }
+        ]
+      }
+    }
+  ]
 }

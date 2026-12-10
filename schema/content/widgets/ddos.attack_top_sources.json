@@ -5,6 +5,7 @@
   "spec_ref": "A-DD1",
   "title": "상위 출발지",
   "question": "이 공격은 어디서 왔나?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -34,6 +35,32 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
     "target": {
       "board": "analysis.target"
     },

@@ -1,0 +1,88 @@
+{
+  "version": "v0",
+  "$comment": "개체 장비 옆 패널(EN3) — 자원 추이. 모듈을 고르지 않는다: 자원 칸은 metrics 카테고리 필드라 방화벽·IPS·DDoS 어느 장비든 같은 이름이다(A18 PR 2 건강 로그 포함). requires store.category.metrics.",
+  "id": "entity.device_health",
+  "spec_ref": "EN3",
+  "title": "자원 추이",
+  "question": "이 장비의 CPU·메모리·세션이 버티고 있나?",
+  "group": "any",
+  "scope": {
+    "category": "metrics"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "max",
+          "field": "cpu_usage",
+          "alias": "cpu_max"
+        },
+        {
+          "op": "max",
+          "field": "memory_usage",
+          "alias": "memory_max"
+        },
+        {
+          "op": "max",
+          "field": "session_count",
+          "alias": "sessions_max"
+        }
+      ]
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "cpu_max",
+        "label": "CPU 최고",
+        "unit": "percent"
+      },
+      {
+        "column": "memory_max",
+        "label": "메모리 최고",
+        "unit": "percent"
+      },
+      {
+        "column": "sessions_max",
+        "label": "세션 최고",
+        "unit": "count"
+      }
+    ],
+    "ref_lines": [
+      {
+        "label": "경보",
+        "value": 80,
+        "measure": "cpu_max"
+      },
+      {
+        "label": "경보",
+        "value": 80,
+        "measure": "memory_max"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

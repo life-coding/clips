@@ -5,6 +5,7 @@
   "spec_ref": "M-DD7",
   "title": "통과 vs 차단",
   "question": "들어온 것 중 얼마를 막고 얼마를 통과시켰나?",
+  "group": "device_type",
   "scope": {
     "category": "metrics",
     "module": "bridgePort",
@@ -98,6 +99,29 @@
   },
   "refresh_s": 10,
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "stat_direction",
+          "outcome"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "stat_direction",
+          "outcome"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

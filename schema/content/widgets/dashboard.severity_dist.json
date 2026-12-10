@@ -4,6 +4,7 @@
   "spec_ref": "D6",
   "title": "위험도 분포",
   "question": "위험한 것이 얼마나 섞였나?",
+  "group": "any",
   "source": {
     "kind": "stats",
     "aggregation": {
@@ -30,6 +31,24 @@
     "order": "dictionary"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "severity"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "severity"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

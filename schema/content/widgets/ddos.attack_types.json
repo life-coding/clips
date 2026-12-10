@@ -5,6 +5,7 @@
   "spec_ref": "M-DD3",
   "title": "공격 유형 분포",
   "question": "어떤 유형의 공격인가? 어느 프로토콜인가?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -36,6 +37,30 @@
     "series": "proto"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "proto"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "proto"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

@@ -5,6 +5,7 @@
   "spec_ref": "M-DD7",
   "title": "차단 비율",
   "question": "들어온 양 중 몇 %를 막고 있나? 방향별로?",
+  "group": "device_type",
   "scope": {
     "category": "metrics",
     "module": "bridgePort",
@@ -125,6 +126,27 @@
   },
   "refresh_s": 10,
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "stat_direction"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "stat_direction"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

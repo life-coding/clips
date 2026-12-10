@@ -5,6 +5,7 @@
   "spec_ref": "M-DD8",
   "title": "존별 공격 속도",
   "question": "공격 규모가 얼마나 큰가? 어느 존에서 가장 센가?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -41,6 +42,31 @@
     "series": "threat_zone"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_zone"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "threat_zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

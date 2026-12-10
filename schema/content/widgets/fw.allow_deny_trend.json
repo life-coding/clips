@@ -4,6 +4,7 @@
   "spec_ref": "M-FW1",
   "title": "허용 / 차단 추이",
   "question": "허용·차단이 평소와 같은가? 차단이 튀었나?",
+  "group": "device_type",
   "scope": {
     "category": "traffic"
   },
@@ -45,6 +46,27 @@
     "series": "action"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

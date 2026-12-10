@@ -242,9 +242,13 @@ class ContentViewsTest {
         assertFalse(drawer.has("views"));
         assertEquals(List.of("src_ip", "dst_ip"), names(at(((JsonArray) at(drawer, "layout", "items")).get(0),
                 "param_fields", "ip")));
-        // 옛 팩(entities 없음)은 빈 사전.
-        assertEquals(0, ((JsonArray) new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
+        // 옛 팩(entities 없음)은 빈 사전. A17부터 실제 팩에는 개체 사전이 있어 최소 옛 모양 묶음으로 본다.
+        ContentPack legacy = ContentPack.of("{\"pack_version\":\"sha256:legacy\",\"constants\":{},\"widgets\":{},\"boards\":{}}");
+        assertEquals(0, ((JsonArray) new ContentBoards(legacy, dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN).entities().find("items").orElseThrow()).size());
+        assertEquals(5, ((JsonArray) new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
+                Optional.empty(), RegisteredDeviceTypes.UNKNOWN).entities().find("items").orElseThrow()).size(),
+                "실제 팩(A17): ip·zone·signature·attack·device");
     }
 
     @Test
@@ -274,27 +278,37 @@ class ContentViewsTest {
         }
     }
 
-    // ------------------------------------------------------------------ 하위 호환 (옛 모양 = 실제 팩)
+    // ------------------------------------------------------------------ 실제 팩 (A17부터 새 모양)
 
     @Test
-    @DisplayName("옛 모양(실제 팩): presentation page·views 없음, 모든 위젯에 group·interaction, 자리 global false·filter_fields")
-    void legacyPackStillServes() {
+    @DisplayName("실제 팩(A17 — 보안 관제 tabs, Dashboard selector, 개체 drawer): 네 모양이 모두 나오고 views ⇔ tabs·selector, 자리 filter_fields ⊆ 화면, group·interaction 일관")
+    void realPackServes() {
         ContentBoards boards = new ContentBoards(ContentPack.load(), dictionaries, fields, capabilities,
                 Optional.empty(), RegisteredDeviceTypes.UNKNOWN);
         int implicitFilters = 0;
+        Set<String> presentations = new HashSet<>();
         for (String id : ContentPack.load().boards().keySet()) {
             JsonObject board = boards.board(id, TENANT).orElseThrow();
-            assertEquals("page", text(board, "presentation"));
-            assertFalse(board.has("views"), id);
+            String presentation = text(board, "presentation");
+            presentations.add(presentation);
+            assertEquals(List.of("tabs", "selector").contains(presentation), board.has("views"), id);
             Set<String> boardFields = new HashSet<>();
             for (Json field : ((JsonArray) board.find("filter_fields").orElseThrow()).items()) {
                 String name = text(field, "field");
                 boardFields.add(name);
                 assertTrue(fields.find(name).isPresent() || AttackSource.REGISTRY.find(name).isPresent(), name);
             }
-            for (Json item : ((JsonArray) at(board, "layout", "items")).items()) {
-                assertFalse(((JsonBool) at(item, "global")).value());
-                assertTrue(boardFields.containsAll(names(at(item, "filter_fields"))), id);
+            List<Json> layouts = new ArrayList<>();
+            layouts.add(at(board, "layout"));
+            if (board.has("views")) {
+                for (Json view : items(board, "views")) {
+                    layouts.add(at(view, "layout"));
+                }
+            }
+            for (Json layout : layouts) {
+                for (Json item : ((JsonArray) at(layout, "items")).items()) {
+                    assertTrue(boardFields.containsAll(names(at(item, "filter_fields"))), id);
+                }
             }
             for (Json json : ((JsonObject) board.find("widgets").orElseThrow()).members().values()) {
                 JsonObject widget = (JsonObject) json;
@@ -303,12 +317,13 @@ class ContentViewsTest {
                 if ("filter".equals(defaults((JsonObject) at(widget, "interaction")).get(0))) {
                     implicitFilters++;
                 }
-                // 옛 드릴다운은 그대로(이동 동작의 목적지).
+                // 드릴다운은 그대로(이동 동작의 목적지).
                 JsonObject original = ContentPack.load().widgets().get(text(widget, "id"));
                 assertEquals(original.has("drilldown"), !(widget.find("drilldown").orElseThrow() instanceof JsonNull));
             }
         }
-        assertTrue(implicitFilters > 0, "옛 콘텐츠도 누르면 제자리에서 거른다(SC2-R13)");
+        assertEquals(Set.of("page", "tabs", "selector", "drawer"), presentations);
+        assertTrue(implicitFilters > 0, "누르면 제자리에서 거른다(SC2-R13)");
     }
 
     // ------------------------------------------------------------------ 기동 실패

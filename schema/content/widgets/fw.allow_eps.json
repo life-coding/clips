@@ -5,6 +5,7 @@
   "spec_ref": "M-FW2",
   "title": "허용 EPS",
   "question": "허용이 초당 몇 건인가?",
+  "group": "device_type",
   "scope": {
     "category": "traffic"
   },
@@ -37,6 +38,25 @@
     }
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

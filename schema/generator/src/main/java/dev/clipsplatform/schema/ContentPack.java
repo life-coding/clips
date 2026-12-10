@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -22,9 +23,9 @@ import java.util.stream.Stream;
  * 콘텐츠 팩(위젯·화면·상수, {@code schema/content/})의 **뜻** 검사 (작업 S6).
  *
  * <p>모양(JSON Schema, IR 포함)은 {@code spec/verify}의 Go 테스트가 본다. 여기서는 스키마 레지스트리를
- * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V15: 파일 이름 = id, 범위의 이름이 사전에 있다,
+ * 알아야 하는 규칙만 본다 — spec/content/README.md §5의 V1~V20: 파일 이름 = id, 범위의 이름이 사전에 있다,
  * 쓰는 필드가 그 범위에서 쓸 수 있는 이름이다, 그리는 법·드릴다운이 가리키는 결과 칸이 있다,
- * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다 등.
+ * 드릴다운 대상 화면과 인자가 있다, 배치가 격자 안에서 겹치지 않는다, 보기·갈래·누르기 동작·개체 사전(S11-IA, A17) 등.
  *
  * <p>검사를 통과한 원천은 묶음 생성물 {@code gen/json/content-pack.json} 하나로 낸다(작업 A13, README §7) — server는
  * 원천 디렉터리를 읽지 않고 이 생성물을 클래스패스 리소스로 읽는다.
@@ -93,12 +94,15 @@ public final class ContentPack {
     public ObjectNode toJson(int schemaVersion) {
         ObjectNode out = Content.newObject();
         out.put("$comment", "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. "
-                + "원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V10)를 통과한 원천을 "
-                + "그대로 담는다(키 = id, 정렬). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. "
+                + "원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V20)를 통과한 원천을 "
+                + "그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19). "
+                + "장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. "
                 + "pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.");
         out.put("schema_version", schemaVersion);
         out.put("pack_version", packVersion());
         out.set("constants", constantsMap().deepCopy());
+        // H16 server가 묶음의 최상위 entities를 개체 사전으로 읽는다(README §7). 상수 파일의 entities 그대로, 종류 순.
+        out.set("entities", entitiesMap().deepCopy());
         out.set("widgets", asObject(widgets).deepCopy());
         out.set("boards", asObject(boards).deepCopy());
         return out;
@@ -126,6 +130,18 @@ public final class ContentPack {
         }
         Map<String, JsonNode> sorted = new TreeMap<>();
         constants.path("constants").properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
+        sorted.forEach(out::set);
+        return out;
+    }
+
+    /** 생성물의 {@code entities} 칸: 개체 종류 → 정의(종류 순, README §4.19). 상수 파일이나 사전이 없으면 빈 객체. */
+    private ObjectNode entitiesMap() {
+        ObjectNode out = Content.newObject();
+        if (constants == null) {
+            return out;
+        }
+        Map<String, JsonNode> sorted = new TreeMap<>();
+        constants.path("entities").properties().forEach(e -> sorted.put(e.getKey(), e.getValue()));
         sorted.forEach(out::set);
         return out;
     }
@@ -180,6 +196,7 @@ public final class ContentPack {
         widgetById.forEach((id, widget) -> checker.checkWidget(id, widget, boardById));
         Map<String, String> menuSlots = new HashMap<>();
         boardById.forEach((id, board) -> checker.checkBoard(id, board, widgetById, menuSlots));
+        checker.checkEntityBoards(boardById);
         return new ContentPack(constants, widgetById, boardById);
     }
 
@@ -200,6 +217,39 @@ public final class ContentPack {
         }
     }
 
+    /** 배치의 자리 하나. {@code allowed}는 장비 상태 원천이면 null(조건을 받지 않는다, README §4.2). */
+    record Placement(String where, JsonNode item, Allowed allowed) {
+    }
+
+    /** 개체 종류 하나(README §4.19). {@code page}가 없으면 빈 문자열. {@code where}는 오류 문구용 자리. */
+    record Entity(String kind, String type, List<String> fields, String drawer, String page, String where) {
+    }
+
+    /** 화면 모양(README §4.16). 없으면 {@code page}. */
+    static String presentationOf(JsonNode board) {
+        return board.path("presentation").asText("page");
+    }
+
+    /** 보기가 있는 화면 모양(README §4.16): 화면 {@code layout} 대신 보기마다 배치를 둔다. */
+    static boolean hasViews(String presentation) {
+        return "tabs".equals(presentation) || "selector".equals(presentation);
+    }
+
+    /** 위젯 갈래(README §4.17). 없으면 {@code scope.device_type}이 있을 때 {@code device_type}, 없을 때 {@code any}. */
+    static String groupOf(JsonNode widget) {
+        String explicit = widget.path("group").asText("");
+        if (!explicit.isEmpty()) {
+            return explicit;
+        }
+        return widget.path("scope").path("device_type").asText("").isEmpty() ? "any" : "device_type";
+    }
+
+    /** 누르기 동작 종류(spec/content/widget.schema.json {@code ActionKind}, README §4.18). */
+    static final Set<String> ACTION_KINDS = Set.of("filter", "exclude", "peek", "search", "open", "time_zoom", "expand");
+
+    /** 화면 모양(board.schema.json {@code presentation}). */
+    static final Set<String> PRESENTATIONS = Set.of("page", "tabs", "selector", "drawer");
+
     /** 검사 상태. 레지스트리에서 만든 이름 집합을 한 번만 만든다. */
     private static final class Checker {
         private final Registry registry;
@@ -209,6 +259,9 @@ public final class ContentPack {
         private final Set<String> categories = new LinkedHashSet<>();
         /** 레코드의 별칭이 아닌 모든 필드. 상수와 "레코드를 검색하는 대상"(공격 행 위젯의 검색 드릴다운)에 쓴다. */
         private final Allowed anyRecordField;
+        /** 개체 사전(README §4.19): 종류 → 정의, 필드 → 종류. {@link #checkConstants()}가 채운다. */
+        private final Map<String, Entity> entities = new LinkedHashMap<>();
+        private final Map<String, String> entityOfField = new HashMap<>();
 
         Checker(Registry registry, FieldIndex index, JsonNode constants, IrSources sources) {
             this.registry = registry;
@@ -247,6 +300,91 @@ public final class ContentPack {
                 String where = DIR + "/constants.json / " + e.getKey();
                 checkFilterNode(Content.requireNode(e.getValue(), "filter", where), where + " / filter", anyRecordField);
             }
+            for (Map.Entry<String, JsonNode> e : constants.path("entities").properties()) {
+                checkEntity(e.getKey(), e.getValue(), DIR + "/constants.json / entities." + e.getKey());
+            }
+        }
+
+        /**
+         * V19 필드 쪽(README §4.19): 필드 하나는 종류 하나에만 속하고, 레코드 필드(별칭 아님) 또는 원천 칸(spec/ir/sources.json)이며,
+         * 타입이 종류의 {@code type}과 맞는다. 필드가 두 종류에 있으면 화면이 그 값을 어느 옆 패널로 열지 정할 수 없다.
+         * 화면 쪽(옆 패널·전체 화면의 모양과 인자)은 화면을 모두 읽은 뒤 {@link #checkEntityBoards}가 본다.
+         */
+        void checkEntity(String kind, JsonNode node, String where) {
+            String type = Content.requireText(node, "type", where);
+            List<String> fields = Content.textList(node, "fields");
+            if (fields.isEmpty()) {
+                throw new IllegalStateException(where + ": fields가 비었다(V19)");
+            }
+            for (String f : fields) {
+                if (INJECTED_FIELDS.contains(f)) {
+                    throw new IllegalStateException(where + " / fields: '" + f + "'은 실행 계층이 주입한다(SC-N6, V19)");
+                }
+                String other = entityOfField.putIfAbsent(f, kind);
+                if (other != null) {
+                    throw new IllegalStateException(where + " / fields: '" + f + "'이 종류 '" + other
+                            + "'에도 있다 — 필드 하나는 종류 하나에만 둔다(V19)");
+                }
+                List<String> types = entityFieldTypes(f);
+                if (types == null) {
+                    throw new IllegalStateException(where + " / fields: '" + f
+                            + "'은 field-index.json(별칭 아님)에도 spec/ir/sources.json에도 없다(V19)");
+                }
+                if (!compatible(type, types)) {
+                    throw new IllegalStateException(where + " / fields: '" + f + "'(타입 " + types + ")이 종류의 타입 "
+                            + type + "과 맞지 않다(V19)");
+                }
+            }
+            entities.put(kind, new Entity(kind, type, fields, Content.requireText(node, "drawer", where),
+                    Content.textOrEmpty(node, "page"), where));
+        }
+
+        /** 개체 필드의 타입: 레코드 필드(별칭 아님)가 먼저, 없으면 원천 칸. 둘 다 없으면 null. */
+        List<String> entityFieldTypes(String field) {
+            if (anyRecordField.contains(field)) {
+                return anyRecordField.fields().get(field);
+            }
+            for (IrSources.Source s : sources.all()) {
+                if (s.fields().containsKey(field)) {
+                    return s.types(field);
+                }
+            }
+            return null;
+        }
+
+        /**
+         * V19 화면 쪽·V20: 종류마다 옆 패널 화면이 있고 {@code presentation: drawer}, 전체 화면(있으면)이 {@code page}이며,
+         * 둘 다 필수 인자 하나를 종류의 타입으로 받는다 — 화면은 누른 값 하나를 그 인자로 넘긴다(README §4.19).
+         */
+        void checkEntityBoards(Map<String, JsonNode> boards) {
+            for (Entity e : entities.values()) {
+                entityBoard(e, e.drawer(), "drawer", boards);
+                if (!e.page().isEmpty()) {
+                    entityBoard(e, e.page(), "page", boards);
+                }
+            }
+        }
+
+        void entityBoard(Entity e, String boardId, String role, Map<String, JsonNode> boards) {
+            String where = e.where() + " / " + role;
+            JsonNode board = boards.get(boardId);
+            if (board == null) {
+                throw new IllegalStateException(where + ": 없는 화면 '" + boardId + "'(V19)");
+            }
+            String presentation = presentationOf(board);
+            if (!role.equals(presentation)) {
+                throw new IllegalStateException(where + ": 화면 '" + boardId + "'의 presentation이 " + presentation
+                        + "다 — " + role + "여야 한다(V19)");
+            }
+            JsonNode params = board.path("params");
+            if (params.size() != 1 || !params.get(0).path("required").asBoolean(false)) {
+                throw new IllegalStateException(where + ": 화면 '" + boardId + "'은 필수 인자 하나만 받아야 한다(V19)");
+            }
+            String type = params.get(0).path("type").asText();
+            if (!e.type().equals(type)) {
+                throw new IllegalStateException(where + ": 화면 '" + boardId + "'의 인자 타입 " + type + "이 종류의 타입 "
+                        + e.type() + "과 다르다(V19)");
+            }
         }
 
         // ------------------------------------------------------------------ 위젯
@@ -268,9 +406,211 @@ public final class ContentPack {
             List<String> drawn = drawnColumns(viz, source, kind, columns, where + " / viz");
             checkViz(viz, source, kind, drawn, where + " / viz");
             checkRefLines(viz, columns, where + " / viz");
+            checkGroup(widget, where);
             JsonNode drill = widget.get("drilldown");
             if (drill != null && !drill.isNull()) {
                 checkDrilldown(drill, source, kind, drawn, allowed, boards, where + " / drilldown");
+                checkActions(drill, source, kind, viz, allowed, where + " / drilldown");
+            }
+        }
+
+        /**
+         * V17 위젯 쪽(README §4.17): 한 장비 유형으로 범위를 좁힌 위젯은 갈래가 {@code device_type}이다 — 통합·공통 틀이라고
+         * 적으면 통합 보기에 놓여 그 유형만 센 값이 "전체"처럼 보인다. 자리 쪽(보기와 갈래)은 화면 검사가 본다.
+         */
+        void checkGroup(JsonNode widget, String where) {
+            String explicit = widget.path("group").asText("");
+            if (!explicit.isEmpty() && !Set.of("integrated", "device_type", "any").contains(explicit)) {
+                throw new IllegalStateException(where + " / group: 모르는 갈래 '" + explicit + "'(V17)");
+            }
+            if (!widget.path("scope").path("device_type").asText("").isEmpty() && !"device_type".equals(groupOf(widget))) {
+                throw new IllegalStateException(where + " / group: scope.device_type이 있으면 group은 device_type이다(V17)");
+            }
+        }
+
+        /**
+         * 필드 칸(README §4.18): 알약·검색 조건이 될 결과 칸. 집계 차원(time_series면 {@code group_by}, {@code derive}가 있으면
+         * {@code per} 중 차원) 또는 검색 {@code fields}. 숫자 타일은 값 칸뿐이라 없다. 시각·목록 필드는 뺀다 — 시각
+         * {@code eq}는 뜻이 없고({@code time_zoom}이 맡는다) 목록 칸의 누른 값은 리터럴 하나가 아니다(H16 server와 같은 규칙).
+         */
+        List<String> fieldColumns(JsonNode source, String sourceKind, JsonNode viz, Allowed allowed) {
+            if ("stat".equals(viz.path("kind").asText())) {
+                return List.of();
+            }
+            List<String> dims = new ArrayList<>();
+            JsonNode agg = source.path("aggregation");
+            switch (sourceKind) {
+                case "stats" -> {
+                    switch (agg.path("kind").asText()) {
+                        case "top_n" -> dims.add(agg.path("field").asText());
+                        case "group_by" -> agg.path("fields").forEach(f -> dims.add(f.asText()));
+                        case "time_series" -> agg.path("group_by").forEach(f -> dims.add(f.asText()));
+                        default -> { }
+                    }
+                    JsonNode derive = viz.get("derive");
+                    if (derive != null && !derive.isNull()) {
+                        List<String> per = new ArrayList<>();
+                        derive.path("per").forEach(p -> per.add(p.asText()));
+                        dims.retainAll(per);
+                    }
+                }
+                case "search" -> {
+                    JsonNode fields = source.get("fields");
+                    if (fields == null) {
+                        dims.addAll(allowed.fields().keySet());
+                    } else {
+                        fields.forEach(f -> dims.add(f.asText()));
+                    }
+                }
+                default -> { }
+            }
+            dims.removeIf(name -> {
+                List<String> types = allowed.fields().getOrDefault(name, List.of());
+                return types.isEmpty() || types.contains("timestamp") || types.stream().anyMatch(t -> t.endsWith("[]"));
+            });
+            return dims;
+        }
+
+        /**
+         * V18 누르기 동작(README §4.18). {@code actions}가 없으면 묵시 동작(§4.18 하위 호환)을 계산해 {@code default}만 본다.
+         * 동작이 쓸 수 없는 칸·원천을 가리키면 화면은 그 동작을 그릴 수 없거나(없는 칸) 뜻 없는 알약을 만든다.
+         */
+        void checkActions(JsonNode drill, JsonNode source, String sourceKind, JsonNode viz, Allowed allowed, String where) {
+            String vizKind = viz.path("kind").asText();
+            boolean stat = "stat".equals(vizKind);
+            boolean timeSeries = "stats".equals(sourceKind)
+                    && "time_series".equals(source.path("aggregation").path("kind").asText());
+            boolean recordSearch = "search".equals(sourceKind) && allowed.records();
+            boolean searchTarget = "search".equals(drill.path("target").path("screen").asText());
+            boolean hasRoutes = drill.has("routes") && !drill.get("routes").isNull();
+            List<String> fieldColumns = fieldColumns(source, sourceKind, viz, allowed);
+            Set<String> kinds = new LinkedHashSet<>();
+            JsonNode actions = drill.get("actions");
+            if (actions == null || actions.isNull()) {
+                if (!fieldColumns.isEmpty() || stat && tileConditions(drill.get("filter"))) {
+                    kinds.add("filter");
+                }
+                if (!fieldColumns.isEmpty()) {
+                    kinds.add("exclude");
+                }
+                if (fieldColumns.stream().anyMatch(entityOfField::containsKey)) {
+                    kinds.add("peek");
+                }
+                if (timeSeries) {
+                    kinds.add("time_zoom");
+                }
+                if (recordSearch) {
+                    kinds.add("expand");
+                }
+                kinds.add(searchTarget ? "search" : "open");
+            } else {
+                int i = 0;
+                for (JsonNode action : actions) {
+                    String aWhere = where + " / actions[" + i++ + "]";
+                    String kind = Content.requireText(action, "kind", aWhere);
+                    if (!ACTION_KINDS.contains(kind)) {
+                        throw new IllegalStateException(aWhere + ": 모르는 동작 '" + kind + "'(V18)");
+                    }
+                    if (!kinds.add(kind)) {
+                        throw new IllegalStateException(aWhere + ": 동작 '" + kind + "'이 두 번 나온다 — 종류마다 하나(V18)");
+                    }
+                    switch (kind) {
+                        case "filter", "exclude" -> checkFilterAction(action, stat, fieldColumns, allowed, aWhere);
+                        case "peek" -> checkPeekAction(action, fieldColumns, aWhere);
+                        case "open" -> {
+                            if (searchTarget && !hasRoutes) {
+                                throw new IllegalStateException(aWhere + ": open은 target이 search가 아니거나 routes가 있을 때만 — "
+                                        + "검색으로 가는 이동은 search 동작이다(V18)");
+                            }
+                        }
+                        case "time_zoom" -> {
+                            if (!timeSeries) {
+                                throw new IllegalStateException(aWhere + ": time_zoom은 time_series 원천에만(V18)");
+                            }
+                        }
+                        case "expand" -> {
+                            if (!recordSearch) {
+                                throw new IllegalStateException(aWhere + ": expand는 레코드 검색 원천에만(V18)");
+                            }
+                        }
+                        default -> { }
+                    }
+                }
+            }
+            String def = drill.path("default").asText("");
+            if (!def.isEmpty() && !kinds.contains(def)) {
+                throw new IllegalStateException(where + " / default: '" + def + "'이 동작 " + kinds + "에 없다"
+                        + (actions == null ? "(actions가 없어 묵시 동작으로 계산)" : "") + "(V18)");
+            }
+        }
+
+        /** 숫자 타일의 묵시 filter(README §4.18): 옛 {@code drilldown.filter}가 상수 참조·{@code eq}·{@code in}뿐일 때. */
+        static boolean tileConditions(JsonNode filter) {
+            if (filter == null || filter.isNull() || filter.isEmpty()) {
+                return false;
+            }
+            for (JsonNode item : filter) {
+                String op = item.path("op").asText();
+                if (!item.has("const_ref") && !"eq".equals(op) && !"in".equals(op)) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        void checkFilterAction(JsonNode action, boolean stat, List<String> fieldColumns, Allowed allowed, String where) {
+            JsonNode conditions = action.get("conditions");
+            if (conditions != null && !conditions.isNull()) {
+                if (!stat) {
+                    throw new IllegalStateException(where + " / conditions: 타일 조건은 stat에만 — 다른 그림은 누른 칸이 알약이 된다(V18)");
+                }
+                if (!tileConditions(conditions)) {
+                    throw new IllegalStateException(where + " / conditions: 상수 참조와 eq·in 노드만 알약이 된다(V18)");
+                }
+                checkContentFilter(conditions, where + " / conditions", allowed);
+            } else if (stat) {
+                throw new IllegalStateException(where + ": stat 타일의 " + action.path("kind").asText()
+                        + "은 conditions가 있어야 한다 — 타일에는 누를 칸이 없다(V18)");
+            }
+            JsonNode columns = action.get("columns");
+            if (columns != null && !columns.isNull()) {
+                for (JsonNode c : columns) {
+                    if (!fieldColumns.contains(c.asText())) {
+                        throw new IllegalStateException(where + " / columns: '" + c.asText()
+                                + "'은 필드 칸이 아니다. 필드 칸: " + fieldColumns + "(V18)");
+                    }
+                }
+            } else if (!stat && fieldColumns.isEmpty()) {
+                throw new IllegalStateException(where + ": 필드 칸이 없는 위젯이라 거를 값이 없다(V18)");
+            }
+        }
+
+        /** V18 {@code peek}: 칸이 필드 칸이고, 열 개체 종류를 정할 수 있다(사전의 종류 또는 칸 필드의 종류). */
+        void checkPeekAction(JsonNode action, List<String> fieldColumns, String where) {
+            String column = Content.textOrEmpty(action, "column");
+            String entity = Content.textOrEmpty(action, "entity");
+            if (!column.isEmpty() && !fieldColumns.contains(column)) {
+                throw new IllegalStateException(where + " / column: '" + column + "'은 필드 칸이 아니다. 필드 칸: "
+                        + fieldColumns + "(V18)");
+            }
+            if (!entity.isEmpty()) {
+                if (!entities.containsKey(entity)) {
+                    throw new IllegalStateException(where + " / entity: 개체 사전에 없는 종류 '" + entity + "'(V18)");
+                }
+                String ofColumn = entityOfField.get(column);
+                if (ofColumn != null && !ofColumn.equals(entity)) {
+                    throw new IllegalStateException(where + ": 칸 '" + column + "'은 종류 '" + ofColumn + "'인데 entity가 '"
+                            + entity + "'다(V18)");
+                }
+                return;
+            }
+            boolean resolvable = column.isEmpty()
+                    ? fieldColumns.stream().anyMatch(entityOfField::containsKey)
+                    : entityOfField.containsKey(column);
+            if (!resolvable) {
+                throw new IllegalStateException(where + ": 열 개체를 정할 수 없다 — "
+                        + (column.isEmpty() ? "필드 칸 중 개체 사전에 있는 것이 없다" : "칸 '" + column + "'의 필드가 개체 사전에 없다")
+                        + "(V18)");
             }
         }
 
@@ -779,6 +1119,16 @@ public final class ContentPack {
                 if (targetBoard == null) {
                     throw new IllegalStateException(where + ": 없는 화면 '" + board + "'(V7)");
                 }
+                if ("drawer".equals(presentationOf(targetBoard))) {
+                    // 옆 패널은 peek(누른 값 하나)으로만 연다 — 이동 대상이면 메뉴·주소 없는 화면이 페이지로 열린다.
+                    throw new IllegalStateException(where + ": 화면 '" + board + "'은 옆 패널(drawer)이라 이동 대상이 될 수 없다 — "
+                            + "peek 동작으로 연다(V20)");
+                }
+                String view = Content.textOrEmpty(target, "view");
+                if (!view.isEmpty() && viewOf(targetBoard, view) == null) {
+                    throw new IllegalStateException(where + ": 화면 '" + board + "'에 보기 '" + view + "'이 없다"
+                            + (hasViews(presentationOf(targetBoard)) ? "" : " — tabs·selector 화면이 아니다") + "(V16)");
+                }
                 Map<String, Boolean> params = new LinkedHashMap<>();
                 targetBoard.path("params").forEach(p -> params.put(p.path("name").asText(), p.path("required").asBoolean(false)));
                 for (String to : passed) {
@@ -878,15 +1228,35 @@ public final class ContentPack {
                         + "장비 유형 이름이 아니다 — server가 코드로 풀 수 없다(V15)");
             }
             JsonNode board = boards.get(target.path("board").asText());
-            if (board == null || !board.has("device_types")) {
+            if (board == null) {
+                return;
+            }
+            // 보기를 가리키면 그 보기의 유형으로 걸러진다(§4.2 7번) — 화면 유형 안이어도 보기 유형 밖이면 늘 비어 있다.
+            JsonNode view = viewOf(board, Content.textOrEmpty(target, "view"));
+            JsonNode types = view != null && view.has("device_types") ? view.get("device_types") : board.get("device_types");
+            if (types == null) {
                 return;
             }
             List<String> allowedTypes = new ArrayList<>();
-            board.get("device_types").forEach(d -> allowedTypes.add(d.asText()));
+            types.forEach(d -> allowedTypes.add(d.asText()));
             if (!allowedTypes.contains(name)) {
-                throw new IllegalStateException(where + ": 장비 유형 '" + name + "'이 대상 화면 '" + target.path("board").asText()
-                        + "'의 device_types " + allowedTypes + "에 없다 — 늘 빈 화면이다(V15)");
+                throw new IllegalStateException(where + ": 장비 유형 '" + name + "'이 대상 '" + target.path("board").asText()
+                        + (view == null ? "" : " / " + view.path("id").asText()) + "'의 device_types " + allowedTypes
+                        + "에 없다 — 늘 빈 화면이다(V15)");
             }
+        }
+
+        /** 화면의 보기 하나. 보기가 없거나 ID가 비었거나 없으면 null. */
+        static JsonNode viewOf(JsonNode board, String viewId) {
+            if (viewId.isEmpty()) {
+                return null;
+            }
+            for (JsonNode v : board.path("views")) {
+                if (viewId.equals(v.path("id").asText())) {
+                    return v;
+                }
+            }
+            return null;
         }
 
         // ------------------------------------------------------------------ 화면
@@ -916,25 +1286,26 @@ public final class ContentPack {
             }
 
             // 배치를 먼저 본다 — 화면의 filter·params는 "배치된 위젯이 무엇을 쓸 수 있나"로 검사한다(V3·V8).
-            // 장비 상태 원천은 조건을 받지 않으므로(README §4.2) 이 검사에서 뺀다.
-            boolean[][] grid = new boolean[100 + 12][GRID_COLUMNS];
-            Map<String, Allowed> placed = new LinkedHashMap<>();
-            int li = 0;
-            for (JsonNode item : board.path("layout").path("items")) {
-                String iWhere = where + " / layout.items[" + li++ + "]";
-                String widgetId = Content.requireText(item, "widget", iWhere);
-                JsonNode widget = widgets.get(widgetId);
-                if (widget == null) {
-                    throw new IllegalStateException(iWhere + ": 없는 위젯 '" + widgetId + "'(V8)");
-                }
-                String scoped = widget.path("scope").path("device_type").asText("");
-                if (!scoped.isEmpty() && !deviceTypes.isEmpty() && !deviceTypes.contains(scoped)) {
-                    throw new IllegalStateException(iWhere + ": 위젯 '" + widgetId + "'의 장비 유형 '" + scoped
-                            + "'이 화면의 device_types " + deviceTypes + "에 없다 — 늘 빈 결과다(V8)");
-                }
-                place(grid, item, iWhere);
-                if (!"device_status".equals(widget.path("source").path("kind").asText())) {
-                    placed.put(iWhere, allowedFor(widget, iWhere));
+            // 보기가 있는 화면(tabs·selector)은 보기마다 배치가 따로다(README §4.16) — 모든 보기의 자리를 함께 본다.
+            String presentation = presentationOf(board);
+            if (!PRESENTATIONS.contains(presentation)) {
+                throw new IllegalStateException(where + " / presentation: 모르는 모양 '" + presentation + "'(V16)");
+            }
+            boolean viewed = hasViews(presentation);
+            if (viewed != board.has("views") || viewed == board.has("layout")) {
+                throw new IllegalStateException(where + ": " + presentation + " 화면은 "
+                        + (viewed ? "views를 두고 화면 layout을 두지 않는다" : "layout을 두고 views를 두지 않는다") + "(V16)");
+            }
+            if ("drawer".equals(presentation)) {
+                checkDrawerShape(board, where);
+            }
+            List<Placement> placements = viewed
+                    ? checkViews(board, deviceTypes, widgets, where)
+                    : checkLayout(board.path("layout"), where + " / layout", deviceTypes, deviceTypes, null, widgets);
+            List<Allowed> placed = new ArrayList<>();
+            for (Placement pl : placements) {
+                if (pl.allowed() != null) {
+                    placed.add(pl.allowed());
                 }
             }
 
@@ -946,13 +1317,13 @@ public final class ContentPack {
                 if (params.put(name, param) != null) {
                     throw new IllegalStateException(pWhere + ": 인자 이름 '" + name + "'이 두 번 나온다(V8)");
                 }
-                checkParamFields(param, pWhere, placed.values());
+                checkParamFields(param, pWhere, placed);
             }
-            checkContentFilter(board.get("filter"), where + " / filter", sharedFields(placed.values(), where));
+            checkContentFilter(board.get("filter"), where + " / filter", sharedFields(placed, where));
 
-            li = 0;
-            for (JsonNode item : board.path("layout").path("items")) {
-                String iWhere = where + " / layout.items[" + li++ + "]";
+            for (Placement pl : placements) {
+                JsonNode item = pl.item();
+                String iWhere = pl.where();
                 Set<String> ignored = new LinkedHashSet<>();
                 for (JsonNode n : item.path("ignore_params")) {
                     if (!params.containsKey(n.asText())) {
@@ -961,7 +1332,7 @@ public final class ContentPack {
                     }
                     ignored.add(n.asText());
                 }
-                Allowed allowed = placed.get(iWhere);
+                Allowed allowed = pl.allowed();
                 if (allowed == null) {
                     continue;
                 }
@@ -978,6 +1349,148 @@ public final class ContentPack {
                     }
                 });
             }
+        }
+
+        /**
+         * V20 옆 패널 화면(README §4.19): 메뉴·장비 고르개·보기가 없고 필수 인자 하나만 받는다 — 화면은 누른 값 하나를
+         * 그 인자로 넘겨 연다. 메뉴가 있으면 인자 없이 열려 모든 위젯이 비거나 전체 값을 보인다.
+         */
+        void checkDrawerShape(JsonNode board, String where) {
+            if (board.has("menu") || board.path("device_selector").asBoolean(false)) {
+                throw new IllegalStateException(where + ": drawer 화면에는 menu·device_selector를 두지 않는다(V20)");
+            }
+            JsonNode params = board.path("params");
+            if (params.size() != 1 || !params.get(0).path("required").asBoolean(false)) {
+                throw new IllegalStateException(where + ": drawer 화면은 필수 인자 하나만 받는다(V20)");
+            }
+        }
+
+        /**
+         * V16 보기(README §4.16): 통합 보기 하나가 가장 작은 {@code order}(첫 탭·기본 보기), 보기 ID·{@code order} 유일,
+         * 장비 유형 보기의 유형이 사전에 있고 화면 유형 안, {@code badge} 위젯이 {@code stat}. 보기마다 배치는 V8·V17로 본다.
+         */
+        List<Placement> checkViews(JsonNode board, List<String> boardTypes, Map<String, JsonNode> widgets, String where) {
+            List<Placement> out = new ArrayList<>();
+            Set<String> ids = new HashSet<>();
+            Set<Integer> orders = new HashSet<>();
+            String integrated = null;
+            int integratedOrder = Integer.MAX_VALUE;
+            int minOrder = Integer.MAX_VALUE;
+            int vi = 0;
+            for (JsonNode view : board.path("views")) {
+                String vWhere = where + " / views[" + vi++ + "]";
+                String viewId = Content.requireText(view, "id", vWhere);
+                vWhere = where + " / views." + viewId;
+                if (!ids.add(viewId)) {
+                    throw new IllegalStateException(vWhere + ": 보기 ID '" + viewId + "'이 두 번 나온다(V16)");
+                }
+                int order = view.path("order").asInt();
+                if (!orders.add(order)) {
+                    throw new IllegalStateException(vWhere + ": 보기 order " + order + "가 두 번 나온다(V16)");
+                }
+                minOrder = Math.min(minOrder, order);
+                String group = Content.requireText(view, "group", vWhere);
+                List<String> viewTypes = new ArrayList<>();
+                view.path("device_types").forEach(d -> viewTypes.add(d.asText()));
+                if ("integrated".equals(group)) {
+                    if (integrated != null) {
+                        throw new IllegalStateException(vWhere + ": 통합 보기가 둘이다('" + integrated + "')(V16)");
+                    }
+                    if (!viewTypes.isEmpty()) {
+                        throw new IllegalStateException(vWhere + ": 통합 보기에는 device_types를 두지 않는다(V16)");
+                    }
+                    integrated = viewId;
+                    integratedOrder = order;
+                } else if ("device_type".equals(group)) {
+                    if (viewTypes.isEmpty()) {
+                        throw new IllegalStateException(vWhere + ": 장비 유형 보기에는 device_types가 있어야 한다(V16)");
+                    }
+                    for (String t : viewTypes) {
+                        if (registry.deviceTypes().byName(t).isEmpty()) {
+                            throw new IllegalStateException(vWhere + " / device_types: dictionaries/device-type.json에 없는 장비 유형 '"
+                                    + t + "'(V16)");
+                        }
+                        if (!boardTypes.isEmpty() && !boardTypes.contains(t)) {
+                            throw new IllegalStateException(vWhere + " / device_types: '" + t + "'이 화면의 device_types "
+                                    + boardTypes + "에 없다(V16)");
+                        }
+                    }
+                } else {
+                    throw new IllegalStateException(vWhere + " / group: 모르는 갈래 '" + group + "'(V16)");
+                }
+                JsonNode badge = view.get("badge");
+                if (badge != null && !badge.isNull()) {
+                    String badgeWidget = Content.requireText(badge, "widget", vWhere + " / badge");
+                    JsonNode w = widgets.get(badgeWidget);
+                    if (w == null) {
+                        throw new IllegalStateException(vWhere + " / badge: 없는 위젯 '" + badgeWidget + "'(V16)");
+                    }
+                    if (!"stat".equals(w.path("viz").path("kind").asText())) {
+                        throw new IllegalStateException(vWhere + " / badge: 위젯 '" + badgeWidget + "'이 stat이 아니다 — 머리 숫자는 값 하나다(V16)");
+                    }
+                    String badgeScope = w.path("scope").path("device_type").asText("");
+                    List<String> badgeTypes = viewTypes.isEmpty() ? boardTypes : viewTypes;
+                    if (!badgeScope.isEmpty() && !badgeTypes.isEmpty() && !badgeTypes.contains(badgeScope)) {
+                        throw new IllegalStateException(vWhere + " / badge: 위젯 '" + badgeWidget + "'의 장비 유형 '" + badgeScope
+                                + "'이 보기 유형 " + badgeTypes + "에 없다 — 늘 0이다(V16)");
+                    }
+                }
+                out.addAll(checkLayout(view.path("layout"), vWhere + " / layout",
+                        viewTypes.isEmpty() ? boardTypes : viewTypes, boardTypes, group, widgets));
+            }
+            if (integrated == null) {
+                throw new IllegalStateException(where + " / views: 통합 보기(group integrated)가 하나 있어야 한다 — 첫 탭·기본 보기(V16)");
+            }
+            if (integratedOrder != minOrder) {
+                throw new IllegalStateException(where + " / views." + integrated + ": 통합 보기의 order가 가장 작아야 한다 — 첫 탭·기본 보기(V16)");
+            }
+            return out;
+        }
+
+        /**
+         * 배치 하나(화면 또는 보기)의 자리들. V8: 위젯이 있고, 격자 안·겹치지 않음, 위젯 {@code scope.device_type}이 이 자리의
+         * 유형 안. V17(보기에서만): 통합 위젯은 장비 유형 보기에 {@code global} 자리로만, 유형별 위젯은 통합 보기에 두지 않는다 —
+         * 유형으로 거른 통합 값은 뜻이 없고, 통합 보기의 유형별 위젯은 그 유형 값을 "전체"처럼 보인다.
+         *
+         * @param itemTypes   자리의 위젯 유형이 들어야 할 목록(보기 유형, 통합 보기·화면이면 화면 유형). 비면 보지 않는다
+         * @param globalTypes {@code global} 자리의 목록(유형 거르기가 붙지 않으므로 화면 유형)
+         * @param viewGroup   보기 갈래. 보기가 아니면 null
+         */
+        List<Placement> checkLayout(JsonNode layout, String where, List<String> itemTypes, List<String> globalTypes,
+                                    String viewGroup, Map<String, JsonNode> widgets) {
+            // 장비 상태 원천은 조건을 받지 않으므로(README §4.2) 인자·화면 조건 검사에서 뺀다(allowed = null).
+            boolean[][] grid = new boolean[100 + 12][GRID_COLUMNS];
+            List<Placement> out = new ArrayList<>();
+            int li = 0;
+            for (JsonNode item : layout.path("items")) {
+                String iWhere = where + ".items[" + li++ + "]";
+                String widgetId = Content.requireText(item, "widget", iWhere);
+                JsonNode widget = widgets.get(widgetId);
+                if (widget == null) {
+                    throw new IllegalStateException(iWhere + ": 없는 위젯 '" + widgetId + "'(V8)");
+                }
+                boolean global = item.path("global").asBoolean(false);
+                List<String> types = global ? globalTypes : itemTypes;
+                String scoped = widget.path("scope").path("device_type").asText("");
+                if (!scoped.isEmpty() && !types.isEmpty() && !types.contains(scoped)) {
+                    throw new IllegalStateException(iWhere + ": 위젯 '" + widgetId + "'의 장비 유형 '" + scoped
+                            + "'이 " + (viewGroup == null ? "화면" : "보기") + "의 device_types " + types + "에 없다 — 늘 빈 결과다(V8)");
+                }
+                String group = groupOf(widget);
+                if ("integrated".equals(viewGroup) && "device_type".equals(group)) {
+                    throw new IllegalStateException(iWhere + ": 장비 유형별 위젯 '" + widgetId + "'은 통합 보기에 두지 않는다(V17)");
+                }
+                if ("device_type".equals(viewGroup) && "integrated".equals(group) && !global) {
+                    throw new IllegalStateException(iWhere + ": 통합 위젯 '" + widgetId + "'은 장비 유형 보기에 global 자리로만 둔다(V17)");
+                }
+                if (global && viewGroup == null) {
+                    throw new IllegalStateException(iWhere + ": global은 보기가 있는 화면(tabs·selector)의 자리에만 뜻이 있다(V16)");
+                }
+                place(grid, item, iWhere);
+                boolean status = "device_status".equals(widget.path("source").path("kind").asText());
+                out.add(new Placement(iWhere, item, status ? null : allowedFor(widget, iWhere)));
+            }
+            return out;
         }
 
         /**

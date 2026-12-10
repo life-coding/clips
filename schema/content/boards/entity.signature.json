@@ -1,0 +1,75 @@
+{
+  "$comment": "개체 공격명 옆 패널(EN4 요약판): 조치별 추이, 분류·CVE·공격 단계(A18), 공격자·표적, 탐지 장비, 최근 탐지 10.",
+  "version": "v0",
+  "id": "entity.signature",
+  "spec_ref": "EN4",
+  "title": "공격명 요약",
+  "presentation": "drawer",
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "params": [
+    {
+      "name": "signature",
+      "label": "공격명",
+      "type": "string",
+      "fields": [
+        "signature"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ips.detect_trend",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.signature_info",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "ips.top_attackers",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ips.top_targets",
+        "x": 6,
+        "y": 6,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "entity.signature_devices",
+        "x": 0,
+        "y": 10,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.signature_recent",
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

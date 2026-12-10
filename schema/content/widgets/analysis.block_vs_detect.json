@@ -5,6 +5,7 @@
   "spec_ref": "A-IPS1",
   "title": "차단 vs 탐지만",
   "question": "탐지만 하고 막지 않은 공격 중 차단으로 바꿀 후보는?",
+  "group": "any",
   "scope": {
     "category": "threat"
   },
@@ -51,6 +52,32 @@
   },
   "refresh_s": 0,
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "action",
+          "severity"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "action",
+          "severity"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

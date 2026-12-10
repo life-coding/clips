@@ -5,6 +5,7 @@
   "spec_ref": "M-DD4",
   "title": "존별 탐지·차단",
   "question": "어느 존에서 탐지가 많고 그중 얼마를 막았나?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -37,6 +38,30 @@
     "series": "action"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_zone",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_zone",
+          "action"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "threat_zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },
