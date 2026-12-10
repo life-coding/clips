@@ -5,7 +5,7 @@ package dev.clipsplatform.data.query.dsl;
  *
  * <p>{@code AND}·{@code OR}·{@code NOT}·{@code IN}·{@code TO} 같은 낱말은 따로 두지 않는다.
  * {@code TERM}으로 읽고 문맥에서 판단한다. 그래야 {@code action = AND} 같은 값도 따옴표 없이 읽을 수
- * 있는 자리에서는 읽힌다(연산자 자리에서는 낱말로 본다 — README의 예약어 설명).
+ * 있는 자리에서는 읽힌다(연산자 자리에서는 낱말로 본다 — spec/dsl/README.md §1).
  */
 enum DslTokenType {
 
