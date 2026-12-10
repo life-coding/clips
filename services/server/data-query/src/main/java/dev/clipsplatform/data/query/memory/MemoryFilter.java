@@ -6,7 +6,11 @@ package dev.clipsplatform.data.query.memory;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.data.query.fields.StringEquality;
 import dev.clipsplatform.data.query.ir.FilterNode;
+import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.Literal;
+import dev.clipsplatform.data.query.ir.TextPattern;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalInt;
@@ -20,7 +24,11 @@ import java.util.OptionalInt;
  */
 final class MemoryFilter {
 
+    /** 무늬 컴파일 기억(무늬 원문 → 자동자). 레코드마다 다시 만들지 않게. 크기 상한을 넘으면 비운다. */
+    private static final int PATTERN_CACHE_MAX = 256;
+
     private final FieldRegistry fields;
+    private final Map<String, TextPattern> patterns = new ConcurrentHashMap<>();
 
     MemoryFilter(FieldRegistry fields) {
         this.fields = fields;
@@ -49,6 +57,9 @@ final class MemoryFilter {
                     .orElse(Boolean.FALSE);
             case FilterNode.Match match -> record.value(match.field())
                     .map(value -> matchesText(match, value))
+                    .orElse(Boolean.FALSE);
+            case FilterNode.Pattern pattern -> record.value(pattern.field())
+                    .map(value -> matchesPattern(pattern, value))
                     .orElse(Boolean.FALSE);
         };
     }
@@ -126,12 +137,47 @@ final class MemoryFilter {
             boolean hit = switch (match.matchOp()) {
                 case CONTAINS -> haystack.contains(needle);
                 case STARTS_WITH -> haystack.startsWith(needle);
+                // UTF-16 끝 비교는 코드 포인트 끝 비교와 같다(대리 쌍이 쪼개지지 않는다).
+                case ENDS_WITH -> haystack.endsWith(needle);
             };
             if (hit) {
                 return true;
             }
         }
         return false;
+    }
+
+    /**
+     * 무늬 일치(S15, §3.7): 값 전체가 무늬에 맞는가. 목록 필드는 원소 하나라도 맞으면 참. 선형 시간 자동자({@link TextPattern}) —
+     * {@code java.util.regex}를 쓰지 않는다.
+     */
+    private boolean matchesPattern(FilterNode.Pattern node, MemoryValue value) {
+        TextPattern pattern = compiled(node);
+        for (String candidate : value.textValues()) {
+            if (pattern.matches(candidate, node.caseSensitive())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private TextPattern compiled(FilterNode.Pattern node) {
+        String key = node.patternOp().wireName() + '\u0000' + node.pattern();
+        TextPattern cached = patterns.get(key);
+        if (cached != null) {
+            return cached;
+        }
+        try {
+            TextPattern built = TextPattern.compile(node.patternOp(), node.pattern(), "/filter");
+            if (patterns.size() >= PATTERN_CACHE_MAX) {
+                patterns.clear();
+            }
+            patterns.put(key, built);
+            return built;
+        } catch (IrException e) {
+            // 검증기(4.18·4.19)를 거친 무늬만 온다 — 여기 오면 검증을 건너뛴 호출이다.
+            throw new IllegalArgumentException("검증하지 않은 무늬: " + e.getMessage(), e);
+        }
     }
 
     /** 비교할 수 없는 타입 조합이면 거짓이다. 예외를 던지지 않는다(한 레코드가 조건에 안 맞는 것이다). */

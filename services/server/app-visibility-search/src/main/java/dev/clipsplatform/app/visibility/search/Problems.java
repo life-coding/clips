@@ -74,6 +74,7 @@ final class Problems {
         registry.put(ProblemTypes.UNKNOWN_SORT_KEY, new Entry(400, "정렬 키가 차원·지표 어느 쪽도 아니다"));
         registry.put(ProblemTypes.QUERY_TOO_COMPLEX, new Entry(400, "질의가 너무 복잡하다"));
         registry.put(ProblemTypes.INVALID_CURSOR, new Entry(400, "커서를 쓸 수 없다"));
+        registry.put(ProblemTypes.INVALID_PATTERN, new Entry(400, "무늬가 문법에 맞지 않는다"));
         registry.put(ProblemTypes.LIMIT_EXCEEDED, new Entry(422, "실행 상한을 넘었다"));
         registry.put(ProblemTypes.UNSUPPORTED_CAPABILITY, new Entry(422, "엔진이 지원하지 않는 기능이다"));
         registry.put(ProblemTypes.ENGINE_UNAVAILABLE, new Entry(503, "요청한 엔진을 쓸 수 없다"));

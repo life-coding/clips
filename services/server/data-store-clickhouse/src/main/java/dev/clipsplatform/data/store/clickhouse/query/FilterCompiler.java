@@ -4,6 +4,9 @@ import dev.clipsplatform.data.query.FieldValueType;
 import dev.clipsplatform.data.query.ir.CompareOp;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IpAddress;
+import dev.clipsplatform.data.query.ir.IrException;
+import dev.clipsplatform.data.query.ir.MatchOp;
+import dev.clipsplatform.data.query.ir.TextPattern;
 import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.LiteralType;
 import dev.clipsplatform.data.store.clickhouse.ddl.StorageLayout;
@@ -81,6 +84,11 @@ final class FilterCompiler {
             });
             case FilterNode.Range range -> any(locator.apply(range.field()), loc -> range(loc, range));
             case FilterNode.Match match -> any(locator.apply(match.field()), loc -> match(loc, match));
+            case FilterNode.Pattern pattern -> {
+                // 검증기(4.18·4.19)를 거친 무늬만 온다. 컴파일은 위치마다가 아니라 노드마다 한 번.
+                String re2 = re2(pattern);
+                yield any(locator.apply(pattern.field()), loc -> pattern(loc, re2));
+            }
         };
     }
 
@@ -404,26 +412,67 @@ final class FilterCompiler {
         if (type != FieldValueType.STRING && type != FieldValueType.COUNTRY && type != FieldValueType.STRING_LIST) {
             return Optional.empty();
         }
-        boolean contains = match.matchOp() == dev.clipsplatform.data.query.ir.MatchOp.CONTAINS;
+        MatchOp op = match.matchOp();
         String needle = match.caseSensitive() ? match.value() : match.value().toLowerCase(Locale.ROOT);
         String present = present(loc).orElseThrow();
         if (type == FieldValueType.STRING_LIST) {
             scannedMatch = true;
             String x = match.caseSensitive() ? "x" : "lowerUTF8(x)";
             String p = params.add("String", needle);
-            String test = contains ? "position(" + x + ", " + p + ") > 0" : "startsWith(" + x + ", " + p + ")";
+            String test = textTest(op, x, p);
             return Optional.of(present + " AND arrayExists(x -> " + test + ", " + value(loc) + ")");
         }
         if (!match.caseSensitive() && !loc.isMap() && isAscii(needle)) {
-            String pattern = (contains ? "%" : "") + escapeLike(needle) + "%";
+            // ends_with는 앞에 %, 뒤에 없음. LIKE 안의 바늘은 ASCII라 % 뒤의 끝 고정이 바이트·코드 포인트 어느 쪽이든 같다.
+            String pattern = switch (op) {
+                case CONTAINS -> "%" + escapeLike(needle) + "%";
+                case STARTS_WITH -> escapeLike(needle) + "%";
+                case ENDS_WITH -> "%" + escapeLike(needle);
+            };
             return Optional.of(present + " AND " + StorageLayout.lowerExpression(loc.column()) + " LIKE "
                     + params.add("String", pattern));
         }
         scannedMatch = true;
         String v = match.caseSensitive() ? value(loc) : "lowerUTF8(" + value(loc) + ")";
         String p = params.add("String", needle);
-        return Optional.of(present + " AND " + (contains ? "position(" + v + ", " + p + ") > 0"
-                : "startsWith(" + v + ", " + p + ")"));
+        return Optional.of(present + " AND " + textTest(op, v, p));
+    }
+
+    /** 부분 일치 식. UTF-8의 바이트 끝 비교는 코드 포인트 끝 비교와 같다(endsWith). */
+    private static String textTest(MatchOp op, String value, String param) {
+        return switch (op) {
+            case CONTAINS -> "position(" + value + ", " + param + ") > 0";
+            case STARTS_WITH -> "startsWith(" + value + ", " + param + ")";
+            case ENDS_WITH -> "endsWith(" + value + ", " + param + ")";
+        };
+    }
+
+    /**
+     * 무늬(S15, §3.7)를 RE2로: {@code (?s)^(?:…)$}, 대소문자 무시는 ASCII 펼치기({@link TextPattern#toRe2}). 기준 구현과 같은 트리에서 만든다.
+     * ClickHouse {@code match}는 RE2라 선형이고, UTF-8 코드 포인트로 맞춘다 — {@code .}·{@code ?}가 한글 한 글자에 맞는지는
+     * 대조 시험(TextMatchParityTest)이 본다. {@code like}는 쓰지 않는다: {@code _}의 단위(바이트·코드 포인트)를 버전마다 믿을 수 없어서.
+     */
+    private static String re2(FilterNode.Pattern pattern) {
+        try {
+            return TextPattern.compile(pattern.patternOp(), pattern.pattern(), "/filter").toRe2(pattern.caseSensitive());
+        } catch (IrException e) {
+            throw new IllegalArgumentException("검증하지 않은 무늬: " + e.getMessage(), e);
+        }
+    }
+
+    /** 무늬 일치 식. 목록 칸은 원소 하나라도. 색인을 쓰지 못한다(경고, §5.2). */
+    private Optional<String> pattern(Location loc, String re2) {
+        FieldValueType type = loc.type();
+        if (type != FieldValueType.STRING && type != FieldValueType.COUNTRY && type != FieldValueType.STRING_LIST) {
+            return Optional.empty();
+        }
+        scannedMatch = true;
+        String present = present(loc).orElseThrow();
+        String p = params.add("String", re2);
+        if (type == FieldValueType.STRING_LIST) {
+            return Optional.of(present + " AND arrayExists(x -> match(x, " + p + "), " + value(loc) + ")");
+        }
+        return Optional.of(present + " AND match(" + value(loc) + ", " + p + ")");
     }
 
     String ip(IpAddress address) {

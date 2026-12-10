@@ -21,6 +21,7 @@ import dev.clipsplatform.data.query.ir.Metric;
 import dev.clipsplatform.data.query.ir.MetricOp;
 import dev.clipsplatform.data.query.ir.SearchQuery;
 import dev.clipsplatform.data.query.ir.Source;
+import dev.clipsplatform.data.query.ir.TextPattern;
 import dev.clipsplatform.data.query.ir.TimeField;
 import dev.clipsplatform.data.query.ir.TimeRange;
 import dev.clipsplatform.data.query.source.AttackSource;
@@ -209,7 +210,7 @@ public final class QueryValidator {
     }
 
     private static final Set<String> ALL_FILTER_OPS = Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte",
-            "in", "range", "contains", "starts_with", "exists");
+            "in", "range", "contains", "starts_with", "ends_with", "wildcard", "regex", "exists");
     private static final Set<String> ALL_AGGREGATION_KINDS = Set.of("count", "distinct_count", "top_n", "time_series",
             "group_by");
     private static final Set<String> ALL_METRIC_OPS = allMetricOps();
@@ -307,7 +308,7 @@ public final class QueryValidator {
         }
         // 노드 수는 한 번 세고 깊이는 내려가며 센다. 둘 다 상한이 있어야 한다: 깊이만 막으면
         // 폭이 넓은 트리로, 노드 수만 막으면 좁고 깊은 트리로 자원을 소모할 수 있다.
-        int[] nodeCount = {0};
+        int[] nodeCount = {0, 0};
         walk(filter.get(), 1, nodeCount, capabilities, "/filter");
     }
 
@@ -321,6 +322,14 @@ public final class QueryValidator {
             throw new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer,
                     "필터 트리의 노드 수 상한은 " + limits.maxFilterNodes() + "개다");
         }
+        if (node instanceof FilterNode.Pattern pattern) {
+            // 무늬 문법·상한(4.18·4.19)은 IR 규칙이라 엔진 능력(4.10)보다 먼저 본다(§4 검사 순서 ②) — 오류가 엔진마다 갈리지 않게.
+            if (++nodeCount[1] > TextPattern.MAX_PATTERN_NODES) {
+                throw new IrException(ProblemTypes.QUERY_TOO_COMPLEX, pointer,
+                        "질의 하나의 무늬(wildcard·regex) 노드는 " + TextPattern.MAX_PATTERN_NODES + "개까지다");
+            }
+            TextPattern.compile(pattern.patternOp(), pattern.pattern(), pointer);
+        }
         if (!capabilities.filterOps().contains(node.op())) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/op",
                     "이 엔진은 필터 " + node.op() + "를 지원하지 않는다");
@@ -333,6 +342,7 @@ public final class QueryValidator {
             case FilterNode.In in -> validateIn(in, pointer);
             case FilterNode.Range range -> validateRange(range, pointer);
             case FilterNode.Match match -> validateMatch(match, capabilities, pointer);
+            case FilterNode.Pattern pattern -> validatePattern(pattern, capabilities, pointer);
             case FilterNode.Exists exists -> requireField(exists.field(), pointer + "/field");
         }
     }
@@ -399,6 +409,20 @@ public final class QueryValidator {
         if (match.caseSensitive() && !capabilities.caseSensitiveMatch()) {
             throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/case_sensitive",
                     "이 엔진은 대소문자를 구분하는 부분 일치를 지원하지 않는다");
+        }
+    }
+
+    /** 무늬 일치(S15, §3.7 3.42·4.5): 문자열 필드만. 대소문자 구분은 부분 일치와 같은 능력이다. */
+    private void validatePattern(FilterNode.Pattern pattern, Capabilities capabilities, String pointer)
+            throws IrException {
+        FieldDefinition field = requireSearchable(pattern.field(), pointer + "/field");
+        if (!field.textual()) {
+            throw new IrException(ProblemTypes.FIELD_TYPE_MISMATCH, pointer,
+                    "무늬 일치(" + pattern.op() + ")를 " + field.typeLabel() + " 필드에 쓸 수 없다");
+        }
+        if (pattern.caseSensitive() && !capabilities.caseSensitiveMatch()) {
+            throw new IrException(ProblemTypes.UNSUPPORTED_CAPABILITY, pointer + "/case_sensitive",
+                    "이 엔진은 대소문자를 구분하는 무늬 일치를 지원하지 않는다");
         }
     }
 

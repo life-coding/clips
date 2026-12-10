@@ -166,7 +166,7 @@ public final class IrReader {
             }
             case "in" -> readIn(node, pointer);
             case "range" -> readRange(node, pointer);
-            case "contains", "starts_with" -> {
+            case "contains", "starts_with", "ends_with" -> {
                 allowOnly(node, pointer, Set.of("op", "field", "value", "case_sensitive"));
                 String value = requiredString(node, "value", pointer);
                 if (value.isEmpty() || value.length() > IrSchema.MATCH_VALUE_MAX_LENGTH) {
@@ -174,9 +174,28 @@ public final class IrReader {
                             "부분 일치 값의 길이는 1~" + IrSchema.MATCH_VALUE_MAX_LENGTH + "자다");
                 }
                 yield new FilterNode.Match(
-                        op.equals("contains") ? MatchOp.CONTAINS : MatchOp.STARTS_WITH,
+                        switch (op) {
+                            case "contains" -> MatchOp.CONTAINS;
+                            case "starts_with" -> MatchOp.STARTS_WITH;
+                            default -> MatchOp.ENDS_WITH;
+                        },
                         requiredFieldName(node, "field", pointer),
                         value,
+                        optionalBool(node, "case_sensitive", pointer).orElse(Boolean.FALSE));
+            }
+            case "wildcard", "regex" -> {
+                // S15 무늬(§3.7). 모양만 본다 — 문법·상한(4.18·4.19)은 검증기가 TextPattern으로 본다.
+                allowOnly(node, pointer, Set.of("op", "field", "pattern", "case_sensitive"));
+                String pattern = requiredString(node, "pattern", pointer);
+                int length = pattern.codePointCount(0, pattern.length());
+                if (length == 0 || length > TextPattern.MAX_LENGTH) {
+                    throw new IrException(ProblemTypes.BAD_REQUEST, pointer + "/pattern",
+                            "무늬의 길이는 1~" + TextPattern.MAX_LENGTH + " 코드 포인트다");
+                }
+                yield new FilterNode.Pattern(
+                        op.equals("wildcard") ? PatternOp.WILDCARD : PatternOp.REGEX,
+                        requiredFieldName(node, "field", pointer),
+                        pattern,
                         optionalBool(node, "case_sensitive", pointer).orElse(Boolean.FALSE));
             }
             case "exists" -> {

@@ -20,6 +20,7 @@ import dev.clipsplatform.data.query.engine.remote.RemoteQueryEngine;
 import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
 import dev.clipsplatform.data.query.ir.Aggregation;
 import dev.clipsplatform.data.query.ir.AggregationQuery;
+import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.IrReader;
 import dev.clipsplatform.data.query.ir.Metric;
@@ -35,6 +36,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -102,6 +104,23 @@ class InMemoryParityTest {
         return metrics.stream().anyMatch(m -> !fixture.engine.capabilities().metricOps().contains(m.op().wireName()));
     }
 
+    /** 필터에 이 엔진이 알리지 않은 op가 있는가(S15 ends_with·wildcard·regex — G 후속). */
+    private boolean usesUnsupportedFilterOp(Optional<FilterNode> filter) {
+        return filter.isPresent() && unsupported(filter.get(), fixture.engine.capabilities().filterOps());
+    }
+
+    private static boolean unsupported(FilterNode node, Set<String> ops) {
+        if (!ops.contains(node.op())) {
+            return true;
+        }
+        return switch (node) {
+            case FilterNode.And and -> and.nodes().stream().anyMatch(child -> unsupported(child, ops));
+            case FilterNode.Or or -> or.nodes().stream().anyMatch(child -> unsupported(child, ops));
+            case FilterNode.Not not -> unsupported(not.node(), ops);
+            default -> false;
+        };
+    }
+
     /** 직접·원격 capability 모두 원천을 알리지 않아 실행 전에 unsupported-capability다(spec/ir 4.14). */
     private static void assertUnsupportedSource(org.junit.jupiter.api.function.Executable direct,
             org.junit.jupiter.api.function.Executable viaRemote) {
@@ -130,6 +149,12 @@ class InMemoryParityTest {
                     fixture.engine.capabilities()), () -> validator.validate(example, remote.capabilities()));
             QueryException e = assertThrows(QueryException.class, () -> Results.search(fixture.engine, example, ctx));
             assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+            return;
+        }
+        if (usesUnsupportedFilterOp(example.filter())) {
+            // S15 무늬 연산은 이 엔진이 아직 알리지 않는다 — 실행 전에 unsupported-capability(4.10). 원격도 같다.
+            assertUnsupportedSource(() -> validator.validate(example, fixture.engine.capabilities()),
+                    () -> validator.validate(example, remote.capabilities()));
             return;
         }
         validator.validate(example, fixture.engine.capabilities());
@@ -162,6 +187,11 @@ class InMemoryParityTest {
             QueryException e = assertThrows(QueryException.class,
                     () -> fixture.engine.aggregate(query, Results.context(Dataset.TENANT)));
             assertEquals(ProblemTypes.UNSUPPORTED_CAPABILITY, e.problemType());
+            return;
+        }
+        if (usesUnsupportedFilterOp(query.filter())) {
+            assertUnsupportedSource(() -> validator.validate(query, fixture.engine.capabilities(), 100_000),
+                    () -> validator.validate(query, remote.capabilities(), 100_000));
             return;
         }
         if (usesUnsupportedMetric(query)) {

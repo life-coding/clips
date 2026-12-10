@@ -33,8 +33,8 @@
 | [filter.schema.json](filter.schema.json) | 필터 트리 한 노드. 루트가 곧 `FilterNode` | 아니다 (다른 두 문서가 품는다) |
 | [query.schema.json](query.schema.json) | **검색 질의 전체.** `POST /api/v1/logs/search` 본문 | 그렇다 |
 | [aggregation.schema.json](aggregation.schema.json) | **집계 질의 전체.** `POST /api/v1/stats/query` 본문 | 그렇다 |
-| [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 9개(q18: S8 원천 `attacks` 검색 — H15가 구현과 함께 `pending-search/`에서 옮김) | |
-| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 18개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가, q19: S12 원천 `entities` — H18이, q20~q23: S13 `having`·`percentile`·공격 시계열 — H19가 구현과 함께 `pending/`에서 옮김) | |
+| [examples/search/](examples/search) | `query.schema.json`에 맞는 예제 12개(q18: S8 원천 `attacks` 검색 — H15가, q24~q26: S15 무늬 연산 — H21이 구현과 함께 `pending-search/`에서 옮김) | |
+| [examples/stats/](examples/stats) | `aggregation.schema.json`에 맞는 예제 19개(q13~q15: S7 `min`·`max`·`avg`와 카운터 레코드 — H14가, q16~q17: S8 원천 `attacks` — H15가, q19: S12 원천 `entities` — H18이, q20~q23: S13 `having`·`percentile`·공격 시계열 — H19가, q27: S15 정규식 — H21이 구현과 함께 `pending/`에서 옮김) | |
 | [sources.json](sources.json) | 원천(`source`)마다 쓸 수 있는 필드·집계 종류·시간 칸. 지금은 `attacks`만(§3.3). `records`의 필드는 스키마 레지스트리가 소유한다(§6) | 아니다 (목록) |
 
 - JSON Schema **draft 2020-12**.
@@ -391,7 +391,7 @@ Lucene은 정렬용 doc values를 하나 더 두어야 하고 ClickHouse는 `ORD
 
 **능력 알림.** 세 연산은 `capabilities().filterOps`에 `"ends_with"`·`"wildcard"`·`"regex"`로 알린다. 알리지 않은 엔진의 질의는 위 계층이 실행 전에 거절한다(4.10, query-engine.md §5.12). 문법·상한 검사(4.18·4.19)는 **엔진과 무관한 IR 규칙**이라 위 계층(H `QueryValidator`) 한 곳이 먼저 본다(§4 검사 순서 ②).
 
-예제: [q24](examples/pending-search/q24-ends-with.json)(끝 일치), [q25](examples/pending-search/q25-wildcard.json)(와일드카드), [q26](examples/pending-search/q26-regex.json)(정규식), [q27](examples/pending/q27-regex-top-n.json)(정규식으로 거른 상위 출발지).
+예제: [q24](examples/search/q24-ends-with.json)(끝 일치), [q25](examples/search/q25-wildcard.json)(와일드카드), [q26](examples/search/q26-regex.json)(정규식), [q27](examples/stats/q27-regex-top-n.json)(정규식으로 거른 상위 출발지).
 
 ## 4. 스키마가 강제하지 못하는 규칙 (엔진이 검사한다)
 
@@ -509,10 +509,10 @@ IR의 좌변은 **공통 모델 필드 이름**(`schema/model`, A1)이다. 원�
 | SC D4 | `stats/q16-attacks-open-count.json` | S8. 원천 `attacks`, `attack_state = open`인 공격 수("진행 중 N") |
 | SC M-DD1·A-DD3 | `stats/q17-attacks-by-zone.json` | S8. 원천 `attacks`, `group_by(zone, attack_id, attack_state)` + 시작·마지막·최고 속도. q13(원본)과 같은 질문 |
 | SC M-DD2·D12·A-DD1 | `search/q18-attacks-open-list.json` | S8. 원천 `attacks` 검색, 진행 중만, 시작 시각 내림차순 |
-| I3 끝 일치 | `pending-search/q24-ends-with.json` | S15. 공격명이 `RCE`로 끝남 |
-| I3 와일드카드 | `pending-search/q25-wildcard.json` | S15. `EXPLOIT*SMB*`(앞뒤 고정 — 3.43) |
-| I3 정규식 | `pending-search/q26-regex.json` | S15. `ET (SCAN\|POLICY) .*` |
-| I3 정규식 + 집계 | `pending/q27-regex-top-n.json` | S15. 정규식으로 거른 위협의 출발지 상위 10 |
+| I3 끝 일치 | `search/q24-ends-with.json` | S15. 공격명이 `RCE`로 끝남 |
+| I3 와일드카드 | `search/q25-wildcard.json` | S15. `EXPLOIT*SMB*`(앞뒤 고정 — 3.43) |
+| I3 정규식 | `search/q26-regex.json` | S15. `ET (SCAN\|POLICY) .*` |
+| I3 정규식 + 집계 | `stats/q27-regex-top-n.json` | S15. 정규식으로 거른 위협의 출발지 상위 10 |
 
 **카운터 합계 행 규칙 (S8, A11·F11 정리).** 카운터 위젯이 "장비 전체" 양을 구할 때:
 

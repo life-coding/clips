@@ -178,7 +178,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         entities.ifPresent(rows -> sources.add(Source.ENTITIES.wireName()));
         this.capabilities = new Capabilities(
                 Set.of("and", "or", "not", "eq", "ne", "lt", "lte", "gt", "gte", "in", "range",
-                        "contains", "starts_with", "exists"),
+                        "contains", "starts_with", "ends_with", "wildcard", "regex", "exists"),
                 Set.of("count", "distinct_count", "top_n", "time_series", "group_by"),
                 Set.of("count", "distinct_count", "sum", "min", "max", "avg", "percentile"),
                 Set.of("1s", "10s", "30s", "1m", "5m", "10m", "15m", "30m", "1h", "6h", "12h", "1d", "7d", "30d"),
@@ -1334,6 +1334,7 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
             case FilterNode.In in -> out.add(in.field());
             case FilterNode.Range r -> out.add(r.field());
             case FilterNode.Match m -> out.add(m.field());
+            case FilterNode.Pattern p -> out.add(p.field());
             case FilterNode.Exists e -> out.add(e.field());
         }
     }

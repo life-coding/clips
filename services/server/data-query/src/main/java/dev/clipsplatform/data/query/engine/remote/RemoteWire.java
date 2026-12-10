@@ -459,7 +459,7 @@ public final class RemoteWire {
                     ProblemTypes.INVALID_TIME_RANGE, ProblemTypes.UNKNOWN_FIELD,
                     ProblemTypes.FIELD_TYPE_MISMATCH, ProblemTypes.LITERAL_TYPE_MISMATCH,
                     ProblemTypes.UNKNOWN_SORT_KEY, ProblemTypes.QUERY_TOO_COMPLEX,
-                    ProblemTypes.INVALID_CURSOR -> 400;
+                    ProblemTypes.INVALID_CURSOR, ProblemTypes.INVALID_PATTERN -> 400;
             case ProblemTypes.NOT_FOUND -> 404;
             case ProblemTypes.LIMIT_EXCEEDED, ProblemTypes.UNSUPPORTED_CAPABILITY -> 422;
             case ProblemTypes.ENGINE_UNAVAILABLE -> 503;
