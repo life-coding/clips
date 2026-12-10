@@ -262,6 +262,19 @@ export function RunScreen() {
               </table>
             </Card>
           </div>
+          {status.counters != null && (
+            <div className="lg-span-12">
+              <Card title="카운터·상태 로그" hint="시나리오의 카운터(B6). 이벤트와 따로 연결 하나로 보내므로 위 EPS·보낸 수에 들지 않는다.">
+                <div className="lg-row" style={{ gap: 24, flexWrap: 'wrap' }}>
+                  <span>구간 <strong>{num(status.counters.ticks)}</strong></span>
+                  <span>보낸 줄 <strong>{num(status.counters.sent_lines)}</strong> ({bytes(status.counters.sent_bytes)})</span>
+                  <span>공격 시작 <strong>{num(status.counters.attacks_started)}</strong></span>
+                  <span>전송 실패 <strong>{num(status.counters.send_errors)}</strong> 구간</span>
+                  <span className="lg-muted">대상 {status.counters.target ?? '—'} · 마지막 구간 <span className="lg-mono">{status.counters.last_tick_at ?? '—'}</span></span>
+                </div>
+              </Card>
+            </div>
+          )}
         </div>
       )}
     </Page>

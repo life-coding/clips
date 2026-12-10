@@ -552,6 +552,16 @@ export interface components {
                     label?: string;
                 }[];
             }[];
+            /** @description `Scenario.counters.modules`에 쓸 수 있는 카운터·상태 모듈(B6). 없으면 카운터를 모르는 도구다 */
+            counter_modules?: {
+                key: string;
+                label?: string;
+                /** @description 장비 유형 이름(`device_types[].name`) */
+                device_type: string;
+                module_id?: number | null;
+                /** @description 공격 일정의 시작·끝 줄 모듈(`Attack_Start`·`Attack_End`)이면 참 */
+                attack?: boolean;
+            }[];
             /** @description A8 이후 장비 유형(NGFW·IPS·DDOS·ATP·EPP·SYSTEM). 내장 템플릿의 모듈 목록도 이 유형만 담는다 */
             device_types: {
                 code: number;
@@ -1040,6 +1050,7 @@ export interface components {
                 start: components["schemas"]["Timestamp"];
                 end: components["schemas"]["Timestamp"];
             } | null;
+            counters?: components["schemas"]["CounterPlan"];
             options?: components["schemas"]["RunOptions"];
             verify?: components["schemas"]["VerifySpec"];
             /** @description 시나리오와 함께 들고 다니는 사용자 템플릿 */
@@ -1104,6 +1115,84 @@ export interface components {
              */
             mode: "unlimited";
         };
+        /**
+         * 카운터·상태 로그 (B6)
+         * @description `loggen counters`(B5)와 같은 생성기를 시나리오 안에서 돌린다. 장비 유형마다 `devices`대, 장비마다 존(인터페이스)
+         *     `zones`개의 카운터·상태 줄을 **구간(`interval_seconds`)마다 한 묶음**으로 만든다. 칸끼리 맞고(합계 = 합, 받음 = 통과 + 차단),
+         *     공격 구간(`attacks`)에는 그 존의 인바운드와 차단이 솟는다.
+         *
+         *     | 실행 | 동작 |
+         *     |---|---|
+         *     | 실시간(`time_range` 없음) | 벽시계 구간 경계마다 한 구간을 보낸다. 실행이 끝나면(정지·`stop`·마지막 단계) 함께 멈춘다 |
+         *     | 과거 구간(`time_range`) | 실행을 시작할 때 `(start, end]`의 구간 전부를 기다리지 않고 보낸다. 이벤트 송신과 따로 돈다 |
+         *
+         *     - 카운터 줄은 이벤트 속도(`rate`)·`stop.count`에 들지 않는다. 이벤트 부하 경로(워커·토큰 버킷)와 **따로 연결 하나**로
+         *       보낸다 — 카운터를 켜도 이벤트 부하의 EPS가 바뀌지 않는다.
+         *     - 보낼 곳은 `targets[target_index]`다(그 대상의 `source_ip`로 보낸다 — ingest는 DDOS 장비를 송신 주소로 알아본다).
+         *       `target_by_ref`면 저장한 대상을 쓴다.
+         *     - 장비 이름은 `<유형>-01`부터(B4 씨앗 장비와 같다). 모듈이 정하는 장비 유형만 만든다.
+         *     - 생략한 칸은 `loggen counters`의 기본값이다. 공격은 `attacks`가 있을 때만 만든다(없거나 `null`이면 공격 없음).
+         *
+         */
+        CounterPlan: {
+            /**
+             * @description 카운터 줄을 보낼 `targets[]`의 번호(0부터). 목록 밖이면 점검 오류
+             * @default 0
+             */
+            target_index?: number;
+            /** @description 카운터 모듈 키(`Catalog.counter_modules[].key`). 생략하면 전부 */
+            modules?: string[];
+            /**
+             * @description 장비 유형마다 만들 장비 수
+             * @default 1
+             */
+            devices?: number;
+            /**
+             * @description 장비 하나의 존(DDOS)·인터페이스(NGFW·IPS) 수
+             * @default 4
+             */
+            zones?: number;
+            /**
+             * @description 송출 주기이자 카운터 한 줄이 덮는 구간. security-content.md §5.4의 "10초에 한 줄"
+             * @default 10
+             */
+            interval_seconds?: number;
+            /**
+             * @description `delta_time` 칸의 단위(로그 정의의 설명과 예시가 달라 어플라이언스에서 확인할 값, B5 결정 5)
+             * @default s
+             * @enum {string}
+             */
+            delta_unit?: "s" | "ms";
+            /**
+             * @description 존 하나의 평상시 인바운드 bit/s. 존·장비·시각마다 흔든다
+             * @default 200000000
+             */
+            base_bps?: number;
+            attacks?: components["schemas"]["AttackPlan"];
+        } | null;
+        /**
+         * 공격 일정
+         * @description `Attack_Start`·`Attack_End` 모듈이 있는 장비 유형(DDOS)에만 생긴다. 장비마다 한 번에 하나, 시작 간격은 평균
+         *     `every_seconds`(지수 분포), 길이는 `min_seconds`~`max_seconds`. 공격 중 존 하나·프로토콜 하나의 인바운드가 `factor`배가
+         *     되고 대부분 차단된다. 같은 `seed`면 같은 일정이다.
+         *
+         */
+        AttackPlan: {
+            /** @description 장비 하나의 평균 공격 간격 */
+            every_seconds: number;
+            /** @default 120 */
+            min_seconds?: number;
+            /**
+             * @description `min_seconds` 이상
+             * @default 360
+             */
+            max_seconds?: number;
+            /**
+             * @description 공격 중 그 존 인바운드 트래픽의 배수
+             * @default 8
+             */
+            factor?: number;
+        } | null;
         /** @description 먼저 닿는 쪽에서 멈춘다. `rate.mode`가 `steps`면 생략해도 된다 */
         StopCondition: {
             duration_seconds?: number | null;
@@ -1231,6 +1320,8 @@ export interface components {
             planned_events?: components["schemas"]["Count"];
             /** @description 템플릿 표본 평균 크기로 어림한 값 */
             planned_bytes?: components["schemas"]["Bytes"];
+            /** @description `counters`가 있으면 구간 하나의 최대 카운터 줄 수(공격 시작·끝 줄 포함 — 평소 구간은 그보다 적다). 없으면 `null` */
+            counter_lines_per_tick?: number | null;
             /** @description 시나리오에 없으면 이번 점검이 고른 값(실행 때 다시 고른다) */
             seed?: number;
         };
@@ -1279,10 +1370,28 @@ export interface components {
             totals?: components["schemas"]["RunCounters"];
             targets?: components["schemas"]["TargetStatus"][];
             modules?: components["schemas"]["ModuleStatus"][];
+            counters?: components["schemas"]["CounterStatus"];
             /** @description 1초 표본(최근 300개까지, `since_seq` 뒤의 것만) */
             samples?: components["schemas"]["RunSample"][];
             error?: string | null;
         };
+        /**
+         * 카운터 줄 송신 (B6)
+         * @description `Scenario.counters`가 있을 때만. 없으면 `null`. 이벤트 수치(`totals`)와 따로 센다
+         */
+        CounterStatus: {
+            /** @description 보낸 구간 수 */
+            ticks: components["schemas"]["Count"];
+            sent_lines: components["schemas"]["Count"];
+            sent_bytes: components["schemas"]["Bytes"];
+            /** @description 보내지 못한 구간(배치) 수 */
+            send_errors: components["schemas"]["Count"];
+            attacks_started: components["schemas"]["Count"];
+            /** @description 마지막으로 보낸 구간의 시각(줄에 적힌 시각) */
+            last_tick_at?: components["schemas"]["Timestamp"] | null;
+            /** @description 보낸 대상 이름 */
+            target?: string | null;
+        } | null;
         /** @description 누적값. 실행 시작부터 */
         RunCounters: {
             /** @description 직전 1초 동안 끝까지 나간 건수 */
@@ -1374,6 +1483,7 @@ export interface components {
             totals: components["schemas"]["RunCounters"];
             targets: components["schemas"]["TargetStatus"][];
             modules: components["schemas"]["ModuleStatus"][];
+            counters?: components["schemas"]["CounterStatus"];
             /** @description 단계 부하의 단계별 결과 */
             steps?: {
                 index: number;

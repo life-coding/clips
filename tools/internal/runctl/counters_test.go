@@ -43,8 +43,8 @@ func TestCountersBackfillRun(t *testing.T) {
 		t.Fatalf("구간당 줄 수 %v", v.CounterLinesPerTick)
 	}
 	c := New(Options{Store: st, Version: "test"})
-	if _, err := c.Start(p); err != nil {
-		t.Fatal(err)
+	if _, startErr := c.Start(p); startErr != nil {
+		t.Fatal(startErr)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -101,8 +101,8 @@ func TestCountersStopWithRealtimeRun(t *testing.T) {
 		t.Fatalf("점검 실패: %+v", v.Errors)
 	}
 	c := New(Options{Store: st})
-	if _, err := c.Start(p); err != nil {
-		t.Fatal(err)
+	if _, startErr := c.Start(p); startErr != nil {
+		t.Fatal(startErr)
 	}
 	time.Sleep(1500 * time.Millisecond)
 	if st := c.Status(0); st.Counters == nil {
