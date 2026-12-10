@@ -295,11 +295,11 @@ public final class TestRecords {
                         put(fields, "ddos.rate", (long) (i % 7) * 1000L);
                     }
                 }
-                case "auth_vpn", "system" -> {
-                    // A23(#207)의 VPN·관리자 감사 표. 카테고리 칸 없이 공통·장비 칸만 — 난수를 쓰지 않아 다른 카테고리의
-                    // 난수열이 바뀌지 않는다.
+                default -> {
+                    // 그 밖의 카테고리(A23의 auth_vpn·system·file_malware 등): 카테고리 칸 없이 공통·장비 칸만. 스키마에
+                    // 카테고리가 더해질 때마다 이 생성기가 통합 시험 전체를 초기화에서 멈추게 하지 않는다(H20에서 두 번 그랬다).
+                    // 난수를 쓰지 않아 다른 카테고리의 난수열이 바뀌지 않는다.
                 }
-                default -> throw new IllegalStateException(module.category());
             }
             addDeviceFields(fields, module, random);
             long device = 11 + random.nextInt(4);
