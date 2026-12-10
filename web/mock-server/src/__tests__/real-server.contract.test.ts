@@ -11,7 +11,8 @@
  *   REAL_SERVER_URL=http://127.0.0.1:8080 pnpm --filter @web/mock-server test real-server
  *
  * 대상 server의 저장소에는 **최근 2시간 안의** 데이터가 조금 있어야 한다. 부하를 걸지 않는다.
- * 콘텐츠 스모크만 돌리려면 `-t 콘텐츠`(J21 — 위젯 원천 질의를 하나씩 순서대로 보낸다).
+ * 콘텐츠 스모크만 돌리려면 `-t 콘텐츠`(J21 — 위젯 원천 질의를 하나씩 순서대로 보낸다). 필수 인자 화면은 데이터에서 고른 견본 값으로
+ * 화면과 같은 인자 조건을 붙인다(J25, B8 제안) — 견본이 없으면 그 화면 위젯은 건너뛰고 표에 적는다.
  */
 import { afterAll, describe, expect, it } from 'vitest';
 import { IR_EXAMPLES } from '@web/api-client';
@@ -79,6 +80,85 @@ async function expectSchema(
   if (!ok) expect.soft(contentType, `${label}: Problem은 application/problem+json`).toContain('problem+json');
   expect.soft(valid, `${label}: ${verdict}`).toBe(true);
   return json;
+}
+
+interface SmokeParam {
+  readonly name: string;
+  readonly type: string;
+  readonly fields: readonly string[];
+  readonly required?: boolean;
+}
+interface SmokeItem {
+  readonly widget: string;
+  readonly param_fields?: Readonly<Record<string, readonly string[]>>;
+}
+interface SmokeBoard {
+  readonly params?: readonly SmokeParam[];
+  readonly layout?: { readonly items?: readonly SmokeItem[] };
+  readonly views?: readonly { readonly layout?: { readonly items?: readonly SmokeItem[] } }[];
+  readonly widgets?: Record<
+    string,
+    {
+      availability?: { state?: string };
+      source?: { kind?: string; request?: Record<string, unknown>; bind?: readonly { param: string; field: string }[] };
+    }
+  >;
+}
+interface IrLiteralValue {
+  readonly type: string;
+  readonly value: string | number;
+}
+
+/** 위젯 → 자리의 인자 필드(server가 펼친 `param_fields`, 처음 나온 자리). 보기가 있으면 보기 자리까지. */
+function slotParamFields(board: SmokeBoard): Map<string, Readonly<Record<string, readonly string[]>>> {
+  const out = new Map<string, Readonly<Record<string, readonly string[]>>>();
+  const items = [...(board.layout?.items ?? []), ...(board.views ?? []).flatMap((view) => view.layout?.items ?? [])];
+  for (const item of items) if (!out.has(item.widget) && item.param_fields !== undefined) out.set(item.widget, item.param_fields);
+  return out;
+}
+
+/** 화면과 같은 인자 조건(README §4.10·§4.21): 자리의 인자 필드마다 `eq`(여럿이면 `or`), `bind`는 그 필드에 `eq`. */
+function paramNodes(fields: Readonly<Record<string, readonly string[]>>, bind: readonly { param: string; field: string }[], params: ReadonlyMap<string, IrLiteralValue>): unknown[] {
+  const nodes: unknown[] = [];
+  for (const [name, names] of Object.entries(fields)) {
+    const value = params.get(name);
+    if (value === undefined || names.length === 0) continue;
+    const eqs = names.map((field) => ({ op: 'eq', field, value }));
+    nodes.push(eqs.length === 1 ? eqs[0] : { op: 'or', nodes: eqs });
+  }
+  for (const entry of bind) {
+    const value = params.get(entry.param);
+    if (value !== undefined) nodes.push({ op: 'eq', field: entry.field, value });
+  }
+  return nodes;
+}
+
+function andOf(nodes: readonly unknown[]): unknown {
+  const kept = nodes.filter((node) => node !== undefined && node !== null);
+  return kept.length === 0 ? undefined : kept.length === 1 ? kept[0] : { op: 'and', nodes: kept };
+}
+
+/**
+ * 인자의 견본 값(J25): 인자 필드를 차례로 보고, 그 기간 레코드에서 가장 많은 값(`top_n` 1). 레코드 필드가 아니면(원천 칸) 다음 필드.
+ * 같은 (필드 목록, 타입)은 한 번만 묻는다.
+ */
+async function sampleValue(param: SmokeParam, cache: Map<string, unknown>): Promise<IrLiteralValue | null> {
+  const key = `${param.type}:${param.fields.join(',')}`;
+  if (cache.has(key)) return cache.get(key) as IrLiteralValue | null;
+  let found: IrLiteralValue | null = null;
+  for (const field of param.fields) {
+    const { status, json } = await call('POST', '/api/v1/stats/query', { ir: { version: 'v0', time_range: TIME_RANGE, aggregation: { kind: 'top_n', field, limit: 5 } } });
+    if (status !== 200) continue;
+    const values = ((json as { result?: { rows?: unknown[][] } }).result?.rows ?? []).map((row) => row[0]).filter((value) => value !== null && value !== '' && value !== '0.0.0.0');
+    const value = values[0];
+    if (typeof value === 'string' || typeof value === 'number') {
+      found = { type: param.type, value: param.type === 'int64' ? Number(value) : value };
+      break;
+    }
+  }
+  cache.set(key, found);
+  rows.push({ endpoint: `견본 인자 ${param.name}(${param.fields.join('·')})`, status: found === null ? 0 : 200, verdict: found === null ? '데이터에 값 없음' : `${String(found.value)}` });
+  return found;
 }
 
 describe.skipIf(BASE === '')('실제 server 대조 (J3)', () => {
@@ -164,28 +244,43 @@ describe.skipIf(BASE === '')('실제 server 대조 (J3)', () => {
     // 실제 데이터가 있는 server에서는 예제 20여 개가 기본 5초를 넘는다(B7) — 콘텐츠 스모크처럼 넉넉히 둔다.
   }, 120_000);
 
-  it('콘텐츠 스모크 (J21): 화면 목록·화면마다 Board, 쓸 수 있는 위젯의 원천 질의가 그대로 실행된다', async () => {
+  it('콘텐츠 스모크 (J21·J25): 화면 목록·화면마다 Board, 쓸 수 있는 위젯의 원천 질의 — 필수 인자는 데이터의 견본 값으로 화면과 같은 조건을 붙인다', async () => {
     const list = (await expectSchema('콘텐츠 화면 목록', 'GET', '/api/v1/content/boards', 'content.yaml', 'BoardListResponse')) as {
       items?: { id: string }[];
     };
     expect.soft(list.items?.length ?? 0, '팩이 화면을 내야 한다').toBeGreaterThan(0);
+    const samples = new Map<string, unknown>();
     for (const { id } of list.items ?? []) {
-      const board = (await expectSchema(`화면 ${id}`, 'GET', `/api/v1/content/boards/${encodeURIComponent(id)}`, 'content.yaml', 'Board')) as {
-        widgets?: Record<string, { availability?: { state?: string }; source?: { kind?: string; request?: Record<string, unknown> } }>;
-      };
-      // 원천 질의만(보조 질의·인자·then은 화면이 붙인다). 쓸 수 없다고 한 위젯은 보내지 않는다 — 그 판단이 맞는지는 server 시험이 본다.
+      const board = (await expectSchema(`화면 ${id}`, 'GET', `/api/v1/content/boards/${encodeURIComponent(id)}`, 'content.yaml', 'Board')) as SmokeBoard;
+      // J25(B8 제안): 필수 인자 화면은 화면이 늘 인자 조건을 붙여 보낸다 — 인자 없이 보내면 화면에 없는 질의(전체 훑기)를 재게 된다.
+      const params = new Map<string, IrLiteralValue>();
+      for (const param of board.params ?? []) {
+        if (param.required !== true) continue;
+        const literal = await sampleValue(param, samples);
+        if (literal !== null) params.set(param.name, literal);
+      }
+      const missing = (board.params ?? []).filter((param) => param.required === true && !params.has(param.name)).map((param) => param.name);
+      const slots = slotParamFields(board);
       for (const [widgetId, widget] of Object.entries(board.widgets ?? {})) {
         const source = widget.source;
         if (widget.availability?.state === 'unavailable' || source?.request === undefined) continue;
-        const ir = { ...source.request, time_range: TIME_RANGE };
+        if (missing.length > 0) {
+          // 데이터에 견본이 없으면 인자 없이 보내지 않는다(화면이 보내지 않는 질의다).
+          rows.push({ endpoint: `위젯 ${widgetId} — 인자 ${missing.join(',')} 견본 없음`, status: 0, verdict: '건너뜀' });
+          continue;
+        }
+        const nodes = paramNodes(slots.get(widgetId) ?? {}, source.bind ?? [], params);
+        const filter = andOf([source.request['filter'], ...nodes]);
+        const ir = { ...source.request, ...(filter === undefined ? {} : { filter }), time_range: TIME_RANGE };
+        const label = `위젯 ${widgetId}${nodes.length > 0 ? ` (인자 ${[...params].map(([name, value]) => `${name}=${String(value.value)}`).join(',')})` : ''}`;
         if (source.kind === 'stats') {
-          await expectSchema(`위젯 ${widgetId}`, 'POST', '/api/v1/stats/query', 'data-query.yaml', 'StatsResponse', { ir });
+          await expectSchema(label, 'POST', '/api/v1/stats/query', 'data-query.yaml', 'StatsResponse', { ir });
         } else if (source.kind === 'search') {
-          await expectSchema(`위젯 ${widgetId}`, 'POST', '/api/v1/logs/search', 'data-query.yaml', 'SearchResponse', { ir });
+          await expectSchema(label, 'POST', '/api/v1/logs/search', 'data-query.yaml', 'SearchResponse', { ir });
         }
       }
     }
-  }, 120_000);
+  }, 300_000);
 
   it('양쪽 비교', async () => {
     await expectSchema('비교(통계)', 'POST', '/api/v1/query/compare', 'data-query.yaml', 'CompareResponse', {
