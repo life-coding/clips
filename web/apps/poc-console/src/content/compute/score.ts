@@ -6,7 +6,7 @@
  */
 import type { VizScore } from '@web/api-client';
 import type { ResultRow } from '../model.ts';
-import { keyOf, matchesAll } from './rows.ts';
+import { keyOf, matchesAll, type RangeMs } from './rows.ts';
 
 /** server가 푼 항목(모델 값이 더해진 것). */
 export interface ExpandedFactor {
@@ -53,8 +53,15 @@ function roundHalfUp(value: number): number {
 /**
  * 원천 행(`main`) + 보조 질의 결과 → 점수 행. 점수 ≥ min_score(기본 1)인 키를 점수 큰 순(같으면 원천 순서) top개.
  * 행 = 원천 행 + 이은 칸 + `name`(점수) + `reasons`(ScoreReason[]).
+ * S14: 입력 행의 키는 점수 칸의 `key` 칸(기본 `score.key`)에서 읽는다 — 원천 `entities`의 `entity_ip`를 `src_ip` 키에 잇는다.
+ * `where`의 `within_range`는 `range`(화면 기간)로 읽는다. 기간이 없으면 그 조건은 거짓.
  */
-export function computeScores(score: ExpandedScore, main: readonly ResultRow[], inputs: ReadonlyMap<string, readonly ResultRow[]>): ResultRow[] {
+export function computeScores(
+  score: ExpandedScore,
+  main: readonly ResultRow[],
+  inputs: ReadonlyMap<string, readonly ResultRow[]>,
+  range?: RangeMs,
+): ResultRow[] {
   const candidates: { key: string; row: ResultRow; order: number }[] = [];
   const seen = new Set<string>();
   main.forEach((row, order) => {
@@ -63,27 +70,30 @@ export function computeScores(score: ExpandedScore, main: readonly ResultRow[], 
     seen.add(key);
     candidates.push({ key, row, order });
   });
-  // 이은 칸마다 키 → 행들(한 번 묶어 둔다).
+  // (입력, 키 칸)마다 키 → 행들(한 번 묶어 둔다).
   const index = new Map<string, Map<string, ResultRow[]>>();
-  const rowsOf = (input: string): Map<string, ResultRow[]> => {
-    let byKey = index.get(input);
+  const rowsOf = (input: string, keyColumn: string): Map<string, ResultRow[]> => {
+    const id = `${input}\u0000${keyColumn}`;
+    let byKey = index.get(id);
     if (byKey === undefined) {
       byKey = new Map();
       for (const row of input === 'main' ? main : (inputs.get(input) ?? [])) {
-        const key = keyOf(row[score.key]);
+        const key = keyOf(row[keyColumn]);
         if (key === null) continue;
         const list = byKey.get(key);
         if (list === undefined) byKey.set(key, [row]);
         else list.push(row);
       }
-      index.set(input, byKey);
+      index.set(id, byKey);
     }
     return byKey;
   };
   const scored = candidates.map(({ key, row, order }) => {
     const joined: Record<string, number | null> = {};
     for (const column of score.columns) {
-      const matching = (rowsOf(column.input ?? 'main').get(key) ?? []).filter((candidate) => matchesAll(candidate, column.where));
+      const matching = (rowsOf(column.input ?? 'main', column.key ?? score.key).get(key) ?? []).filter((candidate) =>
+        matchesAll(candidate, column.where, range),
+      );
       const values = matching.map((candidate) => candidate[column.column]).filter((value): value is number => typeof value === 'number' && Number.isFinite(value));
       joined[column.name] = (column.agg ?? 'sum') === 'max' ? (values.length === 0 ? null : Math.max(...values)) : values.reduce((sum, value) => sum + value, 0);
     }

@@ -93,6 +93,21 @@ function mockExamples(widgets: Record<string, Json>, boards: Record<string, Json
   appendSlot(boards, widgets, 'monitor.security', 'ddos', id, 12, 5);
 }
 
+/**
+ * S14 목 예제(J22): 위험 점수 RK1을 예제 모양으로 — 보조 질의 `high` + `seen`(원천 entities, 점수 칸 `key: entity_ip`·`where within_range`, 항목 "처음 봄").
+ * 실제 팩은 A가 J22 뒤에 같은 모양으로 바꾼다(S14 "다음 작업"). 같은 ID라 팩 자리(Dashboard 전체 보기)에 그대로 나온다.
+ * 모델(`scores.source_risk`)도 예제의 것으로 — 위젯과 모델의 항목이 맞아야 한다(V23).
+ */
+function s14RiskExample(widgets: Record<string, Json>, scores: Record<string, Json>, exampleScores: Readonly<Record<string, Json>>): void {
+  const example = readDir('widgets').find((widget) => widget['id'] === 'analysis.source_risk');
+  const model = exampleScores['source_risk'];
+  if (example === undefined || model === undefined || widgets['analysis.source_risk'] === undefined) return;
+  const base = widgets['analysis.source_risk'];
+  // 자리 새로고침 등 팩 쪽 배치 정보는 위젯이 아니라 자리에 있다. 위젯은 예제로 통째로 바꾼다(제목·질문은 팩 글자 유지).
+  widgets['analysis.source_risk'] = { ...example, title: base['title'] ?? example['title'], question: base['question'] ?? example['question'] };
+  scores['source_risk'] = model;
+}
+
 /** 팩 + S11 예제(위 머리말 규칙). */
 export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & { readonly entities?: Readonly<Record<string, Json>>; readonly scores?: Readonly<Record<string, Json>> }): PackParts {
   const widgets: Record<string, Json> = { ...pack.widgets };
@@ -110,7 +125,9 @@ export function overlayExamples(pack: Omit<PackParts, 'entities' | 'scores'> & {
   const constants = JSON.parse(readFileSync(resolve(EXAMPLES, 'constants.json'), 'utf8')) as Json;
   const entities = pack.entities ?? (isRecord(constants['entities']) ? (constants['entities'] as Record<string, Json>) : {});
   // 점수 모델: 팩(A17b부터 `scores`)이 원본, 없으면(옛 팩) 예제.
-  const scores = pack.scores ?? (isRecord(constants['scores']) ? (constants['scores'] as Record<string, Json>) : {});
+  const exampleScores = isRecord(constants['scores']) ? (constants['scores'] as Record<string, Json>) : {};
+  const scores: Record<string, Json> = { ...(pack.scores ?? exampleScores) };
+  s14RiskExample(widgets, scores, exampleScores);
   return { constants: pack.constants, widgets, boards, entities, scores };
 }
 
