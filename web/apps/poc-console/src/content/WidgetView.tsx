@@ -141,6 +141,8 @@ export interface Interactor {
   readonly quick: (target: ClickTarget) => QuickActions;
   /** 표에서 `↑` `↓`로 옮긴 행: 옆 패널이 열려 있으면 그 행의 개체로 바꾼다(J17). */
   readonly follow: (target: ClickTarget) => void;
+  /** 시계열에서 끌어 고른 구간으로 기간 좁히기(J23, `time_zoom` — 되돌리기 Ctrl+Z). */
+  readonly zoom?: (fromMs: number, toMs: number) => void;
 }
 
 /** 부품이 알린 누르기 → 누른 자리. */
@@ -148,6 +150,8 @@ export interface PickInfo {
   readonly place: Place;
   readonly column: string | null;
   readonly bucket?: { readonly startMs: number; readonly spanMs: number };
+  /** 표의 보이는 행(J23). */
+  readonly siblings?: readonly ResultRow[];
 }
 
 const DEFAULT_PICK: PickIntent = { intent: 'default', newTab: false, x: 0, y: 0, anchor: null };
@@ -224,7 +228,16 @@ export function WidgetView(props: WidgetViewProps) {
   const interactor = widget.interaction === undefined ? null : (props.makeInteractor?.(widget, item, context, conditions.extra ?? []) ?? null);
   const drill = (row: ResultRow, info: PickInfo, pick: PickIntent = DEFAULT_PICK): void => {
     if (interactor !== null) {
-      interactor.act({ place: info.place, row, column: info.column, ...(info.bucket === undefined ? {} : { bucket: info.bucket }) }, pick);
+      interactor.act(
+        {
+          place: info.place,
+          row,
+          column: info.column,
+          ...(info.bucket === undefined ? {} : { bucket: info.bucket }),
+          ...(info.siblings === undefined ? {} : { siblings: info.siblings }),
+        },
+        pick,
+      );
       return;
     }
     // v1(S11-IA 이전 server): 누르면 드릴다운 대상으로 간다. 메뉴·빼기 키는 뜻이 없다.
@@ -235,7 +248,8 @@ export function WidgetView(props: WidgetViewProps) {
   const quick =
     interactor === null
       ? undefined
-      : (row: ResultRow, column: string): QuickActions => interactor.quick({ place: widget.source.kind === 'search' ? 'row' : 'value', row, column });
+      : (row: ResultRow, column: string, siblings?: readonly ResultRow[]): QuickActions =>
+          interactor.quick({ place: widget.source.kind === 'search' ? 'row' : 'value', row, column, ...(siblings === undefined ? {} : { siblings }) });
   const follow = interactor === null ? undefined : (row: ResultRow): void => interactor.follow({ place: 'value', row, column: null });
   const target = interactor === null ? drillLabel(widget.drilldown, boardTitles) : null;
   const bodyHeight = frameHeight(item.h) - FRAME_CHROME_PX;
@@ -377,6 +391,7 @@ export function WidgetView(props: WidgetViewProps) {
             onDrill={drill}
             {...(quick === undefined ? {} : { quick })}
             {...(follow === undefined ? {} : { follow })}
+            {...(interactor?.zoom === undefined ? {} : { onZoomRange: interactor.zoom })}
             expandedRow={props.expandedRow ?? null}
             {...(props.onCollapse === undefined ? {} : { onCollapse: props.onCollapse })}
           />
@@ -403,10 +418,12 @@ interface VizBodyProps {
   readonly interactive: boolean;
   readonly context: DrillContext | null;
   readonly onDrill: (row: ResultRow, info: PickInfo, pick?: PickIntent) => void;
-  readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly quick?: (row: ResultRow, column: string, siblings?: readonly ResultRow[]) => QuickActions;
   readonly follow?: (row: ResultRow) => void;
   readonly expandedRow: ResultRow | null;
   readonly onCollapse?: () => void;
+  /** 끌어 고른 구간(J23). 새 누르기 모델에서만. */
+  readonly onZoomRange?: (fromMs: number, toMs: number) => void;
 }
 
 function VizBody(props: VizBodyProps) {
@@ -496,6 +513,9 @@ function VizBody(props: VizBodyProps) {
           height={Math.max(80, height - legendRoom)}
           label={widget.title}
           {...(viz.kind === 'mirror_area' ? { upLabel: labeler.label(viz.split.column, viz.split.up), downLabel: labeler.label(viz.split.column, viz.split.down) } : {})}
+          {...(props.onZoomRange === undefined
+            ? {}
+            : { onRange: (from: number, to: number) => props.onZoomRange?.(shaped.bucketsMs[from] ?? 0, (shaped.bucketsMs[to] ?? 0) + spanMs) })}
           {...(drillable
             ? {
                 onPick: (bucketIndex: number, seriesKey: string | null, pick?: PickIntent) =>
@@ -580,7 +600,9 @@ function VizBody(props: VizBodyProps) {
           truncated={data.truncated}
           labeler={labeler}
           drillable={drillable}
-          onDrill={(row, column, pick) => onDrill(row, { place: widget.source.kind === 'search' ? 'row' : 'value', column }, pick)}
+          onDrill={(row, column, pick, siblings) =>
+            onDrill(row, { place: widget.source.kind === 'search' ? 'row' : 'value', column, ...(siblings === undefined ? {} : { siblings }) }, pick)
+          }
           {...(props.quick === undefined ? {} : { quick: props.quick })}
           {...(props.follow === undefined ? {} : { follow: props.follow })}
           expandedRow={props.expandedRow}
@@ -590,11 +612,11 @@ function VizBody(props: VizBodyProps) {
     }
     case 'chain':
       if (data.aux === undefined && rows.length === 0) return <div className="cb-placeholder">값을 넣으면 보인다</div>;
-      return <ChainBody viz={viz} data={data} labeler={labeler} />;
+      return <ChainBody viz={viz} data={data} labeler={labeler} widget={widget} context={context} />;
     case 'phase_compare':
       return <PhaseBody viz={viz} data={data} label={widget.title} />;
     case 'layers':
-      return <LayersBody viz={viz} data={data} labeler={labeler} height={height} label={widget.title} />;
+      return <LayersBody viz={viz} data={data} labeler={labeler} height={height} label={widget.title} {...(props.onZoomRange === undefined ? {} : { onZoomRange: props.onZoomRange })} />;
     case 'event_strip':
       return (
         <EventStripBody
@@ -722,8 +744,8 @@ function TableBody({
   readonly truncated: boolean;
   readonly labeler: Labeler;
   readonly drillable: boolean;
-  readonly onDrill: (row: ResultRow, column: string | null, pick?: PickIntent) => void;
-  readonly quick?: (row: ResultRow, column: string) => QuickActions;
+  readonly onDrill: (row: ResultRow, column: string | null, pick?: PickIntent, siblings?: readonly ResultRow[]) => void;
+  readonly quick?: (row: ResultRow, column: string, siblings?: readonly ResultRow[]) => QuickActions;
   readonly follow?: (row: ResultRow) => void;
   readonly expandedRow: ResultRow | null;
   readonly onCollapse?: () => void;
@@ -745,7 +767,7 @@ function TableBody({
           onCellPick: (key: string, column: string | null, intent: PickIntent) => {
             const row = shownRows[Number(key)];
             if (row === undefined) return;
-            onDrill(row, column, intent);
+            onDrill(row, column, intent, shownRows.slice(0, limit));
           },
           onRowStep: (key: string) => {
             const row = shownRows[Number(key)];
@@ -754,7 +776,7 @@ function TableBody({
           cellExtra: (key: string, column: string) => {
             const row = shownRows[Number(key)];
             if (row === undefined) return null;
-            return <CellActions actions={quick(row, column)} value={labeler.label(column, row[column])} />;
+            return <CellActions actions={quick(row, column, shownRows.slice(0, limit))} value={labeler.label(column, row[column])} />;
           },
         }
       : {

@@ -34,6 +34,16 @@ export interface DrawerEntry extends PeekRef {
   readonly field?: string;
   /** 표의 `↑` `↓`로 넘어온 개체(J17) — 초점은 표에 남긴다(패널 제목으로 옮기면 다음 `↓`가 표에 닿지 않는다). */
   readonly stepped?: boolean;
+  /**
+   * 옆 패널 안 표에서 연 개체(J23): 그 표의 앞뒤 행 개체 목록과 지금 자리. 패널이 표를 덮으므로 `↑` `↓`(패널 제목에서)·‹ › 단추로
+   * 앞뒤 행의 개체로 넘긴다(쌓지 않고 바꾼다 — 보드 표의 J17 넘기기와 같다).
+   */
+  readonly siblings?: readonly DrawerSibling[];
+  readonly index?: number;
+}
+
+export interface DrawerSibling extends PeekRef {
+  readonly field?: string;
 }
 
 export interface EntityDrawerProps {
@@ -47,6 +57,8 @@ export interface EntityDrawerProps {
   readonly boardTitles: ReadonlyMap<string, string>;
   readonly onBack: () => void;
   readonly onClose: () => void;
+  /** 앞뒤 행 개체로 넘기기(J23, `entry.siblings`가 있을 때). */
+  readonly onStep?: (delta: -1 | 1) => void;
   /** 보던 화면에 알약을 더한다. */
   readonly onFilter: (field: string, value: string, op: 'eq' | 'ne') => void;
   readonly onDrill: (action: DrillAction) => void;
@@ -107,6 +119,10 @@ export function EntityDrawer(props: EntityDrawerProps) {
     setWidth((current) => clampWidth(current + (event.key === 'ArrowLeft' ? 40 : -40)));
   };
 
+  const siblingCount = entry.siblings?.length ?? 0;
+  const index = entry.index ?? -1;
+  const stepping = props.onStep !== undefined && siblingCount > 1 && index >= 0;
+
   // “이 값만 보기”: 누른 칸의 필드, 모르면 개체 필드 중 보던 화면이 쓸 수 있는 첫 것. 넓히지 않는다(§4.20).
   const filterField = entry.field !== undefined && parentFields.has(entry.field) ? entry.field : entity.fields.find((field) => parentFields.has(field)) ?? null;
   const literal = toLiteral(entity.type, entry.value);
@@ -153,9 +169,37 @@ export function EntityDrawer(props: EntityDrawerProps) {
             ‹ 뒤로
           </button>
         )}
-        <h2 className="cb-drawer__title" ref={heading} tabIndex={-1}>
+        <h2
+          className="cb-drawer__title"
+          ref={heading}
+          tabIndex={-1}
+          onKeyDown={
+            stepping
+              ? (event) => {
+                  // 제목에 초점이 있을 때 ↑ ↓ = 앞뒤 행 개체(J23). 초점은 제목에 남아 다음 ↓가 이어진다.
+                  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return;
+                  event.preventDefault();
+                  props.onStep?.(event.key === 'ArrowUp' ? -1 : 1);
+                }
+              : undefined
+          }
+          {...(stepping ? { 'aria-description': '↑ ↓ 로 표의 앞뒤 행' } : {})}
+        >
           <span className="cb-drawer__kind">{entity.title}</span> {entry.value}
         </h2>
+        {stepping && (
+          <span className="cb-drawer__step" role="group" aria-label="표의 앞뒤 행">
+            <button type="button" className="cb-iconbutton" disabled={index <= 0} onClick={() => props.onStep?.(-1)} aria-label="앞 행 개체 (↑)" title="앞 행 (↑)">
+              ‹
+            </button>
+            <span className="cb-drawer__stepcount">
+              {index + 1}/{siblingCount}
+            </span>
+            <button type="button" className="cb-iconbutton" disabled={index >= siblingCount - 1} onClick={() => props.onStep?.(1)} aria-label="뒤 행 개체 (↓)" title="뒤 행 (↓)">
+              ›
+            </button>
+          </span>
+        )}
         <button type="button" className="cb-iconbutton" onClick={onClose} aria-label="옆 패널 닫기 (Esc)" title="닫기 (Esc)">
           <Icon name="x" size="sm" />
         </button>

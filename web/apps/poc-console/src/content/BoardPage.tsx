@@ -19,7 +19,8 @@ import { PATHS, PageTools } from '@web/shell';
 import { formatDateTime, formatDateTimeShort } from '@web/api-client';
 import { BoardGrid, slotKey, useAsOf, useLabeler } from './BoardGrid.tsx';
 import { searchHref, type DrillAction, type DrillContext } from './drilldown.ts';
-import { EntityDrawer, MAX_DRAWER_STACK, type DrawerEntry } from './EntityDrawer.tsx';
+import { ROTATE_CHOICES, useRotateSetting, useTabRotation, type RotateSetting, type RotateSeconds } from './rotation.ts';
+import { EntityDrawer, MAX_DRAWER_STACK, type DrawerEntry, type DrawerSibling } from './EntityDrawer.tsx';
 import { useContentEnv } from './environment.tsx';
 import { defaultPlan, entityTable, firstNavigation, hoverPlans, planActions, type ClickTarget, type PlanContext, type PlannedAction } from './interaction.ts';
 import {
@@ -308,18 +309,29 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
   );
 
   const selectView = useCallback(
-    (viewId: string): void => {
+    (viewId: string, how: 'push' | 'replace' = 'push'): void => {
       if (view === null || viewId === view.id) return;
       const switched = switchViewPills(pills, pillMemory.current, view.id, viewId);
       pillMemory.current = switched.memory;
       // 장비 고르개는 보기마다 따로 기억한다 — 다른 유형 장비 ID는 그 보기에서 뜻이 없다(§4.16).
       deviceMemory.current.set(view.id, state.device);
       const device = deviceMemory.current.get(viewId) ?? null;
-      write({ viewId, pills: switched.pills, state: { ...state, device } }, 'push');
+      write({ viewId, pills: switched.pills, state: { ...state, device } }, how);
       say(`${board.views?.find((candidate) => candidate.id === viewId)?.label ?? viewId} 보기`);
     },
     [view, pills, state, write, say, board.views],
   );
+
+  // J23 관제 화면 탭 순환(SC2-D12): 켠 화면만, 만지면 멈춤, 패널·메뉴가 열려 있으면 멈춤. 주소는 바꿔 쓴다.
+  const [rotate, setRotate] = useRotateSetting(board.id);
+  const rotating = rotate.on && presentation === 'tabs' && choice.shown.length > 1;
+  const pausedUntil = useTabRotation({
+    setting: { ...rotate, on: rotating },
+    shown: choice.shown.map((candidate) => candidate.id),
+    current: view?.id ?? null,
+    busy: stack.length > 0 || menu !== null || help,
+    onRotate: (viewId) => selectView(viewId, 'replace'),
+  });
 
   const openPeek = useCallback(
     (entry: DrawerEntry, anchor: HTMLElement | null): void => {
@@ -365,6 +377,21 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
       setStack([...stack.slice(0, -1), { entity: plan.entity, value: plan.value, field: plan.field, stepped: true }]);
       write({ peek: { entity: plan.entity, value: plan.value } }, 'replace');
       say(`옆 패널: ${entities.get(plan.entity)?.title ?? plan.entity} ${plan.value}`);
+    },
+    [stack, write, say, entities],
+  );
+
+  /** J23: 패널 안 표에서 연 개체를 그 표의 앞(-1)·뒤(+1) 행 개체로 바꾼다(쌓지 않음, 주소 replace). 끝에서는 멈춘다. */
+  const stepSibling = useCallback(
+    (delta: -1 | 1): void => {
+      const last = stack.at(-1);
+      if (last?.siblings === undefined || last.index === undefined) return;
+      const index = last.index + delta;
+      const next = last.siblings[index];
+      if (next === undefined) return;
+      setStack([...stack.slice(0, -1), { ...next, siblings: last.siblings, index, stepped: true }]);
+      write({ peek: { entity: next.entity, value: next.value } }, 'replace');
+      say(`옆 패널: ${entities.get(next.entity)?.title ?? next.entity} ${next.value} (${index + 1}/${last.siblings.length})`);
     },
     [stack, write, say, entities],
   );
@@ -480,6 +507,8 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
         },
         quick: (target): QuickActions => quickOf(hoverPlans(planActions(target, context)), (plan) => run(plan, slot, null)),
         follow: (target) => stepPeek(planActions(target, context)),
+        // J23 끌어 고르기: 버킷 누르기의 time_zoom과 같은 길(되돌리기 기록·알림).
+        zoom: (fromMs, toMs) => run({ kind: 'time_zoom', label: '고른 구간으로 기간 좁히기', fromMs, toMs }, slot, null),
       };
     },
     [fields, entities, rewrite, openMenu, run, stepPeek],
@@ -499,32 +528,54 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
             }
             return plan.kind === 'expand' ? [] : [plan];
           });
-        const runHere = (plan: PlannedAction, _slot: string, pick: PickIntent | null, newTab = false): void => {
+        const runHere = (plan: PlannedAction, _slot: string, pick: PickIntent | null, newTab = false, siblings?: readonly DrawerSibling[]): void => {
           if (plan.kind === 'time_zoom') onZoom({ kind: 'absolute', fromMs: plan.fromMs, toMs: plan.toMs });
-          else run(plan, slot, pick, newTab);
+          else if (plan.kind === 'peek' && siblings !== undefined && siblings.length > 1) {
+            // J23: 패널 안 표에서 연 개체는 그 표의 앞뒤 행 개체를 기억한다(‹ › · ↑ ↓로 넘긴다).
+            const index = siblings.findIndex((sibling) => sibling.entity === plan.entity && sibling.value === plan.value);
+            openPeek({ entity: plan.entity, value: plan.value, field: plan.field, ...(index < 0 ? {} : { siblings, index }) }, pick?.anchor ?? null);
+          } else run(plan, slot, pick, newTab);
+        };
+        /** 표의 보이는 행 → 행마다 옆 패널 개체(없는 행은 빼고, 같은 개체는 한 번). */
+        const siblingsOf = (target: ClickTarget): DrawerSibling[] | undefined => {
+          if (target.siblings === undefined) return undefined;
+          const out: DrawerSibling[] = [];
+          for (const row of target.siblings) {
+            const peek = usable(planActions({ ...target, row, siblings: undefined }, context)).find((plan) => plan.kind === 'peek');
+            if (peek === undefined || peek.kind !== 'peek') continue;
+            if (out.some((entry) => entry.entity === peek.entity && entry.value === peek.value)) continue;
+            out.push({ entity: peek.entity, value: peek.value, field: peek.field });
+          }
+          return out;
         };
         return {
           act: (target, pick) => {
             const plans = usable(planActions(target, context));
-            if (pick.intent === 'menu') return openMenu(plans, target, slot, pick, widget.title, runHere);
+            const siblings = siblingsOf(target);
+            const runHere_ = (plan: PlannedAction, slot_: string, pick_: PickIntent | null, newTab = false): void => runHere(plan, slot_, pick_, newTab, siblings);
+            if (pick.intent === 'menu') return openMenu(plans, target, slot, pick, widget.title, runHere_);
             if (pick.intent === 'exclude' || pick.intent === 'peek') {
               const plan = plans.find((candidate) => candidate.kind === pick.intent);
-              if (plan !== undefined) runHere(plan, slot, pick);
+              if (plan !== undefined) runHere_(plan, slot, pick);
               return;
             }
             if (pick.newTab) {
               const nav = firstNavigation(plans);
-              if (nav !== null) return runHere(nav, slot, pick, true);
+              if (nav !== null) return runHere_(nav, slot, pick, true);
             }
             const plan = defaultPlan(target, context, plans);
-            if (plan !== null) runHere(plan, slot, pick);
-            else openMenu(plans, target, slot, pick, widget.title, runHere);
+            if (plan !== null) runHere_(plan, slot, pick);
+            else openMenu(plans, target, slot, pick, widget.title, runHere_);
           },
-          quick: (target): QuickActions => quickOf(hoverPlans(usable(planActions(target, context))), (plan) => runHere(plan, slot, null)),
+          quick: (target): QuickActions => {
+            const siblings = siblingsOf(target);
+            return quickOf(hoverPlans(usable(planActions(target, context))), (plan) => runHere(plan, slot, null, false, siblings));
+          },
           follow: () => undefined,
+          zoom: (fromMs, toMs) => onZoom({ kind: 'absolute', fromMs, toMs }),
         };
       },
-    [entities, rewrite, fields, constants, run, openMenu],
+    [entities, rewrite, fields, constants, run, openMenu, openPeek],
   );
 
   const pillNodesAll = useMemo(
@@ -625,6 +676,9 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
           <Icon name="refresh-cw" size="sm" />
           <span>{Number.isFinite(refresh) ? `${refresh}초` : '수동'}</span>
         </button>
+        {presentation === 'tabs' && choice.shown.length > 1 && (
+          <RotateControl setting={rotate} onChange={setRotate} pausedUntil={pausedUntil} />
+        )}
         <button type="button" className="cb-iconbutton" onClick={() => setHelp((open) => !open)} title="단축키 (?)" aria-label="단축키 도움말">
           ?
         </button>
@@ -697,6 +751,7 @@ function BoardScreen({ board, route }: { readonly board: ContentBoard; readonly 
           boardTitles={env.boardTitles}
           onBack={backPeek}
           onClose={closePeek}
+          onStep={stepSibling}
           onFilter={(field, value, op) => addPills([{ kind: 'field', field, value }], op)}
           onDrill={onDrill}
           makeInteractor={makeDrawerInteractor}
@@ -785,6 +840,50 @@ function ShortcutHelp({ onClose }: { readonly onClose: () => void }) {
 }
 
 /** 오래됨: 기준 시각이 새로고침 간격의 2배 넘게 지났으면 주의 색 + 아이콘(§8 "오래됨"). 누를 때만 읽는 화면은 오래됨을 따지지 않는다. */
+/**
+ * 탭 순환 단추(J23, SC2-D12 "작게"): 켜고 끄기 + 간격. 켠 동안 만지면 멈췄다는 것을 적는다 — 화면이 왜 안 넘어가는지 보인다.
+ */
+function RotateControl({ setting, onChange, pausedUntil }: { readonly setting: RotateSetting; readonly onChange: (next: RotateSetting) => void; readonly pausedUntil: number | null }) {
+  return (
+    <span className="cb-rotate">
+      <button
+        type="button"
+        className="cb-iconbutton"
+        aria-pressed={setting.on}
+        onClick={() => onChange({ ...setting, on: !setting.on })}
+        title={setting.on ? '탭 순환 끄기' : '관제 화면: 탭을 차례로 넘긴다(만지면 1분 멈춤)'}
+      >
+        <Icon name="refresh-cw" size="sm" />
+        <span>순환</span>
+      </button>
+      {setting.on && (
+        <>
+          <select
+            className="cb-rotate__seconds"
+            aria-label="탭 순환 간격"
+            value={setting.seconds}
+            onChange={(event) => {
+              const seconds = ROTATE_CHOICES.find((choice) => String(choice) === event.target.value);
+              if (seconds !== undefined) onChange({ ...setting, seconds: seconds as RotateSeconds });
+            }}
+          >
+            {ROTATE_CHOICES.map((choice) => (
+              <option key={choice} value={choice}>
+                {choice < 60 ? `${choice}초` : `${choice / 60}분`}
+              </option>
+            ))}
+          </select>
+          {pausedUntil !== null && (
+            <span className="cb-rotate__paused" role="status">
+              멈춤(조작 중)
+            </span>
+          )}
+        </>
+      )}
+    </span>
+  );
+}
+
 function AsOf({ at, refreshSeconds }: { readonly at: number | null; readonly refreshSeconds: number }) {
   if (at === null) return null;
   const stale = refreshSeconds > 0 && Date.now() - at > refreshSeconds * 2000;

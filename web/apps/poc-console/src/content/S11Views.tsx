@@ -3,9 +3,10 @@
  *
  * 계산은 `compute/`의 순수 함수가, 그리기는 design-system 부품이 한다. 이 파일은 둘을 잇고 실패·일부 결과를 §4.28 규칙대로 그린다.
  */
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type {
   ChainViz,
+  ContentWidget,
   EventStripViz,
   DeltaPolarity,
   HeatmapWeekViz,
@@ -52,7 +53,8 @@ import {
   withDefaults,
   type Band,
 } from './compute/baseline.ts';
-import { evaluateChain, verdictText, type ChainRow } from './compute/chain.ts';
+import { evaluateChain, stageEvidence, verdictText, type ChainRow } from './compute/chain.ts';
+import { searchHref, type DrillContext } from './drilldown.ts';
 import { phaseRatio, phaseRow, type PhaseCells } from './compute/phase.ts';
 import { isReasonList, reasonText, computeScores, type ExpandedScore } from './compute/score.ts';
 import { matchesAll, timeMs } from './compute/rows.ts';
@@ -314,7 +316,62 @@ export function tableExtras(viz: TopTableViz | ListViz, data: WidgetData, baseRo
 
 // --- 단계 잇기 ------------------------------------------------------------------------------------------------------
 
-export function ChainBody({ viz, data, labeler }: { readonly viz: ChainViz; readonly data: WidgetData; readonly labeler: Labeler }): ReactNode {
+/** 근거 표에 보일 행 수 상한(J23) — 더 보려면 검색으로. */
+const EVIDENCE_ROWS = 20;
+
+const ISO_TIME = /^\d{4}-\d{2}-\d{2}T/;
+const IP_TEXT = /^(\d{1,3}\.){3}\d{1,3}$|:/;
+
+function literalOf(value: unknown): { readonly type: string; readonly value: string | number } | null {
+  if (typeof value === 'number' && Number.isFinite(value)) return { type: Number.isInteger(value) ? 'int64' : 'double', value };
+  if (typeof value === 'string' && value.length > 0) return { type: IP_TEXT.test(value) ? 'ip' : 'string', value };
+  return null;
+}
+
+/**
+ * 단계 근거의 검색 주소(README §4.24 "근거로 가기"): 그 단계 질의의 펼친 조건 + 묶은 인자(`bind` — 방향이 있는 IP) + 키 값(`eq`) +
+ * 기간 [처음ᵢ, 마지막ᵢ]. 화면 인자를 `fields` 전체에 `or`로 붙이지 않는다(단계 질의가 `bind`로 방향을 정했다).
+ */
+export function stageSearchHref(widget: ContentWidget, viz: ChainViz, stageIndex: number, keyValue: unknown, firstMs: number, lastMs: number, context: DrillContext): string | null {
+  const stage = viz.stages[stageIndex];
+  if (stage === undefined || widget.source.kind !== 'stats') return null;
+  const input = stage.input ?? 'main';
+  const query = input === 'main' ? { request: widget.source.request, bind: widget.source.bind ?? [] } : widget.source.inputs?.find((candidate) => candidate.id === input);
+  if (query === undefined) return null;
+  const nodes: unknown[] = [];
+  if (query.request['filter'] !== undefined) nodes.push(query.request['filter']);
+  for (const bind of query.bind ?? []) {
+    const literal = context.conditions.params.get(bind.param);
+    if (literal !== undefined) nodes.push({ op: 'eq', field: bind.field, value: literal });
+  }
+  const shared = viz.key === undefined || stage.per_key === false;
+  const keyLiteral = shared ? null : literalOf(keyValue);
+  if (keyLiteral !== null && viz.key !== undefined) nodes.push({ op: 'eq', field: viz.key, value: keyLiteral });
+  const filter = nodes.length === 0 ? null : nodes.length === 1 ? nodes[0] : { op: 'and', nodes };
+  // 마지막 시각의 행도 들게 1초 넓힌다(검색 기간은 [from, to)).
+  const range = { fromMs: firstMs, toMs: lastMs + 1000 };
+  return searchHref(
+    { pass: [], filter: filter as never, time: 'board' },
+    {},
+    { ...context, board: { params: [] }, state: { ...context.state, range: { kind: 'absolute', ...range } }, range: { ...context.range, ...range } },
+  ).href;
+}
+
+export function ChainBody({
+  viz,
+  data,
+  labeler,
+  widget,
+  context,
+}: {
+  readonly viz: ChainViz;
+  readonly data: WidgetData;
+  readonly labeler: Labeler;
+  /** 근거의 검색 주소를 만들 때(J23). 없으면 근거 행만. */
+  readonly widget?: ContentWidget;
+  readonly context?: DrillContext | null;
+}): ReactNode {
+  const [open, setOpen] = useState<{ readonly row: string; readonly stage: number } | null>(null);
   const aux = data.aux ?? new Map();
   const needed = new Set(viz.stages.map((stage) => stage.input ?? 'main').filter((id) => id !== 'main'));
   if ([...needed].some((id) => aux.get(id)?.error != null)) return <div className="cb-placeholder" role="alert">일부 질의 실패 — 다시 시도</div>;
@@ -323,27 +380,86 @@ export function ChainBody({ viz, data, labeler }: { readonly viz: ChainViz; read
   if (rows.length === 0 || rows.every((row) => row.verdict === 'none' && row.stages.every((stage) => stage.count === 0))) {
     return <div className="cb-placeholder">이 기간에 이어진 단계가 없다</div>;
   }
+  const cell = (column: string, value: unknown): string =>
+    typeof value === 'string' && ISO_TIME.test(value) ? (formatDateTime(Date.parse(value))?.slice(5, 19) ?? value) : labeler.label(column, value);
   return (
     <div className="cb-chain">
-      {rows.map((row) => (
-        <div key={row.key ?? 'all'} className={`cb-chain__row cb-chain__row--${row.verdict}`}>
-          {viz.key !== undefined && <div className="cb-chain__key">{labeler.label(viz.key, row.keyValue)}</div>}
-          <ol className="cb-chain__stages" aria-label={`${row.key ?? ''} 단계: ${verdictText(row)}`}>
-            {row.stages.map((stage, at) => (
-              <li key={stage.id} className={stage.count === 0 ? 'cb-chain__stage cb-chain__stage--none' : stage.linked ? 'cb-chain__stage cb-chain__stage--linked' : 'cb-chain__stage'}>
-                {at > 0 && <span className="cb-chain__arrow" aria-hidden="true">→</span>}
-                <span className="cb-chain__label">
-                  {['①', '②', '③', '④'][at]} {stage.label}
-                </span>
-                <span className="cb-chain__detail">
-                  {stage.count === 0 ? '없음' : `${formatValue(stage.count, 'count')}건 · ${formatDateTime(stage.atMs ?? stage.firstMs ?? 0)?.slice(5, 16) ?? ''}${stage.later ? ' (이후에도 있음)' : ''}`}
-                </span>
-              </li>
-            ))}
-          </ol>
-          <div className="cb-chain__verdict">{verdictText(row)}</div>
-        </div>
-      ))}
+      {rows.map((row) => {
+        const rowId = row.key ?? 'all';
+        const shown = open !== null && open.row === rowId ? open.stage : null;
+        const stage = shown === null ? undefined : row.stages[shown];
+        const evidence = shown === null ? [] : stageEvidence(viz, shown, results, row.key);
+        const columns = evidence.length === 0 ? [] : Object.keys(evidence[0] ?? {}).slice(0, 8);
+        const href =
+          stage === undefined || shown === null || widget === undefined || context == null || stage.firstMs === null || stage.lastMs === null
+            ? null
+            : stageSearchHref(widget, viz, shown, row.keyValue, stage.firstMs, stage.lastMs, context);
+        return (
+          <div key={rowId} className={`cb-chain__row cb-chain__row--${row.verdict}`}>
+            {viz.key !== undefined && <div className="cb-chain__key">{labeler.label(viz.key, row.keyValue)}</div>}
+            <ol className="cb-chain__stages" aria-label={`${row.key ?? ''} 단계: ${verdictText(row)}`}>
+              {row.stages.map((value, at) => (
+                <li key={value.id} className={value.count === 0 ? 'cb-chain__stage cb-chain__stage--none' : value.linked ? 'cb-chain__stage cb-chain__stage--linked' : 'cb-chain__stage'}>
+                  {at > 0 && <span className="cb-chain__arrow" aria-hidden="true">→</span>}
+                  <span className="cb-chain__label">
+                    {['①', '②', '③', '④'][at]} {value.label}
+                  </span>
+                  <span className="cb-chain__detail">
+                    {value.count === 0 ? '없음' : `${formatValue(value.count, 'count')}건 · ${formatDateTime(value.atMs ?? value.firstMs ?? 0)?.slice(5, 16) ?? ''}${value.later ? ' (이후에도 있음)' : ''}`}
+                  </span>
+                  {value.count > 0 && (
+                    <button
+                      type="button"
+                      className="cb-linkbutton cb-chain__why"
+                      aria-expanded={shown === at}
+                      aria-label={`${['①', '②', '③', '④'][at]} ${value.label} 근거 보기`}
+                      onClick={() => setOpen(shown === at ? null : { row: rowId, stage: at })}
+                    >
+                      근거
+                    </button>
+                  )}
+                </li>
+              ))}
+            </ol>
+            <div className="cb-chain__verdict">{verdictText(row)}</div>
+            {stage !== undefined && (
+              <div className="cb-chain__evidence" role="region" aria-label={`${stage.label} 근거`}>
+                <table className="cb-mini">
+                  <thead>
+                    <tr>
+                      {columns.map((column) => (
+                        <th key={column} scope="col">
+                          {/* 단계가 읽는 칸은 단계의 뜻으로(지표 별칭은 필드 제목이 아니다). */}
+                          {column === viz.stages[shown ?? 0]?.count ? '건수' : column === viz.stages[shown ?? 0]?.first ? '처음' : column === viz.stages[shown ?? 0]?.last ? '마지막' : labeler.title(column)}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {evidence.slice(0, EVIDENCE_ROWS).map((line, at) => (
+                      <tr key={at}>
+                        {columns.map((column) => (
+                          <td key={column}>{cell(column, line[column])}</td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <div className="cb-tablefoot">
+                  <span>
+                    셈에 넣은 행 {evidence.length}개{evidence.length > EVIDENCE_ROWS ? ` 중 ${EVIDENCE_ROWS}개` : ''} · {formatDateTime(stage.firstMs ?? 0)?.slice(5, 16)} ~ {formatDateTime(stage.lastMs ?? 0)?.slice(5, 16)}
+                  </span>
+                  {href !== null && (
+                    <a className="cb-linkbutton" href={href}>
+                      검색에서 원본 보기 ↗
+                    </a>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        );
+      })}
       <div className="cb-tablefoot">
         <span>처음·마지막 시각으로 본 순서 후보 · 장비 시각 차이가 크면 순서가 틀릴 수 있음 · 허용 오차 {viz.tolerance_s ?? 60}초</span>
       </div>
@@ -414,7 +530,22 @@ export function PhaseBody({ viz, data, label }: { readonly viz: PhaseCompareViz;
 
 // --- 겹쳐 그리기 ----------------------------------------------------------------------------------------------------
 
-export function LayersBody({ viz, data, labeler, height, label }: { readonly viz: LayersViz; readonly data: WidgetData; readonly labeler: Labeler; readonly height: number; readonly label: string }): ReactNode {
+export function LayersBody({
+  viz,
+  data,
+  labeler,
+  height,
+  label,
+  onZoomRange,
+}: {
+  readonly viz: LayersViz;
+  readonly data: WidgetData;
+  readonly labeler: Labeler;
+  readonly height: number;
+  readonly label: string;
+  /** 끌어 고른 구간(J23) — 층마다 같은 시간축이라 어느 층에서 끌어도 같다. */
+  readonly onZoomRange?: (fromMs: number, toMs: number) => void;
+}): ReactNode {
   const aux = data.aux ?? new Map();
   const step = intervalMs(data.interval ?? '1m');
   const totalWeight = viz.layers.reduce((sum, layer) => sum + (layer.weight ?? 1), 0);
@@ -456,6 +587,7 @@ export function LayersBody({ viz, data, labeler, height, label }: { readonly viz
                     label={`${label} — ${layer.label ?? ''}`}
                     shades={shades}
                     hideTimeAxis={!last}
+                    {...(onZoomRange === undefined ? {} : { onRange: (from: number, to: number) => onZoomRange(shaped.bucketsMs[from] ?? 0, (shaped.bucketsMs[to] ?? 0) + step) })}
                     {...(layer.chart.kind === 'mirror_area'
                       ? { upLabel: labeler.label(layer.chart.split.column, layer.chart.split.up), downLabel: labeler.label(layer.chart.split.column, layer.chart.split.down) }
                       : {})}

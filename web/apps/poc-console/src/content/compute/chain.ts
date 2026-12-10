@@ -129,3 +129,17 @@ export function verdictText(row: ChainRow): string {
   const missing = row.stages[row.linked];
   return `${linked} 이어짐, ${circled[row.linked] ?? ''} ${missing !== undefined && missing.count === 0 ? '없음' : '순서 아님'}`;
 }
+
+/**
+ * 근거 행(J23, README §4.24 "근거로 가기"): 단계 하나가 셈에 넣은 행 — 그 단계 질의의 결과 중 `where`에 맞고,
+ * 키별 단계면 키가 같은 행. 처음 시각 순. 화면은 판정 옆에 이 행들을 그대로 보여 "왜 이 단계가 있다고 했나"를 확인시킨다.
+ */
+export function stageEvidence(viz: ChainViz, stageIndex: number, results: ReadonlyMap<string, readonly ResultRow[]>, key: string | null): ResultRow[] {
+  const stage = viz.stages[stageIndex];
+  if (stage === undefined) return [];
+  const shared = viz.key === undefined || stage.per_key === false;
+  return (results.get(stage.input ?? 'main') ?? [])
+    .filter((row) => matchesAll(row, stage.where))
+    .filter((row) => shared || key === null || keyOf(row[viz.key as string]) === key)
+    .sort((a, b) => (timeMs(a[stage.first]) ?? Infinity) - (timeMs(b[stage.first]) ?? Infinity));
+}
