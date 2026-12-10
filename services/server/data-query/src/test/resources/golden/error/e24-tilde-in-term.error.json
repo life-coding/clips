@@ -1,0 +1,7 @@
+{
+  "$comment": "맨 낱말 안 '~'는 v1에서 연산자다 — 따옴표로 감싼다(spec/dsl §7)",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 12,
+  "reason_contains": "내용이 더 있다"
+}

@@ -19,131 +19,19 @@ DSL과 IR이 저장소를 모른 채 서 있어야 한다 (ADR-0001, `spec/inter
 
 ---
 
-## 1. 검색 DSL v0
+## 1. 검색 DSL
 
-`dsl` 문자열은 **필터 조건만** 담는다. 시간 범위·정렬·페이징·투영은 요청의 바깥 필드나 IR에 있다
-(`spec/openapi/data-query.yaml`의 `SearchRequestDsl`).
+**문법 계약은 [spec/dsl/README.md](../../../spec/dsl/README.md)(v1, S17)다** — 문법, 값과 타입, 문자열 부분 일치·무늬(`ends_with`·`wildcard`·`regex`,
+`:` 뒤 짧은 표기, `field ~ /…/`), 이스케이프, 상한, 오류 유형과 열, v0 차이, Lucene 대조. v0(H1)의 이 절 내용은 그리로 옮겼다(S17 결정 1).
+목 서버(`web/mock-server/src/dsl.ts`)와 콘솔 검색창도 같은 문서를 따른다.
 
-빈 문자열(공백만 있는 것도)은 **조건 없음**이다. 오류가 아니다.
+구현 메모:
 
-### 1.1 문법
-
-```
-filter     := or
-or         := and ( "OR" and )*
-and        := not ( "AND" not )*
-not        := "NOT" not | primary
-primary    := "(" or ")" | predicate
-predicate  := field op value
-            | field "IN" "(" value ("," value)* ")"
-            | field ":" range
-            | field ":" wildcard
-            | "_exists_" ":" field
-op         := "=" | ":" | "!=" | "<" | "<=" | ">" | ">="
-            | "contains" | "starts_with"
-range      := ("["|"{") bound "TO" bound ("]"|"}")
-bound      := value | "*"
-wildcard   := "*" | term "*" | "*" term "*"
-```
-
-**범위와 와일드카드는 `:` 뒤에서만 쓴다.** `=`는 완전 일치 전용이다(§1.3).
-
-- `AND`가 `OR`보다 강하게 묶는다. `a AND b OR c`는 `(a AND b) OR c`다.
-- 불리언 키워드와 `IN`·`TO`·`contains`·`starts_with`는 **대소문자를 가리지 않는다.**
-- **묶음 연산자를 생략할 수 없다.** `action = deny dst_port = 445`는 오류다(암묵적 AND 없음).
-  조건을 빠뜨린 질의가 조용히 다른 뜻이 되는 것을 막는다.
-
-### 1.2 값과 타입
-
-DSL에는 타입 표기가 없지만 IR의 리터럴은 타입을 생략할 수 없다(`spec/ir/common.schema.json`).
-그래서 파서가 **좌변 필드의 선언 타입**으로 우변을 해석한다.
-
-| 필드 타입 | 쓰는 법 | 예 |
-|---|---|---|
-| `string` | 맨값 또는 `"따옴표"` | `action = deny`, `policy = "wan to dmz"` |
-| `int32`·`int64` | 정수 | `dst_port = 445` |
-| `double` | 소수 | `<double 필드> >= 0.5` |
-| `bool` | `true`·`false` | `<bool 필드> = true` |
-| `ip` | IPv4·IPv6 표기. IPv6는 `:` 때문에 따옴표로 쓴다 | `src_ip = 203.0.113.45`, `src_ip = "2001:db8::1"` |
-| `country` | ISO 3166-1 alpha-2 **대문자 2자** | `src_country = CN` |
-| `timestamp` | RFC 3339 UTC 문자열 | `event_time >= "2026-11-30T23:00:00Z"` |
-
-`double`·`bool` 칸에 예시 필드를 적지 않은 이유: 스키마 레지스트리(v1)의 공통·카테고리 필드에
-그 타입이 없다.
-
-**필드 목록의 출처 (H2).** `SchemaFieldRegistry`가 `:schema:model`의 생성물(`field-index.json`,
-`device-type.json`, `module-id.json`, `Modules`, `FieldIds`)을 읽는다. 이 모듈에는 필드 이름·모듈 키·장비
-이름 목록이 없으므로, 스키마가 바뀌면 **다시 빌드만 하면** 따라간다. `tenant_id`는 색인에 있지만 실행 계층이
-주입하는 값이라 내놓지 않는다(조건에 쓰면 `unknown-field`, ADR-0002).
-
-**타입이 둘 이상인 이름** (모듈마다 장비 고유 칸의 타입이 다른 경우, `field-index.json`의 `types`):
-
-- 응답의 `type`은 `types`의 첫 값이다. 공통·카테고리 필드면 모델이 선언한 타입이다.
-- IR 검증은 그중 **하나라도** 맞으면 통과한다. 순서 비교는 "리터럴을 받으면서 순서 비교가 되는" 타입이 있어야 한다.
-- DSL은 값을 `types` 순서로 해석해 **처음 맞는** 타입의 리터럴을 만든다(`reason = 5` → `int64`, `reason = abc` → `string`).
-
-- 따옴표 안에서만 `\` 이스케이프를 쓴다. 따옴표 밖의 `\`는 오류다.
-- 이름 해석(DNS)을 하지 않는다. IP는 표기 그대로 파싱한다.
-- `action = AND`처럼 키워드를 값으로 쓸 수 있다. 좌변이 있으면 우변은 값 자리다.
-
-### 1.3 부분 일치와 와일드카드
-
-| 쓰는 법 | 뜻 | IR |
-|---|---|---|
-| `url : *login*` | 포함 | `contains` |
-| `url : login*` | 접두어 | `starts_with` |
-| `url contains "login page"` | 포함 (연산자 표기) | `contains` |
-| `url starts_with login` | 접두어 | `starts_with` |
-| `user : *` | 필드 존재 | `exists` |
-| `_exists_ : user` | 필드 존재 | `exists` |
-
-**`*login`(접미어)과 `lo*in`(중간)은 거절한다.** 두 저장소가 같은 조건으로 비교되어야 하는데,
-접미어·중간 와일드카드는 역색인에서 전체 항 스캔이 되고 ClickHouse에서는 전체 스캔이 된다.
-v0에서 빼고 필요해지면 역순 색인과 함께 넣는다 (미결정).
-
-`url = "*login*"`처럼 따옴표로 감싼 `*`는 **글자 그대로의 별표**다. 와일드카드가 아니다.
-`url = *login*`(따옴표 없이 `=`)은 오류다 — 와일드카드는 `:`·`contains`·`starts_with`에서만 쓴다.
-
-### 1.4 Lucene 문법과 겹치는 범위
-
-콘솔 사용자가 Lucene·Kibana 표기를 그대로 쓰는 경우가 많아, **겹치는 것은 같은 뜻으로** 받는다.
-
-| 표기 | Lucene | v0 DSL |
-|---|---|---|
-| `field:value` | 같음 | 같음 (`=`와 동의) |
-| `AND`·`OR`·`NOT`·괄호 | 같음 | 같음 |
-| `field:[a TO b]` | 닫힌 범위 | 같음 (`:`에서만) |
-| `field:{a TO b}` | 열린 범위 | 같음 |
-| `field:[a TO *]` | 한쪽 열림 | 같음 |
-| `_exists_:field` | Kibana 확장 | 같음 |
-| `field:pre*` | 접두어 | 같음 |
-| `field:*mid*` | 포함 | 같음 |
-| `field:*suffix` | 접미어 | **거절** (§1.3) |
-| `+term` / `-term` | 필수·제외 | 없음. `AND`·`NOT`을 쓴다 |
-| `term~2` | 편집거리 | 없음 |
-| `"a b"~5` | 근접 | 없음 |
-| `field:value^2` | 가중치 | 없음. 점수 개념이 없다 |
-| `/regex/` | 정규식 | 없음. 전체 스캔이 된다 |
-| 필드 없는 맨 term | `_all` 검색 | 없음. 좌변 필드가 반드시 있어야 한다 |
-| 암묵적 묶음 (`a b`) | 기본 연산자 적용 | **거절** (§1.1) |
-
-v0에 없는 것은 **조용히 비슷한 것으로 바꾸지 않고 오류로 거절한다.** 그래야 두 저장소의 비교가
-"못 해서 빨랐던" 경우에 오염되지 않는다 (`spec/interfaces/query-engine.md` §5).
-
-### 1.5 오류
-
-파싱 오류는 **줄·열 번호와 이유**를 담는다. API 계층이 RFC 9457의 `errors[]`로 옮기고
-(`spec/openapi/common.yaml`의 `ProblemItem`), 화면은 입력창의 그 자리를 가리킬 수 있다.
-
-| 상황 | 문제 유형 |
+| 곳 | 내용 |
 |---|---|
-| 문법 오류, 길이 상한 초과 | `data.query.dsl-parse-error` |
-| 깊이·노드 수 상한 초과 | `data.query.query-too-complex` |
-| 모르는 필드 이름 | `data.query.unknown-field` |
-| 연산·리터럴이 필드 타입과 안 맞음 | `data.query.field-type-mismatch` |
-
-오류 메시지에는 **입력에서 온 발췌만** 담는다. 제어문자를 지우고 256자로 자른다
-(`SafeText`). 스택 트레이스·내부 경로·스키마 전문은 담지 않는다.
+| `DslLexer` | 손으로 쓴 렉서(정규식 없음). `~`는 구분자이고 바로 뒤의 `/…/`만 정규식 글로 읽는다(다른 자리의 `/`는 맨 낱말 글자 — URL 경로). 따옴표·정규식 글은 푼 글자마다 원문 열을 들고 다닌다(`DslToken.charColumns`) |
+| `DslParser` | 재귀 하강. 좌변 필드 타입으로 우변을 읽는다(`field-index.json`의 `types` 순서). 무늬는 IR 검사기와 같은 `TextPattern`으로 검사하고 오류 위치(코드 포인트)를 DSL 열로 되짚는다. 무늬 노드 ≤ 8 |
+| 골든 | `src/test/resources/golden/filter/*.dsl` → `.json`(IR), `golden/error/*.dsl` → `.error.json`(유형·줄·열·이유 일부). `DslGoldenTest` |
 
 ---
 
@@ -192,7 +80,7 @@ DSL 파서는 **신뢰 경계**다 (docs/coding-rules.md §3.1). 상한은 `Quer
 | Q1 | 최근 로그 목록 | ✅ | 조건 없음 + 정렬 + 커서 페이징. 필터가 비어 있어도 된다 |
 | Q2 | 필드 일치 | ✅ | `action = deny AND dst_port = 445`. 총 건수는 별도 건수 질의다 |
 | Q3 | 특정 IP 장기 이력 | ✅ | `src_ip = x OR dst_ip = x`. CIDR 대역은 v0에 없다 (미결정 I1) |
-| Q4 | 부분 일치 | ✅ | `url : *login*`. 접미어·중간 와일드카드는 제외 (§1.3) |
+| Q4 | 부분 일치 | ✅ | `url : *login*`. 접미어(`*login` → `ends_with`)·중간(`lo*in` → `wildcard`)도 v1부터 된다(spec/dsl §3.1) |
 | Q5 | 복합 조건 | ✅ | 장비 + 정책 + 국가 + 심각도 + 필드 존재 + 부정 |
 | Q6 | 대량 내보내기 | ⚠️ **부분** | 질의와 투영, 스트리밍 응답 구조는 있다. **CSV·Excel 포맷은 H1 범위 밖**이고 전송 형식이 미결정이다 (query-engine.md Q4) |
 | Q7 | Top-N | ✅ | `top_n`. DSL은 필터만 담고 집계는 IR 노드로 보낸다 |

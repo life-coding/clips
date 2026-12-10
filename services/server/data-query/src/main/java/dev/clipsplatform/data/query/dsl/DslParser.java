@@ -1,7 +1,7 @@
 package dev.clipsplatform.data.query.dsl;
 
 // 검색 DSL → 필터 IR. 손으로 쓴 재귀 하강 파서다.
-// 문법과 Lucene 호환 범위는 server/data-query/README.md에 적는다.
+// 문법·오류 위치·Lucene 호환 범위는 spec/dsl/README.md(v1, S17)가 정한다.
 // 출력 형식은 spec/ir/filter.schema.json이다.
 
 import dev.clipsplatform.data.query.ProblemTypes;
@@ -14,8 +14,11 @@ import dev.clipsplatform.data.query.ir.CompareOp;
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrSchema;
 import dev.clipsplatform.data.query.ir.IpAddress;
+import dev.clipsplatform.data.query.ir.IrException;
 import dev.clipsplatform.data.query.ir.Literal;
 import dev.clipsplatform.data.query.ir.MatchOp;
+import dev.clipsplatform.data.query.ir.PatternOp;
+import dev.clipsplatform.data.query.ir.TextPattern;
 import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -54,6 +57,13 @@ public final class DslParser {
     private static final String KEYWORD_TO = "TO";
     private static final String KEYWORD_CONTAINS = "CONTAINS";
     private static final String KEYWORD_STARTS_WITH = "STARTS_WITH";
+    private static final String KEYWORD_ENDS_WITH = "ENDS_WITH";
+    private static final String KEYWORD_WILDCARD = "WILDCARD";
+    private static final String KEYWORD_REGEX = "REGEX";
+
+    /** 연산자 자리 오류에 적는 목록. */
+    private static final String OPERATORS =
+            "=, !=, <, <=, >, >=, :, IN, contains, starts_with, ends_with, wildcard, regex, ~";
 
     /**
      * 필드 존재를 묻는 이름. Lucene·Kibana에서 쓰는 표기를 그대로 쓴다.
@@ -178,9 +188,19 @@ public final class DslParser {
             case GREATER_OR_EQUAL ->
                     compare(field, CompareOp.GTE, cursor.next(), operator);
             case TERM -> parseWordOperator(cursor, field, operator);
-            default -> throw error(operator,
-                    "비교 연산자가 와야 한다 (=, !=, <, <=, >, >=, :, IN, contains, starts_with)");
+            case TILDE -> parseRegexLiteral(cursor, field, operator);
+            default -> throw error(operator, "비교 연산자가 와야 한다 (" + OPERATORS + ")");
         };
+    }
+
+    /** {@code field ~ /…/}. 렉서가 {@code ~} 바로 뒤의 {@code /…/}를 {@code REGEX} 토큰으로 읽어 둔다. */
+    private FilterNode parseRegexLiteral(Cursor cursor, FieldDefinition field, DslToken tilde)
+            throws DslParseException {
+        DslToken value = cursor.next();
+        if (value.type() != DslTokenType.REGEX) {
+            throw error(value.type() == DslTokenType.END ? tilde : value, "'~' 뒤에는 정규식 글 /…/가 와야 한다");
+        }
+        return pattern(cursor, field, PatternOp.REGEX, value, tilde);
     }
 
     private FilterNode parseExistsFunction(Cursor cursor, DslToken name) throws DslParseException {
@@ -201,9 +221,57 @@ public final class DslParser {
             case KEYWORD_IN -> parseIn(cursor, field, operator);
             case KEYWORD_CONTAINS -> match(field, MatchOp.CONTAINS, cursor.next(), operator);
             case KEYWORD_STARTS_WITH -> match(field, MatchOp.STARTS_WITH, cursor.next(), operator);
-            default -> throw error(operator,
-                    "비교 연산자가 와야 한다 (=, !=, <, <=, >, >=, :, IN, contains, starts_with)");
+            case KEYWORD_ENDS_WITH -> match(field, MatchOp.ENDS_WITH, cursor.next(), operator);
+            case KEYWORD_WILDCARD -> patternOperand(cursor, field, PatternOp.WILDCARD, operator);
+            case KEYWORD_REGEX -> patternOperand(cursor, field, PatternOp.REGEX, operator);
+            default -> throw error(operator, "비교 연산자가 와야 한다 (" + OPERATORS + ")");
         };
+    }
+
+    /** {@code field wildcard …} / {@code field regex …}. 우변(맨 낱말·따옴표)을 푼 글이 IR 무늬다(spec/dsl §3.2). */
+    private FilterNode patternOperand(Cursor cursor, FieldDefinition field, PatternOp op, DslToken operator)
+            throws DslParseException {
+        DslToken value = cursor.next();
+        if (value.type() != DslTokenType.TERM && value.type() != DslTokenType.QUOTED) {
+            throw error(value.type() == DslTokenType.END ? operator : value, "무늬가 와야 한다");
+        }
+        return pattern(cursor, field, op, value, operator);
+    }
+
+    /**
+     * 무늬 노드를 만든다. 무늬 문법·상한은 IR 검사기와 같은 {@link TextPattern}이 보고(spec/ir 4.18·4.19), 오류 위치(무늬 안 코드
+     * 포인트 번호)를 DSL 글의 열로 되짚는다 — 검색창이 그 글자를 가리킨다(spec/dsl §6).
+     */
+    private FilterNode pattern(Cursor cursor, FieldDefinition field, PatternOp op, DslToken value, DslToken operator)
+            throws DslParseException {
+        requireTextual(field, operator);
+        cursor.countPattern(value);
+        String text = value.text();
+        try {
+            TextPattern.compile(op, text, "");
+        } catch (IrException e) {
+            int position = TextPattern.errorPosition(e);
+            if (position < 0) {
+                // 길이처럼 위치가 없는 오류는 토큰을 가리킨다.
+                throw error(value, TextPattern.errorReason(e));
+            }
+            int length = text.codePointCount(0, text.length());
+            int column;
+            String reason;
+            if (position >= length) {
+                // 무늬 끝에서 알게 된 오류(닫히지 않은 '(' 등): 마지막 글자 바로 뒤를 가리킨다.
+                column = value.columnOf(text.offsetByCodePoints(0, length - 1)) + 1;
+                reason = "무늬 끝: " + TextPattern.errorReason(e);
+            } else {
+                column = value.columnOf(text.offsetByCodePoints(0, position));
+                reason = "무늬 " + (position + 1) + "번째 글자: " + TextPattern.errorReason(e);
+            }
+            String type = ProblemTypes.QUERY_TOO_COMPLEX.equals(e.problemType())
+                    ? ProblemTypes.QUERY_TOO_COMPLEX : ProblemTypes.INVALID_PATTERN;
+            throw new DslParseException(type, reason,
+                    List.of(new DslError(value.line(), column, reason, SafeText.safe(text))));
+        }
+        return new FilterNode.Pattern(op, field.name(), text, false);
     }
 
     private FilterNode parseIn(Cursor cursor, FieldDefinition field, DslToken operator)
@@ -234,8 +302,8 @@ public final class DslParser {
         if (value.type() == DslTokenType.LEFT_BRACKET || value.type() == DslTokenType.LEFT_BRACE) {
             return parseRange(cursor, field, value);
         }
-        if (value.type() == DslTokenType.TERM && value.text().indexOf('*') >= 0) {
-            return parseWildcard(field, value);
+        if (value.type() == DslTokenType.TERM && (value.text().indexOf('*') >= 0 || value.text().indexOf('?') >= 0)) {
+            return parseWildcard(cursor, field, value, colon);
         }
         if (value.type() != DslTokenType.TERM && value.type() != DslTokenType.QUOTED) {
             throw error(colon, "':' 뒤에는 값이 와야 한다");
@@ -245,32 +313,40 @@ public final class DslParser {
     }
 
     /**
-     * 와일드카드를 IR로 바꾼다. IR에는 와일드카드가 없고 {@code contains}·{@code starts_with}만 있다
-     * (spec/ir/README.md §3.5: 바꾸는 일은 DSL 파서가 한다).
+     * {@code :} 뒤 따옴표 없는 낱말의 짧은 표기(spec/dsl/README.md §3.1 분류표). 앞의 셋은 v0 그대로다.
      *
-     * <p>선행 와일드카드만 있는 {@code *x}(접미 일치)는 받지 않는다. IR v0에 {@code ends_with}가 없고,
-     * 접미 일치는 어떤 인덱스도 쓸 수 없어 항상 전체 스캔이 된다. 거절 이유를 오류 메시지에 적는다.
+     * <ul>
+     *   <li>{@code *} 하나 → {@code exists}, {@code *}만 둘 이상 → 오류</li>
+     *   <li>{@code ?} 없이 {@code *}가 끝에만 → {@code starts_with}, 앞뒤에만 → {@code contains}, 앞에만 → {@code ends_with}</li>
+     *   <li>그 밖({@code *}가 가운데, {@code ?}가 하나라도) → {@code wildcard} — 무늬는 낱말 그대로, 값 전체에 맞춘다</li>
+     * </ul>
+     *
+     * <p>{@code *suf}를 {@code wildcard}가 아닌 {@code ends_with}로 두는 이유: {@code contains}·{@code starts_with}와 같은 계열이고 엔진이
+     * 자동자 없이 돈다(S17 결정 2).
      */
-    private FilterNode parseWildcard(FieldDefinition field, DslToken value) throws DslParseException {
+    private FilterNode parseWildcard(Cursor cursor, FieldDefinition field, DslToken value, DslToken colon)
+            throws DslParseException {
         String text = value.text();
         if (text.equals(UNBOUNDED)) {
             return new FilterNode.Exists(field.name());
         }
-        boolean leading = text.charAt(0) == '*';
-        boolean trailing = text.charAt(text.length() - 1) == '*';
-        String inner = text.substring(leading ? 1 : 0, text.length() - (trailing ? 1 : 0));
-        if (inner.indexOf('*') >= 0) {
-            throw error(value, "와일드카드는 값의 앞이나 뒤에만 쓴다. 가운데 '*'는 IR v0에 없다");
-        }
-        if (inner.isEmpty()) {
+        if (text.chars().allMatch(c -> c == '*')) {
             throw error(value, "와일드카드만으로는 조건이 되지 않는다. 필드 존재는 '" + field.name() + " : *'다");
         }
-        if (leading && !trailing) {
-            throw error(value, "접미 일치('*" + inner + "')는 v0에 없다. IR에 ends_with가 없고 인덱스를 쓸 수 "
-                    + "없어 전체 스캔이 된다. '*" + inner + "*' 또는 '" + inner + "*'를 쓴다");
+        if (text.indexOf('?') < 0) {
+            boolean leading = text.charAt(0) == '*';
+            boolean trailing = text.charAt(text.length() - 1) == '*';
+            String inner = text.substring(leading ? 1 : 0, text.length() - (trailing ? 1 : 0));
+            if (!inner.isEmpty() && inner.indexOf('*') < 0) {
+                requireTextual(field, value);
+                if (inner.length() > IrSchema.MATCH_VALUE_MAX_LENGTH) {
+                    throw error(value, "부분 일치 값의 길이는 1~" + IrSchema.MATCH_VALUE_MAX_LENGTH + "자다");
+                }
+                MatchOp op = leading && trailing ? MatchOp.CONTAINS : leading ? MatchOp.ENDS_WITH : MatchOp.STARTS_WITH;
+                return new FilterNode.Match(op, field.name(), inner, false);
+            }
         }
-        requireTextual(field, value);
-        return new FilterNode.Match(leading ? MatchOp.CONTAINS : MatchOp.STARTS_WITH, field.name(), inner, false);
+        return pattern(cursor, field, PatternOp.WILDCARD, value, colon);
     }
 
     /** {@code field : [a TO b]} / <code>{a TO b}</code>. 대괄호는 경계를 포함하고 중괄호는 제외한다. */
@@ -314,7 +390,7 @@ public final class DslParser {
             throw typeError(operator, field, "순서 비교를 쓸 수 없는 타입이다");
         }
         if (value.type() == DslTokenType.TERM && value.text().indexOf('*') >= 0) {
-            throw error(value, "와일드카드는 ':' 또는 contains·starts_with에서만 쓴다");
+            throw error(value, "와일드카드는 ':' 뒤 맨 낱말이나 wildcard 연산자에서만 쓴다. 글자 '*'는 따옴표로 감싼다");
         }
         return new FilterNode.Compare(op, field.name(), literal(field, value, op.requiresOrdering()));
     }
@@ -488,6 +564,7 @@ public final class DslParser {
         private final List<DslToken> tokens;
         private int index;
         private int nodes;
+        private int patterns;
 
         Cursor(List<DslToken> tokens) {
             this.tokens = tokens;
@@ -508,6 +585,14 @@ public final class DslParser {
         boolean peekKeyword(String keyword) {
             DslToken token = peek();
             return token.type() == DslTokenType.TERM && token.text().equalsIgnoreCase(keyword);
+        }
+
+        /** 질의 하나의 무늬 노드(wildcard·regex — 짧은 표기에서 나온 것 포함) 수 상한(spec/ir 4.19, spec/dsl §5). */
+        void countPattern(DslToken at) throws DslParseException {
+            if (++patterns > TextPattern.MAX_PATTERN_NODES) {
+                throw DslParser.tooComplex(at,
+                        "질의 하나의 무늬(wildcard·regex) 조건은 " + TextPattern.MAX_PATTERN_NODES + "개까지다");
+            }
         }
 
         void countNode(QueryLimits limits, DslToken at) throws DslParseException {

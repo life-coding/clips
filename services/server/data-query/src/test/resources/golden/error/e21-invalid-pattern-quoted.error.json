@@ -1,0 +1,7 @@
+{
+  "$comment": "따옴표를 푼 무늬의 역슬래시(a 뒤)는 원문 첫 역슬래시(22열)로 되짚는다",
+  "type": "urn:problem:data.query.invalid-pattern",
+  "line": 1,
+  "column": 22,
+  "reason_contains": "2번째"
+}
