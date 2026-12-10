@@ -5,6 +5,7 @@
   "spec_ref": "D4",
   "title": "DDoS 공격(진행 중)",
   "question": "지금 진행 중인 DDoS 공격이 몇 개인가?",
+  "group": "any",
   "source": {
     "kind": "stats",
     "from": "attacks",
@@ -33,8 +34,16 @@
     "tone": "warn_when_nonzero"
   },
   "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "DDoS 탭"
+      }
+    ],
     "target": {
-      "board": "monitor.ddos"
+      "board": "monitor.security",
+      "view": "ddos"
     }
   }
 }

@@ -1,5 +1,5 @@
 {
-  "$comment": "이름 있는 조건(spec/content/README.md §3.3). 위젯·화면 조건 목록에서 {\"const_ref\": \"<이름>\"}로 쓴다. 작업 A13.",
+  "$comment": "이름 있는 조건(spec/content/README.md §3.3)과 개체 사전(§4.19). 조건은 위젯·화면 조건 목록에서 {\"const_ref\": \"<이름>\"}로 쓴다(A13). 개체 사전 = 값이 '조사 대상'인 필드 → 종류(IP·존·공격명·공격·장비)와 종류마다 옆 패널(drawer)·전체 화면(page) 화면(A17, SC2-D18·D21). 화면 코드에는 필드 목록이 없다(ADR-0009) — 어떤 칸에 ⓘ(옆 패널)를 달지는 이 사전만 정한다. 필드 하나는 종류 하나에만(V19).",
   "version": "v0",
   "constants": {
     "high_severity": {
@@ -49,6 +49,65 @@
           }
         ]
       }
+    }
+  },
+  "entities": {
+    "ip": {
+      "title": "IP",
+      "type": "ip",
+      "fields": [
+        "src_ip",
+        "dst_ip",
+        "nat_src_ip",
+        "nat_dst_ip"
+      ],
+      "drawer": "entity.ip",
+      "page": "analysis.target",
+      "order": 10
+    },
+    "zone": {
+      "$comment": "DDoS 존(공격 행·ddos 로그 zone, 탐지 threat_zone, 카운터 stat_zone)과 방화벽 존(src_zone·dst_zone). 장비마다 따로 정한 이름이다(v2 EN2 주의).",
+      "title": "존",
+      "type": "string",
+      "fields": [
+        "zone",
+        "threat_zone",
+        "src_zone",
+        "dst_zone",
+        "stat_zone"
+      ],
+      "drawer": "entity.zone",
+      "order": 20
+    },
+    "signature": {
+      "title": "공격명",
+      "type": "string",
+      "fields": [
+        "signature"
+      ],
+      "drawer": "entity.signature",
+      "order": 30
+    },
+    "attack": {
+      "$comment": "DDoS 공격 하나. 공격 행·ddos 로그는 attack_id, 탐지 로그는 threat_attack_id.",
+      "title": "공격",
+      "type": "string",
+      "fields": [
+        "attack_id",
+        "threat_attack_id"
+      ],
+      "drawer": "entity.attack",
+      "page": "analysis.attack_detail",
+      "order": 40
+    },
+    "device": {
+      "title": "장비",
+      "type": "int64",
+      "fields": [
+        "device_id"
+      ],
+      "drawer": "entity.device",
+      "order": 50
     }
   }
 }

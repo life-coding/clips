@@ -1,0 +1,71 @@
+{
+  "$comment": "개체 존 옆 패널(EN2 요약판). 존 이름은 장비마다 따로 정한 이름이다 — DDoS 존(zone·threat_zone)과 방화벽 존(src_zone·dst_zone)이 같은 이름이어도 같은 구역이 아닐 수 있어(v2 EN2 주의) 위젯 제목에 장비 쪽을 드러냈다. 카운터 존(stat_zone)은 인자 fields 상한(4)에 걸려 이 패널에 붙이지 않았다 — 존 트래픽은 보안 관제 DDoS 탭에서 본다.",
+  "version": "v0",
+  "id": "entity.zone",
+  "spec_ref": "EN2",
+  "title": "존 요약",
+  "presentation": "drawer",
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "params": [
+    {
+      "name": "zone",
+      "label": "존",
+      "type": "string",
+      "fields": [
+        "zone",
+        "threat_zone",
+        "src_zone",
+        "dst_zone"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_history",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 4
+      },
+      {
+        "widget": "ddos.zone_detections",
+        "x": 0,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "analysis.target_signatures",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "fw.zone_flows",
+        "x": 0,
+        "y": 8,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "fw.top_blocked_sources",
+        "x": 6,
+        "y": 8,
+        "w": 6,
+        "h": 4
+      }
+    ]
+  }
+}

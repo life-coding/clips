@@ -1,0 +1,141 @@
+{
+  "version": "v0",
+  "$comment": "통합 탭(SC2-D15) 연계 위젯 — 같은 출발지가 방화벽 차단·IPS 탐지·DDoS 탐지 중 몇 종류의 장비에서 보였나(v2 §4.13 '여러 장비에서 보인 출발지', RK1 위험 점수의 '장비 여러 종' 항목의 재료). 위협 로그(category threat)는 IPS·방화벽 IPS 기능·DDoS 탐지가 모두 내고, 방화벽 차단은 traffic의 막은 조치(blocked_action과 같은 값)다. 상수 참조는 조건 목록의 맨 위에서만 쓸 수 있어 or 안에 값을 그대로 적었다 — blocked_action을 바꾸면 여기도 바꾼다. 장비 유형 수 내림차순.",
+  "id": "security.multi_device_sources",
+  "spec_ref": "RK1",
+  "title": "여러 장비에서 보인 출발지",
+  "question": "막히거나 탐지된 출발지 중 여러 종류의 장비에 걸린 것은?",
+  "group": "integrated",
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          },
+          {
+            "op": "in",
+            "field": "action",
+            "values": [
+              {
+                "type": "string",
+                "value": "deny"
+              },
+              {
+                "type": "string",
+                "value": "reset"
+              },
+              {
+                "type": "string",
+                "value": "rate_limit"
+              },
+              {
+                "type": "string",
+                "value": "quarantine"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "distinct_count",
+          "field": "device_type",
+          "alias": "device_types"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "device_types",
+          "order": "desc"
+        },
+        {
+          "key": "count",
+          "order": "desc"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "device_types",
+        "label": "장비 유형 수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}

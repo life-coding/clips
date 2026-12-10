@@ -1,0 +1,62 @@
+{
+  "$comment": "개체 공격(DDoS 공격 하나) 옆 패널(EN5 요약판). 전체 화면은 analysis.attack_detail(entities.attack.page). 인자 attack은 공격 행·ddos 로그에는 attack_id, 탐지 로그에는 threat_attack_id로 붙는다(README §4.10).",
+  "version": "v0",
+  "id": "entity.attack",
+  "spec_ref": "EN5",
+  "title": "공격 요약",
+  "presentation": "drawer",
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "params": [
+    {
+      "name": "attack",
+      "label": "공격 ID",
+      "type": "string",
+      "fields": [
+        "attack_id",
+        "threat_attack_id"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "ddos.attack_summary",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 2
+      },
+      {
+        "widget": "ddos.attack_rate_trend",
+        "x": 0,
+        "y": 2,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "ddos.attack_top_sources",
+        "x": 0,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "ddos.attack_phase_log",
+        "x": 6,
+        "y": 5,
+        "w": 6,
+        "h": 4
+      }
+    ]
+  }
+}

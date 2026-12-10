@@ -5,6 +5,7 @@
   "spec_ref": "M-FW5",
   "title": "상위 정책",
   "question": "어느 정책이 가장 많이 맞나? 허용인가 차단인가?",
+  "group": "device_type",
   "scope": {
     "category": "traffic"
   },
@@ -45,6 +46,26 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "policy",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "policy",
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

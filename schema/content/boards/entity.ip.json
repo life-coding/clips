@@ -1,0 +1,76 @@
+{
+  "$comment": "개체 IP 옆 패널(SC2-R14·D21, 짝 문서 §2.4, EN1 요약판). 개체 사전 entities.ip.drawer. 전체 화면은 analysis.target(entities.ip.page). 인자 ip는 src_ip·dst_ip 둘 다에 or로 붙는다.",
+  "version": "v0",
+  "id": "entity.ip",
+  "spec_ref": "EN1",
+  "title": "IP 요약",
+  "presentation": "drawer",
+  "time": {
+    "default_range": "24h",
+    "ranges": [
+      "1h",
+      "24h",
+      "7d"
+    ],
+    "max_range": "30d"
+  },
+  "params": [
+    {
+      "name": "ip",
+      "label": "IP",
+      "type": "ip",
+      "fields": [
+        "src_ip",
+        "dst_ip"
+      ],
+      "required": true
+    }
+  ],
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "analysis.target_activity",
+        "x": 0,
+        "y": 0,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "analysis.target_breakdown",
+        "x": 0,
+        "y": 3,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.ip_hosts",
+        "x": 0,
+        "y": 6,
+        "w": 12,
+        "h": 3
+      },
+      {
+        "widget": "entity.ip_peers",
+        "x": 0,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "analysis.target_signatures",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "entity.recent_logs",
+        "x": 0,
+        "y": 13,
+        "w": 12,
+        "h": 4
+      }
+    ]
+  }
+}

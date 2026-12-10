@@ -5,6 +5,7 @@
   "spec_ref": "M-IPS8",
   "title": "장비 자원",
   "question": "장비가 버티고 있나? CPU·메모리가 얼마나 찼나?",
+  "group": "device_type",
   "scope": {
     "category": "metrics",
     "module": "Aips_System_Resource",
@@ -75,6 +76,32 @@
     "series": "device_id"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "device_id"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_id"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
     "target": {
       "screen": "monitor.devices"
     }

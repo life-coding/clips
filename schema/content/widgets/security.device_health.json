@@ -1,0 +1,119 @@
+{
+  "version": "v0",
+  "$comment": "통합 탭 — 장비 건강 요약(v2 DH, A18 PR 2: 방화벽 stat_monitor·IPS Aips_System_Monitor, 기존 stat_system·dpxStatus·Aips_System_Resource). 장비마다 한 줄: 기간 중 최고 CPU·메모리·세션 수와 가장 짧은 가동 시간(재시작하면 작아진다). 모듈을 고르지 않는다 — 자원 칸(cpu_usage·memory_usage·session_count·uptime_s)은 metrics 카테고리 필드라 모듈 이름 없이 모든 장비 유형을 함께 본다(ADR-0009). 단위 가정: uptime은 초(v2 §9.4), Aips memory_usage는 %인지 확인 중(§9.4 #10). requires store.category.metrics: 카운터 원본이 없는 저장소에서는 '데이터 없음'.",
+  "id": "security.device_health",
+  "spec_ref": "DH1",
+  "title": "장비 건강 요약",
+  "question": "버거운 장비가 있나? 최근 재시작한 장비는?",
+  "group": "integrated",
+  "scope": {
+    "category": "metrics"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_type",
+        "device_id"
+      ],
+      "metrics": [
+        {
+          "op": "max",
+          "field": "cpu_usage",
+          "alias": "cpu_max"
+        },
+        {
+          "op": "max",
+          "field": "memory_usage",
+          "alias": "memory_max"
+        },
+        {
+          "op": "max",
+          "field": "session_count",
+          "alias": "sessions_max"
+        },
+        {
+          "op": "min",
+          "field": "uptime_s",
+          "alias": "uptime_min"
+        }
+      ],
+      "sort": [
+        {
+          "key": "cpu_max",
+          "order": "desc"
+        }
+      ],
+      "limit": 50
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "device_id",
+        "label": "장비"
+      },
+      {
+        "column": "device_type",
+        "label": "유형"
+      },
+      {
+        "column": "cpu_max",
+        "label": "CPU 최고",
+        "unit": "percent",
+        "bar": true
+      },
+      {
+        "column": "memory_max",
+        "label": "메모리 최고",
+        "unit": "percent"
+      },
+      {
+        "column": "sessions_max",
+        "label": "세션 최고",
+        "unit": "count"
+      },
+      {
+        "column": "uptime_min",
+        "label": "가동 시간",
+        "unit": "seconds"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "device_type",
+          "device_id"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_type",
+          "device_id"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

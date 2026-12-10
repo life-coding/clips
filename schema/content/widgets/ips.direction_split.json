@@ -5,6 +5,7 @@
   "spec_ref": "M-IPS7",
   "title": "방향별 탐지",
   "question": "들어오는 공격인가, 안에서 나가는 공격인가?",
+  "group": "device_type",
   "scope": {
     "category": "threat"
   },
@@ -35,6 +36,26 @@
     "series": "action"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "direction",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "direction",
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

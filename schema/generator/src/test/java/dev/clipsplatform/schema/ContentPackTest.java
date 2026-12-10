@@ -216,6 +216,23 @@ class ContentPackTest {
 
     // ------------------------------------------------------------------ 원천 attacks (S8 → A14)
 
+    /** 위젯을 모든 화면·보기의 배치에서 뺀다. */
+    private static void unplace(Pack p, String widgetId) {
+        for (JsonNode board : p.boards().values()) {
+            java.util.List<JsonNode> layouts = new java.util.ArrayList<>();
+            layouts.add(board.path("layout"));
+            board.path("views").forEach(v -> layouts.add(v.path("layout")));
+            for (JsonNode layout : layouts) {
+                java.util.Iterator<JsonNode> it = layout.path("items").iterator();
+                while (it.hasNext()) {
+                    if (widgetId.equals(it.next().path("widget").asText())) {
+                        it.remove();
+                    }
+                }
+            }
+        }
+    }
+
     /** 예제 위젯 하나를 공격 행 위젯으로 바꾼다(dashboard.top_attacks 자리). */
     private static void attacksWidget(Pack p, String source) {
         ObjectNode w = p.widget("dashboard.top_attacks");
@@ -253,6 +270,8 @@ class ContentPackTest {
         Pack typed = pack();
         attacksWidget(typed, ATTACKS_BY_ZONE);
         typed.widget("dashboard.top_attacks").putObject("scope").put("device_type", "DDOS");
+        typed.widget("dashboard.top_attacks").put("group", "device_type"); // V17
+        unplace(typed, "dashboard.top_attacks"); // 통합 보기에 둔 자리(V17)를 뺀다
         assertDoesNotThrow(typed::build);
         // 리터럴 타입은 sources.json의 타입으로 본다(attack_events int64).
         msg = rejected(p -> attacksWidget(p, ATTACKS_BY_ZONE.replace(
@@ -495,5 +514,187 @@ class ContentPackTest {
         routeCase(ok, 1).set("in", json("[\"allow\", \"drop\"]"));
         routeCase(ok, 1).set("target", json("{\"screen\":\"monitor.devices\"}"));
         assertDoesNotThrow(ok::build);
+    }
+
+    // ------------------------------------------------------------------ S11-IA (A17): V16~V20
+
+    private static ObjectNode view(Pack p, String board, int i) {
+        return (ObjectNode) p.board(board).get("views").get(i);
+    }
+
+    private static ObjectNode viewItem(Pack p, String board, int view, int item) {
+        return (ObjectNode) view(p, board, view).get("layout").get("items").get(item);
+    }
+
+    private static ObjectNode drill(Pack p, String widget) {
+        return (ObjectNode) p.widget(widget).get("drilldown");
+    }
+
+    private static ObjectNode entity(Pack p, String kind) {
+        return (ObjectNode) p.constants().get("entities").get(kind);
+    }
+
+    @Test
+    @DisplayName("V16: 통합 보기 하나·가장 작은 order, 보기 ID·order 유일, 보기 유형 ⊆ 화면 유형, badge = stat, 대상 보기가 있다, 모양과 배치")
+    void views() {
+        String msg = rejected(p -> view(p, "monitor.security", 1).put("group", "integrated").remove("device_types"));
+        assertTrue(msg.contains("V16") && msg.contains("통합 보기가 둘"), msg);
+        msg = rejected(p -> view(p, "monitor.security", 0).put("order", 50));
+        assertTrue(msg.contains("V16") && msg.contains("가장 작아야"), msg);
+        msg = rejected(p -> view(p, "dashboard.overview", 2).put("id", "firewall"));
+        assertTrue(msg.contains("V16") && msg.contains("두 번"), msg);
+        msg = rejected(p -> view(p, "monitor.security", 2).put("order", 20));
+        assertTrue(msg.contains("V16") && msg.contains("order"), msg);
+        msg = rejected(p -> {
+            p.board("dashboard.overview").putArray("device_types").add("NGFW").add("IPS");
+            view(p, "dashboard.overview", 1).putArray("device_types").add("DDOS");
+        });
+        assertTrue(msg.contains("V16") && msg.contains("화면의 device_types"), msg);
+        msg = rejected(p -> view(p, "dashboard.overview", 1).putArray("device_types").add("FIREWALL"));
+        assertTrue(msg.contains("V16") && msg.contains("FIREWALL"), msg);
+        msg = rejected(p -> ((ObjectNode) view(p, "monitor.security", 2).get("badge")).put("widget", "ips.high_severity_feed"));
+        assertTrue(msg.contains("V16") && msg.contains("stat"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "dashboard.device_type_activity").get("routes").get("cases").get(0)
+                .get("target")).put("view", "nope"));
+        assertTrue(msg.contains("V16") && msg.contains("nope"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "dashboard.device_type_activity").get("routes").get("cases").get(0)
+                .get("target")).put("board", "analysis.target").put("view", "firewall"));
+        assertTrue(msg.contains("tabs·selector"), msg);
+        // 보기마다 V8(격자·겹침·위젯).
+        msg = rejected(p -> viewItem(p, "monitor.security", 1, 1).put("y", 0));
+        assertTrue(msg.contains("겹친다") && msg.contains("views.firewall"), msg);
+        msg = rejected(p -> viewItem(p, "monitor.security", 1, 1).put("widget", "fw.nope"));
+        assertTrue(msg.contains("없는 위젯"), msg);
+        // 모양: tabs·selector는 views만, page·drawer는 layout만. global은 보기의 자리에만.
+        msg = rejected(p -> p.board("monitor.security").set("layout", view(p, "monitor.security", 0).get("layout")));
+        assertTrue(msg.contains("V16"), msg);
+        msg = rejected(p -> p.board("analysis.target").put("presentation", "tabs"));
+        assertTrue(msg.contains("V16"), msg);
+        msg = rejected(p -> ((ObjectNode) p.board("analysis.target").get("layout").get("items").get(0)).put("global", true));
+        assertTrue(msg.contains("V16") && msg.contains("global"), msg);
+        // IPS 보기의 유형으로 보면 DDOS는 늘 빈 화면이다(V15를 보기 단위로).
+        msg = rejected(p -> ((ObjectNode) drill(p, "dashboard.device_type_activity").get("routes").get("cases").get(1))
+                .put("equals", "NGFW").set("target", json("{\"board\":\"monitor.security\",\"view\":\"firewall\"}")));
+        assertTrue(msg.contains("V15"), msg); // 값이 겹친다
+        Pack ok = pack();
+        ((ObjectNode) drill(ok, "dashboard.device_type_activity").get("routes").get("cases").get(1))
+                .set("target", json("{\"board\":\"monitor.security\",\"view\":\"overview\"}"));
+        assertDoesNotThrow(ok::build, "통합 보기는 유형으로 거르지 않으므로 어느 유형이든 된다");
+    }
+
+    @Test
+    @DisplayName("V17: scope.device_type ⇒ group device_type, 통합 위젯은 유형 보기에 global로만, 유형별 위젯은 통합 보기에 두지 않는다")
+    void groups() {
+        String msg = rejected(p -> p.widget("fw.top_blocked_sources").put("group", "any")
+                .putObject("scope").put("category", "traffic").put("device_type", "NGFW"));
+        assertTrue(msg.contains("V17"), msg);
+        msg = rejected(p -> viewItem(p, "dashboard.overview", 1, 0).remove("global"));
+        assertTrue(msg.contains("V17") && msg.contains("global"), msg);
+        msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) view(p, "monitor.security", 0)
+                .get("layout").get("items")).add(json("{\"widget\":\"fw.top_blocked_sources\",\"x\":0,\"y\":6,\"w\":6,\"h\":4}")));
+        assertTrue(msg.contains("V17") && msg.contains("통합 보기"), msg);
+        // 갈래가 없으면 scope로 읽는다(옛 위젯): 범위 없는 위젯은 any라 어디든 된다.
+        Pack ok = pack();
+        ok.widget("dashboard.top_attacks").remove("group");
+        assertDoesNotThrow(ok::build);
+    }
+
+    @Test
+    @DisplayName("V18: 종류마다 하나, default ∈ 동작(묵시 포함), 칸은 필드 칸, conditions는 stat에만, peek 개체, open·time_zoom·expand 자리")
+    void actions() {
+        String msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) drill(p, "fw.top_blocked_sources")
+                .get("actions")).add(json("{\"kind\":\"filter\"}")));
+        assertTrue(msg.contains("V18") && msg.contains("두 번"), msg);
+        msg = rejected(p -> drill(p, "fw.top_blocked_sources").put("default", "time_zoom"));
+        assertTrue(msg.contains("V18") && msg.contains("default"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "ips.high_severity_feed").get("actions").get(1))
+                .set("columns", json("[\"event_time\"]")));
+        assertTrue(msg.contains("V18") && msg.contains("필드 칸"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "fw.top_blocked_sources").get("actions").get(0))
+                .set("columns", json("[\"count\"]")));
+        assertTrue(msg.contains("V18") && msg.contains("필드 칸"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "fw.top_blocked_sources").get("actions").get(0))
+                .set("conditions", json("[{\"const_ref\":\"blocked_action\"}]")));
+        assertTrue(msg.contains("V18") && msg.contains("stat"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "dashboard.high_severity_count").get("actions").get(0))
+                .set("conditions", json("[{\"op\":\"exists\",\"field\":\"severity\"}]")));
+        assertTrue(msg.contains("V18") && msg.contains("eq·in"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "dashboard.high_severity_count").get("actions").get(0)).remove("conditions"));
+        assertTrue(msg.contains("V18") && msg.contains("conditions"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "fw.top_blocked_sources").get("actions").get(2)).put("column", "src_country"));
+        assertTrue(msg.contains("V18") && msg.contains("개체 사전"), msg);
+        msg = rejected(p -> ((ObjectNode) drill(p, "ips.high_severity_feed").get("actions").get(3)).put("entity", "zone"));
+        assertTrue(msg.contains("V18") && msg.contains("zone"), msg);
+        msg = rejected(p -> drill(p, "dashboard.top_attacks").set("actions", json("[{\"kind\":\"open\"}]")));
+        assertTrue(msg.contains("V18") && msg.contains("open"), msg);
+        msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) drill(p, "fw.top_blocked_sources")
+                .get("actions")).add(json("{\"kind\":\"time_zoom\"}")));
+        assertTrue(msg.contains("V18") && msg.contains("time_zoom"), msg);
+        msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) drill(p, "fw.top_blocked_sources")
+                .get("actions")).add(json("{\"kind\":\"expand\"}")));
+        assertTrue(msg.contains("V18") && msg.contains("expand"), msg);
+        // 묵시 동작: 조치(action) 칸은 개체가 아니라 peek이 없다. 시계열이라 time_zoom은 있다.
+        msg = rejected(p -> drill(p, "fw.allow_deny_trend").put("default", "peek"));
+        assertTrue(msg.contains("V18") && msg.contains("묵시"), msg);
+        Pack ok = pack();
+        drill(ok, "fw.allow_deny_trend").put("default", "time_zoom");
+        assertDoesNotThrow(ok::build);
+    }
+
+    @Test
+    @DisplayName("V19: 필드는 종류 하나에, 색인·원천 칸에 있고 타입이 맞는다, drawer·page 화면의 모양과 인자")
+    void entities() {
+        String msg = rejected(p -> ((ObjectNode) p.constants().get("entities")).set("ip2",
+                json("{\"title\":\"x\",\"type\":\"ip\",\"fields\":[\"src_ip\"],\"drawer\":\"entity.ip\",\"order\":20}")));
+        assertTrue(msg.contains("V19") && msg.contains("src_ip"), msg);
+        msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) entity(p, "ip").get("fields")).add("no_such_field"));
+        assertTrue(msg.contains("V19") && msg.contains("no_such_field"), msg);
+        msg = rejected(p -> ((com.fasterxml.jackson.databind.node.ArrayNode) entity(p, "ip").get("fields")).add("dst_port"));
+        assertTrue(msg.contains("V19") && msg.contains("dst_port"), msg);
+        msg = rejected(p -> entity(p, "ip").put("drawer", "analysis.target"));
+        assertTrue(msg.contains("V19") && msg.contains("presentation"), msg);
+        msg = rejected(p -> entity(p, "ip").put("page", "entity.ip"));
+        assertTrue(msg.contains("V19") && msg.contains("presentation"), msg);
+        msg = rejected(p -> entity(p, "ip").put("drawer", "entity.nowhere"));
+        assertTrue(msg.contains("V19") && msg.contains("없는 화면"), msg);
+        msg = rejected(p -> entity(p, "ip").put("type", "string"));
+        assertTrue(msg.contains("V19"), msg);
+        // 원천 attacks의 칸도 개체 필드가 될 수 있다(attack_state는 레코드 필드가 아니다).
+        Pack ok = pack();
+        ((ObjectNode) ok.constants().get("entities")).set("attack_state",
+                json("{\"title\":\"공격 상태\",\"type\":\"string\",\"fields\":[\"attack_state\"],\"drawer\":\"entity.state\",\"order\":20}"));
+        ObjectNode drawer = ok.board("entity.ip").deepCopy();
+        drawer.put("id", "entity.state");
+        drawer.set("params", json("[{\"name\":\"s\",\"type\":\"string\",\"fields\":[\"attack_state\"],\"required\":true}]"));
+        ((ObjectNode) drawer.get("layout").get("items").get(0)).put("widget", "dashboard.top_attacks")
+                .set("ignore_params", json("[\"s\"]"));
+        ok.boards().put("entity.state.json", drawer);
+        String okMsg = assertThrows(IllegalStateException.class, ok::build).getMessage();
+        assertTrue(okMsg.contains("쓸 수 있는 위젯이 이 화면에 없다"), "개체 검사는 통과하고 화면 인자 검사(V8)에서 멈춘다: " + okMsg);
+    }
+
+    @Test
+    @DisplayName("V20: drawer 화면에는 메뉴·장비 고르개가 없고, 이동(open) 대상이 되지 않는다")
+    void drawers() {
+        String msg = rejected(p -> p.board("entity.ip").putObject("menu").put("section", "analysis").put("order", 50));
+        assertTrue(msg.contains("V20"), msg);
+        msg = rejected(p -> ((ObjectNode) p.board("entity.ip").get("params").get(0)).put("required", false));
+        assertTrue(msg.contains("V20") || msg.contains("V19"), msg);
+        msg = rejected(p -> {
+            ObjectNode d = drill(p, "fw.top_blocked_sources");
+            d.set("target", json("{\"board\":\"entity.ip\"}"));
+        });
+        assertTrue(msg.contains("V20"), msg);
+    }
+
+    @Test
+    @DisplayName("묶음 생성물: 최상위 entities = 상수 파일의 개체 사전(H16 server가 읽는 자리, README §7)")
+    void bundleCarriesEntities() {
+        JsonNode bundle = pack().build().toJson(0);
+        assertEquals("entity.ip", bundle.path("entities").path("ip").path("drawer").asText());
+        assertTrue(bundle.path("constants").path("ip").isMissingNode(), "개체 사전은 상수가 아니다");
+        Pack none = pack();
+        none.constants().remove("entities");
+        assertThrows(IllegalStateException.class, none::build, "peek 동작이 개체를 정할 수 없다");
     }
 }

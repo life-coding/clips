@@ -5,6 +5,7 @@
   "spec_ref": "D10",
   "title": "장비 유형별 활동",
   "question": "어느 장비군이 바쁜가? 무엇을 했나?",
+  "group": "integrated",
   "source": {
     "kind": "stats",
     "aggregation": {
@@ -32,6 +33,30 @@
     "series": "action"
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "device_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_type",
+          "action"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "그 장비 유형 탭"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },
@@ -51,19 +76,22 @@
         {
           "equals": "NGFW",
           "target": {
-            "board": "monitor.firewall"
+            "board": "monitor.security",
+            "view": "firewall"
           }
         },
         {
           "equals": "IPS",
           "target": {
-            "board": "monitor.ips"
+            "board": "monitor.security",
+            "view": "ips"
           }
         },
         {
           "equals": "DDOS",
           "target": {
-            "board": "monitor.ddos"
+            "board": "monitor.security",
+            "view": "ddos"
           }
         }
       ]

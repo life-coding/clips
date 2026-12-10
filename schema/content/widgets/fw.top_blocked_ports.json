@@ -5,6 +5,7 @@
   "spec_ref": "M-FW4",
   "title": "상위 차단 목적지 포트·서비스",
   "question": "무엇을 가장 많이 두드리나?",
+  "group": "device_type",
   "scope": {
     "category": "traffic"
   },
@@ -55,6 +56,28 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "dst_port",
+          "proto",
+          "service"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "dst_port",
+          "proto",
+          "service"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

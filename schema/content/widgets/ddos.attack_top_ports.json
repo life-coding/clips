@@ -5,6 +5,7 @@
   "spec_ref": "A-DD1",
   "title": "상위 목적지 포트",
   "question": "이 공격은 어느 포트를 노렸나?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -52,6 +53,26 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "dst_port",
+          "proto"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "dst_port",
+          "proto"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

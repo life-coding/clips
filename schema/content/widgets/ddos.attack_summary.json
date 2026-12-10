@@ -5,6 +5,7 @@
   "spec_ref": "A-DD1",
   "title": "공격 요약",
   "question": "이 공격은 언제 시작해 언제까지 갔고, 지금 진행 중인가?",
+  "group": "device_type",
   "source": {
     "kind": "search",
     "from": "attacks",
@@ -62,6 +63,27 @@
         "column": "attack_events",
         "label": "로그",
         "unit": "count"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack_id"
       }
     ]
   }

@@ -5,6 +5,7 @@
   "spec_ref": "D4",
   "title": "DDoS 공격(기간 내)",
   "question": "이 기간에 DDoS 공격이 몇 번 있었나?",
+  "group": "any",
   "source": {
     "kind": "stats",
     "from": "attacks",
@@ -23,6 +24,13 @@
     }
   },
   "drilldown": {
+    "default": "open",
+    "actions": [
+      {
+        "kind": "open",
+        "label": "DDoS 공격 이력"
+      }
+    ],
     "target": {
       "board": "analysis.ddos_history"
     }

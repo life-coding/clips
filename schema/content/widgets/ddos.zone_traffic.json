@@ -5,6 +5,7 @@
   "spec_ref": "M-DD6",
   "title": "존별 트래픽",
   "question": "어느 존으로 얼마나 들어오고 나가나?",
+  "group": "device_type",
   "scope": {
     "category": "metrics",
     "module": "bridgePort",
@@ -83,6 +84,33 @@
     }
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "stat_zone",
+          "stat_direction"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "stat_zone",
+          "stat_direction"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "stat_zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

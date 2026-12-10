@@ -5,6 +5,7 @@
   "spec_ref": "A-DD1",
   "title": "공격 단계",
   "question": "이 공격의 시작·종료 로그는 언제 왔나?",
+  "group": "device_type",
   "scope": {
     "category": "ddos"
   },
@@ -44,6 +45,34 @@
     ]
   },
   "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "attack_phase",
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "attack_phase",
+          "zone"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "zone"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
     "target": {
       "screen": "log_detail"
     }

@@ -5,6 +5,7 @@
   "spec_ref": "M-IPS2",
   "title": "고유 공격자",
   "question": "서로 다른 공격 출발지가 몇 개인가?",
+  "group": "device_type",
   "scope": {
     "category": "threat"
   },
@@ -24,6 +25,25 @@
     }
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
     "target": {
       "screen": "search"
     },

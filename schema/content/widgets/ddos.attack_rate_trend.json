@@ -5,6 +5,7 @@
   "spec_ref": "A-DD1",
   "title": "공격 속도 추이",
   "question": "공격이 얼마나 컸고 언제 가장 셌나?",
+  "group": "device_type",
   "scope": {
     "category": "threat",
     "device_type": "DDOS"
@@ -42,5 +43,20 @@
         "unit": "count"
       }
     ]
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "time": "clicked_bucket"
   }
 }

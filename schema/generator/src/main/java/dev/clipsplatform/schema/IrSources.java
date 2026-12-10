@@ -76,6 +76,11 @@ final class IrSources {
         return Optional.ofNullable(sources.get(name));
     }
 
+    /** {@code records} 밖의 모든 원천(파일 순서). 개체 사전의 필드가 원천 칸일 수 있어서 쓴다(README §4.19, V19). */
+    List<Source> all() {
+        return List.copyOf(sources.values());
+    }
+
     /** 원천 하나. 없으면 {@code where}를 담은 {@link IllegalStateException}. */
     Source require(String name, String where) {
         return source(name).orElseThrow(() -> new IllegalStateException(where + ": " + file

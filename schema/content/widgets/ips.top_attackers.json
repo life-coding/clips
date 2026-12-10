@@ -5,6 +5,7 @@
   "spec_ref": "M-IPS4",
   "title": "상위 공격자",
   "question": "누가 가장 많이 공격하나?",
+  "group": "device_type",
   "scope": {
     "category": "threat"
   },
@@ -45,6 +46,34 @@
     ]
   },
   "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      },
+      {
+        "kind": "open",
+        "label": "IP 조사 화면"
+      }
+    ],
     "target": {
       "board": "analysis.target"
     },
