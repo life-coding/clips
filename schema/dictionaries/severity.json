@@ -36,6 +36,17 @@
         "VERY_HIGH": 5
       }
     },
+    "mds_severity_level": {
+      "source": "log-schema.json vmCallback.severity.description: '심각도 레벨', 예시 'low'. 값 목록이 원천에 없어 low·medium·high·critical로 추정(어플라이언스 확인, 작업 D6)",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "LOW": 2,
+        "MEDIUM": 3,
+        "HIGH": 4,
+        "CRITICAL": 5
+      }
+    },
     "mds_severity": {
       "source": "log-schema.json 1001.severity.description: '0: normal 1: likely 2: gray1 3: gray2 4: low 5: medium 6: high 7: malicious email / 8: malicious archive' / 정상=0,1 악성=2이상. normal·likely = informational(1), gray1·low = low(2), gray2·medium = medium(3), high = high(4), 악성 메일·압축 = critical(5) (작업 A23)",
       "key_type": "int64",

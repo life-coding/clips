@@ -199,6 +199,7 @@
     "lw_vpn_state": "auth_vpn",
     "system_admin": "system",
     "system_info": "system",
-    "1001": "file_malware"
+    "1001": "file_malware",
+    "vmCallback": "threat"
   }
 }

@@ -30,6 +30,12 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 @TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class GoldenTest {
 
+    /**
+     * 원천 log-schema.json에 시각 칸이 없는 모듈(D6: MDS vm_callback — LEEF 속성에 시각이 없다). event_time은 ingest가 수신 시각으로 채우므로
+     * 골든의 event_time_us는 0이다. 새 모듈을 여기 더하려면 원천에 정말 시각 칸이 없는지 확인한다.
+     */
+    private static final java.util.Set<String> NO_TIME_COLUMN = java.util.Set.of("vmCallback");
+
     private final Registry registry = TestSchema.registry();
     private final SampleBuilder samples = new SampleBuilder(registry);
     private final ReferenceParser parser = new ReferenceParser(registry);
@@ -91,12 +97,12 @@ class GoldenTest {
     }
 
     @Test
-    @DisplayName("PoC 46개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
+    @DisplayName("PoC 47개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
-        assertEquals(46, registry.pocModules().size(),
-                "PoC 모듈 수가 46개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개, A18에서 위협 정보·건강·정책·방어 기능 22개, A23에서 VPN·관리자 감사 6개·ATP 탐지 1개를 더했다)");
+        assertEquals(47, registry.pocModules().size(),
+                "PoC 모듈 수가 47개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개, A18에서 위협 정보·건강·정책·방어 기능 22개, A23에서 VPN·관리자 감사 6개·ATP 탐지 1개, D6에서 ATP 콜백 1개를 더했다)");
 
         for (String moduleKey : registry.pocModules()) {
             Path moduleDir = TestSchema.schemaDir().resolve("golden").resolve(moduleKey);
@@ -164,6 +170,7 @@ class GoldenTest {
     @Test
     @DisplayName("골든 기대값에 공통 필드와 카테고리 필드가 실제로 담긴다")
     void goldenCoversAllThreeLayers() {
+        assertTrue(registry.pocModules().containsAll(NO_TIME_COLUMN), "시각 칸 없는 모듈 목록이 PoC 모듈이 아니다");
         for (String moduleKey : registry.pocModules()) {
             String line = samples.buildLine(moduleKey);
             ReferenceParser.Outcome outcome =
@@ -174,8 +181,11 @@ class GoldenTest {
             // Attack_Start·Attack_End는 14칸짜리 상태 로그라서 공통 필드가 category 하나뿐일 수 있다.
             assertTrue(common >= 1, moduleKey + ": 공통 필드가 하나도 안 담겼다");
             assertTrue(device >= 1, moduleKey + ": 장비 고유 필드가 하나도 없다. 3계층이 성립하지 않는다");
-            assertTrue(json.path("journal_header").path("event_time_us").asLong() > 0,
-                    moduleKey + ": event_time이 비었다");
+            // 원천에 시각 칸이 아예 없는 모듈은 event_time을 줄에서 정할 수 없다 — ingest가 수신 시각으로 채운다(parse 규칙).
+            if (!NO_TIME_COLUMN.contains(moduleKey)) {
+                assertTrue(json.path("journal_header").path("event_time_us").asLong() > 0,
+                        moduleKey + ": event_time이 비었다");
+            }
             assertEquals(registry.resolvedModule(moduleKey).moduleId(),
                     json.path("journal_header").path("module_id").asInt(), moduleKey + ": module_id가 다르다");
         }

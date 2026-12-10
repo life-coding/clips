@@ -3,6 +3,15 @@
   "version": 1,
   "target_field": "action",
   "tables": {
+    "mds_callback_action": {
+      "source": "log-schema.json vmCallback.action.description: '차단 | 허용 (C&C, Malsite, MTA)', 예시 'block' (작업 D6)",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "BLOCK": "deny",
+        "ALLOW": "allow"
+      }
+    },
     "mds_action": {
       "source": "log-schema.json 1001.action.description: '-1: transfer fail, 0: allow, 1: block, 2: release, 3: timeout pass, 4: error pass'. release(격리 해제)·timeout pass·error pass는 결국 통과라 allow, transfer fail은 unknown (작업 A23)",
       "key_type": "int64",

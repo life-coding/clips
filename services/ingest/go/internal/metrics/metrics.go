@@ -16,6 +16,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
 )
 
 // ProcessName은 ops-metrics.yaml ProcessName이다. 제품명 접두어를 붙이지 않는다 (ADR-0008).
@@ -409,6 +411,7 @@ func (r *Registry) refresh() {
 		pm.Config = x.Config()
 	}
 	ing.ParseFailedTotal = u64p(r.ParseFailed.Load())
+	ing.ShapeUnmatchedTotal = u64p(r.Rejects[schemagen.RejectShapeUnmatched].Load())
 	ing.ParsePartialTotal = u64p(r.ParsePartial.Load())
 	pm.Ingest = ing
 

@@ -28,6 +28,16 @@ type parserJSON struct {
 	Select *struct {
 		DeviceTypes   json.RawMessage `json:"device_types"`
 		FormatVersion string          `json:"format_version"`
+		// Shape는 형식 묶음이다(S16, ingest-config.md §4.3.1). 없으면 묶음에 들지 않는다.
+		Shape *struct {
+			Group string `json:"group"`
+			Order *int   `json:"order"`
+			When  []struct {
+				StartsWith *string `json:"starts_with"`
+				Contains   *string `json:"contains"`
+				Within     *int    `json:"within"`
+			} `json:"when"`
+		} `json:"shape"`
 	} `json:"select"`
 	Framing *struct {
 		Kind     string `json:"kind"`
@@ -133,6 +143,34 @@ func (r *parserReader) readSelect(p *schemagen.Parser, pj *parserJSON) {
 		r.fail("select.format_version이 없다")
 	} else if r.user && !validToken(p.FormatVersion) {
 		r.fail("select.format_version은 1~%d바이트, 제어문자 없음이다", MaxIDBytes)
+	}
+	r.readShape(p, pj)
+}
+
+// readShape는 select.shape를 옮긴다. 정의 하나 안의 규칙(이름 모양·상한·비교 글자)은 catalog.BuildFrom이, 묶음끼리의
+// 규칙(크기·장비 종류·order·기본)은 묶음을 이을 때 본다 — 콘텐츠 팩과 사용자 묶음이 한 규칙을 지난다(생성기 ParserDef와 같다).
+func (r *parserReader) readShape(p *schemagen.Parser, pj *parserJSON) {
+	sh := pj.Select.Shape
+	if sh == nil {
+		return
+	}
+	if sh.Group == "" || sh.Order == nil {
+		r.fail("select.shape에는 group과 order가 있어야 한다")
+		return
+	}
+	p.ShapeGroup, p.ShapeOrder = sh.Group, *sh.Order
+	if sh.When != nil && len(sh.When) == 0 {
+		r.fail("select.shape.when은 1개 이상이다(기본 정의면 when을 빼낸다)")
+	}
+	for i, w := range sh.When {
+		switch {
+		case w.StartsWith != nil && w.Contains == nil && w.Within == nil:
+			p.ShapeWhen = append(p.ShapeWhen, schemagen.ShapeCheck{Bytes: *w.StartsWith})
+		case w.Contains != nil && w.StartsWith == nil && w.Within != nil && *w.Within > 0:
+			p.ShapeWhen = append(p.ShapeWhen, schemagen.ShapeCheck{Bytes: *w.Contains, Within: *w.Within})
+		default:
+			r.fail("select.shape.when[%d]: starts_with 하나 또는 contains + within(1 이상)이다", i)
+		}
 	}
 }
 

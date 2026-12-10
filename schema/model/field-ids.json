@@ -55,7 +55,8 @@
     "tgIps": 108000,
     "traffic_allow": 100000,
     "traffic_blacklist": 120000,
-    "traffic_deny": 101000
+    "traffic_deny": 101000,
+    "vmCallback": 149000
   },
   "entries": [
     {
@@ -24905,6 +24906,282 @@
       "field_id": 148127,
       "key": "1001.raw.vm_detect_user",
       "layer": "device_raw:1001",
+      "type": "string"
+    },
+    {
+      "field_id": 149000,
+      "key": "vmCallback.leefversion",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149001,
+      "key": "vmCallback.vendor",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149002,
+      "key": "vmCallback.product",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149003,
+      "key": "vmCallback.version",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149004,
+      "key": "vmCallback.eventid",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149005,
+      "key": "vmCallback.delimiter",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149006,
+      "key": "vmCallback.device_id",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149007,
+      "key": "vmCallback.sensor_event_id",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149008,
+      "key": "vmCallback.obj_id",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149009,
+      "key": "vmCallback.attacker",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149010,
+      "key": "vmCallback.attacker_domain",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149011,
+      "key": "vmCallback.attacker_ip",
+      "layer": "device:vmCallback",
+      "type": "ip"
+    },
+    {
+      "field_id": 149012,
+      "key": "vmCallback.service_port",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149013,
+      "key": "vmCallback.proto",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149014,
+      "key": "vmCallback.severity",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149015,
+      "key": "vmCallback.vm_detect_type",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149016,
+      "key": "vmCallback.detect_name",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149017,
+      "key": "vmCallback.detect_category",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149018,
+      "key": "vmCallback.analysis_type",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149019,
+      "key": "vmCallback.sid",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149020,
+      "key": "vmCallback.cnc_type",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149021,
+      "key": "vmCallback.action",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149022,
+      "key": "vmCallback.info_path",
+      "layer": "device:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149023,
+      "key": "vmCallback.raw.leefversion",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149024,
+      "key": "vmCallback.raw.vendor",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149025,
+      "key": "vmCallback.raw.product",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149026,
+      "key": "vmCallback.raw.version",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149027,
+      "key": "vmCallback.raw.eventid",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149028,
+      "key": "vmCallback.raw.delimiter",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149029,
+      "key": "vmCallback.raw.device_id",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149030,
+      "key": "vmCallback.raw.sensor_event_id",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149031,
+      "key": "vmCallback.raw.obj_id",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149032,
+      "key": "vmCallback.raw.attacker",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149033,
+      "key": "vmCallback.raw.attacker_domain",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149034,
+      "key": "vmCallback.raw.attacker_ip",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149035,
+      "key": "vmCallback.raw.service_port",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149036,
+      "key": "vmCallback.raw.proto",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149037,
+      "key": "vmCallback.raw.severity",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149038,
+      "key": "vmCallback.raw.vm_detect_type",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149039,
+      "key": "vmCallback.raw.detect_name",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149040,
+      "key": "vmCallback.raw.detect_category",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149041,
+      "key": "vmCallback.raw.analysis_type",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149042,
+      "key": "vmCallback.raw.sid",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149043,
+      "key": "vmCallback.raw.cnc_type",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149044,
+      "key": "vmCallback.raw.action",
+      "layer": "device_raw:vmCallback",
+      "type": "string"
+    },
+    {
+      "field_id": 149045,
+      "key": "vmCallback.raw.info_path",
+      "layer": "device_raw:vmCallback",
       "type": "string"
     }
   ]

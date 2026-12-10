@@ -90,7 +90,8 @@ public final class Parsers {
         UNKNOWN_MODULE,
         SYNTAX_INVALID,
         NESTING_TOO_DEEP,
-        DUPLICATE_KEY;
+        DUPLICATE_KEY,
+        SHAPE_UNMATCHED;
     }
 
     /** 줄·칸 상한. 넘으면 거절한다(자원 고갈 방지). */
@@ -152,7 +153,29 @@ public final class Parsers {
             new Parser("aips-leef2-v1", List.of("IPS"), "2.0", Framing.SYSLOG_RFC5424, false, BodyKind.LEEF, ModuleSource.HEADER, -1, "eventid", 5, new Limits(65536, 512, 8192), "UTC", DuplicateKey.LAST, (byte) 0x00, (byte) 0x00, List.of("leefversion", "vendor", "product", "version", "eventid", "delimiter"), (byte) 0x7c, 5, (byte) 0x09, (byte) 0x3d, "", false, ArrayMode.INDEX, 0),
             new Parser("dpx-csv-v3", List.of("DDOS"), "3", Framing.NONE, false, BodyKind.DELIMITED, ModuleSource.COLUMN, 5, "", 8, new Limits(65536, 512, 8192), "UTC", DuplicateKey.LAST, (byte) 0x60, (byte) 0x00, List.of(), (byte) 0x00, -1, (byte) 0x00, (byte) 0x00, "", false, ArrayMode.INDEX, 0),
             new Parser("mds-csv-v3", List.of("ATP"), "3", Framing.NONE, false, BodyKind.DELIMITED, ModuleSource.CONST, -1, "1001", 8, new Limits(65536, 512, 8192), "UTC", DuplicateKey.LAST, (byte) 0x60, (byte) 0x00, List.of(), (byte) 0x00, -1, (byte) 0x00, (byte) 0x00, "", false, ArrayMode.INDEX, 0),
+            new Parser("mds-leef2-v1", List.of("ATP"), "3", Framing.SYSLOG_RFC5424, false, BodyKind.LEEF, ModuleSource.HEADER, -1, "eventid", 5, new Limits(65536, 512, 8192), "UTC", DuplicateKey.LAST, (byte) 0x00, (byte) 0x00, List.of("leefversion", "vendor", "product", "version", "eventid", "delimiter"), (byte) 0x7c, 5, (byte) 0x09, (byte) 0x3d, "", false, ArrayMode.INDEX, 0),
             new Parser("xtg-syslog-csv-v1", List.of("NGFW"), "1", Framing.SYSLOG_RFC5424, true, BodyKind.DELIMITED, ModuleSource.COLUMN, 5, "", 6, new Limits(65536, 512, 8192), "UTC", DuplicateKey.LAST, (byte) 0x60, (byte) 0x00, List.of(), (byte) 0x00, -1, (byte) 0x00, (byte) 0x00, "", false, ArrayMode.INDEX, 0));
+
+    /**
+     * 줄 머리 비교 하나(S16, docs/spec/ingest-config.md §4.3.1). within이 0이면 starts_with, 양수면 contains(앞 within 바이트 안).
+     */
+    public record ShapeCheck(String bytes, int within) {
+    }
+
+    /**
+     * 형식 묶음의 멤버 정보(S16). 같은 group의 정의들 가운데 order 순으로 when이 모두 맞는 첫 정의를 고르고, when이 빈 정의가 기본이다.
+     */
+    public record Shape(String group, int order, List<ShapeCheck> when) {
+        public Shape {
+            when = List.copyOf(when);
+        }
+    }
+
+    /** 파서 id → 형식 묶음 정보. 묶음에 들지 않는 정의는 없다. */
+    public static final Map<String, Shape> SHAPES = Map.ofEntries(
+            Map.entry("mds-csv-v3", new Shape("mds", 20, List.of())),
+            Map.entry("mds-leef2-v1", new Shape("mds", 10, List.of(new ShapeCheck("LEEF:", 512))))
+            );
 
     /**
      * 원천이 선언한 칸 하나.
@@ -2065,6 +2088,31 @@ public final class Parsers {
                     new Column("client_id", 148061, 148125, FieldIds.FieldType.STRING, false, "", "client_id", "ci", ""),
                     new Column("vm_detect_name", 148062, 148126, FieldIds.FieldType.STRING, false, "", "vm_detect_name", "ci", ""),
                     new Column("vm_detect_user", 148063, 148127, FieldIds.FieldType.STRING, false, "", "vm_detect_user", "ci", "")
+            )),
+            Map.entry(Modules.MODULE_VMCALLBACK, List.of(
+                    new Column("leefversion", 149000, 149023, FieldIds.FieldType.STRING, false, "", "leefversion", "ci", ""),
+                    new Column("vendor", 149001, 149024, FieldIds.FieldType.STRING, false, "", "vendor", "ci", ""),
+                    new Column("product", 149002, 149025, FieldIds.FieldType.STRING, false, "", "product", "ci", ""),
+                    new Column("version", 149003, 149026, FieldIds.FieldType.STRING, false, "", "version", "ci", ""),
+                    new Column("eventid", 149004, 149027, FieldIds.FieldType.STRING, true, "", "eventid", "ci", ""),
+                    new Column("delimiter", 149005, 149028, FieldIds.FieldType.STRING, false, "", "delimiter", "ci", ""),
+                    new Column("device_id", 149006, 149029, FieldIds.FieldType.STRING, false, "", "dev.device_id", "ci", ""),
+                    new Column("sensor_event_id", 149007, 149030, FieldIds.FieldType.STRING, false, "", "sensor_event_id", "ci", ""),
+                    new Column("obj_id", 149008, 149031, FieldIds.FieldType.STRING, false, "", "obj_id", "ci", ""),
+                    new Column("attacker", 149009, 149032, FieldIds.FieldType.STRING, true, "", "attacker", "ci", ""),
+                    new Column("attacker_domain", 149010, 149033, FieldIds.FieldType.STRING, false, "", "attacker_domain", "ci", ""),
+                    new Column("attacker_ip", 149011, 149034, FieldIds.FieldType.IP, true, "", "attacker_ip", "n/a", ""),
+                    new Column("service_port", 149012, 149035, FieldIds.FieldType.STRING, true, "", "service_port", "ci", ""),
+                    new Column("proto", 149013, 149036, FieldIds.FieldType.STRING, false, "", "dev.proto", "ci", ""),
+                    new Column("severity", 149014, 149037, FieldIds.FieldType.STRING, true, "", "dev.severity", "ci", ""),
+                    new Column("vm_detect_type", 149015, 149038, FieldIds.FieldType.STRING, false, "", "vm_detect_type", "ci", ""),
+                    new Column("detect_name", 149016, 149039, FieldIds.FieldType.STRING, true, "", "detect_name", "ci", ""),
+                    new Column("detect_category", 149017, 149040, FieldIds.FieldType.STRING, true, "", "detect_category", "ci", ""),
+                    new Column("analysis_type", 149018, 149041, FieldIds.FieldType.STRING, false, "", "analysis_type", "ci", ""),
+                    new Column("sid", 149019, 149042, FieldIds.FieldType.STRING, false, "", "sid", "ci", ""),
+                    new Column("cnc_type", 149020, 149043, FieldIds.FieldType.STRING, false, "", "cnc_type", "ci", ""),
+                    new Column("action", 149021, 149044, FieldIds.FieldType.STRING, true, "", "dev.action", "ci", ""),
+                    new Column("info_path", 149022, 149045, FieldIds.FieldType.STRING, false, "", "info_path", "ci", "")
             ))
     );
 

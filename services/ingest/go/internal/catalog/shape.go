@@ -1,0 +1,181 @@
+package catalog
+
+// 형식 묶음(S16, docs/spec/ingest-config.md §4.3.1): 한 장비가 로그 종류마다 다른 형식(CSV·LEEF 등)으로 보낼 때, 장비의 로그 유형은
+// 정의 하나를 가리키고 그 정의가 묶음에 들어 있으면 줄 머리의 정해진 바이트 비교로 묶음 안의 정의를 고른다.
+// 정규식·되돌림이 없고 비교 길이에 상한이 있다(적대적 입력, docs/coding-rules.md §3.1). 고르기는 할당하지 않는다.
+
+import (
+	"bytes"
+	"fmt"
+	"regexp"
+	"sort"
+
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+)
+
+// 상한(ingest-config.md §4.3.1, 생성기 ParserDef와 같다).
+const (
+	shapeOrderMax = 1000
+	shapeWhenMax  = 4
+	shapeBytesMax = 32
+	shapeWithin   = 1024
+	shapeGroupMin = 2
+	shapeGroupMax = 8
+)
+
+// 묶음 이름 모양. 설정을 읽을 때 한 번만 쓰고 데이터 경로에서는 쓰지 않는다.
+var shapeGroupName = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,31}$`)
+
+// shapeCheck는 미리 []byte로 바꾼 비교 하나다. within이 0이면 starts_with, 양수면 contains(앞 within 바이트 안).
+type shapeCheck struct {
+	bytes  []byte
+	within int
+}
+
+// match는 줄 머리가 비교에 맞는가. 할당하지 않는다.
+func (c *shapeCheck) match(line []byte) bool {
+	if c.within == 0 {
+		return bytes.HasPrefix(line, c.bytes)
+	}
+	head := line
+	if len(head) > c.within {
+		head = head[:c.within]
+	}
+	// bytes.Index는 head 안에서 시작해 끝나는 경우만 찾는다 — within 경계를 넘어 걸친 바이트열은 맞지 않는다.
+	return bytes.Index(head, c.bytes) >= 0
+}
+
+// shapeMember는 묶음의 조건 있는 정의 하나다.
+type shapeMember struct {
+	parser *Parser
+	when   []shapeCheck
+}
+
+// ShapeGroup은 형식 묶음 하나다. 만든 뒤에는 읽기만 한다.
+type ShapeGroup struct {
+	Name    string
+	members []shapeMember // order 순
+	Default *Parser       // when 없는 정의. 없으면 nil
+}
+
+// Select는 줄 머리로 묶음 안의 정의를 고른다. order 순으로 조건이 모두 맞는 첫 정의, 없으면 기본 정의, 그것도 없으면 nil
+// (거절 shape_unmatched). 비교 바이트 상한 = 멤버 8 × 조건 4 × 1024. 할당하지 않는다.
+func (g *ShapeGroup) Select(line []byte) *Parser {
+	for i := range g.members {
+		m := &g.members[i]
+		ok := true
+		for j := range m.when {
+			if !m.when[j].match(line) {
+				ok = false
+				break
+			}
+		}
+		if ok {
+			return m.parser
+		}
+	}
+	return g.Default
+}
+
+// checkShapeOne은 정의 하나 안의 묶음 칸을 본다(생성기 ParserDef.readShape와 같은 규칙). 묶음이 없으면 nil.
+func checkShapeOne(p *schemagen.Parser) error {
+	if p.ShapeGroup == "" {
+		if p.ShapeOrder != 0 || len(p.ShapeWhen) != 0 {
+			return fmt.Errorf("묶음 이름 없이 order·when을 적었다")
+		}
+		return nil
+	}
+	if !shapeGroupName.MatchString(p.ShapeGroup) {
+		return fmt.Errorf("묶음 이름 %q는 ^[a-z][a-z0-9_-]{0,31}$ 꼴이어야 한다", p.ShapeGroup)
+	}
+	if p.ShapeOrder < 0 || p.ShapeOrder > shapeOrderMax {
+		return fmt.Errorf("묶음 order는 0~%d다", shapeOrderMax)
+	}
+	if len(p.ShapeWhen) > shapeWhenMax {
+		return fmt.Errorf("when은 %d개까지다", shapeWhenMax)
+	}
+	for i, c := range p.ShapeWhen {
+		if len(c.Bytes) == 0 || len(c.Bytes) > shapeBytesMax {
+			return fmt.Errorf("when[%d]: 비교 바이트는 1~%d바이트다", i, shapeBytesMax)
+		}
+		for k := 0; k < len(c.Bytes); k++ {
+			if c.Bytes[k] < 0x20 || c.Bytes[k] > 0x7E {
+				return fmt.Errorf("when[%d]: 비교 바이트는 출력 가능한 ASCII만 쓴다", i)
+			}
+		}
+		if c.Within < 0 || c.Within > shapeWithin {
+			return fmt.Errorf("when[%d]: within은 0(starts_with) 또는 1~%d다", i, shapeWithin)
+		}
+		if c.Within > 0 && c.Within < len(c.Bytes) {
+			return fmt.Errorf("when[%d]: within이 비교 바이트보다 짧다", i)
+		}
+	}
+	return nil
+}
+
+// linkShapes는 정의들을 묶음으로 잇는다(묶음 크기 2~8, 같은 장비 종류, order 유일, 기본 ≤ 1). 각 멤버의 Shape가 같은 묶음을 가리킨다.
+func linkShapes(parsers []*Parser) error {
+	groups := map[string][]*Parser{}
+	var names []string
+	for _, p := range parsers {
+		if p.ShapeGroup == "" {
+			continue
+		}
+		if _, ok := groups[p.ShapeGroup]; !ok {
+			names = append(names, p.ShapeGroup)
+		}
+		groups[p.ShapeGroup] = append(groups[p.ShapeGroup], p)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		members := groups[name]
+		if len(members) < shapeGroupMin || len(members) > shapeGroupMax {
+			return fmt.Errorf("형식 묶음 %s: 정의 %d개 — %d~%d개여야 한다", name, len(members), shapeGroupMin, shapeGroupMax)
+		}
+		g := &ShapeGroup{Name: name}
+		orders := map[int]bool{}
+		for _, p := range members {
+			if !sameCodes(p.DeviceTypeCodes, members[0].DeviceTypeCodes) {
+				return fmt.Errorf("형식 묶음 %s: 정의 %s의 장비 종류가 다른 정의와 다르다", name, p.ID)
+			}
+			if orders[p.ShapeOrder] {
+				return fmt.Errorf("형식 묶음 %s: order %d가 겹친다", name, p.ShapeOrder)
+			}
+			orders[p.ShapeOrder] = true
+			if len(p.ShapeWhen) == 0 {
+				if g.Default != nil {
+					return fmt.Errorf("형식 묶음 %s: 기본 정의(when 없음)가 둘이다(%s, %s)", name, g.Default.ID, p.ID)
+				}
+				g.Default = p
+				continue
+			}
+			m := shapeMember{parser: p}
+			for _, c := range p.ShapeWhen {
+				m.when = append(m.when, shapeCheck{bytes: []byte(c.Bytes), within: c.Within})
+			}
+			g.members = append(g.members, m)
+		}
+		sort.Slice(g.members, func(i, j int) bool { return g.members[i].parser.ShapeOrder < g.members[j].parser.ShapeOrder })
+		for _, p := range members {
+			p.Shape = g
+		}
+	}
+	return nil
+}
+
+func sameCodes(a, b []uint32) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	seen := map[uint32]int{}
+	for _, x := range a {
+		seen[x]++
+	}
+	for _, x := range b {
+		seen[x]--
+		if seen[x] < 0 {
+			return false
+		}
+	}
+	return true
+}

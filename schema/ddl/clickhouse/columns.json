@@ -1,6 +1,6 @@
 {
   "$comment": "ClickHouse 컬럼 대장 (작업 F9). 생성물이다. 손으로 고치지 않는다. ./gradlew :services:server:data-store-clickhouse:generateDdl writer(D1 Go, E1·F9 Java)가 Journal 레코드의 어디를 어느 컬럼에 넣는지 적는다. 규칙은 schema/ddl/clickhouse/README.md",
-  "schema_version": 11,
+  "schema_version": 12,
   "device_maps": [
     { "column": "dev_str", "value_type": "String", "field_types": ["STRING", "COUNTRY"] },
     { "column": "dev_i64", "value_type": "Int64", "field_types": ["INT32", "INT64"] },
@@ -1797,7 +1797,30 @@
     { "module_id": 1001, "field_id": 148060, "raw_field_id": 148124, "query_name": "api_type", "source_name": "api_type", "map": "dev_str", "key": "lower" },
     { "module_id": 1001, "field_id": 148061, "raw_field_id": 148125, "query_name": "client_id", "source_name": "client_id", "map": "dev_str", "key": "lower" },
     { "module_id": 1001, "field_id": 148062, "raw_field_id": 148126, "query_name": "vm_detect_name", "source_name": "vm_detect_name", "map": "dev_str", "key": "lower" },
-    { "module_id": 1001, "field_id": 148063, "raw_field_id": 148127, "query_name": "vm_detect_user", "source_name": "vm_detect_user", "map": "dev_str", "key": "lower" }
+    { "module_id": 1001, "field_id": 148063, "raw_field_id": 148127, "query_name": "vm_detect_user", "source_name": "vm_detect_user", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149000, "raw_field_id": 149023, "query_name": "leefversion", "source_name": "leefversion", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149001, "raw_field_id": 149024, "query_name": "vendor", "source_name": "vendor", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149002, "raw_field_id": 149025, "query_name": "product", "source_name": "product", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149003, "raw_field_id": 149026, "query_name": "version", "source_name": "version", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149004, "raw_field_id": 149027, "query_name": "eventid", "source_name": "eventid", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149005, "raw_field_id": 149028, "query_name": "delimiter", "source_name": "delimiter", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149006, "raw_field_id": 149029, "query_name": "dev.device_id", "source_name": "device_id", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149007, "raw_field_id": 149030, "query_name": "sensor_event_id", "source_name": "sensor_event_id", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149008, "raw_field_id": 149031, "query_name": "obj_id", "source_name": "obj_id", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149009, "raw_field_id": 149032, "query_name": "attacker", "source_name": "attacker", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149010, "raw_field_id": 149033, "query_name": "attacker_domain", "source_name": "attacker_domain", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149011, "raw_field_id": 149034, "query_name": "attacker_ip", "source_name": "attacker_ip", "map": "dev_ip", "key": "none" },
+    { "module_id": 1000028, "field_id": 149012, "raw_field_id": 149035, "query_name": "service_port", "source_name": "service_port", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149013, "raw_field_id": 149036, "query_name": "dev.proto", "source_name": "proto", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149014, "raw_field_id": 149037, "query_name": "dev.severity", "source_name": "severity", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149015, "raw_field_id": 149038, "query_name": "vm_detect_type", "source_name": "vm_detect_type", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149016, "raw_field_id": 149039, "query_name": "detect_name", "source_name": "detect_name", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149017, "raw_field_id": 149040, "query_name": "detect_category", "source_name": "detect_category", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149018, "raw_field_id": 149041, "query_name": "analysis_type", "source_name": "analysis_type", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149019, "raw_field_id": 149042, "query_name": "sid", "source_name": "sid", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149020, "raw_field_id": 149043, "query_name": "cnc_type", "source_name": "cnc_type", "map": "dev_str", "key": "lower" },
+    { "module_id": 1000028, "field_id": 149021, "raw_field_id": 149044, "query_name": "dev.action", "source_name": "action", "map": "dev_str", "key": "none" },
+    { "module_id": 1000028, "field_id": 149022, "raw_field_id": 149045, "query_name": "info_path", "source_name": "info_path", "map": "dev_str", "key": "lower" }
   ],
   "tables": [
     {

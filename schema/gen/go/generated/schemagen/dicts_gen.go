@@ -26,6 +26,10 @@ type IntDict struct {
 }
 
 var StringDicts = map[string]StringDict{
+	"mds_callback_action": {Name: "mds_callback_action", TargetField: "action", CaseInsensitive: true, Values: map[string]string{
+		"BLOCK": "deny",
+		"ALLOW": "allow",
+	}},
 	"mds_action": {Name: "mds_action", TargetField: "action", CaseInsensitive: false, Values: map[string]string{
 		"-1": "unknown",
 		"0":  "allow",
@@ -149,6 +153,12 @@ var IntDicts = map[string]IntDict{
 		"MEDIUM":    3,
 		"HIGH":      4,
 		"VERY_HIGH": 5,
+	}},
+	"mds_severity_level": {Name: "mds_severity_level", TargetField: "severity", CaseInsensitive: true, Values: map[string]int64{
+		"LOW":      2,
+		"MEDIUM":   3,
+		"HIGH":     4,
+		"CRITICAL": 5,
 	}},
 	"mds_severity": {Name: "mds_severity", TargetField: "severity", CaseInsensitive: false, Values: map[string]int64{
 		"0": 1,
@@ -288,5 +298,13 @@ var IntDicts = map[string]IntDict{
 	"xtg_blacklist_action.disposition_id": {Name: "xtg_blacklist_action.disposition_id", TargetField: "disposition_id", CaseInsensitive: false, Values: map[string]int64{
 		"1": 15,
 		"2": 2,
+	}},
+	"mds_callback_action.action_id": {Name: "mds_callback_action.action_id", TargetField: "action_id", CaseInsensitive: true, Values: map[string]int64{
+		"BLOCK": 2,
+		"ALLOW": 1,
+	}},
+	"mds_callback_action.disposition_id": {Name: "mds_callback_action.disposition_id", TargetField: "disposition_id", CaseInsensitive: true, Values: map[string]int64{
+		"BLOCK": 2,
+		"ALLOW": 1,
 	}},
 }

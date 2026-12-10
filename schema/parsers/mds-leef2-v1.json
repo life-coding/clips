@@ -1,0 +1,55 @@
+{
+  "$comment": "ATP(MDS) VM 콜백 로그(vm_callback): LEEF 2.0(작업 D6). 원천 logFormat: 'LEEF (2.0) / key=value / 구분자: |(pipe)', 속성 구분자는 헤더 6번째 칸(예 ','). 형식 묶음 mds(S16)의 멤버 — 줄 앞 512바이트 안에 'LEEF:'가 있으면 이 정의다(syslog 봉투가 붙어 와도 잡는다). 어플라이언스에서 봉투 없이 오는 것이 확인되면 starts_with로 좁힌다(S16 결정 6).",
+  "id": "mds-leef2-v1",
+  "version": 1,
+  "select": {
+    "device_types": [
+      "ATP"
+    ],
+    "format_version": "3",
+    "shape": {
+      "group": "mds",
+      "order": 10,
+      "when": [
+        {
+          "contains": "LEEF:",
+          "within": 512
+        }
+      ]
+    }
+  },
+  "framing": {
+    "kind": "syslog_rfc5424",
+    "required": false,
+    "$comment": "LEEF는 syslog로 실려 오는 것이 보통이지만 원천에 표기가 없다. 'LEEF:'로 시작하면 헤더 없이, 아니면 syslog 헤더를 벗겨낸 뒤 'LEEF:'를 찾는다(aips-leef2-v1과 같다)."
+  },
+  "body": {
+    "kind": "leef",
+    "header_delimiter": "|",
+    "header_columns": [
+      "leefversion",
+      "vendor",
+      "product",
+      "version",
+      "eventid",
+      "delimiter"
+    ],
+    "header_optional_columns": [
+      "delimiter"
+    ],
+    "module_id_source": "header:eventid",
+    "pair_delimiter": "\t",
+    "pair_delimiter_source": "header:delimiter",
+    "kv_separator": "=",
+    "key_source": "log_schema_field_name",
+    "unknown_key": "keep_as_device_field",
+    "empty_value": "absent",
+    "min_fields": 5
+  },
+  "limits": {
+    "max_line_bytes": 65536,
+    "max_fields": 512,
+    "max_field_bytes": 8192
+  },
+  "default_timezone": "UTC"
+}
