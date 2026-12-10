@@ -308,8 +308,9 @@ jobs:
             echo "CLIPS_CH_USER=clips_dev"
             echo "CLIPS_CH_PASSWORD=$ch_password"
           } >> "$GITHUB_ENV"
-          CLICKHOUSE_PASSWORD="$ch_password" POSTGRES_PASSWORD="$pg_password" \
-            docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 180
+          # GITHUB_ENV는 다음 단계부터 보인다 — 이 단계의 compose 명령들이 읽도록 내보낸다.
+          export CLICKHOUSE_PASSWORD="$ch_password" POSTGRES_PASSWORD="$pg_password"
+          docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 180
           docker compose -f deploy/compose/docker-compose.yml ps
 
       # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9).
