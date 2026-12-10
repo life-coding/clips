@@ -138,6 +138,13 @@ public final class Dicts {
                     Map.entry("HIGH", "4"),
                     Map.entry("VERY_HIGH", "5")
             ))),
+            Map.entry("xtg_event_log_level", new Dict("xtg_event_log_level", "severity", false, Map.ofEntries(
+                    Map.entry("1", "1"),
+                    Map.entry("2", "1"),
+                    Map.entry("3", "3"),
+                    Map.entry("4", "4"),
+                    Map.entry("5", "5")
+            ))),
             Map.entry("aips_szone_pkt_dir", new Dict("aips_szone_pkt_dir", "stat_direction", true, Map.ofEntries(
                     Map.entry("EI", "inbound"),
                     Map.entry("IE", "outbound"),
@@ -154,6 +161,28 @@ public final class Dicts {
             Map.entry("summary_flag", new Dict("summary_flag", "summary", false, Map.ofEntries(
                     Map.entry("0", "false"),
                     Map.entry("1", "true")
+            ))),
+            Map.entry("xtg_vpn_login_activity", new Dict("xtg_vpn_login_activity", "activity_id", false, Map.ofEntries(
+                    Map.entry("1", "1"),
+                    Map.entry("2", "1"),
+                    Map.entry("3", "3"),
+                    Map.entry("4", "3"),
+                    Map.entry("5", "1"),
+                    Map.entry("6", "2"),
+                    Map.entry("7", "2")
+            ))),
+            Map.entry("xtg_vpn_login_status", new Dict("xtg_vpn_login_status", "status_id", false, Map.ofEntries(
+                    Map.entry("1", "1"),
+                    Map.entry("2", "2"),
+                    Map.entry("3", "1"),
+                    Map.entry("4", "1"),
+                    Map.entry("5", "1"),
+                    Map.entry("6", "99"),
+                    Map.entry("7", "1")
+            ))),
+            Map.entry("xtg_vpn_tunnel_result", new Dict("xtg_vpn_tunnel_result", "status_id", false, Map.ofEntries(
+                    Map.entry("1", "1"),
+                    Map.entry("2", "2")
             ))),
             Map.entry("aips_block.action_id", new Dict("aips_block.action_id", "action_id", true, Map.ofEntries(
                     Map.entry("ALLOW", "3"),
@@ -220,6 +249,15 @@ public final class Dicts {
                     Map.entry("3007", "99"),
                     Map.entry("3009", "2"),
                     Map.entry("3010", "2")
+            ))),
+            Map.entry("xtg_vpn_login_activity.type_uid", new Dict("xtg_vpn_login_activity.type_uid", "type_uid", false, Map.ofEntries(
+                    Map.entry("1", "300201"),
+                    Map.entry("2", "300201"),
+                    Map.entry("3", "300203"),
+                    Map.entry("4", "300203"),
+                    Map.entry("5", "300201"),
+                    Map.entry("6", "300202"),
+                    Map.entry("7", "300202")
             ))),
             Map.entry("xtg_blacklist_action.action_id", new Dict("xtg_blacklist_action.action_id", "action_id", false, Map.ofEntries(
                     Map.entry("1", "3"),

@@ -1,7 +1,7 @@
 {
   "$comment": "표시용 코드값 사전 (작업 A3). 생성물이다 — 손으로 고치지 않는다. 원천: dictionaries/display.json이 고른 사전들. dictionaries[]의 항목 하나가 spec/openapi/data-query.yaml의 Dictionary 하나이고, 목록 응답(DictionarySummary)은 여기서 entry_count를 세어 만든다. 항목 순서는 sort_order가 있으면 그것, 없으면 code 오름차순이다.",
   "version": 3,
-  "schema_version": 9,
+  "schema_version": 10,
   "dictionaries": [
     {
       "name": "device_type",
@@ -287,7 +287,7 @@
           "code": 2301,
           "label": "system_admin",
           "display_name": "관리자 로그 (Admin)",
-          "category": null,
+          "category": "system",
           "device_types": [
             1
           ],
@@ -297,7 +297,7 @@
           "code": 2302,
           "label": "system_info",
           "display_name": "이벤트 로그 (Event)",
-          "category": null,
+          "category": "system",
           "device_types": [
             1
           ],
@@ -307,7 +307,7 @@
           "code": 2401,
           "label": "ipsec_vpn_state",
           "display_name": "IPSec VPN 상태 로그 (IPSec_VPN_State)",
-          "category": null,
+          "category": "auth_vpn",
           "device_types": [
             1
           ],
@@ -317,7 +317,7 @@
           "code": 2402,
           "label": "ssl_vpn_authentication",
           "display_name": "사용자 인증 로그 (SSL_VPN_Authentication)",
-          "category": null,
+          "category": "auth_vpn",
           "device_types": [
             1
           ],
@@ -327,7 +327,7 @@
           "code": 2403,
           "label": "ssl_vpn_connection",
           "display_name": "사용자 접속 로그 (SSL_VPN_Connection)",
-          "category": null,
+          "category": "auth_vpn",
           "device_types": [
             1
           ],
@@ -337,7 +337,7 @@
           "code": 2404,
           "label": "lw_vpn_state",
           "display_name": "LW VPN 상태 로그 (LW_VPN_STATE)",
-          "category": null,
+          "category": "auth_vpn",
           "device_types": [
             1
           ],

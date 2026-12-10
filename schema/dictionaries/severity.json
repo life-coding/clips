@@ -35,6 +35,17 @@
         "HIGH": 4,
         "VERY_HIGH": 5
       }
+    },
+    "xtg_event_log_level": {
+      "source": "log-schema.json system_admin·system_info.event_log_level.description: '1: DEBUG / 2: information / 3: WARNING / 4: ERROR / 5: CRITICAL'. DEBUG·information = informational(1), WARNING = medium(3), ERROR = high(4), CRITICAL = critical(5) (작업 A23)",
+      "key_type": "int64",
+      "values": {
+        "1": 1,
+        "2": 1,
+        "3": 3,
+        "4": 4,
+        "5": 5
+      }
     }
   },
   "known_gaps": []

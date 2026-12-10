@@ -58,6 +58,7 @@ class ContentPackBundleTest {
                 Map.entry("analysis.attack_detail", "-"),
                 Map.entry("analysis.ips_block_detect", "-"),
                 Map.entry("analysis.ddos_history", "analysis#20"),
+                Map.entry("analysis.audit", "analysis#30"), // A23 VPN·관리자 감사
                 Map.entry("analysis.target", "-"),
                 Map.entry("dashboard.overview", "dashboard#10"),
                 Map.entry("entity.attack", "-"),

@@ -192,6 +192,12 @@
     "Threshold-based_Protection_Anomaly_Status": "metrics",
     "Threshold-based_Protection_Scan_Status": "metrics",
     "Signature-based_Protection_Status": "metrics",
-    "Threshold-based_Protection_DrDoS_Status": "metrics"
+    "Threshold-based_Protection_DrDoS_Status": "metrics",
+    "ssl_vpn_authentication": "auth_vpn",
+    "ssl_vpn_connection": "auth_vpn",
+    "ipsec_vpn_state": "auth_vpn",
+    "lw_vpn_state": "auth_vpn",
+    "system_admin": "system",
+    "system_info": "system"
   }
 }

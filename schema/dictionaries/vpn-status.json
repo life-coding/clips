@@ -1,0 +1,28 @@
+{
+  "$comment": "XTG VPN 결과 → 공통 status_id(1 Success, 2 Failure, 99 Other) (작업 A23). 인증 실패(login_state 2)만 Failure, 타임아웃은 Other — 실패도 성공도 아니다. IPSec·LW VPN 상태 로그의 result는 원천에 값 설명이 없어 예시(result 2 = '협상에 실패', 1 = 'IP를 요청')로 1 = 성공, 2 = 실패라고 **가정**했다 — 어플라이언스 확인(작업 문서).",
+  "version": 1,
+  "target_field": "status_id",
+  "tables": {
+    "xtg_vpn_login_status": {
+      "source": "log-schema.json ssl_vpn_authentication.login_state.description(위 vpn-activity.json과 같은 칸)",
+      "key_type": "int64",
+      "values": {
+        "1": 1,
+        "2": 2,
+        "3": 1,
+        "4": 1,
+        "5": 1,
+        "6": 99,
+        "7": 1
+      }
+    },
+    "xtg_vpn_tunnel_result": {
+      "source": "log-schema.json ipsec_vpn_state·lw_vpn_state.result: 설명 없음('결과'). 예시 result 2 + description 'IPSec SA 협상에 실패했습니다', result 1 + 'IP를 요청했습니다'로 추정",
+      "key_type": "int64",
+      "values": {
+        "1": 1,
+        "2": 2
+      }
+    }
+  }
+}

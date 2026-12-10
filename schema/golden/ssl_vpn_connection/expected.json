@@ -1,0 +1,189 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "ssl_vpn_connection",
+  "category": "auth_vpn",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741050338000000,
+    "event_time_iso": "2025-03-04T01:05:38Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2403,
+    "schema_version": 10,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741050338",
+    "host_id": "2e47e4",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2403",
+    "user_id": "user01",
+    "virtual_ip4_address": "172.20.0.10",
+    "user_ip_address": "192.168.56.1",
+    "device_name": "DESKTOP-ILTP89F",
+    "os": "0",
+    "rx_bytes": "0",
+    "tx_bytes": "0",
+    "tunnel_name": "tun0",
+    "tunnel_ip_address": "172.20.0.1",
+    "login_state": "5",
+    "last_login_logout_time": "1741050338",
+    "description": "사용자가 로그인했습니다(ID: user01)."
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "auth_vpn"
+    },
+    {
+      "field_id": 11,
+      "name": "src_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.168.56.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 18,
+      "name": "user",
+      "layer": "common",
+      "type": "string",
+      "value": "user01"
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3002
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 300201
+    },
+    {
+      "field_id": 27,
+      "name": "status_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 4001,
+      "name": "user_uid",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "user01"
+    },
+    {
+      "field_id": 4004,
+      "name": "status_detail",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "사용자가 로그인했습니다(ID: user01)."
+    },
+    {
+      "field_id": 4005,
+      "name": "virtual_ip",
+      "layer": "category:auth_vpn",
+      "type": "ip",
+      "value": "172.20.0.10",
+      "byte_length": 4
+    },
+    {
+      "field_id": 4006,
+      "name": "tunnel_name",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "tun0"
+    },
+    {
+      "field_id": 143001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "2e47e4"
+    },
+    {
+      "field_id": 143002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 143003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 143010,
+      "name": "device_name",
+      "layer": "device",
+      "type": "string",
+      "value": "DESKTOP-ILTP89F"
+    },
+    {
+      "field_id": 143011,
+      "name": "os",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 143012,
+      "name": "dev.rx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 143013,
+      "name": "dev.tx_bytes",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 143015,
+      "name": "tunnel_ip_address",
+      "layer": "device",
+      "type": "ip",
+      "value": "172.20.0.1",
+      "byte_length": 4
+    },
+    {
+      "field_id": 143017,
+      "name": "last_login_logout_time",
+      "layer": "device",
+      "type": "int64",
+      "value": 1741050338
+    }
+  ]
+}

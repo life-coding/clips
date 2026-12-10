@@ -1,0 +1,116 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "ipsec_vpn_state",
+  "category": "auth_vpn",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 1741051265000000,
+    "event_time_iso": "2025-03-04T01:21:05Z",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 1,
+    "module_id": 2401,
+    "schema_version": 10,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "timestamp": "1741051265",
+    "host_id": "9ac67c",
+    "host_name": "XTG",
+    "vs_uid": "0",
+    "module_flag": "2401",
+    "type": "21",
+    "result": "2",
+    "remote_ip_address": "192.0.2.11",
+    "description": "IPSec SA 협상에 실패했습니다(원격 게이트웨이: 192.0.2.11, 설명: Timed out, 오류 번호: 0x10004)."
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "auth_vpn"
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.11",
+      "byte_length": 4
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3002
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 3
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 99
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 300299
+    },
+    {
+      "field_id": 27,
+      "name": "status_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 4004,
+      "name": "status_detail",
+      "layer": "category:auth_vpn",
+      "type": "string",
+      "value": "IPSec SA 협상에 실패했습니다(원격 게이트웨이: 192.0.2.11, 설명: Timed out, 오류 번호: 0x10004)."
+    },
+    {
+      "field_id": 144001,
+      "name": "host_id",
+      "layer": "device",
+      "type": "string",
+      "value": "9ac67c"
+    },
+    {
+      "field_id": 144002,
+      "name": "host_name",
+      "layer": "device",
+      "type": "string",
+      "value": "XTG"
+    },
+    {
+      "field_id": 144003,
+      "name": "vs_uid",
+      "layer": "device",
+      "type": "int64",
+      "value": 0
+    },
+    {
+      "field_id": 144006,
+      "name": "type",
+      "layer": "device",
+      "type": "int32",
+      "value": 21
+    }
+  ]
+}

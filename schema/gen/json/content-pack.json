@@ -1,7 +1,7 @@
 {
   "$comment": "콘텐츠 팩 묶음 (작업 A13, spec/content/README.md §7). 생성물이다 — 손으로 고치지 않는다. 원천: content/constants.json, content/widgets/*.json, content/boards/*.json. 생성기 뜻 검사(V1~V28)를 통과한 원천을 그대로 담는다(키 = id, 정렬). entities = constants.json의 개체 사전(README §4.19), scores = constants.json의 위험 점수 모델(README §4.23 — server가 위젯 viz.score를 펼칠 때 푼다). 장비 유형·모듈 이름 → 코드 풀이는 server가 요청 때 한다. pack_version = 원천 전체({\"boards\",\"constants\",\"widgets\"} 객체)의 RFC 8785 정규화 바이트의 SHA-256.",
-  "schema_version": 9,
-  "pack_version": "sha256:83b90a1b482585a38164d92238ef1ec06d0a9feb06363ea0f4cba5468bd7bbb1",
+  "schema_version": 10,
+  "pack_version": "sha256:1204e1089ab99345ca4c955c11b5fc7a250a87b7a74b9d8a46cbdf32ac303421",
   "constants": {
     "blocked_action": {
       "title": "차단 조치",
@@ -756,6 +756,870 @@
           {
             "column": "signature",
             "to": "signature"
+          }
+        ]
+      }
+    },
+    "audit.admin_activity": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 관리자 접속·설정 변경 모두(system 카테고리).",
+      "version": "v0",
+      "id": "audit.admin_activity",
+      "spec_ref": "G6",
+      "title": "관리자별 활동",
+      "question": "누가 접속하고 설정을 바꿨나?",
+      "group": "any",
+      "scope": {
+        "category": "system"
+      },
+      "source": {
+        "kind": "stats",
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "user",
+            "src_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "user",
+            "label": "관리자"
+          },
+          {
+            "column": "src_ip",
+            "label": "접속 IP"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "user",
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "user",
+              "src_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "user",
+            "to": "user"
+          },
+          {
+            "column": "src_ip",
+            "to": "src_ip"
+          }
+        ]
+      }
+    },
+    "audit.admin_logins": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 최신순 50건.",
+      "version": "v0",
+      "id": "audit.admin_logins",
+      "spec_ref": "G6",
+      "title": "관리자 접속 이력",
+      "question": "관리자가 언제 어디서 접속·로그아웃했나? 실패가 있었나?",
+      "group": "any",
+      "scope": {
+        "category": "system"
+      },
+      "source": {
+        "kind": "search",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "class_uid",
+            "value": {
+              "type": "int64",
+              "value": 3002
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 50,
+        "fields": [
+          "event_time",
+          "user",
+          "src_ip",
+          "severity",
+          "event_message"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "event_time",
+            "label": "시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "user",
+            "label": "관리자"
+          },
+          {
+            "column": "src_ip",
+            "label": "IP"
+          },
+          {
+            "column": "severity",
+            "label": "위험도"
+          },
+          {
+            "column": "event_message",
+            "label": "내용"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "user"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
+    "audit.config_change_count": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 설정 변경 건수 + 이전 기간 대비.",
+      "version": "v0",
+      "id": "audit.config_change_count",
+      "spec_ref": "G6",
+      "title": "설정 변경",
+      "question": "관리자가 설정을 몇 번 바꿨나?",
+      "group": "any",
+      "scope": {
+        "category": "system"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "class_uid",
+            "value": {
+              "type": "int64",
+              "value": 3004
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        }
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "class_uid",
+                "value": {
+                  "type": "int64",
+                  "value": 3004
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "class_uid",
+            "value": {
+              "type": "int64",
+              "value": 3004
+            }
+          }
+        ]
+      }
+    },
+    "audit.config_changes": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 최신순 50건. 바뀐 대상의 실제 이름은 내용 문장에 있다(entity_name은 장비가 주는 정책 이름).",
+      "version": "v0",
+      "id": "audit.config_changes",
+      "spec_ref": "G6",
+      "title": "설정 변경 이력",
+      "question": "누가 언제 무엇을 바꿨나?",
+      "group": "any",
+      "scope": {
+        "category": "system"
+      },
+      "source": {
+        "kind": "search",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "class_uid",
+            "value": {
+              "type": "int64",
+              "value": 3004
+            }
+          }
+        ],
+        "sort": [
+          {
+            "field": "event_time",
+            "order": "desc"
+          }
+        ],
+        "limit": 50,
+        "fields": [
+          "event_time",
+          "user",
+          "src_ip",
+          "entity_type",
+          "entity_name",
+          "event_message"
+        ]
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "list",
+        "columns": [
+          {
+            "column": "event_time",
+            "label": "시각",
+            "unit": "timestamp"
+          },
+          {
+            "column": "user",
+            "label": "관리자"
+          },
+          {
+            "column": "src_ip",
+            "label": "IP"
+          },
+          {
+            "column": "entity_type",
+            "label": "설정 종류"
+          },
+          {
+            "column": "entity_name",
+            "label": "대상"
+          },
+          {
+            "column": "event_message",
+            "label": "내용"
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "expand",
+        "actions": [
+          {
+            "kind": "expand"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "user"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "open",
+            "label": "로그 한 건 화면"
+          }
+        ],
+        "target": {
+          "screen": "log_detail"
+        }
+      }
+    },
+    "audit.vpn_auth_fail_count": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 기간 값 + 이전 같은 길이 기간 대비.",
+      "version": "v0",
+      "id": "audit.vpn_auth_fail_count",
+      "spec_ref": "G6",
+      "title": "VPN 인증 실패",
+      "question": "VPN 로그인 실패가 얼마나 있었나? 이전 기간보다 늘었나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "count"
+        },
+        "compare": "previous_period"
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stat",
+        "value": {
+          "column": "count",
+          "unit": "count"
+        },
+        "tone": "warn_when_nonzero"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "conditions": [
+              {
+                "op": "eq",
+                "field": "activity_id",
+                "value": {
+                  "type": "int64",
+                  "value": 1
+                }
+              },
+              {
+                "op": "eq",
+                "field": "status_id",
+                "value": {
+                  "type": "int64",
+                  "value": 2
+                }
+              }
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ]
+      }
+    },
+    "audit.vpn_fail_sources": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 시도한 계정이 많으면 비밀번호 뿌리기(password spraying) 의심.",
+      "version": "v0",
+      "id": "audit.vpn_fail_sources",
+      "spec_ref": "G6",
+      "title": "VPN 인증 실패 상위 출발지",
+      "question": "어디서 실패가 몰리나? 한 곳에서 여러 계정을 시도하나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "src_ip",
+            "src_country"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "user",
+              "alias": "users"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "src_ip",
+            "label": "출발지"
+          },
+          {
+            "column": "src_country",
+            "label": "국가"
+          },
+          {
+            "column": "users",
+            "label": "시도한 계정 수",
+            "unit": "count"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "src_ip",
+              "src_country"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "src_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "src_ip",
+            "to": "src_ip"
+          },
+          {
+            "column": "src_country",
+            "to": "src_country"
+          }
+        ]
+      }
+    },
+    "audit.vpn_fail_users": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 출발지가 많으면 계정을 노린 분산 시도.",
+      "version": "v0",
+      "id": "audit.vpn_fail_users",
+      "spec_ref": "G6",
+      "title": "VPN 인증 실패 상위 사용자",
+      "question": "어느 계정이 반복해서 실패하나? 여러 곳에서 시도되나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "user"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "distinct_count",
+              "field": "src_ip",
+              "alias": "sources"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "user",
+            "label": "사용자"
+          },
+          {
+            "column": "sources",
+            "label": "출발지 수",
+            "unit": "count"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "user"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "user"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "user",
+            "to": "user"
+          }
+        ]
+      }
+    },
+    "audit.vpn_login_trend": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 로그인 시도를 결과(status_id: 성공·실패·기타)별로. 실패만 튀면 무차별 대입 의심.",
+      "version": "v0",
+      "id": "audit.vpn_login_trend",
+      "spec_ref": "G6",
+      "title": "VPN 로그인 추이(결과별)",
+      "question": "VPN 로그인이 언제 몰렸나? 실패가 튀었나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "status_id"
+          ],
+          "limit": 4
+        },
+        "auto_interval": true
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "stacked_bar",
+        "measures": [
+          {
+            "column": "count",
+            "label": "로그인 시도",
+            "unit": "count"
+          }
+        ],
+        "series": "status_id"
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "time_zoom"
+          },
+          {
+            "kind": "filter",
+            "columns": [
+              "status_id"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "status_id"
+            ]
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "status_id",
+            "to": "status_id"
+          }
+        ],
+        "time": "clicked_bucket"
+      }
+    },
+    "audit.vpn_tunnel_failures": {
+      "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. IPSec·LW VPN 상태 로그. 결과 코드의 뜻(1 성공·2 실패)은 추정 — 어플라이언스 확인.",
+      "version": "v0",
+      "id": "audit.vpn_tunnel_failures",
+      "spec_ref": "G6",
+      "title": "VPN 터널 협상 실패",
+      "question": "어느 원격 게이트웨이와 터널이 맺어지지 않나?",
+      "group": "any",
+      "scope": {
+        "category": "auth_vpn"
+      },
+      "source": {
+        "kind": "stats",
+        "filter": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 99
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "dst_ip"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            },
+            {
+              "op": "max",
+              "field": "event_time",
+              "alias": "last_seen"
+            }
+          ],
+          "limit": 10
+        }
+      },
+      "basis": "raw",
+      "viz": {
+        "kind": "top_table",
+        "columns": [
+          {
+            "column": "dst_ip",
+            "label": "원격 게이트웨이"
+          },
+          {
+            "column": "last_seen",
+            "label": "마지막",
+            "unit": "timestamp"
+          },
+          {
+            "column": "count",
+            "label": "건수",
+            "unit": "count",
+            "bar": true
+          }
+        ]
+      },
+      "drilldown": {
+        "default": "filter",
+        "actions": [
+          {
+            "kind": "filter",
+            "columns": [
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "exclude",
+            "columns": [
+              "dst_ip"
+            ]
+          },
+          {
+            "kind": "peek",
+            "column": "dst_ip"
+          },
+          {
+            "kind": "search"
+          }
+        ],
+        "target": {
+          "screen": "search"
+        },
+        "pass": [
+          {
+            "column": "dst_ip",
+            "to": "dst_ip"
           }
         ]
       }
@@ -9675,6 +10539,100 @@
             "ignore_params": [
               "attack"
             ]
+          }
+        ]
+      }
+    },
+    "analysis.audit": {
+      "$comment": "VPN·관리자 감사(v1 G6, 작업 A23). Analysis에 둔다 — 감사 질문(누가 실패를 반복했나, 누가 무엇을 바꿨나)은 며칠 단위로 열어 보는 조사이고, Monitor 탭은 장비 유형별 '지금 1시간'이다(SC2-D15). 원본 표·목록이 있어 Analysis가 맞다(SC-N1). 방화벽(NGFW) 로그만 있다.",
+      "version": "v0",
+      "id": "analysis.audit",
+      "spec_ref": "G6",
+      "title": "VPN·관리자 감사",
+      "description": "VPN 로그인 실패·터널 실패와 관리자 접속·설정 변경 이력을 본다.",
+      "menu": {
+        "section": "analysis",
+        "order": 30,
+        "label": "VPN·관리자 감사"
+      },
+      "device_types": [
+        "NGFW"
+      ],
+      "device_selector": true,
+      "time": {
+        "default_range": "7d",
+        "ranges": [
+          "24h",
+          "7d",
+          "30d"
+        ],
+        "max_range": "90d"
+      },
+      "layout": {
+        "columns": 12,
+        "items": [
+          {
+            "widget": "audit.vpn_auth_fail_count",
+            "x": 0,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "audit.config_change_count",
+            "x": 3,
+            "y": 0,
+            "w": 3,
+            "h": 2
+          },
+          {
+            "widget": "audit.vpn_login_trend",
+            "x": 6,
+            "y": 0,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "audit.vpn_tunnel_failures",
+            "x": 0,
+            "y": 2,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "audit.vpn_fail_users",
+            "x": 0,
+            "y": 6,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.vpn_fail_sources",
+            "x": 6,
+            "y": 4,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.admin_activity",
+            "x": 6,
+            "y": 9,
+            "w": 6,
+            "h": 4
+          },
+          {
+            "widget": "audit.admin_logins",
+            "x": 0,
+            "y": 11,
+            "w": 6,
+            "h": 5
+          },
+          {
+            "widget": "audit.config_changes",
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 5
           }
         ]
       }

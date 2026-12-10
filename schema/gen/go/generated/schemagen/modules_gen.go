@@ -50,6 +50,12 @@ const (
 	ModuleThresholdBasedProtectionScanStatus      ModuleID = 3430    // 행위규칙(Scan) 상태 로그
 	ModuleSignatureBasedProtectionStatus          ModuleID = 3440    // 시그니처 규칙 탐지 상태 로그
 	ModuleThresholdBasedProtectionDrDoSStatus     ModuleID = 3480    // 행위규칙(DrDoS) 상태 로그
+	ModuleSslVpnAuthentication                    ModuleID = 2402    // 사용자 인증 로그 (SSL_VPN_Authentication)
+	ModuleSslVpnConnection                        ModuleID = 2403    // 사용자 접속 로그 (SSL_VPN_Connection)
+	ModuleIpsecVpnState                           ModuleID = 2401    // IPSec VPN 상태 로그 (IPSec_VPN_State)
+	ModuleLwVpnState                              ModuleID = 2404    // LW VPN 상태 로그 (LW_VPN_STATE)
+	ModuleSystemAdmin                             ModuleID = 2301    // 관리자 로그 (Admin)
+	ModuleSystemInfo                              ModuleID = 2302    // 이벤트 로그 (Event)
 )
 
 // Module은 로그 종류 하나의 뜻이다.
@@ -104,6 +110,12 @@ var Modules = []Module{
 	{ID: 3430, Key: "Threshold-based_Protection_Scan_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3430"},
 	{ID: 3440, Key: "Signature-based_Protection_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 27, SourceLogID: "3440"},
 	{ID: 3480, Key: "Threshold-based_Protection_DrDoS_Status", Category: "metrics", ParserID: "dpx-csv-v3", DeviceTypes: []string{"DDOS"}, ColumnCount: 39, SourceLogID: "3480"},
+	{ID: 2402, Key: "ssl_vpn_authentication", Category: "auth_vpn", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 28, SourceLogID: "2402"},
+	{ID: 2403, Key: "ssl_vpn_connection", Category: "auth_vpn", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 19, SourceLogID: "2403"},
+	{ID: 2401, Key: "ipsec_vpn_state", Category: "auth_vpn", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 11, SourceLogID: "2401"},
+	{ID: 2404, Key: "lw_vpn_state", Category: "auth_vpn", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 12, SourceLogID: "2404"},
+	{ID: 2301, Key: "system_admin", Category: "system", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 19, SourceLogID: "2301"},
+	{ID: 2302, Key: "system_info", Category: "system", ParserID: "xtg-syslog-csv-v1", DeviceTypes: []string{"NGFW"}, ColumnCount: 19, SourceLogID: "2302"},
 }
 
 // 장비 종류 코드 (미결정 J4). JournalRecord.device_type에 들어간다.
@@ -173,6 +185,12 @@ var ModuleIDBySourceLogID = map[string]ModuleID{
 	"3430":            3430,
 	"3440":            3440,
 	"3480":            3480,
+	"2402":            2402,
+	"2403":            2403,
+	"2401":            2401,
+	"2404":            2404,
+	"2301":            2301,
+	"2302":            2302,
 }
 
 // ModuleByID는 로그 종류를 찾는다. 두 번째 반환값이 false면 PoC 범위 밖이다.

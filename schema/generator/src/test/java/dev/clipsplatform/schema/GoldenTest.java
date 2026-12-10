@@ -91,12 +91,12 @@ class GoldenTest {
     }
 
     @Test
-    @DisplayName("PoC 39개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
+    @DisplayName("PoC 45개 모듈 전부에 골든 입력과 기대값이 있고 일치한다(펼치기 모듈은 expanded.json만)")
     void goldenMatchesForEveryPocModule() {
         boolean write = Boolean.getBoolean("clips.writeGolden");
         List<String> failures = new ArrayList<>();
-        assertEquals(39, registry.pocModules().size(),
-                "PoC 모듈 수가 39개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개, A18에서 위협 정보·건강·정책·방어 기능 22개를 더했다)");
+        assertEquals(45, registry.pocModules().size(),
+                "PoC 모듈 수가 45개에서 바뀌었다(A8에서 TG 3개를 지웠고, A11에서 카운터·상태 10개, A18에서 위협 정보·건강·정책·방어 기능 22개, A23에서 VPN·관리자 감사 6개를 더했다)");
 
         for (String moduleKey : registry.pocModules()) {
             Path moduleDir = TestSchema.schemaDir().resolve("golden").resolve(moduleKey);

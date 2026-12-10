@@ -31,6 +31,10 @@ DROP VIEW IF EXISTS `mv_stats_1m_threat`;
 
 DROP VIEW IF EXISTS `mv_stats_1m_ddos`;
 
+DROP VIEW IF EXISTS `mv_stats_1m_auth_vpn`;
+
+DROP VIEW IF EXISTS `mv_stats_1m_system`;
+
 DROP VIEW IF EXISTS `mv_stats_1m_raw`;
 
 DROP VIEW IF EXISTS `mv_stats_1h_traffic`;
@@ -39,6 +43,10 @@ DROP VIEW IF EXISTS `mv_stats_1h_threat`;
 
 DROP VIEW IF EXISTS `mv_stats_1h_ddos`;
 
+DROP VIEW IF EXISTS `mv_stats_1h_auth_vpn`;
+
+DROP VIEW IF EXISTS `mv_stats_1h_system`;
+
 DROP VIEW IF EXISTS `mv_stats_1h_raw`;
 
 DROP VIEW IF EXISTS `mv_stats_1d_traffic`;
@@ -46,6 +54,10 @@ DROP VIEW IF EXISTS `mv_stats_1d_traffic`;
 DROP VIEW IF EXISTS `mv_stats_1d_threat`;
 
 DROP VIEW IF EXISTS `mv_stats_1d_ddos`;
+
+DROP VIEW IF EXISTS `mv_stats_1d_auth_vpn`;
+
+DROP VIEW IF EXISTS `mv_stats_1d_system`;
 
 DROP VIEW IF EXISTS `mv_stats_1d_raw`;
 
@@ -60,6 +72,10 @@ DROP VIEW IF EXISTS `mv_device_types_1d_traffic`;
 DROP VIEW IF EXISTS `mv_device_types_1d_threat`;
 
 DROP VIEW IF EXISTS `mv_device_types_1d_ddos`;
+
+DROP VIEW IF EXISTS `mv_device_types_1d_auth_vpn`;
+
+DROP VIEW IF EXISTS `mv_device_types_1d_system`;
 
 DROP VIEW IF EXISTS `mv_device_types_1d_raw`;
 
@@ -96,6 +112,10 @@ DROP TABLE IF EXISTS `log_threat`;
 DROP TABLE IF EXISTS `log_ddos`;
 
 DROP TABLE IF EXISTS `log_metrics`;
+
+DROP TABLE IF EXISTS `log_auth_vpn`;
+
+DROP TABLE IF EXISTS `log_system`;
 
 DROP TABLE IF EXISTS `log_raw`;
 
