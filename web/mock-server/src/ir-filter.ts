@@ -10,6 +10,13 @@ import { ENTITY_FIELDS } from './entities.ts';
 import { FIELDS_BY_NAME, resolveFieldName } from './catalog.ts';
 import type { FieldValue, MockEvent } from './log-store.ts';
 import { unknownField, unsupportedCapability } from './problems.ts';
+import {
+  type CompiledPattern,
+  compilePattern,
+  MAX_PATTERN_NODES,
+  type PatternOp,
+  queryTooComplex,
+} from './text-pattern.ts';
 
 /** 필터 노드의 중첩 깊이 상한. 자원 고갈을 막는다 (docs/coding-rules.md §3.1). */
 const MAX_FILTER_DEPTH = 16;
@@ -55,6 +62,48 @@ function equalityKey(field: string, value: FieldValue): string {
 function compare(left: FieldValue, right: FieldValue): number {
   if (typeof left === 'number' && typeof right === 'number') return left - right;
   return String(left).localeCompare(String(right));
+}
+
+/** 컴파일한 무늬(op·무늬 → 자동자). 목의 질의는 몇 가지뿐이라 상한만 두고 넘으면 비운다. */
+const PATTERN_CACHE = new Map<string, CompiledPattern>();
+const PATTERN_CACHE_LIMIT = 256;
+
+function pattern(op: PatternOp, text: string, pointer: string): CompiledPattern {
+  const key = `${op}:${text}`;
+  let compiled = PATTERN_CACHE.get(key);
+  if (compiled === undefined) {
+    compiled = compilePattern(op, text, pointer);
+    if (PATTERN_CACHE.size >= PATTERN_CACHE_LIMIT) PATTERN_CACHE.clear();
+    PATTERN_CACHE.set(key, compiled);
+  }
+  return compiled;
+}
+
+/**
+ * 레코드를 읽기 전에 필터의 무늬를 모두 검사한다 — 맞는 레코드가 없어도 문법 오류(`invalid-pattern`, 4.18)와
+ * 상한(`query-too-complex`, 4.19, 무늬 노드 ≤ 8)을 서버처럼 돌려준다. 깊이 상한은 {@link evaluateFilter}와 같다.
+ * @param pointer 필터의 JSON Pointer(예: `/ir/filter`)
+ * @throws HttpProblem 무늬 오류일 때
+ */
+export function checkFilterPatterns(node: Json, pointer: string): void {
+  let count = 0;
+  const walk = (current: Json, at: string, depth: number): void => {
+    if (depth > MAX_FILTER_DEPTH || typeof current !== 'object' || current === null) return;
+    const record = current as Record<string, Json>;
+    const op = record['op'];
+    if (op === 'and' || op === 'or') {
+      const nodes = record['nodes'];
+      if (Array.isArray(nodes)) nodes.forEach((child, i) => walk(child, `${at}/nodes/${i}`, depth + 1));
+    } else if (op === 'not') {
+      walk(record['node'], `${at}/node`, depth + 1);
+    } else if (op === 'wildcard' || op === 'regex') {
+      if (++count > MAX_PATTERN_NODES) {
+        throw queryTooComplex(at, `무늬 노드가 ${MAX_PATTERN_NODES}개를 넘는다`);
+      }
+      if (typeof record['pattern'] === 'string') pattern(op, record['pattern'], at);
+    }
+  };
+  walk(node, pointer, 0);
 }
 
 /**
@@ -116,6 +165,16 @@ export function evaluateFilter(node: Json, event: MockEvent, depth = 0): boolean
       if (op === 'contains') return haystack.includes(probe);
       if (op === 'starts_with') return haystack.startsWith(probe);
       return haystack.endsWith(probe);
+    }
+    case 'wildcard':
+    case 'regex': {
+      // S15 무늬: 값 전체가 맞아야 한다(3.43), 대소문자 무시(기본)는 ASCII만 접는다(3.47).
+      const field = requireField(record);
+      const text = record['pattern'];
+      if (typeof text !== 'string') throw unsupportedCapability(`${op}의 pattern은 문자열이어야 한다.`);
+      const actual = event[field];
+      if (actual == null) return false;
+      return pattern(op, text, '/ir/filter').matches(String(actual), record['case_sensitive'] === true);
     }
     case 'range': {
       const field = requireField(record);
