@@ -50,7 +50,8 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     const list = state.content.list(null, context);
     check('BoardListResponse', list);
     const ids = list.items.map((item) => item.id);
-    expect(ids.slice(0, 4)).toEqual(['dashboard.overview', 'monitor.firewall', 'monitor.ips', 'monitor.ddos']);
+    // S11-IA 목: 예제 탭 화면 monitor.security(order 15)가 옛 유형 화면들 앞에 선다(옛 화면은 A18 전까지 남는다).
+    expect(ids.slice(0, 5)).toEqual(['dashboard.overview', 'monitor.security', 'monitor.firewall', 'monitor.ips', 'monitor.ddos']);
     expect(state.content.list('monitor', context).items.every((item) => item.menu?.section === 'monitor')).toBe(true);
   });
 
@@ -173,6 +174,88 @@ describe('콘텐츠 화면 목록·화면 하나 (content.yaml)', () => {
     const before = catalog.etag({ registeredTypeCodes: new Set([1, 4]), unavailable: new Set() });
     expect(catalog.etag({ registeredTypeCodes: new Set([4, 1]), unavailable: new Set() })).toBe(before);
     expect(catalog.etag({ registeredTypeCodes: new Set([1]), unavailable: new Set() })).not.toBe(before);
+  });
+});
+
+describe('S11-IA 펼치기 (J16 목 — README §4.16~§4.20)', () => {
+  const state = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
+  const context = state.contentContext();
+
+  it('탭 화면: 통합 보기가 첫 보기, 유형 보기는 팩의 Monitor 화면마다, 화면 layout = 첫 보기 배치', () => {
+    const board = state.content.get('monitor.security', context);
+    check('Board', board);
+    expect(board.presentation).toBe('tabs');
+    const views = board.views ?? [];
+    expect(views.map((view) => view.id)).toEqual(['overview', 'firewall', 'ips', 'ddos']);
+    expect(views[0]?.group).toBe('integrated');
+    expect(views[0]?.device_types).toEqual([]);
+    expect(views.find((view) => view.id === 'ips')?.device_types.map((type) => type.name)).toEqual(['IPS', 'NGFW']);
+    expect(views.find((view) => view.id === 'ips')?.badge).toEqual({ widget: 'dashboard.high_severity_count', tone: 'warning', range: '15m', refresh_s: 30 });
+    expect(views.find((view) => view.id === 'ddos')?.badge?.tone).toBe('critical');
+    expect(board.layout.items).toEqual(views[0]?.layout.items);
+    // 머리 숫자 위젯도 widgets에 든다.
+    for (const view of views) if (view.badge !== null) expect(board.widgets[view.badge.widget]).toBeDefined();
+  });
+
+  it('SC2-D16: 유형의 장비가 모두 삭제되면 그 보기만 enabled false(통합은 그대로)', () => {
+    const local = new MockState({ processStatusOverrides: {}, refreshStore: false }, NOW_MS);
+    for (const device of local.registry.list(new URLSearchParams()).devices.filter((entry) => entry.device_type_code === 4)) local.registry.remove(device.id, NOW_MS);
+    const board = local.content.get('monitor.security', local.contentContext());
+    check('Board', board);
+    const byId = new Map((board.views ?? []).map((view) => [view.id, view]));
+    expect(byId.get('ddos')?.enabled).toBe(false);
+    expect(byId.get('ddos')?.disabled_reason).toBe('no_registered_device');
+    expect(byId.get('overview')?.enabled).toBe(true);
+    expect(byId.get('firewall')?.enabled).toBe(true);
+  });
+
+  it('고르개 화면: global 자리, 알약 필드는 화면 전체 ∩ 위젯 범위, 장비 상태 자리는 빈 목록', () => {
+    const board = state.content.get('dashboard.overview', context);
+    check('Board', board);
+    expect(board.presentation).toBe('selector');
+    const all = board.views?.[0];
+    const band = all?.layout.items.find((item) => item.widget === 'dashboard.disconnected_devices');
+    expect(band?.global).toBe(true);
+    expect(band?.filter_fields).toEqual([]);
+    const names = (board.filter_fields ?? []).map((entry) => entry.field);
+    expect(names).toEqual([...names].sort());
+    expect(names).toContain('signature');
+    for (const view of board.views ?? []) {
+      for (const item of view.layout.items) for (const field of item.filter_fields ?? []) expect(names).toContain(field);
+    }
+  });
+
+  it('누르기: 명시 동작은 순서대로, 표 기본 = filter, peek은 개체 사전으로 drawer를 채운다', () => {
+    const board = state.content.get('monitor.security', context);
+    const table = board.widgets['fw.top_blocked_sources'];
+    check('Widget', table);
+    expect(table?.interaction?.actions.map((action) => action.kind)).toEqual(['filter', 'exclude', 'peek', 'search', 'open']);
+    expect(table?.interaction?.defaults.value).toBe('filter');
+    const peek = table?.interaction?.actions.find((action) => action.kind === 'peek');
+    expect(peek).toMatchObject({ column: 'src_ip', entity: 'ip', drawer: 'entity.ip' });
+    expect(board.filter_fields?.find((entry) => entry.field === 'src_ip')).toEqual({ field: 'src_ip', type: 'ip', entity: 'ip' });
+  });
+
+  it('누르기: 타일 conditions는 상수를 풀고, 묵시 동작은 시계열 time_zoom·옛 대상 search를 더한다', () => {
+    const board = state.content.get('monitor.security', context);
+    const tile = board.widgets['dashboard.high_severity_count'];
+    expect(tile?.interaction?.defaults.tile).toBe('filter');
+    const condition = tile?.interaction?.actions.find((action) => action.kind === 'filter')?.conditions[0];
+    expect(condition?.const_ref).toBe('high_severity');
+    expect(condition?.filter['op']).toBe('in');
+    const trend = board.widgets['fw.allow_deny_trend'];
+    expect(trend?.interaction?.defaults.bucket).toBe('time_zoom');
+    expect(trend?.group).toBeDefined();
+  });
+
+  it('개체 사전: GET /content/entities 모양, page가 없으면 drawer', () => {
+    const entities = state.content.entities();
+    check('EntityListResponse', entities);
+    expect(entities.items[0]).toMatchObject({ kind: 'ip', drawer: 'entity.ip', page: 'analysis.target' });
+    const drawer = state.content.get('entity.ip', context);
+    check('Board', drawer);
+    expect(drawer.presentation).toBe('drawer');
+    expect(drawer.menu).toBeNull();
   });
 });
 

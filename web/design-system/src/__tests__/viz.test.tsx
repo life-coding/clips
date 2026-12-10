@@ -37,6 +37,24 @@ describe('공통 규칙', () => {
   });
 });
 
+describe('누르기의 뜻 (J16 PickIntent)', () => {
+  it('오른쪽 누르기 = 메뉴, Ctrl·가운데 = 새 탭, Shift+F10·메뉴 키 = 메뉴, - = 빼기, i = 옆 패널', () => {
+    const onPick = vi.fn();
+    render(<HeatMatrix xs={[{ key: 'x1', label: 'X' }]} ys={[{ key: 'y1', label: 'Y' }]} values={new Map([[matrixKey('x1', 'y1'), 3]])} xTitle="x" yTitle="y" label="행렬" onPick={onPick} />);
+    const cell = screen.getByRole('button', { name: /Y → X/ });
+    fireEvent.contextMenu(cell, { clientX: 10, clientY: 20 });
+    expect(onPick).toHaveBeenLastCalledWith('x1', 'y1', expect.objectContaining({ intent: 'menu', x: 10, y: 20 }));
+    fireEvent.click(cell, { ctrlKey: true });
+    expect(onPick).toHaveBeenLastCalledWith('x1', 'y1', expect.objectContaining({ intent: 'default', newTab: true }));
+    fireEvent.keyDown(cell, { key: 'F10', shiftKey: true });
+    expect(onPick).toHaveBeenLastCalledWith('x1', 'y1', expect.objectContaining({ intent: 'menu' }));
+    fireEvent.keyDown(cell, { key: '-' });
+    expect(onPick).toHaveBeenLastCalledWith('x1', 'y1', expect.objectContaining({ intent: 'exclude' }));
+    fireEvent.keyDown(cell, { key: 'i' });
+    expect(onPick).toHaveBeenLastCalledWith('x1', 'y1', expect.objectContaining({ intent: 'peek' }));
+  });
+});
+
 describe('TimeSeriesChart', () => {
   const buckets = [0, 60_000, 120_000];
 
@@ -60,7 +78,7 @@ describe('TimeSeriesChart', () => {
     // 0과 null은 막대를 그리지 않는다.
     expect(bars).toHaveLength(4);
     fireEvent.click(bars[1] as Element);
-    expect(onPick).toHaveBeenCalledWith(0, 'd');
+    expect(onPick).toHaveBeenCalledWith(0, 'd', expect.objectContaining({ intent: 'default' }));
     expect(screen.getByText('allow')).toBeTruthy();
   });
 
@@ -127,7 +145,7 @@ describe('GanttChart', () => {
     expect(screen.getByText('진행 중')).toBeTruthy();
     const open = screen.getByRole('button', { name: /atk-2.*진행 중/ });
     fireEvent.keyDown(open, { key: 'Enter' });
-    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: 'b' }));
+    expect(onPick).toHaveBeenCalledWith(expect.objectContaining({ key: 'b' }), expect.objectContaining({ intent: 'default' }));
   });
 
   it('같은 행에서 겹치는 막대는 줄을 나눈다', () => {
@@ -164,9 +182,9 @@ describe('CategoryBarChart', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: /SQL Injection: 5 \(TCP 3, UDP 2\)/ }));
-    expect(onPick).toHaveBeenLastCalledWith('k1', null);
+    expect(onPick).toHaveBeenLastCalledWith('k1', null, expect.objectContaining({ intent: 'default' }));
     fireEvent.click(container.querySelectorAll('.ds-viz__barseg')[1] as Element);
-    expect(onPick).toHaveBeenLastCalledWith('k1', 's2');
+    expect(onPick).toHaveBeenLastCalledWith('k1', 's2', expect.objectContaining({ intent: 'default' }));
   });
 });
 
@@ -185,7 +203,7 @@ describe('HeatMatrix', () => {
       />,
     );
     fireEvent.click(screen.getByRole('button', { name: 'untrust → dmz: 42' }));
-    expect(onPick).toHaveBeenCalledWith('x1', 'y1');
+    expect(onPick).toHaveBeenCalledWith('x1', 'y1', expect.objectContaining({ intent: 'default' }));
     expect(screen.getAllByRole('button')).toHaveLength(1);
   });
 });

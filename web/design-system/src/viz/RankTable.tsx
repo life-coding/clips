@@ -9,7 +9,7 @@
  */
 import type { ReactNode } from 'react';
 import { sanitizeCell } from '../sanitize.ts';
-import { onActivate, VizEmpty } from './shared.tsx';
+import { onActivate, pickFromKey, pickHandlers, VizEmpty, type PickIntent } from './shared.tsx';
 
 export interface RankColumn {
   readonly key: string;
@@ -45,9 +45,16 @@ export interface RankTableProps {
   readonly tone?: 'neutral' | 'alert';
   readonly empty?: ReactNode;
   readonly onPick?: (rowKey: string) => void;
+  /**
+   * 칸 하나를 누름(J16 누르기 모델): 그냥·Ctrl·오른쪽 누르기, 행에 초점이 있을 때의 키(`Enter`·`Shift+F10`·`-`·`i`, 칸 = `null`).
+   * 주면 `onPick` 대신 이것을 쓴다.
+   */
+  readonly onCellPick?: (rowKey: string, columnKey: string | null, pick: PickIntent) => void;
+  /** 칸 안 끝에 붙일 것(마우스를 올리거나 초점이 오면 보이는 ＋ − ⓘ 아이콘). */
+  readonly cellExtra?: (rowKey: string, columnKey: string) => ReactNode;
 }
 
-export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPick }: RankTableProps) {
+export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPick, onCellPick, cellExtra }: RankTableProps) {
   if (rows.length === 0) return <>{empty ?? <VizEmpty text="행이 없다" />}</>;
   const maxima = columns.map((column, at) =>
     column.bar === true ? Math.max(0, ...rows.map((row) => row.cells[at]?.value ?? 0)) : 0,
@@ -68,23 +75,39 @@ export function RankTable({ columns, rows, label, tone = 'neutral', empty, onPic
           {rows.map((row) => (
             <tr
               key={row.key}
-              className={[onPick === undefined ? '' : 'ds-viz__row--link', row.fresh === true ? 'ds-viz__row--fresh' : ''].join(' ').trim() || undefined}
-              tabIndex={onPick === undefined ? undefined : 0}
-              onClick={onPick === undefined ? undefined : () => onPick(row.key)}
-              onKeyDown={onActivate(onPick === undefined ? undefined : () => onPick(row.key))}
+              className={[onPick === undefined && onCellPick === undefined ? '' : 'ds-viz__row--link', row.fresh === true ? 'ds-viz__row--fresh' : ''].join(' ').trim() || undefined}
+              tabIndex={onPick === undefined && onCellPick === undefined ? undefined : 0}
+              onClick={onPick === undefined || onCellPick !== undefined ? undefined : () => onPick(row.key)}
+              onKeyDown={
+                onCellPick !== undefined
+                  ? (event) => {
+                      if (event.target !== event.currentTarget) return;
+                      const pick = pickFromKey(event);
+                      if (pick === null) return;
+                      event.preventDefault();
+                      onCellPick(row.key, null, pick);
+                    }
+                  : onActivate(onPick === undefined ? undefined : () => onPick(row.key))
+              }
             >
               {columns.map((column, at) => {
                 const cell = row.cells[at] ?? { text: null };
                 const text = cell.text === null ? null : sanitizeCell(cell.text);
                 const share = column.bar === true && (maxima[at] ?? 0) > 0 ? ((cell.value ?? 0) / (maxima[at] ?? 1)) * 100 : null;
                 return (
-                  <td key={column.key} className={column.numeric === true ? 'ds-viz__num' : undefined} title={text ?? undefined}>
+                  <td
+                    key={column.key}
+                    className={column.numeric === true ? 'ds-viz__num' : undefined}
+                    title={text ?? undefined}
+                    {...(onCellPick === undefined ? {} : pickHandlers((pick) => onCellPick(row.key, column.key, pick), false))}
+                  >
                     {share !== null && <span className="ds-viz__cellbar" style={{ width: `${share}%` }} aria-hidden="true" />}
                     {at === 0 && row.fresh === true && <span className="ds-viz__fresh">새</span>}
                     {cell.tone !== undefined && cell.tone !== 'neutral' && (
                       <span className={`ds-badge__dot ds-viz__dot ds-viz__dot--${cell.tone}`} aria-hidden="true" />
                     )}
                     <span className="ds-viz__celltext">{text ?? '–'}</span>
+                    {cellExtra?.(row.key, column.key)}
                   </td>
                 );
               })}

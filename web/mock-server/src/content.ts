@@ -20,6 +20,7 @@ import { CATALOG_FIELDS, dictionary } from './catalog.ts';
 import { ATTACK_FIELDS } from './attacks.ts';
 import { KNOWN_FIELDS } from './log-store.ts';
 import { badRequest, notFound } from './problems.ts';
+import { boardFilterFields, entityDefs, interactionOf, overlayExamples, type EntityDef } from './content-ia.ts';
 
 type Board = ContentComponents['schemas']['Board'];
 type BoardSummary = ContentComponents['schemas']['BoardSummary'];
@@ -31,6 +32,10 @@ type DeviceTypeRef = ContentComponents['schemas']['DeviceTypeRef'];
 type MenuSection = ContentComponents['schemas']['MenuSection'];
 type DeviceStatusQuery = ContentComponents['schemas']['DeviceStatusWidgetSource']['query'];
 type AvailabilityReason = ContentComponents['schemas']['WidgetAvailability']['reasons'][number];
+type LayoutItem = ContentComponents['schemas']['LayoutItem'];
+type BoardView = ContentComponents['schemas']['BoardView'];
+type EntityListResponse = ContentComponents['schemas']['EntityListResponse'];
+type Presentation = ContentComponents['schemas']['Presentation'];
 
 type Json = Record<string, unknown>;
 type IrNode = Json;
@@ -43,19 +48,22 @@ const SECTION_ORDER: readonly MenuSection[] = ['dashboard', 'monitor', 'analysis
 
 interface ContentPack {
   readonly pack_version: string;
-  readonly constants: Readonly<Record<string, { readonly filter: IrNode }>>;
+  readonly constants: Readonly<Record<string, { readonly filter: IrNode; readonly title?: string }>>;
   readonly widgets: Readonly<Record<string, Json>>;
   readonly boards: Readonly<Record<string, Json>>;
+  /** 개체 사전(S11-IA, constants.json `entities`). 없으면 빈 사전. */
+  readonly entities?: Readonly<Record<string, Json>>;
 }
 
+/** 팩 + S11-IA 새 모양 예제(content-ia.ts — A18 전까지 목이 새 모양을 보이려고). */
 function loadPack(): ContentPack {
   const raw = JSON.parse(readFileSync(PACK_PATH, 'utf8')) as Json;
-  return {
-    pack_version: String(raw['pack_version']),
+  const overlaid = overlayExamples({
     constants: (raw['constants'] ?? {}) as ContentPack['constants'],
     widgets: (raw['widgets'] ?? {}) as ContentPack['widgets'],
     boards: (raw['boards'] ?? {}) as ContentPack['boards'],
-  };
+  });
+  return { pack_version: String(raw['pack_version']), ...overlaid };
 }
 
 function isRecord(value: unknown): value is Json {
@@ -171,9 +179,27 @@ export interface ContentContext {
 
 export class ContentCatalog {
   private readonly pack: ContentPack;
+  private readonly defs: readonly EntityDef[];
 
   constructor(pack: ContentPack = loadPack()) {
     this.pack = pack;
+    this.defs = entityDefs(pack.entities ?? {});
+  }
+
+  /** 개체 사전(content.yaml `EntityListResponse`, README §4.19): `order` → 종류 이름. `page`가 없으면 `drawer`. */
+  entities(): EntityListResponse {
+    const items = Object.entries(this.pack.entities ?? {})
+      .map(([kind, entry]) => ({
+        kind,
+        title: str(entry['title']) ?? kind,
+        type: entry['type'] as EntityListResponse['items'][number]['type'],
+        fields: list(entry['fields']).map(String),
+        drawer: String(entry['drawer']),
+        page: str(entry['page']) ?? String(entry['drawer']),
+        order: typeof entry['order'] === 'number' ? entry['order'] : 0,
+      }))
+      .sort((a, b) => a.order - b.order || a.kind.localeCompare(b.kind));
+    return { pack_version: this.pack.pack_version, items: items.slice(0, 16) };
   }
 
   /**
@@ -201,28 +227,89 @@ export class ContentCatalog {
     const summary = this.summary(board, context);
     const boardRefresh = typeof board['refresh_s'] === 'number' ? board['refresh_s'] : 0;
     const time = isRecord(board['time']) ? board['time'] : {};
-    const layout = isRecord(board['layout']) ? board['layout'] : {};
     const widgets: Record<string, Widget> = {};
-    const items = list(layout['items']).filter(isRecord).map((item) => {
-      const widgetId = String(item['widget']);
+    const rawUsed = new Map<string, Json>();
+    const use = (widgetId: string): Json => {
       const raw = this.pack.widgets[widgetId] ?? {};
-      if (widgets[widgetId] === undefined) widgets[widgetId] = this.widget(raw, board, context);
-      const refresh =
-        typeof item['refresh_s'] === 'number' ? item['refresh_s'] : typeof raw['refresh_s'] === 'number' ? raw['refresh_s'] : boardRefresh;
-      const paramFields = this.paramFields(board, raw, item);
+      if (widgets[widgetId] === undefined) {
+        widgets[widgetId] = this.widget(raw, board, context);
+        rawUsed.set(widgetId, raw);
+      }
+      return raw;
+    };
+    const expandItems = (layout: unknown, defaultRefresh: number): LayoutItem[] =>
+      list(isRecord(layout) ? layout['items'] : []).filter(isRecord).map((item) => {
+        const widgetId = String(item['widget']);
+        const raw = use(widgetId);
+        const refresh =
+          typeof item['refresh_s'] === 'number' ? item['refresh_s'] : typeof raw['refresh_s'] === 'number' ? raw['refresh_s'] : defaultRefresh;
+        const paramFields = this.paramFields(board, raw, item);
+        return {
+          widget: widgetId,
+          x: Number(item['x']),
+          y: Number(item['y']),
+          w: Number(item['w']),
+          h: Number(item['h']),
+          refresh_s: refresh,
+          ...(item['global'] === true ? { global: true } : {}),
+          ...(paramFields === null ? {} : { param_fields: paramFields }),
+        };
+      });
+
+    const presentation = (str(board['presentation']) ?? 'page') as Presentation;
+    const rawViews = list(board['views']).filter(isRecord).sort((a, b) => Number(a['order']) - Number(b['order']));
+    const views: BoardView[] = rawViews.map((view) => {
+      const types = list(view['device_types'])
+        .map((name) => (typeof name === 'string' ? deviceTypeRef(name) : null))
+        .filter((ref): ref is DeviceTypeRef => ref !== null);
+      const integrated = view['group'] === 'integrated';
+      // SC2-D16: 유형 보기는 목록 중 하나라도 등록 장비가 있으면 보인다. 통합 보기 = 화면 enabled.
+      const enabled = integrated ? summary.enabled : types.some((ref) => context.registeredTypeCodes.has(ref.code));
+      const refresh = typeof view['refresh_s'] === 'number' ? view['refresh_s'] : boardRefresh;
+      const badge = isRecord(view['badge']) ? view['badge'] : null;
+      if (badge !== null) use(String(badge['widget']));
       return {
-        widget: widgetId,
-        x: Number(item['x']),
-        y: Number(item['y']),
-        w: Number(item['w']),
-        h: Number(item['h']),
+        id: String(view['id']),
+        label: String(view['label']),
+        group: integrated ? 'integrated' : 'device_type',
+        device_types: integrated ? [] : types,
+        order: Number(view['order']),
+        enabled,
+        disabled_reason: enabled ? null : 'no_registered_device',
         refresh_s: refresh,
-        ...(paramFields === null ? {} : { param_fields: paramFields }),
+        badge:
+          badge === null
+            ? null
+            : {
+                widget: String(badge['widget']),
+                tone: badge['tone'] as NonNullable<BoardView['badge']>['tone'],
+                range: str(badge['range']),
+                refresh_s: typeof badge['refresh_s'] === 'number' ? badge['refresh_s'] : 30,
+              },
+        layout: { columns: 12, items: expandItems(view['layout'], refresh) },
       };
     });
+    const items = views.length > 0 ? (views[0]?.layout.items ?? []) : expandItems(board['layout'], boardRefresh);
+
+    // 알약 필드(README §4.20): 화면 전체 = 위젯 동작 칸 + 개체 필드, 자리마다 = 그중 위젯 범위에서 쓸 수 있는 것.
+    const filterFields = boardFilterFields(
+      [...rawUsed.entries()].map(([widgetId, raw]) => ({ widget: raw, interaction: widgets[widgetId]?.interaction ?? { defaults: { value: null, bucket: null, tile: null, row: null }, actions: [] } })),
+      this.defs,
+    );
+    const withFields = (item: LayoutItem): LayoutItem => {
+      const raw = rawUsed.get(item.widget) ?? {};
+      const source = isRecord(raw['source']) ? raw['source'] : {};
+      const usable = usableFields(raw);
+      return { ...item, filter_fields: source['kind'] === 'device_status' ? [] : filterFields.map((entry) => entry.field).filter((field) => usable.has(field)) };
+    };
+    const viewsOut = views.map((view) => ({ ...view, layout: { columns: 12 as const, items: view.layout.items.map(withFields) } }));
+
     return {
       pack_version: this.pack.pack_version,
       ...summary,
+      presentation,
+      ...(viewsOut.length > 0 ? { views: viewsOut } : {}),
+      filter_fields: filterFields,
       spec_ref: str(board['spec_ref']),
       device_selector: board['device_selector'] === true,
       time: {
@@ -240,7 +327,7 @@ export class ContentCatalog {
           fields: list(param['fields']).map(String),
           required: param['required'] === true,
         })),
-      layout: { columns: 12, items },
+      layout: { columns: 12, items: (viewsOut[0]?.layout.items ?? items).map(withFields) },
       widgets,
     };
   }
@@ -271,6 +358,7 @@ export class ContentCatalog {
     // SC-D4: 장비 유형이 있는 화면은 그 유형의 등록 장비가 하나라도 있어야 켜진다.
     const enabled = deviceTypes.length === 0 || deviceTypes.some((ref) => context.registeredTypeCodes.has(ref.code));
     return {
+      presentation: (str(board['presentation']) ?? 'page') as Presentation,
       id: String(board['id']),
       title: String(board['title']),
       description: str(board['description']),
@@ -366,6 +454,9 @@ export class ContentCatalog {
       source: expanded,
       viz: this.viz(isRecord(raw['viz']) ? raw['viz'] : {}),
       drilldown,
+      // S11-IA: 갈래(없으면 scope.device_type으로 유도)와 누르기(README §4.17·§4.18).
+      group: (str(raw['group']) ?? (isRecord(raw['scope']) && typeof raw['scope']['device_type'] === 'string' ? 'device_type' : 'any')) as NonNullable<Widget['group']>,
+      interaction: interactionOf(raw, this.pack.constants, this.defs),
     };
   }
 

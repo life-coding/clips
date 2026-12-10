@@ -51,6 +51,10 @@ export const PATHS = {
   dashboard: '/dashboard',
   search: '/search',
   stats: '/analysis/stats',
+  /** Analysis › 조사(개체 중심, SC2-D18) — `?entity=<종류>&v=<값>`. */
+  investigate: '/analysis/investigate',
+  /** Monitor › 보안 관제(화면 하나 + 탭, SC2-D15) — `?tab=<보기>`. */
+  monitorSecurity: '/monitor/security',
   monitorDevices: '/monitor/devices',
   monitorSystem: '/monitor/system',
   report: '/report',
@@ -112,14 +116,20 @@ export function buildNavSections({ loggenUrl }: NavOptions): readonly NavSection
       id: 'analysis',
       label: 'Analysis',
       icon: 'chart-column',
-      screens: [{ path: PATHS.stats, label: 'Statistics', icon: 'chart-column' }],
+      // 조사는 장비 유형이 아니라 조사 대상(IP·존·공격명·공격·장비) 중심이다(SC2-D18). 콘텐츠 화면(DDoS 공격 이력 등)이 그 사이에 섞인다.
+      screens: [
+        { path: PATHS.investigate, label: '조사', icon: 'eye' },
+        { path: PATHS.stats, label: 'Statistics', icon: 'chart-column' },
+      ],
     },
     {
       id: 'monitor',
       label: 'Monitor',
       icon: 'activity',
       // Monitor는 계속 지켜보는 화면이다(보안 장비·어플라이언스). 설정은 System에 있다(J10 결정).
+      // 보안 관제 = 장비 유형별 하위 메뉴(Firewall·IPS·DDoS)를 대신하는 화면 하나 + 탭(SC2-D15, navigation.md §1).
       screens: [
+        { path: PATHS.monitorSecurity, label: '보안 관제', icon: 'activity' },
         { path: PATHS.monitorDevices, label: 'Devices', icon: 'shield' },
         { path: PATHS.monitorSystem, label: 'System', icon: 'heart-pulse' },
       ],
@@ -165,6 +175,31 @@ export const LEGACY_REDIRECTS: Readonly<Record<string, string>> = {
   '/ingest': PATHS.listeners,
   '/ingest/onboarding': PATHS.logTypes,
 };
+
+/**
+ * 옛 콘텐츠 화면 주소(J14 `#/board/<id>`) → 새 정보 구조(J16, navigation.md §2 옛 경로).
+ *
+ * - `monitor.<x>`(장비 유형별 Monitor 화면) → `#/monitor/security?tab=<x>`. 주소에 `view=`가 있으면(보기 있는 화면을 가리킨 드릴다운) 그 값이 탭이다.
+ *   보안 관제 화면이 그 탭을 모르면 기본 탭(통합)을 연다(README §4.4) — 그래서 유형 이름 목록을 코드에 두지 않는다.
+ * - `dashboard.overview` → `#/dashboard`(`view=`는 그대로).
+ * - 개체 전체 화면(v1 `analysis.target`)은 개체 사전을 알아야 해서 여기서 하지 않는다 — 앱이 사전을 읽은 뒤 바꾼다.
+ *
+ * `query`는 `?` 뒤(앞의 `?` 없이). 옛 주소가 아니면 `null`.
+ */
+export function legacyBoardRedirect(boardId: string, query: string): string | null {
+  const search = new URLSearchParams(query);
+  if (boardId === 'dashboard.overview') {
+    const rest = search.toString();
+    return `${PATHS.dashboard}${rest.length > 0 ? `?${rest}` : ''}`;
+  }
+  const match = /^monitor\.([a-z][a-z0-9_]{0,31})$/.exec(boardId);
+  if (match === null) return null;
+  const tab = search.get('view') ?? match[1] ?? '';
+  search.delete('view');
+  search.delete('tab');
+  const rest = search.toString();
+  return `${PATHS.monitorSecurity}?tab=${encodeURIComponent(tab)}${rest.length > 0 ? `&${rest}` : ''}`;
+}
 
 /** 옛 경로면 새 경로, 아니면 `null`. 객체 원형의 키(`/constructor` 같은 것)에 속지 않게 자기 키만 본다. */
 export function legacyRedirect(path: string): string | null {

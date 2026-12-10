@@ -5,7 +5,7 @@
  * 색만으로 크기를 읽게 두지 않고, 라이트에서 옅은 칸의 대비가 낮아도 숫자가 남는다. 값이 없는 칸(그 조합의 행이 없다)은 비워 둔다.
  * HTML 표로 그려 화면 낭독기가 행·열 머리를 읽는다. 칸 하나가 누를 단추다.
  */
-import { formatValue, VizEmpty, type ValueUnit } from './shared.tsx';
+import { formatValue, pickHandlers, VizEmpty, type PickIntent, type ValueUnit } from './shared.tsx';
 
 export interface MatrixAxisItem {
   readonly key: string;
@@ -21,7 +21,8 @@ export interface HeatMatrixProps {
   readonly xTitle: string;
   readonly yTitle: string;
   readonly label: string;
-  readonly onPick?: (xKey: string, yKey: string) => void;
+  /** `pick`(J16): 어떻게 눌렀는지. */
+  readonly onPick?: (xKey: string, yKey: string, pick?: PickIntent) => void;
 }
 
 /** 순차 색 단계(섞는 비율 %). 5단계면 이웃 칸을 구분할 만하고 범례가 짧다. */
@@ -74,7 +75,7 @@ export function HeatMatrix({ xs, ys, values, unit = 'count', xTitle, yTitle, lab
                       aria-label={`${y.label} → ${x.label}: ${formatValue(value, unit)}`}
                       title={`${y.label} → ${x.label}: ${formatValue(value, unit)}`}
                       disabled={onPick === undefined}
-                      onClick={() => onPick?.(x.key, y.key)}
+                      {...pickHandlers(onPick === undefined ? undefined : (pick) => onPick(x.key, y.key, pick), false)}
                     >
                       {formatValue(value, unit)}
                     </button>

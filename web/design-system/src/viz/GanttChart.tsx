@@ -8,7 +8,7 @@
  */
 import { useRef, useState } from 'react';
 import { formatDateTime } from '@web/api-client';
-import { ChartTooltip, formatTick, onActivate, useElementWidth, VizEmpty } from './shared.tsx';
+import { ChartTooltip, formatTick, pickHandlers, useElementWidth, VizEmpty, type PickIntent } from './shared.tsx';
 
 export interface GanttRow {
   readonly key: string;
@@ -34,7 +34,8 @@ export interface GanttChartProps {
   /** 진행 중 막대를 늘릴 끝. 보통 지금 시각(기간 끝과 같다). */
   readonly nowMs: number;
   readonly label: string;
-  readonly onPick?: (bar: GanttBar) => void;
+  /** `pick`(J16): 어떻게 눌렀는지. */
+  readonly onPick?: (bar: GanttBar, pick?: PickIntent) => void;
 }
 
 const LABEL_W = 96;
@@ -101,8 +102,7 @@ export function GanttChart({ rows, bars, fromMs, toMs, nowMs, label, onPick }: G
               tabIndex={onPick === undefined ? undefined : 0}
               role={onPick === undefined ? undefined : 'button'}
               aria-label={name}
-              onClick={onPick === undefined ? undefined : () => onPick(bar)}
-              onKeyDown={onActivate(onPick === undefined ? undefined : () => onPick(bar))}
+              {...pickHandlers(onPick === undefined ? undefined : (pick) => onPick(bar, pick))}
               onMouseMove={(event) => {
                 const box = holder.current?.getBoundingClientRect();
                 setHover({ bar, x: event.clientX - (box?.left ?? 0), y: event.clientY - (box?.top ?? 0) });

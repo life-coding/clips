@@ -258,6 +258,11 @@ export interface DynamicConditions {
   readonly device: number | null;
   /** 인자 이름 → 해석된 리터럴. 해석하지 못한 인자는 넣지 않는다. */
   readonly params: ReadonlyMap<string, IrLiteral>;
+  /**
+   * S11-IA가 §4.2 끝에 더한 자리별 조건(J16): 7번 보기의 장비 유형(`global`이 아닌 자리), 8번 이 자리에 붙는 켜진 필터 알약 — 이 순서.
+   * 없으면 없음(S11-IA 이전 화면).
+   */
+  readonly extra?: readonly IrNode[];
 }
 
 /** 주소 상태 → 동적 조건(§4.2 #5·#6). 해석하지 못한 인자 이름도 돌려준다(화면이 알리려고). */
@@ -279,7 +284,7 @@ export function missingRequiredParams(board: Pick<ContentBoard, 'params'>, condi
   return board.params.filter((param) => param.required && !conditions.params.has(param.name));
 }
 
-/** 최종 조건 = `and(request.filter, 장비, 인자…)` (content.yaml "화면이 질의를 완성하는 규칙" 2). 인자 필드는 자리의 `param_fields`. */
+/** 최종 조건 = `and(request.filter, 장비, 인자…, 보기 유형, 알약…)` (content.yaml "화면이 질의를 완성하는 규칙" 2). 인자 필드는 자리의 `param_fields`. */
 export function composeFilter(
   staticFilter: unknown,
   board: Pick<ContentBoard, 'params'>,
@@ -293,7 +298,7 @@ export function composeFilter(
     const node = paramNode(param, literal, paramFields?.[param.name] ?? param.fields);
     return node === null ? [] : [node];
   });
-  return andNodes([base, deviceNode(conditions.device), ...params]);
+  return andNodes([base, deviceNode(conditions.device), ...params, ...(conditions.extra ?? [])]);
 }
 
 function isNode(value: unknown): value is IrNode {

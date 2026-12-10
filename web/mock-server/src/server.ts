@@ -596,6 +596,18 @@ async function handle(
     return;
   }
   // --- 보안 콘텐츠 (content.yaml, S6) ---
+  if (method === 'GET' && path === '/api/v1/content/entities') {
+    // 개체 사전(S11-IA). 팩과 함께만 바뀐다 — ETag는 화면 목록과 같은 값을 쓴다(팩 버전이 들어 있다).
+    const etag = state.content.etag(state.contentContext());
+    if (request.headers['if-none-match'] === etag) {
+      response.writeHead(304, { ETag: etag, 'X-Request-Id': requestId });
+      response.end();
+      return;
+    }
+    response.setHeader('ETag', etag);
+    sendJson(response, 200, state.content.entities(), requestId);
+    return;
+  }
   if (method === 'GET' && (path === '/api/v1/content/boards' || path.startsWith('/api/v1/content/boards/'))) {
     const context = state.contentContext();
     const etag = state.content.etag(context);

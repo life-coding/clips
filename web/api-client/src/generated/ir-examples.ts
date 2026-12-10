@@ -347,6 +347,47 @@ export const IR_EXAMPLES: readonly IrExample[] = [
     }
   },
   {
+    "id": "q18-attacks-open-list",
+    "kind": "search",
+    "file": "spec/ir/examples/search/q18-attacks-open-list.json",
+    "comment": "SC M-DD2 진행 중 공격 표·D12 띠 (S8) — 공격 단위 행 검색. attack_state = open을 원천 조건으로 걸므로 화면 거르기(row_filter phases = 1)가 필요 없고 limit에 잘린 행 문제도 없다. 행의 fields에는 attack_started_at·attack_last_seen이 늘 들어 있다(README §3.3). A-DD1 머리 카드는 같은 모양에 attack_id eq, limit 1",
+    "querySetId": "Q18",
+    "ir": {
+      "$comment": "SC M-DD2 진행 중 공격 표·D12 띠 (S8) — 공격 단위 행 검색. attack_state = open을 원천 조건으로 걸므로 화면 거르기(row_filter phases = 1)가 필요 없고 limit에 잘린 행 문제도 없다. 행의 fields에는 attack_started_at·attack_last_seen이 늘 들어 있다(README §3.3). A-DD1 머리 카드는 같은 모양에 attack_id eq, limit 1",
+      "version": "v0",
+      "source": "attacks",
+      "time_range": {
+        "from": "2026-12-08T10:00:00Z",
+        "to": "2026-12-09T10:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
+        }
+      },
+      "sort": [
+        {
+          "field": "attack_started_at",
+          "order": "desc"
+        }
+      ],
+      "limit": 100,
+      "fields": [
+        "attack_id",
+        "zone",
+        "device_id",
+        "attack_started_at",
+        "attack_last_seen",
+        "attack_peak_rate",
+        "attack_phases",
+        "attack_events"
+      ]
+    }
+  },
+  {
     "id": "q02-count",
     "kind": "stats",
     "file": "spec/ir/examples/stats/q02-count.json",
@@ -786,6 +827,81 @@ export const IR_EXAMPLES: readonly IrExample[] = [
           }
         ],
         "limit": 50
+      }
+    }
+  },
+  {
+    "id": "q16-attacks-open-count",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q16-attacks-open-count.json",
+    "comment": "SC D4 '진행 중 N' (S8) — 공격 단위 행(source attacks, README §3.3)에서 기간과 겹치는 진행 중 공격 수. 공격 하나가 행 하나라 count가 곧 공격 수다(distinct_count(attack_id)가 필요 없다). 기간 내 전체 M은 같은 질의에서 attack_state 조건을 뺀다",
+    "querySetId": "Q16",
+    "ir": {
+      "$comment": "SC D4 '진행 중 N' (S8) — 공격 단위 행(source attacks, README §3.3)에서 기간과 겹치는 진행 중 공격 수. 공격 하나가 행 하나라 count가 곧 공격 수다(distinct_count(attack_id)가 필요 없다). 기간 내 전체 M은 같은 질의에서 attack_state 조건을 뺀다",
+      "version": "v0",
+      "source": "attacks",
+      "time_range": {
+        "from": "2026-12-08T10:00:00Z",
+        "to": "2026-12-09T10:00:00Z"
+      },
+      "filter": {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
+        }
+      },
+      "aggregation": {
+        "kind": "count"
+      }
+    }
+  },
+  {
+    "id": "q17-attacks-by-zone",
+    "kind": "stats",
+    "file": "spec/ir/examples/stats/q17-attacks-by-zone.json",
+    "comment": "SC M-DD1 공격 타임라인·A-DD3 존별 공격 (S8) — 공격 단위 행을 존·공격·상태로 묶는다. 공격 하나가 행 하나라 min·max가 그 공격의 값 그대로다. 간트는 open_when {column: attack_state, equals: open}으로 진행 중을 연다. q13(원본에서 min·max(event_time))과 같은 질문을 원본 훑기 없이 답한다",
+    "querySetId": "Q17",
+    "ir": {
+      "$comment": "SC M-DD1 공격 타임라인·A-DD3 존별 공격 (S8) — 공격 단위 행을 존·공격·상태로 묶는다. 공격 하나가 행 하나라 min·max가 그 공격의 값 그대로다. 간트는 open_when {column: attack_state, equals: open}으로 진행 중을 연다. q13(원본에서 min·max(event_time))과 같은 질문을 원본 훑기 없이 답한다",
+      "version": "v0",
+      "source": "attacks",
+      "time_range": {
+        "from": "2026-12-08T00:00:00Z",
+        "to": "2026-12-09T00:00:00Z"
+      },
+      "aggregation": {
+        "kind": "group_by",
+        "fields": [
+          "zone",
+          "attack_id",
+          "attack_state"
+        ],
+        "metrics": [
+          {
+            "op": "min",
+            "field": "attack_started_at",
+            "alias": "started_at"
+          },
+          {
+            "op": "max",
+            "field": "attack_last_seen",
+            "alias": "last_seen"
+          },
+          {
+            "op": "max",
+            "field": "attack_peak_rate",
+            "alias": "peak_rate"
+          }
+        ],
+        "sort": [
+          {
+            "key": "started_at",
+            "order": "desc"
+          }
+        ],
+        "limit": 500
       }
     }
   }

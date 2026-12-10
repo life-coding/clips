@@ -8,7 +8,7 @@
  * 새로고침이 깨지지 않는다.
  */
 import { useEffect, useState } from 'react';
-import { DEFAULT_PATH, isKnownPath, legacyRedirect } from './nav.ts';
+import { DEFAULT_PATH, contentBoardId, isKnownPath, legacyBoardRedirect, legacyRedirect } from './nav.ts';
 
 /**
  * 해시에서 경로만 꺼낸다. `?` 뒤는 화면이 쓰는 상태다(검색 화면의 URL 상태, J2) — 경로 판별에 섞지 않는다.
@@ -25,6 +25,13 @@ export function hashPath(hash: string): string {
  */
 export function redirectHash(hash: string): string | null {
   const path = hashPath(hash);
+  const boardId = contentBoardId(path);
+  if (boardId !== null) {
+    const raw = hash.replace(/^#/, '');
+    const at = raw.indexOf('?');
+    const moved = legacyBoardRedirect(boardId, at < 0 ? '' : raw.slice(at + 1));
+    return moved === null ? null : `#${moved}`;
+  }
   const next = legacyRedirect(path);
   if (next === null) return null;
   const raw = hash.replace(/^#/, '');

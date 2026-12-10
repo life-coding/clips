@@ -14,13 +14,16 @@ const here = dirname(fileURLToPath(import.meta.url));
 const SOURCES_PATH = resolve(here, '../../../spec/ir/sources.json');
 
 interface SourcesFile {
-  readonly sources: { readonly attacks: { readonly fields: readonly { readonly name: string }[] } };
+  readonly sources: { readonly attacks: { readonly fields: readonly { readonly name: string; readonly type?: string }[] } };
 }
 
 const sources = JSON.parse(readFileSync(SOURCES_PATH, 'utf8')) as SourcesFile;
 
 /** `attacks` 원천에서 쓸 수 있는 필드(sources.json). */
 export const ATTACK_FIELDS: ReadonlySet<string> = new Set(sources.sources.attacks.fields.map((field) => field.name));
+
+/** `attacks` 원천 필드 → 타입(sources.json, `string[]` 같은 목록 타입 포함). 알약 필드 타입(S11-IA `FilterField.type`)에 쓴다. */
+export const ATTACK_FIELD_TYPES: ReadonlyMap<string, string> = new Map(sources.sources.attacks.fields.map((field) => [field.name, field.type ?? 'string']));
 
 /** sources.json `attack_phases` enum 순서. */
 const PHASE_ORDER = ['start', 'continue', 'end', 'unknown'] as const;

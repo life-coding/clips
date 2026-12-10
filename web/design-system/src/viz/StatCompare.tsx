@@ -5,7 +5,7 @@
  * - `warnWhenNonzero`(D3 고위험): 0이 아니면 경고색 + "주의" 라벨(색만으로 알리지 않는다, StatTile 규칙).
  * - 증감의 좋고 나쁨은 위젯마다 다르므로(차단 증가는 좋을 수도) 증감에 색을 입히지 않는다. 기호(▲▼)와 부호만.
  */
-import { formatValue, type ValueUnit } from './shared.tsx';
+import { formatValue, pickHandlers, type PickIntent, type ValueUnit } from './shared.tsx';
 
 export interface PeriodChange {
   readonly delta: number;
@@ -50,19 +50,31 @@ export interface StatCompareProps {
   /** 드릴다운 주소(같은 앱 해시). */
   readonly href?: string;
   readonly hrefLabel?: string;
+  /**
+   * 타일 누르기(J16): 값이 단추가 되고 그 숫자의 조건으로 화면을 거른다(짝 문서 §2.3). 오른쪽 누르기·`Shift+F10`은 메뉴.
+   * 주면 `href`보다 앞선다.
+   */
+  readonly onPick?: (pick: PickIntent) => void;
+  readonly pickLabel?: string;
 }
 
 /**
  * 숫자 타일(docs/ui/security-boards-design.md §6 배치): 값(크게) → 단위·기간 → 변화 줄. 상태가 있으면 왼쪽 3px 막대 + "● 주의" 라벨
  * (색만으로 알리지 않는다). 변화 배지의 좋고 나쁨 색·작은 추이·평소 범위는 콘텐츠 `delta_polarity`·`spark`(S11) 뒤 J15에서.
  */
-export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel }: StatCompareProps) {
+export function StatCompare({ caption, value, unit = 'count', previous, warnWhenNonzero = false, atLeast = false, href, hrefLabel, onPick, pickLabel }: StatCompareProps) {
   const warn = warnWhenNonzero && value !== null && value !== 0;
   const link = href !== undefined && href.startsWith('#') ? href : undefined;
   const shown = value === null ? null : `${formatValue(value, unit)}${atLeast ? '+' : ''}`;
   return (
     <div className={warn ? 'ds-stat ds-stat--warning' : 'ds-stat'}>
-      <span className={shown === null ? 'ds-stat__value ds-stat__value--nodata' : 'ds-stat__value'}>{shown ?? '데이터 없음'}</span>
+      {onPick !== undefined && shown !== null ? (
+        <button type="button" className="ds-stat__value ds-stat__value--button" aria-label={pickLabel} title={pickLabel} {...pickHandlers(onPick, false)}>
+          {shown}
+        </button>
+      ) : (
+        <span className={shown === null ? 'ds-stat__value ds-stat__value--nodata' : 'ds-stat__value'}>{shown ?? '데이터 없음'}</span>
+      )}
       <span className="ds-stat__caption">
         {caption}
         {warn && (
@@ -73,7 +85,7 @@ export function StatCompare({ caption, value, unit = 'count', previous, warnWhen
         )}
       </span>
       {previous !== undefined && shown !== null && <span className="ds-stat__delta">{describeChange(changeFor(value, previous, unit), unit)}</span>}
-      {link !== undefined && (
+      {link !== undefined && onPick === undefined && (
         <a className="ds-stat__link" href={link}>
           {hrefLabel ?? '근거 보기'}
         </a>

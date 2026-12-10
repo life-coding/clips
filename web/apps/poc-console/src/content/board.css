@@ -302,3 +302,599 @@
   color: var(--text-primary);
   font: inherit;
 }
+
+/* ===== J16: 보안 관제 탭 · Dashboard 보기 고르개 · 필터 알약 · 값 메뉴 · 옆 패널 ==========================================
+   색은 J12 토큰만 쓴다(새 색 없음). 상태색은 상태(머리 숫자)에만. 밀도: 글자를 줄이지 않고 빈 공간을 줄인다(짝 문서 §9). */
+
+.cb-screen {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+/* 옆 패널이 열리면 본문 오른쪽에 자리를 비워 둔다 — 겹침이지만 마지막 열 카드가 가려지지 않게(보던 화면을 흐리게·막지 않는다). */
+.cb-screen--peek {
+  padding-right: calc(var(--cb-drawer-w, 480px) + var(--space-2));
+}
+
+/* --- 탭 (Monitor 보안 관제) --- */
+.cb-tabs {
+  display: flex;
+  align-items: flex-end;
+  gap: var(--space-2);
+  border-bottom: 1px solid var(--border-strong);
+}
+
+.cb-tabs__list {
+  display: flex;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+}
+
+.cb-tabs__tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-base);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.cb-tabs__tab:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+.cb-tabs__tab[aria-selected='true'] {
+  margin-bottom: -1px;
+  border-color: var(--border-strong);
+  background: var(--surface-1);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.cb-tabs__tab:focus-visible,
+.cb-viewsel__item:focus-visible,
+.cb-pillchip:focus-visible,
+.cb-menu__item:focus-visible,
+.cb-cellact:focus-visible,
+.cb-tabs__more:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 1px;
+}
+
+.cb-tabs__key {
+  min-width: 14px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-tabs__more {
+  margin-left: auto;
+  margin-bottom: 4px;
+  height: 28px;
+  padding: 0 var(--space-2);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  white-space: nowrap;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+}
+
+/* 머리 숫자: 아이콘 + 숫자 + (화면 낭독) 문구. 색만으로 알리지 않는다. */
+.cb-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  font-size: var(--font-size-xs);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cb-badge--critical {
+  background: var(--status-critical-soft);
+  color: var(--status-critical);
+}
+
+.cb-badge--warning {
+  background: color-mix(in srgb, var(--status-warning) 18%, transparent);
+  color: var(--text-primary);
+}
+
+.cb-badge--warning > span:first-child {
+  color: var(--status-warning);
+}
+
+.cb-badge--info {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+/* --- 보기 고르개 (Dashboard): 탭과 다른 모양 — 구분 단추 --- */
+.cb-viewsel {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-sunken);
+}
+
+.cb-viewsel__item {
+  height: 26px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cb-viewsel__item[aria-pressed='true'] {
+  background: var(--surface-1);
+  color: var(--accent);
+  font-weight: 600;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.cb-viewsel .cb-tabs__more {
+  margin: 0 0 0 2px;
+  height: 26px;
+}
+
+.cb-hidden {
+  padding: var(--space-3);
+  font-size: var(--font-size-sm);
+}
+
+.cb-hidden__head {
+  margin: 0 0 var(--space-2);
+  color: var(--text-secondary);
+}
+
+.cb-hidden ul {
+  margin: 0 0 var(--space-2);
+  padding-left: var(--space-4);
+}
+
+.cb-hidden__sub {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.cb-hidden a {
+  color: var(--accent);
+}
+
+/* --- 필터 알약 줄 --- */
+.cb-pillbar {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 36px;
+  padding: 4px var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+.cb-pillbar__title {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  letter-spacing: var(--letter-spacing-label);
+}
+
+.cb-pillbar__pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+
+.cb-pillbar__tools {
+  display: inline-flex;
+  gap: var(--space-2);
+  margin-left: auto;
+  flex: none;
+}
+
+.cb-pillchip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 420px;
+  height: 26px;
+  padding: 0 4px 0 10px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-pill);
+  background: var(--accent-soft);
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+}
+
+.cb-pillchip__field {
+  color: var(--text-secondary);
+}
+
+.cb-pillchip__op {
+  font-weight: 700;
+  white-space: pre;
+}
+
+.cb-pillchip__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.cb-pillchip__x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  margin-left: 4px;
+  border-radius: 50%;
+  color: var(--text-muted);
+}
+
+.cb-pillchip__x:hover {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* 빼기(≠): 회색 줄무늬 테두리 — 색이 아니라 모양으로 다르다(짝 문서 §2.5). */
+.cb-pillchip--not {
+  border: 1px dashed var(--text-secondary);
+  background: repeating-linear-gradient(135deg, var(--surface-1) 0 6px, var(--surface-sunken) 6px 12px);
+}
+
+.cb-pillchip--off {
+  opacity: 0.55;
+}
+
+.cb-pillchip--off .cb-pillchip__value,
+.cb-pillchip--off .cb-pillchip__field {
+  text-decoration: line-through;
+}
+
+.cb-pillchip--pinned {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+/* --- 값 메뉴 --- */
+.cb-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 220px;
+  padding: 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+}
+
+.cb-menu__item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  width: 100%;
+  height: 32px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-primary);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  cursor: pointer;
+}
+
+.cb-menu__item:hover,
+.cb-menu__item:focus {
+  background: var(--surface-hover);
+}
+
+.cb-menu__hint {
+  color: var(--text-muted);
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+}
+
+/* --- 표 칸 끝 ＋ − ⓘ: 마우스를 올리거나 초점이 오면 보인다(키보드 초점에도) --- */
+/* 칸 끝에 겹쳐 띄운다 — 자리를 차지하면 숨어 있어도 표가 넓어져 가로 스크롤이 생긴다. */
+.cb-widget td {
+  position: relative;
+}
+
+.cb-cellacts {
+  position: absolute;
+  top: 50%;
+  right: 4px;
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  transform: translateY(-50%);
+  opacity: 0;
+  pointer-events: none;
+}
+
+td:hover > .cb-cellacts,
+tr:focus .cb-cellacts,
+.cb-cellacts:focus-within {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.cb-cellact {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-1);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+}
+
+.cb-cellact:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+/* --- 펼친 행 (expand) --- */
+.cb-expanded {
+  margin-top: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-left: 3px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--font-size-sm);
+}
+
+.cb-expanded__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-1);
+}
+
+.cb-expanded dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 2px var(--space-4);
+  margin: 0;
+}
+
+.cb-expanded__row {
+  display: flex;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.cb-expanded dt {
+  flex: none;
+  width: 110px;
+  color: var(--text-muted);
+}
+
+.cb-expanded dd {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* --- 옆 패널 480px: 오른쪽 겹침, 뒤 화면을 흐리게·막지 않는다 --- */
+.cb-drawer {
+  position: fixed;
+  top: calc(var(--gnb-height) + var(--pagehead-height));
+  right: 0;
+  bottom: 0;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--border-strong);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-flyout);
+}
+
+.cb-drawer__resize {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+}
+
+.cb-drawer__resize:hover,
+.cb-drawer__resize:focus-visible {
+  background: var(--accent-soft);
+  outline: none;
+}
+
+.cb-drawer__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--panel-head-height);
+  padding: 0 var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.cb-drawer__title {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  font-size: var(--panel-title-size);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cb-drawer__title:focus-visible {
+  outline: 2px solid var(--focus-ring);
+}
+
+.cb-drawer__kind {
+  margin-right: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: var(--font-size-xs);
+  vertical-align: middle;
+}
+
+.cb-drawer__body {
+  flex: 1;
+  min-height: 0;
+  padding: var(--space-3);
+  overflow: auto;
+}
+
+.cb-drawer__range {
+  margin-bottom: var(--space-2);
+}
+
+.cb-drawer__body .cb-grid {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+}
+
+.cb-drawer__foot {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border-top: 1px solid var(--border-hairline);
+}
+
+.cb-drawer__foot a.ds-button {
+  text-decoration: none;
+}
+
+/* --- 단축키 도움말 · 알림 --- */
+.cb-help {
+  position: fixed;
+  right: var(--space-5);
+  bottom: var(--space-5);
+  z-index: 70;
+  width: 460px;
+  padding: var(--space-3) var(--space-4);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  box-shadow: var(--shadow-popover);
+  font-size: var(--font-size-sm);
+}
+
+.cb-help__head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: var(--space-2);
+}
+
+.cb-help dl {
+  margin: 0;
+}
+
+.cb-help__row {
+  display: grid;
+  grid-template-columns: 190px 1fr;
+  gap: var(--space-2);
+  padding: 3px 0;
+}
+
+.cb-help dd {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.cb-help kbd {
+  font-family: var(--font-sans);
+  font-size: var(--font-size-xs);
+  color: var(--text-primary);
+}
+
+.cb-toast {
+  position: fixed;
+  left: 50%;
+  bottom: var(--space-5);
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  max-width: 640px;
+  padding: var(--space-2) var(--space-4);
+  border-radius: var(--radius-md);
+  background: var(--text-primary);
+  color: var(--surface-1);
+  font-size: var(--font-size-sm);
+  transform: translateX(-50%);
+  box-shadow: var(--shadow-popover);
+}
+
+.cb-toast .cb-linkbutton {
+  border-color: currentcolor;
+  color: inherit;
+  background: none;
+}
+
+/* --- 조사 화면 머리 --- */
+.cb-investigate {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+}
+
+/* 카드 머리: 제목이 먼저 자리를 갖고, 범위 칩은 남는 폭에서 줄어든다(좁은 카드에서 제목이 사라지지 않게). */
+.cb-widget__title {
+  flex: 0 1 auto;
+  min-width: 48px;
+}
+
+.cb-widget__head .cb-scope {
+  flex: 0 100 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

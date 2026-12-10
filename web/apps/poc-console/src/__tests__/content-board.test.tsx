@@ -151,7 +151,7 @@ afterEach(() => {
 describe('콘텐츠 화면 그리기', () => {
   it('위젯이 stats/query를 직접 부르고 time_range·장비 조건을 더한다. 사용 불가 위젯은 질의하지 않는다', async () => {
     const calls = serve(BOARD, statsAnswer);
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('atk-open');
     const statsCalls = calls.filter((call) => call.path === '/api/v1/stats/query');
     // count 지금 + 이전 기간 + 표 = 3. 카운터(사용 불가)는 보내지 않는다.
@@ -165,7 +165,7 @@ describe('콘텐츠 화면 그리기', () => {
 
   it('row_filter로 진행 중 행만, "원본"은 칩이 아니라 ⓘ 안, 카드마다 시각 없이 화면 위 기준 시각 하나, 이전 기간 대비 변화', async () => {
     serve(BOARD, statsAnswer);
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('atk-open');
     expect(screen.getByText('atk-open-2')).toBeTruthy();
     expect(screen.queryByText('atk-closed')).toBeNull();
@@ -178,7 +178,7 @@ describe('콘텐츠 화면 그리기', () => {
 
   it('꺼진 화면(SC-D4)은 장비 등록 안내를 두고 위젯 질의를 보내지 않는다', async () => {
     const calls = serve({ ...BOARD, enabled: false, disabled_reason: 'no_registered_device' }, statsAnswer);
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('이 유형의 장비를 등록하면 보입니다');
     expect(screen.getByRole('link', { name: 'System › Devices' }).getAttribute('href')).toBe('#/system/devices');
     await new Promise((resolve) => setTimeout(resolve, 30));
@@ -188,7 +188,7 @@ describe('콘텐츠 화면 그리기', () => {
   it('탭이 숨겨져 있으면 질의하지 않고, 다시 보이면 읽는다(SC-N3)', async () => {
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
     const calls = serve(BOARD, statsAnswer);
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('차단 건수');
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(calls.some((call) => call.path === '/api/v1/stats/query')).toBe(false);
@@ -208,7 +208,7 @@ describe('콘텐츠 화면 그리기', () => {
       },
       statsAnswer,
     );
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText(/이 콘솔이 그릴 수 없는 위젯이다 \(geo\)/);
   });
 
@@ -217,7 +217,7 @@ describe('콘텐츠 화면 그리기', () => {
       { ...BOARD, params: [{ name: 'ip', label: 'IP', type: 'ip', fields: ['src_ip', 'dst_ip'], required: true }] },
       statsAnswer,
     );
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText(/를 넣으면 보인다/);
     await new Promise((resolve) => setTimeout(resolve, 30));
     expect(calls.some((call) => call.path === '/api/v1/stats/query')).toBe(false);
@@ -234,7 +234,7 @@ describe('표 행 수와 장비 상태 타일', () => {
       };
     };
     serve({ ...BOARD, layout: { columns: 12, items: [{ widget: 'w.table', x: 0, y: 0, w: 6, h: 5, refresh_s: 0 }] } }, answer);
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('atk-0');
     expect(screen.queryByText('atk-5')).toBeNull();
     expect(screen.getByText('7개 중 5개')).toBeTruthy();
@@ -259,7 +259,7 @@ describe('표 행 수와 장비 상태 타일', () => {
       },
       statsAnswer,
     );
-    render(<BoardPage boardId="monitor.test" boardTitles={new Map()} />);
+    render(<BoardPage boardId="monitor.test" />);
     await screen.findByText('2+');
     expect(screen.getByText('주의')).toBeTruthy();
   });
