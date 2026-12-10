@@ -283,6 +283,56 @@ describe('옆 패널 (SC2-D21)', () => {
   });
 });
 
+describe('J17: 표 ↑ ↓ = 옆 패널 다음 개체, 옛 이동은 interaction이 없을 때만', () => {
+  it('옆 패널이 열린 채 표 행에서 ↓ → 다음 행의 개체로 바꾸고(replace, 스택 안 쌓임) 초점은 표에 남는다', async () => {
+    serve([TABS, DRAWER]);
+    renderTabs();
+    const first = await screen.findByText('203.0.113.45');
+    fireEvent.click(screen.getByRole('button', { name: '상세 보기: 203.0.113.45' }));
+    await screen.findByRole('complementary', { name: /IP 203.0.113.45/ });
+    const entries = globalThis.history.length;
+    const row = first.closest('tr') as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    await screen.findByRole('complementary', { name: /IP 192.0.2.142/ });
+    expect(hashQuery().get('peek')).toBe('ip:192.0.2.142');
+    expect(globalThis.history.length).toBe(entries);
+    expect(document.activeElement).toBe(screen.getAllByText('192.0.2.142').map((el) => el.closest('tr')).find((tr) => tr !== null));
+    expect(screen.queryByRole('button', { name: '앞 개체로 뒤로' })).toBeNull();
+    fireEvent.keyDown(document.activeElement as HTMLElement, { key: 'ArrowUp' });
+    await screen.findByRole('complementary', { name: /IP 203.0.113.45/ });
+  });
+
+  it('옆 패널이 닫혀 있으면 ↓는 행만 옮긴다', async () => {
+    serve([TABS]);
+    renderTabs();
+    const row = (await screen.findByText('203.0.113.45')).closest('tr') as HTMLElement;
+    row.focus();
+    fireEvent.keyDown(row, { key: 'ArrowDown' });
+    expect(document.activeElement).toBe(screen.getByText('192.0.2.142').closest('tr'));
+    expect(hashQuery().get('peek')).toBeNull();
+  });
+
+  it('server가 interaction을 주면(동작이 비어도) v1 이동을 하지 않는다. interaction이 없을 때만 이동한다', async () => {
+    const quiet: ContentWidget = { ...TOP, drilldown: { target: { board: 'analysis.target' }, pass: [{ column: 'src_ip', to: 'ip' }], filter: null, time: 'board' }, interaction: { defaults: { value: null, bucket: null, tile: null, row: null }, actions: [] } };
+    const board = { ...TABS, widgets: { 'w.top': quiet, 'w.count': COUNT } };
+    serve([board]);
+    const { unmount } = renderTabs();
+    fireEvent.click((await screen.findByText('203.0.113.45')).closest('td') as HTMLElement);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(globalThis.location.hash.startsWith('#/monitor/security')).toBe(true);
+    expect(hashQuery().getAll('f')).toEqual([]);
+    unmount();
+    const legacy = { ...quiet } as Partial<ContentWidget>;
+    delete legacy.interaction;
+    serve([{ ...TABS, widgets: { 'w.top': legacy as ContentWidget, 'w.count': COUNT } }]);
+    renderTabs();
+    fireEvent.click((await screen.findByText('203.0.113.45')).closest('tr') as HTMLElement);
+    // v1 이동(드릴다운 대상 = 개체 전체 화면 → 조사 화면으로 바뀐다).
+    await waitFor(() => expect(globalThis.location.hash).toContain('/analysis/investigate?entity=ip'));
+  });
+});
+
 describe('Dashboard 보기 고르개 (SC2-D17)', () => {
   it('고르개는 탭이 아니라 구분 단추(aria-pressed), ?view=로 보기를 바꾼다', async () => {
     const selector: ContentBoard = { ...TABS, id: 'dashboard.overview', presentation: 'selector', title: 'Overview', menu: { section: 'dashboard', order: 10, label: 'Overview' } };

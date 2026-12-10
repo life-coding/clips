@@ -248,6 +248,21 @@ describe('S11-IA 펼치기 (J16 목 — README §4.16~§4.20)', () => {
     expect(trend?.group).toBeDefined();
   });
 
+  it('J17 server(H16 WidgetInteractions)와 같은 규칙: 묵시 peek은 칸·종류를 누를 때 정하고, 대상이 검색이면 search 칸 없음, expand는 레코드 검색만, 시각 칸은 알약이 아님, global은 늘 준다', () => {
+    const security = state.content.get('monitor.security', context);
+    const attackers = security.widgets['ips.top_attackers'];
+    const peek = attackers?.interaction?.actions.find((action) => action.kind === 'peek');
+    expect(peek).toMatchObject({ column: null, entity: null, drawer: null });
+    expect(attackers?.interaction?.actions.at(-1)?.kind).toBe('open');
+    const topAttacks = state.content.get('dashboard.overview', context).widgets['dashboard.top_attacks'];
+    const search = topAttacks?.interaction?.actions.find((action) => action.kind === 'search');
+    expect(search?.columns).toEqual([]);
+    const attackTable = security.widgets['ddos.attack_table'];
+    expect(attackTable?.interaction?.actions.some((action) => action.kind === 'expand')).toBe(false);
+    for (const action of attackTable?.interaction?.actions ?? []) expect(action.columns).not.toContain('attack_started_at');
+    for (const view of security.views ?? []) for (const item of view.layout.items) expect(typeof item.global).toBe('boolean');
+  });
+
   it('개체 사전: GET /content/entities 모양, page가 없으면 drawer', () => {
     const entities = state.content.entities();
     check('EntityListResponse', entities);
