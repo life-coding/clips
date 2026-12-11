@@ -102,8 +102,7 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     INDEX `idx_nat_dst_ip_bloom` `nat_dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -220,8 +219,7 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     INDEX `idx_url_ngram` lower(assumeNotNull(`url`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
     INDEX `idx_signature_token` lower(assumeNotNull(`signature`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -306,8 +304,7 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_attack_id_bloom` `attack_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -414,8 +411,7 @@ CREATE TABLE IF NOT EXISTS `log_metrics`
     INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -500,8 +496,7 @@ CREATE TABLE IF NOT EXISTS `log_auth_vpn`
     INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -581,8 +576,7 @@ CREATE TABLE IF NOT EXISTS `log_system`
     INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -666,8 +660,7 @@ CREATE TABLE IF NOT EXISTS `log_file_malware`
     INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
@@ -740,8 +733,7 @@ CREATE TABLE IF NOT EXISTS `log_raw`
     INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
     INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
-    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)

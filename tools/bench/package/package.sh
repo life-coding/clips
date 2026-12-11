@@ -1,34 +1,41 @@
 #!/usr/bin/env bash
 # I1 측정 패키지를 만든다. 저장소 루트에서 돌린다(Go·Gradle·JDK가 있는 빌드 기계).
 #
-#   tools/bench/package/package.sh [-o 출력폴더] [--clickhouse 경로|docker] [--jdk 리눅스JDK폴더]
+#   tools/bench/package/package.sh [-o 출력폴더] [--arch amd64|arm64] [--clickhouse 경로|docker] [--jdk 리눅스JDK폴더]
 #
-# 결과: <출력폴더>/clips-bench/ 와 clips-bench.tar.gz. 측정 기계(리눅스 x86_64)에 복사해
+# 결과: <출력폴더>/clips-bench/ 와 clips-bench.tar.gz. 측정 기계(리눅스)에 복사해
 # ./run-bench.sh 하나로 돈다. 측정 기계에는 인터넷·Go·Gradle이 필요 없다.
+#   --arch              : 측정 기계의 CPU. 기본 amd64. Apple Silicon의 Docker Linux VM은 arm64다
 #   --clickhouse docker : 저장소가 고정한 이미지(deploy/compose)에서 clickhouse 실행 파일을 꺼낸다
 #   --jdk               : 측정 기계에 Java 25가 없으면 리눅스용 JDK 폴더를 같이 넣는다
 set -euo pipefail
 
 OUT=build/bench-package
+ARCH=amd64
 CH=
 JDK=
 while [ $# -gt 0 ]; do
   case $1 in
     -o) OUT=$2; shift 2 ;;
+    --arch) ARCH=$2; shift 2 ;;
     --clickhouse) CH=$2; shift 2 ;;
     --jdk) JDK=$2; shift 2 ;;
     *) echo "모르는 인자: $1" >&2; exit 2 ;;
   esac
 done
+case $ARCH in
+  amd64|arm64) ;;
+  *) echo "--arch는 amd64 또는 arm64다: $ARCH" >&2; exit 2 ;;
+esac
 ROOT=$(git rev-parse --show-toplevel)
 cd "$ROOT"
 P=$OUT/clips-bench
 rm -rf "$P"
 mkdir -p "$P/bin" "$P/java" "$P/schema/ddl/clickhouse" "$P/spec/ir"
 
-echo "Go 실행 파일 (linux/amd64)"
+echo "Go 실행 파일 (linux/$ARCH)"
 for t in tools/bench tools/loggen services/ingest/go/cmd/ingest-go; do
-  GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$P/bin/$(basename "$t")" "./$t"
+  GOOS=linux GOARCH=$ARCH CGO_ENABLED=0 go build -trimpath -o "$P/bin/$(basename "$t")" "./$t"
 done
 
 echo "Java 배포본 (installDist)"
