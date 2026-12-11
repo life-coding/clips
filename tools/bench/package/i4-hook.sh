@@ -41,6 +41,10 @@ export DROP_CMD HOOK_ENGINE HOOK_CH_URL HOOK_CH_HDR
 log "질의 목록 시작 (반복 $REPEAT)"
 cargs=(--server "$HOOK_SERVER" --engine "$HOOK_ENGINE" --env "wsl-${HOOK_SPAN}d" --repeat "$REPEAT" --warmup 1
   --out "$HOOK_OUT/${HOOK_SPAN}d.catalog.csv" --timeout 300 --cold-cmd cold_prep)
+# 기간 끝·전체 구간 시작을 직접 준다. 자동(--anchor auto)은 "가장 최근 이벤트"를 전체 구간 정렬 검색으로 묻는데, ClickHouse는
+# 3천만 건에서 그 질의가 질의당 메모리 상한(256 MiB)에 걸려 목록 전체가 시작조차 못 했다(I4 첫 30d). 수신 부하가 계속 들어오므로
+# 끝은 매 회차 지금, 시작은 run-bench.sh가 채운 구간의 시작(지금 − 기간 + 1시간)이다.
+cargs+=(--anchor now --data-from "$(date -u -d "@$(($(date -u +%s) - HOOK_SPAN * 86400 + 3600))" +%Y-%m-%dT%H:%M:%SZ)")
 [ -n "${HOOK_LOAD_EPS:-}" ] && cargs+=(--eps "$HOOK_LOAD_EPS")
 [ -n "${HOOK_LOADED:-}" ] && cargs+=(--loaded "$HOOK_LOADED")
 [ -n "$PERIODS" ] && cargs+=(--periods "$PERIODS")

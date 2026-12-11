@@ -350,7 +350,20 @@ wait_drain() { # 기대건수 건수함수 [지연URL]
   DRAINED=false
   while :; do
     STORED=$($countf)
-    if [ "$STORED" -ge "$want" ]; then DRAINED=true; break; fi
+    if [ "$STORED" -ge "$want" ]; then
+      # 건수만 보면 일찍 끝난다: ClickHouse 행 수는 펼친 행(expand)까지, Lucene은 문서 수라 보낸 이벤트보다 많을 수 있다.
+      # 저장 소비자의 밀린 레코드가 1,000 아래로 내려올 때까지 더 기다린다 — 안 그러면 다음 단계(검색 가능 지연·질의)가
+      # 밀린 300만 건을 안고 시작한다(I4 첫 30d: 두 엔진 모두 지연 측정이 비었다).
+      lag=0
+      if [ -n "$lagurl" ]; then
+        lag=$("$BENCH" metric -url "$lagurl" -suffix "[store].lag_records" -agg max 2>/dev/null || echo null)
+        [ "$lag" = null ] && lag=0
+      fi
+      if [ "${lag%.*}" -lt 1000 ]; then DRAINED=true; break; fi
+      [ $(($(date +%s) - start)) -ge "$DRAIN_TIMEOUT" ] && break
+      sleep 1
+      continue
+    fi
     lag=0
     if [ -n "$lagurl" ]; then
       lag=$("$BENCH" metric -url "$lagurl" -suffix lag_records -agg max 2>/dev/null || echo null)
