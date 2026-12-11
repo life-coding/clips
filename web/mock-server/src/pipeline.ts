@@ -448,6 +448,9 @@ export class PipelineSimulator {
         store_merge_bytes: backpressure ? 2 * 1024 ** 3 : 180 * 1024 ** 2,
         retention_delete_active: false,
         retention_deleted_bytes_total: 0,
+        // S18: 근실시간 저장소의 새로 고침(1초 주기). 적체 때는 조금 늦는다.
+        store_last_refresh_age_seconds: backpressure ? 3.2 : 0.4,
+        store_refresh_failures_total: 0,
       },
       latency: {
         recv_to_searchable_p50_ms: backpressure ? 4200 : 820,

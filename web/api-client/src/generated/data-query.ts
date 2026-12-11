@@ -830,8 +830,9 @@ export interface components {
         /**
          * 검색 요청 — DSL 문자열
          * @description `dsl`은 **필터 조건만** 담는다. 시간 범위·정렬·페이징은 바깥 필드로 보낸다.
-         *     DSL 문법은 H1이 정한다 (F4 범위 밖). 파싱 오류는
-         *     `urn:problem:data.query.dsl-parse-error`로 돌려주고 `errors[].column`에 열 번호를 담는다.
+         *     DSL 문법은 [spec/dsl/README.md](../dsl/README.md)(v1, S17)가 정한다 — v0(H1)에 S15 무늬 연산(`ends_with`·`wildcard`·`regex`)을
+         *     더했다. 파싱 오류는 `urn:problem:data.query.dsl-parse-error`(무늬 문법은 `invalid-pattern`, 상한은 `query-too-complex`)로
+         *     돌려주고 `errors[].line`·`errors[].column`(UTF-16 코드 단위, 1부터)에 입력의 위치를 담는다.
          *
          */
         SearchRequestDsl: {

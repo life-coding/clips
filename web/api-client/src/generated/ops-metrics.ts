@@ -638,10 +638,16 @@ export interface components {
             store_disk_total_bytes?: components["schemas"]["Bytes"];
             /** @description 저장소(ClickHouse 또는 Lucene 인덱스)가 쓰는 디스크 사용량. */
             store_disk_used_bytes?: components["schemas"]["Bytes"];
+            /** @description 근실시간 저장소(Lucene)가 검색기를 마지막으로 **성공해서** 새로 고친 뒤 지난 초(S18). 새로 고침 주기(기본 1초)보다 계속
+             *     크면 새로 넣은 문서가 검색에 보이지 않는다 — 검색 가능 지연 분위수보다 먼저 본다. 새로 고침이 없는 저장소(ClickHouse)는 `null`.
+             *      */
+            store_last_refresh_age_seconds?: number | null;
             /** @description 진행 중인 병합이 다루는 바이트. */
             store_merge_bytes?: components["schemas"]["Bytes"];
             /** @description 진행 중인 병합 수. §13.2 "병합 중 응답 변동"을 볼 때 쓴다. */
             store_merges_running?: components["schemas"]["Count"];
+            /** @description 근실시간 저장소의 검색기 새로 고침이 실패한 누적 횟수(S18). 늘고 있으면 검색 결과가 멈춰 있을 수 있다. 해당 없으면 `null`. */
+            store_refresh_failures_total?: components["schemas"]["Count"];
             store_write_bytes_per_sec?: components["schemas"]["Rate"];
             tmpfs_total_bytes?: components["schemas"]["Bytes"];
             tmpfs_used_bytes?: components["schemas"]["Bytes"];
@@ -691,7 +697,10 @@ export interface components {
              *     수신 큐가 밀리면 여기서 먼저 커진다.
              *      */
             recv_p99_ms?: components["schemas"]["Millis"];
-            /** @description 수신 → 검색 가능까지 p50. §13.2 "수신 후 검색 가능해질 때까지 지연". */
+            /** @description 수신 → 검색 가능까지 p50. §13.2 "수신 후 검색 가능해질 때까지 지연".
+             *     검색기가 새로 고쳐지지 않는 동안에는 과거 표본만 남아 작은 값을 낼 수 있다 — 그래서 아직 검색에 보이지 않는 가장 오래된
+             *     문서의 대기 시간보다 작게 내지 않는다(S18, p95도 같다). 함께 `io.store_last_refresh_age_seconds`를 본다.
+             *      */
             recv_to_searchable_p50_ms?: components["schemas"]["Millis"];
             recv_to_searchable_p95_ms?: components["schemas"]["Millis"];
             store_insert_p99_ms?: components["schemas"]["Millis"];

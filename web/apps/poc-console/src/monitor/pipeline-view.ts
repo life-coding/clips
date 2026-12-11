@@ -66,3 +66,38 @@ export function lossTotals(snapshot: PipelineSnapshot | null): LossTotals {
     stageDropped: sumKnown((snapshot?.stages ?? []).map((stage) => stage.dropped_total)),
   };
 }
+
+/** 검색기 새로 고침이 이만큼(초) 넘게 멈추면 경고. 주기는 1초라 몇 초 늦는 것은 무거운 부하에서 흔하다. */
+export const REFRESH_AGE_WARN_SECONDS = 10;
+/** 이만큼(초) 넘게 멈추면 store-lucene이 스스로 조회를 "쓸 수 없음"으로 내린다(G23 기본 한도 1분). */
+export const REFRESH_AGE_CRITICAL_SECONDS = 60;
+
+export interface RefreshHealth {
+  /** 마지막 성공 뒤 지난 시간. 모르면 null(ClickHouse처럼 새로 고침이 없는 저장소). */
+  readonly value: string | null;
+  readonly hint: string;
+  readonly tone?: 'warning' | 'critical';
+  readonly toneLabel?: string;
+}
+
+/**
+ * 근실시간 저장소(Lucene) 검색기 새로 고침 상태(S18). 새로 고침이 멈추면 새 문서가 검색에 보이지 않는다 — 검색 가능 지연
+ * 분위수보다 먼저 드러난다(I4: 35~40분 멈춘 동안 분위수는 작았다). 실패가 한 번이라도 있었으면 경고로 알린다.
+ */
+export function refreshHealth(snapshot: PipelineSnapshot | null): RefreshHealth {
+  const age = snapshot?.io?.store_last_refresh_age_seconds;
+  const failures = snapshot?.io?.store_refresh_failures_total;
+  const failureText = failures === undefined || failures === null ? '실패 수 모름' : `실패 누적 ${failures}회`;
+  const hint = `마지막으로 검색기를 새로 고친 뒤 지난 시간 · ${failureText}. 1초 주기 — 계속 늘면 새 로그가 검색에 보이지 않는다`;
+  if (age === undefined || age === null) {
+    return { value: null, hint };
+  }
+  const value = age < 10 ? `${age.toFixed(1)}초 전` : `${Math.round(age)}초 전`;
+  if (age > REFRESH_AGE_CRITICAL_SECONDS) {
+    return { value, hint, tone: 'critical', toneLabel: '검색 멈춤' };
+  }
+  if (age > REFRESH_AGE_WARN_SECONDS || (failures ?? 0) > 0) {
+    return { value, hint, tone: 'warning', toneLabel: (failures ?? 0) > 0 ? `실패 ${failures}회` : '늦음' };
+  }
+  return { value, hint };
+}
