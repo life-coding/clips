@@ -29,6 +29,11 @@ CONF=${BENCH_CONF:-$PKG/bench.conf}
 : "${D3_ENGINES:=clickhouse lucene}" "${D3_SPANS:=1 30 90}" "${EVENTS_PER_DAY:=1000000}" "${D3_LOAD_EPS:=2000}"
 : "${QUERY_ITERATIONS:=20}" "${QUERY_WARMUP:=2}" "${Q11_USERS:=5}" "${Q11_WIDGETS:=10}" "${Q11_ROUNDS:=5}"
 : "${FRESH_SECONDS:=30}" "${RESTART_TEST:=1}" "${LOGGEN_WORKERS:=2}" "${DRAIN_TIMEOUT:=900}"
+# I4: 저장 경로별 수신(ingest-go → ClickHouse / → Lucene), 카운터 레코드 채우기, 질의 뒤 훅.
+: "${D1S_STORES:=clickhouse lucene}" "${D1S_STEADY_EPS:=20000}" "${D1S_STEADY_SECONDS:=300}"
+# SERVER_HOST: 질의 API가 받을 주소. WSL에서 Windows 쪽 도구(화면 불러오기, i4-hook.sh)가 부르려면 0.0.0.0(WSL 가상망에서만 닿는다).
+: "${SERVER_HOST:=127.0.0.1}"
+: "${D3_COUNTERS:=0}" "${COUNTER_DEVICES:=2}" "${COUNTER_INTERVAL:=300s}" "${D3_HOOK:=}"
 
 BIN=$PKG/bin
 BENCH=$BIN/bench
@@ -247,7 +252,7 @@ start_lucene() { # journal index
 start_server() { # 엔진 [CH_DB]
   local conf=$DATA_DIR/server.properties
   cat >"$conf" <<EOF
-platform.http.host=127.0.0.1
+platform.http.host=$SERVER_HOST
 platform.http.port=$SERVER_PORT
 data.query.engines=$1
 data.query.engines.lucene.url=http://127.0.0.1:$LUCENE_PORT
@@ -289,6 +294,16 @@ run_loggen() {
     "$BIN/loggen" "${args[@]}" >"$prefix.gen-$dev.json" 2>>"$RUN/logs/loggen.log" &
     pids+=($!)
   done
+  # I4: 같은 구간의 카운터·상태 레코드(log_metrics, DDOS 장비 — 봉투 없는 DDOS는 출발지 IP로 가른다).
+  # 요약을 gen-COUNTERS.json에 두어 sent_of(보낸 건수 합)에 함께 들어간다.
+  # 공격 길이(30~90분)는 주기 이상이어야 한다(loggen 검사) — COUNTER_INTERVAL을 30분보다 길게 주지 않는다.
+  if [ "$mode" = backfill ] && [ "$D3_COUNTERS" = 1 ]; then
+    "$BIN/loggen" counters --proto tcp --addr "127.0.0.1:${DEV_PORT[DDOS]}" --schema "$PKG/schema/log-schema.json" \
+      --devices "$COUNTER_DEVICES" --interval "$COUNTER_INTERVAL" --attack-min 30m --attack-max 90m \
+      --start "$3" --end "$4" --json \
+      >"$prefix.gen-COUNTERS.json" 2>>"$RUN/logs/loggen.log" &
+    pids+=($!)
+  fi
   local p rc=0
   for p in "${pids[@]}"; do wait "$p" || rc=1; done
   [ $rc -eq 0 ] || { log "loggen 실패(logs/loggen.log)"; return 1; }
@@ -335,7 +350,20 @@ wait_drain() { # 기대건수 건수함수 [지연URL]
   DRAINED=false
   while :; do
     STORED=$($countf)
-    if [ "$STORED" -ge "$want" ]; then DRAINED=true; break; fi
+    if [ "$STORED" -ge "$want" ]; then
+      # 건수만 보면 일찍 끝난다: ClickHouse 행 수는 펼친 행(expand)까지, Lucene은 문서 수라 보낸 이벤트보다 많을 수 있다.
+      # 저장 소비자의 밀린 레코드가 1,000 아래로 내려올 때까지 더 기다린다 — 안 그러면 다음 단계(검색 가능 지연·질의)가
+      # 밀린 300만 건을 안고 시작한다(I4 첫 30d: 두 엔진 모두 지연 측정이 비었다).
+      lag=0
+      if [ -n "$lagurl" ]; then
+        lag=$("$BENCH" metric -url "$lagurl" -suffix "[store].lag_records" -agg max 2>/dev/null || echo null)
+        [ "$lag" = null ] && lag=0
+      fi
+      if [ "${lag%.*}" -lt 1000 ]; then DRAINED=true; break; fi
+      [ $(($(date +%s) - start)) -ge "$DRAIN_TIMEOUT" ] && break
+      sleep 1
+      continue
+    fi
     lag=0
     if [ -n "$lagurl" ]; then
       lag=$("$BENCH" metric -url "$lagurl" -suffix lag_records -agg max 2>/dev/null || echo null)
@@ -426,6 +454,67 @@ phase_d1() {
   done
 }
 
+# ---- D1S: 저장 경로별 수신 (I4) ----
+# ingest-go 하나로 받고 저장소만 바꾼다: ClickHouse(ingest 안의 저장 소비자가 INSERT) / Lucene(store-lucene이 Journal을 읽어 색인).
+# D1(언어 비교)과 같은 최대·정속 부하에 정속은 더 길게(기본 5분) — "오래 버티는 속도"와 유실을 본다.
+# 결과: d1s/<저장소>/{max,steady}.{result,watch}.json — 정해진 이름이라 bench report는 읽지 않는다(I4 리포트가 직접 읽는다).
+
+phase_d1s() {
+  local store dir db journal index before sent storepid
+  for store in $D1S_STORES; do
+    TAG=d1s-$store
+    dir=$RUN/d1s/$store; mkdir -p "$dir"
+    db=bench_d1s; journal=$DATA_DIR/journal-d1s; index=$DATA_DIR/lucene-index-d1s
+    log "D1S $store: 준비"
+    rm -rf "$journal" "$index"; mkdir -p "$journal" "$index"
+    if [ "$store" = clickhouse ]; then
+      ch_start
+      ch_fresh_db "$db"
+      write_ingest_conf "$DATA_DIR/ingest-d1s.json" go "$journal" "$db"
+      start_ingest go "$DATA_DIR/ingest-d1s.json"
+      storepid=${PIDS[clickhouse]:-}
+      cnt() { ch_count bench_d1s; }
+      LAGURL=$INGEST_METRICS
+    else
+      ch_stop
+      write_ingest_conf "$DATA_DIR/ingest-d1s.json" go "$journal" ""
+      # ingest가 먼저다 — store-lucene은 writer가 스트림을 연 뒤(Journal 세대 파일이 생긴 뒤)에만 소비를 시작한다(C7).
+      start_ingest go "$DATA_DIR/ingest-d1s.json"
+      start_lucene "$journal" "$index"
+      storepid=${PIDS[lucene]}
+      cnt() { local v; v=$("$BENCH" metric -url "$LUCENE_METRICS" -suffix "[store_insert].events_total"); [ "$v" = null ] && v=0; echo "${v%.*}"; }
+      LAGURL=$LUCENE_METRICS
+    fi
+    local wargs=(-target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}")
+    [ -n "$storepid" ] && wargs+=(-pid "store=$storepid" -sum "storecost=store,ingest")
+    [ "$store" = lucene ] && wargs+=(-target "lucene=$LUCENE_METRICS")
+
+    log "D1S $store: 최대 부하 ${D1_MAX_SECONDS}s"
+    before=$(cnt)
+    start_watch "$dir/max.watch.json" "${wargs[@]}"
+    run_loggen "$dir/max" live "$D1_MAX_SECONDS" "$D1_MAX_EPS" || die "loggen"
+    sent=$(sent_of "$dir/max")
+    wait_drain $((before + sent)) cnt "$LAGURL"
+    stop_proc watch
+    write_step "$dir/max.result.json" "$D1_MAX_SECONDS" "$sent" "$before" "$D1_MAX_EPS" 0 "$(du_bytes "$journal")" 0 "$(errs_of "$dir/max")" "$(stream_of "$dir/max")"
+    log "D1S $store: 최대 부하 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
+
+    log "D1S $store: 정속 ${D1S_STEADY_EPS} eps ${D1S_STEADY_SECONDS}s"
+    before=$STORED
+    start_watch "$dir/steady.watch.json" "${wargs[@]}"
+    run_loggen "$dir/steady" live "$D1S_STEADY_SECONDS" "$D1S_STEADY_EPS" || die "loggen"
+    sent=$(sent_of "$dir/steady")
+    wait_drain $((before + sent)) cnt "$LAGURL"
+    stop_proc watch
+    write_step "$dir/steady.result.json" "$D1S_STEADY_SECONDS" "$sent" "$before" "$D1S_STEADY_EPS" 0 "$(du_bytes "$journal")" 0 "$(errs_of "$dir/steady")" "$(stream_of "$dir/steady")"
+    log "D1S $store: 정속 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
+
+    stop_proc ingest; stop_proc lucene
+    if [ "$store" = clickhouse ]; then chq "DROP DATABASE IF EXISTS $db SYNC" >/dev/null; ch_stop; fi
+    rm -rf "$journal" "$index"
+  done
+}
+
 # ---- D3: 저장소 ----
 
 phase_d3() {
@@ -447,12 +536,15 @@ phase_d3() {
       # Lucene 측정 중에는 ClickHouse를 내린다(메모리를 같은 조건으로).
       ch_stop
       write_ingest_conf "$DATA_DIR/ingest-d3.json" go "$journal" ""
+      # ingest가 먼저다 — store-lucene은 writer가 스트림을 연 뒤(Journal 세대 파일이 생긴 뒤)에만 소비를 시작한다(C7).
+      # 전에는 store-lucene을 먼저 띄워 C7 뒤로 D3 Lucene이 시작하지 못했다(I4에서 찾음).
+      start_ingest go "$DATA_DIR/ingest-d3.json"
       start_lucene "$journal" "$index"
       cnt() { local v; v=$("$BENCH" metric -url "$LUCENE_METRICS" -suffix "[store_insert].events_total"); [ "$v" = null ] && v=0; echo "${v%.*}"; }
       bytesf() { du_bytes "$index"; }
       LAGURL=$LUCENE_METRICS
     fi
-    start_ingest go "$DATA_DIR/ingest-d3.json"
+    [ "$eng" = clickhouse ] && start_ingest go "$DATA_DIR/ingest-d3.json"
     [ -n "$LAGURL" ] || LAGURL=$INGEST_METRICS
     start_server "$eng" "$db"
 
@@ -496,6 +588,13 @@ phase_d3() {
         -event-anchor now -iterations "$QUERY_ITERATIONS" -warmup "$QUERY_WARMUP" \
         -q11-users "$Q11_USERS" -q11-widgets "$Q11_WIDGETS" -q11-rounds "$Q11_ROUNDS" \
         -label "$eng-${span}d" -out "$dir/${span}d.query.json" 2>>"$RUN/logs/bench.log"
+      # I4: 같은 수신 부하 아래에서 사람이 정한 측정을 더 돌린다(질의 목록 행렬·화면 불러오기). 실패해도 다음 단계로 간다.
+      if [ -n "$D3_HOOK" ]; then
+        log "D3 $eng ${span}d: 훅 $D3_HOOK"
+        HOOK_SERVER=$SERVER HOOK_ENGINE=$eng HOOK_SPAN=$span HOOK_OUT=$dir HOOK_LOADED=$(cnt) HOOK_LOAD_EPS=$D3_LOAD_EPS \
+          HOOK_CH_URL=${CH_URL:-} HOOK_CH_HDR=${CH_HDR:-} HOOK_CH_DB=$db \
+          bash -c "$D3_HOOK" >>"$RUN/logs/hook.log" 2>&1 || log "경고: 훅 실패(logs/hook.log)"
+      fi
       bg_stop
       stop_proc watch
       prev=$span
@@ -557,6 +656,7 @@ for r in $(seq 1 "$REPEAT"); do
     case $ph in
       d1) ch_start; phase_d1; ch_stop ;;
       d3) phase_d3 ;;
+      d1s) phase_d1s ;;
       *) die "모르는 단계: $ph" ;;
     esac
   done

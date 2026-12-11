@@ -391,17 +391,27 @@ resolve_pick() { # $1=고르기 id $2=기간 $3=결과량. 결과: PICKED[id.fie
     else
       [[ $tok == \"*\" ]] || tok="\"$tok\""
       transform=${PICK_TRANSFORM[$pick.$f]}
-      if [ "$transform" = middle ] || [ "$transform" = prefix ]; then
+      if [ "$transform" != - ] && [ -n "$transform" ]; then
         tok=${tok:1:${#tok}-2}
         # 이스케이프나 ASCII 밖 글자가 든 값은 글자 단위로 자르면 JSON·UTF-8이 깨질 수 있어 기본값을 쓴다.
         [[ $tok == *\\* ]] && { ok=0; break; }
         [ -z "$(printf '%s' "$tok" | LC_ALL=C tr -d ' -~')" ] || { ok=0; break; }
-        if [ "$transform" = middle ]; then
-          [ ${#tok} -gt 3 ] && tok=${tok:1:8}
-        else
+        case $transform in
+          middle) [ ${#tok} -gt 3 ] && tok=${tok:1:8} ;;
           # prefix(I3): 앞에서 최대 6글자 — 시작 일치(starts_with)용.
-          tok=${tok:0:6}
-        fi
+          prefix) tok=${tok:0:6} ;;
+          # suffix(I4): 뒤에서 최대 6글자 — 끝 일치(ends_with)용.
+          suffix) [ ${#tok} -gt 6 ] && tok=${tok: -6} ;;
+          # wildcard·regex(I4): 값의 한 조각을 무늬로 감싼다(값 전체 일치라 앞뒤에 아무 글자). 무늬 글자를 해석하지 않게
+          # 조각은 영문·숫자만 받는다 — 없으면 기본값.
+          wildcard | regex)
+            # 공격명에는 점·밑줄이 흔하다(Daum.Access) — 값에서 가장 긴 영문·숫자 덩어리(3글자 이상, 앞 8글자)를 조각으로 쓴다.
+            tok=$(printf '%s' "$tok" | grep -oE '[A-Za-z0-9]{3,}' | awk '{ if (length($0) > n) { n = length($0); s = $0 } } END { print substr(s, 1, 8) }')
+            [[ $tok =~ ^[A-Za-z0-9]{3,8}$ ]] || { ok=0; break; }
+            if [ "$transform" = wildcard ]; then tok="*$tok*"; else tok=".*$tok.*"; fi
+            ;;
+          *) ok=0; break ;;
+        esac
         tok="\"$tok\""
       fi
     fi

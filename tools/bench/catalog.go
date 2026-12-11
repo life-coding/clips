@@ -109,7 +109,8 @@ type CatalogPickField struct {
 	Type    string          `json:"type"`
 	Default json.RawMessage `json:"default"`
 	// Transform이 middle이면 고른 문자열의 가운데 일부(앞 1글자를 빼고 최대 8글자)를 쓴다(부분 일치용).
-	// prefix면 앞에서 최대 6글자다(시작 일치용, I3).
+	// prefix면 앞에서 최대 6글자다(시작 일치용, I3). suffix면 뒤에서 최대 6글자(끝 일치용, I4), wildcard·regex는 가운데 조각을
+	// `*조각*`·`.*조각.*` 무늬로 감싼다(I4 — 조각은 값에서 가장 긴 영문·숫자 덩어리, 없으면 기본값).
 	Transform string `json:"transform,omitempty"`
 }
 
@@ -323,8 +324,8 @@ func (c *Catalog) validatePicks() (map[string]bool, error) {
 			default:
 				return nil, fmt.Errorf("고르기 %s.%s: 타입 %q를 모른다", p.ID, f.Name, f.Type)
 			}
-			if f.Transform != "" && ((f.Transform != "middle" && f.Transform != "prefix") || f.Type != "string") {
-				return nil, fmt.Errorf("고르기 %s.%s: transform은 문자열의 middle·prefix만 된다", p.ID, f.Name)
+			if f.Transform != "" && (!knownTransforms[f.Transform] || f.Type != "string") {
+				return nil, fmt.Errorf("고르기 %s.%s: transform은 문자열의 middle·prefix·suffix·wildcard·regex만 된다", p.ID, f.Name)
 			}
 			if err := checkDefault(f); err != nil {
 				return nil, fmt.Errorf("고르기 %s.%s: %w", p.ID, f.Name, err)
@@ -641,3 +642,6 @@ func (c *Catalog) WriteTSV(w io.Writer) error {
 	_, err := io.WriteString(w, b.String())
 	return err
 }
+
+// knownTransforms는 고르기 값 변환 이름이다. run-catalog.sh의 같은 case와 맞춘다.
+var knownTransforms = map[string]bool{"middle": true, "prefix": true, "suffix": true, "wildcard": true, "regex": true}
