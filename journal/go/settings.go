@@ -126,6 +126,11 @@ func LoadConfig(stream string, settings map[string]string) (Config, error) {
 	}
 	cfg.MaxRecordBytes = int(maxRecord)
 
+	// 압축 기본값은 LZ4다. 이 기본값이 withDefaults()가 아니라 여기 있는 이유는
+	// format.CompressionNone이 0, 즉 Go 제로값이라 "설정하지 않았다"와 "none을 달라"를
+	// Config 칸만 보고 가를 수 없기 때문이다. 키가 있는지로 가르는 여기가 유일한 자리다.
+	// 비압축이 필요하면 data.journal.compression=none을 명시한다.
+	cfg.Compression = format.CompressionLZ4
 	if v, ok := get(KeyCompression); ok {
 		if cfg.Compression, err = parseCompression(v); err != nil {
 			return Config{}, err
