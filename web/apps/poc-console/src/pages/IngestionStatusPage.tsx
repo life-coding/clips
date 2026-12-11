@@ -57,7 +57,7 @@ import { drilldownHash, recentRange } from '../context/console-context.ts';
 import { HISTORY_SERIES } from '../hooks/usePipelineStream.ts';
 import { LiveStatus, LiveTools, useFocusedPipeline } from '../monitor/LiveStream.tsx';
 import { ConsumerLagTable, JournalStreamsTable, SignalsCard } from '../monitor/panels.tsx';
-import { lossTotals, readStageParam, withStageParam, worstStage } from '../monitor/pipeline-view.ts';
+import { lossTotals, readStageParam, refreshHealth, withStageParam, worstStage } from '../monitor/pipeline-view.ts';
 import { collectSignals, deviationFromBaseline, signalsFor } from '../monitor/signals.ts';
 import { Trend } from '../monitor/Trend.tsx';
 import { UNREGISTERED_HREF } from '../devices/model.ts';
@@ -351,6 +351,8 @@ function StageDetail({ stage, snapshot }: { readonly stage: StageName; readonly 
                   value: known(formatNumber(io?.store_merges_running)),
                   hint: `${formatBytes(io?.store_merge_bytes)} 처리 중`,
                 },
+                // S18: 새로 고침이 없는 저장소(ClickHouse)는 값이 없어 줄을 두지 않는다.
+                ...(io?.store_last_refresh_age_seconds == null ? [] : [{ label: '검색기 새로 고침', ...refreshHealth(snapshot) }]),
               ]}
             />
           </Card>
