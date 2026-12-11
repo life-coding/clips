@@ -96,19 +96,20 @@ CREATE TABLE IF NOT EXISTS `log_traffic`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_nat_src_ip_bloom` `nat_src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_nat_dst_ip_bloom` `nat_dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_nat_src_ip_bloom` `nat_src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_nat_dst_ip_bloom` `nat_dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 90 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_threat`
 (
@@ -213,19 +214,20 @@ CREATE TABLE IF NOT EXISTS `log_threat`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_url_ngram` lower(assumeNotNull(`url`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_signature_token` lower(assumeNotNull(`signature`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_url_ngram` lower(assumeNotNull(`url`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_signature_token` lower(assumeNotNull(`signature`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_ddos`
 (
@@ -299,18 +301,19 @@ CREATE TABLE IF NOT EXISTS `log_ddos`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_attack_id_bloom` `attack_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_attack_id_bloom` `attack_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_metrics`
 (
@@ -407,17 +410,18 @@ CREATE TABLE IF NOT EXISTS `log_metrics`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 30 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_auth_vpn`
 (
@@ -492,17 +496,18 @@ CREATE TABLE IF NOT EXISTS `log_auth_vpn`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_system`
 (
@@ -572,17 +577,18 @@ CREATE TABLE IF NOT EXISTS `log_system`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_file_malware`
 (
@@ -656,17 +662,18 @@ CREATE TABLE IF NOT EXISTS `log_file_malware`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 CREATE TABLE IF NOT EXISTS `log_raw`
 (
@@ -729,17 +736,18 @@ CREATE TABLE IF NOT EXISTS `log_raw`
     `dev_raw` Map(LowCardinality(String), String),
     `raw` String CODEC(ZSTD(3)),
     INDEX `idx_journal_offset` `journal_offset` TYPE minmax GRANULARITY 1,
-    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 4,
-    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 4,
-    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 4
+    INDEX `idx_src_ip_bloom` `src_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_dst_ip_bloom` `dst_ip` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_session_id_bloom` `session_id` TYPE bloom_filter(0.01) GRANULARITY 1,
+    INDEX `idx_user_ngram` lower(assumeNotNull(`user`)) TYPE ngrambf_v1(3, 65536, 2, 0) GRANULARITY 1,
+    INDEX `idx_rule_token` lower(assumeNotNull(`rule`)) TYPE tokenbf_v1(32768, 3, 0) GRANULARITY 1,
+    INDEX `idx_raw_token` lower(`raw`) TYPE tokenbf_v1(65536, 3, 0) GRANULARITY 1
 )
 ENGINE = MergeTree
 PARTITION BY toYYYYMMDD(`event_time`)
 ORDER BY (`tenant_id`, toStartOfHour(`event_time`), `device_id`, `event_time`)
 TTL toDateTime(`event_time`) + INTERVAL 180 DAY
-SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
+SETTINGS index_granularity = 4096, ttl_only_drop_parts = 1, non_replicated_deduplication_window = 1000;
 
 ALTER TABLE `log_traffic` ADD COLUMN IF NOT EXISTS `journal_generation` LowCardinality(String) AFTER `journal_stream`;
 

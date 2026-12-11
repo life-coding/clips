@@ -86,9 +86,10 @@ public final class StorageLayout {
      * @param columns       컬럼. DDL 순서다
      * @param indexes       보조 인덱스
      * @param retentionDays 보관 기간(일)
+     * @param indexGranularity 그래뉼 하나의 행 수({@code SETTINGS index_granularity})
      */
     public record Table(String name, String category, List<StoredColumn> columns, List<Index> indexes,
-            int retentionDays) {
+            int retentionDays, int indexGranularity) {
         public Table {
             columns = List.copyOf(columns);
             indexes = List.copyOf(indexes);
@@ -421,20 +422,31 @@ public final class StorageLayout {
         // 재시작 때 "이 offset 뒤로 무엇이 이미 들어갔나"를 찾는 질의(store-clickhouse)가 전체를 훑지 않게 한다.
         // offset은 들어온 순서라 파트·그래뉼마다 범위가 좁다.
         indexes.add(new Index("idx_" + OFFSET_COLUMN, ClickHouseDdl.q(OFFSET_COLUMN), "minmax", 1));
+        int skipGranularity = hints.skipIndexGranularity();
         for (String name : hints.bloomFilter()) {
             if (columnNames.contains(name)) {
-                indexes.add(new Index("idx_" + name + "_bloom", ClickHouseDdl.q(name), "bloom_filter(0.01)", 4));
+                indexes.add(new Index("idx_" + name + "_bloom", ClickHouseDdl.q(name), "bloom_filter(0.01)",
+                        skipGranularity));
             }
         }
         for (String name : hints.ngram()) {
             if (columnNames.contains(name)) {
-                indexes.add(new Index("idx_" + name + "_ngram", lowerExpression(name), "ngrambf_v1(3, 65536, 2, 0)", 4));
+                indexes.add(new Index("idx_" + name + "_ngram", lowerExpression(name), "ngrambf_v1(3, 65536, 2, 0)",
+                        skipGranularity));
             }
         }
         for (String name : hints.token()) {
             if (columnNames.contains(name)) {
-                indexes.add(new Index("idx_" + name + "_token", lowerExpression(name), "tokenbf_v1(32768, 3, 0)", 4));
+                indexes.add(new Index("idx_" + name + "_token", lowerExpression(name), "tokenbf_v1(32768, 3, 0)",
+                        skipGranularity));
             }
+        }
+        // 원문 토큰 인덱스: 필드를 지정하지 않은 "아무 데나 이 문자열" 검색의 유일한 가속 수단이다.
+        // raw는 스키마 필드가 아니므로 index.tokenbf가 아니라 전용 힌트로 켠다. 원문은 대소문자가
+        // 섞여 오므로 소문자로 접은 식에 건다 — 질의도 같은 식을 써야 인덱스가 쓰인다.
+        if (hints.rawTokenbf() && columnNames.contains(RAW_COLUMN)) {
+            indexes.add(new Index("idx_" + RAW_COLUMN + "_token", "lower(" + ClickHouseDdl.q(RAW_COLUMN) + ")",
+                    "tokenbf_v1(65536, 3, 0)", skipGranularity));
         }
 
         for (Modules.Module module : Modules.MODULES) {
@@ -455,7 +467,8 @@ public final class StorageLayout {
                 }
             }
         }
-        return new Table(TABLE_PREFIX + category, category, columns, indexes, hints.retentionDays(category));
+        return new Table(TABLE_PREFIX + category, category, columns, indexes, hints.retentionDays(category),
+                hints.indexGranularity());
     }
 
     /**

@@ -202,7 +202,10 @@ public final class ClickHouseDdl {
                 .append(" DAY\n");
         // non_replicated_deduplication_window: 같은 insert_deduplication_token의 블록을 다시 넣으면 걸러 낸다.
         // 재시도(spec §5 RETRY)가 같은 배치를 다시 넣어도 원본·롤업에 두 번 들어가지 않게 하는 장치다.
-        sql.append("SETTINGS index_granularity = 8192, ttl_only_drop_parts = 1, non_replicated_deduplication_window = ")
+        // index_granularity: 그래뉼 하나의 행 수. 작게 두면 보조 인덱스가 거르는 단위도 함께 작아져
+        // 조건 검색이 읽는 행이 줄고, 대신 마크·기본 키 색인의 메모리와 디스크가 늘어난다.
+        sql.append("SETTINGS index_granularity = ").append(table.indexGranularity())
+                .append(", ttl_only_drop_parts = 1, non_replicated_deduplication_window = ")
                 .append(StorageLayout.DEDUP_WINDOW_BLOCKS);
         return sql.toString();
     }

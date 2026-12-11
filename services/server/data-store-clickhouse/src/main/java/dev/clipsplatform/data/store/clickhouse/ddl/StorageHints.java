@@ -38,6 +38,9 @@ public final class StorageHints {
     private final List<String> bloomFilter;
     private final List<String> ngram;
     private final List<String> token;
+    private final int skipIndexGranularity;
+    private final int indexGranularity;
+    private final boolean rawTokenbf;
     private final List<String> intervals;
     private final Map<String, Integer> rollupRetentionDays;
     private final List<Rollup> rollups;
@@ -162,6 +165,11 @@ public final class StorageHints {
     /** 최소 보관(일): 콘텐츠 되돌아보기 최대 30일(spec/content §4.29) + 날 단위로 넓히는 여유. */
     public static final int MIN_ENTITY_RETENTION_DAYS = 35;
 
+    /** 보조 인덱스 granularity 기본값. ClickHouse 기본은 1이지만 이 저장소는 4로 시작했다. */
+    public static final int DEFAULT_SKIP_INDEX_GRANULARITY = 4;
+    /** 테이블 index_granularity 기본값(ClickHouse 기본). */
+    public static final int DEFAULT_INDEX_GRANULARITY = 8192;
+
     private StorageHints(Properties p) {
         categoryField = name(p, "table.category_field");
         categories = List.copyOf(names(p, "table.categories", false));
@@ -176,6 +184,9 @@ public final class StorageHints {
         bloomFilter = List.copyOf(names(p, "index.bloom_filter", true));
         ngram = List.copyOf(names(p, "index.ngram", true));
         token = List.copyOf(names(p, "index.tokenbf", true));
+        skipIndexGranularity = positiveInt(p, "index.granularity", DEFAULT_SKIP_INDEX_GRANULARITY, 64);
+        indexGranularity = positiveInt(p, "table.index_granularity", DEFAULT_INDEX_GRANULARITY, 65536);
+        rawTokenbf = flag(p, "index.raw_tokenbf");
 
         List<String> parsedIntervals = list(p, "rollup.intervals", false);
         Map<String, Integer> rollupRetention = new LinkedHashMap<>();
@@ -278,6 +289,31 @@ public final class StorageHints {
         return ngram;
     }
 
+    /**
+     * 보조 인덱스 하나가 덮는 그래뉼 수({@code GRANULARITY}).
+     *
+     * <p>작을수록 거르는 단위가 작아 읽는 행이 줄고, 인덱스 디스크는 그만큼 늘어난다.
+     * 거르는 행 수 = 이 값 × {@link #indexGranularity()}.
+     */
+    public int skipIndexGranularity() {
+        return skipIndexGranularity;
+    }
+
+    /** 테이블 {@code index_granularity}(그래뉼 하나의 행 수). 기본 키 색인의 해상도다. */
+    public int indexGranularity() {
+        return indexGranularity;
+    }
+
+    /**
+     * 원문 컬럼({@code raw})에 토큰 bloom filter를 걸지 여부.
+     *
+     * <p>원문은 스키마 필드가 아니라 {@code index.tokenbf}에 적을 수 없다. 켜면 필드를
+     * 지정하지 않은 "아무 데나 이 문자열" 검색이 전체 훑기에서 그래뉼 건너뛰기로 바뀐다.
+     */
+    public boolean rawTokenbf() {
+        return rawTokenbf;
+    }
+
     public List<String> token() {
         return token;
     }
@@ -365,7 +401,8 @@ public final class StorageHints {
     // 오타 난 키가 조용히 무시되면 인덱스·롤업이 빠진 DDL이 "성공"한다. 모르는 키는 거절한다.
     private static void rejectUnknownKeys(Properties p) {
         Set<String> known = new TreeSet<>(List.of("table.category_field", "table.categories", "low_cardinality",
-                "index.bloom_filter", "index.ngram", "index.tokenbf", "rollup.intervals", "rollup.names",
+                "index.bloom_filter", "index.ngram", "index.tokenbf", "index.granularity", "index.raw_tokenbf",
+                "table.index_granularity", "rollup.intervals", "rollup.names",
                 "retention_days." + StorageLayout.RAW_CATEGORY, "attack.source", "attack.key", "attack.phase",
                 "attack.phases", "attack.closed_phase", "attack.attributes", "attack.peaks", "attack.link.source",
                 "attack.link.key", "entity.kinds", "entity.retention_days"));
@@ -437,6 +474,40 @@ public final class StorageHints {
             throw new IllegalArgumentException(key + ": 1~" + MAX_RETENTION_DAYS + " 밖이다: " + days);
         }
         return days;
+    }
+
+    /** 2의 거듭제곱 양수를 읽는다. ClickHouse의 granularity 값은 2의 거듭제곱이어야 뜻이 분명하다. */
+    private static int positiveInt(Properties p, String key, int fallback, int max) {
+        String raw = p.getProperty(key);
+        if (raw == null || raw.strip().isEmpty()) {
+            return fallback;
+        }
+        int value;
+        try {
+            value = Integer.parseInt(raw.strip());
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException(key + ": 정수가 아니다: " + raw, e);
+        }
+        if (value < 1 || value > max) {
+            throw new IllegalArgumentException(key + ": 1~" + max + " 밖이다: " + value);
+        }
+        if (Integer.bitCount(value) != 1) {
+            throw new IllegalArgumentException(key + ": 2의 거듭제곱이어야 한다: " + value);
+        }
+        return value;
+    }
+
+    /** {@code true}/{@code false}만 받는다. 키가 없으면 거짓이다. */
+    private static boolean flag(Properties p, String key) {
+        String raw = p.getProperty(key);
+        if (raw == null || raw.strip().isEmpty()) {
+            return false;
+        }
+        return switch (raw.strip()) {
+            case "true" -> true;
+            case "false" -> false;
+            default -> throw new IllegalArgumentException(key + ": true 또는 false여야 한다: " + raw);
+        };
     }
 
     private static String required(Properties p, String key) {
