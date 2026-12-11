@@ -76,6 +76,9 @@ class StoreLuceneProcessTest {
                     .longValue());
             JsonObject io = (JsonObject) metrics.find("io").orElseThrow();
             assertTrue(io.has("store_disk_used_bytes") && io.has("store_merges_running"));
+            // S18: 새로 고침 나이·실패 수(G23).
+            assertTrue(io.has("store_last_refresh_age_seconds"));
+            assertEquals(0L, ((JsonNumber) io.find("store_refresh_failures_total").orElseThrow()).longValue());
             JsonObject latency = (JsonObject) metrics.find("latency").orElseThrow();
             // 검색 가능해진 문서가 없으니 지연은 모른다. 0이 아니라 null이다.
             assertEquals("null", latency.find("recv_to_searchable_p50_ms").orElseThrow().toJson());
@@ -87,6 +90,33 @@ class StoreLuceneProcessTest {
             Thread.sleep(300);
             assertEquals(FIXTURE_NEXT_OFFSET, restarted.runnerMetrics().committedNextOffset());
             assertEquals(0, restarted.writer().recordsRejected() + restarted.writer().documentsAdded());
+        }
+    }
+
+    @Test
+    @DisplayName("새로 고침의 OOM: 처리기(기본은 프로세스 종료)를 부르고, 조회를 '쓸 수 없음'으로 알리며, 지표에 실패가 보인다 (G23)")
+    void outOfMemoryInRefreshFailsFast() throws Exception {
+        Path journal = copyFixtureJournal(dir.resolve("journal"));
+        StoreLuceneConfig config = new StoreLuceneConfig(journal.resolve("primary"), Optional.empty(),
+                dir.resolve("index"), InetAddress.getLoopbackAddress(), 0, Duration.ofDays(36_500),
+                Duration.ofMillis(50), 2);
+        java.util.List<VirtualMachineError> fatal = new java.util.concurrent.CopyOnWriteArrayList<>();
+        try (StoreLuceneProcess process = StoreLuceneProcess.start(config, ConsumerRunnerConfig.defaults(), fatal::add)) {
+            assertTrue(process.available());
+            process.index().injectRefreshFault(() -> {
+                throw new OutOfMemoryError("시험: 새로 고침 중 힙 부족");
+            });
+            waitUntil(() -> !fatal.isEmpty());
+            assertTrue(fatal.get(0) instanceof OutOfMemoryError);
+            assertTrue(!process.available(), "JVM 오류 뒤에는 조회를 받지 않는다(멈춘 결과를 내지 않는다)");
+            try (RemoteQueryEngine remote = new RemoteQueryEngine(
+                    RemoteEngineConfig.of("lucene", URI.create("http://127.0.0.1:" + process.port())))) {
+                assertTrue(!remote.available(), "server가 보는 엔진 상태도 내려간다");
+            }
+            waitUntil(() -> {
+                JsonObject io = (JsonObject) metricsOf(process).find("io").orElseThrow();
+                return ((JsonNumber) io.find("store_refresh_failures_total").orElseThrow()).longValue() >= 2;
+            });
         }
     }
 

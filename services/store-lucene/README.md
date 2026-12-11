@@ -33,6 +33,30 @@ services/store-lucene/build/install/store-lucene/bin/store-lucene \
 | `data.store.lucene.refresh_interval` | `PT1S` | 근실시간 새로 고침 주기(검색 가능 지연의 하한) |
 | `data.store.lucene.query_threads` | `16` | 조회 요청 처리 스레드 |
 
+### 운영: 힙·mmap·OOM (3,000만 건 규모, G23)
+
+I4 3,000만 건 측정에서 힙(4 GiB)이 거의 찬 채 OOM이 주기 새로 고침을 조용히 멈춰, 새 문서가 35~40분 검색에 보이지 않았다
+(재시작 5.7초로 복구). G23부터는 아래처럼 동작한다.
+
+| 상황 | 동작 |
+|---|---|
+| 새로 고침이 예외·`Error`로 실패 | 남기고(ERROR, 연속·누적 횟수, 마지막 성공 나이) **다음 주기에 다시 한다**. 원인이 사라지면 저절로 회복 |
+| 검색기가 뒤처짐(아직 보이지 않는 가장 오래된 문서의 대기 > 주기 × 30, 최소 1분) | 엔진이 `available=false` → server가 `engine-unavailable`(503). 멈춘 결과를 조용히 내지 않는다. 새로 고침이 성공하면 다시 `true` |
+| JVM 오류(`OutOfMemoryError` 등 `VirtualMachineError`) — 새로 고침·소비자 스레드 | **프로세스를 끝낸다**(종료 코드 70, 종료 훅 없이). OOM 뒤 `IndexWriter`는 스스로 닫혀 더 쓰지 못하고, 다시 띄우면 마지막 커밋부터 Journal을 다시 받아 잃는 것이 없다 |
+
+| 권장 | 값 | 이유 |
+|---|---|---|
+| 서비스 관리자 재시작 | systemd `Restart=always` 또는 compose `restart: unless-stopped` | 위의 "끝낸다"가 재시작으로 이어져야 한다 |
+| `-XX:+ExitOnOutOfMemoryError` | `JAVA_OPTS`에 | 병합·HTTP 스레드 등 이 코드가 보지 못하는 곳의 OOM도 같은 결정(끝내고 다시 띄움)으로 |
+| 힙 | `-Xms`=`-Xmx`, 3,000만 건에서 4 GiB부터(넘으면 6~8 GiB) | 색인 파일은 힙이 아니라 mmap(`FSDirectory.open` → `MMapDirectory`)으로 OS 페이지 캐시에 올라간다. 힙을 크게 잡으면 그만큼 페이지 캐시가 줄어 조회가 느려진다 — 남는 RAM은 페이지 캐시로 둔다 |
+| `vm.max_map_count` | 262144 이상 | 세그먼트·파일마다 매핑이 생긴다. 리눅스 기본 65530은 큰 색인에서 모자랄 수 있다(넘으면 `IOException: Map failed`) |
+| 열린 파일 수 | `ulimit -n` 65535 이상 | 병합 중 세그먼트 파일이 겹쳐 열린다 |
+| 힙을 먹는 것 | 쓰기 버퍼(16 MiB), 조회 중 정렬 키(Q6: limit+1개)·백분위 값(정확 계산, 그룹 수 × 값), 소비자 배치 | 큰 백분위·정렬 질의가 몰리면 힙이 찬다 — 조회 스레드 수(`query_threads`)를 줄이는 것이 먼저다 |
+
+지표(`GET /internal/metrics`, ops-metrics.yaml S18): `io.store_last_refresh_age_seconds`가 주기(1초)보다 계속 크거나
+`io.store_refresh_failures_total`이 늘면 검색 결과가 멈춰 있다. `latency.recv_to_searchable_p50/p95_ms`는 검색기가 멈춘 동안
+지금 보이지 않는 가장 오래된 문서의 대기보다 작게 내지 않는다(옛 표본이 "1.2초"로 남지 않게).
+
 ### server 쪽 조립 (H4가 쓰는 공개 API)
 
 ```java

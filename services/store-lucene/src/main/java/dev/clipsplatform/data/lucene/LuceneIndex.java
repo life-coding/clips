@@ -14,6 +14,7 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import org.apache.lucene.document.Document;
 import org.apache.lucene.index.ConcurrentMergeScheduler;
 import org.apache.lucene.index.IndexWriter;
@@ -44,6 +45,12 @@ final class LuceneIndex implements Closeable {
 
     private static final System.Logger LOG = System.getLogger(LuceneIndex.class.getName());
 
+    /**
+     * 검색기가 이만큼 넘게 뒤처지면(아직 보이지 않는 가장 오래된 문서의 대기) 조회를 "쓸 수 없음"으로 알린다 — 멈춘 결과를
+     * 조용히 내지 않는다(G23). 새로 고침 주기의 30배와 1분 중 큰 값: 무거운 부하에서 새로 고침 한 번이 몇 초 걸려도 넘지 않는다.
+     */
+    static final Duration MIN_STALE_UNAVAILABLE = Duration.ofMinutes(1);
+
     private final Directory directory;
     private final IndexWriter writer;
     private final ConcurrentMergeScheduler merges;
@@ -57,12 +64,27 @@ final class LuceneIndex implements Closeable {
      */
     private final ReentrantLock refreshLock = new ReentrantLock();
     private final AtomicLong refreshFailures = new AtomicLong();
+    private final AtomicLong consecutiveRefreshFailures = new AtomicLong();
     private final AtomicLong latencyFailures = new AtomicLong();
+    /** 넣은 문서 수(지운 것 포함, 새로 고침의 기준). */
+    private final AtomicLong added = new AtomicLong();
+    /**
+     * 아직 검색에 보이지 않는 가장 오래된 문서를 넣은 시각(nanoTime). 0이면 넣은 것이 모두 보인다. 검색 가능 지연 표본과 달리 새로
+     * 고침이 멈춰도 계속 늘어난다 — I4에서 검색기가 35~40분 멈춘 동안 표본 분위수는 "1.2초"로 남아 있었다.
+     */
+    private final AtomicLong unseenSinceNanos = new AtomicLong();
+    private volatile long lastRefreshOkNanos = System.nanoTime();
+    private final long staleUnavailableNanos;
+    /** JVM 오류(OOM 등)를 본 뒤. 색인 상태를 믿을 수 없다. */
+    private volatile boolean fatal;
+    private volatile Consumer<VirtualMachineError> onFatal = error -> { };
+    /** 시험용: 새로 고침 안에서 던질 것. 평소 null. */
+    private volatile Runnable refreshFault;
     private final long committedAtOpen;
     private final String generationAtOpen;
 
     private LuceneIndex(Directory directory, IndexWriter writer, ConcurrentMergeScheduler merges,
-            Duration refreshInterval) throws IOException {
+            Duration refreshInterval, Duration staleUnavailable) throws IOException {
         this.directory = directory;
         this.writer = writer;
         this.merges = merges;
@@ -75,6 +97,8 @@ final class LuceneIndex implements Closeable {
             return thread;
         });
         long periodMillis = Math.max(1L, refreshInterval.toMillis());
+        this.staleUnavailableNanos = staleUnavailable != null ? staleUnavailable.toNanos()
+                : Math.max(MIN_STALE_UNAVAILABLE.toNanos(), Math.multiplyExact(periodMillis, 30L) * 1_000_000L);
         refresher.scheduleWithFixedDelay(this::refreshQuietly, periodMillis, periodMillis, TimeUnit.MILLISECONDS);
     }
 
@@ -86,6 +110,15 @@ final class LuceneIndex implements Closeable {
      * @throws IOException 열 수 없다(잠금이 이미 잡혀 있으면 다른 프로세스가 쓰는 중이다)
      */
     static LuceneIndex open(Path path, Duration refreshInterval) throws IOException {
+        return open(path, refreshInterval, null);
+    }
+
+    /**
+     * 시험용: "쓸 수 없음" 한도까지 정해 연다.
+     *
+     * @param staleUnavailable 검색기가 이만큼 넘게 뒤처지면 {@link #searchable()}이 거짓. null이면 기본(주기 × 30, 1분 이상)
+     */
+    static LuceneIndex open(Path path, Duration refreshInterval, Duration staleUnavailable) throws IOException {
         Directory directory = FSDirectory.open(path);
         try {
             ConcurrentMergeScheduler merges = new ConcurrentMergeScheduler();
@@ -95,7 +128,7 @@ final class LuceneIndex implements Closeable {
                     // 커밋은 store-writer의 flush가 정한다. 닫을 때 몰래 커밋하면 지속 위치가 어긋난다.
                     .setCommitOnClose(false);
             IndexWriter writer = new IndexWriter(directory, config);
-            return new LuceneIndex(directory, writer, merges, refreshInterval);
+            return new LuceneIndex(directory, writer, merges, refreshInterval, staleUnavailable);
         } catch (IOException | RuntimeException e) {
             directory.close();
             throw e;
@@ -140,6 +173,8 @@ final class LuceneIndex implements Closeable {
 
     void add(Document doc, long recvTimeMicros) throws IOException {
         writer.addDocument(doc);
+        added.incrementAndGet();
+        unseenSinceNanos.compareAndSet(0L, System.nanoTime());
         latency.added(recvTimeMicros);
     }
 
@@ -181,14 +216,36 @@ final class LuceneIndex implements Closeable {
      * <p>지연 기록은 지표일 뿐이다: 거기서 난 예외는 남기고 삼킨다 — 지표 계산 실패가 커밋·색인 경로를 멈추면
      * 안 된다. 새로 고침 자체의 실패만 던진다.
      *
+     * <p>실패(던진 것 모두 — {@link Error} 포함)는 실패 횟수에 센다. 성공하면 시작 전에 넣은 문서는 모두 보인다(근실시간 검색기는
+     * 열 때까지 넣은 문서를 담는다).
+     *
      * @throws IOException 새 검색기를 열지 못했다
      */
     void refresh() throws IOException {
         refreshLock.lock();
         try {
+            long addedBefore = added.get();
+            long began = System.nanoTime();
             long pending = recordLatency(-1L);
-            searchers.maybeRefreshBlocking();
+            try {
+                Runnable fault = refreshFault;
+                if (fault != null) {
+                    fault.run();
+                }
+                searchers.maybeRefreshBlocking();
+            } catch (IOException | RuntimeException | Error e) {
+                refreshFailures.incrementAndGet();
+                consecutiveRefreshFailures.incrementAndGet();
+                throw e;
+            }
             recordLatency(pending);
+            lastRefreshOkNanos = System.nanoTime();
+            consecutiveRefreshFailures.set(0L);
+            // 시작 뒤에 들어온 문서는 이번 검색기에 없을 수 있다 — 그것들은 시작 시각부터 기다린 것으로 본다(조금 크게 잡는다).
+            unseenSinceNanos.set(0L);
+            if (added.get() > addedBefore) {
+                unseenSinceNanos.set(began);
+            }
         } finally {
             refreshLock.unlock();
         }
@@ -208,19 +265,69 @@ final class LuceneIndex implements Closeable {
         return 0L;
     }
 
+    /**
+     * 주기 새로 고침. <b>무엇이 던져져도 이 작업은 다음 주기에 다시 불린다</b>: 주기 작업이 예외·오류로 끝나면
+     * {@link ScheduledExecutorService}가 조용히 그 작업을 버린다 — 전에는 {@link IOException}·{@link RuntimeException}만 잡아,
+     * 힙이 찬 상태의 {@link OutOfMemoryError}가 새로 고침을 영원히 멈추고 검색기가 옛 것으로 남았다(I4, 3,000만 건에서 35~40분).
+     *
+     * <p>JVM 오류({@link VirtualMachineError}: OOM 등)는 {@link #onFatal}로 넘긴다 — 프로세스는 빨리 죽고 다시 띄워지는 쪽을 고른다
+     * (StoreLuceneProcess). 그 밖의 실패는 남기고 다음 주기에 다시 한다.
+     */
     private void refreshQuietly() {
         try {
             refresh();
-        } catch (IOException | RuntimeException e) {
-            // 주기 작업이 예외로 끝나면 스케줄러가 다시 부르지 않는다. 남기고 다음 주기에 다시 한다.
-            refreshFailures.incrementAndGet();
-            LOG.log(System.Logger.Level.WARNING, "색인 새로 고침 실패", e);
+        } catch (Throwable t) {
+            LOG.log(System.Logger.Level.ERROR, "색인 새로 고침 실패 — 연속 " + consecutiveRefreshFailures.get() + "번, 누적 "
+                    + refreshFailures.get() + "번, 마지막 성공 " + lastRefreshAgeSeconds() + "초 전, 보이지 않는 문서 대기 "
+                    + stalenessMillis() + " ms", t);
+            if (t instanceof VirtualMachineError error) {
+                fatal = true;
+                try {
+                    onFatal.accept(error);
+                } catch (Throwable ignored) {
+                    // 처리기가 실패해도 주기 작업은 살아 있어야 한다(다음 주기에 다시 알린다).
+                }
+            }
         }
     }
 
-    /** 주기 새로 고침이 실패한 횟수. 0이 아니면 검색 가능 지연이 늘고 있을 수 있다. */
+    /**
+     * JVM 오류(OOM 등)를 받을 곳. 프로세스가 정한다 — 색인 혼자서는 프로세스를 끝낼지 정하지 않는다.
+     *
+     * @param handler 새로 고침에서 본 {@link VirtualMachineError}를 받는다. 주기 스레드에서 불린다
+     */
+    void onFatal(Consumer<VirtualMachineError> handler) {
+        this.onFatal = handler;
+    }
+
+    /** 시험용: 다음 새로 고침들이 {@code fault}를 먼저 부른다(던지면 실패). null이면 끈다. */
+    void injectRefreshFault(Runnable fault) {
+        this.refreshFault = fault;
+    }
+
+    /** 새로 고침이 실패한 누적 횟수(주기·커밋 뒤 모두). 0이 아니면 검색 가능 지연이 늘고 있을 수 있다. */
     long refreshFailures() {
         return refreshFailures.get();
+    }
+
+    /** 마지막으로 성공한 새로 고침 뒤 지난 초. */
+    double lastRefreshAgeSeconds() {
+        return (System.nanoTime() - lastRefreshOkNanos) / 1e9;
+    }
+
+    /** 아직 검색에 보이지 않는 가장 오래된 문서가 기다린 시간(ms). 모두 보이면 0. */
+    long stalenessMillis() {
+        long since = unseenSinceNanos.get();
+        return since == 0L ? 0L : Math.max(0L, (System.nanoTime() - since) / 1_000_000L);
+    }
+
+    /**
+     * 조회가 지금 색인을 믿고 답해도 되는가: JVM 오류를 보지 않았고 검색기가 한도({@link #MIN_STALE_UNAVAILABLE} 이상)보다 뒤처지지
+     * 않았다. 거짓이면 엔진이 "쓸 수 없음"을 알려 멈춘 결과를 조용히 내지 않는다. 새로 고침이 다시 성공하면 저절로 참이 된다.
+     */
+    boolean searchable() {
+        long since = unseenSinceNanos.get();
+        return !fatal && (since == 0L || System.nanoTime() - since <= staleUnavailableNanos);
     }
 
     /** 검색 가능 지연 집계가 실패한 횟수. 색인은 계속했지만 지연 지표가 빠졌다. */
