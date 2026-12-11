@@ -31,6 +31,8 @@ CONF=${BENCH_CONF:-$PKG/bench.conf}
 : "${FRESH_SECONDS:=30}" "${RESTART_TEST:=1}" "${LOGGEN_WORKERS:=2}" "${DRAIN_TIMEOUT:=900}"
 # I4: 저장 경로별 수신(ingest-go → ClickHouse / → Lucene), 카운터 레코드 채우기, 질의 뒤 훅.
 : "${D1S_STORES:=clickhouse lucene}" "${D1S_STEADY_EPS:=20000}" "${D1S_STEADY_SECONDS:=300}"
+# SERVER_HOST: 질의 API가 받을 주소. WSL에서 Windows 쪽 도구(화면 불러오기, i4-hook.sh)가 부르려면 0.0.0.0(WSL 가상망에서만 닿는다).
+: "${SERVER_HOST:=127.0.0.1}"
 : "${D3_COUNTERS:=0}" "${COUNTER_DEVICES:=2}" "${COUNTER_INTERVAL:=300s}" "${D3_HOOK:=}"
 
 BIN=$PKG/bin
@@ -250,7 +252,7 @@ start_lucene() { # journal index
 start_server() { # 엔진 [CH_DB]
   local conf=$DATA_DIR/server.properties
   cat >"$conf" <<EOF
-platform.http.host=127.0.0.1
+platform.http.host=$SERVER_HOST
 platform.http.port=$SERVER_PORT
 data.query.engines=$1
 data.query.engines.lucene.url=http://127.0.0.1:$LUCENE_PORT
@@ -294,9 +296,11 @@ run_loggen() {
   done
   # I4: 같은 구간의 카운터·상태 레코드(log_metrics, DDOS 장비 — 봉투 없는 DDOS는 출발지 IP로 가른다).
   # 요약을 gen-COUNTERS.json에 두어 sent_of(보낸 건수 합)에 함께 들어간다.
+  # 공격 길이(30~90분)는 주기 이상이어야 한다(loggen 검사) — COUNTER_INTERVAL을 30분보다 길게 주지 않는다.
   if [ "$mode" = backfill ] && [ "$D3_COUNTERS" = 1 ]; then
     "$BIN/loggen" counters --proto tcp --addr "127.0.0.1:${DEV_PORT[DDOS]}" --schema "$PKG/schema/log-schema.json" \
-      --devices "$COUNTER_DEVICES" --interval "$COUNTER_INTERVAL" --start "$3" --end "$4" --json \
+      --devices "$COUNTER_DEVICES" --interval "$COUNTER_INTERVAL" --attack-min 30m --attack-max 90m \
+      --start "$3" --end "$4" --json \
       >"$prefix.gen-COUNTERS.json" 2>>"$RUN/logs/loggen.log" &
     pids+=($!)
   fi
@@ -461,8 +465,9 @@ phase_d1s() {
     else
       ch_stop
       write_ingest_conf "$DATA_DIR/ingest-d1s.json" go "$journal" ""
-      start_lucene "$journal" "$index"
+      # ingest가 먼저다 — store-lucene은 writer가 스트림을 연 뒤(Journal 세대 파일이 생긴 뒤)에만 소비를 시작한다(C7).
       start_ingest go "$DATA_DIR/ingest-d1s.json"
+      start_lucene "$journal" "$index"
       storepid=${PIDS[lucene]}
       cnt() { local v; v=$("$BENCH" metric -url "$LUCENE_METRICS" -suffix "[store_insert].events_total"); [ "$v" = null ] && v=0; echo "${v%.*}"; }
       LAGURL=$LUCENE_METRICS
@@ -518,12 +523,15 @@ phase_d3() {
       # Lucene 측정 중에는 ClickHouse를 내린다(메모리를 같은 조건으로).
       ch_stop
       write_ingest_conf "$DATA_DIR/ingest-d3.json" go "$journal" ""
+      # ingest가 먼저다 — store-lucene은 writer가 스트림을 연 뒤(Journal 세대 파일이 생긴 뒤)에만 소비를 시작한다(C7).
+      # 전에는 store-lucene을 먼저 띄워 C7 뒤로 D3 Lucene이 시작하지 못했다(I4에서 찾음).
+      start_ingest go "$DATA_DIR/ingest-d3.json"
       start_lucene "$journal" "$index"
       cnt() { local v; v=$("$BENCH" metric -url "$LUCENE_METRICS" -suffix "[store_insert].events_total"); [ "$v" = null ] && v=0; echo "${v%.*}"; }
       bytesf() { du_bytes "$index"; }
       LAGURL=$LUCENE_METRICS
     fi
-    start_ingest go "$DATA_DIR/ingest-d3.json"
+    [ "$eng" = clickhouse ] && start_ingest go "$DATA_DIR/ingest-d3.json"
     [ -n "$LAGURL" ] || LAGURL=$INGEST_METRICS
     start_server "$eng" "$db"
 

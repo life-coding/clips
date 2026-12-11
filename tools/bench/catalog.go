@@ -110,7 +110,7 @@ type CatalogPickField struct {
 	Default json.RawMessage `json:"default"`
 	// Transform이 middle이면 고른 문자열의 가운데 일부(앞 1글자를 빼고 최대 8글자)를 쓴다(부분 일치용).
 	// prefix면 앞에서 최대 6글자다(시작 일치용, I3). suffix면 뒤에서 최대 6글자(끝 일치용, I4), wildcard·regex는 가운데 조각을
-	// `*조각*`·`.*조각.*` 무늬로 감싼다(I4 — 조각이 영문·숫자·빈칸이 아니면 기본값).
+	// `*조각*`·`.*조각.*` 무늬로 감싼다(I4 — 조각은 값에서 가장 긴 영문·숫자 덩어리, 없으면 기본값).
 	Transform string `json:"transform,omitempty"`
 }
 

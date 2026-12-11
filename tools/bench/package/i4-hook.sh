@@ -7,7 +7,7 @@
 #
 # run-bench.sh가 환경 변수로 넘긴다: HOOK_SERVER HOOK_ENGINE HOOK_SPAN HOOK_OUT HOOK_LOADED HOOK_LOAD_EPS HOOK_CH_URL HOOK_CH_HDR.
 # 이 스크립트가 따로 받는 것(D3_HOOK 명령줄의 환경 변수):
-#   I4_CATALOG_REPEAT(3) I4_CATALOG_PERIODS(기간 목록, 비우면 전부) I4_SCREEN_ROUNDS(4)
+#   I4_CATALOG_REPEAT(3) I4_CATALOG_PERIODS(기간 목록, 비우면 전부) I4_CATALOG_ONLY(시나리오 목록, 비우면 전부) I4_SCREEN_ROUNDS(4)
 #   I4_WEB_DIR(web 폴더의 WSL 경로 — 화면 측정은 Windows node가 돈다. 비우면 화면 측정을 건너뛴다) I4_NODE I4_PNPM
 #   I4_DROP_CMD(페이지 캐시 비우기 명령 — WSL에서는 root가 필요해 wsl.exe -u root로 부른다)
 # WSL 전용 도구다(Windows node로 화면 실행 코드를 돌린다). 어플라이언스에서는 질의 목록만 쓴다(I4_WEB_DIR 비움).
@@ -44,6 +44,7 @@ cargs=(--server "$HOOK_SERVER" --engine "$HOOK_ENGINE" --env "wsl-${HOOK_SPAN}d"
 [ -n "${HOOK_LOAD_EPS:-}" ] && cargs+=(--eps "$HOOK_LOAD_EPS")
 [ -n "${HOOK_LOADED:-}" ] && cargs+=(--loaded "$HOOK_LOADED")
 [ -n "$PERIODS" ] && cargs+=(--periods "$PERIODS")
+[ -n "${I4_CATALOG_ONLY:-}" ] && cargs+=(--only "$I4_CATALOG_ONLY")
 bash "$PKG/catalog/run-catalog.sh" "${cargs[@]}" 2>"$HOOK_OUT/${HOOK_SPAN}d.catalog.log" || log "질의 목록 실패(${HOOK_SPAN}d.catalog.log)"
 log "질의 목록 끝"
 
@@ -52,14 +53,18 @@ if [ -n "${I4_WEB_DIR:-}" ]; then
   node=${I4_NODE:-/mnt/c/Apps/nodejs/node.exe}
   pnpm=${I4_PNPM:?I4_PNPM(pnpm.mjs의 Windows 경로)가 필요하다}
   boards=$(curl -fsS --max-time 30 "$HOOK_SERVER/api/v1/content/boards" | grep -o '"id":"[^"]*"' | cut -d'"' -f4)
+  # Windows의 node는 WSL의 127.0.0.1에 닿지 않는다 — WSL 가상망 주소로 부른다(run-bench.sh SERVER_HOST=0.0.0.0이어야 한다).
+  wsl_ip=$(hostname -I | awk '{print $1}')
+  screen_server=${HOOK_SERVER/127.0.0.1/$wsl_ip}
+  # WSLENV에 /u 꼴(WSL → Win32에서만)을 쓰면 이 환경에서 값이 넘어가지 않았다 — 꼴 없이 쓴다.
   win_tmp=/mnt/c/Users/Public/i4-timing-$tag.jsonl
   rm -f "$win_tmp"
   for b in $boards; do
     cold_prep
     log "화면 $b (cold 1 + warm $((ROUNDS - 1)))"
-    (cd "$I4_WEB_DIR" && REAL_SERVER_TIMING_URL=$HOOK_SERVER TIMING_OUT='C:/Users/Public/i4-timing-'$tag'.jsonl' \
+    (cd "$I4_WEB_DIR" && REAL_SERVER_TIMING_URL=$screen_server TIMING_OUT='C:/Users/Public/i4-timing-'$tag'.jsonl' \
       TIMING_ROUNDS=$ROUNDS TIMING_LABEL=$tag TIMING_BOARDS=$b \
-      WSLENV=REAL_SERVER_TIMING_URL/u:TIMING_OUT/u:TIMING_ROUNDS/u:TIMING_LABEL/u:TIMING_BOARDS/u \
+      WSLENV=REAL_SERVER_TIMING_URL:TIMING_OUT:TIMING_ROUNDS:TIMING_LABEL:TIMING_BOARDS \
       "$node" "$pnpm" --filter poc-console exec vitest run real-server.timing >>"$HOOK_OUT/${HOOK_SPAN}d.screens.log" 2>&1) ||
       log "화면 $b 실패(${HOOK_SPAN}d.screens.log)"
   done

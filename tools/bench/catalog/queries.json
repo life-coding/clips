@@ -65,12 +65,12 @@
     },
     {
       "id": "sigwild",
-      "purpose": "와일드카드(wildcard)에 넣을 무늬. 고른 공격명의 가운데 조각(영문·숫자·빈칸)을 *로 감싼다 — 값 전체 일치라 앞뒤 아무 글자(I4)",
+      "purpose": "와일드카드(wildcard)에 넣을 무늬. 고른 공격명의 가장 긴 영문·숫자 조각(앞 8글자)을 *로 감싼다 — 값 전체 일치라 앞뒤 아무 글자(I4)",
       "fields": [{ "name": "signature", "type": "string", "default": "*Injectio*", "transform": "wildcard" }]
     },
     {
       "id": "sigre",
-      "purpose": "정규식(regex)에 넣을 무늬. 고른 공격명의 가운데 조각(영문·숫자·빈칸)을 .*로 감싼다(I4)",
+      "purpose": "정규식(regex)에 넣을 무늬. 고른 공격명의 가장 긴 영문·숫자 조각(앞 8글자)을 .*로 감싼다(I4)",
       "fields": [{ "name": "signature", "type": "string", "default": ".*Injectio.*", "transform": "regex" }]
     },
     {
