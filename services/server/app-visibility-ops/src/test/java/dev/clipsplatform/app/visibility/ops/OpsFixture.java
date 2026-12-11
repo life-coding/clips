@@ -59,7 +59,7 @@ final class OpsFixture {
                  "stages":[{"stage":"store_insert","eps":9,"events_total":90}],
                  "consumers":[{"stream":"received","consumer":"store","lag_records":10,"lag_seconds":0.5}],
                  "resources":{"process":"store-lucene","runtime":"jvm","jvm_heap_used_bytes":123},
-                 "io":{"store_disk_used_bytes":5000,"spill_active":false},
+                 "io":{"store_disk_used_bytes":5000,"spill_active":false,"store_last_refresh_age_seconds":0.4,"store_refresh_failures_total":2},
                  "latency":{"recv_to_searchable_p50_ms":800}}
                 """.formatted(collectedAt);
     }

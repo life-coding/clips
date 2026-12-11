@@ -59,6 +59,9 @@ class PipelineCollectorTest {
             assertEquals("2000", json(snapshot, "/io/journal_write_bytes_per_sec"));
             assertEquals("5000", json(snapshot, "/io/store_disk_used_bytes"));
             assertEquals("false", json(snapshot, "/io/spill_active"));
+            // S18 새로 고침 지표가 store-lucene에서 그대로 넘어온다(H25).
+            assertEquals("0.4", json(snapshot, "/io/store_last_refresh_age_seconds"));
+            assertEquals("2", json(snapshot, "/io/store_refresh_failures_total"));
             assertEquals("800", json(snapshot, "/latency/recv_to_searchable_p50_ms"));
             assertEquals("\"store\"", json(snapshot, "/consumers/0/consumer"));
             // 소비자 행의 process는 그 행을 낸 프로세스다. 이름이 하나뿐인 역할은 instance를 생략한다.

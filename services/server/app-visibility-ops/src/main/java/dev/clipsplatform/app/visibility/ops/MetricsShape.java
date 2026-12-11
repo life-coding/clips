@@ -176,7 +176,9 @@ final class MetricsShape {
             .optional("disk_total_bytes", COUNT).optional("store_write_bytes_per_sec", NUMBER)
             .optional("store_disk_used_bytes", COUNT).optional("store_merges_running", COUNT)
             .optional("store_merge_bytes", COUNT).optional("retention_delete_active", FLAG)
-            .optional("retention_deleted_bytes_total", COUNT);
+            .optional("retention_deleted_bytes_total", COUNT)
+            // S18: 근실시간 저장소(Lucene)의 검색기 새로 고침 — 멈추면 새 문서가 검색에 보이지 않는다(G23).
+            .optional("store_last_refresh_age_seconds", NUMBER).optional("store_refresh_failures_total", COUNT);
 
     static final Shape LATENCY = new Shape()
             .optional("recv_to_searchable_p50_ms", NUMBER).optional("recv_to_searchable_p95_ms", NUMBER)
