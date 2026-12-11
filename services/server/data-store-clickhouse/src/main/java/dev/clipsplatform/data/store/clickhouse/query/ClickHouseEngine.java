@@ -275,26 +275,41 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         // 투영(fields)이 있어도 원본은 돌려준다. 기준 구현이 그렇다(ResultRow.raw()는 투영과 무관하다).
         boolean withRaw = true;
         List<UnionColumn> columns = searchColumns(tables, withRaw);
-        StringBuilder union = new StringBuilder();
+        // 두 단계로 읽는다(H24). 1단계는 정렬 키와 행 신원(카테고리, offset, 시각)만 골라 정렬·LIMIT한다 — 넓은 컬럼(원문·Map)을
+        // 정렬에 싣지 않으므로 메모리가 결과 크기가 아니라 키 크기에 비례한다. 2단계는 고른 행만 모든 컬럼으로 다시 읽는다.
+        // 왜: UNION ALL 아래에서는 ClickHouse의 지연 읽기(lazy materialization)가 걸리지 않아, 한 질의로 물으면 모든 행의 모든
+        // 컬럼을 블록째 읽으며 정렬해 100만 건·페이지 1,000에서도 질의 메모리 상한(256 MiB)을 넘었다(I4).
+        StringBuilder keys = new StringBuilder();
+        Map<String, String> fullByCategory = new LinkedHashMap<>();
         for (StorageLayout.Table table : tables) {
-            if (!union.isEmpty()) {
-                union.append(" UNION ALL ");
+            if (!keys.isEmpty()) {
+                keys.append(" UNION ALL ");
             }
             FilterCompiler filter = new FilterCompiler(name -> locator.locate(table.name(), name), params);
-            List<String> select = new ArrayList<>();
-            select.add("toString(`category`) AS __cat");
-            select.add("`journal_offset` AS __off");
-            select.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
+            String condition = where(table.name(), query.timeRange(), query.filter(), ctx, filter);
+            List<String> head = new ArrayList<>();
+            head.add("toString(`category`) AS __cat");
+            head.add("`journal_offset` AS __off");
+            head.add("toUnixTimestamp64Micro(`" + query.timeRange().field().wireName() + "`) AS __t");
             for (int i = 0; i < sort.size(); i++) {
-                select.add(valueExpr(table, sort.get(i).field(), sortTypes.get(i), filter) + " AS __s" + i);
+                head.add(valueExpr(table, sort.get(i).field(), sortTypes.get(i), filter) + " AS __s" + i);
             }
+            keys.append("SELECT ").append(String.join(", ", head)).append(" FROM `").append(table.name())
+                    .append("` WHERE ").append(condition);
+            List<String> select = new ArrayList<>(head);
             for (UnionColumn column : columns) {
                 // 출력 이름에 접두어를 붙인다. 원래 컬럼 이름을 별칭으로 쓰면 같은 SELECT 안의 다른 식(__t 등)이
                 // 원래 컬럼 대신 별칭을 보게 된다(ClickHouse의 별칭 치환).
                 select.add(column.expression(table) + " AS `c_" + column.alias() + "`");
             }
-            union.append("SELECT ").append(String.join(", ", select)).append(" FROM `").append(table.name())
-                    .append("` WHERE ").append(where(table.name(), query.timeRange(), query.filter(), ctx, filter));
+            // 2단계: 1단계가 고른 (offset, 시각)만 PREWHERE로 먼저 거르고(넓은 컬럼은 맞은 행이 있는 그래뉼만 읽는다), 같은 조건
+            // (테넌트·사이트·기간·필터)을 다시 건다. 시각을 함께 보는 것은 offset이 스트림마다 따로 세어 한 표 안에서 겹칠 수 있어서다.
+            // %KEYS%·%LO%·%HI%는 페이지마다 바꾼다.
+            String time = "`" + query.timeRange().field().wireName() + "`";
+            fullByCategory.put(table.category(), "SELECT " + String.join(", ", select) + " FROM `" + table.name()
+                    + "` PREWHERE (`journal_offset`, toUnixTimestamp64Micro(" + time + ")) IN %KEYS% WHERE " + condition
+                    + " AND " + time + " >= fromUnixTimestamp64Micro(%LO%, 'UTC')"
+                    + " AND " + time + " <= fromUnixTimestamp64Micro(%HI%, 'UTC')");
             scanned[0] |= filter.scannedMatch();
         }
         long requested = query.effectiveLimit();
@@ -327,31 +342,77 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
         while (true) {
             long page = Math.min(limit - returned, searchPageRows);
             SqlParams pageParams = params.copy();
-            StringBuilder sql = new StringBuilder("SELECT * FROM (").append(union).append(")");
+            StringBuilder sql = new StringBuilder("SELECT __cat, __off, __t FROM (").append(keys).append(")");
             if (position != null) {
                 sql.append(" WHERE ").append(after(position.values(), sort, sortTypes, pageParams,
                         recordTail(position, pageParams)));
             }
             sql.append(orderBy).append(" LIMIT ").append(page + 1).append(" FORMAT RowBinary");
-            Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
-            if (remaining.isNegative() || remaining.isZero()) {
-                throw new QueryTimeoutException("실행 시간 상한을 넘었다");
-            }
             String queryId = queryId(ctx);
-            long inPage = 0;
-            boolean pageHasMore = false;
+            // 1단계: 이 페이지의 행 신원(정렬 순서). page + 1번째는 "더 있다"만 알린다.
+            Map<String, List<String>> picked = new LinkedHashMap<>();
+            long[] window = {Long.MAX_VALUE, Long.MIN_VALUE};
+            long keyRows = 0;
             try {
                 ClickHouseConnection.Response response = connection.stream(sql.toString(), pageParams.values(),
-                        settings(ctx, remaining), queryId, clientTimeout(remaining));
+                        settings(ctx, remaining(deadline)), queryId, clientTimeout(remaining(deadline)));
                 scannedSum = add(scannedSum, QuerySummary.readRows(response.summary()));
                 tookSum = add(tookSum, QuerySummary.elapsedMillis(response.summary()));
                 try (InputStream body = response.body()) {
                     RowBinaryReader in = new RowBinaryReader(body);
                     while (in.hasMore()) {
-                        if (inPage >= page) {
-                            pageHasMore = true;
-                            break;
+                        String category = in.readString();
+                        long offset = in.readUInt64();
+                        long time = in.readInt64();
+                        if (keyRows++ >= page) {
+                            continue;
                         }
+                        picked.computeIfAbsent(category, k -> new ArrayList<>())
+                                .add("(" + Long.toUnsignedString(offset) + "," + time + ")");
+                        window[0] = Math.min(window[0], time);
+                        window[1] = Math.max(window[1], time);
+                    }
+                }
+            } catch (ClickHouseException e) {
+                throw translate(e, queryId);
+            } catch (IOException e) {
+                throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+            }
+            boolean pageHasMore = keyRows > page;
+            if (picked.isEmpty()) {
+                break;
+            }
+            // 2단계: 고른 행만 모든 컬럼으로, 같은 순서로. 행 수가 page 이하라 정렬 메모리가 작다.
+            SqlParams rowParams = params.copy();
+            // 고른 행의 시각 구간으로 좁혀 파티션·그래뉼을 덜 읽는다(30일 이력의 한 페이지가 며칠에 걸쳐 있어도 그 며칠만).
+            String lo = rowParams.add("Int64", Long.toString(window[0]));
+            String hi = rowParams.add("Int64", Long.toString(window[1]));
+            List<String> branches = new ArrayList<>();
+            for (Map.Entry<String, List<String>> entry : picked.entrySet()) {
+                String template = fullByCategory.get(entry.getKey());
+                if (template == null) {
+                    throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "모르는 카테고리의 행이다: " + entry.getKey());
+                }
+                // 키는 매개변수가 아니라 수 글자로 본문에 싣는다: 페이지 5,000행이면 130 KB라 URL 매개변수 한 칸의 상한
+                // (http_max_field_value_size 128 KiB)을 넘는다. 값은 ClickHouse가 준 정수를 Long으로 다시 쓴 것뿐이라(IR 입력이 아니다)
+                // 주입될 글자가 없다. 본문 크기는 max_query_size를 그만큼 올린다(rowSettings).
+                branches.add(template.replace("%KEYS%", "(" + String.join(",", entry.getValue()) + ")")
+                        .replace("%LO%", lo).replace("%HI%", hi));
+            }
+            String rows = "SELECT * FROM (" + String.join(" UNION ALL ", branches) + ")" + orderBy + " LIMIT " + page
+                    + " FORMAT RowBinary";
+            queryId = queryId(ctx);
+            long inPage = 0;
+            try {
+                Map<String, String> rowSettings = new LinkedHashMap<>(settings(ctx, remaining(deadline)));
+                rowSettings.put("max_query_size", Long.toString(Math.max(262_144L, rows.length() * 2L)));
+                ClickHouseConnection.Response response = connection.stream(rows, rowParams.values(),
+                        rowSettings, queryId, clientTimeout(remaining(deadline)));
+                scannedSum = add(scannedSum, QuerySummary.readRows(response.summary()));
+                tookSum = add(tookSum, QuerySummary.elapsedMillis(response.summary()));
+                try (InputStream body = response.body()) {
+                    RowBinaryReader in = new RowBinaryReader(body);
+                    while (in.hasMore()) {
                         String category = in.readString();
                         long offset = in.readUInt64();
                         long time = in.readInt64();
@@ -375,6 +436,10 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
                 throw translate(e, queryId);
             } catch (IOException e) {
                 throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "ClickHouse 결과를 읽지 못했다", e);
+            }
+            if (!stopped && inPage < keyRows - (pageHasMore ? 1 : 0)) {
+                // 1단계와 2단계 사이에 행이 사라졌다(보관 기간 삭제 등). 빠진 채 커서를 주면 다음 페이지가 엉뚱한 곳에서 시작한다.
+                throw new QueryException(ProblemTypes.ENGINE_UNAVAILABLE, "검색 중 행이 사라졌다 — 다시 시도한다");
             }
             if (stopped || !pageHasMore) {
                 break;
@@ -2003,6 +2068,15 @@ public final class ClickHouseEngine implements QueryEngine, RuntimeFieldSource.A
     private static Duration clientTimeout(Duration serverTimeout) {
         // 서버 상한보다 조금 길게: 서버가 먼저 TIMEOUT_EXCEEDED로 끊는 것이 정상 경로다.
         return serverTimeout.plusSeconds(2);
+    }
+
+    /** 남은 시간. 다 썼으면 시간 초과다 — 페이지·단계마다 본다(§3.6: 시간 상한은 검색 전체에 하나). */
+    private static Duration remaining(long deadline) throws QueryTimeoutException {
+        Duration remaining = Duration.ofNanos(deadline - System.nanoTime());
+        if (remaining.isNegative() || remaining.isZero()) {
+            throw new QueryTimeoutException("실행 시간 상한을 넘었다");
+        }
+        return remaining;
     }
 
     /** 페이지 요약 값을 더한다. 한 페이지라도 값이 없으면 합도 없다(null). */
