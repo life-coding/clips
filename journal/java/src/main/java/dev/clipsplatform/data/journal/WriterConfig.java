@@ -218,6 +218,9 @@ public final class WriterConfig {
             throw new IllegalArgumentException("journal: %s=%d가 너무 크다".formatted(KEY_MAX_RECORD_BYTES, maxRecord));
         }
         b.maxRecordBytes((int) maxRecord);
+        // 압축 기본값은 LZ4다(Go LoadConfig와 같다). COMPRESSION_NONE이 0이라 Builder의
+        // 초기값만으로는 "미설정"과 "none을 달라"를 가를 수 없어 키가 있는지로 가른다.
+        b.compression(SegmentFormat.COMPRESSION_LZ4);
         if ((v = get(settings, KEY_COMPRESSION)) != null) {
             b.compression(parseCompression(v));
         }
