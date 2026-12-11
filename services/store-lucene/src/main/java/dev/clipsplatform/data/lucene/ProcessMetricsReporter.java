@@ -146,6 +146,9 @@ final class ProcessMetricsReporter implements AutoCloseable {
             io.put("store_disk_used_bytes", Json.ofNull()).put("bytes_per_event", Json.ofNull());
         }
         io.put("store_merges_running", index.mergesRunning());
+        // 검색기 새로 고침(S18): 분위수보다 먼저 본다 — 새로 고침이 멈추면 이 나이가 주기(1초)를 넘어 계속 자란다.
+        io.put("store_last_refresh_age_seconds", Json.of(index.lastRefreshAgeSeconds()));
+        io.put("store_refresh_failures_total", index.refreshFailures());
         if (metrics != null) {
             io.put("retention_delete_active", metrics.retentionActive());
             io.put("retention_deleted_bytes_total", metrics.retentionDeletedBytes());
@@ -153,13 +156,26 @@ final class ProcessMetricsReporter implements AutoCloseable {
         return io.build();
     }
 
+    /**
+     * 검색 가능 지연(ops-metrics.yaml S18). 표본은 새로 고침이 성공할 때만 쌓이므로 검색기가 멈추면 과거 값이 남는다 — 그래서
+     * 지금 보이지 않는 가장 오래된 문서의 대기보다 작게 내지 않는다. 검색기가 멈추면 분위수도 함께 자란다.
+     */
     private JsonObject latency() {
-        long p50 = index.latency().percentile(0.50);
-        long p95 = index.latency().percentile(0.95);
+        long stale = index.stalenessMillis();
+        long p50 = honest(index.latency().percentile(0.50), stale);
+        long p95 = honest(index.latency().percentile(0.95), stale);
         return JsonObject.builder()
                 .put("recv_to_searchable_p50_ms", p50 < 0 ? Json.ofNull() : Json.of(p50))
                 .put("recv_to_searchable_p95_ms", p95 < 0 ? Json.ofNull() : Json.of(p95))
                 .build();
+    }
+
+    /** 표본 분위수와 지금의 대기 중 큰 값. 둘 다 없으면 -1(모른다). */
+    static long honest(long percentile, long stalenessMillis) {
+        if (stalenessMillis <= 0) {
+            return percentile;
+        }
+        return Math.max(percentile, stalenessMillis);
     }
 
     @Override
