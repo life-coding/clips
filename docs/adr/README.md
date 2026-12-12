@@ -17,6 +17,7 @@
 | [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 | 2026-12-01 |
 | [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 | 2026-12-01 |
 | [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 승인 | 2026-12-03 |
+| [0012](0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 | 2026-12-12 |
 
 ### 추가 작성 후보
 
@@ -26,7 +27,6 @@
 - OCSF 기반 공통 모델과 3계층 저장(공통, 카테고리, 장비 고유 + 원본) — OCSF 준수 규칙은 ADR-0011
 - 프로세스 분리 기준(ingest / realtime / forwarder / server / web / worker)
 - capability 기반 환경 차이 처리(환경 분기 금지)
-- 저장소 결정(ClickHouse / Lucene): PoC 결과 후
 - ingest 언어 결정(Go / Java): 스파이크 결과 후
 - 정책 객체 모델(공통 정책 모델 필드, 승인 절차, 배포 상태와 drift, 동시 편집): 단계 4 착수 시 (ADR-0010 후속)
 

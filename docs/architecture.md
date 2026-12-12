@@ -815,7 +815,7 @@ clips-deploy/
 |---|---|---|
 | D1 | clips-ingest 언어 (Go / Java) | 언어 스파이크(§13 P3). 판정 기준: S 프로파일에서 Java가 2만 eps를 CPU 1코어 이하, 메모리 2G 이하로 처리하면 Java로 통일하고, 아니면 ingest만 Go |
 | D2 | clips-forwarder 언어 | D1 결과에 따름 |
-| D3 | 저장소 (ClickHouse / Lucene) | 저장소 비교 PoC(§13 P4) |
+| ~~D3~~ | ~~저장소 (ClickHouse / Lucene)~~ | **결정됨 (2026-12-12): ClickHouse — [ADR-0012](adr/0012-primary-log-store.md).** Lucene은 선택 저장소로 남긴다. 어플라이언스 측정으로 확인할 조건 4개는 ADR §결정 4 |
 | D4 | ClickHouse 테이블 상세 (ORDER BY, 인덱스, 롤업, TTL) | 별도 설계 문서 |
 | D5 | 어플라이언스 디스크 구성 | 현재 RAID 컨트롤러(캐시 유무), 디스크 수·용량, stripe 크기 확인 |
 | D6 | 기존 검색·통계 기능 목록과 현재 실측치 | 기존 제품에서 정리 |

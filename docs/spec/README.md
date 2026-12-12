@@ -71,8 +71,12 @@
 | 2 | 파싱·정규화 (파서 정의, OCSF 매핑, 파싱 실패·부분 파싱) | `parse-normalize.md` (예정) | `PN` | – |
 | 3 | Journal (레코드, 세그먼트, 보관·복구) | `journal.md` (예정) | `JN` | – |
 | 4 | 저장 (ClickHouse 적재, 보관 기간, 원본 아카이브) | `store.md` (예정) | `ST` | – |
-| 5 | 검색·통계 | `search-stats.md` (예정) | `SS` | – |
+| 5 | 검색·통계 (근사 표시, 자동완성, 누르기 모델, 전역 컨텍스트, 통계 빌더) | [search-stats.md](search-stats.md) | `SS` | **초안** (2026-12-12) |
 | 6 | 보안 콘텐츠 (Dashboard·Monitor·Analysis·Report 위젯, 데이터 공백) | [security-content.md](security-content.md) | `SC` | **확정 v1** (2026-12-09, SC-Q10 한 줄 제외). 구현: S6·S7·B5·A12 → A11·D5·A13·H14 → F11·J14 |
 | 6b | 보안 콘텐츠 v2 (심화 분석·모니터링, 통합·유형별 정보 구조, 제자리 거르기·옆 패널) — 화면 쪽 짝 문서 [ui/security-boards-design.md](../ui/security-boards-design.md) | [security-content-v2.md](security-content-v2.md) | `SC2` | **확정 v1** (2026-12-09, SC2-D1~D21 모두 추천대로). 구현: J14 수정·A17a·B6 → S11-IA → H16·A18·J16 → S11 → J15·A17b → S12 → F13·H15·A17c |
+| 7 | 로그 등록 운영 (등록한 뒤: 회귀 테스트, 커버리지·unmapped, 사전 라벨 오버라이드, 칸 표 편집, 팩, 후보 묶기) | [log-onboarding-ops.md](log-onboarding-ops.md) | `LO` | **초안** (2026-12-12) |
+| 8 | 모니터링 (장비 묶음 트리·상태 롤업, 로그 누락 판정, 평소 대비, 장애 진입, 벽걸이) | [monitoring.md](monitoring.md) | `MO` | **초안** (2026-12-12) |
+| 9 | 알람·인시던트 — **데이터 모델만**(구현은 단계 2) | [alerting.md](alerting.md) | `AL` | **초안** (2026-12-12) |
+| – | 콘솔 기능·UX 개선 — 제품 비교와 우선순위. 영역을 가로지르는 **입구 문서**이고 상세는 5·7·8·9가 받는다 | [console-ux.md](console-ux.md) | `CX` | **확정 v1** (2026-12-12, CX-D1~D8) |
 
 순서는 데이터가 흐르는 방향(받기 → 해석 → 기록 → 저장 → 찾기)이다. 앞 문서에서 "다음 문서로 넘긴다"고 적은 것은 뒤 문서가 받는다.
