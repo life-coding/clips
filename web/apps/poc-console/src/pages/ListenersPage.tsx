@@ -8,9 +8,21 @@
  * 행마다 **테스트 로그 보내기**(IC-R16): 그 리스너로만, 최대 1,000건, 100 EPS 이하, udp·tcp만. 큰 부하는 System › Tools › Log generator로 건다.
  * 수신 지표(EPS·장비 유형·모듈·파싱 실패)는 System › Ingestion › Status에 있다.
  *
- * 페이지 틀(J8): 머리말 동작(수신 상태 · 리스너 추가) → 도구 줄(스트림·목록 수집 상태 · 새로 고침) → 리스너 표.
+ * 페이지 틀: 도구 줄(스트림·목록 수집 상태 · 새로 고침) → 목록 카드(머리줄에 "리스너 추가") → 거르개 → 표.
+ *
+ * 목록 화면 공통 패턴(사용자 결정 2026-12-16, docs/ui/list-screen.md):
+ *   - **만들기**는 목록 카드 머리줄에 둔다(만들 대상 바로 위). 페이지 머리말에 두지 않는다.
+ *   - **상태는 맨 앞 열**이다. 동작 칸에 섞여 있으면 누를 수 있는 것처럼 보인다.
+ *   - **행 동작**은 `⋯` 하나다. **수정은 행을 두 번 누르면** 열리고, 눈에 보이는 길로 `⋯`에도 둔다.
+ *   - 표는 **정렬·열 옮기기·열 보임/숨김**을 기본으로 갖는다(`useTableColumns`).
+ *   - **도구 줄**(`ListToolbar`)은 카드 머리줄 안에 하나만 둔다. 오른쪽 묶음 `[🔍] [⟳] [+ 추가]`는
+ *     **무슨 일이 있어도 자리가 안 바뀐다** — 고르는 중에도 그대로다. 검색은 늘 아이콘으로 있고 누르면 펴진다.
+ *   - **고르기**(체크박스)는 설정 목록이라 둔다. 고르면 도구 줄 **왼쪽에** 일괄 동작이 나오고(`BatchBar`),
+ *     그동안 행 동작은 흐려진다(Carbon 지침). **하나만 고르면 수정이 함께 나온다.**
+ *   - 쪽 넘김을 쓰고 **무한 스크롤은 쓰지 않는다**.
+ *   - **설정 폼은 가운데 모달**이다. 오른쪽 플라이아웃은 읽기(개체 상세)로 이미 쓰고 있다(SC2-D21).
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   COLLECT_STATUS_LABELS,
   NO_DATA,
@@ -34,18 +46,26 @@ import {
   type ListenerSpec,
 } from '@web/api-client';
 import {
+  BatchBar,
+  type BatchAction,
   Button,
   Card,
   DataTable,
   EmptyState,
   Field,
-  Flyout,
   Icon,
+  ListToolbar,
+  matchesFilter,
+  useTableColumns,
+  Modal,
+  RowActions,
+  type RowMenuItem,
   Page,
   ProblemView,
   StatusBadge,
   type StatusTone,
   ToolbarSlot,
+  type TableColumn,
   type TableRow,
 } from '@web/design-system';
 import { PATHS, PageTools } from '@web/shell';
@@ -53,6 +73,35 @@ import { useRequest } from '../hooks/useRequest.ts';
 import { usePipelineStream } from '../hooks/usePipelineStream.ts';
 import { TEST_LOGS_DEFAULTS, TEST_LOGS_MAX_COUNT, TEST_LOGS_MAX_EPS, testLogsBlocked, testLogsProblem } from '../ingestion/test-logs.ts';
 import './listeners.css';
+
+/**
+ * 열 차례. **상태가 맨 앞이다**(사용자 결정 2026-12-17) — 목록을 훑을 때 가장 먼저 보는 값이고,
+ * 동작 칸에 섞여 있으면 "누를 수 있는 것"처럼 보인다. 사용자가 순서·보임을 바꾸면 그 설정이 남는다.
+ */
+const LISTENER_COLUMNS: readonly TableColumn[] = [
+  {
+    key: 'status',
+    label: '상태',
+    // 값(글)으로 정렬하고, 보이기는 색이 있는 배지로 한다.
+    render: (_value, row) => {
+      const status = row.values.status_code as keyof typeof LISTENER_TONES;
+      return <StatusBadge tone={LISTENER_TONES[status]} label={LISTENER_STATUS_LABELS[status]} title={(row.values.error as string | null) ?? undefined} />;
+    },
+  },
+  { key: 'id', label: 'ID' },
+  { key: 'name', label: '이름' },
+  { key: 'protocol', label: '프로토콜' },
+  { key: 'port', label: '포트', numeric: true },
+  { key: 'bind', label: '바인드' },
+  { key: 'instance', label: 'ingest' },
+  { key: 'eps', label: 'EPS', numeric: true },
+  { key: 'received', label: '수신 건수', numeric: true },
+  { key: 'since', label: '시작' },
+  { key: 'error', label: '오류' },
+];
+
+/** 한 쪽에 보일 행 수. 리스너는 상한이 32라 넘을 일이 드물지만, 목록 화면은 모두 같은 틀을 쓴다. */
+const LIST_PAGE_SIZE = 25;
 
 /** 리스너 추가 기본값. 목·실제 모두 syslog TCP가 흔하다. */
 const NEW_LISTENER_DEFAULTS = { protocol: 'tcp' as ListenerProtocol, port: 1514, name: '' };
@@ -148,11 +197,6 @@ export function ListenersPage() {
             />
             <span className="ds-text-muted">{formatTimestamp(listeners.data?.collected_at)} 기준</span>
           </ToolbarSlot>
-          <ToolbarSlot end>
-            <Button variant="secondary" icon="refresh-cw" onClick={() => void listeners.run()}>
-              새로 고침
-            </Button>
-          </ToolbarSlot>
         </>
       }
       status={
@@ -170,9 +214,6 @@ export function ListenersPage() {
           <Icon name="gauge" size="sm" />
           수신 상태에서 보기
         </a>
-        <Button icon="plus" onClick={() => setEditing('new')}>
-          리스너 추가
-        </Button>
       </PageTools>
       <div className="ds-g12">
         <ListenerPanel
@@ -188,11 +229,24 @@ export function ListenersPage() {
           onAdd={() => setEditing('new')}
           onEdit={setEditing}
           onTest={setTesting}
+          onReload={() => void listeners.run()}
+          onBatch={async (targets, action) => {
+            if (targets.length === 0) return;
+            // 되돌릴 수 없는 일은 한 번 더 묻는다. 몇 개인지 반드시 적는다(일괄 삭제 사고 방지).
+            if (action === 'delete' && !window.confirm(`리스너 ${targets.length}개를 삭제한다. 저장된 설정에서 빠지고 되돌릴 수 없다.\n\n${targets.map((listener) => listener.id).join(', ')}`)) {
+              return;
+            }
+            for (const listener of targets) {
+              if (action === 'delete') await removeListener.run(listener.id);
+              else await save.run({ id: listener.id, spec: { ...specOf(listener), enabled: action === 'start' } });
+            }
+            void listeners.run();
+          }}
           pending={save.pending || removeListener.pending}
         />
       </div>
       {editing !== null && (
-        <ListenerFlyout
+        <ListenerModal
           editing={editing === 'new' ? null : editing}
           instances={ingestInstances}
           onClose={() => setEditing(null)}
@@ -203,7 +257,7 @@ export function ListenersPage() {
         />
       )}
       {testing !== null && (
-        <TestLogsFlyout
+        <TestLogsModal
           listener={testing}
           deviceTypes={deviceTypes.data?.device_types ?? []}
           onSent={() => void listeners.run()}
@@ -221,6 +275,8 @@ function ListenerPanel({
   onAdd,
   onEdit,
   onTest,
+  onBatch,
+  onReload,
   pending,
 }: {
   readonly listeners: readonly Listener[];
@@ -229,8 +285,12 @@ function ListenerPanel({
   readonly onToggle: (listener: Listener) => Promise<void>;
   readonly onAdd: () => void;
   readonly onEdit: (listener: Listener) => void;
-  /** 테스트 로그 플라이아웃을 연다. 대상은 그 행의 리스너 하나다. */
+  /** 테스트 로그 모달을 연다. 대상은 그 행의 리스너 하나다. */
   readonly onTest: (listener: Listener) => void;
+  /** 고른 리스너 여럿에 같은 일을 한다. 삭제는 부르는 쪽이 한 번 더 묻는다. */
+  readonly onBatch: (targets: readonly Listener[], action: 'stop' | 'start' | 'delete') => Promise<void>;
+  /** 목록을 다시 읽는다. 도구 줄의 고정 자리에 둔다(여기저기 흩어지지 않게). */
+  readonly onReload: () => void;
   readonly pending: boolean;
 }) {
   // S5: 리스너는 server에 저장된 하나다. 여러 ingest가 열면 `instances[]`에 ingest별 상태가 있다.
@@ -238,6 +298,9 @@ function ListenerPanel({
   const rows: readonly TableRow[] = listeners.map((listener) => ({
     key: listener.id,
     values: {
+      status: LISTENER_STATUS_LABELS[listener.status],
+      // 배지 색을 고르는 원래 값. 열로 보이지 않고 render만 쓴다.
+      status_code: listener.status,
       id: listener.id,
       name: listener.name ?? null,
       protocol: listener.protocol,
@@ -270,27 +333,92 @@ function ListenerPanel({
     },
   }));
 
+  // 거르기: 이름·ID·프로토콜·포트·바인드를 본다. 행이 10개 이하면 ListFilter가 스스로 숨는다.
+  const [filter, setFilter] = useState('');
+  const cols = useTableColumns('listeners', LISTENER_COLUMNS);
+  // 고른 행. 거르기를 바꾸면 안 보이는 것이 고른 채 남지 않게 비운다(일괄 삭제 사고 방지).
+  const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
+  const shownRows = useMemo(
+    () => rows.filter((row) => matchesFilter([row.values.id as string, row.values.name as string | null, row.values.protocol as string, row.values.port as number, row.values.bind as string | null], filter)),
+    [rows, filter],
+  );
+
+  const pickedList = listeners.filter((listener) => picked.has(listener.id));
+  const anyRunning = pickedList.some((listener) => listener.enabled !== false);
+  const only = pickedList.length === 1 ? pickedList[0] : undefined;
+  // 중지·시작은 **단추 하나**다(2026-12-17). 고른 것 중 하나라도 돌고 있으면 "중지",
+  // 모두 멈춰 있으면 "시작"이다. 섞여 있을 때 중지는 **돌고 있는 것만** 멈춘다 — 멈춘 것을 건드리지 않는다.
+  const toggleLabel = anyRunning ? '중지' : '시작';
+  const batch: readonly BatchAction[] = [
+    // 하나만 골랐을 때만 수정이 나온다 — 여럿에 같은 설정을 덮어쓰는 것은 뜻이 없다.
+    ...(only === undefined ? [] : [{ key: 'edit', label: '수정', onSelect: () => onEdit(only) }]),
+    {
+      key: 'toggle',
+      label: toggleLabel,
+      disabled: pending,
+      onSelect: () => void onBatch(pickedList.filter((l) => (anyRunning ? l.enabled !== false : l.enabled === false)), anyRunning ? 'stop' : 'start'),
+    },
+    { key: 'delete', label: '삭제', danger: true, disabled: pending, onSelect: () => void onBatch(pickedList, 'delete') },
+  ];
+
   return (
     <Card
       span={12}
       title="수신 리스너"
-      meta={`${formatNumber(listeners.length)}개`}
+      // 개수는 **한 곳에서만** 적는다(2026-12-17: 앞뒤로 두 번 나와 헷갈린다).
+      //  고르는 중 → 일괄 동작이 적는다(여기선 숨긴다) / 거르는 중 → "3개 중 1개" / 평소 → "3개"
+      meta={picked.size > 0 ? undefined : filter === '' ? `${formatNumber(rows.length)}개` : `${formatNumber(rows.length)}개 중 ${formatNumber(shownRows.length)}개`}
+      actions={
+        <ListToolbar
+          search={{
+            value: filter,
+            onChange: (next) => {
+              setFilter(next);
+              setPicked(new Set());
+            },
+            fields: '이름 · ID · 프로토콜 · 포트 · 바인드',
+            total: rows.length,
+            shown: shownRows.length,
+          }}
+          batch={
+            <BatchBar
+              count={picked.size}
+              total={shownRows.length}
+              filtered={filter !== ''}
+              actions={batch}
+              onCancel={() => setPicked(new Set())}
+            />
+          }
+          actions={
+            <>
+              {cols.settings}
+              {/* 검색·열 설정 아이콘과 같은 모양이라 한 묶음으로 읽힌다. */}
+              <button type="button" className="ds-iconbutton" aria-label="목록 다시 읽기" title="목록 다시 읽기" onClick={onReload}>
+                <Icon name="refresh-cw" size="sm" />
+              </button>
+            </>
+          }
+          primary={
+            <Button icon="plus" onClick={onAdd}>
+              리스너 추가
+            </Button>
+          }
+        />
+      }
       hint="리스너는 포트·프로토콜만 갖는다 — 누가 보내는지(장비)와 어떻게 읽는지(로그 유형)는 System › Devices에서 정한다. 저장하면 ingest가 몇 초 안에 반영한다(적용 대기 → 수신 중). TLS 인증서는 설정에 두고 API로 보내지 않는다. tls_profile은 이름만 받는다."
     >
       <DataTable
-        columns={[
-          { key: 'id', label: 'ID' },
-          { key: 'name', label: '이름' },
-          { key: 'protocol', label: '프로토콜' },
-          { key: 'port', label: '포트', numeric: true },
-          { key: 'bind', label: '바인드' },
-          { key: 'instance', label: 'ingest' },
-          { key: 'eps', label: 'EPS', numeric: true },
-          { key: 'received', label: '수신 건수', numeric: true },
-          { key: 'since', label: '시작' },
-          { key: 'error', label: '오류' },
-        ]}
-        rows={rows}
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        onRowActivate={(row) => {
+          const listener = byKey.get(row.key);
+          if (listener !== undefined) onEdit(listener);
+        }}
+        rows={shownRows}
+        selection={{ selected: picked, onChange: setPicked }}
+        pageSize={LIST_PAGE_SIZE}
         detailTitle={(row) => `리스너 ${row.key}`}
         rowActions={(row) => {
           const listener = byKey.get(row.key);
@@ -298,43 +426,34 @@ function ListenerPanel({
           const label = `${listener.protocol}/${listener.port}`;
           const blocked = testLogsBlocked(listener);
           const stopped = listener.enabled === false;
-          return (
-            <span className="ingest-rowactions">
-              <StatusBadge tone={LISTENER_TONES[listener.status]} label={LISTENER_STATUS_LABELS[listener.status]} title={listener.error ?? undefined} />
-              <Button
-                variant="secondary"
-                icon="send"
-                disabled={blocked !== null}
-                ariaLabel={`${label}로 테스트 로그 보내기`}
-                onClick={() => onTest(listener)}
-                title={blocked ?? `이 리스너로만 보낸다(최대 ${TEST_LOGS_MAX_COUNT.toLocaleString('ko-KR')}건, ${TEST_LOGS_MAX_EPS} EPS 이하)`}
-              >
-                테스트 로그
-              </Button>
-              <Button variant="secondary" icon="pencil" ariaLabel={`${label} 수정`} onClick={() => onEdit(listener)}>
-                수정
-              </Button>
-              <Button
-                variant="secondary"
-                icon={stopped ? 'play' : 'pause'}
-                disabled={pending}
-                ariaLabel={`${label} ${stopped ? '시작' : '중지'}`}
-                onClick={() => void onToggle(listener)}
-                title={stopped ? '다시 받는다' : '설정은 남기고 받기를 멈춘다. 이미 받은 레코드는 남는다.'}
-              >
-                {stopped ? '시작' : '중지'}
-              </Button>
-              <Button
-                variant="danger"
-                disabled={pending}
-                ariaLabel={`${label} 삭제`}
-                onClick={() => void onRemove(listener.id)}
-                title="저장된 설정에서 뺀다. 이미 받은 레코드는 남는다. 잠시 멈추려면 중지를 쓴다."
-              >
-                삭제
-              </Button>
-            </span>
-          );
+          // 상태는 맨 앞 열로 갔고, 수정은 행을 **두 번 누르면** 열린다(2026-12-17).
+          // 두 번 누르기는 눈에 안 보이므로 `⋯`에도 남겨 둔다 — 보이는 길이 하나는 있어야 한다.
+          const menu: readonly RowMenuItem[] = [
+            { key: 'edit', label: '수정', title: '행을 두 번 눌러도 열린다', onSelect: () => onEdit(listener) },
+            {
+              key: 'test',
+              label: '테스트 로그 보내기',
+              disabled: blocked !== null,
+              title: blocked ?? `이 리스너로만 보낸다(최대 ${TEST_LOGS_MAX_COUNT.toLocaleString('ko-KR')}건, ${TEST_LOGS_MAX_EPS} EPS 이하)`,
+              onSelect: () => onTest(listener),
+            },
+            {
+              key: 'toggle',
+              label: stopped ? '시작' : '중지',
+              disabled: pending,
+              title: stopped ? '다시 받는다' : '설정은 남기고 받기를 멈춘다. 이미 받은 레코드는 남는다.',
+              onSelect: () => void onToggle(listener),
+            },
+            {
+              key: 'delete',
+              label: '삭제',
+              danger: true,
+              disabled: pending,
+              title: '저장된 설정에서 뺀다. 이미 받은 레코드는 남는다. 잠시 멈추려면 중지를 쓴다.',
+              onSelect: () => void onRemove(listener.id),
+            },
+          ];
+          return <RowActions menuLabel={`${label} 동작`} menu={menu} />;
         }}
         empty={
           <EmptyState icon="radio" title="리스너가 없다" detail="리스너를 추가하면 장비 로그를 받는다.">
@@ -349,10 +468,11 @@ function ListenerPanel({
 }
 
 /**
- * 리스너 추가·수정 플라이아웃(J8: 만들기는 오른쪽 플라이아웃에서). 장비 유형 칸이 없다 — 리스너는 문일 뿐이다(S5, §4.1).
+ * 리스너 추가·수정 **모달**. 설정을 바꾸는 폼이라 막는 창이다 — 저장할지 버릴지를 정해야 다음으로 간다
+ * (오른쪽 플라이아웃은 읽기 전용 개체 상세로 이미 쓰고 있다, SC2-D21). 장비 유형 칸이 없다 — 리스너는 문일 뿐이다(S5, §4.1).
  * 수정은 본문 전체로 바꿔 쓴다. 저장은 비동기다: 응답은 보통 `pending`이고 목록에서 `listening`으로 바뀐다.
  */
-function ListenerFlyout({
+function ListenerModal({
   editing,
   instances,
   onSaved,
@@ -399,9 +519,8 @@ function ListenerFlyout({
     }
   };
   return (
-    <Flyout
+    <Modal
       title={editing === null ? '리스너 추가' : `리스너 수정 · ${editing.id}`}
-      label={editing === null ? '리스너 추가' : '리스너 수정'}
       size="s"
       onClose={onClose}
       footer={
@@ -476,7 +595,7 @@ function ListenerFlyout({
         {error !== null && <ProblemView error={error} />}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
       </form>
-    </Flyout>
+    </Modal>
   );
 }
 
@@ -484,7 +603,7 @@ function ListenerFlyout({
  * 테스트 로그 보내기 플라이아웃(IC-R16). 대상은 고른 리스너 하나로 고정이다 — 호스트·포트 입력이 없다.
  * 상한은 입력 칸(min·max)과 `testLogsProblem`이 막고, server가 다시 막는다.
  */
-function TestLogsFlyout({
+function TestLogsModal({
   listener,
   deviceTypes,
   onSent,
@@ -510,9 +629,8 @@ function TestLogsFlyout({
   };
 
   return (
-    <Flyout
+    <Modal
       title="테스트 로그 보내기"
-      label="테스트 로그 보내기"
       size="s"
       onClose={onClose}
       footer={
@@ -581,6 +699,6 @@ function TestLogsFlyout({
         )}
         <button type="submit" hidden tabIndex={-1} aria-hidden="true" />
       </form>
-    </Flyout>
+    </Modal>
   );
 }
