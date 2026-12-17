@@ -2,7 +2,7 @@
 
 > 상태: **확정 v1** (사용자 결정 2026-12-16~17, 콘솔을 실제 스택에 붙여 화면을 보며 정했다)
 > 구현: `web/design-system`의 `ListToolbar`·`BatchBar`·`RowActions`·`Modal`·`useTableColumns`·`DataTable`
-> 적용: System › Ingestion › Listeners (끝) → Devices · Log types (예정)
+> 적용: System › Ingestion › Listeners · Devices · Log types (§9 적용 현황)
 > 관련: [security-boards-design.md](security-boards-design.md)(보안 화면 누르기 모델 SC2-D19~D21), [navigation.md](navigation.md)(셸·메뉴), [../spec/console-ux.md](../spec/console-ux.md)
 
 > **쉬운 요약.** 목록 화면은 **전부 같게** 만든다. 어느 화면을 열어도 추가 단추·검색·상태가 같은 자리에 있어야
@@ -100,13 +100,17 @@
 
 ### 4.1 어떤 목록에 체크박스를 두나
 
-| 목록 종류 | 고르기 | 왜 |
+**기준은 화면 종류가 아니라 "일괄 동작이 실제로 있는가"다.**
+
+| 조건 | 고르기 | 예 |
 |---|---|---|
-| **설정 목록** — System › Listeners · Devices · Log types | **켬** | 중지·삭제·적용이 **여러 행에 되풀이할 수 있는** 동작이다 |
-| **관측 목록** — Monitor › Devices, 검색 결과, 후보 목록 | **끔** | 읽는 화면이다. 일괄로 할 게 없는데 체크박스만 생긴다 |
+| 여러 행에 **되풀이할 수 있는 동작이 있다** | **켬** | Listeners(중지·시작·삭제) |
+| 동작은 있지만 **행마다 하나씩만** 뜻이 있다 | **끔** | Devices(수정·토큰·삭제 — 일괄 동작이 정의되면 그때 켠다) |
+| 행을 누르면 **상세로 가는 이동 목록** | **끔** | Log types |
+| **읽기만** 하는 관측 목록 | **끔** | Monitor › Devices, 검색 결과, 후보 목록 |
 
 Carbon도 "같은 동작을 여러 항목에 되풀이할 때" 쓰라고 조건을 단다. 체크박스 열은 공짜가 아니다 —
-열이 늘고 데이터가 밀리며 잘못 누를 표적이 생긴다.
+열이 늘고 데이터가 밀리며 잘못 누를 표적이 생긴다. **설정 목록이라는 이유만으로 두지 않는다.**
 
 ### 4.2 안전 규칙 (일괄 삭제는 되돌릴 수 없다)
 
