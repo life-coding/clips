@@ -25,6 +25,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   COLLECT_STATUS_LABELS,
+  STREAM_STATE_DETAILS,
+  STREAM_STATE_LABELS,
+  STREAM_STATE_TONES,
   NO_DATA,
   createListener,
   deleteListener,
@@ -187,13 +190,14 @@ export function ListenersPage() {
         <>
           <ToolbarSlot>
             <StatusBadge
-              tone={streamState === 'live' ? 'good' : streamState === 'connecting' ? 'warning' : 'critical'}
-              label={`지표 스트림: ${streamState}`}
+              tone={STREAM_STATE_TONES[streamState]}
+              label={STREAM_STATE_LABELS[streamState]}
+              title={STREAM_STATE_DETAILS[streamState]}
             />
             <StatusBadge
               tone={collectStatus === undefined ? 'neutral' : isCollecting(collectStatus) ? 'good' : 'critical'}
-              label={collectStatus === undefined ? '리스너 목록: 모름' : `리스너 목록: ${COLLECT_STATUS_LABELS[collectStatus]}`}
-              title={collectStatus !== undefined && !isCollecting(collectStatus) ? '목록이 비어 있거나 오래된 값이다' : undefined}
+              label={collectStatus === undefined ? '목록 확인 중' : `목록 ${COLLECT_STATUS_LABELS[collectStatus]}`}
+              title={collectStatus !== undefined && !isCollecting(collectStatus) ? '목록이 비어 있거나 오래된 값이다' : '서버가 준 리스너 목록이 최신이다'}
             />
             <span className="ds-text-muted">{formatTimestamp(listeners.data?.collected_at)} 기준</span>
           </ToolbarSlot>
