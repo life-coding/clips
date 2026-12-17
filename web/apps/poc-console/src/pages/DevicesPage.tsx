@@ -41,6 +41,12 @@ import {
   Button,
   Card,
   DataTable,
+  ListToolbar,
+  matchesFilter,
+  RowActions,
+  type RowMenuItem,
+  useTableColumns,
+  type TableColumn,
   EmptyState,
   Field,
   Flyout,
@@ -52,7 +58,6 @@ import {
   type StatusTone,
   type TableRow,
 } from '@web/design-system';
-import { PageTools } from '@web/shell';
 import { useRequest } from '../hooks/useRequest.ts';
 import {
   IDENT_MODE_LABELS,
@@ -171,11 +176,6 @@ export function DevicesPage() {
 
   return (
     <Page status={loadErrors.length > 0 ? loadErrors.map((error, at) => <ProblemView key={at} error={error} />) : undefined}>
-      <PageTools>
-        <Button icon="plus" onClick={() => setPanel({ kind: 'register', draft: emptyDraft(defaultType) })}>
-          장비 등록
-        </Button>
-      </PageTools>
       <section className="ds-grid ds-grid--tiles-4" aria-label="장비 요약">
         <StatTile label="등록 장비" value={devices.data === null ? null : formatNumber(active.length)} />
         <StatTile label="수신 중" value={status.data === null ? null : formatNumber(receiving)} />
@@ -249,11 +249,37 @@ function logTypeChoices(
 }
 
 /** 리스너 id를 사람이 읽는 이름으로. 목록에 없으면(지운 리스너) id 그대로 둔다. */
+/** 열 차례. 상태가 맨 앞이다(docs/ui/list-screen.md T1). 사용자가 순서·보임을 바꾸면 남는다. */
+const DEVICE_COLUMNS: readonly TableColumn[] = [
+  {
+    key: 'state',
+    label: '상태',
+    // 값(글)으로 정렬하고 보이기는 색 배지로 한다(list-screen.md T2).
+    render: (value, row) => {
+      const code = row.values.state_code as string;
+      if (code === 'deleted') return <StatusBadge tone="neutral" label="삭제됨" title="저장된 로그는 남는다" />;
+      if (code === 'unknown') return <StatusBadge tone="neutral" label="모름" />;
+      return <StatusBadge tone={RECEIVE_TONES[code as keyof typeof RECEIVE_TONES]} label={String(value)} />;
+    },
+  },
+  { key: 'name', label: '이름' },
+  { key: 'type', label: '장비 유형' },
+  { key: 'site', label: 'site', numeric: true },
+  { key: 'ident', label: '식별 방법' },
+  { key: 'match', label: '식별 키' },
+  { key: 'log_type', label: '로그 유형' },
+  { key: 'timezone', label: '시간대' },
+  { key: 'last', label: '마지막 수신' },
+];
+
 function listenerName(id: string | null | undefined, listeners: readonly Listener[]): string | null {
   if (id == null) return null;
   const found = listeners.find((listener) => listener.id === id);
   return found === undefined ? id : `${found.name ?? found.id} (${found.protocol}/${found.port})`;
 }
+
+/** 한 쪽에 보일 행 수. 목록 화면은 모두 같은 값을 쓴다(list-screen.md §5.3). */
+const LIST_PAGE_SIZE = 25;
 
 function DeviceTable({
   devices,
@@ -276,12 +302,16 @@ function DeviceTable({
   readonly onTokens: (device: Device) => void;
   readonly onDelete: (device: Device) => void;
 }) {
+  const cols = useTableColumns('devices', DEVICE_COLUMNS);
+  const [filter, setFilter] = useState('');
   const byKey = new Map(devices.map((device) => [String(device.id), device]));
   const rows: readonly TableRow[] = devices.map((device) => {
     const receive = statusById.get(device.id);
     return {
       key: String(device.id),
       values: {
+        state: device.deleted_at !== null ? '삭제됨' : receive === undefined ? '모름' : RECEIVE_STATE_LABELS[receive.state],
+        state_code: device.deleted_at !== null ? 'deleted' : (receive?.state ?? 'unknown'),
         name: device.name,
         type: deviceTypeLabel(types, device.device_type_code),
         site: device.site_id,
@@ -314,57 +344,62 @@ function DeviceTable({
       },
     };
   });
+  const shownRows = useMemo(
+    () => rows.filter((row) => matchesFilter([row.values.name as string, row.values.type as string, row.values.match as string, row.values.log_type as string], filter)),
+    [rows, filter],
+  );
+
   return (
     <Card
       span={12}
       title="등록 장비"
-      meta={`${formatNumber(devices.filter((device) => device.deleted_at === null).length)}대`}
+      // 개수는 한 곳에서만 적는다(list-screen.md §3.2).
+      meta={filter === '' ? `${formatNumber(rows.length)}대` : `${formatNumber(rows.length)}대 중 ${formatNumber(shownRows.length)}대`}
       hint="식별: 호스트 이름·헤더 장비 ID(켠 장비만, 허용 출발지 안에서) → 출발지 IP(HTTP는 토큰) 순(ingest-config.md §4.2). 장비는 리스너에 묶이지 않는다 — 어느 리스너로 보내도 같은 장비다. 삭제해도 저장된 로그와 검색의 장비 이름은 남는다."
       actions={
-        <label className="devices-toggle">
-          <input type="checkbox" checked={includeDeleted} onChange={(event) => onIncludeDeleted(event.target.checked)} />
-          삭제된 장비 포함
-        </label>
+        <ListToolbar
+          search={{ value: filter, onChange: setFilter, fields: '이름 · 장비 유형 · 식별 키 · 로그 유형', total: rows.length, shown: shownRows.length }}
+          actions={
+            <>
+              <label className="devices-toggle">
+                <input type="checkbox" checked={includeDeleted} onChange={(event) => onIncludeDeleted(event.target.checked)} />
+                삭제된 장비 포함
+              </label>
+              {cols.settings}
+            </>
+          }
+          primary={
+            <Button icon="plus" onClick={onAdd}>
+              장비 등록
+            </Button>
+          }
+        />
       }
     >
       <DataTable
-        columns={[
-          { key: 'name', label: '이름' },
-          { key: 'type', label: '장비 유형' },
-          { key: 'site', label: 'site', numeric: true },
-          { key: 'ident', label: '식별 방법' },
-          { key: 'match', label: '식별 키' },
-          { key: 'log_type', label: '로그 유형' },
-          { key: 'timezone', label: '시간대' },
-          { key: 'last', label: '마지막 수신' },
-        ]}
-        rows={rows}
+        columns={cols.columns}
+        sort={cols.sort}
+        onSortChange={cols.onSortChange}
+        onReorder={cols.onReorder}
+        onRowActivate={(row) => {
+          const device = byKey.get(row.key);
+          if (device !== undefined && device.deleted_at === null) onEdit(device);
+        }}
+        pageSize={LIST_PAGE_SIZE}
+        rows={shownRows}
         detailTitle={(row) => `장비 ${String(row.values['name'])}`}
         rowActions={(row) => {
           const device = byKey.get(row.key);
           if (device === undefined) return null;
-          if (device.deleted_at !== null) {
-            return (
-              <span className="ingest-rowactions">
-                <StatusBadge tone="neutral" label="삭제됨" title={`${formatTimestamp(device.deleted_at)}에 삭제했다. 저장된 로그는 남는다.`} />
-              </span>
-            );
-          }
-          const receive = statusById.get(device.id);
-          return (
-            <span className="ingest-rowactions">
-              {receive !== undefined && <StatusBadge tone={RECEIVE_TONES[receive.state]} label={RECEIVE_STATE_LABELS[receive.state]} />}
-              <Button variant="secondary" icon="pencil" ariaLabel={`${device.name} 수정`} onClick={() => onEdit(device)}>
-                수정
-              </Button>
-              <Button variant="secondary" ariaLabel={`${device.name} HTTP 토큰`} onClick={() => onTokens(device)} title="HTTP 수집 토큰 발급·폐기">
-                토큰 {device.tokens.length}
-              </Button>
-              <Button variant="danger" ariaLabel={`${device.name} 삭제`} onClick={() => onDelete(device)}>
-                삭제
-              </Button>
-            </span>
-          );
+          // 삭제된 장비는 되살리는 동작이 없다 — 상태 열이 "삭제됨"을 말한다.
+          if (device.deleted_at !== null) return null;
+          // 수정은 행을 두 번 눌러도 열린다. 보이는 길로 `⋯`에도 둔다(list-screen.md §5.4).
+          const menu: readonly RowMenuItem[] = [
+            { key: 'edit', label: '수정', title: '행을 두 번 눌러도 열린다', onSelect: () => onEdit(device) },
+            { key: 'tokens', label: `HTTP 토큰 ${device.tokens.length}개`, title: 'HTTP 수집 토큰 발급·폐기', onSelect: () => onTokens(device) },
+            { key: 'delete', label: '삭제', danger: true, title: '저장된 로그와 검색의 장비 이름은 남는다', onSelect: () => onDelete(device) },
+          ];
+          return <RowActions menuLabel={`${device.name} 동작`} menu={menu} />;
         }}
         empty={
           <EmptyState icon="hard-drive" title="등록한 장비가 없다" detail="장비를 등록하면 로그가 장비 이름으로 묶이고 장비의 로그 유형·시간대로 읽힌다.">

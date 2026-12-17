@@ -121,9 +121,32 @@ export function hasLiveData(state: StreamState): boolean {
   return state === 'live';
 }
 
+/**
+ * 실시간 연결 상태를 **운영자 말로** 옮긴 것. 화면은 반드시 이것을 쓴다 — 원시 값(`live`·`stalled`)을
+ * 그대로 찍지 않는다(2026-12-17: "지표 스트림: live"는 개발자 말이라는 지적).
+ *
+ * 세 화면이 같은 상태를 각각 다른 말로 쓰고 있었다(원시 enum / "수신 중 (1초 주기)" / "끊김").
+ * **말·색·설명을 여기 한 곳에서만 정한다.**
+ */
 export const STREAM_STATE_LABELS: Record<StreamState, string> = {
-  connecting: '연결 중',
-  live: '수신 중 (1초 주기)',
-  stalled: '데이터 없음 — 스냅샷이 끊겼다',
-  disconnected: '데이터 없음 — 스트림 연결이 끊겼다',
+  connecting: '실시간 연결 중',
+  live: '실시간 연결됨',
+  stalled: '실시간 값 멈춤',
+  disconnected: '실시간 연결 끊김',
+};
+
+/** 배지에 마우스를 올리면 보이는 설명. **왜 숫자가 비는지**를 알려 준다. */
+export const STREAM_STATE_DETAILS: Record<StreamState, string> = {
+  connecting: '첫 값을 기다리는 중이다.',
+  live: '1초마다 수신 지표를 받고 있다.',
+  stalled: '연결은 살아 있는데 값이 오지 않는다. 마지막 값을 계속 그리지 않고 비운다.',
+  disconnected: '연결이 끊겼다. 다시 연결을 시도한다. 그동안 수치는 비어 있다.',
+};
+
+/** 배지 색. `design-system`의 `StatusTone`과 같은 값이다(의존을 거꾸로 만들지 않으려고 글자로 둔다). */
+export const STREAM_STATE_TONES: Record<StreamState, 'good' | 'warning' | 'critical'> = {
+  connecting: 'warning',
+  live: 'good',
+  stalled: 'critical',
+  disconnected: 'critical',
 };

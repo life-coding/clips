@@ -6,7 +6,9 @@
  */
 import {
   NO_DATA,
+  STREAM_STATE_DETAILS,
   STREAM_STATE_LABELS,
+  STREAM_STATE_TONES,
   focusInstance,
   formatTimestamp,
   isKnown,
@@ -60,8 +62,9 @@ export function LiveTools({ live, children }: { readonly live: FocusedPipeline; 
   return (
     <PageTools>
       <StatusBadge
-        tone={state === 'live' ? 'good' : state === 'connecting' ? 'warning' : 'critical'}
+        tone={STREAM_STATE_TONES[state]}
         label={STREAM_STATE_LABELS[state]}
+        title={STREAM_STATE_DETAILS[state]}
       />
       <span className="mon-toolbar__meta">
         창 {snapshot?.window_seconds ?? NO_DATA}초 · 이력 시작{' '}
