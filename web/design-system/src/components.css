@@ -883,3 +883,428 @@ span.ds-pill__label {
   color: var(--surface-1);
   font-size: var(--font-size-sm);
 }
+
+/* --- 모달(설정 폼) -------------------------------------------------------- */
+/* 오른쪽 플라이아웃은 읽기(개체 상세, SC2-D21), 가운데 모달은 쓰기(만들기·고치기)다.
+   자리로 뜻을 가른다 — 모달은 일부러 막는다(저장할지 버릴지를 정해야 다음으로 간다). */
+
+.ds-modal__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: var(--space-7) var(--space-4);
+  overflow-y: auto;
+  background: var(--overlay-scrim, rgb(0 0 0 / 38%));
+}
+
+.ds-modal {
+  display: flex;
+  flex-direction: column;
+  width: min(var(--modal-width-sm), calc(100vw - var(--space-6)));
+  max-height: calc(100vh - var(--space-7) * 2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-flyout);
+}
+
+.ds-modal--m {
+  width: min(var(--modal-width-md), calc(100vw - var(--space-6)));
+}
+
+.ds-modal:focus {
+  outline: none;
+}
+
+.ds-modal__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-4) var(--space-4) var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.ds-modal__title {
+  flex: 1;
+  margin: 0;
+  font-size: var(--font-size-lg);
+  font-weight: 600;
+}
+
+.ds-modal__subhead {
+  padding: var(--space-3) var(--space-4) 0;
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.ds-modal__body {
+  flex: 1;
+  padding: var(--space-4);
+  overflow-y: auto;
+}
+
+.ds-modal__foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4) var(--space-4);
+  border-top: 1px solid var(--border-hairline);
+}
+
+/* --- 행 동작 칸 ----------------------------------------------------------- */
+/* 모든 목록 화면이 같은 자리에 같은 순서로: [상태 배지] [주 동작] [⋯].
+   자리를 고정하므로 행마다 내용이 달라도 세로로 줄이 맞는다. */
+
+.ds-rowactions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  white-space: nowrap;
+}
+
+.ds-rowactions__status {
+  display: flex;
+  flex: 0 0 var(--rowactions-status-width);
+  justify-content: flex-end;
+}
+
+.ds-rowactions__primary {
+  display: flex;
+  flex: 0 0 auto;
+  justify-content: flex-end;
+}
+
+.ds-rowactions__menu {
+  position: relative;
+  display: inline-flex;
+  flex: 0 0 var(--control-height);
+  justify-content: center;
+}
+
+.ds-rowmenu__button {
+  display: inline-flex;
+  width: var(--control-height);
+  height: var(--control-height);
+  align-items: center;
+  justify-content: center;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-size-md);
+  line-height: 1;
+}
+
+.ds-rowmenu__button:hover,
+.ds-rowmenu__button[aria-expanded='true'] {
+  border-color: var(--border-hairline);
+  background: var(--surface-2);
+  color: var(--text-strong);
+}
+
+.ds-rowmenu__list {
+  position: absolute;
+  z-index: 260;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  display: flex;
+  min-width: 10rem;
+  flex-direction: column;
+  padding: var(--space-1);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+}
+
+.ds-rowmenu__item {
+  padding: var(--space-2) var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--text-strong);
+  cursor: pointer;
+  font-size: var(--font-size-sm);
+  text-align: left;
+}
+
+.ds-rowmenu__item:hover:not(:disabled),
+.ds-rowmenu__item:focus-visible {
+  background: var(--surface-2);
+}
+
+.ds-rowmenu__item:disabled {
+  color: var(--text-muted);
+  cursor: not-allowed;
+}
+
+.ds-rowmenu__item--danger {
+  color: var(--status-critical);
+}
+
+/* --- 목록 거르개 ---------------------------------------------------------- */
+
+
+
+
+
+
+
+
+
+/* --- 표: 고르기 · 쪽 넘김 ------------------------------------------------- */
+
+.ds-table__row--picked > td {
+  background: var(--surface-selected, var(--surface-2));
+}
+
+/* 일괄 모드에서는 행 동작을 못 누르게 한다 — 지금 누른 것이 이 행인지 고른 것 전체인지
+   모호해지기 때문이다(Carbon data table 지침). */
+.ds-table__actions--off {
+  opacity: 0.4;
+  pointer-events: none;
+}
+
+.ds-pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  padding-top: var(--space-3);
+}
+
+.ds-pager__range,
+.ds-pager__page {
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.ds-pager__page {
+  min-width: 4rem;
+  text-align: center;
+}
+
+/* --- 일괄 동작 바 --------------------------------------------------------- */
+/* 목록 도구 줄을 덮는다. 고른 것이 없으면 그리지 않는다. */
+
+.ds-batchbar {
+  display: flex;
+  min-height: var(--control-height);
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-1) var(--space-2);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.ds-batchbar__count {
+  font-size: var(--font-size-sm);
+  font-weight: 600;
+}
+
+.ds-batchbar__scope {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.ds-batchbar__actions {
+  display: flex;
+  gap: var(--space-2);
+}
+
+.ds-batchbar__cancel {
+  margin-left: auto;
+}
+
+/* --- 목록 도구 줄 --------------------------------------------------------- */
+/* 카드 머리줄 안에서 쓴다: [거르기] [아이콘 동작 …] [주 동작]. 동작은 5개를 넘기지 않는다. */
+
+
+
+/* --- 목록 도구 줄 (ds-listtools 대체) ------------------------------------- */
+/* 오른쪽 묶음은 자리가 고정이다. 왼쪽만 상황에 따라 바뀐다(일괄 동작 / 검색 입력). */
+
+.ds-listtoolbar {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.ds-listtoolbar__lead {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.ds-listtoolbar__fixed {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.ds-listtoolbar__search {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+
+
+
+
+/* 걸러진 상태에서는 검색 아이콘이 켜져 보인다 — 왜 행이 적은지 알 수 있게. */
+.ds-iconbutton--on {
+  border-color: var(--border-hairline);
+  background: var(--surface-2);
+  color: var(--accent-text, var(--text-strong));
+}
+
+/* --- 검색 입력 (목록 도구 줄) --------------------------------------------- */
+/* 돋보기는 **안쪽 왼쪽**, ✕는 안쪽 오른쪽 하나뿐이다. 바깥에 ✕를 또 두지 않는다. */
+
+.ds-searchfield {
+  display: flex;
+  min-width: 0;
+  max-width: 28rem;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong, var(--border-hairline));
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  color: var(--text-muted);
+}
+
+.ds-searchfield:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-ring, rgb(70 115 210 / 25%));
+}
+
+.ds-searchfield__input {
+  min-width: 0;
+  height: calc(var(--control-height) + 4px);
+  flex: 1;
+  border: none;
+  background: none;
+  color: var(--text-strong);
+  font-size: var(--font-size-md);
+  outline: none;
+}
+
+.ds-searchfield__input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.ds-searchfield__clear {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: var(--font-size-md);
+  line-height: 1;
+}
+
+.ds-searchfield__clear:hover {
+  color: var(--text-strong);
+}
+
+/* --- 표 머리: 정렬 · 열 옮기기 -------------------------------------------- */
+
+.ds-table__th--movable {
+  cursor: grab;
+}
+
+.ds-table__sort {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.ds-table__sortmark {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  opacity: 0.5;
+}
+
+.ds-table__th[aria-sort] .ds-table__sortmark {
+  color: var(--accent-text, var(--text-strong));
+  opacity: 1;
+}
+
+.ds-table__row--activatable {
+  cursor: default;
+}
+
+/* --- 열 설정 ------------------------------------------------------------- */
+
+.ds-colsettings {
+  position: relative;
+  display: inline-flex;
+}
+
+.ds-colsettings__panel {
+  position: absolute;
+  z-index: 260;
+  top: calc(100% + var(--space-1));
+  right: 0;
+  display: flex;
+  width: 17rem;
+  max-height: 22rem;
+  flex-direction: column;
+  padding: var(--space-2);
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--surface-1);
+  box-shadow: var(--shadow-popover);
+  overflow-y: auto;
+}
+
+.ds-colsettings__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-1) var(--space-2);
+  color: var(--text-muted);
+  font-size: var(--font-size-sm);
+}
+
+.ds-colsettings__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ds-colsettings__item {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-1) var(--space-2);
+}
+
+.ds-colsettings__label {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}

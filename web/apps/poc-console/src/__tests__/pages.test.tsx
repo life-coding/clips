@@ -238,7 +238,8 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
     render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
     expect(screen.queryByText(/부하 생성/)).toBeNull();
-    expect(screen.queryByRole('button', { name: '시작' })).toBeNull();
+    // loadgen 패널이 없다 — 부하는 System › Tools › Log generator에서 건다(J10).
+    expect(screen.queryByText(/EPS 목표|부하 시작/)).toBeNull();
     const calls = vi.mocked(fetch).mock.calls.map(([input]) => String(input));
     expect(calls.some((url) => url.includes('/loadgen'))).toBe(false);
   });
@@ -256,10 +257,8 @@ describe('J10 — System › Ingestion › Listeners (부하 패널 없음, 테�
     render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
     const first = LISTENERS.listeners[0];
-    await act(async () => {
-      screen.getByRole('button', { name: `${first?.protocol}/${first?.port}로 테스트 로그 보내기` }).click();
-    });
-    const flyout = screen.getByRole('complementary', { name: '테스트 로그 보내기' });
+    await pickRowMenu(`${first?.protocol}/${first?.port} 동작`, '테스트 로그 보내기');
+    const flyout = screen.getByRole('dialog', { name: '테스트 로그 보내기' });
     // 대상은 바꿀 수 없는 글이다. 호스트·포트 입력이 없다.
     expect(within(flyout).queryByLabelText(/호스트/)).toBeNull();
     expect(within(flyout).getByText(new RegExp(`${first?.protocol}/${first?.port}`))).toBeTruthy();
@@ -393,8 +392,18 @@ describe('J10 — Monitor › System (어플라이언스 상태)', () => {
   });
 });
 
-describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', () => {
-  it('머리말의 리스너 추가가 플라이아웃을 열고, 추가하면 POST 후 닫는다', async () => {
+/** 행 동작의 `⋯` 더보기를 열고 항목을 고른다(2026-12-16 목록 화면 패턴: 수정·중지·삭제는 더보기 안). */
+async function pickRowMenu(menuLabel: string, item: string | RegExp): Promise<void> {
+  await act(async () => {
+    screen.getByRole('button', { name: menuLabel }).click();
+  });
+  await act(async () => {
+    screen.getByRole('menuitem', { name: item }).click();
+  });
+}
+
+describe('J8 — 수신 화면 리스너 추가 모달·행 동작', () => {
+  it('목록 머리줄의 리스너 추가가 모달을 열고, 추가하면 POST 후 닫는다', async () => {
     const created: unknown[] = [];
     mockFetch([
       route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
@@ -406,24 +415,24 @@ describe('J8 — 수신 화면 리스너 추가 플라이아웃·행 동작', ()
     ]);
     render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
-    // 행마다 중지 버튼이 대상 이름을 단다.
-    expect(screen.getAllByRole('button', { name: /중지$/ }).length).toBeGreaterThan(0);
+    // 행마다 `⋯` 더보기가 대상 이름을 단다. 수정·중지·삭제는 그 안에 있다.
+    expect(screen.getAllByRole('button', { name: /동작$/ }).length).toBeGreaterThan(0);
     await act(async () => {
       screen.getAllByRole('button', { name: '리스너 추가' })[0]?.click();
     });
-    const flyout = screen.getByRole('complementary', { name: '리스너 추가' });
-    fireEvent.change(within(flyout).getByLabelText('포트'), { target: { value: '6514' } });
+    const modal = screen.getByRole('dialog', { name: '리스너 추가' });
+    fireEvent.change(within(modal).getByLabelText('포트'), { target: { value: '6514' } });
     await act(async () => {
-      within(flyout).getByRole('button', { name: '추가' }).click();
+      within(modal).getByRole('button', { name: '추가' }).click();
     });
     await waitFor(() => expect(created).toHaveLength(1));
     expect(created[0]).toMatchObject({ protocol: 'tcp', port: 6514 });
-    await waitFor(() => expect(screen.queryByRole('complementary', { name: '리스너 추가' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: '리스너 추가' })).toBeNull());
   });
 });
 
 describe('J11 — 리스너 저장(S5): 적용 대기 배지, 중지는 PUT enabled:false, http 리스너는 테스트 로그 불가', () => {
-  it('pending은 "적용 대기", 중지는 본문 전체를 PUT하고, 수정 플라이아웃에 장비 유형 칸이 없다', async () => {
+  it('pending은 "적용 대기", 중지는 본문 전체를 PUT하고, 수정 모달에 장비 유형 칸이 없다', async () => {
     const puts: { url: string; body: unknown }[] = [];
     const listeners = {
       ...LISTENERS,
@@ -443,25 +452,182 @@ describe('J11 — 리스너 저장(S5): 적용 대기 배지, 중지는 PUT enab
     ]);
     render(<ListenersPage />);
     await waitFor(() => expect(screen.getByText('적용 대기')).toBeTruthy());
-    expect((screen.getByRole('button', { name: 'udp/514로 테스트 로그 보내기' }) as HTMLButtonElement).disabled).toBe(true);
-    expect((screen.getByRole('button', { name: 'http/8081로 테스트 로그 보내기' }) as HTMLButtonElement).disabled).toBe(true);
+    // 테스트 로그는 `⋯` 안에 있다. udp(적용 대기)·http는 보낼 수 없어 항목이 흐려진다.
+    for (const menuLabel of ['udp/514 동작', 'http/8081 동작']) {
+      await act(async () => {
+        screen.getByRole('button', { name: menuLabel }).click();
+      });
+      expect((screen.getByRole('menuitem', { name: '테스트 로그 보내기' }) as HTMLButtonElement).disabled).toBe(true);
+      await act(async () => {
+        screen.getByRole('button', { name: menuLabel }).click();
+      });
+    }
 
-    await act(async () => {
-      screen.getByRole('button', { name: 'udp/514 중지' }).click();
-    });
+    await pickRowMenu('udp/514 동작', '중지');
     await waitFor(() => expect(puts).toHaveLength(1));
     expect(puts[0]?.body).toEqual({ protocol: 'udp', port: 514, name: 'syslog-udp', bind: '0.0.0.0', enabled: false });
     const url = vi.mocked(fetch).mock.calls.map(([input]) => String(input)).find((entry) => entry.includes('/api/v1/ops/listeners/udp-514'));
     expect(url).toBe('/api/v1/ops/listeners/udp-514');
 
+    // 수정은 행을 **두 번 누르면** 열린다(2026-12-17). `⋯` 안에도 같은 항목이 있다.
     await act(async () => {
-      screen.getByRole('button', { name: 'udp/514 수정' }).click();
+      fireEvent.doubleClick(screen.getByText('syslog-udp'));
     });
-    const flyout = screen.getByRole('complementary', { name: '리스너 수정' });
-    expect(within(flyout).queryByLabelText(/장비 유형/)).toBeNull();
-    expect((within(flyout).getByLabelText('포트') as HTMLInputElement).value).toBe('514');
-    fireEvent.change(within(flyout).getByLabelText('프로토콜'), { target: { value: 'tls' } });
-    expect(within(flyout).getByRole('alert').textContent).toMatch(/TLS 프로필/);
+    const modal = screen.getByRole('dialog', { name: /리스너 수정/ });
+    expect(within(modal).queryByLabelText(/장비 유형/)).toBeNull();
+    expect((within(modal).getByLabelText('포트') as HTMLInputElement).value).toBe('514');
+    fireEvent.change(within(modal).getByLabelText('프로토콜'), { target: { value: 'tls' } });
+    expect(within(modal).getByRole('alert').textContent).toMatch(/TLS 프로필/);
+  });
+});
+
+describe('목록 화면 공통 패턴 — 고르기·일괄 동작·행 동작 비활성 (2026-12-17)', () => {
+  it('행을 고르면 일괄 동작이 나오되 추가·새로 고침·검색은 자리를 지키고, 행 동작은 못 누른다', async () => {
+    const puts: { readonly body: Record<string, unknown> }[] = [];
+    mockFetch([
+      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      {
+        test: (url: string, method: string) => url.includes('/api/v1/ops/listeners/') && method === 'PUT',
+        reply: (body: unknown) => {
+          puts.push({ body: body as Record<string, unknown> });
+          return { ...LISTENERS.listeners[0], status: 'pending' };
+        },
+      },
+      route('/api/v1/ops/listeners', 'GET', () => LISTENERS),
+    ]);
+    render(<ListenersPage />);
+    await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
+
+    // 고르기 전: 추가 단추가 보이고 일괄 바는 없다.
+    expect(screen.queryByRole('toolbar', { name: '고른 항목 동작' })).toBeNull();
+    const first = LISTENERS.listeners[0];
+    const rowBox = screen.getByRole('checkbox', { name: `리스너 ${first?.id} 고르기` });
+    await act(async () => {
+      fireEvent.click(rowBox);
+    });
+
+    // 고른 뒤: 일괄 동작이 나오고 **분모**를 적는다.
+    const bar = screen.getByRole('toolbar', { name: '고른 항목 동작' });
+    expect(bar.textContent).toMatch(/1개 선택/);
+    expect(bar.textContent).toMatch(new RegExp(`${LISTENERS.listeners.length}개 중`));
+    // 오른쪽 묶음은 자리를 지킨다(2026-12-17 결정) — 고른 채로도 새로 만들 수 있어야 한다.
+    expect(screen.getByRole('button', { name: '리스너 추가' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '목록 다시 읽기' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: '검색' })).toBeTruthy();
+    // 하나만 골랐으므로 수정이 일괄 동작에 함께 나온다.
+    expect(within(bar).getByRole('button', { name: '수정' })).toBeTruthy();
+
+    // 행 동작(`⋯`)은 흐려져 못 누른다(Carbon 지침).
+    const cell = screen.getByRole('button', { name: `${first?.protocol}/${first?.port} 동작` }).closest('td');
+    expect(cell?.getAttribute('aria-disabled')).toBe('true');
+    // 중지·시작은 단추 하나다 — 돌고 있으면 "중지", 모두 멈춰 있으면 "시작"(2026-12-17).
+    expect(within(bar).queryByRole('button', { name: '시작' })).toBeNull();
+
+    // 일괄 중지는 고른 것마다 PUT enabled:false를 보낸다.
+    await act(async () => {
+      within(bar).getByRole('button', { name: '중지' }).click();
+    });
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]?.body).toMatchObject({ enabled: false });
+
+    // 취소하면 일괄 동작이 사라진다.
+    await act(async () => {
+      within(screen.getByRole('toolbar', { name: '고른 항목 동작' })).getByRole('button', { name: '취소' }).click();
+    });
+    await waitFor(() => expect(screen.queryByRole('toolbar', { name: '고른 항목 동작' })).toBeNull());
+    expect(screen.getByRole('button', { name: '리스너 추가' })).toBeTruthy();
+  });
+});
+
+describe('목록 화면 공통 패턴 — 검색 아이콘 (2026-12-17)', () => {
+  it('검색은 늘 아이콘으로 있고, 누르면 펴지며, 거르면 행이 줄고 몇 개 중 몇 개인지 적는다', async () => {
+    const two = {
+      ...LISTENERS,
+      listeners: [
+        LISTENERS.listeners[0]!,
+        { ...LISTENERS.listeners[0]!, id: 'tcp-1514', name: 'syslog-tcp', protocol: 'tcp' as const, port: 1514 },
+      ],
+    };
+    mockFetch([
+      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      route('/api/v1/ops/listeners', 'GET', () => two),
+    ]);
+    render(<ListenersPage />);
+    await waitFor(() => expect(screen.getByText('syslog-tcp')).toBeTruthy());
+
+    // 행이 둘뿐이어도 검색 아이콘은 있다(행 수 임계로 숨기지 않는다).
+    await act(async () => {
+      screen.getByRole('button', { name: '검색' }).click();
+    });
+    await act(async () => {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'tcp' } });
+    });
+    // 거르면 그 행만 남고, 개수는 **한 곳에서만** 적는다(카드 머리).
+    await waitFor(() => expect(screen.queryByText('syslog-udp')).toBeNull());
+    expect(screen.getByText('2개 중 1개')).toBeTruthy();
+
+    // ✕는 하나다: 글이 있으면 지우고, 비면 닫는다.
+    await act(async () => {
+      screen.getByRole('button', { name: '검색어 지우기' }).click();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: '검색 닫기' }).click();
+    });
+    await waitFor(() => expect(screen.getByText('syslog-udp')).toBeTruthy());
+  });
+});
+
+describe('목록 화면 공통 패턴 — 표 정렬·열 설정 (2026-12-17)', () => {
+  it('머리를 누르면 정렬이 돌고, 열 설정으로 열을 숨기고 순서를 바꾼다', async () => {
+    window.localStorage.clear();
+    const three = {
+      ...LISTENERS,
+      listeners: [
+        { ...LISTENERS.listeners[0]!, id: 'tcp-3', name: 'c', port: 3 },
+        { ...LISTENERS.listeners[0]!, id: 'tcp-1', name: 'a', port: 1 },
+        { ...LISTENERS.listeners[0]!, id: 'tcp-2', name: 'b', port: 2 },
+      ],
+    };
+    mockFetch([
+      route('/api/v1/ops/pipeline', 'GET', () => SNAPSHOT),
+      route('/api/v1/ops/listeners', 'GET', () => three),
+    ]);
+    render(<ListenersPage />);
+    await waitFor(() => expect(screen.getByText('c')).toBeTruthy());
+
+    // 이름 칸의 자리는 열 설정으로 바뀔 수 있으니 머리에서 찾는다.
+    const nameAt = [...document.querySelectorAll('thead th')].findIndex((th) => (th.textContent ?? '').startsWith('이름'));
+    const names = (): readonly string[] =>
+      [...document.querySelectorAll('tbody tr')].map((tr) => tr.querySelectorAll('td')[nameAt]?.textContent ?? '');
+    // 받은 차례 그대로
+    expect(names()).toEqual(['c', 'a', 'b']);
+
+    // 이름 머리를 누르면 오름차순
+    await act(async () => {
+      screen.getByRole('button', { name: /^이름/u }).click();
+    });
+    expect(names()).toEqual(['a', 'b', 'c']);
+    // 한 번 더 누르면 내림차순
+    await act(async () => {
+      screen.getByRole('button', { name: /^이름/u }).click();
+    });
+    expect(names()).toEqual(['c', 'b', 'a']);
+    // 또 누르면 정렬이 풀려 원래 차례로 돌아온다
+    await act(async () => {
+      screen.getByRole('button', { name: /^이름/u }).click();
+    });
+    expect(names()).toEqual(['c', 'a', 'b']);
+
+    // 열 설정으로 '바인드' 열을 숨긴다
+    await act(async () => {
+      screen.getByRole('button', { name: '열 설정' }).click();
+    });
+    const panel = screen.getByRole('dialog', { name: '열 설정' });
+    expect(screen.getByRole('columnheader', { name: /바인드/u })).toBeTruthy();
+    await act(async () => {
+      within(panel).getByLabelText('바인드').click();
+    });
+    await waitFor(() => expect(screen.queryByRole('columnheader', { name: /바인드/u })).toBeNull());
   });
 });
 
