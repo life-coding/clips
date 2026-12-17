@@ -102,6 +102,16 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** 행 동작의 `⋯` 더보기를 열고 항목을 고른다(docs/ui/list-screen.md §7). */
+async function pickRowMenu(menuLabel: string, item: string | RegExp): Promise<void> {
+  await act(async () => {
+    screen.getByRole('button', { name: menuLabel }).click();
+  });
+  await act(async () => {
+    screen.getByRole('menuitem', { name: item }).click();
+  });
+}
+
 describe('System › Devices 모델 (J11)', () => {
   const active = DEVICES.filter((entry) => entry.deleted_at === null);
 
@@ -263,9 +273,7 @@ describe('System › Devices 화면 (J11)', () => {
     installFakeApi();
     render(<DevicesPage />);
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
-    await act(async () => {
-      screen.getByRole('button', { name: 'hq-fw-01 HTTP 토큰' }).click();
-    });
+    await pickRowMenu('hq-fw-01 동작', /HTTP 토큰/u);
     let flyout = screen.getByRole('complementary', { name: 'HTTP 수집 토큰' });
     expect(within(flyout).getByText('활성 토큰이 없다')).toBeTruthy();
     fireEvent.change(within(flyout).getByLabelText('새 토큰 이름(선택)'), { target: { value: '2026-12' } });
@@ -281,9 +289,7 @@ describe('System › Devices 화면 (J11)', () => {
       within(flyout).getAllByRole('button', { name: '닫기' }).at(-1)!.click();
     });
     expect(document.body.textContent).not.toContain(ISSUED);
-    await act(async () => {
-      screen.getByRole('button', { name: 'hq-fw-01 HTTP 토큰' }).click();
-    });
+    await pickRowMenu('hq-fw-01 동작', /HTTP 토큰/u);
     flyout = screen.getByRole('complementary', { name: 'HTTP 수집 토큰' });
     expect(within(flyout).queryByLabelText('발급한 토큰 원문')).toBeNull();
     expect(within(flyout).getByText('tok-1')).toBeTruthy();
@@ -295,9 +301,7 @@ describe('System › Devices 화면 (J11)', () => {
     render(<DevicesPage />);
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
     expect(screen.queryByText('old-ips')).toBeNull();
-    await act(async () => {
-      screen.getByRole('button', { name: 'hq-fw-01 삭제' }).click();
-    });
+    await pickRowMenu('hq-fw-01 동작', '삭제');
     const flyout = screen.getByRole('complementary', { name: '장비 삭제' });
     expect(within(flyout).getByText(/저장된 로그와 검색 결과의 장비 이름은 그대로다/)).toBeTruthy();
     await act(async () => {
@@ -311,6 +315,7 @@ describe('System › Devices 화면 (J11)', () => {
     });
     await waitFor(() => expect(screen.getByText('hq-fw-01')).toBeTruthy());
     expect(screen.getAllByText('삭제됨')).toHaveLength(2);
-    expect(screen.queryByRole('button', { name: 'hq-fw-01 수정' })).toBeNull();
+    // 삭제된 장비에는 동작이 없다 — 상태 열이 "삭제됨"을 말한다.
+    expect(screen.queryByRole('button', { name: 'hq-fw-01 동작' })).toBeNull();
   });
 });
