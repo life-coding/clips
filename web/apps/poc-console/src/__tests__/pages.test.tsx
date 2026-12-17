@@ -71,7 +71,7 @@ describe('System › Ingestion › Status — 파이프라인 전 구간 (옛 �
     await act(async () => {
       source?.emit('snapshot', SNAPSHOT);
     });
-    await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('실시간 연결됨')).toBeTruthy());
     // 수신 EPS 20,000이 단계도와 타일에 보인다.
     await waitFor(() => expect(screen.getAllByText(/20,000/).length).toBeGreaterThan(0));
 
@@ -130,13 +130,13 @@ describe('System › Ingestion › Status — 파이프라인 전 구간 (옛 �
       act(() => {
         source?.emit('snapshot', SNAPSHOT);
       });
-      expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy();
+      expect(screen.getByText('실시간 연결됨')).toBeTruthy();
 
       // 3초 넘게 스냅샷이 없으면 stalled로 내려간다.
       act(() => {
         vi.advanceTimersByTime(3500);
       });
-      expect(screen.getByText('데이터 없음 — 스냅샷이 끊겼다')).toBeTruthy();
+      expect(screen.getByText('실시간 값 멈춤')).toBeTruthy();
       expect(screen.getByText('지표가 들어오지 않는다')).toBeTruthy();
       // 단계도의 네 단계가 모두 데이터 없음이다.
       expect(screen.getAllByText('데이터 없음').length).toBeGreaterThanOrEqual(4);
@@ -290,7 +290,7 @@ describe('J10 — System › Ingestion › Status 단계 상세', () => {
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);
     });
-    await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('실시간 연결됨')).toBeTruthy());
   }
 
   it('정상이면 수신 상세(리스너별·장비 유형별)를 먼저 보이고, 단계를 누르면 그 단계의 상세로 바꾼다', async () => {
@@ -638,7 +638,7 @@ describe('J4 — Status 위계·드릴다운', () => {
     await act(async () => {
       FakeEventSource.latest()?.emit('snapshot', snapshot);
     });
-    await waitFor(() => expect(screen.getByText('수신 중 (1초 주기)')).toBeTruthy());
+    await waitFor(() => expect(screen.getByText('실시간 연결됨')).toBeTruthy());
   }
 
   it('KPI에서 최근 15분 검색으로 내려간다 (P2)', async () => {
