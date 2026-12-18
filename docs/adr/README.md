@@ -18,6 +18,7 @@
 | [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 승인 | 2026-12-20 |
 | [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 승인 | 2026-12-03 |
 | [0012](0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 | 2026-12-12 |
+| [0013](0013-ingest-language.md) | clips-ingest·clips-forwarder 구현 언어 (Go) | 승인 | 2026-12-18 |
 
 > **상태 점검 (2026-12-20):** ADR-0001~0010이 *제안* 상태인 채로 쓰이고 구현돼 있어 코드·계약과 대조했다 → [status-review-2026-12-20.md](status-review-2026-12-20.md). 결정 내용에 틀린 것은 없었고, 미구현은 **④ platform 계층을 아직 열지 않은 것**으로 모인다.
 
