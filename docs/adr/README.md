@@ -18,6 +18,7 @@
 | [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 | 2026-12-01 |
 | [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 승인 | 2026-12-03 |
 | [0012](0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 | 2026-12-12 |
+| [0013](0013-ingest-language.md) | clips-ingest·clips-forwarder 구현 언어 (Go) | 승인 | 2026-12-18 |
 
 ### 추가 작성 후보
 
