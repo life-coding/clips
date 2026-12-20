@@ -27,7 +27,12 @@ public interface DeviceReferences {
         /** 로그 유형이 있는가(내장 또는 사용자 등록). */
         boolean logTypeExists(String logTypeId);
 
-        /** 그 테넌트에 사이트가 있는가. */
+        /**
+         * 그 테넌트에 사이트가 있는가.
+         *
+         * <p>온프레미스 구현은 기본 사이트(0)만 참으로 본다 — 조직 트리(ADR-0002 §3)가 아직 없어
+         * 대조할 대장이 없고, 없는 사이트를 가리키는 값을 받으면 그 장비의 로그가 조용히 사라진다.
+         */
         boolean siteExists(long tenantId, long siteId);
     }
 }
