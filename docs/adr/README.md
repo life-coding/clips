@@ -6,18 +6,20 @@
 
 | ADR | 제목 | 상태 | 날짜 |
 |---|---|---|---|
-| [0001](0001-layered-architecture-and-module-boundaries.md) | 계층 구조와 모듈 경계 | 제안 | 2026-12-01 |
-| [0002](0002-organization-tenant-hierarchy.md) | 조직(테넌트) 계층 모델 | 제안 | 2026-12-01 |
-| [0003](0003-permission-model.md) | 권한 모델 | 제안 | 2026-12-01 |
-| [0004](0004-device-model-and-connector.md) | 장비 모델과 장비 커넥터 | 제안 | 2026-12-01 |
-| [0005](0005-postgresql-schema-separation.md) | PostgreSQL 스키마 분리 | 제안 | 2026-12-01 |
-| [0006](0006-audit-log-model.md) | 감사로그 모델 | 제안 | 2026-12-01 |
-| [0007](0007-job-execution-framework.md) | 작업 실행 프레임워크 | 제안 | 2026-12-01 |
-| [0008](0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 제안 | 2026-12-01 |
-| [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 제안 | 2026-12-01 |
-| [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 제안 | 2026-12-01 |
+| [0001](0001-layered-architecture-and-module-boundaries.md) | 계층 구조와 모듈 경계 | 승인 | 2026-12-20 |
+| [0002](0002-organization-tenant-hierarchy.md) | 조직(테넌트) 계층 모델 | 승인 | 2026-12-20 |
+| [0003](0003-permission-model.md) | 권한 모델 | 승인 | 2026-12-20 |
+| [0004](0004-device-model-and-connector.md) | 장비 모델과 장비 커넥터 | 승인 | 2026-12-20 |
+| [0005](0005-postgresql-schema-separation.md) | PostgreSQL 스키마 분리 | 승인 | 2026-12-20 |
+| [0006](0006-audit-log-model.md) | 감사로그 모델 | 승인 | 2026-12-20 |
+| [0007](0007-job-execution-framework.md) | 작업 실행 프레임워크 | 승인 | 2026-12-20 |
+| [0008](0008-api-and-naming-conventions.md) | API 경로·버전과 이름 규칙 | 승인 | 2026-12-20 |
+| [0009](0009-data-engine-device-neutrality.md) | 데이터 엔진의 장비 중립성 | 승인 | 2026-12-20 |
+| [0010](0010-metadata-store.md) | 메타데이터 저장소 선택과 최소 유지 원칙 | 승인 | 2026-12-20 |
 | [0011](0011-ocsf-conformance.md) | OCSF 준수 방식 (평탄화 저장, 분류 필드, 버전·확장 규칙) | 승인 | 2026-12-03 |
 | [0012](0012-primary-log-store.md) | 기본 로그 저장소 선택 (ClickHouse) | 승인 | 2026-12-12 |
+
+> **상태 점검 (2026-12-20):** ADR-0001~0010이 *제안* 상태인 채로 쓰이고 구현돼 있어 코드·계약과 대조했다 → [status-review-2026-12-20.md](status-review-2026-12-20.md). 결정 내용에 틀린 것은 없었고, 미구현은 **④ platform 계층을 아직 열지 않은 것**으로 모인다.
 
 ### 추가 작성 후보
 
