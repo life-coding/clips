@@ -16,6 +16,9 @@ public final class ProblemTypes {
     public static final String INTERNAL_ERROR = "urn:problem:common.internal-error";
     /** 요청 본문이 그 API의 크기 상한을 넘었다 (common.yaml §7, S4). {@code detail}에 상한을 바이트로 적는다. */
     public static final String PAYLOAD_TOO_LARGE = "urn:problem:common.payload-too-large";
+
+    /** 503. 하위 구성요소를 쓸 수 없다 (common.yaml §1). */
+    public static final String SERVICE_UNAVAILABLE = "urn:problem:common.service-unavailable";
     /** DSL 파싱 실패. {@code errors[].column}에 열 번호를 담는다. */
     public static final String DSL_PARSE_ERROR = "urn:problem:data.query.dsl-parse-error";
     /** 시간 범위가 없다. */

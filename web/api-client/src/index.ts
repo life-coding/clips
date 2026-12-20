@@ -9,6 +9,7 @@ export * from './problem.js';
 export * from './http.js';
 export * from './connection.js';
 export * from './data-query.js';
+export * from './jobs.js';
 export * from './ops-metrics.js';
 export * from './pipeline-stream.js';
 export * from './metrics.js';

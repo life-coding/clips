@@ -77,6 +77,13 @@ public final class QueryApi {
     private final ContentEndpoints content;
 
     /**
+     * 내보내기·작업 엔드포인트. <b>빈 값일 수 있다</b> — PostgreSQL이 설정되지 않으면 작업 저장소가 없다.
+     * 그때는 503을 준다(수신 설정 API가 같은 상황에서 쓰는 방식과 같다).
+     */
+    private final java.util.concurrent.atomic.AtomicReference<ExportEndpoints> export =
+            new java.util.concurrent.atomic.AtomicReference<>();
+
+    /**
      * 사전·프리셋을 {@code :schema:model}의 생성물에서 읽어 조립한다. 생성물은 프로세스에서 한 번만 읽는다.
      *
      * @param executor 질의를 실행하는 유일한 경로. 테넌트·상한이 여기서 주입된다
@@ -121,6 +128,28 @@ public final class QueryApi {
         this.catalog = new CatalogEndpoints(dictionaries, presets);
         this.deviceTypes = new DeviceTypesEndpoint(new DeviceTypePresence(executor, dictionaries));
         this.content = new ContentEndpoints(contentBoards);
+    }
+
+    /**
+     * 내보내기·작업 엔드포인트를 꽂는다. 조립(bootstrap)이 PostgreSQL을 확인한 뒤 한 번 부른다.
+     *
+     * <p>왜 생성자가 아닌가: 작업 저장소는 PostgreSQL이 있어야 만들 수 있고, 그 판단은 조립이 한다.
+     * 생성자로 받으면 이 클래스를 쓰는 모든 자리가 PostgreSQL을 알아야 한다.
+     *
+     * @throws IllegalStateException 두 번 꽂으려 할 때. 조용히 덮어쓰면 어느 쪽이 도는지 알 수 없다
+     */
+    public void useExport(ExportEndpoints endpoints) {
+        if (!export.compareAndSet(null, java.util.Objects.requireNonNull(endpoints, "endpoints"))) {
+            throw new IllegalStateException("내보내기 엔드포인트가 이미 꽂혀 있다");
+        }
+    }
+
+    private ExportEndpoints exportEndpoints() {
+        ExportEndpoints endpoints = export.get();
+        if (endpoints == null) {
+            throw new IllegalStateException("내보내기 엔드포인트가 없다 — route가 먼저 걸렀어야 한다");
+        }
+        return endpoints;
     }
 
     /**
@@ -231,10 +260,19 @@ public final class QueryApi {
     private void route(ApiRequest request, String requestId, StreamingResponse response)
             throws QueryException, IOException {
         QueryCaller caller = identity.callerOf(request, requestId);
+        if (ExportEndpoints.handles(request.path()) && export.get() == null) {
+            // PostgreSQL이 없어 작업 저장소를 못 만들었다. 수신 설정 API와 같은 방식으로 알린다.
+            response.complete(ApiResponse.problem(Problems.of(ProblemTypes.SERVICE_UNAVAILABLE,
+                    "내보내기를 쓸 수 없다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다", requestId)));
+            return;
+        }
         if ("POST".equals(request.method())) {
             switch (request.path()) {
                 case SEARCH_PATH:
                     search(request, caller, response);
+                    return;
+                case ExportEndpoints.EXPORT_PATH:
+                    response.complete(exportEndpoints().create(request, caller));
                     return;
                 case STATS_PATH:
                     response.complete(stats(request, caller));
@@ -251,10 +289,29 @@ public final class QueryApi {
                 response.complete(found.get());
                 return;
             }
+        } else if ("DELETE".equals(request.method())) {
+            // 작업 취소(ADR-0007 §결정 4). DELETE를 쓰는 유일한 자리다.
+            Optional<ApiResponse> cancelled = cancelJob(request, caller);
+            if (cancelled.isPresent()) {
+                response.complete(cancelled.get());
+                return;
+            }
         }
         // 405를 쓰지 않는 이유: 문제 유형 등록부(spec/openapi/common.yaml §1)에 그 유형이 없다.
         response.complete(ApiResponse.problem(
                 Problems.of(ProblemTypes.NOT_FOUND, "그런 엔드포인트가 없다", requestId)));
+    }
+
+    /** 작업 취소. 취소 경로가 아니면 빈 값. */
+    private Optional<ApiResponse> cancelJob(ApiRequest request, QueryCaller caller) {
+        String path = request.path();
+        if (!path.startsWith(ExportEndpoints.JOB_PREFIX)) {
+            return Optional.empty();
+        }
+        return Optional.of(ExportEndpoints.jobIdOf(path)
+                .map(id -> exportEndpoints().cancel(id, caller))
+                .orElseGet(() -> ApiResponse.problem(
+                        Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", caller.requestId()))));
     }
 
     /** GET 엔드포인트. 경로가 GET 엔드포인트가 아니면 빈 값. */
@@ -280,6 +337,21 @@ public final class QueryApi {
         if (path.startsWith(ContentEndpoints.BOARD_PREFIX)) {
             // ID 검증(ContentId 규칙)은 ContentEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.
             return Optional.of(content.board(request, path.substring(ContentEndpoints.BOARD_PREFIX.length()), caller));
+        }
+        if (ExportEndpoints.JOBS_PATH.equals(path)) {
+            return Optional.of(exportEndpoints().list(request, caller));
+        }
+        if (ExportEndpoints.isDownload(path)) {
+            return Optional.of(ExportEndpoints.jobIdOf(path)
+                    .map(id -> exportEndpoints().download(id, caller))
+                    .orElseGet(() -> ApiResponse.problem(
+                            Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", requestId))));
+        }
+        if (path.startsWith(ExportEndpoints.JOB_PREFIX)) {
+            return Optional.of(ExportEndpoints.jobIdOf(path)
+                    .map(id -> exportEndpoints().job(id, caller))
+                    .orElseGet(() -> ApiResponse.problem(
+                            Problems.of(ProblemTypes.NOT_FOUND, "작업 ID가 없다", requestId))));
         }
         if (path.startsWith(DICTIONARY_PREFIX)) {
             // 이름 검증(DictionaryName 규칙)은 CatalogEndpoints가 한다. '/'가 더 든 경로도 거기서 400이 된다.

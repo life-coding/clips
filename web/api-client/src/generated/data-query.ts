@@ -139,6 +139,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/logs/export": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 원본 내보내기 작업 만들기
+         * @description 검색 조건 그대로 **원본을 파일로** 내보내는 작업을 만든다(SS-R17).
+         *
+         *     **언제나 작업이다**(SS-D17). 작아도 동기로 돌려주지 않는다 — 크기에 따라 동작이 갈리면
+         *     사용자가 어느 쪽인지 예측할 수 없다. 상태는 `GET /api/v1/jobs/{jobId}`(jobs.yaml)로 본다.
+         *
+         *     # 상한은 크기 하나다 (SS-D16)
+         *
+         *     **1 GiB.** 건수 상한은 두지 않는다 — 줄 길이가 장비마다 10배 넘게 달라 건수로는
+         *     디스크·메모리를 예측하지 못한다.
+         *
+         *     | 언제 | 무엇을 하나 |
+         *     |---|---|
+         *     | 요청할 때 추정이 넘음 | `422 logs.export.too-large`. 추정 바이트와 함께 **기간·조건을 좁히라고** 안내한다 |
+         *     | 실행 중 추정이 빗나감 | 작업을 실패시키지 않는다. 1 GiB에서 끊고 `partially_succeeded` + `resume_from`(jobs.yaml `ExportJobResult`) |
+         *
+         *     추정이 틀릴 수 있는데도 사전 검사를 두는 이유: 10 GiB짜리를 1 GiB씩 열 번 받게 하는 것보다
+         *     **처음에 좁히라고 말해 주는 쪽**이 낫다. 끊기는 것은 예외이지 정상 경로가 아니다.
+         *
+         *     # 범위는 저장 중인 데이터까지다 (SS-D15)
+         *
+         *     저장소 보관 기간이 지난 원본은 내보내지 않는다(아카이브로 가지 않는다). 요청 기간이
+         *     보관 기간 밖으로 넘어가면 **범위를 잘라 내보내고** 그 사실을 결과에 적는다
+         *     (`range_clamped`·`effective_range`). 조용히 빈 결과를 주지 않는다.
+         *
+         *     # 대상 (LO-D15)
+         *
+         *     검색 결과만이 아니라 **격리분**과 **`log_raw`**(미등록·분류 없는 레코드)도 같은 경로로 내보낸다.
+         *     등록되지 않은 로그는 검색으로 꺼낼 수 없어서, 등록 전 판단 근거로 필요하다.
+         *
+         *     # 감사
+         *
+         *     작업 생성과 결과 받기 **둘 다** 감사로그를 남긴다(SS-N7·SS-D18, audit.yaml).
+         *
+         */
+        post: operations["createLogExport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/logs/export/{jobId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: components["schemas"]["JobId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 내보내기 결과 파일 받기
+         * @description 끝난 작업의 파일을 받는다. **받는 것도 감사로그를 남긴다**(SS-D18).
+         *
+         *     `partially_succeeded`여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
+         *
+         *     파일은 **7일 뒤 지워진다**(SS-D18, 격리분 IC-D1과 같은 값). 만료 시각은
+         *     작업의 `result.download_expires_at`에 있다. 지난 뒤 부르면 `410 logs.export.expired`다.
+         *
+         */
+        get: operations["downloadLogExport"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/logs/fields": {
         parameters: {
             query?: never;
@@ -673,6 +753,119 @@ export interface components {
          * @enum {string}
          */
         FieldType: "string" | "int32" | "int64" | "double" | "bool" | "ip" | "country" | "timestamp" | "string[]" | "int64[]";
+        /** 작업 */
+        Job: {
+            /** @description 몇 번째 실행인가. 재시작 복구로 다시 돌면 늘어난다(ADR-0007 §결정 4).
+             *     **1보다 크면 앞선 시도가 끊겼다는 뜻**이라 화면이 알려 주는 편이 낫다.
+             *      */
+            attempt?: number;
+            created_at: components["schemas"]["Timestamp"];
+            /** @description 만든 주체 ID (사용자 또는 API 클라이언트) */
+            created_by: string;
+            error?: components["schemas"]["JobError"] | null;
+            finished_at?: components["schemas"]["Timestamp"] | null;
+            id: components["schemas"]["JobId"];
+            kind: components["schemas"]["JobKind"];
+            progress?: components["schemas"]["JobProgress"] | null;
+            /** @description 끝난 작업의 결과. 모양은 **작업 종류마다 다르다** — 내보내기는
+             *     `ExportJobResult`(data-query.yaml 아님, 아래 참고)다. 끝나지 않았으면 `null`.
+             *      */
+            result?: Record<string, unknown> | null;
+            started_at?: components["schemas"]["Timestamp"] | null;
+            state: components["schemas"]["JobState"];
+        };
+        /** 실패 이유 */
+        JobError: {
+            /** @description 기계가 보는 이유. `Problem.code`와 같은 형식이다 */
+            code: string;
+            /** @description 사람이 보는 이유. **비밀정보를 담지 않는다** */
+            message: string;
+        };
+        /** @description 작업 ID. 불투명 문자열이다 */
+        JobId: string;
+        /**
+         * @description 작업 종류. `<도메인>.<동작>` 형식이고, **platform-job은 이 값의 의미를 모른다**
+         *     (ADR-0007 §결정 1 — 종류별 핸들러가 등록한다).
+         *
+         * @example logs.export
+         */
+        JobKind: string;
+        /** 진행률 */
+        JobProgress: {
+            /** @description 지금까지 처리한 양 */
+            done: number;
+            /** @description 전체. **모를 수 있다** — 내보내기는 다 뽑아 보기 전에는 바이트 수를 모른다(추정치만 안다).
+             *     모르면 `null`이고, 화면은 그때 퍼센트 대신 처리량만 보인다.
+             *      */
+            total?: number | null;
+            unit: components["schemas"]["JobProgressUnit"];
+        };
+        /**
+         * @description 진행률 단위. 작업 종류가 정한다
+         * @enum {string}
+         */
+        JobProgressUnit: "bytes" | "rows" | "targets";
+        /**
+         * @description ADR-0007 §결정 1의 상태
+         * @enum {string}
+         */
+        JobState: "pending" | "running" | "succeeded" | "partially_succeeded" | "failed" | "cancelled";
+        /**
+         * 내보내기 형식
+         * @description **기본은 원본 그대로**다(SS-D13). 정규화된 칸은 선택이다.
+         *
+         *     | 값 | 내용 |
+         *     |---|---|
+         *     | `raw` | 받은 줄 그대로. 줄 단위 텍스트 |
+         *     | `raw_ndjson` | 원본 + 메타(시각·장비·엔진)를 줄마다 JSON으로 |
+         *     | `csv` | 정규화된 칸 |
+         *     | `ndjson` | 정규화된 칸을 줄마다 JSON으로 |
+         *
+         * @default raw
+         * @enum {string}
+         */
+        LogExportFormat: "raw" | "raw_ndjson" | "csv" | "ndjson";
+        /**
+         * 내보내기 요청
+         * @description **지금 보이는 쪽이 아니라 조건 전체**를 대상으로 한다(SS-D14). 페이징 값은 받지 않는다.
+         *
+         */
+        LogExportRequest: {
+            /** @description 필터 DSL. 빈 문자열이나 생략은 "조건 없음"이다.
+             *     `ir`과 **함께 보내면 거절한다** — 검색과 같은 규칙이다.
+             *      */
+            dsl?: string;
+            /** @description 생략하면 서버가 기본 엔진을 고른다 */
+            engine?: components["schemas"]["EngineName"];
+            format?: components["schemas"]["LogExportFormat"];
+            /**
+             * @description 파일 머리에 **질의 조건·기간·엔진·건수·근사 여부**를 적을까(SS-R17 순서·완전성).
+             *     기본 `true` — 내보낸 파일만 보고도 무엇인지 알 수 있어야 한다.
+             *
+             * @default true
+             */
+            include_meta_header?: boolean;
+            /** @description IR을 직접 줄 때. 저장된 질의에서 바로 내보낼 때 쓴다 */
+            ir?: components["schemas"]["QueryIr"];
+            target?: components["schemas"]["LogExportTarget"];
+            /** @description **필수**다. 보관 기간 밖으로 넘어가면 범위를 잘라 내보내고 그 사실을 결과에 적는다
+             *     (SS-D15 — `range_clamped`).
+             *      */
+            time_range: components["schemas"]["TimeRange"];
+        };
+        /**
+         * 내보내기 대상
+         * @description 무엇을 내보내나 (LO-D15). **같은 경로를 쓰고 대상만 다르다** — 내보내기를 두 번 만들지 않는다.
+         *
+         *     | 값 | 무엇 | 왜 필요한가 |
+         *     |---|---|---|
+         *     | `search` | 저장된 레코드의 원본(`raw`) | 기본 |
+         *     | `quarantine` | 격리분(처음 보는 로그, 7일) | 등록 전 판단 근거. **검색으로 꺼낼 수 없다** |
+         *     | `log_raw` | 미등록·분류 없는 레코드 | 같음 |
+         *
+         * @enum {string}
+         */
+        LogExportTarget: "search" | "quarantine" | "log_raw";
         /**
          * 로그 한 건
          * @description 필드는 이름 → 값 맵이다. 카테고리마다 필드가 다르므로 고정 속성으로 두지 않는다
@@ -1197,6 +1390,110 @@ export interface operations {
             400: components["responses"]["BadRequest"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    createLogExport: {
+        parameters: {
+            query?: never;
+            header?: {
+                /** @description 같은 키로 두 번 요청하면 **작업이 하나만 생긴다**(ADR-0007 §결정 4).
+                 *     화면이 단추 두 번 눌림을 막는 용도다.
+                 *      */
+                "Idempotency-Key"?: string;
+                /** @description 요청 추적 ID (ADR-0008). 감사로그와 연결된다. */
+                "X-Request-Id"?: components["parameters"]["RequestId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["LogExportRequest"];
+            };
+        };
+        responses: {
+            /** @description 작업을 만들었다 */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            400: components["responses"]["BadRequest"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 내보낼 수 없다. `code`로 가른다.
+             *
+             *     | `code` | 뜻 |
+             *     |---|---|
+             *     | `logs.export.too-large` | 추정 크기가 1 GiB를 넘는다. `Problem`의 확장에 `estimated_bytes`·`limit_bytes` |
+             *     | `logs.export.out-of-retention` | 요청 기간 **전체**가 보관 기간 밖이다(일부면 자른다) |
+             *     | `logs.export.unsupported-target` | 모르는 대상 |
+             *      */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            500: components["responses"]["InternalError"];
+            503: components["responses"]["ServiceUnavailable"];
+        };
+    };
+    downloadLogExport: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: components["schemas"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 결과 파일 */
+            200: {
+                headers: {
+                    /** @description 파일 이름. 질의 조건과 시각을 담는다 */
+                    "Content-Disposition"?: string;
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/octet-stream": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 아직 끝나지 않았다 (`logs.export.not-ready`) */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description 보관 기간(7일)이 지나 파일이 없다 (`logs.export.expired`) */
+            410: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": components["schemas"]["Problem"];
+                };
+            };
             500: components["responses"]["InternalError"];
             503: components["responses"]["ServiceUnavailable"];
         };

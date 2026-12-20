@@ -13,6 +13,12 @@ export interface RequestOptions {
   readonly signal?: AbortSignal;
   readonly requestId?: string;
   readonly config?: ApiConfig;
+  /**
+   * 더 보낼 헤더. 지금 쓰는 곳은 내보내기의 `Idempotency-Key` 하나다(ADR-0007 §결정 4).
+   *
+   * `Accept`·`Content-Type`·`X-Request-Id`는 덮어쓰지 않는다 — 그 셋은 이 계층이 정한다.
+   */
+  readonly headers?: Readonly<Record<string, string>>;
 }
 
 /** 요청 추적 ID. 서버가 그대로 쓴다 (common.yaml §4). */
@@ -20,8 +26,14 @@ export function newRequestId(): string {
   return globalThis.crypto.randomUUID();
 }
 
-function headers(requestId: string, body: boolean): Headers {
+function headers(requestId: string, body: boolean, extra?: Readonly<Record<string, string>>): Headers {
   const h = new Headers({ Accept: 'application/json, application/problem+json' });
+  // 부르는 쪽 헤더를 먼저 넣고 이 계층의 것을 나중에 덮어쓴다 — Accept·Content-Type·X-Request-Id를
+  // 바깥에서 바꾸면 응답 해석이 깨진다.
+  if (extra !== undefined) {
+    for (const [name, value] of Object.entries(extra)) h.set(name, value);
+  }
+  h.set('Accept', 'application/json, application/problem+json');
   h.set('X-Request-Id', requestId);
   if (body) h.set('Content-Type', 'application/json');
   return h;
@@ -72,7 +84,7 @@ export async function getJson<T>(path: string, options: RequestOptions = {}): Pr
   const config = options.config ?? apiConfig;
   const response = await trackedFetch(apiUrl(path, config), {
     method: 'GET',
-    headers: headers(requestId, false),
+    headers: headers(requestId, false, options.headers),
     credentials: config.credentials,
     signal: options.signal,
   });
@@ -89,7 +101,7 @@ export async function sendJson<T>(
   const config = options.config ?? apiConfig;
   const response = await trackedFetch(apiUrl(path, config), {
     method,
-    headers: headers(requestId, body !== undefined),
+    headers: headers(requestId, body !== undefined, options.headers),
     credentials: config.credentials,
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: options.signal,

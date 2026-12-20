@@ -51,6 +51,17 @@ public final class ServerConfig {
     static final String LIMIT_MAX_BYTES = "data.query.limits.max-bytes";
     static final String LIMIT_TIMEOUT = "data.query.limits.timeout";
     static final String LIMIT_MAX_FILTER_DEPTH = "data.query.limits.max-filter-depth";
+
+    /**
+     * 내보내기 결과 파일을 둘 디렉터리 (SS-D18).
+     *
+     * <p>ClickHouse·Journal과 다른 경로여야 한다 — 최대 1 GiB가 동시 실행 수만큼 쌓이므로 저장소가 쓸
+     * 디스크를 먹으면 안 되고, 디스크 계획(결정 D5)에서 따로 잡아야 한다.
+     */
+    static final String EXPORT_DIR = "data.query.export.dir";
+
+    /** 내보내기 기본 경로. 저장소·Journal과 섞이지 않는 자리다. */
+    private static final String DEFAULT_EXPORT_DIR = "./data/export";
     static final String LIMIT_MAX_FILTER_NODES = "data.query.limits.max-filter-nodes";
     static final String LIMIT_MAX_DSL_LENGTH = "data.query.limits.max-dsl-length";
     static final String OPS_TARGETS = "app.visibility.ops.targets";
@@ -89,7 +100,7 @@ public final class ServerConfig {
             OPS_INTERVAL, OPS_SCRAPE_TIMEOUT, OPS_STALE_AFTER, OPS_HISTORY, OPS_STREAM_MAX_CLIENTS,
             OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
-            SEED_FILE, DEVICE_STALE_AFTER);
+            SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -143,9 +154,12 @@ public final class ServerConfig {
     private final Map<String, String> storeProperties;
     private final OpsSettings ops;
     private final Optional<DatabaseSettings> database;
+    private final Path exportDir;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
-            Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database) {
+            Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
+            Path exportDir) {
+        this.exportDir = exportDir;
         this.ops = ops;
         this.database = database;
         this.http = http;
@@ -231,7 +245,8 @@ public final class ServerConfig {
             }
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
-                limits, store, ops(merged), database(merged));
+                limits, store, ops(merged), database(merged),
+                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)));
     }
 
     /** 설정 저장소(PostgreSQL)와 수신 설정. URL이 없으면 쓰지 않는다(수신 설정 API가 503이다). */
@@ -336,7 +351,7 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir);
     }
 
     /** 설정 저장소(PostgreSQL)와 수신 설정. 비어 있으면 쓰지 않는다. */
@@ -352,6 +367,16 @@ public final class ServerConfig {
     /** 원격 Lucene 어댑터 주소. 검증은 엔진 조립이 한다 — 틀려도 그 엔진만 빠진다. */
     public String luceneUrl() {
         return luceneUrl;
+    }
+
+    /**
+     * 내보내기 결과 파일을 둘 디렉터리 (SS-D18).
+     *
+     * <p>기본값은 {@code ./data/export}다. ClickHouse·Journal과 다른 경로를 기본으로 두는 이유는
+     * {@link #EXPORT_DIR} 주석에 있다.
+     */
+    public Path exportDir() {
+        return exportDir;
     }
 
     public QueryLimits limits() {

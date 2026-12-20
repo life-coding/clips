@@ -37,6 +37,8 @@ for (const [spec, out] of [
   ['device-registry.yaml', 'device-registry.ts'],
   ['ingest-config.yaml', 'ingest-config.ts'],
   ['content.yaml', 'content.ts'],
+  // S19: 작업 실행(ADR-0007). 내보내기 상태·취소가 이 모양을 쓴다.
+  ['jobs.yaml', 'jobs.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {
