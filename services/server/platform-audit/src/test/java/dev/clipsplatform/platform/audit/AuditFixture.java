@@ -1,0 +1,67 @@
+package dev.clipsplatform.platform.audit;
+
+// 통합 테스트의 PostgreSQL 연결: deploy/compose의 공유 PostgreSQL, DB는 이 작업 몫인 clips_p2만(AGENTS.md §6).
+
+import java.sql.Connection;
+import java.sql.SQLException;
+import java.sql.Statement;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+import javax.sql.DataSource;
+import org.postgresql.ds.PGSimpleDataSource;
+
+final class AuditFixture {
+
+    static final String DATABASE = "clips_p2";
+
+    private AuditFixture() {
+    }
+
+    static DataSource fresh() throws SQLException {
+        DataSource dataSource = connect();
+        try (Connection connection = dataSource.getConnection(); Statement statement = connection.createStatement()) {
+            if (!DATABASE.equals(connection.getCatalog())) {
+                throw new IllegalStateException("통합 테스트는 " + DATABASE + "에만 붙는다: " + connection.getCatalog());
+            }
+            statement.execute("DROP SCHEMA IF EXISTS platform CASCADE");
+        }
+        AuditSchema.migrate(dataSource);
+        return dataSource;
+    }
+
+    static DataSource connect() {
+        String url = System.getenv().getOrDefault("POSTGRES_URL",
+                "jdbc:postgresql://127.0.0.1:15432/" + DATABASE);
+        String user = System.getenv("POSTGRES_USER");
+        String password = System.getenv("POSTGRES_PASSWORD");
+        PGSimpleDataSource source = new PGSimpleDataSource();
+        source.setUrl(url);
+        if (user != null) {
+            source.setUser(user);
+        }
+        if (password != null) {
+            source.setPassword(password);
+        }
+        return source;
+    }
+
+    /** 성공한 쓰기 감사 하나. */
+    static AuditEvent change(String eventId, String action, String before, String after, List<String> masked) {
+        return new AuditEvent(eventId, Instant.now(), AuditActor.user("admin"), action,
+                Optional.of("listener"), Optional.of("udp-514"), Optional.of("UDP 514"),
+                0L, OptionalLong.of(0L), AuditOutcome.SUCCESS, Optional.empty(),
+                Optional.of(new AuditEvent.AuditChange(Optional.ofNullable(before), Optional.ofNullable(after),
+                        masked)),
+                Optional.of("req-1"), Optional.empty());
+    }
+
+    /** 읽기 감사 하나(변경 없음). */
+    static AuditEvent read(String eventId, String action) {
+        return new AuditEvent(eventId, Instant.now(), AuditActor.user("analyst"), action,
+                Optional.of("event"), Optional.empty(), Optional.empty(),
+                0L, OptionalLong.empty(), AuditOutcome.SUCCESS, Optional.empty(), Optional.empty(),
+                Optional.of("req-2"), Optional.empty());
+    }
+}

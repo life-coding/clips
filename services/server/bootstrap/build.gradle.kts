@@ -8,6 +8,10 @@ plugins {
 }
 
 dependencies {
+    // 작업 실행과 감사 (ADR-0007·0006). 둘은 서로를 모르고 bootstrap이 JobAuditBridge로 잇는다.
+    "implementation"(project(":services:server:platform-job"))
+    "implementation"(project(":services:server:platform-audit"))
+
     "implementation"(project(":services:server:app-visibility-search"))
     // 운영 API /api/v1/ops/* (H6). 수집 대상 주소 설정과 HTTP 바인딩은 이 모듈이 한다.
     "implementation"(project(":services:server:app-visibility-ops"))
