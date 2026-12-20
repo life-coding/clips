@@ -11,7 +11,9 @@ import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.data.query.dsl.DslParser;
 import dev.clipsplatform.data.query.export.ExportJobHandler;
 import dev.clipsplatform.data.query.export.ExportLimits;
+import dev.clipsplatform.data.query.export.ExportSizeEstimator;
 import dev.clipsplatform.data.query.export.ExportStore;
+import dev.clipsplatform.data.query.export.OldestEventProbe;
 import dev.clipsplatform.data.query.fields.FieldRegistry;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.audit.AuditSchema;
@@ -75,21 +77,19 @@ final class JobAssembly implements AutoCloseable {
         // 기록이 먼저 사라진 고아 파일이 있을 수 있다.
         int purged = exportStore.purgeOlderThan(limits.keep());
 
+        DslParser dslParser = new DslParser(fields, queries.limits());
+        // 보관 시작 시각은 요청(사전 거절)과 작업(범위 자르기)이 같은 값을 봐야 한다 — 하나를 함께 쓴다.
+        // 모르면 Long.MIN_VALUE라 자르지 않는다(SS-D15, OldestEventProbe 주석).
+        OldestEventProbe retention = new OldestEventProbe(queries);
+        // 어림하지 못하면 -1이라 사전 검사가 통과하고, 실행 중 상한에 닿으면 partially_succeeded로 끊긴다(SS-D16).
+        ExportSizeEstimator estimator = new ExportSizeEstimator(queries, dslParser);
+
         JobExecutor executor = new JobExecutor(jobs, WORKER_THREADS);
-        executor.register(new ExportJobHandler(
-                queries,
-                new DslParser(fields, queries.limits()),
-                exportStore,
-                limits,
-                // 보관 기간을 아직 엔진에서 읽지 않는다. 모르면 자르지 않는다 —
-                // 모르는 것을 "보관 기간 밖"으로 보면 멀쩡한 요청이 빈 결과가 된다(SS-D15).
-                tenantId -> Long.MIN_VALUE), limits.maxConcurrent());
+        executor.register(new ExportJobHandler(queries, dslParser, exportStore, limits, retention),
+                limits.maxConcurrent());
         executor.start(POLL_INTERVAL);
 
-        api.useExport(new ExportEndpoints(jobs, exportStore, limits,
-                // 크기 어림은 아직 없다. 음수를 돌려주면 사전 검사가 통과하고, 실행 중 상한에 닿으면
-                // partially_succeeded로 끊긴다 — 데이터가 사라지지는 않는다(ExportEndpoints.EstimateBytes 주석).
-                (request, caller) -> -1L));
+        api.useExport(new ExportEndpoints(jobs, exportStore, limits, estimator::estimate, retention));
 
         LOG.log(System.Logger.Level.INFO,
                 "작업 실행을 켰다. 종류 {0}(동시 {1}), 복구 {2}건, 오래된 내보내기 {3}건 정리, 결과 영역 {4}",
