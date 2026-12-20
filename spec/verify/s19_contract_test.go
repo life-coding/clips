@@ -154,6 +154,9 @@ func TestS19JobStatesMatchAdr0007(t *testing.T) {
 	for _, e := range schema.Schema().Enum {
 		got[strings.Trim(e.Value, `"`)] = true
 	}
+	// "cancelled"(영국식)는 ADR-0007 §결정 1이 정한 **계약 값**이라 철자를 바꿀 수 없다.
+	// 바꾸면 jobs.yaml·DB 제약·Java enum과 어긋난다.
+	//nolint:misspell // 계약 값이다
 	for _, want := range []string{"pending", "running", "succeeded", "partially_succeeded", "failed", "cancelled"} {
 		if !got[want] {
 			t.Errorf("jobs.yaml JobState에 %q가 없다 (ADR-0007 §결정 1)", want)
@@ -194,7 +197,7 @@ func TestS19AuditEventShape(t *testing.T) {
 	}
 	props := schema.Schema().Properties
 	for _, want := range []string{"id", "occurred_at", "actor", "action", "target", "scope", "outcome", "change", "request_id", "job_id"} {
-		if _, ok := props.Get(want); !ok {
+		if _, found := props.Get(want); !found {
 			t.Errorf("audit.yaml AuditEvent에 %q가 없다 (ADR-0006 §결정 1)", want)
 		}
 	}
