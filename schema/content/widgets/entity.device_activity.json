@@ -1,0 +1,79 @@
+{
+  "version": "v0",
+  "$comment": "개체 장비 옆 패널(EN3) — 이 장비의 로그 양을 카테고리별로. 끊긴 구간은 선이 0으로 떨어지는 곳이다.",
+  "id": "entity.device_activity",
+  "spec_ref": "EN3",
+  "title": "로그 양 추이",
+  "question": "이 장비는 무엇을 얼마나 보내고 있나? 끊긴 적이 있나?",
+  "group": "integrated",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "category"
+      ],
+      "limit": 16
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "EPS",
+        "unit": "eps",
+        "rate": {
+          "multiplier": 1
+        }
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "category"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "category",
+        "to": "category"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

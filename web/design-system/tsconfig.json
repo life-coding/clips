@@ -1,0 +1,15 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // Vite가 소스를 그대로 번들한다. 산출물을 만들지 않으므로 패키지 안 import는
+    // `.ts`·`.tsx` 확장자를 그대로 쓴다 (mock-server와 같은 방식).
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "allowImportingTsExtensions": true,
+    // 브라우저 코드다. node 타입을 끌어오지 않는다.
+    "types": []
+  },
+  "include": ["src"]
+}

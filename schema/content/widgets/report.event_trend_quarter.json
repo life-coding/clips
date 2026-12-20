@@ -1,0 +1,70 @@
+{
+  "$comment": "월간 보고 R-M1: 석 달 동안 날마다 카테고리별 건수(롤업 1d). 기준선은 두지 않는다 — 90일 화면에서 계열 × 점이 SC2-N1을 넘는다.",
+  "version": "v0",
+  "id": "report.event_trend_quarter",
+  "spec_ref": "R-M1",
+  "title": "석 달 추세",
+  "question": "석 달 동안 늘고 있나 줄고 있나? 어느 카테고리가?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1d",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "category"
+      ],
+      "limit": 8
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "category"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "category",
+        "to": "category"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

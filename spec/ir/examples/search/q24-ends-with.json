@@ -1,0 +1,33 @@
+{
+  "$comment": "S15 끝 일치(I3 검색 종류 suffix) — 공격명이 RCE로 끝나는 위협 로그. 글자를 해석하지 않는다(README §3.7, 3.5). 대소문자 무시(기본)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      },
+      {
+        "op": "ends_with",
+        "field": "signature",
+        "value": "RCE"
+      }
+    ]
+  },
+  "sort": [
+    {
+      "field": "event_time",
+      "order": "desc"
+    }
+  ],
+  "limit": 100
+}

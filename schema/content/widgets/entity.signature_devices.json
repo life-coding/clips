@@ -1,0 +1,124 @@
+{
+  "version": "v0",
+  "$comment": "EN4: 공격명 옆 패널 — 장비·조치마다 처음·마지막 본 시각(IR min·max, 처음 본 순)과 건수. 언제부터·누가·막았나를 한 표로.",
+  "id": "entity.signature_devices",
+  "spec_ref": "EN4",
+  "title": "탐지한 장비 · 처음·마지막",
+  "question": "어느 장비가 언제부터 언제까지 이것을 탐지했나? 막았나?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "device_type",
+        "device_id",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "event_time",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 20,
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "asc"
+        }
+      ]
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "device_id",
+        "label": "장비"
+      },
+      {
+        "column": "device_type",
+        "label": "유형"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음",
+        "unit": "timestamp"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "device_type",
+          "device_id",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_type",
+          "device_id",
+          "action"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "device_id",
+        "to": "device_id"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  },
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ]
+}

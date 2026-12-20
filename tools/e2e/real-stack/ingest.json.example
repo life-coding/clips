@@ -1,0 +1,17 @@
+{
+  "settings": {
+    "data.journal.root": "C:/Users/<사용자>/clips-e2e/journal",
+    "data.journal.mode": "durable",
+    "data.ingest.metrics_addr": "127.0.0.1:9101",
+    "data.ingest.config.server_url": "http://127.0.0.1:8081",
+    "data.ingest.config.dir": "C:/Users/<사용자>/clips-e2e/ingest-config",
+    "data.ingest.config.wait": "60s",
+    "data.ingest.content_dir": "C:/Users/<사용자>/clips-e2e/schema",
+    "data.ingest.quarantine.dir": "C:/Users/<사용자>/clips-e2e/quarantine",
+    "data.store.clickhouse.url": "http://127.0.0.1:18123",
+    "data.store.clickhouse.database": "clips_b",
+    "data.store.clickhouse.user": "clips_dev",
+    "data.store.clickhouse.password_env": "CLIPS_CH_PASSWORD",
+    "data.store.clickhouse.create_ddl": "C:/Users/<사용자>/clips-e2e/schema/ddl/clickhouse/create.sql"
+  }
+}

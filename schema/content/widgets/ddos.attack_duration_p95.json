@@ -1,0 +1,112 @@
+{
+  "$comment": "공격 지속 시간 p95(근사): 공격 끝 로그의 attack_duration_ms(A18 매핑, 단위 ms로 가정 — v2 §9.4 #17). 가운데값과 함께 보면 '대부분 짧고 가끔 긴' 공격이 드러난다. 끝 로그만 지속 시간을 가져 진행 중 공격은 빠진다. 원본(ddos 끝 로그) — Analysis 공격 이력.",
+  "version": "v0",
+  "id": "ddos.attack_duration_p95",
+  "spec_ref": "DL6",
+  "title": "공격 지속 시간 p95",
+  "question": "공격은 보통 얼마나, 길 때는 얼마나 오래가나?",
+  "group": "device_type",
+  "scope": {
+    "category": "ddos",
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "exists",
+        "field": "attack_duration_ms"
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone"
+      ],
+      "metrics": [
+        {
+          "op": "percentile",
+          "field": "attack_duration_ms",
+          "p": 50,
+          "alias": "p50"
+        },
+        {
+          "op": "percentile",
+          "field": "attack_duration_ms",
+          "p": 95,
+          "alias": "p95"
+        },
+        {
+          "op": "count",
+          "alias": "attacks"
+        }
+      ],
+      "sort": [
+        {
+          "key": "p95",
+          "order": "desc"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "p95",
+        "label": "p95(근사)",
+        "unit": "ms",
+        "bar": true
+      },
+      {
+        "column": "p50",
+        "label": "가운데값(근사)",
+        "unit": "ms"
+      },
+      {
+        "column": "attacks",
+        "label": "끝난 공격",
+        "unit": "count"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "zone",
+        "to": "zone"
+      }
+    ]
+  }
+}

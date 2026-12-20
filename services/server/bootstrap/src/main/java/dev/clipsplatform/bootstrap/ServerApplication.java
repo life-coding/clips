@@ -1,0 +1,201 @@
+package dev.clipsplatform.bootstrap;
+
+// 조립 순서 한 곳: 설정 → 엔진 생성·등록(결과 로그) → QueryExecutor·QueryApi → HTTP 기동.
+// ServerMain(운영)과 통합 테스트가 같은 길을 쓴다.
+
+import dev.clipsplatform.app.visibility.ops.OpsApi;
+import dev.clipsplatform.app.visibility.search.QueryApi;
+import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
+import dev.clipsplatform.app.visibility.search.RequestIdentity;
+import dev.clipsplatform.device.registry.Device;
+import dev.clipsplatform.data.query.QueryEngine;
+import dev.clipsplatform.data.query.QueryEngineRegistry;
+import dev.clipsplatform.data.query.QueryExecutor;
+import dev.clipsplatform.data.query.StoredCategories;
+import dev.clipsplatform.data.query.catalog.DisplayDictionaries;
+import dev.clipsplatform.data.query.catalog.SearchPresets;
+import dev.clipsplatform.data.query.content.ContentBoards;
+import dev.clipsplatform.data.query.content.ContentPack;
+import dev.clipsplatform.data.query.content.RegisteredDeviceTypes;
+import dev.clipsplatform.data.query.fields.FieldRegistry;
+import dev.clipsplatform.data.query.fields.LayeredFieldRegistry;
+import dev.clipsplatform.data.query.fields.RuntimeFieldSource;
+import dev.clipsplatform.data.query.fields.SchemaFieldRegistry;
+import dev.clipsplatform.data.query.memory.MemoryRecord;
+import java.io.IOException;
+import java.net.InetAddress;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.TreeSet;
+
+/**
+ * 실행 중인 server 프로세스 하나.
+ *
+ * <p>{@link #close()}는 HTTP를 먼저 멈추고(진행 중인 요청을 유예 시간까지 기다린다) 그 뒤 엔진 자원을 닫는다.
+ * 순서가 거꾸로면 마지막 요청들이 닫힌 엔진을 만난다.
+ */
+final class ServerApplication implements AutoCloseable {
+
+    private static final System.Logger LOG = System.getLogger(ServerApplication.class.getName());
+
+    private final QueryServer server;
+    private final List<AutoCloseable> engineResources;
+
+    private ServerApplication(QueryServer server, List<AutoCloseable> engineResources) {
+        this.server = server;
+        this.engineResources = List.copyOf(engineResources);
+    }
+
+    /**
+     * 설정대로 조립하고 기동한다.
+     *
+     * @param config 검증을 마친 설정
+     * @param memoryRecords {@code memory} 엔진의 레코드. 운영 진입점은 빈 목록이다
+     * @param startedNanos 프로세스 시작 시각({@code System.nanoTime()}). 기동에 걸린 시간을 지표로 낸다
+     * @return 요청을 받고 있는 프로세스
+     * @throws IllegalStateException 등록할 수 있는 엔진이 하나도 없다
+     * @throws IOException 바인딩할 수 없다
+     */
+    static ServerApplication start(ServerConfig config, List<MemoryRecord> memoryRecords, long startedNanos)
+            throws IOException {
+        LOG.log(System.Logger.Level.INFO, "설정: {0}", config);
+        EngineAssembly.Assembled assembled = EngineAssembly.assemble(config, memoryRecords);
+        for (EngineAssembly.EngineReport report : assembled.reports()) {
+            LOG.log(report.registered() ? System.Logger.Level.INFO : System.Logger.Level.WARNING, report.describe());
+        }
+        if (assembled.engines().isEmpty()) {
+            closeAll(assembled.closeables());
+            throw new IllegalStateException("등록할 수 있는 엔진이 하나도 없다. 위의 엔진별 로그를 본다");
+        }
+        try {
+            QueryServer server = serve(config, assembled.engines(), startedNanos);
+            return new ServerApplication(server, assembled.closeables());
+        } catch (IOException | RuntimeException e) {
+            closeAll(assembled.closeables());
+            throw e;
+        }
+    }
+
+    /**
+     * 이미 만든 엔진으로 HTTP를 띄운다. 엔진을 직접 만들어 넘기는 테스트가 쓴다.
+     *
+     * @param engines 등록할 엔진. 첫 번째가 기본 엔진이다. 닫는 책임은 호출자에게 남는다
+     */
+    static QueryServer serve(ServerConfig config, List<? extends QueryEngine> engines, long startedNanos)
+            throws IOException {
+        QueryEngineRegistry registry = new QueryEngineRegistry(engines);
+        warnIfExposed(config.http());
+        Clock clock = Clock.systemUTC();
+        // 첫 바이트 뒤에 끊은 응답 수. 바인딩(ApiHandler)이 세고 server 지표의 query 묶음이 읽는다.
+        StreamAbortCounter aborts = new StreamAbortCounter(registry.names());
+        ServerMetrics metrics = new ServerMetrics(clock, Duration.ofNanos(System.nanoTime() - startedNanos), aborts);
+        // 설정 저장소(S5·H9): 구성됐으면 마이그레이션·리비전 초기화·씨앗·LISTEN·내부 포트까지 연다. 실패하면 기동을 멈춘다 —
+        // 운영자가 PostgreSQL을 구성했는데 수신 설정 없이 뜨면 장비·리스너 변경이 조용히 503이 된다.
+        Optional<ConfigStore> store = config.database().isPresent()
+                ? Optional.of(ConfigStore.open(config.database().get(), engines.stream()
+                        .filter(engine -> "clickhouse".equals(engine.name())).map(QueryEngine.class::cast).findFirst(),
+                        clock)) : Optional.empty();
+        store.ifPresent(opened -> LOG.log(System.Logger.Level.INFO,
+                "설정 저장소를 열었다. 내부 포트(루프백) {0}", String.valueOf(opened.internalPort())));
+        // 검색 필드 목록 = 빌드 목록 + 적용된 사용자 로그 유형의 장비 고유 칸(H13). 저장소 엔진의 칸 위치표도 같은 공급원을 본다.
+        FieldRegistry model = SchemaFieldRegistry.load();
+        RuntimeFieldSource runtimeFields = store.map(opened -> opened.config().fieldSource(model))
+                .orElse(RuntimeFieldSource.NONE);
+        for (QueryEngine engine : engines) {
+            if (engine instanceof RuntimeFieldSource.Aware aware) {
+                aware.useRuntimeFields(runtimeFields);
+            }
+        }
+        FieldRegistry fields = store.isPresent() ? new LayeredFieldRegistry(model, runtimeFields) : model;
+        QueryExecutor executor = new QueryExecutor(registry, fields, config.limits());
+        // 보안 콘텐츠 화면(H14): 화면의 enabled는 장비 대장(삭제되지 않은 장비의 유형)에서, store.category.*는 기본 엔진의
+        // 저장 카테고리에서 판단한다. 설정 저장소가 없으면 대장을 모른다 — 화면을 흐리지 않는다(RegisteredDeviceTypes.UNKNOWN).
+        RegisteredDeviceTypes registeredTypes = store.map(ServerApplication::registeredTypes)
+                .orElse(RegisteredDeviceTypes.UNKNOWN);
+        Optional<Set<String>> storedCategories = engines.get(0) instanceof StoredCategories stored
+                ? Optional.of(stored.storedCategories()) : Optional.empty();
+        DisplayDictionaries dictionaries = DisplayDictionaries.load();
+        ContentBoards contentBoards = new ContentBoards(ContentPack.load(), dictionaries, fields,
+                registry.capabilities(registry.defaultEngineName()).orElseThrow(), storedCategories, registeredTypes);
+        // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
+        QueryApi api = new QueryApi(executor, fields, RequestIdentity.development(), dictionaries,
+                SearchPresets.load(dictionaries, fields), contentBoards);
+        // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
+        OpsApi ops;
+        try {
+            ops = OpsApi.start(config.ops(), metrics::json, clock, store.map(opened -> new OpsApi.ConfigWiring(
+                    opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
+                    opened.health()::rows)));
+        } catch (RuntimeException e) {
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts,
+                store);
+        LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
+                config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
+        return server;
+    }
+
+    /**
+     * 장비 대장 → 등록 장비 유형. 요청마다 대장을 읽는다(장비를 처음 등록하면 바로 enabled가 바뀌어야 한다, SC-D4).
+     * 장비 수 상한(기본 1만)이 작아 목록 한 번이 싸다.
+     */
+    private static RegisteredDeviceTypes registeredTypes(ConfigStore opened) {
+        return tenantId -> {
+            Set<Long> codes = new TreeSet<>();
+            for (Device device : opened.config().registry().liveDevices(tenantId)) {
+                codes.add(device.deviceTypeCode());
+            }
+            return Optional.of(codes);
+        };
+    }
+
+    /** 실제로 바인딩한 포트. */
+    int port() {
+        return server.port();
+    }
+
+    /** 설정 저장소의 내부 포트. PostgreSQL을 구성하지 않았으면 빈 값. */
+    Optional<Integer> internalPort() {
+        return server.internalPort();
+    }
+
+    @Override
+    public void close() {
+        server.close();
+        closeAll(engineResources);
+    }
+
+    /**
+     * 인증이 없으므로 루프백 밖으로 바인딩하면 같은 네트워크의 누구나 모든 로그를 검색할 수 있다. 막지는 않지만
+     * (배포 시험에 필요할 수 있다) 시작 로그에 분명히 남긴다(H4 결정).
+     */
+    private static void warnIfExposed(ServerConfig.HttpSettings http) {
+        boolean loopback;
+        try {
+            loopback = InetAddress.getByName(http.host()).isLoopbackAddress();
+        } catch (IOException e) {
+            // 이름을 풀 수 없으면 바인딩도 실패한다. 경고는 안전한 쪽(외부로 본다)으로 남긴다.
+            loopback = false;
+        }
+        if (!loopback) {
+            LOG.log(System.Logger.Level.WARNING, "루프백이 아닌 주소({0})로 바인딩한다. v0에는 인증이 없다 — "
+                    + "이 주소에 닿는 누구나 tenant_id=0의 모든 로그를 검색할 수 있다", http.host());
+        }
+    }
+
+    private static void closeAll(List<AutoCloseable> resources) {
+        for (AutoCloseable resource : resources) {
+            try {
+                resource.close();
+            } catch (Exception e) {
+                // 종료 중이다. 나머지 자원도 닫아야 하므로 기록만 하고 계속한다.
+                LOG.log(System.Logger.Level.WARNING, "엔진 자원을 닫지 못했다: {0}", e.getClass().getName());
+            }
+        }
+    }
+}

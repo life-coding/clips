@@ -1,0 +1,75 @@
+{
+  "$comment": "DL6: 날마다(기간에 따라 사다리) 시작한 DDoS 공격 수를 존별로. 원천 attacks의 time_series는 공격 시작 시각 버킷 하나에만 공격을 넣는다(IR §3.3 '시계열', S13) — 버킷 합 = 기간에 시작한 공격 수. 진행 중이던 공격 수가 아니다(범례 '시작한 공격 수'). 공격 행은 이미 모은 값이라 원본을 훑지 않는다(SC-N1 Dashboard 가능).",
+  "version": "v0",
+  "id": "ddos.attack_starts_trend",
+  "spec_ref": "DL6",
+  "title": "시작한 공격 추이",
+  "question": "공격이 늘고 있나? 어느 존에 몰리나?",
+  "group": "device_type",
+  "scope": {
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "from": "attacks",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1d",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "zone"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "시작한 공격 수",
+        "unit": "count"
+      }
+    ],
+    "series": "zone"
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "zone",
+        "to": "zone"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

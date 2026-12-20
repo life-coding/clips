@@ -1,0 +1,104 @@
+{
+  "$comment": "월간 보고 R-M2: 존별 공격 수·가장 큰 최고 속도·공격 레코드 수(원천 attacks — 공격 단위 행, 원본을 훑지 않는다). 총 지속 시간은 IR이 끝 − 시작을 계산하지 않아 없다(지속 시간 분포는 Analysis의 공격 지속 시간 p95).",
+  "version": "v0",
+  "id": "report.ddos_zone_stats",
+  "spec_ref": "R-M2",
+  "title": "존별 DDoS 통계",
+  "question": "어느 존에 몇 번, 얼마나 큰 공격이 왔나?",
+  "group": "device_type",
+  "scope": {
+    "device_type": "DDOS"
+  },
+  "source": {
+    "kind": "stats",
+    "from": "attacks",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone"
+      ],
+      "metrics": [
+        {
+          "op": "count",
+          "alias": "attacks"
+        },
+        {
+          "op": "max",
+          "field": "attack_peak_rate",
+          "alias": "peak_rate"
+        },
+        {
+          "op": "sum",
+          "field": "attack_events",
+          "alias": "events"
+        }
+      ],
+      "sort": [
+        {
+          "key": "attacks",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attacks",
+        "label": "공격 수",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "peak_rate",
+        "label": "최고 속도",
+        "unit": "pps"
+      },
+      {
+        "column": "events",
+        "label": "공격 레코드",
+        "unit": "count"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "zone",
+        "to": "zone"
+      }
+    ]
+  }
+}

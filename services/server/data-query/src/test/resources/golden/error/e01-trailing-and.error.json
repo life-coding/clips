@@ -1,0 +1,7 @@
+{
+  "$comment": "AND 뒤에 조건이 없다. 입력의 끝 위치를 가리킨다",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 18,
+  "reason_contains": "조건이 와야 한다"
+}

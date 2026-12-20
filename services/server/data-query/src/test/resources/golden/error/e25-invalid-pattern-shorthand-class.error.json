@@ -1,0 +1,7 @@
+{
+  "$comment": "무늬 가운데 오류는 그 글자 — 4번째 글자인 역슬래시(17열). 줄임 클래스 d는 3.45 밖",
+  "type": "urn:problem:data.query.invalid-pattern",
+  "line": 1,
+  "column": 17,
+  "reason_contains": "4번째"
+}

@@ -1,0 +1,74 @@
+{
+  "$comment": "MDS(ATP) 1001 탐지 로그 → file_malware(작업 A23 PR 2). 유입된 객체(파일·메일·압축·URL·콜백)를 정적·동적 분석해 남긴 탐지. 탐지 대상 이름·종류·크기·MD5와 진단명을 file_malware 칸으로, 공격지 IP를 출발지로, 서비스 포트를 목적지 포트로 둔다. 수집 경로(proto: SMTP·HTTP 문자열)는 공통 proto(번호)와 뜻이 달라 장비 칸, 방향(direction)은 threat 카테고리 칸이라 장비 칸, 세션 문자열(session)·공격 대상(target)·메일 헤더도 장비 칸이다.",
+  "module": "1001",
+  "module_label": "탐지 로그(1001)",
+  "parser": "mds-csv-v3",
+  "category": "file_malware",
+  "ocsf": {
+    "$comment": "Detection Finding / Create(1). 탐지 한 건이 새 발견이다",
+    "class_uid": 2004,
+    "activity_id": 1
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "date",
+        "time"
+      ],
+      "format": "yyyymmdd_hhmmss"
+    },
+    {
+      "target": "action",
+      "transform": "dict",
+      "from": "action",
+      "table": "mds_action",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "severity",
+      "transform": "dict",
+      "from": "severity",
+      "table": "mds_severity",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "src_ip",
+      "transform": "copy",
+      "from": "attacker_ip"
+    },
+    {
+      "target": "dst_port",
+      "transform": "copy",
+      "from": "service_port"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "target_file_name",
+      "transform": "copy",
+      "from": "obj_name"
+    },
+    {
+      "target": "target_file_type",
+      "transform": "copy",
+      "from": "file_type"
+    },
+    {
+      "target": "target_file_size",
+      "transform": "copy",
+      "from": "file_size"
+    },
+    {
+      "target": "target_file_md5",
+      "transform": "copy",
+      "from": "md5"
+    },
+    {
+      "target": "malware_name",
+      "transform": "copy",
+      "from": "detect_name"
+    }
+  ]
+}

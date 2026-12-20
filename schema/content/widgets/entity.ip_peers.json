@@ -1,0 +1,83 @@
+{
+  "version": "v0",
+  "$comment": "개체 IP 옆 패널·조사 화면(EN1 ④ 상대 IP). 인자 ip가 src_ip·dst_ip 둘 다에 붙으므로(or) 이 IP가 출발지였던 줄과 목적지였던 줄이 함께 나온다. 범위가 없어 모든 장비의 로그다.",
+  "id": "entity.ip_peers",
+  "spec_ref": "EN1",
+  "title": "주고받은 상대",
+  "question": "이 IP는 누구와 오갔나?",
+  "group": "integrated",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "dst_ip"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "dst_ip",
+        "label": "목적지"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "src_ip"
+      },
+      {
+        "column": "dst_ip",
+        "to": "dst_ip"
+      }
+    ]
+  }
+}

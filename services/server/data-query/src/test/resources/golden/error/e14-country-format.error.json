@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.field-type-mismatch",
+  "line": 1,
+  "column": 15,
+  "reason_contains": "국가 코드"
+}

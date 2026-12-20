@@ -1,0 +1,20 @@
+{
+  "$comment": "S15 와일드카드(I3 wildcard) — 공격명이 EXPLOIT로 시작해 어딘가에 SMB가 든 것. 값 전체에 맞춘다(앞뒤 고정, 3.43) — 그래서 끝에 *. 글자 그대로의 별표는 \\* (3.44)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "wildcard",
+    "field": "signature",
+    "pattern": "EXPLOIT*SMB*"
+  },
+  "sort": [
+    {
+      "field": "event_time",
+      "order": "desc"
+    }
+  ],
+  "limit": 100
+}

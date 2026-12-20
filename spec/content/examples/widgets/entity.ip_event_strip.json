@@ -1,0 +1,34 @@
+{
+  "$comment": "S12 예제(EN1 사건 띠): IP 옆 패널의 장비를 가로지른 시간축. 줄 = 장비 유형, 점 = 버킷 건수(크기 3단계). 놓는 화면의 인자 ip가 src_ip·dst_ip에 or로 붙는다(§4.10). 존 옆 패널처럼 공격 구간이 있는 개체는 spans(검색 보조 질의 from attacks)로 같은 x축에 막대 줄을 더한다.",
+  "version": "v0",
+  "id": "entity.ip_event_strip",
+  "spec_ref": "EN1",
+  "title": "사건 띠",
+  "question": "이 IP가 언제 어느 장비에서 보였나?",
+  "group": "integrated",
+  "device_types": ["NGFW", "IPS", "DDOS"],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [{ "op": "count" }],
+      "group_by": ["device_type"],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "event_strip",
+    "lane": "device_type",
+    "value": { "column": "count", "label": "건수", "unit": "count" }
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [{ "kind": "time_zoom" }, { "kind": "filter", "columns": ["device_type"] }, { "kind": "search" }],
+    "target": { "screen": "search" },
+    "pass": [{ "column": "device_type", "to": "device_type" }],
+    "time": "clicked_bucket"
+  }
+}

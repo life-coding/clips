@@ -1,0 +1,137 @@
+{
+  "$comment": "EN1 사건 띠: IP 옆 패널·조사 화면의 장비를 가로지른 시간축(README §4.31). 줄 = 장비 유형, 점 = 버킷 건수. 공격 구간 막대: 이 IP가 나온 DDoS 탐지 로그의 공격 ID(보조 질의 ip_attacks — 화면 인자 ip가 src_ip·dst_ip에 붙는다)로 공격 행을 읽어(then attack_id) 같은 x축 맨 아래 줄에 그린다. 질의 3. 장비별 시간축(analysis.target_activity)을 바꿨다(A19).",
+  "version": "v0",
+  "id": "entity.ip_event_strip",
+  "spec_ref": "EN1",
+  "title": "사건 띠",
+  "question": "이 IP가 언제 어느 장비에서 보였나?",
+  "group": "integrated",
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "device_type"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true,
+    "inputs": [
+      {
+        "id": "ip_attacks",
+        "kind": "stats",
+        "scope": {
+          "category": "threat"
+        },
+        "filter": [
+          {
+            "op": "exists",
+            "field": "threat_attack_id"
+          }
+        ],
+        "aggregation": {
+          "kind": "group_by",
+          "fields": [
+            "threat_attack_id"
+          ],
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "limit": 50
+        }
+      },
+      {
+        "id": "attacks",
+        "kind": "search",
+        "from": "attacks",
+        "scope": {
+          "device_type": "DDOS"
+        },
+        "then": [
+          {
+            "input": "ip_attacks",
+            "column": "threat_attack_id",
+            "field": "attack_id",
+            "type": "string",
+            "limit": 50
+          }
+        ],
+        "fields": [
+          "attack_id",
+          "zone",
+          "attack_started_at",
+          "attack_last_seen",
+          "attack_state"
+        ],
+        "sort": [
+          {
+            "field": "attack_started_at",
+            "order": "desc"
+          }
+        ],
+        "limit": 50
+      }
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "event_strip",
+    "lane": "device_type",
+    "value": {
+      "column": "count",
+      "label": "건수",
+      "unit": "count"
+    },
+    "spans": {
+      "input": "attacks",
+      "start": "attack_started_at",
+      "end": "attack_last_seen",
+      "open_when": {
+        "column": "attack_state",
+        "equals": "open"
+      },
+      "label": "zone",
+      "lane_label": "DDoS 공격"
+    }
+  },
+  "drilldown": {
+    "default": "time_zoom",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "device_type"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "device_type",
+        "to": "device_type"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

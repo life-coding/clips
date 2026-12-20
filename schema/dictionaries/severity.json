@@ -1,0 +1,78 @@
+{
+  "$comment": "장비 위험도 → 공통 모델 severity 코드값(0~6). 눈금은 OCSF severity_id를 따른다(99 other 포함, A6). OCSF 경로 severity_id로도 찾을 수 있다(자동 별칭). 원천의 숫자 위험도는 1이 가장 높은 역방향이라 그대로 쓸 수 없어서 변환한다. 사전에 없는 값은 severity를 담지 않고(= exists false) 원래 값을 'raw.<칸 이름>'으로 보존하며 FLAG_PARSE_PARTIAL을 세운다.",
+  "version": 2,
+  "target_field": "severity",
+  "scale": {
+    "0": "unknown",
+    "1": "informational",
+    "2": "low",
+    "3": "medium",
+    "4": "high",
+    "5": "critical",
+    "6": "fatal",
+    "99": "other"
+  },
+  "tables": {
+    "sev_desc5": {
+      "source": "log-schema.json security_ips.severity.description: '1 - 매우 높음, 2 -높음, 3 - 보통, 4 - 낮음, 5 - 매우 낮음'. dpxIps도 같은 표임을 장비 문서로 확인(2026-12-02): 1=very_high, 2=high, 3=medium, 4=low, 5=very_low",
+      "key_type": "int64",
+      "values": {
+        "1": 5,
+        "2": 4,
+        "3": 3,
+        "4": 2,
+        "5": 1
+      }
+    },
+    "aips_priority": {
+      "source": "log-schema.json Aips_Event.priority.description: '위험도 (Very_LOW/LOW/MEDIUM/HIGH/Very_HIGH)'",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "VERY_LOW": 1,
+        "LOW": 2,
+        "MEDIUM": 3,
+        "HIGH": 4,
+        "VERY_HIGH": 5
+      }
+    },
+    "mds_severity_level": {
+      "source": "log-schema.json vmCallback.severity.description: '심각도 레벨', 예시 'low'. 값 목록이 원천에 없어 low·medium·high·critical로 추정(어플라이언스 확인, 작업 D6)",
+      "key_type": "string",
+      "case_insensitive": true,
+      "values": {
+        "LOW": 2,
+        "MEDIUM": 3,
+        "HIGH": 4,
+        "CRITICAL": 5
+      }
+    },
+    "mds_severity": {
+      "source": "log-schema.json 1001.severity.description: '0: normal 1: likely 2: gray1 3: gray2 4: low 5: medium 6: high 7: malicious email / 8: malicious archive' / 정상=0,1 악성=2이상. normal·likely = informational(1), gray1·low = low(2), gray2·medium = medium(3), high = high(4), 악성 메일·압축 = critical(5) (작업 A23)",
+      "key_type": "int64",
+      "values": {
+        "0": 1,
+        "1": 1,
+        "2": 2,
+        "3": 3,
+        "4": 2,
+        "5": 3,
+        "6": 4,
+        "7": 5,
+        "8": 5
+      }
+    },
+    "xtg_event_log_level": {
+      "source": "log-schema.json system_admin·system_info.event_log_level.description: '1: DEBUG / 2: information / 3: WARNING / 4: ERROR / 5: CRITICAL'. DEBUG·information = informational(1), WARNING = medium(3), ERROR = high(4), CRITICAL = critical(5) (작업 A23)",
+      "key_type": "int64",
+      "values": {
+        "1": 1,
+        "2": 1,
+        "3": 3,
+        "4": 4,
+        "5": 5
+      }
+    }
+  },
+  "known_gaps": []
+}

@@ -1,0 +1,53 @@
+{
+  "$comment": "Report 공통 숫자 타일: 보고 기간 값 + **이전 같은 길이 기간** 대비(compare previous_period). 일일 보고서면 전날, 주간이면 지난주, 월간이면 지난달이다(화면 기간 그대로). 롤업(1h·1d)으로 답한다. Dashboard 타일(기준선 띠)과 달리 보고서는 '지난 기간 대비'를 보인다(v1 §4.5).",
+  "version": "v0",
+  "id": "report.blocked_count",
+  "spec_ref": "R-D1",
+  "title": "차단",
+  "question": "이 기간에 얼마나 막았나? 이전 기간보다 늘었나?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  }
+}

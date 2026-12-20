@@ -1,0 +1,1 @@
+host REGEX "web[0-9]+\\.lab"

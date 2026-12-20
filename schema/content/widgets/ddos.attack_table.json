@@ -1,0 +1,112 @@
+{
+  "version": "v0",
+  "$comment": "M-DD2 (A14). 공격 단위 행 검색 — IR 예제 q18 모양. 진행 중을 원천 조건 attack_state = open으로 거르므로 A13b의 화면 거르기(row_filter phases = 1)와 limit 1000이 필요 없다(잘린 행 문제도 없다). 지속 시간은 화면이 attack_last_seen − attack_started_at으로 뺀다. 응답 없는 진행 중 공격은 attack_last_seen의 나이로 보인다(판정은 엔진에 없다, S8 J 몫).",
+  "id": "ddos.attack_table",
+  "spec_ref": "M-DD2",
+  "title": "진행 중 공격",
+  "question": "지금 어느 존에 어떤 공격이 걸려 있나?",
+  "group": "device_type",
+  "source": {
+    "kind": "search",
+    "from": "attacks",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "attack_state",
+        "value": {
+          "type": "string",
+          "value": "open"
+        }
+      }
+    ],
+    "sort": [
+      {
+        "field": "attack_started_at",
+        "order": "desc"
+      }
+    ],
+    "limit": 100,
+    "fields": [
+      "zone",
+      "attack_id",
+      "device_id",
+      "attack_started_at",
+      "attack_last_seen",
+      "attack_peak_rate",
+      "attack_phases",
+      "attack_events"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "zone",
+        "label": "존"
+      },
+      {
+        "column": "attack_id",
+        "label": "공격 ID"
+      },
+      {
+        "column": "attack_started_at",
+        "label": "시작",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "attack_peak_rate",
+        "label": "최고 속도",
+        "unit": "count"
+      },
+      {
+        "column": "attack_events",
+        "label": "로그",
+        "unit": "count"
+      }
+    ],
+    "highlight_new": true
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "attack_id"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "공격 상세 화면"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "board": "analysis.attack_detail"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack"
+      }
+    ]
+  }
+}

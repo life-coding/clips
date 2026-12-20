@@ -1,0 +1,7 @@
+{
+  "$comment": "부분 일치는 문자열 필드에만",
+  "type": "urn:problem:data.query.field-type-mismatch",
+  "line": 1,
+  "column": 10,
+  "reason_contains": "부분 일치는 문자열 필드"
+}

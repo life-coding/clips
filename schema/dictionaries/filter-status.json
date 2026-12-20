@@ -1,0 +1,12 @@
+{
+  "$comment": "DPX 방어 기능 상태 코드 → metrics.filter_status (작업 A18). 33xx·34xx 상태 로그(GeoIP·행위규칙·시그니처·Anti-Spoofing·TCP 연결 제한)가 같은 표를 쓴다.",
+  "version": 1,
+  "target_field": "filter_status",
+  "tables": {
+    "dpx_filter_status": {
+      "source": "log-schema.json Threshold-based_Protection_*_Status·GeoIP_Filter_Status·Signature-based_Protection_Status·TCP_Session_Limit filter_status.description: '0-Off, 1-차단없음, 2-차단중, 3-허용보다 차단이 많음'",
+      "key_type": "int64",
+      "values": { "0": "off", "1": "idle", "2": "blocking", "3": "mostly_blocking" }
+    }
+  }
+}

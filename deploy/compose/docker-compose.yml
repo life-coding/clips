@@ -1,0 +1,114 @@
+# 개발·통합 테스트용 공유 인프라 (ClickHouse, PostgreSQL).
+#
+# 이 compose는 머신 전체에서 **하나만** 띄운다 (docs/plan.md §7.3).
+# Paseo를 쓰면 lead 워크스페이스에서 `paseo script start infra`로만 올린다.
+# 흐름별 워크스페이스에서 각자 올리면 포트와 메모리가 충돌한다.
+#
+# 올리기:  docker compose -f deploy/compose/docker-compose.yml up -d
+# 내리기:  docker compose -f deploy/compose/docker-compose.yml down
+# 초기화:  docker compose -f deploy/compose/docker-compose.yml down -v
+#
+# 자세한 내용은 README.md.
+
+name: ${COMPOSE_PROJECT_NAME:-clips-dev}
+
+services:
+  clickhouse:
+    image: ${CLICKHOUSE_IMAGE:-clickhouse/clickhouse-server:26.10.2.103}
+    container_name: ${COMPOSE_PROJECT_NAME:-clips-dev}-clickhouse
+    restart: unless-stopped
+    environment:
+      CLICKHOUSE_USER: ${CLICKHOUSE_USER:-clips_dev}
+      CLICKHOUSE_PASSWORD: ${CLICKHOUSE_PASSWORD:?set CLICKHOUSE_PASSWORD in deploy/compose/.env}
+      # CLICKHOUSE_USER가 default가 아니면 엔트리포인트가 default 사용자를 제거하고
+      # 이 사용자를 만든다. 비밀번호 없는 default가 남지 않는다.
+      # 개발 편의: 이 사용자가 DB·사용자·롤을 만들 수 있게 한다.
+      CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT: "1"
+      # config.d의 <max_server_memory_usage from_env=...>가 읽는 값.
+      CLICKHOUSE_MAX_SERVER_MEMORY: ${CLICKHOUSE_MAX_SERVER_MEMORY:-3221225472}
+    ports:
+      # 기본 포트(8123/9000)와 일부러 다르게 둔다.
+      - "127.0.0.1:${CLICKHOUSE_HTTP_PORT:-18123}:8123"
+      - "127.0.0.1:${CLICKHOUSE_NATIVE_PORT:-19000}:9000"
+    volumes:
+      - clickhouse-data:/var/lib/clickhouse
+      - clickhouse-logs:/var/log/clickhouse-server
+      # 디렉터리가 아니라 파일 하나씩 마운트한다. 이미지 엔트리포인트가
+      # users.d/default-user.xml을 직접 쓰기 때문에 users.d를 read-only로 덮으면 기동이 깨진다.
+      - ./clickhouse/config/config.d/01-dev-limits.xml:/etc/clickhouse-server/config.d/01-dev-limits.xml:ro
+      - ./clickhouse/config/users.d/01-dev-profile.xml:/etc/clickhouse-server/users.d/01-dev-profile.xml:ro
+      # 데이터 디렉터리가 비어 있을 때만 실행된다 (= 첫 기동, 또는 `down -v` 후).
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+    ulimits:
+      nofile:
+        soft: 262144
+        hard: 262144
+    deploy:
+      resources:
+        limits:
+          memory: ${CLICKHOUSE_MEM_LIMIT:-4g}
+          cpus: "${CLICKHOUSE_CPU_LIMIT:-4}"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - clickhouse-client --host 127.0.0.1 --user "$$CLICKHOUSE_USER" --password "$$CLICKHOUSE_PASSWORD" --query "SELECT 1" > /dev/null
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 20s
+
+  postgres:
+    image: ${POSTGRES_IMAGE:-postgres:18.7}
+    container_name: ${COMPOSE_PROJECT_NAME:-clips-dev}-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-clips_dev}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in deploy/compose/.env}
+      # init 스크립트가 \connect로 흐름별 DB를 돌아다닌다. 기본 DB는 postgres로 둔다.
+      POSTGRES_DB: postgres
+      # 개발 환경에서 결정적인 정렬·대소문자 처리를 위해 initdb 로케일을 고정한다.
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8"
+    command:
+      # 개발용 상한. 어플라이언스 S 프로파일(PostgreSQL 0.5G, docs/architecture.md §9.2)보다
+      # 느슨하게 두되 컨테이너 상한 안에 들어오게 한다.
+      - postgres
+      - -c
+      - max_connections=120
+      - -c
+      - shared_buffers=192MB
+      - -c
+      - work_mem=8MB
+      - -c
+      - maintenance_work_mem=96MB
+      - -c
+      - log_min_duration_statement=1000
+    ports:
+      # 기본 포트(5432)와 일부러 다르게 둔다.
+      - "127.0.0.1:${POSTGRES_PORT:-15432}:5432"
+    volumes:
+      # PostgreSQL 18+ 이미지는 데이터를 /var/lib/postgresql/<major>/docker에 둔다.
+      # /var/lib/postgresql/data에 마운트하면 엔트리포인트가 기동을 거부한다.
+      - postgres-data:/var/lib/postgresql
+      # init이 \i로 부르는 스키마 생성 본문. initdb.d 밖에 둬서
+      # 엔트리포인트가 기본 DB에 직접 실행하지 않게 한다.
+      - ./postgres/sql:/opt/clips/sql:ro
+      # 데이터 디렉터리가 비어 있을 때만 실행된다 (= 첫 기동, 또는 `down -v` 후).
+      - ./postgres/init:/docker-entrypoint-initdb.d:ro
+    deploy:
+      resources:
+        limits:
+          memory: ${POSTGRES_MEM_LIMIT:-1g}
+          cpus: "${POSTGRES_CPU_LIMIT:-2}"
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - pg_isready -U "$$POSTGRES_USER" -d postgres
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 10s
+
+volumes:
+  clickhouse-data:
+  clickhouse-logs:
+  postgres-data:

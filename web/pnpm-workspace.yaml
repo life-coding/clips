@@ -1,0 +1,10 @@
+packages:
+  - 'api-client'
+  - 'design-system'
+  - 'shell'
+  - 'mock-server'
+  - 'apps/*'
+
+# vite·vitest가 쓰는 네이티브 바이너리. 빌드(postinstall) 스크립트를 허용해야 설치된다.
+allowBuilds:
+  esbuild: true

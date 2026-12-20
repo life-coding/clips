@@ -1,0 +1,20 @@
+{
+  "$comment": "XTG VPN 사용자 인증·접속 단계(login_state) → OCSF Authentication(3002) activity_id (작업 A23). 인증 성공·실패·로그인은 Logon(1), 로그아웃·타임아웃은 Logoff(2), 토큰 발급·확인은 Authentication Ticket(3). 2402·2403이 같은 표를 쓴다.",
+  "version": 1,
+  "target_field": "activity_id",
+  "tables": {
+    "xtg_vpn_login_activity": {
+      "source": "log-schema.json ssl_vpn_authentication.login_state.description: '1 : 인증 성공 / 2 : 인증 실패 / 3 : 토큰 발급 / 4 : 토큰 확인 / 5 : 로그인 / 6 : 타임아웃 / 7 : 로그아웃'(ssl_vpn_connection은 5·6·7)",
+      "key_type": "int64",
+      "values": {
+        "1": 1,
+        "2": 1,
+        "3": 3,
+        "4": 3,
+        "5": 1,
+        "6": 2,
+        "7": 2
+      }
+    }
+  }
+}

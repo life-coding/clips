@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 10,
+  "reason_contains": "따옴표가 닫히지 않았다"
+}

@@ -1,0 +1,17 @@
+# 이미 지나간 커밋의 탐지 결과만 적는다 (작업 F8).
+#
+# 왜 .gitleaks.toml의 허용 목록이 아니라 여기인가:
+#   허용 목록에 값을 적으면 **앞으로 들어올 코드에서도** 그 값이 통과한다.
+#   여기 적는 지문(fingerprint)은 `<커밋>:<파일>:<규칙>:<줄>`이라 그 커밋의 그 줄 하나만
+#   무시한다. 지나간 일을 덮는 데는 이쪽이 맞다.
+#
+# 아래 두 줄은 초기 커밋 6d0a98f("초기 프로젝트 구성")의 루트 `.env.example`이다.
+# 이 파일은 f9b1f0c("clean project")에서 삭제됐고 지금 저장소에 없다.
+# 값은 `sk-ant-xxxxxxxxxxxxxxxxx`, `ghp_xxxxxxxxxxxxxxxxx` — 글자 그대로 x로 채운
+# 자리표시자이며 실제 키가 아니다. 폐기할 키가 없다.
+#
+# CI의 `secrets` 잡은 히스토리를 보지 않는다(현재 트리 + PR 커밋 범위만).
+# 이 파일은 전체 히스토리를 수동으로 스캔할 때만 쓰인다:
+#   gitleaks git . --no-banner
+6d0a98f846be78eab7f1528bdd0defad535fa930:.env.example:clips-plaintext-credential:14
+6d0a98f846be78eab7f1528bdd0defad535fa930:.env.example:clips-plaintext-credential:21

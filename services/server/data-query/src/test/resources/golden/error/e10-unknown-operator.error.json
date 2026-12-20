@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 8,
+  "reason_contains": "비교 연산자가 와야 한다"
+}

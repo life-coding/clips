@@ -1,0 +1,7 @@
+{
+  "$comment": "닫힘 오류는 여는 글자를 가리킨다(spec/dsl §6)",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 13,
+  "reason_contains": "닫히지 않았다"
+}

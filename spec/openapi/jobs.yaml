@@ -1,0 +1,347 @@
+# 작업 실행 API v0 (작업 S19)
+#
+# 오래 걸리는 일을 **작업(Job)**으로 돌리는 공통 경로다. ADR-0007(작업 실행 프레임워크) 승인(2026-12-20)의 계약 면이고,
+# 구현은 P1(`platform-job`)이다.
+#
+# 왜 공통 경로인가: 내보내기 전용으로 만들면 보고서 생성·장비 설정 적용·콘텐츠 업데이트가 각자 또 만든다.
+# ADR-0007 §배경이 막으려던 것이 그것이다 — "작업마다 스레드·재시도·상태 관리를 따로 만들면 동작이 제각각이 된다".
+# 그래서 **상태 조회와 취소는 여기**, 작업을 **만드는 것은 도메인 경로**(예: /api/v1/logs/export)에 둔다.
+#
+# 명세: docs/spec/search-stats.md 확정 v1 (SS-R17, SS-D16~D18), docs/spec/log-onboarding-ops.md (LO-D15).
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 플랫폼 공통 — 작업 실행
+  version: 0.0.0
+  summary: 작업 상태·진행률 조회, 취소. 작업 생성은 도메인 경로가 한다
+  description: |
+    # 상태
+
+    ADR-0007 §결정 1의 상태를 그대로 쓴다.
+
+    ```
+    pending ──▶ running ──┬──▶ succeeded
+                          ├──▶ partially_succeeded
+                          ├──▶ failed
+                          └──▶ cancelled
+    ```
+
+    | 상태 | 뜻 |
+    |---|---|
+    | `pending` | 큐에 있다. 아직 실행기가 집어 가지 않았다 |
+    | `running` | 실행 중. `progress`가 움직인다 |
+    | `succeeded` | 끝났고 다 됐다 |
+    | **`partially_succeeded`** | 끝났지만 **일부만** 됐다. 내보내기가 상한(1 GiB)에 닿아 끊긴 경우가 여기다(SS-D16). 장비 작업이라면 10대 중 3대 실패 |
+    | `failed` | 실패했다. `error`에 이유 |
+    | `cancelled` | 사람이 취소했다 |
+
+    **`partially_succeeded`를 성공으로도 실패로도 보지 않는다.** 받을 것은 있는데 전부는 아니라는 뜻이고,
+    화면은 "어디까지 됐는지"를 보여 줘야 한다.
+
+    # 재시작
+
+    서버가 죽었다 살아나면 임대(lease)가 만료된 `running` 작업은 `pending`으로 돌아가 다시 실행된다
+    (ADR-0007 §결정 4). 그래서 **작업은 여러 번 실행될 수 있다** — 만드는 쪽이 멱등 키를 주고,
+    핸들러는 다시 실행돼도 안전해야 한다.
+
+    # 권한
+
+    작업 종류마다 요구 권한이 다르다. 상태 조회·취소는 **그 작업을 만들 때 필요했던 권한**을 요구한다
+    (예: 내보내기 작업이면 `logs:event:export`). 남의 작업을 볼 수 없다 — 같은 권한이어도
+    **만든 사람과 범위(조직 노드)가 맞아야** 한다.
+
+servers:
+  - url: /
+
+tags:
+  - name: jobs
+    description: 작업 실행 (ADR-0007)
+
+paths:
+  /api/v1/jobs:
+    get:
+      tags: [jobs]
+      operationId: listJobs
+      summary: 작업 목록
+      description: |
+        내가 볼 수 있는 작업을 최근 순으로 준다. `kind`·`state`로 거른다.
+
+        끝난 작업은 보관 기간 뒤 사라진다(ADR-0010 §2 — PostgreSQL에 이력을 쌓지 않는다).
+        무엇을 했는지의 영구 기록은 **감사 이벤트**다(audit.yaml).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: kind
+          in: query
+          required: false
+          description: 작업 종류로 거르기 (예 `logs.export`)
+          schema:
+            $ref: '#/components/schemas/JobKind'
+        - name: state
+          in: query
+          required: false
+          description: 상태로 거르기. 여러 번 줄 수 있다
+          schema:
+            type: array
+            items:
+              $ref: '#/components/schemas/JobState'
+          explode: true
+      responses:
+        '200':
+          description: 작업 목록
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/JobListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/jobs/{jobId}:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/JobId'
+    get:
+      tags: [jobs]
+      operationId: getJob
+      summary: 작업 하나 — 상태와 진행률
+      description: |
+        화면이 이것을 주기적으로 부른다. 끝났으면 `result`에 결과가 있다.
+
+        **진행률은 단위를 함께 준다.** 내보내기는 바이트다 — 상한이 바이트(1 GiB)이므로 사용자가 보는
+        숫자와 상한의 단위가 같아야 한다(SS-D16).
+      responses:
+        '200':
+          description: 작업 상태
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    delete:
+      tags: [jobs]
+      operationId: cancelJob
+      summary: 작업 취소
+      description: |
+        `pending`이면 바로 `cancelled`가 된다. `running`이면 **취소 신호를 보내고** 핸들러가
+        멈출 때까지 기다린다 — 응답은 즉시 오고 상태는 아직 `running`일 수 있다.
+
+        이미 끝난 작업(`succeeded`·`failed`·`cancelled`·`partially_succeeded`)에 부르면
+        `409 platform.job.already-finished`다. 취소는 **되돌리기가 아니다** — 이미 만든 결과 파일은
+        지워지지 않고 보관 기간대로 사라진다.
+      responses:
+        '202':
+          description: 취소를 접수했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Job'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  schemas:
+    JobId:
+      description: 작업 ID. 불투명 문자열이다
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+
+    JobKind:
+      description: |
+        작업 종류. `<도메인>.<동작>` 형식이고, **platform-job은 이 값의 의미를 모른다**
+        (ADR-0007 §결정 1 — 종류별 핸들러가 등록한다).
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[a-z][a-z0-9]*(\.[a-z][a-z0-9]*)+$'
+      examples: ['logs.export']
+
+    JobState:
+      description: ADR-0007 §결정 1의 상태
+      type: string
+      enum: [pending, running, succeeded, partially_succeeded, failed, cancelled]
+
+    JobProgressUnit:
+      description: 진행률 단위. 작업 종류가 정한다
+      type: string
+      enum: [bytes, rows, targets]
+
+    JobProgress:
+      title: 진행률
+      type: object
+      additionalProperties: false
+      required: [done, unit]
+      properties:
+        done:
+          description: 지금까지 처리한 양
+          type: integer
+          minimum: 0
+        total:
+          description: |
+            전체. **모를 수 있다** — 내보내기는 다 뽑아 보기 전에는 바이트 수를 모른다(추정치만 안다).
+            모르면 `null`이고, 화면은 그때 퍼센트 대신 처리량만 보인다.
+          oneOf:
+            - type: integer
+              minimum: 0
+            - type: 'null'
+        unit:
+          $ref: '#/components/schemas/JobProgressUnit'
+
+    JobError:
+      title: 실패 이유
+      type: object
+      additionalProperties: false
+      required: [code, message]
+      properties:
+        code:
+          description: 기계가 보는 이유. `Problem.code`와 같은 형식이다
+          type: string
+          maxLength: 128
+        message:
+          description: 사람이 보는 이유. **비밀정보를 담지 않는다**
+          type: string
+          maxLength: 2048
+
+    Job:
+      title: 작업
+      type: object
+      additionalProperties: false
+      required: [id, kind, state, created_at, created_by]
+      properties:
+        id:
+          $ref: '#/components/schemas/JobId'
+        kind:
+          $ref: '#/components/schemas/JobKind'
+        state:
+          $ref: '#/components/schemas/JobState'
+        progress:
+          oneOf:
+            - $ref: '#/components/schemas/JobProgress'
+            - type: 'null'
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        started_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        finished_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        created_by:
+          description: 만든 주체 ID (사용자 또는 API 클라이언트)
+          type: string
+          maxLength: 128
+        attempt:
+          description: |
+            몇 번째 실행인가. 재시작 복구로 다시 돌면 늘어난다(ADR-0007 §결정 4).
+            **1보다 크면 앞선 시도가 끊겼다는 뜻**이라 화면이 알려 주는 편이 낫다.
+          type: integer
+          minimum: 1
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/JobError'
+            - type: 'null'
+        result:
+          description: |
+            끝난 작업의 결과. 모양은 **작업 종류마다 다르다** — 내보내기는
+            `ExportJobResult`(data-query.yaml 아님, 아래 참고)다. 끝나지 않았으면 `null`.
+          oneOf:
+            - type: object
+            - type: 'null'
+
+    JobListResponse:
+      title: 작업 목록 응답
+      type: object
+      additionalProperties: false
+      required: [jobs, page]
+      properties:
+        jobs:
+          type: array
+          items:
+            $ref: '#/components/schemas/Job'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    ExportJobResult:
+      title: 내보내기 작업 결과
+      description: |
+        `Job.result`에 들어가는 모양(`kind: logs.export`). `SS-D16`·`SS-D18`이 요구하는 것을 담는다.
+      type: object
+      additionalProperties: false
+      required: [bytes, truncated, download_expires_at]
+      properties:
+        bytes:
+          description: 만들어진 파일 크기
+          type: integer
+          minimum: 0
+        rows:
+          description: 내보낸 건수. 참고용이고 **상한은 크기로만 건다**(SS-D16)
+          type: integer
+          minimum: 0
+        truncated:
+          description: |
+            상한(1 GiB)에 닿아 **끊겼나**. `true`면 `Job.state`는 `partially_succeeded`이고
+            `resume_from`이 있다.
+          type: boolean
+        resume_from:
+          description: |
+            끊긴 자리. 이 시각부터 다시 요청하면 이어받는다(SS-D16).
+            끊기지 않았으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        download_expires_at:
+          description: 결과 파일이 지워지는 시각. **7일**이다(SS-D18)
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        range_clamped:
+          description: |
+            요청한 기간이 **저장소 보관 기간 밖**이라 범위를 잘랐나(SS-D15).
+            잘랐으면 실제로 내보낸 기간을 `effective_range`에 담는다.
+          type: boolean
+        effective_range:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/TimeRange'
+            - type: 'null'

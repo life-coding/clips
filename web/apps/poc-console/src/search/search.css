@@ -1,0 +1,1046 @@
+/*
+ * 검색 화면 배치 (J8: Discover 배치 + 페이지 틀 규칙). 토큰은 design-system/tokens.css의 것만 쓴다.
+ *
+ * 화면 끝까지 붙는 앱형 화면이다: 위쪽 도구 줄(질의 막대 + 필터 알약) → [필드 목록 | 히스토그램 + 문서 표].
+ * 높이는 창 높이에 맞추고, 필드 목록과 문서 표가 각자 스크롤한다(페이지 전체가 스크롤되면 질의 막대를 잃는다).
+ */
+
+/* --- 검색 탭(J8 범위 추가): 탭 줄 + 탭마다 세션 하나. 높이는 창에 맞추고 세션이 남은 높이를 쓴다. --- */
+
+.stabs {
+  display: flex;
+  flex-direction: column;
+  height: calc(100vh - var(--gnb-height) - var(--pagehead-height));
+  min-height: 520px;
+}
+
+.stabs__bar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--space-1);
+  height: var(--tabbar-height);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-nav);
+}
+
+/* 탭이 넘치면 가로로 굴린다. 스크롤 막대는 얇게. */
+.stabs__list {
+  display: flex;
+  align-items: flex-end;
+  align-self: stretch;
+  gap: 2px;
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: thin;
+}
+
+.stab {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  max-width: 240px;
+  height: calc(var(--tabbar-height) - 4px);
+  padding: 0 2px 0 var(--space-2);
+  border: 1px solid transparent;
+  border-bottom: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  color: var(--text-secondary);
+}
+
+.stab:hover {
+  background: var(--surface-hover);
+}
+
+/* 지금 탭: 본문과 이어진 흰 칸 + 굵기(색만으로 알리지 않는다). */
+.stab--active {
+  margin-bottom: -1px;
+  height: calc(var(--tabbar-height) - 3px);
+  border-color: var(--border-hairline);
+  background: var(--surface-1);
+  color: var(--text-primary);
+}
+
+.stab--active:hover {
+  background: var(--surface-1);
+}
+
+.stab--drop {
+  box-shadow: inset 2px 0 0 var(--accent);
+}
+
+.stab__main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+}
+
+.stab--active .stab__main {
+  font-weight: 600;
+}
+
+.stab__title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stab__icon {
+  color: var(--text-muted);
+}
+
+.stab__spin {
+  color: var(--text-secondary);
+  animation: stab-spin 0.9s linear infinite;
+}
+
+@keyframes stab-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stab__spin {
+    animation: none;
+  }
+}
+
+/* 뒤에서 끝난 새 결과: 작은 점(상태 표시라 강조색). 이름에도 "(새 결과)"가 붙는다. */
+.stab__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  margin: 0 3px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+
+.stab__btn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.stab__btn:hover,
+.stab__btn[aria-expanded='true'] {
+  background: var(--surface-hover);
+  color: var(--text-primary);
+}
+
+/* 메뉴(…)는 hover·지금 탭에서만, 닫기(×)는 늘 보인다(Discover 탭처럼, 닫기 자리는 고정). */
+.stab__more {
+  opacity: 0;
+}
+
+.stab:hover .stab__more,
+.stab--active .stab__more,
+.stab__more[aria-expanded='true'] {
+  opacity: 1;
+}
+
+.stab__rename {
+  width: 160px;
+  height: 22px;
+  padding: 0 6px;
+  border: 1px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface-input);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  outline: none;
+}
+
+.stabs__new {
+  flex: none;
+}
+
+.stabs__spacer {
+  flex: 1;
+}
+
+.stabs__notice {
+  color: var(--status-warning);
+  font-size: var(--font-size-sm);
+  white-space: nowrap;
+}
+
+.stabs__count {
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.stabs__all {
+  width: auto;
+  gap: 2px;
+  padding: 0 4px;
+}
+
+.stabs__panel {
+  flex: 1;
+  min-height: 0;
+}
+
+.stabs__panel[hidden] {
+  display: none;
+}
+
+.disc {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+/* --- 도구 줄(질의 막대·필터 알약·상태) --- */
+
+.disc__top {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-4);
+  border-bottom: 1px solid var(--border-hairline);
+  background: var(--surface-1);
+}
+
+.disc__example {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-height-lg);
+  padding: 0 var(--space-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-sunken);
+  font-size: var(--font-size-md);
+}
+
+.disc__example > .ds-button {
+  margin-left: auto;
+}
+
+.disc__sent {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+  overflow-wrap: anywhere;
+}
+
+.disc__status {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+/* --- 본문: 필드 목록 | 차트 + 문서 --- */
+
+.disc__body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: var(--fieldlist-width) minmax(0, 1fr);
+}
+
+.disc__body--nosidebar {
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+}
+
+.disc__sidebar,
+.disc__rail {
+  min-height: 0;
+  border-right: 1px solid var(--border-hairline);
+  background: var(--surface-nav);
+}
+
+.disc__rail {
+  display: flex;
+  justify-content: center;
+  padding-top: var(--space-2);
+}
+
+.disc__main {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface-1);
+}
+
+/* --- 필드 목록 --- */
+
+.disc-fields {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+}
+
+.disc-fields__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: var(--space-2) var(--space-2) var(--space-1) var(--space-3);
+}
+
+.disc-fields__search {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  min-width: 0;
+  height: var(--control-height);
+  padding: 0 var(--space-2);
+  border-radius: var(--radius-sm);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+}
+
+.disc-fields__search:focus-within {
+  box-shadow: inset 0 0 0 1px var(--accent);
+}
+
+.disc-fields__search input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
+}
+
+.disc-fields__scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-2) var(--space-3);
+}
+
+.disc-fieldgroup {
+  margin-top: var(--space-2);
+}
+
+.disc-fieldgroup__head {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 24px;
+  padding-right: var(--space-1);
+}
+
+.disc-fieldgroup__toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  height: 100%;
+  padding: 0 var(--space-1) 0 2px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.disc-fieldgroup__toggle:hover {
+  background: var(--surface-hover);
+  color: var(--text-secondary);
+}
+
+.disc-fieldgroup__count {
+  margin-left: auto;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--surface-hover);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+}
+
+.disc-fieldlist {
+  margin: 2px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disc-fieldlist__tier {
+  padding: var(--space-1) var(--space-2) 2px 26px;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+}
+
+/* 한 줄: 타입 표식 · 이름 · (hover 때) 열 넣기 버튼. Discover 필드 목록처럼 hover 배경으로 줄을 드러낸다. */
+.disc-field {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  height: 26px;
+  padding: 0 2px 0 var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.disc-field:hover,
+.disc-field--open {
+  background: var(--surface-hover);
+}
+
+.disc-field__token {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 16px;
+  padding: 0 2px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-size: 10px;
+  line-height: 1;
+}
+
+.disc-field__name {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  padding: 0 2px;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-sm);
+  text-align: left;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+/* 열 넣기·빼기는 hover·포커스 때만 보인다(Discover 필드 목록의 + 버튼처럼). 이미 열이면 늘 보인다(상태를 알린다). */
+.disc-field__toggle {
+  opacity: 0;
+}
+
+.disc-field:hover .disc-field__toggle,
+.disc-field:focus-within .disc-field__toggle,
+.disc-field__toggle[aria-pressed='true'] {
+  opacity: 1;
+}
+
+/* --- 필드 값 팝오버 --- */
+
+.disc-popover__name {
+  font-family: var(--font-mono);
+}
+
+.disc-popover__type {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 400;
+}
+
+.disc-popover__note {
+  margin: var(--space-1) 0;
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+}
+
+.disc-popover__basis {
+  flex: 1;
+  font-variant-numeric: tabular-nums;
+}
+
+.disc-topvalues {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disc-topvalue {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  column-gap: var(--space-2);
+  padding: 3px 0;
+}
+
+.disc-topvalue__value {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disc-topvalue__ratio {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.disc-topvalue__actions {
+  display: inline-flex;
+}
+
+.disc-topvalue__bar {
+  grid-column: 1 / -1;
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 2px;
+  background: var(--surface-hover);
+  overflow: hidden;
+}
+
+.disc-topvalue__bar > span {
+  display: block;
+  height: 100%;
+  background: var(--series-1);
+}
+
+/* --- 범위 팝오버 --- */
+
+.disc-scope .ds-popover__title {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* --- 필터 추가 · 열 · 정렬 팝오버 --- */
+
+.disc-addfilter {
+  flex: none;
+}
+
+.disc-addfilter__form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.disc-addfilter__row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 110px;
+  gap: var(--space-2);
+}
+
+.disc-addfilter__error {
+  margin: 0;
+  font-size: var(--font-size-sm);
+}
+
+.disc-addfilter__spacer {
+  flex: 1;
+}
+
+.disc-columns {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.disc-columns li {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  height: 28px;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.disc-columns li:hover {
+  background: var(--surface-hover);
+}
+
+.disc-columns__name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--font-mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disc-sort {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+/* --- 히스토그램 --- */
+
+.disc-chart {
+  flex: none;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.disc-chart__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-2) 0 var(--space-4);
+  font-size: var(--font-size-sm);
+  color: var(--text-secondary);
+}
+
+.disc-chart__stat strong {
+  color: var(--text-primary);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.disc-chart__dot {
+  margin: 0 var(--space-1);
+  color: var(--text-muted);
+}
+
+.disc-chart__warn {
+  color: var(--status-warning);
+  font-size: var(--font-size-xs);
+}
+
+.disc-chart__spacer {
+  flex: 1;
+}
+
+.disc-chart__split {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  color: var(--text-muted);
+}
+
+.disc-chart__split .ds-select {
+  min-height: 24px;
+  max-width: 220px;
+  padding: 0 6px;
+  border-color: transparent;
+  background: transparent;
+  font-size: var(--font-size-sm);
+}
+
+.disc-chart__split .ds-select:hover {
+  background: var(--surface-hover);
+}
+
+.disc-chart__body {
+  padding: 0 var(--space-4) var(--space-2);
+}
+
+/* --- 문서 --- */
+
+.disc__docs {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.disc__docs--pad {
+  padding: var(--space-3) var(--space-4);
+  overflow: auto;
+}
+
+.disc__docs .ds-toolbar {
+  padding-left: var(--space-4);
+}
+
+.disc__docs .ds-meta {
+  gap: var(--space-3);
+  font-size: var(--font-size-xs);
+}
+
+.disc__grid {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+}
+
+.disc-grid__scroll {
+  min-width: 100%;
+}
+
+/* 문서 표: 고정 폭 열 + 말줄임. 행 밀도는 표 클래스가 정한다. */
+.search-results {
+  table-layout: fixed;
+}
+
+.search-results td,
+.search-results th {
+  max-width: none;
+}
+
+.search-results th:not(.ds-table__control) {
+  padding: 0;
+}
+
+.disc-grid--compact {
+  --table-row-padding-y: 2px;
+}
+
+.disc-grid--normal {
+  --table-row-padding-y: 5px;
+}
+
+.disc-grid--expanded {
+  --table-row-padding-y: 9px;
+}
+
+.disc-grid--expanded td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.disc-grid td:first-child,
+.disc-grid th:first-child {
+  padding-left: var(--space-3);
+}
+
+.disc-grid__head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  width: 100%;
+  padding: var(--table-row-padding-y) var(--table-cell-padding-x);
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.disc-grid__head:hover,
+.disc-grid__head[aria-expanded='true'] {
+  background: var(--surface-hover);
+}
+
+.disc-grid__headname {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.search-results .ds-badge {
+  padding: 0 6px;
+  line-height: 16px;
+  font-size: var(--font-size-xs);
+}
+
+.search-results tbody tr {
+  cursor: pointer;
+}
+
+/* severity 색 띠(왼쪽 3px). 칸 안 배지가 기호·라벨을 함께 그린다. */
+.search-results__row--sev-warning > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-warning);
+}
+
+.search-results__row--sev-serious > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-serious);
+}
+
+.search-results__row--sev-critical > td:first-child {
+  box-shadow: inset 3px 0 0 var(--status-critical);
+}
+
+/* 고른 행: 옅은 강조 배경 + 굵은 글자(aria-selected). 배경색만으로 알리지 않는다. */
+.search-results__row--selected,
+.search-results__row--selected:hover {
+  background: var(--accent-soft);
+  font-weight: 600;
+}
+
+/* --- 문서 플라이아웃 --- */
+
+.disc-docnav {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.disc-docnav__pos {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.disc-docnav__time {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+.disc-doc__filter {
+  margin-bottom: var(--space-2);
+}
+
+.disc-doc {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: var(--font-size-sm);
+}
+
+.disc-doc__group th {
+  padding: var(--space-3) var(--space-1) var(--space-1);
+  color: var(--text-muted);
+  font-size: var(--font-size-xs);
+  font-weight: 600;
+  text-align: left;
+}
+
+.disc-doc__row th,
+.disc-doc__row td {
+  padding: 4px var(--space-1);
+  border-bottom: 1px solid var(--grid-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.disc-doc__row th {
+  width: 34%;
+  color: var(--text-secondary);
+  font-family: var(--font-mono);
+  font-weight: 400;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disc-doc__row td {
+  overflow-wrap: anywhere;
+}
+
+.disc-doc__row:hover {
+  background: var(--surface-hover);
+}
+
+td.disc-doc__actions {
+  width: 76px;
+  padding: 2px 0;
+  text-align: right;
+  white-space: nowrap;
+}
+
+.disc-doc__actions .ds-iconbutton {
+  opacity: 0;
+}
+
+.disc-doc__row:hover .disc-doc__actions .ds-iconbutton,
+.disc-doc__actions .ds-iconbutton:focus-visible,
+.disc-doc__actions .ds-iconbutton[aria-pressed='true'] {
+  opacity: 1;
+}
+
+/* --- 범위 트리(ScopePanel, 팝오버 안) --- */
+
+.search-count {
+  color: var(--text-secondary);
+  font-size: var(--font-size-xs);
+  font-variant-numeric: tabular-nums;
+}
+
+.search-toggle {
+  border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  padding: 2px var(--space-2);
+  font: inherit;
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  text-align: left;
+  transition:
+    background-color var(--duration-fast) ease,
+    border-color var(--duration-fast) ease,
+    color var(--duration-fast) ease;
+}
+
+.search-toggle:hover {
+  color: var(--text-primary);
+  background: var(--surface-hover);
+}
+
+.search-toggle[aria-pressed='true'] {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* 고른 장비 유형인데 기간 안에 로그가 없다(J9): 점선 테두리 + 흐린 글자. 남겨 두어야 고른 조건을 풀 수 있다. */
+.search-toggle--absent {
+  border-style: dashed;
+  color: var(--text-muted);
+}
+
+.search-filter {
+  width: 100%;
+  margin: var(--space-2) 0;
+}
+
+.search-tree,
+.search-tree ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.search-tree {
+  max-height: 360px;
+  overflow: auto;
+}
+
+.search-tree ul {
+  padding-left: var(--space-4);
+}
+
+.search-tree__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  padding: 2px 0;
+  border-radius: var(--radius-sm);
+}
+
+.search-tree__row:hover {
+  background: var(--surface-hover);
+}
+
+.search-tree__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-sm);
+}
+
+.search-tree__caret {
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0 var(--space-1);
+  border-radius: var(--radius-sm);
+}
+
+.search-chiprow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-1);
+}
+
+/* 공유 팝오버. */
+.disc-share {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.disc-share .ds-input {
+  font-family: var(--font-mono);
+  font-size: var(--font-size-xs);
+}
+
+/* --- 검색 DSL 강조(J28, spec/dsl §9) --------------------------------------------------------------
+ * 색만으로 뜻을 전하지 않는다 — 키워드·연산자는 굵기, 무늬는 기울임도 함께 쓴다. 글자 폭은 바꾸지 않는다(겹친 입력 칸과 어긋나지 않게:
+ * 굵기·기울임이 고정폭 글꼴의 폭을 바꾸지 않는다). */
+.dsl-tok--keyword {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.dsl-tok--operator {
+  color: var(--series-3);
+  font-weight: 700;
+}
+
+.dsl-tok--field {
+  color: var(--series-1);
+}
+
+.dsl-tok--string {
+  color: var(--status-good);
+}
+
+.dsl-tok--pattern {
+  color: var(--series-2);
+  font-style: italic;
+}
+
+.dsl-tok--bracket {
+  color: var(--series-4);
+  font-weight: 700;
+}
+
+.dsl-tok--error {
+  text-decoration: underline wavy var(--status-critical);
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}
+
+/* 무늬·괄호가 끝에서 닫히지 않은 오류: 입력 끝 바로 뒤에 표식. 폭이 없어 줄 바꿈을 바꾸지 않는다. */
+.dsl-tok--error-end {
+  display: inline-block;
+  width: 0;
+  height: 14px;
+  vertical-align: text-bottom;
+  box-shadow: 0 0 0 1px var(--status-critical);
+}
+
+.dsl-help {
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--font-size-sm);
+}
+
+.dsl-help__lead,
+.dsl-help__note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.dsl-help__table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.dsl-help__table td {
+  padding: 3px var(--space-2) 3px 0;
+  border-top: 1px solid var(--border-hairline);
+  vertical-align: top;
+}
+
+.dsl-help code {
+  font-family: var(--font-mono);
+  white-space: nowrap;
+}

@@ -1,0 +1,99 @@
+{
+  "$comment": "EN1 머리 카드 '처음 본 날': 이 IP를 카테고리·자리(출발지·목적지)마다 보관 기간(기본 90일) 안에서 처음 본 시각. 원천 entities(README §4.30) — entity_first_seen은 화면 기간 시작으로 자르지 않아 '처음·마지막 본 시각'(entity.ip_seen, 화면 기간 안의 min·max)과 달리 화면 기간 앞도 본다. 인자 ip는 이 위젯에서 entity_ip로 붙는다(H18 param_fields). 마지막·건수는 화면 기간과 겹친 날(날 단위). A20.",
+  "version": "v0",
+  "id": "entity.ip_first_seen",
+  "spec_ref": "EN1",
+  "title": "처음 본 날",
+  "question": "이 IP를 언제 처음 봤나(보관 90일 안)? 출발지로였나 목적지로였나?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "from": "entities",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "category",
+        "entity_kind"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "entity_first_seen",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "entity_last_seen",
+          "alias": "last_seen"
+        },
+        {
+          "op": "sum",
+          "field": "entity_events"
+        }
+      ],
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "asc"
+        }
+      ],
+      "limit": 20
+    }
+  },
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "category",
+        "label": "카테고리"
+      },
+      {
+        "column": "entity_kind",
+        "label": "자리(필드)"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음 본 날(90일 안)",
+        "unit": "timestamp"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "sum_entity_events",
+        "label": "건수(날 단위)",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "category"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "category",
+        "to": "category"
+      }
+    ]
+  }
+}

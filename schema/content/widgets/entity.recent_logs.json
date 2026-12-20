@@ -1,0 +1,100 @@
+{
+  "version": "v0",
+  "$comment": "개체 옆 패널의 '최근 로그 10'(짝 문서 §2.4). 공통 필드만 — 범위를 두지 않아 모든 카테고리의 레코드다. 개체 인자가 공통 필드(src_ip·dst_ip·device_id)일 때만 붙는다. 행을 누르면 제자리에서 펼친다.",
+  "id": "entity.recent_logs",
+  "spec_ref": "EN1",
+  "title": "최근 로그",
+  "question": "가장 최근에 무엇이 기록됐나?",
+  "group": "integrated",
+  "source": {
+    "kind": "search",
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 10,
+    "fields": [
+      "event_time",
+      "device_type",
+      "device_id",
+      "category",
+      "action",
+      "severity",
+      "src_ip",
+      "dst_ip",
+      "dst_port"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "event_time",
+        "unit": "timestamp"
+      },
+      {
+        "column": "device_type"
+      },
+      {
+        "column": "category"
+      },
+      {
+        "column": "action"
+      },
+      {
+        "column": "severity"
+      },
+      {
+        "column": "src_ip"
+      },
+      {
+        "column": "dst_ip"
+      },
+      {
+        "column": "dst_port"
+      }
+    ],
+    "highlight_new": true
+  },
+  "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "device_type",
+          "category",
+          "action",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "device_type",
+          "category",
+          "action",
+          "src_ip",
+          "dst_ip"
+        ]
+      },
+      {
+        "kind": "peek"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

@@ -1,0 +1,38 @@
+{
+  "$comment": "XTG 2404 LW VPN 상태 로그 → auth_vpn. ipsec_vpn_state와 같은 모양. initiator_id·responder_id는 장비 고유 필드.",
+  "module": "lw_vpn_state",
+  "module_label": "LW VPN 상태 로그 (LW_VPN_STATE)(lw_vpn_state)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "auth_vpn",
+  "ocsf": {
+    "$comment": "Authentication(3002) — 게이트웨이 사이 IKE·SA 협상(터널 인증). 활동은 원천에서 가를 수 없어 Other(99)",
+    "class_uid": 3002,
+    "activity_id": 99,
+    "status_id": {
+      "from": "result",
+      "table": "xtg_vpn_tunnel_result"
+    }
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "dst_ip",
+      "transform": "copy",
+      "from": "remote_ip_address"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "status_detail",
+      "transform": "copy",
+      "from": "description"
+    }
+  ]
+}

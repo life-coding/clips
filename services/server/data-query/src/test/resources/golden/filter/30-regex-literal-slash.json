@@ -1,0 +1,1 @@
+{"op": "regex", "field": "url", "pattern": "/admin/.*"}

@@ -1,0 +1,105 @@
+{
+  "version": "v0",
+  "$comment": "개체 IP 옆 패널·조사 화면(EN1 머리 카드 보강) — A18 PR 1의 방화벽 호스트 이름(src_hostname, traffic)과 MAC(src_mac, 공통). 인자 ip가 src_ip·dst_ip에 or로 붙으므로 이 IP가 목적지였던 줄의 출발지(상대)도 나온다 — 첫 칸이 이 IP인 줄이 이 IP의 이름이다. 이름·MAC을 보내지 않는 장비의 줄은 빈 칸이다.",
+  "id": "entity.ip_hosts",
+  "spec_ref": "EN1",
+  "title": "호스트 이름·MAC",
+  "question": "이 IP(또는 상대)는 어떤 장치인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "or",
+        "nodes": [
+          {
+            "op": "exists",
+            "field": "src_hostname"
+          },
+          {
+            "op": "exists",
+            "field": "src_mac"
+          }
+        ]
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_hostname",
+        "src_mac"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "IP"
+      },
+      {
+        "column": "src_hostname",
+        "label": "호스트 이름"
+      },
+      {
+        "column": "src_mac",
+        "label": "MAC"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "src_hostname",
+          "src_mac"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "src_hostname",
+          "src_mac"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "src_ip"
+      }
+    ]
+  }
+}

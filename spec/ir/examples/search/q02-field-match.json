@@ -1,0 +1,17 @@
+{
+  "$comment": "Q2 필드 일치 — 24시간, action = deny AND dst_port = 445",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "and",
+    "nodes": [
+      { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+      { "op": "eq", "field": "dst_port", "value": { "type": "int64", "value": 445 } }
+    ]
+  },
+  "sort": [{ "field": "event_time", "order": "desc" }],
+  "limit": 100
+}

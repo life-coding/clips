@@ -1,0 +1,38 @@
+{
+  "$comment": "XTG 2401 IPSec VPN 상태 로그 → auth_vpn. 원격 게이트웨이와의 협상 결과. 원격 게이트웨이 IP를 목적지로 둔다. type(로그 타입 21)·remote_id는 값 설명이 없어 장비 고유 필드로 남는다. result 값의 뜻은 추정(사전 vpn-status.json).",
+  "module": "ipsec_vpn_state",
+  "module_label": "IPSec VPN 상태 로그 (IPSec_VPN_State)(ipsec_vpn_state)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "auth_vpn",
+  "ocsf": {
+    "$comment": "Authentication(3002) — 게이트웨이 사이 IKE·SA 협상(터널 인증). 활동은 원천에서 가를 수 없어 Other(99)",
+    "class_uid": 3002,
+    "activity_id": 99,
+    "status_id": {
+      "from": "result",
+      "table": "xtg_vpn_tunnel_result"
+    }
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "dst_ip",
+      "transform": "copy",
+      "from": "remote_ip_address"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "status_detail",
+      "transform": "copy",
+      "from": "description"
+    }
+  ]
+}

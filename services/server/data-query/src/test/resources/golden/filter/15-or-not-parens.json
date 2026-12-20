@@ -1,0 +1,13 @@
+{
+  "op": "and",
+  "nodes": [
+    {
+      "op": "or",
+      "nodes": [
+        { "op": "eq", "field": "src_ip", "value": { "type": "ip", "value": "203.0.113.45" } },
+        { "op": "eq", "field": "dst_ip", "value": { "type": "ip", "value": "203.0.113.45" } }
+      ]
+    },
+    { "op": "not", "node": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } } }
+  ]
+}

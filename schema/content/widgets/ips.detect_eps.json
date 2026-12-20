@@ -1,0 +1,78 @@
+{
+  "version": "v0",
+  "$comment": "BL1: 탐지 EPS + 4주 기준선 띠 + 지난주 배지 + 작은 추이(질의 3).",
+  "id": "ips.detect_eps",
+  "spec_ref": "M-IPS2",
+  "title": "탐지 EPS",
+  "question": "공격 탐지가 초당 몇 건인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "label": "EPS",
+      "unit": "eps",
+      "rate": {
+        "multiplier": 1
+      }
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "category",
+            "value": {
+              "type": "string",
+              "value": "threat"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      }
+    ]
+  }
+}

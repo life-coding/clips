@@ -1,0 +1,33 @@
+{
+  "settings": {
+    "data.journal.root": "/var/lib/ingest/journal",
+    "data.journal.mode": "durable",
+    "data.ingest.metrics_addr": "127.0.0.1:9101",
+    "data.ingest.config.server_url": "http://127.0.0.1:8081",
+    "data.ingest.config.wait": "30s",
+    "data.ingest.content_dir": "/opt/ingest/schema",
+    "data.ingest.listeners.max": "32",
+    "data.ingest.http.max_request_bytes": "8MiB",
+    "data.ingest.http.max_lines": "10000",
+    "data.ingest.http.max_line_bytes": "256KiB",
+    "data.ingest.syslog.max_message_bytes": "65536",
+    "data.ingest.tcp.max_connections": "1024",
+    "data.ingest.tcp.idle_timeout": "5m",
+    "data.ingest.udp.recv_buffer_bytes": "8MiB",
+    "data.ingest.quarantine.retention": "168h",
+    "data.ingest.quarantine.max_bytes": "1GiB",
+    "data.store.clickhouse.url": "http://127.0.0.1:18123",
+    "data.store.clickhouse.database": "clips_d",
+    "data.store.clickhouse.user": "clips_dev",
+    "data.store.clickhouse.password_env": "CLIPS_CH_PASSWORD",
+    "data.store.clickhouse.create_ddl": "schema/ddl/clickhouse/create.sql"
+  },
+  "listeners": [
+    { "id": "syslog-udp", "protocol": "udp", "port": 5514 },
+    { "id": "syslog-tcp", "protocol": "tcp", "port": 5515 },
+    { "id": "ingest-http", "protocol": "http", "port": 8080 }
+  ],
+  "devices": [
+    { "id": 1, "name": "fw-1", "device_type": "NGFW", "site_id": 1, "tenant_id": 0, "source_ips": ["192.0.2.10"], "timezone": "Asia/Seoul" }
+  ]
+}

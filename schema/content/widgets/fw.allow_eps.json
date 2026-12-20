@@ -1,0 +1,88 @@
+{
+  "version": "v0",
+  "$comment": "BL1: 허용 EPS + 기준선. 허용은 많아도 적어도 볼 일이라(서비스 장애·폭주) 방향은 neutral — 양쪽 벗어남을 같은 무게로 칠한다.",
+  "id": "fw.allow_eps",
+  "spec_ref": "M-FW2",
+  "title": "허용 EPS",
+  "question": "허용이 초당 몇 건인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "action",
+        "value": {
+          "type": "string",
+          "value": "allow"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "label": "EPS",
+      "unit": "eps",
+      "rate": {
+        "multiplier": 1
+      }
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "neutral",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "action",
+            "value": {
+              "type": "string",
+              "value": "allow"
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "action",
+        "value": {
+          "type": "string",
+          "value": "allow"
+        }
+      }
+    ]
+  }
+}

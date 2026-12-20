@@ -1,0 +1,96 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 최신순 50건. 바뀐 대상의 실제 이름은 내용 문장에 있다(entity_name은 장비가 주는 정책 이름).",
+  "version": "v0",
+  "id": "audit.config_changes",
+  "spec_ref": "G6",
+  "title": "설정 변경 이력",
+  "question": "누가 언제 무엇을 바꿨나?",
+  "group": "any",
+  "scope": {
+    "category": "system"
+  },
+  "source": {
+    "kind": "search",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "class_uid",
+        "value": {
+          "type": "int64",
+          "value": 3004
+        }
+      }
+    ],
+    "sort": [
+      {
+        "field": "event_time",
+        "order": "desc"
+      }
+    ],
+    "limit": 50,
+    "fields": [
+      "event_time",
+      "user",
+      "src_ip",
+      "entity_type",
+      "entity_name",
+      "event_message"
+    ]
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "list",
+    "columns": [
+      {
+        "column": "event_time",
+        "label": "시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "user",
+        "label": "관리자"
+      },
+      {
+        "column": "src_ip",
+        "label": "IP"
+      },
+      {
+        "column": "entity_type",
+        "label": "설정 종류"
+      },
+      {
+        "column": "entity_name",
+        "label": "대상"
+      },
+      {
+        "column": "event_message",
+        "label": "내용"
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "expand",
+    "actions": [
+      {
+        "kind": "expand"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "user"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "open",
+        "label": "로그 한 건 화면"
+      }
+    ],
+    "target": {
+      "screen": "log_detail"
+    }
+  }
+}

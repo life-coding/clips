@@ -1,0 +1,51 @@
+{
+  "$comment": "XTG 2301 관리자 로그 → system. 관리자 접속(로그인·로그아웃·실패) 감사. action은 다국어 메시지 번호(msg_id)라 공통 action(조치)과 뜻이 달라 장비 고유 필드로 남긴다 — 화면은 event_message 문장으로 본다. alert·policy·db 칸은 이 로그에서 쓰지 않는다(원천 설명). policy_name은 이 로그에서 쓰지 않지만(원천 설명) 별칭 policy_name과 겹치지 않게 system_info와 같이 entity_name으로 둔다.",
+  "module": "system_admin",
+  "module_label": "관리자 로그 (Admin)(system_admin)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "system",
+  "ocsf": {
+    "$comment": "Authentication(3002) — 예시가 관리자 로그인·로그아웃이다. 로그 한 줄의 활동은 원천 msg_id(action)로만 갈리는데 표가 없어 Other(99)",
+    "class_uid": 3002,
+    "activity_id": 99
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "severity",
+      "transform": "dict",
+      "from": "event_log_level",
+      "table": "xtg_event_log_level",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "user",
+      "transform": "copy",
+      "from": "admin_id"
+    },
+    {
+      "target": "src_ip",
+      "transform": "copy",
+      "from": "admin_ip_address"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "entity_name",
+      "transform": "copy",
+      "from": "policy_name"
+    },
+    {
+      "target": "event_message",
+      "transform": "copy",
+      "from": "description"
+    }
+  ]
+}

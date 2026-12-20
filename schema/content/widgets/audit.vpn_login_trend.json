@@ -1,0 +1,84 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 로그인 시도를 결과(status_id: 성공·실패·기타)별로. 실패만 튀면 무차별 대입 의심.",
+  "version": "v0",
+  "id": "audit.vpn_login_trend",
+  "spec_ref": "G6",
+  "title": "VPN 로그인 추이(결과별)",
+  "question": "VPN 로그인이 언제 몰렸나? 실패가 튀었나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 1
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "status_id"
+      ],
+      "limit": 4
+    },
+    "auto_interval": true
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stacked_bar",
+    "measures": [
+      {
+        "column": "count",
+        "label": "로그인 시도",
+        "unit": "count"
+      }
+    ],
+    "series": "status_id"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "status_id"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "status_id"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "status_id",
+        "to": "status_id"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

@@ -1,0 +1,96 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 기간 값 + 이전 같은 길이 기간 대비.",
+  "version": "v0",
+  "id": "audit.vpn_auth_fail_count",
+  "spec_ref": "G6",
+  "title": "VPN 인증 실패",
+  "question": "VPN 로그인 실패가 얼마나 있었나? 이전 기간보다 늘었나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 1
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "count"
+    },
+    "compare": "previous_period"
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "unit": "count"
+    },
+    "tone": "warn_when_nonzero"
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "op": "eq",
+            "field": "activity_id",
+            "value": {
+              "type": "int64",
+              "value": 1
+            }
+          },
+          {
+            "op": "eq",
+            "field": "status_id",
+            "value": {
+              "type": "int64",
+              "value": 2
+            }
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 1
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ]
+  }
+}

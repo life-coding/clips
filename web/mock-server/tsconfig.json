@@ -1,0 +1,16 @@
+{
+  "extends": "../tsconfig.base.json",
+  "compilerOptions": {
+    // 목 서버는 배포물이 아니다. node의 타입 제거 실행(--experimental-strip-types)으로
+    // 바로 돌리므로 산출물을 만들지 않는다. 패키지 안 import는 `.ts` 확장자를 그대로 쓴다.
+    "noEmit": true,
+    "composite": false,
+    "declaration": false,
+    "declarationMap": false,
+    "allowImportingTsExtensions": true,
+    // api-client는 브라우저 코드다. 타입만 끌어오지만 DOM 타입이 필요하다.
+    "lib": ["ES2023", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["src"]
+}

@@ -1,0 +1,10 @@
+{
+  "op": "not",
+  "node": {
+    "op": "or",
+    "nodes": [
+      { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+      { "op": "eq", "field": "action", "value": { "type": "string", "value": "drop" } }
+    ]
+  }
+}

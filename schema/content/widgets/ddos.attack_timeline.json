@@ -1,0 +1,95 @@
+{
+  "version": "v0",
+  "$comment": "M-DD1 (A14). 공격 단위 행(source attacks, spec/ir/README.md §3.3)을 존·공격·상태로 묶는다 — IR 예제 q17 모양. 공격 하나가 행 하나라 min·max가 그 공격의 값 그대로이고 원본을 훑지 않는다. 진행 중 = attack_state open(S8, CT-Q1 (c)): 끝(end) 로그를 못 본 공격이다. 시작·계속만 온 공격도 열린 막대로 보인다(A13b의 phases = 1 판정은 그것을 닫힌 막대로 그렸다). 기간과 겹치는 공격이 나온다(어제 시작해 지금 진행 중인 공격 포함). 최고 속도(attack_peak_rate)는 ddos rate가 채워질 때만 값이 있다 — A14.md 남은 문제. 엔진이 원천 attacks를 못 하면 server가 capability_missing으로 내준다.",
+  "id": "ddos.attack_timeline",
+  "spec_ref": "M-DD1",
+  "title": "공격 타임라인",
+  "question": "언제 시작했고 얼마나 지속됐나? 지금 진행 중인가?",
+  "group": "device_type",
+  "source": {
+    "kind": "stats",
+    "from": "attacks",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "zone",
+        "attack_id",
+        "attack_state"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "attack_started_at",
+          "alias": "started_at"
+        },
+        {
+          "op": "max",
+          "field": "attack_last_seen",
+          "alias": "last_seen"
+        },
+        {
+          "op": "max",
+          "field": "attack_peak_rate",
+          "alias": "peak_rate"
+        }
+      ],
+      "sort": [
+        {
+          "key": "started_at",
+          "order": "desc"
+        }
+      ],
+      "limit": 500
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "gantt",
+    "row": "zone",
+    "bar": "attack_id",
+    "start": "started_at",
+    "end": "last_seen",
+    "label": "attack_id",
+    "open_when": {
+      "column": "attack_state",
+      "equals": "open"
+    }
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "attack_id"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "zone"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "공격 상세 화면"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "board": "analysis.attack_detail"
+    },
+    "pass": [
+      {
+        "column": "attack_id",
+        "to": "attack"
+      }
+    ]
+  }
+}

@@ -1,0 +1,7 @@
+# tsc 증분 빌드 캐시. 산출물이므로 커밋하지 않는다.
+*.tsbuildinfo
+
+# 로컬 설정. `.env.example`만 커밋한다 (비밀정보 금지 — docs/coding-rules.md §3.4).
+.env
+.env.*
+!.env.example

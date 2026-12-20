@@ -1,0 +1,5 @@
+{
+  "op": "range",
+  "field": "severity",
+  "from": { "type": "int64", "value": 4 }
+}

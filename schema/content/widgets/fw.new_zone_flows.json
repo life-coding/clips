@@ -1,0 +1,135 @@
+{
+  "$comment": "NW2: 이 기간에 처음 생긴 존 → 존 흐름(조치별). 30일 되돌아보기 + within_range(README §4.29). 원본 traffic 30일을 훑으므로 (traffic 롤업 F, v1 G8 전) Dashboard가 아니라 존 옆 패널에 둔다(SC-N1·SC2-N3) — 인자 zone이 src_zone·dst_zone에 or로 붙어 '이 존이 낀 새 흐름'이 된다. A17b 임시 모양을 바꿨다(A19).",
+  "version": "v0",
+  "id": "fw.new_zone_flows",
+  "spec_ref": "NW2",
+  "title": "처음 생긴 존 흐름",
+  "question": "지난 30일에 없던 존 → 존 흐름이 이 기간에 생겼나?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_zone",
+        "dst_zone",
+        "action"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "event_time",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        },
+        {
+          "op": "count"
+        }
+      ],
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "desc"
+        }
+      ],
+      "limit": 20
+    },
+    "time": {
+      "lookback": "30d"
+    }
+  },
+  "basis": "raw",
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_zone",
+        "label": "출발 존"
+      },
+      {
+        "column": "dst_zone",
+        "label": "목적 존"
+      },
+      {
+        "column": "action",
+        "label": "조치"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음 본 시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "30일 건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "row_filter": {
+      "column": "first_seen",
+      "within_range": true
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_zone",
+          "dst_zone",
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_zone",
+          "dst_zone",
+          "action"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "dst_zone"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_zone",
+        "to": "src_zone"
+      },
+      {
+        "column": "dst_zone",
+        "to": "dst_zone"
+      },
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ]
+  }
+}

@@ -1,0 +1,1 @@
+{"op": "regex", "field": "signature", "pattern": "ET (SCAN|POLICY) .*"}

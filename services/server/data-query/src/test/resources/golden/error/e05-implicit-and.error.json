@@ -1,0 +1,7 @@
+{
+  "$comment": "암시적 AND를 허용하지 않는다(Lucene의 기본 연산자는 구현마다 다르다)",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 15,
+  "reason_contains": "AND 또는 OR"
+}

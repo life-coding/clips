@@ -1,0 +1,134 @@
+{
+  "version": "v0",
+  "$comment": "M-DD5. 펼친 카운터 레코드(metrics, spec/journal/expand.md)를 방향 × 프로토콜로 더한다. 장비 전체 그래프라 장비가 계산한 전체 존 합계 행만 쓴다: 모듈 bridgePort(3014) AND summary = true AND stat_ip_version = all (spec/ir/README.md §7 규칙, IR 예제 q14, S8). summary_type 1은 IPv4·IPv6 합계도 가리키므로 IP 버전으로 한 번 더 가르고(A11), bridgePort·physicalPort가 같은 칸 조합의 합계 행을 따로 내므로 모듈 하나로 좁힌다(F11 종단: 모듈 조건이 없으면 두 모듈의 합이 더해진다). 모듈 조건은 scope.module로 적는다 — server가 module_id eq 3014로 푼다. SC-Q10 lead 잠정 (a). 받은 양(outcome = rx)만: 위 = 인바운드, 아래 = 아웃바운드. bps = sum_bytes × 8 ÷ 버킷 초(화면, 3.27). requires store.category.metrics: 카운터 원본 테이블이 없는 저장소에서는 '데이터 없음'을 그린다.",
+  "id": "ddos.traffic_inout",
+  "spec_ref": "M-DD5",
+  "title": "인/아웃바운드 트래픽(프로토콜별)",
+  "question": "들어오고 나가는 트래픽이 프로토콜별로 얼마인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "metrics",
+    "module": "bridgePort",
+    "device_type": "DDOS"
+  },
+  "requires": [
+    "store.category.metrics"
+  ],
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "summary",
+        "value": {
+          "type": "bool",
+          "value": true
+        }
+      },
+      {
+        "op": "eq",
+        "field": "stat_ip_version",
+        "value": {
+          "type": "string",
+          "value": "all"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "outcome",
+        "value": {
+          "type": "string",
+          "value": "rx"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "sum",
+          "field": "bytes"
+        },
+        {
+          "op": "sum",
+          "field": "pkts"
+        }
+      ],
+      "group_by": [
+        "stat_direction",
+        "proto"
+      ],
+      "limit": 16
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "mirror_area",
+    "measures": [
+      {
+        "column": "sum_bytes",
+        "label": "bps",
+        "unit": "bps",
+        "rate": {
+          "multiplier": 8
+        }
+      },
+      {
+        "column": "sum_pkts",
+        "label": "pps",
+        "unit": "pps",
+        "rate": {
+          "multiplier": 1
+        }
+      }
+    ],
+    "series": "proto",
+    "split": {
+      "column": "stat_direction",
+      "up": "inbound",
+      "down": "outbound"
+    }
+  },
+  "refresh_s": 5,
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "stat_direction",
+          "proto"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "stat_direction",
+          "proto"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "stat_direction",
+        "to": "stat_direction"
+      },
+      {
+        "column": "proto",
+        "to": "proto"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

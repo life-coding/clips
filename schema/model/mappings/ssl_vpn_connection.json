@@ -1,0 +1,66 @@
+{
+  "$comment": "XTG 2403 SSL VPN 사용자 접속 로그 → auth_vpn. 로그인(5)·타임아웃(6)·로그아웃(7) 세션 연결·해제. rx·tx 바이트는 traffic 카테고리 칸이라 장비 고유 필드로 남는다(auth_vpn에 같은 칸이 없다).",
+  "module": "ssl_vpn_connection",
+  "module_label": "사용자 접속 로그 (SSL_VPN_Connection)(ssl_vpn_connection)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "auth_vpn",
+  "ocsf": {
+    "$comment": "Authentication(3002). 단계(login_state)가 활동(Logon·Logoff·Authentication Ticket)과 결과(Success·Failure)를 정한다",
+    "class_uid": 3002,
+    "activity_id": {
+      "from": "login_state",
+      "table": "xtg_vpn_login_activity"
+    },
+    "status_id": {
+      "from": "login_state",
+      "table": "xtg_vpn_login_status"
+    }
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "user",
+      "transform": "copy",
+      "from": "user_id"
+    },
+    {
+      "target": "src_ip",
+      "transform": "copy",
+      "from": "user_ip_address"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "user_uid",
+      "transform": "copy",
+      "from": "user_id"
+    },
+    {
+      "target": "user_name",
+      "transform": "copy",
+      "from": "user_name"
+    },
+    {
+      "target": "virtual_ip",
+      "transform": "copy",
+      "from": "virtual_ip4_address"
+    },
+    {
+      "target": "status_detail",
+      "transform": "copy",
+      "from": "description"
+    },
+    {
+      "target": "tunnel_name",
+      "transform": "copy",
+      "from": "tunnel_name"
+    }
+  ]
+}

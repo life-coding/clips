@@ -1,0 +1,12 @@
+{
+  "$comment": "DPX 존 유형 → metrics.stat_ip_version (작업 A11, lead 결정 2026-12-09). summary_type = 1은 Total Zone·IPv4 Total·IPv6 Total을 모두 가리켜 그것만으로는 장비 전체 합계 행을 고를 수 없다. zone_type이 IP 버전을 가른다: 0은 Total Zone(전체)뿐이고, 1·2는 IPv4·IPv6의 합계 행과 개별 존 행이 함께 쓴다. 규칙: 장비 전체 = summary true AND stat_ip_version all, 존별 = summary false(존 하나는 IP 버전 하나라 IPv4·IPv6 존을 더해도 겹치지 않는다).",
+  "version": 1,
+  "target_field": "stat_ip_version",
+  "tables": {
+    "dpx_zone_type": {
+      "source": "log-schema.json bridgePort·physicalPort zone_type.description: 'Total Zone (0), IPv4 Total/개별 Zone (1), IPv6 Total/개별 Zone (2)'",
+      "key_type": "int64",
+      "values": { "0": "all", "1": "ipv4", "2": "ipv6" }
+    }
+  }
+}

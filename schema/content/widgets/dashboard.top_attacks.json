@@ -1,0 +1,120 @@
+{
+  "version": "v0",
+  "id": "dashboard.top_attacks",
+  "spec_ref": "D7",
+  "title": "상위 공격",
+  "question": "무엇이 가장 많이 왔나?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "threat_category"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    },
+    "compare": "previous_period",
+    "inputs": [
+      {
+        "id": "trend",
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "signature"
+          ],
+          "limit": 10
+        },
+        "auto_interval": true,
+        "then": [
+          {
+            "input": "main",
+            "column": "signature",
+            "field": "signature",
+            "type": "string",
+            "limit": 10
+          }
+        ]
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "threat_category",
+        "label": "분류"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "row_trend": {
+      "input": "trend",
+      "key": "signature",
+      "column": "count",
+      "label": "추이"
+    },
+    "rank_change": true
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "threat_category"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "threat_category"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  },
+  "$comment": "VA4: 상위 공격 + 행 추이 + 순위 변화(↑n·신규). 질의 3(원천·추이·비교)."
+}

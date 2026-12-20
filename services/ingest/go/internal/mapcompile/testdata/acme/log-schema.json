@@ -1,0 +1,22 @@
+{
+  "acme_traffic": {
+    "logId": "traffic",
+    "logName": "트래픽 로그(테스트)",
+    "device": "NGFW",
+    "fields": [
+      { "section": "body", "fieldName": "type", "searchIndex": "module", "type": "string", "example": "traffic" },
+      { "section": "body", "fieldName": "time", "type": "long", "example": "1733650061" },
+      { "section": "body", "fieldName": "act", "type": "string", "example": "ACCEPT" },
+      { "section": "body", "fieldName": "src", "type": "ip", "example": "192.0.2.10" },
+      { "section": "body", "fieldName": "spt", "type": "int", "example": "51515" },
+      { "section": "body", "fieldName": "dst", "type": "ip", "example": "198.51.100.20" },
+      { "section": "body", "fieldName": "dpt", "type": "int", "example": "443" },
+      { "section": "body", "fieldName": "proto", "type": "string", "example": "TCP" },
+      { "section": "body", "fieldName": "policy_name", "type": "string", "example": "allow web" },
+      { "section": "body", "fieldName": "sent", "type": "long", "example": "1200" },
+      { "section": "body", "fieldName": "rcvd", "type": "long", "example": "3400" },
+      { "section": "body", "fieldName": "zone", "type": "string", "example": "dmz" },
+      { "section": "body", "fieldName": "severity", "type": "int", "example": "3" }
+    ]
+  }
+}

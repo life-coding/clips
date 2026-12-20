@@ -1,0 +1,7 @@
+{
+  "$comment": "여러 줄 입력에서 줄 번호가 맞는지",
+  "type": "urn:problem:data.query.unknown-field",
+  "line": 2,
+  "column": 5,
+  "reason_contains": "모르는 필드"
+}

@@ -1,0 +1,61 @@
+{
+  "$comment": "XTG 2302 이벤트 로그 → system. 관리자의 설정 변경(정책·주소 객체 등) 이력. 바뀐 정책 이름 policy_name → entity_name(별칭 policy_name이 traffic policy를 가리켜 장비 칸으로 남길 수 없다 — 뜻도 '적용된 정책'이 아니라 '바뀐 대상'이다), 설정 종류 db_name(예: addr) → entity_type, 설정 번호 db_id → entity_uid. 바뀐 대상의 실제 이름(예: 주소 객체 192.0.2.10)은 event_message 문장에만 있다.",
+  "module": "system_info",
+  "module_label": "이벤트 로그 (Event)(system_info)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "system",
+  "ocsf": {
+    "$comment": "Entity Management(3004) — 설정 대상(정책·객체)의 바뀜. 생성·수정·삭제는 원천 msg_id로만 갈려 Other(99)",
+    "class_uid": 3004,
+    "activity_id": 99
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "severity",
+      "transform": "dict",
+      "from": "event_log_level",
+      "table": "xtg_event_log_level",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "user",
+      "transform": "copy",
+      "from": "admin_id"
+    },
+    {
+      "target": "src_ip",
+      "transform": "copy",
+      "from": "admin_ip_address"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "entity_name",
+      "transform": "copy",
+      "from": "policy_name"
+    },
+    {
+      "target": "entity_type",
+      "transform": "copy",
+      "from": "db_name"
+    },
+    {
+      "target": "entity_uid",
+      "transform": "copy",
+      "from": "db_id"
+    },
+    {
+      "target": "event_message",
+      "transform": "copy",
+      "from": "description"
+    }
+  ]
+}

@@ -1,0 +1,73 @@
+{
+  "version": "v0",
+  "$comment": "BL1: 차단 EPS + 4주 기준선 띠 + 지난주 배지 + 작은 추이. 원천 1분 시계열 + reduce sum + rate(기간 초)로 EPS를 만든다. Monitor 방화벽 탭 머리 \"!\"(badge when outside_baseline, 짝 문서 §1.2)의 값이다 — 위로 벗어나면(up_bad) \"!\".",
+  "id": "fw.block_eps",
+  "spec_ref": "M-FW2",
+  "title": "차단 EPS",
+  "question": "차단이 초당 몇 건인가?",
+  "group": "device_type",
+  "scope": {
+    "category": "traffic"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ],
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": {
+      "column": "count",
+      "label": "EPS",
+      "unit": "eps",
+      "rate": {
+        "multiplier": 1
+      }
+    },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "weeks": 4,
+      "k": 3
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "conditions": [
+          {
+            "const_ref": "blocked_action"
+          }
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "filter": [
+      {
+        "const_ref": "blocked_action"
+      }
+    ]
+  }
+}

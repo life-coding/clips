@@ -1,0 +1,20 @@
+{
+  "$comment": "SC M-DD1 공격 타임라인·A-DD3 존별 공격 (S8) — 공격 단위 행을 존·공격·상태로 묶는다. 공격 하나가 행 하나라 min·max가 그 공격의 값 그대로다. 간트는 open_when {column: attack_state, equals: open}으로 진행 중을 연다. q13(원본에서 min·max(event_time))과 같은 질문을 원본 훑기 없이 답한다",
+  "version": "v0",
+  "source": "attacks",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["zone", "attack_id", "attack_state"],
+    "metrics": [
+      { "op": "min", "field": "attack_started_at", "alias": "started_at" },
+      { "op": "max", "field": "attack_last_seen", "alias": "last_seen" },
+      { "op": "max", "field": "attack_peak_rate", "alias": "peak_rate" }
+    ],
+    "sort": [{ "key": "started_at", "order": "desc" }],
+    "limit": 500
+  }
+}

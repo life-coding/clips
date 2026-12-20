@@ -1,0 +1,26 @@
+{
+  "version": "v0",
+  "id": "fw.zone_flows",
+  "spec_ref": "M-FW6",
+  "title": "존 간 흐름",
+  "question": "어느 존에서 어느 존으로 많이 가나? 평소에 없던 흐름이 있나?",
+  "scope": { "category": "traffic" },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": ["src_zone", "dst_zone"],
+      "metrics": [{ "op": "count" }],
+      "limit": 400
+    }
+  },
+  "basis": "raw",
+  "viz": { "kind": "matrix", "x": "dst_zone", "y": "src_zone", "value": { "column": "count" } },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "pass": [
+      { "column": "src_zone", "to": "src_zone" },
+      { "column": "dst_zone", "to": "dst_zone" }
+    ]
+  }
+}

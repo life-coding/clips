@@ -1,0 +1,113 @@
+# 형식 골든의 형식 정의 (작업 A10). 키는 파서 정의(schema/parsers/*.json)의 framing·body·limits 키와 같다.
+# ingest Go(internal/parse/scan)·Java(parse.scan)의 형식 골든 테스트가 읽는다. 모듈·매핑은 없다 — 형식이 가른
+# 칸만 본다. 값의 \xHH는 바이트 하나다(Tab = \x09). 생략한 상한은 parse-rules.json의 default_limits다.
+#
+# 키: framing(none|syslog_rfc5424|syslog_rfc3164|syslog) framing_required body(delimited|leef|cef|kv|json)
+#     delimiter quote header_columns(쉼표 목록) header_delimiter pair_delimiter_source(header:<이름>)
+#     pair_delimiter kv_separator kv_quote(따옴표 바이트들 또는 none) escape(backslash|none) arrays(index|skip)
+#     max_depth min_fields max_line_bytes max_fields max_field_bytes
+
+[csv]
+framing = none
+body = delimited
+delimiter = ,
+min_fields = 1
+
+[csv-quoted]
+framing = none
+body = delimited
+delimiter = ,
+quote = "
+min_fields = 1
+
+[csv-5424]
+framing = syslog_rfc5424
+framing_required = true
+body = delimited
+delimiter = `
+min_fields = 1
+
+[leef]
+framing = syslog
+framing_required = false
+body = leef
+header_columns = leefversion,vendor,product,version,eventid,delimiter
+header_delimiter = |
+pair_delimiter_source = header:delimiter
+pair_delimiter = \x09
+kv_separator = =
+min_fields = 5
+
+[cef]
+framing = syslog
+framing_required = false
+body = cef
+header_columns = cef_version,device_vendor,device_product,device_version,signature_id,name,severity
+header_delimiter = |
+min_fields = 7
+
+[cef-3164]
+framing = syslog_rfc3164
+framing_required = true
+body = cef
+header_columns = cef_version,device_vendor,device_product,device_version,signature_id,name,severity
+header_delimiter = |
+min_fields = 7
+
+[kv]
+framing = syslog
+framing_required = false
+body = kv
+min_fields = 1
+
+[kv-comma]
+framing = none
+body = kv
+pair_delimiter = ,
+kv_separator = =
+kv_quote = none
+escape = none
+min_fields = 1
+
+[kv-5424]
+framing = syslog_rfc5424
+framing_required = true
+body = kv
+min_fields = 0
+
+[kv-3164]
+framing = syslog_rfc3164
+framing_required = true
+body = kv
+min_fields = 0
+
+[kv-small]
+framing = none
+body = kv
+min_fields = 1
+max_line_bytes = 64
+max_fields = 3
+max_field_bytes = 16
+
+[json]
+framing = none
+body = json
+arrays = index
+max_depth = 4
+min_fields = 1
+
+[json-skip]
+framing = syslog
+framing_required = false
+body = json
+arrays = skip
+max_depth = 8
+min_fields = 1
+
+[json-small]
+framing = none
+body = json
+max_depth = 2
+min_fields = 1
+max_fields = 3
+max_field_bytes = 16

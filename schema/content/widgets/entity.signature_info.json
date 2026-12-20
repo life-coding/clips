@@ -1,0 +1,93 @@
+{
+  "version": "v0",
+  "$comment": "개체 공격명 옆 패널(EN4) — A18 PR 1의 취약점·공격 단계(cve_uid, finding_kill_chain_phase)와 분류·위험도. IPS(Aips_Event)만 CVE·단계를 보낸다 — 방화벽 IPS 기능 로그는 빈 칸(v2 §9.2 M-IPS3).",
+  "id": "entity.signature_info",
+  "spec_ref": "EN4",
+  "title": "분류·취약점",
+  "question": "이 공격명은 무엇을 노리나? 알려진 취약점인가?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "threat_category",
+        "cve_uid",
+        "finding_kill_chain_phase",
+        "severity"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "threat_category",
+        "label": "분류"
+      },
+      {
+        "column": "cve_uid",
+        "label": "CVE"
+      },
+      {
+        "column": "finding_kill_chain_phase",
+        "label": "공격 단계"
+      },
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "threat_category",
+          "cve_uid",
+          "finding_kill_chain_phase",
+          "severity"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "threat_category",
+          "cve_uid",
+          "finding_kill_chain_phase",
+          "severity"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "cve_uid",
+        "to": "cve_uid"
+      }
+    ]
+  }
+}

@@ -1,0 +1,120 @@
+{
+  "version": "v0",
+  "id": "ips.top_signatures",
+  "spec_ref": "M-IPS3",
+  "title": "상위 공격명",
+  "question": "어떤 공격이 가장 많이 오나? 위험도는?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "signature",
+        "severity"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    },
+    "compare": "previous_period",
+    "inputs": [
+      {
+        "id": "trend",
+        "kind": "stats",
+        "aggregation": {
+          "kind": "time_series",
+          "interval": "1h",
+          "metrics": [
+            {
+              "op": "count"
+            }
+          ],
+          "group_by": [
+            "signature"
+          ],
+          "limit": 10
+        },
+        "auto_interval": true,
+        "then": [
+          {
+            "input": "main",
+            "column": "signature",
+            "field": "signature",
+            "type": "string",
+            "limit": 10
+          }
+        ]
+      }
+    ]
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "severity",
+        "label": "위험도"
+      },
+      {
+        "column": "signature",
+        "label": "공격명"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "row_trend": {
+      "input": "trend",
+      "key": "signature",
+      "column": "count",
+      "label": "추이"
+    },
+    "rank_change": true
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "signature",
+          "severity"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "signature",
+          "severity"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "signature"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "signature",
+        "to": "signature"
+      }
+    ]
+  },
+  "$comment": "VA4: 상위 공격명 + 행 추이(보조 질의 trend, 상위 10개만 then) + 지난 기간 대비 순위 변화. 질의 3."
+}

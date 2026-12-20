@@ -1,0 +1,5 @@
+# build.sh가 복사하는 빌드 산출물. 커밋하지 않는다.
+schema/*
+!schema/README.txt
+ui/*
+!ui/README.txt

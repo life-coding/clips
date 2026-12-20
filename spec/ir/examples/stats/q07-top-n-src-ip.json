@@ -1,0 +1,15 @@
+{
+  "$comment": "Q7 Top-N — 1일 출발지 IP Top 10",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "top_n",
+    "field": "src_ip",
+    "metric": { "op": "count", "alias": "events" },
+    "order": "desc",
+    "limit": 10
+  }
+}

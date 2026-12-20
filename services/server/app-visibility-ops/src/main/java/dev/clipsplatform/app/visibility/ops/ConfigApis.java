@@ -1,0 +1,154 @@
+package dev.clipsplatform.app.visibility.ops;
+
+// 수신 설정 API 묶음(S5·H9): 리스너 저장·테스트 로그, 장비 대장, 장비 유형, 설정 리비전, 후보·격리분.
+// PostgreSQL이 구성된 server에만 있다. 없으면 OpsApi가 이 경로들에 503을 준다.
+
+import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.app.visibility.search.ApiResponse;
+import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import java.time.Clock;
+import java.time.Duration;
+import java.util.List;
+import java.util.Optional;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.function.Supplier;
+
+/** 엔드포인트 묶음과 그 수명(표 수집기·테스트 로그·재처리 대기). 스레드 안전하다. */
+final class ConfigApis implements AutoCloseable {
+
+    private static final System.Logger LOG = System.getLogger(ConfigApis.class.getName());
+
+    /** ingest-config.yaml getConfigRevision. */
+    static final String CONFIG_REVISION_PATH = "/api/v1/ingest/config/revision";
+
+    private final IngestConfig config;
+    private final IngestTables tables;
+    private final TestLogSender testLogs;
+    private final ListenerEndpoints listeners;
+    private final DeviceEndpoints devices;
+    private final DeviceTypeEndpoints deviceTypes;
+    private final CandidateEndpoints candidates;
+    private final LogTypeEndpoints logTypes;
+    private final UnmatchedStream unmatched;
+    private final Supplier<Optional<CollectedSnapshot>> latest;
+    /** 로그 유형 적용 결과 반영(settle) 주기 실행. 화면이 묻지 않아도 실패한 묶음을 되돌리게 한다. */
+    private final ScheduledExecutorService settler = Executors.newSingleThreadScheduledExecutor(
+            Thread.ofPlatform().name("log-type-settle").daemon(true).factory());
+
+    /**
+     * @param targets 수집 대상(ingest만 쓴다)
+     * @param latest 1초 수집의 최신 스냅샷
+     * @param history 장비별 마지막 수신 날짜(ClickHouse 일 요약). 없으면 날짜를 모른다
+     * @param deviceStaleAfter 장비 "수신 중"과 "끊김"의 경계(device-registry.yaml stale_after_seconds)
+     * @param streamWriteTimeout SSE 쓰기 하나가 막혀도 되는 시간(실시간 원본 스트림)
+     */
+    ConfigApis(IngestConfig config, List<ScrapeTarget> targets, Supplier<Optional<CollectedSnapshot>> latest,
+            Optional<DeviceHistory> history, Duration deviceStaleAfter, AuditLog audit, Clock clock,
+            Duration streamWriteTimeout) {
+        this.config = config;
+        this.latest = latest;
+        this.tables = new IngestTables(targets, clock);
+        this.testLogs = new TestLogSender(config, latest, audit, clock);
+        this.listeners = new ListenerEndpoints(config, latest, audit, testLogs);
+        this.devices = new DeviceEndpoints(config, tables, history, deviceStaleAfter, audit, clock);
+        this.deviceTypes = new DeviceTypeEndpoints(config, audit);
+        this.candidates = new CandidateEndpoints(config, tables, audit, clock);
+        this.logTypes = new LogTypeEndpoints(config, audit, clock);
+        this.unmatched = new UnmatchedStream(candidates, audit, clock, streamWriteTimeout);
+    }
+
+    /** 적용 결과 반영 주기. ingest 지표 수집(1초)과 적용 보고보다 느려도 되고, 반영 목표(5초, IC-N8)와 같은 크기다. */
+    static final Duration SETTLE_INTERVAL = Duration.ofSeconds(5);
+
+    /** 표 수집을 시작한다. */
+    void start() {
+        tables.start();
+        unmatched.start();
+        settler.scheduleWithFixedDelay(this::settleQuietly, SETTLE_INTERVAL.toMillis(), SETTLE_INTERVAL.toMillis(),
+                TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * 진행 중인 로그 유형 적용을 ingest 상태(적용 보고·지표 중 늦은 것)로 끝낸다 — applied, 또는 failed와 되돌림.
+     *
+     * @throws dev.clipsplatform.data.ingestconfig.ConfigStorageException DB 실패
+     */
+    void settle() {
+        List<Scrape> scrapes = latest.get().map(CollectedSnapshot::scrapes).orElse(List.of());
+        config.logTypes().settle(config.reports().status(config.serverRevision(), ConfigStatus.observations(scrapes)),
+                IngestConfig.SYSTEM_ACTOR);
+    }
+
+    private void settleQuietly() {
+        try {
+            settle();
+        } catch (RuntimeException e) {
+            // 주기 실행이 예외로 끝나면 다시 돌지 않는다(ScheduledExecutorService). 남기고 다음 주기에 다시 한다.
+            LOG.log(System.Logger.Level.WARNING, "로그 유형 적용 결과를 반영하지 못했다: {0}", e.getClass().getName());
+        }
+    }
+
+    IngestConfig config() {
+        return config;
+    }
+
+    UnmatchedStream unmatched() {
+        return unmatched;
+    }
+
+    ListenerEndpoints listeners() {
+        return listeners;
+    }
+
+    IngestTables tables() {
+        return tables;
+    }
+
+    /** 이 묶음의 경로인가(리스너 경로는 OpsApi가 따로 본다). */
+    static boolean handles(String path) {
+        return DeviceEndpoints.handles(path) || DeviceTypeEndpoints.handles(path)
+                || CandidateEndpoints.handles(path) || LogTypeEndpoints.handles(path) || UnmatchedStream.PATH.equals(path)
+                || CONFIG_REVISION_PATH.equals(path);
+    }
+
+    /**
+     * 장비·장비 유형·후보·리비전 요청.
+     *
+     * @return 맡지 않는 메서드·경로면 빈 값
+     */
+    Optional<ApiResponse> route(ApiRequest request, Caller caller) {
+        String path = request.path();
+        if (DeviceEndpoints.handles(path)) {
+            return devices.route(request, caller);
+        }
+        if (DeviceTypeEndpoints.handles(path)) {
+            return deviceTypes.route(request, caller);
+        }
+        if (CandidateEndpoints.handles(path)) {
+            // 후보 상태(registered)와 재처리 조건이 적용 결과에 기댄다. 보기 전에 반영한다.
+            settle();
+            return candidates.route(request, caller);
+        }
+        if (LogTypeEndpoints.handles(path)) {
+            settle();
+            return logTypes.route(request, caller);
+        }
+        if (CONFIG_REVISION_PATH.equals(path) && "GET".equals(request.method())) {
+            List<Scrape> scrapes = latest.get().map(CollectedSnapshot::scrapes).orElse(List.of());
+            return Optional.of(OpsProblems.json(200, ConfigStatus.revision(config, scrapes).toJson(),
+                    caller.requestId()));
+        }
+        return Optional.empty();
+    }
+
+    @Override
+    public void close() {
+        settler.shutdownNow();
+        unmatched.close();
+        candidates.close();
+        testLogs.close();
+        tables.close();
+    }
+}

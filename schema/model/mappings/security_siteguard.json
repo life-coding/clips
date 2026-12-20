@@ -1,0 +1,28 @@
+{
+  "$comment": "XTG 2208 유해 사이트 차단 로그 → threat. 탐지 설명(description)이 탐지명이다. url은 장비 표기 그대로(호스트+경로) 담는다 — threat.url 설명의 '절대 URL 승격' 결정은 A18.md. detect_type(탐지 방법 코드)·detect_information은 장비 고유 필드로 남는다.",
+  "module": "security_siteguard",
+  "module_label": "유해 사이트 차단 로그 (Anti_MalSite_Filter)(security_siteguard)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "threat",
+  "ocsf": { "$comment": "Detection Finding / Create(1). 목록·위협 정보 일치 한 건이 새 발견이다. status_id는 채우지 않는다(Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["timestamp"], "format": "epoch_s" },
+    { "target": "action", "transform": "dict", "from": "action", "table": "xtg_content_action", "on_unknown": "keep_raw" },
+    { "target": "severity", "transform": "dict", "from": "severity", "table": "sev_desc5", "on_unknown": "keep_raw" },
+    { "target": "src_ip", "transform": "copy", "from": "source_ip_address" },
+    { "target": "src_port", "transform": "copy", "from": "source_port" },
+    { "target": "src_country", "transform": "copy", "from": "source_ip_country_code" },
+    { "target": "dst_ip", "transform": "copy", "from": "destination_ip_address" },
+    { "target": "dst_port", "transform": "copy", "from": "destination_port" },
+    { "target": "dst_country", "transform": "copy", "from": "destination_ip_country_code" },
+    { "target": "proto", "transform": "copy", "from": "protocol" },
+    { "target": "rule", "transform": "copy", "from": "policy_name" },
+    { "target": "session_id", "transform": "copy", "from": "session_id" },
+    { "target": "threat_intel_type", "transform": "const", "value": "malicious_site", "reason": "모듈 자체가 정한다(logName '유해 사이트 차단 로그 (Anti_MalSite_Filter)')" }
+  ],
+  "category_fields": [
+    { "target": "signature", "transform": "copy", "from": "description" },
+    { "target": "url", "transform": "copy", "from": "url" },
+    { "target": "profile", "transform": "copy", "from": "profile_name" }
+  ]
+}

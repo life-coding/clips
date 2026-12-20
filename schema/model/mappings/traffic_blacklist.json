@@ -1,0 +1,194 @@
+{
+  "$comment": "XTG 2103 블랙리스트 차단 로그 → traffic. 칸 모양이 차단 로그(2102)와 같은 세션 로그라 같은 매핑을 쓴다 — threat로 두면 트래픽 칸(source_zone 등)의 별칭이 장비 칸과 겹친다. 조치는 blacklist_action(1 탐지·2 차단)에서 읽고(action 칸은 세션 상태라 session_state로 간다), 목록 일치는 공통 threat_intel_type = blacklist로 표시한다(v2 RK1·WF3). 이 로그에는 정책·앱·FQDN 칸이 없고 rule은 걸린 규칙 이름(signature_name)이다. 어떤 목록이 걸렀는지(blacklist_block_function·blacklist_block_type·blacklist_id)와 외부 피드 이름은 장비 고유 필드로 남는다.",
+  "module": "traffic_blacklist",
+  "module_label": "블랙리스트 차단 로그(Blocklist)(traffic_blacklist)",
+  "parser": "xtg-syslog-csv-v1",
+  "category": "traffic",
+  "ocsf": {
+    "$comment": "Network Activity / Traffic(6). 차단 목록 일치로 막힌 세션 보고다. 허용·차단은 action_id·disposition_id가 나타낸다",
+    "class_uid": 4001,
+    "activity_id": 6
+  },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "timestamp"
+      ],
+      "format": "epoch_s"
+    },
+    {
+      "target": "action",
+      "transform": "dict",
+      "from": "blacklist_action",
+      "table": "xtg_blacklist_action",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "src_ip",
+      "transform": "copy",
+      "from": "source_ip_address"
+    },
+    {
+      "target": "src_port",
+      "transform": "copy",
+      "from": "source_port"
+    },
+    {
+      "target": "src_country",
+      "transform": "copy",
+      "from": "source_ip_country_code"
+    },
+    {
+      "target": "dst_ip",
+      "transform": "copy",
+      "from": "destination_ip_address"
+    },
+    {
+      "target": "dst_port",
+      "transform": "copy",
+      "from": "destination_port"
+    },
+    {
+      "target": "dst_country",
+      "transform": "copy",
+      "from": "destination_ip_country_code"
+    },
+    {
+      "target": "proto",
+      "transform": "copy",
+      "from": "protocol"
+    },
+    {
+      "target": "user",
+      "transform": "copy",
+      "from": "user_id"
+    },
+    {
+      "target": "bytes",
+      "transform": "copy",
+      "from": "bytes"
+    },
+    {
+      "target": "pkts",
+      "transform": "copy",
+      "from": "pkts"
+    },
+    {
+      "target": "rule",
+      "transform": "copy",
+      "from": "signature_name"
+    },
+    {
+      "target": "session_id",
+      "transform": "copy",
+      "from": "session_id"
+    },
+    {
+      "target": "src_mac",
+      "transform": "copy",
+      "from": "source_mac"
+    },
+    {
+      "target": "dst_mac",
+      "transform": "copy",
+      "from": "destination_mac"
+    },
+    {
+      "target": "threat_intel_type",
+      "transform": "const",
+      "value": "blacklist",
+      "reason": "모듈 자체가 차단 목록 일치 로그다(logName '블랙리스트 차단 로그')"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "src_zone",
+      "transform": "copy",
+      "from": "source_zone"
+    },
+    {
+      "target": "dst_zone",
+      "transform": "copy",
+      "from": "destination_zone"
+    },
+    {
+      "target": "src_iface",
+      "transform": "copy",
+      "from": "source_interface"
+    },
+    {
+      "target": "dst_iface",
+      "transform": "copy",
+      "from": "destination_interface"
+    },
+    {
+      "target": "nat_type",
+      "transform": "copy",
+      "from": "nat_type"
+    },
+    {
+      "target": "nat_src_ip",
+      "transform": "copy",
+      "from": "source_nat_ip_address"
+    },
+    {
+      "target": "nat_src_port",
+      "transform": "copy",
+      "from": "source_nat_port"
+    },
+    {
+      "target": "nat_dst_ip",
+      "transform": "copy",
+      "from": "destination_nat_ip_address"
+    },
+    {
+      "target": "nat_dst_port",
+      "transform": "copy",
+      "from": "destination_nat_port"
+    },
+    {
+      "target": "service",
+      "transform": "copy",
+      "from": "service"
+    },
+    {
+      "target": "session_state",
+      "transform": "dict",
+      "from": "action",
+      "table": "xtg_fw_session",
+      "on_unknown": "keep_raw"
+    },
+    {
+      "target": "duration_s",
+      "transform": "copy",
+      "from": "duration"
+    },
+    {
+      "target": "tx_bytes",
+      "transform": "copy",
+      "from": "total_tx_bytes"
+    },
+    {
+      "target": "rx_bytes",
+      "transform": "copy",
+      "from": "total_rx_bytes"
+    },
+    {
+      "target": "tx_pkts",
+      "transform": "copy",
+      "from": "total_tx_pkts"
+    },
+    {
+      "target": "rx_pkts",
+      "transform": "copy",
+      "from": "total_rx_pkts"
+    },
+    {
+      "target": "tcp_flag_history",
+      "transform": "copy",
+      "from": "tcp_flag"
+    }
+  ]
+}

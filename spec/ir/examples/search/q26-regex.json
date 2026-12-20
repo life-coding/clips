@@ -1,0 +1,21 @@
+{
+  "$comment": "S15 정규식(I3 regex) — 'ET SCAN …'·'ET POLICY …' 공격명. 부분 문법(3.45): 앞뒤 고정이라 ^·$ 없이, 끝의 .*로 나머지. 대소문자 구분",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-12-08T00:00:00Z",
+    "to": "2026-12-09T00:00:00Z"
+  },
+  "filter": {
+    "op": "regex",
+    "field": "signature",
+    "pattern": "ET (SCAN|POLICY) .*",
+    "case_sensitive": true
+  },
+  "sort": [
+    {
+      "field": "event_time",
+      "order": "desc"
+    }
+  ],
+  "limit": 100
+}

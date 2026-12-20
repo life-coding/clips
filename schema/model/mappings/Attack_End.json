@@ -1,0 +1,49 @@
+{
+  "$comment": "DPX 3171 공격 종료 로그 → 공통 모델. duration 칸은 단위가 원천에 적혀 있지 않다(example '1800000'). A18: OCSF duration 단위(ms)와 예시값(30분)으로 밀리초로 보고 ddos.attack_duration_ms로 올렸다 — 어플라이언스 확인 대상. zone_type은 ddos.attack_ip_version.",
+  "module": "Attack_End",
+  "module_label": "공격 종료(Attack_End)",
+  "parser": "dpx-csv-v3",
+  "category": "ddos",
+  "ocsf": { "$comment": "Detection Finding / Close(3). 공격 종료로 같은 attack_id의 발견이 닫힌다. status_id는 채우지 않는다(원천에 결과 칸이 없거나 Finding 클래스라 값 집합이 다르다)", "class_uid": 2004, "activity_id": 3 },
+  "common": [
+    {
+      "target": "event_time",
+      "transform": "time",
+      "from": [
+        "date",
+        "time"
+      ],
+      "format": "yyyymmdd_hhmmss"
+    }
+  ],
+  "category_fields": [
+    {
+      "target": "attack_id",
+      "transform": "copy",
+      "from": "attack_id"
+    },
+    {
+      "target": "attack_phase",
+      "transform": "const",
+      "value": "end",
+      "reason": "모듈 자체가 공격 종료 로그다(logName '공격 종료')"
+    },
+    {
+      "target": "zone",
+      "transform": "copy",
+      "from": "zone_name"
+    },
+    {
+      "target": "attack_duration_ms",
+      "transform": "copy",
+      "from": "duration"
+    },
+    {
+      "target": "attack_ip_version",
+      "transform": "dict",
+      "from": "zone_type",
+      "table": "dpx_attack_zone_type",
+      "on_unknown": "keep_raw"
+    }
+  ]
+}

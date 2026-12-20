@@ -1,0 +1,22 @@
+{
+  "name": "@web/api-client",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "lint": "eslint .",
+    "generate": "node scripts/generate.mjs",
+    "build": "tsc -b",
+    "typecheck": "tsc -b --noEmit false --emitDeclarationOnly",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "22.19.1",
+    "openapi-typescript": "7.9.1",
+    "typescript": "5.9.3",
+    "vitest": "3.2.4"
+  }
+}

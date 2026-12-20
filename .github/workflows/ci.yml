@@ -1,0 +1,516 @@
+# develop으로 올라오는 변경을 사람 리뷰 전에 기계가 걸러낸다(F6, F8).
+# 도구 버전은 mise.toml이 단일 출처다. 이 파일에 버전을 직접 적지 않는다.
+# 잡 목록과 각 도구를 고른 이유는 .github/README.md에 있다.
+name: CI
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop]
+
+# 같은 PR(또는 브랜치)의 이전 실행은 취소한다.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  # 비밀정보가 가장 먼저다. 한 번 커밋되면 히스토리에 남고 키를 폐기해야 한다(F8).
+  secrets:
+    name: 비밀정보 스캔
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR 커밋 범위(base..HEAD)를 보려면 base까지의 히스토리가 있어야 한다.
+          fetch-depth: 0
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: gitleaks 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: gitleaks
+
+      - name: 버전 출력
+        run: gitleaks version
+
+      # 규칙과 허용 목록은 .gitleaks.toml. 탐지되면 종료 코드 1로 잡이 실패한다.
+      # --redact: 탐지된 값을 로그에 그대로 남기지 않는다(공개 로그에 비밀정보를 두 번 노출하지 않는다).
+      - name: 현재 트리 스캔
+        run: gitleaks dir . --no-banner --redact
+
+      # 넣었다가 지운 비밀정보도 브랜치 히스토리에는 남는다. 현재 트리 스캔으로는 못 잡는다.
+      - name: PR 커밋 범위 스캔
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: gitleaks git . --no-banner --redact --log-opts "--no-merges $BASE_SHA..HEAD"
+
+  java:
+    name: Java 빌드·단위 테스트
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Java 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java
+
+      - name: JAVA_HOME 설정
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: |
+          java -version
+          ./gradlew --version
+
+      # 단위 테스트까지 돈다. 네트워크·외부 서비스가 필요한 테스트는 두지 않는다(AGENTS.md §6).
+      - name: 빌드와 단위 테스트
+        run: ./gradlew build
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: java-test-reports
+          path: '**/build/reports/tests/**'
+          if-no-files-found: ignore
+          retention-days: 7
+
+  go:
+    name: Go 빌드·테스트·vet
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Go 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go
+
+      - name: Go 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: go version
+
+      # go.work의 모듈 전체. 모듈을 추가하면 go.work와 아래 세 줄에 함께 넣는다(AGENTS.md §3).
+      - name: 빌드
+        run: go build ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+      # -race: 공유 상태의 데이터 경쟁을 잡는다(docs/coding-rules.md §4 Go). 지금은 테스트가
+      # 적어 비용이 낮다. 느려지면 별도 잡으로 분리한다(F8).
+      - name: 테스트 (-race)
+        run: go test -race ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+      - name: vet
+        run: go vet ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+  go-lint:
+    name: Go 정적 분석
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Go·golangci-lint 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: go golangci-lint
+
+      - name: Go 캐시
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      - name: golangci-lint 캐시
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/golangci-lint
+          key: golangci-${{ runner.os }}-${{ hashFiles('.golangci.yml', 'go.work', '**/go.sum') }}
+          restore-keys: |
+            golangci-${{ runner.os }}-
+
+      - name: 버전 출력
+        run: |
+          go version
+          golangci-lint --version
+
+      # 설정 파일이 현재 도구 버전의 스키마와 맞는지 먼저 본다. 어긋나면 run이
+      # 애매한 오류를 내므로 여기서 분리해서 실패시킨다.
+      - name: 설정 검증
+        run: golangci-lint config verify
+
+      # 켠 linter와 끈 규칙(그리고 끈 이유)은 .golangci.yml에 있다.
+      # 경로는 위 go 잡과 같은 값을 쓴다. 모듈을 추가하면 두 곳을 함께 고친다.
+      - name: golangci-lint
+        run: golangci-lint run ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+  arch:
+    name: 아키텍처 의존 규칙
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      - name: Java 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java
+
+      - name: JAVA_HOME 설정
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
+
+      # 계층 의존(ADR-0001)과 패키지 이름(ADR-0008) 규칙. services/server/architecture-test/README.md 참고.
+      - name: 아키텍처 테스트
+        run: ./gradlew :services:server:architecture-test:test
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: architecture-test-report
+          path: services/server/architecture-test/build/reports/tests/**
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # B9: 공유 ClickHouse·PostgreSQL이 필요한 통합 테스트. 단위 테스트 잡(java·go)과 따로 둔다 — 인프라를 띄우는 데 시간이 들고,
+  # 실패했을 때 "코드가 틀렸다"와 "통합이 틀렸다"를 잡 이름으로 가를 수 있게.
+  # 왜 생겼나: 통합 테스트가 CI에 없어서, 스키마에 카테고리가 더해질 때(A23 #207·#210) data-store-clickhouse 통합 테스트가
+  # 초기화에서 멈춘 것이 두 번 드러나지 않았다(H20).
+  # 인프라는 deploy/compose 그대로 띄운다(서비스 컨테이너가 아니라) — 같은 이미지·설정 파일(메모리 상한·dev 프로필)·초기 DB를 쓰려면
+  # 저장소 파일을 마운트해야 하는데, 서비스 컨테이너는 checkout 전에 떠서 마운트할 수 없다.
+  integration:
+    name: 통합 테스트 (ClickHouse·PostgreSQL)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # PR에서 바뀐 경로를 보려면 base까지의 히스토리가 있어야 한다.
+          fetch-depth: 0
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # 저장·조회·수신·스키마·계약·인프라를 건드린 PR만 돈다(잡 시간 예산). develop push는 늘 돈다.
+      - name: 돌릴지 판단 (바뀐 경로)
+        id: probe
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          pattern='^(services/server/|services/ingest/|schema/|journal/|spec/|deploy/compose/|tools/|\.github/workflows/ci\.yml$|build\.gradle\.kts$|settings\.gradle\.kts$|gradle/|go\.work)'
+          if git diff --name-only "$BASE_SHA" HEAD | grep -qE "$pattern"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::notice title=통합 테스트를 건너뛴다::저장·조회·수신·스키마·인프라 경로가 바뀌지 않았다."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Java·Go 설치 (mise.toml)
+        if: steps.probe.outputs.run == 'true'
+        uses: jdx/mise-action@v5
+        with:
+          install_args: java go
+
+      - name: JAVA_HOME 설정
+        if: steps.probe.outputs.run == 'true'
+        run: echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
+
+      # Gradle 캐시(의존성·wrapper). 키에 잡 이름을 넣어 잡마다 따로 둔다 — 전에는 세 잡(java·arch·integration)이 한 키를 나눠 써서
+      # 먼저 끝난 arch 잡이 자기 의존성만 든 캐시를 저장하면 그 키는 '정확히 맞음'이라 다시 저장되지 않았고, 나머지 잡은 매번
+      # Maven Central에서 받아 429로 실패했다. 저장은 develop push에서만(아래 '저장' 단계) — PR은 읽기만 해 PR마다 160 MB가 쌓여
+      # 저장소 한도(10 GB)를 채우고 develop 캐시를 밀어내지 않게. setup-gradle은 기본 캐시가 상용 구성요소라 쓰지 않았다.
+      - name: Gradle 캐시 읽기
+        id: gradle-cache
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+          restore-keys: |
+            gradle-${{ github.job }}-${{ runner.os }}-
+
+      - name: Go 캐시
+        if: steps.probe.outputs.run == 'true'
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cache/go-build
+            ~/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('go.work', '**/go.mod', '**/go.sum') }}
+          restore-keys: |
+            go-${{ runner.os }}-
+
+      # 비밀번호는 실행마다 새로 만든다 — 저장소·로그에 남지 않는다(add-mask). 이 실행의 컨테이너에만 쓰인다.
+      - name: 인프라 띄우기 (deploy/compose)
+        if: steps.probe.outputs.run == 'true'
+        run: |
+          ch_password="$(openssl rand -hex 16)"
+          pg_password="$(openssl rand -hex 16)"
+          echo "::add-mask::$ch_password"
+          echo "::add-mask::$pg_password"
+          {
+            echo "CLICKHOUSE_USER=clips_dev"
+            echo "CLICKHOUSE_PASSWORD=$ch_password"
+            echo "POSTGRES_USER=clips_dev"
+            echo "POSTGRES_PASSWORD=$pg_password"
+            echo "CLIPS_CH_USER=clips_dev"
+            echo "CLIPS_CH_PASSWORD=$ch_password"
+          } >> "$GITHUB_ENV"
+          # GITHUB_ENV는 다음 단계부터 보인다 — 이 단계의 compose 명령들이 읽도록 내보낸다.
+          export CLICKHOUSE_PASSWORD="$ch_password" POSTGRES_PASSWORD="$pg_password"
+          docker compose -f deploy/compose/docker-compose.yml up -d --wait --wait-timeout 180
+          docker compose -f deploy/compose/docker-compose.yml ps
+
+      # 수신 통합 테스트(loggen → ingest, UDP 20,000 eps)는 UDP 수신 버퍼를 16 MiB로 청한다. 리눅스는 net.core.rmem_max(기본 약 208 KiB)로
+      # 깎아 순간 몰림에 패킷을 버린다 — ingest-java LoggenRoundTripTest가 CI에서만 "append: 시간 초과"로 실패했다(Windows 로컬은 통과).
+      # 수신 장비도 같은 값을 올린다(운영 조정과 같다).
+      - name: UDP 수신 버퍼 상한 올리기
+        if: steps.probe.outputs.run == 'true'
+        run: |
+          sudo sysctl -w net.core.rmem_max=33554432
+          sudo sysctl -w net.core.rmem_default=8388608
+
+      # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9).
+      # --no-parallel: 같은 DB를 지우고 만드는 테스트끼리 겹치지 않게 — 겹치면 서로의 테이블을 지운다(H20에서 한 번 봤다).
+      - name: Java 통합 테스트
+        if: steps.probe.outputs.run == 'true'
+        run: >-
+          ./gradlew --no-parallel
+          :services:server:data-store-clickhouse:integrationTest
+          :services:server:bootstrap:integrationTest
+          :services:server:bootstrap:postgresIntegrationTest
+          :services:server:data-ingest-config:integrationTest
+          :services:server:app-visibility-ops:integrationTest
+          :services:ingest:java:integrationTest
+
+      # develop push에서만, 정확히 맞지 않았을 때만 쓴다(빌드 파일이 바뀌어 키가 바뀌었다).
+      - name: Gradle 캐시 저장 (develop)
+        if: github.ref == 'refs/heads/develop' && steps.gradle-cache.outputs.cache-hit != 'true' && steps.probe.outputs.run == 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ github.job }}-${{ runner.os }}-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties', 'gradle.properties', '**/*.gradle.kts') }}
+
+      # -p 1: clickhouse·app 패키지의 통합 테스트가 같은 clips_d 테이블을 비우고 쓴다(writer_integration_test.go).
+      # 경로 목록은 go 잡과 같다(check-tool-versions.sh 검사 5) — 새 모듈에 integration 태그 테스트가 생겨도 빠지지 않는다.
+      # 단위 테스트도 함께 돌지만 -race가 없어 짧다.
+      - name: Go 통합 테스트
+        if: steps.probe.outputs.run == 'true'
+        run: go test -tags integration -p 1 ./journal/go/... ./schema/gen/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+
+      - name: 인프라 로그 (실패 때)
+        if: failure() && steps.probe.outputs.run == 'true'
+        run: docker compose -f deploy/compose/docker-compose.yml logs --tail 200
+
+      - name: 테스트 리포트 올리기
+        if: ${{ !cancelled() && steps.probe.outputs.run == 'true' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-test-reports
+          path: '**/build/reports/tests/integrationTest/**'
+          if-no-files-found: ignore
+          retention-days: 7
+
+  workflows:
+    name: 워크플로·셸 스크립트 검사
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # shellcheck를 함께 고정한다. actionlint가 run: 블록을 shellcheck로 검사하므로
+      # 러너에 미리 깔린 버전을 쓰면 로컬과 CI의 결과가 달라진다.
+      - name: actionlint·shellcheck 설치 (mise.toml)
+        uses: jdx/mise-action@v5
+        with:
+          install_args: actionlint shellcheck
+
+      - name: 버전 출력
+        run: |
+          actionlint -version
+          shellcheck --version
+
+      - name: actionlint
+        run: actionlint -color
+
+      - name: shellcheck
+        run: shellcheck .github/scripts/*.sh
+
+      # 빌드 산출물이 커밋되는 것을 막는다. `go build ./tools/...`를 루트에서 돌리면
+      # main 패키지마다 확장자 없는 바이너리가 루트에 떨어진다(C1에서 실제로 스테이징에
+      # 잡혔다). 한 번 커밋되면 히스토리에 영원히 남는다.
+      # 잡 이름은 바꾸지 않는다 — 브랜치 보호의 필수 상태 검사 이름이다.
+      - name: 커밋된 실행 파일 검사
+        run: .github/scripts/check-no-committed-binaries.sh
+
+  # web/은 흐름 J가 만들고 있다. 아직 없으면 건너뛰고, 들어오면 자동으로 돌기 시작한다(F8 §4).
+  # ESLint·tsconfig 설정 파일은 web/의 것이므로 이 작업에서 만들지 않는다.
+  web-lint:
+    name: Web 정적 분석 (조건부)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: 도구 버전 일치 확인
+        run: .github/scripts/check-tool-versions.sh
+
+      # 두 가지가 모두 준비되어야 돈다.
+      #   1. web/package.json  — 흐름 J가 만든다
+      #   2. mise.toml의 node·pnpm — 버전의 단일 출처는 mise.toml이다
+      # 하나라도 없으면 잡을 실패시키지 않고 건너뛴다. 아직 없는 것을 이유로
+      # 다섯 흐름의 PR을 빨갛게 만들지 않는다.
+      - name: web/ 준비 상태 확인
+        id: probe
+        run: |
+          if [ ! -f web/package.json ]; then
+            echo "web/package.json이 없다. 흐름 J가 web/을 만들고 있다. 건너뛴다."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          missing=''
+          for tool in node pnpm; do
+            if ! grep -qE "^${tool}[[:space:]]*=" mise.toml; then
+              missing="${missing} ${tool}"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::notice title=web 정적 분석을 건너뛴다::web/package.json은 있는데 mise.toml에${missing} 버전이 없다. .github/README.md의 \"J1 병합 후 할 일\"을 보라."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Node·pnpm 설치 (mise.toml)
+        if: steps.probe.outputs.ready == 'true'
+        uses: jdx/mise-action@v5
+        with:
+          install_args: node pnpm
+
+      - name: pnpm store 캐시
+        if: steps.probe.outputs.ready == 'true'
+        uses: actions/cache@v6
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('web/pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: 의존성 설치
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm install --frozen-lockfile
+        working-directory: web
+
+      # --if-present: J가 아직 스크립트를 안 넣었어도 잡이 실패하지 않는다.
+      # 스크립트를 넣는 것은 흐름 J의 몫이다(.github/README.md "J1 병합 후 할 일").
+      - name: 린트
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present lint
+        working-directory: web
+
+      - name: 타입 검사
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present typecheck
+        working-directory: web
+
+      # J18: 단위 테스트. 이 잡에 붙인다 — 같은 pnpm install을 다시 하지 않고(잡 시간 예산), 잡 이름(브랜치 보호의 필수 검사)을 바꾸지 않는다.
+      # 테스트가 CI에 없어서 콘텐츠 팩 변경(A17 #178)으로 깨진 목 테스트 10개가 드러나지 않았던 일을 막는다.
+      # 네트워크·외부 서비스에 의존하지 않는다(AGENTS.md §6). 실서버 대조 테스트는 REAL_SERVER_URL이 없으면 건너뛴다.
+      - name: 단위 테스트
+        if: steps.probe.outputs.ready == 'true'
+        run: pnpm -r run --if-present test
+        working-directory: web
+        timeout-minutes: 10
+
+  # web 단위 테스트는 위 web-lint 잡의 "단위 테스트" 단계가 돌린다(J18 — pnpm install을 한 번만 하려고 한 잡에 합쳤다).
+  # 빌드(vite build)는 아직 CI에 없다 — 타입 검사가 같은 오류를 대부분 잡고, 잡 시간 예산을 지키려고 넣지 않았다.

@@ -1,0 +1,1 @@
+action = deny AND dst_port = 445 OR severity >= 7

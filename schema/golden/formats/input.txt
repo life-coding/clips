@@ -1,0 +1,156 @@
+# 형식 골든 입력 (작업 A10). 한 줄에 사례 하나: "<형식 정의 이름> <줄>". 첫 공백 뒤 전체가 줄이다.
+# \xHH는 바이트 하나다(Tab \x09, 끝 공백 \x20, 백슬래시가 \x 앞에 와야 할 때 \x5C). 그 밖의 '\'는 글자 그대로다.
+# 실제 고객 로그는 없다. RFC 3164·5424 본문 예, CEF·LEEF 문서 모양을 본뜬 줄(벤더 Clips), 생성한 kv·JSON이다.
+# 주소는 문서용(192.0.2.0/24, 198.51.100.0/24, example.com). 기대값은 expected.txt(Go 테스트 -update로 만든다).
+
+# --- 구분자(CSV) -----------------------------------------------------------------------------------
+csv a,b,c
+csv a,,c,
+csv "quoted",b
+csv-quoted "a,b","say ""hi""",plain,
+csv-quoted "",x
+csv-quoted a"b,c
+csv-quoted "unterminated,x
+csv-quoted "a"junk,b
+csv-quoted x,"tail
+csv-quoted "\xEC\x95\x88\xEB\x85\x95, world",2
+
+# --- RFC 5424 봉투 + 구분자 ------------------------------------------------------------------------
+csv-5424 <134>1 2026-12-06T10:00:00.123Z fw01.example.com clipsfw 1234 TRAFFIC - 1740734285`336ec3`NGFW`0``2101
+csv-5424 <134>1 2026-12-06T10:00:00Z host app - - [origin ip="192.0.2.1" software="clips"][meta sequenceId="7" note="a \"quoted\" \] value \x5Cn"] a`b`c
+csv-5424 <13>1 - - - - - - \xEF\xBB\xBFa`b
+csv-5424 <13>1 - - - - - -
+csv-5424 <0>12 - - - - - - x
+csv-5424 <192>1 - - - - - - a
+csv-5424 <13>0 - - - - - - a
+csv-5424 <13>1 - - - - - [x y] a
+csv-5424 <13>1 - - - - - [x a="b] c
+csv-5424 <13>1 - - - - - [x a="b"]c
+csv-5424 <13>1 - - - - -
+csv-5424 <13>
+csv-5424 <1a>1 - - - - - - a
+csv-5424 1740734285`336ec3`NGFW
+
+# --- RFC 5424 본문 예 (RFC 5424 §6.5) + kv -----------------------------------------------------------
+kv-5424 <34>1 2003-10-11T22:14:15.003Z mymachine.example.com su - ID47 - \xEF\xBB\xBF'su root' failed for lonvick on /dev/pts/8
+kv-5424 <165>1 2003-08-24T05:14:15.000003-07:00 192.0.2.1 myproc 8710 - - %% It's time to make the do-nuts.
+kv-5424 <165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"] \xEF\xBB\xBFAn application event log entry=yes
+kv-5424 <165>1 2003-10-11T22:14:15.003Z mymachine.example.com evntslog - ID47 [exampleSDID@32473 iut="3" eventSource="Application" eventID="1011"][examplePriority@32473 class="high"]
+kv-5424 <134>1 2026-12-06T10:00:00Z vpn01 vpnd 77 CONN [meta tenant="t1"] user=bob event=connect
+
+# --- RFC 3164 본문 예 (RFC 3164 §5.4) + 변형 ----------------------------------------------------------
+kv-3164 <34>Oct 11 22:14:15 mymachine su: 'su root' failed for lonvick on /dev/pts/8
+kv-3164 <13>Feb  5 17:32:18 10.0.0.99 Use the BFG!
+kv-3164 <165>Aug 24 05:34:00 CST 1987 mymachine myproc[10]: %% It's time to make the do-nuts.  %%  Ingredients: Mix=OK, Jumbo=OK, Grease=OK, Sugar=OK, Mix=OK
+kv-3164 <0>1990 Oct 22 10:52:01 TZ-6 scapegoat.dmz.example.org 10.1.2.3 sched[0]: That's All Folks!
+kv-3164 <134>Dec  6 10:00:00 fw01 sshd[4242]: user=alice action=login result=ok
+kv-3164 <134>Dec 6 10:00:00.123 fw01 app: a=1
+kv-3164 <134>Dec 06 2026 10:00:00 fw01 app: a=1
+kv-3164 <134>2026-12-06T10:00:00.123456+09:00 fw01 app[1]: a=1
+kv-3164 <134>Dec  6 10:00:00 app[12]: a=1
+kv-3164 <134>Dec  6 10:00:00 user=a b=2
+kv-3164 <134>Dec  6 10:00:00 fe80::1 postfix/smtpd[99]: status=sent
+kv-3164 <134>Dec  6 10:00:00 fw01 a=1
+kv-3164 <134>user=a b=2
+kv-3164 <13>garbage without ts
+kv-3164 <999>Dec  6 10:00:00 fw01 app: a=1
+kv-3164 no pri at all a=1
+kv-3164 <134>Dec  6 10:00:00 fw01 app[: a=1
+kv-3164 <134>Dec 32X 10:00:00 fw01 app: a=1
+
+# --- CEF -------------------------------------------------------------------------------------------
+cef CEF:0|Clips|Firewall|1.0|100|Port scan detected|7|src=192.0.2.10 dst=198.51.100.5 spt=40000 dpt=22 msg=Port scan from host with spaces act=blocked
+cef CEF:0|Clips|Fire\|wall|1.0|100|Name with \\ backslash|5|msg=a\=b c\\d line1\nline2\r cs1Label=Rule Name cs1=allow all
+cef CEF:0|Clips|Proxy|2.1|200|Request|3|request=http://example.com/a?b=c&d=e requestMethod=GET
+cef CEF:0|Clips|EDR|1.0|300|File|8|filePath=C:\Windows\System32\a.exe fname=a.exe
+cef CEF:0|Clips|X|1.0|1|N|1|
+cef CEF:0|Clips|X|1.0|1|N|1
+cef CEF:0|Clips|X|1.0
+cef CEFX:0|a|b|c|d|e|f|g
+cef <134>1 2026-12-06T10:00:00Z fw01 clips - - - CEF:1|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10 act=allow
+cef <134>Dec  6 10:00:00 fw01 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+cef CEF:0|Clips|X|1.0|1|N|1|a= b=2
+cef CEF:0|Clips|X|1.0|1|N|1|msg=hello   other=1
+cef CEF:0|Clips|X|1.0|1|N|1| =x
+cef CEF:0|Clips|X|1.0|1|N|1|msg=end\
+cef CEF:0|Clips|X|1.0|1|N|1|msg=\xEC\x95\x88\xEB\x85\x95 suser=kim
+cef CEF:0|Clips|X|1.0|1|N|1|msg=k\=v x=1 bad-key!=2
+cef CEF:0|Clips|X|1.0|1|N|1|msg=ctl\x01x y=2
+cef-3164 <134>Dec  6 10:00:00 fw01 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+cef-3164 <134>Dec  6 10:00:00 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+cef-3164 <134>CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+cef-3164 CEF:0|Clips|Firewall|1.0|100|Allowed|1|src=192.0.2.10
+
+# --- LEEF 1.0·2.0 -----------------------------------------------------------------------------------
+leef LEEF:2.0|Clips|IPS|1.0|event|\x09|src=192.0.2.1\x09dst=198.51.100.2\x09proto=TCP
+leef LEEF:2.0|Clips|IPS|1.0|event|x09|src=a\x09dst=b
+leef LEEF:2.0|Clips|IPS|1.0|event|0x5E|src=a^dst=b^msg=x=y
+leef LEEF:2.0|Clips|IPS|1.0|event|^|src=a^dst=b
+leef LEEF:2.0|Clips|IPS|1.0|event||src=a\x09dst=b
+leef LEEF:2.0|Clips|IPS|1.0|event|src=a\x09dst=b
+leef LEEF:1.0|Clips|IPS|1.0|event|src=a\x09dst=b\x09url=http://example.com/?a=b|c
+leef LEEF:2.0|Clips|IPS|1.0|event|x0G|src=a\x09dst=b
+leef NOTLEEF|a|b|c|event||k=v
+leef LEEF:2.0|Clips|IPS
+leef LEEF:2.0|Clips|IPS|1.0|event||noequals\x09=v\x09k=v\x09\x09last=
+leef <134>1 2026-12-06T10:00:00Z ips01 clips - - - LEEF:2.0|Clips|IPS|1.0|event||src=a
+leef <134>Dec  6 10:00:00 ips01 LEEF:1.0|Clips|IPS|1.0|event|src=a
+leef LEEF:2.0|Cl\x00ips|IPS|1.0|event||src=a\x1b1
+
+# --- key=value -------------------------------------------------------------------------------------
+kv user=alice action=login src=192.0.2.7 result="ok done" note='single quoted' empty= path="C:\\temp\\x" q="say \"hi\""
+kv devname="fw-01" devid="CLIPS100" logid="0000000013" type="traffic" subtype="forward" level="notice" srcip=192.0.2.10 dstport=443
+kv \x20 a=1   b=2  \x20
+kv a=1 junk b=2
+kv a="unterminated
+kv a="x"y b=1
+kv a="x"\x20\x20b=1
+kv =v a=1
+kv a=b=c
+kv k=v\x01x
+kv a=1 a=2
+kv just words
+kv <134>Dec  6 10:00:00 vpn01 vpnd[77]: user=bob event=connect ip=198.51.100.9
+kv <134>1 2026-12-06T10:00:00Z vpn01 vpnd 77 CONN [meta tenant="t1"] user=bob
+kv-comma a=1, b=2 ,c = 3,d=
+kv-comma a="x,y",b=2
+kv-comma ,,,a=1,,
+kv-small a=1 b=2 c=3 d=4
+kv-small a=01234567890123456789
+kv-small a=1 b=2 c=3 xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+kv-small \x20\x20\x09
+
+# --- JSON ------------------------------------------------------------------------------------------
+json {"user":{"name":"alice","id":42},"src":{"ip":"192.0.2.1","port":443},"ok":true,"bad":false,"n":null,"tags":["a","b"],"score":-1.5e3}
+json \x20 {"a":"x\"y\\z\/\u00e9\ud83d\ude00\n\t"} \x20
+json {"a":"\u0001ctl\b"}
+json {"a":[{"b":1},{"b":2}],"e":{}, "f":[]}
+json {"a.b":1,"a":{"b":2}}
+json {"k\u0041":1,"":2}
+json {"a":1,}
+json {"a":1} x
+json {"a":01}
+json {"a":"\ud83d"}
+json {"a":"\udc00"}
+json {"a":"\q"}
+json {"a":"\u12"}
+json {"a":"tab\x09raw"}
+json {"a":{"b":{"c":{"d":1}}}}
+json {"a":{"b":{"c":{"d":{"e":1}}}}}
+json [1,2]
+json {}
+json {"a":1
+json {"a" 1}
+json {"a":tru}
+json {"a":1.}
+json {"a":-}
+json {"a":1e+}
+json {"a":"\xEC\x95\x88\xEB\x85\x95"}
+json-skip <134>1 2026-12-06T10:00:00Z cloud01 audit - - - {"event":"login","actor":{"user":"alice"},"list":[{"x":1},[2,3]],"after":1}
+json-skip <134>Dec  6 10:00:00 cloud01 audit: {"event":"logout"}
+json-skip {"a":[1,[2,[3]]],"b":"x"}
+json-skip {"a":[1,[2,]]}
+json-small {"a":1,"b":2,"c":3,"d":4}
+json-small {"a":"01234567890123456789"}
+json-small {"a":{"b":{"c":1}}}
+json-small {"a":{"b":1}}

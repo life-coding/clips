@@ -1,0 +1,473 @@
+package dev.clipsplatform.app.visibility.ops;
+
+// /api/v1/devices* (spec/openapi/device-registry.yaml, docs/spec/ingest-config.md IC-R3·R5·R10·R17·R19).
+//
+// 장비 대장 값의 검사(키·이름 중복, 상한, 참조)는 device-registry가 하고, 여기서는 JSON 모양(400)과 응답 모양, 감사만 한다.
+// 미등록 출발지·장비별 수신 상태는 ingest 여럿의 표(IngestTables)를 합친다(IC-D5·D8).
+
+import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.app.visibility.search.ApiResponse;
+import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.device.registry.Device;
+import dev.clipsplatform.device.registry.DeviceChange;
+import dev.clipsplatform.device.registry.DevicePage;
+import dev.clipsplatform.device.registry.DeviceQuery;
+import dev.clipsplatform.device.registry.DeviceSpec;
+import dev.clipsplatform.device.registry.IdentMode;
+import dev.clipsplatform.device.registry.IssuedDeviceToken;
+import dev.clipsplatform.device.registry.MatchKeys;
+import dev.clipsplatform.device.registry.RegistryRejection;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
+
+/** 장비 엔드포인트. 스레드 안전하다. */
+final class DeviceEndpoints {
+
+    static final String PREFIX = "/api/v1/devices";
+    static final String UNREGISTERED_PATH = PREFIX + "/unregistered";
+    static final String STATUS_PATH = PREFIX + "/status";
+
+    /** spec DeviceId: 1 ~ 2^53 − 1. */
+    private static final long MAX_DEVICE_ID = 9_007_199_254_740_991L;
+
+    /** spec DeviceTokenId. */
+    private static final Pattern TOKEN_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
+    /** spec DeviceSpec·LogTypeRef·timezone 글자 규칙. 도메인이 다시 보지만 400 위치를 여기서 정확히 낸다. */
+    private static final Pattern LOG_TYPE = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$");
+    private static final Pattern TIMEZONE = Pattern.compile("^[A-Za-z][A-Za-z0-9_+-]*(/[A-Za-z0-9_+-]+)*$");
+
+    /** spec UnregisteredListResponse.counters.limit_per_ingest 기본값(ingest maxUnregisteredTracked). */
+    static final long DEFAULT_UNREGISTERED_LIMIT = 65_536;
+
+    private static final Set<String> SPEC_FIELDS = Set.of("name", "device_type_code", "site_id", "ident_mode",
+            "match", "log_type_id", "timezone", "enabled");
+    private static final Set<String> MATCH_FIELDS = Set.of("source_ips", "hostnames", "header_ids",
+            "allowed_sources");
+    private static final Set<String> IDENT_MODES = Set.of("ip", "hostname_first", "header_id_first");
+    private static final Set<String> STATES = Set.of("receiving", "stale", "never", "unknown");
+
+    private final IngestConfig config;
+    private final IngestTables tables;
+    private final Optional<DeviceHistory> history;
+    private final Duration staleAfter;
+    private final AuditLog audit;
+    private final Clock clock;
+
+    DeviceEndpoints(IngestConfig config, IngestTables tables, Optional<DeviceHistory> history, Duration staleAfter,
+            AuditLog audit, Clock clock) {
+        this.config = config;
+        this.tables = tables;
+        this.history = history;
+        this.staleAfter = staleAfter;
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    /** 이 경로를 맡는가. */
+    static boolean handles(String path) {
+        return path.equals(PREFIX) || path.startsWith(PREFIX + "/");
+    }
+
+    /**
+     * 요청 하나.
+     *
+     * @return 맡지 않는 메서드·경로면 빈 값(호출자가 404)
+     */
+    Optional<ApiResponse> route(ApiRequest request, Caller caller) {
+        String path = request.path();
+        String method = request.method();
+        if (PREFIX.equals(path)) {
+            return switch (method) {
+                case "GET" -> Optional.of(list(request, caller));
+                case "POST" -> Optional.of(create(request, caller));
+                default -> Optional.empty();
+            };
+        }
+        if (UNREGISTERED_PATH.equals(path) && "GET".equals(method)) {
+            return Optional.of(unregistered(request, caller));
+        }
+        if (STATUS_PATH.equals(path) && "GET".equals(method)) {
+            return Optional.of(status(request, caller));
+        }
+        String[] parts = path.substring(PREFIX.length() + 1).split("/", -1);
+        Optional<Long> id = deviceId(parts[0]);
+        if (parts.length == 1) {
+            return switch (method) {
+                case "GET" -> Optional.of(id.map(value -> get(value, caller)).orElseGet(() -> notFound(caller)));
+                case "PUT" -> Optional.of(id.map(value -> update(value, request, caller)).orElseGet(() -> notFound(caller)));
+                case "DELETE" -> Optional.of(id.map(value -> delete(value, caller)).orElseGet(() -> notFound(caller)));
+                default -> Optional.empty();
+            };
+        }
+        if (parts.length == 2 && "tokens".equals(parts[1]) && "POST".equals(method)) {
+            return Optional.of(id.map(value -> issue(value, request, caller)).orElseGet(() -> notFound(caller)));
+        }
+        if (parts.length == 3 && "tokens".equals(parts[1]) && "DELETE".equals(method)) {
+            return Optional.of(id.map(value -> revoke(value, parts[2], caller)).orElseGet(() -> notFound(caller)));
+        }
+        return Optional.empty();
+    }
+
+    private ApiResponse list(ApiRequest request, Caller caller) {
+        List<String> problems = new ArrayList<>();
+        boolean includeDeleted = Parameters.bool(request, "include_deleted", problems).orElse(false);
+        Optional<Long> type = Parameters.integer(request, "device_type_code", 1, 4_294_967_295L, problems);
+        Optional<Long> site = Parameters.integer(request, "site_id", 0, 4_294_967_295L, problems);
+        Optional<String> text = Parameters.text(request, "q", 1, 64, problems);
+        int limit = Parameters.limit(request, problems);
+        if (!problems.isEmpty()) {
+            return Parameters.badRequest(problems, caller.requestId());
+        }
+        try {
+            DevicePage page = config.registry().list(caller.tenantId(), new DeviceQuery(includeDeleted, type, site,
+                    text, request.queryParameter("cursor"), limit));
+            List<Json> devices = new ArrayList<>();
+            page.devices().forEach(device -> devices.add(ConfigJson.device(device)));
+            return OpsProblems.json(200, JsonObject.builder()
+                    .put("devices", new JsonArray(devices))
+                    .put("page", Parameters.page(page.nextCursor()))
+                    .put("revision", page.revision())
+                    .build().toJson(), caller.requestId());
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse get(long id, Caller caller) {
+        try {
+            return OpsProblems.json(200, ConfigJson.device(config.registry().get(caller.tenantId(), id)).toJson(),
+                    caller.requestId());
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse create(ApiRequest request, Caller caller) {
+        Parsed parsed = spec(request, caller.requestId());
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        try {
+            Device created = config.registry().create(caller.tenantId(), parsed.spec().orElseThrow(), caller.actor());
+            JsonObject body = ConfigJson.device(created);
+            audit.record("device.create", "device/" + created.id(), caller.actor(), caller.requestId(),
+                    Optional.empty(), Optional.of(body));
+            Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
+            headers.put("Location", PREFIX + "/" + created.id());
+            return new ApiResponse(201, ApiResponse.JSON, headers, body.toJson());
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse update(long id, ApiRequest request, Caller caller) {
+        Parsed parsed = spec(request, caller.requestId());
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        try {
+            DeviceChange change = config.registry().update(caller.tenantId(), id, parsed.spec().orElseThrow(),
+                    caller.actor());
+            JsonObject after = ConfigJson.device(change.after());
+            audit.record("device.update", "device/" + id, caller.actor(), caller.requestId(),
+                    Optional.of(ConfigJson.device(change.before())), Optional.of(after));
+            return OpsProblems.json(200, after.toJson(), caller.requestId());
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse delete(long id, Caller caller) {
+        try {
+            config.registry().delete(caller.tenantId(), id, caller.actor()).ifPresent(before -> audit.record(
+                    "device.delete", "device/" + id, caller.actor(), caller.requestId(),
+                    Optional.of(ConfigJson.device(before)), Optional.empty()));
+            return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse issue(long id, ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), true, caller.requestId());
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("label"));
+        Optional<String> label = body.text("label", 0, 64, Optional.empty(), false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        try {
+            IssuedDeviceToken issued = config.registry().issueToken(caller.tenantId(), id, label, caller.actor());
+            // spec: 감사 이벤트에는 토큰 id만 남긴다(원문은 이 응답에만).
+            audit.record("device.token.issue", "device/" + id + "/tokens/" + issued.id(), caller.actor(),
+                    caller.requestId(), Optional.empty(), Optional.of(JsonObject.builder().put("id", issued.id())
+                            .put("label", ConfigJson.text(issued.label())).build()));
+            Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
+            // 원문을 중간 캐시·브라우저 기록에 남기지 않는다(spec).
+            headers.put("Cache-Control", "no-store");
+            return new ApiResponse(201, ApiResponse.JSON, headers, ConfigJson.issued(issued).toJson());
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse revoke(long id, String tokenId, Caller caller) {
+        try {
+            // 규칙 밖의 토큰 id는 우리가 발급한 것일 수 없다 — 없는 토큰과 같다(멱등 204). 장비가 없으면 그래도 404다.
+            boolean revoked = TOKEN_ID.matcher(tokenId).matches()
+                    && config.registry().revokeToken(caller.tenantId(), id, tokenId, caller.actor());
+            if (!TOKEN_ID.matcher(tokenId).matches()) {
+                config.registry().get(caller.tenantId(), id);
+            }
+            if (revoked) {
+                audit.record("device.token.revoke", "device/" + id + "/tokens/" + tokenId, caller.actor(),
+                        caller.requestId(), Optional.of(JsonObject.builder().put("id", tokenId).build()),
+                        Optional.empty());
+            }
+            return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
+        } catch (RegistryRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    // --- 미등록 출발지 (IC-R5, IC-D5) --------------------------------------------------------------------
+
+    private ApiResponse unregistered(ApiRequest request, Caller caller) {
+        List<String> problems = new ArrayList<>();
+        int limit = Parameters.limit(request, problems);
+        Optional<Integer> offset = Parameters.offsetCursor(request, problems);
+        if (!problems.isEmpty()) {
+            return Parameters.badRequest(problems, caller.requestId());
+        }
+        Set<String> registered = config.registry().registeredSourceIps(caller.tenantId());
+        Map<String, Merged> merged = new HashMap<>();
+        int reporting = 0;
+        long evicted = 0;
+        long limitPerIngest = DEFAULT_UNREGISTERED_LIMIT;
+        for (IngestTables.Tables table : tables.latest()) {
+            if (table.unregistered().isEmpty()) {
+                continue;
+            }
+            reporting++;
+            IngestTables.Unregistered rows = table.unregistered().get();
+            evicted += rows.evictedTotal();
+            limitPerIngest = rows.limit().filter(v -> v > 0).orElse(limitPerIngest);
+            for (IngestTables.UnregisteredRow row : rows.sources()) {
+                // spec: 지금 등록된 장비와 맞는 출발지는 뺀다(ingest가 아직 새 리비전을 적용하지 않아 센 것 포함).
+                if (!registered.contains(row.sourceIp())) {
+                    merged.computeIfAbsent(row.sourceIp(), Merged::new).add(row);
+                }
+            }
+        }
+        List<Merged> sorted = merged.values().stream()
+                .sorted(Comparator.comparing((Merged m) -> m.lastSeen).reversed().thenComparing(m -> m.sourceIp))
+                .toList();
+        int from = Math.min(offset.orElse(0), sorted.size());
+        int to = Math.min(from + limit, sorted.size());
+        List<Json> sources = new ArrayList<>();
+        sorted.subList(from, to).forEach(m -> sources.add(m.toJson()));
+        Optional<String> next = to < sorted.size() ? Optional.of(Parameters.encodeOffset(to)) : Optional.empty();
+        JsonObject counters = JsonObject.builder()
+                .put("total", sorted.size())
+                .put("limit_per_ingest", limitPerIngest)
+                .put("evicted_total", evicted)
+                .put("ingests_reporting", reporting)
+                .put("ingests_expected", tables.targets().size())
+                .build();
+        return OpsProblems.json(200, JsonObject.builder().put("sources", new JsonArray(sources))
+                .put("page", Parameters.page(next)).put("counters", counters).build().toJson(), caller.requestId());
+    }
+
+    /** spec: 출발지 IP로 합친다 — 건수는 더하고, 처음 시각은 가장 이른 것, 마지막 시각·호스트 이름·리스너는 가장 늦은 것. */
+    private static final class Merged {
+        private final String sourceIp;
+        private long events;
+        private Instant firstSeen = Instant.MAX;
+        private Instant lastSeen = Instant.MIN;
+        private Optional<String> hostname = Optional.empty();
+        private Optional<String> listenerId = Optional.empty();
+
+        Merged(String sourceIp) {
+            this.sourceIp = sourceIp;
+        }
+
+        void add(IngestTables.UnregisteredRow row) {
+            events = Math.addExact(events, row.events());
+            if (row.firstSeen().isBefore(firstSeen)) {
+                firstSeen = row.firstSeen();
+            }
+            if (row.lastSeen().isAfter(lastSeen)) {
+                lastSeen = row.lastSeen();
+                hostname = row.hostname();
+                listenerId = row.listenerId();
+            }
+        }
+
+        Json toJson() {
+            return JsonObject.builder()
+                    .put("source_ip", sourceIp)
+                    .put("hostname", ConfigJson.text(hostname))
+                    .put("header_device_id", Json.ofNull())
+                    .put("listener_id", ConfigJson.text(listenerId))
+                    .put("event_count", events)
+                    .put("first_seen", firstSeen.toString())
+                    .put("last_seen", lastSeen.toString())
+                    .put("guessed_device_type_code", Json.ofNull())
+                    .build();
+        }
+    }
+
+    // --- 장비별 수신 상태 (IC-R10, IC-D8) ----------------------------------------------------------------
+
+    private ApiResponse status(ApiRequest request, Caller caller) {
+        List<String> problems = new ArrayList<>();
+        int limit = Parameters.limit(request, problems);
+        Optional<String> state = Parameters.text(request, "state", 1, 16, problems);
+        Optional<Integer> offset = Parameters.offsetCursor(request, problems);
+        if (state.filter(value -> !STATES.contains(value)).isPresent()) {
+            problems.add("state");
+        }
+        if (!problems.isEmpty()) {
+            return Parameters.badRequest(problems, caller.requestId());
+        }
+        Instant now = clock.instant();
+        List<Device> devices = config.registry().liveDevices(caller.tenantId());
+        List<IngestTables.Tables> fresh = tables.latest().stream().filter(t -> t.fresh(now))
+                .filter(t -> t.devices().isPresent()).toList();
+        Map<Long, Receipt> receipts = receipts(fresh);
+        Optional<Map<Long, LocalDate>> dates = history.flatMap(h -> h.lastDates(caller.tenantId(),
+                devices.stream().map(Device::id).collect(Collectors.toSet())));
+        List<JsonObject> rows = new ArrayList<>();
+        for (Device device : devices) {
+            Receipt receipt = receipts.get(device.id());
+            Optional<LocalDate> day = dates.map(map -> map.get(device.id()));
+            String deviceState = state(fresh.isEmpty(), receipt, day, now);
+            if (state.isPresent() && !state.get().equals(deviceState)) {
+                continue;
+            }
+            rows.add(JsonObject.builder()
+                    .put("device_id", device.id())
+                    .put("name", device.name())
+                    .put("device_type_code", device.deviceTypeCode())
+                    .put("state", deviceState)
+                    .put("eps", receipt == null || receipt.eps.isEmpty() ? Json.ofNull() : Json.of(receipt.eps.get()))
+                    .put("last_received_at", receipt == null ? Json.ofNull() : ConfigJson.time(receipt.lastReceivedAt))
+                    .put("last_received_date", day.map(d -> Json.of(d.toString())).orElse(Json.ofNull()))
+                    .build());
+        }
+        int from = Math.min(offset.orElse(0), rows.size());
+        int to = Math.min(from + limit, rows.size());
+        Optional<String> next = to < rows.size() ? Optional.of(Parameters.encodeOffset(to)) : Optional.empty();
+        return OpsProblems.json(200, JsonObject.builder()
+                .put("collected_at", now.toString())
+                .put("stale_after_seconds", Math.max(1, staleAfter.toSeconds()))
+                .put("history_available", dates.isPresent())
+                .put("devices", new JsonArray(new ArrayList<>(rows.subList(from, to))))
+                .put("page", Parameters.page(next))
+                .build().toJson(), caller.requestId());
+    }
+
+    /**
+     * spec "state 판단": 메모리의 마지막 수신이 기준 안이면 receiving, 오래됐거나 메모리에 없고 일 요약에 날짜가 있으면
+     * stale, 둘 다 없으면 never. ingest 지표를 못 받는 동안은 unknown — "끊김"으로 그리지 않는다.
+     * 장비의 {@code enabled: false}는 판단을 바꾸지 않는다(lead 결정 2026-12-07: 화면의 끊김 알림에서만 뺀다).
+     */
+    private String state(boolean noMetrics, Receipt receipt, Optional<LocalDate> day, Instant now) {
+        if (noMetrics) {
+            return "unknown";
+        }
+        Optional<Instant> last = receipt == null ? Optional.empty() : receipt.lastReceivedAt;
+        if (last.filter(at -> Duration.between(at, now).compareTo(staleAfter) <= 0).isPresent()) {
+            return "receiving";
+        }
+        return last.isPresent() || day.isPresent() ? "stale" : "never";
+    }
+
+    /** spec: ingest 여럿은 EPS를 더하고 시각은 가장 늦은 것. */
+    private static Map<Long, Receipt> receipts(List<IngestTables.Tables> fresh) {
+        Map<Long, Receipt> out = new LinkedHashMap<>();
+        for (IngestTables.Tables table : fresh) {
+            for (IngestTables.DeviceReceipt row : table.devices().orElseThrow()) {
+                Receipt receipt = out.computeIfAbsent(row.deviceId(), ignored -> new Receipt());
+                if (row.eps().isPresent()) {
+                    receipt.eps = Optional.of(receipt.eps.orElse(0.0) + row.eps().get());
+                }
+                if (row.lastReceivedAt().isPresent() && (receipt.lastReceivedAt.isEmpty()
+                        || row.lastReceivedAt().get().isAfter(receipt.lastReceivedAt.get()))) {
+                    receipt.lastReceivedAt = row.lastReceivedAt();
+                }
+            }
+        }
+        return out;
+    }
+
+    /** 합치는 중에만 쓰는 가변 값(요청 하나 안에서만 산다). */
+    private static final class Receipt {
+        private Optional<Double> eps = Optional.empty();
+        private Optional<Instant> lastReceivedAt = Optional.empty();
+    }
+
+    // --- 본문 ---------------------------------------------------------------------------------------------
+
+    /** 본문 → {@link DeviceSpec}. spec DeviceSpec은 닫힌 객체다(모르는 칸 400). */
+    private static Parsed spec(ApiRequest request, String requestId) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, requestId);
+        if (parsed.rejected().isPresent()) {
+            return new Parsed(Optional.empty(), parsed.rejected());
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(SPEC_FIELDS);
+        Optional<String> name = body.text("name", 1, 64, Optional.empty(), true);
+        Optional<Long> type = body.integer("device_type_code", 1, 4_294_967_295L, true);
+        Optional<Long> site = body.integer("site_id", 0, 4_294_967_295L, false);
+        Optional<String> mode = body.oneOf("ident_mode", IDENT_MODES, false);
+        BodyReader match = body.child("match").closed(MATCH_FIELDS);
+        List<String> sourceIps = match.strings("source_ips", MatchKeys.MAX_KEYS, 39);
+        List<String> hostnames = match.strings("hostnames", MatchKeys.MAX_KEYS, 255);
+        List<String> headerIds = match.strings("header_ids", MatchKeys.MAX_KEYS, 128);
+        List<String> allowed = match.strings("allowed_sources", MatchKeys.MAX_KEYS, 43);
+        Optional<String> logType = body.text("log_type_id", 1, 64, Optional.of(LOG_TYPE), false);
+        Optional<String> timezone = body.text("timezone", 1, 64, Optional.of(TIMEZONE), false);
+        Optional<Boolean> enabled = body.bool("enabled");
+        Optional<ApiResponse> rejected = body.rejection(requestId);
+        if (rejected.isPresent()) {
+            return new Parsed(Optional.empty(), rejected);
+        }
+        return new Parsed(Optional.of(new DeviceSpec(name.orElseThrow(), type.orElseThrow(), site.orElse(0L),
+                mode.flatMap(IdentMode::of).orElse(IdentMode.IP), new MatchKeys(sourceIps, hostnames, headerIds,
+                        allowed), logType, timezone, enabled.orElse(true))), Optional.empty());
+    }
+
+    private record Parsed(Optional<DeviceSpec> spec, Optional<ApiResponse> rejected) {
+    }
+
+    private static Optional<Long> deviceId(String text) {
+        if (text.isEmpty() || text.length() > 16 || !text.chars().allMatch(Character::isDigit)) {
+            return Optional.empty();
+        }
+        long id = Long.parseLong(text);
+        return id >= 1 && id <= MAX_DEVICE_ID ? Optional.of(id) : Optional.empty();
+    }
+
+    private static ApiResponse notFound(Caller caller) {
+        return OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 장비가 없다", caller.requestId());
+    }
+}

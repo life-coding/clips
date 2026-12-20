@@ -1,0 +1,1 @@
+{ "op": "eq", "field": "action", "value": { "type": "string", "value": "AND" } }

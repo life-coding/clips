@@ -1,0 +1,45 @@
+{
+  "$comment": "S11 예제(VA1): 요일 × 시간 히트맵. 1시간 시계열을 브라우저 시간대의 요일·시로 접는다(SC2-D10). 보기 유형으로 걸리는 공통 틀. 실제 배치: Dashboard 전체·방화벽·DDoS 보기 같은 자리(공통 틀, 보기 유형으로 걸린다).",
+  "version": "v0",
+  "id": "dashboard.week_heatmap",
+  "spec_ref": "VA1",
+  "title": "요일 × 시간 탐지",
+  "question": "공격이 어느 요일·시간대에 몰리나?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1h",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ]
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "heatmap_week",
+    "value": {
+      "column": "count",
+      "label": "탐지",
+      "unit": "count"
+    },
+    "fold": "avg"
+  },
+  "drilldown": {
+    "actions": [
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "time": "clicked_bucket"
+  }
+}

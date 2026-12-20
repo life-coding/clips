@@ -1,0 +1,7 @@
+{
+  "$comment": "정규식 글은 닫혔고(22열 '/') 무늬 'ET (SCAN'의 '('가 닫히지 않았다 — 무늬 끝 오류는 마지막 글자 바로 뒤(닫는 '/', 22열). 목 dsl.test.ts와 같은 사례(spec/dsl §6)",
+  "type": "urn:problem:data.query.invalid-pattern",
+  "line": 1,
+  "column": 22,
+  "reason_contains": "무늬 끝"
+}

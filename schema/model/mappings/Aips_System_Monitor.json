@@ -1,0 +1,20 @@
+{
+  "$comment": "AIPS 모니터링 상태 로그(LEEF 2.0) → metrics. TMS(외부 통합관리)로만 오는 장비 상태 보고다. stime은 UTC. 자원은 % (원천 '0~100, %'), uptime은 초. bps·pps와 장애 플래그(*_status)는 장비 고유 필드로 남는다.",
+  "module": "Aips_System_Monitor",
+  "module_label": "모니터링 상태 로그(Aips_System_Monitor)",
+  "parser": "aips-leef2-v1",
+  "category": "metrics",
+  "ocsf": { "$comment": "자체 확장 Device Metrics(5999, 내부 전용 uid) / Report(1). 장비가 주기적으로 보낸 상태·통계 보고다", "class_uid": 5999, "activity_id": 1 },
+  "common": [
+    { "target": "event_time", "transform": "time", "from": ["stime"], "format": "basic_iso_ms", "timezone": "UTC" }
+  ],
+  "category_fields": [
+    { "target": "cpu_usage", "transform": "copy", "from": "cpu" },
+    { "target": "memory_usage", "transform": "copy", "from": "mem" },
+    { "target": "disk_usage", "transform": "copy", "from": "hdd" },
+    { "target": "session_count", "transform": "copy", "from": "session" },
+    { "target": "uptime_s", "transform": "copy", "from": "uptime" },
+    { "target": "ha_state", "transform": "copy", "from": "ha" },
+    { "target": "summary", "transform": "const", "value": false, "reason": "이 로그에는 합계 행 표시 칸이 없어 모든 줄이 개별 행이다(spec/journal/expand.md §3.4, E8)" }
+  ]
+}

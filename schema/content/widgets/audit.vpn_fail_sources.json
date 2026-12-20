@@ -1,0 +1,115 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 시도한 계정이 많으면 비밀번호 뿌리기(password spraying) 의심.",
+  "version": "v0",
+  "id": "audit.vpn_fail_sources",
+  "spec_ref": "G6",
+  "title": "VPN 인증 실패 상위 출발지",
+  "question": "어디서 실패가 몰리나? 한 곳에서 여러 계정을 시도하나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 1
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_ip",
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "user",
+          "alias": "users"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "users",
+        "label": "시도한 계정 수",
+        "unit": "count"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_ip",
+          "src_country"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "src_ip"
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_ip",
+        "to": "src_ip"
+      },
+      {
+        "column": "src_country",
+        "to": "src_country"
+      }
+    ]
+  }
+}

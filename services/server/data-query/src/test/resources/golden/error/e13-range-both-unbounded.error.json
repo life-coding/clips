@@ -1,0 +1,6 @@
+{
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 12,
+  "reason_contains": "한쪽은 값이어야 한다"
+}

@@ -1,0 +1,3 @@
+# 저장소 루트 .gitignore가 `.env.*`를 무시한다. `.env`는 계속 무시해야 하지만
+# `.env.example`은 커밋해야 하므로 여기서만 되살린다.
+!.env.example

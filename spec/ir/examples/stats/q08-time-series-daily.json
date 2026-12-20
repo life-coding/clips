@@ -1,0 +1,18 @@
+{
+  "$comment": "Q8 시계열 — 30일 일별 차단 건수",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-01T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "action",
+    "value": { "type": "string", "value": "deny" }
+  },
+  "aggregation": {
+    "kind": "time_series",
+    "interval": "1d",
+    "metrics": [{ "op": "count", "alias": "denied" }]
+  }
+}

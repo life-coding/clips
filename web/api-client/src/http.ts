@@ -1,0 +1,109 @@
+/**
+ * HTTP 호출 한 곳. 모든 API 호출이 여기를 지난다.
+ *
+ * - 주소는 `config.ts`가 정한다 (목 ↔ 실제 전환 지점).
+ * - `X-Request-Id`를 보내고 받은 값을 오류에 담는다 (common.yaml §4).
+ * - 오류는 `ApiError`로 올린다. 본문은 `application/problem+json`이다.
+ */
+import { apiConfig, apiUrl, type ApiConfig } from './config.js';
+import { ApiError, asProblem } from './problem.js';
+import { reportFailure, reportResponse } from './connection.js';
+
+export interface RequestOptions {
+  readonly signal?: AbortSignal;
+  readonly requestId?: string;
+  readonly config?: ApiConfig;
+}
+
+/** 요청 추적 ID. 서버가 그대로 쓴다 (common.yaml §4). */
+export function newRequestId(): string {
+  return globalThis.crypto.randomUUID();
+}
+
+function headers(requestId: string, body: boolean): Headers {
+  const h = new Headers({ Accept: 'application/json, application/problem+json' });
+  h.set('X-Request-Id', requestId);
+  if (body) h.set('Content-Type', 'application/json');
+  return h;
+}
+
+async function parse<T>(response: Response, requestId: string): Promise<T> {
+  const responseId = response.headers.get('X-Request-Id') ?? requestId;
+  if (response.status === 204) return undefined as T;
+
+  const text = await response.text();
+  let payload: unknown = null;
+  let malformed = false;
+  if (text.length > 0) {
+    try {
+      payload = JSON.parse(text);
+    } catch {
+      payload = null;
+      malformed = true;
+    }
+  }
+
+  if (!response.ok) {
+    throw new ApiError(response.status, asProblem(payload), responseId);
+  }
+  if (malformed) {
+    // 스트리밍 검색은 200을 보낸 뒤 실패하면 본문을 끝맺지 않는다(data-query.yaml searchLogs).
+    // 닫히지 않은 JSON을 빈 결과나 잘린 결과로 보이면 안 되므로 실패로 올린다.
+    throw new Error(`응답 본문이 완결된 JSON이 아니다 (HTTP ${response.status}). 서버가 도중에 실패했을 수 있다.`);
+  }
+  return payload as T;
+}
+
+/** `fetch`를 부르고 결과로 연결 상태를 갱신한다(connection.ts). 실패는 그대로 다시 던진다. */
+async function trackedFetch(url: string, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (cause) {
+    reportFailure(cause);
+    throw cause;
+  }
+  reportResponse(response.status);
+  return response;
+}
+
+export async function getJson<T>(path: string, options: RequestOptions = {}): Promise<T> {
+  const requestId = options.requestId ?? newRequestId();
+  const config = options.config ?? apiConfig;
+  const response = await trackedFetch(apiUrl(path, config), {
+    method: 'GET',
+    headers: headers(requestId, false),
+    credentials: config.credentials,
+    signal: options.signal,
+  });
+  return parse<T>(response, requestId);
+}
+
+export async function sendJson<T>(
+  method: 'POST' | 'PUT' | 'DELETE',
+  path: string,
+  body: unknown,
+  options: RequestOptions = {},
+): Promise<T> {
+  const requestId = options.requestId ?? newRequestId();
+  const config = options.config ?? apiConfig;
+  const response = await trackedFetch(apiUrl(path, config), {
+    method,
+    headers: headers(requestId, body !== undefined),
+    credentials: config.credentials,
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: options.signal,
+  });
+  return parse<T>(response, requestId);
+}
+
+/** 쿼리 문자열을 만든다. `undefined`·`null`은 보내지 않는다. */
+export function query(params: Record<string, string | number | undefined | null>): string {
+  const search = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value === undefined || value === null || value === '') continue;
+    search.set(key, String(value));
+  }
+  const qs = search.toString();
+  return qs.length > 0 ? `?${qs}` : '';
+}

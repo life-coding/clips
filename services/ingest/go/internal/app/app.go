@@ -1,0 +1,525 @@
+// Package app은 ingest-go 프로세스를 조립하고 정상 종료한다.
+//
+// 기동: 콘텐츠 팩 표(바닥) → Journal writer 열기(복구 포함) → 격리 보관소 → 파이프라인 → store 소비자(선택)
+// → 설정 복원(server 스냅샷 → 로컬 스냅샷 → 씨앗, 리스너 열기) → 지표·내부 경로 → 설정 따라가기(long-poll).
+// 종료: 설정 따라가기 멈춤 → 리스너 닫기(새 입력 차단) → 파이프라인 비우기 → 격리 쓰기 비우기 → Journal Close(마지막
+// commit, 오류 확인) → store 소비자 정리 → 지표 서버 닫기. 순서를 바꾸면 이미 받은 메시지를 잃는다.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"runtime"
+	"runtime/debug"
+	"strings"
+	"sync"
+	"time"
+
+	journal "github.com/life-coding/clips/journal/go"
+	"github.com/life-coding/clips/journal/go/store"
+	"github.com/life-coding/clips/schema/gen/go/generated/schemagen"
+	"github.com/life-coding/clips/services/ingest/go/internal/catalog"
+	"github.com/life-coding/clips/services/ingest/go/internal/clickhouse"
+	"github.com/life-coding/clips/services/ingest/go/internal/config"
+	"github.com/life-coding/clips/services/ingest/go/internal/confsync"
+	"github.com/life-coding/clips/services/ingest/go/internal/live"
+	"github.com/life-coding/clips/services/ingest/go/internal/mapcompile"
+	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
+	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
+	"github.com/life-coding/clips/services/ingest/go/internal/quarantine"
+	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
+)
+
+// Stream은 ingest가 쓰는 Journal 스트림이다 (spec/journal/streams.md §1).
+const Stream = "received"
+
+// metricsInterval은 지표 스냅샷 주기다. server가 1초 주기로 pull한다 (ops-metrics.yaml).
+const metricsInterval = time.Second
+
+// App은 돌고 있는 ingest 프로세스다.
+type App struct {
+	cfg      *config.Config
+	log      *slog.Logger
+	base     *confsync.Base
+	active   *live.Active
+	jcfg     journal.Config
+	writer   *journal.StreamWriter
+	pipe     *pipeline.Pipeline
+	registry *metrics.Registry
+	sync     *confsync.Client
+	// quarantine은 처음 보는 로그 종류의 원본 격리 보관이다(§4.10).
+	quarantine *quarantine.Store
+	candidates *unmatched.Table
+	qCancel    context.CancelFunc
+
+	// 리스너. 지금 설정 판(스냅샷 또는 씨앗)으로 연 것이다(listeners.go).
+	listeners listenerSet
+	serveCtx  context.Context // 리스너 Serve·설정 따라가기 고루틴의 ctx. Stop이 끝낸다
+	syncDone  chan struct{}
+
+	metricsLn  net.Listener
+	metricsSrv *http.Server
+
+	// store 소비자(Journal → ClickHouse). 설정에 data.store.clickhouse.url이 없으면 nil이다.
+	runner *store.Runner
+	// rawCleaner는 재처리가 성공한 줄의 원문 행(log_raw)을 지운다(H13). 저장을 띄우지 않았으면 nil.
+	rawCleaner  *clickhouse.RawCleaner
+	storeCancel context.CancelFunc
+	storeDone   chan error
+
+	cancel  context.CancelFunc
+	serveWG sync.WaitGroup
+	errMu   sync.Mutex
+	errs    []error
+}
+
+// Start는 프로세스를 띄운다. 실패하면 연 것을 닫고 오류를 돌려준다.
+func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
+	tables := catalog.Generated()
+	cat, err := catalog.BuildFrom(tables)
+	if err != nil {
+		return nil, fmt.Errorf("스키마 표: %w", err)
+	}
+	var ref *mapcompile.Reference
+	if dir := cfg.Ingest.ContentDir; dir != "" {
+		if ref, err = mapcompile.LoadReference(dir); err != nil {
+			return nil, fmt.Errorf("%s: %w", config.KeyContentDir, err)
+		}
+	}
+	jcfg, err := journal.LoadConfig(Stream, cfg.Raw)
+	if err != nil {
+		return nil, fmt.Errorf("journal 설정: %w", err)
+	}
+	jcfg.Logger = log
+	openStart := time.Now()
+	w, err := journal.OpenWriter(jcfg)
+	if err != nil {
+		return nil, fmt.Errorf("journal writer 열기: %w", err)
+	}
+
+	for _, l := range cfg.Listeners {
+		if l.DeviceType != "" || l.FormatVersion != "" {
+			log.Warn("리스너의 device_type·format_version은 S5에서 뺐다. 무시한다 — 로그 유형은 장비가 고른다(IC-R1·R6)", "listener", l.ID)
+		}
+	}
+	base := confsync.NewBase(tables, cat, ref)
+	seed, _ := base.Seed(&config.Config{}) //nolint:errcheck // 빈 씨앗은 실패하지 않는다
+	reg := metrics.New(cat.SchemaVersion, seed.Modules, cat.DeviceTypeName, metricsInterval)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	a = &App{cfg: cfg, log: log, base: base, active: live.NewActive(seed.State), jcfg: jcfg, writer: w, registry: reg,
+		cancel: cancel, serveCtx: ctx, candidates: unmatched.New(cfg.Ingest.CandidatesMax)}
+	a.listeners.init()
+	reg.Journal = a.journalMetrics
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, a.Stop(context.Background()))
+		}
+	}()
+
+	qdir := cfg.Ingest.QuarantineDir
+	if qdir == "" {
+		qdir = siblingDir(jcfg.Root, "ingest-quarantine")
+	}
+	if a.quarantine, err = quarantine.Open(quarantine.Config{Dir: qdir, Retention: cfg.Ingest.QuarantineRetention,
+		MaxBytes: cfg.Ingest.QuarantineMaxBytes, Logger: log}); err != nil {
+		return a, err
+	}
+	qctx, qcancel := context.WithCancel(context.Background())
+	a.qCancel = qcancel
+	go a.quarantine.Run(qctx)
+
+	workers := cfg.Ingest.ParseWorkers
+	if workers == 0 {
+		workers = runtime.GOMAXPROCS(0)
+	}
+	a.pipe = pipeline.New(pipeline.Options{
+		Catalog: cat, Active: a.active, Unmatched: a.candidates, Quarantine: a.quarantine,
+		Writer: w, Metrics: reg, Workers: workers,
+		QueueBatches: cfg.Ingest.QueueBatches, MaxRawBytes: cfg.Ingest.MaxRawBytes, Logger: log,
+		// 레코드 기준 역압(expand.md §5): 펼치기가 없을 때 큐가 담는 양(배치 수 × 배치 줄 수)만큼의 레코드로 묶는다.
+		MaxQueuedRecords: cfg.Ingest.QueueBatches * cfg.Ingest.BatchMaxLines,
+	})
+	a.wireMetrics()
+
+	if serr := a.startStore(); serr != nil {
+		return a, serr
+	}
+
+	cdir := cfg.Ingest.ConfigDir
+	if cdir == "" {
+		cdir = siblingDir(jcfg.Root, "ingest-config")
+	}
+	a.sync = confsync.New(confsync.Options{ServerURL: strings.TrimRight(cfg.Ingest.ConfigServerURL, "/"), Dir: cdir,
+		Wait: cfg.Ingest.ConfigWait, MaxBytes: cfg.Ingest.ConfigMaxSnapshotBytes, Process: metrics.ProcessName,
+		Instance: metrics.Instance, Base: base, Seed: cfg, Target: a, Logger: log})
+	if err = a.sync.Start(ctx); err != nil {
+		return a, fmt.Errorf("설정 복원: %w", err)
+	}
+	recoveryMS := float64(time.Since(openStart).Microseconds()) / 1000
+	reg.LastRecoveryMS.Store(&recoveryMS)
+
+	a.metricsLn, err = net.Listen("tcp", cfg.Ingest.MetricsAddr)
+	if err != nil {
+		return a, fmt.Errorf("지표 리스너 %s: %w", cfg.Ingest.MetricsAddr, err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("/internal/metrics", reg)
+	if isLoopback(a.metricsLn.Addr()) {
+		// 리스너 조회·격리 원본 경로는 루프백에서만 연다. 인증 스킴이 없고(전송 계층에서 한다, ADR-0008) 격리 원본은
+		// 관리자만 볼 원문이라(IC-N13), 지표 주소를 바깥 인터페이스로 바꾼 설정에서 함께 노출되면 안 된다.
+		a.mountListenerAPI(mux)
+		a.mountQuarantineAPI(mux)
+	} else {
+		log.Warn("지표 주소가 루프백이 아니라 /internal/listeners·/internal/quarantine을 열지 않는다", "addr", a.metricsLn.Addr().String())
+	}
+	// ReadTimeout은 요청 본문(최대 4 KiB)까지 받는 상한이다. 느리게 보내 연결을 붙잡지 못하게 한다.
+	a.metricsSrv = &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 30 * time.Second, MaxHeaderBytes: 64 << 10}
+	a.goServe(func() error {
+		if err := a.metricsSrv.Serve(a.metricsLn); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return err
+		}
+		return nil
+	})
+	a.goServe(func() error { reg.Run(ctx); return nil })
+	a.syncDone = make(chan struct{})
+	go func() { // 설정 따라가기. Stop이 ctx로 끝낸다
+		defer close(a.syncDone)
+		a.sync.Run(ctx)
+	}()
+	return a, nil
+}
+
+// siblingDir는 Journal 디렉터리 옆 디렉터리다(같은 볼륨, ingest-config.md §4.10 "Journal과 같은 볼륨, 별도 디렉터리").
+func siblingDir(journalRoot, name string) string {
+	return filepath.Join(filepath.Dir(filepath.Clean(journalRoot)), name)
+}
+
+// Swap은 설정 판을 바꾼다(confsync.Target). 다음 배치부터 새 판이다. 지표의 모듈 목록을 맞추고, 새 판에서 등록 장비가 된
+// 출발지를 미등록 표에서, 사라진 장비를 장비별 수신에서 뺀다.
+func (a *App) Swap(b *confsync.Built) {
+	st := b.State
+	a.active.Store(st)
+	a.registry.SetModules(uint32(st.Revision), b.Modules, st.Catalog.DeviceTypeName)
+	a.pipe.Unregistered().Forget(func(addr netip.Addr) bool { return st.Devices.Identify(addr, nil) == nil })
+	a.pipe.Devices().Retain(func(id uint64) bool { return st.Devices.ByID(id) != nil })
+}
+
+// Config는 설정 적용 상태다(시험용).
+func (a *App) Config() *metrics.ConfigApplyState { return a.sync.State() }
+
+// Active는 지금 설정 판의 참조다(시험용).
+func (a *App) Active() *live.Active { return a.active }
+
+// Quarantine은 격리 보관소다(시험용).
+func (a *App) Quarantine() *quarantine.Store { return a.quarantine }
+
+// Candidates는 처음 보는 로그 종류 후보 표다(시험용).
+func (a *App) Candidates() *unmatched.Table { return a.candidates }
+
+// wireMetrics는 지표 응답에 장비 단위 표·격리 사용량·설정 상태를 잇는다.
+func (a *App) wireMetrics() {
+	unreg, devs, cands, q := a.pipe.Unregistered(), a.pipe.Devices(), a.candidates, a.quarantine
+	a.registry.Extras = metrics.Extras{
+		Config: func() *metrics.ConfigApplyState {
+			if a.sync == nil {
+				return nil
+			}
+			return a.sync.State()
+		},
+		DevicesTick: devs.Tick,
+		Devices: func() []metrics.DeviceCounter {
+			rows := devs.Snapshot()
+			out := make([]metrics.DeviceCounter, 0, len(rows))
+			for _, r := range rows {
+				out = append(out, metrics.DeviceCounter{DeviceID: r.DeviceID, EventsTotal: metrics.U64(r.Count),
+					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano))})
+			}
+			return out
+		},
+		Unregistered: func(rows bool) *metrics.UnregisteredTable {
+			tracked, limit, evicted, since := unreg.Stats()
+			t := &metrics.UnregisteredTable{Tracked: uint64(tracked), Limit: uint64(limit), EvictedTotal: metrics.U64(evicted),
+				Since: metrics.Str(since.Format(time.RFC3339Nano))}
+			if rows {
+				t.Sources = []metrics.UnregisteredSourceCounter{}
+				for _, s := range unreg.Snapshot() {
+					r := metrics.UnregisteredSourceCounter{SourceIP: s.Addr.String(), EventsTotal: s.Count,
+						FirstSeen: s.FirstSeen.Format(time.RFC3339Nano), LastSeen: s.LastSeen.Format(time.RFC3339Nano)}
+					if s.Hostname != "" {
+						r.Hostname = metrics.Str(strings.ToValidUTF8(s.Hostname, "\uFFFD"))
+					}
+					if s.ListenerID != "" {
+						r.ListenerID = metrics.Str(s.ListenerID)
+					}
+					t.Sources = append(t.Sources, r)
+				}
+			}
+			return t
+		},
+		Candidates: func(rows bool) *metrics.CandidateTable {
+			tracked, limit, evicted, since := cands.Stats()
+			t := &metrics.CandidateTable{Tracked: uint64(tracked), Limit: uint64(limit), EvictedTotal: metrics.U64(evicted),
+				Since: metrics.Str(since.Format(time.RFC3339Nano))}
+			if rows {
+				t.Items = []metrics.CandidateCounter{}
+				for _, c := range cands.Snapshot() {
+					r := metrics.CandidateCounter{CandidateID: c.ID.String(), DeviceID: c.DeviceID, LogTypeID: c.LogTypeID,
+						EventsTotal: c.Count, FirstSeen: c.FirstSeen.Format(time.RFC3339Nano), LastSeen: c.LastSeen.Format(time.RFC3339Nano)}
+					if c.ModuleValue != nil {
+						r.ModuleValue = metrics.Str(strings.ToValidUTF8(*c.ModuleValue, "\uFFFD"))
+					}
+					if c.ListenerID != "" {
+						r.ListenerID = metrics.Str(c.ListenerID)
+					}
+					if c.Detection.Format != "" {
+						conf := c.Detection.Confidence
+						r.Format, r.FormatConfidence, r.Signature = metrics.Str(c.Detection.Format), &conf,
+							metrics.Str(c.Detection.Signature)
+					}
+					r.SenderCount = metrics.U64(uint64(c.SenderCount))
+					for _, snd := range c.Senders {
+						r.Senders = append(r.Senders, metrics.CandidateSender{IP: snd.Addr.Unmap().String(), EventsTotal: snd.Count})
+					}
+					if q != nil {
+						sum := q.CandidateSummary(c.ID)
+						r.QuarantinedLines, r.QuarantinedBytes = metrics.U64(uint64(sum.Lines)), metrics.U64(uint64(sum.Bytes))
+					}
+					t.Items = append(t.Items, r)
+				}
+			}
+			return t
+		},
+	}
+	if q != nil {
+		a.registry.Extras.Quarantine = func() *metrics.QuarantineUsage {
+			u := q.Usage()
+			out := &metrics.QuarantineUsage{BytesUsed: metrics.U64(uint64(u.BytesUsed)), BytesLimit: metrics.U64(uint64(u.BytesLimit)),
+				RetentionSeconds: metrics.U64(uint64(u.Retention / time.Second)), Lines: metrics.U64(uint64(u.Lines)),
+				Files: metrics.U64(uint64(u.Files)), WrittenLinesTotal: metrics.U64(u.WrittenLines),
+				DeletedLinesTotal: metrics.U64(u.DeletedLines), DeletedBytesTotal: metrics.U64(u.DeletedBytes),
+				DroppedTotal: metrics.U64(u.Dropped), ReprocessedLinesTotal: metrics.U64(u.ReprocessedLines)}
+			if u.Oldest != 0 {
+				out.OldestReceivedAt = metrics.Str(time.UnixMicro(u.Oldest).UTC().Format(time.RFC3339Nano))
+			}
+			return out
+		}
+	}
+}
+
+// startStore는 store 소비자 런너를 띄운다(D1 산출물 4). Journal을 읽어 ClickHouse에 넣는다.
+// 런너는 C3의 것을 그대로 쓴다 — offset 커밋·재시도·배치 규칙이 저장소마다 달라지지 않게 한다.
+func (a *App) startStore() error {
+	chCfg, enabled, err := clickhouse.LoadConfig(a.cfg.Raw)
+	if err != nil || !enabled {
+		return err
+	}
+	chCfg.ObserveInsert = a.registry.Store.Observe
+	chCfg.Modules = liveModules{a.active}
+	w, err := clickhouse.New(chCfg)
+	if err != nil {
+		return err
+	}
+	if chCfg.CreateDDL != "" {
+		ddl, rerr := os.ReadFile(chCfg.CreateDDL) // #nosec G304 -- 운영자가 설정으로 준 DDL 파일이다
+		if rerr != nil {
+			return fmt.Errorf("DDL 파일: %w", rerr)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		derr := w.EnsureSchema(ctx, string(ddl))
+		cancel()
+		if derr != nil {
+			return errors.Join(derr, w.Close())
+		}
+	}
+	r, err := store.NewRunner(a.jcfg, w, store.RunnerConfig{Logger: a.log})
+	if err != nil {
+		return errors.Join(err, w.Close()) // NewRunner가 실패하면 writer는 호출자가 닫는다
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.runner, a.storeCancel, a.storeDone = r, cancel, make(chan error, 1)
+	a.rawCleaner = clickhouse.NewRawCleaner(w, func() uint64 { return r.Metrics().CommittedNextOffset }, a.log)
+	a.goServe(func() error { a.rawCleaner.Run(ctx); return nil })
+	a.registry.Store.Enabled.Store(true)
+	go func() {
+		// 저장 소비자가 Stop 전에 멈추면 바로 남긴다 — 예전에는 Stop 때만 오류를 꺼내 봐서, 그사이 ClickHouse 저장이 조용히
+		// 멈춰 있었다(J11이 Windows에서 본 "조용한 종료"의 한 갈래). 수신·Journal은 계속 돈다.
+		err := safeRun(a.log, "store 소비자", func() error { return r.Run(ctx) })
+		if err != nil && ctx.Err() == nil {
+			a.log.Error("store 소비자가 멈췄다. 저장소(ClickHouse) 저장이 멈춘다 — Journal에는 계속 쌓인다", "err", err)
+		}
+		a.storeDone <- err
+	}()
+	a.goServe(func() error { a.syncStoreMetrics(ctx); return nil })
+	a.log.Info("store 소비자를 띄웠다", "writer", clickhouse.Name, "database", chCfg.Database)
+	return nil
+}
+
+// syncStoreMetrics는 런너 지표를 store_insert 단계로 옮긴다(ctx가 끝날 때까지 1초마다).
+func (a *App) syncStoreMetrics(ctx context.Context) {
+	t := time.NewTicker(metricsInterval)
+	defer t.Stop()
+	for {
+		m := a.runner.Metrics()
+		s := &a.registry.Store
+		s.Events.Store(m.RecordsWritten)
+		s.Dropped.Store(m.RecordsRejected)
+		s.Errors.Store(m.Retries)
+		s.Batches.Store(m.Batches)
+		s.Backpressure.Store(m.State == store.StateRetrying || m.State == store.StateStopped)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// StoreMetrics는 store 소비자 런너의 지표다. 저장을 띄우지 않았으면 ok=false.
+func (a *App) StoreMetrics() (store.RunnerMetrics, bool) {
+	if a.runner == nil {
+		return store.RunnerMetrics{}, false
+	}
+	return a.runner.Metrics(), true
+}
+
+// goServe는 고루틴을 띄우고 오류를 모은다. Stop이 기다린다.
+func (a *App) goServe(fn func() error) {
+	a.serveWG.Add(1)
+	go func() {
+		defer a.serveWG.Done()
+		if err := safeRun(a.log, "수신 고루틴", fn); err != nil {
+			a.log.Error("수신 고루틴이 오류로 끝났다", "err", err)
+			a.errMu.Lock()
+			a.errs = append(a.errs, err)
+			a.errMu.Unlock()
+		}
+	}()
+}
+
+// Addr는 리스너 id의 실제 주소다(포트 0으로 열었을 때 테스트가 쓴다). 없으면 nil.
+func (a *App) Addr(id string) net.Addr {
+	if l := a.listeners.get(id); l != nil {
+		return l.addr
+	}
+	return nil
+}
+
+// MetricsAddr는 지표 서버 주소다.
+func (a *App) MetricsAddr() net.Addr { return a.metricsLn.Addr() }
+
+// Registry는 지표 카운터다(테스트용).
+func (a *App) Registry() *metrics.Registry { return a.registry }
+
+// JournalConfig는 writer가 쓰는 Journal 설정이다(테스트가 reader를 열 때 쓴다).
+func (a *App) JournalConfig() journal.Config { return a.jcfg }
+
+// Stop은 정상 종료한다. 두 번 불러도 안전하지 않다 — 한 번만 부른다.
+// 돌려준 오류에는 Journal Close 오류가 들어 있다. 그것을 버리면 append가 성공했다고 믿은
+// 레코드가 사라졌는지 모른다 (journal.Writer Close 계약).
+func (a *App) Stop(ctx context.Context) error {
+	var errs []error
+	// 0. 설정 따라가기를 멈춘다(이 뒤로 리스너를 바꾸지 않는다).
+	a.cancel()
+	if a.syncDone != nil {
+		<-a.syncDone
+	}
+	// 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
+	errs = append(errs, a.closeAllListeners(ctx))
+	// 2. 받은 배치를 끝까지 append한다. 파싱 일꾼이 격리 묶음을 넘긴 뒤 격리 쓰기를 비운다.
+	if a.pipe != nil {
+		a.pipe.Close()
+	}
+	if a.quarantine != nil && a.qCancel != nil {
+		a.qCancel()
+		<-a.quarantine.Done()
+	}
+	// 3. 마지막 commit과 close. 오류를 반드시 본다.
+	if a.writer != nil {
+		if err := a.writer.Close(); err != nil {
+			errs = append(errs, fmt.Errorf("journal close: %w", err))
+		}
+	}
+	// 4. store 소비자를 멈춘다. 런너가 Flush → 커밋 → writer Close 순서로 정리한다. 아직 넣지 못한
+	// 레코드는 Journal에 남아 다음 기동 때 커밋된 offset부터 다시 넣는다(최소 1회).
+	if a.runner != nil {
+		a.storeCancel()
+		if err := <-a.storeDone; err != nil {
+			errs = append(errs, fmt.Errorf("store 소비자: %w", err))
+		}
+	}
+	if a.metricsSrv != nil {
+		errs = append(errs, a.metricsSrv.Shutdown(ctx))
+	}
+	a.serveWG.Wait()
+	a.errMu.Lock()
+	errs = append(errs, a.errs...)
+	a.errMu.Unlock()
+	return errors.Join(errs...)
+}
+
+func (a *App) journalMetrics() (*metrics.JournalStream, []metrics.ConsumerLag) {
+	stats, lags, err := journal.Stat(a.jcfg)
+	if err != nil {
+		return nil, nil
+	}
+	wm := a.writer.Metrics()
+	stream := &metrics.JournalStream{
+		Stream:                    stats.Stream,
+		HeadNextOffset:            metrics.U64(stats.HeadNextOffset),
+		EarliestOffset:            metrics.U64(stats.EarliestOffset),
+		Segments:                  metrics.U64(uint64(stats.Segments)),
+		SegmentsDeletedTotal:      metrics.U64(wm.SegmentsDeletedTotal),
+		SegmentsForceDeletedTotal: metrics.U64(wm.SegmentsForceDeletedTotal),
+		BytesUsed:                 metrics.U64(uint64(max(stats.BytesUsed, 0))),
+	}
+	out := make([]metrics.ConsumerLag, 0, len(lags))
+	for _, l := range lags {
+		out = append(out, metrics.ConsumerLag{
+			Stream: l.Stream, Consumer: l.Consumer, Required: metrics.Bool(l.Required),
+			CommittedNextOffset: metrics.U64(l.CommittedNextOffset), HeadNextOffset: metrics.U64(l.HeadNextOffset),
+			LagRecords: metrics.U64(l.LagRecords), LagSeconds: l.LagSeconds, Status: "ok",
+		})
+	}
+	return stream, out
+}
+
+// liveModules는 저장 소비자에게 지금 판의 사용자 모듈을 알려 준다(clickhouse.ModuleSource). 사용자 로그 유형은 실행 중에
+// 등록되므로 빌드 표에 없다 — 이것이 없으면 그 레코드는 테이블을 못 찾아 거절된다(H12).
+type liveModules struct{ active *live.Active }
+
+func (m liveModules) Generation() uint64 { return m.active.Load().Revision }
+
+func (m liveModules) Module(id uint32) (clickhouse.ModuleShape, bool) {
+	// 판 하나의 모듈 수는 콘텐츠 + 사용자 묶음(상한 있음)이라 훑어도 된다. 모듈마다 판마다 한 번만 불린다.
+	for _, mod := range m.active.Load().Catalog.Modules {
+		if mod.ID != id {
+			continue
+		}
+		cols := make([]schemagen.Column, len(mod.Columns))
+		for i := range mod.Columns {
+			cols[i] = mod.Columns[i].Column
+		}
+		return clickhouse.ModuleShape{Key: mod.Key, Category: string(mod.Category), Columns: cols}, true
+	}
+	return clickhouse.ModuleShape{}, false
+}
+
+// safeRun은 fn의 panic을 오류로 바꾸고 스택과 함께 로그에 남긴다. 고루틴 하나의 panic이 프로세스를 로그 없이(표준 오류의
+// 스택만 남기고) 끝내지 않게 한다 — 그 고루틴만 멈추고 Stop이 오류를 돌려준다.
+func safeRun(log *slog.Logger, what string, fn func() error) (err error) {
+	defer func() {
+		if p := recover(); p != nil {
+			err = fmt.Errorf("%s panic: %v", what, p)
+			log.Error("고루틴이 panic으로 멈췄다", "what", what, "panic", fmt.Sprint(p), "stack", string(debug.Stack()))
+		}
+	}()
+	return fn()
+}

@@ -1,0 +1,83 @@
+{
+  "$comment": "BL2: 조치별 탐지 추이(선) + '탐지만(detect)' 계열에만 기준선 띠 + 지난주 흐린 선. ips.detect_trend(막대)는 공격명 옆 패널·Analysis(최대 90일 — 계열 8 × 2,664점이 SC2-N1을 넘는다)에 그대로 두고, Monitor IPS 탭·Dashboard IPS 보기는 이것을 쓴다.",
+  "version": "v0",
+  "id": "ips.detect_trend_baseline",
+  "spec_ref": "BL2",
+  "title": "조치별 탐지 추이",
+  "question": "막지 못한 탐지(탐지만)가 평소 띠를 벗어났나?",
+  "group": "device_type",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "5m",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "action"
+      ],
+      "limit": 8
+    },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count"
+      }
+    ],
+    "series": "action",
+    "delta_polarity": "up_bad",
+    "baseline": {
+      "where": [
+        {
+          "column": "action",
+          "equals": "detect"
+        }
+      ]
+    }
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "action"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "action",
+        "to": "action"
+      }
+    ],
+    "time": "clicked_bucket"
+  }
+}

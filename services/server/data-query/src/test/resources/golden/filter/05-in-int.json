@@ -1,0 +1,9 @@
+{
+  "op": "in",
+  "field": "device_id",
+  "values": [
+    { "type": "int64", "value": 11 },
+    { "type": "int64", "value": 12 },
+    { "type": "int64", "value": 13 }
+  ]
+}

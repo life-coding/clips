@@ -1,0 +1,7 @@
+{
+  "$comment": "와일드카드는 : 또는 contains·starts_with에서만",
+  "type": "urn:problem:data.query.dsl-parse-error",
+  "line": 1,
+  "column": 7,
+  "reason_contains": "와일드카드는"
+}

@@ -1,0 +1,12 @@
+{
+  "$comment": "Q1 페이지 이동 — 같은 질의에 앞 응답의 next_cursor를 붙인다. 커서는 불투명 문자열이다",
+  "version": "v0",
+  "time_range": {
+    "field": "event_time",
+    "from": "2026-11-30T23:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "sort": [{ "field": "event_time", "order": "desc" }],
+  "page": { "cursor": "eyJleGFtcGxlIjoib3BhcXVlLWN1cnNvci12YWx1ZSJ9" },
+  "limit": 100
+}

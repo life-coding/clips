@@ -1,0 +1,13 @@
+{
+  "$comment": "Q10 고유값 개수 — 1일 고유 출발지 IP 수. 정확한 값이 필요하면 approximate를 false로 둔다(엔진이 거절할 수 있다)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-30T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "aggregation": {
+    "kind": "distinct_count",
+    "field": "src_ip",
+    "approximate": true
+  }
+}

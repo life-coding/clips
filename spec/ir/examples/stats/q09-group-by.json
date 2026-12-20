@@ -1,0 +1,23 @@
+{
+  "$comment": "Q9 다차원 통계 — 국가 × 공격 유형 × 장비 (7일)",
+  "version": "v0",
+  "time_range": {
+    "from": "2026-11-24T00:00:00Z",
+    "to": "2026-12-01T00:00:00Z"
+  },
+  "filter": {
+    "op": "eq",
+    "field": "category",
+    "value": { "type": "string", "value": "threat" }
+  },
+  "aggregation": {
+    "kind": "group_by",
+    "fields": ["src_country", "signature", "device_id"],
+    "metrics": [
+      { "op": "count", "alias": "events" },
+      { "op": "distinct_count", "field": "src_ip", "alias": "unique_src", "approximate": true }
+    ],
+    "sort": [{ "key": "events", "order": "desc" }],
+    "limit": 100
+  }
+}

@@ -1,0 +1,67 @@
+{
+  "$comment": "주간 보고 R-W4: 장비별 날마다 로그 수(롤업 1d). 0인 날 = 그 장비 로그가 끊긴 날 — 화면은 빈 버킷을 0으로 채운다(IR 3.8). 끊긴 시간(시 단위)은 수신 상태 이력(v1 G7)이 필요하다 — 이번에는 날 단위. 장비 20대까지.",
+  "version": "v0",
+  "id": "report.device_daily_logs",
+  "spec_ref": "R-W4",
+  "title": "장비별 날마다 로그 수",
+  "question": "로그가 끊긴 장비·날이 있었나?",
+  "group": "integrated",
+  "device_types": [
+    "NGFW",
+    "IPS",
+    "DDOS"
+  ],
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "time_series",
+      "interval": "1d",
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "group_by": [
+        "device_id"
+      ],
+      "limit": 20
+    }
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "line",
+    "measures": [
+      {
+        "column": "count",
+        "label": "로그",
+        "unit": "count"
+      }
+    ],
+    "series": "device_id"
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "time_zoom"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "device_id"
+        ]
+      },
+      {
+        "kind": "peek",
+        "column": "device_id"
+      },
+      {
+        "kind": "open",
+        "label": "장비 수신 상태(Devices)"
+      }
+    ],
+    "target": {
+      "screen": "monitor.devices"
+    }
+  }
+}

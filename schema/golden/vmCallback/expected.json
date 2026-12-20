@@ -1,0 +1,241 @@
+{
+  "$comment": "골든 기대값. 생성물이 아니라 사람이 검토한 뒤 커밋한 파일이다. GoldenTest가 input.txt를 파서 정의로 읽어 이 값과 비교한다. D·E 흐름의 파서 구현도 같은 값을 내야 한다.",
+  "module": "vmCallback",
+  "category": "threat",
+  "journal_header": {
+    "$comment": "JournalRecord의 고정 헤더. recv_time_us는 수신 시각이라 기대값에 두지 않는다. tenant_id·site_id·device_id는 테스트 기준값이고 실제 값은 ingest와 장비 계층이 채운다.",
+    "event_time_us": 0,
+    "event_time_iso": "",
+    "tenant_id": 0,
+    "site_id": 0,
+    "device_id": 0,
+    "device_type": 8,
+    "module_id": 1000028,
+    "schema_version": 12,
+    "flags": [ ]
+  },
+  "parsed_columns": {
+    "$comment": "파서가 가른 칸 → 원문 토막. 빈 칸은 담지 않는다.",
+    "leefversion": "LEEF:2.0",
+    "vendor": "Clips",
+    "product": "MDS",
+    "version": "2.1.12",
+    "eventid": "vm_callback",
+    "device_id": "376ecf",
+    "sensor_event_id": "ea100406-64c4-4346-91b2-8ff27e179f23",
+    "obj_id": "12",
+    "attacker": "http: / example.com/1.htm",
+    "attacker_domain": "example.com",
+    "attacker_ip": "192.0.2.46",
+    "service_port": "80",
+    "proto": "HTTP",
+    "severity": "low",
+    "vm_detect_type": "callback",
+    "detect_name": "Trojan/win32",
+    "detect_category": "data theft",
+    "analysis_type": "blacklist",
+    "sid": "12345",
+    "cnc_type": "APT",
+    "action": "block",
+    "info_path": "file_db/data/11/ee/1.info"
+  },
+  "fields": [
+    {
+      "field_id": 8,
+      "name": "category",
+      "layer": "common",
+      "type": "string",
+      "value": "threat"
+    },
+    {
+      "field_id": 9,
+      "name": "action",
+      "layer": "common",
+      "type": "string",
+      "value": "deny"
+    },
+    {
+      "field_id": 10,
+      "name": "severity",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 14,
+      "name": "dst_ip",
+      "layer": "common",
+      "type": "ip",
+      "value": "192.0.2.46",
+      "byte_length": 4
+    },
+    {
+      "field_id": 15,
+      "name": "dst_port",
+      "layer": "common",
+      "type": "int32",
+      "value": 80
+    },
+    {
+      "field_id": 23,
+      "name": "class_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2004
+    },
+    {
+      "field_id": 24,
+      "name": "category_uid",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 25,
+      "name": "activity_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 1
+    },
+    {
+      "field_id": 26,
+      "name": "type_uid",
+      "layer": "common",
+      "type": "int64",
+      "value": 200401
+    },
+    {
+      "field_id": 28,
+      "name": "action_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 29,
+      "name": "disposition_id",
+      "layer": "common",
+      "type": "int32",
+      "value": 2
+    },
+    {
+      "field_id": 2000,
+      "name": "signature",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "Trojan/win32"
+    },
+    {
+      "field_id": 2002,
+      "name": "threat_category",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "data theft"
+    },
+    {
+      "field_id": 2007,
+      "name": "url",
+      "layer": "category:threat",
+      "type": "string",
+      "value": "http: / example.com/1.htm"
+    },
+    {
+      "field_id": 149000,
+      "name": "leefversion",
+      "layer": "device",
+      "type": "string",
+      "value": "LEEF:2.0"
+    },
+    {
+      "field_id": 149001,
+      "name": "vendor",
+      "layer": "device",
+      "type": "string",
+      "value": "Clips"
+    },
+    {
+      "field_id": 149002,
+      "name": "product",
+      "layer": "device",
+      "type": "string",
+      "value": "MDS"
+    },
+    {
+      "field_id": 149003,
+      "name": "version",
+      "layer": "device",
+      "type": "string",
+      "value": "2.1.12"
+    },
+    {
+      "field_id": 149006,
+      "name": "dev.device_id",
+      "layer": "device",
+      "type": "string",
+      "value": "376ecf"
+    },
+    {
+      "field_id": 149007,
+      "name": "sensor_event_id",
+      "layer": "device",
+      "type": "string",
+      "value": "ea100406-64c4-4346-91b2-8ff27e179f23"
+    },
+    {
+      "field_id": 149008,
+      "name": "obj_id",
+      "layer": "device",
+      "type": "string",
+      "value": "12"
+    },
+    {
+      "field_id": 149010,
+      "name": "attacker_domain",
+      "layer": "device",
+      "type": "string",
+      "value": "example.com"
+    },
+    {
+      "field_id": 149013,
+      "name": "dev.proto",
+      "layer": "device",
+      "type": "string",
+      "value": "HTTP"
+    },
+    {
+      "field_id": 149015,
+      "name": "vm_detect_type",
+      "layer": "device",
+      "type": "string",
+      "value": "callback"
+    },
+    {
+      "field_id": 149018,
+      "name": "analysis_type",
+      "layer": "device",
+      "type": "string",
+      "value": "blacklist"
+    },
+    {
+      "field_id": 149019,
+      "name": "sid",
+      "layer": "device",
+      "type": "string",
+      "value": "12345"
+    },
+    {
+      "field_id": 149020,
+      "name": "cnc_type",
+      "layer": "device",
+      "type": "string",
+      "value": "APT"
+    },
+    {
+      "field_id": 149022,
+      "name": "info_path",
+      "layer": "device",
+      "type": "string",
+      "value": "file_db/data/11/ee/1.info"
+    }
+  ]
+}

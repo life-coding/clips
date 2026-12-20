@@ -1,0 +1,110 @@
+{
+  "$comment": "VPN·관리자 감사(G6, 작업 A23). 모듈 이름 대신 OCSF 공통 칸으로 가른다(ADR-0009): VPN 사용자 로그인 = auth_vpn + activity_id 1(Logon), 터널 협상 = auth_vpn + activity_id 99, 실패 = status_id 2, 관리자 접속 = system + class_uid 3002, 설정 변경 = system + class_uid 3004. 출발지가 많으면 계정을 노린 분산 시도.",
+  "version": "v0",
+  "id": "audit.vpn_fail_users",
+  "spec_ref": "G6",
+  "title": "VPN 인증 실패 상위 사용자",
+  "question": "어느 계정이 반복해서 실패하나? 여러 곳에서 시도되나?",
+  "group": "any",
+  "scope": {
+    "category": "auth_vpn"
+  },
+  "source": {
+    "kind": "stats",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "activity_id",
+        "value": {
+          "type": "int64",
+          "value": 1
+        }
+      },
+      {
+        "op": "eq",
+        "field": "status_id",
+        "value": {
+          "type": "int64",
+          "value": 2
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "user"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        },
+        {
+          "op": "distinct_count",
+          "field": "src_ip",
+          "alias": "sources"
+        },
+        {
+          "op": "max",
+          "field": "event_time",
+          "alias": "last_seen"
+        }
+      ],
+      "limit": 10
+    }
+  },
+  "basis": "raw",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "user",
+        "label": "사용자"
+      },
+      {
+        "column": "sources",
+        "label": "출발지 수",
+        "unit": "count"
+      },
+      {
+        "column": "last_seen",
+        "label": "마지막",
+        "unit": "timestamp"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ]
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "user"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "user"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "user",
+        "to": "user"
+      }
+    ]
+  }
+}

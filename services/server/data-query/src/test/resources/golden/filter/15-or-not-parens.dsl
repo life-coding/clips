@@ -1,0 +1,1 @@
+(src_ip = 203.0.113.45 OR dst_ip = 203.0.113.45) AND NOT action = allow

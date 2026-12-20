@@ -1,0 +1,1 @@
+{"op": "wildcard", "field": "file_name", "pattern": "a\\*b*"}

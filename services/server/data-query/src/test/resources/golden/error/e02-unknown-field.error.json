@@ -1,0 +1,7 @@
+{
+  "$comment": "모르는 필드는 필드 쪽 문제 유형으로 돌려준다. 열 번호는 유지한다",
+  "type": "urn:problem:data.query.unknown-field",
+  "line": 1,
+  "column": 1,
+  "reason_contains": "모르는 필드"
+}

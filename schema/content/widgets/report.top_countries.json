@@ -1,0 +1,74 @@
+{
+  "$comment": "주간 보고 R-W2: 상위 10 + 지난 기간 대비 순위 변화(↑n·↓n·신규, rank_change — compare previous_period). 질의 2(원천·비교). 국가는 롤업(threat).",
+  "version": "v0",
+  "id": "report.top_countries",
+  "spec_ref": "R-W2",
+  "title": "상위 공격 국가",
+  "question": "공격이 어느 나라에서 오나? 순위가 바뀌었나?",
+  "group": "any",
+  "scope": {
+    "category": "threat"
+  },
+  "source": {
+    "kind": "stats",
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "src_country"
+      ],
+      "metrics": [
+        {
+          "op": "count"
+        }
+      ],
+      "limit": 10
+    },
+    "compare": "previous_period"
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "src_country",
+        "label": "국가"
+      },
+      {
+        "column": "count",
+        "label": "건수",
+        "unit": "count",
+        "bar": true
+      }
+    ],
+    "rank_change": true
+  },
+  "drilldown": {
+    "default": "filter",
+    "actions": [
+      {
+        "kind": "filter",
+        "columns": [
+          "src_country"
+        ]
+      },
+      {
+        "kind": "exclude",
+        "columns": [
+          "src_country"
+        ]
+      },
+      {
+        "kind": "search"
+      }
+    ],
+    "target": {
+      "screen": "search"
+    },
+    "pass": [
+      {
+        "column": "src_country",
+        "to": "src_country"
+      }
+    ]
+  }
+}

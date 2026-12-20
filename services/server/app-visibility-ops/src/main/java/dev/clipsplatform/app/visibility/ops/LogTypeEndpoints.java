@@ -1,0 +1,363 @@
+package dev.clipsplatform.app.visibility.ops;
+
+// 로그 유형 등록 (log-onboarding.yaml, 작업 H11): log-types·draft·versions·activations, mapping-preview, suggestion,
+// ocsf/classes. 후보(candidates*)는 CandidateEndpoints다. 저장·검증·변환은 data-ingest-config(LogTypes·mapping 패키지)가
+// 하고, 여기서는 JSON 모양(400·413), 응답, 감사를 맡는다. 상태 흐름은 J5 목 서버(web/mock-server/src/onboarding)와 같다.
+
+import dev.clipsplatform.app.visibility.search.ApiRequest;
+import dev.clipsplatform.app.visibility.search.ApiResponse;
+import dev.clipsplatform.app.visibility.search.ProblemItem;
+import dev.clipsplatform.data.ingestconfig.ConfigRejection;
+import dev.clipsplatform.data.ingestconfig.IngestConfig;
+import dev.clipsplatform.data.ingestconfig.LogTypes;
+import dev.clipsplatform.data.ingestconfig.mapping.LogSamples;
+import dev.clipsplatform.data.ingestconfig.mapping.MappingDocument;
+import dev.clipsplatform.data.ingestconfig.mapping.MappingPreview;
+import dev.clipsplatform.data.ingestconfig.mapping.MappingSuggester;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonArray;
+import dev.clipsplatform.data.query.json.JsonObject;
+import java.time.Clock;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalInt;
+import java.util.Set;
+import java.util.regex.Pattern;
+
+/** 로그 유형 등록 엔드포인트. 스레드 안전하다. */
+final class LogTypeEndpoints {
+
+    static final String BASE = "/api/v1/ingest";
+    static final String LOG_TYPES = BASE + "/log-types";
+    static final String PREVIEW = BASE + "/mapping-preview";
+    static final String SUGGESTION = BASE + "/suggestion";
+    static final String OCSF_CLASSES = BASE + "/ocsf/classes";
+
+    /** spec "상한": 매핑 저장·제안·미리보기 요청 본문 1 MiB. */
+    static final int MAX_BODY_BYTES = 1 << 20;
+
+    /** spec LogTypeId·CandidateId. */
+    private static final Pattern LOG_TYPE_ID = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$");
+    private static final Pattern CANDIDATE_ID = Pattern.compile("^[A-Za-z0-9_-]{1,64}$");
+
+    private final LogTypes logTypes;
+    private final MappingPreview preview;
+    private final MappingSuggester suggester;
+    private final AuditLog audit;
+    private final Clock clock;
+
+    LogTypeEndpoints(IngestConfig config, AuditLog audit, Clock clock) {
+        this.logTypes = config.logTypes();
+        this.preview = new MappingPreview(logTypes.content());
+        this.suggester = new MappingSuggester(logTypes.content());
+        this.audit = audit;
+        this.clock = clock;
+    }
+
+    static boolean handles(String path) {
+        return path.equals(LOG_TYPES) || path.startsWith(LOG_TYPES + "/") || PREVIEW.equals(path)
+                || SUGGESTION.equals(path) || OCSF_CLASSES.equals(path);
+    }
+
+    Optional<ApiResponse> route(ApiRequest request, Caller caller) {
+        String path = request.path();
+        String method = request.method();
+        if (OCSF_CLASSES.equals(path)) {
+            return "GET".equals(method) ? Optional.of(json(logTypes.content().catalogJson(), caller)) : Optional.empty();
+        }
+        if (PREVIEW.equals(path)) {
+            return "POST".equals(method) ? Optional.of(preview(request, caller)) : Optional.empty();
+        }
+        if (SUGGESTION.equals(path)) {
+            return "POST".equals(method) ? Optional.of(suggest(request, caller)) : Optional.empty();
+        }
+        if (LOG_TYPES.equals(path)) {
+            return switch (method) {
+                case "GET" -> Optional.of(list(request, caller));
+                case "POST" -> Optional.of(create(request, caller));
+                default -> Optional.empty();
+            };
+        }
+        String[] parts = path.substring(LOG_TYPES.length() + 1).split("/", -1);
+        String id = parts[0];
+        if (!LOG_TYPE_ID.matcher(id).matches()) {
+            return Optional.of(notFound(caller));
+        }
+        if (parts.length == 1 && "GET".equals(method)) {
+            return Optional.of(logTypes.detail(id).map(d -> json(d, caller)).orElseGet(() -> notFound(caller)));
+        }
+        if (parts.length == 2 && "draft".equals(parts[1])) {
+            return switch (method) {
+                case "PUT" -> Optional.of(saveDraft(id, request, caller));
+                case "DELETE" -> Optional.of(discardDraft(id, caller));
+                default -> Optional.empty();
+            };
+        }
+        if (parts.length == 2 && "versions".equals(parts[1]) && "GET".equals(method)) {
+            return Optional.of(logTypes.versions(id).map(v -> json(v, caller)).orElseGet(() -> notFound(caller)));
+        }
+        if (parts.length == 3 && "versions".equals(parts[1]) && "GET".equals(method)) {
+            OptionalInt version = positive(parts[2]);
+            return Optional.of(version.isEmpty() ? notFound(caller) : logTypes.version(id, version.getAsInt())
+                    .map(v -> json(v, caller)).orElseGet(() -> notFound(caller)));
+        }
+        if (parts.length == 2 && "activations".equals(parts[1])) {
+            return switch (method) {
+                case "GET" -> Optional.of(logTypes.activations(id).map(a -> json(a, caller))
+                        .orElseGet(() -> notFound(caller)));
+                case "POST" -> Optional.of(activate(id, request, caller));
+                default -> Optional.empty();
+            };
+        }
+        return Optional.empty();
+    }
+
+    private ApiResponse list(ApiRequest request, Caller caller) {
+        List<String> problems = new ArrayList<>();
+        int limit = Parameters.limit(request, problems);
+        Optional<Integer> offset = Parameters.offsetCursor(request, problems);
+        Optional<String> origin = request.queryParameter("origin");
+        if (origin.filter(o -> !"builtin".equals(o) && !"custom".equals(o)).isPresent()) {
+            problems.add("origin");
+        }
+        Optional<String> text = Parameters.text(request, "q", 0, 128, problems).filter(q -> !q.isEmpty());
+        if (!problems.isEmpty()) {
+            return Parameters.badRequest(problems, caller.requestId());
+        }
+        List<JsonObject> all = logTypes.list(origin, text);
+        int from = Math.min(offset.orElse(0), all.size());
+        int to = Math.min(from + limit, all.size());
+        Optional<String> next = to < all.size() ? Optional.of(Parameters.encodeOffset(to)) : Optional.empty();
+        return json(JsonObject.builder().put("log_types", new JsonArray(new ArrayList<>(all.subList(from, to))))
+                .put("page", Parameters.page(next)).build(), caller);
+    }
+
+    private ApiResponse create(ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId(), MAX_BODY_BYTES);
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow()
+                .closed(Set.of("display_name", "candidate_id", "mapping", "samples", "comment"));
+        Optional<String> name = body.text("display_name", 1, 128, Optional.empty(), true).map(String::strip)
+                .filter(n -> !n.isEmpty());
+        Optional<String> candidate = body.text("candidate_id", 1, 64, Optional.of(CANDIDATE_ID), false);
+        Optional<String> comment = body.text("comment", 0, 512, Optional.empty(), false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        if (name.isEmpty()) {
+            return badRequest("/display_name", "앞뒤 공백을 뺀 1~128자", caller);
+        }
+        Documents docs = documents(body, LogSamples.MAX_DRAFT_SAMPLES, 0, caller);
+        if (docs.rejected().isPresent()) {
+            return docs.rejected().get();
+        }
+        try {
+            JsonObject created = logTypes.create(name.get(), candidate, docs.mapping().orElseThrow(), docs.samples(),
+                    comment, caller.actor());
+            JsonObject logType = (JsonObject) created.find("log_type").orElseThrow();
+            String id = ((dev.clipsplatform.data.query.json.JsonString) logType.find("id").orElseThrow()).value();
+            audit.record("ingest.log-type.create", "log-type/" + id, caller.actor(), caller.requestId(),
+                    Optional.empty(), Optional.of(withoutSamples(created)));
+            Map<String, String> headers = OpsProblems.requestIdHeader(caller.requestId());
+            headers.put("Location", LOG_TYPES + "/" + id);
+            return new ApiResponse(201, ApiResponse.JSON, headers, created.toJson());
+        } catch (ConfigRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse saveDraft(String id, ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId(), MAX_BODY_BYTES);
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow()
+                .closed(Set.of("base_revision", "based_on_version", "mapping", "samples", "comment"));
+        if (!body.present("base_revision")) {
+            return badRequest("/base_revision", "필수 칸이다(초안이 없으면 null)", caller);
+        }
+        Optional<Long> base = body.integer("base_revision", 1, Integer.MAX_VALUE, false);
+        Optional<Long> basedOn = body.integer("based_on_version", 1, Integer.MAX_VALUE, false);
+        Optional<String> comment = body.text("comment", 0, 512, Optional.empty(), false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        Documents docs = documents(body, LogSamples.MAX_DRAFT_SAMPLES, 0, caller);
+        if (docs.rejected().isPresent()) {
+            return docs.rejected().get();
+        }
+        try {
+            JsonObject saved = logTypes.saveDraft(id, base.map(Long::intValue), basedOn.map(Long::intValue),
+                    docs.mapping().orElseThrow(), docs.samples(), comment, caller.actor());
+            audit.record("ingest.log-type.draft.save", "log-type/" + id, caller.actor(), caller.requestId(),
+                    Optional.empty(), Optional.of(withoutSamples(saved)));
+            return json(saved, caller);
+        } catch (ConfigRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse discardDraft(String id, Caller caller) {
+        try {
+            logTypes.discardDraft(id);
+            audit.record("ingest.log-type.draft.discard", "log-type/" + id, caller.actor(), caller.requestId(),
+                    Optional.empty(), Optional.empty());
+            return new ApiResponse(204, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()), "");
+        } catch (ConfigRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse activate(String id, ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId());
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("version", "comment"));
+        Optional<Long> version = body.integer("version", 1, Integer.MAX_VALUE, true);
+        Optional<String> comment = body.text("comment", 0, 512, Optional.empty(), false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        try {
+            JsonObject activation = logTypes.activate(id, version.orElseThrow().intValue(), comment, caller.actor());
+            audit.record("ingest.log-type.activate", "log-type/" + id, caller.actor(), caller.requestId(),
+                    Optional.empty(), Optional.of(activation));
+            return new ApiResponse(202, ApiResponse.JSON, OpsProblems.requestIdHeader(caller.requestId()),
+                    activation.toJson());
+        } catch (ConfigRejection e) {
+            return ConfigProblems.of(e, caller.requestId());
+        }
+    }
+
+    private ApiResponse preview(ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId(), MAX_BODY_BYTES);
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("mapping", "samples"));
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        Documents docs = documents(body, LogSamples.MAX_PREVIEW_SAMPLES, 1, caller);
+        if (docs.rejected().isPresent()) {
+            return docs.rejected().get();
+        }
+        return json(preview.run(docs.mapping().orElseThrow(), docs.samples(), clock.instant()), caller);
+    }
+
+    private ApiResponse suggest(ApiRequest request, Caller caller) {
+        BodyReader.Parsed parsed = BodyReader.parse(request.body(), false, caller.requestId(), MAX_BODY_BYTES);
+        if (parsed.rejected().isPresent()) {
+            return parsed.rejected().get();
+        }
+        BodyReader body = parsed.reader().orElseThrow().closed(Set.of("candidate_id", "samples", "class_uid"));
+        Optional<String> candidate = body.text("candidate_id", 1, 64, Optional.of(CANDIDATE_ID), false);
+        Optional<Long> classUid = body.integer("class_uid", 0, Integer.MAX_VALUE, false);
+        Optional<ApiResponse> rejected = body.rejection(caller.requestId());
+        if (rejected.isPresent()) {
+            return rejected.get();
+        }
+        if (classUid.isPresent() && logTypes.content().ocsfClass(classUid.get()).isEmpty()) {
+            return badRequest("/class_uid", "카탈로그에 없는 class다", caller);
+        }
+        try {
+            List<LogSamples.Sample> samples = LogSamples.read(body.raw("samples"), "/samples", 1,
+                    LogSamples.MAX_SUGGEST_SAMPLES);
+            return json(suggester.suggest(candidate, samples, classUid), caller);
+        } catch (LogSamples.InvalidSamples e) {
+            return badRequest(e.pointer(), e.getMessage(), caller);
+        }
+    }
+
+    /**
+     * 본문의 {@code mapping}·{@code samples}.
+     *
+     * @param mapping 읽은 문서
+     * @param samples 샘플
+     * @param rejected 읽지 못했을 때 응답(400·413)
+     */
+    private record Documents(Optional<MappingDocument> mapping, List<LogSamples.Sample> samples,
+            Optional<ApiResponse> rejected) {
+
+        static Documents reject(ApiResponse response) {
+            return new Documents(Optional.empty(), List.of(), Optional.of(response));
+        }
+    }
+
+    /**
+     * 매핑 문서와 샘플을 읽는다. 초안 샘플이 상한(20건·64 KiB)을 넘으면 413이다(spec).
+     *
+     * @param maxSamples 샘플 건수 상한(초안 20, 미리보기 200)
+     * @param minSamples 샘플 건수 하한
+     */
+    private Documents documents(BodyReader body, int maxSamples, int minSamples, Caller caller) {
+        MappingDocument mapping;
+        try {
+            mapping = MappingDocument.read(body.raw("mapping").orElse(Json.ofNull()), "/mapping");
+        } catch (MappingDocument.ShapeException e) {
+            List<ProblemItem> items = new ArrayList<>();
+            e.problems().forEach(p -> items.add(ProblemItem.ofPointer(p.pointer(), p.reason())));
+            return Documents.reject(OpsProblems.problem(OpsProblems.BAD_REQUEST, "매핑 문서 모양이 명세와 다르다",
+                    caller.requestId(), items));
+        }
+        List<LogSamples.Sample> samples;
+        try {
+            // 초안 샘플은 건수 상한을 넘어도 모양은 먼저 본다 — 넘음은 413으로 따로 알린다(spec DraftSave).
+            boolean draft = maxSamples == LogSamples.MAX_DRAFT_SAMPLES;
+            samples = LogSamples.read(body.raw("samples"), "/samples", minSamples,
+                    draft ? LogSamples.MAX_PREVIEW_SAMPLES : maxSamples);
+            if (draft && LogSamples.overDraftLimit(samples)) {
+                return Documents.reject(OpsProblems.problem(OpsProblems.PAYLOAD_TOO_LARGE,
+                        "초안에 저장하는 샘플은 " + LogSamples.MAX_DRAFT_SAMPLES + "건, 원본 합계 "
+                                + LogSamples.MAX_DRAFT_RAW_BYTES + "바이트까지다", caller.requestId()));
+            }
+        } catch (LogSamples.InvalidSamples e) {
+            return Documents.reject(badRequest(e.pointer(), e.getMessage(), caller));
+        }
+        return new Documents(Optional.of(mapping), samples, Optional.empty());
+    }
+
+    /** 감사에는 원본 로그(샘플)를 넣지 않는다(IC-N13과 같은 이유 — 원본에 개인정보가 있을 수 있다). */
+    private static Json withoutSamples(JsonObject value) {
+        Map<String, Json> members = new java.util.LinkedHashMap<>(value.members());
+        if (members.containsKey("samples")) {
+            members.put("samples", Json.of("(" + ((JsonArray) members.get("samples")).size() + "건, 감사에 담지 않는다)"));
+        }
+        for (String nested : List.of("active", "draft")) {
+            if (members.get(nested) instanceof JsonObject version) {
+                members.put(nested, withoutSamples(version));
+            }
+        }
+        return new JsonObject(members);
+    }
+
+    private static OptionalInt positive(String text) {
+        if (text.isEmpty() || text.length() > 9 || !text.chars().allMatch(Character::isDigit)) {
+            return OptionalInt.empty();
+        }
+        int value = Integer.parseInt(text);
+        return value >= 1 ? OptionalInt.of(value) : OptionalInt.empty();
+    }
+
+    private static ApiResponse json(JsonObject body, Caller caller) {
+        return OpsProblems.json(200, body.toJson(), caller.requestId());
+    }
+
+    private static ApiResponse badRequest(String pointer, String reason, Caller caller) {
+        return OpsProblems.problem(OpsProblems.BAD_REQUEST, "요청 본문이 명세와 다르다", caller.requestId(),
+                List.of(ProblemItem.ofPointer(pointer, reason)));
+    }
+
+    private static ApiResponse notFound(Caller caller) {
+        return OpsProblems.problem(OpsProblems.NOT_FOUND, "그런 로그 유형이 없다", caller.requestId());
+    }
+}

@@ -1,0 +1,94 @@
+{
+  "$comment": "VPN·관리자 감사(v1 G6, 작업 A23). Analysis에 둔다 — 감사 질문(누가 실패를 반복했나, 누가 무엇을 바꿨나)은 며칠 단위로 열어 보는 조사이고, Monitor 탭은 장비 유형별 '지금 1시간'이다(SC2-D15). 원본 표·목록이 있어 Analysis가 맞다(SC-N1). 방화벽(NGFW) 로그만 있다.",
+  "version": "v0",
+  "id": "analysis.audit",
+  "spec_ref": "G6",
+  "title": "VPN·관리자 감사",
+  "description": "VPN 로그인 실패·터널 실패와 관리자 접속·설정 변경 이력을 본다.",
+  "menu": {
+    "section": "analysis",
+    "order": 30,
+    "label": "VPN·관리자 감사"
+  },
+  "device_types": [
+    "NGFW"
+  ],
+  "device_selector": true,
+  "time": {
+    "default_range": "7d",
+    "ranges": [
+      "24h",
+      "7d",
+      "30d"
+    ],
+    "max_range": "90d"
+  },
+  "layout": {
+    "columns": 12,
+    "items": [
+      {
+        "widget": "audit.vpn_auth_fail_count",
+        "x": 0,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "audit.config_change_count",
+        "x": 3,
+        "y": 0,
+        "w": 3,
+        "h": 2
+      },
+      {
+        "widget": "audit.vpn_login_trend",
+        "x": 6,
+        "y": 0,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "audit.vpn_tunnel_failures",
+        "x": 0,
+        "y": 2,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "audit.vpn_fail_users",
+        "x": 0,
+        "y": 6,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "audit.vpn_fail_sources",
+        "x": 6,
+        "y": 4,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "audit.admin_activity",
+        "x": 6,
+        "y": 9,
+        "w": 6,
+        "h": 4
+      },
+      {
+        "widget": "audit.admin_logins",
+        "x": 0,
+        "y": 11,
+        "w": 6,
+        "h": 5
+      },
+      {
+        "widget": "audit.config_changes",
+        "x": 0,
+        "y": 16,
+        "w": 12,
+        "h": 5
+      }
+    ]
+  }
+}

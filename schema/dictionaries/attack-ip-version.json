@@ -1,0 +1,12 @@
+{
+  "$comment": "DPX 존 유형 → ddos.attack_ip_version (작업 A18). 표의 값은 stat-ip-version.json의 dpx_zone_type과 같다 — 사전 파일 하나가 대상 필드 하나(target_field)라서 공격 로그(3170·3171)용으로 따로 둔다.",
+  "version": 1,
+  "target_field": "attack_ip_version",
+  "tables": {
+    "dpx_attack_zone_type": {
+      "source": "log-schema.json Attack_Start·Attack_End zone_type.description: 'Total Zone (0), IPv4 Total/개별 Zone (1), IPv6 Total/개별 Zone (2)'",
+      "key_type": "int64",
+      "values": { "0": "all", "1": "ipv4", "2": "ipv6" }
+    }
+  }
+}

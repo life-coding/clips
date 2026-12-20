@@ -1,0 +1,12 @@
+{
+  "$comment": "장비의 합계 행 표시 → metrics.summary(bool) (S7 SC-Q10 lead 잠정 (a), spec/journal/expand.md §3.4, 작업 A11). 값이 bool인 첫 사전이다 — 생성물은 문자열 사전(StringDicts·Dicts)에 \"true\"/\"false\"로 담고, ingest가 대상 타입(bool)으로 바꾼다(copy·dict 결과를 TargetType으로 바꾸는 기존 규칙, schema/README.md §11). 그래서 엔진에 새 사전 종류가 필요 없다. 합계 칸이 없는 모듈은 이 사전 대신 const false를 쓴다(D5).",
+  "version": 2,
+  "target_field": "summary",
+  "tables": {
+    "summary_flag": {
+      "source": "log-schema.json bridgePort·physicalPort summary_type.description: '개별 Zone (0), Total Zone (1), IPv4 Total(1), IPv6 Total(1)'",
+      "key_type": "int64",
+      "values": { "0": false, "1": true }
+    }
+  }
+}

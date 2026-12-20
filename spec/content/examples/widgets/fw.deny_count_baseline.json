@@ -1,0 +1,29 @@
+{
+  "$comment": "S11 예제(BL1): 숫자 타일 + 같은 요일·시각 4주 기준선 띠 + 지난주 같은 시각(변화 배지) + 작은 추이. 원천을 시계열로 두고(reduce: sum) 작은 추이를 같은 결과로 그린다 — 질의 = 원천 + 지난주 + 기준선 = 3(SC2-N2). monitor.security 방화벽 탭 머리 \"!\"(badge when outside_baseline)의 값이기도 하다.",
+  "version": "v0",
+  "id": "fw.deny_count_baseline",
+  "spec_ref": "BL1",
+  "title": "차단 건수",
+  "question": "차단이 같은 요일·같은 시각의 평소 범위 안인가?",
+  "group": "any",
+  "scope": { "category": "traffic" },
+  "source": {
+    "kind": "stats",
+    "filter": [{ "const_ref": "blocked_action" }],
+    "aggregation": { "kind": "time_series", "interval": "5m", "metrics": [{ "op": "count" }] },
+    "auto_interval": true
+  },
+  "basis": "rollup",
+  "viz": {
+    "kind": "stat",
+    "value": { "column": "count", "unit": "count" },
+    "reduce": "sum",
+    "spark": true,
+    "delta_polarity": "up_bad",
+    "baseline": { "weeks": 4, "k": 3, "last_week": true }
+  },
+  "drilldown": {
+    "target": { "screen": "search" },
+    "filter": [{ "const_ref": "blocked_action" }]
+  }
+}

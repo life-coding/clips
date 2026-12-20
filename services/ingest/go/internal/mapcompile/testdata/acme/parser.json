@@ -1,0 +1,19 @@
+{
+  "$comment": "테스트용 사용자 등록 파서(가짜 장비). RFC 3164·5424 자동 봉투 + key=value 본문, type 키로 로그 종류를 고른다.",
+  "id": "acme-kv-v1",
+  "version": 1,
+  "select": { "device_types": ["NGFW"], "format_version": "acme-1" },
+  "framing": { "kind": "syslog", "required": false },
+  "body": {
+    "kind": "kv",
+    "pair_delimiter": " ",
+    "kv_separator": "=",
+    "quote": "\"",
+    "escape": "backslash",
+    "module_id_source": "key:type",
+    "duplicate_key": "last",
+    "min_fields": 3
+  },
+  "limits": { "max_line_bytes": 65536, "max_fields": 256, "max_field_bytes": 8192 },
+  "default_timezone": "UTC"
+}

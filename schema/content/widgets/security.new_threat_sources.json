@@ -1,0 +1,126 @@
+{
+  "$comment": "NW4: 이 기간에 처음 본 위협 출발지 IP. 원천 entities(개체 상태 표, README §4.30·IR q19)에서 장비를 가로질러 min(entity_first_seen)을 늦은 순으로 받고, 화면이 처음 본 시각이 화면 기간 안인 행만 남긴다(within_range). '처음'의 지평은 보관 기간(entity.retention_days, 기본 90일)이라 time.lookback이 필요 없다 — 원본 30일을 훑지 않는다. 필터에 entity_first_seen을 쓰지 않는다(장비별 행에 걸려 다른 장비가 먼저 본 IP도 '처음'이 된다). 날 단위(UTC)라 Monitor(1시간)에 두지 않는다(SC-N1, A19 결정). 개체 행에는 심각도가 없어 '고위험'으로 좁히지 않는다 — 고위험은 먼저 볼 출발지(RK1)가 본다. A20.",
+  "version": "v0",
+  "id": "security.new_threat_sources",
+  "spec_ref": "NW4",
+  "title": "처음 본 위협 출발지",
+  "question": "보관 기간(90일) 동안 없던 공격 출발지 IP가 이 기간에 나왔나?",
+  "group": "any",
+  "source": {
+    "kind": "stats",
+    "from": "entities",
+    "filter": [
+      {
+        "op": "eq",
+        "field": "entity_kind",
+        "value": {
+          "type": "string",
+          "value": "src_ip"
+        }
+      },
+      {
+        "op": "eq",
+        "field": "category",
+        "value": {
+          "type": "string",
+          "value": "threat"
+        }
+      }
+    ],
+    "aggregation": {
+      "kind": "group_by",
+      "fields": [
+        "entity_ip"
+      ],
+      "metrics": [
+        {
+          "op": "min",
+          "field": "entity_first_seen",
+          "alias": "first_seen"
+        },
+        {
+          "op": "max",
+          "field": "entity_last_seen",
+          "alias": "last_seen"
+        },
+        {
+          "op": "sum",
+          "field": "entity_events"
+        },
+        {
+          "op": "distinct_count",
+          "field": "device_type",
+          "alias": "device_types"
+        }
+      ],
+      "sort": [
+        {
+          "key": "first_seen",
+          "order": "desc"
+        }
+      ],
+      "limit": 100
+    }
+  },
+  "requires": [
+    "ir.metric.min",
+    "ir.metric.max"
+  ],
+  "viz": {
+    "kind": "top_table",
+    "columns": [
+      {
+        "column": "entity_ip",
+        "label": "출발지"
+      },
+      {
+        "column": "first_seen",
+        "label": "처음 본 시각",
+        "unit": "timestamp"
+      },
+      {
+        "column": "sum_entity_events",
+        "label": "건수(날 단위)",
+        "unit": "count",
+        "bar": true
+      },
+      {
+        "column": "device_types",
+        "label": "장비 유형",
+        "unit": "count"
+      }
+    ],
+    "row_filter": {
+      "column": "first_seen",
+      "within_range": true
+    }
+  },
+  "drilldown": {
+    "default": "peek",
+    "actions": [
+      {
+        "kind": "peek",
+        "column": "entity_ip"
+      },
+      {
+        "kind": "filter",
+        "columns": [
+          "entity_ip"
+        ]
+      },
+      {
+        "kind": "open",
+        "label": "대상 조사 화면"
+      }
+    ],
+    "target": {
+      "board": "analysis.target"
+    },
+    "pass": [
+      {
+        "column": "entity_ip",
+        "to": "ip"
+      }
+    ]
+  }
+}
