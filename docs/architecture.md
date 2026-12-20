@@ -813,8 +813,8 @@ clips-deploy/
 
 | # | 항목 | 결정 방법 |
 |---|---|---|
-| D1 | clips-ingest 언어 (Go / Java) | 언어 스파이크(§13 P3). 판정 기준: S 프로파일에서 Java가 2만 eps를 CPU 1코어 이하, 메모리 2G 이하로 처리하면 Java로 통일하고, 아니면 ingest만 Go |
-| D2 | clips-forwarder 언어 | D1 결과에 따름 |
+| ~~D1~~ | ~~clips-ingest 언어 (Go / Java)~~ | **결정됨 (2026-12-18): Go — [ADR-0013](adr/0013-ingest-language.md).** 처리량은 저장소에 막혀 비슷하고 코어당 eps 1.7~2.0배·RSS 1/5.8로 갈렸다. 문서에 있던 "Java로 통일" 기준은 낡았다(realtime이 이미 Java 고정이라 통일이 불가능하고, ADR-0012로 Lucene 근거가 사라졌다). 어플라이언스 확인 조건 4개는 ADR §결정 4 |
+| ~~D2~~ | ~~clips-forwarder 언어~~ | **결정됨 (2026-12-18): Go** — D1과 같다(ADR-0013 §결정 2) |
 | ~~D3~~ | ~~저장소 (ClickHouse / Lucene)~~ | **결정됨 (2026-12-12): ClickHouse — [ADR-0012](adr/0012-primary-log-store.md).** Lucene은 선택 저장소로 남긴다. 어플라이언스 측정으로 확인할 조건 4개는 ADR §결정 4 |
 | D4 | ClickHouse 테이블 상세 (ORDER BY, 인덱스, 롤업, TTL) | 별도 설계 문서 |
 | D5 | 어플라이언스 디스크 구성 | 현재 RAID 컨트롤러(캐시 유무), 디스크 수·용량, stripe 크기 확인 |
