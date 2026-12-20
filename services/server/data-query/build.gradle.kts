@@ -7,6 +7,9 @@ dependencies {
     // 스키마 레지스트리의 생성물(H2). 외부 의존성이 0인 모듈이고(schema/gen/java/build.gradle.kts),
     // 필드 색인·모듈·장비 유형 사전을 클래스패스 리소스로 담고 있다. 필드 이름 목록을 이 모듈에 복사하지 않는다.
     "implementation"(project(":schema:model"))
+
+    // 내보내기를 작업으로 돌린다 (SS-D17, ADR-0007). 데이터 계층 → 플랫폼 공통은 허용 방향이다(ADR-0001).
+    "implementation"(project(":services:server:platform-job"))
 }
 
 tasks.withType<Test>().configureEach {

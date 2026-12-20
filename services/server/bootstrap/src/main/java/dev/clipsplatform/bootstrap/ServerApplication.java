@@ -123,6 +123,15 @@ final class ServerApplication implements AutoCloseable {
         // 인증은 PoC 범위 밖이다. 온프레미스 기본 테넌트(tenant_id = 0)로 채운다(H4 결정, ADR-0002).
         QueryApi api = new QueryApi(executor, fields, RequestIdentity.development(), dictionaries,
                 SearchPresets.load(dictionaries, fields), contentBoards);
+        // 작업 실행·감사·내보내기(ADR-0007·0006, SS-D17). PostgreSQL이 있어야 작업 저장소를 만들 수 있다 —
+        // 없으면 꽂지 않고, 내보내기 API가 503을 준다(QueryApi.route).
+        Optional<JobAssembly> jobs = store.map(opened -> JobAssembly.start(
+                opened.dataSource(), executor, fields, api, config.exportDir()));
+        if (jobs.isEmpty()) {
+            LOG.log(System.Logger.Level.INFO,
+                    "작업 실행을 켜지 않았다 — 메타데이터 저장소(PostgreSQL)가 설정되지 않았다. 내보내기는 503이다");
+        }
+
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops;
         try {
@@ -130,11 +139,11 @@ final class ServerApplication implements AutoCloseable {
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
                     opened.health()::rows)));
         } catch (RuntimeException e) {
+            jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);
             throw e;
         }
-        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts,
-                store);
+        QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

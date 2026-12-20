@@ -1,0 +1,347 @@
+package dev.clipsplatform.app.visibility.search;
+
+// 원본 내보내기와 작업 조회 엔드포인트 (SS-R17, ADR-0007). 계약은 spec/openapi/data-query.yaml·jobs.yaml.
+
+import dev.clipsplatform.data.query.QueryCaller;
+import dev.clipsplatform.data.query.export.ExportFormat;
+import dev.clipsplatform.data.query.export.ExportJobHandler;
+import dev.clipsplatform.data.query.export.ExportLimits;
+import dev.clipsplatform.data.query.export.ExportRequest;
+import dev.clipsplatform.data.query.export.ExportRequestJson;
+import dev.clipsplatform.data.query.export.ExportStore;
+import dev.clipsplatform.data.query.json.Json;
+import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.data.query.json.JsonParseException;
+import dev.clipsplatform.data.query.json.JsonString;
+import dev.clipsplatform.platform.job.Job;
+import dev.clipsplatform.platform.job.JobProgress;
+import dev.clipsplatform.platform.job.JobService;
+import dev.clipsplatform.platform.job.JobState;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+
+/**
+ * 내보내기 작업을 만들고, 상태를 보고, 결과를 내려준다.
+ *
+ * <h2>왜 작업 경로가 둘로 나뉘나</h2>
+ *
+ * <b>만드는 것</b>은 도메인 경로({@code /api/v1/logs/export})이고 <b>보고 취소하는 것</b>은 공통 경로
+ * ({@code /api/v1/jobs/*})다. 내보내기 전용으로 상태·취소를 만들면 보고서 생성·장비 설정 적용이 각자 또
+ * 만든다 — ADR-0007 §배경이 막으려던 것이다.
+ */
+public final class ExportEndpoints {
+
+    /** 내보내기 작업을 만든다. */
+    public static final String EXPORT_PATH = "/api/v1/logs/export";
+
+    /** 결과 받기. {@code /api/v1/logs/export/{jobId}/download} */
+    public static final String EXPORT_PREFIX = EXPORT_PATH + "/";
+
+    /** 작업 목록. */
+    public static final String JOBS_PATH = "/api/v1/jobs";
+
+    /** 작업 하나. {@code /api/v1/jobs/{jobId}} */
+    public static final String JOB_PREFIX = JOBS_PATH + "/";
+
+    private static final String DOWNLOAD_SUFFIX = "/download";
+
+    private final JobService jobs;
+    private final ExportStore store;
+    private final ExportLimits limits;
+    private final EstimateBytes estimate;
+
+    /** 조건에 걸리는 바이트를 미리 어림한다. */
+    @FunctionalInterface
+    public interface EstimateBytes {
+
+        /**
+         * 어림한 바이트.
+         *
+         * <p>모르면 음수를 돌려준다 — 모르는 것을 0으로 보면 사전 검사가 늘 통과해 1 GiB 초과를 실행 중에야
+         * 알게 된다. 그래도 그때는 {@code partially_succeeded}로 끊기므로 데이터가 사라지지는 않는다.
+         */
+        long estimate(ExportRequest request, QueryCaller caller);
+    }
+
+    public ExportEndpoints(JobService jobs, ExportStore store, ExportLimits limits, EstimateBytes estimate) {
+        this.jobs = java.util.Objects.requireNonNull(jobs, "jobs");
+        this.store = java.util.Objects.requireNonNull(store, "store");
+        this.limits = java.util.Objects.requireNonNull(limits, "limits");
+        this.estimate = java.util.Objects.requireNonNull(estimate, "estimate");
+    }
+
+    /** 이 경로가 내보내기·작업 엔드포인트인가. */
+    public static boolean handles(String path) {
+        return EXPORT_PATH.equals(path) || path.startsWith(EXPORT_PREFIX)
+                || JOBS_PATH.equals(path) || path.startsWith(JOB_PREFIX);
+    }
+
+    /**
+     * 내보내기 작업을 만든다 ({@code POST /api/v1/logs/export}).
+     *
+     * <p><b>언제나 작업을 만든다</b>(SS-D17). 작아도 동기로 돌려주지 않는다 — 크기에 따라 동작이 갈리면
+     * 사용자가 어느 쪽인지 예측할 수 없다.
+     */
+    public ApiResponse create(ApiRequest request, QueryCaller caller) {
+        ExportRequest parsed;
+        try {
+            parsed = readRequest(request.body());
+        } catch (IllegalArgumentException e) {
+            return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST,
+                    e.getMessage(), caller.requestId()));
+        }
+
+        // 사전 검사(SS-D16). 넘으면 거절하고 **얼마나 넘는지와 어떻게 좁힐지**를 함께 알려준다 —
+        // "너무 큽니다"만 주면 사용자가 얼마나 줄여야 할지 모른다.
+        long estimated = estimate.estimate(parsed, caller);
+        if (estimated > limits.maxBytes()) {
+            return tooLarge(caller.requestId(), estimated);
+        }
+
+        // ApiRequest가 헤더 이름을 소문자로 정규화한다(ApiRequest.lowerCaseKeys). 대문자로 찾으면 늘 못 찾는다.
+        Optional<String> idempotencyKey = Optional.ofNullable(request.headers().get("idempotency-key"))
+                .filter(key -> !key.isBlank());
+        Job job = jobs.create(new JobService.NewJob(
+                caller.tenantId(),
+                ExportJobHandler.KIND,
+                ExportRequestJson.toJson(parsed),
+                caller.requestId(),
+                // 진행률 단위는 바이트다 — 상한이 바이트이므로 사용자가 보는 숫자와 단위가 같아야 한다.
+                JobProgress.Unit.BYTES,
+                idempotencyKey,
+                // 내보내기는 다시 돌려도 파일을 덮어쓰므로 재시도가 안전하다.
+                3));
+        return new ApiResponse(202, ApiResponse.JSON,
+                java.util.Map.of("X-Request-Id", caller.requestId()), jobJson(job));
+    }
+
+    private ApiResponse tooLarge(String requestId, long estimated) {
+        String detail = "내보낼 크기가 상한을 넘는다(어림 " + mib(estimated) + ", 상한 " + mib(limits.maxBytes())
+                + "). 기간을 좁히거나 조건을 더하세요.";
+        Problem problem = Problems.of("urn:problem:logs.export.too-large", detail, requestId);
+        return ApiResponse.problem(problem);
+    }
+
+    private static String mib(long bytes) {
+        return (bytes / (1024L * 1024)) + " MiB";
+    }
+
+    /** 작업 하나 ({@code GET /api/v1/jobs/{jobId}}). */
+    public ApiResponse job(String jobId, QueryCaller caller) {
+        Optional<Job> found = jobs.get(caller.tenantId(), jobId);
+        if (found.isEmpty()) {
+            return notFound(caller.requestId());
+        }
+        return ApiResponse.json(jobJson(found.get()), caller.requestId());
+    }
+
+    /** 작업 목록 ({@code GET /api/v1/jobs}). */
+    public ApiResponse list(ApiRequest request, QueryCaller caller) {
+        Optional<String> kind = first(request, "kind");
+        List<JobState> states = request.queryParameters().getOrDefault("state", List.of()).stream()
+                .map(JobState::of)
+                .toList();
+        int limit = first(request, "limit").map(Integer::parseInt).orElse(100);
+        List<Job> found = jobs.list(caller.tenantId(), kind, states, limit);
+
+        StringBuilder json = new StringBuilder(256).append("{\"jobs\":[");
+        for (int i = 0; i < found.size(); i++) {
+            if (i > 0) {
+                json.append(',');
+            }
+            json.append(jobJson(found.get(i)));
+        }
+        // 커서 페이징은 작업 수가 늘면 붙인다. 지금은 보관 기간이 짧아 한 쪽에 들어간다.
+        json.append("],\"page\":{\"has_more\":false,\"next_cursor\":null}}");
+        return ApiResponse.json(json.toString(), caller.requestId());
+    }
+
+    /** 작업 취소 ({@code DELETE /api/v1/jobs/{jobId}}). */
+    public ApiResponse cancel(String jobId, QueryCaller caller) {
+        Optional<Job> cancelled = jobs.cancel(caller.tenantId(), jobId);
+        if (cancelled.isEmpty()) {
+            // 없거나 이미 끝났다. 둘을 가르려면 한 번 더 읽어야 한다 — 끝난 작업에 취소는 409다.
+            if (jobs.get(caller.tenantId(), jobId).isPresent()) {
+                return ApiResponse.problem(Problems.of("urn:problem:platform.job.already-finished",
+                        "이미 끝난 작업은 취소할 수 없다", caller.requestId()));
+            }
+            return notFound(caller.requestId());
+        }
+        return new ApiResponse(202, ApiResponse.JSON,
+                java.util.Map.of("X-Request-Id", caller.requestId()), jobJson(cancelled.get()));
+    }
+
+    /**
+     * 결과 파일을 받는다 ({@code GET /api/v1/logs/export/{jobId}/download}).
+     *
+     * <p>{@code partially_succeeded}여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
+     */
+    public ApiResponse download(String jobId, QueryCaller caller) {
+        Optional<Job> found = jobs.get(caller.tenantId(), jobId);
+        if (found.isEmpty()) {
+            return notFound(caller.requestId());
+        }
+        Job job = found.get();
+        if (!job.state().finished()) {
+            return ApiResponse.problem(Problems.of("urn:problem:logs.export.not-ready",
+                    "아직 끝나지 않았다(" + job.state().wire() + ")", caller.requestId()));
+        }
+        if (job.state() != JobState.SUCCEEDED && job.state() != JobState.PARTIALLY_SUCCEEDED) {
+            return ApiResponse.problem(Problems.of("urn:problem:logs.export.not-ready",
+                    "받을 결과가 없다(" + job.state().wire() + ")", caller.requestId()));
+        }
+
+        // 형식을 추측하지 않는다 — 저장소가 작업 ID로 찾는다(ExportStore.findAny 주석).
+        Optional<ExportStore.Found> file = store.findAny(jobId);
+        if (file.isEmpty()) {
+            // 보관 기간(7일)이 지나 지워졌다. 작업 기록은 남아 있어도 파일은 없다.
+            return ApiResponse.problem(Problems.of("urn:problem:logs.export.expired",
+                    "보관 기간이 지나 파일이 없다", caller.requestId()));
+        }
+        try {
+            // 본문을 메모리에 올린다. 1 GiB에서는 쓸 수 없다 — 흐름 J가 쓰는 경로는
+            // ApiHandler가 파일을 직접 흘려보내게 해야 한다(§남은 문제).
+            String body = Files.readString(file.get().file());
+            return new ApiResponse(200, "application/octet-stream",
+                    java.util.Map.of("X-Request-Id", caller.requestId(),
+                            "Content-Disposition", "attachment; filename=\"" + fileName(job, file.get().format()) + '"'),
+                    body);
+        } catch (IOException e) {
+            return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.INTERNAL_ERROR,
+                    "결과 파일을 읽을 수 없다", caller.requestId()));
+        }
+    }
+
+    /** 사용자가 보는 파일 이름. 작업 ID는 난수라 사람이 알아볼 수 없으므로 종류와 시각을 적는다. */
+    private static String fileName(Job job, ExportFormat format) {
+        String when = job.finishedAt().orElse(job.createdAt()).toString().replace(':', '-');
+        return "clips-export-" + when + '.' + format.extension();
+    }
+
+    private static Optional<String> first(ApiRequest request, String name) {
+        List<String> values = request.queryParameters().get(name);
+        return values == null || values.isEmpty() ? Optional.empty() : Optional.of(values.get(0));
+    }
+
+    private static ApiResponse notFound(String requestId) {
+        return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.NOT_FOUND,
+                "그런 작업이 없다", requestId));
+    }
+
+    private ExportRequest readRequest(String body) {
+        Json parsed;
+        try {
+            parsed = Json.parse(body);
+        } catch (JsonParseException e) {
+            throw new IllegalArgumentException("요청 본문이 JSON이 아니다");
+        }
+        if (!(parsed instanceof JsonObject object)) {
+            throw new IllegalArgumentException("요청 본문이 객체가 아니다");
+        }
+        if (object.has("dsl") && object.has("ir")) {
+            // 검색과 같은 규칙이다 — 둘을 섞으면 어느 쪽을 쓸지 정할 수 없다.
+            throw new IllegalArgumentException("dsl과 ir을 함께 보낼 수 없다");
+        }
+        TimeWindow window = timeRange(object);
+        return new ExportRequest(
+                ExportRequest.Target.of(text(object, "target").orElse("search")),
+                ExportFormat.of(text(object, "format").orElse("raw")),
+                text(object, "dsl"),
+                window.fromMicros(),
+                window.toMicros(),
+                text(object, "engine"),
+                true);
+    }
+
+    private record TimeWindow(long fromMicros, long toMicros) {
+    }
+
+    private static TimeWindow timeRange(JsonObject object) {
+        JsonObject range = object.find("time_range")
+                .filter(JsonObject.class::isInstance)
+                .map(JsonObject.class::cast)
+                .orElseThrow(() -> new IllegalArgumentException("time_range는 필수다"));
+        Instant from = instant(range, "from");
+        Instant to = instant(range, "to");
+        if (!from.isBefore(to)) {
+            throw new IllegalArgumentException("time_range가 비어 있다(from이 to보다 앞서야 한다)");
+        }
+        return new TimeWindow(micros(from), micros(to));
+    }
+
+    private static Instant instant(JsonObject range, String name) {
+        String text = range.find(name)
+                .filter(JsonString.class::isInstance)
+                .map(value -> ((JsonString) value).value())
+                .orElseThrow(() -> new IllegalArgumentException("time_range." + name + "이 없다"));
+        try {
+            return Instant.parse(text);
+        } catch (java.time.format.DateTimeParseException e) {
+            throw new IllegalArgumentException("time_range." + name + "이 RFC 3339가 아니다: " + text);
+        }
+    }
+
+    private static long micros(Instant value) {
+        return value.getEpochSecond() * 1_000_000L + value.getNano() / 1000;
+    }
+
+    private static Optional<String> text(JsonObject object, String name) {
+        return object.find(name)
+                .filter(JsonString.class::isInstance)
+                .map(value -> ((JsonString) value).value())
+                .filter(value -> !value.isBlank());
+    }
+
+    /** 작업 하나를 jobs.yaml {@code Job} 모양으로. */
+    private static String jobJson(Job job) {
+        StringBuilder json = new StringBuilder(256);
+        json.append("{\"id\":\"").append(job.id()).append('"')
+                .append(",\"kind\":\"").append(job.kind()).append('"')
+                .append(",\"state\":\"").append(job.state().wire()).append('"')
+                .append(",\"created_at\":\"").append(job.createdAt()).append('"')
+                .append(",\"created_by\":\"").append(job.createdBy()).append('"')
+                .append(",\"attempt\":").append(job.attempt());
+        job.startedAt().ifPresent(at -> json.append(",\"started_at\":\"").append(at).append('"'));
+        job.finishedAt().ifPresent(at -> json.append(",\"finished_at\":\"").append(at).append('"'));
+        job.progress().ifPresent(progress -> {
+            json.append(",\"progress\":{\"done\":").append(progress.done())
+                    .append(",\"unit\":\"").append(progress.unit().wire()).append('"');
+            if (progress.total().isPresent()) {
+                json.append(",\"total\":").append(progress.total().getAsLong());
+            }
+            json.append('}');
+        });
+        job.error().ifPresent(error -> json.append(",\"error\":{\"code\":\"").append(error.code())
+                .append("\",\"message\":\"").append(escape(error.message())).append("\"}"));
+        job.resultJson().ifPresent(result -> json.append(",\"result\":").append(result));
+        return json.append('}').toString();
+    }
+
+    /** 오류 메시지에 사용자 입력이 섞일 수 있다. JSON을 깨뜨리지 않게 빠져나가기한다. */
+    private static String escape(String text) {
+        return text.replace("\\", "\\\\").replace("\"", "\\\"")
+                .replace("\n", "\\n").replace("\r", "\\r").replace("\t", "\\t");
+    }
+
+    /** 경로에서 작업 ID를 뽑는다. {@code /api/v1/jobs/{id}} 또는 {@code /api/v1/logs/export/{id}/download}. */
+    public static Optional<String> jobIdOf(String path) {
+        if (path.startsWith(JOB_PREFIX)) {
+            String id = path.substring(JOB_PREFIX.length());
+            return id.isEmpty() || id.contains("/") ? Optional.empty() : Optional.of(id);
+        }
+        if (path.startsWith(EXPORT_PREFIX) && path.endsWith(DOWNLOAD_SUFFIX)) {
+            String id = path.substring(EXPORT_PREFIX.length(), path.length() - DOWNLOAD_SUFFIX.length());
+            return id.isEmpty() || id.contains("/") ? Optional.empty() : Optional.of(id);
+        }
+        return Optional.empty();
+    }
+
+    /** 이 경로가 결과 받기인가. */
+    public static boolean isDownload(String path) {
+        return path.startsWith(EXPORT_PREFIX) && path.endsWith(DOWNLOAD_SUFFIX);
+    }
+}

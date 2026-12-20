@@ -98,6 +98,7 @@ import {
   type SearchScope,
 } from './query.ts';
 import { DENSITY_LABELS, DetailPanel, ResultTable } from './ResultTable.tsx';
+import { ExportButton } from './ExportButton.tsx';
 import type { Density, TabStatus, TabUi } from './tabs.ts';
 import { ScopePanel } from './ScopePanel.tsx';
 import {
@@ -774,6 +775,18 @@ function SearchSessionView({ active, initial, onChange, onStatus }: SearchSessio
                 {search.data !== null && <QueryMetaBar meta={search.data.meta} showStoreTime />}
                 <span className="ds-toolbar__spacer" />
                 <div className="ds-toolbar__group">
+                  {/* 원본 내보내기(SS-R17). 열·정렬보다 앞에 둔다 — 결과 전체에 대한 동작이라 보기 방식과 성격이 다르다. */}
+                  <ExportButton
+                    dsl={source.kind === 'dsl' ? source.dsl : ''}
+                    timeRange={state.timeRange}
+                    // 이 가지는 비교 모드가 아니다(비교는 위의 CompareView가 받는다). 그래서 엔진이 늘 하나다.
+                    engine={state.engine}
+                    disabledReason={
+                      example !== null
+                        ? '예제 질의를 보는 중에는 내보낼 수 없다. 검색 조건으로 바꾼 뒤 내보낸다'
+                        : undefined
+                    }
+                  />
                   <PopoverButton label={`열 ${columns.length}`} icon="columns-3" panelLabel="열 고르기" align="end" width={280}>
                     {() => (
                       <ColumnChooser

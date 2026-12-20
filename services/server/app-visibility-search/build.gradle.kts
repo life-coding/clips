@@ -7,6 +7,9 @@
 dependencies {
     "api"(project(":services:server:data-query"))
 
+    // 내보내기를 작업으로 돌린다 (SS-D17, ADR-0007).
+    "implementation"(project(":services:server:platform-job"))
+
     // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/*.yaml을 읽어 응답·오류 모양을 대조한다.
     // 제품 코드는 YAML을 읽지 않는다.
     "testImplementation"("org.yaml:snakeyaml:2.3")

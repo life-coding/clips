@@ -559,7 +559,18 @@ export interface components {
          * @default false
          */
         retired: boolean;
-        /** @description 사이트 번호(ADR-0002, 레코드 `site_id` uint32). 온프레미스 기본 사이트는 0이다. */
+        /** @description 사이트 번호(ADR-0002, 레코드 `site_id` uint32).
+         *
+         *     **온프레미스에서는 `0`만 받는다.** 조직 트리(ADR-0002 §3 `platform.org_node`)가 서기 전까지
+         *     검증할 대상이 없으므로, 있지도 않은 사이트를 가리키는 값을 막기 위해 기본 사이트 하나로 제한한다.
+         *     그 외 값은 `422 device.registry.unknown-reference`(`errors[].field = "site_id"`)다.
+         *
+         *     **왜 범위만 열어 두고 받지 않나:** 오타로 `site_id: 99999`가 통과하면 그 장비의 로그가
+         *     ClickHouse에 그 값으로 쌓이고(레코드에 그대로 실린다), **아무도 보지 않는 사이트에 쌓여 조용히 사라진다.**
+         *     거절하는 쪽이 낫다. 조직 트리가 서면 검증 대상만 테이블 조회로 바꾸고 이 오류 코드는 그대로 쓴다.
+         *
+         *     타입 범위(0~4294967295)는 레코드 형식이라 그대로 둔다 — **제약은 검증에 있다.**
+         *      */
         SiteId: number;
         /**
          * 시각 (RFC 3339 UTC)
