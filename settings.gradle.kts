@@ -13,6 +13,8 @@ include("services:ingest:java")
 
 // server 멀티모듈: platform-* / device-* / data-* / app-* / bootstrap (ADR-0001)
 include(
+    // 작업 실행 프레임워크(platform 스키마) — 작업 P1. platform 계층의 첫 모듈이다(ADR-0007)
+    "services:server:platform-job",
     // 장비 대장(device 스키마)과 수신 설정 저장·스냅샷(data 스키마) — 작업 H9. lead 허용(원래 F6 몫, tasks/README "겹치는 지점")
     "services:server:device-registry",
     "services:server:data-ingest-config",
