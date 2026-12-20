@@ -16,11 +16,14 @@ final class ConfigStore implements AutoCloseable {
     /** 연결 시도 하나의 시간 상한(초). 기동 때 DB가 없으면 오래 매달리지 않는다. */
     private static final int CONNECT_TIMEOUT_SECONDS = 5;
 
+    private final javax.sql.DataSource bounded;
     private final IngestConfig config;
     private final DatabaseHealth health;
     private final InternalServer internal;
 
-    private ConfigStore(IngestConfig config, DatabaseHealth health, InternalServer internal) {
+    private ConfigStore(javax.sql.DataSource bounded, IngestConfig config, DatabaseHealth health,
+            InternalServer internal) {
+        this.bounded = bounded;
         this.config = config;
         this.health = health;
         this.internal = internal;
@@ -50,7 +53,7 @@ final class ConfigStore implements AutoCloseable {
         try {
             health.start();
             InternalServer internal = InternalServer.start(settings.internalPort(), config.internalApi());
-            return new ConfigStore(config, health, internal);
+            return new ConfigStore(bounded, config, health, internal);
         } catch (IOException | RuntimeException e) {
             health.close();
             config.close();
@@ -60,6 +63,16 @@ final class ConfigStore implements AutoCloseable {
 
     IngestConfig config() {
         return config;
+    }
+
+    /**
+     * 이 저장소가 쓰는 PostgreSQL 데이터 소스.
+     *
+     * <p>작업 실행(ADR-0007)과 감사(ADR-0006)가 같은 DB를 쓴다 — 스키마만 다르다(ADR-0005: data·device·platform).
+     * 연결 수 상한을 함께 쓰려고 같은 {@link BoundedDataSource}를 넘긴다. 따로 만들면 상한이 두 배가 된다.
+     */
+    javax.sql.DataSource dataSource() {
+        return bounded;
     }
 
     DatabaseHealth health() {
