@@ -1,0 +1,327 @@
+package dev.clipsplatform.platform.job;
+
+// platform 스키마의 SQL. 값은 모두 바인딩하고 SQL 조각은 이 파일의 상수뿐이다(docs/coding-rules.md §3.2).
+// 트랜잭션 경계는 부르는 쪽(JobService, JobExecutor)이 정한다.
+
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Types;
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Optional;
+import java.util.OptionalLong;
+
+/** SQL 모음. 상태가 없고 스레드 안전하다(연결은 호출자가 준다). */
+final class JobStore {
+
+    private static final String COLUMNS = "id, tenant_id, kind, state, params, result, created_by, created_at,"
+            + " started_at, finished_at, progress_done, progress_total, progress_unit, attempt, max_attempts,"
+            + " lease_until, lease_owner, cancel_requested, error_code, error_message, idempotency_key";
+
+    private JobStore() {
+    }
+
+    static void insert(Connection tx, String id, long tenantId, String kind, String paramsJson, String createdBy,
+            int maxAttempts, JobProgress.Unit unit, String idempotencyKey) throws SQLException {
+        String sql = "INSERT INTO platform.job (id, tenant_id, kind, state, params, created_by, max_attempts,"
+                + " progress_unit, idempotency_key) VALUES (?, ?, ?, 'pending', ?::jsonb, ?, ?, ?, ?)";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setString(1, id);
+            statement.setLong(2, tenantId);
+            statement.setString(3, kind);
+            statement.setString(4, paramsJson);
+            statement.setString(5, createdBy);
+            statement.setInt(6, maxAttempts);
+            statement.setString(7, unit.wire());
+            if (idempotencyKey == null) {
+                statement.setNull(8, Types.VARCHAR);
+            } else {
+                statement.setString(8, idempotencyKey);
+            }
+            statement.executeUpdate();
+        }
+    }
+
+    /** 멱등 키로 이미 있는 작업을 찾는다. 같은 키로 두 번 요청하면 작업이 하나만 생긴다(ADR-0007 §결정 4). */
+    static Optional<Job> findByIdempotencyKey(Connection tx, long tenantId, String kind, String key)
+            throws SQLException {
+        String sql = "SELECT " + COLUMNS + " FROM platform.job"
+                + " WHERE tenant_id = ? AND kind = ? AND idempotency_key = ?";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, tenantId);
+            statement.setString(2, kind);
+            statement.setString(3, key);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? Optional.of(read(rows)) : Optional.empty();
+            }
+        }
+    }
+
+    static Optional<Job> find(Connection tx, long tenantId, String id) throws SQLException {
+        String sql = "SELECT " + COLUMNS + " FROM platform.job WHERE tenant_id = ? AND id = ?";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, tenantId);
+            statement.setString(2, id);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? Optional.of(read(rows)) : Optional.empty();
+            }
+        }
+    }
+
+    /**
+     * 집어 갈 작업 하나를 잠그고 {@code running}으로 바꾼다 (ADR-0007 §결정 2·3).
+     *
+     * <p>두 가지를 함께 집는다.
+     * <ul>
+     *   <li>{@code pending} — 새 작업
+     *   <li>임대가 만료된 {@code running} — <b>재시작 복구</b>다. 서버가 죽어 임대를 갱신하지 못한 작업을 다른
+     *       실행기가 이어받는다. 이것이 없으면 죽은 서버가 들고 있던 작업이 영원히 도는 상태로 남는다
+     * </ul>
+     *
+     * <p>{@code FOR UPDATE SKIP LOCKED}라서 server가 여러 대여도 같은 행을 둘이 집어 가지 않는다.
+     * {@code max_attempts}를 넘긴 것은 집지 않는다 — 계속 깨지는 작업이 큐를 돌며 자원을 먹는 것을 막는다.
+     *
+     * @param kinds 이 실행기가 맡는 종류. 비면 아무것도 집지 않는다
+     * @param owner 임대 주인(실행기 식별자). 누가 들고 있는지 운영자가 봐야 한다
+     * @param leaseSeconds 임대 길이
+     */
+    static Optional<Job> claim(Connection tx, List<String> kinds, String owner, int leaseSeconds)
+            throws SQLException {
+        if (kinds.isEmpty()) {
+            return Optional.empty();
+        }
+        String placeholders = String.join(", ", java.util.Collections.nCopies(kinds.size(), "?"));
+        String select = "SELECT id FROM platform.job"
+                + " WHERE kind IN (" + placeholders + ")"
+                + "   AND attempt < max_attempts"
+                + "   AND (state = 'pending' OR (state = 'running' AND lease_until < now()))"
+                + " ORDER BY created_at"
+                + " LIMIT 1 FOR UPDATE SKIP LOCKED";
+        String id;
+        try (PreparedStatement statement = tx.prepareStatement(select)) {
+            for (int i = 0; i < kinds.size(); i++) {
+                statement.setString(i + 1, kinds.get(i));
+            }
+            try (ResultSet rows = statement.executeQuery()) {
+                if (!rows.next()) {
+                    return Optional.empty();
+                }
+                id = rows.getString(1);
+            }
+        }
+
+        String update = "UPDATE platform.job SET state = 'running', attempt = attempt + 1,"
+                + " started_at = coalesce(started_at, now()),"
+                + " lease_until = now() + make_interval(secs => ?), lease_owner = ?"
+                + " WHERE id = ? RETURNING " + COLUMNS;
+        try (PreparedStatement statement = tx.prepareStatement(update)) {
+            statement.setInt(1, leaseSeconds);
+            statement.setString(2, owner);
+            statement.setString(3, id);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() ? Optional.of(read(rows)) : Optional.empty();
+            }
+        }
+    }
+
+    /** 임대를 늘린다. 오래 도는 작업이 남에게 뺏기지 않게 핸들러가 도는 동안 주기적으로 부른다. */
+    static boolean renewLease(Connection tx, String id, String owner, int leaseSeconds) throws SQLException {
+        String sql = "UPDATE platform.job SET lease_until = now() + make_interval(secs => ?)"
+                + " WHERE id = ? AND lease_owner = ? AND state = 'running'";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setInt(1, leaseSeconds);
+            statement.setString(2, id);
+            statement.setString(3, owner);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    static void updateProgress(Connection tx, String id, JobProgress progress) throws SQLException {
+        String sql = "UPDATE platform.job SET progress_done = ?, progress_total = ?, progress_unit = ?"
+                + " WHERE id = ? AND state = 'running'";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, progress.done());
+            if (progress.total().isPresent()) {
+                statement.setLong(2, progress.total().getAsLong());
+            } else {
+                statement.setNull(2, Types.BIGINT);
+            }
+            statement.setString(3, progress.unit().wire());
+            statement.setString(4, id);
+            statement.executeUpdate();
+        }
+    }
+
+    /** 끝났다고 적는다. 끝난 시각을 함께 넣어야 표 제약({@code job_finished_consistent})을 지킨다. */
+    static void finish(Connection tx, String id, JobState state, String resultJson, String errorCode,
+            String errorMessage) throws SQLException {
+        String sql = "UPDATE platform.job SET state = ?, finished_at = now(), lease_until = NULL, lease_owner = NULL,"
+                + " result = ?::jsonb, error_code = ?, error_message = ? WHERE id = ?";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setString(1, state.wire());
+            setNullable(statement, 2, resultJson);
+            setNullable(statement, 3, errorCode);
+            setNullable(statement, 4, errorMessage);
+            statement.setString(5, id);
+            statement.executeUpdate();
+        }
+    }
+
+    /**
+     * 다시 큐에 넣는다. 실패했지만 시도가 남았을 때 쓴다.
+     *
+     * <p>임대를 비우는 것이 핵심이다 — 비우지 않으면 임대가 끝날 때까지 아무도 못 집는다.
+     */
+    static void requeue(Connection tx, String id, String errorCode, String errorMessage) throws SQLException {
+        String sql = "UPDATE platform.job SET state = 'pending', lease_until = NULL, lease_owner = NULL,"
+                + " error_code = ?, error_message = ? WHERE id = ?";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            setNullable(statement, 1, errorCode);
+            setNullable(statement, 2, errorMessage);
+            statement.setString(3, id);
+            statement.executeUpdate();
+        }
+    }
+
+    /**
+     * 취소를 요청한다.
+     *
+     * <p>{@code pending}이면 바로 {@code cancelled}가 된다 — 아직 아무도 안 들고 있으니 즉시 끝낼 수 있다.
+     * {@code running}이면 깃발만 세운다. 핸들러가 {@link JobContext#cancelRequested}를 보고 멈춰야 한다.
+     *
+     * @return 요청을 받았나. 이미 끝난 작업이면 거짓
+     */
+    static boolean requestCancel(Connection tx, long tenantId, String id) throws SQLException {
+        String sql = "UPDATE platform.job SET cancel_requested = true,"
+                + " state = CASE WHEN state = 'pending' THEN 'cancelled' ELSE state END,"
+                + " finished_at = CASE WHEN state = 'pending' THEN now() ELSE finished_at END,"
+                + " lease_until = CASE WHEN state = 'pending' THEN NULL ELSE lease_until END"
+                + " WHERE tenant_id = ? AND id = ? AND state IN ('pending', 'running')";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, tenantId);
+            statement.setString(2, id);
+            return statement.executeUpdate() == 1;
+        }
+    }
+
+    static boolean cancelRequested(Connection tx, String id) throws SQLException {
+        try (PreparedStatement statement =
+                tx.prepareStatement("SELECT cancel_requested FROM platform.job WHERE id = ?")) {
+            statement.setString(1, id);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next() && rows.getBoolean(1);
+            }
+        }
+    }
+
+    /** 최근 순 목록. 커서는 {@code created_at}과 {@code id}를 함께 본다(같은 시각이 여럿일 수 있다). */
+    static List<Job> list(Connection tx, long tenantId, String kind, List<JobState> states, int limit)
+            throws SQLException {
+        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM platform.job WHERE tenant_id = ?");
+        List<Object> values = new ArrayList<>();
+        values.add(tenantId);
+        if (kind != null) {
+            sql.append(" AND kind = ?");
+            values.add(kind);
+        }
+        if (!states.isEmpty()) {
+            sql.append(" AND state IN (")
+                    .append(String.join(", ", java.util.Collections.nCopies(states.size(), "?")))
+                    .append(')');
+            states.forEach(state -> values.add(state.wire()));
+        }
+        sql.append(" ORDER BY created_at DESC, id DESC LIMIT ?");
+        values.add(limit);
+
+        try (PreparedStatement statement = tx.prepareStatement(sql.toString())) {
+            for (int i = 0; i < values.size(); i++) {
+                statement.setObject(i + 1, values.get(i));
+            }
+            List<Job> jobs = new ArrayList<>();
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    jobs.add(read(rows));
+                }
+            }
+            return jobs;
+        }
+    }
+
+    /**
+     * 뜰 때 임대가 만료된 {@code running}을 {@code pending}으로 되돌린다 (ADR-0007 §결정 4).
+     *
+     * <p>{@link #claim}도 같은 조건을 집지만, 이것을 따로 두는 이유는 <b>화면 때문</b>이다. 복구하지 않으면
+     * 죽은 서버가 들고 있던 작업이 집어 갈 때까지 "실행 중"으로 보인다 — 운영자가 도는 줄 안다.
+     *
+     * @return 되돌린 개수
+     */
+    static int recoverExpiredLeases(Connection tx) throws SQLException {
+        String sql = "UPDATE platform.job SET state = 'pending', lease_until = NULL, lease_owner = NULL"
+                + " WHERE state = 'running' AND lease_until < now()";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            return statement.executeUpdate();
+        }
+    }
+
+    /**
+     * 보관 기간이 지난 끝난 작업을 지운다 (ADR-0010 §2 — PostgreSQL에 이력을 쌓지 않는다).
+     *
+     * @return 지운 개수
+     */
+    static int deleteFinishedBefore(Connection tx, Instant cutoff) throws SQLException {
+        String sql = "DELETE FROM platform.job WHERE finished_at IS NOT NULL AND finished_at < ?";
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setObject(1, OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC));
+            return statement.executeUpdate();
+        }
+    }
+
+    private static void setNullable(PreparedStatement statement, int index, String value) throws SQLException {
+        if (value == null) {
+            statement.setNull(index, Types.VARCHAR);
+        } else {
+            statement.setString(index, value);
+        }
+    }
+
+    private static Job read(ResultSet rows) throws SQLException {
+        JobState state = JobState.of(rows.getString("state"));
+        long done = rows.getLong("progress_done");
+        long total = rows.getLong("progress_total");
+        boolean totalKnown = !rows.wasNull();
+        JobProgress progress = new JobProgress(done,
+                totalKnown ? OptionalLong.of(total) : OptionalLong.empty(),
+                JobProgress.Unit.of(rows.getString("progress_unit")));
+
+        String errorCode = rows.getString("error_code");
+        Optional<Job.JobError> error = errorCode == null
+                ? Optional.empty()
+                : Optional.of(new Job.JobError(errorCode,
+                        Optional.ofNullable(rows.getString("error_message")).orElse("")));
+
+        return new Job(
+                rows.getString("id"),
+                rows.getLong("tenant_id"),
+                rows.getString("kind"),
+                state,
+                Optional.of(progress),
+                rows.getString("created_by"),
+                instant(rows, "created_at").orElseThrow(),
+                instant(rows, "started_at"),
+                instant(rows, "finished_at"),
+                rows.getInt("attempt"),
+                error,
+                Optional.ofNullable(rows.getString("result")),
+                rows.getBoolean("cancel_requested"));
+    }
+
+    private static Optional<Instant> instant(ResultSet rows, String column) throws SQLException {
+        OffsetDateTime value = rows.getObject(column, OffsetDateTime.class);
+        return Optional.ofNullable(value).map(OffsetDateTime::toInstant);
+    }
+}
