@@ -407,6 +407,17 @@ public final class QueryApi {
         private int status;
         private String contentType = ApiResponse.JSON;
         private Map<String, String> headers = Map.of();
+        /** 파일 본문. 버퍼로 읽어 들이지 않고 경로만 넘긴다 — 받는 쪽(테스트)이 바이트를 직접 본다. */
+        private Optional<ApiResponse.FileBody> file = Optional.empty();
+
+        @Override
+        public void sendFile(int status, String contentType, Map<String, String> headers, java.nio.file.Path path,
+                long length) {
+            this.status = status;
+            this.contentType = contentType;
+            this.headers = Map.copyOf(headers);
+            this.file = Optional.of(new ApiResponse.FileBody(path, length));
+        }
 
         @Override
         public Appendable start(int status, String contentType, Map<String, String> headers) {
@@ -435,7 +446,7 @@ public final class QueryApi {
         }
 
         ApiResponse response() {
-            return new ApiResponse(status, contentType, headers, body.toString());
+            return new ApiResponse(status, contentType, headers, body.toString(), file);
         }
     }
 }

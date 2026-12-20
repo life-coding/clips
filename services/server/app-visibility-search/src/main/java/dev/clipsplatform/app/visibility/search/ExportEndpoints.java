@@ -203,17 +203,31 @@ public final class ExportEndpoints {
                     "보관 기간이 지나 파일이 없다", caller.requestId()));
         }
         try {
-            // 본문을 메모리에 올린다. 1 GiB에서는 쓸 수 없다 — 흐름 J가 쓰는 경로는
-            // ApiHandler가 파일을 직접 흘려보내게 해야 한다(§남은 문제).
-            String body = Files.readString(file.get().file());
-            return new ApiResponse(200, "application/octet-stream",
-                    java.util.Map.of("X-Request-Id", caller.requestId(),
-                            "Content-Disposition", "attachment; filename=\"" + fileName(job, file.get().format()) + '"'),
-                    body);
+            return fileResponse(file.get().file(), fileName(job, file.get().format()), caller.requestId());
         } catch (IOException e) {
             return ApiResponse.problem(Problems.of(dev.clipsplatform.data.query.ProblemTypes.INTERNAL_ERROR,
                     "결과 파일을 읽을 수 없다", caller.requestId()));
         }
+    }
+
+    /**
+     * 결과 파일을 본문으로 하는 응답. 파일을 읽지 않는다 — 크기만 재고 경로를 넘긴다.
+     *
+     * <p>왜 문자열로 읽지 않나: 1 GiB를 힙에 올리게 되고(SS-N8), 원본에 UTF-8이 아닌 바이트가 있으면
+     * {@code Files.readString}이 실패한다(H28). 원본은 바이트 그대로 내보내야 한다. 복사는 HTTP 계층이 한다
+     * ({@link ResponseSink#sendFile}).
+     *
+     * @param file 결과 파일
+     * @param name 사용자가 보는 파일 이름. 이 클래스가 만든 값이라 따옴표·개행이 없다
+     * @param requestId 요청 추적 ID
+     * @throws IOException 파일 크기를 잴 수 없다(그 사이 지워졌다 등)
+     */
+    static ApiResponse fileResponse(Path file, String name, String requestId) throws IOException {
+        long length = Files.size(file);
+        return ApiResponse.file("application/octet-stream",
+                java.util.Map.of("X-Request-Id", requestId,
+                        "Content-Disposition", "attachment; filename=\"" + name + '"'),
+                new ApiResponse.FileBody(file, length));
     }
 
     /** 사용자가 보는 파일 이름. 작업 ID는 난수라 사람이 알아볼 수 없으므로 종류와 시각을 적는다. */
