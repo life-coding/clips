@@ -29,6 +29,9 @@ var openapiFiles = []string{
 	"ingest-config.yaml",
 	// S6: 보안 콘텐츠 화면·위젯 정의 (docs/spec/security-content.md §4.6)
 	"content.yaml",
+	// S19: 작업 실행(ADR-0007)과 감사로그(ADR-0006) — platform 계층 계약
+	"jobs.yaml",
+	"audit.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -42,6 +45,16 @@ var requiredPaths = map[string][]string{
 		"/api/v1/logs/presets",
 		"/api/v1/dictionaries",
 		"/api/v1/dictionaries/{name}",
+		// S19: 원본 내보내기 (SS-R17, SS-D17 — 언제나 작업이다)
+		"/api/v1/logs/export",
+		"/api/v1/logs/export/{jobId}/download",
+	},
+	"jobs.yaml": {
+		"/api/v1/jobs",
+		"/api/v1/jobs/{jobId}",
+	},
+	"audit.yaml": {
+		"/api/v1/audit-events",
 	},
 	"ingest.yaml": {
 		"/api/v1/ingest/raw",
