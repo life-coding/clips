@@ -78,6 +78,13 @@ final class Problems {
         registry.put(ProblemTypes.LIMIT_EXCEEDED, new Entry(422, "실행 상한을 넘었다"));
         registry.put(ProblemTypes.UNSUPPORTED_CAPABILITY, new Entry(422, "엔진이 지원하지 않는 기능이다"));
         registry.put(ProblemTypes.ENGINE_UNAVAILABLE, new Entry(503, "요청한 엔진을 쓸 수 없다"));
+        registry.put(ProblemTypes.SERVICE_UNAVAILABLE, new Entry(503, "하위 구성요소를 쓸 수 없다"));
+        // 내보내기·작업 (S19 계약). 상태 코드는 data-query.yaml·jobs.yaml이 정한 것이다.
+        registry.put("urn:problem:logs.export.too-large", new Entry(422, "내보낼 크기가 상한을 넘는다"));
+        registry.put("urn:problem:logs.export.out-of-retention", new Entry(422, "요청 기간이 보관 기간 밖이다"));
+        registry.put("urn:problem:logs.export.not-ready", new Entry(409, "아직 끝나지 않았다"));
+        registry.put("urn:problem:logs.export.expired", new Entry(410, "보관 기간이 지나 파일이 없다"));
+        registry.put("urn:problem:platform.job.already-finished", new Entry(409, "이미 끝난 작업이다"));
         return Map.copyOf(registry);
     }
 

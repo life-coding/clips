@@ -73,6 +73,35 @@ public final class ExportStore {
         return Files.isRegularFile(file) ? Optional.of(file) : Optional.empty();
     }
 
+    /**
+     * 형식을 모를 때 작업의 결과 파일을 찾는다.
+     *
+     * <p>왜 필요한가: 받기({@code /download})는 작업 ID만 안다. 형식을 추측하면 ndjson으로 내보낸 파일을
+     * {@code .log}로 찾다가 "보관 기간이 지났다"는 엉뚱한 오류를 준다. 작업 ID가 유일하므로 알려진 확장자를
+     * 훑으면 정확히 하나가 나온다.
+     */
+    public Optional<Found> findAny(String jobId) {
+        for (ExportFormat format : ExportFormat.values()) {
+            Optional<Path> found = find(jobId, format);
+            if (found.isPresent()) {
+                return Optional.of(new Found(found.get(), format));
+            }
+        }
+        return Optional.empty();
+    }
+
+    /**
+     * 찾은 파일과 그 형식.
+     *
+     * <p>형식을 함께 주는 이유: 받는 쪽이 파일 이름을 문자열로 파싱해 확장자를 뽑지 않아도 된다.
+     * 파싱은 경로에 파일 이름이 없는 경우(루트)를 늘 걱정해야 한다.
+     *
+     * @param file 결과 파일
+     * @param format 그 파일의 형식
+     */
+    public record Found(Path file, ExportFormat format) {
+    }
+
     /** 작업 하나의 파일을 지운다(취소·실패 뒤 정리). */
     public void delete(String jobId, ExportFormat format) {
         try {
