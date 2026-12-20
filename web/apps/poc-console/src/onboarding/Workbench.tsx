@@ -36,6 +36,9 @@ import {
   type MappingSuggestion,
   type PreviewResponse,
   type PreviewRowStatus,
+  STREAM_STATE_DETAILS,
+  STREAM_STATE_LABELS,
+  STREAM_STATE_TONES,
 } from '@web/api-client';
 import {
   Button,
@@ -326,7 +329,7 @@ export function Workbench({ subject }: { readonly subject: WorkbenchSubject }) {
             spanMd={12}
             meta={
               <span className="ob-inline">
-                <StatusBadge tone={stream.state === 'live' ? 'good' : stream.state === 'connecting' ? 'neutral' : 'critical'} label={stream.state === 'live' ? '수신 중' : stream.state === 'connecting' ? '연결 중' : '끊김'} />
+                <StatusBadge tone={STREAM_STATE_TONES[stream.state]} label={STREAM_STATE_LABELS[stream.state]} title={STREAM_STATE_DETAILS[stream.state]} />
                 버퍼 {buffered.length}
                 {stream.suppressed > 0 && (
                   <>

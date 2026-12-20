@@ -108,6 +108,7 @@
   --space-4: 16px;
   --space-5: 24px;
   --space-6: 32px;
+  --space-7: 48px;
 
   /* 모양 */
   --radius-sm: 4px;
@@ -165,6 +166,11 @@
   --fieldlist-width: 264px;
   --flyout-width: 560px;
   --flyout-width-sm: 420px;
+  /* 설정 폼 모달(2026-12-16 목록 화면 패턴). s = 칸이 적은 폼(리스너), m = 칸이 많은 폼(장비 등록). */
+  --modal-width-sm: 480px;
+  --modal-width-md: 680px;
+  /* 행 동작 칸의 상태 배지 자리. 고정 폭이라 행마다 배지 글이 달라도 세로로 줄이 맞는다. */
+  --rowactions-status-width: 84px;
 
   /* 아이콘 (J6, icons.tsx). 메뉴·알림 벨·HelpTip·접기 버튼이 같은 크기·두께를 쓴다. */
   --icon-size: 16px;
