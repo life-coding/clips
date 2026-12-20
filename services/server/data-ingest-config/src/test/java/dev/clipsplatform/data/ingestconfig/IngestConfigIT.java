@@ -321,6 +321,17 @@ class IngestConfigIT {
                             MatchKeys.none(), Optional.empty(), Optional.empty(), true), ACTOR)).kind(),
                     "폐기된 장비 유형으로 등록하지 못한다");
 
+            // H27: 온프레미스는 기본 사이트 0만 쓴다. 전에는 범위(uint32)만 봐서 어떤 값이든 통과했고,
+            // 오타로 들어간 site_id의 장비 로그가 아무도 보지 않는 사이트에 쌓여 조용히 사라졌다.
+            RegistryRejection badSite = assertThrows(RegistryRejection.class,
+                    () -> config.registry().create(TENANT, new DeviceSpec("사이트 오타", NGFW, 99999, IdentMode.IP,
+                            new MatchKeys(List.of("10.9.9.9"), List.of(), List.of(), List.of()), Optional.empty(),
+                            Optional.empty(), true), ACTOR),
+                    "없는 사이트로 등록하지 못한다");
+            assertEquals(RegistryRejection.Kind.UNKNOWN_REFERENCE, badSite.kind());
+            assertTrue(badSite.items().stream().anyMatch(item -> Optional.of("site_id").equals(item.field())),
+                    "어느 칸이 틀렸는지 알려준다: " + badSite.items());
+
             JsonArray snapshotTypes = (JsonArray) ((JsonObject) Json.parse(config.snapshots()
                     .latest(RevisionSignal.UNKNOWN, Optional.empty()).body())).find("device_types").orElseThrow();
             JsonObject retired = (JsonObject) snapshotTypes.get(0);
@@ -337,14 +348,22 @@ class IngestConfigIT {
                    {"id": "ngfw-udp", "protocol": "udp", "port": 5514, "device_type": "NGFW"},
                    {"id": "bad", "protocol": "smtp", "port": 25}
                  ],
-                 "devices": [ {"addr": "192.0.2.10", "device_id": 7, "site_id": 1, "tenant_id": 0} ]}
+                 "devices": [
+                   {"addr": "192.0.2.10", "device_id": 7, "site_id": 0, "tenant_id": 0},
+                   {"addr": "192.0.2.20", "device_id": 8, "site_id": 1, "tenant_id": 0}
+                 ]}
                 """);
         IngestConfig.Settings settings = new IngestConfig.Settings(10, 32, Optional.of(seed));
         try (IngestConfig config = start(3, settings)) {
             assertEquals(List.of("ngfw-udp"), config.listeners().list().listeners().stream().map(StoredListener::id)
                     .toList(), "모양이 틀린 행은 건너뛴다");
             Device device = config.registry().get(TENANT, 7);
-            assertEquals(1, device.siteId());
+            assertEquals(0, device.siteId());
+            // H27: 씨앗도 API와 같은 규칙을 탄다. 없는 사이트를 가리키는 장비는 그 장비만 빠진다.
+            // 받아 주면 그 장비의 로그가 레코드에 site_id=1로 실려 영구히 아무 데도 가리키지 않는다
+            // (ADR-0002 §4 — 과거 로그의 site_id는 바꾸지 않는다).
+            assertThrows(RegistryRejection.class, () -> config.registry().get(TENANT, 8),
+                    "없는 사이트의 씨앗 장비는 들어가지 않는다");
             assertEquals(NGFW, device.deviceTypeCode(), "장비 유형이 없으면 리스너들의 유형(하나)을 쓴다");
             assertEquals(4, config.serverRevision(), "씨앗과 첫 리비전은 한 트랜잭션이다");
             assertTrue(config.registry().create(TENANT, device("다음", List.of("192.0.2.11")), ACTOR).id() > 7,

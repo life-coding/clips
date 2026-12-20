@@ -158,7 +158,7 @@ record NormalizedSpec(DeviceSpec spec, String name, List<Key> keys) {
             unknown.add(RegistryRejection.Item.field("timezone", "server의 IANA 시간대 데이터에 없는 이름이다"));
         }
         if (!references.siteExists(tenantId, spec.siteId())) {
-            unknown.add(RegistryRejection.Item.field("site_id", "없는 사이트다"));
+            unknown.add(RegistryRejection.Item.field("site_id", "없는 사이트다. 온프레미스는 기본 사이트 0만 쓴다"));
         }
         if (!unknown.isEmpty()) {
             throw new RegistryRejection(RegistryRejection.Kind.UNKNOWN_REFERENCE, "모르는 참조가 있다", unknown);
