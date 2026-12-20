@@ -1044,3 +1044,124 @@ td.disc-doc__actions {
   font-family: var(--font-mono);
   white-space: nowrap;
 }
+
+/* 원본 내보내기 팝오버 (SS-R17). 팝오버 폭(340px) 안에서 선택 → 진행 → 받기가 한 흐름으로 보이게 한다. */
+.exp {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-3);
+}
+
+.exp__lead,
+.exp__note {
+  margin: 0;
+  font-size: var(--ds-font-sm);
+  line-height: 1.5;
+  color: var(--ds-text-muted);
+}
+
+/* 상한과 보관 기간은 되돌릴 수 없는 결과를 낳으므로 시작 단추 바로 위에 둔다 — 누르기 전에 읽게. */
+.exp__note {
+  padding: var(--ds-space-2);
+  border-left: 2px solid var(--ds-border);
+  background: var(--ds-surface-sunken);
+}
+
+.exp__choice {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.exp__legend {
+  padding: 0 0 var(--ds-space-1);
+  font-size: var(--ds-font-sm);
+  font-weight: 600;
+}
+
+.exp__option {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: 'radio label' '. hint';
+  gap: 0 var(--ds-space-2);
+  align-items: baseline;
+  cursor: pointer;
+}
+
+.exp__option input {
+  grid-area: radio;
+}
+
+.exp__option-label {
+  grid-area: label;
+  font-size: var(--ds-font-sm);
+}
+
+/* 각 선택지가 무엇인지 한 줄로 적는다 — 격리분·미분류는 이름만으로 뜻이 전달되지 않는다. */
+.exp__option-hint {
+  grid-area: hint;
+  font-size: var(--ds-font-xs);
+  color: var(--ds-text-muted);
+}
+
+.exp__job {
+  display: flex;
+  flex-direction: column;
+  gap: var(--ds-space-2);
+  padding-top: var(--ds-space-2);
+  border-top: 1px solid var(--ds-border);
+}
+
+.exp__job-head {
+  display: flex;
+  align-items: center;
+  gap: var(--ds-space-2);
+}
+
+/* 진행 중 바이트. 단위가 상한(1 GiB)과 같아야 "얼마나 남았나"를 알 수 있다(SS-D16). */
+.exp__job-bytes {
+  font-variant-numeric: tabular-nums;
+  font-size: var(--ds-font-sm);
+}
+
+.exp__job-retry {
+  font-size: var(--ds-font-xs);
+  color: var(--ds-text-warning);
+}
+
+.exp__result {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: var(--ds-space-1) var(--ds-space-3);
+  margin: 0;
+  font-size: var(--ds-font-sm);
+}
+
+.exp__result dt {
+  color: var(--ds-text-muted);
+}
+
+.exp__result dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 끊김·범위 잘림은 경고지 실패가 아니다 — 받을 파일은 있다. 색을 빨강으로 쓰지 않는다. */
+.exp__truncated,
+.exp__clamped {
+  margin: 0;
+  padding: var(--ds-space-2);
+  border-left: 2px solid var(--ds-border-warning);
+  background: var(--ds-surface-warning);
+  font-size: var(--ds-font-sm);
+  line-height: 1.5;
+}
+
+.exp__job-actions {
+  display: flex;
+  gap: var(--ds-space-2);
+  align-items: center;
+}
