@@ -95,18 +95,18 @@ final class JobStore {
         if (kinds.isEmpty()) {
             return Optional.empty();
         }
-        String placeholders = String.join(", ", java.util.Collections.nCopies(kinds.size(), "?"));
+        // SQL 문자열을 상수로 둔다. 자리표시자를 개수만큼 이어 붙이면 값은 바인딩해도 SQL이 가변 문자열이 되어
+        // 정적 분석이 주입 위험을 증명하지 못한다(SpotBugs SQL_PREPARED_STATEMENT_GENERATED_FROM_NONCONSTANT_STRING).
+        // device-registry가 쓰는 방식과 같다 — 배열 하나를 바인딩한다.
         String select = "SELECT id FROM platform.job"
-                + " WHERE kind IN (" + placeholders + ")"
+                + " WHERE kind = ANY(?)"
                 + "   AND attempt < max_attempts"
                 + "   AND (state = 'pending' OR (state = 'running' AND lease_until < now()))"
                 + " ORDER BY created_at"
                 + " LIMIT 1 FOR UPDATE SKIP LOCKED";
         String id;
         try (PreparedStatement statement = tx.prepareStatement(select)) {
-            for (int i = 0; i < kinds.size(); i++) {
-                statement.setString(i + 1, kinds.get(i));
-            }
+            statement.setArray(1, tx.createArrayOf("text", kinds.toArray(new String[0])));
             try (ResultSet rows = statement.executeQuery()) {
                 if (!rows.next()) {
                     return Optional.empty();
@@ -222,26 +222,23 @@ final class JobStore {
     /** 최근 순 목록. 커서는 {@code created_at}과 {@code id}를 함께 본다(같은 시각이 여럿일 수 있다). */
     static List<Job> list(Connection tx, long tenantId, String kind, List<JobState> states, int limit)
             throws SQLException {
-        StringBuilder sql = new StringBuilder("SELECT " + COLUMNS + " FROM platform.job WHERE tenant_id = ?");
-        List<Object> values = new ArrayList<>();
-        values.add(tenantId);
-        if (kind != null) {
-            sql.append(" AND kind = ?");
-            values.add(kind);
-        }
-        if (!states.isEmpty()) {
-            sql.append(" AND state IN (")
-                    .append(String.join(", ", java.util.Collections.nCopies(states.size(), "?")))
-                    .append(')');
-            states.forEach(state -> values.add(state.wire()));
-        }
-        sql.append(" ORDER BY created_at DESC, id DESC LIMIT ?");
-        values.add(limit);
-
-        try (PreparedStatement statement = tx.prepareStatement(sql.toString())) {
-            for (int i = 0; i < values.size(); i++) {
-                statement.setObject(i + 1, values.get(i));
-            }
+        // SQL이 상수다. 거르개를 켜고 끄는 것은 문자열을 잇는 대신 **값으로** 한다 —
+        // `? IS NULL OR 칸 = ?` 꼴이면 거르개가 없을 때 조건이 통째로 참이 된다.
+        // 조립식보다 읽기는 조금 어렵지만, 가변 SQL이 코드 경로에서 아예 사라진다.
+        String sql = "SELECT " + COLUMNS + " FROM platform.job"
+                + " WHERE tenant_id = ?"
+                + "   AND (?::text IS NULL OR kind = ?)"
+                + "   AND (cardinality(?::text[]) = 0 OR state = ANY(?))"
+                + " ORDER BY created_at DESC, id DESC LIMIT ?";
+        String[] wanted = states.stream().map(JobState::wire).toArray(String[]::new);
+        try (PreparedStatement statement = tx.prepareStatement(sql)) {
+            statement.setLong(1, tenantId);
+            setNullable(statement, 2, kind);
+            setNullable(statement, 3, kind);
+            java.sql.Array stateArray = tx.createArrayOf("text", wanted);
+            statement.setArray(4, stateArray);
+            statement.setArray(5, stateArray);
+            statement.setInt(6, limit);
             List<Job> jobs = new ArrayList<>();
             try (ResultSet rows = statement.executeQuery()) {
                 while (rows.next()) {
