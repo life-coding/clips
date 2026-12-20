@@ -84,6 +84,7 @@ paths:
     post:
       tags: [logs]
       operationId: searchLogs
+      x-permission: 'logs:event:read'
       summary: 로그 검색
       description: |
         DSL 문자열 또는 IR을 받아 로그를 검색한다. 시간 범위는 **필수**다.
@@ -149,6 +150,7 @@ paths:
     post:
       tags: [stats]
       operationId: queryStats
+      x-permission: 'logs:event:read'
       summary: 통계 집계
       description: |
         Top-N, 시계열, 다차원 집계, 건수, 고유값 개수를 실행한다. 시간 범위는 **필수**다.
@@ -197,6 +199,7 @@ paths:
     post:
       tags: [poc, logs, stats]
       operationId: compareEngines
+      x-permission: 'logs:event:read'
       summary: 같은 질의를 두 엔진에 실행해 비교한다 (PoC 전용)
       description: |
         **저장소 비교 PoC 전용이다. 단계 2에서 제거한다.**
@@ -246,6 +249,7 @@ paths:
     get:
       tags: [logs]
       operationId: listLogFields
+      x-permission: 'logs:event:read'
       summary: 검색에 쓸 수 있는 필드 목록
       description: |
         IR의 좌변에 쓸 수 있는 필드와 그 타입을 돌려준다. 화면의 컬럼 선택, 조건 입력,
@@ -314,6 +318,7 @@ paths:
     get:
       tags: [logs]
       operationId: listLogDeviceTypes
+      x-permission: 'logs:event:read'
       summary: 시간 범위 안에 저장된 로그가 있는 장비 유형 (A8)
       description: |
         검색 화면의 장비 유형 필터가 **로그가 있는 장비 유형만** 보이게 하려고 쓴다(A8, 사용자 결정 2026-12-06).
@@ -417,6 +422,7 @@ paths:
     get:
       tags: [logs]
       operationId: getSearchPreset
+      x-permission: 'logs:event:read'
       summary: 범위별 검색 프리셋 (기본 컬럼, 자주 쓰는 필드, 히스토그램 기본 분할)
       description: |
         검색 화면이 범위(카테고리·장비 유형·모듈)를 고를 때 한 번 받아 두는 **작은 객체**다
@@ -543,6 +549,7 @@ paths:
     get:
       tags: [dictionaries]
       operationId: listDictionaries
+      x-permission: 'logs:event:read'
       summary: 코드값 사전 목록
       description: |
         화면이 코드값을 라벨로 바꿀 때 쓰는 사전의 목록이다. `FieldDescriptor.label_dictionary`가
@@ -611,6 +618,7 @@ paths:
     get:
       tags: [dictionaries]
       operationId: getDictionary
+      x-permission: 'logs:event:read'
       summary: 코드값 사전 하나 (항목 전체)
       description: |
         사전 하나의 항목 **전체**를 돌려준다. 페이징하지 않는다 — 가장 큰 사전(`module_id`)도
@@ -719,6 +727,164 @@ paths:
         '500':
           $ref: 'common.yaml#/components/responses/InternalError'
 
+
+  /api/v1/logs/export:
+    post:
+      tags: [logs]
+      operationId: createLogExport
+      x-permission: 'logs:event:export'
+      summary: 원본 내보내기 작업 만들기
+      description: |
+        검색 조건 그대로 **원본을 파일로** 내보내는 작업을 만든다(SS-R17).
+
+        **언제나 작업이다**(SS-D17). 작아도 동기로 돌려주지 않는다 — 크기에 따라 동작이 갈리면
+        사용자가 어느 쪽인지 예측할 수 없다. 상태는 `GET /api/v1/jobs/{jobId}`(jobs.yaml)로 본다.
+
+        # 상한은 크기 하나다 (SS-D16)
+
+        **1 GiB.** 건수 상한은 두지 않는다 — 줄 길이가 장비마다 10배 넘게 달라 건수로는
+        디스크·메모리를 예측하지 못한다.
+
+        | 언제 | 무엇을 하나 |
+        |---|---|
+        | 요청할 때 추정이 넘음 | `422 logs.export.too-large`. 추정 바이트와 함께 **기간·조건을 좁히라고** 안내한다 |
+        | 실행 중 추정이 빗나감 | 작업을 실패시키지 않는다. 1 GiB에서 끊고 `partially_succeeded` + `resume_from`(jobs.yaml `ExportJobResult`) |
+
+        추정이 틀릴 수 있는데도 사전 검사를 두는 이유: 10 GiB짜리를 1 GiB씩 열 번 받게 하는 것보다
+        **처음에 좁히라고 말해 주는 쪽**이 낫다. 끊기는 것은 예외이지 정상 경로가 아니다.
+
+        # 범위는 저장 중인 데이터까지다 (SS-D15)
+
+        저장소 보관 기간이 지난 원본은 내보내지 않는다(아카이브로 가지 않는다). 요청 기간이
+        보관 기간 밖으로 넘어가면 **범위를 잘라 내보내고** 그 사실을 결과에 적는다
+        (`range_clamped`·`effective_range`). 조용히 빈 결과를 주지 않는다.
+
+        # 대상 (LO-D15)
+
+        검색 결과만이 아니라 **격리분**과 **`log_raw`**(미등록·분류 없는 레코드)도 같은 경로로 내보낸다.
+        등록되지 않은 로그는 검색으로 꺼낼 수 없어서, 등록 전 판단 근거로 필요하다.
+
+        # 감사
+
+        작업 생성과 결과 받기 **둘 다** 감사로그를 남긴다(SS-N7·SS-D18, audit.yaml).
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - name: Idempotency-Key
+          in: header
+          required: false
+          description: |
+            같은 키로 두 번 요청하면 **작업이 하나만 생긴다**(ADR-0007 §결정 4).
+            화면이 단추 두 번 눌림을 막는 용도다.
+          schema:
+            type: string
+            maxLength: 64
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogExportRequest'
+      responses:
+        '202':
+          description: 작업을 만들었다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: 'jobs.yaml#/components/schemas/Job'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          description: |
+            내보낼 수 없다. `code`로 가른다.
+
+            | `code` | 뜻 |
+            |---|---|
+            | `logs.export.too-large` | 추정 크기가 1 GiB를 넘는다. `Problem`의 확장에 `estimated_bytes`·`limit_bytes` |
+            | `logs.export.out-of-retention` | 요청 기간 **전체**가 보관 기간 밖이다(일부면 자른다) |
+            | `logs.export.unsupported-target` | 모르는 대상 |
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/logs/export/{jobId}/download:
+    parameters:
+      - name: jobId
+        in: path
+        required: true
+        schema:
+          $ref: 'jobs.yaml#/components/schemas/JobId'
+    get:
+      tags: [logs]
+      operationId: downloadLogExport
+      x-permission: 'logs:event:export'
+      summary: 내보내기 결과 파일 받기
+      description: |
+        끝난 작업의 파일을 받는다. **받는 것도 감사로그를 남긴다**(SS-D18).
+
+        `partially_succeeded`여도 받을 수 있다 — 1 GiB까지는 제대로 된 파일이다.
+
+        파일은 **7일 뒤 지워진다**(SS-D18, 격리분 IC-D1과 같은 값). 만료 시각은
+        작업의 `result.download_expires_at`에 있다. 지난 뒤 부르면 `410 logs.export.expired`다.
+      responses:
+        '200':
+          description: 결과 파일
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Content-Disposition:
+              description: 파일 이름. 질의 조건과 시각을 담는다
+              required: false
+              schema:
+                type: string
+                maxLength: 256
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          description: 아직 끝나지 않았다 (`logs.export.not-ready`)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '410':
+          description: 보관 기간(7일)이 지나 파일이 없다 (`logs.export.expired`)
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '500':
+          $ref: 'common.yaml#/components/responses/InternalError'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
 components:
   schemas:
 
@@ -788,6 +954,72 @@ components:
           default: desc
 
     # --- 검색 ---------------------------------------------------------------
+
+    # --- 내보내기 (SS-R17, S19) ----------------------------------------------
+
+    LogExportTarget:
+      title: 내보내기 대상
+      description: |
+        무엇을 내보내나 (LO-D15). **같은 경로를 쓰고 대상만 다르다** — 내보내기를 두 번 만들지 않는다.
+
+        | 값 | 무엇 | 왜 필요한가 |
+        |---|---|---|
+        | `search` | 저장된 레코드의 원본(`raw`) | 기본 |
+        | `quarantine` | 격리분(처음 보는 로그, 7일) | 등록 전 판단 근거. **검색으로 꺼낼 수 없다** |
+        | `log_raw` | 미등록·분류 없는 레코드 | 같음 |
+      type: string
+      enum: [search, quarantine, log_raw]
+
+    LogExportFormat:
+      title: 내보내기 형식
+      description: |
+        **기본은 원본 그대로**다(SS-D13). 정규화된 칸은 선택이다.
+
+        | 값 | 내용 |
+        |---|---|
+        | `raw` | 받은 줄 그대로. 줄 단위 텍스트 |
+        | `raw_ndjson` | 원본 + 메타(시각·장비·엔진)를 줄마다 JSON으로 |
+        | `csv` | 정규화된 칸 |
+        | `ndjson` | 정규화된 칸을 줄마다 JSON으로 |
+      type: string
+      enum: [raw, raw_ndjson, csv, ndjson]
+      default: raw
+
+    LogExportRequest:
+      title: 내보내기 요청
+      description: |
+        **지금 보이는 쪽이 아니라 조건 전체**를 대상으로 한다(SS-D14). 페이징 값은 받지 않는다.
+      type: object
+      additionalProperties: false
+      required: [time_range]
+      properties:
+        target:
+          $ref: '#/components/schemas/LogExportTarget'
+        format:
+          $ref: '#/components/schemas/LogExportFormat'
+        dsl:
+          description: |
+            필터 DSL. 빈 문자열이나 생략은 "조건 없음"이다.
+            `ir`과 **함께 보내면 거절한다** — 검색과 같은 규칙이다.
+          type: string
+          maxLength: 8192
+        ir:
+          description: IR을 직접 줄 때. 저장된 질의에서 바로 내보낼 때 쓴다
+          $ref: '#/components/schemas/QueryIr'
+        time_range:
+          description: |
+            **필수**다. 보관 기간 밖으로 넘어가면 범위를 잘라 내보내고 그 사실을 결과에 적는다
+            (SS-D15 — `range_clamped`).
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        engine:
+          description: 생략하면 서버가 기본 엔진을 고른다
+          $ref: '#/components/schemas/EngineName'
+        include_meta_header:
+          description: |
+            파일 머리에 **질의 조건·기간·엔진·건수·근사 여부**를 적을까(SS-R17 순서·완전성).
+            기본 `true` — 내보낸 파일만 보고도 무엇인지 알 수 있어야 한다.
+          type: boolean
+          default: true
 
     SearchRequest:
       title: 검색 요청
