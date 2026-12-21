@@ -1,0 +1,17 @@
+{
+  "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). forwarder 프로세스 지표가 30초 안 옴(Monitor › System 프로세스 알람과 같은 경로). sys.process_down(연속 2회 실패, 심각)과 판정이 다르다 — 그 룰이 forwarder도 덮는지는 server 구현(T8)이 정한다(A24 남은 문제).",
+  "version": "v0",
+  "id": "sys.forwarder_down",
+  "rule_version": 1,
+  "spec_ref": "FW-D11",
+  "kind": "health",
+  "title": "forwarder 멈춤",
+  "help": "forwarder가 멈추면 모든 전송 규칙이 함께 멈춘다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "forward.process_stale", "params": { "stale_for": "30s" } },
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": true,
+  "default_enabled": true
+}

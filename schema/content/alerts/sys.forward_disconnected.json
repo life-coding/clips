@@ -1,0 +1,17 @@
+{
+  "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 전송 대상에 연결 실패·쓰기 시간 초과가 60초 이어짐. UDP는 연결이 없어 제외한다. 판정 입력은 ops-metrics.yaml ForwardRuleMetrics.disconnected_since(spec/openapi/forwarding.yaml '기본 알람'). 대상(scope)은 forwarder 프로세스 × 전송 규칙(rule_id) — disk.usage가 프로세스 × 파티션인 것과 같은 모양이다. 판정 이름은 열린 값이라 이 파일이 더한다(server 구현은 forwarding.md §5 T8).",
+  "version": "v0",
+  "id": "sys.forward_disconnected",
+  "rule_version": 1,
+  "spec_ref": "FW-D11",
+  "kind": "health",
+  "title": "전송 대상 끊김",
+  "help": "전송 대상이 끊기면 그동안 로그가 보류에 쌓이고, 한도를 넘으면 그 구간을 잃는다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "forward.disconnected", "params": { "for": "60s", "exclude_udp": true } },
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": true,
+  "default_enabled": true
+}

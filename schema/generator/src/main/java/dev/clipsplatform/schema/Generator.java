@@ -19,6 +19,7 @@ public final class Generator {
     static final String SEARCH_PRESETS = "gen/json/search-presets.json";
     static final String PRESETS_SOURCE = "presets/search-presets.json";
     static final String CONTENT_PACK = "gen/json/content-pack.json";
+    static final String ALERT_RULES = "gen/json/alert-rules.json";
 
     private final Registry registry;
 
@@ -60,6 +61,9 @@ public final class Generator {
         if (Files.isDirectory(contentDir)) {
             ContentPack pack = ContentPack.load(contentDir, registry, fieldIndex);
             files.put(schemaDir.resolve(CONTENT_PACK), Content.toJsonText(pack.toJson(registry.schemaVersion())));
+            // 기본 알람 룰 뜻 검사(V33)와 묶음 (작업 A24). server(H30 BuiltinRules)가 클래스패스 리소스로 읽는다.
+            AlertRules alerts = AlertRules.load(contentDir, registry, fieldIndex);
+            files.put(schemaDir.resolve(ALERT_RULES), Content.toJsonText(alerts.toJson(registry.schemaVersion())));
         }
 
         Path goDir = schemaDir.resolve("gen/go");

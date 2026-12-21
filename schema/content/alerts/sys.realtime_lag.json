@@ -1,0 +1,17 @@
+{
+  "$comment": "기본 알람(A24). alerting.md §4.4.1 #5·§4.2.4 #4: realtime 소비자 지연 > 2초가 3초 계속.",
+  "version": "v0",
+  "id": "sys.realtime_lag",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "health",
+  "title": "실시간 알람 지연",
+  "help": "실시간 판정이 밀리면 모든 실시간 알람이 5초를 넘긴다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "realtime.lag", "params": { "lag_seconds": 2, "for": "3s" } },
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": true,
+  "default_enabled": true
+}

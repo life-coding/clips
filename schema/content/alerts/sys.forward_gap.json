@@ -1,0 +1,17 @@
+{
+  "$comment": "전송 기본 알람(A24, forwarding.md §4.12·FW-D11). 잃은 구간(보류 한도를 넘어 건너뛴 구간 — FW-D2)이 생김. 판정 입력은 ForwardRuleMetrics.gaps_total의 증가. 대상은 forwarder 프로세스 × 전송 규칙. 자동 해결하지 않는다: 잃은 구간은 지나간 일이라 조건이 곧 해소되지만, 사람이 보고 대상 쪽에서 빈 구간을 확인해야 한다.",
+  "version": "v0",
+  "id": "sys.forward_gap",
+  "rule_version": 1,
+  "spec_ref": "FW-D11",
+  "kind": "health",
+  "title": "전송 구간 유실",
+  "help": "전송 대상(SIEM 등)이 받지 못한 구간이 생겼다 — 그 시간대의 분석이 비어 있다",
+  "applies_to": "*",
+  "scope": "process",
+  "health": { "check": "forward.gap" },
+  "suppress": "15m",
+  "severity": "critical",
+  "auto_resolve": false,
+  "default_enabled": true
+}

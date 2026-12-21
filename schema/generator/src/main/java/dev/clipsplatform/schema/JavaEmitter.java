@@ -53,7 +53,10 @@ final class JavaEmitter {
                     "범위별 검색 프리셋. 범위 키는 코드값"),
             // 작업 A13: 콘텐츠 API(H14)가 읽는 위젯·화면·상수 묶음(spec/content/README.md §7).
             new Resource("CONTENT_PACK", Generator.CONTENT_PACK,
-                    "콘텐츠 팩 묶음(위젯·화면·상수). 키는 id, 이름 → 코드 풀이는 쓰는 쪽 몫"));
+                    "콘텐츠 팩 묶음(위젯·화면·상수). 키는 id, 이름 → 코드 풀이는 쓰는 쪽 몫"),
+            // 작업 A24: server(H30 BuiltinRules)가 싣는 기본 알람 룰(spec/content/README.md §4.33).
+            new Resource("ALERT_RULES", Generator.ALERT_RULES,
+                    "기본 알람 룰 묶음. rules의 키는 룰 id, 값은 alert-rule.schema.json 모양 그대로"));
 
     /** 클래스패스 리소스의 최상위 디렉터리. 저장소의 schema/ 아래 상대 경로를 그대로 둔다. */
     static final String RESOURCE_ROOT = "schema/";
