@@ -32,6 +32,9 @@ var openapiFiles = []string{
 	// S19: 작업 실행(ADR-0007)과 감사로그(ADR-0006) — platform 계층 계약
 	"jobs.yaml",
 	"audit.yaml",
+	// S24: 알람(docs/spec/alerting.md 확정 v2)과 로그 전송(docs/spec/forwarding.md 확정 v1)
+	"alerting.yaml",
+	"forwarding.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -108,6 +111,39 @@ var requiredPaths = map[string][]string{
 		"/api/v1/loadgen/runs/current",
 		"/api/v1/loadgen/runs/{runId}/report",
 		"/api/v1/loadgen/runs/{runId}/verify",
+	},
+	// S24: alerting.md §4.9, forwarding.md §4.13
+	"alerting.yaml": {
+		"/api/v1/alerts",
+		"/api/v1/alerts/{alertId}",
+		"/api/v1/alerts/{alertId}/ack",
+		"/api/v1/alerts/{alertId}/assign",
+		"/api/v1/alerts/{alertId}/resolve",
+		"/api/v1/alerts/{alertId}/reopen",
+		"/api/v1/alerts/{alertId}/memos",
+		"/api/v1/alert-rules",
+		"/api/v1/alert-rules/{ruleId}",
+		"/api/v1/alert-rules/{ruleId}/override",
+		"/api/v1/alert-rules/preview",
+		"/api/v1/notification-channels",
+		"/api/v1/notification-channels/{channelId}",
+		"/api/v1/notification-channels/{channelId}/test",
+		"/internal/alerting/rules/snapshot",
+		"/internal/alerting/firings",
+		"/internal/alerting/state",
+	},
+	"forwarding.yaml": {
+		"/api/v1/forwarding/rules",
+		"/api/v1/forwarding/rules/{ruleId}",
+		"/api/v1/forwarding/rules/{ruleId}/enable",
+		"/api/v1/forwarding/rules/{ruleId}/disable",
+		"/api/v1/forwarding/preview",
+		"/api/v1/forwarding/test",
+		"/api/v1/forwarding/status",
+		"/internal/forwarding/snapshot",
+		"/internal/forwarding/applied",
+		"/internal/forwarding/preview",
+		"/internal/forwarding/test",
 	},
 	"content.yaml": {
 		"/api/v1/content/boards",

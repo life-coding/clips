@@ -11,13 +11,15 @@
 |---|---|---|
 | [common.yaml](common.yaml) | 오류(RFC 9457), 커서 페이징, 시간(RFC 3339 UTC), `X-Request-Id`, `null`과 0의 구분, 인증 스킴 선언 | 아래 세 파일이 `$ref`로 참조 |
 | [data-query.yaml](data-query.yaml) | `POST /api/v1/logs/search`, `POST /api/v1/stats/query`, `POST /api/v1/query/compare`, `GET /api/v1/logs/fields`, `GET /api/v1/logs/presets`, `GET /api/v1/logs/device-types`(로그가 있는 장비 유형, A8), `GET /api/v1/dictionaries{,/{name}}`. 장비 유형 정의 초안 `DeviceTypeDefinition`(A8, 사용자 미확정) | H(구현), J, I |
-| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`(S5: 장비별·미등록·후보·격리·설정 적용 지표, `include`), `GET /internal/listeners{,/{id}}`(ingest가 연 리스너, **조회만** S5), `/api/v1/ops/pipeline{,/stream}`(S5: DB 상태·설정 리비전), `/api/v1/ops/listeners{,/{id}}`(S5: **저장**·`PUT`, `device_type`·`format_version` 제거), `POST /api/v1/ops/listeners/{id}/test-logs`(S5), `/api/v1/ops/loadgen` | C·D·E·F·G(노출), H(저장·합산), J, I |
+| [ops-metrics.yaml](ops-metrics.yaml) | `GET /internal/metrics`(S5: 장비별·미등록·후보·격리·설정 적용 지표, `include`), `GET /internal/listeners{,/{id}}`(ingest가 연 리스너, **조회만** S5), `/api/v1/ops/pipeline{,/stream}`(S5: DB 상태·설정 리비전), `/api/v1/ops/listeners{,/{id}}`(S5: **저장**·`PUT`, `device_type`·`format_version` 제거), `POST /api/v1/ops/listeners/{id}/test-logs`(S5), `/api/v1/ops/loadgen`. **S24:** `/internal/metrics?devices_since=`(바뀐 장비만 — 로그 끊김 1초 판정), `ProcessMetrics.forwarding`(전송 규칙 지표), realtime·forwarder 지표 포트(9301·9401) | C·D·E·F·G(노출), H(저장·합산), J, I |
 | [ingest.yaml](ingest.yaml) | `POST /api/v1/ingest/raw` — HTTP 수집(NDJSON `{"raw": ...}`), **장비별 토큰 필수**(S5), 상한, 역압·재시도 규칙 | D·E(ingest HTTP 리스너 구현), B(loggen) |
 | [device-registry.yaml](device-registry.yaml) | **S5.** 장비 대장: `/api/v1/devices{,/{id}}`(등록·수정·삭제됨 표시), `/api/v1/devices/{id}/tokens{,/{tokenId}}`(HTTP 수집 토큰), `GET /api/v1/devices/unregistered`, `GET /api/v1/devices/status`, `/api/v1/device-types{,/{code}}`(사용자 정의 1000+). 명세 [docs/spec/ingest-config.md](../../docs/spec/ingest-config.md) | H9(구현), J11 |
 | [ingest-config.yaml](ingest-config.yaml) | **S5.** 수신 설정 전달: `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied`, `GET /api/v1/ingest/config/revision`, 격리 보관 내부 경로 `GET /internal/quarantine`·`POST /internal/quarantine/reprocess`. 리비전 규칙, **상한(IC-N3) 표**, 스냅샷 `digest` | H9(server 쪽), D4(ingest 쪽), J11(리비전 조회) |
 | [content.yaml](content.yaml) | **S6.** 보안 콘텐츠: `GET /api/v1/content/boards`(메뉴용 화면 목록, 장비 없는 유형은 `enabled: false` — SC-D4), `GET /api/v1/content/boards/{boardId}`(배치 + 펼친 위젯 정의). **위젯 데이터 실행 경로는 없다** — 화면이 `stats/query`·`logs/search`·`devices/status`를 직접 부른다(SC-D6). 원천 형식은 [spec/content](../content/README.md) | H14(구현), J14 |
 | [remote-query.yaml](remote-query.yaml) | **내부.** 원격 `QueryEngine` 프로토콜: `POST /internal/query/{search,aggregate,count}`, `GET /internal/query/engine`. 검색은 NDJSON 스트림 | G(store-lucene이 열고, server의 원격 어댑터가 부른다). 형식 원본 `spec/interfaces/query-engine.md` §9 |
 | [log-onboarding.yaml](log-onboarding.yaml) | **초안(J5).** 로그 유형 등록: `GET /api/v1/ingest/candidates{,/{id}}`(카운터), `GET /api/v1/ingest/candidates/{id}/quarantine`·`POST …/reprocess`(S5: 격리 보관 원본 7일·재처리), `GET /api/v1/ingest/unmatched/stream`(SSE, 실시간 보기), `POST /api/v1/ingest/suggestion`, `GET /api/v1/ingest/ocsf/classes`, `/api/v1/ingest/log-types{,/{id},/{id}/draft,/{id}/versions,/{id}/activations}`, `POST /api/v1/ingest/mapping-preview`. 화면 설계 [docs/ui/log-onboarding.md](../../docs/ui/log-onboarding.md). 구현은 엔진 결정(D1) 뒤 | J(목·화면). server 구현 흐름은 미정 |
+| [alerting.yaml](alerting.yaml) | **S24.** 알람(확정 v2 [alerting.md](../../docs/spec/alerting.md)): `/api/v1/alerts{,/{id}}`·`…/{ack,assign,resolve,reopen,memos}`(처리 상태 AL-R2), `/api/v1/alert-rules{,/{id},/{id}/override}`(사용자 룰·기본 룰 덮어쓰기), `POST /api/v1/alert-rules/preview`(7일 미리보기 = 작업 `alerting.preview`, 60초 상한·환산 AL-D26), `/api/v1/notification-channels{,/{id},/{id}/test}`(메일·Webhook, 비밀 쓰기 전용), **Webhook 발신 본문·서명**(`webhooks.alertNotification`, `X-Webhook-Signature: v1=HMAC-SHA256`), 내부 `/internal/alerting/{rules/snapshot,firings,state}`(realtime ↔ server, 규약 [spec/interfaces/realtime-alerting.md](../interfaces/realtime-alerting.md)). 룰 형식 원본 [spec/content/alert-rule.schema.json](../content/alert-rule.schema.json) | H(server), R(realtime), J |
+| [forwarding.yaml](forwarding.yaml) | **S24.** 로그 전송(확정 v1 [forwarding.md](../../docs/spec/forwarding.md)): `/api/v1/forwarding/rules{,/{id},/{id}/enable,/{id}/disable}`, `POST /api/v1/forwarding/{preview,test}`, `GET /api/v1/forwarding/status`, 내부 `/internal/forwarding/{snapshot,applied}`(server가 연다, long-poll — IC-D6 모양, 전송 전용 리비전 FW-D7)·`/internal/forwarding/{preview,test}`(forwarder가 연다, FW-D12). 지표는 ops-metrics.yaml `ForwarderMetrics` | server(T5), forwarder(T3), J(T6) |
 | [loadgen.yaml](loadgen.yaml) | **초안(B3).** 부하 생성 도구(loggen `serve`)가 **직접** 여는 API: `/api/v1/loadgen/{info,catalog,targets,templates,scenarios,runs}` — 대상·템플릿 편집·필드 생성기·시나리오(단계 부하, CLI와 같은 파일)·실시간 상태·이력·저장 건수 대조. 제품 server 계약이 아니다. 기존 `/api/v1/ops/loadgen`(ops-metrics)은 그대로 | B(구현), loggen 웹 화면 |
 
 질의의 **IR 모양은 여기서 정하지 않는다.** 원본은 `spec/ir/*.schema.json`이고, OpenAPI는
@@ -209,6 +211,27 @@
 런타임에 없는 지표(Go 프로세스의 JVM heap)는 `resources[].runtime`으로 구분한다.
 이것은 **"수집 실패"가 아니다.** 수집 실패는 `processes[].status`가 나타낸다.
 
+### 3.6 로그 전송 — `data.forwarding.*` (S24)
+
+forwarder가 `ProcessMetrics.forwarding`으로 낸다(forwarding.md §4.12). 규칙별 행이고 라벨은 `rule_id`다 — **대상 주소·규칙 이름을 라벨로 쓰지 않는다**(바뀌면 시계열이 끊긴다).
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.forwarding.state` | `forwarding.rules[].state` | `rule_id` |
+| `data.forwarding.sent.records_total` | `forwarding.rules[].sent_records_total` | `rule_id` |
+| `data.forwarding.sent.bytes_total` | `forwarding.rules[].sent_bytes_total` | `rule_id` |
+| `data.forwarding.sent.eps` | `forwarding.rules[].eps` | `rule_id` |
+| `data.forwarding.sent.bytes_per_sec` | `forwarding.rules[].bytes_per_sec` | `rule_id` |
+| `data.forwarding.lag_records` · `lag_seconds` | `forwarding.rules[].lag_records` · `lag_seconds` | `rule_id` (같은 값이 `data.journal.consumer.lag_*`의 `consumer=forward-<rule_id>`에도 있다) |
+| `data.forwarding.hold_ratio` | `forwarding.rules[].hold_ratio` | `rule_id` |
+| `data.forwarding.send.errors_total` | `forwarding.rules[].send_errors_total` | `rule_id` |
+| `data.forwarding.truncated_total` · `sanitized_total` · `filtered_total` | `forwarding.rules[].truncated_records_total` · `sanitized_records_total` · `filtered_records_total` | `rule_id` |
+| `data.forwarding.gaps_total` | `forwarding.rules[].gaps_total` | `rule_id` |
+| `data.forwarding.e2e_latency.p95_ms` | `forwarding.rules[].e2e_latency_p95_ms` | `rule_id` |
+| `data.forwarding.config.applied_revision` | `forwarding.applied_revision` | – |
+
+`state`·`disconnected_since`·`gaps[]`·`last_error`는 화면·알람용 값이지 시계열이 아니다(Prometheus 내보내기는 O3).
+
 ## 4. 누가 무엇을 쓰나
 
 | 흐름 | 쓰는 것 |
@@ -221,6 +244,10 @@
 | D, E | `/internal/metrics`의 `ingest`, `stages[]`의 `recv`·`parse`를 노출. `ingest.yaml` 구현. `GET /internal/listeners`(조회만, S5). 함께 띄울 때 `instance`(`go`·`java`)와 지표 포트(9101·9102) 권고를 따른다(S4). S5(D4): 스냅샷 가져가기·적용 보고(`ingest-config.yaml`), 장비 토큰(ingest.yaml), 격리 보관·`/internal/quarantine*`, `include` 지표 |
 | I (bench) | `meta.took_ms`·`store_took_ms`·`scanned_rows`, `POST /api/v1/query/compare`, `/api/v1/ops/pipeline`. 부하는 `/api/v1/ops/loadgen`을 쓰지 않고 부하 생성 코드를 직접 불러 쓴다(`run-bench.sh`는 loggen을 따로 띄운다). 네트워크 포함 비교는 `took_ms`, 제외 비교는 `store_took_ms` |
 | J (콘솔) | 전부. 특히 `/api/v1/ops/pipeline/stream`(SSE)와 `processes[].status` |
+| H (S24) | `alerting.yaml` 공개 경로 전부·`/internal/alerting/{rules/snapshot,firings}`, 상태 평가기가 `/internal/metrics?include=devices&devices_since=`(바뀐 장비만, 1초)로 로그 끊김 판정, `forwarding.yaml`의 server 쪽(T5) |
+| R (realtime, S24) | `/internal/alerting/rules/snapshot`을 가져가고 `/internal/alerting/firings`로 넘김, `/internal/alerting/state`·`/internal/metrics`(포트 9301)를 연다 |
+| forwarder (S24) | `/internal/forwarding/{snapshot,applied}`를 부르고 `/internal/forwarding/{preview,test}`·`/internal/metrics`(`forwarding`, 포트 9401)를 연다 |
+| D (S24) | `/internal/metrics`의 `devices_since`·`by_device_mode`·`by_device_cursor`(바뀐 장비만) |
 
 **web은 ingest·journal에 직접 붙지 않는다.** 항상 clips-server를 거친다. `/internal/`은
 외부 노출 금지다 (ADR-0008).

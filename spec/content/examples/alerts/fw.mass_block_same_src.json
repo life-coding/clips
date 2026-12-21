@@ -1,0 +1,19 @@
+{
+  "$comment": "예제(S24). alerting.md §4.4.1 #7. 필드·값(차단 = action deny)과 임계 1분 1,000건은 추정이다 — A가 OCSF 매핑에서 확인해 실제 콘텐츠에 적는다.",
+  "version": "v0",
+  "id": "fw.mass_block_same_src",
+  "rule_version": 1,
+  "spec_ref": "AL-G1",
+  "kind": "realtime",
+  "title": "방화벽: 같은 출발지 대량 차단",
+  "help": "한 곳에서 짧은 시간에 많이 막히면 스캔이나 공격 시도일 가능성이 크다",
+  "applies_to": ["NGFW"],
+  "scope": "tenant",
+  "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
+  "threshold": { "window": "1m", "count_gte": 1000 },
+  "group_by": ["src_ip"],
+  "suppress": "15m",
+  "severity": "high",
+  "auto_resolve": false,
+  "default_enabled": true
+}
