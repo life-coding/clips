@@ -1,7 +1,8 @@
 {
   "settings": {
-    "data.journal.root": "/var/journal",
-    "data.journal.mode": "durable",
+    "data.journal.mode": "performance",
+    "data.journal.root": "/dev/shm/journal",
+    "data.journal.spill_root": "/var/journal",
     "data.ingest.metrics_addr": "127.0.0.1:9101"
   },
   "listeners": [

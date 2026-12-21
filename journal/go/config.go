@@ -136,6 +136,10 @@ type Config struct {
 	// durable → performance는 비워 두어도 된다: 옛 root가 새 SpillRoot라고 본다(docs/poc/journal-mode-compare.md §5.3).
 	PreviousRoot string
 
+	// PreviousSpillRoot는 performance → durable에서 새 Root가 옛 spill_root가 아닐 때 옛 spill_root다
+	// (data.journal.previous_spill_root). MigrateMode가 그 세그먼트도 새 Root로 옮긴다. 비우면 Root가 옛 spill_root여야 한다.
+	PreviousSpillRoot string
+
 	// SegmentBytes는 세그먼트 사전 할당 크기(file_size_target)다.
 	SegmentBytes int64
 

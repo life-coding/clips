@@ -73,7 +73,9 @@ tmpfs의 꼬리를 잃는다(같은 문서 §5, `modeswitch_test.go`). 그래서
 (ingest-go가 시작 때 부른다, C10). 옛 자리에 head가 있으면 세그먼트·소비자 위치·written·세대를 새 자리에 복사하고, **head를
 마지막에 복사한 뒤 옛 head를 지우는 것이 커밋**이다. 커밋 뒤에만 옛 자리의 옮긴 파일을 지운다. 커밋 전에 실패하면 새 자리에
 만든 파일만 치우고 옛 모드 설정을 돌려준다 — 옛 자리를 그대로 읽는다. 옛 자리는 `data.journal.previous_root`, 없으면
-performance일 때 `spill_root`다(durable → performance에서 새 `spill_root` = 옛 `root`). 경계 상황은 `modemigrate_test.go`가 고정한다.
+performance일 때 `spill_root`다(durable → performance에서 새 `spill_root` = 옛 `root`). performance → durable의 옛 spill은 새 `root`이거나
+`data.journal.previous_spill_root`다 — 세대 파일로 확인하고, 맞지 않으면 옮기지 않고 `ErrOldSpillUnknown`으로 시작을 멈춘다(옛 spill의 미소비
+구간을 조용히 잃지 않게). 경계 상황은 `modemigrate_test.go`가 고정한다.
 
 ---
 
@@ -88,6 +90,7 @@ performance일 때 `spill_root`다(durable → performance에서 새 `spill_root
 | `data.journal.spill_root` | – | sealed 세그먼트가 옮겨 가는 디스크 디렉터리. performance 모드에서 필수 |
 | `data.journal.mode` | `performance` | `performance` 또는 `durable` |
 | `data.journal.previous_root` | – | 모드를 바꾸기 전 `root`. `MigrateMode`만 읽는다. performance → durable에서 옛 tmpfs 자리를 알려 준다 |
+| `data.journal.previous_spill_root` | – | performance → durable에서 새 `root`가 옛 `spill_root`가 아닐 때 옛 `spill_root`. 그 세그먼트도 새 `root`로 옮긴다 |
 | `data.journal.segment_bytes` | 256MiB | 세그먼트 사전 할당 크기(`file_size_target`) |
 | `data.journal.block_bytes` | 256KiB | 목표 블록 크기(`block_bytes_target`). 64KiB~1MiB |
 | `data.journal.write_align_bytes` | 8 | 블록 시작 정렬 단위. **RAID stripe 크기의 배수로 맞춘다** |

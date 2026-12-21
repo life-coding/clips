@@ -18,11 +18,12 @@ go run ./services/ingest/go/cmd/ingest-go -config services/ingest/go/ingest.exam
 
 | 전환 | 새 설정 |
 |---|---|
-| performance → durable | `mode=durable`, `root=<옛 spill_root>`, **`previous_root=<옛 tmpfs root>`** — durable 설정에는 옛 tmpfs 자리가 없어 알려 줘야 한다 |
+| performance → durable | `mode=durable`, `root=<옛 spill_root>`, **`previous_root=<옛 tmpfs root>`** — durable 설정에는 옛 tmpfs 자리가 없어 알려 줘야 한다. `root`를 다른 곳에 두면 `previous_spill_root=<옛 spill_root>`도 적는다(옛 spill의 세그먼트도 옮긴다) |
 | durable → performance | `mode=performance`, `root=<새 tmpfs>`, `spill_root=<옛 root>` (`previous_root`는 비워도 된다) |
 
 옮기지 못하면(옛 자리에 다른 writer가 떠 있다, 디스크 오류 등) 새 자리에 만든 것만 치우고 **옛 모드 설정으로 옛 자리를
-그대로 연다.** 경고 로그가 남고, 원인을 고친 뒤 다시 시작하면 다시 옮긴다. 결과는 로그(`모드 전환: ...`)로 남고, 걸린 시간은
+그대로 연다.** 경고 로그가 남고, 원인을 고친 뒤 다시 시작하면 다시 옮긴다. 예외: performance → durable에서 옛 spill 자리를 확인하지
+못하면(새 `root`가 옛 `spill_root`가 아니고 `previous_spill_root`도 없거나 틀림) 옛 모드 설정을 만들 수 없어 **시작을 멈춘다**(오류에 맞출 키가 나온다). 결과는 로그(`모드 전환: ...`)로 남고, 걸린 시간은
 `last_recovery_ms`에 들어간다.
 
 ## 내부 포트 (`data.ingest.metrics_addr`, 기본 `127.0.0.1:9101`)

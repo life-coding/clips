@@ -57,7 +57,8 @@ type MigrationReport struct {
 }
 
 // MigrateMode는 cfg로 writer를 열기 **전에** 부른다. 옛 모드 자리에 남은 스트림 상태(head가 있다)를 cfg의 자리로 옮기고,
-// 열 설정을 돌려준다: none·moved면 cfg, failed면 옛 모드 설정(Fallback)이다. 돌려준 설정의 오류(검증 실패)만 error다.
+// 열 설정을 돌려준다: none·moved면 cfg, failed면 옛 모드 설정(Fallback)이다. error는 설정 검증 실패와 ErrOldSpillUnknown
+// (열 설정이 없다 — 호출자는 시작을 멈춘다)뿐이다.
 //
 // 옛 자리:
 //   - cfg.PreviousRoot가 있으면 그것.
@@ -65,8 +66,11 @@ type MigrationReport struct {
 //     리포트 §5.3의 절차다. performance로 평소 시작할 때는 spill에 head가 없으므로 none이다.
 //   - 없고 cfg가 durable이면 찾을 수 없다(옛 tmpfs 자리는 설정에 없다). head를 잃은 흔적이 있으면 그 키를 쓰라고 경고만 한다.
 //
-// 가정: performance → durable에서 새 root = 옛 spill_root(리포트 §5.3). 옛 spill의 세그먼트·세대·소비자 사본이 이미
-// 거기 있어 tmpfs의 것만 옮기면 된다. 다르면 옛 spill의 세그먼트는 옮기지 않는다(그 자리를 모른다).
+// performance → durable의 옛 spill: 기본은 새 root = 옛 spill_root(리포트 §5.3)다 — 옛 spill의 세그먼트·세대·소비자 사본이 이미
+// 거기 있어 tmpfs의 것만 옮긴다. 다르면 cfg.PreviousSpillRoot에 옛 spill_root를 적는다 — 그 세그먼트도 새 root로 옮긴다.
+// 어느 쪽인지는 세대 파일로 확인한다(performance writer는 세대를 tmpfs와 spill 둘 다에 둔다, §8.1): 옛 spill 후보의 세대가
+// 옛 tmpfs의 세대와 같지 않으면 **ErrOldSpillUnknown**을 돌려준다. 이때는 열 설정이 없다 — 옛 spill 자리를 모르므로 옛 모드
+// 설정도 만들 수 없고, 틀린 spill로 열면 소비자가 아직 읽지 않은 옛 spill 구간을 조용히 건너뛸 수 있다. 호출자는 시작을 멈춘다.
 //
 // 다른 프로세스가 옛 자리나 새 자리의 writer 잠금을 잡고 있으면 failed다. 결과는 cfg.Logger로도 남긴다.
 // 스레드 안전성: 같은 스트림에 대해 동시에 부르지 않는다(시작 때 한 번).
@@ -90,6 +94,11 @@ func MigrateMode(cfg Config) (Config, MigrationReport, error) {
 	err := m.run()
 	m.rep.Duration = time.Since(start)
 	switch {
+	case errors.Is(err, ErrOldSpillUnknown):
+		m.rep.Outcome, m.rep.Err = MigrationFailed, err
+		log.Error("모드 전환: 옛 spill 자리를 알 수 없어 옮기지 않았다. 옛 자리는 그대로다 — 설정을 맞춘 뒤 다시 시작한다",
+			"from", m.rep.From, "to", m.rep.To, "error", err)
+		return cfg, m.rep, fmt.Errorf("journal: 모드 전환: %w", err)
 	case err != nil:
 		fallback := fallbackConfig(cfg, srcRoot)
 		if verr := fallback.validate(); verr != nil {
@@ -139,13 +148,16 @@ func warnIfLostWithoutPrevious(cfg Config, lay layout, warn func(string, ...any)
 // 바이트 한도는 같은 종류의 저장소끼리 넘긴다(디스크 한도 → 디스크). tmpfs 한도는 0(파일시스템 용량)이다.
 func fallbackConfig(cfg Config, srcRoot string) Config {
 	fb := cfg
-	fb.PreviousRoot = ""
+	fb.PreviousRoot, fb.PreviousSpillRoot = "", ""
 	if cfg.Mode == ModePerformance {
 		fb.Mode, fb.Root, fb.SpillRoot = ModeDurable, srcRoot, ""
 		fb.PrimaryMaxBytes, fb.SpillMaxBytes = cfg.SpillMaxBytes, 0
 		return fb
 	}
 	fb.Mode, fb.Root, fb.SpillRoot = ModePerformance, srcRoot, cfg.Root
+	if cfg.PreviousSpillRoot != "" {
+		fb.SpillRoot = cfg.PreviousSpillRoot
+	}
 	fb.PrimaryMaxBytes, fb.SpillMaxBytes = 0, cfg.PrimaryMaxBytes
 	return fb
 }
@@ -161,6 +173,41 @@ type migration struct {
 	created []string
 	// moved는 커밋 뒤 옛 자리에서 지울 파일이다.
 	moved []string
+	// oldSpill은 performance → durable에서 새 root가 아닌 옛 spill 스트림 디렉터리다(PreviousSpillRoot). 없으면 빈 문자열.
+	oldSpill string
+}
+
+// ErrOldSpillUnknown은 performance → durable에서 옛 spill 자리를 확인하지 못했다는 뜻이다(MigrateMode 주석). 옮기지 않았고
+// 옛 자리는 그대로다. 운영자가 root를 옛 spill_root로 맞추거나 previous_spill_root를 적어야 한다.
+var ErrOldSpillUnknown = errors.New("옛 spill 자리를 알 수 없다")
+
+// resolveOldSpill은 옛 모드가 performance(새 모드 durable)일 때 옛 spill 자리를 정하고 세대로 확인한다.
+func (m *migration) resolveOldSpill() error {
+	if m.cfg.Mode != ModeDurable {
+		return nil
+	}
+	root, how := m.cfg.Root, KeyRoot
+	if m.cfg.PreviousSpillRoot != "" {
+		root, how = m.cfg.PreviousSpillRoot, KeyPreviousSpillRoot
+	}
+	dir := filepath.Join(root, m.cfg.Stream)
+	srcGen, srcOK, err := readGenerationAt(filepath.Join(m.src.primaryDir, generationFile))
+	if err != nil {
+		return err
+	}
+	spillGen, spillOK, err := readGenerationAt(filepath.Join(dir, generationFile))
+	if err != nil {
+		return err
+	}
+	if !srcOK || !spillOK || srcGen != spillGen {
+		return fmt.Errorf("%w: %s(%s)의 세대가 옛 tmpfs %s의 세대와 같지 않다 — 옛 spill에 소비자가 아직 읽지 않은 세그먼트가 있으면 "+
+			"새 자리에서 닿지 않는다. %s를 옛 %s로 맞추거나 %s에 옛 %s를 적는다",
+			ErrOldSpillUnknown, dir, how, m.src.primaryDir, KeyRoot, KeySpillRoot, KeyPreviousSpillRoot, KeySpillRoot)
+	}
+	if !samePath(dir, m.lay.primaryDir) {
+		m.oldSpill = dir
+	}
+	return nil
 }
 
 func (m *migration) run() error {
@@ -184,6 +231,9 @@ func (m *migration) run() error {
 		return err
 	}
 	defer unlock()
+	if err = m.resolveOldSpill(); err != nil {
+		return err
+	}
 
 	dstHead, err := readFile(m.lay.headPath())
 	switch {
@@ -250,9 +300,9 @@ func (m *migration) copyAll() error {
 	if err := m.checkNoStrayPrimarySegments(); err != nil {
 		return err
 	}
-	srcSegs, dstSegs := m.src.segmentsDir(locationPrimary), m.segmentDest()
-	if !samePath(srcSegs, dstSegs) {
-		if err := m.copySegments(srcSegs, dstSegs); err != nil {
+	// 옛 spill을 먼저, tmpfs를 나중에 복사한다. 같은 base_offset이 둘 다에 있으면(spill 도중 멈춤) tmpfs 쪽이 원본이다(listSegments).
+	for _, srcSegs := range m.segmentSources() {
+		if err := m.copySegments(srcSegs, m.segmentDest()); err != nil {
 			return err
 		}
 	}
@@ -395,10 +445,28 @@ func (m *migration) rollback(cause error) error {
 	return cause
 }
 
+// segmentSources는 새 자리로 옮길 옛 세그먼트 디렉터리다(옛 spill → 옛 primary 순서). 새 자리와 같은 디렉터리는 뺀다.
+func (m *migration) segmentSources() []string {
+	var dirs []string
+	for _, d := range []string{m.oldSpill, m.src.primaryDir} {
+		if d == "" {
+			continue
+		}
+		if segs := filepath.Join(d, "segments"); !samePath(segs, m.segmentDest()) {
+			dirs = append(dirs, segs)
+		}
+	}
+	return dirs
+}
+
 // collectMoved는 정리를 이어 할 때 옮긴 파일 목록을 다시 만든다. 새 자리에 같은 이름이 있는 옛 파일만이다.
 func (m *migration) collectMoved() {
-	srcSegs, dstSegs := m.src.segmentsDir(locationPrimary), m.segmentDest()
-	if entries, err := os.ReadDir(srcSegs); err == nil && !samePath(srcSegs, dstSegs) {
+	dstSegs := m.segmentDest()
+	for _, srcSegs := range m.segmentSources() {
+		entries, err := os.ReadDir(srcSegs)
+		if err != nil {
+			continue
+		}
 		for _, e := range entries {
 			base, perr := format.ParseSegmentName(e.Name())
 			if perr != nil || e.IsDir() {

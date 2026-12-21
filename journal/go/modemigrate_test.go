@@ -326,6 +326,7 @@ func relTo(t *testing.T, root, path string) string {
 func TestDefaultModeAndPreviousRootKey(t *testing.T) {
 	cfg, err := LoadConfig(format.StreamReceived, map[string]string{
 		KeyRoot: "/dev/shm/journal", KeySpillRoot: "/var/lib/journal", KeyPreviousRoot: " /var/lib/old ",
+		KeyPreviousSpillRoot: "/var/lib/old-spill",
 	})
 	if err != nil {
 		t.Fatalf("LoadConfig: %v", err)
@@ -336,8 +337,90 @@ func TestDefaultModeAndPreviousRootKey(t *testing.T) {
 	if cfg.PreviousRoot != "/var/lib/old" {
 		t.Errorf("PreviousRoot = %q", cfg.PreviousRoot)
 	}
+	if cfg.PreviousSpillRoot != "/var/lib/old-spill" {
+		t.Errorf("PreviousSpillRoot = %q", cfg.PreviousSpillRoot)
+	}
 	// spill_root 없이 기본 모드면 거절한다 — 운영자가 디스크 자리를 정해야 한다.
 	if _, err := LoadConfig(format.StreamReceived, map[string]string{KeyRoot: "/dev/shm/journal"}); err == nil {
 		t.Error("기본(performance) 모드에서 spill_root 없이 통과했다")
 	}
+}
+
+// newPerfToDurableElsewhere는 performance → durable에서 새 root를 옛 spill_root가 아닌 곳(disk2)으로 잡은 경우다.
+// 옛 spill에는 spill된 세그먼트(소비자가 아직 읽지 않은 구간 포함)가 있다.
+func newPerfToDurableElsewhere(t *testing.T) switchEnv {
+	s := newPerfToDurable(t)
+	s.after.Root = filepath.Join(filepath.Dir(s.before.Root), "disk2")
+	s.after.PreviousRoot = s.before.Root
+	return s
+}
+
+// TestMigrateModeUnknownOldSpill: 새 root가 옛 spill_root가 아니고 previous_spill_root가 없거나 틀리면, 옛 spill의 세그먼트가
+// 새 자리에서 닿지 않으므로 옮기지 않고 ErrOldSpillUnknown으로 시작을 멈춘다. 옛 자리(tmpfs·spill)는 그대로다.
+func TestMigrateModeUnknownOldSpill(t *testing.T) {
+	for _, tc := range []struct{ name, prevSpill string }{
+		{"previous_spill_root 없음", ""},
+		{"previous_spill_root가 틀림", "wrong"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := newPerfToDurableElsewhere(t)
+			if tc.prevSpill != "" {
+				s.after.PreviousSpillRoot = filepath.Join(filepath.Dir(s.before.Root), tc.prevSpill)
+			}
+			s.fill(t)
+			old := newLayout(s.before)
+			oldHead, err := os.ReadFile(old.headPath())
+			if err != nil {
+				t.Fatal(err)
+			}
+			beforeFiles := treeFiles(t, s.before.SpillRoot)
+			primaryBefore, spillBefore := (&testEnv{cfg: s.before}).segmentFiles(t)
+			if spillBefore == 0 {
+				t.Fatal("옛 spill에 세그먼트가 있어야 시험이 된다")
+			}
+
+			_, rep, err := MigrateMode(s.after)
+			if !errors.Is(err, ErrOldSpillUnknown) || rep.Outcome != MigrationFailed {
+				t.Fatalf("MigrateMode = %+v, %v. want failed·ErrOldSpillUnknown", rep, err)
+			}
+			for _, want := range []string{KeyPreviousSpillRoot, KeySpillRoot} {
+				if !bytes.Contains([]byte(err.Error()), []byte(want)) {
+					t.Errorf("오류가 맞출 설정(%s)을 말하지 않는다: %v", want, err)
+				}
+			}
+			if got, rerr := os.ReadFile(old.headPath()); rerr != nil || !bytes.Equal(got, oldHead) {
+				t.Fatalf("옛 head가 바뀌었다(%v)", rerr)
+			}
+			if _, serr := os.Stat(newLayout(s.after).headPath()); !errors.Is(serr, os.ErrNotExist) {
+				t.Fatalf("새 head가 생겼다(%v)", serr)
+			}
+			if p, sp := (&testEnv{cfg: s.before}).segmentFiles(t); p != primaryBefore || sp != spillBefore {
+				t.Fatalf("옛 세그먼트 수가 바뀌었다: primary %d→%d, spill %d→%d", primaryBefore, p, spillBefore, sp)
+			}
+			afterFiles := treeFiles(t, s.before.SpillRoot)
+			for f := range beforeFiles {
+				if !afterFiles[f] {
+					t.Errorf("옛 spill의 파일이 사라졌다: %s", f)
+				}
+			}
+			if entries, _ := os.ReadDir(newLayout(s.after).segmentsDir(locationPrimary)); len(entries) != 0 {
+				t.Errorf("새 자리에 세그먼트 복사본이 남았다: %d개", len(entries))
+			}
+		})
+	}
+}
+
+// TestMigrateModeWithPreviousSpillRoot: previous_spill_root를 적으면 옛 spill과 옛 tmpfs의 세그먼트를 모두 새 root로 옮긴다.
+func TestMigrateModeWithPreviousSpillRoot(t *testing.T) {
+	s := newPerfToDurableElsewhere(t)
+	s.after.PreviousSpillRoot = s.before.SpillRoot
+	gen := s.fill(t)
+	cfg, rep, err := MigrateMode(s.after)
+	if err != nil || rep.Outcome != MigrationMoved || rep.CleanupErr != nil {
+		t.Fatalf("MigrateMode = %+v, %v. want moved", rep, err)
+	}
+	if p, sp := (&testEnv{cfg: s.before}).segmentFiles(t); p != 0 || sp != 0 {
+		t.Errorf("옛 자리에 세그먼트가 남았다: tmpfs %d, spill %d", p, sp)
+	}
+	verifyResume(t, cfg, gen)
 }
