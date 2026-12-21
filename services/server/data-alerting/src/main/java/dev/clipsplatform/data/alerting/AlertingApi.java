@@ -1,7 +1,7 @@
 package dev.clipsplatform.data.alerting;
 
 // 알람 공개 API (spec/openapi/alerting.yaml: /api/v1/alerts, /api/v1/alert-rules, /api/v1/notification-channels)와
-// 내부 경로 POST /internal/alerting/firings. HTTP 프레임워크를 모른다 — 바인딩(bootstrap)이 요청을 값으로 넘기고 응답 값을
+// 내부 경로 POST /internal/alerting/firings·GET /internal/alerting/rules/snapshot(long-poll, 작업 R1). HTTP 프레임워크를 모른다 — 바인딩(bootstrap)이 요청을 값으로 넘기고 응답 값을
 // 그대로 쓴다(수신 설정의 InternalConfigApi와 같은 방식).
 //
 // 권한: 세밀한 권한(x-permission)은 2단계다(사용자 결정 2026-12-21). 지금은 바꾸는 요청에 "읽기 관리자가 아닌가"만 본다
@@ -27,12 +27,18 @@ public final class AlertingApi {
     static final String RULES = "/api/v1/alert-rules";
     static final String CHANNELS = "/api/v1/notification-channels";
     static final String FIRINGS = "/internal/alerting/firings";
+    static final String RULE_SNAPSHOT = "/internal/alerting/rules/snapshot";
+
+    /** alerting.yaml getRealtimeRuleSnapshot wait.maximum. */
+    static final int MAX_WAIT_SECONDS = 60;
 
     /** 시험 발송 간격(alerting.yaml testNotificationChannel "채널당 5초에 한 번"). */
     static final long TEST_INTERVAL_NANOS = 5_000_000_000L;
 
     private static final Pattern REQUEST_ID = Pattern.compile("^[A-Za-z0-9._-]{1,128}$");
     private static final Pattern CHANNEL_ID = Pattern.compile("^[a-z0-9][a-z0-9_-]{0,63}$");
+    /** alerting.yaml getRealtimeRuleSnapshot instance: 1~64자. 로그에 다시 쓰일 수 있어 공백·제어 문자 없는 ASCII로 좁힌다. */
+    private static final Pattern INSTANCE = Pattern.compile("^[!-~]{1,64}$");
     private static final System.Logger LOG = System.getLogger(AlertingApi.class.getName());
 
     /** 응답 하나. */
@@ -58,7 +64,7 @@ public final class AlertingApi {
 
     /** 이 API의 내부 경로인가(내부 포트에서만 연다 — ADR-0008). */
     public static boolean handlesInternal(String path) {
-        return FIRINGS.equals(path);
+        return FIRINGS.equals(path) || RULE_SNAPSHOT.equals(path);
     }
 
     private static boolean under(String path, String prefix) {
@@ -101,7 +107,21 @@ public final class AlertingApi {
      * 내부 경로 요청 하나({@code POST /internal/alerting/firings}).
      */
     public Response handleInternal(String method, String path, Optional<String> requestId, String body) {
+        return handleInternal(method, path, Map.of(), requestId, body);
+    }
+
+    /**
+     * 내부 경로 요청 하나. {@code GET /internal/alerting/rules/snapshot}은 부르는 스레드를 최대 {@code wait}초 붙잡는다
+     * (가상 스레드를 전제한다 — 수신 설정 스냅샷과 같다).
+     *
+     * @param query 질의 인자(같은 이름이 여럿이면 첫 값)
+     */
+    public Response handleInternal(String method, String path, Map<String, String> query, Optional<String> requestId,
+            String body) {
         String id = requestId.filter(value -> REQUEST_ID.matcher(value).matches()).orElseGet(this::newRequestId);
+        if (RULE_SNAPSHOT.equals(path) && "GET".equals(method)) {
+            return ruleSnapshot(query, id);
+        }
         if (!FIRINGS.equals(path) || !"POST".equals(method)) {
             return problem(Rejection.notFound("그런 내부 경로가 없다"), id);
         }
@@ -121,6 +141,62 @@ public final class AlertingApi {
                     e.getCause() == null ? "-" : e.getCause().getClass().getName());
             return problem(new Rejection(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
                     "알람 저장소(PostgreSQL)를 쓸 수 없다. 같은 묶음을 다시 보낸다", List.of()), id);
+        }
+    }
+
+    // ---------------------------------------------------------------- 실시간 룰 스냅샷
+
+    /**
+     * alerting.yaml getRealtimeRuleSnapshot 표: since 생략 → 최신 200, 리비전 > since → 바로 200, 같고 wait > 0 → 바뀌면 200·아니면 304,
+     * since > 리비전(DB 복원) → 최신 200 + X-Rule-Revision-Reset, PostgreSQL을 못 읽음 → 503.
+     */
+    private Response ruleSnapshot(Map<String, String> query, String id) {
+        Optional<Long> since;
+        int wait;
+        try {
+            since = Optional.ofNullable(query.get("since")).map(Long::parseLong);
+            wait = Optional.ofNullable(query.get("wait")).map(Integer::parseInt).orElse(0);
+        } catch (NumberFormatException e) {
+            return problem(Rejection.badRequest("since·wait는 정수다"), id);
+        }
+        Optional<String> instance = Optional.ofNullable(query.get("instance"));
+        if (since.filter(value -> value < 0).isPresent() || wait < 0 || wait > MAX_WAIT_SECONDS
+                || instance.filter(name -> !INSTANCE.matcher(name).matches()).isPresent()) {
+            return problem(Rejection.badRequest("since는 0 이상, wait는 0~" + MAX_WAIT_SECONDS + "초, instance는 1~64자다"), id);
+        }
+        RealtimeRuleSnapshots snapshots = alerting.realtimeSnapshots();
+        RuleRevisionSignal signal = alerting.ruleRevisions();
+        try {
+            long known = signal.current();
+            if (known == RuleRevisionSignal.UNKNOWN || since.filter(value -> value > signal.current()).isPresent()) {
+                // 모르거나 realtime이 앞서 보이면 DB를 직접 읽는다 — 다른 server의 커밋 알림을 아직 못 받았을 수 있다.
+                known = snapshots.storedRevision();
+                signal.observe(known);
+            }
+            if (since.isPresent() && since.get() == known && wait > 0) {
+                known = signal.awaitChange(known, java.time.Duration.ofSeconds(wait));
+            }
+            if (since.isPresent() && since.get() == known) {
+                return new Response(304, "application/json", Map.of("X-Request-Id", id), "");
+            }
+            RealtimeRuleSnapshots.Snapshot snapshot = snapshots.latest(known);
+            Map<String, String> headers = new LinkedHashMap<>();
+            headers.put("X-Request-Id", id);
+            headers.put("ETag", "\"" + snapshot.revision() + "\"");
+            if (since.isPresent() && snapshot.revision() < since.get()) {
+                headers.put("X-Rule-Revision-Reset", "true");
+            }
+            return new Response(200, "application/json", headers, snapshot.body());
+        } catch (InterruptedException e) {
+            // server가 닫히는 중이다. realtime은 지금 룰로 계속 돌고 다시 묻는다.
+            Thread.currentThread().interrupt();
+            return problem(new Rejection(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                    "server가 닫히는 중이다", List.of()), id);
+        } catch (AlertingStorageException e) {
+            LOG.log(System.Logger.Level.WARNING, "실시간 룰 스냅샷 실패: request_id={0}, 원인={1}", id,
+                    e.getCause() == null ? "-" : e.getCause().getClass().getName());
+            return problem(new Rejection(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
+                    "알람 저장소(PostgreSQL)를 읽을 수 없다. 지금 룰로 계속 돌고 다시 묻는다", List.of()), id);
         }
     }
 

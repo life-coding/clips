@@ -14,6 +14,9 @@ dependencies {
     // Flyway (Apache License 2.0): data-ingest-config와 같은 버전. data 스키마에 이 모듈 전용 이력 표를 둔다(ADR-0005 결정 4).
     "implementation"("org.flywaydb:flyway-core:11.20.0")
     "runtimeOnly"("org.flywaydb:flyway-database-postgresql:11.20.0")
+    // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 실시간 룰 리비전 LISTEN(PGConnection.getNotifications, 작업 R1). server가 이미 쓰는
+    // 드라이버·버전이다(data-ingest-config와 같다) — 새 외부 의존성이 아니다.
+    "implementation"("org.postgresql:postgresql:42.7.8")
     // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만). 공유 데이터 소스를 생성자로 받는 자리(EI_EXPOSE_REP2)를 표시한다.
     "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")
     "testCompileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")

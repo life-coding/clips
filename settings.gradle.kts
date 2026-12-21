@@ -34,3 +34,6 @@ include("services:server:architecture-test")
 
 // PoC: Lucene 저장·조회
 include("services:store-lucene")
+
+// realtime: Journal received 소비자 `realtime` — 실시간 룰 평가·발동 넘김 (작업 R1, alerting.md §4.1·§4.3.2)
+include("services:realtime")

@@ -15,7 +15,8 @@
 | 클래스 | 하는 일 |
 |---|---|
 | `Alerting` | 입구. 마이그레이션·조립·`submit`(같은 프로세스의 판정기) |
-| `AlertingApi` | 공개 API(알람·룰·채널)와 내부 `POST /internal/alerting/firings`. HTTP를 모른다 |
+| `AlertingApi` | 공개 API(알람·룰·채널)와 내부 `POST /internal/alerting/firings`·`GET /internal/alerting/rules/snapshot`. HTTP를 모른다 |
+| `RealtimeRuleSnapshots`·`RuleRevisionSignal`·`RuleRevisionWatcher` | 실시간 룰 스냅샷(작업 R1): 켜진 realtime 룰 전부를 덮어쓰기 적용 값으로, 장비 유형은 코드(`DeviceTypeCodes`)로, digest(JCS + SHA-256). long-poll은 LISTEN `alerting_rule_revision`으로 깬다 |
 | `FiringIntake` | 발동 → 멱등(firing_id 10분) → 묶기·억제·유지보수 창 → 저장. 키마다 권고 잠금 |
 | `AlertHandling` | 확인·담당·해결·다시 열기·메모(alerting.yaml "상태 모델" 표) |
 | `AlertQueries` | 목록(키셋 커서, 심각도→마지막 발생)·상세(근거·활동 200·통지 50) |
@@ -36,6 +37,9 @@ PostgreSQL: `data` 스키마, 원본 `db/data-alerting`, 이력 표 `alerting_sc
 | 지연 계측 = 발동 수신 → 그 통지가 처음 어느 채널에 넘어간 때(`AlertingMetrics`), 채널별은 `notification_log.latency_ms` | AL-D25. `/internal/metrics`엔 자리가 없어(ops-metrics.yaml) 아직 프로세스 안에서만 |
 | SMTP는 직접 쓴다(새 의존성 없음), STARTTLS 없이 비밀번호를 보내지 않는다 | 릴레이 한 통이면 충분. 평문 비밀번호 노출 방지 |
 | 묶음 키 값의 NUL은 U+FFFD로 바꾸고 256자에서 자른다. 사용자 본문의 NUL은 400 | PostgreSQL text가 NUL을 받지 않는다 — 묶음 전체가 503으로 끝없이 재전송되지 않게 |
+| (R1) 스냅샷의 테넌트 = 기본 테넌트 0 + 룰·덮어쓰기 행이 있는 테넌트 | 테넌트 대장이 없다. 온프레미스 기본값은 0(ADR-0002) |
+| (R1) `applies_to`의 장비 유형 이름을 모르면 그 룰을 싣지 않는다. 풀이는 조립이 `Settings.deviceTypeCodes`로 넘긴다(기본: 모른다 → `"*"` 룰만) | 일부만 빼면 룰 뜻이 바뀌고 전부 빠지면 "모든 장비"가 된다. 장비 유형 표는 data-ingest-config가 가진다 — 직접 의존하지 않게 |
+| (R1) `CanonicalJson`을 data-ingest-config에서 복사 | 수신 설정 모듈(Flyway·콘텐츠)에 의존하지 않게. 공용 자리로 모으는 일은 R1 PR "남은 문제" |
 
 ## 4. 테스트
 
@@ -45,5 +49,6 @@ PostgreSQL: `data` 스키마, 원본 `db/data-alerting`, 이력 표 `alerting_sc
 ./gradlew :services:server:data-alerting:integrationTest
 ```
 
+`RealtimeRuleSnapshotIT`(작업 R1, DB `clips_r1`)가 실시간 룰 스냅샷의 내용·digest·long-poll(LISTEN으로 깸, 304)·리비전 되돌림을 본다.
 `NotificationE2eIT`가 발동 → 서명된 Webhook 수신 e2e와 실패 → 재시도 → 통지 실패 알람을, `AlertingIT`가 묶기·억제·유지보수 창·처리 전이·
 자동 해결·룰·채널·감사를 본다.

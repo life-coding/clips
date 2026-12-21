@@ -3,8 +3,8 @@ package dev.clipsplatform.data.alerting;
 // 알람 룰 저장 (alerting.yaml /api/v1/alert-rules, alerting.md §4.3·§4.4.2·§4.8). 작업 H30 범위는 "저장만" — 평가는 후속
 // (realtime #7·#8, 주기 룰 #9). 사용자 룰은 data.alert_rule, 기본 룰 덮어쓰기는 data.alert_rule_override다.
 //
-// 바꿀 때마다 알람 룰 리비전을 올리고 NOTIFY를 보낸다(realtime-alerting.md §2 — 실시간 룰 스냅샷의 번호). 스냅샷 경로
-// 자체는 realtime(#7)과 함께 붙인다. 바꾼 것은 같은 트랜잭션에 감사로 남긴다(AuditTrail).
+// 바꿀 때마다 알람 룰 리비전을 올리고 NOTIFY를 보낸다(realtime-alerting.md §2 — 실시간 룰 스냅샷의 번호). 스냅샷 경로는
+// RealtimeRuleSnapshots(작업 R1)다. 바꾼 것은 같은 트랜잭션에 감사로 남긴다(AuditTrail).
 
 import dev.clipsplatform.data.query.ir.FilterNode;
 import dev.clipsplatform.data.query.ir.IrError;
@@ -74,23 +74,26 @@ final class Rules {
 
     /** 기본 룰(덮어쓰기 적용) + 사용자 룰, ID 순. */
     List<RuleDefinition> list(long tenantId) {
-        return Tx.plain(dataSource, "알람 룰 목록", tx -> {
-            List<RuleDefinition> rules = new ArrayList<>();
-            for (RuleDefinition rule : builtin.all()) {
-                rules.add(withOverride(tx, tenantId, rule));
-            }
-            try (PreparedStatement statement = tx.prepareStatement(
-                    "SELECT * FROM data.alert_rule WHERE tenant_id = ? ORDER BY id")) {
-                statement.setLong(1, tenantId);
-                try (ResultSet rows = statement.executeQuery()) {
-                    while (rows.next()) {
-                        rules.add(userRule(rows));
-                    }
+        return Tx.plain(dataSource, "알람 룰 목록", tx -> list(tx, tenantId));
+    }
+
+    /** 같은 트랜잭션에서 읽는다(실시간 룰 스냅샷이 리비전과 룰을 한 시점으로 묶는다 — RealtimeRuleSnapshots). */
+    List<RuleDefinition> list(Connection tx, long tenantId) throws SQLException {
+        List<RuleDefinition> rules = new ArrayList<>();
+        for (RuleDefinition rule : builtin.all()) {
+            rules.add(withOverride(tx, tenantId, rule));
+        }
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT * FROM data.alert_rule WHERE tenant_id = ? ORDER BY id")) {
+            statement.setLong(1, tenantId);
+            try (ResultSet rows = statement.executeQuery()) {
+                while (rows.next()) {
+                    rules.add(userRule(rows));
                 }
             }
-            rules.sort((a, b) -> a.id().compareTo(b.id()));
-            return rules;
-        });
+        }
+        rules.sort((a, b) -> a.id().compareTo(b.id()));
+        return rules;
     }
 
     Optional<RuleDefinition> find(long tenantId, String id) {
