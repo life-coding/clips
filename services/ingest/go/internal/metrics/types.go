@@ -195,15 +195,28 @@ type journalMetrics struct {
 	Streams []JournalStream `json:"streams"`
 }
 
-// JournalStream은 ops-metrics.yaml JournalStream이다.
+// JournalStream은 ops-metrics.yaml JournalStream이다. 지운 분량·보류 칸은 S29(README §3.2 data.journal.*)다.
 type JournalStream struct {
-	Stream                    string  `json:"stream"`
-	HeadNextOffset            *uint64 `json:"head_next_offset"`
-	EarliestOffset            *uint64 `json:"earliest_offset"`
-	Segments                  *uint64 `json:"segments"`
-	SegmentsDeletedTotal      *uint64 `json:"segments_deleted_total"`
-	SegmentsForceDeletedTotal *uint64 `json:"segments_force_deleted_total"`
-	BytesUsed                 *uint64 `json:"bytes_used"`
+	Stream                             string        `json:"stream"`
+	HeadNextOffset                     *uint64       `json:"head_next_offset"`
+	EarliestOffset                     *uint64       `json:"earliest_offset"`
+	Segments                           *uint64       `json:"segments"`
+	SegmentsDeletedTotal               *uint64       `json:"segments_deleted_total"`
+	SegmentsForceDeletedTotal          *uint64       `json:"segments_force_deleted_total"`
+	SegmentsDeletedBytesTotal          *uint64       `json:"segments_deleted_bytes_total"`
+	SegmentsForceDeletedBytesTotal     *uint64       `json:"segments_force_deleted_bytes_total"`
+	RecordsForceDeletedUnconsumedTotal *uint64       `json:"records_force_deleted_unconsumed_total"`
+	HoldBytes                          *uint64       `json:"hold_bytes"`
+	HoldLimitBytes                     *uint64       `json:"hold_limit_bytes"`
+	HoldReleased                       []HoldRelease `json:"hold_released"`
+	BytesUsed                          *uint64       `json:"bytes_used"`
+}
+
+// HoldRelease는 ops-metrics.yaml HoldRelease(보류 해제 횟수, 소비자·이유별)다.
+type HoldRelease struct {
+	Consumer string `json:"consumer"`
+	Reason   string `json:"reason"`
+	Total    uint64 `json:"total"`
 }
 
 // ConsumerLag는 ops-metrics.yaml ConsumerLag다.

@@ -1,7 +1,7 @@
 package dev.clipsplatform.data.realtime;
 
 // realtime 내부 포트(기본 9301, alerting.yaml getRealtimeRuleState servers): GET /internal/alerting/state(realtime-alerting.md §5),
-// GET /internal/metrics(ops-metrics.yaml ProcessMetrics — consumers[]에 소비자 지연). /internal/...은 외부 노출 금지라 루프백에만
+// GET /internal/metrics(ops-metrics.yaml ProcessMetrics — consumers[]에 소비자 지연, realtime에 평가·발동·넘김 지표(S29 RealtimeMetrics)). /internal/...은 외부 노출 금지라 루프백에만
 // 묶고 인증을 걸지 않는다(ADR-0008, alerting.yaml "노출과 인증").
 
 import com.sun.net.httpserver.HttpExchange;
@@ -107,7 +107,7 @@ final class InternalServer implements AutoCloseable {
                 .build();
     }
 
-    /** ops-metrics.yaml ProcessMetrics — 이 프로세스가 아는 묶음(consumers)만 담는다. */
+    /** ops-metrics.yaml ProcessMetrics — 이 프로세스가 아는 묶음(consumers, realtime)만 담는다. */
     static JsonObject metrics(Sources sources) {
         RealtimeMetrics.Snapshot snapshot = sources.metrics().snapshot();
         Instant now = sources.clock().instant();
@@ -138,7 +138,35 @@ final class InternalServer implements AutoCloseable {
                 .put("started_at", sources.startedAt().toString())
                 .put("window_seconds", Json.of(WINDOW_SECONDS))
                 .put("consumers", JsonArray.of(List.of(consumer.build())))
+                .put("realtime", realtime(snapshot))
                 .build();
+    }
+
+    /**
+     * ops-metrics.yaml RealtimeMetrics(S29). 소비자 지연은 consumers[]에만 싣는다(계약: 두 번 싣지 않는다).
+     * {@code recv_lag_ms}는 아직 평가한 레코드가 없으면(-1) 생략한다(계약 "모르면 생략").
+     */
+    static JsonObject realtime(RealtimeMetrics.Snapshot snapshot) {
+        JsonObject.Builder body = JsonObject.builder()
+                .put("records_evaluated_total", snapshot.recordsEvaluated())
+                .put("batches_total", snapshot.batches())
+                .put("batch_ms_avg", Json.of(snapshot.batchMillisAvg()))
+                .put("batch_ms_max", Json.of(snapshot.batchMillisMax()))
+                .put("fires_total", snapshot.fires())
+                .put("updates_total", snapshot.updates())
+                .put("clears_total", snapshot.clears())
+                .put("keys_dropped_total", snapshot.keysDropped())
+                .put("handover_total", snapshot.handedOver())
+                .put("handover_ms_last", Json.of(snapshot.handoverMillisLast()))
+                .put("handover_ms_max", Json.of(snapshot.handoverMillisMax()))
+                .put("send_failures_total", snapshot.sendFailures())
+                .put("updates_dropped_total", snapshot.updatesDropped())
+                .put("batches_rejected_total", snapshot.batchesRejected())
+                .put("records_skipped_total", snapshot.recordsSkipped());
+        if (snapshot.recvLagMillis() >= 0) {
+            body.put("recv_lag_ms", Json.of((double) snapshot.recvLagMillis()));
+        }
+        return body.build();
     }
 
     @Override

@@ -290,6 +290,52 @@ final class Rules {
         });
     }
 
+    /** 켜진 주기 룰 하나와 그 테넌트. */
+    record TenantRule(long tenantId, RuleDefinition rule) {
+    }
+
+    /**
+     * 켜진 사용자 주기 룰, 모든 테넌트(주기 룰 실행 — alerting.yaml "주기 룰 실행", 작업 H33). 기본 룰(콘텐츠)에는 주기 룰이 없다
+     * (A24 묶음은 health·realtime뿐) — 생기면 여기서 테넌트 대장과 함께 더한다.
+     *
+     * @throws AlertingStorageException PostgreSQL을 읽지 못했다
+     */
+    List<TenantRule> enabledPeriodic() {
+        return Tx.plain(dataSource, "주기 룰 목록", tx -> {
+            List<TenantRule> found = new ArrayList<>();
+            try (PreparedStatement statement = tx.prepareStatement("SELECT * FROM data.alert_rule "
+                    + "WHERE kind = 'periodic' AND enabled ORDER BY tenant_id, id")) {
+                try (ResultSet rows = statement.executeQuery()) {
+                    while (rows.next()) {
+                        found.add(new TenantRule(rows.getLong("tenant_id"), userRule(rows)));
+                    }
+                }
+            }
+            return found;
+        });
+    }
+
+    /**
+     * 미리보기 초안(alerting.yaml AlertRulePreviewRequest.rule) → 저장하지 않은 적용 값. 만들기와 같은 검증이다.
+     *
+     * @throws Rejection 400·413·422(만들기와 같다)
+     */
+    RuleDefinition draft(Operator operator, JsonObject spec) throws Rejection {
+        requireChange(operator);
+        return draft(operator.tenantId(), spec);
+    }
+
+    /** 권한을 이미 본 초안(미리보기 작업이 저장된 초안을 다시 읽는다 — 그 사이 채널이 지워졌으면 거절된다). */
+    RuleDefinition draft(long tenantId, JsonObject spec) throws Rejection {
+        if (spec.toJson().length() > MAX_SPEC_BYTES) {
+            throw new Rejection(413, "common.payload-too-large", "요청 본문이 너무 크다",
+                    "룰 본문 상한은 " + MAX_SPEC_BYTES + "바이트다", List.of());
+        }
+        Validated validated = Tx.run(dataSource, "알람 룰 초안 검증", tx -> validate(tx, tenantId, spec));
+        return fromSpec("draft", validated.decision().kind(), validated.decision().reasons(), 1, validated.spec(),
+                true, RuleDefinition.AuditStamp.NONE);
+    }
+
     // ---------------------------------------------------------------- 내부
 
     private record Validated(JsonObject spec, RuleKindClassifier.Decision decision) {
@@ -358,6 +404,11 @@ final class Rules {
                     && Fields.text(spec, name).flatMap(Durations::parse).isEmpty()) {
                 throw Rejection.badRequest("/" + name, "기간 표기가 아니다(예: 15m)");
             }
+        }
+        if (Fields.text(spec, "evaluate_every").flatMap(Durations::parse)
+                .filter(every -> every.compareTo(Durations.MIN_EVALUATE_EVERY) < 0).isPresent()) {
+            // 저장이 따라오지 못하는 간격이다(검색 가능 지연 p95 15.7초 — alerting.md §4.2.4 #6).
+            throw Rejection.ruleRejected("/evaluate_every", "평가 간격은 10초 이상이다");
         }
         Wire.Severity severity = Fields.text(spec, "severity").flatMap(Wire.Severity::of)
                 .orElseThrow(() -> Rejection.badRequest("/severity", "모르는 심각도다"));
@@ -573,13 +624,21 @@ final class Rules {
     }
 
     private static RuleDefinition userRule(ResultSet row) throws SQLException {
-        JsonObject spec = jsonObject(row.getString("spec"));
-        List<String> reasons = jsonTexts(row.getString("kind_reasons"));
+        return fromSpec(row.getString("id"), Wire.RuleKind.of(row.getString("kind")).orElseThrow(),
+                jsonTexts(row.getString("kind_reasons")), row.getInt("rule_version"),
+                jsonObject(row.getString("spec")), row.getBoolean("enabled"),
+                new RuleDefinition.AuditStamp(Optional.of(row.getTimestamp("created_at").toInstant()),
+                        Optional.of(row.getString("created_by")), Optional.of(row.getTimestamp("updated_at").toInstant()),
+                        Optional.of(row.getString("updated_by"))));
+    }
+
+    /** 검증을 마친 사용자 룰 본문 → 적용 값. */
+    private static RuleDefinition fromSpec(String id, Wire.RuleKind kind, List<String> reasons, int ruleVersion,
+            JsonObject spec, boolean enabled, RuleDefinition.AuditStamp stamp) {
         Optional<RuleDefinition.Threshold> threshold = Fields.object(spec, "threshold").map(value ->
                 new RuleDefinition.Threshold(Fields.text(value, "window").orElseThrow(),
                         Fields.integer(value, "count_gte").orElseThrow()));
-        return new RuleDefinition(row.getString("id"), false,
-                Wire.RuleKind.of(row.getString("kind")).orElseThrow(), reasons, row.getInt("rule_version"),
+        return new RuleDefinition(id, false, kind, reasons, ruleVersion,
                 Fields.text(spec, "title").orElseThrow(), Optional.empty(), Fields.text(spec, "description"),
                 Fields.member(spec, "applies_to").orElseThrow(), Fields.text(spec, "scope").orElseThrow(),
                 Fields.object(spec, "filter"), threshold, Fields.texts(spec, "group_by").orElse(List.of()),
@@ -588,10 +647,7 @@ final class Rules {
                 Fields.text(spec, "suppress").orElse(Durations.DEFAULT_SUPPRESS),
                 Fields.text(spec, "severity").flatMap(Wire.Severity::of).orElseThrow(),
                 // 사용자 룰은 자동 해결이 없다(AL-D20, alerting.yaml AlertRuleSpec).
-                false, Fields.texts(spec, "channels").orElse(List.of()), row.getBoolean("enabled"), Optional.empty(),
-                new RuleDefinition.AuditStamp(Optional.of(row.getTimestamp("created_at").toInstant()),
-                        Optional.of(row.getString("created_by")), Optional.of(row.getTimestamp("updated_at").toInstant()),
-                        Optional.of(row.getString("updated_by"))));
+                false, Fields.texts(spec, "channels").orElse(List.of()), enabled, Optional.empty(), stamp);
     }
 
     /** DB가 준 jsonb. 이 모듈이 쓴 값이라 깨졌으면 저장소가 망가진 것이다. */

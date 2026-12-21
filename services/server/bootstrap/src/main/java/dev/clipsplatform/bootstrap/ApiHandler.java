@@ -146,7 +146,7 @@ final class ApiHandler implements HttpHandler {
     }
 
     /**
-     * 알람 API(/api/v1/alerts·alert-rules·notification-channels). 로그인한 주체로 부른다. 개발 우회 모드면 개발용 사용자다.
+     * 알람 API(/api/v1/alerts·alert-rules·notification-channels·maintenance-windows). 로그인한 주체로 부른다. 개발 우회 모드면 개발용 사용자다.
      */
     private ApiResponse alerting(ApiRequest request, Optional<Principal> principal) {
         Optional<String> requestId = request.header(ApiRequest.REQUEST_ID_HEADER);

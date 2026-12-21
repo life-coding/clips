@@ -1,9 +1,8 @@
 package dev.clipsplatform.data.realtime;
 
 // realtime 지표 (작업 R1 할 일 5: 소비자 지연, 평가 시간, 발동 수, 키 상한 도달).
-// 소비자 지연은 계약 자리(ops-metrics.yaml ProcessMetrics.consumers[])로 GET /internal/metrics에 낸다. 평가 시간·발동 수·넘김 지연은
-// ProcessMetrics에 자리가 없어(additionalProperties: false) 프로세스 안 값으로 두고 로그로 남긴다 — 계약에 자리가 생기면 snapshot()을
-// 싣는다(R1 PR "남은 문제", H30 AlertingMetrics와 같은 처리). 키 상한 도달은 상태 API(keys_dropped_total)에도 있다.
+// 소비자 지연은 ops-metrics.yaml ProcessMetrics.consumers[]로, 평가 시간·발동 수·넘김 지연은 ProcessMetrics.realtime(S29
+// RealtimeMetrics)으로 GET /internal/metrics에 낸다(InternalServer, 작업 H33). 키 상한 도달은 상태 API(keys_dropped_total)에도 있다.
 
 import java.util.concurrent.atomic.AtomicLong;
 

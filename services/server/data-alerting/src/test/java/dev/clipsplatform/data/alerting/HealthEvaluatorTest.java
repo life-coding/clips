@@ -120,6 +120,29 @@ class HealthEvaluatorTest {
     }
 
     @Test
+    void deviceGapUsesLearnedThresholdAfterLearning() throws IOException {
+        // MO-R2·MO-N4 v2(작업 H33): 42는 학습이 끝나 평소 간격 30분 → 임계 max(2 × 30분, 5분) = 1시간, 43은 학습 전 → 고정 5분.
+        BuiltinRules builtin;
+        try (InputStream in = SchemaResources.open(SchemaResources.ALERT_RULES)) {
+            builtin = BuiltinRules.fromBundle(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        List<RuleDefinition> health = builtin.all().stream().filter(rule -> rule.kind() == Wire.RuleKind.HEALTH)
+                .toList();
+        HealthEvaluator learned = new HealthEvaluator(input::get, tenant -> health, submitted::addAll, clock,
+                (tenantId, deviceId, useLearned, gap, now) -> useLearned && deviceId == 42 ? Duration.ofHours(1) : gap);
+        input.set(new HealthReading(Optional.empty(), Optional.of(List.of(
+                new HealthReading.DeviceReading(0, 42, Optional.of(START.minus(Duration.ofMinutes(10)))),
+                new HealthReading.DeviceReading(0, 43, Optional.of(START.minus(Duration.ofMinutes(10)))))),
+                Optional.empty()));
+        Firing fire = single(learned.tick());
+        assertEquals("43", fire.scopeId());
+        input.set(new HealthReading(Optional.empty(), Optional.of(List.of(
+                new HealthReading.DeviceReading(0, 42, Optional.of(START.minus(Duration.ofMinutes(61)))))),
+                Optional.empty()));
+        assertEquals("42", single(learned.tick()).scopeId());
+    }
+
+    @Test
     void forwardDisconnectedExcludesUdp() {
         forwarder(true, Optional.of(START), List.of(
                 rule(12, false, Optional.of(START.minus(Duration.ofSeconds(61))), OptionalDouble.of(0.1), 0),
