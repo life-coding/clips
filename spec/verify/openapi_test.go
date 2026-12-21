@@ -35,6 +35,8 @@ var openapiFiles = []string{
 	// S24: 알람(docs/spec/alerting.md 확정 v2)과 로그 전송(docs/spec/forwarding.md 확정 v1)
 	"alerting.yaml",
 	"forwarding.yaml",
+	// S28: 사용자·세션·보안 정책 (docs/spec/access.md 확정 v1)
+	"access.yaml",
 }
 
 // F4가 빠뜨리면 안 되는 엔드포인트. 작업 문서 §3, §3-1의 목록이다.
@@ -58,6 +60,22 @@ var requiredPaths = map[string][]string{
 	},
 	"audit.yaml": {
 		"/api/v1/audit-events",
+		// S28: 감사 CSV·무결성 검사 (access.md §4.5.1)
+		"/api/v1/audit-events/exports",
+		"/api/v1/audit-events/exports/{jobId}/download",
+		"/api/v1/audit-events/verifications",
+	},
+	// S28: access.md §4.5.1
+	"access.yaml": {
+		"/api/v1/session",
+		"/api/v1/session/password",
+		"/api/v1/users",
+		"/api/v1/users/{userId}",
+		"/api/v1/users/{userId}/password-reset",
+		"/api/v1/users/{userId}/unlock",
+		"/api/v1/users/{userId}/sessions",
+		"/api/v1/users/{userId}/kiosk-sessions",
+		"/api/v1/settings/security",
 	},
 	"ingest.yaml": {
 		"/api/v1/ingest/raw",
@@ -128,6 +146,9 @@ var requiredPaths = map[string][]string{
 		"/api/v1/notification-channels",
 		"/api/v1/notification-channels/{channelId}",
 		"/api/v1/notification-channels/{channelId}/test",
+		// S28: 유지보수 창 (AL-R4)
+		"/api/v1/maintenance-windows",
+		"/api/v1/maintenance-windows/{windowId}",
 		"/internal/alerting/rules/snapshot",
 		"/internal/alerting/firings",
 		"/internal/alerting/state",

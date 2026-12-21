@@ -254,7 +254,7 @@ paths:
       summary: server가 ingest의 격리 원본을 읽는다 (ingest가 연다)
       description: |
         후보 하나의 격리 원본(§4.10)을 **수신 시각 내림차순**으로 돌려준다. 화면이 직접 부르지 않는다 —
-        server가 관리자 권한을 검사하고 감사 이벤트를 남긴 뒤(`GET /api/v1/ingest/candidates/{candidateId}/quarantine`) ingest마다
+        server가 권한(`view`, S28)을 검사한 뒤(`GET /api/v1/ingest/candidates/{candidateId}/quarantine`, 조회 감사는 MVP 다음 — AC-D4) ingest마다
         부르고 합친다.
 
         | 규칙 | 내용 |
