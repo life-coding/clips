@@ -15,4 +15,6 @@ dependencies {
 tasks.withType<Test>().configureEach {
     // 테스트가 spec/의 원본(IR 스키마, 예제 16개)을 읽어 구현과 대조한다. 경로를 소스에 하드코딩하지 않는다.
     systemProperty("spec.dir", rootProject.file("spec").absolutePath)
+    // spec/이 바뀌면 테스트를 다시 돌린다. 경로만 넘기면 Gradle이 입력으로 보지 않아 CI 캐시가 옛 성공을 재사용했다(S28 cidr 때 실제로 놓쳤다).
+    inputs.dir(rootProject.file("spec")).withPropertyName("specDir").withPathSensitivity(PathSensitivity.RELATIVE)
 }

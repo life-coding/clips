@@ -132,6 +132,8 @@ public final class IrWriter {
             case BOOL -> out.put("value", literal.boolValue());
             case IP -> out.put("value", literal.ipValue().text());
             case TIMESTAMP -> out.put("value", format(literal.timestampValue()));
+            // IrReader가 cidr를 받지 않으므로 여기 올 수 없다.
+            case CIDR -> throw new IllegalStateException("cidr 리터럴은 만들어지지 않는다");
         }
         return out.build();
     }

@@ -241,7 +241,9 @@ class IrExampleFieldNamesTest {
             case STRING_LIST -> "string";
             case INT64_LIST -> "int64";
         };
-        if (!expected.equals(literalType)) {
+        // cidr는 ip 필드의 우변 전용 리터럴이다 (spec/ir/README.md §3.8, S28).
+        boolean cidrOnIp = declared == StandardType.IP && "cidr".equals(literalType);
+        if (!expected.equals(literalType) && !cidrOnIp) {
             mismatches.add(file + ": " + fieldName + " 선언=" + declared.wireName() + ", 리터럴=" + literalType);
         }
     }
