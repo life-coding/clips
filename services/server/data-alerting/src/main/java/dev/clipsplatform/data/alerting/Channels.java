@@ -168,7 +168,7 @@ final class Channels {
                 }
             }
             Channel created = find(tx, operator.tenantId(), id, false).orElseThrow();
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:channel:create",
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE,
                     "notification_channel", id, created.name(), Optional.empty(),
                     Optional.of(created.toJson().toJson()), created.maskedFields()));
             return created;
@@ -202,7 +202,7 @@ final class Channels {
             }
             Channel after = find(tx, operator.tenantId(), id, false).orElseThrow();
             List<String> masked = new ArrayList<>(new LinkedHashSet<>(concat(before.maskedFields(), after.maskedFields())));
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:channel:update",
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE,
                     "notification_channel", id, after.name(), Optional.of(before.toJson().toJson()),
                     Optional.of(after.toJson().toJson()), masked));
             return after;
@@ -230,7 +230,7 @@ final class Channels {
                 statement.setString(2, id);
                 statement.executeUpdate();
             }
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:channel:delete",
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE,
                     "notification_channel", id, before.name(), Optional.of(before.toJson().toJson()), Optional.empty(),
                     before.maskedFields()));
             return null;

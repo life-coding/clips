@@ -76,7 +76,7 @@ public final class MaintenanceWindows {
             }
             Window window = new Window(id, operator.tenantId(), scopeType, scopeId, startsAt, endsAt, reason,
                     operator.id());
-            audit.inTransaction(tx, operator, Optional.empty(), new AuditTrail.Change("alerts:maintenance:create",
+            audit.inTransaction(tx, operator, Optional.empty(), new AuditTrail.Change(AuditTrail.MAINTENANCE_WRITE,
                     "maintenance_window", Long.toString(id), reason.orElse("유지보수 창"), Optional.empty(),
                     Optional.of("{\"starts_at\":\"" + startsAt + "\",\"ends_at\":\"" + endsAt + "\"}"), List.of()));
             return window;

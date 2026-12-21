@@ -32,7 +32,7 @@ PostgreSQL: `data` 스키마, 원본 `db/data-alerting`, 이력 표 `alerting_sc
 | 결정 | 이유 |
 |---|---|
 | 처리자 = 읽기 관리자가 아닌 사용자, 신원은 개발용 사용자(`Operator.development()`) | 사용자 결정 2026-12-21. 세밀한 권한은 2단계 — `Operator`·`OperatorDirectory` 자리만 둔다 |
-| 감사는 룰·채널·유지보수 창 변경과 시험 발송만, 처리(확인·해결·메모)는 감사하지 않는다 | 같은 결정("주요 설정 변경만"). 처리 이력은 `alert_activity` |
+| 감사는 룰·채널·유지보수 창 변경과 시험 발송만, 처리(확인·해결·메모)는 감사하지 않는다. 동작 문자열은 계약의 `x-permission` 그대로(`alerts:rule:write`·`alerts:channel:write`) | 같은 결정("주요 설정 변경만"), access.md 확정 v1 §4.4.2·AC-D4. 처리 이력은 `alert_activity` |
 | 지연 계측 = 발동 수신 → 그 통지가 처음 어느 채널에 넘어간 때(`AlertingMetrics`), 채널별은 `notification_log.latency_ms` | AL-D25. `/internal/metrics`엔 자리가 없어(ops-metrics.yaml) 아직 프로세스 안에서만 |
 | SMTP는 직접 쓴다(새 의존성 없음), STARTTLS 없이 비밀번호를 보내지 않는다 | 릴레이 한 통이면 충분. 평문 비밀번호 노출 방지 |
 | 묶음 키 값의 NUL은 U+FFFD로 바꾸고 256자에서 자른다. 사용자 본문의 NUL은 400 | PostgreSQL text가 NUL을 받지 않는다 — 묶음 전체가 503으로 끝없이 재전송되지 않게 |

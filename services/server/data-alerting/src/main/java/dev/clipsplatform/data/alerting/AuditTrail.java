@@ -19,6 +19,21 @@ import java.util.OptionalLong;
 /** 감사 기록. 스레드 안전하다(AuditLog가 스레드 안전하다). */
 final class AuditTrail {
 
+    /**
+     * 동작 문자열은 경로 계약의 {@code x-permission}을 그대로 쓴다(docs/spec/access.md §4.4.2) — 만들기·고치기·지우기는
+     * 변경 전후(없음/있음)로 가른다. 세밀한 권한을 열어도 기록 형식이 바뀌지 않게.
+     */
+    static final String RULE_WRITE = "alerts:rule:write";
+
+    /** 채널 만들기·고치기·지우기·시험 발송(alerting.yaml {@code alerts:channel:write}). */
+    static final String CHANNEL_WRITE = "alerts:channel:write";
+
+    /**
+     * 유지보수 창. 계약에 경로가 없어 {@code x-permission}도 없다(MaintenanceWindows 주석) — 같은 꼴로 둔다.
+     * TODO(H30-후속): 유지보수 창 경로가 alerting.yaml에 서면 그 x-permission으로 맞춘다.
+     */
+    static final String MAINTENANCE_WRITE = "alerts:maintenance:write";
+
     private final AuditLog audit;
     private final Clock clock;
 
@@ -39,7 +54,6 @@ final class AuditTrail {
     /**
      * 변경과 같은 트랜잭션에 남긴다.
      *
-     * @param action ADR-0003 형식(예 {@code alerts:rule:create})
      */
     void inTransaction(Connection tx, Operator operator, Optional<String> requestId, Change change) {
         audit.recordInTransaction(tx, event(operator, requestId, change));

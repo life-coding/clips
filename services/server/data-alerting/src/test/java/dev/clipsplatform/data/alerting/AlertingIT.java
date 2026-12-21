@@ -275,8 +275,8 @@ class AlertingIT {
         assertEquals(404, call(alerting, "GET", "/api/v1/alert-rules/" + rule, "").status());
 
         List<String> actions = auditActions();
-        assertEquals(List.of("alerts:rule:create", "alerts:rule:create", "alerts:rule:update", "alerts:rule:update",
-                "alerts:rule:override", "alerts:rule:override", "alerts:rule:delete"), actions);
+        // 만들기 2·고치기 2·덮어쓰기·되돌리기·지우기 = 7건, 동작은 계약의 x-permission 그대로(access.md §4.4.2).
+        assertEquals(java.util.Collections.nCopies(7, AuditTrail.RULE_WRITE), actions);
         // 알람 처리는 감사하지 않는다(사용자 결정 2026-12-21: 주요 설정 변경만).
     }
 
@@ -327,7 +327,8 @@ class AlertingIT {
         assertEquals(204, call(alerting, "DELETE", "/api/v1/notification-channels/" + id, "").status());
 
         List<String> actions = auditActions();
-        assertTrue(actions.containsAll(List.of("alerts:channel:create", "alerts:channel:update", "alerts:channel:delete")));
+        // 만들기·고치기·지우기 3건(채널) + 룰 만들기·지우기 2건.
+        assertEquals(3, actions.stream().filter(AuditTrail.CHANNEL_WRITE::equals).count());
         try (Connection connection = dataSource.getConnection();
                 PreparedStatement statement = connection.prepareStatement(
                         "SELECT count(*) FROM platform.audit_outbox WHERE coalesce(change_before::text, '') "

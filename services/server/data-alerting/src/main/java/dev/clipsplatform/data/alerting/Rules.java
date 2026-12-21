@@ -143,7 +143,7 @@ final class Rules {
             }
             RuleDefinition created = find(tx, operator.tenantId(), id).orElseThrow();
             bumpRevision(tx);
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:rule:create", "alert_rule", id,
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.RULE_WRITE, "alert_rule", id,
                     created.title(), Optional.empty(), Optional.of(created.toJson(JsonObject.builder().build()).toJson()),
                     List.of()));
             return created;
@@ -177,7 +177,7 @@ final class Rules {
             RuleDefinition after = find(tx, operator.tenantId(), id).orElseThrow();
             bumpRevision(tx);
             JsonObject empty = JsonObject.builder().build();
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:rule:update", "alert_rule", id,
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.RULE_WRITE, "alert_rule", id,
                     after.title(), Optional.of(before.toJson(empty).toJson()), Optional.of(after.toJson(empty).toJson()),
                     List.of()));
             return after;
@@ -196,7 +196,7 @@ final class Rules {
                 statement.executeUpdate();
             }
             bumpRevision(tx);
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:rule:delete", "alert_rule", id,
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.RULE_WRITE, "alert_rule", id,
                     before.title(), Optional.of(before.toJson(JsonObject.builder().build()).toJson()), Optional.empty(),
                     List.of()));
             return null;
@@ -225,7 +225,7 @@ final class Rules {
             RuleDefinition after = withOverride(tx, operator.tenantId(), base);
             bumpRevision(tx);
             JsonObject empty = JsonObject.builder().build();
-            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:rule:override", "alert_rule", id,
+            audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.RULE_WRITE, "alert_rule", id,
                     after.title(), Optional.of(before.toJson(empty).toJson()), Optional.of(after.toJson(empty).toJson()),
                     List.of()));
             return after;
@@ -248,7 +248,7 @@ final class Rules {
             if (removed > 0) {
                 bumpRevision(tx);
                 JsonObject empty = JsonObject.builder().build();
-                audit.inTransaction(tx, operator, requestId, new AuditTrail.Change("alerts:rule:override", "alert_rule",
+                audit.inTransaction(tx, operator, requestId, new AuditTrail.Change(AuditTrail.RULE_WRITE, "alert_rule",
                         id, base.title(), Optional.of(before.toJson(empty).toJson()),
                         Optional.of(base.toJson(empty).toJson()), List.of()));
             }

@@ -258,7 +258,7 @@ public final class AlertingApi {
         Delivery result = alerting.notifier().test(channel);
         JsonObject json = result.toTestResult(alerting.clock().instant());
         alerting.channels().recordTest(operator.tenantId(), channelId, json);
-        alerting.audit().record(operator, traced, new AuditTrail.Change("alerts:channel:test", "notification_channel",
+        alerting.audit().record(operator, traced, new AuditTrail.Change(AuditTrail.CHANNEL_WRITE, "notification_channel",
                 channelId, channel.name(), Optional.empty(), Optional.empty(), List.of()));
         return json;
     }
