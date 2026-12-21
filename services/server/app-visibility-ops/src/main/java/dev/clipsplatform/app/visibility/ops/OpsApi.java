@@ -68,6 +68,8 @@ public final class OpsApi implements AutoCloseable {
     /** 비어 있으면 이 server에 설정 저장소(PostgreSQL)가 없다. */
     private final Optional<ConfigApis> configApis;
     private final RequestIdentity identity = RequestIdentity.development();
+    /** 상태 평가기 입력 옮기기(H32). 평가 스레드 하나만 쓴다. */
+    private final HealthInputs healthInputs;
 
     /**
      * 수신 설정 묶음의 조립 값.
@@ -86,6 +88,7 @@ public final class OpsApi implements AutoCloseable {
 
     private OpsApi(OpsSettings settings, Supplier<String> selfMetrics, Clock clock, Optional<ConfigWiring> wiring) {
         this.settings = settings;
+        this.healthInputs = new HealthInputs(clock);
         this.http = new BoundedHttp(settings.scrapeTimeout());
         this.streams = new SnapshotStreams(settings.streamMaxClients(), settings.streamKeepAlive(),
                 settings.streamWriteTimeout());
@@ -157,6 +160,19 @@ public final class OpsApi implements AutoCloseable {
     /** 이 API가 맡는 경로인가. 바인딩이 검색 API와 가를 때 쓴다. */
     public static boolean handles(String path) {
         return path.equals(PREFIX) || path.startsWith(PREFIX + "/") || ConfigApis.handles(path);
+    }
+
+    /**
+     * 상태 평가기 입력(작업 H32, alerting.md §4.1): 최근 수집 회차의 프로세스 상태와 장비별 마지막 수신. 전송 상태는 비어 있다 —
+     * 조립이 전송 모듈의 값을 더한다. 이미 모아 둔 값을 옮기기만 한다(HTTP·DB를 매번 부르지 않는다 — 장비 대장은 10초마다).
+     *
+     * <p>스레드: 상태 평가 스레드 하나만 부른다(지난 회차의 UDP 버림 수를 기억한다).
+     */
+    public dev.clipsplatform.data.alerting.HealthReading healthReading() {
+        return new dev.clipsplatform.data.alerting.HealthReading(
+                collector.latest().map(healthInputs::processes),
+                configApis.flatMap(apis -> healthInputs.devices(apis.tables().latest(), apis.config().registry())),
+                Optional.empty());
     }
 
     /** 지금 한 번 수집한다(테스트). */

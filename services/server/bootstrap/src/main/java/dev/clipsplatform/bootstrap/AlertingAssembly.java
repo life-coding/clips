@@ -1,35 +1,47 @@
 package dev.clipsplatform.bootstrap;
 
-// 알람 모듈 조립 (작업 H30): 감사 표 → 알람 표 마이그레이션 → 기본 룰·비밀 값 키·화면 알림 자리 → 공개·내부 API.
+// 알람 모듈 조립 (작업 H30·H32): 감사 표 → 알람 표 마이그레이션 → 기본 룰(콘텐츠 묶음)·비밀 값 키·화면 알림 자리 → 공개·내부 API,
+// 그리고 상태 평가기(장애·전송 알람 판정, H32).
 //
-// 왜 여기인가: data-alerting은 HTTP를 모르고, 인증(요청한 사람)·내부 포트는 조립의 몫이다. 인증이 아직 없으므로 공개 API는
-// 개발용 사용자(Operator.development())로 부른다 — TODO(H30-후속): access 명세 확정 뒤 로그인한 사용자를 넘긴다.
+// 왜 여기인가: data-alerting은 HTTP·수집기를 모르고, 인증(요청한 사람)·내부 포트·지표 원천을 잇는 것은 조립의 몫이다.
 
 import dev.clipsplatform.data.alerting.Alerting;
 import dev.clipsplatform.data.alerting.AlertingApi;
 import dev.clipsplatform.data.alerting.BuiltinRules;
 import dev.clipsplatform.data.alerting.ConsoleChannel;
+import dev.clipsplatform.data.alerting.HealthEvaluator;
 import dev.clipsplatform.data.alerting.OperatorDirectory;
 import dev.clipsplatform.data.alerting.SecretBox;
+import dev.clipsplatform.data.schema.SchemaResources;
 import dev.clipsplatform.platform.audit.AuditLog;
 import dev.clipsplatform.platform.audit.AuditSchema;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.util.Optional;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.sql.DataSource;
 
-/** 열린 알람 모듈. {@link #close()}로 통지 발송을 멈춘다. */
+/** 열린 알람 모듈. {@link #close()}로 상태 평가와 통지 발송을 멈춘다. */
 final class AlertingAssembly implements AutoCloseable {
 
     private static final System.Logger LOG = System.getLogger(AlertingAssembly.class.getName());
 
     private final Alerting alerting;
+    private final SecretBox secrets;
+    private final AtomicReference<HealthEvaluator> health = new AtomicReference<>();
 
-    private AlertingAssembly(Alerting alerting) {
+    private AlertingAssembly(Alerting alerting, SecretBox secrets) {
         this.alerting = alerting;
+        this.secrets = secrets;
     }
 
     /**
      * @param dataSource 설정 저장소와 같은 DB(연결 상한을 함께 쓴다)
      * @throws dev.clipsplatform.data.alerting.AlertingStorageException 마이그레이션 실패
+     * @throws IllegalArgumentException 기본 룰 묶음이 틀렸다(빌드 산출물 결함 — 기동을 멈춘다)
      */
     static AlertingAssembly start(DataSource dataSource, ServerConfig.AlertingSettings settings, Clock clock) {
         // 룰·채널 변경 감사가 같은 트랜잭션에 platform.audit_outbox를 쓴다. 작업 조립(JobAssembly)과 순서가 바뀌어도 되게
@@ -39,24 +51,57 @@ final class AlertingAssembly implements AutoCloseable {
         if (settings.secretKey().isPresent()) {
             secrets = SecretBox.of(settings.secretKey().get());
         } else {
-            LOG.log(System.Logger.Level.WARNING, "{0}가 없다. 채널 비밀 값을 이 프로세스 동안만 쓰는 임시 키로 암호화한다 — "
-                    + "재기동하면 메일 비밀번호·Webhook 서명 키를 다시 넣어야 한다", ServerConfig.ALERTING_SECRET_KEY);
+            LOG.log(System.Logger.Level.WARNING, "{0}가 없다. 채널 비밀 값·전송 TLS 개인 키를 이 프로세스 동안만 쓰는 임시 키로 "
+                    + "암호화한다 — 재기동하면 메일 비밀번호·Webhook 서명 키·클라이언트 키를 다시 넣어야 한다",
+                    ServerConfig.ALERTING_SECRET_KEY);
             secrets = SecretBox.ephemeral();
         }
-        // 기본 알람 콘텐츠(schema/content/alerts, alerting.md §5.2 #3)가 아직 없다. 생기면 여기서 읽어 넘긴다.
-        // TODO(H30-후속): A의 기본 알람 콘텐츠가 들어오면 BuiltinRules.parse로 싣는다.
         Alerting alerting = Alerting.start(dataSource, new AuditLog(dataSource), new Alerting.Settings(
-                BuiltinRules.none(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl()),
+                builtinRules(), secrets, ConsoleChannel.NONE, OperatorDirectory.development(), settings.publicUrl()),
                 clock);
-        return new AlertingAssembly(alerting);
+        return new AlertingAssembly(alerting, secrets);
+    }
+
+    /** 기본 알람 룰(A24 묶음). 원천 디렉터리가 아니라 생성물 하나를 클래스패스에서 읽는다(spec/content/README.md §7). */
+    static BuiltinRules builtinRules() {
+        try (InputStream in = SchemaResources.open(SchemaResources.ALERT_RULES)) {
+            return BuiltinRules.fromBundle(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        } catch (IOException e) {
+            throw new UncheckedIOException("기본 알람 룰 묶음을 읽지 못했다", e);
+        }
     }
 
     AlertingApi api() {
         return alerting.api();
     }
 
+    /** 채널 비밀 값과 같은 키. 전송 규칙의 클라이언트 개인 키도 이것으로 둔다(FW-D9 "server 비밀 저장 방식"). */
+    SecretBox secrets() {
+        return secrets;
+    }
+
+    /**
+     * 상태 평가기를 시작한다(alerting.md §5.2 #5). 한 번만 부른다.
+     *
+     * @param source 1초마다 읽을 입력(운영 수집기 + 전송 상태)
+     */
+    void startHealth(HealthEvaluator.Source source) {
+        HealthEvaluator evaluator = alerting.healthEvaluator(source);
+        if (!health.compareAndSet(null, evaluator)) {
+            throw new IllegalStateException("상태 평가기를 이미 시작했다");
+        }
+        evaluator.start();
+    }
+
+    /** 상태 평가를 멈춘다. 입력 원천(운영 수집기)을 닫기 전에 부른다. 여러 번 불러도 된다. */
+    void stopHealth() {
+        Optional.ofNullable(health.getAndSet(null)).ifPresent(HealthEvaluator::close);
+    }
+
     @Override
     public void close() {
+        // 평가기가 먼저다 — 닫힌 발송기에 발동을 넘기지 않게.
+        stopHealth();
         alerting.close();
     }
 }

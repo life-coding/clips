@@ -13,6 +13,8 @@ dependencies {
     "api"(project(":services:server:app-visibility-search"))
     // 수신 설정(S5·H9): 리스너 저장, 장비 대장, 장비 유형, 설정 리비전, 후보 합산. app → data → device 방향이다(ADR-0001).
     "api"(project(":services:server:data-ingest-config"))
+    // 상태 평가기 입력 모양(HealthReading, 작업 H32). 수집기가 모은 값을 알람 판정기에 옮긴다 — app → data 방향이다(ADR-0001).
+    "api"(project(":services:server:data-alerting"))
     // SpotBugs 애너테이션 (LGPL-2.1, 컴파일 때만): data-ingest-config·device-registry 클래스가 달고 있어 없으면 javac가
     // classfile 경고를 내고 -Werror로 실패한다(bootstrap과 같은 이유). 런타임에는 들어가지 않는다.
     "compileOnly"("com.github.spotbugs:spotbugs-annotations:4.10.5")

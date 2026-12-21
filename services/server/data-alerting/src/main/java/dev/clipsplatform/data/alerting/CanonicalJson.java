@@ -26,8 +26,13 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 
-/** JCS 직렬화. 상태가 없고 스레드 안전하다. */
-final class CanonicalJson {
+/**
+ * JCS 직렬화. 상태가 없고 스레드 안전하다.
+ *
+ * <p>공개 이유: 전송 설정 스냅샷(data-forwarding, 작업 H32)도 같은 digest 규칙을 쓴다 — 세 번째 복사본을 만들지 않으려고
+ * 여기를 공용 자리로 연다(docs/coding-rules.md §2.8).
+ */
+public final class CanonicalJson {
 
     /** ECMAScript: 이 크기 이상의 정수 값은 지수 표기로 쓴다. */
     private static final int MAX_PLAIN_EXPONENT = 21;
@@ -39,14 +44,14 @@ final class CanonicalJson {
     }
 
     /** JCS 글자. */
-    static String write(Json value) {
+    public static String write(Json value) {
         StringBuilder out = new StringBuilder();
         write(value, out);
         return out.toString();
     }
 
     /** JCS 바이트(UTF-8)의 SHA-256 소문자 16진수. */
-    static String sha256(String canonical) {
+    public static String sha256(String canonical) {
         try {
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
                     .digest(canonical.getBytes(StandardCharsets.UTF_8)));

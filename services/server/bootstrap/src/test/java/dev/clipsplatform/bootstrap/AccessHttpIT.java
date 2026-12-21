@@ -152,6 +152,12 @@ class AccessHttpIT {
         assertEquals(403, call("PUT", "/api/v1/ops/listeners/udp-514", Optional.of(viewer), "{}").statusCode(),
                 "설정 바꾸기");
         assertEquals(403, call("GET", "/api/v1/users", Optional.of(viewer), "").statusCode(), "계정 관리");
+        // 전송 규칙(H32): 바꾸기·테스트 전송은 일반 관리자 이상(change), 조회는 세 계정 종류 모두(view) — 분류는 계약에서 자동(AC-D2).
+        String rule = "{\"name\":\"SIEM\",\"enabled\":false,\"dest\":{\"host\":\"siem.example.test\"}}";
+        assertEquals(201, call("POST", "/api/v1/forwarding/rules", Optional.of(admin), rule).statusCode(), "관리자");
+        assertEquals(200, call("GET", "/api/v1/forwarding/rules", Optional.of(viewer), "").statusCode(), "조회는 된다");
+        assertEquals(403, call("POST", "/api/v1/forwarding/rules", Optional.of(viewer), rule).statusCode(), "규칙 만들기");
+        assertEquals(403, call("POST", "/api/v1/forwarding/test", Optional.of(viewer), "{}").statusCode(), "테스트 전송");
 
         HttpResponse<String> me = call("GET", "/api/v1/session", Optional.of(viewer), "");
         assertTrue(me.body().contains("\"permissions\":[\"view\"]"), me.body());

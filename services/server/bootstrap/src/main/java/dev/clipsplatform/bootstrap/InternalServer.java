@@ -1,6 +1,7 @@
 package dev.clipsplatform.bootstrap;
 
-// server의 내부 전용 포트: GET /internal/config/snapshot, POST /internal/config/applied (spec/openapi/ingest-config.yaml).
+// server의 내부 전용 포트: GET /internal/config/snapshot, POST /internal/config/applied (spec/openapi/ingest-config.yaml),
+// POST /internal/alerting/firings (alerting.yaml), GET /internal/forwarding/snapshot, POST /internal/forwarding/applied (forwarding.yaml).
 //
 // 공개 API 포트(platform.http.port)와 나눈다 — /internal/을 바깥에 열지 않으려고(ADR-0008). 바인드는 루프백 고정이다.
 // 인증 스킴이 없는 경로라 전송 계층(루프백)이 유일한 막이다. long-poll(최대 60초)이 요청 스레드를 붙잡으므로 가상 스레드다.
@@ -9,6 +10,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import dev.clipsplatform.data.alerting.AlertingApi;
 import dev.clipsplatform.data.alerting.Firing;
+import dev.clipsplatform.data.forwarding.InternalForwardingApi;
 import dev.clipsplatform.data.ingestconfig.InternalConfigApi;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
@@ -40,6 +42,8 @@ final class InternalServer implements AutoCloseable {
     private final AtomicBoolean closed = new AtomicBoolean();
     /** 알람 API. 조립 순서상 내부 포트가 먼저 뜨므로 나중에 꽂는다. 꽂기 전에는 503이다. */
     private final AtomicReference<AlertingApi> alerting = new AtomicReference<>();
+    /** 전송 내부 API(H32 — forwarder의 스냅샷 long-poll·적용 보고). 알람처럼 나중에 꽂고, 꽂기 전에는 503이다. */
+    private final AtomicReference<InternalForwardingApi> forwarding = new AtomicReference<>();
 
     private InternalServer(HttpServer server, ExecutorService executor) {
         this.server = server;
@@ -48,6 +52,10 @@ final class InternalServer implements AutoCloseable {
 
     void useAlerting(AlertingApi api) {
         alerting.set(api);
+    }
+
+    void useForwarding(InternalForwardingApi api) {
+        forwarding.set(api);
     }
 
     /**
@@ -63,6 +71,7 @@ final class InternalServer implements AutoCloseable {
         server.setExecutor(executor);
         InternalServer internal = new InternalServer(server, executor);
         server.createContext(ALERTING_PREFIX, internal::handleAlerting);
+        server.createContext(InternalForwardingApi.PREFIX, internal::handleForwarding);
         server.start();
         return internal;
     }
@@ -118,6 +127,49 @@ final class InternalServer implements AutoCloseable {
             } else {
                 response = api.handleInternal(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
                         requestId(exchange), body);
+            }
+            response.headers().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
+            byte[] bytes = response.body().getBytes(StandardCharsets.UTF_8);
+            if (bytes.length == 0) {
+                exchange.sendResponseHeaders(response.status(), -1);
+                return;
+            }
+            exchange.getResponseHeaders().set("Content-Type", response.contentType());
+            exchange.sendResponseHeaders(response.status(), bytes.length);
+            try (OutputStream out = exchange.getResponseBody()) {
+                out.write(bytes);
+            }
+        }
+    }
+
+    /**
+     * {@code GET /internal/forwarding/snapshot}·{@code POST /internal/forwarding/applied}(forwarding.yaml internal). 본문은
+     * 보고 상한 + 1바이트까지만 읽는다(넘었는지는 api가 길이로 보고 413을 준다). long-poll이 이 가상 스레드를 최대 60초 붙잡는다.
+     */
+    private void handleForwarding(HttpExchange exchange) throws IOException {
+        try (exchange) {
+            InternalForwardingApi api = forwarding.get();
+            Optional<Map<String, List<String>>> parsed = ApiHandler.queryParameters(exchange.getRequestURI().getRawQuery());
+            Map<String, String> query = new LinkedHashMap<>();
+            parsed.ifPresent(parameters -> parameters.forEach((name, values) -> {
+                if (!values.isEmpty()) {
+                    query.put(name, values.get(0));
+                }
+            }));
+            String body = new String(exchange.getRequestBody().readNBytes(InternalForwardingApi.MAX_REPORT_BYTES + 1),
+                    StandardCharsets.UTF_8);
+            dev.clipsplatform.data.forwarding.Response response;
+            if (api == null) {
+                String id = requestId(exchange).orElse("-");
+                response = new dev.clipsplatform.data.forwarding.Response(503, "application/problem+json",
+                        Map.of("X-Request-Id", id), JsonObject.builder()
+                                .put("type", "urn:problem:common.service-unavailable")
+                                .put("title", "하위 구성요소를 쓸 수 없다").put("status", 503)
+                                .put("detail", "전송 설정 저장소가 아직 열리지 않았다").put("request_id", id).build().toJson());
+            } else {
+                // 질의 문자열이 상한을 넘었거나 깨졌으면 같은 400 모양을 api가 만들도록 틀린 값을 넘긴다.
+                response = api.handle(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
+                        parsed.isEmpty() ? Map.of("since", "-1") : query, requestId(exchange), body);
             }
             response.headers().forEach((name, value) -> exchange.getResponseHeaders().set(name, value));
             byte[] bytes = response.body().getBytes(StandardCharsets.UTF_8);

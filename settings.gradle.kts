@@ -26,6 +26,8 @@ include(
     "services:server:data-ingest-config",
     // 알람 저장소·처리·통지(data 스키마, 이력 표 분리) — 작업 H30. /api/v1/alerts는 데이터 플랫폼 API다(ADR-0008 표)
     "services:server:data-alerting",
+    // 전송 규칙 저장·전송 리비전·스냅샷(data 스키마)·미리 보기/테스트 중계·전송 상태 — 작업 H32 (docs/spec/forwarding.md §4.9)
+    "services:server:data-forwarding",
     "services:server:data-query",
     "services:server:data-store-clickhouse",
     "services:server:app-visibility-search",

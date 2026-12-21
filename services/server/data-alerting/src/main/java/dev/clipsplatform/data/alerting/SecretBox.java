@@ -65,7 +65,8 @@ public final class SecretBox {
         }
     }
 
-    String seal(String plain) {
+    /** 암호화(AES-GCM, 매번 새 IV). 전송 규칙의 클라이언트 개인 키(data-forwarding, FW-D9)도 같은 방식으로 둔다. */
+    public String seal(String plain) {
         try {
             byte[] iv = new byte[IV_BYTES];
             random.nextBytes(iv);
@@ -81,7 +82,7 @@ public final class SecretBox {
     }
 
     /** 복호화. 형식이 틀렸거나 키가 다르면(인증 태그 불일치) 빈 값. */
-    Optional<String> open(String sealed) {
+    public Optional<String> open(String sealed) {
         if (!sealed.startsWith(PREFIX)) {
             return Optional.empty();
         }

@@ -12,6 +12,7 @@ import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.ResponseAbortedException;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.data.alerting.AlertingApi;
+import dev.clipsplatform.data.forwarding.ForwardingApi;
 import dev.clipsplatform.platform.iam.Principal;
 import dev.clipsplatform.data.query.json.JsonObject;
 import java.io.IOException;
@@ -55,6 +56,7 @@ final class ApiHandler implements HttpHandler {
     private final StreamAbortCounter aborts;
     /** 알람 API(H30). 설정 저장소(PostgreSQL)가 없으면 비어 있고, 알람 경로는 503이다. */
     private final Optional<AlertingApi> alerting;
+    private final Optional<ForwardingApi> forwarding;
     /** 인증·권한 필터와 계정 API. */
     private final AccessAssembly access;
 
@@ -62,7 +64,8 @@ final class ApiHandler implements HttpHandler {
      * @param access 인증·권한 필터와 계정 API(작업 P3). 모든 요청이 본문을 읽기 전에 이 필터를 지난다
      */
     ApiHandler(QueryApi api, OpsApi ops, int maxRequestBytes, StreamAbortCounter aborts,
-            Optional<AlertingApi> alerting, AccessAssembly access) {
+            Optional<AlertingApi> alerting, Optional<ForwardingApi> forwarding, AccessAssembly access) {
+        this.forwarding = forwarding;
         this.access = access;
         this.alerting = alerting;
         this.api = api;
@@ -114,6 +117,10 @@ final class ApiHandler implements HttpHandler {
             sink.send(alerting(request, principal));
             return;
         }
+        if (ForwardingApi.handles(request.path())) {
+            sink.send(forwarding(request, principal));
+            return;
+        }
         if (OpsApi.handles(request.path())) {
             // 운영 API. SSE는 연결이 끝날 때까지 여기서 돌아오지 않는다. 출력 실패(클라이언트가 끊었다, 읽지 않아
             // 끊었다)는 IOException으로 HttpServer에 올라가 연결이 닫힌다 — 끊긴 스트림을 정상 종료로 보이지 않게.
@@ -152,6 +159,21 @@ final class ApiHandler implements HttpHandler {
         }
         AlertingApi.Response response = alerting.get().handle(request.method(), request.path(),
                 request.queryParameters(), requestId, request.body(), AccessAssembly.operator(principal));
+        return new ApiResponse(response.status(), response.contentType(), response.headers(), response.body());
+    }
+
+    /** 전송 API(/api/v1/forwarding/*, H32). 로그인한 주체로 부른다. 개발 우회 모드면 기본 테넌트의 관리자다. */
+    private ApiResponse forwarding(ApiRequest request, Optional<Principal> principal) {
+        Optional<String> requestId = request.header(ApiRequest.REQUEST_ID_HEADER);
+        if (forwarding.isEmpty()) {
+            String id = requestId.orElse("-");
+            String body = JsonObject.builder().put("type", "urn:problem:common.service-unavailable")
+                    .put("title", "하위 구성요소를 쓸 수 없다").put("status", 503)
+                    .put("detail", "전송 설정 저장소(PostgreSQL)가 구성되지 않았다").put("request_id", id).build().toJson();
+            return new ApiResponse(503, ApiResponse.PROBLEM_JSON, Map.of("X-Request-Id", id), body);
+        }
+        dev.clipsplatform.data.forwarding.Response response = forwarding.get().handle(request.method(),
+                request.path(), requestId, request.body(), ForwardingAssembly.actor(principal));
         return new ApiResponse(response.status(), response.contentType(), response.headers(), response.body());
     }
 

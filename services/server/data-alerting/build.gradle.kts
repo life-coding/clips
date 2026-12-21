@@ -26,6 +26,8 @@ dependencies {
     // platform 스키마의 판 번호가 한 줄이라(V1=job, V2=audit_outbox) 감사 표를 올리려면 V1 원본도 보여야 한다
     // (platform-audit build.gradle.kts와 같은 이유). 테스트에서만 붙인다.
     "testRuntimeOnly"(project(":services:server:platform-job"))
+    // 상태 평가기 테스트(H32)가 실제 기본 알람 묶음(schema/gen/json/alert-rules.json)을 읽는다. 제품 코드는 묶음을 조립(bootstrap)에서 받는다.
+    "testImplementation"(project(":schema:model"))
 }
 
 val sourceSets = the<SourceSetContainer>()
