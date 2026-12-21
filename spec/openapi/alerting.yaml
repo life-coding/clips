@@ -2,6 +2,8 @@
 #
 # 명세: docs/spec/alerting.md **확정 v2** (2026-12-21) — §4.3 룰 표현, §4.4 기본 알람, §4.5 상태 모델, §4.6 통지 채널,
 #       §4.7 미리보기, §4.8 데이터 모델, §4.9 #2·#4·#5, 결정 AL-D2~D26
+# H33: 알람 `fire_count`(묶인 발동 횟수 — lead 2026-12-22, J31 #325 CF-D12)
+#      주기 룰 실행 규칙(간격 기본 10초·평가 구간·저장 지연 보정 — §4.2.4 #6), 미리보기 버킷
 # S28: 유지보수 창 경로(§4.9 "GET·POST /api/v1/maintenance-windows", AL-R4·AL-D3, 반복은 MVP 밖 — AL-D27), 권한 분류(access.md 확정 v1)
 # 구현: H(server 알람 저장소·통지 발송기·상태 평가기·주기 룰), R(realtime 서비스 — 내부 경로), J(콘솔)
 # 룰 콘텐츠 형식: spec/content/alert-rule.schema.json. realtime ↔ server 규약: spec/interfaces/realtime-alerting.md
@@ -117,11 +119,26 @@ info:
     | 바꾸기·지우기 | 지난 알람의 `in_maintenance`는 그대로다(그때의 판정 기록). 지금부터의 발동만 새 창으로 판정한다 |
     | 감사 | 만들기·고치기·지우기는 감사 이벤트(`alerts:maintenance:write`, 전후 — AL-R8, access.md AC-R15) |
 
+    # 주기 룰 실행 (§4.2.4 #6, §5.2 #9, H33)
+
+    server가 ADR-0007 작업(종류 `alerting.periodic`)으로 돌린다 — 여러 server 중 임대를 쥔 하나만 평가한다.
+
+    | 규칙 | 내용 |
+    |---|---|
+    | 간격 | 룰 `evaluate_every`. **최소 10초**(§4.2.4 #6, 더 짧으면 `422`). 생략하면 **10초**(AL-N6 30초를 맞추려면 간격 + 저장 지연 + 질의가 30초 안이어야 한다) |
+    | 구간 끝 | `지금 − 저장 지연`(저장 지연 = ops-metrics.yaml Journal `consumers[]`의 `store` 소비자 `lag_seconds`, 수집 대상 중 최대). 아직 저장되지 않은 로그를 "없음"으로 세지 않게 당긴다. 지연을 모르면 0 |
+    | 건수 임계 룰(`threshold`) | `[끝 − window, 끝)`를 묶음 키(+ `scope`가 `device`면 `device_id`, `site`면 `site_id` — realtime-alerting.md와 같다)별로 센다. `count_gte` 이상이면 발동. 발동한 키는 **억제 창 동안 다시 발동하지 않는다**(realtime과 같다 — 겹치는 구간을 두 번 세지 않게) |
+    | 집계 룰(`aggregation` + `condition`) | `[끝 − evaluate_every, 끝)`(직전 한 간격 — 구간이 겹치지 않는다)를 집계하고 결과 행마다 `condition`을 본다 |
+    | 해소 | 발동한 키가 연속 2번 평가에서 조건을 만족하지 않으면 `clear`(AL-D7) |
+
     # 7일 미리보기 (§4.7, AL-R12·AL-D26)
 
     `POST /api/v1/alert-rules/preview`가 **작업**(ADR-0007, [jobs.yaml](jobs.yaml), 종류 `alerting.preview`)을 만들고, 진행·취소·결과는 작업 API로 본다.
     결과 모양은 `AlertRulePreviewResult`(`Job.result`). 시간 상한 **60초** — 넘으면 멈추고 지난 24시간 결과 × 7 **환산**을 `extrapolated: true`로 준다.
     고정 버킷으로 세므로 **근사**다(실제보다 적게 나올 수 있다 — `approximate: true`). 테넌트에 동시에 1개(§4.7 "부하") — 돌고 있으면 `409 data.alerting.preview-busy`.
+    버킷은 건수 임계 룰이면 `window`, 집계 룰이면 `evaluate_every`(1분보다 짧으면 1분 — 7일을 10초 칸으로 나누면 칸이 6만 개다)를 엔진이 반드시 지원하는
+    시계열 간격(spec/ir common.schema.json `Interval`: 1m·5m·10m·15m·30m·1h·6h·12h·1d·7d) 중 **그 길이 이하의 가장 큰 것**으로 내린 것이다(창 20분 → 15분).
+    묶음 키는 대상 차원을 합쳐 **2개까지**(IR 시계열 `group_by` 상한) — 넘으면 `422 data.alerting.rule-rejected`. 계열 수는 질의 행 상한 안으로 줄인다(H33).
 
     # 권한
 
@@ -1393,7 +1410,7 @@ components:
       description: '`Alert`·`AlertDetail`이 함께 쓰는 칸. 닫는 일은 잎 스키마가 `unevaluatedProperties: false`로 한다(schema_composition_test.go).'
       type: object
       required: [id, tenant_id, rule_id, rule_version, rule_title, kind, severity, scope_type, scope_id, group_values,
-                 handling_state, condition_state, assignee, count, reopen_count, first_at, last_at, in_maintenance, late_evaluated, updated_at]
+                 handling_state, condition_state, assignee, count, fire_count, reopen_count, first_at, last_at, in_maintenance, late_evaluated, updated_at]
       properties:
         id:
           $ref: '#/components/schemas/AlertId'
@@ -1443,6 +1460,13 @@ components:
             - type: 'null'
         count:
           description: 이 알람으로 묶인 발동의 이벤트 수 합(룰 `count_gte`를 넘은 뒤에도 계속 센다).
+          type: integer
+          format: int64
+          minimum: 0
+        fire_count:
+          description: |
+            이 알람으로 묶인 **발동 횟수** — 알람을 만든 발동이 1, 같은 일로 다시 발동해 이 알람에 묶이거나 이 알람을 다시 열 때마다 +1. `kind: fire` 발동만 센다 — 억제 중 건수만 올리는 `update`, 해소 `clear`, 중복·무시는 세지 않는다(`count`만 바뀐다).
+            화면의 "묶인 건수"다(CF-D12). `count`(이벤트 수 합)와 다르다. 출처: lead 2026-12-22, J31 #325 CF-D12.
           type: integer
           format: int64
           minimum: 0
