@@ -131,6 +131,11 @@ type Config struct {
 
 	Mode Mode
 
+	// PreviousRoot는 모드를 바꾸기 전 root다(data.journal.previous_root). MigrateMode만 읽는다 — writer·reader는 쓰지
+	// 않는다. performance → durable에서 옛 tmpfs 자리를 알려 주는 데 필요하다(durable 설정에는 그 자리가 없다).
+	// durable → performance는 비워 두어도 된다: 옛 root가 새 SpillRoot라고 본다(docs/poc/journal-mode-compare.md §5.3).
+	PreviousRoot string
+
 	// SegmentBytes는 세그먼트 사전 할당 크기(file_size_target)다.
 	SegmentBytes int64
 

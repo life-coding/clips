@@ -26,6 +26,9 @@ const (
 	KeySpillRoot = KeyPrefix + "spill_root"
 	KeyMode      = KeyPrefix + "mode"
 
+	// KeyPreviousRoot는 모드를 바꾸기 전 root다. ingest가 시작 때 옛 모드 자리에 남은 상태를 옮기는 데만 쓴다(MigrateMode, C10).
+	KeyPreviousRoot = KeyPrefix + "previous_root"
+
 	// 형식에 영향을 주는 키 (segment-format.md §7.1)
 	KeySegmentBytes    = KeyPrefix + "segment_bytes"
 	KeyBlockBytes      = KeyPrefix + "block_bytes"
@@ -111,6 +114,9 @@ func LoadConfig(stream string, settings map[string]string) (Config, error) {
 	}
 	if v, ok := get(KeyMode); ok {
 		cfg.Mode = Mode(v)
+	}
+	if v, ok := get(KeyPreviousRoot); ok {
+		cfg.PreviousRoot = v
 	}
 
 	var err error
@@ -223,7 +229,7 @@ func LoadConfig(stream string, settings map[string]string) (Config, error) {
 // knownKeys는 전역 키 전부다. 오타를 잡기 위한 허용 목록이다.
 func knownKeys() []string {
 	return []string{
-		KeyRoot, KeySpillRoot, KeyMode,
+		KeyRoot, KeySpillRoot, KeyMode, KeyPreviousRoot,
 		KeySegmentBytes, KeyBlockBytes, KeyWriteAlignBytes, KeyCompression, KeyMaxRecordBytes,
 		KeyCommitInterval, KeyCommitBytes, KeyPollInterval, KeyRetentionInterval,
 		KeyMinRetention,
