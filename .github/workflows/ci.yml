@@ -357,7 +357,7 @@ jobs:
           sudo sysctl -w net.core.rmem_max=33554432
           sudo sysctl -w net.core.rmem_default=8388608
 
-      # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9·clips_h30·clips_r1·clips_p3).
+      # 모듈마다 자기 흐름의 DB를 쓴다(data-store-clickhouse clips_f, bootstrap clips_h, ingest-java clips_e, PostgreSQL clips_h9·clips_h30·clips_r1·clips_p3·clips_h32).
       # --no-parallel: 같은 DB를 지우고 만드는 테스트끼리 겹치지 않게 — 겹치면 서로의 테이블을 지운다(H20에서 한 번 봤다).
       - name: Java 통합 테스트
         if: steps.probe.outputs.run == 'true'
@@ -368,6 +368,7 @@ jobs:
           :services:server:bootstrap:postgresIntegrationTest
           :services:server:data-ingest-config:integrationTest
           :services:server:data-alerting:integrationTest
+          :services:server:data-forwarding:integrationTest
           :services:server:platform-iam:integrationTest
           :services:server:app-visibility-ops:integrationTest
           :services:ingest:java:integrationTest

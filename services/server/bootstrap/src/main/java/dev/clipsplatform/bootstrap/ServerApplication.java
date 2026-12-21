@@ -4,6 +4,7 @@ package dev.clipsplatform.bootstrap;
 // ServerMain(운영)과 통합 테스트가 같은 길을 쓴다.
 
 import dev.clipsplatform.app.visibility.ops.OpsApi;
+import dev.clipsplatform.data.alerting.HealthReading;
 import dev.clipsplatform.app.visibility.search.QueryApi;
 import dev.clipsplatform.app.visibility.search.StreamAbortCounter;
 import dev.clipsplatform.device.registry.Device;
@@ -154,6 +155,22 @@ final class ServerApplication implements AutoCloseable {
             store.get().useAlerting(alerting.get().api());
         }
 
+        // 전송(H32): 규칙·전송 리비전·스냅샷, forwarder 지표. 알람과 같은 DB·같은 비밀 값 키(FW-D9). 내부 포트에
+        // forwarder의 스냅샷 long-poll·적용 보고 경로를 꽂는다.
+        Optional<ForwardingAssembly> forwarding;
+        try {
+            forwarding = store.flatMap(opened -> alerting.map(assembly -> ForwardingAssembly.start(
+                    opened.dataSource(), opened.config(), config.forwarding(), assembly.secrets(), fields, clock)));
+        } catch (RuntimeException e) {
+            alerting.ifPresent(AlertingAssembly::close);
+            jobs.ifPresent(JobAssembly::close);
+            store.ifPresent(ConfigStore::close);
+            throw e;
+        }
+        if (store.isPresent() && forwarding.isPresent()) {
+            store.get().useForwarding(forwarding.get().forwarding().internalApi());
+        }
+
         // 운영 API: 수집 대상의 /internal/metrics를 1초마다 모은다. server 자신은 HTTP 없이 같은 JSON을 쓴다.
         OpsApi ops;
         try {
@@ -161,13 +178,20 @@ final class ServerApplication implements AutoCloseable {
                     opened.config(), Optional.of(executor), config.database().orElseThrow().deviceStaleAfter(),
                     opened.health()::rows)));
         } catch (RuntimeException e) {
+            forwarding.ifPresent(ForwardingAssembly::close);
             alerting.ifPresent(AlertingAssembly::close);
             jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);
             throw e;
         }
+        // 상태 평가기(H32, alerting.md §5.2 #5): 운영 수집기(프로세스·장비)와 전송 상태를 1초마다 읽어 장애 알람을 판정한다.
+        alerting.ifPresent(assembly -> assembly.startHealth(() -> {
+            HealthReading reading = ops.healthReading();
+            return new HealthReading(reading.processes(), reading.devices(),
+                    forwarding.flatMap(assembled -> assembled.forwarding().healthReading()));
+        }));
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
-                access);
+                forwarding, access);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
                 config.http().host(), String.valueOf(server.port()), registry.defaultEngineName(), registry.names());
         return server;

@@ -1,0 +1,234 @@
+package dev.clipsplatform.data.alerting;
+
+// 상태 평가기 판정 (작업 H32, alerting.md §4.2.4·§4.4.1, forwarding.md FW-D11). 룰은 실제 생성물(schema/gen/json/alert-rules.json)이다 —
+// 콘텐츠의 check 이름·params·levels를 평가기가 그대로 알아듣는지가 이 테스트의 절반이다. DB 없이 돈다(룰·발동 자리를 가짜로 꽂는다).
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import dev.clipsplatform.data.schema.SchemaResources;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalDouble;
+import java.util.OptionalLong;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+class HealthEvaluatorTest {
+
+    private static final Instant START = Instant.parse("2026-12-21T00:00:00Z");
+
+    private final TestClock clock = new TestClock(START);
+    private final AtomicReference<HealthReading> input = new AtomicReference<>(HealthReading.EMPTY);
+    private final List<Firing> submitted = new ArrayList<>();
+    private final AtomicBoolean storageDown = new AtomicBoolean();
+    private HealthEvaluator evaluator;
+    private long sequence;
+
+    @BeforeEach
+    void setUp() throws IOException {
+        BuiltinRules builtin;
+        try (InputStream in = SchemaResources.open(SchemaResources.ALERT_RULES)) {
+            builtin = BuiltinRules.fromBundle(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+        }
+        List<RuleDefinition> health = builtin.all().stream().filter(rule -> rule.kind() == Wire.RuleKind.HEALTH)
+                .toList();
+        evaluator = new HealthEvaluator(input::get, tenant -> health, firings -> {
+            if (storageDown.get()) {
+                throw new AlertingStorageException("시험: 저장소 없음", null);
+            }
+            submitted.addAll(firings);
+        }, clock);
+    }
+
+    @Test
+    void processDownAfterTwoFailedRoundsAndClearsAfterTwoGood() {
+        round(process("ingest", true));
+        assertEquals(List.of(), evaluator.tick(), "한 번 실패는 깜빡임일 수 있다");
+        round(process("ingest", true));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.process_down", fire.ruleId());
+        assertEquals(Firing.Kind.FIRE, fire.kind());
+        assertEquals("ingest", fire.scopeId());
+        assertEquals(Optional.of("critical"), fire.severity());
+        assertEquals(List.of(), evaluator.tick(), "같은 수집 회차는 다시 세지 않는다");
+        round(process("ingest", true));
+        assertEquals(List.of(), evaluator.tick(), "이미 열린 판정은 다시 내지 않는다");
+        round(process("ingest", false));
+        assertEquals(List.of(), evaluator.tick());
+        round(process("ingest", false));
+        Firing clear = single(evaluator.tick());
+        assertEquals(Firing.Kind.CLEAR, clear.kind());
+        assertEquals("sys.process_down", clear.ruleId());
+    }
+
+    @Test
+    void diskLevelsRaiseSeverity() {
+        round(new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of("data", 0.90),
+                OptionalDouble.empty(), Optional.empty(), OptionalDouble.empty()));
+        Firing medium = single(evaluator.tick());
+        assertEquals("sys.disk_low", medium.ruleId());
+        assertEquals(Optional.of("medium"), medium.severity());
+        assertEquals(List.of(new Firing.GroupValue("partition", "data")), medium.groupValues());
+        round(new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of("data", 0.97),
+                OptionalDouble.empty(), Optional.empty(), OptionalDouble.empty()));
+        Firing critical = single(evaluator.tick());
+        assertEquals(Optional.of("critical"), critical.severity(), "단계가 오르면 다시 낸다(AL-D23)");
+    }
+
+    @Test
+    void realtimeLagMustHoldForThreeSeconds() {
+        for (int i = 0; i < 3; i++) {
+            round(new HealthReading.ProcessReading("realtime", Optional.empty(), false, Map.of(),
+                    OptionalDouble.empty(), Optional.empty(), OptionalDouble.of(5)));
+            assertEquals(List.of(), evaluator.tick(), i + "초째");
+            clock.advance(Duration.ofSeconds(1));
+        }
+        round(new HealthReading.ProcessReading("realtime", Optional.empty(), false, Map.of(),
+                OptionalDouble.empty(), Optional.empty(), OptionalDouble.of(5)));
+        assertEquals("sys.realtime_lag", single(evaluator.tick()).ruleId());
+    }
+
+    @Test
+    void storeLagIsBacklog() {
+        round(new HealthReading.ProcessReading("ingest", Optional.empty(), false, Map.of(), OptionalDouble.of(61),
+                Optional.of(false), OptionalDouble.empty()));
+        assertEquals("sys.ingest_backlog", single(evaluator.tick()).ruleId());
+    }
+
+    @Test
+    void deviceGapUsesDeviceScopeAndTenant() {
+        input.set(new HealthReading(Optional.empty(), Optional.of(List.of(
+                new HealthReading.DeviceReading(0, 42, Optional.of(START.minus(Duration.ofMinutes(6)))),
+                new HealthReading.DeviceReading(0, 43, Optional.of(START.minus(Duration.ofMinutes(1)))),
+                new HealthReading.DeviceReading(0, 44, Optional.empty()))), Optional.empty()));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.device_log_gap", fire.ruleId());
+        assertEquals("42", fire.scopeId());
+    }
+
+    @Test
+    void forwardDisconnectedExcludesUdp() {
+        forwarder(true, Optional.of(START), List.of(
+                rule(12, false, Optional.of(START.minus(Duration.ofSeconds(61))), OptionalDouble.of(0.1), 0),
+                rule(13, true, Optional.of(START.minus(Duration.ofSeconds(61))), OptionalDouble.of(0.1), 0)));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.forward_disconnected", fire.ruleId());
+        assertEquals("forwarder", fire.scopeId());
+        assertEquals(List.of(new Firing.GroupValue("rule_id", "12")), fire.groupValues());
+        assertEquals(Optional.of("high"), fire.severity());
+    }
+
+    @Test
+    void forwardHoldAtEightyPercent() {
+        forwarder(true, Optional.of(START), List.of(rule(12, false, Optional.empty(), OptionalDouble.of(0.79), 0)));
+        assertEquals(List.of(), evaluator.tick());
+        forwarder(true, Optional.of(START), List.of(rule(12, false, Optional.empty(), OptionalDouble.of(0.8), 0)));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.forward_hold_high", fire.ruleId());
+        assertEquals(Optional.of("medium"), fire.severity());
+    }
+
+    @Test
+    void forwardGapFiresOnIncreaseOnly() {
+        forwarder(true, Optional.of(START), List.of(rule(12, false, Optional.empty(), OptionalDouble.empty(), 3)));
+        assertEquals(List.of(), evaluator.tick(), "첫 관측은 기준만 잡는다");
+        forwarder(true, Optional.of(START), List.of(rule(12, false, Optional.empty(), OptionalDouble.empty(), 5)));
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.forward_gap", fire.ruleId());
+        assertEquals(2, fire.count());
+        assertEquals(Optional.of("critical"), fire.severity());
+        assertEquals(List.of(), evaluator.tick());
+        assertEquals(Firing.Kind.CLEAR, single(evaluator.tick()).kind(), "늘지 않으면 조건은 해소된다(해결은 사람이)");
+    }
+
+    @Test
+    void forwarderStaleOnlyWhenRulesExpectIt() {
+        forwarder(false, Optional.empty(), List.of());
+        clock.advance(Duration.ofSeconds(31));
+        assertEquals(List.of(), evaluator.tick(), "켜진 규칙이 없으면 forwarder가 없어도 된다");
+        forwarder(true, Optional.of(START), List.of());
+        Firing fire = single(evaluator.tick());
+        assertEquals("sys.forwarder_down", fire.ruleId());
+        assertEquals("forwarder", fire.scopeId());
+    }
+
+    @Test
+    void failedSubmitIsRetriedNextTick() {
+        storageDown.set(true);
+        round(process("ingest", true));
+        evaluator.tick();
+        round(process("ingest", true));
+        assertEquals(List.of(), evaluator.tick());
+        storageDown.set(false);
+        round(process("ingest", true));
+        assertEquals("sys.process_down", single(evaluator.tick()).ruleId(), "넘기지 못한 판정은 다시 낸다");
+        assertTrue(submitted.stream().allMatch(firing -> firing.firingId().startsWith("hl-")));
+    }
+
+    private void round(HealthReading.ProcessReading... processes) {
+        input.set(new HealthReading(Optional.of(new HealthReading.ProcessRound(++sequence, List.of(processes))),
+                Optional.empty(), Optional.empty()));
+    }
+
+    private static HealthReading.ProcessReading process(String name, boolean failed) {
+        return new HealthReading.ProcessReading(name, Optional.empty(), failed, Map.of(), OptionalDouble.empty(),
+                Optional.empty(), OptionalDouble.empty());
+    }
+
+    private void forwarder(boolean expected, Optional<Instant> lastCollected,
+            List<HealthReading.ForwardRuleReading> rules) {
+        input.set(new HealthReading(Optional.empty(), Optional.empty(), Optional.of(
+                new HealthReading.ForwarderReading("forwarder", expected, lastCollected, START, rules))));
+    }
+
+    private static HealthReading.ForwardRuleReading rule(long id, boolean udp, Optional<Instant> disconnected,
+            OptionalDouble hold, long gaps) {
+        return new HealthReading.ForwardRuleReading(0, id, udp, disconnected, hold, OptionalLong.of(gaps));
+    }
+
+    private static Firing single(List<Firing> firings) {
+        assertEquals(1, firings.size(), () -> "발동 수: " + firings);
+        return firings.get(0);
+    }
+
+    /** 손으로 돌리는 시계. */
+    static final class TestClock extends Clock {
+        private final AtomicReference<Instant> now;
+
+        TestClock(Instant start) {
+            this.now = new AtomicReference<>(start);
+        }
+
+        void advance(Duration duration) {
+            now.updateAndGet(instant -> instant.plus(duration));
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    }
+}

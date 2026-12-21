@@ -93,6 +93,15 @@ public final class ServerConfig {
      */
     public static final String ALERTING_SECRET_KEY = "data.alerting.secret_key";
 
+    /** 켜진 전송 규칙 상한(FW-D4, 기본 8 — 측정 뒤 조정). */
+    static final String FORWARDING_MAX_ENABLED_RULES = "data.forwarding.max_enabled_rules";
+
+    /**
+     * forwarder 내부 포트 {@code http://host:port}(forwarding.yaml runForwardPreview servers, 기본 127.0.0.1:9401). 비우면
+     * forwarder를 쓰지 않는 구성이다 — 미리 보기·테스트 전송은 503, 전송 상태는 not_configured.
+     */
+    static final String FORWARDING_FORWARDER_URL = "data.forwarding.forwarder_url";
+
     /** 콘솔 주소(alerting.yaml AlertNotice.console_url). 없으면 통지 본문의 console_url이 null이다. */
     static final String HTTP_PUBLIC_URL = "platform.http.public_url";
 
@@ -119,7 +128,7 @@ public final class ServerConfig {
 
     /** bootstrap이 검증하는 접두어. 이 밑의 모르는 키는 오타로 보고 거절한다. */
     private static final List<String> OWN_PREFIXES = List.of("platform.http.", "data.query.", "app.visibility.ops.",
-            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.");
+            "platform.db.", "device.registry.", "data.ingest.", "data.alerting.", "platform.iam.", "data.forwarding.");
 
     private static final Set<String> KNOWN_KEYS = Set.of(HTTP_HOST, HTTP_PORT, HTTP_MAX_REQUEST_BYTES,
             HTTP_SHUTDOWN_GRACE, ENGINES, LUCENE_URL, LIMIT_MAX_ROWS, LIMIT_MAX_SCANNED_ROWS, LIMIT_MAX_BYTES,
@@ -128,7 +137,7 @@ public final class ServerConfig {
             OPS_STREAM_WRITE_TIMEOUT, OPS_LOADGEN_ENABLED, OPS_LOADGEN_URL, OPS_LOADGEN_TIMEOUT,
             HTTP_INTERNAL_PORT, DB_URL, DB_USER, DB_PASSWORD_KEY, DB_MAX_CONNECTIONS, MAX_DEVICES, MAX_LISTENERS,
             SEED_FILE, DEVICE_STALE_AFTER, EXPORT_DIR, ALERTING_SECRET_KEY, HTTP_PUBLIC_URL, IAM_DEVELOPMENT_NO_AUTH,
-            IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS);
+            IAM_INITIAL_PASSWORD_FILE, IAM_ALLOWED_ORIGINS, FORWARDING_MAX_ENABLED_RULES, FORWARDING_FORWARDER_URL);
 
     /** spec ingest-config.yaml: server 내부 전용 포트 기본값(루프백 바인드). */
     static final int DEFAULT_INTERNAL_PORT = 8081;
@@ -185,10 +194,12 @@ public final class ServerConfig {
     private final Path exportDir;
     private final AlertingSettings alerting;
     private final IamSettings iam;
+    private final ForwardingSettings forwarding;
 
     private ServerConfig(HttpSettings http, List<String> engines, String luceneUrl, QueryLimits limits,
             Map<String, String> storeProperties, OpsSettings ops, Optional<DatabaseSettings> database,
-            Path exportDir, AlertingSettings alerting, IamSettings iam) {
+            Path exportDir, AlertingSettings alerting, IamSettings iam, ForwardingSettings forwarding) {
+        this.forwarding = forwarding;
         this.iam = iam;
         this.exportDir = exportDir;
         this.alerting = alerting;
@@ -279,7 +290,47 @@ public final class ServerConfig {
         });
         return new ServerConfig(http, engines(merged), merged.getOrDefault(LUCENE_URL, DEFAULT_LUCENE_URL),
                 limits, store, ops(merged), database(merged),
-                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http));
+                Path.of(merged.getOrDefault(EXPORT_DIR, DEFAULT_EXPORT_DIR)), alerting(merged), iam(merged, http),
+                forwarding(merged));
+    }
+
+    /** 전송(H32): forwarder 주소는 경로·질의·사용자 정보 없는 http://host:port만 받는다(내부 포트는 루프백 평문 — v0). */
+    private static ForwardingSettings forwarding(Map<String, String> merged) {
+        int max = integer(merged, FORWARDING_MAX_ENABLED_RULES,
+                dev.clipsplatform.data.forwarding.Forwarding.DEFAULT_MAX_ENABLED_RULES, 1,
+                dev.clipsplatform.data.forwarding.Forwarding.MAX_ENABLED_RULES_CEILING);
+        String text = merged.getOrDefault(FORWARDING_FORWARDER_URL,
+                dev.clipsplatform.data.forwarding.Forwarding.DEFAULT_FORWARDER_URL.toString());
+        if (text.isEmpty()) {
+            return new ForwardingSettings(max, Optional.empty());
+        }
+        URI url;
+        try {
+            url = new URI(text);
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException(FORWARDING_FORWARDER_URL + ": 주소를 읽을 수 없다", e);
+        }
+        boolean bare = "http".equals(url.getScheme()) && url.getHost() != null && url.getPort() > 0
+                && url.getRawUserInfo() == null && (url.getRawPath() == null || url.getRawPath().isEmpty())
+                && url.getRawQuery() == null && url.getRawFragment() == null;
+        if (!bare) {
+            throw new IllegalArgumentException(FORWARDING_FORWARDER_URL + ": http://host:port 꼴이다(경로·질의 없이)");
+        }
+        return new ForwardingSettings(max, Optional.of(url));
+    }
+
+    /**
+     * 전송 설정(H32).
+     *
+     * @param maxEnabledRules 켜진 규칙 상한
+     * @param forwarderUrl forwarder 내부 포트. 비면 forwarder를 쓰지 않는다
+     */
+    public record ForwardingSettings(int maxEnabledRules, Optional<URI> forwarderUrl) {
+    }
+
+    /** 전송(H32). 설정 저장소가 있을 때만 쓴다. */
+    public ForwardingSettings forwarding() {
+        return forwarding;
     }
 
     /** 알람(H30): 비밀 값 키 모양을 기동 때 본다 — 틀린 키로 뜨면 채널 비밀 값을 저장할 때마다 조용히 엉뚱한 키를 쓴다. */
@@ -466,7 +517,7 @@ public final class ServerConfig {
             throw new IllegalArgumentException("본문 상한은 1 이상이다: " + maxRequestBytes);
         }
         return new ServerConfig(new HttpSettings(http.host(), http.port(), maxRequestBytes, http.shutdownGrace()),
-                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam);
+                engines, luceneUrl, limits, storeProperties, ops, database, exportDir, alerting, iam, forwarding);
     }
 
     /** 알람(H30). 설정 저장소가 있을 때만 쓴다. */
@@ -535,7 +586,9 @@ public final class ServerConfig {
                         ? ops.loadgenUrl().map(URI::toString).orElse("(미구성)") : "(꺼짐)") + "]"
                 + ", postgresql=" + (database.isPresent() ? "구성됨, 내부 포트 " + database.get().internalPort()
                         : "(미구성 — 수신 설정 API 503)")
-                + ", iam=" + (iam.developmentBypass() ? "개발 우회(인증 없음)" : "세션 인증");
+                + ", iam=" + (iam.developmentBypass() ? "개발 우회(인증 없음)" : "세션 인증")
+                + ", forwarding=[max-enabled=" + forwarding.maxEnabledRules() + ", forwarder="
+                        + forwarding.forwarderUrl().map(URI::toString).orElse("(미구성)") + "]";
     }
 
     private static void rejectUnknown(Map<String, String> merged) {

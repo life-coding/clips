@@ -20,7 +20,8 @@ server 프로세스(`clips-server`)의 조립과 실행 진입점. 작업 문서
 | `ApiHandler`, `ExchangeSink` | HTTP ↔ `QueryApi`·`OpsApi`(`ApiRequest`·`ResponseSink`·`StreamSink`). 프레임워크 타입은 이 패키지 밖으로 나가지 않는다 |
 | `ConfigStore` | 설정 저장소(H9) 조립: `BoundedDataSource` → `IngestConfig.start`(device·data 마이그레이션, 리비전 초기화, 첫 기동 씨앗, LISTEN) → `DatabaseHealth` → `InternalServer` |
 | `BoundedDataSource` | PostgreSQL 동시 연결 상한(풀 없이 수만 묶는다. 새 의존성 없음) |
-| `InternalServer` | 내부 전용 포트(루프백 고정): `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied` (ingest-config.yaml) |
+| `InternalServer` | 내부 전용 포트(루프백 고정): `GET /internal/config/snapshot`(long-poll), `POST /internal/config/applied` (ingest-config.yaml), `POST /internal/alerting/firings`, `/internal/forwarding/*`(H32) |
+| `AlertingAssembly`, `ForwardingAssembly` | 알람(기본 룰 묶음 alert-rules.json 적재, 상태 평가기 시작)·전송 모듈 조립. 상태 평가기 입력 = 운영 수집기(`OpsApi.healthReading`) + 전송 상태(`Forwarding.healthReading`) |
 | `DatabaseHealth` | 10초마다 PostgreSQL `SELECT 1`과 ClickHouse 엔진 `available()`(등록하지 않았으면 `not_configured`). `PipelineSnapshot.databases[]`의 두 행 |
 | `ServerMetrics`, `MetricsHandler` | server 자신의 지표 JSON과 `GET /internal/metrics` (루프백만). 운영 API 수집기도 같은 JSON을 HTTP 없이 쓴다 |
 
@@ -112,12 +113,14 @@ build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<
 | `data.ingest.config.seed_file` | (없음) | 첫 기동 씨앗: ingest 설정 파일(`listeners`·`devices`). **DB가 처음일 때 한 번만** 넣는다(IC-D10) |
 | `data.ingest.device_status.stale_after` | `300s` | 장비 수신 상태의 "수신 중"과 "끊김" 경계 |
 | `data.alerting.secret_key` | (없음 → 임시 키) | 알람 채널 비밀 값(SMTP 비밀번호·Webhook 서명 키) 암호화 키, Base64 32바이트(H30, AL-N9). **환경 변수 `DATA_ALERTING_SECRET_KEY`로만.** 없으면 프로세스 동안만 쓰는 임시 키라 재기동 뒤 비밀 값을 다시 넣어야 한다(시작 경고) |
+| `data.forwarding.max_enabled_rules` | `8` | 켜진 전송 규칙 상한(1~64, FW-D4 — 모든 테넌트 합계). 넘으면 만들기·켜기가 `422 data.forwarding.rule-limit`(H32) |
+| `data.forwarding.forwarder_url` | `http://127.0.0.1:9401` | forwarder 내부 포트(`http://host:port`). 지표 1초 수집·미리 보기·테스트 전송 중계에 쓴다. 비우면 forwarder를 쓰지 않는 구성 — 미리 보기·테스트 503, 상태 `not_configured`, forwarder 멈춤 알람 없음. 전송 TLS 클라이언트 키는 `data.alerting.secret_key`로 암호화한다(FW-D9) |
 | `platform.http.public_url` | (없음) | 콘솔 주소. 알람 통지 본문의 `console_url`(`<주소>/alerts/<id>`). 없으면 `null` — 인증 필터의 CSRF 검사도 이 출처를 받는다 |
 | `platform.iam.development_bypass` | `false` | **개발 전용** 인증 우회(작업 P3). 켜면 로그인 없이 모든 경로가 개발용 사용자로 열린다. 루프백이 아닌 `platform.http.host`와 함께 켜면 기동을 거절한다 |
 | `platform.iam.initial_password_file` | `./data/initial-admin-password` | 최상위 관리자 1회용 비밀번호 파일(access.md §4.3.5). 첫 기동(최상위 관리자가 없을 때)과 복구 명령이 0600으로 쓰고, 비밀번호를 바꾸면 지운다. 설치는 root 전용 경로로 바꾼다(D-a) |
 | `platform.iam.allowed_origins` | (없음) | 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)에 더 받아 줄 `Origin`(쉼표, `scheme://host[:port]`). 요청 `Host`와 같은 출처는 늘 받는다(CSRF, AC-N4) |
 
-기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`platform.iam.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`device.registry.*`·
+기간은 `100ms`·`30s`·`5m`·`1h`·`1d` 꼴이다. `platform.http.*`·`platform.db.*`·`platform.iam.*`·`data.query.*`·`data.ingest.*`·`data.alerting.*`·`data.forwarding.*`·`device.registry.*`·
 `app.visibility.ops.*` 밑의 모르는 키와 모르는 접두어는
 거절한다(오타가 조용히 기본값이 되지 않게). 설정 요약 로그에는 비밀값과 저장소 접속 정보가 나오지 않는다.
 
@@ -131,6 +134,8 @@ build/install/clips-server/bin/clips-server reset-admin-password --config /etc/<
 | `/api/v1/ops/...` 전부 | `OpsApi`에 넘긴다(H6). 엔드포인트·결정은 [app-visibility-ops README](../app-visibility-ops/README.md) |
 | `/api/v1/alerts…`·`/api/v1/alert-rules…`·`/api/v1/notification-channels…` | `AlertingApi`에 넘긴다(H30). PostgreSQL이 없으면 503. 로그인한 주체로 부른다(개발 우회면 개발용 사용자). [data-alerting README](../data-alerting/README.md) |
 | `POST /internal/alerting/firings` (내부 포트) | realtime 발동 → 알람 저장소(H30). 설정 저장소 내부 포트(루프백)에 함께 연다 |
+| `GET /internal/forwarding/snapshot`, `POST /internal/forwarding/applied` (내부 포트) | forwarder의 전송 설정 스냅샷 long-poll·적용 보고(H32, forwarding.yaml). 같은 내부 포트(루프백)에 연다 |
+| `/api/v1/forwarding/*` | 전송 규칙·미리 보기·테스트 전송·상태(H32). 로그인한 주체로 부른다 — 바꾸기·테스트는 `change`, 조회는 `view`(계약 x-permission) |
 | `GET /internal/metrics` | 프로세스 지표 (`ops-metrics.yaml` `ProcessMetrics`). **루프백에서 온 요청만**. 그 밖은 404 |
 
 - **경로로 엔드포인트를 가르지 않는다.** 모든 경로를 `QueryApi`에 넘기고 모르는 경로는 거기서 404다. 그래서 H3(사전·프리셋)처럼

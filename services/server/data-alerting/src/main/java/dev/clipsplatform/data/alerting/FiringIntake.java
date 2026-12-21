@@ -210,26 +210,32 @@ final class FiringIntake {
             activity(tx, open.id(), now, Optional.empty(), "condition", Optional.of(Wire.CONDITION_CLEARED),
                     Optional.of(Wire.CONDITION_ACTIVE), Optional.empty());
         }
-        if (rule.severity().rank() <= open.severityRank()) {
+        Wire.Severity severity = severity(firing, rule);
+        if (severity.rank() <= open.severityRank()) {
             return new Outcome(firing.firingId(), "grouped", Optional.of(open.id()));
         }
         String previous = Wire.Severity.values()[open.severityRank() - 1].wire();
         try (PreparedStatement statement = tx.prepareStatement(
                 "UPDATE data.alert SET severity = ?, severity_rank = ?, updated_at = ? WHERE id = ?")) {
-            statement.setString(1, rule.severity().wire());
-            statement.setInt(2, rule.severity().rank());
+            statement.setString(1, severity.wire());
+            statement.setInt(2, severity.rank());
             statement.setTimestamp(3, Timestamp.from(now));
             statement.setString(4, open.id());
             statement.executeUpdate();
         }
         activity(tx, open.id(), now, Optional.empty(), "severity", Optional.of(previous),
-                Optional.of(rule.severity().wire()), Optional.empty());
+                Optional.of(severity.wire()), Optional.empty());
         if (MaintenanceWindows.active(tx, firing.tenantId(), rule.scope(), firing.scopeId(), now)) {
             return new Outcome(firing.firingId(), "maintenance", Optional.of(open.id()));
         }
         notices.add(new Notice(open.id(), firing.tenantId(), Notifier.EVENT_SEVERITY_RAISED, Optional.of(previous),
                 receivedNanos, rule.consoleOnly() ? List.of() : rule.channels()));
         return new Outcome(firing.firingId(), "severity_raised", Optional.of(open.id()));
+    }
+
+    /** 이 발동의 심각도: 판정기가 고른 단계(HealthRef.levels)가 있으면 그것, 없으면 룰의 값. 모르는 이름은 룰의 값으로 둔다. */
+    static Wire.Severity severity(Firing firing, RuleDefinition rule) {
+        return firing.severity().flatMap(Wire.Severity::of).orElse(rule.severity());
     }
 
     private Outcome grouped(Connection tx, Firing firing, OpenAlert open, Instant now) throws SQLException {
@@ -289,8 +295,8 @@ final class FiringIntake {
             statement.setLong(1, firing.count());
             statement.setTimestamp(2, Timestamp.from(firing.lastRecvTime()));
             statement.setBoolean(3, firing.late());
-            statement.setString(4, rule.severity().wire());
-            statement.setInt(5, rule.severity().rank());
+            statement.setString(4, severity(firing, rule).wire());
+            statement.setInt(5, severity(firing, rule).rank());
             statement.setTimestamp(6, Timestamp.from(now));
             statement.setString(7, id);
             statement.executeUpdate();
@@ -318,8 +324,8 @@ final class FiringIntake {
             statement.setInt(5, firing.ruleVersion());
             statement.setString(6, rule.title());
             statement.setString(7, rule.kind().wire());
-            statement.setString(8, rule.severity().wire());
-            statement.setInt(9, rule.severity().rank());
+            statement.setString(8, severity(firing, rule).wire());
+            statement.setInt(9, severity(firing, rule).rank());
             statement.setString(10, rule.scope());
             statement.setString(11, firing.scopeId());
             statement.setString(12, firing.groupKey());

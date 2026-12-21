@@ -36,17 +36,44 @@ public final class RevisionWatcher implements AutoCloseable {
 
     private static final System.Logger LOG = System.getLogger(RevisionWatcher.class.getName());
 
+    /** 수신 설정 리비전 머리 행. */
+    private static final String CONFIG_HEAD = "SELECT revision FROM data.config_revision_head WHERE singleton";
+
     private final DataSource dataSource;
     private final RevisionSignal signal;
+    /** LISTEN 채널. 코드 상수만 받는다(외부 입력이 아니다 — LISTEN은 식별자라 바인딩할 수 없다). */
+    private final String channel;
+    /** 지금 리비전 한 값을 돌려주는 질의(행이 없으면 0으로 본다). */
+    private final String headQuery;
+    private final String threadName;
     private final AtomicBoolean running = new AtomicBoolean();
     private final AtomicReference<Thread> thread = new AtomicReference<>();
     /** 마지막으로 LISTEN 연결이 살아 있었는가. DB 상태 화면(DatabaseStatus)이 읽는다. */
     private final AtomicBoolean connected = new AtomicBoolean();
 
-    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "데이터 소스·서비스는 server 전체가 함께 쓰는 공유 객체다(스레드 안전). 복사할 수 있는 값이 아니다")
     public RevisionWatcher(DataSource dataSource, RevisionSignal signal) {
+        this(dataSource, signal, ConfigRevisions.CHANNEL, CONFIG_HEAD, "config-revision-listen");
+    }
+
+    /**
+     * 다른 리비전(전송 설정 FW-D7 등)을 같은 방식으로 듣는다. 수신 설정과 같은 LISTEN·직접 읽기·다시 붙기 규칙을 세 번째로
+     * 복사하지 않으려고 연 생성자다(docs/coding-rules.md §2.8).
+     *
+     * @param channel NOTIFY 채널 이름. 코드 상수여야 한다
+     * @param headQuery 리비전 숫자 하나를 돌려주는 SELECT. 코드 상수여야 한다
+     * @param threadName 듣기 스레드 이름
+     */
+    @SuppressFBWarnings(value = "EI_EXPOSE_REP2", justification = "데이터 소스·서비스는 server 전체가 함께 쓰는 공유 객체다(스레드 안전). 복사할 수 있는 값이 아니다")
+    public RevisionWatcher(DataSource dataSource, RevisionSignal signal, String channel, String headQuery,
+            String threadName) {
+        if (!channel.matches("^[a-z][a-z0-9_]{0,62}$")) {
+            throw new IllegalArgumentException("채널 이름은 소문자 식별자다: " + channel);
+        }
         this.dataSource = dataSource;
         this.signal = signal;
+        this.channel = channel;
+        this.headQuery = headQuery;
+        this.threadName = threadName;
     }
 
     /** 듣기 스레드를 띄운다. 두 번 부르면 두 번째는 아무것도 하지 않는다. */
@@ -54,7 +81,7 @@ public final class RevisionWatcher implements AutoCloseable {
         if (!running.compareAndSet(false, true)) {
             return;
         }
-        Thread worker = Thread.ofPlatform().daemon().name("config-revision-listen").unstarted(this::loop);
+        Thread worker = Thread.ofPlatform().daemon().name(threadName).unstarted(this::loop);
         thread.set(worker);
         worker.start();
     }
@@ -70,8 +97,8 @@ public final class RevisionWatcher implements AutoCloseable {
             try (Connection connection = dataSource.getConnection()) {
                 connection.setAutoCommit(true);
                 try (Statement statement = connection.createStatement()) {
-                    // 채널 이름은 이 클래스의 상수다(외부 입력이 아니다). LISTEN은 식별자라 바인딩할 수 없다.
-                    statement.execute("LISTEN " + ConfigRevisions.CHANNEL);
+                    // 채널 이름은 코드 상수이고 생성자가 식별자 모양을 확인했다. LISTEN은 식별자라 바인딩할 수 없다.
+                    statement.execute("LISTEN " + channel);
                 }
                 signal.observe(readHead(connection));
                 connected.set(true);
@@ -120,9 +147,8 @@ public final class RevisionWatcher implements AutoCloseable {
         }
     }
 
-    private static long readHead(Connection connection) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement(
-                "SELECT revision FROM data.config_revision_head WHERE singleton");
+    private long readHead(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement(headQuery);
                 ResultSet rows = statement.executeQuery()) {
             return rows.next() ? rows.getLong(1) : 0;
         }

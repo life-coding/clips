@@ -132,6 +132,17 @@ public final class Alerting implements AutoCloseable {
         return accept(firings, System.nanoTime()).stream().map(FiringIntake.Outcome::outcome).toList();
     }
 
+    /**
+     * 상태 평가기(alerting.md §5.2 #5, 작업 H32)를 만든다. 시작·닫기는 조립한 쪽이 한다({@link HealthEvaluator#start()}).
+     * 룰은 이 모듈의 health 룰(덮어쓰기 적용), 발동은 {@link #submit}과 같은 경로다.
+     *
+     * @param source 1초마다 읽을 입력(수집기·전송 상태를 조립이 옮긴다)
+     */
+    public HealthEvaluator healthEvaluator(HealthEvaluator.Source source) {
+        return new HealthEvaluator(source, tenantId -> rules.list(tenantId).stream()
+                .filter(rule -> rule.kind() == Wire.RuleKind.HEALTH).toList(), this::submit, clock);
+    }
+
     List<FiringIntake.Outcome> accept(List<Firing> firings, long receivedNanos) {
         metrics.firingsReceived(firings.size());
         FiringIntake.Accepted accepted = intake.accept(firings, receivedNanos);
@@ -153,7 +164,7 @@ public final class Alerting implements AutoCloseable {
         }
         Firing firing = new Firing("notify-" + failure.alertId() + "-" + failure.channelId(), Firing.Kind.FIRE,
                 rule.get().id(), rule.get().ruleVersion(), failure.tenantId(), OptionalLong.empty(),
-                failure.channelId(), List.of(), 1, now, now, now, false, Optional.empty());
+                failure.channelId(), List.of(), 1, now, now, now, false, Optional.empty(), Optional.empty());
         try {
             accept(List.of(firing), System.nanoTime());
         } catch (AlertingStorageException e) {

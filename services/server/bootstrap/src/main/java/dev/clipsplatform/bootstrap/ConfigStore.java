@@ -75,6 +75,11 @@ final class ConfigStore implements AutoCloseable {
         internal.useAlerting(alerting);
     }
 
+    /** 내부 포트에 전송 경로(/internal/forwarding/*, H32)를 꽂는다. */
+    void useForwarding(dev.clipsplatform.data.forwarding.InternalForwardingApi forwarding) {
+        internal.useForwarding(forwarding);
+    }
+
     IngestConfig config() {
         return config;
     }

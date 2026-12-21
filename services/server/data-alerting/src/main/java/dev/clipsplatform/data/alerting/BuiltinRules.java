@@ -60,6 +60,31 @@ public final class BuiltinRules {
         return new BuiltinRules(parsed);
     }
 
+    /**
+     * 생성기의 묶음({@code schema/gen/json/alert-rules.json}, spec/content/README.md §4.33 — {@code rules}의 키 = 룰 id,
+     * 값 = 원천 그대로)을 읽는다. 원천 파일 디렉터리를 읽지 않고 생성물 하나를 클래스패스에서 읽는다(검색 프리셋과 같은 방식).
+     *
+     * @throws IllegalArgumentException 묶음이 JSON이 아니거나 {@code rules}가 없거나 룰 하나가 틀렸다. 빌드 산출물이라 기동을 멈춘다
+     */
+    public static BuiltinRules fromBundle(String bundle) {
+        JsonObject root;
+        try {
+            if (!(Json.parse(bundle) instanceof JsonObject object)) {
+                throw new IllegalArgumentException("기본 룰 묶음이 JSON 객체가 아니다");
+            }
+            root = object;
+        } catch (JsonParseException e) {
+            throw new IllegalArgumentException("기본 룰 묶음이 JSON이 아니다", e);
+        }
+        JsonObject rules = Fields.object(root, "rules")
+                .orElseThrow(() -> new IllegalArgumentException("기본 룰 묶음에 rules 객체가 없다"));
+        List<String> documents = new ArrayList<>();
+        for (Json rule : rules.members().values()) {
+            documents.add(rule.toJson());
+        }
+        return parse(documents);
+    }
+
     Optional<RuleDefinition> find(String id) {
         return Optional.ofNullable(rules.get(id));
     }

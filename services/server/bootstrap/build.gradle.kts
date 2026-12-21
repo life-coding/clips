@@ -22,6 +22,10 @@ dependencies {
     "implementation"(project(":services:server:data-ingest-config"))
     // 알람 저장소·처리·통지(H30): 공개 API(/api/v1/alerts·alert-rules·notification-channels)와 내부 발동 경로.
     "implementation"(project(":services:server:data-alerting"))
+    // 전송 규칙·스냅샷·전송 상태(H32): 공개 API(/api/v1/forwarding/*)와 내부 경로(/internal/forwarding/*).
+    "implementation"(project(":services:server:data-forwarding"))
+    // 기본 알람 룰 묶음(schema/gen/json/alert-rules.json, A24)을 클래스패스에서 읽어 알람 모듈에 싣는다(H32 — H30 TODO).
+    "implementation"(project(":schema:model"))
     // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 데이터 소스를 만드는 곳이 조립이다. data-ingest-config와 같은 버전.
     "implementation"("org.postgresql:postgresql:42.7.8")
     "implementation"(project(":services:server:data-query"))

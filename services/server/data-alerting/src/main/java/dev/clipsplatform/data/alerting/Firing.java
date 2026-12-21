@@ -36,10 +36,12 @@ import java.util.regex.Pattern;
  * @param evaluatedAt 판정 시각
  * @param late 늦은 판정
  * @param memo {@code clear}의 사유 한 줄
+ * @param severity 단계별 심각도 룰(alert-rule.schema.json HealthRef.levels)에서 판정기가 고른 심각도 이름. 비면 룰의
+ *     {@code severity}다. 같은 프로세스의 상태 평가기만 채운다 — 내부 HTTP 발동(FiringBatch)에는 이 칸이 없다(빈 값)
  */
 public record Firing(String firingId, Kind kind, String ruleId, int ruleVersion, long tenantId, OptionalLong siteId,
         String scopeId, List<GroupValue> groupValues, long count, Instant firstRecvTime, Instant lastRecvTime,
-        Instant evaluatedAt, boolean late, Optional<String> memo) {
+        Instant evaluatedAt, boolean late, Optional<String> memo, Optional<String> severity) {
 
     /** 묶음(FiringBatch.firings) 상한. */
     static final int MAX_FIRINGS = 1000;
@@ -167,7 +169,7 @@ public record Firing(String firingId, Kind kind, String ruleId, int ruleVersion,
         boolean late = Fields.bool(item, "late").orElse(false);
         Optional<String> memo = Fields.text(item, "memo").map(text -> storable(text, 512));
         return new Firing(firingId, kind, ruleId, ruleVersion, tenantId, siteId, scopeId, groupValues, count, first,
-                last, evaluated, late, memo);
+                last, evaluated, late, memo, Optional.empty());
     }
 
     private static List<GroupValue> groupValues(JsonObject item, String pointer) throws Rejection {
