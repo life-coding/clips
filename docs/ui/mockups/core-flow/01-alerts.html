@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J30 시안 ① 알람 목록</title>
+<link rel="stylesheet" href="shared.css">
+<script src="shared.js"></script>
+</head>
+<body data-clicks="0" data-step="단계 1 · 알람을 받는다">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>알람</h1>
+    <span class="live" id="live"><span class="dot"></span>실시간 · <span class="age">방금 갱신</span></span>
+    <span class="small muted">새 알람은 맨 위에 2초 강조로 들어오고, 같은 일은 새 행 대신 <b>묶인 건수</b>만 오른다</span>
+    <span style="flex:1"></span>
+    <a class="btn sm" href="#" data-dead>알람 룰</a>
+    <a class="btn sm" href="06-states.html" data-nav-free>화면 상태 보기</a>
+  </div>
+
+  <!-- 숫자 타일 = 범주 값: 누르면 목록이 그 조건으로 걸러진다(G7). -->
+  <div class="tiles">
+    <button class="tile crit" type="button" data-filter="처리 = 발생"><div class="k">아무도 안 본 알람(발생)</div><div class="v">3</div></button>
+    <button class="tile" type="button" data-filter="조건 = 진행 중"><div class="k">조건 진행 중</div><div class="v">5</div></button>
+    <button class="tile" type="button" data-filter="심각도 = 심각"><div class="k">심각</div><div class="v">1</div></button>
+    <button class="tile" type="button" data-filter="담당 = 나"><div class="k">내 담당</div><div class="v">0</div></button>
+    <button class="tile" type="button" data-filter="처리 = 해결"><div class="k">오늘 해결</div><div class="v">2</div></button>
+  </div>
+
+  <div class="tabs">
+    <a class="on" href="#">열린 알람 6</a><a href="#" data-dead>내 담당 0</a><a href="#" data-dead>해결됨</a><a href="#" data-dead>전체</a>
+  </div>
+  <div class="toolbar">
+    <input class="input" style="width:260px" placeholder="IP·알람 이름·장비로 찾기" aria-label="알람 찾기">
+    <div class="pills" id="pills" aria-label="거르기 조건"></div>
+    <span style="flex:1"></span>
+    <span class="small muted">정렬: 처리 안 됨 → 심각도 → 마지막 시각</span>
+    <button class="btn sm" type="button" disabled title="행을 고르면 켜진다">고른 것 확인</button>
+    <button class="btn sm" type="button" disabled>나에게 담당</button>
+  </div>
+
+  <div class="card" id="alert-list"></div>
+
+  <div class="note-mock">
+    시안 안내 — 행 아무 곳이나 누르면 <b>알람 옆 패널</b>(클릭 1). 파란 IP 글자는 <b>개체 값</b>이라 누르면 IP 옆 패널,
+    심각도·장비·장비 유형(점선 밑줄)과 위 숫자 타일은 <b>범주 값</b>이라 누르면 목록이 걸러진다.
+    주 흐름은 <b>A-1042</b>(방화벽 대량 차단, 203.0.113.45) 행이다.
+  </div>
+</main>
+</body>
+</html>

@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J30 시안 ③ 개체 조사 — IP</title>
+<link rel="stylesheet" href="shared.css">
+<script src="shared.js"></script>
+</head>
+<body class="has-panel" data-clicks="2" data-selected="A-1042" data-step="단계 3 · 관련 IP를 조사한다">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>알람</h1>
+    <span class="live" id="live"><span class="dot"></span>실시간 · <span class="age">방금 갱신</span></span>
+  </div>
+  <div class="tabs"><a class="on" href="#">열린 알람 6</a><a href="#" data-dead>내 담당 0</a><a href="#" data-dead>해결됨</a><a href="#" data-dead>전체</a></div>
+  <div class="toolbar"><div class="pills" id="pills"></div></div>
+  <div class="card" id="alert-list"></div>
+</main>
+
+<aside class="panel" aria-label="IP 개체 옆 패널">
+  <div class="panel-head">
+    <div class="stack">
+      <a href="02-alert-panel.html" data-nav>‹ 알람 A-1042</a><span>/</span><span class="here">IP 203.0.113.45</span>
+      <a class="x" href="01-alerts.html" data-nav title="닫기 (Esc)">✕</a>
+    </div>
+    <div class="panel-title">
+      <h2 class="mono">203.0.113.45</h2>
+      <span class="tag">외부</span><span class="tag warn">90일 안 처음 본 IP</span>
+      <span style="flex:1"></span>
+      <span class="seg" role="group" aria-label="기간">
+        <button type="button" class="on">알람 ±1시간</button><button type="button" data-act>24시간</button><button type="button" data-act>7일</button>
+      </span>
+    </div>
+  </div>
+
+  <div class="panel-body">
+    <div class="kv" style="margin-top:4px">
+      <div><div class="k">처음 본 시각 (보관 90일 안)</div><div class="v">오늘 09:58:02</div></div>
+      <div><div class="k">마지막</div><div class="v">10:07:55</div></div>
+      <div><div class="k">출발지로 / 목적지로</div><div class="v">7,163 / 0</div></div>
+    </div>
+
+    <div class="sect">
+      <h3>장비 유형별 사건 띠 <span class="r small muted">09:08 – 10:08 · 같은 시간축</span></h3>
+      <svg class="strip" viewBox="0 0 520 92" role="img" aria-label="방화벽 허용 09:58과 10:03~10:05, 방화벽 차단 10:02부터 계속, IPS 탐지 10:03~10:07, DDoS 기록 없음">
+        <line class="gl" x1="60" y1="14" x2="515" y2="14"/><line class="gl" x1="60" y1="34" x2="515" y2="34"/>
+        <line class="gl" x1="60" y1="54" x2="515" y2="54"/><line class="gl" x1="60" y1="74" x2="515" y2="74"/>
+        <text x="0" y="17">FW 허용</text><text x="0" y="37">FW 차단</text><text x="0" y="57">IPS 탐지</text><text x="0" y="77">DDoS</text>
+        <g fill="var(--status-critical)">
+          <rect x="439" y="9" width="3" height="10"/><rect x="477" y="9" width="2" height="10"/><rect x="481" y="9" width="2" height="10"/>
+          <rect x="484" y="9" width="3" height="10"/><rect x="489" y="9" width="2" height="10"/><rect x="492" y="9" width="2" height="10"/>
+        </g>
+        <rect x="471" y="29" width="44" height="10" fill="var(--series-1)"/>
+        <g fill="var(--status-serious)">
+          <path d="M482 59 l3 -8 l3 8z"/><path d="M488 59 l3 -8 l3 8z"/><path d="M495 59 l3 -8 l3 8z"/><path d="M503 59 l3 -8 l3 8z"/>
+        </g>
+        <text x="64" y="78" style="font-style:italic">기록 없음</text>
+        <line class="ax" x1="60" y1="82" x2="515" y2="82"/>
+        <text x="60" y="91">09:08</text><text x="270" y="91">09:38</text><text x="430" y="91">09:58</text><text x="492" y="91">지금</text>
+      </svg>
+      <div class="small sec">처음 닿은 것은 <b>09:58:02 FW-01 허용(443)</b> — 차단이 시작되기 4분 전이다.</div>
+    </div>
+
+    <div class="sect">
+      <h3>장비별 활동 <span class="r small muted">다른 장비에서도 보였나</span></h3>
+      <table class="logs">
+        <tr><td class="muted">장비</td><td class="muted">처음</td><td class="muted">마지막</td><td class="muted num">허용</td><td class="muted num">차단</td><td class="muted num">탐지</td></tr>
+        <tr><td><span class="cat" data-filter="장비 = FW-01">FW-01</span> <span class="muted">방화벽</span></td><td class="mono">09:58:02</td><td class="mono">10:07:55</td><td class="num act-allow">214</td><td class="num">6,912</td><td class="num muted">–</td></tr>
+        <tr><td><span class="cat" data-filter="장비 = IPS-01">IPS-01</span> <span class="muted">IPS</span></td><td class="mono">10:03:40</td><td class="mono">10:07:12</td><td class="num muted">–</td><td class="num muted">0</td><td class="num act-detect">37</td></tr>
+        <tr><td>DDOS-01 <span class="muted">DDoS</span></td><td colspan="5" class="muted">이 기간 기록 없음</td></tr>
+        <tr><td>FW-02 <span class="muted">방화벽</span></td><td colspan="5"><span class="sev medium">알 수 없음</span> <span class="small sec">08:47부터 로그 끊김(A-1037) — 이 IP를 봤는지 확인할 수 없다</span></td></tr>
+      </table>
+    </div>
+
+    <div class="sect">
+      <h3>관련 알람</h3>
+      <table class="logs">
+        <tr class="cur"><td><span class="sev high">높음</span></td><td>A-1042 방화벽: 같은 출발지 대량 차단</td><td class="muted">지금 보는 알람</td></tr>
+        <tr class="row" data-row-href=""><td><span class="sev high">높음</span></td><td>A-1043 IPS: SQL Injection 시도 → 10.10.20.15</td><td><span class="st new">발생</span></td></tr>
+      </table>
+    </div>
+
+    <div class="sect">
+      <h3>상대·공격명·포트 상위 3</h3>
+      <table class="logs">
+        <tr><td><a class="ent" href="#" data-dead>10.10.20.15</a></td><td class="small">허용 <b class="act-allow">214</b> · 차단 2,101 · 탐지 37</td>
+            <td><span class="ent" data-dead>SQL Injection 시도</span> <span class="mono">37</span></td><td class="mono">22 · 4,120</td></tr>
+        <tr><td><a class="ent" href="#" data-dead>10.10.20.31</a></td><td class="small">차단 1,870</td><td class="muted">–</td><td class="mono">443 · 2,315</td></tr>
+        <tr><td><a class="ent" href="#" data-dead>10.10.20.44</a></td><td class="small">차단 1,002</td><td class="muted">–</td><td class="mono">3389 · 691</td></tr>
+      </table>
+      <div class="small muted" style="margin-top:4px">파란 글자(개체)를 누르면 이 패널이 그 개체로 바뀌고 위에 ‹ 뒤로가 쌓인다(최대 5단).</div>
+    </div>
+
+    <div class="sect">
+      <h3>최근 로그 10 <span class="r small muted">행 = 원본·앞뒤 로그 · 허용 먼저</span></h3>
+      <table class="logs">
+        <tr class="row" data-row-href="04-raw-log.html"><td class="mono">10:04:31</td><td>FW-01</td><td class="act-allow">허용</td><td class="mono">→ 10.10.20.15:443</td><td class="muted">WEB-IN · 1.2 MB 응답</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:29</td><td>IPS-01</td><td class="act-detect">탐지</td><td class="mono">→ 10.10.20.15:443</td><td class="muted">SQL Injection 시도</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:12</td><td>FW-01</td><td class="act-allow">허용</td><td class="mono">→ 10.10.20.15:443</td><td class="muted">WEB-IN</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:55</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">→ 10.10.20.31:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:55</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">→ 10.10.20.15:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:54</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">→ 10.10.20.44:3389</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:12</td><td>IPS-01</td><td class="act-detect">탐지</td><td class="mono">→ 10.10.20.15:443</td><td class="muted">SQL Injection 시도</td></tr>
+      </table>
+      <div class="small muted" style="margin-top:4px">
+        <a href="#" data-dead>이 IP로 검색에서 열기 ↗</a> · <a href="#" data-dead>조사 화면 전체로 ↗</a> — 화면을 떠나는 것은 이 두 링크뿐(사용자가 고른 이동)
+      </div>
+    </div>
+  </div>
+
+  <div class="panel-foot">
+    <div class="ctx">알람 A-1042 처리 <span class="st new">발생</span> · 담당 없음</div>
+    <div class="acts">
+      <button class="btn sm" type="button" data-act>확인</button>
+      <button class="btn sm primary" type="button" data-act>나에게 담당</button>
+      <a class="btn sm" href="05-handling.html#resolve" data-nav>해결…</a>
+      <input class="input" placeholder="메모 (Enter로 덧붙임)" aria-label="메모">
+    </div>
+  </div>
+</aside>
+</body>
+</html>
