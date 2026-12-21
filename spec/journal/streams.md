@@ -35,13 +35,13 @@
 |---|---|---|---|---|---|
 | `store` | 저장소에 넣는다(store-clickhouse 또는 store-lucene). spec/interfaces/store-writer.md | **필수** | `earliest` | `head`만 | 오류 |
 | `archive` | 닫힌 세그먼트를 압축·해시체인을 붙여 아카이브로 옮긴다 | `received`에서 **필수** / `event`에서는 미결정(§5 S1) | `earliest` | `head`만 | 오류 |
-| `realtime` | 실시간 탐지·상태 갱신 | 선택 | `latest` | **`written`**(기본) 또는 `head` | 오류 |
+| `realtime` | 실시간 탐지·상태 갱신 | 선택 | `latest` | **`written`**(기본) 또는 `head` | **건너뛰기**(기본, S5 결정) |
 | `forward-<대상>` | 외부로 전송. 전송 규칙마다 소비자 하나(docs/spec/forwarding.md) | 선택, **보류 소비자**(§3.4) | `latest` | `head`만 | **건너뛰기**(기본) |
 
 - **필수 소비자**는 세그먼트 삭제 조건에 들어가는 소비자다(§3).
 - **보류 소비자**(`forward-*`)는 한도 안에서만 일반 삭제를 막는다(§3.4, FW-D1).
 - 그 밖의 선택 소비자(`realtime`)가 멈춰 있으면 세그먼트는 삭제될 수 있다. 그 소비자는 따라잡지 못한
-  구간을 잃는다(offset 범위 초과 오류, segment-format.md §9). 보류 소비자도 한도를 넘으면 같다(§3.5).
+  구간을 잃는다. `realtime`은 멈추지 않고 건너뛰며 잃은 구간을 받는다(§3.5, S5 결정). 보류 소비자도 한도를 넘으면 같다(§3.5).
 - `FLAG_SKIP_STORE` / `FLAG_SKIP_ARCHIVE` / `FLAG_SKIP_FORWARD`가 세워진 레코드는
   해당 소비자가 **건너뛴다**. 건너뛴 레코드도 offset은 진행한다.
 - 소비자가 같은 이름으로 둘 이상 동시에 돌 수 없다(offset 파일이 하나다).
@@ -109,7 +109,7 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | 판단 기준 | performance 모드: tmpfs 사용률 상한 70%(spill 시작), 하한 50%(spill 중지). 디스크(spill 위치)는 설정된 총 바이트 한도 |
 | 순서 | ① sealed 세그먼트를 디스크로 spill → ② 그래도 넘으면 오래된 것부터 삭제 |
 | 경고 | 삭제한 세그먼트의 offset 범위, 뒤처진 소비자 이름과 lag을 **경고 로그 + 메트릭**으로 남긴다. 뒤처진 보류 소비자가 있으면 §3.4의 "보류 해제 경고"도 남긴다(이유 `forced`) |
-| 뒤처진 소비자 | 다음 읽기에서 offset 범위 초과 오류를 받는다. 자동으로 건너뛰지 않는다(운영자가 조정한다). **예외: `forward-*`는 건너뛰고 잃은 구간을 받는다**(§3.5, FW-D2) |
+| 뒤처진 소비자 | 다음 읽기에서 offset 범위 초과 오류를 받는다. 자동으로 건너뛰지 않는다(운영자가 조정한다). **예외: `forward-*`(FW-D2)와 `realtime`(S5 결정)은 건너뛰고 잃은 구간을 받는다**(§3.5) |
 | 쓰기 실패 | spill 위치까지 가득 차면 writer는 쓰기를 **실패**시킨다(조용히 버리지 않는다). ingest는 역압으로 대응한다(docs/architecture.md §4.1) |
 
 ### 3.3 재처리
@@ -137,17 +137,19 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | 보류 해제 경고 | 보류 소비자가 아직 지나가지 않은 세그먼트를 지우면(이유: `hold_max_age`, `hold_max_bytes`, `forced`) writer가 **경고 로그 + 메트릭**을 남긴다: 스트림, 소비자 이름, 지운 offset 범위, 그 세그먼트 `.idx`의 `min/max_event_time_us`, 이유. 지우기 **전에** `.idx`를 읽어 남긴다(지우면 시각을 알 수 없다). 메트릭 이름은 §5 S4를 따른다 |
 | 다른 소비자에 미치는 영향 | 없다. 보류는 "지울 수 있는 것을 늦게 지우는 것"이라 writer·store 경로를 건드리지 않는다(forwarding.md §4.5 FW-N2) |
 
-### 3.5 잃은 구간: `forward-*`의 자동 건너뛰기 (S23, FW-D2)
+### 3.5 잃은 구간: `forward-*`·`realtime`의 자동 건너뛰기 (S23, FW-D2, S5 결정)
 
 **왜:** 보류 한도를 넘어 세그먼트가 지워지면, 지금 규칙(§3.2 "자동으로 건너뛰지 않는다")으로는 forwarder가 offset 범위 초과
 오류에서 **영영 멈춘다**. FW-D2는 사람이 손대지 않아도 이어 가게 하고, 무엇을 잃었는지는 시각·건수로 보이게 했다.
+`realtime`도 같다(**S5 결정**, lead 2026-12-21, MG-D12·G2 근거): realtime이 멈추면 **모든 실시간 알람이 멈춘다.** 알림은 실시간이어야 하고(MG-D12)
+수신이 우선이므로(G2) 강제 삭제 등으로 추월당해도 멈추지 않고 건너뛰며, 건너뛴 구간을 "실시간 알람 누락 구간"으로 알린다.
 
 | 항목 | 규칙 |
 |---|---|
-| reader 옵션 | `on_out_of_range` = `error`(**기본**, 지금 동작) 또는 `skip`. `skip`은 **`forward-*`만** 허용하고 그 소비자의 기본값이다. 다른 소비자 이름으로 `skip`을 요청하면 reader가 **열기를 거부**한다(store·archive가 조용히 건너뛰면 저장·보관 유실이 숨는다) |
+| reader 옵션 | `on_out_of_range` = `error`(**기본**, 지금 동작) 또는 `skip`. `skip`은 **`forward-*`와 `realtime`만** 허용하고 두 소비자의 기본값이다. 다른 소비자 이름으로 `skip`을 요청하면 reader가 **열기를 거부**한다(store·archive가 조용히 건너뛰면 저장·보관 유실이 숨는다) |
 | 언제 | 다음에 읽을 offset이 현존하는 가장 오래된 `base_offset`보다 작을 때. 열 때(커밋된 offset)와 읽는 도중(읽던 세그먼트가 지워짐) 모두 |
 | 동작 | reader는 읽기 위치를 가장 오래된 `base_offset`으로 옮기고, 그 뒤 첫 레코드를 넘기기 **전에** 소비자에게 **잃은 구간 알림**을 한 번 넘긴다(Go·Java에서는 레코드 대신 돌려주는 별도 결과. 모양은 구현이 정한다) |
-| 커밋 | reader는 건너뛴 위치를 **스스로 커밋하지 않는다.** 소비자가 잃은 구간을 기록(지표·server 보고)한 **뒤** 커밋한다. 그 전에 죽으면 다시 열 때 같은 잃은 구간을 다시 받는다(`to_offset`은 그사이 더 지워졌으면 커진다) — 잃은 구간 보고도 최소 1회다. 소비자는 `(stream, generation, from_offset)`으로 중복을 합친다(큰 `to_offset`을 쓴다) |
+| 커밋 | reader는 건너뛴 위치를 **스스로 커밋하지 않는다.** 소비자가 잃은 구간을 기록(지표·server 보고)한 **뒤** 커밋한다. realtime은 이 기록을 "실시간 알람 누락 구간" 시스템 알람의 근거로 쓴다(S5 결정). 그 전에 죽으면 다시 열 때 같은 잃은 구간을 다시 받는다(`to_offset`은 그사이 더 지워졌으면 커진다) — 잃은 구간 보고도 최소 1회다. 소비자는 `(stream, generation, from_offset)`으로 중복을 합친다(큰 `to_offset`을 쓴다) |
 
 **잃은 구간 알림의 내용**
 
@@ -156,7 +158,7 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | `stream`, `consumer`, `generation` | 스트림, 소비자 이름, 세대(segment-format.md §8.1) | 정확 |
 | `from_offset` | 잃은 첫 offset = 건너뛰기 전 읽기 위치 | 정확 |
 | `to_offset` | 다시 읽기 시작한 offset(배타적) = 가장 오래된 `base_offset` | 정확 |
-| `record_count` | `to_offset − from_offset` | Journal 레코드 수로는 정확. 그 전송 규칙의 범위 필터·`FLAG_SKIP_FORWARD`로 원래 안 보낼 레코드도 들어 있으므로 **"못 보낸 건수"로는 상한(추정)**이다 — 화면에는 "약 N건"으로 보인다(forwarding.md §2.2) |
+| `record_count` | `to_offset − from_offset` | Journal 레코드 수로는 정확. 그 전송 규칙의 범위 필터·`FLAG_SKIP_FORWARD`로 원래 안 보낼 레코드도 들어 있으므로 **"못 보낸 건수"로는 상한(추정)**이다(realtime도 같다: 룰에 걸리지 않을 레코드가 섞여 있으므로 "평가 못 한 건수"의 상한) — 화면에는 "약 N건"으로 보인다(forwarding.md §2.2) |
 | `from_time_us` | 그 소비자 offset 파일의 `last_event_time_us`(마지막으로 처리한 레코드의 발생 시각). 0이면 모른다 | 근사 |
 | `to_time_us` | 다시 읽기 시작한 세그먼트 `.idx` 첫 항목의 `min_event_time_us`(`.idx`가 없으면 첫 레코드의 `event_time_us`) | 근사 |
 | `detected_time_us` | reader가 잃은 구간을 알아챈 시각 | 정확 |
@@ -165,6 +167,8 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
   Journal이 지워진 구간 기록을 따로 파일로 남기지 않는 이유: 정보가 하나 더 지속되는 형식이 늘고, 경고 로그·메트릭과 forwarder의
   잃은 구간 기록(forwarding.md §4.12 `gaps[]`)으로 운영자가 볼 것은 충분하다.
 - 잃은 구간 지표·알람(최근 20개, 심각 알람)은 forwarder·server 책임이다(forwarding.md §4.12, FW-D11).
+- realtime의 "실시간 알람 누락 구간" 시스템 알람(조건·심각도·문구)은 알람 명세(docs/spec/alerting.md)와 realtime·server 구현 몫이다.
+  Journal 계약은 위 알림 내용까지만 정한다.
 
 ---
 
@@ -183,7 +187,7 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | 판 | 날짜 | 작업 | 변경 | 같은 v0 안에서 되는 이유 |
 |---|---|---|---|---|
 | 1판 | – | F4 | 처음 | – |
-| 2판 | 2026-12-21 | S23 | §2.1 읽기 한도 `written`(AL-D19), §3.1 조건 4·§3.4 보류 소비자(FW-D1, G2), §3.5 `forward-*` 자동 건너뛰기와 잃은 구간(FW-D2), §6 구현 영향 | 보류는 삭제 조건을 **조이는** 변경이다. `written`·`skip`은 소비자가 고르는 옵션이고 기본값은 지금 동작(`head`, `error`)이다. 다만 `realtime`·`forward-*`의 기본값이 바뀌므로 §6의 이행 순서를 따른다 |
+| 2판 | 2026-12-21 | S23 | §2.1 읽기 한도 `written`(AL-D19), §3.1 조건 4·§3.4 보류 소비자(FW-D1, G2), §3.5 `forward-*`·`realtime` 자동 건너뛰기와 잃은 구간(FW-D2, S5 결정), §6 구현 영향 | 보류는 삭제 조건을 **조이는** 변경이다. `written`·`skip`은 소비자가 고르는 옵션이고 기본값은 지금 동작(`head`, `error`)이다. 다만 `realtime`·`forward-*`의 기본값이 바뀌므로 §6의 이행 순서를 따른다 |
 
 ---
 
@@ -195,7 +199,12 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | S2 | `event` 스트림 생산자가 둘(realtime 로컬 append, server→ingest 내부 API)인데 writer는 하나여야 한다. 어느 프로세스가 writer를 소유할지 | 단계 2 realtime·server 착수 시. docs/architecture.md §4.7의 그림은 ingest를 writer로 둔다 |
 | S3 | 스트림별 `min_retention` 기본값과 설정 키 | C1 |
 | S4 | 소비자 lag 메트릭 이름(`data.journal.*`). S23의 보류 해제 경고·보류 바이트 메트릭 이름도 여기서 함께 정한다 | C1 + F6(CI·관측), S23 구현(C) |
-| S5 | `realtime`이 강제 삭제에 추월당했을 때(범위 초과) 자동으로 건너뛸지. 지금은 `error` — 사람이 조정할 때까지 실시간 알람이 멈춘다. S23 입력 결정(AL-D19, FW-D1·D2)에 없어 정하지 않았다 | realtime 구현(R) 착수 시. 알람 명세 쪽 결정 필요 |
+
+### 5.1 결정 (미결정에서 옮김)
+
+| # | 결정 | 근거 |
+|---|---|---|
+| S5 | `realtime`이 강제 삭제 등으로 추월당하면(범위 초과) **멈추지 않고 자동으로 건너뛴다.** `forward-*`와 같은 잃은 구간 알림(offset 범위·상한 건수·근사 시각, §3.5)을 받고, 기록한 뒤 offset을 커밋하며, 그것을 "실시간 알람 누락 구간" 시스템 알람의 근거로 쓴다 | lead 2026-12-21, MG-D12·G2 근거. 알림은 실시간이어야 하고(MG-D12) 수신이 우선이다(G2). realtime이 멈추면 모든 실시간 알람이 멈춘다 |
 
 ---
 
@@ -208,8 +217,8 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | writer: `written` 공개(segment-format.md §8.2) | 블록 `WriteAt` 뒤 공개, fsync와 독립, 열 때 `head`로 덮어쓰기 | Java writer(ingest-java)도 같다. 넣기 전에는 `written`이 없으므로 realtime은 `head`로 물러선다(안전, 다만 durable 모드 5초 미보장) |
 | reader: `read_limit` | `head`·`written` 중 큰 위치, `head`~`written` 사이 블록 검사 실패는 "아직 안 보임" | **필요** — realtime이 Java다(docs/spec/alerting.md §4.1) |
 | writer: 보류(§3.4) | 일반 삭제에 조건 4, 보류 바이트 계산, 보류 해제 경고, 설정 키 4개 | Java writer에 보관(retention)이 있으므로 같이 넣는다 |
-| reader: `on_out_of_range = skip`(§3.5) | **필요** — forwarder가 Go다(forwarding.md §5 T3) | 지금 Java로 도는 `forward-*`가 없으므로 미룬다. 넣을 때는 같은 규칙 |
-| 이름 검사 | `written`은 `realtime`, `skip`은 `forward-*`만 — 어기면 열기 거부 | 같다 |
+| reader: `on_out_of_range = skip`(§3.5) | **필요** — forwarder가 Go다(forwarding.md §5 T3) | **필요** — realtime이 Java다(S5 결정) |
+| 이름 검사 | `written`은 `realtime`만, `skip`은 `forward-*`·`realtime`만 — 어기면 열기 거부 | 같다 |
 | `journal-cli` | 권고: `written` 위치(와 `head`와의 차이), 보류 소비자·보류 바이트·한도 사용률을 보여 준다 | – |
 | 측정 | C8에 "수신 → `written` 공개 지연"과 "fsync가 멈춘 동안 `written`이 계속 움직이는지"를 더한다(docs/spec/alerting.md §5.2 #2) | – |
 
@@ -222,5 +231,5 @@ fsync를 기다리지 않고 **writer가 쓴 위치**까지 읽게 하고, 그 �
 | 옛 writer + 새 reader | `written`이 없으므로 `written`을 고른 소비자도 `head`로 물러선다 |
 | 이미 있는 `forward-*.offset` 파일 | 새 writer로 올리는 순간 보류가 시작된다. 오래 방치된 파일이면 한도(4시간·50%)까지 디스크를 더 쓴다 — 한도가 묶는다. 지운 규칙의 남은 파일 정리는 server 몫이다(forwarding.md §4.5) |
 | 기존 `realtime.offset` | 그대로 쓴다. `written`으로 바꿔도 offset 의미(다음에 읽을 offset)는 같다 |
-| 옛 reader로 도는 `forward-*` | `skip`을 모르므로 지금처럼 범위 초과에서 멈춘다. forwarder는 새 reader로만 출시한다 |
+| 옛 reader로 도는 `forward-*`·`realtime` | `skip`을 모르므로 지금처럼 범위 초과에서 멈춘다. forwarder·realtime은 새 reader로만 출시한다 |
 | 이행 순서 | writer(`written`·보류)를 먼저, 그 뒤 reader(`read_limit`·`skip`)와 realtime·forwarder. 순서가 뒤바뀌어도 위 표대로 안전하다(물러서거나 지금 동작) |

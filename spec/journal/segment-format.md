@@ -451,7 +451,7 @@ AL-D19가 MG-D11(비정상 종료 일부 유실 허용)을 근거로 이를 받�
 | 전달 보장 | **최소 1회.** 처리 후 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다 |
 | 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 **`(stream, generation, record offset)`**이다 (§8.1, spec/interfaces/store-writer.md §4). 소비자 offset 파일은 Journal과 함께 지워지므로 세대를 따로 적지 않는다 |
 | 파일이 없을 때 | 새 소비자다. 시작 위치는 소비자 설정으로 정한다(`earliest` 또는 `latest`). 기본값은 streams.md의 소비자 표를 따른다 |
-| 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제·보류 한도 초과로 지워진 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다. **예외:** `forward-*` 소비자는 자동으로 건너뛰고 잃은 구간을 받는다(streams.md §3.5, FW-D2) |
+| 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제·보류 한도 초과로 지워진 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다. **예외:** `forward-*`(FW-D2)와 `realtime`(streams.md §5.1 S5 결정) 소비자는 자동으로 건너뛰고 잃은 구간을 받는다(streams.md §3.5) |
 | 쓰인 위치까지 읽는 소비자 | `read_limit = written` 소비자(streams.md §2.1)는 `head`보다 앞선 offset을 커밋할 수 있다. 전원·OS 장애 뒤 복구(§6 7번)가 이를 되돌리고 경고한다. 파일 형식은 같다 |
 | `last_event_time_us` | 소비자 지연(lag)을 시간으로 보여주기 위한 정보값이다. 판단 기준은 offset이다 |
 
