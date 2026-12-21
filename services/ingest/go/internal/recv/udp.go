@@ -22,6 +22,8 @@ const udpFlushAfter = 5 * time.Millisecond
 type UDP struct {
 	ep   *Endpoint
 	conn *net.UDPConn
+	// drain은 정상 종료 때 커널 수신 버퍼를 비우는 상태다(drain.go). ST-K3은 UDP를 "커널에서 받은 뒤부터" 수신으로 센다.
+	drain drainer
 }
 
 // ListenUDP는 소켓을 연다. Serve로 받기 시작한다.
@@ -51,11 +53,23 @@ func ListenUDP(ep *Endpoint) (*UDP, error) {
 // Addr는 실제로 묶인 주소다(포트 0으로 열었을 때 쓴다).
 func (u *UDP) Addr() net.Addr { return u.conn.LocalAddr() }
 
-// Close는 소켓을 닫는다. Serve가 돌아온다.
-func (u *UDP) Close() error { return u.conn.Close() }
+// Close는 비우기를 시작한다: Serve가 커널 수신 버퍼가 빌 때까지(최대 drainMax) 더 읽어 넘긴 뒤 소켓을 닫고 돌아온다.
+// 예전에는 소켓을 바로 닫아 커널 버퍼(기본 8 MiB)에 남은 데이터그램을 버렸다. Serve를 띄운 뒤에 부른다(리스너 계약).
+func (u *UDP) Close() error {
+	u.drain.start(time.Now())
+	u.drain.wake(u.conn)
+	return nil
+}
 
 // Serve는 소켓이 닫히거나 ctx가 끝날 때까지 받는다. 고루틴 하나에서 부른다.
-func (u *UDP) Serve(ctx context.Context) error {
+//
+// 돌아올 때 소켓을 닫는다(정상 종료의 비우기가 끝났거나, 오류로 더 받을 수 없다).
+func (u *UDP) Serve(ctx context.Context) (retErr error) {
+	defer func() {
+		if cerr := u.conn.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			retErr = errors.Join(retErr, cerr)
+		}
+	}()
 	ep := u.ep
 	maxMsg := ep.Settings.SyslogMaxMessageBytes
 	pipe := ep.Pipeline
@@ -70,7 +84,7 @@ func (u *UDP) Serve(ctx context.Context) error {
 			return err
 		}
 		b = pipe.NewBatch(ep.Metrics)
-		return u.conn.SetReadDeadline(time.Time{})
+		return u.drain.apply(u.conn, time.Time{})
 	}
 
 	for {
@@ -79,7 +93,9 @@ func (u *UDP) Serve(ctx context.Context) error {
 		n, from, err := u.conn.ReadFromUDPAddrPort(room)
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) {
-				if ferr := flush(); ferr != nil {
+				// 비우는 중의 시한 초과는 버퍼가 비었거나 비우기 상한에 닿았다는 뜻이다. 모은 것을 넘기고 끝낸다.
+				draining := u.drain.active()
+				if ferr := flush(); ferr != nil || draining {
 					return ferr
 				}
 				continue
@@ -106,7 +122,7 @@ func (u *UDP) Serve(ctx context.Context) error {
 		ep.Registry.Recv.Events.Add(1)
 		ep.Registry.Recv.Bytes.Add(uint64(n))
 		if b.Len() == 0 {
-			if err := u.conn.SetReadDeadline(time.Now().Add(udpFlushAfter)); err != nil {
+			if err := u.drain.apply(u.conn, time.Now().Add(udpFlushAfter)); err != nil {
 				return err
 			}
 		}

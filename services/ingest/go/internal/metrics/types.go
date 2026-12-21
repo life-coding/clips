@@ -16,6 +16,7 @@ type processMetrics struct {
 	Consumers      []ConsumerLag     `json:"consumers,omitempty"`
 	Resources      *processResources `json:"resources,omitempty"`
 	Latency        *latencyMetrics   `json:"latency,omitempty"`
+	IO             *IOMetrics        `json:"io,omitempty"`
 	Config         *ConfigApplyState `json:"config,omitempty"`
 }
 
@@ -215,6 +216,16 @@ type processResources struct {
 	GoGCPauseP99MS *float64 `json:"go_gc_pause_p99_ms"`
 	Threads        *uint64  `json:"threads"`
 	OpenFDs        *uint64  `json:"open_fds"`
+}
+
+// IOMetrics는 ops-metrics.yaml IoMetrics 중 ingest가 아는 칸이다: 저장 소비자의 저장소 디스크 상태와 디스크 상한 삭제(ST-K5).
+// 모르는 칸은 내지 않는다(명세에서 모두 선택 칸이다).
+type IOMetrics struct {
+	StoreDiskUsedBytes         *uint64 `json:"store_disk_used_bytes,omitempty"`
+	StoreDiskTotalBytes        *uint64 `json:"store_disk_total_bytes,omitempty"`
+	StoreDiskFreeBytes         *uint64 `json:"store_disk_free_bytes,omitempty"`
+	RetentionDeleteActive      *bool   `json:"retention_delete_active,omitempty"`
+	RetentionDeletedBytesTotal *uint64 `json:"retention_deleted_bytes_total,omitempty"`
 }
 
 type latencyMetrics struct {

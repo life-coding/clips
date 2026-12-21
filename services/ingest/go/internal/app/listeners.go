@@ -182,14 +182,14 @@ func (a *App) openListener(l config.Listener) (*liveListener, error) {
 			return nil, err
 		}
 		ll.addr, ll.close = u.Addr(), func(context.Context) error { return u.Close() }
-		serve = func() error { return u.Serve(a.serveCtx) }
+		serve = func() error { return u.Serve(a.recvCtx) }
 	case "tcp":
 		t, err := recv.ListenTCP(ep, a.log)
 		if err != nil {
 			return nil, err
 		}
 		ll.addr, ll.close = t.Addr(), func(context.Context) error { return t.Close() }
-		serve = func() error { return t.Serve(a.serveCtx) }
+		serve = func() error { return t.Serve(a.recvCtx) }
 	case "http":
 		h, err := recv.ListenHTTP(ep, a.log)
 		if err != nil {

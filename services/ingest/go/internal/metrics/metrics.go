@@ -170,6 +170,8 @@ type Extras struct {
 	Quarantine   func() *QuarantineUsage
 	Devices      func() []DeviceCounter
 	DevicesTick  func(window float64)
+	// IO는 저장소 디스크·상한 삭제 지표다. nil이거나 nil을 돌려주면 io를 내지 않는다(저장을 띄우지 않은 구성).
+	IO func() *IOMetrics
 }
 
 // New는 Registry를 만든다. modules는 처음 판의 모듈 목록이다(SetModules).
@@ -429,6 +431,9 @@ func (r *Registry) refresh() {
 		lat.StoreInsertP99MS = r.Store.p99ms
 	}
 	pm.Latency = lat
+	if x.IO != nil {
+		pm.IO = x.IO()
+	}
 
 	if r.Journal != nil {
 		if stream, lags := r.Journal(); stream != nil {

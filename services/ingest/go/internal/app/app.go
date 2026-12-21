@@ -20,6 +20,7 @@ import (
 	"runtime/debug"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	journal "github.com/life-coding/clips/journal/go"
@@ -34,6 +35,7 @@ import (
 	"github.com/life-coding/clips/services/ingest/go/internal/metrics"
 	"github.com/life-coding/clips/services/ingest/go/internal/pipeline"
 	"github.com/life-coding/clips/services/ingest/go/internal/quarantine"
+	"github.com/life-coding/clips/services/ingest/go/internal/storesup"
 	"github.com/life-coding/clips/services/ingest/go/internal/unmatched"
 )
 
@@ -61,14 +63,20 @@ type App struct {
 
 	// 리스너. 지금 설정 판(스냅샷 또는 씨앗)으로 연 것이다(listeners.go).
 	listeners listenerSet
-	serveCtx  context.Context // 리스너 Serve·설정 따라가기 고루틴의 ctx. Stop이 끝낸다
-	syncDone  chan struct{}
+	serveCtx  context.Context // 설정 따라가기·재처리 고루틴의 ctx. Stop이 맨 먼저 끝낸다
+	// recvCtx는 리스너 Serve의 ctx다. serveCtx와 따로 둔다: 종료 때 리스너가 수신 버퍼를 비우며 파이프라인에 넘기는
+	// 동안(ST-K3) Submit이 ctx 취소로 배치를 버리면 안 된다. Stop의 ctx가 끝날 때만 끊는다(종료 상한).
+	recvCtx    context.Context
+	recvCancel context.CancelFunc
+	syncDone   chan struct{}
 
 	metricsLn  net.Listener
 	metricsSrv *http.Server
 
-	// store 소비자(Journal → ClickHouse). 설정에 data.store.clickhouse.url이 없으면 nil이다.
-	runner *store.Runner
+	// store 소비자(Journal → ClickHouse)의 감독. 설정에 data.store.clickhouse.url이 없으면 nil이다.
+	store *storesup.Supervisor
+	// storeDisk는 저장 소비자가 마지막으로 잰 저장소 디스크 상태다(디스크 상한을 정했을 때만, ST-K5). 없으면 nil.
+	storeDisk atomic.Pointer[clickhouse.DiskStatus]
 	// rawCleaner는 재처리가 성공한 줄의 원문 행(log_raw)을 지운다(H13). 저장을 띄우지 않았으면 nil.
 	rawCleaner  *clickhouse.RawCleaner
 	storeCancel context.CancelFunc
@@ -114,8 +122,9 @@ func Start(cfg *config.Config, log *slog.Logger) (a *App, err error) {
 	reg := metrics.New(cat.SchemaVersion, seed.Modules, cat.DeviceTypeName, metricsInterval)
 
 	ctx, cancel := context.WithCancel(context.Background())
+	recvCtx, recvCancel := context.WithCancel(context.Background())
 	a = &App{cfg: cfg, log: log, base: base, active: live.NewActive(seed.State), jcfg: jcfg, writer: w, registry: reg,
-		cancel: cancel, serveCtx: ctx, candidates: unmatched.New(cfg.Ingest.CandidatesMax)}
+		cancel: cancel, serveCtx: ctx, recvCtx: recvCtx, recvCancel: recvCancel, candidates: unmatched.New(cfg.Ingest.CandidatesMax)}
 	a.listeners.init()
 	reg.Journal = a.journalMetrics
 	defer func() {
@@ -298,6 +307,7 @@ func (a *App) wireMetrics() {
 			return t
 		},
 	}
+	a.registry.Extras.IO = a.ioMetrics
 	if q != nil {
 		a.registry.Extras.Quarantine = func() *metrics.QuarantineUsage {
 			u := q.Usage()
@@ -322,38 +332,90 @@ func (a *App) startStore() error {
 		return err
 	}
 	chCfg.ObserveInsert = a.registry.Store.Observe
+	chCfg.ObserveDisk = func(st clickhouse.DiskStatus) { a.storeDisk.Store(&st) }
+	chCfg.Logger = a.log
 	chCfg.Modules = liveModules{a.active}
 	w, err := clickhouse.New(chCfg)
 	if err != nil {
 		return err
 	}
+	// 스키마 적용은 ClickHouse가 떠 있어야 한다. 기동 때 DB가 아직 안 떴으면(전원 복구 뒤 DB가 늦게 뜨는 경우) 기동을 실패시키지
+	// 않고 감독이 런너를 열 때마다 다시 시도한다 — 그동안 수신·Journal은 돈다(ST-K4). DDL 파일을 못 읽는 것은 설정 오류라 바로 실패한다.
+	var ddl string
 	if chCfg.CreateDDL != "" {
-		ddl, rerr := os.ReadFile(chCfg.CreateDDL) // #nosec G304 -- 운영자가 설정으로 준 DDL 파일이다
+		b, rerr := os.ReadFile(chCfg.CreateDDL) // #nosec G304 -- 운영자가 설정으로 준 DDL 파일이다
 		if rerr != nil {
-			return fmt.Errorf("DDL 파일: %w", rerr)
+			return errors.Join(fmt.Errorf("DDL 파일: %w", rerr), w.Close())
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		derr := w.EnsureSchema(ctx, string(ddl))
-		cancel()
-		if derr != nil {
-			return errors.Join(derr, w.Close())
-		}
+		ddl = string(b)
 	}
-	r, err := store.NewRunner(a.jcfg, w, store.RunnerConfig{Logger: a.log})
+	schemaReady := false
+	ensureSchema := func() error {
+		if schemaReady {
+			return nil
+		}
+		if ddl != "" {
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			derr := w.EnsureSchema(ctx, ddl)
+			cancel()
+			if derr != nil {
+				return fmt.Errorf("ClickHouse 스키마 적용: %w", derr)
+			}
+		}
+		schemaReady = true
+		a.checkInsertDurability(w)
+		return nil
+	}
+	if serr := ensureSchema(); serr != nil {
+		a.log.Warn("ClickHouse에 스키마를 적용하지 못했다. 수신은 계속하고 저장 소비자가 붙을 때 다시 시도한다", "err", serr)
+	}
+	// 저장 소비자는 감독 아래에서 돈다(ST-K4). DB가 런너의 재시도 상한(약 8분)보다 오래 멈춰 런너가 멈춰도 감독이 새 런너를
+	// 열어 커밋된 offset부터 따라잡는다 — ingest를 재기동할 필요가 없다. 첫 런너는 위에서 만든 writer를 쓰고, 다시 띄울 때는
+	// 새 writer를 만든다(끝난 런너가 자기 writer를 닫는다). 첫 런너를 여기서 열어 보아 Journal 오류는 기동 실패로 드러낸다.
+	// 아래 클로저들은 감독 고루틴 하나에서만 불린다(schemaReady·first를 잠그지 않는 이유).
+	first, err := store.NewRunner(a.jcfg, w, store.RunnerConfig{Logger: a.log})
 	if err != nil {
 		return errors.Join(err, w.Close()) // NewRunner가 실패하면 writer는 호출자가 닫는다
 	}
+	newRunner := func() (*store.Runner, error) {
+		// 스키마 적용은 첫 writer로 한다. writer.Close는 유휴 연결만 닫으므로 첫 런너가 끝난 뒤에도 요청할 수 있다.
+		if serr := ensureSchema(); serr != nil {
+			return nil, serr
+		}
+		if first != nil {
+			r := first
+			first = nil
+			return r, nil
+		}
+		nw, nerr := clickhouse.New(chCfg)
+		if nerr != nil {
+			return nil, nerr
+		}
+		r, nerr := store.NewRunner(a.jcfg, nw, store.RunnerConfig{Logger: a.log})
+		if nerr != nil {
+			return nil, errors.Join(nerr, nw.Close())
+		}
+		return r, nil
+	}
+	sup, err := storesup.New(storesup.Config{NewRunner: newRunner, Logger: a.log})
+	if err != nil {
+		return errors.Join(err, first.Close())
+	}
 	ctx, cancel := context.WithCancel(context.Background())
-	a.runner, a.storeCancel, a.storeDone = r, cancel, make(chan error, 1)
-	a.rawCleaner = clickhouse.NewRawCleaner(w, func() uint64 { return r.Metrics().CommittedNextOffset }, a.log)
+	a.store, a.storeCancel, a.storeDone = sup, cancel, make(chan error, 1)
+	// 원문 지우기는 첫 writer의 HTTP 클라이언트를 계속 쓴다. writer.Close는 유휴 연결만 닫으므로 그 뒤에도 요청할 수 있다.
+	a.rawCleaner = clickhouse.NewRawCleaner(w, func() uint64 {
+		m, _ := sup.Metrics()
+		return m.CommittedNextOffset
+	}, a.log)
 	a.goServe(func() error { a.rawCleaner.Run(ctx); return nil })
 	a.registry.Store.Enabled.Store(true)
 	go func() {
-		// 저장 소비자가 Stop 전에 멈추면 바로 남긴다 — 예전에는 Stop 때만 오류를 꺼내 봐서, 그사이 ClickHouse 저장이 조용히
-		// 멈춰 있었다(J11이 Windows에서 본 "조용한 종료"의 한 갈래). 수신·Journal은 계속 돈다.
-		err := safeRun(a.log, "store 소비자", func() error { return r.Run(ctx) })
-		if err != nil && ctx.Err() == nil {
-			a.log.Error("store 소비자가 멈췄다. 저장소(ClickHouse) 저장이 멈춘다 — Journal에는 계속 쌓인다", "err", err)
+		// 감독은 ctx가 끝날 때까지 돌아온다. 멈춘 런너의 오류는 감독이 로그에 남기고 다시 띄운다.
+		err := safeRun(a.log, "store 소비자 감독", func() error { return sup.Run(ctx) })
+		if first != nil {
+			// 스키마를 한 번도 적용하지 못한 채 끝났다. 띄우지 못한 첫 런너의 Journal reader·writer를 닫는다.
+			err = errors.Join(err, first.Close())
 		}
 		a.storeDone <- err
 	}()
@@ -362,12 +424,30 @@ func (a *App) startStore() error {
 	return nil
 }
 
+// checkInsertDurability는 ClickHouse가 INSERT를 디스크에 확정(fsync)하는지 보고, 아니면 경고한다(D7 할 일 4). 기동을 막지는
+// 않는다 — 개발·시험 환경은 끈 채로 쓸 수 있다. 확인 자체가 실패해도(권한 등) 경고만 한다.
+func (a *App) checkInsertDurability(w *clickhouse.Writer) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	off, err := w.InsertDurabilityOff(ctx)
+	switch {
+	case err != nil:
+		a.log.Warn("ClickHouse INSERT 확정(fsync) 설정을 확인하지 못했다", "err", err)
+	case len(off) > 0:
+		a.log.Warn("ClickHouse가 INSERT를 디스크에 확정(fsync)하지 않는다. 전원·OS 장애 때 저장 소비자가 커밋한 구간을 잃을 수 있다 — "+
+			"서버 설정 merge_tree에서 켠다(deploy/compose/clickhouse/config/config.d/02-insert-durability.xml)", "off", off)
+	}
+}
+
 // syncStoreMetrics는 런너 지표를 store_insert 단계로 옮긴다(ctx가 끝날 때까지 1초마다).
 func (a *App) syncStoreMetrics(ctx context.Context) {
 	t := time.NewTicker(metricsInterval)
 	defer t.Stop()
 	for {
-		m := a.runner.Metrics()
+		m, ok := a.store.Metrics()
+		if !ok {
+			m.State = store.StateStopped // 아직 런너를 하나도 열지 못했다
+		}
 		s := &a.registry.Store
 		s.Events.Store(m.RecordsWritten)
 		s.Dropped.Store(m.RecordsRejected)
@@ -384,10 +464,18 @@ func (a *App) syncStoreMetrics(ctx context.Context) {
 
 // StoreMetrics는 store 소비자 런너의 지표다. 저장을 띄우지 않았으면 ok=false.
 func (a *App) StoreMetrics() (store.RunnerMetrics, bool) {
-	if a.runner == nil {
+	if a.store == nil {
 		return store.RunnerMetrics{}, false
 	}
-	return a.runner.Metrics(), true
+	return a.store.Metrics()
+}
+
+// StoreRestarts는 저장 소비자를 다시 띄운 횟수다(시험용). 저장을 띄우지 않았으면 0.
+func (a *App) StoreRestarts() uint64 {
+	if a.store == nil {
+		return 0
+	}
+	return a.store.Restarts()
 }
 
 // goServe는 고루틴을 띄우고 오류를 모은다. Stop이 기다린다.
@@ -431,8 +519,12 @@ func (a *App) Stop(ctx context.Context) error {
 	if a.syncDone != nil {
 		<-a.syncDone
 	}
-	// 1. 새 입력을 막는다. TCP·HTTP는 이미 읽은 메시지를 파이프라인에 넘긴 뒤 끝난다.
+	// 1. 새 입력을 막는다. TCP·UDP는 커널 수신 버퍼에 남은 것까지 읽어 파이프라인에 넘긴 뒤, HTTP는 받던 요청을 끝낸 뒤
+	// 닫는다(ST-K3). 파이프라인이 막혀 넘기지 못하는 채로 ctx(종료 상한)가 끝나면 수신 ctx를 끊어 종료를 붙잡지 않는다.
+	releaseRecv := context.AfterFunc(ctx, a.recvCancel)
 	errs = append(errs, a.closeAllListeners(ctx))
+	releaseRecv()
+	a.recvCancel()
 	// 2. 받은 배치를 끝까지 append한다. 파싱 일꾼이 격리 묶음을 넘긴 뒤 격리 쓰기를 비운다.
 	if a.pipe != nil {
 		a.pipe.Close()
@@ -449,7 +541,7 @@ func (a *App) Stop(ctx context.Context) error {
 	}
 	// 4. store 소비자를 멈춘다. 런너가 Flush → 커밋 → writer Close 순서로 정리한다. 아직 넣지 못한
 	// 레코드는 Journal에 남아 다음 기동 때 커밋된 offset부터 다시 넣는다(최소 1회).
-	if a.runner != nil {
+	if a.store != nil {
 		a.storeCancel()
 		if err := <-a.storeDone; err != nil {
 			errs = append(errs, fmt.Errorf("store 소비자: %w", err))
@@ -463,6 +555,26 @@ func (a *App) Stop(ctx context.Context) error {
 	errs = append(errs, a.errs...)
 	a.errMu.Unlock()
 	return errors.Join(errs...)
+}
+
+// ioMetrics는 저장소 디스크 상태와 디스크 상한 삭제 지표다(ops-metrics.yaml IoMetrics, ST-K5). 저장을 띄우지 않았으면 nil.
+// 지우기 전 경고는 둘이다: 경고선(기본 80%)을 넘으면 경고 로그, 그리고 이 칸들로 보이는 사용률 = 1 − free ÷ total을 기본 알람
+// sys.disk_low(85% 중간)가 본다. 상한을 알람선보다 높게(예: 0.9) 두면 지우기 전에 알람이 먼저 뜬다.
+func (a *App) ioMetrics() *metrics.IOMetrics {
+	if a.store == nil {
+		return nil
+	}
+	out := &metrics.IOMetrics{}
+	if m, ok := a.store.Metrics(); ok {
+		out.RetentionDeleteActive = metrics.Bool(m.RetentionActive)
+		out.RetentionDeletedBytesTotal = metrics.U64(m.RetentionDeletedBytes)
+	}
+	if st := a.storeDisk.Load(); st != nil {
+		out.StoreDiskUsedBytes = metrics.U64(st.UsedBytes)
+		out.StoreDiskTotalBytes = metrics.U64(st.TotalBytes)
+		out.StoreDiskFreeBytes = metrics.U64(st.FreeBytes)
+	}
+	return out
 }
 
 func (a *App) journalMetrics() (*metrics.JournalStream, []metrics.ConsumerLag) {
