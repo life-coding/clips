@@ -1,0 +1,246 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "detection",
+  "module_label": "TMS 탐지 로그",
+  "device": "SYSTEM",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "threat",
+    "confidence": "high",
+    "scores": {
+      "threat": 5,
+      "traffic": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 2004,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 threat (5점: 키워드 '탐지' +5)",
+      "class_uid 2004: 카테고리 threat의 유일한 클래스",
+      "activity_id 1: 클래스 2004의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 15,
+    "promote": 3,
+    "path_only": 6,
+    "unmapped": 6,
+    "high": 2,
+    "medium": 8,
+    "low": 5
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "device",
+        "format": "",
+        "confidence": "medium"
+      },
+      {
+        "target": "rule",
+        "transform": "copy",
+        "from": "name",
+        "confidence": "high"
+      },
+      {
+        "target": "severity",
+        "transform": "dict",
+        "from": "condition",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [ ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "devicename",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.name",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: devicename → device.name (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "device",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "confidence": "medium",
+      "evidence": [
+        "searchIndex 'deviceTime'",
+        "example 모양: 문자열",
+        "시각 형식이 transforms.json의 형식에 맞지 않는다 — 형식을 사람이 정한다(새 형식이 필요할 수 있다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "deviceTime",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.type",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "module",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "start_time",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: starttime → start_time (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "starttime",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "start_time",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: starttime → start_time (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "finishtime",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.finishtime",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "rule",
+      "target_type": "string",
+      "ocsf_path": "firewall_rule.name",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: ruleid → rule",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "condition",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "severity",
+      "target_type": "int32",
+      "ocsf_path": "severity_id",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "searchIndex이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "severity",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.severity",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다",
+        "후보 'severity'는 쓰지 않았다: 다른 칸이 먼저 가졌다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "distinctfield",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.distinctfield",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "ttl",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.ttl",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "limit",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "count",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: count → count (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "count",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "count",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: count → count (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "detectvalue",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "count",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: count → count (클래스 2004에 있음)"
+      ]
+    }
+  ]
+}

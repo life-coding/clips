@@ -1,0 +1,191 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "stat_allow_deny_traffic",
+  "module_label": "허용/차단별 트래픽 (Allow_Deny_Traffic)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "metrics",
+    "confidence": "high",
+    "scores": {
+      "metrics": 6,
+      "traffic": 3,
+      "threat": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 5999,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 metrics (6점: 키워드 'stat_' +5, 카테고리 필드에 맞는 칸 1개 +1); 다음 traffic 3점",
+      "class_uid 5999: 카테고리 metrics의 유일한 클래스",
+      "activity_id 1: 클래스 5999의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 11,
+    "promote": 2,
+    "path_only": 1,
+    "unmapped": 8,
+    "high": 1,
+    "medium": 4,
+    "low": 6
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "session_count",
+        "transform": "copy",
+        "from": "sessions",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 5999에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "allow_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.allow_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "allow_pkts",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.allow_pkts",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "deny_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.deny_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "deny_pkts",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.deny_pkts",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "sessions",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "session_count",
+      "target_type": "int64",
+      "ocsf_path": "session_count",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: sessions → session_count",
+        "example 모양: 정수"
+      ]
+    }
+  ]
+}

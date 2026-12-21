@@ -1,0 +1,210 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "eppServerInfo",
+  "module_label": "서버 엔진 정보",
+  "device": "EPP",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": null,
+    "confidence": "low",
+    "scores": {
+      "traffic": 0,
+      "threat": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": null,
+    "activity_id": null,
+    "evidence": [
+      "카테고리: 키워드·칸 근거가 없어 고르지 않았다 — 공통 필드만 제안한다"
+    ]
+  },
+  "summary": {
+    "fields": 12,
+    "promote": 3,
+    "path_only": 1,
+    "unmapped": 8,
+    "high": 1,
+    "medium": 3,
+    "low": 8
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "severity",
+        "transform": "dict",
+        "from": "priority",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      },
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "",
+        "confidence": "medium"
+      },
+      {
+        "target": "dst_ip",
+        "transform": "copy",
+        "from": "server_ip",
+        "confidence": "medium"
+      }
+    ],
+    "category_fields": [ ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "priority",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "severity",
+      "target_type": "int32",
+      "ocsf_path": "severity_id",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: priority → severity",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "timestamp",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "confidence": "medium",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: 문자열",
+        "시각 형식이 transforms.json의 형식에 맞지 않는다 — 형식을 사람이 정한다(새 형식이 필요할 수 있다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "hostname",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "low",
+      "evidence": [
+        "경로 규칙: hostname → device.hostname (클래스를 몰라 전체 클래스로 검사)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "processname",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.processname",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "syslog_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.syslog_type",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "syslog_data",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.syslog_data",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "server_ip",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "dst_ip",
+      "target_type": "ip",
+      "ocsf_path": "dst_endpoint.ip",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: server_ip → dst_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "patch_version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.patch_version",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "engine_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.engine_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "engine_version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.engine_version",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "engine_date",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.engine_date",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "send_time",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.send_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    }
+  ]
+}

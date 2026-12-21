@@ -1,0 +1,344 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "Aips_Awareness_Asset",
+  "module_label": "자산 인지 로그",
+  "device": "IPS",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "threat",
+    "confidence": "medium",
+    "scores": {
+      "threat": 1,
+      "traffic": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 2004,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 threat (1점: 카테고리 필드에 맞는 칸 1개 +1)",
+      "class_uid 2004: 카테고리 threat의 유일한 클래스",
+      "activity_id 1: 클래스 2004의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 20,
+    "promote": 7,
+    "path_only": 2,
+    "unmapped": 11,
+    "high": 4,
+    "medium": 8,
+    "low": 8
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "stime",
+        "format": "basic_iso_ms",
+        "confidence": "medium"
+      },
+      {
+        "target": "src_ip",
+        "transform": "copy",
+        "from": "src_ip",
+        "confidence": "high"
+      },
+      {
+        "target": "src_country",
+        "transform": "copy",
+        "from": "src_country",
+        "confidence": "high"
+      },
+      {
+        "target": "proto",
+        "transform": "dict",
+        "from": "proto",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      },
+      {
+        "target": "src_port",
+        "transform": "copy",
+        "from": "src_port",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "src_os_name",
+        "transform": "copy",
+        "from": "src_asset_os",
+        "confidence": "medium"
+      },
+      {
+        "target": "src_browser",
+        "transform": "copy",
+        "from": "src_asset_app",
+        "confidence": "low"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "leefversion",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.leefversion",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "vendor",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vendor",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "product",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.product",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.version",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "eventid",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.eventid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "delimiter",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.delimiter",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "device_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "stime",
+      "source_type": "timestamp",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "basic_iso_ms",
+      "confidence": "medium",
+      "evidence": [
+        "이벤트 시각 이름 'stime'",
+        "example 모양: yyyyMMddTHHmmss.SSS"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "host_alias",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_alias",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "data.module",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.data_module",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "src_ip",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "src_ip",
+      "target_type": "ip",
+      "ocsf_path": "src_endpoint.ip",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "src_country",
+      "source_type": "country",
+      "disposition": "promote",
+      "target": "src_country",
+      "target_type": "country",
+      "ocsf_path": "src_endpoint.location.country",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 국가 코드 2자"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "src_asset_os",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "src_os_name",
+      "target_type": "string",
+      "ocsf_path": "evidences.src_endpoint.os.name",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: src_asset_os → src_os_name",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "src_asset_app",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "src_browser",
+      "target_type": "string",
+      "ocsf_path": "unmapped.src_browser",
+      "transform": "copy",
+      "confidence": "low",
+      "evidence": [
+        "이름 규칙: src_asset_app → src_browser",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "proto",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "proto",
+      "target_type": "int32",
+      "ocsf_path": "connection_info.protocol_num",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "src_port",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "src_port",
+      "target_type": "int32",
+      "ocsf_path": "src_endpoint.port",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 17,
+      "name": "devicename",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.name",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: devicename → device.name (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 18,
+      "name": "type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 19,
+      "name": "custom-data.module",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.custom_data_module",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    }
+  ]
+}
