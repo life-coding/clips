@@ -33,9 +33,10 @@ func (l location) String() string {
 
 // layout은 스트림 하나의 디렉터리들이다.
 //
-// head와 consumers/는 **항상 primary에만** 둔다 (segment-format.md §2.1).
+// head·written과 consumers/ 원본은 **항상 primary에만** 둔다 (segment-format.md §2.1).
 // 그래야 "지금 어디까지 지속되었나"와 "소비자가 어디까지 읽었나"를 찾는 데
-// 두 곳을 볼 필요가 없다.
+// 두 곳을 볼 필요가 없다. performance 모드는 spill에 소비자 위치 **사본**을 두지만(§9.1)
+// 그것을 읽는 것은 지속 위치를 잃은 스트림을 여는 writer뿐이다(§9.2).
 type layout struct {
 	stream string
 	// primaryDir은 <root>/<stream>이다.
@@ -73,6 +74,19 @@ func (l layout) headPath() string { return filepath.Join(l.primaryDir, "head") }
 // consumersDir은 소비자 offset 파일들이 들어가는 디렉터리다. 항상 primary다.
 func (l layout) consumersDir() string { return filepath.Join(l.primaryDir, "consumers") }
 
+// consumerCopyDir은 소비자 위치 사본 디렉터리다(segment-format.md §9.1). durable 모드에서는 빈 문자열이다.
+func (l layout) consumerCopyDir() string {
+	if l.spillDir == "" {
+		return ""
+	}
+	return filepath.Join(l.spillDir, "consumers")
+}
+
+// offsetCopyPath는 소비자 위치 사본 경로다. offsetPath와 같이 이름을 먼저 검증해야 한다.
+func (l layout) offsetCopyPath(consumer string) string {
+	return filepath.Join(l.consumerCopyDir(), consumer+".offset")
+}
+
 // offsetPath는 소비자 offset 파일 경로다.
 //
 // 호출자가 **반드시 먼저** format.ValidateConsumerName으로 이름을 검증해야 한다.
@@ -99,7 +113,7 @@ func (l layout) indexPath(loc location, baseOffset uint64) string {
 func (l layout) ensureDirs() error {
 	dirs := []string{l.segmentsDir(locationPrimary), l.consumersDir()}
 	if l.spillDir != "" {
-		dirs = append(dirs, l.segmentsDir(locationSpill))
+		dirs = append(dirs, l.segmentsDir(locationSpill), l.consumerCopyDir())
 	}
 	for _, dir := range dirs {
 		// dir는 설정 루트 + 고정된 하위 이름(segments, consumers)이다.

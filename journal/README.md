@@ -99,6 +99,10 @@ fcntl 잠금은 프로세스 단위라 같은 프로세스의 두 번째 writer�
 | `data.journal.spill_high_ratio` | 0.70 | spill을 시작하는 사용률 |
 | `data.journal.spill_low_ratio` | 0.50 | spill을 멈추는 사용률 |
 | `data.journal.required_consumers` | 아래 표 | 일반 삭제를 막는 소비자 목록 |
+| `data.journal.hold_max_age` | 4h | 보류 소비자(`forward-*`)가 세그먼트를 붙잡는 최대 시간(sealed 기준, streams.md §3.4) |
+| `data.journal.streams.<stream>.hold_max_age` | – | 스트림별 덮어쓰기 |
+| `data.journal.hold_max_bytes` | 위치 한도의 50% | 보류 바이트 한도. 0이면 performance는 `spill_max_bytes`, durable은 `primary_max_bytes`(0이면 파일시스템 용량)의 50% |
+| `data.journal.streams.<stream>.hold_max_bytes` | – | 스트림별 덮어쓰기 |
 
 `write_align_bytes`를 8보다 크게 두면 블록 사이에 0 패딩이 더 들어간다. 현재 어플라이언스는
 SATA HDD RAID 5이므로 stripe 크기에 맞추면 작은 쓰기 패널티를 피할 수 있다
@@ -121,7 +125,7 @@ SATA HDD RAID 5이므로 stripe 크기에 맞추면 작은 쓰기 패널티를 �
 
 | 스트림 | 필수 소비자 |
 |---|---|
-| `received` | `store`, `archive` |
+| `received` | `store`, `archive`(offset 파일이 생긴 뒤부터, streams.md §3.1 조건 2 — 아카이브가 아직 없어 C9에서 바꿨다) |
 | `event` | `store` (archive는 미결정 S1이라 넣지 않는다) |
 
 **필수 소비자가 모두 지나간 세그먼트만 일반 삭제된다.** 멈춘 *선택* 소비자는 세그먼트를

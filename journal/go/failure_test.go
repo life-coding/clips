@@ -522,6 +522,10 @@ func TestSlowConsumerHoldsSegments(t *testing.T) {
 		t.Fatalf("Rotate: %v", err)
 	}
 	before, _ := env.segmentFiles(t)
+	// archive가 붙어 처음 위치를 커밋했다. archive는 offset 파일이 생긴 뒤부터 필수 소비자로 센다(streams.md §3.1 조건 2, C9).
+	if err := SetConsumerOffset(env.cfg, format.ConsumerArchive, 0); err != nil {
+		t.Fatalf("SetConsumerOffset(archive): %v", err)
+	}
 
 	// min_retention을 지나게 한다. 그래도 소비자가 안 지났으면 삭제되지 않아야 한다.
 	env.clock.advance(2 * MinRetentionFor(format.StreamReceived))

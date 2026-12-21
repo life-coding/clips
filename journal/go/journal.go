@@ -106,7 +106,8 @@ type Reader interface {
 	// Next는 다음 레코드로 넘어간다. writer가 아직 공개하지 않았으면 공개될
 	// 때까지, 또는 ctx가 끝날 때까지 기다린다.
 	//
-	// false는 ctx가 끝났을 때만 돌려주고, 그때 오류는 ctx.Err()다.
+	// false는 ctx가 끝났을 때, 또는 on_out_of_range=skip reader가 잃은 구간을 알릴 때(*GapError, errors.Is로
+	// ErrOffsetOutOfRange) 돌려준다. 잃은 구간을 알린 뒤 reader는 이미 다시 읽을 위치에 있다 — 다음 Next가 이어 읽는다.
 	// 세그먼트가 손상된 레코드를 만나면 그 레코드만 건너뛰고(경고 로그) 계속
 	// 나아간다. 즉 손상은 오류로 나오지 않는다 (segment-format.md §6).
 	Next(ctx context.Context) (bool, error)
@@ -160,6 +161,11 @@ var (
 
 	// ErrClosed는 닫힌 writer·reader를 쓴 것이다.
 	ErrClosed = errors.New("journal: 이미 닫혔다")
+
+	// ErrNotReady는 writer가 지속 위치(head)를 잃은 스트림을 아직 복구하지 않았다는 뜻이다(segment-format.md §9.2):
+	// 세대 파일은 있는데 head가 없다. reader는 이때 시작 위치를 정하지 않는다 — 소비자 위치 사본이 되살아나기 전의 빈 위치로
+	// 시작해 그것을 커밋하면 사본을 덮는다. 호출자는 잠시 뒤 다시 연다.
+	ErrNotReady = errors.New("journal: writer가 스트림을 아직 복구하지 않았다(head 없음)")
 
 	// ErrSegmentMissing은 primary와 spill 어디에도 없는 세그먼트다.
 	ErrSegmentMissing = errors.New("journal: 세그먼트를 primary와 spill에서 찾을 수 없다")

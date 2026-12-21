@@ -82,6 +82,13 @@ type RetentionReport struct {
 	Spilled      []uint64
 	Deleted      []uint64
 	ForceDeleted []uint64
+	// HoldReleased는 보류 소비자가 아직 지나가지 않았는데 지운 세그먼트의 base_offset이다(이유는 경고 로그·지표).
+	// 일반 삭제(Deleted)나 강제 삭제(ForceDeleted)에도 함께 들어 있다.
+	HoldReleased []uint64
+
+	// HoldBytes는 이번 보관 뒤 보류 소비자 때문에만 남아 있는 세그먼트의 바이트, HoldLimitBytes는 그 한도다(streams.md §3.4).
+	HoldBytes      int64
+	HoldLimitBytes int64
 
 	PrimaryUsedBytes     int64
 	PrimaryCapacityBytes int64
@@ -125,22 +132,15 @@ func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, 
 	if err != nil {
 		return report, err
 	}
-
-	// 1. 일반 삭제 (streams.md §3.1)
-	now := w.cfg.Now()
-	remaining := candidates[:0:0]
-	for _, candidate := range candidates {
-		if w.normalDeletable(candidate, committed, now) {
-			if err = w.deleteSegmentLocked(candidate); err != nil {
-				return report, err
-			}
-			report.Deleted = append(report.Deleted, candidate.summary.baseOffset)
-			w.stats.segmentsDeleted++
-			continue
-		}
-		remaining = append(remaining, candidate)
+	holds, err := w.holdConsumersLocked()
+	if err != nil {
+		return report, err
 	}
-	candidates = remaining
+
+	// 1. 일반 삭제 (streams.md §3.1, 조건 4는 보류 소비자 §3.4)
+	if candidates, err = w.normalDeleteLocked(candidates, committed, holds, &report); err != nil {
+		return report, err
+	}
 
 	// 2. spill (streams.md §3.2 ①). performance 모드에서만 할 일이 있다.
 	if w.spillSpace != nil {
@@ -150,8 +150,8 @@ func (w *StreamWriter) runRetentionLocked(reserveBytes int64) (RetentionReport, 
 		}
 	}
 
-	// 3. 강제 삭제 (streams.md §3.2 ②)
-	if err = w.forceDeleteLocked(candidates, committed, reserveBytes, &report); err != nil {
+	// 3. 강제 삭제 (streams.md §3.2 ②). 보류를 보지 않는다.
+	if err = w.forceDeleteLocked(candidates, committed, holds, reserveBytes, &report); err != nil {
 		return report, err
 	}
 
@@ -226,6 +226,10 @@ func (w *StreamWriter) activeBaseLocked() (uint64, bool) {
 // offset 파일이 아직 없는 필수 소비자는 0으로 본다. "아직 아무것도 처리하지
 // 않았다"는 뜻이므로 삭제를 막아야 한다 — 선택 소비자와 달리 필수 소비자는
 // 기다려 준다.
+//
+// **예외: archive는 offset 파일이 없으면 뺀다**(streams.md §3.1 조건 2, C9). 아카이브는 아직 구현되지 않았고(§5 S1),
+// 아무도 돌리지 않는 소비자를 필수로 두면 일반 삭제가 영원히 멈춰 Journal이 강제 삭제로만 비워진다 — 평소에도 한도까지
+// 차 있다가 저장이 밀리면 곧바로 미저장분을 잃는다(D7 할 일 3에서 확인). 아카이브가 붙어 offset 파일을 만들면 그 순간부터 막는다.
 func (w *StreamWriter) requiredConsumerFloorLocked() (uint64, error) {
 	floor := ^uint64(0)
 	for _, consumer := range w.cfg.RequiredConsumers {
@@ -238,6 +242,9 @@ func (w *StreamWriter) requiredConsumerFloorLocked() (uint64, error) {
 			return 0, nil
 		}
 		if !found {
+			if consumer == format.ConsumerArchive {
+				continue
+			}
 			return 0, nil
 		}
 		if offset.CommittedNextOffset < floor {
@@ -379,7 +386,11 @@ func (w *StreamWriter) spillSegmentLocked(c retentionCandidate) (int64, error) {
 // 못하지만, spill 자리가 비므로 다음 보관에서 primary의 오래된 세그먼트를
 // 지우는 대신 spill로 옮길 수 있다(유실이 줄어든다). 활성 세그먼트는 후보에
 // 없으므로 루프는 끝난다.
-func (w *StreamWriter) forceDeleteLocked(candidates []retentionCandidate, committedFloor uint64, reserveBytes int64, report *RetentionReport) error {
+//
+// G2(수신 우선): 필수 소비자는 offset 순서로 읽으므로 접두사 삭제는 **저장이 끝난 세그먼트를 먼저** 지우고, 그래도 넘으면
+// 미저장분을 지운다. 지운 바이트와 필수 소비자가 지나가지 않은 채 지운 레코드 수(미저장 유실)를 지표로 남긴다(streams.md §3.2).
+// 보류 소비자가 지나가지 않은 세그먼트면 보류 해제 경고(이유 forced)도 남긴다(§3.4).
+func (w *StreamWriter) forceDeleteLocked(candidates []retentionCandidate, committedFloor uint64, holds []holdConsumer, reserveBytes int64, report *RetentionReport) error {
 	for _, candidate := range candidates {
 		over, err := w.anyOverLimitLocked(reserveBytes)
 		if err != nil {
@@ -390,11 +401,21 @@ func (w *StreamWriter) forceDeleteLocked(candidates []retentionCandidate, commit
 			break
 		}
 		lagging := committedFloor <= candidate.summary.lastOffset()
-		if err := w.deleteSegmentLocked(candidate); err != nil {
+		if w.releaseHoldLocked(candidate, holds, holdReasonForced) {
+			report.HoldReleased = append(report.HoldReleased, candidate.summary.baseOffset)
+		}
+		removed, err := w.deleteSegmentLocked(candidate)
+		if err != nil {
 			return err
 		}
 		report.ForceDeleted = append(report.ForceDeleted, candidate.summary.baseOffset)
 		w.stats.segmentsForceDeleted++
+		w.stats.forceDeletedBytes += uint64(removed)
+		if lagging {
+			// 필수 소비자가 이 세그먼트의 [max(floor, base), last]를 아직 처리하지 않았다 — 미저장 유실이다.
+			first := max(committedFloor, candidate.summary.baseOffset)
+			w.stats.forceDeletedUnconsumedRecords += candidate.summary.nextOffset - first
+		}
 
 		if lagging {
 			laggards, err := w.laggingConsumersLocked(candidate.summary.lastOffset())
@@ -494,25 +515,30 @@ func (w *StreamWriter) laggingConsumersLocked(lastOffset uint64) ([]string, erro
 	return laggards, nil
 }
 
-// deleteSegmentLocked는 .seg와 .idx를 함께 지운다 (streams.md §3.1).
+// deleteSegmentLocked는 .seg와 .idx를 함께 지운다 (streams.md §3.1). 지운 바이트(파일 크기 합)를 돌려준다 — 지운 분량
+// 지표(streams.md §3.2, §5.1 S4)의 원천이다.
 // 양쪽 위치에서 지운다. spill 중에 죽어 둘 다 남아 있을 수 있다.
-func (w *StreamWriter) deleteSegmentLocked(c retentionCandidate) error {
+func (w *StreamWriter) deleteSegmentLocked(c retentionCandidate) (int64, error) {
 	base := c.summary.baseOffset
+	var removed int64
 	for _, loc := range []location{locationPrimary, locationSpill} {
 		if w.lay.dir(loc) == "" {
 			continue
 		}
 		for _, path := range []string{w.lay.segmentPath(loc, base), w.lay.indexPath(loc, base)} {
+			if info, err := os.Stat(path); err == nil { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
+				removed += info.Size()
+			}
 			if err := os.Remove(path); err != nil && !errIsNotExist(err) { //nolint:gosec // 세그먼트·색인 경로는 base_offset(숫자)으로 조립된다
-				return fmt.Errorf("세그먼트 파일 %s 삭제 실패: %w", path, err)
+				return removed, fmt.Errorf("세그먼트 파일 %s 삭제 실패: %w", path, err)
 			}
 		}
 		if err := syncDir(w.lay.segmentsDir(loc)); err != nil {
-			return err
+			return removed, err
 		}
 	}
 	delete(w.summaries, base)
-	return nil
+	return removed, nil
 }
 
 // ensureSpaceLocked는 need바이트를 쓸 공간이 있는지 확인하고, 없으면 보관을

@@ -8,6 +8,7 @@ import java.nio.ByteBuffer;
 import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
+import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.List;
@@ -38,6 +39,26 @@ import java.util.zip.CRC32C;
  * CRC가 틀리면 그 레코드만 건너뛴다 (§6). 둘 다 경고로 남기고 {@link #skippedRecords()}로
  * 센다. 세그먼트 헤더처럼 해석 자체가 불가능한 경우만 예외로 올라온다.
  *
+ * <h2>읽기 한도</h2>
+ *
+ * 기본은 {@code head}(지속된 위치)까지다. {@link ReaderConfig.ReadLimit#WRITTEN}({@code realtime}만)이면 {@code written}
+ * (쓰였지만 아직 지속되지 않았을 수 있는 위치)과 {@code head} 중 앞선 쪽까지 읽는다 ({@code segment-format.md} §8.2,
+ * {@code streams.md} §2.1). {@code head}가 덮지 않는 구간에서 블록 검사가 실패하면 손상이 아니라 <b>아직 안 보임</b>으로
+ * 보고 위치를 그대로 둔 채 다음 polling에서 다시 본다.
+ *
+ * <h2>범위 초과</h2>
+ *
+ * 다음에 읽을 offset이 현존하는 가장 오래된 세그먼트보다 과거면(강제 삭제가 추월) 기본은 {@link OffsetOutOfRangeException}
+ * 이다. {@link ReaderConfig.OutOfRange#SKIP}({@code realtime}, {@code forward-*})이면 {@link #next()}가 위치를 가장 오래된
+ * 곳으로 옮긴 뒤 {@link JournalGapException}으로 잃은 구간을 한 번 알린다 ({@code streams.md} §3.5).
+ *
+ * <h2>지속 위치를 잃은 스트림</h2>
+ *
+ * {@code generation}은 있는데 {@code head}가 없으면 writer가 아직 복구하기 전이다 ({@code segment-format.md} §9.2). 이때
+ * reader는 열리지만 <b>시작 위치를 정하지 않는다</b>: {@link #next()}는 레코드를 주지 않고, {@code head}가 생기는 순간
+ * 시작 위치(offset 파일 → 없으면 기본 시작 위치)를 정한다. 그 사이 {@link #commit()}은 아무것도 쓰지 않는다 — writer가
+ * 되살릴 소비자 위치 사본을 덮지 않기 위해서다.
+ *
  * <h2>동시성</h2>
  *
  * <b>하나의 reader를 여러 스레드에서 동시에 쓰면 안 된다.</b> 소비자마다 reader 하나,
@@ -67,10 +88,26 @@ public final class JournalReader implements AutoCloseable {
     /** 압축 해제된 블록 payload 버퍼. 같음. */
     private byte[] plainBuf = new byte[SegmentFormat.MIN_BLOCK_BYTES];
 
+    /** 마지막으로 온전히 읽은 {@code head}(지속된 위치). */
     private Head head = Head.EMPTY;
 
-    /** 다음에 읽을 레코드 offset. {@code head.nextOffset}까지만 읽는다. */
+    /**
+     * 마지막으로 온전히 읽은 {@code written}(§8.2). {@link ReaderConfig.ReadLimit#WRITTEN}이 아니거나 파일이 없으면
+     * {@code null}이다 — 그러면 {@code head}로 물러선다.
+     */
+    private Head written;
+
+    /** 읽기 한도: {@code head}와 {@code written} 중 {@code next_offset}이 큰 쪽(§8.2 순서). */
+    private Head limit = Head.EMPTY;
+
+    /** 다음에 읽을 레코드 offset. {@code limit.nextOffset}까지만 읽는다. */
     private long nextReadOffset;
+
+    /** writer가 지속 위치를 되살리기 전이라 시작 위치를 아직 정하지 않았다(§9.2). */
+    private boolean startPending;
+
+    /** SKIP 소비자: 다음 {@link #next()}에서 위치가 범위 안인지 본다(열 때·seek 뒤). */
+    private boolean rangeCheckPending;
 
     private OpenSegment segment;
 
@@ -103,12 +140,16 @@ public final class JournalReader implements AutoCloseable {
     /**
      * 소비자의 reader를 연다.
      *
-     * <p>offset 파일이 있으면 그 위치에서, 없으면 {@link ReaderConfig#start()}에서 시작한다.
+     * <p>offset 파일이 있으면 그 위치에서, 없으면 {@link ReaderConfig#start()}에서 시작한다. {@code latest}는 읽기
+     * 한도(§8.2)의 {@code next_offset}이다.
+     *
+     * <p>{@code generation}은 있는데 {@code head}가 없으면(§9.2) 던지지 않고 시작 위치를 정하지 않은 채 연다
+     * ({@link #isStartPending()}).
      *
      * @param config 설정
-     * @throws OffsetOutOfRangeException 커밋된 offset이 현존하는 가장 오래된 세그먼트보다
-     *     과거일 때. 강제 삭제가 이 소비자를 추월했고 <b>유실이 있었다</b>는 뜻이다.
-     *     자동으로 건너뛰지 않는다 ({@code streams.md} §3.2)
+     * @throws OffsetOutOfRangeException {@link ReaderConfig.OutOfRange#ERROR}이고 커밋된 offset이 현존하는 가장 오래된
+     *     세그먼트보다 과거일 때. 강제 삭제가 이 소비자를 추월했고 <b>유실이 있었다</b>는 뜻이다. SKIP이면 던지지 않고 첫
+     *     {@link #next()}가 {@link JournalGapException}으로 알린다 ({@code streams.md} §3.5)
      * @throws IOException 디렉터리나 제어 파일을 읽을 수 없을 때
      */
     public JournalReader(ReaderConfig config) throws IOException {
@@ -116,33 +157,52 @@ public final class JournalReader implements AutoCloseable {
         this.layout = new StreamLayout(config.primaryRoot(), config.spillRoot(), config.stream());
         this.offsets = new OffsetStore(layout);
 
-        refreshHead();
-
-        Optional<ConsumerOffset> committed = offsets.readConsumer(config.consumer());
-        if (committed.isPresent()) {
-            this.nextReadOffset = committed.get().committedNextOffset();
-        } else {
-            this.nextReadOffset =
-                    switch (config.start()) {
-                        case EARLIEST -> earliestOffset();
-                        case LATEST -> head.nextOffset();
-                    };
+        if (!Files.isRegularFile(layout.headPath()) && generationFileExists()) {
+            // writer가 지속 위치를 잃은 스트림을 아직 열지 않았다(§9.2). 지금 offset 파일·기본 시작 위치로 정하면 writer가
+            // 되살릴 사본과 어긋난다. head가 생길 때까지 미룬다.
+            startPending = true;
+            LOG.log(Level.INFO, () -> "스트림 %s: generation은 있는데 head가 없다. writer가 복구할 때까지 소비자 %s의 시작 위치를 정하지 않는다"
+                    .formatted(config.stream(), config.consumer()));
+            return;
         }
-        checkOffsetInRange(nextReadOffset);
+        refreshHead();
+        resolveStart();
+    }
+
+    /**
+     * writer가 {@code head}를 아직 쓰지 않아 시작 위치를 정하지 않은 상태인지 ({@code segment-format.md} §9.2).
+     *
+     * <p>이 상태에서는 {@link #next()}가 레코드를 주지 않고, {@link #commit()}은 아무것도 쓰지 않으며, {@link #generation()}은
+     * 빈 값이다. {@link #nextReadOffset()}은 의미가 없다(0).
+     *
+     * @return 시작 위치가 미정이면 {@code true}
+     */
+    public boolean isStartPending() {
+        return startPending;
     }
 
     /**
      * 다음 레코드로 넘어간다.
      *
      * <p>writer가 아직 공개하지 않았으면 <b>기다리지 않고</b> {@code false}를 돌려준다.
-     * 기다리는 쪽이 필요하면 {@link #next(java.time.Duration)}를 쓴다.
+     * 기다리는 쪽이 필요하면 {@link #next(java.time.Duration)}를 쓴다. 시작 위치가 미정이면(§9.2) {@code head}가 생길
+     * 때까지 {@code false}다.
      *
      * @return 읽을 레코드가 있으면 {@code true}
+     * @throws JournalGapException SKIP 소비자의 다음 위치가 이미 지워졌을 때. 위치는 이미 가장 오래된 곳으로 옮겨져 있어
+     *     다시 부르면 거기서 읽는다. 같은 구간을 두 번 알리지 않는다
+     * @throws OffsetOutOfRangeException ERROR 소비자의 다음 위치가 이미 지워졌을 때. 위치는 그대로다
      * @throws IOException 세그먼트를 읽을 수 없을 때
      */
     public boolean next() throws IOException {
         requireOpen();
         hasCurrent = false;
+        if (startPending && !tryResolveStart()) {
+            return false;
+        }
+        if (rangeCheckPending) {
+            checkRangeBeforeRead();
+        }
         while (true) {
             if (advanceWithinBlock()) {
                 return true;
@@ -176,7 +236,9 @@ public final class JournalReader implements AutoCloseable {
             }
             long sleepNanos = Math.min(remaining, config.pollInterval().toNanos());
             Thread.sleep(java.time.Duration.ofNanos(sleepNanos));
-            refreshHead();
+            if (!startPending) {
+                refreshHead();
+            }
         }
     }
 
@@ -262,18 +324,20 @@ public final class JournalReader implements AutoCloseable {
      * "현재 레코드까지 처리했다"를 지속시킨다.
      *
      * <p>임시 파일 + rename이므로 부분 갱신이 보이지 않는다 (§9). 재시작 후에는
-     * {@code offset() + 1}부터 읽는다.
+     * {@code offset() + 1}부터 읽는다. performance 모드면 그 뒤 spill에 사본도 쓴다(§9.1, {@code written}까지 읽는
+     * 소비자는 빼고). 시작 위치가 미정이면(§9.2) 아무것도 쓰지 않는다.
      *
-     * @throws IOException 쓸 수 없을 때
+     * @throws IOException 원본이나 사본을 쓸 수 없을 때
      */
     public void commit() throws IOException {
         requireOpen();
-        offsets.writeConsumer(
-                config.consumer(),
-                new ConsumerOffset(
-                        nextReadOffset,
-                        Instant.now().toEpochMilli() * 1000L,
-                        hasCurrent ? currentEventTimeUs : 0));
+        if (startPending) {
+            return;
+        }
+        writeCommitted(new ConsumerOffset(
+                nextReadOffset,
+                Instant.now().toEpochMilli() * 1000L,
+                hasCurrent ? currentEventTimeUs : 0));
     }
 
     /**
@@ -289,20 +353,36 @@ public final class JournalReader implements AutoCloseable {
      *     넘을 수 없다 — 읽지도 않은 레코드를 처리했다고 적으면 재시작 때 그 구간을 조용히 잃는다
      * @param lastEventTimeUs {@code committedNextOffset - 1} 레코드의 {@code event_time_us}. lag을
      *     시간으로 보여주기 위한 정보값이고 모르면 0이다 (§9)
+     * <p>{@link #commit()}과 같이 performance 모드면 사본도 쓰고(§9.1), 시작 위치가 미정이면(§9.2) 아무것도 쓰지 않는다.
+     *
      * @throws IllegalArgumentException {@code committedNextOffset}이 음수이거나 읽은 위치보다 클 때
-     * @throws IOException 쓸 수 없을 때
+     * @throws IOException 원본이나 사본을 쓸 수 없을 때
      */
     public void commit(long committedNextOffset, long lastEventTimeUs) throws IOException {
         requireOpen();
+        if (startPending) {
+            // writer가 되살릴 사본을 덮지 않는다(§9.2 "그 사이에 커밋하지 않는다"). 예외로 거부하지 않는 이유: 소비자 루프가
+            // 주기적으로 커밋하므로 던지면 소비자가 멈춘다. 읽은 것이 없으니 잃을 것도 없다.
+            return;
+        }
         if (committedNextOffset < 0 || Long.compareUnsigned(committedNextOffset, nextReadOffset) > 0) {
             throw new IllegalArgumentException(
                     "소비자 %s: 커밋할 offset %d이 읽은 위치 %d보다 크다"
                             .formatted(config.consumer(), committedNextOffset, nextReadOffset));
         }
-        offsets.writeConsumer(
-                config.consumer(),
-                new ConsumerOffset(
-                        committedNextOffset, Instant.now().toEpochMilli() * 1000L, lastEventTimeUs));
+        writeCommitted(new ConsumerOffset(
+                committedNextOffset, Instant.now().toEpochMilli() * 1000L, lastEventTimeUs));
+    }
+
+    /**
+     * 원본을 교체한 <b>뒤</b> 사본을 쓴다(§9.1 순서). {@code written}까지 읽는 소비자는 사본을 쓰지 않는다 — 기본 시작이
+     * {@code latest}라 위치를 잃어도 손해가 없고, 실시간 경로를 디스크 fsync 멈춤에 묶지 않기 위해서다.
+     */
+    private void writeCommitted(ConsumerOffset offset) throws IOException {
+        offsets.writeConsumer(config.consumer(), offset);
+        if (config.readLimit() != ReaderConfig.ReadLimit.WRITTEN) {
+            offsets.writeConsumerCopy(config.consumer(), offset);
+        }
     }
 
     /**
@@ -318,6 +398,19 @@ public final class JournalReader implements AutoCloseable {
         requireOpen();
         refreshHead();
         return head.nextOffset();
+    }
+
+    /**
+     * 읽기 한도를 다시 읽고 그 {@code next_offset}을 돌려준다: {@link ReaderConfig.ReadLimit#HEAD}면
+     * {@link #headNextOffset()}과 같고, {@code WRITTEN}이면 {@code head}와 {@code written} 중 큰 값이다(§8.2).
+     *
+     * @return 이 reader가 지금 읽을 수 있는 끝(배타적)
+     * @throws IOException {@code head} 파일을 열 수 없을 때
+     */
+    public long readLimitNextOffset() throws IOException {
+        requireOpen();
+        refreshHead();
+        return limit.nextOffset();
     }
 
     /**
@@ -355,6 +448,9 @@ public final class JournalReader implements AutoCloseable {
      * @throws IOException {@code head}를 읽을 수 없을 때
      */
     public long lagRecords() throws IOException {
+        if (startPending) {
+            return 0;
+        }
         refreshHead();
         return Math.max(0, head.nextOffset() - nextReadOffset);
     }
@@ -376,13 +472,22 @@ public final class JournalReader implements AutoCloseable {
     /**
      * 위치를 {@code offset}으로 옮긴다.
      *
+     * <p>SKIP 소비자는 범위 밖이어도 던지지 않는다. 다음 {@link #next()}가 잃은 구간을 알린다 — 알림 경로를 하나로 두어
+     * 소비자가 seek 중의 예외를 따로 다루지 않게 한다.
+     *
      * @param offset 다음에 읽을 offset
-     * @throws OffsetOutOfRangeException 현존하는 세그먼트보다 과거일 때
+     * @throws OffsetOutOfRangeException ERROR 소비자이고 현존하는 세그먼트보다 과거일 때
+     * @throws IllegalStateException 시작 위치가 미정일 때(§9.2). writer가 복구하기 전에는 옮길 기준이 없다
      * @throws IOException 디렉터리를 읽을 수 없을 때
      */
     public void seek(long offset) throws IOException {
         requireOpen();
-        checkOffsetInRange(offset);
+        requireStartResolved();
+        if (config.onOutOfRange() == ReaderConfig.OutOfRange.SKIP) {
+            rangeCheckPending = true;
+        } else {
+            checkOffsetInRange(offset);
+        }
         nextReadOffset = offset;
         closeSegment();
         hasCurrent = false;
@@ -400,6 +505,7 @@ public final class JournalReader implements AutoCloseable {
      */
     public void seekToTime(long timeUS) throws IOException {
         requireOpen();
+        requireStartResolved();
         List<StreamLayout.SegmentRef> segments = layout.listSegments();
         for (StreamLayout.SegmentRef ref : segments) {
             SegmentIndex index = SegmentIndex.readOrNull(ref);
@@ -415,20 +521,22 @@ public final class JournalReader implements AutoCloseable {
                 return;
             }
         }
-        // timeUS보다 새로운 레코드가 없다. head로 간다.
+        // timeUS보다 새로운 레코드가 없다. 읽기 한도로 간다.
         refreshHead();
-        seek(head.nextOffset());
+        seek(limit.nextOffset());
     }
 
     /** 현존하는 가장 오래된 레코드로 옮긴다. */
     public void seekToEarliest() throws IOException {
+        requireStartResolved();
         seek(earliestOffset());
     }
 
-    /** 지금 head로 옮긴다. 그 뒤에 들어오는 레코드만 읽는다. */
+    /** 지금 읽기 한도(§8.2, 기본은 head)로 옮긴다. 그 뒤에 들어오는 레코드만 읽는다. */
     public void seekToLatest() throws IOException {
+        requireStartResolved();
         refreshHead();
-        seek(head.nextOffset());
+        seek(limit.nextOffset());
     }
 
     /**
@@ -455,6 +563,13 @@ public final class JournalReader implements AutoCloseable {
      */
     private boolean advanceWithinBlock() {
         while (blockRecordsRead < blockRecordCount && framePos < plainLength) {
+            long peek = blockFirstOffset + blockRecordsRead;
+            // 읽기 한도를 넘는 레코드는 전달하지 않는다 (§8 읽기 한도). 프레임을 **소비하기 전에** 멈춘다 — 소비한 뒤
+            // 멈추면 한도가 늘어난 다음 호출에서 이 레코드를 건너뛴다.
+            if (Long.compareUnsigned(peek, nextReadOffset) >= 0
+                    && Long.compareUnsigned(peek, limit.nextOffset()) >= 0) {
+                return false;
+            }
             RecordFrame frame;
             try {
                 frame = readRecordFrame(framePos);
@@ -481,10 +596,6 @@ public final class JournalReader implements AutoCloseable {
             if (Long.compareUnsigned(offset, nextReadOffset) < 0) {
                 continue;
             }
-            // head를 넘어서는 레코드는 전달하지 않는다 (§8 읽기 한도).
-            if (Long.compareUnsigned(offset, head.nextOffset()) >= 0) {
-                return false;
-            }
             if (!frame.crcOk()) {
                 skippedRecords++;
                 long reportedOffset = offset;
@@ -509,12 +620,20 @@ public final class JournalReader implements AutoCloseable {
     /**
      * 다음 블록을 읽어 {@link #plainBuf}에 푼다.
      *
-     * @return 읽을 블록이 있었으면 {@code true}
+     * @return 다시 {@link #advanceWithinBlock()}을 해 볼 것이 있으면 {@code true}(새 블록을 읽었거나, 한도가 늘어 지금
+     *     블록의 남은 레코드를 읽을 수 있다)
      */
     private boolean loadNextBlock() throws IOException {
         refreshHead();
-        if (Long.compareUnsigned(nextReadOffset, head.nextOffset()) >= 0) {
+        if (Long.compareUnsigned(nextReadOffset, limit.nextOffset()) >= 0) {
             return false;
+        }
+        if (blockRecordsRead < blockRecordCount
+                && framePos < plainLength
+                && Long.compareUnsigned(blockFirstOffset + blockRecordsRead, limit.nextOffset()) < 0) {
+            // 한도에서 멈춰 둔 레코드가 지금 블록에 남아 있고 이제 한도 안이다. 다음 블록으로 가면 그것을 건너뛴다.
+            // 한도 안인지까지 보는 이유: 아니면 advanceWithinBlock이 또 멈추고 여기로 돌아와 끝없이 돈다.
+            return true;
         }
         if (segment == null && !openSegmentFor(nextReadOffset)) {
             return false;
@@ -523,8 +642,14 @@ public final class JournalReader implements AutoCloseable {
             if (segment == null) {
                 return false;
             }
-            long limit = readLimitForSegment();
-            if (blockPos + SegmentFormat.BLOCK_HEADER_LEN > limit) {
+            long wanted = readLimitForSegment();
+            long limitPos = Math.min(wanted, segment.map.limit());
+            boolean tentative = tentative(segment.ref.baseOffset(), blockPos);
+            if (blockPos + SegmentFormat.BLOCK_HEADER_LEN > limitPos) {
+                if (tentative && wanted > segment.map.limit()) {
+                    // written은 맵보다 뒤를 가리킨다. 파일이 맵을 만든 뒤 자랐다 — 다음 polling에서 다시 맵한다.
+                    return notYetVisible("맵보다 뒤를 가리킨다", blockPos);
+                }
                 // 이 세그먼트에서 더 읽을 것이 없다. 다음 세그먼트로 넘어간다.
                 if (!advanceToNextSegment()) {
                     return false;
@@ -533,6 +658,12 @@ public final class JournalReader implements AutoCloseable {
             }
             SegmentFormat.Marker marker = SegmentFormat.classifyMarker(segment.map, blockPos);
             if (marker != SegmentFormat.Marker.BLOCK) {
+                if (tentative && (marker == SegmentFormat.Marker.CORRUPT || writtenSegment())) {
+                    // head가 덮지 않는 구간이다. writer가 새로 열기 전의 옛 written이 사라진 블록을 가리킬 수 있으므로
+                    // 손상으로 끊지 않는다(§8.2 쓰인 구간의 검증). written이 가리키는 세그먼트 안의 0 영역도 같다 — 거기까지
+                    // 쓰였다고 했으니 아직 안 보이는 것이다. 그보다 앞 세그먼트의 0 영역은 그 세그먼트의 끝이다(§8.2 세그먼트 넘김).
+                    return notYetVisible("블록 자리가 " + marker, blockPos);
+                }
                 if (marker == SegmentFormat.Marker.CORRUPT) {
                     // 손상 지점에서 끊는다. 뒤에 온전한 블록이 더 있어도 버린다 (§6 5번).
                     long at = blockPos;
@@ -547,8 +678,12 @@ public final class JournalReader implements AutoCloseable {
                 }
                 continue;
             }
-            if (readBlockAt(blockPos, limit)) {
+            long at = blockPos;
+            if (readBlockAt(blockPos, limitPos, tentative)) {
                 return true;
+            }
+            if (tentative) {
+                return notYetVisible("블록 검사 실패", at);
             }
             // 블록이 손상됐다. 이 세그먼트를 끊는다.
             if (!advanceToNextSegment()) {
@@ -558,20 +693,57 @@ public final class JournalReader implements AutoCloseable {
     }
 
     /**
+     * {@code head}가 덮지 않는 구간의 실패를 "아직 안 보임"으로 처리한다(§8.2). 위치({@link #nextReadOffset})는 옮기지 않고
+     * 세그먼트만 닫는다 — 다음 polling에서 {@link #openSegmentFor}가 같은 블록부터 새 맵으로 다시 본다. 드문 경우라(장애 뒤의
+     * 옛 {@code written}, 찢어진 쓰기) 다시 여는 비용보다 맵이 낡았을 가능성을 지우는 편이 낫다.
+     *
+     * @return 언제나 {@code false}(지금은 읽을 것이 없다)
+     */
+    private boolean notYetVisible(String why, long pos) {
+        if (segment != null) {
+            Path path = segment.ref.segmentPath();
+            LOG.log(Level.DEBUG, () -> "written 구간이 아직 안 보인다(%s): %s 위치 %d. 다음 polling에서 다시 본다"
+                    .formatted(why, path, pos));
+        }
+        closeSegment();
+        return false;
+    }
+
+    /**
+     * {@code segBase} 세그먼트의 {@code pos}가 {@code head}가 덮지 않고 {@code written}만 덮는 구간인지(§8.2). 그 구간의
+     * 검사 실패는 손상이 아니라 아직 안 보임이다. 읽기 한도가 {@code head}면 언제나 {@code false}다.
+     */
+    private boolean tentative(long segBase, long pos) {
+        if (limit == head) {
+            return false;
+        }
+        int c = Long.compareUnsigned(segBase, head.segmentBaseOffset());
+        return c > 0 || (c == 0 && Long.compareUnsigned(pos, head.dataEnd()) >= 0);
+    }
+
+    /** 지금 세그먼트가 읽기 한도({@code written})가 가리키는 세그먼트인지. */
+    private boolean writtenSegment() {
+        return segment != null && segment.ref.baseOffset() == limit.segmentBaseOffset();
+    }
+
+    /**
      * {@code pos}의 블록을 읽어 푼다.
      *
      * <p><b>여기가 압축 폭탄·역직렬화 폭탄 방어선이다.</b> 블록 헤더의 길이 필드를 믿고
      * 할당하지 않는다: 상한과 파일 범위를 먼저 검사한 뒤에만 버퍼를 키운다
      * ({@code docs/coding-rules.md} §3.1).
      *
-     * @return 블록을 읽었으면 {@code true}. 손상이면 {@code false}
+     * @param tentative {@code head}가 덮지 않는 구간이라 실패가 손상이 아니라 "아직 안 보임"일 수 있다(§8.2). 그러면
+     *     경고 대신 디버그로 남긴다 — 장애 뒤 옛 {@code written}이면 매 polling마다 경고가 쌓인다
+     * @return 블록을 읽었으면 {@code true}. 손상(또는 아직 안 보임)이면 {@code false}
      */
-    private boolean readBlockAt(long pos, long limit) throws IOException {
+    private boolean readBlockAt(long pos, long limit, boolean tentative) throws IOException {
+        Level level = tentative ? Level.DEBUG : Level.WARNING;
         BlockHeader header;
         try {
             header = BlockHeader.read(segment.map, pos, crc);
         } catch (JournalFormatException e) {
-            LOG.log(Level.WARNING, () -> "블록 헤더가 손상됐다: %s 위치 %d: %s"
+            LOG.log(level, () -> "블록 헤더가 손상됐다: %s 위치 %d: %s"
                     .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
             return false;
         }
@@ -580,14 +752,14 @@ public final class JournalReader implements AutoCloseable {
         if (header.compressedLen() > payloadLimit || header.uncompressedLen() > payloadLimit) {
             // 길이가 형식이 허용하는 절대 상한을 넘는다. 이 값으로 버퍼를 잡으면
             // 조작된 헤더 하나로 임의 크기 메모리를 요구할 수 있다.
-            LOG.log(Level.WARNING, () ->
+            LOG.log(level, () ->
                     "블록 길이가 상한을 넘는다. 손상으로 본다: %s 위치 %d compressed=%d uncompressed=%d 상한=%d"
                             .formatted(segment.ref.segmentPath(), pos, header.compressedLen(),
                                     header.uncompressedLen(), payloadLimit));
             return false;
         }
         if (header.recordCount() <= 0) {
-            LOG.log(Level.WARNING, () -> "블록 record_count가 0이다. 손상으로 본다: %s 위치 %d"
+            LOG.log(level, () -> "블록 record_count가 0이다. 손상으로 본다: %s 위치 %d"
                     .formatted(segment.ref.segmentPath(), pos));
             return false;
         }
@@ -608,7 +780,7 @@ public final class JournalReader implements AutoCloseable {
 
         int gotCrc = SegmentFormat.crc32c(compressedBuf, 0, compressedLen);
         if (gotCrc != header.payloadCrc32c()) {
-            LOG.log(Level.WARNING, () ->
+            LOG.log(level, () ->
                     "블록 payload_crc32c 불일치. 손상으로 본다: %s 위치 %d"
                             .formatted(segment.ref.segmentPath(), pos));
             return false;
@@ -617,7 +789,7 @@ public final class JournalReader implements AutoCloseable {
             BlockCodec.decompress(
                     header.compression(), compressedBuf, 0, compressedLen, plainBuf, uncompressedLen);
         } catch (JournalFormatException e) {
-            LOG.log(Level.WARNING, () -> "블록 압축 해제 실패. 손상으로 본다: %s 위치 %d: %s"
+            LOG.log(level, () -> "블록 압축 해제 실패. 손상으로 본다: %s 위치 %d: %s"
                     .formatted(segment.ref.segmentPath(), pos, e.getMessage()));
             return false;
         }
@@ -649,30 +821,60 @@ public final class JournalReader implements AutoCloseable {
         return Math.min(fromHeader, absolute);
     }
 
-    /** 이 세그먼트에서 읽어도 되는 끝 위치. sealed면 꼬리까지, 쓰는 중이면 head까지다. */
+    /**
+     * 이 세그먼트에서 읽어도 되는 끝 위치. sealed면 꼬리까지, 쓰는 중이면 읽기 한도({@code head} 또는 {@code written})까지다.
+     */
     private long readLimitForSegment() {
         if (sealedSegment && segmentDataEnd >= 0) {
             return segmentDataEnd;
         }
-        if (head.segmentBaseOffset() == segment.ref.baseOffset()) {
-            // 쓰는 중인 세그먼트다. head가 지속을 보장한 지점까지만 읽는다 (§8).
-            return head.dataEnd();
+        if (limit.segmentBaseOffset() == segment.ref.baseOffset()) {
+            // 쓰는 중인 세그먼트다. 한도가 보장한 지점까지만 읽는다 (§8, §8.2).
+            return limit.dataEnd();
         }
-        // sealed인데 꼬리를 못 읽었다. 파일 전체를 한도로 두고 marker로 끊는다.
+        // sealed인데 꼬리를 못 읽었거나, written이 더 뒤 세그먼트를 가리킨다(끝까지 쓰였다, §8.2 세그먼트 넘김).
+        // 파일 전체를 한도로 두고 marker로 끊는다 — 블록을 끝까지 따라간다.
         return segment.map.limit();
     }
 
-    /** 다음 세그먼트로 넘어간다. 없으면 {@code false}. */
+    /**
+     * 다음 세그먼트로 넘어간다. 없으면 {@code false}.
+     *
+     * <p>다음에 읽을 offset이 가장 오래된 세그먼트보다 과거면 읽던 사이에 강제 삭제가 추월했다 — 다음 세그먼트로 조용히
+     * 넘어가지 않고 범위 초과로 알린다(§3.5 "읽는 도중"). 지우기는 오래된 것부터라 읽던 세그먼트가 남아 있으면 이 조건은
+     * 성립하지 않는다.
+     */
     private boolean advanceToNextSegment() throws IOException {
         long currentBase = segment.ref.baseOffset();
         closeSegment();
         List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        if (!segments.isEmpty() && Long.compareUnsigned(nextReadOffset, segments.get(0).baseOffset()) < 0) {
+            outOfRange(nextReadOffset, segments.get(0).baseOffset());
+        }
         for (StreamLayout.SegmentRef ref : segments) {
             if (Long.compareUnsigned(ref.baseOffset(), currentBase) > 0) {
-                return openSegment(ref);
+                return openSegmentTentatively(ref);
             }
         }
         return false;
+    }
+
+    /**
+     * {@link #openSegment}과 같지만 {@code head}가 덮지 않는 세그먼트의 헤더 읽기·해석 실패는 "아직 안 보임"으로 본다
+     * (§8.2). writer가 막 만든 세그먼트일 수 있다.
+     */
+    private boolean openSegmentTentatively(StreamLayout.SegmentRef ref) throws IOException {
+        try {
+            return openSegment(ref);
+        } catch (JournalFormatException e) {
+            if (!tentative(ref.baseOffset(), 0)) {
+                throw e;
+            }
+            LOG.log(Level.DEBUG, () -> "written 구간의 세그먼트 헤더가 아직 안 보인다: %s: %s"
+                    .formatted(ref.segmentPath(), e.getMessage()));
+            closeSegment();
+            return false;
+        }
     }
 
     /** {@code offset}을 담은 세그먼트를 연다. */
@@ -682,9 +884,8 @@ public final class JournalReader implements AutoCloseable {
             return false;
         }
         if (Long.compareUnsigned(offset, segments.get(0).baseOffset()) < 0) {
-            // 강제 삭제가 이 소비자를 추월했다 ({@code streams.md} §3.2).
-            throw new OffsetOutOfRangeException(
-                    config.consumer(), offset, segments.get(0).baseOffset());
+            // 강제 삭제가 이 소비자를 추월했다 ({@code streams.md} §3.2, §3.5).
+            outOfRange(offset, segments.get(0).baseOffset());
         }
         StreamLayout.SegmentRef chosen = null;
         for (StreamLayout.SegmentRef ref : segments) {
@@ -697,7 +898,7 @@ public final class JournalReader implements AutoCloseable {
         if (chosen == null) {
             return false;
         }
-        if (!openSegment(chosen)) {
+        if (!openSegmentTentatively(chosen)) {
             return false;
         }
         // 색인이 있으면 시작 블록을 바로 찾는다 (§5.1).
@@ -810,6 +1011,11 @@ public final class JournalReader implements AutoCloseable {
         segment = null;
         sealedSegment = false;
         segmentDataEnd = -1;
+        // 들고 있던 블록도 버린다. 남겨 두면 seek 뒤 다음 next()가 옛 블록의 나머지를 새 위치의 레코드처럼 내준다.
+        blockRecordCount = 0;
+        blockRecordsRead = 0;
+        plainLength = 0;
+        framePos = 0;
     }
 
     private void refreshHead() throws IOException {
@@ -822,6 +1028,158 @@ public final class JournalReader implements AutoCloseable {
             // CRC 불일치나 해석 실패는 오류로 올리지 않는다. **직전에 읽은 값을 유지하고
             // 다음 polling에서 다시 읽는다** (§8). head 하나 때문에 소비를 멈추면 안 된다.
             LOG.log(Level.WARNING, () -> "head를 읽을 수 없다. 직전 값을 유지한다: " + e.getMessage());
+        }
+        if (config.readLimit() == ReaderConfig.ReadLimit.WRITTEN) {
+            refreshWritten();
+        }
+        // 둘 중 앞선 쪽까지 읽는다. written이 head보다 뒤면(갱신 경쟁, 옛 writer) head를 쓴다 (§8.2 순서).
+        limit = written != null && Long.compareUnsigned(written.nextOffset(), head.nextOffset()) > 0 ? written : head;
+    }
+
+    /**
+     * {@code written}을 다시 읽는다(§8.2). 없으면 {@code head}로 물러서고, 찢어졌거나 못 읽으면 직전 값을 유지한다.
+     * 어느 경우도 오류로 올리지 않는다 — 선택적인 위치 하나 때문에 실시간 소비를 멈추면 안 된다.
+     */
+    private void refreshWritten() {
+        try {
+            written = offsets.readWritten().orElse(null);
+        } catch (IOException e) {
+            // 제자리 덮어쓰기라 찢어진 읽기는 일상이다. 경고를 쌓지 않는다.
+            LOG.log(Level.DEBUG, () -> "written을 읽을 수 없다. 직전 값을 유지한다: " + e.getMessage());
+        }
+    }
+
+    /** 이 스트림에 {@code generation} 파일이 어느 자리든 있는지(§9.2 알아채는 법). 깨졌어도 있으면 있다. */
+    private boolean generationFileExists() {
+        for (Path p : Generation.paths(layout)) {
+            if (Files.exists(p)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** offset 파일 → 없으면 설정의 시작 위치로 정한다. ERROR면 범위를 바로 확인하고, SKIP이면 첫 {@link #next()}로 미룬다. */
+    private void resolveStart() throws IOException {
+        Optional<ConsumerOffset> committed = offsets.readConsumer(config.consumer());
+        if (committed.isPresent()) {
+            this.nextReadOffset = committed.get().committedNextOffset();
+        } else {
+            this.nextReadOffset =
+                    switch (config.start()) {
+                        case EARLIEST -> earliestOffset();
+                        case LATEST -> limit.nextOffset();
+                    };
+        }
+        if (config.onOutOfRange() == ReaderConfig.OutOfRange.SKIP) {
+            // 열 때 던지지 않는다. 알림은 레코드 대신 next()가 넘긴다(§3.5 동작).
+            rangeCheckPending = true;
+        } else {
+            checkOffsetInRange(nextReadOffset);
+        }
+    }
+
+    /** 미정 상태(§9.2)에서 head가 생겼으면 시작 위치를 정한다. 정했으면 {@code true}. */
+    private boolean tryResolveStart() throws IOException {
+        Optional<Head> h;
+        try {
+            h = offsets.readHead();
+        } catch (JournalFormatException e) {
+            return false; // 다음 polling에서 다시 본다
+        }
+        if (h.isEmpty()) {
+            return false;
+        }
+        startPending = false;
+        refreshHead();
+        LOG.log(Level.INFO, () -> "스트림 %s에 head가 생겼다. 소비자 %s의 시작 위치를 정한다"
+                .formatted(config.stream(), config.consumer()));
+        resolveStart();
+        return true;
+    }
+
+    /** SKIP 소비자가 열 때·seek 뒤 한 번, 읽기 전에 위치가 아직 있는지 본다. */
+    private void checkRangeBeforeRead() throws IOException {
+        List<StreamLayout.SegmentRef> segments = layout.listSegments();
+        rangeCheckPending = false;
+        if (!segments.isEmpty() && Long.compareUnsigned(nextReadOffset, segments.get(0).baseOffset()) < 0) {
+            outOfRange(nextReadOffset, segments.get(0).baseOffset());
+        }
+    }
+
+    /**
+     * {@code from}이 이미 지워졌다. ERROR면 위치를 그대로 두고 {@link OffsetOutOfRangeException}을, SKIP이면 위치를
+     * {@code to}로 옮긴 <b>뒤</b> {@link JournalGapException}을 던진다(§3.5). 위치를 먼저 옮기므로 같은 구간을 두 번 알리지
+     * 않는다. 커밋은 하지 않는다 — 소비자가 구간을 기록한 뒤 커밋한다.
+     */
+    private void outOfRange(long from, long to) throws IOException {
+        if (config.onOutOfRange() != ReaderConfig.OutOfRange.SKIP) {
+            throw new OffsetOutOfRangeException(config.consumer(), from, to);
+        }
+        JournalGap gap = new JournalGap(
+                config.stream(),
+                config.consumer(),
+                Generation.read(layout),
+                from,
+                to,
+                to - from,
+                committedLastEventTimeUs(),
+                firstEventTimeUs(to),
+                nowUs());
+        nextReadOffset = to;
+        closeSegment();
+        hasCurrent = false;
+        LOG.log(Level.WARNING, () -> "소비자 %s가 따라잡기 전에 지워진 구간을 건너뛴다: 스트림 %s offset %d..%d (%d건)"
+                .formatted(gap.consumer(), gap.stream(), gap.fromOffset(), gap.toOffset(), gap.recordCount()));
+        throw new JournalGapException(gap);
+    }
+
+    /** 잃은 구간의 {@code from_time_us}: 이 소비자 offset 파일의 {@code last_event_time_us}. 못 읽으면 0(모른다). */
+    private long committedLastEventTimeUs() {
+        try {
+            return offsets.readConsumer(config.consumer()).map(ConsumerOffset::lastEventTimeUs).orElse(0L);
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    /**
+     * 잃은 구간의 {@code to_time_us}: {@code baseOffset} 세그먼트 첫 블록의 {@code min_event_time_us}. {@code .idx} 첫
+     * 항목을 먼저 보고, 없으면 세그먼트의 첫 블록 헤더를 읽는다. 못 읽으면 0(모른다). 근사값이라 실패해도 알림을 막지 않는다.
+     */
+    private long firstEventTimeUs(long baseOffset) {
+        StreamLayout.SegmentRef ref = layout.findSegment(baseOffset);
+        if (ref == null) {
+            return 0;
+        }
+        SegmentIndex index = SegmentIndex.readOrNull(ref);
+        if (index != null && index.size() > 0) {
+            return index.entries().get(0).minEventTimeUs();
+        }
+        try (FileChannel ch = FileChannel.open(ref.segmentPath(), StandardOpenOption.READ)) {
+            ByteBuffer buf = SegmentFormat.littleEndian(ByteBuffer.allocate(SegmentFormat.BLOCK_HEADER_LEN));
+            long pos = SegmentFormat.SEGMENT_HEADER_LEN;
+            while (buf.hasRemaining()) {
+                int n = ch.read(buf, pos);
+                if (n < 0) {
+                    return 0;
+                }
+                pos += n;
+            }
+            return BlockHeader.read(buf.clear(), 0, crc).minEventTimeUs();
+        } catch (IOException e) {
+            return 0;
+        }
+    }
+
+    private static long nowUs() {
+        Instant now = Instant.now();
+        return now.getEpochSecond() * 1_000_000L + now.getNano() / 1000;
+    }
+
+    private void requireStartResolved() {
+        if (startPending) {
+            throw new IllegalStateException("writer가 스트림을 복구하기 전이라 시작 위치가 미정이다(segment-format.md §9.2)");
         }
     }
 
@@ -937,11 +1295,15 @@ public final class JournalReader implements AutoCloseable {
     private record RecordFrame(int bodyOffset, int bodyLength, boolean crcOk, int next) {}
 
     /**
-     * 이 reader가 읽는 스트림의 세대 ID(segment-format.md §8.1)를 디스크에서 읽는다. 없거나 깨졌으면 빈 값이다 — 런너는
+     * 이 reader가 읽는 스트림의 세대 ID(segment-format.md §8.1)를 디스크에서 읽는다. 없거나 깨졌으면 빈 값이다. 시작 위치가 미정이면(§9.2) 파일이 있어도 빈 값이다 — 런너는
      * 세대를 모르는 채로 저장소에 넘기지 않는다. 열 때 읽지 않는 이유: 세대 파일이 없는 옛 Journal도 reader로는 그대로 읽을 수
      * 있어야 한다.
      */
     public java.util.Optional<Generation> generation() {
+        if (startPending) {
+            // writer가 새 세대로 바꾸기 전의 값을 읽으면 새 레코드를 옛 세대로 저장한다(§9.2 세대).
+            return java.util.Optional.empty();
+        }
         return Generation.read(layout);
     }
 }

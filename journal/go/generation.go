@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"os"
 	"path/filepath"
 
 	"github.com/life-coding/clips/journal/go/format"
@@ -46,6 +47,17 @@ func readGenerationAt(path string) (format.Generation, bool, error) {
 	return g, true, nil
 }
 
+// generationExists는 세대 파일이 어느 자리든 있는지 본다(내용은 보지 않는다). segment-format.md §9.2의 "지속 위치를 잃은
+// 스트림"을 알아채는 데 쓴다 — 깨진 파일도 "있었다"는 증거다.
+func generationExists(l layout) bool {
+	for _, p := range l.generationPaths() {
+		if _, err := os.Stat(p); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 // readGeneration은 세대를 읽는다(reader·런너). 앞 자리(디스크)부터 보고 처음 온전한 값을 쓴다. 없거나 모두 깨졌으면
 // ErrNoGeneration이다.
 func readGeneration(l layout) (format.Generation, error) {
@@ -63,7 +75,9 @@ func readGeneration(l layout) (format.Generation, error) {
 //   - 온전한 값이 있으면 그것(performance 모드에서 두 자리가 다르면 디스크 값, 빠진 자리는 채운다).
 //   - 없거나 모두 깨졌으면 새 무작위 값을 만들어 모든 자리에 쓴다. 세그먼트가 이미 있으면(옛 Journal, 파일 유실)
 //     경고한다 — 새 세대로 다시 소비된 레코드가 저장소에 두 번 들어갈 수는 있어도 빠지지는 않는다.
-func ensureGeneration(l layout, hasSegments bool, rnd io.Reader, warn func(msg string, args ...any)) (format.Generation, error) {
+//   - forceNew면 있는 값을 버리고 새 값을 모든 자리에 쓴다. 지속 위치(head)를 잃은 스트림을 열 때다(segment-format.md §9.2):
+//     잃은 꼬리의 offset이 새 레코드에 다시 붙으므로 세대를 바꿔 멱등 키가 겹치지 않게 한다.
+func ensureGeneration(l layout, hasSegments, forceNew bool, rnd io.Reader, warn func(msg string, args ...any)) (format.Generation, error) {
 	paths := l.generationPaths()
 	var chosen format.Generation
 	found := false
@@ -77,7 +91,7 @@ func ensureGeneration(l layout, hasSegments bool, rnd io.Reader, warn func(msg s
 			warn("세대 파일이 깨졌다", "path", p, "err", err)
 		case ok:
 			values[p] = g
-			if !found {
+			if !found && !forceNew {
 				chosen, found = g, true
 			}
 		}
@@ -89,7 +103,11 @@ func ensureGeneration(l layout, hasSegments bool, rnd io.Reader, warn func(msg s
 		if _, err := io.ReadFull(rnd, chosen[:]); err != nil {
 			return chosen, fmt.Errorf("세대 ID 만들기 실패: %w", err)
 		}
-		if hasSegments {
+		switch {
+		case forceNew:
+			warn("지속 위치(head)를 잃은 스트림이라 새 세대로 연다(segment-format.md §9.2). 잃은 꼬리의 offset이 새 레코드에 다시 붙는다",
+				"generation", chosen.String())
+		case hasSegments:
 			warn("세대 파일이 없거나 깨져 새 세대를 만들었다. 이미 소비한 구간이 저장소에 다시 들어갈 수 있다(빠지지는 않는다)",
 				"generation", chosen.String())
 		}
@@ -102,7 +120,7 @@ func ensureGeneration(l layout, hasSegments bool, rnd io.Reader, warn func(msg s
 		if g, ok := values[p]; ok && g == chosen && !bad[p] {
 			continue
 		}
-		if g, ok := values[p]; ok && g != chosen {
+		if g, ok := values[p]; ok && g != chosen && !forceNew {
 			warn("세대 파일 두 자리가 다르다. 디스크(spill) 값으로 맞춘다", "path", p, "had", g.String(), "use", chosen.String())
 		}
 		if err := writeFileAtomic(p, buf[:], 0o640); err != nil {

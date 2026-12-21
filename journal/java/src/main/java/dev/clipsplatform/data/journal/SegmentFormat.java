@@ -45,6 +45,9 @@ public final class SegmentFormat {
     /** 소비자 offset 파일 앞 8바이트: ASCII {@code JRNLOFFS} (§9). */
     public static final long OFFSET_MAGIC = magic8("JRNLOFFS");
 
+    /** {@code written} 앞 8바이트: ASCII {@code JRNLWRTN} (§8.2). 나머지 레이아웃은 {@code head}와 같다. */
+    public static final long WRITTEN_MAGIC = magic8("JRNLWRTN");
+
     // 고정 크기(바이트). segment-format.md의 각 표와 1:1로 대응한다.
 
     /** 세그먼트 헤더 길이 (§4.1). */

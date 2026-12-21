@@ -50,6 +50,10 @@ const (
 	KeySpillLowRatio   = KeyPrefix + "spill_low_ratio"
 
 	KeyRequiredConsumers = KeyPrefix + "required_consumers"
+
+	// 보류 소비자 한도 (streams.md §3.4, FW-D1). 전역 키이고, HoldMaxAgeKeyFor·HoldMaxBytesKeyFor가 스트림별로 덮어쓴다.
+	KeyHoldMaxAge   = KeyPrefix + "hold_max_age"
+	KeyHoldMaxBytes = KeyPrefix + "hold_max_bytes"
 )
 
 // KeyStreamsPrefix는 스트림별 덮어쓰기 키의 앞머리다:
@@ -64,6 +68,13 @@ const KeyStreamsPrefix = KeyPrefix + "streams."
 func MinRetentionKeyFor(stream string) string {
 	return KeyStreamsPrefix + stream + ".min_retention"
 }
+
+// HoldMaxAgeKeyFor·HoldMaxBytesKeyFor는 스트림별 보류 한도 키다(streams.md §3.4):
+//
+//	data.journal.streams.<stream>.hold_max_age
+//	data.journal.streams.<stream>.hold_max_bytes
+func HoldMaxAgeKeyFor(stream string) string   { return KeyStreamsPrefix + stream + ".hold_max_age" }
+func HoldMaxBytesKeyFor(stream string) string { return KeyStreamsPrefix + stream + ".hold_max_bytes" }
 
 // LoadConfig는 설정 맵에서 스트림 하나의 Config를 만든다.
 //
@@ -161,6 +172,24 @@ func LoadConfig(stream string, settings map[string]string) (Config, error) {
 		}
 	}
 
+	// 스트림별 보류 한도가 전역보다 우선한다 (streams.md §3.4).
+	if cfg.HoldMaxAge, err = optDuration(settings, KeyHoldMaxAge); err != nil {
+		return Config{}, err
+	}
+	if _, ok := get(HoldMaxAgeKeyFor(stream)); ok {
+		if cfg.HoldMaxAge, err = optDuration(settings, HoldMaxAgeKeyFor(stream)); err != nil {
+			return Config{}, err
+		}
+	}
+	if cfg.HoldMaxBytes, err = optBytes(settings, KeyHoldMaxBytes, 0); err != nil {
+		return Config{}, err
+	}
+	if _, ok := get(HoldMaxBytesKeyFor(stream)); ok {
+		if cfg.HoldMaxBytes, err = optBytes(settings, HoldMaxBytesKeyFor(stream), 0); err != nil {
+			return Config{}, err
+		}
+	}
+
 	if cfg.PrimaryMaxBytes, err = optBytes(settings, KeyPrimaryMaxBytes, 0); err != nil {
 		return Config{}, err
 	}
@@ -200,6 +229,7 @@ func knownKeys() []string {
 		KeyMinRetention,
 		KeyPrimaryMaxBytes, KeySpillMaxBytes, KeySpillHighRatio, KeySpillLowRatio,
 		KeyRequiredConsumers,
+		KeyHoldMaxAge, KeyHoldMaxBytes,
 	}
 }
 
@@ -212,10 +242,11 @@ func checkUnknownKeys(stream string, settings map[string]string) error {
 	}
 	// 스트림별 덮어쓰기 키는 정의된 모든 스트림에 대해 허용한다. 다른 스트림의
 	// 키가 같은 맵에 있는 것은 정상이다.
-	for _, s := range format.Streams() {
+	for _, s := range append(format.Streams(), stream) {
 		known[MinRetentionKeyFor(s)] = true
+		known[HoldMaxAgeKeyFor(s)] = true
+		known[HoldMaxBytesKeyFor(s)] = true
 	}
-	known[MinRetentionKeyFor(stream)] = true
 
 	for key := range settings {
 		if !strings.HasPrefix(key, KeyPrefix) || known[key] {

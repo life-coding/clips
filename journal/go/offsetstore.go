@@ -100,12 +100,102 @@ func (s offsetStore) writeConsumer(consumer string, offset format.ConsumerOffset
 	return nil
 }
 
+// ensureConsumerCopyDir은 소비자 위치 사본 디렉터리를 만든다(segment-format.md §9.1). writer가 열 때 만들지만, reader가
+// writer보다 먼저 커밋할 수 있으므로(같은 프로세스가 아니다) reader도 처음 한 번 확인한다.
+func (s offsetStore) ensureConsumerCopyDir() error {
+	dir := s.lay.consumerCopyDir()
+	if dir == "" {
+		return nil
+	}
+	if err := os.MkdirAll(dir, 0o750); err != nil { //nolint:gosec // 설정 spill 루트 + 고정 이름
+		return fmt.Errorf("소비자 위치 사본 디렉터리 %s 생성 실패: %w", dir, err)
+	}
+	return nil
+}
+
+// writeConsumerCopy는 performance 모드에서 소비자 위치 사본을 원자적으로 교체한다(segment-format.md §9.1).
+// 원본(writeConsumer)을 교체한 **뒤** 부른다. durable 모드면 아무것도 하지 않는다.
+func (s offsetStore) writeConsumerCopy(consumer string, offset format.ConsumerOffset) error {
+	if s.lay.consumerCopyDir() == "" {
+		return nil
+	}
+	if err := format.ValidateConsumerName(consumer); err != nil {
+		return err
+	}
+	var buf [format.ConsumerOffsetLen]byte
+	if err := offset.Marshal(buf[:]); err != nil {
+		return fmt.Errorf("소비자 %s offset 인코딩 실패: %w", consumer, err)
+	}
+	path := s.lay.offsetCopyPath(consumer)
+	if err := writeFileAtomic(path, buf[:], 0o640); err != nil {
+		return fmt.Errorf("소비자 위치 사본 %s 쓰기 실패(원본은 바뀌었다): %w", path, err)
+	}
+	return nil
+}
+
+// deleteConsumer는 소비자 offset 원본과 사본을 둘 다 지운다(segment-format.md §9 파일 지우기). 사본을 남기면 §9.2가 그
+// 소비자를 되살린다. 없으면 오류가 아니다.
+func (s offsetStore) deleteConsumer(consumer string) error {
+	if err := format.ValidateConsumerName(consumer); err != nil {
+		return err
+	}
+	paths := []string{s.lay.offsetPath(consumer)}
+	if s.lay.consumerCopyDir() != "" {
+		paths = append(paths, s.lay.offsetCopyPath(consumer))
+	}
+	for _, path := range paths {
+		if err := os.Remove(path); err != nil && !errIsNotExist(err) { //nolint:gosec // 소비자 이름은 ValidateConsumerName으로 검증됨
+			return fmt.Errorf("소비자 offset %s 지우기 실패: %w", path, err)
+		}
+		if err := syncDir(filepathDir(path)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// restoreConsumerCopies는 spill의 소비자 위치 사본을 primary로 덮어써 되살린다(segment-format.md §9.2 3번). 지속 위치를 잃은
+// 스트림을 여는 writer만 부른다. 깨진 사본은 건너뛰고 warn으로 알린다. 되살린 소비자 이름을 돌려준다.
+func (s offsetStore) restoreConsumerCopies(warn func(msg string, args ...any)) ([]string, error) {
+	dir := s.lay.consumerCopyDir()
+	if dir == "" {
+		return nil, nil
+	}
+	names, err := listOffsetNames(dir)
+	if err != nil {
+		return nil, err
+	}
+	restored := make([]string, 0, len(names))
+	for _, name := range names {
+		path := s.lay.offsetCopyPath(name)
+		raw, err := readFile(path) //nolint:gosec // 이름은 listOffsetNames가 ValidateConsumerName으로 거른다
+		if err != nil {
+			warn("소비자 위치 사본을 읽을 수 없어 건너뛴다", "consumer", name, "error", err)
+			continue
+		}
+		var offset format.ConsumerOffset
+		if err := offset.Unmarshal(raw); err != nil {
+			warn("소비자 위치 사본이 깨져 건너뛴다", "consumer", name, "error", err)
+			continue
+		}
+		if err := s.writeConsumer(name, offset); err != nil {
+			return restored, err
+		}
+		restored = append(restored, name)
+	}
+	return restored, nil
+}
+
 // listConsumers는 offset 파일이 있는 소비자 이름을 돌려준다.
 //
 // 아직 한 번도 커밋하지 않은 소비자는 파일이 없으므로 나오지 않는다.
 // journal-cli stat과 보관 판단이 둘 다 이것을 쓴다.
 func (s offsetStore) listConsumers() ([]string, error) {
-	dir := s.lay.consumersDir()
+	return listOffsetNames(s.lay.consumersDir())
+}
+
+// listOffsetNames는 dir 안 <name>.offset 파일의 소비자 이름이다. 이름 규칙을 어긴 파일은 무시한다.
+func listOffsetNames(dir string) ([]string, error) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
 		if errIsNotExist(err) {
