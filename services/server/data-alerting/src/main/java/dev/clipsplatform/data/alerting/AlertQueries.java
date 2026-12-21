@@ -285,7 +285,7 @@ final class AlertQueries {
 
     // ---------------------------------------------------------------- 파라미터
 
-    private static Optional<String> single(Map<String, List<String>> query, String name) throws Rejection {
+    static Optional<String> single(Map<String, List<String>> query, String name) throws Rejection {
         List<String> values = query.getOrDefault(name, List.of());
         if (values.size() > 1) {
             throw Rejection.badRequest(name + "는 한 번만 준다");
@@ -330,7 +330,7 @@ final class AlertQueries {
         }
     }
 
-    private static int parseLimit(String text) {
+    static int parseLimit(String text) {
         try {
             int value = Integer.parseInt(text);
             return value >= 1 && value <= MAX_LIMIT ? value : -1;

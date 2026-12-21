@@ -174,8 +174,16 @@ func TestHoldLimitExceededReportsGap(t *testing.T) {
 		return *v.GapsTotal == 1
 	})
 	g := v.Gaps[0]
-	if g.FromOffset != first || g.ToOffset != earliest || g.Records != earliest-first || g.Generation != nil {
+	if g.FromOffset != first || g.ToOffset != earliest || g.Records != earliest-first {
 		t.Fatalf("잃은 구간: %+v", g)
+	}
+	// JournalGap.generation은 세대 ID를 소문자 16진수 32자로 쓴다(S29).
+	gen, err := journal.ReadGeneration(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if g.Generation == nil || *g.Generation != gen.String() || len(*g.Generation) != 32 {
+		t.Fatalf("잃은 구간 세대: %v, 기대 %s", g.Generation, gen)
 	}
 
 	sink, err := testsink.StartTCPAt(port, nil, false)

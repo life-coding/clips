@@ -36,11 +36,13 @@ final class JobAssembly implements AutoCloseable {
     private static final int WORKER_THREADS = 4;
 
     private final JobExecutor executor;
+    private final JobService jobs;
     private final ExportStore exportStore;
     private final ExportLimits limits;
 
-    private JobAssembly(JobExecutor executor, ExportStore exportStore, ExportLimits limits) {
+    private JobAssembly(JobExecutor executor, JobService jobs, ExportStore exportStore, ExportLimits limits) {
         this.executor = executor;
+        this.jobs = jobs;
         this.exportStore = exportStore;
         this.limits = limits;
     }
@@ -95,7 +97,21 @@ final class JobAssembly implements AutoCloseable {
                 "작업 실행을 켰다. 종류 {0}(동시 {1}), 복구 {2}건, 오래된 내보내기 {3}건 정리, 결과 영역 {4}",
                 ExportJobHandler.KIND, String.valueOf(limits.maxConcurrent()), String.valueOf(recovered),
                 String.valueOf(purged), exportStore.root());
-        return new JobAssembly(executor, exportStore, limits);
+        return new JobAssembly(executor, jobs, exportStore, limits);
+    }
+
+    /** 작업 저장소. 다른 조립(알람 미리보기 — H33)이 작업을 만든다. */
+    JobService jobs() {
+        return jobs;
+    }
+
+    /**
+     * 뒤늦게 뜨는 모듈(알람 — 작업 조립보다 뒤에 연다)의 작업 종류를 꽂는다. 실행기가 이미 돌고 있어도 된다 — 다음 폴링부터 그 종류를 집는다.
+     *
+     * @param concurrency 이 종류의 동시 실행 상한
+     */
+    void register(dev.clipsplatform.platform.job.JobHandler handler, int concurrency) {
+        executor.register(handler, concurrency);
     }
 
     /** 보관 기간이 지난 결과 파일을 치운다. 주기 청소가 생기면 그쪽이 부른다. */

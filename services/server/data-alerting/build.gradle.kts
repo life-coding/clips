@@ -10,6 +10,8 @@ dependencies {
     "api"(project(":services:server:data-query"))
     // 감사 아웃박스(ADR-0006). 룰·채널 변경을 변경과 같은 트랜잭션에 남긴다(사용자 결정 2026-12-21: 주요 설정 변경만).
     "api"(project(":services:server:platform-audit"))
+    // 작업 실행(ADR-0007): 주기 룰 작업·7일 미리보기 작업(H33). 같은 프로젝트의 아래 계층이다 — 새 외부 의존성이 아니다.
+    "api"(project(":services:server:platform-job"))
 
     // Flyway (Apache License 2.0): data-ingest-config와 같은 버전. data 스키마에 이 모듈 전용 이력 표를 둔다(ADR-0005 결정 4).
     "implementation"("org.flywaydb:flyway-core:11.20.0")
@@ -23,9 +25,6 @@ dependencies {
 
     // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 통합 테스트(@Tag("postgres"))가 공유 PostgreSQL의 clips_h30에 붙는다.
     "testImplementation"("org.postgresql:postgresql:42.7.8")
-    // platform 스키마의 판 번호가 한 줄이라(V1=job, V2=audit_outbox) 감사 표를 올리려면 V1 원본도 보여야 한다
-    // (platform-audit build.gradle.kts와 같은 이유). 테스트에서만 붙인다.
-    "testRuntimeOnly"(project(":services:server:platform-job"))
     // 상태 평가기 테스트(H32)가 실제 기본 알람 묶음(schema/gen/json/alert-rules.json)을 읽는다. 제품 코드는 묶음을 조립(bootstrap)에서 받는다.
     "testImplementation"(project(":schema:model"))
 }

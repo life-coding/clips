@@ -72,8 +72,13 @@ public record Firing(String firingId, Kind kind, String ruleId, int ruleVersion,
 
     /** 정규화한 묶음 키 문자열 — 열린 알람 유일 색인의 칸이다(§4.8 group_key). 구분자는 이스케이프한다. */
     String groupKey() {
+        return groupKey(groupValues);
+    }
+
+    /** {@link #groupKey()}와 같은 규칙. 발동을 만들기 전에 키를 가르는 판정기(주기 룰)가 쓴다. */
+    static String groupKey(List<GroupValue> values) {
         StringBuilder key = new StringBuilder();
-        for (GroupValue value : groupValues) {
+        for (GroupValue value : values) {
             if (!key.isEmpty()) {
                 key.append('|');
             }

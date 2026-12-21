@@ -28,10 +28,7 @@ final class AuditTrail {
     /** 채널 만들기·고치기·지우기·시험 발송(alerting.yaml {@code alerts:channel:write}). */
     static final String CHANNEL_WRITE = "alerts:channel:write";
 
-    /**
-     * 유지보수 창. 계약에 경로가 없어 {@code x-permission}도 없다(MaintenanceWindows 주석) — 같은 꼴로 둔다.
-     * TODO(H30-후속): 유지보수 창 경로가 alerting.yaml에 서면 그 x-permission으로 맞춘다.
-     */
+    /** 유지보수 창 만들기·고치기·지우기(alerting.yaml x-permission, S28). */
     static final String MAINTENANCE_WRITE = "alerts:maintenance:write";
 
     private final AuditLog audit;

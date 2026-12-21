@@ -116,11 +116,29 @@ public final class HealthEvaluator implements AutoCloseable {
     private long lastSequence = Long.MIN_VALUE;
     private ScheduledExecutorService scheduler;
 
+    /**
+     * 장비 로그 끊김 임계(MO-R2 — DeviceGapBaselines). 학습 전이거나 {@code learned}가 거짓이면 {@code gap}을 그대로 돌려준다.
+     */
+    @FunctionalInterface
+    interface GapThreshold {
+        Duration threshold(long tenantId, long deviceId, boolean useLearned, Duration gap, Instant now);
+
+        /** 학습 없이 고정 임계만(H32 동작). */
+        GapThreshold FIXED = (tenantId, deviceId, useLearned, gap, now) -> gap;
+    }
+
+    private final GapThreshold gapThreshold;
+
     HealthEvaluator(Source source, RuleSource rules, Sink sink, Clock clock) {
+        this(source, rules, sink, clock, GapThreshold.FIXED);
+    }
+
+    HealthEvaluator(Source source, RuleSource rules, Sink sink, Clock clock, GapThreshold gapThreshold) {
         this.source = source;
         this.rules = rules;
         this.sink = sink;
         this.clock = clock;
+        this.gapThreshold = gapThreshold;
         this.firingPrefix = "hl-" + Long.toString(clock.millis(), 36) + "-";
     }
 
@@ -226,8 +244,8 @@ public final class HealthEvaluator implements AutoCloseable {
     // ---------------------------------------------------------------- 장비
 
     /**
-     * 장비 로그 끊김. {@code params.learned}(학습 뒤 MO-R2 판정)는 아직 학습 기준이 server에 없어 고정 임계({@code gap})만 쓴다.
-     * TODO(H32-후속): 장비별 평소 주기 학습(MO-R2)이 생기면 {@code max(k × 평소 주기, 바닥값)}으로 바꾼다.
+     * 장비 로그 끊김. 학습 전(본 지 1주 미만)에는 고정 임계 {@code gap}(기본 5분)으로 알람을 내고(MO-N4 v2, G4), 학습 뒤에는
+     * {@code params.learned}가 참이면 {@code max(2 × 평소 주기, gap)}이다(MO-R2 — DeviceGapBaselines, 작업 H33).
      */
     private void deviceChecks(List<HealthReading.DeviceReading> devices, Instant now,
             Map<Long, Map<String, RuleDefinition>> byTenant, List<Change> changes) {
@@ -239,8 +257,9 @@ public final class HealthEvaluator implements AutoCloseable {
             if (rule == null) {
                 continue;
             }
-            boolean gap = Duration.between(device.lastReceivedAt().get(), now)
-                    .compareTo(duration(rule, "gap", "5m")) > 0;
+            Duration threshold = gapThreshold.threshold(device.tenantId(), device.deviceId(),
+                    bool(rule, "learned", false), duration(rule, "gap", "5m"), now);
+            boolean gap = Duration.between(device.lastReceivedAt().get(), now).compareTo(threshold) > 0;
             observe(rule, device.tenantId(), Long.toString(device.deviceId()), List.of(), gap, Optional.empty(), 1,
                     now, changes);
         }

@@ -1,6 +1,7 @@
 package dev.clipsplatform.data.alerting;
 
-// 알람 공개 API (spec/openapi/alerting.yaml: /api/v1/alerts, /api/v1/alert-rules, /api/v1/notification-channels)와
+// 알람 공개 API (spec/openapi/alerting.yaml: /api/v1/alerts, /api/v1/alert-rules, /api/v1/notification-channels,
+// /api/v1/maintenance-windows)와
 // 내부 경로 POST /internal/alerting/firings·GET /internal/alerting/rules/snapshot(long-poll, 작업 R1). HTTP 프레임워크를 모른다 — 바인딩(bootstrap)이 요청을 값으로 넘기고 응답 값을
 // 그대로 쓴다(수신 설정의 InternalConfigApi와 같은 방식).
 //
@@ -10,6 +11,10 @@ package dev.clipsplatform.data.alerting;
 import dev.clipsplatform.data.query.json.Json;
 import dev.clipsplatform.data.query.json.JsonArray;
 import dev.clipsplatform.data.query.json.JsonObject;
+import dev.clipsplatform.platform.job.Job;
+import dev.clipsplatform.platform.job.JobProgress;
+import dev.clipsplatform.platform.job.JobService;
+import dev.clipsplatform.platform.job.JobState;
 import java.security.SecureRandom;
 import java.util.ArrayList;
 import java.util.HexFormat;
@@ -26,6 +31,7 @@ public final class AlertingApi {
     static final String ALERTS = "/api/v1/alerts";
     static final String RULES = "/api/v1/alert-rules";
     static final String CHANNELS = "/api/v1/notification-channels";
+    static final String MAINTENANCE = "/api/v1/maintenance-windows";
     static final String FIRINGS = "/internal/alerting/firings";
     static final String RULE_SNAPSHOT = "/internal/alerting/rules/snapshot";
 
@@ -59,7 +65,7 @@ public final class AlertingApi {
 
     /** 이 API의 공개 경로인가. */
     public static boolean handles(String path) {
-        return under(path, ALERTS) || under(path, RULES) || under(path, CHANNELS);
+        return under(path, ALERTS) || under(path, RULES) || under(path, CHANNELS) || under(path, MAINTENANCE);
     }
 
     /** 이 API의 내부 경로인가(내부 포트에서만 연다 — ADR-0008). */
@@ -91,6 +97,9 @@ public final class AlertingApi {
             }
             if (under(path, CHANNELS)) {
                 return channels(method, path, body, operator, traced, id);
+            }
+            if (under(path, MAINTENANCE)) {
+                return maintenance(method, path, query, body, operator, traced, id);
             }
             return problem(Rejection.notFound("그런 엔드포인트가 없다"), id);
         } catch (Rejection e) {
@@ -252,9 +261,8 @@ public final class AlertingApi {
         }
         String rest = path.substring(RULES.length() + 1);
         if ("preview".equals(rest)) {
-            // 7일 미리보기는 주기 룰 실행(#9)과 함께 붙인다(작업 H30 범위 밖).
-            throw new Rejection(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
-                    "7일 미리보기는 아직 없다", List.of());
+            requireMethod(method, "POST");
+            return preview(operator, body, id);
         }
         String[] parts = rest.split("/", -1);
         String ruleId = parts[0];
@@ -282,6 +290,54 @@ public final class AlertingApi {
             default -> throw methodNotAllowed();
         }
         return json(200, result.toJson(Rules.status(result)), id);
+    }
+
+    /**
+     * 7일 미리보기 작업 만들기(alerting.yaml previewAlertRule, AL-D26). 만들기와 같은 검증을 지나야 작업이 생긴다. 테넌트에 하나만 돈다(§4.7 "부하").
+     * 작업 실행이 이어지지 않은 구성(PostgreSQL 없음)이면 503이다.
+     */
+    private Response preview(Operator operator, String body, String id) throws Rejection {
+        if (body.length() > Rules.MAX_SPEC_BYTES + 64) {
+            throw new Rejection(413, "common.payload-too-large", "요청 본문이 너무 크다",
+                    "룰 본문 상한은 " + Rules.MAX_SPEC_BYTES + "바이트다", List.of());
+        }
+        JsonObject request = Fields.requestObject(body);
+        for (String name : request.names()) {
+            if (!"rule".equals(name) && !"days".equals(name)) {
+                throw Rejection.badRequest("/" + name, "모르는 칸이다");
+            }
+        }
+        if (Fields.member(request, "days").isPresent()
+                && Fields.integer(request, "days").filter(days -> days == PreviewJob.DAYS).isEmpty()) {
+            throw Rejection.badRequest("/days", "days는 7만 받는다");
+        }
+        JsonObject spec = Fields.object(request, "rule").orElseThrow(() -> Rejection.badRequest("/rule", "rule이 없다"));
+        RuleDefinition draft = alerting.rules().draft(operator, spec);
+        if (draft.kind() == Wire.RuleKind.HEALTH) {
+            throw Rejection.ruleRejected("/rule", "장애 룰은 미리보기가 없다");
+        }
+        try {
+            // 작업을 만들기 전에 질의로 바뀌는지 본다 — IR 시계열은 차원이 2개까지다(대상 + 묶음 키).
+            java.time.Instant now = alerting.clock().instant();
+            RuleQueries.preview(draft, now.minus(java.time.Duration.ofDays(PreviewJob.DAYS)), now);
+        } catch (dev.clipsplatform.data.query.ir.IrException e) {
+            // 시계열 차원은 2개까지(대상 + 묶음 키), 버킷은 행 상한(10만) 안이어야 한다(창이 너무 짧으면 넘는다).
+            throw Rejection.ruleRejected("/rule", "미리보기 질의로 바꿀 수 없다: 대상·묶음 키는 합쳐 2개까지, 창은 7일을 10만 칸 안으로 나누는 길이");
+        }
+        JobService jobs = alerting.jobs().orElseThrow(() -> new Rejection(503, "common.service-unavailable",
+                "하위 구성요소를 쓸 수 없다", "작업 실행이 켜지지 않았다", List.of()));
+        if (!jobs.list(operator.tenantId(), Optional.of(PreviewJob.KIND), List.of(JobState.PENDING, JobState.RUNNING),
+                1).isEmpty()) {
+            throw Rejection.conflict("data.alerting.preview-busy", "미리보기가 이미 돈다",
+                    "테넌트에 미리보기는 한 번에 하나다. 끝나거나 취소한 뒤 다시 한다");
+        }
+        // 한 번만 시도한다 — 60초 상한 작업이라 다시 돌려도 같은 결과이고, 실패(초안 거절·질의 오류)는 사용자가 고쳐야 한다.
+        Job job = jobs.create(new JobService.NewJob(operator.tenantId(), PreviewJob.KIND, spec.toJson(), operator.id(),
+                JobProgress.Unit.ROWS, Optional.empty(), 1));
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("X-Request-Id", id);
+        headers.put("Location", "/api/v1/jobs/" + job.id());
+        return new Response(202, "application/json", headers, JobJson.of(job).toJson());
     }
 
     // ---------------------------------------------------------------- 채널
@@ -315,6 +371,46 @@ public final class AlertingApi {
             }
             default -> throw methodNotAllowed();
         };
+    }
+
+    // ---------------------------------------------------------------- 유지보수 창 (S28, AL-D27)
+
+    private Response maintenance(String method, String path, Map<String, List<String>> query, String body,
+            Operator operator, Optional<String> traced, String id) throws Rejection {
+        MaintenanceWindows windows = alerting.maintenance();
+        if (MAINTENANCE.equals(path)) {
+            if ("GET".equals(method)) {
+                return json(200, windows.list(operator, query), id);
+            }
+            requireMethod(method, "POST");
+            return json(201, windows.create(operator, traced, body), id);
+        }
+        long windowId = windowId(path.substring(MAINTENANCE.length() + 1));
+        return switch (method) {
+            case "GET" -> json(200, windows.get(operator, windowId), id);
+            case "PUT" -> json(200, windows.update(operator, traced, windowId, body), id);
+            case "DELETE" -> {
+                windows.delete(operator, traced, windowId);
+                yield empty(204, id);
+            }
+            default -> throw methodNotAllowed();
+        };
+    }
+
+    /** 경로의 창 번호(alerting.yaml MaintenanceWindowId: 1 이상 정수). 아니면 404 — 그런 창이 없다. */
+    private static long windowId(String text) throws Rejection {
+        if (text.isEmpty() || text.length() > 19 || !text.chars().allMatch(ch -> ch >= '0' && ch <= '9')) {
+            throw Rejection.notFound("그런 유지보수 창이 없다");
+        }
+        try {
+            long value = Long.parseLong(text);
+            if (value >= 1) {
+                return value;
+            }
+        } catch (NumberFormatException e) {
+            // long 범위를 넘는 19자리 수다. 그런 번호는 발급하지 않았다 — 아래 404와 같다.
+        }
+        throw Rejection.notFound("그런 유지보수 창이 없다");
     }
 
     /** 시험 발송: 관리자만, 채널당 5초에 한 번, 감사(어디로 보냈나). */

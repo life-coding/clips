@@ -22,6 +22,14 @@ dependencies {
 
     // ArchUnit (Apache License 2.0): server architecture-test와 같은 버전. 이 모듈이 위 계층에 의존하지 않는지 본다.
     "testImplementation"("com.tngtech.archunit:archunit:1.5.1")
+    // SnakeYAML (Apache License 2.0): 테스트에서 spec/openapi/ops-metrics.yaml을 읽어 /internal/metrics의 realtime 묶음을 대조한다(H33).
+    // server bootstrap 테스트와 같은 버전이다. 제품 코드는 YAML을 읽지 않는다.
+    "testImplementation"("org.yaml:snakeyaml:2.3")
+}
+
+tasks.withType<Test>().configureEach {
+    // 지표 계약 대조 테스트가 spec/openapi 원본을 읽는다. 경로를 소스에 하드코딩하지 않는다.
+    systemProperty("spec.dir", rootProject.file("spec").absolutePath)
 }
 
 application {

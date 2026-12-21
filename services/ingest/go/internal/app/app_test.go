@@ -574,8 +574,14 @@ func TestMetricsEndpoint(t *testing.T) {
 		}
 		Journal struct {
 			Streams []struct {
-				Stream         string
-				HeadNextOffset *uint64 `json:"head_next_offset"`
+				Stream                             string
+				HeadNextOffset                     *uint64           `json:"head_next_offset"`
+				SegmentsDeletedBytesTotal          *uint64           `json:"segments_deleted_bytes_total"`
+				SegmentsForceDeletedBytesTotal     *uint64           `json:"segments_force_deleted_bytes_total"`
+				RecordsForceDeletedUnconsumedTotal *uint64           `json:"records_force_deleted_unconsumed_total"`
+				HoldBytes                          *uint64           `json:"hold_bytes"`
+				HoldLimitBytes                     *uint64           `json:"hold_limit_bytes"`
+				HoldReleased                       []json.RawMessage `json:"hold_released"`
 			}
 		}
 	}
@@ -597,6 +603,20 @@ func TestMetricsEndpoint(t *testing.T) {
 		t.Error("처음 보는 로그 종류가 없는데 격리 건수가 있다")
 	}
 	if len(m.Journal.Streams) != 1 || m.Journal.Streams[0].Stream != "received" {
-		t.Errorf("journal 묶음: %+v", m.Journal)
+		t.Fatalf("journal 묶음: %+v", m.Journal)
+	}
+	// S29 Journal 지운 분량·보류 칸: 처음에는 0이고 빈 배열이다(null과 섞지 않는다).
+	s := m.Journal.Streams[0]
+	for name, v := range map[string]*uint64{
+		"segments_deleted_bytes_total": s.SegmentsDeletedBytesTotal, "segments_force_deleted_bytes_total": s.SegmentsForceDeletedBytesTotal,
+		"records_force_deleted_unconsumed_total": s.RecordsForceDeletedUnconsumedTotal, "hold_bytes": s.HoldBytes,
+		"hold_limit_bytes": s.HoldLimitBytes,
+	} {
+		if v == nil || *v != 0 {
+			t.Errorf("%s = %v, 0이어야 한다", name, v)
+		}
+	}
+	if s.HoldReleased == nil || len(s.HoldReleased) != 0 {
+		t.Errorf("hold_released = %v, 빈 배열이어야 한다", s.HoldReleased)
 	}
 }
