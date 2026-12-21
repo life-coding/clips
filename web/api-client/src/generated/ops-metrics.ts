@@ -311,6 +311,20 @@ export interface paths {
          *     표 자체는 `include`로 고른 것만 담는다. server 권고 주기: 기본 지표 1초, `include=devices` 5초,
          *     `include=unregistered,candidates` 10초. 표에 없는 항목은 "모른다"가 아니라 "이 응답에 담지 않았다"다.
          *
+         *     **바뀐 장비만(S24, alerting.md §4.2.4 #3·§4.9 #3).** 로그 끊김 알람은 5초 안에 나야 하므로(AL-N5) server 상태 평가기는
+         *     장비별 마지막 수신 시각을 **1초마다** 본다. 표 전체(최대 10,000행)를 1초마다 받지 않도록 `include=devices&devices_since=<커서>`를 주면
+         *     ingest는 **그 커서 뒤로 `last_received_at`이 바뀐 장비만** `by_device[]`에 담고(`by_device_mode: changed`), 다음 커서를
+         *     `by_device_cursor`로 준다. 행에 없는 장비는 "그 뒤로 받은 적 없다"는 뜻이다 — server는 앞서 받은 표에 바뀐 행을 덮어 써 표를 유지한다.
+         *
+         *     | 경우 | ingest 응답 |
+         *     |---|---|
+         *     | `devices_since` 없음 | 표 전체, `by_device_mode: full`, `by_device_cursor` 있음 |
+         *     | 커서가 이 프로세스 것이고 아직 유효하다 | 바뀐 장비만, `by_device_mode: changed` |
+         *     | 모르는 커서(ingest 재시작·다른 instance·너무 오래됨) | 표 전체, `by_device_mode: full` — server는 표를 통째로 바꾼다 |
+         *
+         *     커서는 **불투명**하다(ingest 안의 증가 번호 + 기동 식별자 — server가 해석하지 않는다). `last_received_at`은 초 단위로 내림해서 비교한다 —
+         *     같은 초 안에 여러 번 받은 장비가 매번 "바뀐" 행이 되지 않게. 권고 주기: `devices_since`로 1초, 전체 표는 기동 때와 모르는 커서일 때만.
+         *
          */
         get: operations["getProcessMetrics"];
         put?: never;
@@ -325,6 +339,44 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * 알람 처리·통지 지표
+         * @description **알람 발동 → 첫 채널 넘김 지연**(AL-N5·AL-D25)의 server 몫을 잰다. 지표 이름은 README §3.7(`data.alerting.*`).
+         *
+         *     | 구간 | 정의 |
+         *     |---|---|
+         *     | 시작 | server가 발동을 **받은 순간**(realtime의 `POST /internal/alerting/firings`, 상태 평가기·주기 룰의 판정) |
+         *     | 끝 | 그 통지가 **처음으로** 어느 채널에 넘어간 순간 — 화면 = WebSocket 송신, Webhook = 2xx, 메일 = SMTP `250`(AL-D25) |
+         *
+         *     수신 → 판정(realtime·Journal) 구간은 여기 없다 — 끝에서 끝(`recv_time` → 첫 채널)은 bench가 잰다(alerting.md §4.2.1 "재는 법", 작업 후보 #11).
+         *     통지하지 않은 알람(묶기·억제·유지보수 창)은 세지 않는다. 누적값은 프로세스 시작부터다 — 재시작하면 0부터 다시 센다(`started_at`).
+         *     분위수는 아래 히스토그램 칸으로 어림한 값이다(그 분위가 든 칸의 위 경계 — 칸 경계 밖으로는 정확하지 않다).
+         *
+         */
+        AlertingMetrics: {
+            /** @description 새로 연 알람 수(누적 — 묶기·억제로 기존 알람에 더한 것은 빼고, 다시 연 것은 넣는다). */
+            alerts_opened_total?: components["schemas"]["Count"];
+            /** @description 채널에 넘긴 시도 가운데 성공한 수(누적, 재시도 포함). */
+            deliveries_total?: components["schemas"]["Count"];
+            /** @description 실패한 시도 수(누적, 재시도 포함). 끝내 실패하면 `sys.notify_failure` 알람이 난다(AL-R14). */
+            delivery_failures_total?: components["schemas"]["Count"];
+            /** @description server가 받은 발동 수(누적, 묶음 안의 발동 하나하나). */
+            firings_received_total?: components["schemas"]["Count"];
+            /** @description 지연 히스토그램(누적). 칸은 `le_ms` 오름차순이고 **각 칸은 그 칸에 든 수**다(Prometheus처럼 누적합이 아니다). 마지막 칸은 `le_ms: null`(그 위 전부).
+             *     경계는 구현이 정하되 5초 주변을 촘촘히 둔다(권고: 50·100·250·500·1000·2000·3000·5000·10000·30000).
+             *      */
+            first_handover_buckets?: components["schemas"]["LatencyBucket"][];
+            /** @description 프로세스 시작 뒤 가장 긴 지연. */
+            first_handover_max_ms?: components["schemas"]["Millis"];
+            /** @description 히스토그램으로 어림한 p50. */
+            first_handover_p50_ms?: components["schemas"]["Millis"];
+            /** @description 히스토그램으로 어림한 p95. AL-N5 목표(5초) 가운데 server 몫(예산 §4.2.2 5·6단계 1.3초)과 견준다. */
+            first_handover_p95_ms?: components["schemas"]["Millis"];
+            /** @description 그 지연의 합(ms, 누적). 평균 = 합 ÷ 수. */
+            first_handover_sum_ms?: components["schemas"]["Count"];
+            /** @description 첫 채널 넘김을 잰 통지 수(누적) — 아래 히스토그램의 합과 같다. */
+            first_handover_total?: components["schemas"]["Count"];
+        };
         /** @description 바이트. 모르면 `null`. */
         Bytes: number | null;
         /** 후보 하나 (ingest 쪽 카운터) */
@@ -544,6 +596,74 @@ export interface components {
         /** @description 참·거짓. 모르면 `null`. */
         Flag: boolean | null;
         /**
+         * 로그 전송 지표 (forwarder)
+         * @description forwarder 하나의 전송 규칙별 지표. 지표 이름은 README §3.6(`data.forwarding.*`, 라벨 `rule_id`). 규칙 이름·대상 주소는 담지 않는다 —
+         *     server가 규칙 표에서 붙인다(지표에 설정을 두 번 싣지 않는다).
+         *
+         */
+        ForwarderMetrics: {
+            /**
+             * Format: int64
+             * @description 지금 적용한 전송 설정 리비전(forwarding.yaml `ForwardingSnapshot.revision`). 아직 없으면 `null`.
+             */
+            applied_revision: number | null;
+            rules: components["schemas"]["ForwardRuleMetrics"][];
+        };
+        /** 전송 규칙 하나의 지표 */
+        ForwardRuleMetrics: {
+            bytes_per_sec?: components["schemas"]["Rate"];
+            /** @description 지금 끊긴 상태라면 끊긴 시각(기본 알람 "전송 대상 끊김 60초" — FW-D11의 입력). 연결돼 있으면 `null`. UDP는 늘 `null`. */
+            disconnected_since?: components["schemas"]["Timestamp"] | null;
+            /** @description 수신 → 송신 지연 p95(FW-N6, 목표 5초). */
+            e2e_latency_p95_ms?: components["schemas"]["Millis"];
+            eps?: components["schemas"]["Rate"];
+            /** @description 범위 밖이라 보내지 않은 수(`FLAG_SKIP_FORWARD` 포함 — FW-R16). */
+            filtered_records_total?: components["schemas"]["Count"];
+            /** @description 잃은 구간, 최근 20개(최근 순). */
+            gaps?: components["schemas"]["JournalGap"][];
+            /** @description 잃은 구간 수(누적). 기본 알람 "전송 구간 유실"(FW-D11)의 입력이다. */
+            gaps_total?: components["schemas"]["Count"];
+            /** @description 보류 한도 사용률(시간·크기 중 큰 쪽, 0~1 — FW-D1). 1이면 한도에 닿아 가장 오래된 보류분부터 지워진다(잃은 구간). 기본 알람 "전송 적체 경고"는 0.8 이상(FW-D11). */
+            hold_ratio?: components["schemas"]["Ratio"];
+            /** @description 적체(건). `consumers[]`의 `forward-<rule_id>` 행과 같은 정의(`data.journal.consumer.lag_*`). */
+            lag_records?: components["schemas"]["Count"];
+            lag_seconds?: number | null;
+            /** @description 마지막 실패의 분류와 한 줄(forwarding.yaml `ForwardTestResult.category`와 같은 값 공간). 비밀 값·대상 응답을 담지 않는다. */
+            last_error?: string | null;
+            last_error_at?: components["schemas"]["Timestamp"] | null;
+            /**
+             * Format: int64
+             * @description 전송 규칙 번호(forwarding.yaml `ForwardRuleId`). Journal 소비자 이름은 `forward-<rule_id>`다.
+             */
+            rule_id: number;
+            /** @description LF 구분에서 원본 안의 CR·LF를 공백으로 바꾼 수(forwarding.md §4.8). */
+            sanitized_records_total?: components["schemas"]["Count"];
+            send_errors_total?: components["schemas"]["Count"];
+            sent_bytes_total?: components["schemas"]["Count"];
+            sent_records_total?: components["schemas"]["Count"];
+            state: components["schemas"]["ForwardRuleState"];
+            /** @description `max_message_bytes`에서 잘라 보낸 수(FW-N8). */
+            truncated_records_total?: components["schemas"]["Count"];
+        };
+        /**
+         * 전송 규칙 상태
+         * @description forwarding.md §4.12: `sending` 전송 중 / `catching_up` 따라잡는 중(적체를 상한 속도로 줄이는 중) / `reconnecting` 다시 연결 중(대상 끊김) /
+         *     `paused` 꺼 둠(위치는 지킨다 — FW-R13) / `error` 설정 오류(그 규칙만 앞 판 유지 또는 멈춤). 값 추가는 같은 메이저 버전에서 허용한다.
+         *
+         * @enum {string}
+         */
+        ForwardRuleState: "sending" | "catching_up" | "reconnecting" | "paused" | "error";
+        /** 보류 해제 횟수 (소비자·이유별) */
+        HoldRelease: {
+            consumer: string;
+            /**
+             * @description `hold_max_age`(시간 한도) / `hold_max_bytes`(크기 한도) / `forced`(강제 삭제) — streams.md §3.4.
+             * @enum {string}
+             */
+            reason: "hold_max_age" | "hold_max_bytes" | "forced";
+            total: components["schemas"]["Count"];
+        };
+        /**
          * 호스트 자원
          * @description 코어당 eps를 계산할 때 `cpu_cores`가 필요하다 (docs/architecture.md §13.2 언어 스파이크).
          */
@@ -564,6 +684,15 @@ export interface components {
              *     이 프로세스가 받은 등록 장비 전부다(상한 10,000 = 장비 수 상한). 미등록 송신(`device_id` 0)은 담지 않는다 — `unregistered`가 맡는다.
              *      */
             by_device?: components["schemas"]["DeviceCounter"][];
+            /** @description (S24) 다음 요청의 `devices_since`에 줄 불투명 커서. `include=devices`일 때만 담는다. */
+            by_device_cursor?: string;
+            /**
+             * @description (S24) `by_device[]`가 표 전체(`full`)인지, `devices_since` 커서 뒤로 `last_received_at`이 바뀐 장비만(`changed`)인지.
+             *     `include=devices`일 때만 담는다.
+             *
+             * @enum {string}
+             */
+            by_device_mode?: "full" | "changed";
             /** @description 장비 종류별 분포 (상위 N개). **지표 이름을 장비별로 만들지 않고 라벨 차원으로 둔다** (ADR-0009).
              *      */
             by_device_type?: components["schemas"]["DeviceTypeCounter"][];
@@ -653,6 +782,33 @@ export interface components {
             tmpfs_used_bytes?: components["schemas"]["Bytes"];
             tmpfs_used_ratio?: components["schemas"]["Ratio"];
         };
+        /**
+         * 잃은 구간 (FW-D2, spec/journal/streams.md §3.5)
+         * @description 소비자가 따라잡기 전에 지워진 구간. `forward-*`·`realtime`만 남은 가장 오래된 위치로 건너뛰며 받는다(streams.md §3.5 "잃은 구간 알림"을 그대로 옮긴다).
+         *     건수는 offset 차이라 "못 보낸·평가 못 한 건수"로는 **상한**이다(범위 밖 레코드도 섞여 있다 — 화면은 "약 N건"). 같은 구간을 다시 받으면
+         *     `(generation, from_offset)`으로 합친다(큰 `to_offset`).
+         *
+         */
+        JournalGap: {
+            detected_at: components["schemas"]["Timestamp"];
+            /**
+             * Format: int64
+             * @description 잃은 첫 offset(포함).
+             */
+            from_offset: number;
+            /** @description 잃은 구간의 시작 시각 — **장비 발생 시각(`event_time`) 기준 근사**(streams.md §3.5 `from_time_us`). 모르면 `null`. */
+            from_time?: components["schemas"]["Timestamp"] | null;
+            /** @description 세대 ID(spec/journal/segment-format.md §8.1) — 16바이트 무작위 값을 소문자 16진수 32자로 쓴다. 모르면 `null`. */
+            generation?: string | null;
+            /** Format: int64 */
+            records: number;
+            /**
+             * Format: int64
+             * @description 잃은 끝 offset(제외) — 건너뛰어 다시 읽기 시작한 곳.
+             */
+            to_offset: number;
+            to_time?: components["schemas"]["Timestamp"] | null;
+        };
         /** Journal 상태 */
         JournalMetrics: {
             streams?: components["schemas"]["JournalStream"][];
@@ -664,14 +820,28 @@ export interface components {
             earliest_offset?: components["schemas"]["Count"];
             /** @description writer가 공개한 다음 레코드 offset (`head` 파일). */
             head_next_offset?: components["schemas"]["Count"];
+            /** @description 마지막 보관 때 보류 소비자(`forward-*`) 때문에만 남은 바이트. 지표 `data.journal.hold.bytes`. */
+            hold_bytes?: components["schemas"]["Bytes"];
+            /** @description 보류 크기 한도(`hold_max_bytes`). 0이면 크기 한도를 모른다(시간 한도만 쓴다). 지표 `data.journal.hold.limit_bytes`. */
+            hold_limit_bytes?: components["schemas"]["Bytes"];
+            /** @description 보류 해제(보류 소비자가 아직 지나가지 않은 세그먼트를 지움)한 세그먼트 수(누적), 소비자·이유별. 지표 `data.journal.hold.released_total`. */
+            hold_released?: components["schemas"]["HoldRelease"][];
             /** @description 원천 프로세스의 `instance`(S4). 같은 역할이 하나면 생략한다. */
             instance?: string;
             /** @description 이 행의 원천 프로세스(S4). `/internal/metrics`에서는 생략해도 된다. `PipelineSnapshot`에서는 server가 채운다. */
             process?: components["schemas"]["ProcessName"];
+            /** @description 필수 소비자(`store` 등)가 지나가지 않은 채 강제 삭제한 **레코드 수**(누적, G2). **0이 아니면 저장되지 않은 로그를 잃었다**
+             *     (spec/journal/streams.md §3.2). 지표 `data.journal.records.force_deleted_unconsumed_total`.
+             *      */
+            records_force_deleted_unconsumed_total?: components["schemas"]["Count"];
             /** @description 현존하는 세그먼트 수. */
             segments?: components["schemas"]["Count"];
+            /** @description 지운 `.seg`+`.idx` 바이트(누적, G2). 지표 `data.journal.segments.deleted_bytes_total`. */
+            segments_deleted_bytes_total?: components["schemas"]["Bytes"];
             /** @description 누적 삭제 세그먼트 수. 보관 삭제 영향을 볼 때 쓴다. */
             segments_deleted_total?: components["schemas"]["Count"];
+            /** @description 그 가운데 강제 삭제로 지운 바이트(누적). 지표 `data.journal.segments.force_deleted_bytes_total`. */
+            segments_force_deleted_bytes_total?: components["schemas"]["Bytes"];
             /** @description 강제 삭제(소비자를 기다리지 않고 지운) 누적 수. **0이 아니면 유실이 있었다는 뜻이다**
              *     (spec/journal/streams.md §3.2).
              *      */
@@ -681,6 +851,13 @@ export interface components {
              * @enum {string}
              */
             stream: "received" | "event";
+        };
+        /** 지연 히스토그램 칸 */
+        LatencyBucket: {
+            /** Format: int64 */
+            count: number;
+            /** @description 칸의 위 경계(ms, 이하). 마지막 칸은 `null`(무한). */
+            le_ms: number | null;
         };
         /**
          * 지연과 유실
@@ -934,6 +1111,8 @@ export interface components {
          *
          */
         PipelineSnapshot: {
+            /** @description (S28) 알람 처리·통지 지표. `ProcessMetrics.alerting`과 같은 모양이다. */
+            alerting?: components["schemas"]["AlertingMetrics"];
             /** @description 이 스냅샷을 만든 시각. */
             collected_at: components["schemas"]["Timestamp"];
             /** @description 설정 리비전 요약(S5, IC-R15): server 리비전과 ingest마다 적용한 리비전. 같은 내용을
@@ -1026,12 +1205,20 @@ export interface components {
          *
          */
         ProcessMetrics: {
+            /** @description (S28) 알람 처리·통지 지표(alerting.md §4.2.1 "끝(t1)", AL-D25). 알람 저장소·통지 발송기를 가진 프로세스(v0는 server)만 담는다.
+             *     `query`처럼 server는 HTTP로 다시 긁지 않고 같은 모양으로 `PipelineSnapshot.alerting`에 넣어도 된다.
+             *      */
+            alerting?: components["schemas"]["AlertingMetrics"];
             collected_at: components["schemas"]["Timestamp"];
             /** @description 설정 스냅샷 적용 상태(S5, IC-R15). 설정 스냅샷을 받는 프로세스(ingest)만 담는다. 같은 내용을
              *     `POST /internal/config/applied`(ingest-config.yaml)로도 보고한다 — 지표는 server가 놓친 보고를 메우는 용도다.
              *      */
             config?: components["schemas"]["ConfigApplyState"];
             consumers?: components["schemas"]["ConsumerLag"][];
+            /** @description (S24) 로그 전송 규칙별 지표(forwarding.md §4.12). forwarder만 담는다. server는 이것을 모아 `GET /api/v1/forwarding/status`(forwarding.yaml)로 낸다.
+             *     규칙의 Journal 소비자 적체는 `consumers[]`의 `forward-<ruleId>` 행에도 있다(같은 값).
+             *      */
+            forwarding?: components["schemas"]["ForwarderMetrics"];
             ingest?: components["schemas"]["IngestMetrics"];
             /** @description 같은 역할의 프로세스가 여럿일 때 구분하는 이름. 하나면 생략한다. */
             instance?: string;
@@ -1046,6 +1233,9 @@ export interface components {
              *     이유: 질의 실행이 별도 프로세스로 나뉘어도 같은 모양으로 노출하게 한다.
              *      */
             query?: components["schemas"]["QueryMetrics"];
+            /** @description (S29) 실시간 룰 평가 지표(R1 할 일 5). realtime만 담는다. 소비자 지연은 `consumers[]`의 `realtime` 행이다(여기에 두 번 싣지 않는다).
+             *      */
+            realtime?: components["schemas"]["RealtimeMetrics"];
             resources?: components["schemas"]["ProcessResources"];
             /** @description 이 프로세스가 쓰고 있는 콘텐츠(스키마) 버전. */
             schema_version?: components["schemas"]["Count"];
@@ -1180,6 +1370,47 @@ export interface components {
         Rate: number | null;
         /** @description 0~1 비율. 모르면 `null`. */
         Ratio: number | null;
+        /**
+         * 실시간 룰 평가 지표
+         * @description realtime이 로그를 평가하는 시간과 발동 수. 지표 이름은 README §3.8(`data.realtime.*`). 누적값은 프로세스 시작부터다 — 재시작하면 0부터 다시 센다(`started_at`).
+         *     `handover`는 realtime이 판정한 순간부터 server가 `POST /internal/alerting/firings`에 200으로 답한 순간까지다
+         *     (`AlertingMetrics.first_handover_*`는 server가 받은 뒤 채널까지라 구간이 겹치지 않는다).
+         *
+         */
+        RealtimeMetrics: {
+            /** @description 묶음 하나를 평가하는 데 걸린 평균 시간(ms, 프로세스 시작부터). */
+            batch_ms_avg?: components["schemas"]["Millis"];
+            /** @description 가장 오래 걸린 묶음의 평가 시간(ms). */
+            batch_ms_max?: components["schemas"]["Millis"];
+            /** @description server가 거절해 보내지 못한 발동 묶음 수(누적, 영구 거절). */
+            batches_rejected_total?: components["schemas"]["Count"];
+            /** @description 평가한 묶음 수(누적). */
+            batches_total?: components["schemas"]["Count"];
+            /** @description 조건 해소(`clear_filter`) 발동 수(누적). */
+            clears_total?: components["schemas"]["Count"];
+            /** @description 새 발동 수(누적). */
+            fires_total?: components["schemas"]["Count"];
+            /** @description 마지막 넘김의 지연(ms). */
+            handover_ms_last?: components["schemas"]["Millis"];
+            /** @description 가장 긴 넘김 지연(ms). */
+            handover_ms_max?: components["schemas"]["Millis"];
+            /** @description server가 받은(200) 발동 수(누적). */
+            handover_total?: components["schemas"]["Count"];
+            /** @description 묶음 키 상한(메모리 예산)에 닿아 버린 키 수(누적). */
+            keys_dropped_total?: components["schemas"]["Count"];
+            /** @description 평가한 레코드 수(누적). */
+            records_evaluated_total?: components["schemas"]["Count"];
+            /** @description 깨져서 건너뛴 레코드 수(누적). */
+            records_skipped_total?: components["schemas"]["Count"];
+            /** @description 마지막으로 평가한 레코드의 수신 시각과 그때 벽시계의 차(ms). 모르면 생략한다. 5초 예산(AL-N5)에서 판정 앞 단계의 입력이다. */
+            recv_lag_ms?: components["schemas"]["Millis"];
+            /** @description 발동 전송 실패 수(누적). */
+            send_failures_total?: components["schemas"]["Count"];
+            /** @description 전송 대기 중 버린 갱신(UPDATE) 발동 수(누적, 큐가 차거나 server가 막힌 동안 — 새 발동·해소는 버리지 않는다). */
+            updates_dropped_total?: components["schemas"]["Count"];
+            /** @description 열린 알람에 더한 갱신 발동 수(누적). */
+            updates_total?: components["schemas"]["Count"];
+        };
         /**
          * 프로세스 런타임
          * @description JVM 전용 지표(heap, GC)가 의미 있는지 구분한다. 수집 실패와 다른 개념이다.
@@ -1776,6 +2007,10 @@ export interface operations {
     getProcessMetrics: {
         parameters: {
             query?: {
+                /** @description (S24) 앞 응답의 `ingest.by_device_cursor`. `include=devices`와 함께만 뜻이 있다 — 바뀐 장비만 담는다(위 "바뀐 장비만").
+                 *     다른 프로세스는 무시한다.
+                 *      */
+                devices_since?: string;
                 /** @description 함께 담을 큰 표(쉼표로 여럿). ingest만 뜻이 있고 다른 프로세스는 무시한다.
                  *     `devices` → `ingest.by_device[]`, `unregistered` → `ingest.unregistered.sources[]`,
                  *     `candidates` → `ingest.candidates.items[]`. 모르는 값은 무시한다.

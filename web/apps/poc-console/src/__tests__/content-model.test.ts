@@ -334,10 +334,10 @@ describe('메뉴 섞기 (README §4.6)', () => {
     summary('analysis.detail', null),
   ];
 
-  it('J16: Monitor = 보안 관제 · Devices · System — 유형 화면은 메뉴가 아니라 탭이다. 탭이 될 화면이 모두 꺼졌을 때만 흐리게', () => {
+  it('J16: Monitor = 보안 관제 · 알람(J31) · Devices · System — 유형 화면은 메뉴가 아니라 탭이다. 탭이 될 화면이 모두 꺼졌을 때만 흐리게', () => {
     const merged = mergeContentMenu(NAV_SECTIONS, boards);
     const monitor = merged.find((section) => section.id === 'monitor');
-    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['보안 관제', 'Devices', 'System']);
+    expect(monitor?.screens.map((screen) => screen.label)).toEqual(['보안 관제', '알람', 'Devices', 'System']);
     expect(monitor?.screens[0]?.path).toBe(PATHS.monitorSecurity);
     expect(monitor?.screens[0]?.dimmed).toBeUndefined();
     const allOff = boards.map((board) => (board.menu?.section === 'monitor' ? { ...board, enabled: false } : board));

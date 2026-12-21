@@ -39,6 +39,9 @@ for (const [spec, out] of [
   ['content.yaml', 'content.ts'],
   // S19: 작업 실행(ADR-0007). 내보내기 상태·취소가 이 모양을 쓴다.
   ['jobs.yaml', 'jobs.ts'],
+  // J31: 알람 목록·처리(S24)와 내 세션·권한 집합(S28). 알람 화면이 처리 단추를 숨기는 근거가 세션의 `permissions`다.
+  ['alerting.yaml', 'alerting.ts'],
+  ['access.yaml', 'access.ts'],
 ]) {
   const specPath = resolve(specRoot, 'openapi', spec);
   const ast = await openapiTS(new URL(`file://${specPath}`), {

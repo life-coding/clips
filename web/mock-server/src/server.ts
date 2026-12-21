@@ -33,6 +33,7 @@ import { SNAPSHOT_WINDOW_SECONDS } from './pipeline.ts';
 import { OnboardingStore } from './onboarding/store.ts';
 import { deviceTypePresence } from './device-types.ts';
 import { routeOnboarding } from './onboarding/routes.ts';
+import { AlertStore } from './alerts.ts';
 
 type FieldListResponse = DataQueryComponents['schemas']['FieldListResponse'];
 type DictionaryListResponse = DataQueryComponents['schemas']['DictionaryListResponse'];
@@ -428,6 +429,8 @@ export function createMockServer(options: MockServerOptions): Server {
   const onboarding = new OnboardingStore(Date.now, () => state?.revision.bump(Date.now()));
   state = new MockState(options.scenario, Date.now(), (id) => onboarding.hasLogType(id));
   const ready = state;
+  // J31: 알람 목록·처리와 내 세션. 진행 중 사건 알람의 건수는 지금 목 로그에서 센다.
+  const alerts = new AlertStore(Date.now(), () => ready.events, options.scenario?.session ?? 'admin');
 
   return createServer((request, response) => {
     const requestId = request.headers['x-request-id'];
@@ -437,7 +440,7 @@ export function createMockServer(options: MockServerOptions): Server {
       const origin = request.headers.origin;
       response.setHeader('Access-Control-Allow-Origin', origin ?? '*');
       response.setHeader('Access-Control-Allow-Credentials', 'true');
-      response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id, If-None-Match');
+      response.setHeader('Access-Control-Allow-Headers', 'Content-Type, X-Request-Id, If-None-Match, X-Background');
       response.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, DELETE, OPTIONS');
       response.setHeader('Access-Control-Expose-Headers', 'X-Request-Id, ETag');
     }
@@ -447,7 +450,7 @@ export function createMockServer(options: MockServerOptions): Server {
       return;
     }
 
-    void handle(request, response, ready, onboarding, id).catch((cause: unknown) => {
+    void handle(request, response, ready, onboarding, alerts, id).catch((cause: unknown) => {
       if (cause instanceof HttpProblem) {
         sendProblem(response, cause, id);
         return;
@@ -468,12 +471,42 @@ async function handle(
   response: ServerResponse,
   state: MockState,
   onboarding: OnboardingStore,
+  alerts: AlertStore,
   requestId: string,
 ): Promise<void> {
   const url = new URL(request.url ?? '/', 'http://localhost');
   const path = url.pathname;
   const method = request.method ?? 'GET';
   const nowMs = Date.now();
+
+  // --- 내 세션 (access.yaml, S28) · 알람 (alerting.yaml, S24) — J31 ---
+  if (path === '/api/v1/session' && method === 'GET') {
+    sendJson(response, 200, alerts.session(nowMs), requestId);
+    return;
+  }
+  if (path === '/api/v1/alerts' && method === 'GET') {
+    sendJson(response, 200, alerts.list(url.searchParams, nowMs), requestId);
+    return;
+  }
+  const alertMatch = /^\/api\/v1\/alerts\/([^/]+)(?:\/(ack|assign|resolve|reopen|memos))?$/.exec(path);
+  if (alertMatch !== null) {
+    const alertId = decodeURIComponent(alertMatch[1] ?? '');
+    const action = alertMatch[2];
+    if (action === undefined && method === 'GET') {
+      sendJson(response, 200, alerts.detail(alertId, nowMs), requestId);
+      return;
+    }
+    if (action !== undefined && method === 'POST') {
+      const outcome = alerts.transition(alertId, action, await readBody(request), nowMs);
+      sendJson(response, outcome.status, outcome.body, requestId);
+      return;
+    }
+  }
+  const ruleMatch = /^\/api\/v1\/alert-rules\/([^/]+)$/.exec(path);
+  if (ruleMatch !== null && method === 'GET') {
+    sendJson(response, 200, alerts.rule(decodeURIComponent(ruleMatch[1] ?? '')), requestId);
+    return;
+  }
 
   // --- 검색·통계 (data-query.yaml) ---
   if (path === '/api/v1/logs/search' && method === 'POST') {

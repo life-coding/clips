@@ -57,15 +57,15 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 후보의 격리 보관 원본 (관리자, 감사, IC-R9)
+         * 후보의 격리 보관 원본 (보기, IC-R9)
          * @description 처음 보는 로그 종류로 격리 보관한 원본(최근 7일)을 **수신 시각 내림차순**으로 돌려준다(ingest-config.md §4.10).
          *     server가 모든 ingest의 `GET /internal/quarantine`(ingest-config.yaml)을 부르고 합친다. 닿지 못한 ingest가 있으면
          *     `200`에 `partial: true`다. 하나도 닿지 못하면 `503`.
          *
          *     | 규칙 | 내용 |
          *     |---|---|
-         *     | 권한 | 수신 설정 관리자(`ingest:quarantine:read`, 제안). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
-         *     | 감사 | **조회마다** 감사 이벤트(ADR-0006)를 남긴다 — 누가, 어느 후보를, 몇 줄(IC-N13). 원본 내용은 감사에 넣지 않는다 |
+         *     | 권한 | `ingest:quarantine:read` → `view`, 세 계정 종류 모두(AC-D1, S28). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
+         *     | 감사 | **MVP에서는 남기지 않는다**(AC-D4 — 읽기 감사는 MVP 다음). 열 때는 누가, 어느 후보를, 몇 줄을 남기고 원본 내용은 넣지 않는다 |
          *     | 원본 | 적대적 입력. 화면은 글자로만 보인다. 8,192자에서 자른다 |
          *     | 내보내기 | 이 응답을 검색·전송·AI 보조에 쓰지 않는다. 샘플로 고른 것만 초안에 저장된다(기존 20건·64 KiB 규칙) |
          *
@@ -397,7 +397,7 @@ export interface paths {
          *     | 무시한 후보 | `ignored` 후보의 원본은 보내지 않는다 |
          *
          *     원본은 **적대적 입력**이다. 화면은 글자로만 보여주고 HTML로 해석하지 않는다(docs/coding-rules.md §3.2).
-         *     원본에 개인정보가 있을 수 있어 수신 설정 관리자만 구독할 수 있다.
+         *     원본에 개인정보가 있을 수 있지만 원본 보기는 `view`다(AC-D1) — 세 계정 종류 모두 구독한다(S28).
          *
          */
         get: operations["streamUnmatched"];

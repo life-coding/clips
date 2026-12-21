@@ -27,3 +27,7 @@ export type { components as DeviceRegistryComponents } from './generated/device-
 export type { components as IngestConfigComponents } from './generated/ingest-config.js';
 export * from './content.js';
 export type { components as ContentComponents } from './generated/content.js';
+export * from './alerting.js';
+export * from './access.js';
+export type { components as AlertingComponents } from './generated/alerting.js';
+export type { components as AccessComponents } from './generated/access.js';
