@@ -1,0 +1,17 @@
+{
+  "settings": {
+    "data.journal.root": "/var/journal",
+    "data.journal.mode": "durable",
+    "data.ingest.metrics_addr": "127.0.0.1:9101"
+  },
+  "listeners": [
+    {"id": "ngfw-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 15601, "device_type": "NGFW"},
+    {"id": "ddos-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 15602, "device_type": "DDOS"},
+    {"id": "ips-tcp", "protocol": "tcp", "bind": "127.0.0.1", "port": 15604, "device_type": "IPS"}
+  ],
+  "devices": [
+    {"id": 1, "name": "bench-ngfw", "device_type": "NGFW", "ident_mode": "hostname_first", "allowed_sources": ["127.0.0.1"], "source_ips": [], "hostnames": ["NGFW-01", "NGFW-02", "NGFW-03", "NGFW-04"]},
+    {"id": 2, "name": "bench-ddos", "device_type": "DDOS", "source_ips": ["127.0.0.1"]},
+    {"id": 3, "name": "bench-ips", "device_type": "IPS", "ident_mode": "hostname_first", "allowed_sources": ["127.0.0.1"], "source_ips": [], "hostnames": ["IPS-01", "IPS-02", "IPS-03", "IPS-04"]}
+  ]
+}

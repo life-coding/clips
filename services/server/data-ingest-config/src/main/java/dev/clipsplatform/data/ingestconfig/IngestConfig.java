@@ -62,12 +62,23 @@ public final class IngestConfig implements AutoCloseable {
      * @param maxDevices 장비 수 상한({@code device.registry.max_devices})
      * @param maxListeners 리스너 수 상한({@code data.ingest.listeners.max})
      * @param seedFile 첫 기동 씨앗(ingest 설정 파일). 비면 씨앗 없이 시작한다
+     * @param defaultListeners 첫 기동에 기본 리스너(syslog UDP·TCP 514, 꺼 둔 TLS 6514)를 넣나
+     *     (ingest-config.md §2 시나리오 1행, H26 결정 1). 제품은 넣는다
      */
-    public record Settings(int maxDevices, int maxListeners, Optional<Path> seedFile) {
+    public record Settings(int maxDevices, int maxListeners, Optional<Path> seedFile, boolean defaultListeners) {
 
-        /** 기본값: spec 상한, 씨앗 없음. */
+        /** 제품 설정: 첫 기동에 기본 리스너를 넣는다. */
+        public Settings(int maxDevices, int maxListeners, Optional<Path> seedFile) {
+            this(maxDevices, maxListeners, seedFile, true);
+        }
+
+        /**
+         * 시험용 빈 시작: spec 상한, 씨앗 없음, <b>기본 리스너 없음</b>. 리스너를 직접 만들고 목록·충돌을 보는 시험이
+         * 기본 리스너에 섞이지 않게 한다. 제품 기동은 {@link #Settings(int, int, Optional)}을 쓴다.
+         */
         public static Settings defaults() {
-            return new Settings(DeviceRegistry.DEFAULT_MAX_DEVICES, Listeners.DEFAULT_MAX_LISTENERS, Optional.empty());
+            return new Settings(DeviceRegistry.DEFAULT_MAX_DEVICES, Listeners.DEFAULT_MAX_LISTENERS, Optional.empty(),
+                    false);
         }
     }
 
@@ -90,7 +101,7 @@ public final class IngestConfig implements AutoCloseable {
         IngestConfig config = new IngestConfig(dataSource, settings, content, clock);
         SeedFile seed = settings.seedFile().map(path -> readSeed(path, content)).orElseGet(SeedFile::empty);
         long revision = config.revisions.initialize(dataSource, SYSTEM_ACTOR,
-                seed.step(config.listeners, config.registry));
+                seed.step(config.listeners, config.registry, settings.defaultListeners()));
         LOG.log(System.Logger.Level.INFO, "수신 설정 리비전 {0} (콘텐츠 schema_version {1})", revision,
                 content.schemaVersion());
         config.watcher.start();

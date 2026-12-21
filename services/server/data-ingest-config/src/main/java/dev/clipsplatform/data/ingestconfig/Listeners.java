@@ -179,6 +179,22 @@ public final class Listeners {
         return out;
     }
 
+    /**
+     * 같은 프로토콜·포트의 리스너가 이미 있나(바인드 주소·범위는 보지 않는다). 기본 리스너(H26 결정 3)가 씨앗을 덮지
+     * 않게 쓴다 — 씨앗이 {@code 127.0.0.1:514}를 열었는데 기본 {@code 0.0.0.0:514}를 더하면 유일성 키로는 다르지만
+     * 같은 호스트에서 둘 다 열 수 없다.
+     */
+    boolean hasProtocolPort(Connection tx, String protocol, int port) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT 1 FROM data.listener WHERE protocol = ? AND port = ? LIMIT 1")) {
+            statement.setString(1, protocol);
+            statement.setInt(2, port);
+            try (ResultSet rows = statement.executeQuery()) {
+                return rows.next();
+            }
+        }
+    }
+
     /** 씨앗(IC-D10): 잠금·리비전은 호출자가 잡았다. 같은 범위·포트가 이미 있으면 넣지 않는다. */
     boolean insertSeed(Connection tx, String requestedId, ListenerSpec spec, long revision) throws SQLException {
         List<StoredListener> existing = all(tx);

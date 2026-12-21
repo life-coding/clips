@@ -6,14 +6,15 @@
 
 | 클래스 | 하는 일 |
 |---|---|
-| `IngestConfig` | 조립 한 곳: device·data 마이그레이션 → 콘텐츠 팩 → 리비전 초기화(+ 첫 기동 씨앗) → LISTEN |
+| `IngestConfig` | 조립 한 곳: device·data 마이그레이션 → 콘텐츠 팩 → 리비전 초기화(+ 첫 기동 씨앗·기본 리스너) → LISTEN |
 | `ConfigRevisions` | `ConfigChangeLog` 구현. 머리 행 `FOR UPDATE`로 모든 설정 쓰기를 한 줄로 세운다. 다음 값 = max(지금, 바닥) + 1, 같은 트랜잭션에서 `pg_notify('data_ingest_config', <리비전>)`. 기록은 최근 1,000개 |
 | `RevisionSignal`, `RevisionWatcher` | server 안 신호. 커밋 직후 바로, 다른 server의 커밋은 LISTEN으로, 놓친 알림은 3초마다 머리 행을 읽어 메운다 |
 | `ConfigSnapshots`, `CanonicalJson` | REPEATABLE READ 한 번으로 전체 스냅샷, RFC 8785 정규화 + SHA-256 `digest`. 리비전·instance마다 캐시 |
 | `InternalConfigApi` | `GET /internal/config/snapshot`(long-poll ≤60초, 304, 되돌린 DB의 `X-Config-Revision-Reset`), `POST /internal/config/applied` |
 | `ApplyReports` | ingest마다 마지막 보고(메모리, 64개 상한) |
 | `Listeners`, `DeviceTypes`, `ReferenceCatalog`, `LogTypeStore` | 리스너 저장, 사용자 장비 유형(1000+), 장비 대장의 참조 검사 구현, 로그 유형 읽기(후보 연결·활성 묶음) |
-| `SeedFile` | 첫 기동 씨앗(ingest 설정 파일의 `listeners`·`devices`). 리비전을 한 번도 올린 적 없을 때만 |
+| `SeedFile` | 첫 기동 씨앗(ingest 설정 파일의 `listeners`·`devices`). 장비 칸은 등록 API `DeviceSpec`과 같다(식별 방법 셋). 부트스트랩 표시(V3 `bootstrapped_at`)가 없을 때 한 번만 |
+| `DefaultListeners` | 첫 기동 기본 리스너: syslog `udp-514`·`tcp-514`(켬), `tls-6514`(끔). 씨앗에 같은 프로토콜·포트가 있으면 건너뛴다(H26) |
 
 ## 로그 유형 등록 (H11)
 

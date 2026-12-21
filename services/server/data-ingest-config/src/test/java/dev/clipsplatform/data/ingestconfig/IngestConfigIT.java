@@ -262,7 +262,7 @@ class IngestConfigIT {
 
     @Test
     void listenerRulesAndInstanceFilter() throws Exception {
-        try (IngestConfig config = start(3, new IngestConfig.Settings(10, 3, Optional.empty()))) {
+        try (IngestConfig config = start(3, new IngestConfig.Settings(10, 3, Optional.empty(), false))) {
             Listeners listeners = config.listeners();
             listeners.create(udp(5514), ACTOR);
             assertEquals(ConfigRejection.Kind.LISTENER_PORT_IN_USE, assertThrows(ConfigRejection.class,
@@ -353,10 +353,9 @@ class IngestConfigIT {
                    {"addr": "192.0.2.20", "device_id": 8, "site_id": 1, "tenant_id": 0}
                  ]}
                 """);
-        IngestConfig.Settings settings = new IngestConfig.Settings(10, 32, Optional.of(seed));
+        IngestConfig.Settings settings = new IngestConfig.Settings(10, 32, Optional.of(seed), false);
         try (IngestConfig config = start(3, settings)) {
-            assertEquals(List.of("ngfw-udp"), config.listeners().list().listeners().stream().map(StoredListener::id)
-                    .toList(), "모양이 틀린 행은 건너뛴다");
+            assertEquals(List.of("ngfw-udp"), listenerIds(config), "모양이 틀린 행은 건너뛴다");
             Device device = config.registry().get(TENANT, 7);
             assertEquals(0, device.siteId());
             // H27: 씨앗도 API와 같은 규칙을 탄다. 없는 사이트를 가리키는 장비는 그 장비만 빠진다.
@@ -373,6 +372,165 @@ class IngestConfigIT {
         try (IngestConfig again = start(3, settings)) {
             assertTrue(again.listeners().list().listeners().isEmpty(), "씨앗은 처음 한 번만 — 지운 리스너가 돌아오지 않는다");
         }
+    }
+
+    /** H26 결정 1: 빈 DB로 처음 뜨면 syslog UDP·TCP 514가 열리고 TLS 6514는 정의만 되어 꺼져 있다. */
+    @Test
+    void firstBootCreatesDefaultListenersWithTlsOff() throws Exception {
+        try (IngestConfig config = start(3, production(Optional.empty()))) {
+            assertEquals(List.of("tcp-514", "tls-6514", "udp-514"), listenerIds(config));
+            StoredListener udp = config.listeners().get("udp-514").orElseThrow();
+            assertEquals("udp", udp.protocol());
+            assertEquals(514, udp.port());
+            assertEquals(ListenerSpec.DEFAULT_BIND, udp.bind());
+            assertTrue(udp.enabled());
+            assertTrue(config.listeners().get("tcp-514").orElseThrow().enabled());
+            StoredListener tls = config.listeners().get("tls-6514").orElseThrow();
+            assertEquals("tls", tls.protocol());
+            assertEquals(6514, tls.port());
+            assertFalse(tls.enabled(), "인증서 없이 켤 수 없다 — 정의만 하고 끈다");
+            assertEquals(Optional.of(DefaultListeners.TLS_PROFILE), tls.tlsProfile());
+            assertEquals(4, config.serverRevision(), "기본 리스너도 첫 리비전과 한 트랜잭션이다");
+
+            JsonArray snapshotListeners = (JsonArray) ((JsonObject) Json.parse(config.snapshots()
+                    .latest(RevisionSignal.UNKNOWN, Optional.empty()).body())).find("listeners").orElseThrow();
+            assertEquals(List.of("tcp-514", "tls-6514", "udp-514"), ids(snapshotListeners),
+                    "꺼진 TLS도 스냅샷에 담긴다(ingest는 열지 않는다)");
+        }
+    }
+
+    /** H26 결정 2: 관리자가 지운 기본 리스너는 재기동해도 되살아나지 않는다 — 다 지워 표가 비어도 마찬가지다. */
+    @Test
+    void deletedDefaultListenersStayDeletedAfterRestart() throws Exception {
+        try (IngestConfig config = start(3, production(Optional.empty()))) {
+            config.listeners().delete("udp-514", ACTOR);
+        }
+        try (IngestConfig again = start(3, production(Optional.empty()))) {
+            assertEquals(List.of("tcp-514", "tls-6514"), listenerIds(again), "지운 udp-514가 돌아오지 않는다");
+            again.listeners().delete("tcp-514", ACTOR);
+            again.listeners().delete("tls-6514", ACTOR);
+        }
+        try (IngestConfig third = start(3, production(Optional.empty()))) {
+            assertTrue(third.listeners().list().listeners().isEmpty(), "표가 비어도 첫 기동이 아니다");
+        }
+    }
+
+    /** H26 결정 3: 씨앗이 기본보다 먼저다. 씨앗에 udp/514가 있으면 기본 udp-514는 넣지 않고 409도 없다. */
+    @Test
+    void seedListenerOnTheDefaultPortWinsWithoutConflict(@TempDir Path dir) throws Exception {
+        Path seed = dir.resolve("ingest.json");
+        Files.writeString(seed, """
+                {"listeners": [
+                   {"id": "site-syslog", "name": "현장 syslog", "protocol": "udp", "bind": "127.0.0.1", "port": 514,
+                    "recv_buffer_bytes": 8388608}
+                 ]}
+                """);
+        try (IngestConfig config = start(3, production(Optional.of(seed)))) {
+            assertEquals(List.of("site-syslog", "tcp-514", "tls-6514"), listenerIds(config),
+                    "같은 프로토콜·포트의 기본은 건너뛰고(바인드 주소가 달라도) 나머지 기본은 넣는다");
+            StoredListener kept = config.listeners().get("site-syslog").orElseThrow();
+            assertEquals("127.0.0.1", kept.bind());
+            assertEquals(Optional.of(8_388_608), kept.recvBufferBytes(), "씨앗의 값이 그대로다");
+            assertEquals(4, config.serverRevision(), "실패 없이 한 트랜잭션으로 끝났다");
+        }
+    }
+
+    /** H26 할 일 2·3: 씨앗의 세 식별 방법이 모두 대장에 들어가고, 허용 출발지 없는 호스트 이름 장비는 빠진다. */
+    @Test
+    void seedDevicesUseEveryIdentMode(@TempDir Path dir) throws Exception {
+        Path seed = dir.resolve("ingest.json");
+        Files.writeString(seed, """
+                {"devices": [
+                   {"id": 31, "name": "by-ip", "device_type": "NGFW", "source_ips": ["192.0.2.31"]},
+                   {"id": 32, "name": "by-host", "device_type": "NGFW", "ident_mode": "hostname_first",
+                    "hostnames": ["FW-32"], "allowed_sources": ["10.0.0.0/24"], "source_ips": [],
+                    "timezone": "Asia/Seoul"},
+                   {"id": 33, "name": "by-header", "device_type": "NGFW", "ident_mode": "header_id_first",
+                    "header_ids": ["hdr-33"], "allowed_sources": ["10.0.1.5"], "enabled": false},
+                   {"id": 34, "name": "spoofable", "device_type": "NGFW", "ident_mode": "hostname_first",
+                    "hostnames": ["FW-34"], "source_ips": []},
+                   {"id": 35, "name": "bad-ip", "device_type": "NGFW", "source_ips": ["10.0.0.999"]}
+                 ]}
+                """);
+        try (IngestConfig config = start(3, new IngestConfig.Settings(10, 32, Optional.of(seed), false))) {
+            Device ip = config.registry().get(TENANT, 31);
+            assertEquals(IdentMode.IP, ip.identMode());
+            assertEquals(List.of("192.0.2.31"), ip.match().sourceIps());
+
+            Device host = config.registry().get(TENANT, 32);
+            assertEquals(IdentMode.HOSTNAME_FIRST, host.identMode());
+            assertEquals(List.of("FW-32"), host.match().hostnames());
+            assertEquals(List.of("10.0.0.0/24"), host.match().allowedSources());
+            assertTrue(host.match().sourceIps().isEmpty());
+            assertEquals(Optional.of("Asia/Seoul"), host.timezone());
+
+            Device header = config.registry().get(TENANT, 33);
+            assertEquals(IdentMode.HEADER_ID_FIRST, header.identMode());
+            assertEquals(List.of("hdr-33"), header.match().headerIds());
+            assertFalse(header.enabled());
+
+            assertThrows(RegistryRejection.class, () -> config.registry().get(TENANT, 34),
+                    "허용 출발지 없는 호스트 이름 장비는 넣지 않는다(IC-N5)");
+            assertThrows(RegistryRejection.class, () -> config.registry().get(TENANT, 35),
+                    "주소가 아닌 IP는 대장이 API와 같은 규칙으로 거절한다");
+
+            JsonArray devices = (JsonArray) ((JsonObject) Json.parse(config.snapshots()
+                    .latest(RevisionSignal.UNKNOWN, Optional.empty()).body())).find("devices").orElseThrow();
+            assertEquals(3, devices.items().size(), "스냅샷에도 세 대가 실린다");
+        }
+    }
+
+    /**
+     * H26 재발 방지: 벤치 하네스(tools/bench/package/run-bench.sh write_ingest_conf)가 만드는 설정 그대로를 씨앗으로 넣는다.
+     * 파일은 그 함수를 그대로 돌려 만든 것이다(src/test/resources/seed/run-bench-ingest-go.json). NGFW·IPS는 셋 다
+     * 127.0.0.1에서 보내 IP로 가를 수 없어 hostname_first + 빈 source_ips다 — H26 전에는 이 둘이 버려졌다.
+     */
+    @Test
+    void benchHarnessConfigSeedsEveryDevice(@TempDir Path dir) throws Exception {
+        Path seed = dir.resolve("ingest-go.json");
+        try (var in = IngestConfigIT.class.getResourceAsStream("/seed/run-bench-ingest-go.json")) {
+            Files.write(seed, java.util.Objects.requireNonNull(in, "시험 자료가 없다").readAllBytes());
+        }
+        try (IngestConfig config = start(3, production(Optional.of(seed)))) {
+            assertEquals(List.of("ddos-tcp", "ips-tcp", "ngfw-tcp", "tcp-514", "tls-6514", "udp-514"),
+                    listenerIds(config), "벤치 리스너(127.0.0.1)와 기본 리스너가 함께 있다");
+            Device ngfw = config.registry().get(TENANT, 1);
+            assertEquals(IdentMode.HOSTNAME_FIRST, ngfw.identMode());
+            assertEquals(List.of("NGFW-01", "NGFW-02", "NGFW-03", "NGFW-04"), ngfw.match().hostnames());
+            assertEquals(List.of("127.0.0.1"), ngfw.match().allowedSources());
+            assertEquals(List.of("127.0.0.1"), config.registry().get(TENANT, 2).match().sourceIps());
+            Device ips = config.registry().get(TENANT, 3);
+            assertEquals(IdentMode.HOSTNAME_FIRST, ips.identMode());
+            assertEquals("bench-ips", ips.name());
+        }
+    }
+
+    /**
+     * V3 올려 받기: H26 전에 첫 기동을 마친 DB에는 부트스트랩 표시가 채워진다 — 올려 받은 설치에 기본 리스너가 갑자기
+     * 생기지 않는다(관리자가 일부러 지웠을 수 있다).
+     */
+    @Test
+    void upgradedDatabaseDoesNotGrowDefaultListeners() throws Exception {
+        org.flywaydb.core.Flyway.configure(IngestConfigSchema.class.getClassLoader()).dataSource(dataSource)
+                .schemas(IngestConfigSchema.SCHEMA).createSchemas(true).table(IngestConfigSchema.HISTORY_TABLE)
+                .locations(IngestConfigSchema.LOCATION).target("2").load().migrate();
+        try (Connection connection = dataSource.getConnection(); PreparedStatement statement = connection
+                .prepareStatement("INSERT INTO data.config_revision_head (singleton, revision, updated_at)"
+                        + " VALUES (true, 9, now())")) {
+            statement.executeUpdate();
+        }
+        try (IngestConfig config = start(3, production(Optional.empty()))) {
+            assertTrue(config.listeners().list().listeners().isEmpty(), "이미 쓰던 DB는 첫 기동이 아니다");
+            assertEquals(9, config.serverRevision());
+        }
+    }
+
+    private static IngestConfig.Settings production(Optional<Path> seed) {
+        return new IngestConfig.Settings(10, 32, seed);
+    }
+
+    private static List<String> listenerIds(IngestConfig config) {
+        return config.listeners().list().listeners().stream().map(StoredListener::id).toList();
     }
 
     private List<Long> storedRevisions() throws Exception {

@@ -265,13 +265,13 @@ public final class DeviceRegistry {
     /**
      * 씨앗 장비 한 대를 넣는다. 호출자가 잠금·리비전·커밋을 맡는다. 번호는 씨앗이 정한 값이다.
      *
-     * @throws RegistryRejection 출발지 IP가 주소가 아니다, 이름·키가 이미 있다, 장비 유형을 모른다
+     * <p>검사는 API 등록({@link #create})과 같다 — 모양·식별 방법 조건(IC-N5: 호스트 이름·헤더 ID 식별에는 허용 출발지),
+     * 참조(장비 유형·로그 유형·시간대·사이트), 이름·키 겹침. 씨앗만 느슨하면 화면에서 못 만드는 장비가 생긴다.
+     *
+     * @throws RegistryRejection 본문이 규칙에 맞지 않는다, 이름·키·번호가 이미 있다, 참조를 모른다
      */
     public void insertSeed(Connection tx, SeedDevice seed, long revision) throws SQLException, RegistryRejection {
-        DeviceSpec spec = new DeviceSpec(seed.name(), seed.deviceTypeCode(), seed.siteId(), IdentMode.IP,
-                new MatchKeys(seed.sourceIps(), List.of(), List.of(), List.of()), Optional.empty(),
-                seed.timezone(), true);
-        NormalizedSpec normalized = NormalizedSpec.of(spec);
+        NormalizedSpec normalized = NormalizedSpec.of(seed.spec());
         normalized.checkReferences(references.view(tx), seed.tenantId());
         checkConflicts(tx, seed.tenantId(), normalized, seed.id());
         if (DeviceStore.find(tx, seed.tenantId(), seed.id(), false).isPresent()) {

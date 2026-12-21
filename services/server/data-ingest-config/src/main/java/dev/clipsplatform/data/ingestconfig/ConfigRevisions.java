@@ -64,7 +64,7 @@ public final class ConfigRevisions implements ConfigChangeLog {
      * 기동 때 한 번: 머리 행을 만들고, 리비전이 바닥 이하면(빈 DB, 콘텐츠 팩이 올랐다) 바닥 + 1로 올린다.
      * 그래서 server가 뜬 뒤의 리비전은 언제나 ingest의 씨앗 판(= 바닥)보다 크다 — ingest가 첫 스냅샷을 버리지 않는다.
      *
-     * @param seed 같은 트랜잭션에서 넣을 씨앗(IC-D10). 처음 초기화할 때만 부른다
+     * @param seed 같은 트랜잭션에서 넣을 씨앗과 기본 리스너(IC-D10, H26). 부트스트랩 표시가 없을 때 한 번만 부른다
      * @return 지금 리비전
      * @throws ConfigStorageException DB 실패
      */
@@ -80,11 +80,15 @@ public final class ConfigRevisions implements ConfigChangeLog {
                 }
                 lock(tx);
                 long current = current(tx);
-                // IC-D10: 씨앗은 DB가 비었을 때(리비전을 한 번도 올린 적 없을 때) 한 번만 넣는다. 관리자가 리스너를
-                // 다 지운 뒤 다시 띄워도 되살아나지 않게 "표가 비었나"가 아니라 "처음인가"로 본다.
+                // IC-D10·H26 결정 2: 씨앗과 기본 리스너는 첫 기동에 한 번만 넣는다. 관리자가 리스너를 다 지운 뒤 다시
+                // 띄워도 되살아나지 않게 "표가 비었나"가 아니라 부트스트랩 표시(V3 bootstrapped_at)로 본다. 표시는 같은
+                // 트랜잭션에서 남긴다 — 씨앗이 들어갔는데 표시만 빠지는 일이 없다.
                 // 씨앗 행에 적을 리비전 = 아래 record가 돌려줄 값(같은 잠금 안이라 바뀌지 않는다).
-                Optional<String> seeded = current == 0 ? seed.run(tx, Math.max(current, floor) + 1)
-                        : Optional.empty();
+                Optional<String> seeded = Optional.empty();
+                if (!bootstrapped(tx)) {
+                    seeded = seed.run(tx, Math.max(current, floor) + 1);
+                    markBootstrapped(tx);
+                }
                 if (current <= floor || seeded.isPresent()) {
                     String summary = seeded.map(text -> "첫 기동: " + text)
                             .orElse("콘텐츠 schema_version " + floor + " 바닥 위로 시작");
@@ -102,6 +106,22 @@ public final class ConfigRevisions implements ConfigChangeLog {
         }
         signal.raise(committed);
         return committed;
+    }
+
+    private static boolean bootstrapped(Connection tx) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement(
+                "SELECT bootstrapped_at IS NOT NULL FROM data.config_revision_head WHERE singleton");
+                ResultSet rows = statement.executeQuery()) {
+            return rows.next() && rows.getBoolean(1);
+        }
+    }
+
+    private void markBootstrapped(Connection tx) throws SQLException {
+        try (PreparedStatement statement = tx.prepareStatement(
+                "UPDATE data.config_revision_head SET bootstrapped_at = ? WHERE singleton")) {
+            statement.setObject(1, OffsetDateTime.ofInstant(now(), ZoneOffset.UTC));
+            statement.executeUpdate();
+        }
     }
 
     @Override
@@ -181,7 +201,7 @@ public final class ConfigRevisions implements ConfigChangeLog {
         return text.length() <= max ? text : text.substring(0, max);
     }
 
-    /** 초기화 트랜잭션에서 씨앗을 넣는 일(IC-D10). */
+    /** 초기화 트랜잭션에서 씨앗·기본 리스너를 넣는 일(IC-D10, H26). */
     @FunctionalInterface
     public interface SeedStep {
 
