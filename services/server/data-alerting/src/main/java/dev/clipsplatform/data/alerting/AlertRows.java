@@ -17,7 +17,7 @@ final class AlertRows {
 
     /** 응답에 쓰는 칸(SELECT 목록). 표 칸 이름만 — 입력이 아니다. */
     static final String COLUMNS = "id, tenant_id, site_id, rule_id, rule_version, rule_title, kind, severity, "
-            + "scope_type, scope_id, group_values, handling_state, condition_state, assignee, count, reopen_count, "
+            + "scope_type, scope_id, group_values, handling_state, condition_state, assignee, count, fire_count, reopen_count, "
             + "first_at, last_at, in_maintenance, late_evaluated, resolution_reason, resolved_at, resolved_by, "
             + "resolved_by_kind, parent_alert_id, updated_at, severity_rank";
 
@@ -54,6 +54,7 @@ final class AlertRows {
                 .put("condition_state", row.getString("condition_state"))
                 .put("assignee", assignee.isPresent() ? userActor(tenantId, assignee.get(), operators) : Json.ofNull())
                 .put("count", row.getLong("count"))
+                .put("fire_count", row.getLong("fire_count"))
                 .put("reopen_count", row.getInt("reopen_count"))
                 .put("first_at", time(row.getTimestamp("first_at")))
                 .put("last_at", time(row.getTimestamp("last_at")))

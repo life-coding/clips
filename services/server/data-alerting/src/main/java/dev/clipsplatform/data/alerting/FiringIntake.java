@@ -204,7 +204,7 @@ final class FiringIntake {
     /** 열린 알람에 다시 발동: 묶는다. 심각도가 오르면 다시 통지한다(AL-D23). */
     private Outcome fireOnOpen(Connection tx, Firing firing, RuleDefinition rule, OpenAlert open, Instant now,
             long receivedNanos, List<Notice> notices) throws SQLException {
-        addCount(tx, firing, open, now);
+        addCount(tx, firing, open, now, true);
         if (Wire.CONDITION_CLEARED.equals(open.conditionState())) {
             setCondition(tx, open.id(), Wire.CONDITION_ACTIVE, now);
             activity(tx, open.id(), now, Optional.empty(), "condition", Optional.of(Wire.CONDITION_CLEARED),
@@ -239,7 +239,8 @@ final class FiringIntake {
     }
 
     private Outcome grouped(Connection tx, Firing firing, OpenAlert open, Instant now) throws SQLException {
-        addCount(tx, firing, open, now);
+        // update는 억제 중 건수만 올리는 보고다 — 다시 발동한 것이 아니라 fire_count를 올리지 않는다(AL-D28).
+        addCount(tx, firing, open, now, false);
         return new Outcome(firing.firingId(), "grouped", Optional.of(open.id()));
     }
 
@@ -289,7 +290,8 @@ final class FiringIntake {
             throws SQLException {
         try (PreparedStatement statement = tx.prepareStatement("UPDATE data.alert SET handling_state = 'new', "
                 + "condition_state = 'active', resolution_reason = NULL, resolved_at = NULL, resolved_by = NULL, "
-                + "resolved_by_kind = NULL, reopen_count = reopen_count + 1, count = count + ?, "
+                + "resolved_by_kind = NULL, reopen_count = reopen_count + 1, fire_count = fire_count + 1, "
+                + "count = count + ?, "
                 + "last_at = GREATEST(last_at, ?), late_evaluated = late_evaluated OR ?, severity = ?, "
                 + "severity_rank = ?, updated_at = ? WHERE id = ?")) {
             statement.setLong(1, firing.count());
@@ -375,14 +377,23 @@ final class FiringIntake {
         return JsonArray.of(items);
     }
 
-    private static void addCount(Connection tx, Firing firing, OpenAlert open, Instant now) throws SQLException {
+    /**
+     * 열린 알람에 건수를 더한다.
+     *
+     * @param refire 같은 일로 다시 발동했다({@code fire}) — 묶인 발동 횟수 {@code fire_count}를 +1 한다(AL-D28, lead 2026-12-22,
+     *     J31 #325 CF-D12). 건수만 올리는 {@code update}는 거짓
+     */
+    private static void addCount(Connection tx, Firing firing, OpenAlert open, Instant now, boolean refire)
+            throws SQLException {
         try (PreparedStatement statement = tx.prepareStatement("UPDATE data.alert SET count = count + ?, "
-                + "last_at = GREATEST(last_at, ?), late_evaluated = late_evaluated OR ?, updated_at = ? WHERE id = ?")) {
+                + "fire_count = fire_count + ?, last_at = GREATEST(last_at, ?), late_evaluated = late_evaluated OR ?, "
+                + "updated_at = ? WHERE id = ?")) {
             statement.setLong(1, firing.count());
-            statement.setTimestamp(2, Timestamp.from(firing.lastRecvTime()));
-            statement.setBoolean(3, firing.late());
-            statement.setTimestamp(4, Timestamp.from(now));
-            statement.setString(5, open.id());
+            statement.setInt(2, refire ? 1 : 0);
+            statement.setTimestamp(3, Timestamp.from(firing.lastRecvTime()));
+            statement.setBoolean(4, firing.late());
+            statement.setTimestamp(5, Timestamp.from(now));
+            statement.setString(6, open.id());
             statement.executeUpdate();
         }
         if (firing.count() > 0) {

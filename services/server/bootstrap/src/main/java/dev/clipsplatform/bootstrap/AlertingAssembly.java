@@ -1,7 +1,7 @@
 package dev.clipsplatform.bootstrap;
 
-// 알람 모듈 조립 (작업 H30·H32): 감사 표 → 알람 표 마이그레이션 → 기본 룰(콘텐츠 묶음)·비밀 값 키·화면 알림 자리 → 공개·내부 API,
-// 그리고 상태 평가기(장애·전송 알람 판정, H32).
+// 알람 모듈 조립 (작업 H30·H32·H33): 감사 표 → 알람 표 마이그레이션 → 기본 룰(콘텐츠 묶음)·비밀 값 키·화면 알림 자리 → 공개·내부 API,
+// 상태 평가기(장애·전송 알람 판정, H32), 주기 룰·7일 미리보기 작업(H33).
 //
 // 왜 여기인가: data-alerting은 HTTP·수집기를 모르고, 인증(요청한 사람)·내부 포트·지표 원천을 잇는 것은 조립의 몫이다.
 
@@ -11,6 +11,9 @@ import dev.clipsplatform.data.alerting.BuiltinRules;
 import dev.clipsplatform.data.alerting.ConsoleChannel;
 import dev.clipsplatform.data.alerting.HealthEvaluator;
 import dev.clipsplatform.data.alerting.OperatorDirectory;
+import dev.clipsplatform.data.alerting.PeriodicJob;
+import dev.clipsplatform.data.query.QueryExecutor;
+import dev.clipsplatform.platform.job.JobHandler;
 import dev.clipsplatform.data.alerting.SecretBox;
 import dev.clipsplatform.data.schema.SchemaResources;
 import dev.clipsplatform.platform.audit.AuditLog;
@@ -20,8 +23,10 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.Duration;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 
 /** 열린 알람 모듈. {@link #close()}로 상태 평가와 통지 발송을 멈춘다. */
@@ -93,9 +98,27 @@ final class AlertingAssembly implements AutoCloseable {
         evaluator.start();
     }
 
-    /** 상태 평가를 멈춘다. 입력 원천(운영 수집기)을 닫기 전에 부른다. 여러 번 불러도 된다. */
+    /**
+     * 주기 룰·7일 미리보기를 작업 실행에 잇는다(alerting.md §5.2 #9, §4.7 — 작업 H33). 각 종류 동시 1개(미리보기 "부하" §4.7, 주기 룰은 작업
+     * 하나가 모든 룰을 돈다). 주기 룰 작업이 큐에 없으면 넣는다. 한 번만 부른다.
+     *
+     * @param queries 질의 경로(ClickHouse)
+     * @param storeLag 저장 지연(운영 수집기의 store 소비자 lag 최대). 모르면 빈 값
+     */
+    void startJobs(JobAssembly jobs, QueryExecutor queries, Supplier<Optional<Duration>> storeLag) {
+        for (JobHandler handler : alerting.attachJobs(jobs.jobs(), queries, storeLag)) {
+            jobs.register(handler, 1);
+        }
+        PeriodicJob.ensureScheduled(jobs.jobs());
+    }
+
+    /**
+     * 상태 평가와 주기 룰 평가를 멈춘다. 입력 원천(운영 수집기 — 장비 수신·저장 지연)을 닫기 전에 부른다. 여러 번 불러도 된다.
+     * 주기 룰 작업은 큐로 돌아가 다음 기동이 이어 돈다.
+     */
     void stopHealth() {
         Optional.ofNullable(health.getAndSet(null)).ifPresent(HealthEvaluator::close);
+        alerting.stopPeriodic();
     }
 
     @Override

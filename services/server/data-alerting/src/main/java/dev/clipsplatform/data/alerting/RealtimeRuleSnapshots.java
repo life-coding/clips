@@ -124,7 +124,7 @@ final class RealtimeRuleSnapshots {
     }
 
     /** 기본 테넌트 + 룰·덮어쓰기 행이 있는 테넌트, 오름차순. */
-    private static List<Long> tenants(Connection tx) throws SQLException {
+    static List<Long> tenants(Connection tx) throws SQLException {
         List<Long> tenants = new ArrayList<>();
         try (PreparedStatement statement = tx.prepareStatement("SELECT ? AS tenant_id UNION SELECT tenant_id FROM "
                 + "data.alert_rule UNION SELECT tenant_id FROM data.alert_rule_override ORDER BY 1")) {

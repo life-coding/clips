@@ -6,13 +6,21 @@ package dev.clipsplatform.data.alerting;
 // 흐름(alerting.md §4.1): 발동(realtime POST /internal/alerting/firings, 같은 프로세스의 상태 평가기·스케줄러는 submit) →
 // FiringIntake(묶기·억제·유지보수 창·저장, 커밋) → Notifier(화면·메일·Webhook, 재시도, 통지 기록, 지연 계측).
 
+import dev.clipsplatform.data.query.ExecutionOptions;
+import dev.clipsplatform.data.query.QueryCaller;
+import dev.clipsplatform.data.query.QueryExecutor;
 import dev.clipsplatform.platform.audit.AuditLog;
+import dev.clipsplatform.platform.job.JobHandler;
+import dev.clipsplatform.platform.job.JobService;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Supplier;
 import javax.sql.DataSource;
 
 /** 열린 알람 모듈. 스레드 안전하다. {@link #close()}로 통지 발송을 멈춘다(DB는 조립한 쪽이 닫는다). */
@@ -66,6 +74,11 @@ public final class Alerting implements AutoCloseable {
     private final RuleRevisionSignal ruleRevisions = new RuleRevisionSignal();
     private final RuleRevisionWatcher ruleWatcher;
     private final RealtimeRuleSnapshots realtimeSnapshots;
+    /** 장비 로그 끊김 학습(MO-R2, H33). 배우기는 주기 룰 작업, 읽기는 상태 평가기. */
+    private final DeviceGapBaselines gapBaselines;
+    /** 작업 실행(주기 룰·미리보기, H33). 조립이 {@link #attachJobs}로 잇기 전에는 빈 값 — 미리보기는 503이다. */
+    private final AtomicReference<JobService> jobs = new AtomicReference<>();
+    private final AtomicReference<PeriodicJob> periodic = new AtomicReference<>();
 
     private Alerting(DataSource dataSource, AuditLog auditLog, Settings settings, Clock clock, AddressPolicy addresses,
             List<Duration> retryDelays) {
@@ -76,7 +89,7 @@ public final class Alerting implements AutoCloseable {
         this.intake = new FiringIntake(dataSource, rules, clock);
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
         this.queries = new AlertQueries(dataSource, settings.operators());
-        this.maintenance = new MaintenanceWindows(dataSource, audit, clock);
+        this.maintenance = new MaintenanceWindows(dataSource, audit, settings.operators(), clock);
         this.notifier = new Notifier(dataSource, channels, new WebhookSender(addresses, clock), new SmtpSender(),
                 settings.console(), metrics, clock, settings.publicUrl(), this::notifyFailure, intake::purgeSeen,
                 retryDelays);
@@ -84,6 +97,7 @@ public final class Alerting implements AutoCloseable {
         this.ruleWatcher = new RuleRevisionWatcher(dataSource, ruleRevisions);
         this.realtimeSnapshots = new RealtimeRuleSnapshots(dataSource, rules, settings.deviceTypeCodes(),
                 settings.realtimeKeyLimit(), clock);
+        this.gapBaselines = new DeviceGapBaselines(dataSource, clock);
     }
 
     /**
@@ -112,8 +126,8 @@ public final class Alerting implements AutoCloseable {
         return api;
     }
 
-    /** 유지보수 창(계약에 HTTP 경로가 아직 없다 — MaintenanceWindows 주석). */
-    public MaintenanceWindows maintenance() {
+    /** 유지보수 창(HTTP는 {@link #api()}의 /api/v1/maintenance-windows). */
+    MaintenanceWindows maintenance() {
         return maintenance;
     }
 
@@ -140,7 +154,46 @@ public final class Alerting implements AutoCloseable {
      */
     public HealthEvaluator healthEvaluator(HealthEvaluator.Source source) {
         return new HealthEvaluator(source, tenantId -> rules.list(tenantId).stream()
-                .filter(rule -> rule.kind() == Wire.RuleKind.HEALTH).toList(), this::submit, clock);
+                .filter(rule -> rule.kind() == Wire.RuleKind.HEALTH).toList(), this::submit, clock,
+                gapBaselines::threshold);
+    }
+
+    /**
+     * 작업 실행에 주기 룰(alerting.md §5.2 #9)과 7일 미리보기(§4.7)를 잇는다(작업 H33). 돌려준 핸들러를 실행기에 등록하고(각 동시 1개)
+     * {@link PeriodicJob#ensureScheduled}로 주기 룰 작업을 큐에 넣는 것은 조립의 몫이다. 한 번만 부른다.
+     *
+     * @param jobService 작업 저장소(미리보기 API가 작업을 만든다)
+     * @param queries 질의 경로. 테넌트는 여기서 {@link QueryCaller}로 주입한다(ADR-0002)
+     * @param storeLag 저장 지연(store 소비자 lag_seconds의 최대). 모르면 빈 값
+     * @return [주기 룰 작업, 미리보기 작업]
+     */
+    public List<JobHandler> attachJobs(JobService jobService, QueryExecutor queries,
+            Supplier<Optional<Duration>> storeLag) {
+        PeriodicEvaluator.Queries runner = (tenantId, query, timeout) -> {
+            if (tenantId > Integer.MAX_VALUE) {
+                // 질의 경로의 테넌트는 int다(QueryCaller). 그보다 큰 테넌트의 룰은 평가하지 못한다 — 그 룰만 건너뛴다.
+                throw new dev.clipsplatform.data.query.QueryException(
+                        dev.clipsplatform.data.query.ProblemTypes.BAD_REQUEST, "질의 경로가 받지 않는 테넌트 번호다");
+            }
+            return queries.aggregate(query, new QueryCaller((int) tenantId, Set.of(),
+                    "alerting-" + Long.toString(clock.millis(), 36)),
+                    new ExecutionOptions(Optional.empty(), Optional.of(timeout))).outcome();
+        };
+        PeriodicJob periodicJob = new PeriodicJob(new PeriodicEvaluator(runner, rules::enabledPeriodic, this::submit,
+                clock), () -> gapBaselines.learnIfDue(runner), storeLag);
+        if (!jobs.compareAndSet(null, jobService) || !periodic.compareAndSet(null, periodicJob)) {
+            throw new IllegalStateException("작업 실행을 이미 이었다");
+        }
+        return List.of(periodicJob, new PreviewJob(rules::draft, runner, clock));
+    }
+
+    /** 주기 룰 평가를 멈춘다. 저장 지연 원천(운영 수집기)을 닫기 전에 부른다. 여러 번 불러도 된다. */
+    public void stopPeriodic() {
+        Optional.ofNullable(periodic.get()).ifPresent(PeriodicJob::stop);
+    }
+
+    Optional<JobService> jobs() {
+        return Optional.ofNullable(jobs.get());
     }
 
     List<FiringIntake.Outcome> accept(List<Firing> firings, long receivedNanos) {
@@ -210,6 +263,7 @@ public final class Alerting implements AutoCloseable {
 
     @Override
     public void close() {
+        stopPeriodic();
         ruleWatcher.close();
         notifier.close();
     }
