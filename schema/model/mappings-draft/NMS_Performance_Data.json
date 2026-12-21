@@ -1,0 +1,319 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "NMS_Performance_Data",
+  "module_label": "NMS Performance 로그",
+  "device": "DDOS",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "metrics",
+    "confidence": "high",
+    "scores": {
+      "metrics": 11,
+      "traffic": 0,
+      "threat": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 5999,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 metrics (11점: 키워드 'performance' +5, 카테고리 필드에 맞는 칸 6개 +6)",
+      "class_uid 5999: 카테고리 metrics의 유일한 클래스",
+      "activity_id 1: 클래스 5999의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 17,
+    "promote": 8,
+    "path_only": 0,
+    "unmapped": 9,
+    "high": 2,
+    "medium": 12,
+    "low": 3
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": [
+          "date",
+          "time"
+        ],
+        "format": "yyyymmdd_hhmmss",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "cpu_usage_max",
+        "transform": "copy",
+        "from": "cpu_max",
+        "confidence": "medium"
+      },
+      {
+        "target": "cpu_usage",
+        "transform": "copy",
+        "from": "cpu_avg",
+        "confidence": "medium"
+      },
+      {
+        "target": "memory_usage_max",
+        "transform": "copy",
+        "from": "mem_max",
+        "confidence": "medium"
+      },
+      {
+        "target": "memory_usage",
+        "transform": "copy",
+        "from": "mem_avg",
+        "confidence": "medium"
+      },
+      {
+        "target": "disk_usage_max",
+        "transform": "copy",
+        "from": "hdd_max",
+        "confidence": "medium"
+      },
+      {
+        "target": "disk_usage",
+        "transform": "copy",
+        "from": "hdd_avg",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.version",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "encrypt",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.encrypt",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.type",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "count",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.count",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "date",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "yyyymmdd_hhmmss",
+      "confidence": "high",
+      "evidence": [
+        "날짜·시각 두 칸을 합친다(date + time)",
+        "example 모양: 날짜 yyyyMMdd"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "time",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "yyyymmdd_hhmmss",
+      "confidence": "high",
+      "evidence": [
+        "날짜·시각 두 칸을 합친다(date + time)",
+        "example 모양: 시각 HH:mm:ss"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "device_code",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_code",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "device_sequence",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_sequence",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "omc_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.omc_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "cpu_max",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "cpu_usage_max",
+      "target_type": "double",
+      "ocsf_path": "unmapped.cpu_usage_max",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: cpu_max → cpu_usage_max",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "cpu_avg",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "cpu_usage",
+      "target_type": "double",
+      "ocsf_path": "cpu_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: cpu_avg → cpu_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "mem_max",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "memory_usage_max",
+      "target_type": "double",
+      "ocsf_path": "unmapped.memory_usage_max",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: mem_max → memory_usage_max",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "mem_avg",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "memory_usage",
+      "target_type": "double",
+      "ocsf_path": "memory_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: mem_avg → memory_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "hdd_max",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "disk_usage_max",
+      "target_type": "double",
+      "ocsf_path": "unmapped.disk_usage_max",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: hdd_max → disk_usage_max",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "hdd_avg",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "disk_usage",
+      "target_type": "double",
+      "ocsf_path": "disk_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: hdd_avg → disk_usage",
+        "example 모양: 소수"
+      ]
+    }
+  ]
+}

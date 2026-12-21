@@ -1,0 +1,174 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "856097482",
+  "module_label": "시스템 상태 로그",
+  "device": "SYSTEM",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "metrics",
+    "confidence": "high",
+    "scores": {
+      "metrics": 8,
+      "traffic": 0,
+      "threat": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 5999,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 metrics (8점: 키워드 '상태' +5, 카테고리 필드에 맞는 칸 3개 +3)",
+      "class_uid 5999: 카테고리 metrics의 유일한 클래스",
+      "activity_id 1: 클래스 5999의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 9,
+    "promote": 3,
+    "path_only": 1,
+    "unmapped": 5,
+    "high": 0,
+    "medium": 4,
+    "low": 5
+  },
+  "mapping_preview": {
+    "common": [ ],
+    "category_fields": [
+      {
+        "target": "cpu_usage",
+        "transform": "copy",
+        "from": "cpu",
+        "confidence": "medium"
+      },
+      {
+        "target": "memory_usage",
+        "transform": "copy",
+        "from": "memory",
+        "confidence": "medium"
+      },
+      {
+        "target": "disk_usage",
+        "transform": "copy",
+        "from": "disk",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "devicename",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.name",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: devicename → device.name (클래스 5999에 있음)"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "cpu",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "cpu_usage",
+      "target_type": "double",
+      "ocsf_path": "cpu_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: cpu → cpu_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "memory",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "memory_usage",
+      "target_type": "double",
+      "ocsf_path": "memory_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: memory → memory_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "disk",
+      "source_type": "double",
+      "disposition": "promote",
+      "target": "disk_usage",
+      "target_type": "double",
+      "ocsf_path": "disk_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: disk → disk_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "eps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.eps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "mpecqueue",
+      "source_type": "double",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.mpecqueue",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "nifcount",
+      "source_type": "int32",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.nifcount",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "nifstatus",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.nifstatus",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "errornif",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.errornif",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    }
+  ]
+}

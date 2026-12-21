@@ -1,0 +1,824 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "stat_monitor",
+  "module_label": "모니터링 상태 로그 (MONITORING STATE)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "metrics",
+    "confidence": "high",
+    "scores": {
+      "metrics": 17,
+      "traffic": 0,
+      "threat": 0,
+      "ddos": 0,
+      "auth_vpn": 0,
+      "file_malware": 0,
+      "system": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 5999,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 metrics (17점: 키워드 'stat_' +5, 키워드 '상태' +5, 카테고리 필드에 맞는 칸 7개 +7)",
+      "class_uid 5999: 카테고리 metrics의 유일한 클래스",
+      "activity_id 1: 클래스 5999의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 64,
+    "promote": 7,
+    "path_only": 1,
+    "unmapped": 56,
+    "high": 1,
+    "medium": 9,
+    "low": 54
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "cpu_usage",
+        "transform": "copy",
+        "from": "cpu",
+        "confidence": "medium"
+      },
+      {
+        "target": "memory_usage",
+        "transform": "copy",
+        "from": "mem",
+        "confidence": "medium"
+      },
+      {
+        "target": "disk_usage",
+        "transform": "copy",
+        "from": "hdd",
+        "confidence": "medium"
+      },
+      {
+        "target": "uptime_s",
+        "transform": "copy",
+        "from": "uptime",
+        "confidence": "medium"
+      },
+      {
+        "target": "ha_state",
+        "transform": "copy",
+        "from": "ha",
+        "confidence": "medium"
+      },
+      {
+        "target": "session_count",
+        "transform": "copy",
+        "from": "session",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 5999에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "cpu",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "cpu_usage",
+      "target_type": "double",
+      "ocsf_path": "cpu_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: cpu → cpu_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "mem",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "memory_usage",
+      "target_type": "double",
+      "ocsf_path": "memory_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: mem → memory_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "hdd",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "disk_usage",
+      "target_type": "double",
+      "ocsf_path": "disk_usage",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: hdd → disk_usage",
+        "example 모양: 소수"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "version",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.version",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "uptime",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "uptime_s",
+      "target_type": "int64",
+      "ocsf_path": "unmapped.uptime_s",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: uptime → uptime_s",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "ha",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "ha_state",
+      "target_type": "string",
+      "ocsf_path": "unmapped.ha_state",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: ha → ha_state"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "device_ip",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_ip",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "total_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.total_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "total_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.total_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "total_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.total_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "total_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.total_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 17,
+      "name": "session",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "session_count",
+      "target_type": "int64",
+      "ocsf_path": "session_count",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: session → session_count",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 18,
+      "name": "vpn_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 19,
+      "name": "vpn_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 20,
+      "name": "vpn_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 21,
+      "name": "vpn_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 22,
+      "name": "vpn_tunnel",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_tunnel",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 23,
+      "name": "fw_allow_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.fw_allow_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 24,
+      "name": "fw_allow_pkts",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.fw_allow_pkts",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 25,
+      "name": "fw_deny_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.fw_deny_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 26,
+      "name": "fw_deny_pkts",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.fw_deny_pkts",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 27,
+      "name": "device_model",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.device_model",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 28,
+      "name": "cpu_type",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.cpu_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 29,
+      "name": "mem_size",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.mem_size",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 30,
+      "name": "cf_size",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.cf_size",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 31,
+      "name": "hdd_size",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.hdd_size",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 32,
+      "name": "power_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.power_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 33,
+      "name": "nif_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.nif_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 34,
+      "name": "ha_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.ha_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다",
+        "후보 'ha_state'는 쓰지 않았다: 다른 칸이 먼저 가졌다"
+      ]
+    },
+    {
+      "column": 35,
+      "name": "ha_nif_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.ha_nif_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 36,
+      "name": "line_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.line_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 37,
+      "name": "vpn_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 38,
+      "name": "heartbeat_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.heartbeat_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 39,
+      "name": "cpu_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.cpu_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 40,
+      "name": "mem_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.mem_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 41,
+      "name": "disk_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.disk_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 42,
+      "name": "session_status",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.session_status",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 43,
+      "name": "csc_institution_code",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.csc_institution_code",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 44,
+      "name": "dr_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.dr_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 45,
+      "name": "dr_ip",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.dr_ip",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 46,
+      "name": "vpn_total_tunnel",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vpn_total_tunnel",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 47,
+      "name": "serial_number",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.serial_number",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 48,
+      "name": "tcp_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tcp_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 49,
+      "name": "tcp_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tcp_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 50,
+      "name": "tcp_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tcp_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 51,
+      "name": "tcp_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tcp_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 52,
+      "name": "udp_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.udp_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 53,
+      "name": "udp_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.udp_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 54,
+      "name": "udp_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.udp_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 55,
+      "name": "udp_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.udp_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 56,
+      "name": "icmp_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.icmp_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 57,
+      "name": "icmp_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.icmp_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 58,
+      "name": "icmp_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.icmp_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 59,
+      "name": "icmp_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.icmp_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 60,
+      "name": "other_rx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.other_rx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 61,
+      "name": "other_rx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.other_rx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 62,
+      "name": "other_tx_bps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.other_tx_bps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 63,
+      "name": "other_tx_pps",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.other_tx_pps",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    }
+  ]
+}

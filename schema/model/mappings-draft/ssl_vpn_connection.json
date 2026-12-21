@@ -1,0 +1,332 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "ssl_vpn_connection",
+  "module_label": "사용자 접속 로그 (SSL_VPN_Connection)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": true,
+  "category": {
+    "candidate": "auth_vpn",
+    "confidence": "high",
+    "scores": {
+      "auth_vpn": 8,
+      "traffic": 2,
+      "system": 1,
+      "threat": 0,
+      "ddos": 0,
+      "file_malware": 0,
+      "metrics": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 3002,
+    "activity_id": 99,
+    "evidence": [
+      "카테고리 auth_vpn (8점: 키워드 'vpn' +4, 카테고리 필드에 맞는 칸 4개 +4); 다음 traffic 2점",
+      "class_uid 3002: 카테고리 auth_vpn의 유일한 클래스",
+      "activity_id 99: 클래스 3002의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 19,
+    "promote": 7,
+    "path_only": 3,
+    "unmapped": 9,
+    "high": 4,
+    "medium": 7,
+    "low": 8
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      },
+      {
+        "target": "user",
+        "transform": "copy",
+        "from": "user_id",
+        "confidence": "high"
+      },
+      {
+        "target": "src_ip",
+        "transform": "copy",
+        "from": "user_ip_address",
+        "confidence": "medium"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "user_name",
+        "transform": "copy",
+        "from": "user_name",
+        "confidence": "high"
+      },
+      {
+        "target": "virtual_ip",
+        "transform": "copy",
+        "from": "virtual_ip4_address",
+        "confidence": "medium"
+      },
+      {
+        "target": "tunnel_name",
+        "transform": "copy",
+        "from": "tunnel_name",
+        "confidence": "high"
+      },
+      {
+        "target": "status_detail",
+        "transform": "copy",
+        "from": "description",
+        "confidence": "low"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 3002에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "user_id",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "user",
+      "target_type": "string",
+      "ocsf_path": "actor.user.name",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: user_id → user",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "user_name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "user_name",
+      "target_type": "string",
+      "ocsf_path": "user.name",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "virtual_ip4_address",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "virtual_ip",
+      "target_type": "ip",
+      "ocsf_path": "unmapped.virtual_ip",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: virtual_ip4_address → virtual_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "user_ip_address",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "src_ip",
+      "target_type": "ip",
+      "ocsf_path": "src_endpoint.ip",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: user_ip → src_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "device_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.name",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: device_name → device.name (클래스 3002에 있음)"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "os",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "device.os.name",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: os → device.os.name (클래스 3002에 있음)"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "rx_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.rx_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다",
+        "후보 'rx_bytes'는 쓰지 않았다: traffic 카테고리 필드다",
+        "경로 규칙 rx_bytes → traffic.bytes_in은 쓰지 않았다: OCSF에 없음 — 제안 규칙: ocsf_path 'traffic.bytes_in'의 'traffic'이 OCSF 1.10.0의 해당 클래스(Authentication(3002))에도 자체 확장 사전에도 없다"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "tx_bytes",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tx_bytes",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다",
+        "후보 'tx_bytes'는 쓰지 않았다: traffic 카테고리 필드다",
+        "경로 규칙 tx_bytes → traffic.bytes_out은 쓰지 않았다: OCSF에 없음 — 제안 규칙: ocsf_path 'traffic.bytes_out'의 'traffic'이 OCSF 1.10.0의 해당 클래스(Authentication(3002))에도 자체 확장 사전에도 없다"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "tunnel_name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "tunnel_name",
+      "target_type": "string",
+      "ocsf_path": "unmapped.tunnel_name",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "tunnel_ip_address",
+      "source_type": "ip",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.tunnel_ip_address",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "login_state",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.login_state",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 17,
+      "name": "last_login_logout_time",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.last_login_logout_time",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 18,
+      "name": "description",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "status_detail",
+      "target_type": "string",
+      "ocsf_path": "status_detail",
+      "transform": "copy",
+      "confidence": "low",
+      "evidence": [
+        "이름 규칙: description → status_detail",
+        "example 모양: 문자열"
+      ]
+    }
+  ]
+}

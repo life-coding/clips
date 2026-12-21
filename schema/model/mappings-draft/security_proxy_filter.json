@@ -1,0 +1,521 @@
+{
+  "$comment": "자동 생성 초안(작업 A7) — 확정이 아니다. 사람이 검토한 뒤 schema/model/mappings/로 옮긴다. 다시 만들기: ./gradlew :schema:generator:mappingDraft. 손으로 고치지 않는다(다시 만들면 덮어쓴다).",
+  "module": "security_proxy_filter",
+  "module_label": "프록시 필터 로그 (Proxy_Filter)",
+  "device": "NGFW",
+  "confirmed_mapping_exists": false,
+  "category": {
+    "candidate": "threat",
+    "confidence": "high",
+    "scores": {
+      "threat": 9,
+      "traffic": 3,
+      "system": 2,
+      "metrics": 2,
+      "ddos": 1,
+      "auth_vpn": 0,
+      "file_malware": 0
+    }
+  },
+  "ocsf": {
+    "class_uid": 2004,
+    "activity_id": 1,
+    "evidence": [
+      "카테고리 threat (9점: 키워드 'security_' +5, 키워드 'proxy' +3, 카테고리 필드에 맞는 칸 1개 +1); 다음 traffic 3점",
+      "class_uid 2004: 카테고리 threat의 유일한 클래스",
+      "activity_id 1: 클래스 2004의 기본값"
+    ]
+  },
+  "summary": {
+    "fields": 30,
+    "promote": 13,
+    "path_only": 8,
+    "unmapped": 9,
+    "high": 11,
+    "medium": 12,
+    "low": 7
+  },
+  "mapping_preview": {
+    "common": [
+      {
+        "target": "event_time",
+        "transform": "time",
+        "from": "timestamp",
+        "format": "epoch_s",
+        "confidence": "high"
+      },
+      {
+        "target": "action",
+        "transform": "dict",
+        "from": "action",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      },
+      {
+        "target": "rule",
+        "transform": "copy",
+        "from": "policy_name",
+        "confidence": "medium"
+      },
+      {
+        "target": "session_id",
+        "transform": "copy",
+        "from": "session_id",
+        "confidence": "high"
+      },
+      {
+        "target": "src_country",
+        "transform": "copy",
+        "from": "source_ip_country_code",
+        "confidence": "high"
+      },
+      {
+        "target": "src_ip",
+        "transform": "copy",
+        "from": "source_ip_address",
+        "confidence": "high"
+      },
+      {
+        "target": "src_port",
+        "transform": "copy",
+        "from": "source_port",
+        "confidence": "high"
+      },
+      {
+        "target": "dst_country",
+        "transform": "copy",
+        "from": "destination_ip_country_code",
+        "confidence": "high"
+      },
+      {
+        "target": "dst_ip",
+        "transform": "copy",
+        "from": "destination_ip_address",
+        "confidence": "high"
+      },
+      {
+        "target": "dst_port",
+        "transform": "copy",
+        "from": "destination_port",
+        "confidence": "high"
+      },
+      {
+        "target": "proto",
+        "transform": "copy",
+        "from": "protocol",
+        "confidence": "high"
+      },
+      {
+        "target": "severity",
+        "transform": "dict",
+        "from": "severity",
+        "table": "",
+        "on_unknown": "keep_raw",
+        "confidence": "high"
+      }
+    ],
+    "category_fields": [
+      {
+        "target": "signature",
+        "transform": "copy",
+        "from": "detect_information",
+        "confidence": "medium"
+      }
+    ]
+  },
+  "fields": [
+    {
+      "column": 0,
+      "name": "timestamp",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "event_time",
+      "target_type": "timestamp",
+      "ocsf_path": "time",
+      "transform": "time",
+      "format": "epoch_s",
+      "confidence": "high",
+      "evidence": [
+        "이벤트 시각 이름 'timestamp'",
+        "example 모양: epoch 초 10자리"
+      ]
+    },
+    {
+      "column": 1,
+      "name": "host_id",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.host_id",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 2,
+      "name": "host_name",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "device.hostname",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: host_name → device.hostname (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 3,
+      "name": "vs_uid",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_uid",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 4,
+      "name": "vs_name",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.vs_name",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 5,
+      "name": "module_flag",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.module_flag",
+      "confidence": "medium",
+      "parser_header": true,
+      "evidence": [
+        "헤더 칸: 파서가 모듈 선택·장비 식별에 쓴다(공통 필드는 헤더가 채운다)"
+      ]
+    },
+    {
+      "column": 6,
+      "name": "start_time",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "start_time",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: start_time → start_time (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 7,
+      "name": "end_time",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "end_time",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: end_time → end_time (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 8,
+      "name": "duration",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "duration",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: duration → duration (클래스 2004에 있음)",
+        "후보 'duration_s'는 쓰지 않았다: 규칙이 traffic 카테고리 전용이다",
+        "후보 'attack_duration_ms'는 쓰지 않았다: 규칙이 ddos 카테고리 전용이다"
+      ]
+    },
+    {
+      "column": 9,
+      "name": "action",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "action",
+      "target_type": "string",
+      "ocsf_path": "",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 10,
+      "name": "ip_address_version",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.ip_address_version",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 11,
+      "name": "policy_id",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "firewall_rule.uid",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: policy_id → firewall_rule.uid (클래스 2004에 있음)",
+        "후보 'stat_policy_uid'는 쓰지 않았다: 규칙이 metrics 카테고리 전용이다"
+      ]
+    },
+    {
+      "column": 12,
+      "name": "policy_name",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "rule",
+      "target_type": "string",
+      "ocsf_path": "firewall_rule.name",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: policy_name → rule",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 13,
+      "name": "session_id",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "session_id",
+      "target_type": "string",
+      "ocsf_path": "connection_info.session.uid",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 14,
+      "name": "association_session_id",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.association_session_id",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 15,
+      "name": "source_ip_country_code",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "src_country",
+      "target_type": "country",
+      "ocsf_path": "src_endpoint.location.country",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: source_ip_country_code → src_country",
+        "example 모양: 국가 코드 2자"
+      ]
+    },
+    {
+      "column": 16,
+      "name": "source_ip_address",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "src_ip",
+      "target_type": "ip",
+      "ocsf_path": "src_endpoint.ip",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: source_ip_address → src_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 17,
+      "name": "source_port",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "src_port",
+      "target_type": "int32",
+      "ocsf_path": "src_endpoint.port",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: source_port → src_port",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 18,
+      "name": "destination_ip_country_code",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "dst_country",
+      "target_type": "country",
+      "ocsf_path": "dst_endpoint.location.country",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: destination_ip_country_code → dst_country",
+        "example 모양: 국가 코드 2자"
+      ]
+    },
+    {
+      "column": 19,
+      "name": "destination_ip_address",
+      "source_type": "ip",
+      "disposition": "promote",
+      "target": "dst_ip",
+      "target_type": "ip",
+      "ocsf_path": "dst_endpoint.ip",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: destination_ip_address → dst_ip",
+        "example 모양: IPv4"
+      ]
+    },
+    {
+      "column": 20,
+      "name": "destination_port",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "dst_port",
+      "target_type": "int32",
+      "ocsf_path": "dst_endpoint.port",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: destination_port → dst_port",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 21,
+      "name": "protocol",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "proto",
+      "target_type": "int32",
+      "ocsf_path": "connection_info.protocol_num",
+      "transform": "copy",
+      "confidence": "high",
+      "evidence": [
+        "별칭 일치: protocol → proto",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 22,
+      "name": "service",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.service",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다",
+        "후보 'service'는 쓰지 않았다: traffic 카테고리 필드다"
+      ]
+    },
+    {
+      "column": 23,
+      "name": "detect_information",
+      "source_type": "string",
+      "disposition": "promote",
+      "target": "signature",
+      "target_type": "string",
+      "ocsf_path": "finding_info.title",
+      "transform": "copy",
+      "confidence": "medium",
+      "evidence": [
+        "이름 규칙: detect_information → signature",
+        "example 모양: 문자열"
+      ]
+    },
+    {
+      "column": 24,
+      "name": "severity",
+      "source_type": "int64",
+      "disposition": "promote",
+      "target": "severity",
+      "target_type": "int32",
+      "ocsf_path": "severity_id",
+      "transform": "dict",
+      "confidence": "high",
+      "evidence": [
+        "이름이 필드 이름과 같다",
+        "example 모양: 정수"
+      ]
+    },
+    {
+      "column": 25,
+      "name": "protocol_type",
+      "source_type": "int64",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.protocol_type",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 26,
+      "name": "csc_institution_code",
+      "source_type": "string",
+      "disposition": "unmapped",
+      "ocsf_path": "unmapped.csc_institution_code",
+      "confidence": "low",
+      "evidence": [
+        "규칙에 맞는 공통·카테고리 필드나 OCSF 경로가 없다 — 뜻을 원천 문서로 확인한다"
+      ]
+    },
+    {
+      "column": 27,
+      "name": "description",
+      "source_type": "string",
+      "disposition": "path_only",
+      "ocsf_path": "message",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: description → message (클래스 2004에 있음)",
+        "후보 'status_detail'는 쓰지 않았다: 규칙이 auth_vpn 카테고리 전용이다",
+        "후보 'event_message'는 쓰지 않았다: 규칙이 system 카테고리 전용이다",
+        "후보 'alarm_message'는 쓰지 않았다: 규칙이 metrics 카테고리 전용이다"
+      ]
+    },
+    {
+      "column": 28,
+      "name": "reason",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "status_detail",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: reason → status_detail (클래스 2004에 있음)"
+      ]
+    },
+    {
+      "column": 29,
+      "name": "sub_reason",
+      "source_type": "int64",
+      "disposition": "path_only",
+      "ocsf_path": "status_detail",
+      "confidence": "medium",
+      "evidence": [
+        "경로 규칙: sub_reason → status_detail (클래스 2004에 있음)"
+      ]
+    }
+  ]
+}
