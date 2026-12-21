@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J30 시안 ② 알람 옆 패널</title>
+<link rel="stylesheet" href="shared.css">
+<script src="shared.js"></script>
+</head>
+<body class="has-panel" data-clicks="1" data-selected="A-1042" data-step="단계 2 · 무슨 일인지 본다">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>알람</h1>
+    <span class="live" id="live"><span class="dot"></span>실시간 · <span class="age">방금 갱신</span></span>
+  </div>
+  <div class="tabs"><a class="on" href="#">열린 알람 6</a><a href="#" data-dead>내 담당 0</a><a href="#" data-dead>해결됨</a><a href="#" data-dead>전체</a></div>
+  <div class="toolbar"><div class="pills" id="pills"></div></div>
+  <div class="card" id="alert-list"></div>
+  <div class="note-mock">패널이 열려도 목록은 그대로 보이고 계속 갱신된다. 표의 ↑↓로 다음 알람을 같은 패널에 연다(설계 §2.4 이전·다음).</div>
+</main>
+
+<aside class="panel" aria-label="알람 옆 패널">
+  <div class="panel-head">
+    <div class="stack"><span class="here">알람 A-1042</span><a class="x" href="01-alerts.html" data-nav title="닫기 (Esc)">✕</a></div>
+    <div class="panel-title">
+      <span class="sev high">높음</span>
+      <h2>방화벽: 같은 출발지 대량 차단</h2>
+    </div>
+    <div class="small sec" style="margin-top:2px">
+      <span class="cond on">진행 중</span> · <span class="st new">발생</span> · 담당 없음 ·
+      룰 <span class="mono">fw.mass_block_same_src</span> <span class="tag">실시간 5초</span> <span class="tag">억제 15분</span>
+    </div>
+    <div class="tabs" style="margin-top:6px">
+      <a class="on" href="#">요약</a><a href="#evidence">근거 로그</a><a href="05-handling.html" data-nav>처리 기록 2</a>
+    </div>
+  </div>
+
+  <div class="panel-body">
+    <div class="sect" style="margin-top:4px">
+      <h3>무슨 일인가</h3>
+      <dl class="w4">
+        <dt>누가</dt>
+        <dd><a class="ent" href="03-entity-ip.html" data-nav title="옆 패널: IP 개체">203.0.113.45</a>
+          <span class="tag">외부</span> <span class="tag warn">90일 안 처음 본 IP</span></dd>
+        <dt>어디로</dt>
+        <dd>내부 대상 <b>14곳</b> — 주로 <a class="ent" href="#" data-dead>10.10.20.15</a>:443·22, <a class="ent" href="#" data-dead>10.10.20.31</a>:22</dd>
+        <dt>얼마나</dt>
+        <dd>차단 <b class="mono">6,912</b>건 (분당 최대 <span class="mono">1,302</span> · 임계 <span class="mono">1,000</span>/1분) · 발동 <span class="mono" data-count-of="A-1042">34</span>회</dd>
+        <dt>언제부터</dt>
+        <dd><span class="mono">10:02:14</span> (5분 37초째) · 마지막 <span class="mono" data-last-of="A-1042">10:07:51</span> · 지금도 들어옴</dd>
+        <dt>어디서 봄</dt>
+        <dd><span class="cat" data-filter="장비 = FW-01">FW-01</span> <span class="muted small">방화벽</span></dd>
+      </dl>
+      <div class="callout">
+        <b>⚠ 같은 출발지가 허용된 기록이 있다:</b> FW-01에서 <span class="mono">10.10.20.15:443</span>으로 <b class="mono">214</b>건 허용,
+        같은 시간 IPS-01이 같은 출발지를 <b>SQL Injection 시도</b>로 37건 탐지(<a href="#" data-dead>A-1043</a>).
+        <span class="sec">— 차단만 된 것인지, 일부가 들어왔는지 확인이 필요하다</span>
+      </div>
+    </div>
+
+    <div class="sect">
+      <h3>분당 차단 <span class="r small muted">09:58 – 10:07 · 점선 = 임계</span></h3>
+      <svg class="strip" viewBox="0 0 520 74" role="img" aria-label="분당 차단 건수: 10:02부터 1,180·1,302·1,265·1,220·1,190·755(진행 중)">
+        <line class="ax" x1="0" y1="60" x2="520" y2="60"/>
+        <line x1="0" y1="21.6" x2="520" y2="21.6" stroke="var(--status-critical)" stroke-dasharray="4 3" stroke-width="1"/>
+        <g fill="var(--series-1)">
+          <rect x="4" y="59" width="44" height="1"/><rect x="56" y="59" width="44" height="1"/>
+          <rect x="108" y="59" width="44" height="1"/><rect x="160" y="59" width="44" height="1"/>
+          <rect x="212" y="14.7" width="44" height="45.3"/><rect x="264" y="10" width="44" height="50"/>
+          <rect x="316" y="11.4" width="44" height="48.6"/><rect x="368" y="13.1" width="44" height="46.9"/>
+          <rect x="420" y="14.3" width="44" height="45.7"/><rect x="472" y="31" width="44" height="29" opacity="0.6"/>
+        </g>
+        <text x="4" y="72">09:58</text><text x="212" y="72">10:02</text><text x="420" y="72">10:06</text><text x="476" y="72">지금</text>
+        <text x="266" y="8">1,302</text>
+      </svg>
+    </div>
+
+    <div class="sect" id="evidence">
+      <h3>근거 로그 <span class="r small muted">행을 누르면 원본과 앞뒤 로그(이 패널 안)</span></h3>
+      <table class="logs">
+        <tr class="row" data-row-href="04-raw-log.html"><td class="mono">10:04:31</td><td>FW-01</td><td class="act-allow">허용</td><td class="mono">203.0.113.45:51544 → 10.10.20.15:443</td><td class="muted">WEB-IN</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:51</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:40112 → 10.10.20.31:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:51</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:40108 → 10.10.20.15:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:07:50</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:40101 → 10.10.20.44:3389</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:02:14</td><td>FW-01</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:38820 → 10.10.20.15:22</td><td class="muted">DENY-ALL · 첫 발동</td></tr>
+      </table>
+      <div class="small muted" style="margin-top:4px">허용 행을 맨 위에 둔다(드문 것이 먼저) · <a href="#" data-dead>근거 로그 전부 검색에서 열기 ↗</a></div>
+    </div>
+
+    <div class="sect">
+      <h3>같은 출발지의 다른 알람</h3>
+      <table class="logs">
+        <tr class="row" data-row-href=""><td><span class="sev high">높음</span></td><td>A-1043 IPS: SQL Injection 시도</td><td class="mono">37</td><td class="mono">10:03:40~</td><td><span class="st new">발생</span></td></tr>
+      </table>
+    </div>
+  </div>
+
+  <div class="panel-foot">
+    <div class="ctx">알람 A-1042 처리 — 패널 안에서 어디로 가도 이 줄은 남는다</div>
+    <div class="acts">
+      <button class="btn sm" type="button" data-act>확인</button>
+      <button class="btn sm primary" type="button" data-act>나에게 담당</button>
+      <a class="btn sm" href="05-handling.html#resolve" data-nav>해결…</a>
+      <input class="input" placeholder="메모 (Enter로 덧붙임)" aria-label="메모">
+    </div>
+  </div>
+</aside>
+</body>
+</html>

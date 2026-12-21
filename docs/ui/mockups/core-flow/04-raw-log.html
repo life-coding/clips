@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J30 시안 ④ 원본 로그 + 앞뒤 로그</title>
+<link rel="stylesheet" href="shared.css">
+<script src="shared.js"></script>
+</head>
+<body class="has-panel" data-clicks="3" data-selected="A-1042" data-step="단계 4 · 원본으로 근거를 확인한다">
+<header id="gnb"></header>
+<nav id="side"></nav>
+
+<main class="main">
+  <div class="pagehead">
+    <h1>알람</h1>
+    <span class="live" id="live"><span class="dot"></span>실시간 · <span class="age">방금 갱신</span></span>
+  </div>
+  <div class="tabs"><a class="on" href="#">열린 알람 6</a><a href="#" data-dead>내 담당 0</a><a href="#" data-dead>해결됨</a><a href="#" data-dead>전체</a></div>
+  <div class="toolbar"><div class="pills" id="pills"></div></div>
+  <div class="card" id="alert-list"></div>
+</main>
+
+<aside class="panel" aria-label="로그 옆 패널">
+  <div class="panel-head">
+    <div class="stack">
+      <a href="02-alert-panel.html" data-nav>‹ 알람 A-1042</a><span>/</span>
+      <a href="03-entity-ip.html" data-nav>IP 203.0.113.45</a><span>/</span>
+      <span class="here">로그 10:04:31 FW-01</span>
+      <a class="x" href="01-alerts.html" data-nav title="닫기 (Esc)">✕</a>
+    </div>
+    <div class="panel-title">
+      <h2>FW-01 · <span class="act-allow">허용</span> · <span class="mono">203.0.113.45 → 10.10.20.15:443</span></h2>
+    </div>
+    <div class="small sec">2026-12-21 10:04:31.208 KST · 방화벽 · 정책 WEB-IN · 세션 <span class="mono">88412731</span></div>
+  </div>
+
+  <div class="panel-body">
+    <div class="sect" style="margin-top:4px">
+      <h3>원본 <span class="r"><button class="btn sm" type="button" data-act id="copy">복사</button> <a class="btn sm" href="#" data-dead>원본 내보내기</a></span></h3>
+      <pre class="raw">&lt;134&gt;Dec 21 10:04:31 FW-01 devid=FW01-EX01 type=traffic subtype=forward action=accept policyid=12 policyname="WEB-IN" srcip=203.0.113.45 srcport=51544 srcintf=wan1 dstip=10.10.20.15 dstport=443 dstintf=dmz proto=6 service=HTTPS sessionid=88412731 duration=9 sentbyte=4211 rcvdbyte=1203339 sentpkt=18 rcvdpkt=842</pre>
+      <div class="small muted" style="margin-top:4px">원본 보기는 감사 기록에 남는다(누가·언제·어느 조건). 이 원본은 <b>받은 줄 그대로</b>다.</div>
+    </div>
+
+    <div class="sect">
+      <h3>정규화된 칸 <span class="r small muted">값 = 개체면 옆 패널, 범주면 목록 거르기</span></h3>
+      <dl class="fields">
+        <dt>출발지</dt><dd><a class="ent" href="03-entity-ip.html" data-nav>203.0.113.45</a>:51544</dd>
+        <dt>목적지</dt><dd><a class="ent" href="#" data-dead>10.10.20.15</a>:443</dd>
+        <dt>처분</dt><dd><span class="cat act-allow" data-filter="처분 = 허용">허용</span></dd>
+        <dt>장비</dt><dd><span class="cat" data-filter="장비 = FW-01">FW-01</span></dd>
+        <dt>보낸 / 받은</dt><dd>4.1 KB / <b class="act-allow">1.2 MB</b></dd>
+        <dt>지속</dt><dd>9초</dd>
+        <dt>정책</dt><dd><span class="cat" data-filter="정책 = WEB-IN">WEB-IN</span></dd>
+        <dt>존</dt><dd>wan1 → dmz</dd>
+      </dl>
+    </div>
+
+    <div class="sect">
+      <h3>같은 장비 앞뒤 로그
+        <span class="r">
+          <span class="seg" role="group" aria-label="앞뒤 기준">
+            <button type="button" class="on">같은 장비</button><button type="button" data-act>같은 세션</button><button type="button" data-act>같은 출발지</button>
+          </span>
+        </span>
+      </h3>
+      <table class="logs">
+        <tr><td colspan="4"><button class="btn sm" type="button" data-act>▲ 앞 20건 더</button> <span class="small muted">FW-01 · 시간순 · ±5건</span></td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:30.911</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:51540 → 10.10.20.31:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:30.977</td><td class="act-deny">허용</td><td class="mono">10.10.30.8:52211 → 10.10.20.15:443</td><td class="muted">LAN-WEB · 내부</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.002</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:51541 → 10.10.20.44:3389</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.114</td><td class="act-deny">차단</td><td class="mono">198.51.100.9:6112 → 10.10.0.20:53</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.180</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:51543 → 10.10.20.15:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="cur"><td class="mono">10:04:31.208</td><td class="act-allow">허용</td><td class="mono">203.0.113.45:51544 → 10.10.20.15:443</td><td>WEB-IN ←</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.240</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:51545 → 10.10.20.31:22</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.301</td><td class="act-allow">허용</td><td class="mono">10.10.20.15:41877 → 192.168.50.10:3306</td><td class="muted">DMZ-DB · <b class="act-allow">WAS→DB</b></td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.355</td><td class="act-deny">차단</td><td class="mono">203.0.113.45:51546 → 10.10.20.44:3389</td><td class="muted">DENY-ALL</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.402</td><td class="act-allow">허용</td><td class="mono">203.0.113.45:51547 → 10.10.20.15:443</td><td class="muted">WEB-IN</td></tr>
+        <tr class="row" data-row-href=""><td class="mono">10:04:31.488</td><td class="act-deny">허용</td><td class="mono">10.10.30.12:50102 → 10.10.20.15:443</td><td class="muted">LAN-WEB · 내부</td></tr>
+        <tr><td colspan="4"><button class="btn sm" type="button" data-act>▼ 뒤 20건 더</button> <span class="small muted">행을 누르면 그 로그가 가운데로 온다(패널 안)</span></td></tr>
+      </table>
+      <div class="callout" style="margin-top:6px">
+        <b>읽은 것:</b> 허용 직후 WAS(10.10.20.15)가 DB(192.168.50.10:3306)로 나갔고, 응답이 1.2 MB다 —
+        IPS의 SQL Injection 탐지(A-1043)와 맞물린다. <span class="sec">정보 유출 의심 → 처리 기록에 남긴다.</span>
+      </div>
+    </div>
+    <div class="small muted" style="margin-top:var(--space-2)"><a href="#" data-dead>이 로그 앞뒤 5분을 검색에서 열기 ↗</a></div>
+  </div>
+
+  <div class="panel-foot">
+    <div class="ctx">알람 A-1042 처리 <span class="st new">발생</span> · 담당 없음 · <a href="05-handling.html" data-nav>처리 기록 보기 ›</a></div>
+    <div class="acts">
+      <button class="btn sm" type="button" data-act>확인</button>
+      <button class="btn sm primary" type="button" data-act>나에게 담당</button>
+      <a class="btn sm" href="05-handling.html#resolve" data-nav>해결…</a>
+      <input class="input" placeholder="메모 (Enter로 덧붙임)" aria-label="메모">
+    </div>
+  </div>
+</aside>
+<script>
+  document.getElementById('copy').addEventListener('click', function () { CF.toast('원본을 복사했습니다(시안)'); });
+</script>
+</body>
+</html>

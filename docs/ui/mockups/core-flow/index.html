@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="ko" data-theme="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J30 시안 목차 — 침해 확인 흐름</title>
+<link rel="stylesheet" href="shared.css">
+<script src="shared.js"></script>
+<style>
+  .wrap { max-width: 960px; margin: 0 auto; padding: calc(var(--gnb-height) + var(--space-4)) var(--space-4) var(--space-5); }
+  .wrap h1 { font-size: var(--font-size-title); }
+  .wrap table.grid th { position: static; }
+</style>
+</head>
+<body data-clicks="0" data-step="시안 목차" data-crumb="J30 시안 — 침해 확인 흐름">
+<header id="gnb"></header>
+<div class="wrap">
+  <h1>침해 확인 흐름 화면 시안 (J30)</h1>
+  <p class="sec">알람을 받고 → 무슨 일인지 보고 → 관련 IP를 조사하고 → 원본·앞뒤 로그로 근거를 확인하고 → 처리를 남기는 흐름(MG-CORE)을
+    <b>화면을 떠나지 않고 옆 패널로</b> 이어 본 정적 시안이다. 데이터는 전부 가짜(사설·문서용 IP, example 도메인)다.
+    설명·결정 필요 항목은 <span class="mono">docs/ui/core-flow.md</span>.</p>
+
+  <div class="card">
+    <table class="grid">
+      <thead><tr><th>#</th><th>화면</th><th>주 흐름 클릭 누계</th><th>보는 것</th></tr></thead>
+      <tbody>
+        <tr><td>①</td><td><a href="01-alerts.html" data-nav-free>알람 목록</a></td><td class="num">0</td><td>실시간 갱신, 묶인 건수, 심각도, 조건·처리 상태, 담당</td></tr>
+        <tr><td>②</td><td><a href="02-alert-panel.html?c=1" data-nav-free>알람 옆 패널</a></td><td class="num">1</td><td>누가·어디로·얼마나·언제부터, 분당 그림, 근거 로그, 처리 줄</td></tr>
+        <tr><td>③</td><td><a href="03-entity-ip.html?c=2" data-nav-free>개체 조사 — IP</a></td><td class="num">2</td><td>처음 본 시각, 장비 유형별 사건 띠, 장비별 활동, 관련 알람</td></tr>
+        <tr><td>④</td><td><a href="04-raw-log.html?c=3" data-nav-free>원본 + 같은 장비 앞뒤 로그</a></td><td class="num">3</td><td>받은 줄 그대로, 정규화된 칸, ±5건(더 보기 20)</td></tr>
+        <tr><td>⑤</td><td><a href="05-handling.html?c=4#resolve" data-nav-free>처리 기록</a></td><td class="num">4~6</td><td>확인 → 담당 → 해결(사유), 메모 이력, 통지 기록 — 눌러 볼 수 있음</td></tr>
+        <tr><td>⑥</td><td><a href="06-states.html" data-nav-free>화면 상태 모음</a></td><td class="num">–</td><td>빈 상태·로딩·오류·권한 없음·원본 없음·알 수 없음</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 style="font-size:var(--font-size-md); margin-top:var(--space-4)">눌러 보는 법</h2>
+  <ul class="sec">
+    <li>①에서 <b>A-1042</b> 행을 누르고, 패널의 파란 <span class="mono">203.0.113.45</span>, 최근 로그 첫 행(허용), 아래 처리 줄 "해결…" 순서로 누른다.</li>
+    <li>왼쪽 아래 상자가 <b>지금 클릭 누계</b>다. 어떤 길로 와도 누른 횟수를 따라간다(링크·제자리 동작마다 +1, 시안 목차 링크는 제외).</li>
+    <li>점선 밑줄 값(심각도·장비·숫자 타일)은 <b>범주 값</b>이라 누르면 목록에 거르기 알약이 붙는다. 파란 글자는 <b>개체 값</b>이라 옆 패널이 열린다.</li>
+    <li>오른쪽 위 단추로 다크·라이트를 바꾼다. 다크가 기본이다.</li>
+    <li>패널을 닫으려면 ✕ 또는 <kbd>Esc</kbd>.</li>
+  </ul>
+</div>
+</body>
+</html>
