@@ -68,8 +68,8 @@ func (s switchEnv) fill(t *testing.T) format.Generation {
 		t.Fatalf("전환 전 OpenWriter: %v", err)
 	}
 	writeRecords(t, w, switchRecords)
-	if _, err := w.RunRetention(); err != nil {
-		t.Fatalf("RunRetention: %v", err)
+	if _, rerr := w.RunRetention(); rerr != nil {
+		t.Fatalf("RunRetention: %v", rerr)
 	}
 	r, err := OpenReader(s.before, ReaderConfig{Consumer: format.ConsumerStore, Start: StartEarliest})
 	if err != nil {
@@ -104,8 +104,8 @@ func (s switchEnv) reopen(t *testing.T) reopened {
 		t.Fatalf("전환 뒤 OpenWriter: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := w.Close(); err != nil {
-			t.Errorf("전환 뒤 writer Close: %v", err)
+		if cerr := w.Close(); cerr != nil {
+			t.Errorf("전환 뒤 writer Close: %v", cerr)
 		}
 	})
 	r, err := OpenReader(s.after, ReaderConfig{Consumer: format.ConsumerStore, Start: StartEarliest})
@@ -113,8 +113,8 @@ func (s switchEnv) reopen(t *testing.T) reopened {
 		t.Fatalf("전환 뒤 OpenReader: %v", err)
 	}
 	t.Cleanup(func() {
-		if err := r.Close(); err != nil {
-			t.Errorf("전환 뒤 reader Close: %v", err)
+		if cerr := r.Close(); cerr != nil {
+			t.Errorf("전환 뒤 reader Close: %v", cerr)
 		}
 	})
 	earliest, err := r.earliestOffset()
