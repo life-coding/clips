@@ -1,7 +1,7 @@
 # 침해 확인 흐름 — 알람 → 옆 패널 → 개체 조사 → 원본·앞뒤 로그 → 처리 (core-flow)
 
 - 작업: [J30](../plan/tasks/J30.md) · 이슈 #288
-- 상태: **시안 v1 — 사용자 확정 대기.** 확정 전에는 제품 코드를 쓰지 않는다(mvp-goals §5)
+- 상태: **확정 v1** (2026-12-22) — 사용자: §5 CF-Q1~Q13 모두 추천안대로(CF-D1~D13). 구현해도 된다
 - 입력: [mvp-goals.md](../spec/mvp-goals.md) §1 P1~P5·§2.1 MG-CORE, [alerting.md](../spec/alerting.md) 확정 v2(§2·§4.3.3·§4.5·§4.10),
   [search-stats.md](../spec/search-stats.md) v2(SS-R7 앞뒤 로그, SS-R4·SS-D22 값 누르기, §4.5 원본),
   [security-content-v2.md](../spec/security-content-v2.md) §4.3 EN1, [mvp-gap/b-core.md](../spec/mvp-gap/b-core.md) §1 CORE 행,
@@ -157,6 +157,8 @@ EN1의 요약판(security-content-v2 §4.3). 머리 카드(처음 본 시각 —
 ---
 
 ## 5. 결정 필요 항목 (추천안과 함께)
+
+**결정 (2026-12-22, 사용자): 모두 추천안대로.** CF-Q1~Q13 → CF-D1~D13(각 줄의 추천안이 결정이다). CF-D13(주의 상자)은 알람 룰 콘텐츠 형식에 칸이 하나 필요하다 — 별도 spec PR(S30)로 한다.
 
 답이 없으면 추천안을 기본으로 화면 명세·구현 작업을 쪼갠다.
 
