@@ -70,7 +70,9 @@ tasks.register<Test>("postgresIntegrationTest") {
     shouldRunAfter(tasks.named("test"))
     // 같은 DB의 스키마를 지우고 다시 만드는 테스트끼리 겹쳐 돌지 않게 한다(org.gradle.parallel=true).
     mustRunAfter(":services:server:data-ingest-config:integrationTest",
-            ":services:server:app-visibility-ops:integrationTest")
+            ":services:server:app-visibility-ops:integrationTest",
+            // AccessHttpIT와 IamServiceIT가 같은 clips_p3의 platform 스키마를 지우고 만든다(작업 P3).
+            ":services:server:platform-iam:integrationTest")
 }
 
 tasks.register<Test>("integrationTest") {
