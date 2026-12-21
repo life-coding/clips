@@ -146,7 +146,7 @@ final class ServerApplication implements AutoCloseable {
         Optional<AlertingAssembly> alerting;
         try {
             alerting = store.map(opened -> AlertingAssembly.start(opened.dataSource(), config.alerting(),
-                    opened.config().deviceTypes(), clock));
+                    opened.config().deviceTypeCodes(), clock));
         } catch (RuntimeException e) {
             jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);

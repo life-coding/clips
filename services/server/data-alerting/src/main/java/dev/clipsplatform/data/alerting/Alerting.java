@@ -69,6 +69,7 @@ public final class Alerting implements AutoCloseable {
         }
     }
 
+    private final DataSource dataSource;
     private final Clock clock;
     private final AuditTrail audit;
     private final Rules rules;
@@ -96,16 +97,17 @@ public final class Alerting implements AutoCloseable {
 
     private Alerting(DataSource dataSource, AuditLog auditLog, Settings settings, Clock clock, AddressPolicy addresses,
             List<Duration> retryDelays) {
+        this.dataSource = dataSource;
         this.clock = clock;
         this.audit = new AuditTrail(auditLog, clock);
-        this.rules = new Rules(dataSource, settings.builtin(), audit, clock);
+        this.deviceTypes = settings.deviceTypeCodes();
+        this.rules = new Rules(dataSource, settings.builtin(), audit, deviceTypes, clock);
         this.channels = new Channels(dataSource, settings.secrets(), addresses, audit, clock);
         // 묶음 키 값 → 필드 타입 리터럴(H34): 근거 구간 필터·상세 읽기·주의 문장이 같은 함수를 쓴다. 타입은 스키마 필드 레지스트리
         // (:schema:model 생성물)가 준다 — 한 번 읽어 공유한다(불변이다).
         SchemaFieldRegistry fields = SchemaFieldRegistry.load();
         this.conditions = new TypedConditions(field -> fields.find(field).map(definition -> definition.type()
                 .literalType()));
-        this.deviceTypes = settings.deviceTypeCodes();
         this.intake = new FiringIntake(dataSource, rules, clock, conditions, deviceTypes);
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
         this.queries = new AlertQueries(dataSource, settings.operators(), conditions);
@@ -217,6 +219,21 @@ public final class Alerting implements AutoCloseable {
             throw new IllegalStateException("작업 실행을 이미 이었다");
         }
         return List.of(periodicJob, new PreviewJob(rules::draft, runner, deviceTypes, clock));
+    }
+
+    /**
+     * 장비 유형(사용자 정의)의 이름·코드가 바뀌었다 — 알람 룰 리비전을 올려 실시간 룰 스냅샷을 다시 만들게 한다(H36 lead 결정 ①). 스냅샷은
+     * 리비전으로 캐시하고 realtime도 리비전으로 다시 받으므로, 룰보다 나중에 만든 장비 유형이 다음 룰 변경까지 빠지지 않게 한다. 조립이
+     * 장비 유형 코드표를 새로 읽은 <b>뒤</b> 부른다 — 먼저 부르면 새 리비전 스냅샷이 옛 표로 만들어져 그대로 캐시된다.
+     * 룰 변경이 아니라 감사는 남기지 않는다. 스레드 안전하다.
+     *
+     * @throws AlertingStorageException PostgreSQL에 쓸 수 없다(호출자가 다시 한다)
+     */
+    public void deviceTypesChanged() {
+        Tx.plain(dataSource, "장비 유형 변경 — 알람 룰 리비전", tx -> {
+            Rules.bumpRevision(tx);
+            return null;
+        });
     }
 
     /** 주기 룰 평가를 멈춘다. 저장 지연 원천(운영 수집기)을 닫기 전에 부른다. 여러 번 불러도 된다. */

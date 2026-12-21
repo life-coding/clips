@@ -10,6 +10,9 @@ package dev.clipsplatform.bootstrap;
 //
 // H35: 장비 유형(applies_to)이 운영 조립에서 실제로 이어지는지 — 방화벽 전용 룰이 IPS 로그로 발동하지 않고(주기), 실시간 룰 스냅샷이
 // 장비 유형 코드를 싣고, 근거 건수가 발동 건수와 같다. 장비 유형 코드는 콘텐츠 코드표(schema/dictionaries/device-type.json)의 값이다.
+//
+// H36: 사용자 정의 장비 유형을 폐기·다시 등록하면 알람 룰 리비전이 올라 스냅샷이 바로 바뀐다(수신 설정 캐시 → 알람 리비전). 코드표에 없는
+// 이름의 룰은 저장부터 422다.
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -229,6 +232,77 @@ class AlertEvidenceE2eIT {
         assertEquals(200, fired.statusCode(), fired.body());
         JsonObject alert = waitForAlert(ruleId);
         assertEvidenceCount(Fixture.text(alert, "/id"), 2);
+    }
+
+    @Test
+    void customDeviceTypeChangesReachTheRealtimeSnapshot() throws Exception {
+        HttpResponse<String> unknown = send("POST", api("/api/v1/alert-rules"), realtimeRule("[\"H36_GW\"]"));
+        assertEquals(422, unknown.statusCode(), "코드표에 없는 이름은 저장하지 않는다: " + unknown.body());
+        assertTrue(unknown.body().contains("data.alerting.rule-rejected"), unknown.body());
+
+        long first = createDeviceType("h36-gw");
+        String ruleId = createRule(realtimeRule("[\"H36_GW\"]"), "realtime");
+        HttpResponse<String> loaded = send("GET", internal("/internal/alerting/rules/snapshot"), null);
+        assertEquals(200, loaded.statusCode(), loaded.body());
+        assertEquals(List.of(first), deviceTypeCodes(Fixture.parse(loaded.body()), ruleId), "이름은 -와 _를 같은 글자로 본다");
+
+        // 폐기 → 리비전이 오르고 룰이 빠진다(다음 룰 변경을 기다리지 않는다). 스냅샷은 리비전으로 캐시하므로 내용이 바뀐 것 자체가
+        // 리비전이 오른 증거다.
+        long revision = Fixture.number(Fixture.parse(loaded.body()), "/revision");
+        assertEquals(204, send("DELETE", api("/api/v1/device-types/" + first), null).statusCode());
+        JsonObject retired = snapshotUntil(revision, body -> ruleCodes(body, ruleId).isEmpty());
+        assertTrue(Fixture.number(retired, "/revision") > revision);
+
+        // 같은 이름을 다시 등록 → 새 코드로 다시 실린다(룰보다 나중에 생긴 유형 — H35 남은 문제 1).
+        long second = createDeviceType("H36_GW");
+        assertTrue(second != first, "코드는 다시 쓰지 않는다");
+        snapshotUntil(Fixture.number(retired, "/revision"),
+                body -> ruleCodes(body, ruleId).equals(Optional.of(List.of(second))));
+    }
+
+    private static String realtimeRule(String appliesTo) {
+        return "{\"title\":\"H36 사용자 정의 유형 실시간\",\"applies_to\":" + appliesTo + ",\"scope\":\"tenant\","
+                + "\"severity\":\"high\",\"filter\":" + DROP + ",\"threshold\":{\"window\":\"1m\",\"count_gte\":2}}";
+    }
+
+    private long createDeviceType(String name) throws Exception {
+        HttpResponse<String> created = send("POST", api("/api/v1/device-types"),
+                "{\"name\":\"" + name + "\",\"display_name\":\"H36 게이트웨이\"}");
+        assertEquals(201, created.statusCode(), created.body());
+        return Fixture.number(Fixture.parse(created.body()), "/code");
+    }
+
+    /**
+     * {@code since}보다 새 스냅샷 중 {@code expected}를 만족하는 것(long-poll을 되풀이한다). 장비 유형 변경 → 캐시 갱신 → 리비전 올림이
+     * 비동기라 기다린다. 앞선 등록의 늦은 리비전 올림이 먼저 올 수 있어 첫 새 스냅샷만 보지 않는다.
+     */
+    private JsonObject snapshotUntil(long since, java.util.function.Predicate<JsonObject> expected) throws Exception {
+        Instant deadline = Instant.now().plus(Duration.ofSeconds(20));
+        long known = since;
+        while (Instant.now().isBefore(deadline)) {
+            HttpResponse<String> next = send("GET",
+                    internal("/internal/alerting/rules/snapshot?since=" + known + "&wait=5"), null);
+            if (next.statusCode() == 200) {
+                JsonObject body = Fixture.parse(next.body());
+                if (expected.test(body)) {
+                    return body;
+                }
+                known = Fixture.number(body, "/revision");
+            } else {
+                assertEquals(304, next.statusCode(), next.body());
+            }
+        }
+        throw new AssertionError("장비 유형 변경이 스냅샷에 닿지 않았다(알람 룰 리비전 " + known + ")");
+    }
+
+    /** 스냅샷에서 그 룰의 코드. 룰이 없으면 빈 값. */
+    private static Optional<List<Long>> ruleCodes(JsonObject snapshot, String ruleId) {
+        for (Json item : ((JsonArray) Fixture.at(snapshot, "/rules")).items()) {
+            if (ruleId.equals(Fixture.text((JsonObject) item, "/rule_id"))) {
+                return Optional.of(deviceTypeCodes(snapshot, ruleId));
+            }
+        }
+        return Optional.empty();
     }
 
     private static List<Long> deviceTypeCodes(JsonObject snapshot, String ruleId) {

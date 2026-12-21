@@ -39,8 +39,8 @@ public final class DeviceTypes {
     /** spec: 미분류 묶음 예약어. */
     private static final String RESERVED = "OTHER";
 
-    private static final int MIN_NAME = 2;
-    private static final int MAX_NAME = 32;
+    static final int MIN_NAME = 2;
+    static final int MAX_NAME = 32;
     private static final int MAX_DISPLAY_NAME = 32;
 
     private final DataSource dataSource;
@@ -75,36 +75,6 @@ public final class DeviceTypes {
         }
         return all.stream().filter(type -> includeRetired || !type.retired())
                 .sorted(Comparator.comparingLong(DeviceType::code)).toList();
-    }
-
-    /**
-     * 장비 유형 이름 → 코드(알람 룰 {@code applies_to} 풀이, 작업 H35). 이름 비교는 유일성 규칙과 같다(대소문자 무시, {@code -}와
-     * {@code _}는 같은 글자 — {@link #nameKey}). 폐기된 유형은 풀지 않는다 — 옛 IPS(코드 6)처럼 같은 이름을 다른 코드가 이어받았을 수 있다.
-     * 내장은 메모리에서, 사용자 정의는 DB에서 찾는다.
-     *
-     * @param name 룰에 적힌 이름(사용자 입력이다 — 길이 규칙 밖이면 찾지 않는다)
-     * @return 코드. 모르는 이름·폐기된 유형이면 빈 값
-     * @throws ConfigStorageException 사용자 정의 유형을 읽을 수 없다
-     */
-    public OptionalLong codeOf(String name) {
-        if (name == null || name.length() < MIN_NAME || name.length() > MAX_NAME) {
-            return OptionalLong.empty();
-        }
-        String key = nameKey(name);
-        for (DeviceType type : content.deviceTypes().values()) {
-            if (!type.retired() && nameKey(type.name()).equals(key)) {
-                return OptionalLong.of(type.code());
-            }
-        }
-        return Tx.read(dataSource, "장비 유형 이름 조회", tx -> {
-            try (PreparedStatement statement = tx.prepareStatement(
-                    "SELECT code FROM data.device_type WHERE name_key = ? AND NOT retired")) {
-                statement.setString(1, key);
-                try (ResultSet rows = statement.executeQuery()) {
-                    return rows.next() ? OptionalLong.of(rows.getLong(1)) : OptionalLong.empty();
-                }
-            }
-        });
     }
 
     /** 장비 유형 하나(폐기된 것 포함). */

@@ -326,6 +326,16 @@ class AlertingIT {
         AlertingApi.Response missing = call(alerting, "POST", "/api/v1/alert-rules", ruleBody("low", List.of("ch-nope")));
         assertEquals(422, missing.status());
         assertTrue(missing.body().contains("/channels/0"));
+        // 코드표에 없는 장비 유형 이름 → 422 rule-rejected(H36 lead 결정 ②). 고치기도 같다. 모양이 틀린 이름은 여전히 400이다.
+        AlertingApi.Response unknownType = call(alerting, "POST", "/api/v1/alert-rules",
+                ruleBody("low", List.of()).replace("[\"NGFW\"]", "[\"NGFW\",\"NO_SUCH_TYPE\"]"));
+        assertEquals(422, unknownType.status(), unknownType.body());
+        assertTrue(unknownType.body().contains("urn:problem:data.alerting.rule-rejected"), unknownType.body());
+        assertTrue(unknownType.body().contains("/applies_to/1"), unknownType.body());
+        assertEquals(422, call(alerting, "PUT", "/api/v1/alert-rules/" + rule,
+                ruleBody("low", List.of()).replace("[\"NGFW\"]", "[\"NO_SUCH_TYPE\"]")).status());
+        assertEquals(400, call(alerting, "POST", "/api/v1/alert-rules",
+                ruleBody("low", List.of()).replace("[\"NGFW\"]", "[\"bad name\"]")).status());
         assertEquals(204, call(alerting, "DELETE", "/api/v1/alert-rules/" + rule, "").status());
         assertEquals(404, call(alerting, "GET", "/api/v1/alert-rules/" + rule, "").status());
 

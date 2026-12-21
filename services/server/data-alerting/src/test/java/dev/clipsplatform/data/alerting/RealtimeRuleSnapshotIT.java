@@ -35,12 +35,21 @@ class RealtimeRuleSnapshotIT {
     /** 시험 장비 유형 코드(NGFW). 실제 코드표와 무관한 시험 값이다. */
     private static final long NGFW = 7;
 
+    /** 시험 사용자 정의 장비 유형 코드(1000부터 — spec). 실제 코드표와 무관하다. */
+    private static final long MAIL_GW = 1000;
+
+    /** 시험 코드표. 시험이 사용자 정의 유형의 등록·폐기를 흉내 내려고 바꾼다(조립에서는 수신 설정 캐시가 이 자리다). */
+    private final Map<String, Long> known = new java.util.concurrent.ConcurrentHashMap<>(Map.of("NGFW", NGFW));
+
     private Alerting alerting;
 
     @BeforeEach
     void open() throws Exception {
         DataSource dataSource = AlertingFixture.fresh(DB);
-        DeviceTypeCodes codes = name -> "NGFW".equalsIgnoreCase(name) ? OptionalLong.of(NGFW) : OptionalLong.empty();
+        DeviceTypeCodes codes = name -> {
+            Long code = known.get(name.toUpperCase(java.util.Locale.ROOT));
+            return code == null ? OptionalLong.empty() : OptionalLong.of(code);
+        };
         alerting = Alerting.start(dataSource, new AuditLog(dataSource),
                 new Alerting.Settings(BuiltinRules.parse(AlertingFixture.BUILTIN), SecretBox.ephemeral(),
                         ConsoleChannel.NONE, OperatorDirectory.development(), Optional.empty(), codes, 500),
@@ -136,7 +145,11 @@ class RealtimeRuleSnapshotIT {
 
     @Test
     void excludesUnknownDeviceTypesPeriodicAndDisabledRules() {
-        String unknown = createUserRule("[\"NO_SUCH_TYPE\"]", DENY);
+        // 저장 때는 코드표에 있었으나 그 뒤 폐기된 유형(H36 — 모르는 이름은 저장부터 422다).
+        known.put("MAIL_GW", MAIL_GW);
+        String unknown = createUserRule("[\"MAIL_GW\"]", DENY);
+        known.remove("MAIL_GW");
+        alerting.deviceTypesChanged();
         String periodic = createUserRule("\"*\"", "{\"op\":\"regex\",\"field\":\"action\",\"pattern\":\"de.*\"}");
         assertEquals(200, AlertingFixture.call(alerting, "PUT", "/api/v1/alert-rules/fw.mass_block_same_src/override",
                 "{\"enabled\":false}").status());
@@ -144,6 +157,42 @@ class RealtimeRuleSnapshotIT {
         assertFalse(has(body, unknown), "모르는 장비 유형 이름이면 싣지 않는다(엉뚱한 장비에서 세지 않게)");
         assertFalse(has(body, periodic), "정규식 룰은 주기 룰이다(AL-D21)");
         assertFalse(has(body, "fw.mass_block_same_src"), "끈 기본 룰");
+    }
+
+    @Test
+    void unknownDeviceTypeIsRejectedAtSave() {
+        String body = "{\"title\":\"실시간 시험\",\"applies_to\":[\"NO_SUCH_TYPE\"],\"scope\":\"device\","
+                + "\"severity\":\"high\",\"filter\":" + DENY + ",\"threshold\":{\"window\":\"5m\",\"count_gte\":20}}";
+        AlertingApi.Response response = AlertingFixture.call(alerting, "POST", "/api/v1/alert-rules", body);
+        assertEquals(422, response.status(), response.body());
+        assertTrue(response.body().contains("/applies_to/0"), response.body());
+    }
+
+    /**
+     * H36 lead 결정 ①: 사용자 정의 장비 유형이 룰보다 나중에 생겨도(또는 다시 생겨도) 다음 룰 변경을 기다리지 않는다 — 장비 유형 변경이 룰
+     * 리비전을 올려 long-poll을 깨우고, 새 스냅샷에 그 룰이 실린다.
+     */
+    @Test
+    void deviceTypeChangeRaisesRevisionAndLoadsTheRule() throws Exception {
+        known.put("MAIL_GW", MAIL_GW);
+        String id = createUserRule("[\"MAIL_GW\"]", DENY);
+        known.remove("MAIL_GW");
+        alerting.deviceTypesChanged();
+        JsonObject without = AlertingFixture.json(snapshot(Map.of()));
+        assertFalse(has(without, id), "유형이 없어진 룰은 빠진다");
+        long revision = Fields.integer(without, "revision").orElseThrow();
+
+        CompletableFuture<AlertingApi.Response> waiting = CompletableFuture.supplyAsync(
+                () -> snapshot(Map.of("since", Long.toString(revision), "wait", "20", "instance", "rt-1")));
+        Thread.sleep(300);
+        known.put("MAIL_GW", MAIL_GW);
+        alerting.deviceTypesChanged();
+        AlertingApi.Response woke = waiting.get(10, TimeUnit.SECONDS);
+        assertEquals(200, woke.status());
+        JsonObject body = AlertingFixture.json(woke);
+        assertTrue(Fields.integer(body, "revision").orElseThrow() > revision, "장비 유형 변경이 리비전을 올린다");
+        assertEquals(List.of(MAIL_GW), ((JsonArray) rule(body, id).find("device_type_codes").orElseThrow()).items()
+                .stream().map(item -> ((dev.clipsplatform.data.query.json.JsonNumber) item).longValue()).toList());
     }
 
     @Test
