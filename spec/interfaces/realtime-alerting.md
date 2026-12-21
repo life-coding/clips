@@ -47,7 +47,9 @@
 | 규칙 | 내용 |
 |---|---|
 | 소비자 | Journal `received`의 소비자 `realtime`(spec/journal/streams.md §2 — 선택 소비자) |
-| 읽는 끝 | 디스크 모드에서도 5초를 지키려고 **"쓰인 위치"까지 읽는다**(AL-D19) — 계약은 spec/journal(S23)이 정한다. 그 계약 전에는 `head`(지속된 위치)까지 읽는다 |
+| 읽는 끝 | 디스크 모드에서도 5초를 지키려고 **"쓰인 위치"(`written`)까지 읽는다**(AL-D19, spec/journal/streams.md §2.1 — realtime 기본값). `written`이 없으면 reader가 `head`로 물러선다 |
+| 근거는 offset이 아니다 | `head` 뒤에서 읽은 레코드는 잠정이라 전원 장애 뒤 offset이 다른 레코드에 다시 붙는다(streams.md §2.1 1·2번). 그래서 발동(`Firing`)에 Journal 위치를 싣지 않는다 — 근거는 `first_recv_time`·`last_recv_time`과 룰 IR이다. 근거 구간을 검색했을 때 로그가 비어 있을 수 있다(AL-D19) |
+| 잃은 구간 | realtime은 따라잡기 전에 지워진 구간을 **건너뛰고**(streams.md §3.5, `on_out_of_range = skip`) `GET /internal/alerting/state`의 `gaps`·`gaps_total`에 남긴 **뒤** 커밋한다. "실시간 알람 누락 구간" 시스템 알람의 조건은 alerting.md가 정할 몫이다(RA-Q2) |
 | 위치 확정 | 묶음의 발동을 **모두 server가 받은 뒤**(응답 `200`)에 offset을 확정한다 — 확정 뒤 죽어도 발동을 잃지 않는다. 확정 전 죽으면 다시 읽어 다시 판정하고, 같은 키·같은 창이면 server가 열린 알람에 묶는다(중복 알람은 생기지 않고 건수가 조금 더 셀 수 있다) |
 | 창 상태 | 1초 칸 고리·키 표를 스냅샷에 넣어 재시작 뒤 이어 센다(architecture.md §4.5). 스냅샷은 offset과 함께 원자적으로(임시 파일 + rename) 쓴다 |
 | 유실 허용 | "쓰인 위치"까지 읽으면 전원 장애 때 알람은 났는데 로그는 사라지는 경우가 생긴다 — AL-D19·MG-D11이 허용했다 |
@@ -74,3 +76,4 @@ realtime이 죽으면 이 경로가 답하지 않고 `sys.process_down`이 난�
 | # | 질문 | 임시 처리 |
 |---|---|---|
 | RA-Q1 | 룰 적재를 **long-poll 스냅샷**(이 문서)으로 할지, realtime이 PostgreSQL에 붙어 `LISTEN/NOTIFY`를 직접 받을지. alerting.md §4.9 #5는 "룰 변경 알림은 LISTEN/NOTIFY"라고만 적었다 | **long-poll 스냅샷.** 이 저장소의 앞선 결정(IC-D6 ingest, FW-D7·§4.9 forwarder)과 같은 모양이고, server 안에서 LISTEN/NOTIFY를 쓰므로 명세 문장과 어긋나지 않는다. 사용자 확인 필요(S24 PR) |
+| RA-Q2 | "실시간 알람 누락 구간" 시스템 알람(streams.md §3.5가 알람 명세에 넘긴 것)의 조건·심각도·기본 켜짐 | 입력(`gaps`·`gaps_total`)만 계약에 두었다. 판정 이름·콘텐츠는 alerting.md 보완 뒤 |

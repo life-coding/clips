@@ -32,7 +32,8 @@ info:
     ```
 
     알림은 Journal `event` 스트림을 거치지 않는다(§4.1 — 5초 예산). 이력 사본은 server가 `event` 스트림에 쓴다(이 계약 밖).
-    디스크 Journal 모드에서도 5초를 지키려고 realtime은 "쓰인 위치"까지 읽는다(AL-D19) — 그 계약은 spec/journal(S23)이다.
+    디스크 Journal 모드에서도 5초를 지키려고 realtime은 "쓰인 위치"까지 읽는다(AL-D19) — 그 계약은 spec/journal/streams.md §2.1(S23)이다.
+    그래서 Journal 위치(offset)는 알람의 근거·식별자가 아니다(streams.md §2.1 2번 — 전원 장애 뒤 offset이 다른 레코드에 다시 붙는다). 근거는 수신 시각 범위와 IR이다.
 
     # 상태 모델 (§4.5, AL-R2)
 
@@ -2282,22 +2283,6 @@ components:
           description: 재시작·밀림 뒤 따라잡으며 판정했다(§4.2.4 #4). server는 알람에 `late_evaluated`를 세운다.
           type: boolean
           default: false
-        evidence:
-          description: Journal 위치(진단용). 원본은 담지 않는다.
-          type: ['object', 'null']
-          additionalProperties: false
-          properties:
-            stream:
-              type: string
-              maxLength: 32
-            first_offset:
-              type: integer
-              format: int64
-              minimum: 0
-            last_offset:
-              type: integer
-              format: int64
-              minimum: 0
         memo:
           description: '`clear`의 사유 한 줄(예: 종료 로그). 원본 로그를 담지 않는다.'
           type: ['string', 'null']
@@ -2377,6 +2362,19 @@ components:
           description: 마지막 스냅샷 적용 실패 이유(digest 불일치 등). 성공이면 `null`.
           type: ['string', 'null']
           maxLength: 1024
+        gaps_total:
+          description: |
+            realtime이 따라잡기 전에 지워져 **평가하지 못한** 구간의 누적 수(spec/journal/streams.md §3.5 — realtime은 멈추지 않고 건너뛴다).
+            "실시간 알람 누락 구간" 시스템 알람의 입력이다 — 그 알람의 조건·심각도는 alerting.md가 아직 정하지 않았다(S24 PR "남은 문제").
+          type: integer
+          format: int64
+          minimum: 0
+        gaps:
+          description: 잃은 구간, 최근 20개(최근 순). realtime은 이 기록을 남긴 **뒤** 건너뛴 위치를 커밋한다(streams.md §3.5 "커밋").
+          type: array
+          maxItems: 20
+          items:
+            $ref: 'ops-metrics.yaml#/components/schemas/JournalGap'
         rules:
           type: array
           maxItems: 10000

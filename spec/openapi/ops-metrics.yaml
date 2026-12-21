@@ -2264,15 +2264,21 @@ components:
       type: string
       enum: [sending, catching_up, reconnecting, paused, error]
 
-    ForwardGap:
-      title: 잃은 구간 (FW-D2)
+    JournalGap:
+      title: 잃은 구간 (FW-D2, spec/journal/streams.md §3.5)
       description: |
-        보류 한도를 넘어 지워진 구간. forwarder가 `forward-*`에 한해 남은 가장 오래된 위치로 건너뛰며 기록한다(forwarding.md §4.5).
-        건수는 offset 차이다(펼친 레코드도 한 건씩 센다).
+        소비자가 따라잡기 전에 지워진 구간. `forward-*`·`realtime`만 남은 가장 오래된 위치로 건너뛰며 받는다(streams.md §3.5 "잃은 구간 알림"을 그대로 옮긴다).
+        건수는 offset 차이라 "못 보낸·평가 못 한 건수"로는 **상한**이다(범위 밖 레코드도 섞여 있다 — 화면은 "약 N건"). 같은 구간을 다시 받으면
+        `(generation, from_offset)`으로 합친다(큰 `to_offset`).
       type: object
       additionalProperties: false
       required: [from_offset, to_offset, records, detected_at]
       properties:
+        generation:
+          description: 세대(spec/journal/segment-format.md §8.1). 모르면 `null`.
+          type: ['integer', 'null']
+          format: int64
+          minimum: 0
         from_offset:
           description: 잃은 첫 offset(포함).
           type: integer
@@ -2288,7 +2294,7 @@ components:
           format: int64
           minimum: 0
         from_time:
-          description: 잃은 구간의 첫 수신 시각(`.idx`로 안다). 모르면 `null`.
+          description: 잃은 구간의 시작 시각 — **장비 발생 시각(`event_time`) 기준 근사**(streams.md §3.5 `from_time_us`). 모르면 `null`.
           oneOf:
             - $ref: 'common.yaml#/components/schemas/Timestamp'
             - type: 'null'
@@ -2361,7 +2367,7 @@ components:
           type: array
           maxItems: 20
           items:
-            $ref: '#/components/schemas/ForwardGap'
+            $ref: '#/components/schemas/JournalGap'
         e2e_latency_p95_ms:
           description: 수신 → 송신 지연 p95(FW-N6, 목표 5초).
           $ref: '#/components/schemas/Millis'
