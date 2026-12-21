@@ -12,6 +12,10 @@
   "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "deny" } },
   "threshold": { "window": "1m", "count_gte": 1000 },
   "group_by": ["src_ip"],
+  "caution": {
+    "filter": { "op": "eq", "field": "action", "value": { "type": "string", "value": "allow" } },
+    "text": "차단 알람인데 같은 출발지에서 허용된 로그 {count}건이 섞여 있다"
+  },
   "suppress": "15m",
   "severity": "high",
   "auto_resolve": false,

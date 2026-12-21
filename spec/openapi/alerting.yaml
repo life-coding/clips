@@ -4,6 +4,7 @@
 #       §4.7 미리보기, §4.8 데이터 모델, §4.9 #2·#4·#5, 결정 AL-D2~D26
 # H33: 알람 `fire_count`(묶인 발동 횟수 — lead 2026-12-22, J31 #325 CF-D12)
 #      주기 룰 실행 규칙(간격 기본 10초·평가 구간·저장 지연 보정 — §4.2.4 #6), 미리보기 버킷
+# S30: 알람 상세의 주의 문장 `caution`(CF-D13 "주의 상자" — docs/ui/core-flow.md, 룰 콘텐츠 `caution` 칸)
 # S28: 유지보수 창 경로(§4.9 "GET·POST /api/v1/maintenance-windows", AL-R4·AL-D3, 반복은 MVP 밖 — AL-D27), 권한 분류(access.md 확정 v1)
 # 구현: H(server 알람 저장소·통지 발송기·상태 평가기·주기 룰), R(realtime 서비스 — 내부 경로), J(콘솔)
 # 룰 콘텐츠 형식: spec/content/alert-rule.schema.json. realtime ↔ server 규약: spec/interfaces/realtime-alerting.md
@@ -304,6 +305,7 @@ paths:
       summary: 알람 상세 — 활동(전이·메모), 통지 기록, 근거 구간
       description: |
         `evidence`가 관련 로그 검색으로 가는 길이다(AL-R13): `time_range` + `filter`를 그대로 `POST /api/v1/logs/search`에 넣으면 된다.
+        `caution`은 이 요청 때 server가 근거 범위로 세어 채운다(`AlertCaution` — 상한·시간 제한, 실패하면 `null`이고 상세는 그대로 준다).
       x-permission: 'alerts:alert:read'
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -1613,7 +1615,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/AlertFields'
         - type: object
-          required: [evidence, activities, activities_total, notifications]
+          required: [evidence, activities, activities_total, notifications, caution]
           properties:
             evidence:
               $ref: '#/components/schemas/AlertEvidence'
@@ -1633,6 +1635,47 @@ components:
               maxItems: 50
               items:
                 $ref: '#/components/schemas/NotificationRecord'
+            caution:
+              description: 주의 상자 한 줄(S30). 없으면 `null` — 룰에 `caution`이 없다, 건수가 보일 조건 미만이다, 계산이 실패했거나 시간 안에 끝나지 않았다.
+              oneOf:
+                - $ref: '#/components/schemas/AlertCaution'
+                - type: 'null'
+
+    AlertCaution:
+      title: 주의 문장 (CF-D13, S30)
+      description: |
+        판단을 바꾸는 사실 한 줄(docs/ui/core-flow.md CF-D13 — 예: "차단 알람인데 허용 214건이 섞여 있다"). 무엇을 셀지는 룰 콘텐츠의
+        `caution`(spec/content alert-rule.schema.json `Caution`)이 정하고 server는 세기만 한다(ADR-0009).
+
+        **계산** — 알람 상세(`GET /api/v1/alerts/{alertId}`)를 줄 때마다:
+        1. 범위: `AlertEvidence`의 `time_range`(수신 시각)와 같은 기간, `AlertEvidence.filter`에서 룰 `filter`만 `caution.filter`로 바꾼 조건
+           (대상·묶음 키 값 `eq`는 그대로). 룰 `filter`는 넣지 않는다 — 차단 룰 안에서 허용을 세면 늘 0이다.
+        2. 기간이 **7일**보다 길면 끝에서 7일만 센다(긴 알람이 상세마다 큰 질의를 내지 않게). 실제로 센 기간이 `time_range`다.
+        3. 질의 하나, 시간 상한 **2초**. 넘기거나 실패하면 `caution`은 `null`이고 상세의 나머지는 그대로 준다(주의 상자는 덧붙이는 정보다).
+        4. 건수 ≥ `caution.count_gte`(기본 1)일 때만 `text`의 `{count}`를 천 단위 쉼표 정수로 채워 준다.
+
+        사용자 룰은 v0에 `caution`이 없다(`AlertRuleSpec`) — 기본 룰만 주의 문장이 있다.
+      type: object
+      additionalProperties: false
+      required: [text, count, time_range, filter]
+      properties:
+        text:
+          description: 채운 문장. 글자 그대로 보인다(HTML 아님).
+          type: string
+          minLength: 1
+          maxLength: 256
+        count:
+          description: 센 건수.
+          type: integer
+          format: int64
+          minimum: 0
+        time_range:
+          description: 실제로 센 기간(수신 시각). 7일 상한에 걸리면 `AlertEvidence.time_range`보다 짧다.
+          $ref: 'common.yaml#/components/schemas/TimeRange'
+        filter:
+          description: 센 조건(IR 필터 노드). `time_range`와 함께 `POST /api/v1/logs/search`에 넣으면 센 로그가 나온다.
+          type: object
+          x-json-schema: ../ir/filter.schema.json
 
     AlertTransitionRequest:
       type: object

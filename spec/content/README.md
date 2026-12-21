@@ -827,6 +827,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | `clear_filter` | realtime만: 이 로그가 오면 열린 알람에 메모·조건 해소(AL-D24, DDoS 종료) |
 | `aggregation` + `condition`, `evaluate_every` | periodic만: IR 집계 + 지표 칸 비교, 평가 간격(≥ 10초) |
 | `health` | `check`(판정 이름) + `params` + `levels`(단계별 심각도) |
+| `caution` | 로그 룰만, 선택(S30 — core-flow CF-D13 "주의 상자"): `filter`(근거 범위 안에서 셀 로그) + `text`(문구 틀, 자리표시 `{count}`) + `count_gte`(보일 조건, 기본 1). server가 알람 상세에서 근거 구간의 기간·대상·묶음 키 값으로 **룰 `filter` 대신** 이 `filter`를 세어 문장을 채운다(alerting.yaml `AlertCaution`). 예: 방화벽 차단 룰 → `action = allow` "차단 알람인데 허용 {count}건이 섞여 있다" |
 | `suppress`·`severity`·`auto_resolve`·`default_enabled` | 억제 창(기본 15m — AL-D6), OCSF 심각도 이름(AL-D5), 자동 해결(**health만** — AL-D20), 설치 때 켜짐(AL-R15) |
 
 채널은 콘텐츠에 없다 — 받는 사람은 설치 때 비어 있고(화면 알림만), 사용자가 덮어쓰기(`PUT /api/v1/alert-rules/{id}/override`)로 정한다(§4.4.2).
@@ -886,7 +887,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | V31 | 사건 띠(§4.31): 원천 `time_series` + `group_by`에 `lane`, 계열 `limit` ≤ 8, `value.column`·`where` 칸이 결과 칸, `spans.input`이 검색 질의이고 칸이 그 결과에 있다 | Go(모양·예제) + 생성기(시간 축 부품·`lane` 칸은 이 PR, 나머지 **A 후속**) |
 | V32 | 행 꼬리표(§4.32): `name`이 원천·계산한 칸과 겹치지 않는다, `when` 칸이 꼬리표 전의 표에 있다, `value`가 규칙끼리 같은 `label`·`tone`을 쓴다 | Go(모양·예제) + 생성기(`when` 칸·표에 더하기는 이 PR, 나머지 **A 후속**) |
 
-| V33 | 알람 룰(§4.33): 파일 이름 = `<id>.json`, `id`가 `user.`로 시작하지 않는다(사용자 룰 자리), 종류별 칸 조합·`auto_resolve`·위협 룰 `scope`·realtime `group_by` ≤ 2(스키마). `realtime`이면 `threshold.window` ≤ 15분이고 `filter`·`clear_filter`가 alerting.md §4.3.2 범위(정규식 없음 — AL-D21, `wildcard`는 앞 고정 + `*` 하나, 집계 없음). `applies_to`가 사전에 있다. 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법). `health.check`가 server가 아는 판정이다. 골든: 룰마다 걸리는·안 걸리는 표본 로그(`log-schema.json` `example`) | Go(스키마·예제 — `s24_contract_test.go`) + 생성기(**A 후속**, alerting.md §5.2 #3) |
+| V33 | 알람 룰(§4.33): 파일 이름 = `<id>.json`, `id`가 `user.`로 시작하지 않는다(사용자 룰 자리), 종류별 칸 조합·`auto_resolve`·위협 룰 `scope`·realtime `group_by` ≤ 2(스키마). `realtime`이면 `threshold.window` ≤ 15분이고 `filter`·`clear_filter`가 alerting.md §4.3.2 범위(정규식 없음 — AL-D21, `wildcard`는 앞 고정 + `*` 하나, 집계 없음). `applies_to`가 사전에 있다. 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법). `health.check`가 server가 아는 판정이다. `caution`(S30): 로그 룰에만(스키마), `filter` 필드가 `applies_to` 장비 유형에서 쓸 수 있는 이름이다(V3과 같은 방법, realtime 범위 제한은 받지 않는다 — server가 실행한다), `text`의 자리표시가 `{count}`뿐이다. 골든: 룰마다 걸리는·안 걸리는 표본 로그(`log-schema.json` `example`) | Go(스키마·예제 — `s24_contract_test.go`) + 생성기(**A 후속**, alerting.md §5.2 #3) |
 
 생성기 검사는 `schema/generator` `ContentPack`이고 `./gradlew :schema:generator:generate`·`build`(최신성 검사) 때 돈다. `schema/content/`가 없으면 건너뛴다.
 엔진은 콘텐츠를 다시 믿지 않는다 — server는 펼친 질의도 실행 API에서 IR 검증·상한을 똑같이 거친다.
@@ -923,6 +924,7 @@ A13 몫: 생성기에 이 생성물을 더하고(`Generator.files()`, `Generated
 ## 8. 버전과 변경 규칙
 
 - 형식 버전 **v0**(`"version": "v0"`). IR 버전과 따로 움직인다.
+- **S30 (2026-12-22)** — 칸 추가라 **v0 그대로**: 알람 룰에 선택 칸 `caution`(§4.33, core-flow CF-D13). 없으면 전과 같다.
 - **S24 (2026-12-21)** — 새 파일 종류 추가라 **v0 그대로**: `alert-rule.schema.json`(`alerts/<id>.json`, §4.33). 위젯·화면·상수 형식은 바뀌지 않는다. 묶음 생성물(§7)에 알람 룰을 넣을지는 A(alerting.md §5.2 #3)가 server(H) 적재 방식과 함께 정한다.
 - 같은 버전에서 **허용**(추가만): 새 `viz.kind`(예: `geo` — G10), 새 `source.kind`, 새 선택 칸, `requires` 값, 내장 `screen` 값, `derive` `op` 값, 배열 상한 올리기(S10: 장비 상태 `limit` 100 → 1000).
 - 화면(J14)은 모르는 선택 칸(`derive`·`ref_lines`·`routes` 등)을 만나면: `derive`·`row_count`를 모르면 그 위젯을 "이 콘솔이 그릴 수 없는 위젯"으로, `ref_lines`를 모르면 선 없이, `routes`를 모르면 기본 대상으로 간다.
