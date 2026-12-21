@@ -4,8 +4,7 @@
  * - **처리 상태 전이 표를 지킨다**(alerting.yaml info "상태 모델"): 표에 없는 요청은 `409 data.alerting.invalid-transition`,
  *   이미 그 상태면 `200` + 바뀌지 않음(활동 없음). 메모는 고치지 않고 덧붙인다.
  * - 진행 중 사건 알람(incident.ts)의 건수·마지막 시각은 **목 로그에서 센다** — 근거 로그 검색과 숫자가 어긋나지 않게.
- * - `fire_count`(묶인 발동 횟수)는 아직 명세에 없다 — lead 결정(2026-12-22, J31)으로 H33 spec PR이 더하기로 했다.
- *   그 전에는 목이 먼저 내린다(TODO(H33): 명세가 들어오면 적합성 검사가 이 칸을 받는다).
+ * - `fire_count`(묶인 발동 횟수)는 alerting.yaml AlertFields에 있다(H33, AL-D28).
  * - 세션 상황(`MOCK_SESSION`): `admin`(기본, 개발 우회처럼 늘 로그인), `readonly`(읽기 관리자 — 처리 요청은 `403`),
  *   `none`(로그인 세션 없음 — 세션·알람 경로가 `401`). 다른 경로는 PoC처럼 인증을 보지 않는다.
  * - 값은 전부 가짜다(사설·문서용·벤치마크 대역, example.com).
@@ -17,7 +16,7 @@ import { INCIDENT, INCIDENT_START_MS } from './incident.ts';
 import type { MockEvent } from './log-store.ts';
 
 type S = AlertingComponents['schemas'];
-type Alert = S['Alert'] & { fire_count: number };
+type Alert = S['Alert'];
 type AlertDetail = S['AlertDetail'] & { fire_count: number };
 type AlertActivity = S['AlertActivity'];
 type AlertRule = S['AlertRule'];

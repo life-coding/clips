@@ -53,7 +53,7 @@
     },
     "condition": { "$ref": "#/$defs/AggregationCondition" },
     "evaluate_every": {
-      "description": "`periodic`만, 선택. 평가 간격. **최소 10초**(alerting.md §4.2.4 #6). 생략하면 server 기본값(S24 PR \"남은 문제\").",
+      "description": "`periodic`만, 선택. 평가 간격. **최소 10초**(alerting.md §4.2.4 #6). 생략하면 **10초**(H33 — alerting.yaml \"주기 룰 실행\"). `aggregation` 룰은 직전 한 간격을 집계한다.",
       "$ref": "#/$defs/Duration"
     },
     "health": { "$ref": "#/$defs/HealthRef" },

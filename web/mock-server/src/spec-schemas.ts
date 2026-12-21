@@ -61,21 +61,8 @@ const RELAXED_MAXIMUM: readonly { file: SpecFile; path: readonly string[] }[] = 
   { file: 'content.yaml', path: ['DeviceStatusWidgetSource', 'properties', 'query', 'properties', 'limit'] },
 ];
 
-/**
- * 명세에 **곧 더해질** 칸(lead 결정, 아직 spec PR 전). 목·화면이 먼저 쓰고, 검증할 때만 그 칸을 명세에 넣어 본다.
- *
- * - `alerting.yaml` `AlertFields.fire_count`: 이 알람으로 묶인 발동 횟수(CF-D12 "묶인 건수", AL-K2). H33 spec PR이 더한다(J31, 2026-12-22).
- *
- * TODO(H33): spec PR이 머지되면 이 목록을 지운다(명세에 이미 있으면 아래에서 멈춘다 — 낡은 목록을 알린다).
- */
-const PENDING_PROPERTIES: readonly { file: SpecFile; schema: string; property: string; definition: Record<string, unknown> }[] = [
-  {
-    file: 'alerting.yaml',
-    schema: 'AlertFields',
-    property: 'fire_count',
-    definition: { type: 'integer', format: 'int64', minimum: 0 },
-  },
-];
+/** 명세에 곧 더해질 칸(목·화면이 먼저 쓰는 칸). 지금은 없다 — J31의 `fire_count`는 H33 계약(AL-D28)에 들어갔다. */
+const PENDING_PROPERTIES: readonly { file: SpecFile; schema: string; property: string; definition: Record<string, unknown> }[] = [];
 
 interface SpecDocument {
   readonly components?: {

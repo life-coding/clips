@@ -567,6 +567,13 @@ export interface components {
              * @description 이 알람으로 묶인 발동의 이벤트 수 합(룰 `count_gte`를 넘은 뒤에도 계속 센다).
              */
             count: number;
+            /**
+             * Format: int64
+             * @description 이 알람으로 묶인 **발동 횟수** — 알람을 만든 발동이 1, 같은 일로 다시 발동해 이 알람에 묶이거나 이 알람을 다시 열 때마다 +1. `kind: fire` 발동만 센다 — 억제 중 건수만 올리는 `update`, 해소 `clear`, 중복·무시는 세지 않는다(`count`만 바뀐다).
+             *     화면의 "묶인 건수"다(CF-D12). `count`(이벤트 수 합)와 다르다. 출처: lead 2026-12-22, J31 #325 CF-D12.
+             *
+             */
+            fire_count: number;
             /** @description 처음 발동 시각(조건을 처음 참으로 만든 로그의 수신 시각 — 로그 룰, 조건이 참이 된 시각 — 장애). */
             first_at: components["schemas"]["Timestamp"];
             group_values: components["schemas"]["GroupValue"][];

@@ -12,20 +12,10 @@ import type { components } from './generated/alerting.js';
 
 type Schemas = components['schemas'];
 
-/**
- * 알람 한 건.
- *
- * TODO(H33): `fire_count`는 아직 명세에 없다 — H33 작업자가 spec PR로 `AlertFields`에 더한다(lead 결정 2026-12-22, J31).
- * 그 PR이 머지되면 `pnpm generate`로 다시 만들고 이 확장(`FireCountExtension`)을 지운다. **임시 확장은 이 파일 한 곳에만** 둔다.
- */
-interface FireCountExtension {
-  /** 이 알람으로 묶인 발동 횟수(같은 일로 다시 발동한 횟수, AL-K2·CF-D12). 0 이상. */
-  readonly fire_count: number;
-}
-
-export type Alert = Schemas['Alert'] & FireCountExtension;
-export type AlertDetail = Schemas['AlertDetail'] & FireCountExtension;
-export type AlertListResponse = Omit<Schemas['AlertListResponse'], 'alerts'> & { readonly alerts: Alert[] };
+/** 알람 한 건. `fire_count`(묶인 발동 횟수)는 H33 계약(AL-D28)에 들어 있다. */
+export type Alert = Schemas['Alert'];
+export type AlertDetail = Schemas['AlertDetail'];
+export type AlertListResponse = Schemas['AlertListResponse'];
 export type AlertActivity = Schemas['AlertActivity'];
 export type AlertEvidence = Schemas['AlertEvidence'];
 export type AlertActor = Schemas['Actor'];
