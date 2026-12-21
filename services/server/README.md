@@ -11,6 +11,7 @@ Java 멀티모듈 단일 프로세스 (ADR-0001). 모듈 접두어로 계층을 
 | `bootstrap` | 모듈 조립, 실행 파일 |
 
 현재 모듈: `device-registry`(장비 대장, `device` 스키마), `data-query`, `data-store-clickhouse`, `data-ingest-config`(수신 설정·리비전·스냅샷,
-`data` 스키마), `app-visibility-search`, `app-visibility-ops`, `bootstrap`, `architecture-test`. 다른 모듈은 필요할 때 추가한다.
+`data` 스키마), `data-alerting`(알람 저장소·처리·통지, `data` 스키마 — H30), `app-visibility-search`, `app-visibility-ops`,
+`bootstrap`, `architecture-test`. 다른 모듈은 필요할 때 추가한다.
 
 기존 Java server 코드의 이관 방식은 별도로 정한다.

@@ -61,6 +61,11 @@ final class ConfigStore implements AutoCloseable {
         }
     }
 
+    /** 내부 포트에 알람 발동 경로(/internal/alerting/firings)를 꽂는다. */
+    void useAlerting(dev.clipsplatform.data.alerting.AlertingApi alerting) {
+        internal.useAlerting(alerting);
+    }
+
     IngestConfig config() {
         return config;
     }

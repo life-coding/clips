@@ -17,6 +17,8 @@ dependencies {
     "implementation"(project(":services:server:app-visibility-ops"))
     // 설정 저장소(S5·H9): 수신 설정·장비 대장 조립과 내부 포트(/internal/config/*).
     "implementation"(project(":services:server:data-ingest-config"))
+    // 알람 저장소·처리·통지(H30): 공개 API(/api/v1/alerts·alert-rules·notification-channels)와 내부 발동 경로.
+    "implementation"(project(":services:server:data-alerting"))
     // PostgreSQL JDBC 드라이버 (BSD-2-Clause): 데이터 소스를 만드는 곳이 조립이다. data-ingest-config와 같은 버전.
     "implementation"("org.postgresql:postgresql:42.7.8")
     "implementation"(project(":services:server:data-query"))
