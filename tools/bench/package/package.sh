@@ -27,7 +27,7 @@ rm -rf "$P"
 mkdir -p "$P/bin" "$P/java" "$P/schema/ddl/clickhouse" "$P/spec/ir"
 
 echo "Go 실행 파일 (linux/amd64)"
-for t in tools/bench tools/loggen services/ingest/go/cmd/ingest-go; do
+for t in tools/bench tools/loggen tools/journal-cli services/ingest/go/cmd/ingest-go; do
   GOOS=linux GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -o "$P/bin/$(basename "$t")" "./$t"
 done
 
@@ -42,7 +42,7 @@ find "$P/java" -name '*.bat' -delete
 cp schema/log-schema.json "$P/schema/"
 cp schema/ddl/clickhouse/create.sql "$P/schema/ddl/clickhouse/"
 cp -r spec/ir/examples "$P/spec/ir/"
-cp tools/bench/package/run-bench.sh tools/bench/package/bench.conf tools/bench/package/i4-hook.sh "$P/"
+cp tools/bench/package/run-bench.sh tools/bench/package/bench.conf tools/bench/package/i4-hook.sh tools/bench/package/jm-summary.py "$P/"
 cp docs/poc/appliance-guide.md "$P/README.md"
 # 질의 목록(사람이 직접 돌리는 검색·통계 측정, docs/poc/query-catalog.md). bash·curl·awk만으로 돈다.
 mkdir -p "$P/catalog"

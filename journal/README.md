@@ -67,6 +67,10 @@ fcntl 잠금은 프로세스 단위라 같은 프로세스의 두 번째 writer�
 `<primary>` → `<spill>` 순서로 찾으므로 **소비자는 세그먼트가 지금 어디 있는지 신경 쓰지 않는다**
 (segment-format.md §2.1). `head`와 `consumers/`는 항상 `<primary>`에만 둔다.
 
+두 모드의 성능 차이(측정), 장애 때 잃는 범위, 고르는 기준은 [docs/poc/journal-mode-compare.md](../docs/poc/journal-mode-compare.md)(C8)에 있다.
+**모드를 바꿀 때는 설정만 바꿔 재시작하지 않는다** — `head`·`consumers/`가 `<primary>`에만 있어 tmpfs의 꼬리를 잃거나
+소비자가 처음부터 다시 읽는다. 같은 문서 §5.3의 파일 이전 절차를 따른다(`modeswitch_test.go`가 두 경우를 고정한다).
+
 ---
 
 ## 2. 설정 키

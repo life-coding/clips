@@ -34,6 +34,11 @@ CONF=${BENCH_CONF:-$PKG/bench.conf}
 # SERVER_HOST: 질의 API가 받을 주소. WSL에서 Windows 쪽 도구(화면 불러오기, i4-hook.sh)가 부르려면 0.0.0.0(WSL 가상망에서만 닿는다).
 : "${SERVER_HOST:=127.0.0.1}"
 : "${D3_COUNTERS:=0}" "${COUNTER_DEVICES:=2}" "${COUNTER_INTERVAL:=300s}" "${D3_HOOK:=}"
+# C8: Journal 저장 모드 비교(performance=tmpfs / durable=디스크). 단계 eps 0은 제한 없음(최대).
+: "${JM_MODES:=performance durable}" "${JM_STEPS:=5000 10000 20000 0}" "${JM_SECONDS:=120}"
+: "${JM_TMPFS:=/dev/shm/clips-bench-jm}" "${JM_LOSS:=1}" "${JM_LOSS_EPS:=10000}" "${JM_LOSS_SECONDS:=60}" "${JM_DB_DOWN_SECONDS:=20}"
+# JM_STORE=0: 저장 소비자 없이 수신 + Journal만 잰다. 이 PC처럼 저장소가 먼저 막혀 e2e 숫자가 모드 차이를 가릴 때 쓴다(결과는 jm-recv/).
+: "${JM_STORE:=1}"
 
 BIN=$PKG/bin
 BENCH=$BIN/bench
@@ -152,9 +157,14 @@ EOF
 </clickhouse>
 EOF
   chmod 600 "$d/users.xml"
+  ch_launch
+}
+
+# ch_launch는 ch_start가 쓴 설정으로 서버만 띄운다. 데이터는 그대로다(C8 DB 재시작 시험).
+ch_launch() {
   # watchdog을 끈다: 켜 두면 받은 pid가 감시 부모(약 118 MiB, CPU 0)이고 서버는 그 자식이라
   # bench watch가 서버가 아닌 부모를 잰다(I1 WSL 1차 §3.2).
-  CLICKHOUSE_WATCHDOG_ENABLE=0 start_proc clickhouse "$RUN/logs/clickhouse.log" "$BIN/clickhouse" server --config-file="$d/config.xml"
+  CLICKHOUSE_WATCHDOG_ENABLE=0 start_proc clickhouse "$RUN/logs/clickhouse.log" "$BIN/clickhouse" server --config-file="$DATA_DIR/clickhouse/config.xml"
   wait_http "$CH_URL/ping" 60 || die "ClickHouse가 뜨지 않았다(logs/clickhouse.log)"
 }
 
@@ -191,6 +201,11 @@ write_ingest_conf() { # 파일 언어 journal CH_DB(비면 저장 소비자 없�
     \"data.store.clickhouse.user\": \"$CH_USER\",
     \"data.store.clickhouse.password_env\": \"BENCH_CH_SECRET\""
   fi
+  # C8: JM_JOURNAL_MODE·JM_JOURNAL_SPILL로 저장 모드를 고른다. 주지 않으면 지금까지처럼 durable이다 —
+  # 다른 단계(d1·d1s·d3)의 숫자가 이 작업 전과 같은 조건으로 남게 한다.
+  local jmode=${JM_JOURNAL_MODE:-durable} jspill=""
+  [ "$jmode" = performance ] && jspill="
+    \"data.journal.spill_root\": \"${JM_JOURNAL_SPILL:?performance 모드에는 JM_JOURNAL_SPILL이 필요하다}\","
   local d="" match i hosts
   for dev in "${DEVICES[@]}"; do
     [ -n "$l" ] && l="$l,"
@@ -219,7 +234,7 @@ write_ingest_conf() { # 파일 언어 journal CH_DB(비면 저장 소비자 없�
 {
   "settings": {
     "data.journal.root": "$journal",
-    "data.journal.mode": "durable",
+    "data.journal.mode": "$jmode",$jspill
     "data.ingest.metrics_addr": "127.0.0.1:${METRICS_PORT[$lang]}"$store
   },
   "listeners": [$l
@@ -366,7 +381,7 @@ wait_drain() { # 기대건수 건수함수 [지연URL]
     fi
     lag=0
     if [ -n "$lagurl" ]; then
-      lag=$("$BENCH" metric -url "$lagurl" -suffix lag_records -agg max 2>/dev/null || echo null)
+      lag=$("$BENCH" metric -url "$lagurl" -suffix "[store].lag_records" -agg max 2>/dev/null || echo null)
       [ "$lag" = null ] && lag=0
     fi
     if [ "$STORED" = "$last" ] && [ "${lag%.*}" -eq 0 ]; then
@@ -635,6 +650,146 @@ restart_test() { # 엔진 dir journal index
   bg_stop
 }
 
+# ---- JM: Journal 저장 모드 비교 (C8) ----
+# 같은 PC·같은 부하로 performance(tmpfs + 디스크 spill)와 durable(디스크)을 e2e(수신 → ClickHouse 저장)로 잰다.
+# 단계(JM_STEPS)마다: 수신·저장 eps, 적체 추이, 버린 건수, 수신 → 검색 가능 지연, ingest·ClickHouse CPU·메모리,
+# 디스크 쓰기 바이트, 장치 flush(fsync가 디스크에 내린 캐시 비우기) 횟수.
+# 이어서(JM_LOSS=1) 모드마다 ① ingest 정상 종료 ② ingest kill -9 ③ ClickHouse 재시작을 부하 중에 일으켜 유실을 센다.
+# 결과: jm/<모드>/<단계>.{gen-*,watch,fresh,io,result}.json, jm/<모드>/loss-<시나리오>.json
+# 리포트는 jm-summary.py가 만든다(docs/poc/journal-mode-compare.md).
+
+# 장치 하나의 /proc/diskstats 칸: 쓰기 완료 수, 쓴 섹터, flush 완료 수. flush 칸이 없는 커널(4.18 이전)은 null.
+disk_snap() { # 장치 → "writes sectors flushes"
+  awk -v d="$1" '$3 == d { print $8, $10, (NF >= 20 ? $19 : "null") }' /proc/diskstats
+}
+
+# 프로세스(자손 포함 아님)의 디스크 쓰기 바이트(/proc/<pid>/io write_bytes). tmpfs 쓰기는 블록 장치로 가지 않아 세지 않는다 —
+# 그래서 "디스크에 실제로 쓴 양"만 남는다. 못 읽으면 null.
+io_snap() { # pid
+  awk '/^write_bytes:/ { print $2; f = 1 } END { if (!f) print "null" }' "/proc/$1/io" 2>/dev/null || echo null
+}
+
+# 수신 → 검색 가능 지연 표본: 1초마다 ClickHouse에서 가장 최근에 저장된 행의 recv_time(ingest가 받은 시각)이
+# 지금보다 얼마나 뒤졌는지. bench freshness와 같은 정의(가장 최신 행의 늦음)지만 질의 서버(Java)를 거치지 않는다 —
+# 이 측정은 Journal 모드 차이를 보려는 것이라 질의 경로를 빼서 잡음을 줄인다. 줄 형식: "<epoch초> <ms>".
+FRESH=
+fresh_start() { # 출력 DB
+  ( trap - EXIT INT TERM
+    while :; do
+      v=$(chq "SELECT dateDiff('millisecond', max(recv_time), now64(6)) FROM merge(currentDatabase(), '^log_') WHERE recv_time > now64(6) - INTERVAL 300 SECOND" "$2" 2>/dev/null || echo err)
+      echo "$(date +%s) $v" >>"$1"
+      sleep 1
+    done ) &
+  FRESH=$!
+}
+fresh_stop() { [ -n "$FRESH" ] && { kill "$FRESH" 2>/dev/null || true; wait "$FRESH" 2>/dev/null || true; }; FRESH=; }
+
+jm_paths() { # 모드 → JM_JOURNAL(root), JM_JOURNAL_SPILL
+  JM_JOURNAL_MODE=$1
+  if [ "$1" = performance ]; then
+    JM_JOURNAL=$JM_TMPFS/journal; JM_JOURNAL_SPILL=$DATA_DIR/journal-jm-spill
+  else
+    JM_JOURNAL=$DATA_DIR/journal-jm; JM_JOURNAL_SPILL=
+  fi
+}
+jm_clean() { rm -rf "$JM_TMPFS" "$DATA_DIR/journal-jm" "$DATA_DIR/journal-jm-spill"; mkdir -p "$JM_JOURNAL" ${JM_JOURNAL_SPILL:+"$JM_JOURNAL_SPILL"}; }
+
+# 저장을 끄면 "저장 완료" 대신 Journal에 지속된 건수(head_next_offset)를 센다.
+jm_count() {
+  if [ "$JM_STORE" = 1 ]; then ch_count bench_jm; return; fi
+  local v; v=$("$BENCH" metric -url "$INGEST_METRICS" -suffix "journal.streams[0].head_next_offset"); [ "$v" = null ] && v=0; echo "${v%.*}"
+}
+
+# 단계 하나: 부하 JM_SECONDS초 → 저장 완료까지 기다림. 모든 값은 같은 구간(부하 시작 ~ 저장 완료)에서 잰다.
+jm_step() { # dir 단계eps
+  local dir=$1 eps=$2 name before sent d0 d1 i0 i1 c0 c1 t0 t1
+  name=$([ "$eps" -gt 0 ] && echo "$eps" || echo max)
+  before=$(jm_count)
+  d0=$(disk_snap "$WATCH_DISK"); i0=$(io_snap "${PIDS[ingest]}"); c0=$(io_snap "${PIDS[clickhouse]}"); t0=$(date +%s.%N)
+  start_watch "$dir/$name.watch.json" -target "ingest=$INGEST_METRICS" -pid "ingest=${PIDS[ingest]}" -pid "clickhouse=${PIDS[clickhouse]}"
+  [ "$JM_STORE" = 1 ] && fresh_start "$dir/$name.fresh.txt" bench_jm
+  run_loggen "$dir/$name" live "$JM_SECONDS" "$eps" || die "loggen"
+  fresh_stop
+  sent=$(sent_of "$dir/$name")
+  # 저장을 끄면 store 소비자가 없어도 필수 소비자로 적체가 잡혀(줄지 않는다) 적체를 보지 않고 건수만 본다.
+  wait_drain $((before + sent)) jm_count "$([ "$JM_STORE" = 1 ] && echo "$INGEST_METRICS")"
+  stop_proc watch
+  d1=$(disk_snap "$WATCH_DISK"); i1=$(io_snap "${PIDS[ingest]}"); c1=$(io_snap "${PIDS[clickhouse]}"); t1=$(date +%s.%N)
+  # 디스크 칸은 "쓰기수 섹터 flush" 순서다. 섹터는 512바이트(커널 고정 단위).
+  set -- $d0; local w0=$1 s0=$2 f0=$3
+  set -- $d1
+  printf '{"elapsed_seconds": %s, "disk_device": "%s", "disk_writes": %s, "disk_write_bytes": %s, "disk_flushes": %s, "ingest_write_bytes": %s, "clickhouse_write_bytes": %s}\n' \
+    "$(awk -v a="$t0" -v b="$t1" 'BEGIN{printf "%.1f", b-a}')" "$WATCH_DISK" "$(($1 - w0))" "$((($2 - s0) * 512))" \
+    "$([ "$3" = null ] || [ "$f0" = null ] && echo null || echo $(($3 - f0)))" \
+    "$([ "$i1" = null ] || [ "$i0" = null ] && echo null || echo $((i1 - i0)))" \
+    "$([ "$c1" = null ] || [ "$c0" = null ] && echo null || echo $((c1 - c0)))" >"$dir/$name.io.json"
+  write_step "$dir/$name.result.json" "$JM_SECONDS" "$sent" "$before" "$eps" "$([ "$JM_STORE" = 1 ] && ch_bytes bench_jm || echo 0)" "$(du_bytes "$JM_JOURNAL")" 0 "$(errs_of "$dir/$name")" "$(stream_of "$dir/$name")"
+  log "JM $JM_JOURNAL_MODE $name: 보냄 $sent, 저장 $((STORED - before)), 밀림 해소 ${DRAIN_SECONDS}s"
+}
+
+phase_jm() {
+  local mode dir eps
+  for mode in $JM_MODES; do
+    TAG=jm-$mode
+    local db=bench_jm sub=jm
+    [ "$JM_STORE" = 1 ] || { db=""; sub=jm-recv; }
+    dir=$RUN/$sub/$mode; mkdir -p "$dir"
+    jm_paths "$mode"; jm_clean
+    log "JM $mode: 준비 (root $JM_JOURNAL${JM_JOURNAL_SPILL:+, spill $JM_JOURNAL_SPILL}, 저장 ${db:-끔})"
+    [ -n "$db" ] && ch_fresh_db bench_jm
+    write_ingest_conf "$DATA_DIR/ingest-jm.json" go "$JM_JOURNAL" "$db"
+    start_ingest go "$DATA_DIR/ingest-jm.json"
+    for eps in $JM_STEPS; do jm_step "$dir" "$eps"; done
+    # 세그먼트별 크기·레코드 수(압축 뒤 이벤트당 바이트 → 전원 장애 때 잃을 수 있는 시간 계산의 재료)
+    [ -x "$BIN/journal-cli" ] && "$BIN/journal-cli" ls -mode "$JM_JOURNAL_MODE" -root "$JM_JOURNAL" ${JM_JOURNAL_SPILL:+-spill "$JM_JOURNAL_SPILL"} >"$dir/journal-ls.txt" 2>&1 || true
+    [ -x "$BIN/journal-cli" ] && "$BIN/journal-cli" stat -mode "$JM_JOURNAL_MODE" -root "$JM_JOURNAL" ${JM_JOURNAL_SPILL:+-spill "$JM_JOURNAL_SPILL"} >"$dir/journal-stat.txt" 2>&1 || true
+    stop_proc ingest
+    [ -n "$db" ] && chq "DROP DATABASE IF EXISTS bench_jm SYNC" >/dev/null
+    if [ "$JM_LOSS" = 1 ] && [ -n "$db" ]; then
+      local sc
+      for sc in graceful kill9 dbrestart; do jm_loss "$dir" "$sc"; done
+    fi
+    jm_clean; rm -rf "$JM_TMPFS"
+  done
+  unset JM_JOURNAL_MODE JM_JOURNAL_SPILL
+}
+
+# 유실 시험 하나. 빈 Journal·빈 DB에서 JM_LOSS_EPS로 JM_LOSS_SECONDS초 보내고, 20초째에 장애를 일으킨다.
+# 판정은 두 단계로 나눈다:
+#   journal → DB: Journal에 지속된 레코드(head_next_offset) 중 DB에 없는 offset 수. **0이어야 한다**(ST-K3 "수신 확인한 로그").
+#   보냄 → journal: loggen이 소켓에 쓴 건수 - Journal 레코드. TCP에는 응용 수준 확인이 없어 ingest가 죽는 순간
+#                   커널·ingest 메모리에 있던 것은 "수신 확인 전"이다. 정상 종료에서는 0이어야 하고 kill -9에서는 생길 수 있다.
+jm_loss() { # dir 시나리오
+  local dir=$1 sc=$2 out=$1/loss-$2 sent head stats
+  TAG=jm-$JM_JOURNAL_MODE-$sc
+  jm_clean
+  ch_fresh_db bench_jm
+  write_ingest_conf "$DATA_DIR/ingest-jm.json" go "$JM_JOURNAL" bench_jm
+  start_ingest go "$DATA_DIR/ingest-jm.json"
+  log "JM $JM_JOURNAL_MODE 유실 시험 $sc"
+  ( trap - EXIT INT TERM; run_loggen "$out" live "$JM_LOSS_SECONDS" "$JM_LOSS_EPS" || true ) &
+  local lg=$!
+  sleep 20
+  case $sc in
+    graceful) stop_proc ingest TERM; TAG=$TAG-after; start_ingest go "$DATA_DIR/ingest-jm.json" ;;
+    kill9) stop_proc ingest KILL; TAG=$TAG-after; start_ingest go "$DATA_DIR/ingest-jm.json" ;;
+    # 정상 종료로 멈추고 JM_DB_DOWN_SECONDS 뒤 같은 데이터로 다시 띄운다. 그동안 수신은 Journal에 쌓여야 한다.
+    dbrestart) stop_proc clickhouse TERM; sleep "$JM_DB_DOWN_SECONDS"; ch_launch ;;
+  esac
+  wait "$lg" || true
+  sent=$(sent_of "$out")
+  wait_drain "$sent" jm_count "$INGEST_METRICS"
+  head=$("$BENCH" metric -url "$INGEST_METRICS" -suffix "journal.streams[0].head_next_offset")
+  # 한 Journal 디렉터리를 계속 쓰므로 세대는 하나다. expand_index = 0인 행이 Journal 레코드 하나다.
+  stats=$(chq "SELECT uniqExact(journal_generation, journal_offset), count(), min(journal_offset), max(journal_offset), uniqExact(journal_generation) FROM merge(currentDatabase(), '^log_') WHERE expand_index = 0 FORMAT TSV" bench_jm)
+  set -- $stats
+  printf '{"mode": "%s", "scenario": "%s", "sent": %s, "journal_records": %s, "db_unique": %s, "db_rows": %s, "db_min_offset": %s, "db_max_offset": %s, "generations": %s, "drained": %s, "drain_seconds": %s, %s}\n' \
+    "$JM_JOURNAL_MODE" "$sc" "$sent" "${head%.*}" "$1" "$2" "$3" "$4" "$5" "$DRAINED" "$DRAIN_SECONDS" "$(stream_of "$out")" >"$out.json"
+  log "JM $JM_JOURNAL_MODE $sc: 보냄 $sent, Journal ${head%.*}, DB 고유 $1(행 $2)"
+  stop_proc ingest
+  chq "DROP DATABASE IF EXISTS bench_jm SYNC" >/dev/null
+}
+
 # ---- 시작 ----
 
 for tool in curl awk sha256sum du od; do command -v $tool >/dev/null || { echo "$tool이 필요하다" >&2; exit 2; }; done
@@ -657,6 +812,7 @@ for r in $(seq 1 "$REPEAT"); do
       d1) ch_start; phase_d1; ch_stop ;;
       d3) phase_d3 ;;
       d1s) phase_d1s ;;
+      jm) ch_start; phase_jm; ch_stop ;;
       *) die "모르는 단계: $ph" ;;
     esac
   done
