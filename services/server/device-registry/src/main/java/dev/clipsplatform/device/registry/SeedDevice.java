@@ -1,30 +1,26 @@
 package dev.clipsplatform.device.registry;
 
 // 첫 기동 씨앗의 장비 한 대 (docs/spec/ingest-config.md IC-D10, §4.7 5단계).
+//
+// 본문은 API 등록과 같은 DeviceSpec이다(H26). 전에는 출발지 IP만 담아 hostname_first·header_id_first 장비를 씨앗으로 넣을 수
+// 없었다 — API로는 201인 장비를 씨앗만 거부했다. 같은 모양을 받아 insertSeed가 API와 같은 검사를 타게 한다.
 
-import java.util.List;
 import java.util.Objects;
-import java.util.Optional;
 
 /**
  * ingest 설정 파일의 {@code devices[]} 한 행을 대장 모양으로 옮긴 것. 불변이다.
  *
  * @param id 장비 번호. 씨앗 파일이 정한 값을 그대로 쓴다 — 그 번호로 이미 저장된 로그가 있다
  * @param tenantId 테넌트
- * @param siteId 사이트
- * @param name 화면 이름
- * @param deviceTypeCode 장비 유형 코드
- * @param sourceIps 출발지 IP(정규화 전, 1개 이상). device-registry.yaml {@code DeviceSpec.match.source_ips}
- * @param timezone 장비 시간대(IANA 이름). 시간대 없는 시각을 보내는 장비의 로그를 이 시간대로 읽는다. 없으면 빈 값
+ * @param spec 등록 본문(device-registry.yaml {@code DeviceSpec}). 모양·참조 검사는 {@link DeviceRegistry#insertSeed}가
+ *     API 등록과 같은 규칙으로 한다
  */
-public record SeedDevice(long id, long tenantId, long siteId, String name, long deviceTypeCode, List<String> sourceIps,
-        Optional<String> timezone) {
+public record SeedDevice(long id, long tenantId, DeviceSpec spec) {
 
     public SeedDevice {
-        sourceIps = List.copyOf(sourceIps);
-        Objects.requireNonNull(timezone, "timezone");
-        if (sourceIps.isEmpty()) {
-            throw new IllegalArgumentException("씨앗 장비에 출발지 IP가 없다: " + id);
+        Objects.requireNonNull(spec, "spec");
+        if (id < 1) {
+            throw new IllegalArgumentException("씨앗 장비 번호는 1 이상이다: " + id);
         }
     }
 }
