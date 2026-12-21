@@ -32,20 +32,37 @@ type ConfigApplyState struct {
 }
 
 type ingestMetrics struct {
-	Listeners              []ListenerCounters  `json:"listeners"`
-	ByDeviceType           []deviceTypeCounter `json:"by_device_type"`
-	ByModule               []moduleCounter     `json:"by_module"`
-	ByDevice               []DeviceCounter     `json:"by_device,omitempty"`
-	TopNLimit              *uint64             `json:"top_n_limit"`
-	UnregisteredDevices    *uint64             `json:"unregistered_devices"`
-	Unregistered           *UnregisteredTable  `json:"unregistered,omitempty"`
-	Candidates             *CandidateTable     `json:"candidates,omitempty"`
-	Quarantine             *QuarantineUsage    `json:"quarantine,omitempty"`
-	QuarantinedEventsTotal *uint64             `json:"quarantined_events_total"`
-	ParseFailedTotal       *uint64             `json:"parse_failed_total"`
+	Listeners    []ListenerCounters  `json:"listeners"`
+	ByDeviceType []deviceTypeCounter `json:"by_device_type"`
+	ByModule     []moduleCounter     `json:"by_module"`
+	ByDevice     []DeviceCounter     `json:"by_device,omitempty"`
+	// ByDeviceMode·ByDeviceCursor는 include=devices일 때만 담는다(S24, ops-metrics.yaml "바뀐 장비만").
+	ByDeviceMode           string             `json:"by_device_mode,omitempty"`
+	ByDeviceCursor         string             `json:"by_device_cursor,omitempty"`
+	TopNLimit              *uint64            `json:"top_n_limit"`
+	UnregisteredDevices    *uint64            `json:"unregistered_devices"`
+	Unregistered           *UnregisteredTable `json:"unregistered,omitempty"`
+	Candidates             *CandidateTable    `json:"candidates,omitempty"`
+	Quarantine             *QuarantineUsage   `json:"quarantine,omitempty"`
+	QuarantinedEventsTotal *uint64            `json:"quarantined_events_total"`
+	ParseFailedTotal       *uint64            `json:"parse_failed_total"`
 	// ShapeUnmatchedTotal은 형식 묶음의 어떤 정의에도 맞지 않아 거절한 줄(S16, ops-metrics.yaml IngestMetrics.shape_unmatched_total).
 	ShapeUnmatchedTotal *uint64 `json:"shape_unmatched_total,omitempty"`
 	ParsePartialTotal   *uint64 `json:"parse_partial_total"`
+}
+
+// by_device_mode 값(ops-metrics.yaml IngestMetrics.by_device_mode).
+const (
+	DeviceModeFull    = "full"
+	DeviceModeChanged = "changed"
+)
+
+// DeviceTable은 장비별 수신 표 한 번의 응답이다. Changed가 false면 Rows가 표 전체, true면 커서 뒤로 바뀐 장비만이다.
+// Cursor는 다음 요청의 devices_since다(불투명).
+type DeviceTable struct {
+	Rows    []DeviceCounter
+	Changed bool
+	Cursor  string
 }
 
 // DeviceCounter는 ops-metrics.yaml DeviceCounter다.
