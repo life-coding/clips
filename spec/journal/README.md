@@ -10,8 +10,8 @@ reader가 읽으므로, 모든 값의 크기·순서·부호가 여기서 고정
 | 파일 | 정의하는 것 |
 |---|---|
 | [record.proto](record.proto) | 레코드 하나의 내용(헤더 + raw + 필드) |
-| [segment-format.md](segment-format.md) | 세그먼트·블록·`.idx`·`head`·소비자 offset 파일의 바이트 레이아웃, 복구 규칙 |
-| [streams.md](streams.md) | 스트림 이름, 소비자 이름, 삭제 조건 |
+| [segment-format.md](segment-format.md) | 세그먼트·블록·`.idx`·`head`·`written`·`generation`·소비자 offset 파일의 바이트 레이아웃, 복구 규칙 |
+| [streams.md](streams.md) | 스트림 이름, 소비자 이름, 읽기 한도(`head`/`written`), 삭제 조건(필수·보류 소비자), 잃은 구간 |
 | [expand.md](expand.md) | 원문 한 줄 → 레코드 여러 개(펼치기, S7): 매핑 `expand` 블록, 묶음 필드 `expand_index`·`expand_count`, 원문 연결, 부분 실패, 상한 |
 | [buf.yaml](buf.yaml) | proto lint·build 설정 |
 

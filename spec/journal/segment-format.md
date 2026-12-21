@@ -1,6 +1,6 @@
 # Journal 세그먼트 형식 v0
 
-> 상태: v0 (작업 F4). 구현은 C 흐름(`journal/go`, `journal/java`).
+> 상태: v0 · **3판** (작업 F4 → C7 `generation` → S23 `written`). 변경 기록은 §10. 구현은 C 흐름(`journal/go`, `journal/java`).
 > 기준 문서: docs/architecture.md §4.3, ADR-0009 §4
 > 이 형식을 바꿔야 하면 구현을 멈추고 `spec/` 단독 PR로 먼저 제안한다 (docs/plan.md §6.2).
 
@@ -46,7 +46,8 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
     00000000000000000000.idx      ← 블록 색인 (파생 파일, 재생성 가능)
     00000000000000131072.seg
     00000000000000131072.idx
-  head                            ← writer가 공개하는 기록 완료 위치
+  head                            ← writer가 공개하는 기록 완료(지속된) 위치
+  written                         ← writer가 공개하는 쓰인 위치. fsync 전이다 (§8.2, S23)
   generation                      ← 스트림의 세대 ID. 스트림을 만들 때 한 번 쓴다 (§8.1)
   consumers/
     store.offset
@@ -76,7 +77,7 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
 | 이동 절차 | `<spill>`에 임시 이름으로 **복사** → `fdatasync` → 최종 이름으로 **rename** → `<primary>`의 원본 삭제. 어느 시점에도 최소 한 곳에 온전한 파일이 있다 |
 | 이동 대상 | **sealed 세그먼트만** 옮긴다. 쓰고 있는 세그먼트는 옮기지 않는다 |
 | 열어 둔 파일 | reader는 읽던 세그먼트가 사라지면(`ENOENT`) 같은 `base_offset`을 다른 위치에서 다시 찾는다 |
-| `head`, `consumers/` | 항상 `<primary>`에만 둔다 |
+| `head`, `written`, `consumers/` | 항상 `<primary>`에만 둔다 |
 | `generation` | **`<primary>`와 `<spill>` 둘 다**에 같은 내용으로 둔다(§8.1). tmpfs인 `<primary>`가 재부팅으로 비어도 디스크의 세그먼트와 세대가 함께 남게 한다 |
 
 ---
@@ -91,6 +92,9 @@ Journal은 ingest와 소비자(store, archive, realtime, forward-\*)를 잇는 �
 
 - offset은 바이트 위치가 아니다. 바이트 위치는 `.idx`와 블록 헤더로 찾는다.
 - offset은 **재사용하지 않는다.** 세그먼트를 삭제해도 번호는 앞으로만 간다.
+  이 약속은 **지속된**(`head`까지의) 레코드에 대한 것이다. 전원·OS 장애로 지속되지 않은 꼬리를 잃으면 writer는
+  복구된 `next_offset`부터 다시 쓰므로, 사라진 레코드의 offset은 새 레코드에 붙는다(§6 7번). `head` 뒤를 읽는
+  소비자의 다룸은 §8.2·streams.md §2.1(S23)
 - 레코드 하나가 두 블록에 걸쳐 나뉘는 일은 없다.
 
 ---
@@ -294,7 +298,10 @@ seal 하는 순서: 마지막 블록 `fdatasync` → 꼬리 기록 → `fdatasyn
 6. `.idx`는 `valid_end` 기준으로 다시 만든다.
 7. `head`의 `next_offset`이 복구된 `next_offset`보다 크면 `head`를 복구값으로 되돌린다.
    소비자 offset이 복구된 `next_offset`보다 크면 복구값으로 되돌리고 경고한다
-   (유실이 있었다는 뜻이다. performance 모드의 전원·OS 장애에서 일어날 수 있다).
+   (유실이 있었다는 뜻이다. performance 모드의 전원·OS 장애에서 일어날 수 있다.
+   `written`까지 읽는 소비자(§8.2)는 durable 모드에서도 이렇게 될 수 있다).
+8. `written`(§8.2)은 복구된 `head`와 같은 값으로 **덮어쓴다.** writer는 이것을 끝내기 전에
+   append를 받지 않는다. 장애 전 `written`은 지속되지 않은 블록을 가리킬 수 있으므로 믿지 않는다.
 
 레코드 단위 CRC(`record_crc32c`)는 블록이 통과한 뒤 **읽을 때** 확인한다.
 불일치하면 그 레코드만 건너뛰고(경고) 블록의 나머지는 계속 읽는다.
@@ -354,6 +361,44 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
 | 읽기 한도 | `offset < head.next_offset`인 레코드만 소비자에게 전달한다. `data_end` 뒤는 읽지 않는다 |
 | CRC 불일치 | 직전에 읽은 값을 유지하고 다음 polling에서 다시 읽는다(rename 중 경쟁은 없지만 방어적으로 둔다) |
 
+### 8.2 `written` 파일 — 쓰인 위치 (S23, AL-D19)
+
+**왜:** `head`는 블록을 `fdatasync`로 지속시킨 **뒤** 움직인다(§8). durable 모드(디스크)에서 fsync가 1초~33초
+멈춘 기록이 있고, 그동안 `head`가 멈추면 realtime도 멈춰 실시간 알람 5초(docs/spec/alerting.md §4.2.4 #1)를 못 지킨다.
+블록은 `WriteAt`이 돌아온 순간 같은 기계의 페이지 캐시에 있으므로 다른 프로세스가 읽을 수 있다. 그래서
+writer가 "여기까지 **쓰였다**(아직 지속되었다고는 보장하지 않는다)"를 따로 공개하고, **유실을 감수하는 소비자만**
+거기까지 읽게 한다(AL-D19, streams.md §2.1). 전원·OS 장애 때 "알람은 났는데 로그는 없다"가 생길 수 있고,
+AL-D19가 MG-D11(비정상 종료 일부 유실 허용)을 근거로 이를 받아들였다.
+
+레이아웃은 `head`(§8)와 같고 magic만 다르다. 크기 56B 고정.
+
+| off | 크기 | 타입 | 이름 | 값 |
+|---|---|---|---|---|
+| 0 | 8 | `u8[8]` | `magic` | ASCII `JRNLWRTN` |
+| 8 | 2 | `u16` | `format_version` | `1` |
+| 10 | 2 | `u16` | – | 예약(0) |
+| 12 | 4 | `u32` | – | 예약(0) |
+| 16 | 8 | `u64` | `next_offset` | 쓰인 다음 레코드 offset(배타적) |
+| 24 | 8 | `u64` | `segment_base_offset` | 그 블록이 있는 세그먼트 |
+| 32 | 8 | `u64` | `data_end` | 그 세그먼트에서 쓰인 블록 영역의 끝 |
+| 40 | 8 | `i64` | `updated_time_us` | 갱신 시각 |
+| 48 | 4 | `u32` | – | 예약(0) |
+| 52 | 4 | `u32` | `crc32c` | off 0~51에 대한 CRC |
+
+| 항목 | 규칙 |
+|---|---|
+| 갱신 시점 | 블록 하나를 `WriteAt`으로 **끝까지 쓴 뒤**(블록 헤더·payload 모두). fsync를 기다리지 않는다. 반쯤 쓴 블록을 가리키면 안 된다 |
+| 갱신 빈도 | 블록마다 갱신해도 되고 묶어도 된다. 다만 **commit 간격(`data.journal.commit_interval`) 안에** 쓰인 블록은 그 간격 안에 공개해야 한다. **진행 중인 fsync가 이 공개를 막으면 안 된다** — 막히면 이 파일을 둔 이유가 없다. 덜 찬 블록을 commit 때만 내보내는 구현이라면 fsync와 별개로 내보내야 한다 |
+| 갱신 방법 | 열어 둔 파일의 0번 위치에 56B를 **제자리에 덮어쓴다**(`pwrite` 또는 mmap). **`fdatasync`·`rename`을 하지 않는다.** 왜: 이 값은 장애 뒤에 의미가 없으므로 지속시킬 필요가 없고, `rename`은 디렉터리 메타데이터를 건드려 fsync가 멈춘 파일시스템에서 같이 멈출 수 있다. 제자리 쓰기는 데이터 블록 `WriteAt`과 같은 종류의 쓰기라 그보다 더 막히지 않는다 |
+| 찢어진 읽기 | 제자리 쓰기라 reader가 반쯤 바뀐 56B를 볼 수 있다. `magic`·`format_version`·`crc32c` 중 하나라도 맞지 않으면 직전 값을 유지하고 다음 polling에서 다시 읽는다(§8 CRC 불일치와 같다) |
+| 순서 | 언제나 `written.next_offset >= head.next_offset`이어야 한다. reader는 둘 중 **큰 위치**를 쓴다 — `written`이 `head`보다 뒤면(갱신 경쟁, 옛 writer) `head`를 쓴다 |
+| 세그먼트 넘김 | `segment_base_offset`이 reader가 읽는 세그먼트보다 뒤면 그 세그먼트는 끝까지 쓰였다. 꼬리가 아직 지속되지 않았을 수 있으므로 reader는 sealed 여부를 꼬리로 확인하지 말고, 쓰인 블록을 끝까지 따라간 뒤 다음 세그먼트로 간다(§6 3번의 블록 따라가기와 같다) |
+| 없거나 깨졌을 때 | `head`만 쓴다(지금 동작). 옛 writer(이 파일을 모른다)·Java writer가 아직 공개하지 않는 경우도 같다 — 쓰인 위치까지 읽는 소비자도 **안전하게 `head`로 물러선다** |
+| 시작·복구 | writer는 스트림을 열 때 복구를 마친 뒤 `written`을 복구된 `head`와 같은 값으로 덮어쓴다(§6 8번). 그 전에 append를 받지 않는다 |
+| 쓰인 구간의 검증 | `head.data_end`와 `written.data_end` 사이의 블록이 `magic`·CRC 검사를 통과하지 못하면 reader는 **손상으로 보지 않고 "아직 안 보임"으로 본다**(다음 polling에서 다시 본다). 왜: writer가 새로 열기 전의 옛 `written`이 장애로 사라진 블록을 가리킬 수 있다. 블록 안 레코드 CRC 규칙(§6 끝)은 그대로다 |
+| 누가 읽나 | 소비자 설정 `read_limit = written`인 소비자만(streams.md §2.1). 그 밖의 소비자와 `journal-cli`는 지금처럼 `head`까지만 읽는다 |
+| performance 모드 | tmpfs에서 fdatasync는 거의 즉시라 `written`과 `head`가 사실상 같다. 그래도 writer는 같은 규칙으로 공개한다(모드에 따라 reader 코드가 갈리지 않게) |
+
 ### 8.1 `generation` 파일 — 스트림의 세대 ID (작업 C7)
 
 **왜:** offset은 스트림 안에서만 유일하다. Journal을 지우고(재설치·디스크 교체·시험) 다시 만들면 offset이 0부터 다시 시작하는데,
@@ -406,7 +451,8 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
 | 전달 보장 | **최소 1회.** 처리 후 커밋하므로, 커밋 전에 죽으면 같은 레코드를 다시 받는다 |
 | 멱등성 | 중복을 거를 책임은 소비자에게 있다. 멱등 키는 **`(stream, generation, record offset)`**이다 (§8.1, spec/interfaces/store-writer.md §4). 소비자 offset 파일은 Journal과 함께 지워지므로 세대를 따로 적지 않는다 |
 | 파일이 없을 때 | 새 소비자다. 시작 위치는 소비자 설정으로 정한다(`earliest` 또는 `latest`). 기본값은 streams.md의 소비자 표를 따른다 |
-| 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제로 건너뛴 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다 |
+| 범위를 벗어난 offset | `committed_next_offset`이 현존하는 가장 오래된 `base_offset`보다 작으면(강제 삭제·보류 한도 초과로 지워진 경우) 오류를 내고 **자동으로 건너뛰지 않는다.** 운영자가 `journal-cli offset --to-earliest` 등으로 되돌린다. **예외:** `forward-*` 소비자는 자동으로 건너뛰고 잃은 구간을 받는다(streams.md §3.5, FW-D2) |
+| 쓰인 위치까지 읽는 소비자 | `read_limit = written` 소비자(streams.md §2.1)는 `head`보다 앞선 offset을 커밋할 수 있다. 전원·OS 장애 뒤 복구(§6 7번)가 이를 되돌리고 경고한다. 파일 형식은 같다 |
 | `last_event_time_us` | 소비자 지연(lag)을 시간으로 보여주기 위한 정보값이다. 판단 기준은 offset이다 |
 
 ---
@@ -424,6 +470,10 @@ writer가 "여기까지는 지속되었다"고 공개하는 위치다. reader는
 - 변경 기록:
   - **C7 (2026-12-07):** 스트림 디렉터리에 `generation` 파일(§8.1)을 더했다. 기존 파일(세그먼트·`.idx`·`head`·소비자 offset)의 바이트는 바뀌지 않는다.
     이 파일을 모르는 옛 reader도 세그먼트를 그대로 읽는다. 멱등 키에 세대를 더했다(§9, store-writer.md §4)
+  - **S23 (2026-12-21, 3판):** 스트림 디렉터리에 `written` 파일(§8.2)을 더했다(AL-D19). 복구 규칙 8번(§6), §9의 `forward-*`
+    건너뛰기 예외(FW-D2)와 쓰인 위치 소비자 행을 더했다. 기존 파일(세그먼트·`.idx`·`head`·`generation`·소비자 offset)의 바이트와
+    `format_version`은 바뀌지 않는다. 이 파일을 모르는 옛 reader·writer와 섞여도 안전하다 — 옛 writer는 `written`을 만들지 않으므로
+    새 reader는 `head`로 물러서고, 옛 reader는 `written`을 보지 않으므로 지금처럼 `head`까지 읽는다
 
 ## 11. 미결정
 
