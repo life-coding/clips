@@ -831,7 +831,7 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 
 채널은 콘텐츠에 없다 — 받는 사람은 설치 때 비어 있고(화면 알림만), 사용자가 덮어쓰기(`PUT /api/v1/alert-rules/{id}/override`)로 정한다(§4.4.2).
 
-**장애 판정(`health.check`) v0** — 판정은 server 코드이고 룰은 임계만 정한다. 값은 열린 문자열이다(전송 기본 알람 FW-D11은 알람 연결 작업이 더한다).
+**장애 판정(`health.check`) v0** — 판정은 server 코드이고 룰은 임계만 정한다. 값은 열린 문자열이다. `forward.*` 4개는 전송 기본 알람(FW-D11, A24 `schema/content/alerts/sys.forward_*.json`·`sys.forwarder_down.json`)이 쓰고, 입력은 ops-metrics.yaml `ForwardRuleMetrics`(`disconnected_since`·`hold_ratio`·`gaps_total`)와 forwarder 프로세스 수집 상태다. 평가는 server(상태 평가기, forwarding.md §5 T8).
 
 | `check` | 대상(`scope`)·묶음 키 | `params` | `levels`의 판정 값 |
 |---|---|---|---|
@@ -840,6 +840,10 @@ IR 원천 `entities`(개체 하나 = 행 하나, 날 단위 상태 표)를 콘�
 | `ingest.backlog` | `process` | `store_lag_seconds`(store 소비자 지연), `drop_for`(역압·UDP 버림이 이어진 길이) | – |
 | `process.down` | `process` | `consecutive_failures`(연속 수집 실패 수) | – |
 | `realtime.lag` | `process` | `lag_seconds`, `for`(이어진 길이) | – |
+| `forward.disconnected` | `process` × 전송 규칙(`rule_id`) | `for`(끊김이 이어진 길이, 기본 룰 60s), `exclude_udp`(UDP 규칙 제외 — 연결이 없다) | – |
+| `forward.hold` | `process` × 전송 규칙 | – | 보류 한도 사용률 0~1(`hold_ratio` — 시간·크기 중 큰 쪽) |
+| `forward.gap` | `process` × 전송 규칙 | – (`gaps_total`이 늘면 발동 — 잃은 구간은 지나간 일이라 `auto_resolve: false`로 둔다) | – |
+| `forward.process_stale` | `process`(forwarder) | `stale_for`(지표가 오지 않은 길이, 기본 룰 30s) | – |
 | `notify.failure` | `channel` | – (재시도까지 실패하면 발동). **화면 알림으로만** 보낸다 — 덮어쓰기의 `channels`를 무시한다 | – |
 
 ## 5. 검사 규칙

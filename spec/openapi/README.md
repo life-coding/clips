@@ -119,6 +119,11 @@
 | `data.journal.segments.deleted_total` | `journal.streams[].segments_deleted_total` | `stream` |
 | `data.journal.segments.force_deleted_total` | `journal.streams[].segments_force_deleted_total` | `stream` |
 | `data.journal.bytes_used` | `journal.streams[].bytes_used` | `stream` |
+| `data.journal.segments.deleted_bytes_total` | `journal.streams[].segments_deleted_bytes_total` | `stream` |
+| `data.journal.segments.force_deleted_bytes_total` | `journal.streams[].segments_force_deleted_bytes_total` | `stream` |
+| `data.journal.records.force_deleted_unconsumed_total` | `journal.streams[].records_force_deleted_unconsumed_total` (0이 아니면 저장 전 로그를 잃음) | `stream` |
+| `data.journal.hold.bytes` · `data.journal.hold.limit_bytes` | `journal.streams[].hold_bytes` · `hold_limit_bytes` | `stream` |
+| `data.journal.hold.released_total` | `journal.streams[].hold_released[].total` | `stream`, `consumer`, `reason` |
 | `data.journal.consumer.lag_records` | `consumers[].lag_records` | `stream`, `consumer` |
 | `data.journal.consumer.lag_seconds` | `consumers[].lag_seconds` | `stream`, `consumer` |
 | `data.journal.write.bytes_per_sec` | `io.journal_write_bytes_per_sec` | – |
@@ -256,6 +261,22 @@ forwarder가 `ProcessMetrics.forwarding`으로 낸다(forwarding.md §4.12). 규
 | `data.alerting.first_handover.bucket` | `alerting.first_handover_buckets[]` | `le_ms` |
 
 채널 종류별로 나누지 않는다 — 채널별 넘김 시간은 통지 기록(`NotificationRecord`, alerting.yaml)에 남는다.
+
+### 3.8 실시간 룰 평가 — `data.realtime.*` (S29)
+
+realtime이 `ProcessMetrics.realtime`으로 낸다. 소비자 지연은 `consumers[]`(`consumer=realtime`)에 있고 `data.journal.consumer.lag_*`로 읽는다. 누적값은 프로세스 시작부터다.
+
+| 지표 이름 | JSON 필드 | 라벨 |
+|---|---|---|
+| `data.realtime.records_evaluated_total` · `batches_total` | `realtime.records_evaluated_total` · `batches_total` | – |
+| `data.realtime.batch.avg_ms` · `data.realtime.batch.max_ms` | `realtime.batch_ms_avg` · `batch_ms_max` | – |
+| `data.realtime.firings_total` | `realtime.fires_total` · `updates_total` · `clears_total` | `kind` = `fire`·`update`·`clear` |
+| `data.realtime.keys_dropped_total` | `realtime.keys_dropped_total` | – |
+| `data.realtime.handover.total` | `realtime.handover_total` | – |
+| `data.realtime.handover.last_ms` · `data.realtime.handover.max_ms` | `realtime.handover_ms_last` · `handover_ms_max` | – |
+| `data.realtime.send_failures_total` · `updates_dropped_total` · `batches_rejected_total` | `realtime.send_failures_total` · `updates_dropped_total` · `batches_rejected_total` | – |
+| `data.realtime.records_skipped_total` | `realtime.records_skipped_total` | – |
+| `data.realtime.recv_lag_ms` | `realtime.recv_lag_ms` | – |
 
 ## 4. 누가 무엇을 쓰나
 
