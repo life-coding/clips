@@ -77,7 +77,7 @@
 | 6b | 보안 콘텐츠 v2 (심화 분석·모니터링, 통합·유형별 정보 구조, 제자리 거르기·옆 패널) — 화면 쪽 짝 문서 [ui/security-boards-design.md](../ui/security-boards-design.md) | [security-content-v2.md](security-content-v2.md) | `SC2` | **확정 v1** (2026-12-09, SC2-D1~D21 모두 추천대로). 구현: J14 수정·A17a·B6 → S11-IA → H16·A18·J16 → S11 → J15·A17b → S12 → F13·H15·A17c |
 | 7 | 로그 등록 운영 (등록한 뒤: 회귀 테스트, 커버리지·unmapped, 사전 라벨 오버라이드, 칸 표 편집, 팩, 후보 묶기) | [log-onboarding-ops.md](log-onboarding-ops.md) | `LO` | **확정 v1** (2026-12-19) |
 | 8 | 모니터링 (장비 묶음 트리·상태 롤업, 로그 누락 판정, 평소 대비, 장애 진입, 벽걸이) | [monitoring.md](monitoring.md) | `MO` | **확정 v1** (2026-12-19) |
-| 9 | 알람·인시던트 — **데이터 모델만**(구현은 단계 2) | [alerting.md](alerting.md) | `AL` | **확정 v1** (2026-12-19) |
+| 9 | 알람·인시던트 — MVP 구현 범위(실시간·장애 5초, 기본 알람, 메일·Webhook, 처리) | [alerting.md](alerting.md) | `AL` | **v2 초안** (2026-12-21, S20) — 확정 v1(2026-12-19, 데이터 모델)을 대체할 예정. 미결정 AL-Q9~Q16 |
 | 10 | 로그 전송 (전송 규칙 = 대상·범위·형식, forwarder, 끊김 뒤 이어 보내기·Journal 보류, 테스트 전송) | [forwarding.md](forwarding.md) | `FW` | **초안** (2026-12-21, S22). 미결정 FW-Q1~Q13 |
 | – | 콘솔 기능·UX 개선 — 제품 비교와 우선순위. 영역을 가로지르는 **입구 문서**이고 상세는 5·7·8·9가 받는다 | [console-ux.md](console-ux.md) | `CX` | **확정 v1** (2026-12-12, CX-D1~D8) |
 
