@@ -38,6 +38,8 @@ type TCP struct {
 
 	mu    sync.Mutex
 	conns map[net.Conn]struct{}
+	// drain은 정상 종료 때 연결에 남은 것을 비우는 상태다(drain.go).
+	drain drainer
 }
 
 // ListenTCP는 소켓을 연다.
@@ -53,14 +55,17 @@ func ListenTCP(ep *Endpoint, log *slog.Logger) (*TCP, error) {
 // Addr는 실제로 묶인 주소다.
 func (t *TCP) Addr() net.Addr { return t.ln.Addr() }
 
-// Close는 새 연결을 막고 열린 연결을 닫은 뒤, 연결 고루틴이 끝날 때까지 기다린다.
-// 이미 읽은 완성 메시지는 파이프라인에 넘긴 뒤 끝난다.
+// Close는 새 연결을 막고, 열린 연결은 커널 수신 버퍼가 빌 때까지 더 읽은 뒤(drain.go, 최대 drainMax) 닫고, 연결 고루틴이
+// 끝날 때까지 기다린다. 읽은 완성 메시지는 파이프라인에 넘긴 뒤 끝난다.
+//
+// 예전에는 열린 연결의 읽기를 바로 끊어, 커널이 이미 ACK한(송신자가 보냈다고 센) 데이터를 버렸다(ST-K3, C8 §4.1).
 func (t *TCP) Close() error {
 	err := t.ln.Close()
+	t.drain.start(time.Now())
 	t.mu.Lock()
 	for c := range t.conns {
-		// 읽기만 멈추게 한다. 연결 고루틴이 남은 배치를 넘기고 스스로 닫는다.
-		_ = c.SetReadDeadline(time.Unix(1, 0)) //nolint:errcheck // 이미 끊긴 연결이면 실패해도 된다
+		// 읽기를 비우기 시한으로 깨운다. 연결 고루틴이 버퍼가 빌 때까지 읽고 남은 배치를 넘긴 뒤 스스로 닫는다.
+		t.drain.wake(c)
 	}
 	t.mu.Unlock()
 	t.connWG.Wait()
@@ -106,6 +111,7 @@ func (t *TCP) serveConn(ctx context.Context, c net.Conn) {
 		src = ap.Addr().Unmap().WithZone("")
 	}
 	fr := newFramer(t.ep, src)
+	fr.drain = &t.drain
 	if err := fr.run(ctx, c); err != nil {
 		t.log.Warn("TCP 연결을 끝냈다", "listener", t.ep.Config.ID, "err", err)
 	}
@@ -122,6 +128,9 @@ type framer struct {
 
 	skip    int  // octet-counting 상한 초과 프레임의 남은 바이트(버린다)
 	discard bool // 줄바꿈 프레이밍 상한 초과 줄을 다음 LF까지 버리는 중
+
+	// drain은 리스너의 비우기 상태다. 비우는 중이면 읽기 시한이 유휴 시간 대신 비우기 시한이 된다. nil이면 쓰지 않는다(시험).
+	drain *drainer
 }
 
 func newFramer(ep *Endpoint, src netip.Addr) *framer {
@@ -132,7 +141,7 @@ func newFramer(ep *Endpoint, src netip.Addr) *framer {
 func (f *framer) run(ctx context.Context, c net.Conn) error {
 	ep := f.ep
 	for {
-		if err := c.SetReadDeadline(time.Now().Add(ep.Settings.TCPIdleTimeout)); err != nil {
+		if err := f.setDeadline(c, time.Now().Add(ep.Settings.TCPIdleTimeout)); err != nil {
 			return err
 		}
 		if f.w == len(f.buf) {
@@ -166,12 +175,21 @@ func (f *framer) run(ctx context.Context, c net.Conn) error {
 				// 연결이 프레임 중간에서 끊겼다. 잘린 메시지는 넣지 않고 센다.
 				ep.Metrics.Truncated.Add(1)
 			}
+			// 시한 초과: 평소에는 유휴 연결, 비우는 중에는 버퍼가 비었거나 비우기 상한에 닿았다는 뜻이다. 어느 쪽이든 닫는다.
 			if errors.Is(rerr, io.EOF) || errors.Is(rerr, os.ErrDeadlineExceeded) || errors.Is(rerr, net.ErrClosed) {
 				return nil
 			}
 			return rerr
 		}
 	}
+}
+
+// setDeadline은 읽기 시한을 건다. 비우는 중이면 비우기 시한이다(drainer.apply).
+func (f *framer) setDeadline(c net.Conn, idle time.Time) error {
+	if f.drain == nil {
+		return c.SetReadDeadline(idle)
+	}
+	return f.drain.apply(c, idle)
 }
 
 // frames는 버퍼의 완성 프레임을 배치에 넣는다. 프레이밍 오류(되돌릴 수 없는 상태)면 오류다.

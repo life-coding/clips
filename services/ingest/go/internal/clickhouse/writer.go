@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"os"
@@ -35,6 +36,11 @@ const (
 	KeyPasswordEnv = KeyPrefix + "password_env" // 비밀번호를 담은 환경 변수 이름
 	KeyCreateDDL   = KeyPrefix + "create_ddl"   // 기동 시 적용할 create.sql 경로(선택)
 	KeyTimeout     = KeyPrefix + "timeout"      // 요청 하나의 상한. 기본 30s
+	// KeyDiskMaxUsedRatio는 저장소 볼륨 사용률 상한(0 초과 1 이하)이다. 닿으면 가장 오래된 날의 로그부터 지운다(ST-K5,
+	// diskguard.go). 비면 상한 없음 — 기간 기준 삭제(TTL)만 한다.
+	KeyDiskMaxUsedRatio = KeyPrefix + "disk_max_used_ratio"
+	// KeyDiskWarnUsedRatio는 경고선이다(상한보다 작아야 한다). 기본 DefaultDiskWarnUsedRatio(0.8).
+	KeyDiskWarnUsedRatio = KeyPrefix + "disk_warn_used_ratio"
 )
 
 // maxBatchRecords는 insert 한 번에 넣는 최대 행 수다. ClickHouse는 큰 블록을 좋아하지만 RowBinary
@@ -54,6 +60,13 @@ type Config struct {
 	Timeout   time.Duration
 	// ObserveInsert는 insert 하나의 시간을 받는다(지표 store_insert p99). nil이면 쓰지 않는다.
 	ObserveInsert func(time.Duration)
+	// DiskMaxUsedRatio·DiskWarnUsedRatio는 디스크 상한과 경고선이다(diskguard.go). DiskMaxUsedRatio가 0이면 상한 없음.
+	DiskMaxUsedRatio  float64
+	DiskWarnUsedRatio float64
+	// ObserveDisk는 ApplyRetention이 잰 디스크 상태를 받는다(지표 io.store_disk_*). nil이면 쓰지 않는다.
+	ObserveDisk func(DiskStatus)
+	// Logger는 디스크 경고·삭제를 남긴다. nil이면 slog.Default()다.
+	Logger *slog.Logger
 	// Modules는 빌드 표에 없는 module_id(실행 중 등록한 사용자 로그 유형, module_id 10억 이상)의 모양이다. nil이면 그런
 	// 레코드는 RejectNoCategory로 거절한다.
 	Modules ModuleSource
@@ -82,7 +95,7 @@ func LoadConfig(settings map[string]string) (Config, bool, error) {
 	for k := range settings {
 		if strings.HasPrefix(k, KeyPrefix) {
 			switch k {
-			case KeyURL, KeyDatabase, KeyUser, KeyPasswordEnv, KeyCreateDDL, KeyTimeout:
+			case KeyURL, KeyDatabase, KeyUser, KeyPasswordEnv, KeyCreateDDL, KeyTimeout, KeyDiskMaxUsedRatio, KeyDiskWarnUsedRatio:
 			default:
 				return Config{}, false, fmt.Errorf("모르는 설정 키 %s", k)
 			}
@@ -109,7 +122,41 @@ func LoadConfig(settings map[string]string) (Config, bool, error) {
 			return c, false, fmt.Errorf("%s=%q: 양의 기간이어야 한다", KeyTimeout, v)
 		}
 	}
+	if err := loadDiskLimits(settings, &c); err != nil {
+		return c, false, err
+	}
 	return c, true, nil
+}
+
+// loadDiskLimits는 디스크 상한·경고선을 읽는다. 경고선은 상한을 정했을 때만 뜻이 있다.
+func loadDiskLimits(settings map[string]string, c *Config) error {
+	ratio := func(key string) (float64, error) {
+		v, err := strconv.ParseFloat(settings[key], 64)
+		if err != nil || v <= 0 || v > 1 {
+			return 0, fmt.Errorf("%s=%q: 0 초과 1 이하의 비율이어야 한다", key, settings[key])
+		}
+		return v, nil
+	}
+	if settings[KeyDiskMaxUsedRatio] == "" {
+		if settings[KeyDiskWarnUsedRatio] != "" {
+			return fmt.Errorf("%s는 %s와 함께 쓴다", KeyDiskWarnUsedRatio, KeyDiskMaxUsedRatio)
+		}
+		return nil
+	}
+	var err error
+	if c.DiskMaxUsedRatio, err = ratio(KeyDiskMaxUsedRatio); err != nil {
+		return err
+	}
+	c.DiskWarnUsedRatio = min(DefaultDiskWarnUsedRatio, c.DiskMaxUsedRatio)
+	if settings[KeyDiskWarnUsedRatio] != "" {
+		if c.DiskWarnUsedRatio, err = ratio(KeyDiskWarnUsedRatio); err != nil {
+			return err
+		}
+	}
+	if c.DiskWarnUsedRatio > c.DiskMaxUsedRatio {
+		return fmt.Errorf("%s(%g)가 %s(%g)보다 크다", KeyDiskWarnUsedRatio, c.DiskWarnUsedRatio, KeyDiskMaxUsedRatio, c.DiskMaxUsedRatio)
+	}
+	return nil
 }
 
 // Writer는 store.StoreWriter의 ClickHouse 구현이다.
@@ -145,6 +192,12 @@ type Writer struct {
 	resumeSeen bool
 	resumeGen  string // resumeMax를 구한 세대
 	existing   map[uint64]struct{}
+
+	log *slog.Logger
+	// lastDiskWarn은 디스크 경고 로그를 마지막으로 남긴 때다(diskguard.go). 경고선 아래로 내려가면 0으로 돌린다.
+	lastDiskWarn time.Time
+	// diskProbe는 시험이 끼우는 디스크 측정이다. nil이면 ClickHouse에 묻는다.
+	diskProbe diskProbe
 }
 
 // New는 writer를 만든다. 테이블을 만들지 않는다 — EnsureSchema가 한다.
@@ -168,6 +221,10 @@ func New(cfg Config) (*Writer, error) {
 		firstOff: map[*table]uint64{},
 		lastOff:  map[*table]uint64{},
 		existing: map[uint64]struct{}{},
+		log:      cfg.Logger,
+	}
+	if w.log == nil {
+		w.log = slog.Default()
 	}
 	return w, nil
 }
@@ -305,12 +362,6 @@ func (w *Writer) userLayout(id uint32) *moduleLayout {
 // Flush는 들고 있는 것이 없으므로 지금까지의 지속 위치를 돌려준다.
 func (w *Writer) Flush(context.Context) (store.WriteResult, error) {
 	return store.WriteResult{Status: store.WriteOK, DurableNextOffset: w.durable}, nil
-}
-
-// ApplyRetention은 할 일이 없다. 테이블 TTL(ttl_only_drop_parts)이 event_time 기준으로 지운다
-// (README §3, store-writer.md §6.1).
-func (w *Writer) ApplyRetention(context.Context, time.Time) (store.RetentionResult, error) {
-	return store.RetentionResult{}, nil
 }
 
 // Close는 유휴 연결을 닫는다. 들고 있는 데이터가 없다.

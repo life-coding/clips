@@ -36,6 +36,8 @@ services:
       # 디렉터리가 아니라 파일 하나씩 마운트한다. 이미지 엔트리포인트가
       # users.d/default-user.xml을 직접 쓰기 때문에 users.d를 read-only로 덮으면 기동이 깨진다.
       - ./clickhouse/config/config.d/01-dev-limits.xml:/etc/clickhouse-server/config.d/01-dev-limits.xml:ro
+      # INSERT를 fsync한 뒤 응답한다(저장 소비자의 offset 커밋보다 디스크 확정이 먼저, D7).
+      - ./clickhouse/config/config.d/02-insert-durability.xml:/etc/clickhouse-server/config.d/02-insert-durability.xml:ro
       - ./clickhouse/config/users.d/01-dev-profile.xml:/etc/clickhouse-server/users.d/01-dev-profile.xml:ro
       # 데이터 디렉터리가 비어 있을 때만 실행된다 (= 첫 기동, 또는 `down -v` 후).
       - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
