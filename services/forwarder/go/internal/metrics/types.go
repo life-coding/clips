@@ -55,9 +55,9 @@ type RuleView struct {
 	E2ELatencyP95Ms       *float64 `json:"e2e_latency_p95_ms"`
 }
 
-// Gap은 JournalGap(잃은 구간)이다.
+// Gap은 JournalGap(잃은 구간)이다. Generation은 세대 ID를 소문자 16진수 32자로 쓴 것이고 모르면 nil(null)이다(S29).
 type Gap struct {
-	Generation *uint64 `json:"generation"`
+	Generation *string `json:"generation"`
 	FromOffset uint64  `json:"from_offset"`
 	ToOffset   uint64  `json:"to_offset"`
 	Records    uint64  `json:"records"`

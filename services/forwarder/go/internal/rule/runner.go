@@ -588,8 +588,7 @@ type gapEntry struct {
 // addGap은 잃은 구간을 더한다. 같은 (세대, from_offset)이면 큰 to_offset으로 합친다(streams.md §3.5, ops-metrics.yaml
 // JournalGap — 최소 1회 보고라 같은 구간이 다시 온다). 세대를 모르는 쪽(0)은 from_offset만 같아도 같은 구간으로 본다.
 //
-// JournalGap.generation은 int64인데 Journal 세대는 16바이트 무작위 값(segment-format.md §8.1)이라 그대로 옮길 수 없다 —
-// 응답에는 null(모름)로 두고 합치기에만 쓴다. 칸 모양(16진수 문자열 등)은 spec/openapi/ops-metrics.yaml 변경이 정한다(K2 남은 문제).
+// 세대는 합치기 키이면서 응답 칸이다 — JournalGap.generation은 16바이트 세대를 소문자 16진수 32자로 쓴다(S29, segment-format.md §8.1).
 func (m *ruleMetrics) addGap(gap journal.Gap) {
 	gen := format.Generation{}
 	if gap.GenerationKnown {
@@ -606,8 +605,9 @@ func (m *ruleMetrics) addGap(gap journal.Gap) {
 			e.view.ToOffset, e.view.Records = gap.ToOffset, gap.ToOffset-gap.FromOffset
 			e.view.ToTime = usTime(gap.ToTimeUS)
 		}
-		if e.generation.IsZero() {
+		if e.generation.IsZero() && !gen.IsZero() {
 			e.generation = gen
+			e.view.Generation = generationText(gen)
 		}
 		if e.view.FromTime == nil {
 			e.view.FromTime = usTime(gap.FromTimeUS)
@@ -623,7 +623,7 @@ func (m *ruleMetrics) addGap(gap journal.Gap) {
 		detected = time.UnixMicro(gap.DetectedTimeUS)
 	}
 	e := gapEntry{generation: gen, view: metrics.Gap{
-		FromOffset: gap.FromOffset, ToOffset: gap.ToOffset, Records: gap.ToOffset - gap.FromOffset,
+		Generation: generationText(gen), FromOffset: gap.FromOffset, ToOffset: gap.ToOffset, Records: gap.ToOffset - gap.FromOffset,
 		FromTime: usTime(gap.FromTimeUS), ToTime: usTime(gap.ToTimeUS),
 		DetectedAt: detected.UTC().Format(time.RFC3339Nano),
 	}}
@@ -631,6 +631,15 @@ func (m *ruleMetrics) addGap(gap journal.Gap) {
 	if len(m.gaps) > maxGaps {
 		m.gaps = m.gaps[:maxGaps]
 	}
+}
+
+// generationText는 세대를 응답 칸(소문자 16진수 32자)으로 바꾼다. 모르는 세대(0)는 nil(null)이다.
+func generationText(gen format.Generation) *string {
+	if gen.IsZero() {
+		return nil
+	}
+	text := gen.String()
+	return &text
 }
 
 // usTime은 마이크로초 시각을 RFC 3339로 바꾼다. 0 이하(모름)는 nil(null)이다.

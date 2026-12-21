@@ -190,6 +190,9 @@ final class ServerApplication implements AutoCloseable {
             return new HealthReading(reading.processes(), reading.devices(),
                     forwarding.flatMap(assembled -> assembled.forwarding().healthReading()));
         }));
+        // 주기 룰·7일 미리보기(H33, alerting.md §5.2 #9·§4.7): 작업 실행 위에서 ClickHouse에 묻는다. 구간 끝은 store 소비자 지연만큼 당긴다.
+        alerting.ifPresent(assembly -> jobs.ifPresent(assembled -> assembly.startJobs(assembled, executor,
+                () -> storeLag(ops.healthReading()))));
         QueryServer server = QueryServer.start(config.http(), api, ops, metrics, aborts, store, jobs, alerting,
                 forwarding, access);
         LOG.log(System.Logger.Level.INFO, "요청을 받는다: {0}:{1}, 기본 엔진 {2}, 등록 엔진 {3}",
@@ -209,6 +212,17 @@ final class ServerApplication implements AutoCloseable {
             }
             return Optional.of(codes);
         };
+    }
+
+    /** 저장 지연: 수집 대상 중 store 소비자 지연의 최대(alerting.yaml "주기 룰 실행"). 아무도 내지 않으면 빈 값. */
+    private static Optional<java.time.Duration> storeLag(HealthReading reading) {
+        return reading.processes().flatMap(round -> round.processes().stream()
+                .map(HealthReading.ProcessReading::storeLagSeconds)
+                .filter(java.util.OptionalDouble::isPresent)
+                .map(java.util.OptionalDouble::getAsDouble)
+                .filter(seconds -> seconds >= 0 && Double.isFinite(seconds))
+                .max(Double::compare))
+                .map(seconds -> java.time.Duration.ofMillis(Math.round(Math.min(seconds, 86_400.0) * 1000.0)));
     }
 
     /** 실제로 바인딩한 포트. */

@@ -41,4 +41,8 @@ tasks.register<Test>("integrationTest") {
     useJUnitPlatform { includeTags("postgres") }
     outputs.upToDateWhen { false }
     shouldRunAfter(tasks.named("test"))
+    // data-alerting HealthAlarmIT도 clips_h32의 data·device·platform 스키마를 지우고 만든다. 구성 캐시(gradle.properties)가 켜져 있으면
+    // --no-parallel이어도 다른 프로젝트의 태스크가 함께 돈다 — 겹치면 서로의 표를 지워 "audit_outbox 없음"·DROP SCHEMA deadlock이 난다
+    // (CI run 50880468750·50883761808). 둘을 한 줄로 세운다.
+    mustRunAfter(":services:server:data-alerting:integrationTest")
 }

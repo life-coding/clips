@@ -75,6 +75,8 @@ class AlertingIT {
 
         JsonObject alert = json(call(alerting, "GET", "/api/v1/alerts/" + alertId, ""));
         assertEquals(2500L, Fields.integer(alert, "count").orElseThrow());
+        // 묶인 발동 횟수(AL-D28): 만든 f-1 + 다시 발동한 f-2. update(f-3)·중복은 세지 않는다.
+        assertEquals(2L, Fields.integer(alert, "fire_count").orElseThrow());
         assertEquals(T0.plusSeconds(15).toString(), Fields.text(alert, "last_at").orElseThrow());
 
         // 해결 → 억제 창(15분) 안 재발: 다시 연다(reopen_count +1), 통지 없음.
@@ -87,6 +89,7 @@ class AlertingIT {
         JsonObject reopened = json(call(alerting, "GET", "/api/v1/alerts/" + alertId, ""));
         assertEquals("new", Fields.text(reopened, "handling_state").orElseThrow());
         assertEquals(1L, Fields.integer(reopened, "reopen_count").orElseThrow());
+        assertEquals(3L, Fields.integer(reopened, "fire_count").orElseThrow());
 
         // 해결 → 억제 창이 지난 뒤 발동: 새 알람, 통지.
         call(alerting, "POST", "/api/v1/alerts/" + alertId + "/resolve", "{\"reason\":\"false_positive\"}");
@@ -103,16 +106,68 @@ class AlertingIT {
 
     @Test
     void maintenanceWindowStoresButDoesNotNotify() throws Exception {
-        alerting.maintenance().create(Operator.development(), Optional.empty(), Optional.empty(), T0.minusSeconds(60),
-                T0.plusSeconds(3600), Optional.of("정기 점검"));
+        String windows = "/api/v1/maintenance-windows";
+        // 거절: 끝이 시작보다 앞 → 422, 대상 짝이 안 맞음 → 422, 모르는 칸 → 400, 읽기 관리자 → 403.
+        assertEquals(422, call(alerting, "POST", windows, window(T0.plusSeconds(60), T0, "")).status());
+        assertEquals(422, call(alerting, "POST", windows, "{\"scope_type\":\"device\",\"starts_at\":\""
+                + T0 + "\",\"ends_at\":\"" + T0.plusSeconds(60) + "\"}").status());
+        assertEquals(400, call(alerting, "POST", windows, "{\"repeat\":\"weekly\",\"starts_at\":\"" + T0
+                + "\",\"ends_at\":\"" + T0.plusSeconds(60) + "\"}").status());
+        Operator reader = new Operator(0, "viewer", Optional.empty(), Operator.Role.READ_ONLY);
+        assertEquals(403, AlertingFixture.call(alerting, "POST", windows, Map.of(),
+                window(T0.minusSeconds(60), T0.plusSeconds(3600), ""), reader).status());
+
+        AlertingApi.Response created = call(alerting, "POST", windows,
+                window(T0.minusSeconds(60), T0.plusSeconds(3600), ",\"reason\":\"정기 점검\""));
+        assertEquals(201, created.status(), created.body());
+        JsonObject window = json(created);
+        assertEquals("active", Fields.text(window, "state").orElseThrow());
+        long windowId = Fields.integer(window, "id").orElseThrow();
+
+        // 창 안의 발동: 알람은 만들고(in_maintenance) 통지하지 않는다(AL-D3).
         AlertingApi.Response response = fire(alerting, firing("m-1", "fire", FW, "0", "10.0.0.9", 1000, T0));
         assertEquals(List.of("maintenance"), outcomes(response));
         String alertId = AlertingFixture.alertId(response, 0).orElseThrow();
         JsonObject alert = json(call(alerting, "GET", "/api/v1/alerts/" + alertId, ""));
         assertEquals(Optional.of(true), Fields.bool(alert, "in_maintenance"));
+
+        // 목록·조회·고치기: 고치면 updated_at이 찬다. 다른 번호는 404.
+        JsonObject list = json(call(alerting, "GET", windows, ""));
+        assertEquals(1, Fields.array(list, "windows").orElseThrow().size());
+        assertEquals(404, call(alerting, "GET", windows + "/" + (windowId + 100), "").status());
+        assertEquals(404, call(alerting, "GET", windows + "/x", "").status());
+        AlertingApi.Response updated = call(alerting, "PUT", windows + "/" + windowId,
+                window(T0.minusSeconds(60), T0.plusSeconds(1800), ""));
+        assertEquals(200, updated.status(), updated.body());
+        assertTrue(Fields.text(json(updated), "updated_at").isPresent());
+
+        // 지우면 지금 끝난다 — 그 뒤의 발동은 통지한다. 지난 알람의 in_maintenance는 그대로다.
+        assertEquals(204, call(alerting, "DELETE", windows + "/" + windowId, "").status());
+        assertEquals(404, call(alerting, "DELETE", windows + "/" + windowId, "").status());
         Thread.sleep(300);
         assertTrue(console.isEmpty());
-        assertEquals(1, alerting.maintenance().upcoming(0).size());
+        assertEquals(List.of("opened"), outcomes(fire(alerting, firing("m-2", "fire", FW, "0", "10.0.0.8", 1000, T0))));
+        waitFor(() -> console.size() == 1);
+        assertEquals(Optional.of(true), Fields.bool(json(call(alerting, "GET", "/api/v1/alerts/" + alertId, "")),
+                "in_maintenance"));
+
+        // 끝난 창은 기본 목록에서 빠지고 include_ended=true로 보인다(시작 늦은 순, 커서).
+        call(alerting, "POST", windows, window(T0.minusSeconds(7200), T0.minusSeconds(3600), ""));
+        call(alerting, "POST", windows, window(T0.minusSeconds(9000), T0.minusSeconds(8000), ""));
+        assertEquals(0, Fields.array(json(call(alerting, "GET", windows, "")), "windows").orElseThrow().size());
+        JsonObject ended = json(AlertingFixture.call(alerting, "GET", windows,
+                Map.of("include_ended", List.of("true"), "limit", List.of("1")), "", Operator.development()));
+        assertEquals(Optional.of(true), Fields.bool(Fields.object(ended, "page").orElseThrow(), "has_more"));
+        String cursor = Fields.text(Fields.object(ended, "page").orElseThrow(), "next_cursor").orElseThrow();
+        JsonObject second = json(AlertingFixture.call(alerting, "GET", windows,
+                Map.of("include_ended", List.of("true"), "limit", List.of("1"), "cursor", List.of(cursor)), "",
+                Operator.development()));
+        JsonObject older = (JsonObject) Fields.array(second, "windows").orElseThrow().get(0);
+        assertEquals(T0.minusSeconds(9000).toString(), Fields.text(older, "starts_at").orElseThrow());
+    }
+
+    private static String window(Instant startsAt, Instant endsAt, String extra) {
+        return "{\"starts_at\":\"" + startsAt + "\",\"ends_at\":\"" + endsAt + "\"" + extra + "}";
     }
 
     @Test

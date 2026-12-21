@@ -18,6 +18,10 @@ final class Durations {
     /** 실시간 룰이 될 수 있는 창의 상한(alerting.md §4.1 "창 ≤ 15분"). */
     static final Duration REALTIME_MAX_WINDOW = Duration.ofMinutes(15);
 
+    /** 주기 룰 평가 간격의 하한·기본값(alerting.yaml "주기 룰 실행", alerting.md §4.2.4 #6). */
+    static final Duration MIN_EVALUATE_EVERY = Duration.ofSeconds(10);
+    static final String DEFAULT_EVALUATE_EVERY = "10s";
+
     private Durations() {
     }
 

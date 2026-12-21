@@ -3,8 +3,9 @@ package dev.clipsplatform.app.visibility.ops;
 // ingest 여럿의 큰 표 모으기 (docs/spec/ingest-config.md IC-D5·D8, ops-metrics.yaml GET /internal/metrics "큰 표는 요청할 때만").
 //
 // 1초 주기 수집(PipelineCollector)과 따로 돈다: 표가 크고(장비 10,000행, 미등록 출발지 65,536행) 화면이 초 단위로 볼
-// 값이 아니라서다. spec 권고 주기대로 장비별 수신은 5초, 미등록·후보는 10초마다 묻는다. 메모리에만 둔다(PostgreSQL에
-// 쓰지 않는다) — ingest를 재기동하면 그 ingest 몫은 처음부터 센다(spec).
+// 값이 아니라서다. 장비별 수신은 **바뀐 장비만**(devices_since 커서, ops-metrics.yaml S24) 1초마다 묻는다 — 로그 끊김 알람이 5초 안에
+// 나야 한다(alerting.md §4.2.4 #3, 작업 H33). 커서를 주지 않는 ingest(그 기능이 없는 판)에는 전에처럼 5초마다 표 전체를 묻는다.
+// 미등록·후보는 10초마다. 메모리에만 둔다(PostgreSQL에 쓰지 않는다) — ingest를 재기동하면 그 ingest 몫은 처음부터 센다(spec).
 //
 // 받은 값은 다른 프로세스의 응답이라 믿지 않는다(AGENTS.md §5.7): 모양·길이·범위를 보고, 틀린 행은 버린다.
 
@@ -17,6 +18,7 @@ import dev.clipsplatform.data.query.json.JsonParseException;
 import dev.clipsplatform.data.query.json.JsonString;
 import dev.clipsplatform.device.registry.IpAddresses;
 import java.net.URI;
+import java.net.URLEncoder;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
@@ -38,8 +40,17 @@ import java.util.regex.Pattern;
 /** 표 수집기. 스레드 안전하다(대상별 최신 값을 동시 맵에 바꿔 끼운다). */
 final class IngestTables implements AutoCloseable {
 
-    /** spec 권고: {@code include=devices} 5초. */
+    /** 수집 박자: {@code devices_since}로 바뀐 장비만 1초마다(ops-metrics.yaml "바뀐 장비만" 권고). */
+    static final Duration TICK = Duration.ofSeconds(1);
+
+    /** 표 전체를 다시 받는 간격(커서가 없을 때). spec 권고 {@code include=devices} 5초. */
     static final Duration DEVICES_INTERVAL = Duration.ofSeconds(5);
+
+    /** 미등록·후보 표 간격(spec 권고 10초). */
+    static final Duration LARGE_TABLES_INTERVAL = Duration.ofSeconds(10);
+
+    /** 커서 모양: 불투명하지만 질의 문자열에 다시 실어 보낸다 — 보이는 ASCII 128자까지만 받는다(ops-metrics.yaml by_device_cursor). */
+    private static final Pattern CURSOR = Pattern.compile("^[!-~]{1,128}$");
 
     /** 큰 표 응답 상한. 미등록 출발지 65,536행 × 한 행 수백 바이트를 담는다. 넘으면 그 회차는 실패로 본다. */
     static final int MAX_TABLE_BYTES = 32 * 1024 * 1024;
@@ -50,6 +61,9 @@ final class IngestTables implements AutoCloseable {
     /** 이보다 오래된 표는 "지금 지표를 못 받는다"로 본다(장비 수신 상태 unknown). 수집 주기 세 번. */
     static final Duration FRESH_FOR = DEVICES_INTERVAL.multipliedBy(3);
 
+    /** ops-metrics.yaml IngestMetrics.by_device maxItems(장비 수 상한). */
+    static final int MAX_DEVICES = 10_000;
+
     private static final Pattern CANDIDATE_ID = Pattern.compile("^[0-9a-f]{32}$");
 
     private static final System.Logger LOG = System.getLogger(IngestTables.class.getName());
@@ -58,8 +72,15 @@ final class IngestTables implements AutoCloseable {
     private final Clock clock;
     private final BoundedHttp http;
     private final Map<ScrapeTarget, Tables> latest = new ConcurrentHashMap<>();
+    /** 대상별 장비 표 따라가기 상태. 수집 스레드 하나만 쓴다. */
+    private final Map<ScrapeTarget, DeviceFeed> feeds = new ConcurrentHashMap<>();
     private final ScheduledExecutorService scheduler;
-    private long ticks;
+    private Instant lastLargeTables = Instant.MIN;
+
+    /** 장비 표 따라가기: 다음 커서와 마지막으로 표 전체를 받은 시각. */
+    private record DeviceFeed(Optional<String> cursor, Instant lastFull) {
+        static final DeviceFeed NONE = new DeviceFeed(Optional.empty(), Instant.MIN);
+    }
 
     IngestTables(List<ScrapeTarget> targets, Clock clock) {
         this.targets = targets.stream().filter(t -> ListenerView.INGEST.equals(t.process()))
@@ -72,30 +93,66 @@ final class IngestTables implements AutoCloseable {
 
     /** 주기 수집을 시작한다. */
     void start() {
-        scheduler.scheduleWithFixedDelay(this::tick, 0, DEVICES_INTERVAL.toMillis(), TimeUnit.MILLISECONDS);
+        scheduler.scheduleWithFixedDelay(this::tick, 0, TICK.toMillis(), TimeUnit.MILLISECONDS);
     }
 
-    /** 한 회차(5초마다). 짝수 회차에 미등록·후보도 묻는다(10초). */
+    /** 한 회차(1초마다). 10초마다 미등록·후보도 묻는다. */
     private void tick() {
         try {
-            collect(ticks++ % 2 == 0);
+            Instant now = clock.instant();
+            boolean large = !now.isBefore(lastLargeTables.plus(LARGE_TABLES_INTERVAL));
+            if (large) {
+                lastLargeTables = now;
+            }
+            collect(large, now);
         } catch (RuntimeException e) {
             // 수집 스레드가 죽으면 다시 돌지 않는다(ScheduledExecutorService). 남기고 다음 회차로 넘어간다.
             LOG.log(System.Logger.Level.WARNING, "ingest 표 수집 실패: {0}", e.getClass().getName());
         }
     }
 
-    /** 지금 한 번 모은다(테스트). */
+    /** 지금 한 번 모은다 — 장비 표는 커서가 있으면 바뀐 것만, 없으면 전체(기동 때 한 번, 테스트). */
     void collect(boolean withLargeTables) {
+        collect(withLargeTables, clock.instant());
+    }
+
+    private void collect(boolean withLargeTables, Instant now) {
         for (ScrapeTarget target : targets) {
-            String include = withLargeTables ? "devices,unregistered,candidates" : "devices";
-            Optional<JsonObject> metrics = fetch(target, include);
+            DeviceFeed feed = feeds.getOrDefault(target, DeviceFeed.NONE);
+            // 커서가 없는 ingest(바뀐 장비만 주는 기능이 없는 판)에는 표 전체를 5초마다만 묻는다 — 1초마다 1만 행을 받지 않게.
+            boolean devicesDue = feed.cursor().isPresent() || !now.isBefore(feed.lastFull().plus(DEVICES_INTERVAL));
+            if (!devicesDue && !withLargeTables) {
+                continue;
+            }
+            StringBuilder query = new StringBuilder("include=");
+            List<String> include = new ArrayList<>();
+            if (devicesDue) {
+                include.add("devices");
+            }
+            if (withLargeTables) {
+                include.add("unregistered");
+                include.add("candidates");
+            }
+            query.append(String.join(",", include));
+            if (devicesDue && feed.cursor().isPresent()) {
+                query.append("&devices_since=").append(URLEncoder.encode(feed.cursor().get(), StandardCharsets.UTF_8));
+            }
+            Optional<JsonObject> metrics = fetch(target, query.toString());
             Tables previous = latest.get(target);
             if (metrics.isEmpty()) {
+                // 커서를 버린다 — 다음 회차는 표 전체부터(앞 표에 바뀐 행을 덮으면 놓친 회차의 변화가 빠진다).
+                feeds.put(target, DeviceFeed.NONE);
                 latest.put(target, Tables.failed(target, previous));
                 continue;
             }
-            latest.put(target, parse(target, metrics.get(), withLargeTables, previous, clock.instant()));
+            JsonObject ingest = object(metrics.get(), "ingest");
+            boolean changedOnly = devicesDue && feed.cursor().isPresent()
+                    && text(ingest, "by_device_mode").filter("changed"::equals).isPresent();
+            if (devicesDue) {
+                Optional<String> cursor = text(ingest, "by_device_cursor").filter(c -> CURSOR.matcher(c).matches());
+                feeds.put(target, new DeviceFeed(cursor, changedOnly ? feed.lastFull() : now));
+            }
+            latest.put(target, parse(target, metrics.get(), devicesDue, changedOnly, withLargeTables, previous, now));
         }
     }
 
@@ -113,9 +170,9 @@ final class IngestTables implements AutoCloseable {
         return targets;
     }
 
-    private Optional<JsonObject> fetch(ScrapeTarget target, String include) {
+    private Optional<JsonObject> fetch(ScrapeTarget target, String query) {
         URI uri = URI.create("http://" + target.baseUrl().orElseThrow().getRawAuthority()
-                + "/internal/metrics?include=" + include);
+                + "/internal/metrics?" + query);
         HttpRequest request = BoundedHttp.get(uri, REQUEST_TIMEOUT, "ingest-tables");
         try {
             HttpResponse<byte[]> response = http.send(request).get(REQUEST_TIMEOUT.toMillis() * 2,
@@ -134,20 +191,39 @@ final class IngestTables implements AutoCloseable {
         }
     }
 
-    private static Tables parse(ScrapeTarget target, JsonObject metrics, boolean withLargeTables, Tables previous,
-            Instant now) {
+    /**
+     * 응답 → 표.
+     *
+     * @param withDevices 이번에 장비 표를 물었다. 아니면 앞 표를 그대로 둔다
+     * @param changedOnly 바뀐 장비만 왔다 — 앞 표에 덮어 쓴다(ops-metrics.yaml "바뀐 장비만")
+     */
+    private static Tables parse(ScrapeTarget target, JsonObject metrics, boolean withDevices, boolean changedOnly,
+            boolean withLargeTables, Tables previous, Instant now) {
         Optional<String> instance = target.instance().or(() -> text(metrics, "instance")
                 .filter(name -> name.length() <= 64 && ListenerView.LISTENER_ID.matcher(name).matches()));
         JsonObject ingest = metrics.find("ingest").filter(JsonObject.class::isInstance).map(JsonObject.class::cast)
                 .orElse(new JsonObject(Map.of()));
-        List<DeviceReceipt> devices = new ArrayList<>();
+        Optional<List<DeviceReceipt>> before = Optional.ofNullable(previous).flatMap(Tables::devices);
+        if (!withDevices) {
+            return new Tables(target, instance, Optional.ofNullable(previous).flatMap(Tables::collectedAt), before,
+                    withLargeTables ? Optional.of(unregistered(ingest)) : Optional.ofNullable(previous)
+                            .flatMap(Tables::unregistered),
+                    withLargeTables ? Optional.of(candidates(ingest)) : Optional.ofNullable(previous)
+                            .flatMap(Tables::candidates));
+        }
+        Map<Long, DeviceReceipt> merged = new java.util.LinkedHashMap<>();
+        if (changedOnly) {
+            before.ifPresent(rows -> rows.forEach(row -> merged.put(row.deviceId(), row)));
+        }
         for (JsonObject row : objects(ingest, "by_device")) {
             Optional<Long> id = count(row, "device_id").filter(v -> v >= 1);
-            if (id.isPresent()) {
-                devices.add(new DeviceReceipt(id.get(), count(row, "events_total"), rate(row, "eps"),
+            // 장비 수 상한(10,000) 밖으로 늘지 않게 — 바뀐 행 덮어쓰기가 표를 키우는 길이다.
+            if (id.isPresent() && (merged.containsKey(id.get()) || merged.size() < MAX_DEVICES)) {
+                merged.put(id.get(), new DeviceReceipt(id.get(), count(row, "events_total"), rate(row, "eps"),
                         time(row, "last_received_at")));
             }
         }
+        List<DeviceReceipt> devices = new ArrayList<>(merged.values());
         Optional<Unregistered> unregistered = withLargeTables
                 ? Optional.of(unregistered(ingest)) : Optional.ofNullable(previous).flatMap(Tables::unregistered);
         Optional<Candidates> candidates = withLargeTables

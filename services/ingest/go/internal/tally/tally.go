@@ -6,8 +6,11 @@
 package tally
 
 import (
+	"crypto/rand"
 	"net/netip"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -159,6 +162,7 @@ func (l *Local) Flush(u *Unregistered, d *Devices) {
 		l.used = 0
 	}
 	if len(l.dev) > 0 {
+		bumped := false
 		d.mu.Lock()
 		for id, le := range l.dev {
 			e := d.m[id]
@@ -172,8 +176,17 @@ func (l *Local) Flush(u *Unregistered, d *Devices) {
 			}
 			e.count += le.count
 			if le.last > e.last {
+				// 바뀜 표시는 초가 넘어갈 때만 한다 — 같은 초 안에 여러 번 받은 장비가 매번 "바뀐" 행이 되지 않게
+				// (ops-metrics.yaml "바뀐 장비만"). 배치마다 장비당 나눗셈 두 번뿐이라 이벤트 경로 비용은 그대로다.
+				if le.last/usPerSecond != e.last/usPerSecond || e.changed == 0 {
+					e.changed = d.gen + 1
+					bumped = true
+				}
 				e.last = le.last
 			}
+		}
+		if bumped {
+			d.gen++
 		}
 		d.mu.Unlock()
 		clear(l.dev)
@@ -281,9 +294,17 @@ type DeviceCount struct {
 
 type devEntry struct {
 	count, prev uint64
-	last        int64
-	eps         float64
+	// changed는 last의 초가 마지막으로 바뀐 세대(Devices.gen)다. 0이면 아직 표시한 적 없다.
+	changed uint64
+	last    int64
+	eps     float64
 }
+
+// usPerSecond는 수신 시각(µs)을 초로 내리는 값이다.
+const usPerSecond = int64(time.Second / time.Microsecond)
+
+// maxCursorLen은 받는 커서 길이 상한이다(ops-metrics.yaml devices_since maxLength 128). 넘으면 모르는 커서다.
+const maxCursorLen = 128
 
 // Devices는 장비별 수신 누적이다. 스레드 안전.
 type Devices struct {
@@ -291,10 +312,17 @@ type Devices struct {
 	limit   int
 	m       map[uint64]*devEntry
 	dropped uint64
+	// gen은 "바뀜" 세대 번호다. 어떤 장비의 마지막 수신 초가 바뀐 Flush마다 하나 오른다(단조 증가). 커서의 증가 번호다.
+	gen uint64
+	// boot은 이 누적의 기동 식별자다. 다른 프로세스·재시작 전 커서를 모르는 커서로 가르려고 커서 앞에 붙인다.
+	boot string
 }
 
 // NewDevices는 장비 수 상한이 limit인 누적을 만든다. 상한은 장비 수 상한(10,000)과 같다 — 삭제된 장비는 Retain이 지운다.
-func NewDevices(limit int) *Devices { return &Devices{limit: limit, m: map[uint64]*devEntry{}} }
+func NewDevices(limit int) *Devices {
+	// rand.Text는 암호학적 난수원에서 26자(base32)를 만든다. 추측 방지가 목적은 아니지만 재시작 사이 충돌이 없어야 한다.
+	return &Devices{limit: limit, m: map[uint64]*devEntry{}, boot: rand.Text()}
+}
 
 // Retain은 keep이 false인 장비를 지운다(삭제된 장비, 새 스냅샷 적용 뒤).
 func (d *Devices) Retain(keep func(uint64) bool) {
@@ -319,14 +347,44 @@ func (d *Devices) Tick(window float64) {
 	}
 }
 
-// Snapshot은 장비별 수신이다(번호 오름차순).
-func (d *Devices) Snapshot() []DeviceCount {
+// Since는 커서 cursor 뒤로 마지막 수신 시각(초 단위로 내림)이 바뀐 장비만 돌려준다(ops-metrics.yaml "바뀐 장비만", S24).
+// 반환: 행(번호 오름차순), changed(true면 바뀐 장비만, false면 표 전체), 다음 요청에 줄 커서.
+// cursor가 빈 문자열이거나 이 누적이 만든 것이 아니면(재시작·다른 instance·길이 초과·깨진 값·앞으로의 세대) 표 전체를 준다.
+// 커서는 불투명하다 — 형식("<기동 식별자>-<세대>")은 이 패키지 안의 약속이고 호출자가 해석하지 않는다. 스레드 안전.
+//
+// 행과 다음 커서는 같은 잠금 안에서 읽는다 — 그 뒤의 Flush는 더 큰 세대를 매기므로 다음 요청에서 빠지는 바뀜이 없다.
+func (d *Devices) Since(cursor string) (rows []DeviceCount, changed bool, next string) {
 	d.mu.Lock()
-	out := make([]DeviceCount, 0, len(d.m))
+	since, ok := d.parseCursor(cursor)
+	n := len(d.m)
+	if ok {
+		n = 0 // 바뀐 행 수는 미리 모른다. 1초 주기 조회는 대개 몇 행이라 작게 시작한다
+	}
+	out := make([]DeviceCount, 0, n)
 	for id, e := range d.m {
+		if ok && e.changed <= since {
+			continue
+		}
 		out = append(out, DeviceCount{DeviceID: id, Count: e.count, EPS: e.eps, LastSeen: time.UnixMicro(e.last).UTC()})
 	}
+	next = d.boot + "-" + strconv.FormatUint(d.gen, 10)
 	d.mu.Unlock()
 	sort.Slice(out, func(i, j int) bool { return out[i].DeviceID < out[j].DeviceID })
-	return out
+	return out, ok, next
+}
+
+// parseCursor는 커서의 세대를 꺼낸다. 이 누적의 것이고 지금 세대를 넘지 않을 때만 ok. d.mu 아래에서 부른다.
+func (d *Devices) parseCursor(cursor string) (uint64, bool) {
+	if cursor == "" || len(cursor) > maxCursorLen {
+		return 0, false
+	}
+	boot, genText, found := strings.Cut(cursor, "-")
+	if !found || boot != d.boot {
+		return 0, false
+	}
+	gen, err := strconv.ParseUint(genText, 10, 64)
+	if err != nil || gen > d.gen {
+		return 0, false
+	}
+	return gen, true
 }

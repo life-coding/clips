@@ -62,7 +62,11 @@ func TestModulesFollowSnapshot(t *testing.T) {
 // TestIncludeTables는 큰 표를 include로 고를 때만 담는지 본다(ops-metrics.yaml GET /internal/metrics).
 func TestIncludeTables(t *testing.T) {
 	r := New(3, nil, nil, time.Second)
-	r.Extras.Devices = func() []DeviceCounter { return []DeviceCounter{{DeviceID: 7, EventsTotal: U64(1)}} }
+	var gotSince string
+	r.Extras.Devices = func(since string) DeviceTable {
+		gotSince = since
+		return DeviceTable{Rows: []DeviceCounter{{DeviceID: 7, EventsTotal: U64(1)}}, Changed: since == "c1", Cursor: "c2"}
+	}
 	r.Extras.Unregistered = func(rows bool) *UnregisteredTable {
 		t := &UnregisteredTable{Tracked: 1, Limit: 65536}
 		if rows {
@@ -83,7 +87,16 @@ func TestIncludeTables(t *testing.T) {
 	if pm := get(""); pm.Ingest.ByDevice != nil || pm.Ingest.Unregistered.Sources != nil || *pm.Ingest.UnregisteredDevices != 1 {
 		t.Fatalf("기본 응답에 큰 표가 있다: %+v", pm.Ingest)
 	}
-	if pm := get("?include=devices,unregistered,nope"); len(pm.Ingest.ByDevice) != 1 || len(pm.Ingest.Unregistered.Sources) != 1 {
+	if pm := get("?include=devices,unregistered,nope"); len(pm.Ingest.ByDevice) != 1 || len(pm.Ingest.Unregistered.Sources) != 1 ||
+		pm.Ingest.ByDeviceMode != DeviceModeFull || pm.Ingest.ByDeviceCursor != "c2" || gotSince != "" {
 		t.Fatalf("include 응답: %+v", pm.Ingest)
+	}
+	// S24: devices_since를 그대로 넘기고, 바뀐 장비만이면 by_device_mode가 changed다.
+	if pm := get("?include=devices&devices_since=c1"); pm.Ingest.ByDeviceMode != DeviceModeChanged || gotSince != "c1" {
+		t.Fatalf("devices_since 응답: %+v (since %q)", pm.Ingest, gotSince)
+	}
+	// devices를 고르지 않으면 커서·모드를 담지 않는다.
+	if pm := get("?include=unregistered&devices_since=c1"); pm.Ingest.ByDeviceMode != "" || pm.Ingest.ByDeviceCursor != "" {
+		t.Fatalf("devices 없이 모드·커서가 있다: %+v", pm.Ingest)
 	}
 }

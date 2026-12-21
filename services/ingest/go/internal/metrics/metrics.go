@@ -168,8 +168,9 @@ type Extras struct {
 	Unregistered func(rows bool) *UnregisteredTable
 	Candidates   func(rows bool) *CandidateTable
 	Quarantine   func() *QuarantineUsage
-	Devices      func() []DeviceCounter
-	DevicesTick  func(window float64)
+	// Devices는 장비별 수신 표다. since는 요청의 devices_since(없으면 빈 문자열)다 — 모르는 커서면 표 전체를 준다.
+	Devices     func(since string) DeviceTable
+	DevicesTick func(window float64)
 	// IO는 저장소 디스크·상한 삭제 지표다. nil이거나 nil을 돌려주면 io를 내지 않는다(저장을 띄우지 않은 구성).
 	IO func() *IOMetrics
 }
@@ -301,8 +302,9 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	body := *snap
-	if inc := req.URL.Query().Get("include"); inc != "" {
-		if b := r.withTables(inc); b != nil {
+	q := req.URL.Query()
+	if inc := q.Get("include"); inc != "" {
+		if b := r.withTables(inc, q.Get("devices_since")); b != nil {
 			body = b
 		}
 	}
@@ -311,8 +313,8 @@ func (r *Registry) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 }
 
 // withTables는 마지막 스냅샷에 include로 고른 큰 표를 더한 응답이다(ops-metrics.yaml GET /internal/metrics "큰 표는 요청할
-// 때만"). 모르는 값은 무시한다. 고른 것이 없으면 nil.
-func (r *Registry) withTables(include string) []byte {
+// 때만"). 모르는 값은 무시한다. 고른 것이 없으면 nil. since는 devices_since다(devices를 고를 때만 뜻이 있다, S24).
+func (r *Registry) withTables(include, since string) []byte {
 	last := r.last.Load()
 	if last == nil || last.Ingest == nil {
 		return nil
@@ -339,10 +341,16 @@ func (r *Registry) withTables(include string) []byte {
 	pm.Ingest = &ing
 	x := r.Extras
 	if devices && x.Devices != nil {
-		ing.ByDevice = x.Devices()
+		t := x.Devices(since)
+		ing.ByDevice = t.Rows
 		if ing.ByDevice == nil {
 			ing.ByDevice = []DeviceCounter{}
 		}
+		ing.ByDeviceMode = DeviceModeFull
+		if t.Changed {
+			ing.ByDeviceMode = DeviceModeChanged
+		}
+		ing.ByDeviceCursor = t.Cursor
 	}
 	if unreg && x.Unregistered != nil {
 		ing.Unregistered = x.Unregistered(true)

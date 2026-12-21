@@ -18,6 +18,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"runtime/debug"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -254,14 +255,14 @@ func (a *App) wireMetrics() {
 			return a.sync.State()
 		},
 		DevicesTick: devs.Tick,
-		Devices: func() []metrics.DeviceCounter {
-			rows := devs.Snapshot()
+		Devices: func(since string) metrics.DeviceTable {
+			rows, changed, cursor := devs.Since(since)
 			out := make([]metrics.DeviceCounter, 0, len(rows))
 			for _, r := range rows {
 				out = append(out, metrics.DeviceCounter{DeviceID: r.DeviceID, EventsTotal: metrics.U64(r.Count),
 					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano))})
 			}
-			return out
+			return metrics.DeviceTable{Rows: out, Changed: changed, Cursor: cursor}
 		},
 		Unregistered: func(rows bool) *metrics.UnregisteredTable {
 			tracked, limit, evicted, since := unreg.Stats()
@@ -600,7 +601,14 @@ func (a *App) journalMetrics() (*metrics.JournalStream, []metrics.ConsumerLag) {
 		Segments:                  metrics.U64(uint64(stats.Segments)),
 		SegmentsDeletedTotal:      metrics.U64(wm.SegmentsDeletedTotal),
 		SegmentsForceDeletedTotal: metrics.U64(wm.SegmentsForceDeletedTotal),
-		BytesUsed:                 metrics.U64(uint64(max(stats.BytesUsed, 0))),
+		// 지운 분량·보류(S29). 강제 삭제 레코드 수가 0이 아니면 저장되지 않은 로그를 잃었다(streams.md §3.2).
+		SegmentsDeletedBytesTotal:          metrics.U64(wm.SegmentsDeletedBytesTotal),
+		SegmentsForceDeletedBytesTotal:     metrics.U64(wm.SegmentsForceDeletedBytesTotal),
+		RecordsForceDeletedUnconsumedTotal: metrics.U64(wm.ForceDeletedUnconsumedRecordsTotal),
+		HoldBytes:                          metrics.U64(uint64(max(wm.HoldBytes, 0))),
+		HoldLimitBytes:                     metrics.U64(uint64(max(wm.HoldLimitBytes, 0))),
+		HoldReleased:                       holdReleases(wm.HoldReleasedTotal),
+		BytesUsed:                          metrics.U64(uint64(max(stats.BytesUsed, 0))),
 	}
 	out := make([]metrics.ConsumerLag, 0, len(lags))
 	for _, l := range lags {
@@ -611,6 +619,28 @@ func (a *App) journalMetrics() (*metrics.JournalStream, []metrics.ConsumerLag) {
 		})
 	}
 	return stream, out
+}
+
+// maxHoldReleases는 ops-metrics.yaml JournalStream.hold_released maxItems다.
+const maxHoldReleases = 256
+
+// holdReleases는 보류 해제 횟수를 계약 모양(소비자·이유 순, 상한 256)으로 바꾼다. 없으면 빈 배열이다 — null이 아니라
+// "아직 풀린 적 없음"이다. 소비자 이름은 Journal이 offset 파일 이름(forward-*)으로 정한 것이라 바깥 입력이 아니다.
+func holdReleases(totals map[journal.HoldReleaseKey]uint64) []metrics.HoldRelease {
+	out := make([]metrics.HoldRelease, 0, min(len(totals), maxHoldReleases))
+	for key, total := range totals {
+		out = append(out, metrics.HoldRelease{Consumer: key.Consumer, Reason: key.Reason, Total: total})
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Consumer != out[j].Consumer {
+			return out[i].Consumer < out[j].Consumer
+		}
+		return out[i].Reason < out[j].Reason
+	})
+	if len(out) > maxHoldReleases {
+		out = out[:maxHoldReleases]
+	}
+	return out
 }
 
 // liveModules는 저장 소비자에게 지금 판의 사용자 모듈을 알려 준다(clickhouse.ModuleSource). 사용자 로그 유형은 실행 중에
