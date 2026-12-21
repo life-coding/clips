@@ -2,6 +2,7 @@
 #
 # 명세: docs/spec/alerting.md **확정 v2** (2026-12-21) — §4.3 룰 표현, §4.4 기본 알람, §4.5 상태 모델, §4.6 통지 채널,
 #       §4.7 미리보기, §4.8 데이터 모델, §4.9 #2·#4·#5, 결정 AL-D2~D26
+# S28: 유지보수 창 경로(§4.9 "GET·POST /api/v1/maintenance-windows", AL-R4·AL-D3, 반복은 MVP 밖 — AL-D27), 권한 분류(access.md 확정 v1)
 # 구현: H(server 알람 저장소·통지 발송기·상태 평가기·주기 룰), R(realtime 서비스 — 내부 경로), J(콘솔)
 # 룰 콘텐츠 형식: spec/content/alert-rule.schema.json. realtime ↔ server 규약: spec/interfaces/realtime-alerting.md
 #
@@ -11,7 +12,7 @@ openapi: 3.1.0
 info:
   title: 데이터 플랫폼 — 알람
   version: 0.0.0
-  summary: 알람 목록·처리, 알람 룰(기본 룰 덮어쓰기·사용자 룰·7일 미리보기), 통지 채널·시험 발송, Webhook 발신 본문, realtime 내부 경로
+  summary: 알람 목록·처리, 알람 룰(기본 룰 덮어쓰기·사용자 룰·7일 미리보기), 통지 채널·시험 발송, 유지보수 창, Webhook 발신 본문, realtime 내부 경로
   description: |
     # 버전과 변경 규칙
 
@@ -28,7 +29,7 @@ info:
        └── POST /internal/alerting/firings (발동 묶음) ─▶ server 알람 저장소 ◀── 상태 평가기(health) · 스케줄러(periodic)
                                                           │ 묶기·억제·유지보수 창·처리 상태
                                                           └─▶ 통지 발송기 ── 메일(SMTP) · Webhook(아래 webhooks) · 화면
-    콘솔 ── /api/v1/alerts · /api/v1/alert-rules · /api/v1/notification-channels
+    콘솔 ── /api/v1/alerts · /api/v1/alert-rules · /api/v1/notification-channels · /api/v1/maintenance-windows
     ```
 
     알림은 Journal `event` 스트림을 거치지 않는다(§4.1 — 5초 예산). 이력 사본은 server가 `event` 스트림에 쓴다(이 계약 밖).
@@ -97,10 +98,24 @@ info:
     받는 쪽은 (1) 같은 방법으로 계산해 **상수 시간**으로 비교하고, (2) 타임스탬프가 지금과 **5분 넘게** 차이 나면 버린다(재전송 공격). 서명 키는 채널마다
     다르고 쓰기 전용이다(AL-N9). 키를 바꾸면 그 순간부터 새 키로만 서명한다. `v1`은 서명 방식의 판이다 — 방식을 바꾸면 `v2=`를 **함께** 보내는 기간을 둔다.
 
-    **안전 규칙(§4.6, 설정은 관리자만):** URL은 `https`(HTTP는 채널 `allow_http: true`일 때만). 링크 로컬(`169.254.0.0/16`, `fe80::/10`)·루프백·미지정(`0.0.0.0`, `::`)
+    **안전 규칙(§4.6, 설정은 일반 관리자 이상 — `change`):** URL은 `https`(HTTP는 채널 `allow_http: true`일 때만). 링크 로컬(`169.254.0.0/16`, `fe80::/10`)·루프백·미지정(`0.0.0.0`, `::`)
     대상은 저장 때와 **보낼 때마다**(이름 풀이 결과로) 거절한다 — 사설망은 허용한다(AL-N4·AL-D18). 리다이렉트를 따라가지 않는다(3xx = 실패). 응답 본문은
     저장하지 않고 상태 코드·시간만 남긴다. 본문에 원본 로그를 넣지 않는다 — 룰·심각도·묶음 키 값·건수·시각·콘솔 링크만. 본문 상한 16 KiB(묶음 키 값은
     키당 256자에서 자른다).
+
+    # 유지보수 창 (§4.8 `maintenance_window`, AL-R4·AL-D3, S28)
+
+    계획된 정지(장비 교체 등) 동안 알람은 **만들되 통지하지 않는다**(AL-D3) — 알람은 `in_maintenance: true`, 발동 결과는 `maintenance`,
+    통지 기록은 `skipped`다. 창은 **단발**(시작·끝 시각 하나)만 있다. **반복(매주 토요일 02~04시 같은)은 MVP 밖**이다(AL-D27) — alerting.md에
+    반복의 형식이 없어서 정하지 않았다. 반복이 필요하면 창을 여러 개 만든다. 나중에 반복을 더할 때는 `MaintenanceWindowSpec`에 선택 칸을 더한다(추가 변경).
+
+    | 규칙 | 내용 |
+    |---|---|
+    | 대상 | `scope_type`·`scope_id`를 **함께** 주거나 함께 뺀다. 빼면 테넌트 전체다. 발동의 대상(`Firing.scope_id`)과 같은 값끼리만 맞춘다 — 장비 창은 그 장비 알람만 막는다 |
+    | 시간 | `[starts_at, ends_at)` 반열린 구간. `ends_at`이 `starts_at`보다 뒤여야 한다(`422 data.alerting.maintenance-rejected`) |
+    | 판정 시각 | server가 **발동을 받은 시각**으로 판정한다(늦게 판정된 발동도 받은 시각 — 창이 끝난 뒤 들어온 밀린 발동은 통지한다) |
+    | 바꾸기·지우기 | 지난 알람의 `in_maintenance`는 그대로다(그때의 판정 기록). 지금부터의 발동만 새 창으로 판정한다 |
+    | 감사 | 만들기·고치기·지우기는 감사 이벤트(`alerts:maintenance:write`, 전후 — AL-R8, access.md AC-R15) |
 
     # 7일 미리보기 (§4.7, AL-R12·AL-D26)
 
@@ -110,16 +125,22 @@ info:
 
     # 권한
 
-    `x-permission`은 ADR-0003 형식의 **제안**이다(common.yaml §5). 룰·채널을 바꾸는 요청은 감사 이벤트로 변경 전후를 남긴다 — 비밀 값은 남기지 않는다(AL-N9).
+    `x-permission`은 ADR-0003 형식의 권한 문자열이고 서버가 분류(굵은 권한)를 정하는 데 쓴다(common.yaml §5, S28 — access.md 확정 v1).
+    룰·채널·유지보수 창을 바꾸는 요청은 감사 이벤트로 변경 전후를 남긴다 — 비밀 값은 남기지 않는다(AL-N9). 알람 처리(확인·담당·해결·메모)는
+    알람 활동(`AlertActivity`, AL-R8)에 남고 **감사 이벤트는 MVP 다음**이다(AC-D4).
 
     | 권한 | 연산 |
     |---|---|
-    | `alerts:alert:read` | 알람 목록·상세 |
-    | `alerts:alert:manage` | 확인·담당·해결·다시 열기·메모 (ADR-0003 예시) |
-    | `alerts:rule:read` | 룰 목록·조회 |
-    | `alerts:rule:write` | 사용자 룰 만들기·고치기·지우기, 기본 룰 덮어쓰기, 미리보기 |
-    | `alerts:channel:read` | 채널 목록·조회(비밀 값 없이) |
-    | `alerts:channel:write` | 채널 만들기·고치기·지우기·시험 발송 (**관리자** — 알람 내용이 나가는 길이다, §4.6) |
+    | 권한 | 분류 | 연산 |
+    |---|---|---|
+    | `alerts:alert:read` | `view` | 알람 목록·상세 |
+    | `alerts:alert:manage` | `change` | 확인·담당·해결·다시 열기·메모 (ADR-0003 예시). 읽기 관리자는 못 한다(AC-R11) |
+    | `alerts:rule:read` | `view` | 룰 목록·조회 |
+    | `alerts:rule:write` | `change` | 사용자 룰 만들기·고치기·지우기, 기본 룰 덮어쓰기, 미리보기 |
+    | `alerts:channel:read` | `view` | 채널 목록·조회(비밀 값 없이) |
+    | `alerts:channel:write` | `change` | 채널 만들기·고치기·지우기·시험 발송 (일반 관리자 이상 — 알람 내용이 나가는 길이다, §4.6. 통제는 감사가 맡는다, access.md §4.2) |
+    | `alerts:maintenance:read` | `view` | 유지보수 창 목록·조회 (S28) |
+    | `alerts:maintenance:write` | `change` | 유지보수 창 만들기·고치기·지우기 (S28) |
 
     # 노출
 
@@ -140,6 +161,8 @@ tags:
     description: 알람 룰 (AL-R1·R11·R12)
   - name: notification-channels
     description: 통지 채널 (AL-R10)
+  - name: maintenance-windows
+    description: 유지보수 창 (AL-R4·AL-D3, S28)
   - name: internal
     description: realtime ↔ server 내부 경로. 외부 노출 금지 (ADR-0008)
 
@@ -895,6 +918,142 @@ paths:
         '429':
           $ref: 'common.yaml#/components/responses/TooManyRequests'
 
+  # ---------------------------------------------------------------- 유지보수 창 (S28)
+
+  /api/v1/maintenance-windows:
+    get:
+      tags: [maintenance-windows]
+      operationId: listMaintenanceWindows
+      summary: 유지보수 창 목록 (시작 순)
+      description: 기본은 **끝나지 않은** 창(`ends_at > 지금`)만 준다. 지난 창도 보려면 `include_ended=true`(시작 늦은 순).
+      x-permission: 'alerts:maintenance:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: include_ended
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 창 목록
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceWindowListResponse'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+    post:
+      tags: [maintenance-windows]
+      operationId: createMaintenanceWindow
+      summary: 유지보수 창 만들기 (단발 — 반복은 MVP 밖, AL-D27)
+      description: |
+        | 거절 | 응답 |
+        |---|---|
+        | `ends_at` ≤ `starts_at`, `scope_type`·`scope_id` 짝이 안 맞음, 모르는 대상 종류 | `422 data.alerting.maintenance-rejected` |
+      x-permission: 'alerts:maintenance:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceWindowSpec'
+      responses:
+        '201':
+          description: 만든 창
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceWindow'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+
+  /api/v1/maintenance-windows/{windowId}:
+    parameters:
+      - $ref: '#/components/parameters/MaintenanceWindowId'
+    get:
+      tags: [maintenance-windows]
+      operationId: getMaintenanceWindow
+      summary: 유지보수 창 하나
+      x-permission: 'alerts:maintenance:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 창
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceWindow'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    put:
+      tags: [maintenance-windows]
+      operationId: updateMaintenanceWindow
+      summary: 유지보수 창 고치기 (전체 바꾸기)
+      description: 끝난 창도 고칠 수 있지만 지난 알람의 `in_maintenance`는 바뀌지 않는다(info.description "유지보수 창"). 거절은 만들기와 같다.
+      x-permission: 'alerts:maintenance:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MaintenanceWindowSpec'
+      responses:
+        '200':
+          description: 고친 창
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MaintenanceWindow'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+    delete:
+      tags: [maintenance-windows]
+      operationId: deleteMaintenanceWindow
+      summary: 유지보수 창 지우기 (진행 중이면 지금 끝난다)
+      x-permission: 'alerts:maintenance:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 지웠다
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+
   # ---------------------------------------------------------------- 내부 (realtime ↔ server)
 
   /internal/alerting/rules/snapshot:
@@ -1096,6 +1255,12 @@ components:
       required: true
       schema:
         $ref: '#/components/schemas/ChannelId'
+    MaintenanceWindowId:
+      name: windowId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/MaintenanceWindowId'
 
   responses:
     AlertTransitioned:
@@ -2411,3 +2576,87 @@ components:
               error:
                 type: ['string', 'null']
                 maxLength: 512
+
+    # ---------- 유지보수 창 (S28) ----------
+
+    MaintenanceWindowId:
+      description: 유지보수 창 번호. server가 발급하고 다시 쓰지 않는다.
+      type: integer
+      format: int64
+      minimum: 1
+
+    MaintenanceWindowSpec:
+      title: 유지보수 창 (요청)
+      description: |
+        단발 창(AL-D27). `scope_type`·`scope_id`는 함께 주거나 함께 뺀다(빼면 테넌트 전체) — 짝이 안 맞으면 `422 data.alerting.maintenance-rejected`.
+      type: object
+      additionalProperties: false
+      required: [starts_at, ends_at]
+      properties:
+        scope_type:
+          oneOf:
+            - $ref: '#/components/schemas/AlertScopeType'
+            - type: 'null'
+        scope_id:
+          description: 대상 값(`Alert.scope_id`와 같은 값 공간 — 장비 ID 10진수, 프로세스 이름 …).
+          type: ['string', 'null']
+          minLength: 1
+          maxLength: 128
+        starts_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        ends_at:
+          description: 끝(제외). `starts_at`보다 뒤.
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        reason:
+          description: 사유(화면 표시, 예 "방화벽 교체"). 적대적 입력처럼 다룬다 — 화면은 글자로만 보인다.
+          type: ['string', 'null']
+          maxLength: 512
+
+    MaintenanceWindow:
+      title: 유지보수 창 (응답)
+      description: '`MaintenanceWindowSpec`의 칸 + server가 붙이는 칸.'
+      type: object
+      additionalProperties: false
+      required: [id, scope_type, scope_id, starts_at, ends_at, reason, state, created_at, created_by]
+      properties:
+        id:
+          $ref: '#/components/schemas/MaintenanceWindowId'
+        scope_type:
+          description: 테넌트 전체면 `null`.
+          oneOf:
+            - $ref: '#/components/schemas/AlertScopeType'
+            - type: 'null'
+        scope_id:
+          type: ['string', 'null']
+          maxLength: 128
+        starts_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        ends_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        reason:
+          type: ['string', 'null']
+          maxLength: 512
+        state:
+          description: '지금 시각 기준 — `scheduled` 시작 전 / `active` 진행 중 / `ended` 끝남'
+          type: string
+          enum: [scheduled, active, ended]
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        created_by:
+          $ref: '#/components/schemas/Actor'
+        updated_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    MaintenanceWindowListResponse:
+      type: object
+      additionalProperties: false
+      required: [windows, page]
+      properties:
+        windows:
+          type: array
+          items:
+            $ref: '#/components/schemas/MaintenanceWindow'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'

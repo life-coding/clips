@@ -42,7 +42,7 @@ info:
     | §9-4 새 공통·카테고리 필드는 만들 수 없다 | `promote`의 대상은 `GET /api/v1/ingest/ocsf/classes`에 있는 **기존** 필드뿐이다 |
     | §9-5 사용자 번호 범위 | 사용자 로그 유형의 `module_id`·장비 고유 필드의 `field_id`는 메타데이터 저장소 대장이 빌드 대장과 겹치지 않는 범위(기본안 10억 이상)에서 발급한다 |
     | §9-6 불변 버전, 적용 = 활성 지정, 되돌리기 = 이전 버전 지정 | `versions`, `activations` |
-    | §9-7 관리자 권한, 감사로그 | 적용·되돌리기·초안 저장·버리기를 감사로그(ADR-0006)에 남긴다 |
+    | §9-7 관리자 권한, 감사로그 | 바꾸기는 `change`(일반 관리자 이상, S28 — access.md AC-D2). 적용·되돌리기·초안 저장·버리기를 감사로그(ADR-0006)에 남긴다 |
     | §5 승격 / 경로만 매핑 / `unmapped` | `FieldDisposition`의 `promote` / `path_only` / `unmapped` (+ `drop`) |
 
     # 처음 보는 로그 종류의 원본: 7일 격리 보관 (IC-D1, 2026-12-06 — 2026-12-03 "저장하지 않는다"를 바꿨다)
@@ -53,7 +53,7 @@ info:
 
     | 규칙 | 내용 |
     |---|---|
-    | 1 | 후보 줄의 **원본은 ingest 로컬 디스크에 7일(1 GiB 상한) 격리 보관한다**(ingest-config.md §4.10). 검색·전송·AI 보조에 쓰지 않는다. 관리자만 `GET /api/v1/ingest/candidates/{candidateId}/quarantine`으로 보고, 조회는 감사 이벤트다(IC-N13). 후보 카운터는 ingest가 세고 server가 합친다(IC-D5). 재시작하면 카운터는 처음부터 세지만 격리 원본은 남는다 |
+    | 1 | 후보 줄의 **원본은 ingest 로컬 디스크에 7일(1 GiB 상한) 격리 보관한다**(ingest-config.md §4.10). 검색·전송·AI 보조에 쓰지 않는다. `GET /api/v1/ingest/candidates/{candidateId}/quarantine`으로 본다 — 보기(`view`)라 세 계정 종류 모두(AC-D1), 조회 감사는 MVP 다음(AC-D4, S28). 후보 카운터는 ingest가 세고 server가 합친다(IC-D5). 재시작하면 카운터는 처음부터 세지만 격리 원본은 남는다 |
     | 1-1 | 로그 유형을 적용한 뒤 `POST /api/v1/ingest/candidates/{candidateId}/reprocess`로 격리분을 새 로그 유형으로 다시 읽어 저장한다(수신 시각 유지, 후보당 한 번, IC-R18) |
     | 2 | 원본은 `GET /api/v1/ingest/unmatched/stream`(SSE)으로 **지금 보고 있는 화면에만** 흘려보낸다. 구독자가 없으면 원본은 카운터만 남기고 버려진다. 재연결해도 놓친 원본은 다시 오지 않는다 |
     | 3 | 관리자가 고른 샘플만 매핑 초안(`MappingVersion.samples`)에 함께 저장한다. 미리보기·검증과 이후 재검증에 쓴다. 상한이 있고(아래), 관리자만 본다 |
@@ -61,9 +61,15 @@ info:
 
     # 권한
 
-    모든 경로가 **수신 설정 관리자**만 쓸 수 있다. 권한 검사는 server가 한다(docs/coding-rules.md §3.3).
-    권한 이름은 ADR-0003 권한 모델에서 정한다(결정 필요 D6). 권한이 없으면 `403 common.forbidden`이다.
-    미등록 로그 샘플은 **원본 로그**라 개인정보가 들어 있을 수 있다(docs/coding-rules.md §3.5) — 일반 검색 권한으로 열지 않는다.
+    권한 검사는 server가 한다(docs/coding-rules.md §3.3). 분류는 각 연산의 `x-permission`으로 정한다(common.yaml §5, S28 — access.md 확정 v1):
+
+    | 분류 | 연산 | 계정 종류 |
+    |---|---|---|
+    | `view` (`ingest:config:read`·`ingest:quarantine:read`) | 후보·로그 유형·판·적용 이력·OCSF class 조회, 격리분 원본, 실시간 원본 보기 | 세 종류 모두 — **원본(격리분·미등록 로그 포함)도 보기다**(AC-D1) |
+    | `change` (`ingest:config:write`) | 후보 상태, 로그 유형 만들기·초안 저장·버리기·적용, 제안·미리보기(편집 도구라 바꾸기 쪽에 둔다 — 알람·전송 미리보기와 같다), 재처리 | 일반 관리자 이상 |
+
+    권한이 없으면 `403 common.forbidden`이다. 원본에는 개인정보가 들어 있을 수 있다(docs/coding-rules.md §3.5) — 그래서 검색·전송·AI 보조로 내보내지 않는다(IC-N13).
+    원본 조회 감사는 MVP 다음이다(AC-D4). 적용·초안 저장·버리기는 수신 설정 변경이라 감사에 남는다(`ingest:config:write`, AC-R15).
 
     # 상한 (docs/coding-rules.md §3.1)
 
@@ -100,6 +106,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: listCandidates
+      x-permission: 'ingest:config:read'
       summary: 미등록 로그 후보 목록
       description: |
         처음 보는 로그 종류 후보와 **카운터**다(원본은 담지 않는다). 기본 정렬은 `last_seen` 내림차순이다.
@@ -144,6 +151,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: getCandidate
+      x-permission: 'ingest:config:read'
       summary: 미등록 후보 하나
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -172,6 +180,7 @@ paths:
     put:
       tags: [onboarding]
       operationId: setCandidateStatus
+      x-permission: 'ingest:config:write'
       summary: 후보를 무시하거나 되살린다
       description: |
         `ignored`로 두면 목록 기본값에서 빠지고 스트림에서도 그 후보의 원본을 보내지 않는다(카운터는 계속 센다).
@@ -211,7 +220,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: getCandidateQuarantine
-      summary: 후보의 격리 보관 원본 (관리자, 감사, IC-R9)
+      summary: 후보의 격리 보관 원본 (보기, IC-R9)
       description: |
         처음 보는 로그 종류로 격리 보관한 원본(최근 7일)을 **수신 시각 내림차순**으로 돌려준다(ingest-config.md §4.10).
         server가 모든 ingest의 `GET /internal/quarantine`(ingest-config.yaml)을 부르고 합친다. 닿지 못한 ingest가 있으면
@@ -219,8 +228,8 @@ paths:
 
         | 규칙 | 내용 |
         |---|---|
-        | 권한 | 수신 설정 관리자(`ingest:quarantine:read`, 제안). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
-        | 감사 | **조회마다** 감사 이벤트(ADR-0006)를 남긴다 — 누가, 어느 후보를, 몇 줄(IC-N13). 원본 내용은 감사에 넣지 않는다 |
+        | 권한 | `ingest:quarantine:read` → `view`, 세 계정 종류 모두(AC-D1, S28). 원본에 개인정보가 있을 수 있다(docs/coding-rules.md §3.5) |
+        | 감사 | **MVP에서는 남기지 않는다**(AC-D4 — 읽기 감사는 MVP 다음). 열 때는 누가, 어느 후보를, 몇 줄을 남기고 원본 내용은 넣지 않는다 |
         | 원본 | 적대적 입력. 화면은 글자로만 보인다. 8,192자에서 자른다 |
         | 내보내기 | 이 응답을 검색·전송·AI 보조에 쓰지 않는다. 샘플로 고른 것만 초안에 저장된다(기존 20건·64 KiB 규칙) |
 
@@ -311,6 +320,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: streamUnmatched
+      x-permission: 'ingest:quarantine:read'
       summary: 미등록 로그 원본 스트림 (SSE)
       description: |
         처음 보는 로그 종류의 원본을 `text/event-stream`으로 흘려보낸다. 이 스트림은 **실시간 보기**다 — 이 연결이 열려 있는 동안
@@ -335,7 +345,7 @@ paths:
         | 무시한 후보 | `ignored` 후보의 원본은 보내지 않는다 |
 
         원본은 **적대적 입력**이다. 화면은 글자로만 보여주고 HTML로 해석하지 않는다(docs/coding-rules.md §3.2).
-        원본에 개인정보가 있을 수 있어 수신 설정 관리자만 구독할 수 있다.
+        원본에 개인정보가 있을 수 있지만 원본 보기는 `view`다(AC-D1) — 세 계정 종류 모두 구독한다(S28).
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
         - name: candidate_id
@@ -365,6 +375,7 @@ paths:
     post:
       tags: [onboarding]
       operationId: suggestMapping
+      x-permission: 'ingest:config:write'
       summary: 샘플에서 매핑 제안
       description: |
         본문의 샘플(브라우저가 스트림에서 모은 원본)로 형식을 감지하고 필드를 나눈 뒤, OCSF class 후보와 필드별 OCSF 속성을 **확신도와 근거**와 함께 제안한다.
@@ -405,6 +416,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: listOcsfClasses
+      x-permission: 'ingest:config:read'
       summary: 매핑 대상으로 고를 수 있는 OCSF class와 속성
       description: |
         편집기의 "대상 OCSF 경로" 선택지다. 플랫폼이 지원하는 class만 담는다(전체 OCSF가 아니다).
@@ -433,6 +445,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: listLogTypes
+      x-permission: 'ingest:config:read'
       summary: 등록된 로그 유형 목록
       description: |
         기본 콘텐츠(`origin: builtin`, 이미 아는 장비 모듈)와 이 화면에서 만든 것(`custom`)을 함께 돌려준다.
@@ -473,6 +486,7 @@ paths:
     post:
       tags: [onboarding]
       operationId: createLogType
+      x-permission: 'ingest:config:write'
       summary: 후보에서 새 로그 유형을 만든다 (초안 1로 시작)
       description: |
         만든 로그 유형은 **초안만** 가진다. 적용하기 전까지 ingest는 이 유형을 모른다.
@@ -520,6 +534,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: getLogType
+      x-permission: 'ingest:config:read'
       summary: 로그 유형 하나와 활성·초안 매핑
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -548,6 +563,7 @@ paths:
     put:
       tags: [onboarding]
       operationId: saveDraft
+      x-permission: 'ingest:config:write'
       summary: 초안을 만들거나 덮어쓴다
       description: |
         초안이 없으면 만든다(`base_revision: null`). 있으면 `base_revision`이 지금 초안의 `revision`과 같아야 한다.
@@ -592,6 +608,7 @@ paths:
     delete:
       tags: [onboarding]
       operationId: discardDraft
+      x-permission: 'ingest:config:write'
       summary: 초안을 버린다
       description: 멱등이다. 초안이 없어도 `204`다. 활성 버전은 그대로다.
       parameters:
@@ -617,6 +634,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: listMappingVersions
+      x-permission: 'ingest:config:read'
       summary: 매핑 버전 목록 (새 것부터)
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -646,6 +664,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: getMappingVersion
+      x-permission: 'ingest:config:read'
       summary: 매핑 버전 하나 (비교·되돌리기용)
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -672,6 +691,7 @@ paths:
     post:
       tags: [onboarding]
       operationId: previewMapping
+      x-permission: 'ingest:config:write'
       summary: 저장하지 않은 매핑을 샘플에 적용해 본다
       description: |
         본문의 `samples`에 적용한다. 화면은 스트림에서 모은 최근 원본(브라우저 버퍼)과 초안에 저장한 샘플을 보낸다.
@@ -713,6 +733,7 @@ paths:
     get:
       tags: [onboarding]
       operationId: listActivations
+      x-permission: 'ingest:config:read'
       summary: 적용 이력 (새 것부터)
       parameters:
         - $ref: 'common.yaml#/components/parameters/RequestId'
@@ -737,6 +758,7 @@ paths:
     post:
       tags: [onboarding]
       operationId: activateMappingVersion
+      x-permission: 'ingest:config:write'
       summary: 버전을 적용한다 (초안 적용 또는 이전 버전으로 되돌리기)
       description: |
         `version`이 초안이면 **초안 적용**이다. 초안이 활성이 되고 앞의 활성은 `inactive`가 된다.

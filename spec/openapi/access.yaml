@@ -1,0 +1,1090 @@
+# 사용자·세션·보안 정책 API v0 (작업 S28)
+#
+# 명세: docs/spec/access.md **확정 v1** (2026-12-21) — §4.3 로그인과 세션, §4.5.1 새 경로, §4.5.3 판정, 결정 AC-D1~D16.
+# 구현: P3(`platform-iam`: 계정·비밀번호·잠금·세션·최상위 관리자), P4(`platform-authz`: 굵은 판정), H-a(bootstrap 필터), J-a(화면).
+# 감사 조회·CSV·무결성 검사는 audit.yaml이다.
+#
+# 바꿔야 하면 구현을 멈추고 spec/ 단독 PR로 먼저 제안한다 (AGENTS.md §5.4).
+openapi: 3.1.0
+
+info:
+  title: 플랫폼 공통 — 사용자·세션·보안 정책
+  version: 0.0.0
+  summary: 로그인·로그아웃·내 정보·내 비밀번호, 관리자 계정 관리(최상위 관리자), 보안 정책(비밀번호·잠금·세션·감사 보관 기간)
+  description: |
+    # 버전과 변경 규칙
+
+    - 계약 버전 **v0**. 공통 규약은 [common.yaml](common.yaml)이다(오류 RFC 9457, RFC 3339 UTC, `X-Request-Id`, §5 인증과 권한 판정).
+    - 같은 메이저 버전(`/api/v1`)에서는 **추가만** 허용한다 (ADR-0008). 경로·스키마 이름에 제품명을 쓰지 않는다.
+
+    # 계정 종류와 굵은 권한 (access.md §4.2, AC-D1·D2·D15)
+
+    | 계정 종류(`kind`) | 권한 집합(`permissions`) | 할 수 있는 일 |
+    |---|---|---|
+    | `superadmin` 최상위 관리자(하나뿐, 설치 때 생성 — AC-R1·R10) | `view`·`change`·`export`·`account` | 다 한다. 계정 관리·보안 정책·감사 보관 기간 |
+    | `admin` 일반 관리자 | `view`·`change`·`export` | 계정 관리 말고 다 한다 |
+    | `readonly` 읽기 관리자 | `view` | **원본 로그를 포함해 보기만** 한다(AC-D1). 내보내기·설정 변경·알람 처리 못 함 |
+
+    MVP에서 권한 집합은 **종류가 정하고 편집하지 않는다**(AC-D15). 계정에 집합을 붙여 두는 이유는 MVP 다음에 값이
+    권한 문자열(`<도메인>:<리소스>:<동작>`)로 바뀌어도 세션·판정 구조가 그대로이게 하려는 것이다 — 그래서 `permissions`의 항목은
+    **열거로 닫지 않는다.** 화면은 모르는 값을 무시한다. 경로마다의 분류 규칙은 common.yaml §5다.
+
+    # 세션 (access.md §4.3.3, AC-D8·D9·D11)
+
+    | 항목 | 규칙 |
+    |---|---|
+    | 방식 | **서버 세션**. 쿠키 `session`(common.yaml `sessionCookie`)은 불투명 식별자(256비트 난수, AC-N2)이고 서버는 해시만 저장한다. JWT가 아니다 — 로그아웃·종류 변경·비활성화가 다음 요청부터 바로 효과를 내야 한다(AC-R6) |
+    | 쿠키 속성 | `HttpOnly; SameSite=Strict; Path=/`. **`Secure`는 MVP 다음**(HTTPS와 함께, AC-D11·AC-N3) |
+    | 만료 | 유휴 30분(10~120), 최대 12시간(1~24) — `SecuritySettings.session`. 로그아웃하면 바로 무효(AC-R5) |
+    | 자동 갱신 요청 | 화면의 주기 조회·알람 WebSocket은 요청 헤더 **`X-Background: 1`**을 붙이고, 서버는 그 요청으로 유휴 시계를 늘리지 않는다 |
+    | 동시 세션 | 계정당 5개. 넘으면 가장 오래된 것을 끊는다. 벽걸이 세션은 세지 않는다(AC-D9) |
+    | 새 식별자 | 로그인·비밀번호 변경 직후 새로 준다(세션 고정 방지, AC-N3) |
+    | 모두 끊기 | 비밀번호 변경·종류 변경·비활성화·잠금 때 그 계정의 세션 전부(AC-R6). 실시간 연결(WebSocket·SSE)도 1분 안에 닫힌다 |
+    | CSRF | 상태를 바꾸는 요청(`POST`·`PUT`·`PATCH`·`DELETE`)은 `Origin`(없으면 `Referer`)이 콘솔 주소와 같아야 한다. 다르면 `403 common.forbidden`(AC-N4) |
+
+    # 로그인 (access.md §4.3.4)
+
+    1. 입력 길이 상한(ID 64, 비밀번호 128)을 먼저 본다 — 넘으면 `400`.
+    2. 출발지 IP 속도 제한(IP당 1분에 20회 — AC-N8) → 넘으면 `429 common.rate-limited`.
+    3. 계정이 없어도 **같은 시간이 걸리게** 더미 해시를 계산한다. 없는 ID·틀린 비밀번호·비활성 계정은 **같은 응답** `401 platform.iam.invalid-credentials`(AC-N6).
+    4. 잠긴 계정은 **비밀번호가 맞을 때만** `403 platform.iam.account-locked`로 알린다(AC-N6). 틀리면 3번과 같다.
+    5. 성공: `200` + `Set-Cookie` + `SessionInfo`. `must_change_password`면 `PUT /api/v1/session/password`·`GET`·`DELETE /api/v1/session` 말고는
+       모두 `403 common.password-change-required`다(AC-R3).
+
+    로그인 시도·실패·잠금은 **감사에 남기지 않는다**(AC-D4). 계정의 `last_login_at`·`last_login_ip`·`failed_count`로 본다.
+
+    # 비밀값
+
+    비밀번호·임시 비밀번호·세션 식별자는 로그·오류·감사 본문·지표에 나오지 않는다(AC-N7). **임시 비밀번호는 만든 응답에서 한 번만** 보이고
+    다시 볼 수 없다(AC-R7) — 응답을 캐시하지 않는다(`Cache-Control: no-store`). 감사에는 "바뀌었다"만 `masked_fields`로 남는다.
+
+    # 감사 (access.md §4.4.2, AC-R15)
+
+    | 연산 | 감사 `action` |
+    |---|---|
+    | 계정 추가·변경·비활성화·비밀번호 재설정·잠금 해제·세션 끊기·벽걸이 세션 발급, root 복구 명령 | `platform:user:manage` (전후. 비밀번호는 가림) |
+    | 내 비밀번호 변경 | `platform:user:password` (칸 이름만) |
+    | 보안 정책·감사 보관 기간 변경 | `platform:security:write` (전후) |
+
+    로그인·로그아웃·조회는 남기지 않는다(AC-D4). 설정 변경과 감사는 같은 트랜잭션이다 — 감사를 남기지 못하면 변경도 하지 않고 `503`(AC-N10·AC-D13).
+
+    # 권한 표기
+
+    `x-permission`은 ADR-0003 형식의 권한 문자열이고 서버가 **분류(굵은 권한)를 정하는 데 쓴다**(common.yaml §5). 인증 전 경로와
+    "로그인만" 경로는 `x-access-class`(`public`·`authenticated`)로 적는다(access.md §4.5.1 "분류" 칸).
+
+servers:
+  - url: /
+    description: server
+
+security:
+  - sessionCookie: []
+
+tags:
+  - name: session
+    description: 로그인·로그아웃·내 정보 (AC-R1~R6)
+  - name: users
+    description: 관리자 계정 관리 — 최상위 관리자 (AC-R7~R10, R13)
+  - name: settings
+    description: 보안 정책·감사 보관 기간 — 최상위 관리자 (AC-R2·R4·R5·R20)
+
+paths:
+
+  # ---------------------------------------------------------------- 세션
+
+  /api/v1/session:
+    post:
+      tags: [session]
+      operationId: login
+      summary: 로그인 (인증 전 — 허용 목록)
+      description: |
+        info.description "로그인"의 순서대로 검사한다. 성공하면 **새 세션 식별자**를 쿠키로 준다(세션 고정 방지). 이미 세션이 있었어도 새로 만든다.
+
+        벽걸이 화면은 비밀번호 대신 `kiosk_code`(1회용, `POST /api/v1/users/{userId}/kiosk-sessions`가 준다)로 들어온다 — **S28 제안, README §5 O12**.
+      x-access-class: public
+      security: []
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: 로그인했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Set-Cookie:
+              description: '`session=<불투명 식별자>; HttpOnly; SameSite=Strict; Path=/` (`Secure`는 MVP 다음 — AC-D11)'
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          description: |
+            `platform.iam.invalid-credentials` — ID 또는 비밀번호가 틀렸다. 없는 ID·비활성 계정·틀린 비밀번호를 **가르지 않는다**(AC-N6).
+            `kiosk_code`가 없거나 만료·사용됨도 같다.
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '403':
+          description: '`platform.iam.account-locked` — 잠겼다. 비밀번호가 맞을 때만 이 응답이다(AC-N6). `detail`에 풀리는 시각(무기한이면 "최상위 관리자 해제")'
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/problem+json:
+              schema:
+                $ref: 'common.yaml#/components/schemas/Problem'
+        '429':
+          $ref: 'common.yaml#/components/responses/TooManyRequests'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: 내 정보 — 계정 종류·권한 집합·비밀번호 변경 필요 여부
+      description: |
+        화면이 메뉴·단추를 숨기는 근거다(AC-R12). 숨기기는 편의일 뿐이고 막는 것은 서버다(AC-N5).
+        `X-Background: 1`로 불러도 된다(유휴 시계를 늘리지 않는다).
+      x-access-class: authenticated
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 지금 세션
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+    delete:
+      tags: [session]
+      operationId: logout
+      summary: 로그아웃 — 이 세션을 지우고 쿠키를 지운다
+      x-access-class: authenticated
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 로그아웃했다
+          headers:
+            Set-Cookie:
+              description: '`session=; Max-Age=0; HttpOnly; SameSite=Strict; Path=/`'
+              required: true
+              schema:
+                type: string
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+
+  /api/v1/session/password:
+    put:
+      tags: [session]
+      operationId: changeMyPassword
+      summary: 내 비밀번호 바꾸기 (현재 비밀번호 필요)
+      description: |
+        정책(`SecuritySettings.password`)을 검사한다 — 어기면 `422 platform.iam.password-policy`, `errors[].reason`에 어긴 규칙(길이·문자 종류·
+        로그인 ID 포함·같은 문자 4번 연속·직전 재사용). 현재 비밀번호가 틀리면 `422 platform.iam.current-password-mismatch`다 — `401`로 주면 화면이
+        세션 만료로 착각한다. 틀린 횟수는 로그인 실패와 같이 센다(잠금, AC-R4).
+
+        바꾸면 **이 계정의 모든 세션을 끊고**(AC-R6) 이 요청에 새 세션 쿠키를 준다. 1회용 비밀번호 파일이 있으면 지운다(최상위 관리자, §4.3.5).
+        감사 `platform:user:password`(칸 이름만).
+
+        권한 문자열은 `platform:user:*`지만 **분류는 `authenticated`**다 — 자기 비밀번호는 누구나 바꾼다(access.md §4.2 "권한 없음" 행).
+        `x-access-class`가 분류 규칙보다 앞선다(common.yaml §5).
+      x-permission: 'platform:user:password'
+      x-access-class: authenticated
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChangeRequest'
+      responses:
+        '200':
+          description: 바꿨다. 새 세션
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Set-Cookie:
+              description: 새 세션 식별자
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionInfo'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  # ---------------------------------------------------------------- 계정 관리 (최상위 관리자)
+
+  /api/v1/users:
+    get:
+      tags: [users]
+      operationId: listUsers
+      summary: 계정 목록 (비활성 포함 선택)
+      description: 다른 사람의 메일·잠금 상태가 있어 최상위 관리자만 본다(access.md §4.2). 다른 관리자는 `GET /api/v1/session`으로 자기 정보만 본다.
+      x-permission: 'platform:user:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+        - $ref: 'common.yaml#/components/parameters/Cursor'
+        - $ref: 'common.yaml#/components/parameters/Limit'
+        - name: include_disabled
+          in: query
+          required: false
+          description: 비활성(삭제한) 계정도 보인다. 기본은 숨긴다(AC-R9)
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: 계정 목록 — 로그인 ID 순
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserListResponse'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+    post:
+      tags: [users]
+      operationId: createUser
+      summary: 관리자 계정 추가 → 임시 비밀번호 한 번
+      description: |
+        종류는 `admin`·`readonly`만 받는다 — 최상위 관리자는 화면·API로 만들 수 없다(AC-R10). 로그인 ID는 소문자로 정규화하고
+        **비활성 계정을 포함해** 유일해야 한다(AC-R9) — 겹치면 `409 platform.iam.login-id-taken`.
+        새 계정은 `must_change_password: true`다(AC-R3). 감사 `platform:user:manage`(변경 후 값, 비밀번호 가림).
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserCreateRequest'
+      responses:
+        '201':
+          description: 만들었다. **임시 비밀번호는 이 응답에만 있다**
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Cache-Control:
+              description: '`no-store`'
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserWithTemporaryPassword'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    get:
+      tags: [users]
+      operationId: getUser
+      summary: 계정 상세 + 세션 목록
+      x-permission: 'platform:user:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 계정
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserDetail'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+    patch:
+      tags: [users]
+      operationId: updateUser
+      summary: '이름·메일·종류·상태 바꾸기 (삭제 = `state: disabled`)'
+      description: |
+        보낸 칸만 바꾼다(JSON Merge Patch, RFC 7396). `DELETE /api/v1/users/{userId}`는 **없다** — "삭제"는 비활성화다(AC-R9).
+        내부 ID는 영구히 남고 로그인 ID도 다시 쓰지 않는다.
+
+        | 거절 | 응답 |
+        |---|---|
+        | 대상이 최상위 관리자인데 `kind`·`state`를 보냈다 | `409 platform.iam.superadmin-immutable` (AC-R10) |
+        | `kind: superadmin` | `400` (스키마가 막는다) |
+
+        종류·상태를 바꾸면 그 계정의 **모든 세션을 끊는다**(AC-R6) — 권한 집합(`permissions`)은 같은 트랜잭션에서 종류에 맞게 다시 쓴다(§4.3.1).
+        감사 `platform:user:manage`(전후: 종류·상태·이름·메일).
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/UserPatchRequest'
+      responses:
+        '200':
+          description: 바꾼 계정
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}/password-reset:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [users]
+      operationId: resetUserPassword
+      summary: 임시 비밀번호 재발급
+      description: |
+        새 임시 비밀번호를 **이 응답에서 한 번만** 준다. 그 계정은 `must_change_password: true`가 되고 세션이 모두 끊긴다(AC-R6·R8).
+        잠금도 함께 푼다. 최상위 관리자 자신의 비밀번호는 여기서 재설정하지 않는다(`409 platform.iam.superadmin-immutable`) —
+        `PUT /api/v1/session/password` 또는 root 복구 명령(AC-R13)이다. 비활성 계정은 `409 common.conflict`. 감사 `platform:user:manage`(비밀번호 가림).
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 재발급했다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Cache-Control:
+              description: '`no-store`'
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UserWithTemporaryPassword'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}/unlock:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [users]
+      operationId: unlockUser
+      summary: 잠금 해제 (AC-R4)
+      description: '`failed_count`를 0으로, `locked_until`을 `null`로. 잠기지 않았어도 `200`(바뀌지 않음, 감사 없음). 감사 `platform:user:manage`.'
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 풀린 계정
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}/sessions:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    delete:
+      tags: [users]
+      operationId: revokeUserSessions
+      summary: 그 계정의 세션 모두 끊기 (벽걸이 세션 포함)
+      description: |
+        끊긴 세션의 다음 요청은 `401`이고, 실시간 연결은 1분 안에 닫힌다. 자기 계정에 부르면 이 요청의 세션도 끊긴다.
+        감사 `platform:user:manage`(끊은 세션 수).
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '204':
+          description: 끊었다
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  /api/v1/users/{userId}/kiosk-sessions:
+    parameters:
+      - $ref: '#/components/parameters/UserId'
+    post:
+      tags: [users]
+      operationId: issueKioskSession
+      summary: 벽걸이(관제 화면) 세션 발급 — 읽기 관리자 계정만 (AC-D8)
+      description: |
+        벽걸이 세션은 **유휴 만료가 없고** 최대 7일이며 동시 세션 상한(5)에 세지 않는다. 대상이 `readonly`가 아니면
+        `422 platform.iam.kiosk-target`(설정·내보내기가 없는 계정만 화면을 켜 둔다). 비활성 계정은 `409 common.conflict`.
+        끊기는 `DELETE /api/v1/users/{userId}/sessions`.
+
+        **화면으로 넘기는 방법은 S28 제안이다(README §5 O12, lead 결정 필요).** 응답의 `kiosk_code`(1회용, 10분)를 벽걸이 브라우저의
+        로그인 화면에 넣으면 `POST /api/v1/session`(`KioskLoginRequest`)이 벽걸이 세션 쿠키를 준다. 세션 식별자 자체를 응답에 싣지 않는 이유:
+        발급한 사람의 화면·브라우저 기록에 세션이 남지 않게.
+
+        감사 `platform:user:manage`(대상 계정·만료 시각, 코드는 가림).
+      x-permission: 'platform:user:manage'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/KioskSessionRequest'
+      responses:
+        '201':
+          description: 발급했다. 코드는 이 응답에만 있다
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+            Cache-Control:
+              description: '`no-store`'
+              required: true
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/KioskSessionIssued'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: 'common.yaml#/components/responses/NotFound'
+        '409':
+          $ref: 'common.yaml#/components/responses/Conflict'
+        '422':
+          $ref: 'common.yaml#/components/responses/UnprocessableEntity'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+  # ---------------------------------------------------------------- 보안 정책 (최상위 관리자)
+
+  /api/v1/settings/security:
+    get:
+      tags: [settings]
+      operationId: getSecuritySettings
+      summary: 비밀번호·잠금·세션 정책, 감사 보관 기간
+      description: 읽기도 최상위 관리자만이다(access.md §4.5.1 "`account`(읽기도)") — 정책 값은 공격자에게 쓸모 있는 정보다.
+      x-permission: 'platform:security:read'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      responses:
+        '200':
+          description: 지금 정책
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecuritySettings'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+    put:
+      tags: [settings]
+      operationId: updateSecuritySettings
+      summary: 정책 바꾸기 (전체 바꾸기)
+      description: |
+        범위 밖 값은 `400`(스키마). 바뀐 정책은 **다음 검사부터** 적용한다 — 이미 정한 비밀번호를 다시 검사하지 않고, 이미 있는 세션의 만료는
+        새 값으로 다시 계산한다. 감사 보관 기간을 바꾸면 server가 감사 본체의 TTL을 고친다(access.md §4.4.4). 감사 `platform:security:write`(전후).
+      x-permission: 'platform:security:write'
+      parameters:
+        - $ref: 'common.yaml#/components/parameters/RequestId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SecuritySettings'
+      responses:
+        '200':
+          description: 바꾼 정책
+          headers:
+            X-Request-Id:
+              $ref: 'common.yaml#/components/headers/XRequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SecuritySettings'
+        '400':
+          $ref: 'common.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: 'common.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: 'common.yaml#/components/responses/Forbidden'
+        '503':
+          $ref: 'common.yaml#/components/responses/ServiceUnavailable'
+
+components:
+  securitySchemes:
+    sessionCookie:
+      $ref: 'common.yaml#/components/securitySchemes/sessionCookie'
+
+  parameters:
+    UserId:
+      name: userId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/UserId'
+
+  schemas:
+
+    # ---------- 이름·값 ----------
+
+    UserId:
+      description: 계정 내부 ID. 서버가 만들고 **바뀌지 않는다**. 감사의 `actor.id`다(access.md §4.3.1). 불투명 문자열.
+      type: string
+      minLength: 1
+      maxLength: 64
+      pattern: '^[A-Za-z0-9_-]+$'
+
+    LoginId:
+      description: |
+        로그인 ID. 소문자로 정규화해 저장한다(대문자 입력은 소문자로 바꾼다 — 그래서 패턴은 대문자도 받는다). 3~64자 `[a-z0-9._-]`.
+        비활성 계정을 포함해 유일하고 다시 쓰지 않는다(AC-R9).
+      type: string
+      minLength: 3
+      maxLength: 64
+      pattern: '^[A-Za-z0-9._-]+$'
+
+    AccountKind:
+      description: |
+        계정 종류(AC-D2). `superadmin` 최상위 관리자(하나뿐) / `admin` 일반 관리자 / `readonly` 읽기 관리자. 할 수 있는 일은 info.description 표.
+      type: string
+      enum: [superadmin, admin, readonly]
+
+    ManagedAccountKind:
+      description: API로 만들거나 바꿀 수 있는 종류. 최상위 관리자는 설치 때만 생긴다(AC-R10).
+      type: string
+      enum: [admin, readonly]
+
+    AccountState:
+      description: '`active` / `disabled`(삭제한 계정 — 로그인 불가, 목록에서 기본 숨김, AC-R9)'
+      type: string
+      enum: [active, disabled]
+
+    Permission:
+      description: |
+        권한 집합의 항목. **MVP 값은 굵은 권한 4개** `view`·`change`·`export`·`account`다(access.md §4.2, common.yaml §5).
+        MVP 다음에 권한 문자열(`logs:event:read` 꼴)이 더해진다(AC-D15) — 열거로 닫지 않는다. 화면은 모르는 값을 무시한다.
+      type: string
+      minLength: 1
+      maxLength: 128
+      pattern: '^[a-z][a-z0-9_-]*(:[a-z0-9_*-]+){0,2}$'
+      examples: [view, change, export, account]
+
+    Password:
+      description: 비밀번호. 길이 상한 128은 해시 비용 폭탄 방지다(§4.3.2 "최대 길이"). 그 밖의 정책은 서버가 `SecuritySettings.password`로 검사한다.
+      type: string
+      minLength: 1
+      maxLength: 128
+      writeOnly: true
+
+    # ---------- 세션 ----------
+
+    LoginRequest:
+      title: 로그인 요청
+      oneOf:
+        - $ref: '#/components/schemas/PasswordLoginRequest'
+        - $ref: '#/components/schemas/KioskLoginRequest'
+
+    PasswordLoginRequest:
+      title: ID·비밀번호 로그인
+      type: object
+      additionalProperties: false
+      required: [login_id, password]
+      properties:
+        login_id:
+          description: 길이만 본다(모양이 틀려도 `401`로 같게 답한다 — ID 존재를 알리지 않는다, AC-N6).
+          type: string
+          minLength: 1
+          maxLength: 64
+        password:
+          $ref: '#/components/schemas/Password'
+
+    KioskLoginRequest:
+      title: 벽걸이 코드 로그인 (S28 제안 — README §5 O12)
+      type: object
+      additionalProperties: false
+      required: [kiosk_code]
+      properties:
+        kiosk_code:
+          description: '`KioskSessionIssued.kiosk_code`. 1회용 — 쓰면 지운다.'
+          type: string
+          minLength: 16
+          maxLength: 64
+          pattern: '^[A-Za-z0-9_-]+$'
+          writeOnly: true
+
+    PasswordChangeRequest:
+      title: 내 비밀번호 바꾸기
+      type: object
+      additionalProperties: false
+      required: [current_password, new_password]
+      properties:
+        current_password:
+          $ref: '#/components/schemas/Password'
+        new_password:
+          $ref: '#/components/schemas/Password'
+
+    SessionInfo:
+      title: 지금 세션 (내 정보)
+      type: object
+      additionalProperties: false
+      required: [user, permissions, must_change_password, kiosk, expires_at]
+      properties:
+        user:
+          $ref: '#/components/schemas/UserSummary'
+        permissions:
+          description: 내 권한 집합(AC-R12). 화면이 메뉴·단추를 숨기는 근거다. 순서는 뜻이 없다.
+          type: array
+          maxItems: 1024
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Permission'
+        must_change_password:
+          description: '`true`면 비밀번호 변경 화면만 연다(AC-R3) — 1회용·임시 비밀번호이거나 변경 주기가 지났다.'
+          type: boolean
+        password_expires_at:
+          description: 변경 주기로 비밀번호가 만료되는 시각. 주기를 껐으면 `null`.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        kiosk:
+          description: 벽걸이 세션인가(유휴 만료 없음).
+          type: boolean
+        expires_at:
+          description: 이 세션이 늦어도 끝나는 시각(최대 시간). 유휴 만료는 더 이를 수 있다.
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        idle_timeout_seconds:
+          description: 유휴 만료 길이(초). 벽걸이 세션은 `null`.
+          type: ['integer', 'null']
+          minimum: 60
+
+    SessionSummary:
+      title: 세션 하나 (계정 상세의 목록)
+      description: '**세션 식별자를 담지 않는다**(AC-N2·N7). `id`는 표시·구분용이고 쿠키로 쓸 수 없다.'
+      type: object
+      additionalProperties: false
+      required: [id, kiosk, created_at, last_seen_at, expires_at]
+      properties:
+        id:
+          type: string
+          maxLength: 64
+        kiosk:
+          type: boolean
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        last_seen_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        expires_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        source_ip:
+          type: ['string', 'null']
+          maxLength: 45
+        user_agent:
+          description: 표시용, 256자에서 자른다. 적대적 입력이다 — 화면은 글자로만 보인다.
+          type: ['string', 'null']
+          maxLength: 256
+
+    KioskSessionRequest:
+      title: 벽걸이 세션 발급 요청
+      type: object
+      additionalProperties: false
+      properties:
+        valid_hours:
+          description: 세션 최대 시간(시간). 기본 168(7일), 상한 168(AC-D8).
+          type: integer
+          minimum: 1
+          maximum: 168
+          default: 168
+        label:
+          description: 어느 화면인지(예 "관제실 2번 화면"). 세션 목록에 보인다.
+          type: ['string', 'null']
+          maxLength: 64
+
+    KioskSessionIssued:
+      title: 벽걸이 세션 발급 결과 (S28 제안 — README §5 O12)
+      type: object
+      additionalProperties: false
+      required: [kiosk_code, code_expires_at, session_expires_at]
+      properties:
+        kiosk_code:
+          description: 1회용 코드. **이 응답에만 있다.** 10분 안에 벽걸이 브라우저에서 `POST /api/v1/session`으로 바꾼다.
+          type: string
+          minLength: 16
+          maxLength: 64
+        code_expires_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        session_expires_at:
+          description: 코드로 만든 세션이 끝나는 시각(발급 시각 + `valid_hours`).
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+
+    # ---------- 계정 ----------
+
+    UserSummary:
+      title: 계정 요약 (내 정보)
+      type: object
+      additionalProperties: false
+      required: [id, login_id, display_name, kind]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        login_id:
+          $ref: '#/components/schemas/LoginId'
+        display_name:
+          type: string
+          maxLength: 128
+        email:
+          type: ['string', 'null']
+          maxLength: 254
+        kind:
+          $ref: '#/components/schemas/AccountKind'
+
+    User:
+      title: 계정 (최상위 관리자가 보는 모양)
+      description: access.md §4.3.1 `platform.user_account`. 비밀번호 해시는 담지 않는다.
+      type: object
+      additionalProperties: false
+      required: [id, login_id, display_name, kind, permissions, state, must_change_password, failed_count, locked, created_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/UserId'
+        login_id:
+          $ref: '#/components/schemas/LoginId'
+        display_name:
+          type: string
+          maxLength: 128
+        email:
+          description: 알람 메일을 받는 주소. 없으면 `null`.
+          type: ['string', 'null']
+          maxLength: 254
+        kind:
+          $ref: '#/components/schemas/AccountKind'
+        permissions:
+          description: 권한 집합(MVP는 종류가 정한다 — 편집 경로 없음, AC-D15).
+          type: array
+          maxItems: 1024
+          uniqueItems: true
+          items:
+            $ref: '#/components/schemas/Permission'
+        state:
+          $ref: '#/components/schemas/AccountState'
+        must_change_password:
+          type: boolean
+        failed_count:
+          description: 연속 로그인 실패 수. 성공하면 0.
+          type: integer
+          minimum: 0
+        locked:
+          description: 지금 잠겼나(AC-R4).
+          type: boolean
+        locked_until:
+          description: 잠긴 동안 자동으로 풀리는 시각. 안 잠겼거나 **무기한** 잠금(`LockoutPolicy.duration_minutes`가 `null`)이면 `null` — `locked`로 가른다.
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_login_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        last_login_ip:
+          type: ['string', 'null']
+          maxLength: 45
+        password_changed_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        created_at:
+          $ref: 'common.yaml#/components/schemas/Timestamp'
+        updated_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+        disabled_at:
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    UserDetail:
+      title: 계정 상세 (+ 세션 목록)
+      type: object
+      additionalProperties: false
+      required: [user, sessions]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        sessions:
+          description: 살아 있는 세션(일반 최대 5 + 벽걸이). 최근 순.
+          type: array
+          maxItems: 64
+          items:
+            $ref: '#/components/schemas/SessionSummary'
+
+    UserListResponse:
+      type: object
+      additionalProperties: false
+      required: [users, page]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/User'
+        page:
+          $ref: 'common.yaml#/components/schemas/PageInfo'
+
+    UserCreateRequest:
+      title: 관리자 계정 추가 (AC-R7)
+      type: object
+      additionalProperties: false
+      required: [login_id, display_name, kind]
+      properties:
+        login_id:
+          $ref: '#/components/schemas/LoginId'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        email:
+          type: ['string', 'null']
+          format: email
+          maxLength: 254
+        kind:
+          $ref: '#/components/schemas/ManagedAccountKind'
+
+    UserPatchRequest:
+      title: 계정 바꾸기 (JSON Merge Patch)
+      type: object
+      additionalProperties: false
+      minProperties: 1
+      properties:
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 128
+        email:
+          description: '`null`이면 지운다.'
+          type: ['string', 'null']
+          format: email
+          maxLength: 254
+        kind:
+          $ref: '#/components/schemas/ManagedAccountKind'
+        state:
+          $ref: '#/components/schemas/AccountState'
+
+    UserWithTemporaryPassword:
+      title: 계정 + 임시 비밀번호 (한 번만)
+      type: object
+      additionalProperties: false
+      required: [user, temporary_password]
+      properties:
+        user:
+          $ref: '#/components/schemas/User'
+        temporary_password:
+          description: |
+            임시 비밀번호. **이 응답에만 있다**(AC-R7) — 저장소에는 해시만 있다. 로그·감사·지표에 쓰지 않는다(AC-N7).
+            이것으로 로그인하면 변경만 할 수 있다(AC-R3).
+          type: string
+          minLength: 12
+          maxLength: 128
+
+    # ---------- 보안 정책 ----------
+
+    SecuritySettings:
+      title: 보안 정책 (access.md §4.3.2·§4.3.3, AC-D6·D7·D8, ADR-0006 §4)
+      description: 행 하나(`platform.security_settings`). 범위는 access.md 표 그대로다.
+      type: object
+      additionalProperties: false
+      required: [password, lockout, session, audit]
+      properties:
+        password:
+          $ref: '#/components/schemas/PasswordPolicy'
+        lockout:
+          $ref: '#/components/schemas/LockoutPolicy'
+        session:
+          $ref: '#/components/schemas/SessionPolicy'
+        audit:
+          $ref: '#/components/schemas/AuditRetentionPolicy'
+        updated_at:
+          description: 응답에만. 요청에 있으면 무시한다.
+          readOnly: true
+          oneOf:
+            - $ref: 'common.yaml#/components/schemas/Timestamp'
+            - type: 'null'
+
+    PasswordPolicy:
+      title: 비밀번호 정책 (AC-D6)
+      description: |
+        고정 규칙(바꿀 수 없다): 최대 128자, 로그인 ID 포함 금지, 같은 문자 4번 이상 연속 금지.
+      type: object
+      additionalProperties: false
+      required: [min_length, min_char_classes, history, max_age_days]
+      properties:
+        min_length:
+          type: integer
+          minimum: 8
+          maximum: 64
+          default: 10
+        min_char_classes:
+          description: 영문 대문자·소문자·숫자·특수 중 몇 종 이상.
+          type: integer
+          minimum: 1
+          maximum: 4
+          default: 2
+        history:
+          description: 직전 몇 개를 다시 쓰지 못하나.
+          type: integer
+          minimum: 0
+          maximum: 10
+          default: 2
+        max_age_days:
+          description: 변경 주기(일). 지나면 로그인 때 변경을 강제한다. `null`이면 끔.
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 365
+          default: 90
+
+    LockoutPolicy:
+      title: 잠금 정책 (AC-D7)
+      description: 출발지 IP 속도 제한(IP당 1분 20회)은 고정이라 여기 없다(AC-N8).
+      type: object
+      additionalProperties: false
+      required: [threshold, duration_minutes]
+      properties:
+        threshold:
+          description: 연속 실패 몇 번에 잠그나.
+          type: integer
+          minimum: 3
+          maximum: 10
+          default: 5
+        duration_minutes:
+          description: |
+            잠금 시간(분). 지나면 자동으로 풀린다. `null`이면 **무기한** — 최상위 관리자만 풀고, 최상위 관리자 자신은 root 복구 명령으로만
+            풀린다(§4.3.2, 화면이 이 점을 알린다). 상한 10080(7일)은 입력 방어다.
+          type: ['integer', 'null']
+          minimum: 1
+          maximum: 10080
+          default: 10
+
+    SessionPolicy:
+      title: 세션 정책 (AC-D8)
+      description: 계정당 동시 세션 5개, 벽걸이 최대 7일은 고정이라 여기 없다(AC-D8·D9).
+      type: object
+      additionalProperties: false
+      required: [idle_minutes, max_hours]
+      properties:
+        idle_minutes:
+          type: integer
+          minimum: 10
+          maximum: 120
+          default: 30
+        max_hours:
+          type: integer
+          minimum: 1
+          maximum: 24
+          default: 12
+
+    AuditRetentionPolicy:
+      title: 감사 보관 기간 (AC-R20, ADR-0006 §4)
+      type: object
+      additionalProperties: false
+      required: [retention_days]
+      properties:
+        retention_days:
+          description: |
+            보관 일수. **기본 365, 하한 183(6개월)** — 하한 밑은 규제 위반이 조용히 생겨 받지 않는다. 상한 3650(10년)은 입력 방어다.
+          type: integer
+          minimum: 183
+          maximum: 3650
+          default: 365
