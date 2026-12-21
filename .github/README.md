@@ -39,7 +39,7 @@
   - PR은 `services/server/`·`services/ingest/`·`schema/`·`journal/`·`spec/`·`deploy/compose/`·`tools/`·빌드 파일·`ci.yml`이 바뀌었을 때만 돈다. `develop` push는 늘 돈다
   - 모듈마다 자기 흐름의 DB를 쓰고 `--no-parallel`·`-p 1`로 겹치지 않게 돈다(같은 DB를 지우고 만드는 테스트가 있다)
   - 로컬에서 같은 것: `docker compose -f deploy/compose/docker-compose.yml up -d --wait` 뒤 잡의 두 명령
-- Go 경로 목록(`./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...`)은 `go`·`go-lint`
+- Go 경로 목록(`./journal/go/... ./services/ingest/go/... ./services/forwarder/go/... ./spec/verify/... ./tools/...`)은 `go`·`go-lint`
   두 잡이 **같은 값**을 쓴다. 모듈을 추가하면 `go.work`와 두 잡을 함께 고친다.
   어긋나면 `scripts/check-tool-versions.sh`가 실패한다
 
@@ -51,8 +51,8 @@ mise install                                   # 도구 설치(버전은 mise.to
 
 gitleaks dir . --no-banner                     # 현재 트리의 비밀정보
 golangci-lint config verify
-golangci-lint run ./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
-go test -race ./journal/go/... ./services/ingest/go/... ./spec/verify/... ./tools/...
+golangci-lint run ./journal/go/... ./services/ingest/go/... ./services/forwarder/go/... ./spec/verify/... ./tools/...
+go test -race ./journal/go/... ./services/ingest/go/... ./services/forwarder/go/... ./spec/verify/... ./tools/...
 ./gradlew build                                # SpotBugs 포함
 actionlint
 shellcheck .github/scripts/*.sh

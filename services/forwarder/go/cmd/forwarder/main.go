@@ -1,0 +1,86 @@
+// forwarder는 Journal을 읽어 전송 규칙대로 외부(SIEM 등)에 로그를 보내는 프로세스다(docs/spec/forwarding.md, 작업 K1).
+//
+//	forwarder -config /etc/forwarder/forwarder.json
+//
+// 설정 파일은 부트스트랩 값만 가진다(server 주소·내부 포트·Journal 위치). 규칙은 server에서 스냅샷으로 받는다(§4.9).
+// SIGINT·SIGTERM이면 러너를 멈추고 끝낸다. 확정하지 않은 구간은 다음 기동 때 다시 보낸다(최소 1회, FW-N10).
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/life-coding/clips/services/forwarder/go/internal/app"
+	"github.com/life-coding/clips/services/forwarder/go/internal/config"
+	"github.com/life-coding/clips/services/forwarder/go/internal/metrics"
+	"github.com/life-coding/clips/services/forwarder/go/internal/snapshot"
+)
+
+func main() {
+	if err := run(os.Args[1:]); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return
+		}
+		fmt.Fprintf(os.Stderr, "forwarder: %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func run(args []string) error {
+	fs := flag.NewFlagSet("forwarder", flag.ContinueOnError)
+	path := fs.String("config", "forwarder.json", "설정 파일(JSON)")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	cfg, err := config.Load(*path)
+	if err != nil {
+		return err
+	}
+	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	a := app.New(ctx, app.Options{JournalConfig: cfg.JournalConfig, Logger: log})
+	defer a.Stop()
+
+	ln, err := net.Listen("tcp", cfg.MetricsAddr)
+	if err != nil {
+		return fmt.Errorf("내부 포트 %s를 열 수 없다: %w", cfg.MetricsAddr, err)
+	}
+	srv := &http.Server{Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second}
+	go func() {
+		// srv.Shutdown이 끝낸다.
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("내부 API가 멈췄다", "err", err)
+			stop()
+		}
+	}()
+	go a.RunMetrics(ctx) // ctx가 끝나면 돌아온다
+
+	client := snapshot.NewClient(snapshot.Options{
+		Target: a, Logger: log, ServerURL: cfg.ServerURL, Dir: cfg.ConfigDir, Process: metrics.ProcessName,
+		Instance: cfg.Instance, Wait: cfg.Wait, MaxBytes: cfg.MaxSnapshotBytes,
+	})
+	client.Start(ctx)
+	log.Info("forwarder를 시작했다", "internal_addr", cfg.MetricsAddr, "server", cfg.ServerURL != "")
+	client.Run(ctx)
+	<-ctx.Done()
+
+	sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(sctx); err != nil {
+		log.Warn("내부 API를 닫지 못했다", "err", err)
+	}
+	log.Info("forwarder를 멈췄다")
+	return nil
+}
