@@ -145,7 +145,8 @@ final class ServerApplication implements AutoCloseable {
         // realtime 발동 경로를 꽂는다.
         Optional<AlertingAssembly> alerting;
         try {
-            alerting = store.map(opened -> AlertingAssembly.start(opened.dataSource(), config.alerting(), clock));
+            alerting = store.map(opened -> AlertingAssembly.start(opened.dataSource(), config.alerting(),
+                    opened.config().deviceTypes(), clock));
         } catch (RuntimeException e) {
             jobs.ifPresent(JobAssembly::close);
             store.ifPresent(ConfigStore::close);

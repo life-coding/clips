@@ -317,9 +317,10 @@ public final class AlertingApi {
             throw Rejection.ruleRejected("/rule", "장애 룰은 미리보기가 없다");
         }
         try {
-            // 작업을 만들기 전에 질의로 바뀌는지 본다 — IR 시계열은 차원이 2개까지다(대상 + 묶음 키).
+            // 작업을 만들기 전에 질의로 바뀌는지 본다 — IR 시계열은 차원이 2개까지다(대상 + 묶음 키). 장비 유형 조건(in 노드 하나)은
+            // 모양을 바꾸지 않으므로 여기서는 풀지 않는다(코드표 조회는 작업이 한다).
             java.time.Instant now = alerting.clock().instant();
-            RuleQueries.preview(draft, now.minus(java.time.Duration.ofDays(PreviewJob.DAYS)), now);
+            RuleQueries.preview(draft, AppliesTo.ALL, now.minus(java.time.Duration.ofDays(PreviewJob.DAYS)), now);
         } catch (dev.clipsplatform.data.query.ir.IrException e) {
             // 시계열 차원은 2개까지(대상 + 묶음 키), 버킷은 행 상한(10만) 안이어야 한다(창이 너무 짧으면 넘는다).
             throw Rejection.ruleRejected("/rule", "미리보기 질의로 바꿀 수 없다: 대상·묶음 키는 합쳐 2개까지, 창은 7일을 10만 칸 안으로 나누는 길이");

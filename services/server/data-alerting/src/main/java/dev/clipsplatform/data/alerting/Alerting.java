@@ -40,7 +40,7 @@ public final class Alerting implements AutoCloseable {
      * @param console 화면 알림 자리
      * @param operators 담당자 찾기
      * @param publicUrl 콘솔 주소({@code platform.http.public_url}) — 통지 본문의 console_url
-     * @param deviceTypeCodes 실시간 룰 스냅샷이 {@code applies_to}를 코드로 풀 때 쓴다(DeviceTypeCodes 주석)
+     * @param deviceTypeCodes 룰의 {@code applies_to}를 코드로 푼다 — 실시간 스냅샷·주기 평가·미리보기·근거 구간(DeviceTypeCodes 주석)
      * @param realtimeKeyLimit 룰 하나가 기억하는 묶음 키 수 상한({@code data.alerting.realtime.key_limit}, AL-N8)
      */
     public record Settings(BuiltinRules builtin, SecretBox secrets, ConsoleChannel console, OperatorDirectory operators,
@@ -51,6 +51,11 @@ public final class Alerting implements AutoCloseable {
                 throw new IllegalArgumentException("data.alerting.realtime.key_limit은 1~"
                         + RealtimeRuleSnapshots.MAX_KEY_LIMIT + "이다: " + realtimeKeyLimit);
             }
+        }
+
+        /** 장비 유형 풀이만 바꾼 설정. 조립이 수신 설정 모듈의 장비 유형 표를 잇는다(H35). */
+        public Settings withDeviceTypeCodes(DeviceTypeCodes codes) {
+            return new Settings(builtin, secrets, console, operators, publicUrl, codes, realtimeKeyLimit);
         }
 
         /**
@@ -69,6 +74,8 @@ public final class Alerting implements AutoCloseable {
     private final Rules rules;
     private final Channels channels;
     private final TypedConditions conditions;
+    /** 장비 유형 이름 → 코드(조립이 준다). 실시간 스냅샷·주기 평가·미리보기·근거 구간이 같은 것을 쓴다(H35). */
+    private final DeviceTypeCodes deviceTypes;
     private final FiringIntake intake;
     private final AlertHandling handling;
     private final AlertQueries queries;
@@ -98,7 +105,8 @@ public final class Alerting implements AutoCloseable {
         SchemaFieldRegistry fields = SchemaFieldRegistry.load();
         this.conditions = new TypedConditions(field -> fields.find(field).map(definition -> definition.type()
                 .literalType()));
-        this.intake = new FiringIntake(dataSource, rules, clock, conditions, settings.deviceTypeCodes());
+        this.deviceTypes = settings.deviceTypeCodes();
+        this.intake = new FiringIntake(dataSource, rules, clock, conditions, deviceTypes);
         this.handling = new AlertHandling(dataSource, settings.operators(), clock);
         this.queries = new AlertQueries(dataSource, settings.operators(), conditions);
         this.maintenance = new MaintenanceWindows(dataSource, audit, settings.operators(), clock);
@@ -107,7 +115,7 @@ public final class Alerting implements AutoCloseable {
                 retryDelays);
         this.api = new AlertingApi(this);
         this.ruleWatcher = new RuleRevisionWatcher(dataSource, ruleRevisions);
-        this.realtimeSnapshots = new RealtimeRuleSnapshots(dataSource, rules, settings.deviceTypeCodes(),
+        this.realtimeSnapshots = new RealtimeRuleSnapshots(dataSource, rules, deviceTypes,
                 settings.realtimeKeyLimit(), clock);
         this.gapBaselines = new DeviceGapBaselines(dataSource, clock);
     }
@@ -203,12 +211,12 @@ public final class Alerting implements AutoCloseable {
         };
         AlertCautions attached = new AlertCautions(counter, conditions);
         PeriodicJob periodicJob = new PeriodicJob(new PeriodicEvaluator(runner, rules::enabledPeriodic, this::submit,
-                clock), () -> gapBaselines.learnIfDue(runner), storeLag);
+                deviceTypes, clock), () -> gapBaselines.learnIfDue(runner), storeLag);
         if (!jobs.compareAndSet(null, jobService) || !periodic.compareAndSet(null, periodicJob)
                 || !cautions.compareAndSet(null, attached)) {
             throw new IllegalStateException("작업 실행을 이미 이었다");
         }
-        return List.of(periodicJob, new PreviewJob(rules::draft, runner, clock));
+        return List.of(periodicJob, new PreviewJob(rules::draft, runner, deviceTypes, clock));
     }
 
     /** 주기 룰 평가를 멈춘다. 저장 지연 원천(운영 수집기)을 닫기 전에 부른다. 여러 번 불러도 된다. */

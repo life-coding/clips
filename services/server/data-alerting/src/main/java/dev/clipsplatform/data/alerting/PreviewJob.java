@@ -55,11 +55,14 @@ public final class PreviewJob implements JobHandler {
 
     private final Drafts rules;
     private final PeriodicEvaluator.Queries queries;
+    private final DeviceTypeCodes deviceTypes;
     private final Clock clock;
 
-    PreviewJob(Drafts rules, PeriodicEvaluator.Queries queries, Clock clock) {
+    /** @param deviceTypes 룰의 {@code applies_to}를 질의 조건으로 풀 때 쓴다(주기 평가와 같은 범위 — H35) */
+    PreviewJob(Drafts rules, PeriodicEvaluator.Queries queries, DeviceTypeCodes deviceTypes, Clock clock) {
         this.rules = rules;
         this.queries = queries;
+        this.deviceTypes = deviceTypes;
         this.clock = clock;
     }
 
@@ -86,10 +89,17 @@ public final class PreviewJob implements JobHandler {
         }
         Instant to = clock.instant().truncatedTo(ChronoUnit.SECONDS);
         Instant from = to.minus(Duration.ofDays(DAYS));
+        Optional<AppliesTo> appliesTo = AppliesTo.resolve(rule, deviceTypes);
+        if (appliesTo.isEmpty()) {
+            // 장비 유형 이름을 코드로 풀 수 없는 룰은 실시간·주기 어디서도 평가하지 않는다 — 발동 0건(alerting.yaml "7일 미리보기", H35).
+            return JobOutcome.done(result(rule, count(rule, List.of()), false, from, to, Optional.empty(),
+                    (System.nanoTime() - started) / 1_000_000L).toJson());
+        }
         boolean extrapolated = false;
         AggregationOutcome outcome;
         try {
-            outcome = queries.aggregate(context.tenantId(), RuleQueries.preview(rule, from, to), FULL_QUERY_BUDGET);
+            outcome = queries.aggregate(context.tenantId(), RuleQueries.preview(rule, appliesTo.get(), from, to),
+                    FULL_QUERY_BUDGET);
         } catch (QueryTimeoutException e) {
             if (context.cancelRequested()) {
                 return JobOutcome.done();
@@ -98,7 +108,7 @@ public final class PreviewJob implements JobHandler {
             extrapolated = true;
             from = to.minus(Duration.ofDays(1));
             Duration left = LIMIT.minusNanos(System.nanoTime() - started);
-            outcome = queries.aggregate(context.tenantId(), RuleQueries.preview(rule, from, to),
+            outcome = queries.aggregate(context.tenantId(), RuleQueries.preview(rule, appliesTo.get(), from, to),
                     left.compareTo(MIN_FALLBACK_BUDGET) < 0 ? MIN_FALLBACK_BUDGET : left);
         }
         if (context.cancelRequested()) {

@@ -72,11 +72,13 @@ final class RuleQueries {
     /**
      * 주기 평가 한 번의 질의.
      *
+     * @param appliesTo 룰의 장비 유형을 푼 것({@link AppliesTo#resolve}) — 필터에 {@code and}로 더한다(근거 구간과 같은 범위, H35)
      * @param from 구간 시작(포함)
      * @param to 구간 끝(제외) — 호출자가 저장 지연만큼 당긴 값
      * @throws IrException 룰이 IR로 읽히지 않는다(저장 때 검증했으니 판이 바뀐 경우) — 그 룰은 건너뛴다
      */
-    static AggregationQuery evaluation(RuleDefinition rule, Instant from, Instant to) throws IrException {
+    static AggregationQuery evaluation(RuleDefinition rule, AppliesTo appliesTo, Instant from, Instant to)
+            throws IrException {
         JsonObject aggregation;
         if (rule.aggregation().isPresent()) {
             aggregation = rule.aggregation().get();
@@ -100,16 +102,18 @@ final class RuleQueries {
                         .build();
             }
         }
-        return read(rule, from, to, aggregation);
+        return read(rule, appliesTo, from, to, aggregation);
     }
 
     /**
      * 미리보기 질의: 룰을 버킷별 시계열로 바꾼다(alerting.yaml "7일 미리보기" — 버킷 = window, 집계 룰은 evaluate_every·최소 1분).
      * 집계 룰은 지표·차원을 그대로 두고 시간 버킷만 더한다 — {@code condition}이 가리키는 결과 칸 이름이 같게.
      *
+     * @param appliesTo 룰의 장비 유형을 푼 것 — 주기 평가와 같은 범위로 센다(H35)
      * @throws IrException 시계열로 바꿀 수 없는 집계(지표가 없는 종류 등)
      */
-    static AggregationQuery preview(RuleDefinition rule, Instant from, Instant to) throws IrException {
+    static AggregationQuery preview(RuleDefinition rule, AppliesTo appliesTo, Instant from, Instant to)
+            throws IrException {
         String interval = previewBucket(rule);
         // 질의 행 상한(버킷 수 × 계열 수 ≤ 10만 — QueryValidator)에 맞춰 계열 수를 줄인다. 7일 ÷ 5분 = 2,016버킷이면 계열 49개.
         long buckets = Math.max(1, Duration.between(from, to).toSeconds() / Durations.of(interval).toSeconds());
@@ -147,7 +151,7 @@ final class RuleQueries {
             series.put("metrics", JsonArray.of(metrics));
             dimensions(series, dimensions, seriesLimit);
         }
-        return read(rule, from, to, series.build());
+        return read(rule, appliesTo, from, to, series.build());
     }
 
     /** 시계열 차원. 비면 칸을 두지 않는다(IR TimeSeries.group_by minItems 1, limit은 group_by가 있을 때만 뜻이 있다). */
@@ -180,13 +184,13 @@ final class RuleQueries {
         return bucket;
     }
 
-    private static AggregationQuery read(RuleDefinition rule, Instant from, Instant to, JsonObject aggregation)
-            throws IrException {
+    private static AggregationQuery read(RuleDefinition rule, AppliesTo appliesTo, Instant from, Instant to,
+            JsonObject aggregation) throws IrException {
         JsonObject.Builder query = JsonObject.builder()
                 .put("version", "v0")
                 .put("time_range", JsonObject.builder().put("field", "recv_time").put("from", from.toString())
                         .put("to", to.toString()).build());
-        rule.filter().ifPresent(filter -> query.put("filter", filter));
+        AppliesTo.and(rule.filter(), appliesTo).ifPresent(filter -> query.put("filter", filter));
         query.put("aggregation", aggregation);
         return IrReader.readAggregationQuery(query.build(), "");
     }
