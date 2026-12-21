@@ -98,8 +98,12 @@ public final class ForwardingApi {
         } catch (ForwardRejection e) {
             return Response.of(e, id);
         } catch (ForwardingStorageException e) {
-            LOG.log(System.Logger.Level.WARNING, "전송 규칙 저장소를 쓰지 못했다: request_id={0}, 원인={1}", id,
-                    e.getCause() == null ? "-" : e.getCause().getClass().getName());
+            // 어느 일(e.getMessage — 코드가 정한 이름)과 SQLState만 남긴다. DB 오류 문장은 값(규칙 이름 등)을 담을 수 있어 찍지 않는다.
+            // SQLState가 있어야 잠금 충돌(40P01·55P03)·연결 상한(53300)·스키마 없음(42P01)을 가를 수 있다(H33 CI 간헐 503).
+            LOG.log(System.Logger.Level.WARNING, "전송 규칙 저장소를 쓰지 못했다: request_id={0}, 일={1}, 원인={2}, SQLState={3}",
+                    id, e.getMessage(), e.getCause() == null ? "-" : e.getCause().getClass().getName(),
+                    e.getCause() instanceof java.sql.SQLException sql && sql.getSQLState() != null ? sql.getSQLState()
+                            : "-");
             return Response.problem(503, "common.service-unavailable", "하위 구성요소를 쓸 수 없다",
                     "전송 규칙 저장소(PostgreSQL)를 쓸 수 없다", id);
         }
