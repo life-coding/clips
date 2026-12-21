@@ -254,14 +254,14 @@ func (a *App) wireMetrics() {
 			return a.sync.State()
 		},
 		DevicesTick: devs.Tick,
-		Devices: func() []metrics.DeviceCounter {
-			rows := devs.Snapshot()
+		Devices: func(since string) metrics.DeviceTable {
+			rows, changed, cursor := devs.Since(since)
 			out := make([]metrics.DeviceCounter, 0, len(rows))
 			for _, r := range rows {
 				out = append(out, metrics.DeviceCounter{DeviceID: r.DeviceID, EventsTotal: metrics.U64(r.Count),
 					EPS: metrics.F64(r.EPS), LastReceivedAt: metrics.Str(r.LastSeen.Format(time.RFC3339Nano))})
 			}
-			return out
+			return metrics.DeviceTable{Rows: out, Changed: changed, Cursor: cursor}
 		},
 		Unregistered: func(rows bool) *metrics.UnregisteredTable {
 			tracked, limit, evicted, since := unreg.Stats()
